@@ -1,9 +1,16 @@
 # FIX-roles-tdd 계획 — 역할 확인을 시험 먼저·시험 고정 차례로 바꾼다(ADR-0372)
 
 - 기능 ID: FIX-roles-tdd(기능 표 밖의 고침, 갈래 감독)
-- 가지: `feature/coord-FIX-roles-tdd`, 작업 폴더 `D:/ticketpass-coord-tdd`
+- 가지: `coord/FIX-roles-tdd-agrade`, 작업 폴더 `D:/ticketpass-coord-roles`(2026-11-23 이어받음, 0절)
 - 근거: [ADR-0372](../../adr/0372-tdd-frozen-tests-no-post-impl-review.md) 결정 5, [docs/architecture.md](../../architecture.md) §8.6 '역할 나누기'의 구성·차례·계획 파일 줄
 - 등급: B(진행 도구). 이 고침 자체도 ADR-0372 차례(계획 → 시험 → 시험 리뷰 → 구현)로 한다.
+
+## 0. 이어받음(2026-11-23)
+
+- 소유자 결정("이어받아 함께 끝내기")으로 새 가지 `coord/FIX-roles-tdd-agrade`, 작업 폴더 `D:/ticketpass-coord-roles`, 기준 커밋 `0d653bfa5`(그때의 `origin/develop`)에서 잇는다. 옛 가지 `feature/coord-FIX-roles-tdd`·폴더 `D:/ticketpass-coord-tdd`는 그대로 두고 고치지 않는다.
+- 앞 시험 세션(세션 ID 모름)이 커밋하지 않고 멈춘 변경(`tools/ci/roles-check.test.mjs` 553줄, 이 파일 5줄)을 감독이 커밋하지 않은 채 새 폴더로 옮겼다. 시험 파일은 새 시험 담당이 이어받아 마무리한다. 이 파일 5줄은 2절 T9 줄과 3절 시험 14~17로, 규칙·시험 목록이라 계획 몫이다. 이번 plan 커밋에 넣어 계획으로 받는다(T1~T8과 시험 1~13은 그대로).
+- 이 가지 범위에도 plan 커밋이 있어야 한다. 첫 계획 커밋 `549d7f0c7`은 이미 develop에 있어 범위(`origin/develop..HEAD`) 밖이므로, 범위에 plan 커밋이 없으면 roles-check가 `[구성]`으로 실패한다.
+- 이 묶음을 마친 뒤 같은 가지에서 FIX-roles-agrade(ADR-0381)를 따로 한다.
 
 ## 1. 바꿀 파일
 
@@ -22,6 +29,7 @@
 | T5 | 시험만 묶음(`Batch-Kind: test-only`) | 구성: plan·test·review. verify는 없어도 된다. 차례 plan < test < review(지금과 같음) | 지금과 같은 꼴 |
 | T6 | 모든 비문서 묶음 | 마지막 verify가 마지막 고침보다 뒤라는 규칙은 verify 커밋이 있을 때만 본다(지금과 같음) | 지금과 같음 |
 | T7 | 계획 파일 | 비문서 묶음: '실패 확인'·'담당 표'는 늘 요구. '리뷰'는 그 묶음에 review 커밋이 있거나 T1·T5 묶음이면 요구. '검증'은 verify 커밋이 있을 때만 요구. 문서 묶음은 지금과 같다('리뷰'·'담당 표') | `[계획 파일] <경로>에 '<절>' 절(## 또는 ###)이 없다` / `… 절이 비었다` |
+| T9 | 정방향에서 시험 먼저로 바꾸기 | plan 커밋 꼬리말 `Batch-Order`의 값은 `impl-first`·`test-first` 둘이다. 그 묶음의 plan 커밋 가운데 `Batch-Order`를 단 **마지막** 커밋의 값이 그 묶음의 차례다. `test-first`면 T1~T3을 쓰는 시험 먼저 코드 묶음(종류 이름 `코드`)이다. 바꾸는 `test-first` plan 커밋은 첫 test·첫 impl 커밋보다 앞서야 한다(일이 시작된 뒤에는 바꾸지 못한다, 지금 impl-first의 '늦다' 규칙과 같은 꼴). 다른 값은 지금처럼 `[꼬리말]` 실패 | `[차례] Batch-Order를 단 plan 커밋이 첫 <test·impl> 커밋보다 늦다(…)` / `[꼬리말] …` |
 | T8 | 그대로 둠 | 꼬리말, 범위(합치기 커밋), 구현 커밋의 시험 파일 금지, 코드 경로, 세션 한 역할, review·verify 커밋이 자기 절을 바꿔야 셈, review-fix는 첫 review·verify 뒤, Fix-By: impl 앞의 Fix-By: test, 담당 표 | 지금과 같음 |
 
 - 2026-11-23 앞에 시작해 `Batch-Order` 없이 옛 시험 먼저 차례(plan < test < impl < review)로 간 묶음은 T2에서 실패한다. 받아들인다(갈래에는 그런 실패를 합치기 막음으로 보지 말라고 알렸다).
@@ -43,6 +51,10 @@
 11. T6: 시험 먼저 코드 묶음에 verify가 있고 그 뒤에 impl 고침이 오면 지금처럼 `[차례] 마지막 코드 고침 커밋 뒤에 verify 커밋이 없다`
 12. T7: verify 없는 묶음에 '검증' 절이 없어도 통과. verify가 있는데 '검증' 절이 없으면 실패. T1 묶음에 '리뷰' 절이 없으면 실패. 정방향 묶음에 review가 없고 '리뷰' 절이 없어도 통과
 13. 문서 묶음은 그대로(계획·작성·리뷰, 기존 시험 유지)
+14. T9 통과: plan(`Batch-Order: impl-first`) → plan(`Batch-Order: test-first`) → test → review → impl — `코드` 묶음으로 통과
+15. T9 실패: plan(impl-first) → test → plan(test-first) → review → impl — `[차례]` 늦다 실패
+16. T9: `Batch-Order: test-first`만 단 plan → test → review → impl도 통과(꼬리말 없는 것과 같다). 잘못된 값(예 `tdd`)은 `[꼬리말]` 실패
+17. T9: plan(test-first) → plan(impl-first) → impl → test면 마지막 값 impl-first로 `코드(정방향)` 통과
 
 ## 4. 실패 확인
 
@@ -65,3 +77,4 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | coord-fw1-8751836b | claude-opus-5-5 | 2026-11-23T10:00+09:00 | 2026-11-23T10:30+09:00 |
+| plan | coord-rolestdd-plan-54708fcc | claude-opus-5-5 | 2026-11-23T17:00+09:00 | 2026-11-23T17:10+09:00 |
