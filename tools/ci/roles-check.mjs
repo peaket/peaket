@@ -2,8 +2,15 @@
 // 합치기 전 역할 확인(ADR-0270 결정 5, docs/architecture.md §8.6의 4 '역할 나누기', 계획 docs/review/plans/W7-L1-roles-check.md).
 // 작업 가지의 커밋 꼬리말(Batch·Role·Agent-Session·Fix-By·Batch-Kind·Batch-Order)과 바뀐 파일, 머리 커밋의 계획 파일을 읽어
 // 역할을 서로 다른 담당이 차례대로 맡았는지 본다. 시험은 tools/ci/roles-check.test.mjs.
-// 정방향 묶음(ADR-0281 결정 5, 계획 docs/review/plans/W8-L1-roles-implfirst.md): plan 커밋의 꼬리말
-// Batch-Order: impl-first로 밝힌 코드 묶음은 첫 test와 첫 impl 사이 차례를 보지 않고, 시험 쪽 커밋이 시험 파일·문서만 바꾸는지 본다.
+// 시험 먼저 코드 묶음(ADR-0372 결정 5, 계획 docs/review/plans/FIX-roles-tdd.md §2 T1~T9): plan·test·review·impl이 하나 이상씩이고
+// 처음 나온 커밋끼리 plan < test < review < impl이다. verify는 없어도 되고, 있으면 첫 plan·test·impl 뒤, 마지막 verify는 마지막 코드 고침 뒤다.
+// 시험 고정(T3): 시험 파일을 바꾼 마지막 시험 쪽 커밋(test, Fix-By: test) 뒤에 센 review 커밋이 있다. 시험 먼저 코드 묶음과 시험만 묶음에 쓴다.
+// 정방향 묶음(ADR-0281 결정 5, 계획 docs/review/plans/W8-L1-roles-implfirst.md, ADR-0372 T4): plan 커밋의 꼬리말
+// Batch-Order: impl-first로 밝힌 코드 묶음은 plan·test·impl이면 되고(review·verify는 있으면 첫 test·impl 뒤), 첫 test와 첫 impl 사이 차례와
+// 시험 고정은 보지 않으며, 시험 쪽 커밋이 시험 파일·문서만 바꾸는지 본다. Batch-Order 값은 impl-first·test-first 둘이고, 그 묶음에서
+// Batch-Order를 단 마지막 plan 커밋의 값이 차례다(T9). 정방향이나 시험 먼저로 바꾸는 plan 커밋은 첫 test·impl 커밋보다 앞서야 한다.
+// 시험만 묶음(T5)은 plan·test·review, 문서 묶음은 plan·doc·review다. 계획 파일은 '실패 확인'·'담당 표'를 늘, '리뷰'는 review 커밋이 있거나
+// 시험 먼저 코드·시험만 묶음이면, '검증'은 verify 커밋이 있으면 요구한다(T7, 문서 묶음은 '리뷰'·'담당 표').
 //
 // 공개 인터페이스(계획 §1, 내놓는 함수는 없다):
 //   node tools/ci/roles-check.mjs [--base <리비전>] [--head <리비전>] [--root <저장소>]
@@ -35,21 +42,28 @@ const NO_CODE = new Set(['plan', 'review', 'verify', 'record', 'doc']);
 // 시험 파일: 이름이 *.test.*·*.spec.*·test_*.py이거나 폴더 마디가 아래 하나(계획 8의 1, 리뷰 RV-01)
 const TEST_DIRS = new Set(['test', 'test-int', 'test-sim', '__tests__', 'e2e']);
 const TEST_NAME = /^(?:.+\.(test|spec)\..+|test_.+\.py)$/;
-const CODE_ORDER = ['plan', 'test', 'impl', 'review', 'verify'];
-// 시험만 묶음(plan 커밋의 Batch-Kind: test-only로 밝힘, 계획 W7-L1-roles-testonly 1): 구현 없이 계획 < 시험 < 리뷰 < 검증
+// 차례를 보는 역할(처음 나온 커밋끼리)과 꼭 있어야 하는 역할(구성). verify는 차례만 보고 없어도 된다(ADR-0372 T1·T4·T5)
+const CODE_ORDER = ['plan', 'test', 'review', 'impl', 'verify'];
+const CODE_NEED = ['plan', 'test', 'review', 'impl'];
+const FORWARD_NEED = ['plan', 'test', 'impl'];
+// 시험만 묶음(plan 커밋의 Batch-Kind: test-only로 밝힘, 계획 W7-L1-roles-testonly 1): 구현 없이 계획 < 시험 < 리뷰(검증은 있으면 시험 뒤)
 const TEST_ONLY_ORDER = ['plan', 'test', 'review', 'verify'];
+const TEST_ONLY_NEED = ['plan', 'test', 'review'];
 const TEST_ONLY = 'test-only';
-// 정방향 묶음(plan 커밋의 Batch-Order: impl-first로 밝힘, 계획 W8-L1-roles-implfirst 1의 1)
+// Batch-Order 값(ADR-0372 T9): 정방향 묶음(계획 W8-L1-roles-implfirst 1의 1)은 impl-first, 시험 먼저는 test-first(꼬리말 없음과 같다)
 const IMPL_FIRST = 'impl-first';
-// 차례: 역할마다 첫 커밋보다 앞서야 할 역할들(리뷰·검증 사이는 없다)
-const CODE_BEFORE = { test: ['plan'], impl: ['plan', 'test'], review: ['plan', 'test', 'impl'], verify: ['plan', 'test', 'impl'] };
+const TEST_FIRST = 'test-first';
+const ORDERS = [IMPL_FIRST, TEST_FIRST];
+// 차례: 역할마다 첫 커밋보다 앞서야 할 역할들(리뷰·검증 사이는 없다). 시험 먼저는 plan < test < review < impl(ADR-0372 T2)
+const CODE_BEFORE = { test: ['plan'], review: ['plan', 'test'], impl: ['plan', 'test', 'review'], verify: ['plan', 'test', 'impl'] };
 // 정방향 묶음: 첫 test와 첫 impl 사이만 보지 않는다(첫 review·verify는 여전히 첫 test·impl 뒤, 계획 W8-L1-roles-implfirst 1의 3)
 const FORWARD_BEFORE = { test: ['plan'], impl: ['plan'], review: ['plan', 'test', 'impl'], verify: ['plan', 'test', 'impl'] };
 const TEST_ONLY_BEFORE = { test: ['plan'], review: ['plan', 'test'], verify: ['plan', 'test'] };
 const DOC_BEFORE = { doc: ['plan'], review: ['plan', 'doc'] };
 const DOC_ORDER = ['plan', 'doc', 'review'];
-const CODE_SECTIONS = ['실패 확인', '리뷰', '검증', '담당 표'];
 const DOC_SECTIONS = ['리뷰', '담당 표'];
+// 시험 고정 실패의 까닭(ADR-0372 T3)
+const FROZEN = '시험 파일을 고친 마지막 시험 쪽 커밋 뒤에 review 커밋이 없다(시험 고정 전 시험 리뷰, ADR-0372)';
 const TABLE_HEADER = ['역할', '세션 ID', '모델', '시작', '끝'];
 const TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(Z|([+-])(\d{2}):(\d{2}))$/;
 const SHORT = 10;
@@ -216,18 +230,18 @@ function readTrailers(c) {
   else if (kinds.length > 1) problems.push(`꼬리말 Batch-Kind가 ${kinds.length}개다`);
   else if (kinds.length === 1 && kinds[0] !== TEST_ONLY) problems.push(`Batch-Kind 값 '${kinds[0]}'은 ${TEST_ONLY}가 아니다`);
   else testOnly = kinds.length === 1;
-  // Batch-Order: plan 커밋에만 하나, 값은 그대로 impl-first(정방향 묶음을 밝힌다). 시험 먼저는 꼬리말이 없는 것으로 나타낸다.
-  // hasOrder는 값과 상관없이 꼬리말이 있는지(시험만·문서 묶음의 [구성]에 쓴다), implFirst는 바르게 밝혔는지다
+  // Batch-Order: plan 커밋에만 하나, 값은 글자 그대로 impl-first(정방향) 또는 test-first(시험 먼저, 꼬리말 없음과 같다, ADR-0372 T9).
+  // hasOrder는 값과 상관없이 꼬리말이 있는지(시험만·문서 묶음의 [구성]에 쓴다), order는 바르게 밝힌 값(아니면 null)이다
   const orders = values('Batch-Order');
   const hasOrder = orders.length > 0;
-  let implFirst = false;
+  let order = null;
   if (hasOrder && role !== 'plan') problems.push(`Batch-Order는 plan 커밋에만 단다(이 커밋은 ${role ?? '역할 모름'})`);
   else if (orders.length > 1) problems.push(`꼬리말 Batch-Order가 ${orders.length}개다`);
-  else if (orders.length === 1 && orders[0] !== IMPL_FIRST) problems.push(`Batch-Order 값 '${orders[0]}'은 ${IMPL_FIRST}가 아니다(시험 먼저는 꼬리말을 달지 않는다)`);
-  else implFirst = orders.length === 1;
+  else if (orders.length === 1 && !ORDERS.includes(orders[0])) problems.push(`Batch-Order 값 '${orders[0]}'은 ${ORDERS.join('·')}가 아니다`);
+  else order = orders.length === 1 ? orders[0] : null;
   // 세션·담당 표에서 세는 역할: 리뷰 반영은 Fix-By 쪽 역할이다(모르면 세지 않는다)
   const acting = role === 'review-fix' ? fixBy : role;
-  return { batch, role, session, fixBy, acting, findings, testOnly, hasOrder, implFirst, problems };
+  return { batch, role, session, fixBy, acting, findings, testOnly, hasOrder, order, problems };
 }
 
 // ---- 경로 ----
@@ -410,8 +424,10 @@ function check(opt) {
         : roles.length > 0 && roles.every((r) => r === 'record')
           ? '기록만'
           : '코드';
-    // 정방향: 코드 묶음의 plan 커밋 가운데 하나라도 Batch-Order: impl-first를 바르게 달았다(종류는 그대로 코드, 줄에만 '(정방향)')
-    const forward = kind === '코드' && list.some((c) => c.role === 'plan' && c.implFirst);
+    // 차례: 코드 묶음에서 Batch-Order를 바르게 단 마지막 plan 커밋의 값(없으면 시험 먼저, ADR-0372 T9).
+    // impl-first면 정방향(종류는 그대로 코드, 줄에만 '(정방향)')
+    const ordered = kind === '코드' ? list.filter((c) => c.role === 'plan' && c.order) : [];
+    const forward = ordered.length > 0 && ordered.at(-1).order === IMPL_FIRST;
     const label = forward ? '코드(정방향)' : kind;
     const count = (r) => list.filter((c) => c.role === r).length;
     summaries.push(`묶음 ${id}: ${label} 커밋 ${list.length}개(${ROLES.map((r) => `${r} ${count(r)}`).join('·')})`);
@@ -455,15 +471,25 @@ function check(opt) {
       const later = (before[r] ?? []).filter((q) => first.has(q) && first.get(q).index > c.index);
       if (later.length) fail('차례', id, c.sha, `첫 ${r} 커밋이 첫 ${later.join('·')} 커밋보다 먼저 왔다`);
     }
-    // 정방향을 밝히는 때: Batch-Order를 단 plan 커밋 가운데 가장 이른 것이 첫 impl·첫 test보다 앞이다(계획 W8-L1-roles-implfirst 1의 1).
-    // 늦게 밝혀도 정방향으로 보고 나머지 검사를 한다
-    if (forward) {
-      const declared = list.find((c) => c.role === 'plan' && c.implFirst);
+    // 차례를 정한 때: 마지막 값을 단 plan 커밋이 이어진 덩이의 첫 커밋이 첫 impl·첫 test보다 앞이다(계획 W8-L1-roles-implfirst 1의 1, ADR-0372 T9).
+    // 정방향은 늘 보고, 시험 먼저는 앞의 정방향을 바꿀 때만 본다(꼬리말 없음이 시험 먼저라서). 늦어도 그 값의 차례로 나머지 검사를 한다
+    if (ordered.length) {
+      const final = ordered.at(-1).order;
+      let k = ordered.length - 1;
+      while (k > 0 && ordered[k - 1].order === final) k--;
+      const declared = ordered[k];
       const passed = ['impl', 'test'].filter((q) => first.has(q) && first.get(q).index < declared.index);
-      if (passed.length) fail('차례', id, declared.sha, `Batch-Order를 단 plan 커밋이 첫 ${passed.join('·')} 커밋보다 늦다(일이 시작된 뒤에는 정방향으로 바꾸지 못한다)`);
+      if ((final === IMPL_FIRST || k > 0) && passed.length) {
+        fail('차례', id, declared.sha, `Batch-Order를 단 plan 커밋이 첫 ${passed.join('·')} 커밋보다 늦다(일이 시작된 뒤에는 ${final === IMPL_FIRST ? '정방향' : '시험 먼저'}으로 바꾸지 못한다)`);
+      }
     }
-    // 마지막 verify는 마지막 고침보다 뒤다(계획 W7-L1-roles-testonly 7의 1·2·5). 코드 묶음은 .md만 바꾸지 않은 구현 쪽 커밋,
-    // 시험만 묶음은 시험 파일을 바꾼 시험 쪽 커밋이 고침이다. verify가 아예 없으면 [구성]이 잡는다
+    // 시험 고정(ADR-0372 T3): 시험 먼저 코드 묶음과 시험만 묶음은 시험 파일을 바꾼 마지막 시험 쪽 커밋 뒤에 센 review 커밋이 있다
+    if ((kind === '코드' && !forward) || kind === '시험만') {
+      const lastTest = list.filter((c) => c.acting === 'test' && c.files.some(isTestPath)).at(-1);
+      if (lastTest && !counted.some((c) => c.role === 'review' && c.index > lastTest.index)) fail('차례', id, lastTest.sha, FROZEN);
+    }
+    // 마지막 verify는 마지막 고침보다 뒤다(계획 W7-L1-roles-testonly 7의 1·2·5, ADR-0372 T6). 코드 묶음은 .md만 바꾸지 않은 구현 쪽 커밋,
+    // 시험만 묶음은 시험 파일을 바꾼 시험 쪽 커밋이 고침이다. verify가 없으면 보지 않는다(verify는 없어도 된다)
     if (kind !== '문서') {
       const fixes = kind === '코드'
         ? list.filter((c) => c.acting === 'impl' && !c.files.every((p) => p.endsWith('.md')))
@@ -492,8 +518,9 @@ function check(opt) {
       if (untested.length) fail('차례', id, c.sha, `지적 ${untested.join('·')}의 Fix-By: impl 커밋 앞에 같은 묶음의 Fix-By: test 커밋이 없다(리뷰 반영도 시험 먼저)`);
     }
 
-    // 구성
-    const missing = order.filter((r) => !first.has(r));
+    // 구성(ADR-0372 T1·T4·T5): verify는 없어도 된다
+    const need = kind === '문서' ? DOC_ORDER : kind === '시험만' ? TEST_ONLY_NEED : forward ? FORWARD_NEED : CODE_NEED;
+    const missing = need.filter((r) => !first.has(r));
     if (missing.length) fail('구성', id, null, `${label} 묶음에 ${missing.join('·')} 커밋이 없다`);
     if (kind === '시험만') {
       const extra = [...new Set(list.filter((c) => c.role === 'impl' || c.role === 'doc' || (c.role === 'review-fix' && c.fixBy === 'impl')).map((c) => (c.role === 'review-fix' ? 'Fix-By: impl' : c.role)))];
@@ -531,8 +558,11 @@ function check(opt) {
     }
     const lines = blob.out.toString('utf8').replace(/\r\n/g, '\n').split('\n');
     const hs = headings(lines);
+    // 절(ADR-0372 T7): '리뷰'는 review 커밋이 있거나 review가 꼭 있어야 하는 묶음(시험 먼저 코드, 시험만), '검증'은 verify 커밋이 있을 때
+    const needReview = roles.includes('review') || !forward;
+    const codeSections = ['실패 확인', ...(needReview ? ['리뷰'] : []), ...(roles.includes('verify') ? ['검증'] : []), '담당 표'];
     let tableRange = null;
-    for (const name of kind === '문서' ? DOC_SECTIONS : CODE_SECTIONS) {
+    for (const name of kind === '문서' ? DOC_SECTIONS : codeSections) {
       const found = sections(lines, hs, name);
       if (found.length === 0) fail('계획 파일', id, null, `${path}에 '${name}' 절(## 또는 ###)이 없다`);
       else if (!found.some((r) => sectionFilled(lines, hs, r))) fail('계획 파일', id, null, `${path}의 '${name}' 절이 비었다`);

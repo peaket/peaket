@@ -120,7 +120,14 @@
 
 ## 7. 시험 결과
 
-(구현 담당이 적는다: `node --test tools/ci/roles-check.test.mjs`와 `node --test "tools/ci/*.test.mjs"` 결과 숫자)
+구현 담당 `coord-rolestdd-impl-0a3c51ec`(2026-11-23). 시험 파일은 고치지 않았다. 시험 이의는 없다.
+
+- `node --test --test-name-pattern "RC-(8[5-9]|9[0-9]|10[0-5]) " tools/ci/roles-check.test.mjs`(새 시험 RC-85~RC-105): 21개 가운데 통과 21, 실패 0.
+- `node --test tools/ci/roles-check.test.mjs`: 105개 가운데 통과 105, 실패 0(69분).
+- `node --test "tools/ci/*.test.mjs"`의 roles-check 밖 51개 파일(`node --test <파일 51개>`): 683개 가운데 통과 631, 실패 22. 실패 22개는 모두 이 작업 폴더에 `node_modules`가 없어 `yaml`·`eslint` 패키지를 찾지 못한 것이다(`ERR_MODULE_NOT_FOUND`: 파일 단위 10개 alert-rules·bat450a·bat450b·gateway-routes·gitops-check·kyverno-policies·mesh-policies·observability-config·promote-plan·sbom-find, 시험 12개 check-lint-disables 2·check-trust-exceptions 10). roles-check와 닿지 않는다.
+- `node --check tools/ci/roles-check.mjs`: 통과.
+- `python tools/doc-check/check_all.py`: 오류 0, 경고 9 → 통과.
+- `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`: impl 커밋 전에는 `실패: [구성] FIX-roles-tdd - 코드 묶음에 impl 커밋이 없다`(끝 코드 1, 묶음 줄 `코드 커밋 5개(plan 1·test 1·impl 0·review 2·review-fix 1·…)`). impl 커밋을 넣은 트리에서는 `묶음 FIX-roles-tdd: 코드 커밋 6개(plan 1·test 1·impl 1·review 2·review-fix 1·verify 0·record 0·doc 0)`, `통과: 묶음 1개, 커밋 6개`(끝 코드 0).
 
 ## 8. 담당 표
 
@@ -130,3 +137,4 @@
 | plan | coord-rolestdd-plan-54708fcc | claude-opus-5-5 | 2026-11-23T17:00+09:00 | 2026-11-23T17:10+09:00 |
 | test | coord-rolestdd-test-942875dc | claude-opus-5-5 | 2026-11-23T17:08+09:00 | 2026-11-23T19:15+09:00 |
 | review | coord-rolestdd-review-fc9d1433 | claude-opus-5-5 | 2026-11-23T18:59+09:00 | 2026-11-23T19:13+09:00 |
+| impl | coord-rolestdd-impl-0a3c51ec | claude-opus-5-5 | 2026-11-23T19:15+09:00 | 2026-11-23T20:40+09:00 |
