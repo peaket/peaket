@@ -105,6 +105,19 @@
 
 판정: **고칠 것 있음**(중간 2: RV-01·RV-02). 반영은 `Role: review-fix`, `Fix-By: test`, `Finding: RV-NN`으로 하고, 시험 파일을 바꾼 그 커밋 뒤에 다시 시험 리뷰를 받는다(T3).
 
+#### 다시 보기(fd55ba00f)
+
+`git diff 5825d5d5b..fd55ba00f -- tools/ci/roles-check.test.mjs`(더함 18, 지움 3)만 봤다.
+
+- RV-01 반영됨: RC-70 셋째에 까닭 `['review-fix']`가 들어가, 시험 고정 줄(까닭에 `review-fix` 없음)로는 더 맞지 않는다.
+- RV-02 반영됨: RC-89에 `{ ...review2of970, touch: false }` 사례를 더해 `expectOne`으로 고정 실패(해시 rfT, 까닭 FROZEN)를 단언한다.
+- RV-03 반영됨: RC-91에 빈 뼈대(`services/t/src/x.ts`)만 바꾼 test 커밋은 통과, `services/t/py/test_a.py`·`services/t/test-sim/a.ts`(RC-36의 시험 파일 꼴)는 고정 실패 사례를 더했다.
+- RV-04 반영됨: RC-104의 잘못된 값이 `tdd`·`Test-First`·`test_first`가 되었다. `tdd` 사례는 그대로 남아 있다.
+- 지운 단언 없음: 지운 3줄은 RC-70 한 줄을 까닭을 더해 바꾼 것과 RC-104의 `tdd` 두 줄을 반복문으로 옮긴 것뿐이다. 넓힌 정규식도 없다.
+- 실행: 구현 전 트리에서 `--test-name-pattern "RC-(70|89|91|104) "` → 통과 1(RC-70: 옛 리뷰 반영 차례 줄에 `review-fix`가 들어 있어서), 실패 3(RC-89·91·104, 모두 단언 실패이고 `시험 사건이 틀렸다`는 없음).
+
+판정: **통과 — 시험 고정.**
+
 ## 7. 시험 결과
 
 (구현 담당이 적는다: `node --test tools/ci/roles-check.test.mjs`와 `node --test "tools/ci/*.test.mjs"` 결과 숫자)
@@ -116,4 +129,4 @@
 | plan | coord-fw1-8751836b | claude-opus-5-5 | 2026-11-23T10:00+09:00 | 2026-11-23T10:30+09:00 |
 | plan | coord-rolestdd-plan-54708fcc | claude-opus-5-5 | 2026-11-23T17:00+09:00 | 2026-11-23T17:10+09:00 |
 | test | coord-rolestdd-test-942875dc | claude-opus-5-5 | 2026-11-23T17:08+09:00 | 2026-11-23T19:15+09:00 |
-| review | coord-rolestdd-review-fc9d1433 | claude-opus-5-5 | 2026-11-23T18:59+09:00 | 2026-11-23T19:06+09:00 |
+| review | coord-rolestdd-review-fc9d1433 | claude-opus-5-5 | 2026-11-23T18:59+09:00 | 2026-11-23T19:13+09:00 |
