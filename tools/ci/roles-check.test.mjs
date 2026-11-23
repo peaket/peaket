@@ -129,10 +129,19 @@ function drop(seq, ...labels) {
 }
 const pick = (seq, labels) => labels.map((l) => find(seq, l));
 
-const REST = ['review', 'rfTest', 'rfImpl', 'verify', 'record'];
+// 좋은 코드 묶음의 차례(ADR-0372 결정 1·5, 계획 docs/review/plans/FIX-roles-tdd.md §2 T1~T3): 시험 → 시험 리뷰 → 리뷰 반영(시험) →
+// 다시 시험 리뷰(시험 고정) → 구현 → 리뷰 반영(구현) → 검증 → 기록. verify는 없어도 되지만(T1) 검증 규칙 시험에 쓰려고 둔다
+const PRE_IMPL = ['plan', 'test', 'review', 'rfTest', 'review2'];
+const POST_IMPL = ['rfImpl', 'verify', 'record'];
+const GOOD = [...PRE_IMPL, 'impl', ...POST_IMPL];
+// plan·test·impl을 뺀 나머지(차례가 틀린 사건을 만들 때 뒤에 붙인다)
+const REST = ['review', 'rfTest', 'review2', 'rfImpl', 'verify', 'record'];
+// 좋은 코드 묶음의 커밋 수와 묶음 줄의 역할별 수(plan·test·impl·review·review-fix·verify·record·doc)
+const CODE_N = 9;
+const CODE_COUNT = [1, 1, 1, 2, 2, 1, 1, 0];
 
-// 좋은 코드 묶음(계획 §4): plan → test → impl → review → review-fix(test) → review-fix(impl) → verify → record
-// (검증은 마지막 코드 고침 뒤다. 계획 W7-L1-roles-testonly 7의 7로 verify를 리뷰 반영 뒤로 옮겼다)
+// 좋은 코드 묶음(ADR-0372): plan → test → review → review-fix(test) → review → impl → review-fix(impl) → verify → record
+// (검증은 마지막 코드 고침 뒤다. 계획 W7-L1-roles-testonly 7의 7. 시험 파일을 바꾼 마지막 시험 쪽 커밋 뒤에 review가 있다, T3)
 function codeBatch(id = 'BAT-901', o = {}) {
   const area = o.area ?? (id === 'BAT-901' ? 'a' : 'b');
   const src = `services/${area}/src/x.ts`;
@@ -143,9 +152,10 @@ function codeBatch(id = 'BAT-901', o = {}) {
   return [
     spec(`${p}plan`, 'plan', id, s.plan, planPath ? { [planPath]: o.plan ?? codePlan(id) } : {}),
     spec(`${p}test`, 'test', id, s.test, { [src]: "export const x = () => { throw new Error('아직 없음'); };\n", [tst]: '시험 1\n', ...o.testFiles }),
-    spec(`${p}impl`, 'impl', id, s.impl, { [src]: 'export const x = () => 1;\n' }),
     spec(`${p}review`, 'review', id, s.review, { [`docs/review/notes/${id}-review.md`]: '높음 0\n' }),
     spec(`${p}rfTest`, 'review-fix', id, s.test, { [tst]: '시험 1\n시험 2\n' }, { fixBy: 'test', findings: ['RV-901'] }),
+    spec(`${p}review2`, 'review', id, s.review, { [`docs/review/notes/${id}-review2.md`]: '반영 확인, 시험 고정\n' }),
+    spec(`${p}impl`, 'impl', id, s.impl, { [src]: 'export const x = () => 1;\n' }),
     spec(`${p}rfImpl`, 'review-fix', id, s.impl, { [src]: 'export const x = () => 2;\n' }, { fixBy: 'impl', findings: ['RV-901'] }),
     spec(`${p}verify`, 'verify', id, s.verify, { [`docs/review/notes/${id}-verify.md`]: '다 잡았다\n' }),
     spec(`${p}record`, 'record', id, s.record, { 'docs/PROGRESS.md': `${id} 끝\n` }),
@@ -162,8 +172,11 @@ function docBatch(id = 'BAT-902') {
   ];
 }
 
-// BAT-903: BAT-901과 섞어 넣는 두 번째 코드 묶음(plan·test·impl·review·verify)
-const bat903 = (o = {}) => pick(codeBatch('BAT-903', { prefix: 'b3.', ...o }), ['b3.plan', 'b3.test', 'b3.impl', 'b3.review', 'b3.verify']);
+// BAT-903: BAT-901과 섞어 넣는 두 번째 코드 묶음(plan·test·review·impl·verify)
+const bat903 = (o = {}) => pick(codeBatch('BAT-903', { prefix: 'b3.', ...o }), ['b3.plan', 'b3.test', 'b3.review', 'b3.impl', 'b3.verify']);
+// BAT-901에 더하는 verify·review 커밋(라벨마다 자기 절에 줄 하나를 더한다)
+const v901 = (label) => spec(label, 'verify', 'BAT-901', S.verify, { [`docs/review/notes/BAT-901-${label}.md`]: `${label} 다 잡았다\n` });
+const r901 = (label) => spec(label, 'review', 'BAT-901', S.review, { [`docs/review/notes/BAT-901-${label}.md`]: `${label} 높음 0\n` });
 
 // 좋은 코드 묶음 끝에 계획 파일만 고치는 plan 커밋을 하나 더 단다(계획 파일 사건용, 앞 8커밋은 다시 쓴다)
 const withPlan = (text, id = 'BAT-901') => [...codeBatch(id), spec('planFix', 'plan', id, S.plan, { [`docs/review/plans/${id}.md`]: text })];
@@ -345,16 +358,16 @@ const summary = (id, kind, n, c) => `묶음 ${id}: ${kind} 커밋 ${n}개(plan $
 
 test('RC-01 ⑩ 좋은 코드 묶음은 통과한다', () => {
   const { r, head } = check(codeBatch());
-  expectPass(r, 'RC-01', 1, 8);
-  assert.equal(batchLine(r, 'BAT-901'), summary('BAT-901', '코드', 8, [1, 1, 1, 1, 2, 1, 1, 0]), r.all);
+  expectPass(r, 'RC-01', 1, CODE_N);
+  assert.equal(batchLine(r, 'BAT-901'), summary('BAT-901', '코드', CODE_N, CODE_COUNT), r.all);
 
   // 기본 인자: --base origin/develop, --head HEAD(작업 트리가 머리에 있다). 로컬 main은 머리로 옮겨 기본값이 main이면 빈 범위가 된다
   git(dir, 'update-ref', 'refs/remotes/origin/develop', base);
   git(dir, 'branch', '-f', 'main', head);
   try {
-    expectPass(run(head, { args: [] }), 'RC-01 기본 인자', 1, 8);
+    expectPass(run(head, { args: [] }), 'RC-01 기본 인자', 1, CODE_N);
     // --root: 다른 폴더에서 저장소 뿌리를 준다
-    expectPass(run(head, { args: ['--root', dir, '--base', base, '--head', head], cwd: tempDir('roles-check-cwd-') }), 'RC-01 --root', 1, 8);
+    expectPass(run(head, { args: ['--root', dir, '--base', base, '--head', head], cwd: tempDir('roles-check-cwd-') }), 'RC-01 --root', 1, CODE_N);
   } finally {
     git(dir, 'update-ref', '-d', 'refs/remotes/origin/develop');
     git(dir, 'branch', '-f', 'main', base);
@@ -368,10 +381,10 @@ test('RC-02 ⑩ 좋은 문서 묶음은 통과한다', () => {
 });
 
 test('RC-03 ③⑦ 섞여 들어온 묶음 둘과 묶음을 넘은 같은 역할 세션은 통과한다', () => {
-  const seq = pick([...codeBatch(), ...bat903()], ['plan', 'test', 'b3.plan', 'impl', 'b3.test', 'b3.impl', 'b3.review', 'b3.verify', ...REST]);
+  const seq = pick([...codeBatch(), ...bat903()], ['plan', 'test', 'b3.plan', 'review', 'b3.test', 'b3.review', 'rfTest', 'review2', 'b3.impl', 'impl', 'b3.verify', ...POST_IMPL]);
   const { r } = check(seq);
-  expectPass(r, 'RC-03', 2, 13);
-  assert.equal(batchLine(r, 'BAT-901'), summary('BAT-901', '코드', 8, [1, 1, 1, 1, 2, 1, 1, 0]), r.all);
+  expectPass(r, 'RC-03', 2, 14);
+  assert.equal(batchLine(r, 'BAT-901'), summary('BAT-901', '코드', CODE_N, CODE_COUNT), r.all);
   assert.equal(batchLine(r, 'BAT-903'), summary('BAT-903', '코드', 5, [1, 1, 1, 1, 0, 1, 0, 0]), r.all);
 });
 
@@ -434,7 +447,7 @@ test('RC-07 ① 같은 꼬리말이 둘이면 실패한다', () => {
   ]) {
     const { r, sha } = check(retrail(codeBatch(), 'impl', (t) => [...t, extra]));
     expectFail(r, `RC-07 ${name}`, '꼬리말', '-', sha.impl);
-    assert.equal(batchLine(r, 'BAT-901'), summary('BAT-901', '코드', 7, [1, 1, 0, 1, 2, 1, 1, 0]), `RC-07 ${name}: 그 커밋을 BAT-901에 넣었다\n${r.all}`);
+    assert.equal(batchLine(r, 'BAT-901'), summary('BAT-901', '코드', 8, [1, 1, 0, 2, 2, 1, 1, 0]), `RC-07 ${name}: 그 커밋을 BAT-901에 넣었다\n${r.all}`);
     assert.equal(batchLine(r, 'BAT-903'), undefined, `RC-07 ${name}: 그 커밋으로 BAT-903 묶음을 만들었다\n${r.all}`);
   }
 });
@@ -445,7 +458,7 @@ test('RC-08 ① 목록 밖 역할 값은 실패하고 앞뒤 공백은 지운다
     expectFail(r, `RC-08 Role: '${value}'`, '꼬리말', 'BAT-901', sha.review);
   }
   const { r } = check(retrail(codeBatch(), 'impl', (t) => t.map((x) => (x === 'Role: impl' ? 'Role:  impl ' : x))));
-  expectPass(r, "RC-08 'Role:  impl '", 1, 8);
+  expectPass(r, "RC-08 'Role:  impl '", 1, CODE_N);
 });
 
 test('RC-09 ① 리뷰 반영의 Fix-By', () => {
@@ -471,7 +484,7 @@ test('RC-10 ① Batch 값 꼴', () => {
   for (const value of ['../x', 'BAT 901', '.hidden', '', 'BAT..901', '-x', '_x', 'BAT/901']) {
     const { r, sha } = check(retrail(codeBatch(), 'record', (t) => t.map((x) => (x === 'Batch: BAT-901' ? `Batch: ${value}` : x))));
     expectFail(r, `RC-10 Batch: '${value}'`, '꼬리말', '-', sha.record);
-    assert.equal(batchLine(r, 'BAT-901'), summary('BAT-901', '코드', 7, [1, 1, 1, 1, 2, 1, 0, 0]), `RC-10 Batch: '${value}': 그 커밋을 BAT-901에 넣었다\n${r.all}`);
+    assert.equal(batchLine(r, 'BAT-901'), summary('BAT-901', '코드', 8, [1, 1, 1, 2, 2, 1, 0, 0]), `RC-10 Batch: '${value}': 그 커밋을 BAT-901에 넣었다\n${r.all}`);
   }
   // 꼴이 틀린 Batch의 커밋도 커밋 하나로 보는 검사(⑤⑥⑦)는 그대로 받고, 그 실패의 묶음 자리도 -다
   const bad = (seq, label, value) => retrail(seq, label, (t) => t.map((x) => (x === 'Batch: BAT-901' ? `Batch: ${value}` : x)));
@@ -523,7 +536,7 @@ test('RC-13 ② 범위 밖 커밋은 보지 않는다', () => {
   const start = git(dir, 'rev-parse', 'HEAD');
   current = start;
   const { r } = check(codeBatch(), { start, base: start });
-  expectPass(r, 'RC-13', 1, 8);
+  expectPass(r, 'RC-13', 1, CODE_N);
 });
 
 test('RC-14 ③ 시험보다 먼저 온 구현은 실패한다', () => {
@@ -542,30 +555,32 @@ test('RC-15 ③ 늦은 계획 고침과 구현 뒤 시험 커밋은 통과한다
     ...codeBatch(),
     spec('plan2', 'plan', 'BAT-901', S.plan, { 'docs/review/plans/BAT-901.md': `${codePlan('BAT-901')}\n정본 빈칸을 더 적었다.\n` }),
     spec('test2', 'test', 'BAT-901', S.test, { 'services/a/test/y.test.ts': '시험 3\n' }),
+    r901('review3'),
   ];
-  const one = check(pick(g, ['plan', 'test', 'plan2', 'impl', 'test2', ...REST]));
-  expectPass(one.r, 'RC-15 plan → test → plan → impl → test', 1, 10);
-  assert.equal(batchLine(one.r, 'BAT-901'), summary('BAT-901', '코드', 10, [2, 2, 1, 1, 2, 1, 1, 0]), one.r.all);
+  // 구현 뒤 시험 커밋(시험 이의 고침)은 뒤에 다시 시험 리뷰가 있으면 된다(ADR-0372 T3)
+  const one = check(pick(g, ['plan', 'test', 'plan2', 'review', 'rfTest', 'review2', 'impl', 'test2', 'review3', ...POST_IMPL]));
+  expectPass(one.r, 'RC-15 plan → test → plan → review → impl → test → review', 1, 12);
+  assert.equal(batchLine(one.r, 'BAT-901'), summary('BAT-901', '코드', 12, [2, 2, 1, 3, 2, 1, 1, 0]), one.r.all);
   // record는 차례를 보지 않는다(맨 앞에 와도 된다)
-  const two = check(pick(codeBatch(), ['record', 'plan', 'test', 'impl', 'review', 'rfTest', 'rfImpl', 'verify']));
-  expectPass(two.r, 'RC-15 record가 맨 앞', 1, 8);
+  const two = check(pick(codeBatch(), ['record', ...GOOD.filter((l) => l !== 'record')]));
+  expectPass(two.r, 'RC-15 record가 맨 앞', 1, CODE_N);
 });
 
 test('RC-16 ③ 리뷰·검증·리뷰 반영의 차례', () => {
+  // 옛 사건 'review가 첫 impl 앞'(실패)은 ADR-0372에서 맞는 차례가 되어 뺐다. 그 반대는 ADR-0372 T2 시험이 본다
   for (const [name, order, first] of [
-    ['review가 첫 impl 앞', ['plan', 'test', 'review', 'impl', 'rfTest', 'rfImpl', 'verify', 'record'], 'review'],
-    ['review-fix가 review·verify 앞(impl 뒤)', ['plan', 'test', 'impl', 'rfTest', 'review', 'rfImpl', 'verify', 'record'], 'rfTest'],
+    ['review-fix가 review·verify 앞', ['plan', 'test', 'rfTest', 'review', 'review2', 'impl', 'rfImpl', 'verify', 'record'], 'rfTest'],
   ]) {
     const { r, sha } = check(pick(codeBatch(), order));
     expectFail(r, `RC-16 ${name}`, '차례', 'BAT-901', sha[first]);
   }
   // 경계: review-fix가 첫 review 뒤·첫 verify 앞이면 통과(둘 가운데 이른 것보다 뒤)
-  const { r } = check(pick(codeBatch(), ['plan', 'test', 'impl', 'review', 'rfTest', 'rfImpl', 'verify', 'record']));
-  expectPass(r, 'RC-16 review → review-fix → verify', 1, 8);
+  const { r } = check(pick(codeBatch(), GOOD));
+  expectPass(r, 'RC-16 review → review-fix → verify', 1, CODE_N);
 });
 
 test('RC-17 ③ 차례는 묶음마다 본다', () => {
-  const seq = pick([...codeBatch(), ...bat903()], ['plan', 'test', 'b3.plan', 'b3.impl', 'impl', 'b3.test', 'b3.review', 'b3.verify', ...REST]);
+  const seq = pick([...codeBatch(), ...bat903()], ['plan', 'test', 'review', 'rfTest', 'review2', 'b3.plan', 'b3.impl', 'impl', 'b3.test', 'b3.review', 'b3.verify', ...POST_IMPL]);
   const { r, sha } = check(seq);
   expectFail(r, 'RC-17', '차례', 'BAT-903', sha['b3.impl']);
   assert.deepEqual(failures(r.out).filter((f) => f.batch === 'BAT-901'), [], `RC-17: BAT-901 실패 줄이 있다\n${r.all}`);
@@ -586,12 +601,16 @@ test('RC-18 ③ 문서 묶음 차례', () => {
 });
 
 test('RC-19 ④ 코드 묶음의 역할이 빠지면 실패한다', () => {
-  for (const role of ['plan', 'test', 'impl', 'review', 'verify']) {
-    const { r } = check(drop(codeBatch(), role));
-    expectFail(r, `RC-19 ${role} 없음`, '구성', 'BAT-901', null);
+  // ADR-0372 T1: plan·test·review·impl이 하나 이상씩(좋은 묶음의 review는 둘이라 함께 뺀다)
+  for (const [role, labels] of [['plan', ['plan']], ['test', ['test']], ['impl', ['impl']], ['review', ['review', 'review2']]]) {
+    const { r } = check(drop(codeBatch(), ...labels));
+    expectFail(r, `RC-19 ${role} 없음`, '구성', 'BAT-901', null, ['코드 묶음에', role]);
   }
+  // verify는 없어도 된다(ADR-0372 T1. 옛 사건 'verify 없음'은 실패였다)
+  const nv = check(drop(codeBatch(), 'verify'));
+  expectPass(nv.r, 'RC-19 verify 없음', 1, CODE_N - 1);
   // 리뷰 반영·기록은 없어도 된다
-  const { r } = check(drop(codeBatch(), 'rfTest', 'rfImpl', 'record'));
+  const { r } = check(drop(codeBatch(), 'rfTest', 'review2', 'rfImpl', 'record'));
   expectPass(r, 'RC-19 review-fix·record 없음', 1, 5);
 });
 
@@ -616,7 +635,7 @@ test('RC-21 ④ 기록만 묶음은 계획 파일 없이 통과한다', () => {
   expectPass(one.r, 'RC-21 기록만', 1, 1);
   assert.equal(batchLine(one.r, 'W7-L1'), summary('W7-L1', '기록만', 1, [0, 0, 0, 0, 0, 0, 1, 0]), one.r.all);
   const two = check([...codeBatch(), w7]);
-  expectPass(two.r, 'RC-21 코드 묶음 뒤 기록만', 2, 9);
+  expectPass(two.r, 'RC-21 코드 묶음 뒤 기록만', 2, CODE_N + 1);
 });
 
 test('RC-22 ⑤ 구현 커밋이 시험 파일을 바꾸면 실패한다', () => {
@@ -638,14 +657,14 @@ test('RC-22 ⑤ 구현 커밋이 시험 파일을 바꾸면 실패한다', () =>
 test('RC-23 ⑤ 시험 파일이 아닌 비슷한 경로는 통과한다', () => {
   const near = ['services/contest/a.ts', 'src/latest/a.ts', 'src/testing.ts', 'src/test.ts', 'apps/web/e2e-utils/a.ts', 'tools/ci/git-fixture.mjs'];
   const one = check(addFiles(codeBatch(), 'impl', Object.fromEntries(near.map((p) => [p, '고침\n']))));
-  expectPass(one.r, 'RC-23 계획의 예', 1, 8);
+  expectPass(one.r, 'RC-23 계획의 예', 1, CODE_N);
   // 경계: 대소문자가 다른 마디·이름, 마디 이름이 비슷한 것, 이름의 앞이나 뒤가 빈 것
   const edge = [
     'services/edge/Test/a.ts', 'services/edge/tests/a.ts', 'services/edge/test-ints/a.ts', 'services/edge/__tests/a.ts', 'services/edge/E2E/a.ts',
     'services/edge/e2e.ts', 'services/edge/a.Test.ts', 'services/edge/a.SPEC.ts', 'services/edge/src/.test.ts', 'services/edge/src/a.test', 'services/edge/src/a.spec',
   ];
   const two = check(addFiles(codeBatch(), 'impl', Object.fromEntries(edge.map((p) => [p, '고침\n']))));
-  expectPass(two.r, 'RC-23 경계', 1, 8);
+  expectPass(two.r, 'RC-23 경계', 1, CODE_N);
 });
 
 test('RC-24 ⑤ 시험 파일을 옮기는 구현 커밋은 실패한다', () => {
@@ -685,7 +704,7 @@ test('RC-26 ⑥ 코드를 쓰지 않는 역할이 코드 경로를 바꾸면 실
   // 경계(계획 8의 2 허용 목록): docs/ 아래, 코드 경로 밖의 .md(맨 위가 아닌 곳의 같은 이름, 비슷한 맨 위 이름 포함)
   const near = ['docs/apps/a.md', 'notes/services/a.md', 'toolbox/a.md', '.githubx/a.md', 'loadtest/README.md', 'specs/a.md'];
   const { r } = check(addFiles(codeBatch(), 'plan', Object.fromEntries(near.map((p) => [p, '\n']))));
-  expectPass(r, 'RC-26 코드 경로가 아닌 곳', 1, 8);
+  expectPass(r, 'RC-26 코드 경로가 아닌 곳', 1, CODE_N);
 });
 
 // 세션 실패 줄(계획 §1 출력 세부 셋의 첫째): 세션의 역할은 범위에서 처음 나온 커밋의 역할이고, 다른 역할로 처음 나온 커밋마다
@@ -714,8 +733,9 @@ test('RC-27 ⑦ 다른 역할끼리 같은 세션은 실패한다', () => {
   expectSession(two.r, 'RC-27 BAT-901 impl 세션 = BAT-903 test 세션', [['BAT-903', two.sha['b3.test'], 's-t3', 'impl', 'test']]);
   const three = check(set(codeBatch(), 'record', { session: S.impl }));
   expectSession(three.r, 'RC-27 record 세션 = impl 세션', [['BAT-901', three.sha.record, S.impl, 'impl', 'record']]);
+  // ADR-0372 차례에서는 Fix-By: test 커밋이 impl보다 먼저라 그 세션의 첫 역할이 test이고, 뒤의 impl 커밋에 줄이 선다
   const four = check(set(codeBatch(), 'rfTest', { session: S.impl }));
-  expectSession(four.r, 'RC-27 Fix-By: test 커밋이 impl 세션', [['BAT-901', four.sha.rfTest, S.impl, 'impl', 'test']]);
+  expectSession(four.r, 'RC-27 Fix-By: test 커밋이 impl 세션', [['BAT-901', four.sha.impl, S.impl, 'test', 'impl']]);
   // 세션 하나가 역할 셋: 새 역할마다 처음 나온 커밋에 한 줄씩. 같은 새 역할의 두 번째 커밋(Fix-By: impl)은 줄을 더하지 않는다
   const seq = ['impl', 'review', 'rfImpl'].reduce((q, l) => set(q, l, { session: S.test }), codeBatch());
   const five = check(seq);
@@ -745,11 +765,11 @@ test('RC-29 ⑧ 머리 커밋의 계획 파일을 읽는다', () => {
   const { head } = build(codeBatch());
   rmSync(join(dir, 'docs/review/plans/BAT-901.md'));
   dirtied();
-  expectPass(run(head), 'RC-29 작업 트리에서 지움', 1, 8);
+  expectPass(run(head), 'RC-29 작업 트리에서 지움', 1, CODE_N);
   build(codeBatch());
   write({ 'docs/review/plans/BAT-901.md': '# 작업 트리에만 있는 깨진 계획\n' });
   dirtied();
-  expectPass(run(head), 'RC-29 작업 트리에서 깨뜨림', 1, 8);
+  expectPass(run(head), 'RC-29 작업 트리에서 깨뜨림', 1, CODE_N);
   build(codeBatch());
 });
 
@@ -787,7 +807,7 @@ test('RC-31 ⑧ 절 제목의 허용 꼴', () => {
     ['하위 제목 밑에만 내용이 있는 ## 검증', swap(p, VERIFY, '## 검증\n\n### 세부\n\n틀린 구현 1개를 모두 잡았다.\n\n')],
   ]) {
     const { r } = check(withPlan(text));
-    expectPass(r, `RC-31 ${name}`, 1, 9);
+    expectPass(r, `RC-31 ${name}`, 1, CODE_N + 1);
   }
   const { r } = check(docBatch());
   expectPass(r, 'RC-31 문서 묶음에 실패 확인·검증 없음', 1, 4);
@@ -817,7 +837,7 @@ test('RC-32 ⑨ 담당 표 머리·칸', () => {
   }
   // 첫 표만 담당 표다: 그 뒤의 다른 표는 보지 않는다
   const { r } = check(withPlan(codePlan('BAT-901', { after: '\n| 메모 | 값 |\n| --- | --- |\n| 아무 | 것 |\n' })));
-  expectPass(r, 'RC-32 담당 표 뒤의 다른 표', 1, 9);
+  expectPass(r, 'RC-32 담당 표 뒤의 다른 표', 1, CODE_N + 1);
 });
 
 test('RC-33 ⑨ 담당 표 시각', () => {
@@ -847,7 +867,7 @@ test('RC-33 ⑨ 담당 표 시각', () => {
     ['오프셋을 맞추면 끝이 뒤(글자로는 앞)', '2026-11-16T08:00+09:00', '2026-11-16T07:30+08:00'],
   ]) {
     const { r } = check(withPlan(at(start, end)));
-    expectPass(r, `RC-33 ${name}`, 1, 9);
+    expectPass(r, `RC-33 ${name}`, 1, CODE_N + 1);
   }
 });
 
@@ -861,10 +881,10 @@ test('RC-34 ⑨ 커밋의 역할·세션이 표에 있어야 한다', () => {
     expectFail(r, `RC-34 ${name}`, '담당 표', 'BAT-901', null);
   }
   // review-fix 세션은 test·impl 줄로 충분하고, record 세션(s-sup)은 표에 없어도 된다(좋은 묶음 그대로)
-  expectPass(check(codeBatch()).r, 'RC-34 review-fix·record', 1, 8);
+  expectPass(check(codeBatch()).r, 'RC-34 review-fix·record', 1, CODE_N);
   // 커밋이 없는 줄이 더 있어도 된다
   const { r } = check(withPlan(codePlan('BAT-901', { rows: [...codeRows(), row('review', 's-old')] })));
-  expectPass(r, 'RC-34 커밋 없는 줄', 1, 9);
+  expectPass(r, 'RC-34 커밋 없는 줄', 1, CODE_N + 1);
 });
 
 test('RC-35 ⑩ 실패를 모두 찍고 Actions 꼴을 쓴다', () => {
@@ -874,7 +894,7 @@ test('RC-35 ⑩ 실패를 모두 찍고 Actions 꼴을 쓴다', () => {
   const r = run(head);
   expectFail(r, 'RC-35 꼬리말', '꼬리말', 'BAT-901', sha.record);
   expectFail(r, 'RC-35 시험 파일', '시험 파일', 'BAT-901', sha.impl, [p]);
-  assert.equal(batchLine(r, 'BAT-901'), summary('BAT-901', '코드', 8, [1, 1, 1, 1, 2, 1, 1, 0]), `RC-35: 실패해도 묶음 줄을 찍는다\n${r.all}`);
+  assert.equal(batchLine(r, 'BAT-901'), summary('BAT-901', '코드', CODE_N, CODE_COUNT), `RC-35: 실패해도 묶음 줄을 찍는다\n${r.all}`);
   const gh = run(head, { env: { GITHUB_ACTIONS: 'true' } });
   expectFail(gh, 'RC-35 Actions 꼬리말', '꼬리말', 'BAT-901', sha.record, [], '::error::');
   expectFail(gh, 'RC-35 Actions 시험 파일', '시험 파일', 'BAT-901', sha.impl, ['services/a/test/100%25.test.ts'], '::error::');
@@ -886,7 +906,9 @@ test('RC-35 ⑩ 실패를 모두 찍고 Actions 꼴을 쓴다', () => {
 // 리뷰 반영 사양: 지적 번호와 바꾼 파일을 준다(시험 쪽은 s-test, 구현 쪽은 s-impl)
 const rfTestOf = (label, findings, files = { 'services/a/test/x.test.ts': `시험 ${label}\n` }) => spec(label, 'review-fix', 'BAT-901', S.test, files, { fixBy: 'test', findings });
 const rfImplOf = (label, findings, files = { 'services/a/src/x.ts': `export const x = () => '${label}';\n` }) => spec(label, 'review-fix', 'BAT-901', S.impl, files, { fixBy: 'impl', findings });
-const BEFORE_RF = ['plan', 'test', 'impl', 'review'];
+// 리뷰 반영 사건의 앞뒤(ADR-0372): 시험 리뷰 → 구현 → 리뷰 반영 → 다시 시험 리뷰(시험 고정, T3) → 검증
+const BEFORE_RF = ['plan', 'test', 'review', 'impl'];
+const AFTER_RF = ['review2', 'verify', 'record'];
 
 test('RC-36 ⑤ 파이썬 시험과 test-sim 폴더도 시험 파일이다', () => {
   const cases = [];
@@ -910,7 +932,7 @@ test('RC-37 ⑤ 파이썬·test-sim과 비슷한 경로는 시험 파일이 아�
     'services/q/test-sims/a.ts', 'services/r/Test-sim/a.ts', 'apps/web/src/shared/lib/test-ts-resolve.mjs',
   ];
   const { r } = check(addFiles(codeBatch(), 'impl', Object.fromEntries(near.map((p) => [p, '고침\n']))));
-  expectPass(r, 'RC-37', 1, 8);
+  expectPass(r, 'RC-37', 1, CODE_N);
 });
 
 test('RC-38 ⑥ 코드를 쓰지 않는 역할은 문서 밖 경로를 못 바꾼다', () => {
@@ -949,14 +971,15 @@ test('RC-39 ⑥ 허용 목록 안은 통과한다', () => {
   a = addFiles(a, 'record', { 'specs/README.md': '# 명세\n', 'deploy/README.md': '# 배포\n' });
   const d = addFiles(docBatch(), 'doc', { 'README.md': '고침\n', 'CLAUDE.md': '# 규칙\n' }).map((s) => ({ ...s, label: `d.${s.label}` }));
   const { r } = check([...a, ...d]);
-  expectPass(r, 'RC-39', 2, 12);
+  expectPass(r, 'RC-39', 2, CODE_N + 4);
 });
 
 test('RC-40 ③ 구현 뒤의 plan 커밋', () => {
   const late = (files) => [...codeBatch(), spec('planLate', 'plan', 'BAT-901', S.plan, files)];
-  const one = check(pick(late({ 'docs/PROGRESS.md': '정본 빈칸을 고쳤다\n' }), ['plan', 'test', 'impl', 'planLate', ...REST]));
-  expectPass(one.r, 'RC-40 구현 뒤 plan이 docs/PROGRESS.md만 고침', 1, 9);
-  const two = check(pick(late({ 'docs/PROGRESS.md': '정본 빈칸을 고쳤다\n', 'services/a/src/x.ts': '계획이 고침\n' }), ['plan', 'test', 'impl', 'planLate', ...REST]));
+  const order = [...PRE_IMPL, 'impl', 'planLate', ...POST_IMPL];
+  const one = check(pick(late({ 'docs/PROGRESS.md': '정본 빈칸을 고쳤다\n' }), order));
+  expectPass(one.r, 'RC-40 구현 뒤 plan이 docs/PROGRESS.md만 고침', 1, CODE_N + 1);
+  const two = check(pick(late({ 'docs/PROGRESS.md': '정본 빈칸을 고쳤다\n', 'services/a/src/x.ts': '계획이 고침\n' }), order));
   expectFail(two.r, 'RC-40 구현 뒤 plan이 services/a/src/x.ts도 고침', '코드 경로', 'BAT-901', two.sha.planLate, ['services/a/src/x.ts']);
 });
 
@@ -969,14 +992,16 @@ const mixed = () => [
 ];
 
 test('RC-41 ③ 첫 구현 전에는 plan과 test가 섞여도 된다', () => {
-  const one = check(pick(mixed(), ['plan', 'test', 'plan2', 'test2', 'plan3', 'impl', ...REST]));
-  expectPass(one.r, 'RC-41 plan → test → plan → test → plan → impl', 1, 11);
-  const two = check(pick(mixed(), ['plan', 'plan2', 'test', 'test2', 'impl', ...REST]));
-  expectPass(two.r, 'RC-41 plan → plan → test → test → impl', 1, 10);
+  // ADR-0372: 섞인 plan·test는 첫 review(그리고 첫 impl) 앞이다
+  const tail = ['review', 'rfTest', 'review2', 'impl', ...POST_IMPL];
+  const one = check(pick(mixed(), ['plan', 'test', 'plan2', 'test2', 'plan3', ...tail]));
+  expectPass(one.r, 'RC-41 plan → test → plan → test → plan → impl', 1, 12);
+  const two = check(pick(mixed(), ['plan', 'plan2', 'test', 'test2', ...tail]));
+  expectPass(two.r, 'RC-41 plan → plan → test → test → impl', 1, 11);
 });
 
 test('RC-42 ③ 첫 구현 전 섞기의 경계', () => {
-  const one = check(pick(mixed(), ['test', 'plan', 'test2', 'impl', ...REST]));
+  const one = check(pick(mixed(), ['test', 'plan', 'test2', 'review', 'rfTest', 'review2', 'impl', ...POST_IMPL]));
   expectFail(one.r, 'RC-42 test → plan → test → impl', '차례', 'BAT-901', one.sha.test);
   const two = check(pick(mixed(), ['plan', 'plan2', 'impl', 'test', ...REST]));
   expectFail(two.r, 'RC-42 plan → plan → impl → test', '차례', 'BAT-901', two.sha.impl);
@@ -1003,35 +1028,35 @@ test('RC-43 ① Finding 꼬리말', () => {
   const doc = check(retrail(docBatch(), 'doc', (t) => [...t, 'Finding: RV-902']));
   expectFail(doc.r, 'RC-43 doc 커밋에 Finding', '꼬리말', 'BAT-902', doc.sha.doc);
   // 지적 둘은 Finding 두 줄(값 꼴은 Batch와 같다: RV-01, A2-17)
-  const two = check(pick([...codeBatch(), rfTestOf('rfT', ['RV-01', 'A2-17']), rfImplOf('rfI', ['RV-01', 'A2-17'])], [...BEFORE_RF, 'rfT', 'rfI', 'verify', 'record']));
-  expectPass(two.r, 'RC-43 Finding 두 줄', 1, 8);
+  const two = check(pick([...codeBatch(), rfTestOf('rfT', ['RV-01', 'A2-17']), rfImplOf('rfI', ['RV-01', 'A2-17'])], [...BEFORE_RF, 'rfT', 'rfI', ...AFTER_RF]));
+  expectPass(two.r, 'RC-43 Finding 두 줄', 1, 9);
 });
 
 test('RC-44 ③ 리뷰 반영은 지적마다 시험 쪽이 먼저다', () => {
   const base901 = codeBatch();
   const expectOrder = (r, label, sha, finding) => expectFail(r, label, '차례', 'BAT-901', sha, [finding]);
-  const one = check(pick([...base901, rfImplOf('i1', ['RV-01'])], [...BEFORE_RF, 'i1', 'verify', 'record']));
+  const one = check(pick([...base901, rfImplOf('i1', ['RV-01'])], [...BEFORE_RF, 'i1', ...AFTER_RF]));
   expectOrder(one.r, 'RC-44 Fix-By: impl(RV-01)만', one.sha.i1, 'RV-01');
-  const two = check(pick([...base901, rfImplOf('i1', ['RV-01']), rfTestOf('t1', ['RV-01'])], [...BEFORE_RF, 'i1', 't1', 'verify', 'record']));
+  const two = check(pick([...base901, rfImplOf('i1', ['RV-01']), rfTestOf('t1', ['RV-01'])], [...BEFORE_RF, 'i1', 't1', ...AFTER_RF]));
   expectOrder(two.r, 'RC-44 impl(RV-01) → test(RV-01)', two.sha.i1, 'RV-01');
-  const three = check(pick([...base901, rfTestOf('t1', ['RV-01']), rfImplOf('i1', ['RV-01']), rfImplOf('i2', ['RV-02'])], [...BEFORE_RF, 't1', 'i1', 'i2', 'verify', 'record']));
+  const three = check(pick([...base901, rfTestOf('t1', ['RV-01']), rfImplOf('i1', ['RV-01']), rfImplOf('i2', ['RV-02'])], [...BEFORE_RF, 't1', 'i1', 'i2', ...AFTER_RF]));
   expectOrder(three.r, 'RC-44 test(RV-01) → impl(RV-01) → impl(RV-02)', three.sha.i2, 'RV-02');
   assert.deepEqual(failures(three.r.out).filter((f) => f.check === '차례' && three.sha.i1.startsWith(f.hash)), [], `RC-44: 시험 쪽이 먼저인 impl(RV-01)에 차례 실패를 찍었다\n${three.r.all}`);
   // 시험 쪽 커밋이 다른 묶음(BAT-903)에만 있다
   const t903 = spec('b3.t1', 'review-fix', 'BAT-903', S.test, { 'services/b/test/x.test.ts': '시험 903\n' }, { fixBy: 'test', findings: ['RV-01'] });
-  const four = check([...pick([...base901, rfImplOf('i1', ['RV-01'])], [...BEFORE_RF, 'i1', 'verify', 'record']), ...bat903(), t903]);
+  const four = check([...pick([...base901, rfImplOf('i1', ['RV-01'])], [...BEFORE_RF, 'i1', ...AFTER_RF]), ...bat903(), t903]);
   expectOrder(four.r, 'RC-44 test(RV-01)이 BAT-903에만', four.sha.i1, 'RV-01');
 });
 
 test('RC-45 ③ 리뷰 반영 차례의 통과 꼴', () => {
   const base901 = codeBatch();
-  const one = check(pick([...base901, rfTestOf('t1', ['RV-01', 'RV-02']), rfImplOf('i1', ['RV-01']), rfImplOf('i2', ['RV-02'])], [...BEFORE_RF, 't1', 'i1', 'i2', 'verify', 'record']));
-  expectPass(one.r, 'RC-45 test(RV-01·RV-02) → impl(RV-01) → impl(RV-02)', 1, 9);
-  const two = check(pick([...base901, rfTestOf('t1', ['RV-01']), rfTestOf('t2', ['RV-01']), rfImplOf('i1', ['RV-01'])], [...BEFORE_RF, 't1', 't2', 'i1', 'verify', 'record']));
-  expectPass(two.r, 'RC-45 test(RV-01) → test(RV-01) → impl(RV-01)', 1, 9);
+  const one = check(pick([...base901, rfTestOf('t1', ['RV-01', 'RV-02']), rfImplOf('i1', ['RV-01']), rfImplOf('i2', ['RV-02'])], [...BEFORE_RF, 't1', 'i1', 'i2', ...AFTER_RF]));
+  expectPass(one.r, 'RC-45 test(RV-01·RV-02) → impl(RV-01) → impl(RV-02)', 1, 10);
+  const two = check(pick([...base901, rfTestOf('t1', ['RV-01']), rfTestOf('t2', ['RV-01']), rfImplOf('i1', ['RV-01'])], [...BEFORE_RF, 't1', 't2', 'i1', ...AFTER_RF]));
+  expectPass(two.r, 'RC-45 test(RV-01) → test(RV-01) → impl(RV-01)', 1, 10);
   const docOnly = rfImplOf('i3', ['RV-03'], { 'tools/ci/README.md': '# 표 고침\n', 'docs/PROGRESS.md': '문구 고침\n' });
-  const three = check(pick([...base901, docOnly], [...BEFORE_RF, 'rfTest', 'rfImpl', 'i3', 'verify', 'record']));
-  expectPass(three.r, 'RC-45 .md만 고친 impl(RV-03)', 1, 9);
+  const three = check(pick([...base901, docOnly], [...BEFORE_RF, 'rfTest', 'rfImpl', 'i3', ...AFTER_RF]));
+  expectPass(three.r, 'RC-45 .md만 고친 impl(RV-03)', 1, 10);
 });
 
 test('RC-46 ③ 문서 예외의 경계', () => {
@@ -1040,7 +1065,7 @@ test('RC-46 ③ 문서 예외의 경계', () => {
     ['.github/workflows/a.yml만', { '.github/workflows/a.yml': 'name: a\n' }],
     ['tools/ci/README.md.bak만', { 'tools/ci/README.md.bak': '옛 표\n' }],
   ]) {
-    const { r, sha } = check(pick([...codeBatch(), rfImplOf('i3', ['RV-03'], files)], [...BEFORE_RF, 'rfTest', 'rfImpl', 'i3', 'verify', 'record']));
+    const { r, sha } = check(pick([...codeBatch(), rfImplOf('i3', ['RV-03'], files)], [...BEFORE_RF, 'rfTest', 'rfImpl', 'i3', ...AFTER_RF]));
     expectFail(r, `RC-46 ${name}`, '차례', 'BAT-901', sha.i3, ['RV-03']);
   }
 });
@@ -1049,7 +1074,7 @@ test('RC-46 ③ 문서 예외의 경계', () => {
 test('RC-47 ⑥ test 커밋은 시험 파일 밖의 코드 파일(빈 뼈대)을 바꿔도 통과한다', () => {
   const skeleton = { 'services/a/src/y.ts': "export const y = () => { throw new Error('아직 없음'); };\n", 'packages/p/src/a.ts': 'export {};\n', 'apps/web/src/a.ts': 'export {};\n', 'tools/ci/new-check.mjs': "process.stderr.write('아직 없음\\n');\n" };
   const { r } = check(addFiles(codeBatch(), 'test', skeleton));
-  expectPass(r, 'RC-47', 1, 8);
+  expectPass(r, 'RC-47', 1, CODE_N);
 });
 
 // ---- 검증 지적 VF-01과 감독 결정의 차례 뜻(계획 9, 2026-11-16) ----
@@ -1071,20 +1096,21 @@ test('RC-48 ⑧⑨ 문서 묶음의 계획 파일 절과 담당 표', () => {
   }
 });
 
-// 시험 먼저의 뜻(계획 9의 2): 첫 시험 쪽이 첫 구현 쪽보다 앞이면 된다. 구현 뒤의 시험 쪽 커밋은 막지 않는다
+// 시험 먼저의 뜻(계획 9의 2): 첫 시험 쪽이 첫 구현 쪽보다 앞이면 된다. 구현 뒤의 시험 쪽 커밋은 막지 않는다.
+// ADR-0372 T3: 다만 시험 파일을 바꾼 마지막 시험 쪽 커밋 뒤에는 다시 시험 리뷰(review2)가 있어야 한다
 test('RC-49 ③ 구현 뒤의 시험 커밋은 통과한다', () => {
-  const one = check(pick(mixed(), ['plan', 'test', 'impl', 'test2', 'review', 'rfTest', 'rfImpl', 'verify', 'record']));
-  expectPass(one.r, 'RC-49 impl 뒤 test(시험 이의에 답한 고침)', 1, 9);
-  const two = check(pick(mixed(), ['plan', 'test', 'impl', 'review', 'rfTest', 'rfImpl', 'verify', 'test2', 'record']));
-  expectPass(two.r, 'RC-49 verify 뒤 test(살아남은 틀린 구현을 잡는 시험)', 1, 9);
+  const one = check(pick(mixed(), ['plan', 'test', 'review', 'impl', 'test2', 'rfTest', 'review2', 'rfImpl', 'verify', 'record']));
+  expectPass(one.r, 'RC-49 impl 뒤 test(시험 이의에 답한 고침)', 1, 10);
+  const two = check(pick(mixed(), ['plan', 'test', 'review', 'impl', 'rfTest', 'rfImpl', 'verify', 'test2', 'review2', 'record']));
+  expectPass(two.r, 'RC-49 verify 뒤 test(살아남은 틀린 구현을 잡는 시험)', 1, 10);
 });
 
 test('RC-50 ③ 같은 지적에서 구현 쪽 뒤의 시험 쪽 커밋은 통과한다', () => {
-  const one = check(pick([...codeBatch(), rfTestOf('t1', ['RV-01']), rfImplOf('i1', ['RV-01']), rfTestOf('t2', ['RV-01'])], [...BEFORE_RF, 't1', 'i1', 't2', 'verify', 'record']));
-  expectPass(one.r, 'RC-50 test(RV-01) → impl(RV-01) → test(RV-01)', 1, 9);
+  const one = check(pick([...codeBatch(), rfTestOf('t1', ['RV-01']), rfImplOf('i1', ['RV-01']), rfTestOf('t2', ['RV-01'])], [...BEFORE_RF, 't1', 'i1', 't2', ...AFTER_RF]));
+  expectPass(one.r, 'RC-50 test(RV-01) → impl(RV-01) → test(RV-01)', 1, 10);
   const seq = [...codeBatch(), rfTestOf('t1', ['RV-01']), rfTestOf('t2', ['RV-02']), rfImplOf('i1', ['RV-01']), rfImplOf('i2', ['RV-02']), rfTestOf('t3', ['RV-01']), rfTestOf('t4', ['RV-02'])];
-  const two = check(pick(seq, [...BEFORE_RF, 't1', 't2', 'i1', 'i2', 't3', 't4', 'verify', 'record']));
-  expectPass(two.r, 'RC-50 지적 둘을 엇갈려', 1, 12);
+  const two = check(pick(seq, [...BEFORE_RF, 't1', 't2', 'i1', 'i2', 't3', 't4', ...AFTER_RF]));
+  expectPass(two.r, 'RC-50 지적 둘을 엇갈려', 1, 13);
 });
 
 test('RC-51 ③ 같은 지적에서 구현 쪽이 첫 시험 쪽보다 앞서면 실패한다', () => {
@@ -1093,9 +1119,9 @@ test('RC-51 ③ 같은 지적에서 구현 쪽이 첫 시험 쪽보다 앞서면
     const lines_ = failures(r.out).filter((f) => f.check === '차례');
     assert.equal(lines_.length, 1, `${label}: [차례] 줄이 하나가 아니다(뒤의 구현 쪽이나 시험이 먼저인 지적에도 찍었다)\n${r.all}`);
   };
-  const one = check(pick([...codeBatch(), rfImplOf('i1', ['RV-01']), rfTestOf('t1', ['RV-01']), rfImplOf('i2', ['RV-01'])], [...BEFORE_RF, 'i1', 't1', 'i2', 'verify', 'record']));
+  const one = check(pick([...codeBatch(), rfImplOf('i1', ['RV-01']), rfTestOf('t1', ['RV-01']), rfImplOf('i2', ['RV-01'])], [...BEFORE_RF, 'i1', 't1', 'i2', ...AFTER_RF]));
   only(one.r, 'RC-51 impl(RV-01) → test(RV-01) → impl(RV-01)', one.sha.i1, 'RV-01');
-  const two = check(pick([...codeBatch(), rfTestOf('t1', ['RV-01']), rfImplOf('i2', ['RV-02']), rfImplOf('i1', ['RV-01']), rfTestOf('t2', ['RV-02'])], [...BEFORE_RF, 't1', 'i2', 'i1', 't2', 'verify', 'record']));
+  const two = check(pick([...codeBatch(), rfTestOf('t1', ['RV-01']), rfImplOf('i2', ['RV-02']), rfImplOf('i1', ['RV-01']), rfTestOf('t2', ['RV-02'])], [...BEFORE_RF, 't1', 'i2', 'i1', 't2', ...AFTER_RF]));
   only(two.r, 'RC-51 RV-02만 구현 쪽이 앞섬', two.sha.i2, 'RV-02');
 });
 
@@ -1143,14 +1169,17 @@ function bat950(o = {}) {
 const onPre = (seq) => check(seq, { start: preStart(), base: preStart() });
 const rf950 = (label, files = { 'services/a/test/x.test.ts': `시험 ${label}\n` }) => spec(label, 'review-fix', 'BAT-950', S.test, files, { fixBy: 'test', findings: ['RV-950'] });
 const extra950 = (label, role, session, files, more = {}) => spec(label, role, 'BAT-950', session, files, more);
+// 시험 고정(ADR-0372 T3)에 쓰는 다시 시험 리뷰
+const r950 = (label) => extra950(label, 'review', S.review, { [`docs/review/notes/BAT-950-${label}.md`]: `${label} 높음 0\n` });
 
 test('RC-52 ④ 시험만 묶음은 구현 없이 통과한다', () => {
   const one = onPre(bat950());
   expectPass(one.r, 'RC-52 BAT-950 그대로', 1, 5);
   assert.equal(batchLine(one.r, 'BAT-950'), summary('BAT-950', '시험만', 5, [1, 1, 0, 1, 0, 1, 1, 0]), one.r.all);
-  const two = onPre(pick([...bat950(), rf950('rf')], ['plan', 'test', 'review', 'rf', 'verify', 'record']));
-  expectPass(two.r, 'RC-52 review 뒤 Fix-By: test 리뷰 반영', 1, 6);
-  assert.equal(batchLine(two.r, 'BAT-950'), summary('BAT-950', '시험만', 6, [1, 1, 0, 1, 1, 1, 1, 0]), two.r.all);
+  // 리뷰 반영(시험 파일) 뒤에는 다시 시험 리뷰가 있다(ADR-0372 T3)
+  const two = onPre(pick([...bat950(), rf950('rf'), r950('review2')], ['plan', 'test', 'review', 'rf', 'review2', 'verify', 'record']));
+  expectPass(two.r, 'RC-52 review 뒤 Fix-By: test 리뷰 반영', 1, 7);
+  assert.equal(batchLine(two.r, 'BAT-950'), summary('BAT-950', '시험만', 7, [1, 1, 0, 2, 1, 1, 1, 0]), two.r.all);
   const three = onPre(addFiles(bat950(), 'test', { 'docs/PROGRESS.md': '시험을 고쳤다\n' }));
   expectPass(three.r, 'RC-52 test 커밋이 시험 파일과 docs/PROGRESS.md를 함께 고침', 1, 5);
   for (const p of ['services/a/src/a.spec.tsx', 'services/a/x/test-int/a.ts', 'services/a/x/test-sim/a.ts', 'services/a/x/__tests__/a.ts', 'apps/web/e2e/a.ts', 'loadtest/test/a.mjs', 'services/q/py/test_a.py']) {
@@ -1199,13 +1228,14 @@ test('RC-55 ④ 시험만 묶음의 구성', () => {
     ['Fix-By: impl 리뷰 반영 섞임', pick([...g, rf950('rfT'), rfImpl], ['plan', 'test', 'review', 'rfT', 'rfImpl', 'verify', 'record'])],
     ['doc 커밋 섞임', pick([...g, doc], ['plan', 'test', 'doc', 'review', 'verify', 'record'])],
     ['review 없음', drop(g, 'review')],
-    ['verify 없음', drop(g, 'verify')],
     ['test 없음', drop(g, 'test')],
     ['plan 대신 test 커밋이 Batch-Kind를 닮', set(bat950({ kind: null }), 'test', { kind: 'test-only' })],
   ]) {
     const { r } = onPre(seq);
     expectFail(r, `RC-55 ${name}`, '구성', 'BAT-950', null);
   }
+  // verify는 없어도 된다(ADR-0372 T5. 옛 사건 'verify 없음'은 실패였다)
+  expectPass(onPre(drop(g, 'verify')).r, 'RC-55 verify 없음', 1, 4);
 });
 
 test('RC-56 ① Batch-Kind 꼬리말', () => {
@@ -1247,9 +1277,11 @@ test('RC-57 ③ 시험만 묶음의 차례', () => {
     extra950('plan2', 'plan', S.plan, { 'docs/review/plans/BAT-950.md': `${plan950()}\n둘째 계획 고침.\n` }),
     extra950('test2', 'test', S.test, { 'services/a/test/y.test.ts': '시험 2\n' }),
     extra950('test3', 'test', S.test, { 'services/a/test/z.test.ts': '시험 3\n' }),
+    r950('review2'),
   ];
-  const { r } = onPre(pick(more, ['plan', 'test', 'plan2', 'test2', 'review', 'test3', 'verify', 'record']));
-  expectPass(r, 'RC-57 plan → test → plan → test → review → test → verify', 1, 8);
+  // review 뒤 시험 커밋은 다시 시험 리뷰를 받는다(ADR-0372 T3)
+  const { r } = onPre(pick(more, ['plan', 'test', 'plan2', 'test2', 'review', 'test3', 'review2', 'verify', 'record']));
+  expectPass(r, 'RC-57 plan → test → plan → test → review → test → review → verify', 1, 9);
 });
 
 test('RC-58 ⑧⑨ 시험만 묶음의 계획 파일', () => {
@@ -1270,9 +1302,9 @@ test('RC-59 ④⑥ 시험만 묶음의 규칙은 그 묶음에만 걸린다', ()
   // BAT-901(코드)의 test 커밋은 services/a/src/x.ts에 빈 뼈대를 더한다
   const q = bat950({ prefix: 'q.' });
   const one = onPre([...q.slice(0, 2), ...codeBatch(), ...q.slice(2)]);
-  expectPass(one.r, 'RC-59 시험만 묶음과 코드 묶음이 섞임', 2, 13);
+  expectPass(one.r, 'RC-59 시험만 묶음과 코드 묶음이 섞임', 2, CODE_N + 5);
   assert.equal(batchLine(one.r, 'BAT-950'), summary('BAT-950', '시험만', 5, [1, 1, 0, 1, 0, 1, 1, 0]), one.r.all);
-  assert.equal(batchLine(one.r, 'BAT-901'), summary('BAT-901', '코드', 8, [1, 1, 1, 1, 2, 1, 1, 0]), one.r.all);
+  assert.equal(batchLine(one.r, 'BAT-901'), summary('BAT-901', '코드', CODE_N, CODE_COUNT), one.r.all);
   const two = onPre([...q.slice(0, 2), ...drop(codeBatch(), 'impl'), ...q.slice(2)]);
   expectFail(two.r, 'RC-59 BAT-901에 impl 없음', '구성', 'BAT-901', null);
   assert.deepEqual(failures(two.r.out).filter((f) => f.batch === 'BAT-950'), [], `RC-59: BAT-950에 실패 줄이 있다\n${two.r.all}`);
@@ -1282,15 +1314,13 @@ test('RC-59 ④⑥ 시험만 묶음의 규칙은 그 묶음에만 걸린다', ()
   expectFail(three.r, 'RC-59 BAT-901 test 커밋의 빈 뼈대', '코드 경로', 'BAT-901', three.sha.test, ['services/a/src/x.ts']);
   expectFail(three.r, 'RC-59 BAT-901 impl', '구성', 'BAT-901', null);
   expectFail(three.r, 'RC-59 BAT-950 구현 없음', '구성', 'BAT-950', null);
-  assert.equal(batchLine(three.r, 'BAT-901'), summary('BAT-901', '시험만', 8, [1, 1, 1, 1, 2, 1, 1, 0]), three.r.all);
+  assert.equal(batchLine(three.r, 'BAT-901'), summary('BAT-901', '시험만', CODE_N, CODE_COUNT), three.r.all);
   assert.equal(batchLine(three.r, 'BAT-950'), summary('BAT-950', '코드', 5, [1, 1, 0, 1, 0, 1, 1, 0]), three.r.all);
 });
 
 // ---- 검증은 마지막 코드 고침 뒤(계획 W7-L1-roles-testonly 7, 2026-11-16) ----
 
 const LAST_FIX = '마지막 코드 고침 커밋 뒤에 verify 커밋이 없다';
-const v901 = (label) => spec(label, 'verify', 'BAT-901', S.verify, { [`docs/review/notes/BAT-901-${label}.md`]: `${label} 다 잡았다\n` });
-const r901 = (label) => spec(label, 'review', 'BAT-901', S.review, { [`docs/review/notes/BAT-901-${label}.md`]: `${label} 높음 0\n` });
 const v950 = (label) => extra950(label, 'verify', S.verify, { [`docs/review/notes/BAT-950-${label}.md`]: `${label} 다 잡았다\n` });
 const onlyOrder = (r, label, batch, sha, reason = []) => {
   expectFail(r, label, '차례', batch, sha, reason);
@@ -1298,14 +1328,16 @@ const onlyOrder = (r, label, batch, sha, reason = []) => {
 };
 
 test('RC-60 ③ 리뷰와 검증의 차례는 보지 않는다', () => {
-  const g = [...codeBatch(), v901('verify2'), r901('review2')];
-  const one = check(pick(g, ['plan', 'test', 'impl', 'verify', 'review', 'record']));
-  expectPass(one.r, 'RC-60 코드 plan → test → impl → verify → review', 1, 6);
-  const two = check(pick(g, ['plan', 'test', 'impl', 'review', 'verify', 'review2']));
-  expectPass(two.r, 'RC-60 코드 review → verify → review', 1, 6);
+  // ADR-0372 시험 먼저 코드 묶음에서는 첫 review가 첫 impl 앞, 첫 verify가 첫 impl 뒤라 첫 verify가 첫 review 앞일 수 없다.
+  // 그래서 verify 뒤에 review가 다시 오는 꼴로 본다
+  const g = [...codeBatch(), v901('verify2'), r901('review3')];
+  const one = check(pick(g, ['plan', 'test', 'review', 'impl', 'verify', 'review3', 'record']));
+  expectPass(one.r, 'RC-60 코드 plan → test → review → impl → verify → review', 1, 7);
+  const two = check(pick(g, ['plan', 'test', 'review', 'impl', 'verify', 'review3', 'verify2']));
+  expectPass(two.r, 'RC-60 코드 review → impl → verify → review → verify', 1, 7);
   // 옛 RC-16 'verify가 첫 review 앞'(리뷰 반영 뒤에 다시 검증)
-  const three = check(pick(g, ['plan', 'test', 'impl', 'verify', 'review', 'rfTest', 'rfImpl', 'verify2', 'record']));
-  expectPass(three.r, 'RC-60 코드 verify → review → 리뷰 반영 → verify', 1, 9);
+  const three = check(pick(g, ['plan', 'test', 'review', 'impl', 'verify', 'review3', 'rfTest', 'rfImpl', 'review2', 'verify2', 'record']));
+  expectPass(three.r, 'RC-60 코드 verify → review → 리뷰 반영 → verify', 1, 11);
   // 시험만 묶음(옛 RC-57 'verify가 첫 review 앞')
   const four = onPre(pick(bat950(), ['plan', 'test', 'verify', 'review']));
   expectPass(four.r, 'RC-60 시험만 plan → test → verify → review', 1, 4);
@@ -1315,23 +1347,24 @@ test('RC-60 ③ 리뷰와 검증의 차례는 보지 않는다', () => {
 
 test('RC-61 ③ 검증 → 고침 → 다시 검증은 통과한다', () => {
   const g = [...codeBatch(), v901('verify2'), v901('verify3'), rfTestOf('t1', ['RV-01']), rfImplOf('i1', ['RV-01']), rfTestOf('t2', ['RV-02']), rfImplOf('i2', ['RV-02'])];
-  const one = check(pick(g, ['plan', 'test', 'impl', 'review', 'verify', 't1', 'i1', 'verify2', 'record']));
-  expectPass(one.r, 'RC-61 verify → 고침 → verify', 1, 9);
-  const two = check(pick(g, ['plan', 'test', 'impl', 'review', 'verify', 't1', 'i1', 'verify2', 't2', 'i2', 'verify3', 'record']));
-  expectPass(two.r, 'RC-61 세 바퀴', 1, 12);
+  // 시험 파일을 바꾼 마지막 Fix-By: test 뒤에는 review2(다시 시험 리뷰, ADR-0372 T3)를 둔다
+  const one = check(pick(g, ['plan', 'test', 'review', 'impl', 'verify', 't1', 'i1', 'review2', 'verify2', 'record']));
+  expectPass(one.r, 'RC-61 verify → 고침 → verify', 1, 10);
+  const two = check(pick(g, ['plan', 'test', 'review', 'impl', 'verify', 't1', 'i1', 'verify2', 't2', 'i2', 'review2', 'verify3', 'record']));
+  expectPass(two.r, 'RC-61 세 바퀴', 1, 13);
   // 마지막 verify 뒤에 시험 쪽 커밋(시험 파일)만 온다: 코드 묶음에서는 코드 고침이 아니다
-  const three = check(pick(g, ['plan', 'test', 'impl', 'review', 't1', 'i1', 'verify', 't2', 'record']));
-  expectPass(three.r, 'RC-61 마지막 verify 뒤 Fix-By: test만', 1, 9);
+  const three = check(pick(g, ['plan', 'test', 'review', 'impl', 't1', 'i1', 'verify', 't2', 'review2', 'record']));
+  expectPass(three.r, 'RC-61 마지막 verify 뒤 Fix-By: test만', 1, 10);
 });
 
 test('RC-62 ③ 마지막 코드 고침 뒤에 검증이 없으면 실패한다', () => {
   const impl2 = spec('impl2', 'impl', 'BAT-901', S.impl, { 'services/a/src/x.ts': 'export const x = () => 3;\n' });
   const g = [...codeBatch(), v901('verify2'), rfTestOf('t1', ['RV-01']), rfImplOf('i1', ['RV-01']), rfTestOf('t2', ['RV-02']), rfImplOf('i2', ['RV-02']), impl2];
-  const one = check(pick(g, ['plan', 'test', 'impl', 'review', 'verify', 't1', 'i1', 'record']));
+  const one = check(pick(g, ['plan', 'test', 'review', 'impl', 'verify', 't1', 'i1', 'review2', 'record']));
   onlyOrder(one.r, 'RC-62 verify → Fix-By: test → Fix-By: impl', 'BAT-901', one.sha.i1, [LAST_FIX]);
-  const two = check(pick(g, ['plan', 'test', 'impl', 'review', 'verify', 'impl2', 'record']));
+  const two = check(pick(g, ['plan', 'test', 'review', 'impl', 'verify', 'impl2', 'record']));
   onlyOrder(two.r, 'RC-62 유일한 verify 뒤 impl', 'BAT-901', two.sha.impl2, [LAST_FIX]);
-  const three = check(pick(g, ['plan', 'test', 'impl', 'review', 'verify', 't1', 'i1', 'verify2', 't2', 'i2', 'record']));
+  const three = check(pick(g, ['plan', 'test', 'review', 'impl', 'verify', 't1', 'i1', 'verify2', 't2', 'i2', 'review2', 'record']));
   onlyOrder(three.r, 'RC-62 verify → 고침 → verify → 고침', 'BAT-901', three.sha.i2, [LAST_FIX]);
 });
 
@@ -1340,27 +1373,31 @@ test('RC-63 ③ .md만 바꾼 구현 쪽 커밋은 코드 고침이 아니다', 
   const implDoc = spec('implDoc', 'impl', 'BAT-901', S.impl, { 'tools/ci/README.md': '# 표 고침\n', 'docs/PROGRESS.md': '문구 고침\n' });
   const iMix = rfImplOf('iMix', ['RV-03'], { 'tools/ci/README.md': '# 표 고침\n', 'tools/ci/roles-check.mjs': '// 고침\n' });
   const g = [...codeBatch(), iDoc, implDoc, iMix];
-  const one = check(pick(g, ['plan', 'test', 'impl', 'review', 'rfTest', 'rfImpl', 'verify', 'iDoc', 'record']));
-  expectPass(one.r, 'RC-63 verify 뒤 Fix-By: impl이 tools/ci/README.md만', 1, 9);
-  const two = check(pick(g, ['plan', 'test', 'impl', 'review', 'rfTest', 'rfImpl', 'verify', 'implDoc', 'record']));
-  expectPass(two.r, 'RC-63 verify 뒤 impl이 .md만', 1, 9);
-  const three = check(pick(g, ['plan', 'test', 'impl', 'review', 'rfTest', 'rfImpl', 'verify', 'iMix', 'record']));
+  const upToVerify = [...PRE_IMPL, 'impl', 'rfImpl', 'verify'];
+  const one = check(pick(g, [...upToVerify, 'iDoc', 'record']));
+  expectPass(one.r, 'RC-63 verify 뒤 Fix-By: impl이 tools/ci/README.md만', 1, CODE_N + 1);
+  const two = check(pick(g, [...upToVerify, 'implDoc', 'record']));
+  expectPass(two.r, 'RC-63 verify 뒤 impl이 .md만', 1, CODE_N + 1);
+  const three = check(pick(g, [...upToVerify, 'iMix', 'record']));
   expectFail(three.r, 'RC-63 verify 뒤 Fix-By: impl이 .md와 코드를 함께', '차례', 'BAT-901', three.sha.iMix, [LAST_FIX]);
 });
 
 test('RC-64 ③ 첫 검증은 첫 구현 뒤다', () => {
-  const { r, sha } = check(pick([...codeBatch(), v901('verify2')], ['plan', 'test', 'verify', 'impl', 'review', 'verify2']));
-  onlyOrder(r, 'RC-64 plan → test → verify → impl → review → verify', 'BAT-901', sha.verify);
+  // ADR-0372: review는 impl 앞이라 plan → test → review → verify → impl → verify로 본다
+  const { r, sha } = check(pick([...codeBatch(), v901('verify2')], ['plan', 'test', 'review', 'verify', 'impl', 'verify2']));
+  onlyOrder(r, 'RC-64 plan → test → review → verify → impl → verify', 'BAT-901', sha.verify);
 });
 
 test('RC-65 ③ 시험만 묶음의 검증 차례', () => {
-  const g = [...bat950(), rf950('rf'), rf950('rfDoc', { 'docs/PROGRESS.md': '시험 이름을 고쳤다\n' }), v950('verify2'), extra950('test2', 'test', S.test, { 'services/a/test/y.test.ts': '시험 2\n' })];
-  const one = onPre(pick(g, ['plan', 'test', 'review', 'verify', 'rf', 'record']));
-  onlyOrder(one.r, 'RC-65 verify 뒤 Fix-By: test(시험 파일), 다시 verify 없음', 'BAT-950', one.sha.rf);
-  const two = onPre(pick(g, ['plan', 'test', 'review', 'verify', 'test2', 'record']));
-  onlyOrder(two.r, 'RC-65 verify 뒤 test(시험 파일), 다시 verify 없음', 'BAT-950', two.sha.test2);
-  const three = onPre(pick(g, ['plan', 'test', 'review', 'verify', 'rf', 'verify2', 'record']));
-  expectPass(three.r, 'RC-65 verify → Fix-By: test → verify', 1, 7);
+  // 시험 파일을 바꾼 시험 쪽 커밋 뒤에는 review2(다시 시험 리뷰, ADR-0372 T3)를 두어 검증 차례 줄만 남긴다
+  const g = [...bat950(), rf950('rf'), rf950('rfDoc', { 'docs/PROGRESS.md': '시험 이름을 고쳤다\n' }), v950('verify2'), extra950('test2', 'test', S.test, { 'services/a/test/y.test.ts': '시험 2\n' }), r950('review2')];
+  const NO_VERIFY = 'verify 커밋이 없다';
+  const one = onPre(pick(g, ['plan', 'test', 'review', 'verify', 'rf', 'review2', 'record']));
+  onlyOrder(one.r, 'RC-65 verify 뒤 Fix-By: test(시험 파일), 다시 verify 없음', 'BAT-950', one.sha.rf, [NO_VERIFY]);
+  const two = onPre(pick(g, ['plan', 'test', 'review', 'verify', 'test2', 'review2', 'record']));
+  onlyOrder(two.r, 'RC-65 verify 뒤 test(시험 파일), 다시 verify 없음', 'BAT-950', two.sha.test2, [NO_VERIFY]);
+  const three = onPre(pick(g, ['plan', 'test', 'review', 'verify', 'rf', 'review2', 'verify2', 'record']));
+  expectPass(three.r, 'RC-65 verify → Fix-By: test → verify', 1, 8);
   const four = onPre(pick(g, ['plan', 'test', 'review', 'verify', 'rfDoc', 'record']));
   expectPass(four.r, 'RC-65 verify 뒤 Fix-By: test가 docs/PROGRESS.md만', 1, 6);
   const five = onPre(pick(g, ['plan', 'verify', 'test', 'review', 'verify2', 'record']));
@@ -1378,10 +1415,11 @@ test('RC-66 ③ 문서 묶음에는 검증 차례가 걸리지 않는다', () =>
 
 const NOT_VERIFY = '검증';
 const count = (r, name) => failures(r.out).filter((f) => f.check === name).length;
-// 고침 뒤의 마지막 verify(vX)만 바꿔 보는 사건: plan → test → impl → review → verify → Fix-By: test → Fix-By: impl → vX → record
+// 고침 뒤의 마지막 verify(vX)만 바꿔 보는 사건(ADR-0372 차례):
+// plan → test → review → impl → verify → Fix-By: test → Fix-By: impl → review(다시 시험 리뷰) → vX → record
 const lastVerify = (vx) => {
   const g = [...codeBatch(), rfTestOf('t1', ['RV-01']), rfImplOf('i1', ['RV-01']), { ...v901('vX'), ...vx }];
-  return pick(g, ['plan', 'test', 'impl', 'review', 'verify', 't1', 'i1', 'vX', 'record']);
+  return pick(g, ['plan', 'test', 'review', 'impl', 'verify', 't1', 'i1', 'review2', 'vX', 'record']);
 };
 
 test('RC-67 ③④ 빈 verify로 마지막 검증을 비켜 갈 수 없다', () => {
@@ -1408,27 +1446,30 @@ test("RC-68 ③④ '검증' 절을 바꾼 다시 검증은 센다", () => {
     ["'검증' 절의 기존 줄 하나를 고침", { touch: { section: '검증', mode: 'edit' }, files: {} }],
   ]) {
     const { r } = check(lastVerify(vx));
-    expectPass(r, `RC-68 ${name}`, 1, 9);
+    expectPass(r, `RC-68 ${name}`, 1, 10);
   }
 });
 
 test('RC-69 ④ 유일한 verify가 세지 않으면 구성 실패다', () => {
   const one = check(set(drop(codeBatch(), 'rfTest', 'rfImpl'), 'verify', { touch: false, files: {} }));
   expectFail(one.r, 'RC-69 코드 묶음 verify가 빈 커밋', '구성', 'BAT-901', one.sha.verify, [NOT_VERIFY]);
-  expectFail(one.r, 'RC-69 코드 묶음 verify 없음', '구성', 'BAT-901', null);
+  // ADR-0372 T1·T5: verify가 없어도 되므로 'verify 없음' [구성] 줄은 더 나오지 않는다(옛 기대는 그 줄이 있었다)
+  assert.equal(count(one.r, '구성'), 1, `RC-69 코드 묶음: [구성] 줄이 하나가 아니다\n${one.r.all}`);
   const two = onPre(set(bat950(), 'verify', { touch: false }));
   expectFail(two.r, 'RC-69 시험만 묶음 verify가 다른 파일만', '구성', 'BAT-950', two.sha.verify, [NOT_VERIFY]);
-  expectFail(two.r, 'RC-69 시험만 묶음 verify 없음', '구성', 'BAT-950', null);
+  assert.equal(count(two.r, '구성'), 1, `RC-69 시험만 묶음: [구성] 줄이 하나가 아니다\n${two.r.all}`);
 });
 
 test("RC-70 ③④ review 커밋도 '리뷰' 절을 바꿔야 센다", () => {
-  const one = check(set(codeBatch(), 'review', { touch: false, files: {} }));
+  // 좋은 묶음의 review는 둘(review·review2)이라 둘 다 빈 커밋으로 만들어 '유일한 review'와 같은 사건으로 본다
+  const noReview = set(set(codeBatch(), 'review', { touch: false, files: {} }), 'review2', { touch: false, files: {} });
+  const one = check(noReview);
   expectFail(one.r, 'RC-70 유일한 review가 빈 커밋', '구성', 'BAT-901', one.sha.review, ['리뷰']);
-  expectFail(one.r, 'RC-70 유일한 review가 빈 커밋: review 없음', '구성', 'BAT-901', null);
+  expectFail(one.r, 'RC-70 유일한 review가 빈 커밋: review 없음', '구성', 'BAT-901', null, ['review']);
   const two = check(set(codeBatch(), 'review', { touch: '검증' }));
   expectFail(two.r, "RC-70 review가 '검증' 절만 고침", '구성', 'BAT-901', two.sha.review, ['리뷰']);
   // 빈 review 뒤, 첫 verify 앞의 Fix-By: test 리뷰 반영: 앞 역할(첫 review·첫 verify)이 없다
-  const three = check(set(codeBatch(), 'review', { touch: false, files: {} }));
+  const three = check(noReview);
   expectFail(three.r, 'RC-70 빈 review 뒤 첫 verify 앞의 리뷰 반영', '차례', 'BAT-901', three.sha.rfTest);
   const four = check(set(docBatch(), 'review', { touch: false, files: { 'notes/a.md': '리뷰가 고침\n' } }));
   expectFail(four.r, 'RC-70 문서 묶음 review가 notes/a.md만', '구성', 'BAT-902', four.sha.review, ['리뷰']);
@@ -1436,9 +1477,9 @@ test("RC-70 ③④ review 커밋도 '리뷰' 절을 바꿔야 센다", () => {
 
 test('RC-71 ③ 절 비교는 그 커밋의 첫 부모와 한다', () => {
   const g = [...codeBatch(), v901('verify2')];
-  const order = ['plan', 'test', 'impl', 'review', 'rfTest', 'rfImpl', 'verify', 'verify2', 'record'];
+  const order = [...PRE_IMPL, 'impl', 'rfImpl', 'verify', 'verify2', 'record'];
   const one = check(pick(g, order));
-  expectPass(one.r, 'RC-71 둘째 verify가 줄 하나를 더함', 1, 9);
+  expectPass(one.r, 'RC-71 둘째 verify가 줄 하나를 더함', 1, CODE_N + 1);
   const two = check(pick(set(g, 'verify2', { touch: { section: '검증', mode: 'same' }, files: {} }), order));
   expectFail(two.r, 'RC-71 둘째 verify가 첫째와 같은 내용을 그대로 둠', '구성', 'BAT-901', two.sha.verify2, [NOT_VERIFY]);
   // verify 커밋이 다른 묶음 BAT-903의 계획 파일 '검증' 절만 고침
@@ -1449,13 +1490,13 @@ test('RC-71 ③ 절 비교는 그 커밋의 첫 부모와 한다', () => {
   const start = commit(dir, { 'docs/review/plans/BAT-901.md': codePlan('BAT-901') }, '범위 앞의 계획 파일');
   current = start;
   const four = check(codeBatch(), { start, base: start });
-  expectPass(four.r, 'RC-71 범위 앞에 차 있던 검증 절에 줄을 더함', 1, 8);
+  expectPass(four.r, 'RC-71 범위 앞에 차 있던 검증 절에 줄을 더함', 1, CODE_N);
 });
 
 test('RC-72 ④ 내용 검사는 review·verify에만 걸린다', () => {
-  expectPass(check(set(codeBatch(), 'record', { files: {} })).r, 'RC-72 record 빈 커밋', 1, 8);
+  expectPass(check(set(codeBatch(), 'record', { files: {} })).r, 'RC-72 record 빈 커밋', 1, CODE_N);
   const planLate = spec('planLate', 'plan', 'BAT-901', S.plan, {}, { touch: '계획' });
-  expectPass(check([...codeBatch(), planLate]).r, "RC-72 plan 커밋이 '계획' 절만 고침", 1, 9);
+  expectPass(check([...codeBatch(), planLate]).r, "RC-72 plan 커밋이 '계획' 절만 고침", 1, CODE_N + 1);
   expectPass(check(docBatch()).r, "RC-72 doc 커밋이 '리뷰' 절을 안 바꿈", 1, 4);
   expectPass(check([spec('w7', 'record', 'W7-L1', S.record, { 'notes/wave7.md': '웨이브 7 보고\n' })]).r, 'RC-72 기록만 묶음 record', 1, 1);
 });
@@ -1613,8 +1654,9 @@ test('RC-78 ① Batch-Order 꼬리말', () => {
   expectFail(doc.r, 'RC-78 doc 커밋에 Batch-Order', '꼬리말', 'BAT-902', doc.sha.doc);
   assert.equal(failures(doc.r.out).length, 1, `RC-78 doc 커밋에 Batch-Order: 실패 줄이 하나가 아니다\n${doc.r.all}`);
   assert.equal(batchLine(doc.r, 'BAT-902'), summary('BAT-902', '문서', 4, [1, 0, 0, 1, 0, 0, 1, 1]), doc.r.all);
-  // 값이 틀리거나 둘: 밝힌 것으로 세지 않아 시험 먼저 코드 묶음이 되고 [차례]도 나온다
-  const cases = ['Impl-first', 'impl_first', 'implfirst', 'test-first', ''].map((v) => [`값 '${v}'`, retrail(bat960(), 'plan', (t) => t.map((x) => (x === ORDER ? `Batch-Order: ${v}` : x)))]);
+  // 값이 틀리거나 둘: 밝힌 것으로 세지 않아 시험 먼저 코드 묶음이 되고 [차례]도 나온다.
+  // 'test-first'는 ADR-0372 T9에서 맞는 값이 되어 이 목록에서 뺐다(ADR-0372 T9 시험이 본다)
+  const cases = ['Impl-first', 'impl_first', 'implfirst', ''].map((v) => [`값 '${v}'`, retrail(bat960(), 'plan', (t) => t.map((x) => (x === ORDER ? `Batch-Order: ${v}` : x)))]);
   cases.push(['plan 커밋에 Batch-Order 둘', retrail(bat960(), 'plan', (t) => [...t, ORDER])]);
   for (const [name, seq] of cases) {
     const { r, sha } = check(seq);
@@ -1702,21 +1744,21 @@ test('RC-83 ④⑥ 정방향 규칙은 그 묶음에만 걸린다', () => {
   const f = bat960({ prefix: 'f.', area: 'c' });
   // BAT-901(시험 먼저)의 test 커밋은 services/a/src/x.ts에 빈 뼈대를 더한다
   const one = check([...c.slice(0, 2), ...f, ...c.slice(2)]);
-  expectPass(one.r, 'RC-83 정방향 묶음과 시험 먼저 묶음이 섞임', 2, 16);
+  expectPass(one.r, 'RC-83 정방향 묶음과 시험 먼저 묶음이 섞임', 2, CODE_N + 8);
   assert.equal(batchLine(one.r, 'BAT-960'), sum960(FWD, 8, ALL8), one.r.all);
-  assert.equal(batchLine(one.r, 'BAT-901'), summary('BAT-901', '코드', 8, ALL8), one.r.all);
-  const two = check([...pick(c, ['plan', 'impl', 'test']), ...f, ...c.slice(3)]);
+  assert.equal(batchLine(one.r, 'BAT-901'), summary('BAT-901', '코드', CODE_N, CODE_COUNT), one.r.all);
+  const two = check([...pick(c, ['plan', 'impl', 'test']), ...f, ...pick(c, REST)]);
   expectFail(two.r, 'RC-83 BAT-901의 impl이 첫 test 앞', '차례', 'BAT-901', two.sha.impl, ['impl', 'test']);
   assert.deepEqual(failures(two.r.out).filter((x) => x.batch === 'BAT-960'), [], `RC-83: BAT-960에 실패 줄이 있다\n${two.r.all}`);
   assert.equal(batchLine(two.r, 'BAT-960'), sum960(FWD, 8, ALL8), two.r.all);
-  assert.equal(batchLine(two.r, 'BAT-901'), summary('BAT-901', '코드', 8, ALL8), two.r.all);
+  assert.equal(batchLine(two.r, 'BAT-901'), summary('BAT-901', '코드', CODE_N, CODE_COUNT), two.r.all);
   // Batch-Order를 BAT-901의 plan 커밋에 닮: BAT-901이 정방향이 되어 빈 뼈대가 막히고, BAT-960은 시험 먼저라 impl 먼저가 막힌다
   const c2 = set(c, 'plan', { order: 'impl-first' });
   const f2 = bat960({ prefix: 'f.', area: 'c', order: null });
   const three = check([...c2.slice(0, 2), ...f2, ...c2.slice(2)]);
   expectFail(three.r, 'RC-83 BAT-901 test 커밋의 빈 뼈대', '코드 경로', 'BAT-901', three.sha.test, ['정방향', 'services/a/src/x.ts']);
   expectFail(three.r, 'RC-83 BAT-960 impl 먼저', '차례', 'BAT-960', three.sha['f.impl'], ['impl', 'test']);
-  assert.equal(batchLine(three.r, 'BAT-901'), summary('BAT-901', FWD, 8, ALL8), three.r.all);
+  assert.equal(batchLine(three.r, 'BAT-901'), summary('BAT-901', FWD, CODE_N, CODE_COUNT), three.r.all);
   assert.equal(batchLine(three.r, 'BAT-960'), sum960('코드', 8, ALL8), three.r.all);
 });
 
@@ -1732,4 +1774,240 @@ test('RC-84 ⑧⑨ 정방향 묶음의 계획 파일', () => {
     const { r } = check(seq);
     expectFail(r, `RC-84 ${name}`, check_, 'BAT-960', null);
   }
+});
+
+// ---- 시험 먼저·시험 고정(ADR-0372 결정 5, 계획 docs/review/plans/FIX-roles-tdd.md §2 T1~T9·§3의 1~17, 2026-11-23) ----
+// 단언 값(끝 코드, 검사 이름·묶음·해시, 까닭 글, 묶음 줄 종류)은 계획 §2 표의 '실패 꼴' 칸과 ADR-0372 결정 5에서 가져왔다.
+// 새 roles-check.mjs 코드는 보지 않고 썼다(ADR-0372 결정 1)
+// 시험 이름은 'RC-<번호> <검사 번호> ADR-0372 T<규칙 번호>(계획 §3의 <시험 목록 번호>)'다. RC-92는 §3 목록 밖이고 §2 T3의 대상(시험만 묶음)에서 왔다
+
+const TDD = 'BAT-970';
+const F971 = 'BAT-971';
+const planPathOf = (id) => `docs/review/plans/${id}.md`;
+const FROZEN = '시험 파일을 고친 마지막 시험 쪽 커밋 뒤에 review 커밋이 없다(시험 고정 전 시험 리뷰, ADR-0372)';
+const ROLES4 = ['plan', 'test', 'review', 'impl'];
+const ROLES5 = [...ROLES4, 'verify'];
+const F_ROLES = ['plan', 'impl', 'test'];
+
+// 계획 파일: '실패 확인'·'담당 표'는 늘 차 있다. '리뷰'·'검증' 절은 null이면 없고, 'empty'면 제목만 두어 그 역할 커밋이 채우며, 'filled'면 차 있다
+function tddPlan(id, { review = 'empty', verify = null, roles = ROLES4 } = {}) {
+  const sec = (name, mode) => (mode === null ? [] : [`## ${name}`, '', ...(mode === 'filled' ? [`${name} 담당이 적었다.`, ''] : [])]);
+  return [
+    `# 작업 계획: ${id}`, '', '## 계획', '', '시험 목록을 정한다.', '',
+    '## 실패 확인', '', '`node --test` 시험 3개 가운데 3개가 실패했다(아직 없음).', '',
+    '## 시험 이의', '',
+    ...sec('리뷰', review),
+    ...sec('검증', verify),
+    '## 담당 표', '', HEADER, SEP, ...roles.map((r) => row(r, S[r])), '',
+  ].join('\n');
+}
+
+// 가장 작은 시험 먼저 코드 묶음 BAT-970(계획 §3의 1): plan → test(빈 뼈대·시험 파일) → review → impl. verify 없음
+const SRC970 = 'services/t/src/x.ts';
+const TST970 = 'services/t/test/x.test.ts';
+function bat970(o = {}) {
+  return [
+    spec('plan', 'plan', TDD, S.plan, { [planPathOf(TDD)]: o.plan ?? tddPlan(TDD) }),
+    spec('test', 'test', TDD, S.test, { [SRC970]: "export const x = () => { throw new Error('아직 없음'); };\n", [TST970]: '시험 1\n' }),
+    spec('review', 'review', TDD, S.review, { [`docs/review/notes/${TDD}-review.md`]: '높음 0\n' }),
+    spec('impl', 'impl', TDD, S.impl, { [SRC970]: 'export const x = () => 1;\n' }),
+  ];
+}
+const x970 = (label, role, session, files, more = {}) => spec(label, role, TDD, session, files, more);
+const rfT970 = x970('rfT', 'review-fix', S.test, { [TST970]: '시험 1\n시험 2\n' }, { fixBy: 'test', findings: ['RV-01'] });
+const review2of970 = x970('review2', 'review', S.review, { [`docs/review/notes/${TDD}-review2.md`]: '반영 확인, 시험 고정\n' });
+const test2of970 = x970('test2', 'test', S.test, { [TST970]: '시험 1\n시험 이의 고침\n' });
+const testMd970 = x970('testMd', 'test', S.test, { [`docs/review/notes/${TDD}-test.md`]: '시험 이름 설명을 고쳤다\n' });
+const rfMd970 = x970('rfMd', 'review-fix', S.test, { [`docs/review/notes/${TDD}-rf.md`]: '지적 RV-02에 답했다\n' }, { fixBy: 'test', findings: ['RV-02'] });
+const verifyOf970 = (label) => x970(label, 'verify', S.verify, { [`docs/review/notes/${TDD}-${label}.md`]: `${label} 다 잡았다\n` });
+const impl2of970 = x970('impl2', 'impl', S.impl, { [SRC970]: 'export const x = () => 2;\n' });
+const plan2of970 = (order) => x970('plan2', 'plan', S.plan, { [planPathOf(TDD)]: `${tddPlan(TDD)}\n차례를 바꾼다.\n` }, { order });
+// 머리 커밋의 계획 파일만 바꾸는 늦은 plan 커밋
+const planFixOf = (id, text) => spec('planFix', 'plan', id, S.plan, { [planPathOf(id)]: text });
+
+// 가장 작은 정방향 묶음 BAT-971(계획 §3의 8): plan(Batch-Order: impl-first) → impl → test. review·verify 없음, '리뷰'·'검증' 절 없음
+const SRC971 = 'services/u/src/x.ts';
+const TST971 = 'services/u/test/x.test.ts';
+function bat971(o = {}) {
+  return [
+    spec('plan', 'plan', F971, S.plan, { [planPathOf(F971)]: o.plan ?? tddPlan(F971, { review: null, roles: F_ROLES }) }, { order: o.order ?? 'impl-first' }),
+    spec('impl', 'impl', F971, S.impl, { [SRC971]: 'export const x = () => 1;\n' }),
+    spec('test', 'test', F971, S.test, { [TST971]: '시험 1\n' }),
+  ];
+}
+const x971 = (label, role, session, files, more = {}) => spec(label, role, F971, session, files, more);
+const review971 = x971('review', 'review', S.review, { [`docs/review/notes/${F971}-review.md`]: '높음 0\n' });
+const test2of971 = x971('test2', 'test', S.test, { [TST971]: '시험 1\n시험 2\n' });
+const verify971 = x971('verify', 'verify', S.verify, { [`docs/review/notes/${F971}-verify.md`]: '다 잡았다\n' });
+const planWithReview971 = () => tddPlan(F971, { roles: [...F_ROLES, 'review'] });
+
+// 시험만 묶음 BAT-950의 계획 파일('검증' 절 없음, '리뷰' 절은 review 커밋이 채운다)
+const plan950t = (o = {}) => tddPlan('BAT-950', { roles: ['plan', 'test', 'review'], ...o });
+
+// 그 검사의 실패 줄이 꼭 하나이고 묶음·해시가 맞으며 까닭이 계획 §2의 꼴과 글자 그대로 같은지 본다
+function expectOne(r, label, name, batch, sha, reason) {
+  expectFail(r, label, name, batch, sha, [reason]);
+  const got = failures(r.out).filter((f) => f.check === name);
+  assert.equal(got.length, 1, `${label}: [${name}] 줄이 하나가 아니다\n${r.all}`);
+  assert.equal(got[0].reason, reason, `${label}: 까닭이 계획 §2의 꼴과 다르다\n${r.all}`);
+}
+
+test('RC-85 ④ ADR-0372 T1(§3의 1) 시험 먼저 코드 묶음은 plan → test → review → impl이면 verify·검증 절 없이 통과한다', () => {
+  const { r } = check(bat970());
+  expectPass(r, 'RC-85', 1, 4);
+  assert.equal(batchLine(r, TDD), summary(TDD, '코드', 4, [1, 1, 1, 1, 0, 0, 0, 0]), r.all);
+});
+
+test('RC-86 ④ ADR-0372 T1(§3의 2) review가 없으면 [구성]에 review를 적는다', () => {
+  const { r } = check(pick(bat970(), ['plan', 'test', 'impl']));
+  expectOne(r, 'RC-86 plan → test → impl', '구성', TDD, null, '코드 묶음에 review 커밋이 없다');
+});
+
+test('RC-87 ③ ADR-0372 T2(§3의 3) 첫 impl이 첫 review보다 먼저면 [차례] 실패다', () => {
+  const { r, sha } = check(pick(bat970(), ['plan', 'test', 'impl', 'review']));
+  expectOne(r, 'RC-87 plan → test → impl → review', '차례', TDD, sha.impl, '첫 impl 커밋이 첫 review 커밋보다 먼저 왔다');
+  // 같은 차례 규칙의 다른 이웃: 첫 review가 첫 test보다 먼저(plan < test < review). 시험 고정 줄도 함께 나올 수 있어 줄 수는 보지 않는다
+  const two = check(pick(bat970(), ['plan', 'review', 'test', 'impl']));
+  expectFail(two.r, 'RC-87 plan → review → test → impl', '차례', TDD, two.sha.review, ['첫 review 커밋이 첫 test 커밋보다 먼저 왔다']);
+});
+
+test('RC-88 ③ ADR-0372 T3(§3의 4) 리뷰 반영(시험 파일) 뒤에 다시 시험 리뷰가 있으면 통과한다', () => {
+  const { r } = check(pick([...bat970(), rfT970, review2of970], ['plan', 'test', 'review', 'rfT', 'review2', 'impl']));
+  expectPass(r, 'RC-88 plan → test → review → Fix-By: test → review → impl', 1, 6);
+  assert.equal(batchLine(r, TDD), summary(TDD, '코드', 6, [1, 1, 1, 2, 1, 0, 0, 0]), r.all);
+});
+
+test('RC-89 ③ ADR-0372 T3(§3의 5) 리뷰 반영(시험 파일) 뒤 시험 리뷰 없이 구현하면 시험 고정 실패다', () => {
+  const { r, sha } = check(pick([...bat970(), rfT970], ['plan', 'test', 'review', 'rfT', 'impl']));
+  expectOne(r, 'RC-89 plan → test → review → Fix-By: test → impl', '차례', TDD, sha.rfT, FROZEN);
+  // 시험 파일을 바꾼 시험 쪽 커밋이 review 뒤에 둘이면 해시는 그 가운데 마지막 것이다(계획 §2 T3 '마지막 시험 쪽 커밋')
+  const two = check(pick([...bat970(), rfT970, test2of970], ['plan', 'test', 'review', 'rfT', 'test2', 'impl']));
+  expectOne(two.r, 'RC-89 plan → test → review → Fix-By: test → test → impl', '차례', TDD, two.sha.test2, FROZEN);
+});
+
+test('RC-90 ③ ADR-0372 T3(§3의 6) 구현 뒤 시험 커밋(시험 이의 고침)은 다시 시험 리뷰를 받아야 한다', () => {
+  const one = check([...bat970(), test2of970]);
+  expectOne(one.r, 'RC-90 plan → test → review → impl → test', '차례', TDD, one.sha.test2, FROZEN);
+  const two = check([...bat970(), test2of970, review2of970]);
+  expectPass(two.r, 'RC-90 plan → test → review → impl → test → review', 1, 6);
+  assert.equal(batchLine(two.r, TDD), summary(TDD, '코드', 6, [1, 2, 1, 2, 0, 0, 0, 0]), two.r.all);
+});
+
+test('RC-91 ③ ADR-0372 T3(§3의 7) 시험 파일을 바꾸지 않고 .md만 바꾼 시험 쪽 커밋은 시험 고정 실패가 아니다', () => {
+  const { r } = check([...bat970(), testMd970, rfMd970]);
+  expectPass(r, 'RC-91 impl 뒤 test·Fix-By: test가 docs/의 .md만', 1, 6);
+});
+
+test('RC-92 ③ ADR-0372 T3(§2 T3 대상) 시험만 묶음에도 시험 고정을 본다', () => {
+  const { r, sha } = check(pick([...bat950({ plan: plan950t() }), rf950('rf')], ['plan', 'test', 'review', 'rf']));
+  expectOne(r, 'RC-92 시험만 plan → test → review → Fix-By: test', '차례', 'BAT-950', sha.rf, FROZEN);
+});
+
+test('RC-93 ④ ADR-0372 T4(§3의 8) 정방향 묶음은 plan → impl → test만으로 통과하고 시험 고정을 보지 않는다', () => {
+  const one = check(bat971());
+  expectPass(one.r, 'RC-93 plan → impl → test', 1, 3);
+  assert.equal(batchLine(one.r, F971), summary(F971, FWD, 3, [1, 1, 1, 0, 0, 0, 0, 0]), one.r.all);
+  // review 뒤의 시험 커밋(시험 파일)에 다시 시험 리뷰가 없어도 된다(T3은 정방향에 쓰지 않는다)
+  const two = check([...bat971({ plan: planWithReview971() }), review971, test2of971]);
+  expectPass(two.r, 'RC-93 plan → impl → test → review → test', 1, 5);
+  assert.equal(batchLine(two.r, F971), summary(F971, FWD, 5, [1, 2, 1, 1, 0, 0, 0, 0]), two.r.all);
+});
+
+test('RC-94 ③ ADR-0372 T4(§3의 9) 정방향 묶음의 review가 첫 test보다 먼저면 지금처럼 [차례] 실패다', () => {
+  const { r, sha } = check(pick([...bat971({ plan: planWithReview971() }), review971], ['plan', 'impl', 'review', 'test']));
+  expectOne(r, 'RC-94 plan → impl → review → test', '차례', F971, sha.review, '첫 review 커밋이 첫 test 커밋보다 먼저 왔다');
+});
+
+test('RC-95 ④ ADR-0372 T5(§3의 10) 시험만 묶음은 plan → test → review면 verify 없이 통과하고, review가 없으면 [구성]이다', () => {
+  const g = bat950({ plan: plan950t() });
+  const one = check(pick(g, ['plan', 'test', 'review']));
+  expectPass(one.r, 'RC-95 시험만 plan → test → review', 1, 3);
+  assert.equal(batchLine(one.r, 'BAT-950'), summary('BAT-950', '시험만', 3, [1, 1, 0, 1, 0, 0, 0, 0]), one.r.all);
+  const two = check(pick(g, ['plan', 'test']));
+  expectOne(two.r, 'RC-95 시험만 plan → test', '구성', 'BAT-950', null, '시험만 묶음에 review 커밋이 없다');
+});
+
+test('RC-96 ③ ADR-0372 T6(§3의 11) verify가 있으면 마지막 코드 고침 뒤에 verify가 있어야 한다', () => {
+  const plan = tddPlan(TDD, { verify: 'empty', roles: ROLES5 });
+  const one = check([...bat970({ plan }), verifyOf970('verify'), impl2of970]);
+  expectOne(one.r, 'RC-96 plan → test → review → impl → verify → impl', '차례', TDD, one.sha.impl2, LAST_FIX);
+  const two = check([...bat970({ plan }), verifyOf970('verify'), impl2of970, verifyOf970('verify2')]);
+  expectPass(two.r, 'RC-96 … → impl → verify', 1, 7);
+});
+
+test("RC-97 ⑧ ADR-0372 T7(§3의 12) verify 커밋이 없으면 '검증' 절이 없거나 비어도 통과한다", () => {
+  expectPass(check(bat970()).r, "RC-97 '검증' 절 없음", 1, 4);
+  expectPass(check(bat970({ plan: tddPlan(TDD, { verify: 'empty' }) })).r, "RC-97 '검증' 절이 빔", 1, 4);
+});
+
+test("RC-98 ⑧ ADR-0372 T7(§3의 12) verify 커밋이 있는데 머리 커밋의 계획 파일에 '검증' 절이 없거나 비면 실패다", () => {
+  const plan = tddPlan(TDD, { verify: 'empty', roles: ROLES5 });
+  const seq = (verify) => [...bat970({ plan }), verifyOf970('verify'), planFixOf(TDD, tddPlan(TDD, { review: 'filled', verify, roles: ROLES5 }))];
+  const one = check(seq(null));
+  expectOne(one.r, "RC-98 '검증' 절 없음", '계획 파일', TDD, null, `${planPathOf(TDD)}에 '검증' 절(## 또는 ###)이 없다`);
+  assert.equal(failures(one.r.out).length, 1, `RC-98 '검증' 절 없음: 실패 줄이 하나가 아니다\n${one.r.all}`);
+  const two = check(seq('empty'));
+  expectFail(two.r, "RC-98 '검증' 절이 빔", '계획 파일', TDD, null, [planPathOf(TDD), "'검증' 절이 비었다"]);
+  assert.equal(failures(two.r.out).length, 1, `RC-98 '검증' 절이 빔: 실패 줄이 하나가 아니다\n${two.r.all}`);
+});
+
+test("RC-99 ⑧ ADR-0372 T7(§3의 12) '리뷰' 절은 시험 먼저 코드·시험만 묶음과 review가 있는 묶음에 요구한다", () => {
+  const NO_REVIEW = (id) => `${planPathOf(id)}에 '리뷰' 절(## 또는 ###)이 없다`;
+  const only = (r, label, id) => {
+    expectOne(r, label, '계획 파일', id, null, NO_REVIEW(id));
+    assert.equal(failures(r.out).length, 1, `${label}: 실패 줄이 하나가 아니다\n${r.all}`);
+  };
+  only(check([...bat970(), planFixOf(TDD, tddPlan(TDD, { review: null }))]).r, "RC-99 시험 먼저 코드 묶음에 '리뷰' 절 없음", TDD);
+  only(check([...pick(bat950({ plan: plan950t() }), ['plan', 'test', 'review']), planFixOf('BAT-950', plan950t({ review: null }))]).r, "RC-99 시험만 묶음에 '리뷰' 절 없음", 'BAT-950');
+  only(check([...bat971({ plan: planWithReview971() }), review971, planFixOf(F971, tddPlan(F971, { review: null, roles: [...F_ROLES, 'review'] }))]).r, "RC-99 review가 있는 정방향 묶음에 '리뷰' 절 없음", F971);
+  // review 커밋이 없어도 시험 먼저 코드 묶음이면 '리뷰' 절을 요구한다([구성]과 함께 나온다)
+  const none = check(pick(bat970({ plan: tddPlan(TDD, { review: null }) }), ['plan', 'test', 'impl']));
+  expectFail(none.r, "RC-99 review 없는 시험 먼저 코드 묶음에 '리뷰' 절 없음", '계획 파일', TDD, null, [NO_REVIEW(TDD)]);
+});
+
+test("RC-100 ⑧ ADR-0372 T7(§3의 12) review 없는 정방향 묶음은 '리뷰' 절이 없어도 통과한다", () => {
+  const plan = tddPlan(F971, { review: null, verify: 'empty', roles: [...F_ROLES, 'verify'] });
+  const { r } = check([...bat971({ plan }), verify971]);
+  expectPass(r, "RC-100 plan → impl → test → verify, '리뷰' 절 없음", 1, 4);
+  assert.equal(batchLine(r, F971), summary(F971, FWD, 4, [1, 1, 1, 0, 0, 1, 0, 0]), r.all);
+});
+
+test('RC-101 ④⑧ ADR-0372 T7(§3의 13) 문서 묶음은 그대로 plan·doc·review와 리뷰·담당 표 절이다', () => {
+  expectPass(check(docBatch()).r, "RC-101 좋은 문서 묶음('실패 확인'·'검증' 절 없음)", 1, 4);
+  const { r } = check(drop(docBatch(), 'review'));
+  expectOne(r, 'RC-101 문서 묶음에 review 없음', '구성', 'BAT-902', null, '문서 묶음에 review 커밋이 없다');
+});
+
+test('RC-102 ③ ADR-0372 T9(§3의 14) 정방향으로 밝힌 뒤 일이 시작되기 전에 test-first로 바꾸면 시험 먼저 코드 묶음이다', () => {
+  const g = [...set(bat970(), 'plan', { order: 'impl-first' }), plan2of970('test-first')];
+  const { r } = check(pick(g, ['plan', 'plan2', 'test', 'review', 'impl']));
+  expectPass(r, 'RC-102 plan(impl-first) → plan(test-first) → test → review → impl', 1, 5);
+  assert.equal(batchLine(r, TDD), summary(TDD, '코드', 5, [2, 1, 1, 1, 0, 0, 0, 0]), r.all);
+});
+
+test('RC-103 ③ ADR-0372 T9(§3의 15) 첫 test 뒤에 test-first로 바꾸면 늦다 [차례] 실패다', () => {
+  const g = [...set(bat970(), 'plan', { order: 'impl-first' }), plan2of970('test-first')];
+  const { r, sha } = check(pick(g, ['plan', 'test', 'plan2', 'review', 'impl']));
+  expectFail(r, 'RC-103 plan(impl-first) → test → plan(test-first) → review → impl', '차례', TDD, sha.plan2, ['Batch-Order를 단 plan 커밋이 첫 test 커밋보다 늦다']);
+  assert.equal(count(r, '차례'), 1, `RC-103: [차례] 줄이 하나가 아니다\n${r.all}`);
+  assert.equal(batchLine(r, TDD), summary(TDD, '코드', 5, [2, 1, 1, 1, 0, 0, 0, 0]), r.all);
+});
+
+test('RC-104 ①③ ADR-0372 T9(§3의 16) Batch-Order: test-first만 단 묶음은 꼬리말이 없는 것과 같고, 다른 값은 [꼬리말] 실패다', () => {
+  const tf = set(bat970(), 'plan', { order: 'test-first' });
+  const one = check(tf);
+  expectPass(one.r, 'RC-104 plan(test-first) → test → review → impl', 1, 4);
+  assert.equal(batchLine(one.r, TDD), summary(TDD, '코드', 4, [1, 1, 1, 1, 0, 0, 0, 0]), one.r.all);
+  // 꼬리말이 없는 묶음처럼 첫 impl이 첫 review보다 먼저면 T2 실패
+  const two = check(pick(tf, ['plan', 'test', 'impl', 'review']));
+  expectOne(two.r, 'RC-104 plan(test-first) → test → impl → review', '차례', TDD, two.sha.impl, '첫 impl 커밋이 첫 review 커밋보다 먼저 왔다');
+  const bad = check(set(bat970(), 'plan', { order: 'tdd' }));
+  expectFail(bad.r, 'RC-104 Batch-Order: tdd', '꼬리말', TDD, bad.sha.plan, ['Batch-Order', 'tdd']);
+});
+
+test('RC-105 ③ ADR-0372 T9(§3의 17) Batch-Order를 단 마지막 plan 커밋의 값이 차례다(test-first → impl-first면 정방향)', () => {
+  const plan2 = x971('plan2', 'plan', S.plan, { [planPathOf(F971)]: `${tddPlan(F971, { review: null, roles: F_ROLES })}\n정방향으로 바꾼다.\n` }, { order: 'impl-first' });
+  const { r } = check(pick([...bat971({ order: 'test-first' }), plan2], ['plan', 'plan2', 'impl', 'test']));
+  expectPass(r, 'RC-105 plan(test-first) → plan(impl-first) → impl → test', 1, 4);
+  assert.equal(batchLine(r, F971), summary(F971, FWD, 4, [2, 1, 1, 0, 0, 0, 0, 0]), r.all);
 });
