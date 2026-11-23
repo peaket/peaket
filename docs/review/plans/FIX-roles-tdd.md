@@ -83,6 +83,25 @@
 
 (시험 리뷰 담당이 적는다: 지적 번호·등급·내용, 반영 확인)
 
+### 시험 리뷰
+
+리뷰 담당 `coord-rolestdd-review-fc9d1433`(2026-11-23). 본 것: `git diff 0d653bfa5..HEAD -- tools/ci/roles-check.test.mjs`(시험 커밋 `eb1af535b`), 이 계획 2~4절, ADR-0372 결정 5. 시험 담당의 설명은 받지 않았다.
+
+- 3절 1~17은 모두 시험으로 있다(RC-85~RC-105, 이름의 §3 번호와 맞다). T1~T9마다 막을 예·통과할 예가 있다. 새 시험의 실패 까닭은 `expectOne`으로 2절 '실패 꼴'과 글자 그대로 맞춘다(RC-86은 `review·verify`가 함께 적히면 실패하므로 T1의 'verify는 없어도 된다'를 실제로 단언한다).
+- 계획보다 더 요구하는 단언(RC-103의 묶음 종류 `코드`와 `[차례]` 한 줄, RC-69의 `[구성]` 한 줄, RC-19의 까닭 낱말)은 T9의 '마지막 값'과 T1에서 바로 나와 근거가 있다.
+- 고친 기존 시험: 좋은 코드 묶음을 plan → test → review → review-fix(test) → review → impl …로 바꾼 것과 RC-15·49·57·61·62·65·67에 review를 더한 것은 T2·T3 때문에 꼭 필요하다. RC-16의 'review가 첫 impl 앞' 삭제, RC-19·55의 'verify 없음' 뒤집기, RC-78의 `test-first` 삭제, RC-27 줄 자리 바뀜도 규칙에서 나온다. `failures`·`expectFail`의 정규식은 그대로다.
+- 안티패턴: 고정 대기는 없다. 가짜 저장소 캐시(`build`)는 기존 그대로이고 새 시험도 그것만 쓴다.
+- 4절 확인: 구현 전 트리에서 `node --test --test-reporter=tap --test-name-pattern "RC-(86|94|70) " tools/ci/roles-check.test.mjs` → RC-86 실패(`[구성] … review·verify 커밋이 없다`), RC-94·RC-70 통과. 4절의 '처음부터 통과' 목록과 맞다.
+
+| 번호 | 등급 | 자리 | 문제 | 고치는 방향 |
+| --- | --- | --- | --- | --- |
+| RV-01 | 중간 | tools/ci/roles-check.test.mjs:1473(RC-70 셋째) | review 둘을 모두 빈 커밋으로 만든 사건이라 rfTest(시험 파일) 뒤에 센 review가 없어, T3 고정 줄(`[차례]`, 해시 rfTest)도 나온다. 까닭 없이 `expectFail`하므로 구현이 옛 검사('첫 review-fix가 첫 review·verify 앞')를 잃어도 고정 줄로 초록이 된다(옛 검사가 약해짐) | 까닭 낱말에 `review-fix`를 넣어(`['review-fix']`) 리뷰 반영 차례 줄을 집어 본다 |
+| RV-02 | 중간 | tools/ci/roles-check.test.mjs:1874-1886(RC-88·RC-89) | T3은 계획 파일 '리뷰' 절을 바꿔 센 review만 고정으로 본다. 새 시험에서 고정 뒤 review(review2)는 모두 자기 절을 바꾸므로, 절을 안 바꾼 review도 세는 구현이 통과한다 | RC-89에 plan → test → review → rfT → review2(`touch: false`) → impl 사례를 더해 고정 실패(해시 rfT, 까닭 FROZEN)를 단언한다 |
+| RV-03 | 낮음 | tools/ci/roles-check.test.mjs:1896(RC-91) | T3의 시험 파일은 `isTestPath`인데 경계 시험은 `.md`만 견준다. 'review 뒤 `.md` 아닌 파일이면 고정'이나 '`test/` 경로만 시험 파일' 같은 구현도 통과한다 | review 뒤 test 커밋이 빈 뼈대(`services/t/src/x.ts`)만 바꾸면 통과, RC-36의 파이썬 시험이나 `test-sim/` 경로를 바꾸면 고정 실패인 사례를 하나씩 더한다 |
+| RV-04 | 낮음 | tools/ci/roles-check.test.mjs:2004(RC-104) | RC-78에서 `test-first`를 빼면서 그 값의 대소문자·꼴 변형을 막는 시험이 없어졌다(잘못된 값은 `tdd`만). `Test-First`를 받는 구현도 통과한다 | RC-104의 잘못된 값에 `Test-First`·`test_first`를 더해 `[꼬리말]`을 단언한다 |
+
+판정: **고칠 것 있음**(중간 2: RV-01·RV-02). 반영은 `Role: review-fix`, `Fix-By: test`, `Finding: RV-NN`으로 하고, 시험 파일을 바꾼 그 커밋 뒤에 다시 시험 리뷰를 받는다(T3).
+
 ## 7. 시험 결과
 
 (구현 담당이 적는다: `node --test tools/ci/roles-check.test.mjs`와 `node --test "tools/ci/*.test.mjs"` 결과 숫자)
@@ -94,3 +113,4 @@
 | plan | coord-fw1-8751836b | claude-opus-5-5 | 2026-11-23T10:00+09:00 | 2026-11-23T10:30+09:00 |
 | plan | coord-rolestdd-plan-54708fcc | claude-opus-5-5 | 2026-11-23T17:00+09:00 | 2026-11-23T17:10+09:00 |
 | test | coord-rolestdd-test-942875dc | claude-opus-5-5 | 2026-11-23T17:08+09:00 | 2026-11-23T19:05+09:00 |
+| review | coord-rolestdd-review-fc9d1433 | claude-opus-5-5 | 2026-11-23T18:59+09:00 | 2026-11-23T19:06+09:00 |
