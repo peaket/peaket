@@ -1470,7 +1470,8 @@ test("RC-70 ③④ review 커밋도 '리뷰' 절을 바꿔야 센다", () => {
   expectFail(two.r, "RC-70 review가 '검증' 절만 고침", '구성', 'BAT-901', two.sha.review, ['리뷰']);
   // 빈 review 뒤, 첫 verify 앞의 Fix-By: test 리뷰 반영: 앞 역할(첫 review·첫 verify)이 없다
   const three = check(noReview);
-  expectFail(three.r, 'RC-70 빈 review 뒤 첫 verify 앞의 리뷰 반영', '차례', 'BAT-901', three.sha.rfTest);
+  // 이 사건에는 시험 고정 줄(T3, 해시 rfTest)도 나오므로 까닭 낱말로 리뷰 반영 차례 줄을 집는다(시험 리뷰 RV-01)
+  expectFail(three.r, 'RC-70 빈 review 뒤 첫 verify 앞의 리뷰 반영', '차례', 'BAT-901', three.sha.rfTest, ['review-fix']);
   const four = check(set(docBatch(), 'review', { touch: false, files: { 'notes/a.md': '리뷰가 고침\n' } }));
   expectFail(four.r, 'RC-70 문서 묶음 review가 notes/a.md만', '구성', 'BAT-902', four.sha.review, ['리뷰']);
 });
@@ -1883,6 +1884,9 @@ test('RC-89 ③ ADR-0372 T3(§3의 5) 리뷰 반영(시험 파일) 뒤 시험 �
   // 시험 파일을 바꾼 시험 쪽 커밋이 review 뒤에 둘이면 해시는 그 가운데 마지막 것이다(계획 §2 T3 '마지막 시험 쪽 커밋')
   const two = check(pick([...bat970(), rfT970, test2of970], ['plan', 'test', 'review', 'rfT', 'test2', 'impl']));
   expectOne(two.r, 'RC-89 plan → test → review → Fix-By: test → test → impl', '차례', TDD, two.sha.test2, FROZEN);
+  // 고정 뒤 review가 계획 파일 '리뷰' 절을 바꾸지 않았으면 센 review가 아니므로 고정되지 않는다(계획 §2 T3·T8, 시험 리뷰 RV-02)
+  const three = check(pick([...bat970(), rfT970, { ...review2of970, touch: false }], ['plan', 'test', 'review', 'rfT', 'review2', 'impl']));
+  expectOne(three.r, "RC-89 plan → test → review → Fix-By: test → review('리뷰' 절 안 바꿈) → impl", '차례', TDD, three.sha.rfT, FROZEN);
 });
 
 test('RC-90 ③ ADR-0372 T3(§3의 6) 구현 뒤 시험 커밋(시험 이의 고침)은 다시 시험 리뷰를 받아야 한다', () => {
@@ -1896,6 +1900,14 @@ test('RC-90 ③ ADR-0372 T3(§3의 6) 구현 뒤 시험 커밋(시험 이의 고
 test('RC-91 ③ ADR-0372 T3(§3의 7) 시험 파일을 바꾸지 않고 .md만 바꾼 시험 쪽 커밋은 시험 고정 실패가 아니다', () => {
   const { r } = check([...bat970(), testMd970, rfMd970]);
   expectPass(r, 'RC-91 impl 뒤 test·Fix-By: test가 docs/의 .md만', 1, 6);
+  // 시험 파일은 isTestPath로 가른다(계획 §2 T3, 시험 리뷰 RV-03): 빈 뼈대(시험 파일 아님)만 바꾸면 고정 실패가 아니고,
+  // 파이썬 시험·test-sim/ 경로(RC-36의 시험 파일 꼴)를 바꾸면 고정 실패다
+  const sk = check([...bat970(), x970('testSk', 'test', S.test, { [SRC970]: "export const x = () => { throw new Error('다시 뼈대'); };\n" })]);
+  expectPass(sk.r, 'RC-91 impl 뒤 test가 빈 뼈대 services/t/src/x.ts만', 1, 5);
+  for (const [label, p] of [['testPy', 'services/t/py/test_a.py'], ['testSim', 'services/t/test-sim/a.ts']]) {
+    const { r: r2, sha } = check([...bat970(), x970(label, 'test', S.test, { [p]: '시험\n' })]);
+    expectOne(r2, `RC-91 impl 뒤 test가 ${p}를 바꿈`, '차례', TDD, sha[label], FROZEN);
+  }
 });
 
 test('RC-92 ③ ADR-0372 T3(§2 T3 대상) 시험만 묶음에도 시험 고정을 본다', () => {
@@ -2001,8 +2013,11 @@ test('RC-104 ①③ ADR-0372 T9(§3의 16) Batch-Order: test-first만 단 묶음
   // 꼬리말이 없는 묶음처럼 첫 impl이 첫 review보다 먼저면 T2 실패
   const two = check(pick(tf, ['plan', 'test', 'impl', 'review']));
   expectOne(two.r, 'RC-104 plan(test-first) → test → impl → review', '차례', TDD, two.sha.impl, '첫 impl 커밋이 첫 review 커밋보다 먼저 왔다');
-  const bad = check(set(bat970(), 'plan', { order: 'tdd' }));
-  expectFail(bad.r, 'RC-104 Batch-Order: tdd', '꼬리말', TDD, bad.sha.plan, ['Batch-Order', 'tdd']);
+  // 맞는 값은 글자 그대로 test-first뿐이다(대소문자·밑줄 꼴도 틀린 값, 시험 리뷰 RV-04)
+  for (const v of ['tdd', 'Test-First', 'test_first']) {
+    const bad = check(set(bat970(), 'plan', { order: v }));
+    expectFail(bad.r, `RC-104 Batch-Order: ${v}`, '꼬리말', TDD, bad.sha.plan, ['Batch-Order', v]);
+  }
 });
 
 test('RC-105 ③ ADR-0372 T9(§3의 17) Batch-Order를 단 마지막 plan 커밋의 값이 차례다(test-first → impl-first면 정방향)', () => {
