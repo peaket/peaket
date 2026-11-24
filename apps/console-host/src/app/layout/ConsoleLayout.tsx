@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate, useNavigation, useSearchParams } from 'react-router';
 import { ConsoleShell } from '@peaket/ds/ConsoleShell';
 import { MY_APPROVALS_HREF } from '@/entities/command';
-import { isDesignationChoice, isRole } from '@/entities/operator';
+import { isDesignation, isDesignationChoice, isRole } from '@/entities/operator';
 import { navFor, navKeyFor, tabKeyFor, tabsFor } from '@/shared/config/nav';
 import { useLayout } from '@/shared/lib/layout';
 import { useBodyTheme, useResolvedTheme, useUiPrefs } from '@/shared/lib/theme';
@@ -45,6 +45,33 @@ export function ConsoleLayout() {
     if (previewState || !opsApiAvailable()) return;
     startLive({ origin: __OPS_API_ORIGIN__, onUnauthorized: () => navigate('/login') });
   }, [previewState, navigate]);
+
+  // 서버 세션 역할을 셸이 한 번 읽는다. 화면마다 목업 역할을 덮어써 사이드바 메뉴가 달라지지 않게 한다(ADR-0384).
+  // ?state= 디자인 미리보기에서는 보드의 역할을 그대로 쓴다.
+  const setRealSession = useHostStore((s) => s.setRealSession);
+  useEffect(() => {
+    if (previewState || !opsApiAvailable()) return undefined;
+    let alive = true;
+    void (async () => {
+      try {
+        const { getMyOpsAuthSession } = await import('@peaket/api-client/endpoints/ops');
+        const r = await getMyOpsAuthSession();
+        if (!alive) return;
+        const data = r.data as { adminAccountId?: unknown; role?: unknown; displayName?: unknown; designations?: unknown };
+        const roleRaw = typeof data.role === 'string' ? data.role : null;
+        // 세션 모양이 아니면(프록시가 없어 HTML을 받은 경우 등) 기본 세션을 그대로 둔다
+        if (typeof data.adminAccountId !== 'string' || !isRole(roleRaw)) return;
+        const name = typeof data.displayName === 'string' && data.displayName.trim() !== '' ? data.displayName : '운영자';
+        const designations = Array.isArray(data.designations) ? data.designations.filter(isDesignation) : [];
+        setRealSession({ name, initial: name.slice(0, 1), email: '', role: roleRaw, designations });
+      } catch {
+        // 세션을 못 읽으면 기본 세션(commander)으로 둔다. 화면마다 다른 역할로 메뉴가 바뀌지 않게 한다
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [previewState, setRealSession]);
 
   // 대시보드를 처음 그린 뒤 2초 [가정]에 명령 화면 덩어리(낮은 우선순위), 그다음 원격을 같은 무결성 적재기로 미리 싣는다(ADR-0091 결정 1).
   // 경로 lazy가 다 풀려야 navigation이 idle이라 그때 대시보드가 그려져 있다

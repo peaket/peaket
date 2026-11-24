@@ -43,24 +43,29 @@ const BASE: HostState = {
 };
 
 interface HostStore {
-  /** 주소의 ?role=로 고른 역할(이동해도 남는다) */
-  role: ConsoleRole;
+  /** 주소의 ?role=로 고른 역할(이동해도 남는다). null이면 서버 세션 역할을 쓴다 */
+  role: ConsoleRole | null;
   /** 주소의 ?designation=으로 고른 지정(이동해도 남는다). null이면 고르지 않음 */
   designation: DesignationChoice | null;
+  /** 실제 로그인 세션(GET /v1/ops/auth/sessions/me). 화면마다 다른 역할을 덮어쓰지 않게 셸이 한 번 읽는다 */
+  realSession: Partial<HostState['session']> | null;
   /** 화면이 보드 상태에 맞춰 덮어쓴 값(화면을 떠나면 지운다) */
   preview: HostPatch;
   setRole(role: ConsoleRole): void;
   setDesignation(choice: DesignationChoice): void;
+  setRealSession(session: Partial<HostState['session']> | null): void;
   setPreview(patch: HostPatch): void;
   clearPreview(): void;
 }
 
 export const useHostStore = create<HostStore>()((set) => ({
-  role: 'commander',
+  role: null,
   designation: null,
+  realSession: null,
   preview: {},
   setRole: (role) => set({ role }),
   setDesignation: (designation) => set({ designation }),
+  setRealSession: (realSession) => set({ realSession }),
   setPreview: (preview) => set({ preview }),
   clearPreview: () => set({ preview: {} }),
 }));
@@ -68,9 +73,10 @@ export const useHostStore = create<HostStore>()((set) => ({
 /** 셸·화면이 읽는 호스트 상태(기본값 ← 역할 ← 화면 덮어쓰기) */
 export function useHost(): HostState {
   const role = useHostStore((s) => s.role);
+  const realSession = useHostStore((s) => s.realSession);
   const p = useHostStore((s) => s.preview);
   const designation = useHostStore((s) => s.designation);
-  const roleSession = OPERATORS[role];
+  const roleSession = role ? OPERATORS[role] : {};
   // 지정은 화면 덮어쓰기(보드의 사람)보다 주소에서 고른 값이 이긴다
   const chosen = designation ? { designations: designationsOf(designation) } : {};
   // 늘 여는 흐름이 열려 있으면 접속자 수·내 승인 대기 수·걸린 경보 수를 실제 값으로 덮는다(화면 덮어쓰기가 이긴다, ADR-0360)
@@ -83,7 +89,13 @@ export function useHost(): HostState {
   const live = connected
     ? { presence: { operators: livePresence }, myApprovals: livePending, alerts: counts, control: controlStatusOf(liveControl) }
     : { presence: {}, myApprovals: undefined, alerts: {}, control: undefined };
-  const session = { ...BASE.session, ...roleSession, designations: [] as readonly Designation[], ...p.session, ...chosen };
+  const session = {
+    ...BASE.session,
+    ...(realSession ?? {}),
+    ...roleSession,
+    ...p.session,
+    ...chosen,
+  };
   return {
     env: { ...BASE.env, ...p.env },
     session,
@@ -112,17 +124,28 @@ function controlStatusOf(c: LiveControl): ControlStatus | null {
   }
 }
 
+/** 보드 미리보기가 아닐 때는 화면이 세션 역할을 바꾸지 못하게 한다(사이드바 메뉴가 화면마다 달라지던 원인) */
+function withoutSession(patch: HostPatch): HostPatch {
+  if (!('session' in patch)) return patch;
+  const copy = { ...patch };
+  delete copy.session;
+  return copy;
+}
+
 /**
  * 화면이 보드 상태에 맞춰 위 상태 바 값을 바꾼다. 화면을 떠나면 되돌린다.
+ * 역할·지정(session)은 디자인 미리보기(?state=)에서만 바꾼다. 실제 화면은 서버 세션 역할을 쓴다.
  * 예: usePreviewHost({ control: { kind: 'no-input' }, alerts: { sev2: 2 } }, [state])
  */
 export function usePreviewHost(patch: HostPatch, deps: unknown[]) {
+  const [params] = useSearchParams();
+  const designPreview = __PREVIEW__ && params.get('state') !== null;
   const setPreview = useHostStore((s) => s.setPreview);
   const clear = useHostStore((s) => s.clearPreview);
   useLayoutEffect(() => {
-    setPreview(patch);
+    setPreview(designPreview ? patch : withoutSession(patch));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps);
+  }, [...deps, designPreview]);
   useLayoutEffect(() => clear, [clear]);
 }
 

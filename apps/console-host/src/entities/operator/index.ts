@@ -7,6 +7,13 @@ import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
  */
 export type Designation = 'FRAUD_INVESTIGATOR' | 'PSEUDONYM_HANDLER';
 
+const DESIGNATIONS: readonly Designation[] = ['FRAUD_INVESTIGATOR', 'PSEUDONYM_HANDLER'];
+
+/** 서버가 준 지정 목록에서 아는 값만 남긴다(모르는 값은 메뉴·권한 판단에 쓰지 않는다) */
+export function isDesignation(v: unknown): v is Designation {
+  return typeof v === 'string' && (DESIGNATIONS as readonly string[]).includes(v);
+}
+
 export interface Operator {
   name: string;
   initial: string;
