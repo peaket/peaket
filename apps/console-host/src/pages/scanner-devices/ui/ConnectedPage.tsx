@@ -253,35 +253,37 @@ export function ConnectedPage() {
                 <p className="t-sm muted">기기를 등록하면 이곳에 이름·배정 파트너·상태와 마지막 연락이 보입니다.</p>
               </div>
             ) : (
-              <table className="table dense">
-                <caption className="sr-only">스캐너 기기 목록. 이름을 누르면 오른쪽에 상세가 열립니다</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">이름</th>
-                    <th scope="col">배정 파트너</th>
-                    <th scope="col">상태</th>
-                    <th scope="col">키 등록일·인증서 만료</th>
-                    <th scope="col">마지막 연락</th>
-                    <th scope="col">로그인 세션</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.map((d) => (
-                    <tr key={d.deviceId} className={d.deviceId === selectedId ? 'is-selected' : undefined}>
-                      <td>
-                        <button className="fw-b" type="button" style={{ color: 'inherit', background: 'none', border: 0, padding: 0 }} onClick={() => { setSelectedId(d.deviceId); setCode(null); }} aria-current={d.deviceId === selectedId ? 'true' : undefined}>
-                          {d.name}
-                        </button>
-                      </td>
-                      <td>{partnerName(d.promoterId)}</td>
-                      <td><span className={`badge badge-${statusTone(d.status)}`}>{statusLabel(d.status)}</span></td>
-                      <td title={d.credentialType === 'DEVICE_KEY' ? '기기 키는 만료가 없고 API에 등록일이 없습니다' : undefined}>{d.credentialType === 'MTLS_CERT' ? formatKstDate(d.certExpiresAt) : '—'}</td>
-                      <td title={formatKstDateTime(d.lastSeenAt)}>{lastSeenSummary(d.lastSeenAt, NOW()).relative}</td>
-                      <td>{d.activeSessionNickname ?? '—'}</td>
+              <div className="table-scroll">
+                <table className="table dense">
+                  <caption className="sr-only">스캐너 기기 목록. 이름을 누르면 오른쪽에 상세가 열립니다</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">이름</th>
+                      <th scope="col">배정 파트너</th>
+                      <th scope="col">상태</th>
+                      <th scope="col">키 등록일·인증서 만료</th>
+                      <th scope="col">마지막 연락</th>
+                      <th scope="col">로그인 세션</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {filtered.map((d) => (
+                      <tr key={d.deviceId} className={d.deviceId === selectedId ? 'is-selected' : undefined}>
+                        <td>
+                          <button className="fw-b" type="button" style={{ color: 'inherit', background: 'none', border: 0, padding: 0 }} onClick={() => { setSelectedId(d.deviceId); setCode(null); }} aria-current={d.deviceId === selectedId ? 'true' : undefined}>
+                            {d.name}
+                          </button>
+                        </td>
+                        <td>{partnerName(d.promoterId)}</td>
+                        <td><span className={`badge badge-${statusTone(d.status)}`}>{statusLabel(d.status)}</span></td>
+                        <td title={d.credentialType === 'DEVICE_KEY' ? '기기 키는 만료가 없고 API에 등록일이 없습니다' : undefined}>{d.credentialType === 'MTLS_CERT' ? formatKstDate(d.certExpiresAt) : '—'}</td>
+                        <td title={formatKstDateTime(d.lastSeenAt)}>{lastSeenSummary(d.lastSeenAt, NOW()).relative}</td>
+                        <td>{d.activeSessionNickname ?? '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </section>
         </div>

@@ -5,7 +5,6 @@
 import type { FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useBoardPage } from '@/shared/lib/board';
-import { useLayout } from '@/shared/lib/layout';
 import { useBodyTheme, useResolvedTheme, useUiPrefs } from '@/shared/lib/theme';
 import { usePreviewHost } from '@/features/preview-host';
 import { useMainStyle } from '@/shared/model/shell';
@@ -18,7 +17,7 @@ import { AuthT, MeT, ME_MAIN_STYLE_T, valsT } from './board-t';
 export function LoginPage() {
   const { state, layout, close, go } = useBoardPage('운영자 로그인', LOGIN_STATES, LOGIN_DEFAULT);
   const [params] = useSearchParams();
-  const theme = useResolvedTheme(useLayout(), params.get('theme'));
+  const theme = useResolvedTheme(params.get('theme'));
   useBodyTheme(theme);
   const navigate = useNavigate();
   const onSubmit = (e: FormEvent) => {

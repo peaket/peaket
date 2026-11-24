@@ -8,6 +8,7 @@
 import { type KeyboardEvent, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
+import { useLayout } from '@/shared/lib/layout';
 import {
   FILTER_KINDS,
   RESULT_NOTE_MAX,
@@ -60,6 +61,7 @@ const meOf = (raw: unknown): Me | null => {
 };
 
 export function ConnectedPage() {
+  const layout = useLayout();
   const { caseId = '' } = useParams<{ caseId: string }>();
   const navigate = useNavigate();
   const [config, setConfig] = useState(true);
@@ -290,8 +292,9 @@ export function ConnectedPage() {
         </div>
       ) : null}
 
-      <div className="row" style={{ gap: 16, alignItems: 'flex-start' }}>
-        <section className="widget" aria-labelledby="h-filter" style={{ flex: '0 0 220px' }}>
+      {/* 휴대폰은 걸러 보기 → 목록 → 상세를 세로로 쌓는다(d5 §3.9). 태블릿·데스크톱은 지금처럼 좌우로 둔다 */}
+      <div className="row" style={{ gap: 16, alignItems: 'flex-start', flexDirection: layout === 'phone' ? 'column' : 'row' }}>
+        <section className="widget" aria-labelledby="h-filter" style={{ flex: layout === 'phone' ? '0 0 auto' : '0 0 220px', width: layout === 'phone' ? '100%' : undefined }}>
           <div className="widget-head">
             <h2 className="t-sm fw-b" id="h-filter">
               걸러 보기
@@ -331,7 +334,7 @@ export function ConnectedPage() {
           </div>
         </section>
 
-        <section className="widget" aria-labelledby="h-list" style={{ flex: '1 1 0' }}>
+        <section className="widget" aria-labelledby="h-list" style={{ flex: layout === 'phone' ? '0 0 auto' : '1 1 0', width: layout === 'phone' ? '100%' : undefined }}>
           <div className="widget-head">
             <h2 className="t-sm fw-b" id="h-list">
               건 목록
@@ -350,7 +353,7 @@ export function ConnectedPage() {
               </div>
             ) : null}
             {items.length > 0 ? (
-              <div className="table-wrap">
+              <div className="table-wrap table-scroll">
                 <table className="table dense">
                   <caption className="sr-only">CS 처리함 건. 기한이 이른 차례이고 기한 없는 건이 끝에 온다. 건을 누르면 상세가 열립니다</caption>
                   <thead>
@@ -391,7 +394,7 @@ export function ConnectedPage() {
           </div>
         </section>
 
-        <section className="widget" aria-labelledby="h-detail" style={{ flex: '0 0 360px' }}>
+        <section className="widget" aria-labelledby="h-detail" style={{ flex: layout === 'phone' ? '0 0 auto' : '0 0 360px', width: layout === 'phone' ? '100%' : undefined }}>
           <div className="widget-head">
             <h2 className="t-sm fw-b" id="h-detail">
               건 상세

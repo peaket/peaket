@@ -388,8 +388,10 @@ export function ConnectedPage() {
   if (load.kind === 'config' || !opsApiAvailable()) {
     return (
       <section className="widget" role="alert">
-        <h1 className="t-xl">운영 명령</h1>
-        <p className="t-sm muted">관제 API 주소가 설정되지 않아 명령 목록을 부를 수 없습니다. 빌드의 `PEAKET_OPS_API_ORIGIN`을 확인해 주세요.</p>
+        <div className="widget-body">
+          <h1 className="t-xl">운영 명령</h1>
+          <p className="t-sm muted">관제 API 주소가 설정되지 않아 명령 목록을 부를 수 없습니다. 빌드의 `PEAKET_OPS_API_ORIGIN`을 확인해 주세요.</p>
+        </div>
       </section>
     );
   }
@@ -401,12 +403,13 @@ export function ConnectedPage() {
 
   return (
     <>
-      <div className="row between" style={{ alignItems: 'flex-end', gap: 24 }}>
+      {/* page-head는 flex-wrap이라 휴대폰에서 제목과 단추가 한 글자씩 줄어들지 않고 다음 줄로 내려간다 */}
+      <div className="page-head">
         <div className="col" style={{ gap: 4 }}>
           <h1 className="t-xl">운영 명령</h1>
           <p className="t-sm muted">명령을 내고, 받는 서버들의 적용 확인과 감사 체크포인트를 봅니다. 2인 명령은 요청자와 다른 운영자만 승인할 수 있습니다.</p>
         </div>
-        <div className="row" style={{ gap: 8 }}>
+        <div className="row" style={{ gap: 8, marginLeft: 'auto' }}>
           <span className={`badge badge-${live === 'open' ? 'success' : live === 'connecting' ? 'warning' : 'outline'}`} title="관제 SSE(/v1/ops/live) 연결 상태">
             {live === 'open' ? '실시간' : live === 'connecting' ? '연결 중' : '다시 연결 중'}
           </span>
@@ -427,8 +430,19 @@ export function ConnectedPage() {
 
       {tab === 'commands' ? (
         <div className="grid-12" style={{ rowGap: 16, alignItems: 'start', marginTop: 16 }}>
-          <div className="span-4 col" style={{ gap: 16 }}>
-            {role ? <CommandCatalog role={viewRole} layout={layout} picked={draft?.kind ?? null} onPick={(kind) => setDraft(draftOf(kind, eventId))} /> : null}
+          <div className={`${layout === 'phone' ? 'span-12' : 'span-4'} col`} style={{ gap: 16 }}>
+            {role ? (
+              <CommandCatalog
+                role={viewRole}
+                layout={layout}
+                picked={draft?.kind ?? null}
+                onPick={(kind) => {
+                  setDraft(draftOf(kind, eventId));
+                  // 태블릿은 작성 폼이 카탈로그 아래에 있어, 고르면 그 자리로 옮겨 준다
+                  if (layout === 'tablet') requestAnimationFrame(() => document.getElementById('h-form')?.closest('.widget')?.scrollIntoView({ block: 'start' }));
+                }}
+              />
+            ) : null}
             {draft && layout !== 'phone' ? (
               <section className="widget" aria-labelledby="h-form">
                 <div className="widget-head">
@@ -439,33 +453,33 @@ export function ConnectedPage() {
                     닫기
                   </button>
                 </div>
-                {!eventId ? <p className="t-xs muted">위에서 회차를 고르면 이 회차 범위로 낼 수 있습니다.</p> : null}
-                <CommandForm
-                  draft={draft}
-                  onChange={setDraft}
-                  availability={availability}
-                  busy={busy}
-                  ready={commandBodyOf(draft) !== null}
-                  allowSimulator={SIMULATOR_ALLOWED}
-                  onSubmit={() => (draft.kind === 'KILL_SWITCH' ? setKillOpen(true) : void send(draft))}
-                />
-                {formError ? (
-                  <p className="t-sm" role="alert" style={{ color: 'var(--danger)', marginTop: 8 }}>
-                    {formError}
-                  </p>
-                ) : null}
-                <div style={{ marginTop: 12 }}>
+                <div className="widget-body" style={{ gap: 12 }}>
+                  {!eventId ? <p className="t-xs muted">위에서 회차를 고르면 이 회차 범위로 낼 수 있습니다.</p> : null}
+                  <CommandForm
+                    draft={draft}
+                    onChange={setDraft}
+                    availability={availability}
+                    busy={busy}
+                    ready={commandBodyOf(draft) !== null}
+                    allowSimulator={SIMULATOR_ALLOWED}
+                    onSubmit={() => (draft.kind === 'KILL_SWITCH' ? setKillOpen(true) : void send(draft))}
+                  />
+                  {formError ? (
+                    <p className="t-sm" role="alert" style={{ color: 'var(--danger)' }}>
+                      {formError}
+                    </p>
+                  ) : null}
                   <DryRunPanel view={dryRun.view} {...(dryRun.error ? { error: dryRun.error } : {})} />
                 </div>
               </section>
             ) : null}
           </div>
 
-          <div className="span-4 col" style={{ gap: 16 }}>
+          <div className={`${layout === 'desktop' ? 'span-4' : layout === 'tablet' ? 'span-8' : 'span-12'} col`} style={{ gap: 16 }}>
             <section className="widget" aria-labelledby="h-cmd">
-              <div className="widget-head">
+              <div className="widget-head" style={{ flexWrap: 'wrap' }}>
                 <h2 className="t-sm fw-b" id="h-cmd">명령 {filtered.length}건</h2>
-                <div className="actions" style={{ gap: 8 }}>
+                <div className="actions" style={{ gap: 8, flexWrap: 'wrap' }}>
                   <select aria-label="상태" value={stateFilter} onChange={(e) => setStateFilter(e.currentTarget.value as CommandStateValue | 'ALL')}>
                     <option value="ALL">전체 상태</option>
                     {STATES.map((s) => <option key={s} value={s}>{stateLabel(s)}</option>)}
@@ -476,54 +490,65 @@ export function ConnectedPage() {
                   </select>
                 </div>
               </div>
-              <div className="input-group input-group-sm" style={{ marginTop: 8 }}>
-                <input aria-label="검색" placeholder="사유·명령 ID·유형" value={query} onChange={(e) => setQuery(e.currentTarget.value)} />
+              <div className="widget-body" style={{ gap: 8 }}>
+                <div className="input-group input-group-sm">
+                  <input aria-label="검색" placeholder="사유·명령 ID·유형" value={query} onChange={(e) => setQuery(e.currentTarget.value)} />
+                </div>
+                {load.kind === 'loading' ? <p className="t-sm muted">불러오는 중…</p> : null}
+                {load.kind === 'error' ? <p className="t-sm" role="alert">{load.message}</p> : null}
+                <ul className="col" style={{ gap: 8, listStyle: 'none', padding: 0 }}>
+                  {filtered.map((c) => (
+                    <li key={c.commandId}>
+                      <button
+                        type="button"
+                        className={selectedId === c.commandId ? 'btn btn-outline' : 'btn btn-ghost'}
+                        // .btn의 nowrap을 풀고 긴 사유·UUID가 줄바꿈되게 한다(좁은 폭에서 가로 스크롤 방지)
+                        style={{ width: '100%', textAlign: 'left', display: 'block', padding: 12, whiteSpace: 'normal', overflowWrap: 'anywhere' }}
+                        onClick={() => {
+                          setSelectedId(c.commandId);
+                          // 태블릿·휴대폰은 상세가 목록 아래에 있어, 고르면 상세 자리로 옮겨 준다
+                          if (layout !== 'desktop') requestAnimationFrame(() => document.getElementById('h-detail')?.closest('.widget')?.scrollIntoView({ block: 'start' }));
+                        }}
+                      >
+                        <span className="row between" style={{ gap: 8 }}>
+                          <span className="t-sm fw-b">{typeLabel(c.type)}</span>
+                          <span className={`badge badge-${stateTone(c.state)}`}>{stateLabel(c.state)}</span>
+                        </span>
+                        <span className="t-xs muted" style={{ display: 'block', marginTop: 4 }}>{c.reason}</span>
+                        <span className="t-xs muted" style={{ display: 'block', marginTop: 4 }}>
+                          {formatKstDateTime(c.createdAt)} · 시도 {c.attempts}회
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                  {load.kind === 'ready' && filtered.length === 0 ? <li className="t-sm muted">조건에 맞는 명령이 없습니다.</li> : null}
+                </ul>
               </div>
-              {load.kind === 'loading' ? <p className="t-sm muted" style={{ marginTop: 12 }}>불러오는 중…</p> : null}
-              {load.kind === 'error' ? <p className="t-sm" role="alert" style={{ marginTop: 12 }}>{load.message}</p> : null}
-              <ul className="col" style={{ gap: 8, marginTop: 12, listStyle: 'none', padding: 0 }}>
-                {filtered.map((c) => (
-                  <li key={c.commandId}>
-                    <button
-                      type="button"
-                      className={selectedId === c.commandId ? 'btn btn-outline' : 'btn btn-ghost'}
-                      style={{ width: '100%', textAlign: 'left', display: 'block', padding: 12 }}
-                      onClick={() => setSelectedId(c.commandId)}
-                    >
-                      <span className="row between" style={{ gap: 8 }}>
-                        <span className="t-sm fw-b">{typeLabel(c.type)}</span>
-                        <span className={`badge badge-${stateTone(c.state)}`}>{stateLabel(c.state)}</span>
-                      </span>
-                      <span className="t-xs muted" style={{ display: 'block', marginTop: 4 }}>{c.reason}</span>
-                      <span className="t-xs muted" style={{ display: 'block', marginTop: 4 }}>
-                        {formatKstDateTime(c.createdAt)} · 시도 {c.attempts}회
-                      </span>
-                    </button>
-                  </li>
-                ))}
-                {load.kind === 'ready' && filtered.length === 0 ? <li className="t-sm muted">조건에 맞는 명령이 없습니다.</li> : null}
-              </ul>
             </section>
           </div>
 
-          <div className="span-4 col" style={{ gap: 16 }}>
+          <div className={`${layout === 'desktop' ? 'span-4' : 'span-12'} col`} style={{ gap: 16 }}>
             <section className="widget" aria-labelledby="h-detail">
               <div className="widget-head">
                 <h2 className="t-sm fw-b" id="h-detail">명령 상세</h2>
                 {live !== 'open' && detail ? <span className="badge badge-warning">연결 중</span> : null}
               </div>
               {!canDetail ? (
-                selectedRow ? (
-                  <p className="t-sm" style={{ marginTop: 12 }}>
-                    {typeLabel(selectedRow.type)} · {stateLabel(selectedRow.state)} — viewer는 목록만 봅니다.
-                  </p>
-                ) : (
-                  <p className="t-sm muted" style={{ marginTop: 12 }}>viewer는 목록만 봅니다.</p>
-                )
+                <div className="widget-body">
+                  {selectedRow ? (
+                    <p className="t-sm">
+                      {typeLabel(selectedRow.type)} · {stateLabel(selectedRow.state)} — viewer는 목록만 봅니다.
+                    </p>
+                  ) : (
+                    <p className="t-sm muted">viewer는 목록만 봅니다.</p>
+                  )}
+                </div>
               ) : !detail || !card ? (
-                <p className="t-sm muted" style={{ marginTop: 12 }}>{selectedId ? '불러오는 중…' : '가운데 목록에서 명령을 고르세요.'}</p>
+                <div className="widget-body">
+                  <p className="t-sm muted">{selectedId ? '불러오는 중…' : '가운데 목록에서 명령을 고르세요.'}</p>
+                </div>
               ) : (
-                <div className="col" style={{ gap: 12, marginTop: 12 }}>
+                <div className="widget-body" style={{ gap: 12 }}>
                   <CommandCard
                     detail={detail}
                     state={card}
@@ -552,45 +577,49 @@ export function ConnectedPage() {
         </div>
       ) : (
         <div className="grid-12" style={{ rowGap: 16, alignItems: 'start', marginTop: 16 }}>
-          <div className="span-7 col" style={{ gap: 16 }}>
+          <div className={`${layout === 'phone' ? 'span-12' : 'span-7'} col`} style={{ gap: 16 }}>
             <section className="widget" aria-labelledby="h-cp">
               <div className="widget-head">
                 <h2 className="t-sm fw-b" id="h-cp">감사 체크포인트 {checkpoints.length}건</h2>
                 <button className="btn btn-outline" type="button" onClick={() => void loadCheckpoints()}>새로 고침</button>
               </div>
-              <table className="table" style={{ marginTop: 12 }}>
-                <thead>
-                  <tr><th>만든 시각</th><th>구간</th><th>사유</th><th>검증</th></tr>
-                </thead>
-                <tbody>
-                  {checkpoints.map((cp) => {
-                    const v = verifications[cp.checkpointId];
-                    return (
-                      <tr key={cp.checkpointId}>
-                        <td className="t-xs">{formatKstDateTime(cp.createdAt)}</td>
-                        <td className="t-xs">{cp.fromSeq}–{cp.toSeq}</td>
-                        <td className="t-xs">{cp.reason}</td>
-                        <td>
-                          <button className="btn btn-ghost" type="button" onClick={() => void verify(cp.checkpointId)}>검증</button>
-                          {v ? <span className={`badge badge-${v.valid ? 'success' : 'danger'}`} style={{ marginLeft: 6 }}>{v.valid ? '통과' : '실패'}</span> : null}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {checkpoints.length === 0 ? <tr><td colSpan={4} className="t-sm muted">체크포인트가 없습니다.</td></tr> : null}
-                </tbody>
-              </table>
+              <div className="table-scroll" style={{ marginTop: 12 }}>
+                <table className="table">
+                  <thead>
+                    <tr><th>만든 시각</th><th>구간</th><th>사유</th><th>검증</th></tr>
+                  </thead>
+                  <tbody>
+                    {checkpoints.map((cp) => {
+                      const v = verifications[cp.checkpointId];
+                      return (
+                        <tr key={cp.checkpointId}>
+                          <td className="t-xs">{formatKstDateTime(cp.createdAt)}</td>
+                          <td className="t-xs">{cp.fromSeq}–{cp.toSeq}</td>
+                          <td className="t-xs">{cp.reason}</td>
+                          <td>
+                            <button className="btn btn-ghost" type="button" onClick={() => void verify(cp.checkpointId)}>검증</button>
+                            {v ? <span className={`badge badge-${v.valid ? 'success' : 'danger'}`} style={{ marginLeft: 6 }}>{v.valid ? '통과' : '실패'}</span> : null}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {checkpoints.length === 0 ? <tr><td colSpan={4} className="t-sm muted">체크포인트가 없습니다.</td></tr> : null}
+                  </tbody>
+                </table>
+              </div>
             </section>
           </div>
-          <div className="span-5 col" style={{ gap: 16 }}>
+          <div className={`${layout === 'phone' ? 'span-12' : 'span-5'} col`} style={{ gap: 16 }}>
             <section className="widget" aria-labelledby="h-cp-new">
               <div className="widget-head"><h2 className="t-sm fw-b" id="h-cp-new">체크포인트 만들기</h2></div>
-              <p className="t-xs muted" style={{ marginTop: 8 }}>마지막 체크포인트 뒤부터 지금 감사 체인 머리까지를 SHA-256 루트로 묶습니다. commander만 만들 수 있습니다.</p>
-              <label className="t-sm" htmlFor="cp-reason">사유</label>
-              <input id="cp-reason" className="input" value={checkpointReason} onChange={(e) => setCheckpointReason(e.currentTarget.value)} disabled={!canCheckpoint} />
-              <button className="btn btn-primary" type="button" style={{ marginTop: 8 }} disabled={busy || !canCheckpoint || checkpointReason.trim() === ''} onClick={() => void createCheckpoint()}>
-                체크포인트 만들기
-              </button>
+              <div className="widget-body" style={{ gap: 8 }}>
+                <p className="t-xs muted">마지막 체크포인트 뒤부터 지금 감사 체인 머리까지를 SHA-256 루트로 묶습니다. commander만 만들 수 있습니다.</p>
+                <label className="t-sm" htmlFor="cp-reason">사유</label>
+                <input id="cp-reason" className="input" value={checkpointReason} onChange={(e) => setCheckpointReason(e.currentTarget.value)} disabled={!canCheckpoint} />
+                <button className="btn btn-primary" type="button" disabled={busy || !canCheckpoint || checkpointReason.trim() === ''} onClick={() => void createCheckpoint()}>
+                  체크포인트 만들기
+                </button>
+              </div>
             </section>
           </div>
         </div>
@@ -609,7 +638,10 @@ export function ConnectedPage() {
       {revertOpen && detail ? <RevertDialog detail={detail} busy={busy} onClose={() => setRevertOpen(false)} onConfirm={(reason) => revert(reason)} /> : null}
       <ReauthDialog open={reauthOpen} act="OPS_COMMAND" title="명령을 보내기 전에 다시 인증해 주세요" description={REAUTH_LINE} onDone={(token) => finishReauth(token)} onClose={() => finishReauth(null)} />
 
-      {toast ? <div className="toast" role="status" style={{ position: 'fixed', right: 24, bottom: 24, zIndex: 20 }}>{toast}</div> : null}
+      {toast ? (
+        // 좁은 화면에서 긴 안내가 화면 밖으로 넘치지 않게 폭을 묶고 글자를 끊는다
+        <div className="toast" role="status" style={{ position: 'fixed', right: 24, bottom: 24, zIndex: 20, maxWidth: 'calc(100vw - 48px)', overflowWrap: 'anywhere' }}>{toast}</div>
+      ) : null}
     </>
   );
 }

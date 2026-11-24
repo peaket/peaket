@@ -953,7 +953,7 @@ export function MeM({ v, close, prefs }: { v: V; close?: () => void; prefs: MePr
                         라이트
                       </label>
                     </div>
-                    <span className="li-sub" id="me-theme-h">자동은 데스크톱 배치에서 다크, 휴대폰·태블릿 배치에서 기기 설정을 따릅니다.</span>
+                    <span className="li-sub" id="me-theme-h">자동은 이 기기의 라이트·다크 설정을 따릅니다. 처음 값은 다크이고, 고른 값은 창 폭과 상관없이 이 브라우저에만 남습니다.</span>
                   </fieldset>
                 </li>
               </ul>

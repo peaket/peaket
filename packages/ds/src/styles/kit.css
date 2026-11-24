@@ -13,7 +13,7 @@
 
    쓰는 법
    - 보드 루트에 class="pk"(라이트) 또는 class="pk dark"(다크).
-     관제 콘솔은 데스크톱 배치에서 dark가 처음 값이고, 휴대폰·태블릿 배치는 OS 설정이 처음 값이다(운영자가 /me의 [화면 테마]로 바꾼다. 그림은 모두 dark로 그린다).
+     관제 콘솔은 화면 폭과 상관없이 dark가 처음 값이다(운영자가 /me의 [화면 테마]로 바꾼다. 자동은 기기 설정을 따른다. 그림은 모두 dark로 그린다).
      게이트 스캐너는 항상 라이트, 소비자 웹·파트너는 OS 설정(기본 라이트, 보드 Tweaks로 다크). (d1 §4, d2 §1, 기술 검토 낮음-104)
    - 색은 의미 변수 var(--…)만 쓴다. 원시 색 직접 사용 금지(포스터 그림·제공자 버튼만 예외).
    - 아이콘: <i class="ic ic-search" aria-hidden="true"></i> — 글자색(currentColor)을 따른다.
@@ -575,7 +575,7 @@
 .breadcrumb{display:flex;align-items:center;gap:4px;font-size:13px;color:var(--text-muted)}
 .breadcrumb .ic{width:14px;height:14px}
 
-/* ---------- 20. 관제 셸 (CMP-065 console, 데스크톱 다크 기본 · 휴대폰·태블릿 OS 설정, 그림은 다크) ---------- */
+/* ---------- 20. 관제 셸 (CMP-065 console, 폭과 상관없이 다크 기본, 그림은 다크) ---------- */
 .cs{display:grid;grid-template-columns:208px minmax(0,1fr);grid-template-rows:auto 1fr;min-height:100%;background:var(--surface-basement);font-size:14px}
 .cs-bar{grid-column:1/-1;display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 16px;background:var(--surface);border-bottom:1px solid var(--border);font-size:13px;line-height:18px;white-space:nowrap;flex-wrap:wrap}
 .cs-bar .sep{width:1px;height:20px;background:var(--border)}
@@ -613,7 +613,7 @@
 .cs-sum{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:8px 12px;background:var(--surface);border-bottom:1px solid var(--border);font-size:12px;line-height:16px;font-weight:700}
 .cs-compact .cs-main{padding:12px 12px 24px;gap:12px}
 .cs-compact.is-tab .cs-main{padding:16px 24px 32px;gap:16px}
-.cs-tabbar{grid-column:1/-1;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--surface);border-top:1px solid var(--border)}
+.cs-tabbar{grid-column:1/-1;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--surface);border-top:1px solid var(--border);position:sticky;bottom:0;z-index:10}
 .cs-tabbar a{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:56px;font-size:11px;line-height:14px;font-weight:500;color:var(--text-muted)}
 .cs-tabbar a[aria-current]{color:var(--text);font-weight:700}
 .cs-tabbar a[aria-current]::before{content:"";position:absolute;top:0;left:22%;right:22%;height:2px;background:var(--text)}
@@ -640,6 +640,18 @@ details.widget:not([open])>summary{border-bottom:0}
 .banner.bigscreen{align-items:center;flex-wrap:wrap}
 .banner.bigscreen .banner-body{flex:1 1 200px}
 .banner.bigscreen .btn{margin-left:auto}
+/* 휴대폰 배치의 내용 격자는 1열로 쌓고, 탭 줄은 가로로 밀어 본다(d5 §3.9). 셸(.cs) 안으로 한정해 다른 앱의 격자는 건드리지 않는다 */
+@media (max-width:767px){
+  .cs .grid-12{grid-template-columns:minmax(0,1fr)}
+  .cs .grid-12>[class*="span-"]{grid-column:1/-1}
+  .cs .tabs{overflow-x:auto;scrollbar-width:none}
+  .cs .tabs::-webkit-scrollbar{display:none}
+  .cs .tabs>.tab{flex:none}
+  .cs .widget-head{flex-wrap:wrap}
+  .cs .widget-head .actions{flex-wrap:wrap}
+  .cs .page-head>.row{flex-wrap:wrap}
+  .cs .table-wrap,.cs .table-scroll{min-width:0;max-width:100%;overflow-x:auto}
+}
 
 /* ---------- 21. 게이트 스캐너 셸 (CMP-065 scanner, 라이트 고정) ---------- */
 .ss{display:flex;flex-direction:column;min-height:100%;background:var(--surface-basement)}

@@ -22,7 +22,7 @@ export function ConsoleLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const navigation = useNavigation();
-  const theme = useResolvedTheme(layout, params.get('theme'));
+  const theme = useResolvedTheme(params.get('theme'));
   useBodyTheme(theme);
 
   // ?role=로 역할을 바꿔 본다(이동해도 남는다)

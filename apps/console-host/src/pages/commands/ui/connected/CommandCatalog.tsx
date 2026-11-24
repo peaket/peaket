@@ -23,7 +23,7 @@ function ReleaseButton({ role, layout, picked, onPick }: { role: ConsoleRole; la
   const a = commandAvailability({ role, layout, kind: 'PG_ENTRY_RELEASE' });
   const blockId = 'catalog-block-PG_ENTRY_RELEASE';
   return (
-    <div style={{ margin: '6px 12px 0' }}>
+    <div style={{ margin: '6px 0 0' }}>
       <button
         type="button"
         className={picked ? 'btn btn-outline btn-sm' : 'btn btn-ghost btn-sm'}
@@ -49,52 +49,61 @@ export function CommandCatalog({ role, layout, onPick, picked = null }: CommandC
   if (layout === 'phone') {
     return (
       <section className="widget" aria-labelledby="h-catalog">
-        <h2 className="t-sm fw-b" id="h-catalog">
-          명령 내기
-        </h2>
-        <p className="t-sm muted" style={{ marginTop: 8 }}>
-          {PHONE_BLOCKED}. 이 화면에서는 승인·반려와 보기만 할 수 있습니다.
-        </p>
+        <div className="widget-head">
+          <h2 className="t-sm fw-b" id="h-catalog">
+            명령 내기
+          </h2>
+        </div>
+        <div className="widget-body">
+          <p className="t-sm muted">
+            {PHONE_BLOCKED}. 이 화면에서는 승인·반려와 보기만 할 수 있습니다.
+          </p>
+        </div>
       </section>
     );
   }
   return (
     <section className="widget" aria-labelledby="h-catalog">
-      <h2 className="t-sm fw-b" id="h-catalog">
-        명령 내기
-      </h2>
-      <ul className="col" style={{ gap: 8, marginTop: 12, listStyle: 'none', padding: 0 }}>
-        {CARDS.map((c) => {
-          const a = commandAvailability({ role, layout, kind: c.kind });
-          const blockId = `catalog-block-${c.kind}`;
-          return (
-            <li key={c.kind}>
-              <button
-                type="button"
-                className={picked === c.kind ? 'btn btn-outline' : 'btn btn-ghost'}
-                style={{ width: '100%', textAlign: 'left', display: 'block', padding: 12 }}
-                aria-pressed={picked === c.kind}
-                aria-describedby={a.canRequest ? undefined : blockId}
-                onClick={() => onPick(c.kind)}
-              >
-                <span className="t-xs muted">{c.no}</span> <span className="t-sm fw-b">{COMMAND_NAMES[c.kind]}</span>
-                <span className="t-xs muted" style={{ display: 'block', marginTop: 4 }}>
-                  {c.summary}
-                </span>
-              </button>
-              {a.canRequest ? null : (
-                <p className="t-xs" id={blockId} style={{ margin: '4px 12px 0' }}>
-                  {a.reason}
-                </p>
-              )}
-              {c.kind === 'PG_FALLBACK' ? <ReleaseButton role={role} layout={layout} picked={picked === 'PG_ENTRY_RELEASE'} onPick={onPick} /> : null}
-            </li>
-          );
-        })}
-      </ul>
-      <p className="t-xs muted" style={{ marginTop: 12 }}>
-        그 밖의 명령은 이 콘솔에서는 아직 낼 수 없습니다(런북·운영 담당에게 요청).
-      </p>
+      <div className="widget-head">
+        <h2 className="t-sm fw-b" id="h-catalog">
+          명령 내기
+        </h2>
+      </div>
+      <div className="widget-body" style={{ gap: 8 }}>
+        <ul className="col" style={{ gap: 8, listStyle: 'none', padding: 0 }}>
+          {CARDS.map((c) => {
+            const a = commandAvailability({ role, layout, kind: c.kind });
+            const blockId = `catalog-block-${c.kind}`;
+            return (
+              <li key={c.kind}>
+                <button
+                  type="button"
+                  className={picked === c.kind ? 'btn btn-outline' : 'btn btn-ghost'}
+                  // .btn의 nowrap을 풀어 좁은 열에서도 요약·사유가 줄바꿈되게 한다
+                  style={{ width: '100%', textAlign: 'left', display: 'block', padding: 12, whiteSpace: 'normal', overflowWrap: 'anywhere' }}
+                  aria-pressed={picked === c.kind}
+                  aria-describedby={a.canRequest ? undefined : blockId}
+                  onClick={() => onPick(c.kind)}
+                >
+                  <span className="t-xs muted">{c.no}</span> <span className="t-sm fw-b">{COMMAND_NAMES[c.kind]}</span>
+                  <span className="t-xs muted" style={{ display: 'block', marginTop: 4 }}>
+                    {c.summary}
+                  </span>
+                </button>
+                {a.canRequest ? null : (
+                  <p className="t-xs" id={blockId} style={{ margin: '4px 0 0' }}>
+                    {a.reason}
+                  </p>
+                )}
+                {c.kind === 'PG_FALLBACK' ? <ReleaseButton role={role} layout={layout} picked={picked === 'PG_ENTRY_RELEASE'} onPick={onPick} /> : null}
+              </li>
+            );
+          })}
+        </ul>
+        <p className="t-xs muted">
+          그 밖의 명령은 이 콘솔에서는 아직 낼 수 없습니다(런북·운영 담당에게 요청).
+        </p>
+      </div>
     </section>
   );
 }

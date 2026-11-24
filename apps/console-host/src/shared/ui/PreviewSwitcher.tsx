@@ -1,5 +1,5 @@
 // 퍼블리싱 상태 고르기 패널(개발 서버에서만). 화면이 자기 상태 목록을 넘긴다. theme·role 같은 다른 검색 값은 남긴다.
-// ds StateSwitcher와 같은 모양이다. 다만 관제는 데스크톱에서 다크가 처음 값이라 테마 링크를 지금 그린 테마의 반대로 만든다
+// ds StateSwitcher와 같은 모양이다. 다만 관제는 처음 값이 다크라 테마 링크를 지금 그린 테마의 반대로 만든다
 // (ds StateSwitcher는 라이트가 처음인 앱 기준이라 다크가 처음인 화면에서 라이트로 넘어가지 못한다 — 보고에 적음).
 import { useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
@@ -13,7 +13,7 @@ export function PreviewSwitcher({ states, current }: { states: readonly string[]
   const keep = usePreviewKeep();
   const [params] = useSearchParams();
   const layout = useLayout();
-  const theme = useResolvedTheme(layout, params.get('theme'));
+  const theme = useResolvedTheme(params.get('theme'));
   // 휴대폰에서는 본문을 가리지 않게 접은 채로 시작한다
   const [open, setOpen] = useState(layout !== 'phone');
   if (!__PREVIEW__) return null;

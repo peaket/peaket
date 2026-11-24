@@ -167,7 +167,7 @@ export function CommandCard({ detail, state, role, layout = 'desktop', busy = fa
         </p>
       ) : null}
       {line}
-      <dl className="t-sm" style={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: 6, margin: 0 }}>
+      <dl className="t-sm" style={{ display: 'grid', gridTemplateColumns: layout === 'phone' ? '80px minmax(0,1fr)' : '120px 1fr', gap: 6, margin: 0 }}>
         <dt className="muted">사유</dt>
         <dd style={{ margin: 0 }}>{detail.reason}</dd>
         <dt className="muted">요청자</dt>
