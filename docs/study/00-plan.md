@@ -19,6 +19,7 @@
 - TypeScript 예제는 Node.js 24에서 `node <파일>`로 실행하고, 결과를 본문에 적는다.
 - 이 계획은 `./docs/study/`, `./tools/study/`, 그리고 설계 문서와 ADR만 건드린다. 다른 세션의 변경을 스테이징하지 않는다.
 - `STUDY-000`은 교재 기반(도구·첫머리·색인 틀)을 뜻한다.
+- `STUDY-008`은 Task 10(1부 정리와 색인)의 작업 ID로 쓴 것이고 8장의 장 ID가 아니다. 1부 최종 수정 커밋은 `STUDY-P1`을 쓴다.
 - 커밋은 Conventional Commits를 따르고 끝에 `STUDY-<번호>`를 단다. `git add -A`를 쓰지 않는다.
 - 각 작업 뒤 `python tools/doc-check/check_all.py`가 오류 0건이어야 한다.
 - 기준 기획 버전은 v1.0이다.

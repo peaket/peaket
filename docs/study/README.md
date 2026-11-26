@@ -5,7 +5,7 @@ PEAKET의 정본 문서를 읽는 데 필요한 개발 개념을 기초부터 �
 - **지위**: 비정본(참고용 문서). `docs/` 정본(기준이 되는 공식 문서)과 다르면 정본이 이긴다.
 - **독자**: 프로그래밍 경험이 거의 없는 사람.
 - **기준 기획 버전**: v1.0
-- **결정 기록**: ADR-0385
+- **결정 기록**: [ADR-0385](../adr/0385-study-concept-textbook.md)
 
 ## 1. 이 교재의 지위
 
@@ -38,6 +38,8 @@ PEAKET의 정본 문서를 읽는 데 필요한 개발 개념을 기초부터 �
 | 5부 클라우드와 AWS | 31~36장 | 클라우드 기초, AWS 네트워크, AWS 컴퓨팅, AWS 데이터, AWS 보안과 자격, AWS 운영 |
 | 6부 품질·신뢰성·데이터 | 37~44장 | 소프트웨어 설계 원칙, 테스트 전략, 성능과 용량 산정, SRE와 장애 대응, 카오스와 재해 복구, 데이터 분석, 데이터 프라이버시, 법과 규제 |
 
+1부 장 파일은 [1장](./part1/01-computer.md), [2장](./part1/02-program.md), [3장](./part1/03-data-structures.md), [4장](./part1/04-network.md), [5장](./part1/05-http.md), [6장](./part1/06-tools.md), [7장](./part1/07-os-files.md), [1부 정리](./part1/summary.md)에 있다.
+
 장 파일은 부별 폴더(`part1/`부터 `part6/`까지)에 둔다. 장 번호는 01부터 44까지 이어지고, 장 ID(장마다 붙이는 이름표)는 `STUDY-001`부터 `STUDY-044`까지다.
 
 ## 4. 읽는 방법
@@ -64,18 +66,20 @@ PEAKET의 정본 문서를 읽는 데 필요한 개발 개념을 기초부터 �
 
 ## 6. 검사 명령
 
-문서를 고친 뒤에는 저장소 뿌리에서 아래 두 명령을 실행한다.
+문서를 고친 뒤에는 저장소 뿌리에서 아래 세 명령을 실행한다.
 
 ```bash
 python tools/doc-check/check_all.py
 node ./tools/study/check.mjs
+node --test ./tools/study/check.test.mjs
 ```
 
 | 검사 | 확인하는 것 |
 | --- | --- |
 | `python tools/doc-check/check_all.py` | 문서 규칙, 깨진 링크, 표 열 수, 기획 버전 |
 | `node ./tools/study/check.mjs` | 장 구조, ASCII 그림(글자로 그린 그림), 확인 문제, 색인 |
+| `node --test ./tools/study/check.test.mjs` | 교재 검사 도구 자체의 시험 |
 
-두 명령 모두 오류 0건이어야 한다. 지금은 장이 아직 없어서 `chapter-none` 경고가 나오는 것이 정상이다. 색인에 용어 행이 없을 때 나오는 `index-empty` 경고도 1부를 쓰는 동안에는 정상이다.
+세 명령 모두 실패 없이 끝나야 한다. 1부가 완료되어 7장과 69개 색인 행이 있으므로 지금은 오류 0건, 경고 0건으로 통과한다. 2부를 쓰는 동안 장이 하나도 없으면 `chapter-none` 경고만 나오고, 장은 있는데 색인 표에 용어 행이 없으면 `index-empty` 경고가 난다.
 
 문서 점검 도구의 자세한 사용법은 [문서 점검 도구 안내](../../tools/doc-check/README.md)에 있다.

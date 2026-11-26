@@ -87,7 +87,7 @@ HTTP는 각 요청을 따로 보고 앞선 요청을 기억하지 않는다. 이
 | 계열 | 뜻 | 대표 코드 | 예시 상황 |
 | --- | --- | --- | --- |
 | 2xx | 성공 | 200 OK, 201 Created, 204 No Content | 요청을 받아 처리했다 |
-| 3xx | 다른 곳으로 | 301 Moved Permanently, 304 Not Modified | 주소가 바뀌었거나 캐시를 그대로 써도 된다 |
+| 3xx | 다른 곳으로/캐시 확인 | 301 Moved Permanently, 304 Not Modified | 주소가 바뀌었거나 캐시를 그대로 써도 된다 |
 | 4xx | 보낸 쪽의 문제 | 400 Bad Request, 401 Unauthorized, 404 Not Found, 409 Conflict | 요청의 주소·형식·권한을 고쳐야 한다 |
 | 5xx | 받는 쪽의 문제 | 500 Internal Server Error, 503 Service Unavailable | 서버가 처리하지 못했다 |
 

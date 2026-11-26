@@ -58,4 +58,4 @@
 - `python tools/doc-check/check_all.py`
 - `python -I -X utf8 -m unittest discover -s tools/doc-check -p "test_*.py"`
 - 1장 샘플 사용자 검토
-- 색인 커버리지 측정 결과 90% 이상
+- 색인 커버리지 측정 결과 90% 이상(44장 완료 후)
