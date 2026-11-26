@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkChapter, checkGlossaryCoverage, checkIndex, parseGlossary } from "./check.mjs";
+import { checkChapter, checkGlossaryCoverage, checkIndex, formatHumanReport, parseGlossary } from "./check.mjs";
 
 const validChapter = `# 1. 컴퓨터는 어떻게 일하나
 
@@ -134,4 +134,66 @@ test("용어 사전 커버리지를 센다", () => {
 test("짧은 장은 경고다", () => {
   const result = checkChapter({ file: "./docs/study/part1/01-computer.md", id: "STUDY-001", text: validChapter });
   assert.ok(result.warnings.some((warning) => warning.includes("chapter-short")));
+});
+
+test("용어 사전이 비면 커버리지는 0%다", () => {
+  const coverage = checkGlossaryCoverage(["CPU"], []);
+  assert.equal(coverage.total, 0);
+  assert.equal(coverage.covered, 0);
+  assert.equal(coverage.percentage, 0);
+});
+
+test("사람용 보고서에 용어 사전 문제를 보여 준다", () => {
+  const report = {
+    root: ".",
+    chapters: [{ file: "docs/study/part1/01-computer.md", id: "STUDY-001", errors: [], warnings: [] }],
+    index: { errors: [], warnings: [] },
+    glossary: { total: 0, covered: 0, percentage: 0, missing: [] },
+    errors: ["glossary-coverage: 0% (최소 90%)"],
+    warnings: ["glossary-empty: '## 4. 용어 사전'에서 용어를 찾지 못했습니다"],
+  };
+  const output = formatHumanReport(report, { minCoverage: 90 });
+  assert.ok(output.includes("용어 사전 커버리지: 0/0 (0%)"));
+  assert.ok(output.includes("glossary-coverage"));
+  assert.ok(output.includes("glossary-empty"));
+});
+
+test("색인이 없는 장을 가리키면 오류다", () => {
+  const root = mkdtempSync(join(tmpdir(), "study-check-"));
+  mkdirSync(join(root, "docs", "study", "part1"), { recursive: true });
+  writeFileSync(join(root, "docs", "study", "part1", "01-computer.md"), validChapter);
+  writeFileSync(
+    join(root, "docs", "study", "index.md"),
+    "| 용어 | 장 | 정본 위치 |\n| --- | --- | --- |\n| CPU | 10 | — |\n",
+  );
+  const result = checkIndex(root);
+  assert.ok(result.errors.some((error) => error.includes("index-term-missing: CPU")));
+  assert.equal(result.warnings.length, 0);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("절 순서가 바뀌면 오류다", () => {
+  const text = validChapter
+    .replace("## 한 줄 정의와 비유", "## TEMP")
+    .replace("## 그림과 표", "## 한 줄 정의와 비유")
+    .replace("## TEMP", "## 그림과 표");
+  const result = checkChapter({ file: "./docs/study/part1/01-computer.md", id: "STUDY-001", text });
+  assert.ok(result.errors.some((error) => error.includes("section-order")));
+});
+
+test("PEAKET 절이 없어도 순서가 맞으면 오류가 없다", () => {
+  const text = validChapter.replace(
+    "## PEAKET에서는\n[docs/architecture.md](../../architecture.md) §3.1을 본다.\n\n",
+    "",
+  );
+  const result = checkChapter({ file: "./docs/study/part1/01-computer.md", id: "STUDY-001", text });
+  assert.equal(result.errors.length, 0);
+});
+
+test("장 ID가 첫 20줄 밖에 있으면 오류다", () => {
+  const idLine = "- **장 ID**: STUDY-001";
+  const withoutId = validChapter.split("\n").filter((line) => line !== idLine);
+  const text = [...withoutId.slice(0, 20), idLine, ...withoutId.slice(20)].join("\n");
+  const result = checkChapter({ file: "./docs/study/part1/01-computer.md", id: "STUDY-001", text });
+  assert.equal(result.errors.filter((error) => error.includes("chapter-id")).length, 1);
 });

@@ -254,6 +254,7 @@ export function checkChapter(chapter) {
   const id = String(chapter.id ?? "");
   const text = String(chapter.text ?? "");
   const fileName = basename(file);
+  const lines = text.split(/\r?\n/);
 
   const fileNumber = /^(\d{2})-[^/\\]+\.md$/.exec(fileName);
   if (fileNumber === null) {
@@ -267,23 +268,40 @@ export function checkChapter(chapter) {
     result.errors.push(`chapter-id: 장 ID ${id}가 파일 번호 ${fileNumber[1]}와 다릅니다`);
   }
 
-  const textId = /\bSTUDY-(\d{3})\b/.exec(text);
+  const firstTwentyLines = lines.slice(0, 20).join("\n");
+  const textId = /\bSTUDY-(\d{3})\b/.exec(firstTwentyLines);
   if (textId === null) {
-    result.errors.push("chapter-id: 본문 첫머리에 장 ID(STUDY-NNN)가 없습니다");
+    result.errors.push("chapter-id: 첫 20줄 안에 장 ID(STUDY-NNN)가 없습니다");
   } else if (fileNumber !== null && Number(textId[1]) !== Number(fileNumber[1])) {
-    result.errors.push(`chapter-id: 본문 장 ID ${textId[0]}가 파일 번호 ${fileNumber[1]}와 다릅니다`);
+    result.errors.push(
+      `chapter-id: 첫 20줄의 장 ID ${textId[0]}가 파일 번호 ${fileNumber[1]}와 다릅니다`,
+    );
   }
 
-  const lines = text.split(/\r?\n/);
-  const headings = new Set(
-    lines
-      .map((line) => line.trim())
-      .filter((line) => /^##\s+/.test(line))
-      .map((line) => line.replace(/^##\s+/, "").trim()),
+  const headingsInOrder = lines
+    .map((line) => line.trim())
+    .filter((line) => /^##\s+/.test(line))
+    .map((line) => line.replace(/^##\s+/, "").trim());
+
+  const presentHeadings = new Set(headingsInOrder);
+  const missingSections = CHAPTER_SECTIONS.filter(
+    (section) => !OPTIONAL_SECTIONS.has(section) && !presentHeadings.has(section),
   );
-  for (const section of CHAPTER_SECTIONS) {
-    if (OPTIONAL_SECTIONS.has(section)) continue;
-    if (!headings.has(section)) result.errors.push(`missing-section: ${section}`);
+  for (const section of missingSections) {
+    result.errors.push(`missing-section: ${section}`);
+  }
+
+  if (missingSections.length === 0) {
+    const contractHeadings = headingsInOrder.filter((heading) => CHAPTER_SECTIONS.includes(heading));
+    const expectedHeadings = CHAPTER_SECTIONS.filter((section) => presentHeadings.has(section));
+    const inOrder =
+      contractHeadings.length === expectedHeadings.length &&
+      contractHeadings.every((heading, index) => heading === expectedHeadings[index]);
+    if (!inOrder) {
+      result.errors.push(
+        `section-order: 절 순서가 계약과 다릅니다(기대: ${expectedHeadings.join(" → ")}, 실제: ${contractHeadings.join(" → ")})`,
+      );
+    }
   }
 
   appendResult(result, checkAscii(text));
@@ -415,7 +433,7 @@ export function checkIndex(rootDir) {
     }
     const chapter = byNumber.get(number);
     if (chapter === undefined) {
-      result.warnings.push(`index-chapter-missing: ${row.term} (${number}장 파일이 없습니다)`);
+      result.errors.push(`index-term-missing: ${row.term} (${number}장 파일이 없습니다)`);
       continue;
     }
     if (!chapter.text.toLowerCase().includes(row.term.toLowerCase())) {
@@ -470,7 +488,7 @@ export function checkGlossaryCoverage(indexTerms, glossaryTerms) {
     covered,
     percentage:
       glossaryTerms.length === 0
-        ? 100
+        ? 0
         : Math.round((covered / glossaryTerms.length) * 1000) / 10,
     missing,
   };
@@ -521,31 +539,43 @@ function parseCliArgs(argv) {
   return options;
 }
 
-function printHumanReport(report, options) {
+export function formatHumanReport(report, options = { minCoverage: 0 }) {
   const lines = [];
+  const shown = new Set();
   lines.push(`교재 검사: ${report.root}`);
 
   if (report.chapters.length === 0) {
     lines.push("  경고 chapter-none: docs/study/part*/NN-*.md 장 파일이 없습니다");
     lines.push("");
     lines.push(`결과: 오류 ${report.errors.length}건, 경고 ${report.warnings.length}건`);
-    console.log(lines.join("\n"));
-    return;
+    return lines.join("\n");
   }
 
   lines.push(`장 ${report.chapters.length}개`);
   for (const chapter of report.chapters) {
     lines.push(`  - ${chapter.file} (${chapter.id})`);
-    for (const error of chapter.errors) lines.push(`      오류 ${error}`);
-    for (const warning of chapter.warnings) lines.push(`      경고 ${warning}`);
+    for (const error of chapter.errors) {
+      lines.push(`      오류 ${error}`);
+      shown.add(`${chapter.file}: ${error}`);
+    }
+    for (const warning of chapter.warnings) {
+      lines.push(`      경고 ${warning}`);
+      shown.add(`${chapter.file}: ${warning}`);
+    }
   }
 
   if (report.index !== null) {
     const { errors, warnings } = report.index;
     lines.push("");
     lines.push(`색인: 오류 ${errors.length}건, 경고 ${warnings.length}건`);
-    for (const error of errors) lines.push(`  오류 ${error}`);
-    for (const warning of warnings) lines.push(`  경고 ${warning}`);
+    for (const error of errors) {
+      lines.push(`  오류 ${error}`);
+      shown.add(`docs/study/index.md: ${error}`);
+    }
+    for (const warning of warnings) {
+      lines.push(`  경고 ${warning}`);
+      shown.add(`docs/study/index.md: ${warning}`);
+    }
   }
 
   if (report.glossary !== null) {
@@ -557,14 +587,26 @@ function printHumanReport(report, options) {
     }
   }
 
+  const remainingErrors = report.errors.filter((message) => !shown.has(message));
+  const remainingWarnings = report.warnings.filter((message) => !shown.has(message));
+  if (remainingErrors.length > 0) {
+    lines.push("");
+    lines.push("그 밖의 오류");
+    for (const error of remainingErrors) lines.push(`  오류 ${error}`);
+  }
+  if (remainingWarnings.length > 0) {
+    lines.push("");
+    lines.push("그 밖의 경고");
+    for (const warning of remainingWarnings) lines.push(`  경고 ${warning}`);
+  }
+
   lines.push("");
   lines.push(`결과: 오류 ${report.errors.length}건, 경고 ${report.warnings.length}건`);
-  console.log(lines.join("\n"));
+  return lines.join("\n");
 }
 
 function emitReport(report, options) {
-  if (options.json) console.log(JSON.stringify(report, null, 2));
-  else printHumanReport(report, options);
+  console.log(options.json ? JSON.stringify(report, null, 2) : formatHumanReport(report, options));
 }
 
 /**
