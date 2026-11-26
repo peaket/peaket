@@ -43,7 +43,7 @@
 ### 6. 집필과 검증을 단계로 나눈다
 
 - 1장 샘플로 말투와 깊이를 확정한 뒤 1부부터 차례로 쓴다. 부마다 사용자 검토를 받는다.
-- 검증은 doc-check, TypeScript 타입 검사, ASCII 그림 폭 검사, 용어 커버리지 90%, 확인 문제 정답 유무로 한다.
+- 검증은 doc-check, TypeScript 타입 검사, ASCII 그림 폭 검사, 교재 범위 용어 커버리지 90%, 확인 문제 정답 유무로 한다.
 - 자세한 목차, 집필 규칙, 검증 방법은 [docs/study/00-design.md](../study/00-design.md)에 있다.
 
 ## 결과
@@ -58,4 +58,4 @@
 - `python tools/doc-check/check_all.py`
 - `python -I -X utf8 -m unittest discover -s tools/doc-check -p "test_*.py"`
 - 1장 샘플 사용자 검토
-- 색인 커버리지 측정 결과 90% 이상(44장 완료 후)
+- 색인 커버리지 측정 결과 교재 범위 용어 90% 이상(44장 완료 후)

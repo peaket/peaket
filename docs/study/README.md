@@ -40,6 +40,14 @@ PEAKET의 정본 문서를 읽는 데 필요한 개발 개념을 기초부터 �
 
 1부 장 파일은 [1장](./part1/01-computer.md), [2장](./part1/02-program.md), [3장](./part1/03-data-structures.md), [4장](./part1/04-network.md), [5장](./part1/05-http.md), [6장](./part1/06-tools.md), [7장](./part1/07-os-files.md), [1부 정리](./part1/summary.md)에 있다.
 
+### 장 바로가기
+
+- 2부: [8장](./part2/08-browser.md) … [14장](./part2/14-realtime-offline.md), [2부 정리](./part2/summary.md)
+- 3부: [15장](./part3/15-server.md) … [22장](./part3/22-auth.md), [3부 정리](./part3/summary.md)
+- 4부: [23장](./part4/23-services.md) … [30장](./part4/30-security.md), [4부 정리](./part4/summary.md)
+- 5부: [31장](./part5/31-cloud.md) … [36장](./part5/36-aws-operations.md), [5부 정리](./part5/summary.md)
+- 6부: [37장](./part6/37-design-principles.md) … [44장](./part6/44-law.md), [6부 정리](./part6/summary.md)
+
 장 파일은 부별 폴더(`part1/`부터 `part6/`까지)에 둔다. 장 번호는 01부터 44까지 이어지고, 장 ID(장마다 붙이는 이름표)는 `STUDY-001`부터 `STUDY-044`까지다.
 
 ## 4. 읽는 방법
@@ -54,7 +62,7 @@ PEAKET의 정본 문서를 읽는 데 필요한 개발 개념을 기초부터 �
 
 ### 4.3 모르는 용어는 색인에서 찾는다
 
-[용어 색인](./index.md)은 용어, 그 용어가 나오는 장 번호, 정본에서 자세히 볼 위치를 한 표에 모은다. 교재나 정본을 읽다가 모르는 용어가 나오면 색인(찾아보기 표)에서 먼저 찾는다. 색인은 1부 장을 쓰면서 함께 채운다.
+[용어 색인](./index.md)은 용어, 그 용어가 나오는 장 번호, 정본에서 자세히 볼 위치를 한 표에 모은다. 교재나 정본을 읽다가 모르는 용어가 나오면 색인(찾아보기 표)에서 먼저 찾는다. 색인은 1~6부 장을 쓰면서 함께 채웠다.
 
 ### 4.4 TypeScript 예제를 읽고 실행한다
 
@@ -62,7 +70,7 @@ PEAKET의 정본 문서를 읽는 데 필요한 개발 개념을 기초부터 �
 
 ## 5. 집필 상태
 
-2026-11-26 기준 1부(1~7장)를 완료했다. 2~6부는 예정이다. 장이 늘어날 때마다 용어 색인도 함께 채운다.
+2026-11-26 기준 6부 44장을 모두 완료했다. 각 부의 정리는 `part1`~`part6`의 `summary.md`에 있다.
 
 ## 6. 검사 명령
 
@@ -80,6 +88,6 @@ node --test ./tools/study/check.test.mjs
 | `node ./tools/study/check.mjs` | 장 구조, ASCII 그림(글자로 그린 그림), 확인 문제, 색인 |
 | `node --test ./tools/study/check.test.mjs` | 교재 검사 도구 자체의 시험 |
 
-세 명령 모두 실패 없이 끝나야 한다. 1부가 완료되어 7장과 69개 색인 행이 있으므로 지금은 오류 0건, 경고 0건으로 통과한다. 2부를 쓰는 동안 장이 하나도 없으면 `chapter-none` 경고만 나오고, 장은 있는데 색인 표에 용어 행이 없으면 `index-empty` 경고가 난다.
+세 명령 모두 실패 없이 끝나야 한다. 6부 44장과 359개 색인 행이 있으므로 지금은 오류 0건, 경고 0건으로 통과한다. 장이 하나도 없으면 `chapter-none` 경고만 나오고, 장은 있는데 색인 표에 용어 행이 없으면 `index-empty` 경고가 난다.
 
 문서 점검 도구의 자세한 사용법은 [문서 점검 도구 안내](../../tools/doc-check/README.md)에 있다.
