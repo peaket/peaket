@@ -6,6 +6,7 @@
 // - 주소에는 tab만 싣는다(ASVS 14.2.1). 사유·대상자·해시는 본문으로만 보낸다.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router';
+import { ApiError } from '@peaket/api-client';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { ensureConsoleApi } from '@/shared/api';
 import { useLayout } from '@/shared/lib/layout';
@@ -28,6 +29,7 @@ import { AccessReviewPanel } from './connected/AccessReviewPanel';
 import { DataRequestPanel } from './connected/DataRequestPanel';
 import { IncidentPanel } from './connected/IncidentPanel';
 import { NoticePanel } from './connected/NoticePanel';
+import { noticeActionPlan, noticeActionsFor, type NoticeStatus } from '../model/notice';
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {});
@@ -132,7 +134,7 @@ export function ConnectedPage() {
     void loadList();
   }, [loadList]);
 
-  const select = useCallback(
+  const loadDetail = useCallback(
     async (id: string) => {
       setSelectedId(id);
       setDetail(null);
@@ -171,9 +173,12 @@ export function ConnectedPage() {
       await fn();
       setNotice({ tone: 'ok', text: okText });
       await loadList();
-      if (selectedId) await select(selectedId);
+      if (selectedId) await loadDetail(selectedId);
     } catch (e) {
-      setNotice({ tone: 'bad', text: complianceProblemMessage(obj(e)) });
+      const status = e instanceof ApiError ? e.status : 0;
+      if (status === 409) setNotice({ tone: 'bad', text: '다른 곳에서 먼저 바뀌었습니다(409). 목록을 다시 읽었습니다.' });
+      else if (status === 503) setNotice({ tone: 'bad', text: 'core-svc 통보 경로에 닿지 못했습니다(503). 같은 키로 다시 시도할 수 있습니다.' });
+      else setNotice({ tone: 'bad', text: complianceProblemMessage(obj(e)) });
     } finally {
       setBusy(false);
     }
@@ -348,7 +353,7 @@ export function ConnectedPage() {
                 const id = tab === 'requests' ? `${it.noticeId ? 'N:' : 'D:'}${idOf(it)}` : idOf(it);
                 return (
                   <li key={id}>
-                    <button type="button" className="card-flat pad col" style={{ gap: 2, textAlign: 'left', width: '100%', borderColor: selectedId === id ? 'var(--color-primary, #2563eb)' : undefined }} aria-current={selectedId === id ? 'true' : undefined} onClick={() => void select(id)}>
+                    <button type="button" className="card-flat pad col" style={{ gap: 2, textAlign: 'left', width: '100%', borderColor: selectedId === id ? 'var(--color-primary, #2563eb)' : undefined }} aria-current={selectedId === id ? 'true' : undefined} onClick={() => void loadDetail(id)}>
                       <span className="row between wrap" style={{ gap: 6 }}>
                         <strong className="t-sm">{titleOf(it)}</strong>
                         <span className={`badge${statusOf(it) === 'REFUSED' || statusOf(it) === 'CLOSED' ? '' : ' badge-warning'}`}>{statusOf(it) || '—'}</span>
@@ -378,25 +383,37 @@ export function ConnectedPage() {
                 nowMs={nowMs}
                 busy={busy}
                 onTakedown={(reason) => {
-                  if (reason.trim() === '') {
-                    setNotice({ tone: 'bad', text: '노출 차단 사유를 적어 주세요' });
+                  const actions = noticeActionsFor({ status: text(noticeDetail.status) as NoticeStatus }, role ?? undefined);
+                  if (!actions.includes('TAKEDOWN')) {
+                    setNotice({ tone: 'bad', text: '지금 상태나 역할에서는 노출을 차단할 수 없습니다.' });
+                    return;
+                  }
+                  const plan = noticeActionPlan(reason, crypto.randomUUID());
+                  if (!plan.ok) {
+                    setNotice({ tone: 'bad', text: plan.errors.join(' ') });
                     return;
                   }
                   const id = text(noticeDetail.noticeId);
                   void run(async () => {
                     const ops = await import('@peaket/api-client/endpoints/ops');
-                    await ops.createOpsComplianceNoticeTakedown(id, { reason }, { headers: idem() });
+                    await ops.createOpsComplianceNoticeTakedown(id, plan.body, { headers: plan.headers });
                   }, '노출을 차단했습니다. 결과 회신 기록에 남깁니다.');
                 }}
                 onWithdraw={(reason) => {
-                  if (reason.trim() === '') {
-                    setNotice({ tone: 'bad', text: '철회 사유를 적어 주세요' });
+                  const actions = noticeActionsFor({ status: text(noticeDetail.status) as NoticeStatus }, role ?? undefined);
+                  if (!actions.includes('WITHDRAWAL')) {
+                    setNotice({ tone: 'bad', text: '지금 상태나 역할에서는 통보를 철회할 수 없습니다.' });
+                    return;
+                  }
+                  const plan = noticeActionPlan(reason, crypto.randomUUID());
+                  if (!plan.ok) {
+                    setNotice({ tone: 'bad', text: plan.errors.join(' ') });
                     return;
                   }
                   const id = text(noticeDetail.noticeId);
                   void run(async () => {
                     const ops = await import('@peaket/api-client/endpoints/ops');
-                    await ops.createOpsComplianceNoticeWithdrawal(id, { reason }, { headers: idem() });
+                    await ops.createOpsComplianceNoticeWithdrawal(id, plan.body, { headers: plan.headers });
                   }, '통보 철회로 노출을 되살렸습니다.');
                 }}
                 onUpload={(file) => {
@@ -547,7 +564,7 @@ export function ConnectedPage() {
                     <label className="field"><span className="label">공문 접수 시각</span><input className="input" type="datetime-local" value={form.receivedAt ?? ''} onChange={(e) => setForm((f) => ({ ...f, receivedAt: e.target.value }))} /></label>
                     <label className="field"><span className="label">처리 기한</span><select className="input" value={form.deadline ?? 'H24'} onChange={(e) => setForm((f) => ({ ...f, deadline: e.target.value }))}><option value="H24">24시간</option><option value="H10">10시간(고시)</option></select></label>
                     <label className="field"><span className="label">게시물 ID(쉼표·줄바꿈)</span><textarea className="input" value={form.reviewIds ?? ''} onChange={(e) => setForm((f) => ({ ...f, reviewIds: e.target.value }))} /></label>
-                    <label className="field"><span className="label">통보 요약</span><textarea className="input" maxLength={2000} value={form.summary ?? ''} onChange={(e) => setForm((f) => ({ ...f, summary: e.target.value }))} /></label>
+                    <label className="field"><span className="label">통보 요약</span><textarea className="input" maxLength={2_000} value={form.summary ?? ''} onChange={(e) => setForm((f) => ({ ...f, summary: e.target.value }))} /></label>
                   </>
                 )}
               </>
@@ -558,7 +575,7 @@ export function ConnectedPage() {
                 <label className="field"><span className="label">대상 수(모르면 빈칸)</span><input className="input" type="number" value={form.affectedCount ?? ''} onChange={(e) => setForm((f) => ({ ...f, affectedCount: e.target.value }))} /></label>
                 <label className="check-row"><input className="ck" type="checkbox" checked={checks.sensitiveOrUnique === true} onChange={(e) => setChecks((c) => ({ ...c, sensitiveOrUnique: e.target.checked }))} />민감정보·고유식별정보 포함</label>
                 <label className="check-row"><input className="ck" type="checkbox" checked={checks.externalAccess === true} onChange={(e) => setChecks((c) => ({ ...c, externalAccess: e.target.checked }))} />외부 불법 접근</label>
-                <label className="field"><span className="label">사고 요약(개인정보 원문 없이)</span><textarea className="input" maxLength={2000} value={form.summary ?? ''} onChange={(e) => setForm((f) => ({ ...f, summary: e.target.value }))} /></label>
+                <label className="field"><span className="label">사고 요약(개인정보 원문 없이)</span><textarea className="input" maxLength={2_000} value={form.summary ?? ''} onChange={(e) => setForm((f) => ({ ...f, summary: e.target.value }))} /></label>
               </>
             )}
             <div className="dialog-actions">
