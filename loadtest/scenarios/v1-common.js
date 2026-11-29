@@ -22,6 +22,7 @@ export const PURCHASE_BASE = envStr('PURCHASE_BASE', 'http://bundle.v1.svc.clust
 export const HOLD_BASE = envStr('HOLD_BASE', PURCHASE_BASE);
 export const RUN_TAG = envStr('RUN_TAG', 'local');
 const CLIENT_KEY = envStr('CLIENT_KEY', '');
+export { CLIENT_KEY };
 const SHARED_SECRET = __ENV.SHARED_SECRET_HEX ? hexToBytes(__ENV.SHARED_SECRET_HEX) : new Uint8Array(0);
 export const CONSENT_VERSION = envStr('CONSENT_VERSION', 'lt-v1-2026-11');
 
@@ -53,7 +54,8 @@ export function uuid4() {
 export function vcall(base, method, path, o) {
   const headers = { ...(o.anonymous ? {} : v1Headers(RUN_TAG, o.i, { json: o.body !== undefined })), ...(o.headers ?? {}) };
   if (o.anonymous && o.body !== undefined) headers['content-type'] = 'application/json';
-  const tags = { route: o.route, ...(o.phase ? { phase: o.phase } : {}) };
+  // 홀드 해제처럼 경로에 홀드 ID가 들어가는 요청은 고정 name 꼬리표로 묶는다(시나리오의 systemTags에서 url 태그를 끈다)
+  const tags = { route: o.route, ...(o.phase ? { phase: o.phase } : {}), ...(o.name ? { name: o.name } : {}) };
   const r = http.request(method, `${base}${path}`, o.body === undefined ? null : o.body, { headers, tags, responseCallback: http.expectedStatuses(...o.expected), ...(o.timeout ? { timeout: o.timeout } : {}) });
   if (!o.noTarget) for (const le of overTargets(o.route, r.timings.duration)) overTarget.add(1, { ...tags, le: String(le) });
   return r;
@@ -190,6 +192,7 @@ export class V1Session {
       ...(bodyObj === undefined ? {} : { body }),
       headers: { ...sig, 'x-admission-token': this.token, 'idempotency-key': uuid4() },
       ...(o.phase ? { phase: o.phase } : {}),
+      ...(o.name ? { name: o.name } : {}),
       ...(o.timeout ? { timeout: o.timeout } : {}),
     });
   }

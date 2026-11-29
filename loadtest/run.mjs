@@ -423,6 +423,13 @@ function gridFor(a) {
     seatCount(grid);
     return grid;
   }
+  // 6시간 장시간 시험: 구매·결제·Outbox는 사용자마다 2석을 잡을 수 있게 10,000석 격자를 쓴다
+  if (a.scenario === 'soak' && a.target !== 'queue-svc' && a.target !== 'realtime-gw') {
+    const need = a.users * 2;
+    const grid = { sections: ['A', 'B', 'C', 'D'], rows: Math.max(1, Math.ceil(need / 200)), perRow: 50 };
+    seatCount(grid);
+    return grid;
+  }
   return undefined;
 }
 
@@ -664,6 +671,7 @@ function kpiOf(a) {
   // 진입 서버 비례 확인의 단계 하나(MSR-020): 진입 SLO(NFR-001)
   if (a.scenario === 'entry') return 'NFR-001';
   if (a.scenario === 'payment') return 'K7';
+  if (a.scenario === 'soak') return 'NFR-027';
   if (a.scenario === 'seat-deltas') return 'K4';
   if (a.scenario === 'gate') return 'K10';
   return a.mode === 'crossed' ? 'K3' : 'K2';
@@ -897,7 +905,7 @@ async function runV0(a, runTag) {
     for (const sg of segments) {
       const name = split ? `loadgen-${runTag}-g${sg.index}` : `loadgen-${runTag}`;
       pods.push(name);
-      await createObject(generatorPod({ name, cpus: gen.cpus, memoryMi: gen.memoryMi, hostDir, simKey: a.scenario === 'payment', deadlineS: Math.max(60, Math.min(11400, busyS * 2 + 600)), ...(split ? { index: sg.index } : {}) }));
+      await createObject(generatorPod({ name, cpus: gen.cpus, memoryMi: gen.memoryMi, hostDir, simKey: a.scenario === 'payment' || (a.scenario === 'soak' && a.target === 'payment-svc'), deadlineS: Math.max(60, a.scenario === 'soak' ? busyS + 600 : Math.min(11400, busyS * 2 + 600)), allowLong: a.scenario === 'soak', ...(split ? { index: sg.index } : {}) }));
     }
     if (a.scenario === 'seat-deltas') {
       step(`변경분 받는 파드 ${a.listenerPods}대(연결 ${a.connections}개)`);
@@ -908,7 +916,7 @@ async function runV0(a, runTag) {
         if (from >= to) break;
         const name = `loadgen-${runTag}-l${i}`;
         listeners.push(name);
-        await createObject(deltaClientPod({ name, index: i, cpus: LISTENER_CPUS, memoryMi: LISTENER_MEMORY_MI, hostDir, deadlineS: Math.max(60, Math.min(11400, busyS * 2 + 600)), connsFrom: from, connsTo: to, gateway: layout.gatewayUrl.replace(/^https:/, 'wss:'), eventId, origin: ORIGIN, image: V0_IMAGES.app }));
+        await createObject(deltaClientPod({ name, index: i, cpus: LISTENER_CPUS, memoryMi: LISTENER_MEMORY_MI, hostDir, deadlineS: Math.max(60, a.scenario === 'soak' ? busyS + 600 : Math.min(11400, busyS * 2 + 600)), allowLong: a.scenario === 'soak', connsFrom: from, connsTo: to, gateway: layout.gatewayUrl.replace(/^https:/, 'wss:'), eventId, origin: ORIGIN, image: V0_IMAGES.app }));
       }
     }
     for (const p of [...pods, ...listeners]) await waitPodReady(p);
@@ -1204,9 +1212,11 @@ const ROUTES_V1 = {
   payment: ['hold', 'order', 'pay_start', 'sim_auth', 'sim_fault', 'payment', 'payment_status'],
   // 진입 비례 확인 단계(MSR-020): 준비의 사전 검증은 점검에서 뺀다
   entry: ['preverify', 'entry'],
+  // 6시간 장시간 시험(F-08-5): 자원 추세는 summary가 아니라 soak-probe가 모은다
+  soak: [],
 };
-/** v1 실행의 시나리오 파일(진입 단계는 V1_SCENARIOS 밖이다) */
-const v1ScenarioFile = (a) => (a.scenario === 'entry' ? V1_ENTRY_SCENARIO : V1_SCENARIOS[a.scenario]);
+/** v1 실행의 시나리오 파일(진입 단계·6시간 soak은 V1_SCENARIOS 밖이다) */
+const v1ScenarioFile = (a) => (a.scenario === 'entry' ? V1_ENTRY_SCENARIO : a.scenario === 'soak' ? (a.target === 'queue-svc' ? V1_SCENARIOS.queue : 'v1-soak.js') : V1_SCENARIOS[a.scenario]);
 /** 서버 히스토그램 점검(합본의 서비스 꼬리표로 고른다). 대기 상태 파일은 캐시 앞이라 원본 히스토그램으로 보지 않는다 */
 const SERVER_CHECK_V1 = {
   'seat-hold': { route: 'hold', service: 'purchase-svc', path: '/v1/events/{eventId}/holds', le: 0.05, allowed: 0.01, label: 'p99', name: 'hold_server_p99_50ms' },
@@ -1338,6 +1348,10 @@ async function runV1(a, runTag) {
       // 준비(사전 검증)는 k6 시간표의 앞 prepS초 + 여유 1초다(scenarios/v1-entry.js)
       maxRate = a.rate;
       prepS = a.prepS + 1;
+    } else if (a.scenario === 'soak') {
+      // 6시간 장시간 시험은 회차 준비 뒤 바로 정한 도착률로 간다(F-08-5)
+      maxRate = a.rate;
+      prepS = 0;
     } else {
       maxRate = a.rate;
       prepS = 0;
@@ -1374,7 +1388,7 @@ async function runV1(a, runTag) {
     putHostFile(V1_HOST_DIRS.seatmaps, `${eventId}.json`, JSON.stringify(seatMap), 1000);
     // K1은 v0의 '입장 초당 N명'을 시험 회차의 결제사 승인 상한으로 시드해 v1 입장 제어가 같은 속도로 부르게 한다(§3.9 'K1의 입장 속도')
     // 결제사 묶음 이름은 실행마다 다르다(코드 리뷰 H1)
-    const seedReq = { eventId, opensAtMs, startsAtMs, seatCount: seatCount(grid), batchWindowMs: V1_BATCH_WINDOW_MS, layoutVersion: 1, ...(a.scenario === 'queue' ? { pgTps: a.admitPerSecond, pgKey: stagePgKey(runTag) } : {}) };
+    const seedReq = { eventId, opensAtMs, startsAtMs, seatCount: seatCount(grid), batchWindowMs: V1_BATCH_WINDOW_MS, layoutVersion: 1, ...((a.scenario === 'queue' || (a.scenario === 'soak' && a.target === 'queue-svc')) ? { pgTps: a.admitPerSecond, pgKey: stagePgKey(runTag) } : {}) };
     if (a.scenario === 'entry') {
       // 진입 서버 비례 확인은 진입 서버 수·CPU 몫을 실제 배포에서 확인한다(계획 F-08-2 6.1, 손으로 바꾼 무대를 조용히 재지 않게)
       const problem = entryStageProblem(a, { replicas, cpu: res?.requests?.cpu, cpuLimit: res?.limits?.cpu, redisTls });
@@ -1394,10 +1408,12 @@ async function runV1(a, runTag) {
 
     // 구매 세션 클라이언트 키(이 PC에서 계산, k6에는 ECDH가 없다). 시험 값이고 실행 폴더에만 넣는다(산출물에 싣지 않는다)
     const client = v1ClientKey(ecdhPublic);
-    if (a.scenario === 'payment') {
+    let simSecret = null;
+    if (a.scenario === 'payment' || (a.scenario === 'soak' && a.target === 'payment-svc')) {
       const raw = (await kc(['-n', V1_NAMESPACE, 'get', 'secret', 'pg-simulator', '-o', `jsonpath={.data.${SIM_KEY_NAME}}`])).trim();
+      simSecret = Buffer.from(raw, 'base64').toString('utf8');
       await kc(['-n', NS, 'delete', 'secret', SIM_KEY_SECRET, '--ignore-not-found']);
-      await createObject(simKeySecret(Buffer.from(raw, 'base64').toString('utf8')));
+      await createObject(simKeySecret(simSecret));
     }
     // v1은 계정 토큰이 없다(신원 머리). 공통 시나리오 부분이 읽는 사용자 파일 자리만 채운다
     stageInputs(hostDir, { caPem: '', tokens: JSON.stringify(['v1']) });
@@ -1428,6 +1444,7 @@ async function runV1(a, runTag) {
       ...(a.scenario === 'queue' ? { ENTRY_RATE: a.entryRate, ADMIT_PER_SECOND: a.admitPerSecond } : {}),
       ...(a.scenario === 'seat-hold' ? { RATE: a.rate, MODE: a.mode, HOLD_SIZE: a.holdSize, HOT_COUNT: a.hotCount, PAIRS: a.pairs, RELEASE_MS: a.releaseMs, KEEP: a.keep ? 1 : 0, PREP_TIMEOUT_S: Math.max(300, prepS * 3) } : {}),
       ...(a.scenario === 'payment' ? { RATE: a.rate, SEATS_PER_ORDER: a.seatsPerOrder, SIM_URL: L.pgSimUrl, FAULT_DROP_PCT: String(a.faultDropPct), FAULT_DELAY_PCT: String(a.faultDelayPct), FAULT_DELAY_MS } : {}),
+      ...(a.scenario === 'soak' ? { TARGET: a.target, RATE: a.rate, DURATION_S: String(a.durationS), PHASE: a.phase, SAMPLE_SEC: String(a.sampleSec), RUN: runTag, CONNECTIONS: String(a.connections ?? 0), HOLD_RATE: String(a.holdRate ?? 0), WS_BASE: 'ws://realtime-gw.realtime-gw.svc.cluster.local:8080', HOLD_SIZE: '2', SEATS_PER_ORDER: '2', ...(a.target === 'queue-svc' ? { ENTRY_RATE: String(a.rate), ADMIT_PER_SECOND: String(a.admitPerSecond) } : {}), SIM_URL: L.pgSimUrl, ...(simSecret ? { PG_SIMULATOR_SECRET_KEY: simSecret } : {}) } : {}),
       ...(entryPlan ? { RATE: a.rate, ENTRY_VUS: entryPlan.entryVus } : {}),
     };
     const segments = executionSegments(nGen);
@@ -1440,7 +1457,8 @@ async function runV1(a, runTag) {
     for (const sg of segments) {
       const name = split ? `loadgen-${runTag}-g${sg.index}` : `loadgen-${runTag}`;
       pods.push(name);
-      await createObject(generatorPod({ name, cpus: gen.cpus, memoryMi: gen.memoryMi, hostDir, simKey: a.scenario === 'payment', deadlineS: Math.max(60, Math.min(11400, busyS * 2 + 600)), ...(split ? { index: sg.index } : {}) }));
+      // soak은 k6 안의 준비(setup) 시간이 busyS 밖이다. purchase의 5,000명 입장 준비(~20분)를 넣어도 6시간 본구간을 끝까지 채우게 1시간을 더 둔다
+      await createObject(generatorPod({ name, cpus: gen.cpus, memoryMi: gen.memoryMi, hostDir, simKey: a.scenario === 'payment' || (a.scenario === 'soak' && a.target === 'payment-svc'), deadlineS: Math.max(60, a.scenario === 'soak' ? busyS + 3600 : Math.min(11400, busyS * 2 + 600)), allowLong: a.scenario === 'soak', ...(split ? { index: sg.index } : {}) }));
     }
     for (const p of pods) await waitPodReady(p);
 

@@ -384,6 +384,9 @@ ADR-0373 결정 2의 '동결로 미검증'이다. 완성 판정에서 빼고 완
 | S-T15 | 미검증 |  | LCH-200(K5, 완성 뒤) | 측정 못 함(ADR-0373 동결 선행): 감독 결정(2026-11-23)으로 F-08-8은 K1·K2·K7만 잰다(계획 docs/review/plans/F-08-8.md 3.2). K5 랩 판정 도구 `loadtest/k5/seatmap-lab.mjs`는 v0 입구 고정이고 v1 좌석맵 랩 판정은 LCH-200(F-08-1, 동결)이다 |
 | P-T31 | 미검증 |  | 구간 측정(완성 뒤) | 측정 못 함(ADR-0373 동결 선행): 감독 결정(2026-11-23)으로 F-08-8은 K1·K2·K7만 잰다(계획 docs/review/plans/F-08-8.md 3.2). 결제사 전환 훈련과 결제사별 동시 입장 목표 상한은 스테이징 무대가 필요하다(F-09 클라우드 기반, 동결) |
 
+- **NFR-027(queue-svc 4a)**: 실행 `2026-11-27-f085-queue-4a`(2026-11-27 10:22:42~16:53:40 KST)는 발생기 dropped 2,014로 **무효**. purchase-svc·payment-svc·realtime-gw·Outbox·V-T10은 미측정. NFR-027은 판정하지 못했고 자원 기울기는 참고값이다. 보고서 `docs/review/measurements/F-08-5-soak.md`, 장부 `docs/perf-ledger/runs/2026-11-27-f085-queue-4a/`를 본다.
+- **NFR-027(purchase-svc 4a)**: 실행 `2026-11-27-f085-purchase-4a`(2026-11-27 23:53:58~2026-11-28 00:25:43 KST)는 발생기 4GiB OOMKilled(31분 45초, 예열만)로 **무효**. 성공 홀드 약 123/s, 30초 다시 잡기 409 표본 6,839건(75.5%), 503 소수. p99·오류율·dropped는 판정하지 못했다. V-T10은 미측정. 보고서 `docs/review/measurements/F-08-5-soak.md`, 장부 `docs/perf-ledger/runs/2026-11-27-f085-purchase-4a/`
+
 ## F-09-2 이름 기준 자동 시험과 실제 미실행(2026-11-27, RV092-05)
 
 - **D-T8**: `migration-check.test.mjs`의 정적 n1 시험과 `migrations.int.test.ts`의 합성 N-1 질의 시험이 장부를 '자동 시험'으로 채운다. 합성 N-1 질의 시험은 2026-11-27 PostgreSQL 통합 9/9에서 실제로 통과했다. 정본이 요구하는 **identity-svc N-1 앱 통합 시험 묶음**은 아직 `미실행`이다. 구현·검증 차례에 `pnpm --filter @peaket/identity-svc test:integration`을 확장 스키마 위에서 돌리기 전에는 완료로 보고하지 않는다(계획 §8 완료의 정의 3).
