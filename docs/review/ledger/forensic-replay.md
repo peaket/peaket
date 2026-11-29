@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 29 | 107 | 0 | 0 | 0 | 3 | 0 | 19 | 33 | 191 |
-| 합계 | 29 | 107 | 0 | 0 | 0 | 3 | 0 | 19 | 33 | 191 |
+| B | 34 | 107 | 0 | 0 | 0 | 3 | 0 | 19 | 28 | 191 |
+| 합계 | 34 | 107 | 0 | 0 | 0 | 3 | 0 | 19 | 28 | 191 |
 
 ## docs/features/forensic-replay.md
 
@@ -22,13 +22,13 @@
 | FX-T9 | — | 후보 패널 | 원천에 맞는 고정 문구(조사: POL-046 문구, 연구·합성: POL-006 문구)와 합성 원천의 정밀도·재현율 문구가 늘 보이고, 합성 정답 기준의… | 빈칸 | B | — |
 | FX-T10 | — | 연구 갈래 권한·기록 | `PSEUDONYM_HANDLER` 지정이 없으면 403(조사관 지정만 있는 commander 포함), 사유가 없으면 422, 시간창 초과면 422, 지금 열… | 빈칸 | B | — |
 | FX-T11 | — | 후보 묶음(ADR-0171) | 시험 시드(§5.5)에서 1인 한도 4장인 회차의 결제 수단 연결값 하나를 쓴 계정 9개(27장)가 한 묶음으로 나오고 '구매 27 / 한도 4', 공유… | 자동 시험 | B | 시험: services/inv-forensics/test-int/inv-forensics.int.test.ts, services/inv-forensics/test/cluster.test.ts |
-| FX-T12 | — | 사건과 사후 조치(ADR-0171·0173) | 전이 표(§6.7.4)의 C1~C17을 하나씩 돈다. 표에 없는 전이(소명 요청 없이 조치 요청, 소명 기한 전 조치 요청, 열린 승인 업무가 있는데 또 조치… | 빈칸 | B | — |
+| FX-T12 | — | 사건과 사후 조치(ADR-0171·0173) | 전이 표(§6.7.4)의 C1~C17을 하나씩 돈다. 표에 없는 전이(소명 요청 없이 조치 요청, 소명 기한 전 조치 요청, 열린 승인 업무가 있는데 또 조치… | 자동 시험 | B | 시험: services/ops-svc/test-int/investigation-store.int.test.ts, services/ops-svc/test/investigation-domain.test.ts 외 2곳 |
 | FX-T13 | — | 증거 묶음(ADR-0171) | 파일마다의 SHA-256과 목록 파일의 SHA-256(`manifest_sha256`)을 다시 계산해도 같다. 파일 한 바이트나 관리 연속성 기록 한 행을… | 빈칸 | B | — |
 | FX-T14 | — | 기록 고정과 해시(ADR-0171) | 적재 진행이 T+65분을 넘으면 고정하고, 넘지 않으면 30분 [가정]까지 기다린 뒤 '늦은 적재'로 고정하며 늦은 행은 다음 판에 들어간다. 판 해시가 직전… | 자동 시험 | B | 시험: services/inv-forensics/test-int/inv-forensics.int.test.ts, services/inv-forensics/test/canonical.test.ts 외 1곳 |
-| FX-T15 | — | 양도 잠금과 받은 사람(ADR-0171·0173) | 소명 요청을 보내면 대상 계정이 결제한 그 회차 표 전부에 잠금이 걸리고(보유자가 바뀐 표 포함), 잠금 뒤에 그 계정이 새로 산 표도 발권할 때 잠기며, 양도… | 빈칸 | B | — |
-| FX-T16 | — | 조사 화면 권한(ADR-0171) | 지정 없는 commander·`cs_lead`와 operator·viewer·`cs_agent`는 조사 경로 전부가 403… | 빈칸 | B | — |
+| FX-T15 | — | 양도 잠금과 받은 사람(ADR-0171·0173) | 소명 요청을 보내면 대상 계정이 결제한 그 회차 표 전부에 잠금이 걸리고(보유자가 바뀐 표 포함), 잠금 뒤에 그 계정이 새로 산 표도 발권할 때 잠기며, 양도… | 자동 시험 | B | 시험: services/ops-svc/test-int/investigation-store.int.test.ts, services/ops-svc/test/grpc-transfer-locks.test.ts 외 2곳 |
+| FX-T16 | — | 조사 화면 권한(ADR-0171) | 지정 없는 commander·`cs_lead`와 operator·viewer·`cs_agent`는 조사 경로 전부가 403… | 자동 시험 | B | 시험: services/ops-svc/test-int/investigation-store.int.test.ts, services/ops-svc/test/investigation-domain.test.ts 외 1곳 |
 | FX-T17 | — | 두 갈래 분리(ADR-0171) | 분석 적재 결과에 `journeyId`·`deviceRef`·`contactRef`·`paymentMethodRef`·`cardBin`이 없다… | 빈칸 | B | — |
-| FX-T18 | — | 취소 마감과 재판매(ADR-0171) | 취소 마감 시각이 공연 시작 − 26시간 [가정]으로 보인다. 마감 전에 승인·실행된 취소는 좌석이 정가 재판매로 돌아간다. 마감 전에 낸 표 취소 요청이… | 빈칸 | B | — |
+| FX-T18 | — | 취소 마감과 재판매(ADR-0171) | 취소 마감 시각이 공연 시작 − 26시간 [가정]으로 보인다. 마감 전에 승인·실행된 취소는 좌석이 정가 재판매로 돌아간다. 마감 전에 낸 표 취소 요청이… | 자동 시험 | B | 시험: services/ops-svc/test/investigation-domain.test.ts, services/ops-svc/test/investigation-http.test.ts |
 | FX-T19 | — | 외부 게시물 등록(ADR-0171) | `http`·`https`가 아닌 주소는 422이고, 등록 중에 서버가 그 주소로 연결을 열지 않는다(시험의 나가는 연결 기록이 0). 캡처는 확장자와 매직… | 빈칸 | B | — |
 | FX-T20 | — | 내보내기 양식과 대량 조회(ADR-0171) | `AUTHORITY`는 자료 요청 번호가 없으면 422 `data-request-required`, 요청이 승인 상태가 아니거나 다른 회차면 409이고, 결과… | 빈칸 | B | — |
 | FX-T21 | — | 조사 원천 리플레이(ADR-0171) | 지정 조사관이 사건 작업대에서 묶음 하나를 넘겨 열면 그 묶음 계정이 잡은 좌석이 점등되고, 연구 원천은 고를 수 없다(FR-071 인수 조건). 파일에 IP… | 빈칸 | B | — |
@@ -68,8 +68,8 @@
 | v5.0.0-1.5.1 | — | L1 | XML 파서를 제한적으로 설정하고 외부 엔터티 해석 같은 위험 기능을 꺼 XXE를 막는다. | 해당 없음 | B | 해당 없음: XML을 다루지 않는다 |
 | v5.0.0-1.5.2 | — | L2 | 신뢰하지 않는 데이터의 역직렬화는 허용 객체 타입 목록 등으로 안전하게 처리하고, 안전하지 않다고 알려진 방식은 쓰지 않는다. | ID만 | B | 다른 곳 시험: apps/partner/src/_pages/seatmap-editor/model/review.test.mjs, packages/validation/test/sale-policy.test.ts 외… |
 | v5.0.0-2.1.1 | — | L1 | 데이터 항목이 기대 구조에 맞는지 확인하는 입력 검증 규칙을 문서에 정의한다. | ID만 | B | 다른 곳 시험: apps/console-host/src/pages/notices/model/notices.test.mjs, apps/console-host/src/pages/notices/ui/connected/co… |
-| v5.0.0-2.1.2 | — | L2 | 여러 데이터 항목을 함께 볼 때의 논리적·문맥적 일관성을 검증하는 방법을 문서에 정의한다. | ID만 | B | 다른 곳 시험: apps/scanner/test/judge.test.ts, packages/validation/test/sale-policy.test.ts 외 7곳 (영역: apps/forensics) |
-| v5.0.0-2.1.3 | — | L2 | 사용자별·시스템 전체의 업무 로직 한도와 검증 기대값을 문서화한다. | ID만 | B | 다른 곳 시험: services/core-svc/test/fan-notify-http.test.ts, services/core-svc/test/search.http.test.ts 외 2곳 (영역:… |
+| v5.0.0-2.1.2 | — | L2 | 여러 데이터 항목을 함께 볼 때의 논리적·문맥적 일관성을 검증하는 방법을 문서에 정의한다. | ID만 | B | 다른 곳 시험: apps/scanner/test/judge.test.ts, packages/validation/test/sale-policy.test.ts 외 12곳 (영역: apps/forensics) |
+| v5.0.0-2.1.3 | — | L2 | 사용자별·시스템 전체의 업무 로직 한도와 검증 기대값을 문서화한다. | ID만 | B | 다른 곳 시험: services/core-svc/test/fan-notify-http.test.ts, services/core-svc/test/search.http.test.ts 외 5곳 (영역:… |
 | v5.0.0-2.2.1 | — | L1 | 입력이 업무·기능 기대를 만족하는지 허용 목록(값·패턴·범위)이나 미리 정한 규칙의 기대 구조·논리 한도로 검증하고, L1은 업무·보안 결정에 쓰는 입력에… | 자동 시험 | B | 시험: services/ops-svc/test/command-dry-run.test.ts, services/ops-svc/test/command-lifecycle-http.test.ts |
 | v5.0.0-2.2.2 | — | L1 | 입력 검증을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 검증에 의존하지 않는다. | ID만 | B | 다른 곳 시험: apps/partner/src/_pages/seatmap-editor/model/save-answer.test.mjs… |
 | v5.0.0-2.2.3 | — | L2 | 관련 데이터 항목의 조합이 미리 정한 규칙에 맞는지 확인한다. | 자동 시험 | B | 시험: services/ops-svc/test/compliance-notices.http.test.ts, services/ops-svc/test/pg-assign-command.test.ts |
@@ -162,7 +162,7 @@
 | v5.0.0-14.1.1 | — | L2 | 애플리케이션이 만들고 처리하는 민감 데이터를 Base64·JWT 본문처럼 인코딩만 된 것까지 모두 찾아, 따라야 할 데이터 보호·개인정보 법규와 표준을 반영한… | ID만 | B | 다른 곳 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/evidence-collector/test-int/collector.int.tes… |
 | v5.0.0-14.1.2 | — | L2 | 보호 등급마다 암호화, 무결성 검증, 보존, 로그 기록 방식과 로그 속 민감 데이터 접근 통제, DB 수준 암호화, 개인정보 보호 기술 같은 보호 요구사항을… | ID만 | B | 다른 곳 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/realtime-gw/test-int/stream.int.test.ts 외 2곳… |
 | v5.0.0-14.2.1 | — | L1 | 민감 데이터는 HTTP 본문이나 헤더로만 서버에 보내고 URL·쿼리 문자열에 넣지 않는다. | ID만 | B | 다른 곳 시험: apps/console-host/src/pages/audit/ui/audit-ui.test.mjs, apps/console-host/src/pages/commands/model/command-acti… |
-| v5.0.0-14.2.2 | — | L2 | 민감 데이터가 로드밸런서·애플리케이션 캐시 같은 서버 구성요소에 캐시되지 않게 하거나 사용 뒤 안전하게 지운다. | ID만 | B | 다른 곳 시험: packages/platform/test/diagnose.test.ts, services/core-svc/test-int/partner-home.int.test.ts 외 6곳 (영역:… |
+| v5.0.0-14.2.2 | — | L2 | 민감 데이터가 로드밸런서·애플리케이션 캐시 같은 서버 구성요소에 캐시되지 않게 하거나 사용 뒤 안전하게 지운다. | ID만 | B | 다른 곳 시험: packages/platform/test/diagnose.test.ts, services/core-svc/test-int/partner-home.int.test.ts 외 7곳 (영역:… |
 | v5.0.0-14.2.3 | — | L2 | 정의된 민감 데이터를 신뢰하지 않는 제3자(사용자 추적 도구 등)에게 보내지 않는다. | ID만 | B | 다른 곳 시험: apps/web/src/widgets/app-shell/model/search-quality.test.mjs, packages/config/eslint/service-security.test.mjs… |
 | v5.0.0-14.2.4 | — | L2 | 보호 등급 문서에 정한 대로 암호화, 무결성 검증, 보존, 로그 기록 방식과 로그 속 민감 데이터 접근 통제, 개인정보 보호 기술을 구현한다. | ID만 | B | 다른 곳 시험: loadtest/e2e/v0-rehearsal.e2e.mjs, packages/platform/test-int/held-events.int.test.ts 외 26곳 (영역:… |
 | v5.0.0-14.3.1 | — | L1 | 클라이언트나 세션이 끝나면 브라우저 DOM 같은 클라이언트 저장소에서 인증 뒤 받은 데이터를 지우고, 서버에 연결되지 않을 때도 클라이언트가 스스로 지울 수… | ID만 | B | 다른 곳 시험: apps/web/queue-room/test/logout.test.mjs, apps/web/src/features/session-cleanup/routine.test.mjs 외 2곳 (영역:… |
@@ -201,7 +201,7 @@
 | v5.0.0-2.3.5 | — | L3 | 고가치 업무 흐름에는 여러 사람의 승인을 요구한다. | 자동 시험 | B | 시험: services/ops-svc/test/command-lifecycle-http.test.ts |
 | v5.0.0-3.4.8 | — | L3 | 문서를 그리는 응답에 COOP `same-origin`이나 `same-origin-allow-popups`를 둔다. | ID만 | B | 다른 곳 시험: packages/config/headers/headers.test.mjs, tools/web-checks/console-csp/console.spec.mjs 외 1곳 (영역:… |
 | v5.0.0-3.6.1 | — | L3 | 외부에 둔 클라이언트 자산은 정적이고 버전이 붙은 자원을 SRI로 검증할 때만 쓰고, 안 되면 자원마다 보안 결정으로 문서에 남긴다. | ID만 | B | 다른 곳 시험: tools/web-checks/csp/web.spec.mjs (영역: apps/forensics) |
-| v5.0.0-8.3.3 | — | L3 | 객체 접근은 대신 호출하는 서비스가 아니라 원래 요청한 주체의 권한으로 판정한다. | 빈칸 | B | 영역: services/ops-svc |
+| v5.0.0-8.3.3 | — | L3 | 객체 접근은 대신 호출하는 서비스가 아니라 원래 요청한 주체의 권한으로 판정한다. | 자동 시험 | B | 시험: services/ops-svc/test-int/investigation-store.int.test.ts, services/ops-svc/test/investigation-http.test.ts |
 | v5.0.0-8.4.2 | — | L3 | 관리 화면 접근에는 지속적인 신원 확인, 기기 보안 상태 평가, 맥락 위험 분석 같은 여러 겹의 보안을 두고, 네트워크 위치나 신뢰 단말만으로 인가하지 않는다. | 빈칸 | B | 영역: services/ops-svc |
 | v5.0.0-14.2.6 | — | L3 | 기능에 필요한 최소한의 민감 데이터만 돌려주고, 전체가 필요하면 사용자가 일부러 볼 때가 아니면 화면에서 가린다. | 자동 시험 | B | 시험: apps/console-host/src/entities/fraud-case/model.test.mjs, apps/console-host/src/pages/cs-inbox/review-panel.test.mjs… |
 | v5.0.0-14.2.7 | — | L3 | 민감 정보에 보존 등급을 매기고, 쓸모없어진 데이터를 정한 일정이나 상황에 따라 자동으로 지운다. | ID만 | B | 다른 곳 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/payment-svc/test-int/payment-confirm-runner.i… |
