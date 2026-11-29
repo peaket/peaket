@@ -450,3 +450,11 @@ F-07-12의 남은 위험 RV-02(`saleStatus=ALL_HELD` DB 필터 0건)를 닫은 �
 - **결과**: **통과**
 - **내용**: PostgreSQL 18에 0040·0041 적용. `ops_app`은 `research_export` DELETE만 true이고 denial/pseudolog DELETE·purge EXECUTE는 false, `ops_research_purger`는 함수 EXECUTE만 true, `ops_research_purge_login`은 `SET ROLE ops_research_purger`로 함수 실행. 89·90일 유지·91일 삭제(1행), `audit_chain`·`pseudonymization_log`·`research_export` 불변, `ops_app`의 denial/pseudolog/함수 거부와 disposable export DELETE 1 확인. 컨테이너·볼륨·잠금 즉시 정리.
 - **남은 것**: 실제 ArgoCD 동기화·CronJob 실행, `targetRevision`/동결 가지 배포 절차, Secrets Manager 값·`ops_research_purge_login` 인증, 승격 이미지 다이제스트.
+## F-06-8 PostgreSQL 통합 실행(2026-11-27)
+
+- 실행 ID: `lane2-F-06-8-pg-20261127-0728`. Docker 잠금 take `07:28:13 KST`, drop `07:31:21 KST`. 컨테이너·볼륨은 시험마다 지웠다.
+- purchase `test-int/booking-number.int.test.ts`: **2/2 통과**. 0039 적용, `booking_no_sequence` `ON CONFLICT`·KST 경계·99,999/100,000, `booking_no` UNIQUE, Drizzle `notice-view`(CONFIRMED·주문 취소 진행).
+- core `test-int/booking-confirmed.int.test.ts`: **2/2 통과**. 0048 적용, `notification_dedup` 1회, `notification_job`·`notification_delivery` `template_version`, `held_event` 실제 partition/offset·같은 eventKey 재처리 방지.
+- 기존 `test-int/fan-notify.int.test.ts`: **2/2 통과**(0048이 0046 경계를 깨지 않음).
+- 첫 purchase 실행은 `order_status_has_event` 지연 제약으로 실패했고, 주문·이력을 같은 트랜잭션에 넣도록 시험을 고쳐 재실행했다.
+- 실제 Kafka·Avro 복호·SES·AWS는 쓰지 않았다. `release-scope` 9건 실패는 그대로다.

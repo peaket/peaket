@@ -359,7 +359,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     transferMetricsTimer = setInterval(updateTransferMetrics, TRANSFER_NOTICE_EVERY_MS);
     transferMetricsTimer.unref?.();
     updateTransferMetrics();
-    // 양도 알림 보내기 반복(docs/features/notify.md §4.8): 5초 [가정]마다 transfer_notice의 보낼 때가 된 행을 core-svc로 보낸다
+    // 양도 알림 보내기 반복(docs/features/notify.md §4.13): 5초 [가정]마다 transfer_notice의 보낼 때가 된 행을 core-svc로 보낸다
     if (transferNotices) {
       const sendTransferNotices = (): void => {
         void transferNotices

@@ -301,3 +301,24 @@
 - F-02-5 구현 리뷰 IR-14(낮음): `ControlPreviewDryRunSource`가 계획 8.1에 없는 사유 `invalid-scope`를 내고, 명령 3에서 purchase/queue 어느 쪽에도 속하지 않는 키를 조용히 버린다. 모르는 키는 `unknown-key`로 남긴다(services/ops-svc/src/modules/commands/adapters/control-preview-dry-run-source.ts:57-75,176-179)
 - F-02-5 구현 리뷰 IR-15(낮음): `DrizzleSaleRecordCounter`가 '칸이 없으면 no-source'라고 적었지만 실제로는 0을 세거나 던진다. `seat_hold`·`payment_attempt`의 색인을 `EXPLAIN`으로 확인하고 원천 없음의 답(no-source 또는 0034)을 정한다(services/purchase-svc/src/modules/inventory/adapters/drizzle-sale-record-counter.ts:1-23, 계획 14절 3)
 - F-02-5 구현 리뷰 IR-16(낮음): `MemorySaleConfigStore.listOnsaleOpens`가 늘 `scale:null`이라 local·ci 메모리 세계에서는 `LOG_SAMPLING`이 나가지 않는다. 또 `docs/data.md`의 `command_apply_check`·ASVS 1.3.6·2.3.3·control-tower §5 갱신이 구현 범위에 없다(계획 7절 '정본(구현·기록 때)'). 기록 커밋에서 채운다(services/core-svc/src/modules/catalog/adapters/memory-sale-config-store.ts:40-46)
+
+## F-06-8 시험 리뷰(2026-11-27, RV068)
+
+- RV068-13(중간, 그 밖): 계획 커밋 `eaa079320`이 로컬 develop `a565962a8`의 알림 설계 100파일을 통째로 가져왔다. F-06-9/10/11 계획·ADR-0389~0391·ops 알림 API·identity gen·d3/d5·wbs가 F-06-8에 필요하지 않다. F-06-8 정본(notify §4.8·§4.9, ADR-0392·0387·0388, data.md 예매번호·알림 표, openapi `OrderSummary.bookingNumber`, architecture §3.2 notice-view, ASVS notify)만 남기고 형제 기능 문서는 각 동결 가지나 공용 바탕으로 나눈다.
+- RV068-14(중간, 그 밖): 계획 §5·§10이 `openapi Order.bookingNumber`를 가리키지만 `Order`에는 그 칸이 없고 `OrderSummary.bookingNumber`(openapi 3049)와 `Ticket.bookingNumber`(729)만 있다. `Order`에 칸을 더할지 `OrderSummary`로 링크를 고칠지 정하고 `gen`을 함께 돌린다.
+- RV068-15(낮음, 그 밖): N-T25 가상계좌 시험이 `AWAITING_DEPOSIT → CONFIRMED → CONFIRMED(새 eventKey)`라 정본의 `CONFIRMED → AWAITING_DEPOSIT(입금 오류) → CONFIRMED` 되돌림을 보지 않는다. `AWAITING_DEPOSIT`에서 중복 표를 지우는 결함이 통과한다.
+- RV068-16(낮음, 그 밖): B-12 야간 푸시(21:00~08:00 KST에도 바로)를 시험하지 않는다. NOW가 12:00 KST라 야간 시각·`nightPush=false` 구독으로 푸시가 가는지 보는 시험이 필요하다.
+- RV068-17(낮음, 그 밖): N-T27 ⑥이 `bookingNo=null`만 보고 `모양이 틀림`(13자리·문자·0으로 시작하지 않음)을 보지 않는다. §4.9.1은 "없거나 모양이 틀리면" 작업을 만들지 않는다.
+- RV068-18(낮음, 그 밖): N-T28이 `<form>`·`<iframe>`·외부 `<link rel=stylesheet>`와 `From`/`Reply-To`를 단언하지 않는다. §4.9.2는 폼 없음·인라인 CSS·`From`/`Reply-To`를 정한다.
+- RV068-19(낮음, 그 밖): B-09 템플릿 판 되돌림(`templateVersion` v0 → 현재 판 + `notify_template_fallback_total`), B-14 80,000건 경고, 예매번호 없음·모양 틈의 SEV3를 시험하지 않는다. 80,000 경고는 F-06-9 관측 몫인지 이 기능 몫인지 계획에 적는다.
+
+## F-06-8 구현 리뷰(2026-11-27, IR068)
+
+- IR068-10(중간, 그 밖): `trade.orders` 소비자의 `NotificationIntake`가 API `database` 풀(`DrizzleFanNotifyStore(o.appDatabase)`)을 쓴다. `consumerDatabase`(max 2)는 held store와 후기 처리기에만 쓰인다. 확정 사건이 몰리면 API 요청 풀을 소비자가 나눠 쓴다. 소비자 전용 `NotificationIntake`·`DrizzleFanNotifyStore`·held store를 따로 만들어 streaming §2.6의 연결 분리를 지킨다(`main.ts:323`, `notify.module.ts:70`).
+- IR068-11(중간, 그 밖): `core-consumers` 10/10은 새 `trade.orders` 소비자를 보지 않는다. K2가 `runKeyedConsumer` 한 번만 보고 `booking`을 넘기지 않아 새 그룹·토픽·처리기·stop·오프셋 커밋을 검증하는 커밋된 시험이 없다. 계획의 일회 실행 대신 시험을 더해 구현을 지우면 빨간불이 되게 한다(`test/core-consumers.test.ts:227-249`).
+- IR068-12(중간, 그 밖): `OrderResponseBody`에 `bookingNumber`가 없어 Fastify 응답 직렬화가 `orderResponseOf`가 넣은 칸을 버린다. 시험은 `orderResponseOf`를 직접 불러 HTTP를 건너뛰고, `lane2.md`·계획 구현 절은 '201 bookingNumber'를 사실처럼 적었다. openapi `Order`에 칸을 더하고 `gen`을 돌리거나(소유자 결정) 기록에서 그 주장을 뺀다(`orders.controller.ts:72-78,126-132`, `booking-number.test.ts:82`, `lane2.md:26`).
+- IR068-13(중간, 그 밖): 계획 §5(`:196`)이 구현 때 적기로 한 `docs/api/guidelines.md` §8 내부 HTTP 목록·ASVS notify 태그가 없다. notice-view는 `eventId`·`tierIds`를 더했지만 `docs/features/notify.md:406`·`docs/architecture.md:286`는 아직 네 칸/'번호만'이다. 내부 계약과 정본을 함께 넓힌다.
+- IR068-14(중간, 그 밖): 주문 취소 진행 판정이 `status not in ('CANCELLED','VOIDED')`다. 실제 상태는 `REQUESTED`·`REFUND_PENDING`·`REFUNDED`·`VOIDED`이고 `CANCELLED`는 없다. 끝난 `REFUNDED`도 '진행 중'으로 세어 `CONFIRMED` 주문의 알림을 막을 수 있다. `REQUESTED`·`REFUND_PENDING`만 활성으로 본다(`drizzle-booking-notice.ts:26-33`, `0014_order_cancellation.sql:22`).
+- IR068-15(중간, 그 밖): 예매번호 고갈은 카운터만 있고 SEV2 경보 규칙·80,000건 경고·운영 확인 표가 없다. 정본 §4.9.1이 정한 80,000 경고와 계획 B-14의 SEV2를 observability/alert 규칙에 잇거나 F-06-9 몫으로 명시한다(`prom-order-signals.ts:55-59`, `docs/observability.md`).
+- IR068-16(낮음, 그 밖): 이메일 작업과 구독별 푸시 작업을 각각 `store.enqueue`(작업마다 트랜잭션)로 적는다. 계획 §4.2의 '한 트랜잭션'이 아니다. 중간에 죽으면 일부 작업만 남고 Kafka 재처리·dedup으로 이어지지만 한 사건의 작업 셋이 원자적이지 않다. 묶음 enqueue를 두거나 계획 문구를 맞춘다(`notification-intake.ts:170-179`, `drizzle-fan-notify-store.ts:184-190`).
+- IR068-17(낮음, 그 밖): `BookingConfirmedHandler`의 `items.flatMap`이 `tierId`가 문자열이 아닌 항목을 조용히 버린다. 빈 배열·일부 항목이면 `seatSummary`가 '좌석 0매' 또는 실제보다 적은 매수로 나간다. 사건 모양이 틀리면 던져 재시도·보류하게 한다(`consumers/booking-confirmed.ts:48-49`).

@@ -1,4 +1,4 @@
-// core-svc 양도 알림 내부 입구(POST /internal/v1/notify/transfer-events, docs/features/notify.md §4.8) 어댑터.
+// core-svc 양도 알림 내부 입구(POST /internal/v1/notify/transfer-events, docs/features/notify.md §4.13) 어댑터.
 // 2xx·422는 보낸 것, 그 밖(401·5xx·연결 실패·시간 초과)은 다시 보낸다(application/transfer-notices.ts).
 import type { ExternalHttpClient } from '@peaket/platform';
 import type { TransferNoticeEvent, TransferNoticeSendResult, TransferNoticeSink } from '../domain/transfer-notice.js';

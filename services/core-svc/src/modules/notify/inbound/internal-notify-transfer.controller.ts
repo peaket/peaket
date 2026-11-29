@@ -1,4 +1,4 @@
-// 양도 알림의 내부 입구(POST /internal/v1/notify/transfer-events, docs/features/notify.md §4.8, F-05-11 R-T25·I-T54 ⑤).
+// 양도 알림의 내부 입구(POST /internal/v1/notify/transfer-events, docs/features/notify.md §4.13, F-05-11 R-T25·I-T54 ⑤).
 // ticket-svc transfer_notice 보내기 반복이 보낸다. 내부 토큰이 설정된 조립은 없거나 틀린 토큰을 401로 받지 않는다
 // (이 입구의 계약은 401이고, 정의 밖 칸·모양 오류·모르는 종류·당사자·사유는 422 invalid-notify-event다).
 // 같은 noticeId가 다시 와도 작업은 하나이고 202다.

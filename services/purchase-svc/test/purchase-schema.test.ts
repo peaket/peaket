@@ -1078,8 +1078,11 @@ describe('마이그레이션 SQL 파일(0004_order_hold_and_session.sql, PRF-161
     expect(orderShape.columns.slice(-6).map((c) => c.name)).toEqual(['hold_id', 'purchase_session_id', 'seat_gen', 'failure_reason', 'pinned_at', 'priority_grant_id']);
   });
 
-  test('한 홀드에 주문 하나: purchase_order_hold_key는 purchase_order (hold_id)의 btree 유일 인덱스이고 WHERE가 없다. 0004 시점의 purchase_order 인덱스는 이것 하나이고, schema.ts의 유일 인덱스도 이것 하나다(0011의 부분 인덱스는 유일이 아니다) [ASVS v5.0.0-2.3.4]', () => {
-    expect(orderShape.indexes.filter((i) => i.unique)).toEqual([{ name: 'purchase_order_hold_key', unique: true, columns: ['hold_id'], where: undefined }]);
+  test('한 홀드에 주문 하나: purchase_order_hold_key는 purchase_order (hold_id)의 btree 유일 인덱스이고 WHERE가 없다. 0004 시점의 purchase_order 인덱스는 이것 하나이고, schema.ts의 유일 인덱스는 이것과 0043의 예매번호 인덱스다(0011의 부분 인덱스는 유일이 아니다) [ASVS v5.0.0-2.3.4]', () => {
+    expect(orderShape.indexes.filter((i) => i.unique)).toEqual([
+      { name: 'purchase_order_hold_key', unique: true, columns: ['hold_id'], where: undefined },
+      { name: 'purchase_order_booking_no_key', unique: true, columns: ['booking_no'], where: undefined },
+    ]);
     expect(orderIndexesAt('0004')).toEqual(['purchase_order_hold_key']);
     const c = canon(holdStatements[2]!).replace(/;$/, '');
     expect(c).toBe('create unique index purchase_order_hold_key on purchase_order using btree(hold_id)');
@@ -1453,10 +1456,11 @@ describe('마이그레이션 SQL 파일(0011_order_session_idx.sql, PRF-172)', (
   });
 
   // BAT-010(PRF-169, ADR-0284)이 0028에서 탈퇴 참여자의 계정 인덱스를 세 번째 예외로 더했다(docs/data.md §5.1 '탈퇴 참여자의 계정 주문 찾기', 0011 다음의 '탈퇴 참여자 마이그레이션' 줄)
-  test('쓰기가 많은 주문 표의 인덱스는 0004의 유일 인덱스, 0011의 구매 세션 인덱스, 0028의 계정 인덱스 셋뿐이다(정본 data.md §5.1에 적은 예외 밖으로 늘리지 않는다) (ADR0107) [ASVS v5.0.0-2.3.4]', () => {
-    expect(orderShape.indexes.map((i) => i.name).sort()).toEqual(['purchase_order_account_idx', 'purchase_order_hold_key', SESSION_INDEX]);
+  test('쓰기가 많은 주문 표의 인덱스는 0004의 유일 인덱스, 0011의 구매 세션 인덱스, 0028의 계정 인덱스, 0043의 예매번호 유일 인덱스 넷뿐이다(정본 data.md §5.1에 적은 예외 밖으로 늘리지 않는다) (ADR0107) [ASVS v5.0.0-2.3.4]', () => {
+    expect(orderShape.indexes.map((i) => i.name).sort()).toEqual(['purchase_order_account_idx', 'purchase_order_booking_no_key', 'purchase_order_hold_key', SESSION_INDEX]);
     expect(orderIndexesAt('0011')).toEqual(['purchase_order_hold_key', SESSION_INDEX]);
     expect(orderIndexesAt('0028').sort()).toEqual(['purchase_order_account_idx', 'purchase_order_hold_key', SESSION_INDEX]);
+    expect(orderIndexesAt('0043').sort()).toEqual(['purchase_order_account_idx', 'purchase_order_booking_no_key', 'purchase_order_hold_key', SESSION_INDEX]);
   });
 });
 

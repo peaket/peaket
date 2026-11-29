@@ -16,6 +16,7 @@ import {
   InventorySeatSlots,
   LoggerOrderLog,
   LoggerPaymentResultLog,
+  NoticeViewController,
   OrderSeatStoreUnavailable,
   OrdersController,
   PromOrderSignals,
@@ -476,7 +477,7 @@ describe('BookingModule.register(동의 문안 판 검사)', () => {
     for (const v of [CONSENT_VERSION, 'consent-2026.11_v1', 'v'.repeat(32), '1']) {
       const m = BookingModule.register(deps(v));
       expect(m.module).toBe(BookingModule);
-      expect(m.controllers).toEqual([OrdersController]);
+      expect(m.controllers).toEqual([OrdersController, NoticeViewController]);
       expect(m.exports ?? []).toEqual([]);
     }
   });

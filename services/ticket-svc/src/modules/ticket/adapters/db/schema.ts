@@ -271,7 +271,7 @@ export const ticketOperatorCancellation = pgTable(
 );
 
 /**
- * 양도 알림 보낼 표(docs/data.md `transfer_notice`, docs/features/notify.md §4.8, 마이그레이션 0023).
+ * 양도 알림 보낼 표(docs/data.md `transfer_notice`, docs/features/notify.md §4.13, 마이그레이션 0023).
  * 양도 사건과 같은 트랜잭션에 두 사람(약한 재인증은 한 사람) 행을 적고, 보내기 반복이 core-svc 내부 입구로 보낸다.
  * 중복 키 (type, offer_id, account_id)가 같은 사건의 재전송을 한 행으로 막는다. 연락처·금액은 두지 않는다
  */

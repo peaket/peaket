@@ -1,4 +1,4 @@
-// 양도 사건의 transfer_notice·Outbox 쓰기(업무와 같은 트랜잭션의 마지막 문장, docs/features/notify.md §4.8, docs/data.md §4).
+// 양도 사건의 transfer_notice·Outbox 쓰기(업무와 같은 트랜잭션의 마지막 문장, docs/features/notify.md §4.13, docs/data.md §4).
 // DrizzleTransferStore와 DrizzleTicketStore(회차 취소)가 같은 규칙을 쓴다. 알림 행을 먼저, Outbox를 마지막에 넣는다.
 import { systemClock, writeOutbox, type Clock, type DbTransaction } from '@peaket/platform';
 import { noticesOf, type TransferNoticeType } from '../../domain/transfer-notice.js';

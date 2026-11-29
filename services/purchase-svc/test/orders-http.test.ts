@@ -63,7 +63,7 @@ beforeAll(async () => {
   svc = await createService({
     name: 'purchase-svc',
     // 결제 접수 칸(accepts·slots, PRF-162)은 결제 접수 가짜로 채운다(이 파일은 주문 생성만 본다. 결제 접수는 accept-http.test.ts)
-    module: AppModule.register({ memory: true, sessions, booking: { ...fx.ports(), ...new AcceptFakes().bookingPorts(), consentVersion: CONSENT_VERSION, clock, approvalBasis: { orders: approvalOrders } } }),
+    module: AppModule.register({ memory: true, sessions, booking: { ...fx.ports(), ...new AcceptFakes().bookingPorts(), consentVersion: CONSENT_VERSION, clock, approvalBasis: { orders: approvalOrders }, bookingNumbers: fx.bookingNumbers } }),
     purchaseSessions: sessions,
     env: { PEAKET_ENV: 'ci' },
     clock,
@@ -223,6 +223,7 @@ const REJECTIONS: Record<CreateOrderRejection, { arrange?: () => void; body?: ()
     },
   },
   HOLD_ALREADY_ORDERED: { arrange: () => (fx.outcome = { status: 'HOLD_ALREADY_ORDERED' }) },
+  BOOKING_NUMBER_EXHAUSTED: { arrange: () => (fx.bookingExhausted = true) },
   // 남은 시간 4ms(5ms [가정] 미만)면 좌석 Redis를 부르지 않는다(리뷰 고침 L4)
   DEADLINE_EXCEEDED: { headers: { [DEADLINE_HEADER]: '4' } },
 };
@@ -263,6 +264,7 @@ describe('거절 → 문제 상세(ORDER_PROBLEMS 전부)', () => {
       PRIORITY_SEAT_ONLY: [409, 'priority-seat-only'],
       PRICE_MISSING: [500, 'about:blank'],
       HOLD_ALREADY_ORDERED: [409, 'hold-already-ordered'],
+      BOOKING_NUMBER_EXHAUSTED: [503, 'booking-number-exhausted'],
       DEADLINE_EXCEEDED: [504, 'deadline-exceeded'],
     };
     for (const [reason, [status, type]] of Object.entries(want)) expect({ reason, status: ORDER_PROBLEMS[reason as CreateOrderRejection].status, type: ORDER_PROBLEMS[reason as CreateOrderRejection].type }).toEqual({ reason, status, type });

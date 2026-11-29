@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 10 | 124 | 0 | 0 | 0 | 0 | 0 | 21 | 32 | 187 |
-| 합계 | 10 | 124 | 0 | 0 | 0 | 0 | 0 | 21 | 32 | 187 |
+| B | 19 | 124 | 0 | 0 | 0 | 0 | 0 | 21 | 52 | 216 |
+| 합계 | 19 | 124 | 0 | 0 | 0 | 0 | 0 | 21 | 52 | 216 |
 
 ## docs/features/notify.md
 
@@ -44,6 +44,35 @@
 | N-T22 | — | 실패가 예매를 되돌리지 않음(BAT-455): 메일이 400으로 끝나… | DEAD는 알림 기록에만 남고 주문·예매 값은 그대로다. 저장 실패는 던지고 임대가 끝난 뒤 다시 보낸다. 연결: FR-040, ADR-0180 | 자동 시험 | B | 시험: services/core-svc/test/notify-maintenance.test.ts, services/core-svc/test/notify-worker.test.ts |
 | N-T23 | — | 로그인 수단 변경·계정 병합(BAT-455, I-T34·POL-034):… | 한 번만 적고 이메일·웹 푸시로 한 번 보낸다. 병합은 신청·구독을 옮기고 겹치면 하나만 남기며(보낸 횟수는 큰 쪽), 대표 계정에 완료 통지를 적는다. 연결:… | 자동 시험 | B | 시험: services/core-svc/test/notify-identity-events.test.ts |
 | N-T24 | — | 받는 사람 묶음(BAT-455): identity… | 요청 순서대로 상태·본인확인·언어를 주고, 이메일은 `includeEmail`일 때만 준다. 병합·탈퇴 계정 이메일은 비고, 501명은… | 자동 시험 | B | 시험: services/identity-svc/test-int/recipients.int.test.ts, services/identity-svc/test/recipients.test.ts |
+| N-T25 | — | 예매 확정(발권) 알림(추천 적용 2026-11-26… | 확정된 주문마다 이메일 한 통과 구독마다 웹 푸시 한 번이 가고, 확정 사건을 받은 뒤 5분 [가정] 안에 보낸다. 같은 사건을 다시 넣어도 늘지 않는다… | 자동 시험 | B | 시험: services/core-svc/test/booking-confirmed-intake.test.ts |
+| N-T26 | ① | 예매 확정 알림톡·문자(추천 적용 2026-11-26… | ① 알림톡 한 번, 문자 0건이다 | 빈칸 | B | — |
+| N-T26 | ② | 예매 확정 알림톡·문자(추천 적용 2026-11-26… | ② 같은 요청에서 문자 한 번으로 대체되고 알림톡·문자가 둘 다 가지 않는다 | 빈칸 | B | — |
+| N-T26 | ③ | 예매 확정 알림톡·문자(추천 적용 2026-11-26… | ③ 알림톡·문자 작업만 남은 TTL 안에서 다시 하고 이메일·푸시는 그대로 간다 | 빈칸 | B | — |
+| N-T26 | ④ | 예매 확정 알림톡·문자(추천 적용 2026-11-26… | ④ `notify_text_skipped_total{reason="no_phone"}`이 오르고 이메일·푸시는 간다 | 빈칸 | B | — |
+| N-T26 | ⑤ | 예매 확정 알림톡·문자(추천 적용 2026-11-26… | ⑤ 알림톡·문자·이메일·푸시가 채널마다 한 번이다. 작업·기록·로그에 번호 원문이 없고, 문자 본문에 좌석·금액·예매번호·링크가 없다. 연결: FR-053 | 빈칸 | B | — |
+| N-T27 | ① | 예매번호·데이터 조립·상태 가드(추천 적용 2026-11-26… | ① 예매번호가 `2026101400001`·`2026101400002`이고 UNIQUE·CS `orderRef`로 찾힌다 | 자동 시험 | B | 시험: services/purchase-svc/test-int/booking-number.int.test.ts, services/purchase-svc/test/booking-number.test.ts |
+| N-T27 | ② | 예매번호·데이터 조립·상태 가드(추천 적용 2026-11-26… | ② 99,999는 되고 100,000은 503 `booking-number-exhausted`와 SEV2다 | 자동 시험 | B | 시험: services/purchase-svc/test-int/booking-number.int.test.ts, services/purchase-svc/test/booking-number.test.ts 외 1곳 |
+| N-T27 | ③ | 예매번호·데이터 조립·상태 가드(추천 적용 2026-11-26… | ③ vars는 `productionName`·`eventStartsAt`·`venueName`·`seatSummary`("R석 2매, S석… | 자동 시험 | B | 시험: services/core-svc/test/booking-confirmed-intake.test.ts |
+| N-T27 | ④ | 예매번호·데이터 조립·상태 가드(추천 적용 2026-11-26… | ④ 작업이 만들어지지 않고 `notify_suppressed_total{reason="not_allowed"}`이 오른다. 워커도 보내기 전에 다시 보고 보내지… | 자동 시험 | B | 시험: services/core-svc/test/booking-confirmed-intake.test.ts |
+| N-T27 | ⑤ | 예매번호·데이터 조립·상태 가드(추천 적용 2026-11-26… | ⑤ 작업이 만들어지지 않고 `notify_suppressed_total{reason="not_allowed"}`이 오른다. 워커도 보내기 전에 다시 보고 보내지… | 자동 시험 | B | 시험: services/core-svc/test/booking-confirmed-intake.test.ts |
+| N-T27 | ⑥ | 예매번호·데이터 조립·상태 가드(추천 적용 2026-11-26… | ⑥ 예매번호 없음은 작업을 만들지 않고 SEV3, 등급 이름 없음은 "좌석 3매"와 `notify_tier_name_missing_total`이다 | 자동 시험 | B | 시험: services/core-svc/test/booking-confirmed-intake.test.ts |
+| N-T27 | ⑦ | 예매번호·데이터 조립·상태 가드(추천 적용 2026-11-26… | ⑦ 재시도 뒤 `held_event`로 보류하고 오프셋은 적은 뒤 커밋한다. 연결: FR-053 | 자동 시험 | B | 시험: services/core-svc/test/booking-confirmed-intake.test.ts |
+| N-T28 | — | 이메일 HTML·법정 고지·현지화(추천 적용 2026-11-26… | 네 언어 모두 판매자 7항목·중개자 고지·미성년자 고지·취소·환불 안내가 있고, text와 html이 같은 내용·링크를 담으며 외부 이미지·추적… | 자동 시험 | B | 시험: services/core-svc/test/booking-confirmed-email.test.ts, services/core-svc/test/booking-confirmed-intake.test.ts |
+| N-T29 | ① | 제공자 웹훅·결과 상태(추천 적용 2026-11-26… | ① 맞는 것만 200이고 토픽·서명이 틀리면 4xx이며 아무것도 쓰지 않는다 | 빈칸 | B | — |
+| N-T29 | ② | 제공자 웹훅·결과 상태(추천 적용 2026-11-26… | ② 맞는 것만 200, 틀린 서명·오래된 사건은 4xx다 | 빈칸 | B | — |
+| N-T29 | ③ | 제공자 웹훅·결과 상태(추천 적용 2026-11-26… | ③ 두 번째는 200이고 표·원장이 늘지 않는다 | 빈칸 | B | — |
+| N-T29 | ④ | 제공자 웹훅·결과 상태(추천 적용 2026-11-26… | ④ `provider_status`가 `DELIVERED`·`BOUNCED`·`COMPLAINED`·`REJECTED`·`DELAYED`로 바뀌고 영구… | 빈칸 | B | — |
+| N-T29 | ⑤ | 제공자 웹훅·결과 상태(추천 적용 2026-11-26… | ⑤ `DELIVERED`·`FAILED`·`REJECTED`로 바뀐다 | 빈칸 | B | — |
+| N-T29 | ⑥ | 제공자 웹훅·결과 상태(추천 적용 2026-11-26… | ⑥ `channel=SMS`, `requested_channel=ALIMTALK`, `dedup_key` 채널 자리는 `ALIMTALK`다 | 빈칸 | B | — |
+| N-T29 | ⑦ | 제공자 웹훅·결과 상태(추천 적용 2026-11-26… | ⑦이벤트 표에만 적고 `notify_provider_event_orphan_total`이 오른다. 어느 경우에도… | 빈칸 | B | — |
+| N-T30 | — | CS 다시 보내기(추천 적용 2026-11-26, ADR-0389):… | 조건이 맞는 것만 202 `{status:"PENDING"}`이고 새 작업의 `resend_of`가 원래 `delivery_id`, `resend_no`가… | 빈칸 | B | — |
+| N-T31 | — | 발신번호·카카오 채널·템플릿(추천 적용 2026-11-26… | 등록된 `from`·유효한 `channelId`·승인된 템플릿만 알림톡이 가고, 틀린 `from`·정지 채널·반려·휴면은 문자 대체로 가며… | 빈칸 | B | — |
+| N-T32 | — | 관측·예산·부하(추천 적용 2026-11-26, ADR-0389):… | 각 기준에서 SEV3/SEV2 경보가 나고, 예산 100%에서도 예매 확인서 이메일은 계속 가며 SMS 대체만 멈추고 소유자에게 SEV2가 간다. 부하에서 초당… | 빈칸 | B | — |
+| N-T33 | — | 알림함 데이터·API(추천 적용 2026-11-26… | 논리 알림 하나에 알림함 항목 하나이고, 채널·다시 보내기로 늘지 않는다. 목록은 최근 순·커서·분류·안 읽음 거르기를 지키고 `unreadCount`가… | 빈칸 | B | — |
+| N-T34 | — | 알림함 화면·접근성(추천 적용 2026-11-26, ADR-0390):… | 배지는 "알림, 읽지 않음 n개"로 읽히고 0이면 숨는다. 목록은 `list` 시맨틱이고 안 읽음이 색만이 아니라 글자로도 읽힌다. [모두 읽음] 결과는… | 빈칸 | B | — |
+| N-T35 | — | 템플릿 판·내부 검토·활성(추천 적용 2026-11-26… | 등록은 `DRAFT`, 같은 판은 409 `notification-template-version-exists`, 코드에 없으면 422다. 해시가 다르면 409… | 빈칸 | B | — |
+| N-T36 | — | 제공자 제출·반려·정합(추천 적용 2026-11-26… | 제출은 `channelId`·`name`(`PEAKET_{KIND}_{LOCALE}_V{n}`)·`content`·`categoryCode`·`buttons`·… | 빈칸 | B | — |
+| N-T37 | — | 템플릿 관리 화면·권한·접근성(추천 적용 2026-11-26… | 목록은 최근 판과 `ACTIVE`를 구분해 보여 준다. 상세의 변수는 강조되고 실제 개인정보는 없다. `operator`는 등록·제출, `cs_lead`는… | 빈칸 | B | — |
 
 ## docs/security/asvs/notify.md
 

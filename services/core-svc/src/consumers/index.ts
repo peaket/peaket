@@ -7,9 +7,15 @@ import { ACCOUNTS_WITHDRAWN_TOPIC, type ReviewAccountWithdrawnHandler, type Revi
 import type { CatalogAccountWithdrawnHandler, CatalogWithdrawnEvent } from '../modules/catalog/index.js';
 
 export { CATALOG_ACCOUNTS_MERGED_TOPIC, ACCOUNTS_WITHDRAWN_TOPIC };
+import { TRADE_ORDERS_TOPIC } from './booking-confirmed.js';
 
 /** 서비스 소비자 그룹 이름(docs/streaming.md §2.6) */
 export const CORE_GROUP = (env: string): string => `peaket.core-svc.${env}`;
+/** F-06-8 알림 소비자 그룹(notify §4.9.1) */
+export const CORE_NOTIFY_GROUP = (env: string): string => `peaket.core-svc-notify.${env}`;
+/** F-06-8 알림 소비자가 읽는 토픽 */
+export const CORE_NOTIFY_TOPICS = [TRADE_ORDERS_TOPIC] as const;
+export { BookingConfirmedHandler, TRADE_ORDERS_TOPIC } from './booking-confirmed.js';
 
 /** 지금 읽는 토픽(탈퇴 사건·계정 병합·회차 판매 상태) */
 export const CORE_TOPICS = [ACCOUNTS_WITHDRAWN_TOPIC, CATALOG_ACCOUNTS_MERGED_TOPIC, SEATS_TOPIC] as const;

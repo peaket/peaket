@@ -3,6 +3,7 @@
 // 가짜는 값을 정해 두면 그대로 답하고, Error를 넣어 두면 그것을 던진다. reset()이 모두 처음 값으로 되돌린다.
 import { fakeClock, type FakeClock } from '@peaket/platform';
 import type {
+  BookingNumbers,
   BookingRestriction,
   BookingRestrictions,
   CommittedOrderLookup,
@@ -179,6 +180,12 @@ export class OrderFakes {
   /** Paying 표시 실패 지표(purchase_order_paying_mark_failed_total)를 올린 수 */
   payingFailedSignals = 0;
   payingFailedLogs: Parameters<OrderLog['payingMarkFailed']>[0][] = [];
+  /** true면 예매번호 일련번호가 소진된 것으로 답한다(F-06-8) */
+  bookingExhausted = false;
+
+  readonly bookingNumbers: BookingNumbers = {
+    next: async () => (this.bookingExhausted ? { exhausted: true } : { seq: 1 }),
+  };
 
   constructor(clock: FakeClock = fakeClock({ now: NOW })) {
     this.clock = clock;
@@ -206,6 +213,7 @@ export class OrderFakes {
     this.createGate = undefined;
     this.payingFailedSignals = 0;
     this.payingFailedLogs = [];
+    this.bookingExhausted = false;
   }
 
   readonly sessions: OrderSessions = {

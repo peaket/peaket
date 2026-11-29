@@ -1,4 +1,4 @@
-// 양도 알림 행과 보내기 반복(docs/features/notify.md §4.8, docs/data.md `transfer_notice`, 계획 docs/review/plans/F-05-11.md §4).
+// 양도 알림 행과 보내기 반복(docs/features/notify.md §4.13, docs/data.md `transfer_notice`, 계획 docs/review/plans/F-05-11.md §4).
 // - 사건마다 두 사람 행(약한 재인증은 보낸 사람 하나). 중복 키는 (type, offerId, accountId)다.
 // - 2xx·422는 보낸 것으로 적고, 5xx·연결 실패는 1·5·30분 [가정] 뒤 다시 보낸다. 보낸 행은 7일 [가정] 뒤 지운다.
 // - 알림을 못 보내도 양도 응답은 바뀌지 않는다(행은 업무와 같은 트랜잭션에 이미 커밋됐다).

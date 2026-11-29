@@ -125,6 +125,8 @@ import {
   CompensationRunner,
   discardBehaviorSignals,
   DrizzleMergedAccounts,
+  DrizzleBookingNoticeReader,
+  DrizzleBookingNumbers,
   DrizzleOrderAccepts,
   DrizzleOrderHistory,
   DrizzleOrderStarts,
@@ -673,6 +675,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
           configs: new SeatMapSaleConfigs(seatMap),
           accounts: new DrizzleMergedAccounts({ database }),
         },
+        bookingNumbers: new DrizzleBookingNumbers(database),
+        noticeViews: new DrizzleBookingNoticeReader(database),
         // 파드 메모리가 정지(명령 3 회차·전체, 판매 중지)라 하면 좌석 Redis를 부르지 않고 PAUSED(423 sale-paused)다(ADR-0365 결정 7)
         slots: pauseAwareSlots(new InventorySeatSlots(new RedisSeatSlots(redis)), saleMemory),
         holds: orderHolds,
