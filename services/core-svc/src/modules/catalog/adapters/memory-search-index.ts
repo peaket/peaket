@@ -5,9 +5,11 @@
 import { Injectable } from '@nestjs/common';
 import type { Clock } from '@peaket/platform';
 import { imageBaseUrl } from '../domain/production-image.js';
+import { hasOpenPresale, productionBadges, queueOrder } from '../domain/event-detail.js';
 import { isPublic, saleEndsAt, type EventSaleState } from '../domain/production.js';
 import {
   documentOf,
+  card,
   indexDocuments,
   searchDocuments,
   termRowsOf,
@@ -16,6 +18,7 @@ import {
   type SearchDictionarySource,
   type SearchDocument,
   type SearchIndex,
+  type SearchCard,
   type SearchOutcome,
   type SearchQuery,
   type SearchTermRow,
@@ -47,6 +50,14 @@ export class MemorySearchIndex implements SearchIndex {
   async search(q: SearchQuery): Promise<SearchOutcome> {
     const s = this.snapshot();
     return searchDocuments(s.docs, q, s.index);
+  }
+
+  /** 찜 목록(F-05-8): 지금 스냅숏 문서에서 ID로 고른다. 공개 공연이 아니면 결과에 없다 */
+  async cardsByIds(ids: readonly string[]): Promise<SearchCard[]> {
+    const wanted = new Set(ids);
+    return this.snapshot()
+      .docs.filter((d) => wanted.has(d.productionId))
+      .map(card);
   }
 
   async documents(): Promise<SearchDocument[]> {
@@ -129,6 +140,16 @@ export class MemorySearchIndex implements SearchIndex {
         popularity,
       });
       if (!doc) continue;
+      const rep = doc.eventId ? events.find((e) => e.id === doc.eventId) : undefined;
+      if (rep) {
+        const flags = this.repo.details.get(rep.id)?.event;
+        const rules = this.repo.salePolicies.get(p.id)?.rules ?? [];
+        doc.badges = productionBadges(
+          queueOrder(flags?.lobbyShuffle ?? true, flags?.openBatch ?? true),
+          hasOpenPresale(rules, rep.id, { openAt: rep.openAt, startsAt: rep.startsAt, perPersonLimit: flags?.perPersonLimit ?? 4 }, nowMs),
+          flags?.seatAssignment ?? 'PICK',
+        );
+      }
       docs.push(doc);
       // 아티스트·공연장 줄은 여러 공연이 함께 쓴다(뒤에 나온 것이 이긴다, suggestDocuments와 같다)
       for (const t of termRowsOf({ productionId: doc.productionId, title: doc.title, aliases: aliasRows, artists: doc.artists, placeId: doc.placeId ?? null, placeName: doc.placeName ?? null }, 0)) terms.set(t.id, t);
