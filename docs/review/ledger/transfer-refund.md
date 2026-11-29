@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 120 | 7 | 1 | 0 | 0 | 0 | 0 | 0 | 58 | 186 |
+| A | 121 | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 58 | 186 |
 | B | 81 | 25 | 0 | 0 | 0 | 0 | 0 | 20 | 3 | 129 |
-| 합계 | 201 | 32 | 1 | 0 | 0 | 0 | 0 | 20 | 61 | 315 |
+| 합계 | 202 | 31 | 1 | 0 | 0 | 0 | 0 | 20 | 61 | 315 |
 
 ## docs/features/transfer-refund.md
 
@@ -53,7 +53,7 @@
 | R-T18 | — | 재승인 대기 중 공개와 판매: 판매 중인 공연의 가격을 바꾼 뒤 공연… | 재승인을 기다리는 동안 공개·판매는 마지막 승인 가격으로 계속된다. 재승인하면 새 가격이 반영되고 캐시(자주 쓰는 값을 가까운 곳에 복사해 둔 것)가… | 자동 시험 | A | 시험: services/core-svc/test/sale-review-r18.http.test.ts |
 | R-T19 | — | 판매 승인 때 결제사 지정 고정: 지정 없는 공연을 승인한 뒤 플랫폼… | 승인할 때 그 시점의 기본값이 그 공연의 회차마다 지정으로 저장되고(결제사 지정은 회차 칸, §2.1 확인 항목 4, 2026-11-01 정합 점검), 배포… | 자동 시험 | A | 시험: services/core-svc/test/ops-sale-review-pg.http.test.ts, services/core-svc/test/sale-approval-pg.test.ts |
 | R-T20 | ① | CS 처리함 기한과 재발송: 추가 검증 이의·미보고 스캐너·환불 대기… | ① 기한 배지(10영업일·3영업일·3영업일)와 1영업일 전 알림이 맞다 | 자동 시험 | A | 시험: services/ops-svc/test/cs-case-deadline-tick.test.ts, services/ops-svc/test/cs-case-deadlines.test.ts |
-| R-T20 | ② | CS 처리함 기한과 재발송: 추가 검증 이의·미보고 스캐너·환불 대기… | ② 환불 계좌 요청이 다음 영업일·그다음 영업일 10:00과 그 뒤 7일마다 나간다(GAT-130에 합친 GAT-100이 한다, 추천 적용 2026-11-23… | ID만 | A | 시험: services/ops-svc/test/cs-approval-failure-cases.test.ts, services/ops-svc/test/cs-case-deadline-tick.test.ts 외 1곳 |
+| R-T20 | ② | CS 처리함 기한과 재발송: 추가 검증 이의·미보고 스캐너·환불 대기… | ② 환불 계좌 요청이 다음 영업일·그다음 영업일 10:00과 그 뒤 7일마다 나간다(GAT-130에 합친 GAT-100이 한다, 추천 적용 2026-11-23… | 자동 시험 | A | 시험: services/purchase-svc/test-int/refund-account.int.test.ts, services/purchase-svc/test/account-request-notices.test.t… |
 | R-T20 | ③ | CS 처리함 기한과 재발송: 추가 검증 이의·미보고 스캐너·환불 대기… | ③ 실패한 승인 업무는 승인자가 approve를 다시 부르면(재인증) 같은 대상·금액으로만 다시 실행된다. 실행이 실패할 때 '승인 업무 실행 실패' 건이 하나… | 자동 시험 | A | 시험: services/ops-svc/test/cs-approval-failure-cases.test.ts |
 | R-T21 | ① | 양도 거절·철회의 멱등키와 알림 링크로 들어오는 경우: ① 같은… | ① 두 번째도 처음 결과를 돌려주고 상태는 한 번만 바뀐다 | 자동 시험 | A | 시험: services/ticket-svc/test/transfer-domain.test.ts, services/ticket-svc/test/transfer-f0511.test.ts 외 1곳 |
 | R-T21 | ② | 양도 거절·철회의 멱등키와 알림 링크로 들어오는 경우: ① 같은… | ② 400 `idempotency-key-invalid`로 거절된다(키 필수, guidelines §4) | 자동 시험 | A | 시험: services/ticket-svc/test/transfer-f0511.test.ts, services/ticket-svc/test/transfer-service.test.ts 외 1곳 |

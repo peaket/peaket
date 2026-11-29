@@ -5,7 +5,7 @@
 ## 완성 판정
 
 - 항목 4302개: 시험 시나리오(세부 단위) 2261, 시나리오가 가리키지 않는 요구사항·정책 14, ASVS 추적 표의 행 2027
-- 빈칸 518, ID만 976: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
+- 빈칸 518, ID만 975: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
 - ID만의 뜻: 시나리오는 이름에 ID만 있고 그 세부 번호가 없는 시험만 있다. ASVS는 다른 곳 시험만 있는 경우도 ID만이다(같은 ID의 태그가 그 행의 코드 영역 밖 시험 파일에만 있다)
 - 미검증 12(모두 사유가 있다): 완료로 세지 않고 따로 센다
 - 다시 볼 notes 17: notes는 다른 단계·미검증인데 이름을 단 시험이 이미 있다
@@ -14,10 +14,10 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 692 | 94 | 21 | 2 | 8 | 17 | 1 | 0 | 79 | 914 |
+| A | 693 | 93 | 21 | 2 | 8 | 17 | 1 | 0 | 79 | 914 |
 | B | 1718 | 882 | 27 | 3 | 4 | 69 | 0 | 245 | 438 | 3386 |
 | C | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 | 2 |
-| 합계 | 2410 | 976 | 48 | 6 | 12 | 86 | 1 | 245 | 518 | 4302 |
+| 합계 | 2411 | 975 | 48 | 6 | 12 | 86 | 1 | 245 | 518 | 4302 |
 
 ## 분야별 상태
 
@@ -50,13 +50,13 @@
 | settlement | B | 77 | 42 | 0 | 0 | 0 | 0 | 0 | 23 | 11 | 153 |
 | streaming | B | 14 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 12 | 27 |
 | support | B | 0 | 76 | 0 | 0 | 0 | 0 | 0 | 22 | 3 | 101 |
-| transfer-refund | A | 120 | 7 | 1 | 0 | 0 | 0 | 0 | 0 | 58 | 186 |
+| transfer-refund | A | 121 | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 58 | 186 |
 | transfer-refund | B | 81 | 25 | 0 | 0 | 0 | 0 | 0 | 20 | 3 | 129 |
 | v0-baseline | B | 28 | 2 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 31 |
 | verification | A | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
 | verification | B | 108 | 4 | 11 | 1 | 2 | 1 | 0 | 0 | 31 | 158 |
 | verification-tools | B | 9 | 7 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 18 |
-| 합계 |  | 2410 | 976 | 48 | 6 | 12 | 86 | 1 | 245 | 518 | 4302 |
+| 합계 |  | 2411 | 975 | 48 | 6 | 12 | 86 | 1 | 245 | 518 | 4302 |
 
 ## 다시 볼 notes
 
@@ -107,6 +107,7 @@
 - R-T21 ④: services/ticket-svc/test/transfer-f0511.test.ts
 - R-T25 ④: services/purchase-svc/test/event-postpone-withdraw-f0511.test.ts, services/ticket-svc/test-int/transfer-f052.int.test.ts
 - R-T25 ⑤: services/ticket-svc/test-int/transfer-f052.int.test.ts
+- R-T45 ④: apps/console-host/src/pages/cancellation/model/resume.test.mjs, services/ops-svc/test/event-cancellation-resume-conditions.test.ts, services/purchase-svc/test-int/refund-account.int.test.ts 외 1곳
 - RF-T1: services/realtime-gw/test/degraded.test.ts
 - RF-T10: services/realtime-gw/test/degraded.test.ts
 - RF-T11: services/realtime-gw/test-int/stream.int.test.ts
