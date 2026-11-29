@@ -1,16 +1,23 @@
 // F-04-12 조사 모듈 조립. AppModule이 저장소·외부 포트·지정 확인기를 넘긴다.
 import { type DynamicModule, Module, type Provider } from '@nestjs/common';
-import { CLOCK, type Clock } from '@peaket/platform';
+import { CLOCK, INTERNAL_TOKEN, InternalTokenGuard, type Clock } from '@peaket/platform';
 import { type AdminIdentity } from '../admin-accounts/index.js';
 import type { SaleScheduleSource } from '../readiness/index.js';
 import { Investigations, type InvestigationsDeps } from './application/investigations.js';
+import { FraudActions } from './application/fraud-actions.js';
+import { EvidenceBundles, ExternalPosts, type EvidenceBundlesDeps } from './application/fraud-evidence.js';
 import { InvestigationsController } from './inbound/investigations.controller.js';
+import { FraudAppealsController } from './inbound/fraud-appeals.controller.js';
+import { EvidenceBundlesController } from './inbound/evidence-bundles.controller.js';
+import { ExternalPostsController } from './inbound/external-posts.controller.js';
 import type {
   FraudAlerts,
+  FraudAppealCopies,
   FraudForensicsRunner,
   FraudLabels,
   FraudNotifier,
   FraudOpsEventSink,
+  FraudTicketDirectory,
   InvestigationAccessLog,
   InvestigationStore,
   SnapshotVerifier,
@@ -31,11 +38,23 @@ export interface InvestigationsModuleDeps {
   readonly identity: Pick<AdminIdentity, 'designations'>;
   readonly audit?: InvestigationsDeps['audit'];
   readonly runner?: FraudForensicsRunner;
+  readonly fraudActions?: FraudActions;
+  /** F-04-15 소명 화면 사본(core-svc gRPC). FraudActions와 같은 포트를 Investigations에도 넘긴다 */
+  readonly fraudCopies?: FraudAppealCopies;
+  /** F-04-15 결제자별 잠금 표 조회(ticket-svc gRPC). 소명 요청 때 사본에 잠글 표를 싣는다 */
+  readonly fraudTickets?: Pick<FraudTicketDirectory, 'listForAction'>;
+  /** SCR-071 연결 그래프·IP 원문(IR-01). F-04-16이 실제 조사 원천을 붙인다. */
+  readonly graph?: import('./domain/ports.js').FraudGraphSource;
+  /** F-04-14 증거 묶음·외부 게시물 포트 묶음. 없으면 새 경로를 열지 않는다(기준 트리 404) */
+  readonly evidence?: EvidenceBundlesDeps;
+  /** AppModule이 FraudActions와 같은 인스턴스를 쓰기 위해 미리 만든 서비스. 없으면 evidence로 만든다 */
+  readonly evidenceServices?: { readonly evidence: EvidenceBundles; readonly posts: ExternalPosts };
 }
 
 @Module({})
 export class InvestigationsModule {
   static register(deps: InvestigationsModuleDeps): DynamicModule {
+    const evidenceServices = deps.evidenceServices ?? (deps.evidence ? { evidence: new EvidenceBundles(deps.evidence), posts: new ExternalPosts(deps.evidence) } : undefined);
     const service: Provider = {
       provide: Investigations,
       inject: [CLOCK],
@@ -44,6 +63,7 @@ export class InvestigationsModule {
           store: deps.store,
           identity: deps.identity,
           schedule: deps.schedule,
+          ...(deps.fraudActions ? { fraud: deps.fraudActions } : {}),
           locks: deps.locks,
           notifier: deps.notifier,
           labels: deps.labels,
@@ -54,8 +74,34 @@ export class InvestigationsModule {
           now: deps.now ?? (() => clock.now()),
           ...(deps.audit ? { audit: deps.audit } : {}),
           ...(deps.runner ? { runner: deps.runner } : {}),
+          ...(deps.fraudCopies ? { copies: deps.fraudCopies } : {}),
+          ...(deps.fraudTickets ? { tickets: deps.fraudTickets } : {}),
+          ...(deps.graph ? { graph: deps.graph } : {}),
+          ...(evidenceServices
+            ? {
+                evidence: {
+                  listBundleIds: (eventId: string, caseId: string) => evidenceServices.evidence.listBundleIdsForCase(eventId, caseId),
+                },
+              }
+            : {}),
         }),
     };
-    return { module: InvestigationsModule, controllers: [InvestigationsController], providers: [service] };
+    const providers: Provider[] = [service, { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN }, InternalTokenGuard];
+    if (deps.fraudActions) providers.push({ provide: FraudActions, useValue: deps.fraudActions });
+    if (evidenceServices) {
+      providers.push({ provide: EvidenceBundles, useValue: evidenceServices.evidence }, { provide: ExternalPosts, useValue: evidenceServices.posts });
+      deps.fraudActions?.attachEvidence(evidenceServices.evidence);
+    }
+    const controllers = [
+      InvestigationsController,
+      ...(deps.fraudActions ? [FraudAppealsController] : []),
+      ...(evidenceServices ? [EvidenceBundlesController, ExternalPostsController] : []),
+    ];
+    return {
+      module: InvestigationsModule,
+      controllers,
+      providers,
+      ...(deps.fraudActions || evidenceServices ? { exports: [...(deps.fraudActions ? [FraudActions] : []), ...(evidenceServices ? [EvidenceBundles, ExternalPosts] : [])] } : {}),
+    };
   }
 }

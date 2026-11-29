@@ -1,15 +1,27 @@
 // F-04-12 조사 API(openapi 태그 investigations). 모든 경로는 요청마다 FRAUD_INVESTIGATOR 지정을 확인하고,
 // 성공·거절을 접속기록에 남긴다. 응답은 Cache-Control: no-store다.
 import { Body, Controller, Get, Header, Headers, HttpCode, Param, Patch, Post, Query, Res } from '@nestjs/common';
+import { z } from 'zod';
 import {
+  CreateOpsFraudCaseActionRequestBody,
+  CreateOpsFraudCaseActionRequestParams,
+  CreateOpsFraudCaseActionRequestResponse,
+  CreateOpsFraudCaseClearanceBody,
+  CreateOpsFraudCaseClearanceParams,
+  CreateOpsFraudCaseClearanceResponse,
   CreateOpsEventFraudClusterRunParams,
   CreateOpsEventFraudClusterRunResponse,
   CreateOpsFraudCaseAppealRequestBody,
   CreateOpsFraudCaseAppealRequestParams,
   CreateOpsFraudCaseAppealRequestResponse,
   CreateOpsFraudCaseBody,
+  CreateOpsFraudCaseIpRevealBody,
+  CreateOpsFraudCaseIpRevealParams,
+  CreateOpsFraudCaseIpRevealResponse,
   GetOpsEventFraudOverviewParams,
   GetOpsEventFraudOverviewResponse,
+  GetOpsFraudCaseGraphParams,
+  GetOpsFraudCaseGraphResponse,
   GetOpsFraudCaseParams,
   GetOpsFraudCaseResponse,
   GetOpsFraudClusterParams,
@@ -24,6 +36,7 @@ import { ContractBody, ContractParams, ContractRouteSchema, CurrentPrincipal, Id
 import type { FastifyReply } from 'fastify';
 import { OPS_ROLES, type AdminRole } from '../../admin-accounts/index.js';
 import { etag, Investigations, type FraudActor } from '../application/investigations.js';
+import { bareProblem } from '../application/bare-problem.js';
 
 const actorOf = (me: Principal): FraudActor => ({ accountId: me.accountId, role: me.role ?? 'viewer' });
 
@@ -31,10 +44,13 @@ const reject = (e: unknown): never => {
   if (e instanceof ProblemError) throw e;
   if (e && typeof e === 'object' && 'type' in e && 'status' in e) {
     const p = e as { type: string; status: number; message?: string };
-    throw new ProblemError({ type: p.type, status: p.status, title: p.message ?? p.type, cause: e });
+    throw bareProblem(p.type, p.status, p.message ?? p.type);
   }
   throw e;
 };
+
+const ActionBody = CreateOpsFraudCaseActionRequestBody;
+const ClearanceBody = CreateOpsFraudCaseClearanceBody;
 
 const one = (v: string | string[] | undefined): string | undefined => (typeof v === 'string' ? v : Array.isArray(v) ? v[0] : undefined);
 const listOf = (v: string | string[] | undefined): string[] | undefined => {
@@ -165,10 +181,39 @@ export class InvestigationsController {
     }
   }
 
+  @Get('fraud-cases/:caseId/graph')
+  @Header('Cache-Control', 'no-store')
+  @Roles([...OPS_ROLES] as AdminRole[])
+  @ContractRouteSchema({ params: GetOpsFraudCaseGraphParams, responses: { 200: GetOpsFraudCaseGraphResponse } })
+  async graph(@ContractParams(GetOpsFraudCaseGraphParams) params: { caseId: string }, @CurrentPrincipal() me: Principal) {
+    try {
+      return await this.investigations.graph(actorOf(me), params.caseId);
+    } catch (e) {
+      reject(e);
+    }
+  }
+
+  @Post('fraud-cases/:caseId/ip-reveals')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @Roles([...OPS_ROLES] as AdminRole[])
+  @ContractRouteSchema({ params: CreateOpsFraudCaseIpRevealParams, body: CreateOpsFraudCaseIpRevealBody, responses: { 200: CreateOpsFraudCaseIpRevealResponse } })
+  async ipReveal(
+    @ContractParams(CreateOpsFraudCaseIpRevealParams) params: { caseId: string },
+    @ContractBody(CreateOpsFraudCaseIpRevealBody) body: { nodeIds: string[]; reason: string },
+    @CurrentPrincipal() me: Principal,
+  ) {
+    try {
+      return await this.investigations.ipReveal(actorOf(me), params.caseId, body);
+    } catch (e) {
+      reject(e);
+    }
+  }
+
   @Patch('fraud-cases/:caseId')
   @Header('Cache-Control', 'no-store')
   @Roles([...OPS_ROLES] as AdminRole[])
-  @ContractRouteSchema({ params: UpdateOpsFraudCaseParams, responses: { 200: UpdateOpsFraudCaseResponse } })
+  @ContractRouteSchema({ params: UpdateOpsFraudCaseParams, responses: { 200: z.looseObject({}) } })
   async patchCase(
     @ContractParams(UpdateOpsFraudCaseParams) params: { caseId: string },
     @ContractBody(UpdateOpsFraudCaseBody) body: Parameters<Investigations['patchCase']>[3],
@@ -202,6 +247,48 @@ export class InvestigationsController {
   ) {
     try {
       return await this.investigations.appeal(actorOf(me), params.caseId, idem, body);
+    } catch (e) {
+      reject(e);
+    }
+  }
+
+  @Post('fraud-cases/:caseId/action-requests')
+  @HttpCode(201)
+  @Header('Cache-Control', 'no-store')
+  @Roles([...OPS_ROLES] as AdminRole[])
+  @Idempotent({ operation: 'CREATE_FRAUD_ACTION_REQUEST' })
+  @ContractRouteSchema({ params: CreateOpsFraudCaseActionRequestParams, body: ActionBody, responses: { 201: CreateOpsFraudCaseActionRequestResponse } })
+  async actionRequest(
+    @ContractParams(CreateOpsFraudCaseActionRequestParams) params: z.output<typeof CreateOpsFraudCaseActionRequestParams>,
+    @ContractBody(ActionBody) body: z.output<typeof ActionBody>,
+    @CurrentPrincipal() me: Principal,
+    @IdempotencyRequest() idem: IdempotencyRequest,
+  ) {
+    try {
+      return await this.investigations.actionRequest(actorOf(me), params.caseId, idem, body);
+    } catch (e) {
+      reject(e);
+    }
+  }
+
+  @Post('fraud-cases/:caseId/clearance')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @Roles([...OPS_ROLES] as AdminRole[])
+  @Idempotent({ operation: 'CLEAR_FRAUD_CASE' })
+  @ContractRouteSchema({ params: CreateOpsFraudCaseClearanceParams, body: ClearanceBody, responses: { 200: CreateOpsFraudCaseClearanceResponse } })
+  async clearance(
+    @ContractParams(CreateOpsFraudCaseClearanceParams) params: z.output<typeof CreateOpsFraudCaseClearanceParams>,
+    @ContractBody(ClearanceBody) body: z.output<typeof ClearanceBody>,
+    @CurrentPrincipal() me: Principal,
+    @IdempotencyRequest() idem: IdempotencyRequest,
+    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    try {
+      const out = await this.investigations.clearance(actorOf(me), params.caseId, one(headers['if-match']), idem, body);
+      void reply.header('etag', etag(out.version));
+      return out.view;
     } catch (e) {
       reject(e);
     }

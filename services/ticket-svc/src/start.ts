@@ -24,6 +24,7 @@ import { createAvroEncoder, readSchemaIdsFile } from '@peaket/platform/avro';
 import { avroSchemas, localSchemaIds } from '@peaket/contracts/avro';
 import { ticketEventCodec } from './modules/ticket/adapters/ticket-event-codec.js';
 import { transferEventWithdrawalHandlers, transferWithdrawalHandlers } from './modules/ticket/inbound/transfer-withdrawal.grpc.js';
+import { startFraudLockSweep } from './fraud-lock-sweep.js';
 import { DeviceKeys, type DeviceKeysDeps } from './modules/ticket/application/device-keys.js';
 import { DEVICE_KEY_NOTICE_EVERY_MS, DeviceKeyNoticeSender } from './modules/ticket/application/device-key-notices.js';
 import { HttpDeviceKeyNoticeSink } from './modules/ticket/adapters/http-key-notice-sink.js';
@@ -380,6 +381,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
     } else {
       service.logger.warn({}, 'PEAKET_CORE_HTTP_URL이 없어 양도 알림을 보내지 않는다(transfer_notice 행만 쌓인다)');
     }
+    // 부정 예매 양도 잠금 만료 정비(1분 [가정], F-04-13). 일부러 expireTimer와 따로 두어 한쪽 실패가 다른 쪽을 멈추지 않게 한다
+    const fraudLockSweep = startFraudLockSweep({ transfers, intervalMs: 60_000 });
     // 기기 키 등록 지표·로그 줄(docs/features/offline-gate.md §10.1). 계정·keyId는 싣지 않는다
     service.metrics.registry.registerMetric(boothRequestMetric);
     service.metrics.registry.registerMetric(boothAuthorizeMetric);
@@ -664,6 +667,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       if (transferNoticeTimer) clearInterval(transferNoticeTimer);
       if (transferMetricsTimer) clearInterval(transferMetricsTimer);
       if (entryCloseTimer) clearInterval(entryCloseTimer);
+      fraudLockSweep.stop();
       return (closing ??= (async () => {
         try {
           await startedGrpc.close();

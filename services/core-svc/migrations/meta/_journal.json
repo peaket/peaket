@@ -341,8 +341,15 @@
     {
       "idx": 55,
       "version": "7",
-      "when": 1795319600000,
+      "when": 1795348000000,
       "tag": "0055_event_sale_state",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1795351600000,
+      "tag": "0056_support_appeal",
       "breakpoints": true
     }
   ]

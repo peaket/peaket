@@ -17,6 +17,8 @@
 | Q-T23 | 측정 |  | F-08-4 | F-08-4 측정 창 4(2026-11-27, 실행 ID `2026-11-27-f084-hybrid-ordering-r1`). hybrid r1은 발생기 `dropped` 2,282로 무효(묶음 표본 7,225/10,000, 스피어만 0.076955, p90 1,856ms, 게시 477ms). prequeue는 로비 게시 `late_root`·묶음 끔 표본 발생기 한계로 미측정, `none`은 제품이 거부해 미측정. 시드 공개 전이라 `proofMatches`도 미측정이라 Q-T23은 **판정 못 함**이다. 보고서 `docs/review/measurements/F-08-4-ordering.md` |
 | O-T40 | 측정 |  | 측정 창 3 / F-05-9 | 실측(PC, Chromium 흉내) `2026-11-27-f059-k10-r2`: 3회 330건, 결과 없음/오류 0·큐 0·오프라인 151건·다시 연결 전 큐 154건. 판정 p95 162.3/163.1/163.8ms, 전환 최대 180.8/168.6/170.8ms로 150ms 초과. 간격 중앙값 2,167~2,168ms(2초±150ms 밖), 2.15초 초과 318~322/329로 2초 조건 미충족. **미달(150ms) + 무효(2초 간격)**. 통과로 쓰지 않는다. 원인은 2초 판정 화면 유지+약 160ms 판정, F-05-10 워커 뒤 다시 잰다. 보고서 docs/review/measurements/F-05-9-k10.md |
 | O-T41 | 측정 |  | 측정 창 3 / F-05-9 | 실측(PC, Chromium 흉내) `2026-11-27-f059-k10-r2`: 온라인 27.56~27.61/분·오프라인 27.59~27.60/분, 중앙값 비율 100.02% ≥90%, 3+3회 유효, 큐 291~292건을 123~136ms에 소진. 절대 27.6/분은 2초 유지의 닫힌 고리 레인 값(서버 용량 아님)이며 NFR-010 게이트 60/분 환경에는 미달. 보고서 docs/review/measurements/F-05-9-k10.md |
+| FX-T5 | 측정 | B | F-04-18 | 리플레이 화면 §7.1 성능(필터 p95 50ms·프레임 p95 20ms·INP·힙·첫 JS/Worker 번들)은 기준 기기 측정이 필요하다. 2026-11-27 동결 로컬 시험은 판정 함수(`p95`·`perfStatus`)와 빈 측정이 합격하지 않는 경계만 `FX-T5 ①`로 고정했고, 실제 GPU·브라우저·Worker 측정은 미실행이다. 동결을 풀어 구간 측정 창을 열 때 잰다 |
+| FX-T22 | 측정 | B | F-04-19 | 조사 갈래 용량(기록 고정·후보 만들기·리플레이 파일·증거 묶음)은 1/10 규모 실측이 필요하다. 2026-11-27 동결 로컬 시험은 외삽 함수(`extrapolateCapacity`)와 `[추정]`/`미측정` 표기, 경계(목표와 같으면 통과·1ms 초과면 실패)만 `FX-T22 ①②③`으로 고정했고, 실제 측정·외삽 수치는 미실행이다. 동결을 풀어 wbs 7.7 측정 창을 열 때 잰다 |
 | V-T26 | 측정 |  | 미정 | 새 상품 유형 추가 리드타임은 셋째 유형(VIP)을 더하는 PR의 첫 커밋부터 데모 배포까지를 잰다. BAT-600은 기본 유형 둘(`MERCH`·`PARKING`)만 만들고(ADR-0300 결정 1), 셋째 유형 PR과 데모 배포 단계가 BUILD_ORDER에 아직 없다. 유형 검사와 속성 검증 잡의 동작은 V-T46이 시험한다 |
 | Q-T2 | 측정 |  | HOT-460 | PRF-220 v1 합본 K1 1천·1만 측정(2026-11-11-k1-v1-local-1k-r1~r3·10k-r1~r3). 1천은 entry p99가 한 번 39/1000 위반, 1만은 진입 p99 132~250/10000·실패 43~141건으로 목표 미달. 10만·외삽·비례 효율은 HOT-460. F-08-8 창 1(2026-11-24~25, 2GiB 편차): 1k 1/3 pass, 2k·4k·6k·10k 유효 미달, 100k r1·r2 무효·r3 skip → 결과 fail. 10만이 없어 V-T4는 판정 못 함 |
 | Q-T5 | 측정 |  | PRF-220 | `numberbatch` TLS 켬 3·끔 1(2026-11-11-numberbatch-tls-r1~r3·notls-r1). 켬 p99 4.308·4.308·4.265ms, 끔 4.181ms, valid. 판정 기준 200ms 통과 |
@@ -444,3 +446,10 @@ F-07-12의 남은 위험 RV-02(`saleStatus=ALL_HELD` DB 필터 0건)를 닫은 �
 | 실행 ID | 시각 | 결과 | 근거 |
 | --- | --- | --- | --- |
 | F0715-PG-20261127-0719 | 2026-11-27 07:19:21~07:24:10 KST | 통과 10/10(신규 7, 기존 ops 3), 실패 0 | 잠금 `docker`/`lane5-F-07-15`. 실제 PostgreSQL 18에서 payment `test-int/receivable.int.test.ts` 3/3(0034 표·CHECK·색인·ACL, nullable statement_id, action+movement 트랜잭션, Drizzle 조건부 갱신), purchase `test-int/refund-account.int.test.ts` 4/4(0039 칸·부분 색인, count+1·다음 영업일 10:00 KST·Outbox 한 트랜잭션, RefundRetryLoop, event_refund_attempt 최근 5분 경계·REJECT 제외), ops `test-int/admin-accounts.int.test.ts` 3/3(감사·재인증 DB 왕복). 첫 실행의 실패 2건은 신규 시험 자체의 정렬·시드 트랜잭션 문제였고 구현 결함은 없었다. `admin_data_access` 표·경로는 이 트리에 없어 미실행. 컨테이너·볼륨 정리 뒤 `docker ps` 0, 잠금은 07:24:10에 놓았다. 브라우저·kind·AWS는 쓰지 않았다. |
+## F-04-19 0041 PostgreSQL 통합 실행(2026-11-27)
+
+- **실행 ID**: `F0419-PG-20261127-1922`
+- **시각**: 2026-11-27 19:22:52~19:23:27 (잠금 획득 19:22:52, 정리 완료 19:23:27)
+- **결과**: **통과**
+- **내용**: PostgreSQL 18에 0040·0041 적용. `ops_app`은 `research_export` DELETE만 true이고 denial/pseudolog DELETE·purge EXECUTE는 false, `ops_research_purger`는 함수 EXECUTE만 true, `ops_research_purge_login`은 `SET ROLE ops_research_purger`로 함수 실행. 89·90일 유지·91일 삭제(1행), `audit_chain`·`pseudonymization_log`·`research_export` 불변, `ops_app`의 denial/pseudolog/함수 거부와 disposable export DELETE 1 확인. 컨테이너·볼륨·잠금 즉시 정리.
+- **남은 것**: 실제 ArgoCD 동기화·CronJob 실행, `targetRevision`/동결 가지 배포 절차, Secrets Manager 값·`ops_research_purge_login` 인증, 승격 이미지 다이제스트.

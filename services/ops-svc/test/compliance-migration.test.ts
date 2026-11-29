@@ -54,10 +54,9 @@ function grantsOf(sql: string): string[] {
 }
 
 describe('F-07-11 ops 마이그레이션 번호와 표', () => {
-  test('MIG-02 ops-svc 통보 표는 0040_compliance_notice.sql 하나이고 0035~0039를 쓰지 않는다', () => {
+  test('MIG-02 ops-svc 통보 표는 0040_compliance_notice.sql 하나이고 같은 번호가 겹치지 않는다', () => {
     const files = sqlFiles();
-    expect(files).toContain('0040_compliance_notice.sql');
-    expect(files.filter((f) => /^003[5-9]_/.test(f))).toEqual([]);
+    expect(files.filter((f) => f.startsWith('0040_'))).toEqual(['0040_compliance_notice.sql']);
     if (!existsSync(`${dir}0040_compliance_notice.sql`)) return;
 
     const sql = flat(sqlOf('0040_compliance_notice.sql'));

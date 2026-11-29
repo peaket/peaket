@@ -22,10 +22,14 @@ import {
 import { CaseAlreadyExistsError, type CaseAuditRecord, type IdempotentWrite } from '../domain/ports.js';
 import type {
   FraudAlerts,
+  FraudAppealCopies,
   FraudForensicsRunner,
+  FraudGraphSource,
+  FraudGraphView,
   FraudLabels,
   FraudNotifier,
   FraudOpsEventSink,
+  FraudTicketDirectory,
   InvestigationAccessLog,
   InvestigationStore,
   SnapshotVerifier,
@@ -41,6 +45,7 @@ export interface InvestigationsDeps {
   readonly store: InvestigationStore;
   readonly identity: Pick<AdminIdentity, 'designations'>;
   readonly schedule: SaleScheduleSource;
+  readonly fraud?: import('./fraud-actions.js').FraudActions;
   readonly locks: TransferLocks;
   readonly notifier: FraudNotifier;
   readonly labels: FraudLabels;
@@ -51,9 +56,71 @@ export interface InvestigationsDeps {
   readonly now: () => number;
   readonly audit?: { append(r: { recordType: string; recordId: string; payload: Record<string, unknown>; nowMs: number }): Promise<void> };
   readonly runner?: FraudForensicsRunner;
+  /** F-04-15 소명 화면용 사본. 없으면 사본을 쓰지 않는다 */
+  readonly copies?: FraudAppealCopies;
+  /** F-04-15 결제자별 잠긴 표를 사본에 싣기 위한 티켓 조회 */
+  readonly tickets?: Pick<FraudTicketDirectory, 'listForAction'>;
+  /** F-04-15 사건 상세 evidenceBundleIds. 없으면 빈 목록 */
+  readonly evidence?: { listBundleIds(eventId: string, caseId: string): Promise<readonly string[]> };
+  /** SCR-071 연결 그래프·IP 원문(IR-01). 없으면 빈 그래프이고 IP 원문은 열 수 없다. */
+  readonly graph?: FraudGraphSource;
 }
 
 const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString());
+
+const HOUR_MS = 3_600_000;
+const copyStateOf = (r: string): 'OPEN' | 'SUBMITTED' | 'ACCEPTED' | 'REJECTED' | 'EXPIRED' =>
+  r === 'ACCEPTED' || r === 'REJECTED' || r === 'EXPIRED' ? r : r === 'SUBMITTED' ? 'SUBMITTED' : 'OPEN';
+
+/** 사건 기록의 마지막 조치 실행에서 이 계정(결제자/받는 사람)의 취소 표를 뽑는다. */
+function actionResultOf(c: FraudCaseRecord, accountId: string, party: 'payer' | 'holder'): { cancelledTicketIds: string[] } | null {
+  for (const e of [...c.events].reverse()) {
+    if (e.kind !== 'ACTION_EXECUTED' || !e.detail) continue;
+    const results = Array.isArray(e.detail.results) ? (e.detail.results as { ticketId?: string; outcome?: string }[]) : [];
+    const targets = Array.isArray(e.detail.targets) ? (e.detail.targets as { ticketId?: string; payerAccountId?: string; holderAccountId?: string }[]) : [];
+    const ids = results
+      .filter((x) => x.outcome === 'ACCEPTED')
+      .map((x) => targets.find((t) => t.ticketId === x.ticketId))
+      .filter((t): t is { ticketId?: string; payerAccountId?: string; holderAccountId?: string } => t !== undefined && (party === 'payer' ? t.payerAccountId === accountId : t.holderAccountId === accountId))
+      .map((t) => t.ticketId)
+      .filter((x): x is string => typeof x === 'string');
+    if (ids.length > 0) return { cancelledTicketIds: [...new Set(ids)] };
+  }
+  return null;
+}
+
+function excludedForHolder(c: FraudCaseRecord, holderId: string): string[] {
+  for (const e of [...c.events].reverse()) {
+    if (e.kind !== 'ACTION_EXECUTED' || !e.detail) continue;
+    const results = Array.isArray(e.detail.results) ? (e.detail.results as { ticketId?: string; outcome?: string }[]) : [];
+    const targets = Array.isArray(e.detail.targets) ? (e.detail.targets as { ticketId?: string; holderAccountId?: string }[]) : [];
+    return targets
+      .filter((t) => t.holderAccountId === holderId)
+      .filter((t) => results.find((r) => r.ticketId === t.ticketId)?.outcome !== 'ACCEPTED')
+      .map((t) => t.ticketId)
+      .filter((x): x is string => typeof x === 'string');
+  }
+  return [];
+}
+
+function priorityOf(c: FraudCaseRecord, accountId: string): Record<string, unknown>[] {
+  const granted = [...c.events].reverse().find((e) => e.kind === 'PRIORITY_GRANTED' && e.detail);
+  const grants = granted && Array.isArray(granted.detail!.grants) ? (granted.detail!.grants as Record<string, unknown>[]) : [];
+  return grants
+    .filter((g) => g.accountId === accountId)
+    .map((g) => ({
+      grantId: String(g.grantId ?? ''),
+      seatLabel: String(g.seatLabel ?? g.seatId ?? g.ticketId ?? ''),
+      price: Number(g.price ?? 0),
+      expiresAtMs: typeof g.expiresAt === 'string' ? Date.parse(g.expiresAt) : Number(g.expiresAtMs ?? 0),
+      status: g.status === 'USED' || g.status === 'EXPIRED' || g.status === 'WITHDRAWN' ? g.status : 'OFFERED',
+    }));
+}
+
+function objectionNoteOf(c: FraudCaseRecord, accountId: string): string | null {
+  const decided = [...c.events].reverse().find((e) => e.kind === 'OBJECTION_DECIDED' && e.detail?.accountId === accountId);
+  return typeof decided?.detail?.reason === 'string' ? decided.detail.reason : null;
+}
 const etag = (version: number): string => `"${version}"`;
 const activeMembers = (c: FraudCaseRecord) => c.members.filter((m) => m.removedAtMs === null);
 const caseTicketCount = (c: FraudCaseRecord): number => activeMembers(c).reduce((n, m) => n + m.ticketCount, 0);
@@ -207,12 +274,12 @@ export class Investigations {
     };
   }
 
-  /** 잠금 기한이 남아 있어도 뺀 계정·인정된 소명·정상 종료 사건은 실제로 잠기지 않았다(IR-09) */
-  #lockActive(m: FraudCaseRecord['members'][number], caseStatus: FraudCaseRecord['status'] | null, nowMs: number): boolean {
-    return m.removedAtMs === null && m.lockExpiresAtMs !== null && m.lockExpiresAtMs > nowMs && m.appealResult !== 'ACCEPTED' && caseStatus !== 'CLEARED';
+  /** 잠금 기한이 남아 있어도 뺀 계정·인정된 소명·정상 종료 사건·입장 시작은 실제로 잠기지 않았다(IR-09·C13) */
+  #lockActive(m: FraudCaseRecord['members'][number], caseStatus: FraudCaseRecord['status'] | null, nowMs: number, entryOpensAtMs?: number | null): boolean {
+    return m.removedAtMs === null && m.lockExpiresAtMs !== null && m.lockExpiresAtMs > nowMs && (entryOpensAtMs === undefined || entryOpensAtMs === null || nowMs < entryOpensAtMs) && m.appealResult !== 'ACCEPTED' && caseStatus !== 'CLEARED';
   }
 
-  memberView(m: FraudCaseRecord['members'][number], nowMs: number, caseStatus: FraudCaseRecord['status'] | null): Record<string, unknown> {
+  memberView(m: FraudCaseRecord['members'][number], nowMs: number, caseStatus: FraudCaseRecord['status'] | null, entryOpensAtMs?: number | null): Record<string, unknown> {
     return {
       accountId: m.accountId,
       ticketCount: m.ticketCount,
@@ -222,13 +289,13 @@ export class Investigations {
       appealResult: m.appealResult,
       appealDueAt: iso(m.appealDueAtMs),
       objectionResult: m.objectionResult ?? 'NONE',
-      objectionDueAt: null,
-      transferLocked: this.#lockActive(m, caseStatus, nowMs),
+      objectionDueAt: iso(m.actionNotifiedAtMs === undefined || m.actionNotifiedAtMs === null ? null : m.actionNotifiedAtMs + 30 * 86_400_000),
+      transferLocked: this.#lockActive(m, caseStatus, nowMs, entryOpensAtMs),
       lockExpiresAt: iso(m.lockExpiresAtMs),
     };
   }
 
-  caseView(c: FraudCaseRecord, nowMs: number, snapshot?: FraudSnapshotRecord | null): Record<string, unknown> {
+  caseView(c: FraudCaseRecord, nowMs: number, snapshot?: FraudSnapshotRecord | null, entryOpensAtMs?: number | null, evidenceBundleIds: readonly string[] = []): Record<string, unknown> {
     const active = activeMembers(c);
     const results = active.map((m) => m.appealResult);
     let appealOutcome = 'NOT_REQUESTED';
@@ -250,16 +317,17 @@ export class Investigations {
       ticketCount: caseTicketCount(c),
       appealDueAt: iso(c.appealDueAtMs),
       cancelDeadlineAt: iso(c.cancelDeadlineAtMs),
-      transferLocked: active.some((m) => this.#lockActive(m, c.status, nowMs)),
+      transferLocked: active.some((m) => this.#lockActive(m, c.status, nowMs, entryOpensAtMs)),
       approvalId: c.approvalId,
+      outcomeLabel: c.outcomeLabel,
       version: c.version,
       createdAt: iso(c.createdAtMs),
       closedAt: iso(c.closedAtMs),
-      members: c.members.map((m) => this.memberView(m, nowMs, c.status)),
+      members: c.members.map((m) => this.memberView(m, nowMs, c.status, entryOpensAtMs)),
       appealOutcome,
       investigatorOpinion: c.investigatorOpinion,
-      evidenceBundleIds: [],
-      events: c.events.map((e) => ({ seq: e.seq, kind: e.kind, actorId: e.actorId, note: e.note, detail: e.detail, occurredAt: iso(e.occurredAtMs) })),
+      evidenceBundleIds: [...evidenceBundleIds],
+      events: c.events.map((e) => ({ seq: e.seq, kind: e.kind, actorId: e.actorId, note: e.note, detail: e.detail, occurredAt: iso(e.occurredAtMs), occurredAtMs: e.occurredAtMs })),
       ...(snapshot ? { snapshot: this.snapshotView(snapshot)! } : {}),
     };
   }
@@ -431,8 +499,44 @@ export class Investigations {
     const c = await this.d.store.getCase(caseId);
     if (!c) throw problem('not-found', 404, '사건을 찾을 수 없습니다');
     const snapshot = await this.d.store.latestSnapshot(c.eventId);
+    const schedule = await this.d.schedule.get(c.eventId).catch(() => null);
+    const evidenceBundleIds = this.d.evidence ? await this.d.evidence.listBundleIds(c.eventId, caseId).catch(() => []) : [];
     await this.allow(actor, 'FRAUD_CASE_GET', { caseId }, c.members.length);
-    return { view: this.caseView(c, this.d.now(), snapshot), version: c.version };
+    return { view: this.caseView(c, this.d.now(), snapshot, schedule?.entryOpensAtMs, evidenceBundleIds), version: c.version };
+  }
+
+  /** SCR-071 연결 그래프. IP는 가린 label만 주고 원문은 ipReveal로만 연다(IR-01). */
+  async graph(actor: FraudActor, caseId: string): Promise<FraudGraphView> {
+    await this.authorize(actor, 'FRAUD_CASE_GRAPH', { caseId });
+    const c = await this.d.store.getCase(caseId);
+    if (!c) throw problem('not-found', 404, '사건을 찾을 수 없습니다');
+    const g = this.d.graph ? await this.d.graph.graph(caseId) : { nodes: [], edges: [], truncated: false };
+    await this.allow(actor, 'FRAUD_CASE_GRAPH', { caseId }, g.nodes.length, { audit: false });
+    return g;
+  }
+
+  async ipReveal(actor: FraudActor, caseId: string, body: { nodeIds?: unknown; reason?: unknown }): Promise<{ items: readonly { nodeId: string; ip: string }[] }> {
+    const nodeIds = Array.isArray(body.nodeIds) ? body.nodeIds.filter((x): x is string => typeof x === 'string') : [];
+    const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+    if (nodeIds.length < 1 || nodeIds.length > 50 || new Set(nodeIds).size !== nodeIds.length) throw problem('invalid-body', 422, 'IP 점을 1~50개 골라 주세요');
+    if (reason.length < 5 || reason.length > 500) throw problem('invalid-body', 422, '사유는 5~500자여야 합니다');
+    await this.authorize(actor, 'FRAUD_CASE_IP_REVEAL', { caseId });
+    const c = await this.d.store.getCase(caseId);
+    if (!c) throw problem('not-found', 404, '사건을 찾을 수 없습니다');
+    const g = this.d.graph ? await this.d.graph.graph(caseId) : { nodes: [], edges: [], truncated: false };
+    const ips = new Set(g.nodes.filter((n) => n.kind === 'IP').map((n) => n.nodeId));
+    if (nodeIds.some((id) => !ips.has(id))) throw problem('invalid-body', 422, '그 사건 그래프의 IP 점이 아닙니다');
+    const items = this.d.graph ? await this.d.graph.revealIps(caseId, nodeIds) : [];
+    await this.d.access.record({
+      accountId: actor.accountId,
+      role: actor.role,
+      action: 'GRAPH_IP_REVEAL',
+      caseId,
+      rows: items.length,
+      detail: { nodeCount: items.length, reason },
+      outcome: 'ALLOWED',
+    });
+    return { items };
   }
 
   async patchCase(
@@ -456,6 +560,13 @@ export class Investigations {
     if (version === null) throw problem('precondition-required', 428, '고칠 판(If-Match)을 보내 주세요');
     if (version !== current.version) throw problem('precondition-failed', 412, '다른 곳에서 이 사건을 먼저 고쳤습니다');
     const nowMs = this.d.now();
+    if (body.objectionDecisions && body.objectionDecisions.length > 0) {
+      if (!this.d.fraud) throw problem('dependency-unavailable', 503, '조치 승인 모듈이 조립되지 않았습니다');
+      const decided = await this.d.fraud.decideObjections(actor, current, body.objectionDecisions);
+      const snapshot = await this.d.store.latestSnapshot(decided.eventId);
+      await this.allow(actor, 'FRAUD_CASE_PATCH', { caseId }, decided.members.length, { audit: false });
+      return { view: this.caseView(decided, nowMs, snapshot), version: decided.version };
+    }
     let next = current;
     const events: FraudCaseRecord['events'] = [];
     const lockReleases: string[] = [];
@@ -534,9 +645,95 @@ export class Investigations {
     if (label) await this.d.labels.apply({ eventId: current.eventId, caseId, accountIds: released, label });
     const saved = await this.d.store.getCase(caseId);
     const out = saved ?? next;
+    const decided = (body.appealDecisions?.length ?? 0) > 0 || (body.objectionDecisions?.length ?? 0) > 0;
+    const clearedByRemoval = out.status === 'CLEARED' && !decided;
+    if (this.d.copies && (decided || clearedByRemoval)) {
+      const accounts = decided
+        ? [...new Set([...(body.appealDecisions ?? []).map((d) => d.accountId), ...(body.objectionDecisions ?? []).map((d) => d.accountId)])]
+        : out.members.map((m) => m.accountId);
+      await this.#writeDecisionCopies(out, current.eventId, accounts, nowMs);
+    }
     const snapshot = await this.d.store.latestSnapshot(out.eventId);
     await this.allow(actor, 'FRAUD_CASE_PATCH', { caseId }, out.members.length, { audit: false });
     return { view: this.caseView(out, nowMs, snapshot), version: out.version };
+  }
+
+  /** 소명·이의 판단 뒤 화면용 사본(PAYER·HOLDER)을 상태·조치 결과·이의·우선 구매와 함께 쓴다(IR-04·05). */
+  async #writeDecisionCopies(c: FraudCaseRecord, eventId: string, accounts: readonly string[], nowMs: number): Promise<void> {
+    const copies = this.d.copies;
+    if (!copies) return;
+    const rows = this.d.tickets ? await this.d.tickets.listForAction({ eventId, payerAccountIds: accounts }).catch(() => []) : [];
+    for (const accountId of accounts) {
+      const m = c.members.find((x) => x.accountId === accountId);
+      if (!m) continue;
+      const paid = rows.filter((t) => t.payerAccountId === accountId);
+      const state = copyStateOf(m.appealResult);
+      const actionResult = actionResultOf(c, accountId, 'payer');
+      const objectionState = m.objectionResult === 'SUBMITTED' || m.objectionResult === 'ACCEPTED' || m.objectionResult === 'REJECTED' ? m.objectionResult : 'NONE';
+      try {
+        await copies.set({
+          caseId: c.caseId,
+          eventId,
+          accountId,
+          version: c.version,
+          party: 'PAYER',
+          state,
+          caseStatus: c.status,
+          reasonCategories: [c.reasonCategory],
+          ...(m.appealDueAtMs !== null ? { dueAtMs: m.appealDueAtMs } : {}),
+          lockedTicketIds: paid.map((t) => t.ticketId),
+          heldTicketIds: [],
+          excludedTicketIds: [],
+          lockActive: false,
+          lockExpiresAtMs: m.lockExpiresAtMs,
+          objectionDueAtMs: m.actionNotifiedAtMs === null || m.actionNotifiedAtMs === undefined ? null : m.actionNotifiedAtMs + 30 * 24 * HOUR_MS,
+          objectionState,
+          objectionNote: objectionNoteOf(c, accountId),
+          actionResult,
+          priorityPurchases: priorityOf(c, accountId),
+        });
+      } catch {
+        // 사본 실패는 판단 저장을 막지 않는다.
+      }
+      const holders = new Map<string, string[]>();
+      const requested = [...c.events].reverse().find((e) => e.kind === 'APPEAL_REQUESTED' && e.detail);
+      const notified = requested && Array.isArray(requested.detail!.notifiedHolders) ? (requested.detail!.notifiedHolders as { accountId: string; ticketIds: string[] }[]) : [];
+      for (const h of notified) holders.set(h.accountId, h.ticketIds);
+      if (holders.size === 0) {
+        for (const t of paid) {
+          if (t.holderAccountId === t.payerAccountId) continue;
+          holders.set(t.holderAccountId, [...(holders.get(t.holderAccountId) ?? []), t.ticketId]);
+        }
+      }
+      for (const [holderId, held] of holders) {
+        try {
+          await copies.set({
+            caseId: c.caseId,
+            eventId,
+            accountId: holderId,
+            version: c.version,
+            party: 'HOLDER',
+            state,
+            caseStatus: c.status,
+            reasonCategories: [],
+            ...(m.appealDueAtMs !== null ? { dueAtMs: m.appealDueAtMs } : {}),
+            lockedTicketIds: [],
+            heldTicketIds: held,
+            excludedTicketIds: excludedForHolder(c, holderId),
+            lockActive: false,
+            lockExpiresAtMs: null,
+            objectionDueAtMs: null,
+            objectionState: 'NONE',
+            objectionNote: null,
+            actionResult: actionResultOf(c, holderId, 'holder'),
+            priorityPurchases: [],
+          });
+        } catch {
+          // 위와 같다.
+        }
+      }
+    }
+    void nowMs;
   }
 
   /** 저장이 실패해 되돌릴 때, 아직 잠겨 있어야 하는 계정만 다시 잠근다(다른 요청의 성공을 덮지 않는다) */
@@ -559,6 +756,33 @@ export class Investigations {
     } catch {
       // 보상 실패는 원래 오류를 가리지 않는다. 다음 요청이 같은 판으로 다시 시도한다
     }
+  }
+
+  async actionRequest(
+    actor: FraudActor,
+    caseId: string,
+    idem: IdempotentWrite,
+    body: { fraudAction: 'CANCEL_TICKETS' | 'RESTRICT' | 'LIFT_RESTRICTION'; accountIds: string[]; ticketIds?: string[]; restrictionEndsAt?: string | null; reason: string },
+  ): Promise<Record<string, unknown>> {
+    await this.authorize(actor, 'FRAUD_CASE_ACTION_REQUEST', { caseId });
+    if (!this.d.fraud) throw problem('dependency-unavailable', 503, '조치 승인 모듈이 조립되지 않았습니다');
+    const out = await this.d.fraud.request(actor, caseId, idem, body);
+    await this.allow(actor, 'FRAUD_CASE_ACTION_REQUEST', { caseId }, body.accountIds.length);
+    return out;
+  }
+
+  async clearance(
+    actor: FraudActor,
+    caseId: string,
+    ifMatch: string | undefined,
+    idem: IdempotentWrite,
+    body: { reason: string; outcomeLabel: 'HUMAN' | 'NONE' },
+  ): Promise<{ view: Record<string, unknown>; version: number }> {
+    await this.authorize(actor, 'FRAUD_CASE_CLEARANCE', { caseId });
+    if (!this.d.fraud) throw problem('dependency-unavailable', 503, '조치 승인 모듈이 조립되지 않았습니다');
+    const out = await this.d.fraud.clearance(actor, caseId, ifMatch, body, idem);
+    await this.allow(actor, 'FRAUD_CASE_CLEARANCE', { caseId }, 1);
+    return out;
   }
 
   async appeal(
@@ -692,6 +916,45 @@ export class Investigations {
       return outcome.result as Record<string, unknown>;
     }
     await this.#auditIfStoreCannot(audit);
+    // F-04-15: 결제자·받은 사람 화면용 사본. 사본 실패는 소명 요청·잠금을 막지 않는다.
+    if (this.d.copies) {
+      const ticketRows = this.d.tickets ? await this.d.tickets.listForAction({ eventId: current.eventId, payerAccountIds: body.accountIds }).catch(() => []) : [];
+      for (const accountId of body.accountIds) {
+        const member = next.members.find((m) => m.accountId === accountId);
+        const lockedTicketIds = ticketRows.filter((t) => t.payerAccountId === accountId).map((t) => t.ticketId);
+        try {
+          await this.d.copies.set({
+            caseId,
+            eventId: current.eventId,
+            accountId,
+            version: next.version,
+            lockActive: true,
+            objectionDueAtMs: null,
+            actionResult: null,
+            party: 'PAYER',
+            state: 'OPEN',
+            reasonCategories: [...body.reasonCategories],
+            dueAtMs,
+            lockedTicketIds,
+            heldTicketIds: [],
+            lockExpiresAtMs: member?.lockExpiresAtMs ?? null,
+            caseStatus: next.status,
+            objectionState: 'NONE',
+            objectionNote: null,
+            excludedTicketIds: [],
+          });
+        } catch {
+          // 사본 실패는 다음 정비·재요청이 다시 쓴다.
+        }
+      }
+      for (const [accountId, ticketIds] of holders) {
+        try {
+          await this.d.copies.set({ caseId, eventId: current.eventId, accountId, version: next.version, lockActive: false, objectionDueAtMs: null, actionResult: null, party: 'HOLDER', state: 'OPEN', reasonCategories: [], dueAtMs, lockedTicketIds: [], heldTicketIds: [...ticketIds], lockExpiresAtMs: null, caseStatus: next.status, objectionState: 'NONE', objectionNote: null, excludedTicketIds: [] });
+        } catch {
+          // 위와 같다.
+        }
+      }
+    }
     // 알림은 사건 저장 뒤에 보낸다(IR-07). 실패해도 잠금만 남은 500이 아니라 201이고 실패를 사건 기록에 남긴다
     await this.#notifyHolders(actor, current.eventId, caseId, dueAtMs, holders, nowMs);
     await this.allow(actor, 'FRAUD_CASE_APPEAL', { caseId }, body.accountIds.length, { audit: false });

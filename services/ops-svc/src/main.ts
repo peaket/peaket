@@ -23,7 +23,7 @@ import { assertOpsPartnerRole } from './adapters/db/database-role.js';
 import { reauthWiring } from './reauth-wiring.js';
 import { eventCancellationDepsFromEnv, partnerDatabaseUrlFromEnv, partnerRoleCheckRequired, requireCoreEventStatusUrl } from './event-cancellation-wiring.js';
 import { kafkaConsumersFromEnv, type OpsConsumers, startOpsConsumers } from './consumers/index.js';
-import { AuditSignals, auditEnvName } from './modules/audit/index.js';
+import { AuditSignals, DrizzleAuditChain, auditEnvName } from './modules/audit/index.js';
 import { CORE_APPLY_RETRY_MS, EventCancellations, PromEventCancellationSignals } from './modules/event-cancellations/index.js';
 import { AwsWafIpSets, ControlFanout, DrizzleControlDeliveries, GrpcPgAssignmentCheck, GrpcPgSwitchResolver, HttpCoreSaleStart, PromCommandSignals, wafIpSetsConfigFromEnv, type HandleCommandEvent } from './modules/commands/index.js';
 import { GrpcPurchasePriorityGrants, HttpPurchasePriorityGrants, HttpQueuePriorityGrantCopies } from './modules/priority/index.js';
@@ -33,9 +33,12 @@ import { HttpPayoutPaymentClient, JwksApprovalVerifier } from './modules/payouts
 import { PromBotReviewSignals } from './modules/bot-review/index.js';
 import { botReviewLabelsFromEnv, botReviewSourceFromEnv } from './bot-review-wiring.js';
 import { realtimeTableFromEnv } from './rt-wiring.js';
+import { DrizzlePseudonymizationLog, DrizzleResearchExportStore, LoggingResearchAlerts, MemoryResearchExportBuffer, ResearchExports, UnavailableResearchSilverSource, researchWiringFromEnv, startResearchExportSweep } from './modules/research-exports/index.js';
 import { HttpCoreContract } from './adapters/http-core-contract.js';
 import {
   DrizzleInvestigationStore,
+  DrizzleFraudRestrictions,
+  FraudActions,
   GrpcTransferLocks,
   LoggingFraudAlerts,
   LoggingFraudLabels,
@@ -45,7 +48,31 @@ import {
   UnavailableFraudForensicsRunner,
   UnavailableSnapshotVerifier,
   UnavailableTransferLocks,
+  startFraudActionSweep,
+  GrpcFraudTickets,
+  GrpcFraudCancellations,
+  GrpcFraudLabels,
+  GrpcFraudRestrictions,
+  GrpcFraudAppealCopies,
+  AuditFraudApproverIdentity,
+  AdminFraudApproverDirectory,
+  DrizzleFraudEvidenceStore,
+  EvidenceBundles,
+  ExternalPosts,
+  PendingMalwareScanner,
+  S3EvidenceDisposer,
+  S3EvidenceObjectStore,
+  S3ExternalPostCaptures,
+  UnavailableEvidenceDataRequests,
+  UnavailableEvidenceInventory,
+  UnavailableEvidenceSubmissionBuilder,
+  UnavailableFraudCompensation,
+  UnavailableFraudEventInfo,
+  UnavailableFraudInquiries,
+  UnavailableFraudSeats,
+  startEvidenceSweep,
 } from './modules/investigations/index.js';
+import { GrantPriority, ResolveFraudObjection, WithdrawPriority } from './modules/priority/index.js';
 import { HttpCoreSaleSchedule, UnavailableSaleSchedule } from './modules/readiness/index.js';
 import { PromCsCaseSignals, PromCsDispatchSignals, ReceiveCaseRequested, loadBusinessCalendar } from './modules/cases/index.js';
 import { csAppealPortsFromEnv } from './cs-appeal-wiring.js';
@@ -183,19 +210,100 @@ const botReviewActorRef = loadLogPseudonymizer(process.env).pseudonymizer;
 // 관제 실시간 표(OPS-160, F-04-1): rt 뷰 0.5초 조회 보드와 파트너 판매 현황. 소속 확인은 회차 취소와 같은 core 판매 설정 클라이언트다
 const realtimeTable = realtimeTableFromEnv(process.env, { ...(cancellationDeps.owners ? { owners: cancellationDeps.owners } : {}) });
 // F-04-12 부정 예매 조사(동결 로컬). 실제 기록 재계산기·후보 실행기는 아직 조립하지 않아 하루 검증·자동 재시도는 판정하지 않는다.
+const fraudTickets = ticketGrpcUrl ? new GrpcFraudTickets({ address: ticketGrpcUrl, ...(internalToken ? { token: internalToken } : {}) }) : undefined;
+const fraudCancellations = purchaseGrpcAddr ? new GrpcFraudCancellations({ address: purchaseGrpcAddr, ...(internalToken ? { token: internalToken } : {}) }) : undefined;
+const trustGrpcUrl = process.env.PEAKET_TRUST_GRPC_URL;
+const queueGrpcUrl = process.env.PEAKET_QUEUE_GRPC_URL;
+const coreGrpcUrl = process.env.PEAKET_CORE_GRPC_URL;
+const fraudLabels = trustGrpcUrl ? new GrpcFraudLabels({ address: trustGrpcUrl, ...(internalToken ? { token: internalToken } : {}) }) : new LoggingFraudLabels();
+const fraudCopies = coreGrpcUrl ? new GrpcFraudAppealCopies({ address: coreGrpcUrl, ...(internalToken ? { token: internalToken } : {}) }) : undefined;
+const fraudRestrictions = identityUrl && queueGrpcUrl && purchaseGrpcAddr
+  ? new GrpcFraudRestrictions({ identityAddress: identityUrl, queueAddress: queueGrpcUrl, purchaseAddress: purchaseGrpcAddr, ...(internalToken ? { token: internalToken } : {}), rows: new DrizzleFraudRestrictions(database) })
+  : undefined;
+const fraudApproverIdentity = adminIdentity ? new AuditFraudApproverIdentity({ identity: adminIdentity, database }) : undefined;
+const fraudApproverDirectory = adminIdentity ? new AdminFraudApproverDirectory(adminIdentity) : undefined;
+const fraudPriority = priority
+  ? new ResolveFraudObjection(new GrantPriority(priority.purchase, priority.copies), new WithdrawPriority(priority.purchase, priority.copies))
+  : undefined;
+const investigationStore = new DrizzleInvestigationStore(database);
+const fraudAlerts = new LoggingFraudAlerts();
+const investigationAccess = new LoggingInvestigationAccess();
+// F-04-14 증거 저장소. 버킷·KMS 키가 없으면 증거 경로를 열지 않는다(기준 트리 404).
+const evidenceBucket = process.env.PEAKET_EVIDENCE_BUCKET;
+const evidenceKmsKeyId = process.env.PEAKET_EVIDENCE_KMS_KEY_ID;
+const evidenceQuarantineBucket = process.env.PEAKET_EVIDENCE_QUARANTINE_BUCKET;
+const evidenceEndpoint = process.env.PEAKET_EVIDENCE_S3_ENDPOINT;
+const evidenceObjects = evidenceBucket && evidenceKmsKeyId ? new S3EvidenceObjectStore({ bucket: evidenceBucket, kmsKeyId: evidenceKmsKeyId, ...(evidenceEndpoint ? { endpoint: evidenceEndpoint } : {}) }) : undefined;
+const evidenceDisposer = evidenceBucket && evidenceKmsKeyId ? new S3EvidenceDisposer({ bucket: evidenceBucket, kmsKeyId: evidenceKmsKeyId, ...(evidenceQuarantineBucket ? { quarantineBucket: evidenceQuarantineBucket } : {}), ...(evidenceEndpoint ? { endpoint: evidenceEndpoint } : {}) }) : undefined;
+const evidenceCaptures =
+  evidenceBucket && evidenceKmsKeyId && evidenceQuarantineBucket
+    ? new S3ExternalPostCaptures({
+        evidenceBucket,
+        quarantineBucket: evidenceQuarantineBucket,
+        kmsKeyId: evidenceKmsKeyId,
+        ...(evidenceEndpoint ? { endpoint: evidenceEndpoint } : {}),
+      })
+    : undefined;
+const evidence =
+  evidenceObjects && evidenceCaptures
+    ? {
+        store: new DrizzleFraudEvidenceStore(database, investigationStore),
+        cases: investigationStore,
+        objects: evidenceObjects,
+        inventory: new UnavailableEvidenceInventory(),
+        dataRequests: new UnavailableEvidenceDataRequests(),
+        submission: new UnavailableEvidenceSubmissionBuilder(),
+        eventInfo: new UnavailableFraudEventInfo(),
+        captures: evidenceCaptures,
+        scanner: new PendingMalwareScanner(),
+        seats: new UnavailableFraudSeats(),
+        inquiries: new UnavailableFraudInquiries(),
+        alerts: fraudAlerts,
+        access: investigationAccess,
+        now: () => Date.now(),
+        ...(reauth ? { reauth } : {}),
+        ...(evidenceDisposer ? { disposer: evidenceDisposer } : {}),
+      }
+    : undefined;
 const investigations = {
-  store: new DrizzleInvestigationStore(database),
+  store: investigationStore,
   schedule: coreUrl ? HttpCoreSaleSchedule.fromUrl(coreUrl, () => Date.now(), internalToken) : new UnavailableSaleSchedule(),
   locks: ticketGrpcUrl ? new GrpcTransferLocks(ticketGrpcUrl) : new UnavailableTransferLocks(),
+  ...(fraudTickets ? { fraudTickets } : {}),
+  ...(fraudCancellations ? { fraudCancellations } : {}),
+  ...(fraudRestrictions ? { fraudRestrictions } : {}),
+  ...(fraudApproverIdentity ? { fraudApproverIdentity } : {}),
+  ...(fraudApproverDirectory ? { fraudApproverDirectory } : {}),
+  ...(fraudCopies ? { fraudCopies } : {}),
+  ...(fraudPriority ? { fraudPriority } : {}),
+  fraudCompensation: new UnavailableFraudCompensation(),
+  ...(evidence ? { evidence } : {}),
+  calendar: caseCalendar,
   notifier: new LoggingFraudNotifier(),
-  labels: new LoggingFraudLabels(),
-  alerts: new LoggingFraudAlerts(),
-  access: new LoggingInvestigationAccess(),
+  labels: fraudLabels,
+  alerts: fraudAlerts,
+  access: investigationAccess,
   events: new LoggingFraudOpsEvent(),
   verifier: new UnavailableSnapshotVerifier(),
   runner: new UnavailableFraudForensicsRunner(),
   now: () => Date.now(),
 };
+// F-04-19 연구 내보내기(동결 로컬). 다섯 환경 값이 없으면 모듈을 만들지 않아 경로가 404다.
+// 실제 ClickHouse an_forensic_reader·ArrowStream→IPC 어댑터는 아직 연결하지 않았다(UnavailableResearchSilverSource).
+const researchWiring = researchWiringFromEnv(process.env);
+const research = researchWiring.enabled
+  ? {
+      store: new DrizzleResearchExportStore(database),
+      buffer: new MemoryResearchExportBuffer(),
+      silver: new UnavailableResearchSilverSource(),
+      audit: new DrizzleAuditChain(database),
+      log: new DrizzlePseudonymizationLog(database),
+      config: researchWiring.config!,
+      alerts: new LoggingResearchAlerts(),
+      schedule: investigations.schedule,
+      now: () => Date.now(),
+    }
+  : undefined;
 // 명령·감사 체인 지표(BAT-355): ops_command_dry_run_unavailable_total, ops_audit_mac_lag_seconds, ops_audit_kms_failover_total. 서비스를 만든 뒤 레지스트리에 붙인다
 const commandSignals = new PromCommandSignals();
 const auditSignals = new AuditSignals();
@@ -223,6 +331,7 @@ const service = await createService({
       : {}),
     realtimeTable: realtimeTable.deps,
     investigations,
+    ...(research ? { research: research } : {}),
     botReview: {
       source: botReviewSource.source,
       ...(botReviewLabels ? { labels: botReviewLabels } : {}),
@@ -243,6 +352,13 @@ const service = await createService({
     },
   }),
 });
+const researchSweep = research
+  ? startResearchExportSweep({
+      buildDue: (nowMs) => service.app.get(ResearchExports).buildDue(nowMs),
+      now: () => Date.now(),
+      onError: (err) => service.logger.error({ err }, 'research export sweep failed'),
+    })
+  : undefined;
 eventCancellationSignals.register(service.metrics.registry);
 botReviewSignals.register(service.metrics.registry);
 commandSignals.register(service.metrics.registry);
@@ -287,6 +403,15 @@ const coreApplyTimer = cancellationDeps.core
     }, CORE_APPLY_RETRY_MS)
   : undefined;
 coreApplyTimer?.unref();
+// 부정 예매 조치 정비(1분 [가정], F-04-13): 승인 기한 만료·마감 알림·이의 창이 지난 사건 닫기
+const fraudActionSweep = service.app ? startFraudActionSweep({ actions: service.app.get(FraudActions), intervalMs: 60_000 }) : undefined;
+const evidenceSweep = evidence
+  ? startEvidenceSweep({
+      evidence: service.app.get(EvidenceBundles),
+      posts: service.app.get(ExternalPosts),
+      intervalMs: 60_000,
+    })
+  : undefined;
 
 // 명령 요청·결과 사건 소비자(ops.command-events, BAT-465 R-584). HTTP 수신기와 같은 처리기를 쓴다.
 let consumers: OpsConsumers | undefined;
@@ -317,6 +442,8 @@ try {
 
 process.once('SIGTERM', () => {
   if (coreApplyTimer) clearInterval(coreApplyTimer);
+  fraudActionSweep?.stop();
+  researchSweep?.stop();
   void (async () => {
     try {
       await consumers?.stop();
@@ -340,6 +467,11 @@ process.once('SIGTERM', () => {
         service.logger.error({ err }, '제어 gRPC 클라이언트 닫기 실패');
       }
       scannerDevices?.close();
+      fraudTickets?.close();
+      fraudCancellations?.close();
+      fraudRestrictions?.close();
+      fraudCopies?.close();
+      if ('close' in fraudLabels && typeof fraudLabels.close === 'function') fraudLabels.close();
       pgAssignmentCheck?.close();
       pgSwitchResolver?.close();
       botReviewLabels?.close();

@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-ops.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 cd1df2a39ed8dcd2a5f73688aeae2674704bf2f0874ed0cfa9a8445bc878e4c3
+# openapi info.version 1.0.0-draft · 계약 sha256 b9a64d62810ec235ae13d6491b9352a7e8af232283b176ec84713e7fd0502124
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -1577,6 +1577,14 @@ spec:
           method: OPTIONS
         - path:
             type: RegularExpression
+            value: /v1/ops/evidence-bundles/[^/]+/hold-changes
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/evidence-bundles/[^/]+/hold-changes
+          method: OPTIONS
+        - path:
+            type: RegularExpression
             value: /v1/ops/evidence-bundles/[^/]+/hold-end-confirmations
           method: POST
         - path:
@@ -1602,6 +1610,14 @@ spec:
         - path:
             type: Exact
             value: /v1/ops/external-posts
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/external-posts/[^/]+/capture
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/external-posts/[^/]+/capture
           method: OPTIONS
         - path:
             type: Exact
@@ -1709,32 +1725,16 @@ spec:
           method: OPTIONS
         - path:
             type: RegularExpression
-            value: /v1/ops/fraud-cases/[^/]+/evidence-bundles
+            value: /v1/ops/fraud-cases/[^/]+/clearance
           method: POST
         - path:
             type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+/clearance
+          method: OPTIONS
+        - path:
+            type: RegularExpression
             value: /v1/ops/fraud-cases/[^/]+/evidence-bundles
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fraud-cases/[^/]+/graph
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fraud-cases/[^/]+/graph
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fraud-cases/[^/]+/ip-reveals
           method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fraud-cases/[^/]+/ip-reveals
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fraud-cases/[^/]+/replay-export
-          method: GET
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -1775,6 +1775,30 @@ spec:
     - matches:
         - path:
             type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+/evidence-bundles
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+/graph
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+/graph
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+/ip-reveals
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+/ip-reveals
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+/replay-export
+          method: GET
+        - path:
+            type: RegularExpression
             value: /v1/ops/fraud-cases/[^/]+/replay-export
           method: OPTIONS
         - path:
@@ -1935,11 +1959,35 @@ spec:
           method: OPTIONS
         - path:
             type: RegularExpression
+            value: /v1/ops/receivables/[^/]+/billing
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/receivables/[^/]+/billing
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/receivables/[^/]+/collections
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/receivables/[^/]+/collections
+          method: OPTIONS
+        - path:
+            type: RegularExpression
             value: /v1/ops/receivables/[^/]+/guarantee-collections
           method: POST
         - path:
             type: RegularExpression
             value: /v1/ops/receivables/[^/]+/guarantee-collections
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/receivables/[^/]+/write-offs
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/receivables/[^/]+/write-offs
           method: OPTIONS
         - path:
             type: Exact
@@ -1981,6 +2029,28 @@ spec:
             type: RegularExpression
             value: /v1/ops/scanner-devices/[^/]+/revocation
           method: POST
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: x-peaket-app
+                value: console
+              - name: x-forwarded-for
+                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+            remove:
+              - x-peaket-browser-traceparent
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: X-Trace-Id
+                value: "%TRACE_ID%"
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: ops-svc
+          namespace: core
+          port: 8080
+    - matches:
         - path:
             type: RegularExpression
             value: /v1/ops/scanner-devices/[^/]+/revocation

@@ -31,7 +31,8 @@ import { PayoutsModule, UnavailableApprovalVerifier, type PayoutsModuleDeps } fr
 import { ApprovalsModule, type ApprovalsModuleDeps } from './modules/approvals/index.js';
 import { BotReviewModule, type BotReviewSignals, type BotReviewSource, type TrustLabels } from './modules/bot-review/index.js';
 import { RealtimeTableModule, RtWidgetSource, type RealtimeTableModuleDeps } from './modules/realtime-table/index.js';
-import { InvestigationsModule, type InvestigationsModuleDeps } from './modules/investigations/index.js';
+import { DrizzleFraudApprovalStore, DrizzleFraudRestrictions, EvidenceBundles, ExternalPosts, FraudActions, InvestigationsModule, MemoryFraudApprovalStore, type EvidenceBundlesDeps, type InvestigationsModuleDeps } from './modules/investigations/index.js';
+import { ResearchExportsModule, type ResearchExportsModuleDeps } from './modules/research-exports/index.js';
 import type { AdminIdentity, AdminReauth, PromoterDirectory } from './modules/admin-accounts/domain/ports.js';
 import {
   CsCaseEventCancellationCases,
@@ -120,6 +121,8 @@ interface CommonWiring {
   readonly realtimeTable?: RealtimeTableModuleDeps;
   /** F-04-12 부정 예매 조사 모듈. identity·audit은 AppModule이 채운다 */
   readonly investigations?: Omit<InvestigationsModuleDeps, 'identity' | 'audit'>;
+  /** F-04-19 연구 내보내기 모듈. identity는 AppModule이 채운다. 없으면 그 경로를 열지 않는다(404) */
+  readonly research?: Omit<ResearchExportsModuleDeps, 'identity'>;
   /**
    * 회차 취소 요청(BAT-425 GAT-130 잔여, BAT-420 GAT-110). refunds·reauth가 없으면 요청·확정이 503이다.
    * reader(미리보기·진행률)·stopper(판매 멈춤)·owners(파트너 소속)는 시작 조립(event-cancellation-wiring)이 고른다. 없으면 그 경로가 503이다.
@@ -202,6 +205,42 @@ function liveExtrasOf(o: { readonly realtimeTable?: RealtimeTableModuleDeps }): 
   return o.realtimeTable ? { widgetSources: [...widgetSourcesFromEnv(process.env), new RtWidgetSource(o.realtimeTable.board)] } : {};
 }
 
+function fraudActionsOf(o: CommonWiring, approvals: import('./modules/investigations/index.js').FraudApprovalStore, restrictionRows?: DrizzleFraudRestrictions, evidenceServices?: { evidence: EvidenceBundles; posts: ExternalPosts }): FraudActions | undefined {
+  const inv = o.investigations as (InvestigationsModuleDeps & Record<string, any>) | undefined;
+  if (!inv) return undefined;
+  return new FraudActions({
+    store: inv.store,
+    approvals,
+    schedule: inv.schedule,
+    ...(inv.fraudTickets ? { tickets: inv.fraudTickets } : {}),
+    ...(inv.fraudCancellations ? { cancellations: inv.fraudCancellations } : {}),
+    ...(inv.fraudRestrictions ? { restrictions: inv.fraudRestrictions } : {}),
+    ...(restrictionRows ? { restrictionRows } : {}),
+    locks: inv.locks,
+    labels: inv.labels,
+    notifier: (inv.fraudNotifier ?? inv.notifier) as any,
+    ...(inv.fraudCopies ? { copies: inv.fraudCopies } : {}),
+    ...(inv.fraudPriority ? { priority: inv.fraudPriority } : {}),
+    ...(evidenceServices ? { evidence: evidenceServices.evidence } : {}),
+    ...(inv.fraudCompensation ? { compensation: inv.fraudCompensation } : {}),
+    ...(inv.fraudApproverIdentity ? { approverIdentity: inv.fraudApproverIdentity } : {}),
+    ...(inv.fraudApproverDirectory ? { approverDirectory: inv.fraudApproverDirectory } : {}),
+    ...(o.approvals?.reauth ?? o.payouts?.reauth ? { reauth: o.approvals?.reauth ?? o.payouts?.reauth } : {}),
+    ...(inv.calendar ? { calendar: inv.calendar } : {}),
+    now: typeof inv.now === 'function' ? inv.now : () => o.nowMs ?? Date.now(),
+    ...(o.auditChain ? { audit: o.auditChain } : {}),
+  });
+}
+
+/** F-04-14 증거 서비스 한 벌. FraudActions와 InvestigationsModule이 같은 인스턴스를 쓴다. */
+function evidenceServicesOf(o: CommonWiring, audit?: InvestigationsModuleDeps['audit']): { evidence: EvidenceBundles; posts: ExternalPosts } | undefined {
+  const inv = o.investigations as (InvestigationsModuleDeps & Record<string, any>) | undefined;
+  if (!inv?.evidence) return undefined;
+  const deps = { ...(inv.evidence as EvidenceBundlesDeps) } as EvidenceBundlesDeps;
+  if (!deps.audit && audit) deps.audit = audit;
+  return { evidence: new EvidenceBundles(deps), posts: new ExternalPosts(deps) };
+}
+
 @Module({})
 export class AppModule {
   /**
@@ -215,6 +254,8 @@ export class AppModule {
       const cancellations = new DrizzleEventCancellationStore(o.database);
       const alerts = new DrizzleOpsAlertStore(o.database);
       const cases = caseKitOf(o, new DrizzleCsCaseStore(o.database), alerts);
+      const evidenceServices = evidenceServicesOf(o, chain);
+      const fraudActions = fraudActionsOf(o, new DrizzleFraudApprovalStore(o.database), new DrizzleFraudRestrictions(o.database), evidenceServices);
       const background = o.background === false ? undefined : (o.background ?? {});
       return {
         module: AppModule,
@@ -257,9 +298,11 @@ export class AppModule {
             ...(o.adminAccounts ? { admin: o.adminAccounts } : {}),
             reauth: o.approvals?.reauth ?? o.payouts?.reauth ?? new UnavailableApprovalVerifier(),
             failureCases: cases.approvalFailures,
+            ...(fraudActions ? { fraud: fraudActions } : {}),
           }),
           BotReviewModule.register({ database: o.database, ...(o.botReview ?? {}) }),
-          ...(o.investigations && o.adminAccounts ? [InvestigationsModule.register({ ...o.investigations, identity: o.adminAccounts.identity, audit: chain })] : []),
+          ...(o.investigations && o.adminAccounts ? [InvestigationsModule.register({ ...o.investigations, identity: o.adminAccounts.identity, audit: chain, ...(fraudActions ? { fraudActions } : {}), ...(evidenceServices ? { evidenceServices } : {}) })] : []),
+          ...(o.research && o.adminAccounts ? [ResearchExportsModule.register({ ...o.research, identity: o.adminAccounts.identity })] : []),
           ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
           EventCancellationsModule.register(
             eventCancellationDeps(
@@ -289,6 +332,8 @@ export class AppModule {
     const cancellations = new MemoryEventCancellationStore(chain);
     const memoryAlerts = new MemoryOpsAlertStore();
     const cases = caseKitOf(o, new MemoryCsCaseStore(chain), memoryAlerts);
+    const evidenceServices = evidenceServicesOf(o, chain);
+    const fraudActions = fraudActionsOf(o, new MemoryFraudApprovalStore(o.investigations?.store), undefined, evidenceServices);
     return {
       module: AppModule,
       imports: [
@@ -312,10 +357,12 @@ export class AppModule {
             reader: chain,
             reauth: o.approvals?.reauth ?? o.payouts?.reauth ?? new UnavailableApprovalVerifier(),
             failureCases: cases.approvalFailures,
+            ...(fraudActions ? { fraud: fraudActions } : {}),
           },
         }),
         BotReviewModule.register({ ...(o.botReview ?? {}) }),
-        ...(o.investigations && o.adminAccounts ? [InvestigationsModule.register({ ...o.investigations, identity: o.adminAccounts.identity, audit: chain })] : []),
+        ...(o.investigations && o.adminAccounts ? [InvestigationsModule.register({ ...o.investigations, identity: o.adminAccounts.identity, audit: chain, ...(fraudActions ? { fraudActions } : {}), ...(evidenceServices ? { evidenceServices } : {}) })] : []),
+        ...(o.research && o.adminAccounts ? [ResearchExportsModule.register({ ...o.research, identity: o.adminAccounts.identity })] : []),
         ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
         EventCancellationsModule.register(eventCancellationDeps(o, cancellations, { suspension: new MemorySaleSuspensionLookup(store), cases: new CsCaseEventCancellationCases(cases.receive) }, chain)),
         ComplianceModule.register({

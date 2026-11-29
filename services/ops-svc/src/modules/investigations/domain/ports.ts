@@ -6,6 +6,15 @@ import type {
   FraudRunRecord,
   FraudSnapshotRecord,
 } from './investigation.js';
+import type {
+  CustodyRecord,
+  DataRequestScope,
+  EvidenceBundleRecord,
+  EvidenceBundleStatus,
+  EvidenceExportRecord,
+  EvidenceRow,
+  ExternalPostRecord,
+} from './fraud-evidence.js';
 
 export interface InvestigationStore {
   /** 사건·감사 기록이 같은 트랜잭션에 들어가는지. 메모리 판은 감사기를 받았을 때만 참이다 */
@@ -108,7 +117,7 @@ export interface TransferLocks {
     withdrawnOfferCount: number;
     holders: readonly { accountId: string; ticketIds: readonly string[] }[];
   }>;
-  release(i: { caseId: string; eventId: string; accountIds: readonly string[]; version: number; actedBy: string }): Promise<void>;
+  release(i: { caseId: string; eventId: string; accountIds: readonly string[]; version: number; actedBy: string; releaseReason?: string }): Promise<void>;
 }
 
 export interface FraudNotifier {
@@ -116,7 +125,156 @@ export interface FraudNotifier {
 }
 
 export interface FraudLabels {
-  apply(i: { eventId: string; caseId: string; accountIds: readonly string[]; label: 'HUMAN' | 'BOT' }): Promise<void>;
+  apply(i: {
+    eventId: string;
+    caseId: string;
+    accountIds: readonly string[];
+    label: 'HUMAN' | 'BOT';
+    source?: 'FRAUD_ACTIONED' | 'FRAUD_APPEAL_ACCEPTED';
+    version?: number;
+    actedBy?: string;
+  }): Promise<void>;
+}
+
+export interface FraudTicketDirectory {
+  listForAction(i: { eventId: string; payerAccountIds: readonly string[] }): Promise<readonly import('./fraud-action.js').FraudTicketRef[]>;
+}
+
+export interface FraudCancellations {
+  cancel(i: {
+    approvalId: string;
+    caseId: string;
+    eventId: string;
+    targets: readonly import('./fraud-action.js').FraudCancelTarget[];
+    requestedBy: string;
+    approvedBy: string;
+    approvedAtMs: number;
+  }): Promise<readonly { ticketId: string; outcome: 'ACCEPTED' | 'SKIPPED_ALREADY_ENDED' | 'SKIPPED_ENTRY_STARTED' | 'SKIPPED_HOLDER_CHANGED' | 'FAILED'; cancellationId?: string; refundAmount?: number; withdrawnTransferOfferId?: string; failureCode?: string }[]>;
+}
+
+export interface FraudIdentityHold {
+  restrict(i: { accountId: string; caseId: string; version: number; untilMs: number }): Promise<void>;
+  lift(i: { accountId: string; caseId: string; version: number }): Promise<void>;
+}
+
+export interface FraudRestrictionCopies {
+  set(i: { accountId: string; caseId: string; restrictionId: string; state: 'ACTIVE' | 'LIFTED'; version: number; untilMs: number }): Promise<void>;
+}
+
+export interface FraudRestrictionRows {
+  restrict(i: { accountId: string; caseId: string; restrictionId: string; version: number; untilMs: number; actedBy: string }): Promise<{ version: number }>;
+  lift(i: { accountId: string; caseId: string; restrictionId: string; version: number; actedBy: string }): Promise<{ version: number }>;
+  activeForCase(caseId: string): Promise<readonly { accountId: string; caseId: string; restrictionId: string; untilMs: number; version: number }[]>;
+}
+
+export interface FraudCaseNotifier {
+  holderNotice(i: { eventId: string; caseId: string; accountId: string; ticketIds: readonly string[]; dueAtMs: number }): Promise<void>;
+  actionNotice(i: { eventId: string; caseId: string; accountId: string; action: import('./fraud-action.js').FraudAction; ticketIds: readonly string[]; restrictionEndsAtMs: number | null }): Promise<void>;
+  holderResult(i: { eventId: string; caseId: string; accountId: string; ticketIds: readonly string[]; result: 'CANCELED' | 'EXCLUDED' }): Promise<void>;
+  objectionDecided(i: { eventId: string; caseId: string; accountId: string; decision: 'ACCEPTED' | 'REJECTED'; reason: string; restrictionLifted: boolean }): Promise<void>;
+  restrictionLifted(i: { eventId: string; caseId: string; accountId: string }): Promise<void>;
+  transferLockReleased(i: { eventId: string; caseId: string; accountId: string }): Promise<void>;
+  deadlineNotice(i: { eventId: string; caseId: string; approvalId: string; leadMs: number; recipients: readonly string[] }): Promise<void>;
+}
+
+export interface FraudApproverIdentity {
+  designations(adminAccountId: string): Promise<readonly string[]>;
+  recentlyRevoked(adminAccountId: string): Promise<readonly { kind: string; revokedAtMs: number }[]>;
+}
+
+export interface FraudApproverDirectory {
+  listEligible(): Promise<readonly string[]>;
+}
+
+export interface FraudAppealCopies {
+  set(i: {
+    caseId: string;
+    eventId: string;
+    accountId: string;
+    version: number;
+    lockActive: boolean;
+    objectionDueAtMs: number | null;
+    actionResult: Record<string, unknown> | null;
+    party: 'PAYER' | 'HOLDER';
+    /** 사건 상태. CLEARED면 팬 목록에서 숨긴다(IR-12). */
+    caseStatus?: 'INVESTIGATING' | 'APPEAL_PENDING' | 'DECISION_PENDING' | 'ACTIONED' | 'OBJECTED' | 'CLEARED' | 'REVERSED';
+    state?: 'OPEN' | 'SUBMITTED' | 'ACCEPTED' | 'REJECTED' | 'EXPIRED';
+    reasonCategories?: readonly string[];
+    dueAtMs?: number;
+    lockedTicketIds?: readonly string[];
+    heldTicketIds?: readonly string[];
+    excludedTicketIds?: readonly string[];
+    lockExpiresAtMs?: number | null;
+    objectionState?: 'NONE' | 'SUBMITTED' | 'ACCEPTED' | 'REJECTED';
+    objectionNote?: string | null;
+    priorityPurchases?: readonly Record<string, unknown>[];
+    restrictedUntilMs?: number | null;
+    cancelledTicketIds?: readonly string[];
+  }): Promise<void>;
+}
+
+export interface FraudApprovalRecord {
+  approvalId: string;
+  caseId: string;
+  eventId: string;
+  action: import('./fraud-action.js').FraudAction;
+  accountIds: readonly string[];
+  targets: readonly import('./fraud-action.js').FraudTicketRef[];
+  restrictionEndsAtMs: number | null;
+  reason: string;
+  requestedBy: string;
+  requesterRole?: string;
+  dueAtMs: number;
+  status: import('./fraud-action.js').FraudApprovalStatus;
+  requestedAtMs?: number;
+  /** 저장소가 요청 시각을 requestedAtMs 대신 받는 이름(통합 시험 계약). */
+  nowMs?: number;
+  approverId: string | null;
+  approvedAtMs: number | null;
+  closeReason: string | null;
+  approvals: readonly string[];
+}
+
+/** 한 사건의 열린 FRAUD_ACTION 하나 규칙을 DB가 거절했을 때(IR-11). */
+export class FraudApprovalConflictError extends Error {}
+/** 사건 판이 이미 바뀌어 트랜잭션을 되돌렸을 때(IR-07). */
+export class FraudCaseConflictError extends Error {}
+
+export interface FraudApprovalStore {
+  request(
+    i: FraudApprovalRecord,
+    o: {
+      idem?: IdempotentWrite;
+      result?: unknown;
+      audit?: CaseAuditRecord;
+      events: readonly FraudCaseRecord['events'][number][];
+      caseStatus?: FraudCaseRecord['status'];
+      /** 사건 상태·판·회원 변경을 승인 저장과 같은 트랜잭션에 쓴다(IR-04·IR-07). */
+      caseNext?: FraudCaseRecord;
+      expectedVersion?: number;
+    },
+  ): Promise<{ replayed: boolean }>;
+  get(approvalId: string): Promise<FraudApprovalRecord | null>;
+  list(q: { status?: readonly string[]; requesterId?: string; awaitingApprover?: string; limit: number }): Promise<FraudApprovalRecord[]>;
+  setStatus(i: {
+    approvalId: string;
+    status: import('./fraud-action.js').FraudApprovalStatus;
+    approverId?: string | null;
+    reason?: string | null;
+    closeReason?: string | null;
+    nowMs: number;
+    /** 이 상태에서만 바꾼다(조건부 전이, IR-11). */
+    from?: readonly import('./fraud-action.js').FraudApprovalStatus[];
+    /** 사건 상태·판·회원 변경·기록·감사를 같은 트랜잭션에 쓴다(IR-07). */
+    case?: {
+      next: FraudCaseRecord;
+      expectedVersion: number;
+      events: readonly FraudCaseRecord['events'][number][];
+      audit?: CaseAuditRecord;
+    };
+  }): Promise<{ ok: boolean }>;
+  recordSummaryView(i: { approvalId: string; adminAccountId: string; nowMs: number }): Promise<number>;
+  summaryViewedAt(i: { approvalId: string; adminAccountId: string }): Promise<number | null>;
 }
 
 export interface FraudAlerts {
@@ -132,6 +290,7 @@ export interface InvestigationAccessLog {
     caseId?: string;
     clusterId?: string;
     rows?: number;
+    detail?: Record<string, unknown>;
     outcome: 'ALLOWED' | 'DENIED';
   }): Promise<void>;
 }
@@ -158,3 +317,125 @@ export interface FraudForensicsRunner {
     { ok: true; resultFingerprint: string; clusterCount: number } | { ok: false; error: unknown }
   >;
 }
+
+/** F-04-14 증거 객체 저장소. ops-svc는 넣기·읽기·법적 보존 걸기만 하고 dispose는 파기 정비만 부른다. */
+export interface EvidenceObjectStore {
+  readonly kind: 'S3' | 'MEMORY';
+  putOnce(key: string, bytes: Uint8Array, contentType: string): Promise<'CREATED' | 'SAME' | 'DIFFERENT'>;
+  get(key: string): Promise<Uint8Array | undefined>;
+  list(prefix: string): Promise<readonly { key: string; sizeBytes: number }[]>;
+  /** 시험·메모리 저장소 호환. 운영 파기는 EvidenceDisposer로만 한다(IR-09). */
+  dispose?(prefix: string): Promise<void>;
+}
+
+/** 법적 보존 풀기·모든 판 지우기 전용 포트. 일반 저장소와 다른 신원·클라이언트로 조립한다(IR-09). */
+export interface EvidenceDisposer {
+  dispose(prefix: string): Promise<void>;
+  /** 외부 게시물 캡처(증거 버킷 + 격리 버킷) 파기. 없으면 dispose로 대신한다. */
+  disposeCapture?(prefix: string): Promise<void>;
+}
+
+export interface EvidenceInventory {
+  read(i: {
+    eventId: string;
+    accountIds: readonly string[];
+    fromMs: number;
+    toMs: number;
+    snapshotVersions: readonly number[];
+  }): Promise<{
+    files: readonly { name: string; table: string; sql: string; arrow: Uint8Array; rows: readonly EvidenceRow[] }[];
+    snapshots: readonly { version: number; invHash: string; tableRowCounts: Record<string, number> }[];
+  }>;
+}
+
+export interface EvidenceDataRequests {
+  approvedScope(i: { dataRequestId: string; eventId: string }): Promise<DataRequestScope | null>;
+  attachSubmission(i: { dataRequestId: string; document: { mediaType: string; bytes: Uint8Array; sha256: string; rows: number } }): Promise<{ documentId: string; status?: string }>;
+}
+
+export interface EvidenceSubmissionBuilder {
+  build(i: { scope: DataRequestScope; rows: readonly EvidenceRow[]; posts: readonly ExternalPostRecord[] }): Promise<{ mediaType: string; bytes: Uint8Array; sha256: string; rows: number }>;
+}
+
+export interface FraudEventInfo {
+  get(eventId: string): Promise<{ eventName: string; showAtMs: number; salesOpenedAtMs: number } | null>;
+}
+
+export interface ExternalPostCaptures {
+  putQuarantine(key: string, bytes: Uint8Array, contentType: string): Promise<void>;
+  promote(key: string, bytes: Uint8Array, contentType: string): Promise<void>;
+  putView(key: string, bytes: Uint8Array): Promise<void>;
+  get(key: string): Promise<Uint8Array | undefined>;
+  dispose(prefix: string): Promise<void>;
+}
+
+export interface MalwareScanner {
+  scan(i: { key: string; bytes: Uint8Array }): Promise<'CLEAN' | 'THREAT' | 'PENDING'>;
+}
+
+export interface FraudSeatDirectory {
+  match(i: { eventId: string; claimedSeats: string }): Promise<readonly { ticketId: string; accountId: string; seatLabel: string }[]>;
+}
+
+export interface FraudInquiryReports {
+  publicPost(i: { reportCaseId: string; eventId: string }): Promise<{ inquiryType: string; postUrl: string } | null>;
+}
+
+export interface FraudCompensationCases {
+  open(i: { caseId: string; eventId: string; accountId: string; ticketId: string; reason: 'NO_SEAT' | 'ENTRY_STARTED'; actorId: string }): Promise<{ caseId: string }>;
+}
+
+/** SCR-071 연결 그래프. IP 점의 label은 가린 값이고 원문은 revealIps로만 준다(IR-01). */
+export interface FraudGraphNode {
+  readonly nodeId: string;
+  readonly kind: 'ACCOUNT' | 'DEVICE' | 'PAYMENT_METHOD' | 'CONTACT' | 'IP' | 'ASN';
+  readonly label: string;
+  readonly inCluster: boolean;
+}
+export interface FraudGraphEdge {
+  readonly from: string;
+  readonly to: string;
+  readonly kind: string;
+  readonly firstSeenAt: string;
+  readonly lastSeenAt: string;
+  readonly count: number;
+}
+export interface FraudGraphView {
+  readonly nodes: readonly FraudGraphNode[];
+  readonly edges: readonly FraudGraphEdge[];
+  readonly truncated: boolean;
+}
+export interface FraudGraphSource {
+  graph(caseId: string): Promise<FraudGraphView>;
+  revealIps(caseId: string, nodeIds: readonly string[]): Promise<readonly { nodeId: string; ip: string }[]>;
+}
+
+/** F-04-14 증거 저장소. 묶음·관리 연속성·내보내기·외부 게시물을 같은 트랜잭션 규칙으로 쓴다. */
+export interface FraudEvidenceStore {
+  readonly auditsWrites: boolean;
+  putBundle(b: EvidenceBundleRecord, c: Omit<CustodyRecord, 'seq' | 'prevHash' | 'rowHash'>, o?: { idem?: IdempotentWrite; result?: unknown }): Promise<{ replayed: boolean; result?: unknown }>;
+  getBundle(bundleId: string): Promise<EvidenceBundleRecord | null>;
+  listBundles(q: { eventId: string; cursor?: string; limit: number }): Promise<{ items: EvidenceBundleRecord[]; nextCursor: string | null }>;
+  /** 사건 상세 evidenceBundleIds를 만든 순서로 준다(IR-07). 없으면 listBundles를 페이지로 읽어 만든 순서로 정렬한다. */
+  listBundleIdsForCase?(eventId: string, caseId: string): Promise<readonly string[]>;
+  updateBundle(b: EvidenceBundleRecord, expectedStatus?: readonly EvidenceBundleStatus[]): Promise<boolean>;
+  /** 묶음 갱신과 관리 연속성 행 추가를 한 트랜잭션으로 쓴다(IR-06). */
+  updateBundleWithCustody?(b: EvidenceBundleRecord, c: Omit<CustodyRecord, 'seq' | 'prevHash' | 'rowHash'>, expectedStatus?: readonly EvidenceBundleStatus[], o?: { idem?: IdempotentWrite; result?: unknown }): Promise<boolean>;
+  appendCustody(bundleId: string, c: Omit<CustodyRecord, 'seq' | 'prevHash' | 'rowHash'>): Promise<CustodyRecord>;
+  listCustody(bundleId: string): Promise<CustodyRecord[]>;
+  listDueForBuild(nowMs: number, limit: number): Promise<EvidenceBundleRecord[]>;
+  listDueForDispose(nowMs: number, limit: number): Promise<EvidenceBundleRecord[]>;
+  putExport(e: EvidenceExportRecord, custody: Omit<CustodyRecord, 'seq' | 'prevHash' | 'rowHash'>, o?: { idem?: IdempotentWrite; result?: unknown }): Promise<void>;
+  exportCountSince(actorId: string, sinceMs: number): Promise<number>;
+  listClosedCases(eventId: string): Promise<FraudCaseRecord[]>;
+  putPost(p: ExternalPostRecord, o?: { idem?: IdempotentWrite; result?: unknown }): Promise<{ replayed: boolean; result?: unknown }>;
+  getPost(postId: string): Promise<ExternalPostRecord | null>;
+  listPosts(q: { eventId: string; cursor?: string; limit: number }): Promise<{ items: ExternalPostRecord[]; nextCursor: string | null }>;
+  updatePost(p: ExternalPostRecord): Promise<boolean>;
+  listPendingScans(limit: number): Promise<ExternalPostRecord[]>;
+  listUnusedPostsForDisposal(beforeMs: number, limit: number): Promise<ExternalPostRecord[]>;
+  findByIdempotent(idem: IdempotentWrite): Promise<IdempotentLookup>;
+  /** 있으면 하루 검증이 프로세스 밖의 묶음까지 본다. 메모리 시험 저장소에는 없다. */
+  listAllBundles?(limit: number): Promise<EvidenceBundleRecord[]>;
+}
+

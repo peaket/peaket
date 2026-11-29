@@ -2,6 +2,7 @@
 
 /** 이름 붙은 오류(RFC 9457 type의 마지막 경로, openapi x-peaket-problem-types, docs/api/guidelines.md §2) */
 export type ProblemType =
+  | 'action-target-invalid'
   | 'admin-account-locked'
   | 'admin-account-state-conflict'
   | 'admin-account-unavailable'
@@ -20,7 +21,13 @@ export type ProblemType =
   | 'already-verified'
   | 'already-waiting'
   | 'anchor-unavailable'
+  | 'appeal-due-not-passed'
+  | 'appeal-pending'
+  | 'appeal-target-invalid'
+  | 'approval-already-open'
   | 'approval-conflict'
+  | 'approval-kind-not-supported'
+  | 'approval-not-pending'
   | 'approval-reason-required'
   | 'approval-role-required'
   | 'approval-scope-invalid'
@@ -77,6 +84,9 @@ export type ProblemType =
   | 'contract-terms-changed'
   | 'contract-terms-missing'
   | 'current-password-invalid'
+  | 'data-request-event-mismatch'
+  | 'data-request-not-approved'
+  | 'data-request-not-found'
   | 'data-request-required'
   | 'deadline-exceeded'
   | 'dependency-unavailable'
@@ -104,8 +114,19 @@ export type ProblemType =
   | 'event-settlement-source-unavailable'
   | 'event-status-conflict'
   | 'event-suspended'
+  | 'evidence-disposed'
+  | 'evidence-integrity-mismatch'
+  | 'evidence-not-sealed'
   | 'export-format-unavailable'
+  | 'export-rate-limited'
+  | 'external-post-capture-pixel-too-large'
+  | 'external-post-capture-too-large'
+  | 'external-post-capture-type-invalid'
+  | 'external-post-scan-pending'
+  | 'external-post-source-invalid'
+  | 'external-post-view-unavailable'
   | 'first-partner-account-must-be-admin'
+  | 'fraud-action-requires-case-request'
   | 'fraud-approver-ineligible'
   | 'fraud-case-exists'
   | 'fraud-case-state'
@@ -123,8 +144,10 @@ export type ProblemType =
   | 'guarantee-not-open'
   | 'hold-already-extended'
   | 'hold-already-ordered'
+  | 'hold-end-pending'
   | 'hold-in-payment'
   | 'hold-not-found'
+  | 'hold-reason-invalid'
   | 'human-check-required'
   | 'human-check-unavailable'
   | 'idempotency-key-invalid'
@@ -151,6 +174,7 @@ export type ProblemType =
   | 'invalid-receivable-action'
   | 'invalid-receivable-amount'
   | 'invalid-seat'
+  | 'invalid-time'
   | 'investigation-source-expired'
   | 'investigator-required'
   | 'invitation-invalid'
@@ -192,6 +216,7 @@ export type ProblemType =
   | 'not-running'
   | 'not-verifying'
   | 'notify-sender-unavailable'
+  | 'objection-decision-invalid'
   | 'onsale-window-unavailable'
   | 'open-interval-conflict'
   | 'open-maintenance-window'
@@ -423,6 +448,7 @@ export const PROBLEM_TYPE_BASE = "https://peaket.example/problems/";
 
 /** 이름마다 상태 코드와 제목(제목은 화면에 보이지 않는다. 화면은 문구 키로 고른다, docs/frontend.md §5.12) */
 export const PROBLEM_TYPES = {
+  'action-target-invalid': { status: 422, title: "조치 대상 계정·표가 올바르지 않습니다" },
   'admin-account-locked': { status: 423, title: "계정이 잠겼습니다" },
   'admin-account-state-conflict': { status: 409, title: "지금 계정 상태에서는 할 수 없습니다" },
   'admin-account-unavailable': { status: 503, title: "관리 계정 서비스에 닿지 못했습니다" },
@@ -441,7 +467,13 @@ export const PROBLEM_TYPES = {
   'already-verified': { status: 409, title: "이미 본인확인을 마친 계정입니다" },
   'already-waiting': { status: 409, title: "이미 다른 곳에서 대기 중입니다" },
   'anchor-unavailable': { status: 503, title: "외부 앵커를 지금 쓸 수 없습니다" },
+  'appeal-due-not-passed': { status: 409, title: "소명 기한이 지나지 않았습니다" },
+  'appeal-pending': { status: 409, title: "판단 전 소명이 있습니다" },
+  'appeal-target-invalid': { status: 422, title: "소명 대상 계정이 올바르지 않습니다" },
+  'approval-already-open': { status: 409, title: "열린 조치 승인 업무가 있습니다" },
   'approval-conflict': { status: 409, title: "다른 사람이 먼저 처리했습니다" },
+  'approval-kind-not-supported': { status: 422, title: "이 경로로 만들 수 없는 승인 종류입니다" },
+  'approval-not-pending': { status: 409, title: "승인 대기 중인 업무가 아닙니다" },
   'approval-reason-required': { status: 422, title: "승인 사유를 적어 주세요" },
   'approval-role-required': { status: 403, title: "commander만 승인할 수 있습니다" },
   'approval-scope-invalid': { status: 422, title: "요청 범위 밖의 대상입니다" },
@@ -498,6 +530,9 @@ export const PROBLEM_TYPES = {
   'contract-terms-changed': { status: 409, title: "그 사이 지금 계약이 바뀌었습니다" },
   'contract-terms-missing': { status: 409, title: "지금 계약 조건이 없습니다" },
   'current-password-invalid': { status: 422, title: "지금 비밀번호가 맞지 않습니다" },
+  'data-request-event-mismatch': { status: 409, title: "기관 요청의 회차가 다릅니다" },
+  'data-request-not-approved': { status: 409, title: "승인된 기관 요청이 아닙니다" },
+  'data-request-not-found': { status: 404, title: "없는 기관 요청입니다" },
   'data-request-required': { status: 422, title: "접수된 기관 요청이 필요합니다" },
   'deadline-exceeded': { status: 504, title: "남은 처리 시간이 모자라 요청을 끝내지 못했습니다" },
   'dependency-unavailable': { status: 503, title: "의존 서비스를 잠시 쓸 수 없습니다" },
@@ -525,8 +560,19 @@ export const PROBLEM_TYPES = {
   'event-settlement-source-unavailable': { status: 503, title: "회차 정산 원천을 읽을 수 없습니다" },
   'event-status-conflict': { status: 409, title: "회차 상태와 맞지 않습니다" },
   'event-suspended': { status: 410, title: "판매가 중지된 공연입니다" },
+  'evidence-disposed': { status: 410, title: "파기된 증거 묶음입니다" },
+  'evidence-integrity-mismatch': { status: 409, title: "증거 묶음의 해시가 맞지 않습니다" },
+  'evidence-not-sealed': { status: 409, title: "아직 봉인하지 않은 증거 묶음입니다" },
   'export-format-unavailable': { status: 503, title: "이 파일 형식은 아직 만들 수 없습니다" },
+  'export-rate-limited': { status: 429, title: "증거 내보내기 하루 한도를 넘었습니다" },
+  'external-post-capture-pixel-too-large': { status: 422, title: "화면 캡처의 화소가 너무 많습니다" },
+  'external-post-capture-too-large': { status: 413, title: "화면 캡처는 10MB까지 올릴 수 있습니다" },
+  'external-post-capture-type-invalid': { status: 415, title: "PNG, JPEG, PDF 캡처만 올릴 수 있습니다" },
+  'external-post-scan-pending': { status: 409, title: "악성 코드 검사가 아직 끝나지 않았습니다" },
+  'external-post-source-invalid': { status: 422, title: "신고 출처가 올바르지 않습니다" },
+  'external-post-view-unavailable': { status: 409, title: "보기용 사본을 만들 수 없는 게시물입니다" },
   'first-partner-account-must-be-admin': { status: 422, title: "파트너사의 첫 계정은 관리자여야 합니다" },
+  'fraud-action-requires-case-request': { status: 422, title: "FRAUD_ACTION은 사건 조치 요청 경로로만 만듭니다" },
   'fraud-approver-ineligible': { status: 403, title: "이 사건을 승인할 수 없는 계정입니다" },
   'fraud-case-exists': { status: 409, title: "이 묶음으로 만든 사건이 이미 있습니다" },
   'fraud-case-state': { status: 409, title: "지금 사건 상태에서는 할 수 없습니다" },
@@ -544,8 +590,10 @@ export const PROBLEM_TYPES = {
   'guarantee-not-open': { status: 409, title: "열린 미수금이 아닙니다" },
   'hold-already-extended': { status: 409, title: "이미 연장한 홀드입니다" },
   'hold-already-ordered': { status: 409, title: "이 좌석으로 만든 주문이 이미 있습니다" },
+  'hold-end-pending': { status: 409, title: "보존 끝 확인을 기다리는 요청이 있습니다" },
   'hold-in-payment': { status: 409, title: "결제가 진행 중인 홀드입니다" },
   'hold-not-found': { status: 404, title: "홀드를 찾을 수 없습니다" },
+  'hold-reason-invalid': { status: 422, title: "지금 보존 이유에서는 보존 끝을 요청할 수 없습니다" },
   'human-check-required': { status: 428, title: "사람 확인을 마친 뒤 다시 시도해 주세요" },
   'human-check-unavailable': { status: 503, title: "잠시 뒤 다시 시도해 주세요" },
   'idempotency-key-invalid': { status: 400, title: "멱등 키(Idempotency-Key)가 없거나 형식이 맞지 않습니다" },
@@ -572,6 +620,7 @@ export const PROBLEM_TYPES = {
   'invalid-receivable-action': { status: 422, title: "미수금 전이 요청이 올바르지 않습니다" },
   'invalid-receivable-amount': { status: 422, title: "회수 금액이 올바르지 않습니다" },
   'invalid-seat': { status: 422, title: "고를 수 없는 좌석이 있습니다" },
+  'invalid-time': { status: 400, title: "시각이 올바르지 않습니다" },
   'investigation-source-expired': { status: 410, title: "조사 원천 보존 기간이 끝났습니다" },
   'investigator-required': { status: 403, title: "부정 거래 조사관만 할 수 있습니다" },
   'invitation-invalid': { status: 410, title: "초대가 만료되었습니다" },
@@ -613,6 +662,7 @@ export const PROBLEM_TYPES = {
   'not-running': { status: 409, title: "진행 중인 요청이 아닙니다" },
   'not-verifying': { status: 409, title: "추가 검증 중인 대기표가 아닙니다" },
   'notify-sender-unavailable': { status: 503, title: "알림 발송기를 쓸 수 없습니다" },
+  'objection-decision-invalid': { status: 422, title: "이의 판단이 올바르지 않습니다" },
   'onsale-window-unavailable': { status: 503, title: "온세일 윈도우를 지금 확인할 수 없습니다" },
   'open-interval-conflict': { status: 409, title: "다른 대규모 공연과 오픈 시각이 겹칩니다" },
   'open-maintenance-window': { status: 409, title: "정비 시간에는 오픈할 수 없습니다" },

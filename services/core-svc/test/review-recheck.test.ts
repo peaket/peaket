@@ -484,9 +484,11 @@ async function metricValue(registry: Registry, name: string, labels: Record<stri
   } catch {
     return undefined;
   }
+  // 클라이언트 판에 따라 Counter 이름 뒤에 _total이 한 번 더 붙는다(OpenMetrics 노출은 Registry가 정리한다)
+  const names = name.endsWith('_total') ? [name, `${name}_total`] : [name];
   const line = text
     .split('\n')
-    .find((l) => (l.startsWith(`${name}{`) || l.startsWith(`${name} `)) && Object.entries(labels).every(([k, v]) => l.includes(`${k}="${v}"`)));
+    .find((l) => names.some((n) => l.startsWith(`${n}{`) || l.startsWith(`${n} `)) && Object.entries(labels).every(([k, v]) => l.includes(`${k}="${v}"`)));
   return line === undefined ? undefined : Number(line.slice(line.lastIndexOf(' ') + 1));
 }
 
