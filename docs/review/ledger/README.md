@@ -135,8 +135,8 @@
 
 ## 표 읽기 경고
 
-- docs/features/identity.md:791: I-T51 시나리오 칸의 ①⑥이 판정 칸에 없어 세부로 세지 않는다
-- docs/features/identity.md:813: I-T73 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
+- docs/features/identity.md:792: I-T51 시나리오 칸의 ①⑥이 판정 칸에 없어 세부로 세지 않는다
+- docs/features/identity.md:814: I-T73 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/payment.md:954: P-T73 시나리오 칸의 ⑥이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/payment.md:955: P-T74 시나리오 칸의 ⑦이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/queue-admission.md:716: Q-T64 시나리오 칸의 ⑤이 판정 칸에 없어 세부로 세지 않는다

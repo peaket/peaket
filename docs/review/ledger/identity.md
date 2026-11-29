@@ -150,9 +150,9 @@
 | I-T52 | ③ | 파트너 로그인 경로(추천 적용 2026-10-28, ADR-0119):… | ③에 Auth.js 쿠키(`authjs.*`)가 없다. | 자동 시험 | B | 시험: apps/partner/src/_pages/partner-auth/no-authjs-cookies.test.mjs |
 | I-T52 | ④ | 파트너 로그인 경로(추천 적용 2026-10-28, ADR-0119):… | ④는 앱 서버가 받은 액세스 토큰으로 gw-partner를 불러 그린다 | ID만 | B | 시험: apps/partner/src/_pages/partner-auth/no-authjs-cookies.test.mjs, deploy/gateways/test/admin-auth.test.mjs 외 1곳 |
 | I-T53 | ① | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ①은 활성화되지 않는다. | 자동 시험 | B | 시험: apps/partner/src/_pages/settlement/model/roster-live.test.mjs |
-| I-T53 | ② | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ②는 403 `reauth-required`이고 실행되지 않는다. | 자동 시험 | B | 시험: services/core-svc/test/export.test.ts, services/identity-svc/test/passkey-cases.ts 외 2곳 |
-| I-T53 | ③ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ③은 통과하고 재인증 기록에 `factors` 셋이 남는다. | 자동 시험 | B | 시험: services/identity-svc/test/admin-passkey-http.test.ts, services/identity-svc/test/passkey-cases.ts 외 2곳 |
-| I-T53 | ④ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ④는 RP ID가 맞지 않아 거부된다 | 자동 시험 | B | 시험: services/identity-svc/test/admin-passkey-http.test.ts, services/identity-svc/test/passkey-cases.ts |
+| I-T53 | ② | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ②는 403 `reauth-required`이고 실행되지 않는다. | 자동 시험 | B | 시험: services/core-svc/test/export.test.ts, services/identity-svc/test/partner-account-security-http.test.ts 외 3곳 |
+| I-T53 | ③ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ③은 통과하고 재인증 기록에 `factors` 셋이 남는다. | 자동 시험 | B | 시험: apps/partner/src/_pages/partner-settings/model/account-live.test.mjs… |
+| I-T53 | ④ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ④는 RP ID가 맞지 않아 거부된다. 2026-11-27 F-07-13은 같은 재인증 차례(그 세션·jti 한 번·패스키가 있으면 passkey 요소)를… | 자동 시험 | B | 시험: services/identity-svc/test/admin-passkey-http.test.ts, services/identity-svc/test/passkey-cases.ts |
 | I-T53 | ⑤ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ⑤는 403 `reauth-required`이고 실행되지 않는다. | 자동 시험 | B | 시험: apps/partner/src/_pages/settlement/model/roster-live.test.mjs, services/ops-svc/test/admin-command-reauth.test.ts 외… |
 | I-T54 | ① | 제공자별 재인증 강도(추천 적용 2026-10-28, 기술 검토… | ①은 '확인됨' 재인증 토큰이다. | 자동 시험 | B | 시험: apps/web/src/features/social-login/server/login-routes.test.mjs, apps/web/src/features/social-login/server/reauth-st… |
 | I-T54 | ② | 제공자별 재인증 강도(추천 적용 2026-10-28, 기술 검토… | ②는 거부되고 '제공자 계정에서 로그아웃한 뒤 다시 시도'를 안내한다. | 자동 시험 | B | 시험: apps/web/src/features/login-methods/flow.test.mjs, apps/web/src/features/social-login/server/login-routes.test.mjs… |
@@ -371,14 +371,14 @@
 | v5.0.0-6.2.10 | — | L2 | 주기적인 비밀번호 변경을 사용자에게 불필요하게 강제하지 않는다. | 빈칸 | B | 영역: services/identity-svc |
 | v5.0.0-6.2.11 | — | L2 | 문서화된 서비스 맥락 단어 목록으로 추측하기 쉬운 비밀번호가 만들어지지 않게 한다. | 자동 시험 | B | 시험: services/identity-svc/test/admin-password.test.ts |
 | v5.0.0-6.2.12 | — | L2 | 가입 및 변경 시 기 유출된 비밀번호 데이터베이스와 실시간 대조 검증한다. | 자동 시험 | B | 시험: services/identity-svc/test/admin-login.test.ts, services/identity-svc/test/admin-password-change.test.ts |
-| v5.0.0-6.3.1 | — | L1 | 명세서에 정의된 크리덴셜 스터핑 및 무차별 대입 방어 통제를 시스템에 구현한다. | 자동 시험 | B | 시험: services/identity-svc/test-int/admin-login.int.test.ts, services/identity-svc/test/admin-login-http.test.ts 외 3곳 |
+| v5.0.0-6.3.1 | — | L1 | 명세서에 정의된 크리덴셜 스터핑 및 무차별 대입 방어 통제를 시스템에 구현한다. | 자동 시험 | B | 시험: services/identity-svc/test-int/admin-login.int.test.ts, services/identity-svc/test/admin-invitation-acceptance-http… |
 | v5.0.0-6.3.2 | — | L1 | 기본 계정(root, admin 등)이 없거나 비활성화되어 있다. | 빈칸 | B | 영역: apps/console-host, apps/partner, apps/web, services/identity-svc |
-| v5.0.0-6.3.3 | — | L2 | 애플리케이션 접근에는 다중 요소 인증이나 단일 요소 인증의 조합을 요구하고(L3는 피싱에 강하고 사용자 동작을 요구하는 하드웨어 요소 포함), 이를 완화하려면… | 자동 시험 | B | 시험: services/identity-svc/test/admin-passkey-http.test.ts, services/identity-svc/test/admin-totp.test.ts 외 1곳 |
+| v5.0.0-6.3.3 | — | L2 | 애플리케이션 접근에는 다중 요소 인증이나 단일 요소 인증의 조합을 요구하고(L3는 피싱에 강하고 사용자 동작을 요구하는 하드웨어 요소 포함), 이를 완화하려면… | 자동 시험 | B | 시험: services/identity-svc/test/admin-invitation-acceptance-http.test.ts, services/identity-svc/test/admin-passkey-http.t… |
 | v5.0.0-6.3.4 | — | L2 | 인증 경로가 여럿이면 문서에 없는 경로가 없게 하고, 모든 경로에 같은 보안 통제와 인증 강도를 일관되게 적용한다. | ID만 | B | 다른 곳 시험: services/ticket-svc/test/scanner-gate-http.test.ts (영역: apps/web, services/identity-svc) |
 | v5.0.0-6.4.1 | — | L1 | 시스템이 자동 발급하는 초기 비밀번호 및 활성화 코드는 CSPRNG 난수와 짧은 만료 기한을 적용한다. | 빈칸 | B | 영역: services/identity-svc |
 | v5.0.0-6.4.2 | — | L1 | 비밀번호 힌트 기능이나 비밀 질문 복구 방식을 일절 사용하지 않는다. | 빈칸 | B | 영역: services/identity-svc |
 | v5.0.0-6.4.3 | — | L2 | 비밀번호 재설정 절차가 기존 다중 요소 인증(MFA) 검증 단계를 우회하지 않도록 보장한다. | 빈칸 | B | 영역: services/identity-svc |
-| v5.0.0-6.4.4 | — | L2 | 다중 인증 수단을 분실한 경우 최초 등록 단계와 동등한 수준으로 신원을 재검증한다. | 자동 시험 | B | 시험: services/identity-svc/test/passkey-cases.ts |
+| v5.0.0-6.4.4 | — | L2 | 다중 인증 수단을 분실한 경우 최초 등록 단계와 동등한 수준으로 신원을 재검증한다. | 자동 시험 | B | 시험: services/identity-svc/test/partner-account-security-http.test.ts, services/identity-svc/test/passkey-cases.ts |
 | v5.0.0-6.5.1 | — | L2 | 조회용 비밀값, 대역 외 인증 요청·코드, TOTP는 한 번만 성공적으로 쓸 수 있다. | 자동 시험 | B | 시험: services/identity-svc/test-int/admin-unlock.int.test.ts, services/identity-svc/test/admin-totp.test.ts 외 1곳 |
 | v5.0.0-6.5.2 | — | L2 | 엔트로피가 112비트 미만인 조회용 비밀값은 백엔드에 저장할 때 32비트 난수 솔트를 넣은 승인된 비밀번호 저장용 해시로 저장하고, 112비트 이상이면 일반… | 빈칸 | B | 영역: services/identity-svc |
 | v5.0.0-6.5.3 | — | L2 | 조회용 비밀값, 대역 외 인증 코드, TOTP 시드는 CSPRNG로 만든다. | 빈칸 | B | 영역: apps/console-host, apps/partner, apps/web, services/identity-svc |
@@ -407,8 +407,8 @@
 | v5.0.0-7.4.3 | — | L2 | 인증 요소를 바꾸거나 지운 뒤 다른 세션을 모두 끝낼 수 있게 한다. | 자동 시험 | B | 시험: services/identity-svc/test-int/device-sessions.int.test.ts, services/identity-svc/test-int/link-proposal.int.test.ts… |
 | v5.0.0-7.4.4 | — | L2 | 로그인이 필요한 모든 화면에서 로그아웃 기능이 잘 보이고 쉽게 닿게 한다. | ID만 | B | 다른 곳 시험: apps/scanner/test/uploader.test.ts, tools/web-checks/scanner-scan/scan.spec.mjs (영역: apps/console-host… |
 | v5.0.0-7.4.5 | — | L2 | 관리자가 사용자별·전체 활성 세션을 끝낼 수 있다. | 자동 시험 | B | 시험: services/identity-svc/test-int/admin-session-termination.int.test.ts… |
-| v5.0.0-7.5.1 | — | L2 | 인증에 영향을 주는 민감 계정 정보를 바꾸기 전에 전체 재인증을 요구한다. | 자동 시험 | B | 시험: services/identity-svc/test/passkey-cases.ts |
-| v5.0.0-7.5.2 | — | L2 | 사용자가 지금 활성인 세션을 보고, 인증 요소 하나 이상으로 다시 인증한 뒤 일부나 전부를 끝낼 수 있게 한다. | 자동 시험 | B | 시험: apps/web/src/_pages/settings/model/state.test.mjs, apps/web/src/features/device-sessions/flow.test.mjs 외 5곳 |
+| v5.0.0-7.5.1 | — | L2 | 인증에 영향을 주는 민감 계정 정보를 바꾸기 전에 전체 재인증을 요구한다. | 자동 시험 | B | 시험: apps/partner/src/_pages/partner-settings/model/account-live.test.mjs… |
+| v5.0.0-7.5.2 | — | L2 | 사용자가 지금 활성인 세션을 보고, 인증 요소 하나 이상으로 다시 인증한 뒤 일부나 전부를 끝낼 수 있게 한다. | 자동 시험 | B | 시험: apps/web/src/_pages/settings/model/state.test.mjs, apps/web/src/features/device-sessions/flow.test.mjs 외 6곳 |
 | v5.0.0-7.6.1 | — | L2 | 신뢰 당사자와 IdP 사이의 세션 수명·종료가 문서대로 동작하고, IdP 인증 간격이 최대 시간에 이를 때처럼 필요하면 재인증을 요구한다. | 빈칸 | B | 영역: apps/web |
 | v5.0.0-7.6.2 | — | L2 | 사용자 동의나 명시적 동작 없이 세션을 만들지 않는다. | 자동 시험 | B | 시험: apps/web/src/features/staff-approval/flow.test.mjs |
 | v5.0.0-8.1.1 | — | L1 | 인가 문서에 호출자 권한과 자원 속성에 따라 기능 수준·데이터 수준 접근을 제한하는 규칙을 정한다. | 자동 시험 | B | 시험: apps/console-host/src/pages/notices/model/notice-actions.test.mjs, apps/console-host/src/pages/notices/model/notices… |
