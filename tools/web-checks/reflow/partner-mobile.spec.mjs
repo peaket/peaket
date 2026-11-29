@@ -12,6 +12,69 @@ import { BASE, openReflowPage } from './open.mjs';
 const PARTNER_API = 'https://partner-api.peaket.example';
 const PARTNER_ORIGIN = new URL(BASE.partner).origin;
 const POLICY_PRODUCTION = '0190f3a1-7c2e-7a00-8000-000000000301';
+const LIVE_PRODUCTION = '0190f3a1-7c2e-7a00-8000-000000000401';
+
+const LIVE_EVENT = {
+  eventId: '0190f3a1-7c2e-7a00-8000-000000000402',
+  version: 1,
+  pending: false,
+  openAt: '2026-10-14T11:00:00.000Z',
+  lobbyMinutes: 10,
+  entryOpensAt: '2026-10-25T07:30:00.000Z',
+  startsAt: '2026-10-25T09:00:00.000Z',
+  endsAt: '2026-10-25T11:00:00.000Z',
+  reentryAllowed: false,
+  lobbyShuffle: true,
+  openBatch: true,
+  seatAssignment: 'PICK',
+  perPersonLimit: 4,
+  status: 'SCHEDULED',
+  saleStatus: 'ON_SALE',
+  soldPercent: 50,
+  entryClosedAt: null,
+};
+
+const liveDetail = (events) => ({
+  productionId: LIVE_PRODUCTION,
+  version: 1,
+  title: 'LUMEN 라이브 공연',
+  genre: '콘서트',
+  ageRating: null,
+  runningMinutes: null,
+  place: null,
+  requestedPlace: null,
+  artists: [],
+  aliases: [],
+  saleReview: 'APPROVED',
+  hasApprovalHistory: true,
+  saleApprovedAt: '2026-10-08T05:00:00.000Z',
+  rejectionReason: null,
+  suspensionReasonCode: null,
+  hasPendingRevision: false,
+  pendingRevisionFields: [],
+  progressStage: 'SALE',
+  images: [],
+  events,
+});
+
+const LIVE_SELLER = {
+  seller: {
+    legalName: '(주)피켓공연',
+    representative: '대표자',
+    address: '서울 어딘가 1',
+    phone: '02-0000-0000',
+    email: 'seller@example.test',
+    businessRegNo: '123-45-67890',
+    mailOrderReportNo: '2026-서울-0001',
+  },
+  verifiedAt: '2026-10-01T00:00:00.000Z',
+  pendingChange: null,
+};
+
+const liveRoutes = (events) => ({
+  [`/v1/partner/productions/${LIVE_PRODUCTION}`]: liveDetail(events),
+  '/v1/partner/seller-profile': LIVE_SELLER,
+});
 
 const POLICY = {
   version: 3,
@@ -73,6 +136,7 @@ const orderRoutes = (stats) => ({ '/v1/partner/merch-order-stats': stats });
 
 const PARTNER = [
   '/events',
+  '/events/0190f3a1-7c2e-7a00-8000-000000000401',
   '/events/new',
   '/events/evt-lumen-2026',
   '/events/evt-lumen-2026/edit',
@@ -215,3 +279,37 @@ test.describe('FE-T31 파트너 640: 태블릿 768 경계', () => {
     await expect(page.getByText('규칙 편집과 시뮬레이션은 태블릿이나 데스크톱에서 합니다')).toBeHidden();
   });
 });
+
+// F-07-12(HOT-260, TR-13): SCR-063 라이브 개요의 성공·0건·오류 상태를 partner-api 대역으로 연다.
+// 브라우저 실행은 웨이브 끝으로 미루더라도 경로·대역·상태를 목록에 남긴다. 이 블록은 UTF-8로 저장한다.
+for (const size of SIZES) {
+  test.describe(`FE-T31 파트너 라이브 개요${size.token}${size.name}`, () => {
+    test.use({ viewport: { width: size.width, height: size.height } });
+
+    test('라이브 개요 성공: 회차 표/카드가 보이고 가로 스크롤이 없다', async ({ page }) => {
+      await stubPartnerApi(page, liveRoutes([LIVE_EVENT]));
+      await openReflowPage(page, { app: 'partner', path: `/events/${LIVE_PRODUCTION}` });
+      await expect(page.getByRole('heading', { name: 'LUMEN 라이브 공연' })).toBeVisible();
+      await expect(page.getByText('10/25(일) 18:00 KST')).toBeVisible();
+      const m = await overflow(page);
+      expect(m.scrollWidth).toBeLessThanOrEqual(m.clientWidth + 1);
+    });
+
+    test('라이브 개요 0건: 빈 회차 안내가 보인다', async ({ page }) => {
+      await stubPartnerApi(page, liveRoutes([]));
+      await openReflowPage(page, { app: 'partner', path: `/events/${LIVE_PRODUCTION}` });
+      await expect(page.getByText('등록된 회차가 없습니다')).toBeVisible();
+      const m = await overflow(page);
+      expect(m.scrollWidth).toBeLessThanOrEqual(m.clientWidth + 1);
+    });
+
+    test('라이브 개요 오류: 오류 카드와 다시 시도가 보인다', async ({ page }) => {
+      await stubPartnerApi(page, {});
+      await openReflowPage(page, { app: 'partner', path: `/events/${LIVE_PRODUCTION}` });
+      await expect(page.getByText('공연 개요를 불러오지 못했습니다')).toBeVisible();
+      await expect(page.getByText('다시 시도')).toBeVisible();
+      const m = await overflow(page);
+      expect(m.scrollWidth).toBeLessThanOrEqual(m.clientWidth + 1);
+    });
+  });
+}

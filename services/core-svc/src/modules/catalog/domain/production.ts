@@ -45,6 +45,8 @@ export function accessibleSeatingOf(value: unknown): AccessibleSeatingRecord | n
     onlineWheelchairSeats: numberOrNull(v.onlineWheelchairSeats),
   };
 }
+/** 판매 중지 사유 코드(openapi PartnerProductionSummary.suspensionReasonCode, ADR-0123 결정 2) */
+export type SuspensionReasonCode = 'SELLER_IDENTITY' | 'LEGAL_REQUEST' | 'FRAUD_SUSPECTED' | 'OTHER';
 
 export interface Production {
   id: string;
@@ -70,6 +72,10 @@ export interface Production {
   accessibleSeatingCheck?: boolean;
   /** 파트너 확인과 서버가 좌석맵으로 다시 센 값(LCH-090). 좌석맵 없이 확인만 했으면 수가 비어 있다 */
   accessibleSeating?: AccessibleSeatingRecord;
+  /** 공연 판(0054, 마지막 승인 내용의 판). 없으면 1로 읽는다(F-07-12) */
+  version?: number;
+  /** 판매 중지 사유 코드(SUSPENDED일 때만). 원문 사유는 싣지 않는다(ADR-0123) */
+  suspensionReasonCode?: SuspensionReasonCode | null;
 }
 
 /** 회차 상태(docs/data.md event.status) */
