@@ -639,7 +639,7 @@ architecture §6.4의 원칙('앱 × 상태 종류'마다 도구 하나)을 그�
 | Cache Storage(월렛 서비스 워커) | `wallet-shell-{판}` | 월렛 셸 HTML·JS·CSS·글꼴 | 다음 판까지 | 새 판 활성화, 킬 스위치, 입장 키 지우기 선택 | 개인정보는 없다 |
 | Dexie `peaket-scanner`(스캐너 출처) | §3.8 | 회차 목록·키·폐기 목록·입장 상태 | §3.8 | §3.8 | P2(현장 검표 기록) |
 | Dexie `peaket-scanner-queue`(스캐너 출처) | §3.8 | 스캔 큐(`scanQueue`. 쓰기 내구성 strict로 여는 따로 둔 DB, 2026-11-02 정합 점검) | §3.8 | §3.8 | P2(현장 검표 기록) |
-| sessionStorage | `peaket.wallet.reauth` | 월렛 재발급·입장 시작 뒤 첫 등록의 재인증으로 떠날 때의 할 일. 값은 JSON `{v, ticketId, reason, at}`이고 `v`는 값 꼴의 판(지금 `1`, 다른 판이면 믿지 않고 지운다), `reason`은 보낼 등록 이유, `at`은 떠난 시각(밀리초)이다. 토큰·공개키는 넣지 않는다(추천 적용 2026-11-23, ADR-0363 결정 3, `v`는 F-05-1 시험 결과 5) | 탭(남긴 지 10분 [가정] 안일 때만 믿는다) | 돌아와 한 번 읽은 뒤, 로그아웃 | 등급 밖 |
+| sessionStorage | `peaket.wallet.reauth` | 월렛 재발급·입장 시작 뒤 첫 등록의 재인증으로 떠날 때의 할 일. 값은 JSON `{v, ticketId, reason, boothRequestId, at}`이고 `v`는 값 꼴의 판(지금 `1`, 다른 판이면 믿지 않고 지운다), `reason`은 보낼 등록 이유(REISSUE·ISSUE·BOOTH), `boothRequestId`는 BOOTH일 때 돌아와 다시 시도할 부스 요청 ID, `at`은 떠난 시각(밀리초)이다. 토큰·공개키·부스 코드는 넣지 않는다(추천 적용 2026-11-23, ADR-0363 결정 3, `v`는 F-05-1 시험 결과 5, `boothRequestId`는 F-05-12 IR-01) | 탭(남긴 지 10분 [가정] 안일 때만 믿는다) | 돌아와 한 번 읽은 뒤, 로그아웃 | 등급 밖 |
 | localStorage(관제 출처) | `peaket.console.ui` | 접은 위젯, 표 열 너비, 한 글자 단축키 켬(처음은 끔, 값이 없으면 끔으로 본다, docs/design/d3 §0), 화면 테마(자동·다크·라이트, 값이 없으면 자동, docs/design/d1 §4) | 사용자가 지울 때까지 | 로그아웃 정리 루틴(§5.14.4 2번. 관제 로그아웃 응답은 교차 출처인 `ops-api`에서 와서 `Clear-Site-Data`로는 이 출처를 지우지 못한다, 추천 적용 2026-10-28, 기술 검토 중간-067) | 등급 밖 |
 | IndexedDB `peaket-forensics`(포렌식 데모 출처) | `scenarios/{시드}` | 합성 시나리오 사건(개인정보는 없다) | 사용자가 지울 때까지 | [캐시 지우기], 사이트 데이터 삭제 | 개인정보는 없다(ADR-0080) |
 
@@ -735,6 +735,7 @@ architecture §6.4의 원칙('앱 × 상태 종류'마다 도구 하나)을 그�
 | 웹 푸시 다시 묶기(로그인 뒤) | 로그인이 끝나 앱 셸이 다시 그려질 때, `Notification.permission`이 허용이고 웹 푸시 워커 등록(`getRegistration('/push/')`)의 `getSubscription()`이 구독을 주면 `POST /v1/push-subscriptions`로 지금 계정에 묶는다. `peaket-push`의 `pending`이 있으면 그 구독을 먼저 등록하고 지운다 | 권한을 새로 묻지 않으므로 사용자 조작이 필요 없다. 실패하면 다음 화면 열림에 한 번 더 한다. 그래서 한 기기를 여러 사람이 쓰면 마지막에 로그인한 사람의 알림만 간다 |
 | 웹 푸시 해제(로그아웃 때) | `DELETE /v1/push-subscriptions/{subscriptionKey}`를 로그아웃 요청보다 먼저 | §5.14.4 2번 |
 
+- **부스 재발급 세부(추천 적용, 2026-11-26, F-05-12)**: [ 부스 재발급 요청 ]은 대조 목적 동의 시트를 먼저 연다. 동의하면 `POST /v1/identity/booth-reverifications`(본문 `{ticketId, consent: true}`)로 본인확인을 시작하고, 결과 확정이 `resultToken`(reverificationToken)을 주면 `POST /v1/tickets/{ticketId}/booth-requests`로 부스 코드(8자, 10분)를 받는다. 코드를 보이는 동안 앱은 10초 [가정]마다, 그리고 `online` 사건에 `reason: BOOTH`·`boothRequestId`로 기기 키 등록을 시도한다. 403 `booth-not-authorized`는 '아직 책임자가 찍지 않음'이라 화면을 바꾸지 않고, 201이면 QR을 보인다. 코드 만료 시각이 지나면 시도를 멈추고 "부스 코드가 만료되었습니다. 다시 요청해 주세요"를 보인다. 429는 '부스 요청 한도', 409 `booth-mismatch`는 '부스 대조 불일치', 409 `booth-before-entry`는 '입장 시작 전에는 온라인으로 다시 받으세요'다. 토큰·코드 원문은 저장소·로그에 남기지 않는다.
 - **입장용 휴대폰 등록 세부(추천 적용 2026-11-21, BUILD_ORDER GAT-010, ADR-0336)**: 판정 시험은 docs/features/offline-gate.md O-T44다.
   - 언제 부르나: 팬 API 주소(`ORIGINS.api`, §2.1)가 있으면 늘 등록한다. 따로 켜고 끄는 빌드 값(전에 쓰던 `NEXT_PUBLIC_WALLET_DEVICE_KEY_REGISTRATION`)은 두지 않는다. 운영 이미지는 한 번 빌드해 여러 환경에 올리므로 빌드 값으로 기능을 켜고 끄지 않는다(§5.18). 주소가 없는 빌드(로컬 화면 개발)만 서버를 부르지 않고, 이 기기에만 둔 키(`registration: LOCAL`)로 QR을 보인다.
   - 보내기: 버튼을 누르면 키를 만들어 `peaket-wallet`에 '확인 전'(`LOCAL`)으로 먼저 저장하고 `reason: ISSUE`로 보낸다. 본문의 공개키 JWK에는 계약이 받는 칸만 싣는다.
