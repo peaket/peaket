@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import type { Database, DbTransaction } from '@peaket/platform';
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import { and, asc, count, eq, getTableColumns, gt, gte, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
-import type { EventStatus, SaleReview } from '../../domain/production.js';
+import { accessibleSeatingOf, type EventStatus, type SaleReview } from '../../domain/production.js';
 import type { PendingEvent } from '../../domain/registration.js';
 import { destroyTime, listEventIds, MEMBER_CHUNK } from '../../domain/sale-eligibility.js';
 import type { EventEditable, ListWrite, MaintenanceList, PendingDrop, SaleEventRow, SaleMaintenanceStore, SaleOwnerView, SaleState, SaleStore, SaleTx, StoredList } from '../../domain/sale-ports.js';
@@ -19,7 +19,7 @@ import { layoutVenueId } from '../../domain/seatmap-layout.js';
 import { SEARCH_READ_MODEL_SYNC, type SearchReadModelSync } from '../../domain/search.js';
 import { PARTNER_DATABASE } from './drizzle-catalog-repository.js';
 import { pendingOf } from './layout-rows.js';
-import { event, eventContractState, priceTier, production, promoter, promoterContract, saleEligibilityDrop, saleEligibilityList, saleEligibilityMember, saleEligibilityUpload, venue } from './schema.js';
+import { artist, event, eventContractState, priceTier, production, productionArtist, promoter, promoterContract, saleEligibilityDrop, saleEligibilityList, saleEligibilityMember, saleEligibilityUpload, venue } from './schema.js';
 import { sellerInfoOf } from '../../domain/promoter-contract.js';
 import { decodeSaleReviewCursor, encodeSaleReviewCursor, type OpsSaleReviewDetail, type OpsSaleReviewPage, type OpsSaleReviewQuery, type PartnerSaleReviewView } from '../../domain/sale-review.js';
 
@@ -85,6 +85,8 @@ const eventRow = (e: typeof event.$inferSelect & { commissionRateBp: number | nu
   entryClosedAt: e.entryClosedAt,
   ...(e.scale !== null ? { scale: e.scale as 'LARGE' | 'MEDIUM' | 'SMALL' } : {}),
   ...(e.commissionRateBp !== null ? { commissionRateBp: e.commissionRateBp } : {}),
+  ...(e.pgPrimary !== null ? { pgPrimary: e.pgPrimary as 'TOSS' | 'PORTONE' } : {}),
+  ...(e.pgFallback !== null ? { pgFallback: e.pgFallback as 'TOSS' | 'PORTONE' } : {}),
 });
 
 /**
@@ -127,6 +129,12 @@ async function readState(tx: Tx, p: ProductionRow, tenantId: string): Promise<Sa
     .from(saleEligibilityList)
     .where(and(eq(saleEligibilityList.productionId, p.id), eq(saleEligibilityList.promoterId, tenantId)))
     .orderBy(asc(saleEligibilityList.key));
+  const artistRows = await tx
+    .select({ artistId: artist.id, name: artist.name, sortOrder: productionArtist.sortOrder })
+    .from(productionArtist)
+    .innerJoin(artist, eq(artist.id, productionArtist.artistId))
+    .where(eq(productionArtist.productionId, p.id))
+    .orderBy(asc(productionArtist.sortOrder), asc(artist.id));
   const rev = revisionOf(p);
   return {
     production: {
@@ -138,6 +146,9 @@ async function readState(tx: Tx, p: ProductionRow, tenantId: string): Promise<Sa
       saleSubmittedAt: p.saleSubmittedAt,
       rejectionReason: p.rejectionReason,
       hasPlace: p.placeId !== null || p.requestedPlace !== null,
+      requestedPlace: (p.requestedPlace as { name: string; address: string } | null | undefined) ?? null,
+      requestedArtists: Array.isArray(p.requestedArtists) ? (p.requestedArtists as { name: string; sortOrder: number }[]) : [],
+      artists: artistRows,
       rules: rulesOf(p.salePolicy),
       pendingRules: Array.isArray(rev.salePolicy) ? rev.salePolicy : undefined,
       salePolicyVersion: p.salePolicyVersion,
@@ -367,7 +378,7 @@ export class DrizzleSaleStore implements SaleStore {
     if (!UUID.test(productionId)) return undefined;
     const r = await this.db.db.execute(sql`
       select p.id, p.title, p.promoter_id, pr.legal_name as promoter_name, p.sale_review, p.sale_approved_at, p.sale_submitted_at, p.rejection_reason,
-             p.sale_policy, p.pending_revision, p.place_id, p.requested_place, p.accessible_seating_check, pl.name as place_name,
+             p.sale_policy, p.pending_revision, p.place_id, p.requested_place, p.requested_artists, p.accessible_seating_check, pl.name as place_name,
              pr.legal_name, pr.representative, pr.address, pr.phone, pr.email, pr.business_reg_no, pr.mail_order_report_no, pr.exemption_basis, pr.verified_at
         from production p
         join promoter pr on pr.id = p.promoter_id
@@ -387,7 +398,8 @@ export class DrizzleSaleStore implements SaleStore {
           pending_revision: unknown;
           place_id: string | null;
           requested_place: { name?: string } | null;
-          accessible_seating_check: boolean | null;
+          requested_artists: { name?: string; sortOrder?: number }[] | null;
+          accessible_seating_check: unknown;
           place_name: string | null;
           legal_name: string;
           representative: string | null;
@@ -402,10 +414,21 @@ export class DrizzleSaleStore implements SaleStore {
       | undefined;
     if (!p) return undefined;
     const ev = await this.db.db.execute(sql`
-      select id, open_at, starts_at, status, scale
+      select id, open_at, starts_at, status, scale, pg_primary, pg_fallback
         from event
        where production_id = ${productionId}::uuid
        order by starts_at asc, id asc`);
+    const linked = await this.db.db
+      .select({ artistId: artist.id, name: artist.name, sortOrder: productionArtist.sortOrder })
+      .from(productionArtist)
+      .innerJoin(artist, eq(artist.id, productionArtist.artistId))
+      .where(eq(productionArtist.productionId, productionId))
+      .orderBy(asc(productionArtist.sortOrder), asc(artist.id));
+    const requested = (p.requested_artists ?? [])
+      .filter((a): a is { name: string; sortOrder?: number } => typeof a.name === 'string')
+      .map((a) => ({ artistId: null, name: a.name, sortOrder: typeof a.sortOrder === 'number' ? a.sortOrder : 0 }))
+      .sort((a, b) => a.sortOrder - b.sortOrder || (a.name < b.name ? -1 : 1))
+      .map(({ artistId, name }) => ({ artistId, name }));
     const pending = (p.pending_revision ?? {}) as { salePolicy?: SalePolicyRule[] };
     return {
       productionId: p.id,
@@ -431,13 +454,17 @@ export class DrizzleSaleStore implements SaleStore {
       placeId: p.place_id,
       placeName: p.place_name ?? (typeof p.requested_place?.name === 'string' ? p.requested_place.name : null),
       requestedPlace: p.place_id === null && p.requested_place !== null,
-      accessibleSeatingCheck: p.accessible_seating_check,
-      events: (ev.rows as { id: string; open_at: Date | string; starts_at: Date | string; status: EventStatus; scale: 'LARGE' | 'MEDIUM' | 'SMALL' | null }[]).map((e) => ({
+      artists: [...linked.map((a) => ({ artistId: a.artistId, name: a.name })), ...requested],
+      accessibleSeatingCheck: accessibleSeatingOf(p.accessible_seating_check)?.confirmed ?? null,
+      accessibleSeating: accessibleSeatingOf(p.accessible_seating_check),
+      events: (ev.rows as { id: string; open_at: Date | string; starts_at: Date | string; status: EventStatus; scale: 'LARGE' | 'MEDIUM' | 'SMALL' | null; pg_primary: 'TOSS' | 'PORTONE' | null; pg_fallback: 'TOSS' | 'PORTONE' | null }[]).map((e) => ({
         eventId: e.id,
         openAt: new Date(e.open_at),
         startsAt: new Date(e.starts_at),
         status: e.status,
         ...(e.scale !== null ? { scale: e.scale } : {}),
+        pgPrimary: e.pg_primary,
+        pgFallback: e.pg_fallback,
         demandForecastPath: `/v1/ops/events/${e.id}/demand-forecast`,
       })),
       suspensionApprovalPending: false,
@@ -536,6 +563,8 @@ export class DrizzleSaleStore implements SaleStore {
                 perPersonLimit: e.perPersonLimit,
                 version: e.version,
                 ...(e.scale !== undefined ? { scale: e.scale } : {}),
+                ...(e.pgPrimary !== undefined ? { pgPrimary: e.pgPrimary } : {}),
+                ...(e.pgFallback !== undefined ? { pgFallback: e.pgFallback } : {}),
               })
               .where(and(eq(event.id, e.eventId), eq(event.productionId, p.id), eq(event.promoterId, tenantId)));
             if (e.commissionRateBp !== undefined) {
@@ -559,11 +588,16 @@ export class DrizzleSaleStore implements SaleStore {
               perPersonLimit: e.perPersonLimit,
               version: e.version,
               ...(e.scale !== undefined ? { scale: e.scale } : {}),
+              ...(e.pgPrimary !== undefined ? { pgPrimary: e.pgPrimary } : {}),
+              ...(e.pgFallback !== undefined ? { pgFallback: e.pgFallback } : {}),
             });
             if (e.commissionRateBp !== undefined) {
               await tx.update(eventContractState).set({ commissionRateBp: e.commissionRateBp }).where(and(eq(eventContractState.id, e.eventId), eq(eventContractState.productionId, p.id), eq(eventContractState.promoterId, tenantId)));
             }
           }
+        }
+        if (input.artistLinks !== undefined && input.artistLinks.length > 0) {
+          await tx.insert(productionArtist).values(input.artistLinks.map((a) => ({ productionId: p.id, artistId: a.artistId, sortOrder: a.sortOrder }))).onConflictDoNothing();
         }
         await tx
           .update(production)
@@ -574,7 +608,9 @@ export class DrizzleSaleStore implements SaleStore {
             rejectionReason: null,
             salePolicy: after.production.rules,
             pendingRevision: null,
-            ...(input.placeId !== undefined ? { placeId: input.placeId, requestedPlace: null } : {}),
+            placeId: input.placeId ?? p.placeId,
+            requestedPlace: null,
+            requestedArtists: null,
             ...(input.accessibleSeatingCheck !== undefined ? { accessibleSeatingCheck: input.accessibleSeatingCheck } : {}),
           })
           .where(mineProduction);
@@ -585,7 +621,7 @@ export class DrizzleSaleStore implements SaleStore {
       reject: async (reason, _now) => {
         await tx.update(production).set({ saleReview: 'REJECTED', rejectionReason: reason }).where(mineProduction);
       },
-      requestReview: async (body, now) => {
+      requestReview: async (body, now, accessible) => {
         // 판매자 정보는 promoter의 마지막 값으로 덮는다. verified_at(운영자 확인 시각)은 바꾸지 않는다(settlement §3)
         await tx
           .update(promoter)
@@ -600,7 +636,7 @@ export class DrizzleSaleStore implements SaleStore {
             exemptionBasis: body.seller.exemptionBasis ?? null,
           })
           .where(eq(promoter.id, tenantId));
-        await tx.update(production).set({ saleReview: 'SUBMITTED', saleSubmittedAt: now, rejectionReason: null, accessibleSeatingCheck: true }).where(mineProduction);
+        await tx.update(production).set({ saleReview: 'SUBMITTED', saleSubmittedAt: now, rejectionReason: null, accessibleSeatingCheck: accessible }).where(mineProduction);
       },
       cancelReview: async () => {
         await tx.update(production).set({ pendingRevision: null, saleReview: 'APPROVED', saleSubmittedAt: null, rejectionReason: null }).where(mineProduction);

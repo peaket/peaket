@@ -295,6 +295,27 @@
       "when": 1795322800000,
       "tag": "0048_wish_list_read",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1795326400000,
+      "tag": "0049_search_card_badges",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1795330000000,
+      "tag": "0050_ops_sale_review_linkage",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1795333600000,
+      "tag": "0051_event_pg_assignment",
+      "breakpoints": true
     }
   ]
 }

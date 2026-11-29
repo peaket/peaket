@@ -62,6 +62,9 @@ export { HttpPurchaseSaleOpen, MemorySaleOpen, SALE_OPEN_TIMEOUT_MS, UnwiredSale
 export { SALE_OPEN, type SaleOpen, type SaleOpenInput, type SaleOpenResult } from './domain/sale-open-port.js';
 export { SALE_CONFIG_METRICS, SaleConfigMetrics, type SaleOpenMetricResult } from './application/sale-config-metrics.js';
 export { OpsSaleReviews, RequestSaleReview } from './application/request-sale-review.js';
+export { OpsCatalog } from './application/ops-catalog.js';
+export { OPS_CATALOG_STORE, type OpsCatalogStore } from './domain/ops-catalog-ports.js';
+export { DrizzleOpsCatalog } from './adapters/db/drizzle-ops-catalog.js';
 export { assemblePayoutRegistration, HttpPayoutRegistration, PAYOUT_REGISTRATION_TIMEOUT_MS, UnavailablePayoutRegistration } from './adapters/http-payout-registration.js';
 export {
   missingPayoutConditions,
@@ -83,6 +86,7 @@ export { CATALOG_REPOSITORY, type CatalogRepository } from './domain/ports.js';
 export { GetDemandForecast } from './application/demand-forecast.js';
 export { ChangeEventScale } from './application/change-event-scale.js';
 export { forecastDemand, medianAndUpper, suggestedScaleOf, DEFAULT_RATIO_MEDIAN, DEFAULT_RATIO_UPPER, MIN_FORECAST_SAMPLE, type DemandForecast as DemandForecastView, type ForecastHistoryRow, type ForecastTrigger, type ShowScale } from './domain/demand-forecast.js';
+export { applyApproval, PG_DEFAULTS, type PgDefaults, type PgName } from './domain/sale-approval.js';
 export { checkScaleChange, SCALE_CHANGE_CLOSE_MS, LARGE_INTERVAL_MS } from './domain/scale-change.js';
 export { EmptyDemandForecastSource } from './adapters/empty-demand-forecast-source.js';
 export { DEMAND_FORECAST_SOURCE, type DemandForecastSource } from './domain/demand-ports.js';
