@@ -202,6 +202,7 @@
 - W12-core-idem R-752 남은 것: RV4 openapi 주문 만들기·부가 상품 404 설명(정본 고침+`gen`), RV7 결제창 결제 식별 칸·통화 대조(또는 '남는 한계'에 적기), OPEN-A 같은 역할 안 계정 묶기, OPEN-B 결제창 값을 저장하지 않는 재생, 정비 연결 역할(BAS-060), ⑧ 소유자를 이름 여섯만 보는 한계(W12-core-rls RV-02와 같은 자리). 이 PC에서 core-svc 단위 전체를 돌리면 CPU 부하 때 5초 시한 초과가 둘(`internal-notify`·`tenant-rate-limit-wiring`) 나고 따로 돌리면 4/4 통과한다(통합의 PRF-168 흔들림과 같은 쪽, 검증 2의 셋째 실행은 779/779 통과). V8·V5 표본 재검사는 Docker 잠금이 갈래 4에 잡혀 검증 2에서 못 했다
 - BAT-177-r2 R-775 RV-03 낮음: `limits.test.mjs` T6 ③·T9 ③이 spec 원문 글 대조라 깨지기 쉽다. 판정 고리를 순수 함수로 빼 시험하는 쪽으로 바꾼다
 - BAT-177-r2 R-775 RV-04 낮음: `report.mjs` `lighthouseTable`이 값이 수가 아니면(NaN) '한도 안'으로 적는다
+- F-02-7 구현 리뷰 IR-11(낮음, 그 밖): 제어 갈래도 `src/runbook-cli.ts`가 대기열 Redis를 먼저 연결해, 대기열 Redis 장애 때 비상 CLI가 명령 파일을 읽지 못한다. RB-35 갈래에서만 Redis를 만들게 나눈다. 또 `command-view.ts`의 `CommandBaseView`가 `runbookCommand`를 omit하지 않아 목록 스키마에 칸이 남고, `viewOf`가 `runbookCommandLine`을 두 번 부르며, `runbook-control.ts`의 `signaturesOf`는 `signature`가 바이트가 아니면 `Buffer.from`에서 던져 16·보안 이벤트 대신 INTERNAL이 될 수 있다(protobuf 경유는 바이트라 지금은 낮음).
 - BAT-177-r2 R-775 RV-05 낮음: ADR-0359의 [가정] 크기를 잰 값 49,720B로, '(gzip)'을 gzip·deflate로 고친다
 - BAT-177-r2 R-775 RV-06 낮음: 구현 I2 커밋 eb0dd4ab6이 기록 몫인 이 파일의 BAT-176 일곱 줄을 '닫음'으로 고쳤다(내용은 맞아 그대로 둔다, 다음부터 기록 커밋에서)
 - BAT-177-r2 R-775 RV-07 낮음: CDN 캐시 열쇠에 `Accept-Encoding`(압축 방식)을 넣는 일을 배포 단계(HOT-450·CDN 설정)에 넘긴다
@@ -271,3 +272,12 @@
 - **구현한 것**: 명령 4 `EdgeCommandExecutor`·`WafBlocks`·`MemoryWafBlocks`(CIDR·ASN 적용, 손으로 풀기, ASN 만료 `superseded`/`still-blocked`), 명령 6 `ENTRY_DEGRADED`(엣지 저장소 `mode:entry`), `STATE_DEGRADED`(queue notice `stateDegraded`), `STATE_MIRROR_FIXED`·`SOLD_OUT_STATIC`(CloudFront 설정 가짜, 두 스위치 독립), `AUTO_ACTION` ENTRY_DEGRADED 계약(asyncapi·ADR-0340 보충·생성물), RB-03·RB-04 런북과 `docs/infra.md` §10 색인.
 - **게이트**: ops 새 시험 28/28, queue 새 시험 2/2, 기존 ops/control-tower 52/52, queue 79/79, `typecheck` 통과, `lint` 종료 0, `contracts gen:check` 통과, api-client 116/116, doc-check 오류 0·경고 15, ledger 2(자동 시험 2, 빈칸 0), release-scope 38/0/67.
 - **미실행·남은 위험**: 실제 AWS WAF·CloudFront·S3·Lambda 호출과 배포, Docker·kind·k6·브라우저는 쓰지 않았다. `STATE_DEGRADED`·`STATE_MIRROR_FIXED`·`SOLD_OUT_STATIC`은 만료가 없어 해제를 잊으면 유지되므로 RB-03·RB-04가 확인·해제를 강제한다. 실제 AWS 설정 검사는 F-09-4 `미실행`이고, `CONTROL_KIND_STATE_DEGRADED=10`은 F-02-7 계약과 합칠 때 맞춘다.
+
+- F-02-7 시험 리뷰 RV027-17(중간): F-02-6 계획이 `docs/api/openapi.yaml` `Command.params`, `packages/contracts`·`packages/api-client` 생성물, ASVS 16.5.2를 건드린다. 두 동결 트랙이 같은 파일·행을 고치므로, F-02-6이 먼저 합쳐질 때 F-02-7이 `Command.params`·16.5.2 문장·생성물을 보존하고 `CommandState.runbookCommand`만 더한 뒤 두 `gen`을 다시 돌리는 차례를 계획 §3에 적었다. 실제 합칠 때 파일·행 충돌을 이 차례로 푼다.
+- F-02-7 시험 리뷰 RV027-19(낮음): `deploy/platform/mesh/test/runbook-control-port.test.mjs`의 C-T28 ⑦ 첫 시험은 `AuthorizationPolicy.from.source.principals`만 견주고 같은 규칙의 `ipBlocks`·`namespaceSelector`를 보지 않는다. R23의 '클러스터 밖 ipBlock·모든 네임스페이스 선택자 없음'을 `rule.from` 전체로 단언하게 보강한다.
+- F-02-7 시험 리뷰 RV027-20(낮음): 장부 정직성. C-T13은 비상 Job·p99·S3 앵커·복구 편입이 `미실행`인데 시험 이름 `C-T13`으로 장부 '자동 시험'이 된다. C-T7 ②의 새 시험은 서버 `viewOf` 필드이고 화면 [다시 시도]는 기존 `apps/console-host/src/pages/commands/model/card-state.test.mjs`가 맡는다. 완료 보고에서 둘을 '전부 완료'로 세지 말고, console-host 시험을 게이트에 넣거나 결과를 함께 적는다.
+
+- F-02-7 구현 리뷰 IR027-11(낮음): `CommandBaseView`가 `runbookCommand`를 omit하지 않아 목록 스키마에 칸이 남고, `viewOf`가 `runbookCommandLine`을 두 번 부른다. 목록에서 빼고 한 번만 계산한다(services/ops-svc/src/modules/commands/inbound/command-view.ts).
+- F-02-7 구현 리뷰 IR027-11(낮음): `signaturesOf`가 `signature`가 바이트가 아니면 `Buffer.from`에서 던져 16·보안 이벤트 대신 INTERNAL이 될 수 있다. protobuf 경유는 바이트라 지금은 낮음이지만, 모양 검사로 16을 유지한다(packages/platform/src/runbook-control.ts).
+
+- F-02-7 구현 리뷰 IR027-12(낮음): `services/admission-ctrl/src/runbook-cli-main.ts`의 `LOCAL_ENVS`에 `demo`가 있어 `PEAKET_KMS_ENDPOINT`와 `--param pg=SIMULATOR`를 demo에서도 허용한다. 계획 6.2는 local·ci만이고 payment-svc의 `SIMULATOR_RELEASE_ENVS`도 local·ci라 demo 묶음은 받는 쪽이 거부하는 닫힌 실패다. KMS endpoint 허용을 local·ci로 좁히거나 정본에 demo를 명시한다.
