@@ -347,3 +347,14 @@
 - F-09-11(RV0911-22, 낮음): `OPS-440 ⑦`이 경보의 `interval`·`summary`·`dashboard_url`을 보지 않는다. `alert-check`가 잡는 종류라 게이트는 막지만 시험만 보면 빠진 경보가 통과한다(deploy/platform/test/f0911-canary.test.mjs:295-308, docs/observability.md:448-450).
 - F-09-11(RV0911-23, 낮음): 그림자 egress가 포트 6379·9090만 보고 목적지(`namespaces`/`podLabels`/`cidrs`)를 보지 않아 넓은 사설 CIDR로 열어도 통과한다(deploy/platform/test/f0911-canary.test.mjs:290-292, docs/infra.md:548).
 - F-09-11(RV0911-24, 낮음): 계획 §검증이 "이번 정지점에는 리뷰·구현 커밋이 없어"라 적지만 이 리뷰 커밋 뒤에는 리뷰 커밋이 있다. "구현·검증 커밋이 없어"로 고친다(docs/review/plans/F-09-11.md:200, ADR-0373 결정 3).
+- F-11-2(2026-11-26 감독 결정 1): `bot_sample_review` DDL·적재기와 `bot-review-assign` 스케줄러의 주인이 없다. OPS-220은 dbt 15사실·11차원으로 끝났고 `data/`에 표가 없다. 첫 온세일 전에 주인을 정하지 않으면 표본 검토가 시작되지 않는다(소유자 결정 목록).
+- F-11-2(2026-11-26 감독 결정 2): BOT-080 잔여 — `services/ops-svc/src/modules/bot-review/domain/bot-review.ts`의 `sampleView`가 `PASSED_SAMPLE`에도 `riskBand`·`behaviorSummaryBand`를 null로 주게 고친다. `reviewKind` 노출은 승인된 한계다.
+- F-11-2(2026-11-26 감독 결정 3): BOT-080 잔여 — `HUMAN_BASELINE`의 `PASSED` 부분에 `PASSED_SAMPLE`에서 판정한 세션이 있으면 그 판정을 재사용하고 `ApplyLabel`을 두 번 부르지 않는다. 배정에서 세션을 빼지 않는다(첫째 묶음 무작위성).
+- F-11-2(2026-11-26 감독 결정 4): BOT-080 잔여 — `record-judgement.ts`의 `evidenceRequired()`를 `PASSED_SAMPLE`에도 걸어 BOT 근거 0개 저장을 막는다. 지금은 `PASSED_SAMPLE` BOT이 근거 0개로도 200이다.
+- F-11-2(2026-11-26 감독 결정 5): `PASSED_SAMPLE`은 구조적으로 첫째 묶음이라 묶음 가림이 불가능하다. 승인된 한계로 두고, 정본과 맞추려면 두 묶음을 섞은 `HUMAN_BASELINE`만 화면에 남기는 안을 소유자 결정 목록에 올린다.
+- F-11-2 TR-11(낮음): `OTHER` 하나만으로 `BOT`을 붙이지 않는다는 규칙은 추천 적용이고 제품은 강제하지 않는다. 감독이 정할 때 `evidenceKinds` 검사에 `OTHER` 예외를 넣을지 함께 본다.
+- F-11-2 TR-12(낮음): 계획 §9.7·§11의 역할 문구를 '계획·시험은 같은 세션, 리뷰는 새 세션, review-fix·doc·record는 이 세션'으로 고쳤다.
+- F-11-2 TR-13(낮음): 블로그 목차 시험이 README 8번째 M3 행의 `초안(2026-11-26)`·`게시 전`·링크·제목을 함께 본다.
+- F-11-2 TR-14(낮음): 카드에 pid·계정 ID가 없어 '그 표본의 계정 소유자'는 검토자가 확인할 수 없다. 검토자 목록·이해관계 self-declaration·다른 검토자 교체로 확인하고, 제품 강제가 아님을 마감 기록에 적는다.
+- F-11-2 TR-15(낮음): OPS-220은 dbt 15사실·11차원으로 끝났고 `bot_sample_review` 적재는 그 범위에 없다. 검사기의 `OPS-220` 필수 토큰을 `원장 적재 주인`·`미정`으로 바꾸고, 적재 주인을 소유자 결정 목록에 올렸다.
+- F-11-2 TR-16(낮음): 봇 점유율 5% 목표의 정본 자리를 `docs/features/bot-defense.md` §19·`docs/planning/01-overview.md` §5.2로 고쳐 NFR-022의 95%·0.5%와 분리했다.
