@@ -2,7 +2,7 @@
 // 운영 실행은 ArgoCD PreSync Job이 같은 이미지의 이 파일을 부른다. DDL·정비 역할 주소는 PEAKET_MIGRATION_DATABASE_URL·PEAKET_MAINTENANCE_DATABASE_URL로만 받는다.
 // 쓰는 법: PEAKET_MIGRATION_DATABASE_URL=postgres://... node scripts/migrate.mjs
 import { fileURLToPath } from 'node:url';
-import { createDatabase, ensureMonthlyPartitions, systemClock } from '@peaket/platform';
+import { createDatabase, ensureMonthlyPartitions, ensureOutboxPartitions, systemClock } from '@peaket/platform';
 import { assertDirectDatabaseUrl, runMigrations } from '@peaket/platform/migrations';
 import pg from 'pg';
 
@@ -27,10 +27,15 @@ export async function migrateTicket(databaseUrl) {
           max: 1,
         });
         try {
-      const scan = await ensureMonthlyPartitions(database, systemClock, { table: 'scan_event', key: 'uuidv7' });
-      console.log(`입장 기록 파티션 ${scan.created.length}개를 만들었다`);
-      const change = await ensureMonthlyPartitions(database, systemClock, { table: 'scanner_change', key: 'uuidv7' });
-      console.log(`스캐너 변경 파티션 ${change.created.length}개를 만들었다`);
+          const scan = await ensureMonthlyPartitions(database, systemClock, { table: 'scan_event', key: 'uuidv7' });
+          console.log(`입장 기록 파티션 ${scan.created.length}개를 만들었다`);
+          const change = await ensureMonthlyPartitions(database, systemClock, { table: 'scanner_change', key: 'uuidv7' });
+          console.log(`스캐너 변경 파티션 ${change.created.length}개를 만들었다`);
+          const outboxExists = await client.query("SELECT to_regclass('public.outbox') AS name");
+          if (outboxExists.rows[0]?.name !== null && outboxExists.rows[0]?.name !== undefined) {
+            const outbox = await ensureOutboxPartitions(database, systemClock);
+            console.log(`Outbox 파티션 ${outbox.created.length}개를 만들었다`);
+          }
         } finally {
           await database.close();
         }

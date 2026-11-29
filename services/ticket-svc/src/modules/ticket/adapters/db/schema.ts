@@ -248,3 +248,65 @@ export const ticketOperatorCancellation = pgTable(
     check('ticket_operator_cancellation_result_check', sql`${t.result} IN ('CANCELED', 'SKIPPED_ALREADY_ENDED', 'SKIPPED_ENTRY_RECORDED', 'SKIPPED_HOLDER_CHANGED')`),
   ],
 );
+
+/**
+ * 양도 알림 보낼 표(docs/data.md `transfer_notice`, docs/features/notify.md §4.8, 마이그레이션 0023).
+ * 양도 사건과 같은 트랜잭션에 두 사람(약한 재인증은 한 사람) 행을 적고, 보내기 반복이 core-svc 내부 입구로 보낸다.
+ * 중복 키 (type, offer_id, account_id)가 같은 사건의 재전송을 한 행으로 막는다. 연락처·금액은 두지 않는다
+ */
+export const transferNotice = pgTable(
+  'transfer_notice',
+  {
+    id: uuid('id').primaryKey(),
+    type: text('type').notNull(),
+    party: text('party').notNull(),
+    offerId: uuid('offer_id').notNull(),
+    ticketId: uuid('ticket_id').notNull(),
+    eventId: uuid('event_id').notNull(),
+    accountId: uuid('account_id').notNull(),
+    reason: text('reason'),
+    createdAt: at('created_at').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    nextAttemptAt: at('next_attempt_at').notNull(),
+    /** 다른 파드가 같은 행을 겹쳐 잡지 않게 미는 시각. next_attempt_at(재시도)과 섞지 않는다 */
+    leaseUntil: at('lease_until'),
+    sentAt: at('sent_at'),
+  },
+  (t) => [
+    uniqueIndex('transfer_notice_event_account_uq').on(t.type, t.offerId, t.accountId),
+    index('transfer_notice_due_idx').on(t.nextAttemptAt).where(sql`${t.sentAt} IS NULL`),
+    index('transfer_notice_sent_idx').on(t.sentAt).where(sql`${t.sentAt} IS NOT NULL`),
+    check(
+      'transfer_notice_type_check',
+      sql`${t.type} IN ('TRANSFER_OFFERED', 'TRANSFER_ACCEPTED', 'TRANSFER_REJECTED', 'TRANSFER_WITHDRAWN', 'TRANSFER_EXPIRED', 'TICKET_RETURNED', 'TRANSFER_WEAK_REAUTH')`,
+    ),
+    check('transfer_notice_party_check', sql`${t.party} IN ('SENDER', 'RECIPIENT', 'PAYER', 'RETURNER')`),
+    check('transfer_notice_reason_check', sql`${t.reason} IS NULL OR ${t.reason} IN ('SENDER', 'EVENT_CANCELLED', 'EVENT_POSTPONED', 'OTHER')`),
+    check('transfer_notice_attempts_check', sql`${t.attempts} >= 0`),
+  ],
+);
+
+/**
+ * 탈퇴 참여자 호출 기록(docs/features/identity.md §8, 계획 §5 T5, IR-03·15). deadline_at_ms를 실제로 남기고,
+ * 가장 오래된 PENDING의 나이를 `ticket_transfer_withdrawal_pending_seconds`로 낸다.
+ */
+export const transferWithdrawalRun = pgTable(
+  'transfer_withdrawal_run',
+  {
+    id: uuid('id').primaryKey(),
+    accountId: uuid('account_id').notNull(),
+    deadlineAt: at('deadline_at'),
+    state: text('state').notNull(),
+    returnedTickets: integer('returned_tickets').notNull().default(0),
+    withdrawnOffers: integer('withdrawn_offers').notNull().default(0),
+    rejectedOffers: integer('rejected_offers').notNull().default(0),
+    pendingReceivedTickets: integer('pending_received_tickets').notNull().default(0),
+    pendingSentOffers: integer('pending_sent_offers').notNull().default(0),
+    pendingReceivedOffers: integer('pending_received_offers').notNull().default(0),
+    createdAt: at('created_at').notNull(),
+  },
+  (t) => [
+    index('transfer_withdrawal_run_account_idx').on(t.accountId, t.createdAt),
+    check('transfer_withdrawal_run_state_check', sql`${t.state} IN ('DONE', 'PENDING')`),
+  ],
+);

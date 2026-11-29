@@ -1,7 +1,8 @@
 // 운영 양도 저장소(BUILD_ORDER GAT-050·GAT-055). 티켓·양도 요청 행을 FOR UPDATE 안에서 다시 보고,
 // 수락은 보유자 변경·보낸 사람 키 폐기·요청 상태를 한 트랜잭션으로 처리한다(docs/features/transfer-refund.md §3.1·§4).
-import type { Database, DbTransaction } from '@peaket/platform';
-import { and, asc, desc, eq, gt, inArray, lt, lte, or, sql } from 'drizzle-orm';
+import type { Clock, Database, DbTransaction } from '@peaket/platform';
+import { systemClock } from '@peaket/platform';
+import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import type {
   CreateOfferOutcome,
@@ -12,9 +13,12 @@ import type {
   RecipientLookupResult,
   ReturnOutcome,
   SetTransferLockInput,
+  StoredTransferNotice,
   TransferLockOutcome,
+  TransferNoticeStore,
   TransferOfferListRow,
   TransferStore,
+  TransferWithdrawalResult,
 } from '../../domain/transfer-ports.js';
 import {
   acceptRejectionOf,
@@ -22,6 +26,8 @@ import {
   ENDED_STATUSES,
   lockActiveAt,
   lockResultOf,
+  ownershipFrozen,
+  publicWithdrawReasonOf,
   rejectRejectionOf,
   returnRejectionOf,
   type TransferOfferRecord,
@@ -31,7 +37,9 @@ import {
 } from '../../domain/transfer.js';
 import { type TicketStatus } from '../../domain/ticket.js';
 import type { DeviceKeyRevoker } from './drizzle-ticket-store.js';
-import { fraudTransferLock, ticket, ticketReturn, transferOffer, transferRecipientLookup } from './schema.js';
+import { fraudTransferLock, ticket, ticketReturn, transferNotice, transferOffer, transferRecipientLookup, transferWithdrawalRun } from './schema.js';
+import { TransferOutbox, type TransferEventCodec } from '../../domain/transfer-events.js';
+import { writeTransferEffects } from './transfer-effects.js';
 
 type TicketRow = typeof ticket.$inferSelect;
 type OfferRow = typeof transferOffer.$inferSelect;
@@ -39,7 +47,7 @@ type OfferRow = typeof transferOffer.$inferSelect;
 const ticketStatusOf = (v: string): TicketStatus => v as TicketStatus;
 const offerStatusOf = (v: string): TransferStatus => v as TransferStatus;
 
-const snapshotOf = (r: TicketRow): TransferTicketSnapshot => ({
+const snapshotOf = (r: TicketRow, entryClosesAtMs?: number): TransferTicketSnapshot => ({
   ticketId: r.id,
   accountId: r.accountId,
   payerAccountId: r.payerAccountId,
@@ -48,6 +56,7 @@ const snapshotOf = (r: TicketRow): TransferTicketSnapshot => ({
   transferPending: r.transferPending,
   gateZone: r.gateZone,
   ...(r.eventStartsAt ? { eventStartsAtMs: r.eventStartsAt.getTime() } : {}),
+  ...(entryClosesAtMs === undefined ? {} : { entryClosesAtMs }),
   ...(r.fraudLockCaseId ? { fraudLockCaseId: r.fraudLockCaseId } : {}),
   fraudLockVersion: Number(r.fraudLockVersion),
 });
@@ -68,14 +77,26 @@ export interface DrizzleTransferStoreOptions {
   readonly database: Database;
   /** 수락·돌려주기 때 보낸 사람의 유효 기기 키를 폐기한다(없으면 단위 시험) */
   readonly deviceKeys?: DeviceKeyRevoker;
+  /** Outbox ID(uuidv7)에 쓰는 시계. 없으면 시스템 시계(시험은 가짜 시계) */
+  readonly clock?: Clock;
+  /** trade.tickets 값 코덱. 없으면 JSON 대역(시험) */
+  readonly outboxCodec?: TransferEventCodec;
 }
 
-export class DrizzleTransferStore implements TransferStore {
-  constructor(private readonly o: DrizzleTransferStoreOptions) {}
+export class DrizzleTransferStore implements TransferStore, TransferNoticeStore {
+  readonly #outbox: TransferOutbox;
+  constructor(private readonly o: DrizzleTransferStoreOptions) {
+    this.#outbox = new TransferOutbox(o.outboxCodec === undefined ? {} : { codec: o.outboxCodec });
+  }
+
+  #clock(): Clock {
+    return this.o.clock ?? systemClock;
+  }
 
   async ticket(ticketId: string): Promise<TransferTicketSnapshot | undefined> {
     const [row] = await this.o.database.db.select().from(ticket).where(eq(ticket.id, ticketId)).limit(1);
-    return row ? snapshotOf(row) : undefined;
+    if (!row) return undefined;
+    return snapshotOf(row, await this.#entryClose(this.o.database.db, row.eventId));
   }
 
   async activeTransferLock(eventId: string, payerAccountId: string, nowMs: number): Promise<{ caseId: string; expiresAtMs: number } | undefined> {
@@ -88,15 +109,37 @@ export class DrizzleTransferStore implements TransferStore {
       if (existing) return { kind: 'REPLAYED', offer: recordOf(existing) };
       const [row] = await tx.select().from(ticket).where(eq(ticket.id, offer.ticketId)).limit(1).for('update');
       if (!row) return { kind: 'REJECTED', reason: 'NOT_HOLDER' };
-      // 기한 지난 요청을 먼저 만료시켜 표시를 푼다(RV-01). 만료 고리가 늦어도 새 요청·취소가 막히지 않는다
+      // 기한 지난 요청을 먼저 만료시켜 표시를 푼다(RV-01). 만료 고리가 늦어도 새 요청·취소가 막히지 않는다.
+      // 만료도 여섯 사건의 하나라 같은 트랜잭션에 사건·알림을 남긴다(IR-07).
+      const expiring = await tx
+        .select()
+        .from(transferOffer)
+        .where(and(eq(transferOffer.ticketId, row.id), eq(transferOffer.status, 'OFFERED'), lte(transferOffer.expiresAt, new Date(nowMs))))
+        .for('update');
       await tx
         .update(transferOffer)
         .set({ status: 'EXPIRED', decidedAt: new Date(nowMs) })
         .where(and(eq(transferOffer.ticketId, row.id), eq(transferOffer.status, 'OFFERED'), lte(transferOffer.expiresAt, new Date(nowMs))));
+      const writeExpired = async (): Promise<void> => {
+        for (const e of expiring) {
+          await writeTransferEffects(tx, this.#outbox, this.#clock(), {
+            ticket: { ticketId: row.id, eventId: row.eventId, orderId: row.orderId },
+            offerId: e.id,
+            type: 'TRANSFER_EXPIRED',
+            fromAccountId: e.fromAccountId,
+            toAccountId: e.toAccountId,
+            accountId: e.fromAccountId,
+            nowMs,
+          });
+        }
+      };
       const open = await tx.select({ id: transferOffer.id }).from(transferOffer).where(and(eq(transferOffer.ticketId, row.id), eq(transferOffer.status, 'OFFERED'))).limit(1);
       // 행 잠금을 기다린 뒤 같은 키의 앞 요청이 먼저 들어갔는지 본다(RV-04)
       const [sameKey] = await tx.select().from(transferOffer).where(eq(transferOffer.id, offer.offerId)).limit(1);
-      if (sameKey) return { kind: 'REPLAYED', offer: recordOf(sameKey) };
+      if (sameKey) {
+        await writeExpired();
+        return { kind: 'REPLAYED', offer: recordOf(sameKey) };
+      }
       let fresh = row;
       if (!open[0] && (row.transferPending || row.status === 'TRANSFER_PENDING')) {
         await tx
@@ -108,7 +151,10 @@ export class DrizzleTransferStore implements TransferStore {
       }
       const lock = await this.#activeLock(tx, fresh.eventId, fresh.payerAccountId, nowMs);
       const reason = createOfferRejectionOf(snapshotOf(fresh), { callerAccountId: offer.fromAccountId, recipientAccountId: offer.toAccountId, nowMs, lockActive: lock !== undefined });
-      if (reason) return { kind: 'REJECTED', reason };
+      if (reason) {
+        await writeExpired();
+        return { kind: 'REJECTED', reason };
+      }
       const inserted = await tx
         .insert(transferOffer)
         .values({
@@ -125,6 +171,7 @@ export class DrizzleTransferStore implements TransferStore {
       if (inserted.length === 0) {
         // 같은 키의 동시 요청이거나 다른 요청이 진행 중이다. 같은 키면 처음 결과(REPLAYED), 아니면 409다(RV-04)
         const [sameKey] = await tx.select().from(transferOffer).where(eq(transferOffer.id, offer.offerId)).limit(1);
+        await writeExpired();
         if (sameKey) return { kind: 'REPLAYED', offer: recordOf(sameKey) };
         return { kind: 'REJECTED', reason: 'TRANSFER_PENDING' };
       }
@@ -132,6 +179,17 @@ export class DrizzleTransferStore implements TransferStore {
         .update(ticket)
         .set({ status: 'TRANSFER_PENDING', transferPending: true, version: fresh.version + 1 })
         .where(eq(ticket.id, fresh.id));
+      await writeExpired();
+      await writeTransferEffects(tx, this.#outbox, this.#clock(), {
+        ticket: { ticketId: fresh.id, eventId: fresh.eventId, orderId: fresh.orderId },
+        offerId: offer.offerId,
+        type: 'TRANSFER_OFFERED',
+        fromAccountId: offer.fromAccountId,
+        toAccountId: offer.toAccountId,
+        accountId: offer.fromAccountId,
+        nowMs,
+        ...(offer.weakReauth === true ? { weakReauth: true } : {}),
+      });
       return { kind: 'CREATED', offer };
     });
   }
@@ -242,6 +300,15 @@ export class DrizzleTransferStore implements TransferStore {
             .update(ticket)
             .set({ accountId: current.toAccountId, status: 'ACTIVE', transferPending: false, keyRevokedAt: new Date(i.nowMs), version: t.version + 1 })
             .where(eq(ticket.id, t.id));
+          await writeTransferEffects(tx, this.#outbox, this.#clock(), {
+            ticket: { ticketId: t.id, eventId: t.eventId, orderId: t.orderId },
+            offerId: current.offerId,
+            type: 'TRANSFER_ACCEPTED',
+            fromAccountId: current.fromAccountId,
+            toAccountId: current.toAccountId,
+            accountId: current.toAccountId,
+            nowMs: i.nowMs,
+          });
           return { kind: 'OK', offer: { ...current, status: 'ACCEPTED', decidedAtMs: i.nowMs }, replayed: false };
         });
       } catch (e) {
@@ -272,6 +339,15 @@ export class DrizzleTransferStore implements TransferStore {
         .update(ticket)
         .set({ status: t.status === 'TRANSFER_PENDING' ? 'ACTIVE' : t.status, transferPending: false, version: t.version + 1 })
         .where(eq(ticket.id, t.id));
+      await writeTransferEffects(tx, this.#outbox, this.#clock(), {
+        ticket: { ticketId: t.id, eventId: t.eventId, orderId: t.orderId },
+        offerId: offer.offerId,
+        type: 'TRANSFER_REJECTED',
+        fromAccountId: offer.fromAccountId,
+        toAccountId: offer.toAccountId,
+        accountId: offer.fromAccountId,
+        nowMs: i.nowMs,
+      });
       return { kind: 'OK', offer: { ...offer, status: 'REJECTED', decidedAtMs: i.nowMs }, replayed: false };
     });
   }
@@ -293,6 +369,16 @@ export class DrizzleTransferStore implements TransferStore {
         .update(ticket)
         .set({ status: t.status === 'TRANSFER_PENDING' ? 'ACTIVE' : t.status, transferPending: false, version: t.version + 1 })
         .where(eq(ticket.id, t.id));
+      await writeTransferEffects(tx, this.#outbox, this.#clock(), {
+        ticket: { ticketId: t.id, eventId: t.eventId, orderId: t.orderId },
+        offerId: offer.offerId,
+        type: 'TRANSFER_WITHDRAWN',
+        fromAccountId: offer.fromAccountId,
+        toAccountId: offer.toAccountId,
+        accountId: offer.fromAccountId,
+        reason: 'SENDER',
+        nowMs: i.nowMs,
+      });
       return { kind: 'OK', offer: { ...offer, status: 'WITHDRAWN', withdrawReason: 'SENDER', decidedAtMs: i.nowMs }, replayed: false };
     });
   }
@@ -309,7 +395,14 @@ export class DrizzleTransferStore implements TransferStore {
         .limit(1);
       if (recorded) return recorded.ticketId === i.ticketId ? { kind: 'OK', ticketId: recorded.ticketId, replayed: true } : { kind: 'REJECTED', reason: 'IDEMPOTENCY_KEY_REUSED' };
       const entry = (await tx.execute(sql`select 1 from scan_event where event_id = ${t.eventId}::uuid and ticket_id = ${t.id}::uuid and direction = 'IN' and result = 'PASS' limit 1`)).rows.length > 0;
-      const reason = returnRejectionOf(snapshotOf(t), { accountId: i.accountId, nowMs: i.nowMs, eventStartsAtMs: t.eventStartsAt?.getTime(), entryRecorded: entry });
+      const entryClose = await this.#entryClose(tx, t.eventId);
+      const reason = returnRejectionOf(snapshotOf(t, entryClose), {
+        accountId: i.accountId,
+        nowMs: i.nowMs,
+        eventStartsAtMs: t.eventStartsAt?.getTime(),
+        ...(entryClose === undefined ? {} : { entryClosesAtMs: entryClose }),
+        entryRecorded: entry,
+      });
       if (reason) return { kind: 'REJECTED', reason };
       // 기록을 표 변경과 같은 트랜잭션에 쓴다. 쓰기가 실패하면 보유자·키·표시가 모두 되돌아간다(T8 ②)
       const inserted = await tx
@@ -331,6 +424,16 @@ export class DrizzleTransferStore implements TransferStore {
         .update(ticket)
         .set({ accountId: t.payerAccountId, status: 'ACTIVE', transferPending: false, keyRevokedAt: new Date(i.nowMs), version: t.version + 1 })
         .where(eq(ticket.id, t.id));
+      const offerId = await this.#lastOfferId(tx, t.id);
+      await writeTransferEffects(tx, this.#outbox, this.#clock(), {
+        ticket: { ticketId: t.id, eventId: t.eventId, orderId: t.orderId },
+        offerId,
+        type: 'TICKET_RETURNED',
+        fromAccountId: t.accountId,
+        toAccountId: t.payerAccountId,
+        accountId: t.payerAccountId,
+        nowMs: i.nowMs,
+      });
       return { kind: 'OK', ticketId: t.id, replayed: false };
     });
   }
@@ -350,9 +453,331 @@ export class DrizzleTransferStore implements TransferStore {
         await tx.execute(
           sql`update ticket set transfer_pending = false, status = case when status = 'TRANSFER_PENDING' then 'ACTIVE' else status end, version = version + 1 where id = ${r.ticketId}::uuid`,
         );
+        const [t] = await tx
+          .select({ id: ticket.id, eventId: ticket.eventId, orderId: ticket.orderId })
+          .from(ticket)
+          .where(eq(ticket.id, r.ticketId))
+          .limit(1);
+        if (t) {
+          await writeTransferEffects(tx, this.#outbox, this.#clock(), {
+            ticket: { ticketId: t.id, eventId: t.eventId, orderId: t.orderId },
+            offerId: r.id,
+            type: 'TRANSFER_EXPIRED',
+            fromAccountId: r.fromAccountId,
+            toAccountId: r.toAccountId,
+            accountId: r.fromAccountId,
+            nowMs,
+          });
+        }
       }
       return rows.length;
     });
+  }
+
+  // ---- F-05-11: 연기 철회·탈퇴 참여자 ----
+
+  async withdrawForEvent(i: { eventId: string; reason: 'EVENT_POSTPONED'; nowMs: number }): Promise<{ withdrawn: readonly string[] }> {
+    return this.o.database.transaction(async (tx) => {
+      const rows = await tx
+        .select({ offer: transferOffer, t: ticket })
+        .from(transferOffer)
+        .innerJoin(ticket, eq(ticket.id, transferOffer.ticketId))
+        .where(and(eq(ticket.eventId, i.eventId), eq(transferOffer.status, 'OFFERED')))
+        .orderBy(asc(transferOffer.createdAt), asc(transferOffer.id))
+        .for('update');
+      const withdrawn: string[] = [];
+      for (const { offer, t } of rows) {
+        await tx.update(transferOffer).set({ status: 'WITHDRAWN', withdrawReason: i.reason, decidedAt: new Date(i.nowMs) }).where(eq(transferOffer.id, offer.id));
+        await this.#releaseTicket(tx, t.id, i.nowMs);
+        await writeTransferEffects(tx, this.#outbox, this.#clock(), {
+          ticket: { ticketId: t.id, eventId: t.eventId, orderId: t.orderId },
+          offerId: offer.id,
+          type: 'TRANSFER_WITHDRAWN',
+          fromAccountId: offer.fromAccountId,
+          toAccountId: offer.toAccountId,
+          accountId: offer.fromAccountId,
+          reason: 'EVENT_POSTPONED',
+          nowMs: i.nowMs,
+        });
+        withdrawn.push(offer.id);
+      }
+      return { withdrawn };
+    });
+  }
+
+  async accountTransfers(i: { accountId: string }): Promise<{ heldReceived: readonly string[]; sentOffers: readonly string[]; receivedOffers: readonly string[] }> {
+    const held = await this.o.database.db
+      .select({ id: ticket.id, status: ticket.status })
+      .from(ticket)
+      .where(and(eq(ticket.accountId, i.accountId), sql`${ticket.payerAccountId} <> ${i.accountId}`))
+      .orderBy(asc(ticket.id));
+    const heldReceived = held.filter((t) => !ENDED_STATUSES.has(ticketStatusOf(t.status))).map((t) => t.id);
+    const sent = await this.o.database.db
+      .select({ id: transferOffer.id })
+      .from(transferOffer)
+      .where(and(eq(transferOffer.fromAccountId, i.accountId), eq(transferOffer.status, 'OFFERED')))
+      .orderBy(asc(transferOffer.id));
+    const received = await this.o.database.db
+      .select({ id: transferOffer.id })
+      .from(transferOffer)
+      .where(and(eq(transferOffer.toAccountId, i.accountId), eq(transferOffer.status, 'OFFERED'), sql`${transferOffer.fromAccountId} <> ${transferOffer.toAccountId}`))
+      .orderBy(asc(transferOffer.id));
+    return { heldReceived, sentOffers: sent.map((o) => o.id), receivedOffers: received.map((o) => o.id) };
+  }
+
+  async returnForAccount(i: { ticketId: string; accountId: string; nowMs: number }): Promise<'RETURNED' | 'FROZEN' | 'ENTRY_RECORDED'> {
+    return this.o.database.transaction(async (tx) => {
+      const [t] = await tx.select().from(ticket).where(eq(ticket.id, i.ticketId)).limit(1).for('update');
+      if (!t || t.accountId !== i.accountId || t.payerAccountId === i.accountId) throw new Error('돌려줄 받은 표가 아니다');
+      if (ENDED_STATUSES.has(ticketStatusOf(t.status))) throw new Error('이미 끝난 표다');
+      const entry = (await tx.execute(sql`select 1 from scan_event where event_id = ${t.eventId}::uuid and ticket_id = ${t.id}::uuid and direction = 'IN' and result = 'PASS' limit 1`)).rows.length > 0;
+      if (entry) return 'ENTRY_RECORDED';
+      const entryClose = await this.#entryClose(tx, t.eventId);
+      if (ownershipFrozen(t.eventStartsAt?.getTime(), entryClose, i.nowMs)) {
+        await this.o.deviceKeys?.revokeActiveInTx(tx, t.id, i.nowMs);
+        return 'FROZEN';
+      }
+      await this.o.deviceKeys?.revokeActiveInTx(tx, t.id, i.nowMs);
+      await tx
+        .update(ticket)
+        .set({ accountId: t.payerAccountId, status: 'ACTIVE', transferPending: false, keyRevokedAt: new Date(i.nowMs), version: t.version + 1 })
+        .where(eq(ticket.id, t.id));
+      const offerId = await this.#lastOfferId(tx, t.id);
+      await writeTransferEffects(tx, this.#outbox, this.#clock(), {
+        ticket: { ticketId: t.id, eventId: t.eventId, orderId: t.orderId },
+        offerId,
+        type: 'TICKET_RETURNED',
+        fromAccountId: t.accountId,
+        toAccountId: t.payerAccountId,
+        accountId: t.payerAccountId,
+        nowMs: i.nowMs,
+      });
+      return 'RETURNED';
+    });
+  }
+
+  async withdrawForAccount(i: { offerId: string; accountId: string; nowMs: number }): Promise<void> {
+    await this.o.database.transaction(async (tx) => {
+      const [row] = await tx
+        .select({ offer: transferOffer, t: ticket })
+        .from(transferOffer)
+        .innerJoin(ticket, eq(ticket.id, transferOffer.ticketId))
+        .where(eq(transferOffer.id, i.offerId))
+        .limit(1)
+        .for('update');
+      if (!row || row.offer.fromAccountId !== i.accountId || row.offer.status !== 'OFFERED') return;
+      await tx.update(transferOffer).set({ status: 'WITHDRAWN', withdrawReason: 'ACCOUNT_DELETED', decidedAt: new Date(i.nowMs) }).where(eq(transferOffer.id, i.offerId));
+      await this.#releaseTicket(tx, row.t.id, i.nowMs);
+      await writeTransferEffects(tx, this.#outbox, this.#clock(), {
+        ticket: { ticketId: row.t.id, eventId: row.t.eventId, orderId: row.t.orderId },
+        offerId: i.offerId,
+        type: 'TRANSFER_WITHDRAWN',
+        fromAccountId: row.offer.fromAccountId,
+        toAccountId: row.offer.toAccountId,
+        accountId: row.offer.fromAccountId,
+        reason: 'OTHER',
+        nowMs: i.nowMs,
+      });
+    });
+  }
+
+  async rejectForAccount(i: { offerId: string; accountId: string; nowMs: number }): Promise<void> {
+    await this.o.database.transaction(async (tx) => {
+      const [row] = await tx
+        .select({ offer: transferOffer, t: ticket })
+        .from(transferOffer)
+        .innerJoin(ticket, eq(ticket.id, transferOffer.ticketId))
+        .where(eq(transferOffer.id, i.offerId))
+        .limit(1)
+        .for('update');
+      if (!row || row.offer.toAccountId !== i.accountId || row.offer.status !== 'OFFERED') return;
+      await tx.update(transferOffer).set({ status: 'REJECTED', decidedAt: new Date(i.nowMs) }).where(eq(transferOffer.id, i.offerId));
+      await this.#releaseTicket(tx, row.t.id, i.nowMs);
+      await writeTransferEffects(tx, this.#outbox, this.#clock(), {
+        ticket: { ticketId: row.t.id, eventId: row.t.eventId, orderId: row.t.orderId },
+        offerId: i.offerId,
+        type: 'TRANSFER_REJECTED',
+        fromAccountId: row.offer.fromAccountId,
+        toAccountId: row.offer.toAccountId,
+        accountId: row.offer.fromAccountId,
+        nowMs: i.nowMs,
+      });
+    });
+  }
+
+  /**
+   * 탈퇴 참여자의 정리(IR-15): 받은 표 돌려주기·보낸 요청 철회·받은 요청 거절을 한 트랜잭션으로 한다.
+   * 동결이면 키만 폐기하고 PENDING, 입장 기록이면 손대지 않고 PENDING이다.
+   */
+  async processAccountWithdrawal(i: { accountId: string; nowMs: number; deadlineAtMs?: number }): Promise<TransferWithdrawalResult> {
+    return this.o.database.transaction(async (tx) => {
+      const held = await tx
+        .select()
+        .from(ticket)
+        .where(and(eq(ticket.accountId, i.accountId), sql`${ticket.payerAccountId} <> ${i.accountId}`))
+        .orderBy(asc(ticket.id))
+        .for('update');
+      const offers = await tx
+        .select({ offer: transferOffer, t: ticket })
+        .from(transferOffer)
+        .innerJoin(ticket, eq(ticket.id, transferOffer.ticketId))
+        .where(and(eq(transferOffer.status, 'OFFERED'), or(eq(transferOffer.fromAccountId, i.accountId), eq(transferOffer.toAccountId, i.accountId))))
+        .orderBy(asc(transferOffer.id))
+        .for('update');
+      let returnedTickets = 0;
+      let pendingReceivedTickets = 0;
+      for (const t of held) {
+        if (ENDED_STATUSES.has(ticketStatusOf(t.status))) continue;
+        const entry = (await tx.execute(sql`select 1 from scan_event where event_id = ${t.eventId}::uuid and ticket_id = ${t.id}::uuid and direction = 'IN' and result = 'PASS' limit 1`)).rows.length > 0;
+        const entryClose = await this.#entryClose(tx, t.eventId);
+        if (entry || ownershipFrozen(t.eventStartsAt?.getTime(), entryClose, i.nowMs)) {
+          if (!entry) await this.o.deviceKeys?.revokeActiveInTx(tx, t.id, i.nowMs);
+          pendingReceivedTickets += 1;
+          continue;
+        }
+        await this.o.deviceKeys?.revokeActiveInTx(tx, t.id, i.nowMs);
+        await tx
+          .update(ticket)
+          .set({ accountId: t.payerAccountId, status: 'ACTIVE', transferPending: false, keyRevokedAt: new Date(i.nowMs), version: t.version + 1 })
+          .where(eq(ticket.id, t.id));
+        const offerId = await this.#lastOfferId(tx, t.id);
+        await writeTransferEffects(tx, this.#outbox, this.#clock(), {
+          ticket: { ticketId: t.id, eventId: t.eventId, orderId: t.orderId },
+          offerId,
+          type: 'TICKET_RETURNED',
+          fromAccountId: t.accountId,
+          toAccountId: t.payerAccountId,
+          accountId: t.payerAccountId,
+          nowMs: i.nowMs,
+        });
+        returnedTickets += 1;
+      }
+      let withdrawnOffers = 0;
+      let rejectedOffers = 0;
+      for (const { offer, t } of offers) {
+        if (offer.fromAccountId === i.accountId) {
+          await tx.update(transferOffer).set({ status: 'WITHDRAWN', withdrawReason: 'ACCOUNT_DELETED', decidedAt: new Date(i.nowMs) }).where(eq(transferOffer.id, offer.id));
+          await this.#releaseTicket(tx, t.id, i.nowMs);
+          await writeTransferEffects(tx, this.#outbox, this.#clock(), {
+            ticket: { ticketId: t.id, eventId: t.eventId, orderId: t.orderId },
+            offerId: offer.id,
+            type: 'TRANSFER_WITHDRAWN',
+            fromAccountId: offer.fromAccountId,
+            toAccountId: offer.toAccountId,
+            accountId: offer.fromAccountId,
+            reason: 'OTHER',
+            nowMs: i.nowMs,
+          });
+          withdrawnOffers += 1;
+        } else if (offer.toAccountId === i.accountId) {
+          await tx.update(transferOffer).set({ status: 'REJECTED', decidedAt: new Date(i.nowMs) }).where(eq(transferOffer.id, offer.id));
+          await this.#releaseTicket(tx, t.id, i.nowMs);
+          await writeTransferEffects(tx, this.#outbox, this.#clock(), {
+            ticket: { ticketId: t.id, eventId: t.eventId, orderId: t.orderId },
+            offerId: offer.id,
+            type: 'TRANSFER_REJECTED',
+            fromAccountId: offer.fromAccountId,
+            toAccountId: offer.toAccountId,
+            accountId: offer.fromAccountId,
+            nowMs: i.nowMs,
+          });
+          rejectedOffers += 1;
+        }
+      }
+      const state = pendingReceivedTickets === 0 ? 'DONE' : 'PENDING';
+      await tx.insert(transferWithdrawalRun).values({
+        id: randomUUID(),
+        accountId: i.accountId,
+        deadlineAt: i.deadlineAtMs === undefined ? null : new Date(i.deadlineAtMs),
+        state,
+        returnedTickets,
+        withdrawnOffers,
+        rejectedOffers,
+        pendingReceivedTickets,
+        pendingSentOffers: 0,
+        pendingReceivedOffers: 0,
+        createdAt: new Date(i.nowMs),
+      });
+      return { state, returnedTickets, withdrawnOffers, rejectedOffers, pendingReceivedTickets, pendingSentOffers: 0, pendingReceivedOffers: 0 };
+    });
+  }
+
+  /** 가장 오래된 탈퇴 PENDING(계정별 마지막 호출이 PENDING)의 나이(초). 없으면 undefined */
+  async pendingWithdrawalSeconds(nowMs: number): Promise<number | undefined> {
+    const rows = (await this.o.database.db.execute(sql`
+      select min(r.created_at) as oldest
+      from (
+        select distinct on (account_id) account_id, state, created_at
+        from transfer_withdrawal_run
+        order by account_id, created_at desc, id desc
+      ) r
+      where r.state = 'PENDING'`)).rows as { oldest: Date | string | null }[];
+    const oldest = rows[0]?.oldest;
+    if (oldest === null || oldest === undefined) return undefined;
+    return Math.max(0, (nowMs - new Date(oldest).getTime()) / 1000);
+  }
+
+  // ---- transfer_notice 보내기 표(TransferNoticeStore) ----
+
+  async claimDue(nowMs: number, limit: number, leaseMs: number): Promise<readonly StoredTransferNotice[]> {
+    const rows = (await this.o.database.db.execute(sql`
+      with due as (
+        select id from transfer_notice
+        where sent_at is null and next_attempt_at <= ${new Date(nowMs)}
+          and (lease_until is null or lease_until <= ${new Date(nowMs)})
+        order by next_attempt_at, created_at
+        limit ${limit}
+        for update skip locked
+      )
+      update transfer_notice n
+      set attempts = n.attempts + 1, lease_until = ${new Date(nowMs + leaseMs)}
+      from due
+      where n.id = due.id
+      returning n.id, n.type, n.party, n.offer_id, n.ticket_id, n.event_id, n.account_id, n.reason, n.created_at, n.attempts`)).rows as {
+      id: string;
+      type: string;
+      party: string;
+      offer_id: string;
+      ticket_id: string;
+      event_id: string;
+      account_id: string;
+      reason: string | null;
+      created_at: Date | string;
+      attempts: number;
+    }[];
+    return rows.map((r) => ({
+      noticeId: r.id,
+      type: r.type as StoredTransferNotice['type'],
+      party: r.party as StoredTransferNotice['party'],
+      offerId: r.offer_id,
+      ticketId: r.ticket_id,
+      eventId: r.event_id,
+      accountId: r.account_id,
+      createdAtMs: new Date(r.created_at).getTime(),
+      attempts: Number(r.attempts),
+      ...(r.reason === null ? {} : { reason: r.reason as NonNullable<StoredTransferNotice['reason']> }),
+    }));
+  }
+
+  async markSent(noticeId: string, nowMs: number): Promise<void> {
+    await this.o.database.db.update(transferNotice).set({ sentAt: new Date(nowMs), leaseUntil: null }).where(and(eq(transferNotice.id, noticeId), isNull(transferNotice.sentAt)));
+  }
+
+  async reschedule(noticeId: string, nextAttemptAtMs: number): Promise<void> {
+    await this.o.database.db.update(transferNotice).set({ nextAttemptAt: new Date(nextAttemptAtMs), leaseUntil: null }).where(and(eq(transferNotice.id, noticeId), isNull(transferNotice.sentAt)));
+  }
+
+  async purgeSent(beforeMs: number): Promise<number> {
+    // 보낸 지 7일이 되는 순간 지운다(경계 0ms 포함)
+    const rows = await this.o.database.db.delete(transferNotice).where(and(sql`${transferNotice.sentAt} is not null`, lte(transferNotice.sentAt, new Date(beforeMs)))).returning({ id: transferNotice.id });
+    return rows.length;
+  }
+
+  async backlog(): Promise<{ count: number; oldestCreatedAtMs?: number }> {
+    const rows = (await this.o.database.db.execute(sql`select count(*)::int as n, min(created_at) as oldest from transfer_notice where sent_at is null`)).rows as { n: number; oldest: Date | string | null }[];
+    const n = Number(rows[0]?.n ?? 0);
+    const oldest = rows[0]?.oldest;
+    return n > 0 && oldest !== null && oldest !== undefined ? { count: n, oldestCreatedAtMs: new Date(oldest).getTime() } : { count: n };
   }
 
   async setTransferLock(input: SetTransferLockInput): Promise<readonly TransferLockOutcome[]> {
@@ -414,6 +839,25 @@ export class DrizzleTransferStore implements TransferStore {
     const [t] = await this.o.database.db.select({ eventId: ticket.eventId, payer: ticket.payerAccountId }).from(ticket).where(eq(ticket.id, ticketId)).limit(1);
     if (!t) return false;
     return (await this.#activeLock(this.o.database.db, t.eventId, t.payer, nowMs)) !== undefined;
+  }
+
+  /** 그 회차 entry_close.closed_at. 없으면 undefined(도메인이 시작 + 50시간을 쓴다) */
+  async #entryClose(db: Database['db'] | DbTransaction, eventId: string): Promise<number | undefined> {
+    const r = await db.execute(sql`select closed_at from entry_close where event_id = ${eventId}::uuid limit 1`);
+    const row = (r.rows as { closed_at: Date | string }[])[0];
+    return row === undefined ? undefined : new Date(row.closed_at).getTime();
+  }
+
+  async #lastOfferId(tx: DbTransaction, ticketId: string): Promise<string> {
+    const [row] = await tx.select({ id: transferOffer.id }).from(transferOffer).where(eq(transferOffer.ticketId, ticketId)).orderBy(desc(transferOffer.createdAt), desc(transferOffer.id)).limit(1);
+    return row?.id ?? ticketId;
+  }
+
+  /** 양도 표시를 끄고 TRANSFER_PENDING이면 ACTIVE로 되돌린다(다른 상태는 그대로) */
+  async #releaseTicket(tx: DbTransaction, ticketId: string, _nowMs: number): Promise<void> {
+    await tx.execute(
+      sql`update ticket set transfer_pending = false, status = case when status = 'TRANSFER_PENDING' then 'ACTIVE' else status end, version = version + 1 where id = ${ticketId}::uuid`,
+    );
   }
 
   async #lockTicket(tx: DbTransaction, row: TicketRow, input: SetTransferLockInput): Promise<TransferLockOutcome> {

@@ -3,7 +3,7 @@
 // 종료 세션 목록(ADR-0333 결정 2): 듣기 전에 제어 토픽(설정·종료 세션) 소비를 켜고, 서비스를 닫은 뒤 끈다.
 import 'reflect-metadata';
 import type { Writable } from 'node:stream';
-import { type AdminAuthzPort, type Clock, Counter, createDatabase, SCANNER_AUTH_REJECTIONS, type ScannerAuthRejection, createExternalHttpClient, createHotRedis, createService, Gauge, internalGrpcTokenFromEnv, loadPlatformConfig, MemoryDpopReplayStore, reauthJtiStoreFromEnv, type ScannerSessionCheck, systemClock } from '@peaket/platform';
+import { type AdminAuthzPort, type Clock, Counter, createDatabase, SCANNER_AUTH_REJECTIONS, type ScannerAuthRejection, createExternalHttpClient, createHotRedis, createService, Gauge, internalGrpcTokenFromEnv, loadPlatformConfig, MemoryDpopReplayStore, outboxHealth, reauthJtiStoreFromEnv, type ScannerSessionCheck, systemClock } from '@peaket/platform';
 import { AppModule } from './app.module.js';
 import { GrpcAdminAuthz } from './adapters/identity-admin-authz.js';
 import { loadTicketServiceConfig, TICKET_DB_POOL_MAX } from './config.js';
@@ -17,6 +17,13 @@ import { DrizzleTransferStore } from './modules/ticket/adapters/db/drizzle-trans
 import { GrpcMemberCodeDirectory } from './modules/ticket/adapters/identity-member-codes.js';
 import { JwksFanReauthGate } from './modules/ticket/adapters/jwks-fan-reauth-gate.js';
 import { Transfers, type TransferReauthGate } from './modules/ticket/application/transfers.js';
+import { TransferWithdrawal } from './modules/ticket/application/account-withdrawal.js';
+import { TRANSFER_NOTICE_EVERY_MS, TransferNoticeSender } from './modules/ticket/application/transfer-notices.js';
+import { HttpTransferNoticeSink } from './modules/ticket/adapters/http-transfer-notice-sink.js';
+import { createAvroEncoder, readSchemaIdsFile } from '@peaket/platform/avro';
+import { avroSchemas, localSchemaIds } from '@peaket/contracts/avro';
+import { ticketEventCodec } from './modules/ticket/adapters/ticket-event-codec.js';
+import { transferEventWithdrawalHandlers, transferWithdrawalHandlers } from './modules/ticket/inbound/transfer-withdrawal.grpc.js';
 import { DeviceKeys, type DeviceKeysDeps } from './modules/ticket/application/device-keys.js';
 import { DEVICE_KEY_NOTICE_EVERY_MS, DeviceKeyNoticeSender } from './modules/ticket/application/device-key-notices.js';
 import { HttpDeviceKeyNoticeSink } from './modules/ticket/adapters/http-key-notice-sink.js';
@@ -120,24 +127,33 @@ export async function start(o: StartOptions): Promise<StartedService> {
   let freshnessTimer: ReturnType<typeof setInterval> | undefined;
   let expireTimer: ReturnType<typeof setInterval> | undefined;
   let noticeTimer: ReturnType<typeof setInterval> | undefined;
+  let transferNoticeTimer: ReturnType<typeof setInterval> | undefined;
+  let transferMetricsTimer: ReturnType<typeof setInterval> | undefined;
+  let transferNoticeMetric: ((o: { readonly type: string; readonly result: 'sent' | 'retry' }) => void) | undefined;
   let entryCloseTimer: ReturnType<typeof setInterval> | undefined;
   let controlSync: { close(): Promise<void> } | undefined;
   // 스캐너 가드 거절 이유 지표(O-T37 ⑨). 서비스 지표 묶음은 createService 뒤에 생기므로 그때 잇는다
   let scannerRejections: Counter<'service' | 'reason'> | undefined;
   try {
     const gateStore = new DrizzleScannerGateStore(database);
+    // trade.tickets Outbox 값은 Confluent Avro다(ADR-0357). local·ci·demo는 계약의 고정 스키마 ID, 그 밖은 ConfigMap이 필수다
+    const localEnv = env.PEAKET_ENV === 'local' || env.PEAKET_ENV === 'ci' || env.PEAKET_ENV === 'demo';
+    const schemaIds = localEnv ? localSchemaIds : readSchemaIdsFile(env);
+    const transferEventCodec = ticketEventCodec(
+      createAvroEncoder({ schemaIds, schemas: avroSchemas, produces: [{ topic: 'trade.tickets', record: 'peaket.trade.TicketEvent' }] }),
+    );
     const shiftStore = new DrizzleScannerShiftStore(database);
     const entryCloseStore = new DrizzleEntryCloseStore(database);
     const boothStore = new DrizzleBoothStore({ database });
     const deviceKeyStore = new DrizzleDeviceKeyStore({ database, changes: gateStore, booth: boothStore });
-    const store = new DrizzleTicketStore({ database, changes: gateStore, deviceKeys: deviceKeyStore });
+    const store = new DrizzleTicketStore({ database, changes: gateStore, deviceKeys: deviceKeyStore, clock: systemClock, outboxCodec: transferEventCodec });
     const ticket = new TicketService({ store, clock: systemClock });
     const scannerStore = new DrizzleScannerDeviceStore(database);
     const scannerCommands = new DrizzleScannerDeviceCommandStore(database);
     redis = config.redisUrl ? await createHotRedis({ url: config.redisUrl }) : undefined;
     // 양도·돌려주기(GAT-050·055): 행 잠금 저장소, 재인증 확인기, 회원 코드 찾기.
     // 팬 공개키 묶음 주소가 없으면 local·ci만 닫힌 대역(늘 403)이고, 그 밖 환경은 설정이 시작을 막는다
-    const transferStore = new DrizzleTransferStore({ database, deviceKeys: deviceKeyStore });
+    const transferStore = new DrizzleTransferStore({ database, deviceKeys: deviceKeyStore, clock: systemClock, outboxCodec: transferEventCodec });
     const jti = reauthJtiStoreFromEnv(env, redis);
     const reauth: TransferReauthGate = config.identityFanJwksUrl
       ? new JwksFanReauthGate({ jwksUrl: config.identityFanJwksUrl, issuer: config.identityIssuer ?? 'https://identity.peaket.example', jti, clock: systemClock })
@@ -162,7 +178,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     const boothRequestMetric = new Counter({ name: 'ticket_booth_requests_total', help: '부스 재발급 요청(result: created·before_entry·mismatch·limit·not_found)', labelNames: ['result'] as const, registers: [] });
     const boothAuthorizeMetric = new Counter({ name: 'ticket_booth_authorizations_total', help: '부스 코드 허용(result: authorized·not_found·expired·event_mismatch)', labelNames: ['result'] as const, registers: [] });
     const boothRegisterMetric = new Counter({ name: 'ticket_booth_registrations_total', help: 'BOOTH 기기 키 등록(result: registered·not_authorized·expired·reused)', labelNames: ['result'] as const, registers: [] });
-    const memberCodes = config.identityGrpcUrl ? new GrpcMemberCodeDirectory(config.identityGrpcUrl, lbProfile) : undefined;
+    const memberCodes = config.identityGrpcUrl ? new GrpcMemberCodeDirectory(config.identityGrpcUrl, lbProfile, { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) }) : undefined;
     const booth = new TicketBooth({
       store: boothStore,
       verifications: config.identityGrpcUrl ? new GrpcBoothReverificationVerifier(config.identityGrpcUrl, lbProfile) : { verify: async () => false },
@@ -181,8 +197,28 @@ export async function start(o: StartOptions): Promise<StartedService> {
           if (!memberCodes) throw new Error('PEAKET_IDENTITY_GRPC_URL이 없어 회원 코드를 찾지 못한다');
           return memberCodes.resolveMemberCode(code);
         },
+        resolvePhone: async (digits: string) => {
+          if (!memberCodes) throw new Error('PEAKET_IDENTITY_GRPC_URL이 없어 휴대폰 번호를 찾지 못한다');
+          return memberCodes.resolvePhone!(digits);
+        },
+        resolveNicknames: async (ids: readonly string[]) => {
+          if (!memberCodes) throw new Error('PEAKET_IDENTITY_GRPC_URL이 없어 닉네임을 찾지 못한다');
+          return memberCodes.resolveNicknames!(ids);
+        },
       },
     });
+    const transferWithdrawal = new TransferWithdrawal({ transfers, store: transferStore, clock: systemClock });
+    const transferNotices = config.coreHttpUrl
+      ? new TransferNoticeSender({
+          store: transferStore,
+          sink: new HttpTransferNoticeSink(
+            createExternalHttpClient({ provider: 'core-svc', baseUrl: config.coreHttpUrl, timeoutCapMs: DEVICE_KEY_NOTICE_TIMEOUT_MS, clock: systemClock }),
+            config.internalToken,
+          ),
+          clock: systemClock,
+          observe: (o) => transferNoticeMetric?.(o),
+        })
+      : undefined;
     const codes = redis ? new RedisEnrollmentCodeStore(redis) : new MemoryEnrollmentCodeStore(systemClock);
     const replay = redis ? new RedisDpopReplayStore(redis) : new MemoryDpopReplayStore(systemClock);
     const limiter = redis ? new RedisEnrollmentAttemptLimiter(redis) : new MemoryEnrollmentAttemptLimiter(() => systemClock.now());
@@ -280,6 +316,70 @@ export async function start(o: StartOptions): Promise<StartedService> {
     expireTimer = setInterval(expire, 60_000);
     expireTimer.unref?.();
     expire();
+    // 양도 알림·Outbox 지표(정본 §13). 계정·티켓 ID는 싣지 않는다
+    const transferNoticeCounter = new Counter({
+      name: 'ticket_transfer_notices_total',
+      help: '양도 알림 보내기 결과(type, result)',
+      labelNames: ['service', 'type', 'result'],
+      registers: [service.metrics.registry],
+    });
+    transferNoticeMetric = (o) => transferNoticeCounter.inc({ service: SERVICE, type: o.type, result: o.result });
+    const transferOutboxLag = new Gauge({
+      name: 'ticket_transfer_outbox_lag_seconds',
+      help: '보내지 않은 trade.tickets Outbox 행의 가장 오래된 나이(초)',
+      labelNames: ['service'],
+      registers: [service.metrics.registry],
+    });
+    const transferWithdrawalPending = new Gauge({
+      name: 'ticket_transfer_withdrawal_pending_seconds',
+      help: '탈퇴 참여자가 PENDING으로 남긴 가장 오래된 나이(초). 지금은 0으로 두고 참여자 응답 로그로 본다',
+      labelNames: ['service'],
+      registers: [service.metrics.registry],
+    });
+    transferOutboxLag.set({ service: SERVICE }, 0);
+    transferWithdrawalPending.set({ service: SERVICE }, 0);
+    // Outbox 지연·탈퇴 PENDING 지표는 core-svc 주소 유무와 상관없이 돈다(IR-03). 5초 [가정]마다 잰다
+    const updateTransferMetrics = (): void => {
+      void outboxHealth(database, systemClock)
+        .then((h) => {
+          transferOutboxLag.set({ service: SERVICE }, h.lagSeconds);
+          if (h.lagSeconds >= 300) service!.logger.warn({ lagSeconds: h.lagSeconds }, 'trade.tickets Outbox 지연이 5분을 넘었다(SEV3)');
+        })
+        .catch(() => undefined);
+      void transferStore
+        .pendingWithdrawalSeconds?.(systemClock.now())
+        .then((seconds) => {
+          const v = seconds ?? 0;
+          transferWithdrawalPending.set({ service: SERVICE }, v);
+          if (v >= 86_400) service!.logger.error({ pendingSeconds: v }, '탈퇴 참여자 PENDING이 24시간을 넘었다(SEV2)');
+        })
+        .catch(() => undefined);
+    };
+    transferMetricsTimer = setInterval(updateTransferMetrics, TRANSFER_NOTICE_EVERY_MS);
+    transferMetricsTimer.unref?.();
+    updateTransferMetrics();
+    // 양도 알림 보내기 반복(docs/features/notify.md §4.8): 5초 [가정]마다 transfer_notice의 보낼 때가 된 행을 core-svc로 보낸다
+    if (transferNotices) {
+      const sendTransferNotices = (): void => {
+        void transferNotices
+          .runOnce()
+          .then((r) => {
+            if (r.sent > 0 || r.retried > 0) service!.logger.info({ sent: r.sent, retried: r.retried, purged: r.purged }, '양도 알림을 보냈다');
+          })
+          .catch((err: unknown) => service!.logger.warn({ err }, '양도 알림 보내기가 실패했다(다음 틱에 다시 한다)'));
+        void transferNotices
+          .backlog()
+          .then((b) => {
+            if (b.count > 0 && b.oldestSeconds >= 3_600) service!.logger.warn({ count: b.count, oldestSeconds: b.oldestSeconds }, '보내지 못한 양도 알림이 1시간을 넘었다(SEV3)');
+          })
+          .catch(() => undefined);
+      };
+      transferNoticeTimer = setInterval(sendTransferNotices, TRANSFER_NOTICE_EVERY_MS);
+      transferNoticeTimer.unref?.();
+      sendTransferNotices();
+    } else {
+      service.logger.warn({}, 'PEAKET_CORE_HTTP_URL이 없어 양도 알림을 보내지 않는다(transfer_notice 행만 쌓인다)');
+    }
     // 기기 키 등록 지표·로그 줄(docs/features/offline-gate.md §10.1). 계정·keyId는 싣지 않는다
     service.metrics.registry.registerMetric(boothRequestMetric);
     service.metrics.registry.registerMetric(boothAuthorizeMetric);
@@ -509,8 +609,44 @@ export async function start(o: StartOptions): Promise<StartedService> {
             service!.logger.error({ method, err }, 'TransferLockService 처리 실패');
           }, { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) }),
         },
+        {
+          // 탈퇴 참여자(identity-svc만, I-T43 ①)
+          definition: ticketPackage().WithdrawalParticipantService.service,
+          handlers: transferWithdrawalHandlers(
+            {
+              process: (i) =>
+                transferWithdrawal.run({ accountId: i.accountId, ...(i.deadlineAtMs > 0 ? { deadlineAtMs: i.deadlineAtMs } : {}) }).then((r) => {
+                  if (r.state === 'PENDING') {
+                    service!.logger.warn(
+                      { pendingReceivedTickets: r.pendingReceivedTickets, pendingSentOffers: r.pendingSentOffers, pendingReceivedOffers: r.pendingReceivedOffers },
+                      '탈퇴 참여자가 PENDING이다(입장 동결·입장 기록·쓰기 실패. 마감 뒤 고리가 다시 부른다, SEV3 후보)',
+                    );
+                  }
+                  return r;
+                }),
+            },
+            (method, err) => {
+              service!.logger.error({ method, err }, 'WithdrawalParticipantService 처리 실패');
+            },
+            { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
+          ),
+        },
+        {
+          // 연기 철회(purchase-svc만, R-T25 ③)
+          definition: ticketPackage().TicketTransferService.service,
+          handlers: transferEventWithdrawalHandlers(
+            { withdrawForEvent: (i) => transfers.withdrawForEvent(i) },
+            (method, err) => {
+              service!.logger.error({ method, err }, 'TicketTransferService 처리 실패');
+            },
+            { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
+          ),
+        },
       ],
-      internal: { ...(internalGrpcToken ? { token: internalGrpcToken } : {}), services: ['peaket.ticket.v1.ScannerDeviceService'] },
+      internal: {
+        ...(internalGrpcToken ? { token: internalGrpcToken } : {}),
+        services: ['peaket.ticket.v1.ScannerDeviceService', 'peaket.ticket.v1.WithdrawalParticipantService'],
+      },
     });
     service.readiness.complete('grpc');
     service.logger.info({ port: grpc.port }, '업무 gRPC 포트를 열었다');
@@ -525,6 +661,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
       if (freshnessTimer) clearInterval(freshnessTimer);
       if (expireTimer) clearInterval(expireTimer);
       if (noticeTimer) clearInterval(noticeTimer);
+      if (transferNoticeTimer) clearInterval(transferNoticeTimer);
+      if (transferMetricsTimer) clearInterval(transferMetricsTimer);
       if (entryCloseTimer) clearInterval(entryCloseTimer);
       return (closing ??= (async () => {
         try {
@@ -546,6 +684,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
     if (freshnessTimer) clearInterval(freshnessTimer);
     if (expireTimer) clearInterval(expireTimer);
     if (noticeTimer) clearInterval(noticeTimer);
+    if (transferNoticeTimer) clearInterval(transferNoticeTimer);
+    if (transferMetricsTimer) clearInterval(transferMetricsTimer);
     if (entryCloseTimer) clearInterval(entryCloseTimer);
     await grpc?.close().catch(() => {});
     await service?.close().catch(() => {});

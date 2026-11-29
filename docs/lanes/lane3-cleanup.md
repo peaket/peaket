@@ -166,3 +166,13 @@
 - F-05-9 RV059-17 낮음: O-T41의 사람 20명을 `cursor % 20`으로 항상 채워 `rolesSeen` 20명 검사가 실행기에서 실패할 수 없다. 역할을 명시적으로 모델링하거나 20명은 티켓 섞음이라고 적는다(`k10-measure.spec.mjs:376-383`)
 - F-05-9 RV059-18 낮음: `resultOf`가 글자 포함("통과"·"다시 찍어"·"확인 필요")으로 결과를 가른다. `ScanResult`의 `scan-pass`·`scan-reject`·`scan-check` 클래스를 읽게 한다(`scanner-k10/fixture.mjs:287-292`)
 - F-05-9 MR-08 낮음: 생성 장부 `docs/review/ledger/frontend.md`의 F-05-8 FE-T37 자동 시험은 `wish-queue/queue.test.mjs`(IR-07 큐 시험)이고, F-05-8 IR-11이 말한 화면 시험은 아직 없다(측정 범위 밖, 위 F-05-8 IR-11과 같은 건)
+
+## F-05-11 (동결 로컬, 2026-11-26)
+- F-05-11 TR-14 남음: ticket 알림 싱크의 HTTP 202·422를 `sent_at`으로 적는 매핑은 단위 시험이 대역(`{kind:'sent'}`)으로만 본다. 실제 HTTP 어댑터(`http-transfer-notice-sink.ts`)의 상태 코드 매핑 시험을 구현 때 더한다.
+- F-05-11 TR-15 남음: purchase `EventRefundService`가 `UNAVAILABLE`을 내는 것까지만 시험했다. `event-refund.controller.ts`가 그 코드를 503으로 매핑하는 시험을 구현 때 더한다.
+- F-05-11 TR-16 남음: SCR-013 받은 표의 `receivedFromNickname` 표시는 소스에 이름이 있는지만 본다. `WalletLive`가 실제로 그 값을 글자로 그리는지(받은 표 카드의 조건 분기)는 화면 확인·구현 리뷰에서 본다.
+- F-05-11 TR-18 남음: identity ticket 탈퇴 참여자의 gRPC 답 `state` 매핑(`toWithdrawalAnswer`에 해당하는 ticket 판)은 이름·클라이언트 수만 본다. ticket 참여자 process/state 매핑 시험을 구현 때 더한다.
+- F-05-11 정리: ticket `transfer_notice`의 `effective_*` 칸·7일 purge 인덱스·`0040` 식 인덱스의 EXPLAIN 사용 확인은 구현·운영 리뷰에서 본다.
+- F-05-11 IR-14(중간): Drizzle `withdrawForEvent`는 `transfer_offer JOIN ticket … FOR UPDATE`로 잠그고 `accept`는 티켓 → 요청 차례로 잠근다. 같은 표에서 겹치면 교착(40P01)이 날 수 있으니 잠금 차례를 티켓 → 요청으로 맞추고 교착 재시도를 더한다.
+- F-05-11 IR-16(중간): 받은 요청 목록이 요청 한 건마다 identity `BatchGetNicknames`를 한 번씩 부른다(페이지 20이면 20 RPC). 결제자 계정을 모아 500개까지 한 번에 묻도록 줄인다.
+- F-05-11 IR-17(낮음): `memoryTicketRegistry`(module 전역 Map)와 `MemoryDeviceKeyStore.instances`(static 배열)가 테스트·로컬 조립에 전역 상태를 만든다. `deviceKeys` 포트 주입 짝으로 바꿔 가짜가 진짜와 같은 계약을 쓰게 한다.
