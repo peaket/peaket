@@ -253,6 +253,13 @@
       "when": 1795496109023,
       "tag": "0039_merged_account",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1795750000000,
+      "tag": "0040_account_request_notices",
+      "breakpoints": true
     }
   ]
 }

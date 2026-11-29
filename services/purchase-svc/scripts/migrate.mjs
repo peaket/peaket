@@ -42,6 +42,36 @@ export async function migratePurchase(databaseUrl) {
   }
 }
 
+/**
+ * 마이그레이션 직후 seat_hold의 월 파티션을 만든다(시험·정비 잡이 쓴다).
+ * @param {string} databaseUrl
+ * @returns {Promise<string[]>} 새로 만든 파티션 이름
+ */
+export async function ensureSeatHoldPartitions(databaseUrl) {
+  const database = createDatabase({ url: databaseUrl, applicationName: 'purchase-svc-migrate', max: 1 });
+  try {
+    const { created } = await ensureMonthlyPartitions(database, systemClock, { table: 'seat_hold', key: 'uuidv7' });
+    return created;
+  } finally {
+    await database.close();
+  }
+}
+
+/**
+ * 마이그레이션 직후 Outbox의 일 파티션을 만든다(시험·정비 잡이 쓴다).
+ * @param {string} databaseUrl
+ * @returns {Promise<string[]>} 새로 만든 파티션 이름
+ */
+export async function ensurePurchaseOutboxPartitions(databaseUrl) {
+  const database = createDatabase({ url: databaseUrl, applicationName: 'purchase-svc-migrate', max: 1 });
+  try {
+    const { created } = await ensureOutboxPartitions(database, systemClock);
+    return created;
+  } finally {
+    await database.close();
+  }
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const url = process.env.PEAKET_MIGRATION_DATABASE_URL;
   if (!url) {

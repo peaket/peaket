@@ -439,3 +439,8 @@ F-07-12의 남은 위험 RV-02(`saleStatus=ALL_HELD` DB 필터 0건)를 닫은 �
 | 파트너 목록·테넌트 | 통과 | `saleStatus=ALL_HELD`가 `PROD_ON`을 반환하고 응답 요약은 `ON_SALE`. B 테넌트 목록에는 없음. 사본 없는 회차는 시간 계산으로 `ON_SALE` |
 | 회귀 | 통과 | `test-int/partner-home.int.test.ts` 7/7(12.75s), `test-int/search-sale-status.int.test.ts`·`test-int/catalog.int.test.ts` 10/10(14.16s) |
 | 정리 | 통과 | 끝난 뒤 바로 잠금을 놓았고 남은 `lane5-rv02-*` 컨테이너·볼륨 0. 다른 작업의 `lane4-f085-control-plane`은 건드리지 않음 |
+## F-07-15 PostgreSQL 통합(2026-11-27)
+
+| 실행 ID | 시각 | 결과 | 근거 |
+| --- | --- | --- | --- |
+| F0715-PG-20261127-0719 | 2026-11-27 07:19:21~07:24:10 KST | 통과 10/10(신규 7, 기존 ops 3), 실패 0 | 잠금 `docker`/`lane5-F-07-15`. 실제 PostgreSQL 18에서 payment `test-int/receivable.int.test.ts` 3/3(0034 표·CHECK·색인·ACL, nullable statement_id, action+movement 트랜잭션, Drizzle 조건부 갱신), purchase `test-int/refund-account.int.test.ts` 4/4(0039 칸·부분 색인, count+1·다음 영업일 10:00 KST·Outbox 한 트랜잭션, RefundRetryLoop, event_refund_attempt 최근 5분 경계·REJECT 제외), ops `test-int/admin-accounts.int.test.ts` 3/3(감사·재인증 DB 왕복). 첫 실행의 실패 2건은 신규 시험 자체의 정렬·시드 트랜잭션 문제였고 구현 결함은 없었다. `admin_data_access` 표·경로는 이 트리에 없어 미실행. 컨테이너·볼륨 정리 뒤 `docker ps` 0, 잠금은 07:24:10에 놓았다. 브라우저·kind·AWS는 쓰지 않았다. |
