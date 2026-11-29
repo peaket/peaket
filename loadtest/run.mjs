@@ -26,7 +26,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { cpus as osCpus, totalmem } from 'node:os';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,6 +42,9 @@ import { seatCount } from './lib/seats.mjs';
 import { accountRef, pidOf, sidOf } from './lib/users.mjs';
 import { DEFAULTS, SCENARIOS, UsageError, V1_ENTRY_SCENARIO, V1_SCENARIOS, parseArgs } from './runner/args.mjs';
 import { spearman } from './runner/ordering.mjs';
+import { assertLocalConfig, compareExperiment, experimentFor, manifestNotes, renderComparison } from './runner/split-compare.mjs';
+import { F0812_PRIOR_MEASUREMENTS, F0812_SCENARIOS, F0812_STOP_RULES, F0812_WINDOWS, judgeLocalScenario } from './runner/gameday-local.mjs';
+import { F0813_PRIOR_MEASUREMENTS, F0813_RESTORE_DRILLS, F0813_SCENARIOS, F0813_STOP_RULES, F0813_WINDOWS, judgeG18Steps, judgeRecoveryScenario } from './runner/gameday-recovery.mjs';
 import { GENERATOR_RATE as ENTRY_GENERATOR_RATE, hostTags, runEntrySteps } from './runner/entry-scale.mjs';
 import { hostBetween, hostSnapshot } from './runner/host-metrics.mjs';
 import { CHECK_PHASES, checksFromSummary, executionSegments, generatorCount, mergeSummaries, withoutHistogramChecks } from './runner/merge.mjs';
@@ -2349,6 +2352,203 @@ async function runF089Command(a, runTag, kind) {
   return { outDir, exitCode: 0 };
 }
 
+// ───────────── F-08-10 동결 로컬 트랙(v1 compare·compare-report) ─────────────
+
+/**
+ * F-08-10 V-T18 비교 실행 하나. 측정 창 전에는 계획만 쓴다(Docker·kind·k6를 시작하지 않는다).
+ * 실제 두 k6(결제·진입)를 같은 시작 표시로 띄우는 오케스트레이션은 측정 창에서 결선한다(계획 10절 남은 위험).
+ */
+async function runF0810Command(a, runTag) {
+  assertLocalConfig(a.config);
+  const outDir = resolve(a.out ?? join('.cache', 'peaket-f10', 'runs', `${a.config}-${a.entry}-r${a.rep}`));
+  mkdirSync(outDir, { recursive: true });
+  const experiment = experimentFor({ config: a.config, runId: a.runId ?? runTag });
+  const command = {
+    tool: 'compare',
+    args: a,
+    experiment,
+    notes: manifestNotes({ config: a.config, entry: a.entry, rep: a.rep, runId: a.runId ?? runTag }),
+    recordedAt: new Date().toISOString(),
+    execute: process.env.PEAKET_F0810_EXECUTE === '1',
+    status: '미실행',
+    planned: {
+      payment: { scenario: 'v1-payment.js', tps: a.paymentTps },
+      entry: { scenario: 'v1-queue.js', rate: a.entryRate },
+      start: '두 k6를 같은 시작 표시로 함께 띄운다',
+      record: a.record,
+      runId: a.runId,
+      promUrl: a.promUrl,
+      commit: a.commit,
+    },
+  };
+  writeFileSync(join(outDir, 'command.json'), JSON.stringify(command, null, 2));
+  log(`F-08-10 compare: ${a.config}×${a.entry}×${a.rep} 계획을 ${outDir}에 남겼다 (측정 전 — Docker·kind·k6를 시작하지 않는다)`);
+  return { outDir, exitCode: 0 };
+}
+
+/** 실행 폴더의 comparison-run.json을 읽어 실험 묶음 비교를 쓴다. 없으면 미실행 결과를 남긴다. */
+async function runF0810Report(a) {
+  const runsDir = resolve(a.runs ?? join('.cache', 'peaket-f10', 'runs'));
+  const out = resolve(a.out ?? join('.cache', 'peaket-f10', 'comparison.json'));
+  mkdirSync(dirname(out), { recursive: true });
+  const runs = [];
+  if (existsSync(runsDir)) {
+    for (const d of readdirSync(runsDir, { withFileTypes: true })) {
+      if (!d.isDirectory()) continue;
+      const f = join(runsDir, d.name, 'comparison-run.json');
+      if (!existsSync(f)) continue;
+      const r = JSON.parse(readFileSync(f, 'utf8'));
+      if (r?.experiment?.id && r.experiment.id !== a.experiment) continue;
+      runs.push(r);
+    }
+  }
+  const result = compareExperiment(runs);
+  const report = { experiment: a.experiment, runs: runs.length, ...result, note: runs.length ? null : '미실행: 측정 창에서 comparison-run.json을 채운다' };
+  writeFileSync(out, JSON.stringify(report, null, 2));
+  const md = out.replace(/\.json$/i, '.md');
+  writeFileSync(md, renderComparison(result));
+  log(`F-08-10 compare-report: 실행 ${runs.length}개, 판정 ${result.verdict}, ${out}`);
+  return { outDir: dirname(out), exitCode: 0 };
+}
+
+// ───────────── F-08-12 동결 로컬 트랙(v1 gameday-local) ─────────────
+
+/**
+ * F-08-12 Game Day 로컬 ①·② 계획·판정. 측정 창 전에는 계획만 쓰고 Docker·kind·k6를 시작하지 않는다.
+ * `--judge`는 run.json 모양의 입력을 판정해 judge.json을 쓴다.
+ */
+async function runF0812Command(a) {
+  if (a.judge) {
+    const inputPath = resolve(a.judge);
+    if (!existsSync(inputPath)) throw new Error(`판정 입력이 없다: ${inputPath}`);
+    const files = statSync(inputPath).isDirectory()
+      ? readdirSync(inputPath).filter((f) => f.endsWith('.json')).sort().map((f) => join(inputPath, f))
+      : [inputPath];
+    const results = files.map((file) => {
+      const input = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+      const one = (run) => ({ file, scenario: run?.scenario ?? null, ...judgeLocalScenario(run) });
+      return Array.isArray(input) ? input.map(one) : one(input);
+    }).flat();
+    const out = resolve(a.out ?? join('.cache', 'peaket-f0812', 'judge.json'));
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, `${JSON.stringify(results, null, 2)}\n`);
+    log(`F-08-12 gameday-local judge: ${results.length}건, ${out}`);
+    return { outDir: dirname(out), exitCode: 0 };
+  }
+  const window = F0812_WINDOWS.find((w) => w.id === a.window);
+  const selected = a.gamedayScenario
+    ? F0812_SCENARIOS.filter((s) => s.id === a.gamedayScenario)
+    : F0812_SCENARIOS.filter((s) => window.scenarioIds.includes(s.id));
+  const outDir = resolve(a.out ?? join('.cache', 'peaket-f0812', a.gamedayScenario ?? a.window));
+  mkdirSync(outDir, { recursive: true });
+  const plan = {
+    tool: 'gameday-local',
+    window: a.window,
+    group: a.group,
+    scenario: a.gamedayScenario,
+    record: a.record,
+    runId: a.runId,
+    partial: a.partial,
+    execute: false,
+    status: '미실행',
+    scenarios: selected,
+    stopRules: F0812_STOP_RULES,
+    priorMeasurements: F0812_PRIOR_MEASUREMENTS,
+    notes: [
+      '측정 창 전에는 계획만 쓴다. Docker·kind·k6·브라우저를 시작하지 않는다.',
+      'G-21·G-23·G-31은 로컬 경보 규칙이 없어 판정 못 함이다. 이 무대에서 통과 가능한 시나리오는 0이다.',
+    ],
+  };
+  writeFileSync(join(outDir, 'gameday-local-plan.json'), `${JSON.stringify(plan, null, 2)}\n`);
+  if (a.record) {
+    writeFileSync(join(outDir, 'run.json'), `${JSON.stringify({
+      status: '미실행',
+      window: a.window,
+      scenario: a.gamedayScenario,
+      runId: a.runId,
+      partial: a.partial,
+      note: '측정 창에서 실행한 뒤 evidence를 채운다. 이 파일은 계획 단계의 표시다.',
+    }, null, 2)}\n`);
+  }
+  log(`F-08-12 gameday-local: ${selected.length}종 계획을 ${outDir}에 남겼다 (미실행 — Docker·kind·k6를 시작하지 않는다)`);
+  return { outDir, exitCode: 0 };
+}
+
+// ───────────── F-08-13 동결 로컬 트랙(v1 gameday-recovery) ─────────────
+
+/**
+ * F-08-13 Game Day 모의 진행·복원 연습 계획·판정. 측정 창 전에는 계획만 쓰고 Docker·kind·k6를 시작하지 않는다.
+ * `--judge`는 run.json 모양 입력을 판정해 judge.json을 쓴다. G-18은 steps가 있으면 단계 판정을 쓴다.
+ */
+async function runF0813Command(a) {
+  if (a.judge) {
+    const inputPath = resolve(a.judge);
+    if (!existsSync(inputPath)) throw new Error(`판정 입력이 없다: ${inputPath}`);
+    const files = statSync(inputPath).isDirectory()
+      ? readdirSync(inputPath).filter((f) => f.endsWith('.json')).sort().map((f) => join(inputPath, f))
+      : [inputPath];
+    const results = files.map((file) => {
+      const input = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+      const one = (run) => ({
+        file,
+        scenario: run?.scenario ?? run?.id ?? null,
+        ...(Array.isArray(run?.steps) ? judgeG18Steps(run) : judgeRecoveryScenario({ scenario: run?.scenario ?? run?.id, record: run?.record ?? run, stageReady: run?.stageReady })),
+      });
+      return Array.isArray(input) ? input.map(one) : one(input);
+    }).flat();
+    const out = resolve(a.out ?? join('.cache', 'peaket-f0813', 'judge.json'));
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, `${JSON.stringify(results, null, 2)}\n`);
+    log(`F-08-13 gameday-recovery judge: ${results.length}건, ${out}`);
+    return { outDir: dirname(out), exitCode: 0 };
+  }
+  const window = F0813_WINDOWS.find((w) => w.id === a.window);
+  const selected = a.gamedayRecoveryScenario
+    ? F0813_SCENARIOS.filter((s) => s.id === a.gamedayRecoveryScenario)
+    : a.drill
+      ? F0813_RESTORE_DRILLS.filter((d) => d.id === a.drill)
+      : [
+        ...F0813_SCENARIOS.filter((s) => window.scenarioIds.includes(s.id)),
+        ...F0813_RESTORE_DRILLS.filter((d) => d.window === a.window),
+      ];
+  const outDir = resolve(a.out ?? join('.cache', 'peaket-f0813', a.gamedayRecoveryScenario ?? a.drill ?? a.window));
+  mkdirSync(outDir, { recursive: true });
+  const plan = {
+    tool: 'gameday-recovery',
+    window: a.window,
+    scenario: a.gamedayRecoveryScenario,
+    drill: a.drill,
+    tabletop: a.tabletop,
+    steps: a.steps,
+    record: a.record,
+    runId: a.runId,
+    execute: false,
+    status: '미실행',
+    scenarios: selected,
+    stopRules: F0813_STOP_RULES,
+    priorMeasurements: F0813_PRIOR_MEASUREMENTS,
+    notes: [
+      '측정 창 전에는 계획만 쓴다. Docker·kind·k6·브라우저를 시작하지 않는다.',
+      '6종과 복원 3종은 무대가 없어 설계만/판정 못 함이다. 이 무대에서 통과 가능한 시나리오는 0이다.',
+    ],
+  };
+  writeFileSync(join(outDir, 'gameday-recovery-plan.json'), `${JSON.stringify(plan, null, 2)}\n`);
+  if (a.record) {
+    writeFileSync(join(outDir, 'run.json'), `${JSON.stringify({
+      status: '미실행',
+      window: a.window,
+      scenario: a.gamedayRecoveryScenario,
+      drill: a.drill,
+      runId: a.runId,
+      tabletop: a.tabletop,
+      steps: a.steps,
+      note: '측정 창에서 모의 진행 기록을 채운다. 이 파일은 계획 단계의 표시다.',
+    }, null, 2)}\n`);
+  }
+  log(`F-08-13 gameday-recovery: ${selected.length}종 계획을 ${outDir}에 남겼다 (미실행 — Docker·kind·k6를 시작하지 않는다)`);
+  return { outDir, exitCode: 0 };
+}
+
 // ───────────── 게이트웨이 차단 상한·검색 IP 한도(gw, V-T43·SR-T13 ②, BAT-056) ─────────────
 
 /** 시나리오가 쓰는 회차 ID(대역 백엔드는 보지 않는다) */
@@ -3016,7 +3216,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   } catch (e) {
     if (e instanceof UsageError) {
       console.error(`loadtest/run.mjs: ${e.message}`);
-      console.error('쓰는 법: node loadtest/run.mjs calibrate [...] | v0 queue|seat-hold|payment|seat-deltas|gate [...] | v1 queue|seat-hold|payment|entry-steps|ordering|soak|gameday|relay-fault|search|payment-fault [...] | gw sweep|capacity|ip-limit|limits [...] | cleanup (loadtest/README.md)');
+      console.error('쓰는 법: node loadtest/run.mjs calibrate [...] | v0 queue|seat-hold|payment|seat-deltas|gate [...] | v1 queue|seat-hold|payment|entry-steps|ordering|soak|gameday|relay-fault|search|payment-fault|compare|compare-report|gameday-local|gameday-recovery [...] | gw sweep|capacity|ip-limit|limits [...] | cleanup (loadtest/README.md)');
       process.exit(2);
     }
     throw e;
@@ -3043,7 +3243,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     });
   }
   try {
-    const r = isGameday ? await runGamedayCommand(a, runTag) : a.command === 'cleanup' ? await runCleanup() : a.command === 'calibrate' ? await runCalibrate(a, runTag) : a.command === 'gw' ? (a.sub === 'limits' ? await runGwLimits(a, runTag) : await runGwCommand(a, runTag)) : a.command === 'v1' ? (a.scenario === 'entry-steps' ? await runEntryStepsCommand(a, runTag) : a.scenario === 'ordering' ? await runOrdering(a, runTag) : a.scenario === 'relay-fault' ? await runF089Command(a, runTag, 'relay-fault') : a.scenario === 'search' ? await runF089Command(a, runTag, 'search') : a.scenario === 'payment-fault' ? await runF089Command(a, runTag, 'payment-fault') : await runV1(a, runTag)) : await runV0(a, runTag);
+    const r = isGameday ? await runGamedayCommand(a, runTag) : a.command === 'cleanup' ? await runCleanup() : a.command === 'calibrate' ? await runCalibrate(a, runTag) : a.command === 'gw' ? (a.sub === 'limits' ? await runGwLimits(a, runTag) : await runGwCommand(a, runTag)) : a.command === 'v1' ? (a.scenario === 'entry-steps' ? await runEntryStepsCommand(a, runTag) : a.scenario === 'ordering' ? await runOrdering(a, runTag) : a.scenario === 'relay-fault' ? await runF089Command(a, runTag, 'relay-fault') : a.scenario === 'search' ? await runF089Command(a, runTag, 'search') : a.scenario === 'payment-fault' ? await runF089Command(a, runTag, 'payment-fault') : a.scenario === 'compare' ? await runF0810Command(a, runTag) : a.scenario === 'compare-report' ? await runF0810Report(a) : a.scenario === 'gameday-local' ? await runF0812Command(a) : a.scenario === 'gameday-recovery' ? await runF0813Command(a) : await runV1(a, runTag)) : await runV0(a, runTag);
     log(`\n산출물: ${r.outDir}`);
     process.exit(r.exitCode);
   } catch (e) {
