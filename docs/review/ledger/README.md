@@ -5,7 +5,7 @@
 ## 완성 판정
 
 - 항목 4302개: 시험 시나리오(세부 단위) 2261, 시나리오가 가리키지 않는 요구사항·정책 14, ASVS 추적 표의 행 2027
-- 빈칸 505, ID만 976: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
+- 빈칸 453, ID만 964: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
 - ID만의 뜻: 시나리오는 이름에 ID만 있고 그 세부 번호가 없는 시험만 있다. ASVS는 다른 곳 시험만 있는 경우도 ID만이다(같은 ID의 태그가 그 행의 코드 영역 밖 시험 파일에만 있다)
 - 미검증 12(모두 사유가 있다): 완료로 세지 않고 따로 센다
 - 다시 볼 notes 17: notes는 다른 단계·미검증인데 이름을 단 시험이 이미 있다
@@ -14,31 +14,31 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 693 | 93 | 21 | 2 | 8 | 17 | 1 | 0 | 79 | 914 |
-| B | 1730 | 883 | 27 | 3 | 4 | 69 | 0 | 245 | 425 | 3386 |
+| A | 704 | 93 | 21 | 2 | 8 | 17 | 1 | 0 | 68 | 914 |
+| B | 1781 | 871 | 29 | 3 | 4 | 69 | 0 | 245 | 384 | 3386 |
 | C | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 | 2 |
-| 합계 | 2423 | 976 | 48 | 6 | 12 | 86 | 1 | 245 | 505 | 4302 |
+| 합계 | 2485 | 964 | 50 | 6 | 12 | 86 | 1 | 245 | 453 | 4302 |
 
 ## 분야별 상태
 
 | 분야 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| analytics | B | 8 | 122 | 0 | 0 | 0 | 1 | 0 | 29 | 33 | 193 |
+| analytics | B | 10 | 123 | 0 | 0 | 0 | 1 | 0 | 29 | 30 | 193 |
 | bot-defense | B | 130 | 22 | 0 | 0 | 0 | 5 | 0 | 0 | 2 | 159 |
-| catalog-review | B | 73 | 20 | 0 | 0 | 0 | 0 | 0 | 16 | 7 | 116 |
-| control-tower | B | 111 | 92 | 0 | 0 | 0 | 10 | 0 | 24 | 100 | 337 |
+| catalog-review | B | 73 | 21 | 0 | 0 | 0 | 0 | 0 | 16 | 6 | 116 |
+| control-tower | B | 121 | 96 | 0 | 0 | 0 | 10 | 0 | 24 | 86 | 337 |
 | delivery | B | 57 | 14 | 0 | 0 | 0 | 2 | 0 | 3 | 1 | 77 |
 | devops | B | 114 | 0 | 2 | 0 | 1 | 1 | 0 | 0 | 12 | 130 |
-| forensic-replay | B | 34 | 107 | 0 | 0 | 0 | 3 | 0 | 19 | 28 | 191 |
-| frontend | B | 117 | 46 | 9 | 2 | 0 | 2 | 0 | 22 | 17 | 215 |
+| forensic-replay | B | 66 | 89 | 2 | 0 | 0 | 3 | 0 | 19 | 12 | 191 |
+| frontend | B | 119 | 45 | 9 | 2 | 0 | 2 | 0 | 22 | 16 | 215 |
 | identity | A | 10 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 10 |
-| identity | B | 332 | 43 | 0 | 0 | 0 | 6 | 0 | 7 | 55 | 443 |
-| notify | B | 10 | 123 | 0 | 0 | 0 | 0 | 0 | 21 | 33 | 187 |
-| offline-gate | B | 150 | 95 | 2 | 0 | 0 | 1 | 0 | 19 | 35 | 302 |
+| identity | B | 332 | 44 | 0 | 0 | 0 | 6 | 0 | 7 | 54 | 443 |
+| notify | B | 10 | 124 | 0 | 0 | 0 | 0 | 0 | 21 | 32 | 187 |
+| offline-gate | B | 150 | 96 | 2 | 0 | 0 | 1 | 0 | 19 | 34 | 302 |
 | payment | A | 165 | 24 | 5 | 0 | 3 | 10 | 0 | 0 | 0 | 207 |
 | payment | B | 58 | 0 | 0 | 0 | 0 | 31 | 0 | 0 | 0 | 89 |
 | queue-admission | A | 119 | 50 | 5 | 0 | 1 | 1 | 0 | 0 | 20 | 196 |
-| queue-admission | B | 37 | 14 | 0 | 0 | 0 | 3 | 0 | 2 | 3 | 59 |
+| queue-admission | B | 37 | 15 | 0 | 0 | 0 | 3 | 0 | 2 | 2 | 59 |
 | requirements | A | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
 | requirements | B | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 9 | 11 |
 | requirements | C | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 | 2 |
@@ -47,16 +47,16 @@
 | seat-hold | B | 111 | 21 | 0 | 0 | 0 | 3 | 0 | 15 | 6 | 156 |
 | security | B | 48 | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 26 | 81 |
 | settlement | A | 141 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 142 |
-| settlement | B | 77 | 42 | 0 | 0 | 0 | 0 | 0 | 23 | 11 | 153 |
+| settlement | B | 80 | 40 | 0 | 0 | 0 | 0 | 0 | 23 | 10 | 153 |
 | streaming | B | 16 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 10 | 27 |
 | support | B | 0 | 76 | 0 | 0 | 0 | 0 | 0 | 22 | 3 | 101 |
-| transfer-refund | A | 121 | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 58 | 186 |
-| transfer-refund | B | 81 | 25 | 0 | 0 | 0 | 0 | 0 | 20 | 3 | 129 |
+| transfer-refund | A | 132 | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 47 | 186 |
+| transfer-refund | B | 83 | 24 | 0 | 0 | 0 | 0 | 0 | 20 | 2 | 129 |
 | v0-baseline | B | 28 | 2 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 31 |
 | verification | A | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
 | verification | B | 108 | 4 | 11 | 1 | 2 | 1 | 0 | 0 | 31 | 158 |
 | verification-tools | B | 9 | 7 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 18 |
-| 합계 |  | 2423 | 976 | 48 | 6 | 12 | 86 | 1 | 245 | 505 | 4302 |
+| 합계 |  | 2485 | 964 | 50 | 6 | 12 | 86 | 1 | 245 | 453 | 4302 |
 
 ## 다시 볼 notes
 
@@ -72,7 +72,7 @@
 | S-T10 | 미검증 | loadtest/e2e/before090.e2e.mjs, loadtest/e2e/v0-rehearsal.e2e.mjs, loadtest/test/args090.test.mjs… |
 | S-T11 | 미검증 | services/purchase-svc/test-int/seat-sales.int.test.ts |
 | delivery:v5.0.0-16.1.1 | 다른 단계 | tools/ci/access-log-retention.test.mjs |
-| payment:v5.0.0-2.1.3 | 다른 단계 | services/payment-svc/test/settlement-payout-account.http.test.ts |
+| payment:v5.0.0-2.1.3 | 다른 단계 | services/payment-svc/test/settlement-payout-account.http.test.ts, services/ticket-svc/test/list-fraud-tickets.test.ts |
 | payment:v5.0.0-3.3.2 | 다른 단계 | apps/web/src/_pages/transfer-offer/model/offer-flow.test.mjs, apps/web/src/_pages/transfer-offer/ui/live-wiring.test.mjs… |
 | payment:v5.0.0-3.4.5 | 다른 단계 | apps/web/src/shared/lib/staff-fragment.test.mjs, apps/web/src/widgets/app-shell/model/search-quality.test.mjs |
 | payment:v5.0.0-3.5.3 | 다른 단계 | apps/web/src/_pages/ticket-cancel/ui/live-wiring.test.mjs |
@@ -91,6 +91,9 @@
 - AM-T7: services/purchase-svc/test-int/merged-account.int.test.ts
 - AM-T8: services/purchase-svc/test-int/merged-account.int.test.ts
 - AM-T9: services/purchase-svc/test-int/merged-account.int.test.ts
+- C-T71 ⑤: apps/console-host/src/pages/cs-approvals/model/fraud-summary.test.mjs, apps/console-host/src/pages/investigations/model/investigations.test.mjs, services/ops-svc/test/fraud-evidence-http.test.ts
+- C-T71 ⑥: apps/console-host/src/pages/investigation-case/model/investigation-case.test.mjs, services/ops-svc/test/fraud-evidence-http.test.ts
+- C-T71 ⑦: services/core-svc/test/support-appeal.http.test.ts
 - I-T43 ③: services/identity-svc/test/recipient-f0511.test.ts, services/ticket-svc/test/transfer-f0511.test.ts
 - I-T43 ④: services/ticket-svc/test/transfer-f0511.test.ts
 - I-T43 ⑤: services/ticket-svc/test/transfer-f0511.test.ts
