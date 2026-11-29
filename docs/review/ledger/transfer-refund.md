@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 117 | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 62 | 186 |
+| A | 117 | 7 | 1 | 0 | 0 | 0 | 0 | 0 | 61 | 186 |
 | B | 81 | 25 | 0 | 0 | 0 | 0 | 0 | 20 | 3 | 129 |
-| 합계 | 198 | 32 | 0 | 0 | 0 | 0 | 0 | 20 | 65 | 315 |
+| 합계 | 198 | 32 | 1 | 0 | 0 | 0 | 0 | 20 | 64 | 315 |
 
 ## docs/features/transfer-refund.md
 
@@ -16,7 +16,7 @@
 | R-T2 | — | 받은 사람이 다른 회원에게 양도 시도 | 409, 보안 이벤트 기록 | 자동 시험 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-flow.test.mjs, services/ticket-svc/test-int/transfer-wiring.int.t… |
 | R-T3 | — | 양도 요청 중 결제자 취소 | 409, 안내 문구 | 자동 시험 | A | 시험: services/purchase-svc/test-int/cancellation.int.test.ts, services/purchase-svc/test/cancel-ticket.test.ts 외 1곳 |
 | R-T4 | — | 돌려받은 뒤 결제자 취소 | 공제율대로 결제자가 처음 결제한 수단으로 환급 | 자동 시험 | A | 시험: services/purchase-svc/test-int/cancellation.int.test.ts, services/purchase-svc/test/cancel-ticket.test.ts |
-| R-T5 | — | 수락·스캔·취소 동시 경합 1,000회 | 각 시도에서 정확히 하나만 성공 | 빈칸 | A | — |
+| R-T5 | — | 수락·스캔·취소 동시 경합 1,000회 | 각 시도에서 정확히 하나만 성공 | 측정 | A | F-05-11 부하 무대 · 수락·스캔·취소 동시 경합 1,000회는 k6 시나리오(`loadtest/scenarios/transfer-race.js`)로 두고 측정 창에서 돌린다. 동결 로컬 범위라 측정 결과가… |
 | R-T6 | — | 재량 면제 29만 원과 31만 원 | 29만 원은 `cs_lead` 1인 승인, 31만 원은 2인 승인이 필요하다 | 빈칸 | A | — |
 | R-T7 | — | 요청자가 자기 승인 업무를 승인 | 403 | 빈칸 | A | — |
 | R-T29 | ① | 승인 업무 철회와 만료(추천 적용 2026-10-28, 기술 검토… | ①은 WITHDRAWN과 사유가 남고 상위 승인자 알림이 멈춘다 | 빈칸 | A | — |
@@ -39,9 +39,9 @@
 | R-T23 | ⑤ | 판매 중지·재개·회차 취소 요청(추천 적용 2026-10-28… | ⑤ 409 `sale-not-suspended` | 자동 시험 | A | 시험: services/ops-svc/test-int/event-cancellations.int.test.ts, services/ops-svc/test/event-cancellation-request.test.ts… |
 | R-T23 | ⑥ | 판매 중지·재개·회차 취소 요청(추천 적용 2026-10-28… | ⑥ 요청이 생기고 판정·판정자 외 1인 확정·일괄 환불이 docs/planning/03 §2.11대로 이어진다 | 자동 시험 | A | 시험: services/ops-svc/test-int/event-cancellations.int.test.ts, services/ops-svc/test/event-cancellation-request.test.ts… |
 | R-T24 | — | 입장 시작 뒤 회차 취소(추천 적용 2026-10-28, 기술 검토… | 여섯 가지 모두 환급 대상이고, 입장 기록 마감을 기다리지 않고 일괄 환불이 시작된다. 보류 중이던 예매 취소는 공제 없이 전액으로 바뀌고, 양도 요청은 먼저… | 자동 시험 | A | 시험: services/purchase-svc/test-int/event-cancel-r-t24.int.test.ts, services/purchase-svc/test/event-ticket-canceller.tes… |
-| R-T25 | ① | 회차 취소·연기 때 진행 중인 양도 요청(추천 적용… | ① 양도 요청이 모두 WITHDRAWN(사유 `EVENT_CANCELLED`)이 되고, 같은 트랜잭션에서 결제자 환급이 걸려 3영업일 안에 끝난다. 받는 사람과… | 자동 시험 | A | 시험: services/ticket-svc/test-int/transfer-f052.int.test.ts, services/ticket-svc/test/transfer-f052.test.ts |
-| R-T25 | ② | 회차 취소·연기 때 진행 중인 양도 요청(추천 적용… | ② 철회와 수락 가운데 하나만 성공하고, 어느 쪽이든 환급은 결제자에게 한 번만 간다 | 자동 시험 | A | 시험: services/ticket-svc/test-int/transfer-f052.int.test.ts, services/ticket-svc/test-int/transfer-wiring.int.test.ts 외… |
-| R-T25 | ③ | 회차 취소·연기 때 진행 중인 양도 요청(추천 적용… | ③ 연기 확정 때 양도 요청이 WITHDRAWN(사유 `EVENT_POSTPONED`)이 되고, 회차 취소 요청은 REFUND_WINDOW에 머물다가 기간이… | 자동 시험 | A | 시험: services/ticket-svc/test-int/transfer-f052.int.test.ts, services/ticket-svc/test-int/transfer-wiring.int.test.ts 외… |
+| R-T25 | ① | 회차 취소·연기 때 진행 중인 양도 요청(추천 적용… | ① 양도 요청이 모두 WITHDRAWN(사유 `EVENT_CANCELLED`)이 되고, 같은 트랜잭션에서 결제자 환급이 걸려 3영업일 안에 끝난다. 받는 사람과… | 자동 시험 | A | 시험: services/purchase-svc/test/event-postpone-withdraw-f0511.test.ts, services/ticket-svc/test-int/transfer-f0511.int.te… |
+| R-T25 | ② | 회차 취소·연기 때 진행 중인 양도 요청(추천 적용… | ② 철회와 수락 가운데 하나만 성공하고, 어느 쪽이든 환급은 결제자에게 한 번만 간다 | 자동 시험 | A | 시험: services/purchase-svc/test/event-postpone-withdraw-f0511.test.ts, services/ticket-svc/test-int/transfer-f0511.int.te… |
+| R-T25 | ③ | 회차 취소·연기 때 진행 중인 양도 요청(추천 적용… | ③ 연기 확정 때 양도 요청이 WITHDRAWN(사유 `EVENT_POSTPONED`)이 되고, 회차 취소 요청은 REFUND_WINDOW에 머물다가 기간이… | 자동 시험 | A | 시험: services/purchase-svc/test/event-postpone-withdraw-f0511.test.ts, services/ticket-svc/test-int/transfer-f0511.int.te… |
 | R-T10 | — | 주최 측 귀책 판정, 할인 판매 표 포함 | 배상액이 실제 결제 금액의 10%이고(33,333원 결제는 원 미만 올림으로 3,334원, 기술 검토 낮음-095), PEAKET이 먼저 송금한 뒤 그 금액의… | 빈칸 | A | — |
 | R-T11 | — | 배상 계좌 입력 | DB·로그에 계좌번호가 없다(끝 4자리만) | 빈칸 | A | — |
 | R-T12 | — | 분쟁 접수 후 영업일 경과 | 3영업일·10영업일 기한 배지와 1영업일 전 알림 | 자동 시험 | A | 시험: services/ops-svc/test/cs-case-deadline-tick.test.ts, services/ops-svc/test/cs-case-deadlines.test.ts |
@@ -55,8 +55,8 @@
 | R-T20 | ① | CS 처리함 기한과 재발송: 추가 검증 이의·미보고 스캐너·환불 대기… | ① 기한 배지(10영업일·3영업일·3영업일)와 1영업일 전 알림이 맞다 | 자동 시험 | A | 시험: services/ops-svc/test/cs-case-deadline-tick.test.ts, services/ops-svc/test/cs-case-deadlines.test.ts |
 | R-T20 | ② | CS 처리함 기한과 재발송: 추가 검증 이의·미보고 스캐너·환불 대기… | ② 환불 계좌 요청이 다음 영업일·그다음 영업일 10:00과 그 뒤 7일마다 나간다(GAT-130에 합친 GAT-100이 한다, 추천 적용 2026-11-23… | ID만 | A | 시험: services/ops-svc/test/cs-approval-failure-cases.test.ts, services/ops-svc/test/cs-case-deadline-tick.test.ts 외 1곳 |
 | R-T20 | ③ | CS 처리함 기한과 재발송: 추가 검증 이의·미보고 스캐너·환불 대기… | ③ 실패한 승인 업무는 승인자가 approve를 다시 부르면(재인증) 같은 대상·금액으로만 다시 실행된다. 실행이 실패할 때 '승인 업무 실행 실패' 건이 하나… | 자동 시험 | A | 시험: services/ops-svc/test/cs-approval-failure-cases.test.ts |
-| R-T21 | ① | 양도 거절·철회의 멱등키와 알림 링크로 들어오는 경우: ① 같은… | ① 두 번째도 처음 결과를 돌려주고 상태는 한 번만 바뀐다 | 자동 시험 | A | 시험: services/ticket-svc/test/transfer-domain.test.ts, services/ticket-svc/test/transfer-service.test.ts |
-| R-T21 | ② | 양도 거절·철회의 멱등키와 알림 링크로 들어오는 경우: ① 같은… | ② 400 `idempotency-key-invalid`로 거절된다(키 필수, guidelines §4) | 자동 시험 | A | 시험: services/ticket-svc/test/transfer-service.test.ts, services/ticket-svc/test/transfers-http.test.ts |
+| R-T21 | ① | 양도 거절·철회의 멱등키와 알림 링크로 들어오는 경우: ① 같은… | ① 두 번째도 처음 결과를 돌려주고 상태는 한 번만 바뀐다 | 자동 시험 | A | 시험: services/ticket-svc/test/transfer-domain.test.ts, services/ticket-svc/test/transfer-f0511.test.ts 외 1곳 |
+| R-T21 | ② | 양도 거절·철회의 멱등키와 알림 링크로 들어오는 경우: ① 같은… | ② 400 `idempotency-key-invalid`로 거절된다(키 필수, guidelines §4) | 자동 시험 | A | 시험: services/ticket-svc/test/transfer-f0511.test.ts, services/ticket-svc/test/transfer-service.test.ts 외 1곳 |
 | R-T21 | ③ | 양도 거절·철회의 멱등키와 알림 링크로 들어오는 경우: ① 같은… | ③ 링크의 첫 요청에는 팬 쿠키가 실리지 않고 응답은 정적 셸이다. 양도 요청 조회와 수락·거절은 화면 스크립트가 같은 사이트로 보내는 요청으로 간다 | 자동 시험 | A | 시험: apps/web/src/_pages/transfer-offer/model/offer-flow.test.mjs, apps/web/src/_pages/transfer-offer/ui/live-wiring.test… |
 | R-T26 | ① | 예외 환불의 증빙과 미성년자 계약 취소(추천 적용 2026-10-28… | ① CS 책임자 1인 승인으로 3영업일 안에 환급된다. | 빈칸 | A | — |
 | R-T26 | ② | 예외 환불의 증빙과 미성년자 계약 취소(추천 적용 2026-10-28… | ② 확인 사실과 확인자만 기록되고 파일은 저장되지 않는다. | 빈칸 | A | — |
@@ -79,19 +79,19 @@
 | R-T30 | ③ | 소명이 들어오는 길(추천 적용 2026-10-30, §7.1 '소명이… | ③은 접수되지만 ops-svc가 '대상 아님'으로 닫고 팬에게 알린다. | 빈칸 | A | — |
 | R-T30 | ④ | 소명이 들어오는 길(추천 적용 2026-10-30, §7.1 '소명이… | ④는 그 승인 업무(SCR-046)에 '받은 분 소명 <제출됨>'으로 붙는다. | 빈칸 | A | — |
 | R-T30 | ⑤ | 소명이 들어오는 길(추천 적용 2026-10-30, §7.1 '소명이… | ⑤는 Outbox에 남았다가 ops-svc가 돌아오면 건이 한 번만 생긴다. ops-svc로 바로 가는 팬 요청은 0건이다 | 빈칸 | A | — |
-| R-T31 | ① | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ① 양도 요청이 WITHDRAWN(사유 `FRAUD_LOCK`)이 되고 티켓은 보낸 사람에게 남는다. 세 티켓의 `fraud_lock_case_id`가 사건… | 자동 시험 | A | 시험: services/ticket-svc/test-int/transfer.int.test.ts, services/ticket-svc/test/transfer-lock-grpc.test.ts 외 1곳 |
-| R-T31 | ② | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ② 양도 요청은 409 `transfer-locked`이고 키·보유자가 그대로다. 받은 사람의 돌려주기는 성공하고, 돌아온 표는 결제자에게… | 자동 시험 | A | 시험: services/ticket-svc/test/transfer-domain.test.ts, services/ticket-svc/test/transfer-service.test.ts |
-| R-T31 | ③ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ③ 공제율대로 환급된다 | 자동 시험 | A | 시험: services/ticket-svc/test/transfer-service.test.ts |
-| R-T31 | ④ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ④ 한 번 보낸 것과 결과가 같고 옛 판은 무시된다 | 자동 시험 | A | 시험: services/ticket-svc/test-int/transfer.int.test.ts, services/ticket-svc/test/transfer-service.test.ts |
-| R-T31 | ⑤ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑤ 그 티켓은 바뀌지 않고 응답에 따로 나온다 | 자동 시험 | A | 시험: services/ticket-svc/test/transfer-service.test.ts |
-| R-T31 | ⑥ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑥ `PERMISSION_DENIED` | 자동 시험 | A | 시험: services/ticket-svc/test/transfer-lock-grpc.test.ts |
-| R-T31 | ⑦ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑦ 매번 하나만 먼저 되고, 잠긴 뒤 넘어간 표가 0장이다 | 자동 시험 | A | 시험: services/ticket-svc/test-int/transfer.int.test.ts |
-| R-T31 | ⑧ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑧ 잠금이 풀리고 결제자에게 `FRAUD_TRANSFER_LOCK_RELEASED`가 한 번 간다 | ID만 | A | 시험: services/purchase-svc/test/cancel-ticket.test.ts, services/ticket-svc/test-int/transfer.int.test.ts 외 3곳 |
+| R-T31 | ① | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ① 양도 요청이 WITHDRAWN(사유 `FRAUD_LOCK`)이 되고 티켓은 보낸 사람에게 남는다. 세 티켓의 `fraud_lock_case_id`가 사건… | 자동 시험 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/ticket-svc/test-int/transfer.int.test.ts… |
+| R-T31 | ② | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ② 양도 요청은 409 `transfer-locked`이고 키·보유자가 그대로다. 받은 사람의 돌려주기는 성공하고, 돌아온 표는 결제자에게… | 자동 시험 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/ticket-svc/test/transfer-domain.test.ts… |
+| R-T31 | ③ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ③ 공제율대로 환급된다 | 자동 시험 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/ticket-svc/test/transfer-service.test.ts |
+| R-T31 | ④ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ④ 한 번 보낸 것과 결과가 같고 옛 판은 무시된다 | 자동 시험 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/ticket-svc/test-int/transfer.int.test.ts… |
+| R-T31 | ⑤ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑤ 그 티켓은 바뀌지 않고 응답에 따로 나온다 | 자동 시험 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/ticket-svc/test/transfer-service.test.ts |
+| R-T31 | ⑥ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑥ `PERMISSION_DENIED` | 자동 시험 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/ticket-svc/test/transfer-lock-grpc.test… |
+| R-T31 | ⑦ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑦ 매번 하나만 먼저 되고, 잠긴 뒤 넘어간 표가 0장이다 | 자동 시험 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/ticket-svc/test-int/transfer.int.test.ts |
+| R-T31 | ⑧ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑧ 잠금이 풀리고 결제자에게 `FRAUD_TRANSFER_LOCK_RELEASED`가 한 번 간다 | ID만 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/purchase-svc/test/cancel-ticket.test.ts… |
 | R-T31 | ⑨ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑨ ops-svc 호출 없이 `Ticket.transferLocked`가 거짓이 되고, 풀림 알림은 가지 않는다 | 자동 시험 | A | 시험: services/ticket-svc/test/transfer-service.test.ts |
-| R-T31 | ⑩ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑩ ops-svc 호출 없이 `Ticket.transferLocked`가 거짓이 되고, ops-svc가 다시 뜨면 사본의 잠금 상태를 풀림으로 보내 풀림 알림이… | ID만 | A | 시험: services/purchase-svc/test/cancel-ticket.test.ts, services/ticket-svc/test-int/transfer.int.test.ts 외 3곳 |
+| R-T31 | ⑩ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑩ ops-svc 호출 없이 `Ticket.transferLocked`가 거짓이 되고, ops-svc가 다시 뜨면 사본의 잠금 상태를 풀림으로 보내 풀림 알림이… | ID만 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/purchase-svc/test/cancel-ticket.test.ts… |
 | R-T31 | ⑪ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑪ `lockExpiresAt`이 처음 값 그대로다 | 자동 시험 | A | 시험: services/ticket-svc/test-int/transfer.int.test.ts |
-| R-T31 | ⑫ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑫ 반려·만료는 잠금이 풀리고, 철회는 잠금이 남는다 | ID만 | A | 시험: services/purchase-svc/test/cancel-ticket.test.ts, services/ticket-svc/test-int/transfer.int.test.ts 외 3곳 |
-| R-T31 | ⑬ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑬ "이 회차 표는 부정 예매 조사가 끝날 때까지 양도가 잠깁니다"가 보이고, 결제 뒤 발권한 표도 잠긴다 | ID만 | A | 시험: services/purchase-svc/test/cancel-ticket.test.ts, services/ticket-svc/test-int/transfer.int.test.ts 외 3곳 |
+| R-T31 | ⑫ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑫ 반려·만료는 잠금이 풀리고, 철회는 잠금이 남는다 | ID만 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/purchase-svc/test/cancel-ticket.test.ts… |
+| R-T31 | ⑬ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑬ "이 회차 표는 부정 예매 조사가 끝날 때까지 양도가 잠깁니다"가 보이고, 결제 뒤 발권한 표도 잠긴다 | ID만 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/purchase-svc/test/cancel-ticket.test.ts… |
 | R-T32 | ① | 부정 예매 사건 소명(추천 적용 2026-10-31, ADR-0171… | ① `support.cases-requested`(kind `APPEAL`, category `FRAUD_CASE`) 한 건, 그 사건에 이어진 CS… | 빈칸 | A | — |
 | R-T32 | ② | 부정 예매 사건 소명(추천 적용 2026-10-31, ADR-0171… | ② '대상 아님'으로 닫고 알린다 | 빈칸 | A | — |
 | R-T32 | ③ | 부정 예매 사건 소명(추천 적용 2026-10-31, ADR-0171… | ③ '기한 경과'로 닫고 알린다 | 빈칸 | A | — |
