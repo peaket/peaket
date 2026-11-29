@@ -288,3 +288,16 @@
 - F-06-3 구현 리뷰 IR-25(낮음): `relatedOrderIds`에 `targetRef`와 같은 주문을 넣으면 `orderCount`가 2가 되어 2인 승인으로 올라가고, `canApprove`는 소명 기한 전·기한 지난 건도 true다. 같은 주문을 합쳐 세고 소명 기한·기한을 `canApprove`에 반영한다(`services/ops-svc/src/modules/approvals/application/approval-lifecycle.ts:82-89`, `domain/approval-lifecycle.ts:151`)
 - F-06-3 구현 리뷰 IR-26(낮음): openapi `ApprovalRequest`에 `payeeDigest`가 없고, `docs/features/identity.md:291`의 resultToken 필드 목록에 `ci`가 없으며, `minor-contract-checks`의 `orderIds`에 maxItems 20이 없다. 계약·정본을 구현과 맞춘다
 - F-06-3 구현 리뷰 IR-27(낮음): 계획 `:396`은 시험 고정점을 `b1e5a5fa3`으로 적지만 `07012992d`가 시험 3파일을 +8/-8 고쳤다(다시 보기 4가 시험 이의로 닫음). 고정점을 `07012992d` 이후로 정정하거나 감독 예외를 기록한다
+- F-02-5 시험 리뷰 TR-06(중간): 적용 확인 행을 ops-svc 파드 둘이 동시에 볼 때 `FOR UPDATE SKIP LOCKED`로 한 번만 잡는지 시험이 없다(계획 14절 6, ADR-0365 결정 14). 실제 PostgreSQL에서 `CheckSettingsApply` 둘을 겹쳐 `opened` 합 1·경보 1건·행 한 번을 보고, 0026 색인을 `EXPLAIN`으로 확인한다.
+- F-02-5 시험 리뷰 TR-07(낮음): `delivery`가 마지막 사건 행(되돌리기·자동 만료)을 보이는지 HTTP에서 단언하지 않는다(계획 B16, ADR-0365 결정 14). 되돌리기·만료 뒤 `applyStatus`·`targetCount`·`unackedTargets`를 새 행으로 본다.
+- F-02-5 시험 리뷰 TR-08(낮음): queue-svc 대기 인원을 `seq`·`serving`·`skipped` 한 슬롯에서 한 번에 읽는지(원자적 Lua) 실제 Valkey에서 serving 전진과 겹쳐 재현하지 않는다(계획 8.3).
+- F-02-5 시험 리뷰 TR-09(낮음): `main.ts` 원문 정규식 시험은 주석 속 죽은 코드로도 통과할 수 있다. TR-01·TR-04의 실제 시작/조립 시험이 생기면 원문 검사는 보조로만 둔다(계획 13절).
+- F-02-5 시험 리뷰 TR-10(낮음): core-svc 관제 조치는 `not.toBe(503)`, 내부 경로는 `not.toBe(503)`·`Retry-After` 없음만 본다. 관제는 기대 상태(200 등), 내부는 401/403을 정확히 단언한다(ADR-0365 결정 17).
+- F-02-5 시험 리뷰 TR-11(낮음): 계획 9절은 C-T51을 'PostgreSQL·Kafka'라 적었지만 통합은 후기 저장소를 메모리로 쓴다. **닫음(2026-11-25)**: 계획 9절을 'Kafka(+메모리 후기 저장소)'로 고쳤다(판정은 그대로).
+- F-02-5 구현 리뷰 IR-10(낮음): IR-08(중간·통과 기준)과 같은 자리(적용 확인 `alertOpen` 저장 순서)의 중복 지적이다. IR-08을 고칠 때 함께 정리한다(services/ops-svc/src/modules/commands/application/check-settings-apply.ts:43-54)
+- F-02-5 구현 리뷰 IR-11(낮음): `LOG_LEVEL_SERVICES`·`LOG_LEVEL_RAISED`·`FEATURE_FLAGS`가 `domain/command-params.ts`와 `domain/setting-commands.ts`에 중복이다. 한 곳에서 export해 접수 검사와 사건 꼴이 갈라지지 않게 한다(계획 8.2)
+- F-02-5 구현 리뷰 IR-12(낮음): queue-svc 대기 인원을 `seq`·`serving`·`skipped` 세 번의 따로 읽기로 센다. 계획 8.3의 같은 슬롯 Lua 한 번(원자적 읽기)으로 바꾼다(services/queue-svc/src/modules/entry/adapters/redis-preview-waiting.ts:13-19)
+- F-02-5 구현 리뷰 IR-13(낮음): openapi `Command.params` 설명에 `LOG_LEVEL {service, level}`·`FEATURE_OFF {flag}`가 없고 `docs/api/proto/README.md` 호출 표에 `PreviewControl` 줄이 없다(계획 7·8.1)
+- F-02-5 구현 리뷰 IR-14(낮음): `ControlPreviewDryRunSource`가 계획 8.1에 없는 사유 `invalid-scope`를 내고, 명령 3에서 purchase/queue 어느 쪽에도 속하지 않는 키를 조용히 버린다. 모르는 키는 `unknown-key`로 남긴다(services/ops-svc/src/modules/commands/adapters/control-preview-dry-run-source.ts:57-75,176-179)
+- F-02-5 구현 리뷰 IR-15(낮음): `DrizzleSaleRecordCounter`가 '칸이 없으면 no-source'라고 적었지만 실제로는 0을 세거나 던진다. `seat_hold`·`payment_attempt`의 색인을 `EXPLAIN`으로 확인하고 원천 없음의 답(no-source 또는 0034)을 정한다(services/purchase-svc/src/modules/inventory/adapters/drizzle-sale-record-counter.ts:1-23, 계획 14절 3)
+- F-02-5 구현 리뷰 IR-16(낮음): `MemorySaleConfigStore.listOnsaleOpens`가 늘 `scale:null`이라 local·ci 메모리 세계에서는 `LOG_SAMPLING`이 나가지 않는다. 또 `docs/data.md`의 `command_apply_check`·ASVS 1.3.6·2.3.3·control-tower §5 갱신이 구현 범위에 없다(계획 7절 '정본(구현·기록 때)'). 기록 커밋에서 채운다(services/core-svc/src/modules/catalog/adapters/memory-sale-config-store.ts:40-46)

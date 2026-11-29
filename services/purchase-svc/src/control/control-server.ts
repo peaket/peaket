@@ -9,6 +9,7 @@ import * as protoLoader from '@grpc/proto-loader';
 import { controlV1Control } from '@peaket/contracts/proto';
 import { grpcServerOptions, withRunbookControl, type RunbookGateConfig, type RunbookProtoBundle } from '@peaket/platform';
 import type { SetSalePause, SetSaleSuspension } from '../modules/sale-control/index.js';
+import type { PreviewCounts } from '../modules/inventory/index.js';
 
 export const CONTROL_KIND_SALE_SUSPENSION = 'CONTROL_KIND_SALE_SUSPENSION';
 export const CONTROL_KIND_SALE_PAUSE = 'CONTROL_KIND_SALE_PAUSE';
@@ -44,6 +45,8 @@ export interface ControlDeps {
   readonly nowMs?: () => number;
   /** 런북 서명 관문 설정(없으면 묶음이 올 때 bundle-malformed) */
   readonly runbook?: RunbookGateConfig;
+  /** 사전 모의(PreviewControl). 없으면 UNIMPLEMENTED다(계획 8.3) */
+  readonly preview?: Pick<PreviewCounts, 'run'>;
 }
 
 const invalid = (message: string): Error => Object.assign(new Error(message), { code: grpc.status.INVALID_ARGUMENT });
@@ -115,6 +118,24 @@ async function applyInner(req: ControlRequest, deps: ControlDeps): Promise<Contr
   return { appliedVersion: result.revision, podName: deps.podName, appliedAtMs: nowMs };
 }
 
+/** 사전 모의 요청 하나(읽기 전용). 명령 3 종류·소문자 회차·키 1~16개만 받는다 */
+export async function previewControl(
+  r: Record<string, unknown>,
+  deps: ControlDeps,
+): Promise<{ counts: readonly { key: string; value: number; source: string; measuredAtMs: number }[]; unavailable: readonly { key: string; reason: string }[]; podName: string }> {
+  const fail = (code: number, message: string): never => {
+    throw Object.assign(new Error(message), { code });
+  };
+  if (!deps.preview) fail(grpc.status.UNIMPLEMENTED, '사전 모의를 조립하지 않았다');
+  if (String(r.kind ?? '') !== CONTROL_KIND_SALE_PAUSE) fail(grpc.status.UNIMPLEMENTED, '이 사전 모의 종류는 받지 않는다');
+  const scope = String(r.scope ?? '');
+  if (!LOWER_UUID.test(scope)) fail(grpc.status.INVALID_ARGUMENT, 'scope는 소문자 회차 ID여야 한다');
+  const keys = Array.isArray(r.keys) ? (r.keys as unknown[]).map((x) => String(x)) : [];
+  if (keys.length === 0 || keys.length > 16) fail(grpc.status.INVALID_ARGUMENT, 'keys는 1~16개여야 한다');
+  const result = await deps.preview!.run({ eventId: scope, keys });
+  return { counts: result.counts, unavailable: result.unavailable, podName: deps.podName };
+}
+
 // loadPackageDefinition은 서비스마다 클라이언트 생성자를 준다. 서버에는 그 생성자의 서비스 정의(.service)를 넘긴다(F-02-1에서 고침: 생성자를 넘기면 제어 포트를 열 때 던졌다)
 function controlPackage(): { ControlReceiver: { service: grpc.ServiceDefinition } } {
   const def = protoLoader.fromJSON(controlV1Control as Parameters<typeof protoLoader.fromJSON>[0], PROTO_LOAD_OPTIONS);
@@ -143,6 +164,17 @@ export async function startControlServer(o: { host: string; port: number; deps: 
             applied_at: { seconds: Math.floor(ack.appliedAtMs / 1000), nanos: (ack.appliedAtMs % 1000) * 1_000_000 },
           }),
         (err: unknown) => cb({ code: (err as { code?: number }).code ?? grpc.status.INTERNAL, message: err instanceof Error ? err.message : 'control-failed' }),
+      );
+    },
+    PreviewControl: (call: grpc.ServerUnaryCall<Record<string, unknown>, unknown>, cb: grpc.sendUnaryData<unknown>) => {
+      previewControl(call.request, o.deps).then(
+        (r) =>
+          cb(null, {
+            counts: r.counts.map((c) => ({ key: c.key, value: c.value, source: c.source, measured_at: { seconds: Math.floor(c.measuredAtMs / 1000), nanos: (c.measuredAtMs % 1000) * 1_000_000 } })),
+            unavailable: r.unavailable.map((u) => ({ key: u.key, reason: u.reason })),
+            pod_name: r.podName,
+          }),
+        (err: unknown) => cb({ code: (err as { code?: number }).code ?? grpc.status.INTERNAL, message: err instanceof Error ? err.message : 'preview-failed' }),
       );
     },
   };

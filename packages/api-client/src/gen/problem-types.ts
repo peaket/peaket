@@ -378,6 +378,7 @@ export type ProblemType =
   | 'review-already-written'
   | 'review-eligibility-unavailable'
   | 'review-event-cancelled'
+  | 'review-feature-off'
   | 'review-hidden-by-notice'
   | 'review-id-duplicate'
   | 'review-image-invalid'
@@ -876,6 +877,7 @@ export const PROBLEM_TYPES = {
   'review-already-written': { status: 409, title: "이 회차의 후기를 이미 썼습니다" },
   'review-eligibility-unavailable': { status: 503, title: "후기 자격을 잠시 확인할 수 없습니다" },
   'review-event-cancelled': { status: 403, title: "취소된 회차에는 후기를 쓸 수 없습니다" },
+  'review-feature-off': { status: 503, title: "후기 기능이 꺼져 있습니다(명령 9)" },
   'review-hidden-by-notice': { status: 409, title: "가린 후기는 고칠 수 없습니다" },
   'review-id-duplicate': { status: 400, title: "중복된 후기 ID가 있습니다" },
   'review-image-invalid': { status: 422, title: "사진을 붙일 수 없습니다" },

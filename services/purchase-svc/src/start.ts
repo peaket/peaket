@@ -223,6 +223,9 @@ import {
   HoldPauseView,
   type PaymentPauseSource,
   RedisOrderHolds,
+  DrizzleSaleRecordCounter,
+  PreviewCounts,
+  RedisPurchaseSessionCounter,
   RedisPurchaseSessionStore,
   RedisSaleCounts,
   RedisSeatSlots,
@@ -606,6 +609,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
             podName: podId,
             nowMs: () => systemClock.now(),
             runbook: runbookGateConfigFromProcess(env, 'purchase-svc', (e) => service.logger.warn({ runbookSecurity: e }, '런북 묶음을 거부했다')),
+            ...(database ? { preview: new PreviewCounts({ sessions: new RedisPurchaseSessionCounter(redis), records: new DrizzleSaleRecordCounter(database), clock: systemClock }) } : {}),
           },
         })
       : undefined;

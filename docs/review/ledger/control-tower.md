@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 121 | 96 | 0 | 0 | 0 | 10 | 0 | 24 | 86 | 337 |
-| 합계 | 121 | 96 | 0 | 0 | 0 | 10 | 0 | 24 | 86 | 337 |
+| B | 125 | 96 | 0 | 0 | 0 | 7 | 0 | 24 | 85 | 337 |
+| 합계 | 125 | 96 | 0 | 0 | 0 | 7 | 0 | 24 | 85 | 337 |
 
 ## docs/features/control-tower.md
 
@@ -16,7 +16,7 @@
 | C-T3 | — | 시스템 안전 한계 강제 통제 | 허용 기준값을 벗어난 동시 입장 목표 수치를 설정하려 하면 422 Unprocessable Entity로 바로 거절되고, 시스템 반영이 0건임을 입증한다. | 자동 시험 | B | 시험: services/ops-svc/test-int/command-lifecycle.int.test.ts, services/ops-svc/test/command-lifecycle-http.test.ts |
 | C-T4 | — | 2인 상호 승인 무결성 | 명령 요청자와 승인자가 같은 계정이면 승인이 거부되고, 10분 대기 시간 초과 시 자동으로 만료된다. | 자동 시험 | B | 시험: apps/console-host/src/pages/commands/model/card-state.test.mjs, apps/console-host/src/pages/commands/model/command-a… |
 | C-T5 | — | 위험 명령 재인증 강제 | 킬스위치 같은 중대 명령을 낼 때 5분 이내의 유효한 재인증 토큰이 없으면 403 Forbidden으로 차단된다. | 자동 시험 | B | 시험: apps/console-host/src/features/admin-reauth/reauth-act.test.mjs, apps/console-host/src/pages/commands/model/command-… |
-| C-T6 | ① | 명령 사전 실행 모의(dry-run) | ① 명령 집행 전, 센 값은 같은 시각의 원천(대기열 Redis·purchase DB·게이트웨이 집계)에서 직접 센 값과 같고 | 다른 단계 | B | BAT-365 · dry-run 센 값이 같은 시각의 원천(대기열 Redis·purchase DB·게이트웨이 집계)에서 직접 센 값과 같은지는 받는 쪽이 센 값을 주는 읽기 전용… |
+| C-T6 | ① | 명령 사전 실행 모의(dry-run) | ① 명령 집행 전, 센 값은 같은 시각의 원천(대기열 Redis·purchase DB·게이트웨이 집계)에서 직접 센 값과 같고 | 자동 시험 | B | 시험: services/admission-ctrl/test-int/f025-preview-leader.int.test.ts, services/admission-ctrl/test/f025-preview-leader.t… |
 | C-T6 | ② | 명령 사전 실행 모의(dry-run) | ② 예측 값은 식과 넣은 값·가정이 함께 표시된다. | 자동 시험 | B | 시험: apps/console-host/src/pages/commands/model/dry-run.test.mjs, apps/console-host/src/pages/commands/ui/connected/conne… |
 | C-T6 | ③ | 명령 사전 실행 모의(dry-run) | ③ 실행 5분 [가정] 뒤 예측과 실제 값이 명령 기록에 남는다(추천 적용 2026-10-28, 기술 검토 낮음-059, §4. 세부 번호는 추천 적용… | 자동 시험 | B | 시험: services/ops-svc/test-int/command-lifecycle.int.test.ts, services/ops-svc/test/command-dry-run.test.ts |
 | C-T7 | ① | 파드 ack 시간 초과 예외 처리 | ① 대상 파드의 수신 확인이 시간 초과되면 FAILED 상태로 바뀌고, … 은 서버, | 자동 시험 | B | 시험: services/ops-svc/test/f027-runbook-command-line.test.ts |
@@ -100,10 +100,10 @@
 | C-T48 | — | 받는 쪽 과부하 중 제어 명령 | purchase-svc에 이벤트 루프 지연 p99 200ms [가정]가 나는 부하를 건 채 명령 3을 내면, 제어 gRPC(데드라인 1초 [가정], 같은 명령… | 빈칸 | B | — |
 | C-T49 | — | KMS 정지 중 명령 커밋 | KMS 호출을 막은 채 명령 2를 내면 접수 p95 500ms 안에 커밋·전파된다. mac이 빈 감사 행이 1분 [가정]을 넘으면 SEV2가 뜨고, KMS를… | 자동 시험 | B | 시험: services/ops-svc/test-int/audit-chain-mac.int.test.ts, services/ops-svc/test/audit-mac.test.ts |
 | C-T50 | — | 킬스위치 중 확장·재시작 | 명령 3이 ACKED인 회차에서 purchase-svc를 둘에서 여섯으로 늘리고, 다른 시험에서는 파드 하나를 강제로 다시 시작한다. 새 파드의 홀드·결제… | 자동 시험 | B | 시험: services/purchase-svc/test-int/f021-sale-pause-control.int.test.ts |
-| C-T51 | — | 오래 끈 기능 플래그 | 관람 후기 기능 플래그를 명령 9로 끄고 시계를 8일 넘긴 뒤 core-svc를 다시 시작하면 새 파드에서도 꺼져 있다. 만료가 지난 로그 레벨 값은 새 파드가… | 자동 시험 | B | 시험: packages/platform/test/control-log-sampling.test.ts |
+| C-T51 | — | 오래 끈 기능 플래그 | 관람 후기 기능 플래그를 명령 9로 끄고 시계를 8일 넘긴 뒤 core-svc를 다시 시작하면 새 파드에서도 꺼져 있다. 만료가 지난 로그 레벨 값은 새 파드가… | 자동 시험 | B | 시험: packages/platform/test/control-log-sampling.test.ts, services/core-svc/test-int/f025-c-t51.int.test.ts |
 | C-T52 | — | 에러 버짓 100% 소진과 Degraded 후보 추천(추천 적용… | 온세일 윈도우 안에서 결제 확정 여정의 에러 버짓을 100% 소진시키면, 시스템이 Degraded Mode 후보를 추천하고 긴급 알림을 보낸다. 운영자 한 명의… | 빈칸 | B | — |
 | C-T53 | — | Kafka 장애 중 대체 결제사 전환(추천 적용 2026-10-29… | 로컬 거래·제어 Kafka(Strimzi)를 막은 채 명령 6 대체 결제사 전환을 내면, 제어 gRPC로 payment-svc 모든 파드와… | 자동 시험 | B | 시험: services/ops-svc/test-int/f022-pg-switch-e2e.int.test.ts |
-| C-T54 | — | 설정형 명령의 적용 확인(추천 적용 2026-10-29… | 명령 8(로그 레벨)을 내고 받는 서비스 파드 하나가 설정 사건을 받지 못하게 하면, 30초 [가정] 안에 명령 카드가 '적용 확인 중'에서 '적용 확인 안… | 빈칸 | B | — |
+| C-T54 | — | 설정형 명령의 적용 확인(추천 적용 2026-10-29… | 명령 8(로그 레벨)을 내고 받는 서비스 파드 하나가 설정 사건을 받지 못하게 하면, 30초 [가정] 안에 명령 카드가 '적용 확인 중'에서 '적용 확인 안… | 자동 시험 | B | 시험: services/ops-svc/test-int/f025-apply-check.int.test.ts, services/ops-svc/test/f025-apply-check.test.ts 외 1곳 |
 | C-T55 | ① | 경보 링크 허용 목록(추천 적용 2026-10-30, §8… | ①만 콘솔 경보 배너와 패널에 새 탭 링크(`rel="noopener"`)로 보이고 | 빈칸 | B | — |
 | C-T55 | ② | 경보 링크 허용 목록(추천 적용 2026-10-30, §8… | ②는 글자로만 보인다. 어느 경우든 ops-svc에서 경보 주소로 나간 연결이 0번이다(시험 서버 접속 기록). `runbookUrl`이 빈 경보는… | 빈칸 | B | — |
 | C-T55 | ③ | 경보 링크 허용 목록(추천 적용 2026-10-30, §8… | ③는 글자로만 보인다. 어느 경우든 ops-svc에서 경보 주소로 나간 연결이 0번이다(시험 서버 접속 기록). `runbookUrl`이 빈 경보는… | 빈칸 | B | — |
@@ -179,10 +179,10 @@
 | C-T74 | ③ | 자료 요청 점검표에 더한 넷(추천 적용 2026-10-31, §9… | ③은 점검표 실패로 REFUSED(422, 거부 사유 기록) | 빈칸 | B | — |
 | C-T74 | ④ | 자료 요청 점검표에 더한 넷(추천 적용 2026-10-31, §9… | ④는 그 항목이 점검표에서 '영장 없이 내지 않음'으로 빠지고 법이 정한 항목만 추출 범위로 고를 수 있다 | 빈칸 | B | — |
 | C-T74 | ⑤ | 자료 요청 점검표에 더한 넷(추천 적용 2026-10-31, §9… | ⑤는 제출 파일에 연결 그래프·행동 요약·TLS 지문·봇 라벨·조사관 의견이 없고, 제출 기록에 받는 쪽에 이용 제한·안전조치를 요청하는 문구가 붙는다 | 빈칸 | B | — |
-| C-T75 | ① | 온세일 구간의 정상 로그 줄 표본(추천 적용 2026-11-22… | ① T-10분 직전에는 사건이 없고 직후에 `control.settings` `LOG_SAMPLING`(범위 `PLATFORM`, `oneIn` 100… | 다른 단계 | B | F-02-1(OPS-300, 옛 BAT-365) · `LOG_SAMPLING`을 내는 쪽은 ops-svc의 `control.settings` Outbox와 릴레이가 있어야 한다(asyncapi… |
+| C-T75 | ① | 온세일 구간의 정상 로그 줄 표본(추천 적용 2026-11-22… | ① T-10분 직전에는 사건이 없고 직후에 `control.settings` `LOG_SAMPLING`(범위 `PLATFORM`, `oneIn` 100… | 자동 시험 | B | 시험: services/ops-svc/test/f025-log-sampling.test.ts |
 | C-T75 | ② | 온세일 구간의 정상 로그 줄 표본(추천 적용 2026-11-22… | ② 정상 2xx 줄의 `sampleRate`가 100이 되고 4xx·5xx는 여전히 1이다 | 자동 시험 | B | 시험: packages/platform/test-int/control-sync.int.test.ts, packages/platform/test/control-log-sampling.test.ts 외 8곳 |
-| C-T75 | ③ | 온세일 구간의 정상 로그 줄 표본(추천 적용 2026-11-22… | ③ T+20분 직후 `expiresAt`을 T+90분으로 늦춘 사건이 한 번 더 나오고, T+60분에도 비율은 100이다. T+90분 직후 비율이 시작 설정… | 자동 시험 | B | 시험: packages/platform/test/control-log-sampling.test.ts |
-| C-T75 | ④ | 온세일 구간의 정상 로그 줄 표본(추천 적용 2026-11-22… | ④ `eventKey`가 같아 소비자는 한 번만 적용한다 | 다른 단계 | B | F-02-1(OPS-300, 옛 BAT-365) · ops-svc 복제 둘이 같은 구간에 같은 `eventKey`를 내는지는 생산 쪽이 생겨야 본다(C-T75 ①과 같은 까닭). 소비 쪽 한 번만 적용은… |
+| C-T75 | ③ | 온세일 구간의 정상 로그 줄 표본(추천 적용 2026-11-22… | ③ T+20분 직후 `expiresAt`을 T+90분으로 늦춘 사건이 한 번 더 나오고, T+60분에도 비율은 100이다. T+90분 직후 비율이 시작 설정… | 자동 시험 | B | 시험: packages/platform/test/control-log-sampling.test.ts, services/ops-svc/test/f025-log-sampling.test.ts |
+| C-T75 | ④ | 온세일 구간의 정상 로그 줄 표본(추천 적용 2026-11-22… | ④ `eventKey`가 같아 소비자는 한 번만 적용한다 | 자동 시험 | B | 시험: services/ops-svc/test/f025-log-sampling.test.ts |
 | C-T75 | ⑤ | 온세일 구간의 정상 로그 줄 표본(추천 적용 2026-11-22… | ⑤ 구간 안 새 파드는 마지막 값을 적용하고, 끝난 뒤 뜬 파드는 만료된 값을 무시한다 | 자동 시험 | B | 시험: packages/platform/test-int/control-sync.int.test.ts, packages/platform/test/control-log-sampling.test.ts |
 | C-T76 | ① | 지표 라벨 규칙(추천 적용 2026-11-22, BUILD_ORDER… | ① 금지 라벨(계정 ID·연계정보·세션 토큰·대기 순번·좌석 ID·클라이언트 IP·User-Agent·주문 번호 꼴의 이름)이 하나도 없다 | 자동 시험 | B | 시험: packages/platform/test/metric-rules.test.ts |
 | C-T76 | ② | 지표 라벨 규칙(추천 적용 2026-11-22, BUILD_ORDER… | ②이름이 Prometheus 이름 규칙을 따르고 Counter는 `_total`로 끝난다 | 자동 시험 | B | 시험: packages/platform/test/metric-rules.test.ts |
@@ -208,7 +208,7 @@
 | v5.0.0-1.3.3 | — | L2 | 위험할 수 있는 문맥에 넘기는 데이터는 그 문맥에 안전한 문자만 허용하고 너무 긴 입력을 자르는 등 미리 정화한다. | 자동 시험 | B | 시험: services/ops-svc/test/compliance-notices.http.test.ts, services/ops-svc/test/post-review.test.ts |
 | v5.0.0-1.3.4 | — | L2 | 사용자가 준 SVG는 애플리케이션에 안전한 태그·속성만 담도록 검증하거나 정화한다(`script`·`foreignObject` 제외). | 해당 없음 | B | 해당 없음(SVG를 받지 않는다. 요청서 원본은 PDF만 받는다, V5) |
 | v5.0.0-1.3.5 | — | L2 | 사용자가 넣은 Markdown·CSS·XSL·BBCode 같은 스크립트·표현식 템플릿 내용을 정화하거나 끈다. | ID만 | B | 다른 곳 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/seatmap-parse.test.ts 외 1곳 (영역:… |
-| v5.0.0-1.3.6 | — | L2 | 다른 서비스를 부르는 데 쓰기 전에 신뢰하지 않는 값을 프로토콜·도메인·경로·포트 허용 목록과 대조하고 위험할 수 있는 문자를 정화해 SSRF를 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/production-image.int.test.ts, services/core-svc/test-int/seatmap-import.int.test.ts 외 2곳 |
+| v5.0.0-1.3.6 | — | L2 | 다른 서비스를 부르는 데 쓰기 전에 신뢰하지 않는 값을 프로토콜·도메인·경로·포트 허용 목록과 대조하고 위험할 수 있는 문자를 정화해 SSRF를 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/production-image.int.test.ts, services/core-svc/test-int/seatmap-import.int.test.ts 외 4곳 |
 | v5.0.0-1.3.7 | — | L2 | 신뢰하지 않는 입력으로 템플릿을 만들지 않아 템플릿 주입을 막고, 불가피하면 템플릿에 넣는 신뢰하지 않는 입력을 정화하거나 엄격히 검증한다. | ID만 | B | 다른 곳 시험: services/realtime-gw/test-int/stream.int.test.ts, services/realtime-gw/test/hub.test.ts (영역:… |
 | v5.0.0-1.3.8 | — | L2 | JNDI 조회에 넣기 전에 입력을 정화하고 JNDI를 안전하게 설정한다. | 해당 없음 | B | 해당 없음(JNDI를 쓰지 않는다) |
 | v5.0.0-1.3.9 | — | L2 | memcache로 보내기 전에 내용을 정화한다. | 해당 없음 | B | 해당 없음(memcache를 쓰지 않는다. `ops-svc`는 공유 Redis(메모리에 데이터를 두는 빠른 저장소)도 쓰지 않는다, ADR-0102) |
@@ -227,7 +227,7 @@
 | v5.0.0-2.2.3 | — | L2 | 관련 데이터 항목의 조합이 미리 정한 규칙에 맞는지 확인한다. | 자동 시험 | B | 시험: services/ops-svc/test/compliance-notices.http.test.ts, services/ops-svc/test/pg-assign-command.test.ts 외 27곳 |
 | v5.0.0-2.3.1 | — | L1 | 같은 사용자의 업무 흐름을 정해진 순서대로만 처리하고 단계를 건너뛰지 못하게 한다. | 자동 시험 | B | 시험: services/ops-svc/test/command-lifecycle-http.test.ts, services/ops-svc/test/research-export-http.test.ts |
 | v5.0.0-2.3.2 | — | L2 | 문서화된 업무 로직 한도를 구현해 악용을 막는다. | 자동 시험 | B | 시험: services/ops-svc/test-int/command-lifecycle.int.test.ts, services/ops-svc/test/command-lifecycle-http.test.ts |
-| v5.0.0-2.3.3 | — | L2 | 업무 로직 수준의 트랜잭션으로 작업이 전부 성공하거나 이전의 올바른 상태로 되돌아가게 한다. | 자동 시험 | B | 시험: services/ops-svc/test-int/approval-request.int.test.ts, services/ops-svc/test-int/command-lifecycle.int.test.ts 외 7곳 |
+| v5.0.0-2.3.3 | — | L2 | 업무 로직 수준의 트랜잭션으로 작업이 전부 성공하거나 이전의 올바른 상태로 되돌아가게 한다. | 자동 시험 | B | 시험: services/ops-svc/test-int/approval-request.int.test.ts, services/ops-svc/test-int/command-lifecycle.int.test.ts 외 9곳 |
 | v5.0.0-2.3.4 | — | L2 | 한정 수량 자원이 로직 조작으로 이중 예약되지 않도록 업무 수준 잠금을 쓴다. | 해당 없음 | B | 해당 없음(관제 업무에 한정 수량 자원이 없다. 같은 범위·종류의 명령이 겹치면 판 번호가 큰 쪽이 이기고, 승인 대기·전파 중 겹침은 콘솔이 표시한다, control-tower §4) |
 | v5.0.0-2.4.1 | — | L2 | 데이터 유출, 쓰레기 데이터, 할당량 소진, 레이트 리밋 위반, 서비스 거부, 비싼 자원 남용으로 이어지는 과도한 호출을 막는 자동화 방지 통제를 둔다. | ID만 | B | 다른 곳 시험: packages/platform/test-int/tenant-rate-limit.int.test.ts, packages/platform/test/body-limit.test.ts 외 42곳 (영역:… |
 | v5.0.0-3.2.1 | — | L1 | API 응답·사용자가 올린 파일 등이 잘못된 문맥(HTML 등)으로 그려지지 않게 한다(`Sec-Fetch-*`, CSP sandbox… | 자동 시험 | B | 시험: services/ops-svc/test/bot-review-http.test.ts, services/ops-svc/test/research-export-http.test.ts |

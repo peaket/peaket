@@ -8,8 +8,10 @@ import { controlV1Control } from '@peaket/contracts/proto';
 import { type RunbookGateConfig, type RunbookProtoBundle, withRunbookControl } from '@peaket/platform';
 import { type GrpcServiceBinding, startGrpcServer } from '../grpc-server.js';
 import { QUEUE_NOTICE_KINDS, QueueNoticeRejected, type QueueNoticeKind, type SetQueueNotice, type SetSaleSuspensionCopy } from '../modules/sale/index.js';
+import type { PreviewWaiting } from '../modules/entry/index.js';
 
 export const CONTROL_KIND_SALE_SUSPENSION = 'CONTROL_KIND_SALE_SUSPENSION';
+export const CONTROL_KIND_SALE_PAUSE = 'CONTROL_KIND_SALE_PAUSE';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PROTO_LOAD_OPTIONS: protoLoader.Options = { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true };
 
@@ -41,6 +43,8 @@ export interface QueueControlDeps {
   readonly onError?: (method: string, err: unknown) => void;
   /** 런북 서명 관문 설정(없으면 묶음이 올 때 bundle-malformed) */
   readonly runbook?: RunbookGateConfig;
+  /** 사전 모의(PreviewControl, F-02-5). 없으면 UNIMPLEMENTED다 */
+  readonly preview?: Pick<PreviewWaiting, 'run'>;
 }
 
 /** ControlReceiver의 queue-svc 처리기(ApplyControl 하나) */
@@ -99,6 +103,28 @@ export function saleSuspensionControlBinding(deps: QueueControlDeps): GrpcServic
         return;
       }
       inner().then(ack, failed);
+    },
+    PreviewControl: (call: grpc.ServerUnaryCall<Record<string, unknown>, unknown>, cb: grpc.sendUnaryData<unknown>) => {
+      const fail = (code: number, message: string): void => {
+        deps.onError?.('PreviewControl', new Error(message));
+        cb({ code, message });
+      };
+      if (!deps.preview) return fail(grpc.status.UNIMPLEMENTED, '사전 모의를 조립하지 않았다');
+      const r = call.request;
+      if (String(r.kind ?? '') !== CONTROL_KIND_SALE_PAUSE) return fail(grpc.status.UNIMPLEMENTED, '이 사전 모의 종류는 받지 않는다');
+      const scope = String(r.scope ?? '');
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(scope)) return fail(grpc.status.INVALID_ARGUMENT, 'scope는 소문자 회차 ID여야 한다');
+      const keys = Array.isArray(r.keys) ? (r.keys as unknown[]).map((x) => String(x)) : [];
+      if (keys.length === 0 || keys.length > 16) return fail(grpc.status.INVALID_ARGUMENT, 'keys는 1~16개여야 한다');
+      deps.preview!.run({ eventId: scope, keys }).then(
+        (p) =>
+          cb(null, {
+            counts: p.counts.map((c) => ({ key: c.key, value: c.value, source: c.source, measured_at: { seconds: Math.floor(c.measuredAtMs / 1000), nanos: (c.measuredAtMs % 1000) * 1_000_000 } })),
+            unavailable: p.unavailable.map((u) => ({ key: u.key, reason: u.reason })),
+            pod_name: deps.podName,
+          }),
+        (err: unknown) => fail(grpc.status.INTERNAL, err instanceof Error ? err.message : 'preview-failed'),
+      );
     },
   };
   return { definition: controlPackage().ControlReceiver.service, handlers };
