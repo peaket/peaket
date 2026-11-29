@@ -5,6 +5,7 @@ import { CLOCK, type Clock } from '@peaket/platform';
 import { ACCOUNT_CLAIMS, type AccountClaims, SESSION_SIGNALS, SESSION_STORE, type SessionSignals, type SessionStore, TOKEN_SIGNER, type TokenSigner } from '../domain/ports.js';
 import { decideRefresh, fanEndedReason, SESSION_IDLE_MS, sessionAlive } from '../domain/session.js';
 import { newRefreshToken, refreshHash } from './create-session.js';
+import { recordLegalAccess } from '../legal-access-log.js';
 
 export type RefreshResult =
   | { result: 'OK'; accountId: string; sessionId: string; accessToken: string; accessTokenExpiresAt: number; refreshToken: string; refreshTokenExpiresAt: number }
@@ -25,7 +26,7 @@ export class RefreshSession {
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
-  async run(i: { refreshToken: string }): Promise<RefreshResult> {
+  async run(i: { refreshToken: string; clientIp?: string; userAgent?: string; requestId?: string }): Promise<RefreshResult> {
     if (!SHAPE.test(i.refreshToken)) {
       this.signals.refreshed('fan', 'invalid');
       return { result: 'INVALID' };
@@ -69,13 +70,16 @@ export class RefreshSession {
     });
     if (r.kind === 'invalid') {
       this.signals.refreshed('fan', 'invalid');
+      recordLegalAccess({ event: 'REFRESH', result: 'FAILED', failure: 'session', clientIp: i.clientIp, userAgent: i.userAgent, requestId: i.requestId });
       return r.ended ? { result: 'INVALID', ended: r.ended } : { result: 'INVALID' };
     }
     if (r.kind === 'reuse') {
       this.signals.refreshed('fan', 'reused');
+      recordLegalAccess({ event: 'REFRESH', result: 'FAILED', failure: 'session', clientIp: i.clientIp, userAgent: i.userAgent, requestId: i.requestId });
       return { result: 'REUSED', ended: 'REFRESH_REUSE' };
     }
     this.signals.refreshed('fan', r.kind === 'rotate' ? 'rotated' : 'retried');
+    recordLegalAccess({ event: 'REFRESH', result: 'SUCCESS', clientIp: i.clientIp, userAgent: i.userAgent, requestId: i.requestId ?? r.sessionId, accountId: r.accountId });
     const { access } = r;
     return {
       result: 'OK',

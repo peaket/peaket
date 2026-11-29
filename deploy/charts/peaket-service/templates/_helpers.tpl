@@ -26,6 +26,10 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- define "peaket.servicePodTemplate" -}}
 {{- $name := include "peaket.name" . }}
 {{- $leases := include "peaket.leaderLeases" . | fromJsonArray }}
+{{- /* 법정 seq 단일 writer(IR-13): 자동 확장·카나리·영속 볼륨 없이는 한 파드만 쥐게 할 수 없다 */}}
+{{- if and .Values.service.legalAccessSeq.enabled .Values.service.autoscaling.enabled }}{{ fail "service.legalAccessSeq.enabled이면 service.autoscaling.enabled를 켤 수 없다(법정 seq 단일 writer, IR-13)" }}{{ end }}
+{{- if and .Values.service.legalAccessSeq.enabled .Values.service.rollout.enabled }}{{ fail "service.legalAccessSeq.enabled이면 service.rollout.enabled를 켤 수 없다(법정 seq 단일 writer, IR-13)" }}{{ end }}
+{{- if and .Values.service.legalAccessSeq.enabled (not .Values.service.persistence.enabled) }}{{ fail "service.legalAccessSeq.enabled이면 service.persistence.enabled가 필요하다(ReadWriteOnce PVC, IR-13)" }}{{ end }}
 metadata:
   labels:
     {{- include "peaket.labels" . | nindent 4 }}
@@ -373,8 +377,8 @@ startupProbe:
 {{- $kind := first $kinds -}}
 {{- if eq $kind "hostPath" -}}
 {{- if not (has $env (list "local" "ci")) -}}{{- fail (printf "%s: hostPath 볼륨 %v는 PEAKET_ENV local·ci에서만 쓴다(%s)" $where .name $env) -}}{{- end -}}
-{{- else if not (has $kind (list "secret" "configMap" "emptyDir")) -}}
-{{- fail (printf "%s: 볼륨 %v의 종류 %s는 받지 않는다(secret·configMap·emptyDir, local·ci의 hostPath만)" $where .name $kind) -}}
+{{- else if not (has $kind (list "secret" "configMap" "emptyDir" "persistentVolumeClaim")) -}}
+{{- fail (printf "%s: 볼륨 %v의 종류 %s는 받지 않는다(secret·configMap·emptyDir·persistentVolumeClaim, local·ci의 hostPath만)" $where .name $kind) -}}
 {{- end -}}
 {{- end -}}
 {{- toYaml .volumes -}}

@@ -3,7 +3,7 @@
 import 'reflect-metadata';
 import { createServer } from 'node:http';
 import { type AdminAuthzPort, createCircuitBreaker, createService, fakeClock } from '@peaket/platform';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { JoseAdminTokenSigner } from '../src/modules/admin/adapters/jose-admin-token-signer.js';
 import { LocalPepper } from '../src/modules/admin/adapters/local-pepper.js';
@@ -80,8 +80,8 @@ afterAll(async () => {
   await svc?.close();
 });
 
-const post = (path: string, body: object, ip = '203.0.113.10') =>
-  svc.http.inject({ method: 'POST', url: path, headers: { 'content-type': 'application/json', 'x-forwarded-for': ip }, payload: JSON.stringify(body) });
+const post = (path: string, body: object, ip = '203.0.113.10', extra: Record<string, string> = {}) =>
+  svc.http.inject({ method: 'POST', url: path, headers: { 'content-type': 'application/json', 'x-forwarded-for': ip, ...extra }, payload: JSON.stringify(body) });
 
 describe('REST 꼴(openapi AdminLoginPasswordStep·AdminLoginStep)', () => {
   test('맞으면200과loginStep·next·expiresInSeconds이고캐시하지않는다', async () => {
@@ -282,9 +282,26 @@ describe('로그인 2단계 REST(openapi AdminLoginSecondStep·AdminLoginDone, B
     clock.advance(30_000);
     const r1 = await post('/v1/ops/auth/sessions', { email: 'ops.http@peaket.example', password: PW }, '198.51.100.141');
     const { loginStep } = JSON.parse(r1.payload) as { loginStep: string };
-    const bad = await post('/v1/ops/auth/sessions', { loginStep, code: totpAt(seeds[OPS]!, Math.floor(clock.now() / 30_000)) === '123456' ? '654321' : '123456' }, '198.51.100.141');
+    const chunks: string[] = [];
+    const spy = vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: string | Uint8Array) => {
+      chunks.push(String(chunk));
+      return true;
+    }) as never);
+    let bad: Awaited<ReturnType<typeof post>>;
+    try {
+      bad = await post('/v1/ops/auth/sessions', { loginStep, code: totpAt(seeds[OPS]!, Math.floor(clock.now() / 30_000)) === '123456' ? '654321' : '123456' }, '198.51.100.141');
+    } finally {
+      spy.mockRestore();
+    }
     expect(bad.statusCode).toBe(401);
     expect(JSON.parse(bad.payload)).toMatchObject({ type: 'https://peaket.example/problems/admin-login-code-invalid', remainingAttempts: 4 });
+    const line = chunks
+      .join('')
+      .split('\n')
+      .filter((l) => l.includes('"kind":"legal-access"'))
+      .map((l) => JSON.parse(l) as Record<string, unknown>)
+      .find((l) => l.event === 'LOGIN' && l.result === 'FAILED' && l.failure === 'totp');
+    expect(line).toMatchObject({ failure: 'totp', account_id: OPS, client_ip: '198.51.100.141' });
     const ok = await post('/v1/ops/auth/sessions', { loginStep, code: totpAt(seeds[OPS]!, Math.floor(clock.now() / 30_000)) }, '198.51.100.141');
     expect(ok.statusCode).toBe(200);
     const c = cookieMap(ok.headers['set-cookie']);
@@ -295,6 +312,32 @@ describe('로그인 2단계 REST(openapi AdminLoginSecondStep·AdminLoginDone, B
   test('두단계꼴을섞은본문은400이다', async () => {
     expect((await post('/v1/partner/auth/sessions', { email: 'minji.kim@haeoreum.example', password: PW, loginStep: 'A'.repeat(43), code: '123456' })).statusCode).toBe(400);
     expect((await post('/v1/partner/auth/sessions', { loginStep: 'short', code: '123456' })).statusCode).toBe(400);
+  });
+
+  test('IR-25 관리 로그인 1단계 실패 줄이 HTTP x-request-id를 request_id로 쓴다', async () => {
+    const chunks: string[] = [];
+    const spy = vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: string | Uint8Array) => {
+      chunks.push(String(chunk));
+      return true;
+    }) as never);
+    try {
+      const r = await post(
+        '/v1/partner/auth/sessions',
+        { email: 'ir25-nobody@haeoreum.example', password: '봄비내리는월요일아침의커피세잔' },
+        '198.51.100.25',
+        { 'x-request-id': 'admin-login-ir25' },
+      );
+      expect(r.statusCode).toBe(401);
+    } finally {
+      spy.mockRestore();
+    }
+    const line = chunks
+      .join('')
+      .split('\n')
+      .filter((l) => l.includes('"kind":"legal-access"'))
+      .map((l) => JSON.parse(l) as Record<string, unknown>)
+      .find((l) => l.event === 'LOGIN' && l.result === 'FAILED' && l.failure === 'password');
+    expect(line).toMatchObject({ failure: 'password', request_id: 'admin-login-ir25', client_ip: '198.51.100.25' });
   });
 });
 

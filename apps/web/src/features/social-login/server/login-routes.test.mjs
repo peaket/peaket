@@ -229,6 +229,15 @@ test('I-T71_⑤ 만료된 액세스 토큰으로도 로그아웃은 그 세션�
   assert.ok(identity.sessions.get(lastCall('EndSession').session_id).ended);
 });
 
+test('IR-25 로그아웃 HTTP x-request-id가 EndSession 메타데이터로 간다', async () => {
+  const b = new Browser();
+  await login(b);
+  const r = await b.go(`${web.url}/logout`, { method: 'POST', headers: { origin: web.url, 'x-request-id': 'logout-http-ir25' } });
+  assert.equal(r.trail[0].status, 303);
+  const call = identity.calls.filter((c) => c.method === 'EndSession').at(-1);
+  assert.equal(call.metadata['x-request-id'], 'logout-http-ir25');
+});
+
 test('I-T71_⑤ 서명이 맞지 않는 액세스 토큰으로는 identity를 부르지 않고 쿠키만 지운다', async () => {
   const b = new Browser();
   await login(b);
@@ -936,6 +945,24 @@ test('HOT-400 PRF-020 x-forwarded-for가 여러 값·IP가 아닌 값·없음이
     assert.ok(req, `${xff}: CreateSession을 부르지 않았다`);
     assert.equal(req.client_ip, '', String(xff));
   }
+});
+
+/** 콜백 요청에 HTTP 요청 ID를 실어 CreateSession 호출을 돌려준다(IR-13③) */
+async function callbackWithRequestId(id) {
+  const b = new Browser();
+  const cb = await stopAtCallback(b);
+  const headers = { cookie: b.cookieHeader(web.url) };
+  if (id !== undefined) headers['x-request-id'] = id;
+  const res = await app.dispatch(new Request(cb, { headers }));
+  assert.equal(res.status, 303);
+  return identity.calls.filter((c) => c.method === 'CreateSession').at(-1);
+}
+
+test('IR-13③ HTTP x-request-id가 gRPC 메타데이터로 가고 없으면 새 요청 ID를 만든다', async () => {
+  const withId = await callbackWithRequestId('http-request-IR13');
+  assert.equal(withId.metadata['x-request-id'], 'http-request-IR13');
+  const generated = await callbackWithRequestId(undefined);
+  assert.match(String(generated.metadata['x-request-id']), /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 });
 
 // ---- 재인증의 받는 쪽 작업(I-T85 ①, identity §7.1 ①③, ADR-0293 결정 3) ----

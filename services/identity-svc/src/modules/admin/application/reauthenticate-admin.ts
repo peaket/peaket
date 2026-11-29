@@ -40,6 +40,7 @@ import {
 import { matchTotp } from '../domain/totp.js';
 import { emailKeyOf, failureLimitsOf, shortHash, signalPasswordFailure, sourceAddressOf } from './login-password-step.js';
 import { ADMIN_AUTH_CONFIG } from './set-admin-password.js';
+import { recordLegalAccess } from '../../session/legal-access-log.js';
 
 const BUSY_LEASE_MS = 30_000;
 const secondsUntil = (until: number, now: number) => Math.max(1, Math.ceil((until - now) / 1000));
@@ -61,7 +62,7 @@ export type ReauthStartOutcome =
 export type ReauthFinishOutcome = ReauthDone | { kind: 'STEP_INVALID' } | { kind: 'ASSERTION_INVALID' } | { kind: 'SESSION_INVALID' } | { kind: 'LOCKED'; lock: 'PROTECT' };
 
 type Store = AdminSecondStepStore & AdminLoginStore & AdminSessionStore & AdminPasskeyStore;
-type Ctx = { aud: AdminAud; accountId: string; email: string; pair: string; ipHash: string };
+type Ctx = { aud: AdminAud; accountId: string; email: string; pair: string; ipHash: string; act: ReauthAct; ip: string; userAgent?: string };
 
 @Injectable()
 export class ReauthenticateAdmin {
@@ -80,7 +81,7 @@ export class ReauthenticateAdmin {
   ) {}
 
   /** @throws LoginCountersUnavailable·PepperUnavailable·TotpKeyUnavailable·PasskeyChallengesUnavailable(받는 층이 503으로) */
-  async start(i: { aud: AdminAud; accountId: string; sessionId: string; act: ReauthAct; password: string; code: string; withPasskey: boolean; ip: string }): Promise<ReauthStartOutcome> {
+  async start(i: { aud: AdminAud; accountId: string; sessionId: string; act: ReauthAct; password: string; code: string; withPasskey: boolean; ip: string; userAgent?: string }): Promise<ReauthStartOutcome> {
     if (!REAUTH_ACTS_OF_AUD[i.aud].includes(i.act)) throw new Error(`${i.aud} 콘솔이 받지 않는 작업 묶음이다: ${i.act}`);
     const lease = await this.counters.acquire(i.accountId, this.clock.now(), BUSY_LEASE_MS);
     if (!lease) return { kind: 'BUSY' };
@@ -91,21 +92,26 @@ export class ReauthenticateAdmin {
     }
   }
 
-  async #start(i: { aud: AdminAud; accountId: string; sessionId: string; act: ReauthAct; password: string; code: string; withPasskey: boolean; ip: string }): Promise<ReauthStartOutcome> {
+  async #start(i: { aud: AdminAud; accountId: string; sessionId: string; act: ReauthAct; password: string; code: string; withPasskey: boolean; ip: string; userAgent?: string }): Promise<ReauthStartOutcome> {
     const now = this.clock.now();
     const account = await this.#account(i.aud, i.accountId);
     const session = account && (await this.#session(i.aud, i.accountId, i.sessionId, now));
-    if (!account || !session) return { kind: 'SESSION_INVALID' };
-    const c: Ctx = { aud: i.aud, accountId: account.id, email: account.email, pair: session.pairRef, ipHash: shortHash(sourceAddressOf(i.ip)) };
+    if (!account || !session) {
+      recordLegalAccess({ event: 'REAUTH', result: 'FAILED', failure: 'session', act: i.act, accountId: i.accountId, clientIp: i.ip, userAgent: i.userAgent, isAdmin: true });
+      return { kind: 'SESSION_INVALID' };
+    }
+    const c: Ctx = { aud: i.aud, accountId: account.id, email: account.email, pair: session.pairRef, ipHash: shortHash(sourceAddressOf(i.ip)), act: i.act, ip: i.ip, userAgent: i.userAgent };
     // 잠김: 비밀번호를 보지 않고 거절하고 세지 않는다(보호 잠금이면 재인증 토큰을 주지 않는다, auth-controls §3.2)
     const lock = activeLock(account.state, now);
-    if (lock?.kind === 'PROTECT') return this.#locked(i.aud, { kind: 'LOCKED', lock: 'PROTECT' });
+    if (lock?.kind === 'PROTECT') return this.#locked(i.aud, { kind: 'LOCKED', lock: 'PROTECT' }, { clientIp: i.ip, userAgent: i.userAgent });
     const peek = await this.counters.peek({ subject: account.id, pair: c.pair, ipHash: c.ipHash, now });
     const until = Math.max(lock?.kind === 'TIMED' ? lock.until : 0, peek.pairLockedUntil !== null && peek.pairLockedUntil > now ? peek.pairLockedUntil : 0);
-    if (until > now) return this.#locked(i.aud, { kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: secondsUntil(until, now) });
+    if (until > now) return this.#locked(i.aud, { kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: secondsUntil(until, now) }, { clientIp: i.ip, userAgent: i.userAgent });
     // 패스키를 요청했는데 없으면 비밀번호를 보기 전에 답한다(인증 앱 코드도 쓰지 않는다)
-    const passkeys = i.withPasskey ? await this.store.listPasskeys(account.id) : [];
-    if (i.withPasskey && passkeys.length === 0) return { kind: 'NO_PASSKEY' };
+    const passkeys = i.withPasskey ? await this.store.listPasskeys(account.id) : [];    if (i.withPasskey && passkeys.length === 0) {
+      recordLegalAccess({ event: 'REAUTH', result: 'FAILED', failure: 'passkey', act: i.act, accountId: account.id, clientIp: i.ip, userAgent: i.userAgent, isAdmin: true });
+      return { kind: 'NO_PASSKEY' };
+    }
     if (!account.passwordPhc || !(await this.passwords.verify(account.id, i.password, account.passwordPhc))) return this.#passwordFailed(c, now);
     // 인증 앱 코드: TOTP 6자리만(복구 코드는 받지 않는다). 받은 시간 칸을 적어 다시 받지 않는다
     const code = i.code.replace(/\s/g, '');
@@ -126,7 +132,7 @@ export class ReauthenticateAdmin {
     seed.fill(0);
     if (step === null || !(await this.store.recordTotpStep(account.id, step, now))) return this.#codeFailed(c, now);
     const factors: ReauthFactor[] = ['password', 'totp'];
-    if (!i.withPasskey) return this.#issue({ aud: i.aud, accountId: account.id, sessionId: i.sessionId, act: i.act }, factors, null, now);
+    if (!i.withPasskey) return this.#issue({ aud: i.aud, accountId: account.id, sessionId: i.sessionId, act: i.act }, factors, null, now, { clientIp: i.ip, userAgent: i.userAgent });
     // 패스키 단계: 챌린지(32바이트)와 그 계정 패스키만 허용한 확인 옵션
     const challenge = randomBytes(WEBAUTHN_CHALLENGE_BYTES);
     const reauthStep = randomBytes(32).toString('base64url');
@@ -141,28 +147,31 @@ export class ReauthenticateAdmin {
   }
 
   /** @throws TotpKeyUnavailable(관리 토큰 키 없음)·PasskeyChallengesUnavailable(받는 층이 503으로) */
-  async finish(i: { aud: AdminAud; accountId: string; sessionId: string; reauthStep: string; credential: { rawId?: unknown } & Record<string, unknown> }): Promise<ReauthFinishOutcome> {
+  async finish(i: { aud: AdminAud; accountId: string; sessionId: string; reauthStep: string; credential: { rawId?: unknown } & Record<string, unknown>; clientIp?: string; userAgent?: string }): Promise<ReauthFinishOutcome> {
     const now = this.clock.now();
     // 맞든 틀리든 한 번: 꺼내며 지운다
     const c = await this.challenges.take('REAUTH', handleHashOf(i.reauthStep), now);
     if (!c || c.accountId !== i.accountId || c.sessionId !== i.sessionId || c.aud !== i.aud || !c.act || !c.factors) return { kind: 'STEP_INVALID' };
     const account = await this.#account(i.aud, i.accountId);
-    if (!account || !(await this.#session(i.aud, i.accountId, i.sessionId, now))) return { kind: 'SESSION_INVALID' };
-    if (activeLock(account.state, now)?.kind === 'PROTECT') return this.#locked(i.aud, { kind: 'LOCKED', lock: 'PROTECT' });
+    if (!account || !(await this.#session(i.aud, i.accountId, i.sessionId, now))) {
+      recordLegalAccess({ event: 'REAUTH', result: 'FAILED', failure: 'session', act: c.act, accountId: i.accountId, clientIp: i.clientIp, userAgent: i.userAgent, isAdmin: true });
+      return { kind: 'SESSION_INVALID' };
+    }
+    if (activeLock(account.state, now)?.kind === 'PROTECT') return this.#locked(i.aud, { kind: 'LOCKED', lock: 'PROTECT' }, { clientIp: i.clientIp, userAgent: i.userAgent });
     const rawId = typeof i.credential.rawId === 'string' && /^[A-Za-z0-9_-]{1,1366}$/.test(i.credential.rawId) ? Buffer.from(i.credential.rawId, 'base64url') : null;
     const passkey = rawId && (await this.store.findPasskeyByCredential(rawId));
     // 남의 자격, 단계를 만든 뒤 지운 패스키, 허용 목록 밖은 서명을 보지 않고 거절한다
-    if (!passkey || passkey.accountId !== account.id || !(c.allow ?? []).includes(passkey.id)) return this.#assertionFailed(i.aud);
+    if (!passkey || passkey.accountId !== account.id || !(c.allow ?? []).includes(passkey.id)) return this.#assertionFailed(i.aud, account.id, { clientIp: i.clientIp, userAgent: i.userAgent });
     const v = await this.webauthn.verifyRequest({ rp: this.rps[i.aud], challenge: c.challenge, response: i.credential, credential: { id: passkey.credentialId, publicKey: passkey.publicKey, transports: passkey.transports } });
-    if (!v) return this.#assertionFailed(i.aud);
+    if (!v) return this.#assertionFailed(i.aud, account.id, { clientIp: i.clientIp, userAgent: i.userAgent });
     // 서명이 맞은 뒤에 서명 횟수를 본다(위조한 응답으로 경보를 울리지 못하게, ADR-0206 결정 7)
     if (!signCountAccepted(passkey.signCount, v.signCount)) {
       this.signals.alert('passkey_counter_regression');
-      return this.#assertionFailed(i.aud);
+      return this.#assertionFailed(i.aud, account.id, { clientIp: i.clientIp, userAgent: i.userAgent });
     }
     // 읽은 값과 같을 때만 고친다: 같은 서명을 동시에 두 번 내도 하나만 통과한다
-    if (!(await this.store.recordPasskeyUse(passkey.id, passkey.signCount, v.signCount, v.backedUp, now))) return this.#assertionFailed(i.aud);
-    return this.#issue({ aud: i.aud, accountId: account.id, sessionId: i.sessionId, act: c.act }, [...c.factors, 'passkey'], passkey.id, now);
+    if (!(await this.store.recordPasskeyUse(passkey.id, passkey.signCount, v.signCount, v.backedUp, now))) return this.#assertionFailed(i.aud, account.id, { clientIp: i.clientIp, userAgent: i.userAgent });
+    return this.#issue({ aud: i.aud, accountId: account.id, sessionId: i.sessionId, act: c.act }, [...c.factors, 'passkey'], passkey.id, now, { clientIp: i.clientIp, userAgent: i.userAgent });
   }
 
   /** 그 콘솔 역할의 활성 계정 */
@@ -177,25 +186,29 @@ export class ReauthenticateAdmin {
     return s && s.accountId === accountId && s.aud === aud && s.terminatedAt === null && s.idleExpiresAt > now && s.absoluteExpiresAt > now ? s : null;
   }
 
-  async #issue(c: { aud: AdminAud; accountId: string; sessionId: string; act: ReauthAct }, factors: ReauthFactor[], passkeyId: string | null, now: number): Promise<ReauthDone> {
+  async #issue(c: { aud: AdminAud; accountId: string; sessionId: string; act: ReauthAct }, factors: ReauthFactor[], passkeyId: string | null, now: number, contact?: { clientIp?: string; userAgent?: string }): Promise<ReauthDone> {
     const t = await this.signer.reauth({ ...c, factors }, now);
     await this.store.recordReauth({ jti: t.jti, accountId: c.accountId, sessionId: c.sessionId, aud: c.aud, act: c.act, factors, passkeyId, issuedAt: now, expiresAt: t.expiresAt });
     this.signals.reauthIssued?.(c.aud, factors.includes('passkey') ? 'password_totp_passkey' : 'password_totp');
+    recordLegalAccess({ event: 'REAUTH', result: 'SUCCESS', factors, act: c.act, requestId: c.sessionId, accountId: c.accountId, clientIp: contact?.clientIp, userAgent: contact?.userAgent, isAdmin: true });
     return { kind: 'DONE', reauthToken: t.token, factors, expiresInSeconds: ADMIN_REAUTH_TTL_MS / 1000 };
   }
 
-  #locked<T extends Locked>(aud: AdminAud, o: T): T {
+  #locked<T extends Locked>(aud: AdminAud, o: T, contact?: { clientIp?: string; userAgent?: string }): T {
     this.signals.failure(aud, 'locked');
+    recordLegalAccess({ event: 'REAUTH', result: 'FAILED', failure: 'locked', clientIp: contact?.clientIp, userAgent: contact?.userAgent, isAdmin: true });
     return o;
   }
 
-  #assertionFailed(aud: AdminAud): { kind: 'ASSERTION_INVALID' } {
+  #assertionFailed(aud: AdminAud, accountId?: string, contact?: { clientIp?: string; userAgent?: string }): { kind: 'ASSERTION_INVALID' } {
     this.signals.failure(aud, 'passkey');
+    recordLegalAccess({ event: 'REAUTH', result: 'FAILED', failure: 'passkey', accountId, clientIp: contact?.clientIp, userAgent: contact?.userAgent, isAdmin: true });
     return { kind: 'ASSERTION_INVALID' };
   }
 
   /** 비밀번호가 틀렸다: 로그인 실패와 같이 계정 실패 수·묶음 실패 수·누계에 세고 같은 경보·알림을 낸다(비밀번호 바꾸기와 같다) */
   async #passwordFailed(c: Ctx, now: number): Promise<ReauthStartOutcome> {
+    recordLegalAccess({ event: 'REAUTH', result: 'FAILED', failure: 'password', act: c.act, accountId: c.accountId, clientIp: c.ip, userAgent: c.userAgent, isAdmin: true });
     const box: { d?: ReturnType<typeof onPasswordFailure> } = {};
     const written = await this.store.updateLoginState(c.accountId, now, (cur) => {
       if (activeLock(cur, now)) return null;
@@ -203,7 +216,7 @@ export class ReauthenticateAdmin {
       return { next: box.d.next, notices: box.d.notices };
     });
     if (!written) return { kind: 'SESSION_INVALID' };
-    if (!box.d) return this.#lockedOf(c.aud, written, now);
+    if (!box.d) return this.#lockedOf(c.aud, written, now, { clientIp: c.ip, userAgent: c.userAgent });
     const lock = activeLock(box.d.next, now);
     const rec = await this.counters.recordFailure({
       subject: c.accountId,
@@ -224,6 +237,7 @@ export class ReauthenticateAdmin {
 
   /** 인증 앱 코드가 틀렸다: 로그인 2단계 실패와 같이 계정 실패 수·묶음 실패 수·2단계 실패 수에 센다(5 [가정]면 보호 잠금) */
   async #codeFailed(c: Ctx, now: number): Promise<ReauthStartOutcome> {
+    recordLegalAccess({ event: 'REAUTH', result: 'FAILED', failure: 'totp', act: c.act, accountId: c.accountId, clientIp: c.ip, userAgent: c.userAgent, isAdmin: true });
     const box: { d?: ReturnType<typeof onSecondFactorFailure> } = {};
     const written = await this.store.updateLoginState(c.accountId, now, (cur) => {
       if (activeLock(cur, now)) return null;
@@ -231,7 +245,7 @@ export class ReauthenticateAdmin {
       return { next: box.d.next, notices: box.d.notices };
     });
     if (!written) return { kind: 'SESSION_INVALID' };
-    if (!box.d) return this.#lockedOf(c.aud, written, now);
+    if (!box.d) return this.#lockedOf(c.aud, written, now, { clientIp: c.ip, userAgent: c.userAgent });
     const lock = activeLock(box.d.next, now);
     const rec = await this.counters.recordFailure({
       subject: c.accountId,
@@ -261,9 +275,9 @@ export class ReauthenticateAdmin {
   }
 
   /** 확인하는 사이 다른 시도가 잠갔다: 세지 않고 지금 잠금으로 답한다 */
-  #lockedOf(aud: AdminAud, state: AdminLoginAccount['state'], now: number): ReauthStartOutcome {
+  #lockedOf(aud: AdminAud, state: AdminLoginAccount['state'], now: number, contact?: { clientIp?: string; userAgent?: string }): ReauthStartOutcome {
     const l = activeLock(state, now);
-    if (l?.kind === 'PROTECT') return this.#locked(aud, { kind: 'LOCKED', lock: 'PROTECT' });
-    return this.#locked(aud, { kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: secondsUntil(l?.kind === 'TIMED' ? l.until : now, now) });
+    if (l?.kind === 'PROTECT') return this.#locked(aud, { kind: 'LOCKED', lock: 'PROTECT' }, contact);
+    return this.#locked(aud, { kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: secondsUntil(l?.kind === 'TIMED' ? l.until : now, now) }, contact);
   }
 }
