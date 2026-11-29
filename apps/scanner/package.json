@@ -1,14 +1,14 @@
 {
   "name": "@peaket/scanner",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.4.0",
   "type": "module",
   "description": "현장 스캐너(Vite 8 + React, docs/frontend.md §2.3)",
   "scripts": {
     "dev": "vite --port 3003",
     "build": "vite build",
     "preview": "vite preview --port 3003",
-    "test": "node --test test/scan-queue.test.ts test/decoder.test.ts test/version-vector.test.ts test/live.test.ts test/dpop.test.ts test/device-login.test.ts test/key-store.test.ts test/audit-r622.test.ts test/audit-r622-contract.test.ts test/enrollment-link.test.ts test/qr-v1.test.ts test/judge.test.ts test/package-state.test.ts test/package-store.test.ts test/package-store-idb.test.ts test/scan-flow.test.ts test/uploader.test.ts test/client.test.ts test/scan-live.test.ts",
+    "test": "node --test test/scan-queue.test.ts test/decoder.test.ts test/version-vector.test.ts test/live.test.ts test/dpop.test.ts test/device-login.test.ts test/key-store.test.ts test/audit-r622.test.ts test/audit-r622-contract.test.ts test/enrollment-link.test.ts test/qr-v1.test.ts test/judge.test.ts test/package-state.test.ts test/package-store.test.ts test/package-store-idb.test.ts test/scan-flow.test.ts test/uploader.test.ts test/client.test.ts test/scan-live.test.ts test/sw-update.test.ts test/scan-worker.test.ts test/feedback.test.ts test/background-sync.test.ts test/freshness-notice.test.ts test/app-version.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -16,7 +16,8 @@
     "qrcode": "1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "zustand": "^5.0.16"
+    "zustand": "^5.0.16",
+    "zxing-wasm": "3.0.3"
   },
   "devDependencies": {
     "@peaket/config": "workspace:*",
