@@ -458,3 +458,16 @@ F-07-12의 남은 위험 RV-02(`saleStatus=ALL_HELD` DB 필터 0건)를 닫은 �
 - 기존 `test-int/fan-notify.int.test.ts`: **2/2 통과**(0048이 0046 경계를 깨지 않음).
 - 첫 purchase 실행은 `order_status_has_event` 지연 제약으로 실패했고, 주문·이력을 같은 트랜잭션에 넣도록 시험을 고쳐 재실행했다.
 - 실제 Kafka·Avro 복호·SES·AWS는 쓰지 않았다. `release-scope` 9건 실패는 그대로다.
+## F-09-6 PostgreSQL·kind 실행(2026-11-27)
+
+F-09-6 동결 로컬 구현의 실제 통합을 Docker 잠금 안에서 실행했다. 실행 ID `f096-20261127T1912+0900`, 잠금 `lane1-F-09-6`(자리 `docker`) 19:12:42 획득·19:18:20 반납. `lane4-F-08-9`가 첫 자리를 잡고 있어 18:49부터 60초 간격으로 기다렸고 `docker-all`은 쓰지 않았다.
+
+| 항목 | 결과 | 실행 시각 | 근거·비고 |
+| --- | --- | --- | --- |
+| PostgreSQL 18 `0039`·Drizzle 초대 수락 | **통과 2/2** | 2026-11-27 19:13경 | `test-int/admin-invitation-acceptance.int.test.ts`(초대 토큰·단계·TOTP 대기·복구 코드·패스키·완료·기기 세션) |
+| identity 통합 전체 | **225/226 통과, 실패 0**(1 건너뜀) | 2026-11-27 19:14~19:16 | `staff-screens-wiring`의 브라우저 스택 대기 1건만 건너뜀. 55 스위트 |
+| kind `gateway-admin-auth.e2e` | **8/8 통과** | 2026-11-27 19:17~19:18 | 클러스터 `lane1-f096`, 포트 19441 기준. 끝나자마자 `cluster.mjs down`으로 클러스터·파드 정리, 컨테이너 잔여 0 |
+| DAST 야간·데모·운영 | **미실행** | - | Linux·ZAP 환경 없음 |
+| 실제 IP/VPN·AWS·브라우저 | **미실행** | - | 클라우드 계정·VPN·브라우저 환경 없음 |
+
+첫 kind 실행은 `openssl`이 PATH에 없어 `spawnSync openssl ENOENT`로 실패했다. Git의 OpenSSL(`C:\Program Files\Git\usr\bin`)을 PATH에 더해 다시 돌려 통과했고, 제품 결함은 아니었다.

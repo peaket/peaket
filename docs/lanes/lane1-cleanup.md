@@ -3,6 +3,15 @@
 - 2026-11-18 `docs/PROGRESS.md`의 같은 이름 절에서 옮겼다(ADR-0283 결정 1). 매 턴 읽는 PROGRESS를 가볍게 하려는 것이다. 갈래 1은 SEG 단계에서, 그 밖에는 이 목록을 고칠 때만 읽는다.
 
 - 새 맥락 리뷰의 중간·낮은 지적 가운데 그 단계에서 고치지 않은 것을 '단계 ID: 지적 한 줄(파일)' 꼴로 적는다(ADR-0190 결정 2).
+- F-09-6 구현 리뷰 IR096-05: 초대 수락 완료 유스케이스가 `recoveryCodesSaved`를 받지 않아 HTTP 컨트롤러 밖 호출은 보관 확인을 건너뛸 수 있다(identity `accept-admin-invitation.ts`, `admin-invitation.controller.ts`).
+- F-09-6 구현 리뷰 IR096-07: 메모리 관리 계정 저장소 `listRecoveryCodes`·`listPasskeys`가 동기 배열을 `as unknown as Promise`로 돌려준다. 고정 시험을 `await`로 고친 뒤 캐스트를 없앤다(identity `memory-admin-account-store.ts`).
+- F-09-6 구현 리뷰 IR096-08: 계획의 정본·기록이 빠졌다. identity §6·§12·§13, authz-matrix §6.1, devops §3·§4.4, data.md `admin_account`(0039 새 칸), ledger-notes, 이 파일의 RV-10·11a·11b·11d를 기록 커밋에서 맞춘다.
+- F-09-6 구현 리뷰 IR096-09: `HttpCorePromoterDirectory`의 404→false·2xx→true·그 밖 throw·`x-peaket-internal-token`을 보는 시험이 없다(ops `http-core-promoters.ts`).
+- F-09-6 구현 리뷰 IR096-10: Drizzle `markRemoved`·`expireInvites`가 `invite_step_*`·`invitation_accepted_at`을 지우지 않는다. 메모리 저장소와 짝을 맞춘다(identity `drizzle-admin-account-store.ts`).
+- F-09-6 구현 리뷰 IR096-11: 역할 변경 멱등 `#prior`가 대상 계정 감사에서 찾아 호출자 범위를 보지 않는다. guidelines §4의 '부른 계정 × 작업'으로 좁힌다(ops `admin-accounts.ts`).
+- F-09-6 구현 리뷰 IR096-12: 초대 수락 `beginTotp`가 주입된 시계를 넘기지 않아 `setTotpPending`의 `updated_at`이 `Date.now()`가 된다(identity `accept-admin-invitation.ts`).
+- F-09-6 시험 리뷰 잔여(RV096-06·09): 비밀번호 응답의 `Cache-Control: no-store` 미단언, 야간 이슈 시험이 따옴표 명령 치환·다음 줄 `then`을 받지 않는 낮은 잔여.
+- F-09-6 BAT-045 잔여(RV-10·11a·11b·11d): 세션 강제 종료 REST 재전송의 `already_done` 노출, 세션 브라우저·OS 빈 값, 지정 시각을 identity가 아니라 ops가 만듦, 승인 목록 `cursor` 무시.
 - PRF-136: 구매 세션 확인 경로(`StoredPurchaseSessions.advance`)의 좌석 Redis 메모리 부족 503이 `seat_lua_errors_total`에 세어지지 않는다(홀드·만료만 센다. 지표 script 라벨에 session이 없다, adapters/stored-purchase-sessions.ts).
 - PRF-136: queue-svc의 같은 대기표 다시 받기(ADMIT_LUA)가 자리 점수를 `ZADD XX GT 지금 + 5분`으로 올려, 시작된 세션도 최대 체류 끝 5분 안에 되풀이해 다시 받으면 자리가 최대 체류를 넘겨 산다(queue-svc adapters/admission-lua.ts. purchase-svc는 처음 최대 체류에 세션을 끝낸다).
 - PRF-135: 만료 반복의 BACKOFF와 경고 로그 간격을 단조 시계(`clock.monotonicMs()`)로 잰다(application/expiry-sweeper.ts, application/log-gate.ts, inventory.module.ts).
@@ -358,3 +367,10 @@
 - F-11-2 TR-14(낮음): 카드에 pid·계정 ID가 없어 '그 표본의 계정 소유자'는 검토자가 확인할 수 없다. 검토자 목록·이해관계 self-declaration·다른 검토자 교체로 확인하고, 제품 강제가 아님을 마감 기록에 적는다.
 - F-11-2 TR-15(낮음): OPS-220은 dbt 15사실·11차원으로 끝났고 `bot_sample_review` 적재는 그 범위에 없다. 검사기의 `OPS-220` 필수 토큰을 `원장 적재 주인`·`미정`으로 바꾸고, 적재 주인을 소유자 결정 목록에 올렸다.
 - F-11-2 TR-16(낮음): 봇 점유율 5% 목표의 정본 자리를 `docs/features/bot-defense.md` §19·`docs/planning/01-overview.md` §5.2로 고쳐 NFR-022의 95%·0.5%와 분리했다.
+- F-09-6 구현 리뷰(2026-11-27, `8da1fdd97`)가 `lane1-cleanup`으로 넘긴 것:
+  - **IR096-08(중간)**: 정본 기록이 구현을 아직 반영하지 않았다. `docs/features/identity.md` §6·§12·§13(초대 수락·14경로·`0039`), `docs/security/authz-matrix.md` §6.1, `docs/devops.md` §3·§4.4(DAST 닫힘 실패·riskcode 규칙), `docs/data.md` `admin_account`(초대 단계 칸), `docs/review/ledger-notes.md`, 이 파일의 BAT-045 잔여(RV-10·11a·11b·11d)를 구현 사실과 맞춘다.
+  - **IR096-09(중간)**: `services/ops-svc/src/adapters/http-core-promoters.ts`를 직접 보는 시험이 없다. 가짜 HTTP 클라이언트로 404→false·2xx→true·503→throw·내부 토큰 머리·경로를 본다. 고정 시험은 대역 포트만 본다.
+  - **IR096-10(낮음)**: Drizzle `markRemoved`·`expireInvites`가 새 `invite_step_*` 칸을 지우지 않는다(메모리는 지운다). 상태 검사가 막지만 계획 B6/B12의 "완료·재초대·만료 때 지운다"와 저장소 짝을 맞춘다. `invitation_accepted_at`은 IR096-01 고침으로 사라졌다.
+  - **IR096-11(낮음)**: `#prior`가 대상 계정 감사 기록에서 멱등 키를 찾아 호출자 범위를 보지 않는다. `guidelines` §4의 '부른 계정 × 작업' 범위로 좁히려면 감사 payload의 `actorAdminAccountId`를 대조한다.
+  - **F-09-6 재리뷰 낮은 잔여(2026-11-27, `253ea9703`)**: `memory-admin-account-store.ts`·`admin-invitation.controller.ts` 첫 줄 UTF-8 BOM(동작·lint 영향 없음), `complete()`를 HTTP가 아닌 유스케이스로 직접 부르며 `recoveryCodesSaved: false`면 409(HTTP는 400), IR096-05·12의 `Fix-By: test`/`시험 없음` 꼬리말이 `887e9d29d`에 모인 것(force 금지로 소급 수정 안 함). IR096-04의 code 있는 raw 드라이버 오류는 `d9ec32c5c`에서 503으로 고쳤다.
+  - **남은 화면·BAT-045**: SCR-064 관리 계정 화면, 세션 강제 종료 콘솔 표시, BAT-045 RV-10·RV-11a·RV-11b·RV-11d는 이번에도 열려 있다. 실제 PostgreSQL·kind·DAST 야간·IP/VPN/AWS는 미실행이다.
