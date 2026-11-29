@@ -407,3 +407,11 @@ ADR-0373 결정 2의 '동결로 미검증'이다. 완성 판정에서 빼고 완
 - **통합 실패·수정**: 1차 4/4 실패는 `identity_verification.account_id -> account.id` 외래 키(본인확인 계정 행 없음)였다. 2차 3/4 실패는 ① 관리 로그인 1단계를 `token_hash`가 아니라 행 id로 찾은 것 ② N-1 세션 select에 `device_label`이 없던 것이다. 모두 시험 자료 결함이라 `Role: test` `abb979012`·`ab0a8fdcc`로 고친 뒤 3차에서 통과했다. 제품 코드는 바꾸지 않았다.
 - **남은 미실행**: 실제 `713b522a` 앱 프로세스 묶음(계획 §3.3). 계약 4/4와 N 앱 전체 묶음은 통과했지만, N-1 트리를 설치해 돌리는 절차는 아직이다.
 - **계약의 경계**: 앱 프로세스·gRPC/HTTP·업무 규칙·KMS·Valkey는 보지 않는다. DB 표·칸·값과 N↔N-1 양방향 읽기만 본다.
+
+## F-09-3에서 본 것(2026-11-27, 시험 리뷰 RV093-10)
+
+- `delivery:v5.0.0-13.2.2`·`13.3.4`는 **기준 커밋 장부에서 이미 '자동 시험'**이다(13.2.2는 `tools/local/chart.test.mjs`·`cluster.test.mjs`·`observability.test.mjs`, 13.3.4는 `deploy/workloads/test/workloads.test.mjs`). F-09-3의 새 시험은 그 위에 Redis ACL·MSK 역할·PgBouncer/Aurora 교체 구성의 단언을 더할 뿐이므로, 장부 6/6을 이 기능의 새 시험 성과로 세지 않는다.
+- 13.3.4의 정본 구현 위치에는 ClickHouse·Schema Registry·ElastiCache 교체도 있다. 이 기능은 PgBouncer·Aurora 구성만 보고, 나머지는 F-09-4와 공유한다.
+- D-T34 ①~③은 정적 구성 시험, `packages/platform/test-int/secret-rotation.int.test.ts`(PostgreSQL 18 직접 인증), `packages/platform/test-int/secret-rotation-pgbouncer.int.test.ts`(PgBouncer 1.26.1 `auth_file`·`RELOAD`)로 나눈다. 2026-11-27 실제 실행: PostgreSQL 3/3(`D-T34-PG-20261127T070545`, 07:05:45, `postgres:18-alpine`), PgBouncer 3/3(`D-T34-PGB-20261127T071321`, 07:13:21, `edoburu/pgbouncer:v1.26.1-p0@sha256:488422e38cff912895d0d65d8963fcd306e6ac589a724398b6eb8e294e94d624`), 함께 6/6(`D-T34-ALL-20261127T071343`, 07:13:43). Docker 잠금 07:05:33~07:14:03, 컨테이너·볼륨 정리 0.
+- 실행 중 구현 결함 1건을 고쳤다: `isAuthFailure`가 PgBouncer 클라이언트 SASL 실패(`08P01`, "SASL authentication failed")를 인증 실패로 보지 않았다. `08P01`+메시지 조건을 더한 뒤 6/6이 됐다. 실제 AWS Aurora·MSK·ElastiCache·Redis 연결은 여전히 `미실행`이다.
+- D-T30은 정본이 정적 검사라 시험 이름 기준 자동 시험이 충분하다. D-T34는 실제 PostgreSQL·PgBouncer 로컬 경로를 통과했고, 운영 규모·AWS 경로는 `미실행`이다.

@@ -44,6 +44,10 @@
     "./flags": {
       "types": "./dist/flags.d.ts",
       "default": "./dist/flags.js"
+    },
+    "./secret-rotation": {
+      "types": "./dist/secret-rotation.d.ts",
+      "default": "./dist/secret-rotation.js"
     }
   },
   "scripts": {
