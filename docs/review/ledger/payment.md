@@ -16,7 +16,7 @@
 | P-T2 | — | 승인 실패 모의 검증 | DB PENDING 레코드 삭제, 좌석 비트맵 해제, 금융 과금 0건, 사용자 안내가 정상인지 확인한다. | 자동 시험 | A | 시험: services/purchase-svc/test-int/consumers.int.test.ts, services/purchase-svc/test-int/payment-result-e2e.int.test.ts… |
 | P-T3 | — | 승인 응답 유실 및 재전송 | 결제가 단 1건만 최종 체결되고 중복 승인이 0건임을 입증한다. `drop`(응답 버림)으로 `UNKNOWN`이 된 결제가 단독 조회로 승인되는 동안 승인… | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-unknown-resolver.int.test.ts, services/payment-svc/test/payment-schema.test.ts… |
 | P-T4 | — | 결제 접수 p99 지연시간 | 202 Accepted 응답의 p99 지연시간 < 150ms와, 서비스를 멈춤 없이 쓸 수 있는 정도인 가용성 99.95%를 유지한다. | 측정 | A | 구간 측정 · 결제 접수 p99 |
-| P-T5 | — | 결제 최종 확정 p99 지연시간 | 결제 확정 p99 3초 이내(PG 2초 + 내부 1초. 2초는 끊는 값이 아니라 나눠 재는 예산이다)와 결제 완료율 99.95%를 달성한다. 완료율… | 측정 | A | 구간 측정 · 결제 최종 확정 p99 |
+| P-T5 | — | 결제 최종 확정 p99 지연시간 | 결제 확정 p99 3초 이내(PG 2초 + 내부 1초. 2초는 끊는 값이 아니라 나눠 재는 예산이다)와 결제 완료율 99.95%를 달성한다. 완료율… | 측정 | A | 구간 측정 · 결제 최종 확정 p99 (이름을 단 시험도 있다) |
 | P-T6 | — | 승인 유효기한 초과 검증 | 승인 API를 호출하지 않고 주문을 안전하게 만료로 끝내며, 금융 과금 0건을 확인한다. 첫 구현은 시뮬레이터로 기한 지난 명령의 승인 호출 0건과… | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-confirm-runner.int.test.ts, services/payment-svc/test/confirm-runner-domain.te… |
 | P-T7 | — | 결제 금액 변조 차단 | 서버 검증에서 400 Bad Request로 바로 거절되고, 결제 접수가 막힌다. | 자동 시험 | A | 시험: services/purchase-svc/test-int/accept-e2e.int.test.ts, services/purchase-svc/test/accept-http.test.ts 외 3곳 |
 | P-T8 | — | 웹훅 중복 및 본문 위조 방어 | 중복 건은 1회 처리되고, 가짜 본문은 단독 조회 API로 검증해 안전하게 무시된다. | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-webhook.int.test.ts, services/payment-svc/test/payment-schema.test.ts 외 1곳 |
@@ -302,12 +302,12 @@
 | v5.0.0-16.2.3 | — | L2 | 로그 목록에 적힌 파일과 서비스로만 로그를 저장·전송한다. | 다른 단계 | B | 결제 공통 후속 · 배포·로깅·공급망 공통 통제가 맡는다. BAT-050 범위 밖이다. |
 | v5.0.0-16.2.4 | — | L2 | 쓰고 있는 로그 처리기가 로그를 읽고 서로 연관 지을 수 있게 하고, 되도록 공통 로그 형식을 쓴다. | 다른 단계 | B | 결제 공통 후속 · 배포·로깅·공급망 공통 통제가 맡는다. BAT-050 범위 밖이다. |
 | v5.0.0-16.2.5 | — | L2 | 민감 데이터는 보호 등급에 따라 로그에 남긴다(자격 증명·결제 정보는 남기지 않고, 일부는 해시·마스킹). | 자동 시험 | B | 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/core-svc/test-int/shop-refund-account.int.test.ts… |
-| v5.0.0-16.3.1 | — | L2 | 성공·실패를 포함한 모든 인증 작업을 기록하고, 인증 방식이나 쓴 인증 요소 같은 메타데이터도 남긴다. | 다른 단계 | B | 결제 공통 후속 · 배포·로깅·공급망 공통 통제가 맡는다. BAT-050 범위 밖이다. |
+| v5.0.0-16.3.1 | — | L2 | 성공·실패를 포함한 모든 인증 작업을 기록하고, 인증 방식이나 쓴 인증 요소 같은 메타데이터도 남긴다. | 다른 단계 | B | 결제 공통 후속 · 배포·로깅·공급망 공통 통제가 맡는다. BAT-050 범위 밖이다. (이름을 단 시험도 있다) |
 | v5.0.0-16.3.2 | — | L2 | 실패한 인가 시도를 기록하고, L3는 민감 데이터 접근을 포함한 모든 인가 결정을 그 데이터는 빼고 기록한다. | 자동 시험 | B | 시험: services/purchase-svc/test/accept-http.test.ts, services/purchase-svc/test/accept-payment.test.ts 외 1곳 |
 | v5.0.0-16.3.3 | — | L2 | 문서화한 보안 이벤트와 보안 통제를 우회하려는 시도를 기록한다. | 자동 시험 | B | 시험: services/payment-svc/test-int/payment-deposit.int.test.ts, services/payment-svc/test-int/payment-reconciliation.int… |
 | v5.0.0-16.3.4 | — | L2 | 예상하지 못한 오류와 보안 통제 실패를 기록한다. | 자동 시험 | B | 시험: services/payment-svc/test-int/payment-call-guard.int.test.ts, services/payment-svc/test-int/payment-confirm-runner.i… |
 | v5.0.0-16.5.1 | — | L2 | 예상하지 못한 오류나 보안상 민감한 오류에는 일반 메시지를 돌려주고 내부 정보를 드러내지 않는다. | 다른 단계 | B | 결제 공통 후속 · 배포·로깅·공급망 공통 통제가 맡는다. BAT-050 범위 밖이다. |
-| v5.0.0-16.5.2 | — | L2 | 외부 자원 접근이 실패해도 안전하게 동작한다. | 자동 시험 | B | 시험: packages/platform/test-int/control-sync.int.test.ts, packages/platform/test-int/kafka.int.test.ts 외 75곳 |
+| v5.0.0-16.5.2 | — | L2 | 외부 자원 접근이 실패해도 안전하게 동작한다. | 자동 시험 | B | 시험: packages/platform/test-int/control-sync.int.test.ts, packages/platform/test-int/kafka.int.test.ts 외 76곳 |
 | v5.0.0-16.5.3 | — | L2 | 예외가 나도 안전하게 실패하고, 검증 오류가 있는데도 거래를 처리하는 fail-open을 막는다. | 자동 시험 | B | 시험: services/payment-svc/test-int/payment-call-guard.int.test.ts, services/payment-svc/test-int/payment-channel-limit.in… |
 | v5.0.0-2.3.5 | — | L3 | 고가치 업무 흐름에는 여러 사람의 승인을 요구한다. | 다른 단계 | B | 결제 공통 후속 · 배포·로깅·공급망 공통 통제가 맡는다. BAT-050 범위 밖이다. |
 | v5.0.0-3.4.7 | — | L3 | CSP가 위반 보고 위치를 정한다. | 다른 단계 | B | 결제 공통 후속 · 배포·로깅·공급망 공통 통제가 맡는다. BAT-050 범위 밖이다. |

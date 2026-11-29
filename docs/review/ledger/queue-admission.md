@@ -4,15 +4,15 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 116 | 50 | 3 | 0 | 0 | 1 | 0 | 0 | 26 | 196 |
+| A | 119 | 50 | 5 | 0 | 1 | 1 | 0 | 0 | 20 | 196 |
 | B | 37 | 14 | 0 | 0 | 0 | 3 | 0 | 2 | 3 | 59 |
-| 합계 | 153 | 64 | 3 | 0 | 0 | 4 | 0 | 2 | 29 | 255 |
+| 합계 | 156 | 64 | 5 | 0 | 1 | 4 | 0 | 2 | 23 | 255 |
 
 ## docs/features/queue-admission.md
 
 | 항목 | 세부 | 제목 | 판정 기준 앞부분 | 상태 | 등급 | 근거 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Q-T1 | — | 로비 셔플 켬·끔 비교(이름 셋 비교를 바꿈, ADR-0118) | T=0 최고 RPS는 로비 셔플을 켠 칸이 끈 칸보다 뚜렷이 낮아야 하고, 두 칸 모두 진입 p99 ≤ 200ms를 유지한다. 봇 유형별 침투 성공률을 칸별로… | 빈칸 | A | — |
+| Q-T1 | — | 로비 셔플 켬·끔 비교(이름 셋 비교를 바꿈, ADR-0118) | T=0 최고 RPS는 로비 셔플을 켠 칸이 끈 칸보다 뚜렷이 낮아야 하고, 두 칸 모두 진입 p99 ≤ 200ms를 유지한다. 봇 유형별 침투 성공률을 칸별로… | 측정 | A | F-08-4 · F-08-4 측정 창 4(2026-11-27, 실행 ID `2026-11-27-f084-hybrid-ordering-r1`). 1천 사전 점검은 발생기 `dropped` 7,843으로 무효, 1만… |
 | Q-T2 | — | K1 성능 Before/After | 합격은 절대값으로만 판정한다. 로컬 1천·1만·10만 명 실측에서 p99 < 200ms, 오류율 < 0.1%이고, 원 서버 요청이 설계 식 ±10% [가정]… | 측정 | A | HOT-460 · PRF-220 v1 합본 K1 1천·1만 측정(2026-11-11-k1-v1-local-1k-r1~r3·10k-r1~r3). 1천은 entry p99가 한 번 39/1000 위반, 1만은 진입… |
 | Q-T3 | — | 도메인 서비스 분리 효과 | (다)는 진입 폭주 100% 중에도 결제 접수 트랜잭션(결제를 받아 처리하는 작업 한 건)의 p99 지연 시간과 가용성 SLO(NFR-005)를 지킨다… | 빈칸 | A | — |
 | Q-T4 | — | 1인 1순번 보장 | 정상 순번은 단 1개만 발급되고, 뒤이은 요청은 409 Conflict를 돌려받고 번호를 받지 않는다(선점이 순번 발급보다 먼저다, §3. 장애 전환으로 생긴… | 자동 시험 | A | 시험: services/queue-svc/test/entry-cases.ts, services/v0-monolith/test-int/queue.int.test.ts |
@@ -35,7 +35,7 @@
 | Q-T20 | ② | 봇 등급별 혼동 행렬 측정 | ② '모의 사람(리허설)': 모의 사람 생성기의 세션(원천 `mock`)을 같은 경로로 넣어 측정 절차가 끝까지 도는지 본다. 추가 검증 큐로 간 봇 세션은 그… | 빈칸 | A | — |
 | Q-T21 | — | 적응형 공격 대응 검증 | 등급별로 라운드 1과 비교한 마지막 라운드의 하락 폭(%p)과 규칙 변경 내역을 기록한다. 2단계가 95% 아래로 떨어지면 ADR-0039 되돌릴 조건을 따른다 | 빈칸 | A | — |
 | Q-T22 | — | 실서비스 하한 지표 추정 | 자동화 봇만 허니팟에 걸리고 화면 낭독기 사용자는 잘못 걸리는 일이 없음을 확인한다. 링크를 미리 여는 확장 프로그램을 켠 브라우저의 적중 수를 따로 세고… | 측정 | A | OPS-220 · 허니팟 정밀도 표본 검토(100건 [가정])의 정밀도 추정은 BAT-197에서 뺐다(새 `reviewKind`·원천·집계와 화면 상태가 필요해 따로 묶는다, 감독 결정 2026-11-21)… |
-| Q-T23 | — | 동시 도착 구간 묶음 검증(오픈 직후 묶음 켬·끔 비교… | 묶음 안 순번과 실제 도착 시각 사이의 스피어만 상관계수 절댓값이 ≤ 0.05 [가정]로 수렴한다. 사람 모의 도착의 p90이 N 안에 들고, 묶음에 든 사람… | 자동 시험 | A | 시험: services/admission-ctrl/test/publish.test.ts |
+| Q-T23 | — | 동시 도착 구간 묶음 검증(오픈 직후 묶음 켬·끔 비교… | 묶음 안 순번과 실제 도착 시각 사이의 스피어만 상관계수 절댓값이 ≤ 0.05 [가정]로 수렴한다. 사람 모의 도착의 p90이 N 안에 들고, 묶음에 든 사람… | 측정 | A | F-08-4 · F-08-4 측정 창 4(2026-11-27, 실행 ID `2026-11-27-f084-hybrid-ordering-r1`). hybrid r1은 발생기 `dropped` 2,282로 무효(묶음… |
 | Q-T24 | — | 토큰 발급 시각 정책 검증 | 미리 발급한 토큰만 무작위 묶음 셔플에 들어가고, 오픈 후 발급한 토큰은 묶음 다음의 도착 순서로 배정된다. 무중단 갱신을 해도 최초 발급 시각이 바뀌지 않는다. | 자동 시험 | A | 시험: services/queue-svc/test/batch-cases.ts, services/queue-svc/test/entry-cases.ts |
 | Q-T25 | — | 차례 직전 직접 확인 규칙 | 이른 시도는 `NOT_YET`과 남은 예상 시간을 받고, 다음 시도는 그 시각에 맞춰진다. 레이트 리밋 위반 요청은 차단되고, 직접 확인으로 늘어난 origin… | 자동 시험 | A | 시험: apps/web/queue-room/test/autoassign.test.mjs |
 | Q-T26 | — | 1장당 획득 비용 산출 | 장부 `k6_cost`에 1장당 획득 비용과 웃돈(20만·90만 원)·적발 확률(1%·5%)별 손익이 남는다. 3단계는 '1장당 획득 비용 ≥ 기준 웃돈 ×… | 빈칸 | A | — |
@@ -158,11 +158,11 @@
 | Q-T60 | ⑤ | 여정 ID 발급과 옮기기(추천 적용 2026-10-31… | ⑤의 대기표 `jny`는 진입에 쓴 사전 검증 토큰의 값, | ID만 | A | 시험: services/queue-svc/test/admission-cases.ts, services/queue-svc/test/entry-cases.ts 외 3곳 |
 | Q-T60 | ⑥ | 여정 ID 발급과 옮기기(추천 적용 2026-10-31… | ⑥의 입장 토큰·`PurchaseSessionStarted`의 값은 대기표(로비 참가자는 참가 토큰)의 값과 같다. | ID만 | A | 시험: services/queue-svc/test/admission-cases.ts, services/queue-svc/test/entry-cases.ts 외 3곳 |
 | Q-T60 | ⑦ | 여정 ID 발급과 옮기기(추천 적용 2026-10-31… | ⑦의 `QueueEntryRecord.journeyId`가 그 대기표의 값이다. `jny`만 바꾼 토큰은 서명 불일치로 거절된다. 진입 p99 차이를 성능… | ID만 | A | 시험: services/queue-svc/test/admission-cases.ts, services/queue-svc/test/entry-cases.ts 외 3곳 |
-| Q-T61 | ① | 조사용 요청 기록(추천 적용 2026-10-31, ADR-0171… | ① 요청마다 `investigation.requests`에 한 줄이고 `gateway` GW_QUEUE, 맞는 routeKind, 응답 상태, 원문 IP… | 빈칸 | A | — |
-| Q-T61 | ② | 조사용 요청 기록(추천 적용 2026-10-31, ADR-0171… | ② 상태 조회·결과 파일은 줄이 없다 | 빈칸 | A | — |
-| Q-T61 | ③ | 조사용 요청 기록(추천 적용 2026-10-31, ADR-0171… | ③ 위조 값이 기록에 없다 | 빈칸 | A | — |
-| Q-T61 | ④ | 조사용 요청 기록(추천 적용 2026-10-31, ADR-0171… | ④ 분석 저장소에 원문 IP·JA4·`journeyId`가 0건이다 | 빈칸 | A | — |
-| Q-T61 | ⑤ | 조사용 요청 기록(추천 적용 2026-10-31, ADR-0171… | ⑤ 진입 p99가 수집기를 켜기 전과 같은 범위이고, 수집기 버린 줄 수를 적는다 | 빈칸 | A | — |
+| Q-T61 | ① | 조사용 요청 기록(추천 적용 2026-10-31, ADR-0171… | ① 요청마다 `investigation.requests`에 한 줄이고 `gateway` GW_QUEUE, 맞는 routeKind, 응답 상태, 원문 IP… | 자동 시험 | A | 시험: tools/ci/access-log-config.test.mjs |
+| Q-T61 | ② | 조사용 요청 기록(추천 적용 2026-10-31, ADR-0171… | ② 상태 조회·결과 파일은 줄이 없다 | 자동 시험 | A | 시험: tools/ci/access-log-config.test.mjs |
+| Q-T61 | ③ | 조사용 요청 기록(추천 적용 2026-10-31, ADR-0171… | ③ 위조 값이 기록에 없다 | 자동 시험 | A | 시험: tools/ci/access-log-config.test.mjs |
+| Q-T61 | ④ | 조사용 요청 기록(추천 적용 2026-10-31, ADR-0171… | ④ 분석 저장소에 원문 IP·JA4·`journeyId`가 0건이다 | 자동 시험 | A | 시험: tools/ci/access-log-config.test.mjs |
+| Q-T61 | ⑤ | 조사용 요청 기록(추천 적용 2026-10-31, ADR-0171… | ⑤ 진입 p99가 수집기를 켜기 전과 같은 범위이고, 수집기 버린 줄 수를 적는다 | 미검증 | A | docs/review/plans/F-01-8.md §11, F-04-10(F-01-8 동결 범위) · 진입 부하(`local-100k`)에서 조사 사본을 켠 뒤의 p99와 수집기 버린 줄 수는… |
 | Q-T62 | ① | 우선 구매 입장(추천 적용 2026-10-31, ADR-0171… | ① 200 ADMITTED와 클레임 `prio`·새 `jny`가 든 입장 토큰, 입장 자리 수는 그대로 | 자동 시험 | A | 시험: services/queue-svc/test/priority-grant.test.ts |
 | Q-T62 | ② | 우선 구매 입장(추천 적용 2026-10-31, ADR-0171… | ② 모두 같은 404 `priority-grant-not-found` | 자동 시험 | A | 시험: services/queue-svc/test/priority-grant.test.ts |
 | Q-T62 | ③ | 우선 구매 입장(추천 적용 2026-10-31, ADR-0171… | ③ 모두 같은 404 `priority-grant-not-found` | 자동 시험 | A | 시험: services/queue-svc/test/priority-grant.test.ts |
@@ -219,10 +219,10 @@
 | v5.0.0-3.3.2 | — | L2 | 쿠키마다 목적에 맞는 `SameSite`를 둬 CSRF 같은 공격 노출을 줄인다. | 자동 시험 | B | 시험: apps/web/src/_pages/transfer-offer/model/offer-flow.test.mjs, apps/web/src/_pages/transfer-offer/ui/live-wiring.test… |
 | v5.0.0-3.3.3 | — | L2 | 다른 호스트와 공유하도록 설계한 쿠키가 아니면 이름에 `__Host-` 접두사를 쓴다. | 자동 시험 | B | 시험: services/queue-svc/test/edge-first-visit-function.test.ts |
 | v5.0.0-3.3.4 | — | L2 | 스크립트가 읽을 필요 없는 쿠키(세션 토큰 등)는 `HttpOnly`이고 그 값은 `Set-Cookie`로만 보낸다. | 자동 시험 | B | 시험: services/queue-svc/test/edge-first-visit-function.test.ts, services/queue-svc/test/first-visit-cookie.test.ts |
-| v5.0.0-3.4.1 | — | L1 | 모든 응답에 HSTS를 둔다(최대 기간 1년 이상, L2부터 하위 도메인 포함). | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/v0-monolith/test/gateway-http-rules.test.ts 외 3곳 (영역:… |
+| v5.0.0-3.4.1 | — | L1 | 모든 응답에 HSTS를 둔다(최대 기간 1년 이상, L2부터 하위 도메인 포함). | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/v0-monolith/test/gateway-http-rules.test.ts 외 4곳 (영역:… |
 | v5.0.0-3.4.2 | — | L1 | CORS `Access-Control-Allow-Origin`은 고정 값으로 두거나 요청의 `Origin`을 신뢰 출처 허용 목록과 대조해 정하고, `*`을… | 자동 시험 | B | 시험: services/queue-svc/test/state-http.test.ts |
 | v5.0.0-3.4.3 | — | L2 | HTTP 응답에 CSP를 둬 브라우저가 신뢰한 콘텐츠·자원만 싣고 실행하게 하고, 최소한 `object-src 'none'`·`base-uri 'none'`과… | 자동 시험 | B | 시험: apps/web/server/csp-hash-server.test.mjs, apps/web/src/_app/security/page-headers.test.mjs 외 1곳 |
-| v5.0.0-3.4.4 | — | L2 | 모든 응답에 `X-Content-Type-Options: nosniff`를 둔다. | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/v0-monolith/test-int/seat.int.test.ts 외 4곳 (영역: apps/web… |
+| v5.0.0-3.4.4 | — | L2 | 모든 응답에 `X-Content-Type-Options: nosniff`를 둔다. | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/v0-monolith/test-int/seat.int.test.ts 외 5곳 (영역: apps/web… |
 | v5.0.0-3.4.5 | — | L2 | 리퍼러 정책을 둬 URL 경로·쿼리 같은 기술적 민감 데이터가 `Referer` 헤더로 제3자 서비스에 새지 않게 한다. | 자동 시험 | B | 시험: apps/web/src/shared/lib/staff-fragment.test.mjs, apps/web/src/widgets/app-shell/model/search-quality.test.mjs |
 | v5.0.0-3.4.6 | — | L2 | 모든 HTTP 응답에 CSP `frame-ancestors`를 둬 기본적으로 끼워 넣을 수 없게 하고, 필요한 자원만 끼워 넣기를… | 자동 시험 | B | 시험: apps/web/src/_app/security/page-headers.test.mjs |
 | v5.0.0-3.5.1 | — | L1 | CORS 사전 요청에 기대지 않는다면 민감 기능 요청이 애플리케이션에서 왔는지 확인한다(위조 방지 토큰, safelisted가 아닌 헤더 요구 등). | 자동 시험 | B | 시험: apps/web/scripts/local-fan-gateway.test.mjs, apps/web/src/features/social-login/server/login-routes.test.mjs |
@@ -262,7 +262,7 @@
 | v5.0.0-12.3.2 | — | L2 | TLS 클라이언트가 서버 인증서를 검증한 뒤 통신한다. | ID만 | B | 다른 곳 시험: services/realtime-gw/test/config.test.ts (영역: services/admission-ctrl) |
 | v5.0.0-12.3.3 | — | L2 | 애플리케이션 안 내부 HTTP 서비스 사이의 모든 연결에 TLS 같은 전송 암호화를 쓰고, 안전하지 않거나 암호화되지 않은 통신으로 돌아가지 않는다. | 다른 단계 | B | 운영 확인 · 구현 위치가 '(운영 설계만)'이다 |
 | v5.0.0-12.3.4 | — | L2 | 내부 서비스 사이 TLS는 신뢰한 인증서를 쓰고, 내부 발급·자체 서명 인증서를 쓰면 받는 서비스가 지정한 내부 CA와 지정한 자체 서명 인증서만 신뢰하게 한다. | 다른 단계 | B | 운영 확인 · 구현 위치가 '(운영 설계만)'이다 |
-| v5.0.0-13.2.2 | — | L2 | 백엔드 통신을 최소 권한 계정으로 한다. | ID만 | B | 다른 곳 시험: loadtest/test/manifests090.test.mjs, loadtest/test/review060.test.mjs 외 12곳 (영역: services/admission-ctrl) |
+| v5.0.0-13.2.2 | — | L2 | 백엔드 통신을 최소 권한 계정으로 한다. | ID만 | B | 다른 곳 시험: loadtest/test/manifests090.test.mjs, loadtest/test/review060.test.mjs 외 15곳 (영역: services/admission-ctrl) |
 | v5.0.0-13.3.1 | — | L2 | 키 보관소 같은 비밀 관리 도구로 백엔드 비밀을 안전하게 만들고 저장·접근 통제·폐기하며, 소스 코드와 빌드 산출물에 비밀을 넣지 않고, L3는 HSM 같은… | 자동 시험 | B | 시험: services/queue-svc/test/first-visit-cookie.test.ts |
 | v5.0.0-13.3.2 | — | L2 | 비밀 자산 접근은 최소 권한 원칙을 따른다. | 자동 시험 | B | 시험: services/admission-ctrl/test/kms-seed-opener.test.ts, services/admission-ctrl/test/seed-reveal.test.ts 외 5곳 |
 | v5.0.0-2.3.2 | — | L2 | 문서화된 업무 로직 한도를 구현해 악용을 막는다. | 자동 시험 | B | 시험: services/admission-ctrl/test/admission-leader.test.ts, services/admission-ctrl/test/aimd.test.ts 외 13곳 |

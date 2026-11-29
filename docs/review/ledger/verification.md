@@ -5,8 +5,8 @@
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | A | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| B | 92 | 4 | 10 | 1 | 2 | 3 | 0 | 0 | 35 | 147 |
-| 합계 | 95 | 4 | 10 | 1 | 2 | 3 | 0 | 0 | 35 | 150 |
+| B | 108 | 4 | 11 | 1 | 2 | 1 | 0 | 0 | 31 | 158 |
+| 합계 | 111 | 4 | 11 | 1 | 2 | 1 | 0 | 0 | 31 | 161 |
 
 ## docs/verification.md
 
@@ -29,7 +29,7 @@
 | V-T15 | — | ClickHouse를 30초 멈춘다 | 작업자는 묶음을 버리지 않고 그 파티션 소비를 멈췄다가, 돌아오면 이어 싣는다. 누락은 0이고 그동안 신선도가 나빠져 보이며, 삽입 재시도가 이어지면 SEV3가… | 빈칸 | B | — |
 | V-T16 | — | 표준 칸 목록에서 0.2를 빼거나 Envoy 설정에만 다른 칸을 둔 PR | `alert-check`의 칸 검사가 PR을 막는다(ADR-0077) | 자동 시험 | B | 시험: tools/ci/alert-check.test.mjs |
 | V-T17 | — | 다른 프로세스로 호스트 CPU를 90%까지 채운 채 진입 서버 8대… | manifest에 '호스트 포화'가 남고, 비례 효율과 설계 식 계산에서 그 점이 빠진다. 장부 행은 지워지지 않는다 | 자동 시험 | B | 시험: loadtest/test/entry-scale.test.mjs, tools/perf-ledger/f082.test.mjs |
-| V-T18 | — | 세 구성 비교(§3.8)의 실행을 수집한다 | 세 구성의 실행이 같은 실험 묶음으로 장부에 남는다. 구성 사이 차이가 3회 반복 편차 안이면 '차이 없음'으로 표시된다 | 빈칸 | B | — |
+| V-T18 | — | 세 구성 비교(§3.8)의 실행을 수집한다 | 세 구성의 실행이 같은 실험 묶음으로 장부에 남는다. 구성 사이 차이가 3회 반복 편차 안이면 '차이 없음'으로 표시된다 | 측정 | B | HOT-500 · 2026-11-27 동결 로컬 트랙 계획·시험(측정 준비) 끝, 측정 전(미측정). 세 구성 가운데 로컬은 (가) 한 프로세스 합본·(나) 역할별 배포만 재고, (다) 10개 서비스는 로컬 v1… |
 | V-T19 | — | 관제 실시간 표의 한계 찾기(§3.7): 입력을 초당 3만 건부터… | 신선도 p95가 5초를 넘거나 ClickHouse가 포화되는 첫 지점(입력 건수, 조회 p95, CPU)이 '실측(PC)'으로 성능 장부에 남고… | 자동 시험 | B | 시험: loadtest/test/analytics.test.mjs |
 | V-T20 | ① | 긁기·평가 간격 설정 검사와 운영 간격 경보 시험(기술 검토… | ①은 `alert-check`가 PR을 막는다. | 자동 시험 | B | 시험: tools/ci/alert-check.test.mjs |
 | V-T20 | ② | 긁기·평가 간격 설정 검사와 운영 간격 경보 시험(기술 검토… | ②은 `alert-check`가 PR을 막는다. | 자동 시험 | B | 시험: tools/ci/alert-check.test.mjs |
@@ -43,6 +43,17 @@
 | V-T51 | ⑥ | SLO 기록 규칙과 번 레이트 경보(추천 적용 2026-11-23… | ⑥ 바로 아래는 울리지 않고 두 창 모두 위면 울린다(1배는 SEV3) | 자동 시험 | B | 시험: deploy/platform/observability/test/slo-rules.test.mjs |
 | V-T51 | ⑦ | SLO 기록 규칙과 번 레이트 경보(추천 적용 2026-11-23… | ⑦ 남은 예산이 1 − (실패 합 ÷ 전체 합) ÷ (1 − 목표)와 같다 | 자동 시험 | B | 시험: deploy/platform/observability/test/slo-rules.test.mjs |
 | V-T51 | ⑧ | SLO 기록 규칙과 번 레이트 경보(추천 적용 2026-11-23… | ⑧ 온세일·상태 묶음은 5초, 28일 경보 묶음은 30초, `agg5m:` 묶음은 5분, `slo-fast`는 5초다 | 자동 시험 | B | 시험: deploy/platform/observability/test/slo-rules.test.mjs, tools/ci/prom-rules.test.mjs |
+| V-T52 | ① | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ① 1.1%·첫 429·81%만 울리고 0.9%·재전송 429·79%는 울리지 않는다 | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
+| V-T52 | ② | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ② 21ms·27시간·갱신 예정 뒤 절반 아래만 울리고 그 아래는 울리지 않는다(인증서는 갱신 예정 전·절반 위가 SEV3, 절반 아래가 SEV2) | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
+| V-T52 | ③ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ③ 121초·11건만 울린다 | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
+| V-T52 | ④ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ④ 1건·1회만 울리고 다른 `reason`은 울리지 않는다 | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
+| V-T52 | ⑤ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ⑤ 2시간·12시간 남음과 기한 초과 1건만 울린다 | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
+| V-T52 | ⑥ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ⑥ 임계 바로 위만 울리고, 거래·제어 오프라인은 SEV1, 텔레메트리는 SEV2다 | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
+| V-T52 | ⑦ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ⑦ 1분에 0보다 크면 울리고, 보류는 결제·주문만 SEV2다 | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
+| V-T52 | ⑧ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ⑧ 한 시간 2회·10분 5회부터 울린다 | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
+| V-T52 | ⑨ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ⑨ 값이 1·0보다 클 때만 울린다 | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
+| V-T52 | ⑩ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ⑩ 보내기 실패·받기 거절·판정 전 버림이 5분 넘게 0보다 크거나 큐가 80%를 넘거나 수집량이 5분 동안 0일 때 울린다 | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
+| V-T52 | ⑪ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ⑪ 실제 저장소가 통과하고, 이름·라벨·주석·임계를 하나 바꾼 사본은 `alert-check`와 정적 시험이 막는다 | 자동 시험 | B | 시험: tools/ci/alert-rules.test.mjs |
 | V-T54 | ① | 경보 규칙 검사와 Alertmanager 묶기·억제(추천 적용… | ① 실제 저장소는 통과하고 나머지는 모두 막으며, 막은 파일과 경보 이름을 찍는다 | 자동 시험 | B | 시험: tools/ci/alert-check.test.mjs |
 | V-T54 | ② | 경보 규칙 검사와 Alertmanager 묶기·억제(추천 적용… | ② `pod`·`event_id`만 읽는 판은 통과하고 나머지는 막는다 | 자동 시험 | B | 시험: tools/ci/alert-check.test.mjs |
 | V-T54 | ③ | 경보 규칙 검사와 Alertmanager 묶기·억제(추천 적용… | ③ 같은 회차·여정의 둘은 운영 채널에 한 알림(몸 하나에 경보 둘)으로, 다른 회차는 따로, 회차 라벨 없는 둘은 한 알림으로 온다. 묶음 값을 바꾼 설정은… | 자동 시험 | B | 시험: packages/platform/test-int/alertmanager-grouping.int.test.ts |
@@ -58,9 +69,9 @@
 | V-T25 | ⑦ | K6 사람 오탐의 사람 단위 확인(ADR-0112, 원천은 추천 적용… | ⑦은 사전 등록 판정(N:C)을 하지 않고 `k6_eval.live_fp`(분자 상한·분모 하한·오탐 상한, 각 구간 단측 97.5%… | 자동 시험 | B | 시험: tools/perf-ledger/human-data.test.mjs |
 | V-T25 | ⑧ | K6 사람 오탐의 사람 단위 확인(ADR-0112, 원천은 추천 적용… | ⑧은 판정하지 않고 실행을 거부한다(측정 폴더 없음, 종료 코드 1). | 자동 시험 | B | 시험: tools/perf-ledger/human-data.test.mjs |
 | V-T25 | ⑨ | K6 사람 오탐의 사람 단위 확인(ADR-0112, 원천은 추천 적용… | ⑨는 오탐을 세지 않고 `plan_verdict`가 `UNMEASURABLE`(측정 무의미)이며 K6 사람 쪽을 합격으로 세지 않는다(보류. 가중치나 기준을… | 자동 시험 | B | 시험: tools/perf-ledger/human-data.test.mjs |
-| V-T21 | — | 법정 접속기록 갈래, 접속기록 DB 정지(기술 검토 높음-21… | 적재 행 수가 보낸 수와 같다(모자람 0, 같은 묶음이 다시 들어간 중복은 따로 센다). 넣기 실패·받기 거절은 0이다. 멈춘 동안 큐 사용률·보내기 실패… | 빈칸 | B | — |
-| V-T22 | — | 법정 접속기록 갈래, 에이전트 재시작과 노드 비우기(기술 검토… | 두 실행 모두 모자람 0, identity-svc 줄의 빈 일련번호 0이다. 노드 비우기에서 에이전트가 디스크 큐를 비우고 멈추는 종료 순서와 유예 시간을 이… | 빈칸 | B | — |
-| V-T23 | — | 접속기록 하루 사본 복원(기술 검토 높음-21, RB-38): 8일 전… | 되살린 행 수와 파일 SHA-256이 일 해시 앵커와 같다. 7일 백업 밖의 날짜도 되살아난다. 사본 버킷에서 보존 기간 안의 파일 지우기는 거부된다 | 빈칸 | B | — |
+| V-T21 | — | 법정 접속기록 갈래, 접속기록 DB 정지(기술 검토 높음-21… | 적재 행 수가 보낸 수와 같다(모자람 0, 같은 묶음이 다시 들어간 중복은 따로 센다). 넣기 실패·받기 거절은 0이다. 멈춘 동안 큐 사용률·보내기 실패… | 자동 시험 | B | 시험: tools/ci/access-log-config.test.mjs, tools/ci/access-log-reconcile.test.mjs |
+| V-T22 | — | 법정 접속기록 갈래, 에이전트 재시작과 노드 비우기(기술 검토… | 두 실행 모두 모자람 0, identity-svc 줄의 빈 일련번호 0이다. 노드 비우기에서 에이전트가 디스크 큐를 비우고 멈추는 종료 순서와 유예 시간을 이… | 자동 시험 | B | 시험: tools/ci/access-log-config.test.mjs, tools/ci/access-log-reconcile.test.mjs |
+| V-T23 | — | 접속기록 하루 사본 복원(기술 검토 높음-21, RB-38): 8일 전… | 되살린 행 수와 파일 SHA-256이 일 해시 앵커와 같다. 7일 백업 밖의 날짜도 되살아난다. 사본 버킷에서 보존 기간 안의 파일 지우기는 거부된다 | 자동 시험 | B | 시험: tools/ci/access-log-config.test.mjs, tools/ci/access-log-reconcile.test.mjs |
 | V-T24 | — | 알림·웹훅 발송 원장의 임대와 재시도(ADR-0109): 발송 워커… | 같은 행을 두 워커가 동시에 맡지 않는다. 임대가 끝난 뒤 다른 워커가 같은 `webhook-id`로 다시 보낸다. 마지막 시도까지 실패하면 DEAD가 되고… | 빈칸 | B | — |
 | V-T34 | ① | 파트너 웹훅 SSRF 막기(추천 적용 2026-10-28, 기술 검토… | ①은 모두 400 `webhook-url-not-allowed`이고 사유가 맞다. | 빈칸 | B | — |
 | V-T34 | ② | 파트너 웹훅 SSRF 막기(추천 적용 2026-10-28, 기술 검토… | ②는 연결 전에 거부되어 사설 주소로 나간 패킷이 0이다. | 빈칸 | B | — |
@@ -71,10 +82,10 @@
 | V-T46 | ① | 상품 유형 스키마와 속성 검증 잡(추천 적용 2026-11-18… | ① 맞는 것은 만들어지고 `schema_version`이 1이다. 유형이 틀리면 422 `product-type-invalid`, 속성이 틀리면 422… | 자동 시험 | B | 시험: services/core-svc/test-int/shop-migration.int.test.ts, services/core-svc/test/shop-product-type.test.ts 외 1곳 |
 | V-T46 | ② | 상품 유형 스키마와 속성 검증 잡(추천 적용 2026-11-18… | ② 422이고 행이 그대로다 | 자동 시험 | B | 시험: services/core-svc/test/shop-product.http.test.ts |
 | V-T46 | ③ | 상품 유형 스키마와 속성 검증 잡(추천 적용 2026-11-18… | ③ SEV3 경고 한 줄(`kind` hygiene, 상품 ID·유형·판만 싣고 속성 값은 없음)과 게이지… | 자동 시험 | B | 시험: services/core-svc/test-int/shop-attributes-check.int.test.ts |
-| V-T27 | — | Outbox 폴링 릴레이 측정(추천 적용 2026-10-28… | 릴레이 지연(행을 넣은 때부터 Kafka 확인까지) p50·p99, 묶음 처리 시간 p99, DB CPU 증가분(릴레이를 끈 실행과의 차이), Outbox 일… | 측정 | B | HOT-480 · Outbox 폴링 릴레이 측정 |
-| V-T28 | ① | Outbox 릴레이의 순서와 유실(추천 적용 2026-10-28… | ① 전체와 리더가 바뀐 시간의 성능 장부 기록은 wbs 2.12.3 | 측정 | B | HOT-480 · Outbox 릴레이의 순서와 유실 |
-| V-T28 | ② | Outbox 릴레이의 순서와 유실(추천 적용 2026-10-28… | ②의 로컬 부분(2026-11-01, openspec 변경 add-maintenance-control-and-consumers): 실제 Kafka 컨테이너를… | 측정 | B | HOT-480 · Outbox 릴레이의 순서와 유실 |
-| V-T28 | ③ | Outbox 릴레이의 순서와 유실(추천 적용 2026-10-28… | ③ 전체와 리더가 바뀐 시간의 성능 장부 기록은 wbs 2.12.3 | 측정 | B | HOT-480 · Outbox 릴레이의 순서와 유실 |
+| V-T27 | — | Outbox 폴링 릴레이 측정(추천 적용 2026-10-28… | 릴레이 지연(행을 넣은 때부터 Kafka 확인까지) p50·p99, 묶음 처리 시간 p99, DB CPU 증가분(릴레이를 끈 실행과의 차이), Outbox 일… | 측정 | B | HOT-480 · Outbox 폴링 릴레이 측정 — F-08-9(2026-11-27, 수동 실행 `2026-11-27-relay-fault-f089`): 무효. `f089_sent` 22,680,000행을 넣었지만… |
+| V-T28 | ① | Outbox 릴레이의 순서와 유실(추천 적용 2026-10-28… | ① 전체와 리더가 바뀐 시간의 성능 장부 기록은 wbs 2.12.3 | 측정 | B | HOT-480 · Outbox 릴레이의 순서와 유실 — F-08-9(2026-11-27, 같은 수동 실행): ① 리더 SIGSTOP 20초에 대기 복제가 리더 1·옛 리더 0이 된 것만 확인(부분). ② Kafka… |
+| V-T28 | ② | Outbox 릴레이의 순서와 유실(추천 적용 2026-10-28… | ②의 로컬 부분(2026-11-01, openspec 변경 add-maintenance-control-and-consumers): 실제 Kafka 컨테이너를… | 측정 | B | HOT-480 · Outbox 릴레이의 순서와 유실 — F-08-9(2026-11-27, 같은 수동 실행): ① 리더 SIGSTOP 20초에 대기 복제가 리더 1·옛 리더 0이 된 것만 확인(부분). ② Kafka… |
+| V-T28 | ③ | Outbox 릴레이의 순서와 유실(추천 적용 2026-10-28… | ③ 전체와 리더가 바뀐 시간의 성능 장부 기록은 wbs 2.12.3 | 측정 | B | HOT-480 · Outbox 릴레이의 순서와 유실 — F-08-9(2026-11-27, 같은 수동 실행): ① 리더 SIGSTOP 20초에 대기 복제가 리더 1·옛 리더 0이 된 것만 확인(부분). ② Kafka… |
 | V-T29 | — | 큰 원장 표의 나눠 지우기(추천 적용 2026-10-28… | 걸린 시간, 잠금 대기 p99, WAL 양, 읽기 복제본 지연 최대값, 표·인덱스 크기(지우기 전·뒤·청소 뒤), 주문 생성 p99 변화가 '실측(PC)'으로… | 빈칸 | B | — |
 | V-T30 | ① | 진입 피크와 수집기·로그 표본(추천 적용 2026-10-28… | ① 앞은 판정 전 버림(`..._sampling_trace_dropped_too_early`) 0, 오류 trace 100% 남김, 메모리가 크기 식 안이다… | ID만 | B | 시험: packages/platform/test-int/collector-sampling.int.test.ts, packages/platform/test-int/loki-limits.int.test.ts |
 | V-T30 | ② | 진입 피크와 수집기·로그 표본(추천 적용 2026-10-28… | ② 정상 trace를 남긴 요청은 모두 정상 로그 줄이 있고, 정상 줄 비율이 p ± 통계 오차 안이다 | 자동 시험 | B | 시험: packages/platform/test-int/collector-sampling.int.test.ts |
@@ -120,8 +131,8 @@
 | V-T50 | ⑤ | 관측 저장소·exporter·신호 연결 설정을 코드로 두기(추천 적용… | ⑤ 노출 지표에 `queryid` 라벨이 있고, 쿼리 문장과 넣은 상수는 0건이며, `queryid` 시계열이 20개를 넘지 않는다 | 자동 시험 | B | 시험: packages/platform/test-int/postgres-exporter.int.test.ts |
 | V-T50 | ⑥ | 관측 저장소·exporter·신호 연결 설정을 코드로 두기(추천 적용… | ⑥ YACE가 가져오는 지표가 docs/observability.md §8 지표 출처 표의 것뿐이고, postgres_exporter 인자가 쿼리 문장 끔·상위… | 자동 시험 | B | 시험: tools/ci/observability-stores.test.mjs |
 | V-T50 | ⑦ | 관측 저장소·exporter·신호 연결 설정을 코드로 두기(추천 적용… | ⑦ platform 폴더 '관측 파이프라인' 대시보드에 증거 수집기 행(대상·결과별 수집, 경보 고른 결과, 거절 까닭), 수집기 행(판정 전 버림, 보내기… | 자동 시험 | B | 시험: tools/local/observability-dashboard.test.mjs |
-| V-T50 | ⑧ | 관측 저장소·exporter·신호 연결 설정을 코드로 두기(추천 적용… | ⑧ 남길 trace(정상 표본에 든 요청, 5xx, SLO 지연 초과)의 지연 히스토그램 점에만 exemplar `traceId`·`spanId`가 붙고… | 다른 단계 | B | OPS-080 뒤 몫(새 기능 행 제안, F-01-4 계획 '감독에게' 1) · 서비스 템플릿이 남길 trace의 지연 점에만 exemplar를 다는 규칙은 F-01-3이 서버 span에 다는… |
-| V-T50 | ⑨ | 관측 저장소·exporter·신호 연결 설정을 코드로 두기(추천 적용… | ⑨ Loki 라벨 넷의 값이 자원 속성(`k8s.namespace.name`·`service.name`·`deployment.environment`·클러스터… | 다른 단계 | B | OPS-080 뒤 몫(새 기능 행 제안, F-01-4 계획 '감독에게' 1) · Loki 라벨 넷을 다는 곳은 F-01-3이 만드는 게이트웨이 수집기… |
+| V-T50 | ⑧ | 관측 저장소·exporter·신호 연결 설정을 코드로 두기(추천 적용… | ⑧ 남길 trace(정상 표본에 든 요청, 5xx, SLO 지연 초과)의 지연 히스토그램 점에만 exemplar `traceId`·`spanId`가 붙고… | 자동 시험 | B | 시험: packages/platform/test-int/prometheus-exemplars.int.test.ts, packages/platform/test/exemplar.test.ts |
+| V-T50 | ⑨ | 관측 저장소·exporter·신호 연결 설정을 코드로 두기(추천 적용… | ⑨ Loki 라벨 넷의 값이 자원 속성(`k8s.namespace.name`·`service.name`·`deployment.environment`·클러스터… | 자동 시험 | B | 시험: packages/platform/test-int/gateway-loki-labels.int.test.ts, tools/ci/observability-signals.test.mjs |
 | V-T53 | ① | 경보 보내는 길(추천 적용 2026-11-23, F-01-6 계획… | ① SEV1은 IRM·Slack에 하나씩, SEV2는 Slack에만, SEV3는 티켓 중계에만 가고, 심각도 없는 경보는 Slack에 간다. 증거 수집기에는… | 자동 시험 | B | 시험: packages/platform/test-int/alertmanager-routes.int.test.ts |
 | V-T53 | ② | 경보 보내는 길(추천 적용 2026-11-23, F-01-6 계획… | ② 데드맨 수신기에 `Watchdog`이 오고, 그 밖의 받는 곳에는 `Watchdog`이 가지 않는다. 데드맨 수신기에는 `Watchdog` 말고 다른 경보가… | 자동 시험 | B | 시험: packages/platform/test-int/alertmanager-deadman.int.test.ts, tools/ci/alertmanager-config.test.mjs |
 | V-T53 | ③ | 경보 보내는 길(추천 적용 2026-11-23, F-01-6 계획… | ③ 받는 곳의 주소·토큰이 모두 파일에서 읽히고 설정 파일에 주소·토큰 글이 없다. SEV1·SEV2·SEV3·`Watchdog`마다 경로가 있고 기본 받는… | 자동 시험 | B | 시험: tools/ci/alertmanager-config.test.mjs |
