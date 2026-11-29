@@ -1,8 +1,8 @@
 // core-svc Kafka 구독의 공개 면(W7-audit COV2-06, docs/streaming.md §2.6 'core-svc 소비자'). 네이티브 Kafka 모듈을 싣는 시작 함수는 start.ts에서 따로 가져온다
-// (시험이 그것 없이 설정·보류 감싸기만 쓰게). 그룹 peaket.core-svc.<환경> 하나가 identity.accounts-withdrawn과 identity.accounts-merged를 읽는다.
-// 토픽 하나에 처리기가 여럿이므로(CORE_TOPICS가 늘었다, F-05-8) 토픽으로 갈라 부르는 합성 처리기를 둔다.
+// (시험이 그것 없이 설정·보류 감싸기만 쓰게). 그룹 peaket.core-svc.<환경> 하나가 identity.accounts-withdrawn·
+// identity.accounts-merged(F-05-8)·trade.seats(F-07-12 RV-02)를 읽는다. 토픽마다 그룹을 두지 않는다(파드 수만큼 연결이 는다).
 import { type ConsumedMessage, type HeldEventInput, type HeldEventStore, type KafkaAuth, kafkaAuthFromEnv, type KeyedHandler, PlatformConfigError } from '@peaket/platform';
-import { CATALOG_ACCOUNTS_MERGED_TOPIC, type CatalogAccountMergedHandler, type CatalogMergedEvent } from '../modules/catalog/index.js';
+import { CATALOG_ACCOUNTS_MERGED_TOPIC, SEATS_TOPIC, type CatalogAccountMergedHandler, type CatalogMergedEvent } from '../modules/catalog/index.js';
 import { ACCOUNTS_WITHDRAWN_TOPIC, type ReviewAccountWithdrawnHandler, type ReviewWithdrawnEvent, readReviewWithdrawn } from '../modules/review/index.js';
 import type { CatalogAccountWithdrawnHandler, CatalogWithdrawnEvent } from '../modules/catalog/index.js';
 
@@ -11,11 +11,58 @@ export { CATALOG_ACCOUNTS_MERGED_TOPIC, ACCOUNTS_WITHDRAWN_TOPIC };
 /** 서비스 소비자 그룹 이름(docs/streaming.md §2.6) */
 export const CORE_GROUP = (env: string): string => `peaket.core-svc.${env}`;
 
-/** 지금 읽는 토픽(탈퇴 사건). 합성 처리기를 쓸 때는 CORE_ALL_TOPICS를 읽는다 */
-export const CORE_TOPICS = [ACCOUNTS_WITHDRAWN_TOPIC] as const satisfies readonly ['identity.accounts-withdrawn'];
+/** 지금 읽는 토픽(탈퇴 사건·계정 병합·회차 판매 상태) */
+export const CORE_TOPICS = [ACCOUNTS_WITHDRAWN_TOPIC, CATALOG_ACCOUNTS_MERGED_TOPIC, SEATS_TOPIC] as const;
+
+/** 토픽마다의 처리기 */
+export interface CoreEventHandlers {
+  /** 탈퇴·계정 병합 두 토픽을 함께 맡는 처리기(CoreAccountEventHandler). 없으면 accountsMerged를 따로 준다 */
+  accountsWithdrawn: KeyedHandler<unknown>;
+  /** 계정 병합만 따로 맡길 때. 없으면 accountsWithdrawn를 쓴다 */
+  accountsMerged?: KeyedHandler<unknown>;
+  saleChanged: KeyedHandler<unknown>;
+}
+
+/** 읽은 값: 그 토픽 처리기의 값, 또는 모르는 토픽 */
+export type CoreEvent = { topic: string; event: unknown } | { topic: string; unknown: true; key: string };
+
+/** 토픽으로 나눠 맡기는 처리기(queue-svc QueueEventsHandler와 같은 꼴). 업무 키는 토픽 처리기의 것이다 */
+export class CoreEventsHandler implements KeyedHandler<CoreEvent> {
+  readonly #byTopic: Map<string, KeyedHandler<unknown>>;
+
+  constructor(h: CoreEventHandlers) {
+    this.#byTopic = new Map<string, KeyedHandler<unknown>>([
+      [ACCOUNTS_WITHDRAWN_TOPIC, h.accountsWithdrawn],
+      [CATALOG_ACCOUNTS_MERGED_TOPIC, h.accountsMerged ?? h.accountsWithdrawn],
+      [SEATS_TOPIC, h.saleChanged],
+    ]);
+  }
+
+  async decode(m: ConsumedMessage): Promise<CoreEvent> {
+    const h = this.#byTopic.get(m.topic);
+    if (!h) return { topic: m.topic, unknown: true, key: `bad:${m.topic}:${m.key ?? ''}` };
+    return { topic: m.topic, event: await h.decode(m) };
+  }
+
+  keyOf(e: CoreEvent, m: ConsumedMessage): string {
+    if ('unknown' in e) return e.key;
+    return this.#byTopic.get(e.topic)!.keyOf(e.event, m);
+  }
+
+  eventKeyOf(e: CoreEvent): string | undefined {
+    if ('unknown' in e) return undefined;
+    return this.#byTopic.get(e.topic)!.eventKeyOf?.(e.event);
+  }
+
+  /** @throws RangeError 모르는 토픽(키 단위 소비자가 보류한다). 그 밖은 토픽 처리기의 것 */
+  async handle(e: CoreEvent, m: ConsumedMessage): Promise<void> {
+    if ('unknown' in e) throw new RangeError(`core-svc가 읽지 않는 토픽이다: ${e.topic}`);
+    await this.#byTopic.get(e.topic)!.handle(e.event, m);
+  }
+}
 
 /** 탈퇴·계정 병합 두 토픽(F-05-8 합성 처리기) */
-export const CORE_ALL_TOPICS = [ACCOUNTS_WITHDRAWN_TOPIC, CATALOG_ACCOUNTS_MERGED_TOPIC] as const satisfies readonly ['identity.accounts-withdrawn', 'identity.accounts-merged'];
+export const CORE_ALL_TOPICS = CORE_TOPICS;
 
 /** 브로커 주소 모양(플랫폼 loadOutboxRelayProcessConfig의 BROKER와 같은 규칙, queue-svc와 같다) */
 const BROKER = /^[A-Za-z0-9.-]+:\d{1,5}$/;
