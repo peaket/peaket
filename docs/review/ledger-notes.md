@@ -51,6 +51,12 @@
 | Q-T22 | 측정 |  | OPS-220 | 허니팟 정밀도 표본 검토(100건 [가정])의 정밀도 추정은 BAT-197에서 뺐다(새 `reviewKind`·원천·집계와 화면 상태가 필요해 따로 묶는다, 감독 결정 2026-11-21). OPS-220이 하한 측정과 함께 정한다 |
 | V-T4 | 측정 |  | F-08-2 | 창 1(2026-11-24~25, 2GiB 편차) K1 v1: 1천 1/3 pass, 1만 0/3 pass, 10만 r1·r2 두 번 연속 무효(발생기 dropped 약 3,000·1,300)·r3 skip. 세 점 가운데 10만이 없어 V-T4는 **판정 못 함**이다. 실행 ID `docs/perf-ledger/runs/2026-11-24-k1-v1-local-*`. 창 2 MSR-020의 X₁·N은 별개 항목(V-T2·V-T17·진입 설계 식)이다 |
 
+## F-07-13(2026-11-27, 구현 리뷰 반영)
+
+- 새 시험: `services/identity-svc/test/partner-account-security-http.test.ts` 14건(경로 여섯·재인증·404 토큰 미소비·경쟁 시 404·장애), `apps/partner/src/_pages/partner-settings/model/account-live.test.mjs`·`ui/account-wiring.test.mjs`(화면 모델·배선·복구 코드 다시 읽기·패스키 취소 문구). identity 774·partner 256 그대로.
+- 게이트: `node tools/ci/gateway-routes.mjs --check`를 계획 §9에 더했다(IR13-01, 6건 → 0).
+- 남은 위험: 실제 TOTP 앱·브라우저 패스키 창·PostgreSQL·Drizzle·0040 적용·Redis는 `미실행`이다. 비밀번호·패스키 줄은 비활성 표시이고 QR 코드는 없다. 관제 SCR-028의 같은 줄은 이 기능에 넣지 않았다.
+
 ## BAT-085 완료(2026-11-20, R-717)
 
 BAT-085(BAS-150)가 2026-11-20에 끝났다. 아래 항목의 상태·수는 바꾸지 않고 근거만 더한다(자동 시험 8·측정 1 그대로).

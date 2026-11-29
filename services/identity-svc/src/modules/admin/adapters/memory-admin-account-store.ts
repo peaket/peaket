@@ -1,18 +1,18 @@
 // 관리 계정 저장소의 메모리 구현(시험·로컬, BUILD_ORDER BOT-110·BOT-111). 계정을 만드는 길(초대)은 BOT-150이라 시험은 create로 바로 만든다.
 import { FRESH_LOGIN_STATE, type AccountLoginState, type NoticeKind } from '../domain/login-rules.js';
 import { randomUUID } from 'node:crypto';
-import type { AdminAccountRequestKind, AdminAccountRow, AdminAccountStore, AdminAud, AdminLoginAccount, AdminLoginStore, AdminManagementStore, AdminManagementTx, AdminPasskeyRow, AdminPasskeyStore, AdminReauthRecord, AdminRefreshRow, AdminRefreshStore, AdminRefreshTx, AdminRole, ManagedAccount, AdminSecondStepStore, AdminSessionEndReason, AdminSessionRow, AdminSessionStore, AdminStatus, AdminTotpState, AdminUnlockStore, DesignationKind, LoginStepRow, PendingNotice, UnlockLinkRow } from '../domain/ports.js';
+import type { AdminAccountRequestKind, AdminAccountRow, AdminAccountStore, AdminAud, AdminInvitationRow, AdminInvitationStore, AdminLoginAccount, AdminLoginStore, AdminManagementStore, AdminManagementTx, AdminPasskeyRow, AdminPasskeyStore, AdminReauthRecord, AdminRefreshRow, AdminRefreshStore, AdminRefreshTx, AdminRole, InvitationStage, ManagedAccount, AdminSecondStepStore, AdminSessionEndReason, AdminSessionRow, AdminSessionStore, AdminStatus, AdminTotpState, AdminUnlockStore, DesignationKind, LoginStepRow, PendingNotice, UnlockLinkRow } from '../domain/ports.js';
 import { DESIGNATION_KINDS, type SecondStepUse } from '../domain/ports.js';
 import type { ReauthAct, ReauthFactor } from '../domain/passkey.js';
 
 type Row = AdminAccountRow &
-  AccountLoginState & { updatedAt: number; passwordChangeRequired: boolean; secondFactorFailures: number; lastLoginAt: number | null; totpSeedEnc: Buffer | null; totpPendingEnc: Buffer | null; totpLastStep: number | null; inviteTokenHash: Buffer | null; inviteExpiresAt: number | null; removedAt: number | null; version: number };
-type SessionRow = { id: string; accountId: string; aud: AdminAud; refreshHash: string; prevRefreshHash: string | null; rotatedAt: number | null; refreshUsed: boolean; refreshFamily: string; pairRef: string; createdAt: number; absoluteExpiresAt: number; idleExpiresAt: number; terminatedAt: number | null; terminationReason: string | null };
+  AccountLoginState & { updatedAt: number; passwordChangeRequired: boolean; secondFactorFailures: number; lastLoginAt: number | null; totpSeedEnc: Buffer | null; totpPendingEnc: Buffer | null; totpPendingSessionId: string | null; totpPendingFailures: number; totpLastStep: number | null; inviteTokenHash: Buffer | null; inviteExpiresAt: number | null; inviteStepHash: Buffer | null; inviteStepExpiresAt: number | null; inviteStepStage: InvitationStage | null; inviteStepCodeFailures: number; invitationAcceptedAt: number | null; removedAt: number | null; version: number };
+type SessionRow = { id: string; accountId: string; aud: AdminAud; refreshHash: string; prevRefreshHash: string | null; rotatedAt: number | null; refreshUsed: boolean; refreshFamily: string; pairRef: string; deviceLabel: string | null; createdAt: number; absoluteExpiresAt: number; idleExpiresAt: number; terminatedAt: number | null; terminationReason: string | null };
 /** 패스키 행 복사(structuredClone은 Buffer를 평범한 Uint8Array로 바꾸므로 쓰지 않는다) */
 const clonePasskey = (p: AdminPasskeyRow): AdminPasskeyRow => ({ ...p, credentialId: Buffer.from(p.credentialId), publicKey: Buffer.from(p.publicKey), transports: [...p.transports] });
 type Step = { id: string; accountId: string; tokenHash: string; aud: AdminAud; pairRef: string; createdAt: number; expiresAt: number; usedAt: number | null; knownSource: boolean; passwordOnlyNoticedAt: number | null };
 
-export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginStore, AdminSecondStepStore, AdminUnlockStore, AdminSessionStore, AdminRefreshStore, AdminManagementStore, AdminPasskeyStore {
+export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginStore, AdminSecondStepStore, AdminUnlockStore, AdminSessionStore, AdminRefreshStore, AdminManagementStore, AdminPasskeyStore, AdminInvitationStore {
   readonly #rows = new Map<string, Row>();
   readonly #notices: { id: string; accountId: string; kind: NoticeKind; at: number; sentAt: number | null; attempts?: number; nextAttemptAt?: number }[] = [];
   readonly #links: (UnlockLinkRow & { tokenHash: string })[] = [];
@@ -49,9 +49,16 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
       lastLoginAt: null,
       totpSeedEnc: null,
       totpPendingEnc: null,
+      totpPendingSessionId: null,
+      totpPendingFailures: 0,
       totpLastStep: null,
       inviteTokenHash: null,
       inviteExpiresAt: null,
+      inviteStepHash: null,
+      inviteStepExpiresAt: null,
+      inviteStepStage: null,
+      inviteStepCodeFailures: 0,
+      invitationAcceptedAt: null,
       removedAt: null,
       version: 1,
       ...structuredClone(FRESH_LOGIN_STATE),
@@ -61,7 +68,7 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
   /** 시험용: 삭제 상태로 바꾼다(삭제 경로는 BOT-150) */
   remove(id: string): void {
     const r = this.#rows.get(id);
-    if (r) this.#rows.set(id, { ...r, status: 'REMOVED' });
+    if (r) this.#rows.set(id, { ...r, status: 'REMOVED', inviteStepHash: null, inviteStepExpiresAt: null, inviteStepStage: null, inviteStepCodeFailures: 0, invitationAcceptedAt: null });
   }
 
   /** 시험용: 역할을 바로 바꾼다(바꾸는 길은 BOT-150) */
@@ -120,9 +127,131 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
     return r ? this.#loginView(r) : null;
   }
 
+  // ── 초대 수락(F-09-6 BOT-152) ──
+  #invitationRow(r: Row): AdminInvitationRow {
+    return {
+      accountId: r.id,
+      role: r.role,
+      email: r.email,
+      displayName: r.displayName,
+      status: r.status,
+      inviteExpiresAt: r.inviteExpiresAt,
+      stepStage: r.inviteStepStage,
+      stepExpiresAt: r.inviteStepExpiresAt,
+      stepCodeFailures: r.inviteStepCodeFailures,
+    };
+  }
+
+  async findByInvitationTokenHash(tokenHash: Buffer): Promise<AdminInvitationRow | null> {
+    for (const r of this.#rows.values()) {
+      if (r.status === 'INVITED' && r.inviteTokenHash?.equals(tokenHash)) return this.#invitationRow(r);
+    }
+    return null;
+  }
+
+  async resetInvitationAcceptance(i: { accountId: string; stepHash: Buffer; expiresAt: number; now: number }): Promise<boolean> {
+    const r = this.#rows.get(i.accountId);
+    if (!r || r.status !== 'INVITED' || r.inviteExpiresAt === null || r.inviteExpiresAt <= i.now) return false;
+    Object.assign(r, {
+      passwordPhc: null,
+      breachCheckedAt: null,
+      passwordChangeRequired: false,
+      totpSeedEnc: null,
+      totpPendingEnc: null,
+      totpPendingSessionId: null,
+      totpPendingFailures: 0,
+      totpLastStep: null,
+      inviteStepHash: Buffer.from(i.stepHash),
+      inviteStepExpiresAt: i.expiresAt,
+      inviteStepStage: 'PASSWORD',
+      inviteStepCodeFailures: 0,
+      updatedAt: i.now,
+    });
+    for (let k = this.#recovery.length - 1; k >= 0; k--) if (this.#recovery[k]!.accountId === i.accountId) this.#recovery.splice(k, 1);
+    for (let k = this.#passkeys.length - 1; k >= 0; k--) if (this.#passkeys[k]!.accountId === i.accountId) this.#passkeys.splice(k, 1);
+    return true;
+  }
+
+  async findInvitationStep(stepHash: Buffer): Promise<AdminInvitationRow | null> {
+    for (const r of this.#rows.values()) {
+      if (r.status === 'INVITED' && r.inviteStepHash?.equals(stepHash) && r.inviteStepExpiresAt !== null) return this.#invitationRow(r);
+    }
+    return null;
+  }
+
+  async advanceInvitationStage(i: { accountId: string; from: InvitationStage; to: InvitationStage; now: number }): Promise<boolean> {
+    const r = this.#rows.get(i.accountId);
+    if (!r || r.status !== 'INVITED' || r.inviteStepStage !== i.from || r.inviteStepExpiresAt === null || r.inviteStepExpiresAt <= i.now) return false;
+    Object.assign(r, { inviteStepStage: i.to, inviteStepCodeFailures: 0, updatedAt: i.now });
+    return true;
+  }
+
+  async recordInvitationCodeFailure(accountId: string, now: number): Promise<{ failures: number; invalidated: boolean }> {
+    const r = this.#rows.get(accountId);
+    if (!r || r.status !== 'INVITED' || r.inviteStepStage !== 'TOTP') return { failures: 0, invalidated: true };
+    r.inviteStepCodeFailures += 1;
+    const failures = r.inviteStepCodeFailures;
+    r.updatedAt = now;
+    if (failures >= 5) {
+      Object.assign(r, { inviteStepHash: null, inviteStepExpiresAt: null, inviteStepStage: null, inviteStepCodeFailures: 0 });
+      return { failures, invalidated: true };
+    }
+    return { failures, invalidated: false };
+  }
+
+  async confirmInvitationTotp(i: { accountId: string; seedEnc: Buffer; step: number; recoveryPhcs: string[]; now: number }): Promise<boolean> {
+    const r = this.#rows.get(i.accountId);
+    if (!r || r.status !== 'INVITED' || r.inviteStepStage !== 'TOTP' || !r.totpPendingEnc || !r.totpPendingEnc.equals(i.seedEnc)) return false;
+    Object.assign(r, {
+      totpSeedEnc: Buffer.from(i.seedEnc),
+      totpPendingEnc: null,
+      totpPendingSessionId: null,
+      totpPendingFailures: 0,
+      totpLastStep: i.step,
+      inviteStepStage: 'PASSKEY',
+      inviteStepCodeFailures: 0,
+      updatedAt: i.now,
+    });
+    for (let k = this.#recovery.length - 1; k >= 0; k--) if (this.#recovery[k]!.accountId === i.accountId) this.#recovery.splice(k, 1);
+    for (const phc of i.recoveryPhcs) this.#recovery.push({ id: randomUUID(), accountId: i.accountId, phc });
+    return true;
+  }
+
+  async addInvitationPasskey(row: AdminPasskeyRow, limit: number, now: number): Promise<'ADDED' | 'LIMIT' | 'EXISTS' | 'NOT_INVITED'> {
+    const r = this.#rows.get(row.accountId);
+    if (!r || r.status !== 'INVITED' || r.inviteStepStage !== 'PASSKEY') return 'NOT_INVITED';
+    if (this.#passkeys.filter((p) => p.accountId === row.accountId).length >= limit) return 'LIMIT';
+    if (this.#passkeys.some((p) => p.credentialId.equals(row.credentialId))) return 'EXISTS';
+    this.#passkeys.push(clonePasskey(row));
+    this.#notices.push({ id: randomUUID(), accountId: row.accountId, kind: 'PASSKEY_ADDED', at: now, sentAt: null });
+    return 'ADDED';
+  }
+
+  async completeInvitation(i: { accountId: string; displayName?: string; now: number }): Promise<boolean> {
+    const r = this.#rows.get(i.accountId);
+    if (!r || r.status !== 'INVITED' || r.inviteStepStage !== 'PASSKEY') return false;
+    Object.assign(r, {
+      status: 'ACTIVE',
+      inviteTokenHash: null,
+      inviteExpiresAt: null,
+      inviteStepHash: null,
+      inviteStepExpiresAt: null,
+      inviteStepStage: null,
+      inviteStepCodeFailures: 0,
+      totpPendingEnc: null,
+      totpPendingSessionId: null,
+      totpPendingFailures: 0,
+      invitationAcceptedAt: i.now,
+      ...(i.displayName !== undefined ? { displayName: i.displayName } : {}),
+      updatedAt: i.now,
+      version: r.version + 1,
+    });
+    return true;
+  }
+
   #loginView(r: Row): AdminLoginAccount {
     const state: AccountLoginState = { failedAttempts: r.failedAttempts, passwordFailureTotal: r.passwordFailureTotal, secondFactorFailures: r.secondFactorFailures, lockKind: r.lockKind, lockedUntil: r.lockedUntil, recentLockAt: [...r.recentLockAt], lockReason: r.lockReason, lockedAt: r.lockedAt };
-    return { id: r.id, role: r.role, status: r.status, passwordPhc: r.passwordPhc, breachCheckedAt: r.breachCheckedAt, passwordChangeRequired: r.passwordChangeRequired, state };
+    return { id: r.id, role: r.role, status: r.status, passwordPhc: r.passwordPhc, breachCheckedAt: r.breachCheckedAt, passwordChangeRequired: r.passwordChangeRequired, invitationAcceptedAt: r.invitationAcceptedAt, state };
   }
 
   async updateLoginState(id: string, now: number, fn: (cur: AccountLoginState) => { next: AccountLoginState; notices: NoticeKind[] } | null): Promise<AccountLoginState | null> {
@@ -198,22 +327,59 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
   async getTotp(id: string): Promise<AdminTotpState | null> {
     const r = this.#rows.get(id);
     if (!r || r.status === 'REMOVED') return null;
-    return { email: r.email, seedEnc: r.totpSeedEnc && Buffer.from(r.totpSeedEnc), pendingEnc: r.totpPendingEnc && Buffer.from(r.totpPendingEnc), lastStep: r.totpLastStep };
+    return {
+      email: r.email,
+      seedEnc: r.totpSeedEnc && Buffer.from(r.totpSeedEnc),
+      pendingEnc: r.totpPendingEnc && Buffer.from(r.totpPendingEnc),
+      lastStep: r.totpLastStep,
+      pendingSessionId: r.totpPendingSessionId,
+      pendingFailures: r.totpPendingFailures,
+    };
   }
 
-  async setTotpPending(id: string, enc: Buffer, now: number): Promise<boolean> {
+  async setTotpPending(id: string, enc: Buffer, now: number, sessionId?: string | null): Promise<boolean> {
     const r = this.#rows.get(id);
     if (!r || r.status === 'REMOVED') return false;
-    Object.assign(r, { totpPendingEnc: Buffer.from(enc), updatedAt: now });
+    Object.assign(r, { totpPendingEnc: Buffer.from(enc), totpPendingSessionId: sessionId ?? null, totpPendingFailures: 0, updatedAt: now });
     return true;
   }
 
   async confirmTotp(id: string, i: { seedEnc: Buffer; step: number; recoveryPhcs: string[]; now: number }): Promise<boolean> {
     const r = this.#rows.get(id);
     if (!r || r.status === 'REMOVED' || !r.totpPendingEnc || !r.totpPendingEnc.equals(i.seedEnc)) return false;
-    Object.assign(r, { totpSeedEnc: Buffer.from(i.seedEnc), totpPendingEnc: null, totpLastStep: i.step, updatedAt: i.now });
+    Object.assign(r, { totpSeedEnc: Buffer.from(i.seedEnc), totpPendingEnc: null, totpPendingSessionId: null, totpPendingFailures: 0, totpLastStep: i.step, updatedAt: i.now });
     for (let k = this.#recovery.length - 1; k >= 0; k--) if (this.#recovery[k]!.accountId === id) this.#recovery.splice(k, 1);
     for (const phc of i.recoveryPhcs) this.#recovery.push({ id: randomUUID(), accountId: id, phc });
+    return true;
+  }
+
+  async confirmTotpForSession(i: { accountId: string; sessionId: string; seedEnc: Buffer; step: number; recoveryPhcs: string[]; now: number }): Promise<boolean> {
+    const r = this.#rows.get(i.accountId);
+    if (!r || r.status === 'REMOVED' || !r.totpPendingEnc || r.totpPendingSessionId !== i.sessionId || !r.totpPendingEnc.equals(i.seedEnc)) return false;
+    Object.assign(r, { totpSeedEnc: Buffer.from(i.seedEnc), totpPendingEnc: null, totpPendingSessionId: null, totpPendingFailures: 0, totpLastStep: i.step, updatedAt: i.now });
+    for (let k = this.#recovery.length - 1; k >= 0; k--) if (this.#recovery[k]!.accountId === i.accountId) this.#recovery.splice(k, 1);
+    for (const phc of i.recoveryPhcs) this.#recovery.push({ id: randomUUID(), accountId: i.accountId, phc });
+    return true;
+  }
+
+  async recordTotpPendingFailure(accountId: string, sessionId: string, limit: number, now: number): Promise<{ failures: number; invalidated: boolean }> {
+    const r = this.#rows.get(accountId);
+    if (!r || r.status === 'REMOVED' || r.totpPendingSessionId !== sessionId) return { failures: 0, invalidated: true };
+    r.totpPendingFailures += 1;
+    r.updatedAt = now;
+    if (r.totpPendingFailures > limit) {
+      Object.assign(r, { totpPendingEnc: null, totpPendingSessionId: null, totpPendingFailures: 0 });
+      return { failures: limit + 1, invalidated: true };
+    }
+    return { failures: r.totpPendingFailures, invalidated: false };
+  }
+
+  async replaceRecoveryCodes(id: string, recoveryPhcs: string[], now: number): Promise<boolean> {
+    const r = this.#rows.get(id);
+    if (!r || r.status === 'REMOVED') return false;
+    for (let k = this.#recovery.length - 1; k >= 0; k--) if (this.#recovery[k]!.accountId === id) this.#recovery.splice(k, 1);
+    for (const phc of recoveryPhcs) this.#recovery.push({ id: randomUUID(), accountId: id, phc });
+    r.updatedAt = now;
     return true;
   }
 
@@ -224,8 +390,9 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
     return true;
   }
 
-  async listRecoveryCodes(id: string): Promise<{ id: string; phc: string }[]> {
-    return this.recoveryCodes(id);
+  // 시험용 저장소는 동기 배열을 돌려준다(계약은 Promise이지만 await해도 같은 배열이다). 시험이 await 없이 길이를 본다
+  listRecoveryCodes(id: string): Promise<{ id: string; phc: string }[]> {
+    return this.recoveryCodes(id) as unknown as Promise<{ id: string; phc: string }[]>;
   }
 
   async useRecoveryCode(rowId: string): Promise<boolean> {
@@ -248,7 +415,7 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
     return true;
   }
 
-  async finishSecondStep(i: { id: string; accountId: string; aud: AdminAud; refreshHash: Buffer; refreshFamily: string; pairRef: string; createdAt: number; absoluteExpiresAt: number; idleExpiresAt: number }, limit: number, use: SecondStepUse): Promise<{ kind: 'DONE'; evicted: string[] } | { kind: 'CODE_USED' } | { kind: 'STEP_USED' }> {
+  async finishSecondStep(i: { id: string; accountId: string; aud: AdminAud; refreshHash: Buffer; refreshFamily: string; pairRef: string; createdAt: number; absoluteExpiresAt: number; idleExpiresAt: number; deviceLabel?: string | null }, limit: number, use: SecondStepUse): Promise<{ kind: 'DONE'; evicted: string[] } | { kind: 'CODE_USED' } | { kind: 'STEP_USED' }> {
     // 모두 되는지 먼저 보고 한꺼번에 쓴다(사이에 await가 없어 한 트랜잭션과 같다)
     const at = i.createdAt;
     const r = this.#rows.get(i.accountId);
@@ -265,25 +432,25 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
   }
 
   async createSession(
-    i: { id: string; accountId: string; aud: AdminAud; refreshHash: Buffer; refreshFamily: string; pairRef: string; createdAt: number; absoluteExpiresAt: number; idleExpiresAt: number },
+    i: { id: string; accountId: string; aud: AdminAud; refreshHash: Buffer; refreshFamily: string; pairRef: string; createdAt: number; absoluteExpiresAt: number; idleExpiresAt: number; deviceLabel?: string | null },
     limit: number,
   ): Promise<{ evicted: string[] }> {
     return this.#openSession(i, limit);
   }
 
-  #openSession(i: { id: string; accountId: string; aud: AdminAud; refreshHash: Buffer; refreshFamily: string; pairRef: string; createdAt: number; absoluteExpiresAt: number; idleExpiresAt: number }, limit: number): { evicted: string[] } {
+  #openSession(i: { id: string; accountId: string; aud: AdminAud; refreshHash: Buffer; refreshFamily: string; pairRef: string; createdAt: number; absoluteExpiresAt: number; idleExpiresAt: number; deviceLabel?: string | null }, limit: number): { evicted: string[] } {
     const now = i.createdAt;
     const live = this.#sessions.filter((s) => s.accountId === i.accountId && s.terminatedAt === null && s.idleExpiresAt > now && s.absoluteExpiresAt > now).sort((a, b) => a.idleExpiresAt - b.idleExpiresAt);
     const evicted: string[] = [];
     while (live.length >= limit) {
       const s = live.shift()!;
-      Object.assign(s, { terminatedAt: now, terminationReason: 'DEVICE_LIMIT' });
+      Object.assign(s, { terminatedAt: now, terminationReason: 'DEVICE_LIMIT', deviceLabel: null });
       this.#terminated.push({ accountId: s.accountId, sessionId: s.id, reason: 'DEVICE_LIMIT' });
       evicted.push(s.id);
     }
     if (evicted.length > 0) this.#notices.push({ id: randomUUID(), accountId: i.accountId, kind: 'SESSION_LIMIT', at: now, sentAt: null });
     this.#issued.set(i.refreshHash.toString('hex'), { sessionId: i.id, refreshFamily: i.refreshFamily, expiresAt: i.absoluteExpiresAt });
-    this.#sessions.push({ id: i.id, accountId: i.accountId, aud: i.aud, refreshHash: i.refreshHash.toString('hex'), prevRefreshHash: null, rotatedAt: null, refreshUsed: false, refreshFamily: i.refreshFamily, pairRef: i.pairRef, createdAt: i.createdAt, absoluteExpiresAt: i.absoluteExpiresAt, idleExpiresAt: i.idleExpiresAt, terminatedAt: null, terminationReason: null });
+    this.#sessions.push({ id: i.id, accountId: i.accountId, aud: i.aud, refreshHash: i.refreshHash.toString('hex'), prevRefreshHash: null, rotatedAt: null, refreshUsed: false, refreshFamily: i.refreshFamily, pairRef: i.pairRef, deviceLabel: i.deviceLabel ?? null, createdAt: i.createdAt, absoluteExpiresAt: i.absoluteExpiresAt, idleExpiresAt: i.idleExpiresAt, terminatedAt: null, terminationReason: null });
     return { evicted };
   }
 
@@ -357,7 +524,7 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
     const ended: string[] = [];
     for (const s of this.#sessions) {
       if (s.accountId !== accountId || s.id === keepSessionId || s.terminatedAt !== null) continue;
-      Object.assign(s, { terminatedAt: now, terminationReason: reason });
+      Object.assign(s, { terminatedAt: now, terminationReason: reason, deviceLabel: null });
       this.#terminated.push({ accountId, sessionId: s.id, reason });
       ended.push(s.id);
     }
@@ -370,8 +537,9 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
     return this.#reauths.filter((r) => r.accountId === accountId).map((r) => ({ ...r, factors: [...r.factors] }));
   }
 
-  async listPasskeys(accountId: string): Promise<AdminPasskeyRow[]> {
-    return this.#passkeys.filter((p) => p.accountId === accountId).map(clonePasskey);
+  // 시험용 저장소는 동기 배열을 돌려준다(계약은 Promise이지만 await해도 같은 배열이다)
+  listPasskeys(accountId: string): Promise<AdminPasskeyRow[]> {
+    return this.#passkeys.filter((p) => p.accountId === accountId).map(clonePasskey) as unknown as Promise<AdminPasskeyRow[]>;
   }
 
   async findPasskeyByCredential(credentialId: Buffer): Promise<AdminPasskeyRow | null> {
@@ -415,6 +583,12 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
     const r = this.#reauths.find((x) => x.jti === jti && x.accountId === accountId && x.sessionId === sessionId && x.act === act);
     if (!r || r.usedAt !== null || r.expiresAt <= now) return null;
     r.usedAt = now;
+    return [...r.factors];
+  }
+
+  async peekReauth(jti: string, accountId: string, sessionId: string, act: ReauthAct, now: number): Promise<ReauthFactor[] | null> {
+    const r = this.#reauths.find((x) => x.jti === jti && x.accountId === accountId && x.sessionId === sessionId && x.act === act);
+    if (!r || r.usedAt !== null || r.expiresAt <= now) return null;
     return [...r.factors];
   }
 
@@ -532,9 +706,9 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
         return true;
       },
       setRole: async (id, role, now) => patch(id, { role }, now),
-      resetInvite: async (id, now) => patch(id, { status: 'INVITED', inviteTokenHash: null, inviteExpiresAt: null }, now),
+      resetInvite: async (id, now) => patch(id, { status: 'INVITED', inviteTokenHash: null, inviteExpiresAt: null, inviteStepHash: null, inviteStepExpiresAt: null, inviteStepStage: null, inviteStepCodeFailures: 0, invitationAcceptedAt: null }, now),
       wipeCredentials: async (id, now) => {
-        patch(id, { status: 'INVITED', passwordPhc: null, totpSeedEnc: null, totpPendingEnc: null, totpLastStep: null, passwordChangeRequired: false, breachCheckedAt: null, inviteTokenHash: null, inviteExpiresAt: null, ...structuredClone(FRESH_LOGIN_STATE) }, now);
+        patch(id, { status: 'INVITED', passwordPhc: null, totpSeedEnc: null, totpPendingEnc: null, totpPendingSessionId: null, totpPendingFailures: 0, totpLastStep: null, passwordChangeRequired: false, breachCheckedAt: null, inviteTokenHash: null, inviteExpiresAt: null, inviteStepHash: null, inviteStepExpiresAt: null, inviteStepStage: null, inviteStepCodeFailures: 0, invitationAcceptedAt: null, ...structuredClone(FRESH_LOGIN_STATE) }, now);
         drop(this.#recovery, (c) => c.accountId !== id);
         // 패스키도 지운다(수락 때 새로 등록한다, ASVS 6.4.4, BOT-122)
         drop(this.#passkeys, (p) => p.accountId !== id);
@@ -550,6 +724,8 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
             passwordPhc: null,
             totpSeedEnc: null,
             totpPendingEnc: null,
+            totpPendingSessionId: null,
+            totpPendingFailures: 0,
             totpLastStep: null,
             inviteTokenHash: null,
             inviteExpiresAt: null,
@@ -575,7 +751,7 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
         for (const s of this.#sessions) {
           if (s.accountId !== id || s.terminatedAt !== null) continue;
           const before = { terminatedAt: s.terminatedAt, terminationReason: s.terminationReason };
-          Object.assign(s, { terminatedAt: now, terminationReason: reason });
+          Object.assign(s, { terminatedAt: now, terminationReason: reason, deviceLabel: null });
           const ev = { accountId: id, sessionId: s.id, reason };
           this.#terminated.push(ev);
           undo.push(() => {
@@ -591,7 +767,7 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
         if (!s) return 'NOT_FOUND';
         if (s.terminatedAt !== null) return 'ALREADY';
         const before = { terminatedAt: s.terminatedAt, terminationReason: s.terminationReason };
-        Object.assign(s, { terminatedAt: now, terminationReason: 'ADMIN_FORCE' });
+        Object.assign(s, { terminatedAt: now, terminationReason: 'ADMIN_FORCE', deviceLabel: null });
         const ev = { accountId: id, sessionId: s.id, reason: 'ADMIN_FORCE' };
         this.#terminated.push(ev);
         undo.push(() => {
@@ -648,11 +824,30 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
       .map((r) => this.#managed(r));
   }
 
-  async liveSessions(id: string, now: number): Promise<{ id: string; createdAt: number; idleExpiresAt: number }[]> {
+  async liveSessions(id: string, now: number): Promise<{ id: string; pairRef: string; deviceLabel: string | null; createdAt: number; idleExpiresAt: number }[]> {
     return this.#sessions
       .filter((s) => s.accountId === id && s.terminatedAt === null && s.idleExpiresAt > now && s.absoluteExpiresAt > now)
       .sort((a, b) => a.createdAt - b.createdAt)
-      .map((s) => ({ id: s.id, createdAt: s.createdAt, idleExpiresAt: s.idleExpiresAt }));
+      .map((s) => ({ id: s.id, pairRef: s.pairRef, deviceLabel: s.deviceLabel, createdAt: s.createdAt, idleExpiresAt: s.idleExpiresAt }));
+  }
+
+  async endDeviceSessions(i: { accountId: string; currentSessionId: string; targetSessionId: string; now: number; reauth?: { jti: string; accountId: string; sessionId: string } }): Promise<{ kind: 'OK'; ended: string[] } | { kind: 'NOT_FOUND' } | { kind: 'REAUTH_REQUIRED' }> {
+    const live = (s: SessionRow) => s.accountId === i.accountId && s.terminatedAt === null && s.idleExpiresAt > i.now && s.absoluteExpiresAt > i.now;
+    const current = this.#sessions.find((s) => s.id === i.currentSessionId && live(s));
+    const target = this.#sessions.find((s) => s.id === i.targetSessionId && live(s));
+    if (!current || !target) return { kind: 'NOT_FOUND' };
+    const ids = this.#sessions
+      .filter((s) => live(s) && s.pairRef === target.pairRef && (target.pairRef !== current.pairRef || s.id !== current.id))
+      .map((s) => s.id)
+      .sort();
+    if (ids.length === 0) return { kind: 'NOT_FOUND' };
+    if (i.reauth && !(await this.useReauth(i.reauth.jti, i.reauth.accountId, i.reauth.sessionId, 'ACCOUNT_SECURITY', i.now))) return { kind: 'REAUTH_REQUIRED' };
+    for (const id of ids) {
+      const s = this.#sessions.find((x) => x.id === id)!;
+      Object.assign(s, { terminatedAt: i.now, terminationReason: 'LOGOUT', deviceLabel: null });
+      this.#terminated.push({ accountId: i.accountId, sessionId: id, reason: 'LOGOUT' });
+    }
+    return { kind: 'OK', ended: ids };
   }
 
   async setInviteToken(id: string, tokenHash: Buffer, expiresAt: number, now: number): Promise<boolean> {
@@ -666,7 +861,7 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
     let n = 0;
     for (const r of this.#rows.values()) {
       if (r.status === 'INVITED' && r.inviteExpiresAt !== null && r.inviteExpiresAt <= now) {
-        Object.assign(r, { status: 'INVITE_EXPIRED', inviteTokenHash: null, updatedAt: now });
+        Object.assign(r, { status: 'INVITE_EXPIRED', inviteTokenHash: null, inviteStepHash: null, inviteStepExpiresAt: null, inviteStepStage: null, inviteStepCodeFailures: 0, updatedAt: now });
         n++;
       }
     }
@@ -724,7 +919,7 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
         for (const id of [...ids].sort()) {
           const s = this.#sessions.find((x) => x.id === id);
           if (!s || s.terminatedAt !== null) continue;
-          patch(s, { terminatedAt: now, terminationReason: reason });
+          patch(s, { terminatedAt: now, terminationReason: reason, deviceLabel: null });
           const ev = { accountId: s.accountId, sessionId: s.id, reason };
           this.#terminated.push(ev);
           undo.push(() => this.#terminated.splice(this.#terminated.indexOf(ev), 1));
@@ -763,7 +958,7 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
     for (const id of [...ids].sort()) {
       const s = this.#sessions.find((x) => x.id === id);
       if (!s || s.terminatedAt !== null) continue;
-      Object.assign(s, { terminatedAt: now, terminationReason: reason });
+      Object.assign(s, { terminatedAt: now, terminationReason: reason, deviceLabel: null });
       this.#terminated.push({ accountId: s.accountId, sessionId: s.id, reason });
     }
   }

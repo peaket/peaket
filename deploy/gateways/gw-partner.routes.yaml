@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-partner.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 c17d72e293f029ed60164302724d18b1fd262873e87f72590cda4fbcf48968c1
+# openapi info.version 1.0.0-draft · 계약 sha256 cd1df2a39ed8dcd2a5f73688aeae2674704bf2f0874ed0cfa9a8445bc878e4c3
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -70,11 +70,27 @@ spec:
           method: TRACE
         - path:
             type: RegularExpression
+            value: /v1/partner/auth/recovery-codes(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/partner/auth/security-settings(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
             value: /v1/partner/auth/sessions(/.*)?
           method: TRACE
         - path:
             type: RegularExpression
-            value: /v1/partner/auth/sessions/me(/.*)?
+            value: /v1/partner/auth/sessions/(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/partner/auth/totp-confirmations(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/partner/auth/totp-enrollments(/.*)?
           method: TRACE
         - path:
             type: RegularExpression
@@ -475,11 +491,59 @@ spec:
           method: OPTIONS
         - path:
             type: Exact
+            value: /v1/partner/auth/recovery-codes
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/partner/auth/recovery-codes
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/partner/auth/security-settings
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/partner/auth/security-settings
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/partner/auth/sessions
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/partner/auth/sessions
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/auth/sessions/[^/]+
+          method: DELETE
+        - path:
+            type: RegularExpression
+            value: /v1/partner/auth/sessions/[^/]+
+          method: OPTIONS
+        - path:
+            type: Exact
             value: /v1/partner/auth/sessions/me
           method: DELETE
         - path:
             type: Exact
             value: /v1/partner/auth/sessions/me
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/partner/auth/totp-confirmations
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/partner/auth/totp-confirmations
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/partner/auth/totp-enrollments
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/partner/auth/totp-enrollments
           method: OPTIONS
         - path:
             type: RegularExpression

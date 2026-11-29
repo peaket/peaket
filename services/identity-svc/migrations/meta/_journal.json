@@ -288,6 +288,20 @@
       "when": 1795683600000,
       "tag": "0040_recipient_phone_index",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1795687200000,
+      "tag": "0041_admin_invitation_acceptance",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1795690800000,
+      "tag": "0042_admin_account_security",
+      "breakpoints": true
     }
   ]
 }

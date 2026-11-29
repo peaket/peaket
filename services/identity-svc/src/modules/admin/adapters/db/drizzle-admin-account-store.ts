@@ -6,7 +6,7 @@ import { CLOCK, type Clock, CONTROL_TOPICS, DATABASE, type Database, type DbTran
 import { and, asc, eq, gt, gte, inArray, isNull, lt, lte, ne, notInArray, or } from 'drizzle-orm';
 import { type AccountLoginState, FRESH_LOGIN_STATE, type LockKind, type LockReason, type NoticeKind } from '../../domain/login-rules.js';
 import { sql as rawSql } from 'drizzle-orm';
-import type { AdminAccountRequestKind, AdminAccountRow, AdminAccountStore, AdminAud, AdminLoginAccount, AdminLoginStore, AdminManagementStore, AdminManagementTx, AdminPasskeyRow, AdminPasskeyStore, AdminReauthRecord, AdminRefreshRow, AdminRefreshStore, AdminRefreshTx, AdminRole, ManagedAccount, AdminSecondStepStore, AdminSessionEndReason, AdminSessionRow, AdminSessionStore, AdminStatus, AdminTotpState, AdminUnlockStore, DesignationKind, LoginStepRow, PendingNotice, UnlockLinkRow } from '../../domain/ports.js';
+import type { AdminAccountRequestKind, AdminAccountRow, AdminAccountStore, AdminAud, AdminInvitationRow, AdminInvitationStore, AdminLoginAccount, AdminLoginStore, AdminManagementStore, AdminManagementTx, AdminPasskeyRow, AdminPasskeyStore, AdminReauthRecord, AdminRefreshRow, AdminRefreshStore, AdminRefreshTx, AdminRole, InvitationStage, ManagedAccount, AdminSecondStepStore, AdminSessionEndReason, AdminSessionRow, AdminSessionStore, AdminStatus, AdminTotpState, AdminUnlockStore, DesignationKind, LoginStepRow, PendingNotice, UnlockLinkRow } from '../../domain/ports.js';
 import { DESIGNATION_KINDS, type SecondStepUse } from '../../domain/ports.js';
 import type { ReauthAct, ReauthFactor } from '../../domain/passkey.js';
 
@@ -52,7 +52,7 @@ function stateColumns(s: AccountLoginState) {
 }
 
 @Injectable()
-export class DrizzleAdminAccountStore implements AdminManagementStore, AdminAccountStore, AdminLoginStore, AdminSecondStepStore, AdminUnlockStore, AdminSessionStore, AdminPasskeyStore {
+export class DrizzleAdminAccountStore implements AdminManagementStore, AdminAccountStore, AdminLoginStore, AdminSecondStepStore, AdminUnlockStore, AdminSessionStore, AdminPasskeyStore, AdminInvitationStore {
   constructor(
     @Inject(DATABASE) private readonly database: Database,
     /** Outbox 행 ID(UUIDv7)의 시계 */
@@ -103,7 +103,7 @@ export class DrizzleAdminAccountStore implements AdminManagementStore, AdminAcco
       .from(adminAccount)
       .where(and(eq(adminAccount.email, email.trim().toLowerCase()), ne(adminAccount.status, 'REMOVED')));
     if (!r) return null;
-    return { id: r.id, role: r.role as AdminRole, status: r.status as AdminStatus, passwordPhc: r.passwordPhc, breachCheckedAt: ms(r.breachCheckedAt), passwordChangeRequired: r.passwordChangeRequired, state: stateOf(r) };
+    return { id: r.id, role: r.role as AdminRole, status: r.status as AdminStatus, passwordPhc: r.passwordPhc, breachCheckedAt: ms(r.breachCheckedAt), passwordChangeRequired: r.passwordChangeRequired, invitationAcceptedAt: ms(r.invitationAcceptedAt), state: stateOf(r) };
   }
 
   async updateLoginState(id: string, now: number, fn: (cur: AccountLoginState) => { next: AccountLoginState; notices: NoticeKind[] } | null): Promise<AccountLoginState | null> {
@@ -170,21 +170,21 @@ export class DrizzleAdminAccountStore implements AdminManagementStore, AdminAcco
       .from(adminAccount)
       .where(and(eq(adminAccount.id, id), ne(adminAccount.status, 'REMOVED')));
     if (!r) return null;
-    return { id: r.id, role: r.role as AdminRole, status: r.status as AdminStatus, passwordPhc: r.passwordPhc, breachCheckedAt: ms(r.breachCheckedAt), passwordChangeRequired: r.passwordChangeRequired, state: stateOf(r), email: r.email ?? '', promoterId: r.promoterId };
+    return { id: r.id, role: r.role as AdminRole, status: r.status as AdminStatus, passwordPhc: r.passwordPhc, breachCheckedAt: ms(r.breachCheckedAt), passwordChangeRequired: r.passwordChangeRequired, invitationAcceptedAt: ms(r.invitationAcceptedAt), state: stateOf(r), email: r.email ?? '', promoterId: r.promoterId };
   }
 
   async getTotp(id: string): Promise<AdminTotpState | null> {
     const [r] = await this.database.db
-      .select({ email: adminAccount.email, seedEnc: adminAccount.totpSeedEnc, pendingEnc: adminAccount.totpPendingEnc, lastStep: adminAccount.totpLastStep })
+      .select({ email: adminAccount.email, seedEnc: adminAccount.totpSeedEnc, pendingEnc: adminAccount.totpPendingEnc, lastStep: adminAccount.totpLastStep, pendingSessionId: adminAccount.totpPendingSessionId, pendingFailures: adminAccount.totpPendingFailures })
       .from(adminAccount)
       .where(and(eq(adminAccount.id, id), ne(adminAccount.status, 'REMOVED')));
-    return r ? { email: r.email ?? '', seedEnc: r.seedEnc, pendingEnc: r.pendingEnc, lastStep: r.lastStep } : null;
+    return r ? { email: r.email ?? '', seedEnc: r.seedEnc, pendingEnc: r.pendingEnc, lastStep: r.lastStep, pendingSessionId: r.pendingSessionId, pendingFailures: r.pendingFailures } : null;
   }
 
-  async setTotpPending(id: string, enc: Buffer, now: number): Promise<boolean> {
+  async setTotpPending(id: string, enc: Buffer, now: number, sessionId?: string | null): Promise<boolean> {
     const done = await this.database.db
       .update(adminAccount)
-      .set({ totpPendingEnc: enc, updatedAt: new Date(now) })
+      .set({ totpPendingEnc: enc, totpPendingSessionId: sessionId ?? null, totpPendingFailures: 0, updatedAt: new Date(now) })
       .where(and(eq(adminAccount.id, id), ne(adminAccount.status, 'REMOVED')))
       .returning({ id: adminAccount.id });
     return done.length > 0;
@@ -200,10 +200,57 @@ export class DrizzleAdminAccountStore implements AdminManagementStore, AdminAcco
       if (!r?.pending || !Buffer.from(r.pending).equals(i.seedEnc)) return false;
       await tx
         .update(adminAccount)
-        .set({ totpSeedEnc: i.seedEnc, totpPendingEnc: null, totpLastStep: i.step, updatedAt: new Date(i.now) })
+        .set({ totpSeedEnc: i.seedEnc, totpPendingEnc: null, totpPendingSessionId: null, totpPendingFailures: 0, totpLastStep: i.step, updatedAt: new Date(i.now) })
         .where(eq(adminAccount.id, id));
       await tx.delete(adminRecoveryCode).where(eq(adminRecoveryCode.adminAccountId, id));
       if (i.recoveryPhcs.length > 0) await tx.insert(adminRecoveryCode).values(i.recoveryPhcs.map((codePhc) => ({ id: randomUUID(), adminAccountId: id, codePhc, createdAt: new Date(i.now) })));
+      return true;
+    });
+  }
+
+  async confirmTotpForSession(i: { accountId: string; sessionId: string; seedEnc: Buffer; step: number; recoveryPhcs: string[]; now: number }): Promise<boolean> {
+    return this.database.transaction(async (tx) => {
+      const [r] = await tx
+        .select({ pending: adminAccount.totpPendingEnc, pendingSessionId: adminAccount.totpPendingSessionId })
+        .from(adminAccount)
+        .where(and(eq(adminAccount.id, i.accountId), ne(adminAccount.status, 'REMOVED')))
+        .for('update');
+      if (!r?.pending || r.pendingSessionId !== i.sessionId || !Buffer.from(r.pending).equals(i.seedEnc)) return false;
+      await tx
+        .update(adminAccount)
+        .set({ totpSeedEnc: i.seedEnc, totpPendingEnc: null, totpPendingSessionId: null, totpPendingFailures: 0, totpLastStep: i.step, updatedAt: new Date(i.now) })
+        .where(eq(adminAccount.id, i.accountId));
+      await tx.delete(adminRecoveryCode).where(eq(adminRecoveryCode.adminAccountId, i.accountId));
+      if (i.recoveryPhcs.length > 0) await tx.insert(adminRecoveryCode).values(i.recoveryPhcs.map((codePhc) => ({ id: randomUUID(), adminAccountId: i.accountId, codePhc, createdAt: new Date(i.now) })));
+      return true;
+    });
+  }
+
+  async recordTotpPendingFailure(accountId: string, sessionId: string, limit: number, now: number): Promise<{ failures: number; invalidated: boolean }> {
+    return this.database.transaction(async (tx) => {
+      const [r] = await tx
+        .select({ failures: adminAccount.totpPendingFailures, pendingSessionId: adminAccount.totpPendingSessionId })
+        .from(adminAccount)
+        .where(and(eq(adminAccount.id, accountId), ne(adminAccount.status, 'REMOVED')))
+        .for('update');
+      if (!r || r.pendingSessionId !== sessionId) return { failures: 0, invalidated: true };
+      const failures = r.failures + 1;
+      if (failures > limit) {
+        await tx.update(adminAccount).set({ totpPendingEnc: null, totpPendingSessionId: null, totpPendingFailures: 0, updatedAt: new Date(now) }).where(eq(adminAccount.id, accountId));
+        return { failures: limit + 1, invalidated: true };
+      }
+      await tx.update(adminAccount).set({ totpPendingFailures: failures, updatedAt: new Date(now) }).where(eq(adminAccount.id, accountId));
+      return { failures, invalidated: false };
+    });
+  }
+
+  async replaceRecoveryCodes(id: string, recoveryPhcs: string[], now: number): Promise<boolean> {
+    return this.database.transaction(async (tx) => {
+      const [r] = await tx.select({ id: adminAccount.id }).from(adminAccount).where(and(eq(adminAccount.id, id), ne(adminAccount.status, 'REMOVED'))).for('update');
+      if (!r) return false;
+      await tx.delete(adminRecoveryCode).where(eq(adminRecoveryCode.adminAccountId, id));
+      if (recoveryPhcs.length > 0) await tx.insert(adminRecoveryCode).values(recoveryPhcs.map((codePhc) => ({ id: randomUUID(), adminAccountId: id, codePhc, createdAt: new Date(now) })));
+      await tx.update(adminAccount).set({ updatedAt: new Date(now) }).where(eq(adminAccount.id, id));
       return true;
     });
   }
@@ -242,7 +289,7 @@ export class DrizzleAdminAccountStore implements AdminManagementStore, AdminAcco
   }
 
   async createSession(
-    i: { id: string; accountId: string; aud: AdminAud; refreshHash: Buffer; refreshFamily: string; pairRef: string; createdAt: number; absoluteExpiresAt: number; idleExpiresAt: number },
+    i: { id: string; accountId: string; aud: AdminAud; refreshHash: Buffer; refreshFamily: string; pairRef: string; createdAt: number; absoluteExpiresAt: number; idleExpiresAt: number; deviceLabel?: string | null },
     limit: number,
   ): Promise<{ evicted: string[] }> {
     return this.database.transaction(async (tx) => {
@@ -252,7 +299,7 @@ export class DrizzleAdminAccountStore implements AdminManagementStore, AdminAcco
     });
   }
 
-  async finishSecondStep(i: { id: string; accountId: string; aud: AdminAud; refreshHash: Buffer; refreshFamily: string; pairRef: string; createdAt: number; absoluteExpiresAt: number; idleExpiresAt: number }, limit: number, use: SecondStepUse): Promise<{ kind: 'DONE'; evicted: string[] } | { kind: 'CODE_USED' } | { kind: 'STEP_USED' }> {
+  async finishSecondStep(i: { id: string; accountId: string; aud: AdminAud; refreshHash: Buffer; refreshFamily: string; pairRef: string; createdAt: number; absoluteExpiresAt: number; idleExpiresAt: number; deviceLabel?: string | null }, limit: number, use: SecondStepUse): Promise<{ kind: 'DONE'; evicted: string[] } | { kind: 'CODE_USED' } | { kind: 'STEP_USED' }> {
     try {
       return await this.database.transaction(async (tx) => {
         const [acc] = await tx.select({ status: adminAccount.status }).from(adminAccount).where(eq(adminAccount.id, i.accountId)).for('update');
@@ -287,7 +334,7 @@ export class DrizzleAdminAccountStore implements AdminManagementStore, AdminAcco
   }
 
   /** 계정 행을 잠근 트랜잭션에서 세션을 만든다(createSession·finishSecondStep) */
-  async #openSession(tx: DbTransaction, i: { id: string; accountId: string; aud: AdminAud; refreshHash: Buffer; refreshFamily: string; pairRef: string; createdAt: number; absoluteExpiresAt: number; idleExpiresAt: number }, limit: number): Promise<{ evicted: string[] }> {
+  async #openSession(tx: DbTransaction, i: { id: string; accountId: string; aud: AdminAud; refreshHash: Buffer; refreshFamily: string; pairRef: string; createdAt: number; absoluteExpiresAt: number; idleExpiresAt: number; deviceLabel?: string | null }, limit: number): Promise<{ evicted: string[] }> {
       const now = new Date(i.createdAt);
       const live = await tx
         .select({ id: adminSession.id })
@@ -296,7 +343,7 @@ export class DrizzleAdminAccountStore implements AdminManagementStore, AdminAcco
         .orderBy(asc(adminSession.idleExpiresAt));
       const evicted = live.slice(0, Math.max(0, live.length - limit + 1)).map((r) => r.id);
       for (const sid of evicted) {
-        await tx.update(adminSession).set({ terminatedAt: now, terminationReason: 'DEVICE_LIMIT' }).where(eq(adminSession.id, sid));
+        await tx.update(adminSession).set({ terminatedAt: now, terminationReason: 'DEVICE_LIMIT', deviceLabel: null }).where(eq(adminSession.id, sid));
       }
       await tx.insert(adminSession).values({
         id: i.id,
@@ -305,6 +352,7 @@ export class DrizzleAdminAccountStore implements AdminManagementStore, AdminAcco
         refreshHash: i.refreshHash,
         refreshFamily: i.refreshFamily,
         pairRef: i.pairRef,
+        deviceLabel: i.deviceLabel ?? null,
         createdAt: now,
         absoluteExpiresAt: new Date(i.absoluteExpiresAt),
         idleExpiresAt: new Date(i.idleExpiresAt),
@@ -446,7 +494,7 @@ export class DrizzleAdminAccountStore implements AdminManagementStore, AdminAcco
     return this.database.transaction(async (tx) => {
       const ended = await tx
         .update(adminSession)
-        .set({ terminatedAt: new Date(now), terminationReason: reason })
+        .set({ terminatedAt: new Date(now), terminationReason: reason, deviceLabel: null })
         .where(and(eq(adminSession.adminAccountId, accountId), ne(adminSession.id, keepSessionId), isNull(adminSession.terminatedAt)))
         .returning({ id: adminSession.id });
       const ids = ended.map((e) => e.id).sort();
@@ -464,6 +512,164 @@ export class DrizzleAdminAccountStore implements AdminManagementStore, AdminAcco
   }
 
   // ── 패스키와 재인증 기록(BOT-122) ──
+  // ── 초대 수락(F-09-6 BOT-152) ──
+  #invitationOf(r: AccountRow): AdminInvitationRow {
+    return {
+      accountId: r.id,
+      role: r.role as AdminRole,
+      email: r.email ?? '',
+      displayName: r.displayName,
+      status: r.status as AdminStatus,
+      inviteExpiresAt: ms(r.inviteExpiresAt),
+      stepStage: (r.inviteStepStage as InvitationStage | null) ?? null,
+      stepExpiresAt: ms(r.inviteStepExpiresAt),
+      stepCodeFailures: r.inviteStepCodeFailures,
+    };
+  }
+
+  async findByInvitationTokenHash(tokenHash: Buffer): Promise<AdminInvitationRow | null> {
+    const [r] = await this.database.db
+      .select()
+      .from(adminAccount)
+      .where(and(eq(adminAccount.inviteTokenHash, tokenHash), eq(adminAccount.status, 'INVITED')));
+    return r ? this.#invitationOf(r) : null;
+  }
+
+  async resetInvitationAcceptance(i: { accountId: string; stepHash: Buffer; expiresAt: number; now: number }): Promise<boolean> {
+    return this.database.transaction(async (tx) => {
+      const [r] = await tx.select().from(adminAccount).where(eq(adminAccount.id, i.accountId)).for('update');
+      if (!r || r.status !== 'INVITED' || !r.inviteExpiresAt || r.inviteExpiresAt.getTime() <= i.now) return false;
+      await tx
+        .update(adminAccount)
+        .set({
+          passwordPhc: null,
+          breachCheckedAt: null,
+          passwordChangeRequired: false,
+          totpSeedEnc: null,
+          totpPendingEnc: null,
+          totpLastStep: null,
+          inviteStepHash: i.stepHash,
+          inviteStepExpiresAt: new Date(i.expiresAt),
+          inviteStepStage: 'PASSWORD',
+          inviteStepCodeFailures: 0,
+          invitationAcceptedAt: null,
+          updatedAt: new Date(i.now),
+        })
+        .where(eq(adminAccount.id, i.accountId));
+      await tx.delete(adminRecoveryCode).where(eq(adminRecoveryCode.adminAccountId, i.accountId));
+      await tx.delete(adminPasskey).where(eq(adminPasskey.adminAccountId, i.accountId));
+      return true;
+    });
+  }
+
+  async findInvitationStep(stepHash: Buffer): Promise<AdminInvitationRow | null> {
+    const [r] = await this.database.db
+      .select()
+      .from(adminAccount)
+      .where(and(eq(adminAccount.inviteStepHash, stepHash), eq(adminAccount.status, 'INVITED')));
+    return r ? this.#invitationOf(r) : null;
+  }
+
+  async advanceInvitationStage(i: { accountId: string; from: InvitationStage; to: InvitationStage; now: number }): Promise<boolean> {
+    const done = await this.database.db
+      .update(adminAccount)
+      .set({ inviteStepStage: i.to, inviteStepCodeFailures: 0, updatedAt: new Date(i.now) })
+      .where(and(eq(adminAccount.id, i.accountId), eq(adminAccount.status, 'INVITED'), eq(adminAccount.inviteStepStage, i.from), gt(adminAccount.inviteStepExpiresAt, new Date(i.now))))
+      .returning({ id: adminAccount.id });
+    return done.length > 0;
+  }
+
+  async recordInvitationCodeFailure(accountId: string, now: number): Promise<{ failures: number; invalidated: boolean }> {
+    return this.database.transaction(async (tx) => {
+      const [r] = await tx
+        .select({ stage: adminAccount.inviteStepStage, failures: adminAccount.inviteStepCodeFailures })
+        .from(adminAccount)
+        .where(and(eq(adminAccount.id, accountId), eq(adminAccount.status, 'INVITED')))
+        .for('update');
+      if (!r || r.stage !== 'TOTP') return { failures: 0, invalidated: true };
+      const failures = r.failures + 1;
+      if (failures >= 5) {
+        await tx
+          .update(adminAccount)
+          .set({ inviteStepHash: null, inviteStepExpiresAt: null, inviteStepStage: null, inviteStepCodeFailures: 0, updatedAt: new Date(now) })
+          .where(eq(adminAccount.id, accountId));
+        return { failures, invalidated: true };
+      }
+      await tx.update(adminAccount).set({ inviteStepCodeFailures: failures, updatedAt: new Date(now) }).where(eq(adminAccount.id, accountId));
+      return { failures, invalidated: false };
+    });
+  }
+
+  async confirmInvitationTotp(i: { accountId: string; seedEnc: Buffer; step: number; recoveryPhcs: string[]; now: number }): Promise<boolean> {
+    return this.database.transaction(async (tx) => {
+      const [r] = await tx
+        .select({ pending: adminAccount.totpPendingEnc, stage: adminAccount.inviteStepStage })
+        .from(adminAccount)
+        .where(and(eq(adminAccount.id, i.accountId), eq(adminAccount.status, 'INVITED')))
+        .for('update');
+      if (!r?.pending || r.stage !== 'TOTP' || !Buffer.from(r.pending).equals(i.seedEnc)) return false;
+      await tx
+        .update(adminAccount)
+        .set({ totpSeedEnc: i.seedEnc, totpPendingEnc: null, totpLastStep: i.step, inviteStepStage: 'PASSKEY', inviteStepCodeFailures: 0, updatedAt: new Date(i.now) })
+        .where(eq(adminAccount.id, i.accountId));
+      await tx.delete(adminRecoveryCode).where(eq(adminRecoveryCode.adminAccountId, i.accountId));
+      if (i.recoveryPhcs.length > 0) await tx.insert(adminRecoveryCode).values(i.recoveryPhcs.map((codePhc) => ({ id: randomUUID(), adminAccountId: i.accountId, codePhc, createdAt: new Date(i.now) })));
+      return true;
+    });
+  }
+
+  async addInvitationPasskey(row: AdminPasskeyRow, limit: number, now: number): Promise<'ADDED' | 'LIMIT' | 'EXISTS' | 'NOT_INVITED'> {
+    return this.database.transaction(async (tx) => {
+      const [acc] = await tx.select({ status: adminAccount.status, stage: adminAccount.inviteStepStage }).from(adminAccount).where(eq(adminAccount.id, row.accountId)).for('update');
+      if (!acc || acc.status !== 'INVITED' || acc.stage !== 'PASSKEY') return 'NOT_INVITED';
+      const [n] = await tx.select({ n: rawSql<number>`count(*)::int` }).from(adminPasskey).where(eq(adminPasskey.adminAccountId, row.accountId));
+      if ((n?.n ?? 0) >= limit) return 'LIMIT';
+      const [dup] = await tx.select({ id: adminPasskey.id }).from(adminPasskey).where(eq(adminPasskey.credentialId, row.credentialId));
+      if (dup) return 'EXISTS';
+      await tx.insert(adminPasskey).values({
+        id: row.id,
+        adminAccountId: row.accountId,
+        credentialId: row.credentialId,
+        publicKey: row.publicKey,
+        signCount: row.signCount,
+        transports: row.transports,
+        deviceType: row.deviceType,
+        backedUp: row.backedUp,
+        aaguid: row.aaguid,
+        name: row.name,
+        createdAt: new Date(row.createdAt),
+        lastUsedAt: row.lastUsedAt === null ? null : new Date(row.lastUsedAt),
+      });
+      await tx.insert(adminSecurityNotice).values({ id: randomUUID(), adminAccountId: row.accountId, kind: 'PASSKEY_ADDED', createdAt: new Date(now) });
+      return 'ADDED';
+    });
+  }
+
+  async completeInvitation(i: { accountId: string; displayName?: string; now: number }): Promise<boolean> {
+    return this.database.transaction(async (tx) => {
+      const [r] = await tx.select({ status: adminAccount.status, stage: adminAccount.inviteStepStage, version: adminAccount.version }).from(adminAccount).where(eq(adminAccount.id, i.accountId)).for('update');
+      if (!r || r.status !== 'INVITED' || r.stage !== 'PASSKEY') return false;
+      await tx
+        .update(adminAccount)
+        .set({
+          status: 'ACTIVE',
+          inviteTokenHash: null,
+          inviteExpiresAt: null,
+          inviteStepHash: null,
+          inviteStepExpiresAt: null,
+          inviteStepStage: null,
+          inviteStepCodeFailures: 0,
+          totpPendingEnc: null,
+          invitationAcceptedAt: new Date(i.now),
+          ...(i.displayName !== undefined ? { displayName: i.displayName } : {}),
+          version: r.version + 1,
+          updatedAt: new Date(i.now),
+        })
+        .where(eq(adminAccount.id, i.accountId));
+      return true;
+    });
+  }
+
   #passkeyOf(r: typeof adminPasskey.$inferSelect): AdminPasskeyRow {
     return {
       id: r.id,
@@ -564,6 +770,15 @@ export class DrizzleAdminAccountStore implements AdminManagementStore, AdminAcco
       .set({ usedAt: new Date(now) })
       .where(and(eq(adminReauth.jti, jti), eq(adminReauth.adminAccountId, accountId), eq(adminReauth.adminSessionId, sessionId), eq(adminReauth.act, act), isNull(adminReauth.usedAt), gt(adminReauth.expiresAt, new Date(now))))
       .returning({ factors: adminReauth.factors });
+    return r ? (r.factors as ReauthFactor[]) : null;
+  }
+
+  async peekReauth(jti: string, accountId: string, sessionId: string, act: ReauthAct, now: number): Promise<ReauthFactor[] | null> {
+    const [r] = await this.database.db
+      .select({ factors: adminReauth.factors })
+      .from(adminReauth)
+      .where(and(eq(adminReauth.jti, jti), eq(adminReauth.adminAccountId, accountId), eq(adminReauth.adminSessionId, sessionId), eq(adminReauth.act, act), isNull(adminReauth.usedAt), gt(adminReauth.expiresAt, new Date(now))))
+      .limit(1);
     return r ? (r.factors as ReauthFactor[]) : null;
   }
 
@@ -690,12 +905,12 @@ export class DrizzleAdminAccountStore implements AdminManagementStore, AdminAcco
           await tx.update(adminAccount).set({ role, ...bump, updatedAt: new Date(now) }).where(eq(adminAccount.id, id));
         },
         resetInvite: async (id, now) => {
-          await tx.update(adminAccount).set({ status: 'INVITED', inviteTokenHash: null, inviteExpiresAt: null, ...bump, updatedAt: new Date(now) }).where(eq(adminAccount.id, id));
+          await tx.update(adminAccount).set({ status: 'INVITED', inviteTokenHash: null, inviteExpiresAt: null, inviteStepHash: null, inviteStepExpiresAt: null, inviteStepStage: null, inviteStepCodeFailures: 0, invitationAcceptedAt: null, ...bump, updatedAt: new Date(now) }).where(eq(adminAccount.id, id));
         },
         wipeCredentials: async (id, now) => {
           await tx
             .update(adminAccount)
-            .set({ status: 'INVITED', passwordPhc: null, totpSeedEnc: null, totpPendingEnc: null, totpLastStep: null, passwordChangeRequired: false, breachCheckedAt: null, inviteTokenHash: null, inviteExpiresAt: null, ...stateColumns(FRESH_LOGIN_STATE), ...bump, updatedAt: new Date(now) })
+            .set({ status: 'INVITED', passwordPhc: null, totpSeedEnc: null, totpPendingEnc: null, totpPendingSessionId: null, totpPendingFailures: 0, totpLastStep: null, passwordChangeRequired: false, breachCheckedAt: null, inviteTokenHash: null, inviteExpiresAt: null, inviteStepHash: null, inviteStepExpiresAt: null, inviteStepStage: null, inviteStepCodeFailures: 0, invitationAcceptedAt: null, ...stateColumns(FRESH_LOGIN_STATE), ...bump, updatedAt: new Date(now) })
             .where(eq(adminAccount.id, id));
           await tx.delete(adminRecoveryCode).where(eq(adminRecoveryCode.adminAccountId, id));
           // 패스키도 지운다(수락 때 새로 등록한다, ASVS 6.4.4, BOT-122)
@@ -712,6 +927,8 @@ export class DrizzleAdminAccountStore implements AdminManagementStore, AdminAcco
               passwordPhc: null,
               totpSeedEnc: null,
               totpPendingEnc: null,
+              totpPendingSessionId: null,
+              totpPendingFailures: 0,
               totpLastStep: null,
               inviteTokenHash: null,
               inviteExpiresAt: null,
@@ -797,14 +1014,72 @@ export class DrizzleAdminAccountStore implements AdminManagementStore, AdminAcco
     return this.#withDesignations(this.database.db as unknown as DbTransaction, rows);
   }
 
-  async liveSessions(id: string, now: number): Promise<{ id: string; createdAt: number; idleExpiresAt: number }[]> {
+  async liveSessions(id: string, now: number): Promise<{ id: string; pairRef: string; deviceLabel: string | null; createdAt: number; idleExpiresAt: number }[]> {
     const t = new Date(now);
     const rows = await this.database.db
-      .select({ id: adminSession.id, createdAt: adminSession.createdAt, idleExpiresAt: adminSession.idleExpiresAt })
+      .select({ id: adminSession.id, pairRef: adminSession.pairRef, deviceLabel: adminSession.deviceLabel, createdAt: adminSession.createdAt, idleExpiresAt: adminSession.idleExpiresAt })
       .from(adminSession)
       .where(and(eq(adminSession.adminAccountId, id), isNull(adminSession.terminatedAt), gt(adminSession.idleExpiresAt, t), gt(adminSession.absoluteExpiresAt, t)))
       .orderBy(asc(adminSession.createdAt));
-    return rows.map((r) => ({ id: r.id, createdAt: r.createdAt.getTime(), idleExpiresAt: r.idleExpiresAt.getTime() }));
+    return rows.map((r) => ({ id: r.id, pairRef: r.pairRef, deviceLabel: r.deviceLabel, createdAt: r.createdAt.getTime(), idleExpiresAt: r.idleExpiresAt.getTime() }));
+  }
+
+  async endDeviceSessions(i: { accountId: string; currentSessionId: string; targetSessionId: string; now: number; reauth?: { jti: string; accountId: string; sessionId: string } }): Promise<{ kind: 'OK'; ended: string[] } | { kind: 'NOT_FOUND' } | { kind: 'REAUTH_REQUIRED' }> {
+    return this.database.transaction(async (tx) => {
+      const now = new Date(i.now);
+      const [target] = await tx
+        .select({ id: adminSession.id, pairRef: adminSession.pairRef })
+        .from(adminSession)
+        .where(and(eq(adminSession.id, i.targetSessionId), eq(adminSession.adminAccountId, i.accountId), isNull(adminSession.terminatedAt), gt(adminSession.idleExpiresAt, now), gt(adminSession.absoluteExpiresAt, now)))
+        .for('update');
+      const [current] = await tx
+        .select({ id: adminSession.id, pairRef: adminSession.pairRef })
+        .from(adminSession)
+        .where(and(eq(adminSession.id, i.currentSessionId), eq(adminSession.adminAccountId, i.accountId), isNull(adminSession.terminatedAt), gt(adminSession.idleExpiresAt, now), gt(adminSession.absoluteExpiresAt, now)));
+      if (!target || !current) return { kind: 'NOT_FOUND' };
+      const sameDevice = target.pairRef === current.pairRef;
+      const rows = await tx
+        .select({ id: adminSession.id })
+        .from(adminSession)
+        .where(
+          and(
+            eq(adminSession.adminAccountId, i.accountId),
+            eq(adminSession.pairRef, target.pairRef),
+            isNull(adminSession.terminatedAt),
+            gt(adminSession.idleExpiresAt, now),
+            gt(adminSession.absoluteExpiresAt, now),
+            ...(sameDevice ? [ne(adminSession.id, i.currentSessionId)] : []),
+          ),
+        )
+        .for('update');
+      const ids = rows.map((r) => r.id).sort();
+      if (ids.length === 0) return { kind: 'NOT_FOUND' };
+      if (i.reauth) {
+        const used = await tx
+          .update(adminReauth)
+          .set({ usedAt: now })
+          .where(
+            and(
+              eq(adminReauth.jti, i.reauth.jti),
+              eq(adminReauth.adminAccountId, i.reauth.accountId),
+              eq(adminReauth.adminSessionId, i.reauth.sessionId),
+              eq(adminReauth.act, 'ACCOUNT_SECURITY'),
+              isNull(adminReauth.usedAt),
+              gt(adminReauth.expiresAt, now),
+            ),
+          )
+          .returning({ factors: adminReauth.factors });
+        if (used.length === 0) return { kind: 'REAUTH_REQUIRED' };
+      }
+      await tx.update(adminSession).set({ terminatedAt: now, terminationReason: 'LOGOUT', deviceLabel: null }).where(inArray(adminSession.id, ids));
+      const terminatedAt = now.toISOString();
+      await writeOutbox(
+        tx,
+        this.clock,
+        ids.map((sessionId) => ({ topic: CONTROL_TOPICS.sessionsTerminated, key: i.accountId, payload: Buffer.from(JSON.stringify({ accountId: i.accountId, sessionId, reason: 'LOGOUT', terminatedAt })) })),
+      );
+      return { kind: 'OK', ended: ids };
+    });
   }
 
   async setInviteToken(id: string, tokenHash: Buffer, expiresAt: number, now: number): Promise<boolean> {
@@ -904,7 +1179,7 @@ export class DrizzleAdminAccountStore implements AdminManagementStore, AdminAcco
     if (ids.length === 0) return [];
     const ended = await tx
       .update(adminSession)
-      .set({ terminatedAt: new Date(now), terminationReason: reason })
+      .set({ terminatedAt: new Date(now), terminationReason: reason, deviceLabel: null })
       .where(and(inArray(adminSession.id, ids), isNull(adminSession.terminatedAt)))
       .returning({ id: adminSession.id, accountId: adminSession.adminAccountId });
     const sorted = ended.sort((a, b) => (a.id < b.id ? -1 : 1));

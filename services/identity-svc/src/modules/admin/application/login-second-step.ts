@@ -42,7 +42,7 @@ const SOURCE_WINDOW_MS = 60 * 60_000;
 const GLOBAL_WINDOW_MS = 5 * 60_000;
 
 export type SecondStepOutcome =
-  | { kind: 'DONE'; sessionId: string; accessToken: string; accessExpiresAt: number; refreshToken: string; absoluteExpiresAt: number }
+  | { kind: 'DONE'; sessionId: string; accessToken: string; accessExpiresAt: number; refreshToken: string; absoluteExpiresAt: number; viaInvitation: boolean }
   | { kind: 'STEP_INVALID' }
   | { kind: 'CODE_INVALID'; remainingAttempts: number }
   | { kind: 'LOCKED'; lock: 'TIMED'; retryAfterSeconds: number }
@@ -66,7 +66,7 @@ export class LoginSecondStep {
   ) {}
 
   /** @throws LoginCountersUnavailable·PepperUnavailable·TotpKeyUnavailable(받는 층이 503으로) */
-  async run(i: { aud: AdminAud; loginStep: string; code: string; ip: string; deviceId: string; userAgent?: string; requestId?: string }): Promise<SecondStepOutcome> {
+  async run(i: { aud: AdminAud; loginStep: string; code: string; ip: string; deviceId: string; userAgent?: string; requestId?: string; deviceLabel?: string | null }): Promise<SecondStepOutcome> {
     const step = await this.store.findLoginStep(createHash('sha256').update(i.loginStep).digest());
     const now0 = this.clock.now();
     if (!step || step.usedAt !== null || step.expiresAt <= now0 || step.aud !== i.aud) {
@@ -97,7 +97,7 @@ export class LoginSecondStep {
     return o;
   }
 
-  async #attempt(i: { aud: AdminAud; code: string; ip: string; userAgent?: string; requestId?: string }, stepId: string, accountId: string, pair: string): Promise<SecondStepOutcome> {
+  async #attempt(i: { aud: AdminAud; code: string; ip: string; userAgent?: string; requestId?: string; deviceLabel?: string | null }, stepId: string, accountId: string, pair: string): Promise<SecondStepOutcome> {
     const now = this.clock.now();
     const account = await this.store.findLoginById(accountId);
     if (!account || account.status !== 'ACTIVE' || !ROLES_OF_AUD[i.aud].includes(account.role)) return { kind: 'STEP_INVALID' };
@@ -121,7 +121,7 @@ export class LoginSecondStep {
     const refreshToken = randomBytes(32).toString('base64url');
     const absoluteExpiresAt = now + ADMIN_SESSION_ABSOLUTE_MS;
     const done = await this.store.finishSecondStep(
-      { id: sessionId, accountId, aud: i.aud, refreshHash: createHash('sha256').update(refreshToken).digest(), refreshFamily: randomUUID(), pairRef: pair, createdAt: now, absoluteExpiresAt, idleExpiresAt: now + ADMIN_SESSION_IDLE_MS },
+      { id: sessionId, accountId, aud: i.aud, refreshHash: createHash('sha256').update(refreshToken).digest(), refreshFamily: randomUUID(), pairRef: pair, createdAt: now, absoluteExpiresAt, idleExpiresAt: now + ADMIN_SESSION_IDLE_MS, deviceLabel: i.deviceLabel ?? null },
       ADMIN_SESSION_LIMIT,
       { stepId, code: check.use },
     );
@@ -132,7 +132,7 @@ export class LoginSecondStep {
     // 익숙한 출발지로 적는다(BOT-123)
     await this.store.touchKnownSource(accountId, pair, now);
     recordLegalAccess({ event: 'LOGIN', result: 'SUCCESS', clientIp: i.ip, userAgent: i.userAgent, requestId: i.requestId ?? sessionId, accountId, isAdmin: true });
-    return { kind: 'DONE', sessionId, accessToken: at.token, accessExpiresAt: at.expiresAt, refreshToken, absoluteExpiresAt };
+    return { kind: 'DONE', sessionId, accessToken: at.token, accessExpiresAt: at.expiresAt, refreshToken, absoluteExpiresAt, viaInvitation: account.invitationAcceptedAt != null };
   }
 
   /**
