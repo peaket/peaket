@@ -94,7 +94,7 @@ export class ComplianceNotices {
   async create(input: CreateNoticeInput, actor: ComplianceActor, rawKey: string | undefined): Promise<{ noticeId: string; dueAt: string }> {
     if (!rawKey) throw invalidKey();
     if (new Set(input.reviewIds).size !== input.reviewIds.length) {
-      throw new ProblemError({ type: 'invalid-body', status: 400, title: '중복된 후기 ID가 있습니다' });
+      throw new ProblemError({ type: 'review-id-duplicate', status: 400, title: '중복된 후기 ID가 있습니다' });
     }
     const now = this.d.clock.now();
     const existing = await this.d.store.findByIdempotency(actor.accountId, rawKey);

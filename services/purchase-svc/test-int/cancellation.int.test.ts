@@ -31,8 +31,10 @@ import { TicketService } from '../../ticket-svc/src/modules/ticket/application/t
 import { ticketPackage, ticketServiceHandlers } from '../../ticket-svc/src/modules/ticket/inbound/ticket.grpc.js';
 import { migrateTicket } from '../../ticket-svc/scripts/migrate.mjs';
 import { DrizzleOrderStore } from '../src/modules/booking/index.js';
+import { ApprovalBasisOrders } from '../src/modules/booking/application/approval-basis.js';
 import { DrizzleSeatSales, MemorySeatMap, RedisSeatStore, seatKeys } from '../src/modules/inventory/index.js';
 import {
+  ApprovalRefunds,
   CancelTicket,
   DrizzleCancellationOrders,
   DrizzleCancellationWrites,
@@ -336,6 +338,93 @@ describe('0014 order_cancellation', () => {
     const idx = await admin.pool.query<{ indexname: string; indexdef: string }>("select indexname, indexdef from pg_indexes where schemaname = 'public' and tablename = 'order_cancellation'");
     expect(idx.rows.find((r) => r.indexname === 'order_cancellation_active_key')?.indexdef).toContain("status <> 'VOIDED'");
     expect(idx.rows.find((r) => r.indexname === 'order_cancellation_status_idx')?.indexdef).toContain('(status, created_at)');
+  });
+});
+
+describe('IR-11 approval-basis 실제 두 장 주문', () => {
+  test('취소 티켓의 남은 환급액이 0이어도 취소 ID basis는 그 취소의 환급액만 답한다', async () => {
+    const w = await world({ ticketPrice: 11_000 });
+    const secondSeat = randomUUID();
+    const secondTicket = randomUUID();
+    await admin.pool.query(
+      `insert into order_item (order_id, line_no, seat_id, tier, section_id, unit_price, ticket_id)
+       values ($1, 2, $2, 'R', 'A', 12_000, $3)`,
+      [w.orderId, secondSeat, secondTicket],
+    );
+    const cancellationId = randomUUID();
+    await admin.pool.query(
+      `insert into order_cancellation (id, order_id, ticket_id, reason, days_before, within_24h, deduction_bp, deduction_amount, refund_amount, status, created_at, status_changed_at)
+       values ($1, $2, $3, 'USER', 3, false, 0, 0, 11_000, 'REQUESTED', now(), now())`,
+      [cancellationId, w.orderId, w.ticketId],
+    );
+    const basis = new ApprovalBasisOrders(new DrizzleCancellationOrders(purchaseDb, seatMap));
+    expect(await basis.basis(cancellationId)).toMatchObject({ orderId: w.orderId, refundableAmount: 11_000, cancellationState: 'REQUESTED' });
+    // 주문 ID로 부르면 그 취소를 뺀 다른 티켓의 남은 금액(12,000)이다
+    expect(await basis.basis(w.orderId)).toMatchObject({ orderId: w.orderId, refundableAmount: 12_000, cancellationState: 'REQUESTED' });
+    await admin.pool.query("update order_cancellation set status = 'REFUNDED', status_changed_at = now() where id = $1", [cancellationId]);
+    expect(await basis.basis(cancellationId)).toMatchObject({ cancellationState: 'REFUNDED' });
+    expect(await basis.basis(w.orderId)).toMatchObject({ cancellationState: 'REFUNDED' });
+  });
+});
+
+describe('IR-30 취소 행 무효 상태 전이', () => {
+  test('REFUNDED 취소 행은 VOIDED로 덮지 않는다', async () => {
+    const w = await world();
+    const cancellationId = randomUUID();
+    await admin.pool.query(
+      `insert into order_cancellation (id, order_id, ticket_id, reason, days_before, within_24h, deduction_bp, deduction_amount, refund_amount, status, created_at, status_changed_at)
+       values ($1, $2, $3, 'USER', 3, false, 0, 0, $4, 'REFUNDED', now(), now())`,
+      [cancellationId, w.orderId, w.ticketId, PRICE],
+    );
+    expect(await writes.updateStatus({ cancellationId, status: 'VOIDED', nowMs: NOW })).toBe(false);
+    expect((await cancellationRow(cancellationId))?.status).toBe('REFUNDED');
+  });
+});
+
+describe('IR-11 FLAGGED REFUND의 DB 상태 전이', () => {
+  const cancelRow = async (cancellationId: string) =>
+    (await admin.pool.query('select status, refund_due_at from order_cancellation where id = $1', [cancellationId])).rows[0] as { status: string; refund_due_at: Date | null };
+  const seed = async () => {
+    const w = await world({ ticketPrice: 11_000 });
+    const cancellationId = randomUUID();
+    await admin.pool.query(
+      `insert into order_cancellation (id, order_id, ticket_id, reason, days_before, within_24h, deduction_bp, deduction_amount, refund_amount, status, created_at, status_changed_at)
+       values ($1, $2, $3, 'USER', 3, false, 0, 0, 11_000, 'REQUESTED', now(), now())`,
+      [cancellationId, w.orderId, w.ticketId],
+    );
+    const orders = new DrizzleCancellationOrders(purchaseDb, seatMap);
+    return { w, cancellationId, orders };
+  };
+  const deps = (orders: DrizzleCancellationOrders, writesFor: DrizzleCancellationWrites) => ({
+    orders,
+    writes: writesFor,
+    tickets: { async cancel() { return 'REFUND_NOW' as const; } },
+    payments: { async cancel() { return 'CANCELLED' as const; } },
+    clock: { now: () => NOW, monotonicMs: () => NOW },
+  });
+
+  test('REQUESTED 취소를 결제사 취소 뒤 REFUND_PENDING을 거쳐 REFUNDED로 끝낸다', async () => {
+    const { cancellationId, orders } = await seed();
+    const refunds = new ApprovalRefunds(deps(orders, writes) as never);
+    const out = await refunds.execute(cancellationId, { kind: 'SYSTEM_FAULT_REFUND', orderId: cancellationId, amount: 11_000 });
+    expect(out.status).toBe('REFUNDED');
+    expect((await cancelRow(cancellationId)).status).toBe('REFUNDED');
+  });
+
+  test('REFUNDED 전이가 실패하면 REFUND_PENDING으로 남고 dueRefunds가 그 행을 집는다', async () => {
+    const { cancellationId, orders } = await seed();
+    const failing = {
+      ...writes,
+      updateStatus: (q: Parameters<DrizzleCancellationWrites['updateStatus']>[0]) => (q.status === 'REFUNDED' ? Promise.resolve(false) : writes.updateStatus(q)),
+    } as DrizzleCancellationWrites;
+    const refunds = new ApprovalRefunds(deps(orders, failing) as never);
+    const out = await refunds.execute(cancellationId, { kind: 'SYSTEM_FAULT_REFUND', orderId: cancellationId, amount: 11_000 });
+    expect(out.status).toBe('REFUND_PENDING');
+    expect((await cancelRow(cancellationId)).status).toBe('REFUND_PENDING');
+    expect((await cancelRow(cancellationId)).refund_due_at).not.toBeNull();
+    expect((await writes.dueRefunds(NOW, 10)).some((r) => r.cancellationId === cancellationId)).toBe(true);
+    // 뒤 시험의 실행기가 이 행을 집지 않게 끝낸다
+    await admin.pool.query("update order_cancellation set status = 'VOIDED' where id = $1", [cancellationId]);
   });
 });
 

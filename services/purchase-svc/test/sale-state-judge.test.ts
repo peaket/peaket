@@ -1536,7 +1536,7 @@ describe('PromSaleStateSignals(지표 이름·이름표, docs/observability.md)'
         'purchase_event_sale_skipped_total{reason="not_ready"} 1',
       ].sort(),
     );
-    for (const name of ['transitions', 'republished', 'guard_blocked', 'tick_failures', 'skipped']) expect(text).toContain(`# TYPE purchase_event_sale_${name}_total counter`);
+    for (const name of ['transitions', 'republished', 'guard_blocked', 'tick_failures', 'skipped']) expect(text).toContain(`# TYPE purchase_event_sale_${name} counter`);
   });
 
   test('ST25_ADR0122_ 붙이기 전에도 메서드는 던지지 않고 센다', async () => {

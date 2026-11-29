@@ -52,6 +52,14 @@ export const ticketV1Ticket: Record<string, unknown> = {
                     "ListFraudTickets": {
                       "requestType": "ListFraudTicketsRequest",
                       "responseType": "ListFraudTicketsResponse"
+                    },
+                    "ReclaimTransfer": {
+                      "requestType": "ReclaimTransferRequest",
+                      "responseType": "ReclaimTransferResponse"
+                    },
+                    "GetReclaimBasis": {
+                      "requestType": "GetReclaimBasisRequest",
+                      "responseType": "GetReclaimBasisResponse"
                     }
                   }
                 },
@@ -102,6 +110,11 @@ export const ticketV1Ticket: Record<string, unknown> = {
                     "issue_generation": {
                       "type": "int64",
                       "id": 3
+                    },
+                    "ticket_ids": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 4
                     }
                   }
                 },
@@ -910,6 +923,92 @@ export const ticketV1Ticket: Record<string, unknown> = {
                     "result": {
                       "type": "ReclaimResult",
                       "id": 1
+                    }
+                  }
+                },
+                "ReclaimTransferRequest": {
+                  "fields": {
+                    "approval_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "ticket_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "expected_payer_account_id": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "expected_holder_account_id": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "deadline_ms": {
+                      "type": "int64",
+                      "id": 5
+                    }
+                  }
+                },
+                "ReclaimTransferResult": {
+                  "values": {
+                    "RECLAIM_TRANSFER_RESULT_UNSPECIFIED": 0,
+                    "RECLAIM_TRANSFER_RESULT_RECLAIMED": 1,
+                    "RECLAIM_TRANSFER_RESULT_SKIPPED_ENTRY_STARTED": 2,
+                    "RECLAIM_TRANSFER_RESULT_SKIPPED_ENTRY_RECORDED": 3,
+                    "RECLAIM_TRANSFER_RESULT_SKIPPED_NOT_TRANSFERRED": 4,
+                    "RECLAIM_TRANSFER_RESULT_SKIPPED_HOLDER_CHANGED": 5
+                  }
+                },
+                "ReclaimTransferResponse": {
+                  "fields": {
+                    "result": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "ticket_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "previous_holder_account_id": {
+                      "type": "string",
+                      "id": 3
+                    }
+                  }
+                },
+                "GetReclaimBasisRequest": {
+                  "fields": {
+                    "ticket_id": {
+                      "type": "string",
+                      "id": 1
+                    }
+                  }
+                },
+                "GetReclaimBasisResponse": {
+                  "fields": {
+                    "ticket_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "payer_account_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "holder_account_id": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "entry_starts_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 4
+                    },
+                    "entry_recorded": {
+                      "type": "bool",
+                      "id": 5
+                    },
+                    "status": {
+                      "type": "string",
+                      "id": 6
                     }
                   }
                 },

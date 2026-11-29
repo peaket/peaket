@@ -156,9 +156,10 @@ describe('본인확인(시험 어댑터)', () => {
     expect((await t.confirm.run({ accountId: s.accountId, verificationId: a.verificationId, providerResult: t.agency(a.verificationId, { person: 'bind' }) })).status).toBe('VERIFIED');
   });
 
-  test('FR002_미성년자계약취소목적은_그단계전까지시작에서거절한다(새맥락리뷰)', async () => {
+  test('FR002_미성년자계약취소목적도_시작할수있다(F-06-3)', async () => {
     const t = await setup();
-    expect(await code(t.start.run({ accountId: '0190f3a1-7c2e-7a00-8000-000000000001', purpose: 'MINOR_CONTRACT', next: '/' }))).toBe('PURPOSE_UNSUPPORTED');
+    const started = await t.start.run({ accountId: '0190f3a1-7c2e-7a00-8000-000000000001', purpose: 'MINOR_CONTRACT', next: '/' });
+    expect((await t.verifications.attempt(started.verificationId))?.status).toBe('PENDING');
   });
 
   test('FR002_확정한건도1일이지나면_다시보내기를받지않는다(새맥락리뷰)', async () => {

@@ -239,6 +239,13 @@
       "when": 1795750000000,
       "tag": "0034_receivable_actions",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796000000000,
+      "tag": "0040_f06_3_payout_batch_payee_expiry",
+      "breakpoints": true
     }
   ]
 }

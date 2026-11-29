@@ -30,8 +30,8 @@ const PROBLEM: Record<VerificationError['code'], { status: number; type: string;
   PURPOSE_UNSUPPORTED: { status: 400, type: 'purpose-not-supported', title: '아직 받지 않는 본인확인 목적입니다' },
   UNDER_14: { status: 403, type: 'under-14', title: '만 14세 미만은 피켓을 이용할 수 없습니다' },
   CONSENT: { status: 422, type: 'booth-consent-required', title: '부스 대조 목적 동의가 필요합니다' },
-  NOT_VERIFIED: { status: 409, type: 'booth-mismatch', title: '본인확인 결과가 이 티켓의 계정과 다릅니다' },
-  BOOTH_MISMATCH: { status: 409, type: 'booth-mismatch', title: '본인확인 결과가 이 티켓의 계정과 다릅니다' },
+  NOT_VERIFIED: { status: 409, type: 'booth-mismatch', title: '티켓 보유자와 다른 분입니다' },
+  BOOTH_MISMATCH: { status: 409, type: 'booth-mismatch', title: '티켓 보유자와 다른 분입니다' },
   TOKEN: { status: 422, type: 'invalid-booth-token', title: '부스 대조 토큰이 올바르지 않습니다' },
 };
 

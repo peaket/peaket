@@ -2,7 +2,7 @@
 // 취소는 티켓 행 FOR UPDATE 안에서 조건을 보고 (cancellation_id, ticket_id) 취소표를 남긴다.
 import type { Clock, Database, DbTransaction } from '@peaket/platform';
 import { systemClock } from '@peaket/platform';
-import { and, asc, desc, eq, gt, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, lt, lte, or, sql } from 'drizzle-orm';
 import type { IssueStoreInput, TicketStore } from '../../domain/ports.js';
 import {
   type BlockTicketIssuanceResult,
@@ -17,6 +17,7 @@ import {
   type ListTicketsInput,
   type ListTicketsResult,
   type NormalizedBlockTicketIssuanceInput,
+  type NormalizedVoidOrderTicketsInput,
   type OperatorCancelInput,
   type OperatorCancelOutcome,
   type OperatorCancelResult,
@@ -28,11 +29,13 @@ import {
   TicketConflictError,
   TicketInputError,
   TicketIssueBlockedError,
+  TicketReclaimError,
   type TicketStatus,
+  type TransferReclaimOutcome,
   walletCursorOf,
   walletTicketOf,
 } from '../../domain/ticket.js';
-import { ticket, ticketCancellation, ticketIssue, ticketIssueGuard, ticketOperatorCancellation, fraudTransferLock, transferOffer } from './schema.js';
+import { ticket, ticketCancellation, ticketIssue, ticketIssueGuard, ticketOperatorCancellation, fraudTransferLock, transferOffer, transferReclaim } from './schema.js';
 import { TransferOutbox, type TransferEventCodec } from '../../domain/transfer-events.js';
 import { writeTransferEffects } from './transfer-effects.js';
 
@@ -232,6 +235,52 @@ export class DrizzleTicketStore implements TicketStore {
     });
   }
 
+  /**
+   * FLAGGED 취소 무효(IR-30). 행 잠금 안에서 그 주문·세대의 입장 기록(IN·PASS)을 먼저 세고,
+   * 하나도 없으면 아무것도 바꾸지 않는다. 있으면 VOIDED가 아닌 티켓을 VOIDED로 바꾸고 키를 폐기한다(세대 0은 모든 세대)
+   */
+  async voidAfterEntry(input: NormalizedVoidOrderTicketsInput): Promise<BlockTicketIssuanceResult> {
+    const now = new Date(input.nowMs);
+    return this.o.database.transaction(async (tx) => {
+      const conditions = [eq(ticket.orderId, input.orderId)];
+      if (input.eventId) conditions.push(eq(ticket.eventId, input.eventId));
+      // proto의 '그 세대 이하'를 따른다(IR-30). 세대 0은 모든 세대다.
+      if (input.issueGeneration > 0) conditions.push(lte(ticket.issueGeneration, input.issueGeneration));
+      if (input.ticketIds !== undefined && input.ticketIds.length > 0) conditions.push(inArray(ticket.id, [...input.ticketIds]));
+      const rows = await tx.select().from(ticket).where(and(...conditions)).orderBy(asc(ticket.id)).for('update');
+      const idArray =
+        rows.length === 0
+          ? sql`array[]::uuid[]`
+          : sql`array[${sql.join(
+              rows.map((r) => sql`${r.id}::uuid`),
+              sql`, `,
+            )}]`;
+      const entered =
+        rows.length === 0
+          ? { rows: [{ n: 0 }] }
+          : await tx.execute(sql`select count(distinct s.ticket_id)::int as n from scan_event s where s.ticket_id = any(${idArray}) and s.direction = 'IN' and s.result = 'PASS'`);
+      const alreadyEntered = Number((entered.rows[0] as { n: number | string } | undefined)?.n ?? 0);
+      const targeted = new Set(input.ticketIds ?? []);
+      if (alreadyEntered === 0) return { voided: 0, alreadyEntered: 0 };
+      let voided = 0;
+      for (const row of rows) {
+        // 이미 끝난 티켓은 덮지 않는다. 다만 FLAGGED가 지정한 티켓은 REFUNDED여도 VOIDED로 끝낸다(IR-30).
+        if (statusOf(row.status) === 'VOIDED' || (statusOf(row.status) === 'REFUNDED' && !targeted.has(row.id))) continue;
+        const revokedKeyId = await this.o.deviceKeys?.revokeActiveInTx(tx, row.id, input.nowMs);
+        await tx
+          .update(ticket)
+          .set({ status: 'VOIDED', keyRevokedAt: now, version: row.version + 1 })
+          .where(eq(ticket.id, row.id));
+        if (this.o.changes) {
+          await this.o.changes.append(tx, row.eventId, 'TICKET_STATUS', { v: 1, ticketId: row.id, status: 'VOIDED', version: row.version + 1 });
+          if (revokedKeyId) await this.o.changes.append(tx, row.eventId, 'KEY_REVOKED', { v: 1, ticketId: row.id, keyId: Buffer.from(revokedKeyId).toString('base64url') });
+        }
+        voided += 1;
+      }
+      return { voided, alreadyEntered };
+    });
+  }
+
   async cancel(input: CancelTicketsInput): Promise<readonly CancelTicketOutcome[]> {
     // 확인만(replayOnly): 행을 잠그거나 바꾸지 않고 같은 취소 ID의 기록도 보지 않는다. 끝난 표는 팬 취소 기록을 첫 칸으로 싣는다(리뷰 B2 보충)
     if (input.replayOnly) {
@@ -370,6 +419,67 @@ export class DrizzleTicketStore implements TicketStore {
   }
 
   /** 그 표에 들어감(IN)·통과(PASS) 스캔이 있는가(거절·확인·나감은 입장이 아니다) */
+  async reclaimBasis(input: { ticketId: string; nowMs: number }): Promise<import('../../domain/ticket.js').ReclaimBasis | undefined> {
+    const rows = await this.o.database.db.select().from(ticket).where(eq(ticket.id, input.ticketId)).limit(1);
+    const row = rows[0];
+    if (!row) return undefined;
+    return { ticketId: row.id, payerAccountId: row.payerAccountId, holderAccountId: row.accountId, ...(row.eventStartsAt ? { entryStartsAtMs: row.eventStartsAt.getTime() } : {}), entryRecorded: await this.#entryRecorded(this.o.database.db as never, row.eventId, row.id), status: statusOf(row.status) };
+  }
+
+  async reclaimTransfer(input: { approvalId: string; ticketId: string; expectedPayerAccountId: string; expectedHolderAccountId: string; nowMs: number }): Promise<TransferReclaimOutcome> {
+    try {
+      return await this.o.database.transaction(async (tx) => {
+      const rows = await tx.select().from(ticket).where(eq(ticket.id, input.ticketId)).for('update');
+      const row = rows[0];
+      if (!row) throw new TicketReclaimError('NOT_FOUND', '티켓을 찾지 못했습니다');
+      const prior = await tx
+        .select({ ticketId: transferReclaim.ticketId, payer: transferReclaim.expectedPayerAccountId, holder: transferReclaim.expectedHolderAccountId, previousHolder: transferReclaim.previousHolderAccountId, result: transferReclaim.result })
+        .from(transferReclaim)
+        .where(eq(transferReclaim.approvalId, input.approvalId))
+        .limit(1);
+      if (prior[0]) {
+        if (prior[0].ticketId !== input.ticketId) throw new TicketReclaimError('ALREADY_EXISTS', '같은 승인 ID에 다른 티켓이 왔습니다');
+        if (prior[0].payer !== input.expectedPayerAccountId || prior[0].holder !== input.expectedHolderAccountId) throw new TicketReclaimError('FAILED_PRECONDITION', '같은 승인에 다른 기대 값이 왔습니다');
+        return { result: prior[0].result as TransferReclaimOutcome['result'], ticketId: prior[0].ticketId, ...(prior[0].previousHolder ? { previousHolderAccountId: prior[0].previousHolder } : {}) };
+      }
+      if (row.payerAccountId !== input.expectedPayerAccountId) throw new TicketReclaimError('INVALID_ARGUMENT', '기대 결제자가 표의 결제자와 다릅니다');
+      let result: TransferReclaimOutcome['result'];
+      let previousHolderAccountId: string | undefined;
+      if (await this.#entryRecorded(tx, row.eventId, row.id)) {
+        result = 'SKIPPED_ENTRY_RECORDED';
+      } else if (row.eventStartsAt !== null && input.nowMs >= row.eventStartsAt.getTime()) {
+        result = 'SKIPPED_ENTRY_STARTED';
+      } else if (row.accountId === row.payerAccountId) {
+        result = 'SKIPPED_NOT_TRANSFERRED';
+      } else if (row.accountId !== input.expectedHolderAccountId) {
+        result = 'SKIPPED_HOLDER_CHANGED';
+      } else {
+        previousHolderAccountId = row.accountId;
+        result = 'RECLAIMED';
+        await this.o.deviceKeys?.revokeActiveInTx(tx, row.id, input.nowMs);
+        await tx.update(ticket).set({ accountId: row.payerAccountId, status: 'ACTIVE', transferPending: false, keyRevokedAt: new Date(input.nowMs), version: row.version + 1 }).where(eq(ticket.id, row.id));
+      }
+      await tx.insert(transferReclaim).values({
+        approvalId: input.approvalId,
+        ticketId: row.id,
+        expectedPayerAccountId: input.expectedPayerAccountId,
+        expectedHolderAccountId: input.expectedHolderAccountId,
+        previousHolderAccountId: previousHolderAccountId ?? null,
+        result,
+        createdAt: new Date(input.nowMs),
+      });
+      return { result, ticketId: row.id, ...(previousHolderAccountId ? { previousHolderAccountId } : {}) };
+      });
+    } catch (e) {
+      if (typeof e === 'object' && e !== null && 'code' in e && (e as { code?: string }).code === '23505') {
+        const prior = await this.o.database.db.select({ ticketId: transferReclaim.ticketId, result: transferReclaim.result, previousHolder: transferReclaim.previousHolderAccountId }).from(transferReclaim).where(eq(transferReclaim.approvalId, input.approvalId)).limit(1);
+        if (prior[0]?.ticketId === input.ticketId) return { result: prior[0].result as TransferReclaimOutcome['result'], ticketId: prior[0].ticketId, ...(prior[0].previousHolder ? { previousHolderAccountId: prior[0].previousHolder } : {}) };
+        throw new TicketReclaimError('ALREADY_EXISTS', '같은 승인 ID에 다른 티켓이 왔습니다');
+      }
+      throw e;
+    }
+  }
+
   async #entryRecorded(tx: DbTransaction, eventId: string, ticketId: string): Promise<boolean> {
     const r = await tx.execute(sql`select 1 from scan_event where event_id = ${eventId}::uuid and ticket_id = ${ticketId}::uuid and direction = 'IN' and result = 'PASS' limit 1`);
     return r.rows.length > 0;

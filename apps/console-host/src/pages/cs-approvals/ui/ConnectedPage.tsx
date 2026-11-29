@@ -1,53 +1,50 @@
-// F-04-15 SCR-046 부정 예매 조치 승인 운영 연결(동결 로컬, LCH-310).
-// 승인 상세의 fraudCaseSummary만 읽고, 서버 canApprove를 덮지 않는다.
-import { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router';
-import { ApiError } from '@peaket/api-client';
+// SCR-046 승인 업무 연결 화면(F-06-3 GAT-290·GAT-300, d5 §7.7, transfer-refund §7.2).
+// 생성 클라이언트의 목록·상세·승인·반려·철회·세션 읽기만 쓴다. 승인 값은 브라우저 저장소에 남기지 않는다.
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useParams, useSearchParams } from 'react-router';
 import { ensureConsoleApi } from '@/shared/api';
-import { approvalReasonError, approveBlockReason, exclusionIssues, fraudApprovalBody, fraudApprovalProblem, mapFraudSummary, summaryTargets, type FraudSummary } from '../model/fraud-summary';
+import { approvalPageOf, approvalViewOf, canAct, errorOf, evidenceOf, ifMatchOf, quorumLabel, type Actor, type ApprovalView } from '../model/live';
+import { ApprovalCard } from './cards';
+import { FraudApprovalPage } from './FraudApprovalPage';
+
+const ops = () => import('@peaket/api-client/endpoints/ops');
+const problemOf = (e: unknown): unknown => (typeof e === 'object' && e !== null && 'problem' in e ? (e as { problem?: unknown }).problem : e);
 
 export function ConnectedPage() {
+  const params = useParams();
   const [sp] = useSearchParams();
-  const approvalId = sp.get('approvalId') ?? '';
-  const [items, setItems] = useState<Record<string, unknown>[]>([]);
-  const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
-  const [summary, setSummary] = useState<FraudSummary | null>(null);
-  const [screen, setScreen] = useState<'loading' | 'ready' | 'forbidden' | 'config' | 'error'>('loading');
-  const [message, setMessage] = useState('');
+  // 새 경로(/cs/approvals/:approvalId)와 옛 링크(?approvalId=)를 모두 받는다.
+  const approvalId = params.approvalId ?? sp.get('approvalId') ?? '';
+  const [items, setItems] = useState<ApprovalView[]>([]);
+  const [view, setView] = useState<ApprovalView | null>(null);
+  const [actor, setActor] = useState<Actor | null>(null);
+  const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState('');
-  const [excluded, setExcluded] = useState<string[]>([]);
-  const [reauth, setReauth] = useState('');
-  const [me, setMe] = useState<{ accountId: string; role: string; designations: string[] } | null>(null);
+  const [token, setToken] = useState('');
+  const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
+  const version = view?.version ?? null;
 
   const load = useCallback(async () => {
     if (!ensureConsoleApi()) {
-      setScreen('config');
+      setNotice({ tone: 'bad', text: '운영 API 주소가 없습니다' });
       return;
     }
-    setScreen((s) => (s === 'ready' ? s : 'loading'));
     try {
-      const [{ listOpsApprovalRequests, getOpsApprovalRequest, getMyOpsAuthSession }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
-      const session = (await getMyOpsAuthSession()).data as unknown as { adminAccountId?: string; role?: string; designations?: string[] };
-      setMe({
-        accountId: typeof session.adminAccountId === 'string' ? session.adminAccountId : '',
-        role: typeof session.role === 'string' ? session.role : '',
-        designations: Array.isArray(session.designations) ? session.designations.map(String) : [],
-      });
-      const list = await listOpsApprovalRequests({ status: ['PENDING_APPROVAL'], limit: 100 });
-      setItems(list.data.items as unknown as Record<string, unknown>[]);
+      const { getMyOpsAuthSession } = await ops();
+      const session = await getMyOpsAuthSession();
+      const me = session.data as { adminAccountId?: string; role?: string };
+      setActor(me.adminAccountId && me.role ? { accountId: me.adminAccountId, role: me.role } : null);
       if (approvalId) {
-        const d = await getOpsApprovalRequest(approvalId);
-        const raw = d.data as unknown as Record<string, unknown>;
-        setDetail(raw);
-        setSummary(mapFraudSummary((raw.fraudCaseSummary ?? {}) as Record<string, unknown>));
+        const { getOpsApprovalRequest } = await ops();
+        const one = await getOpsApprovalRequest(approvalId);
+        setView(approvalViewOf(one.data));
+      } else {
+        const { listOpsApprovalRequests } = await ops();
+        const page = await listOpsApprovalRequests({ limit: 100 });
+        setItems(approvalPageOf(page.data).items);
       }
-      setScreen('ready');
     } catch (e) {
-      if (e instanceof ApiError && e.status === 403) setScreen('forbidden');
-      else {
-        setMessage(fraudApprovalProblem(e).message);
-        setScreen('error');
-      }
+      setNotice({ tone: 'bad', text: errorOf(problemOf(e), 0).text });
     }
   }, [approvalId]);
 
@@ -55,84 +52,110 @@ export function ConnectedPage() {
     void load();
   }, [load]);
 
-  const block = summary
-    ? approveBlockReason({
-        summary,
-        status: String(detail?.status ?? ''),
-        canApprove: detail?.canApprove === true,
-        requesterId: String((detail?.requestedBy as { adminAccountId?: string } | undefined)?.adminAccountId ?? ''),
-        meId: me?.accountId ?? '',
-        role: me?.role ?? '',
-        designations: me?.designations ?? [],
-        summaryViewedAt: typeof detail?.summaryViewedAt === 'string' ? detail.summaryViewedAt : null,
-      })
-    : '사건 요약이 아직 실리지 않았습니다';
+  const permissions = useMemo(() => (view && actor ? canAct(view, actor) : { approve: false, reject: false, withdraw: false }), [view, actor]);
 
   const approve = async () => {
-    const issue = block ?? approvalReasonError(reason) ?? (summary ? exclusionIssues(summary, excluded) : undefined);
-    if (issue) {
-      setMessage(issue);
-      return;
-    }
-    if (!summary) return;
+    if (!view) return;
+    const a = canAct(view, actor ?? { accountId: '', role: '' });
+    if (!a.approve) return;
+    if (busy) return;
+    setBusy(true);
     try {
-      const [{ createOpsApprovalRequestApproval }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
-      await createOpsApprovalRequestApproval(approvalId, fraudApprovalBody(summary, { reason, excludedLabels: excluded }) as never, { headers: { 'x-reauth-token': reauth, 'idempotency-key': crypto.randomUUID() } } as never);
-      await load();
+      const { createOpsApprovalRequestApproval } = await ops();
+      const out = await createOpsApprovalRequestApproval(view.approvalId, { ...(reason.trim() ? { reason: reason.slice(0, 1000) } : {}) }, { headers: { 'If-Match': ifMatchOf(version), 'X-Reauth-Token': token } as HeadersInit });
+      setView(approvalViewOf(out.data));
+      setNotice({ tone: 'ok', text: '승인했습니다' });
     } catch (e) {
-      setMessage(fraudApprovalProblem(e).message);
+      setNotice({ tone: 'bad', text: errorOf(problemOf(e), 0).text });
+    } finally {
+      setBusy(false);
     }
   };
 
   const reject = async () => {
-    const issue = approvalReasonError(reason);
-    if (issue) {
-      setMessage(issue);
+    if (!view) return;
+    const a = canAct(view, actor ?? { accountId: '', role: '' });
+    if (!a.reject) return;
+    if (busy) return;
+    if (!reason.trim()) {
+      setNotice({ tone: 'bad', text: '반려 사유를 적어 주세요' });
       return;
     }
+    setBusy(true);
     try {
-      const [{ createOpsApprovalRequestRejection }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
-      await createOpsApprovalRequestRejection(approvalId, { reason } as never, { headers: { 'x-reauth-token': reauth, 'idempotency-key': crypto.randomUUID() } } as never);
-      await load();
+      const { createOpsApprovalRequestRejection } = await ops();
+      const out = await createOpsApprovalRequestRejection(view.approvalId, { reason: reason.slice(0, 2000) }, { headers: { 'If-Match': ifMatchOf(version), 'X-Reauth-Token': token } as HeadersInit });
+      setView(approvalViewOf(out.data));
+      setNotice({ tone: 'ok', text: '반려했습니다' });
     } catch (e) {
-      setMessage(fraudApprovalProblem(e).message);
+      setNotice({ tone: 'bad', text: errorOf(problemOf(e), 0).text });
+    } finally {
+      setBusy(false);
     }
   };
 
-  if (screen === 'config') return <p className="state">관제 API 주소가 설정되지 않았습니다.</p>;
-  if (screen === 'forbidden') return <p className="state">권한 없음</p>;
-  if (screen === 'loading') return <p className="state">불러오는 중입니다</p>;
+  const withdraw = async () => {
+    if (!view) return;
+    const a = canAct(view, actor ?? { accountId: '', role: '' });
+    if (!a.withdraw) return;
+    if (busy) return;
+    if (!reason.trim()) {
+      setNotice({ tone: 'bad', text: '철회 사유를 적어 주세요' });
+      return;
+    }
+    setBusy(true);
+    try {
+      const { createOpsApprovalRequestWithdrawal } = await ops();
+      const out = await createOpsApprovalRequestWithdrawal(view.approvalId, { reason: reason.slice(0, 2000) }, { headers: { 'If-Match': ifMatchOf(version) } as HeadersInit });
+      setView(approvalViewOf(out.data));
+      setNotice({ tone: 'ok', text: '철회했습니다' });
+    } catch (e) {
+      setNotice({ tone: 'bad', text: errorOf(problemOf(e), 0).text });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // 부정 예매 조치는 사건 요약·대상 줄이기·판단 이유가 따로 필요해 F-04-15 화면을 그대로 쓴다.
+  if (view?.kind === 'FRAUD_ACTION') return <FraudApprovalPage approvalId={view.approvalId} />;
 
   return (
-    <div className="col" style={{ gap: 16 }}>
+    <main className="cs-approvals">
       <h1>승인 업무</h1>
-      {message ? <p className="banner banner-warning" role="alert">{message}</p> : null}
-      <ul className="col" style={{ gap: 8 }}>
-        {items.map((r) => <li key={String(r.approvalId)} className="card-flat pad">{String(r.approvalId)} · {String(r.status)}</li>)}
-      </ul>
-      {summary ? (
-        <section className="widget">
-          <h2 className="t-sm fw-b">사건 요약</h2>
-          <p>{summary.reasonCategory} · {summary.accountCount}계정 · 대상 표 {summary.ticketCount}장</p>
-          <p>구매 {summary.purchaseCount} / 한도 {summary.limitPerPerson} · {summary.scoreBand} · {summary.appealOutcome}</p>
-          <p>공유 속성 {summary.sharedAttributes.join('·') || '없음'} · 근거 {summary.signals.join('·') || '없음'}</p>
-          <p>소명 인정 {summary.appealCounts.accepted} · 불인정 {summary.appealCounts.rejected} · 기한 경과 {summary.appealCounts.expired}</p>
-          <p>조사관 의견 {summary.investigatorOpinion ?? '없음'} · 취소 마감 {summary.cancelDeadlineAt}</p>
-          <p className="mono t-xs">고정 판 {summary.snapshotHash}</p>
-          <ul className="col" style={{ gap: 4 }}>
-            {summaryTargets(summary).map((t) => (
-              <li key={t.accountId}><label className="check-row"><input className="cb" type="checkbox" checked={excluded.includes(t.label)} onChange={(e) => setExcluded((xs) => e.target.checked ? [...xs, t.label] : xs.filter((x) => x !== t.label))} />{t.label} · {t.appealOutcome}</label></li>
-            ))}
-          </ul>
-          <textarea className="textarea" value={reason} onChange={(e) => setReason(e.target.value)} aria-label="판단 이유" />
-          <input className="input" value={reauth} onChange={(e) => setReauth(e.target.value)} placeholder="재인증 토큰" aria-label="재인증 토큰" />
-          {block ? <p className="t-sm tx-danger">{block}</p> : null}
-          <div className="row" style={{ gap: 8 }}>
-            <button className="btn btn-primary" type="button" disabled={block !== undefined} onClick={() => void approve()}>승인</button>
-            <button className="btn btn-secondary" type="button" onClick={() => void reject()}>반려</button>
-          </div>
-        </section>
-      ) : null}
-    </div>
+      {notice ? <p role="status">{notice.text}</p> : null}
+      {view ? (
+        <>
+          <p>{quorumLabel(view.requiredApprovals)}</p>
+          <p>{evidenceOf(view)}</p>
+          <ApprovalCard view={view} />
+          <label>
+            사유
+            <textarea maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value.slice(0, 2000))} />
+          </label>
+          <label>
+            재인증 토큰
+            <input value={token} onChange={(e) => setToken(e.target.value)} />
+          </label>
+          <button type="button" disabled={busy || !permissions.approve} onClick={() => void approve()}>
+            승인
+          </button>
+          <button type="button" disabled={busy || !permissions.reject} onClick={() => void reject()}>
+            반려
+          </button>
+          <button type="button" disabled={busy || !permissions.withdraw} onClick={() => void withdraw()}>
+            철회
+          </button>
+        </>
+      ) : (
+        <ul>
+          {items.map((row) => (
+            <li key={row.approvalId}>
+              <a href={`/cs/approvals/${row.approvalId}`}>{row.approvalId}</a>
+              <ApprovalCard view={row} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </main>
   );
 }

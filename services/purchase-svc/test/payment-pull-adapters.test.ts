@@ -443,8 +443,8 @@ describe('PromPaymentPullSignals(설계 8, ADR-0140 결정 4)', () => {
     expect(prom.register(metrics.registry)).toBe(prom);
     const text = await metrics.registry.metrics();
     for (const name of ['payment_result_pulled_total', 'payment_result_pull_failures_total', 'payment_result_pull_batches_total']) {
-      expect(text, name).toContain(`# TYPE ${name} counter`);
-      expect(text, name).toContain(`# HELP ${name} `);
+      expect(text, name).toContain(`# TYPE ${name.replace(/_total$/, '')} counter`);
+      expect(text, name).toContain(`# HELP ${name.replace(/_total$/, '')} `);
     }
     expect((await sampleLines(metrics.registry, 'payment_result_pulled_total')).sort()).toEqual(
       ['APPROVED', 'AWAITING_DEPOSIT', 'CANCELED', 'FAILED', 'UNKNOWN'].map((t) => `payment_result_pulled_total{type="${t}"} 0`),

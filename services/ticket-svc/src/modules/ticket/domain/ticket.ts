@@ -54,6 +54,35 @@ export interface TicketRecord {
   readonly eventStartsAtMs?: number;
 }
 
+/** 양도 회수 결과(F-06-3, transfer-refund §3.1·§7.2, POL-038 ③). 조건이 맞지 않으면 값으로 돌려준다. */
+export type TransferReclaimResult = 'RECLAIMED' | 'SKIPPED_ENTRY_STARTED' | 'SKIPPED_ENTRY_RECORDED' | 'SKIPPED_NOT_TRANSFERRED' | 'SKIPPED_HOLDER_CHANGED';
+
+export interface TransferReclaimOutcome {
+  readonly result: TransferReclaimResult;
+  readonly ticketId: string;
+  readonly previousHolderAccountId?: string;
+}
+
+export interface ReclaimBasis {
+  readonly ticketId: string;
+  readonly payerAccountId: string;
+  readonly holderAccountId: string;
+  readonly entryStartsAtMs?: number;
+  readonly entryRecorded: boolean;
+  readonly status: string;
+}
+
+export type TicketReclaimErrorCode = 'ALREADY_EXISTS' | 'FAILED_PRECONDITION' | 'INVALID_ARGUMENT' | 'NOT_FOUND';
+export class TicketReclaimError extends Error {
+  constructor(
+    readonly code: TicketReclaimErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'TicketReclaimError';
+  }
+}
+
 export interface IssueTicketsResult {
   readonly tickets: readonly TicketRecord[];
   /** 같은 주문·세대의 재요청이면 true. 이때 ticketKey는 비어 있다. */
@@ -96,6 +125,41 @@ export function normalizeBlockIssueInput(i: BlockTicketIssuanceInput): Normalize
   if (i.reason !== undefined && (typeof i.reason !== 'string' || i.reason.length > MAX_BLOCK_REASON_LENGTH)) throw new TicketInputError(`reason은 ${MAX_BLOCK_REASON_LENGTH}자 이하여야 한다`);
   const reason = i.reason?.trim();
   return { orderId, nowMs: i.nowMs, ...(reason ? { reason } : {}) };
+}
+
+// ---- FLAGGED 취소 무효(ticket.proto VoidTickets, F-06-3 IR-30) ----
+
+/** 취소 무효로 티켓을 끝낼 입력(ticket.proto VoidTicketsRequest) */
+export interface VoidOrderTicketsInput {
+  /** 무효로 할 주문(소문자 UUID) */
+  readonly orderId: string;
+  /** 그 회차(없으면 주문의 모든 회차) */
+  readonly eventId?: string;
+  /** 무효로 할 발권 세대. 0이면 주문의 모든 세대다 */
+  readonly issueGeneration: number;
+  /** 이 티켓들만 무효로 한다(FLAGGED 취소 무효). 비우면 주문·세대의 티켓 전부다 */
+  readonly ticketIds?: readonly string[];
+  readonly reason?: string;
+  readonly nowMs?: number;
+}
+
+export interface NormalizedVoidOrderTicketsInput extends VoidOrderTicketsInput {
+  readonly nowMs: number;
+}
+
+/**
+ * 주문의 티켓을 취소 무효로 끝낸다. 입장 기록(IN·PASS)이 하나도 없으면 아무것도 바꾸지 않는다(FLAGGED VOID는 입장 기록이 있어야 한다).
+ * @throws TicketInputError orderId·eventId가 소문자 UUID가 아님, 세대·시각이 올바르지 않음, 사유가 너무 김
+ */
+export function normalizeVoidOrderTicketsInput(i: VoidOrderTicketsInput): NormalizedVoidOrderTicketsInput {
+  const orderId = requireLowerUuid('orderId', i.orderId);
+  const eventId = i.eventId === undefined || i.eventId === '' ? undefined : requireLowerUuid('eventId', i.eventId);
+  if (!Number.isSafeInteger(i.issueGeneration) || i.issueGeneration < 0) throw new TicketInputError('issueGeneration은 0 이상의 정수여야 한다');
+  if (i.nowMs !== undefined && (!Number.isFinite(i.nowMs) || i.nowMs < 0)) throw new TicketInputError('nowMs가 올바르지 않다');
+  if (i.reason !== undefined && (typeof i.reason !== 'string' || i.reason.length > MAX_BLOCK_REASON_LENGTH)) throw new TicketInputError(`reason은 ${MAX_BLOCK_REASON_LENGTH}자 이하여야 한다`);
+  const why = i.ticketIds === undefined ? undefined : [...new Set(i.ticketIds.map((id) => requireLowerUuid('ticketId', id)))];
+  const reason = i.reason?.trim();
+  return { orderId, ...(eventId ? { eventId } : {}), issueGeneration: i.issueGeneration, ...(why && why.length > 0 ? { ticketIds: why } : {}), nowMs: i.nowMs ?? Date.now(), ...(reason ? { reason } : {}) };
 }
 
 export type CancelTicketResult = 'REFUND_NOW' | 'REFUND_AFTER_CLOSE' | 'NOT_PAYER_HOLDER' | 'TRANSFER_PENDING' | 'EVENT_STARTED' | 'ALREADY_CANCELLED';

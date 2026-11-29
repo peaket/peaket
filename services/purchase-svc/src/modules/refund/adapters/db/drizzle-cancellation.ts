@@ -1,13 +1,13 @@
 // 예매 취소 Saga의 purchase DB 어댑터(GAT-080, docs/data.md order_cancellation).
 // 주문·티켓·좌석은 purchase DB에서 읽고, 취소 행은 한 트랜잭션에 쓴다. 좌석 되돌리기는 inventory의 SeatSales를 쓴다.
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { DATABASE, type Database, type DbTransaction, IdempotencyStore } from '@peaket/platform';
 import { and, eq, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import type { SeatMap, SeatSales } from '../../../inventory/index.js';
 import type { CancellationOrderView, CancellationReason, CancellationRecord, CancellationWriteOutcome, DueRefund, RefundAccountAnswer } from '../../domain/cancellation.js';
 import { REFUND_ACCOUNT_MAX_ATTEMPTS } from '../../domain/cancellation.js';
-import type { CancellationClaims, CancellationConfigs, CancellationOrders, CancellationWrites, RefundAccountWrites, SeatReturnNotices, SeatReturns } from '../../domain/ports.js';
-import { DrizzleOrderStore, orderCancellation, orderItem, purchaseOrder } from '../../../booking/index.js';
+import type { CancellationClaims, CancellationConfigs, CancellationOrders, CancellationWrites, EntryRecords, RefundAccountWrites, SeatReturnNotices, SeatReturns } from '../../domain/ports.js';
+import { DrizzleOrderStore, orderCancellation, orderEvent, orderItem, purchaseOrder } from '../../../booking/index.js';
 
 /** 같은 트랜잭션의 시도 올리기가 0행일 때 멱등 키 행까지 되돌리는 표지 */
 class BeginAttemptNotApplied extends Error {}
@@ -18,6 +18,7 @@ export class DrizzleCancellationOrders implements CancellationOrders {
   constructor(
     @Inject(DATABASE) private readonly database: Database,
     @Inject('REFUND_CANCELLATION_CONFIGS') private readonly configs: CancellationConfigs,
+    @Optional() @Inject('REFUND_ENTRY_RECORDS') private readonly entryRecords?: EntryRecords,
   ) {}
 
   async findByTicket(ticketId: string): Promise<CancellationOrderView | undefined> {
@@ -53,6 +54,71 @@ export class DrizzleCancellationOrders implements CancellationOrders {
     };
   }
 
+  /** 주문 ID의 항목 전부(F-06-3 승인 환불). 항목마다 회차 설정을 읽는다 */
+  async byOrder(orderId: string): Promise<CancellationOrderView[]> {
+    const rows = await this.database.db
+      .select({
+        orderId: purchaseOrder.id,
+        eventId: purchaseOrder.eventId,
+        accountId: purchaseOrder.accountId,
+        status: purchaseOrder.status,
+        createdAt: purchaseOrder.createdAt,
+        paymentEventSeq: purchaseOrder.paymentEventSeq,
+        ticketId: orderItem.ticketId,
+        seatId: orderItem.seatId,
+        unitPrice: orderItem.unitPrice,
+      })
+      .from(orderItem)
+      .innerJoin(purchaseOrder, eq(orderItem.orderId, purchaseOrder.id))
+      .where(eq(orderItem.orderId, orderId));
+    if (rows.length === 0) return [];
+    const paid = await this.database.db
+      .select({ occurredAt: orderEvent.occurredAt })
+      .from(orderEvent)
+      .where(and(eq(orderEvent.orderId, orderId), eq(orderEvent.toStatus, 'CONFIRMED')))
+      .orderBy(sql`${orderEvent.seq} desc`)
+      .limit(1);
+    const cancelled = await this.database.db
+      .select({ ticketId: orderCancellation.ticketId, refundAmount: orderCancellation.refundAmount, status: orderCancellation.status, entryRecordedAt: orderCancellation.entryRecordedAt })
+      .from(orderCancellation)
+      .where(eq(orderCancellation.orderId, orderId));
+    const active = cancelled.filter((c) => c.status !== 'VOIDED');
+    const out: CancellationOrderView[] = [];
+    for (const row of rows) {
+      const config = await this.configs.config(row.eventId);
+      if (!config) continue;
+      out.push({
+        orderId: row.orderId,
+        eventId: row.eventId,
+        ticketId: row.ticketId ?? '',
+        seatId: row.seatId,
+        payerAccountId: row.accountId,
+        ticketPrice: row.unitPrice,
+        bookedAtMs: row.createdAt.getTime(),
+        saleEndsAtMs: config.saleEndsAtMs,
+        ...(config.entryOpensAtMs !== undefined ? { entryOpensAtMs: config.entryOpensAtMs } : {}),
+        ...(config.eventStartsAtMs !== undefined ? { eventStartsAtMs: config.eventStartsAtMs } : {}),
+        orderStatus: row.status,
+        issueGeneration: Number(row.paymentEventSeq),
+        ...(paid[0]?.occurredAt ? { paidAtMs: paid[0].occurredAt.getTime() } : {}),
+        refundableAmount: Math.max(0, row.unitPrice - active.filter((c) => c.ticketId === row.ticketId).reduce((sum, c) => sum + c.refundAmount, 0)),
+        entryRecorded: row.ticketId === null ? false : (await this.entryRecords?.lookup([row.ticketId], Date.now() + 2_000).catch(() => undefined))?.get(row.ticketId)?.entered === true || active.some((c) => c.ticketId === row.ticketId && c.entryRecordedAt !== null),
+      });
+    }
+    return out;
+  }
+
+  /** 승인 ID로 남긴 모든 취소 행(IR-21). 다중 티켓·다중 주문의 다시 오기를 한 번에 본다 */
+  async approvalRefundOf(approvalId: string): Promise<CancellationRecord[]> {
+    const rows = await this.database.db.select().from(orderCancellation).where(eq(orderCancellation.approvalId, approvalId));
+    return rows.map((r) => ({ cancellationId: r.id, orderId: r.orderId, ticketId: r.ticketId, refundAmount: r.refundAmount, state: r.status as CancellationRecord['state'], refundAttempts: r.refundAttempts, ...(r.approvalKind ? { kind: r.approvalKind } : {}) }));
+  }
+
+  async cancellationsOf(orderId: string): Promise<CancellationRecord[]> {
+    const rows = await this.database.db.select().from(orderCancellation).where(eq(orderCancellation.orderId, orderId));
+    return rows.map((r) => ({ cancellationId: r.id, orderId: r.orderId, ticketId: r.ticketId, refundAmount: r.refundAmount, state: r.status as CancellationRecord['state'], refundAttempts: r.refundAttempts, ...(r.approvalKind ? { kind: r.approvalKind } : {}) }));
+  }
+
   async findCancellation(cancellationId: string): Promise<CancellationRecord | undefined> {
     const [row] = await this.database.db
       .select({
@@ -67,6 +133,7 @@ export class DrizzleCancellationOrders implements CancellationOrders {
         state: orderCancellation.status,
         refundAttempts: orderCancellation.refundAttempts,
         refundAttempt: orderCancellation.refundAttempt,
+        kind: orderCancellation.approvalKind,
         accountRequiredAt: orderCancellation.refundAccountRequiredAt,
         refundAccountIdemKey: orderCancellation.refundAccountIdemKey,
         refundAccountAnswer: orderCancellation.refundAccountAnswer,
@@ -75,11 +142,12 @@ export class DrizzleCancellationOrders implements CancellationOrders {
       .where(eq(orderCancellation.id, cancellationId))
       .limit(1);
     if (!row) return undefined;
-    const { accountRequiredAt, refundAccountIdemKey, refundAccountAnswer, ...rest } = row;
+    const { accountRequiredAt, refundAccountIdemKey, refundAccountAnswer, kind, ...rest } = row;
     return {
       ...rest,
       state: row.state as CancellationRecord['state'],
       reason: row.reason as CancellationRecord['reason'],
+      ...(kind !== null ? { kind } : {}),
       ...(accountRequiredAt ? { refundAccountRequired: true } : {}),
       ...(refundAccountIdemKey !== null ? { refundAccountIdemKey } : {}),
       ...(refundAccountAnswer !== null ? { refundAccountAnswer: refundAccountAnswer as RefundAccountAnswer } : {}),
@@ -133,6 +201,7 @@ export class DrizzleCancellationWrites implements CancellationWrites, Cancellati
         // 부정 예매 운영자 취소(사유 FRAUD)의 사건·승인(BAT-415 몫 F, ADR-0171)
         ...(q.fraudCaseId !== undefined ? { fraudCaseId: q.fraudCaseId } : {}),
         ...(q.approvalId !== undefined ? { approvalId: q.approvalId } : {}),
+        ...(q.kind !== undefined ? { approvalKind: q.kind } : {}),
         ...(q.refundDueAtMs !== undefined ? { refundDueAt: new Date(q.refundDueAtMs) } : {}),
         createdAt: now,
         statusChangedAt: now,
@@ -156,7 +225,7 @@ export class DrizzleCancellationWrites implements CancellationWrites, Cancellati
     });
   }
 
-  async updateStatus(q: { readonly cancellationId: string; readonly status: 'REQUESTED' | 'REFUND_PENDING' | 'REFUNDED' | 'VOIDED'; readonly nowMs: number; readonly answer?: { readonly idempotencyKey: string; readonly answer: RefundAccountAnswer } }): Promise<boolean> {
+  async updateStatus(q: { readonly cancellationId: string; readonly status: 'REQUESTED' | 'REFUND_PENDING' | 'REFUNDED' | 'VOIDED'; readonly nowMs: number; readonly answer?: { readonly idempotencyKey: string; readonly answer: RefundAccountAnswer }; readonly refundDueAtMs?: number }): Promise<boolean> {
     return this.database.transaction(async (tx) => {
       const [row] = await tx
         .select({ orderId: orderCancellation.orderId, refundAmount: orderCancellation.refundAmount })
@@ -173,7 +242,7 @@ export class DrizzleCancellationWrites implements CancellationWrites, Cancellati
         q.status === 'REFUNDED'
           ? eq(orderCancellation.status, 'REFUND_PENDING')
           : q.status === 'VOIDED'
-            ? undefined
+            ? and(ne(orderCancellation.status, 'REFUNDED'), ne(orderCancellation.status, 'VOIDED'))
             : and(ne(orderCancellation.status, 'REFUNDED'), ne(orderCancellation.status, 'VOIDED'));
       const updated = await tx
         .update(orderCancellation)
@@ -181,6 +250,7 @@ export class DrizzleCancellationWrites implements CancellationWrites, Cancellati
           status: q.status,
           statusChangedAt: new Date(q.nowMs),
           nextRefundAt: null,
+          ...(q.refundDueAtMs === undefined ? {} : { refundDueAt: new Date(q.refundDueAtMs) }),
           // 답은 상태 전이와 같은 문장에서 쓴다(재시작·다른 파드 재생, RV-24)
           ...(q.answer === undefined ? {} : { refundAccountAnswer: q.answer.answer }),
         })
@@ -207,6 +277,14 @@ export class DrizzleCancellationWrites implements CancellationWrites, Cancellati
   }
 
   /** REFUND_PENDING 행에만 다음 재시도를 적는다(그사이 무효·환급으로 끝난 행을 되돌리지 않는다, BAT-420 A3) */
+  /** 기존 취소 행에 승인 ID를 단다(FLAGGED REFUND를 그 취소에 잇는다, IR-11). 이미 다른 승인 ID가 있으면 그대로 둔다 */
+  async markApproval(q: { readonly cancellationId: string; readonly approvalId: string }): Promise<void> {
+    await this.database.db
+      .update(orderCancellation)
+      .set({ approvalId: q.approvalId })
+      .where(and(eq(orderCancellation.id, q.cancellationId), isNull(orderCancellation.approvalId)));
+  }
+
   async scheduleRefundRetry(q: { readonly cancellationId: string; readonly attempts: number; readonly nextRetryAtMs: number; readonly lastError: string; readonly nowMs: number }): Promise<boolean> {
     const updated = await this.database.db
       .update(orderCancellation)

@@ -72,11 +72,11 @@ export function codePoints(s: string): number {
 }
 
 /** 코드 포인트 1~2,000자. 넘으면 400(계약 상한), 비면 422(업무 검증). */
-export function validateAppealBody(input: string): { body: string } | { status: 400 | 422; type: 'invalid-body'; title: string } {
+export function validateAppealBody(input: string): { body: string } | { status: 400 | 422; type: 'appeal-content-invalid' | 'appeal-body-too-long'; title: string } {
   const body = normalizeAppealBody(input);
   const n = codePoints(body);
-  if (n === 0) return { status: 422, type: 'invalid-body', title: '소명 내용을 1자 이상 적어 주세요' };
-  if (n > 2_000) return { status: 400, type: 'invalid-body', title: '소명 내용은 2,000자까지 쓸 수 있습니다' };
+  if (n === 0) return { status: 422, type: 'appeal-content-invalid', title: '소명 내용을 확인해 주세요' };
+  if (n > 2_000) return { status: 400, type: 'appeal-body-too-long', title: '소명 내용은 2,000자까지 쓸 수 있습니다' };
   return { body };
 }
 

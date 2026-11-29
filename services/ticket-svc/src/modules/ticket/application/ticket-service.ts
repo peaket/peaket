@@ -19,6 +19,7 @@ import {
   type ListTicketsInput,
   type ListTicketsResult,
   TicketInputError,
+  type VoidOrderTicketsInput,
   type OperatorCancelInput,
   type OperatorCancelOutcome,
   newTicketKey,
@@ -31,12 +32,14 @@ import {
   normalizeListInput,
   normalizeOperatorCancelInput,
   normalizeReviewEligibilityInput,
+  normalizeVoidOrderTicketsInput,
   qrPayloadOf,
   type ReviewEligibilityInput,
   type ReviewEligibilityResult,
   reviewEligibilityOf,
   type TicketRecord,
   ticketKeyHash,
+  TicketReclaimError,
 } from '../domain/ticket.js';
 
 export interface TicketServiceDeps {
@@ -46,6 +49,21 @@ export interface TicketServiceDeps {
 
 export class TicketService {
   constructor(private readonly deps: TicketServiceDeps) {}
+
+  /**
+   * 양도 회수(F-06-3). 마감이 지났으면 아무것도 바꾸지 않고 실패한다. 승인 ID 멱등·기대 값 대조는 저장소가
+   * 티켓 행 잠금 안에서 한다(입장 시작·입장 기록·보유자·결제자 재확인).
+   */
+  async reclaimBasis(ticketId: string): Promise<import('../domain/ticket.js').ReclaimBasis | undefined> {
+    return this.deps.store.reclaimBasis?.({ ticketId, nowMs: this.deps.clock.now() });
+  }
+
+  async reclaimTransfer(input: { approvalId: string; ticketId: string; expectedPayerAccountId: string; expectedHolderAccountId: string; deadlineMs: number }): Promise<import('../domain/ticket.js').TransferReclaimOutcome> {
+    const nowMs = this.deps.clock.now();
+    if (!Number.isFinite(input.deadlineMs) || nowMs >= input.deadlineMs) throw new TicketReclaimError('FAILED_PRECONDITION', '회수 마감이 지났습니다');
+    if (!this.deps.store.reclaimTransfer) throw new TicketReclaimError('FAILED_PRECONDITION', '양도 회수를 지원하지 않는 저장소입니다');
+    return this.deps.store.reclaimTransfer({ approvalId: input.approvalId, ticketId: input.ticketId, expectedPayerAccountId: input.expectedPayerAccountId, expectedHolderAccountId: input.expectedHolderAccountId, nowMs });
+  }
 
   /** 주문 ID·발권 세대 단위 멱등 발권. 새 발권에만 ticketKey를 싣는다. */
   async issue(input: IssueTicketsInput): Promise<IssueTicketsResult> {
@@ -91,6 +109,16 @@ export class TicketService {
   async blockIssue(input: BlockTicketIssuanceInput): Promise<BlockTicketIssuanceResult> {
     const n = normalizeBlockIssueInput({ ...input, nowMs: input.nowMs ?? this.deps.clock.now() });
     return this.deps.store.blockIssue(n);
+  }
+
+  /**
+   * FLAGGED 취소 무효(IR-30). 입장 기록이 없으면 아무것도 바꾸지 않고, 있으면 그 세대의 티켓을 VOIDED로 바꾼다.
+   * @throws TicketInputError orderId가 소문자 UUID가 아님, 세대가 0 이상 정수가 아님
+   */
+  async voidOrderTickets(input: VoidOrderTicketsInput): Promise<BlockTicketIssuanceResult> {
+    if (!this.deps.store.voidAfterEntry) throw new TicketInputError('취소 무효를 지원하지 않는 저장소입니다');
+    const n = normalizeVoidOrderTicketsInput({ ...input, nowMs: input.nowMs ?? this.deps.clock.now() });
+    return this.deps.store.voidAfterEntry(n);
   }
 
   /** 부정 예매 운영자 취소(BAT-415 몫 F): 입력 검사 뒤 저장소가 행 잠금 안에서 표마다 가른다. @throws TicketInputError */

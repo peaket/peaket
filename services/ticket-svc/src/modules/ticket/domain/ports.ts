@@ -14,6 +14,7 @@ import type {
   ListTicketsInput,
   ListTicketsResult,
   NormalizedBlockTicketIssuanceInput,
+  NormalizedVoidOrderTicketsInput,
   OperatorCancelInput,
   OperatorCancelOutcome,
   ReviewEligibilityTicket,
@@ -43,6 +44,12 @@ export interface TicketStore {
    */
   blockIssue(input: NormalizedBlockTicketIssuanceInput): Promise<BlockTicketIssuanceResult>;
 
+  /**
+   * FLAGGED 취소 무효(IR-30). 한 트랜잭션에서 그 주문·세대의 티켓을 잠그고, 입장 기록(IN·PASS)이 하나도 없으면
+   * 아무것도 바꾸지 않는다. 있으면 VOIDED가 아닌 티켓을 VOIDED로 바꾸고 키를 폐기한다. 주문·세대 단위로 멱등하다
+   */
+  voidAfterEntry?(input: NormalizedVoidOrderTicketsInput): Promise<BlockTicketIssuanceResult>;
+
   /** 티켓마다 행 잠금 안에서 조건을 보고 취소한다. cancellation_id·ticket_id 단위로 멱등하다. */
   cancel(input: CancelTicketsInput): Promise<readonly CancelTicketOutcome[]>;
 
@@ -60,6 +67,11 @@ export interface TicketStore {
 
   /** 입장 기록 대조(BAT-420 GAT-090 A). 읽기만, 요청 차례 */
   entryRecords(ticketIds: readonly string[]): Promise<readonly EntryRecord[]>;
+
+  /** 양도 회수(F-06-3). 승인 ID로 멱등하고 티켓 행 잠금 안에서 조건을 다시 본다. */
+  reclaimTransfer?(input: { approvalId: string; ticketId: string; expectedPayerAccountId: string; expectedHolderAccountId: string; nowMs: number }): Promise<import('./ticket.js').TransferReclaimOutcome>;
+  /** 양도 회수 승인 전 대상 확인(F-06-3) */
+  reclaimBasis?(input: { ticketId: string; nowMs: number }): Promise<import('./ticket.js').ReclaimBasis | undefined>;
 
   /** 계정의 월렛 목록. 발권 최신순, 커서 페이지. */
   list(input: ListTicketsInput): Promise<ListTicketsResult>;

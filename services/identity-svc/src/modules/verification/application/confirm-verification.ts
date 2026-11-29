@@ -11,7 +11,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock, uuidv7 } from '@peaket/platform';
 import { ACCOUNT_CLOSURE, type AccountClosure } from '../../session/index.js';
 import { BOOTH_TOKEN_TTL_MS, hashBoothToken, newBoothToken } from '../domain/booth-reverification.js';
-import { BOOTH_SIGNALS, type BoothReverificationSignals, IDENTITY_HASHERS, type IdentityHashers, PHONE_REFS, type PhoneRefs, VERIFICATION_PROVIDER, VERIFICATION_STORE, type VerificationProvider, type VerificationStore } from '../domain/ports.js';
+import { BOOTH_SIGNALS, type BoothReverificationSignals, IDENTITY_HASHERS, type IdentityHashers, MINOR_CONTRACT_SIGNER, type MinorContractTokenSigner, PHONE_REFS, type PhoneRefs, VERIFICATION_PROVIDER, VERIFICATION_STORE, type VerificationProvider, type VerificationStore } from '../domain/ports.js';
 import {
   acceptsResult,
   ageOnKst,
@@ -33,7 +33,7 @@ export interface VerificationResultView {
   next: string;
   /** 부정 예매 이용 제한이 이어진 사람의 제한 끝(openapi). 그 확인은 BUILD_ORDER BOT-030이 붙이고 그 전에는 늘 null */
   restrictedUntil: string | null;
-  /** 부스 대조(BOOTH)가 VERIFIED일 때만: ticket-svc가 부스 코드를 만들 때 쓰는 reverificationToken(5분) */
+  /** MINOR_CONTRACT 확인 POST에만 붙는 10분 확인 토큰, BOOTH 확인 POST에만 붙는 5분 부스 토큰(F-05-12) */
   resultToken?: string;
 }
 
@@ -55,7 +55,7 @@ export async function restrictedUntilFor(store: Pick<VerificationStore, 'restric
 type Checked =
   | { outcome: 'CANCELLED' | 'FAILED'; personMismatch?: true }
   | { outcome: 'UNDER_14' }
-  | { outcome: 'VERIFIED'; hmacs: { hmac: Buffer; version: number }[]; pid: { pid: Buffer; version: number } | null; phoneRef?: string; phoneRefPrev?: string; boothToken?: string };
+  | { outcome: 'VERIFIED'; hmacs: { hmac: Buffer; version: number }[]; pid: { pid: Buffer; version: number } | null; birthDate?: string; phoneRef?: string; phoneRefPrev?: string; boothToken?: string };
 
 /** 트랜잭션 안에서 새로 저장해야 하는데 아직 pid가 없다: 트랜잭션을 되돌리고 pid를 계산해(KMS는 트랜잭션 밖) 한 번 더 한다 */
 class NeedPid extends Error {}
@@ -79,6 +79,8 @@ export class ConfirmVerification {
     @Optional() @Inject(PHONE_REFS) private readonly phoneRefs?: PhoneRefs,
     /** 부스 대조 지표(BOOTH만). 없으면 세지 않는다 */
     @Optional() @Inject(BOOTH_SIGNALS) private readonly boothSignals?: BoothReverificationSignals,
+    /** MINOR_CONTRACT 확인 POST의 resultToken 서명기(F-06-3). 없으면 토큰을 붙이지 않는다 */
+    @Optional() @Inject(MINOR_CONTRACT_SIGNER) private readonly minorContractSigner?: MinorContractTokenSigner,
   ) {}
 
   async run(i: { accountId: string; verificationId: string; providerResult: Record<string, string> }): Promise<VerificationResultView> {
@@ -88,9 +90,11 @@ export class ConfirmVerification {
     if (seen.status !== 'PENDING') return this.#answer(seen);
     let done: Attempt;
     let resultToken: string | undefined;
+    let issued: { birth?: string; ci: string } | undefined;
     try {
       const checked = await this.#check(seen, i.providerResult, now);
       if (checked.outcome === 'VERIFIED') {
+        issued = { ...(checked.birthDate ? { birth: checked.birthDate } : {}), ci: checked.hmacs[0]!.hmac.toString('hex') };
         const confirmed = await this.#confirm(i.verificationId, checked, now);
         done = confirmed.attempt;
         // 이 요청이 실제로 토큰 해시를 저장한 경우에만 응답에 싣는다(동시 확정에서 진 쪽은 409, IR-09)
@@ -103,7 +107,10 @@ export class ConfirmVerification {
       // 기관·연계정보·pid 키 장애(첫 저장의 pid 계산 포함): 그 건을 PROVIDER_DOWN으로 마친다(결과 조회가 같은 값을 주고, 다시 보내도 503이다)
       done = await this.#settle(i.verificationId, 'PROVIDER_DOWN', now);
     }
-    return this.#answer(done, resultToken);
+    const view = await this.#answer(done, resultToken);
+    if (seen.purpose !== 'MINOR_CONTRACT' || !issued || done.status !== 'VERIFIED' || !this.minorContractSigner?.minorContract) return view;
+    const signed = await this.minorContractSigner.minorContract({ accountId: done.accountId, ...(issued.birth ? { birth: issued.birth } : {}), ci: issued.ci }, this.clock.now());
+    return { ...view, resultToken: signed.token };
   }
 
   /** 기관 값 확인 → 정리 중 확인 → 만 나이 → 연계정보 HMAC(모든 판)·pid. 모두 트랜잭션 밖이다 */
@@ -133,7 +140,7 @@ export class ConfirmVerification {
     const phoneRefPrev = phoneRef && outcome.phone !== undefined ? this.phoneRefs?.prevRef?.(outcome.phone) : undefined;
     // 부스 대조는 결과 확정 때 토큰을 한 번 만든다(5분). 토큰 원문은 이 응답에만 싣고 저장소에는 해시만 남긴다
     const boothToken = a.purpose === 'BOOTH' ? newBoothToken() : undefined;
-    return { outcome: 'VERIFIED', hmacs, pid: null, ...(phoneRef ? { phoneRef } : {}), ...(phoneRefPrev ? { phoneRefPrev } : {}), ...(boothToken ? { boothToken } : {}) };
+    return { outcome: 'VERIFIED', hmacs, pid: null, ...(outcome.birthDate ? { birthDate: outcome.birthDate } : {}), ...(phoneRef ? { phoneRef } : {}), ...(phoneRefPrev ? { phoneRefPrev } : {}), ...(boothToken ? { boothToken } : {}) };
   }
 
   async #confirm(verificationId: string, checked: Extract<Checked, { outcome: 'VERIFIED' }>, now: number): Promise<{ attempt: Attempt; applied: boolean }> {

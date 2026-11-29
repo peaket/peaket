@@ -18,3 +18,5 @@ export { StartBoothReverification } from './application/start-booth-reverificati
 export { VerifyBoothReverification } from './application/verify-booth-reverification.js';
 export { BOOTH_REVERIFICATIONS, type BoothReverificationStore } from './domain/ports.js';
 export { parsePidRotationArgs, PidRotation, PidRotationError } from './application/pid-rotation.js';
+
+export { HttpMinorContractOrders } from './adapters/http-minor-contract-orders.js';

@@ -1,5 +1,5 @@
-// 받는 층: 승인 업무 목록·상세·승인·반려·철회(openapi /v1/ops/approval-requests*, BAT-615 LCH-070, BAT-045 BOT-152).
-// 지급 묶음·계약 조건 변경·commander 역할 변경 승인을 ApprovalRouter가 kind로 나눈다. 계약 승인은 요청자·commander만 보고, 승인은 commander만 한다.
+// 받는 층: 승인 업무 목록·상세·요청·승인·반려·철회(openapi /v1/ops/approval-requests*, BAT-615 LCH-070, BAT-045 BOT-152, F-06-3).
+// 지급 묶음·계약 조건 변경·commander 역할 변경·정산서 조정·일반 승인 수명주기를 ApprovalRouter가 kind로 나눈다.
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import { ContractBody, ContractParams, ContractRouteSchema, CurrentPrincipal, ProblemError, type Principal, Roles } from '@peaket/platform';
 import type { FastifyRequest } from 'fastify';
@@ -18,6 +18,17 @@ const DecisionBody = z
     excludeTicketIds: z.array(z.string()).max(500).optional(),
   })
   .strict();
+const CreateBody = z
+  .object({
+    kind: z.string().min(1).max(64),
+    targetRef: z.string().min(1).max(64),
+    amount: z.number().int().min(0),
+    reasonCode: z.string().min(1).max(64),
+    reasonText: z.string().min(1).max(2_000),
+    evidenceChecked: z.string().min(1).max(200).optional(),
+    relatedOrderIds: z.array(z.string().min(1).max(64)).min(1).max(20).optional(),
+  })
+  .strict();
 const ApprovalView = z.record(z.string(), z.unknown());
 const ApprovalPage = z.object({ items: z.array(ApprovalView), nextCursor: z.string().nullable() });
 
@@ -30,20 +41,14 @@ const num = (v: string | undefined, fallback: number): number => {
   if (!Number.isSafeInteger(n) || n < 1 || n > 100) bad('limit이 맞지 않습니다');
   return n;
 };
+const ifMatchOf = (request: FastifyRequest): string | undefined => {
+  const raw = request.headers['if-match'];
+  return typeof raw === 'string' ? raw : undefined;
+};
 
 @Controller('v1/ops/approval-requests')
 export class ApprovalsController {
   constructor(private readonly router: ApprovalRouter) {}
-
-  @Post()
-  @HttpCode(422)
-  @Roles(['operator', 'commander', 'cs_agent', 'cs_lead'])
-  @ContractRouteSchema({ responses: { 200: z.object({}).passthrough(), 422: z.object({ type: z.string(), title: z.string(), status: z.number() }).passthrough() } })
-  async createGeneric(@Body() raw: unknown): Promise<never> {
-    const kind = typeof raw === 'object' && raw !== null ? String((raw as { kind?: unknown }).kind ?? '') : '';
-    if (kind === 'FRAUD_ACTION') throw bareProblem('fraud-action-requires-case-request', 422, 'FRAUD_ACTION은 사건 조치 요청 경로로만 만듭니다');
-    throw bareProblem('approval-kind-not-supported', 422, '이 경로로 만들 수 없는 승인 종류입니다');
-  }
 
   @Get()
   @Header('Cache-Control', 'no-store')
@@ -62,6 +67,22 @@ export class ApprovalsController {
     return this.router.get(params.approvalId, actorOf(me));
   }
 
+  /**
+   * 일반 승인 업무 요청(F-06-3). 받는 종류는 예외 환불·재량 면제·양도 회수·미성년 계약 취소 넷이다.
+   * 부정 예매 조치는 사건 조치 요청 경로로만 만들고, 그 밖의 종류는 이 경로에서 422로 거절한다(R-T33 ⑤).
+   */
+  @Post()
+  @HttpCode(201)
+  @Roles(['operator', 'commander', 'cs_agent', 'cs_lead'])
+  @ContractRouteSchema({ responses: { 201: ApprovalView } })
+  async create(@Body() raw: unknown, @CurrentPrincipal() me: Principal) {
+    const body = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+    if (body.kind === 'FRAUD_ACTION') throw bareProblem('fraud-action-requires-case-request', 422, 'FRAUD_ACTION은 사건 조치 요청 경로로만 만듭니다');
+    const parsed = CreateBody.safeParse(body);
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+    return this.router.create(parsed.data, actorOf(me));
+  }
+
   @Post(':approvalId/approvals')
   @HttpCode(200)
   @Roles(['commander', 'cs_lead'])
@@ -69,8 +90,9 @@ export class ApprovalsController {
   async approve(@ContractParams(ApprovalParams) params: z.output<typeof ApprovalParams>, @CurrentPrincipal() me: Principal, @Req() request: FastifyRequest, @Body() raw?: unknown) {
     const token = request.headers['x-reauth-token'];
     const parsed = DecisionBody.safeParse(raw ?? {});
-    const data = parsed.success ? parsed.data : {};
-    return this.router.approve(params.approvalId, actorOf(me), typeof token === 'string' ? token : undefined, data.reason, {
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+    const data = parsed.data;
+    return this.router.approve(params.approvalId, actorOf(me), typeof token === 'string' ? token : undefined, data.reason, ifMatchOf(request), {
       ...(data.excludeAccountIds ? { excludeAccountIds: data.excludeAccountIds } : {}),
       ...(data.excludeTicketIds ? { excludeTicketIds: data.excludeTicketIds } : {}),
     });
@@ -80,15 +102,15 @@ export class ApprovalsController {
   @HttpCode(200)
   @Roles(['commander', 'cs_lead'])
   @ContractRouteSchema({ params: ApprovalParams, body: RejectBody, responses: { 200: ApprovalView } })
-  async reject(@ContractParams(ApprovalParams) params: z.output<typeof ApprovalParams>, @ContractBody(RejectBody) body: z.output<typeof RejectBody>, @CurrentPrincipal() me: Principal) {
-    return this.router.reject(params.approvalId, actorOf(me), body.reason);
+  async reject(@ContractParams(ApprovalParams) params: z.output<typeof ApprovalParams>, @ContractBody(RejectBody) body: z.output<typeof RejectBody>, @CurrentPrincipal() me: Principal, @Req() request: FastifyRequest) {
+    return this.router.reject(params.approvalId, actorOf(me), body.reason, ifMatchOf(request));
   }
 
   @Post(':approvalId/withdrawals')
   @HttpCode(200)
-  @Roles(['operator', 'commander', 'cs_lead'])
+  @Roles(['operator', 'commander', 'cs_agent', 'cs_lead'])
   @ContractRouteSchema({ params: ApprovalParams, body: WithdrawBody, responses: { 200: ApprovalView } })
-  async withdraw(@ContractParams(ApprovalParams) params: z.output<typeof ApprovalParams>, @ContractBody(WithdrawBody) body: z.output<typeof WithdrawBody>, @CurrentPrincipal() me: Principal) {
-    return this.router.withdraw(params.approvalId, actorOf(me), body.reason);
+  async withdraw(@ContractParams(ApprovalParams) params: z.output<typeof ApprovalParams>, @ContractBody(WithdrawBody) body: z.output<typeof WithdrawBody>, @CurrentPrincipal() me: Principal, @Req() request: FastifyRequest) {
+    return this.router.withdraw(params.approvalId, actorOf(me), body.reason, ifMatchOf(request));
   }
 }

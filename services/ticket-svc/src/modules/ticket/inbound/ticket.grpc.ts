@@ -4,10 +4,10 @@
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { ticketV1Ticket } from '@peaket/contracts/proto';
-import { verifyInternalGrpcActor } from '@peaket/platform';
+import { INTERNAL_GRPC_CALLER_HEADER, verifyInternalGrpcActor } from '@peaket/platform';
 import type { TicketService } from '../application/ticket-service.js';
 import { TransferError } from '../application/transfers.js';
-import { TicketConflictError, TicketInputError, TicketIssueBlockedError } from '../domain/ticket.js';
+import { TicketConflictError, TicketInputError, TicketIssueBlockedError, TicketReclaimError } from '../domain/ticket.js';
 
 export interface TicketPackage {
   TicketService: grpc.ServiceClientConstructor;
@@ -296,10 +296,94 @@ export function ticketServiceHandlers(useCases: TicketGrpcUseCases, onError: Tic
         })
         .catch((err: unknown) => fail('ListTickets', err, undefined, cb, onError));
     },
+
+    // FLAGGED 취소 무효(F-06-3 IR-30). ops-svc만. 주문의 티켓을 무효로 하고 키를 폐기한다.
+    VoidTickets: (call: grpc.ServerUnaryCall<Req, Req>, cb: grpc.sendUnaryData<Req>) => {
+      const caller = call.metadata.get(INTERNAL_GRPC_CALLER_HEADER)[0];
+      // 이 RPC는 purchase-svc의 입금 오류 되돌림(입장 기록과 무관하게 무효)과 ops-svc의 FLAGGED 취소 무효(입장 기록이 있어야 무효)가 함께 쓴다.
+      // 부르는 쪽을 가르고, 두 호출자만 받는다(내부 토큰이 설정된 환경).
+      if (o?.internalToken && (!verifyInternalGrpcActor(call.metadata, o.internalToken, {}).ok || (caller !== 'ops-svc' && caller !== 'purchase-svc'))) {
+        cb({ code: grpc.status.PERMISSION_DENIED, details: '부를 수 없는 호출자다' });
+        return;
+      }
+      const req = call.request;
+      const orderId = text(req.order_id);
+      const issueGeneration = typeof req.issue_generation === 'number' ? req.issue_generation : Number(req.issue_generation ?? 0);
+      const nowMs = useCases.nowMs?.() ?? Date.now();
+      const ticketIds = Array.isArray(req.ticket_ids) ? (req.ticket_ids as unknown[]).filter((id): id is string => typeof id === 'string' && id.length > 0) : [];
+      const work =
+        caller === 'ops-svc'
+          ? useCases.ticket.voidOrderTickets({ orderId, ...(text(req.event_id) ? { eventId: text(req.event_id) } : {}), issueGeneration, ...(ticketIds.length > 0 ? { ticketIds } : {}), nowMs })
+          : useCases.ticket.blockIssue({ orderId, reason: 'FLAGGED_VOID', nowMs });
+      work.then((r) => cb(null, { voided: r.voided, already_entered: r.alreadyEntered })).catch((err: unknown) => fail('VoidTickets', err, orderId, cb, onError));
+    },
+
+    // 양도 회수 승인 전 대상 확인(F-06-3 IR-01·IR-08). 부르는 쪽은 ops-svc뿐이다.
+    GetReclaimBasis: (call: grpc.ServerUnaryCall<Req, Req>, cb: grpc.sendUnaryData<Req>) => {
+      if (o?.internalToken && !verifyInternalGrpcActor(call.metadata, o.internalToken, { caller: 'ops-svc' }).ok) {
+        cb({ code: grpc.status.PERMISSION_DENIED, details: '부를 수 없는 호출자다' });
+        return;
+      }
+      useCases.ticket
+        .reclaimBasis(text(call.request.ticket_id))
+        .then((b) => {
+          if (!b) {
+            cb({ code: grpc.status.NOT_FOUND, details: '티켓을 찾지 못했습니다' });
+            return;
+          }
+          cb(null, {
+            ticket_id: b.ticketId,
+            payer_account_id: b.payerAccountId,
+            holder_account_id: b.holderAccountId,
+            ...(b.entryStartsAtMs !== undefined ? { entry_starts_at: timestampOf(b.entryStartsAtMs) } : {}),
+            entry_recorded: b.entryRecorded,
+            status: b.status,
+          });
+        })
+        .catch((err: unknown) => fail('GetReclaimBasis', err, undefined, cb, onError));
+    },
+
+    // 양도 회수(F-06-3). 부르는 쪽은 ops-svc뿐이다. 티켓 행 잠금 안에서 조건을 다시 보고, 승인 ID로 멱등하다.
+    ReclaimTransfer: (call: grpc.ServerUnaryCall<Req, Req>, cb: grpc.sendUnaryData<Req>) => {
+      if (o?.internalToken && !verifyInternalGrpcActor(call.metadata, o.internalToken, { caller: 'ops-svc' }).ok) {
+        cb({ code: grpc.status.PERMISSION_DENIED, details: '부를 수 없는 호출자다' });
+        return;
+      }
+      const req = call.request;
+      useCases.ticket
+        .reclaimTransfer({
+          approvalId: text(req.approval_id),
+          ticketId: text(req.ticket_id),
+          expectedPayerAccountId: text(req.expected_payer_account_id),
+          expectedHolderAccountId: text(req.expected_holder_account_id),
+          deadlineMs: typeof req.deadline_ms === 'number' ? req.deadline_ms : Number.NaN,
+        })
+        .then((r) => {
+          cb(null, {
+            result: r.result,
+            ticket_id: r.ticketId,
+            ...(r.previousHolderAccountId ? { previous_holder_account_id: r.previousHolderAccountId } : {}),
+          });
+        })
+        .catch((err: unknown) => fail('ReclaimTransfer', err, undefined, cb, onError));
+    },
   };
 }
 
 function fail(method: string, err: unknown, orderId: string | undefined, cb: grpc.sendUnaryData<Req>, onError: TicketGrpcErrorLog): void {
+  if (err instanceof TicketReclaimError) {
+    const code =
+      err.code === 'ALREADY_EXISTS'
+        ? grpc.status.ALREADY_EXISTS
+        : err.code === 'FAILED_PRECONDITION'
+          ? grpc.status.FAILED_PRECONDITION
+          : err.code === 'INVALID_ARGUMENT'
+            ? grpc.status.INVALID_ARGUMENT
+            : grpc.status.NOT_FOUND;
+    onError(method, err, orderId);
+    cb({ code, details: err.message });
+    return;
+  }
   const invalid = err instanceof TicketInputError || (err instanceof TransferError && err.code === 'INVALID_INPUT');
   const code = invalid
     ? grpc.status.INVALID_ARGUMENT

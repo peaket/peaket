@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-ops.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 b9a64d62810ec235ae13d6491b9352a7e8af232283b176ec84713e7fd0502124
+# openapi info.version 1.0.0-draft · 계약 sha256 0c517bc74d20423fdc94f13642bf4e7ea67b2ec83d460ee859be517e5f29e36e
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -1129,11 +1129,27 @@ spec:
           method: OPTIONS
         - path:
             type: RegularExpression
+            value: /v1/ops/cases/[^/]+/cancellation-decision
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/cases/[^/]+/cancellation-decision
+          method: OPTIONS
+        - path:
+            type: RegularExpression
             value: /v1/ops/cases/[^/]+/replies
           method: POST
         - path:
             type: RegularExpression
             value: /v1/ops/cases/[^/]+/replies
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/cases/[^/]+/system-refund
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/cases/[^/]+/system-refund
           method: OPTIONS
         - path:
             type: RegularExpression
@@ -1147,22 +1163,6 @@ spec:
             type: Exact
             value: /v1/ops/command-dry-runs
           method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/command-dry-runs
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/commands
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/commands
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/commands
-          method: OPTIONS
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -1202,6 +1202,22 @@ spec:
   rules:
     - matches:
         - path:
+            type: Exact
+            value: /v1/ops/command-dry-runs
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/commands
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/commands
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/ops/commands
+          method: OPTIONS
+        - path:
             type: RegularExpression
             value: /v1/ops/commands/[^/]+
           method: GET
@@ -1441,22 +1457,6 @@ spec:
             type: RegularExpression
             value: /v1/ops/compliance/notices/[^/]+/takedown
           method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/compliance/notices/[^/]+/withdrawal
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/compliance/notices/[^/]+/withdrawal
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/decisions
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/decisions
-          method: POST
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -1480,6 +1480,22 @@ spec:
           port: 8080
     - matches:
         - path:
+            type: RegularExpression
+            value: /v1/ops/compliance/notices/[^/]+/withdrawal
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/compliance/notices/[^/]+/withdrawal
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/decisions
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/decisions
+          method: POST
+        - path:
             type: Exact
             value: /v1/ops/decisions
           method: OPTIONS
@@ -1718,22 +1734,6 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/ops/fraud-cases/[^/]+/appeal-requests
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fraud-cases/[^/]+/appeal-requests
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fraud-cases/[^/]+/clearance
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fraud-cases/[^/]+/clearance
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fraud-cases/[^/]+/evidence-bundles
           method: POST
       filters:
         - type: RequestHeaderModifier
@@ -1775,6 +1775,22 @@ spec:
     - matches:
         - path:
             type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+/appeal-requests
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+/clearance
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+/clearance
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+/evidence-bundles
+          method: POST
+        - path:
+            type: RegularExpression
             value: /v1/ops/fraud-cases/[^/]+/evidence-bundles
           method: OPTIONS
         - path:
@@ -2013,22 +2029,6 @@ spec:
             type: Exact
             value: /v1/ops/scanner-devices
           method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/scanner-devices
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/scanner-devices/[^/]+/enrollment-code
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/scanner-devices/[^/]+/enrollment-code
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/scanner-devices/[^/]+/revocation
-          method: POST
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -2051,6 +2051,22 @@ spec:
           namespace: core
           port: 8080
     - matches:
+        - path:
+            type: Exact
+            value: /v1/ops/scanner-devices
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/scanner-devices/[^/]+/enrollment-code
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/scanner-devices/[^/]+/enrollment-code
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/scanner-devices/[^/]+/revocation
+          method: POST
         - path:
             type: RegularExpression
             value: /v1/ops/scanner-devices/[^/]+/revocation

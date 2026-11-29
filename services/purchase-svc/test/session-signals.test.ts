@@ -42,7 +42,7 @@ describe('PromSeatSignals.sessionEnded(purchase_sessions_ended_total)', () => {
     s.sessionEnded?.('IDLE');
     expect(await samplesOf(metrics.registry, NAME)).toEqual({ 'reason=LEFT': 2, 'reason=IDLE': 1 });
     const text = await metrics.registry.metrics();
-    expect(text).toContain(`# TYPE ${NAME} counter`);
+    expect(text).toContain(`# TYPE ${NAME.replace(/_total$/, '')} counter`);
   });
 
   test('QT11_NFR015_ 네 가지 까닭(COMPLETED·LEFT·IDLE·MAX_STAY)이 각각 자기 이름표 값으로 센다', async () => {

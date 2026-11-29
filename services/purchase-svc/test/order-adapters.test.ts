@@ -172,7 +172,7 @@ describe('PromOrderSignals.identityFallback(purchase_identity_recheck_fallback_t
     expect(lines).toContain(`${NAME}{reason="internal"} 0`);
     expect(lines).toHaveLength(5);
     const text = await metrics.registry.metrics();
-    expect(text).toContain(`# TYPE ${NAME} counter`);
+    expect(text).toContain(`# TYPE ${NAME.replace(/_total$/, '')} counter`);
   });
 
   test('PT35_모르는 까닭이 와도 이름표 값이 늘지 않는다(internal로 센다). 붙이기 전에도 던지지 않는다', async () => {
@@ -202,7 +202,7 @@ describe('PromOrderSignals의 결제 결과 long polling 지표(PRF-166, 리뷰 
     expect(await sampleLines(metrics.registry, 'purchase_payment_status_poll_failures_total')).toEqual(['purchase_payment_status_poll_failures_total 2']);
     const text = await metrics.registry.metrics();
     expect(text).toContain('# TYPE purchase_payment_status_waiters gauge');
-    expect(text).toContain('# TYPE purchase_payment_status_poll_failures_total counter');
+    expect(text).toContain('# TYPE purchase_payment_status_poll_failures counter');
   });
 });
 
@@ -217,7 +217,7 @@ describe('M3 PromOrderSignals.payingMarkFailed(purchase_order_paying_mark_failed
     prom.payingMarkFailed();
     prom.payingMarkFailed();
     expect(await sampleLines(metrics.registry, NAME)).toEqual([`${NAME} 2`]);
-    expect(await metrics.registry.metrics()).toContain(`# TYPE ${NAME} counter`);
+    expect(await metrics.registry.metrics()).toContain(`# TYPE ${NAME.replace(/_total$/, '')} counter`);
   });
 });
 

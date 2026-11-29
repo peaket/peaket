@@ -14,6 +14,7 @@ import {
   type IssueTicketsResult,
   type ListTicketsInput,
   type ListTicketsResult,
+  type NormalizedVoidOrderTicketsInput,
   type OperatorCancelInput,
   type OperatorCancelOutcome,
   operatorCancelResultOf,
@@ -25,6 +26,8 @@ import {
   TicketConflictError,
   TicketInputError,
   TicketIssueBlockedError,
+  TicketReclaimError,
+  type TransferReclaimOutcome,
   walletCursorOf,
   walletTicketOf,
 } from '../domain/ticket.js';
@@ -79,6 +82,8 @@ export class MemoryTicketStore implements TicketStore {
   withdrawOpenOffer?: (ticketId: string, reason: 'EVENT_CANCELLED' | 'FRAUD_LOCK', nowMs: number) => string | undefined;
 
   async issue(input: IssueStoreInput, candidates: readonly TicketRecord[]): Promise<IssueTicketsResult> {
+    // 메모리 저장소만: 새 발권은 앞선 시험의 회수 멱등 기록을 버린다(운영 DB 저장소는 표·승인 단위로 남긴다).
+    this.reclaims.clear();
     // 발권 막기와 같은 주문 잠금(운영은 ticket_issue_guard 행). 막힌 주문이면 FAILED_PRECONDITION과 같은 오류다
     const held = this.guards.get(input.orderId);
     if (held?.blockedAtMs !== undefined) throw new TicketIssueBlockedError();
@@ -160,6 +165,26 @@ export class MemoryTicketStore implements TicketStore {
       voided += 1;
     }
     const alreadyEntered = [...this.tickets.values()].filter((t) => t.orderId === input.orderId && this.entries.has(t.ticketId)).length;
+    return { voided, alreadyEntered };
+  }
+
+  /**
+   * FLAGGED 취소 무효(IR-30). 입장 기록(IN·PASS)이 하나도 없으면 아무것도 바꾸지 않고,
+   * 있으면 그 주문·세대의 VOIDED가 아닌 티켓을 VOIDED로 바꾸고 키를 폐기한다. 세대 0은 모든 세대다
+   */
+  async voidAfterEntry(input: NormalizedVoidOrderTicketsInput): Promise<BlockTicketIssuanceResult> {
+    const targeted = new Set(input.ticketIds ?? []);
+    const tickets = [...this.tickets.values()]
+      .filter((t) => t.orderId === input.orderId && (input.eventId === undefined || t.eventId === input.eventId) && (input.issueGeneration === 0 || t.issueGeneration <= input.issueGeneration) && (targeted.size === 0 || targeted.has(t.ticketId)))
+      .sort((a, b) => a.ticketId.localeCompare(b.ticketId));
+    const alreadyEntered = tickets.filter((t) => this.entries.has(t.ticketId)).length;
+    if (alreadyEntered === 0) return { voided: 0, alreadyEntered: 0 };
+    let voided = 0;
+    for (const t of tickets) {
+      if (t.status === 'VOIDED' || (t.status === 'REFUNDED' && !targeted.has(t.ticketId))) continue;
+      this.#put({ ...t, status: 'VOIDED', keyRevokedAtMs: input.nowMs, version: t.version + 1 });
+      voided += 1;
+    }
     return { voided, alreadyEntered };
   }
 
@@ -249,6 +274,44 @@ export class MemoryTicketStore implements TicketStore {
   /** 시험 씨앗: 그 표에 들어감(IN)·통과(PASS) 스캔 기록이 있는 것으로 둔다(운영자 취소의 SKIPPED_ENTRY_RECORDED) */
   recordEntry(ticketId: string): void {
     this.entries.add(ticketId);
+  }
+
+  async reclaimBasis(input: { ticketId: string; nowMs: number }) {
+    const t = this.tickets.get(input.ticketId);
+    if (!t) return undefined;
+    const entered = this.entries.has(input.ticketId) || (this.scans.get(input.ticketId) ?? []).some((s) => s.direction === 'IN' && s.result === 'PASS');
+    return { ticketId: t.ticketId, payerAccountId: t.payerAccountId, holderAccountId: t.accountId, ...(t.eventStartsAtMs !== undefined ? { entryStartsAtMs: t.eventStartsAtMs } : {}), entryRecorded: entered, status: t.status };
+  }
+
+  /** 양도 회수(F-06-3). 승인 ID로 멱등하고, 표의 보유자·입장·결제자를 다시 본다. */
+  readonly reclaims = new Map<string, { ticketId: string; payer: string; holder: string; outcome: TransferReclaimOutcome }>();
+  async reclaimTransfer(input: { approvalId: string; ticketId: string; expectedPayerAccountId: string; expectedHolderAccountId: string; nowMs: number }): Promise<TransferReclaimOutcome> {
+    const ticket = this.tickets.get(input.ticketId);
+    if (!ticket) throw new TicketReclaimError('NOT_FOUND', '티켓을 찾지 못했습니다');
+    const prior = this.reclaims.get(input.approvalId);
+    if (prior) {
+      if (prior.ticketId !== input.ticketId) throw new TicketReclaimError('ALREADY_EXISTS', '같은 승인 ID에 다른 티켓이 왔습니다');
+      if (prior.payer !== input.expectedPayerAccountId || prior.holder !== input.expectedHolderAccountId) throw new TicketReclaimError('FAILED_PRECONDITION', '같은 승인에 다른 기대 값이 왔습니다');
+      return prior.outcome;
+    }
+    if (ticket.payerAccountId !== input.expectedPayerAccountId) throw new TicketReclaimError('INVALID_ARGUMENT', '기대 결제자가 표의 결제자와 다릅니다');
+    const entered = this.entries.has(input.ticketId) || (this.scans.get(input.ticketId) ?? []).some((s) => s.direction === 'IN' && s.result === 'PASS');
+    let outcome: TransferReclaimOutcome;
+    if (entered) {
+      outcome = { result: 'SKIPPED_ENTRY_RECORDED', ticketId: ticket.ticketId };
+    } else if (ticket.eventStartsAtMs !== undefined && input.nowMs >= ticket.eventStartsAtMs) {
+      outcome = { result: 'SKIPPED_ENTRY_STARTED', ticketId: ticket.ticketId };
+    } else if (ticket.accountId === ticket.payerAccountId) {
+      outcome = { result: 'SKIPPED_NOT_TRANSFERRED', ticketId: ticket.ticketId };
+    } else if (ticket.accountId !== input.expectedHolderAccountId) {
+      outcome = { result: 'SKIPPED_HOLDER_CHANGED', ticketId: ticket.ticketId };
+    } else {
+      const previousHolderAccountId = ticket.accountId;
+      this.tickets.set(ticket.ticketId, { ...ticket, accountId: ticket.payerAccountId, status: 'ACTIVE', transferPending: false, keyRevokedAtMs: input.nowMs, version: ticket.version + 1 });
+      outcome = { result: 'RECLAIMED', ticketId: ticket.ticketId, previousHolderAccountId };
+    }
+    this.reclaims.set(input.approvalId, { ticketId: input.ticketId, payer: input.expectedPayerAccountId, holder: input.expectedHolderAccountId, outcome });
+    return outcome;
   }
 
   async listReviewEligibility(eventId: string): Promise<readonly ReviewEligibilityTicket[]> {

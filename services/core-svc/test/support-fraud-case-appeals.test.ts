@@ -29,12 +29,12 @@ describe('core support ops 연결', () => {
     const missing = new HttpFraudCaseAppeals(clientOf(404, { type: 'about:blank', status: 404, title: '없는 사건' }) as never);
     const m = (await missing.submit(input).catch((e: unknown) => e)) as ProblemError;
     expect(m).toBeInstanceOf(ProblemError);
-    expect(m).toMatchObject({ status: 404, slug: 'not-found' });
+    expect(m).toMatchObject({ status: 404, slug: 'fraud-case-not-found' });
   });
 
   test('IR-10 닫힌 대역은 평범한 객체가 아니라 503 ProblemError를 던진다', async () => {
     const e = (await new UnavailableFraudCaseAppeals().submit(input).catch((x: unknown) => x)) as ProblemError;
     expect(e).toBeInstanceOf(ProblemError);
-    expect(e).toMatchObject({ status: 503, slug: 'dependency-unavailable' });
+    expect(e).toMatchObject({ status: 503, slug: 'investigation-link-unavailable' });
   });
 });

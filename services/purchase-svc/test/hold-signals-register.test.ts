@@ -9,7 +9,8 @@ describe('M1 HOT-070 지표 등록', () => {
     const r = new PlatformMetrics('t').registry;
     new PromSeatSignals().register(r);
     const text = await r.metrics();
-    for (const name of ['seat_hold_released_total', 'seat_hold_extended_total', 'seat_hold_freeze_total', 'seat_hold_freeze_batch_seconds', 'seat_payment_pause_read_total', 'seat_frozen_holds']) expect(text).toContain(name);
+    // OpenMetrics(Type/Help)는 카운터 계열 이름에서 _total을 뺀 이름을 쓴다. 값이 아직 없으면 표본 줄도 없다.
+    for (const name of ['seat_hold_released', 'seat_hold_extended', 'seat_hold_freeze', 'seat_hold_freeze_batch_seconds', 'seat_payment_pause_read', 'seat_frozen_holds']) expect(text).toContain(name);
   });
   test('주문 뒤 표시 실패 지표가 등록된다', async () => {
     const r = new PlatformMetrics('t').registry;

@@ -21,6 +21,17 @@ export interface CancellationOrders {
   findByTicket(ticketId: string): Promise<CancellationOrderView | undefined>;
   /** 같은 취소 ID의 기존 기록. 견적·티켓 취소 전에 재요청을 알아본다 */
   findCancellation(cancellationId: string): Promise<CancellationRecord | undefined>;
+  /** 주문 ID의 항목들(F-06-3 승인 환불). 운영 어댑터가 구현한다 */
+  byOrder?(orderId: string): Promise<CancellationOrderView[] | undefined>;
+  /** 주문의 이전 취소 기록(중복 환급 방지, IR-10) */
+  cancellationsOf?(orderId: string): Promise<CancellationRecord[]>;
+  /** 승인 ID로 남긴 모든 취소 행(다중 티켓·다시 오기, IR-21). 없으면 빈 배열 */
+  approvalRefundOf?(approvalId: string): Promise<CancellationRecord[]>;
+}
+
+/** 입장 기록 확인(F-06-3 미성년 계약 취소). 없으면 확인하지 않는다 */
+export interface ApprovalEntryRecords {
+  hasEntry(ticketId: string): Promise<boolean>;
 }
 
 /** ticket-svc TicketService.CancelTickets(티켓 행 잠금 안에서 결제자·보유자·양도·공연 시작을 본다) */
@@ -100,6 +111,8 @@ export interface CancellationWrites {
     readonly deductionAmount: number;
     readonly refundAmount: number;
     readonly status: CancellationStatus;
+    /** 승인 업무 종류(F-06-3). 승인 환불이 아니면 없다 */
+    readonly kind?: string;
     readonly nowMs: number;
     /** 입장 기록 마감 뒤 환급할 시각(REQUESTED만) */
     readonly refundDueAtMs?: number;
@@ -111,13 +124,15 @@ export interface CancellationWrites {
     readonly fraudCaseId?: string;
     readonly approvalId?: string;
   }): Promise<CancellationWriteOutcome>;
+  /** 기존 취소 행에 승인 ID를 단다(FLAGGED REFUND를 이미 있는 취소에 잇는다, IR-11). 없으면 하지 않는다 */
+  markApproval?(q: { readonly cancellationId: string; readonly approvalId: string }): Promise<void>;
   /** 입장 기록 마감 뒤 환급할 REQUESTED와 재시도할 REFUND_PENDING(환급 시각이 지난 것) */
   dueRefunds(nowMs: number, limit: number): Promise<readonly DueRefund[]>;
   /**
    * 환급 상태 바꾸기(REFUNDED·VOIDED). 없으면 조용히 넘어간다. REFUNDED는 REFUND_PENDING 행만 바꾼다(그사이 CS가 무효로 끝낸 취소를 덮지 않는다,
    * BAT-420 GAT-090 A3). 바꾼 행이 없으면 false를 돌려줄 수 있다(대역은 돌려주지 않아도 된다)
    */
-  updateStatus(q: { readonly cancellationId: string; readonly status: CancellationStatus; readonly nowMs: number }): Promise<boolean | void>;
+  updateStatus(q: { readonly cancellationId: string; readonly status: CancellationStatus; readonly nowMs: number; /** REFUND_PENDING으로 옮길 때 환급 예정 시각(FLAGGED REFUND, IR-11) */ readonly refundDueAtMs?: number }): Promise<boolean | void>;
   /** 결제사 결과 모름·일시 실패: REFUND_PENDING 행에만 다음 재시도 시각을 적는다(BAT-420 A3). 바꾼 행이 없으면 false를 돌려줄 수 있다 */
   scheduleRefundRetry(q: { readonly cancellationId: string; readonly attempts: number; readonly nextRetryAtMs: number; readonly lastError: string; readonly nowMs: number }): Promise<boolean | void>;
   /** 재시도 소진·업무 거절: REFUND_PENDING 행에만 CS 처리함 대상 표시(refund_failed_at)를 남긴다(BAT-420 A3). 바꾼 행이 없으면 false를 돌려줄 수 있다 */
@@ -144,7 +159,7 @@ export interface EventCancellationLookup {
 
 /** 취소 견적·Saga가 읽는 회차 판매 설정(좌석맵 판의 saleEndsAt·entryOpensAt) */
 export interface CancellationConfigs {
-  config(eventId: string): Promise<{ readonly saleEndsAtMs: number; readonly entryOpensAtMs?: number } | undefined>;
+  config(eventId: string): Promise<{ readonly saleEndsAtMs: number; readonly entryOpensAtMs?: number; readonly eventStartsAtMs?: number } | undefined>;
 }
 
 /** 취소표 되돌리기(purchase DB seat_sale RETURNED·한도 감소. Redis 비트맵·델타는 후속) */
@@ -232,7 +247,7 @@ export interface RefundAccountWrites {
     readonly onlyIfAttempt?: number;
   }): Promise<void>;
   /** 결제사가 환급했다: REFUND_PENDING 행을 REFUNDED로 바꾼다(주문 전이는 CancellationWrites.updateStatus와 같은 규칙). answer는 같은 문장에서 쓴다 */
-  updateStatus(q: { readonly cancellationId: string; readonly status: CancellationStatus; readonly nowMs: number; readonly answer?: RefundAccountAnswerWrite }): Promise<boolean | void>;
+  updateStatus(q: { readonly cancellationId: string; readonly status: CancellationStatus; readonly nowMs: number; readonly answer?: RefundAccountAnswerWrite; readonly refundDueAtMs?: number }): Promise<boolean | void>;
   /** 결제사 업무 거절: 계좌 대기 표시를 지운 뒤 CS '환급 실패' 대상 표시(refund_failed_at)를 한 문장으로 남긴다(answer 포함) */
   markFailed(q: { readonly cancellationId: string; readonly attempts: number; readonly lastError: string; readonly nowMs: number; readonly answer?: RefundAccountAnswerWrite }): Promise<boolean | void>;
   /**

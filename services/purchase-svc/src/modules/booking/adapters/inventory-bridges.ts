@@ -61,6 +61,7 @@ export class SeatMapSaleConfigs implements SaleConfigs {
     if (!c) return undefined;
     return {
       saleEndsAtMs: c.saleEndsAtMs,
+      ...(c.eventStartsAtMs !== undefined ? { eventStartsAtMs: c.eventStartsAtMs } : {}),
       tierPrices: c.tierPrices ?? NO_PRICES,
       ...(c.tierNames !== undefined ? { tierNames: c.tierNames } : {}),
       ...(c.orderName !== undefined ? { orderName: c.orderName } : {}),

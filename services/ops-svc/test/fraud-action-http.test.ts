@@ -1048,9 +1048,10 @@ describe('F-04-13 표 취소·환급·마감', () => {
     const fraud = await send('POST', '/v1/ops/approval-requests', who, { idem: randomUUID(), body: { kind: 'FRAUD_ACTION', targetRef: randomUUID(), reasonText: 'x' } });
     expect(fraud.statusCode).toBe(422);
     expect(typeOf(fraud)).toBe('fraud-action-requires-case-request');
-    const other = await send('POST', '/v1/ops/approval-requests', who, { idem: randomUUID(), body: { kind: 'SYSTEM_FAULT_REFUND', targetRef: randomUUID(), reasonText: 'x' } });
+    // F-06-3이 이 경로로 예외 환불 등 네 종류를 열었다. 아직 이 경로로 만들 수 없는 종류로 확인한다.
+    const other = await send('POST', '/v1/ops/approval-requests', who, { idem: randomUUID(), body: { kind: 'PAYOUT_BATCH', targetRef: randomUUID(), amount: 0, reasonCode: 'X', reasonText: 'x' } });
     expect(other.statusCode).toBe(422);
-    expect(typeOf(other)).toBe('approval-kind-not-supported');
+    expect(typeOf(other)).toContain('approval-kind-not-allowed');
   });
 
   test('R-T33 ⑥ 요청자 본인·가명정보 취급자 commander의 승인은 403이다', async () => {

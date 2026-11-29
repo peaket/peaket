@@ -53,14 +53,14 @@ export class SupportAppeals {
     let record: AppealRecord = newAppeal({ accountId: actor.accountId, kind: body.kind, targetId: body.targetId, body: normalized, nowMs });
 
     if (body.kind === 'FRAUD_CASE') {
-      if (!this.d.fraudCases) throw problem('dependency-unavailable', 503, '조사 사건 연결을 쓸 수 없습니다');
+      if (!this.d.fraudCases) throw problem('investigation-link-unavailable', 503, '조사 사건 연결을 쓸 수 없습니다');
       let result: 'SUBMITTED' | 'OBJECTION_SUBMITTED' | 'EXPIRED' | 'INVALID';
       try {
         result = (await this.d.fraudCases.submit({ caseId: body.targetId, appealId: record.id, accountId: actor.accountId, party, submittedAt: new Date(nowMs).toISOString() })).result;
       } catch (e) {
         const p = e as { type?: string; status?: number };
         if (p && typeof p.status === 'number') throw e;
-        throw problem('dependency-unavailable', 503, '조사 사건 연결을 쓸 수 없습니다');
+        throw problem('investigation-link-unavailable', 503, '조사 사건 연결을 쓸 수 없습니다');
       }
       if (result === 'INVALID' || result === 'EXPIRED') record = { ...record, status: 'INVALID', decidedAtMs: nowMs };
     } else if (this.d.targets) {

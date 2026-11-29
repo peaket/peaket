@@ -402,8 +402,10 @@ describe('PromTicketIssueSignals(설계 9)', () => {
       ['ticket_issue_delayed_total', 'counter'],
       ['ticket_issue_overdue_total', 'counter'],
     ] as const) {
-      expect(text, name).toContain(`# TYPE ${name} ${type}`);
-      expect(text, name).toContain(`# HELP ${name} `);
+      // OpenMetrics(Type/Help)는 카운터 계열 이름에서 _total을 뺀 이름을 쓴다(표본 줄만 _total이다).
+      const family = name.replace(/_total$/, '');
+      expect(text, name).toContain(`# TYPE ${family} ${type}`);
+      expect(text, name).toContain(`# HELP ${family} `);
     }
     expect((await sampleLines(metrics.registry, 'ticket_issue_jobs')).sort()).toEqual(['ticket_issue_jobs{state="pending"} 0', 'ticket_issue_jobs{state="stopped"} 0']);
     expect((await sampleLines(metrics.registry, 'ticket_issue_attempts_total')).sort()).toEqual(
@@ -555,7 +557,7 @@ describe('재발권 세대와 티켓 무효(P-T36 ④)', () => {
     try {
       await c.voidTickets({ orderId: ORDER_ID, eventId: EVENT, issueGeneration: 3, deadlineMs: 1_000 });
       await c.issue(command({ issueGeneration: 5 }));
-      expect(srv.requests[0]).toEqual({ order_id: ORDER_ID, event_id: EVENT, issue_generation: 3 });
+      expect(srv.requests[0]).toEqual({ order_id: ORDER_ID, event_id: EVENT, issue_generation: 3, ticket_ids: [] });
       expect(srv.requests[1]).toMatchObject({ order_id: ORDER_ID, issue_generation: 5 });
     } finally {
       srv.close();

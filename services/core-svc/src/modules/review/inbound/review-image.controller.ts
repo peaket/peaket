@@ -26,7 +26,7 @@ export class ReviewImageController {
     requireXRequestedWith(request);
     const form = await readUploadForm(request);
     const file = form.files.find((f) => f.field === 'file');
-    if (!file) throw new ProblemError({ type: 'review-image-invalid', status: 400, title: '사진 파일이 없습니다' });
+    if (!file) throw new ProblemError({ type: 'review-image-missing', status: 400, title: '사진 파일이 없습니다' });
     return this.images.upload({ accountId: me.accountId, file });
   }
 }

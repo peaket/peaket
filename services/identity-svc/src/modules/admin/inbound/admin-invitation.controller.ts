@@ -111,9 +111,9 @@ const problem = (e: unknown): never => {
   if (e instanceof InvitationAcceptanceError) {
     switch (e.code) {
       case 'INVITATION_INVALID':
-        throw new ProblemError({ type: 'invitation-invalid', status: 410, title: '초대가 만료되었거나 쓸 수 없습니다' });
+        throw new ProblemError({ type: 'invitation-invalid', status: 410, title: '초대가 만료되었습니다' });
       case 'STEP_INVALID':
-        throw new ProblemError({ type: 'invitation-step-invalid', status: 410, title: '처음부터 다시 해 주세요' });
+        throw new ProblemError({ type: 'invitation-step-invalid', status: 410, title: '처음부터 다시 진행해 주세요' });
       case 'STEP_OUT_OF_ORDER':
         throw new ProblemError({ type: 'invitation-step-out-of-order', status: 409, title: '앞 단계를 먼저 마쳐 주세요' });
       case 'PASSWORD_REJECTED':
@@ -126,17 +126,17 @@ const problem = (e: unknown): never => {
       case 'CODE_INVALID':
         throw new ProblemError({ type: 'reauth-code-invalid', status: 422, title: '인증 앱 코드가 맞지 않습니다', extensions: { remainingAttempts: e.detail.remainingAttempts ?? 0 } });
       case 'PASSKEY_REQUIRED':
-        throw new ProblemError({ type: 'passkey-not-registered', status: 409, title: '패스키를 먼저 등록해 주세요' });
+        throw new ProblemError({ type: 'passkey-not-registered', status: 409, title: '등록한 패스키가 없습니다' });
       case 'PASSKEY_LIMIT':
-        throw new ProblemError({ type: 'passkey-limit', status: 409, title: '패스키를 더 등록할 수 없습니다' });
+        throw new ProblemError({ type: 'passkey-limit', status: 409, title: '패스키는 10개까지 등록할 수 있습니다' });
       case 'PASSKEY_EXISTS':
         throw new ProblemError({ type: 'passkey-exists', status: 409, title: '이미 등록한 패스키입니다' });
       case 'PASSKEY_NAME_INVALID':
         throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
       case 'ATTESTATION_INVALID':
-        throw new ProblemError({ type: 'passkey-attestation-invalid', status: 422, title: '패스키 등록을 확인하지 못했습니다' });
+        throw new ProblemError({ type: 'passkey-attestation-invalid', status: 422, title: '패스키를 등록하지 못했습니다' });
       case 'REGISTRATION_INVALID':
-        throw new ProblemError({ type: 'passkey-registration-invalid', status: 410, title: '패스키 등록을 처음부터 다시 해 주세요' });
+        throw new ProblemError({ type: 'passkey-registration-invalid', status: 410, title: '처음부터 다시 등록해 주세요' });
       case 'UNAVAILABLE':
         throw new ProblemError({ type: 'admin-login-unavailable', status: 503, title: '잠시 뒤 다시 시도해 주세요', retryAfterSeconds: 5 });
     }

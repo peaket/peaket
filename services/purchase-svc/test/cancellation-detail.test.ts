@@ -64,7 +64,8 @@ const fake = (c: DetailRecord | undefined, o: CancellationOrderView | undefined)
 });
 
 describe('SCR060 취소 상세', () => {
-  test('SCR060_상세 결제자 본인에게 환급액·공제·상태·계좌 대기를 준다', async () => {
+  // 첫 실행의 동적 import는 Windows에서 5초를 넘길 수 있다(다른 시험은 이미 읽은 모듈을 쓴다).
+  test('SCR060_상세 결제자 본인에게 환급액·공제·상태·계좌 대기를 준다', { timeout: 30_000 }, async () => {
     const Get = await load();
     const c = record({ deductionBp: 9000, deductionAmount: 59_400, reason: 'USER', createdAt: new Date(NOW - 3_600_000) });
     const svc = new Get({ orders: fake(c, order(c)) });

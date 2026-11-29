@@ -135,7 +135,8 @@ function ports(options: { username?: string; password?: string; clonePassword?: 
   const database = new FakeDatabase();
   const pgbouncer = new FakePgBouncer();
   const metrics: { name: string; labels?: Record<string, string> }[] = [];
-  database.verifiers.set(username, scramSha256Verifier(password, Buffer.alloc(16, 1)));
+  // 빈 비밀번호는 '모양이 틀린 비밀' 시험의 입력이다. 대역의 기존 검증기는 만들 수 있어야 하므로 채워 둔다.
+  database.verifiers.set(username, scramSha256Verifier(password || 'unused', Buffer.alloc(16, 1)));
   database.verifiers.set(`${username}_clone`, scramSha256Verifier(clonePassword, Buffer.alloc(16, 2)));
   pgbouncer.users.set(username, database.verifiers.get(username)!);
   pgbouncer.users.set(`${username}_clone`, database.verifiers.get(`${username}_clone`)!);

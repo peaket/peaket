@@ -10,9 +10,9 @@ const BoothRequestResult = z.object({ boothRequestId: z.string(), boothCode: z.s
 
 function problem(e: unknown): never {
   if (e instanceof BoothNotFound) throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
-  if (e instanceof BoothBeforeEntry) throw new ProblemError({ type: 'booth-before-entry', status: 409, title: '입장 시작 전에는 온라인으로 다시 받으세요' });
-  if (e instanceof BoothMismatch) throw new ProblemError({ type: 'booth-mismatch', status: 409, title: '본인확인 결과가 이 티켓의 계정과 다릅니다' });
-  if (e instanceof BoothLimit) throw new ProblemError({ type: 'too-many-requests', status: 429, title: '오늘은 부스 재발급을 더 요청할 수 없습니다', retryAfterSeconds: 86_400 });
+  if (e instanceof BoothBeforeEntry) throw new ProblemError({ type: 'booth-before-entry', status: 409, title: '입장 시작 전에는 온라인으로 다시 받아야 합니다' });
+  if (e instanceof BoothMismatch) throw new ProblemError({ type: 'booth-mismatch', status: 409, title: '티켓 보유자와 다른 분입니다' });
+  if (e instanceof BoothLimit) throw new ProblemError({ type: 'too-many-requests', status: 429, title: '24시간 안에 이미 다시 받았습니다', retryAfterSeconds: 86_400 });
   throw e;
 }
 

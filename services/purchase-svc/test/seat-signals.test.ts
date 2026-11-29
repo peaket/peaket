@@ -109,7 +109,7 @@ describe('PromSeatSignals(seat_lua_errors_total)', () => {
     s.luaError('hold', 'NODE_ID');
     const text = await metrics.registry.metrics();
     expect(samples(text)).toEqual(['code,script expire/NOT_READY 1', 'code,script expire/OOM 2', 'code,script hold/CORRUPT_KEY 1', 'code,script hold/NODE_ID 1']);
-    expect(text).toContain('# TYPE seat_lua_errors_total counter');
+    expect(text).toContain('# TYPE seat_lua_errors counter');
   });
 
   test('NFR015_ 붙이기 전에도 luaError는 던지지 않고, 두 번 만든 신호가 서로의 레지스트리를 더럽히지 않는다', async () => {
@@ -145,7 +145,7 @@ describe('PromSeatSignals(seat_hold_deferred_total, PRF-143)', () => {
     s.holdDeferred!('store_unavailable');
     const text = await metrics.registry.metrics();
     expect(deferredSamples(text)).toEqual(['reason not_ready 2', 'reason store_unavailable 1']);
-    expect(text).toContain('# TYPE seat_hold_deferred_total counter');
+    expect(text).toContain('# TYPE seat_hold_deferred counter');
     const loose: SeatSignals = new PromSeatSignals();
     expect(() => loose.holdDeferred!('store_unavailable')).not.toThrow();
   });
@@ -184,7 +184,7 @@ describe('PromSeatSignals(좌석 Stream 릴레이 지표 seat_stream_relay_*, PR
     expect(namedSamples(text, 'seat_stream_relay_dropped_total')).toEqual(['reason malformed 1', 'reason unknown_type 1', 'reason unmapped_seat 2']);
     expect(namedSamples(text, 'seat_stream_relay_failures_total')).toEqual(['stage ack 1', 'stage publish 2', 'stage read 1']);
     for (const name of ['seat_stream_relay_sent_total', 'seat_stream_relay_dropped_total', 'seat_stream_relay_failures_total']) {
-      expect(text, name).toContain(`# TYPE ${name} counter`);
+      expect(text, name).toContain(`# TYPE ${name.replace(/_total$/, '')} counter`);
     }
   });
 
@@ -213,7 +213,7 @@ describe('PromSeatSignals(세대 올리기 감시 지표 seat_epoch_bumps_total,
     s.epochBumped(1);
     s.epochBumped(3);
     const text = await metrics.registry.metrics();
-    expect(text).toContain('# TYPE seat_epoch_bumps_total counter');
+    expect(text).toContain('# TYPE seat_epoch_bumps counter');
     expect(plainSamples(text, 'seat_epoch_bumps_total')).toEqual(['seat_epoch_bumps_total 5']);
   });
 

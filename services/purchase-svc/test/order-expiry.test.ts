@@ -675,8 +675,8 @@ describe('PromOrderExpirySignals(지표 이름·이름표)', () => {
     expect((await sampleLines(metrics.registry, FAILURES)).sort()).toEqual(STAGES.map((s) => `${FAILURES}{stage="${s}"} 0`).sort());
     expect(await sampleLines(metrics.registry, STALE)).toEqual([`${STALE} 0`]);
     const text = await metrics.registry.metrics();
-    expect(text).toContain(`# TYPE ${EXPIRED} counter`);
-    expect(text).toContain(`# TYPE ${FAILURES} counter`);
+    expect(text).toContain(`# TYPE ${EXPIRED.replace(/_total$/, '')} counter`);
+    expect(text).toContain(`# TYPE ${FAILURES.replace(/_total$/, '')} counter`);
     expect(text).toContain(`# TYPE ${STALE} gauge`);
   });
 

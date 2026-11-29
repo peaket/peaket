@@ -281,3 +281,10 @@
 - F-02-7 구현 리뷰 IR027-11(낮음): `signaturesOf`가 `signature`가 바이트가 아니면 `Buffer.from`에서 던져 16·보안 이벤트 대신 INTERNAL이 될 수 있다. protobuf 경유는 바이트라 지금은 낮음이지만, 모양 검사로 16을 유지한다(packages/platform/src/runbook-control.ts).
 
 - F-02-7 구현 리뷰 IR027-12(낮음): `services/admission-ctrl/src/runbook-cli-main.ts`의 `LOCAL_ENVS`에 `demo`가 있어 `PEAKET_KMS_ENDPOINT`와 `--param pg=SIMULATOR`를 demo에서도 허용한다. 계획 6.2는 local·ci만이고 payment-svc의 `SIMULATOR_RELEASE_ENVS`도 local·ci라 demo 묶음은 받는 쪽이 거부하는 닫힌 실패다. KMS endpoint 허용을 local·ci로 좁히거나 정본에 demo를 명시한다.
+- F-06-3 시험 리뷰 낮음(2026-11-26, TR-18~20): `BOOKING_RESTRICTION` 승인 수명주기 시험 문장과 F-04-13 0037의 `reason_code` `FRAUD` 제한(F-06-4 확장 마이그레이션 필요), identity 0041을 쓰지 않는 근거(0003 CHECK·coord 반납), `contracts gen:check` 7파일 stale(구현 첫 커밋에서 `gen`). 계획 `docs/review/plans/F-06-3.md`
+- F-06-3 구현 리뷰 IR-15(중간): `MINOR_CONTRACT_CANCEL`의 `evidenceChecked`가 truthy만 보고 `PHONE_VERIFICATION`·`DOCUMENT:<종류>` 허용 값을 검사하지 않는다. 계획 §2.2·transfer-refund §7.2(:466)대로 허용 목록을 두고 시험을 더한다(`services/ops-svc/src/modules/approvals/application/approval-lifecycle.ts:77`)
+- F-06-3 구현 리뷰 IR-23(중간): `purchase-svc/migrations/0040_approval_refund.sql`이 만든 `approval_refund` 표를 코드가 읽거나 쓰지 않는다. 실제 기록은 `order_cancellation`에만 남고 Drizzle 스키마·저장소·통합 시험이 없다. 표를 쓸지 지울지 정하고 `docs/data.md`와 코드를 맞춘다
+- F-06-3 구현 리뷰 IR-24(낮음): 콘솔 지급 지문 경고가 `digestMatches(digest, digest)`라 언제나 거짓이다. `errorOf` 호출자도 status 0을 넘겨 412를 stale로 읽지 못한다. 지문 경고를 실제 비교 값으로 바꾸고 오류 상태를 넘긴다(`apps/console-host/src/pages/cs-approvals/ui/cards.tsx:23`)
+- F-06-3 구현 리뷰 IR-25(낮음): `relatedOrderIds`에 `targetRef`와 같은 주문을 넣으면 `orderCount`가 2가 되어 2인 승인으로 올라가고, `canApprove`는 소명 기한 전·기한 지난 건도 true다. 같은 주문을 합쳐 세고 소명 기한·기한을 `canApprove`에 반영한다(`services/ops-svc/src/modules/approvals/application/approval-lifecycle.ts:82-89`, `domain/approval-lifecycle.ts:151`)
+- F-06-3 구현 리뷰 IR-26(낮음): openapi `ApprovalRequest`에 `payeeDigest`가 없고, `docs/features/identity.md:291`의 resultToken 필드 목록에 `ci`가 없으며, `minor-contract-checks`의 `orderIds`에 maxItems 20이 없다. 계약·정본을 구현과 맞춘다
+- F-06-3 구현 리뷰 IR-27(낮음): 계획 `:396`은 시험 고정점을 `b1e5a5fa3`으로 적지만 `07012992d`가 시험 3파일을 +8/-8 고쳤다(다시 보기 4가 시험 이의로 닫음). 고정점을 `07012992d` 이후로 정정하거나 감독 예외를 기록한다

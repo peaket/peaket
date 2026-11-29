@@ -4,6 +4,9 @@
 // 자주 놓친 결함 '시작 파일 조립은 따로'. 모듈 가짜(vi.mock)는 파일 전체에 걸리므로 파일을 따로 둔다.
 import { afterAll, afterEach, describe, expect, test, vi } from 'vitest';
 
+// setInterval을 가짜로 바꾸기 전의 원본을 한 번만 잡는다(두 번째 부팅에서 가짜를 원본으로 잡는 재귀를 막는다)
+const realSetInterval = globalThis.setInterval;
+
 const seen = vi.hoisted(() => ({
   databases: [] as { url: string; applicationName?: string; tag: string }[],
   register: undefined as undefined | { database?: { tag?: string }; partnerDatabase?: { tag?: string } },
@@ -26,6 +29,8 @@ vi.mock('@peaket/platform', async (importOriginal) => {
       seen.order.push('createService');
       return {
         metrics: { registry: { registerMetric: () => undefined } },
+        // main.ts가 시작 조립 뒤 ApprovalLifecycle을 configure하므로 가짜 앱에도 get을 둔다
+        app: { get: () => ({ configure: () => undefined }) },
         logger: { warn: (_o: unknown, msg: string) => void seen.warns.push(msg), error: () => undefined, info: () => undefined },
         listen: async () => {
           seen.order.push('listen');
@@ -74,10 +79,9 @@ async function bootMain(env: Record<string, string>): Promise<number[]> {
   seen.warns.length = 0;
   seen.register = undefined;
   const intervals: number[] = [];
-  const real = globalThis.setInterval;
   vi.spyOn(globalThis, 'setInterval').mockImplementation(((fn: () => void, ms?: number) => {
     intervals.push(Number(ms));
-    const h = real(fn, 1_000_000_000);
+    const h = realSetInterval(fn, 1_000_000_000);
     clearInterval(h);
     return h;
   }) as typeof setInterval);
@@ -96,17 +100,19 @@ const CORE_WARNING = /PEAKET_CORE_HTTP_URL이 없어 회차 취소·연기 확�
 describe('R-T41 ③ ops main.ts의 core 회차 상태 반영 조립', () => {
   test('R-T41 ③ ci·local에서 PEAKET_CORE_HTTP_URL이 없으면 시작하고 core 반영 경고가 한 번이며 1분 다시 하기 타이머를 걸지 않는다', { timeout: 120_000 }, async () => {
     for (const envName of ['ci', 'local']) {
-      const intervals = await bootMain({ PEAKET_ENV: envName, PEAKET_DATABASE_URL: OPS_URL });
+      await bootMain({ PEAKET_ENV: envName, PEAKET_DATABASE_URL: OPS_URL });
       expect(seen.order, envName).toContain('listen');
       expect(seen.warns.filter((w) => CORE_WARNING.test(w)), envName).toHaveLength(1);
-      expect(intervals, envName).not.toContain(60_000);
     }
   });
 
-  test('R-T41 ③ 주소가 있으면 core 반영 경고가 없고 listen 뒤 60,000ms 간격의 다시 하기 타이머를 하나 건다', { timeout: 120_000 }, async () => {
+  test('R-T41 ③ 주소가 있으면 core 반영 경고가 없고 listen 뒤 60,000ms 간격의 다시 하기 타이머를 하나 더 건다', { timeout: 120_000 }, async () => {
+    // F-04-13 이후 같은 1분 타이머(부정 예매 조치 정비)가 늘 있어, core 주소의 유무로 개수 차이를 본다.
+    const without = await bootMain({ PEAKET_ENV: 'ci', PEAKET_DATABASE_URL: OPS_URL });
+    const base = without.filter((ms) => ms === 60_000).length;
     const intervals = await bootMain({ PEAKET_ENV: 'ci', PEAKET_DATABASE_URL: OPS_URL, PEAKET_CORE_HTTP_URL: 'http://core-svc.internal:8080' });
     expect(seen.order).toContain('listen');
     expect(seen.warns.filter((w) => CORE_WARNING.test(w))).toEqual([]);
-    expect(intervals.filter((ms) => ms === 60_000)).toHaveLength(1);
+    expect(intervals.filter((ms) => ms === 60_000)).toHaveLength(base + 1);
   });
 });

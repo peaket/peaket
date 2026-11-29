@@ -39,4 +39,4 @@ export class GetCancellationDetail {
   }
 }
 
-const notFound = (): ProblemError => new ProblemError({ type: 'not-found', status: 404, title: '취소를 찾을 수 없습니다' });
+const notFound = (): ProblemError => new ProblemError({ type: 'cancellation-not-found', status: 404, title: '취소를 찾을 수 없습니다' });

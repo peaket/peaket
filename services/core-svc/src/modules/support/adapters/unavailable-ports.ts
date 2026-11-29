@@ -5,7 +5,7 @@ import type { AppealTargets, FraudCaseAppeals } from '../domain/ports.js';
 
 export class UnavailableFraudCaseAppeals implements FraudCaseAppeals {
   async submit(_i?: unknown): Promise<never> {
-    throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '조사 사건 연결을 쓸 수 없습니다' });
+    throw new ProblemError({ type: 'investigation-link-unavailable', status: 503, title: '조사 사건 연결을 쓸 수 없습니다' });
   }
 }
 
