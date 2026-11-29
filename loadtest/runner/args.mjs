@@ -14,6 +14,7 @@
 //   node loadtest/run.mjs v1 gameday-local --window 3a|3b|3c [--scenario G-xx] [--group A|B] [--record --run-id <ID>] [--partial] [--out <폴더>] [--judge <run.json>](F-08-12 계획·판정, 실행하지 않음)
 //   node loadtest/run.mjs v1 gameday-recovery --window 3d|3e|3f (--scenario G-xx [--tabletop|--steps] | --drill R-xx --tabletop) [--record --run-id <ID>] [--out <폴더>] [--judge <run.json>](F-08-13 계획·판정, 실행하지 않음)
 //   node loadtest/run.mjs v1 obs-compare --window 3g [--k8 <보고서.md|요약.json>] [--k9 <요약.json>] [--metrics <입력.json>] [--ops-hours <csv>] [--fx <원/달러>] [--out <폴더>] [--judge <입력.json>](F-08-14 K8/K9·OPS-510 계획·판정, 실행하지 않음)
+//   node loadtest/run.mjs v1 backend-send [--plan <f0815-plan.json>] [--out <폴더>] [--check] [--report <F-08-15.md>] [--window 3h](F-08-15 보내기 비교·Sentry 판정·M4 계획, 전송하지 않음)
 //   node loadtest/run.mjs gw sweep|capacity|ip-limit|limits …(게이트웨이 차단 상한·검색 IP 한도, BAT-056·BAT-058. 인자 규칙은 ./gw.mjs parseGwArgs가 맡는다)
 //   공통: [--warm 30] [--main 60] [--cpus 4] [--memory-mi 4096] [--generators N] [--namespace v0|v0-base] [--settle] [--hpa-timeline]
 //         [--record --run-id <ID> [--profile <이름>] [--prom-url http://127.0.0.1:9090]] [--invariants] [--out <폴더>]
@@ -37,6 +38,7 @@ import { parseCompareArgs, parseCompareReportArgs } from './split-compare.mjs';
 import { parseGamedayLocalArgs } from './gameday-local.mjs';
 import { parseRecoveryArgs } from './gameday-recovery.mjs';
 import { parseF0814Args } from './observability-compare.mjs';
+import { parseF0815Args } from './backend-send.mjs';
 
 /** 입구의 IP당 초당 요청 한도(deploy/envs/local/v0-gateway.yaml PEAKET_V0_RATE_PER_SECOND, 시험이 견준다) */
 export const GATEWAY_RATE_PER_IP = 10;
@@ -408,6 +410,14 @@ export function parseArgs(argv) {
       return { ...parsed, command: 'v1', scenario, gamedayRecoveryScenario: parsed.scenario };
     }
     if (scenario === 'obs-compare') return { command: 'v1', scenario, ...parseF0814Args(rest0.slice(1)) };
+    if (scenario === 'backend-send') {
+      try {
+        return { command: 'v1', scenario, ...parseF0815Args(rest0.slice(1)) };
+      } catch (error) {
+        if (error?.name === 'UsageError') fail(error.message);
+        throw error;
+      }
+    }
     if (!Object.hasOwn(V1_SCENARIOS, scenario ?? '')) fail(`v1 시나리오는 ${Object.keys(V1_SCENARIOS).join('·')} 가운데 하나다: ${scenario ?? '(없음)'}`);
     kind = `v1:${scenario}`;
     rest = rest0.slice(1);
