@@ -169,13 +169,13 @@
 | S-T41 | ⑩ | 판매 설정 사본·판매 승인 요청·승인 실행·판매 열기(판매 승인… | ⑩ CDN: 승인하면 회차마다 `event:{id}`·`production:{id}`를 무효화하고, 반려는 0건, 무효화 실패를 주입해도 승인 200 | 자동 시험 | A | 시험: services/core-svc/test/ops-sale-review.http.test.ts |
 | S-T41 | ⑪ | 판매 설정 사본·판매 승인 요청·승인 실행·판매 열기(판매 승인… | ⑪ BAT-051 회귀: 승인 공연의 `sale-config`를 읽어 홀드 규칙·1인 한도·판매 종료를 덮고, 사본 없으면 파일 설정·사본 오류면 503 | 자동 시험 | A | 시험: services/purchase-svc/test-int/seat-store.int.test.ts |
 | S-T41 | ⑫ | 판매 설정 사본·판매 승인 요청·승인 실행·판매 열기(판매 승인… | ⑫ 화면은 BAT-617. 승인된 공연의 회차마다 `salePolicy`·`eligGates`(PRESALE 창)·`eligLists`가 실리고 취소 회차는… | 자동 시험 | A | 시험: apps/console-host/src/pages/sale-review/model/sale-review-linkage.test.mjs… |
-| S-T42 | ① | realtime-gw 묶음 전파의 첫 구현(추천 적용… | ①은 101이고 고른 하위 프로토콜이 `peaket.seats.v1`뿐이며 첫 프레임이 `BatchInterval` 100이다 | 자동 시험 | A | 시험: services/realtime-gw/test-int/stream.int.test.ts, services/realtime-gw/test/hub.test.ts |
-| S-T42 | ② | realtime-gw 묶음 전파의 첫 구현(추천 적용… | ②는 차례대로 404·403·403·400·400·400·400·400·400·400·401·401·401·401·401·401·401·503이고 업그레이드가… | 자동 시험 | A | 시험: packages/platform/test/admission-token.test.ts, services/realtime-gw/test-int/stream.int.test.ts 외 1곳 |
-| S-T42 | ③ | realtime-gw 묶음 전파의 첫 구현(추천 적용… | ③은 4403이다 | 자동 시험 | A | 시험: services/realtime-gw/test-int/stream.int.test.ts, services/realtime-gw/test/hub.test.ts |
-| S-T42 | ④ | realtime-gw 묶음 전파의 첫 구현(추천 적용… | ④는 `exp` − 1ms의 박자에는 열려 있고 `exp`의 박자에 4401로 닫힌다 | 자동 시험 | A | 시험: services/realtime-gw/test/hub.test.ts |
-| S-T42 | ⑤ | realtime-gw 묶음 전파의 첫 구현(추천 적용… | ⑤는 구독한 구역의 메시지만 다음 박자에 한 묶음으로 오고, 같은 구역 둘은 받은 차례대로 두 항목이며, `maxWaitMs` = `serverTimeMs` −… | 자동 시험 | A | 시험: services/realtime-gw/test-int/stream.int.test.ts, services/realtime-gw/test/hub.test.ts |
-| S-T42 | ⑥ | realtime-gw 묶음 전파의 첫 구현(추천 적용… | ⑥은 한 묶음에 한 세대만 실린다 | 자동 시험 | A | 시험: services/realtime-gw/test/hub.test.ts |
-| S-T42 | ⑦ | realtime-gw 묶음 전파의 첫 구현(추천 적용… | ⑦은 곧 `Heartbeat`가 오고 `echoClientTimeMs`가 보낸 값이며, 맺은 뒤 15초가 지난 첫 박자마다 `echoClientTimeMs`… | 자동 시험 | A | 시험: services/realtime-gw/test-int/stream.int.test.ts, services/realtime-gw/test/hub.test.ts |
+| S-T42 | ① | realtime-gw 묶음 전파의 첫 구현(추천 적용… | ①은 101이고 고른 하위 프로토콜이 `peaket.seats.v1`뿐이며 첫 프레임이 `BatchInterval` 100이다 | 자동 시험 | A | 시험: services/core-svc/test-int/partner-home.int.test.ts, services/realtime-gw/test-int/stream.int.test.ts 외 1곳 |
+| S-T42 | ② | realtime-gw 묶음 전파의 첫 구현(추천 적용… | ②는 차례대로 404·403·403·400·400·400·400·400·400·400·401·401·401·401·401·401·401·503이고 업그레이드가… | 자동 시험 | A | 시험: packages/platform/test/admission-token.test.ts, services/core-svc/test-int/partner-home.int.test.ts 외 2곳 |
+| S-T42 | ③ | realtime-gw 묶음 전파의 첫 구현(추천 적용… | ③은 4403이다 | 자동 시험 | A | 시험: services/core-svc/test-int/partner-home.int.test.ts, services/realtime-gw/test-int/stream.int.test.ts 외 1곳 |
+| S-T42 | ④ | realtime-gw 묶음 전파의 첫 구현(추천 적용… | ④는 `exp` − 1ms의 박자에는 열려 있고 `exp`의 박자에 4401로 닫힌다 | 자동 시험 | A | 시험: services/core-svc/test-int/partner-home.int.test.ts, services/realtime-gw/test/hub.test.ts |
+| S-T42 | ⑤ | realtime-gw 묶음 전파의 첫 구현(추천 적용… | ⑤는 구독한 구역의 메시지만 다음 박자에 한 묶음으로 오고, 같은 구역 둘은 받은 차례대로 두 항목이며, `maxWaitMs` = `serverTimeMs` −… | 자동 시험 | A | 시험: services/core-svc/test-int/partner-home.int.test.ts, services/realtime-gw/test-int/stream.int.test.ts 외 1곳 |
+| S-T42 | ⑥ | realtime-gw 묶음 전파의 첫 구현(추천 적용… | ⑥은 한 묶음에 한 세대만 실린다 | 자동 시험 | A | 시험: services/core-svc/test-int/partner-home.int.test.ts, services/realtime-gw/test/hub.test.ts |
+| S-T42 | ⑦ | realtime-gw 묶음 전파의 첫 구현(추천 적용… | ⑦은 곧 `Heartbeat`가 오고 `echoClientTimeMs`가 보낸 값이며, 맺은 뒤 15초가 지난 첫 박자마다 `echoClientTimeMs`… | 자동 시험 | A | 시험: services/core-svc/test-int/partner-home.int.test.ts, services/realtime-gw/test-int/stream.int.test.ts 외 1곳 |
 | S-T42 | ⑧ | realtime-gw 묶음 전파의 첫 구현(추천 적용… | ⑧은 첫 구독에 `SSUBSCRIBE` 한 번, 마지막 해제에 `SUNSUBSCRIBE` 한 번이고 그 사이 해제에는 없다 | 자동 시험 | A | 시험: services/realtime-gw/test-int/stream.int.test.ts, services/realtime-gw/test/hub.test.ts 외 1곳 |
 | S-T42 | ⑨ | realtime-gw 묶음 전파의 첫 구현(추천 적용… | ⑨는 틀린 메시지만 빠지고 `realtime_gw_pubsub_messages_total{result="bad"}`가 그 수만큼 늘며 연결은 열려 있다 | 자동 시험 | A | 시험: services/realtime-gw/test-int/stream.int.test.ts, services/realtime-gw/test/hub.test.ts 외 1곳 |
 | S-T42 | ⑩ | realtime-gw 묶음 전파의 첫 구현(추천 적용… | ⑩은 연결이 닫히지 않고 다시 띄운 뒤의 메시지가 온다 | 자동 시험 | A | 시험: services/realtime-gw/test-int/redis-outage.int.test.ts |
@@ -196,7 +196,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | v5.0.0-1.1.1 | — | L2 | 입력은 그 형식으로 인코딩된 데이터가 기대될 때만 정규 형식으로 한 번만 디코딩(이스케이프 해제 포함)하고, 검증·정화 같은 다음 처리보다 먼저 한다. | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/fan-notify-http.test.ts 외 2곳 |
 | v5.0.0-1.1.2 | — | L2 | 출력 인코딩·이스케이프는 그 값을 쓰는 해석기 바로 앞의 마지막 단계에서 하거나 해석기가 직접 한다. | 자동 시험 | B | 시험: apps/partner/src/_pages/seatmap-editor/model/golden.test.mjs |
-| v5.0.0-1.2.1 | — | L1 | HTTP 응답·HTML·XML 출력은 문맥(HTML 요소·속성·주석, CSS, HTTP 헤더)에 맞게 인코딩해 메시지·문서 구조가 바뀌지 않게 한다. | 자동 시험 | B | 시험: apps/partner/src/_pages/event-wizard/sale-review-notice.test.mjs, apps/partner/src/_pages/partner-settings/seller-no… |
+| v5.0.0-1.2.1 | — | L1 | HTTP 응답·HTML·XML 출력은 문맥(HTML 요소·속성·주석, CSS, HTTP 헤더)에 맞게 인코딩해 메시지·문서 구조가 바뀌지 않게 한다. | 자동 시험 | B | 시험: apps/partner/src/_pages/event-overview/live-overview.test.mjs, apps/partner/src/_pages/event-overview/live-view.test… |
 | v5.0.0-1.2.2 | — | L1 | URL을 동적으로 만들 때 신뢰하지 않는 값을 문맥에 맞게 인코딩하고 안전한 프로토콜만 허용한다(`javascript:`·`data:` 금지). | 자동 시험 | B | 시험: apps/web/queue-room/test/preload.test.mjs |
 | v5.0.0-1.2.3 | — | L1 | JavaScript·JSON을 동적으로 만들 때 인코딩·이스케이프해 구조가 바뀌지 않게 한다. | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts |
 | v5.0.0-1.2.4 | — | L1 | 데이터 조회·DB 쿼리는 파라미터 쿼리, ORM 등으로 SQL 등 DB 주입을 막는다(저장 프로시저 포함). | 자동 시험 | B | 시험: services/purchase-svc/test-int/booking-restrictions.int.test.ts, services/purchase-svc/test-int/order-holds.int.test… |
@@ -224,7 +224,7 @@
 | v5.0.0-2.1.1 | — | L1 | 데이터 항목이 기대 구조에 맞는지 확인하는 입력 검증 규칙을 문서에 정의한다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/f021-sale-pause-control.int.test.ts, services/purchase-svc/test/auto-assign.test.ts… |
 | v5.0.0-2.1.2 | — | L2 | 여러 데이터 항목을 함께 볼 때의 논리적·문맥적 일관성을 검증하는 방법을 문서에 정의한다. | 자동 시험 | B | 시험: services/purchase-svc/test/seat-layout.test.ts |
 | v5.0.0-2.1.3 | — | L2 | 사용자별·시스템 전체의 업무 로직 한도와 검증 기대값을 문서화한다. | 자동 시험 | B | 시험: services/realtime-gw/test/hub.test.ts |
-| v5.0.0-2.2.1 | — | L1 | 입력이 업무·기능 기대를 만족하는지 허용 목록(값·패턴·범위)이나 미리 정한 규칙의 기대 구조·논리 한도로 검증하고, L1은 업무·보안 결정에 쓰는 입력에… | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/fan-notify-http.test.ts 외 41곳 |
+| v5.0.0-2.2.1 | — | L1 | 입력이 업무·기능 기대를 만족하는지 허용 목록(값·패턴·범위)이나 미리 정한 규칙의 기대 구조·논리 한도로 검증하고, L1은 업무·보안 결정에 쓰는 입력에… | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/fan-notify-http.test.ts 외 42곳 |
 | v5.0.0-2.2.2 | — | L1 | 입력 검증을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 검증에 의존하지 않는다. | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test-int/seatmap-save.int.test.ts 외 6곳 |
 | v5.0.0-2.2.3 | — | L2 | 관련 데이터 항목의 조합이 미리 정한 규칙에 맞는지 확인한다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/order-store.int.test.ts, services/purchase-svc/test-int/seat-store.int.test.ts 외 8곳 |
 | v5.0.0-2.3.1 | — | L1 | 같은 사용자의 업무 흐름을 정해진 순서대로만 처리하고 단계를 건너뛰지 못하게 한다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/consumers.int.test.ts, services/purchase-svc/test-int/order-accepts.int.test.ts 외 26곳 |
@@ -233,7 +233,7 @@
 | v5.0.0-2.3.4 | — | L2 | 한정 수량 자원이 로직 조작으로 이중 예약되지 않도록 업무 수준 잠금을 쓴다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/accept-e2e.int.test.ts, services/purchase-svc/test-int/compensation-records.int.test… |
 | v5.0.0-2.4.1 | — | L2 | 데이터 유출, 쓰레기 데이터, 할당량 소진, 레이트 리밋 위반, 서비스 거부, 비싼 자원 남용으로 이어지는 과도한 호출을 막는 자동화 방지 통제를 둔다. | 자동 시험 | B | 시험: services/realtime-gw/test-int/stream.int.test.ts, services/realtime-gw/test/config.test.ts 외 3곳 |
 | v5.0.0-3.2.1 | — | L1 | API 응답·사용자가 올린 파일 등이 잘못된 문맥(HTML 등)으로 그려지지 않게 한다(`Sec-Fetch-*`, CSP sandbox… | 자동 시험 | B | 시험: services/purchase-svc/test/snapshot-http.test.ts |
-| v5.0.0-3.2.2 | — | L1 | HTML이 아니라 글로 보일 내용은 `textContent` 같은 안전한 렌더링 함수로 다룬다. | 자동 시험 | B | 시험: apps/partner/src/_pages/cancellation-request/model/live.test.mjs, apps/partner/src/_pages/event-wizard/sale-review-n… |
+| v5.0.0-3.2.2 | — | L1 | HTML이 아니라 글로 보일 내용은 `textContent` 같은 안전한 렌더링 함수로 다룬다. | 자동 시험 | B | 시험: apps/partner/src/_pages/cancellation-request/model/live.test.mjs, apps/partner/src/_pages/event-overview/live-view.t… |
 | v5.0.0-3.3.1 | — | L1 | 쿠키에 `Secure`를 두고, `__Host-`를 쓰지 않으면 이름에 `__Secure-` 접두사를 붙인다. | 자동 시험 | B | 시험: apps/web/src/features/social-login/server/login-routes.test.mjs |
 | v5.0.0-3.3.2 | — | L2 | 쿠키마다 목적에 맞는 `SameSite`를 둬 CSRF 같은 공격 노출을 줄인다. | 자동 시험 | B | 시험: apps/web/src/_pages/transfer-offer/model/offer-flow.test.mjs, apps/web/src/_pages/transfer-offer/ui/live-wiring.test… |
 | v5.0.0-3.3.3 | — | L2 | 다른 호스트와 공유하도록 설계한 쿠키가 아니면 이름에 `__Host-` 접두사를 쓴다. | 자동 시험 | B | 시험: apps/web/src/features/social-login/server/login-routes.test.mjs |
@@ -272,7 +272,7 @@
 | v5.0.0-5.4.3 | — | L2 | 신뢰하지 않는 출처의 파일은 백신으로 검사해 알려진 악성 파일을 내려주지 않는다. | 해당 없음 | B | 해당 없음(신뢰하지 않는 출처의 파일을 내려주지 않는다. 가져오기 원본은 저장하지 않고, 공개 좌석맵 파일은 서버가 검증한 데이터로 만든다) |
 | v5.0.0-8.1.1 | — | L1 | 인가 문서에 호출자 권한과 자원 속성에 따라 기능 수준·데이터 수준 접근을 제한하는 규칙을 정한다. | 자동 시험 | B | 시험: services/purchase-svc/test/purchase-session-leave-http.test.ts, services/purchase-svc/test/snapshot-http.test.ts |
 | v5.0.0-8.1.2 | — | L2 | 인가 문서에 호출자 권한과 자원 속성(상태 등)에 따라 필드 수준 읽기·쓰기 접근을 제한하는 규칙을 정한다. | 자동 시험 | B | 시험: services/realtime-gw/test-int/stream.int.test.ts, services/realtime-gw/test/hub.test.ts |
-| v5.0.0-8.2.1 | — | L1 | 기능 접근을 명시적 권한이 있는 호출자로 제한한다. | 자동 시험 | B | 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/core-svc/test-int/sale-policy.int.test.ts 외 23곳 |
+| v5.0.0-8.2.1 | — | L1 | 기능 접근을 명시적 권한이 있는 호출자로 제한한다. | 자동 시험 | B | 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/core-svc/test-int/sale-policy.int.test.ts 외 24곳 |
 | v5.0.0-8.2.2 | — | L1 | 데이터 접근을 그 데이터 항목에 명시적 권한이 있는 호출자로 제한해 IDOR·BOLA를 막는다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/accept-e2e.int.test.ts, services/purchase-svc/test-int/order-holds.int.test.ts 외 23곳 |
 | v5.0.0-8.2.3 | — | L2 | 필드 수준 접근을 그 필드에 명시적 권한이 있는 호출자로 제한해 BOPLA를 막는다. | 자동 시험 | B | 시험: apps/partner/src/_pages/event-wizard/ui/wiring.test.mjs, apps/partner/src/_pages/partner-settings/seller-notice-disc… |
 | v5.0.0-8.3.1 | — | L1 | 인가 규칙을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 쪽 제어에 기대지 않는다. | 자동 시험 | B | 시험: services/core-svc/test/partner-bulkhead-auth.test.ts, services/purchase-svc/test/hold-seats.test.ts 외 1곳 |
@@ -302,7 +302,7 @@
 | v5.0.0-14.1.1 | — | L2 | 애플리케이션이 만들고 처리하는 민감 데이터를 Base64·JWT 본문처럼 인코딩만 된 것까지 모두 찾아, 따라야 할 데이터 보호·개인정보 법규와 표준을 반영한… | ID만 | B | 다른 곳 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/evidence-collector/test-int/collector.int.tes… |
 | v5.0.0-14.1.2 | — | L2 | 보호 등급마다 암호화, 무결성 검증, 보존, 로그 기록 방식과 로그 속 민감 데이터 접근 통제, DB 수준 암호화, 개인정보 보호 기술 같은 보호 요구사항을… | 자동 시험 | B | 시험: services/realtime-gw/test-int/stream.int.test.ts |
 | v5.0.0-14.2.1 | — | L1 | 민감 데이터는 HTTP 본문이나 헤더로만 서버에 보내고 URL·쿼리 문자열에 넣지 않는다. | 자동 시험 | B | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-flow.test.mjs, apps/web/src/features/identity-verify/flow.test.mj… |
-| v5.0.0-14.2.2 | — | L2 | 민감 데이터가 로드밸런서·애플리케이션 캐시 같은 서버 구성요소에 캐시되지 않게 하거나 사용 뒤 안전하게 지운다. | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-save.int.test.ts, services/core-svc/test/seatmap-layout.test.ts |
+| v5.0.0-14.2.2 | — | L2 | 민감 데이터가 로드밸런서·애플리케이션 캐시 같은 서버 구성요소에 캐시되지 않게 하거나 사용 뒤 안전하게 지운다. | 자동 시험 | B | 시험: services/core-svc/test-int/partner-home.int.test.ts, services/core-svc/test-int/seatmap-save.int.test.ts 외 2곳 |
 | v5.0.0-14.2.3 | — | L2 | 정의된 민감 데이터를 신뢰하지 않는 제3자(사용자 추적 도구 등)에게 보내지 않는다. | 자동 시험 | B | 시험: apps/web/src/widgets/app-shell/model/search-quality.test.mjs |
 | v5.0.0-14.2.4 | — | L2 | 보호 등급 문서에 정한 대로 암호화, 무결성 검증, 보존, 로그 기록 방식과 로그 속 민감 데이터 접근 통제, 개인정보 보호 기술을 구현한다. | 자동 시험 | B | 시험: packages/platform/test-int/held-events.int.test.ts, packages/platform/test/evidence-store.test.ts |
 | v5.0.0-14.3.1 | — | L1 | 클라이언트나 세션이 끝나면 브라우저 DOM 같은 클라이언트 저장소에서 인증 뒤 받은 데이터를 지우고, 서버에 연결되지 않을 때도 클라이언트가 스스로 지울 수… | 자동 시험 | B | 시험: apps/web/queue-room/test/logout.test.mjs, apps/web/src/features/session-cleanup/routine.test.mjs 외 2곳 |
