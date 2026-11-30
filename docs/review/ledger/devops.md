@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 114 | 0 | 2 | 0 | 1 | 1 | 0 | 0 | 12 | 130 |
-| 합계 | 114 | 0 | 2 | 0 | 1 | 1 | 0 | 0 | 12 | 130 |
+| B | 118 | 0 | 2 | 0 | 1 | 1 | 0 | 0 | 8 | 130 |
+| 합계 | 118 | 0 | 2 | 0 | 1 | 1 | 0 | 0 | 8 | 130 |
 
 ## docs/devops.md
 
@@ -58,10 +58,10 @@
 | D-T34 | ① | 저장소 비밀의 교대 사용자 교체(추천 적용 2026-10-28, 기술… | ①은 둘 다 성공한다. | 자동 시험 | B | 시험: packages/platform/test-int/secret-rotation-pgbouncer.int.test.ts, packages/platform/test-int/secret-rotation.int.tes… |
 | D-T34 | ② | 저장소 비밀의 교대 사용자 교체(추천 적용 2026-10-28, 기술… | ②는 연결 재시도 안에서 성공하고 실패 수만 남는다. | 자동 시험 | B | 시험: packages/platform/test-int/secret-rotation-pgbouncer.int.test.ts, packages/platform/test-int/secret-rotation.int.tes… |
 | D-T34 | ③ | 저장소 비밀의 교대 사용자 교체(추천 적용 2026-10-28, 기술… | ③은 인증이 실패하고 `datastore_auth_failures_total`의 SEV2 경보가 뜬다. 재시작 잡이 교체 사이에 그 파드를 다시 띄운 판에서는… | 자동 시험 | B | 시험: packages/platform/test-int/secret-rotation-pgbouncer.int.test.ts, packages/platform/test-int/secret-rotation.int.tes… |
-| D-T35 | ① | 이미지 처리 작업 격리(추천 적용 2026-10-28, 기술 검토… | ①은 `gitops-check` 정책 시험이 막는다. 작업 신원의 IAM 정책에는 격리 버킷 읽기와 파생본 쓰기만 있어 IAM 정적 검사도 다른 권한을 막는다. | 빈칸 | B | — |
-| D-T35 | ② | 이미지 처리 작업 격리(추천 적용 2026-10-28, 기술 검토… | ②은 `gitops-check` 정책 시험이 막는다. 작업 신원의 IAM 정책에는 격리 버킷 읽기와 파생본 쓰기만 있어 IAM 정적 검사도 다른 권한을 막는다. | 빈칸 | B | — |
-| D-T35 | ③ | 이미지 처리 작업 격리(추천 적용 2026-10-28, 기술 검토… | ③은 `gitops-check` 정책 시험이 막는다. 작업 신원의 IAM 정책에는 격리 버킷 읽기와 파생본 쓰기만 있어 IAM 정적 검사도 다른 권한을 막는다. | 빈칸 | B | — |
-| D-T35 | ④ | 이미지 처리 작업 격리(추천 적용 2026-10-28, 기술 검토… | ④는 모의 검사기가 `THREATS_FOUND`를 붙여 `MALWARE`로 거절하고, 큰 이미지는 디코딩 전에 `TOO_LARGE`로 거절한다. 두 경우 모두… | 빈칸 | B | — |
+| D-T35 | ① | 이미지 처리 작업 격리(추천 적용 2026-10-28, 기술 검토… | ①은 `gitops-check` 정책 시험이 막는다. 작업 신원의 IAM 정책에는 격리 버킷 읽기와 파생본 쓰기만 있어 IAM 정적 검사도 다른 권한을 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/image-worker.int.test.ts, services/core-svc/test/image-worker-config.test.ts |
+| D-T35 | ② | 이미지 처리 작업 격리(추천 적용 2026-10-28, 기술 검토… | ②은 `gitops-check` 정책 시험이 막는다. 작업 신원의 IAM 정책에는 격리 버킷 읽기와 파생본 쓰기만 있어 IAM 정적 검사도 다른 권한을 막는다. | 자동 시험 | B | 시험: services/core-svc/test/image-worker-config.test.ts |
+| D-T35 | ③ | 이미지 처리 작업 격리(추천 적용 2026-10-28, 기술 검토… | ③은 `gitops-check` 정책 시험이 막는다. 작업 신원의 IAM 정책에는 격리 버킷 읽기와 파생본 쓰기만 있어 IAM 정적 검사도 다른 권한을 막는다. | 자동 시험 | B | 시험: services/core-svc/test/image-worker-config.test.ts |
+| D-T35 | ④ | 이미지 처리 작업 격리(추천 적용 2026-10-28, 기술 검토… | ④는 모의 검사기가 `THREATS_FOUND`를 붙여 `MALWARE`로 거절하고, 큰 이미지는 디코딩 전에 `TOO_LARGE`로 거절한다. 두 경우 모두… | 자동 시험 | B | 시험: services/core-svc/test-int/image-store-s3.int.test.ts, services/core-svc/test-int/image-worker.int.test.ts 외 1곳 |
 | D-T36 | ① | 메시 포트별 허용 표(추천 적용 2026-10-28, 기술 검토… | ① 연결된다 | 자동 시험 | B | 시험: deploy/platform/mesh/test/mesh-policies.test.mjs, tools/local/e2e/mesh-netpol.e2e.mjs |
 | D-T36 | ② | 메시 포트별 허용 표(추천 적용 2026-10-28, 기술 검토… | ② 거부된다 | 자동 시험 | B | 시험: deploy/platform/mesh/test/mesh-policies.test.mjs, tools/local/e2e/mesh-netpol.e2e.mjs |
 | D-T36 | ③ | 메시 포트별 허용 표(추천 적용 2026-10-28, 기술 검토… | ③ 연결된다 | 자동 시험 | B | 시험: deploy/platform/mesh/test/mesh-policies.test.mjs, tools/local/e2e/mesh-netpol.e2e.mjs |

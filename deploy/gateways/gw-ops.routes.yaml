@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-ops.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 0c517bc74d20423fdc94f13642bf4e7ea67b2ec83d460ee859be517e5f29e36e
+# openapi info.version 1.0.0-draft · 계약 sha256 2af7885590c6cb6b0b6a1a3a5ed4ed4a5111555354d117d3c1c30e337fb287b0
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -210,6 +210,14 @@ spec:
           method: TRACE
         - path:
             type: RegularExpression
+            value: /v1/ops/notification-deliveries(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
             value: /v1/ops/partner-notices(/.*)?
           method: TRACE
         - path:
@@ -264,6 +272,18 @@ spec:
             type: PathPrefix
             value: /
           method: TRACE
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: x-peaket-app
+                value: console
+        - type: ExtensionRef
+          extensionRef:
+            group: gateway.envoyproxy.io
+            kind: HTTPRouteFilter
+            name: peaket-trace-not-allowed
+    - matches:
         - path:
             type: RegularExpression
             value: /.*
@@ -714,6 +734,74 @@ spec:
           method: OPTIONS
         - path:
             type: RegularExpression
+            value: /v1/ops/notification-deliveries/[^/]+/resends
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-deliveries/[^/]+/resends
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/notification-templates
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/notification-templates
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/ops/notification-templates
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/activation
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/activation
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/internal-review
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/internal-review
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/provider-refresh
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/provider-refresh
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/retirement
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/retirement
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/submissions
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/submissions
+          method: OPTIONS
+        - path:
+            type: RegularExpression
             value: /v1/ops/reviews/[^/]+
           method: GET
         - path:
@@ -906,284 +994,6 @@ spec:
           name: core-svc
           namespace: core
           port: 8080
-    - matches:
-        - path:
-            type: Exact
-            value: /v1/ops/admin-accounts
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/admin-accounts
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/admin-accounts
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/admin-accounts/[^/]+
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/admin-accounts/[^/]+
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/admin-accounts/[^/]+/designations
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/admin-accounts/[^/]+/designations
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/admin-accounts/[^/]+/designations/[^/]+
-          method: DELETE
-        - path:
-            type: RegularExpression
-            value: /v1/ops/admin-accounts/[^/]+/designations/[^/]+
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/admin-accounts/[^/]+/invitation
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/admin-accounts/[^/]+/invitation
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/admin-accounts/[^/]+/permission-changes
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/admin-accounts/[^/]+/permission-changes
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/admin-accounts/[^/]+/removal
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/admin-accounts/[^/]+/removal
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/admin-accounts/[^/]+/role
-          method: PUT
-        - path:
-            type: RegularExpression
-            value: /v1/ops/admin-accounts/[^/]+/role
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/admin-accounts/[^/]+/sessions
-          method: DELETE
-        - path:
-            type: RegularExpression
-            value: /v1/ops/admin-accounts/[^/]+/sessions
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/admin-accounts/[^/]+/sessions/[^/]+
-          method: DELETE
-        - path:
-            type: RegularExpression
-            value: /v1/ops/admin-accounts/[^/]+/sessions/[^/]+
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/alerts
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/alerts
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/approval-requests
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/approval-requests
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/approval-requests
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/approval-requests/[^/]+
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/approval-requests/[^/]+
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/approval-requests/[^/]+/approvals
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/approval-requests/[^/]+/approvals
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/approval-requests/[^/]+/rejections
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/approval-requests/[^/]+/rejections
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/approval-requests/[^/]+/withdrawals
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/approval-requests/[^/]+/withdrawals
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/artists
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/artists
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/artists
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/artists/[^/]+/aliases
-          method: PUT
-        - path:
-            type: RegularExpression
-            value: /v1/ops/artists/[^/]+/aliases
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/audit-checkpoints
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/audit-checkpoints
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/audit-checkpoints
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/audit-checkpoints/[^/]+
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/audit-checkpoints/[^/]+
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/audit-checkpoints/[^/]+/verification
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/audit-checkpoints/[^/]+/verification
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/audit-checkpoints/[^/]+/verification-bundles
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/audit-checkpoints/[^/]+/verification-bundles
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/bot-review-samples/[^/]+/judgement
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/bot-review-samples/[^/]+/judgement
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/cases
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/cases
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/cases/[^/]+
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/cases/[^/]+
-          method: PATCH
-        - path:
-            type: RegularExpression
-            value: /v1/ops/cases/[^/]+
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/cases/[^/]+/cancellation-decision
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/cases/[^/]+/cancellation-decision
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/cases/[^/]+/replies
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/cases/[^/]+/replies
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/cases/[^/]+/system-refund
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/cases/[^/]+/system-refund
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/cases/[^/]+/verification-appeal-decision
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/cases/[^/]+/verification-appeal-decision
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/command-dry-runs
-          method: POST
-      filters:
-        - type: RequestHeaderModifier
-          requestHeaderModifier:
-            set:
-              - name: x-peaket-app
-                value: console
-              - name: x-forwarded-for
-                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
-            remove:
-              - x-peaket-browser-traceparent
-        - type: ResponseHeaderModifier
-          responseHeaderModifier:
-            set:
-              - name: X-Trace-Id
-                value: "%TRACE_ID%"
-      backendRefs:
-        - group: ""
-          kind: Service
-          name: ops-svc
-          namespace: core
-          port: 8080
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -1203,6 +1013,284 @@ spec:
     - matches:
         - path:
             type: Exact
+            value: /v1/ops/admin-accounts
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/admin-accounts
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/ops/admin-accounts
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/admin-accounts/[^/]+
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/admin-accounts/[^/]+
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/admin-accounts/[^/]+/designations
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/admin-accounts/[^/]+/designations
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/admin-accounts/[^/]+/designations/[^/]+
+          method: DELETE
+        - path:
+            type: RegularExpression
+            value: /v1/ops/admin-accounts/[^/]+/designations/[^/]+
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/admin-accounts/[^/]+/invitation
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/admin-accounts/[^/]+/invitation
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/admin-accounts/[^/]+/permission-changes
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/admin-accounts/[^/]+/permission-changes
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/admin-accounts/[^/]+/removal
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/admin-accounts/[^/]+/removal
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/admin-accounts/[^/]+/role
+          method: PUT
+        - path:
+            type: RegularExpression
+            value: /v1/ops/admin-accounts/[^/]+/role
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/admin-accounts/[^/]+/sessions
+          method: DELETE
+        - path:
+            type: RegularExpression
+            value: /v1/ops/admin-accounts/[^/]+/sessions
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/admin-accounts/[^/]+/sessions/[^/]+
+          method: DELETE
+        - path:
+            type: RegularExpression
+            value: /v1/ops/admin-accounts/[^/]+/sessions/[^/]+
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/alerts
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/alerts
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/approval-requests
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/approval-requests
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/ops/approval-requests
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/approval-requests/[^/]+
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/approval-requests/[^/]+
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/approval-requests/[^/]+/approvals
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/approval-requests/[^/]+/approvals
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/approval-requests/[^/]+/rejections
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/approval-requests/[^/]+/rejections
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/approval-requests/[^/]+/withdrawals
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/approval-requests/[^/]+/withdrawals
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/artists
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/artists
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/ops/artists
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/artists/[^/]+/aliases
+          method: PUT
+        - path:
+            type: RegularExpression
+            value: /v1/ops/artists/[^/]+/aliases
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/audit-checkpoints
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/audit-checkpoints
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/ops/audit-checkpoints
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/audit-checkpoints/[^/]+
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/audit-checkpoints/[^/]+
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/audit-checkpoints/[^/]+/verification
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/audit-checkpoints/[^/]+/verification
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/audit-checkpoints/[^/]+/verification-bundles
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/audit-checkpoints/[^/]+/verification-bundles
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/bot-review-samples/[^/]+/judgement
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/bot-review-samples/[^/]+/judgement
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/cases
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/cases
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/cases/[^/]+
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/cases/[^/]+
+          method: PATCH
+        - path:
+            type: RegularExpression
+            value: /v1/ops/cases/[^/]+
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/cases/[^/]+/cancellation-decision
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/cases/[^/]+/cancellation-decision
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/cases/[^/]+/replies
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/cases/[^/]+/replies
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/cases/[^/]+/system-refund
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/cases/[^/]+/system-refund
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/cases/[^/]+/verification-appeal-decision
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/cases/[^/]+/verification-appeal-decision
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/command-dry-runs
+          method: POST
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: x-peaket-app
+                value: console
+              - name: x-forwarded-for
+                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+            remove:
+              - x-peaket-browser-traceparent
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: X-Trace-Id
+                value: "%TRACE_ID%"
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: ops-svc
+          namespace: core
+          port: 8080
+    - matches:
+        - path:
+            type: Exact
             value: /v1/ops/command-dry-runs
           method: OPTIONS
         - path:
@@ -1457,284 +1545,6 @@ spec:
             type: RegularExpression
             value: /v1/ops/compliance/notices/[^/]+/takedown
           method: OPTIONS
-      filters:
-        - type: RequestHeaderModifier
-          requestHeaderModifier:
-            set:
-              - name: x-peaket-app
-                value: console
-              - name: x-forwarded-for
-                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
-            remove:
-              - x-peaket-browser-traceparent
-        - type: ResponseHeaderModifier
-          responseHeaderModifier:
-            set:
-              - name: X-Trace-Id
-                value: "%TRACE_ID%"
-      backendRefs:
-        - group: ""
-          kind: Service
-          name: ops-svc
-          namespace: core
-          port: 8080
-    - matches:
-        - path:
-            type: RegularExpression
-            value: /v1/ops/compliance/notices/[^/]+/withdrawal
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/compliance/notices/[^/]+/withdrawal
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/decisions
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/decisions
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/decisions
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/decisions/[^/]+
-          method: PATCH
-        - path:
-            type: RegularExpression
-            value: /v1/ops/decisions/[^/]+
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/event-cancellations
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/event-cancellations
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/event-cancellations
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/event-cancellations/[^/]+
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/event-cancellations/[^/]+
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/event-cancellations/[^/]+/approvals
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/event-cancellations/[^/]+/approvals
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/event-cancellations/[^/]+/judgement
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/event-cancellations/[^/]+/judgement
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/event-cancellations/[^/]+/pauses
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/event-cancellations/[^/]+/pauses
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/event-cancellations/[^/]+/rejections
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/event-cancellations/[^/]+/rejections
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/event-cancellations/[^/]+/resumptions
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/event-cancellations/[^/]+/resumptions
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/evidence-bundles
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/evidence-bundles
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/evidence-bundles/[^/]+
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/evidence-bundles/[^/]+
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/evidence-bundles/[^/]+/exports
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/evidence-bundles/[^/]+/exports
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/evidence-bundles/[^/]+/hold-changes
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/evidence-bundles/[^/]+/hold-changes
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/evidence-bundles/[^/]+/hold-end-confirmations
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/evidence-bundles/[^/]+/hold-end-confirmations
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/evidence-bundles/[^/]+/hold-end-requests
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/evidence-bundles/[^/]+/hold-end-requests
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/external-posts
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/external-posts
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/external-posts
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/external-posts/[^/]+/capture
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/external-posts/[^/]+/capture
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/fan-lookups
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/fan-lookups
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fans/[^/]+
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fans/[^/]+
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fans/[^/]+/cases
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fans/[^/]+/cases
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fans/[^/]+/orders
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fans/[^/]+/orders
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fans/[^/]+/queue-entries
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fans/[^/]+/queue-entries
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fans/[^/]+/tickets
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fans/[^/]+/tickets
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fans/[^/]+/transfers
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fans/[^/]+/transfers
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fans/[^/]+/unmaskings
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fans/[^/]+/unmaskings
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/fraud-cases
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/fraud-cases
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/fraud-cases
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fraud-cases/[^/]+
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fraud-cases/[^/]+
-          method: PATCH
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fraud-cases/[^/]+
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fraud-cases/[^/]+/action-requests
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fraud-cases/[^/]+/action-requests
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fraud-cases/[^/]+/appeal-requests
-          method: POST
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -1775,6 +1585,284 @@ spec:
     - matches:
         - path:
             type: RegularExpression
+            value: /v1/ops/compliance/notices/[^/]+/withdrawal
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/compliance/notices/[^/]+/withdrawal
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/decisions
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/decisions
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/ops/decisions
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/decisions/[^/]+
+          method: PATCH
+        - path:
+            type: RegularExpression
+            value: /v1/ops/decisions/[^/]+
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/event-cancellations
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/event-cancellations
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/ops/event-cancellations
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/event-cancellations/[^/]+
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/event-cancellations/[^/]+
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/event-cancellations/[^/]+/approvals
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/event-cancellations/[^/]+/approvals
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/event-cancellations/[^/]+/judgement
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/event-cancellations/[^/]+/judgement
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/event-cancellations/[^/]+/pauses
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/event-cancellations/[^/]+/pauses
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/event-cancellations/[^/]+/rejections
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/event-cancellations/[^/]+/rejections
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/event-cancellations/[^/]+/resumptions
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/event-cancellations/[^/]+/resumptions
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/evidence-bundles
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/evidence-bundles
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/evidence-bundles/[^/]+
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/evidence-bundles/[^/]+
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/evidence-bundles/[^/]+/exports
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/evidence-bundles/[^/]+/exports
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/evidence-bundles/[^/]+/hold-changes
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/evidence-bundles/[^/]+/hold-changes
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/evidence-bundles/[^/]+/hold-end-confirmations
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/evidence-bundles/[^/]+/hold-end-confirmations
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/evidence-bundles/[^/]+/hold-end-requests
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/evidence-bundles/[^/]+/hold-end-requests
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/external-posts
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/external-posts
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/ops/external-posts
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/external-posts/[^/]+/capture
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/external-posts/[^/]+/capture
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/fan-lookups
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/ops/fan-lookups
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fans/[^/]+
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fans/[^/]+
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fans/[^/]+/cases
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fans/[^/]+/cases
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fans/[^/]+/orders
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fans/[^/]+/orders
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fans/[^/]+/queue-entries
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fans/[^/]+/queue-entries
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fans/[^/]+/tickets
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fans/[^/]+/tickets
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fans/[^/]+/transfers
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fans/[^/]+/transfers
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fans/[^/]+/unmaskings
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fans/[^/]+/unmaskings
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/fraud-cases
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/fraud-cases
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/ops/fraud-cases
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+
+          method: PATCH
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+/action-requests
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+/action-requests
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+/appeal-requests
+          method: POST
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: x-peaket-app
+                value: console
+              - name: x-forwarded-for
+                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+            remove:
+              - x-peaket-browser-traceparent
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: X-Trace-Id
+                value: "%TRACE_ID%"
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: ops-svc
+          namespace: core
+          port: 8080
+    - matches:
+        - path:
+            type: RegularExpression
             value: /v1/ops/fraud-cases/[^/]+/appeal-requests
           method: OPTIONS
         - path:
@@ -2050,6 +2138,22 @@ spec:
           name: ops-svc
           namespace: core
           port: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: gw-ops-api-4
+  namespace: envoy-gateway-system
+  labels:
+    peaket.io/auth: token
+    peaket.io/route: gw-ops-api
+spec:
+  parentRefs:
+    - name: gw-ops
+      sectionName: ops-api
+  hostnames:
+    - ops-api.peaket.example
+  rules:
     - matches:
         - path:
             type: Exact

@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-fan.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 0c517bc74d20423fdc94f13642bf4e7ea67b2ec83d460ee859be517e5f29e36e
+# openapi info.version 1.0.0-draft · 계약 sha256 2af7885590c6cb6b0b6a1a3a5ed4ed4a5111555354d117d3c1c30e337fb287b0
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -154,6 +154,18 @@ spec:
           method: TRACE
         - path:
             type: RegularExpression
+            value: /v1/notification-read-all(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/notification-unread-count(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/notifications(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
             value: /v1/orders(/.*)?
           method: TRACE
         - path:
@@ -260,18 +272,6 @@ spec:
             type: RegularExpression
             value: /v1/tickets/[^/]+/device-keys(/.*)?
           method: TRACE
-        - path:
-            type: RegularExpression
-            value: /v1/tickets/[^/]+/returns(/.*)?
-          method: TRACE
-        - path:
-            type: RegularExpression
-            value: /v1/tickets/[^/]+/transfers(/.*)?
-          method: TRACE
-        - path:
-            type: RegularExpression
-            value: /v1/transfer-recipient-lookups(/.*)?
-          method: TRACE
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -284,6 +284,18 @@ spec:
             kind: HTTPRouteFilter
             name: peaket-trace-not-allowed
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/tickets/[^/]+/returns(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/tickets/[^/]+/transfers(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/transfer-recipient-lookups(/.*)?
+          method: TRACE
         - path:
             type: RegularExpression
             value: /v1/transfers(/.*)?
@@ -736,6 +748,38 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/identity/verifications/[^/]+/result
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/notification-read-all
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/notification-read-all
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/notification-unread-count
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/notification-unread-count
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/notifications
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/notifications
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/notifications/[^/]+/read
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/notifications/[^/]+/read
           method: OPTIONS
         - path:
             type: Exact

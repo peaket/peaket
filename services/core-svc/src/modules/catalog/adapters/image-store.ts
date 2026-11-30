@@ -5,10 +5,11 @@ import { dirname, join, resolve, sep } from 'node:path';
 import type { ImageObjectStore } from '../domain/media-ports.js';
 
 const ID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
-const NAME = '(?:240|1280|320|640|960)\\.(?:avif|webp)';
-const QUARANTINE = new RegExp(`^quarantine/(?:production|review)/${ID}$`);
-const STAGING = new RegExp(`^staging/(?:production|review)/${ID}/${NAME}$`);
-const PUBLIC = new RegExp(`^(?:production|review)/${ID}/${NAME}$`);
+const KIND = '(?:production|banner|review)';
+const NAME = '(?:(?:240|320|640|960|1280)\\.(?:avif|webp)|(?:1280)\\.webp)';
+const QUARANTINE = new RegExp(`^quarantine/${KIND}/${ID}$`);
+const STAGING = new RegExp(`^staging/${KIND}/${ID}/${NAME}$`);
+const PUBLIC = new RegExp(`^${KIND}/${ID}/${NAME}$`);
 
 function checked(re: RegExp, key: string): string {
   if (!re.test(key)) throw new Error('정한 꼴이 아닌 객체 키');
@@ -38,6 +39,9 @@ export class MemoryImageObjectStore implements ImageObjectStore {
   }
   async putPublic(key: string, bytes: Uint8Array, contentType: string): Promise<void> {
     this.published.set(checked(PUBLIC, key), { bytes, contentType });
+  }
+  async publicExists(key: string): Promise<boolean> {
+    return this.published.has(checked(PUBLIC, key));
   }
   async deletePublic(key: string): Promise<void> {
     this.published.delete(checked(PUBLIC, key));
@@ -93,6 +97,15 @@ export class LocalFolderImageStore implements ImageObjectStore {
   }
   async putPublic(key: string, bytes: Uint8Array): Promise<void> {
     await this.#write(this.#path('public', checked(PUBLIC, key)), bytes);
+  }
+  async publicExists(key: string): Promise<boolean> {
+    try {
+      await stat(this.#path('public', checked(PUBLIC, key)));
+      return true;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      throw e;
+    }
   }
   async deletePublic(key: string): Promise<void> {
     await rm(this.#path('public', checked(PUBLIC, key)), { force: true });

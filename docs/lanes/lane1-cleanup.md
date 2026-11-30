@@ -382,3 +382,18 @@
 - F-10-1(IR-07, 구현 리뷰 낮음): 원천 저하 로그 이름이 계획의 `home_feed_source_degraded`와 달리 `home_feed_layout_degraded`이고, `home_cache_invalidate_failed`에 지표가 없다. 정본 search §2.4의 '로그·지표'를 맞춘다(`application/home-feed.ts`, `application/home-cache.ts`, TR-14).
 - F-10-1(IR-08, 구현 리뷰 낮음): 계획 I-05가 요구한 `docs/BUILD_ORDER.md` F-10-1·HOT-305 줄, `docs/lanes/lane1.md`, `docs/data.md` §2 구현 자리가 아직 구현 결과를 가리키지 않는다. 기록 단계에서 맞춘다.
 - F-10-1(IR-09, 구현 리뷰 낮음): `NoopNextCacheInvalidator`가 쓰이지 않고 `INTERNAL_TOKEN` 제공자가 `catalog.module.ts`에 두 번씩 있다. 지운다(`adapters/http-next-cache.ts`, `catalog.module.ts:247,275,286,311`).
+- F-10-2(2026-11-26 시험 리뷰 TR-19 낮음): image-worker 통합 시험이 같은 원본 키를 다시 맡겼을 때 파생본 키 목록만 견준다. 바이트·ETag·LastModified가 그대로인지(공개 파생본을 덮어쓰지 않았는지)는 이후 구현 단계에서 시험을 더한다.
+- F-10-2(2026-11-26 시험 리뷰 TR-20 낮음): S3 저장소 시험이 `randomUUID()`(v4)를 쓰는데 `docs/data.md`는 이미지 ID를 UUIDv7로 정한다. 또 image-worker 배포 값 시험 주석은 AWS 자격 증명을 Secret으로 받는다고 하면서 `secretEnvFrom`을 금지한다. UUIDv7 시험 값과 AWS 자격 증명 전달 방식(서비스 어카운트 IRSA만 쓸지)을 구현 전에 정리한다.
+- F-10-2(2026-11-26 시험 재리뷰 낮음 TR-05): `image-job.test`의 SQL 문자열 단언이 열 순서와 `timestamptz` 표기까지 고정해 조금 빡빡하다. 구현이 정본 `docs/data.md`와 같은 칸·제약을 갖는지만 보도록 느슨하게 바꾼다.
+- F-10-2(2026-11-26 시험 재리뷰 낮음 TR-06): 화소 상한 정확한 +1(40,000,001)은 시험하지 않고 8,000×5,001(40,008,000)로 본다. +1 경계 시험을 더한다.
+- F-10-2(2026-11-26 시험 재리뷰 낮음 TR-07): `image-worker-queue.test`가 실제 20ms를 기다린다. 계획 §7의 '실제 시간을 기다리지 않는다'에 맞게 가짜 시계·즉시 resolve로 바꾼다.
+- F-10-2(2026-11-26 시험 재리뷰 낮음 TR-10): 폭 960 정확한 경계는 시험하지 않는다(959·1,280만). 960 경계를 더한다.
+- F-10-2(2026-11-26 시험 재리뷰 낮음 TR-13): IRSA 버킷 이름이 임의 허용이고, 공용 차트에 `serviceAccountAnnotations`를 싣는 변경이 계획 §4 E6 파일 목록에 아직 없다. 버킷 이름을 고정하고 차트 파일을 계획에 더한다.
+- F-10-2(2026-11-26 시험 재리뷰 낮음 TR-18): EXIF·GPS는 보지만 XMP 별도 문자열은 보지 않는다. XMP 메타데이터 제거 시험을 더한다.
+- F-10-2(2026-11-26 구현 리뷰 중간 IR-08): `DrizzleImageJobStore.save`가 `id`만 보고 써서 lease가 만료돼 다른 파드가 집은 작업을 늦게 덮어쓸 수 있다. `lease_until`·lease 토큰을 조건에 넣어 소유를 확인한다(복제를 늘릴 때).
+- F-10-2(2026-11-26 구현 리뷰 낮음 IR-09): `S3ImageObjectStore.putPublic`이 계획 §3의 `If-None-Match: *` 대신 HeadObject 뒤 PutObject를 쓴다. 같은 키의 동시 쓰기에서 원자적이지 않고, `image-worker-config.test.ts:120`의 정적 단언은 주석 낱말로 통과한다. SDK의 `IfNoneMatch`를 실제로 싣고, 모토가 무시하면 시험 대역에서 대신 거절하게 한다.
+- F-10-2(2026-11-26 구현 리뷰 낮음 IR-11): `deploy/workloads/image-worker/values.yaml`은 endpoint를 `moto.data.svc.cluster.local:5000`으로 두지만 egress는 `10.20.0.0/16:443` 하나다. 로컬 kind에 올릴 때 moto에 닿지 못하므로 로컬 전용 egress(또는 endpoint 없는 시험)와 배포 값을 맞춘다.
+- F-10-2(2026-11-26 구현 리뷰 낮음 IR-12): `image_job.id`를 `randomUUID()`(v4)로 만든다. `docs/data.md` §2는 UUIDv7이므로 `uuidv7(clock)`로 바꾼다.
+- F-10-2(2026-11-26 구현 리뷰 낮음 IR-13): `createImageQueue`가 시한을 넘긴 작업을 취소하지 않고 다음 작업을 시작해 동시 처리 1이 깨질 수 있다. 시한 뒤 원래 작업의 정리를 기다리거나 sharp 취소 수단을 둔다.
+- F-10-2(2026-11-26 구현 리뷰 낮음 IR-14): image-worker가 `TOO_SMALL`을 돌려주지 않아 후기 사진 짧은 변 320px 미만을 거르지 않는다. F-10-1이 이 포트를 쓰기 전에 worker 또는 review 경로에 최소 크기 검사를 둔다.
+- F-10-2(2026-11-26 구현 리뷰 낮음 IR-17): 워커는 성공·거절에도 `attempts`를 +1 하지만 순수 상태 함수는 +하지 않는다. `docs/data.md`의 '다시 맡긴 횟수' 뜻과 시험 단언(`image-job.int` 첫 성공 attempts 1)을 한쪽으로 맞춘다.

@@ -235,6 +235,12 @@ spec:
     - matches:
         - path:
             type: PathPrefix
+            value: /v1/ops/notification-deliveries
+        - path:
+            type: PathPrefix
+            value: /v1/ops/notification-templates
+        - path:
+            type: PathPrefix
             value: /v1/ops/events/{eventId}/demand-forecast
         - path:
             type: PathPrefix

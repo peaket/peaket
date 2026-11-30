@@ -1,6 +1,6 @@
 -- 후기 사진(F-07-10, POL-042 ⑥, ADR-0066, docs/data.md §2 review_image).
 -- 원본 키는 두지 않는다. image-worker가 다시 인코딩한 파생본 두 개(240·1280 WebP)의 키만 둔다.
--- 번호 0052: F-10-2가 0050_image_job, F-10-1이 0051부터를 쓴다(감독 조정 2026-11-26).
+-- 번호 0052: F-10-2가 0059_image_job, F-10-1이 0051부터를 쓴다(감독 조정 2026-11-26).
 CREATE TABLE "review_image" (
 	"id" uuid PRIMARY KEY,
 	"review_id" uuid,

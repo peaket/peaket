@@ -215,6 +215,15 @@ spec:
             value: /v1/identity/verifications
         - path:
             type: PathPrefix
+            value: /v1/notifications
+        - path:
+            type: PathPrefix
+            value: /v1/notification-read-all
+        - path:
+            type: PathPrefix
+            value: /v1/notification-unread-count
+        - path:
+            type: PathPrefix
             value: /v1/device-approval-lookups
         - path:
             type: PathPrefix

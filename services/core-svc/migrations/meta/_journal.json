@@ -365,6 +365,13 @@
       "when": 1796000000004,
       "tag": "0058_home_layout_read",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1796000000005,
+      "tag": "0059_image_job",
+      "breakpoints": true
     }
   ]
 }

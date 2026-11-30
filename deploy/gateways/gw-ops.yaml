@@ -419,6 +419,9 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: gw-ops-api-3
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: gw-ops-api-4
   cors:
     allowOrigins:
       - https://console.peaket.example
@@ -512,6 +515,9 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: gw-ops-api-3
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: gw-ops-api-4
   lua:
     - type: ValueRef
       valueRef:

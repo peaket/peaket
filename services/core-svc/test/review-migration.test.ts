@@ -1,5 +1,5 @@
 // MIG-01: F-07-10의 core-svc 마이그레이션 번호는 0052다(감독 조정, 2026-11-26).
-// F-10-2가 0050_image_job.sql, F-10-1이 0051부터를 쓴다. 이 기능은 0050·0051을 만들지 않고,
+// F-10-2가 0059_image_job.sql, F-10-1이 0051부터를 쓴다. 이 기능은 0050·0051을 만들지 않고,
 // 0052_review_image.sql 한 파일에 review_image 표·CHECK·부분 유일 색인·색인·권한을 넣으며,
 // 저널 idx 52의 when은 0047보다 커야 한다. 정본 권한 표는 docs/data.md §2에 먼저 적는다.
 // GRANT는 review-grants.test.ts의 grantsOf처럼 주석을 지우고 따옴표·TABLE·public.을 허용해 '역할 표 권한 [칸]'으로 푼다.

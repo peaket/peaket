@@ -1,5 +1,5 @@
 // 홈 피드 읽기 표의 마이그레이션(HOT-305, MIG-01, 2026-11-26).
-// 같은 갈래 F-10-2가 core-svc 0050_image_job.sql을 계획·시험까지 잡았으므로 F-10-1은 0058을 쓴다.
+// 같은 갈래 F-10-2가 core-svc 0059_image_job.sql을 계획·시험까지 잡았으므로 F-10-1은 0058을 쓴다.
 // 파일·저널만 보지 않고 SQL의 표별 칸·색인 칸·GRANT 역할(TO core_app만)까지 본다(TR-09·TR-18).
 // 기준 트리에서는 0058 파일이 없어 실패한다.
 import { existsSync, readFileSync } from 'node:fs';
