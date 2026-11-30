@@ -358,6 +358,13 @@
       "when": 1795850000000,
       "tag": "0057_booking_confirmed_template_version",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1796000000004,
+      "tag": "0058_home_layout_read",
+      "breakpoints": true
     }
   ]
 }
