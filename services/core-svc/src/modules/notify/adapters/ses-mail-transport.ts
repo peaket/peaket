@@ -13,7 +13,7 @@ export interface SesSendInput {
   Content: {
     Simple: {
       Subject: { Data: string; Charset: 'UTF-8' };
-      Body: { Text: { Data: string; Charset: 'UTF-8' } };
+      Body: { Text: { Data: string; Charset: 'UTF-8' }; Html?: { Data: string; Charset: 'UTF-8' } };
       Headers?: { Name: string; Value: string }[];
     };
   };
@@ -97,7 +97,10 @@ export class SesMailTransport implements MailTransport {
       Content: {
         Simple: {
           Subject: { Data: input.subject, Charset: 'UTF-8' },
-          Body: { Text: { Data: input.body, Charset: 'UTF-8' } },
+          Body: {
+            Text: { Data: input.body, Charset: 'UTF-8' },
+            ...(input.html ? { Html: { Data: input.html, Charset: 'UTF-8' } } : {}),
+          },
           ...(headers.length ? { Headers: headers } : {}),
         },
       },

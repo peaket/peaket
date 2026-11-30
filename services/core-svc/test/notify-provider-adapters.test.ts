@@ -14,7 +14,7 @@ interface SesInput {
   Content: {
     Simple: {
       Subject: { Data: string; Charset?: string };
-      Body: { Text: { Data: string; Charset?: string } };
+      Body: { Text: { Data: string; Charset?: string }; Html?: { Data: string; Charset?: string } };
       Headers?: { Name: string; Value: string }[];
     };
   };
@@ -113,7 +113,7 @@ describe('GAT-250 B 운영 대행 어댑터', () => {
 
     const sent: SesInput[] = [];
     const t = new SesMailTransport(sesBase({ send: async (input) => { sent.push(input); return { MessageId: 'ses-1' }; } }));
-    const r = await t.send(mail());
+    const r = await t.send(mail({ html: '<p>환급 금액 110,000원</p>' }));
 
     expect(sent).toHaveLength(1);
     const s = sent[0]!;
@@ -122,6 +122,8 @@ describe('GAT-250 B 운영 대행 어댑터', () => {
     expect(s.ConfigurationSetName).toBe('peaket-notify-events');
     expect(s.Content.Simple.Subject.Data).toBe('환급이 완료되었습니다');
     expect(s.Content.Simple.Body.Text.Data).toContain('110,000원');
+    expect(s.Content.Simple.Body.Html?.Data).toContain('<p>환급 금액 110,000원</p>');
+    expect(s.Content.Simple.Body.Html?.Charset).toBe('UTF-8');
     expect((s.Content.Simple.Headers ?? []).map((h) => h.Name.toLowerCase())).toEqual(['list-unsubscribe', 'list-unsubscribe-post']);
     expect(s.EmailTags).toEqual([{ Name: 'peaket-dedup', Value: createHash('sha256').update(mail().messageKey, 'utf8').digest('base64url') }]);
     expect(s.EmailTags[0]!.Value).toMatch(/^[A-Za-z0-9_-]{43}$/);
