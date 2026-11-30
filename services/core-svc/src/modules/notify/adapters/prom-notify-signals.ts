@@ -80,7 +80,7 @@ export class PromNotifySignals implements NotifySignals {
     this.#latency.set({ kind, channel }, seconds);
     this.#slow.inc({ kind, channel });
   }
-  suppressed(reason: 'not_confirmed' | 'not_allowed'): void {
+  suppressed(reason: 'not_confirmed' | 'not_allowed' | 'night' | 'quiet_ad' | 'unsubscribed' | 'expired'): void {
     this.#suppressed.inc({ reason });
   }
   tierNameMissing(): void {

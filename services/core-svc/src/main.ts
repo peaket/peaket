@@ -72,6 +72,7 @@ import {
   NotificationIntake,
   NotifyEventHandler,
   PromNotifySignals,
+  ProviderEventsMetrics,
   WebhookDispatcher,
   WebhookWorker,
 } from './modules/notify/index.js';
@@ -316,7 +317,9 @@ const supportGrpcPort = process.env.PEAKET_SUPPORT_GRPC_PORT ? Number(process.en
 const supportGrpc = supportGrpcPort && Number.isInteger(supportGrpcPort) ? startSupportGrpc({ port: supportGrpcPort, ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}), views: supportViews }) : undefined;
 shopSignals.register(service.metrics.registry);
 saleConfigMetrics.register(service.metrics.registry);
+// notify_suppressed_total은 PromNotifySignals가 한 번만 등록한다(중복 등록은 prom-client가 던진다)
 notifySignals.register(service.metrics.registry);
+service.app.get(ProviderEventsMetrics).register(service.metrics.registry);
 if (eligibilityCopy instanceof UnwiredSaleEligibilityCopy) eligibilityCopy.register(service.metrics.registry);
 eligibilityMetrics.register(service.metrics.registry);
 // 검색 전용 연결 묶음의 대기 수(게이지 search_pool_waiting, SR-T13 ①). 기본 core_app 묶음이 아니라 검색 묶음을 넘긴다

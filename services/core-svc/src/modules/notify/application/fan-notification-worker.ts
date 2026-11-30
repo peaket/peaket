@@ -3,6 +3,7 @@
 import type { Clock } from '@peaket/platform';
 import {
   FanNotifyProblem,
+  isAdSendAllowed,
   isNightKst,
   isSmsJobAllowed,
   isSubscriptionNotice,
@@ -55,9 +56,12 @@ export interface FanNotificationWorkerDeps {
   readonly noticeReader?: BookingNoticeReader;
   /** F-06-8 이메일의 판매자·등급 이름(보낼 때 읽는다) */
   readonly catalog?: NoticeCatalogView;
-  readonly signals?: NotifySignals;
+  /** F-06-8 발송 지표와 F-06-6 억제 사유(notify_suppressed_total)를 함께 받는다. 억제 사유만 필수다 */
+  readonly signals?: NotificationWorkerSignals;
   readonly log?: (line: Record<string, unknown>) => void;
 }
+
+export type NotificationWorkerSignals = Pick<NotifySignals, 'suppressed'> & Partial<NotifySignals>;
 
 export interface WorkerResult {
   attempted: number;
@@ -109,7 +113,7 @@ export class FanNotificationWorker {
     const due = await this.d.store.leaseDueJobs(now, limit, NOTIFY_LEASE_MS);
     const out: WorkerResult = { attempted: due.length, sent: 0, retrying: 0, dead: 0, expired: 0, failed: 0, suppressed: 0 };
     const bookingDue = due.filter((j) => j.kind === 'BOOKING_CONFIRMED').length;
-    if (bookingDue > 0) this.d.signals?.dueBacklog('BOOKING_CONFIRMED', bookingDue);
+    if (bookingDue > 0) this.d.signals?.dueBacklog?.('BOOKING_CONFIRMED', bookingDue);
     for (const job of due) {
       try {
         await this.#one(job, now, out);
@@ -126,6 +130,14 @@ export class FanNotificationWorker {
     if (now.getTime() >= job.expiresAt.getTime()) {
       await this.#finish(job, now, 'EXPIRED', null);
       out.expired += 1;
+      return;
+    }
+    // 광고는 보내는 순간이 21:00~08:00 KST면 어느 채널로도 보내지 않는다. 다음 낮으로 미루지 않는다(notify §7.3)
+    if (job.kind === 'AD' && !isAdSendAllowed(job.kind, now.getTime())) {
+      await this.d.store.deleteJob(job.dedupKey);
+      out.suppressed += 1;
+      this.d.signals?.suppressed('quiet_ad');
+      this.d.log?.({ kind: 'notify-suppressed', reason: 'quiet_ad', dedupKey: job.dedupKey });
       return;
     }
 
@@ -147,11 +159,13 @@ export class FanNotificationWorker {
       if (!subscription || subscription.status !== 'ACTIVE') {
         await this.d.store.deleteJob(job.dedupKey);
         out.suppressed += 1;
+        this.d.signals?.suppressed('unsubscribed');
         return;
       }
       if (job.channel === 'WEB_PUSH' && isNightKst(now.getTime()) && !subscription.nightPush) {
         await this.d.store.deleteJob(job.dedupKey);
         out.suppressed += 1;
+        this.d.signals?.suppressed('night');
         return;
       }
     }
@@ -192,7 +206,7 @@ export class FanNotificationWorker {
         const err = e instanceof MailTransportError ? e : new MailTransportError('RETRYABLE', e instanceof Error ? e.message : 'transport-error');
         if (err.kind === 'PERMANENT') await this.#terminate(job, now, 'DEAD', null, out, 'dead');
         else if (err.kind === 'UNKNOWN' && !needsDubiousRetry(job.kind as FanNoticeKind)) await this.#terminate(job, now, 'FAILED', null, out, 'failed');
-        else await this.#retry(job, now, out, err.message);
+        else await this.#retry(job, now, out, err.message, err.retryAfterMs);
       }
       return;
     }
@@ -221,12 +235,12 @@ export class FanNotificationWorker {
       }
       const catalog = await this.d.catalog?.getBookingNotice(notice.eventId, notice.tierIds);
       if (!catalog || !catalog.seller) {
-        this.d.signals?.emailFailed();
+        this.d.signals?.emailFailed?.();
         await this.#retry(job, now, out, 'seller-missing');
         return;
       }
       const resolved = resolveBookingLocale(r.locale);
-      if (resolved.missing) this.d.signals?.templateMissing(r.locale);
+      if (resolved.missing) this.d.signals?.templateMissing?.(r.locale);
       const rendered = renderBookingConfirmed(resolved.locale, {
         vars: job.vars as Record<string, string | number>,
         seller: catalog.seller,
@@ -255,13 +269,13 @@ export class FanNotificationWorker {
       await this.#finish(job, now, 'SENT', sent.providerMessageId ?? null, job.attempts + 1, templateVersion);
       this.#observe(job, now);
       out.sent += 1;
-      if (job.kind === 'BOOKING_CONFIRMED') this.d.signals?.emailSent();
+      if (job.kind === 'BOOKING_CONFIRMED') this.d.signals?.emailSent?.();
     } catch (e) {
-      this.d.signals?.emailFailed();
+      this.d.signals?.emailFailed?.();
       const err = e instanceof MailTransportError ? e : new MailTransportError('RETRYABLE', e instanceof Error ? e.message : 'transport-error');
       if (err.kind === 'PERMANENT') await this.#terminate(job, now, 'DEAD', null, out, 'dead');
       else if (err.kind === 'UNKNOWN' && !needsDubiousRetry(job.kind as FanNoticeKind)) await this.#terminate(job, now, 'FAILED', null, out, 'failed');
-      else await this.#retry(job, now, out, err.message);
+      else await this.#retry(job, now, out, err.message, err.retryAfterMs);
     }
   }
 
@@ -269,8 +283,8 @@ export class FanNotificationWorker {
   #observe(job: NotificationJob, now: Date): void {
     if (job.kind !== 'BOOKING_CONFIRMED') return;
     const seconds = (now.getTime() - job.createdAt.getTime()) / 1000;
-    this.d.signals?.deliveryLatency(job.kind, job.channel, seconds);
-    if (seconds > 300) this.d.signals?.latencyOverTarget(job.kind, job.channel, seconds);
+    this.d.signals?.deliveryLatency?.(job.kind, job.channel, seconds);
+    if (seconds > 300) this.d.signals?.latencyOverTarget?.(job.kind, job.channel, seconds);
   }
 
   async #webPush(job: NotificationJob, now: Date, out: WorkerResult): Promise<void> {
@@ -350,17 +364,18 @@ export class FanNotificationWorker {
       const err = e instanceof SmsTransportError ? e : new SmsTransportError(smsFailureKind(e), e instanceof Error ? e.message : 'transport-error');
       if (err.kind === 'PERMANENT') await this.#terminate(job, now, 'DEAD', null, out, 'dead');
       else if (err.kind === 'UNKNOWN' && !needsDubiousRetry(job.kind as FanNoticeKind)) await this.#terminate(job, now, 'FAILED', null, out, 'failed');
-      else await this.#retry(job, now, out, err.message);
+      else await this.#retry(job, now, out, err.message, err.retryAfterMs);
     }
   }
 
-  async #retry(job: NotificationJob, now: Date, out: WorkerResult, reason: string): Promise<void> {
+  async #retry(job: NotificationJob, now: Date, out: WorkerResult, reason: string, retryAfterMs?: number): Promise<void> {
     const attempt = job.attempts + 1;
     if (attempt >= NOTIFY_MAX_ATTEMPTS) {
       await this.#terminate(job, now, 'DEAD', null, out, 'dead');
       return;
     }
-    const next = new Date(now.getTime() + notificationRetryDelayMs(attempt));
+    const delay = Math.max(notificationRetryDelayMs(attempt), retryAfterMs ?? 0);
+    const next = new Date(now.getTime() + delay);
     if (next.getTime() >= job.expiresAt.getTime()) {
       await this.#terminate(job, now, 'EXPIRED', null, out, 'expired');
       return;
@@ -373,7 +388,7 @@ export class FanNotificationWorker {
   async #terminate(job: NotificationJob, now: Date, status: 'DEAD' | 'FAILED' | 'EXPIRED', providerMessageId: string | null, out: WorkerResult, which: 'dead' | 'failed' | 'expired'): Promise<void> {
     await this.#finish(job, now, status, providerMessageId, job.attempts + 1);
     out[which] += 1;
-    if (status === 'DEAD' && job.kind === 'BOOKING_CONFIRMED') this.d.signals?.dead(job.kind);
+    if (status === 'DEAD' && job.kind === 'BOOKING_CONFIRMED') this.d.signals?.dead?.(job.kind);
   }
 
   async #finish(job: NotificationJob, now: Date, status: 'SENT' | 'FAILED' | 'DEAD' | 'EXPIRED', providerMessageId: string | null, attempts = job.attempts + 1, templateVersion?: string): Promise<void> {

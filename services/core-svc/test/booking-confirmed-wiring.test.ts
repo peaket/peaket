@@ -1,6 +1,7 @@
 // F-06-8 IR068-01·03·05·06·07·08·09: 조립·held_event 위치·판매자 7항목·catalog 실패·KST·표 HTML·제목 접두어.
 import { describe, expect, test } from 'vitest';
 import { CatalogBookingNoticeView, renderBookingConfirmed, SesMailTransport } from '../src/modules/notify/index.js';
+import { localVapidKey } from '../src/modules/notify/adapters/config.js';
 import { FAN_NOTIFY_MAIL, fanNotifyProviders } from '../src/modules/notify/notify.module.js';
 import { CATALOG, SELLER, eventOf, setupBooking } from './booking-confirmed-support.js';
 import { OPTOUT_KEY } from './fan-notify-support.js';
@@ -23,12 +24,24 @@ const input = (locale: 'ko' | 'en' | 'ja' | 'zh' = 'ko') => ({
 
 describe('F-06-8 구현 리뷰 IR068', () => {
   test('IR068-01 운영 메일 환경 값이 있으면 SES 어댑터를 조립한다', () => {
+    const vapid = localVapidKey();
     const { providers } = fanNotifyProviders({
       storage: 'memory',
       env: {
         PEAKET_ENV: 'prod',
-        PEAKET_NOTIFY_MAIL_FROM: '피켓 <no-reply@notify.peaket.example>',
+        PEAKET_NOTIFY_MAIL_PROVIDER: 'ses',
+        PEAKET_SES_REGION: 'ap-northeast-2',
+        PEAKET_NOTIFY_MAIL_FROM: 'no-reply@notify.peaket.example',
+        PEAKET_NOTIFY_MAIL_FROM_DOMAIN: 'notify.peaket.example',
         PEAKET_NOTIFY_MAIL_REPLY_TO: 'help@peaket.example',
+        PEAKET_SES_CONFIGURATION_SET: 'peaket-notify',
+        PEAKET_SES_SNS_TOPIC_ARN: 'arn:aws:sns:ap-northeast-2:123456789012:peaket-notify-events',
+        PEAKET_NOTIFY_MAIL_RATE_PER_SEC: '10',
+        PEAKET_NOTIFY_SMS_PROVIDER: 'off',
+        PEAKET_NOTIFY_ALIMTALK_PROVIDER: 'off',
+        PEAKET_VAPID_PRIVATE_KEY: vapid.privateKey,
+        PEAKET_VAPID_PUBLIC_KEY: vapid.publicKey,
+        PEAKET_VAPID_SUBJECT: vapid.subject,
       },
       wiring: { optOutKey: OPTOUT_KEY },
     });
