@@ -17,22 +17,28 @@ export const CORE_NOTIFY_GROUP = (env: string): string => `peaket.core-svc-notif
 export const CORE_NOTIFY_TOPICS = [TRADE_ORDERS_TOPIC] as const;
 export { BookingConfirmedHandler, TRADE_ORDERS_TOPIC } from './booking-confirmed.js';
 
-/** 지금 읽는 토픽(탈퇴 사건·계정 병합·회차 판매 상태) */
+/** core ???? ?? ??(?? ????? ????? ?? ??) */
 export const CORE_TOPICS = [ACCOUNTS_WITHDRAWN_TOPIC, CATALOG_ACCOUNTS_MERGED_TOPIC, SEATS_TOPIC] as const;
 
-/** 토픽마다의 처리기 */
+/** F-06-1 ?? ????? ?? ???? ? ?? ??(??? ?? ????? ??). ?? ??? core? ????? ?? ??? */
+export const CORE_INTAKE_TOPICS = ['identity.login-methods-changed', 'trade.orders'] as const;
+
+/** main ??? ??? ?? ?? ??(F-05-8?F-06-1?F-07-12) */
+export const CORE_ALL_TOPICS = [...CORE_TOPICS, ...CORE_INTAKE_TOPICS] as const;
+
+/** ????? ??? */
 export interface CoreEventHandlers {
-  /** 탈퇴·계정 병합 두 토픽을 함께 맡는 처리기(CoreAccountEventHandler). 없으면 accountsMerged를 따로 준다 */
+  /** ????? ?? ? ??? ?? ?? ???(CoreAccountEventHandler). ??? accountsMerged? ?? ?? */
   accountsWithdrawn: KeyedHandler<unknown>;
-  /** 계정 병합만 따로 맡길 때. 없으면 accountsWithdrawn를 쓴다 */
+  /** ?? ??? ?? ?? ?. ??? accountsWithdrawn? ?? */
   accountsMerged?: KeyedHandler<unknown>;
   saleChanged: KeyedHandler<unknown>;
 }
 
-/** 읽은 값: 그 토픽 처리기의 값, 또는 모르는 토픽 */
+/** ?? ?: ? ?? ???? ?, ?? ??? ?? */
 export type CoreEvent = { topic: string; event: unknown } | { topic: string; unknown: true; key: string };
 
-/** 토픽으로 나눠 맡기는 처리기(queue-svc QueueEventsHandler와 같은 꼴). 업무 키는 토픽 처리기의 것이다 */
+/** ???? ?? ??? ???(queue-svc QueueEventsHandler? ?? ?). ?? ?? ?? ???? ??? */
 export class CoreEventsHandler implements KeyedHandler<CoreEvent> {
   readonly #byTopic: Map<string, KeyedHandler<unknown>>;
 
@@ -60,15 +66,12 @@ export class CoreEventsHandler implements KeyedHandler<CoreEvent> {
     return this.#byTopic.get(e.topic)!.eventKeyOf?.(e.event);
   }
 
-  /** @throws RangeError 모르는 토픽(키 단위 소비자가 보류한다). 그 밖은 토픽 처리기의 것 */
+  /** @throws RangeError ??? ??(? ?? ???? ????). ? ?? ?? ???? ? */
   async handle(e: CoreEvent, m: ConsumedMessage): Promise<void> {
-    if ('unknown' in e) throw new RangeError(`core-svc가 읽지 않는 토픽이다: ${e.topic}`);
+    if ('unknown' in e) throw new RangeError(`core-svc? ?? ?? ????: ${e.topic}`);
     await this.#byTopic.get(e.topic)!.handle(e.event, m);
   }
 }
-
-/** 탈퇴·계정 병합 두 토픽(F-05-8 합성 처리기) */
-export const CORE_ALL_TOPICS = CORE_TOPICS;
 
 /** 브로커 주소 모양(플랫폼 loadOutboxRelayProcessConfig의 BROKER와 같은 규칙, queue-svc와 같다) */
 const BROKER = /^[A-Za-z0-9.-]+:\d{1,5}$/;

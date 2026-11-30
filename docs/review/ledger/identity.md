@@ -387,7 +387,7 @@
 | v5.0.0-6.6.1 | — | L2 | 전화·SMS로 일회용 코드를 보내는 인증은 미리 검증한 번호에만, 더 강한 수단과 함께, 보안 위험을 알리며 제공하고, L3에서는 제공하지 않는다. | 해당 없음 | B | 해당 없음: SMS 기반 인증을 전혀 쓰지 않으며 TOTP와 패스키만 지원한다 |
 | v5.0.0-6.6.2 | — | L2 | 대역 외 인증 요청·코드·토큰은 만들어진 원래 인증 요청에 묶이고 앞뒤 다른 요청에 쓸 수 없다. | 해당 없음 | B | 해당 없음: 팬·관리 계정 로그인은 대역 외 인증을 쓰지 않는다. 스캐너 기기 승인의 확인 코드는 offline-gate.md 6.6.2가 판정한다 |
 | v5.0.0-6.6.3 | — | L2 | 코드 기반 대역 외 인증은 레이트 리밋으로 무차별 대입을 막는다(64비트 이상 코드도 고려). | 해당 없음 | B | 해당 없음: 팬·관리 계정 로그인은 대역 외 인증을 쓰지 않는다. 스캐너 기기 승인의 확인 코드 시도 제한은 offline-gate.md 6.6.3이 판정한다(identity I-T37) |
-| v5.0.0-6.8.1 | — | L2 | 복수의 IdP를 지원하면 다른 IdP를 통해(예: 같은 사용자 식별자로) 사용자를 사칭할 수 없어야 한다. 표준 완화책은 `(IdP, IdP_User_ID)`… | 자동 시험 | B | 시험: services/identity-svc/test/session-cases.ts |
+| v5.0.0-6.8.1 | — | L2 | 복수의 IdP를 지원하면 다른 IdP를 통해(예: 같은 사용자 식별자로) 사용자를 사칭할 수 없어야 한다. 표준 완화책은 `(IdP, IdP_User_ID)`… | 자동 시험 | B | 시험: services/identity-svc/test/merge-notice-contract.test.ts, services/identity-svc/test/session-cases.ts |
 | v5.0.0-6.8.2 | — | L2 | 소셜 제공자가 전달한 인증 어서션(ID 토큰 등)의 전자서명을 수신 즉시 무조건 검증한다. | 자동 시험 | B | 시험: apps/web/src/features/social-login/server/login-routes.test.mjs |
 | v5.0.0-6.8.3 | — | L2 | SAML 어서션은 유효 윈도우 내에서 단 1회만 소비되도록 보장한다. | 해당 없음 | B | 해당 없음: SAML 프로토콜 미사용 |
 | v5.0.0-6.8.4 | — | L2 | 요구되는 인증 강도를 IdP 클레임(`acr`·`amr`·`auth_time`)으로 확인하며 미제공 시 최저 강도로 간주한다. | 자동 시험 | B | 시험: apps/web/src/features/social-login/server/login-routes.test.mjs, services/identity-svc/test/session-cases.ts |

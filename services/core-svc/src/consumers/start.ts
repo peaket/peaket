@@ -1,14 +1,15 @@
-// core-svc Kafka 소비자를 건다(W7-audit COV2-06, F-07-12 RV-02): 플랫폼 키 단위 소비자 하나(runKeyedConsumer, 그룹 peaket.core-svc.<환경>)가
-// 탈퇴 토픽과 회차 판매 상태가 실린 trade.seats를 읽는다. 토픽별 처리기는 CoreEventsHandler가 맡긴다. 보류는 core DB held_event(pid를 뺀 값)다.
+// core-svc Kafka 소비자를 건다(W7-audit COV2-06, F-07-12 RV-02, F-06-1): 플랫폼 키 단위 소비자 하나(runKeyedConsumer, 그룹 peaket.core-svc.<환경>)가
+// 탈퇴 토픽·계정 병합·회차 판매 상태(trade.seats)·로그인 수단 변경·주문 사건(trade.orders)을 읽는다. 토픽별 처리는 라우터가 나눠 맡긴다.
+// 계정 병합은 core(찜 병합)와 notify(알림)가 함께 맡고, 주문 사건은 notify가 알림 네 종류만 처리한다. 보류는 core DB held_event(pid를 뺀 값)다.
 // 소비자와 함께 탈퇴 후기 다시 정리 반복(review-recheck.ts, 소유자 결정 2026-11-16 OPEN[44], ADR-0278)을 켜고, 멈출 때는 반복을 먼저 멈춘다.
 // 커밋이 없을 때는 가장 이른 곳부터 읽는다(플랫폼 기본, docs/streaming.md §2.6). 서비스 이름 core-svc로 소비자 지표(consumer_*)를 낸다.
 // 이 파일만 Kafka 클라이언트(네이티브 모듈, @peaket/platform/stream-worker)를 싣는다.
-import { type Clock, type Database, drizzleHeldEventStore, heldEventCounts, type KafkaAuth, type KeyedHandler, type Registry, systemClock } from '@peaket/platform';
+import { type Clock, type ConsumedMessage, type Database, drizzleHeldEventStore, heldEventCounts, type KafkaAuth, type KeyedHandler, type Registry, systemClock } from '@peaket/platform';
 import { runKeyedConsumer } from '@peaket/platform/stream-worker';
+import type { NotificationIntake, NotifyEventHandler, NotifyKafkaEvent } from '../modules/notify/index.js';
 import { BookingConfirmedHandler } from './booking-confirmed.js';
-import { CORE_GROUP, CORE_NOTIFY_GROUP, CORE_NOTIFY_TOPICS, CORE_TOPICS, pidFreeHeldEventStore } from './index.js';
+import { CATALOG_ACCOUNTS_MERGED_TOPIC, CORE_ALL_TOPICS, CORE_GROUP, CORE_NOTIFY_GROUP, CORE_NOTIFY_TOPICS, CORE_TOPICS, pidFreeHeldEventStore } from './index.js';
 import { type ReviewRecheckLoopOptions, startReviewRecheckLoop } from './review-recheck.js';
-import type { NotificationIntake } from '../modules/notify/index.js';
 
 export interface CoreConsumersOptions {
   env: string;
@@ -20,6 +21,8 @@ export interface CoreConsumersOptions {
   database: Database;
   /** 토픽별 처리기를 맡기는 CoreEventsHandler(탈퇴·계정 병합·회차 판매 상태) */
   handler: KeyedHandler<unknown>;
+  /** F-06-1 notify 처리기(병합·로그인 수단·주문)를 같은 그룹에서 함께 읽는다. 없으면 core 토픽만 읽는다 */
+  notify?: NotifyEventHandler;
   registry?: Registry;
   logger?: { warn(o: object, msg?: string): void; info?(o: object, msg?: string): void };
   clock?: Clock;
@@ -45,16 +48,69 @@ export interface CoreConsumers {
 const CORE_CONSUMER_MAX_KEYS = 2;
 const CORE_CONSUMER_PARTITIONS = 1;
 
+type RoutedEvent =
+  | { kind: 'core'; event: unknown }
+  | { kind: 'merged'; catalog: unknown; notify: NotifyKafkaEvent }
+  | { kind: 'notify'; event: NotifyKafkaEvent };
+
+/**
+ * 한 소비자 그룹이 core 사건과 F-06-1 notify 사건을 함께 읽도록 토픽으로 가른다.
+ * 계정 병합은 찜 병합(core)과 병합 알림(notify)이 같은 사건을 함께 처리한다(둘 다 멱등).
+ */
+class CoreEventRouter implements KeyedHandler<RoutedEvent> {
+  constructor(
+    private readonly core: KeyedHandler<unknown>,
+    private readonly notify: NotifyEventHandler,
+  ) {}
+
+  async decode(m: ConsumedMessage): Promise<RoutedEvent> {
+    if (m.topic === CATALOG_ACCOUNTS_MERGED_TOPIC) {
+      const [catalog, notify] = await Promise.all([this.core.decode(m), this.notify.decode(m)]);
+      return { kind: 'merged', catalog, notify };
+    }
+    if (m.topic === 'identity.login-methods-changed' || m.topic === 'trade.orders') {
+      return { kind: 'notify', event: await this.notify.decode(m) };
+    }
+    return { kind: 'core', event: await this.core.decode(m) };
+  }
+
+  keyOf(e: RoutedEvent, m: ConsumedMessage): string {
+    if (e.kind === 'core') return this.core.keyOf(e.event, m);
+    if (e.kind === 'notify') return this.notify.keyOf(e.event);
+    // 병합 사건의 업무 키는 양쪽 모두 mergeId다
+    return this.core.keyOf(e.catalog, m);
+  }
+
+  eventKeyOf(e: RoutedEvent): string | undefined {
+    if (e.kind === 'core') return this.core.eventKeyOf?.(e.event);
+    if (e.kind === 'notify') return undefined;
+    return this.core.eventKeyOf?.(e.catalog);
+  }
+
+  async handle(e: RoutedEvent, m: ConsumedMessage): Promise<void> {
+    if (e.kind === 'core') {
+      await this.core.handle(e.event, m);
+      return;
+    }
+    if (e.kind === 'notify') {
+      await this.notify.handle(e.event);
+      return;
+    }
+    // 한쪽이 실패하면 사건을 보류하고 다음에 둘 다 다시 부른다(둘 다 멱등)
+    await this.core.handle(e.catalog, m);
+    await this.notify.handle(e.notify);
+  }
+}
+
 export function startCoreConsumers(o: CoreConsumersOptions): CoreConsumers {
-  const handler = o.handler;
-  const topics = [...CORE_TOPICS];
+  const handler: KeyedHandler<unknown> = o.notify ? new CoreEventRouter(o.handler, o.notify) : o.handler;
   const run = runKeyedConsumer({
     service: 'core-svc',
     brokers: o.brokers,
     clientId: o.clientId,
     auth: o.auth,
     groupId: CORE_GROUP(o.env),
-    topics,
+    topics: [...(o.notify ? CORE_ALL_TOPICS : CORE_TOPICS)],
     handler,
     held: pidFreeHeldEventStore(drizzleHeldEventStore(o.database, o.clock ?? systemClock)),
     registry: o.registry,

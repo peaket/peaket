@@ -4,13 +4,13 @@
 // 시작 파일(main.ts) 조립은 원문 대조로 본다(약한 검사다. 실제 동작은 test-int/review-withdrawn-consumer.int.test.ts가 본다).
 // I-T83 ⑤(W8-audit2a, 소유자 결정 2026-11-16 OPEN[44], ADR-0278): 소비자와 함께 탈퇴 후기 다시 정리 반복을 켜고, 멈출 때 반복을 먼저 멈춘다(docs/streaming.md §2.6).
 // 처리기는 익명화(anonymizeAccount) 대신 파기(purgeWithdrawn)를 부른다(docs/features/identity.md §8 '후기 파기').
-import type { Database, HeldEventInput, HeldEventStore } from '@peaket/platform';
+import type { ConsumedMessage, Database, HeldEventInput, HeldEventStore } from '@peaket/platform';
 import { PlatformConfigError, PlatformMetrics } from '@peaket/platform';
 import { runKeyedConsumer } from '@peaket/platform/stream-worker';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test, vi } from 'vitest';
-import { CORE_GROUP, CORE_TOPICS, CoreEventsHandler, kafkaConsumersFromEnv, pidFreeHeldEventStore } from '../src/consumers/index.js';
+import { CORE_ALL_TOPICS, CORE_GROUP, CORE_TOPICS, CoreEventsHandler, kafkaConsumersFromEnv, pidFreeHeldEventStore } from '../src/consumers/index.js';
 import { startCoreConsumers } from '../src/consumers/start.js';
 import { ReviewAccountWithdrawnHandler } from '../src/modules/review/index.js';
 
@@ -165,13 +165,59 @@ describe('COV2-06 Kafka 소비자 설정', () => {
     expect(prod.enabled && prod.auth?.mechanism).toBe('msk-iam');
   });
 
-  test('COV2-06 ⑧ 소비자 그룹은 peaket.core-svc.<환경>이고 탈퇴·계정 병합·회차 판매 상태 세 토픽을 읽는다', () => {
+  test('COV2-06 ? ??? ??? peaket.core-svc.<??>?? ???????? ?? ????? ??? ?? ???', () => {
     expect(CORE_GROUP('prod')).toBe('peaket.core-svc.prod');
     expect(CORE_GROUP('staging')).toBe('peaket.core-svc.staging');
-    // F-05-8 계정 병합과 F-07-12 RV-02 trade.seats(EventSaleChanged)를 같은 그룹 하나가 읽는다
+    // F-05-8 ?? ??? F-07-12 RV-02 trade.seats(EventSaleChanged)? core ???? ???
     expect([...CORE_TOPICS]).toEqual(['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats']);
+    // F-06-1 notify ???? ???? ?? ??? ??? ?? ????? ??? ?? ???(?? ?3.2)
+    expect([...CORE_ALL_TOPICS]).toEqual(['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats', 'identity.login-methods-changed', 'trade.orders']);
     const handler = new CoreEventsHandler({ accountsWithdrawn: { decode: async () => ({}), keyOf: () => 'k', handle: async () => undefined }, saleChanged: { decode: async () => ({}), keyOf: () => 'k', handle: async () => undefined } });
     expect(handler).toBeInstanceOf(CoreEventsHandler);
+  });
+
+  test('COV2-06 ⑧-2 notify를 조립하면 같은 그룹이 알림 토픽까지 읽고 계정 병합을 두 처리기에 넘긴다', async () => {
+    const order: string[] = [];
+    const MERGE_ID = '0190f3a1-7c2e-7a00-8000-0000000e0001';
+    // CoreEventsHandler 대역: 계정 병합의 찜 병합 몫
+    const core = {
+      decode: async () => {
+        order.push('core-decode');
+        return { topic: 'identity.accounts-merged', event: { mergeId: MERGE_ID } };
+      },
+      keyOf: () => MERGE_ID,
+      eventKeyOf: () => MERGE_ID,
+      handle: async () => {
+        order.push('core-handle');
+      },
+    };
+    // NotifyEventHandler 대역: 계정 병합의 알림 몫
+    const notify = {
+      decode: () => {
+        order.push('notify-decode');
+        return { topic: 'identity.accounts-merged', merged: { mergeId: MERGE_ID } };
+      },
+      keyOf: () => MERGE_ID,
+      handle: async () => {
+        order.push('notify-handle');
+      },
+    } as unknown as NonNullable<Parameters<typeof startCoreConsumers>[0]['notify']>;
+    const pool = { db: { execute: async () => ({ rows: [] }) } } as unknown as Database;
+    const recheck = { runWithdrawalRechecks: async () => ({ accounts: 0, purged: 0 }), oldestOverdueRecheckMs: async () => 0 };
+
+    vi.mocked(runKeyedConsumer).mockClear();
+    const run = startCoreConsumers({ env: 'ci', brokers: ['127.0.0.1:9092'], clientId: 'core-svc-ci-notify', database: pool, handler: core, notify, recheck });
+    const opts = vi.mocked(runKeyedConsumer).mock.calls[0]![0];
+    expect(opts).toMatchObject({ topics: [...CORE_ALL_TOPICS], groupId: 'peaket.core-svc.ci' });
+    expect(opts.handler).not.toBe(core);
+
+    // 같은 계정 병합 사건을 찜 병합과 알림이 차례로 처리한다(둘 다 멱등)
+    const m: ConsumedMessage = { topic: 'identity.accounts-merged', partition: 0, offset: 0n, key: MERGE_ID, value: Buffer.from('{}'), headers: {}, timestamp: 0 };
+    const decoded = await opts.handler.decode(m);
+    expect(opts.handler.keyOf(decoded, m)).toBe(MERGE_ID);
+    await opts.handler.handle(decoded, m);
+    expect(order).toEqual(['core-decode', 'notify-decode', 'core-handle', 'notify-handle']);
+    await run.stop();
   });
 });
 

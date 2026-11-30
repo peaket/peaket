@@ -24,14 +24,16 @@ import { MemoryFanNotifyStore } from './adapters/memory-fan-notify-store.js';
 import { DrizzleFanNotifyStore } from './adapters/db/drizzle-fan-notify-store.js';
 import { MemoryNotificationEventDirectory } from './adapters/memory-event-directory.js';
 import { DrizzleNotificationEventDirectory } from './adapters/db/drizzle-event-directory.js';
-import { FakeMailTransport, FakePushTransport, unavailableMail, unavailablePush } from './adapters/fake-transports.js';
+import { FakeMailTransport, FakePushTransport, FakeSmsTransport, unavailableMail, unavailablePush, unavailableSms } from './adapters/fake-transports.js';
 import { mailTransportFromEnv } from './adapters/file-mail-transport.js';
 import { sesMailTransportFromEnv } from './adapters/ses-mail-transport.js';
 import { pushTransportFromEnv } from './adapters/file-push-transport.js';
+import { smsTransportFromEnv } from './adapters/file-sms-transport.js';
+import { MemoryAbsorbedNoticeInbox } from './application/absorbed-notices.js';
 import { HttpsPushTransport } from './adapters/https-push-transport.js';
 import { GrpcRecipientDirectory, unavailableRecipients } from './adapters/grpc-recipient-directory.js';
 import { optOutKeyFromEnv, publicOriginFromEnv, topicKeyFromEnv, vapidFromEnv } from './adapters/config.js';
-import type { BookingNoticeReader, FanNotifyStore, MailTransport, NoticeCatalogView, NotificationEventDirectory, NotifyHeldEvents, NotifySignals, PushLookup, PushTransport, RecipientDirectory, VapidConfig } from './domain/fan-notify-ports.js';
+import type { AbsorbedNoticeInbox, BookingNoticeReader, FanNotifyStore, MailTransport, NoticeCatalogView, NotificationEventDirectory, NotifyHeldEvents, NotifySignals, PushLookup, PushTransport, RecipientDirectory, SmsTransport, VapidConfig } from './domain/fan-notify-ports.js';
 import { MemoryCatalogRepository } from '../catalog/index.js';
 
 export const NOTIFY_PARTNER_DATABASE = Symbol.for('peaket.notify.partner-database');
@@ -51,7 +53,9 @@ export interface FanNotifyWiring {
   events?: NotificationEventDirectory;
   mail?: MailTransport;
   push?: PushTransport;
+  sms?: SmsTransport;
   recipients?: RecipientDirectory;
+  absorbedNotices?: AbsorbedNoticeInbox;
   lookup?: PushLookup;
   optOutKey?: string;
   vapid?: VapidConfig;
@@ -75,6 +79,8 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
   // 운영은 Amazon SES(서울 리전), local·ci·demo는 파일 대역, 아무것도 없으면 memory는 가짜·database는 불가용이다.
   const mail = o.wiring?.mail ?? sesMailTransportFromEnv(env) ?? mailTransportFromEnv(env) ?? (o.storage === 'memory' ? new FakeMailTransport() : unavailableMail);
   const push = o.wiring?.push ?? pushTransportFromEnv(env) ?? (o.storage === 'memory' ? new FakePushTransport() : new HttpsPushTransport());
+  const sms = o.wiring?.sms ?? smsTransportFromEnv(env) ?? (o.storage === 'memory' ? new FakeSmsTransport() : unavailableSms);
+  const absorbedNotices = o.wiring?.absorbedNotices ?? new MemoryAbsorbedNoticeInbox();
   const recipients = o.wiring?.recipients ?? (env.PEAKET_IDENTITY_GRPC_URL ? new GrpcRecipientDirectory(env.PEAKET_IDENTITY_GRPC_URL, 'service', { ...(env.PEAKET_INTERNAL_GRPC_TOKEN ? { internalToken: env.PEAKET_INTERNAL_GRPC_TOKEN } : {}) }) : unavailableRecipients);
   const optOutKey = o.wiring?.optOutKey ?? optOutKeyFromEnv(env);
   const vapid = o.wiring?.vapid ?? vapidFromEnv(env);
@@ -107,6 +113,7 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
           store: s,
           clock: c,
           optOutKey: k,
+          absorbedNotices,
           ...(o.wiring?.bookingNotice ? { noticeReader: o.wiring.bookingNotice } : {}),
           ...(o.wiring?.bookingCatalog ? { catalog: o.wiring.bookingCatalog } : {}),
           ...(o.wiring?.heldEvents ? { heldEvents: o.wiring.heldEvents } : {}),
@@ -121,9 +128,11 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
           store: s,
           mail: m,
           push: p,
+          sms,
           recipients: r,
           clock: c,
           optOutKey: k,
+          absorbedNotices,
           ...(v ? { vapid: v } : {}),
           ...(o.wiring?.bookingNotice ? { noticeReader: o.wiring.bookingNotice } : {}),
           ...(o.wiring?.bookingCatalog ? { catalog: o.wiring.bookingCatalog } : {}),
