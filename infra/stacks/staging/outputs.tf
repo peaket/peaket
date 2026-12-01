@@ -55,3 +55,30 @@ output "karpenter_discovery_tag" {
   description = "EC2NodeClass의 subnetSelectorTerms·securityGroupSelectorTerms가 쓰는 karpenter.sh/discovery 태그 값"
   value       = local.name_prefix
 }
+
+output "observability_storage_buckets" {
+  description = "Loki·Tempo 저장 버킷 이름(var.enable_observability_storage=false면 빈 map)"
+  value = {
+    for name, bucket in aws_s3_bucket.observability : name => bucket.bucket
+  }
+}
+
+output "access_log_copy_bucket_name" {
+  description = "법정 접속기록 하루 사본 버킷 이름(var.enable_observability_storage=false면 null)"
+  value       = one(aws_s3_bucket.access_log_copy[*].bucket)
+}
+
+output "access_log_export_role_arn" {
+  description = "하루 사본 쓰기 역할 ARN(var.enable_observability_storage=false면 null)"
+  value       = one(aws_iam_role.access_log_export[*].arn)
+}
+
+output "access_log_restore_role_arn" {
+  description = "하루 사본 복원 역할 ARN(var.enable_observability_storage=false면 null)"
+  value       = one(aws_iam_role.access_log_restore[*].arn)
+}
+
+output "observability_kms_key_arn" {
+  description = "관측 저장소·하루 사본 버킷의 KMS 키 ARN(var.enable_observability_storage=false면 null)"
+  value       = one(aws_kms_key.observability[*].arn)
+}

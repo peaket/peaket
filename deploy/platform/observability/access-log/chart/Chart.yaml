@@ -1,0 +1,11 @@
+apiVersion: v2
+name: peaket-access-log
+description: 법정 접속기록 대조·일 해시 앵커·하루 사본·복원 Job (BUILD_ORDER F-01-8, OPS-070)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - peaket
+  - access-log
+  - legal
+  - backup

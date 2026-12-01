@@ -1,0 +1,104 @@
+# F-01-8 법정 접속기록 작업 무대(T3). 정본: docs/observability.md §5·§7, docs/infra.md §6·§10 RB-38.
+# 값의 정본은 deploy/platform/observability/access-log/jobs.yaml·retention.yaml과 문서다.
+# 이 파일은 그 값을 배포 모양(이미지·주소·Secret·자원)으로 옮긴 것이다. 바꿀 때는 세 곳을 함께 고친다.
+# 실제 적용(Argo CD 동기화·AWS 버킷·KMS·IAM)은 T4다. 이 무대는 helm template/lint와 정적 시험까지만 한다.
+nameOverride: peaket-access-log
+
+image:
+  # T4 승격 때 서명된 다이제스트로 고정한다(docs/devops.md §5.2). 지금은 동결 로컬 이미지 이름이다.
+  repository: ghcr.io/peaket/access-log-jobs
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+# 작업 파드는 관측 전용 노드 풀에서 돈다(docs/devops.md §5.2, NodePool observability).
+nodeSelector:
+  peaket.io/pool: observability
+tolerations:
+  - key: peaket.io/pool
+    operator: Equal
+    value: observability
+    effect: NoSchedule
+priorityClassName: peaket-addon
+
+serviceAccount:
+  create: true
+  name: access-log-jobs
+  # T4: EKS Pod Identity 역할(access-log-export/restore)을 여기에 붙인다.
+  annotations: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { memory: 256Mi }
+
+# 파드가 받는 Secret. ExternalSecret이 peaket-secrets ClusterSecretStore에서 채운다.
+secrets:
+  existingSecret: access-log-jobs-secrets
+  clickhousePasswordKey: PEAKET_AL_EXPORT_PASSWORD
+
+externalSecret:
+  enabled: true
+  storeRef: peaket-secrets
+  # T4: 실제 원격 키 이름은 INF-020이 정한다.
+  remoteRef: peaket/access-log/clickhouse-export-password
+
+# 백업·대조 대상(Envoy Gateway·Kafka·ClickHouse HTTP). 값은 정본과 jobs.yaml에서 읽는다.
+targets:
+  clickhouse:
+    # ClickHouse HTTP. read-only al_export 사용자로 대조·사본을 읽는다(T3에서 추가한 작업 전용 사용자).
+    url: http://clickhouse.analytics.svc:8123
+    database: access_log
+    user: al_export
+  envoy:
+    # Envoy Gateway가 내는 원천 요청 수를 Prometheus HTTP API로 읽는다.
+    url: http://prometheus.observability.svc:9090
+    ingressQuery: sum(increase(envoy_http_downstream_rq_total[5m]))
+    dayIngressQuery: sum(increase(envoy_http_downstream_rq_total[1d]))
+  bucket:
+    # 하루 사본 버킷(S3 Object Lock 준수 모드). Terraform은 infra/stacks/staging/observability.tf가 만든다.
+    endpoint: https://s3.ap-northeast-2.amazonaws.com
+    name: peaket-access-log-copy
+    region: ap-northeast-2
+    kmsKeyAlias: alias/peaket-observability
+    objectLock: COMPLIANCE
+    retention: P3M7D
+    missingBy: "06:00"
+    writeRole: access-log-export
+    restoreRole: access-log-restore
+  kafka:
+    # 조사 사본 갈래가 쓰는 관측 전용 MSK. 이 작업은 읽지 않지만 대상 값을 같은 무대에 둔다.
+    brokers: peaket-staging-observability.kafka.ap-northeast-2.amazonaws.com:9098
+    topic: investigation.requests
+    consumerGroup: inv-ingest
+    retentionDays: 3
+
+metrics:
+  # CronJob은 긁을 수 없어 Pushgateway로 마지막 실행의 지표를 민다.
+  pushgatewayUrl: http://prometheus-pushgateway.observability.svc:9091
+  jobLabel: access-log
+
+schedules:
+  # jobs.yaml과 같다(KST, IR-20).
+  timeZone: Asia/Seoul
+  reconcile: "*/5 * * * *"
+  anchor: "30 3 * * *"
+  copy: "0 4 * * *"
+
+# 복원은 사람이 승인한 날짜에만 도는 일회성 Job이다. 기본은 꺼 둔다.
+restore:
+  enabled: false
+  date: ""
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400

@@ -1,0 +1,144 @@
+# F-01-9 Tempo 운영 무대 Helm 값(T3). 정본: docs/observability.md §1·§2·§6·§9,
+# deploy/platform/observability/tempo/config.yaml.
+# 차트: grafana/tempo-distributed 1.61.3. 쓰기 큐는 관측 전용 Kafka(MSK)이고, 주소는 환경 변수로 받는다.
+# 실제 배포는 T4다. helm template/lint와 tools/ci/f01-9-t3.test.mjs가 정본 값과 견준다.
+kafka:
+  # MSK IAM 인증은 T4에서 추가한다(docs/observability.md §1 'MSK IAM 클라이언트').
+  brokers: peaket-staging-observability.kafka.ap-northeast-2.amazonaws.com:9098
+  topic: tempo-ingest
+  groupId: tempo-ingest
+
+tempo:
+  image:
+    registry: docker.io
+    repository: grafana/tempo
+    # 차트 1.61.3의 appVersion은 2.9.0이지만, 정본·Docker 시험은 3.1.1이다.
+    # 차트가 3.1의 ingest 부품을 아직 그리지 않으므로 이 무대는 distributor Kafka 수신으로 큐를 잇는다.
+    # T4에서 차트가 3.1을 지원하면 ingest 부품으로 바꾼다.
+    tag: 3.1.1
+  structuredConfig:
+    stream_over_http_enabled: true
+    metrics_generator:
+      storage:
+        path: /var/tempo/generator/wal
+        remote_write:
+          - url: http://mimir.observability.svc:8080/api/v1/push
+            headers:
+              X-Scope-OrgID: raw
+    backend_worker:
+      compaction:
+        block_retention: 336h
+    usage_report:
+      reporting_enabled: false
+
+global:
+  priorityClassName: peaket-addon
+  extraArgs:
+    - "-config.expand-env=true"
+
+storage:
+  trace:
+    backend: s3
+    s3:
+      bucket: peaket-obs-tempo-traces
+      endpoint: s3.ap-northeast-2.amazonaws.com
+      region: ap-northeast-2
+
+traces:
+  otlp:
+    grpc:
+      enabled: true
+    http:
+      enabled: true
+  # 관측 전용 Kafka를 distributor 수신으로 읽는다. Kafka 주소는 파드 환경 변수에서 펼친다.
+  kafka:
+    brokers: ${PEAKET_OBS_KAFKA_BROKERS}
+    topic: ${PEAKET_OBS_KAFKA_TOPIC}
+    group_id: ${PEAKET_OBS_KAFKA_GROUP_ID}
+    encoding: otlp_proto
+
+distributor:
+  replicas: 3
+  extraEnv:
+    - name: PEAKET_OBS_KAFKA_BROKERS
+      value: peaket-staging-observability.kafka.ap-northeast-2.amazonaws.com:9098
+    - name: PEAKET_OBS_KAFKA_TOPIC
+      value: tempo-ingest
+    - name: PEAKET_OBS_KAFKA_GROUP_ID
+      value: tempo-ingest
+  nodeSelector:
+    peaket.io/pool: observability
+  tolerations:
+    - key: peaket.io/pool
+      operator: Equal
+      value: observability
+      effect: NoSchedule
+
+ingester:
+  replicas: 3
+  persistence:
+    size: 20Gi
+  nodeSelector:
+    peaket.io/pool: observability
+  tolerations:
+    - key: peaket.io/pool
+      operator: Equal
+      value: observability
+      effect: NoSchedule
+
+querier:
+  replicas: 2
+  nodeSelector:
+    peaket.io/pool: observability
+  tolerations:
+    - key: peaket.io/pool
+      operator: Equal
+      value: observability
+      effect: NoSchedule
+
+queryFrontend:
+  replicas: 2
+  nodeSelector:
+    peaket.io/pool: observability
+  tolerations:
+    - key: peaket.io/pool
+      operator: Equal
+      value: observability
+      effect: NoSchedule
+
+compactor:
+  replicas: 1
+  nodeSelector:
+    peaket.io/pool: observability
+  tolerations:
+    - key: peaket.io/pool
+      operator: Equal
+      value: observability
+      effect: NoSchedule
+
+metricsGenerator:
+  enabled: true
+  replicas: 1
+  config:
+    storage:
+      remote_write:
+        - url: http://mimir.observability.svc:8080/api/v1/push
+          headers:
+            X-Scope-OrgID: raw
+  nodeSelector:
+    peaket.io/pool: observability
+  tolerations:
+    - key: peaket.io/pool
+      operator: Equal
+      value: observability
+      effect: NoSchedule
+
+overrides:
+  defaults:
+    metrics_generator:
+      processors:
+        - service-graphs
+        - service-graphs-connection-info
+
+serviceMonitor:
+  enabled: true

@@ -1,0 +1,25 @@
+{{- if .Values.restore.enabled }}
+{{- if not .Values.restore.date }}
+{{- fail "restore.date(YYYY-MM-DD)가 필요하다" }}
+{{- end }}
+# 하루 사본에서 그 날짜 파티션을 되살리는 일회성 Job(RB-38 ③④). 2인 승인 뒤 사람이 켠다.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "peaket-access-log.fullname" . }}-restore-{{ .Values.restore.date | replace "-" "" }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "peaket-access-log.labels" . | nindent 4 }}
+    peaket.io/job: restore
+spec:
+  backoffLimit: {{ .Values.restore.backoffLimit }}
+  activeDeadlineSeconds: 3600
+  ttlSecondsAfterFinished: {{ .Values.restore.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels:
+        {{- include "peaket-access-log.labels" . | nindent 8 }}
+        peaket.io/job: restore
+    spec:
+      {{- include "peaket-access-log.jobSpec" (dict "ctx" . "mode" "restore" "extraArgs" (list .Values.restore.date)) | nindent 6 }}
+{{- end }}

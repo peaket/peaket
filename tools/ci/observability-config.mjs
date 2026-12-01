@@ -109,8 +109,11 @@ function* ruleFiles(root) {
   const walk = function* (d) {
     for (const e of readdirSync(d, { withFileTypes: true })) {
       const p = join(d, e.name);
-      if (e.isDirectory()) yield* walk(p);
-      else if (/\.ya?ml$/.test(e.name)) yield relative(root, p).split('\\').join('/');
+      if (e.isDirectory()) {
+        // T3 Helm 차트의 templates/는 Go 템플릿이 섞여 있어 YAML로 읽지 않는다. 규칙은 chart 밖 rules/·alerts/에 있다.
+        if (e.name === 'chart') continue;
+        yield* walk(p);
+      } else if (/\.ya?ml$/.test(e.name)) yield relative(root, p).split('\\').join('/');
     }
   };
   const base = join(root, OBS);

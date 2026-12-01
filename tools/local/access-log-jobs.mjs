@@ -42,7 +42,17 @@ function jobsConfig() {
   const j = parse(readFileSync(JOBS, 'utf8'));
   const m = /^P(\d+)M(\d+)D$/.exec(String(j.copy?.retention ?? ''));
   if (!m) throw new Error(`copy.retention이 P<개월>M<일>D 꼴이 아니다: ${j.copy?.retention}`);
-  return { threshold: j.reconcile?.shortfallThreshold, windowOffsetMinutes: j.reconcile?.windowOffsetMinutes, windowMinutes: j.reconcile?.windowMinutes, months: Number(m[1]), days: Number(m[2]), bucket: j.copy?.bucket };
+  return {
+    threshold: j.reconcile?.shortfallThreshold,
+    windowOffsetMinutes: j.reconcile?.windowOffsetMinutes,
+    windowMinutes: j.reconcile?.windowMinutes,
+    shortfallMetric: j.reconcile?.shortfallMetric ?? 'access_log_shortfall_ratio',
+    seqGapMetric: j.reconcile?.seqGapMetric ?? 'access_log_seq_gaps_total',
+    months: Number(m[1]),
+    days: Number(m[2]),
+    bucket: j.copy?.bucket,
+    lastSuccessMetric: j.copy?.lastSuccessMetric ?? 'access_log_export_last_success_timestamp',
+  };
 }
 
 function retentionConfig() {
@@ -418,8 +428,14 @@ async function reapply(o, r) {
 }
 
 async function fetchOk(url, init) {
-  const res = await fetch(url, init);
-  if (!res.ok) throw new Error(`${url}: HTTP ${res.status} ${await res.text()}`);
+  let res;
+  try {
+    res = await fetch(url, init);
+  } catch (e) {
+    // 연결 거절·DNS·시간 초과는 운영 실패(종료 1)다. 파일·인자 오류(2)와 가른다.
+    throw new OperationalError(`연결 실패: ${url}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  if (!res.ok) throw new OperationalError(`${url}: HTTP ${res.status} ${await res.text()}`);
   return res;
 }
 const chQuery = (base, sql) => `${base.replace(/\/$/, '')}/?query=${encodeURIComponent(sql)}`;
@@ -448,11 +464,14 @@ async function copyDay(o, j) {
   const rows = Number((await (await fetchOk(chQuery(o.clickhouse, `SELECT count() FROM access_log.access_log WHERE ${where}`))).text()).trim());
   const parquet = Buffer.from(await (await fetchOk(chQuery(o.clickhouse, `SELECT * FROM access_log.access_log WHERE ${where} FORMAT Parquet`))).arrayBuffer());
   const sha256 = createHash('sha256').update(parquet).digest('hex');
+  // S3 Object Lock을 걸어 PutObject 하려면 Content-MD5(또는 SDK 체크섬)가 필요하다(AWS S3 Object Lock 요구).
+  const md5 = (b) => createHash('md5').update(b).digest('base64');
   const until = retentionUntil(day, j.months, j.days);
   const key = `access_log/${day}.parquet`;
   const anchor = { date: day, rows, fileRows: rows, fileSha256: sha256, retentionUntil: until, objectLock: 'COMPLIANCE' };
-  await fetchOk(`${o.bucket.replace(/\/$/, '')}/${key}`, { method: 'PUT', headers: { 'content-type': 'application/octet-stream', ...objectLockHeaders({ mode: 'COMPLIANCE', retainUntil: until }) }, body: parquet });
-  await fetchOk(`${o.bucket.replace(/\/$/, '')}/access_log/${day}.anchor.json`, { method: 'PUT', headers: { 'content-type': 'application/json', ...objectLockHeaders({ mode: 'COMPLIANCE', retainUntil: until }) }, body: JSON.stringify(anchor) });
+  await fetchOk(`${o.bucket.replace(/\/$/, '')}/${key}`, { method: 'PUT', headers: { 'content-type': 'application/octet-stream', 'content-md5': md5(parquet), 'x-amz-server-side-encryption': 'aws:kms', ...objectLockHeaders({ mode: 'COMPLIANCE', retainUntil: until }) }, body: parquet });
+  const anchorBody = Buffer.from(JSON.stringify(anchor));
+  await fetchOk(`${o.bucket.replace(/\/$/, '')}/access_log/${day}.anchor.json`, { method: 'PUT', headers: { 'content-type': 'application/json', 'content-md5': md5(anchorBody), 'x-amz-server-side-encryption': 'aws:kms', ...objectLockHeaders({ mode: 'COMPLIANCE', retainUntil: until }) }, body: anchorBody });
   return anchor;
 }
 
@@ -461,12 +480,12 @@ async function restoreDay(o) {
   const parquet = Buffer.from(await (await fetchOk(`${o.bucket.replace(/\/$/, '')}/${key}`)).arrayBuffer());
   const anchor = JSON.parse(await (await fetchOk(`${o.bucket.replace(/\/$/, '')}/access_log/${o.date}.anchor.json`)).text());
   const sha256 = createHash('sha256').update(parquet).digest('hex');
-  if (sha256 !== anchor.fileSha256) throw new Error(`파일 SHA-256이 앵커와 다르다(복원하지 않는다): ${sha256} != ${anchor.fileSha256}`);
+  if (sha256 !== anchor.fileSha256) throw new OperationalError(`파일 SHA-256이 앵커와 다르다(복원하지 않는다): ${sha256} != ${anchor.fileSha256}`);
   const rows = Number((await (await fetchOk(chQuery(o.clickhouse, `SELECT count() FROM access_log.access_log WHERE toYYYYMMDD(ts)=toYYYYMMDD(toDate('${o.date}'))`))).text()).trim());
-  if (rows !== 0) throw new Error(`그 날짜 파티션에 이미 ${rows}행이 있다(지운 뒤 복원한다)`);
+  if (rows !== 0) throw new OperationalError(`그 날짜 파티션에 이미 ${rows}행이 있다(지운 뒤 복원한다)`);
   await fetchOk(chQuery(o.clickhouse, 'INSERT INTO access_log.access_log FORMAT Parquet'), { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: parquet });
   const after = Number((await (await fetchOk(chQuery(o.clickhouse, `SELECT count() FROM access_log.access_log WHERE toYYYYMMDD(ts)=toYYYYMMDD(toDate('${o.date}'))`))).text()).trim());
-  if (after !== anchor.rows) throw new Error(`복원한 행 수가 앵커와 다르다: ${after} != ${anchor.rows}`);
+  if (after !== anchor.rows) throw new OperationalError(`복원한 행 수가 앵커와 다르다: ${after} != ${anchor.rows}`);
   return { date: o.date, rows: after, sha256 };
 }
 
@@ -577,12 +596,29 @@ async function main(argv) {
     const j = jobsConfig();
     if (o.reconcile) {
       const r = await reconcile(o, j);
+      if (o.metrics) {
+        writeMetrics(o.metrics, [
+          // 확인 불가(원천 0·Prometheus 무응답)는 shortfall을 0으로 두고, verifiable 0 경보가 잡는다.
+          [j.shortfallMetric, r.verifiable ? (r.shortfall ?? 0) : 0, false],
+          ['access_log_reconcile_verifiable', r.verifiable ? 1 : 0, false],
+          [j.seqGapMetric, r.seqMissing.length + r.identityMissing.length, false],
+        ]);
+      }
       console.log(JSON.stringify(r));
       // 확인 불가(원천 0)와 빈 번호는 실패다. 중복은 정상 재전송이라 실패로 세지 않는다.
       return r.verifiable === false || r.alarm === true || r.seqMissing.length > 0 || r.identityMissing.length > 0 ? 1 : 0;
     }
     if (o.anchor) {
       const r = await anchor(o, j);
+      if (o.metrics) {
+        writeMetrics(o.metrics, [
+          ['access_log_daily_anchor_matches', r.matches && r.identityMissing.length === 0 ? 1 : 0, false],
+          ['access_log_daily_anchor_verifiable', r.verifiable ? 1 : 0, false],
+          ['access_log_daily_anchor_source_total', r.sourceTotal ?? 0, false],
+          ['access_log_daily_anchor_ingested_total', r.ingestedTotal ?? 0, false],
+          ['access_log_daily_anchor_last_success_timestamp', r.matches && r.identityMissing.length === 0 ? Math.floor(Date.now() / 1000) : 0, false],
+        ]);
+      }
       console.log(JSON.stringify(r));
       // 일 앵커도 파드 하나의 빈 seq를 실패로 센다(--reconcile과 같은 기준, IR-22)
       return r.matches && r.identityMissing.length === 0 ? 0 : 1;
@@ -590,6 +626,13 @@ async function main(argv) {
     if (o.copy || o.restore) {
       if (!o.date || !o.clickhouse || !o.bucket) throw new Error('--copy/--restore에는 --date·--clickhouse·--bucket이 필요하다');
       const r = o.copy ? await copyDay(o, j) : await restoreDay(o);
+      if (o.metrics) {
+        const prefix = o.copy ? 'access_log_export' : 'access_log_restore';
+        writeMetrics(o.metrics, [
+          [o.copy ? j.lastSuccessMetric : `${prefix}_last_success_timestamp`, Math.floor(Date.now() / 1000), false],
+          [`${prefix}_rows`, r.rows, false],
+        ]);
+      }
       console.log(JSON.stringify({ kind: o.copy ? 'access-log-copy' : 'access-log-restore', ...r }));
       return 0;
     }

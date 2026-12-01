@@ -86,3 +86,27 @@ variable "karpenter_node_security_group_id" {
   type        = string
   default     = ""
 }
+
+variable "enable_observability_storage" {
+  description = "F-01-8·F-01-9 관측 저장소(Loki·Tempo)·법정 접속기록 사본 S3 버킷과 KMS·IAM을 만들지. 비용 때문에 기본 false다(T4)"
+  type        = bool
+  default     = false
+}
+
+variable "access_log_copy_bucket_name" {
+  description = "법정 접속기록 하루 사본 버킷(S3 Object Lock 준수 모드). 전 세계에서 유일해야 한다(docs/infra.md §6)"
+  type        = string
+  default     = "peaket-access-log-copy"
+}
+
+variable "loki_bucket_name" {
+  description = "Loki 청크·색인 버킷(docs/observability.md §1·§9, loki/config.yaml과 같은 이름)"
+  type        = string
+  default     = "peaket-obs-loki-chunks"
+}
+
+variable "tempo_bucket_name" {
+  description = "Tempo 블록 버킷(docs/observability.md §1·§9, tempo/config.yaml과 같은 이름)"
+  type        = string
+  default     = "peaket-obs-tempo-traces"
+}

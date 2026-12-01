@@ -1,0 +1,114 @@
+# F-01-9 Loki 운영 무대 Helm 값(T3). 정본: docs/observability.md §1·§7·§9, deploy/platform/observability/loki/config.yaml.
+# 차트: grafana/loki 7.6.0. 값의 정본은 config.yaml이고, 이 파일은 배포 모양(복제·버킷·보존·풀)을 옮긴 것이다.
+# 실제 배포는 T4다. helm template/lint와 tools/ci/f01-9-t3.test.mjs가 정본 값과 견준다.
+deploymentMode: SimpleScalable
+
+loki:
+  image:
+    registry: docker.io
+    repository: grafana/loki
+    tag: 3.7.10
+  auth_enabled: false
+  commonConfig:
+    path_prefix: /var/loki
+    replication_factor: 3
+    ring:
+      kvstore:
+        store: memberlist
+      zone_awareness_enabled: true
+  storage:
+    type: s3
+    bucketNames:
+      chunks: peaket-obs-loki-chunks
+      ruler: peaket-obs-loki-chunks
+    s3:
+      region: ap-northeast-2
+      s3ForcePathStyle: false
+  schemaConfig:
+    configs:
+      - from: "2026-01-01"
+        store: tsdb
+        object_store: s3
+        schema: v13
+        index:
+          prefix: index_
+          period: 24h
+  limits_config:
+    retention_period: 30d
+    ingestion_rate_mb: 40
+    ingestion_burst_size_mb: 60
+    per_stream_rate_limit: 15MB
+    per_stream_rate_limit_burst: 30MB
+    discover_service_name: []
+    otlp_config:
+      resource_attributes:
+        ignore_defaults: true
+        attributes_config:
+          - action: index_label
+            attributes:
+              - namespace
+              - service
+              - env
+              - cluster
+  compactor:
+    working_directory: /var/loki/compactor
+    retention_enabled: true
+    delete_request_store: s3
+  analytics:
+    reporting_enabled: false
+
+write:
+  replicas: 3
+  persistence:
+    size: 10Gi
+  nodeSelector:
+    peaket.io/pool: observability
+  tolerations:
+    - key: peaket.io/pool
+      operator: Equal
+      value: observability
+      effect: NoSchedule
+
+# 카나리도 본체와 같은 판으로 맞춘다(차트 기본값은 appVersion 3.6.18).
+lokiCanary:
+  image:
+    tag: 3.7.10
+
+read:
+  replicas: 2
+  nodeSelector:
+    peaket.io/pool: observability
+  tolerations:
+    - key: peaket.io/pool
+      operator: Equal
+      value: observability
+      effect: NoSchedule
+
+backend:
+  replicas: 3
+  persistence:
+    size: 10Gi
+  nodeSelector:
+    peaket.io/pool: observability
+  tolerations:
+    - key: peaket.io/pool
+      operator: Equal
+      value: observability
+      effect: NoSchedule
+
+gateway:
+  enabled: true
+  replicas: 2
+  nodeSelector:
+    peaket.io/pool: observability
+  tolerations:
+    - key: peaket.io/pool
+      operator: Equal
+      value: observability
+      effect: NoSchedule
+
+global:
+  priorityClassName: peaket-addon
+
+serviceMonitor:
+  enabled: true
