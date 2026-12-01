@@ -287,7 +287,7 @@ flowchart LR
 
 REST(JSON/HTTP 1.1)·gRPC·Nest TCP를 같은 페이로드로 견주는 프로토콜 비교 시험은 하지 않는다. 제어 명령까지 gRPC 하나로 모아 비교할 Nest TCP가 없어졌고, REST는 외부 클라이언트 구간에만 쓰는 규칙이라 내부 호출과 견줄 일이 없다(추천 적용 2026-10-28, ADR-0102).
 
-**ADR-0171·0172가 더한 gRPC 호출(소유자 결정 2026-11-11, open-items 91번)**: 위 gRPC 행에 빠져 있던 호출을 여기에 적는다. `identity-svc` `InvestigationRefService`는 `inv-ingest`만, `ContactRefService`는 purchase-svc만, `RestrictedCiHoldService`는 ops-svc만 부른다. `AdminAuthzService.GetAdminAuthz`는 관리 경로(대상 `partner`·`ops`)를 처리하는 서비스의 공통 가드 `RolesGuard`가 부른다. 그 서비스는 openapi의 `partner`·`ops` 대상 경로와 HTTPRoute가 가리키는 서비스로 뽑아 core-svc·identity-svc·ticket-svc·payment-svc·purchase-svc·queue-svc·trust-svc·ops-svc이고, 제어 명령 접수는 admission-ctrl이 맡는다. 부르는 쪽·받는 쪽의 자세한 목록은 docs/api/proto/README.md §2·§3과 §5 '포트별 허용 표'에 있다.
+**ADR-0171·0172가 더한 gRPC 호출(소유자 결정 2026-11-11, open-items 91번)**: 위 gRPC 행에 빠져 있던 호출을 여기에 적는다. F-06-11(2026-12-02)이 `ops-svc` → `core-svc` `NotificationTemplateService`(Solapi v2 템플릿 제출·상태 확인, `docs/api/proto/peaket/core/v1/core.proto`)를 더했다. `identity-svc` `InvestigationRefService`는 `inv-ingest`만, `ContactRefService`는 purchase-svc만, `RestrictedCiHoldService`는 ops-svc만 부른다. `AdminAuthzService.GetAdminAuthz`는 관리 경로(대상 `partner`·`ops`)를 처리하는 서비스의 공통 가드 `RolesGuard`가 부른다. 그 서비스는 openapi의 `partner`·`ops` 대상 경로와 HTTPRoute가 가리키는 서비스로 뽑아 core-svc·identity-svc·ticket-svc·payment-svc·purchase-svc·queue-svc·trust-svc·ops-svc이고, 제어 명령 접수는 admission-ctrl이 맡는다. 부르는 쪽·받는 쪽의 자세한 목록은 docs/api/proto/README.md §2·§3과 §5 '포트별 허용 표'에 있다.
 
 ### 3.3 서비스 안 구성 요소(C4 3단계)
 
