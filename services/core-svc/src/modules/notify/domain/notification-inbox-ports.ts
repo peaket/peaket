@@ -1,6 +1,8 @@
 // 알림함 저장 포트(docs/features/notify.md §4.11, ADR-0390).
 // 읽기·읽음 표시는 core_app, 넣기는 발송기(core_notify)가 맡는다(정본 docs/data.md §2 ⑥).
 import type { NotificationInboxCursor, NotificationInboxListQuery, NotificationInboxRecord } from './notification-inbox.js';
+import type { EnqueueResult } from './fan-notify-ports.js';
+import type { NotificationJob } from './fan-notify-records.js';
 
 /** 팬 경로(core_app)가 쓰는 읽기·읽음 표시 포트 */
 export interface NotificationInboxReader {
@@ -21,5 +23,13 @@ export interface NotificationInboxWriter {
 }
 
 export interface NotificationInboxStore extends NotificationInboxReader, NotificationInboxWriter {}
+
+/**
+ * 알림 intake가 대표 작업을 적을 때 같은 트랜잭션에서 알림함 한 행을 함께 넣는 포트.
+ * 운영은 core_notify 연결, local·ci는 메모리 저장소로 조립한다. core_app 연결로는 만들지 않는다(정본 §2 ⑥).
+ */
+export interface NotificationIntakeWriter {
+  enqueueWithInbox(job: NotificationJob, inbox: NotificationInboxRecord, now: Date): Promise<EnqueueResult>;
+}
 
 export type { NotificationInboxCursor, NotificationInboxListQuery, NotificationInboxRecord };

@@ -25,6 +25,8 @@ import { MemoryFanNotifyStore } from './adapters/memory-fan-notify-store.js';
 import { DrizzleFanNotifyStore } from './adapters/db/drizzle-fan-notify-store.js';
 import { MemoryNotificationInboxStore } from './adapters/memory-notification-inbox-store.js';
 import { DrizzleNotificationInboxStore } from './adapters/db/drizzle-notification-inbox-store.js';
+import { MemoryNotificationIntakeWriter } from './adapters/memory-notification-intake-writer.js';
+import { DrizzleNotificationIntakeWriter } from './adapters/db/drizzle-notification-intake-writer.js';
 import { NotificationInbox } from './application/notification-inbox.js';
 import { MemoryNotificationEventDirectory } from './adapters/memory-event-directory.js';
 import { DrizzleNotificationEventDirectory } from './adapters/db/drizzle-event-directory.js';
@@ -37,7 +39,7 @@ import { mailProviderConfigFromEnv, mailTransportFromEnv, optOutKeyFromEnv, publ
 import { NotifyWorkerMetrics, ProviderEvents, ProviderEventsMetrics, type ProviderEventsWiring } from './application/provider-events.js';
 import { ProviderEventsController } from './inbound/provider-events.controller.js';
 import type { AbsorbedNoticeInbox, BookingNoticeReader, FanNotifyStore, MailTransport, NoticeCatalogView, NotificationEventDirectory, NotifyHeldEvents, NotifySignals, PushLookup, PushTransport, RecipientDirectory, SmsTransport, VapidConfig } from './domain/fan-notify-ports.js';
-import type { NotificationInboxReader, NotificationInboxStore } from './domain/notification-inbox-ports.js';
+import type { NotificationInboxReader, NotificationInboxStore, NotificationIntakeWriter } from './domain/notification-inbox-ports.js';
 import { MemoryCatalogRepository } from '../catalog/index.js';
 
 export const NOTIFY_PARTNER_DATABASE = Symbol.for('peaket.notify.partner-database');
@@ -53,6 +55,7 @@ export const FAN_NOTIFY_OPTOUT_KEY = Symbol.for('peaket.notify.optout-key');
 export const FAN_NOTIFY_VAPID = Symbol.for('peaket.notify.vapid');
 export const FAN_NOTIFY_LOOKUP = Symbol.for('peaket.notify.lookup');
 export const NOTIFICATION_INBOX_STORE = Symbol.for('peaket.notify.inbox-store');
+export const NOTIFICATION_INTAKE_WRITER = Symbol.for('peaket.notify.intake-writer');
 
 export interface FanNotifyWiring {
   store?: FanNotifyStore;
@@ -90,10 +93,16 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
   }
   const store = o.storage === 'memory' ? (o.wiring?.store ?? new MemoryFanNotifyStore()) : new DrizzleFanNotifyStore(o.appDatabase!);
   const senderStore = o.storage === 'memory' ? store : new DrizzleFanNotifyStore(o.senderDatabase!);
-  // 알림함 읽기·읽음은 팬 경로(core_app)다. 발송기(core_notify)가 같은 트랜잭션에서 넣는 자리는
-  // NotificationIntake의 enqueue 쪽이다. 그때 new DrizzleNotificationInboxStore(o.senderDatabase!)를
-  // enqueue 트랜잭션에 넘겨 dedup·job·inbox를 함께 쓴다(정본 docs/data.md §2 ⑥, ADR-0390).
+  // 알림함 읽기·읽음은 팬 경로(core_app)다. 알림함 쓰기는 발송기(core_notify)가 중복 키·작업과 같은 트랜잭션에 한다.
+  // 그래서 intake에는 appDatabase가 아니라 senderDatabase로 만든 writer를 넣는다(정본 docs/data.md §2 ⑥, ADR-0390).
   const inboxStore: NotificationInboxStore = o.storage === 'memory' ? (o.wiring?.inboxStore ?? new MemoryNotificationInboxStore()) : new DrizzleNotificationInboxStore(o.appDatabase!);
+  const intakeWriter: NotificationIntakeWriter =
+    o.storage === 'database'
+      ? new DrizzleNotificationIntakeWriter(o.senderDatabase!)
+      : (() => {
+          if (!(store instanceof MemoryFanNotifyStore)) throw new Error('메모리 알림함 쓰기는 MemoryFanNotifyStore와 함께 조립해야 합니다');
+          return new MemoryNotificationIntakeWriter(store, inboxStore);
+        })();
   const events = o.storage === 'memory' ? (o.wiring?.events ?? new MemoryNotificationEventDirectory(o.catalog ?? new MemoryCatalogRepository())) : new DrizzleNotificationEventDirectory(o.appDatabase!);
   const mail = o.wiring?.mail ?? mailTransportFromEnv(env) ?? (o.storage === 'memory' ? new FakeMailTransport() : unavailableMail);
   const push = o.wiring?.push ?? pushTransportFromEnv(env) ?? (o.storage === 'memory' ? new FakePushTransport() : new HttpsPushTransport());
@@ -114,6 +123,7 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
     { provide: FAN_NOTIFY_STORE, useValue: store },
     { provide: FAN_NOTIFY_SENDER_STORE, useValue: senderStore },
     { provide: NOTIFICATION_INBOX_STORE, useValue: inboxStore },
+    { provide: NOTIFICATION_INTAKE_WRITER, useValue: intakeWriter },
     {
       provide: NotificationInbox,
       useFactory: (s: NotificationInboxReader, c: Clock) => new NotificationInbox({ store: s, clock: c }),
@@ -143,9 +153,10 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
     { provide: SubscriptionOptOuts, useFactory: (s: FanNotifyStore, k: string) => new SubscriptionOptOuts({ store: s, optOutKey: k }), inject: [FAN_NOTIFY_STORE, FAN_NOTIFY_OPTOUT_KEY] },
     {
       provide: NotificationIntake,
-      useFactory: (s: FanNotifyStore, c: Clock, k: string) =>
+      useFactory: (s: FanNotifyStore, w: NotificationIntakeWriter, c: Clock, k: string) =>
         new NotificationIntake({
           store: s,
+          jobWriter: w,
           clock: c,
           optOutKey: k,
           absorbedNotices,
@@ -154,7 +165,7 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
           ...(o.wiring?.heldEvents ? { heldEvents: o.wiring.heldEvents } : {}),
           ...(o.wiring?.notifySignals ? { signals: o.wiring.notifySignals } : {}),
         }),
-      inject: [FAN_NOTIFY_STORE, CLOCK, FAN_NOTIFY_OPTOUT_KEY],
+      inject: [FAN_NOTIFY_STORE, NOTIFICATION_INTAKE_WRITER, CLOCK, FAN_NOTIFY_OPTOUT_KEY],
     },
     {
       provide: FanNotificationWorker,

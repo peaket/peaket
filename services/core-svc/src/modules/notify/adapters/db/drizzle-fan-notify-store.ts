@@ -5,6 +5,7 @@ import type { Database } from '@peaket/platform';
 import type { EnqueueResult, FanNotifyStore } from '../../domain/fan-notify-ports.js';
 import type { NotificationDeliveryRecord, NotificationJob, NotificationSubscription, PushSubscriptionRecord } from '../../domain/fan-notify-records.js';
 import { notificationDedup, notificationDelivery, notificationJob, notificationSubscription, pushSubscription } from './schema.js';
+import { enqueueNotificationJob } from './notification-enqueue.js';
 
 const sub = (r: typeof notificationSubscription.$inferSelect): NotificationSubscription => ({
   id: r.id,
@@ -182,12 +183,7 @@ export class DrizzleFanNotifyStore implements FanNotifyStore {
   }
 
   async enqueue(r: NotificationJob, now: Date): Promise<EnqueueResult> {
-    return this.db.transaction(async (tx) => {
-      const inserted = await tx.insert(notificationDedup).values({ dedupKey: r.dedupKey, createdAt: now }).onConflictDoNothing().returning({ key: notificationDedup.dedupKey });
-      if (inserted.length === 0) return { created: false };
-      await tx.insert(notificationJob).values({ ...r, templateVersion: r.templateVersion ?? null });
-      return { created: true };
-    });
+    return this.db.transaction((tx) => enqueueNotificationJob(tx, r, now));
   }
   async findJob(dedupKey: string) {
     const rows = await this.db.db.select().from(notificationJob).where(eq(notificationJob.dedupKey, dedupKey)).limit(1);

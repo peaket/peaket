@@ -4,7 +4,9 @@ import { createDatabase, type Database } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
-import { DrizzleNotificationInboxStore, encodeNotificationInboxCursor, type NotificationInboxRecord } from '../src/modules/notify/index.js';
+import { DrizzleNotificationInboxStore, DrizzleNotificationIntakeWriter, encodeNotificationInboxCursor, notificationInboxRecordForJob, type NotificationInboxCategory, type NotificationInboxRecord } from '../src/modules/notify/index.js';
+import { fanNotifyProviders, NOTIFICATION_INTAKE_WRITER } from '../src/modules/notify/notify.module.js';
+import type { NotificationJob } from '../src/modules/notify/domain/fan-notify-records.js';
 import { startPostgres, type PostgresContainer } from './postgres.js';
 import { loginFor } from './roles.js';
 
@@ -38,6 +40,19 @@ const record = (o: Partial<NotificationInboxRecord> & { accountId: string }): No
   templateVersion: 'v1',
   createdAt: new Date(NOW),
   readAt: null,
+  ...o,
+});
+const job = (o: Partial<NotificationJob> & { accountId: string; dedupKey: string }): NotificationJob => ({
+  kind: 'BOOKING_CONFIRMED',
+  targetId: randomUUID(),
+  channel: 'EMAIL',
+  vars: { productionName: '겨울 콘서트' },
+  status: 'PENDING',
+  attempts: 0,
+  nextAttemptAt: new Date(NOW),
+  leaseUntil: null,
+  expiresAt: new Date(NOW + 24 * 60 * 60 * 1_000),
+  createdAt: new Date(NOW),
   ...o,
 });
 
@@ -102,5 +117,72 @@ describe('0062 알림함(실제 PostgreSQL)', () => {
     const read = await appStore.list(account, { categories: [], unreadOnly: false, cursor: null, limit: 20 });
     expect(read.find((r) => r.id === first.id)).toMatchObject({ readAt: new Date(NOW + 10_000), templateVersion: 'v3', targetRef: 'order-1' });
     expect(await appStore.countUnread(account)).toBe(1);
+  });
+
+  test('N-T33 ④ core_app은 알림함에 쓸 수 없고, intake writer는 core_notify에서 작업·인박스를 함께 쓴다', async () => {
+    const account = randomUUID();
+    const order = randomUUID();
+    const base = `BOOKING_CONFIRMED:${order}:CONFIRMED:${account}`;
+    const email = job({ accountId: account, targetId: order, dedupKey: `${base}:EMAIL`, vars: { productionName: '겨울 콘서트', orderId: order, amount: 110_000 } });
+    const emailInbox = notificationInboxRecordForJob(email, randomUUID())!;
+    const appWriter = new DrizzleNotificationIntakeWriter(app);
+    const notifyWriter = new DrizzleNotificationIntakeWriter(notify);
+
+    // core_app은 중복 키·작업을 넣은 뒤 알림함에서 막힌다. 트랜잭션이라 앞의 두 행도 남지 않는다
+    await expect(appWriter.enqueueWithInbox(email, emailInbox, new Date(NOW))).rejects.toMatchObject({ cause: { code: '42501' } });
+    expect(await rows('select count(*)::int as n from notification_dedup where dedup_key = $1', [email.dedupKey])).toEqual([{ n: 0 }]);
+    expect(await rows('select count(*)::int as n from notification_job where dedup_key = $1', [email.dedupKey])).toEqual([{ n: 0 }]);
+    expect(await rows('select count(*)::int as n from notification_inbox where logical_key = $1', [emailInbox.logicalKey])).toEqual([{ n: 0 }]);
+
+    // core_notify는 대표 작업과 알림함 한 행을 함께 쓴다
+    await expect(notifyWriter.enqueueWithInbox(email, emailInbox, new Date(NOW))).resolves.toEqual({ created: true });
+    const stored = await rows('select kind, category, target_ref, vars, template_version from notification_inbox where logical_key = $1', [emailInbox.logicalKey]);
+    expect(stored[0]).toMatchObject({ kind: 'BOOKING_CONFIRMED', category: 'BOOKING', target_ref: order, template_version: 'v1' });
+    expect(stored[0]!.vars).toMatchObject({ productionName: '겨울 콘서트', orderId: order, amount: 110_000 });
+
+    // 같은 논리 키의 웹 푸시 작업은 따로 들어가지만 알림함 행은 늘지 않는다
+    const push = job({
+      accountId: account,
+      targetId: order,
+      channel: 'WEB_PUSH',
+      dedupKey: `${base}:WEB_PUSH:${'k'.repeat(43)}`,
+      vars: email.vars,
+    });
+    await expect(notifyWriter.enqueueWithInbox(push, notificationInboxRecordForJob(push, randomUUID())!, new Date(NOW))).resolves.toEqual({ created: true });
+    expect(await rows('select count(*)::int as n from notification_job where account_id = $1', [account])).toEqual([{ n: 2 }]);
+    expect(await rows('select count(*)::int as n from notification_inbox where logical_key = $1', [emailInbox.logicalKey])).toEqual([{ n: 1 }]);
+
+    // 같은 작업을 다시 보내면 중복 키에서 걸러 아무것도 늘지 않는다
+    await expect(notifyWriter.enqueueWithInbox(email, emailInbox, new Date(NOW))).resolves.toEqual({ created: false });
+    expect(await rows('select count(*)::int as n from notification_job where account_id = $1', [account])).toEqual([{ n: 2 }]);
+    expect(await rows('select count(*)::int as n from notification_inbox where logical_key = $1', [emailInbox.logicalKey])).toEqual([{ n: 1 }]);
+  });
+
+  test('N-T33 ④ 조립된 intake writer는 core_notify 연결로 작업·알림함을 함께 쓴다', async () => {
+    const { providers } = fanNotifyProviders({ storage: 'database', appDatabase: app, senderDatabase: notify, env: { PEAKET_ENV: 'ci' } });
+    const found = providers.find((p) => (p as { provide?: symbol }).provide === NOTIFICATION_INTAKE_WRITER) as { useValue?: DrizzleNotificationIntakeWriter } | undefined;
+    expect(found?.useValue).toBeInstanceOf(DrizzleNotificationIntakeWriter);
+    const writer = found!.useValue!;
+    const account = randomUUID();
+    const order = randomUUID();
+    const jobRecord = job({ accountId: account, targetId: order, dedupKey: `BOOKING_CONFIRMED:${order}:CONFIRMED:${account}:EMAIL` });
+    const inbox = notificationInboxRecordForJob(jobRecord, randomUUID())!;
+
+    await expect(writer.enqueueWithInbox(jobRecord, inbox, new Date(NOW))).resolves.toEqual({ created: true });
+    expect(await rows('select count(*)::int as n from notification_job where dedup_key = $1', [jobRecord.dedupKey])).toEqual([{ n: 1 }]);
+    expect(await rows('select count(*)::int as n from notification_inbox where logical_key = $1', [inbox.logicalKey])).toEqual([{ n: 1 }]);
+  });
+
+  test('N-T33 ⑤ 알림함 쓰기가 실패하면 같은 트랜잭션의 작업·중복 키도 남지 않는다', async () => {
+    const account = randomUUID();
+    const order = randomUUID();
+    const failed = job({ accountId: account, targetId: order, kind: 'REFUNDED', dedupKey: `REFUNDED:${order}:${account}:EMAIL`, vars: { refundAmount: 110_000 } });
+    const inbox = notificationInboxRecordForJob(failed, randomUUID())!;
+    const broken = { ...inbox, category: 'NOT_A_CATEGORY' as NotificationInboxCategory };
+
+    await expect(new DrizzleNotificationIntakeWriter(notify).enqueueWithInbox(failed, broken, new Date(NOW))).rejects.toBeDefined();
+    expect(await rows('select count(*)::int as n from notification_dedup where dedup_key = $1', [failed.dedupKey])).toEqual([{ n: 0 }]);
+    expect(await rows('select count(*)::int as n from notification_job where dedup_key = $1', [failed.dedupKey])).toEqual([{ n: 0 }]);
+    expect(await rows('select count(*)::int as n from notification_inbox where logical_key = $1', [inbox.logicalKey])).toEqual([{ n: 0 }]);
   });
 });

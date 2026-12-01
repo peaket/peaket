@@ -5,7 +5,7 @@ export { FakeNotificationTransport, NotificationSender, NotificationSenderProble
 export { MemoryWebhookStore } from './adapters/memory-webhook-store.js';
 export { DrizzleWebhookStore } from './adapters/db/drizzle-webhook-store.js';
 export { HttpsWebhookTransport } from './adapters/https-transport.js';
-export { NotifyModule, type FanNotifyWiring } from './notify.module.js';
+export { NotifyModule, NOTIFICATION_INBOX_STORE, NOTIFICATION_INTAKE_WRITER, type FanNotifyWiring } from './notify.module.js';
 export {
   checkWebhookUrl,
   endpointView,
@@ -124,10 +124,14 @@ export {
   isNotificationInboxCategory,
   isNotificationInboxLimit,
   NOTIFICATION_INBOX_CATEGORIES,
+  NOTIFICATION_INBOX_CODE_TEMPLATE_VERSION,
   NOTIFICATION_INBOX_LIMIT_DEFAULT,
   NOTIFICATION_INBOX_LIMIT_MAX,
+  notificationInboxCategoryOf,
   notificationInboxItemView,
   notificationInboxLogicalKey,
+  notificationInboxLogicalKeyFromDedupKey,
+  notificationInboxRecordForJob,
   parseNotificationInboxCategories,
   safeNotificationInboxUrl,
   type NotificationInboxCategory,
@@ -138,10 +142,12 @@ export {
   type NotificationInboxQueryProblem,
   type NotificationInboxRecord,
 } from './domain/notification-inbox.js';
-export type { NotificationInboxReader, NotificationInboxStore, NotificationInboxWriter } from './domain/notification-inbox-ports.js';
+export type { NotificationInboxReader, NotificationInboxStore, NotificationInboxWriter, NotificationIntakeWriter } from './domain/notification-inbox-ports.js';
 export { NotificationInbox, type NotificationInboxQuery } from './application/notification-inbox.js';
 export { MemoryNotificationInboxStore } from './adapters/memory-notification-inbox-store.js';
 export { DrizzleNotificationInboxStore } from './adapters/db/drizzle-notification-inbox-store.js';
+export { MemoryNotificationIntakeWriter } from './adapters/memory-notification-intake-writer.js';
+export { DrizzleNotificationIntakeWriter } from './adapters/db/drizzle-notification-intake-writer.js';
 export { FanNotificationInboxController } from './inbound/fan-notification-inbox.controller.js';
 
 export {

@@ -1,6 +1,6 @@
 // BAT-455 GAT-250 원장 입구: 무역 사건·로그인 수단 변경(I-T34)·계정 병합(POL-034)·직접 낱건.
 // 사건을 받은 트랜잭션에서 중복 키를 먼저 넣고, 들어갔을 때만 작업을 적는다(ADR-0109).
-import type { Clock } from '@peaket/platform';
+import { type Clock, uuidv7 } from '@peaket/platform';
 import {
   ALIMTALK_ALLOWED_KINDS,
   assertVars,
@@ -20,12 +20,16 @@ import {
 } from '../domain/fan-notify.js';
 import type { AbsorbedNoticeInbox, BookingNoticeReader, BookingNoticeView, FanNotifyStore, NoticeCatalogView, NotifyHeldEvents, NotifySignals } from '../domain/fan-notify-ports.js';
 import type { NotificationJob } from '../domain/fan-notify-records.js';
+import { notificationInboxRecordForJob } from '../domain/notification-inbox.js';
+import type { NotificationIntakeWriter } from '../domain/notification-inbox-ports.js';
 import { BOOKING_CONFIRMED_TEMPLATE_VERSION } from '../templates/booking-confirmed/index.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 
 export interface NotificationIntakeDeps {
   readonly store: FanNotifyStore;
+  /** 대표 작업·알림함을 같은 트랜잭션에 쓰는 포트(core_notify 또는 메모리). 없으면 옛 경로로 작업만 쓴다 */
+  readonly jobWriter?: NotificationIntakeWriter;
   readonly clock: Clock;
   /** 수신 거부 토큰 키. 워커와 같은 값을 쓴다 */
   readonly optOutKey: string;
@@ -482,7 +486,10 @@ export class NotificationIntake {
       // 신청 알림 문안은 부르는 쪽이 정한다. 비어 있으면 조용히 보내지 않는다
       throw new FanNotifyProblem('INVALID', '신청 알림에는 문안이 필요합니다');
     }
-    const r = await this.d.store.enqueue(job, now);
+    // 대표 작업과 알림함 한 행을 같은 트랜잭션에 쓴다. SMS 대체·흡수 계정 통지는 대표 작업이 아니므로 작업만 쓴다
+    const writer = this.d.jobWriter;
+    const inbox = writer ? notificationInboxRecordForJob(job, uuidv7(this.d.clock)) : null;
+    const r = writer && inbox ? await writer.enqueueWithInbox(job, inbox, now) : await this.d.store.enqueue(job, now);
     return r.created ? 'created' : 'duplicate';
   }
 }

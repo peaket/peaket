@@ -1,7 +1,8 @@
 // 알림함(인앱 알림 이력) 도메인(FR-053, SCR-072, docs/features/notify.md §4.11, ADR-0390).
 // 저장하는 것은 논리 알림 하나와 문구 변수뿐이다. 제목·본문은 읽을 때 코드 문안으로 그리고,
 // 응답에는 주소·전화번호·본문 원문을 싣지 않는다.
-import { FAN_NOTICE_KINDS, messageOf, type FanNoticeKind, type Vars } from './fan-notify.js';
+import { FAN_NOTICE_KINDS, isSmsFallbackJob, messageOf, type FanNoticeKind, type Vars } from './fan-notify.js';
+import type { NotificationJob } from './fan-notify-records.js';
 
 export const NOTIFICATION_INBOX_CATEGORIES = [
   'BOOKING',
@@ -19,6 +20,40 @@ export type NotificationInboxCategory = (typeof NOTIFICATION_INBOX_CATEGORIES)[n
 /** 한 번에 받는 건수. 계약 Limit은 100까지 열려 있지만 정본 §4.11의 상한은 50이다 */
 export const NOTIFICATION_INBOX_LIMIT_DEFAULT = 20;
 export const NOTIFICATION_INBOX_LIMIT_MAX = 50;
+
+/** 코드에 고정한 문안(§4.9.2)의 판. notification_job.templateVersion이 없는 종류에 쓴다 */
+export const NOTIFICATION_INBOX_CODE_TEMPLATE_VERSION = 'v1';
+
+/** 알림 종류를 화면 분류 칩으로 옮긴다. 새 종류가 생기면 여기와 분류 CHECK를 함께 고친다 */
+const CATEGORY_BY_KIND: Readonly<Record<FanNoticeKind, NotificationInboxCategory>> = {
+  BOOKING_CONFIRMED: 'BOOKING',
+  EVENT_CANCELLATION_CONFIRMED: 'EVENT_ALERT',
+  EVENT_POSTPONED: 'EVENT_ALERT',
+  REFUNDED: 'CANCEL_REFUND',
+  REFUND_FAILED: 'CANCEL_REFUND',
+  LOGIN_METHOD_LINKED: 'SECURITY',
+  LOGIN_METHOD_UNLINKED: 'SECURITY',
+  ACCOUNT_MERGED: 'SECURITY',
+  DEVICE_KEY_REISSUED: 'ENTRY',
+  DEVICE_KEY_LATE_ISSUE: 'ENTRY',
+  TRANSFER_OFFERED: 'TRANSFER',
+  TRANSFER_ACCEPTED: 'TRANSFER',
+  TRANSFER_REJECTED: 'TRANSFER',
+  TRANSFER_WITHDRAWN: 'TRANSFER',
+  TRANSFER_EXPIRED: 'TRANSFER',
+  TICKET_RETURNED: 'TRANSFER',
+  TRANSFER_WEAK_REAUTH: 'TRANSFER',
+  OPEN_LOBBY: 'ENTRY',
+  OPEN_VERIFY: 'ENTRY',
+  CANCELLATION_ALERT: 'BOOKING',
+  WALLET_OPEN_REMINDER: 'ENTRY',
+  ACCOUNT_MERGED_ABSORBED: 'SECURITY',
+  AD: 'AD',
+};
+const UNKNOWN_CATEGORY: NotificationInboxCategory = 'EVENT_ALERT';
+
+/** 알림함에 넣지 않는 종류: 흡수 계정 완료 통지는 로그인할 수 없는 계정의 것이고, SMS 대체는 대표 작업의 사본이다 */
+const SKIP_INBOX_KINDS: ReadonlySet<string> = new Set(['ACCOUNT_MERGED_ABSORBED']);
 
 /** 화면이 열 수 있는 같은 출처 상대 경로의 앞부분(notify §4.11). 이 밖의 링크는 대상 화면 기본 경로로 대신한다 */
 const URL_PREFIXES = ['/my/', '/events/', '/help/', '/queue/', '/productions/'] as const;
@@ -76,6 +111,11 @@ const CATEGORY_SET: ReadonlySet<string> = new Set(NOTIFICATION_INBOX_CATEGORIES)
 const KNOWN_KINDS: ReadonlySet<string> = new Set(FAN_NOTICE_KINDS);
 
 export const isNotificationInboxCategory = (v: string): v is NotificationInboxCategory => CATEGORY_SET.has(v);
+
+/** 모르는 종류는 공연 알림으로 둔다. 종류는 intake가 먼저 검사하므로 실제로는 알려진 값만 온다 */
+export function notificationInboxCategoryOf(kind: string): NotificationInboxCategory {
+  return CATEGORY_BY_KIND[kind as FanNoticeKind] ?? UNKNOWN_CATEGORY;
+}
 
 /**
  * 쉼표로 이은 분류를 읽는다. 모르는 값·빈 값은 400이다(openapi listNotifications).
@@ -192,4 +232,32 @@ export function notificationInboxItemView(r: NotificationInboxRecord): Notificat
 /** 같은 알림이 여러 채널로 나가도 논리 키는 채널을 뺀 하나다(ADR-0390) */
 export function notificationInboxLogicalKey(o: { kind: string; targetId: string; discriminator?: string; accountId: string }): string {
   return [o.kind, o.targetId, ...(o.discriminator ? [o.discriminator] : []), o.accountId].join(':');
+}
+
+/** 작업 중복 키 끝의 채널(과 푸시 구독 키·문자 대체 표시)을 뺀다. 모양이 다르면 null */
+const DEDUP_CHANNEL_SUFFIX = /:(?:EMAIL|WEB_PUSH|ALIMTALK|SMS)(?::(?:fallback|[A-Za-z0-9_-]{43}))?$/;
+
+export function notificationInboxLogicalKeyFromDedupKey(dedupKey: string): string | null {
+  return DEDUP_CHANNEL_SUFFIX.test(dedupKey) ? dedupKey.replace(DEDUP_CHANNEL_SUFFIX, '') : null;
+}
+
+/**
+ * 대표 작업 하나를 알림함 행으로 옮긴다. 이메일·푸시·문자 팬아웃은 같은 논리 키를 쓰므로
+ * 첫 작업만 넣고 나머지는 (account_id, logical_key) 유일 제약이 걸러 낸다.
+ * SMS 대체 작업과 흡수 계정 완료 통지는 넣지 않는다(대표 작업이 이미 있거나 읽을 계정이 없다).
+ */
+export function notificationInboxRecordForJob(job: NotificationJob, id: string): NotificationInboxRecord | null {
+  if (isSmsFallbackJob(job.dedupKey) || SKIP_INBOX_KINDS.has(job.kind)) return null;
+  return {
+    id,
+    accountId: job.accountId,
+    logicalKey: notificationInboxLogicalKeyFromDedupKey(job.dedupKey) ?? notificationInboxLogicalKey({ kind: job.kind, targetId: job.targetId, accountId: job.accountId }),
+    kind: job.kind,
+    category: notificationInboxCategoryOf(job.kind),
+    targetRef: job.targetId,
+    vars: job.vars,
+    templateVersion: job.templateVersion ?? NOTIFICATION_INBOX_CODE_TEMPLATE_VERSION,
+    createdAt: job.createdAt,
+    readAt: null,
+  };
 }
