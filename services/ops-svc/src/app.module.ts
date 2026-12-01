@@ -47,8 +47,7 @@ import {
   HomeLayoutModule,
   homeLayoutWiringFromEnv,
   type HomeLayoutAudit,
-  type HomeLayoutCache,
-  type HomeLayoutProductionApprovals,
+  type HomeLayoutPublisher,
   type HomeLayoutStore,
 } from './modules/home-layout/index.js';
 import { AlertsModule, DrizzleOpsAlertStore, MemoryOpsAlertStore, type OpsAlertStore } from './modules/alerts/index.js';
@@ -149,14 +148,13 @@ interface CommonWiring {
     readonly events?: PartnerNoticeEventLookup;
   };
   /**
-   * 홈 구성(F-03-5 OPS-410): 시험 저장소·감사·판매 승인 확인·홈 캐시. 없으면 메모리/DB 저장·감사 체인·확인 불가(503)·환경 값 캐시를 쓴다.
-   * 판매 승인 확인 원천은 core-svc에 내부 경로가 아직 없어 넘겨받은 것만 쓴다(없으면 공연을 참조하는 저장은 503)
+   * 홈 구성(F-03-5 OPS-410): 시험 저장소·감사·core 게시자. 없으면 메모리/DB 저장·감사 체인·게시 건너뜀(로그)을 쓴다.
+   * 게시자는 PEAKET_CORE_GRPC_URL이 있을 때 환경 값으로 만들고, 판매 승인·홈 캐시는 core PublishHomeLayout이 함께 처리한다.
    */
   readonly homeLayout?: {
     readonly store?: HomeLayoutStore;
     readonly audit?: HomeLayoutAudit;
-    readonly approvals?: HomeLayoutProductionApprovals;
-    readonly cache?: HomeLayoutCache;
+    readonly publisher?: HomeLayoutPublisher;
   };
   /** 관리 계정 REST·승인 업무(BAT-045 BOT-152, ADR-0322). identity는 필수이고, reauth가 없으면 쓰기가 503이다 */
   readonly adminAccounts?: {

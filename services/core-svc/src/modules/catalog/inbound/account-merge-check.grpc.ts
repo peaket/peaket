@@ -9,6 +9,7 @@ import type { WishLifecycle } from '../application/wish-lifecycle.js';
 
 export interface CorePackage {
   AccountMergeCheckService: grpc.ServiceClientConstructor;
+  CatalogAdminService: grpc.ServiceClientConstructor;
 }
 
 /** 이름은 proto 그대로, enum은 이름, int64는 숫자로 읽는다(다른 서비스의 받는 층과 같은 값) */

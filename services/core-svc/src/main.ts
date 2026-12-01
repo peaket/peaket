@@ -38,6 +38,8 @@ import {
   assemblePayoutRegistration,
   LocalFolderImageStore,
   LocalFolderPublicFileStore,
+  PublishHomeLayout,
+  publishHomeLayoutHandlers,
   QueueSaleEligibilityCopy,
   registerSearchPoolWaiting,
   SaleEligibilityMetrics,
@@ -353,6 +355,17 @@ grpc = await startGrpcServer({
       definition: corePackage().AccountMergeCheckService.service,
       handlers: accountMergeCheckHandlers({ wishes: service.app.get(WishLifecycle) }, (method, err) => {
         service.logger.error({ method, err }, 'AccountMergeCheckService 처리 실패');
+      }),
+    },
+    {
+      // ops-svc 홈 구성 게시(F-03-5). ops-svc만 부른다(내부 토큰·호출자 머리 확인은 처리기가 한다)
+      definition: corePackage().CatalogAdminService.service,
+      handlers: publishHomeLayoutHandlers({
+        publisher: service.app.get(PublishHomeLayout),
+        ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}),
+        onError: (method, err) => {
+          service.logger.error({ method, err }, 'CatalogAdminService 처리 실패');
+        },
       }),
     },
   ],

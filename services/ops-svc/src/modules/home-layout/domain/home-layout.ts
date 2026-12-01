@@ -178,22 +178,31 @@ export function normalizeHomeLayoutInput(input: HomeLayoutSaveInput): { banners:
       displayUntil: new Date(untilMs).toISOString(),
     };
   });
+  assertUnique(banners.flatMap((b) => (b.bannerId === undefined ? [] : [b.bannerId])), 'banners.bannerId');
 
   const themes = input.themes.map((t, i): HomeTheme => {
     const ref = `themes[${i}]`;
     const { fromMs, untilMs } = period(t.displayFrom, t.displayUntil, `${ref}.displayUntil`);
     if (t.productionIds.length < HOME_THEME_PRODUCTIONS_MIN || t.productionIds.length > HOME_THEME_PRODUCTIONS_MAX) throw new HomeLayoutRejected('INVALID_BODY', `${ref}.productionIds`);
     const themeId = optionalId(t.themeId);
+    const productionIds = t.productionIds.map((p, j) => idText(p, `${ref}.productionIds[${j}]`));
+    assertUnique(productionIds, `${ref}.productionIds`);
     return {
       ...(themeId !== undefined ? { themeId } : {}),
       name: text(t.name, 1, HOME_THEME_NAME_MAX, `${ref}.name`),
-      productionIds: t.productionIds.map((p, j) => idText(p, `${ref}.productionIds[${j}]`)),
+      productionIds,
       displayFrom: new Date(fromMs).toISOString(),
       displayUntil: new Date(untilMs).toISOString(),
     };
   });
+  assertUnique(themes.flatMap((t) => (t.themeId === undefined ? [] : [t.themeId])), 'themes.themeId');
 
   return { banners, themes };
+}
+
+/** 같은 ID를 두 번 보내면 저장소(또는 core 기본 키)에서 부딪힌다. 본문 오류로 먼저 거른다 */
+function assertUnique(values: readonly string[], ref: string): void {
+  if (new Set(values).size !== values.length) throw new HomeLayoutRejected('INVALID_BODY', ref);
 }
 
 /** 저장 사유. 앞뒤 공백을 지우고 1~500자다(계약 HomeLayoutInput.reason) */

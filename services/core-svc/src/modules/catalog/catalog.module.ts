@@ -115,10 +115,13 @@ import { HomeController } from './inbound/home.controller.js';
 import { InternalHomeCacheController } from './inbound/internal-home-cache.controller.js';
 import { HomeFeed } from './application/home-feed.js';
 import { HomeCacheInvalidator } from './application/home-cache.js';
-import { HOME_FEED_SOURCE, type HomeMemoryWiring } from './domain/home-ports.js';
+import { PublishHomeLayout } from './application/publish-home-layout.js';
+import { HOME_BANNER_IMAGES, HOME_FEED_SOURCE, HOME_LAYOUT_APPROVALS, HOME_LAYOUT_STORE, type HomeBannerImages, type HomeLayoutProductionApprovals, type HomeLayoutStore, type HomeMemoryWiring } from './domain/home-ports.js';
 import { NEXT_CACHE_INVALIDATOR } from './domain/next-cache-ports.js';
 import { MemoryHomeFeedSource } from './adapters/memory-home-feed-source.js';
+import { MemoryHomeLayoutPublisher } from './adapters/memory-home-layout-publisher.js';
 import { DrizzleHomeFeedSource } from './adapters/db/drizzle-home-feed-source.js';
+import { DrizzleHomeBannerImages, DrizzleHomeLayoutApprovals, DrizzleHomeLayoutStore } from './adapters/db/drizzle-home-layout-publish.js';
 import { HttpNextCacheInvalidator } from './adapters/http-next-cache.js';
 
 /** 이미지·좌석맵 가져오기의 바깥 잇기(ADR-0257). 운영은 모두 정한다(없으면 시작하지 않는다, main.ts) */
@@ -292,6 +295,15 @@ export class CatalogModule implements NestModule {
           { provide: SEARCH_DICTIONARY, useFactory: (source: SearchDictionarySource, clock: Clock) => new SuggestionDictionary(source, clock), inject: [SEARCH_DICTIONARY_SOURCE, CLOCK] },
           { provide: DEMAND_FORECAST_SOURCE, useValue: o.media.demandSource ?? new EmptyDemandForecastSource() },
           { provide: HOME_FEED_SOURCE, useClass: DrizzleHomeFeedSource },
+          { provide: HOME_LAYOUT_STORE, useFactory: (db: Database) => new DrizzleHomeLayoutStore(db), inject: [OPS_DATABASE] },
+          { provide: HOME_LAYOUT_APPROVALS, useFactory: (db: Database) => new DrizzleHomeLayoutApprovals(db), inject: [OPS_DATABASE] },
+          { provide: HOME_BANNER_IMAGES, useFactory: (db: Database) => new DrizzleHomeBannerImages(db), inject: [DATABASE] },
+          {
+            provide: PublishHomeLayout,
+            useFactory: (store: HomeLayoutStore, approvals: HomeLayoutProductionApprovals, images: HomeBannerImages, cache: HomeCacheInvalidator) =>
+              new PublishHomeLayout({ store, approvals, images, cache }),
+            inject: [HOME_LAYOUT_STORE, HOME_LAYOUT_APPROVALS, HOME_BANNER_IMAGES, HomeCacheInvalidator],
+          },
           { provide: NEXT_CACHE_INVALIDATOR, useClass: HttpNextCacheInvalidator },
           { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN },
           ...mediaProviders(o.media, false),
@@ -332,6 +344,15 @@ export class CatalogModule implements NestModule {
         { provide: SEARCH_DICTIONARY, useFactory: (source: SearchDictionarySource, clock: Clock) => new SuggestionDictionary(source, clock), inject: [SEARCH_DICTIONARY_SOURCE, CLOCK] },
         { provide: DEMAND_FORECAST_SOURCE, useValue: o.media?.demandSource ?? new EmptyDemandForecastSource() },
         { provide: HOME_FEED_SOURCE, useFactory: (index: MemorySearchIndex) => o.home?.source ?? new MemoryHomeFeedSource(index, o.home ?? {}), inject: [SEARCH_INDEX] },
+        { provide: MemoryHomeLayoutPublisher, useClass: MemoryHomeLayoutPublisher },
+        { provide: HOME_LAYOUT_STORE, useExisting: MemoryHomeLayoutPublisher },
+        { provide: HOME_LAYOUT_APPROVALS, useExisting: MemoryHomeLayoutPublisher },
+        { provide: HOME_BANNER_IMAGES, useExisting: MemoryHomeLayoutPublisher },
+        {
+          provide: PublishHomeLayout,
+          useFactory: (publisher: MemoryHomeLayoutPublisher, cache: HomeCacheInvalidator) => new PublishHomeLayout({ store: publisher, approvals: publisher, images: publisher, cache }),
+          inject: [MemoryHomeLayoutPublisher, HomeCacheInvalidator],
+        },
         { provide: NEXT_CACHE_INVALIDATOR, useClass: HttpNextCacheInvalidator },
         { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN },
         ...mediaProviders(o.media ?? {}, true),

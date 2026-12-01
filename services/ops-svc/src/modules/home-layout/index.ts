@@ -3,7 +3,7 @@ export { HomeLayout } from './application/home-layout.js';
 export { MemoryHomeLayoutStore } from './adapters/memory-home-layout-store.js';
 export { DrizzleHomeLayoutStore } from './adapters/db/drizzle-home-layout-store.js';
 export { AuditHomeLayout } from './adapters/audit-home-layout.js';
-export { HttpHomeLayoutCache } from './adapters/http-home-cache.js';
+export { GrpcHomeLayoutPublisher, HOME_LAYOUT_PUBLISH_TIMEOUT_MS, type GrpcHomeLayoutPublisherOptions } from './adapters/grpc-home-layout-publisher.js';
 export { NoopHomeLayoutAudit } from './adapters/defaults.js';
 export { homeLayoutWiringFromEnv, type HomeLayoutWiring } from './wiring.js';
 export * from './domain/home-layout.js';

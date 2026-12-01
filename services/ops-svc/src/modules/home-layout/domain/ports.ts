@@ -1,5 +1,6 @@
-// 홈 구성 모듈의 포트(F-03-5 OPS-410). 저장소·감사·판매 승인 확인·홈 캐시 무효화를 바깥으로 분리한다.
-import type { HomeLayoutRecord, HomeLayoutSnapshot } from './home-layout.js';
+// 홈 구성 모듈의 포트(F-03-5 OPS-410). 저장소·감사·core 게시를 바깥으로 분리한다.
+// 판매 승인 확인과 홈 캐시 무효화는 core-svc의 PublishHomeLayout 한 번으로 끝난다(2026-12, F-03-5 이어 붙이기).
+import type { HomeLayoutRecord, HomeLayoutSnapshot, HomeBanner, HomeTheme } from './home-layout.js';
 
 /** 도메인은 프레임워크를 모른다. 시각만 포트로 둔다 */
 export interface HomeLayoutClock {
@@ -35,27 +36,46 @@ export interface HomeLayoutAudit {
   record(input: HomeLayoutAuditInput): Promise<void>;
 }
 
-/**
- * 판매 승인된 공연 확인. 확인 원천이 없는 조립에서는 이 포트를 넘기지 않는다(그때 공연을 참조하는 구성은 503으로 닫힌다).
- * core-svc에 공연 판매 승인 여부를 읽는 내부 경로가 아직 없어(F-10-1 동결, proto CatalogAdminService.PublishHomeLayout 미구현),
- * 지금은 시험용 대역만 있고 운영 어댑터는 없다. 확인 실패는 던진다(저장하지 않는다)
- */
-export interface HomeLayoutProductionApprovals {
-  /** 판매 승인된 것만 돌려준다 */
-  approved(productionIds: readonly string[]): Promise<ReadonlySet<string>>;
+/** core-svc PublishHomeLayout의 problem(proto HomeLayoutProblem) */
+export type HomeLayoutPublishProblem = 'PRODUCTION_NOT_APPROVED' | 'INVALID_PERIOD' | 'IMAGE_NOT_FOUND';
+
+export interface HomeLayoutPublishIssue {
+  readonly problem: HomeLayoutPublishProblem;
+  /** 틀린 대상의 ID(공연·이미지·기간이 틀린 배너·테마). 새 항목이라 ID가 없으면 빈 글자 */
+  readonly refId: string;
 }
 
-/** 저장 뒤 홈 캐시 태그를 비운다(openapi 설명 '홈 캐시 태그를 무효화한다'). 실패는 저장을 막지 않는다(best-effort) */
-export interface HomeLayoutCache {
-  invalidate(): Promise<void>;
+export interface HomeLayoutPublishInput {
+  /** ops 감사 기록을 가리키는 멱등 키(지금은 홈 구성 행 ID + 새 판) */
+  readonly requestId: string;
+  /** core가 가진 판. 저장 전 로컬 판이다 */
+  readonly expectedVersion: number;
+  readonly banners: readonly HomeBanner[];
+  readonly themes: readonly HomeTheme[];
+  readonly reason: string;
+  readonly actedBy: string;
+}
+
+export type HomeLayoutPublishResult =
+  | { readonly result: 'APPLIED'; readonly version?: number }
+  | { readonly result: 'VERSION_MISMATCH' }
+  | { readonly result: 'INVALID_CONTENT'; readonly issues: readonly HomeLayoutPublishIssue[] };
+
+/**
+ * core-svc CatalogAdminService.PublishHomeLayout gRPC 게시자.
+ * 성공하면 core가 home_banner·home_theme·home_theme_item을 교체하고 홈 캐시(home 태그)를 무효화한다.
+ * 던지면 호출을 못 한 것이다(응용이 503 dependency-unavailable로 바꾼다).
+ */
+export interface HomeLayoutPublisher {
+  publish(input: HomeLayoutPublishInput): Promise<HomeLayoutPublishResult>;
 }
 
 export interface HomeLayoutDeps {
   readonly store: HomeLayoutStore;
   readonly audit: HomeLayoutAudit;
   readonly clock: HomeLayoutClock;
-  readonly approvals?: HomeLayoutProductionApprovals;
-  readonly cache?: HomeLayoutCache;
-  /** 캐시 무효화 실패를 남긴다(응답은 그대로 200) */
+  /** 없으면 core 게시를 건너뛰고 저장만 한다(주소 없는 local·ci). 그 사실은 warn으로 남긴다 */
+  readonly publisher?: HomeLayoutPublisher;
+  /** 게시를 건너뛰거나 실패했을 때 남긴다 */
   readonly warn?: (o: Record<string, unknown>, msg: string) => void;
 }

@@ -1,7 +1,8 @@
 // 홈 구성 읽기·저장 유스케이스(F-03-5 OPS-410, openapi getOpsHomeLayout·putOpsHomeLayout).
-// 저장은 If-Match(없으면 428, 다르면 412)와 사유를 요구하고, 판매 승인된 공연만 받는다.
-// 이번 범위에서는 배너 이미지 업로드(banner-images)가 없어 배너가 하나라도 있으면 422다(계약의 '없는 이미지').
-// 저장하면 감사 기록에 사유·전후 구성을 남기고, 홈 캐시 무효화는 best-effort로 부른다(실패해도 저장은 200).
+// 저장은 If-Match(없으면 428, 다르면 412)와 사유를 요구한다. 순서는 ① 로컬 home_layout 저장 ② core-svc 게시
+// ③ core가 같은 호출 안에서 홈 캐시(home 태그)를 무효화하는 것이다. 게시가 내용을 거절하면 계약의 422로 바꾼다.
+// 게시 주소가 없으면(PEAKET_CORE_GRPC_URL 없음) 저장은 200으로 두고 로그만 남긴다. 계약 밖 필드는 만들지 않는다.
+// 정본: openapi HomeLayout·HomeLayoutInput, proto CatalogAdminService.PublishHomeLayout·HomeLayoutProblem, docs/data.md home_layout.
 import { ProblemError } from '@peaket/platform';
 import {
   HOME_LAYOUT_ID,
@@ -10,7 +11,6 @@ import {
   normalizeHomeLayoutInput,
   normalizeReason,
   parseIfMatch,
-  productionIdsOf,
   snapshotOf,
   type HomeBanner,
   type HomeLayoutActor,
@@ -19,7 +19,7 @@ import {
   type HomeLayoutView,
   type HomeTheme,
 } from '../domain/home-layout.js';
-import type { HomeLayoutDeps } from '../domain/ports.js';
+import type { HomeLayoutDeps, HomeLayoutPublishIssue } from '../domain/ports.js';
 
 const preconditionRequired = (): ProblemError => new ProblemError({ type: 'precondition-required', status: 428, title: '고칠 판(If-Match)을 보내 주세요' });
 const preconditionFailed = (): ProblemError => new ProblemError({ type: 'precondition-failed', status: 412, title: '다른 사람이 먼저 고쳤습니다' });
@@ -30,8 +30,10 @@ const productionNotApproved = (productionId: string): ProblemError =>
   new ProblemError({ type: 'home-layout-production-not-approved', status: 422, title: '판매 승인된 공연만 넣을 수 있습니다', detail: productionId });
 const imageUnknown = (ref: string): ProblemError =>
   new ProblemError({ type: 'home-banner-image-unknown', status: 422, title: '먼저 올린 배너 이미지만 쓸 수 있습니다', detail: ref });
-const approvalsUnavailable = (): ProblemError =>
-  new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', detail: 'production-approvals-unavailable', retryAfterSeconds: 5 });
+const invalidContent = (): ProblemError =>
+  new ProblemError({ type: 'home-layout-invalid-content', status: 422, title: '홈 구성이 규칙에 맞지 않습니다' });
+const publishUnavailable = (): ProblemError =>
+  new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', detail: 'home-layout-publish-unavailable', retryAfterSeconds: 5 });
 
 export class HomeLayout {
   constructor(private readonly d: HomeLayoutDeps) {}
@@ -62,10 +64,6 @@ export class HomeLayout {
       throw e;
     }
 
-    await this.#assertApproved(productionIdsOf({ banners, themes }));
-    // 배너 이미지를 확인할 곳이 아직 없다(POST /v1/ops/home-layout/banner-images가 이번 범위 밖). 그래서 배너 없는 구성만 저장한다
-    if (banners.length > 0) throw imageUnknown('banners[0].imageId');
-
     const now = this.d.clock.now();
     const next: HomeLayoutRecord = {
       id: current?.id ?? HOME_LAYOUT_ID,
@@ -75,6 +73,7 @@ export class HomeLayout {
       updatedBy: actor.accountId,
       updatedAtMs: now,
     };
+    // ① 로컬 저장. 판매 승인·이미지 확인은 core 게시가 한다(같은 오류를 두 곳에서 만들지 않는다)
     if (!(await this.d.store.save(next, currentVersion))) throw preconditionFailed();
     await this.d.audit.record({
       layoutId: next.id,
@@ -87,35 +86,57 @@ export class HomeLayout {
       after: snapshotOf(next),
       atMs: now,
     });
-    await this.#invalidateHomeCache();
+    // ② core 게시(+③ core가 홈 캐시 무효화). 거절이면 계약의 422·412로 바꾼다
+    await this.#publish(next, reason, actor, currentVersion);
     return homeLayoutView(next);
   }
 
-  /** 공연을 참조하지 않으면 확인 원천이 없어도 저장한다. 참조하면 원천이 없거나 실패할 때 503(닫힌 쪽)이다 */
-  async #assertApproved(productionIds: readonly string[]): Promise<void> {
-    if (productionIds.length === 0) return;
-    if (!this.d.approvals) throw approvalsUnavailable();
-    let approved: ReadonlySet<string>;
-    try {
-      approved = await this.d.approvals.approved(productionIds);
-    } catch {
-      throw approvalsUnavailable();
+  async #publish(next: HomeLayoutRecord, reason: string, actor: HomeLayoutActor, expectedVersion: number): Promise<void> {
+    if (!this.d.publisher) {
+      this.#warn({ event: 'home_layout_publish_unwired', version: next.version }, 'core-svc 게시 주소가 없어 홈 구성을 로컬에만 저장했다');
+      return;
     }
-    const missing = productionIds.find((id) => !approved.has(id));
-    if (missing !== undefined) throw productionNotApproved(missing);
+    let out;
+    try {
+      out = await this.d.publisher.publish({
+        requestId: `${next.id}:${next.version}`,
+        expectedVersion,
+        banners: next.banners,
+        themes: next.themes,
+        reason,
+        actedBy: actor.accountId,
+      });
+    } catch (err) {
+      this.#warn({ event: 'home_layout_publish_failed', version: next.version, err: err instanceof Error ? err.name : 'unknown' }, 'core-svc 홈 구성 게시 호출에 실패했다');
+      throw publishUnavailable();
+    }
+    if (out.result === 'APPLIED') return;
+    if (out.result === 'VERSION_MISMATCH') throw preconditionFailed();
+    const issue = out.issues[0];
+    this.#warn(
+      { event: 'home_layout_publish_rejected', version: next.version, problem: issue?.problem, refId: issue?.refId },
+      'core-svc가 홈 구성 게시를 거절했다',
+    );
+    throw problemOf(issue);
   }
 
-  /** 홈 캐시 무효화는 best-effort다. 실패를 저장 실패로 바꾸지 않는다(openapi 설명) */
-  async #invalidateHomeCache(): Promise<void> {
-    if (!this.d.cache) return;
+  #warn(o: Record<string, unknown>, msg: string): void {
     try {
-      await this.d.cache.invalidate();
-    } catch (err) {
-      try {
-        this.d.warn?.({ event: 'home_cache_invalidate_failed', err: err instanceof Error ? err.name : 'unknown' }, '홈 구성 저장 뒤 홈 캐시를 비우지 못했다');
-      } catch {
-        // 로그 실패는 처리를 바꾸지 않는다
-      }
+      this.d.warn?.(o, msg);
+    } catch {
+      // 로그 실패는 처리를 바꾸지 않는다
     }
+  }
+}
+
+function problemOf(issue: HomeLayoutPublishIssue | undefined): ProblemError {
+  if (issue === undefined) return invalidContent();
+  switch (issue.problem) {
+    case 'PRODUCTION_NOT_APPROVED':
+      return productionNotApproved(issue.refId);
+    case 'IMAGE_NOT_FOUND':
+      return imageUnknown(issue.refId);
+    case 'INVALID_PERIOD':
+      return invalidPeriod(issue.refId);
   }
 }

@@ -1,16 +1,18 @@
 // 홈 구성 HTTP 경계(F-03-5 OPS-410, openapi getOpsHomeLayout·putOpsHomeLayout, SCR-068 [홈 구성] 탭).
-// 정본: openapi HomeLayout·HomeLayoutInput(2715~2791행), proto CatalogAdminService.HomeLayout·HomeLayoutProblem,
-// docs/data.md §2 home_layout, ADR-0063, ADR-0199 결정 5. 판매 승인 확인은 core-svc 내부 경로가 아직 없어 시험 대역으로 본다.
-// 이 시험은 구현 전 트리에서 모듈이 없어 GET·PUT 모두 404로 실패한다.
+// 정본: openapi HomeLayout·HomeLayoutInput(2715~2791행), proto CatalogAdminService.PublishHomeLayout·HomeLayoutProblem,
+// docs/data.md §2 home_layout, ADR-0063, ADR-0199 결정 5.
+// 저장 순서는 ① 로컬 저장 ② core 게시 ③ core가 같은 호출에서 홈 캐시 무효화다. core 게시는 시험 대역으로 본다.
 import 'reflect-metadata';
+import { Writable } from 'node:stream';
 import { createService, fakeClock } from '@peaket/platform';
 import { afterAll, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { MemoryAuditChain } from '../src/modules/audit/index.js';
 import {
   MemoryHomeLayoutStore,
-  type HomeLayoutCache,
-  type HomeLayoutProductionApprovals,
+  type HomeLayoutPublishInput,
+  type HomeLayoutPublishIssue,
+  type HomeLayoutPublisher,
 } from '../src/modules/home-layout/index.js';
 import { FakeIdentity, quiet } from './support.js';
 
@@ -22,51 +24,64 @@ const identity = new FakeIdentity();
 let svc: Awaited<ReturnType<typeof createService>>;
 let store: MemoryHomeLayoutStore;
 let chain: MemoryAuditChain;
-let approvals: ReturnType<typeof fakeApprovals>;
-let cache: ReturnType<typeof fakeCache>;
+let publisher: ReturnType<typeof fakePublisher>;
 const opened: Awaited<ReturnType<typeof createService>>[] = [];
 afterAll(async () => {
   for (const s of opened.splice(0)) await s.close();
 });
 
-/** 판매 승인 대역: approvedIds만 승인됐다고 답한다. fail이면 원천 장애다 */
-function fakeApprovals(approvedIds: string[] = []) {
-  const state = { approvedIds: new Set(approvedIds), fail: false, calls: [] as string[][] };
-  const port: HomeLayoutProductionApprovals = {
-    async approved(ids) {
-      if (state.fail) throw new Error('core-svc 판매 승인 확인 불가');
-      state.calls.push([...ids]);
-      return new Set(ids.filter((id) => state.approvedIds.has(id)));
+/** core 게시 대역: 결과·issues·호출 실패를 정하고, 넘어온 입력을 모은다 */
+function fakePublisher() {
+  const state = {
+    result: 'APPLIED' as 'APPLIED' | 'VERSION_MISMATCH' | 'INVALID_CONTENT',
+    issues: [] as HomeLayoutPublishIssue[],
+    fail: false,
+    calls: [] as HomeLayoutPublishInput[],
+  };
+  const port: HomeLayoutPublisher = {
+    async publish(input) {
+      if (state.fail) throw new Error('core-svc 게시 호출 불가');
+      state.calls.push(input);
+      if (state.result === 'INVALID_CONTENT') return { result: 'INVALID_CONTENT', issues: state.issues };
+      if (state.result === 'VERSION_MISMATCH') return { result: 'VERSION_MISMATCH' };
+      return { result: 'APPLIED', version: input.expectedVersion + 1 };
     },
   };
   return { state, port };
 }
 
-/** 홈 캐시 대역: 부른 횟수와 실패를 센다 */
-function fakeCache() {
-  const state = { count: 0, fail: false };
-  const port: HomeLayoutCache = {
-    async invalidate() {
-      if (state.fail) throw new Error('core-svc 홈 캐시 무효화 실패');
-      state.count += 1;
-    },
-  };
-  return { state, port };
+interface HarnessOptions {
+  /** false면 게시자를 넘기지 않는다(주소 없는 local·ci) */
+  publisher?: boolean;
+  /** 로그 줄을 모은다 */
+  logLines?: string[];
 }
 
-async function harness(): Promise<void> {
+async function harness(o: HarnessOptions = {}): Promise<void> {
   store = new MemoryHomeLayoutStore();
   chain = new MemoryAuditChain();
-  approvals = fakeApprovals(['prd-approved']);
-  cache = fakeCache();
-  svc = await createService({
-    name: 'ops-svc',
-    module: AppModule.register({ memory: true, auditChain: chain, homeLayout: { store, approvals: approvals.port, cache: cache.port } }),
-    env: { PEAKET_ENV: 'ci' },
-    clock: fakeClock({ now: NOW }),
-    logDestination: quiet(),
-    adminAuthz: identity,
-  });
+  publisher = fakePublisher();
+  const logDestination = o.logLines
+    ? new Writable({ write: (chunk, _e, cb) => { o.logLines!.push(String(chunk)); cb(); } })
+    : quiet();
+  const savedCoreGrpc = process.env.PEAKET_CORE_GRPC_URL;
+  if (o.publisher === false) delete process.env.PEAKET_CORE_GRPC_URL;
+  try {
+    svc = await createService({
+      name: 'ops-svc',
+      module: AppModule.register({
+        memory: true,
+        auditChain: chain,
+        homeLayout: { store, ...(o.publisher === false ? {} : { publisher: publisher.port }) },
+      }),
+      env: { PEAKET_ENV: 'ci' },
+      clock: fakeClock({ now: NOW }),
+      logDestination,
+      adminAuthz: identity,
+    });
+  } finally {
+    if (savedCoreGrpc !== undefined) process.env.PEAKET_CORE_GRPC_URL = savedCoreGrpc;
+  }
   opened.push(svc);
 }
 
@@ -117,7 +132,7 @@ describe('GET /v1/ops/home-layout', () => {
 });
 
 describe('PUT /v1/ops/home-layout 저장', () => {
-  test('HL-02 첫 저장은 판 1·ETag "1"이고 갱신자·갱신 시각을 채우며, 다음 저장은 판 2로 오른다', async () => {
+  test('HL-02 첫 저장은 판 1·ETag "1"이고 로컬 저장 뒤 core 게시를 부르며, 다음 저장은 판 2로 오른다', async () => {
     await harness();
     const operator = identity.ops('operator');
     const first = await put(operator, layout({ themes: [theme()] }), '"0"');
@@ -128,14 +143,22 @@ describe('PUT /v1/ops/home-layout 저장', () => {
     expect(saved.themes).toHaveLength(1);
     expect(saved.themes[0]).toMatchObject({ name: '겨울 공연', productionIds: ['prd-approved'], displayFrom: FROM, displayUntil: UNTIL });
     expect(store.record).toMatchObject({ version: 1, updatedBy: operator['x-user-id'] });
-    expect(cache.state.count).toBe(1);
+    expect(publisher.state.calls).toHaveLength(1);
+    expect(publisher.state.calls[0]).toMatchObject({
+      expectedVersion: 0,
+      actedBy: operator['x-user-id'],
+      reason: '겨울 시즌 홈 구성을 바꿉니다',
+      banners: [],
+      themes: [{ name: '겨울 공연', productionIds: ['prd-approved'], displayFrom: FROM, displayUntil: UNTIL }],
+    });
 
     const commander = identity.ops('commander');
     const second = await put(commander, layout({ version: 1, themes: [theme({ name: '겨울 공연(고침)' })] }), '"1"');
     expect(second.statusCode).toBe(200);
     expect(second.headers.etag).toBe('"2"');
     expect(JSON.parse(second.payload)).toMatchObject({ version: 2, themes: [{ name: '겨울 공연(고침)' }] });
-    expect(cache.state.count).toBe(2);
+    expect(publisher.state.calls).toHaveLength(2);
+    expect(publisher.state.calls[1]).toMatchObject({ expectedVersion: 1, actedBy: commander['x-user-id'] });
 
     // 읽기도 마지막 판·갱신자를 보여 준다
     const read = await get(operator);
@@ -153,6 +176,7 @@ describe('PUT /v1/ops/home-layout 저장', () => {
     }
     expect(store.record).toBeUndefined();
     expect(published()).toHaveLength(0);
+    expect(publisher.state.calls).toHaveLength(0);
   });
 
   test('HL-04 다른 판(헤더·본문)으로 저장하면 412 precondition-failed이고 아무것도 바꾸지 않는다', async () => {
@@ -169,8 +193,8 @@ describe('PUT /v1/ops/home-layout 저장', () => {
     const future = await put(operator, layout({ version: 9 }), '"9"');
     expect(future.statusCode).toBe(412);
     expect(store.record?.version).toBe(1);
-    expect(cache.state.count).toBe(1);
     expect(published()).toHaveLength(1);
+    expect(publisher.state.calls).toHaveLength(1);
   });
 
   test('HL-05 사유·본문 꼴이 틀리면 400이고, 끝이 시작 뒤가 아니면 422 home-layout-invalid-period다', async () => {
@@ -184,6 +208,10 @@ describe('PUT /v1/ops/home-layout 저장', () => {
     expect((await put(operator, layout({ themes: [theme({ name: '가'.repeat(31) })] }), '"0"')).statusCode).toBe(400);
     expect((await put(operator, layout({ themes: [theme({ productionIds: [] })] }), '"0"')).statusCode).toBe(400);
     expect((await put(operator, layout({ themes: Array.from({ length: 6 }, () => theme()) }), '"0"')).statusCode).toBe(400);
+    // 같은 배너·테마 ID나 같은 테마 안의 같은 공연은 저장소 기본 키에서 부딪히므로 본문 오류로 거른다
+    expect((await put(operator, layout({ banners: [banner({ bannerId: 'b-1' }), banner({ bannerId: 'b-1' })] }), '"0"')).statusCode).toBe(400);
+    expect((await put(operator, layout({ themes: [theme({ productionIds: ['prd-approved', 'prd-approved'] })] }), '"0"')).statusCode).toBe(400);
+    expect((await put(operator, layout({ themes: [theme({ themeId: 't-1' }), theme({ themeId: 't-1' })] }), '"0"')).statusCode).toBe(400);
     // JSON이 아닌 본문도 400이다
     const notJson = await svc.http.inject({ method: 'PUT', url: '/v1/ops/home-layout', headers: { ...operator, 'if-match': '"0"', 'content-type': 'application/json' }, payload: '{' });
     expect(notJson.statusCode).toBe(400);
@@ -194,45 +222,48 @@ describe('PUT /v1/ops/home-layout 저장', () => {
     const reversed = await put(operator, layout({ themes: [theme({ displayUntil: '2026-11-01T00:00:00.000Z' })] }), '"0"');
     expect(reversed.statusCode).toBe(422);
     expect(store.record).toBeUndefined();
-    expect(cache.state.count).toBe(0);
     expect(published()).toHaveLength(0);
+    expect(publisher.state.calls).toHaveLength(0);
   });
 
-  test('HL-06 판매 승인 전 공연을 배너·테마에 넣으면 422 home-layout-production-not-approved이고 확인 원천 장애는 503이다', async () => {
+  test('HL-06 core 게시가 판매 승인 전 공연을 거절하면 422 home-layout-production-not-approved이고, 호출 실패는 503이다', async () => {
     await harness();
     const operator = identity.ops('operator');
+    publisher.state.result = 'INVALID_CONTENT';
+    publisher.state.issues = [{ problem: 'PRODUCTION_NOT_APPROVED', refId: 'prd-draft' }];
     const unapprovedTheme = await put(operator, layout({ themes: [theme({ productionIds: ['prd-draft'] })] }), '"0"');
     expect(unapprovedTheme.statusCode).toBe(422);
     expect(problemType(unapprovedTheme.payload)).toBe('https://peaket.example/problems/home-layout-production-not-approved');
     expect((JSON.parse(unapprovedTheme.payload) as { detail?: string }).detail).toBe('prd-draft');
+    // 로컬 저장은 게시보다 먼저다(계약 순서). 판은 올라가지만 core에는 반영되지 않는다
+    expect(store.record?.version).toBe(1);
+    expect(publisher.state.calls).toHaveLength(1);
 
-    // 배너도 공연 확인이 이미지 확인보다 먼저다
-    const unapprovedBanner = await put(operator, layout({ banners: [banner({ productionId: 'prd-draft' })] }), '"0"');
-    expect(unapprovedBanner.statusCode).toBe(422);
-    expect(problemType(unapprovedBanner.payload)).toBe('https://peaket.example/problems/home-layout-production-not-approved');
-
-    approvals.state.fail = true;
-    const unavailable = await put(operator, layout({ themes: [theme()] }), '"0"');
+    // 호출 자체를 못 하면 503 dependency-unavailable이다(주소 없음은 HL-09)
+    await harness();
+    const operator2 = identity.ops('operator');
+    publisher.state.fail = true;
+    const unavailable = await put(operator2, layout({ themes: [theme()] }), '"0"');
     expect(unavailable.statusCode).toBe(503);
     expect(problemType(unavailable.payload)).toBe('https://peaket.example/problems/dependency-unavailable');
-    expect(store.record).toBeUndefined();
-    expect(published()).toHaveLength(0);
-    expect(cache.state.count).toBe(0);
+    expect(store.record?.version).toBe(1);
   });
 
-  test('HL-07 이번 범위에서는 배너 이미지를 확인할 수 없어 배너가 하나라도 있으면 422 home-banner-image-unknown이다', async () => {
+  test('HL-07 core 게시가 배너 이미지를 거절하면 422 home-banner-image-unknown이다', async () => {
     await harness();
     const operator = identity.ops('operator');
+    publisher.state.result = 'INVALID_CONTENT';
+    publisher.state.issues = [{ problem: 'IMAGE_NOT_FOUND', refId: 'img-banner-1' }];
     const res = await put(operator, layout({ banners: [banner()] }), '"0"');
     expect(res.statusCode).toBe(422);
     expect(problemType(res.payload)).toBe('https://peaket.example/problems/home-banner-image-unknown');
-    expect((JSON.parse(res.payload) as { detail?: string }).detail).toBe('banners[0].imageId');
-    expect(store.record).toBeUndefined();
-    expect(cache.state.count).toBe(0);
-    expect(published()).toHaveLength(0);
+    expect((JSON.parse(res.payload) as { detail?: string }).detail).toBe('img-banner-1');
+    expect(store.record?.version).toBe(1);
+    expect(publisher.state.calls).toHaveLength(1);
 
-    // 배너가 없으면 저장된다(이번 범위의 허용 모양)
-    expect((await put(operator, layout({ themes: [theme()] }), '"0"')).statusCode).toBe(200);
+    // core가 받으면 배너가 있는 구성도 저장된다
+    await harness();
+    expect((await put(identity.ops('operator'), layout({ banners: [banner()] }), '"0"')).statusCode).toBe(200);
   });
 
   test('HL-08 저장은 감사 기록 한 건(사유·전후 구성·판·행위자)을 남긴다', async () => {
@@ -261,13 +292,15 @@ describe('PUT /v1/ops/home-layout 저장', () => {
     expect(diff.reason).toBe('겨울 시즌 홈 구성을 바꿉니다');
   });
 
-  test('HL-09 홈 캐시 무효화가 실패해도 저장은 200이고 감사 기록은 남는다(best-effort)', async () => {
-    await harness();
-    cache.state.fail = true;
+  test('HL-09 게시 주소가 없으면 저장은 200이고 계약 밖 필드 없이 로그만 남긴다', async () => {
+    const logLines: string[] = [];
+    await harness({ publisher: false, logLines });
     const res = await put(identity.ops('operator'), layout({ themes: [theme()] }), '"0"');
     expect(res.statusCode).toBe(200);
     expect(res.headers.etag).toBe('"1"');
+    expect(JSON.parse(res.payload)).toMatchObject({ version: 1, banners: [], themes: [{ name: '겨울 공연' }] });
     expect(store.record?.version).toBe(1);
     expect(published()).toHaveLength(1);
+    expect(logLines.join('')).toContain('home_layout_publish_unwired');
   });
 });
