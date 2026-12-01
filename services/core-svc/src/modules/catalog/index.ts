@@ -40,6 +40,7 @@ export { MemoryCdnInvalidation } from './adapters/cdn-invalidation.js';
 export { StaticTemplateCatalog } from './adapters/static-template-catalog.js';
 export { QueueSaleEligibilityCopy } from './adapters/queue-sale-eligibility-copy.js';
 export { MemorySearchDictionarySource, MemorySearchIndex } from './adapters/memory-search-index.js';
+export { DatabaseProductionSearchSync, NoopProductionSearchSync } from './adapters/production-search-sync.js';
 export { DrizzleSearchIndex, registerSearchPoolWaiting, SEARCH_STATEMENT_TIMEOUT_MS } from './adapters/db/drizzle-search-index.js';
 export { SearchCatalog } from './application/search.js';
 export { SEARCH_INDEX, type SearchDocument, type SearchIndex } from './domain/search.js';
@@ -50,6 +51,7 @@ export { DrizzleSearchReadModel } from './adapters/db/drizzle-search-read-model.
 export { SearchReadModelTimers, withSearchSync } from './application/search-maintenance.js';
 export {
   maskSearchQuery,
+  PRODUCTION_SEARCH_SYNC,
   SEARCH_DICTIONARY,
   SEARCH_DICTIONARY_SOURCE,
   SEARCH_READ_MODEL_SYNC,
@@ -57,6 +59,7 @@ export {
   SuggestionDictionary,
   zeroResultQueries,
   type DictionarySnapshot,
+  type ProductionSearchSync,
   type SearchDictionarySource,
   type SearchReadModelSync,
   type SearchTermRow,

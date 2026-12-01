@@ -1038,6 +1038,17 @@ export interface SearchReadModelSync {
 }
 export const SEARCH_READ_MODEL_SYNC: unique symbol = Symbol('SEARCH_READ_MODEL_SYNC');
 
+/**
+ * 파트너 경로가 공연 등록 칸(제목·장르·출연진·다른 이름·공연장)을 고친 뒤 그 공연의 검색 읽기 모델을 다시 계산하는 포트
+ * (docs/features/search.md §2.3 '공연 정보 변경', ADR-0271 결정 17).
+ * 파트너 연결(core_partner)은 검색 표를 쓰지 못하므로 커밋 뒤 쓰기 권한이 있는 연결(운영은 core_ops)의 자기 트랜잭션에서 부른다.
+ * best-effort다: 실패는 부르는 쪽이 로그만 남기고, 1분 정리·시작 따라잡기와 판매 승인이 다시 맞춘다.
+ */
+export interface ProductionSearchSync {
+  syncProduction(productionId: string, at: Date): Promise<void>;
+}
+export const PRODUCTION_SEARCH_SYNC: unique symbol = Symbol('PRODUCTION_SEARCH_SYNC');
+
 // 검색어 가리기(docs/features/search.md §11, ADR-0271 결정 19). 이메일 꼴(`@` 앞뒤 공백 허용) → [이메일].
 // 숫자 사슬(숫자 묶음 사이에 구분자가 1~3글자씩 낀 것, 앞의 '(' 또는 '+' 포함)을 숫자만 세어:
 // 0으로 시작하는 9~11자리 또는 '+82' 뒤 8~10자리 → [전화], 그 밖에 5자리 이상 → [숫자]. 다른 글자로 떨어진 4자리 이하는 남는다.

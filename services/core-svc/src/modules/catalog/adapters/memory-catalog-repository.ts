@@ -2,9 +2,10 @@
 import { timingSafeEqual } from 'node:crypto';
 import { idempotencyKeyReused } from '@peaket/platform';
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
-import type { CatalogRepository, NameEntry, PlaceNameEntry, EventPublicFields, EventSummaryRow, LayoutFile, LayoutPreview, MemberList, NewProduction, ProductionForUpdate, ProductionPublicFields, RegistrationTx, RequestOnce, SaleEligibilityEvent, WishQuery, WishRow } from '../domain/ports.js';
+import type { CatalogRepository, NameEntry, PlaceNameEntry, EventPublicFields, EventSummaryRow, LayoutFile, LayoutPreview, MemberList, NewProduction, ProductionForUpdate, ProductionPublicFields, ProductionUpdateRequest, ProductionUpdateResult, RegistrationTx, RequestOnce, SaleEligibilityEvent, WishQuery, WishRow } from '../domain/ports.js';
 import type { PartnerEventSource, PartnerProductionSource, PartnerProductionSummaryRow, PartnerSellerSource, PartnerTodoRow } from '../domain/partner-home.js';
 import { type CatalogEvent, type EventSaleState, isPublic, type Production } from '../domain/production.js';
+import { type ProductionPatch } from '../domain/production-edit.js';
 import type { PartnerProductionMedia, ProductionImageTx } from '../domain/media-ports.js';
 import type { ProductionImageRow } from '../domain/production-image.js';
 import type { EventDraft, PendingEvent } from '../domain/registration.js';
@@ -110,6 +111,10 @@ export class MemoryCatalogRepository implements CatalogRepository {
   readonly eventCommissionRates = new Map<string, number>();
   /** 공연 ID → pending_revision.eventChanges */
   readonly eventChanges = new Map<string, Record<string, Partial<EventEditable>>>();
+  /** 공연 ID → 등록 정보 고치기로 바꾼 다른 이름(공개본) */
+  readonly productionAliases = new Map<string, string[]>();
+  /** 공연 ID → 등록 정보 고치기로 바꾼 관람 연령·러닝타임(공개본). 공연 상세 대역(details)보다 먼저 본다 */
+  readonly productionPublic = new Map<string, { ageRating: string | null; runningMinutes: number | null }>();
   /** 명단 ID → 판매 자격 명단 */
   readonly saleLists = new Map<string, MemorySaleList>();
   /** 지운 명단의 사본 지우기 기록(리뷰 S1) */
@@ -411,23 +416,80 @@ export class MemoryCatalogRepository implements CatalogRepository {
     ].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime() || (a.eventId < b.eventId ? -1 : 1));
     const withDetails = existing.find((e) => this.details.has(e.id));
     const details = withDetails ? this.details.get(withDetails.id) : undefined;
-    const place = details?.place ?? null;
+    // 등록 공연장은 production.place_id가 정본이다. 시험이 넣은 상세 값은 공연장 행이 없을 때만 쓴다
+    const registeredPlace = p.placeId === null ? undefined : this.placeNames.find((x) => x.id === p.placeId);
+    const place = registeredPlace ?? details?.place ?? null;
     const images = [...this.images.values()].filter((i) => i.productionId === productionId).sort((a, b) => (a.kind === b.kind ? a.order - b.order : a.kind === 'POSTER' ? -1 : 1));
+    const publicFields = this.productionPublic.get(productionId);
+    const registered = this.productionArtists.get(productionId) ?? [];
+    // 등록된 아티스트와 새 이름 요청을 보이는 순서대로(새 이름은 artistId가 null이다, 계약 PartnerProductionDetail.artists)
+    const requestedArtists = (Array.isArray(p.requestedArtists) ? (p.requestedArtists as { name: string; sortOrder: number }[]) : []).map((a) => ({ artistId: null, name: a.name, sortOrder: a.sortOrder }));
+    const merged = [...registered.map((a) => ({ artistId: a.artistId as string | null, name: this.artistNames.find((x) => x.id === a.artistId)?.name ?? '', sortOrder: a.sortOrder })), ...requestedArtists].sort(
+      (a, b) => a.sortOrder - b.sortOrder,
+    );
+    const artists = merged.length > 0 ? merged.map(({ artistId, name }) => ({ artistId, name })) : (details?.artists ?? []);
     return {
       production: {
         ...p,
         version: p.version ?? 1,
         suspensionReasonCode: p.suspensionReasonCode ?? null,
-        ageRating: details?.production?.ageRating ?? null,
-        runningMinutes: details?.production?.runningMinutes ?? null,
+        ageRating: publicFields ? publicFields.ageRating : (details?.production?.ageRating ?? null),
+        runningMinutes: publicFields ? publicFields.runningMinutes : (details?.production?.runningMinutes ?? null),
       },
       events,
       images,
       place: place ? { id: place.id, name: place.name } : null,
-      artists: details?.artists ?? [],
-      aliases: [],
+      artists,
+      aliases: this.productionAliases.get(productionId) ?? [],
       hasPendingRevision: pending.length > 0,
       pendingRevisionFields: pending.length > 0 ? ['addedEvents'] : [],
+    };
+  }
+
+  /**
+   * 공연 등록 정보 고치기(openapi updatePartnerProduction). 승인 이력과 상관없이 공개본(production 행)을 바로 고친다
+   * (재승인 대상 아님, planning/03 §2.14 T7). 판매 중지 중이면 suspended, 승인 이력이 있는 공연의 공연장 변경은
+   * place-locked다(계약 409). 판은 +1하고 응답 ETag가 된다.
+   */
+  async updateProduction(q: ProductionUpdateRequest): Promise<ProductionUpdateResult> {
+    const p = this.productions.get(q.productionId);
+    if (!p || p.promoterId !== q.tenantId) return { status: 'not-found' };
+    if (p.saleReview === 'SUSPENDED') return { status: 'suspended' };
+    const approvedBefore = p.saleApprovedAt !== null;
+    const version = p.version ?? 1;
+    if (q.version !== version) return { status: 'precondition-failed', version };
+    if (approvedBefore && (q.patch.placeId !== undefined || q.patch.newPlace !== undefined)) return { status: 'place-locked' };
+    if (q.patch.placeId !== undefined && !this.places.has(q.patch.placeId)) return { status: 'not-found' };
+    const artistIds = (q.patch.artists ?? []).flatMap((a) => ('artistId' in a ? [a.artistId] : []));
+    if (artistIds.some((id) => !this.artists.has(id))) return { status: 'not-found' };
+    const next = version + 1;
+    // 공개본을 바로 고친다. 관람 연령·러닝타임은 메모리에서 공연 상세 대역(details)에 있고, 고친 값은 productionPublic이 이긴다
+    this.productions.set(q.productionId, { ...p, ...this.#patchedProduction(q.patch), version: next });
+    if (q.patch.ageRating !== undefined || q.patch.runningMinutes !== undefined) {
+      const before = this.productionPublic.get(q.productionId) ?? { ageRating: null, runningMinutes: null };
+      this.productionPublic.set(q.productionId, {
+        ageRating: q.patch.ageRating !== undefined ? q.patch.ageRating : before.ageRating,
+        runningMinutes: q.patch.runningMinutes !== undefined ? q.patch.runningMinutes : before.runningMinutes,
+      });
+    }
+    if (q.patch.artists !== undefined) {
+      this.productionArtists.set(
+        q.productionId,
+        q.patch.artists.flatMap((a, i) => ('artistId' in a ? [{ artistId: a.artistId, sortOrder: i }] : [])),
+      );
+    }
+    if (q.patch.aliases !== undefined) this.productionAliases.set(q.productionId, [...q.patch.aliases]);
+    return { status: 'ok', version: next, public: approvedBefore };
+  }
+
+  /** 공개본(production 행)에 쓸 칸. 새 공연장 요청과 등록 공연장은 짝이라 하나를 쓰면 다른 하나는 지운다 */
+  #patchedProduction(patch: ProductionPatch): Partial<Production> {
+    return {
+      ...(patch.title !== undefined ? { title: patch.title } : {}),
+      ...(patch.genre !== undefined ? { genre: patch.genre } : {}),
+      ...(patch.placeId !== undefined ? { placeId: patch.placeId, requestedPlace: null } : {}),
+      ...(patch.newPlace !== undefined ? { placeId: null, requestedPlace: patch.newPlace } : {}),
+      ...(patch.artists !== undefined ? { requestedArtists: patch.artists.flatMap((a, i) => ('name' in a ? [{ name: a.name, sortOrder: i }] : [])) } : {}),
     };
   }
 

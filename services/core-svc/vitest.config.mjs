@@ -17,8 +17,8 @@ export default defineConfig({
     ...testReport(),
     environment: 'node',
     include: ['test/**/*.test.ts'],
-    // F-04-15 migration-0048은 node:test로 쓴 고정 시험이라 Vitest 밖에서 `node --test`로 돈다(package.json test).
-    exclude: [...configDefaults.exclude, 'test/migration-0048.test.ts'],
+    // F-04-15 마이그레이션 시험(migration-0056·0060)은 node:test로 쓴 고정 시험이라 Vitest 밖에서 `node --test`로 돈다(package.json test).
+    exclude: [...configDefaults.exclude, 'test/migration-*.test.ts'],
     passWithNoTests: false,
   },
 });

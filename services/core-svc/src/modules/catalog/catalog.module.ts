@@ -25,6 +25,7 @@ import { MemorySearchDictionarySource, MemorySearchIndex } from './adapters/memo
 import { DrizzleSearchReadModel } from './adapters/db/drizzle-search-read-model.js';
 import { EmptyTemplateCatalog } from './adapters/static-template-catalog.js';
 import { MemoryPublicFileStore } from './adapters/public-file-store.js';
+import { DatabaseProductionSearchSync, NoopProductionSearchSync } from './adapters/production-search-sync.js';
 import { MemorySaleEligibilityCopy, unavailableMemberCodes } from './adapters/sale-eligibility-copy.js';
 import { AddProductionEvent } from './application/add-production-event.js';
 import { CreateProduction } from './application/create-production.js';
@@ -59,6 +60,7 @@ import { MemorySaleConfigStore } from './adapters/memory-sale-config-store.js';
 import { NoopSaleConfigFacts } from './adapters/noop-sale-config-facts.js';
 import { SeatmapLayouts } from './application/seatmap-layouts.js';
 import { SEATMAP_TEMPLATES, SeatmapTemplates } from './application/seatmap-templates.js';
+import { UpdateProduction } from './application/update-production.js';
 import { UpdateProductionEvent } from './application/update-production-event.js';
 import { Wishes } from './application/wish.js';
 import { WishLifecycle } from './application/wish-lifecycle.js';
@@ -77,7 +79,7 @@ import {
 import { LOG_PSEUDONYM, type LogPseudonym, MEMBER_CODE_DIRECTORY, type MemberCodeDirectory, SALE_ELIGIBILITY_COPY, SALE_ELIGIBILITY_METRICS, type SaleEligibilityCopy } from './domain/eligibility-ports.js';
 import { SaleEligibilityMetrics } from './application/sale-eligibility-metrics.js';
 import { CATALOG_REPOSITORY } from './domain/ports.js';
-import { SEARCH_DICTIONARY, SEARCH_DICTIONARY_SOURCE, SEARCH_INDEX, SEARCH_READ_MODEL_SYNC, type SearchDictionarySource, SuggestionDictionary } from './domain/search.js';
+import { SEARCH_DICTIONARY, SEARCH_DICTIONARY_SOURCE, SEARCH_INDEX, SEARCH_READ_MODEL_SYNC, PRODUCTION_SEARCH_SYNC, type SearchDictionarySource, SuggestionDictionary } from './domain/search.js';
 import type { TemplateCatalog } from './domain/seatmap-templates.js';
 import { OPS_SALE_STORE, SALE_STORE } from './domain/sale-ports.js';
 import { PG_DEFAULTS, type PgDefaults } from './domain/sale-approval.js';
@@ -211,6 +213,7 @@ export class CatalogModule implements NestModule {
         { path: 'v1/partner/events/:eventId', method: RequestMethod.PATCH },
         { path: 'v1/partner/productions', method: RequestMethod.GET },
         { path: 'v1/partner/productions/:productionId', method: RequestMethod.GET },
+        { path: 'v1/partner/productions/:productionId', method: RequestMethod.PATCH },
         { path: 'v1/partner/todo-summary', method: RequestMethod.GET },
         { path: 'v1/partner/seller-profile', method: RequestMethod.GET },
         { path: 'v1/events/:eventId/sale-eligibility', method: RequestMethod.GET },
@@ -245,7 +248,7 @@ export class CatalogModule implements NestModule {
         }
       | { storage: 'memory'; repository?: MemoryCatalogRepository; media?: Partial<MediaWiring>; saleConfigs?: SaleConfigStore; opsApprovals?: OpsApprovalClient; saleOpen?: SaleOpen; saleConfigMetrics?: SaleConfigMetrics; payoutRegistration?: PayoutRegistrationPort; pgDefaults?: PgDefaults; home?: HomeMemoryWiring },
   ): DynamicModule {
-    const shared = [GetEventSummary, CreateProduction, AddProductionEvent, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, ApproveSaleReview, RejectSaleReview, GetDemandForecast, ChangeEventScale, Promoters, ApplyContractApproval, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator];
+    const shared = [GetEventSummary, CreateProduction, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, ApproveSaleReview, RejectSaleReview, GetDemandForecast, ChangeEventScale, Promoters, ApplyContractApproval, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator];
     const controllers = [EventSummaryController, PartnerProductionController, PartnerSaleReviewController, PartnerDirectoryController, WishController, PartnerMediaController, PartnerSeatmapController, PartnerSeatmapTemplatesController, PartnerSalePolicyController, PartnerSaleEligibilityController, PartnerEventController, SearchController, OpsSaleReviewController, OpsArtistController, OpsPlaceController, InternalSaleConfigController, InternalEntryClosedController, OpsEventController, OpsPromoterController, PartnerHomeController, InternalPromoterController, HomeController, InternalHomeCacheController];
     if (o.storage === 'database') {
       return {
@@ -283,6 +286,8 @@ export class CatalogModule implements NestModule {
           { provide: SEARCH_INDEX, useFactory: (db: Database, origin: string, d: SuggestionDictionary) => new DrizzleSearchIndex(db, origin, { correct: (q) => (d.ready ? d.correct(q) : undefined), keysOf: (name) => d.keysOf(name), ready: () => d.ready }), inject: [SEARCH_DATABASE, IMAGE_ORIGIN, SEARCH_DICTIONARY] },
           // 동기화는 부르는 트랜잭션(판매 승인·포스터)의 연결로 쓴다. 이 인스턴스의 연결은 사전 원천(읽기)이다
           { provide: SEARCH_READ_MODEL_SYNC, useFactory: (db: Database, origin: string) => new DrizzleSearchReadModel(db, origin), inject: [SEARCH_DATABASE, IMAGE_ORIGIN] },
+          // 파트너 연결은 검색 표를 쓰지 못한다(ADR-0271 결정 17). 공연 등록 정보 변경의 동기화는 쓰기 권한이 있는 core_ops 연결로 부른다
+          { provide: PRODUCTION_SEARCH_SYNC, useFactory: (db: Database, origin: string) => new DatabaseProductionSearchSync(db, new DrizzleSearchReadModel(db, origin)), inject: [OPS_DATABASE, IMAGE_ORIGIN] },
           { provide: SEARCH_DICTIONARY_SOURCE, useExisting: SEARCH_READ_MODEL_SYNC },
           { provide: SEARCH_DICTIONARY, useFactory: (source: SearchDictionarySource, clock: Clock) => new SuggestionDictionary(source, clock), inject: [SEARCH_DICTIONARY_SOURCE, CLOCK] },
           { provide: DEMAND_FORECAST_SOURCE, useValue: o.media.demandSource ?? new EmptyDemandForecastSource() },
@@ -321,6 +326,8 @@ export class CatalogModule implements NestModule {
         { provide: PAYOUT_REGISTRATION, useValue: o.payoutRegistration ?? new UnavailablePayoutRegistration() },
         ...(o.pgDefaults ? [{ provide: PG_DEFAULTS, useValue: o.pgDefaults }] : []),
         { provide: SEARCH_INDEX, useFactory: (catalog: MemoryCatalogRepository, origin: string, clock: Clock) => new MemorySearchIndex(catalog, origin, clock), inject: [CATALOG_REPOSITORY, IMAGE_ORIGIN, CLOCK] },
+        // 메모리 검색은 저장소를 그때그때 읽으므로 따로 동기화하지 않는다
+        { provide: PRODUCTION_SEARCH_SYNC, useValue: new NoopProductionSearchSync() },
         { provide: SEARCH_DICTIONARY_SOURCE, useFactory: (index: MemorySearchIndex) => new MemorySearchDictionarySource(index), inject: [SEARCH_INDEX] },
         { provide: SEARCH_DICTIONARY, useFactory: (source: SearchDictionarySource, clock: Clock) => new SuggestionDictionary(source, clock), inject: [SEARCH_DICTIONARY_SOURCE, CLOCK] },
         { provide: DEMAND_FORECAST_SOURCE, useValue: o.media?.demandSource ?? new EmptyDemandForecastSource() },

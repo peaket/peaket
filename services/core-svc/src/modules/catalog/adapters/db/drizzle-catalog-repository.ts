@@ -2,11 +2,11 @@
 // 값은 빌더로만 넘긴다(ASVS v5.0.0-1.2.4). 등록 쓰기는 멱등 기록 → 판정·쓰기를 한 트랜잭션에 한다(docs/api/guidelines.md §4, ADR-0198).
 // 오픈 간격은 공개 중인 공연과만 견주고 새 등록은 DRAFT라, 동시에 온 두 등록이 서로를 놓쳐도 공개 전 판매 승인(LCH-080)이 다시 본다. 그래서 전역 잠금을 두지 않는다.
 import { Inject, Injectable } from '@nestjs/common';
-import { CLOCK, type Clock, DATABASE, type Database, type DbTransaction, IdempotencyStore } from '@peaket/platform';
+import { CLOCK, type Clock, DATABASE, type Database, type DbTransaction, IdempotencyStore, uuidv7 } from '@peaket/platform';
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import { and, asc, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type { DescriptionDoc } from '../../domain/description.js';
-import type { CatalogRepository, EventSummaryRow, LayoutPreview, MemberList, NewProduction, ProductionForUpdate, RegistrationTx, RequestOnce, NameEntry, PlaceNameEntry, SaleEligibilityEvent, WishQuery, WishRow } from '../../domain/ports.js';
+import type { CatalogRepository, EventSummaryRow, LayoutPreview, MemberList, NewProduction, ProductionForUpdate, ProductionUpdateRequest, ProductionUpdateResult, RegistrationTx, RequestOnce, NameEntry, PlaceNameEntry, SaleEligibilityEvent, WishQuery, WishRow } from '../../domain/ports.js';
 import type { PartnerEventSource, PartnerProductionSource, PartnerProductionSummaryRow, PartnerSellerSource, PartnerTodoRow } from '../../domain/partner-home.js';
 import { isEventSaleState, saleStatesByProduction } from '../../domain/event-sale-state.js';
 import { MAX_ARTISTS, MAX_PUBLIC_ROUNDS } from '../../domain/event-detail.js';
@@ -483,9 +483,9 @@ export class DrizzleCatalogRepository implements CatalogRepository {
       { tenantId, isolationLevel: 'repeatable read', accessMode: 'read only' },
     );
     if (!base) return undefined;
-    const [artists, aliases] = await Promise.all([
+    const [linked, aliases] = await Promise.all([
       this.db.db
-        .select({ artistId: artist.id, name: artist.name })
+        .select({ artistId: artist.id, name: artist.name, sortOrder: productionArtist.sortOrder })
         .from(productionArtist)
         .innerJoin(artist, eq(artist.id, productionArtist.artistId))
         .where(eq(productionArtist.productionId, productionId))
@@ -497,6 +497,11 @@ export class DrizzleCatalogRepository implements CatalogRepository {
         .orderBy(asc(searchAlias.alias)),
     ]);
     const { p, events, images } = base;
+    // 등록된 아티스트와 새 이름 요청을 보이는 순서대로(새 이름은 artistId가 null이다, 계약 PartnerProductionDetail.artists)
+    const requestedArtists = (Array.isArray(p.requestedArtists) ? (p.requestedArtists as { name: string; sortOrder: number }[]) : []).map((a) => ({ artistId: null, name: a.name, sortOrder: a.sortOrder }));
+    const artists = [...linked.map((a) => ({ artistId: a.artistId as string | null, name: a.name, sortOrder: a.sortOrder })), ...requestedArtists]
+      .sort((a, b) => a.sortOrder - b.sortOrder || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+      .map(({ artistId, name }) => ({ artistId, name }));
     const pending = pendingEventsOf(p.pendingRevision);
     const pendingRevisionFields = pendingRevisionFieldsOf(p.pendingRevision);
     const sourceEvents: PartnerEventSource[] = [
@@ -577,6 +582,70 @@ export class DrizzleCatalogRepository implements CatalogRepository {
       hasPendingRevision: pendingRevisionFields.length > 0,
       pendingRevisionFields,
     };
+  }
+
+  /**
+   * 공연 등록 정보 고치기(openapi updatePartnerProduction). 공연 행을 FOR NO KEY UPDATE로 잡고 판(If-Match)을 견준다.
+   * 승인 이력과 상관없이 공개본(production 행)과 아티스트·다른 이름을 바로 고친다(재승인 대상 아님, planning/03 §2.14 T7).
+   * 승인 이력이 있는 공연의 공연장 변경만 place-locked다(계약 409). 회차·이미지·좌석맵·판매 정책 행은 건드리지 않는다(ADR-0198 결정 1).
+   */
+  async updateProduction(q: ProductionUpdateRequest): Promise<ProductionUpdateResult> {
+    if (!UUID.test(q.productionId)) return { status: 'not-found' };
+    return this.partnerDb.transaction(
+      async (tx): Promise<ProductionUpdateResult> => {
+        const mine = and(eq(production.id, q.productionId), eq(production.promoterId, q.tenantId));
+        const [p] = await tx.select().from(production).where(mine).for('no key update');
+        if (!p) return { status: 'not-found' };
+        if (p.saleReview === 'SUSPENDED') return { status: 'suspended' };
+        const approvedBefore = p.saleApprovedAt !== null;
+        if (q.version !== p.version) return { status: 'precondition-failed', version: p.version };
+        // 승인 이력이 있는 공연은 공연장(배치본)을 바꾸지 않는다(계약 409 sale-setting-locked, ADR-0093)
+        if (approvedBefore && (q.patch.placeId !== undefined || q.patch.newPlace !== undefined)) return { status: 'place-locked' };
+        // 없는 공연장·아티스트는 없는 공연과 같이 404다(존재 비노출, 계약 404 설명)
+        const wantedArtists = (q.patch.artists ?? []).flatMap((a) => ('artistId' in a ? [a.artistId] : []));
+        const artistRows = wantedArtists.length > 0 ? await tx.select({ id: artist.id, name: artist.name }).from(artist).where(inArray(artist.id, wantedArtists)) : [];
+        if (artistRows.length !== new Set(wantedArtists).size) return { status: 'not-found' };
+        if (q.patch.placeId !== undefined) {
+          const [newPlace] = await tx
+            .select({ id: place.id })
+            .from(place)
+            .where(and(eq(place.id, q.patch.placeId), eq(place.status, 'ACTIVE')))
+            .limit(1);
+          if (!newPlace) return { status: 'not-found' };
+        }
+        const version = p.version + 1;
+        await tx
+          .update(production)
+          .set({
+            ...(q.patch.title !== undefined ? { title: q.patch.title } : {}),
+            ...(q.patch.genre !== undefined ? { genre: q.patch.genre } : {}),
+            ...(q.patch.ageRating !== undefined ? { ageRating: q.patch.ageRating } : {}),
+            ...(q.patch.runningMinutes !== undefined ? { runningMinutes: q.patch.runningMinutes } : {}),
+            ...(q.patch.placeId !== undefined ? { placeId: q.patch.placeId, requestedPlace: null } : {}),
+            ...(q.patch.newPlace !== undefined ? { placeId: null, requestedPlace: q.patch.newPlace } : {}),
+            ...(q.patch.artists !== undefined ? { requestedArtists: q.patch.artists.flatMap((a, i) => ('name' in a ? [{ name: a.name, sortOrder: i }] : [])) } : {}),
+            version,
+          })
+          .where(mine);
+        if (q.patch.artists !== undefined) {
+          await tx.delete(productionArtist).where(eq(productionArtist.productionId, q.productionId));
+          const links = q.patch.artists.flatMap((a, i) => ('artistId' in a ? [{ productionId: q.productionId, artistId: a.artistId, sortOrder: i }] : []));
+          if (links.length > 0) await tx.insert(productionArtist).values(links);
+        }
+        if (q.patch.aliases !== undefined) {
+          // 파트너가 적은 다른 이름만 갈아 끼운다(운영자가 고친 OPERATOR 행은 남긴다, ADR-0177). 지운 행은 removed_at으로 남겨 둔다
+          await tx.update(searchAlias).set({ removedAt: new Date(this.clock.now()) }).where(and(eq(searchAlias.targetKind, 'PRODUCTION'), eq(searchAlias.targetId, q.productionId), eq(searchAlias.source, 'PARTNER'), isNull(searchAlias.removedAt)));
+          if (q.patch.aliases.length > 0) {
+            await tx
+              .insert(searchAlias)
+              .values(q.patch.aliases.map((alias) => ({ id: uuidv7(this.clock), targetKind: 'PRODUCTION', targetId: q.productionId, alias, source: 'PARTNER', createdBy: q.accountId })))
+              .onConflictDoNothing();
+          }
+        }
+        return { status: 'ok', version, public: approvedBefore };
+      },
+      { tenantId: q.tenantId },
+    );
   }
 
   async partnerTodo(tenantId: string): Promise<PartnerTodoRow> {

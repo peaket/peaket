@@ -60,7 +60,8 @@ export interface PartnerProductionSource {
   events: PartnerEventSource[];
   images: ProductionImageRow[];
   place: { id: string; name: string } | null;
-  artists: { artistId: string; name: string }[];
+  /** 보이는 순서. 새 이름 요청은 artistId가 null이다(계약 PartnerProductionDetail.artists) */
+  artists: { artistId: string | null; name: string }[];
   aliases: string[];
   hasPendingRevision: boolean;
   pendingRevisionFields: string[];

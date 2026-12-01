@@ -6,7 +6,9 @@ export type HomeCacheInvalidationReason =
   | 'SALE_SUSPENDED'
   | 'EVENT_CANCELLED'
   | 'HOME_LAYOUT_SAVED'
-  | 'SOLD_OUT';
+  | 'SOLD_OUT'
+  /** 공연 등록 정보(제목·장르·출연진·다른 이름·공연장)가 바뀌었다(SCR-021 1단계, updatePartnerProduction) */
+  | 'PRODUCTION_UPDATED';
 
 export interface NextCacheInvalidator {
   revalidate(tag: 'home'): Promise<void>;

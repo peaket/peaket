@@ -18,7 +18,7 @@ import {
 } from '../domain/partner-home.js';
 import { CATALOG_REPOSITORY, type CatalogRepository } from '../domain/ports.js';
 import { derivativeUrls, imageBaseUrl } from '../domain/production-image.js';
-import type { EventSaleState, SaleReview } from '../domain/production.js';
+import type { EventSaleState, Genre, SaleReview } from '../domain/production.js';
 
 export interface PartnerProductionPage {
   items: PartnerProductionSummary[];
@@ -66,7 +66,7 @@ export interface PartnerProductionDetail {
   runningMinutes: number | null;
   place: { placeId: string; name: string } | null;
   requestedPlace: { name: string; address: string } | null;
-  artists: { artistId: string; name: string }[];
+  artists: { artistId: string | null; name: string }[];
   aliases: string[];
   saleReview: SaleReview;
   hasApprovalHistory: boolean;

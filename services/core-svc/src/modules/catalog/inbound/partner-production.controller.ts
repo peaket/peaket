@@ -1,15 +1,23 @@
-// 받는 층: 공연 등록·회차 더하기(openapi createPartnerProduction·createPartnerProductionEvent, ADR-0198, BUILD_ORDER HOT-171).
+// 받는 층: 공연 등록·회차 더하기·등록 정보 고치기(openapi createPartnerProduction·createPartnerProductionEvent·updatePartnerProduction,
+// ADR-0198, ADR-0261 결정 1, BUILD_ORDER HOT-171·HOT-250).
 // 파트너 관리자·실무자. 테넌트는 플랫폼 인증 가드가 identity GetAdminAuthz로 받은 값만 쓴다(본문에 판매자 칸이 없다, authz-matrix §3.3).
 // 본문은 닫힌 객체다(모르는 칸 400, ASVS v5.0.0-8.2.3). 모양만으로 정할 수 있는 규칙(공연장은 placeId·newPlace 가운데 하나,
 // 아티스트 칸마다 artistId·name 가운데 하나, 같은 artistId·다른 이름 겹침)은 여기서 400이다. 일정·정렬·오픈 간격은 유스케이스가 422·409로 판정한다.
-import { Controller, Post } from '@nestjs/common';
-import { ContractBody, ContractParams, CurrentPrincipal, IdempotencyRequest, Idempotent, type Principal, ProblemError, RequestValidationError, Roles } from '@peaket/platform';
+import { Controller, Patch, Post, Req, Res } from '@nestjs/common';
+import { UpdatePartnerProductionBody, UpdatePartnerProductionResponse } from '@peaket/contracts/openapi/partner';
+import { ContractBody, ContractParams, ContractRouteSchema, CurrentPrincipal, IdempotencyRequest, Idempotent, type Principal, ProblemError, RequestValidationError, Roles } from '@peaket/platform';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { AddProductionEvent, type EventAdded } from '../application/add-production-event.js';
 import { CreateProduction, type ProductionCreated, type ProductionInput } from '../application/create-production.js';
+import { PartnerHomeRead, type PartnerProductionDetail } from '../application/partner-home.js';
+import { UpdateProduction } from '../application/update-production.js';
 import { type DescriptionDoc, MAX_DESCRIPTION_BLOCKS, MAX_DESCRIPTION_CHARS, MAX_DESCRIPTION_NODES, withinDescriptionLimits } from '../domain/description.js';
 import { GENRES } from '../domain/production.js';
+import type { ProductionPatch } from '../domain/production-edit.js';
 import { type EventDraft, withEventDefaults } from '../domain/registration.js';
+import { layoutEtag } from '../domain/seatmap-layout.js';
+import { notFound } from '../application/problems.js';
 
 const dateTime = z.iso.datetime({ offset: true });
 
@@ -116,6 +124,38 @@ export function toProductionInput(b: z.output<typeof PartnerProductionBody>): Pr
   };
 }
 
+/** 계약 PartnerProductionUpdate(닫힘). minProperties 1은 생성 스키마에 없어 여기서 더한다(계약 §PartnerProductionUpdate) */
+export const PartnerProductionPatchBody = UpdatePartnerProductionBody.refine((b) => Object.keys(b).length >= 1, '고칠 칸이 없다');
+
+type PatchBody = z.output<typeof UpdatePartnerProductionBody>;
+
+/** 저장할 수 없는 글자(NUL, 짝이 깨진 서로게이트)를 막는다(ADR-0244) */
+function assertStorable(values: (string | undefined)[]): void {
+  if (values.some((v) => v !== undefined && !storable(v))) throw new RequestValidationError('저장할 수 없는 글자가 있다');
+}
+
+/** 모양 규칙(400). 맞으면 유스케이스 입력으로 바꾼다(보낸 칸만) */
+export function toProductionPatch(b: PatchBody): ProductionPatch {
+  if (b.placeId !== undefined && b.newPlace !== undefined) throw new RequestValidationError('placeId와 newPlace 가운데 하나만 보낼 수 있다');
+  const artists = b.artists?.map((a) => {
+    if ((a.artistId === undefined) === (a.name === undefined)) throw new RequestValidationError('아티스트 칸마다 artistId와 name 가운데 꼭 하나');
+    return a.artistId !== undefined ? { artistId: a.artistId.toLowerCase() } : { name: a.name as string };
+  });
+  const ids = (artists ?? []).flatMap((a) => ('artistId' in a ? [a.artistId] : []));
+  if (new Set(ids).size !== ids.length) throw new RequestValidationError('같은 artistId를 두 번 썼다');
+  assertStorable([b.title, b.ageRating ?? undefined, b.newPlace?.name, b.newPlace?.address, ...(artists ?? []).map((a) => ('name' in a ? a.name : undefined)), ...(b.aliases ?? [])]);
+  return {
+    ...(b.title !== undefined ? { title: b.title } : {}),
+    ...(b.genre !== undefined ? { genre: b.genre } : {}),
+    ...(b.ageRating !== undefined ? { ageRating: b.ageRating } : {}),
+    ...(b.runningMinutes !== undefined ? { runningMinutes: b.runningMinutes } : {}),
+    ...(b.placeId !== undefined ? { placeId: b.placeId.toLowerCase() } : {}),
+    ...(b.newPlace !== undefined ? { newPlace: b.newPlace } : {}),
+    ...(artists !== undefined ? { artists } : {}),
+    ...(b.aliases !== undefined ? { aliases: [...b.aliases] } : {}),
+  };
+}
+
 /** 파트너 역할의 테넌트. identity가 파트너 세션에는 늘 채운다. 없으면 권한을 확인하지 못한 것으로 닫는다(503 authz-unavailable, authz-matrix §3.1) */
 export function tenantOf(me: Principal): string {
   if (!me.tenantId) throw new ProblemError({ type: 'authz-unavailable', status: 503, title: '권한을 확인하지 못했습니다', retryAfterSeconds: 1 });
@@ -127,6 +167,8 @@ export class PartnerProductionController {
   constructor(
     private readonly createProduction: CreateProduction,
     private readonly addEvent: AddProductionEvent,
+    private readonly updateProduction: UpdateProduction,
+    private readonly read: PartnerHomeRead,
   ) {}
 
   @Post()
@@ -150,5 +192,32 @@ export class PartnerProductionController {
     @IdempotencyRequest() once: IdempotencyRequest,
   ): Promise<EventAdded> {
     return this.addEvent.run({ tenantId: tenantOf(me), role: me.role ?? '', productionId: params.productionId.toLowerCase(), input: toDraft(body), once });
+  }
+
+  /**
+   * 계약 updatePartnerProduction. ETag는 새 판(production.version)이다. 응답은 고친 공연의 개요(PartnerProductionDetail)이고,
+   * 공연명·장르·아티스트·다른 이름은 재승인 대상이 아니라 승인 이력이 있어도 공개본이 즉시 바뀐다(planning/03 §2.14 T7).
+   */
+  @Patch(':productionId')
+  @ContractRouteSchema({ responses: { 200: UpdatePartnerProductionResponse } })
+  @Roles(['partner_admin', 'partner_member'])
+  async patch(
+    @ContractParams(ProductionParams) params: z.output<typeof ProductionParams>,
+    @ContractBody(PartnerProductionPatchBody) body: PatchBody,
+    @CurrentPrincipal() me: Principal,
+    @Req() request: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<PartnerProductionDetail> {
+    const ifMatch = request.headers['if-match'];
+    const out = await this.updateProduction.run({
+      productionId: params.productionId.toLowerCase(),
+      who: { tenantId: tenantOf(me), accountId: me.accountId },
+      ifMatch: typeof ifMatch === 'string' ? ifMatch : undefined,
+      patch: toProductionPatch(body),
+    });
+    void reply.header('etag', layoutEtag(out.version));
+    const detail = await this.read.detail(out.productionId, tenantOf(me));
+    if (!detail) throw notFound();
+    return detail;
   }
 }

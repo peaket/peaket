@@ -6,6 +6,7 @@ import type { EventDraft, PendingEvent } from './registration.js';
 import type { DescriptionDoc, KopisFields } from './description.js';
 import type { LayoutDoc, PriceTier } from './seatmap-layout.js';
 import type { PartnerProductionSource, PartnerProductionSummaryRow, PartnerSellerSource, PartnerTodoRow } from './partner-home.js';
+import type { ProductionPatch } from './production-edit.js';
 
 /** 회차 공개 요약에 쓰는 회차 칸 */
 export interface EventPublicFields {
@@ -129,6 +130,36 @@ export interface RegistrationTx {
   refreshEligibility(productionId: string, now: Date): Promise<void>;
 }
 
+/**
+ * 공연 등록 정보 고치기 요청(openapi updatePartnerProduction). 판은 production.version(If-Match)이다.
+ * 테넌트·계정은 인증 가드가 준 값만 쓴다(본문에 판매자 칸이 없다).
+ */
+export interface ProductionUpdateRequest {
+  productionId: string;
+  tenantId: string;
+  accountId: string;
+  /** If-Match로 받은 판 */
+  version: number;
+  patch: ProductionPatch;
+}
+
+/**
+ * 고치기 결과. 없는 공연·다른 테넌트 공연·없는 공연장·아티스트는 모두 not-found다(존재 비노출, authz-matrix §3.5).
+ * 판매 중지 중이면 suspended, 승인 이력이 있는 공연의 공연장 변경은 place-locked다(계약 409).
+ * 성공하면 공개본(production 행·production_artist·search_alias)이 바로 바뀐다(재승인 대기 아님).
+ */
+export type ProductionUpdateResult =
+  | {
+      status: 'ok';
+      version: number;
+      /** 승인 이력이 있어 공개 중인 공연인지(공연 상세 캐시·검색 읽기 모델을 다시 맞출 대상). 판매 중지는 여기 오지 않는다(409) */
+      public: boolean;
+    }
+  | { status: 'not-found' }
+  | { status: 'precondition-failed'; version: number }
+  | { status: 'suspended' }
+  | { status: 'place-locked' };
+
 /** 팬별 판매 자격의 회차 칸(ADR-0261 결정 5) */
 export interface SaleEligibilityEvent {
   eventId: string;
@@ -216,6 +247,12 @@ export interface CatalogRepository {
   partnerTodo(tenantId: string): Promise<PartnerTodoRow>;
   /** F-07-12 판매자 정보: 소속 파트너의 promoter 행. 없으면 undefined */
   partnerSeller(tenantId: string): Promise<PartnerSellerSource | undefined>;
+  /**
+   * 공연 등록 정보 고치기(openapi updatePartnerProduction). 공연 행을 잠그고 판을 견준 뒤 공개본(production 행)과
+   * 아티스트·다른 이름을 바로 고친다(재승인 대상 아님, planning/03 §2.14 T7). 승인 이력이 있는 공연의 공연장 변경만 place-locked다.
+   * 회차·이미지·좌석맵·판매 정책 행은 건드리지 않는다.
+   */
+  updateProduction(q: ProductionUpdateRequest): Promise<ProductionUpdateResult>;
 }
 
 export const CATALOG_REPOSITORY = Symbol('CATALOG_REPOSITORY');
