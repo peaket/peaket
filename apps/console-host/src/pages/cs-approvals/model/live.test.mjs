@@ -36,6 +36,15 @@ test('알 수 없는 칸은 버리고 화면이 쓰는 칸만 남긴다', () => 
   assert.equal(v.version, 7);
 });
 
+test('계약 조건 변경 줄은 현재 값↔바꿀 값을 남기고, 다른 종류는 계약 값을 버린다', () => {
+  const terms = { current: { commissionRateBp: 1000, guaranteeRateBp: 1000, guaranteeKind: 'DEPOSIT', validFrom: '2026-10-01T00:00:00.000Z', validUntil: null, approvalId: null }, requestedCommissionRateBp: 875, requestedGuaranteeRateBp: null, requestedGuaranteeKind: 'PERFORMANCE_BOND' };
+  const contract = approvalViewOf({ ...BASE, kind: 'CONTRACT_TERMS_CHANGE', contractTerms: terms });
+  assert.deepEqual(contract.contractTerms, terms);
+  const other = approvalViewOf({ ...BASE, contractTerms: terms });
+  assert.equal(other.contractTerms, null);
+  assert.equal(approvalViewOf({ ...BASE, kind: 'CONTRACT_TERMS_CHANGE', contractTerms: null }).contractTerms, null);
+});
+
 test('1·2인 배지는 요청자 말고 필요한 승인 인원으로 읽는다', () => {
   assert.equal(quorumLabel(2), '1인 승인');
   assert.equal(quorumLabel(3), '2인 승인');

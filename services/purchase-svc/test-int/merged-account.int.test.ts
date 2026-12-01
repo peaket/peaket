@@ -1,7 +1,7 @@
 ﻿// 계정 묶음(merged_account) 실제 PostgreSQL 통합 시험(F-07-2 IR-02, docs/data.md §4 경계 9, asyncapi identity.accounts-merged).
 // 확인: 같은 병합 사건을 두 번 처리해도 한 행(흡수 계정 PK), 대표 계정으로 흡수 계정 주문 목록·상세 조회, 묶음 밖 404,
 // 섞인 목록의 커서·정렬. Kafka 없이 소비자 처리기(AccountMergedHandler)와 저장소(DrizzleMergedAccounts)를 실제 DB에 붙인다.
-import { createDatabase, type Database, systemClock, uuidv7 } from '@peaket/platform';
+import { createDatabase, type Database, type DbTransaction, systemClock, uuidv7 } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { migratePurchase } from '../scripts/migrate.mjs';
@@ -67,6 +67,73 @@ async function insertItem(orderId: string): Promise<void> {
 }
 
 const ids = (rows: readonly OrderHistoryOrder[]) => rows.map((r) => r.orderId);
+
+/** 두 트랜잭션이 같은 지점에 닿을 때까지 기다린다. 한쪽이 잠금으로 오지 못하면 짧게 기다린 뒤 지나간다 */
+interface Gate {
+  wait(): Promise<void>;
+}
+function gate(ms = 150): Gate {
+  let count = 0;
+  let release!: () => void;
+  const both = new Promise<void>((r) => (release = r));
+  return {
+    async wait() {
+      count += 1;
+      if (count >= 2) {
+        release();
+        return;
+      }
+      await Promise.race([both, new Promise<void>((r) => setTimeout(r, ms))]);
+    },
+  };
+}
+
+/** Drizzle SQL 객체에서 글자 조각만 모은다(어느 문장인지 시험이 알아보게) */
+function sqlTextOf(query: unknown): string {
+  const parts: string[] = [];
+  const walk = (x: unknown): void => {
+    if (typeof x === 'string') parts.push(x);
+    else if (Array.isArray(x)) x.forEach(walk);
+    else if (typeof x === 'object' && x !== null) {
+      const v = (x as { value?: unknown }).value;
+      if (v !== undefined) walk(v);
+      const chunks = (x as { queryChunks?: unknown }).queryChunks;
+      if (chunks !== undefined) walk(chunks);
+    }
+  };
+  walk(query);
+  return parts.join(' ');
+}
+
+/**
+ * 병합 저장소가 쓰는 트랜잭션을 시험이 잠깐 붙잡는 대역. 두 트랜잭션이 insert/update/끝 지점에 함께 닿게 해
+ * 잠금이 없을 때의 경합을 재현한다. 잠금이 있으면 한쪽만 오므로 gate가 시간이 지나 지나간다.
+ */
+function gatedDatabase(base: Database, gates: { insert: Gate; update: Gate; end: Gate }): Database {
+  return new Proxy(base, {
+    get(target, key, receiver) {
+      if (key !== 'transaction') return Reflect.get(target, key, receiver);
+      return async <T>(fn: (tx: DbTransaction) => Promise<T>): Promise<T> =>
+        target.transaction(async (tx) => {
+          const wrapped = new Proxy(tx, {
+            get(t, k, r) {
+              const value = Reflect.get(t, k, r);
+              if (k !== 'execute' || typeof value !== 'function') return value;
+              return async (query: unknown) => {
+                const text = sqlTextOf(query);
+                if (text.includes('insert into merged_account')) await gates.insert.wait();
+                if (text.includes('update merged_account')) await gates.update.wait();
+                return (value as (q: unknown) => Promise<unknown>).call(t, query);
+              };
+            },
+          }) as DbTransaction;
+          const out = await fn(wrapped);
+          await gates.end.wait();
+          return out;
+        });
+    },
+  }) as Database;
+}
 
 describe('계정 묶음과 주문 내역(IR-02)', () => {
   test('AM-T5 같은 병합 사건을 두 번 처리해도 흡수 계정 한 행이고, 양쪽 계정이 같은 묶음을 본다', async () => {
@@ -142,8 +209,9 @@ describe('계정 묶음과 주문 내역(IR-02)', () => {
       { absorbed_account_id: CHAIN_A, representative_account_id: CHAIN_C },
       { absorbed_account_id: CHAIN_B, representative_account_id: CHAIN_C },
     ]);
+    // 대표 먼저, 흡수 계정은 ID 오름차순이다(계획 §5의 [C, A, B] 순서를 그대로 단언한다)
     for (const id of [CHAIN_A, CHAIN_B, CHAIN_C]) {
-      expect([...(await merged.accountIdsOf(id))].sort()).toEqual([CHAIN_A, CHAIN_B, CHAIN_C]);
+      expect(await merged.accountIdsOf(id), id).toEqual([CHAIN_C, CHAIN_A, CHAIN_B]);
     }
 
     // C(최종 대표)와 A(가장 오래된 흡수 계정)가 모두 A·B·C 주문을 본다
@@ -157,6 +225,32 @@ describe('계정 묶음과 주문 내역(IR-02)', () => {
       expect((await history.find(aOrder, bundle))?.orderId, viewer).toBe(aOrder);
       expect((await history.find(cOrder, bundle))?.orderId, viewer).toBe(cOrder);
     }
+  });
+
+  test('AM-T10 같은 묶음의 A→B와 B→C가 동시에 와도 한 번에 하나씩 처리해 A·B가 C를 가리킨다(IR-12 남은 위험 ②)', async () => {
+    // 잠금이 없으면 두 트랜잭션이 옛 대표를 함께 읽고, 둘 다 update 전에 끝나 A→B가 남는다.
+    // 잠금이 있으면 한쪽이 먼저 끝나고 다른 쪽이 그 결과를 읽어 A→C로 접는다.
+    const writer = new DrizzleMergedAccounts({ database: gatedDatabase(database, { insert: gate(), update: gate(), end: gate() }) });
+    await Promise.all([
+      writer.record({ mergeId: MERGE_AB, primaryAccountId: CHAIN_B, mergedAccountId: CHAIN_A, confirmedAt: CONFIRMED_AT }),
+      writer.record({ mergeId: MERGE_BC, primaryAccountId: CHAIN_C, mergedAccountId: CHAIN_B, confirmedAt: CONFIRMED_AT }),
+    ]);
+
+    const rows = await database.db.execute(sql`select absorbed_account_id, representative_account_id from merged_account order by absorbed_account_id`);
+    expect(rows.rows).toEqual([
+      { absorbed_account_id: CHAIN_A, representative_account_id: CHAIN_C },
+      { absorbed_account_id: CHAIN_B, representative_account_id: CHAIN_C },
+    ]);
+    for (const id of [CHAIN_A, CHAIN_B, CHAIN_C]) {
+      expect(await writer.accountIdsOf(id), id).toEqual([CHAIN_C, CHAIN_A, CHAIN_B]);
+    }
+
+    const aOrder = await insertOrder({ accountId: CHAIN_A, createdAt: new Date(BASE + 60_000) });
+    const bOrder = await insertOrder({ accountId: CHAIN_B, createdAt: new Date(BASE + 120_000) });
+    const cOrder = await insertOrder({ accountId: CHAIN_C, createdAt: new Date(BASE + 180_000) });
+    const bundle = await writer.accountIdsOf(CHAIN_C);
+    expect(ids(await history.list(bundle, { limit: 10 }))).toEqual([cOrder, bOrder, aOrder]);
+    expect((await history.find(aOrder, bundle))?.orderId).toBe(aOrder);
   });
 
   test('AM-T8 묶인 계정의 주문이 섞여도 키셋 커서·최신순이 맞고 겹치지 않는다', async () => {

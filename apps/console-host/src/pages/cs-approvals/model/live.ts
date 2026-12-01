@@ -1,6 +1,9 @@
 // SCR-046 승인 업무 화면의 값 해석(F-06-3 GAT-290·GAT-300, d5 §7.7, transfer-refund §7.2, settlement §9).
 // 서버 응답에서 화면이 쓰는 칸만 남기고, 결제자·계좌·연락처 같은 개인정보 칸은 버린다.
 // 판(version)은 ETag에서 읽어 If-Match로 되돌려 보낸다.
+// 계약 조건 변경(CONTRACT_TERMS_CHANGE)의 현재 값·바꿀 값은 F-07-2 계약 승인 카드가 같은 모델로 읽는다(AC-07).
+import type { ContractTermsView } from './contract-approval';
+
 export type ApprovalKind =
   | 'SYSTEM_FAULT_REFUND'
   | 'DISCRETIONARY_WAIVER'
@@ -35,6 +38,8 @@ export interface ApprovalView {
   closeReason: string | null;
   payeeDigest: string | null;
   version: number;
+  /** CONTRACT_TERMS_CHANGE에만. 지금 값과 바꿀 값(다른 종류는 null) */
+  contractTerms: ContractTermsView | null;
 }
 
 const KINDS: readonly string[] = [
@@ -57,6 +62,27 @@ const rec = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const strOrNull = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 const numOrNull = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+/** 계약 조건 응답에서 화면이 쓰는 칸만 남긴다(카드 모델과 같은 모양, node --test가 이 파일만 읽도록 지역 함수로 둔다) */
+function contractTermsOf(raw: unknown): ContractTermsView | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const v = raw as Record<string, unknown>;
+  if (typeof v.current !== 'object' || v.current === null) return null;
+  const c = v.current as Record<string, unknown>;
+  return {
+    current: {
+      commissionRateBp: numOrNull(c.commissionRateBp),
+      guaranteeRateBp: numOrNull(c.guaranteeRateBp),
+      guaranteeKind: strOrNull(c.guaranteeKind),
+      validFrom: strOrNull(c.validFrom),
+      validUntil: strOrNull(c.validUntil),
+      approvalId: strOrNull(c.approvalId),
+    },
+    requestedCommissionRateBp: numOrNull(v.requestedCommissionRateBp),
+    requestedGuaranteeRateBp: numOrNull(v.requestedGuaranteeRateBp),
+    requestedGuaranteeKind: strOrNull(v.requestedGuaranteeKind),
+  };
+}
 
 export function approvalViewOf(raw: unknown): ApprovalView | null {
   const r = rec(raw);
@@ -87,6 +113,7 @@ export function approvalViewOf(raw: unknown): ApprovalView | null {
     closeReason: strOrNull(r.closeReason),
     payeeDigest: strOrNull(r.payeeDigest),
     version: typeof r.version === 'number' && Number.isInteger(r.version) && r.version > 0 ? r.version : 1,
+    contractTerms: kind === 'CONTRACT_TERMS_CHANGE' ? contractTermsOf(r.contractTerms) : null,
   };
 }
 

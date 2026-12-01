@@ -35,8 +35,7 @@ test('승인·반려·철회는 한 곳에서만 보내고 처리 중에는 다�
   assert.match(connected, /if \(busy\) return/);
   assert.match(connected, /setBusy\(true\)/);
   assert.match(connected, /finally \{\s*setBusy\(false\)/);
-  assert.match(connected, /headers: \{ 'If-Match': ifMatchOf\(version\) \}/);
-  assert.ok(count(connected, /'If-Match': ifMatchOf\(/g) >= 1);
+  assert.ok(count(connected, /['"]If-Match['"]: ifMatchOf\(/g) >= 1);
 });
 
 test('1·2인 배지와 증빙 확인 사실을 싣고 종류별 카드를 그린다', () => {
@@ -47,12 +46,16 @@ test('1·2인 배지와 증빙 확인 사실을 싣고 종류별 카드를 그�
   assert.match(cards, /TRANSFER_RECLAIM/);
 });
 
-test('승인은 재인증 토큰을 머리로 보내고 요청자에게는 버튼을 숨긴다', () => {
-  assert.match(connected, /'X-Reauth-Token': token/);
+test('승인은 재인증 토큰을 머리로 보내고 요청자·비commander에게는 단추를 잠근다', () => {
+  assert.match(connected, /'X-Reauth-Token': contract \? reauthToken! : token/);
   assert.match(connected, /canAct\(/);
-  assert.match(connected, /if \(!a\.approve\) return/);
-  assert.match(connected, /if \(!a\.reject\) return/);
+  assert.match(connected, /cardActionsOf\(view, sessionLike\)\.canApprove/);
+  assert.match(connected, /cardActionsOf\(view, sessionLike\)\.canReject/);
   assert.match(connected, /if \(!a\.withdraw\) return/);
+  // 계약 카드는 승인 전에 재인증 대화상자를 열고, 값 표와 승인 부품을 쓴다
+  assert.match(connected, /<ReauthDialog /);
+  assert.match(connected, /<ContractApprovalActions/);
+  assert.match(connected, /<ApprovalCard view=\{view\} \/>/);
 });
 
 test('정산 조정 카드는 금액·사유·정산서 ID만 보이고 결제사·계좌는 보이지 않는다', () => {

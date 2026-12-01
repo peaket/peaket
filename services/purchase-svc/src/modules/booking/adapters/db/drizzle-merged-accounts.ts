@@ -23,6 +23,10 @@ export class DrizzleMergedAccounts implements MergedAccounts, MergedAccountWrite
   async record(i: { mergeId: string; primaryAccountId: string; mergedAccountId: string; confirmedAt: Date }): Promise<void> {
     if (!UUID.test(i.mergeId) || !UUID.test(i.primaryAccountId) || !UUID.test(i.mergedAccountId)) throw new RangeError('계정 병합 사건의 ID가 소문자 UUID가 아니다');
     await this.o.database.transaction(async (tx) => {
+      // 같은 묶음의 두 사건(A→B, B→C)이 다른 파티션에서 동시에 와도 한 번에 하나씩 처리한다.
+      // 잠그지 않으면 둘 다 옛 대표를 읽어 A 행이 B에 남고 C의 묶음에서 A가 빠진다(IR-12 남은 위험 ②).
+      // 두 계정 ID를 정렬해 잠가 서로 반대 순서로 오는 사건과 교착하지 않는다.
+      await lockMergedAccounts(tx, [i.primaryAccountId, i.mergedAccountId]);
       // 새 대표가 이미 다른 계정에 흡수됐으면 최종 대표를 쓴다(B→C가 먼저 와 있던 경우)
       const final = await finalRepresentative(tx, i.primaryAccountId);
       await tx.execute(sql`
@@ -43,6 +47,17 @@ export class DrizzleMergedAccounts implements MergedAccounts, MergedAccountWrite
     const absorbed = await this.o.database.db.execute(sql`
       select absorbed_account_id as id from merged_account where representative_account_id = ${representative}::uuid order by absorbed_account_id`);
     return [representative, ...(absorbed.rows as unknown as { id: string }[]).map((r) => r.id)];
+  }
+}
+
+/**
+ * 같은 계정 묶음의 병합 사건을 한 번에 하나씩 처리하도록 트랜잭션 잠금을 잡는다.
+ * 두 계정 ID를 사전순으로 잠그므로 A→B와 B→A, A→B와 B→C가 서로 기다리는 고리가 생기지 않는다.
+ * 잠금 키는 사건의 두 계정 ID에서 만들고, 같은 사건을 다시 받아도 같은 키라 멱등 처리와 겹치지 않는다.
+ */
+async function lockMergedAccounts(exec: Executor, accountIds: readonly string[]): Promise<void> {
+  for (const id of [...new Set(accountIds)].sort()) {
+    await exec.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`merged_account:${id}`}, 0))`);
   }
 }
 

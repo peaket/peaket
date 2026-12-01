@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { ApprovalRequest } from '@peaket/api-client/model';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
-import { approvalBodyOf, approvalMetaOf, cardActionsOf, contractApprovalProblemMessage, contractRowsOf, isContractApproval, rejectionBodyOf, sessionOf, type AdminSessionLike } from '../model/contract-approval';
+import { approvalBodyOf, approvalMetaOf, cardActionsOf, contractApprovalProblemMessage, contractRowsOf, contractTermsOf, decisionFailureOf, isContractApproval, rejectionBodyOf, sessionOf, type AdminSessionLike } from '../model/contract-approval';
 import { ContractApprovalActions } from './ContractApprovalActions';
 
 type Load = { kind: 'loading' } | { kind: 'ready'; items: ApprovalRequest[] } | { kind: 'config' } | { kind: 'error'; message: string };
@@ -53,7 +53,7 @@ export function ContractApprovalCard() {
   if (load.items.length === 0) return null;
 
   const selected = load.items.find((a) => a.approvalId === selectedId) ?? load.items[0]!;
-  const terms = selected.contractTerms;
+  const terms = contractTermsOf(selected.contractTerms);
   if (!terms) return null;
   const rows = contractRowsOf(terms);
   // 지금 로그인한 관리 계정으로 판정한다(요청자의 계정을 '나'로 넘기지 않는다, IR-01)
@@ -72,8 +72,10 @@ export function ContractApprovalCard() {
       await refresh();
     } catch (e) {
       setReauthOpen(false);
-      setNotice({ tone: 'bad', text: contractApprovalProblemMessage(e) });
-      if ((e as { status?: number }).status === 409) await refresh();
+      const failure = decisionFailureOf(e);
+      setNotice({ tone: 'bad', text: failure.text });
+      // 403(권한·재인증)은 서버가 상태를 바꾸지 않았다. 보던 카드와 입력을 그대로 둔다
+      if (failure.reload) await refresh();
     } finally {
       setBusy(false);
     }
@@ -92,7 +94,9 @@ export function ContractApprovalCard() {
       setNotice({ tone: 'ok', text: '계약 조건 변경을 반려했습니다. 지금 값은 그대로입니다.' });
       await refresh();
     } catch (e) {
-      setNotice({ tone: 'bad', text: contractApprovalProblemMessage(e) });
+      const failure = decisionFailureOf(e);
+      setNotice({ tone: 'bad', text: failure.text });
+      if (failure.reload) await refresh();
     } finally {
       setBusy(false);
     }

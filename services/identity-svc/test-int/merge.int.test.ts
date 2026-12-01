@@ -276,6 +276,33 @@ test('BOT-042넘김_PostgreSQL에서_같은제안을같은재인증토큰으로�
   }
 });
 
+test('F-07-2_PostgreSQL에서_같은계정묶음의서로다른두제안을동시에확정해도_한번만병합하고나머지는정본대로404다', async () => {
+  const t = await setup();
+  const a = await t.k.create.run({ idempotencyKey: newKey(), provider: 'kakao', providerUserId: 'pg-two-k', email: null, deviceId: null });
+  const b = await t.k.create.run({ idempotencyKey: newKey(), provider: 'google', providerUserId: 'pg-two-g', email: null, deviceId: null });
+  await t.sessions.transaction((tx) => tx.linkProvider(b.accountId, 'naver', 'pg-two-n', clock.now()));
+  // 같은 두 계정(A가 대표, B가 흡수)을 가리키는 제안 둘을 서로 다른 로그인 수단으로 만든다
+  const first = await t.add.add({ accountId: a.accountId, sessionId: a.sessionId, reauthToken: await t.token(a, 'LOGIN_METHOD_ADD'), provider: 'google', providerUserId: 'pg-two-g' });
+  const second = await t.add.add({ accountId: a.accountId, sessionId: a.sessionId, reauthToken: await t.token(a, 'LOGIN_METHOD_ADD'), provider: 'naver', providerUserId: 'pg-two-n' });
+  expect(first.mergeProposalId).toBeTruthy();
+  expect(second.mergeProposalId).toBeTruthy();
+  const p1 = (await t.proposals.get(first.mergeProposalId!))!;
+  const p2 = (await t.proposals.get(second.mergeProposalId!))!;
+  expect([p1.primaryAccountId, p1.absorbedAccountId]).toEqual([p2.primaryAccountId, p2.absorbedAccountId]);
+
+  const got = await Promise.allSettled([
+    t.confirm.run({ accountId: a.accountId, sessionId: a.sessionId, proposalId: first.mergeProposalId!, reauthToken: await t.token(a, 'ACCOUNT_MERGE') }),
+    t.confirm.run({ accountId: a.accountId, sessionId: a.sessionId, proposalId: second.mergeProposalId!, reauthToken: await t.token(a, 'ACCOUNT_MERGE') }),
+  ]);
+  // 한 번만 성공하고, 진 쪽은 이미 끝난 계정이라 정본(identity §2.1)대로 404다(교착·500 없음)
+  expect(got.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+  const lost = got.find((x) => x.status === 'rejected') as PromiseRejectedResult;
+  expect(pgCode(lost.reason)).toBeUndefined();
+  expect((lost.reason as { code?: string }).code).toBe('NOT_FOUND');
+  expect(await q('select 1 from account_merge where merged_account_id = $1', [b.accountId])).toHaveLength(1);
+  expect(await q<{ n: number }>("select count(*)::int as n from outbox where topic = 'identity.accounts-merged' and msg_key = $1", [b.accountId])).toEqual([{ n: 1 }]);
+});
+
 test('BOT-042넘김_PostgreSQL에서_흡수될쪽이확정을동시에두번보내면_한쪽만병합하고다른쪽은세션이끝났어도404다', async () => {
   const t = await setup();
   const a = await t.k.create.run({ idempotencyKey: newKey(), provider: 'kakao', providerUserId: 'pg-ca-k', email: null, deviceId: null });

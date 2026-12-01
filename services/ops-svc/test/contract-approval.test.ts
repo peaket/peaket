@@ -162,6 +162,9 @@ describe('J-T29 ② 요청과 2인 승인', () => {
     const noReauth = await approve(approvalId, noBody(headers('commander')));
     expect(noReauth.statusCode).toBe(403);
     expect(noReauth.payload).toContain('reauth-required');
+    // 재인증 실패는 상태·적용을 바꾸지 않는다(AC-08)
+    expect(store.rows.get(approvalId)).toMatchObject({ status: 'PENDING_APPROVAL', approverId: null });
+    expect(core.applied.size).toBe(0);
 
     const ok = await approve(approvalId, commander);
     expect(ok.statusCode).toBe(200);
@@ -222,6 +225,23 @@ describe('J-T29 ② 요청과 2인 승인', () => {
 });
 
 describe('J-T29 ③ 반려와 철회', () => {
+  test('F-07-2 AC-08_요청자_본인과_commander가_아닌_역할의_반려는_403이고_상태가_그대로다', async () => {
+    const commander = headers('commander', 'approval-token');
+    const own = await createApproval({ requester: commander });
+    const self = await reject(own.approvalId, commander, { reason: '스스로 반려' });
+    expect(self.statusCode).toBe(403);
+    expect(json(self).type).toContain('approval-self-not-allowed');
+    expect(store.rows.get(own.approvalId)).toMatchObject({ status: 'PENDING_APPROVAL', closeReason: null });
+    expect(core.cancelled).toEqual([]);
+
+    const other = await createApproval({ promoter: 'p-2' });
+    const csLead = await reject(other.approvalId, headers('cs_lead'), { reason: 'CS 반려' });
+    expect(csLead.statusCode).toBe(403);
+    expect(json(csLead).type).toContain('approval-role-required');
+    expect(store.rows.get(other.approvalId)).toMatchObject({ status: 'PENDING_APPROVAL', closeReason: null });
+    expect(core.cancelled).toEqual([]);
+  });
+
   test('J-T29 ③_반려는_사유가_필요하고_core_예약을_풀며_새_요청을_받는다', async () => {
     const { approvalId } = await createApproval();
     expect((await reject(approvalId, headers('commander'), { reason: '' })).statusCode).toBe(400);

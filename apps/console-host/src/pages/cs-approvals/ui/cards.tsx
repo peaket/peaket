@@ -1,5 +1,6 @@
 // SCR-046 승인 업무 종류별 카드(F-06-3 GAT-290·GAT-300, d5 §7.7, settlement §9).
 // 서버 글은 글자 노드로만 그리고, 결제사·계좌·요청자 개인정보는 그리지 않는다.
+import { approvalMetaOf, contractRowsOf } from '../model/contract-approval';
 import { digestMatches, evidenceOf, kindLabel, payeeDigestOf, quorumLabel, statusOf, type ApprovalView } from '../model/live';
 
 const won = (v: number | null): string => (v === null ? '—' : `${v.toLocaleString('ko-KR')}원`);
@@ -89,6 +90,42 @@ export function SettlementAdjustmentCard({ view }: { view: ApprovalView }) {
   );
 }
 
+/** SCR-046 계약 조건 변경 카드: 현재 값과 바꿀 값을 나란히 보인다(AC-07, d5 §7.7) */
+export function ContractTermsCard({ view }: { view: ApprovalView }) {
+  const rows = view.contractTerms ? contractRowsOf(view.contractTerms) : null;
+  return (
+    <section data-kind="CONTRACT_TERMS_CHANGE">
+      <h3>계약 조건 변경</h3>
+      <p>파트너사 {view.targetRef}</p>
+      <p className="t-xs muted">{approvalMetaOf(view)}</p>
+      {view.reasonText ? <p>요청 사유: {view.reasonText}</p> : null}
+      {rows ? (
+        <table className="table">
+          <thead>
+            <tr>
+              <th scope="col">항목</th>
+              <th scope="col">지금 값</th>
+              <th scope="col">바꿀 값</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.label}>
+                <th scope="row">{r.label}</th>
+                <td>{r.current}</td>
+                <td className={r.changed ? 'fw-b' : 'muted'}>{r.changed ? r.requested : '그대로'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p role="alert">계약 조건 값을 읽지 못했습니다. 목록을 새로 고친 뒤 다시 확인해 주세요.</p>
+      )}
+      <p className="t-xs muted">수수료율·보증 변경은 operator가 요청하고 요청자가 아닌 commander가 재인증 뒤 승인합니다(2인). 바뀐 값은 승인 뒤 판매 승인을 받는 공연부터 쓰고, 판매 승인 때 회차에 고정됩니다.</p>
+    </section>
+  );
+}
+
 export function ApprovalCard({ view }: { view: ApprovalView }) {
   switch (view.kind) {
     case 'SYSTEM_FAULT_REFUND':
@@ -103,6 +140,8 @@ export function ApprovalCard({ view }: { view: ApprovalView }) {
       return <PayoutBatchCard view={view} />;
     case 'SETTLEMENT_ADJUSTMENT':
       return <SettlementAdjustmentCard view={view} />;
+    case 'CONTRACT_TERMS_CHANGE':
+      return <ContractTermsCard view={view} />;
     default:
       return <ApprovalSummary view={view} />;
   }
