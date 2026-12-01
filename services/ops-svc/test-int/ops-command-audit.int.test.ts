@@ -361,9 +361,9 @@ describe('CS 처리함 REFUND_FAILED', () => {
     expect(c.case!.caseId).not.toBe(a.case!.caseId);
     expect(await count('select count(*) as n from cs_case where kind = $1 and target_ref = $2', ['REFUND_FAILED', target])).toBe(2);
 
-    const inquiry = await receiveCase.handle({ ...payload, kind: 'INQUIRY' }, NOW + 3);
-    expect(inquiry.accepted).toBe(false);
-    expect(await count('select count(*) as n from cs_case where kind = $1 and target_ref = $2', ['INQUIRY', target])).toBe(0);
+    const report = await receiveCase.handle({ ...payload, kind: 'CONTENT_REPORT' }, NOW + 3);
+    expect(report.accepted).toBe(false);
+    expect(await count('select count(*) as n from cs_case where kind = $1 and target_ref = $2', ['CONTENT_REPORT', target])).toBe(0);
 
     const otherKind = await cases.open({ caseId: randomUUID(), kind: 'INQUIRY', targetRef: target, nowMs: NOW + 4 });
     expect(otherKind.caseId).not.toBe(c.case!.caseId);

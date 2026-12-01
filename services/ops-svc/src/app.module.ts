@@ -21,7 +21,7 @@ import {
 } from './modules/audit/index.js';
 import { CommandsModule, type CommandExecutor, type CommandsModuleExtras, type HandleCommandEvent } from './modules/commands/index.js';
 import { DrizzleCommandStore, IdentityActiveCommanders, MemoryCommandStore } from './modules/commands/index.js';
-import { CasesModule, DrizzleCsCaseStore, IdentityCsAssigneeDirectory, MemoryCsCaseStore, csCaseKit, type BusinessCalendar, type CsAppealPorts, type CsAppealStore, type CsCaseKit, type CsCaseSignals } from './modules/cases/index.js';
+import { CasesModule, DrizzleCsCaseStore, IdentityCsAssigneeDirectory, MemoryCsCaseStore, csCaseKit, supportCaseWiringFromEnv, type BusinessCalendar, type CsAppealPorts, type CsAppealStore, type CsCaseKit, type CsCaseSignals, type SupportCaseReplyPort } from './modules/cases/index.js';
 import { AuditCompliance, ComplianceModule, type AuthorityDataCounter, type AuthorityExtractor, type ComplianceAudit, type ComplianceCore, type ComplianceDocumentBlobs, type ComplianceDocumentScanner, type ComplianceNoticeStore, type ComplianceRecordsStore, type ComplianceReauth } from './modules/compliance/index.js';
 import {
   AuditNoticeTemplates,
@@ -97,6 +97,8 @@ interface CommonWiring {
   readonly csAppeals?: CsAppealPorts;
   /** CS 처리함 영업일 달력(F-06-2 ADR-0364 결정 1). 시작 조립이 공휴일 파일로 만든다. 없으면 주말만 뺀다 */
   readonly calendar?: BusinessCalendar;
+  /** 문의 답변·진행 경과(F-06-5) core-svc SupportCaseService.AddInquiryReply. 없으면 PEAKET_CORE_GRPC_URL로 만든다 */
+  readonly supportCases?: SupportCaseReplyPort;
   /** CS 처리함 건 지표(main.ts가 서비스 레지스트리에 붙인다) */
   readonly caseSignals?: CsCaseSignals;
   /** 감사 체인 키·앵커 저장소·환경 값을 넘긴다(시험). 없으면 process.env로 고른다(local·ci·demo 밖에서 키 ID·넘길 리전·버킷이 없으면 시작하지 않는다) */
@@ -249,16 +251,18 @@ function eventCancellationDeps(
  * 보낼 호출 배경 작업(F-06-7)은 dispatch가 있을 때만 돈다
  */
 function casesModule(o: CommonWiring, kit: CsCaseKit, background: { csCaseDeadlineMs?: number } | undefined, dispatch: { csCaseDispatchMs?: number } | undefined) {
+  const supportCases = supportCaseWiringFromEnv(process.env, o.supportCases);
   return CasesModule.register(kit, {
     ...(o.adminAccounts ? { assignees: new IdentityCsAssigneeDirectory(o.adminAccounts.identity) } : {}),
     background: { enabled: background !== undefined, ...(background?.csCaseDeadlineMs !== undefined ? { intervalMs: background.csCaseDeadlineMs } : {}) },
     dispatchBackground: { enabled: dispatch !== undefined, ...(dispatch?.csCaseDispatchMs !== undefined ? { intervalMs: dispatch.csCaseDispatchMs } : {}) },
+    ...(supportCases ? { supportCases } : {}),
   });
 }
 
-/** CS 처리함 부품 한 벌(건 요청 처리기·기한 알림·실패한 승인 업무의 건·이의 보낼 호출) */
-function caseKitOf(o: CommonWiring, store: import('./modules/cases/index.js').CsCaseStore & CsAppealStore, alerts: OpsAlertStore): CsCaseKit {
-  return csCaseKit({ store, alerts, ...(o.calendar ? { calendar: o.calendar } : {}), ...(o.caseSignals ? { signals: o.caseSignals } : {}), ...(o.csAppeals ? { appeals: o.csAppeals } : {}) });
+/** CS 처리함 부품 한 벌(건 요청 처리기·기한 알림·실패한 승인 업무의 건·이의 보낼 호출·답변 감사) */
+function caseKitOf(o: CommonWiring, store: import('./modules/cases/index.js').CsCaseStore & CsAppealStore, alerts: OpsAlertStore, audit?: import('./modules/audit/index.js').AuditChain & Partial<Pick<import('./modules/audit/index.js').AuditChainReader, 'entriesOfRecord'>>): CsCaseKit {
+  return csCaseKit({ store, alerts, ...(o.calendar ? { calendar: o.calendar } : {}), ...(o.caseSignals ? { signals: o.caseSignals } : {}), ...(o.csAppeals ? { appeals: o.csAppeals } : {}), ...(audit ? { audit } : {}) });
 }
 
 /** 관제 위젯 원천: 환경 값의 Prometheus 원천에 관제 실시간 표(rt-sales.summary, F-04-1)를 더한다. 실시간 표가 없으면 LiveModule 기본 그대로 */
@@ -314,7 +318,7 @@ export class AppModule {
       const store = new DrizzleCommandStore(o.database);
       const cancellations = new DrizzleEventCancellationStore(o.database);
       const alerts = new DrizzleOpsAlertStore(o.database);
-      const cases = caseKitOf(o, new DrizzleCsCaseStore(o.database), alerts);
+      const cases = caseKitOf(o, new DrizzleCsCaseStore(o.database), alerts, chain);
       const evidenceServices = evidenceServicesOf(o, chain);
       const fraudActions = fraudActionsOf(o, new DrizzleFraudApprovalStore(o.database), new DrizzleFraudRestrictions(o.database), evidenceServices);
       const background = o.background === false ? undefined : (o.background ?? {});
@@ -420,7 +424,7 @@ export class AppModule {
     const store = new MemoryCommandStore(chain);
     const cancellations = new MemoryEventCancellationStore(chain);
     const memoryAlerts = new MemoryOpsAlertStore();
-    const cases = caseKitOf(o, new MemoryCsCaseStore(chain), memoryAlerts);
+    const cases = caseKitOf(o, new MemoryCsCaseStore(chain), memoryAlerts, chain);
     const evidenceServices = evidenceServicesOf(o, chain);
     const fraudActions = fraudActionsOf(o, new MemoryFraudApprovalStore(o.investigations?.store), undefined, evidenceServices);
     return {

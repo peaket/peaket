@@ -37,8 +37,8 @@ export const CS_CASE_KINDS = [
 export type CsCaseKind = (typeof CS_CASE_KINDS)[number];
 
 /**
- * ops-svc가 받는 종류(ADR-0364 결정 4의 아홉과 F-07-5의 정산 이의). 나머지는 그 건의 상세를 읽을 기능이 더한다
- * (문의 F-06-5, 소명 F-06-3·F-06-4, 게시물 신고 LCH-150, 결제 뒤 미발권 BAT-012 등).
+ * ops-svc가 받는 종류(ADR-0364 결정 4의 아홉과 F-07-5의 정산 이의, F-06-5의 문의). 나머지는 그 건의 상세를 읽을 기능이 더한다
+ * (소명 F-06-3·F-06-4, 게시물 신고 LCH-150, 결제 뒤 미발권 BAT-012 등).
  */
 export const ACCEPTED_KINDS: ReadonlySet<CsCaseKind> = new Set<CsCaseKind>([
   'REFUND_FAILED',
@@ -65,7 +65,15 @@ export const ACCEPTED_KINDS: ReadonlySet<CsCaseKind> = new Set<CsCaseKind>([
   'SETTLEMENT_ADJUSTMENT_SUGGESTED',
   // 결제 뒤 미발권(F-06-3 IR-11, ADR-0106). 대상 = 주문 ID. 확인 4시간, 시스템 잘못 환불 승인 업무로 닫는다
   'TICKET_NOT_ISSUED',
+  // 고객 문의(F-06-5). 대상 = inquiry ID, category = 문의 유형. 답변 3영업일 [가정]
+  'INQUIRY',
 ]);
+
+/**
+ * 문의가 이어진 건(openapi createOpsCaseReply). 답변·진행 경과는 이 세 종류만 받는다.
+ * DISPUTE는 문의 유형 SELLER_DISPUTE, MINOR_CONTRACT_CANCEL은 문의 유형 MINOR_CONTRACT_CANCEL로 접수된 건이다.
+ */
+export const INQUIRY_LINKED_KINDS: ReadonlySet<CsCaseKind> = new Set<CsCaseKind>(['INQUIRY', 'DISPUTE', 'MINOR_CONTRACT_CANCEL']);
 
 /**
  * 지급·대사·KYC 건(open-items 72번, openapi listOpsCases 설명). CS 담당자(cs_agent·cs_lead)의 목록·상세에 없고(404),

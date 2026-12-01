@@ -70,11 +70,26 @@ describe('R-T48 ④ support.cases-requested 소비자', () => {
     expect(items.map((i) => ({ targetRef: i.targetRef, status: i.status, resultDueAt: i.resultDueAt }))).toEqual([{ targetRef: body.sourceId, status: 'OPEN', resultDueAt: BD10 }]);
   });
 
+  test('R-T48 ④ F-06-5 INQUIRY 소비자는 문의 건을 만들고 같은 사건 재수신은 한 건이다', async () => {
+    // 본문(detail)이 실려 와도 문의 건에는 남기지 않는다(본문·계정 ID는 core support에만)
+    const body = { ...caseRequest('INQUIRY', { category: 'MERCH' }), detail: '문의 본문은 core에만 있다' };
+    const handler = topicsHandler();
+    await consume(handler, message(body));
+    await consume(handler, message(body));
+    const items = (await h.list(h.as('cs_agent'), 'kind=INQUIRY')).body.items as Array<Record<string, unknown>>;
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ kind: 'INQUIRY', targetRef: body.sourceId, category: 'MERCH', status: 'OPEN', resultDueAt: BD3 });
+    expect([await h.requests('INQUIRY', 'opened'), await h.requests('INQUIRY', 'duplicate')]).toEqual([1, 1]);
+    // 사건 값의 원본 ID·문의 유형만 쓴다. 본문·팬 계정 ID는 건에 남지 않는다
+    const c = await h.kit.store.find(String(items[0]!.caseId));
+    expect(c).toMatchObject({ kind: 'INQUIRY', targetRef: body.sourceId, category: 'MERCH', detail: null });
+  });
+
   test('R-T48 ④ 받지 않는 종류와 계약 모양이 아닌 메시지는 던지지 않고(보류 없이) 넘기며 ignored로 센다', async () => {
     const handler = topicsHandler();
-    const values: unknown[] = [caseRequest('INQUIRY'), caseRequest('CONTENT_REPORT'), '{not json', null, [1, 2], { ...caseRequest('DISPUTE'), extra: 'x' }];
+    const values: unknown[] = [caseRequest('CONTENT_REPORT'), caseRequest('APPEAL'), '{not json', null, [1, 2], { ...caseRequest('DISPUTE'), extra: 'x' }];
     for (const v of values) await expect(consume(handler, message(v))).resolves.toBeDefined();
-    expect([await h.requests('INQUIRY', 'ignored'), await h.requests('CONTENT_REPORT', 'ignored'), await h.requests('UNKNOWN', 'ignored'), await h.requests('DISPUTE', 'ignored')]).toEqual([1, 1, 3, 1]);
+    expect([await h.requests('CONTENT_REPORT', 'ignored'), await h.requests('APPEAL', 'ignored'), await h.requests('UNKNOWN', 'ignored'), await h.requests('DISPUTE', 'ignored')]).toEqual([1, 1, 3, 1]);
     // 넘긴 메시지마다 업무 키가 달라 한 줄에 막히지 않는다
     const keys = await Promise.all(values.map(async (v) => handler.keyOf(await handler.decode(message(v)))));
     expect(new Set(keys).size).toBe(values.length);

@@ -4,6 +4,7 @@ export {
   CS_CASE_KINDS,
   CS_CASE_STATUSES,
   COMMANDER_APPROVAL_FAILURE_CATEGORIES,
+  INQUIRY_LINKED_KINDS,
   OPS_APPROVAL_FAILURE_CATEGORIES,
   SETTLEMENT_OPS_KINDS,
   isCommanderOnlyCase,
@@ -33,6 +34,7 @@ export {
 export { deadlinesOf, dueSoonAtOf, dueStateOf, type CsDueState } from './domain/case-deadlines.js';
 export { ReceiveCaseRequested, type CaseRequestResult } from './application/receive-case-requested.js';
 export { CsCases, type CsCaseView, type CsCaseUpdateBody } from './application/cs-cases.js';
+export { CASE_REPLY_MAX, CaseReplies, graphemeLength, isInquiryCase, normalizeReplyBody, type CaseReplyAuditPayload } from './application/case-replies.js';
 export { CS_CASE_DEADLINE_TICK_MS, CS_CASE_DUE_SOON_ALERT, CS_CASE_OVERDUE_ALERT, CsCaseDeadlineTick, csCaseAlertKey } from './application/cs-case-deadline-tick.js';
 export { CsApprovalFailureCases } from './application/approval-failure-cases.js';
 export {
@@ -57,6 +59,9 @@ export { CsCaseDispatch, csCaseDispatchAlertKey } from './application/cs-case-di
 export { DECIDE_VERIFICATION_APPEAL, VerificationAppealDecision } from './application/verification-appeal-decision.js';
 export { VerificationAppealDetail } from './application/verification-appeal-detail.js';
 export { GrpcAccountHolds, GrpcAppealLabels, GrpcVerdictEvidence, GrpcVerificationAppeals } from './adapters/grpc-appeal-ports.js';
+export { GrpcSupportCases, type GrpcSupportCasesOptions } from './adapters/grpc-support-cases.js';
+export { SupportCaseCallError, type InquiryReplyKind, type SupportCaseMessage, type SupportCaseReplyAnswer, type SupportCaseReplyPort } from './domain/support-case.js';
+export { supportCaseWiringFromEnv } from './wiring.js';
 export { PromCsDispatchSignals } from './adapters/prom-cs-dispatch-signals.js';
 export { MemoryCsCaseStore } from './adapters/memory-cs-case-store.js';
 export { DrizzleCsCaseStore } from './adapters/db/drizzle-cs-case-store.js';

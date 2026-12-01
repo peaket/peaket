@@ -38,8 +38,8 @@ const detail = async (caseId: string) => {
 };
 const pick = (b: Record<string, unknown>) => ({ kind: b.kind, status: b.status, category: b.category, progressDueAt: b.progressDueAt ?? null, resultDueAt: b.resultDueAt ?? null });
 
-describe('R-T48 ① 받는 종류 열', () => {
-  test('R-T48 ① 열 종류를 하나씩 보내면 종류마다 OPEN 건 하나이고 category와 두 기한이 §7.1·d5 §7.6 기한이다(시작은 dueBaseAt, 없으면 createdAt)', async () => {
+describe('R-T48 ① 받는 종류 열한', () => {
+  test('R-T48 ① F-06-5 열한 종류를 하나씩 보내면 종류마다 OPEN 건 하나이고 category와 두 기한이 §7.1·d5 §7.6 기한이다(시작은 dueBaseAt, 없으면 createdAt)', async () => {
     // 배상 대기는 '회차 취소 확정 뒤 10영업일'이라 확정 시각(토 08:00 KST)을 dueBaseAt에 싣고, 받은 시각(createdAt)은 그보다 사흘 뒤다
     const confirmedAt = '2026-11-20T23:00:00.000Z';
     const sent = [
@@ -50,6 +50,8 @@ describe('R-T48 ① 받는 종류 열', () => {
       { req: caseRequest('COMPENSATION_PENDING', { category: 'COMPENSATION', createdAt: '2026-11-23T23:00:00.000Z', dueBaseAt: confirmedAt }), want: { progressDueAt: null, resultDueAt: '2026-12-08T23:00:00.000Z' } },
       { req: caseRequest('VERIFICATION_APPEAL', { category: 'EXPLANATION' }), want: { progressDueAt: null, resultDueAt: BD10 } },
       { req: caseRequest('DISPUTE', { category: 'INQUIRY_DISPUTE' }), want: { progressDueAt: BD3, resultDueAt: BD10 } },
+      // 고객 문의(F-06-5): 대상 = inquiry ID, 답변 3영업일 [가정]
+      { req: caseRequest('INQUIRY', { category: 'MERCH' }), want: { progressDueAt: null, resultDueAt: BD3 } },
       { req: caseRequest('SCANNER_UNREPORTED', { category: 'QUEUE_NOT_FLUSHED' }), want: { progressDueAt: BD1, resultDueAt: BD3 } },
       // 정산 이의: d5 §7.6 '3·10영업일', transfer-refund §7.1 '진행 경과 3영업일, 결과 10영업일'(받기는 F-07-5 ADR-0368 결정 5)
       { req: caseRequest('STATEMENT_DISPUTE', { category: 'SETTLEMENT' }), want: { progressDueAt: BD3, resultDueAt: BD10 } },
@@ -62,14 +64,14 @@ describe('R-T48 ① 받는 종류 열', () => {
       ids.push(r.body.caseId!);
       expect(pick(await detail(r.body.caseId!))).toEqual({ kind: s.req.kind, status: 'OPEN', category: s.req.category, ...s.want });
     }
-    expect(new Set(ids).size).toBe(10);
+    expect(new Set(ids).size).toBe(11);
     for (const s of sent) expect(await h.requests(s.req.kind, 'opened'), s.req.kind).toBe(1);
 
-    // 목록: 이른 기한 차례, 기한 없는 건(승인 업무 실행 실패)은 끝(열 종류를 다 보는 commander 목록)
+    // 목록: 이른 기한 차례, 기한 없는 건(승인 업무 실행 실패)은 끝(열한 종류를 다 보는 commander 목록)
     const list = await h.list(commander(), 'limit=100');
     const items = list.body.items as Array<Record<string, string>>;
     const nextDue = (i: Record<string, string>) => [i.progressDueAt, i.resultDueAt].filter(Boolean).sort()[0] ?? null;
-    expect(items.map(nextDue)).toEqual([BD1, BD1, BD1, BD3, BD3, BD3, BD3, '2026-12-08T23:00:00.000Z', BD10, null]);
+    expect(items.map(nextDue)).toEqual([BD1, BD1, BD1, BD3, BD3, BD3, BD3, BD3, '2026-12-08T23:00:00.000Z', BD10, null]);
     expect(items.at(-1)!.kind).toBe('APPROVAL_EXECUTION_FAILED');
     expect(new Set(items.slice(0, 3).map((i) => i.kind))).toEqual(new Set(['FLAGGED', 'JUDGEMENT_PENDING', 'SCANNER_UNREPORTED']));
     // 같은 기한끼리는 건 ID 차례다
@@ -126,8 +128,8 @@ describe('R-T48 ② 멱등', () => {
 });
 
 describe('R-T48 ③ 받지 않는 종류와 칸이 빠진 본문', () => {
-  test('R-T48 ③ INQUIRY·CONTENT_REPORT·APPEAL과 칸이 빠진 본문은 accepted: false이고 행 0, 지표 결과가 ignored다', async () => {
-    for (const kind of ['INQUIRY', 'CONTENT_REPORT', 'APPEAL'] as const) {
+  test('R-T48 ③ CONTENT_REPORT·APPEAL과 칸이 빠진 본문은 accepted: false이고 행 0, 지표 결과가 ignored다', async () => {
+    for (const kind of ['CONTENT_REPORT', 'APPEAL'] as const) {
       const r = await h.intake(caseRequest(kind));
       expect([kind, r.status, r.body]).toEqual([kind, 202, { accepted: false }]);
       expect(await h.requests(kind, 'ignored'), kind).toBe(1);
@@ -145,7 +147,7 @@ describe('R-T48 ③ 받지 않는 종류와 칸이 빠진 본문', () => {
   });
 
   test('R-T48 ③ 받지 않는 종류를 purchase-svc 어댑터 꼴로 보내면 2xx라도 연 것이 아니다(생산자가 다시 연다)', async () => {
-    const r = await opsClient().request({ method: 'POST', path: '/internal/v1/cs-cases', headers: { 'content-type': 'application/json' }, body: JSON.stringify(caseRequest('INQUIRY')) });
+    const r = await opsClient().request({ method: 'POST', path: '/internal/v1/cs-cases', headers: { 'content-type': 'application/json' }, body: JSON.stringify(caseRequest('CONTENT_REPORT')) });
     expect([r.status, await r.json()]).toEqual([202, { accepted: false }]);
   });
 });

@@ -138,10 +138,19 @@ describe('실제 DB 위 건 받기 [R-T48 ①②]', () => {
   });
 
   test('R-T48 ③ 받지 않는 종류는 cs_case·cs_case_request 행이 0이다', async () => {
-    const body = caseRequest('INQUIRY');
+    const body = caseRequest('CONTENT_REPORT');
     expect(await intake(body)).toEqual({ accepted: false });
     expect(await q('select 1 from cs_case where target_ref = $1', [body.sourceId])).toEqual([]);
     expect(await q('select 1 from cs_case_request where event_key = $1', [body.eventKey])).toEqual([]);
+  });
+
+  test('F-06-5 INQUIRY도 DB에 건을 만들고 결과 기한은 3영업일이다', async () => {
+    const body = caseRequest('INQUIRY', { category: 'MERCH' });
+    const r = await intake(body);
+    expect(r.accepted).toBe(true);
+    const row = (await q<Record<string, unknown>>('select kind, target_ref, category, result_due_at from cs_case where id = $1', [r.caseId]))[0]!;
+    expect({ ...row, result_due_at: iso(row.result_due_at) }).toEqual({ kind: 'INQUIRY', target_ref: body.sourceId, category: 'MERCH', result_due_at: BD3 });
+    expect(await q('select case_id from cs_case_request where event_key = $1', [body.eventKey])).toEqual([{ case_id: r.caseId }]);
   });
 
   test('IR-11 TICKET_NOT_ISSUED도 DB에 건을 만든다', async () => {

@@ -4,8 +4,10 @@
 // 추가 검증 이의(F-06-7): 보낼 호출 배경 작업 CsCaseDispatchJob(10초 [가정])도 dispatchBackground가 켜진 때만 돈다. 시험은 runOnce()로 한 바퀴를 돈다.
 import { type DynamicModule, Inject, Injectable, Module, type OnApplicationBootstrap, type OnModuleDestroy, Optional } from '@nestjs/common';
 import { CLOCK, type Clock, INTERNAL_TOKEN, InternalTokenGuard, PLATFORM_LOGGER, type PlatformLogger } from '@peaket/platform';
+import { MemoryAuditChain, type AuditChain, type AuditChainReader } from '../audit/index.js';
 import { RecordOpsAlert, type OpsAlertStore } from '../alerts/index.js';
 import { CsApprovalFailureCases } from './application/approval-failure-cases.js';
+import { CaseReplies } from './application/case-replies.js';
 import { CS_CASE_DEADLINE_TICK_MS, CsCaseDeadlineTick } from './application/cs-case-deadline-tick.js';
 import { CsCaseDispatch } from './application/cs-case-dispatch.js';
 import { CsCases } from './application/cs-cases.js';
@@ -14,6 +16,7 @@ import { VerificationAppealDecision } from './application/verification-appeal-de
 import { VerificationAppealDetail } from './application/verification-appeal-detail.js';
 import { weekendOnlyCalendar, type BusinessCalendar } from './domain/business-calendar.js';
 import type { CsAssigneeDirectory, CsCaseDetailReader, CsCaseKind, CsCaseSignals, CsCaseStore } from './domain/cs-case.js';
+import type { SupportCaseReplyPort } from './domain/support-case.js';
 import { CS_CASE_DISPATCH_TICK_MS, type CsAppealPorts, type CsAppealStore } from './domain/verification-appeal.js';
 import { CasesController } from './inbound/cases.controller.js';
 import { OpsCasesController } from './inbound/ops-cases.controller.js';
@@ -28,6 +31,8 @@ export interface CsCaseKitOptions {
   readonly signals?: CsCaseSignals;
   /** 추가 검증 이의 처리 포트(queue·trust·identity gRPC, 지표). 없는 칸은 NOT_CONFIGURED로 쌓는다 */
   readonly appeals?: CsAppealPorts;
+  /** 답변 감사 기록을 남길 체인(없으면 시험용 메모리 체인) */
+  readonly audit?: AuditChain & Partial<Pick<AuditChainReader, 'entriesOfRecord'>>;
 }
 
 /** 조립 때 한 벌만 만드는 CS 처리함 부품 */
@@ -39,6 +44,7 @@ export interface CsCaseKit {
   readonly approvalFailures: CsApprovalFailureCases;
   readonly appealPorts: CsAppealPorts;
   readonly dispatch: CsCaseDispatch;
+  readonly audit?: AuditChain & Partial<Pick<AuditChainReader, 'entriesOfRecord'>>;
 }
 
 export function csCaseKit(o: CsCaseKitOptions): CsCaseKit {
@@ -51,7 +57,7 @@ export function csCaseKit(o: CsCaseKitOptions): CsCaseKit {
   const appealPorts = o.appeals ?? {};
   // 반영 실패 경보 시각은 부르는 쪽 시각(앱 시계)으로 적는다
   const dispatch = new CsCaseDispatch({ store: o.store, ports: appealPorts, alerts: new RecordOpsAlert(o.alerts, () => Date.now()) });
-  return { store: o.store, calendar, receive, tick, approvalFailures: new CsApprovalFailureCases(receive, o.store, systemCases), appealPorts, dispatch };
+  return { store: o.store, calendar, receive, tick, approvalFailures: new CsApprovalFailureCases(receive, o.store, systemCases), appealPorts, dispatch, ...(o.audit ? { audit: o.audit } : {}) };
 }
 
 export interface CasesModuleOptions {
@@ -63,6 +69,8 @@ export interface CasesModuleOptions {
   readonly detailReaders?: ReadonlyMap<CsCaseKind, CsCaseDetailReader>;
   /** 보낼 호출 배경 작업(F-06-7). 없거나 enabled false면 켜지 않는다 */
   readonly dispatchBackground?: { readonly enabled: boolean; readonly intervalMs?: number };
+  /** 문의 답변(F-06-5) core-svc SupportCaseService.AddInquiryReply. 없으면 답변 경로가 503이다 */
+  readonly supportCases?: SupportCaseReplyPort;
 }
 
 const CS_CASE_KIT = Symbol.for('peaket.ops.cs-case-kit');
@@ -172,6 +180,18 @@ export class CasesModule {
             }),
         },
         {
+          provide: CaseReplies,
+          inject: [CsCases, CLOCK, { token: PLATFORM_LOGGER, optional: true }],
+          useFactory: (cases: CsCases, clock: Clock, logger?: PlatformLogger) =>
+            new CaseReplies({
+              cases,
+              clock,
+              audit: kit.audit ?? new MemoryAuditChain(),
+              ...(o.supportCases ? { supportCases: o.supportCases } : {}),
+              ...(logger ? { log: { warn: (obj: object, msg: string) => logger.warn(obj, msg) } } : {}),
+            }),
+        },
+        {
           provide: VerificationAppealDecision,
           inject: [CsCases, CLOCK, { token: PLATFORM_LOGGER, optional: true }],
           useFactory: (cases: CsCases, clock: Clock, logger?: PlatformLogger) =>
@@ -191,7 +211,7 @@ export class CasesModule {
         { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN },
         InternalTokenGuard,
       ],
-      exports: [ReceiveCaseRequested, CsCaseDeadlineTick, CsCases, CsCaseDeadlineJob, CsCaseDispatchJob],
+      exports: [ReceiveCaseRequested, CsCaseDeadlineTick, CsCases, CaseReplies, CsCaseDeadlineJob, CsCaseDispatchJob],
     };
   }
 }

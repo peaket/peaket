@@ -53,7 +53,8 @@ export class ReceiveCaseRequested {
       progressDueAtMs: due.progressDueMs,
       resultDueAtMs: due.resultDueMs,
       nowMs,
-      ...(payload.detail !== undefined ? { detail: payload.detail } : {}),
+      // 문의(INQUIRY)는 원본 ID·문의 유형만 쓴다. 본문·계정 ID는 core support가 갖고 ops에는 싣지 않는다
+      ...(payload.detail !== undefined && payload.kind !== 'INQUIRY' ? { detail: payload.detail } : {}),
     });
     this.#signals?.request(payload.kind, r.result);
     return { accepted: true, result: r.result, case: r.case };

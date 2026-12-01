@@ -4,12 +4,14 @@
 // 응답은 Cache-Control: no-store다(가린 값과 처리 메모가 공용 캐시에 남지 않게).
 // 추가 검증 이의 인정·기각(F-06-7, openapi createOpsCaseVerificationAppealDecision): 경로 역할은 넷이고(operator·commander가 403 case-update-not-allowed를 받게)
 // 결정은 CS 담당자만 한다. Idempotency-Key(@Idempotent)·If-Match를 읽고 202에 해결한 새 판의 ETag를 싣는다.
+// 문의 답변·진행 경과(F-06-5, openapi createOpsCaseReply): cs_agent·cs_lead만, Idempotency-Key 필수, core SupportCaseService.AddInquiryReply.
 import { Body, Controller, Get, Header, Headers, HttpCode, Optional, Param, Patch, Post, Query, Res } from '@nestjs/common';
-import { CreateOpsCaseVerificationAppealDecisionResponse, GetOpsCaseResponse, ListOpsCasesResponse, UpdateOpsCaseResponse } from '@peaket/contracts/openapi/ops';
-import { ContractRouteSchema, CurrentPrincipal, Idempotent, IdempotencyRequest, ProblemError, Roles, type Principal } from '@peaket/platform';
+import { CreateOpsCaseReplyResponse, CreateOpsCaseVerificationAppealDecisionResponse, GetOpsCaseResponse, ListOpsCasesResponse, UpdateOpsCaseResponse } from '@peaket/contracts/openapi/ops';
+import { ContractRouteSchema, CurrentPrincipal, Idempotent, IdempotencyRequest, idempotencyKeyInvalid, parseIdempotencyKey, ProblemError, Roles, type Principal } from '@peaket/platform';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { CsCases } from '../application/cs-cases.js';
+import { CaseReplies } from '../application/case-replies.js';
 import { ApprovalLifecycle } from '../../approvals/index.js';
 import { DECIDE_VERIFICATION_APPEAL, VerificationAppealDecision } from '../application/verification-appeal-decision.js';
 import { CS_CASE_STATUSES } from '../domain/cs-case.js';
@@ -40,6 +42,11 @@ const DecisionBody = z
 
 const CancellationDecisionBody = z.object({ decision: z.enum(['VOID', 'REFUND']), reason: z.string().min(1).max(2_000) }).strict();
 const SystemRefundBody = z.object({ reason: z.string().min(1).max(2_000) }).strict();
+/**
+ * 문의 답변 본문(openapi CaseReply). 모양(종류·8,000자 상한)만 여기서 보고,
+ * NFC 정규화 뒤 grapheme 1~2,000자는 CaseReplies가 422로 막는다(openapi createOpsCaseReply 422).
+ */
+const CaseReplyBody = z.object({ kind: z.enum(['ANSWER', 'PROGRESS']), body: z.string().max(8_000) }).strict();
 
 const etagOf = (version: number): string => `"${version}"`;
 const actorOf = (me: Principal) => ({ accountId: me.accountId, role: me.role ?? 'viewer' });
@@ -51,6 +58,7 @@ export class OpsCasesController {
     private readonly cases: CsCases,
     private readonly decision: VerificationAppealDecision,
     @Optional() private readonly approvalLifecycle?: ApprovalLifecycle,
+    @Optional() private readonly caseReplies?: CaseReplies,
   ) {}
 
   @Get()
@@ -87,6 +95,29 @@ export class OpsCasesController {
     const out = await this.cases.update(actorOf(me), caseId, one(headers['if-match']), parsed.data);
     void reply.header('etag', etagOf(out.version));
     return out.view;
+  }
+
+  /**
+   * 문의 답변·진행 경과(openapi createOpsCaseReply, F-06-5). cs_agent·cs_lead만 하고 문의가 이어진 건만 받는다.
+   * Idempotency-Key는 필수이고 core SupportCaseService.AddInquiryReply의 request_id로 쓴다(같은 키는 같은 기록).
+   */
+  @Post(':caseId/replies')
+  @HttpCode(201)
+  @Header('Cache-Control', 'no-store')
+  @Roles(['cs_agent', 'cs_lead'])
+  @ContractRouteSchema({ responses: { 201: CreateOpsCaseReplyResponse } })
+  async reply(
+    @Param('caseId') caseId: string,
+    @Body() body: unknown,
+    @CurrentPrincipal() me: Principal,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+  ): Promise<Record<string, unknown>> {
+    const key = parseIdempotencyKey(idempotencyKey);
+    if (!key) throw idempotencyKeyInvalid();
+    const parsed = CaseReplyBody.safeParse(body ?? {});
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+    if (!this.caseReplies) throw new ProblemError({ type: 'support-unavailable', status: 503, title: '문의 연결을 사용할 수 없습니다' });
+    return this.caseReplies.reply(actorOf(me), caseId, key, parsed.data.kind, parsed.data.body);
   }
 
   @Post(':caseId/verification-appeal-decision')

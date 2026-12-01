@@ -56,6 +56,8 @@ export interface CsHarness {
   list(h: Record<string, string>, query?: string): Promise<{ status: number; body: Record<string, unknown> }>;
   get(h: Record<string, string>, caseId: string): Promise<{ status: number; etag: string | undefined; body: Record<string, unknown> }>;
   patch(h: Record<string, string>, caseId: string, body: unknown, ifMatch?: string): Promise<{ status: number; etag: string | undefined; body: Record<string, unknown> }>;
+  /** 문의 답변·진행 경과 POST(F-06-5) */
+  reply(h: Record<string, string>, caseId: string, body: unknown, key?: string): Promise<{ status: number; body: Record<string, unknown> }>;
   /** ops_cs_case_requests_total{kind,result} 값 */
   requests(kind: string, result: string): Promise<number>;
   /** 지급 건처럼 받는 종류 밖의 건을 실제 저장소로 연다 */
@@ -66,11 +68,14 @@ export interface CsHarness {
 /** 추가 검증 이의 포트(F-06-7 계획 §4 AppModule.register의 csAppeals). 이 시험 묶음은 cs-appeal-support.ts가 실제 gRPC 클라이언트로 채운다 */
 type CsAppealsWiring = NonNullable<Parameters<typeof AppModule.register>[0]['csAppeals']>;
 
+/** 문의 답변 포트(F-06-5). 이 시험 묶음은 support-case-support.ts가 실제 gRPC 클라이언트로 채운다 */
+type SupportCasesWiring = NonNullable<Parameters<typeof AppModule.register>[0]['supportCases']>;
+
 /** 배경 작업 조립(F-06-7 계획 §4 background.csCaseDispatchMs, 메모리 조립도 받는다) */
 type BackgroundWiring = Exclude<NonNullable<Parameters<typeof AppModule.register>[0]['background']>, false>;
 
 export async function csHarness(
-  o: { nowIso?: string; csAppeals?: CsAppealsWiring; registerSignals?: (registry: Awaited<ReturnType<typeof createService>>['metrics']['registry']) => void; background?: BackgroundWiring } = {},
+  o: { nowIso?: string; csAppeals?: CsAppealsWiring; supportCases?: SupportCasesWiring; registerSignals?: (registry: Awaited<ReturnType<typeof createService>>['metrics']['registry']) => void; background?: BackgroundWiring } = {},
 ): Promise<CsHarness> {
   const clock = fakeClock({ now: Date.parse(o.nowIso ?? BASE_ISO) });
   const identity = new FakeIdentity();
@@ -80,7 +85,7 @@ export async function csHarness(
   const signals = new PromCsCaseSignals();
   const svc = await createService({
     name: 'ops-svc',
-    module: AppModule.register({ memory: true, auditChain: audit, calendar: testCalendar(), caseSignals: signals, adminAccounts: { identity: admins }, ...(o.csAppeals ? { csAppeals: o.csAppeals } : {}), ...(o.background ? { background: o.background } : {}) }),
+    module: AppModule.register({ memory: true, auditChain: audit, calendar: testCalendar(), caseSignals: signals, adminAccounts: { identity: admins }, ...(o.csAppeals ? { csAppeals: o.csAppeals } : {}), ...(o.supportCases ? { supportCases: o.supportCases } : {}), ...(o.background ? { background: o.background } : {}) }),
     env: { PEAKET_ENV: 'ci' },
     clock,
     logDestination: logs.stream,
@@ -121,6 +126,15 @@ export async function csHarness(
         payload: JSON.stringify(body),
       });
       return { status: r.statusCode, etag: etagOf(r.headers), body: parse(r.payload) };
+    },
+    async reply(h, caseId, body, key = crypto.randomUUID()) {
+      const r = await svc.http.inject({
+        method: 'POST',
+        url: `/v1/ops/cases/${caseId}/replies`,
+        headers: { ...h, 'content-type': 'application/json', 'idempotency-key': key },
+        payload: JSON.stringify(body),
+      });
+      return { status: r.statusCode, body: parse(r.payload) };
     },
     async requests(kind, result) {
       const text = await svc.metrics.registry.metrics();

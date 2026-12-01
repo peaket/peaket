@@ -88,9 +88,9 @@ describe('R-T48 ④ support.cases-requested', () => {
     expect((await admin.query<{ case_id: string }>('select case_id from cs_case_request where event_key = $1', [body.eventKey])).rows).toEqual([{ case_id: caseId }]);
   }, 60_000);
 
-  test('R-T48 ④ 받지 않는 종류·계약 모양이 아닌 메시지는 보류 행 0으로 넘어가고 뒤 메시지가 막히지 않는다', async () => {
+  test('R-T48 ④ F-06-5 INQUIRY는 건이 되고, 받지 않는 종류·계약 모양이 아닌 메시지는 보류 행 0으로 넘어가 뒤 메시지가 막히지 않는다', async () => {
     const heldBefore = Number((await admin.query<{ n: string }>('select count(*)::text as n from held_event')).rows[0]!.n);
-    const inquiry = caseRequest('INQUIRY');
+    const inquiry = caseRequest('INQUIRY', { category: 'MERCH' });
     await send(inquiry);
     await send(caseRequest('CONTENT_REPORT'));
     await send('{not json');
@@ -98,7 +98,7 @@ describe('R-T48 ④ support.cases-requested', () => {
     await send(sentinel);
     // 한 분할 토픽이라 뒤 메시지가 처리됐으면 앞 메시지도 지나갔다
     await expect.poll(async () => (await casesOf(sentinel.sourceId)).length, { timeout: 30_000, interval: 200 }).toBe(1);
-    expect(await casesOf(inquiry.sourceId)).toEqual([]);
+    await expect.poll(async () => (await casesOf(inquiry.sourceId)).map((c) => [c.kind, iso(c.result_due_at)]), { timeout: 30_000, interval: 200 }).toEqual([['INQUIRY', BD3]]);
     expect(Number((await admin.query<{ n: string }>('select count(*)::text as n from held_event')).rows[0]!.n)).toBe(heldBefore);
   }, 60_000);
 });

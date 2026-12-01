@@ -56,6 +56,9 @@ function ruleOf(kind: CsCaseKind, category: string): Rule | undefined {
     // d5 §7.6 '결제 뒤 미발권'(확인 4시간, 벽시계). 받기는 BAT-012가 더한다
     case 'TICKET_NOT_ISSUED':
       return { result: { hours: 4 } };
+    // d5 §7.6 '문의 답변'(답변 3영업일 [가정], F-06-5). category는 문의 유형이다
+    case 'INQUIRY':
+      return { result: bd(3) };
     default:
       return undefined;
   }
