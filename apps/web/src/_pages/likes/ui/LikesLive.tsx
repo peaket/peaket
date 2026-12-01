@@ -1,11 +1,12 @@
 'use client';
-// SCR-054 관심 공연 탭의 실서버 목록(F-05-8, GAT-260). 목업은 API 주소가 없는 퍼블리싱 빌드에만 남긴다.
-// - 목록은 브라우저가 같은 사이트 요청으로 `GET /v1/wishes`를 부른다(401이면 한 번 갱신). 401이 끝나면 로그인 안내다.
+// SCR-054 관심 공연·알림 신청 탭의 실서버 목록(F-05-8, GAT-260). 목업은 API 주소가 없는 퍼블리싱 빌드에만 남긴다.
+// - 찜 목록은 브라우저가 `GET /v1/wishes`를 부른다(401이면 한 번 갱신). 401이 끝나면 로그인 안내다.
+// - 알림 신청 목록은 useAlertFeed가 `GET /v1/subscriptions`로 읽는다. 두 탭의 배지 모두 실제 목록 수만 쓴다.
 // - 실서버 모드에는 목업 카드 fallback·목업 배지를 쓰지 않는다(IR-06). 첫 그리기·로딩·빈·오류를 실제 값으로 그린다.
 // - 찜 해제·다시 찜은 온라인이면 바로 저장하고, 오프라인이면 `peaket.wishQueue`에 마지막 동작만 남긴다.
 // - online·화면 복귀에 대기열을 다시 보낸다. 204만 지우고, 401은 멈추며 4xx·5xx·끊김은 지우지 않고 남긴다(FE-T37·IR-07).
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   flushWishQueue,
   queueWish,
@@ -17,8 +18,10 @@ import { isUnauthorizedError } from '@/shared/api/refresh';
 import { ORIGINS } from '@/shared/config/origins';
 import { serverLikeCards, type LiveCard } from '../model/lists';
 import { liveLikesBadge, type LikesScreen } from '../model/live';
+import { AlertsLive } from './AlertsLive';
 import { LikesTabs } from './LikesClient';
 import { LikeCardList, LikesEmpty } from './LikeCardList';
+import { useAlertFeed } from './use-alert-feed';
 
 async function loadApi() {
   const [identity, api] = await Promise.all([import('@peaket/api-client/endpoints/identity'), import('@/shared/api')]);
@@ -26,19 +29,11 @@ async function loadApi() {
   return { ...identity, withFanRefresh: api.withFanRefresh };
 }
 
-export function LikesLive({
-  initialTab,
-  initialOffline,
-  alertsPanel,
-  alertsBadge,
-}: {
-  initialTab: 'likes' | 'alerts';
-  initialOffline?: boolean;
-  alertsPanel: ReactNode;
-  alertsBadge?: number;
-}) {
+export function LikesLive({ initialTab, initialOffline }: { initialTab: 'likes' | 'alerts'; initialOffline?: boolean }) {
   // 실서버 모드의 첫 그리기는 빈 목록이다. 목업 카드 fallback을 쓰지 않는다(IR-06)
   const [cards, setCards] = useState<LiveCard[]>([]);
+  // 알림 신청 탭도 실제 목록만 쓴다. 배지는 탭을 열기 전에도 보이도록 여기서 함께 읽는다
+  const alerts = useAlertFeed();
   const [screen, setScreen] = useState<LikesScreen>(ORIGINS.api ? 'loading' : 'ready');
   const [offline, setOffline] = useState(Boolean(initialOffline));
   const [pendingIds, setPendingIds] = useState<string[]>(() => readStoredWishQueue().map((x) => x.productionId));
@@ -170,6 +165,12 @@ export function LikesLive({
     );
 
   return (
-    <LikesTabs initial={initialTab} likesBadge={liveLikesBadge(screen, cards)} alertsBadge={alertsBadge} likesPanel={likesPanel} alertsPanel={alertsPanel} />
+    <LikesTabs
+      initial={initialTab}
+      likesBadge={liveLikesBadge(screen, cards)}
+      alertsBadge={alerts.badge}
+      likesPanel={likesPanel}
+      alertsPanel={<AlertsLive feed={alerts} />}
+    />
   );
 }
