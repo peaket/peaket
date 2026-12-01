@@ -2,10 +2,8 @@
 # core-svc와 같은 이미지의 다른 진입점이며 DB·Kafka·Redis Secret을 받지 않는다. AWS는 IRSA로 S3만 쓴다.
 name: image-worker
 
-image:
-  repository: peaket/core-svc
-  tag: demo
-  pullPolicy: Never
+# 로컬 전용 작업자다. 기본 배포는 꺼 두고, 로컬 무대가 env 값으로 이미지와 service.enabled를 켠다.
+# 출시 환경 값에는 이미지를 넣지 않는다(ADR-0386, D-T33).
 
 # IRSA: 격리 버킷 읽기·준비 위치 쓰기만 하는 역할. 출시 환경 값에는 넣지 않는다(ADR-0386).
 serviceAccountAnnotations:
@@ -16,7 +14,7 @@ probes:
   enabled: false
 
 service:
-  enabled: true
+  enabled: false
   replicas: 1
   port: 50051
   command: ["node", "dist/image-worker/main.js"]
