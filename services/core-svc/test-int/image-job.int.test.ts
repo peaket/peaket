@@ -173,9 +173,10 @@ async function pendingUpload(): Promise<{ key: string; statusCode: number }> {
   return { key, statusCode: r.statusCode };
 }
 
-/** 공개·정리 호출을 정한 횟수만큼 실패시키는 시험용 저장소 껍데기(IR-07). */
-function flakyStore(inner: typeof store, fail: { putPublic: number; deletePublic: number }) {
+/** 공개·정리 호출을 정한 횟수만큼 실패시키는 시험용 저장소 껍데기(IR-07). putPublicAt은 그 번째 공개 쓰기 한 번만 실패한다. */
+function flakyStore(inner: typeof store, fail: { putPublic: number; deletePublic: number; putPublicAt?: number }) {
   const call = (name: string, args: unknown[]) => (inner as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>)[name]!(...args);
+  let putCalls = 0;
   return {
     putQuarantine: (...a: unknown[]) => call('putQuarantine', a),
     deleteQuarantine: (...a: unknown[]) => call('deleteQuarantine', a),
@@ -183,12 +184,28 @@ function flakyStore(inner: typeof store, fail: { putPublic: number; deletePublic
     stagingSize: (...a: unknown[]) => call('stagingSize', a),
     deleteStaging: (...a: unknown[]) => call('deleteStaging', a),
     async putPublic(...a: unknown[]) {
+      putCalls += 1;
       if (fail.putPublic > 0 && fail.putPublic--) throw new Error('공개 쓰기 실패');
+      if (fail.putPublicAt !== undefined && putCalls === fail.putPublicAt) throw new Error('공개 쓰기 실패');
       return call('putPublic', a);
     },
     async deletePublic(...a: unknown[]) {
       if (fail.deletePublic > 0 && fail.deletePublic--) throw new Error('공개 지우기 실패');
       return call('deletePublic', a);
+    },
+  };
+}
+
+/** 작업 저장소의 save만 정한 횟수 실패시키는 껍데기(#save 실패 경로). */
+function flakySaveStore(inner: typeof jobStore, fail: { save: number }) {
+  const call = (name: string, args: unknown[]) => (inner as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>)[name]!(...args);
+  return {
+    find: (...a: unknown[]) => call('find', a),
+    leaseDue: (...a: unknown[]) => call('leaseDue', a),
+    enqueue: (...a: unknown[]) => call('enqueue', a),
+    async save(...a: unknown[]) {
+      if (fail.save > 0 && fail.save--) throw new Error('작업 저장 실패');
+      return call('save', a);
     },
   };
 }
@@ -401,7 +418,10 @@ describe('F-10-2 이미지 작업 원장 실제 DB 배선', () => {
       { why: '다른 이미지 준비 키', answer: () => ({ status: 'IMAGE_STATUS_ACCEPTED', width: 1200, height: 1600, derivative_keys: namesFor(1200).map((n) => `staging/production/${victim}/${n}`), skipStaging: true }) },
       { why: '임의 바이트', answer: (id, size) => ({ status: 'IMAGE_STATUS_ACCEPTED', width: size.width, height: size.height, derivative_keys: namesFor(size.width).map((n) => `staging/production/${id}/${n}`), bytes: () => Buffer.from('not-an-image') }) },
       { why: '5MiB 초과', answer: (id, size) => ({ status: 'IMAGE_STATUS_ACCEPTED', width: size.width, height: size.height, derivative_keys: namesFor(size.width).map((n) => `staging/production/${id}/${n}`), bytes: () => Buffer.alloc(5 * 1024 * 1024 + 1, 0x52) }) },
-      { why: '화소·세로형 미달', answer: () => ({ status: 'IMAGE_STATUS_ACCEPTED', width: 500, height: 400 }) },
+      // 키 집합은 올바르게 주어 규격 검사(포스터·상세 모두 아님)를 직접 지나가게 한다
+      { why: '세로형·규격 미달', answer: (id) => ({ status: 'IMAGE_STATUS_ACCEPTED', width: 500, height: 400, derivative_keys: namesFor(500).map((n) => `staging/production/${id}/${n}`) }) },
+      // 화소 상한(40,000,000)을 넘고 긴 변은 20,000 이하라 화소 검사만 걸린다
+      { why: '화소 상한 초과', answer: (id) => ({ status: 'IMAGE_STATUS_ACCEPTED', width: 20000, height: 2001, derivative_keys: namesFor(20000).map((n) => `staging/production/${id}/${n}`) }) },
     ];
     for (const s of scenarios) {
       await admin.db.execute(sql`delete from image_job`);
@@ -439,7 +459,8 @@ describe('F-10-2 이미지 작업 원장 실제 DB 배선', () => {
     const pending = await pendingUpload();
     expect(pending.statusCode).toBe(503);
     imaging.answer = undefined;
-    const fail = { putPublic: 1, deletePublic: 0 };
+    // 두 번째 공개 쓰기에서 실패해 첫 번째로 쓴 키를 되돌리는지 본다(부분 게시 되돌림, IR-07)
+    const fail = { putPublic: 0, deletePublic: 0, putPublicAt: 2 };
     const flakyWorker = jobWorkerFactory!({ store: jobStore, processing, objects: flakyStore(store, fail), clock });
     expect((await flakyWorker.runOnce(new Date(clock.now()))).claimed).toBe(1);
     expect(await jobStore.find(pending.key)).toMatchObject({ status: 'RETRYING', rejectReason: 'UNAVAILABLE' });
@@ -462,6 +483,30 @@ describe('F-10-2 이미지 작업 원장 실제 DB 배선', () => {
     expect((await flakyWorker.runOnce(new Date(clock.now()))).claimed).toBe(1);
     expect(await jobStore.find(cleanupKey)).toMatchObject({ status: 'DONE', resultStatus: 'DELETED' });
     expect(existsSync(join(dir, 'public', 'production', oldId, '320.webp'))).toBe(false);
+  });
+
+  test('F-10-2 결과 저장이 실패하면 원본을 남겨 다음 시도가 다시 처리하고 공개 키는 다시 쓰지 않는다 [ASVS v5.0.0-16.5.3]', async () => {
+    ready();
+    expect(jobWorkerFactory, 'ImageJobWorker를 다시 만들 수 없다').toBeTypeOf('function');
+    const pending = await pendingUpload();
+    expect(pending.statusCode).toBe(503);
+    imaging.answer = undefined;
+    const fail = { save: 1 };
+    const saveWorker = jobWorkerFactory!({ store: flakySaveStore(jobStore, fail), processing, objects: store, clock });
+    expect((await saveWorker.runOnce(new Date(clock.now()))).claimed).toBe(1);
+    // DONE을 적기 전에 실패했으므로 작업은 재시도로 남고, 원본은 지워지지 않았다(다음 시도가 다시 처리한다)
+    expect(await jobStore.find(pending.key)).toMatchObject({ status: 'RETRYING', rejectReason: 'UNAVAILABLE' });
+    expect(existsSync(join(dir, pending.key))).toBe(true);
+    // 게시는 이미 끝났다: 다음 시도는 publicExists로 건너뛰고 같은 키를 다시 쓰지 않는다
+    expect(publicFiles(idOf(pending.key))).toEqual([...namesFor(1200)].sort());
+    clock.advance(5_000);
+    expect((await worker.runOnce(new Date(clock.now()))).claimed).toBe(1);
+    expect(await jobStore.find(pending.key)).toMatchObject({ status: 'DONE', resultStatus: 'ACCEPTED' });
+    expect(publicFiles(idOf(pending.key))).toEqual([...namesFor(1200)].sort());
+    await eventually(() => {
+      expect(existsSync(join(dir, pending.key))).toBe(false);
+      expect(stagingDirs()).not.toContain(idOf(pending.key));
+    });
   });
 
   test('F-10-2 image_job 표는 실제 DB에서 칸·기본값·core_app 권한을 갖는다 [ASVS v5.0.0-16.5.3]', async () => {

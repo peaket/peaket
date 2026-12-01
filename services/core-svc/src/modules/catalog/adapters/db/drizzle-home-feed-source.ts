@@ -29,10 +29,11 @@ export class DrizzleHomeFeedSource implements HomeFeedSource {
             order by next_open_at asc, production_id asc
           `),
         );
+        // 공개 카드에서 ALL_HELD는 ON_SALE로 접는다(search-rows·drizzle-search-index와 같은 뜻, F-07-12 RV-02).
         const onSaleRows = rowsOf<DocumentRow>(
           await tx.execute(sql`
             select * from search_document
-            where sale_status = 'ON_SALE'
+            where sale_status in ('ON_SALE', 'ALL_HELD')
             order by sale_ends_at asc nulls last, production_id asc
           `),
         );

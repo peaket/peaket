@@ -7,14 +7,44 @@ import { HomeFeed } from '../application/home-feed.js';
 
 export const HOME_CACHE = 'public, max-age=30, stale-while-revalidate=30, stale-if-error=86400';
 
-// 홈 피드는 카드·테마가 겹친 커다란 계약 스키마라 라우트 응답 스키마를 그대로 쓰면 서비스 시작이 느려진다.
-// 대신 공개 칸의 모양만 고정하고 카드 안쪽은 그대로 통과시킨다(응답 본문은 계약 시험이 GetHomeResponse로 검사한다).
+// 계약(openapi HomeFeed·ProductionCard)의 칸 이름을 그대로 적는다. 계약 Zod를 통째로 넘기면 시작 때 JSON Schema를 만드느라
+// 서비스 부팅이 5초를 넘는다(실측 5.1초 → 1.5초). 그래서 같은 칸을 손으로 적되 모르는 칸은 직렬화에서 지워 계약 밖 값이
+// CDN에 캐시되지 않게 한다. 칸을 더하거나 빼면 docs/api/openapi.yaml과 함께 고친다.
+const GENRES = ['콘서트', '뮤지컬', '연극', '클래식', '페스티벌', '팬미팅', '기타'] as const;
+const CARD_BADGES = ['PREQUEUE_SHUFFLE', 'HYBRID', 'FIFO', 'PRESALE', 'AUTO_SEAT'] as const;
+const ProductionCardResponse = z.object({
+  productionId: z.string().optional(),
+  eventId: z.string().optional(),
+  title: z.string().optional(),
+  genre: z.enum(GENRES).optional(),
+  posterUrl: z.string().optional(),
+  posterAlt: z.string().optional(),
+  placeName: z.string().optional(),
+  periodStart: z.string().optional(),
+  periodEnd: z.string().optional(),
+  nextOpenAt: z.string().nullish(),
+  nextOpenEventId: z.string().nullish(),
+  saleStatus: z.enum(['UPCOMING', 'ON_SALE', 'SOLD_OUT', 'ENDED']).optional(),
+  saleEndsAt: z.string().optional(),
+  minPrice: z.number().int().optional(),
+  badges: z.array(z.enum(CARD_BADGES)).optional(),
+});
+const HomeBannerResponse = z.object({
+  bannerId: z.string().optional(),
+  productionId: z.string().optional(),
+  eventId: z.string().optional(),
+  title: z.string().optional(),
+  subtitle: z.string().optional(),
+  imageUrl: z.string().optional(),
+  alt: z.string().optional(),
+  displayUntil: z.string().optional(),
+});
 const HomeFeedResponse = z.object({
-  banners: z.array(z.object({}).passthrough()).optional(),
-  upcoming: z.array(z.object({}).passthrough()).optional(),
-  onSale: z.array(z.object({}).passthrough()).optional(),
-  themes: z.array(z.object({}).passthrough()).optional(),
-  places: z.array(z.object({}).passthrough()).optional(),
+  banners: z.array(HomeBannerResponse).optional(),
+  upcoming: z.array(ProductionCardResponse).optional(),
+  onSale: z.array(ProductionCardResponse).optional(),
+  themes: z.array(z.object({ themeId: z.string().optional(), name: z.string().optional(), productions: z.array(ProductionCardResponse).optional() })).optional(),
+  places: z.array(z.object({ placeId: z.string().optional(), name: z.string().optional(), initial: z.string().optional() })).optional(),
   rankingsPath: z.string().optional(),
   generatedAt: z.string().optional(),
 });

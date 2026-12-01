@@ -1635,6 +1635,7 @@ describe('R-T41·SR-T8 ③ core 회차 상태 반영 [PostgreSQL·실제 HTTP]',
     const [e1, e2] = p.eventIds as [string, string];
     const v1 = (await eventRow(e1)).version;
     const paths0 = cdn.pathCalls.length;
+    const tags0 = cdn.calls.length;
     const r1 = await apply(e1, { requestId: randomUUID(), kind: 'CANCEL' });
     expect(r1.statusCode).toBe(204);
     expect(r1.headers['cache-control']).toBe('no-store');
@@ -1642,15 +1643,19 @@ describe('R-T41·SR-T8 ③ core 회차 상태 반영 [PostgreSQL·실제 HTTP]',
     expect((await eventRow(e2)).status).toBe('SCHEDULED');
     expect(await docIds()).toContain(p.productionId);
     expect(cdn.pathCalls.length).toBe(paths0);
+    // 회차 하나만 취소해도 홈 피드의 회차 수·공연장 수가 바뀌므로 home 태그를 비운다
+    expect(cdn.calls.slice(tags0).flat()).toContain('home');
     expect(removedLines(p.productionId)).toEqual([]);
 
     const sv = await version();
+    const tags1 = cdn.calls.length;
     const r2 = await apply(e2, { requestId: randomUUID(), kind: 'CANCEL' });
     expect(r2.statusCode).toBe(204);
     expect((await eventRow(e2)).status).toBe('CANCELLED');
     expect(await docIds()).not.toContain(p.productionId);
     expect(await version()).toBe(sv + 1);
     expect(cdn.pathCalls.slice(paths0)).toEqual([['/v1/search*']]);
+    expect(cdn.calls.slice(tags1).flat()).toContain('home');
     const removed = removedLines(p.productionId);
     expect(removed).toHaveLength(1);
     expect(removed[0]).toMatchObject({ reason: 'EVENT_CANCELLED', searchVersion: sv + 1 });
@@ -1667,12 +1672,15 @@ describe('R-T41·SR-T8 ③ core 회차 상태 반영 [PostgreSQL·실제 HTTP]',
     const row = await eventRow(e);
     const sv = await version();
     const paths = cdn.pathCalls.length;
+    const tags = cdn.calls.length;
     const removed = removedLines(p.productionId).length;
     expect(removed).toBe(1);
     expect((await apply(e, { requestId, kind: 'CANCEL' })).statusCode).toBe(204);
     expect(await eventRow(e)).toEqual(row);
     expect(await version()).toBe(sv);
     expect(cdn.pathCalls.length).toBe(paths);
+    // 멱등(UNCHANGED)이면 홈 태그도 다시 부르지 않는다
+    expect(cdn.calls.length).toBe(tags);
     expect(removedLines(p.productionId)).toHaveLength(removed);
     // 요청 ID는 로그(event-cancellation-status-applied)에만, 바뀜 여부와 함께 남는다
     const applied = lines.filter((l) => l.event === 'event-cancellation-status-applied' && l.eventId === e);

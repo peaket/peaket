@@ -8,6 +8,7 @@ import { CLOCK, type Clock, type DbTransaction, PLATFORM_LOGGER, type PlatformLo
 import { EVENT_STATUS_STORE, type EventCancellationKind, EventNotFound, type EventStatusStore, decideEventStatus } from '../domain/event-cancellation-status.js';
 import { CDN_INVALIDATION, type CdnInvalidation } from '../domain/media-ports.js';
 import { SEARCH_READ_MODEL_SYNC, type SearchReadModelSync } from '../domain/search.js';
+import { HomeCacheInvalidator } from './home-cache.js';
 import { withSearchSync } from './search-maintenance.js';
 
 /** search_removed 줄의 이유(transfer-refund §5) */
@@ -28,6 +29,8 @@ export class ApplyEventCancellationStatus {
     @Inject(CDN_INVALIDATION) private readonly cdn: CdnInvalidation,
     @Inject(CLOCK) private readonly clock: Clock,
     @Optional() @Inject(PLATFORM_LOGGER) private readonly logger?: Pick<PlatformLogger, 'info' | 'warn'>,
+    /** 홈 피드 CDN·Next 캐시 무효화(HOT-305). 없으면(직접 조립한 시험) 건너뛴다 */
+    @Optional() @Inject(HomeCacheInvalidator) private readonly homeCache?: Pick<HomeCacheInvalidator, 'invalidate'>,
   ) {}
 
   /**
@@ -49,6 +52,8 @@ export class ApplyEventCancellationStatus {
       },
     );
     safeInfo(logger, { event: 'event-cancellation-status-applied', eventId: i.eventId, requestId: i.requestId, kind: i.kind, changed: outcome === 'APPLIED' });
+    // 홈 피드의 회차 수·판매 종료 시각·공연장 수가 바뀌었다. 취소·연기 모두 home 태그와 웹 ISR을 함께 비운다(정본 search §2.4 78줄).
+    if (outcome === 'APPLIED') await this.homeCache?.invalidate(i.kind === 'CANCEL' ? 'EVENT_CANCELLED' : 'EVENT_RESCHEDULED');
     return outcome;
   }
 }

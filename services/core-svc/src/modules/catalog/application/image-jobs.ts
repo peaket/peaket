@@ -7,7 +7,7 @@ import { bannerSpecViolation, DERIVATIVE_MAX_BYTES, derivativeFormatOk, derivati
 import { IMAGE_JOB_MAX_ATTEMPTS, type ImageJobKind, type ImageJobRecord, type ImageJobStore, nextImageJobState } from '../domain/image-job.js';
 
 export interface ImageJobWorkerDeps {
-  readonly store: Pick<ImageJobStore, 'find' | 'leaseDue' | 'save'>;
+  readonly store: Pick<ImageJobStore, 'find' | 'leaseDue' | 'save'> & Partial<Pick<ImageJobStore, 'enqueue'>>;
   readonly processing: ImageProcessing;
   readonly objects: ImageObjectStore;
   readonly clock: Clock;
@@ -85,25 +85,25 @@ export class ImageJobWorker {
         if (job.kind === 'HOME_BANNER') {
           const bad = bannerSpecViolation(outcome.width, outcome.height);
           if (bad) {
-            await this.#discard(job);
+            // 결과를 먼저 적고 원본을 지운다. #save가 실패하면 원본이 남아 다음 시도가 다시 판정한다(#save 실패 경로).
             await this.#save(job, now, { status: 'DONE', attempts: job.attempts + 1, resultStatus: 'REJECTED' }, { rejectReason: bad, derivativeKeys: [] });
+            await this.#discardAfterSave(job, now);
             out.done++;
             return;
           }
         }
         // 첫 시도는 요청 경로가 게시한다. 재시도로 늦게 성공하면 여기서 검증·게시하고 원본·준비 위치를 지운다.
-        if (job.attempts > 0) {
-          await this.#publish(job, outcome);
-          await this.#discard(job);
-        }
+        if (job.attempts > 0) await this.#publish(job, outcome);
+        // 결과를 먼저 적는다. 저장이 실패하면 원본을 남겨 두어 다음 시도가 다시 처리할 수 있게 한다(#save 실패 경로).
         await this.#save(job, now, { status: 'DONE', attempts: job.attempts + 1, resultStatus: 'ACCEPTED' }, { width: outcome.width, height: outcome.height, derivativeKeys: outcome.derivativeKeys, rejectReason: null });
+        if (job.attempts > 0) await this.#discardAfterSave(job, now);
         out.done++;
         return;
       }
       if (outcome.status === 'REJECTED') {
-        // 늦게 악성·형식 불일치로 끝난 원본도 남기지 않는다(IR-02).
-        await this.#discard(job);
+        // 늦게 악성·형식 불일치로 끝난 원본도 남기지 않는다(IR-02). 결과를 먼저 적고 지운다(#save 실패 경로).
         await this.#save(job, now, { status: 'DONE', attempts: job.attempts + 1, resultStatus: 'REJECTED' }, { rejectReason: outcome.reason, derivativeKeys: [] });
+        await this.#discardAfterSave(job, now);
         out.done++;
         return;
       }
@@ -194,6 +194,25 @@ export class ImageJobWorker {
     const id = idOf(job.sourceKey);
     for (const name of derivativeNames(LONG_SIDE_MAX, derivativeKind(job.kind))) await this.d.objects.deleteStaging(`staging/${prefix}/${id}/${name}`);
     await this.d.objects.deleteQuarantine(`quarantine/${prefix}/${id}`);
+  }
+
+  /**
+   * 결과를 적은 뒤의 원본·준비 위치 정리. 여기서 실패해도 작업은 이미 DONE이므로 되돌리지 않고,
+   * CLEANUP 작업을 적어 다음 바퀴가 지우게 한다. CLEANUP을 적을 수 없으면 로그만 남긴다(원본은 비공개 격리 위치에 남는다).
+   */
+  async #discardAfterSave(job: ImageJobRecord, now: Date): Promise<void> {
+    try {
+      await this.#discard(job);
+    } catch (e) {
+      const err = e instanceof Error ? e.name : 'unknown';
+      this.d.log?.({ event: 'image_job_discard_failed', id: job.id, kind: job.kind, err });
+      try {
+        const prefix = prefixOfJob(job.kind);
+        await this.d.store.enqueue?.({ sourceKey: `cleanup/${prefix}/${idOf(job.sourceKey)}`, kind: 'CLEANUP' }, now);
+      } catch (enqueueError) {
+        this.d.log?.({ event: 'image_job_cleanup_enqueue_failed', id: job.id, err: enqueueError instanceof Error ? enqueueError.name : 'unknown' });
+      }
+    }
   }
 
   async #cleanup(job: ImageJobRecord, now: Date): Promise<void> {

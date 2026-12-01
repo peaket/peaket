@@ -171,7 +171,9 @@ describe('LCH-090 판매 중지·재개 core 트랜잭션 [PostgreSQL·실제 HT
     expect(await docIds()).not.toContain(p.productionId);
     expect(cdn.pathCalls.slice(pathCalls)).toEqual([['/v1/search*']]);
     expect(cdn.calls.length).toBeGreaterThan(tagCalls);
-    expect(cdn.calls.at(-1)).toEqual([`event:${p.openEventId}`, `event:${p.futureEventId}`, `production:${p.productionId}`]);
+    // 공연·회차 태그를 먼저 비우고, 홈 피드 태그는 따로 한 번 더 비운다(정본 search §2.4 78줄)
+    expect(cdn.calls.slice(tagCalls).flat()).toEqual(expect.arrayContaining([`event:${p.openEventId}`, `event:${p.futureEventId}`, `production:${p.productionId}`, 'home']));
+    expect(cdn.calls.at(-1)).toEqual(['home']);
     expect(removedLines(p.productionId)).toEqual([expect.objectContaining({ reason: 'SALE_SUSPENDED', productionId: p.productionId })]);
 
     // 공개 요약은 판매 중지 안내(410)이고 검색 API에서도 사라진다
@@ -187,11 +189,14 @@ describe('LCH-090 판매 중지·재개 core 트랜잭션 [PostgreSQL·실제 HT
     expect((await apply(p.openEventId, { kind: 'SUSPENDED', approvalId: 'AP-STOP-2', reasonCode: 'LEGAL_REQUEST', reason: '법원 요청' })).statusCode).toBe(200);
     const version = Number((await rows('select version from search_version where id = 1'))[0]!.version);
     const paths = cdn.pathCalls.length;
+    const tags = cdn.calls.length;
     const r = await apply(p.openEventId, { kind: 'SUSPENDED', approvalId: 'AP-STOP-2', reasonCode: 'LEGAL_REQUEST', reason: '법원 요청' });
     expect(r.statusCode).toBe(200);
     expect(JSON.parse(r.payload)).toEqual({ status: 'UNCHANGED', productionId: p.productionId, eventIds: [p.openEventId, p.futureEventId], resumeEventIds: [] });
     expect(Number((await rows('select version from search_version where id = 1'))[0]!.version)).toBe(version);
     expect(cdn.pathCalls.length).toBe(paths);
+    // 바뀐 것이 없으면 홈 태그도 부르지 않는다
+    expect(cdn.calls.length).toBe(tags);
   });
 
   test('R-T23 ④ 재개는 판매 중이던 회차만 다시 열고, 중지 동안 오픈 시각이 지난 회차는 열지 않는다', async () => {
@@ -199,9 +204,13 @@ describe('LCH-090 판매 중지·재개 core 트랜잭션 [PostgreSQL·실제 HT
     expect((await apply(p.openEventId, { kind: 'SUSPENDED', approvalId: 'AP-STOP-3', reasonCode: 'FRAUD_SUSPECTED', reason: '사기 의심' })).statusCode).toBe(200);
     // 중지 동안 두 번째 회차의 오픈 시각이 지난다
     now = NOW + 48 * H;
+    const tags = cdn.calls.length;
     const r = await apply(p.openEventId, { kind: 'RESUMED', approvalId: 'AP-RESUME-3' });
     expect(r.statusCode).toBe(200);
     expect(JSON.parse(r.payload)).toEqual({ status: 'APPLIED', productionId: p.productionId, eventIds: [p.openEventId, p.futureEventId], resumeEventIds: [p.openEventId] });
+    // 재개도 홈 피드에 다시 보이므로 home 태그를 따로 비운다
+    expect(cdn.calls.slice(tags).flat()).toContain('home');
+    expect(cdn.calls.at(-1)).toEqual(['home']);
     expect(await productionRow(p.productionId)).toMatchObject({
       sale_review: 'APPROVED',
       suspended_at: null,

@@ -4,7 +4,9 @@ export const NEXT_CACHE_INVALIDATOR = Symbol('NEXT_CACHE_INVALIDATOR');
 export type HomeCacheInvalidationReason =
   | 'SALE_APPROVED'
   | 'SALE_SUSPENDED'
+  | 'SALE_RESUMED'
   | 'EVENT_CANCELLED'
+  | 'EVENT_RESCHEDULED'
   | 'HOME_LAYOUT_SAVED'
   | 'SOLD_OUT'
   /** 공연 등록 정보(제목·장르·출연진·다른 이름·공연장)가 바뀌었다(SCR-021 1단계, updatePartnerProduction) */
