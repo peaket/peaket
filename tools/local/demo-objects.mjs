@@ -18,7 +18,22 @@ export const DEMO_SECRETS_DIR = '.cache/peaket-tools/demo-secrets';
 export const DEMO_NAMESPACES = Object.freeze(['queue', 'purchase', 'ticket', 'trust', 'core', 'web']);
 /** 이 PC 포트의 시작 값과 워크로드별 포트(deploy/gateways 리스너 이름 차례와 같다) */
 export const DEMO_GATEWAY_BASE_PORT = 18441;
-export const DEMO_GATEWAY_PORTS = Object.freeze({ www: 18441, api: 18441, queue: 18442, 'queue-files': 18442, partner: 18443, 'partner-api': 18443, 'ops-api': 18444, console: 18444, 'scanner-api': 18445, scanner: 18445 });
+/** 다른 kind 클러스터가 기본 포트를 쓰고 있으면 PEAKET_DEMO_GATEWAY_BASE_PORT(또는 PEAKET_GATEWAY_BASE_PORT)로 옮긴다 */
+export const demoGatewayBasePort = (env = process.env) => Number(env.PEAKET_DEMO_GATEWAY_BASE_PORT || env.PEAKET_GATEWAY_BASE_PORT || DEMO_GATEWAY_BASE_PORT);
+export const demoGatewayPorts = (base = demoGatewayBasePort()) =>
+  Object.freeze({
+    www: base,
+    api: base,
+    queue: base + 1,
+    'queue-files': base + 1,
+    partner: base + 2,
+    'partner-api': base + 2,
+    'ops-api': base + 3,
+    console: base + 3,
+    'scanner-api': base + 4,
+    scanner: base + 4,
+  });
+export const DEMO_GATEWAY_PORTS = demoGatewayPorts(DEMO_GATEWAY_BASE_PORT);
 /** 업무 gRPC(identity)와 모의 기관의 kind 노드 포트·이 PC 포트 */
 export const DEMO_PORTS = Object.freeze({ grpc: 19051, grpcNodePort: 30051, idv: 18920, idvNodePort: 30189 });
 /** 정본 호스트 이름(deploy/gateways의 리스너 그대로) */
@@ -35,11 +50,12 @@ export const DEMO_HOSTS = Object.freeze({
   scanner: 'scanner.peaket.example',
 });
 /** 포트를 붙인 출처(브라우저 Origin·CORS·PEAKET_WEB_ORIGIN이 같아야 한다) */
-export function demoOrigins(ports = DEMO_GATEWAY_PORTS) {
+export function demoOrigins(ports = demoGatewayPorts()) {
   return Object.fromEntries(Object.entries(DEMO_HOSTS).map(([k, host]) => [k, `https://${host}:${ports[k]}`]));
 }
 /** 호스트 키별 origin. 포트 없는 정본 이름을 포트 붙은 값으로 바꿀 때 쓴다 */
-const BASE_ORIGINS = Object.fromEntries(Object.entries(DEMO_HOSTS).map(([k, host]) => [`https://${host}`, `https://${host}:${DEMO_GATEWAY_PORTS[k]}`]));
+const baseOrigins = (ports = demoGatewayPorts()) =>
+  Object.fromEntries(Object.entries(DEMO_HOSTS).map(([k, host]) => [`https://${host}`, `https://${host}:${ports[k]}`]));
 
 /** 데모 이미지 이름(기존 셋은 재사용, 새 열은 demo-images.mjs가 만든다) */
 export const DEMO_IMAGES = Object.freeze({
@@ -502,10 +518,14 @@ const BUNDLE_SERVICES = new Set(['queue-svc', 'purchase-svc', 'payment-svc', 'ad
 
 /** 객체 트리의 문자열을 포트 붙은 출처로 바꾼다(출처·corsOrigin·allowOrigins가 모두 같은 값을 쓴다) */
 function rewriteOrigins(value) {
-  if (typeof value === 'string') return BASE_ORIGINS[value] ?? value;
-  if (Array.isArray(value)) return value.map(rewriteOrigins);
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, rewriteOrigins(v)]));
-  return value;
+  const base = baseOrigins();
+  const walk = (v) => {
+    if (typeof v === 'string') return base[v] ?? v;
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+    return v;
+  };
+  return walk(value);
 }
 
 /**

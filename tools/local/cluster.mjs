@@ -38,7 +38,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { DEFAULT_ROOT, ensureTool, httpsDownload } from './tools.mjs';
 import { admissionJwks, admissionJwksConfigMap, admissionKeySet, ADMISSION_JWKS_CONFIGMAP, assertRatelimitBackend, echoObjects, GATEWAY_BASE_PORT, GATEWAY_CONTROLLER_IMAGE, GATEWAY_ECHO, GATEWAY_ECHO_IMAGE, GATEWAY_NAMES, GATEWAY_NAMESPACE, GATEWAY_NODE_PORTS, GATEWAY_PROXY_IMAGE, GATEWAY_RATELIMIT, gatewayCertArgs, gatewayContract, gatewayHostPorts, gatewayInstall, gatewayNodePortService, gatewayPortMappings, gatewaysAdmissionMode, gatewaySecrets, hostsOf, listenerCertificates, localGatewayObjects, RATELIMIT_REDIS, RATELIMIT_REDIS_IMAGE, ratelimitRedisObjects, ratelimitRedisSecret, ratelimitRedisTlsNames, readGatewayObjects } from './gateway-objects.mjs';
 import { MESH_NETPOL_POLICIES, MESH_NETPOL_SOURCE, meshNetpolContract, meshNetpolLayout, meshNetpolStandIns } from './mesh-netpol-objects.mjs';
-import { DEMO_CLUSTER, DEMO_DATABASES, DEMO_GATEWAY_BASE_PORT, DEMO_IMAGES as DEMO_WORKLOAD_IMAGES, DEMO_NAMESPACES, DEMO_PORTS, DEMO_WORKLOADS, demoAppObjects, demoCoreRolesSql, demoDatabaseInitSql, demoDatabaseUrls, demoExpectedWorkloads, demoGatewayObjects, demoGrpcNodePortService, demoNamespaces, demoOpsRolesSql, demoOrigins, demoPostgresObjects, demoSecrets, demoTopics, demoValkeyObjects } from './demo-objects.mjs';
+import { DEMO_CLUSTER, DEMO_DATABASES, DEMO_IMAGES as DEMO_WORKLOAD_IMAGES, DEMO_NAMESPACES, DEMO_PORTS, DEMO_WORKLOADS, demoAppObjects, demoCoreRolesSql, demoDatabaseInitSql, demoDatabaseUrls, demoExpectedWorkloads, demoGatewayBasePort, demoGatewayObjects, demoGrpcNodePortService, demoNamespaces, demoOpsRolesSql, demoOrigins, demoPostgresObjects, demoSecrets, demoTopics, demoValkeyObjects } from './demo-objects.mjs';
 import { DEMO_IMAGES as DEMO_NEW_IMAGES, buildImage as buildDemoImage } from './demo-images.mjs';
 import { DEMO_CONTRACT_FILE, prepareDemoSecrets } from './demo-auth.mjs';
 import { applySeed, checkSeed } from './demo-seed.mjs';
@@ -1363,7 +1363,8 @@ export function demoHostPorts() {
   check(DEMO_PORTS.grpcNodePort, DEMO_PORTS.grpc, 'identity gRPC');
   check(DEMO_PORTS.idvNodePort, DEMO_PORTS.idv, '모의 기관');
   const gateways = gatewayHostPorts(bindings, { again });
-  const expected = { 'gw-fan': DEMO_GATEWAY_BASE_PORT, 'gw-queue': DEMO_GATEWAY_BASE_PORT + 1, 'gw-partner': DEMO_GATEWAY_BASE_PORT + 2, 'gw-ops': DEMO_GATEWAY_BASE_PORT + 3, 'gw-scanner': DEMO_GATEWAY_BASE_PORT + 4 };
+  const base = demoGatewayBasePort();
+  const expected = { 'gw-fan': base, 'gw-queue': base + 1, 'gw-partner': base + 2, 'gw-ops': base + 3, 'gw-scanner': base + 4 };
   for (const [gw, port] of Object.entries(expected)) {
     if (gateways[gw] !== port) throw new Error(`게이트웨이 ${gw}의 이 PC 포트가 ${port}가 아니다: ${gateways[gw]}. 이 클러스터는 데모 포트 차례(www 18441·queue 18442…)로 만들지 않았다. ${again}`);
   }

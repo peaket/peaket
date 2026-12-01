@@ -21,7 +21,9 @@ import {
   demoAppObjects,
   demoDatabaseUrls,
   demoExpectedWorkloads,
+  demoGatewayBasePort,
   demoGatewayObjects,
+  demoGatewayPorts,
   demoHosts,
   demoNamespaces,
   demoOrigins,
@@ -151,6 +153,25 @@ test('DS-04 호스트·포트 지도가 18441~18445와 identity gRPC·모의 기
   for (const key of HOST_KEYS) assert.doesNotMatch(DEMO_HOSTS[key], /:\d+$/, `${key} 호스트에 포트가 붙었다`);
   // 이 PC 포트다(게이트웨이 호스트 포트 18441~18445, gRPC 19051, 모의 기관 18920)
   assert.deepEqual(listenerCertificates(objects()).map((c) => c.listener).sort(), [...HOST_KEYS].sort(), '게이트웨이 리스너 목록');
+});
+
+test('DS-04 다른 kind 클러스터가 18441~18445를 쓰면 데모 시작 포트를 옮길 수 있다', () => {
+  assert.equal(demoGatewayBasePort({ PEAKET_DEMO_GATEWAY_BASE_PORT: '19441' }), 19441);
+  assert.equal(demoGatewayBasePort({ PEAKET_GATEWAY_BASE_PORT: '19441' }), 19441);
+  const ports = demoGatewayPorts(19441);
+  assert.deepEqual(ports, {
+    www: 19441,
+    api: 19441,
+    queue: 19442,
+    'queue-files': 19442,
+    partner: 19443,
+    'partner-api': 19443,
+    'ops-api': 19444,
+    console: 19444,
+    'scanner-api': 19445,
+    scanner: 19445,
+  });
+  assert.equal(demoOrigins(ports).www, 'https://www.peaket.example:19441');
 });
 
 test('DS-04 CORS 허용 출처와 CSRF 추가 출처가 모두 포트 붙은 값이다', () => {

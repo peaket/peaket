@@ -150,8 +150,11 @@ test('DS-04 오버레이의 출처는 포트를 포함한다(PEAKET_WEB_ORIGIN·
   assert.equal(origins.has(new URL('https://www.peaket.example.evil:18441/staff/invitations').origin), false, '다른 호스트의 출처를 거절하지 않는다');
   // 빌드 시점에 굽는 소비자 웹·파트너의 공개 출처도 포트를 포함한다
   for (const file of ['apps/web/Dockerfile', 'apps/partner/Dockerfile']) {
-    const text = readFileSync(join(REPO, file), 'utf8');
-    for (const m of text.matchAll(/NEXT_PUBLIC_[A-Z_]+_ORIGIN=(\S+)/g)) {
+    // 주석의 운영 빌드 예시는 값이 아니라 설명이라 뺀다(실제 ENV·ARG만 본다)
+    const text = readFileSync(join(REPO, file), 'utf8').replace(/^#.*$/gm, '');
+    for (const m of text.matchAll(/(?:ARG|ENV)\s+NEXT_PUBLIC_[A-Z_]+_ORIGIN=(\S+)/g)) {
+      // ENV가 ARG를 가리키는 꼴($NEXT_PUBLIC_...)은 기본값이 아니라 참조다. ARG 기본값만 포트를 본다
+      if (m[1].startsWith('$')) continue;
       assert.match(m[1], /:18\d{3}$/, `${file}의 ${m[0]}에 포트가 없다`);
     }
   }
@@ -218,6 +221,9 @@ test('V-T7 ④ demo-images --check가 기대 build-arg(ARG 선언·데모 포트
 
 /** 키·비밀로 읽히는 이름의 끝(계획 §3 W12S-02) */
 const SECRET_NAME = /(?:_KEY|_SECRET|_TOKEN|PASSWORD)$/i;
+/** 웹 푸시 공개키는 브라우저 번들에 넣는 공개 값이다(ADR-0363). 개인키와 달리 비밀이 아니다 */
+const PUBLIC_BUILD_NAMES = new Set(['NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY']);
+const isSecretName = (name) => SECRET_NAME.test(name) && !PUBLIC_BUILD_NAMES.has(name);
 
 /**
  * Dockerfile의 ENV·ARG가 정하는 이름들. 줄 끝 `\`로 이은 줄을 한 명령으로 읽고, 이은 줄 사이의 주석 줄은 Docker처럼 뺀다.
@@ -263,7 +269,7 @@ test('W12S-02 ① 데모 이미지 열 개의 Dockerfile ENV·ARG 이름에 키�
   for (const i of DEMO_IMAGES) {
     const names = envArgNames(readFileSync(join(REPO, i.dockerfile), 'utf8'));
     assert.ok(names.length >= 1, `${i.dockerfile}에서 ENV·ARG를 하나도 읽지 못했다(읽는 법이 틀렸다)`);
-    for (const n of names) if (SECRET_NAME.test(n.name)) found.push(`${i.dockerfile} ${n.kind} ${n.name}`);
+    for (const n of names) if (isSecretName(n.name)) found.push(`${i.dockerfile} ${n.kind} ${n.name}`);
   }
   // 이은 줄을 실제로 읽었는지: web의 ENV 덩이 가운데 줄과 queue-room의 ARG를 읽는다
   const web = envArgNames(readFileSync(join(REPO, 'apps/web/Dockerfile'), 'utf8')).map((n) => n.name);
@@ -288,15 +294,15 @@ function buildArgNames(images) {
 test('W12S-02 ② 데모 빌드 인자(DEMO_BUILD_ARGS·docker build --build-arg)에 키·비밀 이름이 없다', () => {
   // 읽는 법부터 본다: 비밀 이름의 빌드 인자를 붙인 이미지 표본은 잡는다
   const queueRoom = DEMO_IMAGES.find((i) => i.workload === 'queue-room');
-  const probe = buildArgNames([{ ...queueRoom, buildArgs: { ...queueRoom.buildArgs, PROBE_TOKEN: 'x' } }]).filter((n) => SECRET_NAME.test(n.name));
+  const probe = buildArgNames([{ ...queueRoom, buildArgs: { ...queueRoom.buildArgs, PROBE_TOKEN: 'x' } }]).filter((n) => isSecretName(n.name));
   assert.deepEqual(probe.map((n) => n.name), ['PROBE_TOKEN'], '표본의 비밀 이름 빌드 인자를 잡지 못했다');
 
   const found = [];
-  for (const [workload, args] of Object.entries(DEMO_BUILD_ARGS)) for (const name of Object.keys(args)) if (SECRET_NAME.test(name)) found.push(`DEMO_BUILD_ARGS.${workload}.${name}`);
+  for (const [workload, args] of Object.entries(DEMO_BUILD_ARGS)) for (const name of Object.keys(args)) if (isSecretName(name)) found.push(`DEMO_BUILD_ARGS.${workload}.${name}`);
   const passed = buildArgNames(DEMO_IMAGES);
   // queue-room의 출처 셋은 빌드 인자로 넘긴다(넘기는 길을 실제로 읽었는지)
   assert.ok(passed.length >= 3, `docker build 명령에서 --build-arg를 ${passed.length}개만 읽었다`);
-  for (const n of passed) if (SECRET_NAME.test(n.name)) found.push(`${n.workload} --build-arg ${n.name}`);
+  for (const n of passed) if (isSecretName(n.name)) found.push(`${n.workload} --build-arg ${n.name}`);
   assert.deepEqual(found, [], `키·비밀을 빌드 인자로 넘긴다(이미지 기록에 남는다): ${found.join('; ')}`);
 });
 
@@ -307,7 +313,7 @@ test('W12S-02 ③ 데모 Dockerfile의 명령(주석 뺌) 어디에도 키·비�
         .split(/\r?\n/)
         .filter((l) => !/^\s*#/.test(l))
         .join('\n')
-        .matchAll(/\b[A-Za-z0-9_]*(?:_KEY|_SECRET|_TOKEN|PASSWORD)=/gi),
+        .matchAll(/\b(?!NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY)[A-Za-z0-9_]*(?:_KEY|_SECRET|_TOKEN|PASSWORD)=/gi),
     ].map((m) => m[0]);
   // 읽는 법부터 본다: RUN 안의 환경 값은 잡고 주석 줄은 보지 않는다
   assert.deepEqual(assignments('# A_KEY=x\nRUN B_SECRET=y pnpm build'), ['B_SECRET='], '표본의 RUN 안 비밀 이름 값을 잡지 못했다');
