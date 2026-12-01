@@ -3,7 +3,7 @@ import { type DynamicModule, Module } from '@nestjs/common';
 import { type Database, databaseModule } from '@peaket/platform';
 import { CatalogModule, type HomeMemoryWiring, type MediaWiring, type MemoryCatalogRepository, type OpsApprovalClient, type PayoutRegistrationPort, type PgDefaults, type SaleConfigMetrics, type SaleConfigStore, type SaleOpen } from './modules/catalog/index.js';
 import { ReviewModule, type DatabaseReviewWiring, type MemoryReviewWiring } from './modules/review/index.js';
-import { ShopModule, unavailableHeldTickets, unavailableMerchPayments, unavailableMerchStock, type DatabaseShopWiring, type MemoryShopWiring } from './modules/shop/index.js';
+import { JwksMerchExportReauth, ShopModule, unavailableHeldTickets, unavailableMerchPayments, unavailableMerchStock, type DatabaseShopWiring, type MemoryShopWiring } from './modules/shop/index.js';
 import { NotifyModule } from './modules/notify/index.js';
 import type { NotificationTransport } from './modules/notify/index.js';
 import type { WebhookStore } from './modules/notify/domain/ports.js';
@@ -85,6 +85,11 @@ export class AppModule {
             database: o.database,
             partnerDatabase: o.partnerDatabase,
             ...(o.shop ?? {}),
+            // 배송 명단 재인증은 예매자 명단과 같은 identity 관리 키(PEAKET_IDENTITY_JWKS_URL)로 본다.
+            // 시험이 확인기를 넘겼으면 그것을 쓴다(닫힌 대역이면 배송 명단 내려받기만 403)
+            ...(o.shop?.exportReauth === undefined && o.exportJwks
+              ? { exportReauth: new JwksMerchExportReauth({ jwksUrl: o.exportJwks.url, issuer: o.exportJwks.issuer, ...(o.reauthJti ? { jti: o.reauthJti } : {}) }) }
+              : {}),
             stock: o.shop?.stock ?? unavailableMerchStock,
             payments: o.shop?.payments ?? unavailableMerchPayments,
             held: o.shop?.held ?? unavailableHeldTickets,

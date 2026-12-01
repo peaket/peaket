@@ -8,6 +8,7 @@ import { MerchSettlements } from './application/merch-settlements.js';
 import { CreateMerchOrder } from './application/create-merch-order.js';
 import { MerchCancel } from './application/merch-cancel.js';
 import { MerchOrdersRead } from './application/merch-orders-read.js';
+import { MerchPartner } from './application/merch-partner.js';
 import { MerchPayment } from './application/merch-payment.js';
 import { MerchRefundAccount } from './application/merch-refund-account.js';
 import { MerchRefundRetry } from './application/merch-refund-retry.js';
@@ -33,16 +34,28 @@ import {
   type ShopReauthGate,
   closedShopReauthGate,
 } from './domain/merch-ports.js';
+import {
+  MERCH_PARTNER_EXPORT_REAUTH,
+  MERCH_PARTNER_STORE,
+  MERCH_VOUCHER_KEY,
+  closedMerchPartnerExportReauth,
+  type MerchPartnerExportReauth,
+  type MerchPartnerStore,
+} from './domain/merch-partner-ports.js';
 import { DrizzleProductEventDirectory, DrizzleProductStore } from './adapters/db/drizzle-product-store.js';
 import { DrizzleMerchOrderStore } from './adapters/db/drizzle-merch-store.js';
+import { DrizzleMerchPartnerStore } from './adapters/db/drizzle-merch-partner.js';
 import { DrizzleProductTypeDirectory, DrizzleShopOrderStore } from './adapters/db/drizzle-merch-orders.js';
 import { FixedCommissionRate, MemoryProductEventDirectory, MemoryProductStore } from './adapters/memory-product-store.js';
 import { MemoryMerchOrderStore } from './adapters/memory-merch-store.js';
+import { MemoryMerchPartnerStore } from './adapters/memory-merch-partner.js';
 import { MemoryProductTypeDirectory, MemoryShopOrderStore } from './adapters/memory-merch-orders.js';
 import { MemoryMerchStock } from './adapters/memory-merch-stock.js';
 import { MemoryMerchPayments } from './adapters/grpc-payment.js';
 import { MemoryHeldTickets } from './adapters/grpc-held-tickets.js';
+import { MEMORY_MERCH_VOUCHER_KEY, merchVoucherToken } from './domain/merch-partner.js';
 import { PartnerProductController } from './inbound/partner-product.controller.js';
+import { PartnerMerchController } from './inbound/partner-merch.controller.js';
 import { InternalMerchSettlementController } from './inbound/internal-merch-settlement.controller.js';
 import { ShopOrderController } from './inbound/shop-order.controller.js';
 import { TicketAddonController } from './inbound/ticket-addon.controller.js';
@@ -61,6 +74,8 @@ export interface MemoryShopWiring {
   merch?: MerchOrderStore;
   /** 굿즈 주문 저장소(기본: store가 MemoryProductStore면 그것을 쓰는 MemoryShopOrderStore) */
   orders?: ShopOrderStore;
+  /** 파트너 배송·반품 저장소(기본: orders가 MemoryShopOrderStore면 그것을 읽는 메모리 어댑터) */
+  merchPartner?: MerchPartnerStore;
   stock?: MerchStock;
   payments?: MerchPayments;
   held?: HeldTicketsPort;
@@ -69,6 +84,10 @@ export interface MemoryShopWiring {
   types?: ProductTypeDirectory;
   /** 택배 주문 동의 문안 판(기본 MEMORY_MERCH_CONSENT_VERSION) */
   consentVersion?: string;
+  /** 교환권 HMAC 열쇠(기본 MEMORY_MERCH_VOUCHER_KEY) */
+  voucherKey?: string;
+  /** 배송 명단 내려받기 재인증(기본 닫힌 대역, 늘 403) */
+  exportReauth?: MerchPartnerExportReauth;
   sleep?: Sleep;
   signals?: ShopSignals;
 }
@@ -87,6 +106,10 @@ export interface DatabaseShopWiring {
   reauth?: ShopReauthGate;
   /** PEAKET_MERCH_CONSENT_VERSION. 없으면 택배 주문만 503 */
   consentVersion?: string;
+  /** 교환권 HMAC 열쇠. 없으면 PEAKET_MERCH_VOUCHER_KEY, 그것도 없으면 현장 수령 확인이 503 */
+  voucherKey?: string;
+  /** 배송 명단 내려받기 재인증. 없으면 닫힌 대역(늘 403) */
+  exportReauth?: MerchPartnerExportReauth;
   logger?: ShopLogger;
   signals?: ShopSignals;
 }
@@ -127,8 +150,27 @@ export class ShopModule {
       },
       {
         provide: MerchOrdersRead,
-        useFactory: (store: ShopOrderStore, payments: MerchPayments, clock: Clock, sleep: Sleep | undefined) => new MerchOrdersRead({ store, payments, clock, ...(sleep ? { sleep } : {}) }),
-        inject: [SHOP_ORDER_STORE, MERCH_PAYMENTS, CLOCK, SHOP_SLEEP],
+        useFactory: (store: ShopOrderStore, payments: MerchPayments, clock: Clock, sleep: Sleep | undefined, voucherKey: string | undefined) =>
+          new MerchOrdersRead({
+            store,
+            payments,
+            clock,
+            ...(sleep ? { sleep } : {}),
+            ...(voucherKey === undefined || voucherKey === '' ? {} : { voucher: { codeOf: (orderId: string) => merchVoucherToken(orderId, voucherKey) } }),
+          }),
+        inject: [SHOP_ORDER_STORE, MERCH_PAYMENTS, CLOCK, SHOP_SLEEP, MERCH_VOUCHER_KEY],
+      },
+      {
+        provide: MerchPartner,
+        useFactory: (store: MerchPartnerStore, clock: Clock, logger: ShopLogger, voucherKey: string | undefined, reauth: MerchPartnerExportReauth) =>
+          new MerchPartner({
+            store,
+            clock,
+            logger,
+            ...(voucherKey === undefined || voucherKey === '' ? {} : { voucherKey }),
+            reauth,
+          }),
+        inject: [MERCH_PARTNER_STORE, CLOCK, SHOP_LOGGER, MERCH_VOUCHER_KEY, MERCH_PARTNER_EXPORT_REAUTH],
       },
       {
         provide: MerchCancel,
@@ -157,7 +199,7 @@ export class ShopModule {
         inject: [SHOP_ORDER_STORE, HELD_TICKETS, CreateMerchOrder],
       },
     ];
-    const controllers = [PartnerProductController, InternalMerchSettlementController, ShopOrderController, TicketAddonController];
+    const controllers = [PartnerProductController, PartnerMerchController, InternalMerchSettlementController, ShopOrderController, TicketAddonController];
     if (o.storage === 'database') {
       return {
         module: ShopModule,
@@ -175,6 +217,9 @@ export class ShopModule {
           { provide: HELD_TICKETS, useValue: o.held },
           { provide: SHOP_REAUTH_GATE, useValue: o.reauth ?? closedShopReauthGate },
           { provide: MERCH_CONSENT_VERSION, useFactory: () => o.consentVersion },
+          { provide: MERCH_PARTNER_STORE, useFactory: (app: Database, clock: Clock) => new DrizzleMerchPartnerStore(app, clock), inject: [DATABASE, CLOCK] },
+          { provide: MERCH_VOUCHER_KEY, useFactory: () => o.voucherKey ?? process.env.PEAKET_MERCH_VOUCHER_KEY },
+          { provide: MERCH_PARTNER_EXPORT_REAUTH, useValue: o.exportReauth ?? closedMerchPartnerExportReauth },
           { provide: SHOP_SLEEP, useFactory: () => undefined },
         ],
       };
@@ -182,6 +227,8 @@ export class ShopModule {
     const w = o.wiring ?? {};
     const store = w.store ?? new MemoryProductStore();
     const orders = w.orders ?? new MemoryShopOrderStore(store instanceof MemoryProductStore ? store : new MemoryProductStore());
+    const partnerStore = w.merchPartner ?? (orders instanceof MemoryShopOrderStore ? new MemoryMerchPartnerStore(orders) : undefined);
+    if (partnerStore === undefined) throw new Error('메모리 조립의 파트너 저장소는 orders가 MemoryShopOrderStore일 때만 자동으로 만든다(merchPartner를 넘겨라)');
     return {
       module: ShopModule,
       controllers,
@@ -197,6 +244,9 @@ export class ShopModule {
         { provide: HELD_TICKETS, useValue: w.held ?? new MemoryHeldTickets() },
         { provide: SHOP_REAUTH_GATE, useValue: w.reauth ?? closedShopReauthGate },
         { provide: MERCH_CONSENT_VERSION, useValue: w.consentVersion ?? MEMORY_MERCH_CONSENT_VERSION },
+        { provide: MERCH_PARTNER_STORE, useValue: partnerStore },
+        { provide: MERCH_VOUCHER_KEY, useValue: w.voucherKey ?? MEMORY_MERCH_VOUCHER_KEY },
+        { provide: MERCH_PARTNER_EXPORT_REAUTH, useValue: w.exportReauth ?? closedMerchPartnerExportReauth },
         { provide: SHOP_SLEEP, useFactory: () => w.sleep },
       ],
     };

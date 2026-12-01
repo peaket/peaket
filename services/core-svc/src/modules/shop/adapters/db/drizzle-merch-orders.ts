@@ -86,7 +86,8 @@ function orderOf(r: Row): ShopOrder {
   };
 }
 
-function itemOf(r: Row): ShopOrderItem {
+/** 항목 행 매핑(파트너 배송·반품 어댑터도 같은 표를 읽으므로 내보낸다). version은 행의 xmin을 별칭으로 받은 값이다 */
+export function itemOf(r: Row): ShopOrderItem {
   const snap = (r.option_snapshot as ShopOrderItem['optionSnapshot'] | null) ?? { options: {}, name: String(r.product_name), type: '', schemaVersion: 1 };
   return {
     itemId: String(r.id),
@@ -116,6 +117,7 @@ function itemOf(r: Row): ShopOrderItem {
     returnReceivedAt: d(r.return_received_at),
     rejectReason: (r.reject_reason as string | null) ?? null,
     trackingNo: (r.tracking_no as string | null) ?? null,
+    ...(r.version === undefined || r.version === null ? {} : { version: n(r.version) }),
   };
 }
 
@@ -424,7 +426,7 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
     const ids = orders.map((o) => String(o.id));
     const items = rowsOf(
       await this.db.db.execute(sql`
-        select i.*, (p.limited_qty is not null) as limited from merch_order_item i left join product p on p.id = i.product_id
+        select i.*, i.xmin::text::bigint as version, (p.limited_qty is not null) as limited from merch_order_item i left join product p on p.id = i.product_id
         where i.order_id = any(${sql.param(ids)}::uuid[]) order by i.id`),
     );
     const attempts = rowsOf(await this.db.db.execute(sql`select * from merch_payment_attempt where order_id = any(${sql.param(ids)}::uuid[]) order by attempt_no`));
@@ -481,7 +483,7 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
     if (!o[0] || o[0].account_id !== accountId) throw orderNotFound();
     const attempts = rowsOf(await tx.execute(sql`select * from merch_payment_attempt where order_id = ${orderId} order by attempt_no`)).map(attemptOf);
     const items = withItems
-      ? rowsOf(await tx.execute(sql`select i.*, (p.limited_qty is not null) as limited from merch_order_item i left join product p on p.id = i.product_id where i.order_id = ${orderId} order by i.id`)).map(itemOf)
+      ? rowsOf(await tx.execute(sql`select i.*, i.xmin::text::bigint as version, (p.limited_qty is not null) as limited from merch_order_item i left join product p on p.id = i.product_id where i.order_id = ${orderId} order by i.id`)).map(itemOf)
       : [];
     return {
       order: orderOf(o[0]),

@@ -18,6 +18,50 @@ export { MerchReturn, type MerchReturnDeps, type ReturnBody } from './applicatio
 export { MerchRefundRetry, type MerchRefundRetryDeps, type RefundRetryTick, REFUND_RETRY_BATCH } from './application/merch-refund-retry.js';
 export { MerchStockExpiry, LIMITED_PRODUCTS_REFRESH_MS, type ExpiryTick, type MerchExpiryDeps } from './application/merch-stock-expiry.js';
 export { MerchOrdersRead, type PaymentStatusView } from './application/merch-orders-read.js';
+export { MerchPartner, itemViewOf, versionFromIfMatch, type DeliveryExportInput, type MerchPartnerActor, type MerchPartnerDeps, type PartnerItemsQuery, type PartnerStatsQueryInput } from './application/merch-partner.js';
+export { MemoryMerchPartnerStore } from './adapters/memory-merch-partner.js';
+export { DrizzleMerchPartnerStore } from './adapters/db/drizzle-merch-partner.js';
+export { JwksMerchExportReauth } from './adapters/jwks-merch-export-reauth.js';
+export {
+  DELIVERY_RETENTION_MONTHS,
+  MEMORY_MERCH_VOUCHER_KEY,
+  PARTNER_STATS_DEFAULT_DAYS,
+  PARTNER_STATS_MAX_DAYS,
+  SHIPMENT_IMPORT_MAX_BYTES,
+  SHIPMENT_IMPORT_MAX_ROWS,
+  fileDateOf,
+  itemRangeOf,
+  merchVoucherToken,
+  optionSummaryOf,
+  parseShipmentCsv,
+  recipientOf,
+  retentionEnded,
+  retentionEndsAt,
+  statsRangeOf,
+  storedTracking,
+  trackingPartsOf,
+  voucherOrderIdOf,
+  type PartnerItemFilter,
+  type PartnerItemPage,
+  type PartnerItemRow,
+  type PartnerItemState,
+  type PartnerPickupResult,
+  type PartnerShipmentOutcome,
+  type PartnerStats,
+  type PartnerStatsQuery,
+  type PartnerStatsRow,
+  type ShipmentImportResult,
+  type ShipmentImportRow,
+} from './domain/merch-partner.js';
+export { deliveryExportFile, type DeliveryExportFile, type DeliveryExportFormat, type DeliveryExportRow } from './domain/merch-partner-export.js';
+export {
+  MERCH_PARTNER_EXPORT_REAUTH,
+  MERCH_PARTNER_STORE,
+  MERCH_VOUCHER_KEY,
+  closedMerchPartnerExportReauth,
+  type MerchPartnerExportReauth,
+  type MerchPartnerStore,
+} from './domain/merch-partner-ports.js';
 export { TicketAddons } from './application/ticket-addons.js';
 export { MerchUnclaimed, MERCH_UNCLAIMED_TASK } from './application/merch-unclaimed.js';
 export { ProductAttributesCheck, PRODUCT_ATTRIBUTES_TASK, PRODUCT_ATTRIBUTES_BATCH } from './application/product-attributes-check.js';

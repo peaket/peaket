@@ -127,8 +127,13 @@ export interface ShopOrderItem {
   returnTrackingNo?: string | null;
   returnReceivedAt?: Date | null;
   rejectReason?: string | null;
-  /** 배송 송장(판매자 등록, I3). 읽기만 한다 */
+  /** 배송 송장(판매자 등록, I3). `운송장 코드:번호` 한 칸이다(docs/data.md tracking_no) */
   trackingNo?: string | null;
+  /**
+   * 파트너 화면의 If-Match 판(계약 PartnerMerchOrderItem.version). 표에 칸이 없어 운영은 행의 xmin,
+   * 메모리는 파트너 쓰기가 1씩 올리는 값이다
+   */
+  version?: number;
 }
 
 export interface MerchAttempt {
@@ -216,6 +221,8 @@ export class ShopProblem extends Error {
     readonly status: number,
     readonly title: string,
     readonly retryAfterSeconds?: number,
+    /** Problem detail에 실을 설명(파일 해석 실패처럼 까닭을 알려야 할 때만) */
+    readonly detail?: string,
   ) {
     super(title);
     this.name = 'ShopProblem';
@@ -262,6 +269,47 @@ export const refundRejected = () => new ShopProblem('refund-rejected', 422, '환
 export const reauthRequired = () => new ShopProblem('reauth-required', 403, '다시 인증해 주세요');
 /** 재인증 확인기·jti 저장소를 쓸 수 없다(Retry-After 5초 [가정]) */
 export const reauthUnavailable = () => new ShopProblem('reauth-unavailable', 503, '재인증 검증기를 쓸 수 없습니다', 5);
+
+// ---- 파트너 배송·반품 처리(SCR-023, FR-024, BAT-610 잔여) ----
+
+/** 그 항목을 지금 바꿀 수 없다(409, 문서의 merch-item-state-conflict) */
+export const merchItemStateConflict = () => conflict('merch-item-state-conflict', '지금 바꿀 수 없는 항목 상태입니다');
+/** If-Match가 없다(428) */
+export const preconditionRequired = () => new ShopProblem('precondition-required', 428, '고칠 판(If-Match)을 보내 주세요');
+/** If-Match가 지금 판과 다르다(412) */
+export const preconditionFailed = () => new ShopProblem('precondition-failed', 412, '다른 사람이 먼저 고쳤습니다');
+/** 교환권 값을 확인할 열쇠가 조립되지 않았다(503). 운영에서 PEAKET_MERCH_VOUCHER_KEY가 없을 때다 */
+export const voucherUnavailable = () => new ShopProblem('voucher-unavailable', 503, '교환권을 확인할 수 없습니다', 1);
+/** 송장 묶음 파일 자체를 읽지 못했다(422). 까닭은 detail에 적는다 */
+export const shipmentImportInvalid = (detail: string) => new ShopProblem('merch-shipment-import-invalid', 422, '송장 파일을 읽지 못했습니다', undefined, detail);
+
+/**
+ * 송장 등록(I3)을 받을 수 있는가: 택배 항목이고 READY(처음 등록) 또는 SHIPPED(잘못 넣은 송장 고치기)다.
+ * 배송 완료·반품·취소된 항목은 받지 않는다(409).
+ * @throws ShopProblem 409 merch-item-state-conflict
+ */
+export function assertShipmentAllowed(item: Pick<ShopOrderItem, 'fulfillment' | 'status'>): void {
+  if (item.fulfillment !== 'DELIVERY' || (item.status !== 'READY' && item.status !== 'SHIPPED')) throw merchItemStateConflict();
+}
+
+/**
+ * 반품 도착 확인(I11)을 받을 수 있는가: 부가 상품이 아니고 RETURN_REQUESTED다.
+ * 도착은 택배 반품에만 있는 것이 아니라 현장 수령 반품에도 있다(화면은 택배만 보여 준다).
+ * @throws ShopProblem 409 merch-item-state-conflict
+ */
+export function assertArrivalConfirmationAllowed(item: Pick<ShopOrderItem, 'status' | 'ticketLinked'>): void {
+  if (item.ticketLinked || item.status !== 'RETURN_REQUESTED') throw merchItemStateConflict();
+}
+
+/**
+ * 반품 거절(I13)을 받을 수 있는가: 부가 상품이 아니고 RETURN_REQUESTED(도착 확인과 한 트랜잭션) 또는 RETURN_RECEIVED다.
+ * 환급이 시작된 항목은 `refundStarted`가 참이라 받지 않는다.
+ * @throws ShopProblem 409 merch-item-state-conflict
+ */
+export function assertArrivalRejectionAllowed(item: Pick<ShopOrderItem, 'status' | 'ticketLinked'>, refundStarted: boolean): void {
+  if (item.ticketLinked || refundStarted) throw merchItemStateConflict();
+  if (item.status !== 'RETURN_REQUESTED' && item.status !== 'RETURN_RECEIVED') throw merchItemStateConflict();
+}
 
 /** 주문 경로(일반 굿즈·부가 상품) */
 export type OrderPath = 'shop' | 'addon';

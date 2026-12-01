@@ -1,0 +1,375 @@
+// 파트너 배송·반품 처리 PostgreSQL 저장소(core_app, SCR-023, FR-024, BAT-610 잔여).
+// 주문 항목 행을 FOR UPDATE로 잠그고 출발 상태일 때만 바꾼다. 판(If-Match)은 표에 칸이 없어 행의 xmin을 쓴다(계약의 version).
+// 파트너 쓰기의 멱등 기록은 플랫폼 IdempotencyStore를 같은 트랜잭션의 첫 쓰기로 쓰고, 결과 참조에는 처음 응답 JSON을 담는다.
+import { sql, type SQL } from 'drizzle-orm';
+import { type Clock, type Database, type DbTransaction, IdempotencyStore, type IdempotencyRequest } from '@peaket/platform';
+import { assertArrivalConfirmationAllowed, assertArrivalRejectionAllowed, assertShipmentAllowed, merchItemStateConflict, orderNotFound } from '../../domain/merch-order.js';
+import type {
+  PartnerItemFilter,
+  PartnerItemPage,
+  PartnerItemRow,
+  PartnerItemState,
+  PartnerPickupResult,
+  PartnerShipmentOutcome,
+  PartnerStats,
+  PartnerStatsQuery,
+  ShipmentImportResult,
+  ShipmentImportRow,
+} from '../../domain/merch-partner.js';
+import { optionSummaryOf, storedTracking, trackingPartsOf } from '../../domain/merch-partner.js';
+import type { MerchPartnerStore } from '../../domain/merch-partner-ports.js';
+import { itemOf } from './drizzle-merch-orders.js';
+
+type Row = Record<string, unknown>;
+const rowsOf = (r: { rows: unknown[] }): Row[] => r.rows as Row[];
+const n = (v: unknown): number => Number(v);
+const s = (v: unknown): string => String(v);
+const d = (v: unknown): Date => (v instanceof Date ? v : new Date(String(v)));
+
+/** 항목 + 주문의 파트너 화면 값. 조회 SQL은 아래 ITEM_SELECT 모양을 쓴다 */
+const ITEM_SELECT = sql`
+  select i.*, i.xmin::text::bigint as version,
+         o.id as partner_order_id, o.ordered_at as partner_ordered_at, o.escrow as partner_escrow,
+         o.recipient_name as partner_recipient_name, o.recipient_phone as partner_recipient_phone,
+         o.delivery_address as partner_delivery_address
+  from merch_order_item i join merch_order o on o.id = i.order_id`;
+
+function partnerRowOf(r: Row): PartnerItemRow {
+  return {
+    item: itemOf(r),
+    version: n(r.version),
+    orderedAt: d(r.partner_ordered_at),
+    escrow: r.partner_escrow === true,
+    recipientName: (r.partner_recipient_name as string | null) ?? null,
+    recipientPhone: (r.partner_recipient_phone as string | null) ?? null,
+    deliveryAddress: (r.partner_delivery_address as string | null) ?? null,
+  };
+}
+
+function stateOf(r: Row, itemId: string, orderId: string): PartnerItemState {
+  const tracking = trackingPartsOf((r.tracking_no as string | null) ?? null);
+  return {
+    itemId,
+    orderId,
+    version: n(r.version),
+    status: r.status as PartnerItemState['status'],
+    trackingCarrier: tracking.carrier,
+    trackingNo: tracking.number,
+    returnReceivedAt: r.return_received_at === null || r.return_received_at === undefined ? null : d(r.return_received_at).toISOString(),
+  };
+}
+
+const encodeItemCursor = (row: PartnerItemRow): string => Buffer.from(`${row.orderedAt.getTime()}:${row.item.itemId}`).toString('base64url');
+const decodeItemCursor = (c: string): { at: number; id: string } | undefined => {
+  try {
+    const [at, id] = Buffer.from(c, 'base64url').toString('utf8').split(':');
+    const t = Number(at);
+    return Number.isSafeInteger(t) && id ? { at: t, id } : undefined;
+  } catch {
+    return undefined;
+  }
+};
+const encodeStatsCursor = (row: { orderCount: number; productId: string }): string => Buffer.from(`${row.orderCount}:${row.productId}`).toString('base64url');
+const decodeStatsCursor = (c: string): { count: number; id: string } | undefined => {
+  try {
+    const [count, id] = Buffer.from(c, 'base64url').toString('utf8').split(':');
+    const k = Number(count);
+    return Number.isSafeInteger(k) && id ? { count: k, id } : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/** 항목 페이지·내려받기의 WHERE 조각(주문 PAID, 테넌트, 고른 조건) */
+function itemWhere(q: PartnerItemFilter): SQL {
+  return sql`
+    i.promoter_id = ${q.promoterId} and o.promoter_id = ${q.promoterId} and o.status = 'PAID'
+    ${q.status === undefined ? sql`` : sql`and i.status = any(${sql.param([...q.status])}::text[])`}
+    ${q.fulfillment === undefined ? sql`` : sql`and i.fulfillment = ${q.fulfillment}`}
+    ${q.productId === undefined ? sql`` : sql`and i.product_id = ${q.productId}`}
+    ${q.fromMs === undefined ? sql`` : sql`and o.ordered_at >= ${new Date(q.fromMs)}`}
+    ${q.toMsExclusive === undefined ? sql`` : sql`and o.ordered_at < ${new Date(q.toMsExclusive)}`}`;
+}
+
+export class DrizzleMerchPartnerStore implements MerchPartnerStore {
+  readonly #idem: IdempotencyStore;
+
+  constructor(
+    private readonly db: Database,
+    clock: Clock,
+  ) {
+    this.#idem = new IdempotencyStore({ clock });
+  }
+
+  async itemPage(q: PartnerItemFilter): Promise<PartnerItemPage> {
+    const after = q.cursor === undefined ? undefined : decodeItemCursor(q.cursor);
+    const cursor = after === undefined ? sql`` : sql`and (o.ordered_at < ${new Date(after.at)} or (o.ordered_at = ${new Date(after.at)} and i.id < ${after.id}))`;
+    const rows = rowsOf(
+      await this.db.db.execute(sql`
+        ${ITEM_SELECT}
+        where ${itemWhere(q)} ${cursor}
+        order by o.ordered_at desc, i.id desc limit ${q.limit + 1}`),
+    ).map(partnerRowOf);
+    const items = rows.slice(0, q.limit);
+    return { items, nextCursor: rows.length > q.limit && items.length > 0 ? encodeItemCursor(items[items.length - 1]!) : null };
+  }
+
+  async stats(q: PartnerStatsQuery): Promise<PartnerStats> {
+    const common = sql`
+      o.promoter_id = ${q.promoterId} and o.status = 'PAID' and o.fulfillment in ('DELIVERY', 'PICKUP')
+      and o.ordered_at >= ${new Date(q.fromMs)} and o.ordered_at < ${new Date(q.toMsExclusive)}
+      and i.ticket_linked = false
+      ${q.linkedEventId === undefined ? sql`` : sql`and o.event_id = ${q.linkedEventId}`}`;
+    const totalsRow =
+      rowsOf(
+        await this.db.db.execute(sql`
+          select count(distinct o.id)::int as order_count,
+                 coalesce(sum(case when i.status not in ('CANCELLED', 'REFUNDED') then i.quantity else 0 end), 0)::int as quantity,
+                 count(distinct o.id) filter (where o.fulfillment = 'DELIVERY')::int as delivery_order_count,
+                 count(distinct o.id) filter (where o.fulfillment = 'PICKUP')::int as pickup_order_count,
+                 count(*) filter (where i.status in ('CANCELLED', 'REFUNDED') or i.return_received_at is not null)::int as cancel_return_count
+          from merch_order o join merch_order_item i on i.order_id = o.id
+          where ${common}`),
+      )[0] ?? {};
+    const daily = rowsOf(
+      await this.db.db.execute(sql`
+        select ((o.ordered_at at time zone 'UTC') + interval '9 hours')::date::text as date,
+               count(distinct o.id)::int as order_count
+        from merch_order o
+        where o.promoter_id = ${q.promoterId} and o.status = 'PAID' and o.fulfillment in ('DELIVERY', 'PICKUP')
+          and o.ordered_at >= ${new Date(q.fromMs)} and o.ordered_at < ${new Date(q.toMsExclusive)}
+          ${q.linkedEventId === undefined ? sql`` : sql`and o.event_id = ${q.linkedEventId}`}
+          and exists (select 1 from merch_order_item g where g.order_id = o.id and g.ticket_linked = false)
+        group by 1 order by 1`),
+    ).map((r) => ({ date: s(r.date), orderCount: n(r.order_count) }));
+    const after = q.cursor === undefined ? undefined : decodeStatsCursor(q.cursor);
+    const cursor = after === undefined ? sql`` : sql`where (s.order_count < ${after.count} or (s.order_count = ${after.count} and s.product_id::text > ${after.id}))`;
+    const rows = rowsOf(
+      await this.db.db.execute(sql`
+        select * from (
+          select i.product_id,
+                 (array_agg(i.product_name order by o.ordered_at desc))[1] as product_name,
+                 count(distinct o.id)::int as order_count,
+                 coalesce(sum(case when i.status not in ('CANCELLED', 'REFUNDED') then i.quantity else 0 end), 0)::int as quantity,
+                 coalesce(sum(case when i.status not in ('CANCELLED', 'REFUNDED') and i.fulfillment = 'DELIVERY' then i.quantity else 0 end), 0)::int as delivery_quantity,
+                 coalesce(sum(case when i.status not in ('CANCELLED', 'REFUNDED') and i.fulfillment = 'PICKUP' then i.quantity else 0 end), 0)::int as pickup_quantity,
+                 count(*) filter (where i.status in ('CANCELLED', 'REFUNDED'))::int as cancel_count,
+                 count(*) filter (where i.return_received_at is not null)::int as return_count
+          from merch_order o join merch_order_item i on i.order_id = o.id
+          where ${common}
+          group by i.product_id
+        ) s ${cursor}
+        order by s.order_count desc, s.product_id limit ${q.limit + 1}`),
+    ).map((r) => ({
+      productId: s(r.product_id),
+      productName: s(r.product_name),
+      orderCount: n(r.order_count),
+      quantity: n(r.quantity),
+      deliveryQuantity: n(r.delivery_quantity),
+      pickupQuantity: n(r.pickup_quantity),
+      cancelCount: n(r.cancel_count),
+      returnCount: n(r.return_count),
+    }));
+    const items = rows.slice(0, q.limit);
+    return {
+      totals: {
+        orderCount: n(totalsRow.order_count),
+        quantity: n(totalsRow.quantity),
+        deliveryOrderCount: n(totalsRow.delivery_order_count),
+        pickupOrderCount: n(totalsRow.pickup_order_count),
+        cancelReturnCount: n(totalsRow.cancel_return_count),
+      },
+      daily,
+      items,
+      nextCursor: rows.length > q.limit && items.length > 0 ? encodeStatsCursor(items[items.length - 1]!) : null,
+    };
+  }
+
+  async listForExport(q: PartnerItemFilter): Promise<PartnerItemRow[]> {
+    const rows = rowsOf(await this.db.db.execute(sql`${ITEM_SELECT} where ${itemWhere(q)} order by o.ordered_at desc, i.id desc`));
+    return rows.map(partnerRowOf);
+  }
+
+  async setShipment(i: { promoterId: string; itemId: string; carrier: string; trackingNo: string; expectedVersion?: number | undefined; nowMs: number }): Promise<PartnerShipmentOutcome> {
+    return this.db.transaction(async (tx) => {
+      const locked = await this.#locked(tx, i.promoterId, i.itemId);
+      if (!locked) return { kind: 'not-found' };
+      try {
+        assertShipmentAllowed({ fulfillment: locked.fulfillment, status: locked.status });
+      } catch {
+        return { kind: 'state-conflict' };
+      }
+      if (i.expectedVersion !== undefined && i.expectedVersion !== locked.version) return { kind: 'version-mismatch' };
+      const updated = rowsOf(
+        await tx.execute(sql`
+          update merch_order_item set tracking_no = ${storedTracking(i.carrier, i.trackingNo)},
+            shipped_at = coalesce(shipped_at, ${new Date(i.nowMs)}),
+            status = case when status = 'READY' then 'SHIPPED' else status end
+          where id = ${i.itemId}
+          returning status, tracking_no, return_received_at, xmin::text::bigint as version`),
+      )[0]!;
+      return { kind: 'updated', state: stateOf(updated, i.itemId, locked.orderId) };
+    });
+  }
+
+  async receiveArrival(once: IdempotencyRequest, i: { promoterId: string; itemId: string; nowMs: number }): Promise<PartnerItemState> {
+    return this.db.transaction((tx) =>
+      this.#idem.run(tx, once, {
+        execute: async () => {
+          const locked = await this.#locked(tx, i.promoterId, i.itemId);
+          if (!locked) throw orderNotFound();
+          assertArrivalConfirmationAllowed(locked);
+          const updated = rowsOf(
+            await tx.execute(sql`
+              update merch_order_item set status = 'RETURN_RECEIVED', return_received_at = ${new Date(i.nowMs)}
+              where id = ${i.itemId}
+              returning status, tracking_no, return_received_at, xmin::text::bigint as version`),
+          )[0]!;
+          const state = stateOf(updated, i.itemId, locked.orderId);
+          return { resultRef: JSON.stringify(state), value: state };
+        },
+        replay: async (ref) => JSON.parse(ref) as PartnerItemState,
+      }),
+    );
+  }
+
+  async rejectArrival(
+    once: IdempotencyRequest,
+    i: { promoterId: string; itemId: string; reasonCode: 'DAMAGED_BY_BUYER' | 'VALUE_LOST_BY_USE'; evidence: string; nowMs: number },
+  ): Promise<PartnerItemState> {
+    return this.db.transaction((tx) =>
+      this.#idem.run(tx, once, {
+        execute: async () => {
+          const locked = await this.#locked(tx, i.promoterId, i.itemId);
+          if (!locked) throw orderNotFound();
+          const started = rowsOf(await tx.execute(sql`select 1 from merch_refund_item where item_id = ${i.itemId} and resolved_at is null limit 1`)).length > 0;
+          assertArrivalRejectionAllowed(locked, started);
+          const updated = rowsOf(
+            await tx.execute(sql`
+              update merch_order_item set status = 'DISPUTED',
+                return_received_at = coalesce(return_received_at, ${new Date(i.nowMs)}),
+                reject_reason = ${JSON.stringify({ reasonCode: i.reasonCode, evidence: i.evidence, rejectedAt: new Date(i.nowMs).toISOString() })}
+              where id = ${i.itemId}
+              returning status, tracking_no, return_received_at, xmin::text::bigint as version`),
+          )[0]!;
+          const state = stateOf(updated, i.itemId, locked.orderId);
+          return { resultRef: JSON.stringify(state), value: state };
+        },
+        replay: async (ref) => JSON.parse(ref) as PartnerItemState,
+      }),
+    );
+  }
+
+  async pickup(once: IdempotencyRequest, i: { promoterId: string; orderId: string; nowMs: number }): Promise<PartnerPickupResult> {
+    return this.db.transaction((tx) =>
+      this.#idem.run(tx, once, {
+        execute: async () => {
+          const orders = rowsOf(
+            await tx.execute(sql`select id, promoter_id, fulfillment, status from merch_order where id = ${i.orderId} for update`),
+          );
+          const order = orders[0];
+          if (!order || s(order.promoter_id) !== i.promoterId || s(order.fulfillment) !== 'PICKUP') throw orderNotFound();
+          const all = rowsOf(
+            await tx.execute(sql`
+              select i.*, i.xmin::text::bigint as version from merch_order_item i
+              where i.order_id = ${i.orderId} and i.fulfillment = 'PICKUP' order by i.id for update of i`),
+          ).map(itemOf);
+          if (all.length === 0) throw orderNotFound();
+          if (s(order.status) !== 'PAID') throw merchItemStateConflict();
+          // 취소·환급된 항목은 교환권 대상이 아니다. 남은 항목이 모두 이미 수령됐으면 409다
+          const items = all.filter((x) => x.status !== 'CANCELLED' && x.status !== 'REFUNDED');
+          if (items.length === 0) throw merchItemStateConflict();
+          if (!items.some((x) => x.status === 'READY')) throw merchItemStateConflict();
+          if (items.some((x) => x.status !== 'READY' && x.status !== 'PICKED_UP')) throw merchItemStateConflict();
+          const ready = items.filter((x) => x.status === 'READY').map((x) => x.itemId);
+          if (ready.length > 0) {
+            await tx.execute(sql`update merch_order_item set status = 'PICKED_UP', picked_up_at = ${new Date(i.nowMs)} where id = any(${sql.param(ready)}::uuid[]) and status = 'READY'`);
+          }
+          const result: PartnerPickupResult = {
+            orderId: i.orderId,
+            pickedUpAt: new Date(i.nowMs).toISOString(),
+            items: items.map((x) => ({ itemId: x.itemId, productName: x.productName, optionSummary: optionSummaryOf(x), quantity: x.quantity, status: 'PICKED_UP' as const })),
+          };
+          return { resultRef: JSON.stringify(result), value: result };
+        },
+        replay: async (ref) => JSON.parse(ref) as PartnerPickupResult,
+      }),
+    );
+  }
+
+  async importShipments(once: IdempotencyRequest, i: { promoterId: string; rows: readonly ShipmentImportRow[]; nowMs: number }): Promise<ShipmentImportResult> {
+    return this.db.transaction((tx) =>
+      this.#idem.run(tx, once, {
+        execute: async () => {
+          const ids = [...new Set(i.rows.flatMap((r) => (r.itemId === null ? [] : [r.itemId])))];
+          const found = new Map<string, Row>();
+          if (ids.length > 0) {
+            for (const row of rowsOf(
+              await tx.execute(sql`
+                select i.id, i.promoter_id, i.fulfillment, i.status, i.tracking_no, o.status as order_status, o.promoter_id as order_promoter
+                from merch_order_item i join merch_order o on o.id = i.order_id
+                where i.id = any(${sql.param(ids)}::uuid[]) order by i.id for update of i`),
+            )) {
+              found.set(s(row.id), row);
+            }
+          }
+          const failedRows: ShipmentImportResult['failedRows'] = [];
+          let applied = 0;
+          for (const row of i.rows) {
+            if (row.itemId === null || row.preFailed !== undefined) {
+              failedRows.push({ row: row.row, itemId: row.itemId, reason: row.preFailed ?? 'INVALID_FORMAT' });
+              continue;
+            }
+            const item = found.get(row.itemId);
+            if (!item || s(item.promoter_id) !== i.promoterId || s(item.order_promoter) !== i.promoterId || s(item.order_status) !== 'PAID') {
+              failedRows.push({ row: row.row, itemId: row.itemId, reason: 'NOT_FOUND' });
+              continue;
+            }
+            if (s(item.fulfillment) !== 'DELIVERY' || (s(item.status) !== 'READY' && s(item.status) !== 'SHIPPED')) {
+              failedRows.push({ row: row.row, itemId: row.itemId, reason: 'STATE_CONFLICT' });
+              continue;
+            }
+            const tracking = storedTracking(row.carrier, row.trackingNo);
+            if (s(item.status) !== 'SHIPPED' || (item.tracking_no as string | null) !== tracking) {
+              await tx.execute(sql`
+                update merch_order_item set tracking_no = ${tracking},
+                  shipped_at = coalesce(shipped_at, ${new Date(i.nowMs)}),
+                  status = case when status = 'READY' then 'SHIPPED' else status end
+                where id = ${row.itemId} and status in ('READY', 'SHIPPED')`);
+            }
+            applied++;
+          }
+          const result: ShipmentImportResult = { totalRows: i.rows.length, appliedCount: applied, failedRows };
+          return { resultRef: JSON.stringify(result), value: result };
+        },
+        replay: async (ref) => JSON.parse(ref) as ShipmentImportResult,
+      }),
+    );
+  }
+
+  /** 소속 파트너의 PAID 주문 항목 하나를 잠그고 읽는다. 없거나 다른 테넌트면 undefined */
+  async #locked(tx: DbTransaction, promoterId: string, itemId: string): Promise<(ShopItemLock & { orderId: string; version: number }) | undefined> {
+    const rows = rowsOf(
+      await tx.execute(sql`
+        select i.id, i.order_id, i.promoter_id, i.fulfillment, i.status, i.ticket_linked, i.xmin::text::bigint as version
+        from merch_order_item i join merch_order o on o.id = i.order_id
+        where i.id = ${itemId} and i.promoter_id = ${promoterId} and o.promoter_id = ${promoterId} and o.status = 'PAID'
+        for update of i`),
+    );
+    const r = rows[0];
+    if (!r) return undefined;
+    return {
+      orderId: s(r.order_id),
+      version: n(r.version),
+      fulfillment: s(r.fulfillment) as ShopItemLock['fulfillment'],
+      status: s(r.status) as ShopItemLock['status'],
+      ticketLinked: r.ticket_linked === true,
+    };
+  }
+}
+
+interface ShopItemLock {
+  fulfillment: 'DELIVERY' | 'PICKUP' | 'WALLET';
+  status: PartnerItemState['status'];
+  ticketLinked: boolean;
+}

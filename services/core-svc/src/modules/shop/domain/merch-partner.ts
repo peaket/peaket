@@ -1,0 +1,280 @@
+﻿// 파트너 배송·반품 처리의 순수 규칙(SCR-023, FR-024, BUILD_ORDER BAT-610 잔여).
+// 통계 기간·가린 수취인·송장 한 칸 해석·교환권 값·송장 CSV 해석처럼 저장소와 HTTP 사이에 두는 계산만 모은다.
+// 표와 상태도는 docs/data.md merch_order·merch_order_item, docs/planning/03 §2.13이다. 전이 자격은 merch-order.ts에 있다.
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { kstDateOf } from './business-day.js';
+import { addDays, kstDayStart, maskName, maskPhone, type MerchItemStatus } from './merch.js';
+import { addCalendarMonthsKst, shipmentImportInvalid, ShopProblem, type ShopOrderItem } from './merch-order.js';
+
+/** 통계 기본 기간 30일 [가정](openapi listPartnerMerchOrderStats) */
+export const PARTNER_STATS_DEFAULT_DAYS = 30;
+/** 통계 최대 기간 92일 [가정](같은 문서) */
+export const PARTNER_STATS_MAX_DAYS = 92;
+/** 송장 파일 5MB [가정](openapi createPartnerMerchShipmentImport) */
+export const SHIPMENT_IMPORT_MAX_BYTES = 5 * 1024 * 1024;
+/** 송장 파일 5,000행 [가정](같은 문서) */
+export const SHIPMENT_IMPORT_MAX_ROWS = 5_000;
+/** 명단 내려받기 보유: 배송 완료 뒤 3개월(POL-023) */
+export const DELIVERY_RETENTION_MONTHS = 3;
+/** 메모리 조립(개발·시험)의 교환권 열쇠. 운영은 PEAKET_MERCH_VOUCHER_KEY를 쓴다 */
+export const MEMORY_MERCH_VOUCHER_KEY = 'peaket-merch-voucher-ci';
+
+/** 파트너 목록·내려받기가 읽는 한 줄(항목 + 주문의 개인정보 원문) */
+export interface PartnerItemRow {
+  item: ShopOrderItem;
+  version: number;
+  orderedAt: Date;
+  escrow: boolean;
+  recipientName: string | null;
+  recipientPhone: string | null;
+  /** 배송지 원문(merch_order.delivery_address 한 칸). 목록 응답에는 싣지 않고 내려받기에만 쓴다 */
+  deliveryAddress: string | null;
+}
+
+export interface PartnerItemPage {
+  items: PartnerItemRow[];
+  nextCursor: string | null;
+}
+
+export interface PartnerItemFilter {
+  promoterId: string;
+  status?: readonly MerchItemStatus[] | undefined;
+  fulfillment?: 'DELIVERY' | 'PICKUP' | 'WALLET' | undefined;
+  productId?: string | undefined;
+  /** 주문 시각(KST 날짜의 시작, ms). 없으면 거르지 않는다 */
+  fromMs?: number | undefined;
+  /** 주문 시각의 끝(다음 날 00:00 KST, ms) */
+  toMsExclusive?: number | undefined;
+  cursor?: string | undefined;
+  limit: number;
+}
+
+export interface PartnerStatsQuery {
+  promoterId: string;
+  /** KST 날짜 YYYY-MM-DD(포함) */
+  from: string;
+  to: string;
+  fromMs: number;
+  toMsExclusive: number;
+  linkedEventId?: string | undefined;
+  cursor?: string | undefined;
+  limit: number;
+}
+
+export interface PartnerStatsRow {
+  productId: string;
+  productName: string;
+  orderCount: number;
+  quantity: number;
+  deliveryQuantity: number;
+  pickupQuantity: number;
+  cancelCount: number;
+  returnCount: number;
+}
+
+export interface PartnerStats {
+  totals: {
+    orderCount: number;
+    quantity: number;
+    deliveryOrderCount: number;
+    pickupOrderCount: number;
+    cancelReturnCount: number;
+  };
+  daily: { date: string; orderCount: number }[];
+  items: PartnerStatsRow[];
+  nextCursor: string | null;
+}
+
+/** 쓰기 응답(openapi PartnerMerchItemState) */
+export interface PartnerItemState {
+  itemId: string;
+  orderId: string;
+  version: number;
+  status: MerchItemStatus;
+  trackingCarrier: string | null;
+  trackingNo: string | null;
+  returnReceivedAt: string | null;
+}
+
+export type PartnerShipmentOutcome = { kind: 'updated'; state: PartnerItemState } | { kind: 'not-found' } | { kind: 'state-conflict' } | { kind: 'version-mismatch' };
+
+/** 송장 CSV 한 행(해석 결과). preFailed는 형식이 틀렸거나 파일 안에서 중복된 행이다 */
+export interface ShipmentImportRow {
+  /** 파일의 줄 번호(머리 줄 다음이 2) */
+  row: number;
+  itemId: string | null;
+  carrier: string;
+  trackingNo: string;
+  preFailed?: 'INVALID_FORMAT' | 'DUPLICATE_IN_FILE' | undefined;
+}
+
+export interface ShipmentImportResult {
+  totalRows: number;
+  appliedCount: number;
+  failedRows: { row: number; itemId: string | null; reason: 'INVALID_FORMAT' | 'NOT_FOUND' | 'STATE_CONFLICT' | 'DUPLICATE_IN_FILE' }[];
+}
+
+/** 현장 수령 결과(openapi PartnerMerchPickupResult, 이름·연락처 없음) */
+export interface PartnerPickupResult {
+  orderId: string;
+  pickedUpAt: string;
+  items: { itemId: string; productName: string; optionSummary: string | null; quantity: number; status: 'PICKED_UP' }[];
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CARRIER = /^[A-Z0-9_]{2,30}$/;
+const TRACKING_NO = /^[0-9A-Za-z-]{8,30}$/;
+
+/** 그 항목의 If-Match 판. 표에 판 칸이 없어 메모리 어댑터가 넣은 값 또는 행 xmin이다 */
+export const versionOf = (item: Pick<ShopOrderItem, 'version'>): number => item.version ?? 1;
+
+/**
+ * 목록·내려받기에 싣는 받는 분(가린 값). 택배가 아니거나 값이 없으면 null이고,
+ * 배송 완료 뒤 3개월이 지나도 null이다(POL-023, openapi PartnerMerchOrderItem.recipient).
+ */
+export function recipientOf(row: Pick<PartnerItemRow, 'item' | 'recipientName' | 'recipientPhone'>, nowMs: number): { nameMasked: string; phoneMasked: string } | null {
+  if (row.item.fulfillment !== 'DELIVERY') return null;
+  if (row.recipientName === null || row.recipientPhone === null) return null;
+  if (retentionEnded(row.item.deliveredAt, nowMs)) return null;
+  return { nameMasked: maskName(row.recipientName), phoneMasked: maskPhone(row.recipientPhone) };
+}
+
+/** 배송 완료 뒤 3개월(동의에 적은 보유 기간)이 지났는가. 완료 기록이 없으면 아직 아니다 */
+export function retentionEnded(deliveredAt: Date | null | undefined, nowMs: number): boolean {
+  return deliveredAt !== null && deliveredAt !== undefined && nowMs > addCalendarMonthsKst(deliveredAt.getTime(), DELIVERY_RETENTION_MONTHS);
+}
+
+/** 보유 기간이 끝나는 시각(완료 기록이 없으면 null) */
+export function retentionEndsAt(deliveredAt: Date | null | undefined): Date | null {
+  return deliveredAt === null || deliveredAt === undefined ? null : new Date(addCalendarMonthsKst(deliveredAt.getTime(), DELIVERY_RETENTION_MONTHS));
+}
+
+/** 주문 때 고른 옵션을 한 줄로(예 `색상: 인디고 / 사이즈: M`). 없으면 null */
+export function optionSummaryOf(item: Pick<ShopOrderItem, 'optionSnapshot'>): string | null {
+  const entries = Object.entries(item.optionSnapshot?.options ?? {});
+  if (entries.length === 0) return null;
+  return entries.map(([name, value]) => `${name}: ${value}`).join(' / ');
+}
+
+/** `운송장 코드:번호` 한 칸(docs/data.md tracking_no)을 택배사 코드와 번호로 나눈다. 콜론이 없으면 옛 행으로 보고 번호만 둔다 */
+export function trackingPartsOf(trackingNo: string | null | undefined): { carrier: string | null; number: string | null } {
+  if (trackingNo === null || trackingNo === undefined || trackingNo === '') return { carrier: null, number: null };
+  const at = trackingNo.indexOf(':');
+  if (at < 0) return { carrier: null, number: trackingNo };
+  return { carrier: trackingNo.slice(0, at), number: trackingNo.slice(at + 1) };
+}
+
+export function storedTracking(carrier: string, trackingNo: string): string {
+  return `${carrier}:${trackingNo}`;
+}
+
+/** 통계 기간. 없으면 최근 30일이고 92일을 넘거나 from이 to보다 늦으면 400이다 */
+export function statsRangeOf(input: { from?: string | undefined; to?: string | undefined }, nowMs: number): { from: string; to: string; fromMs: number; toMsExclusive: number } {
+  const today = kstDateOf(nowMs);
+  const to = input.to ?? today;
+  const from = input.from ?? addDays(to, -(PARTNER_STATS_DEFAULT_DAYS - 1));
+  return rangeOf(from, to);
+}
+
+/** 목록의 선택 기간. 한쪽만 있으면 열린 쪽으로 둔다(from만 있으면 from부터, to만 있으면 to까지) */
+export function itemRangeOf(input: { from?: string | undefined; to?: string | undefined }): { fromMs?: number; toMsExclusive?: number } {
+  const from = input.from ?? undefined;
+  const to = input.to ?? undefined;
+  if (from !== undefined && to !== undefined && from > to) throw rangeInvalid();
+  return {
+    ...(from === undefined ? {} : { fromMs: kstDayStart(from).getTime() }),
+    ...(to === undefined ? {} : { toMsExclusive: kstDayStart(addDays(to, 1)).getTime() }),
+  };
+}
+
+function rangeOf(from: string, to: string): { from: string; to: string; fromMs: number; toMsExclusive: number } {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to) throw rangeInvalid();
+  const fromDay = kstDayStart(from);
+  const toDay = kstDayStart(to);
+  const days = Math.round((toDay.getTime() - fromDay.getTime()) / 86_400_000) + 1;
+  if (days < 1 || days > PARTNER_STATS_MAX_DAYS) throw rangeInvalid();
+  return { from, to, fromMs: fromDay.getTime(), toMsExclusive: kstDayStart(addDays(to, 1)).getTime() };
+}
+
+function rangeInvalid() {
+  return new ShopProblem('invalid-query', 400, 'from이 to보다 늦거나 기간이 92일을 넘었습니다');
+}
+
+/** KST 날짜 시각을 사람이 읽는 파일 이름 조각(YYYYMMDD)으로 */
+export const fileDateOf = (nowMs: number): string => kstDateOf(nowMs).replaceAll('-', '');
+
+// ---- 교환권(현장 수령) ----
+
+/**
+ * 주문 하나의 교환권 값. 팬 화면의 QR이 이 값을 그리고 파트너가 본문으로 보낸다(주소에 넣지 않는다).
+ * 모양은 아직 계약이 정하지 않아 [가정] `v1.<base64url(주문 ID)>.<HMAC-SHA256 앞 16바이트 base64url>`로 둔다.
+ */
+export function merchVoucherToken(orderId: string, key: string): string {
+  const id = orderId.toLowerCase();
+  const mac = createHmac('sha256', key).update(`merch-pickup:${id}`, 'utf8').digest().subarray(0, 16).toString('base64url');
+  return `v1.${Buffer.from(id, 'utf8').toString('base64url')}.${mac}`;
+}
+
+/** 교환권 값에서 주문 ID를 꺼낸다. 모양이 틀리거나 서명이 다르면 undefined(404) */
+export function voucherOrderIdOf(token: string, key: string): string | undefined {
+  const parts = token.split('.');
+  if (parts.length !== 3 || parts[0] !== 'v1') return undefined;
+  const payload = parts[1];
+  const mac = parts[2];
+  if (payload === undefined || mac === undefined) return undefined;
+  let id: string;
+  try {
+    id = Buffer.from(payload, 'base64url').toString('utf8').toLowerCase();
+  } catch {
+    return undefined;
+  }
+  if (!UUID.test(id)) return undefined;
+  const want = Buffer.from(merchVoucherToken(id, key).split('.')[2]!, 'base64url');
+  const got = Buffer.from(mac, 'base64url');
+  return want.length === got.length && timingSafeEqual(want, got) ? id : undefined;
+}
+
+// ---- 송장 CSV(UTF-8, 머리 줄 itemId,carrier,trackingNo) ----
+
+/**
+ * 송장 CSV를 해석한다. 파일 전체를 못 읽으면 422(까닭은 detail), 행 하나가 틀리면 그 행만 실패로 남긴다.
+ * 빈 줄은 세지 않고, 줄 번호는 머리 줄이 1이므로 첫 데이터 줄이 2다.
+ * @throws ShopProblem 422 merch-shipment-import-invalid
+ */
+export function parseShipmentCsv(bytes: Uint8Array): ShipmentImportRow[] {
+  if (bytes.length > SHIPMENT_IMPORT_MAX_BYTES) throw shipmentImportInvalid(`파일이 ${SHIPMENT_IMPORT_MAX_BYTES}바이트를 넘습니다`);
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw shipmentImportInvalid('UTF-8이 아닙니다');
+  }
+  const lines = text.replace(/^\uFEFF/, '').split('\n').map((l) => l.replace(/\r$/, ''));
+  const header = lines[0]?.split(',').map((c) => c.trim());
+  if (header === undefined || header.length !== 3 || header[0] !== 'itemId' || header[1] !== 'carrier' || header[2] !== 'trackingNo') {
+    throw shipmentImportInvalid('머리 줄이 itemId,carrier,trackingNo가 아닙니다');
+  }
+  const out: ShipmentImportRow[] = [];
+  const seen = new Set<string>();
+  for (let i = 1; i < lines.length; i++) {
+    if (lines[i]!.trim() === '') continue;
+    const line = i + 1;
+    if (out.length >= SHIPMENT_IMPORT_MAX_ROWS) throw shipmentImportInvalid(`${SHIPMENT_IMPORT_MAX_ROWS}행을 넘습니다`);
+    const cells = lines[i]!.split(',').map((c) => c.trim());
+    const itemId = cells[0] !== undefined && UUID.test(cells[0]) ? cells[0].toLowerCase() : null;
+    const carrier = cells[1] ?? '';
+    const trackingNo = cells[2] ?? '';
+    const malformed = cells.length !== 3 || itemId === null || !CARRIER.test(carrier) || !TRACKING_NO.test(trackingNo);
+    if (malformed) {
+      out.push({ row: line, itemId, carrier, trackingNo, preFailed: 'INVALID_FORMAT' });
+      continue;
+    }
+    if (seen.has(itemId)) {
+      out.push({ row: line, itemId, carrier, trackingNo, preFailed: 'DUPLICATE_IN_FILE' });
+      continue;
+    }
+    seen.add(itemId);
+    out.push({ row: line, itemId, carrier, trackingNo });
+  }
+  return out;
+}

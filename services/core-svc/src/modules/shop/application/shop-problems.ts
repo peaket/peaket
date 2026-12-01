@@ -5,7 +5,13 @@ import { ShopProblem } from '../domain/merch-order.js';
 export function toPlatformProblem(e: unknown): unknown {
   if (!(e instanceof ShopProblem)) return e;
   if (e.status === 400) return new RequestValidationError(e.type);
-  return new ProblemError({ type: e.type, status: e.status, title: e.title, ...(e.retryAfterSeconds !== undefined ? { retryAfterSeconds: e.retryAfterSeconds } : {}) });
+  return new ProblemError({
+    type: e.type,
+    status: e.status,
+    title: e.title,
+    ...(e.retryAfterSeconds !== undefined ? { retryAfterSeconds: e.retryAfterSeconds } : {}),
+    ...(e.detail === undefined ? {} : { detail: e.detail }),
+  });
 }
 
 /** 받는 층이 유스케이스를 이것으로 감싼다 */

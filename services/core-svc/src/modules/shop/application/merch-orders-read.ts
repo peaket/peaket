@@ -24,6 +24,8 @@ export interface MerchReadDeps {
   clock: Clock;
   /** 기다리기(시험은 바꿔 끼운다) */
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  /** 현장 수령 교환권 값(없으면 pickupVoucher를 싣지 않는다) */
+  voucher?: { codeOf(orderId: string): string };
 }
 
 export type PaymentStatusView = {
@@ -101,6 +103,11 @@ export class MerchOrdersRead {
       delivery:
         d.order.fulfillment === 'DELIVERY'
           ? { recipientName: d.order.recipientName ?? '', recipientPhoneMasked: maskPhone(d.order.recipientPhone ?? ''), address: d.order.deliveryAddress ?? '' }
+          : null,
+      // 현장 수령 교환권: 수령 전(READY 항목이 남아 있고 주문이 PAID)에만 준다. 파트너가 QR 값을 본문으로 읽어 수령 처리한다
+      pickupVoucher:
+        d.order.fulfillment === 'PICKUP' && d.order.status === 'PAID' && this.d.voucher !== undefined && d.items.some((i) => i.fulfillment === 'PICKUP' && i.status === 'READY')
+          ? { code: this.d.voucher.codeOf(d.order.orderId) }
           : null,
       ...(d.order.fulfillment === 'DELIVERY'
         ? { returnPolicy: { returnShippingFee: Math.max(0, ...returnFees), returnAddress: products.find((p) => p.returnAddress !== null)?.returnAddress ?? '' } }
