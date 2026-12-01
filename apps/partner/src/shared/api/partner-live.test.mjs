@@ -136,3 +136,15 @@ test('I-T53 ③ [ASVS v5.0.0-7.5.2] 기기 끊기는 경로 인자 sessionId와 
   assert.doesNotMatch(body, /query:/);
   assert.doesNotMatch(body, /console\./);
 });
+
+// ---- SCR-020 파트너 로그인(openapi createPartnerAuthSession) ----
+test('SCR-020 로그인 1·2단계는 같은 계약 POST를 본문 모양으로 부르고, 비밀번호·코드·토큰을 주소에 싣지 않는다', () => {
+  assert.equal(methodOf('createPartnerAuthSession'), 'POST');
+  const body = fnBody('createPartnerLoginSession');
+  assert.match(body, /^export async function createPartnerLoginSession\(/);
+  assert.match(body, /OPERATIONS\.createPartnerAuthSession/);
+  assert.match(body, /\{ body, signal, timeoutMs: 20_000 \}/);
+  assert.doesNotMatch(body, /query:/);
+  assert.doesNotMatch(body, /params:/);
+  assert.doesNotMatch(body, /console\./);
+});

@@ -1,0 +1,205 @@
+// SCR-020 파트너 로그인(1단계 이메일·비밀번호 → 2단계 TOTP)의 실제 호출과 실패 갈래.
+// 정본: openapi POST /v1/partner/auth/sessions(createPartnerAuthSession), docs/features/identity.md §6, d5 §6.1.
+// - 1단계 200은 { next: 'TOTP', loginStep, expiresInSeconds }이고 세션 쿠키는 아직 없다.
+// - 2단계 200 { next: 'DONE' } 때만 gw-partner가 __Secure-peaket_partner_at·_rt 쿠키를 준다(본문에 토큰 없음).
+// 실패는 계약에 있는 이름만 읽는다: admin-login-failed(401)·admin-login-code-invalid(401)·
+// admin-login-step-invalid(401)·admin-account-locked(423)·human-check-required(428)·admin-login-busy(429)·
+// human-check-unavailable·admin-login-unavailable(503). 화면 상태는 기존 디자인 상태(실패·반복 실패·시간 잠금·보호 잠금)로 모은다.
+import { isProblem, problemType } from '@/shared/api/problem';
+import type { PartnerLoginPasswordStep, PartnerLoginResponse, PartnerLoginSecondStep } from '@/shared/api/partner-live';
+import { routes } from '@/shared/config/routes';
+
+/** ?state=가 없으면 실제 API, 있으면 기존 퍼블리싱 보드(다른 화면의 live 전환과 같은 규칙) */
+export function loginModeOf(sp: { state?: string } | undefined): 'live' | 'preview' {
+  return sp?.state === undefined ? 'live' : 'preview';
+}
+
+export type LoginLock = 'TIMED' | 'PROTECT';
+
+/** 로그인 실패 한 갈래. 서버 오류 이름은 계약에 있는 것만 쓴다 */
+export type LoginFailure =
+  | { kind: 'credentials'; remainingAttempts: number | null; humanCheckRequired: boolean }
+  | { kind: 'code'; remainingAttempts: number | null }
+  | { kind: 'step-expired' }
+  | { kind: 'locked'; lock: LoginLock; retryAfterSeconds: number | null }
+  | { kind: 'human-check' }
+  | { kind: 'busy'; retryAfterSeconds: number | null }
+  | { kind: 'unavailable'; retryAfterSeconds: number | null }
+  | { kind: 'network' }
+  | { kind: 'invalid' }
+  | { kind: 'unknown'; status: number | null };
+
+/** 기존 디자인 상태 가운데 로그인 응답이 고르는 것 */
+export type LoginViewState = '실패' | '반복 실패' | '시간 잠금' | '보호 잠금';
+
+function numberOrNull(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+/** 오류 이름. ApiError.type은 마지막 경로 조각이지만, 원문 Problem(type URI)도 같은 이름으로 읽는다 */
+function errorNameOf(e: Parameters<typeof problemType>[0]): string | undefined {
+  const t = problemType(e);
+  return t === undefined ? undefined : (t.split('/').filter(Boolean).pop() ?? t);
+}
+
+/** API 오류 → 화면 갈래. 계약에 없는 이름은 unknown으로 두고 사유를 지어내지 않는다 */
+export function loginFailureOf(e: unknown): LoginFailure {
+  if (!isProblem(e)) {
+    if (e instanceof TypeError) return { kind: 'network' };
+    // api-client가 요청 한도를 넘겨 끊으면 DOMException(TimeoutError)이 올라온다(AbortError는 화면을 떠날 때)
+    const name = typeof e === 'object' && e !== null && typeof (e as { name?: unknown }).name === 'string' ? (e as { name: string }).name : '';
+    if (name === 'TimeoutError' || name === 'AbortError') return { kind: 'unavailable', retryAfterSeconds: null };
+    return { kind: 'unknown', status: null };
+  }
+  const type = errorNameOf(e);
+  const ext = e.extensions ?? {};
+  const remainingAttempts = numberOrNull(ext.remainingAttempts);
+  const retryAfterSeconds = numberOrNull(ext.retryAfterSeconds);
+  switch (e.status) {
+    case 400:
+      return { kind: 'invalid' };
+    case 401:
+      if (type === 'admin-login-failed') {
+        return { kind: 'credentials', remainingAttempts, humanCheckRequired: ext.humanCheckRequired === true };
+      }
+      if (type === 'admin-login-code-invalid') return { kind: 'code', remainingAttempts };
+      if (type === 'admin-login-step-invalid') return { kind: 'step-expired' };
+      return { kind: 'unknown', status: 401 };
+    case 423:
+      // 보호 잠금만 원인을 알리지 않는다. lock이 없으면 서버 계약의 기본(시간 잠금)으로 본다
+      return { kind: 'locked', lock: ext.lock === 'PROTECT' ? 'PROTECT' : 'TIMED', retryAfterSeconds };
+    case 428:
+      return { kind: 'human-check' };
+    case 429:
+      return { kind: 'busy', retryAfterSeconds };
+    case 503:
+      return { kind: 'unavailable', retryAfterSeconds };
+    default:
+      return e.status >= 500 ? { kind: 'unavailable', retryAfterSeconds } : { kind: 'unknown', status: e.status };
+  }
+}
+
+/** 실패 갈래 → 기존 디자인 상태. 잠금·자격 증명 실패가 아니면 null(폼 안 인라인 오류로 보인다) */
+export function loginViewStateOf(f: LoginFailure): LoginViewState | null {
+  switch (f.kind) {
+    case 'credentials':
+      return f.humanCheckRequired ? '반복 실패' : '실패';
+    case 'human-check':
+      return '반복 실패';
+    case 'locked':
+      return f.lock === 'PROTECT' ? '보호 잠금' : '시간 잠금';
+    default:
+      return null;
+  }
+}
+
+/** 남은 시도 문구(서버 값이 없으면 숫자를 지어내지 않고 줄을 비운다) */
+export function remainingAttemptsText(remainingAttempts: number | null): string {
+  return remainingAttempts === null ? '' : `남은 시도 ${remainingAttempts}회`;
+}
+
+/** 시간 잠금 남은 분(Retry-After 초를 분으로 올림). 서버 값이 없으면 숫자를 지어내지 않는다 */
+export function lockedMinutesOf(f: Extract<LoginFailure, { kind: 'locked' }>): number | null {
+  return f.retryAfterSeconds === null ? null : Math.max(1, Math.ceil(f.retryAfterSeconds / 60));
+}
+
+/** 잠금 제목(디자인 SCR-020 '잠김' 문구) */
+export function lockedTitleOf(f: Extract<LoginFailure, { kind: 'locked' }>): string {
+  if (f.lock === 'PROTECT') return '보안을 위해 계정을 잠갔습니다.';
+  const minutes = lockedMinutesOf(f);
+  return minutes === null ? '계정이 잠겼습니다.' : `계정이 ${minutes}분 동안 잠겼습니다.`;
+}
+
+/** 잠금 본문 */
+export function lockedBodyOf(f: Extract<LoginFailure, { kind: 'locked' }>): string {
+  return f.lock === 'PROTECT'
+    ? '운영자 확인 후 재초대됩니다'
+    : '업무 이메일로 보낸 링크에서 인증 앱 코드를 넣으면 바로 풀립니다';
+}
+
+/** 폼 위 인라인 오류 한 줄. 서버 title·detail 원문은 그대로 보이지 않는다 */
+export function loginFailureText(f: LoginFailure): string {
+  switch (f.kind) {
+    case 'credentials':
+      return '이메일이나 비밀번호가 맞지 않습니다';
+    case 'code':
+      return f.remainingAttempts === null ? '인증 앱 코드가 맞지 않습니다' : `인증 앱 코드가 맞지 않습니다. ${remainingAttemptsText(f.remainingAttempts)}`;
+    case 'step-expired':
+      return '로그인 단계가 만료되었습니다. 처음부터 다시 로그인해 주세요';
+    case 'locked':
+      return lockedBodyOf(f);
+    case 'human-check':
+      return '사람 확인을 마친 뒤 다시 시도해 주세요';
+    case 'busy':
+      return f.retryAfterSeconds === null
+        ? '같은 계정의 다른 로그인을 처리하고 있습니다. 잠시 뒤 다시 시도해 주세요'
+        : `같은 계정의 다른 로그인을 처리하고 있습니다. ${f.retryAfterSeconds}초 뒤 다시 시도해 주세요`;
+    case 'unavailable':
+      return '서버가 응답하지 못했습니다. 잠시 뒤 다시 시도해 주세요';
+    case 'network':
+      return '서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요';
+    case 'invalid':
+      return '입력한 내용을 확인해 주세요';
+    case 'unknown':
+      return '로그인하지 못했습니다. 잠시 뒤 다시 시도해 주세요';
+  }
+}
+
+/** 다시 시도 버튼을 두는 갈래(같은 요청을 그대로 다시 보내도 되는 것만) */
+export function loginRetryable(f: LoginFailure): boolean {
+  return f.kind === 'busy' || f.kind === 'unavailable' || f.kind === 'network';
+}
+
+/** 로그인 성공 뒤 갈 곳(파트너 홈) */
+export function loginDestination(): string {
+  return routes.events();
+}
+
+/** 화면이 API를 부르는 통로. 시험은 fetch 대신 이 함수를 바꿔 끼운다 */
+export interface LoginTransport {
+  createSession(body: PartnerLoginPasswordStep | PartnerLoginSecondStep, signal?: AbortSignal): Promise<PartnerLoginResponse>;
+}
+
+export type LoginSubmitResult =
+  | { kind: 'totp'; loginStep: string; expiresInSeconds: number }
+  | { kind: 'done' }
+  | { kind: 'failed'; failure: LoginFailure };
+
+function resultOf(r: PartnerLoginResponse): LoginSubmitResult {
+  if (r.next === 'DONE') return { kind: 'done' };
+  if (r.next === 'TOTP' && typeof r.loginStep === 'string' && r.loginStep !== '') {
+    return { kind: 'totp', loginStep: r.loginStep, expiresInSeconds: r.expiresInSeconds };
+  }
+  return { kind: 'failed', failure: { kind: 'unknown', status: null } };
+}
+
+/** 1단계 제출(이메일·비밀번호) → TOTP 단계 또는 실패 */
+export async function submitPassword(
+  transport: LoginTransport,
+  input: { email: string; password: string },
+  signal?: AbortSignal,
+): Promise<LoginSubmitResult> {
+  try {
+    return resultOf(await transport.createSession({ email: input.email, password: input.password }, signal));
+  } catch (e) {
+    return { kind: 'failed', failure: loginFailureOf(e) };
+  }
+}
+
+/** 2단계 제출(loginStep·TOTP 코드) → 완료(쿠키 발급) 또는 실패 */
+export async function submitCode(
+  transport: LoginTransport,
+  input: { loginStep: string; code: string },
+  signal?: AbortSignal,
+): Promise<LoginSubmitResult> {
+  try {
+    return resultOf(await transport.createSession({ loginStep: input.loginStep, code: input.code }, signal));
+  } catch (e) {
+    return { kind: 'failed', failure: loginFailureOf(e) };
+  }
+}
+
+/** 인증 앱 코드 6자리(복구 코드는 이 화면이 아직 받지 않는다, d5 §6.1) */
+export function totpCodeValid(code: string): boolean {
+  return /^\d{6}$/.test(code.replace(/\s/g, ''));
+}
