@@ -31,10 +31,20 @@ import type {
   FraudOpsEventSink,
   FraudTicketDirectory,
   InvestigationAccessLog,
+  InvestigationReplayRead,
+  InvestigationReplaySource,
   InvestigationStore,
   SnapshotVerifier,
   TransferLocks,
 } from '../domain/ports.js';
+import {
+  replayFetchAllowed,
+  replayFileIssue,
+  replayReadOf,
+  replayWindowOf,
+  replayWindowProblem,
+  type ReplayWindowQuery,
+} from '../domain/replay-export.js';
 
 export interface FraudActor {
   readonly accountId: string;
@@ -64,6 +74,11 @@ export interface InvestigationsDeps {
   readonly evidence?: { listBundleIds(eventId: string, caseId: string): Promise<readonly string[]> };
   /** SCR-071 연결 그래프·IP 원문(IR-01). 없으면 빈 그래프이고 IP 원문은 열 수 없다. */
   readonly graph?: FraudGraphSource;
+  /**
+   * F-04-16 조사 원천 리플레이 파일(SCR-069). 실제 ClickHouse `inv` 연결은 뒤 묶음 몫이다.
+   * 없으면 원천 없음으로 보고 410 investigation-source-expired를 낸다(모듈은 닫힌 대역을 넘긴다).
+   */
+  readonly replay?: InvestigationReplaySource;
 }
 
 const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString());
@@ -503,6 +518,66 @@ export class Investigations {
     const evidenceBundleIds = this.d.evidence ? await this.d.evidence.listBundleIds(c.eventId, caseId).catch(() => []) : [];
     await this.allow(actor, 'FRAUD_CASE_GET', { caseId }, c.members.length);
     return { view: this.caseView(c, this.d.now(), snapshot, schedule?.entryOpensAtMs, evidenceBundleIds), version: c.version };
+  }
+
+  /**
+   * F-04-16 조사 원천 리플레이 파일. 사건 존재·조사관 지정·fetch 가드·시간창·보존을 확인한 뒤
+   * 원천의 Arrow IPC 바이트를 그대로 흘려보낸다. 성공은 접속기록(REPLAY_EXPORT) 한 줄로 남는다.
+   * 순서: 지정(403) → 사건(404) → fetch 가드(403) → 회차(404) → 보존(410) → 시간창(422) → 원천(410/503).
+   */
+  async replayExport(
+    actor: FraudActor,
+    caseId: string,
+    query: ReplayWindowQuery,
+    fetch: { mode?: string; site?: string },
+  ): Promise<{ bytes: Uint8Array; rowCount: number }> {
+    await this.authorize(actor, 'REPLAY_EXPORT', { caseId });
+    const c = await this.d.store.getCase(caseId);
+    if (!c) throw problem('not-found', 404, '사건을 찾을 수 없습니다');
+    if (!replayFetchAllowed(fetch)) {
+      // 주소창·링크·교차 출처 시도도 지정 확인 뒤에 남긴다(대량 조회 점검 대상).
+      await this.#record(actor, 'REPLAY_EXPORT', { caseId, eventId: c.eventId }, 'DENIED');
+      throw problem('investigator-required', 403, '같은 출처의 fetch로만 열 수 있습니다');
+    }
+    let schedule: Awaited<ReturnType<SaleScheduleSource['get']>>;
+    try {
+      schedule = await this.d.schedule.get(c.eventId);
+    } catch {
+      throw problem('dependency-unavailable', 503, '회차 일정을 읽지 못했습니다');
+    }
+    if (!schedule) throw problem('not-found', 404, '회차를 찾을 수 없습니다');
+    const s = schedule;
+    if (this.d.now() >= this.#sourceExpiresAt(s)) {
+      throw problem('investigation-source-expired', 410, '조사 원천 보존 기간이 끝났습니다');
+    }
+    const windowProblem = replayWindowProblem(query);
+    if (windowProblem) throw problem('about:blank', 422, '시간창이 올바르지 않습니다');
+    const w = replayWindowOf(query);
+
+    let out: InvestigationReplayRead;
+    try {
+      out = this.d.replay
+        ? await this.d.replay.read({
+            caseId,
+            eventId: c.eventId,
+            opensAtMs: s.opensAtMs,
+            fromMs: w.fromMs,
+            toMs: w.toMs,
+            memberAccountIds: activeMembers(c).map((m) => m.accountId),
+          })
+        : { expired: true };
+    } catch {
+      throw problem('dependency-unavailable', 503, '조사 원천을 읽지 못했습니다');
+    }
+    const file = replayReadOf(out);
+    if (file === 'EXPIRED') {
+      throw problem('investigation-source-expired', 410, '조사 원천 보존 기간이 끝났습니다');
+    }
+    if (replayFileIssue(file.bytes)) {
+      throw problem('dependency-unavailable', 503, '조사 원천 파일이 올바르지 않습니다');
+    }
+    await this.allow(actor, 'REPLAY_EXPORT', { caseId, eventId: c.eventId }, file.rowCount);
+    return file;
   }
 
   /** SCR-071 연결 그래프. IP는 가린 label만 주고 원문은 ipReveal로만 연다(IR-01). */

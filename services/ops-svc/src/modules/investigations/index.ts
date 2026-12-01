@@ -4,6 +4,7 @@ export { Investigations, etag, type FraudActor, type InvestigationsDeps } from '
 export { FraudClusterRunService } from './application/run-cluster.js';
 export { VerifyDailySnapshots } from './application/verify-daily.js';
 export { MemoryInvestigationStore } from './adapters/memory-investigation-store.js';
+export { UnavailableInvestigationReplaySource } from './adapters/unavailable-replay.js';
 export { DrizzleInvestigationStore } from './adapters/db/drizzle-investigation-store.js';
 export { GrpcTransferLocks, UnavailableTransferLocks } from './adapters/grpc-transfer-locks.js';
 export { GrpcFraudTickets } from './adapters/grpc-fraud-tickets.js';
@@ -22,6 +23,21 @@ export {
   UnavailableSnapshotVerifier,
 } from './adapters/logging-ports.js';
 export { snapshotFromForensics, clustersFromForensics } from './domain/investigation.js';
+export {
+  REPLAY_DEFAULT_AFTER_MS,
+  REPLAY_DEFAULT_BEFORE_MS,
+  REPLAY_MAGIC,
+  REPLAY_MAX_FILE_BYTES,
+  REPLAY_WINDOW_MS,
+  defaultReplayWindow,
+  replayFetchAllowed,
+  replayFileIssue,
+  replayReadOf,
+  replayWindowOf,
+  replayWindowProblem,
+  type ReplayWindowProblem,
+  type ReplayWindowQuery,
+} from './domain/replay-export.js';
 export {
   APPEAL_CANCEL_MARGIN_MS,
   APPEAL_DEFAULT_LEAD_MS,
@@ -65,6 +81,9 @@ export type {
   FraudNotifier,
   FraudOpsEventSink,
   InvestigationAccessLog,
+  InvestigationReplayQuery,
+  InvestigationReplayRead,
+  InvestigationReplaySource,
   InvestigationStore,
   SnapshotVerifier,
   TransferLocks,

@@ -23,6 +23,9 @@ import {
   GetOpsFraudCaseGraphParams,
   GetOpsFraudCaseGraphResponse,
   GetOpsFraudCaseParams,
+  GetOpsFraudCaseReplayExportParams,
+  GetOpsFraudCaseReplayExportQueryParams,
+  GetOpsFraudCaseReplayExportResponse,
   GetOpsFraudCaseResponse,
   GetOpsFraudClusterParams,
   GetOpsFraudClusterResponse,
@@ -32,7 +35,7 @@ import {
   UpdateOpsFraudCaseParams,
   UpdateOpsFraudCaseResponse,
 } from '@peaket/contracts/openapi/investigations';
-import { ContractBody, ContractParams, ContractRouteSchema, CurrentPrincipal, IdempotencyRequest, Idempotent, ProblemError, RequestValidationError, Roles, type Principal } from '@peaket/platform';
+import { ContractBody, ContractParams, ContractQuery, ContractRouteSchema, CurrentPrincipal, IdempotencyRequest, Idempotent, ProblemError, RequestValidationError, Roles, type Principal } from '@peaket/platform';
 import type { FastifyReply } from 'fastify';
 import { OPS_ROLES, type AdminRole } from '../../admin-accounts/index.js';
 import { etag, Investigations, type FraudActor } from '../application/investigations.js';
@@ -51,6 +54,8 @@ const reject = (e: unknown): never => {
 
 const ActionBody = CreateOpsFraudCaseActionRequestBody;
 const ClearanceBody = CreateOpsFraudCaseClearanceBody;
+/** 조사 원천 리플레이 파일의 미디어 형식(openapi 200 content). Content-Disposition은 붙이지 않는다. */
+const REPLAY_MEDIA_TYPE = 'application/vnd.apache.arrow.file';
 
 const one = (v: string | string[] | undefined): string | undefined => (typeof v === 'string' ? v : Array.isArray(v) ? v[0] : undefined);
 const listOf = (v: string | string[] | undefined): string[] | undefined => {
@@ -176,6 +181,32 @@ export class InvestigationsController {
       const out = await this.investigations.getCase(actorOf(me), params.caseId);
       void reply.header('etag', etag(out.version));
       return out.view;
+    } catch (e) {
+      reject(e);
+    }
+  }
+
+  @Get('fraud-cases/:caseId/replay-export')
+  @Header('Cache-Control', 'no-store')
+  @Roles([...OPS_ROLES] as AdminRole[])
+  @ContractRouteSchema({
+    params: GetOpsFraudCaseReplayExportParams,
+    query: GetOpsFraudCaseReplayExportQueryParams,
+    responses: { 200: GetOpsFraudCaseReplayExportResponse },
+  })
+  async replayExport(
+    @ContractParams(GetOpsFraudCaseReplayExportParams) params: { caseId: string },
+    @ContractQuery(GetOpsFraudCaseReplayExportQueryParams) query: { fromMs?: number; toMs?: number },
+    @CurrentPrincipal() me: Principal,
+    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Res() reply: FastifyReply,
+  ): Promise<void> {
+    try {
+      const out = await this.investigations.replayExport(actorOf(me), params.caseId, query, {
+        mode: one(headers['sec-fetch-mode']),
+        site: one(headers['sec-fetch-site']),
+      });
+      void reply.header('Content-Type', REPLAY_MEDIA_TYPE).header('Cache-Control', 'no-store').send(Buffer.from(out.bytes));
     } catch (e) {
       reject(e);
     }

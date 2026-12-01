@@ -2,10 +2,17 @@
 // 다른 경로의 ProblemError(type URI)를 바꾸지 않도록 이 오류만 따로 만든다.
 import { ProblemError } from '@peaket/platform';
 
+/** RFC 9457의 기본 type. 이름 붙일 수 없는 422(시간창 등)에 쓴다. */
+export const ABOUT_BLANK = 'about:blank';
+
 export class BareProblemError extends ProblemError {
   constructor(type: string, status: number, title: string) {
-    super({ type, status, title });
-    Object.defineProperty(this, 'type', { value: type, enumerable: true, configurable: true, writable: true });
+    // ProblemError는 케밥 이름만 받는다. about:blank만 이름 없이 그대로 내고, 그 밖의 틀린 이름은 그대로 막는다.
+    super({ type: type === ABOUT_BLANK ? 'about-blank' : type, status, title });
+    if (type === ABOUT_BLANK) {
+      Object.defineProperty(this, 'type', { value: type, enumerable: true, configurable: true, writable: true });
+      Object.defineProperty(this, 'slug', { value: type, enumerable: true, configurable: true, writable: true });
+    }
   }
 }
 

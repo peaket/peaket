@@ -19,10 +19,12 @@ import type {
   FraudOpsEventSink,
   FraudTicketDirectory,
   InvestigationAccessLog,
+  InvestigationReplaySource,
   InvestigationStore,
   SnapshotVerifier,
   TransferLocks,
 } from './domain/ports.js';
+import { UnavailableInvestigationReplaySource } from './adapters/unavailable-replay.js';
 
 export interface InvestigationsModuleDeps {
   readonly store: InvestigationStore;
@@ -49,6 +51,8 @@ export interface InvestigationsModuleDeps {
   readonly evidence?: EvidenceBundlesDeps;
   /** AppModule이 FraudActions와 같은 인스턴스를 쓰기 위해 미리 만든 서비스. 없으면 evidence로 만든다 */
   readonly evidenceServices?: { readonly evidence: EvidenceBundles; readonly posts: ExternalPosts };
+  /** F-04-16 조사 원천 리플레이 파일. 실제 ClickHouse inv 연결 전에는 없고, 없으면 닫힌 대역(410)을 쓴다 */
+  readonly replay?: InvestigationReplaySource;
 }
 
 @Module({})
@@ -77,6 +81,7 @@ export class InvestigationsModule {
           ...(deps.fraudCopies ? { copies: deps.fraudCopies } : {}),
           ...(deps.fraudTickets ? { tickets: deps.fraudTickets } : {}),
           ...(deps.graph ? { graph: deps.graph } : {}),
+          replay: deps.replay ?? new UnavailableInvestigationReplaySource(),
           ...(evidenceServices
             ? {
                 evidence: {

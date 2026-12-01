@@ -325,6 +325,30 @@ export interface InvestigationAccessLog {
   }): Promise<void>;
 }
 
+/**
+ * F-04-16 조사 원천 리플레이 파일. 사건의 회차·시간창을 받아 Arrow IPC 파일 바이트를 돌려준다.
+ * 실제 ClickHouse `inv` 연결(inv_reader)은 뒤 묶음 몫이고, 원천이 없으면 대역이 만료(410)를 돌려준다.
+ * fromMs·toMs는 판매 시작(opensAtMs) 기준 밀리초라 원천이 절대 시각으로 바꾼다(forensic-replay.md §6.7.1).
+ */
+export interface InvestigationReplayQuery {
+  readonly caseId: string;
+  readonly eventId: string;
+  readonly opensAtMs: number;
+  readonly fromMs: number;
+  readonly toMs: number;
+  /** 파일의 `member` 칸을 만드는 데 쓰는 사건 계정 목록. IP 원문·계정 ID는 파일에 싣지 않는다 */
+  readonly memberAccountIds: readonly string[];
+}
+
+export type InvestigationReplayRead =
+  | Uint8Array
+  | { readonly bytes: Uint8Array; readonly rowCount: number }
+  | { readonly expired: true };
+
+export interface InvestigationReplaySource {
+  read(i: InvestigationReplayQuery): Promise<InvestigationReplayRead>;
+}
+
 export interface FraudOpsEventSink {
   emit(i: {
     opsEvent: 'FRAUD_SNAPSHOT' | 'FRAUD_CLUSTER_RUN';
