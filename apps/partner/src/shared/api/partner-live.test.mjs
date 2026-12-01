@@ -85,6 +85,40 @@ test('J-T42 ② 파트너 정산서 타입에 KYC 예고 칸 kycNotice가 있다
   assert.match(src.slice(at, src.indexOf('\n}', at)), /\bkycNotice\??: boolean/);
 });
 
+// ---- F-07-9 T1 LCH-170 SCR-020 판매자 정보·변경 요청(계획 §1 G-09, 계약 getPartnerSellerProfile·createPartnerSellerProfileChangeRequest) ----
+test('F-07-9 T1-01 LCH-170 판매자 정보 GET은 계약 operationId getPartnerSellerProfile과 signal을 쓰고 검토 중 요청을 싣는다', () => {
+  assert.equal(methodOf('getPartnerSellerProfile'), 'GET');
+  const body = fnBody('getPartnerSellerProfile');
+  assert.match(body, /^export async function getPartnerSellerProfile\(signal\?: AbortSignal\)/);
+  assert.match(body, /OPERATIONS\.getPartnerSellerProfile/);
+  assert.match(body, /\bsignal\b/);
+  assert.doesNotMatch(body, /console\./);
+
+  const profile = src.slice(src.indexOf('export interface PartnerSellerProfile'), src.indexOf('\n}', src.indexOf('export interface PartnerSellerProfile')));
+  assert.match(profile, /seller: SellerProfileInfo/);
+  assert.match(profile, /verifiedAt: string \| null/);
+  assert.match(profile, /pendingChange: SellerChangeState \| null/);
+  const state = src.slice(src.indexOf('export interface SellerChangeState'), src.indexOf('\n}', src.indexOf('export interface SellerChangeState')));
+  for (const key of ['requestId', 'status', 'fields', 'requestedAt', 'identityReviewRequired']) assert.match(state, new RegExp(`\\b${key}:`), key);
+});
+
+test('F-07-9 T1-02 LCH-170 변경 요청 POST는 계약 본문과 새 Idempotency-Key만 쓰고 재인증·계좌를 싣지 않는다', () => {
+  assert.equal(methodOf('createPartnerSellerProfileChangeRequest'), 'POST');
+  const body = fnBody('createSellerProfileChangeRequest');
+  assert.match(body, /^export async function createSellerProfileChangeRequest\(body: SellerChangeRequestBody\)/);
+  assert.match(body, /OPERATIONS\.createPartnerSellerProfileChangeRequest/);
+  assert.match(body, /idempotencyKey: newIdempotencyKey\(\)/);
+  assert.match(body, /body,/);
+  assert.match(body, /timeoutMs: 20_000/);
+  assert.doesNotMatch(body, /X-Reauth-Token|reauthToken|accountNumber|accountMasked|console\./);
+  assert.doesNotMatch(body, /query:|params:/);
+
+  const request = src.slice(src.indexOf('export interface SellerChangeRequestBody'), src.indexOf('\n}', src.indexOf('export interface SellerChangeRequestBody')));
+  assert.match(request, /changes: \{ field: SellerProfileField; newValue: string \}\[\]/);
+  assert.match(request, /evidenceRef\?: string/);
+  assert.doesNotMatch(request, /account|reauth/i);
+});
+
 // ---- SCR-027 판매 요약·부정 예매 조치(openapi getPartnerEventReport·getPartnerEventFraudReport) ----
 test('SCR-027 getPartnerEventReport(eventId, signal?)는 계약 GET을 회차 경로 인자·signal로 부른다', () => {
   assert.equal(methodOf('getPartnerEventReport'), 'GET');

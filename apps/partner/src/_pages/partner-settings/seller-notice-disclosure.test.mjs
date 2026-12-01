@@ -1,69 +1,72 @@
-// F-07-9 SCR-020 판매자 정보(I-04, AC-05·AC-06·AC-08). 화면 소스를 읽어 7항목·중개자 고지·
-// 정산 주체 표·계좌 가림·역할 차이가 실제로 그려지는지 본다. TR-06·TR-07: 태그가 요구를 보도록
-// 계좌 가림은 payout-live의 뷰 함수와 PayoutLive 렌더로, 비회원은 실제 분기와 문구로,
-// 복사 문장은 EventOverviewPage·StepSeller의 렌더 식으로 본다. 기준 트리에서 실패한다.
+// F-07-9 T1 LCH-170 SCR-020 판매자 정보의 배선과 문구(AC-05·AC-06·AC-08).
+// 실제 판(SellerLive)이 GET·POST·역할 분기를 실제 함수로 잇는지, 순수 렌더(seller-live-view)가 7항목·법정 고지·
+// 정산 주체 표·계좌 가림을 그리는지 본다. ?state= 미리보기는 보드 그림을 그대로 쓰는지 따로 본다.
+// 정본: transfer-refund §2.2·§4, settlement §3·§6·§9, POL-037·POL-039, ASVS settlement 8.2.3·14.2.6.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-const source = readFileSync(new URL('./ui/SellerPage.tsx', import.meta.url), 'utf8');
+const live = readFileSync(new URL('./ui/live/SellerLive.tsx', import.meta.url), 'utf8');
+const view = readFileSync(new URL('./ui/seller-live-view.ts', import.meta.url), 'utf8');
+const model = readFileSync(new URL('./model/seller-live.ts', import.meta.url), 'utf8');
+const page = readFileSync(new URL('./ui/SellerPage.tsx', import.meta.url), 'utf8');
 
-test('AC-05 판매자 정보는 7항목을 SELLER_FIELDS 순서로 그리고 중개자 고지 원문을 법정 고지 배너에 그린다', () => {
-  assert.match(source, /SELLER_FIELDS\.map/);
-  assert.match(source, /performanceSellerNotice\(seller\.companyName\)/);
-  assert.match(source, /법정 고지/);
-  const notice = source.indexOf('performanceSellerNotice(seller.companyName)');
-  const banner = source.lastIndexOf('banner banner-legal', notice);
-  assert.ok(banner > -1 && notice - banner < 400, '고지가 법정 고지 배너 안에 있지 않다');
+test('F-07-9 T1-14 LCH-170 실제 판은 GET seller-profile·GET payout-account를 함께 부르고 ?state=가 없을 때만 열린다', () => {
+  assert.match(live, /getPartnerSellerProfile\(signal\)/);
+  assert.match(live, /getPayoutAccount\(signal\)/);
+  assert.match(live, /Promise\.allSettled/);
+  assert.match(page, /readParam\(sp, 'state'\) === undefined/);
+  assert.match(page, /<SellerLive isMember=\{pv\.isMember\} \/>/);
+  assert.match(page, /PreviewStateSwitcher path=\{routes\.settingsSeller\(\)\}/);
 });
 
-test('AC-05 정산 주체 표는 판매자·예금주·중개수수료율을 한 곳에서 가져와 행으로 그린다', () => {
-  assert.match(source, /settlementDisclosure\(\{/);
-  assert.match(source, /sellerName:\s*seller\.companyName/);
-  assert.match(source, /payoutHolder:\s*stellaOrg\.payout\.holder/);
-  assert.match(source, /commissionRate:\s*stellaOrg\.commissionRate/);
-  assert.match(source, /중개자 지위와 정산/);
-  assert.match(source, /rows\.map\(/);
-  assert.match(source, /row\.label/);
-  assert.match(source, /row\.value/);
-  assert.match(source, /routes\.settingsPayout\(\)/);
+test('F-07-9 T1-15 LCH-170 [ASVS v5.0.0-8.2.3] 관리자만 변경 요청을 보내고 실무자는 이유 글만 본다(서버 403도 같은 문구)', () => {
+  assert.match(live, /createSellerProfileChangeRequest\(sellerChangeBody\(draft\)\)/);
+  assert.match(live, /if \(isMember\) return;/);
+  assert.match(live, /max-md:hidden/);
+  assert.match(view, /변경 요청은 파트너 관리자만 할 수 있습니다/);
+  assert.match(live, /POL-039/);
+  assert.match(live, /sellerChangeProblemMessage/);
+  assert.doesNotMatch(live, /X-Reauth-Token|reauthToken/);
 });
 
-test('AC-05 계좌는 예금주만 쓰고 전체 번호를 싣지 않는다 [ASVS v5.0.0-14.2.6]', () => {
-  assert.doesNotMatch(source, /accountMasked/);
-  assert.doesNotMatch(source, /accountNumber/);
-  assert.match(source, /payout\.holder/);
+test('F-07-9 T1-15 LCH-170 판매자 정보·정산 주체는 실제 판매자 상호와 정산 계좌 값으로 그린다', () => {
+  assert.match(view, /performanceSellerNotice\(sellerNameOf\(profile\)\)/);
+  assert.match(view, /settlementDisclosure\(\{ sellerName: sellerNameOf\(profile\), payoutHolder: '', commissionRate: '' \}\)/);
+  assert.match(view, /payoutAccountText\(payout, bankNames\)/);
+  assert.match(view, /중개자 지위와 정산/);
+  assert.match(view, /routes|href="\/settings\/payout"|\/settings\/payout/);
 });
 
-test('AC-05 정산 계좌 화면은 은행 이름과 끝 4자리만 그린다 [ASVS v5.0.0-14.2.6]', () => {
-  const payout = readFileSync(new URL('./ui/live/PayoutLive.tsx', import.meta.url), 'utf8');
-  const view = readFileSync(new URL('./model/payout-live.ts', import.meta.url), 'utf8');
-  assert.match(view, /payoutAccountLast4/);
-  assert.match(view, /masked:[\s\S]{0,40}\*\*\*\*\$\{last4\}/);
-  assert.match(payout, /\{view\.bankName\}/);
-  assert.match(payout, /\{view\.last4\}/);
-  assert.doesNotMatch(payout, /view\.masked/);
-  assert.match(payout, /\(끝 4자리\)/);
+test('F-07-9 T1-16 LCH-170 [ASVS v5.0.0-14.2.6] 계좌 전체 번호는 어느 판에도 없다', () => {
+  for (const source of [live, view, model, page]) {
+    assert.doesNotMatch(source, /accountNumber/);
+    assert.doesNotMatch(source, /accountMasked/);
+  }
+  assert.match(model, /payoutAccountLast4/);
+  assert.match(model, /\*\*\*\*\$\{last4\}/);
 });
 
-test('AC-08 판매자 이름·고지는 글자 노드로만 그린다 [ASVS v5.0.0-1.2.1] [ASVS v5.0.0-3.2.2]', () => {
-  assert.doesNotMatch(source, /dangerouslySetInnerHTML/);
+test('F-07-9 T1-16 LCH-170 [ASVS v5.0.0-1.2.1] 판매자 이름·고지는 글자 노드로만 그린다(dangerouslySetInnerHTML 0건)', () => {
+  for (const source of [live, view, page]) assert.doesNotMatch(source, /dangerouslySetInnerHTML\s*[=:]/);
+  assert.match(view, /\{performanceSellerNotice|performanceSellerNotice\(/);
 });
 
-test('AC-05 실무자는 변경 요청을 할 수 없고 그 이유가 모바일·데스크톱에 모두 보인다 [ASVS v5.0.0-8.2.3]', () => {
-  assert.match(source, /pv\.isMember/);
-  assert.match(source, /변경 요청은 파트너 관리자만 할 수 있습니다/);
-  assert.match(source, /banner-warning md:hidden/);
-  assert.match(source, /aria-disabled/);
-});
-
-test('AC-05 판매자 정보 API 계약은 7항목+면제 근거만 주고 정산 계좌를 싣지 않는다 [ASVS v5.0.0-8.2.3]', () => {
+test('F-07-9 T1-17 LCH-170 [ASVS v5.0.0-8.2.3] 판매자 정보 API 계약은 7항목+면제 근거만 주고 정산 계좌를 싣지 않는다', () => {
   const openapi = readFileSync(new URL('../../../../../docs/api/openapi.yaml', import.meta.url), 'utf8');
   const profile = openapi.split('\n').find((l) => l.startsWith('    SellerProfile:'));
   const info = openapi.split('\n').find((l) => l.startsWith('    SellerInfo:'));
   assert.ok(profile && info, 'SellerProfile·SellerInfo 스키마를 찾지 못했다');
   assert.doesNotMatch(profile, /payoutAccount|accountNumber|accountMasked/);
   for (const key of ['legalName', 'representative', 'address', 'phone', 'email', 'businessRegNo', 'mailOrderReportNo', 'exemptionBasis']) assert.ok(info.includes(key), key);
+});
+
+test('F-07-9 T1-17 LCH-170 ?state= 미리보기는 보드 그림(목업 값)을 그대로 쓰고 실제 API를 부르지 않는다', () => {
+  assert.match(page, /stellaOrg\.seller/);
+  assert.match(page, /performanceSellerNotice\(seller\.companyName\)/);
+  assert.match(page, /payoutHolder: stellaOrg\.payout\.holder/);
+  assert.match(page, /commissionRate: stellaOrg\.commissionRate/);
+  assert.match(page, /SELLER_FIELDS\.map/);
 });
 
 test('AC-06·G-06 EventOverviewPage·StepSeller는 복사 문장이 아니라 공용 고지 함수를 렌더한다', () => {

@@ -71,6 +71,48 @@ const LIVE_SELLER = {
   pendingChange: null,
 };
 
+/** F-07-9 SCR-020 판매자 정보 대역. 계좌는 은행·끝 4자리만 싣는다(openapi PartnerSellerProfile·PartnerPayoutAccount). */
+const PAYOUT_ACCOUNT = {
+  bankCode: '20',
+  payoutAccountLast4: '1234',
+  holderVerified: true,
+  holdUntil: null,
+  agencySyncPending: false,
+  version: 1,
+};
+
+const sellerRoutes = (profile = LIVE_SELLER, payout = PAYOUT_ACCOUNT) => ({
+  '/v1/partner/seller-profile': profile,
+  '/v1/partner/payout-account': payout,
+});
+
+const sellerChangeState = (over = {}) => ({
+  requestId: '0190f3a1-7c2e-7a00-8000-000000000901',
+  status: 'IN_REVIEW',
+  fields: ['representative'],
+  requestedAt: '2026-10-15T01:00:00.000Z',
+  identityReviewRequired: true,
+  ...over,
+});
+
+/** 변경 요청 POST만 따로 받는다(나중에 건 route가 먼저 걸린다). 보낸 요청을 돌려주는 함수를 준다 */
+async function stubSellerChange(page, fulfill) {
+  let seen = null;
+  await page.route(`${PARTNER_API}/v1/partner/seller-profile/change-requests`, async (route) => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors(req) });
+    seen = { method: req.method(), headers: req.headers(), body: req.postDataJSON() };
+    return fulfill(route, req);
+  });
+  return () => seen;
+}
+
+const problem = (req, status, type, title) => ({
+  status,
+  headers: { ...cors(req), 'content-type': 'application/problem+json; charset=utf-8', 'cache-control': 'no-store' },
+  body: JSON.stringify({ type, title, status }),
+});
+
 const liveRoutes = (events) => ({
   [`/v1/partner/productions/${LIVE_PRODUCTION}`]: liveDetail(events),
   '/v1/partner/seller-profile': LIVE_SELLER,
@@ -252,12 +294,41 @@ test.describe('FE-T31 파트너 320: 휴대폰에서 큰 화면 전용 일은 �
     await expect(cards.getByText(/아주 긴 상품 이름이 카드에서 잘리지 않는지/)).toBeVisible();
   });
 
-  test('SCR-020 판매자 정보: 고지·정산 주체가 보이고 변경 요청은 숨는다', async ({ page }) => {
+  test('SCR-020 판매자 정보: 실제 API 고지·정산 주체가 보이고 변경 요청은 숨는다', async ({ page }) => {
+    await stubPartnerApi(page, sellerRoutes());
     await openReflowPage(page, { app: 'partner', path: '/settings/seller' });
+    await expect(page.getByRole('heading', { name: '판매자 정보' })).toBeVisible();
+    await expect(page.getByText('(주)피켓공연').first()).toBeVisible();
     await expect(page.getByText(/PEAKET은 통신판매중개자로서 이 공연의 당사자가 아닙니다/)).toBeVisible();
     await expect(page.getByText('중개자 지위와 정산')).toBeVisible();
-    await expect(page.getByText('중개수수료율')).toBeVisible();
+    await expect(page.getByText('중개수수료율', { exact: true })).toBeVisible();
+    await expect(page.getByText('정산 계좌: 우리은행 ****1234 · 예금주 확인 완료')).toBeVisible();
     await expect(page.getByRole('button', { name: '변경 요청' })).toBeHidden();
+    await expect(page.getByText('판매자 정보 변경 요청은 태블릿이나 데스크톱에서 합니다')).toBeVisible();
+    const m = await overflow(page);
+    expect(m.scrollWidth).toBeLessThanOrEqual(m.clientWidth + 1);
+  });
+
+  test('SCR-020 판매자 정보: 검토 중 요청은 요청일·바꿀 항목·POL-039를 보이고 변경 요청은 숨는다', async ({ page }) => {
+    await stubPartnerApi(page, sellerRoutes({ ...LIVE_SELLER, pendingChange: sellerChangeState({ fields: ['legalName', 'representative'] }) }));
+    await openReflowPage(page, { app: 'partner', path: '/settings/seller' });
+    await expect(page.getByText('검토 중 · 10/15 요청').first()).toBeVisible();
+    await expect(page.getByText(/바꿀 항목: 상호 · 대표자/)).toBeVisible();
+    await expect(page.getByText(/POL-039/)).toBeVisible();
+    await expect(page.getByRole('button', { name: '변경 요청' })).toBeHidden();
+  });
+
+  test('SCR-020 판매자 정보: 360에서는 정보 카드와 정산 주체 카드가 1열로 쌓인다', async ({ page }) => {
+    await stubPartnerApi(page, sellerRoutes());
+    await openReflowPage(page, { app: 'partner', path: '/settings/seller' });
+    const info = page.locator('section[aria-labelledby="h-seller"]');
+    const disclosure = page.locator('section[aria-labelledby="h-disclosure"]');
+    const a = await info.boundingBox();
+    const b = await disclosure.boundingBox();
+    expect(a).not.toBeNull();
+    expect(b).not.toBeNull();
+    expect(Math.abs(a.x - b.x)).toBeLessThanOrEqual(1);
+    expect(b.y).toBeGreaterThan(a.y + a.height - 1);
   });
 });
 
@@ -265,9 +336,66 @@ test.describe('FE-T31 파트너 640: 태블릿 768 경계', () => {
   test.use({ viewport: { width: 768, height: 1024 } });
 
   test('SCR-020 판매자 정보: 768에서는 변경 요청이 보이고 안내 카드는 숨는다', async ({ page }) => {
+    await stubPartnerApi(page, sellerRoutes());
     await openReflowPage(page, { app: 'partner', path: '/settings/seller' });
     await expect(page.getByRole('button', { name: '변경 요청' })).toBeVisible();
     await expect(page.getByText('판매자 정보 변경 요청은 태블릿이나 데스크톱에서 합니다')).toBeHidden();
+    const m = await overflow(page);
+    expect(m.scrollWidth).toBeLessThanOrEqual(m.clientWidth + 1);
+  });
+
+  test('SCR-020 판매자 정보: 768에서는 정보 카드와 정산 주체 카드가 2열이다', async ({ page }) => {
+    await stubPartnerApi(page, sellerRoutes());
+    await openReflowPage(page, { app: 'partner', path: '/settings/seller' });
+    const info = await page.locator('section[aria-labelledby="h-seller"]').boundingBox();
+    const disclosure = await page.locator('section[aria-labelledby="h-disclosure"]').boundingBox();
+    expect(info).not.toBeNull();
+    expect(disclosure).not.toBeNull();
+    expect(Math.abs(info.y - disclosure.y)).toBeLessThanOrEqual(2);
+    expect(disclosure.x).toBeGreaterThan(info.x + info.width - 1);
+  });
+
+  test('SCR-020 판매자 정보: 관리자가 바꿀 항목·새 값·근거 서류를 보내면 202를 받고 검토 중으로 바뀐다', async ({ page }) => {
+    await stubPartnerApi(page, sellerRoutes());
+    const seen = await stubSellerChange(page, (route, req) =>
+      route.fulfill({ status: 202, headers: { ...cors(req), 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify(sellerChangeState()) }),
+    );
+    await openReflowPage(page, { app: 'partner', path: '/settings/seller' });
+    await page.getByRole('button', { name: '변경 요청' }).click();
+    await expect(page.getByRole('dialog', { name: '판매자 정보 변경 요청' })).toBeVisible();
+    await page.getByRole('checkbox', { name: '대표자' }).check();
+    await page.getByLabel('대표자 새 값 (필수)').fill('새 대표자');
+    await page.getByLabel('근거 서류 참조').fill('등기부 123');
+    await page.getByRole('button', { name: '변경을 요청합니다' }).click();
+
+    await expect(page.getByText(/변경 요청을 접수했습니다/)).toBeVisible();
+    await expect(page.getByText('검토 중 · 10/15 요청').first()).toBeVisible();
+    const req = seen();
+    expect(req).not.toBeNull();
+    expect(req.method).toBe('POST');
+    expect(req.headers['idempotency-key']).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+    expect(req.body).toEqual({ changes: [{ field: 'representative', newValue: '새 대표자' }], evidenceRef: '등기부 123' });
+  });
+
+  test('SCR-020 판매자 정보: 409 검토 중·422 형식 오류는 각자의 안내 글을 보이고 모달을 닫는다', async ({ page }) => {
+    await stubPartnerApi(page, sellerRoutes());
+    await stubSellerChange(page, (route, req) => route.fulfill(problem(req, 409, 'seller-change-pending', '이미 검토 중인 변경 요청이 있습니다')));
+    await openReflowPage(page, { app: 'partner', path: '/settings/seller' });
+    await page.getByRole('button', { name: '변경 요청' }).click();
+    await page.getByRole('checkbox', { name: '대표자' }).check();
+    await page.getByLabel('대표자 새 값 (필수)').fill('새 대표자');
+    await page.getByRole('button', { name: '변경을 요청합니다' }).click();
+    await expect(page.getByText('이미 검토 중인 변경 요청이 있습니다. 확인이 끝난 뒤 다시 요청해 주세요')).toBeVisible();
+    await expect(page.getByRole('dialog', { name: '판매자 정보 변경 요청' })).toBeHidden();
+
+    await page.unroute(`${PARTNER_API}/v1/partner/seller-profile/change-requests`);
+    await stubSellerChange(page, (route, req) => route.fulfill(problem(req, 422, 'seller-change-invalid', '판매자 정보 변경 요청을 확인해 주세요')));
+    await page.getByRole('button', { name: '변경 요청' }).click();
+    await page.getByRole('checkbox', { name: '대표자' }).check();
+    await page.getByLabel('대표자 새 값 (필수)').fill('새 대표자');
+    await page.getByRole('button', { name: '변경을 요청합니다' }).click();
+    await expect(page.getByText('바꿀 항목과 새 값의 형식을 확인해 주세요')).toBeVisible();
+    await expect(page.getByRole('dialog', { name: '판매자 정보 변경 요청' })).toBeVisible();
   });
 
   test('SCR-024 판매 정책: 768에서는 편집·저장·시뮬레이션이 보인다', async ({ page }) => {
