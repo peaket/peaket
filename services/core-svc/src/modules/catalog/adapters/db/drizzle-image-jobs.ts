@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Database } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
-import type { ImageJobKind, ImageJobRecord } from '../../domain/image-job.js';
+import type { ImageJobKind, ImageJobRecord, ImageJobStore } from '../../domain/image-job.js';
 
 interface Row {
   id: string;
@@ -41,7 +41,7 @@ const map = (r: Row): ImageJobRecord => ({
 });
 
 /** 이미지 작업 표. 시험은 `enqueue({sourceKey, kind}, now)`로 작업을 만들고 `find`·`leaseDue`·`save`를 본다. */
-export class DrizzleImageJobStore {
+export class DrizzleImageJobStore implements ImageJobStore {
   constructor(private readonly database: Database) {}
 
   /** 같은 원본 키는 한 번만 적는다(멱등). */
@@ -52,6 +52,47 @@ export class DrizzleImageJobStore {
       on conflict ("source_key") do nothing
     `);
     return this.find(record.sourceKey);
+  }
+
+  /**
+   * 홈 배너 올리기의 첫 단계: 작업 행을 만들되 next_attempt_at을 비워 작업 워커가 집지 않게 한다.
+   * 같은 원본 키로 다시 오면(같은 request_id 재시도) 그 행을 그대로 돌려준다.
+   */
+  async reserve(record: { id: string; sourceKey: string; kind: ImageJobKind; now: Date }): Promise<ImageJobRecord | undefined> {
+    await this.database.db.execute(sql`
+      insert into image_job ("id", "source_key", "kind", "status", "attempts", "next_attempt_at", "derivative_keys", "created_at", "updated_at")
+      values (${record.id}::uuid, ${record.sourceKey}, ${record.kind}, 'PENDING', 0, null, '[]'::jsonb, ${record.now}, ${record.now})
+      on conflict ("source_key") do nothing
+    `);
+    return this.find(record.sourceKey);
+  }
+
+  /** 올리기가 끝난 작업을 집을 수 있게 한다. 이미 집혔거나 끝난 행은 바꾸지 않는다 */
+  async activate(sourceKey: string, now: Date): Promise<boolean> {
+    const r = (await this.database.db.execute(sql`
+      update image_job
+         set "next_attempt_at" = ${now}, "status" = 'PENDING', "lease_until" = null, "updated_at" = ${now}
+       where "source_key" = ${sourceKey}
+         and "status" = 'PENDING'
+         and "next_attempt_at" is null
+         and "result_status" is null
+    `)) as unknown as { rowCount?: number };
+    return (r.rowCount ?? 0) > 0;
+  }
+
+  /** 첫 시도 결과를 받지 않기로 확정한다. DONE·ACCEPTED로 남은 행도 REJECTED로 바꿔 게시가 집지 않게 한다 */
+  async reject(sourceKey: string, reason: string, now: Date): Promise<void> {
+    await this.database.db.execute(sql`
+      update image_job set
+        "status" = 'DONE',
+        "next_attempt_at" = null,
+        "lease_until" = null,
+        "result_status" = 'REJECTED',
+        "derivative_keys" = '[]'::jsonb,
+        "reject_reason" = ${reason},
+        "updated_at" = ${now}
+      where "source_key" = ${sourceKey}
+    `);
   }
 
   async find(sourceKey: string): Promise<ImageJobRecord | undefined> {

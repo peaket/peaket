@@ -1,7 +1,7 @@
 // 도메인 층: 홈 구성 게시(proto CatalogAdminService.PublishHomeLayout, F-03-5, ADR-0063·0148 결정 7).
 // ops-svc가 저장한 배너·테마를 통째로 받아 core 읽기 표(home_banner·home_theme·home_theme_item)에 옮긴다.
-// 배너 이미지는 이번 범위에서 만들지 않는다. core 이미지 원장에 ACCEPTED로 남은 HOME_BANNER 작업만 쓸 수 있고,
-// 아직 그런 작업을 만드는 경로가 없어 배너가 하나라도 있으면 IMAGE_NOT_FOUND로 거절한다.
+// 배너 이미지는 CreateBannerUpload·CompleteBannerUpload가 image_job에 HOME_BANNER·DONE·ACCEPTED로 남긴 것만 쓸 수 있고,
+// 그 밖의 이미지 ID는 IMAGE_NOT_FOUND로 거절한다(SCR-068, ADR-0148 결정 7).
 import { HOME_BANNER_MAX, HOME_THEME_MAX, HOME_THEME_ITEMS_MAX } from './home-feed.js';
 
 export const HOME_LAYOUT_BANNER_ALT_MAX = 300;

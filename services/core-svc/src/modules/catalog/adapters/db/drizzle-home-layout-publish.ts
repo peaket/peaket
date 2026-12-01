@@ -74,7 +74,26 @@ export class DrizzleHomeLayoutApprovals implements HomeLayoutProductionApprovals
   }
 }
 
-/** image_job에 HOME_BANNER·DONE·ACCEPTED로 남은 작업만 공개 파생본 키로 바꾼다. 아직 만드는 경로가 없어 늘 빈 목록이다 */
+/**
+ * image_job 행에서 게시에 쓸 공개 파생본 키를 고른다. HOME_BANNER·DONE·ACCEPTED인 행만 인정하고(그 밖은 IMAGE_NOT_FOUND),
+ * 준비 위치 키(`staging/banner/{id}/{이름}`)는 공개 키(`banner/{id}/{이름}`)로 바꾼다. 미리보기와 같은 가장 큰 WebP를 쓴다.
+ */
+export function acceptedBannerKeys(rows: readonly { id: string; kind: string; status: string; resultStatus: string | null; derivativeKeys: unknown; width: number | null }[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const row of rows) {
+    if (row.kind !== 'HOME_BANNER' || row.status !== 'DONE' || row.resultStatus !== 'ACCEPTED') continue;
+    const names = Array.isArray(row.derivativeKeys) ? row.derivativeKeys.filter((k): k is string => typeof k === 'string' && k !== '').map(publicKeyOfStaging) : [];
+    const preview = names.filter((n) => n.endsWith('.webp')).at(-1) ?? names.at(-1);
+    if (preview !== undefined) out.set(row.id, preview);
+  }
+  return out;
+}
+
+function publicKeyOfStaging(key: string): string {
+  return key.startsWith('staging/') ? key.slice('staging/'.length) : key;
+}
+
+/** image_job에 HOME_BANNER·DONE·ACCEPTED로 남은 작업만 공개 파생본 키로 바꾼다(CreateBannerUpload·CompleteBannerUpload가 채운다) */
 export class DrizzleHomeBannerImages implements HomeBannerImages {
   constructor(private readonly db: Database) {}
 
@@ -83,17 +102,13 @@ export class DrizzleHomeBannerImages implements HomeBannerImages {
     const valid = [...new Set(imageIds.filter((id) => UUID.test(id)))];
     if (valid.length === 0) return new Map();
     const r = (await this.db.db.execute(sql`
-      select id::text as id, derivative_keys
+      select id::text as id, kind, status, result_status, derivative_keys, width
         from image_job
-       where id = any(${sql.param(valid)}::uuid[])
-         and kind = 'HOME_BANNER'
-         and status = 'DONE'
-         and result_status = 'ACCEPTED'`)) as unknown as { rows: { id: string; derivative_keys: unknown }[] };
-    const out = new Map<string, string>();
-    for (const row of r.rows) {
-      const keys = Array.isArray(row.derivative_keys) ? row.derivative_keys.filter((k): k is string => typeof k === 'string' && k !== '') : [];
-      if (keys[0] !== undefined) out.set(row.id, keys[0]);
-    }
-    return out;
+       where id = any(${sql.param(valid)}::uuid[])`)) as unknown as {
+      rows: { id: string; kind: string; status: string; result_status: string | null; derivative_keys: unknown; width: number | null }[];
+    };
+    return acceptedBannerKeys(
+      r.rows.map((row) => ({ id: row.id, kind: row.kind, status: row.status, resultStatus: row.result_status, derivativeKeys: row.derivative_keys, width: row.width })),
+    );
   }
 }

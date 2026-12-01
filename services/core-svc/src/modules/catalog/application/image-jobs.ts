@@ -3,15 +3,11 @@
 // 첫 시도(attempts 0)의 게시는 core-svc 요청 경로가 맡고, 재시도로 늦게 성공한 파생본만 워커가 공개 위치로 옮긴다.
 import type { Clock } from '@peaket/platform';
 import { type ImageObjectStore, type ImageProcessing, ImageProcessingUnavailable, type ProcessableImageKind } from '../domain/media-ports.js';
-import { DERIVATIVE_MAX_BYTES, derivativeFormatOk, derivativeNames, type DerivativeKind, LONG_SIDE_MAX, PIXELS_MAX, specViolation } from '../domain/production-image.js';
-import { IMAGE_JOB_MAX_ATTEMPTS, nextImageJobState, type ImageJobKind, type ImageJobRecord } from '../domain/image-job.js';
+import { bannerSpecViolation, DERIVATIVE_MAX_BYTES, derivativeFormatOk, derivativeNames, type DerivativeKind, LONG_SIDE_MAX, PIXELS_MAX, specViolation } from '../domain/production-image.js';
+import { IMAGE_JOB_MAX_ATTEMPTS, type ImageJobKind, type ImageJobRecord, type ImageJobStore, nextImageJobState } from '../domain/image-job.js';
 
 export interface ImageJobWorkerDeps {
-  readonly store: {
-    find(sourceKey: string): Promise<ImageJobRecord | undefined>;
-    leaseDue(now: Date, limit: number, leaseMs: number): Promise<ImageJobRecord[]>;
-    save(record: ImageJobRecord): Promise<void>;
-  };
+  readonly store: Pick<ImageJobStore, 'find' | 'leaseDue' | 'save'>;
   readonly processing: ImageProcessing;
   readonly objects: ImageObjectStore;
   readonly clock: Clock;
@@ -84,6 +80,17 @@ export class ImageJobWorker {
     try {
       const outcome = await this.d.processing.process({ sourceKey: job.sourceKey, kind: processableKind(job.kind), timeoutMs: 30_000 });
       if (outcome.status === 'ACCEPTED') {
+        // 홈 배너는 가로 1,240×400px 이상만 받는다. 첫 시도에서도 여기서 확정해, 요청 경로가 결과를 놓쳐도
+        // image_job에 DONE·ACCEPTED로 남아 게시에 쓰이지 않게 한다(SCR-068, ADR-0063).
+        if (job.kind === 'HOME_BANNER') {
+          const bad = bannerSpecViolation(outcome.width, outcome.height);
+          if (bad) {
+            await this.#discard(job);
+            await this.#save(job, now, { status: 'DONE', attempts: job.attempts + 1, resultStatus: 'REJECTED' }, { rejectReason: bad, derivativeKeys: [] });
+            out.done++;
+            return;
+          }
+        }
         // 첫 시도는 요청 경로가 게시한다. 재시도로 늦게 성공하면 여기서 검증·게시하고 원본·준비 위치를 지운다.
         if (job.attempts > 0) {
           await this.#publish(job, outcome);

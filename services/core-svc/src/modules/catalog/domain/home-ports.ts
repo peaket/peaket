@@ -19,8 +19,8 @@ export interface HomeLayoutProductionApprovals {
 }
 
 /**
- * 홈 배너 이미지 원장. CreateBannerUpload가 만든 HOME_BANNER 작업 가운데 ACCEPTED인 것만 공개 파생본 키로 바꾼다.
- * 배너 업로드 경로가 아직 없어 운영 조립의 기본값은 빈 목록이다(그래서 배너가 있으면 IMAGE_NOT_FOUND).
+ * 홈 배너 이미지 원장. CreateBannerUpload·CompleteBannerUpload가 만든 HOME_BANNER 작업 가운데 DONE·ACCEPTED인 것만
+ * 공개 파생본 키로 바꾼다(SCR-068, ADR-0148 결정 7). 그 밖의 ID는 IMAGE_NOT_FOUND다.
  */
 export interface HomeBannerImages {
   accepted(imageIds: readonly string[]): Promise<ReadonlyMap<string, string>>;

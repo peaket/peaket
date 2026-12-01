@@ -25,6 +25,9 @@ export class MemoryImageObjectStore implements ImageObjectStore {
   async putQuarantine(key: string, bytes: Uint8Array): Promise<void> {
     this.quarantine.set(checked(QUARANTINE, key), bytes);
   }
+  async quarantineSize(key: string): Promise<number | undefined> {
+    return this.quarantine.get(checked(QUARANTINE, key))?.length;
+  }
   async deleteQuarantine(key: string): Promise<void> {
     this.quarantine.delete(checked(QUARANTINE, key));
   }
@@ -72,6 +75,14 @@ export class LocalFolderImageStore implements ImageObjectStore {
 
   async putQuarantine(key: string, bytes: Uint8Array): Promise<void> {
     await this.#write(this.#path(checked(QUARANTINE, key)), bytes);
+  }
+  async quarantineSize(key: string): Promise<number | undefined> {
+    try {
+      return (await stat(this.#path(checked(QUARANTINE, key)))).size;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      throw e;
+    }
   }
   async deleteQuarantine(key: string): Promise<void> {
     await rm(this.#path(checked(QUARANTINE, key)), { force: true });

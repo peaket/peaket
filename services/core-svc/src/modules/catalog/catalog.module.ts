@@ -18,6 +18,11 @@ import { DrizzleSaleStore } from './adapters/db/drizzle-sale-store.js';
 import { DrizzleSeatmapLayoutStore } from './adapters/db/drizzle-seatmap-layout.js';
 import { DrizzleSearchIndex } from './adapters/db/drizzle-search-index.js';
 import { MemoryImageObjectStore } from './adapters/image-store.js';
+import { DrizzleImageJobStore } from './adapters/db/drizzle-image-jobs.js';
+import { MemoryImageJobStore } from './adapters/memory-image-jobs.js';
+import { BannerUploads } from './application/banner-uploads.js';
+import { BannerUploadController } from './inbound/banner-upload.controller.js';
+import { IMAGE_JOB_STORE, type ImageJobStore } from './domain/image-job.js';
 import { MemoryCatalogRepository, MemoryProductionMedia } from './adapters/memory-catalog-repository.js';
 import { MemorySaleStore } from './adapters/memory-sale-store.js';
 import { MemorySeatmapLayoutStore } from './adapters/memory-seatmap-layout.js';
@@ -130,6 +135,8 @@ export interface MediaWiring {
   imageOrigin: string;
   processing: ImageProcessing;
   store: ImageObjectStore;
+  /** 이미지 작업 원장(메모리 시험이 홈 배너 두 단계 올리기를 같은 표로 볼 때). DB 조립은 DB 표를 쓴다 */
+  imageJobs?: ImageJobStore;
   seatmap: SeatmapParser;
   /** 없으면 기록만 하는 어댑터(실제 CDN 어댑터는 배포 단계) */
   cdn?: CdnInvalidation;
@@ -182,11 +189,12 @@ const noStore = (_req: unknown, res: { setHeader(name: string, value: string): u
 
 /**
  * 검색 경로(`/v1/search`로 시작하는 모든 주소)는 먼저 no-store를 단다. 처리기가 200 JSON을 낼 때만 공개 캐시 머리로 바꾼다.
- * 그래서 정의 밖 경로(`/v1/search/x.css` 등)의 404와 400·503에는 공개 캐시 머리가 없다(캐시 기만 방지, ADR-0271 결정 10, catalog-review 14.2.5)
+ * 그래서 정의 밖 경로(`/v1/search/x.css` 등)의 404와 400·503에는 공개 캐시 머리가 없다(캐시 기만 방지, ADR-0271 결정 10, catalog-review 14.2.5).
+ * 홈 피드·홈 캐시·홈 배너 내부 올리기 경로도 같은 이유로 no-store다.
  */
 const searchNoStore = (req: { url?: string; originalUrl?: string }, res: { setHeader(name: string, value: string): unknown }, next: () => void): void => {
   const url = req.originalUrl ?? req.url ?? '';
-  if (url.startsWith('/v1/search') || url.startsWith('/v1/home') || url.startsWith('/internal/v1/home-cache')) res.setHeader('cache-control', 'no-store');
+  if (url.startsWith('/v1/search') || url.startsWith('/v1/home') || url.startsWith('/internal/v1/home-cache') || url.startsWith('/internal/v1/banner-uploads')) res.setHeader('cache-control', 'no-store');
   next();
 };
 
@@ -252,7 +260,7 @@ export class CatalogModule implements NestModule {
       | { storage: 'memory'; repository?: MemoryCatalogRepository; media?: Partial<MediaWiring>; saleConfigs?: SaleConfigStore; opsApprovals?: OpsApprovalClient; saleOpen?: SaleOpen; saleConfigMetrics?: SaleConfigMetrics; payoutRegistration?: PayoutRegistrationPort; pgDefaults?: PgDefaults; home?: HomeMemoryWiring },
   ): DynamicModule {
     const shared = [GetEventSummary, CreateProduction, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, ApproveSaleReview, RejectSaleReview, GetDemandForecast, ChangeEventScale, Promoters, ApplyContractApproval, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator];
-    const controllers = [EventSummaryController, PartnerProductionController, PartnerSaleReviewController, PartnerDirectoryController, WishController, PartnerMediaController, PartnerSeatmapController, PartnerSeatmapTemplatesController, PartnerSalePolicyController, PartnerSaleEligibilityController, PartnerEventController, SearchController, OpsSaleReviewController, OpsArtistController, OpsPlaceController, InternalSaleConfigController, InternalEntryClosedController, OpsEventController, OpsPromoterController, PartnerHomeController, InternalPromoterController, HomeController, InternalHomeCacheController];
+    const controllers = [EventSummaryController, PartnerProductionController, PartnerSaleReviewController, PartnerDirectoryController, WishController, PartnerMediaController, PartnerSeatmapController, PartnerSeatmapTemplatesController, PartnerSalePolicyController, PartnerSaleEligibilityController, PartnerEventController, SearchController, OpsSaleReviewController, OpsArtistController, OpsPlaceController, InternalSaleConfigController, InternalEntryClosedController, OpsEventController, OpsPromoterController, PartnerHomeController, InternalPromoterController, HomeController, InternalHomeCacheController, BannerUploadController];
     if (o.storage === 'database') {
       return {
         module: CatalogModule,
@@ -306,6 +314,13 @@ export class CatalogModule implements NestModule {
           },
           { provide: NEXT_CACHE_INVALIDATOR, useClass: HttpNextCacheInvalidator },
           { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN },
+          { provide: IMAGE_JOB_STORE, useFactory: (db: Database) => new DrizzleImageJobStore(db), inject: [DATABASE] },
+          {
+            provide: BannerUploads,
+            useFactory: (jobs: ImageJobStore, processing: ImageProcessing, objects: ImageObjectStore, origin: string, clock: Clock) =>
+              new BannerUploads({ jobs, processing, objects, origin, clock, log: (line) => console.log(JSON.stringify({ level: 'info', ...line })) }),
+            inject: [IMAGE_JOB_STORE, IMAGE_PROCESSING, IMAGE_OBJECT_STORE, IMAGE_ORIGIN, CLOCK],
+          },
           ...mediaProviders(o.media, false),
         ],
       };
@@ -355,6 +370,12 @@ export class CatalogModule implements NestModule {
         },
         { provide: NEXT_CACHE_INVALIDATOR, useClass: HttpNextCacheInvalidator },
         { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN },
+        { provide: IMAGE_JOB_STORE, useValue: o.media?.imageJobs ?? new MemoryImageJobStore() },
+        {
+          provide: BannerUploads,
+          useFactory: (jobs: ImageJobStore, processing: ImageProcessing, objects: ImageObjectStore, origin: string, clock: Clock) => new BannerUploads({ jobs, processing, objects, origin, clock }),
+          inject: [IMAGE_JOB_STORE, IMAGE_PROCESSING, IMAGE_OBJECT_STORE, IMAGE_ORIGIN, CLOCK],
+        },
         ...mediaProviders(o.media ?? {}, true),
       ],
     };

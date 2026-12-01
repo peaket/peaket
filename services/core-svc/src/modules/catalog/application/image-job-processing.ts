@@ -2,13 +2,10 @@
 // 요청은 작업을 적고 완료를 기다린다. waitMs는 완료 확인 폴링 간격이고 총 대기 시한은 process({timeoutMs})다.
 import type { Clock } from '@peaket/platform';
 import { type ProcessOutcome, ImageProcessingUnavailable, type ProcessableImageKind } from '../domain/media-ports.js';
-import type { ImageJobKind, ImageJobRecord } from '../domain/image-job.js';
+import type { ImageJobKind, ImageJobRecord, ImageJobStore } from '../domain/image-job.js';
 
 export interface ImageJobProcessingDeps {
-  readonly store: {
-    enqueue(record: { sourceKey: string; kind: ImageJobKind; derivativeKeys?: string[] }, now: Date): Promise<ImageJobRecord | undefined>;
-    find(sourceKey: string): Promise<ImageJobRecord | undefined>;
-  };
+  readonly store: Pick<ImageJobStore, 'enqueue' | 'find'>;
   readonly clock: Clock;
   /** 완료 확인 폴링 간격(ms). 총 대기 시한이 아니다. */
   readonly waitMs?: number;

@@ -70,6 +70,42 @@ export interface HomeLayoutPublisher {
   publish(input: HomeLayoutPublishInput): Promise<HomeLayoutPublishResult>;
 }
 
+/** core-svc CatalogAdminService.CreateBannerUpload·CompleteBannerUpload를 묶은 포트(SCR-068, ADR-0148 결정 7) */
+export interface HomeBannerImageUploadInput {
+  /** ops-svc 감사 기록 ID. core가 이 값으로 이미지 ID를 정해 재시도에도 같다 */
+  readonly requestId: string;
+  readonly bytes: Uint8Array;
+  readonly contentType: string;
+  readonly fileName: string;
+  readonly actedBy: string;
+}
+
+export interface HomeBannerImageUploadResult {
+  readonly imageId: string;
+  readonly previewUrl: string;
+}
+
+/** core가 이미지를 받지 않았다(415·422) */
+export class HomeBannerImageRejected extends Error {
+  /** TOO_LARGE는 올린 파일이 10MB를 넘은 것이고(413), PIXEL_LIMIT은 화소 상한(422)이다 */
+  constructor(readonly reason: 'TYPE' | 'TOO_LARGE' | 'PIXEL_LIMIT' | 'TOO_SMALL' | 'MALWARE' | 'UNKNOWN') {
+    super(`banner image rejected: ${reason}`);
+    this.name = 'HomeBannerImageRejected';
+  }
+}
+
+/** core 처리 작업이 답하지 않았거나 올리기 주소를 쓸 수 없었다(503 '잠시 뒤 다시') */
+export class HomeBannerImageUnavailable extends Error {
+  constructor(readonly retryAfterSeconds = 30) {
+    super('banner image unavailable');
+    this.name = 'HomeBannerImageUnavailable';
+  }
+}
+
+export interface HomeBannerImageUploader {
+  upload(input: HomeBannerImageUploadInput): Promise<HomeBannerImageUploadResult>;
+}
+
 export interface HomeLayoutDeps {
   readonly store: HomeLayoutStore;
   readonly audit: HomeLayoutAudit;

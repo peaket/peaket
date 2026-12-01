@@ -38,6 +38,8 @@ export interface ImageProcessing {
 /** 원본과 파생본을 두는 곳(격리 원본 쓰기·지우기, 준비 위치 읽기·지우기, 공개 위치 쓰기·지우기). 키는 서버가 만든 이미지 ID로만 만든다 */
 export interface ImageObjectStore {
   putQuarantine(key: string, bytes: Uint8Array): Promise<void>;
+  /** 격리 원본의 크기(바이트, 읽지 않고 본다). 없으면 undefined */
+  quarantineSize(key: string): Promise<number | undefined>;
   deleteQuarantine(key: string): Promise<void>;
   /** 없으면 undefined */
   readStaging(key: string): Promise<Uint8Array | undefined>;

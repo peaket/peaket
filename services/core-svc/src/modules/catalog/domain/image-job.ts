@@ -21,6 +21,26 @@ export interface ImageJobRecord {
   updatedAt: Date;
 }
 
+/** 작업 원장 저장소(어댑터가 구현한다). 작업 워커·요청 경로가 같은 표를 본다 */
+export const IMAGE_JOB_STORE = Symbol('IMAGE_JOB_STORE');
+
+export interface ImageJobStore {
+  /** 같은 원본 키는 한 번만 적는다(멱등). */
+  enqueue(record: { sourceKey: string; kind: ImageJobKind; derivativeKeys?: string[] }, now: Date): Promise<ImageJobRecord | undefined>;
+  find(sourceKey: string): Promise<ImageJobRecord | undefined>;
+  save(record: ImageJobRecord): Promise<void>;
+  leaseDue(now: Date, limit: number, leaseMs: number): Promise<ImageJobRecord[]>;
+  /**
+   * 아직 처리할 수 없는 작업을 미리 적는다(홈 배너 올리기 첫 단계). next_attempt_at을 비워 두어 작업 워커가 집지 않는다.
+   * 같은 원본 키가 이미 있으면 그 행을 돌려준다.
+   */
+  reserve(record: { id: string; sourceKey: string; kind: ImageJobKind; now: Date }): Promise<ImageJobRecord | undefined>;
+  /** 미리 적은 작업을 지금 집을 수 있게 한다(올리기 둘째 단계). 바뀐 행이 없으면 false */
+  activate(sourceKey: string, now: Date): Promise<boolean>;
+  /** 첫 시도 처리 결과를 받지 않기로 확정한다(게시에 쓸 수 없는 이미지). 이미 DONE이어도 REJECTED로 바꾼다 */
+  reject(sourceKey: string, reason: string, now: Date): Promise<void>;
+}
+
 export interface NextImageJobState {
   status: ImageJobStatus;
   attempts: number;

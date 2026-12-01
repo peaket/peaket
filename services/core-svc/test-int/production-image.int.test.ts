@@ -71,6 +71,9 @@ class TestStore implements ImageObjectStore {
     if (this.mode.failPutQuarantine) throw new Error('격리 쓰기 실패(시험)');
     return this.inner.putQuarantine(k, b);
   }
+  async quarantineSize(k: string) {
+    return this.inner.quarantineSize(k);
+  }
   async deleteQuarantine(k: string) {
     if (this.mode.failDeletes) throw new Error('지우기 실패(시험)');
     return this.inner.deleteQuarantine(k);

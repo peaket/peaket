@@ -89,6 +89,16 @@ export class S3ImageObjectStore implements ImageObjectStore {
     );
   }
 
+  async quarantineSize(key: string): Promise<number | undefined> {
+    try {
+      const r = await this.#client.send(new HeadObjectCommand({ Bucket: this.#bucket, Key: checked(QUARANTINE, key) }));
+      return r.ContentLength;
+    } catch (e) {
+      if (isNotFound(e)) return undefined;
+      throw e;
+    }
+  }
+
   async deleteQuarantine(key: string): Promise<void> {
     await this.#client.send(new DeleteObjectCommand({ Bucket: this.#bucket, Key: checked(QUARANTINE, key) }));
   }

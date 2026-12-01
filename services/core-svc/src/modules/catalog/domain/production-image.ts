@@ -11,6 +11,9 @@ export const ALT_MAX = 300;
 export const POSTER_MIN_WIDTH = 800;
 export const POSTER_MIN_HEIGHT = 1_000;
 export const DETAIL_MIN_WIDTH = 800;
+/** 홈 배너(SCR-068)의 최소 가로 폭·높이 [가정](SCR-068·d5 §7.16, ADR-0063) */
+export const BANNER_MIN_WIDTH = 1_240;
+export const BANNER_MIN_HEIGHT = 400;
 export const LONG_SIDE_MAX = 20_000;
 export const PIXELS_MAX = 40_000_000;
 /** 파트너 multipart 받기 칸막이: 파드마다 동시 4 [가정], 차면 429 Retry-After 10초 [가정](ADR-0257 결정 2, docs/verification.md §4.1) */
@@ -106,10 +109,22 @@ export function specViolation(kind: ImageKind, width: number, height: number): S
   return width >= DETAIL_MIN_WIDTH ? undefined : 'DETAIL_SPEC';
 }
 
+/**
+ * 홈 배너 작업이 돌려준 폭·높이를 다시 본다(SCR-068, d5 §7.16). 가로 1,240×400px 이상이고 공통 상한 안이어야 한다.
+ * 거절 사유는 image-worker ProcessImage의 값(TOO_SMALL·TOO_LARGE)과 같다.
+ */
+export function bannerSpecViolation(width: number, height: number): 'TOO_SMALL' | 'TOO_LARGE' | undefined {
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) return 'TOO_LARGE';
+  if (Math.max(width, height) > LONG_SIDE_MAX || width * height > PIXELS_MAX) return 'TOO_LARGE';
+  return width >= BANNER_MIN_WIDTH && height >= BANNER_MIN_HEIGHT ? undefined : 'TOO_SMALL';
+}
+
 /** 격리 원본 키. 서버가 만든 이미지 ID로만 만든다(사용자 파일 이름은 쓰지 않는다) */
 export type DerivativeKind = 'POSTER' | 'DETAIL' | 'HOME_BANNER' | 'REVIEW_PHOTO';
 
 export const quarantineKey = (imageId: string) => `quarantine/production/${imageId}`;
+/** 홈 배너의 격리 원본 키(image-worker가 읽는 `quarantine/banner/{imageId}`) */
+export const bannerQuarantineKey = (imageId: string) => `quarantine/banner/${imageId}`;
 /**
  * 파생본 이름. 공연·배너는 원본 폭 이하의 320·640·960·1,280px만(원본보다 넓은 칸은 만들지 않는다),
  * 후기 사진은 240px과 원본 긴 변이 1,280px 이상일 때만 1,280px(WebP)이다(HOT-200, docs/data.md §1).
@@ -118,12 +133,17 @@ export const derivativeNames = (width: number, kind: DerivativeKind = 'POSTER'):
   if (kind === 'REVIEW_PHOTO') return width >= 1280 ? ['240.webp', '1280.webp'] : ['240.webp'];
   return DERIVATIVE_WIDTHS.filter((w) => w <= width).flatMap((w) => DERIVATIVE_FORMATS.map((f) => `${w}.${f}`));
 };
-export const stagingKey = (imageId: string, name: string) => `staging/production/${imageId}/${name}`;
-export const publicKey = (imageId: string, name: string) => `production/${imageId}/${name}`;
+const PREFIX_OF: Record<DerivativeKind, string> = { POSTER: 'production', DETAIL: 'production', HOME_BANNER: 'banner', REVIEW_PHOTO: 'review' };
+/** 그 종류의 준비 위치 키(공연·홈 배너·후기 사진이 접두사로 갈린다) */
+export const stagingKeyOf = (kind: DerivativeKind, imageId: string, name: string) => `staging/${PREFIX_OF[kind]}/${imageId}/${name}`;
+export const publicKeyOf = (kind: DerivativeKind, imageId: string, name: string) => `${PREFIX_OF[kind]}/${imageId}/${name}`;
+/** 공연 이미지의 준비 위치 키(기존 호출부 호환) */
+export const stagingKey = (imageId: string, name: string) => stagingKeyOf('POSTER', imageId, name);
+export const publicKey = (imageId: string, name: string) => publicKeyOf('POSTER', imageId, name);
 
-/** 돌아온 파생본 키가 정확히 그 이미지의 준비 위치 여덟 개인가(모자람·남음·겹침·접두사 밖은 아니다) */
+/** 돌아온 파생본 키가 정확히 그 이미지·종류의 준비 위치 키 집합인가(모자람·남음·겹침·접두사 밖은 아니다) */
 export function derivativeKeysMatch(imageId: string, keys: readonly string[], width: number, kind: DerivativeKind = 'POSTER'): boolean {
-  const want = derivativeNames(width, kind).map((n) => stagingKey(imageId, n));
+  const want = derivativeNames(width, kind).map((n) => stagingKeyOf(kind, imageId, n));
   return keys.length === want.length && new Set(keys).size === keys.length && want.every((k) => keys.includes(k));
 }
 
@@ -134,6 +154,25 @@ export const imageBaseUrl = (origin: string, imageId: string) => `${origin.repla
 export function derivativeUrls(origin: string, imageId: string, width?: number): Record<string, string> {
   const base = imageBaseUrl(origin, imageId);
   return Object.fromEntries(derivativeNames(width ?? DERIVATIVE_WIDTHS.at(-1)!).map((n) => [n, `${base}/${n}`]));
+}
+
+/**
+ * 홈 배너 미리보기로 쓸 공개 파생본 이름. 원본 폭 이하에서 만든 WebP 가운데 가장 큰 폭을 쓴다
+ * (1,240px 원본이면 960.webp, 1,280px 이상이면 1280.webp).
+ */
+export function bannerPreviewName(width: number): string {
+  const names = derivativeNames(width, 'HOME_BANNER').filter((n) => n.endsWith('.webp'));
+  return names.at(-1) ?? derivativeNames(width, 'HOME_BANNER').at(-1)!;
+}
+
+/** 공개 파생본 키(`banner/{imageId}/{이름}`) */
+export function bannerPublicKey(imageId: string, width: number): string {
+  return `banner/${imageId}/${bannerPreviewName(width)}`;
+}
+
+/** 홈 배너 미리보기 주소(이미지 출처 + 공개 파생본 키). 게시의 image_key도 이 공개 키다 */
+export function bannerPreviewUrl(origin: string, imageId: string, width: number): string {
+  return `${origin.replace(/\/+$/, '')}/${bannerPublicKey(imageId, width)}`;
 }
 
 /**

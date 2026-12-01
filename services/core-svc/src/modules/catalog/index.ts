@@ -31,9 +31,14 @@ export { GrpcSeatmapParser, hostPort } from './adapters/seatmap-worker-client.js
 export { LocalFolderImageStore, MemoryImageObjectStore } from './adapters/image-store.js';
 export { S3ImageObjectStore } from './adapters/image-store-s3.js';
 export { DrizzleImageJobStore } from './adapters/db/drizzle-image-jobs.js';
+export { MemoryImageJobStore } from './adapters/memory-image-jobs.js';
 export { ImageJobWorker } from './application/image-jobs.js';
 export { ImageJobProcessing } from './application/image-job-processing.js';
-export type { ImageJobKind, ImageJobRecord, ImageJobStatus } from './domain/image-job.js';
+export { BannerUploads, BannerUploadInvalid, BannerUploadUnavailable, BANNER_PROCESSING_TIMEOUT_MS, BANNER_UPLOAD_PATH, BANNER_UPLOAD_TTL_MS, imageIdOfRequest, type BannerRejectReason, type BannerUploadCompletion, type BannerUploadCreateInput, type BannerUploadCreateView } from './application/banner-uploads.js';
+export { bannerUploadHandlers, type BannerUploadGrpcOptions } from './inbound/banner-upload.grpc.js';
+export { acceptedBannerKeys } from './adapters/db/drizzle-home-layout-publish.js';
+export { BANNER_MIN_HEIGHT, BANNER_MIN_WIDTH, bannerPreviewName, bannerPreviewUrl, bannerPublicKey, bannerQuarantineKey, bannerSpecViolation } from './domain/production-image.js';
+export { IMAGE_JOB_STORE, type ImageJobKind, type ImageJobRecord, type ImageJobStatus, type ImageJobStore } from './domain/image-job.js';
 export { LocalFolderPublicFileStore, MemoryPublicFileStore } from './adapters/public-file-store.js';
 export type { PublicFileStore, PublishLimits } from './domain/seatmap-ports.js';
 export { MemoryCdnInvalidation } from './adapters/cdn-invalidation.js';
