@@ -15,6 +15,7 @@ export const ListOpsArtists200 = zod.object({
   "items": zod.array(zod.object({
   "artistId": zod.string().optional(),
   "name": zod.string().optional(),
+  "version": zod.int().optional().describe('다른 이름 고치기의 If-Match 판'),
   "aliases": zod.array(zod.string()).optional()
 })).optional(),
   "nextCursor": zod.string().nullish()

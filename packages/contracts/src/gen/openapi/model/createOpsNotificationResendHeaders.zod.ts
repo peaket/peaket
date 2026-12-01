@@ -12,7 +12,8 @@
 import * as zod from 'zod';
 
 export const CreateOpsNotificationResendHeaders = zod.object({
-  "Idempotency-Key": zod.uuid()
+  "Idempotency-Key": zod.uuid(),
+  "X-Requested-With": zod.string()
 })
 
 export type CreateOpsNotificationResendHeaders = zod.input<typeof CreateOpsNotificationResendHeaders>;

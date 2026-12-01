@@ -180,6 +180,8 @@ import type {
   ListOpsFanTicketsParams,
   ListOpsFanTransfersParams,
   ListOpsNoticeTemplatesParams,
+  ListOpsNotificationDeliveries200,
+  ListOpsNotificationDeliveriesParams,
   ListOpsNotificationTemplates200,
   ListOpsNotificationTemplatesParams,
   ListOpsPartnerNoticesParams,
@@ -20364,9 +20366,154 @@ export const useCreateOpsAuthInvitationCompletion = <TError = ErrorType<ProblemR
       > => {
       return useMutation(getCreateOpsAuthInvitationCompletionMutationOptions(options), queryClient);
     }
-    export type createOpsNotificationResendResponse202 = {
+    export type listOpsNotificationDeliveriesResponse200 = {
+  data: ListOpsNotificationDeliveries200
+  status: 200
+}
+
+export type listOpsNotificationDeliveriesResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type listOpsNotificationDeliveriesResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listOpsNotificationDeliveriesResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type listOpsNotificationDeliveriesResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type listOpsNotificationDeliveriesResponseSuccess = (listOpsNotificationDeliveriesResponse200) & {
+  headers: Headers;
+};
+export type listOpsNotificationDeliveriesResponseError = (listOpsNotificationDeliveriesResponse400 | listOpsNotificationDeliveriesResponse401 | listOpsNotificationDeliveriesResponse403 | listOpsNotificationDeliveriesResponse503) & {
+  headers: Headers;
+};
+
+export const getListOpsNotificationDeliveriesUrl = (params?: ListOpsNotificationDeliveriesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/ops/notification-deliveries?${stringifiedParams}` : `/v1/ops/notification-deliveries`
+}
+
+/**
+ * FR-053, docs/features/notify.md §4.10.1, ADR-0389, docs/design/d5-screen-blueprint.md §7.6. CS 처리함의 알림 미도달 건이다. status를 주지 않으면 미도달(FAILED·DEAD·EXPIRED)만 최근 순으로 준다. 받는 사람은 가린 값(이메일 첫 글자·휴대폰 끝 네 자리)뿐이고 원문 이메일·전화번호와 주문 ID 원문은 싣지 않는다. 화면은 deliveryId로 다시 보내기를 부른다. Cache-Control: private, no-store
+ * @summary 알림 발송 기록 목록(SCR-045 알림 미도달 건)
+ */
+export const listOpsNotificationDeliveries = async (params?: ListOpsNotificationDeliveriesParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsNotificationDeliveriesResponseSuccess> => {
+
+  return orvalFetch<listOpsNotificationDeliveriesResponseSuccess>(getListOpsNotificationDeliveriesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListOpsNotificationDeliveriesQueryKey = (params?: ListOpsNotificationDeliveriesParams,) => {
+    return [
+    `/v1/ops/notification-deliveries`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListOpsNotificationDeliveriesQueryOptions = <TData = Awaited<ReturnType<typeof listOpsNotificationDeliveries>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(params?: ListOpsNotificationDeliveriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsNotificationDeliveries>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListOpsNotificationDeliveriesQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listOpsNotificationDeliveries>>> = ({ signal }) => listOpsNotificationDeliveries(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listOpsNotificationDeliveries>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListOpsNotificationDeliveriesQueryResult = NonNullable<Awaited<ReturnType<typeof listOpsNotificationDeliveries>>>
+export type ListOpsNotificationDeliveriesQueryError = ErrorType<ProblemResponse | UnauthorizedResponse>
+
+
+export function useListOpsNotificationDeliveries<TData = Awaited<ReturnType<typeof listOpsNotificationDeliveries>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+ params: undefined |  ListOpsNotificationDeliveriesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsNotificationDeliveries>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listOpsNotificationDeliveries>>,
+          TError,
+          Awaited<ReturnType<typeof listOpsNotificationDeliveries>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListOpsNotificationDeliveries<TData = Awaited<ReturnType<typeof listOpsNotificationDeliveries>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+ params?: ListOpsNotificationDeliveriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsNotificationDeliveries>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listOpsNotificationDeliveries>>,
+          TError,
+          Awaited<ReturnType<typeof listOpsNotificationDeliveries>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListOpsNotificationDeliveries<TData = Awaited<ReturnType<typeof listOpsNotificationDeliveries>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+ params?: ListOpsNotificationDeliveriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsNotificationDeliveries>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary 알림 발송 기록 목록(SCR-045 알림 미도달 건)
+ */
+
+export function useListOpsNotificationDeliveries<TData = Awaited<ReturnType<typeof listOpsNotificationDeliveries>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+ params?: ListOpsNotificationDeliveriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsNotificationDeliveries>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListOpsNotificationDeliveriesQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type createOpsNotificationResendResponse202 = {
   data: CreateOpsNotificationResend202
   status: 202
+}
+
+export type createOpsNotificationResendResponse400 = {
+  data: ProblemResponse
+  status: 400
 }
 
 export type createOpsNotificationResendResponse403 = {
@@ -20402,7 +20549,7 @@ export type createOpsNotificationResendResponse503 = {
 export type createOpsNotificationResendResponseSuccess = (createOpsNotificationResendResponse202) & {
   headers: Headers;
 };
-export type createOpsNotificationResendResponseError = (createOpsNotificationResendResponse403 | createOpsNotificationResendResponse404 | createOpsNotificationResendResponse409 | createOpsNotificationResendResponse422 | createOpsNotificationResendResponse429 | createOpsNotificationResendResponse503) & {
+export type createOpsNotificationResendResponseError = (createOpsNotificationResendResponse400 | createOpsNotificationResendResponse403 | createOpsNotificationResendResponse404 | createOpsNotificationResendResponse409 | createOpsNotificationResendResponse422 | createOpsNotificationResendResponse429 | createOpsNotificationResendResponse503) & {
   headers: Headers;
 };
 

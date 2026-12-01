@@ -14,6 +14,8 @@ import type { ListOpsPlaces200ItemsItemStatus } from './listOpsPlaces200ItemsIte
 export type ListOpsPlaces200ItemsItem = {
   placeId?: string;
   name?: string;
+  /** 공연장 고치기·다른 이름 고치기의 If-Match 판 */
+  version?: number;
   address?: string;
   region?: string;
   status?: ListOpsPlaces200ItemsItemStatus;

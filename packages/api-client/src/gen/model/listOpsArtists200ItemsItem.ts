@@ -13,5 +13,7 @@
 export type ListOpsArtists200ItemsItem = {
   artistId?: string;
   name?: string;
+  /** 다른 이름 고치기의 If-Match 판 */
+  version?: number;
   aliases?: string[];
 };

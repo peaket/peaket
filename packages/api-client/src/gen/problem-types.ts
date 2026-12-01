@@ -224,8 +224,10 @@ export type ProblemType =
   | 'invalid-placement'
   | 'invalid-priority-grant'
   | 'invalid-query'
+  | 'invalid-reason'
   | 'invalid-receivable-action'
   | 'invalid-receivable-amount'
+  | 'invalid-request'
   | 'invalid-seat'
   | 'invalid-time'
   | 'investigation-link-unavailable'
@@ -273,7 +275,9 @@ export type ProblemType =
   | 'not-payer'
   | 'not-running'
   | 'not-verifying'
+  | 'notification-deliveries-unavailable'
   | 'notification-resend-not-allowed'
+  | 'notification-resend-rate-limited'
   | 'notification-template-activation-forbidden'
   | 'notification-template-checklist-invalid'
   | 'notification-template-code-missing'
@@ -761,8 +765,10 @@ export const PROBLEM_TYPES = {
   'invalid-placement': { status: 400, title: "기기 배치 입력이 올바르지 않습니다" },
   'invalid-priority-grant': { status: 400, title: "우선 구매 권리 요청이 올바르지 않습니다" },
   'invalid-query': { status: 400, title: "목록 조건이 올바르지 않습니다" },
+  'invalid-reason': { status: 422, title: "다시 보내는 사유가 올바르지 않습니다" },
   'invalid-receivable-action': { status: 422, title: "미수금 전이 요청이 올바르지 않습니다" },
   'invalid-receivable-amount': { status: 422, title: "회수 금액이 올바르지 않습니다" },
+  'invalid-request': { status: 400, title: "요청이 올바르지 않습니다" },
   'invalid-seat': { status: 422, title: "고를 수 없는 좌석이 있습니다" },
   'invalid-time': { status: 400, title: "시각이 올바르지 않습니다" },
   'investigation-link-unavailable': { status: 503, title: "조사 사건 연결을 쓸 수 없습니다" },
@@ -810,7 +816,9 @@ export const PROBLEM_TYPES = {
   'not-payer': { status: 403, title: "결제한 분만 할 수 있습니다" },
   'not-running': { status: 409, title: "진행 중인 요청이 아닙니다" },
   'not-verifying': { status: 409, title: "추가 검증 중인 대기표가 아닙니다" },
+  'notification-deliveries-unavailable': { status: 503, title: "알림 배송 목록을 읽을 수 없습니다" },
   'notification-resend-not-allowed': { status: 409, title: "지금은 다시 보낼 수 없습니다" },
+  'notification-resend-rate-limited': { status: 429, title: "다시 보내기 한도를 넘었습니다" },
   'notification-template-activation-forbidden': { status: 403, title: "제출자와 다른 사람이 활성해야 합니다" },
   'notification-template-checklist-invalid': { status: 422, title: "검토 항목 형식이 올바르지 않습니다" },
   'notification-template-code-missing': { status: 422, title: "코드에 있는 판이 아니거나 해시를 만들 수 없습니다" },

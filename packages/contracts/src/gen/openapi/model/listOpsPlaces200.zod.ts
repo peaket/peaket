@@ -15,6 +15,7 @@ export const ListOpsPlaces200 = zod.object({
   "items": zod.array(zod.object({
   "placeId": zod.string().optional(),
   "name": zod.string().optional(),
+  "version": zod.int().optional().describe('공연장 고치기·다른 이름 고치기의 If-Match 판'),
   "address": zod.string().optional(),
   "region": zod.string().optional(),
   "status": zod.enum(['ACTIVE', 'CLOSED']).optional(),

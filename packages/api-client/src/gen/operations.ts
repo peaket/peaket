@@ -371,6 +371,7 @@ export type OperationId =
   | 'listOpsFraudCases'
   | 'listOpsFraudClusters'
   | 'listOpsNoticeTemplates'
+  | 'listOpsNotificationDeliveries'
   | 'listOpsNotificationTemplates'
   | 'listOpsPartnerNotices'
   | 'listOpsPayoutBatches'
@@ -811,6 +812,7 @@ export const OPERATIONS = {
   listOpsFraudCases: {operationId: "listOpsFraudCases",method: "GET",path: "/v1/ops/fraud-cases",host: "ops-api",kind: "read",cookie: true,query: ["cursor","eventId","limit","status"]},
   listOpsFraudClusters: {operationId: "listOpsFraudClusters",method: "GET",path: "/v1/ops/fraud-clusters",host: "ops-api",kind: "read",cookie: true,query: ["cursor","eventId","limit","sort"]},
   listOpsNoticeTemplates: {operationId: "listOpsNoticeTemplates",method: "GET",path: "/v1/ops/notice-templates",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","status"]},
+  listOpsNotificationDeliveries: {operationId: "listOpsNotificationDeliveries",method: "GET",path: "/v1/ops/notification-deliveries",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","status"]},
   listOpsNotificationTemplates: {operationId: "listOpsNotificationTemplates",method: "GET",path: "/v1/ops/notification-templates",host: "ops-api",kind: "read",cookie: true,query: ["cursor","kind","limit","locale","status"]},
   listOpsPartnerNotices: {operationId: "listOpsPartnerNotices",method: "GET",path: "/v1/ops/partner-notices",host: "ops-api",kind: "read",cookie: true,query: ["cursor","eventId","limit"]},
   listOpsPayoutBatches: {operationId: "listOpsPayoutBatches",method: "GET",path: "/v1/ops/payout-batches",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","payoutDate","pg","pgStore","status"]},
