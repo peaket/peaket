@@ -11,6 +11,8 @@ import { EventContextHeader } from '@/widgets/event-context';
 import { FALLBACK_ROUNDS } from '../model/settlement';
 import { SubTabs, type SubTab } from './client';
 import { FraudTab, type FraudVariant } from './FraudTab';
+import { LiveFraudPanel } from './live/FraudLive';
+import { LiveSummaryPanel } from './live/SummaryLive';
 import { LogTab, RosterTab, type LogVariant, type RosterVariant } from './RosterTab';
 import { SettleTab, type SettleVariant } from './SettleTab';
 import { SummaryTab } from './SummaryTab';
@@ -58,10 +60,10 @@ export default async function SettlementPage({ params, searchParams }: RouteProp
           initial={tab}
           panels={{
             settle: <SettleTab v={settleV} isMember={isMember} rounds={rounds} {...(live ? { liveRounds } : {})} />,
-            summary: <SummaryTab pending={s === '판매 요약 확정 전'} rounds={rounds} eventId={id} />,
+            summary: live ? <LiveSummaryPanel rounds={liveRounds} /> : <SummaryTab pending={s === '판매 요약 확정 전'} rounds={rounds} eventId={id} />,
             roster: live ? <LiveRosterPanel eventName={production.name} rounds={liveRounds} isMember={isMember} /> : <RosterTab v={rosterV} rounds={rounds} />,
             log: live ? <LiveExportLogPanel eventName={production.name} rounds={liveRounds} isMember={isMember} /> : <LogTab v={logV} productionName={production.name} />,
-            fraud: <FraudTab v={fraudV} rounds={rounds} />,
+            fraud: live ? <LiveFraudPanel rounds={liveRounds} /> : <FraudTab v={fraudV} rounds={rounds} />,
           }}
         />
       </section>

@@ -1,4 +1,5 @@
 // [판매 요약] 탭(보드 상태 판매 요약·판매 요약 확정 전, d5 §6.10). 회차가 끝난 다음 영업일(R3)에 확정한 숫자만 보인다.
+// 이 파일은 ?state= 미리보기(목업) 판이고, 실제 판은 ui/live/SummaryLive.tsx가 계약 API(gold.partner_sales_gold) 값으로 그린다.
 // 배치: 데스크톱은 등급별 표 7 · 권고 5열 다음 그래프 / 태블릿은 표 · 그래프 · 안내 · 권고 / 휴대폰은 등급 목록 · 그래프 · 권고 · 안내(보드 m·t·d).
 import Link from 'next/link';
 import { routes } from '@/shared/config/routes';

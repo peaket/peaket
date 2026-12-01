@@ -709,11 +709,27 @@ spec:
           method: OPTIONS
         - path:
             type: RegularExpression
+            value: /v1/partner/events/[^/]+/fraud-report
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/fraud-report
+          method: OPTIONS
+        - path:
+            type: RegularExpression
             value: /v1/partner/events/[^/]+/live-snapshot
           method: GET
         - path:
             type: RegularExpression
             value: /v1/partner/events/[^/]+/live-snapshot
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/report
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/report
           method: OPTIONS
       filters:
         - type: RequestHeaderModifier
@@ -783,22 +799,6 @@ spec:
           method: OPTIONS
         - path:
             type: RegularExpression
-            value: /v1/partner/events/[^/]+/fraud-report
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/partner/events/[^/]+/fraud-report
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/partner/events/[^/]+/report
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/partner/events/[^/]+/report
-          method: OPTIONS
-        - path:
-            type: RegularExpression
             value: /v1/partner/events/[^/]+/settlement-exports
           method: POST
         - path:
@@ -993,6 +993,22 @@ spec:
             type: RegularExpression
             value: /v1/partner/productions/[^/]+/seatmap
           method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/seatmap
+          method: PUT
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/seatmap
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/seatmap-imports
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/seatmap-imports
+          method: OPTIONS
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -1031,22 +1047,6 @@ spec:
     - partner-api.peaket.example
   rules:
     - matches:
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/seatmap
-          method: PUT
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/seatmap
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/seatmap-imports
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/seatmap-imports
-          method: OPTIONS
         - path:
             type: Exact
             value: /v1/partner/products

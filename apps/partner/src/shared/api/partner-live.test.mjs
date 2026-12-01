@@ -85,6 +85,37 @@ test('J-T42 ② 파트너 정산서 타입에 KYC 예고 칸 kycNotice가 있다
   assert.match(src.slice(at, src.indexOf('\n}', at)), /\bkycNotice\??: boolean/);
 });
 
+// ---- SCR-027 판매 요약·부정 예매 조치(openapi getPartnerEventReport·getPartnerEventFraudReport) ----
+test('SCR-027 getPartnerEventReport(eventId, signal?)는 계약 GET을 회차 경로 인자·signal로 부른다', () => {
+  assert.equal(methodOf('getPartnerEventReport'), 'GET');
+  const body = fnBody('getPartnerEventReport');
+  assert.match(body, /^export async function getPartnerEventReport\(eventId: string, signal\?: AbortSignal\)/);
+  assert.match(body, /OPERATIONS\.getPartnerEventReport/);
+  assert.match(body, /params: \{ eventId \}/);
+  assert.match(body, /\bsignal\b/);
+  assert.doesNotMatch(body, /console\./);
+});
+
+test('SCR-027 getPartnerEventFraudReport(eventId, signal?)는 계약 GET을 회차 경로 인자·signal로 부른다', () => {
+  assert.equal(methodOf('getPartnerEventFraudReport'), 'GET');
+  const body = fnBody('getPartnerEventFraudReport');
+  assert.match(body, /^export async function getPartnerEventFraudReport\(eventId: string, signal\?: AbortSignal\)/);
+  assert.match(body, /OPERATIONS\.getPartnerEventFraudReport/);
+  assert.match(body, /params: \{ eventId \}/);
+  assert.match(body, /\bsignal\b/);
+  assert.doesNotMatch(body, /console\./);
+});
+
+test('SCR-027 화면 타입은 계약의 칸(등급·곡선·환불·가림 칸·사유 범주)을 그대로 쓴다', () => {
+  const sales = src.slice(src.indexOf('export interface PartnerSalesReport {'), src.indexOf('\n}', src.indexOf('export interface PartnerSalesReport {')));
+  for (const key of ['eventId', 'soldSeats', 'soldOutAt', 'byTier', 'salesCurve', 'refunds', 'recommendations']) assert.match(sales, new RegExp(`\\b${key}\\??:`), key);
+  const fraud = src.slice(src.indexOf('export interface PromoterFraudReport {'), src.indexOf('\n}', src.indexOf('export interface PromoterFraudReport {')));
+  for (const key of ['eventId', 'asOf', 'closedCaseCount', 'cancelActionCount', 'restrictActionCount', 'cancelledTicketCount', 'resoldAtFaceValueCount', 'byReasonCategory', 'appealAcceptedRatio']) {
+    assert.match(fraud, new RegExp(`\\b${key}\\??:`), key);
+  }
+  assert.doesNotMatch(fraud, /accountId|ticketId|orderId|seatLabel/);
+});
+
 // ---- F-07-13 SCR-020 내 계정 보안(계획 §4·§6, 계약 operationId 여섯) ----
 test('I-T53 ③ 보안 요약·기기 목록은 계약 GET을 부르고 signal을 넘긴다', () => {
   assert.equal(methodOf('getPartnerAuthSecuritySettings'), 'GET');

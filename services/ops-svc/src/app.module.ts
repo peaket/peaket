@@ -46,6 +46,7 @@ import {
   AuditHomeLayout,
   HomeLayoutModule,
   homeLayoutWiringFromEnv,
+  type HomeBannerImageUploader,
   type HomeLayoutAudit,
   type HomeLayoutPublisher,
   type HomeLayoutStore,
@@ -60,6 +61,14 @@ import { BotReviewModule, type BotReviewSignals, type BotReviewSource, type Trus
 import { RealtimeTableModule, RtWidgetSource, type RealtimeTableModuleDeps } from './modules/realtime-table/index.js';
 import { DrizzleFraudApprovalStore, DrizzleFraudRestrictions, EvidenceBundles, ExternalPosts, FraudActions, InvestigationsModule, MemoryFraudApprovalStore, type EvidenceBundlesDeps, type InvestigationsModuleDeps } from './modules/investigations/index.js';
 import { ResearchExportsModule, type ResearchExportsModuleDeps } from './modules/research-exports/index.js';
+import {
+  closedCasesOf,
+  PartnerReportsModule,
+  partnerReportsSourceFromEnv,
+  type ClosedFraudCases,
+  type PartnerEventOwners,
+  type PartnerSalesGoldSource,
+} from './modules/partner-reports/index.js';
 import type { AdminIdentity, AdminReauth, PromoterDirectory } from './modules/admin-accounts/domain/ports.js';
 import {
   CsCaseEventCancellationCases,
@@ -157,6 +166,7 @@ interface CommonWiring {
     readonly store?: HomeLayoutStore;
     readonly audit?: HomeLayoutAudit;
     readonly publisher?: HomeLayoutPublisher;
+    readonly bannerImages?: HomeBannerImageUploader;
   };
   /** 관리 계정 REST·승인 업무(BAT-045 BOT-152, ADR-0322). identity는 필수이고, reauth가 없으면 쓰기가 503이다 */
   readonly adminAccounts?: {
@@ -181,6 +191,17 @@ interface CommonWiring {
   readonly investigations?: Omit<InvestigationsModuleDeps, 'identity' | 'audit'>;
   /** F-04-19 연구 내보내기 모듈. identity는 AppModule이 채운다. 없으면 그 경로를 열지 않는다(404) */
   readonly research?: Omit<ResearchExportsModuleDeps, 'identity'>;
+  /**
+   * SCR-027 파트너 판매 요약·부정 예매 조치(FR-068·FR-074). gold 원천은 시작 조립이 고르고,
+   * 소속 확인은 eventCancellations.owners, 끝난 사건은 investigations.store를 기본으로 쓴다.
+   * 시험은 source·owners·cases·now를 직접 넘긴다.
+   */
+  readonly partnerReports?: {
+    readonly source?: PartnerSalesGoldSource;
+    readonly owners?: PartnerEventOwners;
+    readonly cases?: ClosedFraudCases;
+    readonly now?: () => number;
+  };
   /**
    * 회차 취소 요청(BAT-425 GAT-130 잔여, BAT-420 GAT-110). refunds·reauth가 없으면 요청·확정이 503이다.
    * reader(미리보기·진행률)·stopper(판매 멈춤)·owners(파트너 소속)는 시작 조립(event-cancellation-wiring)이 고른다. 없으면 그 경로가 503이다.
@@ -306,6 +327,19 @@ function evidenceServicesOf(o: CommonWiring, audit?: InvestigationsModuleDeps['a
   return { evidence: new EvidenceBundles(deps), posts: new ExternalPosts(deps) };
 }
 
+/** SCR-027 파트너 리포트: gold 원천은 환경 값, 소속은 회차 취소의 core 판매 설정, 사건은 조사 저장소를 기본으로 쓴다 */
+function partnerReportsModule(o: CommonWiring): DynamicModule {
+  const source = o.partnerReports?.source ?? partnerReportsSourceFromEnv(process.env).source;
+  const owners = o.partnerReports?.owners ?? o.eventCancellations?.owners;
+  const cases = o.partnerReports?.cases ?? (o.investigations ? closedCasesOf(o.investigations.store) : undefined);
+  return PartnerReportsModule.register({
+    source,
+    ...(owners ? { owners } : {}),
+    ...(cases ? { cases } : {}),
+    now: o.partnerReports?.now ?? (() => o.nowMs ?? Date.now()),
+  });
+}
+
 @Module({})
 export class AppModule {
   /**
@@ -369,6 +403,7 @@ export class AppModule {
           ...(o.investigations && o.adminAccounts ? [InvestigationsModule.register({ ...o.investigations, identity: o.adminAccounts.identity, audit: chain, ...(fraudActions ? { fraudActions } : {}), ...(evidenceServices ? { evidenceServices } : {}) })] : []),
           ...(o.research && o.adminAccounts ? [ResearchExportsModule.register({ ...o.research, identity: o.adminAccounts.identity })] : []),
           ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
+          partnerReportsModule(o),
           EventCancellationsModule.register(
             eventCancellationDeps(
               o,
@@ -457,6 +492,7 @@ export class AppModule {
         ...(o.investigations && o.adminAccounts ? [InvestigationsModule.register({ ...o.investigations, identity: o.adminAccounts.identity, audit: chain, ...(fraudActions ? { fraudActions } : {}), ...(evidenceServices ? { evidenceServices } : {}) })] : []),
         ...(o.research && o.adminAccounts ? [ResearchExportsModule.register({ ...o.research, identity: o.adminAccounts.identity })] : []),
         ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
+        partnerReportsModule(o),
         EventCancellationsModule.register(eventCancellationDeps(o, cancellations, { suspension: new MemorySaleSuspensionLookup(store), cases: new CsCaseEventCancellationCases(cases.receive) }, chain)),
         ComplianceModule.register({
           storage: 'memory',
