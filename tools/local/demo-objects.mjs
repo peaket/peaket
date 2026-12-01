@@ -5,6 +5,7 @@
 //   포트 붙은 출처·bundle이 사는 purchase 네임스페이스로의 backendRef)만 더한다. 대역 백엔드(gateway-echo)는 쓰지 않는다
 // - 로컬 데모의 PEAKET_ENV는 local이다(demo가 아니다). 합본은 local·ci에서만 시작한다(감독 결정 2026-11-20)
 // - 비밀 값은 여기서 만들지 않는다. cluster.mjs가 이 PC에서 만들어 Secret으로만 넣고 `.cache/peaket-tools/demo-secrets/`에 둔다
+import { createHash } from 'node:crypto';
 import { V1_PORTS, v1EnvFiles } from './v1-stage.mjs';
 import { V1_KAFKA_TOPICS, V1_POSTGRES_TAG, V1_VALKEY_TAG } from './v1-objects.mjs';
 import { demoOriginSecurityPatch, GATEWAY_PROXY_IMAGE, LOCAL_PROXY_CPU_REQUEST } from './gateway-objects.mjs';
@@ -367,6 +368,20 @@ export function demoSecrets(o) {
   const webOrigin = demoOrigins().www;
   files['queue-svc'].PEAKET_WEB_ORIGIN = webOrigin;
   files['payment-svc'].PEAKET_WEB_ORIGIN = webOrigin;
+  // 데모의 결제사는 pg-simulator 하나다. 판매 승인(F-07-7 ADR-0370)은 기본 결제사 채널이 켜져 있는지 보므로,
+  // 시뮬레이터를 포트원 설정으로 함께 등록해 '채널이 켜짐'으로 보이게 한다. core-svc 오버레이는 PEAKET_PG_DEFAULT=PORTONE이다.
+  // 시뮬레이터 키 접두사(sim_sk_)는 시험 환경에서만 허용되고, 주소도 공식 주소가 아니어야 한다(config.ts loadPortoneGatewayConfig)
+  files['payment-svc'].PEAKET_PG_PORTONE_URL = L.pgSimUrl;
+  files['payment-svc'].PEAKET_PG_PORTONE_SECRET = k.pgSim.secretKey;
+  files['payment-svc'].PEAKET_PG_PORTONE_STORE_ID = 'store-demo';
+  files['payment-svc'].PEAKET_PG_PORTONE_CHANNEL_KEY = 'channel-demo';
+  files['payment-svc'].PEAKET_PG_PORTONE_WEBHOOK_SECRET = `whsec_${createHash('sha256').update(`peaket-demo-portone-webhook:${k.pgSim.secretKey}`).digest().subarray(0, 24).toString('base64')}`;
+  // 판매 승인 게이트(core)와 결제 경로가 같은 결제사를 보게, 데모의 기본 결제사를 시뮬레이터가 대신하는 포트원으로 맞춘다.
+  // 지급대행 스위치도 켜야 청구서의 portoneEnabled가 참이 된다(결제 포트원 설정만으로는 꺼져 있다)
+  files['payment-svc'].PEAKET_PG_DEFAULT = 'PORTONE';
+  files['payment-svc'].PEAKET_PG_FALLBACK = 'none';
+  files['payment-svc'].PEAKET_PAYOUT_PORTONE_ENABLED = 'true';
+  files['payment-svc'].PEAKET_PAYOUT_PORTONE_CONTRACT_ID = 'contract-demo';
   // 팬 취소의 재인증 확인기(purchase-svc)가 identity 팬 공개키를 읽게 한다. 없으면 local·ci는 닫힌 대역(늘 403)이라
   // BAT-086의 S5(팬 재인증 → 티켓 취소)가 끝나지 않는다. 발급자는 identity-svc의 PEAKET_TOKEN_ISSUER와 같다
   files['purchase-svc'].PEAKET_IDENTITY_FAN_JWKS_URL = 'http://identity-svc.core.svc.cluster.local:8080/internal/jwks/fan.json';

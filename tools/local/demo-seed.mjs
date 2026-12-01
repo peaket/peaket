@@ -273,6 +273,19 @@ async function kubectl(args, o = {}) {
 
 const sqlLiteral = (value) => `'${String(value).replaceAll("'", "''")}'`;
 
+/** pg-simulator의 포트원 예금주를 제어 API로 등록한다. 이름·계좌는 파드 안에서만 쓰고 밖으로 출력하지 않는다 */
+async function registerPayoutHolder(bankCode, accountNumber, holderName) {
+  // 포트원 플랫폼은 은행 코드가 아니라 열거 이름으로 찾는다(88 신한). 다른 코드를 쓰려면 표를 늘린다
+  const bank = { 88: 'SHINHAN' }[bankCode];
+  if (!bank) throw new Error(`데모 예금주 등록이 모르는 은행 코드다: ${bankCode}`);
+  const body = JSON.stringify({ bank, accountNumber, holderName });
+  const script =
+    "const k=process.env.PG_SIMULATOR_SECRET_KEY;" +
+    "fetch('http://127.0.0.1:8790/sim/portone/bank-account-holders',{method:'POST',headers:{'content-type':'application/json',authorization:'Basic '+Buffer.from(k+':').toString('base64')}," +
+    `body:${JSON.stringify(body)}}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))`;
+  await kubectl(['-n', 'purchase', 'exec', 'deploy/pg-simulator', '--', 'node', '-e', script], { quiet: true });
+}
+
 /** 데모 PostgreSQL에 SQL 한 번(로컬 데모 전용 예외). 여러 행은 `|`로 잇고 한 줄에 하나씩 돌려준다 */
 async function psql(db, statement) {
   const out = await kubectl(['-n', 'purchase', 'exec', 'deploy/demo-postgres', '--', 'psql', '-U', 'postgres', '-d', db, '-v', 'ON_ERROR_STOP=1', '-tA', '-c', statement], { quiet: true });
@@ -567,6 +580,9 @@ export async function applySeed(o = {}) {
   // 판매 승인: 공연마다 파트너 판매 심사 제출(BAT-616) → 관제 승인. 이미 승인된 공연은 건너뛴다.
   // 기기 배치는 core의 회차 판매 설정(sale-config)을 읽으므로 승인 뒤에 한다
   const promoter = seed.promoters[0];
+  // pg-simulator의 포트원 예금주 조회는 제어 API로 미리 등록한 이름만 돌려준다. 등록하지 않으면
+  // 판매 심사 제출이 422 payout-account-holder-mismatch로 막힌다(2026-12-01 데모에서 확인)
+  await registerPayoutHolder('88', '000000000000', promoter.legalName);
   const approvedRows = new Map((await readProductions(promoterId)).map((p) => [p.id, p.saleReview]));
   for (const prod of seed.productions) {
     const row = known.get(prod.title);
