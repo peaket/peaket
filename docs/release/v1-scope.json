@@ -249,6 +249,22 @@
       "class": "release",
       "reason": "R-793, c8dcd468d, ADR-0364, 계획 docs/review/plans/F-06-7.md"
     },
+    "F-06-8": {
+      "class": "frozen-local",
+      "reason": "v1 제외(CS·법정): 예매 확정 알림. ADR-0393 동결 해제로 개발 대상."
+    },
+    "F-06-9": {
+      "class": "frozen-local",
+      "reason": "v1 제외(CS·법정): 알림톡·문자 대체. ADR-0393 동결 해제로 개발 대상."
+    },
+    "F-06-10": {
+      "class": "release",
+      "reason": "SCR-072(941b1cf76), 알림함 API·화면."
+    },
+    "F-06-11": {
+      "class": "frozen-local",
+      "reason": "v1 제외(CS·법정): 템플릿 심사. ADR-0393 동결 해제로 개발 대상."
+    },
     "F-06-6": {
       "class": "frozen-local",
       "reason": "v1 제외(외부 계정): 운영 메일·문자 대행사·VAPID 운영 키. 소유자 몫(막힘)."
@@ -456,6 +472,9 @@
     "F-06-4",
     "F-06-5",
     "F-06-6",
+    "F-06-8",
+    "F-06-9",
+    "F-06-11",
     "F-07-2",
     "F-07-3",
     "F-07-4",
