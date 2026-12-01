@@ -1,7 +1,8 @@
 // 받는 층: F-07-12 파트너 홈·공연 목록·개요·판매자 정보 읽기(SCR-062·063, HOT-260).
 // openapi `listPartnerProductions`·`getPartnerTodoSummary`·`getPartnerProduction`·`getPartnerSellerProfile`을 구현한다.
 // partner_admin·partner_member만 읽고, 테넌트는 identity가 준 값만 쓴다(authz-matrix §3.3). 응답은 성공·오류 모두 no-store다.
-import { Controller, Get, Header } from '@nestjs/common';
+import { Controller, Get, Header, Res } from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
 import { GetPartnerProductionResponse, GetPartnerSellerProfileResponse, GetPartnerTodoSummaryResponse, ListPartnerProductionsQueryParams, ListPartnerProductionsResponse } from '@peaket/contracts/openapi/partner';
 import { ContractParams, ContractQuery, ContractRouteSchema, CurrentPrincipal, type Principal, Roles } from '@peaket/platform';
 import { z } from 'zod';
@@ -48,9 +49,15 @@ export class PartnerHomeController {
   @ContractRouteSchema({ responses: { 200: GetPartnerProductionResponse } })
   @Roles(['partner_admin', 'partner_member'])
   @Header('Cache-Control', 'no-store')
-  async detail(@ContractParams(PartnerHomeParams) params: z.output<typeof PartnerHomeParams>, @CurrentPrincipal() me: Principal): Promise<PartnerProductionDetail> {
+  async detail(
+    @ContractParams(PartnerHomeParams) params: z.output<typeof PartnerHomeParams>,
+    @CurrentPrincipal() me: Principal,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<PartnerProductionDetail> {
     const found = await this.read.detail(params.productionId, tenantOf(me));
     if (!found) throw notFound();
+    // 수정(PATCH)의 If-Match가 쓸 강한 ETag. 화면이 GET에서 받아 그대로 되돌려 준다(계약 getPartnerProduction)
+    reply.header('ETag', `"${found.version}"`);
     return found;
   }
 

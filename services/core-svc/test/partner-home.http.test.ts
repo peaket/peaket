@@ -691,6 +691,8 @@ describe('F-07-12 SCR-063 공연 개요 읽기', () => {
     expect(r.statusCode).toBe(200);
     expect(r.headers['cache-control']).toBe('no-store');
     const d = body(r) as Record<string, unknown>;
+    // 수정(PATCH)이 If-Match로 되돌려 줄 강한 ETag(계약 getPartnerProduction, 2026-12-01)
+    expect(r.headers.etag).toBe(`"${d.version}"`);
     expect(d).toMatchObject({
       productionId: onSale,
       title: 'LUMEN 콘서트 2026 서울',
