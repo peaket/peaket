@@ -9,6 +9,9 @@ image:
 
 env:
   PEAKET_ENV: local
+  # 이미지가 NODE_ENV=production으로 구워져도 이 무대는 local이다. 플랫폼의 운영 판정(isProductionLikeEnv)이
+  # NODE_ENV를 먼저 보므로 맞춘다(운영 배포에는 쓰지 않는다, SEC-07 가드는 그대로)
+  NODE_ENV: local
   PEAKET_BUNDLE_SERVICES: payment-svc,purchase-svc,admission-ctrl,queue-svc
   # 회차 취소 환불 반복(relay.ts)을 합본의 자식 프로세스로 함께 띄운다. S9가 상태 COMPLETED를 보려면 이 반복이 돈다
   PEAKET_BUNDLE_PURCHASE_RELAY: '1'

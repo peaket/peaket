@@ -11,6 +11,9 @@ secretEnvFrom: demo-identity
 
 env:
   PEAKET_ENV: local
+  # 이미지가 NODE_ENV=production으로 구워져도 이 무대는 local이다. 플랫폼의 운영 판정(isProductionLikeEnv)이
+  # NODE_ENV를 먼저 보므로 맞춘다(운영 배포에는 쓰지 않는다, SEC-07 가드는 그대로)
+  NODE_ENV: local
   PEAKET_GRPC_PORT: "50051"
   PEAKET_TOKEN_ISSUER: https://identity.peaket.example
   PEAKET_COOKIE_DOMAIN: peaket.example
