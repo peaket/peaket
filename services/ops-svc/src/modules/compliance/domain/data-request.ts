@@ -1,0 +1,175 @@
+// 법정 자료 요청 한 건의 순수 규칙(F-07-11, FR-034, POL-025, control-tower §9 P1~P8).
+// 점검표·상태 전이·승인 만료·보존 기간·역할별 보이는 칸을 정한다. 저장소·HTTP와 분리한다.
+import { normalizeNoticeText } from './compliance-notice.js';
+
+export const DATA_REQUEST_REQUESTERS = ['AGENCY', 'POLICE'] as const;
+export const DATA_REQUEST_KINDS = ['REPORT', 'CDR', 'SUBSCRIBER'] as const;
+export const DATA_REQUEST_STATUSES = ['RECEIVED', 'REFUSED', 'PENDING_APPROVAL', 'APPROVED', 'EXTRACTED', 'SUBMITTED'] as const;
+export const DATA_REQUEST_DECISIONS = ['APPROVED', 'REJECTED_REVISE', 'REJECTED_DECLINE', 'EXPIRED'] as const;
+export const DATA_ITEM_KINDS = ['BOOKINGS', 'BUYER_INFO', 'ACCESS_LOGS', 'POSTS', 'SUBSCRIBER_INFO'] as const;
+export const DATA_REQUEST_SUBJECT_KINDS = ['ACCOUNT_ID', 'ORDER_NUMBER', 'PHONE', 'EMAIL'] as const;
+export const DATA_REQUEST_REJECTION_OUTCOMES = ['REVISE', 'DECLINE'] as const;
+
+export type DataRequestRequester = (typeof DATA_REQUEST_REQUESTERS)[number];
+export type DataRequestKind = (typeof DATA_REQUEST_KINDS)[number];
+export type DataRequestStatus = (typeof DATA_REQUEST_STATUSES)[number];
+export type DataRequestDecision = (typeof DATA_REQUEST_DECISIONS)[number];
+export type DataItemKind = (typeof DATA_ITEM_KINDS)[number];
+export type DataRequestSubjectKind = (typeof DATA_REQUEST_SUBJECT_KINDS)[number];
+export type DataRequestRejectionOutcome = (typeof DATA_REQUEST_REJECTION_OUTCOMES)[number];
+
+export interface DataRequestSubject {
+  readonly kind: DataRequestSubjectKind;
+  readonly value: string;
+}
+
+export interface DataRequestChecklist {
+  readonly legalBasisChecked: boolean;
+  readonly purposeChecked: boolean;
+  readonly scopeChecked: boolean;
+  readonly dueChecked: boolean;
+  readonly courtWarrantAttached: boolean;
+}
+
+/** 승인 대기 중인 추출 요청의 범위. 대상자는 요청서 그대로이고 더할 수 없다 */
+export interface DataRequestExtraction {
+  readonly dataItems: readonly DataItemKind[];
+  readonly periodFromMs?: number;
+  readonly periodToMs?: number;
+  /** 항목별로 뽑힐 행 수(센 값). 셈 원천이 없으면 뺀다 */
+  readonly rowCounts?: Readonly<Record<string, number>>;
+  readonly reason: string;
+  readonly requestedAtMs: number;
+  readonly requestedBy: string;
+  readonly requesterRole: 'operator' | 'commander';
+  /** 요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때 */
+  readonly approvalExpiresAtMs: number;
+}
+
+export interface DataRequestRecord {
+  readonly requestId: string;
+  /** 등록한 관리 계정 ID. (requestedBy, idempotencyKey)가 멱등 범위다 */
+  readonly requestedBy: string;
+  readonly idempotencyKey: string;
+  /** 같은 키의 다른 본문을 가려내는 SHA-256(hex). 공개하지 않는다 */
+  readonly requestHash: string;
+  readonly requester: DataRequestRequester;
+  readonly agencyName: string;
+  readonly kind: DataRequestKind;
+  readonly receivedAtMs: number;
+  readonly dueAtMs: number;
+  readonly legalBasis: string;
+  readonly purpose: string;
+  readonly subjects: readonly DataRequestSubject[];
+  readonly dataItems: readonly DataItemKind[];
+  readonly periodFromMs?: number;
+  readonly periodToMs?: number;
+  readonly checklist: DataRequestChecklist;
+  readonly note: string;
+  readonly status: DataRequestStatus;
+  readonly refusalReason?: string;
+  readonly extraction?: DataRequestExtraction;
+  /** 승인 뒤 만든 제출 파일의 SHA-256. 제출 기록의 값과 같아야 한다 */
+  readonly submissionSha256?: Uint8Array;
+  readonly submittedAtMs?: number;
+  /** 제출을 기록하면 제공한 날부터 다시 센다(CDR 7년, SUBSCRIBER 1년) */
+  readonly retainUntilMs?: number;
+  readonly version: number;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+}
+
+export interface DataRequestDecisionRecord {
+  readonly decisionId: string;
+  readonly requestId: string;
+  /** 추출을 요청한 관리 계정. 만료처럼 요청자가 없으면 비운다 */
+  readonly requesterId?: string;
+  /** 결정한 commander. 만료는 비운다(행위자 SYSTEM) */
+  readonly deciderId?: string;
+  readonly decision: DataRequestDecision;
+  readonly reason?: string;
+  readonly decidedAtMs: number;
+}
+
+export interface ProvisionLedgerRecord {
+  readonly ledgerId: string;
+  readonly requestId: string;
+  readonly submittedAtMs: number;
+  readonly recipient: string;
+  readonly channel: string;
+  readonly fileSha256: Uint8Array;
+  readonly retainUntilMs?: number;
+  readonly createdAtMs: number;
+}
+
+export const HOUR_MS = 60 * 60 * 1000;
+export const DAY_MS = 24 * HOUR_MS;
+export const YEAR_MS = 365 * DAY_MS;
+export const DATA_REQUEST_APPROVAL_WINDOW_MS = DAY_MS;
+export const DATA_REQUEST_TEXT_MAX = 2_000;
+export const DATA_REQUEST_LEGAL_BASIS_MAX = 500;
+
+/** 승인 대기는 요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때에 만료된다(control-tower §9 P5) */
+export function approvalExpiresAtOf(requestedAtMs: number, dueAtMs: number): number {
+  return Math.min(requestedAtMs + DATA_REQUEST_APPROVAL_WINDOW_MS, dueAtMs);
+}
+
+/** 제공 대장 보존 끝. 통신사실확인자료 7년, 통신이용자정보 1년. 신고기관 자료(REPORT)는 정해진 값이 없다 */
+export function retainUntilOf(kind: DataRequestKind, fromMs: number): number | undefined {
+  if (kind === 'CDR') return fromMs + 7 * YEAR_MS;
+  if (kind === 'SUBSCRIBER') return fromMs + YEAR_MS;
+  return undefined;
+}
+
+/** 앞의 네 점검이 모두 참이어야 하고, CDR이면 법원 허가서도 첨부돼야 접수한다(control-tower §9 P1·P2) */
+export function checklistFailures(checklist: DataRequestChecklist, kind: DataRequestKind): string[] {
+  const failures: string[] = [];
+  if (!checklist.legalBasisChecked) failures.push('legalBasisChecked');
+  if (!checklist.purposeChecked) failures.push('purposeChecked');
+  if (!checklist.scopeChecked) failures.push('scopeChecked');
+  if (!checklist.dueChecked) failures.push('dueChecked');
+  if (kind === 'CDR' && !checklist.courtWarrantAttached) failures.push('courtWarrantAttached');
+  return failures;
+}
+
+export function isDataRequestFullView(role: string | undefined): boolean {
+  return role === 'operator' || role === 'commander';
+}
+
+export function isDataRequestReadRole(role: string | undefined): boolean {
+  return isDataRequestFullView(role) || role === 'cs_agent' || role === 'cs_lead';
+}
+
+/** 본문·사유의 제어·양방향 제어 문자를 지운다(ASVS 1.3.3) */
+export function cleanDataRequestText(raw: string): string {
+  return normalizeNoticeText(raw).trim();
+}
+
+export function cleanSubject(subject: DataRequestSubject): DataRequestSubject {
+  return { kind: subject.kind, value: cleanDataRequestText(subject.value) };
+}
+
+/** 추출 범위가 요청서 안인가. 밖이면 까닭을 돌려준다(422) */
+export function extractionOutsideScope(
+  request: Pick<DataRequestRecord, 'dataItems' | 'periodFromMs' | 'periodToMs'>,
+  input: { readonly dataItems: readonly DataItemKind[]; readonly periodFromMs?: number; readonly periodToMs?: number },
+): string | undefined {
+  const outsideItem = input.dataItems.find((i) => !request.dataItems.includes(i));
+  if (outsideItem) return `요청서에 없는 자료 항목입니다: ${outsideItem}`;
+  if (request.periodFromMs !== undefined && input.periodFromMs !== undefined && input.periodFromMs < request.periodFromMs) {
+    return '추출 기간이 요청서 기간보다 앞섭니다';
+  }
+  if (request.periodToMs !== undefined && input.periodToMs !== undefined && input.periodToMs > request.periodToMs) {
+    return '추출 기간이 요청서 기간보다 뒤입니다';
+  }
+  if (input.periodFromMs !== undefined && input.periodToMs !== undefined && input.periodFromMs > input.periodToMs) {
+    return '추출 기간의 시작이 끝보다 늦습니다';
+  }
+  return undefined;
+}
+
+/** 승인 대기 만료를 화면·목록에 보일 상태로 바꾼다(저장은 상세·쓰기에서 한다) */
+export function displayStatus(request: DataRequestRecord, nowMs: number): DataRequestStatus {
+  if (request.status === 'PENDING_APPROVAL' && request.extraction !== undefined && nowMs >= request.extraction.approvalExpiresAtMs) return 'RECEIVED';
+  return request.status;
+}

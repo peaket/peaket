@@ -13,7 +13,9 @@ import {
   type ComplianceRequester,
   type ComplianceStatus,
 } from '../domain/compliance-notice.js';
-import type { ComplianceAudit, ComplianceCore, ComplianceNoticeListQuery, ComplianceNoticeStore } from '../domain/ports.js';
+import type { ComplianceAudit, ComplianceCore, ComplianceDocumentStore, ComplianceNoticeListQuery, ComplianceNoticeStore } from '../domain/ports.js';
+import type { ComplianceDocumentRecord } from '../domain/compliance-document.js';
+import { documentView } from './compliance-views.js';
 
 export interface ComplianceActor {
   readonly accountId: string;
@@ -55,6 +57,8 @@ export interface ComplianceNoticesDeps {
   readonly core: ComplianceCore;
   readonly audit: ComplianceAudit;
   readonly clock: Clock;
+  /** 원본 문서 메타데이터. 없으면 빈 배열이다 */
+  readonly documents?: ComplianceDocumentStore;
 }
 
 const hashOf = (value: unknown): string => createHash('sha256').update(JSON.stringify(value), 'utf8').digest('hex');
@@ -66,7 +70,7 @@ const reusedKey = (): ProblemError => new ProblemError({ type: 'idempotency-key-
 const coreUnavailable = (): ProblemError => new ProblemError({ type: 'compliance-core-unavailable', status: 503, title: 'core-svc 통보 경로에 닿지 못했습니다', retryAfterSeconds: 5 });
 const invalid = (type: string, title: string): ProblemError => new ProblemError({ type, status: 422, title });
 
-function fullView(n: ComplianceNoticeRecord): ComplianceNoticeView {
+function fullView(n: ComplianceNoticeRecord, documents: readonly ComplianceDocumentRecord[]): ComplianceNoticeView {
   return {
     view: 'FULL',
     noticeId: n.noticeId,
@@ -78,7 +82,7 @@ function fullView(n: ComplianceNoticeRecord): ComplianceNoticeView {
     deadline: n.deadline,
     reviewIds: n.reviewIds,
     summary: n.summary,
-    documents: [],
+    documents: documents.map(documentView),
     takenDownAt: iso(n.takenDownAtMs),
     withdrawnAt: iso(n.withdrawnAtMs),
   };
@@ -134,14 +138,21 @@ export class ComplianceNotices {
   async list(q: ComplianceNoticeListQuery, role: string): Promise<ComplianceNoticePageView> {
     const page = await this.d.store.listNotices(q);
     const full = isFullView(role);
-    return { items: page.items.map((n) => (full ? fullView(n) : summaryView(n))), nextCursor: page.nextCursor };
+    if (!full) return { items: page.items.map((n) => summaryView(n)), nextCursor: page.nextCursor };
+    const documents = this.d.documents ? await this.d.documents.documentsOfOwners('NOTICE', page.items.map((n) => n.noticeId)) : [];
+    return {
+      items: page.items.map((n) => fullView(n, documents.filter((d) => d.ownerId === n.noticeId))),
+      nextCursor: page.nextCursor,
+    };
   }
 
   async detail(noticeId: string, actor: ComplianceActor): Promise<ComplianceNoticeView> {
     const n = await this.d.store.findNotice(noticeId);
     if (!n) throw notFound();
     await this.d.audit.record({ action: 'NOTICE_VIEWED', noticeId, actorId: actor.accountId, role: actor.role, atMs: this.d.clock.now() });
-    return isFullView(actor.role) ? fullView(n) : summaryView(n);
+    if (!isFullView(actor.role)) return summaryView(n);
+    const documents = this.d.documents ? await this.d.documents.documentsOfOwner('NOTICE', noticeId) : [];
+    return fullView(n, documents);
   }
 
   async takedown(noticeId: string, rawReason: string, actor: ComplianceActor, rawKey: string | undefined): Promise<{ noticeId: string; status: 'TAKEN_DOWN'; takenDownAt: string; reason: string }> {

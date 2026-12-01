@@ -1,24 +1,73 @@
-// 통보 모듈 조립(F-07-11). 메모리(단위·local)와 Drizzle(운영) 저장소를 고른다.
+// 법정 조치 모듈 조립(F-07-11). 메모리(단위·local)와 Drizzle(운영) 저장소를 고른다.
+// 이번 범위: 통보(기존)·자료 요청·보안 사고·접속기록 점검·법정 원본. 재인증·파일 저장·추출 원천은 AppModule이 넘기고,
+// 없으면 닫힌 기본값(403·503·PENDING)을 쓴다. DB 조립은 파일 저장소가 없으면 업로드를 503으로 닫는다(바이트를 DB에 넣지 않는다).
 import { type DynamicModule, Module, type Provider } from '@nestjs/common';
 import { type Clock, CLOCK, type Database } from '@peaket/platform';
 import { MemoryComplianceNoticeStore } from './adapters/memory-compliance-notice-store.js';
 import { DrizzleComplianceNoticeStore } from './adapters/db/drizzle-compliance-notice-store.js';
+import { MemoryComplianceRecords } from './adapters/memory-compliance-records.js';
+import { DrizzleComplianceRecords } from './adapters/db/drizzle-compliance-records.js';
+import {
+  MemoryComplianceDocumentBlobs,
+  PendingComplianceScanner,
+  UnavailableAuthorityData,
+  UnavailableAuthorityExtractor,
+  UnavailableComplianceDocumentBlobs,
+  UnavailableComplianceReauth,
+} from './adapters/defaults.js';
 import { NoopComplianceAudit } from './adapters/noop-compliance-audit.js';
 import { UnavailableComplianceCore } from './adapters/unavailable-compliance-core.js';
+import { ComplianceDocuments } from './application/compliance-documents.js';
+import { AccessReviews } from './application/access-reviews.js';
 import { ComplianceNotices } from './application/compliance-notices.js';
-import type { ComplianceAudit, ComplianceCore, ComplianceNoticeStore } from './domain/ports.js';
+import { DataRequests } from './application/data-requests.js';
+import { Incidents } from './application/incidents.js';
+import type {
+  AuthorityDataCounter,
+  AuthorityExtractor,
+  ComplianceAudit,
+  ComplianceCore,
+  ComplianceDocumentBlobs,
+  ComplianceDocumentScanner,
+  ComplianceNoticeStore,
+  ComplianceRecordsStore,
+  ComplianceReauth,
+} from './domain/ports.js';
+import { ComplianceAccessReviewController } from './inbound/compliance-access-review.controller.js';
+import { ComplianceDataRequestController } from './inbound/compliance-data-request.controller.js';
+import { ComplianceDocumentController } from './inbound/compliance-document.controller.js';
+import { ComplianceIncidentController } from './inbound/compliance-incident.controller.js';
 import { ComplianceNoticeController } from './inbound/compliance-notice.controller.js';
 
 export const COMPLIANCE_STORE = Symbol('peaket.ops.compliance-store');
 export const COMPLIANCE_CORE = Symbol('peaket.ops.compliance-core');
 export const COMPLIANCE_AUDIT = Symbol('peaket.ops.compliance-audit');
+export const COMPLIANCE_RECORDS = Symbol('peaket.ops.compliance-records');
+export const COMPLIANCE_REAUTH = Symbol('peaket.ops.compliance-reauth');
+export const COMPLIANCE_DOCUMENT_BLOBS = Symbol('peaket.ops.compliance-document-blobs');
+export const COMPLIANCE_DOCUMENT_SCANNER = Symbol('peaket.ops.compliance-document-scanner');
+export const COMPLIANCE_AUTHORITY_DATA = Symbol('peaket.ops.compliance-authority-data');
+export const COMPLIANCE_AUTHORITY_EXTRACTOR = Symbol('peaket.ops.compliance-authority-extractor');
+export const COMPLIANCE_DEMO_MODE = Symbol('peaket.ops.compliance-demo-mode');
 
-export interface MemoryComplianceWiring {
+/** 통보 밖 법정 기록의 공통 배선. 시험은 저장소·재인증·파일 저장·추출 원천을 바꿔 끼운다 */
+export interface CompliancePortsWiring {
+  readonly records?: ComplianceRecordsStore;
+  readonly reauth?: ComplianceReauth;
+  readonly documentBlobs?: ComplianceDocumentBlobs;
+  readonly documentScanner?: ComplianceDocumentScanner;
+  readonly authorityData?: AuthorityDataCounter;
+  readonly authorityExtractor?: AuthorityExtractor;
+  /** 시연 데이터(데모 환경)의 본인 종결 예외. 기본 false */
+  readonly demoMode?: boolean;
+}
+
+export interface MemoryComplianceWiring extends CompliancePortsWiring {
   readonly store?: ComplianceNoticeStore;
   readonly core?: ComplianceCore;
   readonly audit?: ComplianceAudit;
 }
-export interface DatabaseComplianceWiring {
+export interface DatabaseComplianceWiring extends CompliancePortsWiring {
   readonly database: Database;
   readonly core?: ComplianceCore;
   readonly audit?: ComplianceAudit;
@@ -27,19 +76,60 @@ export interface DatabaseComplianceWiring {
 @Module({})
 export class ComplianceModule {
   static register(o: ({ storage: 'memory' } & MemoryComplianceWiring) | ({ storage: 'database' } & DatabaseComplianceWiring)): DynamicModule {
-    const store = o.storage === 'memory' ? (o.store ?? new MemoryComplianceNoticeStore()) : new DrizzleComplianceNoticeStore(o.database);
+    const store: ComplianceNoticeStore = o.storage === 'memory' ? (o.store ?? new MemoryComplianceNoticeStore()) : new DrizzleComplianceNoticeStore(o.database);
+    const records: ComplianceRecordsStore = o.records ?? (o.storage === 'memory' ? new MemoryComplianceRecords() : new DrizzleComplianceRecords(o.database));
     const core = o.core ?? new UnavailableComplianceCore();
     const audit = o.audit ?? new NoopComplianceAudit();
+    const reauth = o.reauth ?? new UnavailableComplianceReauth();
+    const documentBlobs = o.documentBlobs ?? (o.storage === 'memory' ? new MemoryComplianceDocumentBlobs() : new UnavailableComplianceDocumentBlobs());
+    const documentScanner = o.documentScanner ?? new PendingComplianceScanner();
+    const authorityData = o.authorityData ?? new UnavailableAuthorityData();
+    const authorityExtractor = o.authorityExtractor ?? new UnavailableAuthorityExtractor();
+    const demoMode = o.demoMode === true;
     const providers: Provider[] = [
       { provide: COMPLIANCE_STORE, useValue: store },
       { provide: COMPLIANCE_CORE, useValue: core },
       { provide: COMPLIANCE_AUDIT, useValue: audit },
+      { provide: COMPLIANCE_RECORDS, useValue: records },
+      { provide: COMPLIANCE_REAUTH, useValue: reauth },
+      { provide: COMPLIANCE_DOCUMENT_BLOBS, useValue: documentBlobs },
+      { provide: COMPLIANCE_DOCUMENT_SCANNER, useValue: documentScanner },
+      { provide: COMPLIANCE_AUTHORITY_DATA, useValue: authorityData },
+      { provide: COMPLIANCE_AUTHORITY_EXTRACTOR, useValue: authorityExtractor },
+      { provide: COMPLIANCE_DEMO_MODE, useValue: demoMode },
       {
         provide: ComplianceNotices,
-        useFactory: (s: ComplianceNoticeStore, c: ComplianceCore, a: ComplianceAudit, clock: Clock) => new ComplianceNotices({ store: s, core: c, audit: a, clock }),
-        inject: [COMPLIANCE_STORE, COMPLIANCE_CORE, COMPLIANCE_AUDIT, CLOCK],
+        useFactory: (s: ComplianceNoticeStore, c: ComplianceCore, a: ComplianceAudit, clock: Clock, r: ComplianceRecordsStore) =>
+          new ComplianceNotices({ store: s, core: c, audit: a, clock, documents: r }),
+        inject: [COMPLIANCE_STORE, COMPLIANCE_CORE, COMPLIANCE_AUDIT, CLOCK, COMPLIANCE_RECORDS],
+      },
+      {
+        provide: DataRequests,
+        useFactory: (r: ComplianceRecordsStore, a: ComplianceAudit, clock: Clock, v: ComplianceReauth, d: AuthorityDataCounter, x: AuthorityExtractor, b: ComplianceDocumentBlobs) =>
+          new DataRequests({ records: r, audit: a, clock, reauth: v, dataCounter: d, extractor: x, blobs: b }),
+        inject: [COMPLIANCE_RECORDS, COMPLIANCE_AUDIT, CLOCK, COMPLIANCE_REAUTH, COMPLIANCE_AUTHORITY_DATA, COMPLIANCE_AUTHORITY_EXTRACTOR, COMPLIANCE_DOCUMENT_BLOBS],
+      },
+      {
+        provide: Incidents,
+        useFactory: (r: ComplianceRecordsStore, a: ComplianceAudit, clock: Clock) => new Incidents({ records: r, audit: a, clock }),
+        inject: [COMPLIANCE_RECORDS, COMPLIANCE_AUDIT, CLOCK],
+      },
+      {
+        provide: AccessReviews,
+        useFactory: (r: ComplianceRecordsStore, a: ComplianceAudit, clock: Clock, demo: boolean) => new AccessReviews({ records: r, audit: a, clock, demoMode: demo }),
+        inject: [COMPLIANCE_RECORDS, COMPLIANCE_AUDIT, CLOCK, COMPLIANCE_DEMO_MODE],
+      },
+      {
+        provide: ComplianceDocuments,
+        useFactory: (r: ComplianceRecordsStore, s: ComplianceNoticeStore, b: ComplianceDocumentBlobs, sc: ComplianceDocumentScanner, a: ComplianceAudit, clock: Clock) =>
+          new ComplianceDocuments({ records: r, notices: s, blobs: b, scanner: sc, audit: a, clock }),
+        inject: [COMPLIANCE_RECORDS, COMPLIANCE_STORE, COMPLIANCE_DOCUMENT_BLOBS, COMPLIANCE_DOCUMENT_SCANNER, COMPLIANCE_AUDIT, CLOCK],
       },
     ];
-    return { module: ComplianceModule, controllers: [ComplianceNoticeController], providers };
+    return {
+      module: ComplianceModule,
+      controllers: [ComplianceNoticeController, ComplianceDataRequestController, ComplianceIncidentController, ComplianceAccessReviewController, ComplianceDocumentController],
+      providers,
+    };
   }
 }

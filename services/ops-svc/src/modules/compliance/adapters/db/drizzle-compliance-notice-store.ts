@@ -8,6 +8,8 @@ import { takedownNotice, takedownNoticeAction } from './schema.js';
 type NoticeRow = typeof takedownNotice.$inferSelect;
 type ActionRow = typeof takedownNoticeAction.$inferSelect;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const noticeOf = (r: NoticeRow): ComplianceNoticeRecord => ({
   noticeId: r.id,
   requestedBy: r.requestedBy,
@@ -63,6 +65,7 @@ export class DrizzleComplianceNoticeStore implements ComplianceNoticeStore {
   }
 
   async findNotice(noticeId: string): Promise<ComplianceNoticeRecord | undefined> {
+    if (!UUID.test(noticeId)) return undefined;
     const rows = await this.database.db.select().from(takedownNotice).where(eq(takedownNotice.id, noticeId)).limit(1);
     return rows[0] ? noticeOf(rows[0]) : undefined;
   }
@@ -115,6 +118,7 @@ export class DrizzleComplianceNoticeStore implements ComplianceNoticeStore {
   }
 
   async findAction(noticeId: string, action: ComplianceAction, idempotencyKey: string): Promise<ComplianceActionRecord | undefined> {
+    if (!UUID.test(noticeId)) return undefined;
     const rows = await this.database.db
       .select()
       .from(takedownNoticeAction)

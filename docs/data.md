@@ -2360,6 +2360,8 @@ erDiagram
     cs_case |o--o{ takedown_action : "신고 처리 조치(외래키 없음)"
     admin_account ||--o{ command_actor : "사람 대응(3년, ADR-0149)"
     data_request ||--o{ provision_ledger : ""
+    data_request ||--o{ compliance_document : "요청서·법원 허가서 원본과 제출 파일(F-07-11)"
+    takedown_notice ||--o{ compliance_document : "공문 원본(F-07-11)"
     takedown_notice {
         uuid id PK "칸은 openapi ComplianceNotice와 같다(추천 적용 2026-10-30)"
         text requested_by "등록한 관리 계정 ID. (requested_by, idempotency_key) 유일(F-07-11)"
@@ -2385,6 +2387,11 @@ erDiagram
         text channel "낸 방법"
         bytea file_sha256 "data_request.submission_sha256과 같아야 한다"
         timestamptz retain_until "제공한 날부터 7y(통신사실확인자료) or 1y(통신이용자정보)"
+    }
+    compliance_document {
+        uuid id PK "메타데이터만. 바이트는 격리 버킷(S3). 칸은 아래 설명"
+        text owner_kind "NOTICE|DATA_REQUEST"
+        uuid owner_id "owner_kind의 행 ID"
     }
     data_request ||--o{ data_request_approval : "추출·제출 승인(추천 적용 2026-10-30)"
     security_incident ||--o{ incident_filing : "의무별 신고·통지"
@@ -2611,16 +2618,34 @@ erDiagram
     }
     data_request {
         uuid id PK
+        text requested_by "등록한 관리 계정 ID. (requested_by, idempotency_key) 유일"
+        uuid idempotency_key "등록 요청 Idempotency-Key(UUID v4)"
+        text request_hash "같은 키의 다른 본문을 가려내는 SHA-256"
         text requester "AGENCY|POLICE"
+        text agency_name "접수 기관 이름(1~100자)"
         text kind "REPORT|CDR|SUBSCRIBER"
-        bool legal_basis_checked
+        timestamptz received_at "요청서 접수 시각"
+        timestamptz due_at "요청서에 적힌 제출 기한"
+        text legal_basis "법적 근거(1~500자, FULL만)"
+        text purpose "요청 목적(1~2,000자, FULL만)"
+        jsonb subjects "요청 대상자 {kind, value}. FULL만 내보내고 감사 payload에는 싣지 않는다"
+        jsonb data_items "요청 범위의 자료 항목(BOOKINGS·BUYER_INFO·ACCESS_LOGS·POSTS·SUBSCRIBER_INFO)"
+        timestamptz period_from "대상 기간 시작. 요청서에 기간이 없으면 null"
+        timestamptz period_to
+        jsonb checklist "legalBasisChecked·purposeChecked·scopeChecked·dueChecked·courtWarrantAttached"
+        text note "운영자 메모(2,000자 이하)"
+        bool legal_basis_checked "점검표의 법적 근거 확인. checklist.legalBasisChecked와 같다"
         text status "RECEIVED|REFUSED|PENDING_APPROVAL|APPROVED|EXTRACTED|SUBMITTED. 전이는 docs/features/control-tower.md §9 '자료 요청의 상태' P1~P8(open-items 68번, 추천 적용 2026-10-30)"
+        text refusal_reason "점검표 실패 또는 제공하지 않음(DECLINE) 사유. FULL만"
         jsonb extraction_scope "추출 요청의 항목·기간·사유와 항목별 행 수. 대상자는 요청서 그대로"
         uuid extraction_requested_by "추출을 요청한 관리 계정(operator 이상)"
         timestamptz approval_expires_at "요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때"
         bytea submission_sha256 "승인 뒤 만든 제출 파일의 SHA-256. 제출 기록의 값과 같아야 한다"
         timestamptz submitted_at
         timestamptz retain_until "7y or 1y. 제출을 기록하면 제공한 날부터 다시 센다"
+        int version "상태 전이의 비교·교환(compare-and-set) 판. 서버 칸"
+        timestamptz created_at
+        timestamptz updated_at
     }
     data_request_approval {
         uuid id PK
@@ -2633,17 +2658,29 @@ erDiagram
     }
     security_incident {
         uuid id PK
+        text created_by "등록한 관리 계정 ID. (created_by, idempotency_key) 유일"
+        uuid idempotency_key "등록 요청 Idempotency-Key(UUID v4)"
+        text request_hash "같은 키의 다른 본문을 가려내는 SHA-256"
         text kind "INTRUSION|PERSONAL_DATA|PERSONAL_DATA_POSSIBLE (FR-063)"
         timestamptz aware_at "인지 시각, 모든 기한의 기준"
         int affected_count "유출등 대상 수, 모르면 null"
         bool sensitive_or_unique "민감정보·고유식별정보 포함"
         bool external_access "외부 불법 접근"
+        text summary "사고 요약. 개인정보 원문 없음"
         timestamptz outage_started_at "공격으로 생긴 장애 시작, 관제 지표가 채움"
         timestamptz outage_ended_at
         uuid decided_by "해당 판단 commander"
         text decision "APPLICABLE|UNDECIDED|NOT_APPLICABLE. 해당함·판단이 서지 않음이면 신고·통지로 간다(control-tower §9.1 보내는 규칙 6, 추천 적용 2026-10-30)"
+        text decision_reason "판단 사유(1~2,000자)"
         timestamptz decided_at
+        uuid decision_idempotency_key "판단 기록의 Idempotency-Key. 같은 키·같은 본문은 같은 200"
+        uuid closure_idempotency_key "종결의 Idempotency-Key"
         text status "OPEN|CLOSED"
+        jsonb duties "의무별 기한 [{duty, dueAtMs}]. 기한이 null이면 계기가 있어야 하는 의무"
+        int version "상태 전이의 비교·교환 판. 서버 칸"
+        timestamptz closed_at
+        timestamptz created_at
+        timestamptz updated_at
     }
     incident_filing {
         uuid id PK
@@ -2662,6 +2699,7 @@ erDiagram
         uuid reviewer "개인정보 보호책임자가 지정한 commander(admin_designation ACCESS_REVIEWER)"
         timestamptz due_at "그달 말일"
         timestamptz completed_at
+        int version "완료 기록의 비교·교환 판. 서버 칸"
     }
     access_finding {
         uuid id PK
@@ -2672,7 +2710,9 @@ erDiagram
         text reason "확인한 사유(소명)"
         text action "NONE|REPORTED|RECALLED|DELETED|ACCESS_REVOKED|INCIDENT"
         bool self_review_demo "시연 데이터(데모 환경)에서 점검자 본인이 종결한 '자기 점검(시연)'. 스테이징·운영에서는 늘 false(open-items 69번, 추천 적용 2026-10-30)"
+        uuid closed_by "종결한 commander"
         timestamptz closed_at
+        int version "종결의 비교·교환 판. 서버 칸"
     }
     admin_data_access {
         uuid id PK "관리 계정의 개인정보 열람·내려받기 기록(ops-svc 감사 저장소, docs/features/control-tower.md §7). 이름은 [가정](추천 적용 2026-10-30, docs/security/internal-management-plan.md §4.5)"
@@ -3097,6 +3137,8 @@ erDiagram
         uuid delete_hold_ref "optional, 삭제 보류 근거 건 ID(수사 요청·진행 중 분쟁)"
     }
 ```
+
+**법정 원본 표(`compliance_document`, F-07-11)**: 통보 공문·자료 요청서·법원 허가서와 승인 뒤 만든 제출 파일의 메타데이터만 둔다. 칸은 `kind`(OFFICIAL_LETTER·COURT_WARRANT·SUBMISSION_FILE), `media_type`(PDF·CSV·XLSX), `size_bytes`(20MB [가정]까지), `sha256`, `scan_status`(PENDING·CLEAN·THREAT. CLEAN일 때만 내려준다), `original_name`(정화한 파일 이름, 메타데이터로만), `object_key`(서버가 만든 키), `uploaded_by`, `uploaded_at`이다. 원본 바이트는 DB에 넣지 않고 격리 버킷(S3)에 둔다(ADR-0159 결정 9).
 
 - **구현 칸(2026-11-20, BAT-045 BOT-152, ADR-0322)**: ops-svc의 `approval_request`에는 구현에 필요한 `from_role`(권한 변경 내역의 이전 역할)과 `target_version`(승인 때 다시 보는 대상 계정의 판, If-Match)을 더한다(마이그레이션 ops 0019). 이 묶음의 kind는 `COMMANDER_ROLE_CHANGE` 하나이고, 요청자 역할은 이 종류에서 늘 commander다. `approval_vote`는 `(request_id, approver_id)` 기본 키, `requester_id`, `approved_at`, `reason`을 쓰고 `approver_id <> requester_id` CHECK로 요청자 본인 승인을 DB에서도 막는다.
 

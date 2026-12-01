@@ -1,0 +1,252 @@
+// 법정 기록의 응답 모양(F-07-11). 계약(openapi ComplianceDocument·DataRequest·SecurityIncident)과 화면이 읽는 칸만 만든다.
+// 개인정보 원문은 계약이 정한 칸(subjects·summary)에만 싣고, SUMMARY에는 기관·종류·기한·상태만 남긴다.
+import type { AccessFindingRecord, AccessReviewRecord } from '../domain/access-review.js';
+import type { ComplianceDocumentRecord } from '../domain/compliance-document.js';
+import { displayStatus, type DataRequestDecisionRecord, type DataRequestRecord, type ProvisionLedgerRecord } from '../domain/data-request.js';
+import { nextDueAtOf, type IncidentFilingRecord, type IncidentRecord } from '../domain/incident.js';
+
+export const isoOf = (ms: number): string => new Date(ms).toISOString();
+export const isoOrNull = (ms: number | undefined): string | null => (ms === undefined ? null : new Date(ms).toISOString());
+
+export interface ComplianceDocumentView {
+  readonly documentId: string;
+  readonly kind: ComplianceDocumentRecord['kind'];
+  readonly mediaType: ComplianceDocumentRecord['mediaType'];
+  readonly sizeBytes: number;
+  readonly sha256: string;
+  readonly scanStatus: ComplianceDocumentRecord['scanStatus'];
+  readonly uploadedAt: string;
+}
+
+export function documentView(d: ComplianceDocumentRecord): ComplianceDocumentView {
+  return {
+    documentId: d.documentId,
+    kind: d.kind,
+    mediaType: d.mediaType,
+    sizeBytes: d.sizeBytes,
+    sha256: d.sha256,
+    scanStatus: d.scanStatus,
+    uploadedAt: isoOf(d.uploadedAtMs),
+  };
+}
+
+export interface DataRequestSummaryView {
+  readonly view: 'SUMMARY';
+  readonly requestId: string;
+  readonly requester: DataRequestRecord['requester'];
+  readonly agencyName: string;
+  readonly kind: DataRequestRecord['kind'];
+  readonly dueAt: string;
+  readonly status: DataRequestRecord['status'];
+}
+
+export interface DataRequestFullView extends Omit<DataRequestSummaryView, 'view'> {
+  readonly view: 'FULL';
+  readonly receivedAt: string;
+  readonly legalBasis: string;
+  readonly purpose: string;
+  readonly subjects: readonly DataRequestRecord['subjects'][number][];
+  readonly dataItems: readonly DataRequestRecord['dataItems'][number][];
+  readonly periodFrom: string | null;
+  readonly periodTo: string | null;
+  readonly refusalReason: string | null;
+  readonly documents: readonly ComplianceDocumentView[];
+  readonly extraction: {
+    readonly dataItems: readonly string[];
+    readonly periodFrom: string | null;
+    readonly periodTo: string | null;
+    readonly rowCounts?: Readonly<Record<string, number>>;
+    readonly reason: string;
+    readonly requestedAt: string;
+    readonly requesterRole: 'operator' | 'commander';
+    readonly approvalExpiresAt: string;
+  } | null;
+  readonly decisions: readonly {
+    readonly decision: DataRequestDecisionRecord['decision'];
+    readonly deciderRole: 'commander' | 'system';
+    readonly reason: string | null;
+    readonly decidedAt: string;
+  }[];
+  readonly submission: {
+    readonly submittedAt: string;
+    readonly recipient: string;
+    readonly channel: string;
+    readonly fileSha256: string;
+  } | null;
+  readonly retainUntil?: string;
+}
+
+export function dataRequestSummaryView(r: DataRequestRecord, nowMs: number): DataRequestSummaryView {
+  return {
+    view: 'SUMMARY',
+    requestId: r.requestId,
+    requester: r.requester,
+    agencyName: r.agencyName,
+    kind: r.kind,
+    dueAt: isoOf(r.dueAtMs),
+    status: displayStatus(r, nowMs),
+  };
+}
+
+export function dataRequestFullView(
+  r: DataRequestRecord,
+  o: {
+    readonly nowMs: number;
+    readonly documents: readonly ComplianceDocumentRecord[];
+    readonly decisions: readonly DataRequestDecisionRecord[];
+    readonly ledger?: ProvisionLedgerRecord;
+  },
+): DataRequestFullView {
+  const x = r.extraction;
+  const ledger = o.ledger;
+  return {
+    view: 'FULL',
+    requestId: r.requestId,
+    requester: r.requester,
+    agencyName: r.agencyName,
+    kind: r.kind,
+    dueAt: isoOf(r.dueAtMs),
+    status: displayStatus(r, o.nowMs),
+    receivedAt: isoOf(r.receivedAtMs),
+    legalBasis: r.legalBasis,
+    purpose: r.purpose,
+    subjects: r.subjects,
+    dataItems: r.dataItems,
+    periodFrom: isoOrNull(r.periodFromMs),
+    periodTo: isoOrNull(r.periodToMs),
+    refusalReason: r.refusalReason ?? null,
+    documents: o.documents.map(documentView),
+    extraction: x
+      ? {
+          dataItems: x.dataItems,
+          periodFrom: isoOrNull(x.periodFromMs),
+          periodTo: isoOrNull(x.periodToMs),
+          ...(x.rowCounts ? { rowCounts: x.rowCounts } : {}),
+          reason: x.reason,
+          requestedAt: isoOf(x.requestedAtMs),
+          requesterRole: x.requesterRole,
+          approvalExpiresAt: isoOf(x.approvalExpiresAtMs),
+        }
+      : null,
+    decisions: o.decisions.map((d) => ({
+      decision: d.decision,
+      deciderRole: d.deciderId ? 'commander' : 'system',
+      reason: d.reason ?? null,
+      decidedAt: isoOf(d.decidedAtMs),
+    })),
+    submission: ledger
+      ? {
+          submittedAt: isoOf(ledger.submittedAtMs),
+          recipient: ledger.recipient,
+          channel: ledger.channel,
+          fileSha256: Buffer.from(ledger.fileSha256).toString('hex'),
+        }
+      : null,
+    ...(r.retainUntilMs !== undefined ? { retainUntil: isoOf(r.retainUntilMs) } : {}),
+  };
+}
+
+export interface IncidentSummaryView {
+  readonly view: 'SUMMARY';
+  readonly incidentId: string;
+  readonly kind: IncidentRecord['kind'];
+  readonly status: IncidentRecord['status'];
+  readonly nextDueAt: string | null;
+}
+
+export interface IncidentFullView extends Omit<IncidentSummaryView, 'view'> {
+  readonly view: 'FULL';
+  readonly awareAt: string;
+  readonly affectedCount: number | null;
+  readonly sensitiveOrUnique: boolean;
+  readonly externalAccess: boolean;
+  readonly summary: string;
+  readonly outageStartedAt: string | null;
+  readonly outageEndedAt: string | null;
+  readonly decidedAt: string | null;
+  readonly duties: readonly { readonly duty: string; readonly dueAt: string | null; readonly doneAt: string | null }[];
+  readonly filings: readonly { readonly duty: string; readonly channel: string; readonly doneAt: string; readonly summary: string }[];
+}
+
+export function incidentSummaryView(r: IncidentRecord, filings: readonly IncidentFilingRecord[]): IncidentSummaryView {
+  return {
+    view: 'SUMMARY',
+    incidentId: r.incidentId,
+    kind: r.kind,
+    status: r.status,
+    nextDueAt: isoOrNull(nextDueAtOf(r, filings) ?? undefined),
+  };
+}
+
+export function incidentFullView(r: IncidentRecord, filings: readonly IncidentFilingRecord[]): IncidentFullView {
+  const doneAtOf = (duty: string): string | null => {
+    const rows = filings.filter((f) => f.duty === duty);
+    if (rows.length === 0) return null;
+    return isoOf(Math.max(...rows.map((f) => f.doneAtMs)));
+  };
+  return {
+    view: 'FULL',
+    incidentId: r.incidentId,
+    kind: r.kind,
+    status: r.status,
+    nextDueAt: isoOrNull(nextDueAtOf(r, filings) ?? undefined),
+    awareAt: isoOf(r.awareAtMs),
+    affectedCount: r.affectedCount ?? null,
+    sensitiveOrUnique: r.sensitiveOrUnique,
+    externalAccess: r.externalAccess,
+    summary: r.summary,
+    outageStartedAt: isoOrNull(r.outageStartedAtMs),
+    outageEndedAt: isoOrNull(r.outageEndedAtMs),
+    decidedAt: isoOrNull(r.decidedAtMs),
+    duties: r.duties.map((d) => ({ duty: d.duty, dueAt: isoOrNull(d.dueAtMs ?? undefined), doneAt: doneAtOf(d.duty) })),
+    filings: filings.map((f) => ({ duty: f.duty, channel: f.channel, doneAt: isoOf(f.doneAtMs), summary: f.summary })),
+  };
+}
+
+export interface AccessFindingView {
+  readonly findingId: string;
+  readonly reviewId: string;
+  readonly rule: string;
+  readonly subjectAccountId: string;
+  readonly detectedAt: string;
+  readonly reason: string | null;
+  readonly action: string | null;
+  readonly selfReviewDemo: boolean;
+  readonly closedAt: string | null;
+}
+
+export function accessFindingView(f: AccessFindingRecord): AccessFindingView {
+  return {
+    findingId: f.findingId,
+    reviewId: f.reviewId,
+    rule: f.rule,
+    subjectAccountId: f.subjectAccountId,
+    detectedAt: isoOf(f.detectedAtMs),
+    reason: f.reason ?? null,
+    action: f.action ?? null,
+    selfReviewDemo: f.selfReviewDemo,
+    closedAt: isoOrNull(f.closedAtMs),
+  };
+}
+
+export interface AccessReviewView {
+  readonly reviewId: string;
+  readonly period: string;
+  readonly windowFrom: string;
+  readonly windowTo: string;
+  readonly dueAt: string;
+  readonly completedAt: string | null;
+  readonly findings: readonly AccessFindingView[];
+}
+
+export function accessReviewView(r: AccessReviewRecord, findings: readonly AccessFindingRecord[]): AccessReviewView {
+  return {
+    reviewId: r.reviewId,
+    period: r.period,
+    windowFrom: isoOf(r.windowFromMs),
+    windowTo: isoOf(r.windowToMs),
+    dueAt: isoOf(r.dueAtMs),
+    completedAt: isoOrNull(r.completedAtMs),
+    findings: findings.map(accessFindingView),
+  };
+}

@@ -1,6 +1,7 @@
-// 통보 감사 기록(F-07-11). 기존 ops 감사 체인에 통보 등록·열람·차단·철회를 남긴다.
+// 법정 통보·자료 요청·사고·접속기록 점검 감사 기록(F-07-11). 기존 ops 감사 체인에 남긴다.
+// 개인정보 원문·대상자 식별값은 payload에 싣지 않는다. 대상 행의 UUID와 상태·까닭만 남긴다.
 import type { AuditChain } from '../../audit/index.js';
-import type { ComplianceAudit, ComplianceAuditInput } from '../domain/ports.js';
+import type { ComplianceAudit, ComplianceAuditInput, ComplianceEventAuditInput } from '../domain/ports.js';
 
 export class AuditCompliance implements ComplianceAudit {
   constructor(private readonly chain: AuditChain) {}
@@ -10,6 +11,15 @@ export class AuditCompliance implements ComplianceAudit {
       recordType: input.action,
       recordId: input.noticeId,
       payload: { noticeId: input.noticeId, actorId: input.actorId, role: input.role },
+      nowMs: input.atMs,
+    });
+  }
+
+  async event(input: ComplianceEventAuditInput): Promise<void> {
+    await this.chain.append({
+      recordType: input.action,
+      recordId: input.recordId,
+      payload: { recordId: input.recordId, actorId: input.actorId, role: input.role, ...(input.detail ?? {}) },
       nowMs: input.atMs,
     });
   }

@@ -22,7 +22,7 @@ import {
 import { CommandsModule, type CommandExecutor, type CommandsModuleExtras, type HandleCommandEvent } from './modules/commands/index.js';
 import { DrizzleCommandStore, IdentityActiveCommanders, MemoryCommandStore } from './modules/commands/index.js';
 import { CasesModule, DrizzleCsCaseStore, IdentityCsAssigneeDirectory, MemoryCsCaseStore, csCaseKit, type BusinessCalendar, type CsAppealPorts, type CsAppealStore, type CsCaseKit, type CsCaseSignals } from './modules/cases/index.js';
-import { AuditCompliance, ComplianceModule, type ComplianceAudit, type ComplianceCore, type ComplianceNoticeStore } from './modules/compliance/index.js';
+import { AuditCompliance, ComplianceModule, type AuthorityDataCounter, type AuthorityExtractor, type ComplianceAudit, type ComplianceCore, type ComplianceDocumentBlobs, type ComplianceDocumentScanner, type ComplianceNoticeStore, type ComplianceRecordsStore, type ComplianceReauth } from './modules/compliance/index.js';
 import {
   AuditNoticeTemplates,
   DrizzleNoticeTemplateStore,
@@ -122,11 +122,18 @@ interface CommonWiring {
   readonly payouts?: PayoutsModuleDeps;
   /** 계약 조건 변경 승인 업무(BAT-615). 없으면 메모리 저장·메모리 core 대역, 재인증은 닫힌 대역이다 */
   readonly approvals?: ApprovalsModuleDeps;
-  /** 법정 통보 모듈(F-07-11): 시험 저장소·core 내부 클라이언트·감사 대역. 없으면 메모리 저장소·닫힌 core·감사 없음 */
+  /** 법정 조치 모듈(F-07-11): 통보·자료 요청·사고·접속기록 점검의 시험 저장소·core 클라이언트·감사·재인증·파일 저장·추출 원천 */
   readonly compliance?: {
     readonly store?: ComplianceNoticeStore;
     readonly core?: ComplianceCore;
     readonly audit?: ComplianceAudit;
+    readonly records?: ComplianceRecordsStore;
+    readonly reauth?: ComplianceReauth;
+    readonly documentBlobs?: ComplianceDocumentBlobs;
+    readonly documentScanner?: ComplianceDocumentScanner;
+    readonly authorityData?: AuthorityDataCounter;
+    readonly authorityExtractor?: AuthorityExtractor;
+    readonly demoMode?: boolean;
   };
   /** 대기실 공지 템플릿(F-03-5 OPS-410): 시험 저장소·감사·재인증·현재 사용 여부. 없으면 메모리·감사 체인·닫힌 재인증 */
   readonly noticeTemplates?: {
@@ -198,6 +205,11 @@ interface CommonWiring {
     /** 지표 ops_event_cancellation_core_apply_failures_total(main.ts가 서비스 레지스트리에 붙인다) */
     readonly coreApplyFailures?: { inc(): void };
   };
+}
+
+/** 시연 데이터(데모 환경) 표시. 명시한 값이 없으면 PEAKET_ENV=demo일 때만 켠다(스테이징·운영은 꺼진다) */
+function complianceDemoModeOf(o: CommonWiring): boolean {
+  return o.compliance?.demoMode ?? process.env.PEAKET_ENV?.trim() === 'demo';
 }
 
 /** 명령 3·11 사후 검토의 의존(ADR-0349 결정 7): 1인 기간 판정은 관리 계정 identity(넘긴 것이 먼저), 기한 넘김 SEV3는 같은 ops 경보 저장소 */
@@ -373,6 +385,15 @@ export class AppModule {
             database: o.database,
             ...(o.compliance?.core ? { core: o.compliance.core } : {}),
             audit: o.compliance?.audit ?? new AuditCompliance(chain),
+            ...(o.compliance?.records ? { records: o.compliance.records } : {}),
+            ...(o.compliance?.reauth ?? o.approvals?.reauth ?? o.payouts?.reauth
+              ? { reauth: (o.compliance?.reauth ?? o.approvals?.reauth ?? o.payouts?.reauth) as unknown as ComplianceReauth }
+              : {}),
+            ...(o.compliance?.documentBlobs ? { documentBlobs: o.compliance.documentBlobs } : {}),
+            ...(o.compliance?.documentScanner ? { documentScanner: o.compliance.documentScanner } : {}),
+            ...(o.compliance?.authorityData ? { authorityData: o.compliance.authorityData } : {}),
+            ...(o.compliance?.authorityExtractor ? { authorityExtractor: o.compliance.authorityExtractor } : {}),
+            ...(complianceDemoModeOf(o) ? { demoMode: true } : {}),
           }),
           NoticeTemplatesModule.register({
             storage: 'database',
@@ -440,6 +461,15 @@ export class AppModule {
           ...(o.compliance?.store ? { store: o.compliance.store } : {}),
           ...(o.compliance?.core ? { core: o.compliance.core } : {}),
           audit: o.compliance?.audit ?? new AuditCompliance(chain),
+          ...(o.compliance?.records ? { records: o.compliance.records } : {}),
+          ...(o.compliance?.reauth ?? o.approvals?.reauth ?? o.payouts?.reauth
+            ? { reauth: (o.compliance?.reauth ?? o.approvals?.reauth ?? o.payouts?.reauth) as unknown as ComplianceReauth }
+            : {}),
+          ...(o.compliance?.documentBlobs ? { documentBlobs: o.compliance.documentBlobs } : {}),
+          ...(o.compliance?.documentScanner ? { documentScanner: o.compliance.documentScanner } : {}),
+          ...(o.compliance?.authorityData ? { authorityData: o.compliance.authorityData } : {}),
+          ...(o.compliance?.authorityExtractor ? { authorityExtractor: o.compliance.authorityExtractor } : {}),
+          ...(complianceDemoModeOf(o) ? { demoMode: true } : {}),
         }),
         NoticeTemplatesModule.register({
           storage: 'memory',
