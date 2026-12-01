@@ -11,6 +11,7 @@ import { markPending as markDevicePending } from '../../../features/device-sessi
 import { markPending as markWithdrawPending } from '../../../features/account-withdraw/flow.ts';
 
 const PAGE = readFileSync(new URL('../ui/SettingsPage.tsx', import.meta.url), 'utf8');
+const VIEW = readFileSync(new URL('../ui/AccountView.tsx', import.meta.url), 'utf8');
 const FLOWS = readFileSync(new URL('../ui/SettingsFlows.tsx', import.meta.url), 'utf8');
 
 test("SCR-017 미리보기에 '본인확인 전' 상태가 있고, 그 상태만 본인확인 전 계정으로 그린다(d5 §5.17 ①, BOT-020이 넘긴 것)", () => {
@@ -18,8 +19,8 @@ test("SCR-017 미리보기에 '본인확인 전' 상태가 있고, 그 상태만
   assert.equal(settingsView('본인확인 전').verified, false);
   for (const st of SCR017_STATES.filter((x) => x !== '본인확인 전')) assert.equal(settingsView(st).verified, true, st);
   // 휴대폰 본인확인 칸과 데스크톱 왼쪽 배지가 모두 보기 값의 본인확인 여부를 쓴다(목업 ME만 보지 않는다)
-  assert.match(PAGE, /<VerifySection verified=\{verified\} \/>/);
-  assert.match(PAGE, /<SideMenu verified=\{verified\} \/>/);
+  assert.match(VIEW, /<VerifySection verified=\{verified\} verifiedAt=\{profile\.verifiedAt\} loading=\{loading\} unknown=\{Boolean\(error\)\} \/>/);
+  assert.match(VIEW, /<SideMenu profile=\{profile\} verified=\{verified\} \/>/);
 });
 
 test('SCR-017 미리보기 상태를 고르면(클라이언트 이동) 겹침 창 흐름의 상태를 새로 시작한다: SettingsFlows에 key={state}(BOT-036이 넘긴 것)', () => {
@@ -141,7 +142,7 @@ test('I-T74_설정화면은돌아오기·원격로그아웃을위모델로잇고
   assert.match(FLOWS, /로그인한 기기를 불러오지 못했습니다/);
   // 목업 띠·아래 줄은 미리보기에만 그리고, 실제 흐름의 띠·아래 줄은 스캐너 세션 목록으로 정한 보기 값(scannerSectionView)을 그린다
   // (d5 §5.17 '스태프 세션', I-T90 ①: 실제 흐름도 스캐너 세션이 한 줄이면 띠를 보인다. BUILD_ORDER F-05-7 시험 담당이 정본에 맞춰 고침)
-  assert.match(PAGE, /live \? null : \(\s*<>/);
+  assert.match(VIEW, /live \? null : \(\s*<>/);
   assert.match(FLOWS, /scanner: devicesApi \? scannerSectionView\(scannerAnswer\) : null/);
   assert.match(FLOWS, /\{view\.banner \? \(\s*<div className="banner banner-info"[^>]*>\s*<i className="ic ic-info" aria-hidden="true" \/>\s*<div className="banner-body">\{view\.banner\}<\/div>/);
   assert.match(FLOWS, /\{view\.footer\}/);

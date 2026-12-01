@@ -5,6 +5,7 @@ import { ME, type MeSummary } from '@/entities/me';
 import { getPerformance } from '@/entities/performance';
 import { getProduction } from '@/entities/production';
 import { TICKETS } from '@/entities/ticket';
+import { MISSING, type ProfileView } from './profile';
 
 /** 소셜 로그인 제공자 이름과 키트 버튼·로고 클래스 */
 export const PROVIDER_INFO: Record<MeSummary['provider'], { label: string; btn: string; prov: string }> = {
@@ -22,6 +23,21 @@ export const PROFILE = {
   /** 휴대폰 본인확인 날 */
   verifiedAt: '2026-10-02',
 } as const;
+
+/** 미리보기(?state=)의 프로필. 기존 보드 값을 그대로 쓴다(실제 흐름은 GET /v1/identity/profile) */
+export const PREVIEW_PROFILE: ProfileView = {
+  nickname: PROFILE.nickname,
+  memberCode: PROFILE.memberCode,
+  verified: ME.verified,
+  verifiedAt: PROFILE.verifiedAt,
+  phoneMasked: PROFILE.phoneMasked,
+  // 보드에는 저장된 예매자 정보의 값이 없다(관리 화면도 아직 없다). 미리보기에서 합성 값을 새로 만들지 않는다
+  savedBookerName: MISSING,
+  savedBookerPhone: MISSING,
+};
+
+/** 실제 흐름에서 로그인 수단 목록을 받기 전의 자리. 목업 ME의 제공자를 실제 로그인처럼 보이지 않는다 */
+export const UNKNOWN_PROVIDER = { label: '계정', btn: 'btn-secondary', prov: '' } as const;
 
 /** 이 계정에 연결된 로그인 수단(보드 '카카오 · 구글 연결됨') */
 export const LINKED_PROVIDERS: readonly MeSummary['provider'][] = ['kakao', 'google'];
