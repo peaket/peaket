@@ -77,7 +77,7 @@ import {
   WebhookWorker,
 } from './modules/notify/index.js';
 import { GrpcHeldTickets, GrpcMerchPayments, RedisMerchStock, type ShopLogger, ShopSignals, closedShopReauthGate, shopReauthGateFromEnv, unavailableHeldTickets, unavailableMerchPayments, unavailableMerchStock } from './modules/shop/index.js';
-import { HttpFraudCaseAppeals, MemoryFraudAppealViews, RedisFraudAppealViews, startSupportGrpc } from './modules/support/index.js';
+import { HttpFraudCaseAppeals, MemoryBookingRestrictionViews, MemoryFraudAppealViews, RedisBookingRestrictionViews, RedisFraudAppealViews, startSupportGrpc } from './modules/support/index.js';
 
 const SERVICE = 'core-svc';
 assertInternalGrpcToken(process.env);
@@ -190,6 +190,7 @@ if (!opsApprovals) console.warn(JSON.stringify({ level: 'warn', kind: 'promoter-
 // F-04-15 support. 화면용 사본은 PEAKET_REDIS_URL이 있으면 세션·캐시 Redis, 없으면 local·ci 메모리다. FRAUD_CASE는 ops 내부 경로로 잇는다.
 const supportRedis = process.env.PEAKET_REDIS_URL ? await createHotRedis({ url: process.env.PEAKET_REDIS_URL }) : undefined;
 const supportViews = supportRedis ? new RedisFraudAppealViews(supportRedis) : new MemoryFraudAppealViews();
+const supportRestrictions = supportRedis ? new RedisBookingRestrictionViews(supportRedis) : new MemoryBookingRestrictionViews();
 const supportCases = opsHttpUrl ? new HttpFraudCaseAppeals(createExternalHttpClient({ provider: 'ops-svc', baseUrl: opsHttpUrl, timeoutCapMs: 3_000 }), process.env.PEAKET_INTERNAL_TOKEN) : undefined;
 
 // 판매 승인 뒤 purchase-svc 내부 판매 열기(BAT-616, ADR-0327). 주소가 없으면 승인은 되고 열기·사본은 'unwired' 경고만 남긴다(대기열은 닫힌 채로 남는다)
@@ -309,12 +310,12 @@ const service = await createService({
     },
     identityGrpc,
     reauthJti: reauthJtiStoreFromEnv(process.env, queueRedis),
-    support: { views: supportViews, ...(supportCases ? { fraudCases: supportCases } : {}) },
+    support: { views: supportViews, restrictions: supportRestrictions, ...(supportCases ? { fraudCases: supportCases } : {}) },
   }),
 });
 serviceLogger = service.logger;
 const supportGrpcPort = process.env.PEAKET_SUPPORT_GRPC_PORT ? Number(process.env.PEAKET_SUPPORT_GRPC_PORT) : undefined;
-const supportGrpc = supportGrpcPort && Number.isInteger(supportGrpcPort) ? startSupportGrpc({ port: supportGrpcPort, ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}), views: supportViews }) : undefined;
+const supportGrpc = supportGrpcPort && Number.isInteger(supportGrpcPort) ? startSupportGrpc({ port: supportGrpcPort, ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}), views: supportViews, restrictions: supportRestrictions }) : undefined;
 shopSignals.register(service.metrics.registry);
 saleConfigMetrics.register(service.metrics.registry);
 // notify_suppressed_total은 PromNotifySignals가 한 번만 등록한다(중복 등록은 prom-client가 던진다)

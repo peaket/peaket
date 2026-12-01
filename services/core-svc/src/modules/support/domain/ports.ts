@@ -1,5 +1,6 @@
 // F-04-15 support 포트. core DB appeal·화면용 사본·ops 내부 연결의 경계다.
 import type { AppealKind, AppealRecord, FraudAppealViewRecord } from './appeal.js';
+import type { BookingRestrictionViewRecord } from './booking-restriction.js';
 
 export interface IdempotentWrite {
   readonly accountRef: string;
@@ -40,4 +41,12 @@ export interface AppealTargets {
 export interface FraudAppealViews {
   set(v: FraudAppealViewRecord): Promise<void>;
   list(accountId: string): Promise<readonly FraudAppealViewRecord[]>;
+}
+
+/** 예매 제한의 화면용 사본(docs/data.md §3 sup:rst:{account}). 집행에는 쓰지 않는다. */
+export interface BookingRestrictionViews {
+  /** 판 번호가 저장된 값보다 클 때만 쓴다. 반영했으면 changed가 true다. */
+  set(v: BookingRestrictionViewRecord): Promise<{ changed: boolean }>;
+  /** 키가 없거나 읽을 수 없으면 null(제한 없음)이다. */
+  get(accountId: string): Promise<BookingRestrictionViewRecord | null>;
 }
