@@ -48,7 +48,7 @@
 | F-03-4 | 관제 콘솔 | 콘솔 명령 1·3·6 보내기·재인증·ack | 완료 | release | R-799, 3bfeeaa9c·5a6a92240, 계획 docs/review/plans/F-03-4.md. gate 통과: T13~T16 5/5(c1e372255·a5ef8b251), 브라우저 확인 OPS-390(ce291b990), ops Outbox 일 파티션 고침(05137b903) | console-host, ops-svc | 없음 | - | 없음(출시 몫 완료). T15 ② 예측 값 줄은 BAT-365(OPS-300·310)로 미룸 |
 | F-03-5 | 관제 콘솔 | 공지·홈 구성·휴대폰/태블릿 배치 | 일부 완료 | frozen-local | 동결(범위): F-03-4 gate 뒤 공지·홈 구성. | - | - | - | F-03-4 gate 뒤 |
 | F-03-6 | 관제 콘솔 | MF 기준선 비교 측정 | 동결 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
-| F-03-7 | 관제 콘솔 | 감사·리플레이·법정 조치·나머지 명령 화면 | 동결 | frozen-local | v1 제외(법정): 감사·리플레이·법정 조치 화면. F-03-4 gate 뒤. | - | - | - | F-03-4 gate·법정 재개 뒤 |
+| F-03-7 | 관제 콘솔 | 감사·리플레이·법정 조치·나머지 명령 화면 | 일부 완료 | frozen-local | v1 제외(법정): 감사·리플레이·법정 조치 화면. F-03-4 gate 뒤. | - | - | - | F-03-4 gate·법정 재개 뒤 |
 | F-04-1 | 분석·포렌식 | 관제 실시간 표 ops-rt·KPI 패널 | 완료 | release | R-791, 3f29786e7, 계획 docs/review/plans/F-04-1.md | ops-rt, rt-pulse, ops-svc, ClickHouse | 없음 | ClickHouse(rt) | RV220-3·8은 정리 목록 |
 | F-04-2 | 분석·포렌식 | 공용 Avro 인코더·계약 판 바이트 | 완료 | release | 기록 16f5e13a6, ADR-0357, 계획 docs/review/plans/F-04-2.md | platform(avro), purchase-svc, trust-svc | 없음 | - | queue 대기 기록은 F-04-7 범위에서 정함 |
 | F-04-3 | 분석·포렌식 | analytics-ingest 가명·금지 칸·오프셋 대조 | 완료 | release | R-792, 511160d18, 계획 docs/review/plans/F-04-3.md | analytics-ingest, ClickHouse | 없음 | ClickHouse(bronze) | 포렌식 몫은 동결 |
@@ -94,7 +94,7 @@
 | F-06-11 | 고객·CS·법정 | 알림 템플릿 심사·관리 | 일부 완료 | frozen-local | v1 제외(CS·법정): 템플릿 심사. ADR-0393 동결 해제로 개발 대상. | ops-svc, apps/console-host | 없음 | ops 0048 | Solapi 제공자 어댑터(T4) |
 | F-07-2 | 정산·커머스·파트너 | 주문 내역·파트너 계약·수수료/보증 승인 | 동결 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-07-3 | 정산·커머스·파트너 | 판매 승인 요청·SCR-021/048 | 동결 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
-| F-07-4 | 정산·커머스·파트너 | 수요 예측·규모 올리기·휠체어석·판매 중지 | 동결 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
+| F-07-4 | 정산·커머스·파트너 | 수요 예측·규모 올리기·휠체어석·판매 중지 | 일부 완료 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-07-5 | 정산·커머스·파트너 | 정산서 계산/통지/이의/확정·지급 2인 승인 | 완료 | release | R-781, f0c0206da, ADR-0368, 계획 docs/review/plans/F-07-5.md | payment-svc, ops-svc, partner | 없음 | payment 0025·0027 | 없음 |
 | F-07-6 | 정산·커머스·파트너 | 토스 지급대행·KYC 보류·재요청·잔액 대사 | 완료 | release | R-796, 5b97be5d6, ADR-0369, 계획 docs/review/plans/F-07-6.md | payment-svc, ops-svc, partner | 없음 | payment 0029 | 없음 |
 | F-07-7 | 정산·커머스·파트너 | 포트원 지급대행·계좌 변경·예약지급 취소·대사 | 완료 | release | R-803, 8254a83fc, ADR-0370, 계획 docs/review/plans/F-07-7.md | payment-svc, partner, web | 없음 | payment 0030·0032 | 옛 이름 호환 경로는 출시 태그 뒤 정리 |
