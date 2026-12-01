@@ -15,8 +15,14 @@ import {
 } from 'msw';
 import type {
   HttpResponseResolver,
+  PathParams,
   RequestHandlerOptions
 } from 'msw';
+
+import type {
+  ReceiveSesSnsWebhookBody,
+  ReceiveSolapiWebhookBody
+} from '../../model';
 
 
 
@@ -39,7 +45,29 @@ export const getReceivePortoneWebhookMockHandler = (overrideResponse?: void | ((
       })
   }, options)
 }
+
+export const getReceiveSesSnsWebhookMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<PathParams, ReceiveSesSnsWebhookBody>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, ReceiveSesSnsWebhookBody>('*/v1/notify-webhooks/ses', async (info: Parameters<HttpResponseResolver<PathParams, ReceiveSesSnsWebhookBody>>[0]) => {
+  if (typeof overrideResponse === 'function') {await overrideResponse(info); }
+
+    return new HttpResponse(null,
+      { status: 200
+      })
+  }, options)
+}
+
+export const getReceiveSolapiWebhookMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<PathParams, ReceiveSolapiWebhookBody>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, ReceiveSolapiWebhookBody>('*/v1/notify-webhooks/solapi', async (info: Parameters<HttpResponseResolver<PathParams, ReceiveSolapiWebhookBody>>[0]) => {
+  if (typeof overrideResponse === 'function') {await overrideResponse(info); }
+
+    return new HttpResponse(null,
+      { status: 200
+      })
+  }, options)
+}
 export const getWebhooksMock = () => [
   getReceiveTossWebhookMockHandler(),
-  getReceivePortoneWebhookMockHandler()
+  getReceivePortoneWebhookMockHandler(),
+  getReceiveSesSnsWebhookMockHandler(),
+  getReceiveSolapiWebhookMockHandler()
 ]

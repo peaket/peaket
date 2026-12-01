@@ -38,3 +38,27 @@ export const ReceivePortoneWebhookHeader = zod.object({
 
 export const ReceivePortoneWebhookResponse = zod.unknown()
 
+/**
+ * F-06-9, docs/features/notify.md §4.9.3, ADR-0388. gw-partner의 공개 웹훅 입구로 받는다. SNS 서명을 검증하고 notification_provider_event에 멱등 적재한 뒤 notification_delivery의 provider_status를 갱신한다. 본문·이메일·전화번호는 저장하지 않는다. 중복 사건은 200으로 재생한다.
+ * @summary SES 결과 SNS 웹훅(서명 검증, 결과 원장 반영)
+ */
+export const ReceiveSesSnsWebhookHeader = zod.object({
+  "X-Amz-Sns-Message-Type": zod.string().optional()
+})
+
+export const ReceiveSesSnsWebhookBody = zod.record(zod.string(), zod.unknown()).describe('SNS Notification 봉투')
+
+export const ReceiveSesSnsWebhookResponse = zod.unknown()
+
+/**
+ * F-06-9, docs/features/notify.md §4.9.3, ADR-0388. gw-partner의 공개 웹훅 입구로 받는다. X-Solapi-Signature를 검증하고 결과 사건을 멱등 적재한다. 본문·전화번호는 저장하지 않는다.
+ * @summary Solapi 알림톡·문자 결과 웹훅(서명 검증, 결과 원장 반영)
+ */
+export const ReceiveSolapiWebhookHeader = zod.object({
+  "X-Solapi-Signature": zod.string()
+})
+
+export const ReceiveSolapiWebhookBody = zod.record(zod.string(), zod.unknown()).describe('Solapi 결과 사건 봉투')
+
+export const ReceiveSolapiWebhookResponse = zod.unknown()
+

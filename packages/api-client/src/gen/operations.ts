@@ -426,6 +426,8 @@ export type OperationId =
   | 'putScannerEventQueueReport'
   | 'putScannerShiftReadiness'
   | 'receivePortoneWebhook'
+  | 'receiveSesSnsWebhook'
+  | 'receiveSolapiWebhook'
   | 'receiveTossWebhook'
   | 'updateIdentityProfile'
   | 'updateOpsCase'
@@ -864,6 +866,8 @@ export const OPERATIONS = {
   putScannerEventQueueReport: {operationId: "putScannerEventQueueReport",method: "PUT",path: "/v1/scanner/queue-reports/{eventId}",host: "scanner-api",kind: "write",cookie: false},
   putScannerShiftReadiness: {operationId: "putScannerShiftReadiness",method: "PUT",path: "/v1/scanner/shift/readiness",host: "scanner-api",kind: "write",cookie: false},
   receivePortoneWebhook: {operationId: "receivePortoneWebhook",method: "POST",path: "/v1/webhooks/portone",host: "partner-api",kind: "write",cookie: false},
+  receiveSesSnsWebhook: {operationId: "receiveSesSnsWebhook",method: "POST",path: "/v1/notify-webhooks/ses",host: "partner-api",kind: "write",cookie: false},
+  receiveSolapiWebhook: {operationId: "receiveSolapiWebhook",method: "POST",path: "/v1/notify-webhooks/solapi",host: "partner-api",kind: "write",cookie: false},
   receiveTossWebhook: {operationId: "receiveTossWebhook",method: "POST",path: "/v1/webhooks/toss",host: "partner-api",kind: "write",cookie: false},
   updateIdentityProfile: {operationId: "updateIdentityProfile",method: "PATCH",path: "/v1/identity/profile",host: "api",kind: "write",cookie: true},
   updateOpsCase: {operationId: "updateOpsCase",method: "PATCH",path: "/v1/ops/cases/{caseId}",host: "ops-api",kind: "write",cookie: true,ifMatch: true},

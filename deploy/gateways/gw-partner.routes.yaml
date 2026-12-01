@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-partner.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 2af7885590c6cb6b0b6a1a3a5ed4ed4a5111555354d117d3c1c30e337fb287b0
+# openapi info.version 1.0.0-draft · 계약 sha256 c88246873de3293d016ada255a2ea10a0d31949af47ba97a61aa102e25717964
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -16,6 +16,10 @@ spec:
     - partner-api.peaket.example
   rules:
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/notify-webhooks(/.*)?
+          method: TRACE
         - path:
             type: RegularExpression
             value: /v1/partner/artists(/.*)?
@@ -427,6 +431,32 @@ spec:
           kind: Service
           name: payment-svc
           namespace: purchase
+          port: 8080
+    - matches:
+        - path:
+            type: RegularExpression
+            value: (?:/v1/notify-webhooks/ses|/v1/notify-webhooks/solapi)
+          method: POST
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: x-peaket-app
+                value: core
+              - name: x-forwarded-for
+                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+            remove:
+              - x-peaket-browser-traceparent
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: X-Trace-Id
+                value: "%TRACE_ID%"
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: core-svc
+          namespace: core
           port: 8080
 ---
 apiVersion: gateway.networking.k8s.io/v1

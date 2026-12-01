@@ -21,11 +21,13 @@ import type {
 
 import type {
   ProblemResponse,
+  ReceiveSesSnsWebhookBody,
+  ReceiveSolapiWebhookBody,
   ServiceUnavailableResponse
 } from '../../model';
 
 import { orvalFetch } from '../../../orval-fetch';
-import type { ErrorType } from '../../../orval-fetch';
+import type { ErrorType , BodyType } from '../../../orval-fetch';
 
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
@@ -243,4 +245,234 @@ export const useReceivePortoneWebhook = <TError = ErrorType<ProblemResponse | Se
         TContext
       > => {
       return useMutation(getReceivePortoneWebhookMutationOptions(options), queryClient);
+    }
+    export type receiveSesSnsWebhookResponse200 = {
+  data: void
+  status: 200
+}
+
+export type receiveSesSnsWebhookResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type receiveSesSnsWebhookResponse401 = {
+  data: ProblemResponse
+  status: 401
+}
+
+export type receiveSesSnsWebhookResponse413 = {
+  data: ProblemResponse
+  status: 413
+}
+
+export type receiveSesSnsWebhookResponseSuccess = (receiveSesSnsWebhookResponse200) & {
+  headers: Headers;
+};
+export type receiveSesSnsWebhookResponseError = (receiveSesSnsWebhookResponse400 | receiveSesSnsWebhookResponse401 | receiveSesSnsWebhookResponse413) & {
+  headers: Headers;
+};
+
+export const getReceiveSesSnsWebhookUrl = () => {
+
+
+
+
+  return `/v1/notify-webhooks/ses`
+}
+
+/**
+ * F-06-9, docs/features/notify.md §4.9.3, ADR-0388. gw-partner의 공개 웹훅 입구로 받는다. SNS 서명을 검증하고 notification_provider_event에 멱등 적재한 뒤 notification_delivery의 provider_status를 갱신한다. 본문·이메일·전화번호는 저장하지 않는다. 중복 사건은 200으로 재생한다.
+ * @summary SES 결과 SNS 웹훅(서명 검증, 결과 원장 반영)
+ */
+export const receiveSesSnsWebhook = async (receiveSesSnsWebhookBody: ReceiveSesSnsWebhookBody, options?: Parameters<typeof orvalFetch>[1]): Promise<receiveSesSnsWebhookResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<receiveSesSnsWebhookResponseSuccess>(getReceiveSesSnsWebhookUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(receiveSesSnsWebhookBody)
+  }
+);}
+
+
+
+
+
+export const getReceiveSesSnsWebhookMutationKey = () => ['receiveSesSnsWebhook'] as const;
+
+export const getReceiveSesSnsWebhookMutationOptions = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof receiveSesSnsWebhook>>, TError,ReceiveSesSnsWebhookMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof receiveSesSnsWebhook>>, TError,ReceiveSesSnsWebhookMutationVariables, TContext> => {
+
+const mutationKey = getReceiveSesSnsWebhookMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof receiveSesSnsWebhook>>, ReceiveSesSnsWebhookMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  receiveSesSnsWebhook(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReceiveSesSnsWebhookMutationResult = NonNullable<Awaited<ReturnType<typeof receiveSesSnsWebhook>>>
+    export type ReceiveSesSnsWebhookMutationBody = BodyType<ReceiveSesSnsWebhookBody>
+    export type ReceiveSesSnsWebhookMutationError = ErrorType<ProblemResponse>
+    export type ReceiveSesSnsWebhookMutationVariables = {data: BodyType<ReceiveSesSnsWebhookBody>}
+
+    /**
+ * @summary SES 결과 SNS 웹훅(서명 검증, 결과 원장 반영)
+ */
+export const useReceiveSesSnsWebhook = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof receiveSesSnsWebhook>>, TError,ReceiveSesSnsWebhookMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof receiveSesSnsWebhook>>,
+        TError,
+        ReceiveSesSnsWebhookMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReceiveSesSnsWebhookMutationOptions(options), queryClient);
+    }
+    export type receiveSolapiWebhookResponse200 = {
+  data: void
+  status: 200
+}
+
+export type receiveSolapiWebhookResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type receiveSolapiWebhookResponse401 = {
+  data: ProblemResponse
+  status: 401
+}
+
+export type receiveSolapiWebhookResponse413 = {
+  data: ProblemResponse
+  status: 413
+}
+
+export type receiveSolapiWebhookResponseSuccess = (receiveSolapiWebhookResponse200) & {
+  headers: Headers;
+};
+export type receiveSolapiWebhookResponseError = (receiveSolapiWebhookResponse400 | receiveSolapiWebhookResponse401 | receiveSolapiWebhookResponse413) & {
+  headers: Headers;
+};
+
+export const getReceiveSolapiWebhookUrl = () => {
+
+
+
+
+  return `/v1/notify-webhooks/solapi`
+}
+
+/**
+ * F-06-9, docs/features/notify.md §4.9.3, ADR-0388. gw-partner의 공개 웹훅 입구로 받는다. X-Solapi-Signature를 검증하고 결과 사건을 멱등 적재한다. 본문·전화번호는 저장하지 않는다.
+ * @summary Solapi 알림톡·문자 결과 웹훅(서명 검증, 결과 원장 반영)
+ */
+export const receiveSolapiWebhook = async (receiveSolapiWebhookBody: ReceiveSolapiWebhookBody, options?: Parameters<typeof orvalFetch>[1]): Promise<receiveSolapiWebhookResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<receiveSolapiWebhookResponseSuccess>(getReceiveSolapiWebhookUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(receiveSolapiWebhookBody)
+  }
+);}
+
+
+
+
+
+export const getReceiveSolapiWebhookMutationKey = () => ['receiveSolapiWebhook'] as const;
+
+export const getReceiveSolapiWebhookMutationOptions = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof receiveSolapiWebhook>>, TError,ReceiveSolapiWebhookMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof receiveSolapiWebhook>>, TError,ReceiveSolapiWebhookMutationVariables, TContext> => {
+
+const mutationKey = getReceiveSolapiWebhookMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof receiveSolapiWebhook>>, ReceiveSolapiWebhookMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  receiveSolapiWebhook(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReceiveSolapiWebhookMutationResult = NonNullable<Awaited<ReturnType<typeof receiveSolapiWebhook>>>
+    export type ReceiveSolapiWebhookMutationBody = BodyType<ReceiveSolapiWebhookBody>
+    export type ReceiveSolapiWebhookMutationError = ErrorType<ProblemResponse>
+    export type ReceiveSolapiWebhookMutationVariables = {data: BodyType<ReceiveSolapiWebhookBody>}
+
+    /**
+ * @summary Solapi 알림톡·문자 결과 웹훅(서명 검증, 결과 원장 반영)
+ */
+export const useReceiveSolapiWebhook = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof receiveSolapiWebhook>>, TError,ReceiveSolapiWebhookMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof receiveSolapiWebhook>>,
+        TError,
+        ReceiveSolapiWebhookMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReceiveSolapiWebhookMutationOptions(options), queryClient);
     }

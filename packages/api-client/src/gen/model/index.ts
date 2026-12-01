@@ -1180,6 +1180,8 @@ export * from './receivableActionKind';
 export * from './receivableCause';
 export * from './receivablePg';
 export * from './receivableStatus';
+export * from './receiveSesSnsWebhookBody';
+export * from './receiveSolapiWebhookBody';
 export * from './recipientLookupResult';
 export * from './refundAccount';
 export * from './reportStage';

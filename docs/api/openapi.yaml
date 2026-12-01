@@ -28,6 +28,7 @@ x-peaket-gateways:
     - { prefix: /v1/ops/, server: 'https://ops-api.peaket.example' }
     - { prefix: /v1/partner/, server: 'https://partner-api.peaket.example' }
     - { prefix: /v1/webhooks/, server: 'https://partner-api.peaket.example' }
+    - { prefix: /v1/notify-webhooks/, server: 'https://partner-api.peaket.example' }
     - { prefix: /v1/scanner/, server: 'https://scanner-api.peaket.example' }
     - { prefix: /v1/queues/, server: 'https://queue.peaket.example' }
     - { prefix: /v1/, server: 'https://api.peaket.example' }
@@ -8637,6 +8638,52 @@ paths:
     post: { operationId: createNotificationRead, tags: [identity], x-peaket-roles: [fan], summary: "알림함 하나 읽음", description: "SCR-072 항목 열기. 이미 읽었어도 204(멱등). 남의 항목·없는 항목은 404. Cache-Control: private, no-store", security: [{ fanCookie: [] }], parameters: [{ name: notificationId, in: path, required: true, schema: { type: string, format: uuid } }], responses: { '204': { description: "바뀜" }, '401': { $ref: '#/components/responses/Unauthorized', description: "로그인 필요" }, '404': { $ref: '#/components/responses/Problem', description: "없거나 내 계정 항목이 아님" } } }
   /v1/ops/notification-deliveries/{deliveryId}/resends:
     post: { operationId: createOpsNotificationResend, tags: [ops], x-peaket-roles: [cs_lead], summary: "예매 확정 알림 다시 보내기(CS 책임자, 사유 필수)", description: "FR-053, docs/features/notify.md §4.10.1, ADR-0389. BOOKING_CONFIRMED 배송 가운데 FAILED·DEAD·EXPIRED만 받는다. SENT·DELIVERED는 409 notification-resend-not-allowed, BOUNCED·COMPLAINED는 같은 주소로 다시 보내지 않는다. 배송당 3회 [가정], 주문 하루 3회 [가정], cs_lead 분당 10회 [가정]. 새 작업은 notice-view·catalog로 vars를 다시 만들고 resend_of·resend_no를 남긴다. 같은 Idempotency-Key는 202 하나다. SCR-045 알림 미도달 건이 부른다", security: [{ opsCookie: [] }], parameters: [{ name: deliveryId, in: path, required: true, schema: { type: string, format: uuid } }, { $ref: '#/components/parameters/IdempotencyKey' }], requestBody: { required: true, content: { application/json: { schema: { additionalProperties: false, type: object, required: [reason], properties: { reason: { type: string, minLength: 1, maxLength: 200, description: "다시 보내는 사유. 공백만이면 422" } } } } } }, responses: { '202': { description: "다시 보내기 작업을 만듦", content: { application/json: { schema: { type: object, required: [status], properties: { status: { type: string, enum: [PENDING] } } } } } }, '403': { $ref: '#/components/responses/Problem', description: "cs_lead가 아님" }, '404': { $ref: '#/components/responses/Problem', description: "없는 배송" }, '409': { $ref: '#/components/responses/Problem', description: "notification-resend-not-allowed(상태·상한·진행 중)" }, '422': { $ref: '#/components/responses/Problem', description: "사유 없음" }, '429': { $ref: '#/components/responses/Problem', description: "분당 한도 초과(Retry-After)" }, '503': { $ref: '#/components/responses/Problem', description: "notify-sender-unavailable(알림 발송기에 닿지 못함, CS 건은 남는다)" } } }
+  /v1/notify-webhooks/ses:
+    post:
+      operationId: receiveSesSnsWebhook
+      tags: [webhooks]
+      x-peaket-roles: [public]
+      security: []
+      summary: "SES 결과 SNS 웹훅(서명 검증, 결과 원장 반영)"
+      description: "F-06-9, docs/features/notify.md §4.9.3, ADR-0388. gw-partner의 공개 웹훅 입구로 받는다. SNS 서명을 검증하고 notification_provider_event에 멱등 적재한 뒤 notification_delivery의 provider_status를 갱신한다. 본문·이메일·전화번호는 저장하지 않는다. 중복 사건은 200으로 재생한다."
+      parameters:
+        - name: X-Amz-Sns-Message-Type
+          in: header
+          required: false
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true, x-peaket-open-object: "SNS Notification 봉투는 제공자 모양을 그대로 받고 서명 검증 뒤 필요한 칸만 읽는다", description: "SNS Notification 봉투" }
+      responses:
+        '200': { description: "처리함(중복 사건 포함)" }
+        '400': { $ref: '#/components/responses/Problem', description: "본문·서명 형식 오류" }
+        '401': { $ref: '#/components/responses/Problem', description: "서명 불일치" }
+        '413': { $ref: '#/components/responses/Problem', description: "본문 상한(32KiB) 초과" }
+  /v1/notify-webhooks/solapi:
+    post:
+      operationId: receiveSolapiWebhook
+      tags: [webhooks]
+      x-peaket-roles: [public]
+      security: []
+      summary: "Solapi 알림톡·문자 결과 웹훅(서명 검증, 결과 원장 반영)"
+      description: "F-06-9, docs/features/notify.md §4.9.3, ADR-0388. gw-partner의 공개 웹훅 입구로 받는다. X-Solapi-Signature를 검증하고 결과 사건을 멱등 적재한다. 본문·전화번호는 저장하지 않는다."
+      parameters:
+        - name: X-Solapi-Signature
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true, x-peaket-open-object: "Solapi 결과 사건 봉투는 제공자 모양을 그대로 받고 서명 검증 뒤 필요한 칸만 읽는다", description: "Solapi 결과 사건 봉투" }
+      responses:
+        '200': { description: "처리함(중복 사건 포함)" }
+        '400': { $ref: '#/components/responses/Problem', description: "본문 형식 오류" }
+        '401': { $ref: '#/components/responses/Problem', description: "서명 불일치" }
+        '413': { $ref: '#/components/responses/Problem', description: "본문 상한(32KiB) 초과" }
   /v1/ops/notification-templates:
     get:
       operationId: listOpsNotificationTemplates

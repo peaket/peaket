@@ -1022,11 +1022,11 @@ test('D-T42 ③ 저장소의 생성 라우트(다섯 게이트웨이 각각)에 
   }
 });
 
-test('RV-03 저장소: 외부 수신 작업(태그 webhooks·security: [])만 있는 경로(웹훅 둘)의 생성 라우트에는 OPTIONS 맞춤이 없다', () => {
+test('RV-03 저장소: 외부 수신 작업(태그 webhooks·security: [])만 있는 경로(웹훅 넷)의 생성 라우트에는 OPTIONS 맞춤이 없다', () => {
   const openapi = repoOpenapi();
   const by = routesByGateway(repoGenerated());
   const s2s = Object.keys(openapi.paths).filter((p) => opMethods(openapi.paths[p]).length && opMethods(openapi.paths[p]).every((m) => isServerToServer(openapi.paths[p][lc(m)])));
-  assert.deepEqual(s2s.sort(), ['/v1/webhooks/portone', '/v1/webhooks/toss'], '외부 수신만 있는 경로');
+  assert.deepEqual(s2s.sort(), ['/v1/notify-webhooks/ses', '/v1/notify-webhooks/solapi', '/v1/webhooks/portone', '/v1/webhooks/toss'], '외부 수신만 있는 경로');
   for (const p of s2s) {
     const gw = GATEWAYS.find((g) => API_HOST[g] === hostOf(openapi, p));
     const got = allowedByRoutes(apiRoutes(by[gw], gw), API_HOST[gw], p);
