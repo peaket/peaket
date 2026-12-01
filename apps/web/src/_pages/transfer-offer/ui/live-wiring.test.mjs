@@ -65,7 +65,7 @@ const bodyIndexOf = (text, re) => {
 };
 const escape = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-test('F-05-2 T16 ⑤ 실제 SCR-041 실행부는 d5 고지 세 문장을 [받기] 버튼보다 앞에 그리고 거절 버튼을 그리지 않는다(RV-02, 거절은 뒤 몫 F-05-11)', () => {
+test('F-05-2 T16 ⑤ 실제 SCR-041 실행부는 d5 고지 세 문장을 [받기]·[거절] 버튼보다 앞에 그리고 두 버튼을 모두 그린다(RV-02, F-05-11)', () => {
   const lives = liveFiles();
   assert.ok(lives.length > 0, 'TransferOfferLive*.tsx 실제 실행부가 없다');
   // [받기] 버튼이 있는 실행부 파일(라벨 글자 '받기' 하나, '양도 받기' 제목과 가른다)
@@ -85,6 +85,7 @@ test('F-05-2 T16 ⑤ 실제 SCR-041 실행부는 d5 고지 세 문장을 [받기
     assert.ok(at < button, `고지가 [받기]보다 뒤에 있다: ${sentence}`);
   }
   const runtime = lives.map(read).join('\n');
-  assert.doesNotMatch(runtime, />\s*거절\s*</, '실제 화면에 [거절] 버튼이 있다');
-  assert.doesNotMatch(runtime, /\/rejection\b/, '실제 화면이 거절 경로를 부른다');
+  // F-05-11이 [거절] 버튼과 거절 경로를 붙였다. 고지 뒤에 두 버튼이 함께 있고, 거절은 모델의 rejectOffer를 부른다
+  assert.match(runtime, /거절\s*<\/button>/, '실제 화면에 [거절] 버튼이 없다(F-05-11)');
+  assert.match(runtime, /\brejectOffer\b/, '실제 화면이 거절 경로를 부르지 않는다(F-05-11)');
 });

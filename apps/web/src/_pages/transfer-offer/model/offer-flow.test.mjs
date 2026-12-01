@@ -58,7 +58,7 @@ test('F-05-2 T16 ① 철회 까닭(withdrawReason)으로 문장을 고른다: �
 test('F-05-2 T16 ② 처리된 요청(ACCEPTED·REJECTED·RECLAIMED)은 처리됨이고 d5 제목 "이미 처리된 요청입니다"', () => {
   for (const status of ['ACCEPTED', 'REJECTED', 'RECLAIMED']) assert.equal(offerStateOf(offer({ status }), NOW), '처리됨', status);
   assert.equal(offerView('처리됨').banner?.title, '이미 처리된 요청입니다');
-  assert.equal(offerView('처리됨').banner?.body, '이미 받거나 거절한 요청이라 다시 처리할 수 없습니다. 받은 티켓은 마이 티켓에서 볼 수 있습니다.');
+  assert.equal(offerView('처리됨').banner?.body, '이미 받거나 거절한 요청이라 다시 처리할 수 없습니다. 받은 티켓은 마이 티켓에서 볼 수 있습니다');
 });
 
 test('F-05-2 T11 R-T17 ① 수락 409 entry-started는 입장 시작이고 d5 문구 "입장이 시작되어 지금은 받을 수 없습니다"', () => {
