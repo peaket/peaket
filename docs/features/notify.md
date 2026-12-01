@@ -443,7 +443,7 @@ docs/design/d5 §9.1의 '예매 확인서(발권)' 줄을 보내는 길이다. �
 
 - `gw-partner`의 웹훅 입구(`gw-partner-webhooks` HTTPRoute)에 `/v1/notify-webhooks/ses`(SNS)와 `/v1/notify-webhooks/solapi` 규칙을 더해 core-svc로 보낸다. 쿠키·`Origin` 없이 받고, IP별 레이트 리밋·본문 상한(SNS 256KiB·Solapi 32KiB [가정])·5초 응답·WAF·캐시 금지를 둔다.
 - **SES SNS**: 구독은 인프라가 미리 만든다. 받은 `TopicArn`이 기대 값인지, `SigningCertURL` 호스트가 `sns.<리전>.amazonaws.com`인지, 서명과 `MessageId`가 맞는지 검증한다. 임의 URL을 받아 가지 않는다. `SubscriptionConfirmation`은 기대한 토픽일 때만 확인한다.
-- **Solapi**: `X-Solapi-Signature`를 Secrets Manager의 웹훅 비밀로 검증하고, 재전송 창(5분 [가정]) 밖의 사건은 거절한다. 가능하면 Solapi가 알려 준 발신 IP 대역도 허용 목록에 둔다. 5초 안에 200을 돌려주고 실제 처리는 비동기로 한다.
+- **Solapi**: `X-Solapi-Signature`(`t=<unix 초>,v1=<HMAC-SHA256 hex>`)를 Secrets Manager의 웹훅 비밀로 검증한다. 서명 키는 `SHA1(secret)`의 소문자 hex 문자열이고, HMAC은 `<t>.<원문 본문>` 바이트에 건다. `t`가 5분 밖이면 거절하고, `X-Solapi-Event-Name`이 `SINGLE-REPORT`인지 확인한다. 본문은 JSON 배열이며 `statusCode` 4000=성공, 5000=실패만 반영한다. 가능하면 Solapi가 알려 준 발신 IP 대역도 허용 목록에 둔다. 5초 안에 200을 돌려주고 실제 처리는 비동기로 한다.
 
 **표와 상태**
 
@@ -886,7 +886,7 @@ T는 오픈 시각(`open_at`), L은 로비 개방 리드(기본 10분, 회차 �
 | 알림톡·문자(Solapi) 지연·거절·한도 초과·허용 IP 밖(추천 적용 2026-11-03, ADR-0180·0387) | 대행사 한도·장애·IP 설정 | 이메일 행처럼 쓸모 기한 안에서 지수 간격으로 다시 보낸다. 계정·발신번호·템플릿 심사 전에는 이 채널로 보내지 않는다(§4.4) |
 | 어느 채널이든 끝내 실패(DEAD)하거나 늦어짐(추천 적용 2026-11-03, ADR-0180) | — | 알림 실패는 예매·결제·발권을 되돌리지 않는다. 알림은 예매 확정 사건을 받아 뒤에서 보내는 일이라, 그때 예매는 이미 끝났다. 예매 완료 알림은 확정 뒤 5분 [가정] 안에 가면 된다(§11의 낱건 발송 밀림 경보와 같은 값). 팬은 확정 화면과 마이 티켓(SCR-013)에서 결과를 바로 본다. DEAD는 1건이면 SEV3다(§11) |
 
-- Amazon SES 반송·스팸 신고는 configuration set 이벤트(SNS)로, Solapi 결과는 `SINGLE-REPORT` 웹훅으로 받는다. 두 사건은 `notification_provider_event`에 멱등하게 적고 `notification_delivery.provider_status`·`provider_result_code`에 반영한다. SES `Delivery`는 `DELIVERED`, `Bounce`(영구)는 `BOUNCED`, `Complaint`는 `COMPLAINED`, `Reject`는 `REJECTED`, `DeliveryDelay`는 `DELAYED`다. Solapi `4000`은 `DELIVERED`, `3xxx`는 `FAILED`, `1xxx`·`2xxx`는 `REJECTED`다. 알림톡이 실패해 문자가 나갔으면 `channel`은 `SMS`, `requested_channel`은 `ALIMTALK`이다. 영구 반송·스팸 신고는 CS 건 `NOTIFY_EMAIL_UNDELIVERED` [가정]을 열고 같은 주소로 자동 재발송하지 않는다(§4.9.3, ADR-0388).
+- Amazon SES 반송·스팸 신고는 configuration set 이벤트(SNS)로, Solapi 결과는 `SINGLE-REPORT` 웹훅으로 받는다. 두 사건은 `notification_provider_event`에 멱등하게 적고 `notification_delivery.provider_status`·`provider_result_code`에 반영한다. SES `Delivery`는 `DELIVERED`, `Bounce`(영구)는 `BOUNCED`, `Complaint`는 `COMPLAINED`, `Reject`는 `REJECTED`, `DeliveryDelay`는 `DELAYED`다. Solapi `4000`은 `DELIVERED`, `5000`은 `FAILED`이고 `2000`·`3000`(접수·발송 중)은 결과가 확정되지 않아 반영하지 않는다. 알림톡이 실패해 문자가 나갔으면 `channel`은 `SMS`, `requested_channel`은 `ALIMTALK`이다. 영구 반송·스팸 신고는 CS 건 `NOTIFY_EMAIL_UNDELIVERED` [가정]을 열고 같은 주소로 자동 재발송하지 않는다(§4.9.3, ADR-0388).
 - **F-06-6(2026-11-28)**: 대행사가 `Retry-After`를 주면 `MailTransportError`·`SmsTransportError`의 `retryAfterMs`에 실어, 워커가 `max(정본 재시도 간격, retryAfterMs)`로 다음 시각을 잡는다. 그 시각이 `expiresAt`을 넘으면 `EXPIRED`다. 대행사 SDK/HTTP 클라이언트의 자체 재시도는 끄고 원장 하나만 쓴다.
 
 ## 11. 관측 지표·경보

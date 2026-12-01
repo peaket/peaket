@@ -1,7 +1,7 @@
 // F-06-6 GAT-250 대행사 결과 웹훅 유스케이스와 지표. 서명 검증은 domain/provider-webhook.ts가 정본이다.
 // 받은 사건은 지표·로그만 올리고 원장 상태를 바꾸지 않는다(신청 삭제는 F-06-9·소유자 몫).
 import { Counter, type Registry } from '@peaket/platform';
-import { ProviderWebhookError, PROVIDER_EVENTS_METRIC, PROVIDER_EVENTS_LABELS, PROVIDER_REJECTED_METRIC, PROVIDER_REJECTED_LABELS, sesEventOf, solapiEventOf, verifyProviderWebhook, verifySnsNotification } from '../domain/provider-webhook.js';
+import { ProviderWebhookError, PROVIDER_EVENTS_METRIC, PROVIDER_EVENTS_LABELS, PROVIDER_REJECTED_METRIC, PROVIDER_REJECTED_LABELS, sesEventOf, solapiEventsOf, verifyProviderWebhook, verifySnsNotification } from '../domain/provider-webhook.js';
 import type { NotificationWorkerSignals } from './fan-notification-worker.js';
 
 export interface ProviderEventsWiring {
@@ -60,28 +60,34 @@ export class ProviderEvents {
     }
   }
 
-  sms(rawBody: string, headers: Record<string, HeaderValue>): { accepted: true; kind: string | null } {
+  sms(rawBody: Buffer, headers: Record<string, HeaderValue>): { accepted: true; kind: string | null } {
     const cfg = this.o.wiring?.sms;
     if (!cfg) throw new ProviderWebhookError('MALFORMED', '문자 결과 웹훅이 설정되지 않았습니다');
     try {
       verifyProviderWebhook(
-        { rawBody, timestamp: headerOf(headers, 'x-peaket-timestamp'), signature: headerOf(headers, 'x-peaket-signature') },
+        {
+          rawBody,
+          signature: headerOf(headers, 'x-solapi-signature'),
+          eventName: headerOf(headers, 'x-solapi-event-name'),
+        },
         { secret: cfg.secret, nowMs: cfg.now?.() ?? Date.now(), ...(cfg.toleranceMs !== undefined ? { toleranceMs: cfg.toleranceMs } : {}) },
       );
       let parsed: unknown;
       try {
-        parsed = JSON.parse(rawBody);
+        parsed = JSON.parse(rawBody.toString('utf8'));
       } catch {
         throw new ProviderWebhookError('MALFORMED', '문자 결과 본문이 JSON이 아닙니다');
       }
-      const event = solapiEventOf(parsed);
-      if (!event) {
+      const events = solapiEventsOf(parsed);
+      if (events.length === 0) {
         this.o.signals?.event('solapi', 'UNKNOWN', 'ignored');
         return { accepted: true, kind: null };
       }
-      this.o.signals?.event('solapi', event.kind, 'accepted');
-      this.o.log?.({ provider: 'solapi', kind: event.kind, messageId: event.providerMessageId });
-      return { accepted: true, kind: event.kind };
+      for (const event of events) {
+        this.o.signals?.event('solapi', event.kind, 'accepted');
+        this.o.log?.({ provider: 'solapi', kind: event.kind, messageId: event.providerMessageId });
+      }
+      return { accepted: true, kind: events[0]!.kind };
     } catch (e) {
       const reason = e instanceof ProviderWebhookError ? e.code : e instanceof Error ? e.name : 'unknown';
       this.o.signals?.rejected('solapi', reason);

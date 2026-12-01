@@ -1,7 +1,7 @@
 // F-06-6 GAT-250 C1~C7: SES(SNS)·Solapi 결과 웹훅의 서명 검증·HTTP 경로·사건 분류·지표.
 // 실제 인증서·대행사에 닿지 않는다. SNS 인증서 해석기와 개인키는 이 파일이 그 자리에서 만든다.
 // 정본: docs/features/notify.md §4.4·§10·§11, docs/review/plans/F-06-6.md §3.4.
-import { createHmac, generateKeyPairSync, sign } from 'node:crypto';
+import { createHash, createHmac, generateKeyPairSync, sign } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createService } from '@peaket/platform';
@@ -45,8 +45,8 @@ type ProviderEvent = { kind: string; providerMessageId: string | null };
 type WebhookModule = {
   verifySnsNotification?: (rawBody: string, o: SnsDeps) => Promise<{ topicArn: string; message: unknown }>;
   sesEventOf?: (message: unknown) => ProviderEvent | null;
-  verifyProviderWebhook?: (input: { rawBody: string; timestamp: string | undefined; signature: string | undefined }, o: { secret: string; nowMs: number; toleranceMs?: number }) => void;
-  solapiEventOf?: (message: unknown) => ProviderEvent | null;
+  verifyProviderWebhook?: (input: { rawBody: Buffer; signature: string | undefined; eventName?: string }, o: { secret: string; nowMs: number; toleranceMs?: number }) => void;
+  solapiEventsOf?: (payload: unknown) => ProviderEvent[];
   PROVIDER_EVENTS_METRIC?: string;
   PROVIDER_EVENTS_LABELS?: readonly string[];
   PROVIDER_REJECTED_METRIC?: string;
@@ -59,7 +59,7 @@ const pub = publicKey.export({ format: 'pem', type: 'spki' }).toString();
 const TOPIC = 'arn:aws:sns:ap-northeast-2:123456789012:peaket-notify-events';
 const NOW = Date.parse('2026-11-28T05:01:00.000Z');
 const WEBHOOK_SECRET = Buffer.alloc(32, 3).toString('base64url');
-const WEBHOOK_KEY = Buffer.from(WEBHOOK_SECRET, 'base64url');
+const WEBHOOK_SIGNING_KEY = createHash('sha1').update(WEBHOOK_SECRET, 'utf8').digest('hex');
 
 const eventBody = {
   eventType: 'Complaint',
@@ -106,7 +106,8 @@ const codeOf = async (fn: () => Promise<unknown>): Promise<string> => {
     return e instanceof Error && 'code' in e && typeof e.code === 'string' ? e.code : e instanceof Error ? e.name : 'unknown';
   }
 };
-const hmac = (data: string): string => `v1=${createHmac('sha256', WEBHOOK_KEY).update(data, 'utf8').digest('hex')}`;
+const solapiSignature = (raw: string, ts: string): string =>
+  `t=${ts},v1=${createHmac('sha256', WEBHOOK_SIGNING_KEY).update(`${ts}.`).update(Buffer.from(raw, 'utf8')).digest('hex')}`;
 
 describe('GAT-250 C 대행사 결과 웹훅', () => {
   test('GAT-250 C1 SNS 유효 서명을 await로 통과하고 HTTP ses·sms 경로가 맞으면 202, 틀린 서명은 401이다', async () => {
@@ -150,12 +151,12 @@ describe('GAT-250 C 대행사 결과 웹훅', () => {
       expect(ses.statusCode).toBe(202);
       const bad = await svc.http.inject({ method: 'POST', url: '/internal/v1/notify/provider-events/ses', headers: { 'content-type': 'application/json' }, payload: JSON.stringify({ ...signed(), Signature: 'AAAA' }) });
       expect(bad.statusCode).toBe(401);
-      const raw = JSON.stringify({ type: 'DELIVERED', messageId: 'sms-1' });
+      const raw = JSON.stringify([{ statusCode: '4000', messageId: 'sms-1' }]);
       const ts = String(Math.floor(NOW / 1000));
       const sms = await svc.http.inject({
         method: 'POST',
         url: '/internal/v1/notify/provider-events/sms',
-        headers: { 'content-type': 'application/json', 'x-peaket-timestamp': ts, 'x-peaket-signature': hmac(`${ts}.${raw}`) },
+        headers: { 'content-type': 'application/json', 'x-solapi-signature': solapiSignature(raw, ts), 'x-solapi-event-name': 'SINGLE-REPORT' },
         payload: raw,
       });
       expect(sms.statusCode).toBe(202);
@@ -232,20 +233,22 @@ describe('GAT-250 C 대행사 결과 웹훅', () => {
     expect(JSON.stringify(mod.sesEventOf(eventBody))).not.toContain('fan@example.com');
   });
 
-  test('GAT-250 C5 Solapi HMAC은 base64url을 푼 바이트 키로 검증하고 본문 변조·오래된 시각·모양 오류를 거절한다', async () => {
+  test('GAT-250 C5 Solapi X-Solapi-Signature를 SHA1(secret) 키와 원문 본문으로 검증하고 변조·오래된 시각·모양 오류를 거절한다', async () => {
     expect(existsSync(webhookPath)).toBe(true);
     if (!existsSync(webhookPath)) return;
     const mod = await load();
     expect(typeof mod.verifyProviderWebhook).toBe('function');
     if (!mod.verifyProviderWebhook) return;
 
-    const raw = JSON.stringify({ type: 'DELIVERED', messageId: 'sms-1' });
+    const raw = JSON.stringify([{ statusCode: '4000', messageId: 'sms-1' }]);
     const ts = String(Math.floor(NOW / 1000));
-    const good = hmac(`${ts}.${raw}`);
-    expect(() => mod.verifyProviderWebhook!({ rawBody: raw, timestamp: ts, signature: good }, { secret: WEBHOOK_SECRET, nowMs: NOW })).not.toThrow();
+    const good = solapiSignature(raw, ts);
+    expect(() =>
+      mod.verifyProviderWebhook!({ rawBody: Buffer.from(raw, 'utf8'), signature: good, eventName: 'SINGLE-REPORT' }, { secret: WEBHOOK_SECRET, nowMs: NOW }),
+    ).not.toThrow();
     const err = (() => {
       try {
-        mod.verifyProviderWebhook!({ rawBody: `${raw} `, timestamp: ts, signature: good }, { secret: WEBHOOK_SECRET, nowMs: NOW });
+        mod.verifyProviderWebhook!({ rawBody: Buffer.from(`${raw} `, 'utf8'), signature: good, eventName: 'SINGLE-REPORT' }, { secret: WEBHOOK_SECRET, nowMs: NOW });
         return null;
       } catch (e) {
         return e;
@@ -253,22 +256,38 @@ describe('GAT-250 C 대행사 결과 웹훅', () => {
     })();
     expect(err).not.toBeNull();
     expect(String(err)).not.toContain(WEBHOOK_SECRET);
-    expect(await codeOf(async () => mod.verifyProviderWebhook!({ rawBody: raw, timestamp: String(Number(ts) - 600), signature: good }, { secret: WEBHOOK_SECRET, nowMs: NOW }))).not.toBe('none');
-    expect(await codeOf(async () => mod.verifyProviderWebhook!({ rawBody: raw, timestamp: undefined, signature: good }, { secret: WEBHOOK_SECRET, nowMs: NOW }))).not.toBe('none');
-    expect(await codeOf(async () => mod.verifyProviderWebhook!({ rawBody: raw, timestamp: ts, signature: 'nope' }, { secret: WEBHOOK_SECRET, nowMs: NOW }))).not.toBe('none');
+    expect(
+      await codeOf(async () =>
+        mod.verifyProviderWebhook!({ rawBody: Buffer.from(raw, 'utf8'), signature: good, eventName: 'SINGLE-REPORT' }, { secret: WEBHOOK_SECRET, nowMs: NOW + 600_000 }),
+      ),
+    ).not.toBe('none');
+    expect(
+      await codeOf(async () => mod.verifyProviderWebhook!({ rawBody: Buffer.from(raw, 'utf8'), signature: undefined, eventName: 'SINGLE-REPORT' }, { secret: WEBHOOK_SECRET, nowMs: NOW })),
+    ).not.toBe('none');
+    expect(
+      await codeOf(async () =>
+        mod.verifyProviderWebhook!({ rawBody: Buffer.from(raw, 'utf8'), signature: `t=${ts},v1=nope`, eventName: 'SINGLE-REPORT' }, { secret: WEBHOOK_SECRET, nowMs: NOW }),
+      ),
+    ).not.toBe('none');
+    expect(
+      await codeOf(async () =>
+        mod.verifyProviderWebhook!({ rawBody: Buffer.from(raw, 'utf8'), signature: good, eventName: 'GROUP-REPORT' }, { secret: WEBHOOK_SECRET, nowMs: NOW }),
+      ),
+    ).toBe('MALFORMED');
   });
 
-  test('GAT-250 C6 Solapi 사건은 성공·실패만 분류하고 전화번호를 남기지 않는다', async () => {
+  test('GAT-250 C6 Solapi SINGLE-REPORT 배열은 4000·5000만 분류하고 전화번호를 남기지 않는다', async () => {
     expect(existsSync(webhookPath)).toBe(true);
     if (!existsSync(webhookPath)) return;
     const mod = await load();
-    expect(typeof mod.solapiEventOf).toBe('function');
-    if (!mod.solapiEventOf) return;
+    expect(typeof mod.solapiEventsOf).toBe('function');
+    if (!mod.solapiEventsOf) return;
 
-    expect(mod.solapiEventOf({ type: 'DELIVERED', messageId: 'sms-1', to: '01099998888' })).toEqual({ kind: 'SMS_DELIVERED', providerMessageId: 'sms-1' });
-    expect(mod.solapiEventOf({ type: 'FAILED', messageId: 'sms-2', to: '01099998888' })).toEqual({ kind: 'SMS_FAILED', providerMessageId: 'sms-2' });
-    expect(mod.solapiEventOf({ type: 'OTHER', messageId: 'sms-3' })).toBeNull();
-    expect(JSON.stringify(mod.solapiEventOf({ type: 'DELIVERED', messageId: 'sms-1', to: '01099998888' }))).not.toContain('01099998888');
+    expect(mod.solapiEventsOf([{ statusCode: '4000', messageId: 'sms-1', to: '01099998888' }])).toEqual([{ kind: 'SMS_DELIVERED', providerMessageId: 'sms-1' }]);
+    expect(mod.solapiEventsOf([{ statusCode: '5000', messageId: 'sms-2', to: '01099998888' }])).toEqual([{ kind: 'SMS_FAILED', providerMessageId: 'sms-2' }]);
+    expect(mod.solapiEventsOf([{ statusCode: '3000', messageId: 'sms-3' }])).toEqual([]);
+    expect(mod.solapiEventsOf({ statusCode: '4000', messageId: 'sms-4' })).toEqual([]);
+    expect(JSON.stringify(mod.solapiEventsOf([{ statusCode: '4000', messageId: 'sms-1', to: '01099998888' }]))).not.toContain('01099998888');
   });
 
   test('GAT-250 C7 256KiB 경계·모양 오류를 거절하고 지표 이름·라벨에 개인정보가 없다', async () => {

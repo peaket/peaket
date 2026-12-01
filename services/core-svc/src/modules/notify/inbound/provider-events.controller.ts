@@ -30,7 +30,7 @@ export class ProviderEventsController {
   @ContractRouteSchema({ responses: { 202: Response } })
   receiveSms(@Req() req: FastifyRequest): { accepted: true; kind: string | null } {
     try {
-      return this.events.sms(rawBodyOf(req).toString('utf8'), req.headers as Record<string, string | string[] | undefined>);
+      return this.events.sms(rawBodyOf(req), req.headers as Record<string, string | string[] | undefined>);
     } catch (e) {
       throw problemOf(e);
     }
