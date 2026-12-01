@@ -32,12 +32,12 @@
 | F-01-5 | 관측·경보 | SLO 기록 규칙·burn-rate·28일 예산 경보 | 완료 | release | 기록 bd537ea58, ADR-0382, 계획 docs/review/plans/F-01-5.md | platform(관측 규칙) | 없음 | - | 뒤 몫 OPS-100은 F-01-10 동결 |
 | F-01-6 | 관측·경보 | 경보 전달(IRM·Slack·Issues)·데드맨·DORA 주간 | 완료 | release | R-806, a03e64747, 기록 c62578dec. BUILD_ORDER는 진행이나 develop에 합쳐짐 | alert-issue-relay, platform(관측 Alertmanager) | 없음 | - | BUILD_ORDER 체크만 남음(합쳐짐) |
 | F-01-7 | 관측·경보 | 경보 규칙 검사·Alertmanager 묶음·런북 없음 | 완료 | release | R-807, a5471bf23, 기록 c62578dec. BUILD_ORDER는 진행이나 develop에 합쳐짐 | platform(관측 Alertmanager), tools/ci | 없음 | - | BUILD_ORDER 체크만 남음(합쳐짐) |
-| F-01-8 | 관측·경보 | 법정 접속기록 전용 갈래 | 동결 | frozen-local | v1 제외(법정): 법정 접속기록 전용 저장소·보존. ADR-0373 동결. | - | - | - | 법정 요구 확정 뒤 |
-| F-01-9 | 관측·경보 | exemplar·Loki 라벨·Loki↔Tempo 연결 | 동결 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
+| F-01-8 | 관측·경보 | 법정 접속기록 전용 갈래 | 일부 완료 | frozen-local | v1 제외(법정): 법정 접속기록 전용 저장소·보존. ADR-0373 동결. | - | - | - | 법정 요구 확정 뒤 |
+| F-01-9 | 관측·경보 | exemplar·Loki 라벨·Loki↔Tempo 연결 | 일부 완료 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-01-10 | 관측·경보 | 나머지 경보 규칙·예산 50% SEV2 | 일부 완료 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-02-1 | 관제 명령·감사 | ApplyControl 제어 gRPC·ack·판 번호 | 완료 | release | R-779, 76f31ce6c, 계획 docs/review/plans/F-02-1.md | ops-svc, admission-ctrl, purchase-svc | 없음 | ops 0021·0025, purchase 0033 | 설정형 명령은 F-02-5 동결 |
 | F-02-2 | 관제 명령·감사 | 명령 6 결제사 전환·해제·채널 상한 | 완료 | release | R-790, 5a06f93c2, 계획 docs/review/plans/F-02-2.md | ops-svc, payment-svc, admission-ctrl, purchase-svc | 없음 | - | 명령 4·WAF는 F-02-6 동결 |
-| F-02-3 | 관제 명령·감사 | 변경 동결 달력·승격 게이트 | 동결 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
+| F-02-3 | 관제 명령·감사 | 변경 동결 달력·승격 게이트 | 일부 완료 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-02-4 | 관제 명령·감사 | 접속기록 전용 저장소·보존 만료 파기 | 동결 | frozen-local | v1 제외(법정): 접속기록 전용 저장소·보존 만료 파기. ADR-0373 동결. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-02-5 | 관제 명령·감사 | 설정형 명령 5·7·8·9·PreviewControl | 동결 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-02-6 | 관제 명령·감사 | 명령 4 WAF·Degraded 진입·S3/매진 정적 응답 | 동결 | frozen-local | v1 제외(외부 계정): AWS WAF·S3 실제 연결. 포트·가짜만 로컬 트랙. | - | - | - | AWS 계정·WAF/S3 연결 승인 뒤 |
