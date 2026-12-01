@@ -127,8 +127,8 @@
 | F-09-6 | 기반·보안 | gw-ops IP/VPN·재인증·관리 계정·DAST | 동결 | frozen-local | v1 제외(외부 계정): gw-ops IP/VPN·DAST·관리 계정. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-09-8 | 기반·보안 | kind 재가동·야간 실행 복구 | 일부 구현 있음 | frozen-local | 동결(범위): 구간 5 인프라. 측정에 kind가 필요하면 클러스터 재가동 몫만. 2026-11-26 동결 로컬: 예약 셋·kind 재가동·장부 재확인, DAST·야간 성능 잔여. | - | - | - | 측정에 kind가 필요할 때 클러스터 재가동만 |
 | F-09-9 | 기반·보안 | 엣지 KVS·KMS 키·WS 게이트웨이 PoC | 막힘 | frozen-local | v1 제외(외부 계정): 엣지 KVS·KMS 키·WS PoC(막힘, ADR-0234). | - | - | - | 클라우드 계정·KMS 키 뒤 |
-| F-09-10 | 기반·보안 | KEDA/Karpenter/Argo Rollouts | 동결 | frozen-local | v1 제외(외부 계정): KEDA·Karpenter·Argo Rollouts 클러스터 설정. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
-| F-09-11 | 기반·보안 | 카나리 분석·리더 인지 롤링·그림자 계산 | 동결 | frozen-local | v1 제외(외부 계정): 카나리 분석·그림자 계산 클러스터 설정. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
+| F-09-10 | 기반·보안 | KEDA/Karpenter/Argo Rollouts | 일부 완료 | frozen-local | v1 제외(외부 계정): KEDA·Karpenter·Argo Rollouts 클러스터 설정. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
+| F-09-11 | 기반·보안 | 카나리 분석·리더 인지 롤링·그림자 계산 | 일부 완료 | frozen-local | v1 제외(외부 계정): 카나리 분석·그림자 계산 클러스터 설정. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-10-1 | 탐색·콘텐츠 | 홈 피드·검색 읽기 모델·순위·골든 세트 | 일부 완료 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. 2026-11-26 계획·시험 시작(`docs/review/plans/F-10-1.md`). | - | - | - | `freeze/lane1-F-10-1`에서만 개발, release에 합치지 않음 |
 | F-10-2 | 탐색·콘텐츠 | image-worker·파생본·모의 검사기 | 일부 완료 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-11-1 | 봇 방어·계정 | K6 혼동 행렬·적응 라운드·경제성 | 막힘 | frozen-local | v1 제외(외부 계정): 봇 시뮬레이터 소유자 결정 대기(OPEN[23], 막힘). | - | - | - | OPEN[23] 결정 뒤 |
