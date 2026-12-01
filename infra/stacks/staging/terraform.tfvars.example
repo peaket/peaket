@@ -17,3 +17,7 @@ budget_alert_emails  = ["owner@example.com"]
 enable_msk           = false
 enable_cert_manager  = false
 web_acl_arns         = {}
+
+# Karpenter 노드 IAM·discovery 태그(T4). EKS 클러스터와 노드 보안 그룹이 생긴 뒤 켠다.
+enable_karpenter                  = false
+karpenter_node_security_group_id  = ""

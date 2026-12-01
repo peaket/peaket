@@ -74,3 +74,15 @@ variable "web_acl_arns" {
   type        = map(string)
   default     = {}
 }
+
+variable "enable_karpenter" {
+  description = "Karpenter 노드 IAM 역할·인스턴스 프로파일·EKS 접근 항목·discovery 태그를 만들지. 비용·클러스터가 필요해 기본 false다(T4)"
+  type        = bool
+  default     = false
+}
+
+variable "karpenter_node_security_group_id" {
+  description = "EKS 노드 보안 그룹 ID. `karpenter.sh/discovery` 태그를 붙여 EC2NodeClass가 찾게 한다(비우면 노드가 보안 그룹을 못 찾는다)"
+  type        = string
+  default     = ""
+}

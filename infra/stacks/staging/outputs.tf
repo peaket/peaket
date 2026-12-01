@@ -40,3 +40,18 @@ output "cert_manager_role_arn" {
   description = "cert-manager가 맡는 IAM 역할 ARN(ClusterIssuer가 참조한다)"
   value       = aws_iam_role.cert_manager.arn
 }
+
+output "karpenter_node_role_name" {
+  description = "Karpenter EC2NodeClass가 가리키는 노드 IAM 역할 이름(var.enable_karpenter=false면 null)"
+  value       = one(aws_iam_role.karpenter_node[*].name)
+}
+
+output "karpenter_instance_profile_name" {
+  description = "Karpenter 노드 인스턴스 프로파일 이름(var.enable_karpenter=false면 null)"
+  value       = one(aws_iam_instance_profile.karpenter_node[*].name)
+}
+
+output "karpenter_discovery_tag" {
+  description = "EC2NodeClass의 subnetSelectorTerms·securityGroupSelectorTerms가 쓰는 karpenter.sh/discovery 태그 값"
+  value       = local.name_prefix
+}

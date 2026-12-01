@@ -24,7 +24,7 @@ spec:
             kind: cause
           annotations:
             summary: 카나리 분석이 실패해 롤아웃이 자동 중단됐다
-            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/infra.md#rb-23-배포-되돌리기와-동결-중-긴급-변경
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-23.md#rb-23-배포-되돌리기와-동결-중-긴급-변경
             dashboard_url: https://github.com/peaket/peaket/blob/develop/docs/devops.md#62-카나리-분석
             game_day: G-18
             description: 'AnalysisRun이 Failed다. Argo Rollouts가 안정판 100%로 되돌렸는지 RB-23대로 확인하고, 이전 다이제스트로 되돌리는 PR을 연다.'
@@ -36,7 +36,7 @@ spec:
             kind: cause
           annotations:
             summary: 카나리 분석이 판정 불가로 멈춰 사람의 결정을 기다린다
-            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/infra.md#rb-23-배포-되돌리기와-동결-중-긴급-변경
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-23.md#rb-23-배포-되돌리기와-동결-중-긴급-변경
             dashboard_url: https://github.com/peaket/peaket/blob/develop/docs/devops.md#62-카나리-분석
             description: '카나리 요청이 200건 미만이거나 지표가 모자라 AnalysisRun이 Inconclusive다. 표본이 차면 다시 재거나, 사람이 resume/abort를 정한다.'
         - alert: admission_shadow_diverged
@@ -47,6 +47,6 @@ spec:
             kind: cause
           annotations:
             summary: admission-ctrl 그림자 목표가 리더 목표와 다르다
-            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/devops.md#63-admission-ctrl활성-리더-1
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-23.md#그림자-목표-불일치admission_shadow_diverged
             dashboard_url: https://github.com/peaket/peaket/blob/develop/docs/devops.md#63-admission-ctrl활성-리더-1
             description: '그림자(비리더)가 같은 제어 입력으로 계산한 AIMD 목표가 리더의 aimdTarget과 10분 넘게 다르다. 승격 전에 알고리즘·입력 차이를 확인한다.'

@@ -19,7 +19,8 @@
 | `edge.tf` | CloudFront VPC 원본, 캐시·원본 요청 정책, 응답 헤더(HSTS·`nosniff`), 배포 하나 |
 | `dns.tf` | us-east-1 ACM 인증서(DNS 검증), 검증 레코드, CloudFront 별칭 레코드 |
 | `cert-manager.tf` | Route 53 호스팅 영역 하나의 레코드만 바꾸는 IAM 역할, Pod Identity, Helm 릴리스 |
-| `outputs.tf` | TTL 만료 시각, CloudFront 도메인, NLB 셋, MSK ARN, cert-manager 역할 |
+| `karpenter.tf` | Karpenter 노드 IAM 역할·인스턴스 프로파일·EKS 접근 항목, 사설 서브넷·노드 보안 그룹의 `karpenter.sh/discovery` 태그(`var.enable_karpenter` 기본 false) |
+| `outputs.tf` | TTL 만료 시각, CloudFront 도메인, NLB 셋, MSK ARN, cert-manager 역할, Karpenter 노드 역할·discovery 태그 |
 | `lock-policy.json` | 제공자 잠금 정책(테라폼 판·허용 호스트·대상 플랫폼·제공자 판) |
 | `.terraform.lock.hcl` | 잠금 파일. 아래 '잠금 파일' 참고 |
 | `scripts/teardown.mjs` | TTL 정리 스크립트(기본 드라이런, `--yes`와 `PEAKET_STAGING_CONFIRM=destroy` 둘 다 필요) |
@@ -58,6 +59,7 @@ node --test tools/ci/staging-infra.test.mjs
 ## 경계
 
 - 배포 여덟의 값 원천, WAF 규칙표, 응답 헤더의 정본 판정은 F-09-4 몫이다(docs/BUILD_ORDER.md). 이 스택은 스테이징 배포 하나와 최소 헤더만 둔다.
-- EKS 클러스터·노드 풀·Pod Identity 에이전트는 F-09-8과 소유자 몫이다. 이 스택은 `cluster_name`을 받아 연결만 한다.
+- EKS 클러스터·노드 풀·Pod Identity 에이전트는 F-09-8과 소유자 몫이다. 이 스택은 `cluster_name`을 받아 연결만 한다. `karpenter.tf`는 Karpenter가 만드는 **노드**의 IAM 역할·인스턴스 프로파일·접근 항목과 discovery 태그만 만들고, Karpenter 컨트롤러 설치·컨트롤러 IAM은 T4(플랫폼 애드온) 몫이다.
+- `var.enable_karpenter`는 기본 `false`다. EKS 클러스터와 노드 보안 그룹이 생긴 뒤 `karpenter_node_security_group_id`를 주고 켠다. NodePool·EC2NodeClass는 `deploy/platform/karpenter/`의 GitOps가 적용한다.
 - ClusterIssuer·Certificate는 `deploy/`의 GitOps가 만든다. 이 스택은 IAM 역할과 Helm 릴리스까지다.
 - 실제 AWS 호출, `terraform plan`·`apply`·`destroy`, ACM DNS 검증, Route 53 레코드 생성은 아직 미실행이다.

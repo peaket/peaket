@@ -1,0 +1,25 @@
+# Karpenter NodePool·EC2NodeClass 적용 Application(BUILD_ORDER OPS-430, F-09-10).
+# Karpenter 컨트롤러 설치(T4) 뒤에 이 Application을 붙인다. `application.yaml` 자신은 include에서 뺀다.
+# 실제 클러스터 동기화는 하지 않는다(미실행). 정적 시험은 `tools/ci/f09-10-t3.test.mjs`가 본다.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: karpenter-node-pools
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: peaket
+    peaket.io/environment: platform
+spec:
+  project: peaket-platform
+  source:
+    repoURL: https://github.com/peaket/peaket
+    targetRevision: develop
+    path: deploy/platform/karpenter
+    directory:
+      include: '{ec2nodeclass,nodepools}.yaml'
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: karpenter
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true]
