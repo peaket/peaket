@@ -26,11 +26,25 @@ export async function migrateTicket(databaseUrl) {
           applicationName: 'ticket-svc-migrate-hooks',
           max: 1,
         });
+        // 표가 실제 파티션 부모(relkind='p')일 때만 월 파티션을 만든다. 지금 스키마는 일반 표라
+        // ATTACH PARTITION이 42809로 실패한다(정본 data.md의 파티션 규칙과 다른 점, open-items).
+        const partitioned = async (table) => {
+          const r = await client.query("select relkind from pg_class where oid = to_regclass($1)", [`public.${table}`]);
+          return r.rows[0]?.relkind === 'p';
+        };
         try {
-          const scan = await ensureMonthlyPartitions(database, systemClock, { table: 'scan_event', key: 'uuidv7' });
-          console.log(`입장 기록 파티션 ${scan.created.length}개를 만들었다`);
-          const change = await ensureMonthlyPartitions(database, systemClock, { table: 'scanner_change', key: 'uuidv7' });
-          console.log(`스캐너 변경 파티션 ${change.created.length}개를 만들었다`);
+          if (await partitioned('scan_event')) {
+            const scan = await ensureMonthlyPartitions(database, systemClock, { table: 'scan_event', key: 'uuidv7' });
+            console.log(`입장 기록 파티션 ${scan.created.length}개를 만들었다`);
+          } else {
+            console.log('scan_event는 파티션 표가 아니다(현 스키마). 월 파티션 유지보기를 건너뛴다');
+          }
+          if (await partitioned('scanner_change')) {
+            const change = await ensureMonthlyPartitions(database, systemClock, { table: 'scanner_change', key: 'uuidv7' });
+            console.log(`스캐너 변경 파티션 ${change.created.length}개를 만들었다`);
+          } else {
+            console.log('scanner_change는 파티션 표가 아니다(현 스키마). 월 파티션 유지보기를 건너뛴다');
+          }
           const outboxExists = await client.query("SELECT to_regclass('public.outbox') AS name");
           if (outboxExists.rows[0]?.name !== null && outboxExists.rows[0]?.name !== undefined) {
             const outbox = await ensureOutboxPartitions(database, systemClock);
