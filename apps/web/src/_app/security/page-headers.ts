@@ -76,6 +76,8 @@ export const ROUTES: readonly RouteRule[] = [
   req('/my/appeals/[id]'),
   req('/my/compensations/[id]'),
   req('/my/likes'),
+  // 알림함(SCR-072): 로그인한 팬의 개인 알림을 읽고 읽음으로 바꾸는 요청 화면(no-store)
+  req('/my/notifications'),
   req('/my/orders'),
   req('/my/orders/[orderId]'),
   req('/my/refunds/[refundId]/account'),

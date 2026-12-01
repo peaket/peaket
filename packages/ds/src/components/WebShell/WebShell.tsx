@@ -45,6 +45,8 @@ export interface WebShellHrefs extends WebFooterHrefs {
   /** '전체 장르'(장르 필터 없는 검색) */
   allGenres: string;
   likes: string;
+  /** 알림함(SCR-072) */
+  notifications: string;
   myTickets: string;
   orders: string;
   settings: string;
@@ -61,6 +63,7 @@ export const WEB_SHELL_DEFAULT_HREFS: WebShellHrefs = {
   shop: "/shop",
   allGenres: "/search",
   likes: "/my/likes",
+  notifications: "/my/notifications",
   myTickets: "/my/tickets",
   orders: "/my/orders",
   settings: "/my/settings",
@@ -554,6 +557,7 @@ function accountItems(h: WebShellHrefs, user: WebShellUser): AccountItem[] {
     { label: "마이 티켓", href: h.myTickets, icon: "ic-ticket" },
     { label: "예매·주문 내역", href: h.orders, icon: "ic-receipt" },
     { label: "관심 공연·알림", href: h.likes, icon: "ic-heart" },
+    { label: "알림함", href: h.notifications, icon: "ic-bell" },
     { label: "계정 설정", href: h.settings, icon: "ic-settings" },
   ];
   if (user.hasStaffAssignment) items.push({ label: "현장 근무", href: h.staff, icon: "ic-scan" });
@@ -831,6 +835,7 @@ function MenuSheet({
             <li>{row(hrefs.myTickets, "마이 티켓", { icon: "ic-ticket" })}</li>
             <li>{row(hrefs.orders, "예매·주문 내역", { icon: "ic-receipt" })}</li>
             <li>{row(hrefs.likes, "관심 공연·알림(찜)", { icon: "ic-heart" })}</li>
+            {user ? <li>{row(hrefs.notifications, "알림함", { icon: "ic-bell" })}</li> : null}
             {user ? <li>{row(hrefs.settings, "계정 설정", { icon: "ic-settings" })}</li> : null}
             {user?.hasStaffAssignment ? <li>{row(hrefs.staff, "현장 근무", { icon: "ic-scan" })}</li> : null}
             <li>{row(hrefs.help, "고객센터", { icon: "ic-help" })}</li>
