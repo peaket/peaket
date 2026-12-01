@@ -12,7 +12,8 @@ RUN pnpm install --frozen-lockfile --filter @peaket/scanner...
 COPY packages packages
 COPY apps/scanner apps/scanner
 ENV PEAKET_ENV=local \
-    VITE_SCANNER_API_ORIGIN=https://scanner-api.peaket.example:18445
+    VITE_SCANNER_API_ORIGIN=https://scanner-api.peaket.example:18445 \
+    VITE_SCANNER_LIVE=1
 RUN pnpm --filter @peaket/scanner build
 
 FROM nginxinc/nginx-unprivileged:1.29.3-alpine@sha256:5aea7cc516b419e3526f47dd1531be31a56a046cfe44754d94f9383e13e2ee99
