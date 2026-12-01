@@ -62,6 +62,19 @@ import { RealtimeTableModule, RtWidgetSource, type RealtimeTableModuleDeps } fro
 import { DrizzleFraudApprovalStore, DrizzleFraudRestrictions, EvidenceBundles, ExternalPosts, FraudActions, InvestigationsModule, MemoryFraudApprovalStore, type EvidenceBundlesDeps, type InvestigationsModuleDeps } from './modules/investigations/index.js';
 import { ResearchExportsModule, type ResearchExportsModuleDeps } from './modules/research-exports/index.js';
 import {
+  AuditFanAccessLog,
+  FanLookupModule,
+  unavailableFanLookup,
+  type FanAccessLog,
+  type FanAccountSource,
+  type FanCaseSource,
+  type FanLookupSignals,
+  type FanOrderSource,
+  type FanQueueSource,
+  type FanTicketSource,
+  type FanTransferSource,
+} from './modules/fan-lookup/index.js';
+import {
   closedCasesOf,
   PartnerReportsModule,
   partnerReportsSourceFromEnv,
@@ -191,6 +204,20 @@ interface CommonWiring {
   readonly investigations?: Omit<InvestigationsModuleDeps, 'identity' | 'audit'>;
   /** F-04-19 연구 내보내기 모듈. identity는 AppModule이 채운다. 없으면 그 경로를 열지 않는다(404) */
   readonly research?: Omit<ResearchExportsModuleDeps, 'identity'>;
+  /**
+   * F-06-5 팬 조회(SCR-066). 원천 다섯과 열람 기록 저장소. 빈 칸은 503(원천 없음)으로 조립한다.
+   * 지금 저장소에는 팬 계정 요약·주문 목록·대기 참여 목록을 주는 내부 계약이 없어 운영 어댑터는 후속이다(계획 F-06-5 §4).
+   */
+  readonly fanLookup?: {
+    readonly accounts?: FanAccountSource;
+    readonly orders?: FanOrderSource;
+    readonly tickets?: FanTicketSource;
+    readonly transfers?: FanTransferSource;
+    readonly queue?: FanQueueSource;
+    readonly cases?: FanCaseSource;
+    readonly accessLog?: FanAccessLog;
+    readonly signals?: FanLookupSignals;
+  };
   /**
    * SCR-027 파트너 판매 요약·부정 예매 조치(FR-068·FR-074). gold 원천은 시작 조립이 고르고,
    * 소속 확인은 eventCancellations.owners, 끝난 사건은 investigations.store를 기본으로 쓴다.
@@ -327,9 +354,26 @@ function evidenceServicesOf(o: CommonWiring, audit?: InvestigationsModuleDeps['a
   return { evidence: new EvidenceBundles(deps), posts: new ExternalPosts(deps) };
 }
 
+/**
+ * F-06-5 팬 조회 조립. 원천이 없는 칸은 503 어댑터로 채운다(0건으로 속이지 않는다).
+ * 열람 기록은 넘긴 저장소가 먼저이고, 없으면 불변 감사 체인에 ADMIN_DATA_ACCESS_RECORDED로 남긴다.
+ */
+function fanLookupModule(o: CommonWiring, chain: import('./modules/audit/index.js').AuditChain): DynamicModule {
+  const u = unavailableFanLookup();
+  return FanLookupModule.register({
+    accounts: o.fanLookup?.accounts ?? u.account,
+    orders: o.fanLookup?.orders ?? u.orders,
+    tickets: o.fanLookup?.tickets ?? u.tickets,
+    transfers: o.fanLookup?.transfers ?? u.transfers,
+    queue: o.fanLookup?.queue ?? u.queue,
+    cases: o.fanLookup?.cases ?? u.cases,
+    accessLog: o.fanLookup?.accessLog ?? new AuditFanAccessLog(chain),
+    ...(o.fanLookup?.signals ? { signals: o.fanLookup.signals } : {}),
+  });
+}
+
 /** SCR-027 파트너 리포트: gold 원천은 환경 값, 소속은 회차 취소의 core 판매 설정, 사건은 조사 저장소를 기본으로 쓴다 */
-function partnerReportsModule(o: CommonWiring): DynamicModule {
-  const source = o.partnerReports?.source ?? partnerReportsSourceFromEnv(process.env).source;
+function partnerReportsModule(o: CommonWiring): DynamicModule {  const source = o.partnerReports?.source ?? partnerReportsSourceFromEnv(process.env).source;
   const owners = o.partnerReports?.owners ?? o.eventCancellations?.owners;
   const cases = o.partnerReports?.cases ?? (o.investigations ? closedCasesOf(o.investigations.store) : undefined);
   return PartnerReportsModule.register({
@@ -403,6 +447,7 @@ export class AppModule {
           ...(o.investigations && o.adminAccounts ? [InvestigationsModule.register({ ...o.investigations, identity: o.adminAccounts.identity, audit: chain, ...(fraudActions ? { fraudActions } : {}), ...(evidenceServices ? { evidenceServices } : {}) })] : []),
           ...(o.research && o.adminAccounts ? [ResearchExportsModule.register({ ...o.research, identity: o.adminAccounts.identity })] : []),
           ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
+          fanLookupModule(o, chain),
           partnerReportsModule(o),
           EventCancellationsModule.register(
             eventCancellationDeps(
@@ -492,6 +537,7 @@ export class AppModule {
         ...(o.investigations && o.adminAccounts ? [InvestigationsModule.register({ ...o.investigations, identity: o.adminAccounts.identity, audit: chain, ...(fraudActions ? { fraudActions } : {}), ...(evidenceServices ? { evidenceServices } : {}) })] : []),
         ...(o.research && o.adminAccounts ? [ResearchExportsModule.register({ ...o.research, identity: o.adminAccounts.identity })] : []),
         ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
+        fanLookupModule(o, chain),
         partnerReportsModule(o),
         EventCancellationsModule.register(eventCancellationDeps(o, cancellations, { suspension: new MemorySaleSuspensionLookup(store), cases: new CsCaseEventCancellationCases(cases.receive) }, chain)),
         ComplianceModule.register({

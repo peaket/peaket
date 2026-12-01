@@ -41,6 +41,7 @@ const shellScreens: RouteObject[] = [
   { path: 'partners', lazy: () => import(/* webpackChunkName: "scr-065" */ '@/pages/partners').then((m) => ({ Component: m.Page })) },
   // SCR-066 팬 조회
   { path: 'customers', lazy: () => import(/* webpackChunkName: "scr-066" */ '@/pages/customers').then((m) => ({ Component: m.Page })) },
+  { path: 'customers/:accountId', lazy: () => import(/* webpackChunkName: "scr-066" */ '@/pages/customers').then((m) => ({ Component: m.Page })) },
   // SCR-067 봇 판정 표본 검토
   { path: 'bot-review', lazy: () => import(/* webpackChunkName: "scr-067" */ '@/pages/bot-review').then((m) => ({ Component: m.Page })) },
   // SCR-068 공지 관리

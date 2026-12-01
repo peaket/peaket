@@ -471,3 +471,20 @@ F-09-6 동결 로컬 구현의 실제 통합을 Docker 잠금 안에서 실행�
 | 실제 IP/VPN·AWS·브라우저 | **미실행** | - | 클라우드 계정·VPN·브라우저 환경 없음 |
 
 첫 kind 실행은 `openssl`이 PATH에 없어 `spawnSync openssl ENOENT`로 실패했다. Git의 OpenSSL(`C:\Program Files\Git\usr\bin`)을 PATH에 더해 다시 돌려 통과했고, 제품 결함은 아니었다.
+
+## F-06-5 팬 조회 장부 범위(2026-12-02)
+
+- 옛 F-06-5 범위는 `docs/features/transfer-refund.md`·`docs/security/data-classification.md`·`docs/security/asvs/support.md` 문서 통째라 290항목이었다. 이번 SCR-066 팬 조회 구현이 직접 닫는 다섯 ASVS 행만 남긴다: `transfer-refund:v5.0.0-8.1.1`, `8.2.1`, `8.2.2`, `8.2.3`, `16.3.2`. 근거는 계획 `docs/review/plans/F-06-5.md` §2와 시험 이름의 `[ASVS v5.0.0-…]` 태그다.
+- `transfer-refund` 문서의 나머지 시나리오 행(양도·회차 취소·일괄 환불·소명·이용 제한 등)은 F-06-2·F-06-3·F-06-7·F-07-8과 F-04 조사 묶음 몫이라 이 범위에서 뺐다. `data-classification.md`는 장부 항목이 없어 토큰에서 뺐다(장부 도구 경고).
+- `support.md`의 8.1.1·8.2.1·8.2.2·8.2.3·16.3.2 행은 구현 위치가 `core-svc` 문의 모듈이라 ops-svc 팬 조회 시험을 그 행의 근거로 세지 않았다(장부의 코드 영역 규칙). 팬 조회의 같은 기준은 `transfer-refund` 행으로 센다.
+- `admin_data_access` 표는 이 가지에 마이그레이션이 없어 첫 구현이 불변 감사 체인 `ADMIN_DATA_ACCESS_RECORDED`로 같은 칸을 남긴다. 표·매일 탐지·월 점검 연결은 T2이고, 그때까지 ASVS 16.3.2의 '접속기록 저장소' 문구는 부분 적용으로 본다(계획 §1 '접속기록').
+- `docs/BUILD_ORDER.md`의 F-06-5 장부 범위 칸은 감독이 위 다섯으로 바꾼다. 그 전에는 `node tools/ci/ledger.mjs --batch F-06-5 --require`가 옛 범위로 실패한다.
+
+## F-05-10·F-05-12 T1·T2 보강(2026-12-02)
+
+- **F-05-10 서비스 워커 실제 브라우저 확인**: `tools/web-checks/scanner-scan/sw-lifecycle.spec.mjs`(3건, Chromium)가 실제 설치·활성·Cache API(`/index.html`·해시 JS/CSS·`scan.worker`·`zxing_reader` wasm)·오프라인 재시작·새 판 `waiting`·근무 준비 [새 버전 적용] 뒤 `SKIP_WAITING`→새 문서를 확인했다. 이 과정에서 `applyWaitingUpdate`가 `controllerchange`를 등록 객체에 걸어 실제 브라우저에서 `location.reload()`가 한 번도 불리지 않던 결함과, SCR-033 [새 버전 적용하기] 버튼의 죽은 `onClick`을 고쳤다. 화면 시험 33/33, scanner 단위 212/212. `ledger --batch F-05-10 --require`는 기존처럼 자동 시험 4·빈칸 0이다(새 브라우저 시험은 `*.test.*`가 아니라 장부 셈 밖의 보조 확인).
+- **실기기 미실행(T4)**: 관리형 Android 기기 진동·소리·화면 낭독기, 실제 카메라 프레임의 Worker 전달, 실제 QR의 zxing wasm 디코딩은 **미실행**이다(이 PC에 실기기·공연장 망 없음, 유료·실기기 확인은 T4). 대신 Chromium 가짜 카메라·가짜 vibrate·가짜 Web Audio와 단위·정적 시험까지 확인했다.
+- **F-05-12 T1**: 부스 요청의 입장 시작을 `ticket.event_starts_at`에서 core `entry_opens_at`으로 맞췄고(정책을 못 읽으면 기존 값으로 물러남), IR-11 부스 실패 계수기를 Valkey 공유 키로 옮겼으며(없으면 메모리), 팝업이 막힌 본인확인 페이지 복귀에서 BOOTH 결과 토큰을 이어 받아 `booth-requests`를 다시 시작하고, 재인증 토큰이 만료된 `booth-waiting`에서 같은 부스 요청으로 다시 로그인하는 길을 더했다. ticket 단위 528/528, ticket PostgreSQL 3/3, 실제 Valkey 1/1, web 1,399/1,399. `ledger --batch F-05-12 --require`는 자동 시험 2·빈칸 0 그대로다.
+- **남은 T2/T4**: 실제 기관 페이지의 팝업 차단/페이지 이동 브라우저 무대, 실제 본인확인기관 계약·비용, 실기기 카메라·실공연장 망은 미실행이다. 장부 상태는 바꾸지 않았다.
+
+
