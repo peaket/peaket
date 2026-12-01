@@ -30,8 +30,8 @@
 | F-01-3 | 관측·경보 | 수집기 2단 설정·꼬리 표본·2차 마스킹 | 완료 | release | 기록 1814fb236, 계획 docs/review/plans/F-01-3.md | platform(관측 수집기) | 없음 | - | V-T30 ③은 F-09-8 동결 |
 | F-01-4 | 관측·경보 | Loki·Tempo·Mimir·exporter·서비스 그래프 | 완료 | release | 기록 da2a69564, 계획 docs/review/plans/F-01-4.md | platform(관측 저장소·otel) | 없음 | - | 뒤 몫은 F-01-9 동결 |
 | F-01-5 | 관측·경보 | SLO 기록 규칙·burn-rate·28일 예산 경보 | 완료 | release | 기록 bd537ea58, ADR-0382, 계획 docs/review/plans/F-01-5.md | platform(관측 규칙) | 없음 | - | 뒤 몫 OPS-100은 F-01-10 동결 |
-| F-01-6 | 관측·경보 | 경보 전달(IRM·Slack·Issues)·데드맨·DORA 주간 | 진행 | release | R-806, a03e64747, 기록 c62578dec. BUILD_ORDER는 진행이나 develop에 합쳐짐 | alert-issue-relay, platform(관측 Alertmanager) | 없음 | - | BUILD_ORDER 체크만 남음(합쳐짐) |
-| F-01-7 | 관측·경보 | 경보 규칙 검사·Alertmanager 묶음·런북 없음 | 진행 | release | R-807, a5471bf23, 기록 c62578dec. BUILD_ORDER는 진행이나 develop에 합쳐짐 | platform(관측 Alertmanager), tools/ci | 없음 | - | BUILD_ORDER 체크만 남음(합쳐짐) |
+| F-01-6 | 관측·경보 | 경보 전달(IRM·Slack·Issues)·데드맨·DORA 주간 | 완료 | release | R-806, a03e64747, 기록 c62578dec. BUILD_ORDER는 진행이나 develop에 합쳐짐 | alert-issue-relay, platform(관측 Alertmanager) | 없음 | - | BUILD_ORDER 체크만 남음(합쳐짐) |
+| F-01-7 | 관측·경보 | 경보 규칙 검사·Alertmanager 묶음·런북 없음 | 완료 | release | R-807, a5471bf23, 기록 c62578dec. BUILD_ORDER는 진행이나 develop에 합쳐짐 | platform(관측 Alertmanager), tools/ci | 없음 | - | BUILD_ORDER 체크만 남음(합쳐짐) |
 | F-01-8 | 관측·경보 | 법정 접속기록 전용 갈래 | 동결 | frozen-local | v1 제외(법정): 법정 접속기록 전용 저장소·보존. ADR-0373 동결. | - | - | - | 법정 요구 확정 뒤 |
 | F-01-9 | 관측·경보 | exemplar·Loki 라벨·Loki↔Tempo 연결 | 동결 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-01-10 | 관측·경보 | 나머지 경보 규칙·예산 50% SEV2 | 동결 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
@@ -42,8 +42,8 @@
 | F-02-5 | 관제 명령·감사 | 설정형 명령 5·7·8·9·PreviewControl | 동결 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-02-6 | 관제 명령·감사 | 명령 4 WAF·Degraded 진입·S3/매진 정적 응답 | 동결 | frozen-local | v1 제외(외부 계정): AWS WAF·S3 실제 연결. 포트·가짜만 로컬 트랙. | - | - | - | AWS 계정·WAF/S3 연결 승인 뒤 |
 | F-02-7 | 관제 명령·감사 | 런북 CLI KMS 2인 서명 | 동결 | frozen-local | v1 제외(외부 계정): KMS 2인 서명 런북 CLI. | - | - | - | KMS 키·2인 서명 승인 뒤 |
-| F-03-1 | 관제 콘솔 | 콘솔 MF 호스트·팀 위젯·CSP | 진행 | release | R-788, 52d465c5b, 계획 docs/review/plans/F-03-1.md. BUILD_ORDER는 진행이나 합쳐짐 | console-host, widgets, ops-svc | 없음 | ops 0028 | BUILD_ORDER 체크만 남음(합쳐짐) |
-| F-03-2 | 관제 콘솔 | 원격 위젯 계약·sha384·대체 카드·성능 상한 | 진행 | release | R-789, 0e7bd6360, 계획 docs/review/plans/F-03-2.md. BUILD_ORDER는 진행이나 합쳐짐 | console-host, widgets | 없음 | - | BUILD_ORDER 체크만 남음(합쳐짐) |
+| F-03-1 | 관제 콘솔 | 콘솔 MF 호스트·팀 위젯·CSP | 완료 | release | R-788, 52d465c5b, 계획 docs/review/plans/F-03-1.md. BUILD_ORDER는 진행이나 합쳐짐 | console-host, widgets, ops-svc | 없음 | ops 0028 | BUILD_ORDER 체크만 남음(합쳐짐) |
+| F-03-2 | 관제 콘솔 | 원격 위젯 계약·sha384·대체 카드·성능 상한 | 완료 | release | R-789, 0e7bd6360, 계획 docs/review/plans/F-03-2.md. BUILD_ORDER는 진행이나 합쳐짐 | console-host, widgets | 없음 | - | BUILD_ORDER 체크만 남음(합쳐짐) |
 | F-03-3 | 관제 콘솔 | 대시보드 4단계·Go/No-Go·경보 패널 | 완료 | release | R-798, fdb210c44, ADR-0371, 계획 docs/review/plans/F-03-3.md | console-host, widgets, ops-svc | 없음 | ops 0029 | 없음 |
 | F-03-4 | 관제 콘솔 | 콘솔 명령 1·3·6 보내기·재인증·ack | 완료 | release | R-799, 3bfeeaa9c·5a6a92240, 계획 docs/review/plans/F-03-4.md. gate 통과: T13~T16 5/5(c1e372255·a5ef8b251), 브라우저 확인 OPS-390(ce291b990), ops Outbox 일 파티션 고침(05137b903) | console-host, ops-svc | 없음 | - | 없음(출시 몫 완료). T15 ② 예측 값 줄은 BAT-365(OPS-300·310)로 미룸 |
 | F-03-5 | 관제 콘솔 | 공지·홈 구성·휴대폰/태블릿 배치 | 일부 완료 | frozen-local | 동결(범위): F-03-4 gate 뒤 공지·홈 구성. | - | - | - | F-03-4 gate 뒤 |
@@ -70,7 +70,7 @@
 | F-04-19 | 분석·포렌식 | 연구 내보내기·fraud summary·용량 외삽 | 동결 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
 | F-04-20 | 분석·포렌식 | queue-svc 1초 대기 집계 QueueAggregate | 완료 | release | R-797, 8d0b58848, 계획 docs/review/plans/F-04-20.md | queue-svc | 없음 | - | QueueEntryRecord 몫은 F-04-7 범위 |
 | F-05-1 | 현장 입장 | 월렛·부스 재발급·홈 화면 추가·SW 정리 | 일부 완료 | release | R-787, 계획 docs/review/plans/F-05-1.md. GAT-020 Android 월렛 QR·새로고침·PWA 설치 통과(9914e4718), PC 키 증명 측정 af63e511b. 키 증명 v1 미채택, 기존 QR·부스 재발급 유지. iPhone Safari·홈 화면·실제 스캐너는 소유자 보류로 v1 위험 수용 | ticket-svc, web, partner | 없음 | ticket 0012 | iPhone Safari·홈 화면·실제 스캐너 확인은 보류(위험 수용). 키 증명은 v1 미채택(기존 QR·부스 재발급 유지) |
-| F-05-2 | 현장 입장 | 양도 요청·수락·결제자 돌려주기 | 일부 구현 있음 | release | R-810, ba4c523da, reflow c3175c7b5(닫힘), ADR-0383, 계획 docs/review/plans/F-05-2.md | ticket-svc, web | 없음 | ticket 0018 | 출시 몫 끝(거절 화면·알림은 F-05-11 동결) |
+| F-05-2 | 현장 입장 | 양도 요청·수락·결제자 돌려주기 | 완료 | release | R-810, ba4c523da, reflow c3175c7b5(닫힘), ADR-0383, 계획 docs/review/plans/F-05-2.md | ticket-svc, web | 없음 | ticket 0018 | 출시 몫 끝(거절 화면·알림은 F-05-11 동결) |
 | F-05-3 | 현장 입장 | 우선 구매 권리·PRIORITY 보류·만료 | 완료 | release | R-812, 9440db38d, ADR-0385, 계획 docs/review/plans/F-05-3.md | purchase-svc, queue-svc | 없음 | - | IR-04~10은 정리 목록 |
 | F-05-4 | 현장 입장 | 스캐너 오프라인 판정·즉시 업로드·재입장 | 완료 | release | R-809, 994c1ab2d, 계획 docs/review/plans/F-05-4.md. GAT-140 브라우저 확인(2026-11-24, f8dddf7be): ?live=1 결함 재현·고침, scanner-scan 20/20·scanner 159/159. 실제 카메라·휴대폰 QR·실서비스 조합은 남은 위험 | scanner, ticket-svc | 없음 | ticket 0013 | 없음(브라우저 확인 완료, 실제 카메라·휴대폰 QR은 남은 위험) |
 | F-05-5 | 현장 입장 | 기기 등록/배정/폐기·DPoP·세션 확인 | 완료 | release | R-800, 55d562471, 계획 docs/review/plans/F-05-5.md | scanner, ticket-svc, identity-svc, platform | 없음 | - | 없음 |

@@ -138,7 +138,7 @@ test('F-03-2 T1 FE-T17 ① 무결성이 처음 틀리고 다시 받아 맞으면
   assert.deepEqual(w.failures, []);
 });
 
-test('F-03-2 T1 FE-T17 ② 무결성이 두 번 틀리면 그 원격만 integrity로 실패하고(요청 정확히 2번, 실패 수 1), 다른 원격은 싣는다', async () => {
+test('F-03-2 T1 FE-T17 ② [ASVS v5.0.0-16.5.2] 무결성이 두 번 틀리면 그 원격만 integrity로 실패하고(요청 정확히 2번, 실패 수 1), 다른 원격은 싣는다', async () => {
   const w = world({ queue: ['integrity', 'integrity'] });
   const [q, p] = await Promise.allSettled([w.loader.loadRemoteWidget('queue', 'queue-w'), w.loader.loadRemoteWidget('purchase', 'purchase-w')]);
   assert.equal(q.status, 'rejected');
