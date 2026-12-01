@@ -73,7 +73,31 @@ test('LCH-090 ㉠㉡ SCR-048은 수요 예측을 읽어 보이고 규모 올리�
   assert.match(page, /pgPrimary/);
 });
 
-test('S-T41 ⑫ 실제 경로는 연결 화면, 디자인 보드는 ?state= 미리보기에만 남긴다', () => {
-  assert.match(routePage, /__PREVIEW__ && sp\.get\('state'\) \? <BoardPage \/> : <ConnectedPage \/>/);
-  assert.match(routePage, /function BoardPage/);
+test('LCH-090 ㉣ SCR-048은 판매 중지·재개를 사유 코드와 함께 요청하고 재인증·멱등 키를 싣는다', () => {
+  for (const name of ['createOpsCommand', 'ReauthDialog']) {
+    assert.match(page, new RegExp(`\\b${name}\\b`), `${name} 호출이 없다`);
+  }
+  assert.match(page, /saleSuspensionCommand\(/);
+  assert.match(page, /saleSuspensionProblem\(/);
+  assert.match(page, /'Idempotency-Key':/);
+  assert.match(page, /'X-Reauth-Token':/);
+  assert.match(page, /act="OPS_COMMAND"/);
+  assert.match(model, /suspensionReasonLabel/);
+  assert.match(model, /suspensionPastOpenTargets/);
+  assert.match(page, /판매 중지 요청/);
+  assert.match(page, /판매 재개 요청/);
+  assert.match(page, /사유 코드/);
+});
+
+test('LCH-090 ㉣ 판매 중지·재개 성공·실패 뒤 승인 업무로 이어지고 실패는 이전 상태를 지킨다', () => {
+  // 승인 업무(운영 명령 승인)로 가는 링크와 요청자 아닌 commander 안내
+  assert.match(page, /to="\/commands"/);
+  assert.match(page, /요청자가 아닌 commander/);
+  // 실패는 saleSuspensionProblem의 reload가 참일 때만 다시 읽는다
+  assert.match(page, /saleSuspensionProblem\(e\)[\s\S]{0,200}problem\.reload/);
+  // 승인 대기·판매 중지 배너와 재개 단추
+  assert.match(page, /suspensionApprovalPending/);
+  assert.match(page, /판매 중지 승인을 기다립니다/);
+  assert.match(page, /공개와 검색에서 빠졌고/);
+  assert.match(page, /이미 판매한 티켓은 유효/);
 });

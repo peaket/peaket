@@ -1,10 +1,12 @@
 // SCR-048 판매 승인 연결 화면(/sale-reviews/:productionId, BAT-617, LCH-080, d5 §7.9, ADR-0327).
 // 목록은 GET /v1/ops/sale-reviews(기본 SUBMITTED, 상태 필터), 확인 패널은 GET /v1/ops/sale-reviews/{productionId}다.
 // operator·commander만 승인·반려하고 viewer·CS는 읽기만 한다. 승인 본문은 회차별 scales와 (있으면) placeId만 낸다.
+// 판매 중지·재개는 회차마다 운영 명령(SALE_STOP·SALE_RESUME)을 내고, 요청자가 아닌 commander가 운영 명령 화면에서 승인한다(ADR-0123).
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ApiError } from '@peaket/api-client';
 import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
+import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { BOARD_PEOPLE, NoAccess, ReadOnlyScope } from '@/features/screen-access';
 import { useChosenRole, usePreviewHost } from '@/features/preview-host';
 import { ensureConsoleApi } from '@/shared/api';
@@ -21,19 +23,27 @@ import {
   mapSaleReviewDetail,
   mapSaleReviewList,
   saleReviewProblem,
+  saleSuspensionCommand,
+  saleSuspensionIssues,
+  saleSuspensionProblem,
   scaleChangeBody,
   scaleProblem,
   scaleRaiseIssues,
   statusLabel,
+  suspensionPastOpenTargets,
+  suspensionReasonLabel,
+  suspensionTargets,
   validateApproval,
   validateLinkage,
   validateRejection,
   type DemandForecastSummary,
   type ResolvedLinkage,
   type SaleReviewDetail,
+  type SaleReviewEvent,
   type SaleReviewPage,
   type SaleReviewStatus,
   type ShowScale,
+  type SuspensionReasonCode,
 } from '../model/sale-review';
 
 const TITLE = '판매 승인';
@@ -51,6 +61,19 @@ const SCALES: readonly { value: ShowScale; label: string }[] = [
   { value: 'MEDIUM', label: '중형' },
   { value: 'SMALL', label: '소형' },
 ];
+/** 판매 중지 사유 코드 넷(ADR-0123 결정 2, d5 §7.9 ④) */
+const SUSPENSION_CODES: readonly SuspensionReasonCode[] = ['SELLER_IDENTITY', 'LEGAL_REQUEST', 'FRAUD_SUSPECTED', 'OTHER'];
+type SuspensionKind = 'SALE_STOP' | 'SALE_RESUME';
+type SuspensionCommand = ReturnType<typeof saleSuspensionCommand>['commands'][number];
+/** 재인증이 취소·실패해도 같은 멱등 키·같은 참조로 이어 보내기 위한 요청 묶음 */
+interface SuspensionPlan {
+  kind: SuspensionKind;
+  suspensionRef: string;
+  commands: SuspensionCommand[];
+  keys: string[];
+  /** 이미 보낸 명령 수. 재인증을 다시 받으면 여기서부터 보낸다 */
+  next: number;
+}
 
 type Load = { kind: 'loading' } | { kind: 'ready' } | { kind: 'config' } | { kind: 'forbidden' } | { kind: 'error'; message: string };
 
@@ -82,6 +105,13 @@ export function ConnectedPage() {
   const [raiseFor, setRaiseFor] = useState<{ eventId: string; current: ShowScale } | null>(null);
   const [raiseScale, setRaiseScale] = useState<ShowScale | ''>('');
   const [raiseReason, setRaiseReason] = useState('');
+  /** 판매 중지·재개 요청 대화상자와 재인증(ADR-0123, d5 §7.9 ④) */
+  const [suspendFor, setSuspendFor] = useState<SuspensionKind | null>(null);
+  const [suspendCode, setSuspendCode] = useState<SuspensionReasonCode>('SELLER_IDENTITY');
+  const [suspendReason, setSuspendReason] = useState('');
+  const [suspendPlan, setSuspendPlan] = useState<SuspensionPlan | null>(null);
+  const [reauthOpen, setReauthOpen] = useState(false);
+  const [suspendResult, setSuspendResult] = useState<{ kind: SuspensionKind; sent: number; total: number; suspensionRef: string; at: number } | null>(null);
 
   const write = canAct(chosen);
   const read = canRead(chosen);
@@ -89,6 +119,13 @@ export function ConnectedPage() {
   const selectedPlaceName = placeItems.find((p) => p.placeId === resolved.placeId)?.name ?? null;
   const isCs = chosen === 'cs_agent' || chosen === 'cs_lead';
   const rejectionIssue = validateRejection(reason);
+  const suspensionIssues = useMemo(() => (detail && suspendFor ? saleSuspensionIssues(detail, suspendFor, suspendReason) : []), [detail, suspendFor, suspendReason]);
+  const suspensionTargetList = useMemo<SaleReviewEvent[]>(() => (detail && suspendFor ? suspensionTargets(detail) : []), [detail, suspendFor]);
+  const suspensionPastOpen = useMemo<SaleReviewEvent[]>(() => (detail && suspendFor === 'SALE_RESUME' ? suspensionPastOpenTargets(detail, Date.now()) : []), [detail, suspendFor]);
+  /** 이 화면에서 방금 보낸 요청도 승인 대기로 본다(명령 승인 기한 10분). core 상세의 값은 아직 늘 false다(LCH-090 남은 몫) */
+  const localSuspensionPending = suspendResult !== null && suspendResult.sent > 0 && Date.now() - suspendResult.at < 10 * 60_000;
+  const stopApprovalPending = detail?.suspensionApprovalPending === true || (localSuspensionPending && detail?.status === 'APPROVED' && suspendResult?.kind === 'SALE_STOP');
+  const resumeApprovalPending = localSuspensionPending && detail?.status === 'SUSPENDED' && suspendResult?.kind === 'SALE_RESUME';
 
   usePreviewHost(
     {
@@ -307,6 +344,92 @@ export function ConnectedPage() {
     }
   };
 
+  const openSuspend = (kind: SuspensionKind) => {
+    if (!detail || busy || !write) return;
+    setSuspendFor(kind);
+    setSuspendCode(kind === 'SALE_STOP' ? 'SELLER_IDENTITY' : 'OTHER');
+    setSuspendReason('');
+    setSuspendPlan(null);
+    setSuspendResult(null);
+    setNotice(null);
+  };
+
+  const closeSuspend = () => {
+    if (busy) return;
+    setSuspendFor(null);
+    setSuspendPlan(null);
+    setSuspendReason('');
+    setReauthOpen(false);
+  };
+
+  /** 대화상자의 요청 단추. 요청 묶음은 한 번만 만들고, 재인증을 다시 받으면 같은 참조·멱등 키로 이어 보낸다 */
+  const requestSuspension = () => {
+    if (!detail || suspendFor === null || busy || !write) return;
+    if (suspendPlan) {
+      setReauthOpen(true);
+      return;
+    }
+    const plan = saleSuspensionCommand(detail, suspendFor, suspendCode, suspendReason);
+    if (plan.issues.length > 0) {
+      setNotice({ tone: 'bad', text: plan.issues[0]! });
+      return;
+    }
+    const first = plan.commands[0];
+    if (!first) return;
+    setSuspendPlan({
+      kind: suspendFor,
+      suspensionRef: first.params.suspensionRef,
+      commands: plan.commands,
+      keys: plan.commands.map(() => crypto.randomUUID()),
+      next: 0,
+    });
+    setReauthOpen(true);
+  };
+
+  /** 재인증 토큰을 받은 뒤 회차마다 운영 명령을 낸다. 서버가 2인 승인(PENDING_APPROVAL)으로 받고 commander가 운영 명령 화면에서 승인한다 */
+  const sendSuspension = async (token: string) => {
+    const plan = suspendPlan;
+    if (!plan || busy) return;
+    setBusy(true);
+    setNotice(null);
+    let sent = plan.next;
+    try {
+      const [{ createOpsCommand }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
+      while (sent < plan.commands.length) {
+        const command = plan.commands[sent]!;
+        await createOpsCommand(command as never, { headers: { 'Idempotency-Key': plan.keys[sent]!, 'X-Reauth-Token': token } });
+        sent += 1;
+        setSuspendPlan({ ...plan, next: sent });
+      }
+      setReauthOpen(false);
+      setSuspendPlan(null);
+      setSuspendFor(null);
+      setSuspendReason('');
+      setSuspendResult({ kind: plan.kind, sent, total: plan.commands.length, suspensionRef: plan.suspensionRef, at: Date.now() });
+      setNotice({
+        tone: 'ok',
+        text:
+          plan.kind === 'SALE_STOP'
+            ? '판매 중지 요청을 보냈습니다. 요청자가 아닌 commander가 승인하기 전까지 공개와 판매는 계속됩니다.'
+            : '판매 재개 요청을 보냈습니다. 요청자가 아닌 commander가 승인하면 다시 열립니다.',
+      });
+      await load();
+    } catch (e) {
+      setReauthOpen(false);
+      const problem = saleSuspensionProblem(e);
+      setNotice({ tone: 'bad', text: problem.message });
+      if (problem.reload) {
+        setSuspendPlan(null);
+        setSuspendFor(null);
+        await load();
+      } else if (sent > plan.next) {
+        setSuspendPlan({ ...plan, next: sent });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (chosen && !read) return <NoAccess title={TITLE} role={chosen} who="viewer·operator·commander·CS 담당자" />;
   if (screen.kind === 'config') {
     return <section className="widget" role="alert"><div className="widget-body t-sm">관제 API 주소가 설정되지 않아 판매 승인을 부를 수 없습니다. 빌드의 <code>PEAKET_OPS_API_ORIGIN</code>을 확인해 주세요.</div></section>;
@@ -330,6 +453,52 @@ export function ConnectedPage() {
       {notice ? (
         <div className={`banner ${notice.tone === 'ok' ? 'banner-info' : 'banner-danger'}`} role={notice.tone === 'ok' ? 'status' : 'alert'} style={{ marginBottom: 12 }}>
           <div className="banner-body">{notice.text}</div>
+        </div>
+      ) : null}
+
+      {suspendResult ? (
+        <div className="banner banner-info" role="status" style={{ marginBottom: 12 }}>
+          <div className="banner-body">
+            {suspendResult.kind === 'SALE_STOP' ? '판매 중지' : '판매 재개'} 요청 {suspendResult.total}건을 보냈습니다. 승인 전까지 공개와 판매 상태는 그대로입니다.{' '}
+            <Link to="/commands" className="link-more">
+              승인 업무 열기
+              <i className="ic ic-chevron-right" aria-hidden="true" />
+            </Link>{' '}
+            <span className="t-xs muted">참조 {suspendResult.suspensionRef}</span>
+          </div>
+        </div>
+      ) : null}
+
+      {stopApprovalPending ? (
+        <div className="banner banner-warning" role="status" style={{ marginBottom: 12 }}>
+          <div className="banner-body">
+            판매 중지 승인을 기다립니다. 승인 전까지 공개와 판매는 계속됩니다. 급하면 명령 3으로 판매만 먼저 멈추세요.{' '}
+            <Link to="/commands" className="link-more">
+              승인 업무 열기
+              <i className="ic ic-chevron-right" aria-hidden="true" />
+            </Link>
+          </div>
+        </div>
+      ) : null}
+
+      {resumeApprovalPending ? (
+        <div className="banner banner-warning" role="status" style={{ marginBottom: 12 }}>
+          <div className="banner-body">
+            판매 재개 승인을 기다립니다. 승인 전까지 공개와 검색은 빠진 채이고 새 판매도 막혀 있습니다.{' '}
+            <Link to="/commands" className="link-more">
+              승인 업무 열기
+              <i className="ic ic-chevron-right" aria-hidden="true" />
+            </Link>
+          </div>
+        </div>
+      ) : null}
+
+      {detail?.status === 'SUSPENDED' ? (
+        <div className="banner banner-danger" role="alert" style={{ marginBottom: 12 }}>
+          <div className="banner-body">
+            <span className="banner-title">판매 중지</span>
+            공개와 검색에서 빠졌고 새 판매가 막혔습니다. 이미 판매한 티켓은 유효하고, 정산 지급은 보류됩니다.
+          </div>
         </div>
       ) : null}
 
@@ -395,6 +564,32 @@ export function ConnectedPage() {
                     <span className={`badge${detail.status === 'APPROVED' ? ' badge-success' : detail.status === 'REJECTED' || detail.status === 'SUSPENDED' ? ' badge-danger' : ' badge-primary'}`}>{statusLabel(detail.status, detail.reapproval)}</span>
                   </div>
                 </div>
+
+                {detail.status === 'APPROVED' ? (
+                  <div className="row wrap" style={{ gap: 8, alignItems: 'center' }}>
+                    <button className="btn btn-danger-outline" type="button" disabled={!write || busy || stopApprovalPending} onClick={() => openSuspend('SALE_STOP')}>
+                      판매 중지 요청
+                    </button>
+                    <span className="hint">
+                      {stopApprovalPending
+                        ? '판매 중지 요청이 이미 승인을 기다립니다.'
+                        : '사유 코드와 사유를 적으면 요청자가 아닌 commander가 승인 업무에서 승인합니다.'}
+                    </span>
+                  </div>
+                ) : null}
+
+                {detail.status === 'SUSPENDED' ? (
+                  <div className="row wrap" style={{ gap: 8, alignItems: 'center' }}>
+                    <button className="btn btn-primary" type="button" disabled={!write || busy || resumeApprovalPending} onClick={() => openSuspend('SALE_RESUME')}>
+                      판매 재개 요청
+                    </button>
+                    <span className="hint">
+                      {resumeApprovalPending
+                        ? '판매 재개 요청이 이미 승인을 기다립니다.'
+                        : '요청자가 아닌 commander가 승인 업무에서 승인하면 다시 열립니다.'}
+                    </span>
+                  </div>
+                ) : null}
 
                 {detail.rejectionReason ? (
                   <div className="banner banner-danger" role="alert">
@@ -611,7 +806,7 @@ export function ConnectedPage() {
                     </div>
                   </>
                 ) : (
-                  <p className="t-sm muted">읽기 전용입니다. 승인·반려는 operator·commander만 할 수 있습니다.</p>
+                  <p className="t-sm muted">읽기 전용입니다. 승인·반려와 판매 중지·재개 요청은 operator·commander만 할 수 있습니다.</p>
                 )}
               </>
             ) : null}
@@ -729,6 +924,89 @@ export function ConnectedPage() {
           </div>
         </Overlay>
       ) : null}
+
+      {suspendFor !== null && detail ? (
+        <Overlay onClose={closeSuspend}>
+          <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="sr-suspend-t" aria-describedby="sr-suspend-d" style={{ maxWidth: 520 }}>
+            <h2 className="dialog-title" id="sr-suspend-t">
+              {suspendFor === 'SALE_STOP' ? '판매 중지를 요청합니다' : '판매 재개를 요청합니다'}
+            </h2>
+            <dl className="kv card-flat pad">
+              <dt>공연</dt>
+              <dd>{detail.title}</dd>
+              <dt>{suspendFor === 'SALE_STOP' ? '중지할 회차' : '다시 열 회차'}</dt>
+              <dd>{suspensionTargetList.length === 0 ? '—' : suspensionTargetList.map((e) => formatKst(e.openAt)).join(', ')}</dd>
+            </dl>
+            {suspendFor === 'SALE_STOP' ? (
+              <fieldset className="col" style={{ gap: 8, border: 0, margin: 0, padding: 0 }}>
+                <legend className="label" style={{ marginBottom: 8 }}>사유 코드 (필수)</legend>
+                <div className="row wrap" style={{ gap: '12px 20px' }}>
+                  {SUSPENSION_CODES.map((code, i) => (
+                    <label className="check-row" key={code} htmlFor={`sr-suspend-code-${i}`}>
+                      <input
+                        className="rd"
+                        id={`sr-suspend-code-${i}`}
+                        type="radio"
+                        name="sr-suspend-code"
+                        checked={suspendCode === code}
+                        disabled={busy || suspendPlan !== null}
+                        onChange={() => setSuspendCode(code)}
+                      />
+                      {suspensionReasonLabel(code)}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            ) : null}
+            {suspendFor === 'SALE_RESUME' && suspensionPastOpen.length > 0 ? (
+              <div className="banner banner-warning" role="alert">
+                <div className="banner-body">
+                  <span className="banner-title">오픈 시각이 지난 회차 {suspensionPastOpen.length}개는 서버가 열지 않을 수 있습니다</span>
+                  {suspensionPastOpen.map((e) => formatKst(e.openAt)).join(', ')} · 파트너가 오픈 시각을 바꿔 다시 승인을 받아야 합니다.
+                </div>
+              </div>
+            ) : null}
+            <div className="field">
+              <label className="label" htmlFor="sr-suspend-reason">사유 <span className="opt">(필수)</span></label>
+              <textarea
+                className={`input${suspendReason.trim() === '' ? ' is-error' : ''}`}
+                id="sr-suspend-reason"
+                maxLength={1000}
+                value={suspendReason}
+                disabled={busy || suspendPlan !== null}
+                onChange={(e) => setSuspendReason(e.target.value)}
+              />
+              {suspendReason.trim() === '' ? <span className="error-msg" role="alert">사유를 적어 주세요</span> : null}
+            </div>
+            <div className="banner banner-info" id="sr-suspend-d">
+              <div className="banner-body">
+                사유는 파트너에게 보이는 판매 중지 안내와 감사 로그에 남습니다. 요청자가 아닌 commander가 승인 업무에서 승인하면 실행됩니다. 승인 전까지 공개와 판매는 계속됩니다.
+                {suspendPlan && suspendPlan.next > 0 ? ` 이미 ${suspendPlan.next}/${suspendPlan.commands.length}건을 보냈습니다. 남은 회차는 같은 참조로 이어서 보냅니다.` : ''}
+              </div>
+            </div>
+            <div className="dialog-actions">
+              <button className="btn btn-ghost" type="button" onClick={closeSuspend} disabled={busy}>닫기</button>
+              <button
+                className={suspendFor === 'SALE_STOP' ? 'btn btn-danger' : 'btn btn-primary'}
+                type="button"
+                disabled={busy || suspensionIssues.length > 0 || !write}
+                onClick={requestSuspension}
+              >
+                {busy ? '보내는 중…' : suspendPlan && suspendPlan.next > 0 ? '남은 요청 이어서 보내기' : suspendFor === 'SALE_STOP' ? '판매 중지를 요청합니다' : '판매 재개를 요청합니다'}
+              </button>
+            </div>
+          </div>
+        </Overlay>
+      ) : null}
+
+      <ReauthDialog
+        open={reauthOpen}
+        act="OPS_COMMAND"
+        title={suspendPlan?.kind === 'SALE_RESUME' ? '판매 재개 요청 전에 다시 인증합니다' : '판매 중지 요청 전에 다시 인증합니다'}
+        description="판매 중지·재개는 위험 운영 명령이라 실행 직전에 비밀번호와 인증 앱 코드로 다시 인증하고, 등록한 패스키로 한 번 더 확인합니다(5분 재인증 토큰)."
+        onDone={(token) => void sendSuspension(token)}
+        onClose={() => setReauthOpen(false)}
+      />
     </ReadOnlyScope>
   );
 }

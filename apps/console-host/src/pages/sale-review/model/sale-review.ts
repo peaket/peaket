@@ -393,30 +393,90 @@ export function scaleChangeBody(_eventId: string, scale: 'MEDIUM' | 'LARGE', rea
 
 export type SuspensionReasonCode = 'SELLER_IDENTITY' | 'LEGAL_REQUEST' | 'FRAUD_SUSPECTED' | 'OTHER';
 
+const SUSPENSION_REASON_LABELS: Record<SuspensionReasonCode, string> = {
+  SELLER_IDENTITY: '판매자 신원',
+  LEGAL_REQUEST: '법적 요청',
+  FRAUD_SUSPECTED: '사기 의심',
+  OTHER: '기타',
+};
+
+/** 판매 중지 사유 코드의 화면 문구(ADR-0123 결정 2, d5 §7.9 ④) */
+export function suspensionReasonLabel(code: SuspensionReasonCode): string {
+  return SUSPENSION_REASON_LABELS[code];
+}
+
+/** 판매 중지·재개 요청 대상: 취소되지 않은 회차. 서버가 판매 종료 전 회차만 집행한다 */
+export function suspensionTargets(detail: SaleReviewDetail): SaleReviewEvent[] {
+  return detail.events.filter((e) => e.status !== 'CANCELLED');
+}
+
+/**
+ * 판매 중지 동안 오픈 시각이 지난 회차. 재개는 중지 때 판매 중이던 회차와 아직 오픈 전인 회차만 열므로,
+ * 이 회차들은 파트너가 오픈 시각을 바꿔 다시 승인을 받아야 한다(ADR-0123 결정 5, d5 §7.9 '재개할 수 없는 회차').
+ */
+export function suspensionPastOpenTargets(detail: SaleReviewDetail, nowMs: number): SaleReviewEvent[] {
+  return suspensionTargets(detail).filter((e) => {
+    const openAt = Date.parse(e.openAt);
+    const startsAt = Date.parse(e.startsAt);
+    // 아직 시작하지 않은 회차만 경고한다. 이미 시작한 회차는 다시 열 일이 없다
+    return !Number.isNaN(openAt) && openAt <= nowMs && (Number.isNaN(startsAt) || startsAt > nowMs);
+  });
+}
+
 /**
  * 판매 중지·재개 요청(ADR-0123 결정 2, SCR-048). 회차마다 나누는 운영 명령이지만 같은 참조(suspensionRef)를 써
- * 두 번째 사람이 승인할 때 한 업무로 묶인다. 이번에는 모델·시험만 두고 화면 단추는 다음 몫이다.
+ * 두 번째 사람이 승인할 때 한 업무로 묶인다. 화면은 이 명령을 POST /v1/ops/commands로 보내고 승인은 운영 명령 화면이 받는다.
  */
-export function saleSuspensionCommand(
-  detail: SaleReviewDetail,
-  kind: 'SALE_STOP' | 'SALE_RESUME',
-  reasonCode: SuspensionReasonCode,
-  reason: string,
-): { commands: { type: 'SALE_STOP' | 'SALE_RESUME'; reason: string; params: { eventId: string; reasonCode: SuspensionReasonCode; suspensionRef: string } }[]; issues: string[] } {
+export function saleSuspensionIssues(detail: SaleReviewDetail, kind: 'SALE_STOP' | 'SALE_RESUME', reason: string): string[] {
   const issues: string[] = [];
   const value = reason.trim();
   if (value === '') issues.push('사유를 적어 주세요');
   else if (value.length > 1_000) issues.push('사유는 1,000자까지 적을 수 있습니다');
   if (kind === 'SALE_STOP' && detail.status !== 'APPROVED') issues.push('승인된 공연만 판매 중지를 요청할 수 있습니다');
   if (kind === 'SALE_RESUME' && detail.status !== 'SUSPENDED') issues.push('판매 중지된 공연만 판매 재개를 요청할 수 있습니다');
-  const events = detail.events.filter((e) => e.status !== 'CANCELLED');
-  if (events.length === 0) issues.push('판매 중지·재개할 회차가 없습니다');
+  if (suspensionTargets(detail).length === 0) issues.push('판매 중지·재개할 회차가 없습니다');
+  return issues;
+}
+
+export function saleSuspensionCommand(
+  detail: SaleReviewDetail,
+  kind: 'SALE_STOP' | 'SALE_RESUME',
+  reasonCode: SuspensionReasonCode,
+  reason: string,
+): { commands: { type: 'SALE_STOP' | 'SALE_RESUME'; reason: string; params: { eventId: string; reasonCode: SuspensionReasonCode; suspensionRef: string } }[]; issues: string[] } {
+  const issues = saleSuspensionIssues(detail, kind, reason);
   if (issues.length > 0) return { commands: [], issues };
   const suspensionRef = crypto.randomUUID();
   return {
-    commands: events.map((e) => ({ type: kind, reason: value, params: { eventId: e.eventId, reasonCode, suspensionRef } })),
+    commands: suspensionTargets(detail).map((e) => ({ type: kind, reason: reason.trim(), params: { eventId: e.eventId, reasonCode, suspensionRef } })),
     issues: [],
   };
+}
+
+/**
+ * 판매 중지·재개 요청(POST /v1/ops/commands)의 오류 문구. 승인·규모 올리기와 달리 재인증(403 reauth-required)과
+ * 이미 처리 중인 멱등 요청(409), 회차 취소 확정(409)을 구분한다(openapi createOpsCommand).
+ */
+export function saleSuspensionProblem(e: unknown): { kind: SaleReviewProblemKind; message: string; reload: boolean } {
+  const p = (typeof e === 'object' && e !== null ? e : {}) as ProblemLike;
+  if (p.status === 403) {
+    if (p.type === 'reauth-required') return { kind: 'forbidden', message: '다시 인증이 필요합니다. 비밀번호와 인증 앱 코드로 다시 인증해 주세요.', reload: false };
+    return { kind: 'forbidden', message: '판매 중지·재개는 operator·commander만 요청할 수 있습니다.', reload: false };
+  }
+  if (p.status === 409) {
+    if (p.type === 'event-cancelled') return { kind: 'conflict', message: '회차 취소가 확정된 회차는 판매 재개를 요청할 수 없습니다. 목록을 새로 고칩니다.', reload: true };
+    if (p.type === 'idempotency-request-in-progress') return { kind: 'conflict', message: '같은 요청을 처리 중입니다. 잠시 뒤 화면을 새로 고쳐 주세요.', reload: false };
+    return { kind: 'conflict', message: '지금 상태에서는 판매 중지·재개를 요청할 수 없습니다. 화면을 새로 고칩니다.', reload: true };
+  }
+  if (p.status === 422) {
+    if (p.type === 'idempotency-key-reused') return { kind: 'validation', message: '같은 키로 다른 요청을 보냈습니다. 화면을 새로 고친 뒤 다시 시도해 주세요.', reload: true };
+    if (p.type === 'command-out-of-range') return { kind: 'validation', message: '안전 한계를 벗어난 요청입니다. 사유와 회차를 확인해 주세요.', reload: false };
+    return { kind: 'validation', message: '사유 코드와 사유를 확인해 주세요.', reload: false };
+  }
+  if (p.status === 400) return { kind: 'validation', message: '요청 형식을 확인해 주세요. 화면을 새로 고친 뒤 다시 시도해 주세요.', reload: false };
+  if (p.status === 503) return { kind: 'server', message: '재인증 확인을 하지 못했습니다. 잠시 뒤 다시 시도해 주세요.', reload: false };
+  if (typeof p.status === 'number' && p.status >= 500) return { kind: 'server', message: '서버가 잠시 응답하지 못했습니다. 잠시 뒤 다시 시도해 주세요.', reload: false };
+  return { kind: 'unknown', message: '판매 중지·재개를 요청하지 못했습니다. 잠시 뒤 다시 시도해 주세요.', reload: false };
 }
 
 export function validateRejection(reason: string): string | null {
