@@ -1,0 +1,74 @@
+// WEB-SHOP ④⑤⑥: 굿즈 상세가 실제 API로 이어졌는지, 404·5xx 화면과 ?state= 미리보기가 남았는지 소스로 확인한다.
+// 정본: openapi getShopProduct, docs/frontend.md §2.5 '/shop/[productId]' 행, §4.1 '오류 모양', d5 §5.15.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+const page = read('./ShopProductPage.tsx');
+const live = read('./ShopProductLive.tsx');
+const preview = read('./ShopProductPreview.tsx');
+const loadError = read('./ProductLoadError.tsx');
+const loader = read('../api/load-product.ts');
+const stock = read('./LiveStock.tsx');
+const form = read('./PurchaseForm.tsx');
+
+test('WEB-SHOP ① 실제 상세는 서버가 getShopProduct로 읽고, 화면은 목업 상수를 쓰지 않는다', () => {
+  assert.match(loader, /getShopProduct/);
+  assert.match(loader, /cacheLife\(\{\s*revalidate:\s*300\s*\}\)/);
+  assert.match(loader, /cacheTag\(`product:\$\{id\}`\)/);
+  assert.match(page, /loadShopProduct\(productId\)/);
+  assert.match(page, /<ShopProductLive product=\{loaded\.product\}/);
+  for (const [name, source] of [
+    ['ShopProductLive', live],
+    ['api/load-product', loader],
+    ['ShopProductPage', page],
+  ]) {
+    assert.doesNotMatch(source, /\bPRODUCTS\b|\bgetProduct\b|\bDEMO_PRODUCT_ID\b|\bTICKET_PICKUP_SLOT\b/, `${name}에 목업 상수가 남았다`);
+  }
+  // 제목·가격·옵션·수령 방식·수령 시간대·판매 기간·1인 한도·반품 배송비·판매자·이미지를 서버 값으로 그린다
+  for (const needle of ['p.title', 'displayPrice(p)', 'PurchaseForm', 'pickupOptionsOf(p, ownsEvent)', 'salePeriodTextOf(p)', 'p.returnShippingFee', 'p.seller', 'p.imageUrl']) {
+    assert.ok(live.includes(needle), `${needle}가 상세 화면에 없다`);
+  }
+  assert.match(form, /options\.map/);
+  assert.match(form, /perAccountLimit/);
+});
+
+test('WEB-SHOP ④ 없는 상품(404)은 기존 not-found로 보낸다', () => {
+  assert.match(loader, /loadFailureOf\(e\)/);
+  assert.match(page, /if \(loaded\.kind === 'missing'\) notFound\(\);/);
+  // 꼴 밖 ID(목업이 아닌 값)는 캐시 함수를 부르지 않고 not-found다(키 수 막기)
+  assert.match(page, /if \(!isShopProductId\(productId\)\) \{/);
+  assert.match(page, /if \(!mock\) notFound\(\);/);
+});
+
+test('WEB-SHOP ⑤ 5xx는 문의 번호와 [다시 시도]를 보인다', () => {
+  assert.match(page, /if \(loaded\.kind === 'error'\) return <ProductLoadError traceId=\{loaded\.traceId\}/);
+  assert.ok(loadError.includes('상품을 불러오지 못했습니다'));
+  assert.ok(loadError.includes('문의 번호'));
+  assert.ok(loadError.includes('다시 시도'));
+  assert.match(loadError, /traceId/);
+  // 서버 title·detail은 화면에 쓰지 않는다
+  assert.doesNotMatch(loadError, /\.(?:title|detail)/);
+  // 오류 결과는 공유 캐시에 넣지 않는다
+  assert.match(loader, /web-transient/);
+});
+
+test('WEB-SHOP ④ 상세 응답의 Cache-Control(s-maxage=5)은 브라우저가 다시 읽어 한정 수량을 얹는다', () => {
+  assert.match(stock, /getShopProduct/);
+  assert.match(stock, /ensureBrowserApi\(\)/);
+  assert.match(stock, /limitedQuantity/);
+  assert.match(stock, /remainingQuantity/);
+  assert.match(live, /<LiveStock/);
+});
+
+test('WEB-SHOP ⑥ ?state= 미리보기 보드는 목업 상품으로 그대로 남는다', () => {
+  assert.match(page, /previewProductOf\(productId\)/);
+  assert.match(page, /resolvePreviewState\(sp, SCR015_PRODUCT_STATES, '상품 상세'\)/);
+  assert.match(page, /<ShopProductPreview product=\{mock\} state=\{state\} dark=\{dark\} \/>/);
+  assert.match(preview, /getProduct\(productId\)/);
+  assert.match(preview, /PreviewSwitcher/);
+  assert.match(preview, /SCR015_PRODUCT_STATES/);
+  assert.match(preview, /TICKET_PICKUP_SLOT/);
+  assert.match(preview, /soldOut = Boolean\(p\.soldOut\) \|\| state === '품절'/);
+});
