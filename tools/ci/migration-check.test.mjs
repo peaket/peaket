@@ -186,6 +186,28 @@ process.exit(1);
   assert.equal(expired.status, 1, expired.stdout + expired.stderr);
 });
 
+test('Squawk JSON reporter의 rule_name을 읽어 막는다', () => {
+  const root = migrationRoot({ '0000_a.sql': 'CREATE INDEX a_idx ON a (id);' });
+  const fake = fakeSquawk(`
+console.log(JSON.stringify([{ file: 'services/core-svc/migrations/0000_a.sql', line: 1, rule_name: 'require-concurrent-index-creation' }]));
+process.exit(1);
+`);
+  const result = run(['squawk', '--root', root, '--files', 'services/core-svc/migrations/0000_a.sql', '--squawk', join(fake, 'fake-squawk.mjs')]);
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stdout + result.stderr, /require-concurrent-index-creation/);
+});
+
+test('Squawk가 위반을 냈는데 결과를 읽지 못하면 통과로 보지 않는다', () => {
+  const root = migrationRoot({ '0000_a.sql': 'CREATE TABLE a (id int);' });
+  const fake = fakeSquawk(`
+console.error('알 수 없는 출력');
+process.exit(1);
+`);
+  const result = run(['squawk', '--root', root, '--files', 'services/core-svc/migrations/0000_a.sql', '--squawk', join(fake, 'fake-squawk.mjs')]);
+  assert.equal(result.status, 2, result.stdout + result.stderr);
+  assert.match(result.stdout + result.stderr, /읽지 못했다|Squawk/);
+});
+
 test('D-T44 ⑤ 차트의 PreSync 마이그레이션 Job은 DDL 역할 주소만 쓴다', () => {
   const path = join(REPO, 'deploy', 'charts', 'peaket-service', 'templates', 'migration-job.yaml');
   assert.ok(existsSync(path), `차트 마이그레이션 Job이 없다: ${path}`);

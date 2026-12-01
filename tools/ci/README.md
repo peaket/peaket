@@ -116,3 +116,22 @@ node tools/ci/contract-breaking.mjs services
 ```
 
 알림(건너뛴 기준), `::warning`(oasdiff WARN), 실패를 차례로 찍고, 실패가 있으면 1로 끝납니다.
+
+### 마이그레이션·릴리스 플래그 검사(F-09-2)
+
+| 스크립트 | 하는 일 | 설정 |
+| --- | --- | --- |
+| `migration-check.mjs` | 마이그레이션 파일 이름·번호·journal·첫 줄 `-- peaket:no-transaction` 표시, N-1 축소 변경, 서비스별 `db/roles.sql`, Squawk를 본다. `check`·`squawk`·`n1`·`roles`·`all`. | Squawk 설정 `tools/ci/squawk.toml`, 예외 `tools/ci/squawk-exceptions.json`. 실행 파일은 `PEAKET_SQUAWK` 또는 `--squawk`로 받는다. 없거나 결과를 읽지 못하면 끝 코드 2다. |
+| `release-flags.mjs` | flagd 파일 모드 정의의 소유자·만료일·기본 꺼짐과 환경별 중복, 로컬 한정(출시 환경 금지), JSON과 ConfigMap 매니페스트 일치를 본다. 만료는 경고만 한다. | `deploy/envs/<환경>/flags/peaket.json`과 같은 폴더의 `configmap.yaml`. |
+
+```bash
+node tools/ci/migration-check.mjs check
+node tools/ci/migration-check.mjs roles
+node tools/ci/migration-check.mjs n1 --base origin/develop
+PEAKET_SQUAWK=<squawk 실행 파일> node tools/ci/migration-check.mjs squawk --base origin/develop
+node tools/ci/release-flags.mjs --check --local-only
+```
+
+- Squawk는 `--reporter json` 결과의 `rule_name`을 읽고, 읽지 못하면 통과로 세지 않는다.
+- `.github/workflows/migration-check.yml`은 Squawk 이미지를 다이제스트로 고정해 실행 파일만 꺼내 쓴다.
+- 배포 직전 준비의 정적 시험은 `node --test tools/ci/f09-2-t3.test.mjs`다.

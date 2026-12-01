@@ -140,6 +140,35 @@ function activeException(exception, now) {
   return Array.isArray(exception.rules);
 }
 
+function squawkFindings(stdout, stderr) {
+  // Squawk 2.74 `--reporter json`은 [{ file, line, rule_name, ... }]을 낸다.
+  try {
+    const parsed = JSON.parse(stdout);
+    if (Array.isArray(parsed)) {
+      return parsed
+        .filter((row) => row && typeof row === 'object' && typeof row.file === 'string' && typeof row.rule_name === 'string')
+        .map((row) => ({ file: row.file, line: Number(row.line), rule: row.rule_name }));
+    }
+  } catch {
+    // JSON이 아니면 아래 gcc·옛 꼴을 읽는다(시험용 가짜 실행 파일 포함).
+  }
+  const findings = [];
+  for (const row of `${stdout}\n${stderr}`.split('\n')) {
+    const text = row.trim();
+    if (text === '') continue;
+    // gcc: file:line:column: warning: rule message
+    const gcc = /^(.+?):(\d+):\d+:\s*(?:warning|error):\s*([A-Za-z0-9_-]+)\b/i.exec(text);
+    if (gcc) {
+      findings.push({ file: gcc[1], line: Number(gcc[2]), rule: gcc[3] });
+      continue;
+    }
+    // 옛 꼴·시험 대역: file:line: rule: message
+    const legacy = /^(.+?):(\d+):\s*([A-Za-z0-9_-]+):/.exec(text);
+    if (legacy) findings.push({ file: legacy[1], line: Number(legacy[2]), rule: legacy[3] });
+  }
+  return findings;
+}
+
 function squawk() {
   const configured = values.squawk ?? process.env.PEAKET_SQUAWK ?? 'squawk';
   if (configured === '') {
@@ -153,31 +182,34 @@ function squawk() {
       : sqlFiles(ROOT)
   ).map((path) => (path.startsWith(ROOT) ? rel(path) : path));
   if (files.length === 0) return 0;
+  // 컨테이너·호스트 어디서 불러도 같은 상대 경로가 되게 `/`로 쓴다.
+  const config = 'tools/ci/squawk.toml';
+  const args = existsSync(join(ROOT, ...config.split('/'))) ? ['--config', config, '--reporter', 'json', ...files] : ['--reporter', 'json', ...files];
   const useNode = /\.(mjs|cjs|js)$/i.test(configured);
   const result = useNode
-    ? spawnSync(process.execPath, [configured, ...files], { cwd: ROOT, encoding: 'utf8', timeout: 60_000 })
-    : spawnSync(configured, files, { cwd: ROOT, encoding: 'utf8', timeout: 60_000 });
+    ? spawnSync(process.execPath, [configured, ...args], { cwd: ROOT, encoding: 'utf8', timeout: 60_000 })
+    : spawnSync(configured, args, { cwd: ROOT, encoding: 'utf8', timeout: 60_000 });
   if (result.error || result.status === null) {
     line('squawk', `Squawk를 실행하지 못했다: ${result.error?.message ?? 'unknown'}`);
     return 2;
   }
   if (result.status === 0) return 0;
-  const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`.trim();
+  const findings = squawkFindings(result.stdout ?? '', result.stderr ?? '');
+  if (findings.length === 0) {
+    line('squawk', 'Squawk 결과를 읽지 못했다(통과로 보지 않는다)');
+    return 2;
+  }
   const now = values.now ?? new Date().toISOString().slice(0, 10);
   const table = exceptions();
   let blocked = 0;
-  for (const row of output.split('\n')) {
-    const match = /^(.+?):(\d+):\s*([A-Za-z0-9_-]+):/.exec(row.trim());
-    if (!match) continue;
-    const [, file, , rule] = match;
+  for (const finding of findings) {
+    const file = finding.file.split('\\').join('/');
     const exception = table[file];
-    if (activeException(exception, now) && exception.rules.includes(rule)) continue;
+    if (activeException(exception, now) && exception.rules.includes(finding.rule)) continue;
     blocked += 1;
-    line(file, `${rule} (Squawk)`);
+    line(file, `${finding.rule} (Squawk ${finding.line}행)`);
   }
-  if (blocked === 0 && output !== '') return 0;
-  if (output !== '' && blocked === 0) return 1;
-  return 1;
+  return blocked > 0 ? 1 : 0;
 }
 
 function roles() {

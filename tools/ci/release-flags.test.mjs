@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parse as parseYaml } from 'yaml';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CLI = join(REPO, 'tools', 'ci', 'release-flags.mjs');
@@ -77,6 +78,13 @@ test('BAS-060 같은 환경에서 플래그 이름이 겹치면 막는다', () =
   assert.match(result.stdout + result.stderr, /중복|duplicate|same/);
 });
 
+test('BAS-060 만료일이 YYYY-MM-DD가 아니면 막는다', () => {
+  const root = fixture({ 'local/flags/peaket.json': { flags: { a: flag({ metadata: { owner: 'lane1', expiresAt: '2026/12/31' } }) } } });
+  const result = run(['--check', '--root', root, '--now', '2026-11-27']);
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stdout + result.stderr, /expiresAt|YYYY-MM-DD/);
+});
+
 test('BAS-060 만료된 플래그는 경고하되 막지 않는다', () => {
   const root = fixture({
     'local/flags/peaket.json': { flags: { old: flag({ metadata: { owner: 'lane1', expiresAt: '2026-11-01' } }) } },
@@ -111,4 +119,60 @@ test('BAS-060 저장소의 로컬 플래그 파일이 실제로 있다', () => {
   assert.equal(typeof parsed.flags, 'object');
   const result = run(['--check', '--local-only', '--now', '2026-11-27']);
   assert.equal(result.status, 0, result.stderr);
+});
+
+function configMap(body) {
+  const indented = JSON.stringify(body, null, 2)
+    .split('\n')
+    .map((line) => `    ${line}`)
+    .join('\n');
+  return `apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: peaket-release-flags
+data:
+  peaket.json: |
+${indented}
+`;
+}
+
+test('BAS-060 ConfigMap 매니페스트가 JSON 정의와 같으면 통과한다', () => {
+  const body = { flags: { a: flag() } };
+  const root = fixture({
+    'local/flags/peaket.json': body,
+    'local/flags/configmap.yaml': configMap(body),
+  });
+  const result = run(['--check', '--root', root, '--now', '2026-11-27']);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test('BAS-060 ConfigMap 매니페스트가 JSON 정의와 다르면 막는다', () => {
+  const root = fixture({
+    'local/flags/peaket.json': { flags: {} },
+    'local/flags/configmap.yaml': configMap({ flags: { a: flag() } }),
+  });
+  const result = run(['--check', '--root', root, '--now', '2026-11-27']);
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stdout + result.stderr, /ConfigMap|다르다/);
+});
+
+test('BAS-060 출시 환경의 ConfigMap 매니페스트도 local-only가 막는다', () => {
+  const body = { flags: {} };
+  const root = fixture({
+    'local/flags/peaket.json': body,
+    'local/flags/configmap.yaml': configMap(body),
+    'prod/flags/configmap.yaml': configMap(body),
+  });
+  const result = run(['--local-only', '--root', root, '--now', '2026-11-27']);
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stdout + result.stderr, /prod|local/);
+});
+
+test('BAS-060 저장소의 로컬 ConfigMap이 JSON 정의와 같다', () => {
+  const jsonPath = join(REPO, 'deploy', 'envs', 'local', 'flags', 'peaket.json');
+  const manifestPath = join(REPO, 'deploy', 'envs', 'local', 'flags', 'configmap.yaml');
+  assert.ok(existsSync(manifestPath), `로컬 플래그 ConfigMap이 없다: ${manifestPath}`);
+  const doc = parseYaml(readFileSync(manifestPath, 'utf8'));
+  assert.equal(doc.kind, 'ConfigMap');
+  assert.deepEqual(JSON.parse(doc.data['peaket.json']), JSON.parse(readFileSync(jsonPath, 'utf8')));
 });

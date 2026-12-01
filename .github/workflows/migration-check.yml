@@ -27,6 +27,15 @@ jobs:
       - run: node tools/ci/migration-check.mjs check
       - run: node tools/ci/migration-check.mjs roles
       - run: node tools/ci/migration-check.mjs n1 --base origin/develop
-      # Squawk 실행 파일은 CI 이미지에 아직 없다. 준비된 무대에서만 돌리고, 없으면 통과로 세지 않는다(도구는 끝 코드 2).
-      - if: ${{ vars.PEAKET_SQUAWK_IN_CI == 'true' }}
-        run: node tools/ci/migration-check.mjs squawk --base origin/develop
+      # Squawk는 고정 이미지에서 실행 파일만 꺼내 쓴다. 이미지를 못 받거나 결과를 읽지 못하면
+      # migration-check가 끝 코드 2로 닫힌 실패한다(통과로 세지 않는다, F-09-2).
+      - name: Squawk 준비
+        run: |
+          image='ghcr.io/sbdchd/squawk@sha256:54319ad1c14de54abc3471029c62d7eccd485dddff31dad96238384f7a89d1d4'
+          docker create --name peaket-squawk "$image"
+          docker cp peaket-squawk:/usr/local/bin/squawk "$RUNNER_TEMP/squawk"
+          docker rm peaket-squawk
+          chmod +x "$RUNNER_TEMP/squawk"
+          "$RUNNER_TEMP/squawk" --version
+          echo "PEAKET_SQUAWK=$RUNNER_TEMP/squawk" >> "$GITHUB_ENV"
+      - run: node tools/ci/migration-check.mjs squawk --base origin/develop

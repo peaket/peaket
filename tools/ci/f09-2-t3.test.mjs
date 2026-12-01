@@ -1,0 +1,105 @@
+// F-09-2 배포 직전 준비(T3) 정적 시험.
+// 차트의 마이그레이션 훅(ArgoCD PreSync + Helm pre-upgrade), 로컬 릴리스 플래그 매니페스트,
+// Squawk 설정·CI 연결, 마이그레이션 런북이 서로 어긋나지 않는지 본다.
+// 실행(저장소 루트): node --test tools/ci/f09-2-t3.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parse as parseYaml } from 'yaml';
+
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const CHART = join(REPO, 'deploy', 'charts', 'peaket-service');
+const read = (path) => readFileSync(join(REPO, ...path.split('/')), 'utf8');
+
+test('T3 마이그레이션 Job은 ArgoCD PreSync와 Helm pre-upgrade 훅을 함께 쓴다', () => {
+  const path = join(CHART, 'templates', 'migration-job.yaml');
+  assert.ok(existsSync(path), `마이그레이션 Job 템플릿이 없다: ${path}`);
+  const text = readFileSync(path, 'utf8');
+  assert.match(text, /argocd\.argoproj\.io\/hook:\s*PreSync/);
+  assert.match(text, /argocd\.argoproj\.io\/hook-delete-policy:\s*BeforeHookCreation/);
+  assert.match(text, /helm\.sh\/hook:\s*pre-install,pre-upgrade/);
+  assert.match(text, /helm\.sh\/hook-delete-policy:/);
+  assert.match(text, /backoffLimit:\s*0/);
+  assert.match(text, /activeDeadlineSeconds:\s*600/);
+  assert.match(text, /automountServiceAccountToken:\s*false/);
+  assert.match(text, /PEAKET_MIGRATION_DATABASE_URL/);
+  assert.match(text, /PEAKET_MAINTENANCE_DATABASE_URL/);
+  assert.doesNotMatch(text, /PEAKET_DATABASE_URL/);
+  assert.doesNotMatch(text, /pgbouncer/i);
+  assert.match(text, /scripts\/migrate\.mjs/);
+});
+
+test('T3 마이그레이션 Job은 기본 꺼짐이고 DB 서비스 여섯만 켠다', () => {
+  const chart = parseYaml(read('deploy/charts/peaket-service/values.yaml'));
+  assert.equal(chart?.migration?.enabled, false, '차트 기본값은 false여야 한다');
+  for (const service of ['core-svc', 'identity-svc', 'ops-svc', 'payment-svc', 'purchase-svc', 'ticket-svc']) {
+    const values = parseYaml(read(`deploy/workloads/${service}/values.yaml`));
+    assert.equal(values?.migration?.enabled, true, `${service}만 마이그레이션 Job을 켠다`);
+    assert.match(String(values?.migration?.secretName ?? ''), /-migration-db$/, `${service}: migration secretName`);
+  }
+  for (const workload of ['web', 'queue-svc', 'realtime-gw', 'trust-svc']) {
+    const values = parseYaml(read(`deploy/workloads/${workload}/values.yaml`));
+    assert.notEqual(values?.migration?.enabled, true, `${workload}에는 마이그레이션 Job이 붙으면 안 된다`);
+  }
+  const bundle = parseYaml(read('deploy/envs/local/v1-bundle.yaml'));
+  assert.notEqual(bundle?.migration?.enabled, true, 'v1-bundle에는 마이그레이션 Job이 붙으면 안 된다');
+});
+
+test('T3 로컬 릴리스 플래그 ConfigMap이 JSON 정의와 같고 출시 환경에는 없다', () => {
+  const jsonPath = join(REPO, 'deploy', 'envs', 'local', 'flags', 'peaket.json');
+  const manifestPath = join(REPO, 'deploy', 'envs', 'local', 'flags', 'configmap.yaml');
+  assert.ok(existsSync(jsonPath), '로컬 릴리스 플래그 JSON이 없다');
+  assert.ok(existsSync(manifestPath), '로컬 릴리스 플래그 ConfigMap이 없다');
+  const definition = JSON.parse(read('deploy/envs/local/flags/peaket.json'));
+  const manifest = parseYaml(read('deploy/envs/local/flags/configmap.yaml'));
+  assert.equal(manifest.kind, 'ConfigMap');
+  assert.equal(manifest.metadata?.name, 'peaket-release-flags');
+  assert.deepEqual(JSON.parse(manifest.data['peaket.json']), definition);
+  for (const env of ['demo', 'staging', 'prod']) {
+    const dir = join(REPO, 'deploy', 'envs', env, 'flags');
+    if (!existsSync(dir)) continue;
+    assert.fail(`${env} 환경에 릴리스 플래그 파일이 있다(로컬 전용, ADR-0386 결정 5)`);
+  }
+});
+
+test('T3 Squawk 설정은 위험 규칙을 끄지 않고 예외에 까닭·만료가 있다', () => {
+  const configPath = join(REPO, 'tools', 'ci', 'squawk.toml');
+  const exceptionsPath = join(REPO, 'tools', 'ci', 'squawk-exceptions.json');
+  assert.ok(existsSync(configPath), 'tools/ci/squawk.toml이 없다');
+  assert.ok(existsSync(exceptionsPath), 'tools/ci/squawk-exceptions.json이 없다');
+  const config = readFileSync(configPath, 'utf8');
+  for (const rule of [
+    'require-concurrent-index-creation',
+    'ban-concurrent-index-creation-in-transaction',
+    'adding-not-nullable-field',
+    'ban-drop-column',
+    'constraint-missing-not-valid',
+    'require-concurrent-index-deletion',
+  ]) {
+    assert.doesNotMatch(config, new RegExp(`["']${rule}["']`), `${rule}은 Squawk에서 끄면 안 된다`);
+  }
+  const exceptions = JSON.parse(readFileSync(exceptionsPath, 'utf8'));
+  for (const [file, exception] of Object.entries(exceptions)) {
+    assert.ok(Array.isArray(exception.rules) && exception.rules.length > 0, `${file}: rules`);
+    assert.ok(typeof exception.reason === 'string' && exception.reason.trim() !== '', `${file}: reason`);
+    assert.match(String(exception.expiresAt ?? ''), /^\d{4}-\d{2}-\d{2}$/, `${file}: expiresAt`);
+  }
+});
+
+test('T3 CI는 고정 Squawk 이미지로 검사하고, 없으면 통과로 세지 않는다', () => {
+  const workflow = read('.github/workflows/migration-check.yml');
+  assert.match(workflow, /ghcr\.io\/sbdchd\/squawk@sha256:[0-9a-f]{64}/, 'Squawk 이미지를 다이제스트로 고정한다');
+  assert.match(workflow, /docker cp .*squawk/, '이미지에서 실행 파일을 꺼낸다');
+  assert.match(workflow, /PEAKET_SQUAWK=/);
+  assert.match(workflow, /migration-check\.mjs squawk/);
+  assert.doesNotMatch(workflow, /PEAKET_SQUAWK_IN_CI/, 'Squawk를 조건부로 건너뛰면 안 된다');
+});
+
+test('T3 런북이 마이그레이션 실패 코드와 훅 복구 절차를 적는다', () => {
+  const runbook = read('docs/runbooks/RB-24.md');
+  for (const token of ['LOCK_BUSY', 'LOCK_TIMEOUT', 'STATEMENT_TIMEOUT', 'CHECKSUM_DRIFT', 'ADOPTION_MISMATCH', 'helm.sh/hook', 'pre-upgrade', 'release-flags']) {
+    assert.match(runbook, new RegExp(token.replace(/[.]/g, '\\.')), `런북에 ${token}이 없다`);
+  }
+});
