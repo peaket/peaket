@@ -135,7 +135,37 @@ test('D-T5 ① 긴급 변경 라벨·인시던트·이전 다이제스트 되돌
   const r = gate(root, { changedFiles: [rel], labels: ['emergency-change'], body: 'INC-123 되돌림' });
   assert.equal(r.decision, 'allow');
   assert.deepEqual(r.override, { label: 'emergency-change', incident: 'INC-123', shape: 'rollback' });
-  assert.deepEqual(r.audit, { kind: 'security', event: 'freeze_override', label: 'emergency-change', incident: 'INC-123', shape: 'rollback' });
+  assert.deepEqual(r.audit, {
+    kind: 'security',
+    event: 'freeze_override',
+    label: 'emergency-change',
+    incident: 'INC-123',
+    shape: 'rollback',
+    metric: 'freeze_override_total',
+    metricLabels: { reason: 'rollback', incident: 'INC-123' },
+  });
+});
+
+test('IR-11 ① [ASVS v5.0.0-16.3.3] 긴급 변경 통과 감사 줄은 freeze_override_total과 사유·인시던트 라벨을 남기고 거부에는 남기지 않는다', () => {
+  const root = rootWithCalendar([windowOf('large')]);
+  const flagRel = 'deploy/envs/prod/flags/search.yaml';
+  mkdirSync(join(root, 'deploy', 'envs', 'prod', 'flags'), { recursive: true });
+  writeFileSync(join(root, flagRel), 'enabled: false\n');
+  const flag = gate(root, { changedFiles: [flagRel], labels: ['emergency-change'], body: 'INC-321' });
+  assert.equal(flag.decision, 'allow');
+  assert.equal(flag.audit?.metric, 'freeze_override_total');
+  assert.deepEqual(flag.audit?.metricLabels, { reason: 'flag-off', incident: 'INC-321' });
+
+  const kedaRel = 'deploy/envs/prod/queue-svc.yaml';
+  mkdirSync(join(root, 'deploy', 'envs', 'prod'), { recursive: true });
+  writeFileSync(join(root, kedaRel), 'service:\n  annotations:\n    autoscaling.keda.sh/paused-replicas: "0"\n');
+  const keda = gate(root, { changedFiles: [kedaRel], labels: ['emergency-change'], body: 'INC-322' });
+  assert.equal(keda.decision, 'allow');
+  assert.deepEqual(keda.audit?.metricLabels, { reason: 'autoscale-pause', incident: 'INC-322' });
+
+  const blocked = gate(root, { changedFiles: ['deploy/envs/prod/ticket-svc.yaml'], labels: ['emergency-change'], body: 'INC-323' });
+  assert.equal(blocked.decision, 'block');
+  assert.equal(blocked.audit, undefined, '거부에는 지표·감사 레코드가 없다');
 });
 
 test('D-T5 ② 새 다이제스트·모양 밖 변경·라벨만 있음·인시던트만 있음은 거부된다', () => {

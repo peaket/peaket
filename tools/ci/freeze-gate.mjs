@@ -17,6 +17,8 @@ export const FREEZE_CALENDAR_FILE = 'deploy/calendar/freeze.json';
 export const STALE_WARN_MS = 30 * 60_000;
 export const STALE_BLOCK_MS = 2 * 60 * 60_000;
 export const EMERGENCY_LABEL = 'emergency-change';
+/** 긴급 변경 통과를 세는 지표 이름(docs/devops.md §8.2 '지표', ASVS 16.3.3) */
+export const OVERRIDE_METRIC = 'freeze_override_total';
 export const INCIDENT = /INC-(\d+)/i;
 const PROD = 'deploy/envs/prod/';
 const GATEWAY = 'deploy/gateways/';
@@ -291,10 +293,21 @@ export function gatePromotion(o = {}) {
   if (!emergencyAttempt) return result('block', reasons, { notes });
   const emergency = emergencyOf(root, relevant, o.labels ?? [], o.body ?? '', o.baseRef);
   if (emergency.ok) {
+    const metricLabels = { reason: emergency.shape, incident: emergency.incident };
     return result('allow', [`emergency-change:${emergency.shape}`], {
       notes,
       override: { label: EMERGENCY_LABEL, incident: emergency.incident, shape: emergency.shape },
-      audit: { kind: 'security', event: 'freeze_override', label: EMERGENCY_LABEL, incident: emergency.incident, shape: emergency.shape },
+      // CLI·Job에는 Prometheus 노출이 없다. 감사 줄에 지표 이름과 라벨을 구조화해 남겨
+      // 로그 파이프라인이 freeze_override_total을 세게 한다(계획 §8, IR-11, ASVS 16.3.3).
+      audit: {
+        kind: 'security',
+        event: 'freeze_override',
+        label: EMERGENCY_LABEL,
+        incident: emergency.incident,
+        shape: emergency.shape,
+        metric: OVERRIDE_METRIC,
+        metricLabels,
+      },
     });
   }
   return result('block', [...reasons, emergency.reason], { notes });

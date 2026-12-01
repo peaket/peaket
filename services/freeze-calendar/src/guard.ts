@@ -32,6 +32,9 @@ const ABORTABLE = new Set<RolloutPhase>(['Progressing', 'Paused']);
 
 const inAbortWindow = (w: FreezeWindow, nowMs: number): boolean => Date.parse(w.abortAt) <= nowMs && nowMs < Date.parse(w.endsAt);
 
+/** 로그에 싣는 창 정보(개인정보 없음: 공연 ID·범위·자동 중단·끝 시각만) */
+const windowRef = (w: FreezeWindow) => ({ eventId: w.eventId, scope: w.scope, abortAt: w.abortAt, endsAt: w.endsAt });
+
 /**
  * 지금 중단할 롤아웃. `abortAt ≤ now < endsAt`인 창의 범위 안에서만 고른다.
  * 대형·중형(`scope=all`)은 모든 롤아웃, 소형(`scope=hotpath`)은 핫패스 배포 단위만.
@@ -95,7 +98,11 @@ export async function runGuardOnce(deps: GuardDeps): Promise<GuardRun> {
     return { result: 'failed', aborted: [], errors: ['calendar-unreadable'] };
   }
   const windows = calendar.windows.filter((w) => inAbortWindow(w, nowMs));
-  if (windows.length === 0) return { result: 'no-window', aborted: [] };
+  if (windows.length === 0) {
+    // 창 밖에서도 1분 주기 실행이 조용히 끝나지 않게 이유를 남긴다(계획 §8 로그 목록, IR-11)
+    log({ kind: 'deploy', event: 'freeze_guard_skipped', reason: 'outside-abort-window', windows: 0 });
+    return { result: 'no-window', aborted: [] };
+  }
 
   let rollouts: readonly RolloutView[];
   try {
@@ -105,7 +112,17 @@ export async function runGuardOnce(deps: GuardDeps): Promise<GuardRun> {
     return { result: 'failed', aborted: [], errors: ['rollouts-unavailable'] };
   }
   const plan = guardPlan(calendar, rollouts, nowMs);
-  if (plan.length === 0) return { result: 'idle', aborted: [] };
+  if (plan.length === 0) {
+    // 창은 열렸지만 이미 끝난 롤아웃뿐이다. 중단 0건을 창 정보와 함께 남긴다(IR-11)
+    log({
+      kind: 'deploy',
+      event: 'freeze_guard_skipped',
+      reason: 'no-abortable-rollout',
+      windows: windows.map(windowRef),
+      rollouts: rollouts.length,
+    });
+    return { result: 'idle', aborted: [] };
+  }
 
   const aborted: string[] = [];
   const errors: string[] = [];

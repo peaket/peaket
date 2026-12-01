@@ -110,6 +110,55 @@ describe('F-02-3 freeze-guard — 실행·장애', () => {
     expect(listed).toBe(0);
   });
 
+  it('IR-11 ① 창 밖이면 freeze_guard_skipped를 이유와 함께 남기고 롤아웃 목록은 부르지 않는다', async () => {
+    const logs: Record<string, unknown>[] = [];
+    const run = await runGuardOnce({
+      now: () => Date.parse('2026-11-24T13:00:00Z'),
+      calendar: { read: async () => calendarOf('large') },
+      rollouts: {
+        list: async () => {
+          throw new Error('창 밖에서는 롤아웃 목록을 부르면 안 된다');
+        },
+      },
+      aborter: { abort: async () => {} },
+      log: (line) => void logs.push(line),
+    });
+    expect(run.result).toBe('no-window');
+    expect(run.aborted).toEqual([]);
+    const skipped = logs.filter((l) => l.event === 'freeze_guard_skipped');
+    expect(skipped).toHaveLength(1);
+    expect(skipped[0]).toMatchObject({ kind: 'deploy', reason: 'outside-abort-window', windows: 0 });
+  });
+
+  it('IR-11 ② 창 안에 중단할 롤아웃이 없으면 이유·창 정보와 함께 freeze_guard_skipped를 남긴다', async () => {
+    const logs: Record<string, unknown>[] = [];
+    const run = await runGuardOnce({
+      now: () => at,
+      calendar: { read: async () => calendarOf('large') },
+      rollouts: {
+        list: async () => [rollout('purchase-svc', 'already-done', 'Healthy'), rollout('queue-svc', 'already-aborted', 'Aborted')],
+      },
+      aborter: {
+        abort: async () => {
+          throw new Error('중단할 롤아웃이 없는데 중단을 불렀다');
+        },
+      },
+      log: (line) => void logs.push(line),
+    });
+    expect(run.result).toBe('idle');
+    expect(run.aborted).toEqual([]);
+    const skipped = logs.filter((l) => l.event === 'freeze_guard_skipped');
+    expect(skipped).toHaveLength(1);
+    // 정본 D-T3: 대형 창은 10:15Z(자동 중단)~12:00Z(끝), 범위 all. 공연 ID·범위·자동 중단·끝 시각만 남긴다
+    expect(skipped[0]).toMatchObject({
+      kind: 'deploy',
+      reason: 'no-abortable-rollout',
+      rollouts: 2,
+      windows: [{ eventId: E_LARGE, scope: 'all', abortAt: '2026-11-24T10:15:00.000Z', endsAt: '2026-11-24T12:00:00.000Z' }],
+    });
+    expect(logs.some((l) => l.event === 'freeze_rollout_aborted')).toBe(false);
+  });
+
   it('F023-GUARD 목록·중단 실패는 종료 실패로 남기고 다른 롤아웃을 대신 건드리지 않는다', async () => {
     const run = await runGuardOnce({
       now: () => at,
