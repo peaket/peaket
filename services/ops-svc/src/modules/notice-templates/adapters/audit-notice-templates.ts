@@ -16,6 +16,9 @@ export class AuditNoticeTemplates implements NoticeTemplateAudit {
         role: input.role,
         version: input.version,
         ...(input.reviewedVersion !== undefined ? { reviewedVersion: input.reviewedVersion } : {}),
+        ...(input.previousTemplateId !== undefined ? { previousTemplateId: input.previousTemplateId } : {}),
+        ...(input.reason !== undefined ? { reason: input.reason } : {}),
+        ...(input.emergency !== undefined ? { emergency: input.emergency } : {}),
       },
       nowMs: input.atMs,
     });

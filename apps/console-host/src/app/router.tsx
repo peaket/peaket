@@ -45,6 +45,9 @@ const shellScreens: RouteObject[] = [
   { path: 'bot-review', lazy: () => import(/* webpackChunkName: "scr-067" */ '@/pages/bot-review').then((m) => ({ Component: m.Page })) },
   // SCR-068 공지 관리
   { path: 'notices', lazy: () => import(/* webpackChunkName: "scr-068" */ '@/pages/notices').then((m) => ({ Component: m.Page })) },
+  // SCR-073 알림 템플릿 관리
+  { path: 'notifications/templates', lazy: () => import(/* webpackChunkName: "scr-073" */ '@/pages/notification-templates').then((m) => ({ Component: m.Page })) },
+  { path: 'notifications/templates/:templateId', lazy: () => import(/* webpackChunkName: "scr-073" */ '@/pages/notification-templates').then((m) => ({ Component: m.Page })) },
   // SCR-059 관제 변형: 없는 주소
   { path: '*', lazy: () => import(/* webpackChunkName: "scr-059" */ '@/pages/system').then((m) => ({ Component: m.NotFoundPage })) },
 ];

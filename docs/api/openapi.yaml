@@ -235,6 +235,10 @@ x-peaket-problem-types:
     notification-template-review-required: { status: 409, title: "내부 검토를 마쳐야 합니다" }
     notification-template-hash-mismatch: { status: 409, title: "검토한 문안과 지금 코드가 다릅니다" }
     notification-template-activation-forbidden: { status: 403, title: "제출자와 다른 사람이 활성해야 합니다" }
+    notification-template-checklist-invalid: { status: 422, title: "검토 항목 형식이 올바르지 않습니다" }
+    notification-template-code-missing: { status: 422, title: "코드에 있는 판이 아니거나 해시를 만들 수 없습니다" }
+    notification-template-reason-required: { status: 422, title: "사유를 적어 주세요" }
+    notification-template-review-self-forbidden: { status: 403, title: "등록자와 같은 사람은 검토할 수 없습니다" }
     invalid-seat: { status: 422, title: "고를 수 없는 좌석이 있습니다" }
     invalid-priority-grant: { status: 400, title: "우선 구매 권리 요청이 올바르지 않습니다" }
     investigation-source-expired: { status: 410, title: "조사 원천 보존 기간이 끝났습니다" }

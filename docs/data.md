@@ -2277,6 +2277,7 @@ erDiagram
         timestamptz retired_at "RETIRED로 내린 시각. 런타임 매핑은 이때부터 24시간 [가정] 이 판을 함께 둔다"
     }
     notification_template_event {
+        bigint seq "같은 시각에 들어간 사건(검토 요청·승인)의 차례를 지키는 내부 번호. 응답에는 싣지 않는다"
         uuid id PK "UUIDv7"
         uuid template_id "notification_template.id"
         text event "REGISTERED|REVIEW_REQUESTED|REVIEW_APPROVED|REVIEW_REJECTED|SUBMITTED|PROVIDER_APPROVED|PROVIDER_REJECTED|ACTIVATED|RETIRED|SUSPENDED"
@@ -2350,6 +2351,8 @@ erDiagram
         int gone_count "404·410으로 지운 웹 푸시 구독 수"
     }
 ```
+
+알림 템플릿 상세 응답의 검토 항목(`checks`)은 별도 칸을 두지 않는다. 내부 검토 승인은 C1~C10 열 개를 모두 확인해야 하므로(notify §4.12.2) 통과한 판은 열 개 전부, 그 전 판은 빈 목록으로 답한다. 활성·폐기한 사람은 `notification_template_event.actor_id`에 남는다.
 
 **⑦ 운영·CS·감사·법적 요청**
 

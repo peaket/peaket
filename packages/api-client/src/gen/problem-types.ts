@@ -275,9 +275,13 @@ export type ProblemType =
   | 'not-verifying'
   | 'notification-resend-not-allowed'
   | 'notification-template-activation-forbidden'
+  | 'notification-template-checklist-invalid'
+  | 'notification-template-code-missing'
   | 'notification-template-hash-mismatch'
   | 'notification-template-invalid-state'
+  | 'notification-template-reason-required'
   | 'notification-template-review-required'
+  | 'notification-template-review-self-forbidden'
   | 'notification-template-version-exists'
   | 'notify-sender-unavailable'
   | 'objection-decision-invalid'
@@ -808,9 +812,13 @@ export const PROBLEM_TYPES = {
   'not-verifying': { status: 409, title: "추가 검증 중인 대기표가 아닙니다" },
   'notification-resend-not-allowed': { status: 409, title: "지금은 다시 보낼 수 없습니다" },
   'notification-template-activation-forbidden': { status: 403, title: "제출자와 다른 사람이 활성해야 합니다" },
+  'notification-template-checklist-invalid': { status: 422, title: "검토 항목 형식이 올바르지 않습니다" },
+  'notification-template-code-missing': { status: 422, title: "코드에 있는 판이 아니거나 해시를 만들 수 없습니다" },
   'notification-template-hash-mismatch': { status: 409, title: "검토한 문안과 지금 코드가 다릅니다" },
   'notification-template-invalid-state': { status: 409, title: "지금 상태에서는 할 수 없습니다" },
+  'notification-template-reason-required': { status: 422, title: "사유를 적어 주세요" },
   'notification-template-review-required': { status: 409, title: "내부 검토를 마쳐야 합니다" },
+  'notification-template-review-self-forbidden': { status: 403, title: "등록자와 같은 사람은 검토할 수 없습니다" },
   'notification-template-version-exists': { status: 409, title: "이미 있는 템플릿 판입니다" },
   'notify-sender-unavailable': { status: 503, title: "알림 발송기를 쓸 수 없습니다" },
   'objection-decision-invalid': { status: 422, title: "이의 판단이 올바르지 않습니다" },

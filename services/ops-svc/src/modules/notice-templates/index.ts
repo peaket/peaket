@@ -1,8 +1,16 @@
 export { NoticeTemplatesModule, type DatabaseNoticeTemplatesWiring, type MemoryNoticeTemplatesWiring } from './notice-templates.module.js';
 export { NoticeTemplates } from './application/notice-templates.js';
+export { NotificationTemplates } from './application/notification-templates.js';
 export { MemoryNoticeTemplateStore } from './adapters/memory-notice-template-store.js';
+export { MemoryNotificationTemplateStore } from './adapters/memory-notification-template-store.js';
 export { DrizzleNoticeTemplateStore } from './adapters/db/drizzle-notice-template-store.js';
+export { DrizzleNotificationTemplateStore } from './adapters/db/drizzle-notification-template-store.js';
 export { AuditNoticeTemplates } from './adapters/audit-notice-templates.js';
+export { CodeNotificationTemplateCatalog } from './adapters/notification-template-catalog.js';
+export { MemoryNotificationTemplateProvider, UnavailableNotificationTemplateProvider } from './adapters/memory-notification-template-provider.js';
+export { MemoryNotificationTemplateIdempotency } from './adapters/memory-notification-template-idempotency.js';
 export { NoopNoticeTemplateAudit, UnavailableNoticeReauth } from './adapters/defaults.js';
 export * from './domain/notice-template.js';
+export * from './domain/notification-template.js';
 export * from './domain/ports.js';
+export * from './domain/notification-template-ports.js';

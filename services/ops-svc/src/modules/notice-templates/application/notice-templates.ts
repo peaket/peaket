@@ -45,7 +45,7 @@ const invalidQuery = (): ProblemError => new ProblemError({ type: 'invalid-query
 const reusedKey = (): ProblemError => new ProblemError({ type: 'idempotency-key-reused', status: 422, title: '같은 멱등 키를 다른 요청에 썼습니다' });
 const keyInProgress = (): ProblemError => new ProblemError({ type: 'idempotency-request-in-progress', status: 409, title: '같은 요청을 아직 처리하고 있습니다', retryAfterSeconds: 1, normalBranch: true });
 const versionConflict = (): ProblemError => new ProblemError({ type: 'version-conflict', status: 409, title: '다른 요청이 먼저 처리되었습니다' });
-const inUse = (): ProblemError => new ProblemError({ type: 'notification-template-invalid-state', status: 409, title: '지금 템플릿 상태에서는 할 수 없습니다' });
+const inUse = (): ProblemError => new ProblemError({ type: 'notification-template-invalid-state', status: 409, title: '지금 상태에서는 할 수 없습니다' });
 const preconditionRequired = (): ProblemError => new ProblemError({ type: 'precondition-required', status: 428, title: '고칠 판(If-Match)을 보내 주세요' });
 const preconditionFailed = (): ProblemError => new ProblemError({ type: 'precondition-failed', status: 412, title: '다른 사람이 먼저 고쳤습니다' });
 const reauthRequired = (): ProblemError => new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
