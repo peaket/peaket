@@ -116,7 +116,7 @@
 | F-08-13 | 출시·측정 | Game Day 모의 진행·복원 연습 | 동결 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-08-14 | 출시·측정 | K8/K9·관측 백엔드 비교 | 동결 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-08-15 | 출시·측정 | 보내기 비교·Sentry 판정·M4 블로그 | 동결 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
-| F-09-1 | 기반·보안 | 스테이징 Terraform·MSK/NLB/CloudFront | 막힘 | frozen-local | v1 제외(외부 계정): 클라우드 스테이징 Terraform·providers lock 소유자 결정(막힘). | - | - | - | 소유자 결정(도구 이미지·providers lock) 뒤 |
+| F-09-1 | 기반·보안 | 스테이징 Terraform·MSK/NLB/CloudFront | 일부 완료 | frozen-local | v1 제외(외부 계정): 클라우드 스테이징 Terraform·providers lock 소유자 결정(막힘). | - | - | - | 소유자 결정(도구 이미지·providers lock) 뒤 |
 | F-09-2 | 기반·보안 | 마이그레이션 도구·Squawk·릴리스 플래그 | 동결 | frozen-local | v1 제외(외부 계정): 마이그레이션 도구·릴리스 플래그는 배포 환경이 있어야 한다. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-09-3 | 기반·보안 | Redis/Aurora/MSK/Schema Registry/PgBouncer | 동결 | frozen-local | v1 제외(외부 계정): Aurora·MSK·Redis 관리형 설정. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-09-4 | 기반·보안 | TLS/KMS/MSK 역할·비밀 교체·CloudFront/WAF | 동결 | frozen-local | v1 제외(외부 계정): TLS·KMS·CloudFront·WAF 실제 연결. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |

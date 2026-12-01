@@ -1,0 +1,19 @@
+# `terraform.tfvars.example`을 `terraform.tfvars`로 복사해 채운다. `terraform.tfvars`는 커밋하지 않는다.
+# 값은 계정·클러스터·호스팅 영역에서 온다. 이 파일에 비밀을 적지 않는다.
+
+region         = "ap-northeast-2"
+domain_name    = "staging.peaket.example"
+hosted_zone_id = "Z00000000000000000000"
+
+vpc_id             = "vpc-00000000000000000"
+vpc_cidr_block     = "10.0.0.0/16"
+private_subnet_ids = ["subnet-00000000000000001", "subnet-00000000000000002", "subnet-00000000000000003"]
+public_subnet_ids  = ["subnet-00000000000000004", "subnet-00000000000000005", "subnet-00000000000000006"]
+
+cluster_name = "peaket-staging"
+
+ttl_hours            = 6
+budget_alert_emails  = ["owner@example.com"]
+enable_msk           = false
+enable_cert_manager  = false
+web_acl_arns         = {}
