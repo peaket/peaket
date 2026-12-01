@@ -1,5 +1,5 @@
-// SCR-021 등록 정보 수정의 배선 시험(openapi GET /v1/partner/productions/{productionId}, d5 §6.4).
-// 소스로 확인한다: 실제 UUID는 서버 GET, 목업·?state=는 지금 보드, 404/5xx 갈래, 목업 자료를 실제 화면이 쓰지 않기.
+// SCR-021 등록 정보 수정의 배선 시험(openapi GET·PATCH /v1/partner/productions/{productionId}, d5 §6.4, ADR-0198 결정 1).
+// 소스로 확인한다: 실제 UUID는 서버 GET, 목업·?state=는 지금 보드, 404/5xx 갈래, 바뀐 칸만 PATCH, GET ETag의 If-Match, 저장 결과 갈래.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -7,6 +7,8 @@ import { test } from 'node:test';
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const page = read('./EventWizardPage.tsx');
 const live = read('./LiveEditProduction.tsx');
+const form = read('./live/EditProductionForm.tsx');
+const api = read('../../../shared/api/partner-live.ts');
 
 test('SCR-021 수정 ⑤ 실제 UUID·?state= 없음이면 서버 GET으로 그리고, 목업·미리보기는 지금 보드를 남긴다', () => {
   assert.match(page, /editModeOf\(eventId, readParam\(searchParams, 'state'\)\) === 'live'/);
@@ -21,7 +23,7 @@ test('SCR-021 수정 ⑤ 실제 UUID·?state= 없음이면 서버 GET으로 그�
 });
 
 test('SCR-021 수정 ⑥ 실제 화면은 생성 클라이언트의 공연 상세를 부르고 404·권한·서버 오류를 가른다', () => {
-  assert.match(live, /getPartnerProduction\(productionId/);
+  assert.match(live, /getPartnerProductionWithEtag\(productionId/);
   assert.match(live, /problemOf\(e\)/);
   assert.match(live, /kind === 'notfound'/);
   assert.match(live, /kind === 'login'/);
@@ -30,8 +32,45 @@ test('SCR-021 수정 ⑥ 실제 화면은 생성 클라이언트의 공연 상�
   assert.doesNotMatch(live, /\bfetch\s*\(/);
 });
 
-test('SCR-021 수정 ⑦ 저장 계약은 있으나 서버 처리기가 없으므로 화면이 저장을 보내지 않는다(보고서에 남김)', () => {
-  // openapi PATCH updatePartnerProduction은 계약·생성 호출이 있지만 core-svc에 처리기가 없다. 화면은 그 경로를 부르지 않고 실제 값만 보여 준다.
-  assert.doesNotMatch(live, /updatePartnerProduction/);
-  assert.match(live, /등록 정보 저장은 서버의 공연 수정 경로가 열린 뒤에/);
+test('SCR-021 수정 ⑦ 실제 화면은 바뀐 칸만 PATCH하고 GET의 ETag를 If-Match로 넘긴다', () => {
+  // GET은 send로 읽어 ETag를 보관하고, 저장은 그 ETag(없으면 같은 판)를 If-Match로 쓴다
+  assert.match(api, /OPERATIONS\.getPartnerProduction/);
+  assert.match(api, /send<PartnerProductionOverview>\(OPERATIONS\.getPartnerProduction/);
+  assert.match(api, /r\.headers\.get\('etag'\)/);
+  assert.match(api, /OPERATIONS\.updatePartnerProduction/);
+  assert.match(api, /ifMatch: opts\.ifMatch/);
+  assert.match(api, /signal: opts\.signal/);
+  assert.match(api, /timeoutMs: 20_000/);
+  assert.match(live, /getPartnerProductionWithEtag\(productionId/);
+  assert.match(live, /changedFields\(baseline, form\)/);
+  assert.match(live, /updatePartnerProduction\(productionId, body, \{ ifMatch: ifMatchOf\(etag, load\.detail\.version\) \}\)/);
+  // 옛 안내("서버 경로가 열린 뒤 저장")는 더 이상 없다
+  assert.doesNotMatch(live, /등록 정보 저장은 서버의 공연 수정 경로가 열린 뒤에/);
+});
+
+test('SCR-021 수정 ⑫ 저장 성공·412·428·409·400·401·5xx를 화면이 구분해 보인다', () => {
+  // 성공: 응답의 새 ETag와 본문으로 갱신하고 저장됨을 알린다
+  assert.match(live, /setEtag\(next\.etag\)/);
+  assert.match(live, /setSaved\(true\)/);
+  assert.match(form, /저장됨/);
+  // 실패: 모델이 가른 갈래와 안내 단추(다시 불러오기·다시 저장·로그인)
+  assert.match(live, /saveProblemOf\(e, changed\)/);
+  assert.match(live, /다시 불러오기/);
+  assert.match(live, /다시 저장/);
+  assert.match(live, /traceId/);
+  assert.match(live, /로그인하기/);
+  // 저장 중 연타 금지와 입력 검사
+  assert.match(form, /disabled=\{!dirty \|\| busy\}/);
+  assert.match(live, /validateEditDraft\(form, \{ placeLocked: load\.detail\.hasApprovalHistory \}\)/);
+});
+
+test('SCR-021 수정 ⑬ 편집 폼은 등록 정보 일곱 칸만 다루고, 승인 이력이 있으면 공연장을 잠근다', () => {
+  for (const label of ['공연명', '장르', '관람 연령', '러닝타임', '공연장', '아티스트', '다른 이름']) {
+    assert.match(form, new RegExp(label), `${label} 칸이 없다`);
+  }
+  assert.match(live, /placeLocked=\{detail\.hasApprovalHistory\}/);
+  assert.match(form, /공연장을 바꿀 수 없습니다/);
+  assert.match(form, /회차·이미지·좌석맵·판매 정책은 각자 화면/);
+  // 이 화면은 회차·이미지·좌석맵·판매 정책 저장 경로를 부르지 않는다(ADR-0198 결정 1)
+  assert.doesNotMatch(live + form, /updatePartnerEvent|updatePartnerProductionImage|putPartnerProductionSeatmap|putPartnerSalePolicy/);
 });

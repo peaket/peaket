@@ -148,3 +148,40 @@ test('SCR-020 로그인 1·2단계는 같은 계약 POST를 본문 모양으로 
   assert.doesNotMatch(body, /params:/);
   assert.doesNotMatch(body, /console\./);
 });
+
+// ---- SCR-021 공연 등록 정보 수정(openapi getPartnerProduction·updatePartnerProduction, ADR-0198 결정 1) ----
+test('SCR-021 수정 ⑭ GET은 send로 ETag를 읽고, 저장은 본문·If-Match·signal·시간 한도를 넘겨 새 ETag를 돌려준다', () => {
+  // GET은 request가 아니라 send라서 응답의 ETag를 읽을 수 있다
+  const get = fnBody('getPartnerProductionWithEtag');
+  assert.match(get, /^export async function getPartnerProductionWithEtag\(productionId: string, signal\?: AbortSignal\)/);
+  assert.match(get, /send<PartnerProductionOverview>\(OPERATIONS\.getPartnerProduction, \{ params: \{ productionId \}, signal \}\)/);
+  assert.match(get, /r\.headers\.get\('etag'\)/);
+  assert.doesNotMatch(get, /\.request</);
+
+  assert.equal(methodOf('updatePartnerProduction'), 'PATCH');
+  const update = fnBody('updatePartnerProduction');
+  assert.match(update, /^export async function updatePartnerProduction\(/);
+  assert.match(update, /body: PartnerProductionUpdateBody/);
+  assert.match(update, /opts: \{ ifMatch: string; signal\?: AbortSignal \}/);
+  assert.match(update, /OPERATIONS\.updatePartnerProduction/);
+  assert.match(update, /params: \{ productionId \}/);
+  assert.match(update, /\bbody,/);
+  assert.match(update, /ifMatch: opts\.ifMatch/);
+  assert.match(update, /signal: opts\.signal/);
+  assert.match(update, /timeoutMs: 20_000/);
+  assert.match(update, /send<PartnerProductionOverview>/);
+  assert.match(update, /r\.headers\.get\('etag'\)/);
+  assert.doesNotMatch(update, /\bfetch\s*\(/);
+});
+
+test('SCR-021 수정 ⑮ 저장 본문 타입은 계약 PartnerProductionUpdate의 일곱 칸만 둔다(닫힌 객체)', () => {
+  const at = src.indexOf('export interface PartnerProductionUpdateBody');
+  assert.ok(at >= 0, 'PartnerProductionUpdateBody가 없다');
+  const type = src.slice(at, src.indexOf('\n}', at));
+  for (const key of ['title', 'genre', 'ageRating', 'runningMinutes', 'placeId', 'newPlace', 'artists', 'aliases']) {
+    assert.match(type, new RegExp(`\\b${key}\\??:`), `${key} 칸이 없다`);
+  }
+  for (const outside of ['status', 'placeName', 'seller', 'saleReview']) {
+    assert.doesNotMatch(type, new RegExp(`\\b${outside}\\??:`), `${outside}는 계약 밖 칸이다`);
+  }
+});

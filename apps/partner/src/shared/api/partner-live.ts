@@ -677,6 +677,21 @@ export interface PartnerHomeImage {
   derivatives: Record<string, string>;
 }
 
+/** 계약 Genre 열거(openapi Genre). 등록·수정 본문이 같은 값을 쓴다 */
+export type ProductionGenre = '콘서트' | '뮤지컬' | '연극' | '클래식' | '페스티벌' | '팬미팅' | '기타';
+
+/** PATCH /v1/partner/productions/{productionId} 본문(계약 PartnerProductionUpdate, 닫힌 객체). 보낸 칸만 바뀐다 */
+export interface PartnerProductionUpdateBody {
+  title?: string;
+  genre?: ProductionGenre;
+  ageRating?: string | null;
+  runningMinutes?: number | null;
+  placeId?: string;
+  newPlace?: { name: string; address: string };
+  artists?: ({ artistId: string; name?: never } | { name: string; artistId?: never })[];
+  aliases?: string[];
+}
+
 export interface PartnerProductionOverview {
   productionId: string;
   version: number;
@@ -686,7 +701,7 @@ export interface PartnerProductionOverview {
   runningMinutes: number | null;
   place: { placeId: string; name: string } | null;
   requestedPlace: { name: string; address: string } | null;
-  artists: { artistId: string; name: string }[];
+  artists: { artistId: string | null; name: string }[];
   aliases: string[];
   saleReview: PartnerHomeSaleReview;
   hasApprovalHistory: boolean;
@@ -738,9 +753,41 @@ export async function getPartnerTodoSummary(signal?: AbortSignal): Promise<Partn
   return partnerApi().request<PartnerHomeTodo>(OPERATIONS.getPartnerTodoSummary, { signal });
 }
 
+/** 공연 개요와 함께 GET 응답의 ETag(공연의 판)를 돌려준다. 수정 화면은 이 값을 저장의 If-Match로 넘긴다 */
+export interface PartnerProductionWithEtag {
+  detail: PartnerProductionOverview;
+  /** GET 응답의 ETag(예: `"7"`). 서버가 싣지 않으면 null */
+  etag: string | null;
+}
+
 export async function getPartnerProduction(productionId: string, signal?: AbortSignal): Promise<PartnerProductionOverview> {
+  return (await getPartnerProductionWithEtag(productionId, signal)).detail;
+}
+
+export async function getPartnerProductionWithEtag(productionId: string, signal?: AbortSignal): Promise<PartnerProductionWithEtag> {
   const { partnerApi, OPERATIONS } = await load();
-  return partnerApi().request<PartnerProductionOverview>(OPERATIONS.getPartnerProduction, { params: { productionId }, signal });
+  const r = await partnerApi().send<PartnerProductionOverview>(OPERATIONS.getPartnerProduction, { params: { productionId }, signal });
+  return { detail: r.data, etag: r.headers.get('etag') };
+}
+
+/**
+ * 공연 등록 정보 고치기(계약 updatePartnerProduction). If-Match는 GET 응답의 ETag를 그대로 넘기고,
+ * 응답의 새 ETag도 함께 돌려준다. 회차·이미지·좌석맵·정책은 이 경로가 건드리지 않는다(ADR-0198 결정 1).
+ */
+export async function updatePartnerProduction(
+  productionId: string,
+  body: PartnerProductionUpdateBody,
+  opts: { ifMatch: string; signal?: AbortSignal },
+): Promise<PartnerProductionWithEtag> {
+  const { partnerApi, OPERATIONS } = await load();
+  const r = await partnerApi().send<PartnerProductionOverview>(OPERATIONS.updatePartnerProduction, {
+    params: { productionId },
+    body,
+    ifMatch: opts.ifMatch,
+    signal: opts.signal,
+    timeoutMs: 20_000,
+  });
+  return { detail: r.data, etag: r.headers.get('etag') };
 }
 
 export async function getPartnerSellerProfile(signal?: AbortSignal): Promise<PartnerSellerProfile> {

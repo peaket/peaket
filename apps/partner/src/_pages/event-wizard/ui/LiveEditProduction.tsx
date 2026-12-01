@@ -1,43 +1,164 @@
 'use client';
-// SCR-021 등록 정보(수정) 실제 화면 — openapi GET /v1/partner/productions/{productionId}(d5 §6.4).
+// SCR-021 등록 정보(수정) 실제 화면 — openapi GET·PATCH /v1/partner/productions/{productionId}(d5 §6.4, ADR-0198 결정 1).
 // 소문자 UUID 실제 공연은 서버의 등록 값·회차·판매 승인 상태를 그리고, 목업 공연은 ?state= 미리보기(EventWizardPage)에만 쓴다.
-// 저장은 이 화면에서 보내지 않는다: 계약 PATCH /v1/partner/productions/{productionId}와 생성 호출은 있으나 core-svc 처리기가 아직 없다(보고서 참고).
-// 그래서 입력 칸을 흉내 내지 않고 실제 값을 읽기 전용으로 보여 준다. 회차·이미지·좌석맵·판매 정책은 각자 화면이 맡는다(ADR-0198 결정 1).
+// 저장은 바뀐 칸만 PATCH로 보내고 GET의 ETag(없으면 같은 판인 version)를 If-Match로 쓴다. 회차·이미지·좌석맵·판매 정책은 각자 화면이 맡는다.
+// 승인 이력이 있는 공연의 공연장은 읽기 전용이다(같은 공연장·배치본, ADR-0093).
 import Link from 'next/link';
-import { Fragment, useCallback, useEffect, useState } from 'react';
-import { getPartnerProduction, type PartnerProductionOverview } from '@/shared/api/partner-live';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { getPartnerProductionWithEtag, updatePartnerProduction, type PartnerProductionOverview } from '@/shared/api/partner-live';
 import { routes } from '@/shared/config/routes';
 import { SALE_REVIEW_BADGE, SALE_REVIEW_LABEL } from '@/shared/lib/sale-review';
 import { EventTabs } from '@/widgets/event-context';
 import {
+  changedFields,
+  draftOf,
+  editFieldId,
   headerOf,
-  infoRowsOf,
+  ifMatchOf,
   pendingFieldsText,
   problemOf,
   roundRowsOf,
+  saveProblemOf,
   suspensionText,
+  validateEditDraft,
+  type EditDraft,
+  type EditField,
+  type EditFieldError,
   type EditProblem,
 } from '../model/edit-live';
+import { EditProductionForm } from './live/EditProductionForm';
 
 type Load = { kind: 'loading' } | { kind: 'ready'; detail: PartnerProductionOverview } | { kind: 'problem'; problem: EditProblem };
+
+/** 저장 결과 안내. 다시 불러오기·다시 저장·로그인은 안내 안의 단추로만 한다(고친 값을 말없이 버리지 않는다) */
+interface Notice {
+  tone: 'ok' | 'bad';
+  text: string;
+  traceId?: string;
+  reload?: boolean;
+  retry?: boolean;
+  login?: boolean;
+}
+
+function focusFirst(errors: readonly EditFieldError[]): void {
+  const first = errors.find((e) => editFieldId(e.field) !== undefined);
+  const id = first ? editFieldId(first.field) : undefined;
+  if (id) document.getElementById(id)?.focus();
+}
+
+/** 칸 오류를 저장 결과 안내로 바꾼다(칸을 짚을 수 없는 400만 폼 전체 줄로 남긴다) */
+function noticeOf(e: unknown, changed: readonly EditField[]): { notice: Notice; errors: EditFieldError[] } {
+  const p = saveProblemOf(e, changed);
+  return {
+    notice: {
+      tone: 'bad',
+      text: p.text,
+      ...(p.traceId ? { traceId: p.traceId } : {}),
+      ...(p.reload ? { reload: true } : {}),
+      ...(p.kind === 'server' ? { retry: true } : {}),
+      ...(p.kind === 'login' ? { login: true } : {}),
+    },
+    errors: p.fields.filter((f) => f !== 'form').map((field) => ({ field, message: p.text })),
+  };
+}
 
 export function LiveEditProduction({ productionId }: { productionId: string }) {
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [reloadKey, setReloadKey] = useState(0);
-  const retry = useCallback(() => setReloadKey((n) => n + 1), []);
+  const [etag, setEtag] = useState<string | null>(null);
+  const [form, setForm] = useState<EditDraft | null>(null);
+  const [baseline, setBaseline] = useState<EditDraft | null>(null);
+  const [errors, setErrors] = useState<EditFieldError[]>([]);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  /** 같은 틱에 두 번 눌러도 한 번만 보낸다(단추를 끄기 전에 온 두 번째 누름) */
+  const inFlight = useRef(false);
+  const reload = useCallback(() => setReloadKey((n) => n + 1), []);
 
   useEffect(() => {
     const controller = new AbortController();
     setLoad({ kind: 'loading' });
-    getPartnerProduction(productionId, controller.signal)
-      .then((detail) => {
-        if (!controller.signal.aborted) setLoad({ kind: 'ready', detail });
+    getPartnerProductionWithEtag(productionId, controller.signal)
+      .then(({ detail, etag: nextEtag }) => {
+        if (controller.signal.aborted) return;
+        const fresh = draftOf(detail);
+        setLoad({ kind: 'ready', detail });
+        setEtag(nextEtag);
+        setForm(fresh);
+        setBaseline(fresh);
+        setErrors([]);
+        setNotice(null);
+        setSaved(false);
       })
       .catch((e: unknown) => {
-        if (!controller.signal.aborted) setLoad({ kind: 'problem', problem: problemOf(e) });
+        if (controller.signal.aborted) return;
+        setLoad({ kind: 'problem', problem: problemOf(e) });
       });
     return () => controller.abort();
   }, [productionId, reloadKey]);
+
+  const changes = useMemo(() => (baseline && form ? changedFields(baseline, form) : { body: {}, fields: [] as EditField[] }), [baseline, form]);
+  const dirty = changes.fields.length > 0;
+
+  const update = useCallback((patch: Partial<EditDraft>, field: EditField) => {
+    setForm((f) => (f ? { ...f, ...patch } : f));
+    setErrors((prev) => prev.filter((e) => e.field !== field && e.field !== 'form'));
+    setSaved(false);
+    setNotice(null);
+  }, []);
+
+  const onSearchError = useCallback((e: unknown) => {
+    const p = problemOf(e);
+    setNotice({
+      tone: 'bad',
+      text: p.kind === 'login' ? p.text : '공연장·아티스트를 찾지 못했습니다. 잠시 뒤 다시 시도해 주세요.',
+      ...(p.kind === 'login' ? { login: true } : {}),
+    });
+  }, []);
+
+  const reset = useCallback(() => {
+    if (!baseline) return;
+    setForm(baseline);
+    setErrors([]);
+    setNotice(null);
+    setSaved(false);
+  }, [baseline]);
+
+  const save = useCallback(async () => {
+    if (inFlight.current || busy || !form || !baseline || load.kind !== 'ready') return;
+    const found = validateEditDraft(form, { placeLocked: load.detail.hasApprovalHistory });
+    const { body, fields } = changedFields(baseline, form);
+    if (found.length > 0) {
+      setErrors(found);
+      setNotice(null);
+      focusFirst(found);
+      return;
+    }
+    if (fields.length === 0) return;
+    inFlight.current = true;
+    setBusy(true);
+    setErrors([]);
+    setNotice(null);
+    try {
+      const next = await updatePartnerProduction(productionId, body, { ifMatch: ifMatchOf(etag, load.detail.version) });
+      const fresh = draftOf(next.detail);
+      setLoad({ kind: 'ready', detail: next.detail });
+      setEtag(next.etag);
+      setForm(fresh);
+      setBaseline(fresh);
+      setSaved(true);
+      setNotice({ tone: 'ok', text: '바뀐 칸만 서버에 저장했습니다.' });
+    } catch (e: unknown) {
+      const out = noticeOf(e, fields);
+      setErrors(out.errors);
+      setNotice(out.notice);
+      focusFirst(out.errors);
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }, [busy, form, baseline, load, etag, productionId]);
 
   if (load.kind === 'loading') {
     return (
@@ -78,7 +199,7 @@ export function LiveEditProduction({ productionId }: { productionId: string }) {
         <p className="t-sm">{p.text}</p>
         {p.traceId ? <p className="t-xs muted">문의 번호 {p.traceId}</p> : null}
         <div className="row" style={{ gap: 8 }}>
-          <button className="btn btn-outline" type="button" onClick={retry}>
+          <button className="btn btn-outline" type="button" onClick={reload}>
             다시 시도
           </button>
           <Link className="btn btn-ghost" href={routes.events()}>
@@ -89,10 +210,11 @@ export function LiveEditProduction({ productionId }: { productionId: string }) {
     );
   }
 
+  if (!form) return null;
+
   const detail = load.detail;
   const head = headerOf(detail);
   const review = head.review;
-  const rows = infoRowsOf(detail);
   const rounds = roundRowsOf(detail);
   const pendingFields = pendingFieldsText(detail);
 
@@ -149,22 +271,53 @@ export function LiveEditProduction({ productionId }: { productionId: string }) {
         </div>
       ) : null}
 
-      <div className="grid-12 max-lg:flex max-lg:flex-col max-lg:gap-5" style={{ rowGap: 20, alignItems: 'start' }}>
-        <section className="span-7 card pad-lg col" style={{ gap: 14 }} aria-labelledby="h-info">
-          <div className="section-title">
-            <h2 id="h-info">등록 정보</h2>
-            <span className="t-xs muted">읽기 전용 · 실제 등록 값</span>
+      {notice ? (
+        <div className={`banner ${notice.tone === 'ok' ? 'banner-info' : 'banner-danger'}`} role={notice.tone === 'ok' ? 'status' : 'alert'} style={{ marginBottom: 16 }}>
+          <i className={notice.tone === 'ok' ? 'ic ic-check-circle' : 'ic ic-alert-circle'} aria-hidden="true" />
+          <div className="banner-body">
+            <span className="banner-title">{notice.tone === 'ok' ? '저장했습니다' : '저장하지 못했습니다'}</span>
+            {notice.text}
+            {notice.traceId ? <span className="t-xs muted"> · 문의 번호 {notice.traceId}</span> : null}
+            {notice.login || notice.reload || notice.retry ? (
+              <div className="row wrap" style={{ gap: 8, marginTop: 8 }}>
+                {notice.login ? (
+                  <Link className="btn btn-primary btn-sm" href={`/login?next=${encodeURIComponent(routes.eventTab(productionId, 'edit'))}`}>
+                    로그인하기
+                  </Link>
+                ) : null}
+                {notice.reload ? (
+                  <button className="btn btn-outline btn-sm" type="button" onClick={reload} disabled={busy}>
+                    다시 불러오기
+                  </button>
+                ) : null}
+                {notice.retry ? (
+                  <button className="btn btn-outline btn-sm" type="button" onClick={() => void save()} disabled={busy}>
+                    다시 저장
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
           </div>
-          <dl className="kv">
-            {rows.map((r) => (
-              <Fragment key={r.label}>
-                <dt>{r.label}</dt>
-                <dd>{r.value}</dd>
-              </Fragment>
-            ))}
-          </dl>
-          <p className="t-sm muted">등록 정보 저장은 서버의 공연 수정 경로가 열린 뒤에 이 화면에서 이어집니다. 지금은 실제 등록 값만 보여 줍니다.</p>
-        </section>
+        </div>
+      ) : null}
+
+      <div className="grid-12 max-lg:flex max-lg:flex-col max-lg:gap-5" style={{ rowGap: 20, alignItems: 'start' }}>
+        <div className="span-7">
+          <EditProductionForm
+            detail={detail}
+            draft={form}
+            placeLocked={detail.hasApprovalHistory}
+            errors={errors}
+            changedCount={changes.fields.length}
+            dirty={dirty}
+            busy={busy}
+            saved={saved}
+            onUpdate={update}
+            onSave={() => void save()}
+            onReset={reset}
+            onSearchError={onSearchError}
+          />
+        </div>
 
         <aside className="span-5 col" style={{ gap: 10 }} aria-labelledby="h-next">
           <div className="section-title">

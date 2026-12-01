@@ -2,7 +2,7 @@
 // 실제 값 → 화면 줄, 목업/미리보기 갈래, 오류 갈래를 순수 함수로 본다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { editModeOf, headerOf, infoRowsOf, pendingFieldsText, problemOf, reviewOf, roundRowsOf } from './edit-live.ts';
+import { changedFields, draftOf, editModeOf, headerOf, ifMatchOf, pendingFieldsText, problemOf, reviewOf, roundRowsOf, saveProblemOf, validateEditDraft } from './edit-live.ts';
 
 const event = (over = {}) => ({
   eventId: '0190f3a1-7c2e-7a00-8000-0000000000e1',
@@ -66,7 +66,7 @@ test('SCR-021 수정 ② 실제 값으로 머리를 만들고, 재승인·변경
   assert.equal(reviewOf(detail({ saleReview: 'SUBMITTED', hasApprovalHistory: false })), 'SUBMITTED');
 });
 
-test('SCR-021 수정 ③ 회차 표·등록 정보 줄은 서버 값을 KST로 옮기고 없는 값은 —다', () => {
+test('SCR-021 수정 ③ 회차 표는 서버 값을 KST로 옮기고 없는 값은 —다', () => {
   const rows = roundRowsOf(detail({ events: [event(), event({ eventId: 'e2', pending: true, version: 1, saleStatus: 'UPCOMING', soldPercent: null })] }));
   assert.equal(rows.length, 2);
   assert.equal(rows[0].openText, '11/10(화) 20:00 KST');
@@ -77,10 +77,6 @@ test('SCR-021 수정 ③ 회차 표·등록 정보 줄은 서버 값을 KST로 �
   assert.equal(rows[0].rateText, '62%');
   assert.equal(rows[1].pending, true);
   assert.equal(rows[1].rateText, '—');
-  const info = infoRowsOf(detail({ requestedPlace: { name: '새 공연장', address: '서울 예시로 1' }, place: null, runningMinutes: null }));
-  assert.equal(info.find((r) => r.label === '공연장').value, '요청: 새 공연장 (서울 예시로 1)');
-  assert.equal(info.find((r) => r.label === '러닝타임').value, '—');
-  assert.equal(info.find((r) => r.label === '진행 단계').value, '판매');
   assert.equal(pendingFieldsText(detail({ pendingRevisionFields: ['가격', '회차'] })), '가격, 회차');
 });
 
@@ -95,4 +91,114 @@ test('SCR-021 수정 ④ 404는 없는 공연, 401은 로그인, 5xx는 문의 �
     traceId: 'trace-9',
   });
   assert.equal(problemOf({ status: 0 }).kind, 'error');
+});
+
+test('SCR-021 수정 ⑧ 처음 값은 GET 응답이고, 저장은 바뀐 칸만 계약 본문으로 만든다', () => {
+  const base = draftOf(detail());
+  assert.deepEqual(base, {
+    title: '겨울 콘서트',
+    genre: '콘서트',
+    ageRating: '만 7세 이상',
+    runningMinutes: '120',
+    place: { kind: 'picked', id: '0190f3a1-7c2e-7a00-8000-0000000000a1', name: '피켓홀' },
+    artists: [{ artistId: '0190f3a1-7c2e-7a00-8000-0000000000b1', name: 'LUMEN' }],
+    aliases: ['WINTER CONCERT'],
+  });
+  // 새 공연장 요청은 새 공연장 칸으로, 비어 있는 관람 연령·러닝타임은 빈 칸으로 옮긴다
+  const requested = draftOf(detail({ place: null, requestedPlace: { name: '새 공연장', address: '서울 예시로 1' }, ageRating: null, runningMinutes: null }));
+  assert.deepEqual(requested.place, { kind: 'new', name: '새 공연장', address: '서울 예시로 1' });
+  assert.equal(requested.ageRating, '');
+  assert.equal(requested.runningMinutes, '');
+  assert.deepEqual(draftOf(detail({ artists: [{ artistId: null, name: '새 밴드' }], aliases: [] })).artists, [{ name: '새 밴드' }]);
+
+  // 같은 값만 있으면 빈 본문이다
+  assert.deepEqual(changedFields(base, draftOf(detail())), { body: {}, fields: [] });
+  // 바꾼 칸만 보낸다(앞뒤 빈칸은 지운다)
+  const changed = changedFields(base, { ...base, title: '  겨울 콘서트 앙코르 ', aliases: [...base.aliases, '겨울'] });
+  assert.deepEqual(changed.fields, ['title', 'aliases']);
+  assert.deepEqual(changed.body, { title: '겨울 콘서트 앙코르', aliases: ['WINTER CONCERT', '겨울'] });
+  // 관람 연령·러닝타임을 비우면 null(계약이 null을 받는다)
+  assert.deepEqual(changedFields(base, { ...base, ageRating: ' ', runningMinutes: '' }), {
+    body: { ageRating: null, runningMinutes: null },
+    fields: ['ageRating', 'runningMinutes'],
+  });
+  // 공연장은 고른 공연장이면 placeId, 새 공연장 요청이면 newPlace다
+  assert.deepEqual(changedFields(base, { ...base, place: { kind: 'picked', id: 'p2', name: '새 홀' } }).body, { placeId: 'p2' });
+  assert.deepEqual(changedFields(base, { ...base, place: { kind: 'new', name: ' 새 홀 ', address: ' 서울 예시로 2 ' } }).body, {
+    newPlace: { name: '새 홀', address: '서울 예시로 2' },
+  });
+  // 아티스트는 고른 ID와 새 이름을 가려 보낸다
+  assert.deepEqual(changedFields(base, { ...base, artists: [{ name: '새 밴드' }] }).body, { artists: [{ name: '새 밴드' }] });
+  // 같은 공연장(표시 이름만 다름)은 바꾸기가 아니다
+  assert.deepEqual(changedFields(base, { ...base, place: { ...base.place, name: '다른 표시 이름' } }).fields, []);
+});
+
+test('SCR-021 수정 ⑨ 저장 전 검사는 계약의 길이·개수와 화면의 필수 칸을 본다', () => {
+  const base = draftOf(detail());
+  assert.deepEqual(validateEditDraft(base, { placeLocked: false }), []);
+  const fields = (draft, placeLocked = false) => validateEditDraft(draft, { placeLocked }).map((e) => e.field);
+  assert.deepEqual(fields({ ...base, title: '   ' }), ['title']);
+  assert.deepEqual(fields({ ...base, title: '가'.repeat(101) }), ['title']);
+  assert.deepEqual(fields({ ...base, genre: '연극2' }), ['genre']);
+  // 관람 연령·러닝타임은 계약이 null을 받아 비워도 되고, 값이 있으면 상한을 본다
+  assert.deepEqual(fields({ ...base, ageRating: '', runningMinutes: '' }), []);
+  assert.deepEqual(fields({ ...base, ageRating: '가'.repeat(31) }), ['ageRating']);
+  assert.deepEqual(fields({ ...base, runningMinutes: '0' }), ['runningMinutes']);
+  assert.deepEqual(fields({ ...base, runningMinutes: '1441' }), ['runningMinutes']);
+  assert.deepEqual(fields({ ...base, runningMinutes: '1.5' }), ['runningMinutes']);
+  assert.deepEqual(fields({ ...base, place: null }), ['place']);
+  assert.deepEqual(fields({ ...base, place: { kind: 'new', name: '', address: '' } }), ['place']);
+  // 승인 이력이 있어 공연장이 잠긴 화면은 공연장을 보지 않는다
+  assert.deepEqual(fields({ ...base, place: null }, true), []);
+  assert.deepEqual(fields({ ...base, artists: [] }), ['artists']);
+  assert.deepEqual(fields({ ...base, artists: Array.from({ length: 21 }, (_, i) => ({ artistId: `a${i}`, name: '밴드' })) }), ['artists']);
+  assert.deepEqual(fields({ ...base, artists: [{ artistId: 'a1', name: '밴드' }, { artistId: 'a1', name: '밴드' }] }), ['artists']);
+  assert.deepEqual(fields({ ...base, artists: [{ name: '   ' }] }), ['artists']);
+  assert.deepEqual(fields({ ...base, aliases: Array.from({ length: 6 }, (_, i) => `이름 ${i}`) }), ['aliases']);
+  assert.deepEqual(fields({ ...base, aliases: ['같은 이름', '같은 이름'] }), ['aliases']);
+  assert.deepEqual(fields({ ...base, aliases: ['   '] }), ['aliases']);
+  assert.equal(validateEditDraft({ ...base, title: '' }, { placeLocked: false })[0].message, '공연명을 입력해 주세요');
+});
+
+test('SCR-021 수정 ⑩ 저장 실패를 다시 불러오기·공연장·칸 오류·로그인·문의 번호로 가른다', () => {
+  const contradiction = saveProblemOf({ status: 412 });
+  assert.equal(contradiction.kind, 'precondition');
+  assert.equal(contradiction.reload, true);
+  assert.match(contradiction.text, /다른 사람이 먼저 저장했습니다/);
+  assert.deepEqual(saveProblemOf({ status: 428 }), {
+    kind: 'reload',
+    text: '지금 내용의 판(If-Match)을 보내지 못했습니다. 다시 불러온 뒤 저장해 주세요.',
+    reload: true,
+    fields: [],
+  });
+  // 승인 이력이 있는 공연의 공연장 변경은 공연장 칸을 짚는다
+  const locked = saveProblemOf({ status: 409, type: 'sale-setting-locked' });
+  assert.equal(locked.kind, 'place-locked');
+  assert.deepEqual(locked.fields, ['place']);
+  assert.match(locked.text, /공연장을 바꿀 수 없습니다/);
+  assert.equal(saveProblemOf({ status: 409, type: 'production-suspended' }).kind, 'suspended');
+  // 400은 보낸 칸 전부를 칸 오류로 돌려주고, 짚을 칸이 없으면 폼 전체(form)다
+  assert.deepEqual(saveProblemOf({ status: 400 }, ['title', 'aliases']).fields, ['title', 'aliases']);
+  assert.equal(saveProblemOf({ status: 400 }).kind, 'validation');
+  assert.deepEqual(saveProblemOf({ status: 400 }).fields, ['form']);
+  assert.equal(saveProblemOf({ status: 401 }).kind, 'login');
+  assert.equal(saveProblemOf({ status: 403 }).kind, 'forbidden');
+  assert.equal(saveProblemOf({ status: 404 }).kind, 'notfound');
+  const server = saveProblemOf({ status: 503, traceId: 'trace-9' });
+  assert.equal(server.kind, 'server');
+  assert.equal(server.traceId, 'trace-9');
+  // 5xx는 저장됐는지 알 수 없어 다시 읽어 보게 한다(재시도와 함께)
+  assert.equal(server.reload, true);
+  assert.match(server.text, /잠시 뒤 다시 시도해 주세요/);
+  assert.equal(saveProblemOf({ status: 0 }).kind, 'unknown');
+});
+
+test('SCR-021 수정 ⑪ If-Match는 GET ETag를 그대로 쓰고, 없으면 같은 판(version)으로 만들며 새 ETag를 받는다', () => {
+  // GET이 준 강한 ETag가 있으면 그대로 쓴다(판 번호를 따로 만들지 않는다)
+  assert.equal(ifMatchOf('"7"', 9), '"7"');
+  assert.equal(ifMatchOf('  "12" ', 9), '"12"');
+  // GET 응답에 ETag가 없으면(현재 처리기) 본문의 판으로 만든다. 약한 ETag는 서버가 412로 보므로 쓰지 않는다
+  assert.equal(ifMatchOf(null, 9), '"9"');
+  assert.equal(ifMatchOf('', 9), '"9"');
+  assert.equal(ifMatchOf('W/"7"', 9), '"9"');
 });

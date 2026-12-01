@@ -69,6 +69,8 @@ export function TextField({
   hint,
   placeholder,
   inputMode,
+  maxLength,
+  disabled,
   onChange,
   className = 'field',
 }: {
@@ -80,6 +82,8 @@ export function TextField({
   hint?: string;
   placeholder?: string;
   inputMode?: HTMLAttributes<HTMLInputElement>['inputMode'];
+  maxLength?: number;
+  disabled?: boolean;
   onChange: (value: string) => void;
   className?: string;
 }) {
@@ -89,7 +93,18 @@ export function TextField({
       <FieldLabel htmlFor={id} required={required}>
         {label}
       </FieldLabel>
-      <input className={error ? 'input is-error' : 'input'} id={id} type="text" inputMode={inputMode} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} {...errorAttrs(id, error, hintId)} />
+      <input
+        className={error ? 'input is-error' : 'input'}
+        id={id}
+        type="text"
+        inputMode={inputMode}
+        placeholder={placeholder}
+        value={value}
+        maxLength={maxLength}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+        {...errorAttrs(id, error, hintId)}
+      />
       {hint ? (
         <span className="hint" id={hintId}>
           {hint}
