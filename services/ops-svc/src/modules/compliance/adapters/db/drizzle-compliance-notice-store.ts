@@ -1,8 +1,11 @@
 // 운영 통보 저장소(F-07-11, ops 0040). 목록은 통보 수가 적어 DB에서 거른 뒤 커서를 JS에서 자른다.
-import type { Database } from '@peaket/platform';
+import type { Database, DbTransaction } from '@peaket/platform';
 import { and, asc, desc, eq } from 'drizzle-orm';
+import { appendAuditIn } from '../../../audit/index.js';
+import { complianceAuditRecord } from '../audit-compliance.js';
 import type { ComplianceAction, ComplianceActionRecord, ComplianceNoticeRecord } from '../../domain/compliance-notice.js';
-import type { ComplianceNoticeListQuery, ComplianceNoticeListResult, ComplianceNoticeStore } from '../../domain/ports.js';
+import type { ComplianceAuditInput, ComplianceNoticeListQuery, ComplianceNoticeListResult, ComplianceNoticePatch, ComplianceNoticeStore } from '../../domain/ports.js';
+import { ComplianceAuditUnavailable } from '../../domain/ports.js';
 import { takedownNotice, takedownNoticeAction } from './schema.js';
 
 type NoticeRow = typeof takedownNotice.$inferSelect;
@@ -40,28 +43,74 @@ const actionOf = (r: ActionRow): ComplianceActionRecord => ({
   createdAtMs: r.createdAt.getTime(),
 });
 
+const noticeValues = (n: ComplianceNoticeRecord) => ({
+  id: n.noticeId,
+  requestedBy: n.requestedBy,
+  idempotencyKey: n.idempotencyKey,
+  requestHash: n.requestHash,
+  requester: n.requester,
+  agencyName: n.agencyName,
+  receivedAt: new Date(n.receivedAtMs),
+  deadline: n.deadline,
+  dueAt: new Date(n.dueAtMs),
+  reviewIds: [...n.reviewIds],
+  summary: n.summary,
+  status: n.status,
+  ...(n.takenDownAtMs !== undefined ? { takenDownAt: new Date(n.takenDownAtMs) } : {}),
+  ...(n.withdrawnAtMs !== undefined ? { withdrawnAt: new Date(n.withdrawnAtMs) } : {}),
+  createdAt: new Date(n.createdAtMs),
+  updatedAt: new Date(n.updatedAtMs),
+});
+
+const noticePatchValues = (patch: ComplianceNoticePatch) => ({
+  ...(patch.status !== undefined ? { status: patch.status } : {}),
+  ...(patch.takenDownAtMs !== undefined ? { takenDownAt: new Date(patch.takenDownAtMs) } : {}),
+  ...(patch.withdrawnAtMs !== undefined ? { withdrawnAt: new Date(patch.withdrawnAtMs) } : {}),
+  ...(patch.updatedAtMs !== undefined ? { updatedAt: new Date(patch.updatedAtMs) } : {}),
+});
+
+const actionValues = (a: ComplianceActionRecord) => ({
+  id: a.actionId,
+  noticeId: a.noticeId,
+  action: a.action,
+  idempotencyKey: a.idempotencyKey,
+  requestHash: Buffer.from(a.requestHash, 'hex'),
+  reason: a.reason,
+  actorRef: a.actorRef,
+  createdAt: new Date(a.createdAtMs),
+});
+
 export class DrizzleComplianceNoticeStore implements ComplianceNoticeStore {
   constructor(private readonly database: Database) {}
 
   async insertNotice(n: ComplianceNoticeRecord): Promise<void> {
-    await this.database.db.insert(takedownNotice).values({
-      id: n.noticeId,
-      requestedBy: n.requestedBy,
-      idempotencyKey: n.idempotencyKey,
-      requestHash: n.requestHash,
-      requester: n.requester,
-      agencyName: n.agencyName,
-      receivedAt: new Date(n.receivedAtMs),
-      deadline: n.deadline,
-      dueAt: new Date(n.dueAtMs),
-      reviewIds: [...n.reviewIds],
-      summary: n.summary,
-      status: n.status,
-      ...(n.takenDownAtMs !== undefined ? { takenDownAt: new Date(n.takenDownAtMs) } : {}),
-      ...(n.withdrawnAtMs !== undefined ? { withdrawnAt: new Date(n.withdrawnAtMs) } : {}),
-      createdAt: new Date(n.createdAtMs),
-      updatedAt: new Date(n.updatedAtMs),
+    await this.database.db.insert(takedownNotice).values(noticeValues(n));
+  }
+
+  /** 통보 행과 감사 기록을 한 트랜잭션에 쓴다. 감사 적재가 실패하면 통보 행도 남지 않는다 */
+  async insertNoticeWithAudit(n: ComplianceNoticeRecord, audit: ComplianceAuditInput): Promise<void> {
+    await this.database.transaction(async (tx) => {
+      await this.#appendAudit(tx, audit);
+      await tx.insert(takedownNotice).values(noticeValues(n));
     });
+  }
+
+  /** 상태 변경·조치 행·감사 기록을 한 트랜잭션에 쓴다. 감사 적재가 실패하면 상태·조치도 남지 않는다 */
+  async recordNoticeActionWithAudit(noticeId: string, patch: ComplianceNoticePatch, action: ComplianceActionRecord, audit: ComplianceAuditInput): Promise<void> {
+    await this.database.transaction(async (tx) => {
+      await this.#appendAudit(tx, audit);
+      await tx.update(takedownNotice).set(noticePatchValues(patch)).where(eq(takedownNotice.id, noticeId));
+      await tx.insert(takedownNoticeAction).values(actionValues(action));
+    });
+  }
+
+  async #appendAudit(tx: DbTransaction, audit: ComplianceAuditInput): Promise<void> {
+    try {
+      await appendAuditIn(tx, complianceAuditRecord(audit));
+    } catch (e) {
+      // 트랜잭션 콜백 밖으로 나가면 통보 쓰기도 함께 되돌아간다(부분 상태 없음)
+      throw new ComplianceAuditUnavailable(e instanceof Error ? e.message : String(e));
+    }
   }
 
   async findNotice(noticeId: string): Promise<ComplianceNoticeRecord | undefined> {
@@ -92,29 +141,12 @@ export class DrizzleComplianceNoticeStore implements ComplianceNoticeStore {
     return { items: page.map(noticeOf), nextCursor };
   }
 
-  async updateNotice(noticeId: string, patch: Partial<Pick<ComplianceNoticeRecord, 'status' | 'takenDownAtMs' | 'withdrawnAtMs' | 'updatedAtMs'>>): Promise<void> {
-    await this.database.db
-      .update(takedownNotice)
-      .set({
-        ...(patch.status !== undefined ? { status: patch.status } : {}),
-        ...(patch.takenDownAtMs !== undefined ? { takenDownAt: new Date(patch.takenDownAtMs) } : {}),
-        ...(patch.withdrawnAtMs !== undefined ? { withdrawnAt: new Date(patch.withdrawnAtMs) } : {}),
-        ...(patch.updatedAtMs !== undefined ? { updatedAt: new Date(patch.updatedAtMs) } : {}),
-      })
-      .where(eq(takedownNotice.id, noticeId));
+  async updateNotice(noticeId: string, patch: ComplianceNoticePatch): Promise<void> {
+    await this.database.db.update(takedownNotice).set(noticePatchValues(patch)).where(eq(takedownNotice.id, noticeId));
   }
 
   async insertAction(a: ComplianceActionRecord): Promise<void> {
-    await this.database.db.insert(takedownNoticeAction).values({
-      id: a.actionId,
-      noticeId: a.noticeId,
-      action: a.action,
-      idempotencyKey: a.idempotencyKey,
-      requestHash: Buffer.from(a.requestHash, 'hex'),
-      reason: a.reason,
-      actorRef: a.actorRef,
-      createdAt: new Date(a.createdAtMs),
-    });
+    await this.database.db.insert(takedownNoticeAction).values(actionValues(a));
   }
 
   async findAction(noticeId: string, action: ComplianceAction, idempotencyKey: string): Promise<ComplianceActionRecord | undefined> {

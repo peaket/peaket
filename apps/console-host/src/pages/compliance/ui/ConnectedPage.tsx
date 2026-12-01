@@ -4,7 +4,7 @@
 // - 칸 가림은 응답 `view`를 따르고(ASVS 8.1.2), viewer는 통보·자료 요청을 부르지 않는다. 역할은 서버 세션에서 읽는다.
 // - 추출 요청·승인만 act AUTHORITY_DATA 재인증을 거치고, 토큰은 그 요청 하나의 머리에만 쓴다(ASVS 3.3.4).
 // - 주소에는 tab만 싣는다(ASVS 14.2.1). 사유·대상자·해시는 본문으로만 보낸다.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router';
 import { ApiError } from '@peaket/api-client';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
@@ -179,12 +179,27 @@ export function ConnectedPage() {
       if (status === 409) setNotice({ tone: 'bad', text: '다른 곳에서 먼저 바뀌었습니다(409). 목록을 다시 읽었습니다.' });
       else if (status === 503) setNotice({ tone: 'bad', text: 'core-svc 통보 경로에 닿지 못했습니다(503). 같은 키로 다시 시도할 수 있습니다.' });
       else setNotice({ tone: 'bad', text: complianceProblemMessage(obj(e)) });
+      // 409·503은 다른 곳의 변경이나 일시 장애다: 지금 보고 있는 목록·상세를 다시 읽는다
+      if (status === 409 || status === 503) {
+        await loadList();
+        if (selectedId) await loadDetail(selectedId);
+      }
     } finally {
       setBusy(false);
     }
   };
 
   const idem = () => ({ 'Idempotency-Key': crypto.randomUUID() });
+  /** 통보 차단·철회는 같은 대상·같은 조치의 재시도에 같은 Idempotency-Key를 쓴다(성공하면 지운다) */
+  const noticeKeys = useRef(new Map<string, string>());
+  const noticeKeyFor = (noticeId: string, action: 'TAKEDOWN' | 'WITHDRAWAL'): string => {
+    const slot = `${action}:${noticeId}`;
+    const saved = noticeKeys.current.get(slot);
+    if (saved) return saved;
+    const key = crypto.randomUUID();
+    noticeKeys.current.set(slot, key);
+    return key;
+  };
 
   const submitExtract = (scope: { dataItems: string[]; periodFrom?: string; periodTo?: string; reason: string }) => {
     if (!detail) return;
@@ -388,15 +403,16 @@ export function ConnectedPage() {
                     setNotice({ tone: 'bad', text: '지금 상태나 역할에서는 노출을 차단할 수 없습니다.' });
                     return;
                   }
-                  const plan = noticeActionPlan(reason, crypto.randomUUID());
+                  const id = text(noticeDetail.noticeId);
+                  const plan = noticeActionPlan(reason, noticeKeyFor(id, 'TAKEDOWN'));
                   if (!plan.ok) {
                     setNotice({ tone: 'bad', text: plan.errors.join(' ') });
                     return;
                   }
-                  const id = text(noticeDetail.noticeId);
                   void run(async () => {
                     const ops = await import('@peaket/api-client/endpoints/ops');
                     await ops.createOpsComplianceNoticeTakedown(id, plan.body, { headers: plan.headers });
+                    noticeKeys.current.delete(`TAKEDOWN:${id}`);
                   }, '노출을 차단했습니다. 결과 회신 기록에 남깁니다.');
                 }}
                 onWithdraw={(reason) => {
@@ -405,15 +421,16 @@ export function ConnectedPage() {
                     setNotice({ tone: 'bad', text: '지금 상태나 역할에서는 통보를 철회할 수 없습니다.' });
                     return;
                   }
-                  const plan = noticeActionPlan(reason, crypto.randomUUID());
+                  const id = text(noticeDetail.noticeId);
+                  const plan = noticeActionPlan(reason, noticeKeyFor(id, 'WITHDRAWAL'));
                   if (!plan.ok) {
                     setNotice({ tone: 'bad', text: plan.errors.join(' ') });
                     return;
                   }
-                  const id = text(noticeDetail.noticeId);
                   void run(async () => {
                     const ops = await import('@peaket/api-client/endpoints/ops');
                     await ops.createOpsComplianceNoticeWithdrawal(id, plan.body, { headers: plan.headers });
+                    noticeKeys.current.delete(`WITHDRAWAL:${id}`);
                   }, '통보 철회로 노출을 되살렸습니다.');
                 }}
                 onUpload={(file) => {

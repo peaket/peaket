@@ -13,7 +13,8 @@ import {
   type ComplianceRequester,
   type ComplianceStatus,
 } from '../domain/compliance-notice.js';
-import type { ComplianceAudit, ComplianceCore, ComplianceDocumentStore, ComplianceNoticeListQuery, ComplianceNoticeStore } from '../domain/ports.js';
+import type { ComplianceAuditInput, ComplianceAudit, ComplianceCore, ComplianceDocumentStore, ComplianceNoticeListQuery, ComplianceNoticeStore } from '../domain/ports.js';
+import { ComplianceAuditUnavailable } from '../domain/ports.js';
 import type { ComplianceDocumentRecord } from '../domain/compliance-document.js';
 import { documentView } from './compliance-views.js';
 
@@ -68,7 +69,13 @@ const conflict = (): ProblemError => new ProblemError({ type: 'compliance-notice
 const invalidKey = (): ProblemError => new ProblemError({ type: 'idempotency-key-invalid', status: 400, title: '멱등 키(Idempotency-Key)가 없거나 형식이 맞지 않습니다' });
 const reusedKey = (): ProblemError => new ProblemError({ type: 'idempotency-key-reused', status: 422, title: '같은 멱등 키를 다른 요청에 썼습니다' });
 const coreUnavailable = (): ProblemError => new ProblemError({ type: 'compliance-core-unavailable', status: 503, title: 'core-svc 통보 경로에 닿지 못했습니다', retryAfterSeconds: 5 });
+const auditUnavailable = (): ProblemError => new ProblemError({ type: 'compliance-audit-unavailable', status: 503, title: '통보 감사 기록을 남기지 못했습니다', retryAfterSeconds: 5 });
 const invalid = (type: string, title: string): ProblemError => new ProblemError({ type, status: 422, title });
+/** PostgreSQL 유일 색인 위반. 같은 키의 동시 등록·차단을 500이 아니라 저장된 결과의 재생으로 돌린다 */
+const isUniqueViolation = (e: unknown): boolean => {
+  const code = (e as { code?: unknown; cause?: { code?: unknown } } | undefined)?.code ?? (e as { cause?: { code?: unknown } } | undefined)?.cause?.code;
+  return code === '23505';
+};
 
 function fullView(n: ComplianceNoticeRecord, documents: readonly ComplianceDocumentRecord[]): ComplianceNoticeView {
   return {
@@ -130,9 +137,36 @@ export class ComplianceNotices {
       createdAtMs: now,
       updatedAtMs: now,
     };
-    await this.d.store.insertNotice(notice);
-    await this.d.audit.record({ action: 'NOTICE_CREATED', noticeId: notice.noticeId, actorId: actor.accountId, role: actor.role, atMs: now });
+    const audit: ComplianceAuditInput = { action: 'NOTICE_CREATED', noticeId: notice.noticeId, actorId: actor.accountId, role: actor.role, atMs: now };
+    try {
+      // 운영은 통보 행과 감사를 한 트랜잭션에 쓴다. 메모리 시험은 감사를 먼저 써 실패 때 통보가 남지 않게 한다
+      if (this.d.store.insertNoticeWithAudit) await this.d.store.insertNoticeWithAudit(notice, audit);
+      else {
+        await this.#auditOr503(audit);
+        await this.d.store.insertNotice(notice);
+      }
+    } catch (e) {
+      if (e instanceof ComplianceAuditUnavailable) throw auditUnavailable();
+      // 확인과 넣기 사이에 같은 키의 다른 요청이 먼저 커밋했다: 그 통보를 같은 201로 돌려준다
+      if (isUniqueViolation(e)) {
+        const again = await this.d.store.findByIdempotency(actor.accountId, rawKey);
+        if (again) {
+          if (again.requestHash !== requestHash) throw reusedKey();
+          return { noticeId: again.noticeId, dueAt: new Date(again.dueAtMs).toISOString() };
+        }
+      }
+      throw e;
+    }
     return { noticeId: notice.noticeId, dueAt: new Date(notice.dueAtMs).toISOString() };
+  }
+
+  /** 감사를 먼저 남겨 실패하면 통보 상태를 바꾸지 않는다(메모리·시험 조립) */
+  async #auditOr503(input: ComplianceAuditInput): Promise<void> {
+    try {
+      await this.d.audit.record(input);
+    } catch {
+      throw auditUnavailable();
+    }
   }
 
   async list(q: ComplianceNoticeListQuery, role: string): Promise<ComplianceNoticePageView> {
@@ -173,7 +207,7 @@ export class ComplianceNotices {
       throw coreUnavailable();
     }
     const now = this.d.clock.now();
-    await this.d.store.updateNotice(noticeId, { status: 'TAKEN_DOWN', takenDownAtMs: now, updatedAtMs: now });
+    const patch = { status: 'TAKEN_DOWN' as const, takenDownAtMs: now, updatedAtMs: now };
     const action: ComplianceActionRecord = {
       actionId: uuidv7(this.d.clock),
       noticeId,
@@ -184,8 +218,23 @@ export class ComplianceNotices {
       actorRef: actor.accountId,
       createdAtMs: now,
     };
-    await this.d.store.insertAction(action);
-    await this.d.audit.record({ action: 'NOTICE_TAKEN_DOWN', noticeId, actorId: actor.accountId, role: actor.role, atMs: now });
+    const audit: ComplianceAuditInput = { action: 'NOTICE_TAKEN_DOWN', noticeId, actorId: actor.accountId, role: actor.role, atMs: now };
+    try {
+      if (this.d.store.recordNoticeActionWithAudit) await this.d.store.recordNoticeActionWithAudit(noticeId, patch, action, audit);
+      else {
+        await this.#auditOr503(audit);
+        await this.d.store.updateNotice(noticeId, patch);
+        await this.d.store.insertAction(action);
+      }
+    } catch (e) {
+      if (e instanceof ComplianceAuditUnavailable) throw auditUnavailable();
+      // 같은 키의 동시 차단은 유일 색인이 막는다: 먼저 커밋한 조치를 같은 200으로 돌려준다
+      if (isUniqueViolation(e)) {
+        const replay = await this.d.store.findAction(noticeId, 'TAKEDOWN', rawKey);
+        if (replay) return { noticeId, status: 'TAKEN_DOWN', takenDownAt: new Date(replay.createdAtMs).toISOString(), reason: replay.reason };
+      }
+      throw e;
+    }
     return { noticeId, status: 'TAKEN_DOWN', takenDownAt: new Date(now).toISOString(), reason };
   }
 
@@ -207,7 +256,7 @@ export class ComplianceNotices {
       throw coreUnavailable();
     }
     const now = this.d.clock.now();
-    await this.d.store.updateNotice(noticeId, { status: 'WITHDRAWN', withdrawnAtMs: now, updatedAtMs: now });
+    const patch = { status: 'WITHDRAWN' as const, withdrawnAtMs: now, updatedAtMs: now };
     const action: ComplianceActionRecord = {
       actionId: uuidv7(this.d.clock),
       noticeId,
@@ -218,8 +267,23 @@ export class ComplianceNotices {
       actorRef: actor.accountId,
       createdAtMs: now,
     };
-    await this.d.store.insertAction(action);
-    await this.d.audit.record({ action: 'NOTICE_WITHDRAWN', noticeId, actorId: actor.accountId, role: actor.role, atMs: now });
+    const audit: ComplianceAuditInput = { action: 'NOTICE_WITHDRAWN', noticeId, actorId: actor.accountId, role: actor.role, atMs: now };
+    try {
+      if (this.d.store.recordNoticeActionWithAudit) await this.d.store.recordNoticeActionWithAudit(noticeId, patch, action, audit);
+      else {
+        await this.#auditOr503(audit);
+        await this.d.store.updateNotice(noticeId, patch);
+        await this.d.store.insertAction(action);
+      }
+    } catch (e) {
+      if (e instanceof ComplianceAuditUnavailable) throw auditUnavailable();
+      // 같은 키의 동시 철회는 유일 색인이 막는다: 먼저 커밋한 조치를 같은 200으로 돌려준다
+      if (isUniqueViolation(e)) {
+        const replay = await this.d.store.findAction(noticeId, 'WITHDRAWAL', rawKey);
+        if (replay) return { noticeId, status: 'WITHDRAWN', withdrawnAt: new Date(replay.createdAtMs).toISOString(), reason: replay.reason };
+      }
+      throw e;
+    }
     return { noticeId, status: 'WITHDRAWN', withdrawnAt: new Date(now).toISOString(), reason };
   }
 }

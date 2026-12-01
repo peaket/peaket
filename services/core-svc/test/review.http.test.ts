@@ -96,6 +96,16 @@ describe('관람 후기', () => {
     expect(JSON.parse((await getEligibility(eventId, me)).payload)).toMatchObject({ eligible: false, reason: 'ALREADY_WRITTEN', myReviewId: body.reviewId });
   });
 
+  test('[ASVS v5.0.0-1.3.3] 금칙어가 든 본문은 422이고 저장되지 않는다(openapi ReviewWrite)', async () => {
+    const { eventId } = seed();
+    const me = randomUUID();
+    eligibility.set(me, eventId, { eligible: true, basisOrderId: randomUUID() });
+    const rejected = await postReview(eventId, me, { rating: 5, body: '매크로 대행으로 좋은 자리 구해 드립니다' });
+    expect(rejected.statusCode).toBe(422);
+    expect(JSON.parse(rejected.payload).type).toBe('https://peaket.example/problems/review-invalid');
+    expect((JSON.parse((await getReviews(eventId)).payload) as { items: unknown[] }).items).toHaveLength(0);
+  });
+
   test('자격이 없으면 이유별 403이고, 취소된 회차는 EVENT_CANCELLED다', async () => {
     const notEnded = seed({ startsAt: FUTURE });
     const me = randomUUID();

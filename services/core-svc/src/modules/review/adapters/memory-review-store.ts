@@ -161,6 +161,10 @@ export class MemoryReviewStore implements ReviewStore {
   }
 
   async insertReport(r: ReportRecord, hide?: { takedown: TakedownRecord; status: 'HIDDEN' }): Promise<void> {
+    // 운영의 content_report_target_reporter_uq와 같은 규칙: 같은 사람이 같은 후기를 두 번 신고하면 유일 위반이다
+    if ([...this.reports.values()].some((x) => x.targetId === r.targetId && x.reporterAccountId === r.reporterAccountId)) {
+      throw Object.assign(new Error('content_report_target_reporter_uq'), { code: '23505' });
+    }
     this.reports.set(r.reportId, { ...r });
     if (hide) {
       this.takedowns.set(hide.takedown.takedownId, { ...hide.takedown });

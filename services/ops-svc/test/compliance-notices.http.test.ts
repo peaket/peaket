@@ -35,7 +35,12 @@ interface AuditInput {
 }
 const audit = {
   calls: [] as AuditInput[],
+  failNext: false,
   async record(input: AuditInput) {
+    if (this.failNext) {
+      this.failNext = false;
+      throw new Error('audit down');
+    }
     this.calls.push(input);
   },
 };
@@ -124,6 +129,7 @@ async function harness(): Promise<{ clock: ReturnType<typeof fakeClock>; store: 
   core.withdrawCalls.length = 0;
   core.failNext = false;
   audit.calls.length = 0;
+  audit.failNext = false;
   return { clock, store };
 }
 
@@ -410,6 +416,46 @@ describe('/v1/ops/compliance/notices', () => {
       expect(c).toMatchObject({ noticeId: n.noticeId, actorId: operator['x-user-id'], role: 'operator' });
       expect(typeof c.atMs).toBe('number');
     }
+  });
+
+  test('CMP-10 [ASVS v5.0.0-8.3.1] 감사 적재가 실패하면 등록·차단·철회는 503이고 상태를 바꾸지 않는다', async () => {
+    await harness();
+    const operator = identity.ops('operator');
+    // 등록: 감사가 실패하면 통보 행도 남기지 않고, 같은 키로 다시 보내면 그때 한 번 등록된다
+    const createKey = randomUUID();
+    const body = createBody();
+    audit.failNext = true;
+    const failedCreate = await post('/v1/ops/compliance/notices', operator, body, createKey);
+    expect(failedCreate.statusCode).toBe(503);
+    expect(JSON.parse(failedCreate.payload)).toMatchObject({ type: 'https://peaket.example/problems/compliance-audit-unavailable' });
+    expect(await store.findByIdempotency(operator['x-user-id']!, createKey)).toBeUndefined();
+    expect(await noticeIds(operator)).toHaveLength(0);
+    const createdAgain = await post('/v1/ops/compliance/notices', operator, body, createKey);
+    expect(createdAgain.statusCode).toBe(201);
+    expect(await noticeIds(operator)).toHaveLength(1);
+
+    // 차단: 감사가 실패하면 OPEN 그대로이고 조치 기록이 없으며, 같은 키로 다시 보내면 처리한다
+    const n = created(createdAgain);
+    const takedownKey = randomUUID();
+    audit.failNext = true;
+    const failedTakedown = await post(`/v1/ops/compliance/notices/${n.noticeId}/takedown`, operator, { reason: '통보 차단' }, takedownKey);
+    expect(failedTakedown.statusCode).toBe(503);
+    expect(JSON.parse(failedTakedown.payload)).toMatchObject({ type: 'https://peaket.example/problems/compliance-audit-unavailable' });
+    expect((JSON.parse((await get(`/v1/ops/compliance/notices/${n.noticeId}`, operator)).payload) as { status: string }).status).toBe('OPEN');
+    expect(await store.actionsOf(n.noticeId)).toHaveLength(0);
+    expect((await post(`/v1/ops/compliance/notices/${n.noticeId}/takedown`, operator, { reason: '통보 차단' }, takedownKey)).statusCode).toBe(200);
+    expect(await store.actionsOf(n.noticeId)).toHaveLength(1);
+
+    // 철회: 감사가 실패하면 TAKEN_DOWN 그대로이고 철회 기록이 없으며, 같은 키로 다시 보내면 처리한다
+    const withdrawKey = randomUUID();
+    audit.failNext = true;
+    const failedWithdraw = await post(`/v1/ops/compliance/notices/${n.noticeId}/withdrawal`, operator, { reason: '통보 철회' }, withdrawKey);
+    expect(failedWithdraw.statusCode).toBe(503);
+    expect(JSON.parse(failedWithdraw.payload)).toMatchObject({ type: 'https://peaket.example/problems/compliance-audit-unavailable' });
+    expect((JSON.parse((await get(`/v1/ops/compliance/notices/${n.noticeId}`, operator)).payload) as { status: string }).status).toBe('TAKEN_DOWN');
+    expect((await store.actionsOf(n.noticeId)).filter((a) => a.action === 'WITHDRAWAL')).toHaveLength(0);
+    expect((await post(`/v1/ops/compliance/notices/${n.noticeId}/withdrawal`, operator, { reason: '통보 철회' }, withdrawKey)).statusCode).toBe(200);
+    expect((await store.actionsOf(n.noticeId)).filter((a) => a.action === 'WITHDRAWAL')).toHaveLength(1);
   });
 
   test('CMP-08 [ASVS v5.0.0-2.2.3] 없는 통보·모양이 틀린 ID는 404이고 쓰기 역할이 아니면 403이다', async () => {

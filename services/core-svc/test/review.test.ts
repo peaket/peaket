@@ -41,6 +41,12 @@ describe('후기 본문·지문', () => {
     expect(graphemes('👨‍👩‍👧‍👦')).toHaveLength(1);
   });
 
+  test('금칙어는 NFKC 정규화 뒤 제로폭·공백 차이를 지우고 대조해 422로 거절한다(openapi ReviewWrite)', () => {
+    expect(() => validateReviewWrite({ rating: 5, body: '매크로 대행으로 좋은 자리 구해 드립니다' })).toThrow(/쓸 수 없는 표현/);
+    expect(() => validateReviewWrite({ rating: 5, body: '매크로\u200b\t대행으로 좋은 자리 구해 드립니다' })).toThrow(/쓸 수 없는 표현/);
+    expect(validateReviewWrite({ rating: 5, body: '매크로 이야기지만 좋은 공연이었습니다' }).body).toContain('매크로');
+  });
+
   test('같은 내용 지문은 공백·문장부호·전각 차이를 지운다(FR-033 2호 마목)', () => {
     const a = '정말 좋았습니다! 다음에도 또 보고 싶어요.';
     const b = '정말 좋았습니다 다음에도 또 보고싶어요';

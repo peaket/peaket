@@ -8,6 +8,8 @@ export const REVIEW_BODY_MAX = 1000;
 export const REVIEW_DETAIL_MAX = 500;
 export const REVIEW_IMAGES_MAX = 3;
 export const REPORT_DAILY_LIMIT = 10;
+/** 후기 본문 금칙어. 화면의 즉시 안내와 같은 목록을 서버가 정본으로 가진다(openapi ReviewWrite 설명, d5 §5.16) */
+export const REVIEW_BANNED_PHRASES: readonly string[] = ['매크로 대행', '대리 예매', '자동 예매 프로그램 판매'];
 export const TEMP_BLOCK_MAX_DAYS = 30;
 /** 법정 통보 처리 기한(공연법 시행령 §3의3 2호 바목): 일반 24시간, 문화체육관광부 고시 10시간 */
 export const NOTICE_DEADLINE_MS = { GENERAL: 24 * 60 * 60 * 1000, MINISTRY: 10 * 60 * 60 * 1000 } as const;
@@ -162,6 +164,14 @@ export class ReviewProblem extends Error {
 
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
 const PUNCT_SPACE = /[\p{P}\p{Z}\p{C}]/gu;
+/** 금칙어 대조에서만 지우는 제로폭 문자(ZWSP·ZWNJ·ZWJ·WORD JOINER·BOM). 저장 본문은 그대로 둔다 */
+const ZERO_WIDTH = /[\u200b-\u200d\u2060\ufeff]/g;
+
+/** NFKC 정규화 뒤 제로폭·연속 공백을 지우고 소문자로 맞춘 본문에서 금칙어 하나를 찾는다(openapi ReviewWrite 설명) */
+function bannedPhraseIn(body: string): string | undefined {
+  const normalized = body.normalize('NFKC').replace(ZERO_WIDTH, '').replace(/\s+/g, ' ').toLowerCase();
+  return REVIEW_BANNED_PHRASES.find((phrase) => normalized.includes(phrase.normalize('NFKC').toLowerCase()));
+}
 const SEGMENTER = new Intl.Segmenter('ko', { granularity: 'grapheme' });
 
 export function graphemes(text: string): string[] {
@@ -179,6 +189,8 @@ export function validateReviewWrite(input: ReviewWriteInput): { rating: number; 
   const body = normalizeText(input.body);
   const n = graphemes(body).length;
   if (n < REVIEW_BODY_MIN || n > REVIEW_BODY_MAX) throw new ReviewProblem('review-invalid', 422, `후기 본문은 ${REVIEW_BODY_MIN}~${REVIEW_BODY_MAX}자여야 합니다`);
+  const banned = bannedPhraseIn(body);
+  if (banned) throw new ReviewProblem('review-invalid', 422, `쓸 수 없는 표현이 있습니다: ${banned}`);
   const images = input.images?.map((i) => ({ imageId: i.imageId, alt: normalizeReviewImageAlt(i.alt) }));
   return { rating: input.rating, body, ...(images ? { images } : {}) };
 }

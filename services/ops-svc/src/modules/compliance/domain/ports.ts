@@ -17,16 +17,37 @@ export interface ComplianceNoticeListResult {
   readonly nextCursor: string | null;
 }
 
+/** 통보 상태·시각 고치기. 차단·철회가 한 트랜잭션에 쓸 칸만 둔다 */
+export type ComplianceNoticePatch = Partial<Pick<ComplianceNoticeRecord, 'status' | 'takenDownAtMs' | 'withdrawnAtMs' | 'updatedAtMs'>>;
+
 export interface ComplianceNoticeStore {
   insertNotice(n: ComplianceNoticeRecord): Promise<void>;
   findNotice(noticeId: string): Promise<ComplianceNoticeRecord | undefined>;
   /** 등록한 계정과 Idempotency-Key로 찾는다(계정별 멱등 범위) */
   findByIdempotency(requestedBy: string, idempotencyKey: string): Promise<ComplianceNoticeRecord | undefined>;
   listNotices(q: ComplianceNoticeListQuery): Promise<ComplianceNoticeListResult>;
-  updateNotice(noticeId: string, patch: Partial<Pick<ComplianceNoticeRecord, 'status' | 'takenDownAtMs' | 'withdrawnAtMs' | 'updatedAtMs'>>): Promise<void>;
+  updateNotice(noticeId: string, patch: ComplianceNoticePatch): Promise<void>;
   insertAction(a: ComplianceActionRecord): Promise<void>;
   findAction(noticeId: string, action: ComplianceAction, idempotencyKey: string): Promise<ComplianceActionRecord | undefined>;
   actionsOf(noticeId: string): Promise<readonly ComplianceActionRecord[]>;
+  /**
+   * 통보 등록과 감사 적재를 한 트랜잭션으로 남긴다(운영 Drizzle). 감사가 실패하면 통보도 남기지 않고
+   * `ComplianceAuditUnavailable`을 던진다. 구현이 없으면 응용이 감사 → 등록 차례로 쓴다(메모리·시험).
+   */
+  insertNoticeWithAudit?(n: ComplianceNoticeRecord, audit: ComplianceAuditInput): Promise<void>;
+  /**
+   * 차단·철회의 상태 변경·조치 기록·감사 적재를 한 트랜잭션으로 남긴다(운영 Drizzle).
+   * 감사가 실패하면 상태·조치도 남기지 않고 `ComplianceAuditUnavailable`을 던진다.
+   */
+  recordNoticeActionWithAudit?(noticeId: string, patch: ComplianceNoticePatch, action: ComplianceActionRecord, audit: ComplianceAuditInput): Promise<void>;
+}
+
+/** 감사 적재가 실패해 통보 쓰기를 되돌린 경우. 응용이 503으로 바꾼다 */
+export class ComplianceAuditUnavailable extends Error {
+  constructor(readonly why: string) {
+    super(`통보 감사 기록을 남기지 못했습니다: ${why}`);
+    this.name = 'ComplianceAuditUnavailable';
+  }
 }
 
 export interface DataRequestListQuery {
