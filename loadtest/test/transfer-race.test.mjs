@@ -25,4 +25,20 @@ describe('F-05-11 R-T5 transfer-race 정적 검사(IR-13)', () => {
     const posts = code.match(/http\.(post|request)\(/g) ?? [];
     assert.ok(posts.length >= 6, `실제 HTTP 호출이 ${posts.length}개뿐이다`);
   });
+
+  test('예상 200·201·409를 k6에 알려 정상 409를 실패율로 세지 않는다', () => {
+    const callbacks = code.match(/responseCallback: expected\(/g) ?? [];
+    assert.ok(callbacks.length >= 7, `expectedStatuses를 붙인 호출이 ${callbacks.length}개뿐이다(조회·여섯 갈래)`);
+    // 새 요청은 201, 겹친 경합·이미 끝난 요청은 409가 정상이다.
+    assert.match(code, /expected\(201, 409\)/);
+    for (const path of ['/acceptance', '/rejection', '/withdrawal', '/returns']) {
+      const at = code.indexOf(path);
+      assert.ok(at >= 0, `${path} 호출이 없다`);
+      const around = code.slice(at, at + 400);
+      assert.match(around, /expected\(200, 409\)/, `${path} 호출에 200·409 예상이 없다`);
+    }
+    assert.match(code, /expected\(200, 202, 409\)/, '회차 취소 호출에 200·202·409 예상이 없다');
+    // 요청이 409로 끝난 반복은 없는 요청 ID로 뒤 갈래를 부르지 않는다(실패율을 흐리지 않는다).
+    assert.match(code, /created\.status !== 201/);
+  });
 });

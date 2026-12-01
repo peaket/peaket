@@ -72,3 +72,17 @@ test('F-05-11 T12 ④ 실제 실행부: 고지 세 문장이 [받기]·[거절]�
   assert.ok(/reject/i.test(src), '거절 흐름 이름이 없다');
   assert.ok(flow.includes('idempotencyKey'), '멱등 키를 다루지 않는다');
 });
+
+test('F-05-11 T12 ⑤ 브라우저 fetch를 객체 메서드로 부르지 않는다(Illegal invocation)', async () => {
+  // Chromium은 Window에 묶인 fetch를 net.fetch(...)처럼 부르면 TypeError로 던진다. 2026-12-02 브라우저 확인에서
+  // 이 때문에 SCR-041이 '연결을 확인한 뒤 다시 시도해 주세요'로 떨어졌다. node의 fetch는 this를 보지 않아 단위 시험이 놓친다.
+  const calls = [];
+  const browserFetch = function (input, init = {}) {
+    if (this !== undefined) throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation");
+    calls.push({ url: String(input), method: init.method ?? 'GET' });
+    return Promise.resolve(json(200, offer({ status: 'OFFERED' })));
+  };
+  const r = await rejectOffer({ offerId: OFFER, idempotencyKey: KEY, origin: API, fetch: browserFetch });
+  assert.equal(r.kind, 'ok');
+  assert.deepEqual(calls, [{ url: `${API}/v1/transfers/${OFFER}/rejection`, method: 'POST' }]);
+});

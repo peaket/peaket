@@ -530,6 +530,20 @@ describe('F-05-11 T4 I-T43 ① 탈퇴 참여자', () => {
     expect(await pending!.call(h.store, h.clock.now())).toBeGreaterThanOrEqual(24 * HOUR / 1000);
   });
 
+  test('F-05-11 T4 I-T43 ① ⑪ 메모리 짝도 정리 계약을 지키고 PENDING 나이를 지우지 않는다', async () => {
+    const h = await harness();
+    const store = h.store as unknown as {
+      purgeWithdrawalRuns?: (beforeMs: number) => Promise<number>;
+      recordWithdrawalState?: (i: { accountId: string; state: 'DONE' | 'PENDING'; nowMs: number }) => Promise<void>;
+      pendingWithdrawalSeconds?: (nowMs: number) => Promise<number | undefined>;
+    };
+    expect(store.purgeWithdrawalRuns, '메모리 짝에 정리 계약이 없다').toBeDefined();
+    await store.recordWithdrawalState!({ accountId: B, state: 'PENDING', nowMs: NOW });
+    // 메모리 짝은 계정별 마지막 PENDING 시각만 들고 있다. 오래된 기록을 지우는 정리를 불러도 그 시각은 남는다
+    expect(await store.purgeWithdrawalRuns!(NOW + 365 * 24 * HOUR)).toBe(0);
+    expect(await store.pendingWithdrawalSeconds!(NOW)).toBe(0);
+  });
+
   test('F-05-11 T4 I-T43 ① ⑥ 참여자 호출의 deadline_at_ms를 저장소에 그대로 넘긴다', async () => {
     const mod = await import(/* @vite-ignore */ new URL('../src/modules/ticket/application/account-withdrawal.ts', import.meta.url).href).catch(() => undefined);
     const TransferWithdrawal = (mod as { TransferWithdrawal?: new (d: object) => { run(i: { accountId: string; deadlineAtMs?: number }): Promise<Record<string, unknown>> } }).TransferWithdrawal;

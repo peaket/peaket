@@ -121,7 +121,18 @@ export interface TransferStore {
   recordWithdrawalState?(i: { readonly accountId: string; readonly state: 'DONE' | 'PENDING'; readonly nowMs: number }): Promise<void>;
   /** 가장 오래된 탈퇴 PENDING의 나이(초). PENDING이 없으면 undefined */
   pendingWithdrawalSeconds?(nowMs: number): Promise<number | undefined>;
+  /**
+   * 보존 기간이 지난 탈퇴 참여자 호출 기록을 지운다(IR-03 정리). 계정마다 **마지막 한 행**은 남긴다:
+   * `pendingWithdrawalSeconds`가 계정별 마지막 행을 보므로, 지워 버리면 오래 멈춘 PENDING이 지표에서 사라진다.
+   * 지운 행 수를 준다. 메모리 짝은 계정별 마지막 시각만 들고 있어 늘 0이다
+   */
+  purgeWithdrawalRuns?(beforeMs: number): Promise<number>;
 }
+
+/** 탈퇴 참여자 호출 기록 보존 30일 [가정]. 계정마다 마지막 한 행은 지표를 위해 남긴다 */
+export const TRANSFER_WITHDRAWAL_RUN_RETENTION_MS = 30 * 24 * 60 * 60 * 1_000;
+/** 지난 탈퇴 참여자 호출 기록을 지우는 주기 1시간 [가정](5초 지표 틱마다 지우지 않는다) */
+export const TRANSFER_WITHDRAWAL_RUN_PURGE_EVERY_MS = 60 * 60 * 1_000;
 
 /** 알림 보내기 반복이 잡는 행(transfer_notice) */
 export interface StoredTransferNotice {

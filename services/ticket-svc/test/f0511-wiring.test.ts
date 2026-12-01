@@ -58,6 +58,10 @@ describe('F-05-11 Outbox 릴레이·Avro·지표 배선(IR-01·02·03·13)', () 
     expect(tick, '지표 틱이 없다').toBeGreaterThan(-1);
     expect(coreCondition, 'core URL 조건이 없다').toBeGreaterThan(-1);
     expect(tick, '지표 틱이 core URL 조건 안에 있다').toBeLessThan(coreCondition);
+    // 지난 탈퇴 호출 기록 정리(IR-03 남은 위험): 지표 틱에서 1시간마다, 30일 보존
+    expect(start).toContain('purgeWithdrawalRuns');
+    expect(start).toMatch(/TRANSFER_WITHDRAWAL_RUN_RETENTION_MS|30 \* 24/);
+    expect(start).toContain('TRANSFER_WITHDRAWAL_RUN_PURGE_EVERY_MS');
   });
 
   test('IR-13 R-T5 시나리오가 주석이 아니라 여러 표·여러 사건의 여섯 갈래를 실제 호출한다', () => {
@@ -74,5 +78,10 @@ describe('F-05-11 Outbox 릴레이·Avro·지표 배선(IR-01·02·03·13)', () 
     expect(code).toContain('setup');
     expect(code).toContain('TRANSFER_RACE_ITERATIONS');
     expect(code).not.toContain('returns:');
+    // k6 http_req_failed가 경합의 정상 409를 실패로 세지 않게 예상 상태를 붙였다(R-T5 측정 준비)
+    expect((code.match(/responseCallback: expected\(/g) ?? []).length).toBeGreaterThanOrEqual(7);
+    expect(code).toMatch(/expected\(201, 409\)/);
+    expect(code).toMatch(/expected\(200, 409\)/);
+    expect(code).toMatch(/expected\(200, 202, 409\)/);
   });
 });

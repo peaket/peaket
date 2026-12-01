@@ -24,6 +24,10 @@ export interface TicketRelayOptions {
   readonly leaseApi: LeaseApi;
   readonly env?: Record<string, string | undefined>;
   readonly clock?: Clock;
+  /** 끝낼 때 정비 일을 기다리는 한도(기본 10초 [가정]). 시험이 줄인다 */
+  readonly stopTimeoutMs?: number;
+  /** 로그를 받을 곳(시험은 조용한 스트림) */
+  readonly logDestination?: NodeJS.WritableStream;
 }
 
 /** 아웃박스 릴레이 프로세스를 시작한다(리더 하나가 행을 Kafka로 낸다). 종료는 반환된 stop()이 한다 */
@@ -36,6 +40,8 @@ export function startTicketRelay(o: TicketRelayOptions): Promise<OutboxRelayProc
     publisher: o.publisher,
     leaseApi: o.leaseApi,
     clock: o.clock ?? systemClock,
+    ...(o.stopTimeoutMs === undefined ? {} : { stopTimeoutMs: o.stopTimeoutMs }),
+    ...(o.logDestination === undefined ? {} : { logDestination: o.logDestination }),
   });
 }
 

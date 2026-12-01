@@ -717,6 +717,25 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
     return Math.max(0, (nowMs - new Date(oldest).getTime()) / 1000);
   }
 
+  /**
+   * 보존 기간(30일 [가정])이 지난 탈퇴 참여자 호출 기록을 지운다(IR-03 정리, IR-15).
+   * 계정마다 마지막 한 행은 남긴다: `pendingWithdrawalSeconds`가 그 행을 보므로, 지우면 오래 멈춘 PENDING이 지표에서 사라진다.
+   * 한 문장이라 정비가 겹쳐도 같은 행을 두 번 세지 않는다.
+   */
+  async purgeWithdrawalRuns(beforeMs: number): Promise<number> {
+    const rows = (await this.o.database.db.execute(sql`
+      with latest as (
+        select distinct on (account_id) id
+        from transfer_withdrawal_run
+        order by account_id, created_at desc, id desc
+      )
+      delete from transfer_withdrawal_run r
+      where r.created_at < ${new Date(beforeMs)}
+        and r.id not in (select id from latest)
+      returning r.id`)).rows as { id: string }[];
+    return rows.length;
+  }
+
   // ---- transfer_notice 보내기 표(TransferNoticeStore) ----
 
   async claimDue(nowMs: number, limit: number, leaseMs: number): Promise<readonly StoredTransferNotice[]> {

@@ -49,6 +49,9 @@ export const options = {
   },
 };
 
+// 예상 상태를 k6에 알려 http_req_failed가 경합의 정상 409를 실패로 세지 않게 한다(R-T5 측정 창, IR-13 남은 위험).
+// 200·201·409는 이 시나리오에서 정상인 답이다: 수락·거절·철회·돌려주기는 200, 새 요청은 201, 겹친 경합·이미 끝난 요청은 409.
+const expected = (...statuses) => http.expectedStatuses(...statuses);
 const headers = (accountId) => ({ 'content-type': 'application/json', 'x-user-id': accountId, 'x-session-id': `${RUN_TAG}-session`, 'x-user-aud': 'fan' });
 const internalHeaders = () => ({ 'content-type': 'application/json', ...(INTERNAL_TOKEN ? { 'x-peaket-internal-token': INTERNAL_TOKEN } : {}) });
 const uuid = () => {
@@ -64,7 +67,7 @@ const uuid = () => {
 export function setup() {
   if (TICKET_POOL.length === 0) throw new Error('TICKET_IDS(준비된 표 ID 목록)가 필요하다');
   if (EVENT_POOL.length === 0) throw new Error('EVENT_IDS(회차 ID 목록)가 필요하다');
-  const lookup = http.post(`${TICKET_BASE}/v1/transfer-recipient-lookups`, JSON.stringify({ memberCode: MEMBER_CODE_B }), { headers: headers(USER_A) });
+  const lookup = http.post(`${TICKET_BASE}/v1/transfer-recipient-lookups`, JSON.stringify({ memberCode: MEMBER_CODE_B }), { headers: headers(USER_A), responseCallback: expected(200) });
   if (lookup.status !== 200) throw new Error(`받는 사람 조회 실패: ${lookup.status}`);
   return { recipientRef: jsonOf(lookup).recipientRef };
 }
@@ -77,20 +80,38 @@ export default function transferRace(data) {
   const offerId = uuid();
   const created = http.post(`${TICKET_BASE}/v1/tickets/${ticketId}/transfers`, JSON.stringify({ recipientRef: data.recipientRef }), {
     headers: { ...headers(USER_A), 'idempotency-key': offerId, 'x-reauth-token': REAUTH_A },
+    responseCallback: expected(201, 409),
   });
   const ok = created.status === 201 || created.status === 409;
   if (!ok) wrong.add(1);
   if (created.status === 409) conflicts.add(1);
 
+  // 요청이 만들어지지 않은 갈래(409)는 뒤 동작을 부르지 않는다. 없는 요청 ID로 404를 만들어 실패율을 흐리지 않는다.
+  if (created.status !== 201) {
+    duration.add(Date.now() - started);
+    success.add(ok);
+    check(created, { 'request 201 or expected 409': (r) => r.status === 201 || r.status === 409 });
+    return;
+  }
+
   const mode = i % 6;
   if (mode === 1 || mode === 4 || mode === 5) {
-    const r = http.post(`${TICKET_BASE}/v1/transfers/${offerId}/acceptance`, '{}', { headers: { ...headers(USER_B), 'idempotency-key': uuid() } });
+    const r = http.post(`${TICKET_BASE}/v1/transfers/${offerId}/acceptance`, '{}', {
+      headers: { ...headers(USER_B), 'idempotency-key': uuid() },
+      responseCallback: expected(200, 409),
+    });
     if (r.status === 200) accepted.add(1);
   } else if (mode === 2) {
-    const r = http.post(`${TICKET_BASE}/v1/transfers/${offerId}/rejection`, '{}', { headers: { ...headers(USER_B), 'idempotency-key': uuid() } });
+    const r = http.post(`${TICKET_BASE}/v1/transfers/${offerId}/rejection`, '{}', {
+      headers: { ...headers(USER_B), 'idempotency-key': uuid() },
+      responseCallback: expected(200, 409),
+    });
     if (r.status === 200) rejected.add(1);
   } else if (mode === 3) {
-    const r = http.post(`${TICKET_BASE}/v1/transfers/${offerId}/withdrawal`, '{}', { headers: { ...headers(USER_A), 'idempotency-key': uuid() } });
+    const r = http.post(`${TICKET_BASE}/v1/transfers/${offerId}/withdrawal`, '{}', {
+      headers: { ...headers(USER_A), 'idempotency-key': uuid() },
+      responseCallback: expected(200, 409),
+    });
     if (r.status === 200) withdrawn.add(1);
   }
 
@@ -98,6 +119,7 @@ export default function transferRace(data) {
   if (mode === 4) {
     const r = http.post(`${TICKET_BASE}/v1/tickets/${ticketId}/returns`, '{}', {
       headers: { ...headers(USER_B), 'idempotency-key': uuid(), 'x-reauth-token': REAUTH_B },
+      responseCallback: expected(200, 409),
     });
     if (r.status === 200) returned.add(1);
   }
@@ -107,7 +129,7 @@ export default function transferRace(data) {
     const r = http.post(
       `${PURCHASE_BASE}/internal/v1/event-refunds`,
       JSON.stringify({ eventId, requestId: uuid(), fault: 'ORGANIZER', ruledBy: 'load-commander', confirmedBy: 'load-operator', kind: 'CANCEL' }),
-      { headers: internalHeaders() },
+      { headers: internalHeaders(), responseCallback: expected(200, 202, 409) },
     );
     if (r.status === 200 || r.status === 202) cancelled.add(1);
   }

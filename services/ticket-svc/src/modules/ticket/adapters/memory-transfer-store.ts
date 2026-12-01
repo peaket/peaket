@@ -397,6 +397,12 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
     return Math.max(0, (nowMs - Math.min(...this.withdrawalPending.values())) / 1000);
   }
 
+  /** 메모리 짝은 계정별 마지막 PENDING 시각 하나만 들고 있어 지울 옛 행이 없다(계약만 맞춘다) */
+  async purgeWithdrawalRuns(beforeMs: number): Promise<number> {
+    void beforeMs;
+    return 0;
+  }
+
   async expireFraudLocks(nowMs: number): Promise<number> {
     let n = 0;
     for (const [key, row] of this.locks) {

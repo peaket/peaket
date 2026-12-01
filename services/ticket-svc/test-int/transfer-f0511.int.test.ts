@@ -364,4 +364,36 @@ describe('F-05-11 T4 I-T43 ① 탈퇴 참여자 한 트랜잭션·deadline(Postg
     clock.advance(24 * HOUR);
     expect(await p.store.pendingWithdrawalSeconds!(clock.now())).toBeGreaterThanOrEqual(24 * HOUR / 1000);
   });
+
+  test('F-05-11 T4 I-T43 ① ⑩ 30일이 지난 호출 기록을 지우고 계정마다 마지막 행은 남긴다', async () => {
+    // 보존 기간 30일 [가정]. 계정별 마지막 행을 지우면 오래 멈춘 PENDING이 나이 지표에서 사라지므로 남긴다.
+    const now = clock.now();
+    const cutoff = now - 30 * 24 * HOUR;
+    const a = randomUUID();
+    const b = randomUUID();
+    const c = randomUUID();
+    const d = randomUUID();
+    const insertRun = async (accountId: string, state: 'DONE' | 'PENDING', createdAtMs: number): Promise<string> => {
+      const id = randomUUID();
+      await q('insert into transfer_withdrawal_run (id, account_id, state, created_at) values ($1, $2, $3, $4)', [id, accountId, state, new Date(createdAtMs)]);
+      return id;
+    };
+    const oldA = await insertRun(a, 'DONE', cutoff - 1);
+    const latestA = await insertRun(a, 'PENDING', now - HOUR);
+    const onlyB = await insertRun(b, 'PENDING', cutoff - 1);
+    const oldC1 = await insertRun(c, 'DONE', cutoff - 2);
+    const oldC2 = await insertRun(c, 'DONE', cutoff - 1);
+    const boundary = await insertRun(d, 'DONE', cutoff);
+    const ids = async (accountId: string) =>
+      (await q<{ id: string }>('select id::text from transfer_withdrawal_run where account_id = $1 order by created_at', [accountId])).map((r) => r.id);
+    expect(await transferStore.purgeWithdrawalRuns!(cutoff)).toBe(2);
+    expect(await ids(a)).toEqual([latestA]);
+    expect(await ids(b)).toEqual([onlyB]);
+    expect(await ids(c)).toEqual([oldC2]);
+    expect(await ids(d)).toEqual([boundary]);
+    expect(await ids(a)).not.toContain(oldA);
+    expect(await ids(c)).not.toContain(oldC1);
+    // 같은 정리를 다시 돌려도 지울 행이 없다(멱등)
+    expect(await transferStore.purgeWithdrawalRuns!(cutoff)).toBe(0);
+  });
 });

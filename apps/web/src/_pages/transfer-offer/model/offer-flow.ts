@@ -48,7 +48,10 @@ async function reader<T>(r: Response): Promise<OfferResult<T>> {
 
 async function send<T>(net: Net, method: 'GET' | 'POST', path: string, headers: Record<string, string> = {}): Promise<OfferResult<T>> {
   try {
-    const r = await net.fetch(`${net.origin}${path}`, { method, credentials: 'include', cache: 'no-store', redirect: 'error', headers: { accept: 'application/json', ...headers } });
+    // 브라우저의 fetch는 Window에 묶인 메서드다. net.fetch(...)처럼 객체 메서드로 부르면
+    // "Illegal invocation"으로 던져(Chromium) 화면이 연결 실패로 떨어진다. 함수만 꺼내 부른다(2026-12-02 브라우저 확인).
+    const doFetch = net.fetch;
+    const r = await doFetch(`${net.origin}${path}`, { method, credentials: 'include', cache: 'no-store', redirect: 'error', headers: { accept: 'application/json', ...headers } });
     return await reader<T>(r);
   } catch {
     return { kind: 'network' };

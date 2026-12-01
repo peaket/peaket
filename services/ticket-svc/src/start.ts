@@ -18,6 +18,7 @@ import { GrpcMemberCodeDirectory } from './modules/ticket/adapters/identity-memb
 import { JwksFanReauthGate } from './modules/ticket/adapters/jwks-fan-reauth-gate.js';
 import { Transfers, type TransferReauthGate } from './modules/ticket/application/transfers.js';
 import { TransferWithdrawal } from './modules/ticket/application/account-withdrawal.js';
+import { TRANSFER_WITHDRAWAL_RUN_PURGE_EVERY_MS, TRANSFER_WITHDRAWAL_RUN_RETENTION_MS } from './modules/ticket/domain/transfer-ports.js';
 import { TRANSFER_NOTICE_EVERY_MS, TransferNoticeSender } from './modules/ticket/application/transfer-notices.js';
 import { HttpTransferNoticeSink } from './modules/ticket/adapters/http-transfer-notice-sink.js';
 import { createAvroEncoder, readSchemaIdsFile } from '@peaket/platform/avro';
@@ -130,6 +131,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   let noticeTimer: ReturnType<typeof setInterval> | undefined;
   let transferNoticeTimer: ReturnType<typeof setInterval> | undefined;
   let transferMetricsTimer: ReturnType<typeof setInterval> | undefined;
+  let lastWithdrawalRunPurgeMs = 0;
   let transferNoticeMetric: ((o: { readonly type: string; readonly result: 'sent' | 'retry' }) => void) | undefined;
   let entryCloseTimer: ReturnType<typeof setInterval> | undefined;
   let controlSync: { close(): Promise<void> } | undefined;
@@ -355,6 +357,18 @@ export async function start(o: StartOptions): Promise<StartedService> {
           if (v >= 86_400) service!.logger.error({ pendingSeconds: v }, '탈퇴 참여자 PENDING이 24시간을 넘었다(SEV2)');
         })
         .catch(() => undefined);
+      // 탈퇴 호출 기록 정리(IR-03 남은 위험): 5초 틱마다 지우지 않고 1시간 [가정]마다 30일 [가정]이 지난 행을 지운다.
+      // 계정마다 마지막 행은 남기므로 오래 멈춘 PENDING의 나이 지표는 사라지지 않는다(저장소가 지킨다)
+      const nowMs = systemClock.now();
+      if (nowMs - lastWithdrawalRunPurgeMs >= TRANSFER_WITHDRAWAL_RUN_PURGE_EVERY_MS) {
+        lastWithdrawalRunPurgeMs = nowMs;
+        void transferStore
+          .purgeWithdrawalRuns?.(nowMs - TRANSFER_WITHDRAWAL_RUN_RETENTION_MS)
+          .then((purged) => {
+            if (purged > 0) service!.logger.info({ purged }, '보존 기간이 지난 탈퇴 참여자 호출 기록을 지웠다');
+          })
+          .catch((err: unknown) => service!.logger.warn({ err }, '탈퇴 참여자 호출 기록 정리가 실패했다(다음 정리 주기에 다시 한다)'));
+      }
     };
     transferMetricsTimer = setInterval(updateTransferMetrics, TRANSFER_NOTICE_EVERY_MS);
     transferMetricsTimer.unref?.();
