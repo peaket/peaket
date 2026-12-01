@@ -28,7 +28,7 @@
 //   관측(Prometheus·Grafana) 매니페스트는 한 플랫폼(amd64) 매니페스트 다이제스트까지 고정하고, 같은 태그 이미지를 미리 실어 IfNotPresent로 찾게 한다
 //   (여러 플랫폼 목록 다이제스트는 한 플랫폼만 실은 노드와 맞지 않아 Pulling에 머문다). 계정·인증 토큰이 필요한 것은 없다
 import { execFileSync, spawn } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { connect as tlsConnect } from 'node:tls';
@@ -311,12 +311,15 @@ function nodeHasTag(node, tag) {
  */
 function importImageToNode(node, archive, tag, platform) {
   const before = new Set(nodeImages(node));
-  run('docker', ['cp', archive, `${node}:/var/tmp/peaket-image.tar`], { quiet: true });
+  // 경로를 실행마다 고유하게 둔다. 고정 이름을 쓰면 같은 클러스터에 두 실행이 겹칠 때
+  // 한쪽의 docker cp·rm이 다른 쪽의 import 도중 파일을 덮어쓰거나 지워 ENOENT로 죽는다.
+  const remote = `/var/tmp/peaket-image-${process.pid}-${randomUUID()}.tar`;
+  run('docker', ['cp', archive, `${node}:${remote}`], { quiet: true });
   try {
-    run('docker', ['exec', node, 'ctr', '-n', 'k8s.io', 'images', 'import', '--platform', platform, '/var/tmp/peaket-image.tar']);
+    run('docker', ['exec', node, 'ctr', '-n', 'k8s.io', 'images', 'import', '--platform', platform, remote]);
   } finally {
     try {
-      run('docker', ['exec', node, 'rm', '-f', '/var/tmp/peaket-image.tar'], { quiet: true });
+      run('docker', ['exec', node, 'rm', '-f', remote], { quiet: true });
     } catch {
       // 임시 파일을 지우지 못해도 시작을 막지 않는다
     }
