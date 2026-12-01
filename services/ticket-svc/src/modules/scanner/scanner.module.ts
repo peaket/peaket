@@ -3,6 +3,7 @@ import { type DynamicModule, Module, type Provider } from '@nestjs/common';
 import { CLOCK, type Clock, type ScannerSessionCheck, scannerPwaOriginFromEnv } from '@peaket/platform';
 import { ScannerDevices } from './application/scanner-devices.js';
 import { ScannerGate } from './application/scanner-gate.js';
+import { PartnerGate } from './application/partner-gate.js';
 import { ScannerPlacements, ScannerShift } from './application/scanner-shift.js';
 import {
   DPOP_REPLAY_STORE,
@@ -30,6 +31,7 @@ import {
   type ScannerShiftStore,
 } from './domain/ports.js';
 import { PartnerScannerPlacementController } from './inbound/partner-scanner-placement.controller.js';
+import { PartnerGateController } from './inbound/partner-gate.controller.js';
 import { ScannerEnrollmentController } from './inbound/scanner-enrollment.controller.js';
 import { ScannerGateController } from './inbound/scanner-gate.controller.js';
 import { ScannerPlacementController } from './inbound/scanner-placement.controller.js';
@@ -150,6 +152,12 @@ export class ScannerModule {
           new ScannerPlacements({ devices, shifts, clock, ...(policy ? { policy } : {}) }),
         inject: [SCANNER_DEVICE_STORE, SCANNER_SHIFT_STORE, CLOCK, ...(o.policy ? [SCANNER_EVENT_POLICY] : [])],
       },
+      {
+        provide: PartnerGate,
+        useFactory: (gate: ScannerGateStore, shifts: ScannerShiftStore, devices: ScannerDeviceStore, clock: Clock, policy?: ScannerEventPolicyProvider) =>
+          new PartnerGate({ gate, shifts, devices, clock, ...(policy ? { policy } : {}) }),
+        inject: [SCANNER_GATE_STORE, SCANNER_SHIFT_STORE, SCANNER_DEVICE_STORE, CLOCK, ...(o.policy ? [SCANNER_EVENT_POLICY] : [])],
+      },
     ];
     return {
       module: ScannerModule,
@@ -160,6 +168,7 @@ export class ScannerModule {
         ScannerShiftController,
         ScannerPlacementController,
         PartnerScannerPlacementController,
+        PartnerGateController,
         ...(o.booth ? [ScannerBoothController] : []),
       ],
       providers,

@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DeviceKeyStore } from '../../ticket/index.js';
 import type { ScannerGateStore } from '../domain/ports.js';
+import type { PartnerGateSummary } from '../domain/partner-gate.js';
 import type {
   GateFlagAwareness,
   GateFlagKind,
@@ -92,6 +93,8 @@ export class MemoryScannerGateStore implements ScannerGateStore {
    * 마감 행이 없으면 '마감 뒤 도착' 표시를 만들지 않는다(운영과 같은 규칙, IR-12).
    */
   readonly entryCloses = new Map<string, number>();
+  /** 시험·로컬용 부스 재발급 건수 대역(booth_authorization USED). 운영은 DrizzleScannerGateStore가 표에서 센다 */
+  readonly boothCounts = new Map<string, number>();
   readonly #policyChains = new Map<string, Promise<unknown>>();
 
   constructor(private readonly deviceKeys?: DeviceKeyStore) {}
@@ -103,6 +106,11 @@ export class MemoryScannerGateStore implements ScannerGateStore {
   /** 시험·로컬: 마감 행이 있다고 심는다(entry_close.closed_at 대역) */
   seedEntryClose(eventId: string, closedAtMs: number): void {
     this.entryCloses.set(eventId, closedAtMs);
+  }
+
+  /** 시험·로컬: 부스 재발급 사용 건수를 심는다(booth_authorization USED 대역) */
+  seedBoothAuthorizations(eventId: string, count: number): void {
+    this.boothCounts.set(eventId, count);
   }
 
   #appendChange(eventId: string, kind: string, payload: Record<string, unknown>): number {
@@ -377,6 +385,29 @@ export class MemoryScannerGateStore implements ScannerGateStore {
 
   async countDuplicateFlags(i: { eventId: string; sinceMs: number }): Promise<number> {
     return [...this.flags.values()].filter((f) => f.eventId === i.eventId && f.kind === 'DUPLICATE' && Date.parse(f.createdAt) >= i.sinceMs).length;
+  }
+
+  async gateSummary(eventId: string): Promise<PartnerGateSummary> {
+    const entriesByZone: Record<string, number> = {};
+    const rejectsByReason: Record<string, number> = {};
+    let overrideCount = 0;
+    for (const s of this.scans.values()) {
+      if (s.eventId !== eventId) continue;
+      if (s.method === 'OVERRIDE') overrideCount++;
+      const zone = s.gateZone ?? '';
+      if (s.result === 'PASS' && s.method !== 'VERIFY' && zone !== '') entriesByZone[zone] = (entriesByZone[zone] ?? 0) + 1;
+      if (s.result === 'REJECT' && s.reason !== undefined) rejectsByReason[s.reason] = (rejectsByReason[s.reason] ?? 0) + 1;
+    }
+    const openFlags = [...this.flags.values()].filter((f) => f.eventId === eventId && f.status === 'OPEN').length;
+    const closedAtMs = this.entryCloses.get(eventId);
+    return {
+      entriesByZone,
+      rejectsByReason,
+      openFlags,
+      boothCount: this.boothCounts.get(eventId) ?? 0,
+      overrideCount,
+      ...(closedAtMs !== undefined ? { entryClosedAtMs: closedAtMs } : {}),
+    };
   }
 
   async resolveFlag(i: { eventId: string; flagId: string; status: GateFlagStatus; note?: string; resolvedBy: string; nowMs: number }): Promise<GateFlagView | undefined> {

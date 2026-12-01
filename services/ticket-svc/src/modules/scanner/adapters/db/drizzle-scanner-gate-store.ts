@@ -5,6 +5,7 @@ import type { Database, DbTransaction } from '@peaket/platform';
 import { and, asc, eq, gte, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import type { ScannerGateStore } from '../../domain/ports.js';
+import type { PartnerGateSummary } from '../../domain/partner-gate.js';
 import type {
   GateFlagAwareness,
   GateFlagKind,
@@ -532,6 +533,27 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
       .from(gateFlag)
       .where(and(eq(gateFlag.eventId, i.eventId), eq(gateFlag.kind, 'DUPLICATE'), gte(gateFlag.createdAt, new Date(i.sinceMs))));
     return row?.n ?? 0;
+  }
+
+  /**
+   * 파트너 현장 운영 현황(SCR-037)의 회차 요약. SCR-052 기기 현황(GET /v1/scanner/events/{eventId}/devices)과 같은 뜻으로 센다.
+   * `booth_authorization`은 ticket 모듈 소유라 이름으로만 읽는다(티켓 표를 읽는 listFlags와 같은 규칙).
+   */
+  async gateSummary(eventId: string): Promise<PartnerGateSummary> {
+    const entries = (await this.database.db.execute(sql`select gate_zone, count(*)::int n from scan_event where event_id = ${eventId} and result = 'PASS' and method <> 'VERIFY' group by gate_zone`)).rows as { gate_zone: string; n: number }[];
+    const rejects = (await this.database.db.execute(sql`select reason, count(*)::int n from scan_event where event_id = ${eventId} and result = 'REJECT' and reason is not null group by reason`)).rows as { reason: string; n: number }[];
+    const open = (await this.database.db.execute(sql`select count(*)::int n from gate_flag where event_id = ${eventId} and status = 'OPEN'`)).rows as { n: number }[];
+    const booths = (await this.database.db.execute(sql`select count(*)::int n from booth_authorization where event_id = ${eventId} and status = 'USED'`)).rows as { n: number }[];
+    const overrides = (await this.database.db.execute(sql`select count(*)::int n from scan_event where event_id = ${eventId} and method = 'OVERRIDE'`)).rows as { n: number }[];
+    const close = (await this.database.db.execute(sql`select closed_at from entry_close where event_id = ${eventId} limit 1`)).rows as { closed_at: Date | string }[];
+    return {
+      entriesByZone: Object.fromEntries(entries.filter((e) => e.gate_zone !== '').map((e) => [e.gate_zone, e.n])),
+      rejectsByReason: Object.fromEntries(rejects.map((r) => [r.reason, r.n])),
+      openFlags: open[0]?.n ?? 0,
+      boothCount: booths[0]?.n ?? 0,
+      overrideCount: overrides[0]?.n ?? 0,
+      ...(close[0] ? { entryClosedAtMs: new Date(close[0].closed_at).getTime() } : {}),
+    };
   }
 
   async resolveFlag(i: { eventId: string; flagId: string; status: GateFlagStatus; note?: string; resolvedBy: string; nowMs: number }): Promise<GateFlagView | undefined> {

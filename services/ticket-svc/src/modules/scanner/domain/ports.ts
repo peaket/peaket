@@ -10,6 +10,7 @@ import type {
   ScannerVersionVector,
 } from './scanner-gate.js';
 import type { EntryCloseReason } from './entry-close.js';
+import type { PartnerGateSummary } from './partner-gate.js';
 import type { ScannerDeviceRecord } from './scanner-device.js';
 import type { ScannerPlacementMode, ScannerPlacementRecord, ScannerReadinessRecord } from './scanner-shift.js';
 
@@ -121,6 +122,11 @@ export interface ScannerGateStore {
   listFlags(i: { eventId: string; gateZone?: string; cursor?: string; limit: number }): Promise<GateFlagPage>;
   /** 이상 표시의 회차. 없으면 undefined. 다른 회차면 403으로 닫는 데 쓴다 */
   flagEventId(flagId: string): Promise<string | undefined>;
+  /**
+   * 파트너 현장 운영 현황(SCR-037)의 회차 요약. 구역별 입장·거부 사유·미처리 이상 표시·부스 재발급·예외 통과·입장 기록 마감.
+   * 개인정보는 싣지 않는다. 회차가 커서 집계가 비싸므로 부르는 쪽이 짧게 캐시한다.
+   */
+  gateSummary(eventId: string): Promise<PartnerGateSummary>;
   /** sinceMs 뒤에 만든 DUPLICATE 이상 표시 수(회차별 중복 입장 급증, GAT-360) */
   countDuplicateFlags(i: { eventId: string; sinceMs: number }): Promise<number>;
   resolveFlag(i: { eventId: string; flagId: string; status: GateFlagStatus; note?: string; resolvedBy: string; nowMs: number }): Promise<GateFlagView | undefined>;
