@@ -4,6 +4,7 @@
 import { type DynamicModule, Module, type Provider } from '@nestjs/common';
 import { type Clock, type Database, CLOCK, DATABASE, INTERNAL_TOKEN } from '@peaket/platform';
 import { Products } from './application/products.js';
+import { ShopProducts } from './application/shop-products.js';
 import { MerchSettlements } from './application/merch-settlements.js';
 import { CreateMerchOrder } from './application/create-merch-order.js';
 import { MerchCancel } from './application/merch-cancel.js';
@@ -15,7 +16,7 @@ import { MerchRefundRetry } from './application/merch-refund-retry.js';
 import { MerchReturn } from './application/merch-return.js';
 import { TicketAddons } from './application/ticket-addons.js';
 import { type ShopLogger, ShopSignals, silentShopLogger } from './application/shop-signals.js';
-import { COMMISSION_RATE_SOURCE, PRODUCT_EVENT_DIRECTORY, PRODUCT_STORE, type CommissionRateSource, type ProductEventDirectory, type ProductStore } from './domain/ports.js';
+import { COMMISSION_RATE_SOURCE, PRODUCT_EVENT_DIRECTORY, PRODUCT_STORE, PUBLIC_PRODUCT_STORE, type CommissionRateSource, type ProductEventDirectory, type ProductStore, type PublicProductStore } from './domain/ports.js';
 import {
   HELD_TICKETS,
   MERCH_CONSENT_VERSION,
@@ -43,10 +44,12 @@ import {
   type MerchPartnerStore,
 } from './domain/merch-partner-ports.js';
 import { DrizzleProductEventDirectory, DrizzleProductStore } from './adapters/db/drizzle-product-store.js';
+import { DrizzlePublicProductStore } from './adapters/db/drizzle-public-product-store.js';
 import { DrizzleMerchOrderStore } from './adapters/db/drizzle-merch-store.js';
 import { DrizzleMerchPartnerStore } from './adapters/db/drizzle-merch-partner.js';
 import { DrizzleProductTypeDirectory, DrizzleShopOrderStore } from './adapters/db/drizzle-merch-orders.js';
 import { FixedCommissionRate, MemoryProductEventDirectory, MemoryProductStore } from './adapters/memory-product-store.js';
+import { MemoryPublicProductStore } from './adapters/memory-public-product-store.js';
 import { MemoryMerchOrderStore } from './adapters/memory-merch-store.js';
 import { MemoryMerchPartnerStore } from './adapters/memory-merch-partner.js';
 import { MemoryProductTypeDirectory, MemoryShopOrderStore } from './adapters/memory-merch-orders.js';
@@ -55,6 +58,7 @@ import { MemoryMerchPayments } from './adapters/grpc-payment.js';
 import { MemoryHeldTickets } from './adapters/grpc-held-tickets.js';
 import { MEMORY_MERCH_VOUCHER_KEY, merchVoucherToken } from './domain/merch-partner.js';
 import { PartnerProductController } from './inbound/partner-product.controller.js';
+import { ShopProductController } from './inbound/shop-product.controller.js';
 import { PartnerMerchController } from './inbound/partner-merch.controller.js';
 import { InternalMerchSettlementController } from './inbound/internal-merch-settlement.controller.js';
 import { ShopOrderController } from './inbound/shop-order.controller.js';
@@ -69,6 +73,8 @@ type Sleep = (ms: number, signal?: AbortSignal) => Promise<void>;
 
 export interface MemoryShopWiring {
   store?: ProductStore;
+  /** 팬 공개 목록·상세 저장소(기본: store가 MemoryProductStore면 그것을 읽는 MemoryPublicProductStore) */
+  publicStore?: PublicProductStore;
   directory?: ProductEventDirectory;
   commission?: CommissionRateSource;
   merch?: MerchOrderStore;
@@ -127,6 +133,11 @@ export class ShopModule {
         useFactory: (store: ProductStore, directory: ProductEventDirectory, commission: CommissionRateSource, clock: Clock, types: ProductTypeDirectory, stock: MerchStock, logger: ShopLogger) =>
           new Products({ store, directory, commission, clock, types, stock, logger }),
         inject: [PRODUCT_STORE, PRODUCT_EVENT_DIRECTORY, COMMISSION_RATE_SOURCE, CLOCK, PRODUCT_TYPE_DIRECTORY, MERCH_STOCK, SHOP_LOGGER],
+      },
+      {
+        provide: ShopProducts,
+        useFactory: (store: PublicProductStore, pickup: ShopOrderStore, clock: Clock) => new ShopProducts({ store, pickup, clock }),
+        inject: [PUBLIC_PRODUCT_STORE, SHOP_ORDER_STORE, CLOCK],
       },
       { provide: COMMISSION_RATE_SOURCE, useValue: (o.storage === 'memory' ? o.wiring?.commission : o.commission) ?? new FixedCommissionRate() },
       { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN },
@@ -199,7 +210,7 @@ export class ShopModule {
         inject: [SHOP_ORDER_STORE, HELD_TICKETS, CreateMerchOrder],
       },
     ];
-    const controllers = [PartnerProductController, PartnerMerchController, InternalMerchSettlementController, ShopOrderController, TicketAddonController];
+    const controllers = [PartnerProductController, ShopProductController, PartnerMerchController, InternalMerchSettlementController, ShopOrderController, TicketAddonController];
     if (o.storage === 'database') {
       return {
         module: ShopModule,
@@ -208,6 +219,7 @@ export class ShopModule {
           ...providers,
           { provide: SHOP_PARTNER_DATABASE, useValue: o.partnerDatabase },
           { provide: PRODUCT_STORE, useFactory: (db: Database) => new DrizzleProductStore(db), inject: [SHOP_PARTNER_DATABASE] },
+          { provide: PUBLIC_PRODUCT_STORE, useFactory: (db: Database) => new DrizzlePublicProductStore(db), inject: [DATABASE] },
           { provide: PRODUCT_EVENT_DIRECTORY, useFactory: (db: Database) => new DrizzleProductEventDirectory(db), inject: [DATABASE] },
           { provide: MERCH_ORDER_STORE, useFactory: (app: Database) => new DrizzleMerchOrderStore(app), inject: [DATABASE] },
           { provide: SHOP_ORDER_STORE, useFactory: (app: Database, clock: Clock) => new DrizzleShopOrderStore(app, clock), inject: [DATABASE, CLOCK] },
@@ -229,12 +241,15 @@ export class ShopModule {
     const orders = w.orders ?? new MemoryShopOrderStore(store instanceof MemoryProductStore ? store : new MemoryProductStore());
     const partnerStore = w.merchPartner ?? (orders instanceof MemoryShopOrderStore ? new MemoryMerchPartnerStore(orders) : undefined);
     if (partnerStore === undefined) throw new Error('메모리 조립의 파트너 저장소는 orders가 MemoryShopOrderStore일 때만 자동으로 만든다(merchPartner를 넘겨라)');
+    const publicStore = w.publicStore ?? (store instanceof MemoryProductStore ? new MemoryPublicProductStore(store) : undefined);
+    if (publicStore === undefined) throw new Error('메모리 조립의 공개 상품 저장소는 store가 MemoryProductStore일 때만 자동으로 만든다(publicStore를 넘겨라)');
     return {
       module: ShopModule,
       controllers,
       providers: [
         ...providers,
         { provide: PRODUCT_STORE, useValue: store },
+        { provide: PUBLIC_PRODUCT_STORE, useValue: publicStore },
         { provide: PRODUCT_EVENT_DIRECTORY, useValue: w.directory ?? new MemoryProductEventDirectory() },
         { provide: MERCH_ORDER_STORE, useValue: w.merch ?? new MemoryMerchOrderStore() },
         { provide: SHOP_ORDER_STORE, useValue: orders },

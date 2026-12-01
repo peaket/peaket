@@ -3,6 +3,7 @@
 import { and, desc, eq, lt, or, sql } from 'drizzle-orm';
 import type { Database } from '@peaket/platform';
 import type { ProductListPage, ProductStore, StockChange } from '../../domain/ports.js';
+import { decodeProductCursor, encodeProductCursor } from '../../domain/product-cursor.js';
 import type { Fulfillment, ProductFilter, ProductRecord } from '../../domain/product.js';
 import { product, productStock } from './schema.js';
 
@@ -10,17 +11,6 @@ interface Row {
   product: typeof product.$inferSelect;
   stock: { stock: number } | null;
 }
-
-const encodeCursor = (p: ProductRecord): string => Buffer.from(`${p.updatedAt.getTime()}:${p.productId}`).toString('base64url');
-const decodeCursor = (cursor: string): { at: number; id: string } | undefined => {
-  try {
-    const [at, id] = Buffer.from(cursor, 'base64url').toString('utf8').split(':');
-    const n = Number(at);
-    return Number.isSafeInteger(n) && id ? { at: n, id } : undefined;
-  } catch {
-    return undefined;
-  }
-};
 
 const toRecord = (row: Row): ProductRecord => ({
   productId: row.product.id,
@@ -54,7 +44,7 @@ export class DrizzleProductStore implements ProductStore {
   async list(promoterId: string, filter: ProductFilter): Promise<ProductListPage> {
     return this.db.transaction(
       async (tx) => {
-        const cursor = filter.cursor ? decodeCursor(filter.cursor) : undefined;
+        const cursor = filter.cursor ? decodeProductCursor(filter.cursor) : undefined;
         const conditions = [eq(product.promoterId, promoterId)];
         if (filter.ticketLinked !== undefined) conditions.push(eq(product.ticketLinked, filter.ticketLinked));
         if (filter.q) conditions.push(sql`${product.name} ilike ${`%${filter.q}%`}`);
@@ -67,7 +57,7 @@ export class DrizzleProductStore implements ProductStore {
           .orderBy(desc(product.updatedAt), desc(product.id))
           .limit(filter.limit + 1);
         const items = rows.slice(0, filter.limit).map((r) => toRecord(r as Row));
-        return { items, nextCursor: rows.length > filter.limit ? encodeCursor(items[items.length - 1]!) : null };
+        return { items, nextCursor: rows.length > filter.limit ? encodeProductCursor(items[items.length - 1]!) : null };
       },
       { tenantId: promoterId, accessMode: 'read only' },
     );

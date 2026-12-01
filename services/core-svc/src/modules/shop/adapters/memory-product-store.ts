@@ -1,23 +1,13 @@
 // shop 메모리 저장소(단위 시험·개발). Drizzle과 같은 포트를 쓴다.
 import type { ProductListPage, ProductStore, StockChange } from '../domain/ports.js';
+import { decodeProductCursor, encodeProductCursor } from '../domain/product-cursor.js';
 import type { ProductFilter, ProductRecord } from '../domain/product.js';
-
-const encodeCursor = (p: ProductRecord): string => Buffer.from(`${p.updatedAt.getTime()}:${p.productId}`).toString('base64url');
-const decodeCursor = (cursor: string): { at: number; id: string } | undefined => {
-  try {
-    const [at, id] = Buffer.from(cursor, 'base64url').toString('utf8').split(':');
-    const n = Number(at);
-    return Number.isSafeInteger(n) && id ? { at: n, id } : undefined;
-  } catch {
-    return undefined;
-  }
-};
 
 export class MemoryProductStore implements ProductStore {
   readonly rows = new Map<string, ProductRecord>();
 
   async list(promoterId: string, filter: ProductFilter): Promise<ProductListPage> {
-    const cursor = filter.cursor ? decodeCursor(filter.cursor) : undefined;
+    const cursor = filter.cursor ? decodeProductCursor(filter.cursor) : undefined;
     let rows = [...this.rows.values()]
       .filter((p) => p.promoterId === promoterId)
       .filter((p) => filter.ticketLinked === undefined || p.ticketLinked === filter.ticketLinked)
@@ -26,7 +16,7 @@ export class MemoryProductStore implements ProductStore {
     if (cursor) rows = rows.filter((p) => p.updatedAt.getTime() < cursor.at || (p.updatedAt.getTime() === cursor.at && p.productId < cursor.id));
     const page = rows.slice(0, filter.limit + 1);
     const items = page.slice(0, filter.limit);
-    return { items, nextCursor: page.length > filter.limit ? encodeCursor(items[items.length - 1]!) : null };
+    return { items, nextCursor: page.length > filter.limit ? encodeProductCursor(items[items.length - 1]!) : null };
   }
 
   async find(promoterId: string, productId: string): Promise<ProductRecord | undefined> {

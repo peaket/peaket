@@ -1,11 +1,17 @@
 export { Products } from './application/products.js';
+export { ShopProducts, openPickupSlots, type PickupSlotReader, type ShopProductsDeps, type ShopProductPageView } from './application/shop-products.js';
 export { MerchSettlements } from './application/merch-settlements.js';
 export { FixedCommissionRate, MemoryProductEventDirectory, MemoryProductStore } from './adapters/memory-product-store.js';
+export { MemoryPublicProductStore } from './adapters/memory-public-product-store.js';
+export { DrizzlePublicProductStore } from './adapters/db/drizzle-public-product-store.js';
 export { MemoryMerchOrderStore } from './adapters/memory-merch-store.js';
 export { DrizzleMerchOrderStore } from './adapters/db/drizzle-merch-store.js';
 export { DrizzlePartnerEventDirectory, MemoryPartnerEventDirectory } from './adapters/partner-event-directory.js';
 export { ShopModule, type DatabaseShopWiring, type MemoryShopWiring } from './shop.module.js';
 export { productEtag, statusOf, type Fulfillment, type ProductFilter, type ProductInput, type ProductPatch, type ProductRecord, type ProductStatus, type ProductView } from './domain/product.js';
+export { decodeProductCursor, encodeProductCursor } from './domain/product-cursor.js';
+export { detailOf, publicAttributesOf, publicSellerOf, saleStatusOf, summaryOf, type PublicPickupSlot, type PublicProductOption, type PublicProductRecord, type PublicSeller, type SaleStatus, type SellerRecord, type ShopProductDetailView, type ShopProductSummaryView } from './domain/shop-product.js';
+export { PUBLIC_PRODUCT_STORE, type PublicProductFilter, type PublicProductPage, type PublicProductStore } from './domain/ports.js';
 export { maskName, maskPhone, productSettlementItem, productSettlementItems, settlementBasisDate, type AttendeeRecord, type MerchItemStatus, type MerchOrderItemRecord, type MerchOrderRecord, type ProductSettlementItem } from './domain/merch.js';
 export type { MerchOrderStore } from './domain/merch-ports.js';
 // 굿즈 주문·한정 재고·부가 상품·미수령(BAT-600, ADR-0299~0301)
