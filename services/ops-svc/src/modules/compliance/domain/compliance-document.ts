@@ -61,7 +61,7 @@ export function validatePdfUpload(input: { readonly name: string; readonly bytes
     return { status: 413, type: 'compliance-document-too-large', title: '원본은 한 파일 20MB까지 올릴 수 있습니다' };
   }
   if (startsWith(input.bytes, ZIP_MAGIC) || startsWith(input.bytes, GZIP_MAGIC)) {
-    return { status: 415, type: 'compliance-document-type-invalid', title: '압축 파일은 올릴 수 없습니다. PDF로 내주세요' };
+    return { status: 415, type: 'compliance-document-type-invalid', title: 'PDF만 올릴 수 있습니다(확장자 .pdf와 첫 바이트 %PDF-)' };
   }
   if (!input.name.toLowerCase().endsWith('.pdf') || !startsWith(input.bytes, PDF_MAGIC)) {
     return { status: 415, type: 'compliance-document-type-invalid', title: 'PDF만 올릴 수 있습니다(확장자 .pdf와 첫 바이트 %PDF-)' };

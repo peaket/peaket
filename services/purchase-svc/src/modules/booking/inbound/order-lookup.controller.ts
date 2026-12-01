@@ -59,10 +59,10 @@ export class OrderLookupController {
   @ContractRouteSchema({ responses: { 200: OrderLookupResponse } })
   async lookup(@Param('orderRef') orderRef: string, @Query('accountId') accountId: string | undefined, @Res({ passthrough: true }) reply: FastifyReply) {
     void reply.header('cache-control', 'no-store');
-    if (!accountId || !UUID.test(accountId)) throw new ProblemError({ type: 'invalid-query', status: 400, title: 'accountId가 필요합니다' });
+    if (!accountId || !UUID.test(accountId)) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
     // 모양이 틀린 예매번호도 '없는 주문'과 같은 404로 답한다(코어는 404를 422 order-ref-invalid로 바꾼다).
     const found = await this.reader?.findByNumber(orderRef, accountId);
-    if (!found) throw new ProblemError({ type: 'not-found', status: 404, title: '주문을 찾을 수 없습니다' });
+    if (!found) throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
 
     const config = this.configs ? await this.configs.get(found.eventId).catch(() => undefined) : undefined;
     const tierNames = config?.tierNames ?? {};

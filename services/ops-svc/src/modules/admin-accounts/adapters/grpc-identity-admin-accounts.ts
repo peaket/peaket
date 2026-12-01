@@ -59,7 +59,7 @@ function problemOf(result: unknown, action: string): AdminAccountProblem | null 
     case 'ROLE_GROUP_MISMATCH':
       return new AdminAccountProblem('role-group-mismatch', 422, '파트너 역할과 관제 역할 사이는 바꿀 수 없습니다');
     case 'PROMOTER_MISMATCH':
-      return new AdminAccountProblem('promoter-mismatch', 422, '파트너사 조건이 맞지 않습니다');
+      return new AdminAccountProblem('promoter-mismatch', 422, '계정의 파트너사와 다릅니다');
     case 'FIRST_PARTNER_ACCOUNT_MUST_BE_ADMIN':
       return new AdminAccountProblem('first-partner-account-must-be-admin', 422, '파트너사의 첫 계정은 partner_admin이어야 합니다');
     case 'VERSION_MISMATCH':

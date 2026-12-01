@@ -104,7 +104,7 @@ export class AdminAccounts {
       if (a) return a;
     }
     if (body.promoterId && !isPartnerRole(body.role)) {
-      throw new ProblemError({ type: 'promoter-mismatch', status: 422, title: '파트너사 조건이 맞지 않습니다', detail: '관제 역할에는 promoterId를 넣지 않습니다' });
+      throw new ProblemError({ type: 'promoter-mismatch', status: 422, title: '계정의 파트너사와 다릅니다', detail: '관제 역할에는 promoterId를 넣지 않습니다' });
     }
     // 파트너사가 실제로 있는지 identity를 부르기 전에 본다(RV-12). 조회 장애는 닫힌 쪽(503)이다
     if (body.promoterId && this.d.promoters) {

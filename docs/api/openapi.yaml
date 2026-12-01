@@ -536,6 +536,33 @@ x-peaket-problem-types:
     order-item-not-found: { status: 404, title: "주문 항목을 찾지 못했습니다" }
     order-not-found: { status: 404, title: "주문을 찾지 못했습니다" }
     cancellation-not-found: { status: 404, title: "취소를 찾을 수 없습니다" }
+    access-finding-self-resolution: { status: 403, title: "점검 대상 본인은 종결할 수 없습니다. 다른 commander가 종결합니다" }
+    access-review-state-conflict: { status: 409, title: "지금 접속기록 점검 상태에서는 할 수 없습니다" }
+    compliance-document-storage-unavailable: { status: 503, title: "법정 원본 저장소를 쓸 수 없습니다" }
+    compliance-document-too-large: { status: 413, title: "원본은 한 파일 20MB까지 올릴 수 있습니다" }
+    compliance-document-type-invalid: { status: 415, title: "PDF만 올릴 수 있습니다(확장자 .pdf와 첫 바이트 %PDF-)" }
+    consent-kind-invalid: { status: 400, title: "선택 동의 종류가 아닙니다" }
+    data-request-checklist-failed: { status: 422, title: "법적 요건 점검표를 통과하지 못했습니다" }
+    data-request-scope-invalid: { status: 422, title: "추출 범위가 요청서 밖입니다" }
+    data-request-self-approval: { status: 403, title: "요청자 본인은 승인하거나 거부할 수 없습니다" }
+    data-request-state-conflict: { status: 409, title: "지금 자료 요청 상태에서는 할 수 없습니다" }
+    data-request-submission-mismatch: { status: 422, title: "제출 파일의 SHA-256이 승인 때 만든 파일과 다릅니다" }
+    home-banner-image-spec-invalid: { status: 422, title: "가로 1,240×400px 이상 이미지만 배너로 쓸 수 있습니다" }
+    home-banner-image-too-large: { status: 413, title: "배너 이미지는 10MB까지 올릴 수 있습니다" }
+    home-banner-image-type-unsupported: { status: 415, title: "JPEG·PNG·WebP 이미지만 올릴 수 있습니다" }
+    home-banner-image-unknown: { status: 422, title: "먼저 올린 배너 이미지만 쓸 수 있습니다" }
+    home-layout-invalid-content: { status: 422, title: "홈 구성이 규칙에 맞지 않습니다" }
+    home-layout-invalid-period: { status: 422, title: "노출 끝은 시작 뒤여야 합니다" }
+    home-layout-production-not-approved: { status: 422, title: "판매 승인된 공연만 넣을 수 있습니다" }
+    incident-duty-invalid: { status: 422, title: "이 사고의 의무가 아닙니다" }
+    inquiry-body-invalid: { status: 422, title: "문의 내용은 10자 이상 2,000자까지 쓸 수 있습니다" }
+    inquiry-daily-limit: { status: 429, title: "오늘은 더 문의할 수 없습니다" }
+    inquiry-number-exhausted: { status: 503, title: "이번 달 접수 번호를 모두 썼습니다" }
+    inquiry-title-invalid: { status: 422, title: "제목은 5자 이상 50자까지 쓸 수 있습니다" }
+    order-lookup-unavailable: { status: 503, title: "관련 주문을 확인할 수 없습니다" }
+    payload-too-large: { status: 413, title: "송장 파일이 너무 큽니다" }
+    security-incident-state-conflict: { status: 409, title: "지금 보안 사고 상태에서는 할 수 없습니다" }
+    support-unavailable: { status: 503, title: "문의 연결을 사용할 수 없습니다" }
 tags:
   - { name: queue, description: 로비·대기열·입장 확정 (gw-queue) }
   - { name: seats, description: 좌석 스냅샷·홀드 (gw-fan) }

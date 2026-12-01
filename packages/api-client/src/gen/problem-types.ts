@@ -2,6 +2,8 @@
 
 /** 이름 붙은 오류(RFC 9457 type의 마지막 경로, openapi x-peaket-problem-types, docs/api/guidelines.md §2) */
 export type ProblemType =
+  | 'access-finding-self-resolution'
+  | 'access-review-state-conflict'
   | 'action-target-invalid'
   | 'admin-account-locked'
   | 'admin-account-state-conflict'
@@ -101,7 +103,11 @@ export type ProblemType =
   | 'compensation-transfer-failed'
   | 'compensation-transfer-unavailable'
   | 'compliance-core-unavailable'
+  | 'compliance-document-storage-unavailable'
+  | 'compliance-document-too-large'
+  | 'compliance-document-type-invalid'
   | 'compliance-notice-conflict'
+  | 'consent-kind-invalid'
   | 'consent-required'
   | 'consent-version-outdated'
   | 'contract-apply-failed'
@@ -111,10 +117,15 @@ export type ProblemType =
   | 'contract-terms-changed'
   | 'contract-terms-missing'
   | 'current-password-invalid'
+  | 'data-request-checklist-failed'
   | 'data-request-event-mismatch'
   | 'data-request-not-approved'
   | 'data-request-not-found'
   | 'data-request-required'
+  | 'data-request-scope-invalid'
+  | 'data-request-self-approval'
+  | 'data-request-state-conflict'
+  | 'data-request-submission-mismatch'
   | 'deadline-exceeded'
   | 'dependency-unavailable'
   | 'designation-conflict'
@@ -177,6 +188,13 @@ export type ProblemType =
   | 'hold-in-payment'
   | 'hold-not-found'
   | 'hold-reason-invalid'
+  | 'home-banner-image-spec-invalid'
+  | 'home-banner-image-too-large'
+  | 'home-banner-image-type-unsupported'
+  | 'home-banner-image-unknown'
+  | 'home-layout-invalid-content'
+  | 'home-layout-invalid-period'
+  | 'home-layout-production-not-approved'
   | 'human-check-required'
   | 'human-check-unavailable'
   | 'idempotency-key-invalid'
@@ -189,7 +207,12 @@ export type ProblemType =
   | 'image-spec-invalid'
   | 'image-too-large'
   | 'image-type-unsupported'
+  | 'incident-duty-invalid'
+  | 'inquiry-body-invalid'
   | 'inquiry-closed'
+  | 'inquiry-daily-limit'
+  | 'inquiry-number-exhausted'
+  | 'inquiry-title-invalid'
   | 'invalid-auto-condition'
   | 'invalid-body'
   | 'invalid-booth-token'
@@ -265,6 +288,7 @@ export type ProblemType =
   | 'open-too-close'
   | 'order-expired'
   | 'order-item-not-found'
+  | 'order-lookup-unavailable'
   | 'order-not-found'
   | 'other-partner-device'
   | 'outside-staff-hours'
@@ -278,6 +302,7 @@ export type ProblemType =
   | 'password-change-required'
   | 'password-rejected'
   | 'payer-holds'
+  | 'payload-too-large'
   | 'payment-already-accepted'
   | 'payment-attempt-mismatch'
   | 'payment-attempts-exceeded'
@@ -451,6 +476,7 @@ export type ProblemType =
   | 'seatmap-publish-unavailable'
   | 'seatmap-replace-required'
   | 'seatmap-worker-unavailable'
+  | 'security-incident-state-conflict'
   | 'self-target-forbidden'
   | 'self-transfer'
   | 'seq-not-in-checkpoint'
@@ -474,6 +500,7 @@ export type ProblemType =
   | 'staff-invite-mail-unavailable'
   | 'statement-recalculation-pending'
   | 'subscription-limit'
+  | 'support-unavailable'
   | 'ticket-ended'
   | 'too-many-requests'
   | 'toss-seller-registration-failed'
@@ -508,6 +535,8 @@ export const PROBLEM_TYPE_BASE = "https://peaket.example/problems/";
 
 /** 이름마다 상태 코드와 제목(제목은 화면에 보이지 않는다. 화면은 문구 키로 고른다, docs/frontend.md §5.12) */
 export const PROBLEM_TYPES = {
+  'access-finding-self-resolution': { status: 403, title: "점검 대상 본인은 종결할 수 없습니다. 다른 commander가 종결합니다" },
+  'access-review-state-conflict': { status: 409, title: "지금 접속기록 점검 상태에서는 할 수 없습니다" },
   'action-target-invalid': { status: 422, title: "조치 대상 계정·표가 올바르지 않습니다" },
   'admin-account-locked': { status: 423, title: "계정이 잠겼습니다" },
   'admin-account-state-conflict': { status: 409, title: "지금 계정 상태에서는 할 수 없습니다" },
@@ -607,7 +636,11 @@ export const PROBLEM_TYPES = {
   'compensation-transfer-failed': { status: 422, title: "배상금 송금이 실패했습니다. 고객센터가 이어 봅니다" },
   'compensation-transfer-unavailable': { status: 503, title: "지금은 배상금을 보낼 수 없습니다" },
   'compliance-core-unavailable': { status: 503, title: "core-svc 통보 경로에 닿지 못했습니다" },
+  'compliance-document-storage-unavailable': { status: 503, title: "법정 원본 저장소를 쓸 수 없습니다" },
+  'compliance-document-too-large': { status: 413, title: "원본은 한 파일 20MB까지 올릴 수 있습니다" },
+  'compliance-document-type-invalid': { status: 415, title: "PDF만 올릴 수 있습니다(확장자 .pdf와 첫 바이트 %PDF-)" },
   'compliance-notice-conflict': { status: 409, title: "지금 통보 상태에서는 할 수 없습니다" },
+  'consent-kind-invalid': { status: 400, title: "선택 동의 종류가 아닙니다" },
   'consent-required': { status: 422, title: "동의가 필요합니다" },
   'consent-version-outdated': { status: 422, title: "동의 문안이 바뀌었습니다. 다시 확인해 주세요" },
   'contract-apply-failed': { status: 503, title: "계약 조건을 적용하지 못했습니다" },
@@ -617,10 +650,15 @@ export const PROBLEM_TYPES = {
   'contract-terms-changed': { status: 409, title: "그 사이 지금 계약이 바뀌었습니다" },
   'contract-terms-missing': { status: 409, title: "지금 계약 조건이 없습니다" },
   'current-password-invalid': { status: 422, title: "지금 비밀번호가 맞지 않습니다" },
+  'data-request-checklist-failed': { status: 422, title: "법적 요건 점검표를 통과하지 못했습니다" },
   'data-request-event-mismatch': { status: 409, title: "기관 요청의 회차가 다릅니다" },
   'data-request-not-approved': { status: 409, title: "승인된 기관 요청이 아닙니다" },
   'data-request-not-found': { status: 404, title: "없는 기관 요청입니다" },
   'data-request-required': { status: 422, title: "접수된 기관 요청이 필요합니다" },
+  'data-request-scope-invalid': { status: 422, title: "추출 범위가 요청서 밖입니다" },
+  'data-request-self-approval': { status: 403, title: "요청자 본인은 승인하거나 거부할 수 없습니다" },
+  'data-request-state-conflict': { status: 409, title: "지금 자료 요청 상태에서는 할 수 없습니다" },
+  'data-request-submission-mismatch': { status: 422, title: "제출 파일의 SHA-256이 승인 때 만든 파일과 다릅니다" },
   'deadline-exceeded': { status: 504, title: "남은 처리 시간이 모자라 요청을 끝내지 못했습니다" },
   'dependency-unavailable': { status: 503, title: "의존 서비스를 잠시 쓸 수 없습니다" },
   'designation-conflict': { status: 409, title: "함께 가질 수 없는 지정이 있습니다" },
@@ -683,6 +721,13 @@ export const PROBLEM_TYPES = {
   'hold-in-payment': { status: 409, title: "결제가 진행 중인 홀드입니다" },
   'hold-not-found': { status: 404, title: "홀드를 찾을 수 없습니다" },
   'hold-reason-invalid': { status: 422, title: "지금 보존 이유에서는 보존 끝을 요청할 수 없습니다" },
+  'home-banner-image-spec-invalid': { status: 422, title: "가로 1,240×400px 이상 이미지만 배너로 쓸 수 있습니다" },
+  'home-banner-image-too-large': { status: 413, title: "배너 이미지는 10MB까지 올릴 수 있습니다" },
+  'home-banner-image-type-unsupported': { status: 415, title: "JPEG·PNG·WebP 이미지만 올릴 수 있습니다" },
+  'home-banner-image-unknown': { status: 422, title: "먼저 올린 배너 이미지만 쓸 수 있습니다" },
+  'home-layout-invalid-content': { status: 422, title: "홈 구성이 규칙에 맞지 않습니다" },
+  'home-layout-invalid-period': { status: 422, title: "노출 끝은 시작 뒤여야 합니다" },
+  'home-layout-production-not-approved': { status: 422, title: "판매 승인된 공연만 넣을 수 있습니다" },
   'human-check-required': { status: 428, title: "사람 확인을 마친 뒤 다시 시도해 주세요" },
   'human-check-unavailable': { status: 503, title: "잠시 뒤 다시 시도해 주세요" },
   'idempotency-key-invalid': { status: 400, title: "멱등 키(Idempotency-Key)가 없거나 형식이 맞지 않습니다" },
@@ -695,7 +740,12 @@ export const PROBLEM_TYPES = {
   'image-spec-invalid': { status: 422, title: "이미지 기준에 맞지 않습니다" },
   'image-too-large': { status: 413, title: "한 장에 10MB까지 올릴 수 있습니다" },
   'image-type-unsupported': { status: 415, title: "JPEG, PNG, WebP 이미지만 올릴 수 있습니다" },
+  'incident-duty-invalid': { status: 422, title: "이 사고의 의무가 아닙니다" },
+  'inquiry-body-invalid': { status: 422, title: "문의 내용은 10자 이상 2,000자까지 쓸 수 있습니다" },
   'inquiry-closed': { status: 409, title: "닫힌 문의입니다" },
+  'inquiry-daily-limit': { status: 429, title: "오늘은 더 문의할 수 없습니다" },
+  'inquiry-number-exhausted': { status: 503, title: "이번 달 접수 번호를 모두 썼습니다" },
+  'inquiry-title-invalid': { status: 422, title: "제목은 5자 이상 50자까지 쓸 수 있습니다" },
   'invalid-auto-condition': { status: 422, title: "희망 조건을 다시 확인해 주세요" },
   'invalid-body': { status: 400, title: "요청 본문이 올바르지 않습니다" },
   'invalid-booth-token': { status: 422, title: "부스 대조 토큰이 올바르지 않습니다" },
@@ -771,6 +821,7 @@ export const PROBLEM_TYPES = {
   'open-too-close': { status: 409, title: "다른 공연과 오픈 시각이 5분 안입니다" },
   'order-expired': { status: 409, title: "결제하지 않아 끝난 주문입니다" },
   'order-item-not-found': { status: 404, title: "주문 항목을 찾지 못했습니다" },
+  'order-lookup-unavailable': { status: 503, title: "관련 주문을 확인할 수 없습니다" },
   'order-not-found': { status: 404, title: "주문을 찾지 못했습니다" },
   'other-partner-device': { status: 403, title: "다른 파트너사의 기기입니다" },
   'outside-staff-hours': { status: 403, title: "근무 시간이 아닙니다" },
@@ -784,6 +835,7 @@ export const PROBLEM_TYPES = {
   'password-change-required': { status: 403, title: "비밀번호를 먼저 바꿔 주세요" },
   'password-rejected': { status: 422, title: "쓸 수 없는 비밀번호입니다" },
   'payer-holds': { status: 409, title: "이미 결제자가 보유한 티켓입니다" },
+  'payload-too-large': { status: 413, title: "송장 파일이 너무 큽니다" },
   'payment-already-accepted': { status: 409, title: "이 주문의 결제를 이미 접수했습니다" },
   'payment-attempt-mismatch': { status: 409, title: "결제 시도와 맞지 않습니다. 결제를 다시 시작해 주세요" },
   'payment-attempts-exceeded': { status: 409, title: "결제 시도 횟수를 넘었습니다" },
@@ -957,6 +1009,7 @@ export const PROBLEM_TYPES = {
   'seatmap-publish-unavailable': { status: 503, title: "좌석맵 파일을 잠시 게시할 수 없습니다" },
   'seatmap-replace-required': { status: 409, title: "좌석이 있는 좌석맵은 바꾸기로만 가져올 수 있습니다" },
   'seatmap-worker-unavailable': { status: 503, title: "좌석맵 파일을 잠시 확인할 수 없습니다" },
+  'security-incident-state-conflict': { status: 409, title: "지금 보안 사고 상태에서는 할 수 없습니다" },
   'self-target-forbidden': { status: 403, title: "자기 계정에는 할 수 없습니다" },
   'self-transfer': { status: 422, title: "자신에게는 양도할 수 없습니다" },
   'seq-not-in-checkpoint': { status: 422, title: "그 체크포인트가 덮지 않는 기록입니다" },
@@ -980,6 +1033,7 @@ export const PROBLEM_TYPES = {
   'staff-invite-mail-unavailable': { status: 503, title: "지금은 초대 메일을 보낼 수 없습니다" },
   'statement-recalculation-pending': { status: 409, title: "회차 취소 다시 계산을 기다리는 정산서입니다" },
   'subscription-limit': { status: 422, title: "알림 신청 수를 넘었습니다" },
+  'support-unavailable': { status: 503, title: "문의 연결을 사용할 수 없습니다" },
   'ticket-ended': { status: 409, title: "이미 끝난 티켓입니다" },
   'too-many-requests': { status: 429, title: "24시간 안에 이미 다시 받았습니다" },
   'toss-seller-registration-failed': { status: 502, title: "결제사 셀러 등록에 실패했습니다" },
