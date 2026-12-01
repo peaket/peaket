@@ -215,7 +215,10 @@ test('V-T47 ⑤ 테넌트 보존이 보존 표와 같고 agg5m에는 5분 집계
   }
   // 5분 집계 규칙이 하나도 없으면(보낼 것이 없다) 1
   const none = fixture();
-  rmSync(join(none, AGG_RULES));
+  for (const file of readdirSync(join(none, `${OBS}/rules`))) {
+    const rel = `${OBS}/rules/${file}`;
+    if (readIn(none, rel).includes('agg5m:')) rmSync(join(none, rel));
+  }
   assertBlocked(none, `${OBS}/rules`, /agg5m: 기록 규칙이 하나도 없다/);
 });
 
