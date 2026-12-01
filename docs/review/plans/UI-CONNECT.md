@@ -69,8 +69,13 @@
 | 굿즈 배송·픽업 | 8 | `/v1/partner/merch-order-stats`·`merch-order-items*`·`merch-pickups`·`merch-shipment-imports`·`merch-delivery-exports` | core-svc |
 | 예약 제한 조회 | 1 | `GET /v1/booking-restrictions/me` | core-svc support |
 | 포렌식 내보내기 | 1 | `GET /v1/ops/fraud-cases/{caseId}/replay-export` | ops-svc |
+| 공연 수정 저장 | 1 | `PATCH /v1/partner/productions/{productionId}`(계약·클라이언트는 있고 처리기만 없음, 2026-12-01 발견) | core-svc catalog |
 
-순서: 예약 제한 → 굿즈 배송 → 공지·홈 구성 → 법정 대응 → 포렌식. 각 갈래는 계약 → 시험 → 구현 → 화면 연결 순서다.
+순서: 예약 제한 → 굿즈 배송 → 공지·홈 구성 → 법정 대응 → 포렌식 → 공연 수정 저장. 각 갈래는 계약 → 시험 → 구현 → 화면 연결 순서다.
+
+## 진행 로그
+
+- **2026-12-01**: 파트너 로그인(SCR-020, `12de08f03`), 주문 상세(SCR-055, `552ddf3c8`), 스캐너 배포 기본값(`55325280c`), 예매 제한 조회·gRPC(`6885e4351`), 공연 수정 읽기(SCR-021, `86d7835b3`) 완료. 관제 로그인·예매 제한 ops 전송·공연 수정 PATCH는 진행 중.
 
 ## 순서와 원칙
 
