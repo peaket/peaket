@@ -35,11 +35,19 @@ test('DT32_빌더이미지는_다이제스트로고정하고_빌더이름과플�
 });
 
 test('DT32_명령줄인자_Dockerfile·이미지·플랫폼·출력폴더를읽고_스모크는기본으로켠다', () => {
-  assert.deepEqual(parseImageArgs(VALID), { dockerfile: 'services/v0-monolith/Dockerfile', image: 'v0-monolith', platform: 'linux/arm64', out: 'out/images', smoke: true });
+  assert.deepEqual(parseImageArgs(VALID), { dockerfile: 'services/v0-monolith/Dockerfile', image: 'v0-monolith', platform: 'linux/arm64', out: 'out/images', buildArgs: [], smoke: true });
   assert.equal(parseImageArgs([...VALID, '--no-smoke']).smoke, false);
   assert.equal(parseImageArgs(withValue('--platform', 'linux/amd64')).platform, 'linux/amd64');
   // 이미지 이름 경계: 소문자·숫자·.·_·- 64자까지
   for (const image of ['pg-simulator', 'example_svc.v2', 'a'.repeat(64), '0']) assert.equal(parseImageArgs(withValue('--image', image)).image, image);
+});
+
+test('DT32_명령줄인자_build-arg를여러번받고이름=값꼴만허락한다', () => {
+  const args = parseImageArgs([...VALID, '--build-arg', 'NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY=abc', '--build-arg', 'PEAKET_ENV=prod']);
+  assert.deepEqual(args.buildArgs, ['NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY=abc', 'PEAKET_ENV=prod']);
+  for (const bad of ['NO_EQUALS', '=value', '1BAD=x', 'A B=x', 'A-B=x']) {
+    assert.throws(() => parseImageArgs([...VALID, '--build-arg', bad]), undefined, bad);
+  }
 });
 
 test('DT32_명령줄인자_빠졌거나틀리면던진다', () => {
@@ -82,6 +90,16 @@ test('DT32_OCI묶음빌드인자_고정빌더·플랫폼·Dockerfile·출처증�
     assert.equal(a.at(-1), '.');
     noPush(a);
     assert.equal(a.includes('--load'), false);
+  }
+});
+
+test('DT32_build-arg를_OCI빌드와스모크다시빌드둘다에넘긴다', () => {
+  const buildArgs = ['NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY=abc', 'PEAKET_ENV=prod'];
+  const o = { dockerfile: 'apps/web/Dockerfile', image: 'web', platform: 'linux/arm64', ociFile: 'out/web-arm64.oci.tar', metadataFile: 'out/web-arm64.metadata.json', buildArgs };
+  for (const a of [ociBuildArgs(o), loadBuildArgs({ ...o, tag: 'peaket-smoke/web:arm64' })]) {
+    const got = [];
+    for (let i = 0; i < a.length; i += 1) if (a[i] === '--build-arg') got.push(a[i + 1]);
+    assert.deepEqual(got, buildArgs);
   }
 });
 
