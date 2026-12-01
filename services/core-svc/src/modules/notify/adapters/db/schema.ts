@@ -119,6 +119,9 @@ export const notificationJob = pgTable(
     channel: text('channel').notNull(),
     vars: jsonb('vars').$type<Record<string, string | number | boolean | null>>().notNull().default({}),
     templateVersion: text('template_version'),
+    /** 다시 보내기 작업이면 원래 delivery_id(ADR-0389) */
+    resendOf: uuid('resend_of'),
+    resendNo: integer('resend_no').notNull().default(0),
     status: text('status').notNull().default('PENDING'),
     attempts: integer('attempts').notNull().default(0),
     nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true, mode: 'date' }).notNull(),
@@ -130,7 +133,9 @@ export const notificationJob = pgTable(
     check('notification_job_status_check', sql`${t.status} in ('PENDING', 'RETRYING', 'DEAD')`),
     check('notification_job_channel_check', sql`${t.channel} in ('EMAIL', 'WEB_PUSH', 'ALIMTALK', 'SMS')`),
     check('notification_job_attempts_check', sql`${t.attempts} >= 0`),
+    check('notification_job_resend_no_check', sql`${t.resendNo} >= 0`),
     index('notification_job_due_idx').on(t.nextAttemptAt).where(sql`${t.status} in ('PENDING', 'RETRYING')`),
+    index('notification_job_resend_of_idx').on(t.resendOf).where(sql`${t.resendOf} is not null`),
   ],
 );
 
@@ -165,18 +170,58 @@ export const notificationDelivery = pgTable(
   'notification_delivery',
   {
     dedupKey: text('dedup_key').notNull(),
+    /** CS 다시 보내기 API의 대상 ID(UUIDv7). 파티션 표라 유일 인덱스는 (delivery_id, sent_at)이다 */
+    deliveryId: uuid('delivery_id'),
     sentAt: timestamp('sent_at', { withTimezone: true, mode: 'date' }).notNull(),
     kind: text('kind').notNull(),
     targetId: text('target_id').notNull(),
     accountId: uuid('account_id').notNull(),
     channel: text('channel').notNull(),
+    /** 요청한 채널. 알림톡이 문자로 대체되면 channel=SMS, requested_channel=ALIMTALK */
+    requestedChannel: text('requested_channel'),
+    /** 다시 보내기로 만든 배송이면 원래 delivery_id */
+    resendOf: uuid('resend_of'),
+    resendNo: integer('resend_no').notNull().default(0),
     status: text('status').notNull(),
     providerMessageId: text('provider_message_id'),
+    providerStatus: text('provider_status'),
+    providerResultCode: text('provider_result_code'),
+    providerEventId: text('provider_event_id'),
+    providerUpdatedAt: timestamp('provider_updated_at', { withTimezone: true, mode: 'date' }),
     templateVersion: text('template_version'),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull(),
   },
   (t) => [
     primaryKey({ columns: [t.dedupKey, t.sentAt] }),
     check('notification_delivery_status_check', sql`${t.status} in ('PENDING', 'SENT', 'FAILED', 'DEAD', 'EXPIRED')`),
+    check(
+      'notification_delivery_provider_status_check',
+      sql`${t.providerStatus} is null or ${t.providerStatus} in ('ACCEPTED', 'DELIVERED', 'BOUNCED', 'COMPLAINED', 'REJECTED', 'DELAYED', 'FAILED', 'UNKNOWN')`,
+    ),
+    check('notification_delivery_resend_no_check', sql`${t.resendNo} >= 0`),
+    unique('notification_delivery_delivery_id_uq').on(t.deliveryId, t.sentAt),
+    index('notification_delivery_provider_message_idx').on(t.providerMessageId).where(sql`${t.providerMessageId} is not null`),
+    index('notification_delivery_resend_idx').on(t.resendOf, t.createdAt).where(sql`${t.resendOf} is not null`),
+  ],
+);
+
+// F-06-9 제공자 결과 사건(ADR-0388). (provider, provider_event_id)가 유일이고 본문·주소·전화번호·본문 해시는 없다.
+export const notificationProviderEvent = pgTable(
+  'notification_provider_event',
+  {
+    provider: text('provider').notNull(),
+    providerEventId: text('provider_event_id').notNull(),
+    providerMessageId: text('provider_message_id'),
+    eventType: text('event_type').notNull(),
+    resultCode: text('result_code'),
+    occurredAt: timestamp('occurred_at', { withTimezone: true, mode: 'date' }).notNull(),
+    receivedAt: timestamp('received_at', { withTimezone: true, mode: 'date' }).notNull(),
+    appliedAt: timestamp('applied_at', { withTimezone: true, mode: 'date' }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.provider, t.providerEventId] }),
+    check('notification_provider_event_provider_check', sql`${t.provider} in ('ses', 'solapi')`),
+    index('notification_provider_event_message_idx').on(t.providerMessageId).where(sql`${t.providerMessageId} is not null`),
+    index('notification_provider_event_received_idx').on(t.receivedAt),
   ],
 );

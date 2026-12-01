@@ -1,10 +1,10 @@
 // BAT-455 Drizzle 저장소(0045): 신청·푸시 구독·발송 원장(core_app·core_notify, docs/data.md §2 ⑥).
 // 원장은 중복 키를 먼저 넣고 들어갔을 때만 작업을 적는다(ADR-0109). 임대는 짧은 트랜잭션에서 FOR UPDATE SKIP LOCKED로 건다.
-import { and, asc, desc, eq, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
-import type { Database } from '@peaket/platform';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { type Database, systemClock, uuidv7 } from '@peaket/platform';
 import type { EnqueueResult, FanNotifyStore } from '../../domain/fan-notify-ports.js';
-import type { NotificationDeliveryRecord, NotificationJob, NotificationSubscription, PushSubscriptionRecord } from '../../domain/fan-notify-records.js';
-import { notificationDedup, notificationDelivery, notificationJob, notificationSubscription, pushSubscription } from './schema.js';
+import type { NotificationDeliveryRecord, NotificationJob, NotificationProviderEventRecord, NotificationSubscription, PushSubscriptionRecord } from '../../domain/fan-notify-records.js';
+import { notificationDedup, notificationDelivery, notificationJob, notificationProviderEvent, notificationSubscription, pushSubscription } from './schema.js';
 import { enqueueNotificationJob } from './notification-enqueue.js';
 
 const sub = (r: typeof notificationSubscription.$inferSelect): NotificationSubscription => ({
@@ -37,8 +37,11 @@ const job = (r: typeof notificationJob.$inferSelect): NotificationJob => ({
   targetId: r.targetId,
   accountId: r.accountId,
   channel: r.channel as NotificationJob['channel'],
+  ...(r.channel ? { requestedChannel: r.channel as NotificationJob['channel'] } : {}),
   vars: r.vars,
   ...(r.templateVersion ? { templateVersion: r.templateVersion } : {}),
+  ...(r.resendOf ? { resendOf: r.resendOf } : {}),
+  resendNo: r.resendNo,
   status: r.status as NotificationJob['status'],
   attempts: r.attempts,
   nextAttemptAt: r.nextAttemptAt,
@@ -48,13 +51,21 @@ const job = (r: typeof notificationJob.$inferSelect): NotificationJob => ({
 });
 const delivery = (r: typeof notificationDelivery.$inferSelect): NotificationDeliveryRecord => ({
   dedupKey: r.dedupKey,
+  ...(r.deliveryId ? { deliveryId: r.deliveryId } : {}),
   sentAt: r.sentAt,
   kind: r.kind,
   targetId: r.targetId,
   accountId: r.accountId,
   channel: r.channel as NotificationDeliveryRecord['channel'],
+  ...(r.requestedChannel ? { requestedChannel: r.requestedChannel as NotificationDeliveryRecord['channel'] } : {}),
+  ...(r.resendOf ? { resendOf: r.resendOf } : {}),
+  resendNo: r.resendNo,
   status: r.status as NotificationDeliveryRecord['status'],
   providerMessageId: r.providerMessageId,
+  providerStatus: r.providerStatus as NotificationDeliveryRecord['providerStatus'],
+  providerResultCode: r.providerResultCode,
+  providerEventId: r.providerEventId,
+  providerUpdatedAt: r.providerUpdatedAt,
   ...(r.templateVersion ? { templateVersion: r.templateVersion } : {}),
   createdAt: r.createdAt,
 });
@@ -210,10 +221,37 @@ export class DrizzleFanNotifyStore implements FanNotifyStore {
     await this.db.db.delete(notificationJob).where(eq(notificationJob.dedupKey, dedupKey));
   }
   async insertDelivery(r: NotificationDeliveryRecord) {
-    await this.db.db.insert(notificationDelivery).values({ ...r, templateVersion: r.templateVersion ?? null });
+    await this.db.db.insert(notificationDelivery).values({
+      dedupKey: r.dedupKey,
+      deliveryId: r.deliveryId ?? uuidv7(systemClock),
+      sentAt: r.sentAt,
+      kind: r.kind,
+      targetId: r.targetId,
+      accountId: r.accountId,
+      channel: r.channel,
+      requestedChannel: r.requestedChannel ?? r.channel,
+      resendOf: r.resendOf ?? null,
+      resendNo: r.resendNo ?? 0,
+      status: r.status,
+      providerMessageId: r.providerMessageId,
+      providerStatus: r.providerStatus ?? null,
+      providerResultCode: r.providerResultCode ?? null,
+      providerEventId: r.providerEventId ?? null,
+      providerUpdatedAt: r.providerUpdatedAt ?? null,
+      templateVersion: r.templateVersion ?? null,
+      createdAt: r.createdAt,
+    });
   }
   async findDelivery(dedupKey: string) {
     const rows = await this.db.db.select().from(notificationDelivery).where(eq(notificationDelivery.dedupKey, dedupKey)).orderBy(desc(notificationDelivery.sentAt)).limit(1);
+    return rows[0] ? delivery(rows[0]) : undefined;
+  }
+  async findDeliveryById(deliveryId: string) {
+    const rows = await this.db.db.select().from(notificationDelivery).where(eq(notificationDelivery.deliveryId, deliveryId)).orderBy(desc(notificationDelivery.sentAt)).limit(1);
+    return rows[0] ? delivery(rows[0]) : undefined;
+  }
+  async findDeliveryByProviderMessageId(providerMessageId: string) {
+    const rows = await this.db.db.select().from(notificationDelivery).where(eq(notificationDelivery.providerMessageId, providerMessageId)).orderBy(desc(notificationDelivery.sentAt)).limit(1);
     return rows[0] ? delivery(rows[0]) : undefined;
   }
   async listDeliveries(accountId: string, limit: number) {
@@ -223,6 +261,69 @@ export class DrizzleFanNotifyStore implements FanNotifyStore {
   async purgeDedupBefore(cutoff: Date) {
     const rows = await this.db.db.delete(notificationDedup).where(lt(notificationDedup.createdAt, cutoff)).returning({ key: notificationDedup.dedupKey });
     return rows.length;
+  }
+
+  async insertProviderEvent(r: NotificationProviderEventRecord): Promise<boolean> {
+    const rows = await this.db.db
+      .insert(notificationProviderEvent)
+      .values({ ...r })
+      .onConflictDoNothing()
+      .returning({ id: notificationProviderEvent.providerEventId });
+    return rows.length > 0;
+  }
+  async markProviderEventApplied(provider: 'ses' | 'solapi', providerEventId: string, appliedAt: Date) {
+    await this.db.db
+      .update(notificationProviderEvent)
+      .set({ appliedAt })
+      .where(and(eq(notificationProviderEvent.provider, provider), eq(notificationProviderEvent.providerEventId, providerEventId)));
+  }
+  async applyProviderResult(o: { dedupKey: string; sentAt: Date; providerStatus: NonNullable<NotificationDeliveryRecord['providerStatus']>; providerResultCode: string | null; providerEventId: string; occurredAt: Date }): Promise<boolean> {
+    // 같은 메시지의 늦은 사건은 occurred_at이 provider_updated_at보다 새로울 때만 반영한다(notify §4.9.3)
+    const rows = await this.db.db
+      .update(notificationDelivery)
+      .set({
+        providerStatus: o.providerStatus,
+        providerResultCode: o.providerResultCode,
+        providerEventId: o.providerEventId,
+        providerUpdatedAt: o.occurredAt,
+      })
+      .where(
+        and(
+          eq(notificationDelivery.dedupKey, o.dedupKey),
+          eq(notificationDelivery.sentAt, o.sentAt),
+          or(isNull(notificationDelivery.providerUpdatedAt), lt(notificationDelivery.providerUpdatedAt, o.occurredAt))!,
+        ),
+      )
+      .returning({ key: notificationDelivery.dedupKey });
+    return rows.length > 0;
+  }
+
+  async countResendsForDelivery(deliveryId: string): Promise<number> {
+    const [jobs, deliveries] = await Promise.all([
+      this.db.db.select({ n: sql<number>`count(*)::int` }).from(notificationJob).where(eq(notificationJob.resendOf, deliveryId)),
+      this.db.db.select({ n: sql<number>`count(*)::int` }).from(notificationDelivery).where(eq(notificationDelivery.resendOf, deliveryId)),
+    ]);
+    return (jobs[0]?.n ?? 0) + (deliveries[0]?.n ?? 0);
+  }
+  async countResendsForOrderSince(orderId: string, since: Date): Promise<number> {
+    const [jobs, deliveries] = await Promise.all([
+      this.db.db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(notificationJob)
+        .where(and(eq(notificationJob.targetId, orderId), gt(notificationJob.resendNo, 0), gte(notificationJob.createdAt, since))),
+      this.db.db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(notificationDelivery)
+        .where(and(eq(notificationDelivery.targetId, orderId), gt(notificationDelivery.resendNo, 0), gte(notificationDelivery.createdAt, since))),
+    ]);
+    return (jobs[0]?.n ?? 0) + (deliveries[0]?.n ?? 0);
+  }
+  async hasPendingResendForDelivery(deliveryId: string): Promise<boolean> {
+    const rows = await this.db.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(notificationJob)
+      .where(and(eq(notificationJob.resendOf, deliveryId), inArray(notificationJob.status, ['PENDING', 'RETRYING'])));
+    return (rows[0]?.n ?? 0) > 0;
   }
 }
 

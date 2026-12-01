@@ -22,6 +22,10 @@ export class MemoryNotificationInboxStore implements NotificationInboxStore {
     return [...this.rows.values()].filter((r) => r.accountId === accountId && r.readAt === null).length;
   }
 
+  async find(accountId: string, logicalKey: string): Promise<NotificationInboxRecord | undefined> {
+    return this.rows.get(keyOf(accountId, logicalKey));
+  }
+
   async markRead(accountId: string, notificationId: string, now: Date): Promise<boolean> {
     for (const [key, row] of this.rows) {
       if (row.id !== notificationId || row.accountId !== accountId) continue;

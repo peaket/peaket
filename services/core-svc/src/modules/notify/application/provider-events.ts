@@ -1,7 +1,22 @@
-// F-06-6 GAT-250 대행사 결과 웹훅 유스케이스와 지표. 서명 검증은 domain/provider-webhook.ts가 정본이다.
-// 받은 사건은 지표·로그만 올리고 원장 상태를 바꾸지 않는다(신청 삭제는 F-06-9·소유자 몫).
+// F-06-6 GAT-250 대행사 결과 웹훅 유스케이스와 지표. F-06-9가 notification_provider_event 적재와 원장 반영을 더했다.
+// 서명 검증은 domain/provider-webhook.ts가 정본이다. 본문·이메일·전화번호·본문 해시는 저장하지 않는다(ADR-0388).
 import { Counter, type Registry } from '@peaket/platform';
-import { ProviderWebhookError, PROVIDER_EVENTS_METRIC, PROVIDER_EVENTS_LABELS, PROVIDER_REJECTED_METRIC, PROVIDER_REJECTED_LABELS, sesEventOf, solapiEventsOf, verifyProviderWebhook, verifySnsNotification } from '../domain/provider-webhook.js';
+import {
+  ProviderWebhookError,
+  PROVIDER_EVENTS_METRIC,
+  PROVIDER_EVENTS_LABELS,
+  PROVIDER_REJECTED_METRIC,
+  PROVIDER_REJECTED_LABELS,
+  isPermanentBounce,
+  sesEventOf,
+  sesProviderEventOf,
+  solapiEventsOf,
+  solapiProviderEventsOf,
+  verifyProviderWebhook,
+  verifySnsNotification,
+  type ProviderResultEvent,
+} from '../domain/provider-webhook.js';
+import type { FanNotifyStore, NotifyCsCaseSink } from '../domain/fan-notify-ports.js';
 import type { NotificationWorkerSignals } from './fan-notification-worker.js';
 
 export interface ProviderEventsWiring {
@@ -13,12 +28,14 @@ export interface ProviderEventsWiring {
     maxAgeMs?: number;
     maxBytes?: number;
   };
-  sms?: { secret: string; now?: () => number; toleranceMs?: number };
+  sms?: { secret: string; now?: () => number; toleranceMs?: number; maxBytes?: number };
 }
 
 export interface ProviderEventSignals {
-  event(provider: 'ses' | 'solapi', kind: string, result: 'accepted' | 'ignored'): void;
+  event(provider: 'ses' | 'solapi', kind: string, result: 'accepted' | 'ignored' | 'duplicate'): void;
   rejected(provider: 'ses' | 'solapi', reason: string): void;
+  /** 원장에 없는 메시지의 늦은 사건(notify §4.9.3). 이벤트 표에만 적는다 */
+  orphan?(provider: 'ses' | 'solapi'): void;
 }
 
 type HeaderValue = string | string[] | undefined;
@@ -30,8 +47,19 @@ const headerOf = (headers: Record<string, HeaderValue>, name: string): string | 
   return undefined;
 };
 
+type ProviderStore = Pick<FanNotifyStore, 'insertProviderEvent' | 'markProviderEventApplied' | 'findDeliveryByProviderMessageId' | 'applyProviderResult'>;
+
 export class ProviderEvents {
-  constructor(private readonly o: { wiring?: ProviderEventsWiring; signals?: ProviderEventSignals; log?: (line: Record<string, unknown>) => void } = {}) {}
+  constructor(
+    private readonly o: {
+      wiring?: ProviderEventsWiring;
+      store?: ProviderStore;
+      csCases?: NotifyCsCaseSink;
+      signals?: ProviderEventSignals;
+      clock?: () => number;
+      log?: (line: Record<string, unknown>) => void;
+    } = {},
+  ) {}
 
   async ses(rawBody: string, headers: Record<string, HeaderValue>): Promise<{ accepted: true; kind: string | null }> {
     const cfg = this.o.wiring?.ses;
@@ -41,17 +69,19 @@ export class ProviderEvents {
         allowedTopicArn: cfg.allowedTopicArn,
         certHost: cfg.certHost,
         certResolver: cfg.certResolver,
-        nowMs: cfg.now?.() ?? Date.now(),
+        nowMs: cfg.now?.() ?? this.#now(),
         ...(cfg.maxAgeMs !== undefined ? { maxAgeMs: cfg.maxAgeMs } : {}),
         ...(cfg.maxBytes !== undefined ? { maxBytes: cfg.maxBytes } : {}),
       });
-      const event = sesEventOf(verified.message);
+      const legacy = sesEventOf(verified.message);
+      const event = sesProviderEventOf(verified.message, snsMessageIdOf(rawBody), new Date(this.#now()));
       if (!event) {
         this.o.signals?.event('ses', 'UNKNOWN', 'ignored');
-        return { accepted: true, kind: null };
+        return { accepted: true, kind: legacy?.kind ?? null };
       }
-      this.o.signals?.event('ses', event.kind, 'accepted');
-      this.o.log?.({ provider: 'ses', kind: event.kind, messageId: event.providerMessageId });
+      const result = await this.#ingest(event);
+      this.o.signals?.event('ses', event.kind, result);
+      this.o.log?.({ provider: 'ses', kind: event.kind, messageId: event.providerMessageId, result });
       return { accepted: true, kind: event.kind };
     } catch (e) {
       const reason = e instanceof ProviderWebhookError ? e.code : e instanceof Error ? e.name : 'unknown';
@@ -60,7 +90,7 @@ export class ProviderEvents {
     }
   }
 
-  sms(rawBody: Buffer, headers: Record<string, HeaderValue>): { accepted: true; kind: string | null } {
+  async sms(rawBody: Buffer, headers: Record<string, HeaderValue>): Promise<{ accepted: true; kind: string | null }> {
     const cfg = this.o.wiring?.sms;
     if (!cfg) throw new ProviderWebhookError('MALFORMED', '문자 결과 웹훅이 설정되지 않았습니다');
     try {
@@ -70,7 +100,12 @@ export class ProviderEvents {
           signature: headerOf(headers, 'x-solapi-signature'),
           eventName: headerOf(headers, 'x-solapi-event-name'),
         },
-        { secret: cfg.secret, nowMs: cfg.now?.() ?? Date.now(), ...(cfg.toleranceMs !== undefined ? { toleranceMs: cfg.toleranceMs } : {}) },
+        {
+          secret: cfg.secret,
+          nowMs: cfg.now?.() ?? this.#now(),
+          ...(cfg.toleranceMs !== undefined ? { toleranceMs: cfg.toleranceMs } : {}),
+          ...(cfg.maxBytes !== undefined ? { maxBytes: cfg.maxBytes } : {}),
+        },
       );
       let parsed: unknown;
       try {
@@ -78,14 +113,16 @@ export class ProviderEvents {
       } catch {
         throw new ProviderWebhookError('MALFORMED', '문자 결과 본문이 JSON이 아닙니다');
       }
-      const events = solapiEventsOf(parsed);
+      const legacy = solapiEventsOf(parsed);
+      const events = solapiProviderEventsOf(parsed, new Date(this.#now()));
       if (events.length === 0) {
         this.o.signals?.event('solapi', 'UNKNOWN', 'ignored');
-        return { accepted: true, kind: null };
+        return { accepted: true, kind: legacy[0]?.kind ?? null };
       }
       for (const event of events) {
-        this.o.signals?.event('solapi', event.kind, 'accepted');
-        this.o.log?.({ provider: 'solapi', kind: event.kind, messageId: event.providerMessageId });
+        const result = await this.#ingest(event);
+        this.o.signals?.event('solapi', event.kind, result);
+        this.o.log?.({ provider: 'solapi', kind: event.kind, messageId: event.providerMessageId, result });
       }
       return { accepted: true, kind: events[0]!.kind };
     } catch (e) {
@@ -94,26 +131,91 @@ export class ProviderEvents {
       throw e;
     }
   }
+
+  /** 이벤트 표에 멱등하게 적고, 원장에 붙는다. 같은 사건은 표·원장을 늘리지 않는다 */
+  async #ingest(event: ProviderResultEvent): Promise<'accepted' | 'duplicate'> {
+    if (!this.o.store) return 'accepted';
+    const receivedAt = new Date(this.#now());
+    const created = await this.o.store.insertProviderEvent({
+      provider: event.provider,
+      providerEventId: event.providerEventId,
+      providerMessageId: event.providerMessageId,
+      eventType: event.eventType,
+      resultCode: event.resultCode,
+      occurredAt: event.occurredAt,
+      receivedAt,
+      appliedAt: null,
+    });
+    if (!created) return 'duplicate';
+    if (!event.providerMessageId) return 'accepted';
+    const delivery = await this.o.store.findDeliveryByProviderMessageId(event.providerMessageId);
+    if (!delivery) {
+      this.o.signals?.orphan?.(event.provider);
+      return 'accepted';
+    }
+    const applied = await this.o.store.applyProviderResult({
+      dedupKey: delivery.dedupKey,
+      sentAt: delivery.sentAt,
+      providerStatus: event.providerStatus,
+      providerResultCode: event.resultCode,
+      providerEventId: event.providerEventId,
+      occurredAt: event.occurredAt,
+    });
+    if (applied) {
+      await this.o.store.markProviderEventApplied(event.provider, event.providerEventId, receivedAt);
+      // 영구 반송·스팸 신고는 CS 건을 연다(notify §4.9.3). 같은 주소로 자동 재발송하지 않는다
+      if (event.provider === 'ses' && (event.providerStatus === 'COMPLAINED' || (event.providerStatus === 'BOUNCED' && isPermanentBounce(event.resultCode)))) {
+        await this.o.csCases?.open({
+          type: 'NOTIFY_EMAIL_UNDELIVERED',
+          deliveryId: delivery.deliveryId ?? null,
+          provider: event.provider,
+          resultCode: event.resultCode,
+          occurredAt: event.occurredAt,
+        });
+      }
+    }
+    return 'accepted';
+  }
+
+  #now(): number {
+    return this.o.clock?.() ?? Date.now();
+  }
+}
+
+/** SNS 원문에서 MessageId만 읽는다(서명 검증을 마친 뒤에만 쓴다). 실패하면 빈 글자 */
+function snsMessageIdOf(rawBody: string): string {
+  try {
+    const parsed = JSON.parse(rawBody) as { MessageId?: unknown };
+    return typeof parsed.MessageId === 'string' ? parsed.MessageId : '';
+  } catch {
+    return '';
+  }
 }
 
 /** 대행사 웹훅 지표. 라벨은 다섯 이름만 쓰고 계정·주소·전화번호·메시지 ID를 넣지 않는다 */
 export class ProviderEventsMetrics implements ProviderEventSignals {
   #events: Counter<string> | undefined;
   #rejected: Counter<string> | undefined;
+  #orphan: Counter<string> | undefined;
 
   register(registry: Registry): void {
     if (!this.#events) {
       this.#events = new Counter({ name: PROVIDER_EVENTS_METRIC, help: '대행사 결과 웹훅 사건', labelNames: [...PROVIDER_EVENTS_LABELS], registers: [registry] });
       this.#rejected = new Counter({ name: PROVIDER_REJECTED_METRIC, help: '대행사 결과 웹훅 거절', labelNames: [...PROVIDER_REJECTED_LABELS], registers: [registry] });
+      this.#orphan = new Counter({ name: 'notify_provider_event_orphan_total', help: '원장에 없는 메시지의 늦은 제공자 사건', registers: [registry] });
     }
   }
 
-  event(provider: 'ses' | 'solapi', kind: string, result: 'accepted' | 'ignored'): void {
+  event(provider: 'ses' | 'solapi', kind: string, result: 'accepted' | 'ignored' | 'duplicate'): void {
     this.#events?.inc({ provider, kind, result });
   }
 
   rejected(provider: 'ses' | 'solapi', reason: string): void {
     this.#rejected?.inc({ provider, reason });
+  }
+
+  orphan(): void {
+    this.#orphan?.inc();
   }
 }
 

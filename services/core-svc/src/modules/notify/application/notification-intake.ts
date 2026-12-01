@@ -4,6 +4,7 @@ import { type Clock, uuidv7 } from '@peaket/platform';
 import {
   ALIMTALK_ALLOWED_KINDS,
   assertVars,
+  bookingAlimtalkDedupKey,
   FAN_NOTICE_KINDS,
   FanNotifyProblem,
   isSubscriptionNotice,
@@ -208,6 +209,13 @@ export class NotificationIntake {
     };
     const email = await this.enqueue({ ...base, channel: 'EMAIL', dedupKey: `BOOKING_CONFIRMED:${e.orderId}:CONFIRMED:${e.accountId}:EMAIL` });
     out[email] += 1;
+    // 알림톡 하나(문자 대체). 템플릿 심사·계정 전에는 worker가 FAILED/DEAD로 남기고 문자 대체도 하지 않는다(§4.8)
+    const talk = await this.enqueue({
+      ...base,
+      channel: 'ALIMTALK',
+      dedupKey: bookingAlimtalkDedupKey({ orderId: e.orderId, accountId: e.accountId }),
+    });
+    out[talk] += 1;
     for (const sub of await this.d.store.listPushSubscriptions(e.accountId)) {
       const r = await this.enqueue({
         ...base,

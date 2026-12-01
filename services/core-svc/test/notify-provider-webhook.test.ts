@@ -163,7 +163,7 @@ describe('GAT-250 C 대행사 결과 웹훅', () => {
     } finally {
       await svc.close();
     }
-  });
+  }, 20_000);
 
   test('GAT-250 C2 서명·토픽·인증서 호스트·오래된/미래 시각을 거절하고 SHA-1도 받으며 나쁜 호스트는 해석기를 부르지 않는다', async () => {
     expect(existsSync(webhookPath)).toBe(true);

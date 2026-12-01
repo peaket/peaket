@@ -9,6 +9,8 @@ export type SubscriptionEndReason = 'SENT_MAX' | 'BOOKED' | 'SALE_ENDED';
 export type NotificationChannel = 'EMAIL' | 'WEB_PUSH' | 'ALIMTALK' | 'SMS';
 export type JobStatus = 'PENDING' | 'RETRYING' | 'DEAD';
 export type DeliveryStatus = 'PENDING' | 'SENT' | 'FAILED' | 'DEAD' | 'EXPIRED';
+/** 제공자 결과(notify §4.9.3). FAILED는 Solapi 3xxx처럼 제공자가 끝난 실패를 알린 경우다 */
+export type ProviderStatus = 'ACCEPTED' | 'DELIVERED' | 'BOUNCED' | 'COMPLAINED' | 'REJECTED' | 'DELAYED' | 'FAILED' | 'UNKNOWN';
 export type PushService = 'FCM' | 'MOZILLA' | 'APPLE' | 'WNS';
 export type FanNoticeKind =
   | 'BOOKING_CONFIRMED'
@@ -64,9 +66,10 @@ export const isSubscriptionNotice = (kind: FanNoticeKind): boolean => SUBSCRIPTI
 export const nightSkipsWebPush = (kind: FanNoticeKind): boolean => kind !== 'AD';
 
 /** 문자로 바로 보내는 종류(d5 §9.1 4144: 공연 전날·당일 아침 월렛, 입장 24시간 전 키 미등록) */
-export const SMS_ALLOWED_KINDS: ReadonlySet<FanNoticeKind> = new Set(['WALLET_OPEN_REMINDER']);
-/** 알림톡으로 보낼 수 있는 종류(d5 §9.1). 광고는 넣지 않는다. worker 연결은 템플릿 심사 전이라 미실행이다 */
+export const SMS_ALLOWED_KINDS: ReadonlySet<FanNoticeKind> = new Set(['WALLET_OPEN_REMINDER', 'BOOKING_CONFIRMED']);
+/** 알림톡으로 보낼 수 있는 종류(d5 §9.1). 광고는 넣지 않는다. 예매 확정은 §4.8·§4.10.2 */
 export const ALIMTALK_ALLOWED_KINDS: ReadonlySet<FanNoticeKind> = new Set([
+  'BOOKING_CONFIRMED',
   'WALLET_OPEN_REMINDER',
   'EVENT_CANCELLATION_CONFIRMED',
   'EVENT_POSTPONED',
@@ -76,13 +79,21 @@ export const ALIMTALK_ALLOWED_KINDS: ReadonlySet<FanNoticeKind> = new Set([
 /** 웹 푸시가 주 채널인 거래·안전 알림. 웹 푸시가 끝내 실패하면 문자 대체를 허용한다(d5 §9.1 4217) */
 export const WEB_PUSH_PRIMARY_KINDS: ReadonlySet<FanNoticeKind> = new Set(['LOGIN_METHOD_LINKED', 'LOGIN_METHOD_UNLINKED', 'ACCOUNT_MERGED']);
 export const SMS_MAX_CHARS = 2_000;
+/** 국내 SMS 한 건의 목표 바이트. 넘으면 LMS다(notify §4.8·§4.10.2) */
+export const SMS_TARGET_BYTES = 90;
 const SMS_FALLBACK_SUFFIX = ':SMS:fallback';
 export const smsFallbackDedupKey = (o: { kind: string; targetId: string; accountId: string }): string => `${o.kind}:${o.targetId}:${o.accountId}${SMS_FALLBACK_SUFFIX}`;
 export const isSmsFallbackJob = (dedupKey: string): boolean => dedupKey.endsWith(SMS_FALLBACK_SUFFIX);
-/** 문자 작업을 보내도 되는가: 직접 허용 종류 또는 웹 푸시 주 채널의 대체 작업 */
+/** 예매 확정 알림톡 작업의 중복 키(§4.8). 문자 대체여도 채널 자리는 ALIMTALK 그대로다 */
+export const bookingAlimtalkDedupKey = (o: { orderId: string; accountId: string }): string => `BOOKING_CONFIRMED:${o.orderId}:CONFIRMED:${o.accountId}:ALIMTALK`;
+/** 대행사가 한 요청에서 대체하지 못했을 때 만드는 문자 작업(§4.8). 알림톡·문자가 둘 다 가지 않게 한다 */
+export const BOOKING_SMS_FALLBACK_SUFFIX = ':SMS';
+export const bookingSmsFallbackDedupKey = (alimtalkDedupKey: string): string => `${alimtalkDedupKey}${BOOKING_SMS_FALLBACK_SUFFIX}`;
+export const isBookingSmsFallbackJob = (dedupKey: string): boolean => dedupKey.startsWith('BOOKING_CONFIRMED:') && dedupKey.endsWith(BOOKING_SMS_FALLBACK_SUFFIX);
+/** 문자 작업을 보내도 되는가: 직접 허용 종류, 웹 푸시 주 채널의 대체, 예매 확정 알림톡의 대체 */
 export const isSmsJobAllowed = (kind: string, dedupKey: string): boolean => {
   const k = kind as FanNoticeKind;
-  return SMS_ALLOWED_KINDS.has(k) || (isSmsFallbackJob(dedupKey) && WEB_PUSH_PRIMARY_KINDS.has(k));
+  return SMS_ALLOWED_KINDS.has(k) || (isSmsFallbackJob(dedupKey) && WEB_PUSH_PRIMARY_KINDS.has(k)) || isBookingSmsFallbackJob(dedupKey);
 };
 
 export const FAN_NOTICE_KINDS: readonly FanNoticeKind[] = [
@@ -133,7 +144,9 @@ const SUBSCRIPTION_KEY = /^[A-Za-z0-9_-]{43}$/;
 /** 구독 하나에 묶인 웹 푸시 작업이면 그 구독 키. 계정 단위 작업(로그인 수단·병합 등)이면 undefined(그 계정의 모든 구독에 보낸다) */
 export function webPushTargetOf(kind: string, dedupKey: string): string | undefined {
   if (!(TICKET_KEY_NOTICE_KINDS as readonly string[]).includes(kind) && kind !== 'BOOKING_CONFIRMED') return undefined;
-  const parts = dedupKey.split(':');
+  // 다시 보내기 작업은 끝에 :resend:{n}이 붙는다. 구독 대상은 원래 키로 고른다
+  const base = dedupKey.replace(/:resend:\d+$/, '');
+  const parts = base.split(':');
   if (parts.length !== 6 || parts[4] !== 'WEB_PUSH') return undefined;
   const key = parts[5]!;
   return SUBSCRIPTION_KEY.test(key) ? key : undefined;
@@ -346,13 +359,61 @@ export function messageOf(kind: FanNoticeKind, vars: Vars): NoticeMessage {
 /** 문자 본문: d5 §9.1 4190의 `[피켓]` 머리 + 제목 + 줄바꿈 + 본문 */
 export const smsBodyOf = (msg: NoticeMessage): string => `[피켓] ${msg.title}\n${msg.body}`;
 
+/**
+ * 예매 확정 문자 대체 본문(notify §4.8·§4.10.2). 90바이트 SMS를 목표로 하고 넘으면 LMS다.
+ * 좌석·금액·예매번호·링크·개인정보를 넣지 않는다. 공연명은 공개 정보라 싣는다.
+ */
+export const bookingSmsBodyOf = (vars: Vars): string => {
+  const production = typeof vars.productionName === 'string' && vars.productionName.trim() !== '' ? vars.productionName.trim() : '공연';
+  return `피켓: ${production} 예매가 확정되었습니다. 자세한 내용은 마이 티켓에서 확인하세요.`;
+};
+
+/** 알림톡 템플릿 변수(§4.10.2). 템플릿의 `#{공연명}`·`#{회차일시}`와 이름이 같아야 한다. 좌석·금액·예매번호·링크는 넣지 않는다 */
+export const bookingTemplateVariables = (vars: Vars): Record<string, string> => ({
+  공연명: typeof vars.productionName === 'string' ? vars.productionName : '공연',
+  회차일시: kstText(typeof vars.eventStartsAt === 'string' ? vars.eventStartsAt : undefined),
+});
+
+/** 국내 SMS/LMS를 가르는 바이트 수. Solapi·통신사 기준에 맞춰 ASCII 1바이트, 한글 등 BMP 글자 2바이트, 그 밖 3바이트로 센다 */
+export const smsByteLength = (body: string): number => {
+  let n = 0;
+  for (const ch of body) {
+    const cp = ch.codePointAt(0)!;
+    n += cp <= 0x7f ? 1 : cp <= 0xffff ? 2 : 3;
+  }
+  return n;
+};
+export const smsChannelOf = (body: string): 'SMS' | 'LMS' => (smsByteLength(body) <= SMS_TARGET_BYTES ? 'SMS' : 'LMS');
+
+/**
+ * E.164(`+821012345678`)를 Solapi 국내 표기(`01012345678`)로 바꾼다(notify §4.8, ADR-0387).
+ * 국내 번호가 아니면 null이다. 해외 번호는 이메일·웹 푸시만 보낸다.
+ */
+export function domesticPhoneOf(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const compact = raw.replace(/[\s()-]/g, '');
+  let digits: string;
+  if (compact.startsWith('+82')) digits = `0${compact.slice(3)}`;
+  else if (compact.startsWith('82') && compact.length >= 11) digits = `0${compact.slice(2)}`;
+  else digits = compact;
+  if (!/^0\d{8,10}$/.test(digits)) return null;
+  return digits;
+}
+
 /** 등록 시각(ISO 8601)을 KST 'YYYY-MM-DD HH:mm'으로. 읽지 못하면 '방금' */
 function kstMinuteText(iso: string | undefined): string {
   const ms = iso ? Date.parse(iso) : Number.NaN;
   if (!Number.isFinite(ms)) return '방금';
+  return kstText(iso);
+}
+
+/** 알림톡 템플릿에 넣는 KST 표기. 시각을 읽지 못하면 빈 글자다 */
+function kstText(iso: string | undefined): string {
+  const ms = iso ? Date.parse(iso) : Number.NaN;
+  if (!Number.isFinite(ms)) return '';
   const d = new Date(ms + 9 * 60 * 60 * 1000);
   const two = (n: number) => String(n).padStart(2, '0');
-  return `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}(KST)`;
+  return `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`;
 }
 
 /** 21:00:00 이상 08:00:00 미만 KST. 한국은 서머타임이 없어 UTC+9로 계산한다 */

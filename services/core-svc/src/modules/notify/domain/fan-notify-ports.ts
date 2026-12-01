@@ -1,6 +1,6 @@
 // BAT-455 팬 알림 저장·전송 포트: 신청·푸시 구독·발송 원장·받는 사람 조회·이메일·웹 푸시.
-import type { NotificationChannel } from './fan-notify.js';
-import type { NotificationSubscription, PushSubscriptionRecord, NotificationJob, NotificationDeliveryRecord } from './fan-notify-records.js';
+import type { NotificationChannel, ProviderStatus } from './fan-notify.js';
+import type { NotificationSubscription, PushSubscriptionRecord, NotificationJob, NotificationDeliveryRecord, NotificationProviderEventRecord } from './fan-notify-records.js';
 
 export * from './fan-notify-records.js';
 
@@ -53,8 +53,23 @@ export interface FanNotifyStore {
   deleteJob(dedupKey: string): Promise<void>;
   insertDelivery(record: NotificationDeliveryRecord): Promise<void>;
   findDelivery(dedupKey: string): Promise<NotificationDeliveryRecord | undefined>;
+  /** CS 다시 보내기 대상(delivery_id). 파티션 표라 같은 UUID가 둘일 확률은 무시한다 */
+  findDeliveryById(deliveryId: string): Promise<NotificationDeliveryRecord | undefined>;
+  /** 제공자 웹훅의 메시지 ID로 마지막 배송을 찾는다 */
+  findDeliveryByProviderMessageId(providerMessageId: string): Promise<NotificationDeliveryRecord | undefined>;
   listDeliveries(accountId: string, limit: number): Promise<NotificationDeliveryRecord[]>;
   purgeDedupBefore(cutoff: Date): Promise<number>;
+
+  // 제공자 사건(notification_provider_event, ADR-0388). 본문·주소·전화번호는 넣지 않는다
+  insertProviderEvent(record: NotificationProviderEventRecord): Promise<boolean>;
+  markProviderEventApplied(provider: 'ses' | 'solapi', providerEventId: string, appliedAt: Date): Promise<void>;
+  /** 더 새로운 사건일 때만 원장의 provider_* 칸을 바꾼다. 바꿨으면 true */
+  applyProviderResult(o: { dedupKey: string; sentAt: Date; providerStatus: ProviderStatus; providerResultCode: string | null; providerEventId: string; occurredAt: Date }): Promise<boolean>;
+
+  // CS 다시 보내기 상한(notify §4.10.1)
+  countResendsForDelivery(deliveryId: string): Promise<number>;
+  countResendsForOrderSince(orderId: string, since: Date): Promise<number>;
+  hasPendingResendForDelivery(deliveryId: string): Promise<boolean>;
 }
 
 export interface Recipient {
@@ -92,11 +107,19 @@ export interface BookingNoticeView {
   phoneE164: string | null;
   eventId: string;
   tierIds: readonly string[];
+  /** CS 다시 보내기의 vars 재조립용. purchase notice-view가 아직 주지 않으면 알림함 vars로 대신한다 */
+  amount?: number;
+  items?: readonly { tierId: string; count: number }[];
 }
 
 export interface BookingNoticeReader {
   /** 원격 읽기 실패는 던진다(쓰임새가 재시도·보류) */
   get(orderId: string): Promise<BookingNoticeView | undefined>;
+  /**
+   * 알림톡·문자에만 쓰는 번호 조회(§4.8 E14). 이 조회가 느리거나 실패해도 이메일·웹 푸시는 그대로 간다.
+   * 없으면 `get`의 phoneE164를 쓴다.
+   */
+  getPhone?(orderId: string): Promise<string | null>;
 }
 
 export interface SellerNoticeInfo {
@@ -144,6 +167,18 @@ export interface NotifySignals {
   suppressed(reason: 'not_confirmed' | 'not_allowed' | 'night' | 'quiet_ad' | 'unsubscribed' | 'expired'): void;
   tierNameMissing(): void;
   bookingNoInvalid(): void;
+  /** 알림톡·문자를 건너뛴 수(no_phone·foreign). 이메일·웹 푸시는 그대로 간다 */
+  textSkipped?(reason: 'no_phone' | 'foreign' | 'budget' | 'not_allowed'): void;
+  /** 알림톡 응답(provider, result). 결과 코드는 라벨에 넣지 않는다 */
+  alimtalkResponse?(result: 'accepted' | 'fallback' | 'rejected' | 'retry'): void;
+  /** 알림톡이 같은 요청에서 문자로 대체된 수 */
+  smsFallback?(): void;
+  /** 발송 성공의 비용(원). 라벨에 계정·주문·번호를 넣지 않는다 */
+  cost?(provider: 'ses' | 'solapi', channel: 'EMAIL' | 'ALIMTALK' | 'SMS' | 'LMS'): void;
+  /** 월 예산이 바닥나 SMS 대체를 멈춰야 하는가. 예매 확인서 이메일은 계속 간다 */
+  budgetExhausted?(): boolean;
+  /** CS 다시 보내기 결과(created·duplicate·rejected) */
+  resend?(result: 'created' | 'duplicate' | 'rejected' | 'rate_limited'): void;
 }
 
 export interface MailMessage {
@@ -215,10 +250,23 @@ export interface SmsMessage {
   kind?: string;
   /** 알림톡 템플릿 변수(호출자가 허용 목록으로 만든 값만) */
   templateVariables?: Record<string, string>;
+  /** 문안 판(§4.10.2의 {kind, locale, version} → templateId 매핑) */
+  templateVersion?: string;
+  /** 알림톡 언어. 1차는 ko만 */
+  locale?: 'ko' | 'en' | 'ja' | 'zh';
+  /** 알림톡 실패 시 같은 요청에서 문자로 대체할지. 예산 100%면 false다 */
+  allowSmsFallback?: boolean;
 }
 
 export interface SmsSendResult {
   providerMessageId?: string;
+  /** 실제로 나간 채널. 알림톡이 문자로 대체되면 SMS/LMS다 */
+  channel?: 'ALIMTALK' | 'SMS' | 'LMS';
+}
+
+/** 반송·스팸 신고 때 CS 건을 여는 포트(notify §4.9.3, ADR-0388). 실제 ops-svc 연결은 후속이다 */
+export interface NotifyCsCaseSink {
+  open(input: { type: 'NOTIFY_EMAIL_UNDELIVERED'; deliveryId: string | null; provider: 'ses' | 'solapi'; resultCode: string | null; occurredAt: Date }): Promise<void> | void;
 }
 
 export interface SmsTransport {

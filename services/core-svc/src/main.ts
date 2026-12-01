@@ -255,8 +255,13 @@ const searchDatabase = createDatabase({ url: searchUrl, applicationName: `${SERV
 const NOTIFY_POOL_MAX = 4;
 const notifyDatabase = createDatabase({ url: notifyUrl, applicationName: `${SERVICE}-notify`, max: NOTIFY_POOL_MAX });
 // F-06-8 예매 확정 알림: notice-view·catalog·held_event·지표 5종을 실제 조립한다(ADR-0388).
+// F-06-9는 다시 보내기·문자 대체·제공자 이벤트와 월 예산 지표를 같은 조립에 더한다(ADR-0389).
 // purchase 주소가 없으면 notice-view만 unwired이고, 그때는 이 알림 작업이 재시도·보류된다.
-const notifySignals = new PromNotifySignals();
+const notifyBudgetKrw = Number(process.env.PEAKET_NOTIFY_MONTHLY_BUDGET_KRW ?? 0);
+if (!Number.isFinite(notifyBudgetKrw) || notifyBudgetKrw < 0) throw new Error('PEAKET_NOTIFY_MONTHLY_BUDGET_KRW는 0 이상 숫자여야 합니다');
+const notifyKrwPerUsd = Number(process.env.PEAKET_NOTIFY_KRW_PER_USD ?? 1_400);
+if (!Number.isFinite(notifyKrwPerUsd) || notifyKrwPerUsd <= 0) throw new Error('PEAKET_NOTIFY_KRW_PER_USD는 0보다 큰 숫자여야 합니다');
+const notifySignals = new PromNotifySignals({ monthlyBudgetKrw: notifyBudgetKrw, krwPerUsd: notifyKrwPerUsd });
 const bookingNotice = purchaseHttpUrl
   ? new HttpBookingNoticeReader(createExternalHttpClient({ provider: 'purchase-svc', baseUrl: purchaseHttpUrl, timeoutCapMs: 300 }), process.env.PEAKET_INTERNAL_TOKEN)
   : undefined;
@@ -331,6 +336,10 @@ const service = await createService({
         bookingCatalog,
         heldEvents: bookingHeldEvents,
         notifySignals,
+        // 반송·스팸 신고의 CS 건은 ops-svc 사건 표가 정본이다. 연결 전에는 경보 로그로 남긴다(notify §4.9.3)
+        csCases: {
+          open: (input) => console.log(JSON.stringify({ level: 'warn', kind: 'notify-cs-case-open', ...input, occurredAt: input.occurredAt.toISOString() })),
+        },
       },
     },
     identityGrpc,

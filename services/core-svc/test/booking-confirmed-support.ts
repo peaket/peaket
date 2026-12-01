@@ -7,6 +7,7 @@ import { fakeClock, type FakeClock } from '@peaket/platform';
 import {
   FakeMailTransport,
   FakePushTransport,
+  FakeSmsTransport,
   FanNotificationWorker,
   MemoryFanNotifyStore,
   MemoryRecipientDirectory,
@@ -218,6 +219,7 @@ export interface Setup {
   store: MemoryFanNotifyStore;
   mail: FakeMailTransport;
   push: FakePushTransport;
+  sms: FakeSmsTransport;
   recipients: MemoryRecipientDirectory;
   accountId: string;
   orderId: string;
@@ -252,6 +254,7 @@ export function setupBooking(o: SetupOptions = {}): Setup {
   const store = new MemoryFanNotifyStore();
   const mail = new FakeMailTransport();
   const push = new FakePushTransport();
+  const sms = new FakeSmsTransport();
   const recipients = new MemoryRecipientDirectory();
   const accountId = randomUUID();
   const orderId = randomUUID();
@@ -324,6 +327,7 @@ export function setupBooking(o: SetupOptions = {}): Setup {
     store,
     mail,
     push,
+    sms,
     recipients,
     clock,
     optOutKey: OPTOUT_KEY,
@@ -340,6 +344,7 @@ export function setupBooking(o: SetupOptions = {}): Setup {
     store,
     mail,
     push,
+    sms,
     recipients,
     accountId,
     orderId,

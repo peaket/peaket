@@ -1,6 +1,7 @@
 // F-06-6 GAT-250 대행사 결과 웹훅의 순수 검증·분류. SNS 서명은 인증서를 비동기로 받아 확인한다.
 // 실제 인증서·대행사에 닿지 않는다(해석기 주입). 정본: docs/features/notify.md §4.4·§10·§11, 계획 §3.4.
 import { createHash, createHmac, createVerify, timingSafeEqual } from 'node:crypto';
+import type { ProviderStatus } from './fan-notify.js';
 
 export type ProviderEventKind = 'BOUNCE' | 'COMPLAINT' | 'DELIVERY' | 'SMS_DELIVERED' | 'SMS_FAILED';
 export interface ProviderEvent {
@@ -143,11 +144,13 @@ export function sesEventOf(message: unknown): ProviderEvent | null {
  * Solapi 결과 웹훅 서명(X-Solapi-Signature)을 검증한다.
  * 서명 키는 SHA1(secret)의 소문자 hex 문자열이고, HMAC-SHA256은 `<t>.<원문 본문>` 바이트에 건다.
  * t는 unix 초이며 5분 밖이면 거절한다. 비교는 상수 시간이고 오류에 비밀을 싣지 않는다.
+ * 본문은 32KiB [가정]를 넘으면 받지 않는다(notify §4.9.3).
  */
 export function verifyProviderWebhook(
   input: { rawBody: Buffer; signature: string | undefined; eventName?: string | undefined },
-  o: { secret: string; nowMs: number; toleranceMs?: number },
+  o: { secret: string; nowMs: number; toleranceMs?: number; maxBytes?: number },
 ): void {
+  if (input.rawBody.length > (o.maxBytes ?? 32 * 1024)) bad('TOO_LARGE', 'Solapi 본문이 너무 큽니다');
   if (input.eventName !== undefined && input.eventName !== 'SINGLE-REPORT') bad('MALFORMED', 'Solapi 이벤트 이름이 SINGLE-REPORT가 아닙니다');
   const parts = new Map<string, string>();
   for (const piece of (input.signature ?? '').split(',')) {
@@ -174,10 +177,151 @@ export function solapiEventsOf(payload: unknown): ProviderEvent[] {
   for (const row of payload) {
     if (row === null || typeof row !== 'object') continue;
     const m = row as { statusCode?: unknown; messageId?: unknown };
-    const code = typeof m.statusCode === 'string' || typeof m.statusCode === 'number' ? String(m.statusCode) : '';
+    const code = statusCodeOf(m.statusCode) ?? '';
     const kind = code === '4000' ? 'SMS_DELIVERED' : code === '5000' ? 'SMS_FAILED' : null;
     if (!kind) continue;
     out.push({ kind, providerMessageId: typeof m.messageId === 'string' ? m.messageId : null });
   }
   return out;
 }
+
+// ── F-06-9 제공자 결과 사건(notification_provider_event, ADR-0388) ─────────────────────────────
+const PROVIDER_EMAIL_EVENTS = [
+  { ses: 'Delivery', status: 'DELIVERED', kind: 'DELIVERY' },
+  { ses: 'Bounce', status: 'BOUNCED', kind: 'BOUNCE' },
+  { ses: 'Complaint', status: 'COMPLAINED', kind: 'COMPLAINT' },
+  { ses: 'Reject', status: 'REJECTED', kind: 'REJECT' },
+  { ses: 'DeliveryDelay', status: 'DELAYED', kind: 'DELIVERY_DELAY' },
+] as const;
+
+export interface ProviderResultEvent {
+  provider: 'ses' | 'solapi';
+  providerEventId: string;
+  providerMessageId: string | null;
+  /** 제공자 사건 종류(SES eventType, Solapi SINGLE-REPORT) */
+  eventType: string;
+  /** 우리 분류(DELIVERY·BOUNCE·COMPLAINT·REJECT·DELIVERY_DELAY·SMS_DELIVERED·SMS_FAILED) */
+  kind: string;
+  providerStatus: ProviderStatus;
+  resultCode: string | null;
+  occurredAt: Date;
+  /** Solapi 응답의 type으로 가른 실제 채널(ATA·ATL → ALIMTALK, SMS·LMS → SMS·LMS) */
+  actualChannel?: 'ALIMTALK' | 'SMS' | 'LMS';
+}
+
+/**
+ * SES configuration set 이벤트(SNS Message 안의 JSON)를 결과 사건으로 바꾼다.
+ * 사건 ID는 SNS MessageId다. 본문·받는 주소는 결과에 싣지 않는다.
+ */
+export function sesProviderEventOf(message: unknown, snsMessageId: string, receivedAt: Date): ProviderResultEvent | null {
+  if (message === null || typeof message !== 'object') return null;
+  const m = message as {
+    eventType?: unknown;
+    notificationType?: unknown;
+    mail?: { messageId?: unknown; timestamp?: unknown };
+    bounce?: { bounceType?: unknown; timestamp?: unknown };
+    complaint?: { complaintFeedbackType?: unknown; timestamp?: unknown };
+    reject?: { reason?: unknown };
+    deliveryDelay?: { delayType?: unknown; timestamp?: unknown };
+    delivery?: { timestamp?: unknown };
+  };
+  const type = typeof m.eventType === 'string' ? m.eventType : typeof m.notificationType === 'string' ? m.notificationType : '';
+  const found = PROVIDER_EMAIL_EVENTS.find((e) => e.ses === type);
+  if (!found) return null;
+  const providerMessageId = m.mail && typeof m.mail.messageId === 'string' ? m.mail.messageId : null;
+  const detailTime =
+    (m.bounce && typeof m.bounce.timestamp === 'string' ? m.bounce.timestamp : undefined) ??
+    (m.complaint && typeof m.complaint.timestamp === 'string' ? m.complaint.timestamp : undefined) ??
+    (m.deliveryDelay && typeof m.deliveryDelay.timestamp === 'string' ? m.deliveryDelay.timestamp : undefined) ??
+    (m.delivery && typeof m.delivery.timestamp === 'string' ? m.delivery.timestamp : undefined);
+  const mailTime = m.mail && typeof m.mail.timestamp === 'string' ? m.mail.timestamp : undefined;
+  const occurredAt = dateOf(detailTime ?? mailTime) ?? receivedAt;
+  const resultCode =
+    type === 'Bounce'
+      ? textOf(m.bounce?.bounceType)
+      : type === 'Complaint'
+        ? textOf(m.complaint?.complaintFeedbackType)
+        : type === 'Reject'
+          ? textOf(m.reject?.reason)
+          : type === 'DeliveryDelay'
+            ? textOf(m.deliveryDelay?.delayType)
+            : null;
+  const id = snsMessageId.trim() !== '' ? snsMessageId : `${providerMessageId ?? 'unknown'}:${type}:${occurredAt.getTime()}`;
+  return {
+    provider: 'ses',
+    providerEventId: id,
+    providerMessageId,
+    eventType: type,
+    kind: found.kind,
+    providerStatus: found.status,
+    resultCode,
+    occurredAt,
+  };
+}
+
+/**
+ * Solapi SINGLE-REPORT 배열을 결과 사건으로 바꾼다.
+ * 4000=DELIVERED, 1xxx=REJECTED, 3xxx·5xxx=FAILED, 2xxx(접수·발송 중)는 결과가 확정되지 않아 버린다.
+ * 사건 ID는 reportId가 있으면 그것, 없으면 messageId·statusCode·dateProcessed를 합친 값이다(개인정보 없음).
+ */
+export function solapiProviderEventsOf(payload: unknown, receivedAt: Date): ProviderResultEvent[] {
+  if (!Array.isArray(payload)) return [];
+  const out: ProviderResultEvent[] = [];
+  for (const row of payload) {
+    if (row === null || typeof row !== 'object') continue;
+    const m = row as { statusCode?: unknown; messageId?: unknown; reportId?: unknown; dateProcessed?: unknown; type?: unknown };
+    const code = statusCodeOf(m.statusCode);
+    if (!code) continue;
+    const status = solapiProviderStatusOf(code);
+    if (!status) continue;
+    const messageId = typeof m.messageId === 'string' ? m.messageId : null;
+    const processed = typeof m.dateProcessed === 'string' ? m.dateProcessed : undefined;
+    const occurredAt = dateOf(processed) ?? receivedAt;
+    const reportId = typeof m.reportId === 'string' && m.reportId.trim() !== '' ? m.reportId : `${messageId ?? 'unknown'}:${code}:${processed ?? occurredAt.getTime()}`;
+    const actualChannel = solapiActualChannelOf(m.type);
+    out.push({
+      provider: 'solapi',
+      providerEventId: reportId,
+      providerMessageId: messageId,
+      eventType: 'SINGLE-REPORT',
+      kind: code === '4000' ? 'SMS_DELIVERED' : 'SMS_FAILED',
+      providerStatus: status,
+      resultCode: code,
+      occurredAt,
+      ...(actualChannel ? { actualChannel } : {}),
+    });
+  }
+  return out;
+}
+
+export function solapiProviderStatusOf(code: string): ProviderStatus | null {
+  if (code === '4000') return 'DELIVERED';
+  if (/^1\d{3}$/.test(code)) return 'REJECTED';
+  if (/^2\d{3}$/.test(code)) return null;
+  if (/^3\d{3}$/.test(code) || /^5\d{3}$/.test(code)) return 'FAILED';
+  return null;
+}
+
+export function solapiActualChannelOf(type: unknown): 'ALIMTALK' | 'SMS' | 'LMS' | undefined {
+  if (typeof type !== 'string') return undefined;
+  const t = type.toUpperCase();
+  if (t === 'ATA' || t === 'ATL' || t.startsWith('AT')) return 'ALIMTALK';
+  if (t === 'LMS' || t === 'MMS') return 'LMS';
+  if (t === 'SMS') return 'SMS';
+  return undefined;
+}
+
+/** SES 영구 반송인가(Permanent). 일시 반송은 CS 건을 열지 않는다 */
+export function isPermanentBounce(resultCode: string | null): boolean {
+  return typeof resultCode === 'string' && /^permanent/i.test(resultCode);
+}
+
+const statusCodeOf = (v: unknown): string | null => (typeof v === 'string' || typeof v === 'number' ? String(v) : null);
+const textOf = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v.trim().slice(0, 100) : null);
+const dateOf = (v: string | undefined): Date | null => {
+  if (!v) return null;
+  // Solapi dateProcessed는 시간대가 없는 KST 표기다. 붙여서 읽는다
+  const text = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(v) ? `${v.replace(' ', 'T')}+09:00` : v;
+  const ms = Date.parse(text);
+  return Number.isFinite(ms) ? new Date(ms) : null;
+};

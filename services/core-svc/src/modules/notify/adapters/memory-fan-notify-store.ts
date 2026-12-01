@@ -1,5 +1,6 @@
 // BAT-455 메모리 저장소(단위·HTTP 시험). Drizzle 저장소와 같은 규칙을 지킨다.
-import type { NotificationDeliveryRecord, NotificationJob, NotificationSubscription, PushSubscriptionRecord } from '../domain/fan-notify-records.js';
+import { systemClock, uuidv7 } from '@peaket/platform';
+import type { NotificationDeliveryRecord, NotificationJob, NotificationProviderEventRecord, NotificationSubscription, PushSubscriptionRecord } from '../domain/fan-notify-records.js';
 import type { EnqueueResult, FanNotifyStore } from '../domain/fan-notify-ports.js';
 
 export const subscriptionKeyOfRow = (r: { accountId: string; eventId: string; kind: string }): string => `${r.accountId}:${r.eventId}:${r.kind}`;
@@ -21,6 +22,7 @@ export class MemoryFanNotifyStore implements FanNotifyStore {
   readonly dedup = new Map<string, Date>();
   readonly jobs = new Map<string, NotificationJob>();
   readonly deliveries: NotificationDeliveryRecord[] = [];
+  readonly providerEvents: NotificationProviderEventRecord[] = [];
 
   async findSubscription(accountId: string, eventId: string, kind: 'OPEN' | 'CANCELLATION') {
     return this.subscriptions.get(`${accountId}:${eventId}:${kind}`);
@@ -167,10 +169,16 @@ export class MemoryFanNotifyStore implements FanNotifyStore {
     this.jobs.delete(dedupKey);
   }
   async insertDelivery(record: NotificationDeliveryRecord) {
-    this.deliveries.push({ ...record });
+    this.deliveries.push({ ...record, deliveryId: record.deliveryId ?? uuidv7(systemClock), requestedChannel: record.requestedChannel ?? record.channel, resendNo: record.resendNo ?? 0 });
   }
   async findDelivery(dedupKey: string) {
     return this.deliveries.find((d) => d.dedupKey === dedupKey);
+  }
+  async findDeliveryById(deliveryId: string) {
+    return this.deliveries.find((d) => d.deliveryId === deliveryId);
+  }
+  async findDeliveryByProviderMessageId(providerMessageId: string) {
+    return [...this.deliveries].reverse().find((d) => d.providerMessageId === providerMessageId);
   }
   async listDeliveries(accountId: string, limit: number) {
     return this.deliveries.filter((d) => d.accountId === accountId).sort((a, b) => b.sentAt.getTime() - a.sentAt.getTime()).slice(0, limit);
@@ -184,6 +192,39 @@ export class MemoryFanNotifyStore implements FanNotifyStore {
       }
     }
     return n;
+  }
+
+  async insertProviderEvent(record: NotificationProviderEventRecord): Promise<boolean> {
+    if (this.providerEvents.some((e) => e.provider === record.provider && e.providerEventId === record.providerEventId)) return false;
+    this.providerEvents.push({ ...record });
+    return true;
+  }
+  async markProviderEventApplied(provider: 'ses' | 'solapi', providerEventId: string, appliedAt: Date) {
+    const event = this.providerEvents.find((e) => e.provider === provider && e.providerEventId === providerEventId);
+    if (event) event.appliedAt = appliedAt;
+  }
+  async applyProviderResult(o: { dedupKey: string; sentAt: Date; providerStatus: NonNullable<NotificationDeliveryRecord['providerStatus']>; providerResultCode: string | null; providerEventId: string; occurredAt: Date }): Promise<boolean> {
+    const d = this.deliveries.find((x) => x.dedupKey === o.dedupKey && x.sentAt.getTime() === o.sentAt.getTime());
+    if (!d) return false;
+    if (d.providerUpdatedAt && d.providerUpdatedAt.getTime() >= o.occurredAt.getTime()) return false;
+    d.providerStatus = o.providerStatus;
+    d.providerResultCode = o.providerResultCode;
+    d.providerEventId = o.providerEventId;
+    d.providerUpdatedAt = o.occurredAt;
+    return true;
+  }
+  async countResendsForDelivery(deliveryId: string): Promise<number> {
+    const jobs = [...this.jobs.values()].filter((j) => j.resendOf === deliveryId).length;
+    const deliveries = this.deliveries.filter((d) => d.resendOf === deliveryId).length;
+    return jobs + deliveries;
+  }
+  async countResendsForOrderSince(orderId: string, since: Date): Promise<number> {
+    const jobs = [...this.jobs.values()].filter((j) => j.targetId === orderId && (j.resendNo ?? 0) > 0 && j.createdAt.getTime() >= since.getTime()).length;
+    const deliveries = this.deliveries.filter((d) => d.targetId === orderId && (d.resendNo ?? 0) > 0 && d.createdAt.getTime() >= since.getTime()).length;
+    return jobs + deliveries;
+  }
+  async hasPendingResendForDelivery(deliveryId: string): Promise<boolean> {
+    return [...this.jobs.values()].some((j) => j.resendOf === deliveryId && (j.status === 'PENDING' || j.status === 'RETRYING'));
   }
 }
 

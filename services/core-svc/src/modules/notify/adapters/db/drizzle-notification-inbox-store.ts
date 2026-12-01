@@ -51,6 +51,15 @@ export class DrizzleNotificationInboxStore implements NotificationInboxStore {
     return rows[0]?.n ?? 0;
   }
 
+  async find(accountId: string, logicalKey: string): Promise<NotificationInboxRecord | undefined> {
+    const rows = await this.db.db
+      .select()
+      .from(notificationInbox)
+      .where(and(eq(notificationInbox.accountId, accountId), eq(notificationInbox.logicalKey, logicalKey)))
+      .limit(1);
+    return rows[0] ? rowOf(rows[0]) : undefined;
+  }
+
   async markRead(accountId: string, notificationId: string, now: Date): Promise<boolean> {
     // 이미 읽은 행은 첫 읽은 시각을 지킨다. 한 번의 UPDATE라 같은 요청이 겹쳐도 안전하다
     const rows = await this.db.db

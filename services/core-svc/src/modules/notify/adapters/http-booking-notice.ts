@@ -28,7 +28,9 @@ export class HttpBookingNoticeReader implements BookingNoticeReader {
       typeof body.eventId !== 'string' ||
       !Array.isArray(body.tierIds) ||
       !(body.bookingNo === null || typeof body.bookingNo === 'string') ||
-      !(body.phoneE164 === null || typeof body.phoneE164 === 'string')
+      !(body.phoneE164 === null || typeof body.phoneE164 === 'string') ||
+      !(body.amount === undefined || (typeof body.amount === 'number' && Number.isSafeInteger(body.amount))) ||
+      !(body.items === undefined || (Array.isArray(body.items) && body.items.every((i) => typeof i?.tierId === 'string' && Number.isSafeInteger(i?.count) && i.count >= 0)))
     ) {
       throw new Error('purchase-svc notice-view 모양이 다르다');
     }
@@ -39,6 +41,14 @@ export class HttpBookingNoticeReader implements BookingNoticeReader {
       phoneE164: body.phoneE164 ?? null,
       eventId: body.eventId,
       tierIds: body.tierIds,
+      ...(body.amount !== undefined ? { amount: body.amount } : {}),
+      ...(body.items !== undefined ? { items: body.items } : {}),
     };
+  }
+
+  /** 알림톡·문자에만 쓰는 번호 조회. 같은 notice-view를 한 번 더 읽는다(300ms) */
+  async getPhone(orderId: string): Promise<string | null> {
+    const view = await this.get(orderId);
+    return view?.phoneE164 ?? null;
   }
 }

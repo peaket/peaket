@@ -199,9 +199,9 @@ describe('GAT-250 B 운영 대행 어댑터', () => {
     const r = await t.send({ to: '01099998888', body: '[피켓] 공연 전날 월렛을 열어 주세요', messageKey: 'WALLET_OPEN_REMINDER:e1:a1:SMS' });
 
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.url).toBe('https://api.solapi.com/messages/v4/send');
+    expect(calls[0]!.url).toBe('https://api.solapi.com/messages/v4/send-many/detail');
     expect(calls[0]!.init.method).toBe('POST');
-    expect(JSON.parse(calls[0]!.init.body)).toEqual({ message: { to: '01099998888', from: '01012345678', text: '[피켓] 공연 전날 월렛을 열어 주세요' } });
+    expect(JSON.parse(calls[0]!.init.body)).toEqual({ messages: [{ to: '01099998888', from: '01012345678', text: '[피켓] 공연 전날 월렛을 열어 주세요', country: '82' }] });
     const auth = calls[0]!.init.headers.Authorization ?? calls[0]!.init.headers.authorization ?? '';
     const m = /^HMAC-SHA256 apiKey=([^,]+), date=([^,]+), salt=([^,]+), signature=([0-9a-f]+)$/.exec(auth);
     expect(m).not.toBeNull();
@@ -267,10 +267,11 @@ describe('GAT-250 B 운영 대행 어댑터', () => {
       kind: 'REFUNDED',
       templateVariables: { orderNo: '1234' },
     });
-    const message = bodies[0]!.message as Record<string, unknown>;
+    const message = (bodies[0]!.messages as Record<string, unknown>[])[0]!;
     expect(message.to).toBe('01099998888');
     expect(message.from).toBe('01012345678');
-    expect(message.kakaoOptions).toEqual({ pfId: 'pf-test', templateId: 'tpl-refund', variables: { orderNo: '1234' } });
+    expect(message.country).toBe('82');
+    expect(message.kakaoOptions).toEqual({ pfId: 'pf-test', templateId: 'tpl-refund', variables: { orderNo: '1234' }, disableSms: false });
     expect(r.providerMessageId).toBe('kakao-1');
 
     await expect(t.send({ to: '01099998888', body: '[피켓] x', messageKey: 'AD:o:a:ALIMTALK', kind: 'AD' })).rejects.toMatchObject({ kind: 'PERMANENT', message: /template/ });

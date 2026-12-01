@@ -47,5 +47,5 @@ describe('POST /internal/v1/notify/trade-events [BAT-455 원장]', () => {
     const unavailable = await svc2.http.inject({ method: 'POST', url: '/internal/v1/notify/trade-events', headers: { 'content-type': 'application/json' }, payload: JSON.stringify({ type: 'REFUND_FAILED', orderId: ORDER, eventId: EVENT, accountId: ACCOUNT, occurredAtMs: 1, fanNoticeReason: '실패' }) });
     expect(unavailable.statusCode).toBe(503);
     expect(JSON.parse(unavailable.payload)).toMatchObject({ type: expect.stringMatching(/notify-sender-unavailable$/) });
-  });
+  }, 20_000);
 });

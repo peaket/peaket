@@ -1,9 +1,14 @@
 // BAT-455 GAT-250 발송 워커: 임대한 낱건을 이메일·웹 푸시로 보내고 결과를 원장에 남긴다.
 // 실패는 이 작업·기록 표만 바꾼다(예매·결제·발권을 되돌리지 않는다, notify §10).
-import type { Clock } from '@peaket/platform';
+import { type Clock, uuidv7 } from '@peaket/platform';
 import {
+  bookingSmsBodyOf,
+  bookingSmsFallbackDedupKey,
+  bookingTemplateVariables,
+  domesticPhoneOf,
   FanNotifyProblem,
   isAdSendAllowed,
+  isBookingSmsFallbackJob,
   isNightKst,
   isSmsJobAllowed,
   isSubscriptionNotice,
@@ -17,6 +22,7 @@ import {
   notificationRetryDelayMs,
   optOutTokenFor,
   type FanNoticeKind,
+  type NotificationChannel,
 } from '../domain/fan-notify.js';
 import {
   MailTransportError,
@@ -179,10 +185,13 @@ export class FanNotificationWorker {
       return;
     }
     if (job.channel === 'SMS') {
-      await this.#sms(job, now, out);
+      await this.#sms(job, now, out, notice);
       return;
     }
-    // 알림톡은 대행 계약 전이다. 지금은 영구 실패로 남긴다(ADR-0060 결정 13)
+    if (job.channel === 'ALIMTALK') {
+      await this.#alimtalk(job, now, out, notice);
+      return;
+    }
     await this.#terminate(job, now, 'DEAD', null, out, 'dead');
   }
 
@@ -269,6 +278,7 @@ export class FanNotificationWorker {
       await this.#finish(job, now, 'SENT', sent.providerMessageId ?? null, job.attempts + 1, templateVersion);
       this.#observe(job, now);
       out.sent += 1;
+      this.d.signals?.cost?.('ses', 'EMAIL');
       if (job.kind === 'BOOKING_CONFIRMED') this.d.signals?.emailSent?.();
     } catch (e) {
       this.d.signals?.emailFailed?.();
@@ -336,20 +346,35 @@ export class FanNotificationWorker {
     }
   }
 
-  async #sms(job: NotificationJob, now: Date, out: WorkerResult): Promise<void> {
+  async #sms(job: NotificationJob, now: Date, out: WorkerResult, notice?: BookingNoticeView): Promise<void> {
     if (!isSmsJobAllowed(job.kind, job.dedupKey) || !this.d.sms) {
       await this.#finish(job, now, 'FAILED', null);
       out.failed += 1;
       return;
     }
-    const [r] = await this.d.recipients.getMany([job.accountId], false, true);
-    if (!r || r.status === 'MERGED' || r.status === 'DELETED' || r.status === 'NOT_FOUND' || !r.phone) {
-      await this.#finish(job, now, 'FAILED', null);
-      out.failed += 1;
+    const booking = job.kind === 'BOOKING_CONFIRMED';
+    // 예산이 바닥나면 SMS 대체만 멈춘다. 이메일·웹 푸시는 그대로 간다(notify §4.10.4)
+    if (booking && isBookingSmsFallbackJob(job.dedupKey) && this.d.signals?.budgetExhausted?.()) {
+      await this.d.store.deleteJob(job.dedupKey);
+      out.suppressed += 1;
+      this.d.signals?.textSkipped?.('budget');
+      this.d.log?.({ kind: 'notify-text-skipped', reason: 'budget', dedupKey: job.dedupKey });
       return;
     }
-    const msg = messageOf(job.kind as FanNoticeKind, job.vars);
-    const body = smsBodyOf(msg);
+    const phone = booking ? await this.#bookingPhone(job, notice) : { phone: await this.#identityPhone(job) };
+    if ('skip' in phone) {
+      await this.#skipText(job, out, phone.skip);
+      return;
+    }
+    if (!phone.phone) {
+      if (booking) await this.#skipText(job, out, 'no_phone');
+      else {
+        await this.#finish(job, now, 'FAILED', null);
+        out.failed += 1;
+      }
+      return;
+    }
+    const body = booking ? bookingSmsBodyOf(job.vars) : smsBodyOf(messageOf(job.kind as FanNoticeKind, job.vars));
     if (body.length > SMS_MAX_CHARS) {
       await this.#finish(job, now, 'FAILED', null);
       out.failed += 1;
@@ -357,15 +382,122 @@ export class FanNotificationWorker {
       return;
     }
     try {
-      const sent = await this.d.sms.send({ to: r.phone, body, messageKey: job.dedupKey });
-      await this.#finish(job, now, 'SENT', sent.providerMessageId ?? null);
+      const sent = await this.d.sms.send({ to: phone.phone, body, messageKey: job.dedupKey });
+      const actual = sent.channel ?? 'SMS';
+      await this.#finish(job, now, 'SENT', sent.providerMessageId ?? null, job.attempts + 1, job.templateVersion, actual === 'LMS' ? 'SMS' : actual);
+      this.#observe(job, now);
       out.sent += 1;
+      this.d.signals?.cost?.('solapi', actual);
     } catch (e) {
       const err = e instanceof SmsTransportError ? e : new SmsTransportError(smsFailureKind(e), e instanceof Error ? e.message : 'transport-error');
       if (err.kind === 'PERMANENT') await this.#terminate(job, now, 'DEAD', null, out, 'dead');
       else if (err.kind === 'UNKNOWN' && !needsDubiousRetry(job.kind as FanNoticeKind)) await this.#terminate(job, now, 'FAILED', null, out, 'failed');
       else await this.#retry(job, now, out, err.message, err.retryAfterMs);
     }
+  }
+
+  /**
+   * 알림톡(notify §4.8·§4.10.2). 같은 요청에서 `disableSms=false`로 문자 대체를 맡긴다.
+   * 대행사가 한 요청에서 대체하지 못하는 영구 실패면 같은 예매에 문자 작업 하나를 더 만든다(둘 다 보내지 않는다).
+   */
+  async #alimtalk(job: NotificationJob, now: Date, out: WorkerResult, notice?: BookingNoticeView): Promise<void> {
+    if (!this.d.sms) {
+      await this.#finish(job, now, 'FAILED', null);
+      out.failed += 1;
+      return;
+    }
+    const booking = job.kind === 'BOOKING_CONFIRMED';
+    const phone = booking ? await this.#bookingPhone(job, notice) : { phone: await this.#identityPhone(job) };
+    if ('skip' in phone) {
+      await this.#skipText(job, out, phone.skip);
+      return;
+    }
+    if (!phone.phone) {
+      if (booking) await this.#skipText(job, out, 'no_phone');
+      else {
+        await this.#finish(job, now, 'FAILED', null);
+        out.failed += 1;
+      }
+      return;
+    }
+    const body = booking ? bookingSmsBodyOf(job.vars) : smsBodyOf(messageOf(job.kind as FanNoticeKind, job.vars));
+    const allowSmsFallback = !this.d.signals?.budgetExhausted?.();
+    try {
+      const sent = await this.d.sms.send({
+        to: phone.phone,
+        body,
+        messageKey: job.dedupKey,
+        kind: job.kind,
+        ...(booking
+          ? { templateVariables: bookingTemplateVariables(job.vars), locale: 'ko' as const }
+          : {}),
+        ...(job.templateVersion ? { templateVersion: job.templateVersion } : {}),
+        allowSmsFallback,
+      });
+      const actual = sent.channel ?? 'ALIMTALK';
+      await this.#finish(job, now, 'SENT', sent.providerMessageId ?? null, job.attempts + 1, job.templateVersion, actual === 'LMS' ? 'SMS' : actual);
+      this.#observe(job, now);
+      out.sent += 1;
+      this.d.signals?.cost?.('solapi', actual);
+      if (actual === 'ALIMTALK') {
+        this.d.signals?.alimtalkResponse?.('accepted');
+      } else {
+        this.d.signals?.alimtalkResponse?.('fallback');
+        this.d.signals?.smsFallback?.();
+      }
+    } catch (e) {
+      const err = e instanceof SmsTransportError ? e : new SmsTransportError(smsFailureKind(e), e instanceof Error ? e.message : 'transport-error');
+      if (err.kind === 'PERMANENT') {
+        this.d.signals?.alimtalkResponse?.('rejected');
+        // 대행사가 같은 요청에서 대체하지 못한 경우에만 같은 예매의 문자 작업을 하나 더 만든다(둘 다 보내지 않는다)
+        if (booking && allowSmsFallback) await this.#enqueueBookingSmsFallback(job, now);
+        await this.#terminate(job, now, 'DEAD', null, out, 'dead');
+      } else if (err.kind === 'UNKNOWN' && !needsDubiousRetry(job.kind as FanNoticeKind)) {
+        this.d.signals?.alimtalkResponse?.('rejected');
+        await this.#terminate(job, now, 'FAILED', null, out, 'failed');
+      } else {
+        this.d.signals?.alimtalkResponse?.('retry');
+        await this.#retry(job, now, out, err.message, err.retryAfterMs);
+      }
+    }
+  }
+
+  /** 예매 확정 알림톡·문자의 번호. 이 조회가 실패하면 그 작업만 다음 바퀴에 다시 집는다 */
+  async #bookingPhone(job: NotificationJob, notice?: BookingNoticeView): Promise<{ phone: string } | { skip: 'no_phone' | 'foreign' }> {
+    const raw = this.d.noticeReader?.getPhone ? await this.d.noticeReader.getPhone(job.targetId) : (notice?.phoneE164 ?? null);
+    if (!raw) return { skip: 'no_phone' };
+    if (!domesticPhoneOf(raw)) return { skip: 'foreign' };
+    return { phone: raw };
+  }
+
+  async #identityPhone(job: NotificationJob): Promise<string | null> {
+    const [r] = await this.d.recipients.getMany([job.accountId], false, true);
+    if (!r || r.status === 'MERGED' || r.status === 'DELETED' || r.status === 'NOT_FOUND' || !r.phone) return null;
+    return r.phone;
+  }
+
+  async #skipText(job: NotificationJob, out: WorkerResult, reason: 'no_phone' | 'foreign'): Promise<void> {
+    await this.d.store.deleteJob(job.dedupKey);
+    out.suppressed += 1;
+    this.d.signals?.textSkipped?.(reason);
+    this.d.log?.({ kind: 'notify-text-skipped', reason, dedupKey: job.dedupKey });
+  }
+
+  async #enqueueBookingSmsFallback(job: NotificationJob, now: Date): Promise<void> {
+    const dedupKey = bookingSmsFallbackDedupKey(job.dedupKey);
+    const fallback: NotificationJob = {
+      ...job,
+      dedupKey,
+      channel: 'SMS',
+      requestedChannel: 'SMS',
+      status: 'PENDING',
+      attempts: 0,
+      nextAttemptAt: now,
+      leaseUntil: null,
+      createdAt: now,
+    };
+    const r = await this.d.store.enqueue(fallback, now);
+    if (r.created) this.d.log?.({ kind: 'notify-alimtalk-sms-fallback-job', dedupKey, from: job.dedupKey });
   }
 
   async #retry(job: NotificationJob, now: Date, out: WorkerResult, reason: string, retryAfterMs?: number): Promise<void> {
@@ -391,14 +523,26 @@ export class FanNotificationWorker {
     if (status === 'DEAD' && job.kind === 'BOOKING_CONFIRMED') this.d.signals?.dead?.(job.kind);
   }
 
-  async #finish(job: NotificationJob, now: Date, status: 'SENT' | 'FAILED' | 'DEAD' | 'EXPIRED', providerMessageId: string | null, attempts = job.attempts + 1, templateVersion?: string): Promise<void> {
+  async #finish(
+    job: NotificationJob,
+    now: Date,
+    status: 'SENT' | 'FAILED' | 'DEAD' | 'EXPIRED',
+    providerMessageId: string | null,
+    attempts = job.attempts + 1,
+    templateVersion?: string,
+    actualChannel?: NotificationChannel,
+  ): Promise<void> {
     const delivery: NotificationDeliveryRecord = {
       dedupKey: job.dedupKey,
+      deliveryId: uuidv7(this.d.clock),
       sentAt: now,
       kind: job.kind,
       targetId: job.targetId,
       accountId: job.accountId,
-      channel: job.channel,
+      channel: actualChannel ?? job.channel,
+      requestedChannel: job.requestedChannel ?? job.channel,
+      ...(job.resendOf ? { resendOf: job.resendOf } : {}),
+      resendNo: job.resendNo ?? 0,
       status,
       providerMessageId,
       ...(templateVersion !== undefined ? { templateVersion } : {}),

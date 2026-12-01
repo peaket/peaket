@@ -31,11 +31,20 @@ export {
   optOutTokenFor,
   readOptOutToken,
   smsBodyOf,
+  bookingSmsBodyOf,
+  bookingTemplateVariables,
+  bookingAlimtalkDedupKey,
+  bookingSmsFallbackDedupKey,
+  domesticPhoneOf,
+  isBookingSmsFallbackJob,
+  smsByteLength,
+  smsChannelOf,
   smsFallbackDedupKey,
   isSmsFallbackJob,
   isSmsJobAllowed,
   SMS_ALLOWED_KINDS,
   SMS_MAX_CHARS,
+  SMS_TARGET_BYTES,
   WEB_PUSH_PRIMARY_KINDS,
   subscriptionKeyOf,
   TICKET_KEY_NOTICE_KINDS,
@@ -52,13 +61,14 @@ export {
   type FanNoticeKind,
   type JobStatus,
   type NotificationChannel,
+  type ProviderStatus,
   type PushService,
   type SubscriptionEndReason,
   type SubscriptionKind,
   type SubscriptionStatus,
   type Vars,
 } from './domain/fan-notify.js';
-export type { NotificationSubscription, PushSubscriptionRecord } from './domain/fan-notify-records.js';
+export type { NotificationSubscription, PushSubscriptionRecord, NotificationProviderEventRecord } from './domain/fan-notify-records.js';
 export type {
   BookingNoticeCatalog,
   BookingNoticeReader,
@@ -75,6 +85,7 @@ export type {
   NotificationJob,
   NotificationDeliveryRecord,
   NotifyEvent,
+  NotifyCsCaseSink,
   PushLookup,
   PushSendInput,
   PushSendResult,
@@ -106,7 +117,6 @@ export { FakeMailTransport, FakePushTransport, FakeSmsTransport } from './adapte
 export { DrizzleNotifyHeldEvents } from './adapters/db/drizzle-held-events.js';
 export { HttpBookingNoticeReader } from './adapters/http-booking-notice.js';
 export { CatalogBookingNoticeView } from './adapters/catalog-booking-notice.js';
-export { PromNotifySignals } from './adapters/prom-notify-signals.js';
 export { BOOKING_CONFIRMED_TEMPLATE_VERSION, renderBookingConfirmed, resolveBookingLocale, type BookingLocale, type RenderedBookingEmail } from './templates/booking-confirmed/index.js';
 export { FileMailTransport } from './adapters/file-mail-transport.js';
 export { FilePushTransport } from './adapters/file-push-transport.js';
@@ -116,6 +126,9 @@ export { HttpsPushTransport } from './adapters/https-push-transport.js';
 export { GrpcRecipientDirectory } from './adapters/grpc-recipient-directory.js';
 export { ProviderEvents, ProviderEventsMetrics, NotifyWorkerMetrics, type ProviderEventsWiring, type ProviderEventSignals } from './application/provider-events.js';
 export { ProviderEventsController } from './inbound/provider-events.controller.js';
+export { NotifyWebhookController } from './inbound/notify-webhook.controller.js';
+export { InternalNotifyResendController, InternalNotifyResendBody, InternalNotifyResendResponse } from './inbound/internal-notify-resend.controller.js';
+export { NotificationResends, NotifyResendProblem, RESEND_LIMITS, type NotificationResendsDeps, type ResendInput } from './application/notification-resends.js';
 
 // F-06-10 알림함(SCR-072, ADR-0390)
 export {
@@ -156,8 +169,14 @@ export {
   PROVIDER_REJECTED_METRIC,
   PROVIDER_REJECTED_LABELS,
   ProviderWebhookError,
+  isPermanentBounce,
+  sesProviderEventOf,
+  solapiActualChannelOf,
+  solapiProviderEventsOf,
+  solapiProviderStatusOf,
   type ProviderEventKind,
   type ProviderEvent,
+  type ProviderResultEvent,
 } from './domain/provider-webhook.js';
 export {
   mailProviderConfigFromEnv,
@@ -169,5 +188,7 @@ export {
   vapidFromEnv,
 } from './adapters/config.js';
 export { SesMailTransport } from './adapters/ses-mail-transport.js';
-export { SolapiSmsTransport } from './adapters/solapi-sms-transport.js';
+export { SolapiSmsTransport, solapiTemplateIdOf } from './adapters/solapi-sms-transport.js';
 export { RefillingRateLimiter } from './adapters/rate-limit.js';
+export { NOTIFY_DEFAULT_KRW_PER_USD, NOTIFY_SES_USD_PER_MESSAGE, notifyMonthKeyKst, notifyUnitCostKrw, type NotifyCostChannel } from './domain/notify-cost.js';
+export { PromNotifySignals, type PromNotifySignalsOptions } from './adapters/prom-notify-signals.js';

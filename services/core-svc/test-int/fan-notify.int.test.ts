@@ -1,6 +1,7 @@
 // BAT-455 N-T19 통합: 0045 적용·notification_delivery 파티션·core_app/core_notify 권한·동시 임대(실제 PostgreSQL).
 import 'reflect-metadata';
 import { createDatabase, type Database, ensureMonthlyPartitions, systemClock } from '@peaket/platform';
+import { sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
@@ -39,6 +40,9 @@ beforeAll(async () => {
   admin = createDatabase({ url: pg.url, applicationName: 'core-svc-fan-notify-int-admin', max: 2 });
   // migrateCore는 마이그레이션만 돈다(운영 CLI가 파티션을 만든다). 시험은 같은 일을 여기서 한 번 한다
   await ensureMonthlyPartitions(admin, systemClock, { table: 'notification_delivery', key: 'timestamptz' });
+  // 시험이 쓰는 고정 시각(2026-11)의 파티션은 오늘 기준 생성 범위 밖이라 따로 만든다
+  await admin.db.execute(sql`create table if not exists notification_delivery_p202611 (like notification_delivery including defaults including constraints)`);
+  await admin.db.execute(sql`alter table notification_delivery attach partition notification_delivery_p202611 for values from ('2026-11-01T00:00:00+09:00') to ('2026-12-01T00:00:00+09:00')`).catch(() => undefined);
   app = await loginFor(admin, pg, 'core_app_login', 'core_app', 2);
   notify = await loginFor(admin, pg, 'core_notify_login', 'core_notify', 2);
   notify2 = await loginFor(admin, pg, 'core_notify_login2', 'core_notify', 2);

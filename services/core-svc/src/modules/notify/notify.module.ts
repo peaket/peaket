@@ -38,7 +38,10 @@ import { GrpcRecipientDirectory, unavailableRecipients } from './adapters/grpc-r
 import { mailProviderConfigFromEnv, mailTransportFromEnv, optOutKeyFromEnv, publicOriginFromEnv, smsProviderConfigFromEnv, smsTransportFromEnv, topicKeyFromEnv, vapidFromEnv } from './adapters/config.js';
 import { NotifyWorkerMetrics, ProviderEvents, ProviderEventsMetrics, type ProviderEventsWiring } from './application/provider-events.js';
 import { ProviderEventsController } from './inbound/provider-events.controller.js';
-import type { AbsorbedNoticeInbox, BookingNoticeReader, FanNotifyStore, MailTransport, NoticeCatalogView, NotificationEventDirectory, NotifyHeldEvents, NotifySignals, PushLookup, PushTransport, RecipientDirectory, SmsTransport, VapidConfig } from './domain/fan-notify-ports.js';
+import { NotifyWebhookController } from './inbound/notify-webhook.controller.js';
+import { InternalNotifyResendController } from './inbound/internal-notify-resend.controller.js';
+import { NotificationResends } from './application/notification-resends.js';
+import type { AbsorbedNoticeInbox, BookingNoticeReader, FanNotifyStore, MailTransport, NoticeCatalogView, NotifyCsCaseSink, NotificationEventDirectory, NotifyHeldEvents, NotifySignals, PushLookup, PushTransport, RecipientDirectory, SmsTransport, VapidConfig } from './domain/fan-notify-ports.js';
 import type { NotificationInboxReader, NotificationInboxStore, NotificationIntakeWriter } from './domain/notification-inbox-ports.js';
 import { MemoryCatalogRepository } from '../catalog/index.js';
 
@@ -81,6 +84,12 @@ export interface FanNotifyWiring {
   notifySignals?: NotifySignals;
   /** F-06-10 알림함 저장소(메모리 시험·local). 운영은 core_app 연결로 읽기·읽음 저장소를 만든다 */
   inboxStore?: NotificationInboxStore;
+  /** F-06-9 반송·스팸 신고의 CS 건. 없으면 로그만 남긴다(ops-svc 연결은 후속) */
+  csCases?: NotifyCsCaseSink;
+  /** F-06-9 다시 보내기 감사 로그. 없으면 표준 로그로 남긴다 */
+  resendAudit?: (line: Record<string, unknown>) => void;
+  /** cs_lead 한 명의 분당 다시 보내기 한도 [가정] */
+  resendRatePerMinute?: number;
 }
 
 export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?: FanNotifyWiring; env: Record<string, string | undefined>; appDatabase?: Database; senderDatabase?: Database; catalog?: MemoryCatalogRepository }): { providers: Provider[]; store: FanNotifyStore } {
@@ -116,7 +125,10 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
   const workerMetrics = new NotifyWorkerMetrics();
   const providerEvents = new ProviderEvents({
     wiring: o.wiring?.providerEvents ?? providerEventsWiringFromEnv(env),
+    store: senderStore,
+    ...(o.wiring?.csCases ? { csCases: o.wiring.csCases } : {}),
     signals: providerEventsMetrics,
+    clock: () => Date.now(),
     log: (line) => console.log(JSON.stringify(line)),
   });
   const providers: Provider[] = [
@@ -166,6 +178,21 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
           ...(o.wiring?.notifySignals ? { signals: o.wiring.notifySignals } : {}),
         }),
       inject: [FAN_NOTIFY_STORE, NOTIFICATION_INTAKE_WRITER, CLOCK, FAN_NOTIFY_OPTOUT_KEY],
+    },
+    {
+      provide: NotificationResends,
+      useFactory: (s: FanNotifyStore, inbox: NotificationInboxStore, c: Clock) =>
+        new NotificationResends({
+          store: s,
+          ...(o.wiring?.bookingNotice ? { noticeReader: o.wiring.bookingNotice } : {}),
+          ...(o.wiring?.bookingCatalog ? { catalog: o.wiring.bookingCatalog } : {}),
+          inbox,
+          clock: c,
+          ...(o.wiring?.notifySignals ? { signals: o.wiring.notifySignals } : {}),
+          ...(o.wiring?.resendRatePerMinute !== undefined ? { ratePerMinute: o.wiring.resendRatePerMinute } : {}),
+          log: o.wiring?.resendAudit ?? ((line) => console.log(JSON.stringify(line))),
+        }),
+      inject: [FAN_NOTIFY_SENDER_STORE, NOTIFICATION_INBOX_STORE, CLOCK],
     },
     {
       provide: FanNotificationWorker,
@@ -261,7 +288,7 @@ export class NotifyModule {
       },
       ...fan.providers,
     ];
-    const controllers = [PartnerWebhookController, InternalWebhookEventController, InternalNotifyController, FanNotifyController, FanNotificationInboxController, InternalNotifyIdentityController, InternalNotifyTicketController, InternalNotifyTransferController, ProviderEventsController];
+    const controllers = [PartnerWebhookController, InternalWebhookEventController, InternalNotifyController, FanNotifyController, FanNotificationInboxController, InternalNotifyIdentityController, InternalNotifyTicketController, InternalNotifyTransferController, ProviderEventsController, NotifyWebhookController, InternalNotifyResendController];
     if (o.storage === 'database') {
       return {
         module: NotifyModule,

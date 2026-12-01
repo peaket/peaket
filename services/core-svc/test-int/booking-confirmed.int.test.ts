@@ -17,6 +17,9 @@ beforeAll(async () => {
   await migrateCore(pg.url);
   db = createDatabase({ url: pg.url, applicationName: 'f068-notify-int', max: 3 });
   await ensureMonthlyPartitions(db, systemClock, { table: 'notification_delivery', key: 'timestamptz' });
+  // 시험이 쓰는 고정 시각(2026-11)의 파티션은 오늘 기준 생성 범위 밖이라 따로 만든다
+  await db.db.execute(sql`create table if not exists notification_delivery_p202611 (like notification_delivery including defaults including constraints)`);
+  await db.db.execute(sql`alter table notification_delivery attach partition notification_delivery_p202611 for values from ('2026-11-01T00:00:00+09:00') to ('2026-12-01T00:00:00+09:00')`).catch(() => undefined);
 }, 180_000);
 
 afterAll(async () => {

@@ -17,16 +17,16 @@ describe('F-06-8 예매 확정 알림', () => {
     const emailKey = `BOOKING_CONFIRMED:${t.orderId}:CONFIRMED:${t.accountId}:EMAIL`;
     const pushKeys = [...t.store.push.values()].map((p) => `BOOKING_CONFIRMED:${t.orderId}:CONFIRMED:${t.accountId}:WEB_PUSH:${p.endpointHash}`);
 
-    expect(await t.intake.bookingConfirmed(eventOf(t))).toEqual({ created: 3, duplicate: 0 });
-    expect([...t.store.jobs.keys()].sort()).toEqual([emailKey, ...pushKeys].sort());
+    expect(await t.intake.bookingConfirmed(eventOf(t))).toEqual({ created: 4, duplicate: 0 });
+    expect([...t.store.jobs.keys()].sort()).toEqual([emailKey, `BOOKING_CONFIRMED:${t.orderId}:CONFIRMED:${t.accountId}:ALIMTALK`, ...pushKeys].sort());
     for (const job of t.store.jobs.values()) {
       expect(job).toMatchObject({ kind: 'BOOKING_CONFIRMED', targetId: t.orderId, accountId: t.accountId, status: 'PENDING' });
       expect((job as JobWithVersion).templateVersion).toBe('v1');
       expect(job.expiresAt.getTime() - job.createdAt.getTime()).toBe(24 * 60 * 60 * 1000);
       expect(Object.keys(job.vars).sort()).toEqual(VARS_KEYS);
     }
-    expect(await t.intake.bookingConfirmed(eventOf(t))).toEqual({ created: 0, duplicate: 3 });
-    expect(t.store.jobs.size).toBe(3);
+    expect(await t.intake.bookingConfirmed(eventOf(t))).toEqual({ created: 0, duplicate: 4 });
+    expect(t.store.jobs.size).toBe(4);
     // 사건의 좌석 라벨·이름·전화번호는 vars에 들어가지 않는다
     for (const job of t.store.jobs.values()) {
       for (const value of ['A01', 'A02', 'B01', '2026101400001', '홍길동', '010-1234-5678']) expect(JSON.stringify(job.vars)).not.toContain(value);
@@ -44,15 +44,16 @@ describe('F-06-8 예매 확정 알림', () => {
     // 가상계좌는 CONFIRMED 때 처음 가고, 입금 오류로 돌아갔다 다시 확정되어도 한 번만 간다
     const va = setupBooking({ subscriptions: 0 });
     expect(await va.intake.bookingConfirmed(eventOf(va, { type: 'AWAITING_DEPOSIT' }))).toMatchObject({ created: 0, suppressed: 'not_confirmed' });
-    expect(await va.intake.bookingConfirmed(eventOf(va, { type: 'CONFIRMED' }))).toEqual({ created: 1, duplicate: 0 });
-    expect(await va.intake.bookingConfirmed(eventOf(va, { type: 'CONFIRMED', eventKey: randomUUID() }))).toEqual({ created: 0, duplicate: 1 });
-    expect(va.store.jobs.size).toBe(1);
+    expect(await va.intake.bookingConfirmed(eventOf(va, { type: 'CONFIRMED' }))).toEqual({ created: 2, duplicate: 0 });
+    expect(await va.intake.bookingConfirmed(eventOf(va, { type: 'CONFIRMED', eventKey: randomUUID() }))).toEqual({ created: 0, duplicate: 2 });
+    expect(va.store.jobs.size).toBe(2);
 
     // 5분 [가정] 안에 보낸다. 작업 만료는 24시간이라 5분은 목표치다
     const run = await t.worker.processDue(new Date(NOW + 5 * 60_000 - 1));
-    expect(run).toMatchObject({ attempted: 3, sent: 3 });
+    expect(run).toMatchObject({ attempted: 4, sent: 4 });
     expect(t.mail.sent).toHaveLength(1);
     expect(t.push.sent).toHaveLength(2);
+    expect(t.sms.sent).toHaveLength(1);
     const email = t.mail.sent[0] as MailWithHtml;
     const emailDelivery = t.store.deliveries.find((d) => d.channel === 'EMAIL')!;
     expect(emailDelivery.sentAt.getTime() - emailDelivery.createdAt.getTime()).toBeLessThanOrEqual(5 * 60_000);
@@ -62,7 +63,7 @@ describe('F-06-8 예매 확정 알림', () => {
     expect(emailLatency!.seconds).toBeLessThanOrEqual(300);
     expect(t.counts.emailSent).toBe(1);
     expect(t.counts.emailFailed).toBe(0);
-    expect(t.counts.dueBacklog.reduce((n, x) => n + x.count, 0)).toBe(3);
+    expect(t.counts.dueBacklog.reduce((n, x) => n + x.count, 0)).toBe(4);
 
     // 이메일은 판매자 7항목·법정 고지를 담고, 좌석 번호·예매번호 전체·이름·전화번호는 어느 채널에도 없다
     expect(email.subject).toContain('겨울 콘서트');
@@ -142,7 +143,7 @@ describe('F-06-8 예매 확정 알림', () => {
 
   test('N-T27 ③ R석 2매·S석 1매 주문의 vars는 일곱 키뿐이고 seatSummary가 R석 2매, S석 1매다', async () => {
     const t = setupBooking({ subscriptions: 0 });
-    expect(await t.intake.bookingConfirmed(eventOf(t))).toEqual({ created: 1, duplicate: 0 });
+    expect(await t.intake.bookingConfirmed(eventOf(t))).toEqual({ created: 2, duplicate: 0 });
     const email = [...t.store.jobs.values()].find((j) => j.channel === 'EMAIL')!;
     expect(Object.keys(email.vars).sort()).toEqual(VARS_KEYS);
     expect(email.vars).toMatchObject({
@@ -170,14 +171,15 @@ describe('F-06-8 예매 확정 알림', () => {
     expect(await late.intake.bookingConfirmed(eventOf(late))).toMatchObject({ created: 0, suppressed: 'not_allowed' });
 
     const t = setupBooking({ subscriptions: 2 });
-    expect(await t.intake.bookingConfirmed(eventOf(t))).toEqual({ created: 3, duplicate: 0 });
+    expect(await t.intake.bookingConfirmed(eventOf(t))).toEqual({ created: 4, duplicate: 0 });
     t.noticeReader.get = async () => noticeOf({ noticeAllowed: false });
     const run = await t.worker.processDue(new Date(NOW + 1_000));
-    expect(run).toMatchObject({ attempted: 3, sent: 0, suppressed: 3 });
+    expect(run).toMatchObject({ attempted: 4, sent: 0, suppressed: 4 });
     expect(t.mail.sent).toHaveLength(0);
     expect(t.push.sent).toHaveLength(0);
+    expect(t.sms.sent).toHaveLength(0);
     expect(t.store.jobs.size).toBe(0);
-    expect(t.counts.suppressed).toEqual(['not_allowed', 'not_allowed', 'not_allowed']);
+    expect(t.counts.suppressed).toEqual(['not_allowed', 'not_allowed', 'not_allowed', 'not_allowed']);
   });
 
   test('N-T27 ⑥ 예매번호가 없으면 SEV3로 작업을 만들지 않고, 등급 이름이 없으면 좌석 3매와 tier_name_missing을 남긴다', async () => {
@@ -195,7 +197,7 @@ describe('F-06-8 예매 확정 알림', () => {
       tierNames: {},
       seller: null,
     });
-    expect(await noTier.intake.bookingConfirmed(eventOf(noTier))).toEqual({ created: 1, duplicate: 0 });
+    expect(await noTier.intake.bookingConfirmed(eventOf(noTier))).toEqual({ created: 2, duplicate: 0 });
     const email = [...noTier.store.jobs.values()][0]!;
     expect(email.vars.seatSummary).toBe('좌석 3매');
     expect(noTier.counts.tierNameMissing).toBe(1);

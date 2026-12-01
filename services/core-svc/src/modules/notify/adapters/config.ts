@@ -33,7 +33,10 @@ export const SMS_RATE_ENV = 'PEAKET_NOTIFY_SMS_RATE_PER_SEC';
 export const SMS_WEBHOOK_SECRET_ENV = 'PEAKET_NOTIFY_SMS_WEBHOOK_SECRET';
 export const ALIMTALK_PROVIDER_ENV = 'PEAKET_NOTIFY_ALIMTALK_PROVIDER';
 export const ALIMTALK_PF_ENV = 'PEAKET_SOLAPI_ALIMTALK_PF_ID';
+export const SOLAPI_CHANNEL_ID_ENV = 'PEAKET_SOLAPI_CHANNEL_ID';
 export const ALIMTALK_TEMPLATES_ENV = 'PEAKET_NOTIFY_ALIMTALK_TEMPLATES';
+export const SOLAPI_TEMPLATE_IDS_ENV = 'PEAKET_SOLAPI_TEMPLATE_IDS';
+export const SOLAPI_BASE_URL_ENV = 'PEAKET_SOLAPI_BASE_URL';
 
 const LOCAL_ENVS = new Set(['local', 'ci', 'demo', 'test']);
 const isLocal = (env: Record<string, string | undefined>): boolean => !isProductionLikeEnv(env) && (env.PEAKET_ENV === undefined || LOCAL_ENVS.has(env.PEAKET_ENV));
@@ -153,8 +156,12 @@ export function smsProviderConfigFromEnv(env: Record<string, string | undefined>
 
   let alimtalk: SolapiAlimtalkConfig | null = null;
   if (alimtalkProvider === 'solapi') {
-    const pfId = required(env, ALIMTALK_PF_ENV, '카카오 채널(PF) ID');
-    const templates = parseTemplates(required(env, ALIMTALK_TEMPLATES_ENV, '알림톡 템플릿 목록'));
+    const pfId = text(env, ALIMTALK_PF_ENV) || required(env, SOLAPI_CHANNEL_ID_ENV, '카카오 채널(PF) ID');
+    const templates = {
+      ...parseTemplates(text(env, ALIMTALK_TEMPLATES_ENV), ALIMTALK_TEMPLATES_ENV),
+      ...parseTemplates(text(env, SOLAPI_TEMPLATE_IDS_ENV), SOLAPI_TEMPLATE_IDS_ENV),
+    };
+    if (Object.keys(templates).length === 0) throw new Error(`${ALIMTALK_TEMPLATES_ENV} 또는 ${SOLAPI_TEMPLATE_IDS_ENV}(알림톡 템플릿)가 없다`);
     alimtalk = { pfId, templates };
   } else if (alimtalkProvider !== '' && alimtalkProvider !== 'off') {
     throw new Error(`${ALIMTALK_PROVIDER_ENV} 값이 올바르지 않다: ${alimtalkProvider}`);
@@ -162,19 +169,23 @@ export function smsProviderConfigFromEnv(env: Record<string, string | undefined>
   return { kind: 'solapi', apiKey, apiSecret, senderNumber, ratePerSec, webhookSecret, alimtalk };
 }
 
-function parseTemplates(raw: string): Readonly<Record<string, string>> {
+/**
+ * 템플릿 목록을 읽는다. 예전 `KIND=ID`와 F-06-9의 `KIND:LOCALE:VERSION=ID`를 모두 받는다.
+ * 빈 글자면 빈 객체다(두 설정을 합칠 때 한쪽만 있어도 된다).
+ */
+function parseTemplates(raw: string, envName: string): Readonly<Record<string, string>> {
   const out: Record<string, string> = {};
   for (const part of raw.split(',')) {
     const piece = part.trim();
     if (!piece) continue;
     const eq = piece.indexOf('=');
-    if (eq <= 0 || eq === piece.length - 1) throw new Error(`${ALIMTALK_TEMPLATES_ENV}는 종류=템플릿ID 꼴이어야 합니다: ${piece}`);
-    const kind = piece.slice(0, eq).trim();
+    if (eq <= 0 || eq === piece.length - 1) throw new Error(`${envName}는 종류[:언어[:판]]=템플릿ID 꼴이어야 합니다: ${piece}`);
+    const key = piece.slice(0, eq).trim();
     const id = piece.slice(eq + 1).trim();
-    if (!/^[A-Z][A-Z0-9_]*$/.test(kind) || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error(`${ALIMTALK_TEMPLATES_ENV} 값이 올바르지 않다: ${piece}`);
-    out[kind] = id;
+    const keyOk = /^[A-Z][A-Z0-9_]*(?::(?:ko|en|ja|zh))?(?::v[0-9]+)?$/.test(key);
+    if (!keyOk || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error(`${envName} 값이 올바르지 않다: ${piece}`);
+    out[key] = id;
   }
-  if (Object.keys(out).length === 0) throw new Error(`${ALIMTALK_TEMPLATES_ENV}(알림톡 템플릿)가 없다`);
   return out;
 }
 
@@ -220,6 +231,8 @@ export function smsTransportFromEnv(
     ratePerSec: c.ratePerSec,
     fetch: solapiFetch,
     ...(c.alimtalk ? { alimtalk: c.alimtalk } : {}),
+    // 시험은 지역 HTTP 서버만 가리킨다. 운영에서는 무시해 다른 주소로 보내지 않는다
+    ...(!isProductionLikeEnv(env) && text(env, SOLAPI_BASE_URL_ENV) !== '' ? { endpoint: text(env, SOLAPI_BASE_URL_ENV) } : {}),
     ...(deps.clock ? { clock: deps.clock } : {}),
   });
 }

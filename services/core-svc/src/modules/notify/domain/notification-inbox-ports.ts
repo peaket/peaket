@@ -13,6 +13,8 @@ export interface NotificationInboxReader {
   markRead(accountId: string, notificationId: string, now: Date): Promise<boolean>;
   /** 내 계정의 안 읽은 행을 모두 읽음으로 바꾸고 바꾼 수를 돌려준다. 이미 읽은 행의 시각은 그대로 둔다 */
   markAllRead(accountId: string, now: Date): Promise<number>;
+  /** CS 다시 보내기가 vars를 다시 만들 때 쓴다. 남의 계정·없는 항목은 undefined */
+  find?(accountId: string, logicalKey: string): Promise<NotificationInboxRecord | undefined>;
 }
 
 /** 발송기(core_notify)가 쓰는 넣기 포트 */
