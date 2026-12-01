@@ -3,10 +3,10 @@
 // - 접수를 누르면 화면에서 먼저 검사하고, 틀리면 위쪽 오류 요약(CMP-012) + 첫 오류 칸으로 초점.
 // - 내용에 계좌번호처럼 보이는 숫자열이 있으면 확인 창 "계좌번호는 적지 않아도 됩니다. 지우고 보낼까요?"
 // - 접수 중에는 버튼을 바로 막고 aria-busy(중복 제출 방지). 접수되면 따로 완료 화면 없이 막 접수된 문의 상세로 간다(토스트는 상세가 띄운다).
-// - 입력은 화면에만 둔다. 브라우저 저장소에 남기지 않는다(asvs 14.3.3). 퍼블리싱에서는 서버로 보내지 않고 대표 문의 상세로 옮긴다.
+// - 입력은 화면에만 둔다. 브라우저 저장소에 남기지 않는다(asvs 14.3.3). 미리보기(?state=)에서는 서버로 보내지 않고 대표 문의 상세로 옮긴다.
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { FormErrorSummary } from '@peaket/ds/FormErrorSummary';
 import { Select } from '@peaket/ds/Select';
 import { TextArea } from '@peaket/ds/TextArea';
@@ -28,8 +28,6 @@ export function InquiryForm({ state }: { state: Scr056NewState }) {
   const [busy, setBusy] = useState(state === '접수 중');
   const [failed, setFailed] = useState(state === '접수 실패');
   const limited = state === '하루 한도';
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
 
   const set = (k: keyof InquiryDraft) => (v: string) => setDraft((d) => ({ ...d, [k]: v }));
 
@@ -38,8 +36,8 @@ export function InquiryForm({ state }: { state: Scr056NewState }) {
     setAcctOpen(false);
     setFailed(false);
     setBusy(true);
-    // 퍼블리싱: 접수 응답(201) 대신 잠시 뒤 대표 문의 상세로 간다. submitted=1이면 상세가 <접수됨>과 토스트를 보인다
-    timer.current = setTimeout(() => router.push(`${inquiryHref(DEMO_INQUIRY_ID)}?submitted=1`), 900);
+    // 미리보기: 접수 응답(201) 대신 대표 문의 상세로 간다. submitted=1이면 상세가 <접수됨>과 토스트를 보인다
+    router.push(`${inquiryHref(DEMO_INQUIRY_ID)}?submitted=1`);
   };
 
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {

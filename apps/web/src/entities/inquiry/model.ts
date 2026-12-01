@@ -25,7 +25,7 @@ export const INQUIRY_TYPES = [
 export type InquiryType = (typeof INQUIRY_TYPES)[number];
 
 /** 유형 → openapi InquiryCategory 값(접수 본문 category에 싣는 값) */
-export const INQUIRY_CATEGORY_OF: Readonly<Record<InquiryType, string>> = {
+export const INQUIRY_CATEGORY_OF = {
   '예매·결제': 'BOOKING_PAYMENT',
   '취소·환불(사정이 있어 공제 면제를 요청)': 'CANCEL_REFUND',
   양도: 'TRANSFER',
@@ -38,7 +38,9 @@ export const INQUIRY_CATEGORY_OF: Readonly<Record<InquiryType, string>> = {
   '게시물 조치 이의': 'MODERATION_APPEAL',
   '외부 되팔이 게시물 신고': 'RESALE_POST_REPORT',
   기타: 'OTHER',
-};
+} as const satisfies Readonly<Record<InquiryType, string>>;
+/** 접수 본문의 category 값(openapi InquiryCategory와 같은 열거값) */
+export type InquiryCategoryCode = (typeof INQUIRY_CATEGORY_OF)[InquiryType];
 
 /**
  * '외부 되팔이 게시물 신고'를 고르면 내용 칸 위에 보이는 안내(d5 §5.30, 추천 적용 2026-10-31, ADR-0173 결정 9).
@@ -65,6 +67,8 @@ export const INQUIRY_ORDER_OPTIONS: readonly { value: string; label: string }[] 
 ];
 
 export interface InquiryMessage {
+  /** 서버 기록 id(같은 시각의 기록을 구분한다). 목업에는 없다 */
+  id?: string;
   kind: '내 문의' | '진행 경과' | '답변';
   /** '10/14(수) 20:31' */
   at: string;
@@ -86,8 +90,8 @@ export interface Inquiry {
   answeredDate?: string;
   /** 새 답변(아직 열어 보지 않음) */
   newAnswer?: boolean;
-  /** 관련 주문 */
-  order?: { id: string; kind: 'ticket' | 'goods'; label: string; short: string; bookingNo?: string };
+  /** 관련 주문. href가 있으면 그 주소로 잇는다(API는 주문 id 대신 예매번호만 준다) */
+  order?: { id: string; kind: 'ticket' | 'goods'; label: string; short: string; bookingNo?: string; href?: string };
   /** 분쟁 유형의 두 기한(진행 경과 3영업일·결과 10영업일) */
   dispute?: { progressDue: string; resultDue: string };
   /** 닫힌 날 '10/29(목)' */

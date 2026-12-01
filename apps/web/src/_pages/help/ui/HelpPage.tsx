@@ -5,11 +5,12 @@ import Link from 'next/link';
 import { resolvePreviewState, resolvePreviewTheme } from '@peaket/ds/Preview';
 import { ANSWER_DUE_TEXT, INQUIRIES, InquiryStatusBadge, inquiryHref, inquiryTypeShort } from '@/entities/inquiry';
 import { SCR056_HELP_STATES } from '@/shared/config/screens.discovery';
-import type { PageProps } from '@/shared/lib/page-props';
+import { firstParam, type PageProps } from '@/shared/lib/page-props';
 import { PreviewSwitcher } from '@/shared/ui/PreviewSwitcher';
 import { AppShell } from '@/widgets/app-shell';
 import { FAQ_ITEMS } from '../model/faq';
 import { FaqSection } from './FaqSection';
+import { RecentInquiriesLive } from './RecentInquiriesLive';
 
 const LOGIN_TO_ASK = `/login?next=${encodeURIComponent('/help/inquiries/new')}`;
 /** 휴대폰은 맨 섹션, 태블릿부터 카드 */
@@ -17,9 +18,12 @@ const CARD_MD = 'md:rounded-(--r-xl) md:border md:border-(--border) md:bg-(--sur
 
 export async function HelpPage({ searchParams }: PageProps) {
   const sp = await searchParams;
+  const rawState = firstParam(sp, 'state');
+  // ?state=가 있을 때만 퍼블리싱 보드다. 실제 경로(/help)의 '내 문의'는 RecentInquiriesLive가 API로 읽는다.
+  const preview = rawState !== undefined && (SCR056_HELP_STATES as readonly string[]).includes(rawState);
   const state = resolvePreviewState(sp, SCR056_HELP_STATES, 'FAQ');
   const dark = resolvePreviewTheme(sp) === 'dark';
-  const guest = state === '비로그인';
+  const guest = preview && state === '비로그인';
   // 내 문의 미리보기: 최근 두 건(보드)
   const recent = INQUIRIES.slice(0, 2);
 
@@ -55,35 +59,39 @@ export async function HelpPage({ searchParams }: PageProps) {
             <div className="section-title">
               <h2 id="h-my">내 문의</h2>
             </div>
-            <ul className="col">
-              {recent.map((q, i) => (
-                <li key={q.id}>
-                  <Link
-                    className={i === recent.length - 1 ? 'col gap-1.5 border-b border-(--border) py-3.5 md:border-b-0 md:pb-0 lg:pt-3' : 'col gap-1.5 border-b border-(--border) py-3.5 lg:py-3'}
-                    href={inquiryHref(q.id)}
-                    style={{ color: 'inherit' }}
-                  >
-                    <span className="row wrap" style={{ gap: 6 }}>
-                      <InquiryStatusBadge status={q.status} />
-                      {q.newAnswer ? <span className="badge badge-solid">새 답변</span> : null}
-                      <span className="t-xs muted">{inquiryTypeShort(q.type)}</span>
-                    </span>
-                    <span className="t-md fw-b ellipsis">{q.title}</span>
-                    <span className="t-sm muted">
-                      접수 <span className="num">{q.submittedDate}</span>
-                      {q.answeredDate ? (
-                        <>
-                          {' '}
-                          · 답변 <span className="num">{q.answeredDate}</span>
-                        </>
-                      ) : null}
-                      {/* 휴대폰은 관련 공연도 한 줄에(보드 SCR-056-m) */}
-                      {q.order ? <span className="md:hidden"> · {q.order.short}</span> : null}
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            {preview ? (
+              <ul className="col">
+                {recent.map((q, i) => (
+                  <li key={q.id}>
+                    <Link
+                      className={i === recent.length - 1 ? 'col gap-1.5 border-b border-(--border) py-3.5 md:border-b-0 md:pb-0 lg:pt-3' : 'col gap-1.5 border-b border-(--border) py-3.5 lg:py-3'}
+                      href={inquiryHref(q.id)}
+                      style={{ color: 'inherit' }}
+                    >
+                      <span className="row wrap" style={{ gap: 6 }}>
+                        <InquiryStatusBadge status={q.status} />
+                        {q.newAnswer ? <span className="badge badge-solid">새 답변</span> : null}
+                        <span className="t-xs muted">{inquiryTypeShort(q.type)}</span>
+                      </span>
+                      <span className="t-md fw-b ellipsis">{q.title}</span>
+                      <span className="t-sm muted">
+                        접수 <span className="num">{q.submittedDate}</span>
+                        {q.answeredDate ? (
+                          <>
+                            {' '}
+                            · 답변 <span className="num">{q.answeredDate}</span>
+                          </>
+                        ) : null}
+                        {/* 휴대폰은 관련 공연도 한 줄에(보드 SCR-056-m) */}
+                        {q.order ? <span className="md:hidden"> · {q.order.short}</span> : null}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <RecentInquiriesLive />
+            )}
           </section>
         </div>
       )}
@@ -115,7 +123,7 @@ export async function HelpPage({ searchParams }: PageProps) {
           <FaqSection items={FAQ_ITEMS} aside={aside} />
         </div>
       </main>
-      <PreviewSwitcher path="/help" states={SCR056_HELP_STATES} current={state} keep={{ theme: dark ? 'dark' : undefined }} />
+      {preview ? <PreviewSwitcher path="/help" states={SCR056_HELP_STATES} current={state} keep={{ theme: dark ? 'dark' : undefined }} /> : null}
     </AppShell>
   );
 }
