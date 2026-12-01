@@ -41,7 +41,10 @@ import { EndScannerSession } from './application/end-scanner-session.js';
 import { ScannerSessionsController } from './inbound/scanner-sessions.controller.js';
 import { COOKIE_DOMAIN, TokenController } from './inbound/token.controller.js';
 import { AccountSummaryController } from './inbound/account-summary.controller.js';
+import { ProfileController } from './inbound/profile.controller.js';
 import { GetAccountSummary } from './application/get-account-summary.js';
+import { GetIdentityProfile } from './application/get-identity-profile.js';
+import { PutIdentityConsent } from './application/put-identity-consent.js';
 import { CompleteSignup } from './application/complete-signup.js';
 import { CheckNickname } from './application/check-nickname.js';
 import { CancelSignup } from './application/cancel-signup.js';
@@ -146,6 +149,8 @@ export class SessionModule {
         // 내 스캐너 세션 조회·끝내기(휴대폰 쪽 SCR-017, ADR-0362 결정 6)
         ScannerSessionsController,
         AccountSummaryController,
+        // 계정 설정의 프로필·선택 동의(SCR-017 ④·⑦)
+        ProfileController,
         StaffInvitationController,
         // 파트너 초대는 관리 역할 판정(adminAuthz)이 있어야 뜬다. 없으면 플랫폼 시작 확인이 막으므로 조립에서 뺀다
         ...(o.partnerStaff ? [PartnerStaffController] : []),
@@ -154,6 +159,8 @@ export class SessionModule {
       ],
       providers: [
         GetAccountSummary,
+        GetIdentityProfile,
+        PutIdentityConsent,
         CompleteSignup,
         CheckNickname,
         CancelSignup,

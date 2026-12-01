@@ -128,8 +128,8 @@ export interface VerificationStore {
   transaction<T>(fn: (tx: VerificationTx) => Promise<T>): Promise<T>;
   attempt(id: string): Promise<Attempt | null>;
   isVerified(accountId: string): Promise<boolean>;
-  /** 토큰에 실을 값. 본인확인 전이면 null */
-  claimsOf(accountId: string): Promise<{ pid: string; pidPrev?: string } | null>;
+  /** 토큰에 실을 값. 본인확인 전이면 null. verifiedAt은 계정 설정의 프로필이 본인확인 일시로 쓴다(SCR-017 ①) */
+  claimsOf(accountId: string): Promise<{ pid: string; pidPrev?: string; verifiedAt: number } | null>;
   /** 그 세션에서 목적 REVERIFY 건이 since 뒤에 VERIFIED로 확정됐는가(고위험 재인증의 재통과, I-T55 ④) */
   recentlyReverified(accountId: string, sessionId: string, since: number): Promise<boolean>;
   /**

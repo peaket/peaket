@@ -1,5 +1,6 @@
 // 세션 컨텍스트의 포트: 저장소(트랜잭션 하나에서 쓰는 일), 토큰 서명, 기기 가명, 운영 신호.
 import type { InvRefLabel } from './inv-ref.js';
+import type { ProfileConsent } from './profile.js';
 import type { ConsentKind } from './signup.js';
 import type { ActiveSession, LiveSession, LoginVerdict, Provider, ReauthOperation, ReauthStrength, TerminationReason } from './session.js';
 
@@ -47,6 +48,21 @@ export interface SignupState {
   nickname: string | null;
   ageVerified: boolean;
   consentKinds: string[];
+}
+
+/**
+ * 계정 설정의 프로필(openapi GET /v1/identity/profile, SCR-017 ④·⑦). 이메일·연계정보 같은 계약 밖 개인정보는 싣지 않는다.
+ * 본인확인 여부와 일시는 AccountClaims가 준다(본인확인 컨텍스트의 기록). 계정이 없으면 null
+ */
+export interface ProfileRow {
+  nickname: string | null;
+  /** 가입을 마치지 않은 계정은 아직 없다(빈 값으로 답한다) */
+  memberCode: string | null;
+  phone: string | null;
+  savedBookerName: string | null;
+  savedBookerPhone: string | null;
+  /** 그 계정의 동의 행 전부(판마다 한 행). 화면에는 종류별 마지막 하나만 싣는다(domain/profile.ts currentConsents) */
+  consents: ProfileConsent[];
 }
 
 /** 가입 마무리의 저장(한 트랜잭션, ADR-0203 결정 1, ADR-0235 결정 4) */
@@ -187,6 +203,12 @@ export interface SessionTx {
   memberCodeTaken(code: string): Promise<boolean>;
   /** 가입 마무리 쓰기: age_verified, 닉네임·키, 휴대폰 번호, 회원 코드, 동의 행. 부르는 쪽이 계정과 닉네임 키를 잠근 뒤 부른다 */
   completeSignup(r: SignupRecord): Promise<void>;
+  /**
+   * 선택 동의 한 건을 consent에 남긴다(openapi PUT /v1/identity/consents/{kind}, SCR-017 ④). 같은 계정·종류·판의 행이 이미 있으면
+   * 그 행을 그대로 두고 그 동의 일시를 돌려준다(같은 판이면 200 멱등). 새 판이면 행을 더해 재동의 이력이 남는다(docs/data.md consent).
+   * 계정 행이 없으면 null
+   */
+  saveConsent(r: { accountId: string; kind: ConsentKind; noticeVersion: string; channels: string | null; now: number }): Promise<{ agreedAt: number } | null>;
   /** before 때나 그 전에 만든 가입 전 ACTIVE 계정 ID(최대 limit개, 정비 signup-incomplete-purge) */
   incompleteSignupsBefore(before: number, limit: number): Promise<string[]>;
   /**
@@ -241,6 +263,8 @@ export interface SessionStore {
   sessionOf(id: string): Promise<SessionRow | null>;
   /** 가입 마무리 상태를 잠그지 않고 읽는다(계정 요약, ADR-0235 결정 3) */
   signupStateOf(accountId: string): Promise<SignupState | null>;
+  /** 계정 설정의 프로필을 잠그지 않고 읽는다(account 행과 동의 행). 계정이 없으면 null */
+  profileOf(accountId: string): Promise<ProfileRow | null>;
   /** 그 닉네임 키를 쓰는 계정이 있는가(닉네임 확인. 참고일 뿐이고 확정은 가입 마무리의 잠금이다) */
   nicknameKeyTaken(key: string): Promise<boolean>;
   /** 그 계정의 살아 있는 세션(끝나지 않았고 만료 전)을 잠그지 않고 읽는다. 로그인한 기기 목록(GET /v1/identity/sessions, ADR-0209) */
@@ -373,9 +397,13 @@ export interface PublicKeys {
 }
 
 export const ACCOUNT_CLAIMS = Symbol('identity.AccountClaims');
-/** 액세스 토큰에 실을 계정 값(identity §3): 본인확인을 마친 계정의 scope(ticket:buy)·pid·pid_prev. 본인확인 컨텍스트가 채운다 */
+/**
+ * 액세스 토큰에 실을 계정 값(identity §3)과 계정 설정이 보는 본인확인 일시(SCR-017 ①):
+ * 본인확인을 마친 계정의 scope(ticket:buy)·pid·pid_prev. 본인확인 컨텍스트가 채운다
+ */
 export interface AccountClaims {
-  of(accountId: string): Promise<{ scopes: string[]; pid?: string; pidPrev?: string }>;
+  /** verifiedAt: 휴대폰 본인확인 일시(ms). 본인확인 전이거나 지금 확인을 싣지 않는 계정이면 없다 */
+  of(accountId: string): Promise<{ scopes: string[]; pid?: string; pidPrev?: string; verifiedAt?: number }>;
 }
 
 export const REVERIFICATIONS = Symbol('identity.Reverifications');

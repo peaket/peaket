@@ -6,7 +6,8 @@ import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from 'driz
 import { accountWithdrawnMessage } from '../account-withdrawn-message.js';
 import { loginMethodChangedMessage } from '../login-method-message.js';
 import { accountMergedMessage } from '../account-merged-message.js';
-import type { AccountStatus, ContactKind, CreateKeyRecord, InvestigationRefsRow, RecipientRow, RefreshRow, SessionRow, SessionStore, SessionTx, SignupRecord, SignupState } from '../../domain/ports.js';
+import type { AccountStatus, ContactKind, CreateKeyRecord, InvestigationRefsRow, ProfileRow, RecipientRow, RefreshRow, SessionRow, SessionStore, SessionTx, SignupRecord, SignupState } from '../../domain/ports.js';
+import type { ConsentKind } from '../../domain/signup.js';
 import { CREATE_KEY_TTL_MS, type LiveSession, type LoginVerdict, type Provider, type TerminationReason } from '../../domain/session.js';
 import { account, accountContactRef, accountHold, accountMerge, accountProvider, consent, device, reauthTokenUse, refreshTokenHash, session, sessionCreateKey } from './schema.js';
 
@@ -96,6 +97,20 @@ export class DrizzleSessionStore implements SessionStore {
 
   signupStateOf(accountId: string): Promise<SignupState | null> {
     return signupStateIn(this.database.db, accountId);
+  }
+
+  async profileOf(accountId: string): Promise<ProfileRow | null> {
+    // 계정 설정은 페이지를 열 때 한 번 읽는다. 잠그지 않고 account 행과 동의 행을 읽는다(이메일·연계정보는 읽지도 않는다)
+    const [a] = await this.database.db
+      .select({ nickname: account.nickname, memberCode: account.memberCode, phone: account.phone, savedBookerName: account.savedBookerName, savedBookerPhone: account.savedBookerPhone })
+      .from(account)
+      .where(eq(account.id, accountId));
+    if (!a) return null;
+    const rows = await this.database.db
+      .select({ kind: consent.kind, noticeVersion: consent.noticeVersion, channels: consent.channels, agreedAt: consent.agreedAt })
+      .from(consent)
+      .where(eq(consent.accountId, accountId));
+    return { ...a, consents: rows.map((r) => ({ kind: r.kind as ConsentKind, noticeVersion: r.noticeVersion, channels: r.channels, agreedAt: r.agreedAt.getTime() })) };
   }
 
   nicknameKeyTaken(key: string): Promise<boolean> {
@@ -544,6 +559,24 @@ export class DrizzleSessionStore implements SessionStore {
       completeSignup: async (r: SignupRecord) => {
         await tx.update(account).set({ ageVerified: true, nickname: r.nickname, nicknameKey: r.nicknameKey, phone: r.phone, memberCode: r.memberCode }).where(eq(account.id, r.accountId));
         await tx.insert(consent).values(r.consents.map((c) => ({ id: uuidv7(this.clock), accountId: r.accountId, kind: c.kind, noticeVersion: c.noticeVersion, channels: c.channels, agreedAt: date(r.now) })));
+      },
+      saveConsent: async (r) => {
+        // 계정 행은 지우지 않으므로(탈퇴도 DELETED로 남긴다) 외래키에 맡기지 않고 먼저 본다. 없으면 401로 답한다
+        const [owner] = await tx.select({ id: account.id }).from(account).where(eq(account.id, r.accountId));
+        if (!owner) return null;
+        // 같은 계정·종류·판은 한 행이다(UNIQUE). 다시 보낸 요청은 쓰지 않고 그 행의 동의 일시를 그대로 돌려준다(같은 판이면 200 멱등)
+        const made = await tx
+          .insert(consent)
+          .values({ id: uuidv7(this.clock), accountId: r.accountId, kind: r.kind, noticeVersion: r.noticeVersion, channels: r.channels, agreedAt: date(r.now) })
+          .onConflictDoNothing({ target: [consent.accountId, consent.kind, consent.noticeVersion] })
+          .returning({ agreedAt: consent.agreedAt });
+        if (made.length > 0) return { agreedAt: made[0]!.agreedAt.getTime() };
+        const [cur] = await tx
+          .select({ agreedAt: consent.agreedAt })
+          .from(consent)
+          .where(and(eq(consent.accountId, r.accountId), eq(consent.kind, r.kind), eq(consent.noticeVersion, r.noticeVersion)));
+        // 같은 순간 탈퇴·병합이 동의 행을 지웠으면 없는 것으로 답한다(부르는 쪽이 401로 답한다)
+        return cur ? { agreedAt: cur.agreedAt.getTime() } : null;
       },
       incompleteSignupsBefore: async (before, limit) =>
         (

@@ -26,7 +26,8 @@ export class VerificationClaims implements AccountClaims, Reverifications {
     if (this.#clock && (await this.#store.restrictedUntilOf(accountId, this.#clock.now())) !== null) return { scopes: [] };
     const v = await this.#store.claimsOf(accountId);
     if (!v) return { scopes: [] };
-    return { scopes: [TICKET_BUY_SCOPE], pid: v.pid, ...(v.pidPrev ? { pidPrev: v.pidPrev } : {}) };
+    // verifiedAt: 계정 설정의 프로필이 본인확인 일시로 쓴다(SCR-017 ①). 토큰에는 싣지 않는다
+    return { scopes: [TICKET_BUY_SCOPE], pid: v.pid, ...(v.pidPrev ? { pidPrev: v.pidPrev } : {}), verifiedAt: v.verifiedAt };
   }
 
   recentlyReverified(accountId: string, sessionId: string, since: number): Promise<boolean> {

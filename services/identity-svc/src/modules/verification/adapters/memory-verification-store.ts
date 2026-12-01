@@ -151,10 +151,10 @@ export class MemoryVerificationStore implements VerificationStore, PidRotationSt
     return this.#state.verifications.has(accountId);
   }
 
-  async claimsOf(accountId: string): Promise<{ pid: string; pidPrev?: string } | null> {
+  async claimsOf(accountId: string): Promise<{ pid: string; pidPrev?: string; verifiedAt: number } | null> {
     const v = this.#state.verifications.get(accountId);
     if (!v) return null;
-    return { pid: v.pid.toString('base64url'), ...(v.pidPrev ? { pidPrev: v.pidPrev.toString('base64url') } : {}) };
+    return { pid: v.pid.toString('base64url'), ...(v.pidPrev ? { pidPrev: v.pidPrev.toString('base64url') } : {}), verifiedAt: v.verifiedAt };
   }
 
   async recentlyReverified(accountId: string, sessionId: string, since: number): Promise<boolean> {

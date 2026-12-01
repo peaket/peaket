@@ -1,0 +1,110 @@
+// 계정 설정의 프로필·선택 동의 저장소(실제 PostgreSQL): DrizzleSessionStore.profileOf·saveConsent와
+// DrizzleVerificationStore.claimsOf의 본인확인 일시(openapi GET /v1/identity/profile, PUT /v1/identity/consents/{kind}, SCR-017 ①·④·⑦).
+// 메모리 저장소 시험(test/identity-profile-http.test.ts)과 같은 규칙을 실제 어댑터에서도 본다.
+import 'reflect-metadata';
+import { createDatabase, type Database, systemClock } from '@peaket/platform';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { migrateIdentity } from '../scripts/migrate.mjs';
+import { DrizzleSessionStore } from '../src/modules/session/adapters/db/drizzle-session-store.js';
+import { DrizzleVerificationStore } from '../src/modules/verification/adapters/db/drizzle-verification-store.js';
+import { type PostgresContainer, startPostgres } from './postgres.js';
+
+const NOW = Date.parse('2026-11-22T00:00:00.000Z');
+const NOTICE = '2026-11-01';
+let pg: PostgresContainer;
+let db: Database;
+let store: DrizzleSessionStore;
+
+beforeAll(async () => {
+  pg = await startPostgres();
+  await migrateIdentity(pg.url);
+  db = createDatabase({ url: pg.url, applicationName: 'identity-profile-int', max: 2 });
+  store = new DrizzleSessionStore(db, systemClock);
+}, 180_000);
+afterAll(async () => {
+  await db?.close();
+  pg?.stop();
+});
+
+let nicknameSeq = 0;
+
+async function signedUp(): Promise<{ accountId: string; memberCode: string; nickname: string }> {
+  const accountId = randomUUID();
+  const memberCode = `PRF-${randomBytes(4).toString('hex').toUpperCase()}`;
+  // 닉네임 키는 UNIQUE다(ADR-0203 결정 2). 시험마다 다른 값을 쓴다
+  const nickname = `프로필팬${++nicknameSeq}`;
+  await store.transaction(async (tx) => {
+    await tx.createAccount({ id: accountId, email: 'profile@example.com', emailVerified: false }, NOW);
+    await tx.completeSignup({
+      accountId,
+      nickname,
+      nicknameKey: nickname,
+      phone: '01012345678',
+      memberCode,
+      consents: [
+        { kind: 'TERMS', noticeVersion: NOTICE, channels: null },
+        { kind: 'PRIVACY_REQUIRED', noticeVersion: NOTICE, channels: null },
+        { kind: 'PRIVACY_PHONE', noticeVersion: NOTICE, channels: null },
+      ],
+      now: NOW,
+    });
+  });
+  return { accountId, memberCode, nickname };
+}
+
+describe('getIdentityProfile① 저장소(PostgreSQL)', () => {
+  test('profileOf는 계정 칸과 동의 행을 읽고 이메일은 읽지 않으며, 없는 계정은 null이다', async () => {
+    const { accountId, memberCode, nickname } = await signedUp();
+    await db.pool.query('update account set saved_booker_name = $2, saved_booker_phone = $3 where id = $1', [accountId, '김민지', '01099998888']);
+
+    const profile = await store.profileOf(accountId);
+    expect({ ...profile, consents: [...(profile?.consents ?? [])].sort((a, b) => a.kind.localeCompare(b.kind)) }).toEqual({
+      nickname,
+      memberCode,
+      phone: '01012345678',
+      savedBookerName: '김민지',
+      savedBookerPhone: '01099998888',
+      consents: [
+        { kind: 'PRIVACY_PHONE', noticeVersion: NOTICE, channels: null, agreedAt: NOW },
+        { kind: 'PRIVACY_REQUIRED', noticeVersion: NOTICE, channels: null, agreedAt: NOW },
+        { kind: 'TERMS', noticeVersion: NOTICE, channels: null, agreedAt: NOW },
+      ],
+    });
+    expect(await store.profileOf(randomUUID())).toBeNull();
+  });
+});
+
+describe('putIdentityConsent③ 저장소(PostgreSQL)', () => {
+  test('saveConsent는 같은 계정·종류·판에서 처음 일시를 그대로 주고, 새 판이면 행을 더한다', async () => {
+    const { accountId } = await signedUp();
+    const first = await store.transaction((tx) => tx.saveConsent({ accountId, kind: 'MARKETING', noticeVersion: NOTICE, channels: 'EMAIL,PUSH', now: NOW }));
+    expect(first).toEqual({ agreedAt: NOW });
+    const again = await store.transaction((tx) => tx.saveConsent({ accountId, kind: 'MARKETING', noticeVersion: NOTICE, channels: 'EMAIL,PUSH', now: NOW + 60_000 }));
+    expect(again).toEqual({ agreedAt: NOW });
+    const other = await store.transaction((tx) => tx.saveConsent({ accountId, kind: 'MARKETING', noticeVersion: '2026-12-01', channels: 'EMAIL,PUSH', now: NOW + 120_000 }));
+    expect(other).toEqual({ agreedAt: NOW + 120_000 });
+
+    const rows = await db.pool.query('select notice_version, channels, agreed_at from consent where account_id = $1 and kind = $2 order by notice_version', [accountId, 'MARKETING']);
+    expect(rows.rows).toEqual([
+      { notice_version: NOTICE, channels: 'EMAIL,PUSH', agreed_at: new Date(NOW) },
+      { notice_version: '2026-12-01', channels: 'EMAIL,PUSH', agreed_at: new Date(NOW + 120_000) },
+    ]);
+    expect((await store.profileOf(accountId))!.consents.filter((c) => c.kind === 'MARKETING').map((c) => c.noticeVersion).sort()).toEqual([NOTICE, '2026-12-01']);
+    // 없는 계정에는 쓰지 않는다(외래키 오류 대신 null)
+    expect(await store.transaction((tx) => tx.saveConsent({ accountId: randomUUID(), kind: 'MARKETING', noticeVersion: NOTICE, channels: null, now: NOW }))).toBeNull();
+  });
+});
+
+describe('getIdentityProfile② 본인확인 일시(PostgreSQL)', () => {
+  test('claimsOf는 pid와 함께 본인확인 일시를 준다', async () => {
+    const { accountId } = await signedUp();
+    const verifications = new DrizzleVerificationStore(db);
+    await verifications.transaction((tx) =>
+      tx.saveVerification({ accountId, ciHmac: randomBytes(32), ciHmacKeyVersion: 1, pid: randomBytes(32), pidKeyVersion: 1, verifiedAt: NOW + 30_000, sourceRecord: 'int' }),
+    );
+    const claims = await verifications.claimsOf(accountId);
+    expect(claims).toMatchObject({ verifiedAt: NOW + 30_000 });
+    expect(typeof claims?.pid).toBe('string');
+  });
+});

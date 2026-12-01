@@ -2,14 +2,14 @@
 // 실패하면 그 트랜잭션의 변경을 모두 되돌린다. 세션 종료 사건은 Outbox 대신 목록에 모은다.
 import { randomUUID } from 'node:crypto';
 import { CONTROL_TOPICS, type OutboxMessage, uuidv7 } from '@peaket/platform';
-import type { AccountRow, ContactKind, CreateKeyRecord, InvestigationRefsRow, NewSession, RefreshRow, SessionRow, SessionStore, SessionTx, SignupRecord, SignupState } from '../domain/ports.js';
+import type { AccountRow, ContactKind, CreateKeyRecord, InvestigationRefsRow, NewSession, ProfileRow, RefreshRow, SessionRow, SessionStore, SessionTx, SignupRecord, SignupState } from '../domain/ports.js';
 import { nextRefPrev } from '../domain/inv-ref.js';
 import { type ActiveSession, CREATE_KEY_TTL_MS, type LiveSession, normalizeEmail, type Provider, sessionAlive, type TerminationReason } from '../domain/session.js';
 import { accountWithdrawnMessage } from './account-withdrawn-message.js';
 import { loginMethodChangedMessage } from './login-method-message.js';
 import { accountMergedMessage } from './account-merged-message.js';
 
-type StoredAccount = AccountRow & { email: string | null; emailVerified: boolean; mergedInto?: string; createdAt: number; closureReason?: string; closureStartedAt?: number; closureNextCheckAt?: number; deletedAt?: number; nickname?: string | null; nicknameKey?: string | null; ageVerified?: boolean; memberCode?: string | null; phone?: string | null; verified?: boolean; locale?: string };
+type StoredAccount = AccountRow & { email: string | null; emailVerified: boolean; mergedInto?: string; createdAt: number; closureReason?: string; closureStartedAt?: number; closureNextCheckAt?: number; deletedAt?: number; nickname?: string | null; nicknameKey?: string | null; ageVerified?: boolean; memberCode?: string | null; phone?: string | null; savedBookerName?: string | null; savedBookerPhone?: string | null; verified?: boolean; locale?: string };
 
 type StoredSession = NewSession & { loginVerdictReason: string | null; loginVerdictAt: number; terminatedAt: number | null; terminatedReason: string | null; prevRefreshHash: Uint8Array | null; rotatedAt: number | null; refreshUsed: boolean; lastActiveAt: number };
 
@@ -260,6 +260,12 @@ export class MemorySessionStore implements SessionStore {
     if (a) a.status = status;
   }
 
+  /** 시험용: 저장된 예매자 정보를 둔다(고치는 경로는 이번 범위 밖이라 시험이 계정 행을 직접 채운다) */
+  setSavedBooker(id: string, v: { name: string | null; phone: string | null }): void {
+    const a = this.#state.accounts.get(id);
+    if (a) Object.assign(a, { savedBookerName: v.name, savedBookerPhone: v.phone });
+  }
+
   /** 시험이 보는 계정 행 */
   accountOf(id: string): StoredAccount | undefined {
     const a = this.#state.accounts.get(id);
@@ -326,6 +332,23 @@ export class MemorySessionStore implements SessionStore {
 
   async signupStateOf(accountId: string): Promise<SignupState | null> {
     return this.#serial(() => signupStateIn(this.#state, accountId));
+  }
+
+  async profileOf(accountId: string): Promise<ProfileRow | null> {
+    return this.#serial(() => {
+      const a = this.#state.accounts.get(accountId);
+      if (!a) return null;
+      return {
+        nickname: a.nickname ?? null,
+        memberCode: a.memberCode ?? null,
+        phone: a.phone ?? null,
+        savedBookerName: a.savedBookerName ?? null,
+        savedBookerPhone: a.savedBookerPhone ?? null,
+        consents: [...this.#state.consents.values()]
+          .filter((c) => c.accountId === accountId)
+          .map((c) => ({ kind: c.kind as ProfileRow['consents'][number]['kind'], noticeVersion: c.noticeVersion, channels: c.channels, agreedAt: c.agreedAt })),
+      };
+    });
   }
 
   async nicknameKeyTaken(key: string): Promise<boolean> {
@@ -548,6 +571,15 @@ export class MemorySessionStore implements SessionStore {
         if (nicknameTakenIn(s, r.nicknameKey)) throw new Error('nickname_key UNIQUE 위반');
         Object.assign(a, { ageVerified: true, nickname: r.nickname, nicknameKey: r.nicknameKey, phone: r.phone, memberCode: r.memberCode });
         for (const c of r.consents) s.consents.set(`${r.accountId}|${c.kind}|${c.noticeVersion}`, { accountId: r.accountId, kind: c.kind, noticeVersion: c.noticeVersion, channels: c.channels, agreedAt: r.now });
+      },
+      saveConsent: async (r) => {
+        // PostgreSQL 저장소의 UNIQUE (account_id, kind, notice_version)와 같은 규칙: 이미 있으면 쓰지 않고 그 행의 동의 일시를 준다
+        if (!s.accounts.has(r.accountId)) return null;
+        const key = `${r.accountId}|${r.kind}|${r.noticeVersion}`;
+        const cur = s.consents.get(key);
+        if (cur) return { agreedAt: cur.agreedAt };
+        s.consents.set(key, { accountId: r.accountId, kind: r.kind, noticeVersion: r.noticeVersion, channels: r.channels, agreedAt: r.now });
+        return { agreedAt: r.now };
       },
       incompleteSignupsBefore: async (before, limit) =>
         [...s.accounts.values()]

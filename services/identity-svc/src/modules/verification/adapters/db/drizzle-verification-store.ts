@@ -230,13 +230,13 @@ export class DrizzleVerificationStore implements VerificationStore, PidRotationS
     return [...new Set([...rows, ...held].map((r) => r.v))].sort((a, b) => a - b);
   }
 
-  async claimsOf(accountId: string): Promise<{ pid: string; pidPrev?: string } | null> {
+  async claimsOf(accountId: string): Promise<{ pid: string; pidPrev?: string; verifiedAt: number } | null> {
     const [r] = await this.database.db
-      .select({ pid: identityVerification.pid, pidPrev: identityVerification.pidPrev })
+      .select({ pid: identityVerification.pid, pidPrev: identityVerification.pidPrev, verifiedAt: identityVerification.verifiedAt })
       .from(identityVerification)
       .where(eq(identityVerification.accountId, accountId));
     if (!r) return null;
-    return { pid: r.pid.toString('base64url'), ...(r.pidPrev ? { pidPrev: r.pidPrev.toString('base64url') } : {}) };
+    return { pid: r.pid.toString('base64url'), ...(r.pidPrev ? { pidPrev: r.pidPrev.toString('base64url') } : {}), verifiedAt: r.verifiedAt.getTime() };
   }
 
   async eraseAccount(accountId: string, now: number): Promise<boolean> {
