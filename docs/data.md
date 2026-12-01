@@ -2355,6 +2355,7 @@ erDiagram
 erDiagram
     takedown_notice ||--o{ takedown_action : "외래키 없음(ops와 core 논리 DB)"
     takedown_notice ||--o{ takedown_notice_action : "통보 등록·차단·철회 기록(F-07-11)"
+    notice_template ||--o{ notice_template_approval : "승인 기록(검토한 판·승인한 판, F-03-5)"
     review ||--o{ takedown_action : ""
     cs_case |o--o{ takedown_action : "신고 처리 조치(외래키 없음)"
     admin_account ||--o{ command_actor : "사람 대응(3년, ADR-0149)"
@@ -2438,6 +2439,50 @@ erDiagram
         bytea request_hash "메서드·경로·본문 SHA-256. 같은 키의 다른 본문은 422 idempotency-key-reused"
         text reason "정규화한 사유 1~2,000자(NFC 뒤 제어·양방향 제어 문자 제거)"
         uuid actor_ref "행위자 가명 참조(command_actor와 같은 규칙, ADR-0149). 관리 계정 ID를 그대로 두지 않는다"
+        timestamptz created_at
+    }
+    notice_template {
+        uuid id PK "칸은 openapi NoticeTemplate과 같다(F-03-5 OPS-410, ops 0044)"
+        text template_id "명령 7의 templateId(예 entry-delay). 영문 소문자·숫자·하이픈 3~40자, 만든 뒤 바꾸지 않는다. 유일"
+        text title "운영자용 제목 1~60자 [가정]"
+        jsonb texts "ko·en·ja·zh 문구. 언어마다 1~120자 [가정](NFC 기준), 값이 있는 언어만 둔다"
+        text status "IN_REVIEW|APPROVED. 검토 중에는 명령 7에서 고를 수 없다"
+        text approved_by "승인한 관리 계정 ID. 승인 전에는 null"
+        text approved_role "승인한 역할(commander)"
+        timestamptz approved_at
+        timestamptz last_used_at "명령 7에서 마지막으로 쓴 시각. 지금은 null"
+        int version "판. 응답 ETag와 PATCH·승인의 If-Match에 쓴다. 승인하면 1 오르고, 승인한 템플릿을 고치면 IN_REVIEW로 돌아간다"
+        text created_by "만든 관리 계정 ID. (created_by, idempotency_key) 유일"
+        text created_by_role "operator|commander"
+        uuid idempotency_key "만들기 요청 Idempotency-Key(UUID v4). 같은 키·같은 본문은 같은 템플릿"
+        text request_hash "메서드·경로·본문 SHA-256(hex). 같은 키의 다른 본문은 422 idempotency-key-reused"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    notice_template_approval {
+        uuid id PK "승인 기록 한 건(F-03-5 OPS-410). 상태 저장과 같은 트랜잭션에 넣는다"
+        uuid template_id "notice_template.id(같은 ops 논리 DB). 외래키 없음"
+        int reviewed_version "commander가 검토한 판(If-Match). 검토 뒤 문구가 바뀌면 412다"
+        int approved_version "승인한 뒤 템플릿의 판"
+        text approved_by "승인한 관리 계정 ID"
+        text approved_role "commander"
+        timestamptz approved_at
+    }
+    partner_notice {
+        uuid id PK "칸은 openapi PartnerNotice와 같다(F-03-5 OPS-410, POL-022, ops 0045)"
+        text target_kind "ALL|EVENT. EVENT면 그 회차의 파트너사에만 보낸다"
+        uuid event_id "target_kind EVENT의 core 회차 ID. ALL이면 null"
+        text phase "OCCURRED|ONGOING|RESOLVED. 화면이 '[발생]'·'[진행]'·'[해결]' 말머리를 붙인다"
+        text title "말머리를 뺀 제목 1~40자 [가정]"
+        text body "무슨 일 → 언제부터·지금 상태 → 파트너 영향과 할 일 → 다음 안내 시각. 1~500자 [가정]"
+        jsonb channels "CONSOLE_POPUP|EMAIL 배열(하나 이상, 중복 없음)"
+        text sent_by "보낸 관리 계정 ID. (sent_by, idempotency_key) 유일"
+        text sent_by_role "operator|commander(1인 발송, 재인증 없음)"
+        timestamptz sent_at "보낸 시각. 목록은 이 칸 최신순이다"
+        int recipient_count "보낸 파트너사 수. 접수 직후에는 null(알림 쪽이 채운다)"
+        int version "행 판. 지금은 1이고 고치기 경로가 없다"
+        uuid idempotency_key "발송 요청 Idempotency-Key(UUID v4). 같은 키·같은 본문은 다시 나가지 않는다"
+        text request_hash "메서드·경로·본문 SHA-256(hex). 같은 키의 다른 본문은 422 idempotency-key-reused"
         timestamptz created_at
     }
     command_event {
@@ -3128,6 +3173,7 @@ erDiagram
 - 후기 사진 표 `review_image`의 권한(추천 적용 2026-11-26, F-07-10): 팬 경로 `core_app`에는 읽기, 넣기, 칸 고치기 `review_id`·`alt_text`·`sort`·`attached_at`·`status`·`deleted_at`을 준다. `id`·`account_id`·`thumb_key`·`view_key`·`width`·`height`·`created_at`은 고치지 못한다. 행 지우기·자르기는 주지 않는다(지우기는 `status` DELETED로 표시하고 정비가 행을 지운다). 정비 역할 `core_maintenance`에는 읽기, `status`·`deleted_at` 고치기(이전 판 행 고치기에서 사진도 DELETED로 표시), 행 지우기(`review-image-cleanup`)를 준다. 두 역할 밖에는 이 표의 권한을 주지 않는다.
 - 후기 사진 올리기 시도 표 `review_image_upload_attempt`의 권한(추천 적용 2026-11-26, F-07-10 구현 리뷰 IR-04): 쓰는 쪽 `core_app`에는 읽기와 넣기를 주고, 정비 역할 `core_maintenance`에는 읽기와 행 지우기(보관 기간이 지난 시도 정리)를 준다. `id`·`account_id`·`created_at`만 두고 파일 이름·사유·후기 내용은 두지 않는다. 계정별 한 시간 창의 시도를 세어 성공·거절·실패를 모두 계정당 30장 한도에 넣는다.
 - 신고 기록·통보 표의 DB 권한(추천 적용 2026-11-26, F-07-11): 신고 기록 `content_report`의 정리 작업 `review-report-retention`은 `core_maintenance`가 `SELECT ("purge_at", "status")`와 `DELETE`를 쓴다(처리 뒤 1년이 지난 RESOLVED 행만 지운다). `core_app`에는 행 지우기를 주지 않는다. ops 논리 DB의 `takedown_notice`와 `takedown_notice_action`은 `ops_app`에 읽기·넣기·고치기를 주고 행 지우기는 주지 않는다. `takedown_notice_action`의 `actor_ref`는 관리 계정 가명 참조이고, `reason`·`request_hash`에는 개인정보를 싣지 않는다.
+- 대기실 공지 템플릿·파트너 긴급 공지 표의 DB 권한(F-03-5 OPS-410, 계약 openapi `/v1/ops/notice-templates*`·`/v1/ops/partner-notices*`): `notice_template`는 `ops_app`에 읽기·넣기·고치기를 주고, `notice_template_approval`은 읽기·넣기만 준다(승인 기록은 고치지 않는다). `partner_notice`는 읽기·넣기·고치기를 준다. 셋 다 행 지우기는 주지 않는다(승인 근거·발송 이력). `notice_template_approval`은 상태 저장과 같은 트랜잭션에 넣는다. `partner_notice.recipient_count`는 알림 쪽 작업이 나중에 채울 수 있게 고치기를 준다. 템플릿 문구와 파트너 공지 본문에는 팬 개인정보·개별 주문·봇 탐지 세부를 싣지 않는다(POL-022, 작성 안내로 지킨다).
 
 후기 파기(소유자 결정 2026-11-16 OPEN[42]·[44], ADR-0278, 칸과 마이그레이션 나눔은 추천 적용 2026-11-16, W8-audit2a): 작성자가 후기를 지우거나 회원이 탈퇴하면 그 행을 파기한다(§6 '관람 후기', ADR-0086 ⑧, docs/features/identity.md §8 '후기 파기').
 

@@ -1,0 +1,90 @@
+// 운영 파트너 긴급 공지 저장소(F-03-5 OPS-410, ops 0045). 목록은 (sent_at, id) 키셋으로 최신순이다.
+import type { Database } from '@peaket/platform';
+import { and, desc, eq, lt, or, type SQL } from 'drizzle-orm';
+import type { PartnerNoticeChannel, PartnerNoticePhase, PartnerNoticeRecord, PartnerNoticeTarget } from '../../domain/partner-notice.js';
+import { PartnerNoticeInsertConflictError, type PartnerNoticeListQuery, type PartnerNoticeStore } from '../../domain/ports.js';
+import { partnerNotice } from './schema.js';
+
+type Row = typeof partnerNotice.$inferSelect;
+
+const pgCode = (e: unknown): string | undefined => {
+  const any = e as { code?: unknown; cause?: { code?: unknown } } | undefined;
+  const code = any?.code ?? any?.cause?.code;
+  return typeof code === 'string' ? code : undefined;
+};
+
+const recordOf = (r: Row): PartnerNoticeRecord => ({
+  noticeId: r.id,
+  targetKind: r.targetKind as PartnerNoticeTarget,
+  eventId: r.eventId,
+  phase: r.phase as PartnerNoticePhase,
+  title: r.title,
+  body: r.body,
+  channels: [...r.channels] as PartnerNoticeChannel[],
+  sentBy: r.sentBy,
+  sentByRole: r.sentByRole,
+  sentAtMs: r.sentAt.getTime(),
+  recipientCount: r.recipientCount,
+  version: r.version,
+  idempotencyKey: r.idempotencyKey,
+  requestHash: r.requestHash,
+  createdAtMs: r.createdAt.getTime(),
+});
+
+export class DrizzlePartnerNoticeStore implements PartnerNoticeStore {
+  constructor(private readonly database: Database) {}
+
+  async insert(record: PartnerNoticeRecord): Promise<void> {
+    try {
+      await this.database.db.insert(partnerNotice).values({
+        id: record.noticeId,
+        targetKind: record.targetKind,
+        eventId: record.eventId,
+        phase: record.phase,
+        title: record.title,
+        body: record.body,
+        channels: [...record.channels],
+        sentBy: record.sentBy,
+        sentByRole: record.sentByRole,
+        sentAt: new Date(record.sentAtMs),
+        recipientCount: record.recipientCount,
+        version: record.version,
+        idempotencyKey: record.idempotencyKey,
+        requestHash: record.requestHash,
+        createdAt: new Date(record.createdAtMs),
+      });
+    } catch (e) {
+      if (pgCode(e) === '23505') throw new PartnerNoticeInsertConflictError(e);
+      throw e;
+    }
+  }
+
+  async findByIdempotency(sentBy: string, idempotencyKey: string): Promise<PartnerNoticeRecord | undefined> {
+    const rows = await this.database.db
+      .select()
+      .from(partnerNotice)
+      .where(and(eq(partnerNotice.sentBy, sentBy), eq(partnerNotice.idempotencyKey, idempotencyKey)))
+      .limit(1);
+    return rows[0] ? recordOf(rows[0]) : undefined;
+  }
+
+  async list(query: PartnerNoticeListQuery): Promise<readonly PartnerNoticeRecord[]> {
+    const conditions: SQL[] = [];
+    if (query.eventId) conditions.push(eq(partnerNotice.eventId, query.eventId));
+    if (query.after) {
+      const after = query.after;
+      const older = or(
+        lt(partnerNotice.sentAt, new Date(after.sentAtMs)),
+        and(eq(partnerNotice.sentAt, new Date(after.sentAtMs)), lt(partnerNotice.id, after.id)),
+      );
+      if (older) conditions.push(older);
+    }
+    const rows = await this.database.db
+      .select()
+      .from(partnerNotice)
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
+      .orderBy(desc(partnerNotice.sentAt), desc(partnerNotice.id))
+      .limit(query.limit);
+    return rows.map(recordOf);
+  }
+}

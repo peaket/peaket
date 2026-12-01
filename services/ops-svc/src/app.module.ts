@@ -23,6 +23,25 @@ import { CommandsModule, type CommandExecutor, type CommandsModuleExtras, type H
 import { DrizzleCommandStore, IdentityActiveCommanders, MemoryCommandStore } from './modules/commands/index.js';
 import { CasesModule, DrizzleCsCaseStore, IdentityCsAssigneeDirectory, MemoryCsCaseStore, csCaseKit, type BusinessCalendar, type CsAppealPorts, type CsAppealStore, type CsCaseKit, type CsCaseSignals } from './modules/cases/index.js';
 import { AuditCompliance, ComplianceModule, type ComplianceAudit, type ComplianceCore, type ComplianceNoticeStore } from './modules/compliance/index.js';
+import {
+  AuditNoticeTemplates,
+  DrizzleNoticeTemplateStore,
+  MemoryNoticeTemplateStore,
+  NoticeTemplatesModule,
+  type NoticeTemplateAudit,
+  type NoticeTemplateReauth,
+  type NoticeTemplateStore,
+  type NoticeTemplateUsage,
+} from './modules/notice-templates/index.js';
+import {
+  AuditPartnerNotices,
+  DrizzlePartnerNoticeStore,
+  MemoryPartnerNoticeStore,
+  PartnerNoticesModule,
+  type PartnerNoticeAudit,
+  type PartnerNoticeEventLookup,
+  type PartnerNoticeStore,
+} from './modules/partner-notices/index.js';
 import { AlertsModule, DrizzleOpsAlertStore, MemoryOpsAlertStore, type OpsAlertStore } from './modules/alerts/index.js';
 import { LiveModule, OpsLiveFeed, widgetSourcesFromEnv, type LiveModuleExtras } from './modules/live/index.js';
 import { PriorityModule, type PriorityModuleDeps } from './modules/priority/index.js';
@@ -99,6 +118,19 @@ interface CommonWiring {
     readonly store?: ComplianceNoticeStore;
     readonly core?: ComplianceCore;
     readonly audit?: ComplianceAudit;
+  };
+  /** 대기실 공지 템플릿(F-03-5 OPS-410): 시험 저장소·감사·재인증·현재 사용 여부. 없으면 메모리·감사 체인·닫힌 재인증 */
+  readonly noticeTemplates?: {
+    readonly store?: NoticeTemplateStore;
+    readonly audit?: NoticeTemplateAudit;
+    readonly reauth?: NoticeTemplateReauth;
+    readonly usage?: NoticeTemplateUsage;
+  };
+  /** 파트너 긴급 공지(F-03-5 OPS-410): 시험 저장소·감사·회차 실재 확인. 없으면 메모리·감사 체인·회차 검사 생략 */
+  readonly partnerNotices?: {
+    readonly store?: PartnerNoticeStore;
+    readonly audit?: PartnerNoticeAudit;
+    readonly events?: PartnerNoticeEventLookup;
   };
   /** 관리 계정 REST·승인 업무(BAT-045 BOT-152, ADR-0322). identity는 필수이고, reauth가 없으면 쓰기가 503이다 */
   readonly adminAccounts?: {
@@ -323,6 +355,19 @@ export class AppModule {
             ...(o.compliance?.core ? { core: o.compliance.core } : {}),
             audit: o.compliance?.audit ?? new AuditCompliance(chain),
           }),
+          NoticeTemplatesModule.register({
+            storage: 'database',
+            database: o.database,
+            audit: o.noticeTemplates?.audit ?? new AuditNoticeTemplates(chain),
+            reauth: o.noticeTemplates?.reauth ?? o.approvals?.reauth ?? o.payouts?.reauth ?? new UnavailableApprovalVerifier(),
+            ...(o.noticeTemplates?.usage ? { usage: o.noticeTemplates.usage } : {}),
+          }),
+          PartnerNoticesModule.register({
+            storage: 'database',
+            database: o.database,
+            audit: o.partnerNotices?.audit ?? new AuditPartnerNotices(chain),
+            ...((o.partnerNotices?.events ?? o.eventCancellations?.owners) ? { events: (o.partnerNotices?.events ?? o.eventCancellations?.owners)! } : {}),
+          }),
         ],
       };
     }
@@ -370,6 +415,19 @@ export class AppModule {
           ...(o.compliance?.store ? { store: o.compliance.store } : {}),
           ...(o.compliance?.core ? { core: o.compliance.core } : {}),
           audit: o.compliance?.audit ?? new AuditCompliance(chain),
+        }),
+        NoticeTemplatesModule.register({
+          storage: 'memory',
+          ...(o.noticeTemplates?.store ? { store: o.noticeTemplates.store } : {}),
+          audit: o.noticeTemplates?.audit ?? new AuditNoticeTemplates(chain),
+          reauth: o.noticeTemplates?.reauth ?? o.approvals?.reauth ?? o.payouts?.reauth ?? new UnavailableApprovalVerifier(),
+          ...(o.noticeTemplates?.usage ? { usage: o.noticeTemplates.usage } : {}),
+        }),
+        PartnerNoticesModule.register({
+          storage: 'memory',
+          ...(o.partnerNotices?.store ? { store: o.partnerNotices.store } : {}),
+          audit: o.partnerNotices?.audit ?? new AuditPartnerNotices(chain),
+          ...((o.partnerNotices?.events ?? o.eventCancellations?.owners) ? { events: (o.partnerNotices?.events ?? o.eventCancellations?.owners)! } : {}),
         }),
       ],
     };
