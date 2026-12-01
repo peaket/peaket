@@ -274,6 +274,58 @@ export function demoLayout() {
 }
 
 /**
+ * 실제 발송 자격 증명(demo 비밀 파일의 notify)을 core-svc 환경 값으로 바꾼다. 값이 없으면 빈 객체다.
+ * 비밀은 로컬 무대 Secret(demo-core)으로만 들어가고 저장소에는 남지 않는다. 없는 값은 넣지 않는다
+ * (core-svc가 fail-closed로 시작을 멈춰 무엇이 빠졌는지 드러나게 한다).
+ * @param {any} notify
+ * @returns {Record<string, string>}
+ */
+export function demoNotifyEnv(notify) {
+  if (!notify || typeof notify !== 'object') return {};
+  const env = {};
+  const put = (name, value) => {
+    if (typeof value === 'string' && value.trim() !== '') env[name] = value;
+  };
+  const rate = (name, value) => {
+    if (value !== undefined && value !== null && value !== '') env[name] = String(value);
+  };
+  if (notify.mail?.from) {
+    env.PEAKET_NOTIFY_MAIL_PROVIDER = 'ses';
+    put('PEAKET_SES_REGION', notify.sesRegion);
+    put('PEAKET_NOTIFY_MAIL_FROM', notify.mail.from);
+    put('PEAKET_NOTIFY_MAIL_FROM_DOMAIN', notify.mail.fromDomain);
+    put('PEAKET_SES_CONFIGURATION_SET', notify.mail.configurationSet);
+    put('PEAKET_SES_SNS_TOPIC_ARN', notify.mail.snsTopicArn);
+    rate('PEAKET_NOTIFY_MAIL_RATE_PER_SEC', notify.mail.ratePerSec);
+  }
+  if (notify.sms?.apiKey) {
+    env.PEAKET_NOTIFY_SMS_PROVIDER = 'solapi';
+    put('PEAKET_SOLAPI_API_KEY', notify.sms.apiKey);
+    put('PEAKET_SOLAPI_API_SECRET', notify.sms.apiSecret);
+    put('PEAKET_SOLAPI_SENDER_NUMBER', notify.sms.senderNumber);
+    put('PEAKET_NOTIFY_SMS_WEBHOOK_SECRET', notify.sms.webhookSecret);
+    rate('PEAKET_NOTIFY_SMS_RATE_PER_SEC', notify.sms.ratePerSec);
+  }
+  // 알림톡은 카카오 채널·템플릿 승인 전까지 끈다. 켤 때만 solapi와 PF·템플릿을 넣는다
+  if (notify.alimtalk && notify.alimtalk.pfId && notify.alimtalk.templates) {
+    env.PEAKET_NOTIFY_ALIMTALK_PROVIDER = 'solapi';
+    put('PEAKET_SOLAPI_ALIMTALK_PF_ID', notify.alimtalk.pfId);
+    put('PEAKET_NOTIFY_ALIMTALK_TEMPLATES', notify.alimtalk.templates);
+  } else if (notify.sms) {
+    env.PEAKET_NOTIFY_ALIMTALK_PROVIDER = 'off';
+  }
+  if (notify.vapid) {
+    put('PEAKET_VAPID_PRIVATE_KEY', notify.vapid.privateKey);
+    put('PEAKET_VAPID_PUBLIC_KEY', notify.vapid.publicKey);
+    put('PEAKET_VAPID_SUBJECT', notify.vapid.subject);
+  }
+  put('PEAKET_NOTIFY_OPTOUT_KEY', notify.optoutKey);
+  put('PEAKET_NOTIFY_TOPIC_KEY', notify.topicKey);
+  put('PEAKET_PUBLIC_ORIGIN', notify.publicOrigin);
+  return env;
+}
+
+/**
  * 데모 Secret들. keys는 cluster.mjs가 이 PC에서 새로 만든 시험 값이고 여기서 만들지 않는다.
  * - demo-postgres: PostgreSQL 비밀번호
  * - demo-identity·demo-core·demo-ticket·demo-trust·demo-realtime: 서비스 환경 값(DB 주소·Redis·토큰 키·TOTP/페퍼 키)
@@ -365,6 +417,8 @@ export function demoSecrets(o) {
       PEAKET_INTERNAL_TOKEN: k.internalToken,
       // 서비스 사이 gRPC 공유 토큰(identity AdminAuthzService가 요구한다)
       PEAKET_INTERNAL_GRPC_TOKEN: k.internalToken,
+      // SES·Solapi·VAPID 실제 발송 값(demo 비밀 파일에 있을 때만). 없으면 local 대역으로 뜬다
+      ...demoNotifyEnv(k.notify),
     }),
     // 첫 promoter 부트스트랩 Job만 슈퍼유저 주소를 받는다(core-svc 실행 파드는 demo-core의 역할 주소만 받는다, RV-03)
     secret('demo-bootstrap-core', 'core', {

@@ -39,3 +39,8 @@ service:
   resources:
     requests: { cpu: 250m, memory: 384Mi }
     limits: { memory: 1Gi }
+
+# 데모는 cluster.mjs가 같은 이미지로 마이그레이션을 먼저 돌린다. 차트 Job은 DDL Secret(*-migration-db)을 요구해
+# 로컬에 없으면 CreateContainerConfigError로 파드가 뜨지 않으므로 끈다
+migration:
+  enabled: false

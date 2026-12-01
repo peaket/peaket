@@ -1559,18 +1559,20 @@ export async function demo(argv = []) {
   await demoKafka();
   step('마이그레이션 잡(identity·ticket·core·ops·purchase·payment)');
   const suDb = (db) => `postgres://postgres:${secrets.dbPassword}@demo-postgres.purchase.svc.cluster.local:5432/${db}`;
-  const migration = (db) => [{ name: 'PEAKET_MIGRATION_DATABASE_URL', value: suDb(db) }];
-  await demoJob({ name: 'demo-migrate-identity', namespace: 'core', image: DEMO_WORKLOAD_IMAGES['identity-svc'], secret: 'demo-identity', env: migration(DEMO_DATABASES.identity), command: ['node', 'scripts/migrate.mjs'] });
-  await demoJob({ name: 'demo-migrate-ticket', namespace: 'ticket', image: DEMO_WORKLOAD_IMAGES['ticket-svc'], secret: 'demo-ticket', env: migration(DEMO_DATABASES.ticket), command: ['node', 'scripts/migrate.mjs'] });
-  await demoJob({ name: 'demo-migrate-core', namespace: 'core', image: DEMO_WORKLOAD_IMAGES['core-svc'], env: migration(DEMO_DATABASES.core), command: ['node', 'scripts/migrate.mjs'] });
+  // core·ops는 표 소유자가 postgres고 그룹 역할·GRANT를 마이그레이션이 만든다. 나머지 넷은 앱 사용자가 DB 소유자라
+  // 그 사용자로 돌려야 표 소유권이 앱 역할에 남는다(슈퍼유저로 돌리면 실행 파드가 42501 permission denied로 죽는다).
+  const migration = (url) => [{ name: 'PEAKET_MIGRATION_DATABASE_URL', value: url }];
+  await demoJob({ name: 'demo-migrate-identity', namespace: 'core', image: DEMO_WORKLOAD_IMAGES['identity-svc'], secret: 'demo-identity', env: migration(dbUrls.identity), command: ['node', 'scripts/migrate.mjs'] });
+  await demoJob({ name: 'demo-migrate-ticket', namespace: 'ticket', image: DEMO_WORKLOAD_IMAGES['ticket-svc'], secret: 'demo-ticket', env: migration(dbUrls.ticket), command: ['node', 'scripts/migrate.mjs'] });
+  await demoJob({ name: 'demo-migrate-core', namespace: 'core', image: DEMO_WORKLOAD_IMAGES['core-svc'], env: migration(suDb(DEMO_DATABASES.core)), command: ['node', 'scripts/migrate.mjs'] });
   // ops 마이그레이션은 ops_app·ops_partner 그룹 역할을 만든다. 역할을 만들 수 있는 슈퍼유저 주소로 돌린다
-  await demoJob({ name: 'demo-migrate-ops', namespace: 'core', image: DEMO_WORKLOAD_IMAGES['ops-svc'], env: migration(DEMO_DATABASES.ops), command: ['node', 'scripts/migrate.mjs'] });
+  await demoJob({ name: 'demo-migrate-ops', namespace: 'core', image: DEMO_WORKLOAD_IMAGES['ops-svc'], env: migration(suDb(DEMO_DATABASES.ops)), command: ['node', 'scripts/migrate.mjs'] });
   for (const svc of ['purchase', 'payment']) {
     await demoJob({
       name: `demo-migrate-${svc}`,
       namespace: 'purchase',
       image: DEMO_WORKLOAD_IMAGES.bundle,
-      env: migration(DEMO_DATABASES[svc]),
+      env: migration(dbUrls[svc]),
       command: ['sh', '-c', `cd "$(readlink -f node_modules/@peaket/${svc}-svc)" && exec node scripts/migrate.mjs`],
     });
   }

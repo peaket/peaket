@@ -46,3 +46,6 @@ externalSecret:
   enabled: false
 outboxRelay:
   enabled: false
+# 데모는 cluster.mjs가 같은 이미지로 마이그레이션을 먼저 돌린다. 차트 Job은 DDL Secret을 요구해 로컬에서 뜨지 않으므로 끈다
+migration:
+  enabled: false

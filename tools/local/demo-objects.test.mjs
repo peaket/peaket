@@ -26,6 +26,7 @@ import {
   demoGatewayPorts,
   demoHosts,
   demoNamespaces,
+  demoNotifyEnv,
   demoOrigins,
   demoPostgresObjects,
   demoSecrets,
@@ -259,6 +260,36 @@ test('RV-03 core 실행 Secret은 슈퍼유저 DSN을 주지 않고 부트스트
   const seedSource = readFileSync(join(REPO, 'tools', 'local', 'demo-seed.mjs'), 'utf8');
   assert.match(seedSource, /name: 'demo-bootstrap-core'[^}]*secret: 'demo-bootstrap-core'/, 'core 부트스트랩 Job이 demo-bootstrap-core를 쓰지 않는다');
   assert.doesNotMatch(seedSource, /name: 'demo-bootstrap-core'[^}]*secret: 'demo-core'/, 'core 부트스트랩 Job이 demo-core(역할 주소)를 쓴다');
+});
+
+test('F-06-6 데모 발송 설정은 비밀 파일에 있을 때만 demo-core로 간다', () => {
+  // 값이 없으면 아무것도 넣지 않는다(있지도 않은 키를 빈 값으로 넣어 fail-closed를 흐리지 않는다)
+  assert.deepEqual(demoNotifyEnv(undefined), {});
+  assert.deepEqual(demoNotifyEnv({}), {});
+  assert.deepEqual(demoNotifyEnv({ mail: { from: '' }, sms: null, vapid: {} }), {});
+
+  const env = demoNotifyEnv({
+    sesRegion: 'ap-northeast-2',
+    mail: { from: 'no-reply@peaket.site', fromDomain: 'peaket.site', configurationSet: 'peaket-notify', snsTopicArn: 'arn:aws:sns:ap-northeast-2:1:t', ratePerSec: 14 },
+    sms: { apiKey: 'k', apiSecret: 's', senderNumber: '01012345678', webhookSecret: 'w', ratePerSec: 20 },
+    vapid: { privateKey: 'priv', publicKey: 'pub', subject: 'mailto:no-reply@peaket.site' },
+    optoutKey: 'optout',
+    topicKey: 'topic',
+  });
+  assert.equal(env.PEAKET_NOTIFY_MAIL_PROVIDER, 'ses');
+  assert.equal(env.PEAKET_NOTIFY_MAIL_FROM, 'no-reply@peaket.site');
+  assert.equal(env.PEAKET_NOTIFY_MAIL_RATE_PER_SEC, '14');
+  assert.equal(env.PEAKET_NOTIFY_SMS_PROVIDER, 'solapi');
+  assert.equal(env.PEAKET_NOTIFY_SMS_RATE_PER_SEC, '20');
+  assert.equal(env.PEAKET_NOTIFY_ALIMTALK_PROVIDER, 'off', '알림톡은 채널·템플릿 승인 전까지 꺼야 한다');
+  assert.equal(env.PEAKET_VAPID_SUBJECT, 'mailto:no-reply@peaket.site');
+  assert.equal(env.PEAKET_NOTIFY_OPTOUT_KEY, 'optout');
+  assert.equal(env.PEAKET_NOTIFY_TOPIC_KEY, 'topic');
+
+  const alimtalk = demoNotifyEnv({ sms: { apiKey: 'k' }, alimtalk: { pfId: 'pf', templates: 'TICKET_ISSUED=tpl' } });
+  assert.equal(alimtalk.PEAKET_NOTIFY_ALIMTALK_PROVIDER, 'solapi');
+  assert.equal(alimtalk.PEAKET_SOLAPI_ALIMTALK_PF_ID, 'pf');
+  assert.equal(alimtalk.PEAKET_NOTIFY_ALIMTALK_TEMPLATES, 'TICKET_ISSUED=tpl');
 });
 
 test('DS-12 데모 객체·시드에 개인 키·Bearer 토큰·비밀 값이 없다', () => {
