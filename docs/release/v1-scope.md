@@ -89,7 +89,7 @@
 | F-06-7 | 고객·CS·법정 | 추가 검증 이의 인정·기각·후속 반영 | 완료 | release | R-793, c8dcd468d, ADR-0364, 계획 docs/review/plans/F-06-7.md | ops-svc, queue-svc, trust-svc, core-svc | 없음 | ops 0031 | 없음 |
 | F-06-6 | 고객·CS·법정 | 운영 메일·문자 대행사·VAPID 운영 키 | 막힘 | frozen-local | v1 제외(외부 계정): 운영 메일·문자 대행사·VAPID 운영 키. 소유자 몫(막힘). | - | - | - | 대행사 키·VAPID 운영 키가 비밀 값에 들어온 뒤 |
 | F-06-8 | 고객·CS·법정 | 예매 확정 알림(이메일·웹 푸시·예매번호) | 동결 | frozen-local | v1 제외(CS·법정): 예매 확정 알림. ADR-0393 동결 해제로 개발 대상. | core-svc | 없음 | - | 실제 Kafka·SES·브라우저(T4) |
-| F-06-9 | 고객·CS·법정 | 알림톡·문자·제공자 결과·CS 다시 보내기 | 동결 | frozen-local | v1 제외(CS·법정): 알림톡·문자 대체. ADR-0393 동결 해제로 개발 대상. | core-svc, gw-partner | 없음 | - | Solapi 계약·실발송(T4) |
+| F-06-9 | 고객·CS·법정 | 알림톡·문자·제공자 결과·CS 다시 보내기 | 일부 완료 | frozen-local | v1 제외(CS·법정): 알림톡·문자 대체. ADR-0393 동결 해제로 개발 대상. | core-svc, gw-partner | 없음 | - | Solapi 계약·실발송(T4) |
 | F-06-10 | 고객·CS·법정 | 알림함·발송 기록·모두 읽음 | 완료 | release | SCR-072(941b1cf76), 알림함 API·화면. | core-svc, apps/web | 없음 | core 0062 | 브라우저 확인 |
 | F-06-11 | 고객·CS·법정 | 알림 템플릿 심사·관리 | 일부 완료 | frozen-local | v1 제외(CS·법정): 템플릿 심사. ADR-0393 동결 해제로 개발 대상. | ops-svc, apps/console-host | 없음 | ops 0048 | Solapi 제공자 어댑터(T4) |
 | F-07-2 | 정산·커머스·파트너 | 주문 내역·파트너 계약·수수료/보증 승인 | 동결 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
