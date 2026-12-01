@@ -1,6 +1,7 @@
-// F-04-15 support 포트. core DB appeal·화면용 사본·ops 내부 연결의 경계다.
+// F-04-15 support 포트. core DB appeal·문의·화면용 사본·ops 내부 연결의 경계다.
 import type { AppealKind, AppealRecord, FraudAppealViewRecord } from './appeal.js';
 import type { BookingRestrictionViewRecord } from './booking-restriction.js';
+import type { InquiryCaseRequest, InquiryListPage, InquiryListQuery, InquiryMessageRecord, InquiryRecord, NewInquiry } from './inquiry.js';
 
 export interface IdempotentWrite {
   readonly accountRef: string;
@@ -49,4 +50,48 @@ export interface BookingRestrictionViews {
   set(v: BookingRestrictionViewRecord): Promise<{ changed: boolean }>;
   /** 키가 없거나 읽을 수 없으면 null(제한 없음)이다. */
   get(accountId: string): Promise<BookingRestrictionViewRecord | null>;
+}
+
+export interface InquiryCreateInput {
+  /** 접수 번호는 저장소가 만든다(월별 잠금·유일 제약). 상태는 RECEIVED다. */
+  readonly inquiry: NewInquiry;
+  readonly message: InquiryMessageRecord;
+  /** 같은 트랜잭션의 Outbox에 넣는 CS 처리함 건 요청. 본문·제목·계정은 싣지 않는다. */
+  readonly outbox: InquiryCaseRequest;
+}
+
+export interface InquiryAppendInput {
+  /** 바꿀 문의 상태(팬 기록이면 IN_PROGRESS, 닫힘·보관 시각은 비운다). 저장소가 닫힌 문의는 거절한다. */
+  readonly inquiry: InquiryRecord;
+  readonly message: InquiryMessageRecord;
+  readonly outbox: InquiryCaseRequest;
+}
+
+/** 문의·기록 저장과 멱등. 접수는 문의·첫 기록·Outbox를 한 트랜잭션에 쓴다. */
+export interface InquiryStore {
+  createInquiry(i: InquiryCreateInput, idem?: IdempotentWrite): Promise<{ inquiry: InquiryRecord; replayed: boolean }>;
+  /** 문의 고치기·기록 넣기·Outbox를 한 트랜잭션에 쓴다. 닫힌 문의면 InquiryClosedError다. */
+  appendMessage(i: InquiryAppendInput, idem?: IdempotentWrite): Promise<{ message: InquiryMessageRecord; replayed: boolean }>;
+  get(inquiryId: string): Promise<InquiryRecord | null>;
+  listByAccount(accountId: string, q: InquiryListQuery): Promise<InquiryListPage>;
+  messages(inquiryId: string): Promise<readonly InquiryMessageRecord[]>;
+  /** 팬이 상세를 열었다. 이미 더 늦은 시각이면 되돌리지 않는다. */
+  markViewed(inquiryId: string, nowMs: number): Promise<void>;
+  /** 계정당 하루 접수 한도(10건 [가정])를 세는 데 쓴다. */
+  countCreatedSince(accountId: string, sinceMs: number): Promise<number>;
+  /** 문의 행을 고친다(담당자 닫기 등). 없으면 false */
+  update(inquiry: InquiryRecord): Promise<boolean>;
+}
+
+/** 문의가 닫힌 뒤 기록을 더하려 했다. 응답은 409 inquiry-closed다. */
+export class InquiryClosedError extends Error {
+  constructor() {
+    super('닫힌 문의입니다');
+    this.name = 'InquiryClosedError';
+  }
+}
+
+/** 관련 주문 확인(purchase-svc). 이 계정의 주문이 아니거나 없으면 null이다. */
+export interface InquiryOrders {
+  resolve(accountId: string, orderRef: string): Promise<{ summary: string } | null>;
 }

@@ -1,7 +1,7 @@
-// F-04-15 support 닫힌 대역. 실제 대상(예매 제한·양도 회수·ops 내부)이 없을 때 쓴다.
+// F-04-15 support 닫힌 대역. 실제 대상(예매 제한·양도 회수·ops 내부·주문 확인)이 없을 때 쓴다.
 import { ProblemError } from '@peaket/platform';
 import type { AppealKind } from '../domain/appeal.js';
-import type { AppealTargets, FraudCaseAppeals } from '../domain/ports.js';
+import type { AppealTargets, FraudCaseAppeals, InquiryOrders } from '../domain/ports.js';
 
 export class UnavailableFraudCaseAppeals implements FraudCaseAppeals {
   async submit(_i?: unknown): Promise<never> {
@@ -12,5 +12,12 @@ export class UnavailableFraudCaseAppeals implements FraudCaseAppeals {
 export class UnavailableAppealTargets implements AppealTargets {
   async submit(_i: { appealId: string; kind: AppealKind; targetId: string; accountId: string }): Promise<{ result: 'UNAVAILABLE' }> {
     return { result: 'UNAVAILABLE' };
+  }
+}
+
+/** purchase-svc 내부 주문 조회가 붙기 전. 관련 주문을 붙인 접수는 503으로 닫는다(ASVS 16.5.3). */
+export class UnavailableInquiryOrders implements InquiryOrders {
+  async resolve(_accountId: string, _orderRef: string): Promise<never> {
+    throw new ProblemError({ type: 'order-lookup-unavailable', status: 503, title: '관련 주문을 확인할 수 없습니다' });
   }
 }

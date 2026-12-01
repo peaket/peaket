@@ -379,6 +379,13 @@
       "when": 1796000000006,
       "tag": "0060_partner_production_update",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1796000000007,
+      "tag": "0061_support_inquiry",
+      "breakpoints": true
     }
   ]
 }
