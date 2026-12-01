@@ -76,10 +76,17 @@ export class MemoryBoothStore implements BoothStore {
     return this.d.deviceKeys.tickets.get(ticketId)?.accountId;
   }
 
-  async createRequest(i: { ticketId: string; accountId: string; codeHash: string; nowMs: number; dayKey: string; expiresAtMs: number; reverificationId?: string }) {
+  async eventOf(ticketId: string): Promise<string | undefined> {
+    // createRequest와 같은 티켓 출처(deviceKeys)를 먼저 본다. 스캐너 목록(gate)의 사본은 eventId가 다를 수 있다
+    return this.d.deviceKeys.tickets.get(ticketId)?.eventId ?? this.#ticket(ticketId)?.eventId;
+  }
+
+  async createRequest(i: { ticketId: string; accountId: string; codeHash: string; nowMs: number; dayKey: string; expiresAtMs: number; reverificationId?: string; entryOpensAtMs?: number }) {
     const t = this.d.deviceKeys.tickets.get(i.ticketId);
     if (!t || t.accountId !== i.accountId) return { kind: 'not_found' as const };
-    if (t.eventStartsAtMs === undefined || i.nowMs < t.eventStartsAtMs) return { kind: 'before_entry' as const };
+    // 정본은 core의 entry_opens_at이다. 정책을 읽지 못했으면 지금처럼 ticket.event_starts_at으로 물러난다
+    const entryAt = i.entryOpensAtMs ?? t.eventStartsAtMs;
+    if (entryAt === undefined || i.nowMs < entryAt) return { kind: 'before_entry' as const };
     if ([...this.rows.values()].filter((r) => r.ticketId === i.ticketId && r.dayKey === i.dayKey).length >= 3) return { kind: 'limit' as const };
     // 새 요청은 아직 찍히지 않은 옛 코드(PENDING)만 무효로 한다. 이미 허용된(ALLOWED) 코드는 그 허용으로 쓴다
     for (const r of this.rows.values()) if (r.ticketId === i.ticketId && r.status === 'PENDING') r.status = 'EXPIRED';

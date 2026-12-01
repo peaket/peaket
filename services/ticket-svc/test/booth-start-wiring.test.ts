@@ -24,6 +24,11 @@ describe('ticket-svc 시작 파일의 부스 재발급 조립 [O-T28 ③]', () =
     // 부스 저장소를 기기 키 저장소에 넘긴다: BOOTH 사용 표시가 키 저장 트랜잭션 밖에서 불리면 안 된다(TR-03)
     expect(/\bbooth\b/.test(blockOf('new DrizzleDeviceKeyStore({')), 'DrizzleDeviceKeyStore에 booth').toBe(true);
     expect(/store:\s*boothStore\b/.test(blockOf('new TicketBooth({')), 'TicketBooth store: boothStore').toBe(true);
+    // IR-11: 실패 계수기는 Redis(파드 공유), Redis가 없으면 메모리다. 입장 시작은 core 정책(entry_opens_at)을 쓴다
+    expect(/attempts:\s*boothAttempts\b/.test(blockOf('new TicketBooth({')), 'TicketBooth attempts').toBe(true);
+    expect(/RedisBoothAttemptLimiter\(redis\)/.test(START), 'RedisBoothAttemptLimiter(redis)').toBe(true);
+    expect(/new MemoryBoothAttemptLimiter\(\)/.test(START), 'new MemoryBoothAttemptLimiter()').toBe(true);
+    expect(/\.\.\.\(policy \? \{ policy \} : \{\}\)/.test(blockOf('new TicketBooth({')), 'TicketBooth policy').toBe(true);
     // identity는 기존 PEAKET_IDENTITY_GRPC_URL을 그대로 쓰는 gRPC 확인기다(새 HTTP 주소를 만들지 않는다)
     expect(/new GrpcBoothReverificationVerifier\(\s*config\.identityGrpcUrl/.test(START), 'GrpcBoothReverificationVerifier(config.identityGrpcUrl)').toBe(true);
     // HTTP 조립: ticket·scanner 두 배선 모두에 booth를 꽂는다

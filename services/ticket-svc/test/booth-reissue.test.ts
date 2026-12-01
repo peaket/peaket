@@ -55,8 +55,12 @@ const TICKET_F = '0190f3a1-7c2e-7a00-8000-00000000a0f1';
 const TICKET_G = '0190f3a1-7c2e-7a00-8000-00000000a0a2';
 const TICKET_H = '0190f3a1-7c2e-7a00-8000-00000000a0b2';
 const TICKET_I = '0190f3a1-7c2e-7a00-8000-00000000a0c2';
+const TICKET_J = '0190f3a1-7c2e-7a00-8000-00000000a0d3';
+const TICKET_K = '0190f3a1-7c2e-7a00-8000-00000000a0e3';
+const EVENT_ENTRY_EARLY = '0190f3a1-7c2e-7a00-8000-00000000a007';
+const EVENT_ENTRY_LATE = '0190f3a1-7c2e-7a00-8000-00000000a008';
 const SEAT_LABEL_A = 'R구역 12열 7번';
-const ALL_TICKETS = [TICKET_A, TICKET_B, TICKET_C, TICKET_D, TICKET_D2, TICKET_E, TICKET_F, TICKET_G, TICKET_H, TICKET_I];
+const ALL_TICKETS = [TICKET_A, TICKET_B, TICKET_C, TICKET_D, TICKET_D2, TICKET_E, TICKET_F, TICKET_G, TICKET_H, TICKET_I, TICKET_J, TICKET_K];
 
 class FakeAdmin implements AdminAuthzPort {
   async getAdminAuthz(): Promise<{ valid: boolean; role: string }> {
@@ -88,6 +92,8 @@ let clock: ReturnType<typeof fakeClock>;
 const changes: { eventId: string; kind: string; payload: Record<string, unknown> }[] = [];
 /** 재인증 확인기에 실제로 넘어온 토큰·계정(TR-06: 늘 true인 대역을 두지 않는다) */
 const reauthCalls: { token: string | undefined; accountId: string }[] = [];
+/** core의 entry_opens_at 대역(offline-gate §9.1). 값이 없는 회차는 event_starts_at으로 물러난다 */
+const entryOpensAt = new Map<string, number>();
 
 async function keyOf(): Promise<Key> {
   const pair = await generateKeyPair('ES256', { extractable: true });
@@ -161,6 +167,7 @@ beforeAll(async () => {
   // 각 시험은 경로 404·BOOTH_NOT_ALLOWED로 실패한다(준비 단계에서 멈추지 않는다).
   let booth: unknown;
   let deviceKeys = new DeviceKeys({ store: keyStore, clock, reauth: { verify: async () => false } });
+  const boothPolicy = { get: async (eventId: string) => (entryOpensAt.has(eventId) ? { entryOpensAtMs: entryOpensAt.get(eventId)! } : undefined) };
   try {
     const boothPath = new URL('../src/modules/ticket/adapters/memory-booth-store.ts', import.meta.url).href;
     const appPath = new URL('../src/modules/ticket/application/booth.ts', import.meta.url).href;
@@ -172,6 +179,7 @@ beforeAll(async () => {
       // 남의 표는 저장소가 먼저 404로 가른다. 토큰·계정·티켓이 모두 맞을 때만 통과한다
       verifications: { verify: async ({ token, accountId, ticketId }: { token: string; accountId: string; ticketId: string }) => token === 'good-token' && accountId === ACCOUNT && ALL_TICKETS.includes(ticketId) },
       clock,
+      policy: boothPolicy,
     });
     deviceKeys = new DeviceKeys({
       store: keyStore,
@@ -233,6 +241,21 @@ describe('O-T28 ② 부스 코드·책임자 허용', () => {
     expect(body.boothRequestId).toMatch(/^[0-9a-f-]{36}$/);
     expect(body.boothCode).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/);
     expect(Date.parse(body.expiresAt) - at).toBe(CODE_MS);
+  });
+
+  test('O-T28 ② 입장 시작은 core entry_opens_at이 정본이고, 정책이 없으면 ticket.event_starts_at으로 물러난다', async () => {
+    // 공연 시작(event_starts_at)은 아직인데 입장이 열렸다(entry_opens_at) → 요청할 수 있다
+    keyStore.tickets.set(TICKET_J, { ticketId: TICKET_J, eventId: EVENT_ENTRY_EARLY, accountId: ACCOUNT, eventStartsAtMs: clock.now() + 3_600_000 });
+    entryOpensAt.set(EVENT_ENTRY_EARLY, clock.now() - 1);
+    const earlyRes = await requestBooth(TICKET_J);
+    expect(earlyRes.statusCode).toBe(201);
+
+    // 공연은 이미 시작했지만 입장이 아직 안 열렸다 → 409 before_entry, 1ms 뒤 201
+    keyStore.tickets.set(TICKET_K, { ticketId: TICKET_K, eventId: EVENT_ENTRY_LATE, accountId: ACCOUNT, eventStartsAtMs: clock.now() - 3_600_000 });
+    entryOpensAt.set(EVENT_ENTRY_LATE, clock.now() + 1);
+    expect((await requestBooth(TICKET_K)).statusCode).toBe(409);
+    clock.advance(1);
+    expect((await requestBooth(TICKET_K)).statusCode).toBe(201);
   });
 
   test('O-T28 ② 하루 3회는 KST 날짜로 세고, 4번째는 429이며 KST 날이 바뀐 1ms 뒤에는 201이고 새 코드는 옛 코드를 무효로 한다', async () => {

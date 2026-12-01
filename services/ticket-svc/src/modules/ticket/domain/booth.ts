@@ -75,6 +75,19 @@ export interface GateStatusView {
 
 export type OverrideReviewStatus = 'WAITING' | 'OK' | 'SUSPECT' | 'UNDETERMINED';
 
+/** 책임자·기기별 부스 코드 실패 제한(openapi createScannerBoothAuthorization, IR-11). 파드가 여럿이면 어댑터가 함께 센다 */
+export interface BoothAttemptLimiter {
+  /** 10분 [가정] 창 안에서 이 키가 아직 시도할 수 있는가 */
+  allowed(key: string, nowMs: number): Promise<boolean>;
+  /** 실패를 하나 센다 */
+  failed(key: string, nowMs: number): Promise<void>;
+  /** 성공하면 그 키의 실패 셈을 지운다 */
+  succeeded(key: string): Promise<void>;
+}
+
+export const BOOTH_FAILURE_LIMIT = 5;
+export const BOOTH_FAILURE_WINDOW_MS = 10 * 60_000;
+
 /** SCR-052 내 예외 통과 한 줄(d5 §8.5 ⑥). 그 스태프 계정이 한 OVERRIDE만 온다 */
 export interface OverridePassView {
   scanId: string;

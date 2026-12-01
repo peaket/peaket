@@ -30,12 +30,19 @@ export class DrizzleBoothStore implements BoothStore {
     return rows[0]?.account_id;
   }
 
-  async createRequest(i: { ticketId: string; accountId: string; codeHash: string; nowMs: number; dayKey: string; expiresAtMs: number; reverificationId?: string }) {
+  async eventOf(ticketId: string): Promise<string | undefined> {
+    const rows = (await this.o.database.db.execute(sql`select event_id from ticket where id = ${ticketId} limit 1`)).rows as { event_id: string }[];
+    return rows[0]?.event_id;
+  }
+
+  async createRequest(i: { ticketId: string; accountId: string; codeHash: string; nowMs: number; dayKey: string; expiresAtMs: number; reverificationId?: string; entryOpensAtMs?: number }) {
     return this.o.database.transaction(async (tx) => {
       const rows = (await tx.execute(sql`select id, account_id, event_id, event_starts_at from ticket where id = ${i.ticketId} limit 1 for update`)).rows as unknown as { id: string; account_id: string; event_id: string; event_starts_at: Date | string | null }[];
       const t = rows[0];
       if (!t || t.account_id !== i.accountId) return { kind: 'not_found' as const };
-      if (t.event_starts_at === null || i.nowMs < ms(t.event_starts_at)!) return { kind: 'before_entry' as const };
+      // 정본은 core의 entry_opens_at이다. 정책을 읽지 못했으면 지금처럼 ticket.event_starts_at으로 물러난다
+      const entryAt = i.entryOpensAtMs ?? (t.event_starts_at === null ? undefined : ms(t.event_starts_at));
+      if (entryAt === undefined || i.nowMs < entryAt) return { kind: 'before_entry' as const };
       const used = (await tx.execute(sql`select count(*)::int n from booth_authorization where ticket_id = ${i.ticketId} and day_key = ${i.dayKey}`)).rows as { n: number }[];
       if ((used[0]?.n ?? 0) >= 3) return { kind: 'limit' as const };
       await tx.execute(sql`update booth_authorization set status = 'EXPIRED' where ticket_id = ${i.ticketId} and status = 'PENDING'`);

@@ -235,7 +235,7 @@ export function SetupScreen() {
           <div className="banner-body">
             <span className="banner-title">새 앱 버전이 있습니다</span>근무 준비 때 새 버전을 적용합니다.
           </div>
-          <button className="btn btn-outline" type="button" style={{ height: 44, alignSelf: "center" }}>
+          <button className="btn btn-outline" type="button" style={{ height: 44, alignSelf: "center" }} onClick={() => live.applyUpdate()}>
             새 버전 적용하기
           </button>
         </>
@@ -243,7 +243,7 @@ export function SetupScreen() {
         <div className="banner-body">
           <span className="banner-title">새 앱 버전이 있습니다</span>근무 준비 때 새 버전을 적용합니다.
           <div style={{ marginTop: 6 }}>
-            <button className="btn btn-outline btn-sm" type="button" style={{ height: 44 }}>
+            <button className="btn btn-outline btn-sm" type="button" style={{ height: 44 }} onClick={() => live.applyUpdate()}>
               새 버전 적용하기
             </button>
           </div>

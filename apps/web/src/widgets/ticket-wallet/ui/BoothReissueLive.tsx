@@ -8,7 +8,7 @@ import { WebShellModal } from '@peaket/ds/WebShell';
 import { ORIGINS } from '@/shared/config/origins';
 import { refreshLock } from '@/shared/lib/refresh-lock';
 import { refreshOnce } from '@/shared/lib/token-refresh';
-import { browserCallerEnv, startCallerFlow, type AgencyWindow, type ResultAnswer, type ResultBody, type StartAnswer, type VerifyApi } from '@/features/identity-verify';
+import { browserCallerEnv, browserSessionStore, browserVerifyApi, startCallerFlow, takeReturnedBoothToken, type AgencyWindow, type ResultAnswer, type ResultBody, type StartAnswer, type VerifyApi } from '@/features/identity-verify';
 import { generateDeviceKey, leaveForWalletReauth, loadDeviceKey, qrMatrix, registerDeviceKey, saveDeviceKey, type DeviceKey, type StoredDeviceKey } from '@/features/wallet-device-key';
 import { BoothReissueFlow, type BoothReissuePorts, type BoothState } from '@/features/booth-reissue/flow';
 
@@ -178,6 +178,7 @@ export function BoothReissueLive({ seat, showButton, initialOpen, ticketId, regi
   const tokenRef = useRef<string | undefined>(undefined);
   const stateRef = useRef<BoothState>({ phase: 'idle' });
   const mounted = useRef(true);
+  const returnedResumed = useRef(false);
   const base = useId();
   const descId = `${base}-d`;
   const whyId = `${base}-why`;
@@ -269,6 +270,26 @@ export function BoothReissueLive({ seat, showButton, initialOpen, ticketId, regi
     flowRef.current = flow;
     return flow;
   };
+
+  // 팝업이 막혀 본인확인을 페이지 이동으로 마쳤으면, 복귀 화면이 남긴 결과 토큰으로 바로 부스 요청을 시작한다(F-05-12 재인증 페이지 복귀)
+  useEffect(() => {
+    if (!ready || returnedResumed.current) return;
+    returnedResumed.current = true;
+    let cancelled = false;
+    void (async () => {
+      const token = await takeReturnedBoothToken({ api: browserVerifyApi(), storage: browserSessionStore, now: () => Date.now() }).catch(() => null);
+      if (!token || cancelled || !mounted.current) return;
+      const flow = ensureFlow();
+      if (!flow) return;
+      setOpen(true);
+      await flow.resumeWithResultToken(token);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // ready가 참이 된 뒤 한 번만 부른다. ensureFlow는 이 렌더의 키·포트를 쓴다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
 
   const boothApi = (flow: BoothReissueFlow): VerifyApi => ({
     async start(): Promise<StartAnswer> {
@@ -490,9 +511,9 @@ export function BoothReissueLive({ seat, showButton, initialOpen, ticketId, regi
               {leaving ? '이동 중…' : '다시 로그인하고 등록'}
             </button>
           ) : null}
-          {error ? (
+          {error || state.error ? (
             <p className="t-sm" role="alert" style={{ color: 'var(--danger)' }}>
-              {error}
+              {state.error ? flowError : error}
             </p>
           ) : null}
         </div>

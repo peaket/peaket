@@ -10,6 +10,8 @@ import { loadTicketServiceConfig, TICKET_DB_POOL_MAX } from './config.js';
 import { startGrpcServer } from './grpc-server.js';
 import { DrizzleDeviceKeyStore } from './modules/ticket/adapters/db/drizzle-device-key-store.js';
 import { DrizzleBoothStore } from './modules/ticket/adapters/db/drizzle-booth-store.js';
+import { MemoryBoothAttemptLimiter } from './modules/ticket/adapters/memory-booth-attempt-limiter.js';
+import { RedisBoothAttemptLimiter } from './modules/ticket/adapters/redis-booth-attempt-limiter.js';
 import { GrpcBoothReverificationVerifier } from './modules/ticket/adapters/grpc-booth-reverification.js';
 import { TicketBooth } from './modules/ticket/application/booth.js';
 import { DrizzleTicketStore } from './modules/ticket/adapters/db/drizzle-ticket-store.js';
@@ -182,14 +184,6 @@ export async function start(o: StartOptions): Promise<StartedService> {
     const boothAuthorizeMetric = new Counter({ name: 'ticket_booth_authorizations_total', help: '부스 코드 허용(result: authorized·not_found·expired·event_mismatch)', labelNames: ['result'] as const, registers: [] });
     const boothRegisterMetric = new Counter({ name: 'ticket_booth_registrations_total', help: 'BOOTH 기기 키 등록(result: registered·not_authorized·expired·reused)', labelNames: ['result'] as const, registers: [] });
     const memberCodes = config.identityGrpcUrl ? new GrpcMemberCodeDirectory(config.identityGrpcUrl, lbProfile, { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) }) : undefined;
-    const booth = new TicketBooth({
-      store: boothStore,
-      verifications: config.identityGrpcUrl ? new GrpcBoothReverificationVerifier(config.identityGrpcUrl, lbProfile) : { verify: async () => false },
-      clock: systemClock,
-      onRequest: (result) => boothRequestMetric.inc({ result }),
-      onAuthorize: (result) => boothAuthorizeMetric.inc({ result }),
-      onRegister: (result) => boothRegisterMetric.inc({ result }),
-    });
     const transfers = new Transfers({
       store: transferStore,
       reauth,
@@ -232,6 +226,19 @@ export async function start(o: StartOptions): Promise<StartedService> {
           ...(config.internalToken ? { internalToken: config.internalToken } : {}),
         })
       : undefined;
+    // IR-11: 부스 코드 실패 제한을 파드 사이에서 함께 센다(Redis). 로컬·시험은 프로세스 메모리다
+    const boothAttempts = redis ? new RedisBoothAttemptLimiter(redis) : new MemoryBoothAttemptLimiter();
+    const booth = new TicketBooth({
+      store: boothStore,
+      verifications: config.identityGrpcUrl ? new GrpcBoothReverificationVerifier(config.identityGrpcUrl, lbProfile) : { verify: async () => false },
+      clock: systemClock,
+      attempts: boothAttempts,
+      // 부스 요청의 '입장 시작'은 core의 entry_opens_at이다(offline-gate §9.1). 정책을 못 읽으면 저장소가 event_starts_at으로 물러난다
+      ...(policy ? { policy } : {}),
+      onRequest: (result) => boothRequestMetric.inc({ result }),
+      onAuthorize: (result) => boothAuthorizeMetric.inc({ result }),
+      onRegister: (result) => boothRegisterMetric.inc({ result }),
+    });
     const opsAlertSink = config.opsHttpUrl
       ? new HttpOpsAlertSink(createExternalHttpClient({ provider: 'ops-svc', baseUrl: config.opsHttpUrl, timeoutCapMs: 2_000, clock: systemClock }), config.internalToken)
       : undefined;

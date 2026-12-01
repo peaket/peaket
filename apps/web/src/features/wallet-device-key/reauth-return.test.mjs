@@ -288,6 +288,17 @@ test('O-T49 ⑥ 403 reauth-required(입장 시작 뒤 첫 등록) 뒤 재인증�
   assert.equal(wait.phase, 'booth-waiting');
   assert.equal(wait.phase === 'booth-waiting' ? wait.boothRequestId : undefined, waitRequest);
   assert.equal((await loadDeviceKey(waitTicket))?.registration, 'LOCAL');
+
+  // 재인증 토큰이 만료된 뒤(403 reauth-required)에도 같은 부스 요청으로 기다림을 지키고, 화면에서 같은 요청으로 다시 로그인할 수 있다
+  const expiredTicket = nextTicket();
+  const expiredRequest = '0190f3a1-7c2e-7a00-8000-00000000b0b3';
+  const expiredApi = fanApi([reply.status(403, 'reauth-required')]);
+  const expired = await sendWithReauth({ ticketId: expiredTicket, reason: 'BOOTH', boothRequestId: expiredRequest, reauthToken: 'reauth-f05-expired', ...expiredApi.opts });
+  assert.equal(expired.phase, 'booth-waiting');
+  assert.equal(expired.phase === 'booth-waiting' ? expired.boothRequestId : undefined, expiredRequest);
+  assert.equal((await loadDeviceKey(expiredTicket))?.registration, 'LOCAL');
+  const deviceQr = readFileSync(new URL('./ui/DeviceQr.tsx', import.meta.url), 'utf8');
+  assert.match(deviceQr, /leaveForReauth\('BOOTH', status\.boothRequestId\)/);
 });
 
 test('O-T49 ⑦ 돌아온 뒤 새로고침하면 표시가 없어 다시 보내지 않는다', async () => {

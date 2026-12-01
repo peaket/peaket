@@ -117,6 +117,18 @@ export class BoothReissueFlow {
     this.#token = token;
   }
 
+  /**
+   * 팝업이 막혀 페이지 이동으로 본인확인을 마치고 돌아왔을 때(F-05-12 재인증 페이지 복귀):
+   * 복귀 화면이 남긴 결과 토큰으로 바로 부스 요청을 만든다. 새 화면 인스턴스라 phase가 idle이어도 받는다.
+   */
+  async resumeWithResultToken(token: string): Promise<void> {
+    if (token === '') return;
+    if (this.#state.phase !== 'idle' && this.#state.phase !== 'verifying') return;
+    this.#token = token;
+    if (this.#state.phase !== 'verifying') this.#set({ phase: 'verifying' });
+    await this.request();
+  }
+
   async verified(i: { verificationId: string; providerResult: Record<string, string> }): Promise<void> {
     if (this.#state.phase !== 'verifying') return;
     try {

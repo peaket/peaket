@@ -83,6 +83,8 @@ async function settle(key: StoredDeviceKey, result: DeviceKeyRegistrationResult,
     case 'retry':
       return { phase: 'pending', key, reason: result.reason };
     case 'needs-reauth': {
+      // BOOTH는 재인증 토큰이 만료돼도 같은 부스 요청으로 다시 시도할 수 있게 기다림 상태를 지킨다(재인증 페이지 복귀)
+      if (sentReason === 'BOOTH' && boothRequestId) return { phase: 'booth-waiting', key, boothRequestId };
       const kept = await markReauthNeeded(key, 'ISSUE');
       return { phase: 'needs-reauth', key: kept, ...(result.withToken ? { notice: 'expired' as const } : {}) };
     }

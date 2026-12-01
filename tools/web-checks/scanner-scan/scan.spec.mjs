@@ -437,7 +437,9 @@ async function serviceWorkerStub(page, { waiting = false } = {}) {
       getRegistration: async () => registration,
       getRegistrations: async () => [registration],
       addEventListener(type, fn) {
+        // 실제 브라우저는 controllerchange를 컨테이너(navigator.serviceWorker)에서 보낸다
         if (type === 'message') messageListeners.push(fn);
+        if (type === 'controllerchange') controllerListeners.push(fn);
       },
       removeEventListener() {},
       controller: null,

@@ -15,6 +15,7 @@ import {
   resumeReturnedResult,
   runReturnFlow,
   startCallerFlow,
+  takeReturnedBoothToken,
   VERIFY_WINDOW_NAME,
 } from './flow.ts';
 
@@ -411,6 +412,36 @@ test('I-T45 ③④부르는 화면은 남긴 지 1분 안의 복귀 건만 믿�
   storage.set(RETURN_STORAGE_KEY, JSON.stringify({ id: ID, at: 1_000 - RETURN_TTL_MS, refreshed: true }));
   assert.equal(await resumeReturnedResult({ api: fakeApi({ result: [body('VERIFIED')] }), storage: s, now: () => 1_000, sleep: noWait }), 'success');
   assert.ok(RETURN_TTL_MS <= 60_000, '짧은 기한(1분 [가정])');
+});
+
+test('O-T28 ① F-05-12 재인증 페이지 복귀: BOOTH 결과 토큰만 한 번 읽고 저장소에서 지우며, 다른 purpose·만료는 쓰지 않는다', async () => {
+  const storage = new Map();
+  const s = { get: (k) => storage.get(k) ?? null, set: (k, v) => storage.set(k, v), remove: (k) => storage.delete(k) };
+  const boothBody = { kind: 'result', body: { verificationId: ID, purpose: 'BOOTH', status: 'VERIFIED', next: '/my/tickets/t-1', resultToken: 'booth-result-token' } };
+  const at = 1_000;
+  const now = () => at + 1_000;
+  storage.set(RETURN_STORAGE_KEY, JSON.stringify({ id: ID, at }));
+  assert.equal(await takeReturnedBoothToken({ api: fakeApi({ result: [boothBody] }), storage: s, now }), 'booth-result-token');
+  assert.equal(storage.has(RETURN_STORAGE_KEY), false);
+  assert.equal(await takeReturnedBoothToken({ api: fakeApi({}), storage: s, now }), null);
+
+  // 다른 purpose(첫 본인확인)와 토큰 없는 BOOTH 결과는 쓰지 않는다
+  for (const answer of [body('VERIFIED'), { kind: 'result', body: { ...boothBody.body, resultToken: undefined } }]) {
+    storage.set(RETURN_STORAGE_KEY, JSON.stringify({ id: ID, at }));
+    assert.equal(await takeReturnedBoothToken({ api: fakeApi({ result: [answer] }), storage: s, now }), null);
+    assert.equal(storage.has(RETURN_STORAGE_KEY), false);
+  }
+  // 남긴 지 1분이 지났거나 앞날이면 API를 부르지 않고 지운다
+  for (const savedAt of [at - RETURN_TTL_MS - 1, now() + 1]) {
+    storage.set(RETURN_STORAGE_KEY, JSON.stringify({ id: ID, at: savedAt }));
+    const api = fakeApi({});
+    assert.equal(await takeReturnedBoothToken({ api, storage: s, now }), null, String(savedAt));
+    assert.equal(api.calls.length, 0);
+    assert.equal(storage.has(RETURN_STORAGE_KEY), false);
+  }
+  // 결과 조회가 실패해도 던지지 않고 null이다
+  storage.set(RETURN_STORAGE_KEY, JSON.stringify({ id: ID, at }));
+  assert.equal(await takeReturnedBoothToken({ api: fakeApi({ result: [{ kind: 'down' }] }), storage: s, now }), null);
 });
 
 test('I-T45 복귀 화면에서 결과 확정이 401이고 갱신도 안 되면, 처리 중을 알리고 로그인 화면의 돌아올 주소는 첫 화면이다(기관 값을 잃는 복귀 화면이 아니다, BOT-010이 넘긴 것)', async () => {

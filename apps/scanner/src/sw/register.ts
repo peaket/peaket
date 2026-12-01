@@ -99,12 +99,19 @@ export function applyWaitingUpdate(o: {
   if (!waiting) return false;
   if (!shouldApplyUpdate({ phase: o.phase, waiting: true, ...(o.activeScans !== undefined ? { activeScans: o.activeScans } : {}) })) return false;
   const message = { type: 'SKIP_WAITING' } as const;
+  if (o.onApplied && registration) {
+    // controllerchange는 ServiceWorkerRegistration이 아니라 ServiceWorkerContainer(navigator.serviceWorker)에서 온다.
+    // 실제 브라우저에서는 컨테이너에 걸고, 시험 대역처럼 등록 객체에만 있는 경우를 위해 둘 다 받는다.
+    // 메시지를 보내기 전에 걸어야 활성화가 빨라도 적용 뒤 할 일을 놓치지 않는다.
+    const container = typeof navigator !== 'undefined' ? (navigator.serviceWorker as unknown as { addEventListener?(type: 'controllerchange', fn: () => void): void } | undefined) : undefined;
+    const target = container?.addEventListener ? container : registration;
+    if (!appliedListeners.has(target as object)) {
+      appliedListeners.add(target as object);
+      target.addEventListener?.('controllerchange', o.onApplied);
+    }
+  }
   if (o.post) o.post(message);
   else waiting.postMessage(message);
-  if (o.onApplied && registration && !appliedListeners.has(registration)) {
-    appliedListeners.add(registration);
-    registration.addEventListener?.('controllerchange', o.onApplied);
-  }
   return true;
 }
 

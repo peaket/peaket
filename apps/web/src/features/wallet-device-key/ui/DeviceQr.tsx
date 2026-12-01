@@ -272,7 +272,7 @@ export function DeviceQr({ ticketId, label, maxWidth = 324, offline = false, sna
 
   /** 재인증으로 떠난다(이 창에서 전체 이동). 표시에는 티켓·이유·시각만 남긴다 */
   const leaveForReauth = useCallback(
-    async (reason: WalletReauthReason) => {
+    async (reason: WalletReauthReason, boothRequestId?: string) => {
       setLeaving(true);
       setReauthText(null);
       try {
@@ -281,7 +281,7 @@ export function DeviceQr({ ticketId, label, maxWidth = 324, offline = false, sna
           setReauthText('다시 로그인할 수단을 찾지 못했습니다. 로그인 수단을 확인한 뒤 다시 시도해 주세요');
           return;
         }
-        leaveForWalletReauth({ ticketId, reason }, { store: tabStore, now: () => Date.now(), provider });
+        leaveForWalletReauth({ ticketId, reason, ...(boothRequestId ? { boothRequestId } : {}) }, { store: tabStore, now: () => Date.now(), provider });
       } catch {
         setReauthText(REAUTH_START_UNAVAILABLE);
       } finally {
@@ -503,6 +503,14 @@ export function DeviceQr({ ticketId, label, maxWidth = 324, offline = false, sna
         </span>
         <p className="t-md fw-b">현장 책임자가 부스 코드를 찍기를 기다리는 중입니다</p>
         <p className="t-sm muted">책임자가 코드를 찍은 뒤 월렛을 다시 열면 같은 요청으로 등록합니다.</p>
+        <button
+          className="btn btn-primary btn-block"
+          type="button"
+          aria-disabled={leaving || offline || !online ? true : undefined}
+          onClick={() => (leaving || offline || !online ? undefined : void leaveForReauth('BOOTH', status.boothRequestId))}
+        >
+          {leaving ? '이동 중…' : '다시 로그인하고 등록'}
+        </button>
       </div>
     );
   }

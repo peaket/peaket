@@ -120,6 +120,22 @@ describe('O-T28 ③ 실제 PostgreSQL BOOTH 등록 한 번', () => {
     expect(revokedRows.rows[0]!.n).toBe(1);
   });
 
+  test('O-T28 ② 실제 PostgreSQL: core entry_opens_at이 event_starts_at을 이기고, 정책이 없으면 event_starts_at으로 물러난다', async () => {
+    const b = requireBooth();
+    // 같은 코드 해시를 다른 시험과 섞지 않는다(authorize는 코드 해시로 먼저 찾는다)
+    const ENTRY_CODE_HASH = 'b'.repeat(64);
+    const earlyTicket = await issue(NOW + 3_600_000);
+    const early = (await b.createRequest({ ticketId: earlyTicket, accountId: ACCOUNT, codeHash: ENTRY_CODE_HASH, nowMs: NOW, dayKey: '2026-11-26', expiresAtMs: NOW + CODE_MS, entryOpensAtMs: NOW - 1 })) as { kind: string };
+    expect(early.kind).toBe('created');
+
+    const lateTicket = await issue(NOW - 3_600_000);
+    const late = (await b.createRequest({ ticketId: lateTicket, accountId: ACCOUNT, codeHash: ENTRY_CODE_HASH, nowMs: NOW, dayKey: '2026-11-26', expiresAtMs: NOW + CODE_MS, entryOpensAtMs: NOW + 1 })) as { kind: string };
+    expect(late.kind).toBe('before_entry');
+    // 정책을 읽지 못한 경우(값 없음)는 지금처럼 ticket.event_starts_at을 쓴다
+    const fallback = (await b.createRequest({ ticketId: lateTicket, accountId: ACCOUNT, codeHash: ENTRY_CODE_HASH, nowMs: NOW, dayKey: '2026-11-26', expiresAtMs: NOW + CODE_MS })) as { kind: string };
+    expect(fallback.kind).toBe('created');
+  });
+
   test('O-T28 ③ 감사(scanner_change) 삽입이 실패하면 부스 사용 표시·기기 키가 함께 되돌아가고, 다시 시도하면 201이다', async () => {
     const ticket = await issue();
     const { boothRequestId } = await requestAndAllow(ticket);

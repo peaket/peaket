@@ -154,6 +154,25 @@ test('부스 재발급: 첫 tick의 reauth-required와 재인증 뒤 booth-not-a
   assert.match(ui, /reauthNeeded[\s\S]{0,500}boothCode/);
 });
 
+test('O-T28 ② F-05-12 재인증 페이지 복귀: 팝업이 막혀 돌아온 결과 토큰으로 바로 부스 요청을 만들고, 코드가 있으면 다시 시작하지 않는다', async () => {
+  const h = harness();
+  await h.flow.resumeWithResultToken(TOKEN);
+  assert.deepEqual(h.calls.request, [{ ticketId: TICKET, reverificationToken: TOKEN }]);
+  assert.equal(h.states.at(-1)?.phase, 'code');
+  assert.equal(h.states.at(-1)?.boothCode, 'K7QD2M9X');
+  // 같은 화면에서 다시 불러도 이미 코드를 받은 흐름은 새 요청을 만들지 않는다
+  await h.flow.resumeWithResultToken('another-token');
+  assert.equal(h.calls.request.length, 1);
+  // 빈 토큰은 아무 일도 하지 않는다
+  const empty = harness();
+  await empty.flow.resumeWithResultToken('');
+  assert.equal(empty.calls.request.length, 0);
+  // 화면은 복귀 표시를 한 번 읽고(resumeReturnedBoothToken) 이 흐름으로 잇는다
+  const ui = readFileSync(new URL('../../widgets/ticket-wallet/ui/BoothReissueLive.tsx', import.meta.url), 'utf8');
+  assert.match(ui, /takeReturnedBoothToken/);
+  assert.match(ui, /resumeWithResultToken/);
+});
+
 test('부스 재발급: 201이면 registered이고 등록 본문에 reason BOOTH·boothRequestId·이 기기 공개키를 싣는다', async () => {
   let attempts = 0;
   const h = harness({

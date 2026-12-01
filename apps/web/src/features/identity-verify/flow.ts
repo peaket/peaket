@@ -484,6 +484,23 @@ export async function resumeReturnedResult(env: {
   return o === 'success' && !saved.refreshed ? successAfterRefresh(env.api, env.sleep) : o;
 }
 
+/**
+ * 부스 재발급(F-05-12)에서 팝업이 막혀 페이지 이동(REDIRECT)으로 본인확인을 마친 경우,
+ * 복귀 화면이 남긴 건에서 BOOTH 결과 토큰만 읽는다. 원문은 저장·로그하지 않고 한 번만 쓴다.
+ * 본인확인 결과 화면(부품)이 같은 표시를 먼저 읽으면 null이다(그 화면은 BOOTH 토큰을 쓰지 않는다).
+ */
+export async function takeReturnedBoothToken(env: { api: VerifyApi; storage: StorageLike; now: () => number }): Promise<string | null> {
+  const raw = env.storage.get(RETURN_STORAGE_KEY);
+  if (raw === null) return null;
+  env.storage.remove(RETURN_STORAGE_KEY);
+  const saved = parseReturned(raw);
+  const now = env.now();
+  if (!saved || saved.at > now || now - saved.at > RETURN_TTL_MS) return null;
+  const a = await env.api.result(saved.id).catch(() => ({ kind: 'error' }) as ResultAnswer);
+  if (a.kind !== 'result' || a.body.purpose !== 'BOOTH' || typeof a.body.resultToken !== 'string' || a.body.resultToken === '') return null;
+  return a.body.resultToken;
+}
+
 // ── 복귀 화면 ──
 
 export interface ReturnEnv {

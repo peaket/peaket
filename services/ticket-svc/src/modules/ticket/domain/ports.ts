@@ -184,8 +184,13 @@ export interface DeviceKeyNoticeSink {
 export interface BoothStore {
   /** 티켓 보유자(없으면 undefined). 부스 요청의 404를 토큰 확인보다 먼저 가른다 */
   ownerOf(ticketId: string): Promise<string | undefined>;
-  /** 보유자·회차 시작·하루 한도를 한 트랜잭션에서 보고 만든다. 새 코드는 옛 PENDING 코드를 무효로 한다 */
-  createRequest(i: { ticketId: string; accountId: string; codeHash: string; nowMs: number; dayKey: string; expiresAtMs: number; reverificationId?: string }): Promise<BoothRequestOutcome>;
+  /** 티켓의 회차(없으면 undefined). 입장 시작 시각(entry_opens_at)을 core 정책에서 읽는 데 쓴다 */
+  eventOf(ticketId: string): Promise<string | undefined>;
+  /**
+   * 보유자·입장 시작·하루 한도를 한 트랜잭션에서 보고 만든다. 새 코드는 옛 PENDING 코드를 무효로 한다.
+   * entryOpensAtMs는 core 정책의 입장 시작(offline-gate §9.1)이고, 없으면 ticket.event_starts_at으로 물러난다
+   */
+  createRequest(i: { ticketId: string; accountId: string; codeHash: string; nowMs: number; dayKey: string; expiresAtMs: number; reverificationId?: string; entryOpensAtMs?: number }): Promise<BoothRequestOutcome>;
   /** 코드 해시로 활성 요청을 찾아 허용을 적는다(같은 코드를 다시 찍으면 같은 답, 사용된 코드는 410) */
   authorize(i: { eventId: string; deviceId: string; staffAccountId: string; codeHash: string; nowMs: number; allowUntilMs: number }): Promise<BoothAuthorizeOutcome>;
   /** 기기 키 저장과 같은 트랜잭션에서 부르는 확인·사용 표시(tx가 있으면 그 트랜잭션, 없으면 저장소가 연다) */
