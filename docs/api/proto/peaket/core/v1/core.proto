@@ -233,7 +233,7 @@ message CheckAccountMergeResponse {
 
 // 부르는 쪽: identity-svc만. 계정 병합 확정 트랜잭션 안에서 흡수 계정의 완료 통지를 한 번 넘긴다
 // (POL-034, docs/features/identity.md §2.1·§22, docs/features/notify.md §4.1). 주소는 요청에만 있고
-// identity는 저장하지 않는다. 실패는 identity의 merge_notice_failed 지표로만 남기고 병합을 막지 않는다.
+// identity는 저장하지 않는다. 실패는 identity의 merge_notice_failed_total 지표로만 남기고 병합을 막지 않는다.
 service MergeNoticeService {
   rpc SendAbsorbedNotice(SendAbsorbedNoticeRequest) returns (SendAbsorbedNoticeResponse);
 }

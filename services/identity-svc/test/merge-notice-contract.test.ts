@@ -91,4 +91,21 @@ describe('N-T23 POL-034 흡수 계정 이메일 계약', () => {
     expect(sent).toEqual([input]);
     expect(failures).toEqual(['unavailable']);
   });
+
+  test('C-T76 병합 통지 실패 카운터 이름은 _total로 끝난다(지표 규칙, ADR-0334 결정 6)', async () => {
+    const url = new URL('../../../services/identity-svc/src/modules/session/adapters/prom-merge-notice-signals.ts', import.meta.url).href;
+    const { MergeNoticeSignals } = (await import(/* @vite-ignore */ url)) as {
+      MergeNoticeSignals: new () => { failed(reason: string): void; register(registry: unknown): void };
+    };
+    const { Registry } = await import('@prometheus-io/client');
+    const rulesUrl = new URL('../../../packages/platform/src/metric-rules.ts', import.meta.url).href;
+    const { validateMetricRegistry } = (await import(/* @vite-ignore */ rulesUrl)) as { validateMetricRegistry(registry: unknown): readonly unknown[] };
+    const registry = new Registry();
+    const signals = new MergeNoticeSignals();
+    signals.register(registry);
+    signals.failed('unavailable');
+    // 이름이 규칙을 어기면 identity-svc가 듣기 시작하지 못한다(2026-12-01 데모에서 실제로 멈췄다)
+    expect(validateMetricRegistry(registry)).toEqual([]);
+    expect(registry.getMetricsAsArray().map((m: { name: string }) => m.name)).toContain('merge_notice_failed_total');
+  });
 });
