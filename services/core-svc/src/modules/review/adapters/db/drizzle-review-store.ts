@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import type { Database, DbTransaction } from '@peaket/platform';
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import type { ReportRecord, ReviewRecord, ReviewSort, TakedownRecord } from '../../domain/review.js';
-import { reviewImageDerivativeNames, reviewImagePublicKey, REVIEW_IMAGE_UNATTACHED_TTL_MS, type ReviewImageAttach, type ReviewImageRecord } from '../../domain/review-image.js';
+import { REVIEW_IMAGE_UNATTACHED_TTL_MS, type ReviewImageAttach, type ReviewImageRecord } from '../../domain/review-image.js';
 import type { HeldWithdrawalRow, NoticeWithdrawResult, ReviewListInput, ReviewListResult, ReviewStore } from '../../domain/ports.js';
 import { contentReport, review, reviewHiddenFingerprint, reviewImage, reviewImageUploadAttempt, takedownAction } from './schema.js';
 
@@ -123,7 +123,8 @@ const imageOf = (r: ReviewImageRow): ReviewImageRecord => ({
   ...(r.attachedAt ? { attachedAtMs: r.attachedAt.getTime() } : {}),
   ...(r.deletedAt ? { deletedAtMs: r.deletedAt.getTime() } : {}),
 });
-const imageKeys = (imageId: string): string[] => reviewImageDerivativeNames().map((n) => reviewImagePublicKey(imageId, n));
+/** 그 행이 실제로 들고 있는 공개 키만 지운다(작은 원본은 240 하나뿐이다) */
+const imageKeys = (row: ReviewImageRow): string[] => [...new Set([row.thumbKey, row.viewKey])];
 
 const visibleWhere = (viewer: string | undefined) =>
   viewer
@@ -211,7 +212,7 @@ export class DrizzleReviewStore implements ReviewStore {
         // 이미 지운 행의 공개 키는 앞선 요청이 돌려줬다. 다시 지우거나 다시 지우라고 하지 않는다
         if (row.status === 'DELETED') continue;
         await tx.update(reviewImage).set({ status: 'DELETED', deletedAt: new Date(patch.updatedAtMs ?? Date.now()) }).where(eq(reviewImage.id, row.id));
-        removed.push(...imageKeys(row.id));
+        removed.push(...imageKeys(row));
       }
       await this.#attachImages(tx, reviewId, current.accountId, images, patch.updatedAtMs ?? Date.now());
       return removed;
@@ -227,7 +228,7 @@ export class DrizzleReviewStore implements ReviewStore {
       for (const row of rows) {
         if (row.status === 'DELETED') continue;
         await tx.update(reviewImage).set({ status: 'DELETED', deletedAt: new Date(nowMs) }).where(eq(reviewImage.id, row.id));
-        keys.push(...imageKeys(row.id));
+        keys.push(...imageKeys(row));
       }
       return keys;
     });

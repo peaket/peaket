@@ -9,10 +9,10 @@ import {
   REVIEW_IMAGE_ENVELOPE_BYTES,
   REVIEW_IMAGE_MAX_BYTES,
   REVIEW_IMAGE_UPLOAD_LIMIT_PER_HOUR,
-  REVIEW_IMAGE_UNATTACHED_TTL_MS,
   normalizeReviewImageAlt,
   reviewImageDerivativeKeysMatch,
   reviewImageDerivativeNames,
+  reviewImageDerivativeNamesFor,
   reviewImagePublicKey,
   reviewImageQuarantineKey,
   reviewImageSpecViolation,
@@ -65,7 +65,6 @@ export class ReviewImages {
 
     const imageId = uuidv7(this.d.clock);
     const sourceKey = reviewImageQuarantineKey(imageId);
-    const stagingKeys = reviewImageDerivativeNames().map((n) => reviewImageStagingKey(imageId, n));
     let outcome: ProcessOutcome;
     try {
       await this.d.objects.putQuarantine(sourceKey, bytes);
@@ -74,12 +73,26 @@ export class ReviewImages {
       await this.#cleanup(imageId);
       throw unavailable();
     }
+    if (outcome.status === 'SCAN_PENDING') {
+      // 악성 코드 검사가 아직 끝나지 않았다. 계약은 READY만 201로 주므로 503으로 닫고, 검사 전 원본·파생본을 남기지 않는다.
+      // 60초 뒤 다시 올리면 그때는 검사 태그가 붙어 있을 수 있다.
+      await this.#cleanup(imageId);
+      throw scanPending();
+    }
     if (outcome.status === 'REJECTED') {
       await this.#cleanup(imageId);
-      throw rejected(outcome.reason === 'UNKNOWN' ? 'UNSUPPORTED_TYPE' : outcome.reason);
+      // 작업자가 사유를 모르는 거절(REJECTED UNKNOWN)은 사용자 잘못이 아니라 작업자 장애다. 422로 닫으면 같은 파일을 계속 다시 올린다.
+      if (outcome.reason === 'UNKNOWN') throw unavailable();
+      throw rejected(outcome.reason);
     }
     if (outcome.status !== 'ACCEPTED') {
       await this.#cleanup(imageId);
+      throw unavailable();
+    }
+    // 작업자가 돌려준 폭·높이가 정수가 아니면 작업자 잘못이다(IR-10). 사용자 잘못(422)이 아니라 503으로 닫는다.
+    if (!Number.isSafeInteger(outcome.width) || !Number.isSafeInteger(outcome.height) || outcome.width < 1 || outcome.height < 1) {
+      await this.#cleanup(imageId);
+      this.d.logger?.warn({ event: 'review_image_worker_untrusted', imageId, why: 'dimensions' }, 'image-worker가 정한 폭·높이가 아니다');
       throw unavailable();
     }
     const spec = reviewImageSpecViolation(outcome.width, outcome.height);
@@ -87,27 +100,35 @@ export class ReviewImages {
       await this.#cleanup(imageId);
       throw rejected(spec);
     }
-    if (!reviewImageDerivativeKeysMatch(imageId, outcome.derivativeKeys)) {
+    const names = reviewImageDerivativeNamesFor(outcome.width, outcome.height);
+    if (!reviewImageDerivativeKeysMatch(imageId, outcome.derivativeKeys, outcome.width, outcome.height)) {
       await this.#cleanup(imageId);
       this.d.logger?.warn({ event: 'review_image_worker_untrusted', imageId, why: 'derivative_keys' }, 'image-worker가 정한 키가 아니다');
       throw unavailable();
     }
-    for (const name of reviewImageDerivativeNames()) {
-      const key = reviewImageStagingKey(imageId, name);
-      const size = await this.d.objects.stagingSize(key);
-      if (size === undefined || size > REVIEW_IMAGE_DERIVATIVE_MAX_BYTES) {
-        await this.#cleanup(imageId);
-        throw unavailable();
+    // 공개 위치로 하나씩 옮긴다. 둘째 쓰기가 실패하면 이번에 쓴 첫 키를 되돌리고 503으로 닫는다(IR-14).
+    const published: string[] = [];
+    try {
+      for (const name of names) {
+        const staging = reviewImageStagingKey(imageId, name);
+        const size = await this.d.objects.stagingSize(staging);
+        if (size === undefined || size > REVIEW_IMAGE_DERIVATIVE_MAX_BYTES) throw new Error('derivative-size');
+        const derivative = await this.d.objects.readStaging(staging);
+        if (!derivative || !webp(derivative)) throw new Error('derivative-format');
+        const key = reviewImagePublicKey(imageId, name);
+        await this.d.objects.putPublic(key, derivative, 'image/webp');
+        published.push(key);
       }
-      const derivative = await this.d.objects.readStaging(key);
-      if (!derivative || !webp(derivative)) {
-        await this.#cleanup(imageId);
-        throw unavailable();
+    } catch (e) {
+      for (const key of published) {
+        try {
+          await this.d.objects.deletePublic(key);
+        } catch {}
       }
-      await this.d.objects.putPublic(reviewImagePublicKey(imageId, name), derivative, 'image/webp');
+      await this.#cleanup(imageId);
+      this.d.logger?.warn({ event: 'review_image_publish_failed', imageId, error: e instanceof Error ? e.name : 'unknown' }, '후기 사진 공개 파생본을 게시하지 못했다');
+      throw unavailable();
     }
-    await this.d.objects.deleteQuarantine(sourceKey);
-    for (const key of stagingKeys) await this.d.objects.deleteStaging(key);
 
     const row: ReviewImageRecord = {
       imageId,
@@ -119,21 +140,25 @@ export class ReviewImages {
       height: outcome.height,
       sort: 0,
       thumbKey: reviewImageThumbKey(imageId),
-      viewKey: reviewImageViewKey(imageId),
+      // 원본 긴 변이 1,280px보다 작으면 1280 파생본이 없다. 보기 주소도 있는 키(240)를 쓴다
+      viewKey: names.includes('1280.webp') ? reviewImageViewKey(imageId) : reviewImageThumbKey(imageId),
       createdAtMs: now,
     };
     try {
       await this.d.store.insertReviewImage(row);
     } catch (e) {
+      // 행을 남기지 못하면 공개 파생본·원본도 남기지 않는다
       await this.#cleanup(imageId);
       throw e;
     }
+    // 행을 남긴 뒤의 원본·준비 위치 정리는 실패해도 요청을 되돌리지 않는다(공개 파생본은 이미 검사를 통과했다)
+    try {
+      await this.d.objects.deleteQuarantine(sourceKey);
+      for (const name of names) await this.d.objects.deleteStaging(reviewImageStagingKey(imageId, name));
+    } catch (e) {
+      this.d.logger?.warn({ event: 'review_image_source_delete_failed', imageId, error: e instanceof Error ? e.name : 'unknown' }, '후기 사진 원본·준비 위치를 지우지 못했다');
+    }
     return { imageId, status: 'READY', thumbnailUrl: reviewImageThumbnailUrl(this.d.origin, imageId) };
-  }
-
-  /** 붙이지 않은 24시간 지난 READY와 DELETED 행의 공개 객체·행을 지운다. 다시 돌려도 결과가 같다 */
-  async cleanupDue(nowMs: number, limit = REVIEW_IMAGE_CLEANUP_BATCH): Promise<number> {
-    return (await cleanupDueReviewImages(this.d.store, this.d.objects, nowMs, { batch: limit })).removed;
   }
 
   async #cleanup(imageId: string): Promise<void> {
@@ -152,7 +177,7 @@ export class ReviewImages {
 }
 
 /**
- * 정리 때가 된 사진 행의 공개 파생본을 지우고, 두 파생본을 모두 지운 행만 행에서 지운다.
+ * 정리 때가 된 사진 행의 공개 파생본을 지우고, 그 행의 공개 키를 모두 지운 행만 행에서 지운다.
  * 한 객체라도 실패한 행은 남겨 다음 정기 실행에서 다시 지운다(구현 리뷰 IR-03). 묶음이 가득 차면 빈 묶음까지 이어서
  * 하루 상한(기본 10,000행) 안에서 따라잡는다(구현 리뷰 IR-08). 다시 돌려도 결과가 같다.
  */
@@ -173,9 +198,10 @@ export async function cleanupDueReviewImages(
     const clean: string[] = [];
     for (const row of rows) {
       let ok = true;
-      for (const name of reviewImageDerivativeNames()) {
+      // 작은 원본은 240 하나만 있다. 행이 들고 있는 키만 지운다
+      for (const key of new Set([row.thumbKey, row.viewKey])) {
         try {
-          await objects.deletePublic(reviewImagePublicKey(row.imageId, name));
+          await objects.deletePublic(key);
         } catch {
           ok = false;
         }
@@ -198,9 +224,12 @@ const rejected = (reason: ReviewImageRejectReason): ProblemError =>
   new ProblemError({ type: 'review-image-rejected', status: 422, title: '후기 사진을 받을 수 없습니다', extensions: { extensions: { reason } } });
 
 const unavailable = (): ProblemError =>
-  new ProblemError({ type: 'review-image-unavailable', status: 503, title: '후기 사진을 잠시 확인할 수 없습니다', retryAfterSeconds: 5 });
+  new ProblemError({ type: 'review-image-unavailable', status: 503, title: '후기 사진을 잠시 확인할 수 없습니다', retryAfterSeconds: 30 });
+
+/** 악성 코드 검사가 아직 끝나지 않았다. 같은 사진을 60초 뒤 다시 올리면 검사 태그가 붙어 있을 수 있다 */
+const scanPending = (): ProblemError =>
+  new ProblemError({ type: 'review-image-unavailable', status: 503, title: '후기 사진을 잠시 확인할 수 없습니다', retryAfterSeconds: 60 });
 
 export const REVIEW_IMAGE_ROUTE_DEADLINE_MS = 90_000;
 export const REVIEW_IMAGE_MAX_BODY_BYTES = REVIEW_IMAGE_MAX_BYTES + REVIEW_IMAGE_ENVELOPE_BYTES;
-export const REVIEW_IMAGE_UNATTACHED_TTL = REVIEW_IMAGE_UNATTACHED_TTL_MS;
 export const normalizeAlt = normalizeReviewImageAlt;

@@ -1,7 +1,7 @@
 // 메모리 후기 저장소(단위 시험). 운영은 adapters/db/drizzle-review-store.ts를 쓴다.
 import { randomUUID } from 'node:crypto';
 import { purgedReview, type ReportRecord, type ReviewRecord, type ReviewSort, type TakedownRecord } from '../domain/review.js';
-import { reviewImagePublicKey, reviewImageDerivativeNames, reviewImageAttachable, REVIEW_IMAGE_UNATTACHED_TTL_MS, type ReviewImageAttach, type ReviewImageRecord } from '../domain/review-image.js';
+import { reviewImageAttachable, REVIEW_IMAGE_UNATTACHED_TTL_MS, type ReviewImageAttach, type ReviewImageRecord } from '../domain/review-image.js';
 import type { HeldWithdrawalRow, NoticeWithdrawResult, ReportSummary, ReviewListInput, ReviewListResult, ReviewStore } from '../domain/ports.js';
 
 interface Cursor {
@@ -32,7 +32,8 @@ const decodeCursor = (raw: string | undefined): Cursor | undefined => {
  */
 const ACCOUNTS_WITHDRAWN = 'identity.accounts-withdrawn';
 
-const derivativeKeys = (imageId: string): string[] => reviewImageDerivativeNames().map((n) => reviewImagePublicKey(imageId, n));
+/** 그 행이 실제로 들고 있는 공개 키만 지운다(작은 원본은 240 하나뿐이다) */
+const derivativeKeys = (row: ReviewImageRecord): string[] => [...new Set([row.thumbKey, row.viewKey])];
 
 const isLegacyRow = (r: ReviewRecord): boolean =>
   r.status === 'DELETED' ? r.rating !== null || r.contentFingerprint !== null || r.accountId !== r.reviewId : r.accountId === r.reviewId;
@@ -119,7 +120,7 @@ export class MemoryReviewStore implements ReviewStore {
       if (row.reviewId !== reviewId) continue;
       // 지운 사진은 후기 연결을 끊어 같은 순서(sort)로 새 사진을 붙일 수 있게 한다(구현 리뷰 IR-01)
       this.images.set(id, keep.has(id) ? { ...row, reviewId: null, attachedAtMs: undefined } : { ...row, reviewId: null, attachedAtMs: undefined, status: 'DELETED', deletedAtMs: patch.updatedAtMs ?? Date.now() });
-      if (!keep.has(id) && row.status !== 'DELETED') removed.push(...derivativeKeys(id));
+      if (!keep.has(id) && row.status !== 'DELETED') removed.push(...derivativeKeys(row));
     }
     this.#applyAttach(reviewId, planned, patch.updatedAtMs ?? Date.now());
     return removed;
@@ -134,7 +135,7 @@ export class MemoryReviewStore implements ReviewStore {
     for (const [id, row] of this.images) {
       if (row.reviewId !== reviewId || row.status === 'DELETED') continue;
       this.images.set(id, { ...row, status: 'DELETED', deletedAtMs: nowMs });
-      keys.push(...derivativeKeys(id));
+      keys.push(...derivativeKeys(row));
     }
     return keys;
   }

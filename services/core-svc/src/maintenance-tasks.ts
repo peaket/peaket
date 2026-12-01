@@ -12,6 +12,7 @@ import {
   LocalFolderImageStore,
   NoopSaleConfigFacts,
   PublishSaleConfigs,
+  S3ImageObjectStore,
   SaleConfigMetrics,
   SaleEligibilityMetrics,
   saleConfigMaintenanceTasks,
@@ -47,8 +48,22 @@ export function coreMaintenanceTasks(
     const publish = new PublishSaleConfigs(new DrizzleSaleStore(o.opsDatabase), store, new NoopSaleConfigFacts(), clock, o.saleOpen, o.saleConfigMetrics);
     tasks.push(...saleConfigMaintenanceTasks(new DrizzleSaleConfigMaintenanceStore(o.opsDatabase), publish, logger));
   }
+  // 후기 사진 정리는 웹 요청과 같은 저장소를 써야 공개 파생본을 실제로 지운다(HOT-200 S3, 개발은 폴더).
+  // 둘 다 없으면 사진 행만 남고 객체를 지우는 일은 등록하지 않는다.
+  const imageBucket = env.PEAKET_IMAGE_BUCKET;
   const imageStoreDir = env.PEAKET_IMAGE_STORE_DIR;
-  tasks.push(...reviewMaintenanceTasks(new DrizzleReviewStore(database), clock, imageStoreDir ? { images: { objects: new LocalFolderImageStore(imageStoreDir) } } : {}));
+  const imageObjects = imageBucket
+    ? new S3ImageObjectStore({
+        bucket: imageBucket,
+        region: env.PEAKET_IMAGE_S3_REGION ?? 'ap-northeast-2',
+        ...(env.PEAKET_IMAGE_S3_ENDPOINT ? { endpoint: env.PEAKET_IMAGE_S3_ENDPOINT } : {}),
+        ...(env.PEAKET_IMAGE_S3_KMS_KEY_ID ? { kmsKeyId: env.PEAKET_IMAGE_S3_KMS_KEY_ID } : {}),
+        ...(env.PEAKET_ENV ? { env: env.PEAKET_ENV } : {}),
+      })
+    : imageStoreDir
+      ? new LocalFolderImageStore(imageStoreDir)
+      : undefined;
+  tasks.push(...reviewMaintenanceTasks(new DrizzleReviewStore(database), clock, imageObjects ? { images: { objects: imageObjects } } : {}));
   // BAT-455: notification_delivery 월 파티션(90일 보존, docs/data.md §2 '파티션 표 규칙'). 날짜를 박은 첫 파티션을 두지 않는다
   const deliverySpec = { table: 'notification_delivery', key: 'timestamptz' } as const;
   tasks.push({ name: 'notification-delivery-partitions', when: 'daily', run: async () => void (await ensureMonthlyPartitions(database, clock, deliverySpec)) });

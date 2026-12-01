@@ -1,7 +1,7 @@
 // 후기 화면 모델 시험(SCR-016 API 매핑·정렬·신고 대상). node --test가 .ts를 타입 지우기로 읽는다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mapReview, mapReviewPage, mapReviewSummary, reviewSortParam, reviewTargetOf, sortReviewItems } from './model.ts';
+import { mapReview, mapReviewPage, mapReviewSummary, photoAltText, reviewSortParam, reviewTargetOf, sortReviewItems } from './model.ts';
 
 test('SCR016_ API 후기를 화면 카드로 바꾸고 KST 관람·작성일을 만든다', () => {
   const item = mapReview({
@@ -85,4 +85,21 @@ test('SCR016_ 화면 정렬을 API 정렬로 바꾸고, 별점 정렬은 조치 
 test('SCR016_ 신고 대상 상자는 작성자·관람 회차·게시물 번호·본문을 담는다', () => {
   const item = mapReview({ reviewId: 'r1', authorDisplay: '김**', attendedStartsAt: '2026-10-25T09:00:00Z', body: '본문' });
   assert.deepEqual(reviewTargetOf(item), { author: '김**', watched: '10월 25일 18:00 관람', postId: 'r1', excerpt: '본문' });
+});
+
+test('F-07-10 작은 원본 사진(240 하나)도 화면 모델이 imageId·주소·설명을 보존하고 빈 설명은 후기 사진 n/전체로 읽는다', () => {
+  const item = mapReview({
+    reviewId: 'r5',
+    images: [{ imageId: 'i5', thumbnailUrl: 'https://img.test/review/i5/240.webp', url: 'https://img.test/review/i5/240.webp', alt: '' }],
+  });
+  assert.deepEqual(item.photos, [
+    { imageId: 'i5', caption: '', url: 'https://img.test/review/i5/240.webp', thumbnailUrl: 'https://img.test/review/i5/240.webp' },
+  ]);
+  assert.equal(photoAltText(item.photos[0], 1, 1), '후기 사진 1/1');
+  assert.deepEqual(mapReview({ reviewId: 'r6', images: [{ imageId: 'i6', thumbnailUrl: 'https://img.test/t6.webp', url: 'https://img.test/v6.webp', alt: '무대' }] }).photos[0], {
+    imageId: 'i6',
+    caption: '무대',
+    url: 'https://img.test/v6.webp',
+    thumbnailUrl: 'https://img.test/t6.webp',
+  });
 });

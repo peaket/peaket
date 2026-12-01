@@ -28,7 +28,17 @@ const fanProfiles = new MemoryFanProfile();
 const notifier = new MemoryReviewNotifier();
 const cases = new MemoryReviewCaseSink();
 const identity = new FakeIdentity();
-const objects = new MemoryImageObjectStore();
+/** 공개 위치 쓰기를 정한 번째에서 실패시켜 일부만 공개한 뒤 되돌리는지 본다(IR-14) */
+class TestImageStore extends MemoryImageObjectStore {
+  failPublicAt: number | undefined;
+  publicWrites = 0;
+  override async putPublic(key: string, bytes: Uint8Array, contentType: string): Promise<void> {
+    this.publicWrites += 1;
+    if (this.failPublicAt === this.publicWrites) throw new Error('공개 위치 쓰기 실패');
+    await super.putPublic(key, bytes, contentType);
+  }
+}
+const objects = new TestImageStore();
 const clock = fakeClock({ now: NOW_MS });
 const PROMOTER = randomUUID();
 
@@ -57,13 +67,21 @@ const processing = {
     if (m.includes('THROW')) throw new Error('처리 작업이 던졌다');
     if (m.includes('UNKNOWN')) return { status: 'UNKNOWN' as const };
     const keys = [`staging/review/${id}/240.webp`, `staging/review/${id}/1280.webp`];
-    if (m.includes('BADKEYS')) return { status: 'ACCEPTED' as const, width: 800, height: 600, derivativeKeys: [keys[0]!] };
-    if (m.includes('OUTSIDEKEY')) return { status: 'ACCEPTED' as const, width: 800, height: 600, derivativeKeys: [`staging/other/${id}/240.webp`, `staging/other/${id}/1280.webp`] };
-    if (m.includes('EXTRAKEY')) return { status: 'ACCEPTED' as const, width: 800, height: 600, derivativeKeys: [...keys, `staging/review/${id}/640.webp`] };
+    // 기본은 긴 변 1,600px 사진이라 240·1280 두 파생본이 모두 있다. 작은 원본(긴 변 < 1,280)은 240 하나만 있는 것이 실제 image-worker 규격이다
+    const small = [`staging/review/${id}/240.webp`];
+    if (m.includes('BADKEYS')) return { status: 'ACCEPTED' as const, width: 1_600, height: 1_200, derivativeKeys: [keys[0]!] };
+    if (m.includes('OUTSIDEKEY')) return { status: 'ACCEPTED' as const, width: 1_600, height: 1_200, derivativeKeys: [`staging/other/${id}/240.webp`, `staging/other/${id}/1280.webp`] };
+    if (m.includes('EXTRAKEY')) return { status: 'ACCEPTED' as const, width: 1_600, height: 1_200, derivativeKeys: [...keys, `staging/review/${id}/640.webp`] };
+    if (m.includes('REJECTUNKNOWN')) return { status: 'REJECTED' as const, reason: 'UNKNOWN' as const };
+    if (m.includes('ZERODIM')) return { status: 'ACCEPTED' as const, width: 0, height: 600, derivativeKeys: keys };
     if (m.includes('SHORT319')) return { status: 'ACCEPTED' as const, width: 319, height: 600, derivativeKeys: keys };
     if (m.includes('SHORT320')) {
-      for (const k of keys) objects.staging.set(k, WEBP);
-      return { status: 'ACCEPTED' as const, width: 320, height: 600, derivativeKeys: keys };
+      for (const k of small) objects.staging.set(k, WEBP);
+      return { status: 'ACCEPTED' as const, width: 320, height: 600, derivativeKeys: small };
+    }
+    if (m.includes('ONLY240')) {
+      for (const k of small) objects.staging.set(k, WEBP);
+      return { status: 'ACCEPTED' as const, width: 800, height: 600, derivativeKeys: small };
     }
     if (m.includes('LONG20000')) {
       for (const k of keys) objects.staging.set(k, WEBP);
@@ -76,7 +94,7 @@ const processing = {
     }
     if (m.includes('PIXELS40000001')) return { status: 'ACCEPTED' as const, width: 8_000, height: 5_001, derivativeKeys: keys };
     for (const k of keys) objects.staging.set(k, m.includes('BIGDERIV') ? new Uint8Array(5 * 1024 * 1024 + 1) : WEBP);
-    return { status: 'ACCEPTED' as const, width: 800, height: 600, derivativeKeys: keys };
+    return { status: 'ACCEPTED' as const, width: 1_600, height: 1_200, derivativeKeys: keys };
   },
 };
 
@@ -109,7 +127,7 @@ function seed(o: { startsAt?: Date; status?: 'SCHEDULED' | 'CANCELLED'; saleRevi
   return { eventId, productionId: p.id };
 }
 
-async function upload(account: string, bytes: Uint8Array, o: { type?: string; name?: string; header?: boolean } = {}) {
+async function upload(account: string, bytes: Uint8Array, o: { type?: string; name?: string; header?: boolean; headers?: Record<string, string> } = {}) {
   const fd = new FormData();
   const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
   fd.append('file', new Blob([ab], { type: o.type ?? 'image/jpeg' }), o.name ?? 'photo.jpg');
@@ -117,7 +135,7 @@ async function upload(account: string, bytes: Uint8Array, o: { type?: string; na
   return svc.http.inject({
     method: 'POST',
     url: '/v1/review-images',
-    headers: { ...fan(account), 'content-type': req.headers.get('content-type')!, ...(o.header === false ? {} : { 'x-requested-with': 'XMLHttpRequest' }) },
+    headers: { ...(o.headers ?? fan(account)), 'content-type': req.headers.get('content-type')!, ...(o.header === false ? {} : { 'x-requested-with': 'XMLHttpRequest' }) },
     payload: Buffer.from(await req.arrayBuffer()),
   });
 }
@@ -276,7 +294,7 @@ describe('후기 쓰기·고치기의 사진', () => {
     expect(created.statusCode).toBe(201);
     const body = JSON.parse(created.payload);
     expect(body.images.map((i: { imageId: string }) => i.imageId)).toEqual([a.imageId, b.imageId, c.imageId]);
-    expect(body.images[0]).toMatchObject({ alt: '무대', width: 800, height: 600, thumbnailUrl: a.thumbnailUrl, url: `${IMAGE_ORIGIN_TEST}/review/${a.imageId}/1280.webp` });
+    expect(body.images[0]).toMatchObject({ alt: '무대', width: 1_600, height: 1_200, thumbnailUrl: a.thumbnailUrl, url: `${IMAGE_ORIGIN_TEST}/review/${a.imageId}/1280.webp` });
     expect(body.images[1].alt ?? '').toBe('');
     expect(body.images[2].alt ?? '').toBe('');
 
@@ -485,7 +503,7 @@ describe('운영자 후기 상세', () => {
     expect(r.statusCode).toBe(200);
     const body = JSON.parse(r.payload);
     expect(body.review.images).toHaveLength(3);
-    expect(body.review.images[0]).toMatchObject({ imageId: a.imageId, alt: '무대', thumbnailUrl: a.thumbnailUrl, url: `${IMAGE_ORIGIN_TEST}/review/${a.imageId}/1280.webp`, width: 800, height: 600 });
+    expect(body.review.images[0]).toMatchObject({ imageId: a.imageId, alt: '무대', thumbnailUrl: a.thumbnailUrl, url: `${IMAGE_ORIGIN_TEST}/review/${a.imageId}/1280.webp`, width: 1_600, height: 1_200 });
     expect(body.review).toMatchObject({ body: '운영자 상세에 사진이 보일 후기입니다.', rating: 5, status: 'VISIBLE' });
     expect(body.review.notice).toBeUndefined();
     expect(body.review.takedownReason).toBeUndefined();
@@ -629,5 +647,68 @@ describe('후기 사진 한도·설명·가림·정리(구현 리뷰 IR-03·04·
     await task!.run();
     expect(await imageRowsByAccount(me)).toEqual([]);
     for (const imageId of ids) expect(publishedKeys(imageId)).toEqual([]);
+  });
+});
+
+describe('F-07-10 남은 T1: 권한·검사 상태·작은 원본·부분 공개 되돌림', () => {
+  test('IMG-17 [F-07-10] 후기 사진 올리기는 팬 세션만 받는다(인증 없음·파트너·관제는 401/403)', async () => {
+    expect((await upload('', JPEG, { headers: {} })).statusCode).toBe(401);
+    const other = (aud: 'partner' | 'ops') => ({ 'x-user-id': randomUUID(), 'x-session-id': randomUUID(), 'x-user-aud': aud, 'x-user-scope': '' });
+    // 팬 세션이 아닌 역할은 이 경로의 인증 단계에서 401로 닫힌다(권한 판정보다 앞)
+    expect([401, 403]).toContain((await upload('', JPEG, { headers: other('partner') })).statusCode);
+    expect([401, 403]).toContain((await upload('', JPEG, { headers: other('ops') })).statusCode);
+  });
+
+  test('IMG-18 [F-07-10] 검사 대기·작업자의 모르는 거절·비정상 크기는 503이고 원본·파생본·행을 남기지 않는다', async () => {
+    const me = randomUUID();
+    const before = objects.published.size;
+    const pending = await upload(me, marked(JPEG, 'PENDING'));
+    expect(pending.statusCode).toBe(503);
+    expect(pending.headers['retry-after']).toBe('60');
+    for (const marker of ['REJECTUNKNOWN', 'ZERODIM']) expect((await upload(me, marked(JPEG, marker))).statusCode).toBe(503);
+    expect(objects.published.size).toBe(before);
+    expect(objects.quarantine.size).toBe(0);
+    expect(objects.staging.size).toBe(0);
+    expect(await imageRowsByAccount(me)).toEqual([]);
+  });
+
+  test('IMG-19 [F-07-10] 원본 긴 변이 1,280px보다 작으면 240 파생본 하나만 공개하고 보기 주소도 240을 쓴다', async () => {
+    const { eventId } = seed();
+    const me = randomUUID();
+    eligibility.set(me, eventId, { eligible: true, basisOrderId: randomUUID() });
+    const uploaded = await upload(me, marked(JPEG, 'ONLY240'));
+    expect(uploaded.statusCode).toBe(201);
+    const body = JSON.parse(uploaded.payload);
+    expect(publishedKeys(body.imageId)).toEqual([`review/${body.imageId}/240.webp`]);
+    const [row] = await imageRowsByAccount(me);
+    expect(row).toMatchObject({ status: 'READY', thumbKey: `review/${body.imageId}/240.webp`, viewKey: `review/${body.imageId}/240.webp` });
+
+    const created = await postReview(eventId, me, { rating: 5, body: '작은 원본 사진을 붙인 후기입니다.', images: [{ imageId: body.imageId, alt: '무대' }] });
+    expect(created.statusCode).toBe(201);
+    const reviewId = JSON.parse(created.payload).reviewId;
+    expect(JSON.parse(created.payload).images[0]).toMatchObject({
+      imageId: body.imageId,
+      thumbnailUrl: `${IMAGE_ORIGIN_TEST}/review/${body.imageId}/240.webp`,
+      url: `${IMAGE_ORIGIN_TEST}/review/${body.imageId}/240.webp`,
+    });
+
+    expect((await svc.http.inject({ method: 'DELETE', url: `/v1/reviews/${reviewId}`, headers: fan(me) })).statusCode).toBe(204);
+    expect(publishedKeys(body.imageId)).toEqual([]);
+    expect((await imageRowsOf(reviewId)).every((r) => r.status === 'DELETED')).toBe(true);
+  });
+
+  test('IMG-20 [F-07-10] 둘째 공개 파생본 쓰기가 실패하면 첫 키를 되돌리고 503으로 닫으며 행을 남기지 않는다', async () => {
+    const me = randomUUID();
+    const before = objects.published.size;
+    objects.failPublicAt = objects.publicWrites + 2;
+    try {
+      expect((await upload(me, JPEG)).statusCode).toBe(503);
+    } finally {
+      objects.failPublicAt = undefined;
+    }
+    expect(objects.published.size).toBe(before);
+    expect(objects.quarantine.size).toBe(0);
+    expect(objects.staging.size).toBe(0);
+    expect(await imageRowsByAccount(me)).toEqual([]);
   });
 });

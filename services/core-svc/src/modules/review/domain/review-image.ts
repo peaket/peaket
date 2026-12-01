@@ -51,7 +51,13 @@ export interface ReviewImageView {
   readonly height: number;
 }
 
+/** 후기 사진 보기 파생본의 긴 변 기준. 원본 긴 변이 이보다 작으면 1,280px 파생본을 만들지 않는다(F-10-2 규격) */
+export const REVIEW_IMAGE_VIEW_SIDE = 1280;
+/** 지우기·정리가 훑는 모든 파생본 이름. 실제로 만든 이름은 reviewImageDerivativeNamesFor가 정한다 */
 export const reviewImageDerivativeNames = (): readonly string[] => ['240.webp', '1280.webp'];
+/** image-worker가 그 원본에서 만드는 파생본 이름(원본보다 넓은 폭은 만들지 않는다) */
+export const reviewImageDerivativeNamesFor = (width: number, height: number): readonly string[] =>
+  Math.max(width, height) >= REVIEW_IMAGE_VIEW_SIDE ? ['240.webp', '1280.webp'] : ['240.webp'];
 export const reviewImageQuarantineKey = (imageId: string) => `quarantine/review/${imageId}`;
 export const reviewImageStagingKey = (imageId: string, name: string) => `staging/review/${imageId}/${name}`;
 export const reviewImagePublicKey = (imageId: string, name: string) => `review/${imageId}/${name}`;
@@ -60,10 +66,12 @@ export const reviewImageViewKey = (imageId: string) => reviewImagePublicKey(imag
 export const reviewImageBaseUrl = (origin: string, imageId: string) => `${origin.replace(/\/+$/, '')}/review/${imageId}`;
 export const reviewImageThumbnailUrl = (origin: string, imageId: string) => `${reviewImageBaseUrl(origin, imageId)}/240.webp`;
 export const reviewImageViewUrl = (origin: string, imageId: string) => `${reviewImageBaseUrl(origin, imageId)}/1280.webp`;
+/** 서버가 만든 공개 키 하나의 주소. 240만 있는 작은 원본은 보기 주소도 240 키를 쓴다 */
+export const reviewImagePublicUrl = (origin: string, key: string) => `${origin.replace(/\/+$/, '')}/${key.replace(/^\/+/, '')}`;
 
-/** 돌아온 파생본 키가 정확히 그 이미지의 준비 위치 두 개인가(모자람·남음·겹침·접두사 밖은 아니다) */
-export function reviewImageDerivativeKeysMatch(imageId: string, keys: readonly string[]): boolean {
-  const want = reviewImageDerivativeNames().map((n) => reviewImageStagingKey(imageId, n));
+/** 돌아온 파생본 키가 정확히 그 이미지·크기의 준비 위치 집합인가(모자람·남음·겹침·접두사 밖은 아니다) */
+export function reviewImageDerivativeKeysMatch(imageId: string, keys: readonly string[], width: number, height: number): boolean {
+  const want = reviewImageDerivativeNamesFor(width, height).map((n) => reviewImageStagingKey(imageId, n));
   return keys.length === want.length && new Set(keys).size === keys.length && want.every((k) => keys.includes(k));
 }
 
@@ -92,12 +100,12 @@ export function reviewImageAttachable(row: ReviewImageRecord | undefined, accoun
   return row !== undefined && row.accountId === accountId && row.status === 'READY' && (row.reviewId === null || row.reviewId === reviewId);
 }
 
-/** 화면에 보일 사진 묶음. READY만, 후기 순서대로 */
+/** 화면에 보일 사진 묶음. READY만, 후기 순서대로. 240만 만든 작은 원본은 url도 그 키를 쓴다 */
 export function reviewImageView(row: ReviewImageRecord, origin: string): ReviewImageView {
   return {
     imageId: row.imageId,
-    thumbnailUrl: reviewImageThumbnailUrl(origin, row.imageId),
-    url: reviewImageViewUrl(origin, row.imageId),
+    thumbnailUrl: reviewImagePublicUrl(origin, row.thumbKey),
+    url: reviewImagePublicUrl(origin, row.viewKey),
     ...(row.altText ? { alt: row.altText } : {}),
     width: row.width,
     height: row.height,

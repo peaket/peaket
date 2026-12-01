@@ -183,6 +183,17 @@ describe('I-T83 이전 판이 남긴 행 고치기(리뷰 A2)', () => {
     expect(tasks.filter((t) => t.name === 'review-purge-legacy').map((t) => t.when)).toEqual(['window']);
   });
 
+  test('F-07-10 relay 정비는 이미지 저장소가 있을 때만 후기 사진 정리를 등록한다', () => {
+    const clock = fakeClock({ now: T0 });
+    const fakeDb = { db: { execute: async () => ({ rows: [] }) }, transaction: async () => undefined } as unknown as Database;
+    const noStore = coreMaintenanceTasks(fakeDb, clock, { PEAKET_ENV: 'local' }).tasks.map((t) => t.name);
+    expect(noStore).not.toContain('review-image-cleanup');
+    const s3 = coreMaintenanceTasks(fakeDb, clock, { PEAKET_ENV: 'local', PEAKET_IMAGE_BUCKET: 'peaket-test-images' }).tasks.map((t) => t.name);
+    expect(s3).toContain('review-image-cleanup');
+    const folder = coreMaintenanceTasks(fakeDb, clock, { PEAKET_ENV: 'local', PEAKET_IMAGE_STORE_DIR: 'D:/tmp/peaket-images' }).tasks.map((t) => t.name);
+    expect(folder).toContain('review-image-cleanup');
+  });
+
   test('I-T83 ⑧ 남은 대상 수는 고치기와 같은 조건으로 센다', async () => {
     // 웨이브 끝 정확성 리뷰 C2(계획 §9.3, 정본 docs/data.md §2 '이전 판이 남긴 행 고치기'): 정비 일은 끝에 남은 대상 수를 같이 보고한다(다음 출시 조건은 남은 0건)
     const clock = fakeClock({ now: T0 });
