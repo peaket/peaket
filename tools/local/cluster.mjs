@@ -38,7 +38,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { DEFAULT_ROOT, ensureTool, httpsDownload } from './tools.mjs';
 import { admissionJwks, admissionJwksConfigMap, admissionKeySet, ADMISSION_JWKS_CONFIGMAP, assertRatelimitBackend, echoObjects, GATEWAY_BASE_PORT, GATEWAY_CONTROLLER_IMAGE, GATEWAY_ECHO, GATEWAY_ECHO_IMAGE, GATEWAY_NAMES, GATEWAY_NAMESPACE, GATEWAY_NODE_PORTS, GATEWAY_PROXY_IMAGE, GATEWAY_RATELIMIT, gatewayCertArgs, gatewayContract, gatewayHostPorts, gatewayInstall, gatewayNodePortService, gatewayPortMappings, gatewaysAdmissionMode, gatewaySecrets, hostsOf, listenerCertificates, localGatewayObjects, RATELIMIT_REDIS, RATELIMIT_REDIS_IMAGE, ratelimitRedisObjects, ratelimitRedisSecret, ratelimitRedisTlsNames, readGatewayObjects } from './gateway-objects.mjs';
 import { MESH_NETPOL_POLICIES, MESH_NETPOL_SOURCE, meshNetpolContract, meshNetpolLayout, meshNetpolStandIns } from './mesh-netpol-objects.mjs';
-import { DEMO_CLUSTER, DEMO_DATABASES, DEMO_IMAGES as DEMO_WORKLOAD_IMAGES, DEMO_NAMESPACES, DEMO_PORTS, DEMO_WORKLOADS, demoAppObjects, demoCoreRolesSql, demoDatabaseInitSql, demoDatabaseUrls, demoExpectedWorkloads, demoGatewayBasePort, demoGatewayObjects, demoGrpcNodePortService, demoNamespaces, demoOpsRolesSql, demoOrigins, demoPostgresObjects, demoSecrets, demoTopics, demoValkeyObjects } from './demo-objects.mjs';
+import { DEMO_CLUSTER, DEMO_DATABASES, DEMO_IMAGES as DEMO_WORKLOAD_IMAGES, DEMO_NAMESPACES, DEMO_PORTS, DEMO_WORKLOADS, demoAppObjects, demoCoreRolesSql, demoDatabaseInitSql, demoExpectedWorkloads, demoGatewayBasePort, demoGatewayObjects, demoGrpcNodePortService, demoNamespaces, demoOpsRolesSql, demoOrigins, demoPostgresObjects, demoSecrets, demoTopics, demoValkeyObjects } from './demo-objects.mjs';
 import { DEMO_IMAGES as DEMO_NEW_IMAGES, buildImage as buildDemoImage } from './demo-images.mjs';
 import { DEMO_CONTRACT_FILE, prepareDemoSecrets } from './demo-auth.mjs';
 import { applySeed, checkSeed } from './demo-seed.mjs';
@@ -1555,20 +1555,19 @@ export async function demo(argv = []) {
   for (const stmt of demoDatabaseInitSql(secrets.dbPassword).split('\n')) if (stmt.trim()) await psqlDemo(stmt);
   await demoKafka();
   step('마이그레이션 잡(identity·ticket·core·ops·purchase·payment)');
-  const su = `postgres://postgres:${secrets.dbPassword}@demo-postgres.purchase.svc.cluster.local:5432/${DEMO_DATABASES.core}`;
-  const suOps = `postgres://postgres:${secrets.dbPassword}@demo-postgres.purchase.svc.cluster.local:5432/${DEMO_DATABASES.ops}`;
-  const dbUrls = demoDatabaseUrls(secrets.dbPassword);
-  await demoJob({ name: 'demo-migrate-identity', namespace: 'core', image: DEMO_WORKLOAD_IMAGES['identity-svc'], secret: 'demo-identity', command: ['node', 'scripts/migrate.mjs'] });
-  await demoJob({ name: 'demo-migrate-ticket', namespace: 'ticket', image: DEMO_WORKLOAD_IMAGES['ticket-svc'], secret: 'demo-ticket', command: ['node', 'scripts/migrate.mjs'] });
-  await demoJob({ name: 'demo-migrate-core', namespace: 'core', image: DEMO_WORKLOAD_IMAGES['core-svc'], env: [{ name: 'PEAKET_DATABASE_URL', value: su }], command: ['node', 'scripts/migrate.mjs'] });
+  const suDb = (db) => `postgres://postgres:${secrets.dbPassword}@demo-postgres.purchase.svc.cluster.local:5432/${db}`;
+  const migration = (db) => [{ name: 'PEAKET_MIGRATION_DATABASE_URL', value: suDb(db) }];
+  await demoJob({ name: 'demo-migrate-identity', namespace: 'core', image: DEMO_WORKLOAD_IMAGES['identity-svc'], secret: 'demo-identity', env: migration(DEMO_DATABASES.identity), command: ['node', 'scripts/migrate.mjs'] });
+  await demoJob({ name: 'demo-migrate-ticket', namespace: 'ticket', image: DEMO_WORKLOAD_IMAGES['ticket-svc'], secret: 'demo-ticket', env: migration(DEMO_DATABASES.ticket), command: ['node', 'scripts/migrate.mjs'] });
+  await demoJob({ name: 'demo-migrate-core', namespace: 'core', image: DEMO_WORKLOAD_IMAGES['core-svc'], env: migration(DEMO_DATABASES.core), command: ['node', 'scripts/migrate.mjs'] });
   // ops 마이그레이션은 ops_app·ops_partner 그룹 역할을 만든다. 역할을 만들 수 있는 슈퍼유저 주소로 돌린다
-  await demoJob({ name: 'demo-migrate-ops', namespace: 'core', image: DEMO_WORKLOAD_IMAGES['ops-svc'], env: [{ name: 'PEAKET_DATABASE_URL', value: suOps }], command: ['node', 'scripts/migrate.mjs'] });
+  await demoJob({ name: 'demo-migrate-ops', namespace: 'core', image: DEMO_WORKLOAD_IMAGES['ops-svc'], env: migration(DEMO_DATABASES.ops), command: ['node', 'scripts/migrate.mjs'] });
   for (const svc of ['purchase', 'payment']) {
     await demoJob({
       name: `demo-migrate-${svc}`,
       namespace: 'purchase',
       image: DEMO_WORKLOAD_IMAGES.bundle,
-      env: [{ name: 'PEAKET_DATABASE_URL', value: dbUrls[svc] }],
+      env: migration(DEMO_DATABASES[svc]),
       command: ['sh', '-c', `cd "$(readlink -f node_modules/@peaket/${svc}-svc)" && exec node scripts/migrate.mjs`],
     });
   }
