@@ -28,10 +28,12 @@ import {
   DrizzleNoticeTemplateStore,
   MemoryNoticeTemplateStore,
   NoticeTemplatesModule,
+  notificationTemplateProviderFromEnv,
   type NoticeTemplateAudit,
   type NoticeTemplateReauth,
   type NoticeTemplateStore,
   type NoticeTemplateUsage,
+  type NotificationTemplateProvider,
 } from './modules/notice-templates/index.js';
 import {
   AuditPartnerNotices,
@@ -164,6 +166,8 @@ interface CommonWiring {
     readonly audit?: NoticeTemplateAudit;
     readonly reauth?: NoticeTemplateReauth;
     readonly usage?: NoticeTemplateUsage;
+    /** F-06-11 알림 템플릿 제공자(시험). 없으면 운영은 PEAKET_CORE_GRPC_URL, 메모리는 흉내다 */
+    readonly provider?: NotificationTemplateProvider;
   };
   /** 파트너 긴급 공지(F-03-5 OPS-410): 시험 저장소·감사·회차 실재 확인. 없으면 메모리·감사 체인·회차 검사 생략 */
   readonly partnerNotices?: {
@@ -482,6 +486,7 @@ export class AppModule {
             database: o.database,
             audit: o.noticeTemplates?.audit ?? new AuditNoticeTemplates(chain),
             reauth: o.noticeTemplates?.reauth ?? o.approvals?.reauth ?? o.payouts?.reauth ?? new UnavailableApprovalVerifier(),
+            provider: notificationTemplateProviderFromEnv(process.env, o.noticeTemplates ?? {}),
             ...(o.noticeTemplates?.usage ? { usage: o.noticeTemplates.usage } : {}),
           }),
           PartnerNoticesModule.register({
@@ -560,6 +565,7 @@ export class AppModule {
           ...(o.noticeTemplates?.store ? { store: o.noticeTemplates.store } : {}),
           audit: o.noticeTemplates?.audit ?? new AuditNoticeTemplates(chain),
           reauth: o.noticeTemplates?.reauth ?? o.approvals?.reauth ?? o.payouts?.reauth ?? new UnavailableApprovalVerifier(),
+          ...(o.noticeTemplates?.provider ? { provider: o.noticeTemplates.provider } : {}),
           ...(o.noticeTemplates?.usage ? { usage: o.noticeTemplates.usage } : {}),
         }),
         PartnerNoticesModule.register({

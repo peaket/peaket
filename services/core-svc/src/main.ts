@@ -74,11 +74,14 @@ import {
   mergeNoticeHandlers,
   mergeNoticeServiceDefinition,
   NotificationIntake,
+  NotificationTemplateSubmissions,
   NotifyEventHandler,
   PromNotifySignals,
   ProviderEventsMetrics,
   WebhookDispatcher,
   WebhookWorker,
+  notificationTemplateHandlers,
+  notificationTemplateServiceDefinition,
 } from './modules/notify/index.js';
 import { GrpcHeldTickets, GrpcMerchPayments, RedisMerchStock, type ShopLogger, ShopSignals, closedShopReauthGate, shopReauthGateFromEnv, unavailableHeldTickets, unavailableMerchPayments, unavailableMerchStock } from './modules/shop/index.js';
 import {
@@ -393,7 +396,7 @@ grpc = await startGrpcServer({
   profile: service.config.grpcLbProfile,
   metrics: service.metrics,
   // SupportCaseService만 내부 토큰을 서버 가로채기에서 먼저 검사한다(다른 서비스는 지금처럼 처리기가 본다).
-  ...(process.env.PEAKET_INTERNAL_TOKEN ? { internal: { token: process.env.PEAKET_INTERNAL_TOKEN, services: ['peaket.core.v1.SupportCaseService'] } } : {}),
+  ...(process.env.PEAKET_INTERNAL_TOKEN ? { internal: { token: process.env.PEAKET_INTERNAL_TOKEN, services: ['peaket.core.v1.SupportCaseService', 'peaket.core.v1.NotificationTemplateService'] } } : {}),
   services: [
     {
       definition: corePackage().AccountMergeCheckService.service,
@@ -430,6 +433,16 @@ grpc = await startGrpcServer({
         ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}),
         onError: (method, err) => {
           service.logger.error({ method, err }, 'SupportCaseService 처리 실패');
+        },
+      }),
+    },
+    {
+      // ops-svc 알림 템플릿 제공자 제출·상태 확인(F-06-11, ADR-0391 결정 5). ops-svc만 부른다(내부 토큰은 서버 가로채기가 본다).
+      definition: notificationTemplateServiceDefinition(),
+      handlers: notificationTemplateHandlers({
+        submissions: service.app.get(NotificationTemplateSubmissions),
+        onError: (method, err) => {
+          service.logger.error({ method, err }, 'NotificationTemplateService 처리 실패');
         },
       }),
     },

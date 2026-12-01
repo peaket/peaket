@@ -242,13 +242,13 @@ export class NotificationTemplates {
         provider: submitted.provider,
         providerTemplateId: submitted.providerTemplateId,
         providerStatus: submitted.providerStatus,
-        rejectReasonCode: target === 'REJECTED' ? 'OTHER' : current.rejectReasonCode,
+        rejectReasonCode: target === 'REJECTED' ? (submitted.rejectReasonCode ?? 'OTHER') : current.rejectReasonCode,
         submittedBy: actor.accountId,
         submittedAtMs: now,
         providerDecidedAtMs: target === 'APPROVED' || target === 'REJECTED' || target === 'SUSPENDED' ? now : current.providerDecidedAtMs,
       };
       const writes: NotificationTemplateEventRecord[] = [this.event(current, 'SUBMITTED', actor.accountId, null, null, now)];
-      if (target === 'REJECTED') writes.push(this.event(current, 'PROVIDER_REJECTED', null, 'OTHER', null, now));
+      if (target === 'REJECTED') writes.push(this.event(current, 'PROVIDER_REJECTED', null, next.rejectReasonCode, null, now));
       if (target === 'SUSPENDED') writes.push(this.event(current, 'SUSPENDED', null, submitted.providerStatus, null, now));
       if (!(await this.d.store.save(next, current.status, writes))) throw invalidState();
       await this.d.audit.record({ action: 'NOTIFICATION_TEMPLATE_SUBMITTED', templateId: next.id, slug: next.templateCode, actorId: actor.accountId, role: actor.role, version: next.version, atMs: now });
@@ -274,10 +274,14 @@ export class NotificationTemplates {
     const target = current.status === 'ACTIVE' && (mapped === 'SUBMITTED' || mapped === 'APPROVED') ? 'ACTIVE' : (mapped ?? current.status);
     const rejected = target === 'REJECTED';
     const suspended = target === 'SUSPENDED';
+    // 제출 결과를 몰라 ID가 비었던 판은 상태 새로 고침이 제공자 목록에서 찾아 입양한 ID를 적는다
+    const reportedId = typeof reported.providerTemplateId === 'string' ? reported.providerTemplateId.trim() : '';
+    const providerTemplateId = reportedId !== '' ? reportedId : current.providerTemplateId;
     const next: NotificationTemplateRecord = {
       ...current,
       status: target,
       providerStatus: reported.providerStatus,
+      providerTemplateId,
       rejectReasonCode: rejected ? (reported.rejectReasonCode ?? rejectReasonFromComments(reported.comments)) : current.rejectReasonCode,
       providerDecidedAtMs: mapped === 'APPROVED' || mapped === 'REJECTED' || mapped === 'SUSPENDED' ? now : current.providerDecidedAtMs,
     };
@@ -285,7 +289,7 @@ export class NotificationTemplates {
     if (mapped === 'APPROVED' && current.status === 'SUBMITTED') writes.push(this.event(current, 'PROVIDER_APPROVED', null, null, null, now));
     if (rejected) writes.push(this.event(current, 'PROVIDER_REJECTED', null, next.rejectReasonCode, null, now));
     if (suspended) writes.push(this.event(current, 'SUSPENDED', null, reported.providerStatus, null, now));
-    const changed = target !== current.status || reported.providerStatus !== current.providerStatus;
+    const changed = target !== current.status || reported.providerStatus !== current.providerStatus || providerTemplateId !== current.providerTemplateId;
     if ((writes.length > 0 || changed) && !(await this.d.store.save(next, current.status, writes))) throw invalidState();
     await this.d.audit.record({ action: 'NOTIFICATION_TEMPLATE_PROVIDER_REFRESHED', templateId: next.id, slug: next.templateCode, actorId: actor.accountId, role: actor.role, version: next.version, atMs: now });
     return notificationTemplateView(next);

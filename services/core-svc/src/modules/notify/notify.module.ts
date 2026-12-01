@@ -35,12 +35,14 @@ import { pushTransportFromEnv } from './adapters/file-push-transport.js';
 import { MemoryAbsorbedNoticeInbox } from './application/absorbed-notices.js';
 import { HttpsPushTransport } from './adapters/https-push-transport.js';
 import { GrpcRecipientDirectory, unavailableRecipients } from './adapters/grpc-recipient-directory.js';
-import { mailProviderConfigFromEnv, mailTransportFromEnv, optOutKeyFromEnv, publicOriginFromEnv, smsProviderConfigFromEnv, smsTransportFromEnv, topicKeyFromEnv, vapidFromEnv } from './adapters/config.js';
+import { mailProviderConfigFromEnv, mailTransportFromEnv, optOutKeyFromEnv, publicOriginFromEnv, smsProviderConfigFromEnv, smsTransportFromEnv, solapiTemplateTransportFromEnv, topicKeyFromEnv, vapidFromEnv } from './adapters/config.js';
 import { NotifyWorkerMetrics, ProviderEvents, ProviderEventsMetrics, type ProviderEventsWiring } from './application/provider-events.js';
 import { ProviderEventsController } from './inbound/provider-events.controller.js';
 import { NotifyWebhookController } from './inbound/notify-webhook.controller.js';
 import { InternalNotifyResendController } from './inbound/internal-notify-resend.controller.js';
 import { NotificationResends } from './application/notification-resends.js';
+import { NotificationTemplateSubmissions } from './application/template-submissions.js';
+import type { SolapiTemplateTransport } from './domain/template-submission.js';
 import type { AbsorbedNoticeInbox, BookingNoticeReader, FanNotifyStore, MailTransport, NoticeCatalogView, NotifyCsCaseSink, NotificationEventDirectory, NotifyHeldEvents, NotifySignals, PushLookup, PushTransport, RecipientDirectory, SmsTransport, VapidConfig } from './domain/fan-notify-ports.js';
 import type { NotificationInboxReader, NotificationInboxStore, NotificationIntakeWriter } from './domain/notification-inbox-ports.js';
 import { MemoryCatalogRepository } from '../catalog/index.js';
@@ -90,6 +92,8 @@ export interface FanNotifyWiring {
   resendAudit?: (line: Record<string, unknown>) => void;
   /** cs_lead 한 명의 분당 다시 보내기 한도 [가정] */
   resendRatePerMinute?: number;
+  /** F-06-11 알림 템플릿 제공자(시험·local). 없으면 PEAKET_SOLAPI_* 설정으로 만든다 */
+  templateTransport?: SolapiTemplateTransport;
 }
 
 export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?: FanNotifyWiring; env: Record<string, string | undefined>; appDatabase?: Database; senderDatabase?: Database; catalog?: MemoryCatalogRepository }): { providers: Provider[]; store: FanNotifyStore } {
@@ -131,11 +135,18 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
     clock: () => Date.now(),
     log: (line) => console.log(JSON.stringify(line)),
   });
+  // F-06-11 알림 템플릿 제공자 제출·상태 확인(ADR-0391 결정 5). 설정이 없으면 local·ci·demo는 가짜, 그 밖은 503이다
+  const templateTransport = o.wiring?.templateTransport ?? solapiTemplateTransportFromEnv(env);
   const providers: Provider[] = [
     { provide: FAN_NOTIFY_STORE, useValue: store },
     { provide: FAN_NOTIFY_SENDER_STORE, useValue: senderStore },
     { provide: NOTIFICATION_INBOX_STORE, useValue: inboxStore },
     { provide: NOTIFICATION_INTAKE_WRITER, useValue: intakeWriter },
+    {
+      provide: NotificationTemplateSubmissions,
+      useFactory: (c: Clock) => new NotificationTemplateSubmissions({ transport: templateTransport, clock: c, log: (line) => console.log(JSON.stringify(line)) }),
+      inject: [CLOCK],
+    },
     {
       provide: NotificationInbox,
       useFactory: (s: NotificationInboxReader, c: Clock) => new NotificationInbox({ store: s, clock: c }),

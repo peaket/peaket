@@ -252,6 +252,100 @@ message SendAbsorbedNoticeResponse {
   bool accepted = 1;
 }
 
+// 부르는 쪽: ops-svc만(알림 템플릿 관리 SCR-073의 제공자 제출·상태 확인, ADR-0391 결정 5, notify §4.12.3).
+// ops-svc는 알림 템플릿 장부(`notification_template`)의 판·해시·상태·역할·감사를 쥐고, Solapi 키·HMAC·URL과
+// 제공자 필드 옮기기는 core-svc notify가 맡는다. ops-svc는 판이 READY일 때만 제출을 부르고, 같은 request_id는
+// 같은 결과를 돌려받는다(등록을 두 번 하지 않는다).
+// core-svc는 Solapi `POST /kakao/v2/templates`로 등록한 뒤 `PUT /kakao/v2/templates/{templateId}/inspection`으로
+// 검수를 요청한다. 등록만 되고 검수 요청이 실패하면 PENDING과 provider_template_id를 돌려주고, 다음 호출은
+// 검수 요청만 다시 한다. 10초 [가정] 안에 답이 없으면 UNKNOWN으로 답하고, 같은 channel_id·template_code·content로
+// 목록을 조회해 찾은 판을 입양한다(제공자는 name 중복을 허용한다). 상태는 PENDING·INSPECTING·APPROVED·REJECTED에
+// 삭제(isDeleted)·휴면(dormant)을 더해 SUSPENDED·DELETED로 옮긴다. 반려 사유는 제공자의 자유 글 comments를 그대로 준다.
+// 본문 원문은 응답·로그에 남기지 않고 content_sha256만 로그에 쓴다.
+service NotificationTemplateService {
+  // 판을 제공자에 제출하고 검수를 요청한다. provider_template_id가 있으면 등록을 건너뛰고 검수 요청만 다시 한다.
+  rpc SubmitNotificationTemplate(SubmitNotificationTemplateRequest) returns (SubmitNotificationTemplateResponse);
+
+  // 제공자 상태를 읽는다. provider_template_id가 비면 template_code·channel_id·content로 목록을 찾아 입양한다.
+  // 상태가 PENDING이면 검수 요청도 한 번 다시 보낸다(등록은 다시 하지 않는다).
+  rpc GetNotificationTemplateStatus(GetNotificationTemplateStatusRequest) returns (GetNotificationTemplateStatusResponse);
+}
+
+// 알림톡 버튼(제공자에 보내는 스냅숏, notify §4.12.1).
+message NotificationTemplateButton {
+  // WL(웹 링크) 등 제공자 버튼 타입
+  string button_type = 1;
+  string button_name = 2;
+  string link_mo = 3;
+  string link_pc = 4;
+}
+
+// 제공자 상태. 원값 PENDING·INSPECTING·APPROVED·REJECTED에 삭제·휴면을 더한다.
+enum NotificationTemplateProviderStatus {
+  NOTIFICATION_TEMPLATE_PROVIDER_STATUS_UNSPECIFIED = 0;
+  NOTIFICATION_TEMPLATE_PROVIDER_STATUS_PENDING = 1;
+  NOTIFICATION_TEMPLATE_PROVIDER_STATUS_INSPECTING = 2;
+  NOTIFICATION_TEMPLATE_PROVIDER_STATUS_APPROVED = 3;
+  NOTIFICATION_TEMPLATE_PROVIDER_STATUS_REJECTED = 4;
+  // 제공자가 승인 뒤 정지·휴면으로 돌린 판
+  NOTIFICATION_TEMPLATE_PROVIDER_STATUS_SUSPENDED = 5;
+  // 제공자에서 지운 판
+  NOTIFICATION_TEMPLATE_PROVIDER_STATUS_DELETED = 6;
+  // 10초 [가정] 안에 답이 없거나 5xx·429로 결과를 모른다
+  NOTIFICATION_TEMPLATE_PROVIDER_STATUS_UNKNOWN = 7;
+}
+
+message SubmitNotificationTemplateRequest {
+  // ops-svc 감사 기록·멱등 키. 같은 값으로 다시 오면 등록을 되풀이하지 않고 같은 결과를 준다.
+  string request_id = 1;
+  // 제공자 name. 장부의 판 키 `PEAKET_{KIND}_{LOCALE}_V{n}`이다.
+  string template_code = 2;
+  // Solapi v2 channelId(구 pfId)
+  string channel_id = 3;
+  // 알림톡 본문(변수 포함). 응답·로그에는 남기지 않는다.
+  string content = 4;
+  // 정보성 카테고리 코드
+  string category_code = 5;
+  // BA(1차)
+  string message_type = 6;
+  // NONE(1차)
+  string emphasize_type = 7;
+  bool security_flag = 8;
+  repeated NotificationTemplateButton buttons = 9;
+  // 장부 content_sha256. 로그·입양 판정에만 쓴다.
+  string content_sha256 = 10;
+  // 이미 등록된 제공자 템플릿 ID. 있으면 검수 요청만 다시 한다.
+  string provider_template_id = 11;
+}
+
+message SubmitNotificationTemplateResponse {
+  // 등록했거나 입양한 제공자 템플릿 ID. 결과를 모르면 비운다.
+  string provider_template_id = 1;
+  NotificationTemplateProviderStatus provider_status = 2;
+  // 반려 사유 자유 글(제공자 comments). 승인·심사 중이면 비운다.
+  string comments = 3;
+  // 이번 호출로 검수 요청을 보냈는지
+  bool inspection_requested = 4;
+}
+
+message GetNotificationTemplateStatusRequest {
+  string request_id = 1;
+  // 알고 있으면 그 ID로 읽는다. 비면 template_code·channel_id·content로 목록을 찾는다.
+  string provider_template_id = 2;
+  string template_code = 3;
+  string channel_id = 4;
+  // 목록에서 같은 판을 알아보는 데만 쓴다(응답·로그에 남기지 않는다)
+  string content = 5;
+  string content_sha256 = 6;
+}
+
+message GetNotificationTemplateStatusResponse {
+  // 목록에서 입양했으면 그 ID
+  string provider_template_id = 1;
+  NotificationTemplateProviderStatus provider_status = 2;
+  string comments = 3;
+}
+
 // 부르는 쪽: ops-svc만(CS 처리함 상세 SCR-045의 문의 건, ADR-0148 결정 7).
 // ops-svc가 권한(docs/planning/03 §3 'CS 처리함' 행)과 감사 기록을 처리한 뒤 관리 계정 ID(acted_by)를 실어 부른다.
 // core-svc support 모듈은 관리 권한을 다시 판정하지 않고, 웨이포인트 허용 목록으로 ops-svc만 받는다.

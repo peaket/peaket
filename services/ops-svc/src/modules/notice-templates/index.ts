@@ -8,6 +8,8 @@ export { DrizzleNotificationTemplateStore } from './adapters/db/drizzle-notifica
 export { AuditNoticeTemplates } from './adapters/audit-notice-templates.js';
 export { CodeNotificationTemplateCatalog } from './adapters/notification-template-catalog.js';
 export { MemoryNotificationTemplateProvider, UnavailableNotificationTemplateProvider } from './adapters/memory-notification-template-provider.js';
+export { GrpcCoreNotificationTemplateProvider, TEMPLATE_PROVIDER_DEADLINE_MS, providerStatusOfProto, type GrpcCoreNotificationTemplateProviderOptions } from './adapters/grpc-core-notification-template-provider.js';
+export { notificationTemplateProviderFromEnv, type NotificationTemplateWiring } from './adapters/wiring.js';
 export { MemoryNotificationTemplateIdempotency } from './adapters/memory-notification-template-idempotency.js';
 export { NoopNoticeTemplateAudit, UnavailableNoticeReauth } from './adapters/defaults.js';
 export * from './domain/notice-template.js';

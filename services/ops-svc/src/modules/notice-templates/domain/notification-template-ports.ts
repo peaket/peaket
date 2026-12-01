@@ -57,8 +57,11 @@ export interface NotificationTemplateCatalog {
 
 export interface NotificationTemplateProviderSubmission {
   readonly provider: 'SOLAPI';
-  readonly providerTemplateId: string;
+  /** 등록했거나 입양한 제공자 ID. 결과를 모르면 null이고, 나중에 상태 새로 고침이 입양한다 */
+  readonly providerTemplateId: string | null;
   readonly providerStatus: ProviderStatus;
+  /** 제공자가 등록 단계에서 바로 반려했을 때 옮긴 사유 코드. 없으면 OTHER다 */
+  readonly rejectReasonCode?: RejectReasonCode | null;
 }
 
 export interface NotificationTemplateProviderRefresh {
@@ -66,6 +69,8 @@ export interface NotificationTemplateProviderRefresh {
   readonly rejectReasonCode: RejectReasonCode | null;
   /** 제공자가 준 자유 글. 감사·사건에는 원문 대신 옮긴 사유 코드만 남긴다 */
   readonly comments: string | null;
+  /** 상태 새로 고침이 제공자 목록에서 찾아 입양한 ID. 모르면 비우거나 null이다 */
+  readonly providerTemplateId?: string | null;
 }
 
 /** 제공자(카카오 심사) 제출·상태 확인. 닿지 못하면 NotificationTemplateProviderUnavailableError를 던진다 */

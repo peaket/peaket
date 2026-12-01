@@ -130,6 +130,27 @@ export { NotifyWebhookController } from './inbound/notify-webhook.controller.js'
 export { InternalNotifyResendController, InternalNotifyResendBody, InternalNotifyResendResponse } from './inbound/internal-notify-resend.controller.js';
 export { NotificationResends, NotifyResendProblem, RESEND_LIMITS, type NotificationResendsDeps, type ResendInput } from './application/notification-resends.js';
 
+// F-06-11 알림 템플릿 제공자 제출·상태 확인(SCR-073, ADR-0391 결정 5)
+export {
+  TEMPLATE_PROVIDER_STATUSES,
+  SolapiTemplateTransportError,
+  TemplateProviderUnavailableError,
+  commentsTextOf,
+  templateProviderStatusOf,
+  type SolapiTemplateRecord,
+  type SolapiTemplateTransport,
+  type SubmitTemplateInput,
+  type SubmitTemplateResult,
+  type TemplateButtonInput,
+  type TemplateProviderStatus,
+  type TemplateStatusInput,
+  type TemplateStatusResult,
+} from './domain/template-submission.js';
+export { NotificationTemplateSubmissions, TEMPLATE_IDEMPOTENCY_TTL_MS, type NotificationTemplateSubmissionsDeps } from './application/template-submissions.js';
+export { SOLAPI_TEMPLATE_DEFAULT_BASE_URL, SolapiTemplateHttpTransport, FakeSolapiTemplateTransport, UnavailableSolapiTemplateTransport, type SolapiTemplateFetch, type SolapiTemplateResult, type SolapiTemplateTransportOptions } from './adapters/solapi-template-transport.js';
+export { NOTIFICATION_TEMPLATE_GRPC_SERVICE, notificationTemplateHandlers, notificationTemplateServiceDefinition, type NotificationTemplateGrpcDeps } from './inbound/notification-template.grpc.js';
+export { solapiTemplateConfigFromEnv, solapiTemplateTransportFromEnv, type SolapiTemplateConfig } from './adapters/config.js';
+
 // F-06-10 알림함(SCR-072, ADR-0390)
 export {
   decodeNotificationInboxCursor,

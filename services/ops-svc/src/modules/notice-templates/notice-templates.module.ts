@@ -13,7 +13,7 @@ import { MemoryNotificationTemplateStore } from './adapters/memory-notification-
 import { CodeNotificationTemplateCatalog } from './adapters/notification-template-catalog.js';
 import { NoticeTemplates } from './application/notice-templates.js';
 import { NotificationTemplates } from './application/notification-templates.js';
-import type { NotificationTemplateDeps } from './domain/notification-template-ports.js';
+import type { NotificationTemplateDeps, NotificationTemplateProvider } from './domain/notification-template-ports.js';
 import type { NoticeTemplateAudit, NoticeTemplateReauth, NoticeTemplateStore, NoticeTemplateUsage } from './domain/ports.js';
 
 import { NoticeTemplatesController } from './inbound/notice-templates.controller.js';
@@ -28,12 +28,16 @@ export interface MemoryNoticeTemplatesWiring {
   readonly audit?: NoticeTemplateAudit;
   readonly reauth?: NoticeTemplateReauth;
   readonly usage?: NoticeTemplateUsage;
+  /** F-06-11 알림 템플릿 제공자. 없으면 메모리 흉내다 */
+  readonly provider?: NotificationTemplateProvider;
 }
 export interface DatabaseNoticeTemplatesWiring {
   readonly database: Database;
   readonly audit?: NoticeTemplateAudit;
   readonly reauth?: NoticeTemplateReauth;
   readonly usage?: NoticeTemplateUsage;
+  /** F-06-11 알림 템플릿 제공자. 없으면 닫힌 503이다(AppModule이 PEAKET_CORE_GRPC_URL로 만든다) */
+  readonly provider?: NotificationTemplateProvider;
 }
 
 @Module({})
@@ -47,8 +51,9 @@ export class NoticeTemplatesModule {
     const notificationDeps: Omit<NotificationTemplateDeps, 'clock'> = {
       store: o.storage === 'memory' ? new MemoryNotificationTemplateStore() : new DrizzleNotificationTemplateStore(o.database),
       catalog: new CodeNotificationTemplateCatalog(),
-      // 운영 제공자(core-svc notify gRPC)는 아직 계약이 없어 닫힌 503이다. 메모리 조립은 흉내 제공자로 흐름을 시험한다.
-      provider: o.storage === 'memory' ? new MemoryNotificationTemplateProvider() : new UnavailableNotificationTemplateProvider(),
+      // 운영은 core-svc notify 내부 gRPC(PEAKET_CORE_GRPC_URL)가 Solapi 제출·상태 확인을 맡는다.
+      // 주소가 없으면 기존처럼 닫힌 503이고, 메모리 조립은 흉내 제공자로 흐름을 시험한다.
+      provider: o.provider ?? (o.storage === 'memory' ? new MemoryNotificationTemplateProvider() : new UnavailableNotificationTemplateProvider()),
       idempotency: o.storage === 'memory' ? new MemoryNotificationTemplateIdempotency() : new DrizzleNotificationTemplateIdempotency(o.database),
       audit,
     };

@@ -8,6 +8,8 @@ import { FileMailTransport, NOTIFY_MAIL_DIR_ENV } from './file-mail-transport.js
 import { FileSmsTransport, NOTIFY_SMS_DIR_ENV } from './file-sms-transport.js';
 import { SesMailTransport } from './ses-mail-transport.js';
 import { SolapiSmsTransport } from './solapi-sms-transport.js';
+import { FakeSolapiTemplateTransport, SolapiTemplateHttpTransport, UnavailableSolapiTemplateTransport, type SolapiTemplateFetch } from './solapi-template-transport.js';
+import type { SolapiTemplateTransport as SolapiTemplateTransportPort } from '../domain/template-submission.js';
 
 export { redactProviderText } from './redact.js';
 
@@ -234,6 +236,68 @@ export function smsTransportFromEnv(
     // 시험은 지역 HTTP 서버만 가리킨다. 운영에서는 무시해 다른 주소로 보내지 않는다
     ...(!isProductionLikeEnv(env) && text(env, SOLAPI_BASE_URL_ENV) !== '' ? { endpoint: text(env, SOLAPI_BASE_URL_ENV) } : {}),
     ...(deps.clock ? { clock: deps.clock } : {}),
+  });
+}
+
+export interface SolapiTemplateConfig {
+  readonly apiKey: string;
+  readonly apiSecret: string;
+  /** Solapi v2 템플릿 API의 channelId(구 pfId) */
+  readonly channelId: string;
+}
+
+/**
+ * F-06-11 알림 템플릿 등록·검수·조회 설정. 자격 증명이나 채널 ID가 없으면 null이다.
+ * 운영 검증은 smsProviderConfigFromEnv가 이미 하고, 여기서는 알림톡 채널 ID(PEAKET_SOLAPI_CHANNEL_ID)를 함께 본다.
+ */
+export function solapiTemplateConfigFromEnv(env: Record<string, string | undefined>): SolapiTemplateConfig | null {
+  const apiKey = text(env, SOLAPI_KEY_ENV);
+  const apiSecret = text(env, SOLAPI_SECRET_ENV);
+  const channelId = text(env, SOLAPI_CHANNEL_ID_ENV) || text(env, ALIMTALK_PF_ENV);
+  if (apiKey === '' || apiSecret === '' || channelId === '') return null;
+  return { apiKey, apiSecret, channelId };
+}
+
+/** 템플릿 API는 POST·GET·PUT을 쓴다. 시험의 지역 서버도 이 함수로 닿는다 */
+const solapiTemplateFetch: SolapiTemplateFetch = async (url, init) => {
+  const base = new URL(url);
+  const query = Object.fromEntries(base.searchParams.entries());
+  const client = createExternalHttpClient({ provider: 'solapi', baseUrl: base.origin, timeoutCapMs: 10_000 });
+  const res = await client.request({
+    method: init.method,
+    path: base.pathname,
+    ...(Object.keys(query).length > 0 ? { query } : {}),
+    headers: init.headers,
+    ...(init.body === undefined ? {} : { body: init.body }),
+  });
+  return { status: res.status, headers: Object.fromEntries(res.headers.entries()), text: () => res.text() };
+};
+
+/**
+ * F-06-11 core-svc notify의 Solapi v2 템플릿 transport(ADR-0391 결정 5).
+ * 설정이 없으면 local·ci·demo는 가짜(아무것도 보내지 않음), 그 밖은 닫힌 대역(503)이다.
+ * 운영 주소는 https://api.solapi.com으로 고정하고 PEAKET_SOLAPI_BASE_URL은 local·ci·demo에서만 읽는다.
+ */
+export function solapiTemplateTransportFromEnv(
+  env: Record<string, string | undefined>,
+  deps: { clock?: () => number; fetch?: SolapiTemplateFetch; log?: (line: Record<string, unknown>) => void } = {},
+): SolapiTemplateTransportPort {
+  const c = solapiTemplateConfigFromEnv(env);
+  if (!c) {
+    if (isProductionLikeEnv(env)) {
+      console.warn(JSON.stringify({ level: 'warn', kind: 'notify-template-wiring', msg: 'Solapi 템플릿 자격 증명·채널 ID가 없어 제공자 제출이 503이다' }));
+      return new UnavailableSolapiTemplateTransport();
+    }
+    return new FakeSolapiTemplateTransport();
+  }
+  return new SolapiTemplateHttpTransport({
+    apiKey: c.apiKey,
+    apiSecret: c.apiSecret,
+    channelId: c.channelId,
+    fetch: deps.fetch ?? solapiTemplateFetch,
+    ...(!isProductionLikeEnv(env) && text(env, SOLAPI_BASE_URL_ENV) !== '' ? { baseUrl: text(env, SOLAPI_BASE_URL_ENV) } : {}),
+    ...(deps.clock ? { clock: deps.clock } : {}),
+    ...(deps.log ? { log: deps.log } : {}),
   });
 }
 
