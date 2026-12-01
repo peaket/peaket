@@ -7,7 +7,7 @@ import { ChangeEventScale } from './application/change-event-scale.js';
 import { GetDemandForecast } from './application/demand-forecast.js';
 import { DEMAND_FORECAST_SOURCE, type DemandForecastSource } from './domain/demand-ports.js';
 import { OpsEventController } from './inbound/ops-event.controller.js';
-import { OpsArtistController, OpsPlaceController } from './inbound/ops-catalog.controller.js';
+import { OpsArtistController, OpsPlaceController, OpsProductionAliasController } from './inbound/ops-catalog.controller.js';
 import { OpsCatalog } from './application/ops-catalog.js';
 import { OPS_CATALOG_STORE } from './domain/ops-catalog-ports.js';
 import { DrizzleOpsCatalog } from './adapters/db/drizzle-ops-catalog.js';
@@ -260,7 +260,7 @@ export class CatalogModule implements NestModule {
       | { storage: 'memory'; repository?: MemoryCatalogRepository; media?: Partial<MediaWiring>; saleConfigs?: SaleConfigStore; opsApprovals?: OpsApprovalClient; saleOpen?: SaleOpen; saleConfigMetrics?: SaleConfigMetrics; payoutRegistration?: PayoutRegistrationPort; pgDefaults?: PgDefaults; home?: HomeMemoryWiring },
   ): DynamicModule {
     const shared = [GetEventSummary, CreateProduction, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, ApproveSaleReview, RejectSaleReview, GetDemandForecast, ChangeEventScale, Promoters, ApplyContractApproval, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator];
-    const controllers = [EventSummaryController, PartnerProductionController, PartnerSaleReviewController, PartnerDirectoryController, WishController, PartnerMediaController, PartnerSeatmapController, PartnerSeatmapTemplatesController, PartnerSalePolicyController, PartnerSaleEligibilityController, PartnerEventController, SearchController, OpsSaleReviewController, OpsArtistController, OpsPlaceController, InternalSaleConfigController, InternalEntryClosedController, OpsEventController, OpsPromoterController, PartnerHomeController, InternalPromoterController, HomeController, InternalHomeCacheController, BannerUploadController];
+    const controllers = [EventSummaryController, PartnerProductionController, PartnerSaleReviewController, PartnerDirectoryController, WishController, PartnerMediaController, PartnerSeatmapController, PartnerSeatmapTemplatesController, PartnerSalePolicyController, PartnerSaleEligibilityController, PartnerEventController, SearchController, OpsSaleReviewController, OpsArtistController, OpsPlaceController, OpsProductionAliasController, InternalSaleConfigController, InternalEntryClosedController, OpsEventController, OpsPromoterController, PartnerHomeController, InternalPromoterController, HomeController, InternalHomeCacheController, BannerUploadController];
     if (o.storage === 'database') {
       return {
         module: CatalogModule,

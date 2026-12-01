@@ -1,13 +1,23 @@
-// 받는 층: F-07-12 파트너 홈·공연 목록·개요·판매자 정보 읽기(SCR-062·063, HOT-260).
-// openapi `listPartnerProductions`·`getPartnerTodoSummary`·`getPartnerProduction`·`getPartnerSellerProfile`을 구현한다.
-// partner_admin·partner_member만 읽고, 테넌트는 identity가 준 값만 쓴다(authz-matrix §3.3). 응답은 성공·오류 모두 no-store다.
-import { Controller, Get, Header, Res } from '@nestjs/common';
+// 받는 층: F-07-12 파트너 홈·공연 목록·개요·판매자 정보 읽기(SCR-062·063, HOT-260)와
+// F-07-3 판매자 정보 변경 요청(SCR-020, openapi createPartnerSellerProfileChangeRequest)을 구현한다.
+// partner_admin·partner_member만 읽고, 변경 요청은 partner_admin만 낸다. 테넌트는 identity가 준 값만 쓴다(authz-matrix §3.3).
+// 응답은 성공·오류 모두 no-store다.
+import { Controller, Get, Header, HttpCode, Post, Res } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
-import { GetPartnerProductionResponse, GetPartnerSellerProfileResponse, GetPartnerTodoSummaryResponse, ListPartnerProductionsQueryParams, ListPartnerProductionsResponse } from '@peaket/contracts/openapi/partner';
-import { ContractParams, ContractQuery, ContractRouteSchema, CurrentPrincipal, type Principal, Roles } from '@peaket/platform';
+import {
+  CreatePartnerSellerProfileChangeRequestBody,
+  CreatePartnerSellerProfileChangeRequestResponse,
+  GetPartnerProductionResponse,
+  GetPartnerSellerProfileResponse,
+  GetPartnerTodoSummaryResponse,
+  ListPartnerProductionsQueryParams,
+  ListPartnerProductionsResponse,
+} from '@peaket/contracts/openapi/partner';
+import { ContractBody, ContractParams, ContractQuery, ContractRouteSchema, CurrentPrincipal, Idempotent, IdempotencyRequest, type Principal, Roles } from '@peaket/platform';
 import { z } from 'zod';
 import { notFound } from '../application/problems.js';
 import { PartnerHomeRead, type PartnerProductionDetail, type PartnerProductionPage, type PartnerSellerProfile, type PartnerTodoSummary } from '../application/partner-home.js';
+import type { SellerChangeState } from '../domain/seller-profile.js';
 import { tenantOf } from './partner-production.controller.js';
 
 /** 계약의 공연 ID 경로 칸(문자열). 모양이 틀린 ID도 저장소가 없는 공연으로 답한다(같은 404). */
@@ -69,5 +79,31 @@ export class PartnerHomeController {
     const found = await this.read.seller(tenantOf(me));
     if (!found) throw notFound();
     return found;
+  }
+
+  /**
+   * 계약 createPartnerSellerProfileChangeRequest: 파트너 관리자만, 검토 중 요청이 있으면 409, 상호·대표자 변경은 재확인 대상이다.
+   * 같은 Idempotency-Key·같은 본문은 처음 접수 결과(202)를 그대로 돌려준다(guidelines §4).
+   */
+  @Post('seller-profile/change-requests')
+  @HttpCode(202)
+  @ContractRouteSchema({ responses: { 202: CreatePartnerSellerProfileChangeRequestResponse } })
+  @Roles(['partner_admin'])
+  @Idempotent({ operation: 'CREATE_PARTNER_SELLER_PROFILE_CHANGE' })
+  @Header('Cache-Control', 'no-store')
+  async requestSellerChange(
+    @ContractBody(CreatePartnerSellerProfileChangeRequestBody) body: z.output<typeof CreatePartnerSellerProfileChangeRequestBody>,
+    @CurrentPrincipal() me: Principal,
+    @IdempotencyRequest() once: IdempotencyRequest,
+  ): Promise<SellerChangeState> {
+    return this.read.requestSellerChange(
+      tenantOf(me),
+      me.accountId,
+      {
+        changes: body.changes.map((c) => ({ field: c.field, newValue: c.newValue })),
+        ...(body.evidenceRef !== undefined ? { evidenceRef: body.evidenceRef } : {}),
+      },
+      once,
+    );
   }
 }

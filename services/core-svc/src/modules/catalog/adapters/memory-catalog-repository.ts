@@ -2,7 +2,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { idempotencyKeyReused } from '@peaket/platform';
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
-import type { CatalogRepository, NameEntry, PlaceNameEntry, EventPublicFields, EventSummaryRow, LayoutFile, LayoutPreview, MemberList, NewProduction, ProductionForUpdate, ProductionPublicFields, ProductionUpdateRequest, ProductionUpdateResult, RegistrationTx, RequestOnce, SaleEligibilityEvent, WishQuery, WishRow } from '../domain/ports.js';
+import type { CatalogRepository, NameEntry, PlaceNameEntry, EventPublicFields, EventSummaryRow, LayoutFile, LayoutPreview, MemberList, NewProduction, ProductionForUpdate, ProductionPublicFields, ProductionUpdateRequest, ProductionUpdateResult, RegistrationTx, RequestOnce, SaleEligibilityEvent, SellerChangeWrite, SellerChangeWriteResult, WishQuery, WishRow } from '../domain/ports.js';
 import type { PartnerEventSource, PartnerProductionSource, PartnerProductionSummaryRow, PartnerSellerSource, PartnerTodoRow } from '../domain/partner-home.js';
 import { type CatalogEvent, type EventSaleState, isPublic, type Production } from '../domain/production.js';
 import { type ProductionPatch } from '../domain/production-edit.js';
@@ -14,6 +14,7 @@ import type { EventEditable, StoredList } from '../domain/sale-ports.js';
 import type { PromoterContractPeriod } from '../domain/promoter-contract.js';
 import type { LayoutDoc } from '../domain/seatmap-layout.js';
 import type { OpsArtistView, OpsPlaceView } from '../domain/ops-catalog.js';
+import type { OpsWriteResult } from '../domain/ops-catalog-ports.js';
 
 /** 공연 하나의 배치본(메모리, ADR-0260): 판 차례·행 판·대기 판·복제한 틀 */
 export interface MemoryLayout {
@@ -77,13 +78,23 @@ export class MemoryCatalogRepository implements CatalogRepository {
   readonly promoters = new Map<string, MemoryPromoter>();
   /** 파트너사 ID → 계약 기간(오래된 차례) */
   readonly promoterContracts = new Map<string, MemoryPromoterContract[]>();
+  /** 판매자 정보 변경 요청(검토 중 포함, 파트너별 최근 차례). F-07-3 */
+  readonly sellerChanges = new Map<string, { id: string; promoterId: string; changes: unknown; status: 'IN_REVIEW' | 'APPLIED' | 'REJECTED'; requestedAt: Date; decidedAt: Date | null }[]>();
+  /** 판매자 정보 변경 요청 멱등 기록. 플랫폼 지문과 처음 응답을 함께 둔다 */
+  #sellerOnce = new Map<string, { hash: Buffer; result: string }>();
+  #sellerQueue: Promise<unknown> = Promise.resolve();
   /** 회차 ID → 공연 상세의 나머지 칸(시험이 넣는다. 없으면 기본값) */
   readonly details = new Map<string, Partial<Pick<EventSummaryRow, 'place' | 'artists'>> & { event?: Partial<EventPublicFields>; production?: Partial<ProductionPublicFields>; seller?: Partial<EventSummaryRow['seller']> }>();
   /** 찾기 목록(시험이 넣는다) */
   artistNames: NameEntry[] = [];
   placeNames: PlaceNameEntry[] = [];
   readonly places = new Set<string>();
+  /** 공연장 지역(메모리). placeNames에는 지역 칸이 없어 따로 둔다 */
+  readonly placeRegions = new Map<string, string>();
   readonly artists = new Set<string>();
+  /** 관제 다른 이름·공연장 고치기의 판(If-Match). 없으면 1이다(F-07-3) */
+  readonly artistVersions = new Map<string, number>();
+  readonly placeVersions = new Map<string, number>();
   /** 공연 ID → 등록된 아티스트(보이는 순서). 승인 전 등록과 승인 때 연결을 함께 담는다(LCH-080 잔여) */
   readonly productionArtists = new Map<string, { artistId: string; sortOrder: number }[]>();
   /** 닫힌 공연장(시험이 넣는다). 목록에는 보이되 승인 연결에는 쓸 수 없다 */
@@ -139,24 +150,35 @@ export class MemoryCatalogRepository implements CatalogRepository {
     return this.placeNames.map((a) => ({ ...a }));
   }
 
-  /** 관제 아티스트 찾기(LCH-080 잔여). 이름·다른 이름을 그대로 준다 */
+  /** 관제 아티스트 찾기(LCH-080 잔여). 이름·다른 이름·판을 그대로 준다 */
   async allArtists(): Promise<OpsArtistView[]> {
-    return this.artistNames.map((a) => ({ artistId: a.id, name: a.name, aliases: [...a.aliases] }));
+    return this.artistNames.map((a) => ({ artistId: a.id, name: a.name, version: this.artistVersions.get(a.id) ?? 1, aliases: [...a.aliases] }));
   }
 
-  /** 관제 공연장 찾기. 메모리에는 지역 칸이 없어 빈 값으로 준다(시험은 이름·주소·상태를 본다) */
+  /** 관제 공연장 찾기. 메모리에는 지역 칸이 없어 따로 둔 값을 준다(시험은 이름·주소·상태를 본다) */
   async allPlaces(): Promise<OpsPlaceView[]> {
-    return this.placeNames.map((p) => ({ placeId: p.id, name: p.name, address: p.address, region: '', status: this.closedPlaces.has(p.id) ? 'CLOSED' : 'ACTIVE', aliases: [...p.aliases] }));
+    return this.placeNames.map((p) => ({
+      placeId: p.id,
+      name: p.name,
+      address: p.address,
+      region: this.placeRegions.get(p.id) ?? '',
+      status: this.closedPlaces.has(p.id) ? 'CLOSED' : 'ACTIVE',
+      version: this.placeVersions.get(p.id) ?? 1,
+      aliases: [...p.aliases],
+    }));
   }
 
   async createArtist(input: { id: string; name: string; actorId: string }): Promise<void> {
     this.artists.add(input.id);
     this.artistNames.push({ id: input.id, name: input.name, aliases: [] });
+    this.artistVersions.set(input.id, 1);
   }
 
   async createPlace(input: { id: string; name: string; address: string; region: string; actorId: string }): Promise<void> {
     this.places.add(input.id);
     this.placeNames.push({ id: input.id, name: input.name, address: input.address, aliases: [] });
+    this.placeRegions.set(input.id, input.region);
+    this.placeVersions.set(input.id, 1);
   }
 
   async existingArtistIds(ids: readonly string[]): Promise<string[]> {
@@ -165,6 +187,74 @@ export class MemoryCatalogRepository implements CatalogRepository {
 
   async placeUsable(placeId: string): Promise<boolean> {
     return this.places.has(placeId) && !this.closedPlaces.has(placeId);
+  }
+
+  async updateArtistAliases(input: { artistId: string; aliases: readonly string[]; actorId: string; reason: string; expectedVersion: number; now: Date }): Promise<OpsWriteResult> {
+    const row = this.artistNames.find((a) => a.id === input.artistId);
+    if (!row) return 'not-found';
+    const version = this.artistVersions.get(input.artistId) ?? 1;
+    if (version !== input.expectedVersion) return { status: 'precondition-failed', version };
+    row.aliases = [...input.aliases];
+    this.artistVersions.set(input.artistId, version + 1);
+    return { status: 'ok', version: version + 1 };
+  }
+
+  async updatePlaceAliases(input: { placeId: string; aliases: readonly string[]; actorId: string; reason: string; expectedVersion: number; now: Date }): Promise<OpsWriteResult> {
+    const row = this.placeNames.find((p) => p.id === input.placeId);
+    if (!row) return 'not-found';
+    const version = this.placeVersions.get(input.placeId) ?? 1;
+    if (version !== input.expectedVersion) return { status: 'precondition-failed', version };
+    row.aliases = [...input.aliases];
+    this.placeVersions.set(input.placeId, version + 1);
+    return { status: 'ok', version: version + 1 };
+  }
+
+  async updatePlace(input: {
+    placeId: string;
+    name?: string;
+    address?: string;
+    region?: string;
+    status?: 'ACTIVE' | 'CLOSED';
+    keepOldNameAsAlias: boolean;
+    aliases: readonly string[];
+    actorId: string;
+    reason: string;
+    expectedVersion: number;
+    now: Date;
+  }): Promise<OpsWriteResult> {
+    const row = this.placeNames.find((p) => p.id === input.placeId);
+    if (!row) return 'not-found';
+    const version = this.placeVersions.get(input.placeId) ?? 1;
+    if (version !== input.expectedVersion) return { status: 'precondition-failed', version };
+    const oldName = row.name;
+    const nameChanged = input.name !== undefined && input.name !== oldName;
+    const changed = input.name !== undefined || input.address !== undefined || input.region !== undefined || input.status !== undefined;
+    if (!changed) return { status: 'ok', version };
+    if (input.name !== undefined) row.name = input.name;
+    if (input.address !== undefined) row.address = input.address;
+    if (input.region !== undefined) this.placeRegions.set(input.placeId, input.region);
+    if (input.status !== undefined) {
+      if (input.status === 'CLOSED') this.closedPlaces.add(input.placeId);
+      else this.closedPlaces.delete(input.placeId);
+    }
+    if (nameChanged) {
+      const wanted = new Set(input.aliases);
+      if (input.keepOldNameAsAlias) wanted.add(oldName);
+      else wanted.delete(oldName);
+      row.aliases = [...wanted];
+    }
+    this.placeVersions.set(input.placeId, version + 1);
+    return { status: 'ok', version: version + 1 };
+  }
+
+  async updateProductionAliases(input: { productionId: string; aliases: readonly string[]; actorId: string; reason: string; expectedVersion: number; now: Date }): Promise<OpsWriteResult> {
+    const p = this.productions.get(input.productionId);
+    if (!p) return 'not-found';
+    const version = p.version ?? 1;
+    if (version !== input.expectedVersion) return { status: 'precondition-failed', version };
+    this.productionAliases.set(input.productionId, [...input.aliases]);
+    this.productions.set(input.productionId, { ...p, version: version + 1 });
+    return { status: 'ok', version: version + 1 };
   }
 
   async findEventSummary(eventId: string): Promise<EventSummaryRow | undefined> {
@@ -507,6 +597,7 @@ export class MemoryCatalogRepository implements CatalogRepository {
   async partnerSeller(tenantId: string): Promise<PartnerSellerSource | undefined> {
     const p = this.promoters.get(tenantId);
     if (!p) return undefined;
+    const pending = (this.sellerChanges.get(tenantId) ?? []).find((c) => c.status === 'IN_REVIEW');
     return {
       seller: {
         legalName: p.legalName,
@@ -519,7 +610,41 @@ export class MemoryCatalogRepository implements CatalogRepository {
         exemptionBasis: p.exemptionBasis,
       },
       verifiedAt: p.verifiedAt,
+      pendingChange: pending ? { id: pending.id, changes: pending.changes, status: pending.status, requestedAt: pending.requestedAt } : null,
     };
+  }
+
+  requestSellerChange(q: SellerChangeWrite): Promise<SellerChangeWriteResult> {
+    const run = this.#sellerQueue.then(() => this.#requestSellerChange(q));
+    this.#sellerQueue = run.catch(() => undefined);
+    return run;
+  }
+
+  async #requestSellerChange(q: SellerChangeWrite): Promise<SellerChangeWriteResult> {
+    const p = this.promoters.get(q.tenantId);
+    if (!p) return 'not-found';
+    if (q.once) {
+      const scope = `${q.once.accountRef}\n${q.once.operation}\n${q.once.key}`;
+      const hash = Buffer.from(q.once.requestHash);
+      const seen = this.#sellerOnce.get(scope);
+      if (seen) {
+        if (seen.hash.length !== hash.length || !timingSafeEqual(seen.hash, hash)) throw idempotencyKeyReused();
+        const replayed = JSON.parse(seen.result) as { id: string; changes: unknown; status: 'IN_REVIEW'; requestedAt: string };
+        return { status: 'ok', pending: { ...replayed, requestedAt: new Date(replayed.requestedAt) } };
+      }
+    }
+    const open = (this.sellerChanges.get(q.tenantId) ?? []).find((c) => c.status === 'IN_REVIEW');
+    if (open) return 'pending';
+    const pending = { id: q.requestId, promoterId: q.tenantId, changes: q.stored, status: 'IN_REVIEW' as const, requestedAt: q.now, decidedAt: null };
+    if (q.once) {
+      const scope = `${q.once.accountRef}\n${q.once.operation}\n${q.once.key}`;
+      const hash = Buffer.from(q.once.requestHash);
+      this.sellerChanges.set(q.tenantId, [...(this.sellerChanges.get(q.tenantId) ?? []), pending]);
+      this.#sellerOnce.set(scope, { hash, result: JSON.stringify({ id: pending.id, changes: pending.changes, status: pending.status, requestedAt: pending.requestedAt.toISOString() }) });
+      return { status: 'ok', pending: { id: pending.id, changes: pending.changes, status: pending.status, requestedAt: pending.requestedAt } };
+    }
+    this.sellerChanges.set(q.tenantId, [...(this.sellerChanges.get(q.tenantId) ?? []), pending]);
+    return { status: 'ok', pending: { id: pending.id, changes: pending.changes, status: pending.status, requestedAt: pending.requestedAt } };
   }
 
   #partnerEvent(e: CatalogEvent, pending: boolean): PartnerEventSource {

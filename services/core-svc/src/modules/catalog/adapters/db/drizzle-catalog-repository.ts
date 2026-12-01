@@ -6,7 +6,7 @@ import { CLOCK, type Clock, DATABASE, type Database, type DbTransaction, Idempot
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import { and, asc, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type { DescriptionDoc } from '../../domain/description.js';
-import type { CatalogRepository, EventSummaryRow, LayoutPreview, MemberList, NewProduction, ProductionForUpdate, ProductionUpdateRequest, ProductionUpdateResult, RegistrationTx, RequestOnce, NameEntry, PlaceNameEntry, SaleEligibilityEvent, WishQuery, WishRow } from '../../domain/ports.js';
+import type { CatalogRepository, EventSummaryRow, LayoutPreview, MemberList, NewProduction, ProductionForUpdate, ProductionUpdateRequest, ProductionUpdateResult, RegistrationTx, RequestOnce, NameEntry, PlaceNameEntry, SaleEligibilityEvent, SellerChangeWrite, SellerChangeWriteResult, WishQuery, WishRow } from '../../domain/ports.js';
 import type { PartnerEventSource, PartnerProductionSource, PartnerProductionSummaryRow, PartnerSellerSource, PartnerTodoRow } from '../../domain/partner-home.js';
 import { isEventSaleState, saleStatesByProduction } from '../../domain/event-sale-state.js';
 import { MAX_ARTISTS, MAX_PUBLIC_ROUNDS } from '../../domain/event-detail.js';
@@ -14,7 +14,7 @@ import { type EventSaleState, type EventStatus, type Genre, isPublic, SALE_END_B
 import type { EventDraft, PendingEvent } from '../../domain/registration.js';
 import { destroyTime, lockTime } from '../../domain/sale-eligibility.js';
 import { readLayoutFiles } from './layout-rows.js';
-import { artist, event, place, priceTier, production, productionArtist, productionImage, promoter, saleEligibilityList, saleEligibilityMember, searchAlias, wish } from './schema.js';
+import { artist, event, place, priceTier, production, productionArtist, productionImage, promoter, saleEligibilityList, saleEligibilityMember, searchAlias, sellerProfileChange, wish } from './schema.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** 찜 잠금의 종류 번호(계정마다 따로 잠근다) */
@@ -690,13 +690,82 @@ export class DrizzleCatalogRepository implements CatalogRepository {
       { tenantId, isolationLevel: 'repeatable read', accessMode: 'read only' },
     );
     if (!p) return undefined;
+    const [pending] = await this.partnerDb.transaction(
+      async (tx) =>
+        tx
+          .select({ id: sellerProfileChange.id, changes: sellerProfileChange.changes, status: sellerProfileChange.status, requestedAt: sellerProfileChange.requestedAt })
+          .from(sellerProfileChange)
+          .where(and(eq(sellerProfileChange.promoterId, tenantId), eq(sellerProfileChange.status, 'IN_REVIEW')))
+          .limit(1),
+      { tenantId, isolationLevel: 'repeatable read', accessMode: 'read only' },
+    );
     const [v] = await this.db.db.select({ verifiedAt: promoter.verifiedAt }).from(promoter).where(eq(promoter.id, tenantId)).limit(1);
     return {
       seller: p,
       verifiedAt: v?.verifiedAt ?? null,
+      pendingChange: pending ?? null,
     };
   }
+
+  /**
+   * 판매자 정보 변경 요청(F-07-3). 파트너 연결(app.tenant_id)의 트랜잭션 안에서 검토 중 요청과 멱등 기록을 함께 다룬다.
+   * 검토 중 요청이 있으면 새 행을 만들지 않고 'pending'을 돌려 409로 닫는다. 상호·대표자 변경의 재확인은 응답이 계산한다.
+   */
+  async requestSellerChange(q: SellerChangeWrite): Promise<SellerChangeWriteResult> {
+    if (!UUID.test(q.tenantId)) return 'not-found';
+    const write = async (tx: DbTransaction): Promise<{ status: 'ok'; pending: NonNullable<PartnerSellerSource['pendingChange']> }> => {
+      const [p] = await tx.select({ id: promoter.id }).from(promoter).where(eq(promoter.id, q.tenantId)).limit(1);
+      if (!p) throw new SellerChangeRejected('not-found');
+      const [open] = await tx
+        .select({ id: sellerProfileChange.id })
+        .from(sellerProfileChange)
+        .where(and(eq(sellerProfileChange.promoterId, q.tenantId), eq(sellerProfileChange.status, 'IN_REVIEW')))
+        .limit(1);
+      if (open) throw new SellerChangeRejected('pending');
+      await tx.insert(sellerProfileChange).values({ id: q.requestId, promoterId: q.tenantId, changes: q.stored, status: 'IN_REVIEW', requestedAt: q.now });
+      return { status: 'ok', pending: { id: q.requestId, changes: q.stored, status: 'IN_REVIEW', requestedAt: q.now } };
+    };
+    try {
+      if (!q.once) {
+        return await this.partnerDb.transaction(write, { tenantId: q.tenantId });
+      }
+      return await this.partnerDb.transaction(
+        (tx) =>
+          this.idempotency.run<SellerChangeWriteResult>(tx, q.once!, {
+            execute: async () => {
+              const out = await write(tx);
+              return { resultRef: JSON.stringify(out.pending), value: out };
+            },
+            replay: async (resultRef) => {
+              const pending = JSON.parse(resultRef) as NonNullable<PartnerSellerSource['pendingChange']>;
+              return { status: 'ok', pending: { ...pending, requestedAt: new Date(pending.requestedAt) } };
+            },
+          }),
+        { tenantId: q.tenantId },
+      );
+    } catch (e) {
+      if (e instanceof SellerChangeRejected) return e.result;
+      if (codeOf(e) === '23505') return 'pending';
+      throw e;
+    }
+  }
 }
+
+class SellerChangeRejected extends Error {
+  constructor(readonly result: 'not-found' | 'pending') {
+    super(result);
+    this.name = 'SellerChangeRejected';
+  }
+}
+
+const codeOf = (e: unknown): string | undefined => {
+  let cur: unknown = e;
+  for (let depth = 0; depth < 4 && typeof cur === 'object' && cur !== null; depth += 1) {
+    if ('code' in cur) return String((cur as { code: unknown }).code);
+    cur = (cur as { cause?: unknown }).cause;
+  }
+  return undefined;
+};
 
 /** 변경분 JSON에서 값이 있는 항목 이름을 꺼낸다(salePolicy·eventChanges·addedEvents). 모양이 다르면 빈 목록 */
 function pendingRevisionFieldsOf(v: unknown): string[] {

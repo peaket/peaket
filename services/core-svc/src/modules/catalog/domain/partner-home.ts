@@ -67,10 +67,11 @@ export interface PartnerProductionSource {
   pendingRevisionFields: string[];
 }
 
-/** 판매자 정보 읽기(SCR-063 고지 미리보기). 변경 요청 표가 없어 pendingChange는 null이다. */
+/** 판매자 정보 읽기(SCR-063 고지 미리보기). 검토 중 변경 요청이 있으면 pendingChange에 싣는다(F-07-3). */
 export interface PartnerSellerSource {
   seller: SellerRow;
   verifiedAt: Date | null;
+  pendingChange: { id: string; changes: unknown; status: string; requestedAt: Date } | null;
 }
 
 /** 목록 쿼리(계약 파라미터). platform이 쉼표 여러 값을 배열로 바꾸고 반복 파라미터는 400으로 막는다. */

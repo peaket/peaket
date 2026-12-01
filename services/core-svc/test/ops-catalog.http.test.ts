@@ -48,6 +48,13 @@ const createArtist = (headers: Record<string, string>, body: unknown) =>
   svc.http.inject({ method: 'POST', url: '/v1/ops/artists', headers: { ...headers, 'content-type': 'application/json' }, payload: JSON.stringify(body) });
 const createPlace = (headers: Record<string, string>, body: unknown) =>
   svc.http.inject({ method: 'POST', url: '/v1/ops/places', headers: { ...headers, 'content-type': 'application/json' }, payload: JSON.stringify(body) });
+const write = (method: 'PUT' | 'PATCH', url: string, headers: Record<string, string>, body: unknown, ifMatch?: string) =>
+  svc.http.inject({
+    method,
+    url,
+    headers: { ...headers, 'content-type': 'application/json', ...(ifMatch !== undefined ? { 'if-match': ifMatch } : {}) },
+    payload: JSON.stringify(body),
+  });
 
 describe('관제 아티스트·공연장 찾기·만들기(LCH-080 잔여)', () => {
   test('LCH-080 ㉠_ 이름과 다른 이름으로 찾고 viewer·CS가 읽으며 응답은 no-store이고 계좌·연락처가 없다 [ASVS v5.0.0-8.2.2]', async () => {
@@ -134,5 +141,92 @@ describe('관제 아티스트·공연장 찾기·만들기(LCH-080 잔여)', () 
 
     const fan = await svc.http.inject({ method: 'GET', url: '/v1/ops/artists?q=LUMEN', headers: { 'x-user-aud': 'fan', 'x-user-id': randomUUID(), 'x-session-id': randomUUID() } });
     expect([401, 403]).toContain(fan.statusCode);
+  });
+});
+
+describe('관제 다른 이름·공연장 고치기(F-07-3)', () => {
+  const PRODUCTION = randomUUID();
+  const opsHeaders = () => ops('operator');
+
+  beforeAll(() => {
+    repo.productions.set(PRODUCTION, {
+      id: PRODUCTION,
+      promoterId: randomUUID(),
+      placeId: null,
+      title: '다른 이름 고치기 공연',
+      genre: '콘서트',
+      saleReview: 'DRAFT',
+      saleApprovedAt: null,
+      createdAt: new Date('2026-10-01T00:00:00Z'),
+      requestedPlace: null,
+      requestedArtists: null,
+      version: 3,
+    } as never);
+    repo.productionAliases.set(PRODUCTION, ['옛 다른 이름']);
+  });
+
+  test('LCH-080 ㉧ 목록은 판(version)을 주고, 아티스트 다른 이름은 If-Match로 전체 교체한다', async () => {
+    const listed = await artists(ops('viewer'), 'LUMEN');
+    expect(listed.statusCode).toBe(200);
+    const item = (JSON.parse(listed.payload).items as { artistId: string; version: number; aliases: string[] }[]).find((a) => a.artistId === LUMEN)!;
+    expect(item.version).toBe(1);
+    expect(item.aliases).toEqual(['루멘', '엘유멘']);
+
+    const changed = await write('PUT', `/v1/ops/artists/${LUMEN}/aliases`, opsHeaders(), { aliases: ['새 다른 이름', 'LUMEN!'], reason: '검색 표기 바로잡기' }, '"1"');
+    expect(changed.statusCode).toBe(200);
+    expect(JSON.parse(changed.payload)).toEqual({ version: 2 });
+    expect(changed.headers.etag).toBe('"2"');
+    expect(repo.artistNames.find((a) => a.id === LUMEN)?.aliases).toEqual(['새 다른 이름', 'LUMEN!']);
+    const found = await artists(ops('viewer'), '새 다른 이름');
+    expect((JSON.parse(found.payload).items as { artistId: string }[]).map((a) => a.artistId)).toContain(LUMEN);
+
+    const stale = await write('PUT', `/v1/ops/artists/${LUMEN}/aliases`, opsHeaders(), { aliases: ['늦은 이름'], reason: '늦은 요청' }, '"1"');
+    expect(stale.statusCode).toBe(412);
+    expect(problem(stale).type).toBe(`${P}precondition-failed`);
+    const missing = await write('PUT', `/v1/ops/artists/${LUMEN}/aliases`, opsHeaders(), { aliases: ['판 없음'], reason: '판 없음' });
+    expect(missing.statusCode).toBe(428);
+    expect(problem(missing).type).toBe(`${P}precondition-required`);
+    const no = await write('PUT', `/v1/ops/artists/${LUMEN}/aliases`, ops('cs_agent'), { aliases: ['권한 없음'], reason: '권한' }, '"2"');
+    expect(no.statusCode).toBe(403);
+  });
+
+  test('LCH-080 ㉨ 공연장 고치기는 이름을 바꾸고 옛 이름을 다른 이름으로 남기며, 상태를 닫을 수 있다', async () => {
+    const listed = await places(ops('viewer'), '피켓 아레나');
+    const item = (JSON.parse(listed.payload).items as { placeId: string; version: number }[]).find((p) => p.placeId === HALL)!;
+    expect(item.version).toBe(1);
+
+    const changed = await write('PATCH', `/v1/ops/places/${HALL}`, opsHeaders(), { name: '피켓 돔', region: '서울', reason: '이름 변경' }, '"1"');
+    expect(changed.statusCode).toBe(200);
+    expect(JSON.parse(changed.payload)).toEqual({ version: 2 });
+    expect(repo.placeNames.find((p) => p.id === HALL)).toMatchObject({ name: '피켓 돔', aliases: ['피켓홀', '피켓 아레나'] });
+    expect(repo.placeRegions.get(HALL)).toBe('서울');
+
+    const closed = await write('PATCH', `/v1/ops/places/${HALL}`, opsHeaders(), { status: 'CLOSED', reason: '공연장 휴관' }, '"2"');
+    expect(closed.statusCode).toBe(200);
+    expect(JSON.parse(closed.payload)).toEqual({ version: 3 });
+    expect(repo.closedPlaces.has(HALL)).toBe(true);
+    const after = await places(ops('viewer'), '피켓 돔');
+    expect((JSON.parse(after.payload).items as { placeId: string; status: string }[]).find((p) => p.placeId === HALL)?.status).toBe('CLOSED');
+
+    const rename = await write('PATCH', `/v1/ops/places/${HALL}`, opsHeaders(), { name: '피켓 스타디움', keepOldNameAsAlias: false, reason: '옛 이름 남기지 않음' }, '"3"');
+    expect(rename.statusCode).toBe(200);
+    expect(repo.placeNames.find((p) => p.id === HALL)?.aliases).not.toContain('피켓 돔');
+    const stale = await write('PATCH', `/v1/ops/places/${HALL}`, opsHeaders(), { name: '늦은 이름', reason: '늦은 요청' }, '"3"');
+    expect(stale.statusCode).toBe(412);
+  });
+
+  test('LCH-080 ㉩ 공연 다른 이름은 production.version을 If-Match로 쓰고, 형식 오류·모르는 대상은 400·404다', async () => {
+    const changed = await write('PUT', `/v1/ops/productions/${PRODUCTION}/aliases`, opsHeaders(), { aliases: ['새 공연 다른 이름'], reason: '공연 다른 이름 고치기' }, '"3"');
+    expect(changed.statusCode).toBe(200);
+    expect(JSON.parse(changed.payload)).toEqual({ version: 4 });
+    expect(repo.productionAliases.get(PRODUCTION)).toEqual(['새 공연 다른 이름']);
+    const stale = await write('PUT', `/v1/ops/productions/${PRODUCTION}/aliases`, opsHeaders(), { aliases: ['늦은 이름'], reason: '늦은 요청' }, '"1"');
+    expect(stale.statusCode).toBe(412);
+    const missing = await write('PUT', `/v1/ops/productions/${PRODUCTION}/aliases`, opsHeaders(), { aliases: ['판 없음'], reason: '판 없음' });
+    expect(missing.statusCode).toBe(428);
+
+    expect((await write('PUT', `/v1/ops/artists/${LUMEN}/aliases`, opsHeaders(), { aliases: ['같은 이름', '같은 이름'], reason: '중복' }, '"1"')).statusCode).toBe(400);
+    expect((await write('PUT', `/v1/ops/artists/${randomUUID()}/aliases`, opsHeaders(), { aliases: ['없는 대상'], reason: '없음' }, '"1"')).statusCode).toBe(404);
+    expect((await write('PUT', `/v1/ops/artists/${LUMEN}/aliases`, opsHeaders(), { aliases: Array.from({ length: 21 }, (_, i) => `이름 ${i}`), reason: '너무 많음' }, '"1"')).statusCode).toBe(400);
   });
 });

@@ -7,6 +7,7 @@ import type { DescriptionDoc, KopisFields } from './description.js';
 import type { LayoutDoc, PriceTier } from './seatmap-layout.js';
 import type { PartnerProductionSource, PartnerProductionSummaryRow, PartnerSellerSource, PartnerTodoRow } from './partner-home.js';
 import type { ProductionPatch } from './production-edit.js';
+import type { StoredSellerChange } from './seller-profile.js';
 
 /** 회차 공개 요약에 쓰는 회차 칸 */
 export interface EventPublicFields {
@@ -210,6 +211,20 @@ export interface PlaceNameEntry extends NameEntry {
   address: string;
 }
 
+/** 판매자 정보 변경 요청 쓰기(F-07-3). `once`가 있으면 요청과 멱등 기록을 같은 트랜잭션에 쓴다. */
+export interface SellerChangeWrite {
+  tenantId: string;
+  requestId: string;
+  stored: StoredSellerChange;
+  now: Date;
+  once?: RequestOnce | undefined;
+}
+
+export type SellerChangeWriteResult =
+  | { status: 'ok'; pending: NonNullable<PartnerSellerSource['pendingChange']> }
+  | 'not-found'
+  | 'pending';
+
 export interface CatalogRepository {
   /** 아티스트 전체와 다른 이름(찾기 목록, ADR-0242) */
   listArtistNames(): Promise<NameEntry[]>;
@@ -245,8 +260,13 @@ export interface CatalogRepository {
   partnerProduction(productionId: string, tenantId: string): Promise<PartnerProductionSource | undefined>;
   /** F-07-12 할 일 카드: core가 답할 수 있는 반려 공연 수만 채우고 나머지는 null */
   partnerTodo(tenantId: string): Promise<PartnerTodoRow>;
-  /** F-07-12 판매자 정보: 소속 파트너의 promoter 행. 없으면 undefined */
+  /** F-07-12 판매자 정보: 소속 파트너의 promoter 행과 검토 중 변경 요청. 없으면 undefined */
   partnerSeller(tenantId: string): Promise<PartnerSellerSource | undefined>;
+  /**
+   * F-07-3 판매자 정보 변경 요청: 검토 중 요청이 없을 때만 한 건 넣는다.
+   * 같은 Idempotency-Key·같은 본문 재요청은 처음 접수 결과를 돌려준다.
+   */
+  requestSellerChange(q: SellerChangeWrite): Promise<SellerChangeWriteResult>;
   /**
    * 공연 등록 정보 고치기(openapi updatePartnerProduction). 공연 행을 잠그고 판을 견준 뒤 공개본(production 행)과
    * 아티스트·다른 이름을 바로 고친다(재승인 대상 아님, planning/03 §2.14 T7). 승인 이력이 있는 공연의 공연장 변경만 place-locked다.

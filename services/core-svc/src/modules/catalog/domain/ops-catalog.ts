@@ -10,11 +10,18 @@ export const OPS_QUERY_MAX = 50;
 export const OPS_LIST_DEFAULT = 20;
 export const OPS_LIST_MAX = 100;
 export const OPS_NAME_MAX = 100;
+export const OPS_ADDRESS_MAX = 200;
 export const OPS_REASON_MAX = 500;
+export const OPS_ALIAS_MAX = 100;
+export const OPS_ARTIST_ALIASES_MAX = 20;
+export const OPS_PLACE_ALIASES_MAX = 20;
+export const OPS_PRODUCTION_ALIASES_MAX = 5;
 
 export interface OpsArtistView {
   artistId: string;
   name: string;
+  /** 다른 이름 고치기의 If-Match 판(openapi listOpsArtists.version) */
+  version: number;
   aliases: string[];
 }
 
@@ -24,6 +31,8 @@ export interface OpsPlaceView {
   address: string;
   region: string;
   status: 'ACTIVE' | 'CLOSED';
+  /** 공연장 고치기·다른 이름 고치기의 If-Match 판(openapi listOpsPlaces.version) */
+  version: number;
   aliases: string[];
 }
 
@@ -45,6 +54,35 @@ export const invalidQuery = (detail: string) => new OpsCatalogProblem('invalid-q
 export const invalidBody = (detail: string) => new OpsCatalogProblem('invalid-body', 400, '입력한 값을 확인해 주세요', {}, detail);
 export const artistExists = (artistId: string) => new OpsCatalogProblem('artist-exists', 409, '같은 이름의 아티스트가 이미 있습니다', { artistId });
 export const placeExists = (placeId: string) => new OpsCatalogProblem('place-exists', 409, '같은 이름·주소의 공연장이 이미 있습니다', { placeId });
+
+/** 다른 이름 배치(전체 교체)의 값 검사. 앞뒤 공백을 지우고 1~100자·중복 없음·개수 상한을 본다. */
+export function checkedAliases(aliases: readonly string[], max: number): string[] {
+  if (aliases.length > max) throw invalidBody(`다른 이름은 ${max}개까지 둘 수 있습니다`);
+  const out = aliases.map((alias) => alias.trim());
+  if (out.some((alias) => alias.length < 1 || alias.length > OPS_ALIAS_MAX)) throw invalidBody(`다른 이름은 1~${OPS_ALIAS_MAX}자여야 합니다`);
+  if (new Set(out).size !== out.length) throw invalidBody('같은 다른 이름을 두 번 보낼 수 없습니다');
+  return out;
+}
+
+/** 공연장 고치기(PATCH)의 값 검사. 이름·주소·지역 길이와 상태 값만 본다. 계약이 모양·필수 칸을 먼저 막는다. */
+export function checkedPlacePatch(patch: { name?: string; address?: string; region?: string; status?: 'ACTIVE' | 'CLOSED' }): {
+  name?: string;
+  address?: string;
+  region?: string;
+  status?: 'ACTIVE' | 'CLOSED';
+} {
+  const text = (value: string, max: number): string => {
+    const v = value.trim();
+    if (v.length < 1 || v.length > max) throw invalidBody(`값은 1~${max}자여야 합니다`);
+    return v;
+  };
+  return {
+    ...(patch.name !== undefined ? { name: text(patch.name, OPS_NAME_MAX) } : {}),
+    ...(patch.address !== undefined ? { address: text(patch.address, OPS_ADDRESS_MAX) } : {}),
+    ...(patch.region !== undefined ? { region: text(patch.region, OPS_NAME_MAX) } : {}),
+    ...(patch.status !== undefined ? { status: patch.status } : {}),
+  };
+}
 
 const CHOSEONG = /^[ㄱ-ㅎ]+$/;
 

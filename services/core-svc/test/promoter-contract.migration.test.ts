@@ -1,7 +1,8 @@
 // BAT-615 리뷰 2 RV-14: 0033이 `idempotency_record_operation_check`를 drop/re-add하면서 BAT-425(0032)가 더한
 // `SHOP_CANCEL_REFUND_ACCOUNT`를 빠뜨리면 굿즈 지연 환급 계좌 다시 받기 경로의 멱등 기록 INSERT가 23514로 500이 된다.
-// 0033 목록이 스키마(`schema.ts`의 `idempotencyRecord`)와 같고 0032까지의 모든 작업을 담는지 정적으로 본다.
-import { readFileSync } from 'node:fs';
+// 0033은 그때의 목록을 지키고, 지금 스키마(`schema.ts`의 `idempotencyRecord`)와는 마지막으로 CHECK를 다시 만든
+// 마이그레이션(현재 0066)이 같은지 본다. 뒤 마이그레이션이 앞 목록을 빠뜨리지 않는지도 함께 본다.
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
@@ -27,6 +28,14 @@ const schemaEnd = schema.indexOf(']);', schemaStart);
 const schemaOps = operationsIn(schema.slice(schemaStart, schemaEnd));
 const ops32 = operationsIn(checkLine(sql32));
 const ops33 = operationsIn(checkLine(sql33));
+/** 지금까지 마이그레이션 가운데 멱등 작업 CHECK를 마지막으로 다시 만든 파일의 목록 */
+const latestCheckFile = readdirSync(join(ROOT, 'migrations'))
+  .filter((name) => /^\d{4}_[a-z0-9_]+\.sql$/.test(name))
+  .sort()
+  .reverse()
+  .find((name) => read(`migrations/${name}`).includes('ADD CONSTRAINT "idempotency_record_operation_check"'));
+if (!latestCheckFile) throw new Error('멱등 작업 CHECK를 만드는 마이그레이션이 없다');
+const latestOps = operationsIn(checkLine(read(`migrations/${latestCheckFile}`)));
 
 describe('BAT-615 promoter_contract 마이그레이션', () => {
   test('스키마의 멱등 작업 목록에 BAT-425 환급 계좌 작업이 있다', () => {
@@ -35,12 +44,13 @@ describe('BAT-615 promoter_contract 마이그레이션', () => {
     expect(schemaOps).toContain('SHOP_CANCEL_REFUND_ACCOUNT');
   });
 
-  test('0033의 멱등 작업 CHECK는 스키마 목록과 같다(RV-14)', () => {
-    expect(ops33).toEqual(schemaOps);
+  test('마지막으로 CHECK를 다시 만든 마이그레이션의 작업 목록이 스키마와 같다(RV-14)', () => {
+    expect(latestCheckFile).toBe('0066_seller_profile_and_alias_versions.sql');
+    expect(latestOps).toEqual(schemaOps);
   });
 
-  test('0033의 멱등 작업 CHECK는 0032까지의 모든 작업을 담는다(RV-14)', () => {
-    expect(ops32).toContain('SHOP_CANCEL_REFUND_ACCOUNT');
+  test('뒤 마이그레이션은 0033이 담은 작업을 빠뜨리지 않는다(RV-14)', () => {
     expect(ops33).toEqual(expect.arrayContaining(ops32));
+    expect(latestOps).toEqual(expect.arrayContaining(ops33));
   });
 });

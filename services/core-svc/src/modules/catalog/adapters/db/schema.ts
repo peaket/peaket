@@ -71,6 +71,27 @@ export const promoterContract = pgTable(
   ],
 );
 
+/**
+ * 판매자 정보 변경 요청 한 건(docs/data.md §2 판본 이력, openapi createPartnerSellerProfileChangeRequest, F-07-3).
+ * 지금 값은 promoter에 있고, 이 표는 운영자가 확인하기 전까지의 요청만 둔다. 검토 중(IN_REVIEW) 요청은 파트너마다 하나다.
+ */
+export const sellerProfileChange = pgTable(
+  'seller_profile_change',
+  {
+    id: uuid('id').primaryKey(),
+    promoterId: uuid('promoter_id').notNull().references(() => promoter.id),
+    /** `{ items: [{ field, newValue }], evidenceRef?: string }`. 파일은 받지 않고 참조값만 둔다. */
+    changes: jsonb('changes').notNull(),
+    status: text('status').notNull().default('IN_REVIEW'),
+    requestedAt: at('requested_at').notNull().defaultNow(),
+    decidedAt: at('decided_at'),
+  },
+  (t) => [
+    check('seller_profile_change_status_check', sql`${t.status} in ('IN_REVIEW', 'APPLIED', 'REJECTED')`),
+    index('seller_profile_change_promoter_idx').on(t.promoterId),
+  ],
+);
+
 export const place = pgTable(
   'place',
   {
@@ -79,9 +100,11 @@ export const place = pgTable(
     address: text('address').notNull(),
     region: text('region').notNull(),
     status: text('status').notNull().default('ACTIVE'),
+    /** 공연장 고치기·다른 이름 고치기의 If-Match 판. 바뀔 때마다 1 오른다(openapi updateOpsPlace·putOpsPlaceAliases, F-07-3). */
+    version: integer('version').notNull().default(1),
     createdBy: uuid('created_by').notNull(),
   },
-  (t) => [check('place_status_check', sql`${t.status} in ('ACTIVE', 'CLOSED')`)],
+  (t) => [check('place_status_check', sql`${t.status} in ('ACTIVE', 'CLOSED')`), check('place_version_check', sql`${t.version} >= 1`)],
 );
 
 export const production = pgTable(
@@ -154,12 +177,18 @@ export const production = pgTable(
   ],
 );
 
-export const artist = pgTable('artist', {
-  id: uuid('id').primaryKey(),
-  name: text('name').notNull(),
-  createdBy: uuid('created_by').notNull(),
-  createdAt: at('created_at').notNull().defaultNow(),
-});
+export const artist = pgTable(
+  'artist',
+  {
+    id: uuid('id').primaryKey(),
+    name: text('name').notNull(),
+    /** 다른 이름 고치기의 If-Match 판. 바뀔 때마다 1 오른다(openapi putOpsArtistAliases, F-07-3). */
+    version: integer('version').notNull().default(1),
+    createdBy: uuid('created_by').notNull(),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  (t) => [check('artist_version_check', sql`${t.version} >= 1`)],
+);
 
 export const productionArtist = pgTable(
   'production_artist',
@@ -552,6 +581,12 @@ export const idempotencyRecord = idempotencyRecordTable([
   'SHOP_CANCEL_REFUND_ACCOUNT',
   'CREATE_OPS_PROMOTER',
   'CREATE_OPS_PROMOTER_CONTRACT_CHANGE',
+  // 0056·0061이 추가한 팬 고객센터 작업(이의·문의). 0066이 CHECK를 다시 만들 때 함께 남긴다.
+  'CREATE_APPEAL',
+  'CREATE_INQUIRY',
+  'CREATE_INQUIRY_MESSAGE',
+  // F-07-3 판매자 정보 변경 요청(파트너 관리자). 0066이 CHECK와 core_partner 정책의 작업 목록을 함께 고친다.
+  'CREATE_PARTNER_SELLER_PROFILE_CHANGE',
 ]);
 
 /** 서비스 소비자의 보류 표(ADR-0142 결정 2). 소비자가 없는 서비스도 같은 표를 둔다(정비 잡이 지운다) */

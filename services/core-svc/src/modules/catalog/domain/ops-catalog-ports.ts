@@ -13,6 +13,27 @@ export interface OpsCatalogStore {
   existingArtistIds(ids: readonly string[]): Promise<string[]>;
   /** 지금 승인에 쓸 수 있는 공연장인지(있고 ACTIVE) */
   placeUsable(placeId: string): Promise<boolean>;
+  /** 다른 이름 배치(전체 교체). `aliases`는 이미 검사한 값이다. 판이 다르면 412, 없으면 404 */
+  updateArtistAliases(input: { artistId: string; aliases: readonly string[]; actorId: string; reason: string; expectedVersion: number; now: Date }): Promise<OpsWriteResult>;
+  updatePlaceAliases(input: { placeId: string; aliases: readonly string[]; actorId: string; reason: string; expectedVersion: number; now: Date }): Promise<OpsWriteResult>;
+  /** 공연장 이름·주소·지역·상태 고치기. 이름을 바꾸고 `keepOldNameAsAlias`면 옛 이름을 다른 이름으로 남긴다 */
+  updatePlace(input: {
+    placeId: string;
+    name?: string;
+    address?: string;
+    region?: string;
+    status?: 'ACTIVE' | 'CLOSED';
+    keepOldNameAsAlias: boolean;
+    aliases: readonly string[];
+    actorId: string;
+    reason: string;
+    expectedVersion: number;
+    now: Date;
+  }): Promise<OpsWriteResult>;
+  /** 공연의 다른 이름 배치(전체 교체). 공연 판(production.version)을 If-Match로 쓴다 */
+  updateProductionAliases(input: { productionId: string; aliases: readonly string[]; actorId: string; reason: string; expectedVersion: number; now: Date }): Promise<OpsWriteResult>;
 }
+
+export type OpsWriteResult = { status: 'ok'; version: number } | 'not-found' | { status: 'precondition-failed'; version: number };
 
 export const OPS_CATALOG_STORE = Symbol('OPS_CATALOG_STORE');

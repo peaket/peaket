@@ -2,16 +2,21 @@
 // 찾기는 이름·다른 이름·초성, 만들기는 정규화 이름이 같은 대상이 있으면 409와 기존 ID를 준다(같은 대상이 둘로 갈라지지 않게).
 // 만든 사람·사유는 감사 로그 한 줄로 남긴다(계좌·연락처 같은 개인정보는 없다).
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { PLATFORM_LOGGER, ProblemError, type PlatformLogger } from '@peaket/platform';
+import { CLOCK, type Clock, PLATFORM_LOGGER, ProblemError, type PlatformLogger } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import {
   artistExists,
+  checkedAliases,
+  checkedPlacePatch,
   decodeOpsCursor,
   invalidBody,
   invalidQuery,
+  OPS_ARTIST_ALIASES_MAX,
   OPS_LIST_DEFAULT,
   OPS_LIST_MAX,
   OPS_NAME_MAX,
+  OPS_PLACE_ALIASES_MAX,
+  OPS_PRODUCTION_ALIASES_MAX,
   OPS_QUERY_MAX,
   OPS_QUERY_MIN,
   OPS_REASON_MAX,
@@ -23,7 +28,10 @@ import {
   type OpsArtistView,
   type OpsPlaceView,
 } from '../domain/ops-catalog.js';
-import { OPS_CATALOG_STORE, type OpsCatalogStore } from '../domain/ops-catalog-ports.js';
+import { OPS_CATALOG_STORE, type OpsCatalogStore, type OpsWriteResult } from '../domain/ops-catalog-ports.js';
+import { PRODUCTION_SEARCH_SYNC, type ProductionSearchSync } from '../domain/search.js';
+import { versionOfEtag } from '../domain/seatmap-layout.js';
+import { notFound, preconditionFailed } from './problems.js';
 
 export interface OpsListInput {
   q: string;
@@ -56,7 +64,9 @@ const textOf = (value: string, max: number): string => {
 export class OpsCatalog {
   constructor(
     @Inject(OPS_CATALOG_STORE) private readonly store: OpsCatalogStore,
-    @Optional() @Inject(PLATFORM_LOGGER) private readonly logger?: Pick<PlatformLogger, 'info'>,
+    @Inject(CLOCK) private readonly clock: Clock,
+    @Optional() @Inject(PRODUCTION_SEARCH_SYNC) private readonly searchSync?: ProductionSearchSync,
+    @Optional() @Inject(PLATFORM_LOGGER) private readonly logger?: Pick<PlatformLogger, 'info' | 'warn'>,
   ) {}
 
   async listArtists(q: OpsListInput): Promise<OpsPage<OpsArtistView>> {
@@ -115,6 +125,103 @@ export class OpsCatalog {
       }
       throw err;
     }
+  }
+
+  /** 다른 이름 배치(putOpsArtistAliases). If-Match가 없으면 428, 모양이 틀리거나 판이 다르면 412다. */
+  async updateArtistAliases(artistId: string, input: { aliases: readonly string[]; reason: string; ifMatch: string | undefined; actorId: string }): Promise<{ version: number }> {
+    return this.mapped(async () => {
+      const expected = this.expectedVersion(input.ifMatch);
+      const aliases = checkedAliases(input.aliases, OPS_ARTIST_ALIASES_MAX);
+      const reason = textOf(input.reason, OPS_REASON_MAX);
+      const out = await this.store.updateArtistAliases({ artistId, aliases, actorId: input.actorId, reason, expectedVersion: expected, now: new Date(this.clock.now()) });
+      return this.written(out, { event: 'ops_artist_aliases_updated', artistId, actorId: input.actorId, reason });
+    });
+  }
+
+  /** 공연장 다른 이름 배치(putOpsPlaceAliases). */
+  async updatePlaceAliases(placeId: string, input: { aliases: readonly string[]; reason: string; ifMatch: string | undefined; actorId: string }): Promise<{ version: number }> {
+    return this.mapped(async () => {
+      const expected = this.expectedVersion(input.ifMatch);
+      const aliases = checkedAliases(input.aliases, OPS_PLACE_ALIASES_MAX);
+      const reason = textOf(input.reason, OPS_REASON_MAX);
+      const out = await this.store.updatePlaceAliases({ placeId, aliases, actorId: input.actorId, reason, expectedVersion: expected, now: new Date(this.clock.now()) });
+      return this.written(out, { event: 'ops_place_aliases_updated', placeId, actorId: input.actorId, reason });
+    });
+  }
+
+  /**
+   * 공연장 고치기(updateOpsPlace). 이름을 바꾸면 `keepOldNameAsAlias`(기본 true)에 따라 옛 이름을 다른 이름으로 남긴다.
+   * 다른 이름은 지금 목록을 기준으로 전체 교체한다.
+   */
+  async updatePlace(
+    placeId: string,
+    input: {
+      name?: string;
+      address?: string;
+      region?: string;
+      status?: 'ACTIVE' | 'CLOSED';
+      keepOldNameAsAlias?: boolean;
+      reason: string;
+      ifMatch: string | undefined;
+      actorId: string;
+    },
+  ): Promise<{ version: number }> {
+    return this.mapped(async () => {
+      const expected = this.expectedVersion(input.ifMatch);
+      const reason = textOf(input.reason, OPS_REASON_MAX);
+      const patch = checkedPlacePatch({
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.address !== undefined ? { address: input.address } : {}),
+        ...(input.region !== undefined ? { region: input.region } : {}),
+        ...(input.status !== undefined ? { status: input.status } : {}),
+      });
+      const current = (await this.store.allPlaces()).find((p) => p.placeId === placeId);
+      if (!current) throw notFound();
+      const keep = input.keepOldNameAsAlias ?? true;
+      let aliases = current.aliases;
+      if (patch.name !== undefined && patch.name !== current.name) {
+        const wanted = new Set(aliases);
+        if (keep) wanted.add(current.name);
+        else wanted.delete(current.name);
+        aliases = checkedAliases([...wanted], OPS_PLACE_ALIASES_MAX);
+      }
+      const out = await this.store.updatePlace({ placeId, ...patch, keepOldNameAsAlias: keep, aliases, actorId: input.actorId, reason, expectedVersion: expected, now: new Date(this.clock.now()) });
+      return this.written(out, { event: 'ops_place_updated', placeId, actorId: input.actorId, reason });
+    });
+  }
+
+  /** 공연 다른 이름 배치(putOpsProductionAliases). 고친 뒤 검색 읽기 모델을 다시 쓴다(실패는 경고만). */
+  async updateProductionAliases(productionId: string, input: { aliases: readonly string[]; reason: string; ifMatch: string | undefined; actorId: string }): Promise<{ version: number }> {
+    return this.mapped(async () => {
+      const expected = this.expectedVersion(input.ifMatch);
+      const aliases = checkedAliases(input.aliases, OPS_PRODUCTION_ALIASES_MAX);
+      const reason = textOf(input.reason, OPS_REASON_MAX);
+      const now = new Date(this.clock.now());
+      const out = await this.store.updateProductionAliases({ productionId, aliases, actorId: input.actorId, reason, expectedVersion: expected, now });
+      if (typeof out === 'object' && out.status === 'ok') {
+        try {
+          await this.searchSync?.syncProduction(productionId, now);
+        } catch (e) {
+          this.logger?.warn({ event: 'search_sync_failed', productionId, err: e instanceof Error ? e.name : 'unknown' }, '공연 다른 이름 변경의 검색 읽기 모델 쓰기에 실패했다(1분 정리가 다시 맞춘다)');
+        }
+      }
+      return this.written(out, { event: 'ops_production_aliases_updated', productionId, actorId: input.actorId, reason });
+    });
+  }
+
+  /** If-Match(강한 ETag `"N"`)를 판 번호로 푼다. 없으면 428, 모양이 틀리면 412다(다른 고치기와 같다). */
+  private expectedVersion(ifMatch: string | undefined): number {
+    if (ifMatch === undefined) throw new ProblemError({ type: 'precondition-required', status: 428, title: '고칠 판(If-Match)을 보내 주세요' });
+    const version = versionOfEtag(ifMatch);
+    if (version === undefined) throw preconditionFailed();
+    return version;
+  }
+
+  private written(out: OpsWriteResult, log: Record<string, unknown>): { version: number } {
+    if (out === 'not-found') throw notFound();
+    if (out.status === 'precondition-failed') throw preconditionFailed();
+    this.logger?.info(log, '운영자가 다른 이름·공연장을 고쳤다');
+    return { version: out.version };
   }
 
   /** 승인 연결 검사: 아티스트 ID 존재·공연장 사용 가능. 없으면 undefined */

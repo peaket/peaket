@@ -414,6 +414,13 @@
       "when": 1796000000011,
       "tag": "0065_notification_resend_provider",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1796000000012,
+      "tag": "0066_seller_profile_and_alias_versions",
+      "breakpoints": true
     }
   ]
 }

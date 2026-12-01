@@ -222,10 +222,9 @@ describe('F-07-12 실제 PostgreSQL', () => {
     );
     expect(column).toEqual([{ data_type: 'integer', is_nullable: 'NO', column_default: '1' }]);
 
-    const applied = rows<{ n: number; last_at: string | number }>(await admin.db.execute(sql`select count(*)::int as n, max(created_at) as last_at from drizzle.__drizzle_migrations`));
-    // 저널은 idx 0~55 가운데 45개다(다른 가지가 쓰는 idx 구멍은 그대로). 마지막 적용이 0055의 when이다.
-    expect(applied[0]?.n).toBe(45);
-    expect(Number(applied[0]?.last_at)).toBe(1795319600000);
+    // F-09-2 뒤 마이그레이션 장부는 peaket_migration이다. 이 시험은 0054가 적용됐는지만 본다(뒤 번호는 다른 묶음이 더한다).
+    const applied = rows<{ name: string }>(await admin.db.execute(sql`select name from peaket_migration order by name`));
+    expect(applied.map((x) => x.name)).toContain('0054_partner_home.sql');
 
     const [made] = await admin.db.select({ version: production.version }).from(production).where(eq(production.id, PROD_DEFAULT));
     expect(made?.version).toBe(1);

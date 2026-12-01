@@ -15,8 +15,8 @@ import { loginFor } from './roles.js';
 // ---- 정본 값(ADR-0337 결정 1·3·4) ----
 
 /** 결정 1: 역할마다 쓰는 작업 */
-const PARTNER_OPS = ['CREATE_PRODUCTION', 'CREATE_PRODUCTION_EVENT'] as const;
-const APP_OPS = ['CREATE_MERCH_ORDER', 'START_MERCH_PAYMENT', 'ACCEPT_MERCH_PAYMENT', 'CREATE_TICKET_ADDON', 'CANCEL_MERCH_ORDER', 'RETURN_MERCH_ORDER', 'SHOP_CANCEL_REFUND_ACCOUNT'] as const;
+const PARTNER_OPS = ['CREATE_PRODUCTION', 'CREATE_PRODUCTION_EVENT', 'CREATE_PARTNER_SELLER_PROFILE_CHANGE'] as const;
+const APP_OPS = ['CREATE_MERCH_ORDER', 'START_MERCH_PAYMENT', 'ACCEPT_MERCH_PAYMENT', 'CREATE_TICKET_ADDON', 'CANCEL_MERCH_ORDER', 'RETURN_MERCH_ORDER', 'SHOP_CANCEL_REFUND_ACCOUNT', 'CREATE_APPEAL', 'CREATE_INQUIRY', 'CREATE_INQUIRY_MESSAGE'] as const;
 const OPS_OPS = ['CREATE_OPS_PROMOTER', 'CREATE_OPS_PROMOTER_CONTRACT_CHANGE'] as const;
 type Role = 'core_partner' | 'core_app' | 'core_ops';
 const OPS_OF: Record<Role, readonly string[]> = { core_partner: PARTNER_OPS, core_app: APP_OPS, core_ops: OPS_OPS };
@@ -92,6 +92,9 @@ const SEEDS: readonly Seed[] = [
   seed('core_app', D, 'CANCEL_MERCH_ORDER', `cancel:${randomUUID()}`),
   seed('core_app', D, 'RETURN_MERCH_ORDER', `return:${randomUUID()}`),
   seed('core_app', D, 'SHOP_CANCEL_REFUND_ACCOUNT', `cancel:${randomUUID()}`),
+  seed('core_app', C, 'CREATE_APPEAL', randomUUID()),
+  seed('core_app', C, 'CREATE_INQUIRY', randomUUID()),
+  seed('core_app', D, 'CREATE_INQUIRY_MESSAGE', randomUUID()),
   seed('core_ops', OPS, 'CREATE_OPS_PROMOTER', randomUUID()),
   seed('core_ops', CONTRACT_SCOPE, 'CREATE_OPS_PROMOTER_CONTRACT_CHANGE', JSON.stringify({ promoterId: randomUUID(), status: 'PENDING' })),
 ];
@@ -200,9 +203,9 @@ describe('AZ-T17 멱등 기록 표의 역할 나누기(행 보안)', () => {
     expect(await all()).toEqual(expected(SEEDS));
   });
 
-  test('AZ-T17 ③ 팬 경로 사용자는 조건 없이 읽고 고쳐도 팬 작업 일곱의 기록에만 닿고 지우지 못한다 [ASVS v5.0.0-8.2.2] [ASVS v5.0.0-8.4.1]', async () => {
+  test('AZ-T17 ③ 팬 경로 사용자는 조건 없이 읽고 고쳐도 팬 작업 목록의 기록에만 닿고 지우지 못한다 [ASVS v5.0.0-8.2.2] [ASVS v5.0.0-8.4.1]', async () => {
     const fans = byRole('core_app');
-    // 시드가 팬 작업 일곱을 모두 담는다(작업 목록에서 하나가 빠지면 그 기록이 안 보인다)
+    // 시드가 팬 작업 목록을 모두 담는다(작업 목록에서 하나가 빠지면 그 기록이 안 보인다)
     expect([...new Set(fans.map((s) => s.operation))].sort()).toEqual([...APP_OPS].sort());
     expect(viewOf((await app.db.execute(SELECT_ALL)).rows)).toEqual(expected(fans));
     expect((await app.db.execute(sql`update idempotency_record set result_ref = '바뀜'`)).rowCount).toBe(fans.length);

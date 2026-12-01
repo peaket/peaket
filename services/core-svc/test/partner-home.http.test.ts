@@ -413,6 +413,13 @@ const kstHeaders = () => identity.partner(KST, 'partner_admin');
 const tieHeaders = () => identity.partner(TIE, 'partner_admin');
 const emptyHeaders = () => identity.partner(EMPTY, 'partner_admin');
 const get = (url: string, headers: Record<string, string> = headersOf()) => svc.http.inject({ method: 'GET', url, headers });
+const changeSeller = (headers: Record<string, string>, body: unknown, key: string | null = randomUUID()) =>
+  svc.http.inject({
+    method: 'POST',
+    url: '/v1/partner/seller-profile/change-requests',
+    headers: { ...headers, 'content-type': 'application/json', ...(key !== null ? { 'idempotency-key': key } : {}) },
+    payload: JSON.stringify(body),
+  });
 const body = (r: { payload: string }) => JSON.parse(r.payload) as Record<string, unknown>;
 const problem = (r: { payload: string }) => JSON.parse(r.payload) as { type: string; status: number; title: string };
 const ids = (r: { payload: string }) => (JSON.parse(r.payload) as { items: { productionId: string }[] }).items.map((i) => i.productionId);
@@ -846,5 +853,83 @@ describe('F-07-12 SCR-063 공연 개요 읽기', () => {
     const anon = await svc.http.inject({ method: 'GET', url: '/v1/partner/seller-profile' });
     expect(anon.statusCode).toBe(401);
     expect(anon.headers['cache-control']).toBe('no-store');
+  });
+
+  test('LCH-080 ㉦ 판매자 정보 변경 요청은 관리자만 202로 접수하고, 검토 중 요청을 GET pendingChange로 보여 준다 [ASVS v5.0.0-8.2.3]', async () => {
+    const member = await changeSeller(headersOf('partner_member'), { changes: [{ field: 'address', newValue: '서울 새 주소 2' }] });
+    expect(member.statusCode).toBe(403);
+
+    const key = randomUUID();
+    const accepted = await changeSeller(headersOf(), { changes: [{ field: 'address', newValue: '서울 새 주소 2' }], evidenceRef: '사업자등록증 2026-1' }, key);
+    expect(accepted.statusCode).toBe(202);
+    expect(accepted.headers['cache-control']).toBe('no-store');
+    const state = body(accepted) as { requestId: string; status: string; fields: string[]; requestedAt: string; identityReviewRequired: boolean };
+    expect(state.requestId).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(state).toMatchObject({ status: 'IN_REVIEW', fields: ['address'], identityReviewRequired: false });
+    expect(Number.isNaN(Date.parse(state.requestedAt))).toBe(false);
+    expect(repo.sellerChanges.get(TENANT)?.filter((c) => c.status === 'IN_REVIEW')).toHaveLength(1);
+
+    const profile = await get('/v1/partner/seller-profile');
+    const pending = (body(profile) as { pendingChange: Record<string, unknown> | null }).pendingChange;
+    expect(pending).toMatchObject({ requestId: state.requestId, status: 'IN_REVIEW', fields: ['address'], identityReviewRequired: false });
+    expect((body(profile) as { seller: { address: string } }).seller.address).toBe('서울 어딘가 1');
+
+    const second = await changeSeller(headersOf(), { changes: [{ field: 'phone', newValue: '02-1111-2222' }] });
+    expect(second.statusCode).toBe(409);
+    expect(body(second).type).toBe('https://peaket.example/problems/seller-change-pending');
+    expect(repo.sellerChanges.get(TENANT)?.filter((c) => c.status === 'IN_REVIEW')).toHaveLength(1);
+
+    // 다른 테넌트의 검토 중 요청은 보이지 않는다
+    expect((body(await get('/v1/partner/seller-profile', otherHeaders())) as { pendingChange: unknown }).pendingChange).toBeNull();
+  });
+
+  test('LCH-080 ㉦ 상호·대표자를 바꾸면 identityReviewRequired가 true이고, 같은 키·같은 본문은 처음 접수를 재생한다', async () => {
+    const key = randomUUID();
+    const body = { changes: [{ field: 'representative', newValue: '새 대표자' }] };
+    const other = otherHeaders();
+    const first = await changeSeller(other, body, key);
+    expect(first.statusCode).toBe(202);
+    const a = JSON.parse(first.payload) as { requestId: string; identityReviewRequired: boolean };
+    expect(a.identityReviewRequired).toBe(true);
+
+    const replay = await changeSeller(other, body, key);
+    expect(replay.statusCode).toBe(202);
+    expect((JSON.parse(replay.payload) as { requestId: string }).requestId).toBe(a.requestId);
+    expect(repo.sellerChanges.get(OTHER)?.filter((c) => c.status === 'IN_REVIEW')).toHaveLength(1);
+
+    const reused = await changeSeller(other, { changes: [{ field: 'address', newValue: '다른 주소' }] }, key);
+    expect(reused.statusCode).toBe(422);
+    expect(problem(reused).type).toBe('https://peaket.example/problems/idempotency-key-reused');
+
+    const missing = await changeSeller(headersOf(), body, null);
+    expect(missing.statusCode).toBe(400);
+    expect(problem(missing).type).toBe('https://peaket.example/problems/idempotency-key-invalid');
+  });
+
+  test('LCH-080 ㉦ 변경 요청은 바꿀 항목·형식·지금 값과 같은 값을 422로 막고 본문 모양은 400이다', async () => {
+    for (const payload of [
+      { changes: [{ field: 'email', newValue: 'not-an-email' }] },
+      { changes: [{ field: 'businessRegNo', newValue: '1234' }] },
+      { changes: [{ field: 'address', newValue: '서울 어딘가 1' }] },
+      { changes: [{ field: 'phone', newValue: '전화번호' }] },
+      { changes: [{ field: 'address', newValue: '   ' }] },
+      { changes: [{ field: 'address', newValue: '같은 항목' }, { field: 'address', newValue: '두 번' }] },
+    ]) {
+      const r = await changeSeller(headersOf(), payload);
+      expect(r.statusCode, JSON.stringify(payload)).toBe(422);
+      expect(problem(r).status).toBe(422);
+    }
+    for (const payload of [{ changes: [] }, { changes: [{ field: 'unknownField', newValue: 'x' }] }, { changes: [{ field: 'address', newValue: 'x' }], extra: true }]) {
+      expect((await changeSeller(headersOf(), payload)).statusCode, JSON.stringify(payload)).toBe(400);
+    }
+    const anon = await svc.http.inject({ method: 'POST', url: '/v1/partner/seller-profile/change-requests', headers: { 'content-type': 'application/json', 'idempotency-key': randomUUID() }, payload: JSON.stringify({ changes: [{ field: 'address', newValue: 'x' }] }) });
+    expect(anon.statusCode).toBe(401);
+  });
+
+  test('LCH-080 ㉦ 소속 파트너 행이 없는 테넌트의 변경 요청은 404이고 행을 만들지 않는다', async () => {
+    const before = repo.sellerChanges.size;
+    const r = await changeSeller(emptyHeaders(), { changes: [{ field: 'address', newValue: '서울 새 주소 9' }] });
+    expect(r.statusCode).toBe(404);
+    expect(repo.sellerChanges.size).toBe(before);
   });
 });

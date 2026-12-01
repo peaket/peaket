@@ -2,7 +2,7 @@
 // 정본: openapi partner 네 GET, docs/design/d5 §6.2·§6.3, docs/api/guidelines.md §3.
 // 저장소가 준 행을 계약 칸으로 줄이고, 목록의 정렬·필터·커서와 진행 단계를 여기서 닫는다.
 import { Inject, Injectable } from '@nestjs/common';
-import { CLOCK, type Clock, RequestValidationError } from '@peaket/platform';
+import { CLOCK, type Clock, type IdempotencyRequest, ProblemError, RequestValidationError, uuidv7 } from '@peaket/platform';
 import { IMAGE_ORIGIN } from '../domain/media-ports.js';
 import {
   afterPartnerCursor,
@@ -19,6 +19,8 @@ import {
 import { CATALOG_REPOSITORY, type CatalogRepository } from '../domain/ports.js';
 import { derivativeUrls, imageBaseUrl } from '../domain/production-image.js';
 import type { EventSaleState, Genre, SaleReview } from '../domain/production.js';
+import { sellerChangeState, type SellerChangeState, SellerProfileProblem, validateSellerChange, type SellerChangeRequestInput } from '../domain/seller-profile.js';
+import { notFound } from './problems.js';
 
 export interface PartnerProductionPage {
   items: PartnerProductionSummary[];
@@ -102,7 +104,7 @@ export interface PartnerSellerProfile {
     exemptionBasis?: string;
   };
   verifiedAt: string | null;
-  pendingChange: null;
+  pendingChange: SellerChangeState | null;
 }
 
 @Injectable()
@@ -220,8 +222,30 @@ export class PartnerHomeRead {
         ...(exemptionBasis ? { exemptionBasis } : {}),
       },
       verifiedAt: s.verifiedAt?.toISOString() ?? null,
-      pendingChange: null,
+      pendingChange: s.pendingChange ? sellerChangeState(s.pendingChange.id, s.pendingChange.changes, s.pendingChange.status, s.pendingChange.requestedAt) : null,
     };
+  }
+
+  /**
+   * 판매자 정보 변경 요청. 소속 파트너 행이 없으면 404, 검토 중 요청이 있으면 409다.
+   * 형식·같은 값 검사는 지금 행을 읽어 여기서 하고, 저장은 저장소가 검토 중 요청과 한 트랜잭션에 쓴다.
+   */
+  async requestSellerChange(tenantId: string, accountId: string, input: SellerChangeRequestInput, once?: IdempotencyRequest | undefined): Promise<SellerChangeState> {
+    const current = await this.repo.partnerSeller(tenantId);
+    if (!current) throw notFound();
+    let checked: ReturnType<typeof validateSellerChange>;
+    try {
+      checked = validateSellerChange(input, current.seller);
+    } catch (e) {
+      if (e instanceof SellerProfileProblem) throw new ProblemError({ type: e.type, status: e.status, title: e.title, ...(e.detail !== undefined ? { detail: e.detail } : {}) });
+      throw e;
+    }
+    const requestId = uuidv7(this.clock);
+    const now = new Date(this.clock.now());
+    const out = await this.repo.requestSellerChange({ tenantId, requestId, stored: checked.stored, now, ...(once ? { once } : {}) });
+    if (out === 'not-found') throw notFound();
+    if (out === 'pending') throw new ProblemError({ type: 'seller-change-pending', status: 409, title: '이미 검토 중인 변경 요청이 있습니다' });
+    return sellerChangeState(out.pending.id, out.pending.changes, out.pending.status, out.pending.requestedAt);
   }
 
   #summary(r: PartnerProductionSummaryRow): PartnerProductionSummary {
