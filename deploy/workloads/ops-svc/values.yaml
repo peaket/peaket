@@ -30,8 +30,8 @@ service:
     # 관제 역할(operator·commander·viewer)은 요청마다 identity AdminAuthzService.GetAdminAuthz로 본다(ADR-0172).
     # 업무 gRPC는 웨이포인트를 붙인 전용 Service <워크로드>-grpc로 부른다(ADR-0285 결정 5, deploy/platform/mesh/policies.yaml)
     PEAKET_IDENTITY_GRPC_URL: identity-svc-grpc:50051
-  # 예매 제한 화면용 사본(sup:rst)을 팬 화면에 보이게 core-svc support로 보낸다(2026-12-01, F-04-15)
-  PEAKET_CORE_GRPC_URL: core-svc-grpc:50051
+    # 예매 제한 화면용 사본(sup:rst)을 팬 화면에 보이게 core-svc support로 보낸다(2026-12-01, F-04-15)
+    PEAKET_CORE_GRPC_URL: core-svc-grpc:50051
     # 관리 계정 쓰기·위험 명령 재인증의 JWKS(identity-svc 앱 포트의 관리 공개키 묶음, 클러스터 안에서만)
     PEAKET_IDENTITY_JWKS_URL: http://identity-svc.core.svc.cluster.local:8080/internal/jwks/admin.json
     # purchase-svc 내부 HTTP 주소(BAT-425). EVENT_CANCEL 전달에 쓴다

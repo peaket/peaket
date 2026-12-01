@@ -29,8 +29,8 @@ service:
   # 최상위 env에 두면 기본 값(identity-svc-grpc:50051)이 이겨 메시 없는 로컬에서 DNS가 풀리지 않는다
   env:
     PEAKET_IDENTITY_GRPC_URL: identity-svc.core.svc.cluster.local:50051
-  # 예매 제한 화면용 사본(sup:rst)을 core-svc support로 보낸다(F-04-15)
-  PEAKET_CORE_GRPC_URL: core-svc.core.svc.cluster.local:50051
+    # 예매 제한 화면용 사본(sup:rst)을 core-svc support로 보낸다(F-04-15)
+    PEAKET_CORE_GRPC_URL: core-svc.core.svc.cluster.local:50051
     PEAKET_PURCHASE_HTTP_URL: http://bundle.purchase.svc.cluster.local:8081
     PEAKET_CORE_HTTP_URL: http://core-svc.core.svc.cluster.local:8080
     # 추가 검증 이의 라벨·판정 근거(F-06-7)와 표본 판정(BAT-197)의 trust-svc gRPC. 기본 값(trust-svc-grpc)은 메시 없는 로컬에서 풀리지 않아 같은 칸에 덮는다.
