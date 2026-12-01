@@ -1,7 +1,8 @@
 // 실제 값 화면의 '원천 연결 전' 표지(docs/frontend.md §5.7 '원천 연결 전 위젯', ADR-0360 결정 9).
 // 대시보드 보드는 퍼블리싱 마크업을 그대로 옮긴 것이라 칸(.widget)마다 고정 자료를 그린다. 실제 값 화면에서는 보드가 그린 트리를 한 번 훑어
 // 보드가 직접 그리는 칸마다 data-source="pending"과 머리의 '원천 연결 전' 배지를 단다. 경보 패널(ds AlertPanel)은 pending 속성으로 단다.
-// 부품(원격 자리 RemoteWidget, 팀 위젯을 감싼 WidgetSlot 등)의 안쪽은 훑지 않는다: 원격 둘은 원천이 있고, 팀 위젯 일곱은 위젯 틀이 pending 속성으로 스스로 단다.
+// 부품(원격 자리 RemoteWidget, 팀 위젯을 감싼 WidgetSlot, '원천 없음' 카드 등)의 안쪽은 훑지 않는다: 원격 둘은 원천이 있고,
+// 원천이 없는 팀 위젯 일곱은 ui/live의 '원천 없음' 카드(data-source="unavailable")가 스스로 밝힌다.
 import { Children, Fragment, cloneElement, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { AlertPanel } from '@peaket/ds/ConsoleShell';
 

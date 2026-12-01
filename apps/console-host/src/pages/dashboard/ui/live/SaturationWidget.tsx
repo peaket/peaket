@@ -1,5 +1,6 @@
 // 포화도 요약(F-03-3 OPS-380, 위젯 키 ops-saturation.summary, C-T30 ①, d5 §7.2 '포화도 요약(CPU·Redis 메모리·Kafka lag·이벤트 루프, <정상>|<주의>|<위험>)').
 // 상태는 색만이 아니라 글자로 보인다(WCAG 1.4.1). 값이 없는 칸은 '받지 못함'이고 요약을 정상으로 만들지 않는다(서버가 정한 level을 그대로 그린다).
+import type { ReactNode } from 'react';
 import type { TimeRange } from '@/shared/lib/links';
 import { fmt, isUnavailable, LiveFrame, NotReceived } from './frame';
 
@@ -34,10 +35,10 @@ const ROWS: { key: 'cpu' | 'redisMemory' | 'kafkaLag' | 'eventLoop'; label: stri
   { key: 'eventLoop', label: '이벤트 루프 p99', show: (v) => `${fmt(v * 1000, 1)}ms` },
 ];
 
-export function SaturationWidget({ value, range, id = 'w-live-sat', loading, state }: { value: SaturationValue | { error: 'source-unavailable'; eventId: string | null } | undefined; range: TimeRange; id?: string; loading?: boolean; state?: 'loading' | 'value' | 'fallback' }) {
+export function SaturationWidget({ value, range, id = 'w-live-sat', loading, state, status }: { value: SaturationValue | { error: 'source-unavailable'; eventId: string | null } | undefined; range: TimeRange; id?: string; loading?: boolean; state?: 'loading' | 'value' | 'fallback'; status?: ReactNode }) {
   const v = value && !isUnavailable(value) && 'cpu' in value ? value : null;
   return (
-    <LiveFrame id={id} title="포화도 요약" widgetKey="ops-saturation.summary" panel="saturation" eventId={value?.eventId ?? null} range={range} state={state ?? (loading ? 'loading' : 'value')} status={loading ? undefined : v ? <LevelBadge level={v.level} /> : <NotReceived />}>
+    <LiveFrame id={id} title="포화도 요약" widgetKey="ops-saturation.summary" panel="saturation" eventId={value?.eventId ?? null} range={range} state={state ?? (loading ? 'loading' : 'value')} status={loading ? undefined : v ? <>{status}<LevelBadge level={v.level} /></> : <>{status}<NotReceived /></>}>
       {loading ? (
         <p className="t-xs muted" role="status">불러오는 중입니다…</p>
       ) : v ? (

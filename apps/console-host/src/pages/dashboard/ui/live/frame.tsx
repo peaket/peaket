@@ -1,7 +1,8 @@
 // 실제 값 화면 위젯의 공통 틀(F-03-3 OPS-380): 머리의 '자세히 보기 ↗'(같은 회차·같은 시간대의 Grafana·Sentry 새 탭, ADR-0067)와
 // 아래 '판단:' 한 줄(d5 §7.2 '위젯의 연결 판단', ADR-0069). 화면 글자는 여기서 만들고 서버 값은 숫자·상태만 받는다.
-import type { CSSProperties, ReactNode } from 'react';
-import { detailHref, NEW_TAB, type TimeRange } from '@/shared/lib/links';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { detailHref, NEW_TAB, recentRange, type TimeRange } from '@/shared/lib/links';
+import { freshnessOf } from '../../model/live-widgets';
 import { judgementOf } from '../../model/judgement';
 
 /** 원천을 읽지 못한 위젯 값(openapi OpsWidgetUnavailable) */
@@ -84,25 +85,68 @@ export function LiveFrame({ id, title, widgetKey, panel, eventId, range, kind, s
   );
 }
 
-/** 값을 받지 못한 칸 */
-export const NotReceived = () => <span className="slo slo-stale">받지 못함</span>;
+/** 위젯 값의 신선도('n초 전', 5초를 넘으면 '오래된 값' 경고). 서버 그리기에서는 시계가 없어 그리지 않는다(nowMs는 시험용) */
+export function FreshnessBadge({ at, nowMs }: { at: string | null | undefined; nowMs?: number }) {
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, []);
+  const atNow = nowMs ?? now;
+  if (atNow === 0) return null;
+  const f = freshnessOf(at, atNow);
+  if (!f) return null;
+  return <span className={f.stale ? 'slo slo-burning' : 'slo slo-ok'}>{f.text}</span>;
+}
 
-/** 원천 기능이 붙기 전의 위젯 자리(고정 숫자를 실제 값으로 읽지 않게, 계획 6-9). 제목 id는 퍼블리싱 위젯과 같다 */
-export function PendingCard({ id, title, origin, eventId, range, kind, style }: { id: string; title: string; origin: string; eventId: string | null | undefined; range: TimeRange; kind?: 'grafana' | 'sentry'; style?: CSSProperties }) {
+/** 원천 없음 카드(F-05-8 GAT-360의 '원천 없음' 자리와 같은 꼴). 서버에 위젯 키가 없어 고정 숫자를 그리지 않는다 */
+export function SourceUnavailableCard({
+  id,
+  title,
+  origin,
+  reason,
+  eventId,
+  widget,
+  kind,
+  style,
+  range = recentRange(),
+}: {
+  id: string;
+  title: string;
+  origin: string;
+  reason: string;
+  eventId: string | null | undefined;
+  /** 원격 위젯 이름(어느 자리인지 data 속성으로 남긴다) */
+  widget?: string;
+  kind?: 'grafana' | 'sentry';
+  style?: CSSProperties;
+  range?: TimeRange;
+}) {
   return (
-    <section className="widget" role="region" aria-labelledby={id} style={style} data-source="pending" data-slot-state="fallback">
+    <section className="widget" role="region" aria-labelledby={id} style={style} data-source="unavailable" data-slot-state="fallback" data-widget={widget}>
       <div className="widget-head wrap">
         <h2 className="t-sm fw-b" id={id}>
           {title}
         </h2>
-        <span className="badge badge-outline">원천 연결 전</span>
+        <span className="badge badge-outline">원천 없음</span>
         <div className="actions">
-          <DetailAnchor title={title} kind={kind} panel={id} eventId={eventId} range={range} />
+          <DetailAnchor title={title} kind={kind ?? 'grafana'} panel={id} eventId={eventId} range={range} />
         </div>
       </div>
-      <div className="widget-body grow">
-        <p className="t-xs muted">원천 연결 전 · {origin}. 이 자리의 숫자는 원천 기능이 붙으면 실제 값으로 그립니다.</p>
+      <div className="widget-body grow" style={{ alignItems: 'flex-start', gap: 8 }}>
+        <div className="col" role="status" style={{ alignItems: 'flex-start', gap: 6 }}>
+          <span className="state-icon">
+            <i className="ic ic-chart" aria-hidden="true" />
+          </span>
+          <strong className="t-sm">이 위젯은 아직 원천이 없습니다</strong>
+          <p className="t-xs muted">{reason}</p>
+          <p className="t-xs muted">원천: {origin}. 고정 숫자를 그리지 않고, 원천이 붙으면 실제 값으로 바꿉니다.</p>
+        </div>
       </div>
     </section>
   );
 }
+
+/** 값을 받지 못한 칸 */
+export const NotReceived = () => <span className="slo slo-stale">받지 못함</span>;

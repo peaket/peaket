@@ -2,8 +2,9 @@
 // - 위젯 값: 위젯 조회(GET /v1/ops/widgets/{key}, 처음 그릴 때) + 위젯 흐름(보이는 동안) — 원격 위젯과 같은 통로(slotFor)
 // - T-30분 점검: GET /v1/ops/events/{eventId}/readiness로 처음 채우고 위젯 키 ops-readiness.checklist로 항목·미리 보기를 바꾼다. 판정은 POST …/go-no-go-judgements
 // - 경보 패널·배너: 호스트 alerts·control 슬라이스(늘 여는 흐름)
-// 서버 그리기·첫 그림에서는 효과가 돌기 전이라 '불러오는 중' 자리를 그린다.
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+// - 원천이 없는 위젯(서버 키 없음): 고정 숫자 대신 '원천 없음' 카드(LiveNoSource). 위젯 아홉의 표는 model/live-widgets.ts.
+// 서버 그리기·첫 그림에서는 효과가 돌기 전이라 '불러오는 중' 자리를 그린다. 값이 오래되면(5초 초과) '오래된 값'을 단다.
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import type { WidgetKey } from '@peaket/console-contract';
 import { ensureConsoleApi } from '@/shared/api';
 import { slotFor } from '@/shared/api/live';
@@ -16,46 +17,123 @@ import { JudgementDialog } from './JudgementDialog';
 import { LiveAlertPanel } from './LiveAlertPanel';
 import { ReadinessChecklist, type Readiness } from './ReadinessChecklist';
 import { SaturationWidget, type SaturationValue } from './SaturationWidget';
-import { DetailAnchor, fmt, isUnavailable, JudgementLine, kst, PendingCard } from './frame';
+import { DetailAnchor, fmt, FreshnessBadge, isUnavailable, JudgementLine, kst, SourceUnavailableCard } from './frame';
+import { FailCard } from '../WidgetSlot';
+import { liveValueStateOf, type LiveValueState } from '../../model/live-widgets';
+
+/** 위젯 값 하나의 지금 상태: 값·오류·다시 시도 */
+export interface LiveWidgetResult<T> {
+  value: T | undefined;
+  failed: boolean;
+  state: LiveValueState;
+  /** 그 칸만 위젯 조회를 다시 읽는다(흐름 구독은 그대로) */
+  reload: () => void;
+}
 
 /** 위젯 키 하나의 지금 값(없으면 undefined = 아직 받지 않음) */
 export function useWidgetValue<T>(key: string, eventId: string | null): T | undefined {
+  return useWidgetResult<T>(key, eventId).value;
+}
+
+/**
+ * 위젯 키 하나의 값·오류·상태. 조회가 실패하면 그 칸만 [다시 시도]로 다시 읽고,
+ * 구독이 값을 주면 오류를 지운다. 값의 at이 5초를 넘으면 '오래된 값'이다(오래된 값도 그대로 보인다).
+ */
+export function useWidgetResult<T>(key: string, eventId: string | null): LiveWidgetResult<T> {
   const slot = useMemo(() => slotFor(`live-${key}`), [key]);
   const [value, setValue] = useState<T | undefined>(undefined);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [now, setNow] = useState(0);
   useEffect(() => () => slot.dispose(), [slot]);
   useEffect(() => {
     let alive = true;
     setValue(undefined);
+    setFailed(false);
     slot.services.data
       .query<T>(key as WidgetKey, { eventId })
       .then((v) => {
         if (alive) setValue((cur) => cur ?? v);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (alive) setFailed(true);
+      });
     const stop = slot.services.data.subscribe<T>(key as WidgetKey, {}, (v) => {
-      if (alive) setValue(v);
+      if (alive) {
+        setFailed(false);
+        setValue(v);
+      }
     });
     return () => {
       alive = false;
       stop();
     };
-  }, [slot, key, eventId]);
-  return value;
+  }, [slot, key, eventId, attempt]);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, []);
+  const reload = useCallback(() => setAttempt((n) => n + 1), []);
+  const probe = value as unknown as { error?: string; at?: string } | undefined;
+  return { value, failed, state: liveValueStateOf(probe, failed, now), reload };
+}
+
+/** 값의 at(오래된 값 표시에 쓴다) */
+function atOf(value: unknown): string | undefined {
+  return (value as { at?: string } | undefined)?.at;
+}
+
+/** 원천이 없는 위젯 자리(서버 키 없음). 고정 숫자를 그리지 않는다 */
+export function LiveNoSource(p: { id: string; title: string; origin: string; reason: string; eventId: string | null; kind?: 'grafana' | 'sentry'; style?: CSSProperties; widget?: string }) {
+  return <SourceUnavailableCard {...p} range={recentRange()} />;
 }
 
 export function LiveBudgetSlot({ eventId, id }: { eventId: string | null; id: string }) {
-  const value = useWidgetValue<BudgetValue>('ops-budget.journeys', eventId);
-  return <BudgetWidget id={id} value={value ?? { error: 'source-unavailable', eventId }} range={recentRange()} loading={value === undefined} state={value === undefined ? 'loading' : isUnavailable(value) ? 'fallback' : 'value'} />;
+  const r = useWidgetResult<BudgetValue>('ops-budget.journeys', eventId);
+  if (r.state === 'error') return <FailCard title="여정별 남은 허용 실패·소진 배수" onRetry={r.reload} />;
+  const value = r.value ?? { error: 'source-unavailable' as const, eventId };
+  return (
+    <BudgetWidget
+      id={id}
+      value={value}
+      range={recentRange()}
+      loading={r.value === undefined}
+      state={r.value === undefined ? 'loading' : isUnavailable(r.value) ? 'fallback' : 'value'}
+      status={<><FreshnessBadge at={atOf(r.value)} />{r.value !== undefined && isUnavailable(r.value) ? <span className="slo slo-stale">원천 없음</span> : null}</>}
+    />
+  );
 }
 
 export function LiveSaturationSlot({ eventId, id }: { eventId: string | null; id: string }) {
-  const value = useWidgetValue<SaturationValue>('ops-saturation.summary', eventId);
-  return <SaturationWidget id={id} value={value ?? { error: 'source-unavailable', eventId }} range={recentRange()} loading={value === undefined} state={value === undefined ? 'loading' : isUnavailable(value) ? 'fallback' : 'value'} />;
+  const r = useWidgetResult<SaturationValue>('ops-saturation.summary', eventId);
+  if (r.state === 'error') return <FailCard title="포화도 요약" onRetry={r.reload} />;
+  const value = r.value ?? { error: 'source-unavailable' as const, eventId };
+  return (
+    <SaturationWidget
+      id={id}
+      value={value}
+      range={recentRange()}
+      loading={r.value === undefined}
+      state={r.value === undefined ? 'loading' : isUnavailable(r.value) ? 'fallback' : 'value'}
+      status={<FreshnessBadge at={atOf(r.value)} />}
+    />
+  );
 }
 
 export function LiveDiagnosticsSlot({ eventId, id }: { eventId: string | null; id: string }) {
-  const value = useWidgetValue<DiagnosticsValue>('ops-diagnostics.summary', eventId);
-  return <DiagnosticsRow id={id} value={value ?? { error: 'source-unavailable', eventId }} range={recentRange()} loading={value === undefined} state={value === undefined ? 'loading' : isUnavailable(value) ? 'fallback' : 'value'} />;
+  const r = useWidgetResult<DiagnosticsValue>('ops-diagnostics.summary', eventId);
+  if (r.state === 'error') return <FailCard title="진단 힌트" onRetry={r.reload} />;
+  const value = r.value ?? { error: 'source-unavailable' as const, eventId };
+  return (
+    <DiagnosticsRow
+      id={id}
+      value={value}
+      range={recentRange()}
+      loading={r.value === undefined}
+      state={r.value === undefined ? 'loading' : isUnavailable(r.value) ? 'fallback' : 'value'}
+      status={<FreshnessBadge at={atOf(r.value)} />}
+    />
+  );
 }
 
 export function LiveAlertSlot({ style }: { style?: CSSProperties }) {
@@ -128,11 +206,6 @@ export function LiveControlCard({ eventId }: { eventId: string | null }) {
   );
 }
 
-/** 원천 연결 전 카드(시각 범위는 지금 기준) */
-export function LivePending(p: { id: string; title: string; origin: string; eventId: string | null; kind?: 'grafana' | 'sentry'; style?: CSSProperties }) {
-  return <PendingCard {...p} range={recentRange()} />;
-}
-
 const problemText = (e: unknown): string => {
   const p = e as { status?: number; data?: { type?: string; title?: string } } | null;
   const type = String(p?.data?.type ?? '');
@@ -150,7 +223,7 @@ export function LiveReadinessPanel({ eventId, role }: { eventId: string | null; 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const [reload, setReload] = useState(0);
-  const live = useWidgetValue<{ items?: Readiness['items']; preview?: Readiness['preview']; error?: string }>('ops-readiness.checklist', eventId);
+  const live = useWidgetResult<{ items?: Readiness['items']; preview?: Readiness['preview']; error?: string; at?: string }>('ops-readiness.checklist', eventId);
 
   useEffect(() => {
     let alive = true;
@@ -170,7 +243,8 @@ export function LiveReadinessPanel({ eventId, role }: { eventId: string | null; 
   }, [eventId, reload]);
 
   // 위젯 흐름의 항목·미리 보기로 바꾼다(원천 실패 값이면 그대로 둔다)
-  const shown: Readiness | undefined = readiness && live && Array.isArray(live.items) && live.preview ? { ...readiness, items: live.items, preview: live.preview } : readiness;
+  const liveValue = live.value;
+  const shown: Readiness | undefined = readiness && liveValue && Array.isArray(liveValue.items) && liveValue.preview ? { ...readiness, items: liveValue.items, preview: liveValue.preview } : readiness;
 
   const submit = async (recommendedReasons: Record<string, string>) => {
     if (!eventId || !ensureConsoleApi()) return;
@@ -190,7 +264,7 @@ export function LiveReadinessPanel({ eventId, role }: { eventId: string | null; 
 
   if (!shown) {
     return (
-      <section className="widget" role="region" aria-labelledby="w-pf" style={{ gridColumn: '1 / -1' }} data-slot-state="loading">
+      <section className={failed ? 'widget is-error' : 'widget'} role="region" aria-labelledby="w-pf" style={{ gridColumn: '1 / -1' }} data-slot-state={failed ? 'fallback' : 'loading'}>
         <div className="widget-head wrap">
           <h2 className="t-sm fw-b" id="w-pf">
             T-30분 점검
@@ -199,17 +273,23 @@ export function LiveReadinessPanel({ eventId, role }: { eventId: string | null; 
             <DetailAnchor title="T-30분 점검" panel="readiness" eventId={eventId} range={recentRange()} />
           </div>
         </div>
-        <div className="widget-body">
-          <p className="t-xs muted" role="status">
-            {failed ? '점검 값을 받지 못했습니다(core-svc 판매 설정·지표 창고). 잠시 뒤 다시 읽습니다.' : '점검 값을 불러오는 중입니다…'}
+        <div className="widget-body" style={{ gap: 8 }}>
+          <p className="t-xs muted" role={failed ? 'alert' : 'status'}>
+            {failed ? '점검 값을 받지 못했습니다(core-svc 판매 설정·지표 창고). 그 칸만 다시 읽을 수 있습니다.' : '점검 값을 불러오는 중입니다…'}
           </p>
+          {failed ? (
+            <button className="btn btn-outline btn-sm" type="button" onClick={() => setReload((n) => n + 1)}>
+              <i className="ic ic-refresh" aria-hidden="true" />
+              다시 시도
+            </button>
+          ) : null}
         </div>
       </section>
     );
   }
   return (
     <>
-      <ReadinessChecklist readiness={shown} role={role} onJudge={() => setOpen(true)} />
+      <ReadinessChecklist readiness={shown} role={role} onJudge={() => setOpen(true)} status={<FreshnessBadge at={liveValue?.at} />} />
       {open ? <JudgementDialog readiness={shown} onSubmit={(r) => void submit(r)} onClose={() => setOpen(false)} busy={busy} {...(error ? { error } : {})} /> : null}
     </>
   );

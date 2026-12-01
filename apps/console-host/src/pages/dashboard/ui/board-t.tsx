@@ -19,6 +19,8 @@ type AriaCurrent = boolean | 'true' | 'false' | 'page' | 'step' | 'location' | '
 export { STATES_T, DEFAULT_T, valsT } from './vals-t';
 import { valsT } from './vals-t';
 import { EntryLive } from './live/EntryLive';
+import { LiveReadinessPanel } from './live/LiveSlots';
+import { LiveSalesBoard, LiveT0Board } from './live/LiveBoards';
 
 type V = ReturnType<typeof valsT>;
 
@@ -391,7 +393,9 @@ export function MainT({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {v.isT0Grid ? (
+    {v.isT0Grid && ctx.live ? <LiveT0Board eventId={ctx.eventId ?? null} layout="tablet" /> : null}
+    {' '}
+    {v.isT0Grid && !ctx.live ? (
       <>
         <div className="col" role="tabpanel" id="panel-t0" aria-labelledby="tab-t0" style={{ gap: "12px" }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: "12px", alignItems: "stretch" }}>
@@ -1326,7 +1330,9 @@ export function MainT({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {v.isLive ? (
+    {v.isLive && ctx.live ? <LiveSalesBoard eventId={ctx.eventId ?? null} layout="tablet" auto={v.isAuto} /> : null}
+    {' '}
+    {v.isLive && !ctx.live ? (
       <>
         <div className="col" role="tabpanel" id="panel-live" aria-labelledby="tab-live" style={{ gap: "12px" }}>
           <div className="row between wrap" style={{ gap: "8px 16px" }}>
@@ -2378,7 +2384,13 @@ export function MainT({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {v.isT30 ? (
+    {v.isT30 && ctx.live ? (
+      <div role="tabpanel" id="panel-t30" aria-labelledby="tab-t30" data-live-board="t30">
+        <LiveReadinessPanel eventId={ctx.eventId ?? null} role={ctx.role ?? null} />
+      </div>
+    ) : null}
+    {' '}
+    {v.isT30 && !ctx.live ? (
       <>
         <div role="tabpanel" id="panel-t30" aria-labelledby="tab-t30" style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: "12px", alignItems: "start" }}>
           <section className="widget" role="region" aria-labelledby="w-pf" style={{ gridColumn: "span 2" }}>

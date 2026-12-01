@@ -1,6 +1,7 @@
 // T-30분 점검 체크리스트와 Go/No-Go 판정 자리(F-03-3 OPS-380, C-T25 ①, docs/features/control-tower.md §2 'T-30분 점검'·'Go/No-Go 판정', d5 §7.2 CMP-009).
 // 값은 GET /v1/ops/events/{eventId}/readiness(또는 위젯 키 ops-readiness.checklist)이고 서버가 판정 미리 보기까지 계산한다(화면은 다시 판정하지 않는다).
 // 항목마다 상태를 글자로 보이고(WCAG 1.4.1) '이 환경에 없음'·'확인할 수 없음'은 배지로 둔다. [Go/No-Go 판정]은 operator·commander에만 있다(viewer·CS·휴대폰에는 없다).
+import type { ReactNode } from 'react';
 import { recentRange, type TimeRange } from '@/shared/lib/links';
 import { DetailAnchor, fmt, JudgementLine, kst } from './frame';
 
@@ -118,9 +119,11 @@ export interface ReadinessChecklistProps {
   range?: TimeRange;
   /** 판정 창 안인가(없으면 judgeableFrom·judgeableUntil과 지금 시각으로 본다) */
   nowMs?: number;
+  /** 머리 오른쪽 상태(신선도·원천 실패) */
+  status?: ReactNode;
 }
 
-export function ReadinessChecklist({ readiness, role, onJudge, range, nowMs }: ReadinessChecklistProps) {
+export function ReadinessChecklist({ readiness, role, onJudge, range, nowMs, status }: ReadinessChecklistProps) {
   const r = readiness;
   const req = r.items.filter((i) => i.group === 'required');
   const rec = r.items.filter((i) => i.group === 'recommended');
@@ -136,6 +139,7 @@ export function ReadinessChecklist({ readiness, role, onJudge, range, nowMs }: R
       <section className="widget" role="region" aria-labelledby="w-pf" style={{ gridColumn: 'span 3' }} data-slot-state="value">
         <div className="widget-head wrap">
           <h2 className="t-sm fw-b" id="w-pf">{`T-30분 점검 · 필수 ${req.length} · 권고 ${rec.length}`}</h2>
+          {status}
           <div className="actions" style={{ gap: 12 }}>
             <DetailAnchor title="T-30분 점검" panel="readiness" eventId={r.eventId} range={span} />
           </div>

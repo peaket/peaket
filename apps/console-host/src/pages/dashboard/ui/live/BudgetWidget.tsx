@@ -1,5 +1,6 @@
 // 여정별 남은 허용 실패·소진 배수(F-03-3 OPS-380, 위젯 키 ops-budget.journeys, docs/features/control-tower.md §2·§6의 3, d5 §7.2, ADR-0049·0126).
 // "결제 확정 12건 중 3건 사용" 꼴로 그리고, 기록 규칙 시계열이 없는 여정은 0이 아니라 '받지 못함'이다. 입장 목표에 묶인 네 여정은 배지로 보인다.
+import type { ReactNode } from 'react';
 import type { TimeRange } from '@/shared/lib/links';
 import { fmt, isUnavailable, LiveFrame, NotReceived } from './frame';
 
@@ -73,11 +74,11 @@ function Row({ j }: { j: BudgetJourney }) {
   );
 }
 
-export function BudgetWidget({ value, range, id = 'w-live-budget', loading, state }: { value: BudgetValue | { error: 'source-unavailable'; eventId: string | null } | undefined; range: TimeRange; id?: string; loading?: boolean; state?: 'loading' | 'value' | 'fallback' }) {
+export function BudgetWidget({ value, range, id = 'w-live-budget', loading, state, status }: { value: BudgetValue | { error: 'source-unavailable'; eventId: string | null } | undefined; range: TimeRange; id?: string; loading?: boolean; state?: 'loading' | 'value' | 'fallback'; status?: ReactNode }) {
   const eventId = value?.eventId ?? null;
   const journeys = value && !isUnavailable(value) && 'journeys' in value ? value.journeys : null;
   return (
-    <LiveFrame id={id} title={TITLE} widgetKey="ops-budget.journeys" panel="budget" eventId={eventId} range={range} state={state ?? (loading ? 'loading' : 'value')}>
+    <LiveFrame id={id} title={TITLE} widgetKey="ops-budget.journeys" panel="budget" eventId={eventId} range={range} state={state ?? (loading ? 'loading' : 'value')} status={status}>
       {loading ? (
         <p className="t-xs muted" role="status">불러오는 중입니다…</p>
       ) : journeys ? (

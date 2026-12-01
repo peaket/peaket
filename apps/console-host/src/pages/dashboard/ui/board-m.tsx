@@ -15,6 +15,8 @@ type AriaCurrent = boolean | 'true' | 'false' | 'page' | 'step' | 'location' | '
 export { STATES_M, DEFAULT_M, valsM } from './vals-m';
 import { valsM } from './vals-m';
 import { EntryLive } from './live/EntryLive';
+import { LiveReadinessPanel } from './live/LiveSlots';
+import { LiveSalesBoard, LiveT0Board } from './live/LiveBoards';
 
 type V = ReturnType<typeof valsM>;
 
@@ -377,7 +379,9 @@ export function MainM({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {v.isT0Grid ? (
+    {v.isT0Grid && ctx.live ? <LiveT0Board eventId={ctx.eventId ?? null} layout="phone" /> : null}
+    {' '}
+    {v.isT0Grid && !ctx.live ? (
       <>
         <div className="col" role="tabpanel" id="panel-t0" aria-labelledby="tab-t0" style={{ gap: "12px" }}>
           <section className="widget" role="region" aria-labelledby="w-alert">
@@ -1647,7 +1651,9 @@ export function MainM({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {v.isLive ? (
+    {v.isLive && ctx.live ? <LiveSalesBoard eventId={ctx.eventId ?? null} layout="phone" auto={v.isAuto} /> : null}
+    {' '}
+    {v.isLive && !ctx.live ? (
       <>
         <div className="col" role="tabpanel" id="panel-live" aria-labelledby="tab-live" style={{ gap: "12px" }}>
           <p className="row wrap t-xs" style={{ gap: "4px 8px" }} role="status">
@@ -2921,7 +2927,13 @@ export function MainM({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {v.isT30 ? (
+    {v.isT30 && ctx.live ? (
+      <div role="tabpanel" id="panel-t30" aria-labelledby="tab-t30" data-live-board="t30">
+        <LiveReadinessPanel eventId={ctx.eventId ?? null} role={null} />
+      </div>
+    ) : null}
+    {' '}
+    {v.isT30 && !ctx.live ? (
       <>
         <div className="col" role="tabpanel" id="panel-t30" aria-labelledby="tab-t30" style={{ gap: "12px" }}>
           <details className="widget" open>

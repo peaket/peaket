@@ -14,12 +14,12 @@ import { FunnelWidget, PaymentBudgetWidget, PgStatusWidget, SeatHoldWidget } fro
 import { GRAFANA } from '@/entities/alert';
 import * as F from '../model/fixtures';
 import { WidgetSlot } from './WidgetSlot';
-import { RemoteWidget } from './RemoteWidget';
 import { RtSalesCell } from './RtSalesCell';
 import { RecentReleased } from './RecentReleased';
 import { boardDetail } from './board-detail';
 import { EntryLive } from './live/EntryLive';
-import { LiveAlertSlot, LiveBudgetSlot, LiveControlBanner, LiveControlCard, LiveDiagnosticsSlot, LivePending, LiveReadinessPanel, LiveSaturationSlot } from './live/LiveSlots';
+import { DashboardWidget } from './live/DashboardWidget';
+import { LiveAlertSlot, LiveBudgetSlot, LiveControlBanner, LiveControlCard, LiveDiagnosticsSlot, LiveNoSource, LiveReadinessPanel, LiveSaturationSlot } from './live/LiveSlots';
 
 const prevent = (e: FormEvent) => e.preventDefault();
 void Fragment;
@@ -593,35 +593,35 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
             </section>
             )}
             {ctx.live ? (
-              <LivePending id="w-entry" title="대기열 진입·입장 처리량" origin="대기열 팀 원천(진입 RPS·p99·serving)" eventId={ctx.eventId ?? null} style={{ gridColumn: 'span 2' }} />
+              <DashboardWidget name="queue-entry-throughput" eventId={ctx.eventId ?? null} style={{ gridColumn: 'span 2' }} />
             ) : (
             <WidgetSlot ctx={ctx} remote="queue" title="대기열 진입·입장 처리량" style={{ gridColumn: 'span 2' }}>
               <EntryThroughputWidget data={F.ENTRY} pending={ctx.live} detailHref={GRAFANA} style={{ gridColumn: 'span 2' }} />
             </WidgetSlot>
             )}
             {ctx.live ? (
-              <LivePending id="w-file" title="대기 상태 파일 신선도·셔플 게시" origin="대기열 팀 원천(셔플·결과 파일 게시)" eventId={ctx.eventId ?? null} />
+              <DashboardWidget name="queue-file" eventId={ctx.eventId ?? null} />
             ) : (
             <WidgetSlot ctx={ctx} remote="queue" title="대기 상태 파일 신선도·셔플 게시">
               <QueueFileWidget data={F.QUEUE_FILE} pending={ctx.live} detailHref={GRAFANA} />
             </WidgetSlot>
             )}
             {ctx.live ? (
-              <LivePending id="w-cdn" title="상태 조회량·CDN·엣지" origin="대기열 팀 원천(상태 조회량·CDN)" eventId={ctx.eventId ?? null} />
+              <DashboardWidget name="queue-cdn-edge" eventId={ctx.eventId ?? null} />
             ) : (
             <WidgetSlot ctx={ctx} remote="queue" title="상태 조회량·CDN·엣지">
               <CdnEdgeWidget data={F.CDN} pending={ctx.live} detailHref={GRAFANA} />
             </WidgetSlot>
             )}
             {ctx.live ? (
-              <LivePending id="w-hold" title="좌석 홀드 p99" origin="구매 팀 원천(좌석 홀드)" eventId={ctx.eventId ?? null} />
+              <DashboardWidget name="purchase-seat-hold" eventId={ctx.eventId ?? null} />
             ) : (
             <WidgetSlot ctx={ctx} remote="purchase" title="좌석 홀드 p99">
               <SeatHoldWidget data={F.SEAT_HOLD} pending={ctx.live} detailHref={GRAFANA} />
             </WidgetSlot>
             )}
             {ctx.live ? (
-              <LivePending id="w-pay" title="결제 확정·남은 허용 실패" origin="구매 팀 원천(결제 확정)" eventId={ctx.eventId ?? null} />
+              <DashboardWidget name="purchase-payment-budget" eventId={ctx.eventId ?? null} />
             ) : (
             <WidgetSlot ctx={ctx} remote="purchase" title="결제 확정·남은 허용 실패">
               <PaymentBudgetWidget data={F.PAY_BUDGET} pending={ctx.live} detailHref={GRAFANA} />
@@ -768,7 +768,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
             </section>
             )}
             {ctx.live ? (
-              <LivePending id="w-bot" title="봇 차단" origin="봇 방어 지표" eventId={ctx.eventId ?? null} />
+              <LiveNoSource id="w-bot" title="봇 차단" origin="봇 방어 지표" reason="차단·허니팟 접촉·봇 판정 강도는 아직 위젯 키에 연결되지 않았습니다." eventId={ctx.eventId ?? null} />
             ) : (
             <section className="widget" role="region" aria-labelledby="w-bot">
               <div className="widget-head wrap">
@@ -809,7 +809,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
             </section>
             )}
             {ctx.live ? (
-              <LivePending id="w-verify" title="추가 검증 유입·통과율·이의 결과" origin="추가 검증 지표" eventId={ctx.eventId ?? null} />
+              <LiveNoSource id="w-verify" title="추가 검증 유입·통과율·이의 결과" origin="추가 검증 지표" reason="추가 검증 유입·통과율·이의 결과는 아직 위젯 키에 연결되지 않았습니다." eventId={ctx.eventId ?? null} />
             ) : (
             <section className="widget is-error" role="region" aria-labelledby="w-verify">
               <div className="widget-head wrap">
@@ -843,7 +843,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
             </section>
             )}
             {ctx.live ? (
-              <LivePending id="w-prov" title="제공자 성공률·p99" origin="제공자 지표" eventId={ctx.eventId ?? null} style={{ gridColumn: "span 2" }} />
+              <LiveNoSource id="w-prov" title="제공자 성공률·p99" origin="제공자 지표" reason="본인확인·사람 확인·결제사 성공률과 p99는 아직 위젯 키에 연결되지 않았습니다." eventId={ctx.eventId ?? null} style={{ gridColumn: "span 2" }} />
             ) : (
             <section className="widget" role="region" aria-labelledby="w-prov" style={{ gridColumn: "span 2" }}>
               <div className="widget-head">
@@ -905,7 +905,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
             )}
           </div>
           {ctx.live ? (
-            <LivePending id="w-biz" title="비즈니스 지표" origin="실시간 표(OPS-160)" eventId={ctx.eventId ?? null} />
+            <LiveNoSource id="w-biz" title="비즈니스 지표" origin="실시간 표(OPS-160)" reason="전환율·잔여석 같은 비즈니스 숫자는 아직 위젯 키에 연결되지 않았습니다." eventId={ctx.eventId ?? null} />
           ) : (
           <section className="widget" role="region" aria-labelledby="w-biz">
             <div className="widget-head">
@@ -1033,6 +1033,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
               <i className="ic ic-info ic-16" aria-hidden="true" />
               판매 중 탭의 비즈니스 숫자는 모두 잠정입니다. 판매 정책과 운영 기본값은 마감된 확정 숫자(공연 리포트)로만 바꿉니다.
             </p>
+            {!ctx.live ? (
             <p className="row wrap t-xs" style={{ gap: "4px 8px" }} role="status">
               {v.freshOk ? (
                 <>
@@ -1053,7 +1054,8 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                 </>
               ) : null}
             </p>
-            {v.isFold ? (
+            ) : null}
+            {!ctx.live && v.isFold ? (
               <>
                 <p className="row wrap t-xs" style={{ gap: "4px 8px" }}>
                   <span className="muted">접은 위젯 3개 · 이 브라우저에만 남습니다</span>
@@ -1063,8 +1065,18 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
             ) : null}
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(var(--dash-cols, 4),minmax(0,1fr))", gap: "12px", alignItems: "stretch" }}>
-            {ctx.recentReleased ? <RecentReleased /> : null}
-            {v.isAuto ? (
+            {ctx.live ? null : ctx.recentReleased ? <RecentReleased /> : null}
+            {ctx.live && (v.isAuto || v.isBudget) ? (
+              <LiveNoSource
+                id="w-auto"
+                title="걸린 자동 조치"
+                origin="자동 조치 흐름(F-03-4)"
+                reason="걸린 자동 조치·풀림 시각은 아직 화면에 잇는 위젯 키가 없습니다. 호스트의 자동 조치 흐름이 붙기 전까지 고정 숫자를 그리지 않습니다."
+                eventId={ctx.eventId ?? null}
+                style={{ gridColumn: '1 / -1' }}
+              />
+            ) : null}
+            {!ctx.live && v.isAuto ? (
               <>
                 <section className="widget" role="region" id="w-auto" aria-labelledby="w-auto-h" style={{ gridColumn: "1/-1" }}>
                   <div className="widget-head">
@@ -1196,7 +1208,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
               </>
             ) : null}
             {' '}
-            {v.isBudget ? (
+            {!ctx.live && v.isBudget ? (
               <>
                 <section className="widget" role="region" id="w-auto" aria-labelledby="w-auto-bh" style={{ gridColumn: "1/-1" }}>
                   <div className="widget-head">
@@ -1297,14 +1309,14 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
             ) : null}
             {ctx.live ? <LiveAlertSlot style={{ gridColumn: 'span 2' }} /> : <AlertPanel {...alertPanelFor('live', v)} renderLink={renderRouterLink} style={{ gridColumn: 'span 2' }} footer={<p className="t-xs muted">{DECISION_ORDER}</p>} />}
             {ctx.live ? (
-              <LivePending id="w-lfun" title="퍼널(F3)" origin="퍼널 지표(처리량 급감 경보와 같은 원천)" eventId={ctx.eventId ?? null} style={{ gridColumn: 'span 2' }} />
+              <DashboardWidget name="purchase-funnel" eventId={ctx.eventId ?? null} style={{ gridColumn: 'span 2' }} />
             ) : (
             <WidgetSlot ctx={ctx} remote="purchase" title="퍼널(F3)" style={{ gridColumn: 'span 2' }}>
               <FunnelWidget data={F.FUNNEL} pending={ctx.live} detailHref={GRAFANA} freshness={v.isBack ? F.BACK_FRESHNESS : null} style={{ gridColumn: 'span 2' }} />
             </WidgetSlot>
             )}
             {ctx.live ? (
-              <RemoteWidget remote="queue" name="queue-admission-rate" title="입장 비율·빈자리" />
+              <DashboardWidget name="queue-admission-rate" eventId={ctx.eventId ?? null} />
             ) : (
               <WidgetSlot ctx={ctx} remote="queue" title="입장 비율·빈자리">
                 <AdmissionRateWidget data={v.isBudget ? F.ADMISSION_BUDGET : F.ADMISSION} detailHref={GRAFANA} freshness={v.isBack ? F.BACK_FRESHNESS : null} />
@@ -1459,7 +1471,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
               </>
             ) : null}
             {ctx.live ? (
-              <RemoteWidget remote="purchase" name="purchase-pg-status" title="결제사" />
+              <DashboardWidget name="purchase-pg-status" eventId={ctx.eventId ?? null} />
             ) : (
               <WidgetSlot ctx={ctx} remote="purchase" title="결제사" failOnError>
                 <PgStatusWidget data={v.isAuto ? F.PG_AUTO : F.PG} detailHref={GRAFANA} freshness={v.isBack ? F.BACK_FRESHNESS : null} />
@@ -1602,7 +1614,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
             </section>
             )}
             {ctx.live ? (
-              <LivePending id="w-lord" title="대기 순서" origin="대기열 팀 원천(대기 순서)" eventId={ctx.eventId ?? null} />
+              <DashboardWidget name="queue-order" eventId={ctx.eventId ?? null} />
             ) : (
             <WidgetSlot ctx={ctx} remote="queue" title="대기 순서">
               <QueueOrderWidget data={F.ORDER} pending={ctx.live} detailHref={GRAFANA} freshness={v.isBack ? F.BACK_FRESHNESS : null} />
@@ -1676,7 +1688,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
             {v.notFold ? (
               <>
                 {ctx.live ? (
-                  <LivePending id="w-lerr" title="오류(Sentry)" origin="Sentry 연동(OPS-050)" kind="sentry" eventId={ctx.eventId ?? null} />
+                  <LiveNoSource id="w-lerr" title="오류(Sentry)" origin="Sentry 연동(OPS-050)" kind="sentry" reason="배포 뒤 새 오류 종류·많이 난 오류 상위 5는 아직 위젯 키에 연결되지 않았습니다." eventId={ctx.eventId ?? null} />
                 ) : (
                 <section className="widget" role="region" aria-labelledby="w-lerr">
                   <div className="widget-head">
