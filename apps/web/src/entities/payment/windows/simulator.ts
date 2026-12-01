@@ -1,11 +1,11 @@
 // 데모 SIMULATOR 결제창(운영 묶음에 들지 않는다, FE-T21, ADR-0253). 시뮬레이터 비밀 키는 브라우저에 없고 데모 전용 서버 경로가 인증을 대신 부른다.
-import type { PaymentAttempt, TossCheckout } from '../model/payment-attempt';
+import type { WindowAttempt, WindowTossCheckout } from './index';
 import { PaymentWindowError, type PaymentWindow } from './index';
 
 const ROUTE = '/demo/pg-simulator/authenticate';
 
-export function simulatorWindow(a: PaymentAttempt, nav: (url: string) => void = (u) => window.location.assign(u), f: typeof fetch = fetch): PaymentWindow {
-  const c = a.checkout as TossCheckout;
+export function simulatorWindow(a: WindowAttempt, nav: (url: string) => void = (u) => window.location.assign(u), f: typeof fetch = fetch): PaymentWindow {
+  const c = a.checkout as WindowTossCheckout;
   return {
     async mount() {},
     async pay() {

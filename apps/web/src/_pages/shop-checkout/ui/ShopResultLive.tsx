@@ -1,0 +1,445 @@
+'use client';
+// 굿즈 결제 결과·폴링(SCR-015 결과, openapi getShopOrderPaymentStatus·getShopOrder, docs/frontend.md §3.6).
+// 결제 접수 뒤 상태를 롱 폴링하고, 결과가 정해지면 주문 상세에서 주문 번호·상품·수령 안내·교환권을 그린다.
+// 실패·취소·시간 초과·결과 불명을 구분하고, 결과 불명은 10분까지 다시 묻는다.
+import Link from 'next/link';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { won } from '@/entities/product';
+import { removeLinesFromShopCart } from '@/entities/product/browser';
+import { dateTimeText, parseTime } from '@/shared/lib/kst';
+import {
+  nextShopPollMs,
+  readShopAcceptRecord,
+  readShopOrderRecord,
+  shopOrderStorageKey,
+  shopResultPhaseOf,
+  shopStatusOutcome,
+  virtualAccountText,
+  type ShopPaymentStatusLike,
+  type ShopResultPhase,
+} from '../model/payment';
+import { shopPaymentFailureText } from '../model/problems';
+import { fulfillmentTextOf, toShopOrderView, type ShopOrderView } from '../model/result';
+
+const CENTER = { gap: 10, alignItems: 'center', textAlign: 'center' } as const;
+
+function Center({ tone, icon, title, role = 'status', lead, extra }: { tone: string; icon: string; title: string; role?: 'alert' | 'status'; lead?: ReactNode; extra?: ReactNode }) {
+  return (
+    <section className="card pad-lg col" style={{ gap: 16 }}>
+      <div className="col" style={CENTER} role={role}>
+        <span className={`state-icon ${tone}`}>
+          <i className={`ic ${icon}`} aria-hidden="true" />
+        </span>
+        <h1 className="t-xl">{title}</h1>
+        {lead}
+      </div>
+      {extra}
+    </section>
+  );
+}
+
+function Indeterminate({ label }: { label: string }) {
+  return (
+    <div className="progress indet" role="progressbar" aria-label={label}>
+      <span />
+    </div>
+  );
+}
+
+function OrderNumber({ no }: { no: string }) {
+  return (
+    <div className="card-flat row gap-3 px-3.5 py-3 md:gap-4 md:px-4">
+      <div className="col grow" style={{ gap: 2 }}>
+        <span className="t-xs muted">주문 번호</span>
+        <span className="mono fw-b" style={{ wordBreak: 'break-all' }}>
+          {no}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** 현장 수령 교환권 QR. 코드가 있으면 그린다. QR을 못 만들면 코드 글자만 남긴다 */
+function VoucherQr({ code }: { code: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void import('qrcode')
+      .then((m) => m.toDataURL(code, { margin: 1, width: 160, errorCorrectionLevel: 'M' }))
+      .then((url) => {
+        if (live) setSrc(url);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [code]);
+  if (!src) return null;
+  return <img src={src} alt="현장 수령 교환권 QR" width={160} height={160} style={{ borderRadius: 'var(--r-md)', background: '#fff' }} />;
+}
+
+function Items({ view }: { view: ShopOrderView }) {
+  if (view.items.length === 0) return null;
+  return (
+    <div className="col" style={{ gap: 8 }}>
+      <h2 className="eyebrow">주문 상품 {view.items.length}개</h2>
+      <ul className="col">
+        {view.items.map((i, n) => (
+          <li className="li" style={{ alignItems: 'flex-start' }} key={`${i.name}-${n}`}>
+            <span className="card-flat center muted" style={{ width: 44, height: 44, flex: 'none' }} aria-hidden="true">
+              <i className="ic ic-box ic-16" />
+            </span>
+            <span className="col grow" style={{ gap: 2 }}>
+              <span className="t-sm fw-b">{i.name}</span>
+              <span className="li-sub">{[i.optionText, `${i.quantity}개`].filter(Boolean).join(' · ')}</span>
+            </span>
+            {typeof i.unitPrice === 'number' ? <span className="t-sm num">{won(i.unitPrice * i.quantity)}</span> : null}
+          </li>
+        ))}
+      </ul>
+      {typeof view.totalAmount === 'number' ? (
+        <dl className="kv">
+          {typeof view.shippingFee === 'number' && view.shippingFee > 0 ? (
+            <>
+              <dt>배송비</dt>
+              <dd>{won(view.shippingFee)}</dd>
+            </>
+          ) : null}
+          <dt className="kv-total">결제 금액</dt>
+          <dd className="kv-total">{won(view.totalAmount)}</dd>
+        </dl>
+      ) : null}
+    </div>
+  );
+}
+
+function Fulfillment({ view }: { view: ShopOrderView }) {
+  return (
+    <div className="col" style={{ gap: 8 }}>
+      <h2 className="eyebrow">수령 안내</h2>
+      {view.fulfillment === 'DELIVERY' ? (
+        <div className="card-flat col" style={{ gap: 4, padding: '14px 16px' }}>
+          <span className="t-sm fw-b">택배 배송</span>
+          <span className="t-sm muted">
+            {[view.delivery?.recipientName, view.delivery?.recipientPhoneMasked].filter(Boolean).join(' · ')}
+          </span>
+          {view.delivery?.address ? <span className="t-sm">{view.delivery.address}</span> : null}
+        </div>
+      ) : view.fulfillment === 'PICKUP' ? (
+        <div className="card-flat col" style={{ gap: 10, padding: '14px 16px' }}>
+          <span className="t-sm fw-b">현장 수령</span>
+          <span className="t-sm">{fulfillmentTextOf(view)?.replace('현장 수령 ', '') ?? view.pickupWindowText ?? '수령 시간대는 주문 내역에서 확인해 주세요'}</span>
+          {view.pickupVoucherCode ? (
+            <div className="col" style={{ gap: 4 }}>
+              <span className="t-xs muted">교환권</span>
+              <VoucherQr code={view.pickupVoucherCode} />
+              <span className="mono fw-b" style={{ wordBreak: 'break-all' }}>
+                {view.pickupVoucherCode}
+              </span>
+              <span className="t-xs muted">현장 수령 때 이 교환권을 보여 주세요</span>
+            </div>
+          ) : (
+            <span className="t-xs muted">교환권은 수령 전에 주문 내역에서 확인할 수 있습니다</span>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function ShopResultLive({ orderId }: { orderId: string }) {
+  const [phase, setPhase] = useState<ShopResultPhase>('checking');
+  const [status, setStatus] = useState<ShopPaymentStatusLike | null>(null);
+  const [view, setView] = useState<ShopOrderView | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const acceptedAt = useRef(Date.now());
+
+  useEffect(() => {
+    acceptedAt.current = readShopAcceptRecord(sessionStorage, orderId)?.at ?? Date.now();
+    let live = true;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let inFlight = false;
+    const ordersHref = `/my/orders/${encodeURIComponent(orderId)}`;
+
+    const loadDetail = async (api: typeof import('../api/orders')) => {
+      if (!live) return;
+      setLoadingDetail(true);
+      try {
+        const d = await api.getShopOrderDetail(orderId);
+        if (live) setView(toShopOrderView(d));
+      } catch {
+        if (live) setNotice('주문 정보를 불러오지 못했습니다. 주문 내역에서 확인해 주세요');
+      } finally {
+        if (live) setLoadingDetail(false);
+      }
+    };
+
+    const clearOrderLines = () => {
+      const rec = readShopOrderRecord(sessionStorage, orderId);
+      if (!rec) return;
+      removeLinesFromShopCart(rec.lineIds);
+      sessionStorage.removeItem(shopOrderStorageKey(orderId));
+    };
+
+    const schedule = (p: ShopResultPhase, elapsed: number) => {
+      if (timer !== undefined) clearTimeout(timer);
+      const wait = nextShopPollMs(p, elapsed, document.visibilityState === 'visible');
+      if (wait !== null) timer = setTimeout(() => void tick(), wait);
+    };
+
+    const tick = async (): Promise<void> => {
+      if (stopped || inFlight) return;
+      inFlight = true;
+      try {
+        const api = await import('../api/orders');
+        const s = await api.getShopPaymentStatus(orderId);
+        if (!live || stopped) return;
+        const elapsed = Date.now() - acceptedAt.current;
+        const next = shopResultPhaseOf(s.status, elapsed);
+        setStatus(s);
+        setPhase(next);
+        if (next === 'paid' || next === 'awaitingDeposit') await loadDetail(api);
+        if (next === 'paid') {
+          clearOrderLines();
+          return;
+        }
+        schedule(next, elapsed);
+      } catch (e) {
+        if (!live || stopped) return;
+        const api = await import('../api/orders');
+        const out = shopStatusOutcome(api.shopProblemOf(e));
+        if (out.kind === 'gone' || out.kind === 'refresh') {
+          setPhase('gone');
+          return;
+        }
+        if (out.kind === 'notAccepted') {
+          setPhase('notAccepted');
+          return;
+        }
+        if (out.kind === 'expired') {
+          setPhase('expired');
+          return;
+        }
+        const wait = Math.max(2_000, (out.retryAfterSeconds ?? 0) * 1000);
+        if (timer !== undefined) clearTimeout(timer);
+        timer = setTimeout(() => void tick(), wait);
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && timer === undefined && !inFlight) void tick();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    void tick();
+    return () => {
+      live = false;
+      stopped = true;
+      if (timer !== undefined) clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [orderId]);
+
+  const ordersHref = `/my/orders/${encodeURIComponent(orderId)}`;
+  const account = virtualAccountText(status?.virtualAccount);
+  const dueAt = parseTime(status?.virtualAccount?.dueAt);
+
+  if (phase === 'paid') {
+    return (
+      <div className="col" style={{ gap: 20 }}>
+        <section className="card pad-lg col gap-[18px] lg:gap-4" aria-labelledby="shop-done-h">
+          <div className="col items-center gap-2.5 text-center lg:flex-row lg:gap-3.5 lg:text-left" role="alert">
+            <span className="state-icon is-success size-14 lg:size-12">
+              <i className="ic ic-check-circle" aria-hidden="true" />
+            </span>
+            <h1 className="t-xl" id="shop-done-h">
+              주문 완료
+            </h1>
+            <span className="badge badge-success badge-lg">
+              <i className="ic ic-bag" aria-hidden="true" />
+              결제 완료
+            </span>
+          </div>
+          <OrderNumber no={view?.orderNumber ?? orderId} />
+          {view ? <Items view={view} /> : loadingDetail ? <p className="t-sm muted">주문 정보를 불러오는 중입니다</p> : null}
+          {view ? <Fulfillment view={view} /> : null}
+          {view?.sellerName ? <p className="t-xs muted">판매자 {view.sellerName}</p> : null}
+          <Link className="btn btn-primary btn-lg btn-block" href={ordersHref}>
+            주문 상세 보기
+          </Link>
+        </section>
+        {notice ? (
+          <div className="banner banner-warning" role="alert">
+            <i className="ic ic-alert-circle" aria-hidden="true" />
+            <div className="banner-body">{notice}</div>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
+  if (phase === 'awaitingDeposit') {
+    return (
+      <div className="col" style={{ gap: 20 }}>
+        <Center
+          tone="is-primary"
+          icon="ic-bank"
+          title="입금하면 주문이 확정됩니다"
+          role="alert"
+          lead={<p className="t-sm muted">입금 기한 안에 아래 계좌로 입금해 주세요</p>}
+          extra={
+            <>
+              <dl className="kv">
+                <dt>입금 계좌</dt>
+                <dd>{account ?? '계좌를 확인하고 있습니다. 주문 내역에서 다시 확인해 주세요'}</dd>
+                <dt>입금 기한</dt>
+                <dd>{dueAt !== undefined ? dateTimeText(dueAt) : '주문 내역에서 확인해 주세요'}</dd>
+                <dt>주문 번호</dt>
+                <dd className="mono">{view?.orderNumber ?? orderId}</dd>
+              </dl>
+              {view ? <Items view={view} /> : null}
+              <p className="t-sm muted">기한이 지나면 주문이 취소되고 재고가 돌아갑니다</p>
+              <Link className="btn btn-secondary btn-lg btn-block" href={ordersHref}>
+                주문 상세 보기
+              </Link>
+            </>
+          }
+        />
+      </div>
+    );
+  }
+
+  if (phase === 'failed') {
+    return (
+      <div className="col" style={{ gap: 20 }}>
+        <Center
+          tone="is-danger"
+          icon="ic-x-circle"
+          title="결제하지 못했습니다"
+          role="alert"
+          lead={<p className="t-md">{shopPaymentFailureText(status?.reason)}</p>}
+          extra={
+            <div className="col" style={{ gap: 10 }}>
+              <Link className="btn btn-primary btn-lg btn-block" href="/shop/cart">
+                장바구니로 가기
+              </Link>
+              <Link className="link-more self-center" href={ordersHref}>
+                주문 상세 보기
+                <i className="ic ic-chevron-right" aria-hidden="true" />
+              </Link>
+            </div>
+          }
+        />
+      </div>
+    );
+  }
+
+  if (phase === 'notAccepted') {
+    return (
+      <Center
+        tone="is-warning"
+        icon="ic-alert-circle"
+        title="결제가 끝나지 않았습니다"
+        role="alert"
+        lead={<p className="t-md">요금은 청구되지 않았습니다. 장바구니에서 다시 결제해 주세요</p>}
+        extra={
+          <Link className="btn btn-primary btn-lg btn-block" href="/shop/checkout">
+            다시 결제하기
+          </Link>
+        }
+      />
+    );
+  }
+
+  if (phase === 'expired') {
+    return (
+      <Center
+        tone="is-warning"
+        icon="ic-clock"
+        title="주문 시간이 끝났습니다"
+        role="alert"
+        lead={<p className="t-md">재고 예약 시간이 지나 주문이 취소되었습니다. 요금은 청구되지 않았습니다</p>}
+        extra={
+          <Link className="btn btn-primary btn-lg btn-block" href="/shop/cart">
+            장바구니로 가기
+          </Link>
+        }
+      />
+    );
+  }
+
+  if (phase === 'gone') {
+    return (
+      <Center
+        tone="is-warning"
+        icon="ic-alert-circle"
+        title="주문을 찾지 못했습니다"
+        role="alert"
+        lead={<p className="t-md">주문 내역에서 결제 상태를 확인해 주세요</p>}
+        extra={
+          <Link className="btn btn-secondary btn-lg btn-block" href="/my/orders">
+            주문 내역 보기
+          </Link>
+        }
+      />
+    );
+  }
+
+  if (phase === 'cancelled' || phase === 'declined') {
+    return (
+      <Center
+        tone="is-warning"
+        icon="ic-alert-circle"
+        title={phase === 'cancelled' ? '결제를 취소했습니다' : '결제가 승인되지 않았습니다'}
+        role="alert"
+        lead={<p className="t-md">요금은 청구되지 않았습니다. 주문은 결제 전 상태로 남아 있습니다</p>}
+        extra={
+          <div className="col" style={{ gap: 10 }}>
+            <Link className="btn btn-primary btn-lg btn-block" href="/shop/checkout">
+              다시 결제하기
+            </Link>
+            <Link className="link-more self-center" href={ordersHref}>
+              주문 상세 보기
+              <i className="ic ic-chevron-right" aria-hidden="true" />
+            </Link>
+          </div>
+        }
+      />
+    );
+  }
+
+  // checking · checkingLong · unknown · unknownLong
+  const long = phase === 'checkingLong' || phase === 'unknownLong';
+  const unknown = phase === 'unknown' || phase === 'unknownLong';
+  return (
+    <Center
+      tone="is-primary"
+      icon={unknown ? 'ic-history' : 'ic-clock'}
+      title={unknown ? '결제 결과를 확인하고 있습니다' : '결제 확인 중'}
+      lead={
+        <>
+          <p className="t-md">{unknown ? '결제사 답을 기다리고 있습니다. 결과가 확정되는 대로 알려 드립니다' : '결제 접수 뒤 확정까지 몇 초가 걸립니다'}</p>
+          {long ? <p className="t-xs muted">이 화면을 열어 두면 10분 동안 계속 확인합니다</p> : null}
+        </>
+      }
+      extra={
+        <>
+          <Indeterminate label={unknown ? '결제 결과 확인 중' : '결제 확인 중'} />
+          {unknown ? (
+            <div className="banner banner-info">
+              <i className="ic ic-shield" aria-hidden="true" />
+              <div className="banner-body fw-b">확인 중이며 중복 청구는 발생하지 않습니다</div>
+            </div>
+          ) : null}
+          <OrderNumber no={view?.orderNumber ?? orderId} />
+          <Link className="btn btn-secondary btn-lg btn-block" href={ordersHref}>
+            주문 상세 보기
+          </Link>
+        </>
+      }
+    />
+  );
+}

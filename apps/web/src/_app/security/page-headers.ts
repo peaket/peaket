@@ -92,6 +92,8 @@ export const ROUTES: readonly RouteRule[] = [
   req('/queue/[eventId]/verify', 'B', 'web', ['humanCheck', 'identityForm']),
   req('/shop/cart'),
   req('/shop/checkout', 'E', 'checkout'),
+  // 결제사가 돌아오는 주소(서버 merchCheckoutReturnUrls와 같은 경로). 결제창 SDK를 싣지 않아 B 묶음이고, 주소의 결제 값을 외부로 보내지 않도록 no-referrer다
+  req('/shop/checkout/return', 'B', 'return'),
   // 가입 완료(SCR-005)는 [지금 본인확인]으로 기관 창을 연다
   req('/signup/consent', 'B', 'web', ['identityForm']),
   req('/staff', 'B', 'staff'),

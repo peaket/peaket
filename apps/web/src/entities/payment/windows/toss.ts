@@ -1,7 +1,6 @@
 // 토스페이먼츠 주문서형 결제창(docs/frontend.md §5.3, ADR-0253). 결제 화면에서만 동적 import된다.
 import { loadTossPayments } from '@tosspayments/tosspayments-sdk';
-import { type PaymentAttempt, type TossCheckout, tossMethodAllowed } from '../model/payment-attempt';
-import { PaymentWindowError, type PaymentWindow } from './index';
+import { PaymentWindowError, tossMethodAllowed, type PaymentWindow, type WindowAttempt, type WindowTossCheckout } from './index';
 
 export interface TossSdk {
   widgets(p: { customerKey: string }): {
@@ -13,8 +12,8 @@ export interface TossSdk {
 }
 
 /** 시험에서 SDK를 바꿔 끼운다 */
-export function tossWindow(a: PaymentAttempt, load: (clientKey: string) => Promise<TossSdk> = (k) => loadTossPayments(k) as unknown as Promise<TossSdk>): PaymentWindow {
-  const c = a.checkout as TossCheckout;
+export function tossWindow(a: WindowAttempt, load: (clientKey: string) => Promise<TossSdk> = (k) => loadTossPayments(k) as unknown as Promise<TossSdk>): PaymentWindow {
+  const c = a.checkout as WindowTossCheckout;
   let widgets: ReturnType<TossSdk['widgets']> | undefined;
   let methods: { getSelectedPaymentMethod(): Promise<{ method: string }> } | undefined;
   return {

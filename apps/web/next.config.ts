@@ -16,7 +16,7 @@ const seedCssPoc = process.env.PEAKET_POC === 'seed-css';
 // - 해시 방식(SRI)을 켠다: 외부 스크립트에 integrity를 단다(배포 경로의 변조 확인). App Router 인라인 스크립트는 덮지 못한다(SRI PoC, csp/web.spec.mjs).
 // - 화면 묶음별 보안 헤더는 proxy.ts가 단다.
 // 데모 SIMULATOR 결제창은 빌드 값이 있을 때만 묶음에 든다(FE-T21, ADR-0253). 그 밖은 대역을 싣는다
-const simulatorWindowModule = process.env.NEXT_PUBLIC_PEAKET_PG_SIMULATOR === '1' ? './src/_pages/checkout/windows/simulator.ts' : './src/_pages/checkout/windows/simulator-absent.ts';
+const simulatorWindowModule = process.env.NEXT_PUBLIC_PEAKET_PG_SIMULATOR === '1' ? './src/entities/payment/windows/simulator.ts' : './src/entities/payment/windows/simulator-absent.ts';
 
 const config: NextConfig = {
   reactStrictMode: true,

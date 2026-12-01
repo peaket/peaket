@@ -1,13 +1,13 @@
 // 포트원 V2 결제창(docs/frontend.md §5.3, ADR-0253). 결제 화면에서만 동적 import된다. 결과는 forceRedirect로 페이지 이동으로만 받는다.
 import * as PortOne from '@portone/browser-sdk/v2';
-import type { PaymentAttempt, PortoneCheckout } from '../model/payment-attempt';
+import type { WindowAttempt, WindowPortoneCheckout } from './index';
 import { PaymentWindowError, type PaymentWindow } from './index';
 
 export type PortoneRequest = (p: Record<string, unknown>) => Promise<{ code?: string } | undefined>;
 
 /** 시험에서 SDK를 바꿔 끼운다 */
-export function portoneWindow(a: PaymentAttempt, request: PortoneRequest = PortOne.requestPayment as unknown as PortoneRequest): PaymentWindow {
-  const c = a.checkout as PortoneCheckout;
+export function portoneWindow(a: WindowAttempt, request: PortoneRequest = PortOne.requestPayment as unknown as PortoneRequest): PaymentWindow {
+  const c = a.checkout as WindowPortoneCheckout;
   return {
     async mount() {},
     async pay({ payMethod }) {

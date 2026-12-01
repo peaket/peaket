@@ -6,9 +6,9 @@ import { attemptOf, attemptOutcome, nextAttemptKey, readAttemptKey, tossMethodAl
 import { orderOutcome } from './order.ts';
 
 register('../../../shared/lib/test-ts-resolve.mjs', import.meta.url);
-const { tossWindow } = await import('../windows/toss.ts');
-const { portoneWindow } = await import('../windows/portone.ts');
-const { simulatorWindow } = await import('../windows/simulator.ts');
+const { tossWindow } = await import('../../../entities/payment/windows/toss.ts');
+const { portoneWindow } = await import('../../../entities/payment/windows/portone.ts');
+const { simulatorWindow } = await import('../../../entities/payment/windows/simulator.ts');
 
 test('HOT-358 결제 시도 실패 대응: 503 new-payment-paused는 멈춤, 그 밖의 503은 다시 시도', () => {
   assert.deepEqual(attemptOutcome({ status: 503, type: 'new-payment-paused', extensions: { holdRemainingSeconds: 180 }, retryAfterSeconds: 5 }), { kind: 'pay-paused', holdRemainingSeconds: 180, retryAfterSeconds: 5 });
