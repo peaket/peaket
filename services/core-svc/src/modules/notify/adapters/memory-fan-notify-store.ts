@@ -1,7 +1,7 @@
 // BAT-455 메모리 저장소(단위·HTTP 시험). Drizzle 저장소와 같은 규칙을 지킨다.
 import { systemClock, uuidv7 } from '@peaket/platform';
 import type { NotificationDeliveryRecord, NotificationJob, NotificationProviderEventRecord, NotificationSubscription, PushSubscriptionRecord } from '../domain/fan-notify-records.js';
-import type { EnqueueResult, FanNotifyStore } from '../domain/fan-notify-ports.js';
+import type { DeliveryListQuery, EnqueueResult, FanNotifyStore } from '../domain/fan-notify-ports.js';
 
 export const subscriptionKeyOfRow = (r: { accountId: string; eventId: string; kind: string }): string => `${r.accountId}:${r.eventId}:${r.kind}`;
 const cursorOf = (r: NotificationSubscription): string => Buffer.from(`v1:${r.createdAt.getTime()}:${r.id}`, 'utf8').toString('base64url');
@@ -182,6 +182,18 @@ export class MemoryFanNotifyStore implements FanNotifyStore {
   }
   async listDeliveries(accountId: string, limit: number) {
     return this.deliveries.filter((d) => d.accountId === accountId).sort((a, b) => b.sentAt.getTime() - a.sentAt.getTime()).slice(0, limit);
+  }
+  async listDeliveriesForOps(q: DeliveryListQuery) {
+    const rows = this.deliveries
+      .filter((d) => d.deliveryId !== undefined && (!q.statuses || q.statuses.includes(d.status)))
+      .sort((a, b) => b.sentAt.getTime() - a.sentAt.getTime() || ((b.deliveryId ?? '') > (a.deliveryId ?? '') ? 1 : (b.deliveryId ?? '') < (a.deliveryId ?? '') ? -1 : 0));
+    const after = q.after
+      ? rows.filter((r) => {
+          const at = r.sentAt.getTime();
+          return at < q.after!.sentAtMs || (at === q.after!.sentAtMs && (r.deliveryId ?? '') < q.after!.deliveryId);
+        })
+      : rows;
+    return after.slice(0, q.limit);
   }
   async purgeDedupBefore(cutoff: Date) {
     let n = 0;

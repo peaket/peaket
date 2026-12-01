@@ -40,6 +40,7 @@ import {
   type VerificationAppealView,
 } from '../model/live';
 import { ViewerNotice } from './ViewerNotice';
+import { NotificationDeliveriesPanel } from './NotificationDeliveriesPanel';
 
 const TITLE = 'CS 처리함';
 const ops = () => import('@peaket/api-client/endpoints/ops');
@@ -561,6 +562,8 @@ export function ConnectedPage() {
           </div>
         </section>
       </div>
+
+      <NotificationDeliveriesPanel role={role} />
     </>
   );
 }

@@ -1,8 +1,8 @@
 // BAT-455 Drizzle 저장소(0045): 신청·푸시 구독·발송 원장(core_app·core_notify, docs/data.md §2 ⑥).
 // 원장은 중복 키를 먼저 넣고 들어갔을 때만 작업을 적는다(ADR-0109). 임대는 짧은 트랜잭션에서 FOR UPDATE SKIP LOCKED로 건다.
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { type Database, systemClock, uuidv7 } from '@peaket/platform';
-import type { EnqueueResult, FanNotifyStore } from '../../domain/fan-notify-ports.js';
+import type { DeliveryListQuery, EnqueueResult, FanNotifyStore } from '../../domain/fan-notify-ports.js';
 import type { NotificationDeliveryRecord, NotificationJob, NotificationProviderEventRecord, NotificationSubscription, PushSubscriptionRecord } from '../../domain/fan-notify-records.js';
 import { notificationDedup, notificationDelivery, notificationJob, notificationProviderEvent, notificationSubscription, pushSubscription } from './schema.js';
 import { enqueueNotificationJob } from './notification-enqueue.js';
@@ -256,6 +256,22 @@ export class DrizzleFanNotifyStore implements FanNotifyStore {
   }
   async listDeliveries(accountId: string, limit: number) {
     const rows = await this.db.db.select().from(notificationDelivery).where(eq(notificationDelivery.accountId, accountId)).orderBy(desc(notificationDelivery.sentAt)).limit(limit);
+    return rows.map(delivery);
+  }
+  async listDeliveriesForOps(q: DeliveryListQuery) {
+    const conds = [isNotNull(notificationDelivery.deliveryId)];
+    if (q.statuses && q.statuses.length > 0) conds.push(inArray(notificationDelivery.status, [...q.statuses]));
+    if (q.after) {
+      const at = new Date(q.after.sentAtMs);
+      const next = or(lt(notificationDelivery.sentAt, at), and(eq(notificationDelivery.sentAt, at), lt(notificationDelivery.deliveryId, q.after.deliveryId)));
+      if (next) conds.push(next);
+    }
+    const rows = await this.db.db
+      .select()
+      .from(notificationDelivery)
+      .where(and(...conds))
+      .orderBy(desc(notificationDelivery.sentAt), desc(notificationDelivery.deliveryId))
+      .limit(q.limit);
     return rows.map(delivery);
   }
   async purgeDedupBefore(cutoff: Date) {

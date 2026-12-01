@@ -40,7 +40,9 @@ import { NotifyWorkerMetrics, ProviderEvents, ProviderEventsMetrics, type Provid
 import { ProviderEventsController } from './inbound/provider-events.controller.js';
 import { NotifyWebhookController } from './inbound/notify-webhook.controller.js';
 import { InternalNotifyResendController } from './inbound/internal-notify-resend.controller.js';
+import { InternalNotifyDeliveriesController } from './inbound/internal-notify-deliveries.controller.js';
 import { NotificationResends } from './application/notification-resends.js';
+import { NotificationDeliveries } from './application/notification-deliveries.js';
 import { NotificationTemplateSubmissions } from './application/template-submissions.js';
 import type { SolapiTemplateTransport } from './domain/template-submission.js';
 import type { AbsorbedNoticeInbox, BookingNoticeReader, FanNotifyStore, MailTransport, NoticeCatalogView, NotifyCsCaseSink, NotificationEventDirectory, NotifyHeldEvents, NotifySignals, PushLookup, PushTransport, RecipientDirectory, SmsTransport, VapidConfig } from './domain/fan-notify-ports.js';
@@ -206,6 +208,11 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
       inject: [FAN_NOTIFY_SENDER_STORE, NOTIFICATION_INBOX_STORE, CLOCK],
     },
     {
+      provide: NotificationDeliveries,
+      useFactory: (s: FanNotifyStore, r: RecipientDirectory) => new NotificationDeliveries({ store: s, recipients: r, log: (line) => console.log(JSON.stringify(line)) }),
+      inject: [FAN_NOTIFY_SENDER_STORE, FAN_NOTIFY_RECIPIENTS],
+    },
+    {
       provide: FanNotificationWorker,
       useFactory: (s: FanNotifyStore, m: MailTransport, p: PushTransport, r: RecipientDirectory, c: Clock, k: string, v?: VapidConfig) =>
         new FanNotificationWorker({
@@ -299,7 +306,7 @@ export class NotifyModule {
       },
       ...fan.providers,
     ];
-    const controllers = [PartnerWebhookController, InternalWebhookEventController, InternalNotifyController, FanNotifyController, FanNotificationInboxController, InternalNotifyIdentityController, InternalNotifyTicketController, InternalNotifyTransferController, ProviderEventsController, NotifyWebhookController, InternalNotifyResendController];
+    const controllers = [PartnerWebhookController, InternalWebhookEventController, InternalNotifyController, FanNotifyController, FanNotificationInboxController, InternalNotifyIdentityController, InternalNotifyTicketController, InternalNotifyTransferController, ProviderEventsController, NotifyWebhookController, InternalNotifyResendController, InternalNotifyDeliveriesController];
     if (o.storage === 'database') {
       return {
         module: NotifyModule,

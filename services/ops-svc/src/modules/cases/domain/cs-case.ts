@@ -31,6 +31,8 @@ export const CS_CASE_KINDS = [
   'PG_BALANCE_MISMATCH',
   'APPEAL',
   'FRAUD_OBJECTION_COMPENSATION',
+  // 알림 미도달(notify §4.10.1, ADR-0389). 대상 = deliveryId. 기한 1영업일 [가정]
+  'NOTIFICATION_UNDELIVERED',
   // payment-svc 대사 미완 결제가 풀린 뒤의 조정 제안(F-07-8 I-05, ADR-0380 결정 7). 대상 = 정산서 ID. 조정 자체는 SETTLEMENT_ADJUSTMENT 2인 승인으로만 적용한다
   'SETTLEMENT_ADJUSTMENT_SUGGESTED',
 ] as const;

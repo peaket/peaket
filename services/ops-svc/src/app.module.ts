@@ -54,10 +54,11 @@ import {
   type HomeLayoutStore,
 } from './modules/home-layout/index.js';
 import { AlertsModule, DrizzleOpsAlertStore, MemoryOpsAlertStore, type OpsAlertStore } from './modules/alerts/index.js';
+import { CsUndeliveredCases, NotificationDeliveriesModule, type NotificationDeliveryCore, type NotificationUndeliveredCases } from './modules/notification-deliveries/index.js';
 import { LiveModule, OpsLiveFeed, widgetSourcesFromEnv, type LiveModuleExtras } from './modules/live/index.js';
 import { PriorityModule, type PriorityModuleDeps } from './modules/priority/index.js';
 import { ScannerDevicesModule, type TicketScannerDevices } from './modules/scanner-devices/index.js';
-import { PayoutsModule, UnavailableApprovalVerifier, type PayoutsModuleDeps } from './modules/payouts/index.js';
+import { PayoutsModule, UnavailableApprovalVerifier, type ApprovalReauthVerifier, type PayoutsModuleDeps } from './modules/payouts/index.js';
 import { ApprovalsModule, type ApprovalsModuleDeps } from './modules/approvals/index.js';
 import { BotReviewModule, type BotReviewSignals, type BotReviewSource, type TrustLabels } from './modules/bot-review/index.js';
 import { RealtimeTableModule, RtWidgetSource, type RealtimeTableModuleDeps } from './modules/realtime-table/index.js';
@@ -143,6 +144,12 @@ interface CommonWiring {
   readonly scannerDevices?: TicketScannerDevices;
   /** 시험에서 감사 체인을 넘겨 기록을 확인한다. 없으면 DB/메모리 체인을 만든다 */
   readonly auditChain?: AuditChain & AuditChainReader;
+  /** F-06-9 CS 다시 보내기·알림 미도달 목록: 시험 core 대역·CS 건 연결. 없으면 환경 값(core HTTP)과 기본 CS 건 연결을 쓴다 */
+  readonly notificationDeliveries?: {
+    readonly core?: NotificationDeliveryCore;
+    readonly cases?: NotificationUndeliveredCases;
+    readonly reauth?: ApprovalReauthVerifier;
+  };
   /** 지급 승인 업무(BAT-610 잔여). 없으면 메모리 저장·503 payment 클라이언트로 조립한다 */
   readonly payouts?: PayoutsModuleDeps;
   /** 계약 조건 변경 승인 업무(BAT-615). 없으면 메모리 저장·메모리 core 대역, 재인증은 닫힌 대역이다 */
@@ -312,6 +319,20 @@ function casesModule(o: CommonWiring, kit: CsCaseKit, background: { csCaseDeadli
   });
 }
 
+/**
+ * F-06-9 CS 다시 보내기·알림 미도달 목록(SCR-045, notify §4.10.1). core는 환경 값(PEAKET_CORE_HTTP_URL)이 없으면 503이다.
+ * 재인증은 승인·지급과 같은 검증기(act OPS_COMMAND)를 쓰고, 503일 때 남기는 CS 건은 기존 cases 저장소를 쓴다.
+ */
+function notificationDeliveriesModule(o: CommonWiring, cases: CsCaseKit, chain: AuditChain & AuditChainReader): DynamicModule {
+  const reauth = o.notificationDeliveries?.reauth ?? o.approvals?.reauth ?? o.payouts?.reauth;
+  return NotificationDeliveriesModule.register({
+    ...(o.notificationDeliveries?.core ? { core: o.notificationDeliveries.core } : {}),
+    ...(reauth ? { reauth } : {}),
+    cases: o.notificationDeliveries?.cases ?? new CsUndeliveredCases(cases.store, o.calendar),
+    audit: chain,
+  });
+}
+
 /** CS 처리함 부품 한 벌(건 요청 처리기·기한 알림·실패한 승인 업무의 건·이의 보낼 호출·답변 감사) */
 function caseKitOf(o: CommonWiring, store: import('./modules/cases/index.js').CsCaseStore & CsAppealStore, alerts: OpsAlertStore, audit?: import('./modules/audit/index.js').AuditChain & Partial<Pick<import('./modules/audit/index.js').AuditChainReader, 'entriesOfRecord'>>): CsCaseKit {
   return csCaseKit({ store, alerts, ...(o.calendar ? { calendar: o.calendar } : {}), ...(o.caseSignals ? { signals: o.caseSignals } : {}), ...(o.csAppeals ? { appeals: o.csAppeals } : {}), ...(audit ? { audit } : {}) });
@@ -428,6 +449,7 @@ export class AppModule {
           }),
           LiveModule.register(new OpsLiveFeed({ commands: store, checkpoints }), liveExtrasOf(o)),
           casesModule(o, cases, background, background),
+          notificationDeliveriesModule(o, cases, chain),
           AlertsModule.register(alerts),
           ...(o.priority ? [PriorityModule.register({ ...o.priority, audit: chain })] : []),
           ...(o.scannerDevices ? [ScannerDevicesModule.register({ devices: o.scannerDevices, audit: chain })] : []),
@@ -522,6 +544,7 @@ export class AppModule {
         AuditModule.register(checkpoints, { intake: new MemoryAuditIntakeStore(chain), ...(o.auditSignals ? { signals: o.auditSignals } : {}) }),
         LiveModule.register(new OpsLiveFeed({ commands: store, checkpoints }), liveExtrasOf(o)),
         casesModule(o, cases, undefined, o.background === false ? undefined : o.background),
+        notificationDeliveriesModule(o, cases, chain),
         AlertsModule.register(memoryAlerts),
         ...(o.priority ? [PriorityModule.register({ ...o.priority, audit: chain })] : []),
         ...(o.scannerDevices ? [ScannerDevicesModule.register({ devices: o.scannerDevices, audit: chain })] : []),

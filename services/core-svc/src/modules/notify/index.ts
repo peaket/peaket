@@ -129,6 +129,22 @@ export { ProviderEventsController } from './inbound/provider-events.controller.j
 export { NotifyWebhookController } from './inbound/notify-webhook.controller.js';
 export { InternalNotifyResendController, InternalNotifyResendBody, InternalNotifyResendResponse } from './inbound/internal-notify-resend.controller.js';
 export { NotificationResends, NotifyResendProblem, RESEND_LIMITS, type NotificationResendsDeps, type ResendInput } from './application/notification-resends.js';
+export {
+  DELIVERY_LIST_LIMIT_DEFAULT,
+  DELIVERY_LIST_LIMIT_MAX,
+  DELIVERY_LIST_STATUSES,
+  NotificationDeliveries,
+  NotifyDeliveryListProblem,
+  UNDELIVERED_STATUSES,
+  decodeDeliveryCursor,
+  deliveryListQueryOf,
+  encodeDeliveryCursor,
+  type NotificationDeliveryItemView,
+  type NotificationDeliveryListQuery,
+  type NotificationDeliveryPageView,
+  type NotificationDeliveriesDeps,
+} from './application/notification-deliveries.js';
+export { InternalNotifyDeliveriesController } from './inbound/internal-notify-deliveries.controller.js';
 
 // F-06-11 알림 템플릿 제공자 제출·상태 확인(SCR-073, ADR-0391 결정 5)
 export {

@@ -1,5 +1,5 @@
 // BAT-455 팬 알림 저장·전송 포트: 신청·푸시 구독·발송 원장·받는 사람 조회·이메일·웹 푸시.
-import type { NotificationChannel, ProviderStatus } from './fan-notify.js';
+import type { DeliveryStatus, NotificationChannel, ProviderStatus } from './fan-notify.js';
 import type { NotificationSubscription, PushSubscriptionRecord, NotificationJob, NotificationDeliveryRecord, NotificationProviderEventRecord } from './fan-notify-records.js';
 
 export * from './fan-notify-records.js';
@@ -21,6 +21,16 @@ export interface SubscriptionPage {
 
 export interface EnqueueResult {
   created: boolean;
+}
+
+/**
+ * CS 처리함의 알림 미도달 건 목록(d5 §7.6, notify §4.10.1). 원장은 `sentAt` 내림차순·`deliveryId` 내림차순이다.
+ * `after`는 마지막으로 준 행(그 행 다음부터). `deliveryId`가 없는 옛 행은 다시 보낼 수 없어 넣지 않는다.
+ */
+export interface DeliveryListQuery {
+  readonly statuses?: readonly DeliveryStatus[];
+  readonly after?: { readonly sentAtMs: number; readonly deliveryId: string } | undefined;
+  readonly limit: number;
 }
 
 export interface FanNotifyStore {
@@ -58,6 +68,8 @@ export interface FanNotifyStore {
   /** 제공자 웹훅의 메시지 ID로 마지막 배송을 찾는다 */
   findDeliveryByProviderMessageId(providerMessageId: string): Promise<NotificationDeliveryRecord | undefined>;
   listDeliveries(accountId: string, limit: number): Promise<NotificationDeliveryRecord[]>;
+  /** CS 처리함 알림 미도달 건 목록(공개 API가 아니라 ops-svc 내부 호출만). delivery_id가 있는 행만 준다 */
+  listDeliveriesForOps(q: DeliveryListQuery): Promise<NotificationDeliveryRecord[]>;
   purgeDedupBefore(cutoff: Date): Promise<number>;
 
   // 제공자 사건(notification_provider_event, ADR-0388). 본문·주소·전화번호는 넣지 않는다

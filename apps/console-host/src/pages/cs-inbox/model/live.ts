@@ -98,6 +98,7 @@ const KIND_LABELS: Readonly<Record<string, string>> = {
   RIGHTS_REQUEST: '권리 침해 삭제 요청',
   VERIFICATION_APPEAL: '추가 검증 이의',
   JUDGEMENT_PENDING: '판정 대기',
+  NOTIFICATION_UNDELIVERED: '알림 미도달',
   STATEMENT_DISPUTE: '정산 이의',
   MINOR_CONTRACT_CANCEL: '미성년자 계약 취소',
   SELLER_KYC_REQUIRED: 'KYC 필요',
