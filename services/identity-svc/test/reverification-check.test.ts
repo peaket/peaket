@@ -264,7 +264,7 @@ describe('ReverificationCheckService(gRPC) 요청 모양과 장애', () => {
     const store: CheckStore = {
       claimsOf: async (id) => {
         calls.claimsOf++;
-        return o.claims ? o.claims(id) : { pid: STRANGER_PID };
+        return o.claims ? o.claims(id) : { pid: STRANGER_PID, verifiedAt: 0 };
       },
       reverificationSince: async (id, nb) => {
         calls.reverificationSince++;

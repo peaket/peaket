@@ -209,6 +209,13 @@ export interface SessionTx {
    * 계정 행이 없으면 null
    */
   saveConsent(r: { accountId: string; kind: ConsentKind; noticeVersion: string; channels: string | null; now: number }): Promise<{ agreedAt: number } | null>;
+  /**
+   * 그 계정의 그 종류 동의 행을 모두 지운다(openapi DELETE /v1/identity/consents/{kind}, SCR-017 ④, docs/data.md consent
+   * '선택 동의를 철회하면 그 종류의 행을 지운다'). 판과 상관없이 전부 지우고 지운 줄 수를 준다. 다른 계정의 행은 건드리지 않는다
+   */
+  deleteConsentsOf(accountId: string, kind: ConsentKind): Promise<number>;
+  /** 계정의 휴대폰 번호를 비운다(PRIVACY_PHONE 철회, openapi deleteIdentityConsent [가정]) */
+  clearPhone(accountId: string): Promise<void>;
   /** before 때나 그 전에 만든 가입 전 ACTIVE 계정 ID(최대 limit개, 정비 signup-incomplete-purge) */
   incompleteSignupsBefore(before: number, limit: number): Promise<string[]>;
   /**

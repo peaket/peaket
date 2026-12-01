@@ -1,5 +1,5 @@
-// 계정 설정의 프로필·선택 동의 저장소(실제 PostgreSQL): DrizzleSessionStore.profileOf·saveConsent와
-// DrizzleVerificationStore.claimsOf의 본인확인 일시(openapi GET /v1/identity/profile, PUT /v1/identity/consents/{kind}, SCR-017 ①·④·⑦).
+// 계정 설정의 프로필·선택 동의 저장소(실제 PostgreSQL): DrizzleSessionStore.profileOf·saveConsent·deleteConsentsOf·clearPhone과
+// DrizzleVerificationStore.claimsOf의 본인확인 일시(openapi GET /v1/identity/profile, PUT·DELETE /v1/identity/consents/{kind}, SCR-017 ①·④·⑦).
 // 메모리 저장소 시험(test/identity-profile-http.test.ts)과 같은 규칙을 실제 어댑터에서도 본다.
 import 'reflect-metadata';
 import { createDatabase, type Database, systemClock } from '@peaket/platform';
@@ -106,5 +106,34 @@ describe('getIdentityProfile② 본인확인 일시(PostgreSQL)', () => {
     const claims = await verifications.claimsOf(accountId);
     expect(claims).toMatchObject({ verifiedAt: NOW + 30_000 });
     expect(typeof claims?.pid).toBe('string');
+  });
+});
+
+describe('deleteIdentityConsent 철회 저장소(PostgreSQL)', () => {
+  test('deleteConsentsOf는 그 계정·종류의 모든 판을 지우고 다른 계정은 남기며, clearPhone은 번호만 비운다', async () => {
+    const a = await signedUp();
+    const b = await signedUp();
+    await store.transaction((tx) => tx.saveConsent({ accountId: a.accountId, kind: 'MARKETING', noticeVersion: NOTICE, channels: 'EMAIL,PUSH', now: NOW }));
+    await store.transaction((tx) => tx.saveConsent({ accountId: a.accountId, kind: 'MARKETING', noticeVersion: '2026-12-01', channels: 'EMAIL,PUSH', now: NOW + 1_000 }));
+    await store.transaction((tx) => tx.saveConsent({ accountId: b.accountId, kind: 'MARKETING', noticeVersion: NOTICE, channels: 'EMAIL,PUSH', now: NOW }));
+
+    // 철회는 한 트랜잭션이다(부르는 쪽 유스케이스와 같은 차례)
+    const removed = await store.transaction(async (tx) => {
+      const n = await tx.deleteConsentsOf(a.accountId, 'MARKETING');
+      await tx.clearPhone(a.accountId);
+      return n;
+    });
+    expect(removed).toBe(2);
+    const aProfile = await store.profileOf(a.accountId);
+    expect(aProfile!.phone).toBeNull();
+    expect(aProfile!.consents.filter((c) => c.kind === 'MARKETING')).toEqual([]);
+    // 다른 종류(가입 마무리의 TERMS·PRIVACY_REQUIRED·PRIVACY_PHONE)는 남는다
+    expect(aProfile!.consents.map((c) => c.kind).sort()).toEqual(['PRIVACY_PHONE', 'PRIVACY_REQUIRED', 'TERMS']);
+
+    const bProfile = await store.profileOf(b.accountId);
+    expect(bProfile!.phone).toBe('01012345678');
+    expect(bProfile!.consents.filter((c) => c.kind === 'MARKETING').map((c) => c.noticeVersion)).toEqual([NOTICE]);
+    // 없는 동의를 다시 지워도 0줄이다(멱등)
+    expect(await store.transaction((tx) => tx.deleteConsentsOf(a.accountId, 'MARKETING'))).toBe(0);
   });
 });

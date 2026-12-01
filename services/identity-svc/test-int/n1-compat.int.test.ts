@@ -185,9 +185,10 @@ describe('D-T8 identity N-1 앱(713b522a) 호환', () => {
     });
 
     const verifications = new DrizzleVerificationStore(database);
-    expect(await verifications.claimsOf(result.fixture.verifiedAccountId)).toEqual({
-      pid: result.fixture.newPid.toString('base64url'),
-    });
+    const claims = await verifications.claimsOf(result.fixture.verifiedAccountId);
+    expect(claims).toMatchObject({ pid: result.fixture.newPid.toString('base64url') });
+    // 본인확인 일시도 함께 준다(계정 설정의 프로필, SCR-017 ①)
+    expect(typeof claims?.verifiedAt).toBe('number');
     expect(await verifications.pidKeyVersionsInUse()).toContain(2);
   });
 

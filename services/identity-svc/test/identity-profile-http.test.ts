@@ -1,4 +1,4 @@
-// 계정 설정의 프로필·선택 동의 REST 경로(openapi GET /v1/identity/profile, PUT /v1/identity/consents/{kind},
+// 계정 설정의 프로필·선택 동의 REST 경로(openapi GET /v1/identity/profile, PUT·DELETE /v1/identity/consents/{kind},
 // docs/features/identity.md §8, SCR-017 ①·④·⑦, FR-017, POL-019·023). 메모리 조립(AppModule memory)과 http.inject로 본다.
 // 본인확인 여부는 실제 본인확인 확정 경로(StartVerification·ConfirmVerification)로 채운다: 계정 클레임(ACCOUNT_CLAIMS)까지 진짜 코드를 지난다.
 import 'reflect-metadata';
@@ -7,7 +7,9 @@ import { createService, fakeClock } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import type { MemorySessionStore } from '../src/modules/session/adapters/memory-session-store.js';
-import { ConsentError, PutIdentityConsent } from '../src/modules/session/application/put-identity-consent.js';
+import { ConsentError } from '../src/modules/session/application/consent-error.js';
+import { DeleteIdentityConsent } from '../src/modules/session/application/delete-identity-consent.js';
+import { PutIdentityConsent } from '../src/modules/session/application/put-identity-consent.js';
 import { SESSION_STORE } from '../src/modules/session/domain/ports.js';
 import { CreateSession, EndSession, JoseTokenSigner, TokenKeyRing } from '../src/modules/session/index.js';
 import { ConfirmVerification } from '../src/modules/verification/application/confirm-verification.js';
@@ -49,6 +51,9 @@ const login = (email: string | null = null) => svc.app.get(CreateSession).run({ 
 const fan = (s: Fan) => ({ 'x-user-id': s.accountId, 'x-session-id': s.sessionId, 'x-user-aud': 'fan', 'x-user-scope': '', 'content-type': 'application/json' });
 const getProfile = (s: Fan) => svc.http.inject({ method: 'GET', url: PROFILE, headers: fan(s) });
 const putConsent = (s: Fan, kind: string) => svc.http.inject({ method: 'PUT', url: `${CONSENTS}/${kind}`, headers: fan(s) });
+// 철회는 본문이 없다: application/json 머리를 붙이지 않는다(빈 JSON 본문으로 400이 나지 않게)
+const deleteConsent = (s: Fan, kind: string) =>
+  svc.http.inject({ method: 'DELETE', url: `${CONSENTS}/${kind}`, headers: { 'x-user-id': s.accountId, 'x-session-id': s.sessionId, 'x-user-aud': 'fan', 'x-user-scope': '' } });
 const signup = (s: Fan, body: Record<string, unknown>) => svc.http.inject({ method: 'POST', url: '/v1/identity/signup-completions', headers: fan(s), payload: JSON.stringify({ ageOver14: true, ...body }) });
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -171,5 +176,95 @@ describe('PUT /v1/identity/consents/{kind}(putIdentityConsent)', () => {
     const p = await putConsent(s, 'MARKETING');
     expect(p.statusCode).toBe(401);
     expect(p.headers['www-authenticate']).toBeTruthy();
+  });
+});
+
+describe('DELETE /v1/identity/consents/{kind}(deleteIdentityConsent)', () => {
+  test('SCR017_철회①⑧_204이고_그_계정·종류의_모든_판_행을_지우며_no-store다', async () => {
+    const s = await login();
+    expect((await putConsent(s, 'MARKETING')).statusCode).toBe(200);
+    // 지난 판의 행도 함께 지우는지 본다("그 종류의 행을 지운다", docs/data.md consent)
+    const oldAt = clock.now() - 86_400_000;
+    expect(await store.transaction((tx) => tx.saveConsent({ accountId: s.accountId, kind: 'MARKETING', noticeVersion: '2026-10-01', channels: 'EMAIL', now: oldAt }))).toEqual({ agreedAt: oldAt });
+    expect(store.consentsOf(s.accountId).filter((c) => c.kind === 'MARKETING')).toHaveLength(2);
+
+    const r = await deleteConsent(s, 'MARKETING');
+    expect(r.statusCode).toBe(204);
+    expect(r.headers['cache-control']).toBe('no-store');
+    expect(store.consentsOf(s.accountId)).toEqual([]);
+    expect(JSON.parse((await getProfile(s)).body).consents).toEqual([]);
+  });
+
+  test('SCR017_철회②_동의가_없어도_204다(멱등)', async () => {
+    const s = await login();
+    expect((await deleteConsent(s, 'MARKETING')).statusCode).toBe(204);
+    expect((await deleteConsent(s, 'MARKETING')).statusCode).toBe(204);
+    expect((await deleteConsent(s, 'PRIVACY_PHONE')).statusCode).toBe(204);
+    expect(store.consentsOf(s.accountId)).toEqual([]);
+  });
+
+  test('SCR017_철회③_휴대폰_번호_수집을_철회하면_계정의_휴대폰_번호도_비우고_저장된_예매자_정보는_그대로다', async () => {
+    const s = await login();
+    expect((await signup(s, { consents: { terms: true, privacy: true, marketing: false, phone: true }, nickname: '번호철회팬', phone: '01012345678' })).statusCode).toBe(200);
+    store.setSavedBooker(s.accountId, { name: '김민지', phone: '01099998888' });
+    expect(JSON.parse((await getProfile(s)).body)).toMatchObject({ phoneMasked: '010-****-5678', savedBookerName: '김민지', savedBookerPhone: '01099998888' });
+
+    const r = await deleteConsent(s, 'PRIVACY_PHONE');
+    expect(r.statusCode).toBe(204);
+    expect(r.headers['cache-control']).toBe('no-store');
+    expect(store.accountOf(s.accountId)?.phone).toBeNull();
+    expect(JSON.parse((await getProfile(s)).body)).toMatchObject({
+      phoneMasked: null,
+      savedBookerName: '김민지',
+      savedBookerPhone: '01099998888',
+      consents: [
+        { kind: 'TERMS', noticeVersion: NOTICE, channels: null },
+        { kind: 'PRIVACY_REQUIRED', noticeVersion: NOTICE, channels: null },
+      ],
+    });
+  });
+
+  test('SCR017_철회④_마케팅을_철회해도_휴대폰_번호는_그대로다', async () => {
+    const s = await login();
+    expect((await signup(s, { consents: { terms: true, privacy: true, marketing: true, phone: true }, nickname: '마케팅철회팬', phone: '01012345678' })).statusCode).toBe(200);
+
+    expect((await deleteConsent(s, 'MARKETING')).statusCode).toBe(204);
+    expect(store.accountOf(s.accountId)?.phone).toBe('01012345678');
+    expect(store.consentsOf(s.accountId).map((c) => c.kind)).toEqual(['TERMS', 'PRIVACY_REQUIRED', 'PRIVACY_PHONE']);
+    expect(JSON.parse((await getProfile(s)).body)).toMatchObject({ phoneMasked: '010-****-5678' });
+  });
+
+  test('SCR017_철회⑤_다른_계정의_동의와_휴대폰_번호는_건드리지_않는다', async () => {
+    const a = await login();
+    const b = await login();
+    expect((await signup(a, { consents: { terms: true, privacy: true, marketing: true, phone: true }, nickname: '에이팬', phone: '01011112222' })).statusCode).toBe(200);
+    expect((await signup(b, { consents: { terms: true, privacy: true, marketing: true, phone: true }, nickname: '비팬', phone: '01033334444' })).statusCode).toBe(200);
+
+    expect((await deleteConsent(a, 'PRIVACY_PHONE')).statusCode).toBe(204);
+    expect(store.accountOf(a.accountId)?.phone).toBeNull();
+    expect(store.accountOf(b.accountId)?.phone).toBe('01033334444');
+    expect(store.consentsOf(b.accountId).map((c) => c.kind)).toEqual(['TERMS', 'PRIVACY_REQUIRED', 'PRIVACY_PHONE', 'MARKETING']);
+
+    expect((await deleteConsent(b, 'MARKETING')).statusCode).toBe(204);
+    // 에이의 남은 동의는 비의 철회에 영향받지 않는다
+    expect(store.consentsOf(a.accountId).map((c) => c.kind)).toEqual(['TERMS', 'PRIVACY_REQUIRED', 'MARKETING']);
+  });
+
+  test('SCR017_철회⑥_세션이_없거나_끝났으면_401이다 [ASVS v5.0.0-7.4.1]', async () => {
+    // 신원 판정이 요청 검사보다 먼저다: 모르는 종류도 세션이 없으면 400이 아니라 401이다
+    expect((await svc.http.inject({ method: 'DELETE', url: `${CONSENTS}/TERMS` })).statusCode).toBe(401);
+
+    const s = await login();
+    await svc.app.get(EndSession).run({ sessionId: s.sessionId, accountId: s.accountId });
+    const d = await deleteConsent(s, 'MARKETING');
+    expect(d.statusCode).toBe(401);
+    expect(d.headers['www-authenticate']).toBeTruthy();
+  });
+
+  test('SCR017_철회⑦_선택_동의가_아닌_종류는_400이고_유스케이스도_같은_규칙을_지킨다', async () => {
+    const s = await login();
+    for (const kind of ['TERMS', 'PRIVACY_REQUIRED', 'UNKNOWN']) expect((await deleteConsent(s, kind)).statusCode).toBe(400);
+    expect(store.consentsOf(s.accountId)).toEqual([]);
+    await expect(svc.app.get(DeleteIdentityConsent).run({ accountId: s.accountId, sessionId: s.sessionId, kind: 'TERMS' })).rejects.toThrow(ConsentError);
   });
 });

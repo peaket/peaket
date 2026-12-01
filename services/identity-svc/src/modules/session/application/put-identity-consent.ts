@@ -7,18 +7,9 @@ import { SESSION_STORE, type SessionStore } from '../domain/ports.js';
 import { isOptionalConsentKind, type OptionalConsentKind } from '../domain/profile.js';
 import { CONSENT_NOTICE_VERSIONS, MARKETING_CHANNELS } from '../domain/signup.js';
 import { AccountError } from './account-error.js';
+import { ConsentError } from './consent-error.js';
 import { requireLiveSession } from './get-account-summary.js';
 import type { IdentityConsentView } from './get-identity-profile.js';
-
-export type ConsentErrorCode = 'KIND_NOT_ALLOWED';
-
-/** 선택 동의가 아닌 종류(받는 층이 400으로 바꾼다) */
-export class ConsentError extends Error {
-  constructor(readonly code: ConsentErrorCode) {
-    super(`선택 동의가 아닌 종류: ${code}`);
-    this.name = 'ConsentError';
-  }
-}
 
 /** 마케팅만 수신 채널이 있다(docs/planning/03 §1.2, 가입 마무리와 같은 기본값) */
 const channelsOf = (kind: OptionalConsentKind): string | null => (kind === 'MARKETING' ? MARKETING_CHANNELS : null);

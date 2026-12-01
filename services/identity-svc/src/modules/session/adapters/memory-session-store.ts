@@ -581,6 +581,20 @@ export class MemorySessionStore implements SessionStore {
         s.consents.set(key, { accountId: r.accountId, kind: r.kind, noticeVersion: r.noticeVersion, channels: r.channels, agreedAt: r.now });
         return { agreedAt: r.now };
       },
+      deleteConsentsOf: async (accountId, kind) => {
+        // PostgreSQL 저장소와 같은 규칙: 그 계정·종류의 행을 판과 상관없이 모두 지운다
+        let n = 0;
+        for (const [k, c] of s.consents)
+          if (c.accountId === accountId && c.kind === kind) {
+            s.consents.delete(k);
+            n++;
+          }
+        return n;
+      },
+      clearPhone: async (accountId) => {
+        const a = s.accounts.get(accountId);
+        if (a) a.phone = null;
+      },
       incompleteSignupsBefore: async (before, limit) =>
         [...s.accounts.values()]
           .filter((a) => a.status === 'ACTIVE' && !a.ageVerified && a.createdAt <= before)

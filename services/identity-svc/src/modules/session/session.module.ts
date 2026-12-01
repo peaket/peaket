@@ -43,6 +43,7 @@ import { COOKIE_DOMAIN, TokenController } from './inbound/token.controller.js';
 import { AccountSummaryController } from './inbound/account-summary.controller.js';
 import { ProfileController } from './inbound/profile.controller.js';
 import { GetAccountSummary } from './application/get-account-summary.js';
+import { DeleteIdentityConsent } from './application/delete-identity-consent.js';
 import { GetIdentityProfile } from './application/get-identity-profile.js';
 import { PutIdentityConsent } from './application/put-identity-consent.js';
 import { CompleteSignup } from './application/complete-signup.js';
@@ -161,6 +162,7 @@ export class SessionModule {
         GetAccountSummary,
         GetIdentityProfile,
         PutIdentityConsent,
+        DeleteIdentityConsent,
         CompleteSignup,
         CheckNickname,
         CancelSignup,

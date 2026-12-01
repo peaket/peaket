@@ -578,6 +578,13 @@ export class DrizzleSessionStore implements SessionStore {
         // 같은 순간 탈퇴·병합이 동의 행을 지웠으면 없는 것으로 답한다(부르는 쪽이 401로 답한다)
         return cur ? { agreedAt: cur.agreedAt.getTime() } : null;
       },
+      deleteConsentsOf: async (accountId, kind) =>
+        // 그 종류의 행을 판과 상관없이 모두 지운다(data.md consent). 계정 ID를 함께 걸어 다른 계정은 건드리지 않는다
+        (await tx.delete(consent).where(and(eq(consent.accountId, accountId), eq(consent.kind, kind))).returning({ id: consent.id })).length,
+      clearPhone: async (accountId) => {
+        // PRIVACY_PHONE 철회: 수집 근거가 사라진 번호를 남기지 않는다(openapi deleteIdentityConsent [가정])
+        await tx.update(account).set({ phone: null }).where(eq(account.id, accountId));
+      },
       incompleteSignupsBefore: async (before, limit) =>
         (
           await tx
