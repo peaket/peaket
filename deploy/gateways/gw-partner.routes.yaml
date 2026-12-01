@@ -783,27 +783,11 @@ spec:
           method: OPTIONS
         - path:
             type: RegularExpression
-            value: /v1/partner/events/[^/]+/flags
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/partner/events/[^/]+/flags
-          method: OPTIONS
-        - path:
-            type: RegularExpression
             value: /v1/partner/events/[^/]+/fraud-report
           method: GET
         - path:
             type: RegularExpression
             value: /v1/partner/events/[^/]+/fraud-report
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/partner/events/[^/]+/gate-status
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/partner/events/[^/]+/gate-status
           method: OPTIONS
         - path:
             type: RegularExpression
@@ -992,6 +976,22 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/partner/productions/[^/]+/sale-review
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/sale-review
+          method: DELETE
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/sale-review
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/seatmap
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/seatmap
           method: POST
       filters:
         - type: RequestHeaderModifier
@@ -1033,22 +1033,6 @@ spec:
     - matches:
         - path:
             type: RegularExpression
-            value: /v1/partner/productions/[^/]+/sale-review
-          method: DELETE
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/sale-review
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/seatmap
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/seatmap
-          method: POST
-        - path:
-            type: RegularExpression
             value: /v1/partner/productions/[^/]+/seatmap
           method: PUT
         - path:
@@ -1191,4 +1175,42 @@ spec:
           kind: Service
           name: core-svc
           namespace: core
+          port: 8080
+    - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/flags
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/flags
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/gate-status
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/partner/events/[^/]+/gate-status
+          method: OPTIONS
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: x-peaket-app
+                value: partner
+              - name: x-forwarded-for
+                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+            remove:
+              - x-peaket-browser-traceparent
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: X-Trace-Id
+                value: "%TRACE_ID%"
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: ticket-svc
+          namespace: ticket
           port: 8080

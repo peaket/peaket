@@ -278,13 +278,7 @@ spec:
             value: /v1/partner/events/{eventId}/entry-policy
         - path:
             type: PathPrefix
-            value: /v1/partner/events/{eventId}/flags
-        - path:
-            type: PathPrefix
             value: /v1/partner/events/{eventId}/fraud-report
-        - path:
-            type: PathPrefix
-            value: /v1/partner/events/{eventId}/gate-status
         - path:
             type: PathPrefix
             value: /v1/partner/events/{eventId}/report
@@ -351,4 +345,29 @@ spec:
           kind: Service
           name: core-svc
           namespace: core
+          port: 8080
+    # 현장 운영 조회(SCR-037): 기기 준비·입장 집계·이상 표시는 ticket-svc scanner 모듈이 답한다(2026-12-02).
+    # 다른 회차 경로(취소·실시간 판매·정산)는 ops-svc라 위 묶음에 그대로 둔다.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/partner/events/{eventId}/flags
+        - path:
+            type: PathPrefix
+            value: /v1/partner/events/{eventId}/gate-status
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: x-peaket-app
+                value: partner
+              - name: x-forwarded-for
+                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+            remove:
+              - x-peaket-browser-traceparent
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: ticket-svc
+          namespace: ticket
           port: 8080
