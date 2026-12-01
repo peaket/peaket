@@ -4,6 +4,7 @@ import { ProblemError } from '@peaket/platform';
 import {
   inquiryNumber,
   inquiryNumberPrefix,
+  inquiryPurgeAtMs,
   type InquiryCaseRequest,
   type InquiryListPage,
   type InquiryListQuery,
@@ -11,7 +12,17 @@ import {
   type InquiryRecord,
   type NewInquiry,
 } from '../domain/inquiry.js';
-import { InquiryClosedError, type IdempotentWrite, type InquiryAppendInput, type InquiryCreateInput, type InquiryStore } from '../domain/ports.js';
+import {
+  InquiryClosedError,
+  InquiryRequestConflictError,
+  type AgentReplyInput,
+  type AgentReplyResult,
+  type CloseInquiryInput,
+  type IdempotentWrite,
+  type InquiryAppendInput,
+  type InquiryCreateInput,
+  type InquiryStore,
+} from '../domain/ports.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const DAILY_LIMIT = 10;
@@ -34,6 +45,10 @@ export class MemoryInquiryStore implements InquiryStore {
   readonly messageRows = new Map<string, InquiryMessageRecord>();
   readonly outbox: InquiryCaseRequest[] = [];
   private readonly idem = new Map<string, IdemRow>();
+  /** request_id → 남긴 기록. ops gRPC 멱등 비교에 쓴다. */
+  private readonly replyRequests = new Map<string, { inquiryId: string; hash: Uint8Array; messageId: string }>();
+  /** request_id → 닫은 문의. */
+  private readonly closeRequests = new Map<string, { inquiryId: string; hash: Uint8Array }>();
   private readonly keyOf = (i: IdempotentWrite): string => `${i.accountRef}:${i.operation}:${i.key}`;
 
   async createInquiry(i: InquiryCreateInput, idem?: IdempotentWrite): Promise<{ inquiry: InquiryRecord; replayed: boolean }> {
@@ -67,6 +82,44 @@ export class MemoryInquiryStore implements InquiryStore {
     this.outbox.push({ ...i.outbox });
     if (idem) this.#finish(idem, i.message.id);
     return { message: i.message, replayed: false };
+  }
+
+  async addAgentReply(i: AgentReplyInput): Promise<AgentReplyResult | null> {
+    const current = this.rows.get(i.inquiryId);
+    if (!current) return null;
+    const seen = this.replyRequests.get(i.requestId);
+    if (seen) {
+      if (seen.inquiryId !== i.inquiryId || !sameHash(seen.hash, i.requestHash)) throw new InquiryRequestConflictError();
+      const message = this.messageRows.get(seen.messageId);
+      if (!message) throw new Error('멱등 결과의 문의 기록이 없다');
+      return { inquiry: current, message, replayed: true };
+    }
+    if (current.status === 'CLOSED') return { inquiry: current, replayed: false };
+
+    const next: InquiryRecord = {
+      ...current,
+      status: i.message.kind === 'ANSWER' ? 'ANSWERED' : 'IN_PROGRESS',
+      answeredAtMs: i.message.kind === 'ANSWER' ? i.nowMs : current.answeredAtMs,
+      closedAtMs: null,
+      purgeAtMs: null,
+    };
+    this.rows.set(next.id, next);
+    this.messageRows.set(i.message.id, { ...i.message });
+    this.replyRequests.set(i.requestId, { inquiryId: i.inquiryId, hash: new Uint8Array(i.requestHash), messageId: i.message.id });
+    return { inquiry: { ...next, lastAgentMessageAtMs: this.#lastAgent(next.id) }, message: i.message, replayed: false };
+  }
+
+  async closeByRequest(i: CloseInquiryInput): Promise<{ inquiry: InquiryRecord; replayed: boolean } | null> {
+    const current = this.rows.get(i.inquiryId);
+    if (!current) return null;
+    if (current.status === 'CLOSED') return { inquiry: { ...current, lastAgentMessageAtMs: this.#lastAgent(current.id) }, replayed: this.closeRequests.get(i.requestId)?.inquiryId === i.inquiryId };
+    const seen = this.closeRequests.get(i.requestId);
+    if (seen) throw new InquiryRequestConflictError();
+
+    const closed: InquiryRecord = { ...current, status: 'CLOSED', closedAtMs: i.nowMs, purgeAtMs: inquiryPurgeAtMs(i.nowMs) };
+    this.rows.set(closed.id, closed);
+    this.closeRequests.set(i.requestId, { inquiryId: i.inquiryId, hash: new Uint8Array(i.requestHash) });
+    return { inquiry: { ...closed, lastAgentMessageAtMs: this.#lastAgent(closed.id) }, replayed: false };
   }
 
   #create(i: InquiryCreateInput): InquiryRecord {

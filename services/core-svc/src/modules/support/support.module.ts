@@ -10,6 +10,7 @@ import { MemorySupportAppealStore } from './adapters/memory-support-appeal-store
 import { UnavailableAppealTargets, UnavailableFraudCaseAppeals, UnavailableInquiryOrders } from './adapters/unavailable-ports.js';
 import { SupportBookingRestrictions } from './application/booking-restrictions.js';
 import { SupportAppeals } from './application/support-appeals.js';
+import { SupportCases } from './application/support-cases.js';
 import { SupportInquiries } from './application/support-inquiries.js';
 import type { AppealTargets, BookingRestrictionViews, FraudAppealViews, FraudCaseAppeals, InquiryOrders, InquiryStore, SupportAppealStore } from './domain/ports.js';
 import { BookingRestrictionsController } from './inbound/booking-restrictions.controller.js';
@@ -73,10 +74,15 @@ export class SupportModule {
       inject: [INQUIRY_STORE, INQUIRY_ORDERS, CLOCK],
       useFactory: (s: InquiryStore, orders: InquiryOrders, clock: Clock) => new SupportInquiries({ store: s, orders, now: nowOf(clock) }),
     };
+    const supportCases: Provider = {
+      provide: SupportCases,
+      inject: [INQUIRY_STORE, CLOCK],
+      useFactory: (s: InquiryStore, clock: Clock) => new SupportCases({ store: s, now: nowOf(clock) }),
+    };
     return {
       module: SupportModule,
       controllers: [SupportAppealsController, BookingRestrictionsController, SupportInquiriesController],
-      providers: [store, inquiryStore, inquiryOrders, views, restrictions, fraudCases, targets, service, restrictionService, inquiryService],
+      providers: [store, inquiryStore, inquiryOrders, views, restrictions, fraudCases, targets, service, restrictionService, inquiryService, supportCases],
     };
   }
 }

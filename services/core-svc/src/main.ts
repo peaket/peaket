@@ -79,7 +79,7 @@ import {
   WebhookWorker,
 } from './modules/notify/index.js';
 import { GrpcHeldTickets, GrpcMerchPayments, RedisMerchStock, type ShopLogger, ShopSignals, closedShopReauthGate, shopReauthGateFromEnv, unavailableHeldTickets, unavailableMerchPayments, unavailableMerchStock } from './modules/shop/index.js';
-import { HttpFraudCaseAppeals, MemoryBookingRestrictionViews, MemoryFraudAppealViews, RedisBookingRestrictionViews, RedisFraudAppealViews, startSupportGrpc } from './modules/support/index.js';
+import { HttpFraudCaseAppeals, MemoryBookingRestrictionViews, MemoryFraudAppealViews, RedisBookingRestrictionViews, RedisFraudAppealViews, SupportCases, startSupportGrpc, supportCaseServiceDefinition, supportCaseServiceHandlers } from './modules/support/index.js';
 
 const SERVICE = 'core-svc';
 assertInternalGrpcToken(process.env);
@@ -350,6 +350,8 @@ grpc = await startGrpcServer({
   port: service.config.grpcPort,
   profile: service.config.grpcLbProfile,
   metrics: service.metrics,
+  // SupportCaseService만 내부 토큰을 서버 가로채기에서 먼저 검사한다(다른 서비스는 지금처럼 처리기가 본다).
+  ...(process.env.PEAKET_INTERNAL_TOKEN ? { internal: { token: process.env.PEAKET_INTERNAL_TOKEN, services: ['peaket.core.v1.SupportCaseService'] } } : {}),
   services: [
     {
       definition: corePackage().AccountMergeCheckService.service,
@@ -365,6 +367,17 @@ grpc = await startGrpcServer({
         ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}),
         onError: (method, err) => {
           service.logger.error({ method, err }, 'CatalogAdminService 처리 실패');
+        },
+      }),
+    },
+    {
+      // ops-svc CS 처리함의 문의 답변·진행 경과·닫기(F-06-5). ops-svc만 부른다.
+      definition: supportCaseServiceDefinition(),
+      handlers: supportCaseServiceHandlers({
+        cases: service.app.get(SupportCases),
+        ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}),
+        onError: (method, err) => {
+          service.logger.error({ method, err }, 'SupportCaseService 처리 실패');
         },
       }),
     },

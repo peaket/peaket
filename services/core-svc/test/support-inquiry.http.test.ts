@@ -6,7 +6,7 @@ import { createService, fakeClock } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import { closeInquiry, firstInquiryMessage, inquiryMessage, MemoryBookingRestrictionViews, MemoryFraudAppealViews, MemoryInquiryStore, MemorySupportAppealStore, newInquiry, type InquiryMessageRecord } from '../src/modules/support/index.js';
+import { closeInquiry, firstInquiryMessage, inquiryMessage, MemoryBookingRestrictionViews, MemoryFraudAppealViews, MemoryInquiryStore, MemorySupportAppealStore, newInquiry, SupportCases, type InquiryMessageRecord } from '../src/modules/support/index.js';
 import type { InquiryOrders } from '../src/modules/support/domain/ports.js';
 import { FakeIdentity, fan, quiet } from './support.js';
 
@@ -75,6 +75,10 @@ function seedAgent(accountId: string, id: string, kind: 'ANSWER' | 'PROGRESS', a
 }
 
 describe('R-T27 고객 문의', () => {
+  test('F-06-5 ⑤ SupportCases는 support 모듈에서 조립되어 main의 gRPC가 같은 저장소를 쓴다', () => {
+    expect(svc.app.get(SupportCases)).toBeInstanceOf(SupportCases);
+  });
+
   test('R-T27 ① [ASVS v5.0.0-2.3.3] 접수는 201·접수 번호·Location을 주고 문의·첫 기록·Outbox 한 건을 남긴다', async () => {
     const me = randomUUID();
     const r = await create(me);

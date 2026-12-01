@@ -2036,6 +2036,8 @@ erDiagram
         timestamptz fan_viewed_at "팬이 상세를 마지막으로 연 시각. 그 뒤의 답변·진행 경과가 '새 답변'"
         timestamptz closed_at "답변 뒤 14일 [가정] 동안 추가 문의가 없거나 담당자가 닫을 때"
         timestamptz purge_at "닫힌 뒤 3년(전자상거래법 시행령 §6①4호)"
+        text close_request_id "상담원 닫기(CloseInquiry)의 멱등 키. 유일(추천 적용 2026-12-02, F-06-5)"
+        bytea close_request_hash "닫기 요청 지문(SHA-256 32바이트). 같은 키로 다른 문의는 거절한다"
     }
     inquiry_message {
         uuid id PK
@@ -2044,6 +2046,8 @@ erDiagram
         text kind "MESSAGE|PROGRESS|ANSWER"
         text body "2,000자까지(팬 글은 10자 이상 [가정]), 첨부 없음"
         timestamptz created_at
+        text request_id "상담원 답변(AGENT)의 멱등 키(ops-svc 요청). 유일(추천 적용 2026-12-02, F-06-5)"
+        bytea request_hash "요청 지문(SHA-256 32바이트). 같은 키로 다른 본문·담당자는 ALREADY_EXISTS로 거절한다"
     }
     appeal {
         uuid id PK

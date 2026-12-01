@@ -45,11 +45,11 @@ const rejects = async (p: Promise<unknown>, code: string) => {
 describe('0061 문의 표(실제 PostgreSQL)', () => {
   test('R-T27 ① 0061은 inquiry·inquiry_message 표·유일 번호·인덱스·core_app 권한을 만든다', async () => {
     const columns = await rows("select column_name from information_schema.columns where table_name = 'inquiry' order by ordinal_position");
-    expect(columns.map((r) => r.column_name)).toEqual(['id', 'number', 'account_id', 'category', 'order_ref', 'title', 'status', 'case_id', 'created_at', 'answered_at', 'fan_viewed_at', 'closed_at', 'purge_at']);
+    expect(columns.map((r) => r.column_name)).toEqual(['id', 'number', 'account_id', 'category', 'order_ref', 'title', 'status', 'case_id', 'created_at', 'answered_at', 'fan_viewed_at', 'closed_at', 'purge_at', 'close_request_id', 'close_request_hash']);
     const messageColumns = await rows("select column_name from information_schema.columns where table_name = 'inquiry_message' order by ordinal_position");
-    expect(messageColumns.map((r) => r.column_name)).toEqual(['id', 'inquiry_id', 'author_kind', 'kind', 'body', 'created_at']);
+    expect(messageColumns.map((r) => r.column_name)).toEqual(['id', 'inquiry_id', 'author_kind', 'kind', 'body', 'created_at', 'request_id', 'request_hash']);
     const indexes = await rows("select indexname from pg_indexes where tablename in ('inquiry', 'inquiry_message') order by indexname");
-    expect(indexes.map((r) => r.indexname)).toEqual(['inquiry_account_created_idx', 'inquiry_message_inquiry_created_idx', 'inquiry_message_pkey', 'inquiry_number_key', 'inquiry_pkey']);
+    expect(indexes.map((r) => r.indexname)).toEqual(['inquiry_account_created_idx', 'inquiry_close_request_id_key', 'inquiry_message_inquiry_created_idx', 'inquiry_message_pkey', 'inquiry_message_request_id_key', 'inquiry_number_key', 'inquiry_pkey']);
     const grants = await rows("select has_table_privilege('core_app', 'inquiry', 'SELECT') as s, has_table_privilege('core_app', 'inquiry', 'INSERT') as i, has_table_privilege('core_app', 'inquiry', 'UPDATE') as u, has_table_privilege('core_app', 'inquiry_message', 'INSERT') as mi, has_table_privilege('core_app', 'outbox', 'INSERT') as o");
     expect(grants[0]).toEqual({ s: true, i: true, u: true, mi: true, o: true });
     const seq = await rows("select has_sequence_privilege('core_app', 'outbox_seq', 'USAGE') as u");

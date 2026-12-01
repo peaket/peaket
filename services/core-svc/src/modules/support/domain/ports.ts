@@ -72,6 +72,10 @@ export interface InquiryStore {
   createInquiry(i: InquiryCreateInput, idem?: IdempotentWrite): Promise<{ inquiry: InquiryRecord; replayed: boolean }>;
   /** 문의 고치기·기록 넣기·Outbox를 한 트랜잭션에 쓴다. 닫힌 문의면 InquiryClosedError다. */
   appendMessage(i: InquiryAppendInput, idem?: IdempotentWrite): Promise<{ message: InquiryMessageRecord; replayed: boolean }>;
+  /** ops 내부 답변·진행 경과. request_id가 같고 지문이 같으면 처음 기록을, 다르면 InquiryRequestConflictError를 돌려준다. */
+  addAgentReply(i: AgentReplyInput): Promise<AgentReplyResult | null>;
+  /** ops 내부 닫기. 이미 닫혔으면 지금 상태를 그대로 돌려준다. */
+  closeByRequest(i: CloseInquiryInput): Promise<{ inquiry: InquiryRecord; replayed: boolean } | null>;
   get(inquiryId: string): Promise<InquiryRecord | null>;
   listByAccount(accountId: string, q: InquiryListQuery): Promise<InquiryListPage>;
   messages(inquiryId: string): Promise<readonly InquiryMessageRecord[]>;
@@ -81,6 +85,37 @@ export interface InquiryStore {
   countCreatedSince(accountId: string, sinceMs: number): Promise<number>;
   /** 문의 행을 고친다(담당자 닫기 등). 없으면 false */
   update(inquiry: InquiryRecord): Promise<boolean>;
+}
+
+export interface AgentReplyInput {
+  readonly inquiryId: string;
+  readonly requestId: string;
+  /** 요청 내용의 SHA-256(32바이트). 같은 request_id에 다른 값이면 ALREADY_EXISTS다. */
+  readonly requestHash: Uint8Array;
+  readonly message: InquiryMessageRecord;
+  readonly nowMs: number;
+}
+
+export interface AgentReplyResult {
+  /** 닫힌 문의면 message가 없고 inquiry.status가 CLOSED다. */
+  readonly inquiry: InquiryRecord;
+  readonly message?: InquiryMessageRecord;
+  readonly replayed: boolean;
+}
+
+export interface CloseInquiryInput {
+  readonly inquiryId: string;
+  readonly requestId: string;
+  readonly requestHash: Uint8Array;
+  readonly nowMs: number;
+}
+
+/** 같은 request_id에 다른 내용(문의·종류·본문·담당자)을 보냈다. gRPC ALREADY_EXISTS다. */
+export class InquiryRequestConflictError extends Error {
+  constructor() {
+    super('같은 request_id에 다른 내용을 보냈습니다');
+    this.name = 'InquiryRequestConflictError';
+  }
 }
 
 /** 문의가 닫힌 뒤 기록을 더하려 했다. 응답은 409 inquiry-closed다. */

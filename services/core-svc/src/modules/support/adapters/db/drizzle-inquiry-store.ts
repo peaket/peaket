@@ -5,12 +5,23 @@ import { type Clock, type Database, type DbTransaction, IdempotencyStore, kstDay
 import {
   inquiryNumber,
   inquiryNumberPrefix,
+  inquiryPurgeAtMs,
   type InquiryListPage,
   type InquiryListQuery,
   type InquiryMessageRecord,
   type InquiryRecord,
 } from '../../domain/inquiry.js';
-import { InquiryClosedError, type IdempotentWrite, type InquiryAppendInput, type InquiryCreateInput, type InquiryStore } from '../../domain/ports.js';
+import {
+  InquiryClosedError,
+  InquiryRequestConflictError,
+  type AgentReplyInput,
+  type AgentReplyResult,
+  type CloseInquiryInput,
+  type IdempotentWrite,
+  type InquiryAppendInput,
+  type InquiryCreateInput,
+  type InquiryStore,
+} from '../../domain/ports.js';
 import { caseRequestOutbox } from '../case-request-outbox.js';
 import { inquiry, inquiryMessage } from './schema.js';
 
@@ -26,6 +37,8 @@ const ms = (d: unknown): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 const date = (v: number | null): Date | null => (v === null ? null : new Date(v));
+const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
+const isUniqueViolation = (e: unknown): boolean => (e as { code?: unknown } | undefined)?.code === '23505';
 
 type InquiryRow = typeof inquiry.$inferSelect;
 type MessageRow = typeof inquiryMessage.$inferSelect;
@@ -110,6 +123,90 @@ export class DrizzleInquiryStore implements InquiryStore {
       }),
     );
     return { message: made, replayed };
+  }
+
+  async addAgentReply(i: AgentReplyInput): Promise<AgentReplyResult | null> {
+    try {
+      return await this.db.transaction(async (tx) => {
+        const rows = await tx.select().from(inquiry).where(eq(inquiry.id, i.inquiryId)).for('update');
+        const row = rows[0];
+        if (!row) return null;
+
+        const found = await tx.select().from(inquiryMessage).where(eq(inquiryMessage.requestId, i.requestId)).limit(1);
+        const existing = found[0];
+        if (existing) {
+          if (existing.inquiryId !== i.inquiryId || existing.requestHash === null || !sameBytes(Buffer.from(existing.requestHash), i.requestHash)) throw new InquiryRequestConflictError();
+          return { inquiry: (await this.#getInTx(tx, i.inquiryId)) ?? rowOf(row), message: messageRowOf(existing), replayed: true };
+        }
+        if (row.status === 'CLOSED') return { inquiry: rowOf(row), replayed: false };
+
+        await tx.insert(inquiryMessage).values({
+          id: i.message.id,
+          inquiryId: i.message.inquiryId,
+          authorKind: 'AGENT',
+          kind: i.message.kind,
+          body: i.message.body,
+          createdAt: new Date(i.message.createdAtMs),
+          requestId: i.requestId,
+          requestHash: Buffer.from(i.requestHash),
+        });
+        const [updated] = await tx
+          .update(inquiry)
+          .set({
+            status: i.message.kind === 'ANSWER' ? 'ANSWERED' : 'IN_PROGRESS',
+            answeredAt: i.message.kind === 'ANSWER' ? new Date(i.nowMs) : row.answeredAt,
+            closedAt: null,
+            purgeAt: null,
+          })
+          .where(and(eq(inquiry.id, i.inquiryId), ne(inquiry.status, 'CLOSED')))
+          .returning();
+        if (!updated) throw new InquiryClosedError();
+        return { inquiry: rowOf(updated), message: i.message, replayed: false };
+      });
+    } catch (e) {
+      if (!isUniqueViolation(e)) throw e;
+      // 같은 문의에 같은 request_id가 동시에 들어온 경우: 이긴 쪽 기록이 같은 지문이면 재생으로 답한다.
+      const existing = await this.#findMessageByRequestId(i.requestId);
+      if (existing && existing.inquiryId === i.inquiryId && existing.requestHash !== null && sameBytes(existing.requestHash, i.requestHash)) {
+        const inquiry = await this.get(i.inquiryId);
+        if (inquiry) return { inquiry, message: existing.message, replayed: true };
+      }
+      throw new InquiryRequestConflictError();
+    }
+  }
+
+  async closeByRequest(i: CloseInquiryInput): Promise<{ inquiry: InquiryRecord; replayed: boolean } | null> {
+    try {
+      return await this.db.transaction(async (tx) => {
+        const rows = await tx.select().from(inquiry).where(eq(inquiry.id, i.inquiryId)).for('update');
+        const row = rows[0];
+        if (!row) return null;
+        if (row.status === 'CLOSED') return { inquiry: rowOf(row), replayed: row.closeRequestId === i.requestId };
+
+        const [updated] = await tx
+          .update(inquiry)
+          .set({
+            status: 'CLOSED',
+            closedAt: new Date(i.nowMs),
+            purgeAt: new Date(inquiryPurgeAtMs(i.nowMs)),
+            closeRequestId: i.requestId,
+            closeRequestHash: Buffer.from(i.requestHash),
+          })
+          .where(eq(inquiry.id, i.inquiryId))
+          .returning();
+        if (!updated) throw new Error('문의 닫기 갱신이 0행이다');
+        return { inquiry: rowOf(updated), replayed: false };
+      });
+    } catch (e) {
+      if (!isUniqueViolation(e)) throw e;
+      throw new InquiryRequestConflictError();
+    }
+  }
+
+  async #findMessageByRequestId(requestId: string): Promise<{ inquiryId: string; requestHash: Buffer | null; message: InquiryMessageRecord } | null> {
+    const rows = await this.db.db.select().from(inquiryMessage).where(eq(inquiryMessage.requestId, requestId)).limit(1);
+    const row = rows[0];
+    return row ? { inquiryId: row.inquiryId, requestHash: row.requestHash, message: messageRowOf(row) } : null;
   }
 
   async #createInTx(tx: DbTransaction, i: InquiryCreateInput): Promise<InquiryRecord> {

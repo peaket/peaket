@@ -1,7 +1,9 @@
 // F-04-15 support 표(core DB appeal·inquiry·inquiry_message, docs/data.md).
 // migrations/0056_support_appeal.sql·0061_support_inquiry.sql이 정본 SQL이다.
 import { sql } from 'drizzle-orm';
-import { check, index, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { check, customType, index, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
 
 export const appeal = pgTable(
   'appeal',
@@ -43,6 +45,8 @@ export const inquiry = pgTable(
     fanViewedAt: timestamp('fan_viewed_at', { withTimezone: true, mode: 'date' }),
     closedAt: timestamp('closed_at', { withTimezone: true, mode: 'date' }),
     purgeAt: timestamp('purge_at', { withTimezone: true, mode: 'date' }),
+    closeRequestId: text('close_request_id'),
+    closeRequestHash: bytea('close_request_hash'),
   },
   (t) => [
     unique('inquiry_number_key').on(t.number),
@@ -56,6 +60,10 @@ export const inquiry = pgTable(
     check('inquiry_closed_check', sql`(${t.status} = 'CLOSED') = (${t.closedAt} is not null)`),
     check('inquiry_purge_check', sql`(${t.status} = 'CLOSED') = (${t.purgeAt} is not null)`),
     check('inquiry_purge_after_check', sql`${t.purgeAt} is null or ${t.purgeAt} > ${t.closedAt}`),
+    check('inquiry_close_request_pair_check', sql`(${t.closeRequestId} is null) = (${t.closeRequestHash} is null)`),
+    check('inquiry_close_request_hash_check', sql`${t.closeRequestHash} is null or octet_length(${t.closeRequestHash}) = 32`),
+    check('inquiry_close_request_closed_check', sql`${t.closeRequestId} is null or ${t.status} = 'CLOSED'`),
+    unique('inquiry_close_request_id_key').on(t.closeRequestId),
     index('inquiry_account_created_idx').on(t.accountId, t.createdAt),
   ],
 );
@@ -71,6 +79,8 @@ export const inquiryMessage = pgTable(
     kind: text('kind').notNull(),
     body: text('body').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull(),
+    requestId: text('request_id'),
+    requestHash: bytea('request_hash'),
   },
   (t) => [
     check('inquiry_message_author_check', sql`${t.authorKind} in ('FAN', 'AGENT', 'SYSTEM')`),
@@ -82,6 +92,10 @@ export const inquiryMessage = pgTable(
         or (${t.authorKind} = 'AGENT' and ${t.kind} in ('PROGRESS', 'ANSWER'))
         or ${t.authorKind} = 'SYSTEM'`,
     ),
+    check('inquiry_message_request_pair_check', sql`(${t.requestId} is null) = (${t.requestHash} is null)`),
+    check('inquiry_message_request_hash_check', sql`${t.requestHash} is null or octet_length(${t.requestHash}) = 32`),
+    check('inquiry_message_request_agent_check', sql`${t.requestId} is null or ${t.authorKind} = 'AGENT'`),
+    unique('inquiry_message_request_id_key').on(t.requestId),
     index('inquiry_message_inquiry_created_idx').on(t.inquiryId, t.createdAt, t.id),
   ],
 );

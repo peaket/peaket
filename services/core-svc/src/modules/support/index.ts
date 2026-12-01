@@ -28,10 +28,11 @@ export {
   validateInquiryText,
 } from './domain/inquiry.js';
 export type { InquiryCaseKind, InquiryCaseRequest, InquiryCategory, InquiryListPage, InquiryListQuery, InquiryMessageAuthor, InquiryMessageKind, InquiryMessageRecord, InquiryRecord, InquiryStatus, NewInquiry } from './domain/inquiry.js';
-export { InquiryClosedError } from './domain/ports.js';
-export type { AppealTargets, BookingRestrictionViews, FraudAppealViews, FraudCaseAppeals, IdempotentLookup, IdempotentWrite, InquiryAppendInput, InquiryCreateInput, InquiryOrders, InquiryStore, SupportAppealStore } from './domain/ports.js';
+export { InquiryClosedError, InquiryRequestConflictError } from './domain/ports.js';
+export type { AgentReplyInput, AgentReplyResult, AppealTargets, BookingRestrictionViews, CloseInquiryInput, FraudAppealViews, FraudCaseAppeals, IdempotentLookup, IdempotentWrite, InquiryAppendInput, InquiryCreateInput, InquiryOrders, InquiryStore, SupportAppealStore } from './domain/ports.js';
 export { applyBookingRestrictionView, SupportBookingRestrictions } from './application/booking-restrictions.js';
 export { applyFraudAppealView, SupportAppeals } from './application/support-appeals.js';
+export { SupportCases, SupportCaseInvalidRequest, SupportCaseNotFound, type InquiryReplyKind, type SupportCaseInquiry, type SupportCaseReplyResult } from './application/support-cases.js';
 export { SupportInquiries } from './application/support-inquiries.js';
 export { MemorySupportAppealStore } from './adapters/memory-support-appeal-store.js';
 export { MemoryInquiryStore } from './adapters/memory-inquiry-store.js';
@@ -44,6 +45,7 @@ export { DrizzleInquiryStore } from './adapters/db/drizzle-inquiry-store.js';
 export { CASES_REQUESTED_TOPIC, caseRequestOutbox } from './adapters/case-request-outbox.js';
 export { bookingRestrictionViewHandlers } from './inbound/booking-restriction-views.grpc.js';
 export { startSupportGrpc } from './inbound/fraud-appeal-views.grpc.js';
+export { supportCaseServiceDefinition, supportCaseServiceHandlers, type SupportCaseGrpcOptions } from './inbound/support-case.grpc.js';
 export { HttpFraudCaseAppeals } from './adapters/http-fraud-case-appeals.js';
 export { UnavailableAppealTargets, UnavailableFraudCaseAppeals, UnavailableInquiryOrders } from './adapters/unavailable-ports.js';
 export { SupportModule, type SupportWiring } from './support.module.js';
