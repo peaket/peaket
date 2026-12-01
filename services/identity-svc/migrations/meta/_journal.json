@@ -302,6 +302,13 @@
       "when": 1795690800000,
       "tag": "0042_admin_account_security",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1795694400000,
+      "tag": "0043_admin_invitation_accepted_at",
+      "breakpoints": true
     }
   ]
 }
