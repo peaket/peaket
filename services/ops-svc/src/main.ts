@@ -33,6 +33,7 @@ import { HttpCoreCompliance } from './modules/compliance/index.js';
 import { HttpPayoutPaymentClient, JwksApprovalVerifier } from './modules/payouts/index.js';
 import { ApprovalLifecycle, HttpApprovalLifecyclePorts, LogApprovalAlerts, LogApprovalNotifier, TicketReclaimClient } from './modules/approvals/index.js';
 import { ApprovalTickJob } from './jobs/approval-tick.js';
+import { RestrictionResendJob } from './jobs/restriction-resend.js';
 import { PromBotReviewSignals } from './modules/bot-review/index.js';
 import { botReviewLabelsFromEnv, botReviewSourceFromEnv } from './bot-review-wiring.js';
 import { realtimeTableFromEnv } from './rt-wiring.js';
@@ -418,6 +419,9 @@ const coreApplyTimer = cancellationDeps.core
 coreApplyTimer?.unref();
 // 부정 예매 조치 정비(1분 [가정], F-04-13): 승인 기한 만료·마감 알림·이의 창이 지난 사건 닫기
 const fraudActionSweep = service.app ? startFraudActionSweep({ actions: service.app.get(FraudActions), intervalMs: 60_000 }) : undefined;
+// 예매 제한 집행 사본 다시 보내기(10분 [가정], Q-T59 ⑤): 장애 전환으로 q:rst·s:rst가 사라져도 ACTIVE 제한을 다시 세운다
+const restrictionResend = service.app ? new RestrictionResendJob(service.app.get(FraudActions), service.logger) : undefined;
+restrictionResend?.start();
 const evidenceSweep = evidence
   ? startEvidenceSweep({
       evidence: service.app.get(EvidenceBundles),
@@ -468,6 +472,7 @@ try {
 process.once('SIGTERM', () => {
   if (coreApplyTimer) clearInterval(coreApplyTimer);
   fraudActionSweep?.stop();
+  restrictionResend?.stop();
   researchSweep?.stop();
   snapshotVerifySweep.stop();
   approvalTick.stop();

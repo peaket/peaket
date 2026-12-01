@@ -52,6 +52,7 @@
 | D-T33 ③ | 측정 |  | BAT-085 | 로컬 kind가 끌어오기 비밀 없이 공개 GHCR 이미지의 다이제스트를 받는지 잰다(예: Kyverno 이미지). 우리 패키지의 실제 익명 끌어오기는 첫 출시 후보 게시와 패키지 공개 설정(소유자 몫) 뒤로 미룬다(docs/devops.md D-T33, ADR-0318 결정 6). 결과 docs/review/measurements/BAT-085-ghcr.md. 2026-11-20 구현 시점에는 Docker/kind를 돌리지 않았다(시험·검증 담당 몫, Docker 잠금 필요). 2026-11-20 BAT-085 완료(R-717) 때도 재지 않았다: 검증 2의 kind e2e 5/5는 GHCR 익명 끌어오기를 넣지 않았고, 계획·감독 결정대로 첫 출시 뒤로 미룬다 |
 | Q-T22 | 측정 |  | OPS-220 | 허니팟 정밀도 표본 검토(100건 [가정])의 정밀도 추정은 BAT-197에서 뺐다(새 `reviewKind`·원천·집계와 화면 상태가 필요해 따로 묶는다, 감독 결정 2026-11-21). OPS-220이 하한 측정과 함께 정한다 |
 | V-T4 | 측정 |  | F-08-2 | 창 1(2026-11-24~25, 2GiB 편차) K1 v1: 1천 1/3 pass, 1만 0/3 pass, 10만 r1·r2 두 번 연속 무효(발생기 dropped 약 3,000·1,300)·r3 skip. 세 점 가운데 10만이 없어 V-T4는 **판정 못 함**이다. 실행 ID `docs/perf-ledger/runs/2026-11-24-k1-v1-local-*`. 창 2 MSR-020의 X₁·N은 별개 항목(V-T2·V-T17·진입 설계 식)이다 |
+| Q-T59 ⑦ | 측정 | A | 구간 측정 | 제한된 계정 1%가 섞인 입장 부하(초당 1,000번호)를 넣어 입장 확정 p99와 제한 계정의 입장 자리 미사용을 재는 항목이다. 단위·통합 시험(`services/queue-svc/test/booking-restriction-admission.test.ts`, `services/ops-svc/test-int/booking-restriction-e2e.int.test.ts`)은 제한 집행의 정확성만 보고 부하 수치는 재지 않는다. k6 시나리오와 측정 창이 아직 없어 2026-12-02에는 **미실행**이며, F-06-4 계획 §5-3에 남긴다. F-05-11의 `loadtest/scenarios/transfer-race.js`처럼 뒤에 시나리오를 더하고 측정 창에서 판정한다 |
 
 ## F-07-13(2026-11-27, 구현 리뷰 반영)
 

@@ -195,6 +195,13 @@ export interface FraudRestrictionRows {
   restrict(i: { accountId: string; caseId: string; restrictionId: string; version: number; untilMs: number; actedBy: string }): Promise<FraudRestrictionState>;
   lift(i: { accountId: string; caseId: string; restrictionId: string; version: number; actedBy: string }): Promise<FraudRestrictionState>;
   activeForCase(caseId: string): Promise<readonly ({ accountId: string; caseId: string; restrictionId: string; untilMs: number } & FraudRestrictionState)[]>;
+  /**
+   * 아직 끝나지 않은 ACTIVE 제한 전부(10분 [가정]마다 집행 사본을 다시 보내는 작업용, docs/data.md `q:rst`·`Q-T59 ⑤`).
+   * 사본이 장애 전환으로 사라져도 이 목록에서 다시 세운다.
+   */
+  listActive?(nowMs: number): Promise<readonly ({ accountId: string; caseId: string; restrictionId: string; untilMs: number } & FraudRestrictionState)[]>;
+  /** 사유가 FRAUD인 예매 제한 ID가 어느 사건·계정의 것인가(R-T32 ⑥, 소명 RESTRICTION을 사건에 잇는 데 쓴다) */
+  caseOfRestriction?(restrictionId: string): Promise<{ caseId: string; accountId: string } | undefined>;
 }
 
 export interface FraudCaseNotifier {

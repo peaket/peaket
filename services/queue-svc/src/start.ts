@@ -219,8 +219,10 @@ export async function start(o: StartOptions): Promise<StartedService> {
         },
         {
           definition: queuePackage().BookingRestrictionService.service,
-          handlers: bookingRestrictionHandlers({ apply: (i) => service.app.get(BOOKING_RESTRICTIONS).apply(i) }, (method, err) =>
-            service.logger.error({ err: errorSummary(err), method }, 'BookingRestrictionService 처리 실패'),
+          handlers: bookingRestrictionHandlers(
+            { apply: (i) => service.app.get(BOOKING_RESTRICTIONS).apply(i) },
+            (method, err) => service.logger.error({ err: errorSummary(err), method }, 'BookingRestrictionService 처리 실패'),
+            { ...(env.PEAKET_INTERNAL_GRPC_TOKEN ? { internalToken: env.PEAKET_INTERNAL_GRPC_TOKEN } : {}) },
           ),
         },
       ],

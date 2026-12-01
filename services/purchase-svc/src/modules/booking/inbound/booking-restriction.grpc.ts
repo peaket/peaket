@@ -1,8 +1,9 @@
 // 받는 층: gRPC BookingRestrictionService(purchase account.proto, docs/features/payment.md §2, Q-T59).
-// 부르는 쪽은 ops-svc만이고, 신원 확인은 메시 웨이포인트의 L7 허용 목록이 한다.
+// 부르는 쪽은 ops-svc만이다. 메시 웨이포인트의 L7 허용 목록에 더해, 내부 gRPC 토큰을 둔 조립은 토큰과 호출자 ops-svc도 확인한다(Q-T59 ⑥).
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { purchaseV1Account } from '@peaket/contracts/proto';
+import { verifyInternalGrpcActor } from '@peaket/platform';
 import { OrderSeatStoreUnavailable, type BookingRestrictionApply, type BookingRestrictions } from '../domain/ports.js';
 
 export interface BookingRestrictionPackage {
@@ -49,8 +50,16 @@ function parse(r: Req): BookingRestrictionApply {
   return { accountId, restrictionId, state, version, ...(untilMs !== undefined ? { untilMs } : {}) };
 }
 
-export function bookingRestrictionHandlers(store: Pick<BookingRestrictions, 'apply'>, onError: (method: string, err: unknown) => void): grpc.UntypedServiceImplementation {
+export function bookingRestrictionHandlers(
+  store: Pick<BookingRestrictions, 'apply'>,
+  onError: (method: string, err: unknown) => void,
+  o?: { readonly internalToken?: string },
+): grpc.UntypedServiceImplementation {
   const SetBookingRestriction: grpc.handleUnaryCall<Req, object> = (call, cb) => {
+    if (o?.internalToken && !verifyInternalGrpcActor(call.metadata, o.internalToken, { caller: 'ops-svc' }).ok) {
+      cb({ code: grpc.status.PERMISSION_DENIED, details: '부를 수 없는 호출자다' });
+      return;
+    }
     let input: BookingRestrictionApply;
     try {
       input = parse(call.request);

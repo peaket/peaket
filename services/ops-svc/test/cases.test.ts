@@ -74,8 +74,8 @@ describe('CS 처리함 건 접수', () => {
   // PG_BALANCE_MISMATCH)을 받게 해(J-T38 ⑥, cs-case-payout-kinds.test.ts) 받는 종류는 열다섯이다
   // F-07-7 시험 담당(lane5-f077-test, 2026-11-23, 시험 이의 TO-07): ADR-0370 결정 7·8(계획 I-07)이 포트원 둘(PORTONE_PAYOUT_EXECUTION·PORTONE_LEDGER_MISMATCH)을
   // 받게 해(J-T41 ②·J-T20 ②, cs-case-portone-kinds.test.ts) 받는 종류는 열일곱이다
-  // F-06-5: 고객 문의(INQUIRY)를 받아 받는 종류는 스무이다(대상 = inquiry ID, 답변 3영업일)
-  test('GAT-090 A4 J-T35 ③ R-T48 ③ J-T38 ⑥ J-T41 ② IR-11 F-06-5 받는 종류 스무 밖은 종류마다 건을 만들지 않는다', async () => {
+  // F-06-4: 소명(APPEAL)을 받아 받는 종류는 스물하나다(대상 = 예매 제한 ID 또는 사건 ID, 결과 3영업일)
+  test('GAT-090 A4 J-T35 ③ R-T48 ③ J-T38 ⑥ J-T41 ② IR-11 F-06-5 받는 종류 스물한 밖은 종류마다 건을 만들지 않는다', async () => {
     const accepted = new Set([
       'REFUND_FAILED',
       'FLAGGED',
@@ -97,10 +97,11 @@ describe('CS 처리함 건 접수', () => {
       'SETTLEMENT_ADJUSTMENT_SUGGESTED',
       'TICKET_NOT_ISSUED',
       'INQUIRY',
+      'APPEAL',
     ]);
     const others = CS_CASE_KINDS.filter((k) => !accepted.has(k));
-    expect(others.length).toBe(CS_CASE_KINDS.length - 20);
-    expect(others).toEqual(expect.arrayContaining(['CONTENT_REPORT', 'APPEAL']));
+    expect(others.length).toBe(CS_CASE_KINDS.length - 21);
+    expect(others).toEqual(expect.arrayContaining(['CONTENT_REPORT']));
     expect(others).not.toContain('TICKET_NOT_ISSUED');
     // 포트원 실행·원장 불일치는 이제 받는 쪽이다
     expect(others).not.toContain('PORTONE_PAYOUT_EXECUTION');

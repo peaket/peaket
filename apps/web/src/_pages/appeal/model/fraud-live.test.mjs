@@ -10,8 +10,10 @@ import {
   createFraudAppealBody,
   fraudAppealProblem,
   fraudDeadlineText,
+  fraudStatusText,
   holderTicketText,
   mapFraudLive,
+  objectionText,
   priorityPurchaseRows,
   submissionOf,
 } from './fraud-live.ts';
@@ -70,6 +72,8 @@ test('UI-04 결제자 소명 화면은 사유 범주·잠긴 표·잠금 기한�
   assert.equal(v.objectionNote, '이의를 인정합니다');
   assert.equal(v.actionResult?.restrictedUntilMs, NOW + 365 * DAY);
   assert.equal(canSeeReasonCategories(v), true);
+  assert.equal(fraudStatusText(v), '소명 받는 중');
+  assert.equal(objectionText(v, NOW), '이의 인정');
   const rows = priorityPurchaseRows(v, NOW);
   assert.equal(rows.length, 2);
   assert.match(rows[0].priceText, /154,000/);
@@ -77,6 +81,22 @@ test('UI-04 결제자 소명 화면은 사유 범주·잠긴 표·잠금 기한�
   assert.match(fraudDeadlineText(v), /기한|11월|11\/28/);
   assert.ok(!JSON.stringify(v).includes('otherAccounts'));
   assert.ok(!JSON.stringify(v).includes('"score"'));
+});
+
+test('UI-04 소명·이의 기한과 결과 문구는 서버 상태와 기한으로 갈린다', () => {
+  const open = mapFraudLive(raw({ dueAt: iso(NOW + DAY), objectionDueAt: iso(NOW + 30 * DAY), objectionStatus: 'NONE' }), NOW);
+  assert.equal(fraudStatusText(open), '소명 받는 중');
+  assert.match(objectionText(open, NOW), /이의 기한/);
+  assert.equal(objectionText(open, NOW + 31 * DAY), '이의 기한이 지났습니다');
+  assert.equal(objectionText(mapFraudLive(raw({ objectionDueAt: iso(NOW + 30 * DAY), objectionStatus: 'SUBMITTED' }), NOW), NOW), '이의 검토 중');
+  assert.equal(objectionText(mapFraudLive(raw({ party: 'HOLDER', heldTicketIds: [T2], objectionDueAt: iso(NOW + 30 * DAY) }), NOW), NOW), null);
+  for (const [status, text] of [
+    ['SUBMITTED', '소명 접수됨'],
+    ['REJECTED', '소명 불인정'],
+    ['EXPIRED', '소명 기한 지남'],
+  ]) {
+    assert.equal(fraudStatusText(mapFraudLive(raw({ status }), NOW)), text);
+  }
 });
 
 test('UI-04 [ASVS v5.0.0-14.2.6] 받은 사람 화면은 가진 표와 기한만 보이고 사유 범주·잠금·이용 제한·우선 구매를 비운다', () => {

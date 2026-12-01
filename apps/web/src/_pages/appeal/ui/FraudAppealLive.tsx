@@ -10,8 +10,10 @@ import {
   createFraudAppealBody,
   fraudAppealProblem,
   fraudDeadlineText,
+  fraudStatusText,
   holderTicketText,
   mapFraudLive,
+  objectionText,
   priorityPurchaseRows,
   submissionOf,
   type FraudLiveView,
@@ -79,6 +81,7 @@ export function FraudAppealLive({ caseId }: { caseId: string }) {
   const sub = submissionOf(view, nowMs);
   const reasons = canSeeReasonCategories(view);
   const priority = priorityPurchaseRows(view, nowMs);
+  const objection = objectionText(view, nowMs);
 
   return (
     <div className="col" style={{ gap: 20 }}>
@@ -89,7 +92,7 @@ export function FraudAppealLive({ caseId }: { caseId: string }) {
       {message ? <p className="banner banner-warning" role="alert">{message}</p> : null}
       <section className="widget">
         <h2 className="t-sm fw-b">내 요청</h2>
-        <p>{fraudDeadlineText(view)} · 상태 {view.status}</p>
+        <p>{fraudDeadlineText(view)} · 상태 {fraudStatusText(view)}</p>
         {reasons ? <p>사유 범주 {view.reasonCategories.join('·')}</p> : null}
         {view.party === 'HOLDER' ? (
           <div className="col" style={{ gap: 2 }}>
@@ -103,7 +106,7 @@ export function FraudAppealLive({ caseId }: { caseId: string }) {
               : '잠금 풀림'}
           </p>
         )}
-        {view.objectionStatus !== 'NONE' ? <p>이의 {view.objectionStatus}</p> : null}
+        {objection ? <p>{objection}</p> : null}
         {view.actionResult ? <p>취소된 표 {view.actionResult.cancelledTicketIds.length}매{view.actionResult.restrictedUntilMs ? ` · 이용 제한 ${new Date(view.actionResult.restrictedUntilMs).toLocaleDateString('ko-KR')}까지` : ''}</p> : null}
         {view.objectionNote ? <p>이의 결과 이유 {view.objectionNote}</p> : null}
       </section>

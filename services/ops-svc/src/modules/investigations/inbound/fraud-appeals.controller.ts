@@ -13,6 +13,13 @@ const BodySchema = z
   })
   .strict();
 const View = z.object({ result: z.string() });
+const RestrictionBody = z
+  .object({
+    appealId: z.string().min(1),
+    accountId: z.string().min(1),
+    submittedAt: z.string().min(1),
+  })
+  .strict();
 
 @Controller('internal/v1/fraud-cases')
 @UseGuards(InternalTokenGuard)
@@ -25,5 +32,14 @@ export class FraudAppealsController {
   @ContractRouteSchema({ body: BodySchema, responses: { 200: View } })
   async receive(@Param('caseId') caseId: string, @Body() body: z.output<typeof BodySchema>): Promise<z.output<typeof View>> {
     return this.fraud.receiveObjection(caseId, body);
+  }
+
+  /** 사유 FRAUD 예매 제한 소명(RESTRICTION)을 그 제한의 사건에 잇는다(R-T32 ⑥). core-svc support의 대상 연결이 이 경로를 부른다 */
+  @Post('by-restriction/:restrictionId/appeals')
+  @HttpCode(200)
+  @Roles(['public'])
+  @ContractRouteSchema({ body: RestrictionBody, responses: { 200: View } })
+  async receiveByRestriction(@Param('restrictionId') restrictionId: string, @Body() body: z.output<typeof RestrictionBody>): Promise<z.output<typeof View>> {
+    return this.fraud.receiveRestrictionAppeal(restrictionId, body);
   }
 }

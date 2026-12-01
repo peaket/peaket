@@ -83,8 +83,14 @@ const codePoints = (s: string): number => [...s].length;
 const iso = (ms: number): string => new Date(ms).toISOString();
 
 export const isCsRole = (role: string): boolean => CS_ROLES.has(role);
+/** 소명 FRAUD_CASE 건은 그 사건의 조사관(assignee)에게만 보인다(R-T32 ④). assignee가 없으면 commander만 본다 */
+const isFraudCaseAppeal = (c: Pick<CsCase, 'kind' | 'category'>): boolean => c.kind === 'APPEAL' && c.category === 'FRAUD_CASE';
 /** 그 역할이 이 건을 볼 수 있는가(CS 담당자에게 지급·대사·KYC 건은 없다) */
-const canSee = (actor: CsActor, c: Pick<CsCase, 'kind' | 'category'>): boolean => LIST_ROLES.has(actor.role) && !(isCsRole(actor.role) && isOpsSideCase(c));
+const canSee = (actor: CsActor, c: Pick<CsCase, 'kind' | 'category' | 'assignee'>): boolean => {
+  if (!LIST_ROLES.has(actor.role)) return false;
+  if (isFraudCaseAppeal(c)) return c.assignee !== null ? actor.accountId.toLowerCase() === c.assignee.toLowerCase() : actor.role === 'commander';
+  return !(isCsRole(actor.role) && isOpsSideCase(c));
+};
 /** 그 역할이 이 건을 고칠 수 있는가 */
 const canUpdate = (actor: CsActor, c: Pick<CsCase, 'kind' | 'category'>): boolean => {
   if (isCsRole(actor.role)) return !isOpsSideCase(c);
@@ -164,7 +170,7 @@ export class CsCases {
       ...(after ? { after } : {}),
       limit: limit + 1,
     });
-    const page = rows.slice(0, limit);
+    const page = rows.filter((c) => canSee(actor, c)).slice(0, limit);
     return { items: page.map((c) => this.view(c, nowMs)), nextCursor: rows.length > limit ? encodeCursor(page[page.length - 1]!) : null };
   }
 

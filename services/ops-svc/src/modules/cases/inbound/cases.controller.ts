@@ -26,6 +26,8 @@ export const CaseRequestedBody = z
         return n >= 1 && n <= CASE_DETAIL_MAX;
       })
       .optional(),
+    // 소명 FRAUD_CASE의 조사관(R-T32 ④). 내부 HTTP로만 받고 다른 종류에서는 무시한다
+    assignee: z.uuid().optional(),
   })
   .strict();
 

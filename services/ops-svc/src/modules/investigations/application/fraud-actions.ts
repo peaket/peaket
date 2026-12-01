@@ -13,6 +13,7 @@ import {
   clearanceCase,
   closeActionedCaseIfDue,
   decideObjections,
+  receiveAppeal,
   receiveObjection,
   type FraudAction,
   type FraudApprovalStatus,
@@ -650,6 +651,19 @@ export class FraudActions {
       if (active(c).some((m) => m.accountId === body.accountId)) throw bareProblem('fraud-case-state', 409, '사건 계정은 받은 사람 진술을 낼 수 없습니다');
       const tickets = await this.d.tickets?.listForAction({ eventId: c.eventId, payerAccountIds: active(c).map((m) => m.accountId) });
       if (!tickets || !tickets.some((t) => t.holderAccountId === body.accountId)) throw bareProblem('fraud-case-state', 409, '이 사건의 받은 사람이 아닙니다');
+    } else {
+      // 조치 전 소명(R-T32 ①③)을 먼저 본다. 조치 뒤의 글은 아래 이의 접수로 넘긴다
+      const appeal = this.#domain(() => receiveAppeal({ case: c, accountId: body.accountId, appealId: body.appealId, nowMs }));
+      if (appeal.result !== 'NOT_APPEAL') {
+        if (appeal.result === 'INVALID') throw bareProblem('fraud-case-state', 409, '소명을 접수할 수 없습니다');
+        if (appeal.next.version !== c.version) {
+          const out = await this.d.store.updateCase(appeal.next, c.version, appeal.events, {});
+          if (!out.ok) throw bareProblem('precondition-failed', 412, '다른 곳에서 먼저 고쳤습니다');
+        }
+        if (appeal.result === 'EXPIRED') await this.d.notifier.objectionDecided({ eventId: c.eventId, caseId, accountId: body.accountId, decision: 'REJECTED', reason: '기한 경과', restrictionLifted: false });
+        await this.#syncAppealCopy(appeal.next, body.accountId, body.party, nowMs);
+        return { result: appeal.result };
+      }
     }
     const r = this.#domain(() => receiveObjection({ case: c, accountId: body.accountId, party: body.party, appealId: body.appealId, nowMs }));
     if (r.result === 'INVALID') throw bareProblem('fraud-case-state', 409, '이의를 접수할 수 없습니다');
@@ -658,7 +672,27 @@ export class FraudActions {
       if (!out.ok) throw bareProblem('precondition-failed', 412, '다른 곳에서 먼저 고쳤습니다');
     }
     if (r.result === 'EXPIRED') await this.d.notifier.objectionDecided({ eventId: c.eventId, caseId, accountId: body.accountId, decision: 'REJECTED', reason: '기한 경과', restrictionLifted: false });
+    if (r.result === 'ACCEPTED' || r.result === 'HOLDER_STATEMENT') await this.#syncAppealCopy(r.next, body.accountId, body.party, nowMs);
     return { result: r.result };
+  }
+
+  /** 소명 접수·이의 접수 뒤 팬 화면 사본(sup:far)을 새 상태·판으로 다시 쓴다. 실패는 접수를 막지 않는다 */
+  async #syncAppealCopy(c: FraudCaseRecord, accountId: string, party: 'PAYER' | 'HOLDER', nowMs: number): Promise<void> {
+    if (!this.d.copies) return;
+    const tickets = this.d.tickets ? await this.d.tickets.listForAction({ eventId: c.eventId, payerAccountIds: active(c).map((m) => m.accountId) }).catch(() => []) : [];
+    const targets = lastActionTargets(c);
+    try {
+      await this.#writeActionCopies({ c, version: c.version, accounts: party === 'HOLDER' ? [] : [accountId], targets: tickets.length > 0 ? tickets : targets, results: lastActionResultRows(c), priority: allPriorityGrants(c) });
+    } catch {
+      // 사본 실패는 접수 결과를 바꾸지 않는다(다음 정비가 다시 쓴다)
+    }
+  }
+
+  /** 사유 FRAUD 예매 제한에 낸 소명(RESTRICTION)을 그 제한의 사건에 잇는다(R-T32 ⑥). 대상 계정이 다르면 없는 것과 같이 404다 */
+  async receiveRestrictionAppeal(restrictionId: string, body: { appealId: string; accountId: string; submittedAt: string }): Promise<{ result: string }> {
+    const target = await this.d.restrictionRows?.caseOfRestriction?.(restrictionId);
+    if (!target || target.accountId !== body.accountId) throw bareProblem('not-found', 404, '소명 대상을 찾을 수 없습니다');
+    return this.receiveObjection(target.caseId, { ...body, party: 'PAYER' });
   }
 
   async decideObjections(actor: FraudActionActor & { accountId: string }, c: FraudCaseRecord, decisions: readonly { accountId: string; decision: 'ACCEPTED' | 'REJECTED'; reason: string }[]): Promise<FraudCaseRecord> {
@@ -821,6 +855,29 @@ export class FraudActions {
       if (out.ok) n += 1;
     }
     return n;
+  }
+
+  /**
+   * 예매 제한의 집행 사본(q:rst·s:rst)을 다시 보낸다(Q-T59 ⑤, docs/data.md `q:rst`, queue-admission §6).
+   * 10분 [가정]마다 도는 작업이 부르고, 장애 전환으로 사본이 사라져도 ACTIVE 제한을 같은 판으로 다시 세운다.
+   * identity 보관과 ops 행은 그대로이므로 여기서는 queue·purchase 두 사본만 쓴다. 하나가 실패해도 나머지를 계속한다.
+   */
+  async resendRestrictions(nowMs = this.d.now()): Promise<{ resent: number; failed: number }> {
+    if (!this.d.restrictionRows?.listActive) return { resent: 0, failed: 0 };
+    const rows = await this.d.restrictionRows.listActive(nowMs);
+    let resent = 0;
+    let failed = 0;
+    for (const r of rows) {
+      try {
+        const copy = { accountId: r.accountId, caseId: r.caseId, restrictionId: r.restrictionId, state: 'ACTIVE' as const, version: r.version, untilMs: r.untilMs };
+        await this.d.restrictions!.queue.set(copy);
+        await this.d.restrictions!.purchase.set(copy);
+        resent += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    return { resent, failed };
   }
 
   async #expireApproval(r: FraudApprovalRecord, c: FraudCaseRecord, nowMs: number): Promise<boolean> {

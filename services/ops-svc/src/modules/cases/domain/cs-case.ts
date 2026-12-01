@@ -67,6 +67,8 @@ export const ACCEPTED_KINDS: ReadonlySet<CsCaseKind> = new Set<CsCaseKind>([
   'TICKET_NOT_ISSUED',
   // 고객 문의(F-06-5). 대상 = inquiry ID, category = 문의 유형. 답변 3영업일 [가정]
   'INQUIRY',
+  // 소명(F-06-4, transfer-refund §7.1). 대상 = 예매 제한 ID 또는 사건 ID, category = RESTRICTION·FRAUD_CASE. 결과 3영업일 [가정]
+  'APPEAL',
 ]);
 
 /**
@@ -131,6 +133,8 @@ export interface CaseRequested {
   readonly dueBaseAt?: string | undefined;
   /** 건 본문 글(선택, 1~2,000자, F-07-7). 뺀 정산서·사유 등 ID와 종류만 싣는다. 처음 연 건에만 남는다 */
   readonly detail?: string | undefined;
+  /** 처음 맡을 관리 계정(선택, 소명 FRAUD_CASE의 조사관). 내부 HTTP로만 받는다(R-T32 ④) */
+  readonly assignee?: string | undefined;
 }
 
 export interface CsCase {
@@ -175,6 +179,8 @@ export interface CsCaseOpenInput {
   readonly resultDueAtMs?: number | null;
   /** 건 본문 글(선택). 새 건을 열 때만 남고 열린 건이 있으면 버린다 */
   readonly detail?: string | null;
+  /** 처음 맡을 관리 계정(선택). 소명 FRAUD_CASE는 그 사건의 조사관을 넘긴다(R-T32 ④) */
+  readonly assignee?: string | null;
 }
 
 /** 새 건 값(메모리·DB 저장소가 같은 기본값을 쓴다) */
@@ -188,7 +194,7 @@ export function newCsCase(i: CsCaseOpenInput): CsCase {
     category: i.category ?? '',
     progressDueAtMs: i.progressDueAtMs ?? null,
     resultDueAtMs: i.resultDueAtMs ?? null,
-    assignee: null,
+    assignee: i.assignee ?? null,
     version: 1,
     resultNote: null,
     resolvedAtMs: null,

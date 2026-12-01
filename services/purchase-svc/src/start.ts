@@ -1164,7 +1164,11 @@ export async function start(o: StartOptions): Promise<StartedService> {
   }
   grpcServices.push({
     definition: bookingRestrictionPackage().BookingRestrictionService.service,
-    handlers: bookingRestrictionHandlers({ apply: (i) => bookingRestrictions.apply(i) }, (method, err) => service.logger.error({ err: errorSummary(err), method }, 'BookingRestrictionService 처리 실패')),
+    handlers: bookingRestrictionHandlers(
+      { apply: (i) => bookingRestrictions.apply(i) },
+      (method, err) => service.logger.error({ err: errorSummary(err), method }, 'BookingRestrictionService 처리 실패'),
+      { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
+    ),
   });
   if (grpcServices.length > 0 && env.PEAKET_GRPC_PORT) {
     // 포트 값은 공용 설정이 읽고 검사한다(틀리면 createService가 시작하지 않는다, BUILD_ORDER BAS-080)

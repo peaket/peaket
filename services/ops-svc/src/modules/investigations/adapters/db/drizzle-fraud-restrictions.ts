@@ -76,4 +76,20 @@ export class DrizzleFraudRestrictions implements FraudRestrictionRows {
     );
     return rows.rows.map((r: any) => ({ accountId: r.account_id, caseId: r.fraud_case_id, restrictionId: r.id, untilMs: new Date(r.ends_at).getTime(), ...stateOf(r) }));
   }
+
+  /** 10분마다 다시 보내는 작업의 대상: 끝나지 않은 ACTIVE 제한 전부(Q-T59 ⑤, docs/data.md `q:rst`) */
+  async listActive(nowMs: number): Promise<readonly ({ accountId: string; caseId: string; restrictionId: string; untilMs: number } & FraudRestrictionState)[]> {
+    const rows = await this.database.pool.query(
+      "select id, account_id, fraud_case_id, ends_at, reason_code, starts_at, appeal_due_at, version from booking_restriction where status = 'ACTIVE' and ends_at > $1 order by account_id, version",
+      [new Date(nowMs)],
+    );
+    return rows.rows.map((r: any) => ({ accountId: r.account_id, caseId: r.fraud_case_id, restrictionId: r.id, untilMs: new Date(r.ends_at).getTime(), ...stateOf(r) }));
+  }
+
+  /** 소명 대상 제한 ID의 사건·계정(R-T32 ⑥). 없는 ID와 다른 사건의 ID는 구분하지 않는다 */
+  async caseOfRestriction(restrictionId: string): Promise<{ caseId: string; accountId: string } | undefined> {
+    const rows = await this.database.pool.query('select fraud_case_id, account_id from booking_restriction where id = $1 and reason_code = $2', [restrictionId, FRAUD_RESTRICTION_REASON_CODE]);
+    const r = rows.rows[0] as { fraud_case_id: string; account_id: string } | undefined;
+    return r ? { caseId: r.fraud_case_id, accountId: r.account_id } : undefined;
+  }
 }

@@ -128,8 +128,8 @@ describe('R-T48 ② 멱등', () => {
 });
 
 describe('R-T48 ③ 받지 않는 종류와 칸이 빠진 본문', () => {
-  test('R-T48 ③ CONTENT_REPORT·APPEAL과 칸이 빠진 본문은 accepted: false이고 행 0, 지표 결과가 ignored다', async () => {
-    for (const kind of ['CONTENT_REPORT', 'APPEAL'] as const) {
+  test('R-T48 ③ CONTENT_REPORT와 칸이 빠진 본문은 accepted: false이고 행 0, 지표 결과가 ignored다', async () => {
+    for (const kind of ['CONTENT_REPORT'] as const) {
       const r = await h.intake(caseRequest(kind));
       expect([kind, r.status, r.body]).toEqual([kind, 202, { accepted: false }]);
       expect(await h.requests(kind, 'ignored'), kind).toBe(1);

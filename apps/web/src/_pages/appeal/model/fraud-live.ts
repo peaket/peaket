@@ -128,3 +128,28 @@ export function holderTicketText(v: FraudLiveView): string {
 export function fraudDeadlineText(v: FraudLiveView): string {
   return `소명 기한 ${when.format(new Date(v.dueAtMs))}`;
 }
+
+/** 소명 상태를 화면 문구로. 서버 열거값을 그대로 보이지 않는다 */
+export function fraudStatusText(v: FraudLiveView): string {
+  switch (v.status) {
+    case 'OPEN':
+      return '소명 받는 중';
+    case 'SUBMITTED':
+      return '소명 접수됨';
+    case 'ACCEPTED':
+      return '소명 인정';
+    case 'REJECTED':
+      return '소명 불인정';
+    case 'EXPIRED':
+      return '소명 기한 지남';
+  }
+}
+
+/** 이의 창의 기한·상태 문구. 이의가 없으면 null(결제자 화면에만 쓴다) */
+export function objectionText(v: FraudLiveView, nowMs: number): string | null {
+  if (v.party === 'HOLDER' || v.objectionDueAtMs === null) return null;
+  if (v.objectionStatus === 'SUBMITTED') return '이의 검토 중';
+  if (v.objectionStatus === 'ACCEPTED') return '이의 인정';
+  if (v.objectionStatus === 'REJECTED') return '이의 기각';
+  return nowMs <= v.objectionDueAtMs ? `이의 기한 ${when.format(new Date(v.objectionDueAtMs))}` : '이의 기한이 지났습니다';
+}

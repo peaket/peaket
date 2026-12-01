@@ -76,13 +76,13 @@ describe('J-T41 ② J-T20 ② 포트원 CS 건 종류', () => {
     expect(store.cases.size).toBe(2);
   });
 
-  test('J-T41 ② J-T20 ② 목록 밖 종류(CONTENT_REPORT·APPEAL·소문자·지어낸 이름)는 여전히 accepted: false이고 건이 없다', async () => {
+  test('J-T41 ② J-T20 ② 목록 밖 종류(CONTENT_REPORT·소문자·지어낸 이름)는 여전히 accepted: false이고 건이 없다', async () => {
     const store = new MemoryCsCaseStore();
     const receive = new ReceiveCaseRequested(store);
-    for (const kind of ['CONTENT_REPORT', 'APPEAL', 'portone_ledger_mismatch', 'PORTONE_PAYOUT', 'PORTONE_LEDGER']) {
+    for (const kind of ['CONTENT_REPORT', 'portone_ledger_mismatch', 'PORTONE_PAYOUT', 'PORTONE_LEDGER']) {
       expect(await answer(body(kind, randomUUID(), randomUUID())), kind).toEqual([202, { accepted: false }]);
     }
-    for (const kind of ['CONTENT_REPORT', 'APPEAL'] as const) {
+    for (const kind of ['CONTENT_REPORT'] as const) {
       const r = await receive.handle(requested(kind, randomUUID(), randomUUID()), NOW);
       expect(r.accepted, kind).toBe(false);
     }

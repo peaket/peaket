@@ -143,6 +143,40 @@ export function clearanceCase(o: {
   return { next, lockReleases, events: next.events.slice(o.case.events.length) };
 }
 
+/**
+ * 사건 소명(조치 전) 접수(R-T32 ①③⑤, transfer-refund §7.1 '부정 예매 사건의 소명').
+ * 조치 뒤의 이의는 receiveObjection이 맡는다. 여기서는 소명 요청을 받은 계정이 기한 안에 낸 글만 받는다.
+ */
+export function receiveAppeal(o: {
+  readonly case: FraudCaseRecord;
+  readonly accountId: string;
+  readonly appealId: string;
+  readonly nowMs: number;
+}): { result: 'SUBMITTED' | 'EXPIRED' | 'INVALID' | 'NOT_APPEAL'; next: FraudCaseRecord; events: FraudCaseEventRecord[] } {
+  const next = cloneCase(o.case);
+  const seq = nextSeq(next);
+  const m = next.members.find((x) => x.accountId === o.accountId && x.removedAtMs === null);
+  if (!m) return { result: 'INVALID', next: o.case, events: [] };
+  // 조치 알림을 받은 뒤(ACTIONED·OBJECTED)의 글은 이의다. 소명 창이 아니라 이의 창으로 receiveObjection이 본다
+  if (m.actionNotifiedAtMs !== undefined && m.actionNotifiedAtMs !== null) return { result: 'NOT_APPEAL', next: o.case, events: [] };
+  if (o.case.status !== 'INVESTIGATING' && o.case.status !== 'APPEAL_PENDING' && o.case.status !== 'DECISION_PENDING') return { result: 'NOT_APPEAL', next: o.case, events: [] };
+  if (m.appealResult === 'SUBMITTED' || m.appealResult === 'ACCEPTED' || m.appealResult === 'REJECTED') return { result: 'INVALID', next: o.case, events: [] };
+  const due = m.appealDueAtMs ?? o.case.appealDueAtMs;
+  if (o.nowMs > (due ?? -Infinity)) {
+    const event: FraudCaseEventRecord = { seq, kind: 'APPEAL_EXPIRED', actorId: null, note: null, detail: { accountId: o.accountId, appealId: o.appealId }, occurredAtMs: o.nowMs };
+    m.appealResult = 'EXPIRED';
+    m.appealRequestedAtMs = m.appealRequestedAtMs ?? null;
+    next.version = o.case.version + 1;
+    next.events = [...next.events, event];
+    return { result: 'EXPIRED', next, events: [event] };
+  }
+  m.appealResult = 'SUBMITTED';
+  const event: FraudCaseEventRecord = { seq, kind: 'APPEAL_RECEIVED', actorId: null, note: null, detail: { party: 'PAYER', appealId: o.appealId, accountId: o.accountId }, occurredAtMs: o.nowMs };
+  next.version = o.case.version + 1;
+  next.events = [...next.events, event];
+  return { result: 'SUBMITTED', next, events: [event] };
+}
+
 export function receiveObjection(o: {
   readonly case: FraudCaseRecord;
   readonly accountId: string;
