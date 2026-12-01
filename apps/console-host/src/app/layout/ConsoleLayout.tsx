@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate, useNavigation, useSearchParams } from 'react-router';
 import { ConsoleShell } from '@peaket/ds/ConsoleShell';
 import { MY_APPROVALS_HREF } from '@/entities/command';
-import { isDesignationChoice, isRole } from '@/entities/operator';
+import { isDesignationChoice, isRole, operatorOfSession } from '@/entities/operator';
 import { navFor, navKeyFor, tabKeyFor, tabsFor } from '@/shared/config/nav';
 import { useLayout } from '@/shared/lib/layout';
 import { useBodyTheme, useResolvedTheme, useUiPrefs } from '@/shared/lib/theme';
@@ -12,6 +12,7 @@ import { useHost, useHostStore } from '@/features/preview-host';
 import { useShellUi } from '@/shared/model/shell';
 import { renderRouterLink } from '@/shared/ui/RouterLink';
 import { opsApiAvailable } from '@/shared/api';
+import { endOpsSession, fetchOpsSession } from '@/shared/api/session';
 import { startLive } from '@/shared/api/live';
 import { preloadScreen, scheduleDashboardPreload } from '@/shared/lib/preload';
 import { ShortcutsDialog } from './ShortcutsDialog';
@@ -24,23 +25,64 @@ export function ConsoleLayout() {
   const navigation = useNavigation();
   const theme = useResolvedTheme(layout, params.get('theme'));
   useBodyTheme(theme);
+  // ?state= 미리보기(개발 서버에서만)와 관제 API 주소가 없는 빌드에서는 서버 세션을 쓰지 않는다
+  const previewState = __PREVIEW__ && params.get('state') !== null;
 
-  // ?role=로 역할을 바꿔 본다(이동해도 남는다)
+  // ?role=·?designation=으로 역할·지정을 바꿔 보는 것은 미리보기 보드에서만이다. 실제 경로의 역할은 서버 세션이 정한다.
   const setRole = useHostStore((s) => s.setRole);
+  const setSession = useHostStore((s) => s.setSession);
   const roleParam = params.get('role');
   useEffect(() => {
+    if (!previewState) return;
+    // 미리보기 보드는 서버 세션이 아니라 보드의 사람을 그린다(실제 페이지로 돌아오면 아래 세션 읽기가 다시 채운다)
+    setSession(null);
     if (isRole(roleParam)) setRole(roleParam);
-  }, [roleParam, setRole]);
+  }, [previewState, roleParam, setRole, setSession]);
   // ?designation=으로 지정을 바꿔 본다(이동해도 남는다, add-fraud-investigation-screens design.md 결정 3)
   const setDesignation = useHostStore((s) => s.setDesignation);
   const designationParam = params.get('designation');
   useEffect(() => {
+    if (!previewState) return;
     if (isDesignationChoice(designationParam)) setDesignation(designationParam);
-  }, [designationParam, setDesignation]);
+  }, [previewState, designationParam, setDesignation]);
+
+  // 셸이 열리면 서버 세션(역할·이름·지정)을 읽어 호스트 저장소에 넣는다(새로 고침·깊은 링크에서도 셸이 실제 사람을 그린다).
+  // 401이면 값을 바꾸지 않는다(액세스 토큰 갱신·로그인 이동은 늘 여는 흐름의 401 처리가 맡는다). 네트워크 실패도 값을 바꾸지 않는다.
+  useEffect(() => {
+    if (previewState || !opsApiAvailable()) return undefined;
+    let alive = true;
+    void (async () => {
+      const r = await fetchOpsSession();
+      if (!alive) return;
+      if (r.kind === 'session') {
+        const known = useHostStore.getState().session?.email ?? '';
+        const op = operatorOfSession(r.session, known);
+        if (!op) {
+          // 파트너 역할처럼 관제 콘솔 역할이 아닌 세션은 셸을 그리지 않고 역할 없음 카드로 보낸다
+          setSession(null);
+          navigate('/login?notice=no-role', { replace: true });
+          return;
+        }
+        setSession(op);
+        if (isRole(r.session.role)) setRole(r.session.role);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [previewState, navigate, setRole, setSession]);
+
+  // 로그아웃: 서버 세션을 끝내고(쿠키 만료) 화면을 로그인으로 보낸다. 서버가 답하지 않아도 이동한다
+  const logout = () => {
+    void (async () => {
+      await endOpsSession();
+      setSession(null);
+      navigate('/login');
+    })();
+  };
 
   // 탭마다 늘 여는 흐름 하나와 위젯 흐름 하나(ADR-0100 결정 1, ADR-0360). ?state= 미리보기와 관제 API 주소가 없는 빌드에서는 열지 않는다.
   // 한 번 열면 화면을 옮겨도 닫지 않는다(탭을 숨겨도 닫지 않는다, frontend §4.4.4). 토큰 갱신이 401이면 로그인 화면으로 간다
-  const previewState = __PREVIEW__ && params.get('state') !== null;
   useEffect(() => {
     if (previewState || !opsApiAvailable()) return;
     startLive({ origin: __OPS_API_ORIGIN__, onUnauthorized: () => navigate('/login') });
@@ -139,7 +181,7 @@ export function ConsoleLayout() {
         accountMenu={[
           { key: 'me', label: '내 계정', icon: 'user', href: '/me' },
           { key: 'shortcuts', label: '단축키 안내', icon: 'help', onSelect: () => setShortcuts(true) },
-          { key: 'logout', label: '로그아웃', icon: 'logout', href: '/login' },
+          { key: 'logout', label: '로그아웃', icon: 'logout', onSelect: logout },
         ]}
         defaultDrawerOpen={params.get('state') === '메뉴 열림'}
         renderLink={renderRouterLink}

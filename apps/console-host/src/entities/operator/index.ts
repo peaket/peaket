@@ -3,9 +3,20 @@ import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
 
 /**
  * 역할과 따로 붙는 지정(docs/security/authz-matrix.md §3.7). 토큰에 싣지 않고 서버가 요청마다 본다.
- * 한 계정에 둘을 함께 두지 않는다(ADR-0171 결정 7). 콘솔은 GET /v1/ops/auth/sessions/me로 알아 온다(데이터 연결 단계).
+ * 한 계정에 둘을 함께 두지 않는다(ADR-0171 결정 7). 콘솔은 GET /v1/ops/auth/sessions/me로 알아 온다(openapi AdminSessionSelf).
  */
-export type Designation = 'FRAUD_INVESTIGATOR' | 'PSEUDONYM_HANDLER';
+export type Designation = 'FRAUD_INVESTIGATOR' | 'PSEUDONYM_HANDLER' | 'ACCESS_REVIEWER';
+
+/** 지정의 화면 이름(openapi AdminSessionSelf designations, d5 SCR-064) */
+export const DESIGNATION_LABELS: Record<Designation, string> = {
+  FRAUD_INVESTIGATOR: '부정 거래 조사관',
+  PSEUDONYM_HANDLER: '가명정보 취급자',
+  ACCESS_REVIEWER: '접속기록 점검자',
+};
+
+export function isDesignation(v: string | null | undefined): v is Designation {
+  return v === 'FRAUD_INVESTIGATOR' || v === 'PSEUDONYM_HANDLER' || v === 'ACCESS_REVIEWER';
+}
 
 export interface Operator {
   name: string;
@@ -55,4 +66,29 @@ export function isInvestigator(role: ConsoleRole, designations: readonly Designa
 
 export function isRole(v: string | null | undefined): v is ConsoleRole {
   return !!v && (ROLES as readonly string[]).includes(v);
+}
+
+/** GET /v1/ops/auth/sessions/me의 응답 가운데 이 앱이 쓰는 칸(openapi AdminSessionSelf) */
+export interface ServerSession {
+  role: string;
+  displayName?: string | null;
+  designations?: readonly string[];
+}
+
+/**
+ * 서버 세션을 셸·화면이 읽는 운영자 값으로 바꾼다. 관제 역할이 아니면 null이다(파트너 역할 계정).
+ * 이름이 비면 업무 이메일의 앞부분을, 이메일도 모르면 '운영자'를 쓴다(화면 표시용일 뿐 권한이 아니다).
+ */
+export function operatorOfSession(session: ServerSession, email = ''): Operator | null {
+  if (!isRole(session.role)) return null;
+  const display = (session.displayName ?? '').trim();
+  const name = display || email.split('@')[0] || '운영자';
+  const initial = Array.from(name)[0] ?? '운';
+  return {
+    name,
+    initial,
+    email,
+    role: session.role,
+    designations: (session.designations ?? []).filter(isDesignation),
+  };
 }

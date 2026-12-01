@@ -3,6 +3,7 @@
 import { Fragment, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { Overlay } from '@/shared/ui/Overlay';
+import { BOARD_ME, designationNames, type MeView } from './me';
 import type { MePrefs } from './prefs';
 
 const prevent = (e: FormEvent) => e.preventDefault();
@@ -814,8 +815,9 @@ export function AuthD({ v, close }: { v: V; close?: () => void }) {
 export const ME_MAIN_STYLE_D = {gap: "20px", padding: "24px 32px 40px"};
 
 /** /me: 관제 셸 안 본문(내 계정)과 겹침(재인증·인증 앱 다시 등록·유휴 만료 경고) */
-export function MeD({ v, close, prefs }: { v: V; close?: () => void; prefs: MePrefs }) {
+export function MeD({ v, close, prefs, me = BOARD_ME }: { v: V; close?: () => void; prefs: MePrefs; me?: MeView }) {
   void v; void close;
+  const designations = designationNames(me.designations);
   return (
     <>
             <div className="page-head">
@@ -830,17 +832,28 @@ export function MeD({ v, close, prefs }: { v: V; close?: () => void; prefs: MePr
                   <h2 className="t-lg" id="me-acc">계정</h2>
                   <dl className="kv" style={{ gridTemplateColumns: "132px minmax(0,1fr)" }}>
                     <dt>이름</dt>
-                    <dd style={{ textAlign: "left" }}>수진</dd>
+                    <dd style={{ textAlign: "left" }}>{me.name}</dd>
                     <dt>업무용 이메일</dt>
-                    <dd className="mono" style={{ textAlign: "left" }}>sujin@ops.peaket.example</dd>
+                    <dd className="mono" style={{ textAlign: "left" }}>{me.email || '—'}</dd>
                     <dt>역할</dt>
-                    <dd style={{ textAlign: "left" }}><span className="badge badge-outline">commander</span></dd>
-                    <dt>쓸 수 있는 일</dt>
-                    <dd style={{ textAlign: "left", fontWeight: "400" }}>
-                      대시보드 읽기·결정 기록 · 명령 3·11 1인 실행 · 2인 명령 요청과 승인 · 법정 조치 실행과 보안 사고 판단 · 승인 업무 2인 승인 · 회차 취소 판정
-                    </dd>
+                    <dd style={{ textAlign: "left" }}><span className="badge badge-outline">{me.role}</span></dd>
+                    {designations.length > 0 ? (
+                      <>
+                        <dt>지정</dt>
+                        <dd style={{ textAlign: "left" }}>{designations.join(' · ')}</dd>
+                      </>
+                    ) : null}
+                    {me.role === 'commander' ? (
+                      <>
+                        <dt>쓸 수 있는 일</dt>
+                        <dd style={{ textAlign: "left", fontWeight: "400" }}>
+                          대시보드 읽기·결정 기록 · 명령 3·11 1인 실행 · 2인 명령 요청과 승인 · 법정 조치 실행과 보안 사고 판단 · 승인 업무 2인 승인 · 회차 취소 판정
+                        </dd>
+                      </>
+                    ) : null}
                   </dl>
                   <p className="t-xs muted">역할 부여와 회수는 계정·세션 관리에서 합니다. commander 역할은 다른 commander가 승인합니다.</p>
+                  {me.connected ? <p className="t-xs muted">보안 설정과 로그인한 기기 값은 아직 계정 API에 연결하지 않았습니다(보드 예시).</p> : null}
                 </section>
                 <section className="card pad-lg col" style={{ gap: "14px" }} aria-labelledby="me-sec">
                   <h2 className="t-lg" id="me-sec">보안 설정</h2>

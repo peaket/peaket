@@ -3,6 +3,7 @@
 import { Fragment, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { Overlay } from '@/shared/ui/Overlay';
+import { BOARD_ME, designationNames, type MeView } from './me';
 import type { MePrefs } from './prefs';
 
 const prevent = (e: FormEvent) => e.preventDefault();
@@ -819,8 +820,9 @@ export function AuthM({ v, close }: { v: V; close?: () => void }) {
 export const ME_MAIN_STYLE_M = {gap: "16px"};
 
 /** /me: 관제 셸 안 본문(내 계정)과 겹침(재인증·인증 앱 다시 등록·유휴 만료 경고) */
-export function MeM({ v, close, prefs }: { v: V; close?: () => void; prefs: MePrefs }) {
+export function MeM({ v, close, prefs, me = BOARD_ME }: { v: V; close?: () => void; prefs: MePrefs; me?: MeView }) {
   void v; void close;
+  const designations = designationNames(me.designations);
   return (
     <>
             <div className="col" style={{ gap: "4px" }}>
@@ -831,17 +833,26 @@ export function MeM({ v, close, prefs }: { v: V; close?: () => void; prefs: MePr
               <h2 className="t-md fw-b" id="me-acc">계정</h2>
               <dl className="kv">
                 <dt>이름</dt>
-                <dd>수진</dd>
+                <dd>{me.name}</dd>
                 <dt>업무용 이메일</dt>
-                <dd className="mono" style={{ fontSize: "13px" }}>sujin@ops.peaket.example</dd>
+                <dd className="mono" style={{ fontSize: "13px" }}>{me.email || '—'}</dd>
                 <dt>역할</dt>
-                <dd><span className="badge badge-outline">commander</span></dd>
+                <dd><span className="badge badge-outline">{me.role}</span></dd>
+                {designations.length > 0 ? (
+                  <>
+                    <dt>지정</dt>
+                    <dd>{designations.join(' · ')}</dd>
+                  </>
+                ) : null}
               </dl>
-              <div className="col" style={{ gap: "4px" }}>
-                <span className="t-sm muted">쓸 수 있는 일</span>
-                <p className="t-sm">대시보드 읽기·결정 기록 · 명령 3·11 1인 실행 · 2인 명령 요청과 승인 · 법정 조치 실행과 보안 사고 판단 · 승인 업무 2인 승인 · 회차 취소 판정</p>
-              </div>
+              {me.role === 'commander' ? (
+                <div className="col" style={{ gap: "4px" }}>
+                  <span className="t-sm muted">쓸 수 있는 일</span>
+                  <p className="t-sm">대시보드 읽기·결정 기록 · 명령 3·11 1인 실행 · 2인 명령 요청과 승인 · 법정 조치 실행과 보안 사고 판단 · 승인 업무 2인 승인 · 회차 취소 판정</p>
+                </div>
+              ) : null}
               <p className="t-xs muted">역할 부여와 회수는 계정·세션 관리에서 합니다. commander 역할은 다른 commander가 승인합니다.</p>
+              {me.connected ? <p className="t-xs muted">보안 설정과 로그인한 기기 값은 아직 계정 API에 연결하지 않았습니다(보드 예시).</p> : null}
             </section>
             <section className="card pad col" style={{ gap: "12px" }} aria-labelledby="me-sec">
               <h2 className="t-md fw-b" id="me-sec">보안 설정</h2>

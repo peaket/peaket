@@ -6,7 +6,7 @@ import { useLayoutEffect } from 'react';
 import { useSearchParams } from 'react-router';
 import { create } from 'zustand';
 import type { ConsoleRole, ControlStatus } from '@peaket/ds/ConsoleShell';
-import { designationsOf, isDesignationChoice, isRole, OPERATORS, type Designation, type DesignationChoice } from '@/entities/operator';
+import { designationsOf, isDesignationChoice, isRole, OPERATORS, type Designation, type DesignationChoice, type Operator } from '@/entities/operator';
 import { CURRENT_RUN } from '@/entities/event-run';
 import { useLiveHost, type LiveControl } from '@/shared/model/live-host';
 import { firingCounts, foldAlerts } from '@/shared/model/alert-fold';
@@ -47,10 +47,16 @@ interface HostStore {
   role: ConsoleRole;
   /** 주소의 ?designation=으로 고른 지정(이동해도 남는다). null이면 고르지 않음 */
   designation: DesignationChoice | null;
+  /**
+   * 서버 GET /v1/ops/auth/sessions/me에서 받은 로그인 세션(이름·역할·지정). null이면 보드 목업 역할을 쓴다.
+   * 미리보기(?state=) 보드는 이 값을 쓰지 않는다(app/layout/ConsoleLayout의 ?role= 처리).
+   */
+  session: Operator | null;
   /** 화면이 보드 상태에 맞춰 덮어쓴 값(화면을 떠나면 지운다) */
   preview: HostPatch;
   setRole(role: ConsoleRole): void;
   setDesignation(choice: DesignationChoice): void;
+  setSession(session: Operator | null): void;
   setPreview(patch: HostPatch): void;
   clearPreview(): void;
 }
@@ -58,19 +64,21 @@ interface HostStore {
 export const useHostStore = create<HostStore>()((set) => ({
   role: 'commander',
   designation: null,
+  session: null,
   preview: {},
   setRole: (role) => set({ role }),
   setDesignation: (designation) => set({ designation }),
+  setSession: (session) => set({ session }),
   setPreview: (preview) => set({ preview }),
   clearPreview: () => set({ preview: {} }),
 }));
 
-/** 셸·화면이 읽는 호스트 상태(기본값 ← 역할 ← 화면 덮어쓰기) */
+/** 셸·화면이 읽는 호스트 상태(기본값 ← 서버 세션/역할 ← 화면 덮어쓰기) */
 export function useHost(): HostState {
   const role = useHostStore((s) => s.role);
+  const signed = useHostStore((s) => s.session);
   const p = useHostStore((s) => s.preview);
   const designation = useHostStore((s) => s.designation);
-  const roleSession = OPERATORS[role];
   // 지정은 화면 덮어쓰기(보드의 사람)보다 주소에서 고른 값이 이긴다
   const chosen = designation ? { designations: designationsOf(designation) } : {};
   // 늘 여는 흐름이 열려 있으면 접속자 수·내 승인 대기 수·걸린 경보 수를 실제 값으로 덮는다(화면 덮어쓰기가 이긴다, ADR-0360)
@@ -83,7 +91,17 @@ export function useHost(): HostState {
   const live = connected
     ? { presence: { operators: livePresence }, myApprovals: livePending, alerts: counts, control: controlStatusOf(liveControl) }
     : { presence: {}, myApprovals: undefined, alerts: {}, control: undefined };
-  const session = { ...BASE.session, ...roleSession, designations: [] as readonly Designation[], ...p.session, ...chosen };
+  const who = signed ?? OPERATORS[role];
+  const base = { ...BASE.session, ...who, designations: who.designations ?? [] };
+  // 서버 세션이 있으면 화면 덮어쓰기(보드의 사람)가 그것을 바꾸지 않는다. 미리보기(?state=)는 셸이 세션을 비워 보드 값을 쓴다
+  const session: HostState['session'] = signed
+    ? base
+    : {
+        ...base,
+        ...p.session,
+        ...chosen,
+        designations: chosen.designations ?? p.session?.designations ?? base.designations,
+      };
   return {
     env: { ...BASE.env, ...p.env },
     session,
@@ -126,23 +144,28 @@ export function usePreviewHost(patch: HostPatch, deps: unknown[]) {
   useLayoutEffect(() => clear, [clear]);
 }
 
-/** 고른 지정(?designation= 또는 앞서 고른 값). 고르지 않았으면 null */
+/** 고른 지정(?designation= 또는 앞서 고른 값). 미리보기 밖에서는 고르지 않은 것으로 본다. 고르지 않았으면 null */
 export function useChosenDesignation(): DesignationChoice | null {
   const [params] = useSearchParams();
+  const signed = useHostStore((s) => s.session);
   const stored = useHostStore((s) => s.designation);
-  const p = params.get('designation');
+  if (signed) return null;
+  const p = __PREVIEW__ && params.get('state') !== null ? params.get('designation') : null;
   if (isDesignationChoice(p)) return p;
   return stored;
 }
 
 /**
- * 고른 역할. 주소의 ?role= 또는 앞서 고른 역할(이동해도 남는다)이다. 고르지 않았으면 null(보드의 역할을 쓴다).
+ * 지금 쓸 수 있는 역할. 실제 세션이 있으면 그 역할(서버 GET /v1/ops/auth/sessions/me)이고,
+ * 미리보기에서는 주소의 ?role= 또는 앞서 고른 역할이다. 고르지 않았으면 null(보드의 역할을 쓴다).
  * 처음 값 commander를 다시 고르고 다른 화면으로 옮기면 고르지 않은 것과 같게 본다(퍼블리싱 한계).
  */
 export function useChosenRole(): ConsoleRole | null {
   const [params] = useSearchParams();
   const stored = useHostStore((s) => s.role);
-  const p = params.get('role');
+  const signed = useHostStore((s) => s.session);
+  if (signed) return signed.role;
+  const p = __PREVIEW__ && params.get('state') !== null ? params.get('role') : null;
   if (isRole(p)) return p;
   return stored !== 'commander' ? stored : null;
 }
