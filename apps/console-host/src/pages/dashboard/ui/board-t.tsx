@@ -270,7 +270,7 @@ export function MainT({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {v.isEntry ? (
+    {!ctx.live && v.isEntry ? (
       <>
         <div className="col" style={{ gap: "8px" }}>
           <div className="banner banner-warning" role="status">
@@ -2950,7 +2950,7 @@ export function MainT({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {v.isEntry && ctx.live ? <EntryLive eventId={ctx.eventId ?? null} /> : null}
+    {v.isEntry && ctx.live ? <EntryLive key={ctx.eventId ?? 'none'} eventId={ctx.eventId ?? null} /> : null}
     {' '}
     {v.isEntry && !ctx.live ? (
       <>

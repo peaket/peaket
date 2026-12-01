@@ -102,6 +102,9 @@ const LIVE_SOURCED = {
   'w-alert-h': 'GET /v1/ops/alerts + 늘 여는 흐름 alert',
   'w-ctl': '늘 여는 흐름 control(입장 제어 리더의 Redis 기록)',
 };
+/** 호스트가 '원천 없음'으로 밝힌 칸(F-05-8 GAT-360): 고정 자료도, '원천 연결 전'도 아니고 계약에 원천 자체가 없다.
+ *  readiness·alerts 응답에 없는 입장 지표를 이 칸에 모아 두고, 실제 값 입장 탭은 보드 고정 타일을 그리지 않는다. */
+const LIVE_UNAVAILABLE = { '입장 탭:w-entry-src': '입장 탭 원천 없음 안내' };
 /** 원격 자리의 제목: 보드 원본의 <RemoteWidget name=… title=…>에서 읽는다(서버 그리기에서는 그 제목의 스켈레톤 칸이 된다) */
 const remoteTitles = (() => {
   const src = readFileSync(new URL('./board-d.tsx', import.meta.url), 'utf8');
@@ -153,6 +156,7 @@ test("F-03-1 RV-04 ② 실제 값 화면의 모든 탭에서 원천 있는 원�
   const expectedSourced = [...sourcedTitles, ...Object.keys(LIVE_SOURCED).map((id) => `#${id}`)];
   const missing = [];
   const seenSourced = new Set();
+  const seenUnavailable = new Set();
   const compared = new Set();
   let unsourced = 0;
   for (const state of LIVE_STATES) {
@@ -165,6 +169,13 @@ test("F-03-1 RV-04 ② 실제 값 화면의 모든 탭에서 원천 있는 원�
     const published = new Map(widgetCells(render(state, false)).flatMap((c) => (c.attrs['aria-labelledby'] ? [[c.attrs['aria-labelledby'], c.inner]] : [])));
     for (const c of cells) {
       const pendingInChain = c.chain.some((a) => a['data-source'] === 'pending');
+      const noSourceKey = `${state}:${c.attrs['aria-labelledby']}`;
+      if (Object.hasOwn(LIVE_UNAVAILABLE, noSourceKey)) {
+        assert.equal(c.attrs['data-source'], 'unavailable', `${noSourceKey}에 data-source="unavailable"이 없다`);
+        assert.match(c.inner, /원천 없음/, `${noSourceKey}에 '원천 없음' 표시가 없다`);
+        seenUnavailable.add(noSourceKey);
+        continue;
+      }
       const key = sourcedKeyOf(c);
       if (key !== null) {
         seenSourced.add(key);
@@ -183,6 +194,8 @@ test("F-03-1 RV-04 ② 실제 값 화면의 모든 탭에서 원천 있는 원�
   }
   // 원천 있는 칸(원격 둘·실시간 표 칸·F-03-3 판단 칸)을 모두 실제로 봤다(제목·id가 바뀌어 원천 있는 칸이 '없는 칸'으로 섞이거나 목록만 남지 않게)
   assert.deepEqual([...seenSourced].sort(), [...expectedSourced].sort());
+  // '원천 없음' 칸도 실제로 봤다(입장 탭 안내 칸이 사라지거나 pending으로 되돌아가면 실패)
+  assert.deepEqual([...seenUnavailable].sort(), Object.keys(LIVE_UNAVAILABLE).sort());
   // 고정 자료 대조가 실제로 돌았다. 경보 패널만 빠진다: 퍼블리싱 경보 패널은 ds AlertPanel이라 같은 제목 id가 없다
   assert.deepEqual([...compared].sort(), Object.keys(LIVE_SOURCED).filter((id) => id !== 'w-alert-h').sort(), '퍼블리싱 고정 자료와 대조한 원천 있는 판단 칸이 모자란다');
   assert.ok(unsourced >= 7, `원천 없는 칸이 ${unsourced}개뿐이다(팀 위젯 일곱보다 적다)`);

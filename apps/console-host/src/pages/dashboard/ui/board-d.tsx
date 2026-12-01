@@ -267,8 +267,6 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {v.isEntry && ctx.live ? <EntryLive eventId={ctx.eventId ?? null} /> : null}
-    {' '}
     {!ctx.live && v.isEntry ? (
       <>
         <div className="col" style={{ gap: "8px" }}>
@@ -2469,7 +2467,9 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {v.isEntry ? (
+    {v.isEntry && ctx.live ? <EntryLive key={ctx.eventId ?? 'none'} eventId={ctx.eventId ?? null} /> : null}
+    {' '}
+    {v.isEntry && !ctx.live ? (
       <>
         <div className="col" role="tabpanel" id="panel-entry" aria-labelledby="tab-entry" style={{ gap: "12px" }}>
           <p className="row t-sm muted" style={{ gap: "8px" }}>
