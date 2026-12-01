@@ -93,7 +93,7 @@ export type {
 export { MailTransportError, SmsTransportError } from './domain/fan-notify-ports.js';
 export { encryptWebPush, vapidAuthorization, pushTopic, pushTtlUrgency } from './domain/push-crypto.js';
 export { FanSubscriptions, PushSubscriptions, SubscriptionOptOuts, MemoryRecipientDirectory } from './application/fan-notify.js';
-export { NotificationIntake, type AccountMergedInput, type BookingConfirmedEvent, type BookingIntakeResult, type LoginMethodChangedInput, type NoticeInput, type TicketKeyNoticeEvent, type TradeNoticeEvent, type TransferNoticeEvent, type TransferNoticeParty, type TransferNoticeType } from './application/notification-intake.js';
+export { NotificationIntake, type AccountMergedInput, type BookingConfirmedEvent, type BookingIntakeResult, type InquiryReplyNoticeEvent, type LoginMethodChangedInput, type NoticeInput, type TicketKeyNoticeEvent, type TradeNoticeEvent, type TransferNoticeEvent, type TransferNoticeParty, type TransferNoticeType } from './application/notification-intake.js';
 export { NotifyEventHandler, type NotifyKafkaEvent } from './inbound/notify-events.handler.js';
 export { mergeNoticeHandlers, mergeNoticeServiceDefinition } from './inbound/merge-notice.grpc.js';
 export { InternalNotifyTicketController, TicketKeyNoticeBody, TicketKeyNoticeResponse } from './inbound/internal-notify-ticket.controller.js';

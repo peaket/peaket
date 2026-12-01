@@ -26,6 +26,7 @@ import {
   WishLifecycle,
   CatalogAccountWithdrawnHandler,
   CatalogAccountMergedHandler,
+  BannerUploads,
   DrizzleImageJobStore,
   GrpcAdminAuthz,
   GrpcImageProcessing,
@@ -33,6 +34,7 @@ import {
   GrpcSeatmapParser,
   ImageJobProcessing,
   ImageJobWorker,
+  bannerUploadHandlers,
   S3ImageObjectStore,
   HttpOpsApprovals,
   assemblePayoutRegistration,
@@ -79,7 +81,21 @@ import {
   WebhookWorker,
 } from './modules/notify/index.js';
 import { GrpcHeldTickets, GrpcMerchPayments, RedisMerchStock, type ShopLogger, ShopSignals, closedShopReauthGate, shopReauthGateFromEnv, unavailableHeldTickets, unavailableMerchPayments, unavailableMerchStock } from './modules/shop/index.js';
-import { HttpFraudCaseAppeals, MemoryBookingRestrictionViews, MemoryFraudAppealViews, RedisBookingRestrictionViews, RedisFraudAppealViews, SupportCases, startSupportGrpc, supportCaseServiceDefinition, supportCaseServiceHandlers } from './modules/support/index.js';
+import {
+  HttpFraudCaseAppeals,
+  HttpInquiryOrders,
+  InquiryAutoClose,
+  IntakeInquiryReplyNotifier,
+  MemoryBookingRestrictionViews,
+  MemoryFraudAppealViews,
+  PromSupportInquirySignals,
+  RedisBookingRestrictionViews,
+  RedisFraudAppealViews,
+  SupportCases,
+  startSupportGrpc,
+  supportCaseServiceDefinition,
+  supportCaseServiceHandlers,
+} from './modules/support/index.js';
 
 const SERVICE = 'core-svc';
 assertInternalGrpcToken(process.env);
@@ -194,6 +210,8 @@ const supportRedis = process.env.PEAKET_REDIS_URL ? await createHotRedis({ url: 
 const supportViews = supportRedis ? new RedisFraudAppealViews(supportRedis) : new MemoryFraudAppealViews();
 const supportRestrictions = supportRedis ? new RedisBookingRestrictionViews(supportRedis) : new MemoryBookingRestrictionViews();
 const supportCases = opsHttpUrl ? new HttpFraudCaseAppeals(createExternalHttpClient({ provider: 'ops-svc', baseUrl: opsHttpUrl, timeoutCapMs: 3_000 }), process.env.PEAKET_INTERNAL_TOKEN) : undefined;
+// 답변 뒤 14일 자동 닫기 지표(지금 도는 파드가 닫은 수). 문의·답변 알림은 notify NotificationIntake를 조립 뒤에 붙인다
+const supportInquirySignals = new PromSupportInquirySignals();
 
 // 판매 승인 뒤 purchase-svc 내부 판매 열기(BAT-616, ADR-0327). 주소가 없으면 승인은 되고 열기·사본은 'unwired' 경고만 남긴다(대기열은 닫힌 채로 남는다)
 const purchaseHttpUrl = process.env.PEAKET_PURCHASE_HTTP_URL;
@@ -201,6 +219,11 @@ const saleOpen = purchaseHttpUrl
   ? new HttpPurchaseSaleOpen(createExternalHttpClient({ provider: 'purchase-svc', baseUrl: purchaseHttpUrl, timeoutCapMs: 3_000 }), process.env.PEAKET_INTERNAL_TOKEN)
   : new UnwiredSaleOpen();
 if (!purchaseHttpUrl) console.warn(JSON.stringify({ level: 'warn', kind: 'sale-open-wiring', msg: 'PEAKET_PURCHASE_HTTP_URL이 없어 판매 승인 뒤 판매 열기·사본 쓰기가 unwired다(대기열은 닫힌 채로 남는다)' }));
+// F-04-15 고객 문의의 관련 주문 확인. 주소가 없으면 주문을 붙인 접수가 503 order-lookup-unavailable이다(닫힌 대역)
+const inquiryOrders = purchaseHttpUrl
+  ? new HttpInquiryOrders(createExternalHttpClient({ provider: 'purchase-svc', baseUrl: purchaseHttpUrl, timeoutCapMs: 300 }), process.env.PEAKET_INTERNAL_TOKEN)
+  : undefined;
+if (!inquiryOrders) console.warn(JSON.stringify({ level: 'warn', kind: 'inquiry-order-wiring', msg: 'PEAKET_PURCHASE_HTTP_URL이 없어 문의의 관련 주문 확인이 503이다' }));
 // 판매 승인의 payment-svc 지급대행 등록·등록 읽기·판매자 확인(F-07-7, ADR-0370 결정 3·4). 주소가 없으면 local·ci·test만 둘 다 꺼짐으로 뜨고 그 밖은 시작하지 않는다
 const payoutRegistration = assemblePayoutRegistration(process.env, { warn: (m) => console.warn(JSON.stringify({ level: 'warn', kind: 'payout-registration-wiring', msg: m })) });
 // 판매 승인 때 회차에 고정할 플랫폼 기본 결제사(R-T19, payment §2.2). payment-svc와 같은 이름을 읽고, 모르는 값(시뮬레이터)은 기본값으로 물러난다
@@ -312,16 +335,26 @@ const service = await createService({
     },
     identityGrpc,
     reauthJti: reauthJtiStoreFromEnv(process.env, queueRedis),
-    support: { views: supportViews, restrictions: supportRestrictions, ...(supportCases ? { fraudCases: supportCases } : {}) },
+    support: {
+      views: supportViews,
+      restrictions: supportRestrictions,
+      ...(supportCases ? { fraudCases: supportCases } : {}),
+      ...(inquiryOrders ? { orders: inquiryOrders } : {}),
+      inquirySignals: supportInquirySignals,
+    },
   }),
 });
 serviceLogger = service.logger;
+// support의 답변·진행 경과 알림을 notify 모듈의 같은 서비스 입구에 잇는다(모듈 사이는 main 조립에서만 잇는다).
+// gRPC SupportCaseService가 뜨기 전에 붙여야 첫 답변부터 알림이 나간다.
+service.app.get(SupportCases).attachNotifier(new IntakeInquiryReplyNotifier(service.app.get(NotificationIntake)));
 const supportGrpcPort = process.env.PEAKET_SUPPORT_GRPC_PORT ? Number(process.env.PEAKET_SUPPORT_GRPC_PORT) : undefined;
 const supportGrpc = supportGrpcPort && Number.isInteger(supportGrpcPort) ? startSupportGrpc({ port: supportGrpcPort, ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}), views: supportViews, restrictions: supportRestrictions }) : undefined;
 shopSignals.register(service.metrics.registry);
 saleConfigMetrics.register(service.metrics.registry);
 // notify_suppressed_total은 PromNotifySignals가 한 번만 등록한다(중복 등록은 prom-client가 던진다)
 notifySignals.register(service.metrics.registry);
+supportInquirySignals.register(service.metrics.registry);
 service.app.get(ProviderEventsMetrics).register(service.metrics.registry);
 if (eligibilityCopy instanceof UnwiredSaleEligibilityCopy) eligibilityCopy.register(service.metrics.registry);
 eligibilityMetrics.register(service.metrics.registry);
@@ -362,13 +395,23 @@ grpc = await startGrpcServer({
     {
       // ops-svc 홈 구성 게시(F-03-5). ops-svc만 부른다(내부 토큰·호출자 머리 확인은 처리기가 한다)
       definition: corePackage().CatalogAdminService.service,
-      handlers: publishHomeLayoutHandlers({
-        publisher: service.app.get(PublishHomeLayout),
-        ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}),
-        onError: (method, err) => {
-          service.logger.error({ method, err }, 'CatalogAdminService 처리 실패');
-        },
-      }),
+      handlers: {
+        ...publishHomeLayoutHandlers({
+          publisher: service.app.get(PublishHomeLayout),
+          ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}),
+          onError: (method, err) => {
+            service.logger.error({ method, err }, 'CatalogAdminService 처리 실패');
+          },
+        }),
+        // 홈 배너 이미지 두 단계 올리기(SCR-068, ADR-0148 결정 7). ops-svc만 부른다
+        ...bannerUploadHandlers({
+          uploads: service.app.get(BannerUploads),
+          ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}),
+          onError: (method, err) => {
+            service.logger.error({ method, err }, 'CatalogAdminService 배너 올리기 실패');
+          },
+        }),
+      },
     },
     {
       // ops-svc CS 처리함의 문의 답변·진행 경과·닫기(F-06-5). ops-svc만 부른다.
@@ -424,6 +467,11 @@ webhookWorker?.start();
 const fanNotifyWorker = process.env.PEAKET_NOTIFY_WORKER === 'off' ? undefined : service.app.get(FanNotificationWorker);
 fanNotifyWorker?.start();
 
+// 답변 뒤 14일 [가정] 자동 닫기(docs/data.md inquiry.closed_at). PEAKET_INQUIRY_AUTO_CLOSE=off면 켜지 않는다.
+// 조건부 UPDATE가 행마다 한 번만 닫아 여러 파드가 겹쳐 돌아도 같다
+const inquiryAutoClose = process.env.PEAKET_INQUIRY_AUTO_CLOSE === 'off' ? undefined : service.app.get(InquiryAutoClose);
+inquiryAutoClose?.start();
+
 // 탈퇴 사건 소비자(그룹 peaket.core-svc.<환경>)와 다시 정리 반복. DB는 소비자 전용 core_app 풀이다(후기 파기·다시 정리 예약과 보류 표 held_event, 리뷰 K2)
 let consumers: CoreConsumers | undefined;
 let closing: Promise<void> | undefined;
@@ -478,6 +526,7 @@ function shutdown(): Promise<void> {
   closing ??= (async () => {
     webhookWorker?.stop();
     fanNotifyWorker?.stop();
+    inquiryAutoClose?.stop();
     await notifyGrpc?.close();
     searchTimers.stop();
     // Kafka 소비자를 먼저 멈춘다(받기를 멈추고 처리 중인 키를 마친 뒤 커밋). 실패해도 나머지는 그대로 끝낸다

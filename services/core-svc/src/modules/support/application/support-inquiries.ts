@@ -57,12 +57,23 @@ export class SupportInquiries {
 
   async list(actor: { accountId: string }, q: InquiryListParams): Promise<Record<string, unknown>> {
     const page = await this.d.store.listByAccount(actor.accountId, { statuses: q.status, page: q.page, limit: q.limit });
-    return {
-      items: page.items.map((inquiry) => inquiryResponse(inquiry)),
-      total: page.total,
-      page: q.page,
-      limit: q.limit,
-    };
+    // 한 페이지 안에서 같은 예매번호를 다시 묻지 않는다. 주문 확인이 실패해도 목록은 그대로 보여 준다(표시만 빈다).
+    const summaries = new Map<string, Promise<string | null>>();
+    const items = await Promise.all(
+      page.items.map(async (inquiry) => {
+        let found: string | null = null;
+        if (inquiry.orderRef !== null) {
+          let pending = summaries.get(inquiry.orderRef);
+          if (!pending) {
+            pending = this.#orderSummary(inquiry);
+            summaries.set(inquiry.orderRef, pending);
+          }
+          found = await pending;
+        }
+        return inquiryResponse(inquiry, found === null ? {} : { orderSummary: found });
+      }),
+    );
+    return { items, total: page.total, page: q.page, limit: q.limit };
   }
 
   async get(actor: { accountId: string }, inquiryId: string): Promise<Record<string, unknown>> {

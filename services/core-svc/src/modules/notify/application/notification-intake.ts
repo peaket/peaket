@@ -96,6 +96,16 @@ export interface TransferNoticeEvent {
   reason?: 'SENDER' | 'EVENT_CANCELLED' | 'EVENT_POSTPONED' | 'OTHER';
 }
 
+/** support 답변·진행 경과 알림(notify §4.14). 같은 request_id를 다시 받아도 작업은 하나다 */
+export interface InquiryReplyNoticeEvent {
+  inquiryId: string;
+  accountId: string;
+  /** 접수 번호 Q-YYMM-NNNN */
+  number: string;
+  replyKind: 'ANSWER' | 'PROGRESS';
+  requestId: string;
+}
+
 export interface NoticeInput {
   kind: FanNoticeKind;
   targetId: string;
@@ -365,6 +375,32 @@ export class NotificationIntake {
       dedupKey: `${e.type}:${e.offerId}:${e.accountId}:WEB_PUSH`,
     });
     out[push] += 1;
+    return out;
+  }
+
+  /**
+   * 고객 문의 답변·진행 경과 알림(notify §4.14, docs/features/README.md '고객 문의').
+   * 이메일 하나와 웹 푸시 작업 하나를 만들고, 알림함에는 문의·답변 하나당 한 줄이 남는다.
+   * 문의 제목·본문 원문·계정 표시는 싣지 않고 접수 번호와 문의 상세 링크만 싣는다.
+   */
+  async inquiryReplied(e: InquiryReplyNoticeEvent): Promise<{ created: number; duplicate: number }> {
+    if (!isUuid(e.inquiryId) || !isUuid(e.accountId)) throw new FanNotifyProblem('INVALID', '문의 알림 ID 모양이 올바르지 않습니다');
+    if (!/^Q-\d{4}-\d{4}$/.test(e.number)) throw new FanNotifyProblem('INVALID', '문의 접수 번호 모양이 올바르지 않습니다');
+    if (e.replyKind !== 'ANSWER' && e.replyKind !== 'PROGRESS') throw new FanNotifyProblem('INVALID', '알 수 없는 문의 답변 종류입니다');
+    if (typeof e.requestId !== 'string' || e.requestId === '' || e.requestId.length > 200) throw new FanNotifyProblem('INVALID', '문의 답변 요청 ID가 올바르지 않습니다');
+    const vars = assertVars('INQUIRY_REPLIED', { replyKind: e.replyKind, number: e.number, url: `/help/inquiries/${e.inquiryId}` });
+    const out = { created: 0, duplicate: 0 };
+    for (const channel of ['EMAIL', 'WEB_PUSH'] as const) {
+      const r = await this.enqueue({
+        kind: 'INQUIRY_REPLIED',
+        targetId: e.inquiryId,
+        accountId: e.accountId,
+        channel,
+        vars,
+        dedupKey: `INQUIRY_REPLIED:${e.inquiryId}:${e.requestId}:${e.accountId}:${channel}`,
+      });
+      out[r] += 1;
+    }
     return out;
   }
 

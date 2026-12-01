@@ -34,6 +34,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migratePurchase } from '../scripts/migrate.mjs';
 import {
   checkOrderHistory,
+  DrizzleOrderLookup,
   DrizzleOrderStore,
   type NewOrder,
   type OrderHistoryMismatch,
@@ -1698,5 +1699,18 @@ describe('order_idempotency(platform IdempotencyStore)', () => {
     const w = await new DrizzlePriorityGrantStore(database).withdraw(grantId, 'operator-9', s.clock.now());
     expect(w).toMatchObject({ status: 'WITHDRAWN', actedBy: 'commander-1', withdrawnBy: 'operator-9' });
     expect(await q('select acted_by, withdrawn_by from priority_grant where id = $1', [grantId])).toEqual([{ acted_by: 'commander-1', withdrawn_by: 'operator-9' }]);
+  });
+
+  test('F-04-15 관련 주문 확인은 예매번호로 최소 칸만 주고 남의 계정은 없다', async () => {
+    const s = fresh();
+    const bookingNo = '2026120199088';
+    const { o } = await placed(s, [], { bookingNo });
+    const lookup = new DrizzleOrderLookup(database);
+    const found = await lookup.findByNumber(bookingNo, o.accountId);
+    expect(found).toMatchObject({ orderId: o.id, bookingNo, eventId: o.eventId, status: 'CREATED', itemCount: o.items.length });
+    expect(found!.tiers.reduce((n, t) => n + t.quantity, 0)).toBe(o.items.length);
+    expect(found!.tiers.map((t) => t.tierId).sort()).toEqual([...new Set(o.items.map((i) => i.tierId))].sort());
+    expect(await lookup.findByNumber(bookingNo, randomUUID())).toBeUndefined();
+    expect(await lookup.findByNumber('2026120199089', o.accountId)).toBeUndefined();
   });
 });

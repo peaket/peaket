@@ -11,6 +11,7 @@ import {
   SupportCases,
   supportCaseServiceHandlers,
   type InquiryCategory,
+  type InquiryReplyNotice,
 } from '../src/modules/support/index.js';
 
 const NOW = Date.parse('2026-12-02T00:00:00.000Z');
@@ -18,11 +19,13 @@ const TOKEN = 'support-case-token';
 let nowMs = NOW;
 let store: MemoryInquiryStore;
 let cases: SupportCases;
+let notices: InquiryReplyNotice[];
 
 beforeEach(() => {
   nowMs = NOW;
   store = new MemoryInquiryStore();
-  cases = new SupportCases({ store, now: () => nowMs });
+  notices = [];
+  cases = new SupportCases({ store, notifier: { notify: async (i) => void notices.push(i) }, now: () => nowMs });
 });
 
 const handlers = () => supportCaseServiceHandlers({ cases, token: TOKEN });
@@ -66,6 +69,19 @@ describe('SupportCaseService gRPC', () => {
     expect(store.rows.get(draft.id)).toMatchObject({ status: 'ANSWERED', answeredAtMs: nowMs });
     expect((await store.messages(draft.id)).map((m) => m.authorKind)).toEqual(['FAN', 'AGENT']);
     expect(store.outbox).toHaveLength(1);
+  });
+
+  test('F-06-5 ① 답변을 저장하면 접수 번호만 담은 팬 알림을 한 번 부른다', async () => {
+    const { draft } = await seed();
+    const requestId = randomUUID();
+    nowMs = NOW + 60_000;
+    const body = '확인 결과 내일 출고됩니다';
+    const r = await grpcCall('AddInquiryReply', { request_id: requestId, inquiry_id: draft.id, kind: 'INQUIRY_REPLY_KIND_ANSWER', body, acted_by: 'admin-1' });
+    expect(r.e).toBeNull();
+    expect(notices).toEqual([{ inquiryId: draft.id, accountId: draft.accountId, number: expect.stringMatching(/^Q-\d{4}-\d{4}$/), replyKind: 'ANSWER', requestId }]);
+    // 제목·본문 원문·담당자 ID는 알림으로 넘기지 않는다(notify §4.14)
+    expect(JSON.stringify(notices[0])).not.toContain(body);
+    expect(JSON.stringify(notices[0])).not.toContain('admin-1');
   });
 
   test('F-06-5 ② 같은 request_id는 같은 기록을 재생하고 다른 본문은 ALREADY_EXISTS다', async () => {

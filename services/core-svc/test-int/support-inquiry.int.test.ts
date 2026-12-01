@@ -4,7 +4,7 @@ import { createDatabase, systemClock, type Database } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
-import { caseRequestFor, closeInquiry, firstInquiryMessage, inquiryMessage, newInquiry } from '../src/modules/support/index.js';
+import { caseRequestFor, closeInquiry, firstInquiryMessage, inquiryMessage, inquiryPurgeAtMs, newInquiry } from '../src/modules/support/index.js';
 import { DrizzleInquiryStore } from '../src/modules/support/index.js';
 import { startPostgres, type PostgresContainer } from './postgres.js';
 import { loginFor } from './roles.js';
@@ -139,6 +139,35 @@ describe('0061 문의 표(실제 PostgreSQL)', () => {
     expect(await store.update(closed)).toBe(true);
     expect(await store.get(first.id)).toMatchObject({ status: 'CLOSED', closedAtMs: NOW + 5_000, purgeAtMs: purge.getTime() });
     expect(await store.countCreatedSince(me, NOW - 1)).toBe(2);
+  });
+
+  test('F-04-15 답변 뒤 14일 지난 ANSWERED만 닫고 purge_at은 닫힌 시각 + 3년이다', async () => {
+    const now = Date.now();
+    const DAY = 24 * 60 * 60 * 1000;
+    const seed = async (answeredAtMs: number, status: 'ANSWERED' | 'IN_PROGRESS') => {
+      const draft = newInquiry({ accountId: randomUUID(), category: 'OTHER', orderRef: null, title: '자동 닫기 통합 시험 문의', nowMs: now - 30 * DAY });
+      const first = firstInquiryMessage(draft.id, '자동 닫기 통합 시험의 첫 문의 본문입니다', now - 30 * DAY);
+      await store.createInquiry({ inquiry: draft, message: first, outbox: caseRequestFor(draft, first, false) });
+      await store.update({ ...(await store.get(draft.id))!, status, answeredAtMs, closedAtMs: null, purgeAtMs: null });
+      return draft.id;
+    };
+    const due = await seed(now - 15 * DAY, 'ANSWERED');
+    const exact = await seed(now - 14 * DAY, 'ANSWERED');
+    const fresh = await seed(now - 13 * DAY, 'ANSWERED');
+    const progress = await seed(now - 20 * DAY, 'IN_PROGRESS');
+
+    expect(await store.closeAnsweredBefore(now - 14 * DAY, now, 10)).toBe(2);
+    expect(await store.closeAnsweredBefore(now - 14 * DAY, now, 10)).toBe(0);
+    const purgeAt = inquiryPurgeAtMs(now);
+    const read = async (id: string) => (await rows('select status, closed_at, purge_at from inquiry where id = $1', [id]))[0]!;
+    for (const id of [due, exact]) {
+      const row = await read(id);
+      expect(row.status).toBe('CLOSED');
+      expect((row.closed_at as Date).getTime()).toBe(now);
+      expect((row.purge_at as Date).getTime()).toBe(purgeAt);
+    }
+    expect((await read(fresh)).status).toBe('ANSWERED');
+    expect((await read(progress)).status).toBe('IN_PROGRESS');
   });
 
   test('R-T27 ⑥ 검사는 유형·상태·번호·제목·본문 길이를 지킨다', async () => {

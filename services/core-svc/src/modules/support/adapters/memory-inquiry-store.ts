@@ -193,6 +193,16 @@ export class MemoryInquiryStore implements InquiryStore {
     return true;
   }
 
+  async closeAnsweredBefore(answeredBeforeMs: number, nowMs: number, limit: number): Promise<number> {
+    const due = [...this.rows.values()]
+      .filter((r) => r.status === 'ANSWERED' && r.answeredAtMs !== null && r.answeredAtMs <= answeredBeforeMs)
+      .sort((a, b) => (a.answeredAtMs ?? 0) - (b.answeredAtMs ?? 0) || a.id.localeCompare(b.id))
+      .slice(0, Math.max(0, limit));
+    const purgeAtMs = inquiryPurgeAtMs(nowMs);
+    for (const row of due) this.rows.set(row.id, { ...row, status: 'CLOSED', closedAtMs: nowMs, purgeAtMs });
+    return due.length;
+  }
+
   #lastAgent(inquiryId: string): number | null {
     let last: number | null = null;
     for (const m of this.messageRows.values()) if (m.inquiryId === inquiryId && m.authorKind === 'AGENT' && (last === null || m.createdAtMs > last)) last = m.createdAtMs;

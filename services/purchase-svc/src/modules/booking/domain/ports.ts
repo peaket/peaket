@@ -349,6 +349,23 @@ export interface BookingNoticeReader {
   get(orderId: string): Promise<BookingNoticeView | undefined>;
 }
 
+/** 관련 주문 확인의 최소 칸(F-04-15). 이름·전화번호·좌석 ID는 싣지 않는다 */
+export interface OrderLookupView {
+  readonly orderId: string;
+  readonly bookingNo: string;
+  readonly eventId: string;
+  readonly status: OrderStatus;
+  readonly itemCount: number;
+  /** 등급 ID와 매수. 표시 이름은 부르는 쪽이 회차 판매 설정에서 붙인다 */
+  readonly tiers: readonly { readonly tierId: string; readonly quantity: number }[];
+}
+
+/** 예매번호로 그 계정의 주문을 읽는다(운영은 purchase DB, `GET /internal/v1/orders/by-number/{orderRef}`) */
+export interface OrderLookupReader {
+  /** 예매번호가 그 계정의 주문이 아니거나 없으면 undefined(남의 주문과 없는 주문을 가리지 않는다) */
+  findByNumber(bookingNo: string, accountId: string): Promise<OrderLookupView | undefined>;
+}
+
 /** 예매 제한 사본 하나(s:rst:{account} Hash의 st·until·rid·ver) */
 export interface BookingRestriction {
   readonly st: 'ACTIVE' | 'LIFTED';

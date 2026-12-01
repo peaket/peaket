@@ -361,6 +361,26 @@ export class DrizzleInquiryStore implements InquiryStore {
     return rows[0]?.n ?? 0;
   }
 
+  async closeAnsweredBefore(answeredBeforeMs: number, nowMs: number, limit: number): Promise<number> {
+    if (!Number.isSafeInteger(limit) || limit < 1) return 0;
+    const changed = await this.db.db.execute(sql`
+      with due as (
+        select id from inquiry
+         where status = 'ANSWERED'
+           and answered_at is not null
+           and answered_at <= ${new Date(answeredBeforeMs)}::timestamptz
+         order by answered_at, id
+         limit ${limit}
+         for update skip locked
+      )
+      update inquiry i
+         set status = 'CLOSED', closed_at = ${new Date(nowMs)}::timestamptz, purge_at = ${new Date(inquiryPurgeAtMs(nowMs))}::timestamptz
+        from due
+       where i.id = due.id
+      returning i.id`);
+    return changed.rows.length;
+  }
+
   async update(record: InquiryRecord): Promise<boolean> {
     const changed = await this.db.db
       .update(inquiry)

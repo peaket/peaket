@@ -25,6 +25,7 @@ import type {
   OrderHoldMarks, OrderHolds,
   OrderHistoryReads,
   OrderLog,
+  OrderLookupReader,
   OrderSeatLabels,
   OrderSessions,
   OrderSignals,
@@ -43,6 +44,7 @@ import type {
   StartPaymentWrites,
 } from './domain/ports.js';
 import { BOOKING_NOTICE_READER, NoticeViewController, NoticeViewTokenGuard } from './inbound/notice-view.controller.js';
+import { ORDER_LOOKUP_CONFIGS, ORDER_LOOKUP_READER, OrderLookupController, OrderLookupTokenGuard } from './inbound/order-lookup.controller.js';
 import { CONSENT_VERSION_PATTERN, OrdersController } from './inbound/orders.controller.js';
 import { ApprovalBasisOrders } from './application/approval-basis.js';
 import { InternalApprovalBasisController } from './inbound/internal-approval-basis.controller.js';
@@ -123,6 +125,8 @@ export interface BookingModuleDeps {
   bookingNumbers?: BookingNumbers;
   /** F-06-8 내부 notice-view 읽기. 없으면 그 경로가 404를 준다 */
   noticeViews?: BookingNoticeReader;
+  /** F-04-15 고객 문의의 관련 주문 확인. 없으면 그 경로가 404를 준다 */
+  orderLookup?: OrderLookupReader;
 }
 
 @Module({})
@@ -140,7 +144,7 @@ export class BookingModule {
     if (typeof deps.consentVersion !== 'string' || !CONSENT_VERSION_PATTERN.test(deps.consentVersion)) {
       throw new Error(`동의 문안 판(${CONSENT_VERSION_ENV})은 1~32자의 영문·숫자·._-여야 한다`);
     }
-    const { log, acceptLog, clock, accepts, slots, onAccepted, paymentStatus, startPayment, orderHistory, hotPath, noticeViews, ...ports } = deps;
+    const { log, acceptLog, clock, accepts, slots, onAccepted, paymentStatus, startPayment, orderHistory, hotPath, noticeViews, orderLookup, ...ports } = deps;
     const createOrder: Provider = {
       provide: CreateOrder,
       useFactory: (platformClock: Clock, logger?: PlatformLogger) => {
@@ -231,8 +235,21 @@ export class BookingModule {
       : [];
     return {
       module: BookingModule,
-      controllers: [OrdersController, NoticeViewController, ...(deps.approvalBasis ? [InternalApprovalBasisController] : [])],
-      providers: [createOrder, acceptPayment, ...getPaymentStatus, ...startPaymentProvider, ...orderHistoryProviders, ...(deps.approvalBasis ? [{ provide: ApprovalBasisOrders, useValue: new ApprovalBasisOrders(deps.approvalBasis.orders) }] : []), { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN }, { provide: BOOKING_NOTICE_READER, useValue: noticeViews }, NoticeViewTokenGuard],
+      controllers: [OrdersController, NoticeViewController, OrderLookupController, ...(deps.approvalBasis ? [InternalApprovalBasisController] : [])],
+      providers: [
+        createOrder,
+        acceptPayment,
+        ...getPaymentStatus,
+        ...startPaymentProvider,
+        ...orderHistoryProviders,
+        ...(deps.approvalBasis ? [{ provide: ApprovalBasisOrders, useValue: new ApprovalBasisOrders(deps.approvalBasis.orders) }] : []),
+        { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN },
+        { provide: BOOKING_NOTICE_READER, useValue: noticeViews },
+        ...(orderLookup ? [{ provide: ORDER_LOOKUP_READER, useValue: orderLookup }] : []),
+        { provide: ORDER_LOOKUP_CONFIGS, useValue: ports.saleConfigs },
+        NoticeViewTokenGuard,
+        OrderLookupTokenGuard,
+      ],
       exports: [],
     };
   }

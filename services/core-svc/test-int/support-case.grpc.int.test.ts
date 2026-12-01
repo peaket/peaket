@@ -47,7 +47,7 @@ beforeAll(async () => {
   appDb = await loginFor(admin, container, 'core_app_login', 'core_app', 2);
   partnerDb = await loginFor(admin, container, 'core_partner_login', 'core_partner', 2);
   store = new DrizzleInquiryStore(appDb, systemClock);
-  cases = new SupportCases({ store, now: () => systemClock.now() });
+  cases = new SupportCases({ store, notifier: { notify: async () => {} }, now: () => systemClock.now() });
   server = await startGrpcServer({
     host: '127.0.0.1',
     port: 0,

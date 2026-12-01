@@ -273,8 +273,14 @@ describe('R-T27 고객 문의', () => {
     orders.known.set(`${me}:ORDER-1`, { summary: '겨울 콘서트 · 1층 A열 2매' });
     const ok = await create(me, bodyOf({ orderRef: 'ORDER-1' }));
     expect(ok.statusCode).toBe(201);
-    expect(json(await get(me, json(ok).inquiryId)).orderSummary).toBe('겨울 콘서트 · 1층 A열 2매');
-    expect(json(await get(me, json(ok).inquiryId)).orderRef).toBe('ORDER-1');
+    const detail = json(await get(me, json(ok).inquiryId));
+    expect(detail.orderSummary).toBe('겨울 콘서트 · 1층 A열 2매');
+    expect(detail.orderRef).toBe('ORDER-1');
+
+    // 목록도 같은 주문 표시를 채운다(같은 페이지의 같은 예매번호는 한 번만 묻는다).
+    const listed = json(await list(me));
+    expect(listed.items.find((x: any) => x.inquiryId === json(ok).inquiryId)).toMatchObject({ orderRef: 'ORDER-1', orderSummary: '겨울 콘서트 · 1층 A열 2매' });
+    expect(orders.calls.filter((c) => c.orderRef === 'ORDER-1')).toHaveLength(3);
 
     const foreign = await create(other, bodyOf({ orderRef: 'ORDER-1' }));
     expect(foreign.statusCode).toBe(422);
@@ -284,6 +290,10 @@ describe('R-T27 고객 문의', () => {
     const unavailable = await create(me, bodyOf({ orderRef: 'ORDER-2' }));
     expect(unavailable.statusCode).toBe(503);
     expect(json(unavailable).type).toContain('order-lookup-unavailable');
+
+    // 주문 확인이 실패해도 목록은 문의를 그대로 보여 주고 표시만 비운다.
+    const withoutSummary = json(await list(me));
+    expect(withoutSummary.items.find((x: any) => x.inquiryId === json(ok).inquiryId)).not.toHaveProperty('orderSummary');
   });
 
   test('R-T27 ⑪ 분쟁 유형만 진행 경과 기한이 있고 결과 기한은 10영업일이다', async () => {

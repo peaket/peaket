@@ -85,6 +85,12 @@ export interface InquiryStore {
   countCreatedSince(accountId: string, sinceMs: number): Promise<number>;
   /** 문의 행을 고친다(담당자 닫기 등). 없으면 false */
   update(inquiry: InquiryRecord): Promise<boolean>;
+  /**
+   * 답변 시각이 기준보다 이르거나 같은 ANSWERED 문의를 한 묶음 닫는다(14일 자동 닫기, docs/data.md inquiry.closed_at).
+   * 닫힌 시각·purge_at은 호출자가 준 nowMs로 같게 쓰고, 이미 닫혔거나 그 사이 추가 문의가 온 행은 건드리지 않는다.
+   * 동시에 돌아도 행마다 한 번만 닫히며, 닫은 행 수를 돌려준다.
+   */
+  closeAnsweredBefore(answeredBeforeMs: number, nowMs: number, limit: number): Promise<number>;
 }
 
 export interface AgentReplyInput {
@@ -129,4 +135,24 @@ export class InquiryClosedError extends Error {
 /** 관련 주문 확인(purchase-svc). 이 계정의 주문이 아니거나 없으면 null이다. */
 export interface InquiryOrders {
   resolve(accountId: string, orderRef: string): Promise<{ summary: string } | null>;
+}
+
+/** 담당자가 남긴 답변·진행 경과를 팬에게 알리는 통지(notify 모듈 NotificationIntake). */
+export interface InquiryReplyNotice {
+  readonly inquiryId: string;
+  readonly accountId: string;
+  /** 접수 번호 Q-YYMM-NNNN. 제목·본문 원문은 싣지 않는다. */
+  readonly number: string;
+  readonly replyKind: 'ANSWER' | 'PROGRESS';
+  /** ops 감사 기록 ID. 같은 요청을 다시 보내도 알림은 한 번이다(중복 키). */
+  readonly requestId: string;
+}
+
+export interface InquiryReplyNotifier {
+  notify(i: InquiryReplyNotice): Promise<void>;
+}
+
+/** 답변 뒤 14일 자동 닫기 지표. 0건이면 부르지 않는다. */
+export interface InquiryAutoCloseSignals {
+  autoClosed(count: number): void;
 }

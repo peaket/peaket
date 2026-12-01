@@ -28,6 +28,7 @@ export type FanNoticeKind =
   | 'TRANSFER_EXPIRED'
   | 'TICKET_RETURNED'
   | 'TRANSFER_WEAK_REAUTH'
+  | 'INQUIRY_REPLIED'
   | 'OPEN_LOBBY'
   | 'OPEN_VERIFY'
   | 'CANCELLATION_ALERT'
@@ -102,6 +103,7 @@ export const FAN_NOTICE_KINDS: readonly FanNoticeKind[] = [
   'TRANSFER_EXPIRED',
   'TICKET_RETURNED',
   'TRANSFER_WEAK_REAUTH',
+  'INQUIRY_REPLIED',
   'OPEN_LOBBY',
   'OPEN_VERIFY',
   'CANCELLATION_ALERT',
@@ -156,6 +158,8 @@ const VARS_ALLOWED: Record<FanNoticeKind, readonly string[]> = {
   TRANSFER_EXPIRED: ['type', 'offerId', 'ticketId', 'party', 'reason', 'url'],
   TICKET_RETURNED: ['type', 'offerId', 'ticketId', 'party', 'reason', 'url'],
   TRANSFER_WEAK_REAUTH: ['type', 'offerId', 'ticketId', 'party', 'reason', 'url'],
+  // 문의 답변·진행 경과: 접수 번호와 문의 상세 링크만. 제목·본문 원문은 싣지 않는다(notify §4.14)
+  INQUIRY_REPLIED: ['replyKind', 'number', 'url'],
   OPEN_LOBBY: ['title', 'body', 'url'],
   OPEN_VERIFY: ['title', 'body', 'url'],
   CANCELLATION_ALERT: ['title', 'body', 'url', 'eventTitle', 'startsAt'],
@@ -317,6 +321,15 @@ export function messageOf(kind: FanNoticeKind, vars: Vars): NoticeMessage {
         : { title: '티켓을 결제자에게 돌려주었습니다', body: '—', url: '/my/tickets' };
     case 'TRANSFER_WEAK_REAUTH':
       return { title: '양도 요청을 보냈습니다', body: '간편 재인증으로 양도 요청을 보냈습니다. 본인이 아니라면 고객센터에 알려 주세요.', url: '/my/tickets' };
+    case 'INQUIRY_REPLIED': {
+      const progress = text('replyKind') === 'PROGRESS';
+      const number = text('number');
+      return {
+        title: progress ? '문의 진행 경과가 등록되었습니다' : '문의에 답변이 등록되었습니다',
+        body: `${number ? `접수 번호 ${number}. ` : ''}피켓 고객센터가 ${progress ? '진행 경과를' : '답변을'} 남겼습니다. 문의 상세에서 확인해 주세요.`,
+        url: safeUrl(text('url')) ?? '/help/inquiries',
+      };
+    }
     case 'OPEN_LOBBY':
       return { title: text('title') ?? '대기실이 열렸습니다', body: text('body') ?? '공연 상세에서 대기실에 들어가세요.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
     case 'OPEN_VERIFY':
