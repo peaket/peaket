@@ -17,11 +17,15 @@ import { FanSubscriptions, PushSubscriptions, SubscriptionOptOuts } from './appl
 import { NotificationIntake } from './application/notification-intake.js';
 import { FanNotificationWorker } from './application/fan-notification-worker.js';
 import { FanNotifyController } from './inbound/fan-notify.controller.js';
+import { FanNotificationInboxController } from './inbound/fan-notification-inbox.controller.js';
 import { InternalNotifyIdentityController } from './inbound/internal-notify-identity.controller.js';
 import { InternalNotifyTicketController } from './inbound/internal-notify-ticket.controller.js';
 import { InternalNotifyTransferController } from './inbound/internal-notify-transfer.controller.js';
 import { MemoryFanNotifyStore } from './adapters/memory-fan-notify-store.js';
 import { DrizzleFanNotifyStore } from './adapters/db/drizzle-fan-notify-store.js';
+import { MemoryNotificationInboxStore } from './adapters/memory-notification-inbox-store.js';
+import { DrizzleNotificationInboxStore } from './adapters/db/drizzle-notification-inbox-store.js';
+import { NotificationInbox } from './application/notification-inbox.js';
 import { MemoryNotificationEventDirectory } from './adapters/memory-event-directory.js';
 import { DrizzleNotificationEventDirectory } from './adapters/db/drizzle-event-directory.js';
 import { FakeMailTransport, FakePushTransport, FakeSmsTransport, unavailableMail, unavailablePush, unavailableSms } from './adapters/fake-transports.js';
@@ -33,6 +37,7 @@ import { mailProviderConfigFromEnv, mailTransportFromEnv, optOutKeyFromEnv, publ
 import { NotifyWorkerMetrics, ProviderEvents, ProviderEventsMetrics, type ProviderEventsWiring } from './application/provider-events.js';
 import { ProviderEventsController } from './inbound/provider-events.controller.js';
 import type { AbsorbedNoticeInbox, BookingNoticeReader, FanNotifyStore, MailTransport, NoticeCatalogView, NotificationEventDirectory, NotifyHeldEvents, NotifySignals, PushLookup, PushTransport, RecipientDirectory, SmsTransport, VapidConfig } from './domain/fan-notify-ports.js';
+import type { NotificationInboxReader, NotificationInboxStore } from './domain/notification-inbox-ports.js';
 import { MemoryCatalogRepository } from '../catalog/index.js';
 
 export const NOTIFY_PARTNER_DATABASE = Symbol.for('peaket.notify.partner-database');
@@ -47,6 +52,7 @@ export const FAN_NOTIFY_RECIPIENTS = Symbol.for('peaket.notify.recipients');
 export const FAN_NOTIFY_OPTOUT_KEY = Symbol.for('peaket.notify.optout-key');
 export const FAN_NOTIFY_VAPID = Symbol.for('peaket.notify.vapid');
 export const FAN_NOTIFY_LOOKUP = Symbol.for('peaket.notify.lookup');
+export const NOTIFICATION_INBOX_STORE = Symbol.for('peaket.notify.inbox-store');
 
 export interface FanNotifyWiring {
   store?: FanNotifyStore;
@@ -70,6 +76,8 @@ export interface FanNotifyWiring {
   heldEvents?: NotifyHeldEvents;
   /** F-06-8 지표 5종과 워커 억제 사유 */
   notifySignals?: NotifySignals;
+  /** F-06-10 알림함 저장소(메모리 시험·local). 운영은 core_app 연결로 읽기·읽음 저장소를 만든다 */
+  inboxStore?: NotificationInboxStore;
 }
 
 export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?: FanNotifyWiring; env: Record<string, string | undefined>; appDatabase?: Database; senderDatabase?: Database; catalog?: MemoryCatalogRepository }): { providers: Provider[]; store: FanNotifyStore } {
@@ -82,6 +90,10 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
   }
   const store = o.storage === 'memory' ? (o.wiring?.store ?? new MemoryFanNotifyStore()) : new DrizzleFanNotifyStore(o.appDatabase!);
   const senderStore = o.storage === 'memory' ? store : new DrizzleFanNotifyStore(o.senderDatabase!);
+  // 알림함 읽기·읽음은 팬 경로(core_app)다. 발송기(core_notify)가 같은 트랜잭션에서 넣는 자리는
+  // NotificationIntake의 enqueue 쪽이다. 그때 new DrizzleNotificationInboxStore(o.senderDatabase!)를
+  // enqueue 트랜잭션에 넘겨 dedup·job·inbox를 함께 쓴다(정본 docs/data.md §2 ⑥, ADR-0390).
+  const inboxStore: NotificationInboxStore = o.storage === 'memory' ? (o.wiring?.inboxStore ?? new MemoryNotificationInboxStore()) : new DrizzleNotificationInboxStore(o.appDatabase!);
   const events = o.storage === 'memory' ? (o.wiring?.events ?? new MemoryNotificationEventDirectory(o.catalog ?? new MemoryCatalogRepository())) : new DrizzleNotificationEventDirectory(o.appDatabase!);
   const mail = o.wiring?.mail ?? mailTransportFromEnv(env) ?? (o.storage === 'memory' ? new FakeMailTransport() : unavailableMail);
   const push = o.wiring?.push ?? pushTransportFromEnv(env) ?? (o.storage === 'memory' ? new FakePushTransport() : new HttpsPushTransport());
@@ -101,6 +113,12 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
   const providers: Provider[] = [
     { provide: FAN_NOTIFY_STORE, useValue: store },
     { provide: FAN_NOTIFY_SENDER_STORE, useValue: senderStore },
+    { provide: NOTIFICATION_INBOX_STORE, useValue: inboxStore },
+    {
+      provide: NotificationInbox,
+      useFactory: (s: NotificationInboxReader, c: Clock) => new NotificationInbox({ store: s, clock: c }),
+      inject: [NOTIFICATION_INBOX_STORE, CLOCK],
+    },
     { provide: FAN_NOTIFY_EVENTS, useValue: events },
     { provide: FAN_NOTIFY_MAIL, useValue: mail },
     { provide: FAN_NOTIFY_SMS, useValue: sms },
@@ -232,7 +250,7 @@ export class NotifyModule {
       },
       ...fan.providers,
     ];
-    const controllers = [PartnerWebhookController, InternalWebhookEventController, InternalNotifyController, FanNotifyController, InternalNotifyIdentityController, InternalNotifyTicketController, InternalNotifyTransferController, ProviderEventsController];
+    const controllers = [PartnerWebhookController, InternalWebhookEventController, InternalNotifyController, FanNotifyController, FanNotificationInboxController, InternalNotifyIdentityController, InternalNotifyTicketController, InternalNotifyTransferController, ProviderEventsController];
     if (o.storage === 'database') {
       return {
         module: NotifyModule,

@@ -1,0 +1,25 @@
+// 알림함 저장 포트(docs/features/notify.md §4.11, ADR-0390).
+// 읽기·읽음 표시는 core_app, 넣기는 발송기(core_notify)가 맡는다(정본 docs/data.md §2 ⑥).
+import type { NotificationInboxCursor, NotificationInboxListQuery, NotificationInboxRecord } from './notification-inbox.js';
+
+/** 팬 경로(core_app)가 쓰는 읽기·읽음 표시 포트 */
+export interface NotificationInboxReader {
+  /** 최근 순(created_at DESC, id ASC). limit+1까지 돌려주면 호출자가 다음 커서를 정한다 */
+  list(accountId: string, query: NotificationInboxListQuery): Promise<NotificationInboxRecord[]>;
+  countUnread(accountId: string): Promise<number>;
+  /** 내 계정 행만 읽음으로 바꾼다. 없거나 남의 행이면 false. 이미 읽었으면 읽은 시각을 그대로 둔다 */
+  markRead(accountId: string, notificationId: string, now: Date): Promise<boolean>;
+}
+
+/** 발송기(core_notify)가 쓰는 넣기 포트 */
+export interface NotificationInboxWriter {
+  /**
+   * 논리 알림 하나를 넣는다. (account_id, logical_key)가 겹치면 아무것도 하지 않는다.
+   * 운영 조립에서는 core_notify 연결로 만든 저장소만 이 메서드를 쓸 수 있다(core_app에는 INSERT 권한이 없다).
+   */
+  insert(record: NotificationInboxRecord): Promise<{ created: boolean }>;
+}
+
+export interface NotificationInboxStore extends NotificationInboxReader, NotificationInboxWriter {}
+
+export type { NotificationInboxCursor, NotificationInboxListQuery, NotificationInboxRecord };

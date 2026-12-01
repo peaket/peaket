@@ -386,6 +386,20 @@
       "when": 1796000000007,
       "tag": "0061_support_inquiry",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1796000000008,
+      "tag": "0062_notification_inbox",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1796000000009,
+      "tag": "0063_home_layout_publish",
+      "breakpoints": true
     }
   ]
 }

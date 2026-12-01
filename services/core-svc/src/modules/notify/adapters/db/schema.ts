@@ -134,6 +134,33 @@ export const notificationJob = pgTable(
   ],
 );
 
+// F-06-10 알림함(0062, docs/data.md notification_inbox, ADR-0390). 논리 알림 하나에 행 하나이고,
+// 주소·전화번호·본문·판매자 정보는 두지 않는다. 제목·본문은 읽을 때 만든다.
+export const notificationInbox = pgTable(
+  'notification_inbox',
+  {
+    id: uuid('id').primaryKey(),
+    accountId: uuid('account_id').notNull(),
+    logicalKey: text('logical_key').notNull(),
+    kind: text('kind').notNull(),
+    category: text('category').notNull(),
+    targetRef: text('target_ref'),
+    vars: jsonb('vars').$type<Record<string, string | number | boolean | null>>().notNull().default({}),
+    templateVersion: text('template_version').notNull(),
+    createdAt: at('created_at').notNull(),
+    readAt: at('read_at'),
+  },
+  (t) => [
+    check(
+      'notification_inbox_category_check',
+      sql`${t.category} in ('BOOKING', 'PAYMENT', 'CANCEL_REFUND', 'TRANSFER', 'ENTRY', 'SUPPORT', 'SECURITY', 'EVENT_ALERT', 'AD')`,
+    ),
+    unique('notification_inbox_account_logical_key_uq').on(t.accountId, t.logicalKey),
+    index('notification_inbox_account_created_idx').on(t.accountId, t.createdAt.desc(), t.id),
+    index('notification_inbox_account_unread_idx').on(t.accountId).where(sql`${t.readAt} is null`),
+  ],
+);
+
 export const notificationDelivery = pgTable(
   'notification_delivery',
   {

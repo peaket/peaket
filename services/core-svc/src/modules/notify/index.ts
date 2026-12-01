@@ -116,6 +116,34 @@ export { HttpsPushTransport } from './adapters/https-push-transport.js';
 export { GrpcRecipientDirectory } from './adapters/grpc-recipient-directory.js';
 export { ProviderEvents, ProviderEventsMetrics, NotifyWorkerMetrics, type ProviderEventsWiring, type ProviderEventSignals } from './application/provider-events.js';
 export { ProviderEventsController } from './inbound/provider-events.controller.js';
+
+// F-06-10 알림함(SCR-072, ADR-0390)
+export {
+  decodeNotificationInboxCursor,
+  encodeNotificationInboxCursor,
+  isNotificationInboxCategory,
+  isNotificationInboxLimit,
+  NOTIFICATION_INBOX_CATEGORIES,
+  NOTIFICATION_INBOX_LIMIT_DEFAULT,
+  NOTIFICATION_INBOX_LIMIT_MAX,
+  notificationInboxItemView,
+  notificationInboxLogicalKey,
+  parseNotificationInboxCategories,
+  safeNotificationInboxUrl,
+  type NotificationInboxCategory,
+  type NotificationInboxCursor,
+  type NotificationInboxItemView,
+  type NotificationInboxListQuery,
+  type NotificationInboxPageView,
+  type NotificationInboxQueryProblem,
+  type NotificationInboxRecord,
+} from './domain/notification-inbox.js';
+export type { NotificationInboxReader, NotificationInboxStore, NotificationInboxWriter } from './domain/notification-inbox-ports.js';
+export { NotificationInbox, type NotificationInboxQuery } from './application/notification-inbox.js';
+export { MemoryNotificationInboxStore } from './adapters/memory-notification-inbox-store.js';
+export { DrizzleNotificationInboxStore } from './adapters/db/drizzle-notification-inbox-store.js';
+export { FanNotificationInboxController } from './inbound/fan-notification-inbox.controller.js';
+
 export {
   PROVIDER_EVENTS_METRIC,
   PROVIDER_EVENTS_LABELS,
