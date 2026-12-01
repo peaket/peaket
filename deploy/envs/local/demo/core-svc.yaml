@@ -11,6 +11,10 @@ secretEnvFrom: demo-core
 
 env:
   PEAKET_ENV: local
+  # 이미지가 NODE_ENV=production으로 구워진다. 플랫폼의 운영 판정(isProductionLikeEnv)은 NODE_ENV를 먼저 보므로,
+  # 그대로 두면 core-svc가 SES·Solapi 설정을 운영처럼 요구해 뜨지 않는다(2026-12-01). 이 무대는 local이므로 둘을 맞춘다.
+  # SEC-07 가드 자체는 그대로 두고, 운영 배포에서는 이 값을 쓰지 않는다
+  NODE_ENV: local
   PEAKET_IDENTITY_GRPC_URL: identity-svc.core.svc.cluster.local:50051
   # image-worker(HOT-200)는 아직 없다. 이미지 경로만 503이고 나머지 core 경로는 뜬다
   PEAKET_IMAGE_GRPC_URL: 127.0.0.1:59999
