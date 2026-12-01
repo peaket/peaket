@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   computeClusters,
   purchasesOfSteps,
+  resolveClusterRefs,
   RULE_VERSION,
   type ClusterInput,
   type ClusterLink,
@@ -116,6 +117,18 @@ describe('R1 연결 그래프와 구매 수 대 한도', () => {
     expect(f!.sharedAttributes).toEqual(['CONTACT']);
   });
 
+  test('FX-T11 ③ 한 여정에 계정이 둘이면 계정 하나짜리 우회 후보로 만들지 않는다', () => {
+    // 여정에 계정 둘(탈취 등)이 있으면 어느 계정의 HOLD_TRY인지 확정할 수 없다. 입력 순서를 섞어도 답이 같아야 한다.
+    const ambiguous = base({
+      links: [link('ACCOUNT', 'amb-a', 'amb-a', 'j-amb'), link('ACCOUNT', 'amb-b', 'amb-b', 'j-amb')],
+      steps: [step('', 'HOLD_TRY', 100, { journeyId: 'j-amb' })],
+    });
+    expect(computeClusters(ambiguous).clusters).toEqual([]);
+    const reversed = computeClusters({ ...ambiguous, links: [...ambiguous.links].reverse(), steps: [...ambiguous.steps].reverse() });
+    expect(reversed.clusters).toEqual([]);
+    expect(reversed.resultFingerprint).toBe(computeClusters(ambiguous).resultFingerprint);
+  });
+
   test('FX-T11 ④ 이동통신 같은 IP 50계정과 행동만 비슷한 10계정은 묶이지 않는다', () => {
     const mobileAccounts = Array.from({ length: 50 }, (_, i) => `mobile${i}`);
     const mobile = computeClusters(
@@ -147,6 +160,72 @@ describe('R1 연결 그래프와 구매 수 대 한도', () => {
     expect(twenty!.sharedAttributes).toEqual(['ASN', 'IP']);
     const twentyOne = computeClusters(at(21, '198.51.100.11'));
     expect(twentyOne.clusters.some((c) => c.accounts.length > 1)).toBe(false);
+  });
+
+  test('FX-T11 ⑨ 적재 모양의 빈 계정 칸을 여정·주문으로 이어 결제 수단 묶음과 우회 후보를 만든다', () => {
+    // inv-ingest는 QUEUE_ENTER·ADMIT·HOLD_TRY의 account_id를 비우고(원천에 없다), PAY_TRY도 계정이 없다.
+    // 시드가 계정을 직접 채워 주는 것과 달리 실제 적재 모양에서는 읽는 쪽이 여정·주문으로 이어야 한다.
+    const accounts = ['shape-r0', 'shape-r1', 'shape-r2'];
+    const links: ClusterLink[] = accounts.map((a) => link('ACCOUNT', a, a, `j-${a}`));
+    const steps: ClusterStep[] = [];
+    for (const [i, a] of accounts.entries()) {
+      const journeyId = `j-${a}`;
+      const orderId = `order-${a}`;
+      steps.push(step('', 'QUEUE_ENTER', 100 + i, { journeyId }));
+      steps.push(step('', 'ADMIT', 101 + i, { journeyId }));
+      steps.push(step('', 'HOLD_TRY', 102 + i, { journeyId }));
+      steps.push(step(a, 'ORDER', 103 + i, { journeyId, orderId }));
+      steps.push(step('', 'PAY_TRY', 104 + i, { journeyId: '', orderId, paymentMethodRef: 'k1.pay-real-shape' }));
+      steps.push(step('', 'PAY_TRY', 106 + i, { journeyId: '', orderId, paymentMethodRef: 'k1.pay-missing', refMissing: true }));
+      steps.push(step('', 'SALE', 105 + i, { journeyId: '', orderId, seatIds: [`shape-seat-${a}-1`, `shape-seat-${a}-2`] }));
+    }
+    // 입장 토큰 없이 홀드만 한 계정: QUEUE_ENTER·ADMIT 없이 HOLD_TRY 하나
+    links.push(link('ACCOUNT', 'shape-bypass', 'shape-bypass', 'j-shape-bypass'));
+    steps.push(step('', 'HOLD_TRY', 200, { journeyId: 'j-shape-bypass' }));
+    // TrustVerdict처럼 계정 칸이 빈 DEVICE 연결도 여정→계정으로 채운다
+    links.push(link('DEVICE', 'shape-dev', '', 'j-shape-r0', 10));
+
+    const resolved = resolveClusterRefs({ links, steps });
+    expect(resolved.links.find((l) => l.value === 'shape-dev')!.accountId).toBe('shape-r0');
+    expect(resolved.links.find((l) => l.value === 'shape-dev')!.journeyId).toBe('j-shape-r0');
+    // 여정에 계정이 둘 이상이면(탈취 등) 빈 계정을 억지로 잇지 않는다
+    const ambiguous = resolveClusterRefs({
+      links: [link('DEVICE', 'ambiguous-dev', '', 'j-ambiguous', 10), link('ACCOUNT', 'amb-a', 'amb-a', 'j-ambiguous'), link('ACCOUNT', 'amb-b', 'amb-b', 'j-ambiguous')],
+      steps: [],
+    });
+    expect(ambiguous.links.find((l) => l.value === 'ambiguous-dev')!.accountId).toBe('');
+    expect(resolved.steps.find((s) => s.step === 'QUEUE_ENTER')!.accountId).toBe('shape-r0');
+    expect(resolved.steps.find((s) => s.step === 'PAY_TRY')!.accountId).toBe('shape-r0');
+    expect(resolved.steps.find((s) => s.step === 'PAY_TRY')!.journeyId).toBe('j-shape-r0');
+    expect(resolved.paymentLinks.map((p) => [p.value, p.accountId, p.journeyId])).toEqual([
+      ['k1.pay-real-shape', 'shape-r0', 'j-shape-r0'],
+      ['k1.pay-real-shape', 'shape-r1', 'j-shape-r1'],
+      ['k1.pay-real-shape', 'shape-r2', 'j-shape-r2'],
+    ]);
+    // refMissing인 PAY_TRY는 결제 수단 연결을 만들지 않는다
+    expect(resolved.paymentLinks.some((p) => p.value === 'k1.pay-missing')).toBe(false);
+
+    const out = computeClusters(base({ links: [...resolved.links, ...resolved.paymentLinks], steps: resolved.steps }));
+    const nine = out.clusters.find((c) => c.accounts.includes('shape-r0'));
+    expect(nine).toBeDefined();
+    expect(nine!.accounts).toEqual(accounts);
+    expect(nine!.purchaseCount).toBe(6);
+    expect(nine!.sharedAttributes).toEqual(['PAYMENT_METHOD']);
+    expect(nine!.candidate).toBe(true);
+
+    const bypass = out.clusters.find((c) => c.accounts.includes('shape-bypass'));
+    expect(bypass).toBeDefined();
+    expect(bypass!.accounts).toEqual(['shape-bypass']);
+    expect(bypass!.signals).toContain('BYPASS_TRACE');
+    expect(bypass!.candidate).toBe(true);
+
+    // 입력 배열을 바꾸지 않고, 입력 순서를 섞어도 지문이 같다
+    expect(links).toHaveLength(5);
+    expect(steps.filter((s) => s.accountId === '').length).toBeGreaterThan(0);
+    const clone = { links: structuredClone(links), steps: structuredClone(steps) };
+    const shuffled = resolveClusterRefs({ links: [...clone.links].reverse(), steps: [...clone.steps].reverse() });
+    const outShuffled = computeClusters(base({ links: [...shuffled.links, ...shuffled.paymentLinks], steps: shuffled.steps }));
+    expect(outShuffled.resultFingerprint).toBe(out.resultFingerprint);
   });
 });
 

@@ -31,10 +31,19 @@ const insertStep = async (row: Record<string, unknown>) => {
   );
 };
 
+const insertLink = async (row: Record<string, unknown>) => {
+  await ch.query(
+    `INSERT INTO inv.inv_link SETTINGS date_time_input_format = 'best_effort' FORMAT JSONEachRow\n` +
+      `${JSON.stringify(row)}\n`,
+  );
+};
+
 beforeAll(async () => {
   ch = await startClickHouse();
   await migrateInv((sql) => ch.query(sql), fileURLToPath(new URL('../../../data/clickhouse/inv', import.meta.url)), 'single');
-  seed = buildInvSeed({ eventId: EVENT_ID, performanceDate: '2026-12-01' });
+  // 보존 끝(TTL)이 실제 시계에서 지나지 않도록 공연일은 멀리 두고, 판 범위에 맞춰 적재 시각만 고정한다.
+  // 공연일을 2026-12-01로 두면 2027-01-30 이후 TTL이 시드 행을 지워 이 시험이 시간에 따라 실패한다.
+  seed = buildInvSeed({ eventId: EVENT_ID, performanceDate: '2030-01-01', ingestedAt: new Date(SEED_INGESTED).toISOString() });
   await writeInvSeed(seed, { url: ch.url, user: CH_USER, password: CH_PASSWORD });
   reader = new ClickHouseReader({ baseUrl: ch.url, user: CH_USER, password: CH_PASSWORD });
 }, 300_000);
@@ -122,6 +131,8 @@ test('FX-T11 ⑧ 실제 ClickHouse 시드에서 9계정 묶음과 대기열 우�
         ingested_at: new Date(FROZEN2).toISOString(),
         ingest_rank: rank(FROZEN2),
         account_id: account,
+        journey_id: `family-journey-${i}`,
+        order_id: '',
         seat_ids: [`family-seat-${i}-${k}`],
       });
     }
@@ -163,3 +174,91 @@ test('FX-T11 ⑧ 실제 ClickHouse 시드에서 9계정 묶음과 대기열 우�
   const again = computeClusters(input);
   expect(again.resultFingerprint).toBe(out.resultFingerprint);
 });
+
+test('FX-T11 ⑩ 실제 ClickHouse의 적재 모양에서도 결제 수단 묶음과 우회 후보가 나온다', async () => {
+  // inv-ingest는 QUEUE_ENTER·ADMIT·HOLD_TRY·PAY_TRY의 계정 칸을 비운다. 시드처럼 계정을 직접 채우지 않은 행으로
+  // 읽는 쪽(loadClusterInput)이 여정·주문으로 이어 후보를 만드는지 본다.
+  const accounts = ['shape-r0', 'shape-r1', 'shape-r2'];
+  const ingested = new Date(FROZEN2).toISOString();
+  const retain = '2030-01-31T00:00:00.000Z';
+  const base = {
+    event_id: EVENT_ID,
+    ts: ingested,
+    ingested_at: ingested,
+    retain_until: retain,
+    ingest_rank: rank(FROZEN2),
+    pid: '',
+    account_id: '',
+    queue_entry_id: '',
+    purchase_session_id: '',
+    order_id: '',
+    ticket_id: '',
+    seat_ids: [],
+    held_at: '',
+    result: '',
+    verify_route: '',
+    payment_method_ref: '',
+    card_bin: '',
+    ref_missing: 0,
+  };
+  const linkRow = (kind: string, value: string, account: string, journey: string) => ({
+    event_id: EVENT_ID,
+    kind,
+    value,
+    account_id: account,
+    pid: '',
+    journey_id: journey,
+    source: 'trade.orders',
+    first_seen_at: ingested,
+    last_seen_at: ingested,
+    ingested_at: ingested,
+    retain_until: retain,
+    ingest_rank: rank(FROZEN2),
+  });
+  for (const [i, account] of accounts.entries()) {
+    const journey = `shape-journey-${i}`;
+    const order = `shape-order-${i}`;
+    const at = (n: number) => new Date(Date.parse('2026-11-28T09:03:00.000Z') + i * 10_000 + n).toISOString();
+    await insertLink(linkRow('ACCOUNT', account, account, journey));
+    await insertStep({ ...base, source_key: `shape-${i}-queue`, ts: at(0), journey_id: journey, step: 'QUEUE_ENTER' });
+    await insertStep({ ...base, source_key: `shape-${i}-admit`, ts: at(1), journey_id: journey, step: 'ADMIT', queue_entry_id: `shape-q-${i}` });
+    await insertStep({ ...base, source_key: `shape-${i}-hold`, ts: at(2), journey_id: journey, step: 'HOLD_TRY', seat_ids: [`shape-hold-${i}`] });
+    await insertStep({ ...base, source_key: `shape-${i}-order`, ts: at(3), journey_id: journey, order_id: order, step: 'ORDER', account_id: account });
+    await insertStep({ ...base, source_key: `shape-${i}-pay`, ts: at(4), order_id: order, step: 'PAY_TRY', payment_method_ref: 'k1.pay-real-shape' });
+    await insertStep({ ...base, source_key: `shape-${i}-sale`, ts: at(5), order_id: order, step: 'SALE', seat_ids: [`shape-seat-${i}-a`, `shape-seat-${i}-b`] });
+  }
+  await insertLink(linkRow('ACCOUNT', 'shape-bypass', 'shape-bypass', 'shape-journey-bypass'));
+  await insertStep({ ...base, source_key: 'shape-bypass-hold', ts: new Date(Date.parse('2026-11-28T09:04:00.000Z')).toISOString(), journey_id: 'shape-journey-bypass', step: 'HOLD_TRY' });
+
+  const input = await loadClusterInput(reader, {
+    eventId: EVENT_ID,
+    saleStartMs: SALE_START,
+    limitPerPerson: 4,
+    snapshotVersion: 1,
+    posts: [],
+  });
+  expect(input.steps.find((s) => s.step === 'QUEUE_ENTER' && s.journeyId === 'shape-journey-0')!.accountId).toBe('shape-r0');
+  expect(input.links.some((l) => l.kind === 'PAYMENT_METHOD' && l.value === 'k1.pay-real-shape' && l.accountId === 'shape-r0')).toBe(true);
+
+  const out = computeClusters(input);
+  const shape = out.clusters.find((c) => c.accounts.includes('shape-r0'));
+  expect(shape).toBeDefined();
+  expect(shape!.accounts).toEqual(accounts);
+  expect(shape!.purchaseCount).toBe(6);
+  expect(shape!.sharedAttributes).toEqual(['PAYMENT_METHOD']);
+  expect(shape!.candidate).toBe(true);
+  const bypass = out.clusters.find((c) => c.accounts.includes('shape-bypass'));
+  expect(bypass).toBeDefined();
+  expect(bypass!.accounts).toEqual(['shape-bypass']);
+  expect(bypass!.signals).toEqual(['BYPASS_TRACE']);
+  expect(bypass!.candidate).toBe(true);
+
+  const again = await loadClusterInput(reader, {
+    eventId: EVENT_ID,
+    saleStartMs: SALE_START,
+    limitPerPerson: 4,
+    snapshotVersion: 1,
+    posts: [],
+  });
+  expect(computeClusters(again).resultFingerprint).toBe(out.resultFingerprint);
+}, 120_000);

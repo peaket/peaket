@@ -51,4 +51,8 @@ test('ST-T24 ⑥ 시드 회차의 retain_until이 공연일 + 30일이다', () =
     assert.equal(row.event_id, args.eventId);
   }
   assert.deepEqual(new Set(seed.steps.map((s) => s.ingested_at)), new Set(['2026-12-01T09:00:00.000Z']));
+  // 적재 시각을 따로 주면 보존 끝은 공연일을 따르고 적재 시각만 바뀐다(TTL이 지난 뒤에도 판 해시 시험이 서게)
+  const moved = buildInvSeed({ ...args, performanceDate: '2030-01-01', ingestedAt: '2026-12-01T09:00:00.000Z' });
+  assert.deepEqual(new Set(moved.steps.map((s) => s.retain_until)), new Set(['2030-01-31T00:00:00.000Z']));
+  assert.deepEqual(new Set(moved.steps.map((s) => s.ingested_at)), new Set(['2026-12-01T09:00:00.000Z']));
 });

@@ -35,15 +35,17 @@ const quote = (s: string) => `'${s.replaceAll('\\', '\\\\').replaceAll("'", "\\'
 export async function partitionsToPurge(ch: PurgeReader, now: number): Promise<DuePartition[]> {
   const due = new Map<string, DuePartition>();
   for (const table of INV_TABLES) {
-    const rows = await ch.rows<{ event_id: string; rows: string | number; until: string }>(
-      `SELECT event_id, count() AS rows, max(retain_until) AS until FROM ${table} GROUP BY event_id`,
+    // DateTime64를 문자열로 받아 Date.parse하면 서버와 프로세스의 시간대에 따라 경계가 몇 시간 흔들린다.
+    // 밀리초 정수로 받아 비교한다(정본 §6.7.1 'retain_until이 지난 회차').
+    const rows = await ch.rows<{ event_id: string; rows: string | number; until_ms: string | number }>(
+      `SELECT event_id, count() AS rows, toUnixTimestamp64Milli(max(retain_until)) AS until_ms FROM ${table} GROUP BY event_id`,
     );
     for (const r of rows) {
-      const until = Date.parse(String(r.until));
+      const until = Number(r.until_ms);
       if (!Number.isFinite(until) || until >= now) continue;
-      const item = due.get(r.event_id) ?? { eventId: r.event_id, retainUntil: String(r.until), counts: {} };
+      const item = due.get(r.event_id) ?? { eventId: r.event_id, retainUntil: new Date(until).toISOString(), counts: {} };
       item.counts[table] = Number(r.rows);
-      item.retainUntil = Date.parse(item.retainUntil) < until ? String(item.retainUntil) : String(r.until);
+      if (Date.parse(item.retainUntil) > until) item.retainUntil = new Date(until).toISOString();
       due.set(r.event_id, item);
     }
   }

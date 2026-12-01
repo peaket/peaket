@@ -94,9 +94,12 @@ async function main(argv: string[], env: Env): Promise<void> {
     const reader = new ClickHouseHttp({ baseUrl: c.readerUrl, user: c.readerUser, password: c.readerPassword });
     const timer = setInterval(() => {
       void (async () => {
-        const rows = await reader.rows<{ topic: string; at: string }>(`SELECT topic, max(ingested_at) AS at FROM inv.inv_ingest_progress GROUP BY topic`);
+        // DateTime64를 문자열로 받아 Date.parse하면 프로세스 시간대만큼 지연이 틀어진다. 밀리초 정수로 받는다.
+        const rows = await reader.rows<{ topic: string; at_ms: string | number }>(
+          `SELECT topic, toUnixTimestamp64Milli(max(ingested_at)) AS at_ms FROM inv.inv_ingest_progress GROUP BY topic`,
+        );
         const now = Date.now();
-        for (const r of rows) lag.set({ topic: r.topic }, Math.max(0, (now - Date.parse(r.at)) / 1000));
+        for (const r of rows) lag.set({ topic: r.topic }, Math.max(0, (now - Number(r.at_ms)) / 1000));
       })().catch(() => undefined);
     }, 15_000);
     timer.unref?.();

@@ -4,7 +4,7 @@ import { BatchRefResolver, type AccountRefSource, type InvestigationRefs } from 
 
 const refs = (n: number): InvestigationRefs => ({ accountId: `acct-${n}`, contactRefs: [`k1.contact-${n}`], deviceRefs: [`k1.device-${n}`], identityConflicts: [] });
 
-describe('ST-T21 계정 연결 값', () => {
+describe('계정 연결 값', () => {
   test('ST-T21 ⑨ 계정 연결 값은 500개씩 묻고 10분 캐시·1분 뒤 다시 묻기를 따른다', async () => {
     const calls: string[][] = [];
     let fail = false;

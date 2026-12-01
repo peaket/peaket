@@ -46,6 +46,7 @@ export const ROUTE_KINDS = [
 export const NET_CLASSES = ['HOSTING', 'PROXY', 'OTHER'] as const;
 export type NetClass = (typeof NET_CLASSES)[number];
 export const SCREENS = ['LOBBY', 'EVENT_DETAIL', 'SEAT', 'PAYMENT'] as const;
+export const VERIFY_ROUTES = ['DIRECT', 'CHALLENGE_PASSED', 'CHALLENGE_FAILED', 'BLOCKED'] as const;
 
 export interface AsnTable {
   version: number;
@@ -80,8 +81,13 @@ const U64_MAX = 18_446_744_073_709_551_615n;
 const INT32_MIN = -2_147_483_648;
 const INT32_MAX = 2_147_483_647;
 const UINT32_MAX = 4_294_967_295;
+const UINT16_MAX = 65_535;
+/** Float32에 유한하게 담기는 가장 큰 값. 넘으면 ClickHouse가 inf로 바꾸거나 거절한다 */
+const FLOAT32_MAX = 3.4028234663852886e38;
 const MAX_LABELS = 32;
 const MAX_STRING = 512;
+/** ECMAScript Date가 받는 가장 큰 밀리초. 밖이면 toISOString이 던진다 */
+const MAX_DATE_MS = 8_640_000_000_000_000;
 
 export const stepOf = (eventKey: string, step: string) => `${eventKey}:${step}`;
 
@@ -118,7 +124,7 @@ export function ipv6Of(ip: unknown): string | null {
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Date);
 const msOf = (v: unknown): number | undefined => {
   const n = v instanceof Date ? v.getTime() : typeof v === 'number' ? v : typeof v === 'bigint' ? Number(v) : Number.NaN;
-  return Number.isFinite(n) ? n : undefined;
+  return Number.isFinite(n) && Math.abs(n) <= MAX_DATE_MS ? n : undefined;
 };
 const iso = (ms: number) => new Date(ms).toISOString();
 const str = (v: unknown, max = MAX_STRING): string => (typeof v === 'string' && v.length <= max ? v : '');
@@ -126,13 +132,18 @@ const int = (v: unknown): number | undefined => {
   const n = typeof v === 'number' ? v : typeof v === 'bigint' ? Number(v) : Number.NaN;
   return Number.isInteger(n) ? n : undefined;
 };
+/** 0 이상 max 이하 정수. 아니면 undefined */
+const uintIn = (v: unknown, max: number): number | undefined => {
+  const n = int(v);
+  return n !== undefined && n >= 0 && n <= max ? n : undefined;
+};
 const bool01 = (v: unknown): number => (v === true ? 1 : 0);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const uuidOf = (v: unknown): string => (typeof v === 'string' && uuid.test(v) ? v.toLowerCase() : '');
-const arrayOfStrings = (v: unknown, max = 64): string[] | null => {
+const arrayOfStrings = (v: unknown, max = 64, maxLen = MAX_STRING): string[] | null => {
   if (v === null || v === undefined) return [];
   if (!Array.isArray(v) || v.length > max) return null;
-  if (!v.every((x) => typeof x === 'string' && x.length <= 256)) return null;
+  if (!v.every((x) => typeof x === 'string' && x.length >= 1 && x.length <= maxLen)) return null;
   return v as string[];
 };
 
@@ -252,7 +263,7 @@ export function mapEvent(record: string, rawValue: Readonly<Record<string, unkno
     const journey = uuidOf(v.journeyId);
     const pid = str(v.pid, 128);
     const qe = str(v.queueEntryId, 128);
-    const verify = (ROUTE_KINDS.includes(v.verifyRoute as never) || ['DIRECT', 'CHALLENGE_PASSED', 'CHALLENGE_FAILED', 'BLOCKED'].includes(String(v.verifyRoute))) ? String(v.verifyRoute) : '';
+    const verify = VERIFY_ROUTES.includes(v.verifyRoute as never) ? String(v.verifyRoute) : '';
     const b = baseOf(eventId, enteredAt, ctx, retain);
     const out: InvRow[] = [stepRow(b, { source_key: stepOf(eventKey, 'QUEUE_ENTER'), ts: iso(enteredAt), journey_id: journey, step: 'QUEUE_ENTER', pid, queue_entry_id: qe, verify_route: verify })];
     const admittedAt = msOf(v.admittedAt);
@@ -267,8 +278,10 @@ export function mapEvent(record: string, rawValue: Readonly<Record<string, unkno
     const at = msOf(v.occurredAt);
     const eventKey = uuidOf(v.eventKey);
     const latency = int(v.latencyMs);
-    const seats = arrayOfStrings(v.seatIds);
-    if (at === undefined || !eventKey || latency === undefined || latency < 0 || latency > 65_535 || seats === null) return reject(latency !== undefined && (latency < 0 || latency > 65_535) ? 'BAD_LATENCY' : 'MISSING_FIELD');
+    const seats = arrayOfStrings(v.seatIds, 64, 64);
+    if (at === undefined || !eventKey || latency === undefined) return reject('MISSING_FIELD');
+    if (latency < 0 || latency > 65_535) return reject('BAD_LATENCY');
+    if (seats === null) return reject('BAD_SEAT_IDS');
     const heldAt = msOf(v.heldAt);
     const b = baseOf(eventId, at, ctx, retain);
     return {
@@ -296,8 +309,9 @@ export function mapEvent(record: string, rawValue: Readonly<Record<string, unkno
     const eventKey = uuidOf(v.eventKey);
     const type = str(v.type, 64);
     const step = orderStep(type);
-    const seats = arrayOfStrings(v.seatIds);
-    if (at === undefined || !eventKey || seats === null) return reject('MISSING_FIELD');
+    const seats = arrayOfStrings(v.seatIds, 64, 64);
+    if (at === undefined || !eventKey) return reject('MISSING_FIELD');
+    if (seats === null) return reject('BAD_SEAT_IDS');
     if (!step) return skip('ORDER_EVENT_TYPE');
     const b = baseOf(eventId, at, ctx, retain);
     const account = str(v.accountId, 128);
@@ -371,7 +385,38 @@ export function mapEvent(record: string, rawValue: Readonly<Record<string, unkno
     const asn = int(v.asn) ?? 0;
     if (asn < 0 || asn > UINT32_MAX) return reject('BAD_ASN');
     const net = NET_CLASSES.includes(v.netClass as never) ? String(v.netClass) : asnClassOf(asn, ctx.asnTable);
-    const entropy = typeof f.pointerEntropy === 'number' && Number.isFinite(f.pointerEntropy) ? f.pointerEntropy : null;
+    const entropy =
+      typeof f.pointerEntropy === 'number' && Number.isFinite(f.pointerEntropy) && Math.abs(f.pointerEntropy) <= FLOAT32_MAX ? f.pointerEntropy : null;
+    // 표의 UInt16·UInt32 칸에 음수·범위 밖 값이 들어가면 ClickHouse가 묶음 전체를 거절해 파티션이 멈춘다.
+    // 사건 하나만 버리도록 여기서 확인한다(ASVS 1.4.2). 없는 칸은 0, 있는데 틀린 칸은 사건 거절이다.
+    const vNum = f.v === null || f.v === undefined ? 0 : uintIn(f.v, UINT16_MAX);
+    const windowMs = f.windowMs === null || f.windowMs === undefined ? 0 : uintIn(f.windowMs, UINT32_MAX);
+    const pointerMoves = f.pointerMoves === null || f.pointerMoves === undefined ? 0 : uintIn(f.pointerMoves, UINT32_MAX);
+    const scrollEvents = f.scrollEvents === null || f.scrollEvents === undefined ? 0 : uintIn(f.scrollEvents, UINT32_MAX);
+    const scrollDistancePx = f.scrollDistancePx === null || f.scrollDistancePx === undefined ? 0 : uintIn(f.scrollDistancePx, UINT32_MAX);
+    const intervalMean =
+      f.inputIntervalMeanMs === null || f.inputIntervalMeanMs === undefined
+        ? 0
+        : typeof f.inputIntervalMeanMs === 'number' && Number.isFinite(f.inputIntervalMeanMs) && Math.abs(f.inputIntervalMeanMs) <= FLOAT32_MAX
+          ? f.inputIntervalMeanMs
+          : undefined;
+    const intervalStd =
+      f.inputIntervalStdMs === null || f.inputIntervalStdMs === undefined
+        ? 0
+        : typeof f.inputIntervalStdMs === 'number' && Number.isFinite(f.inputIntervalStdMs) && Math.abs(f.inputIntervalStdMs) <= FLOAT32_MAX
+          ? f.inputIntervalStdMs
+          : undefined;
+    if (
+      vNum === undefined ||
+      windowMs === undefined ||
+      pointerMoves === undefined ||
+      scrollEvents === undefined ||
+      scrollDistancePx === undefined ||
+      intervalMean === undefined ||
+      intervalStd === undefined
+    ) {
+      return reject('BAD_FEATURES');
+    }
     const b = baseOf(eventId, at, ctx, retain);
     return {
       rows: [
@@ -389,14 +434,14 @@ export function mapEvent(record: string, rawValue: Readonly<Record<string, unkno
             ref_missing: bool01(v.refMissing === true),
             net_class: net,
             asn,
-            v: int(f.v) ?? 0,
-            window_ms: int(f.windowMs) ?? 0,
-            pointer_moves: int(f.pointerMoves) ?? 0,
+            v: vNum,
+            window_ms: windowMs,
+            pointer_moves: pointerMoves,
             pointer_entropy: entropy,
-            input_interval_mean_ms: typeof f.inputIntervalMeanMs === 'number' ? f.inputIntervalMeanMs : 0,
-            input_interval_std_ms: typeof f.inputIntervalStdMs === 'number' ? f.inputIntervalStdMs : 0,
-            scroll_events: int(f.scrollEvents) ?? 0,
-            scroll_distance_px: int(f.scrollDistancePx) ?? 0,
+            input_interval_mean_ms: intervalMean,
+            input_interval_std_ms: intervalStd,
+            scroll_events: scrollEvents,
+            scroll_distance_px: scrollDistancePx,
             retain_until: retain,
             ingest_rank: b.rank,
           },
@@ -428,6 +473,8 @@ function mapRequest(v: Record<string, unknown>, ctx: InvContext): MappedEvent {
   if (Object.prototype.hasOwnProperty.call(v, '__proto__') || Object.prototype.hasOwnProperty.call(v, 'constructor')) return reject('BAD_JSON');
   const required = ['ts', 'requestId', 'gateway', 'routeKind', 'status', 'ip'];
   for (const k of required) if (v[k] === undefined || v[k] === null || v[k] === '') return reject('MISSING_FIELD');
+  const requestId = str(v.requestId, 128);
+  if (!requestId) return reject('MISSING_FIELD');
   const at = typeof v.ts === 'string' ? Date.parse(v.ts) : undefined;
   if (at === undefined || !Number.isFinite(at)) return reject('MISSING_FIELD');
   const status = int(v.status);
@@ -453,7 +500,7 @@ function mapRequest(v: Record<string, unknown>, ctx: InvContext): MappedEvent {
     table: 'inv.inv_request',
     row: {
       event_id: eventId,
-      request_id: str(v.requestId, 128),
+      request_id: requestId,
       ts: iso(at),
       ingested_at: iso(b.ingestedAt),
       journey_id: journey,

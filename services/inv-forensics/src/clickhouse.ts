@@ -1,7 +1,7 @@
 // 조사 저장소 ClickHouse 읽기(docs/features/forensic-replay.md §6.7.1·§6.7.2, F-04-11).
 // 읽기 사용자는 inv_reader다. 질의는 고정 문장이고 회차·범위만 매개변수로 넘긴다(ASVS v5.0.0-1.2.4·15.2.2).
 import { createExternalHttpClient, type ExternalHttpClient } from '@peaket/platform';
-import { RULE_VERSION, type ClusterInput, type ClusterLink, type ClusterRequest, type ClusterStep, type ExternalPost } from './cluster.js';
+import { resolveClusterRefs, RULE_VERSION, type ClusterInput, type ClusterLink, type ClusterRequest, type ClusterStep, type ExternalPost } from './cluster.js';
 import { HASH_COLUMNS, type Row, type SnapshotTable } from './snapshot.js';
 
 const SORT_KEYS: Record<SnapshotTable, readonly string[]> = {
@@ -89,8 +89,8 @@ export async function loadClusterInput(
   const rawLinks = await reader.rows<{ kind: ClusterLink['kind']; value: string; account_id: string; journey_id: string; first_seen_at: number }>(
     `SELECT kind, value, account_id, journey_id, toUnixTimestamp64Milli(first_seen_at) AS first_seen_at
        FROM inv.inv_link FINAL
-      WHERE event_id = {eventId:String} AND account_id != ''
-        AND kind IN ('DEVICE', 'CONTACT', 'PAYMENT_METHOD', 'IDENTITY_CONFLICT')
+      WHERE event_id = {eventId:String} AND (account_id != '' OR journey_id != '')
+        AND kind IN ('ACCOUNT', 'DEVICE', 'CONTACT', 'PAYMENT_METHOD', 'IDENTITY_CONFLICT')
       ORDER BY kind, value, account_id`,
     { eventId },
   );
@@ -108,8 +108,12 @@ export async function loadClusterInput(
     ts: number;
     queue_entry_id: string;
     seat_ids: string[];
+    order_id: string;
+    purchase_session_id: string;
+    payment_method_ref: string;
+    ref_missing: number;
   }>(
-    `SELECT account_id, journey_id, step, toUnixTimestamp64Milli(ts) AS ts, queue_entry_id, seat_ids
+    `SELECT account_id, journey_id, step, toUnixTimestamp64Milli(ts) AS ts, queue_entry_id, seat_ids, order_id, purchase_session_id, payment_method_ref, ref_missing
        FROM inv.inv_step FINAL
       WHERE event_id = {eventId:String}
       ORDER BY ts, source_key`,
@@ -136,16 +140,25 @@ export async function loadClusterInput(
     ts: Number(r.ts),
     queueEntryId: r.queue_entry_id,
     seatIds: r.seat_ids ?? [],
+    orderId: r.order_id,
+    purchaseSessionId: r.purchase_session_id,
+    paymentMethodRef: r.payment_method_ref,
+    refMissing: Number(r.ref_missing) === 1,
   }));
+  // 적재된 행은 QUEUE_ENTER·ADMIT·HOLD_TRY의 계정 칸이 비어 있고(원천에 accountId가 없다),
+  // PAY_TRY는 주문으로만 계정을 안다. 읽는 쪽에서 여정·주문으로 이어 후보 대상이 되게 한다.
+  const resolved = resolveClusterRefs({ links, steps });
+  // 계정을 끝내 모르는 연결(여정에 계정 링크가 없는 PID 등)은 계정 묶음에 쓸 수 없다. computeClusters는 빈 계정을 거절한다.
+  const linksWithAccount = resolved.links.filter((l) => l.accountId);
   return {
     eventId,
     snapshotVersion: o.snapshotVersion,
     ruleVersion: o.ruleVersion ?? RULE_VERSION,
     limitPerPerson: o.limitPerPerson,
     saleStartMs: o.saleStartMs,
-    links,
+    links: [...linksWithAccount, ...resolved.paymentLinks],
     requests,
-    steps,
+    steps: resolved.steps,
     posts: o.posts ?? [],
   };
 }

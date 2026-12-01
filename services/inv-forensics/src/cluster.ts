@@ -60,6 +60,12 @@ export interface ClusterStep {
   ts: number;
   queueEntryId?: string;
   seatIds?: readonly string[];
+  /** 적재된 inv_step의 주문·구매 세션·결제 수단 연결값. 계정 칸을 여정·주문으로 잇는 데만 쓴다 */
+  orderId?: string;
+  purchaseSessionId?: string;
+  paymentMethodRef?: string;
+  /** 원천이 조사용 가명을 계산하지 못했다(refMissing). 이 사건으로 연결 행을 만들지 않는다 */
+  refMissing?: boolean;
 }
 
 export interface ExternalPost {
@@ -127,6 +133,90 @@ export function purchasesOfSteps(steps: readonly ClusterStep[]): Map<string, num
     else if (s.step === 'CANCEL') out.set(s.accountId, Math.max(0, (out.get(s.accountId) ?? 0) - seats(s)));
   }
   return out;
+}
+
+export interface ResolvedClusterRefs {
+  links: ClusterLink[];
+  steps: ClusterStep[];
+  /** PAY_TRY의 결제 수단 연결값에서 만든 PAYMENT_METHOD 연결(같은 값·계정은 가장 이른 시각 하나) */
+  paymentLinks: ClusterLink[];
+}
+
+const putMin = (m: Map<string, string>, key: string, value: string): void => {
+  if (!key || !value) return;
+  const cur = m.get(key);
+  if (cur === undefined || cmp(value, cur) < 0) m.set(key, value);
+};
+
+/**
+ * 적재된 inv_step과 inv_link의 빈 계정·여정 칸을 잇는다(F-04-10 계획 §1.2 4 '읽는 쪽이 잇는다').
+ * - HOLD_TRY·QUEUE_ENTER·ADMIT은 계정 칸이 비어 있고(원천에 accountId가 없다) 여정으로만 계정을 알 수 있다.
+ * - PAY_TRY는 계정·여정이 없고 order_id로 ORDER/SALE 행에 이어진다. 그 주문의 결제 수단 연결값을 PAYMENT_METHOD 연결로 만든다.
+ * - 계정이 빈 inv_link(TrustVerdict의 DEVICE)는 여정→계정으로 채운다. 여러 계정이 같은 여정에 있으면 작은 계정 ID를 쓴다(결정적).
+ * 입력 배열은 바꾸지 않는다.
+ */
+export function resolveClusterRefs(o: { links: readonly ClusterLink[]; steps: readonly ClusterStep[] }): ResolvedClusterRefs {
+  const accountsByJourney = new Map<string, Set<string>>();
+  const accountByOrder = new Map<string, string>();
+  const journeyByOrder = new Map<string, string>();
+  const accountBySession = new Map<string, string>();
+  const journeyBySession = new Map<string, string>();
+  const addJourney = (journeyId: string, accountId: string): void => {
+    if (!journeyId || !accountId) return;
+    const set = accountsByJourney.get(journeyId) ?? new Set<string>();
+    set.add(accountId);
+    accountsByJourney.set(journeyId, set);
+  };
+  // 여정에 계정이 둘 이상이면 어느 계정의 사건인지 확정할 수 없다(여정 탈취 등). 그때는 비워 두고 잘못 잇지 않는다.
+  const accountOfJourney = (journeyId: string): string | undefined => {
+    const set = accountsByJourney.get(journeyId);
+    return set?.size === 1 ? [...set][0] : undefined;
+  };
+  for (const l of o.links) addJourney(l.journeyId ?? '', l.accountId);
+  for (const s of o.steps) {
+    addJourney(s.journeyId, s.accountId);
+    if (s.orderId) {
+      putMin(accountByOrder, s.orderId, s.accountId);
+      putMin(journeyByOrder, s.orderId, s.journeyId);
+    }
+    if (s.purchaseSessionId) {
+      putMin(accountBySession, s.purchaseSessionId, s.accountId);
+      putMin(journeyBySession, s.purchaseSessionId, s.journeyId);
+    }
+  }
+  const steps = o.steps.map((s) => {
+    const accountId =
+      s.accountId ||
+      (s.orderId ? accountByOrder.get(s.orderId) : undefined) ||
+      (s.purchaseSessionId ? accountBySession.get(s.purchaseSessionId) : undefined) ||
+      accountOfJourney(s.journeyId) ||
+      '';
+    const journeyId =
+      s.journeyId || (s.orderId ? journeyByOrder.get(s.orderId) : undefined) || (s.purchaseSessionId ? journeyBySession.get(s.purchaseSessionId) : undefined) || '';
+    return accountId === s.accountId && journeyId === s.journeyId ? s : { ...s, accountId, journeyId };
+  });
+  for (const s of steps) addJourney(s.journeyId, s.accountId);
+  const links = o.links.map((l) => {
+    const accountId = l.accountId || accountOfJourney(l.journeyId ?? '') || '';
+    return accountId === l.accountId ? l : { ...l, accountId };
+  });
+  const payments = new Map<string, ClusterLink>();
+  for (const s of steps) {
+    if (s.step !== 'PAY_TRY' || s.refMissing || !s.paymentMethodRef || !s.accountId) continue;
+    const key = `${s.paymentMethodRef}\u0000${s.accountId}`;
+    const cur = payments.get(key);
+    if (cur === undefined || s.ts < cur.firstSeenAt) {
+      payments.set(key, {
+        kind: 'PAYMENT_METHOD',
+        value: s.paymentMethodRef,
+        accountId: s.accountId,
+        journeyId: s.journeyId || (s.orderId ? journeyByOrder.get(s.orderId) ?? '' : ''),
+        firstSeenAt: s.ts,
+      });
+    }
+  }
+  const paymentLinks = [...payments.values()].sort((a, b) => cmp(a.value, b.value) || cmp(a.accountId, b.accountId));
+  return { links, steps, paymentLinks };
 }
 
 function unionFind(accounts: Iterable<string>) {
@@ -372,13 +462,25 @@ export function computeClusters(input: ClusterInput): ClusterResult {
 
   // R5 입장 토큰 없는 홀드 시도(같은 여정에 ADMIT가 없다)
   const journeysWithAdmit = new Set(input.steps.filter((s) => s.step === 'ADMIT' && s.journeyId).map((s) => s.journeyId));
-  const accountOfJourney = new Map<string, string>();
-  for (const l of input.links) if (l.journeyId && l.accountId) accountOfJourney.set(l.journeyId, l.accountId);
-  for (const s of input.steps) if (s.journeyId && s.accountId) accountOfJourney.set(s.journeyId, s.accountId);
+  // 여정의 계정이 하나일 때만 쓴다. 둘 이상이면(탈취 등) 어느 계정의 홀드인지 확정할 수 없고,
+  // 입력 순서에 따라 답이 달라지면 안 된다(같은 입력이면 같은 결과).
+  const accountsByJourney = new Map<string, Set<string>>();
+  const addJourneyAccount = (journeyId: string, accountId: string): void => {
+    if (!journeyId || !accountId) return;
+    const set = accountsByJourney.get(journeyId) ?? new Set<string>();
+    set.add(accountId);
+    accountsByJourney.set(journeyId, set);
+  };
+  for (const l of input.links) addJourneyAccount(l.journeyId ?? '', l.accountId);
+  for (const s of input.steps) addJourneyAccount(s.journeyId, s.accountId);
+  const accountOfJourney = (journeyId: string): string | undefined => {
+    const set = accountsByJourney.get(journeyId);
+    return set?.size === 1 ? [...set][0] : undefined;
+  };
   const bypassAccounts = new Set<string>();
   for (const s of input.steps) {
     if (s.step !== 'HOLD_TRY' || !s.journeyId || journeysWithAdmit.has(s.journeyId)) continue;
-    const account = s.accountId || accountOfJourney.get(s.journeyId);
+    const account = s.accountId || accountOfJourney(s.journeyId);
     if (account) bypassAccounts.add(account);
   }
 

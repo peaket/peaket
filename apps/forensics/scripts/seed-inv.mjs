@@ -36,6 +36,8 @@ export function buildInvSeed(o) {
     seed = 'seed-A',
     eventId,
     performanceDate,
+    // 적재 시각은 따로 받을 수 있다. 보존 끝(TTL)을 미래로 두면서 판 해시 범위는 고정하려고 시험에서 쓴다
+    ingestedAt = `${performanceDate}T09:00:00.000Z`,
     seats = 1_000,
     queueSize = 200,
     windowMs = 120_000,
@@ -43,7 +45,6 @@ export function buildInvSeed(o) {
   } = o;
   if (!eventId) throw new Error('eventId가 필요하다');
   const retain = retainUntil(performanceDate);
-  const ingestedAt = `${performanceDate}T09:00:00.000Z`;
   const params = { ...defaultParams('sports', seed), seats, queueSize, windowMs, botRatio };
   const scenario = generateScenario(params);
   const start = Date.parse(SALE_START_ISO);

@@ -144,12 +144,18 @@ test('ST-T21 ⑩ 실제 Kafka·ClickHouse에서 한 여정과 다시 보낸 묶�
   expect(rows.find((r) => r.step === 'PAY_TRY')).toMatchObject({ payment_method_ref: 'k1.pay-abc', card_bin: '433028' });
 }, 120_000);
 
-test('ST-T24 ⑤ 실제 ClickHouse에서 지난 회차 파티션이 지워지고 날짜가 바뀐 회차는 남는다', async () => {  const oldId = 'aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa';
+test('ST-T24 ⑤ 실제 ClickHouse에서 지난 회차 파티션이 지워지고 날짜가 바뀐 회차는 남는다', async () => {
+  const oldId = 'aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa';
   const movedId = 'bbbbbbbb-bbbb-7bbb-8bbb-bbbbbbbbbbbb';
+  // TTL(retain_until + 30일)이 백그라운드 병합에서 먼저 지우지 않도록 보존 끝을 실제 시계 기준으로 만든다.
+  // 고정 날짜를 쓰면 그 날짜의 TTL이 지난 뒤 이 시험이 시간에 따라 실패한다(2026-12-02 재현).
+  const purgeNow = Date.now();
+  const oldRetain = new Date(purgeNow - 86_400_000).toISOString();
+  const movedRetain = new Date(purgeNow + 40 * 86_400_000).toISOString();
   // JSONEachRow로 두 회차를 넣는다. 표의 칸을 모두 채운다
   for (const [eventId, retain] of [
-    [oldId, '2026-11-01T00:00:00.000Z'],
-    [movedId, '2027-01-31T00:00:00.000Z'],
+    [oldId, oldRetain],
+    [movedId, movedRetain],
   ] as const) {
     await ch.query(
       `INSERT INTO inv.inv_request (ts, ingested_at, request_id, event_id, gateway, route_kind, status, ip, asn, net_class, ja4, edge_bot_labels, device_ref, pid, account_id, journey_id, retain_until, ingest_rank) SETTINGS date_time_input_format = 'best_effort' FORMAT JSONEachRow\n` +
@@ -158,10 +164,21 @@ test('ST-T24 ⑤ 실제 ClickHouse에서 지난 회차 파티션이 지워지고
     );
   }
   const logs: unknown[] = [];
-  const dropped = await purgeExpired({ clickhouse: { rows: (sql, p) => ch.rows(sql, p), exec: (sql, p) => ch.query(sql, p).then(() => undefined) }, now: Date.parse('2026-12-20T00:00:00.000Z'), log: (l) => logs.push(l) });
+  const dropped = await purgeExpired({ clickhouse: { rows: (sql, p) => ch.rows(sql, p), exec: (sql, p) => ch.query(sql, p).then(() => undefined) }, now: purgeNow, log: (l) => logs.push(l) });
   expect(dropped.map((d) => d.eventId)).toContain(oldId);
+  expect(dropped.find((d) => d.eventId === oldId)).toMatchObject({
+    result: 'DROPPED',
+    tables: [
+      { table: 'inv.inv_request', rows: 1, result: 'DROPPED' },
+      { table: 'inv.inv_step', rows: 0, result: 'DROPPED' },
+      { table: 'inv.inv_behavior', rows: 0, result: 'DROPPED' },
+      { table: 'inv.inv_link', rows: 0, result: 'DROPPED' },
+    ],
+  });
+  expect(dropped.find((d) => d.eventId === movedId)).toBeUndefined();
   expect(await n(`SELECT count() c FROM inv.inv_request FINAL WHERE event_id = '${oldId}'`)).toBe(0);
   expect(await n(`SELECT count() c FROM inv.inv_request FINAL WHERE event_id = '${movedId}'`)).toBe(1);
+  // 표마다 사건 줄이 남는다(지난 회차 4줄)
   expect(logs.length).toBeGreaterThanOrEqual(4);
   const partition = await ch.rows<{ partition: string }>(`SELECT partition FROM system.parts WHERE database = 'inv' AND table = 'inv_request' AND active AND partition = '${oldId}'`);
   expect(partition).toHaveLength(0);
@@ -200,7 +217,7 @@ test('ST-T24 ⑧ 실제 ClickHouse에서 사용자 권한이 최소 권한이다
   const dropId = 'cccccccc-cccc-7ccc-8ccc-cccccccccccc';
   await admin.exec(
     `INSERT INTO inv.inv_request (ts, ingested_at, request_id, event_id, gateway, route_kind, status, ip, asn, net_class, ja4, edge_bot_labels, device_ref, pid, account_id, journey_id, retain_until, ingest_rank) SETTINGS date_time_input_format = 'best_effort' FORMAT JSONEachRow\n` +
-      `${JSON.stringify({ ts: iso(0), ingested_at: iso(0), request_id: 'r-drop', event_id: dropId, gateway: 'GW_QUEUE', route_kind: 'QUEUE_ENTRY', status: 200, ip: '::ffff:203.0.113.9', asn: 1, net_class: 'OTHER', ja4: '', edge_bot_labels: [], device_ref: '', pid: 'pid-9', account_id: 'acct-9', journey_id: '', retain_until: '2027-01-01T00:00:00.000Z', ingest_rank: '1' })}\n`,
+      `${JSON.stringify({ ts: iso(0), ingested_at: iso(0), request_id: 'r-drop', event_id: dropId, gateway: 'GW_QUEUE', route_kind: 'QUEUE_ENTRY', status: 200, ip: '::ffff:203.0.113.9', asn: 1, net_class: 'OTHER', ja4: '', edge_bot_labels: [], device_ref: '', pid: 'pid-9', account_id: 'acct-9', journey_id: '', retain_until: new Date(Date.now() + 365 * 86_400_000).toISOString(), ingest_rank: '1' })}\n`,
   );
   await purger.exec(`ALTER TABLE inv.inv_request DROP PARTITION '${dropId}'`);
   expect(await n(`SELECT count() c FROM inv.inv_request FINAL WHERE event_id = '${dropId}'`)).toBe(0);

@@ -15,7 +15,7 @@ const TABLES: Record<string, string> = {
   'inv.inv_link': '(event_id, kind, value, account_id, pid, journey_id)',
 };
 
-describe('ST-T24 inv 표 넷과 권한', () => {
+describe('inv 표 넷과 권한', () => {
   test('ST-T24 ④ 표 넷은 회차 파티션·retain_until·TTL 보조를 갖는다', () => {
     for (const [name, order] of Object.entries(TABLES)) {
       const at = tables.indexOf(`CREATE TABLE IF NOT EXISTS ${name}`);
@@ -45,10 +45,17 @@ describe('ST-T24 inv 표 넷과 권한', () => {
     expect(sql).toContain('CREATE USER IF NOT EXISTS inv_reader');
     expect(sql).toContain('CREATE USER IF NOT EXISTS inv_purger');
     expect(sql).toContain("CREATE SETTINGS PROFILE IF NOT EXISTS inv_reader_profile SETTINGS readonly = 1, max_execution_time = 60, max_memory_usage = 4294967296");
-    expect(sql).toContain('GRANT INSERT ON inv.* TO inv_ingest');
-    expect(sql).toContain('GRANT SELECT ON inv.* TO inv_reader');
-    expect(sql).toContain('GRANT ALTER TABLE ON inv.* TO inv_purger');
-    expect(sql).not.toMatch(/GRANT ALL/);
+    // 권한 줄 전체를 못박는다. 표 하나에 넓은 권한을 더하거나 다른 DB에 권한을 주면 실패한다
+    const grants = users
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l.startsWith('GRANT '));
+    expect(grants).toEqual([
+      'GRANT INSERT ON inv.* TO inv_ingest;',
+      'GRANT SELECT ON inv.* TO inv_reader;',
+      'GRANT ALTER TABLE ON inv.* TO inv_purger;',
+    ]);
+    expect(sql).not.toMatch(/GRANT\s+ALL/);
     expect(sql).not.toContain('ON *.*');
     expect(sql).not.toContain('GRANT SELECT ON inv.* TO inv_ingest');
     expect(sql).not.toContain('GRANT INSERT ON inv.* TO inv_reader');

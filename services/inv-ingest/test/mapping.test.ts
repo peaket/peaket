@@ -182,7 +182,7 @@ const verdict = (over: Record<string, unknown> = {}) => ({
 const map = (record: string, value: Record<string, unknown>, c = ctx) => mapEvent(record, value, c);
 const rowsOf = (record: string, value: Record<string, unknown>) => map(record, value).rows;
 
-describe('ST-T21 inv 적재 매핑', () => {
+describe('inv 적재 매핑', () => {
   test('ST-T21 ① 한 여정의 단계가 차례대로 남고 같은 묶음을 다시 보내도 늘지 않는다', () => {
     const events: [string, Record<string, unknown>][] = [
       ['QueueEntryRecord', queue()],
@@ -312,6 +312,37 @@ describe('ST-T21 inv 적재 매핑', () => {
     expect(map('InvestigationRequest', request({ edgeBotLabels: labels }))).toMatchObject({ outcome: 'REJECTED', reason: 'BAD_LABELS' });
     expect(map('HoldAttempt', hold({ latencyMs: -1 }))).toMatchObject({ outcome: 'REJECTED', reason: 'BAD_LATENCY' });
     expect(map('InvestigationRequest', request({ asn: 0, ip: '2001:db8::1' })).rows[0]!.row).toMatchObject({ net_class: 'OTHER', ip: '2001:db8::1' });
+    // 요청 ID가 128자를 넘으면 빈 값으로 저장하지 않고 그 사건을 버린다(빈 request_id는 정렬 키 충돌을 만든다)
+    expect(map('InvestigationRequest', request({ requestId: 'r'.repeat(129) }))).toMatchObject({ outcome: 'REJECTED', reason: 'MISSING_FIELD' });
+    // 좌석 ID는 1~64자다
+    expect(map('HoldAttempt', hold({ seatIds: ['s'.repeat(65)] }))).toMatchObject({ outcome: 'REJECTED', reason: 'BAD_SEAT_IDS' });
+    expect(map('HoldAttempt', hold({ seatIds: ['s'.repeat(64)] })).outcome).toBe('LOADED');
+    // ECMAScript Date 범위를 넘는 사건 시각은 던지지 않고 그 사건만 버린다
+    expect(() => map('HoldAttempt', hold({ occurredAt: 8_640_000_000_000_001 }))).not.toThrow();
+    expect(map('HoldAttempt', hold({ occurredAt: 8_640_000_000_000_001 }))).toMatchObject({ outcome: 'REJECTED' });
+    // verify_route는 DIRECT·CHALLENGE_*·BLOCKED만 받는다(경로 종류 값을 그대로 받지 않는다)
+    expect(rowsOf('QueueEntryRecord', queue({ verifyRoute: 'DIRECT' }))[0]!.row).toMatchObject({ verify_route: 'DIRECT' });
+    expect(rowsOf('QueueEntryRecord', queue({ verifyRoute: 'HOLD' }))[0]!.row).toMatchObject({ verify_route: '' });
+  });
+
+  test('ST-T21 ⑦ 행동 요약의 정수·실수 칸이 표 범위를 넘으면 그 사건만 버린다', () => {
+    // UInt16·UInt32 칸에 음수·범위 밖 값이 가면 ClickHouse가 INSERT를 거절해 파티션이 영원히 다시 시도한다
+    expect(map('BehaviorSignal', behavior({ features: { ...behavior().features, v: -1 } }))).toMatchObject({ outcome: 'REJECTED', reason: 'BAD_FEATURES' });
+    expect(map('BehaviorSignal', behavior({ features: { ...behavior().features, v: 65_536 } }))).toMatchObject({ outcome: 'REJECTED', reason: 'BAD_FEATURES' });
+    expect(map('BehaviorSignal', behavior({ features: { ...behavior().features, windowMs: -1 } }))).toMatchObject({ outcome: 'REJECTED', reason: 'BAD_FEATURES' });
+    expect(map('BehaviorSignal', behavior({ features: { ...behavior().features, pointerMoves: 4_294_967_296 } }))).toMatchObject({
+      outcome: 'REJECTED',
+      reason: 'BAD_FEATURES',
+    });
+    expect(map('BehaviorSignal', behavior({ features: { ...behavior().features, scrollEvents: 1.5 } }))).toMatchObject({ outcome: 'REJECTED', reason: 'BAD_FEATURES' });
+    expect(map('BehaviorSignal', behavior({ features: { ...behavior().features, inputIntervalMeanMs: Number.NaN } }))).toMatchObject({
+      outcome: 'REJECTED',
+      reason: 'BAD_FEATURES',
+    });
+    // 없는 칸은 0, pointerEntropy는 Nullable이라 NaN을 NULL로 둔다
+    const [row] = map('BehaviorSignal', behavior({ features: { v: 1, windowMs: 1000, pointerEntropy: Number.NaN } })).rows;
+    expect(row!.row).toMatchObject({ v: 1, window_ms: 1000, pointer_entropy: null, pointer_moves: 0, scroll_events: 0 });
+    expect(map('BehaviorSignal', behavior({ features: null })).outcome).toBe('LOADED');
   });
 
   test('ST-T21 ⑧ investigation.requests는 정한 칸만 받고 모르는 칸·__proto__를 버린다', () => {
