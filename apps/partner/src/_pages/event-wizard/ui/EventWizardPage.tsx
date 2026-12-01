@@ -14,9 +14,11 @@ import { readParam, readPreview, type SearchParams } from '@/shared/lib/preview'
 import { Modal } from '@/shared/ui/Modal';
 import { PreviewStateSwitcher } from '@/shared/ui/PreviewStateSwitcher';
 import { EventContextHeader } from '@/widgets/event-context';
+import { editModeOf } from '../model/edit-live';
 import { edit } from '../model/fixtures';
 import { resolveView, STEP_STATE, type WizardMode, type WizardStep } from '../model/view';
 import { EditRounds } from './EditRounds';
+import { LiveEditProduction } from './LiveEditProduction';
 import { LiveSaleReview } from './LiveSaleReview';
 import { LiveWizard } from './live/LiveWizard';
 import { MobileSummary } from './MobileSummary';
@@ -48,6 +50,10 @@ export function EventWizardPage({ eventId, mode, path, searchParams }: EventWiza
   // 실제 공연(UUID)의 5단계는 서버 값으로 그린다. 목업 공연이면 지금 퍼블리싱 화면을 그대로 본다(BAT-617)
   if (mode === 'sale-review' && eventId && !getProduction(eventId)) {
     return <LiveSaleReview productionId={eventId} />;
+  }
+  // 수정 모드의 실제 공연(소문자 UUID, ?state= 없음)은 서버의 등록 정보로 그린다. 목업 공연·?state=는 아래 퍼블리싱 보드다.
+  if (mode === 'edit' && eventId && editModeOf(eventId, readParam(searchParams, 'state')) === 'live') {
+    return <LiveEditProduction productionId={eventId} />;
   }
   // 새 공연은 ?state=가 없으면 실제 위저드다(ADR-0245 결정 7). 상태를 고르면 지금까지의 퍼블리싱 화면을 그린다
   if (mode === 'new' && readParam(searchParams, 'state') === undefined) {
