@@ -1,0 +1,148 @@
+# 엣지에서 끝난 실패(CloudFront 502·504)를 여정 몫으로 나누는 기록 규칙의 합성 시계열 시험(F-01-10, OPS-100, 시험 V-T52 ④).
+# 정본: docs/observability.md §4 '엣지에서 끝난 실패' ①~④. 입력 15초(§4 '그 밖의 긁기 작업'), 1분 묶음과 5분 묶음을 함께 본다.
+# 경계: CloudFront가 낸 수가 게이트웨이가 낸 수보다 작으면 0(음수 없음), 여정 요청이 0이면 몫도 0(분모 0), 여정 셋에만 나눈다.
+rule_files:
+  - deploy/platform/observability/rules/edge-failures.yaml
+evaluation_interval: 1m
+tests:
+  # V-T52 ④ 엣지 502·504 몫은 5분마다 게이트웨이 응답을 빼고 여정 셋에 나눈다
+  - name: 'V-T52 ④ 엣지 502·504 몫은 5분마다 게이트웨이 응답을 빼고 여정 셋에 나눈다'
+    interval: 15s
+    input_series:
+      # queue: 1분에 10,000건 가운데 502 0.5%·504 0.5% = 100건. api: 20,000건 가운데 1%·0.5% = 300건
+      - series: 'aws_cloudfront_requests_sum{distribution="queue"}'
+        values: '10000x80'
+      - series: 'aws_cloudfront_502_error_rate_average{distribution="queue"}'
+        values: '0.5x80'
+      - series: 'aws_cloudfront_504_error_rate_average{distribution="queue"}'
+        values: '0.5x80'
+      - series: 'aws_cloudfront_requests_sum{distribution="api"}'
+        values: '20000x80'
+      - series: 'aws_cloudfront_502_error_rate_average{distribution="api"}'
+        values: '1x80'
+      - series: 'aws_cloudfront_504_error_rate_average{distribution="api"}'
+        values: '0.5x80'
+      # 게이트웨이가 같은 구간에 502·504로 답한 수: 1분에 80건(15초마다 10건)씩
+      - series: 'gateway_502_responses_total{distribution="queue"}'
+        values: '0+10x80'
+      - series: 'gateway_504_responses_total{distribution="queue"}'
+        values: '0+10x80'
+      - series: 'gateway_502_responses_total{distribution="api"}'
+        values: '0+10x80'
+      - series: 'gateway_504_responses_total{distribution="api"}'
+        values: '0+10x80'
+      # 게이트웨이 요청 수(서비스 쪽 SLI 임시 원천): queue_entry 75%, hold 40%, payment_accept 10%
+      - series: 'http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}'
+        values: '0+6000x80'
+      - series: 'http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/status",method="GET"}'
+        values: '0+2000x80'
+      - series: 'http_server_request_duration_seconds_count{service="purchase-svc",route="/v1/events/{eventId}/holds",method="POST"}'
+        values: '0+4000x80'
+      - series: 'http_server_request_duration_seconds_count{service="purchase-svc",route="/v1/orders/{orderId}/payment-acceptance",method="POST"}'
+        values: '0+1000x80'
+      - series: 'http_server_request_duration_seconds_count{service="purchase-svc",route="/v1/orders",method="POST"}'
+        values: '0+5000x80'
+    promql_expr_test:
+      # 1분 묶음: CloudFront는 배포별 1분 건수, 게이트웨이는 5분 앞 구간의 1분 건수
+      - expr: 'peaket:cloudfront_502_504:count1m'
+        eval_time: 8m
+        exp_samples:
+          - labels: 'peaket:cloudfront_502_504:count1m{distribution="queue"}'
+            value: 100
+          - labels: 'peaket:cloudfront_502_504:count1m{distribution="api"}'
+            value: 300
+      - expr: 'peaket:gateway_502_504:count1m'
+        eval_time: 8m
+        exp_samples:
+          - labels: 'peaket:gateway_502_504:count1m{distribution="queue"}'
+            value: 80
+          - labels: 'peaket:gateway_502_504:count1m{distribution="api"}'
+            value: 80
+      # 5분 묶음: queue 500−400=100, api 1,500−400=1,100
+      - expr: 'peaket:edge_failures:increase5m'
+        eval_time: 15m
+        exp_samples:
+          - labels: 'peaket:edge_failures:increase5m{distribution="queue"}'
+            value: 100
+          - labels: 'peaket:edge_failures:increase5m{distribution="api"}'
+            value: 1100
+      # 여정 몫: queue_entry 100×0.75=75, hold 1,100×0.4=440, payment_accept 1,100×0.1=110
+      - expr: 'agg5m:slo_edge_errors:increase5m'
+        eval_time: 15m
+        exp_samples:
+          - labels: 'agg5m:slo_edge_errors:increase5m{distribution="queue",journey="queue_entry"}'
+            value: 75
+          - labels: 'agg5m:slo_edge_errors:increase5m{distribution="api",journey="hold"}'
+            value: 440
+          - labels: 'agg5m:slo_edge_errors:increase5m{distribution="api",journey="payment_accept"}'
+            value: 110
+      - expr: 'agg5m:slo_edge_requests:increase5m'
+        eval_time: 15m
+        exp_samples:
+          - labels: 'agg5m:slo_edge_requests:increase5m{distribution="queue",journey="queue_entry"}'
+            value: 75
+          - labels: 'agg5m:slo_edge_requests:increase5m{distribution="api",journey="hold"}'
+            value: 440
+          - labels: 'agg5m:slo_edge_requests:increase5m{distribution="api",journey="payment_accept"}'
+            value: 110
+
+  # V-T52 ④ 엣지 실패가 게이트웨이 응답보다 적으면 0으로 두고 음수를 만들지 않는다
+  - name: 'V-T52 ④ 엣지 실패가 게이트웨이 응답보다 적으면 0으로 두고 음수를 만들지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'aws_cloudfront_requests_sum{distribution="queue"}'
+        values: '10000x80'
+      - series: 'aws_cloudfront_502_error_rate_average{distribution="queue"}'
+        values: '0.5x80'
+      - series: 'aws_cloudfront_504_error_rate_average{distribution="queue"}'
+        values: '0.5x80'
+      # 게이트웨이가 1분에 120건(15초마다 15건) 답해 CloudFront 100건보다 많다
+      - series: 'gateway_502_responses_total{distribution="queue"}'
+        values: '0+15x80'
+      - series: 'gateway_504_responses_total{distribution="queue"}'
+        values: '0+15x80'
+      - series: 'http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}'
+        values: '0+6000x80'
+      - series: 'http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/status",method="GET"}'
+        values: '0+2000x80'
+    promql_expr_test:
+      - expr: 'peaket:edge_failures:increase5m'
+        eval_time: 15m
+        exp_samples:
+          - labels: 'peaket:edge_failures:increase5m{distribution="queue"}'
+            value: 0
+      - expr: 'agg5m:slo_edge_errors:increase5m'
+        eval_time: 15m
+        exp_samples:
+          - labels: 'agg5m:slo_edge_errors:increase5m{distribution="queue",journey="queue_entry"}'
+            value: 0
+
+  # V-T52 ④ 엣지 몫을 나눌 요청이 없으면 0으로 두고 나눗셈 오류를 만들지 않는다
+  - name: 'V-T52 ④ 엣지 몫을 나눌 요청이 없으면 0으로 두고 나눗셈 오류를 만들지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'aws_cloudfront_requests_sum{distribution="queue"}'
+        values: '10000x80'
+      - series: 'aws_cloudfront_502_error_rate_average{distribution="queue"}'
+        values: '0.5x80'
+      - series: 'aws_cloudfront_504_error_rate_average{distribution="queue"}'
+        values: '0.5x80'
+      - series: 'gateway_502_responses_total{distribution="queue"}'
+        values: '0+10x80'
+      - series: 'gateway_504_responses_total{distribution="queue"}'
+        values: '0+10x80'
+      # 엣지에서 실패해 게이트웨이에 닿은 요청이 0건이다
+      - series: 'http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}'
+        values: '0x80'
+      - series: 'http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/status",method="GET"}'
+        values: '0x80'
+    promql_expr_test:
+      - expr: 'peaket:edge_share_queue_entry:ratio5m'
+        eval_time: 15m
+        exp_samples: []
+      - expr: 'agg5m:slo_edge_errors:increase5m'
+        eval_time: 15m
+        exp_samples:
+          - labels: 'agg5m:slo_edge_errors:increase5m{distribution="queue",journey="queue_entry"}'
+            value: 0
+

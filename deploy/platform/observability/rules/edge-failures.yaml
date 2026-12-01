@@ -1,0 +1,102 @@
+# 엣지에서 끝난 실패(CloudFront 502·504)를 28일 예산의 여정 실패 수·전체 수에 더하는 기록 규칙(F-01-10, OPS-100, 시험 V-T52 ④).
+# 정본: docs/observability.md §4 '엣지에서 끝난 실패' ①~④, §8 지표 출처 표 '엣지에서 끝난 실패' 줄, ADR-0144 결정 7.
+# CloudFront 값은 YACE가 5분 늦게(`delay: 300`) 가져오므로, 게이트웨이 응답 수는 `offset 5m`으로 같은 1분 구간을 본다(§4 ②).
+# 5분마다 CloudFront가 낸 수의 합에서 게이트웨이가 낸 수의 합을 빼고 0 아래를 0으로 둔다(§4 ③). 1분마다 빼지 않는다.
+# 그 몫을 그 배포를 지나는 여정의 실패 수와 전체 수에 함께 더한다(§4 ④). queue 배포는 queue_entry, api 배포는 hold·payment_accept다.
+# 엣지 실패는 경로와 상관없이 고르게 난다고 보고 게이트웨이 요청 수의 비율로 나눈다 [가정]. 분모는 아직 게이트웨이 히스토그램이 없어
+# 서비스 쪽 SLI 임시 원천(ADR-0382)을 쓴다. 게이트웨이 히스토그램이 생기면 그 원천으로 바꾼다(배포 뒤 T3/T4).
+# 지표 이름 셋(aws_cloudfront_requests_sum·aws_cloudfront_502_error_rate_average·aws_cloudfront_504_error_rate_average)은
+# YACE가 CloudWatch 지표를 snake_case로 내는 꼴이다 [가정, INF-020이 YACE를 세울 때 대조].
+# 게이트웨이 502·504 응답 수(gateway_502_responses_total·gateway_504_responses_total)는 아직 내는 코드가 없다.
+# 엣지 배포(INF-020)와 게이트웨이 계측(T3/T4)이 붙이면 이 규칙이 바로 동작한다. 이름은 그때 정본 §5에 함께 적는다.
+# `by (distribution)`을 쓰지 않는 까닭: distribution은 docs/observability.md §8 허용 라벨 목록에 없다. 배포는 선택자로 고르고,
+# 원천 지표의 distribution 라벨은 그대로 실어 Mimir가 여정으로 합칠 때 떨어뜨린다. 경보 라벨로는 쓰지 않는다.
+# 검사: node tools/ci/alert-check.mjs, node --test "deploy/platform/observability/test/*.test.mjs", node tools/ci/prom-rules.mjs check·test
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: edge-failures
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    # 1분 구간의 CloudFront 502·504 건수와 게이트웨이 502·504 건수(같은 구간). 5분 묶음이 이 둘을 더하고 뺀다
+    - name: cloudfront-edge-1m
+      interval: 1m
+      rules:
+        - record: peaket:cloudfront_502_504:count1m
+          # 배포 d의 1분 구간마다 Requests × (502ErrorRate + 504ErrorRate) ÷ 100(§4 ①)
+          expr: |
+            aws_cloudfront_requests_sum{distribution=~"queue|api"}
+            * (
+                aws_cloudfront_502_error_rate_average{distribution=~"queue|api"}
+                +
+                aws_cloudfront_504_error_rate_average{distribution=~"queue|api"}
+              )
+            / 100
+        - record: peaket:gateway_502_504:count1m
+          # 같은 1분 구간에 게이트웨이가 d의 호스트로 받아 502·504로 답한 수(§4 ②). CloudFront 값이 5분 늦어 offset 5m
+          expr: |
+            increase(gateway_502_responses_total{distribution=~"queue|api"}[1m] offset 5m)
+            +
+            increase(gateway_504_responses_total{distribution=~"queue|api"}[1m] offset 5m)
+    # 5분마다 ①의 합에서 ②의 합을 빼고(0 아래는 0), 그 몫을 여정 셋에 나눠 28일 예산 입력으로 남긴다(§4 ③④)
+    - name: cloudfront-edge-5m
+      interval: 5m
+      rules:
+        - record: peaket:edge_failures:increase5m
+          # max(0, 5분 동안 ①의 합 − ②의 합). clamp_min이 그 max(0, …)다.
+          # 1분 묶음이 같은 시각에 먼저 평가됐다고 기대하지 않도록 1분 앞선 5개 표본을 읽는다(offset 1m).
+          # 5분 창은 그대로이고, 창마다 5분씩 앞으로 가므로 겹치지 않는다.
+          expr: |
+            clamp_min(
+              sum_over_time(peaket:cloudfront_502_504:count1m[5m] offset 1m)
+              -
+              sum_over_time(peaket:gateway_502_504:count1m[5m] offset 1m),
+              0
+            )
+        # 여정 몫의 분자(그 여정 요청 수)와 분모(그 배포로 받은 모든 요청 수)의 비. 분모가 0이면 값이 없다
+        - record: peaket:edge_share_queue_entry:ratio5m
+          expr: |
+            vector(
+              scalar(sum(increase(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}[5m])))
+              / scalar(sum(increase(http_server_request_duration_seconds_count{service="queue-svc"}[5m])))
+            )
+            and on() (vector(scalar(sum(increase(http_server_request_duration_seconds_count{service="queue-svc"}[5m]))) > bool 0) == 1)
+        - record: peaket:edge_share_hold:ratio5m
+          expr: |
+            vector(
+              scalar(sum(increase(http_server_request_duration_seconds_count{service="purchase-svc",route="/v1/events/{eventId}/holds",method="POST"}[5m])))
+              / scalar(sum(increase(http_server_request_duration_seconds_count{service="purchase-svc"}[5m])))
+            )
+            and on() (vector(scalar(sum(increase(http_server_request_duration_seconds_count{service="purchase-svc"}[5m]))) > bool 0) == 1)
+        - record: peaket:edge_share_payment_accept:ratio5m
+          expr: |
+            vector(
+              scalar(sum(increase(http_server_request_duration_seconds_count{service="purchase-svc",route="/v1/orders/{orderId}/payment-acceptance",method="POST"}[5m])))
+              / scalar(sum(increase(http_server_request_duration_seconds_count{service="purchase-svc"}[5m])))
+            )
+            and on() (vector(scalar(sum(increase(http_server_request_duration_seconds_count{service="purchase-svc"}[5m]))) > bool 0) == 1)
+        # 여정 몫 = 엣지 실패 수 × 그 여정의 요청 비율. 분모가 0이라 비율이 없으면 0으로 둔다
+        - record: agg5m:slo_edge_errors:increase5m
+          expr: |
+            peaket:edge_failures:increase5m{distribution="queue"}
+            * scalar(peaket:edge_share_queue_entry:ratio5m or vector(0))
+          labels:
+            journey: queue_entry
+        - record: agg5m:slo_edge_errors:increase5m
+          expr: |
+            peaket:edge_failures:increase5m{distribution="api"}
+            * scalar(peaket:edge_share_hold:ratio5m or vector(0))
+          labels:
+            journey: hold
+        - record: agg5m:slo_edge_errors:increase5m
+          expr: |
+            peaket:edge_failures:increase5m{distribution="api"}
+            * scalar(peaket:edge_share_payment_accept:ratio5m or vector(0))
+          labels:
+            journey: payment_accept
+        # 게이트웨이에 닿지 않은 요청이라 전체 수에도 같은 몫을 더한다(§4 ④). 실패 수와 같은 값이다
+        - record: agg5m:slo_edge_requests:increase5m
+          expr: agg5m:slo_edge_errors:increase5m

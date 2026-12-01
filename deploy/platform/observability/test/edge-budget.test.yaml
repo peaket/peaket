@@ -1,0 +1,56 @@
+# 28일 남은 예산이 엣지 502·504 몫을 함께 더하는지 보는 시험(F-01-10, OPS-100, 시험 V-T52 ④).
+# 정본: docs/observability.md §4 '28일 남은 예산'·'엣지에서 끝난 실패' ④. 입력은 5분 증가량(5분 간격), 평가 5분.
+# 엣지 몫이 있는 여정 셋은 실패 수와 전체 수 양쪽에 더하고, 엣지 몫이 없는 여정 둘은 기존 값으로 계산한다(규칙의 or).
+# 정수가 아닌 기대값은 abs(값 − 기대) ≤ 1e-9로 본다(promtool은 부동소수를 끝자리까지 견준다).
+rule_files:
+  - deploy/platform/observability/mimir/rules/slo-budget28d.yaml
+evaluation_interval: 5m
+tests:
+  - name: 'V-T52 ④ 28일 예산은 엣지 몫을 실패·전체 수에 더하고, 엣지 값이 없으면 기존 값으로 돌아간다'
+    interval: 5m
+    input_series:
+      # hold: 보통 실패 0/10,000 + 엣지 1/1 → 1/10,001. 목표 99.95%의 예산 0.0005
+      - series: 'agg5m:slo_requests:increase5m{journey="hold"}'
+        values: '10000x2'
+      - series: 'agg5m:slo_errors:increase5m{journey="hold"}'
+        values: '0x2'
+      - series: 'agg5m:slo_edge_requests:increase5m{journey="hold"}'
+        values: '1x2'
+      - series: 'agg5m:slo_edge_errors:increase5m{journey="hold"}'
+        values: '1x2'
+      # queue_entry: 보통 실패 0/10,000 + 엣지 2/2 → 2/10,002. 목표 99.9%의 예산 0.001
+      - series: 'agg5m:slo_requests:increase5m{journey="queue_entry"}'
+        values: '10000x2'
+      - series: 'agg5m:slo_errors:increase5m{journey="queue_entry"}'
+        values: '0x2'
+      - series: 'agg5m:slo_edge_requests:increase5m{journey="queue_entry"}'
+        values: '2x2'
+      - series: 'agg5m:slo_edge_errors:increase5m{journey="queue_entry"}'
+        values: '2x2'
+      # payment_confirm: 엣지 몫이 없다 → 기존 값 5/10,000 = 예산 0.0005를 다 써 남은 예산 0
+      - series: 'agg5m:slo_requests:increase5m{journey="payment_confirm"}'
+        values: '10000x2'
+      - series: 'agg5m:slo_errors:increase5m{journey="payment_confirm"}'
+        values: '5x2'
+    promql_expr_test:
+      - expr: 'abs((slo:error_budget_remaining:ratio28d{journey="hold"}) - 0.8000199980002) <= bool 1e-9'
+        eval_time: 5m
+        exp_samples:
+          - labels: '{journey="hold"}'
+            value: 1
+      - expr: 'abs((slo:error_budget_remaining:ratio28d{journey="queue_entry"}) - 0.8000399920015997) <= bool 1e-9'
+        eval_time: 5m
+        exp_samples:
+          - labels: '{journey="queue_entry"}'
+            value: 1
+      - expr: 'abs((slo:error_budget_remaining:ratio28d{journey="payment_confirm"}) - 0) <= bool 1e-9'
+        eval_time: 5m
+        exp_samples:
+          - labels: '{journey="payment_confirm"}'
+            value: 1
+      # 여정 라벨 집합이 그대로다(엣지 몫이 없는 여정도 빠지지 않는다)
+      - expr: '(slo:error_budget_remaining:ratio28d{journey="hold"}) * 0'
+        eval_time: 5m
+        exp_samples:
+          - labels: '{journey="hold"}'
+            value: 0

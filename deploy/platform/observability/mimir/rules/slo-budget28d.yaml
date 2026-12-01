@@ -4,7 +4,8 @@
 # 입력은 클러스터 Prometheus의 5분 묶음(rules/agg5m.yaml, agg5m-slo-budget)이 남긴 5분 증가량이다.
 # 목표 상수를 이 파일에 다시 둔다. 규칙 평가기는 클러스터 Prometheus의 기록 규칙을 평가하지 않고, 같은 이름(peaket:slo_error_budget:ratio)을 쓰면
 # 원격 쓰기로 들어온 시계열과 겹치므로 이름을 slo:error_budget:ratio로 따로 둔다. 값은 rules/slo-onsale.yaml의 목표 상수와 같아야 한다(정본 §4 임시 원천 표).
-# 엣지 502·504 몫은 OPS-100(F-01-10)이 더한다. 15분보다 낡은 값의 처리는 이 값을 읽는 배포 게이트 쪽 몫이다.
+# 엣지 502·504 몫은 OPS-100(F-01-10)이 rules/edge-failures.yaml에서 agg5m:slo_edge_*로 만들고, 이 규칙이 더한다.
+# 15분보다 낡은 값의 처리는 이 값을 읽는 배포 게이트 쪽 몫이다.
 # 규칙 평가기 켜기와 이 파일 올리기는 INF-020이다. 시험: node tools/ci/prom-rules.mjs check·test
 groups:
   - name: slo-budget28d
@@ -31,10 +32,29 @@ groups:
         expr: vector(1 - 0.999)
         labels:
           journey: queue_entry
-      # 1 − (28일 실패 합 ÷ 28일 전체 합) ÷ (1 − 목표). 0 아래면 예산을 다 썼다
+      # 1 − (28일 실패 합 ÷ 28일 전체 합) ÷ (1 − 목표). 0 아래면 예산을 다 썼다.
+      # 엣지 502·504 몫(agg5m:slo_edge_*, rules/edge-failures.yaml)을 실패 수와 전체 수 양쪽에 더한다(정본 §4 '엣지에서 끝난 실패' ④).
+      # 여정 셋(queue_entry·hold·payment_accept)만 엣지 몫이 있고, 엣지 몫이 아직 없으면(규칙을 싣기 전) 기존 값으로 계산한다(or).
       - record: slo:error_budget_remaining:ratio28d
         expr: |
-          1 - (
-              sum by (journey) (sum_over_time(agg5m:slo_errors:increase5m[28d]))
-            / sum by (journey) (sum_over_time(agg5m:slo_requests:increase5m[28d]))
-          ) / on(journey) slo:error_budget:ratio
+          (
+            1 - (
+                (
+                  sum by (journey) (sum_over_time(agg5m:slo_errors:increase5m[28d]))
+                  + on(journey)
+                  sum by (journey) (sum_over_time(agg5m:slo_edge_errors:increase5m[28d]))
+                )
+              / (
+                  sum by (journey) (sum_over_time(agg5m:slo_requests:increase5m[28d]))
+                  + on(journey)
+                  sum by (journey) (sum_over_time(agg5m:slo_edge_requests:increase5m[28d]))
+                )
+              ) / on(journey) slo:error_budget:ratio
+          )
+          or
+          (
+            1 - (
+                sum by (journey) (sum_over_time(agg5m:slo_errors:increase5m[28d]))
+              / sum by (journey) (sum_over_time(agg5m:slo_requests:increase5m[28d]))
+              ) / on(journey) slo:error_budget:ratio
+          )

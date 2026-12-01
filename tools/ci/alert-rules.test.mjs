@@ -110,6 +110,7 @@ test('RG-02 경보 규칙 주석에_RB-23·G-06과_SEV2근거가있고_비밀값
 // 이 절은 규칙 파일이 정본의 이름·라벨·for·주석·임계를 그대로 갖는지와 다른 규칙 파일과 이름이 겹치지 않는지를 본다.
 // ---------------------------------------------------------------------------
 const OPS_FILE = join(REPO, 'deploy', 'platform', 'observability', 'alerts', 'ops-100.yaml');
+const EDGE_FILE = join(REPO, 'deploy', 'platform', 'observability', 'rules', 'edge-failures.yaml');
 const RULE_DIRS = ['rules', 'alerts', 'mimir/rules'];
 const OPS_GROUPS = [
   'ops-100-dependencies',
@@ -224,4 +225,67 @@ test('V-T52 ⑪ OPS-100 경보마다 정본의 severity·kind·for·임계와 �
     }
   }
   assert.doesNotMatch(readFileSync(OPS_FILE, 'utf8'), /(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*['"]?[A-Za-z0-9+/_=-]{8,}/i);
+});
+
+// ---------------------------------------------------------------------------
+// V-T52 ⑪ 엣지 502·504 몫 규칙(rules/edge-failures.yaml)의 정적 시험.
+// 정본: docs/observability.md §4 '엣지에서 끝난 실패' ①~④, §8 허용 라벨.
+// 배포별로 나누려면 distribution이 필요한데 §8 허용 라벨에 없어 `by (distribution)`을 쓰지 않고 선택자로 고른다.
+// 합성 시계열 시험은 test/edge-failures.test.yaml·test/edge-budget.test.yaml이 맡는다.
+// ---------------------------------------------------------------------------
+function edgeGroups() {
+  assert.ok(existsSync(EDGE_FILE), '엣지 규칙 파일이 없다: deploy/platform/observability/rules/edge-failures.yaml');
+  const docs = parseAllDocuments(readFileSync(EDGE_FILE, 'utf8'))
+    .map((d) => d.toJS())
+    .filter(Boolean);
+  assert.equal(docs.length, 1, 'PrometheusRule 하나');
+  const pr = docs[0];
+  assert.equal(pr.apiVersion, 'monitoring.coreos.com/v1');
+  assert.equal(pr.kind, 'PrometheusRule');
+  assert.equal(pr.metadata.name, 'edge-failures');
+  assert.equal(pr.metadata.namespace, 'observability');
+  return pr.spec.groups ?? [];
+}
+
+test('V-T52 ⑪ 엣지 502·504 기록 규칙은 1분·5분 묶음과 여정 셋을 갖고 distribution을 by로 쓰지 않는다', () => {
+  const groups = edgeGroups();
+  assert.deepEqual(
+    groups.map((g) => [g.name, String(g.interval)]),
+    [
+      ['cloudfront-edge-1m', '1m'],
+      ['cloudfront-edge-5m', '5m'],
+    ],
+    '엣지 규칙 묶음 이름·평가 간격',
+  );
+  const records = groups.flatMap((g) => g.rules ?? []);
+  assert.ok(records.every((r) => r.record !== undefined && r.alert === undefined), '엣지 규칙 파일은 기록 규칙만 둔다');
+  assert.deepEqual(
+    records.map((r) => r.record).sort(),
+    [
+      'agg5m:slo_edge_errors:increase5m',
+      'agg5m:slo_edge_errors:increase5m',
+      'agg5m:slo_edge_errors:increase5m',
+      'agg5m:slo_edge_requests:increase5m',
+      'peaket:cloudfront_502_504:count1m',
+      'peaket:edge_failures:increase5m',
+      'peaket:edge_share_hold:ratio5m',
+      'peaket:edge_share_payment_accept:ratio5m',
+      'peaket:edge_share_queue_entry:ratio5m',
+      'peaket:gateway_502_504:count1m',
+    ],
+    '엣지 기록 규칙 이름 집합',
+  );
+  // 5분 묶음의 여정 라벨만 세 가지이고, distribution을 by/without이나 라벨로 쓰지 않는다
+  const journeys = records.filter((r) => r.labels?.journey).map((r) => r.labels.journey).sort();
+  assert.deepEqual(journeys, ['hold', 'payment_accept', 'queue_entry'], '엣지 몫을 나누는 여정 셋');
+  for (const r of records) {
+    for (const k of Object.keys(r.labels ?? {})) assert.equal(k, 'journey', `${r.record}: 라벨 ${k}`);
+    assert.doesNotMatch(String(r.expr), /\b(?:by|without)\s*\(/, `${r.record}: by/without을 쓰면 distribution을 막을 수 없다`);
+    assert.doesNotMatch(String(r.expr), /histogram_quantile/, `${r.record}: 히스토그램 분위수를 쓰지 않는다`);
+  }
+  const all = records.map((r) => String(r.expr)).join('\n');
+  for (const want of ['aws_cloudfront_requests_sum', 'aws_cloudfront_502_error_rate_average', 'aws_cloudfront_504_error_rate_average', '/ 100', 'offset 5m', 'clamp_min', 'sum_over_time', 'agg5m:slo_edge_errors:increase5m']) {
+    assert.ok(all.includes(want), `엣지 규칙 식에 '${want}'가 없다`);
+  }
+  assert.doesNotMatch(readFileSync(EDGE_FILE, 'utf8'), /(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*['"]?[A-Za-z0-9+/_=-]{8,}/i);
 });
