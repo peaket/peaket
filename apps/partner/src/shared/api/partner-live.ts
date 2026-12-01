@@ -533,6 +533,36 @@ export async function createAttendeeExport(
   return { blob: asBlob(r.data, r.headers), filename: filenameOf(r.headers, `예매자명단.${body.format.toLowerCase()}`) };
 }
 
+/* ---------- SCR-026 실시간 판매 현황(1분 주기 조회) ---------- */
+
+/** GET /v1/partner/events/{eventId}/live-snapshot 200(openapi LiveSnapshot). 응답마다 전체 상태다 */
+export interface PartnerLiveSnapshot {
+  /** 이 값의 집계 시각 */
+  asOf: string;
+  /** 다음 집계 시각 */
+  nextUpdateAt: string;
+  /** 판매 좌석(지금 SOLD인 좌석 수) */
+  sold: number;
+  /** 잔여석(판매 대상 − 판매 좌석). 홀드·결제 중 좌석도 남은 좌석에 센다 */
+  remaining: number;
+  /** 예상 매진 시각(잔여 ÷ 최근 5분 [가정] 판매 속도). 없으면 null */
+  projectedSoldOutAt?: string | null;
+  /** 지금 대기 인원 */
+  waiting?: number;
+  /** 대기열 진입 누적 */
+  queueEntries?: number;
+  /** 구역별 잔여석(remaining과 같은 정의) */
+  sections?: { sectionId?: string; remaining?: number }[];
+  /** 분당 판매(최근 180분 [가정]) */
+  soldPerMinute?: { minute?: string; sold?: number }[];
+}
+
+/** 파트너 실시간 판매 현황. 화면은 이 함수 하나로만 부르고 fetch를 따로 만들지 않는다. */
+export async function getPartnerLiveSnapshot(eventId: string, signal?: AbortSignal): Promise<PartnerLiveSnapshot> {
+  const { partnerApi, OPERATIONS } = await load();
+  return partnerApi().request<PartnerLiveSnapshot>(OPERATIONS.getPartnerEventLiveSnapshot, { params: { eventId }, signal });
+}
+
 /** 시험·화면이 같은 모양으로 오류를 읽도록 내보낸다. */
 export type PartnerApiProblem = ProblemShape;
 

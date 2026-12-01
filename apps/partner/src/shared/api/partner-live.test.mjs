@@ -174,7 +174,18 @@ test('SCR-021 수정 ⑭ GET은 send로 ETag를 읽고, 저장은 본문·If-Mat
   assert.doesNotMatch(update, /\bfetch\s*\(/);
 });
 
-test('SCR-021 수정 ⑮ 저장 본문 타입은 계약 PartnerProductionUpdate의 일곱 칸만 둔다(닫힌 객체)', () => {
+// ---- SCR-026 실시간 판매 현황(openapi getPartnerEventLiveSnapshot) ----
+test('SCR-026 getPartnerLiveSnapshot(eventId, signal?)는 계약 GET을 회차 경로 인자·signal로 부른다', () => {
+  assert.equal(methodOf('getPartnerEventLiveSnapshot'), 'GET');
+  const body = fnBody('getPartnerLiveSnapshot');
+  assert.match(body, /^export async function getPartnerLiveSnapshot\(eventId: string, signal\?: AbortSignal\)/);
+  assert.match(body, /OPERATIONS\.getPartnerEventLiveSnapshot/);
+  assert.match(body, /params: \{ eventId \}/);
+  assert.match(body, /\bsignal\b/);
+  assert.doesNotMatch(body, /console\./);
+});
+
+test('SCR-026 수정 ⑮ 저장 본문 타입은 계약 PartnerProductionUpdate의 일곱 칸만 둔다(닫힌 객체)', () => {
   const at = src.indexOf('export interface PartnerProductionUpdateBody');
   assert.ok(at >= 0, 'PartnerProductionUpdateBody가 없다');
   const type = src.slice(at, src.indexOf('\n}', at));

@@ -1,7 +1,8 @@
 // 구역별 잔여석 격자(CMP-034 HeatmapGrid, 키트 .heat). 보드 SCR-026 m·t·d·xl의 칸 폭·칸 이름을 중단점으로 바꾼다.
 // 휴대폰 'R1' · 1~3 · 잔여 / 태블릿·데스크톱 'R1구역 · R석' · 1~3열 · 구역 잔여(…석) / xl 'R1 · R석' · 1~3열 · 잔여
 import { cx } from '@/shared/lib/cx';
-import { HEAT_SUMMARY, ROW_BANDS, fmt, heatRows, type HeatRow } from '../model/live';
+import { fmt } from '../model/live';
+import { HEAT_SUMMARY, ROW_BANDS, heatRows, type HeatRow } from '../model/preview';
 import { ROW_HEAD } from './MinuteChart';
 
 const GRID_COLS =

@@ -1,27 +1,66 @@
-// SCR-026 실시간 판매 현황 목업(보드 SCR-026-m·t·d·xl의 숫자 그대로). 합성 데이터다.
-// 데이터를 잇는 단계에서 1분 주기 조회(GET /v1/partner/events/{eventId}/live-snapshot, d5 §6.9)로 바꾼다.
-// 목업은 회차와 관계없이 같은 값이다(그림 예: LUMEN 10/25(일) 18:00 KST 회차, 피켓 아레나 2,400석, 오픈 21분 뒤).
+// SCR-026 실시간 판매 현황의 화면 값(d5 §6.9, docs/frontend.md §4.4.3).
+// GET /v1/partner/events/{eventId}/live-snapshot(openapi LiveSnapshot)을 타일·그래프·구역 값으로 바꾼다.
+// 계약에 없는 값은 지어내지 않는다: 매출(원)은 LiveSnapshot에 없어 늘 null이고, 구역별 '열 묶음'·판매 대상 좌석 수처럼
+// 응답에 없는 칸도 만들지 않는다. 오픈 전·판매 중·종료는 회차의 saleStatus(계약 PartnerEventDetail)로 가른다.
+import type { PartnerHomeSaleStatus, PartnerLiveSnapshot, PartnerProductionOverview } from '@/shared/api/partner-live';
+import { kstStamp, kstTime } from '@/shared/lib/kst';
+import type { SaleReview } from '@/shared/lib/sale-review';
 
-/** 집계 기준 시각(판매 중) · 오픈 전 집계 시각 */
-export const AS_OF = '20:22 KST';
-export const AS_OF_BEFORE = '19:39 KST';
-export const OPEN_AT = '10/14(수) 20:00 KST';
-export const LOBBY_AT = '19:50 KST';
+/** 목업 ID(evt-…)와 ?state= 미리보기는 preview, 소문자 UUID 공연은 live다(event-overview와 같은 규칙). */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export type SalesLiveMode = 'live' | 'preview';
 
-/** 분당 판매 매수(오픈 20:00부터 1분 단위, 최근 180분까지 싣는다). 합계 1,204석 = 판매 타일 */
-export const MINUTE_SALES: readonly { at: string; sold: number }[] = [
-  35, 97, 105, 101, 94, 86, 80, 72, 66, 62, 55, 48, 44, 40, 36, 33, 30, 26, 24, 24, 23, 23,
-].map((sold, i) => ({ at: `20:${String(i).padStart(2, '0')}`, sold }));
+export function salesLiveModeOf(id: string, sp: { state?: string } | undefined): SalesLiveMode {
+  return UUID.test(id) && sp?.state === undefined ? 'live' : 'preview';
+}
 
-export const SOLD_TOTAL = MINUTE_SALES.reduce((s, m) => s + m.sold, 0);
-/** 평균 분당 판매(그래프 점선) */
-export const SOLD_AVG = SOLD_TOTAL / MINUTE_SALES.length;
-export const PEAK = MINUTE_SALES.reduce((a, b) => (b.sold > a.sold ? b : a));
-export const LAST = MINUTE_SALES[MINUTE_SALES.length - 1]!;
+/* ---------- 회차·판매 상태 ---------- */
 
-export const CHART_SUMMARY = `분당 판매 추이 그래프. 20:00 오픈 직후 ${PEAK.at}에 분당 ${PEAK.sold}석으로 가장 많았고, 그 뒤 줄어 ${LAST.at}에는 분당 ${LAST.sold}석입니다. 오픈 뒤 평균은 분당 ${Math.round(SOLD_AVG)}석입니다.`;
+/** 오픈 전 · 판매 중 · 판매 종료 · 확인 불가(판매 승인 전이거나 판매 중지) */
+export type SalePhase = 'before' | 'onSale' | 'ended' | 'unknown';
 
-/* ---------- 숫자 타일 ---------- */
+export function phaseOfSaleStatus(status: PartnerHomeSaleStatus | undefined): SalePhase {
+  switch (status) {
+    case 'UPCOMING':
+      return 'before';
+    case 'ON_SALE':
+    case 'ALL_HELD':
+    case 'SOLD_OUT':
+      return 'onSale';
+    case 'ENDED':
+      return 'ended';
+    default:
+      return 'unknown';
+  }
+}
+
+export interface SaleRound {
+  eventId: string;
+  /** '10/25(일) 18:00 KST' */
+  startsAtText: string;
+  /** '10/14(수) 20:00 KST' */
+  openAtText: string;
+  phase: SalePhase;
+}
+
+/** 공연 상세의 회차를 화면 회차 칩·그래프 머리로 바꾼다. API에 없는 값은 빈 글자('—')로 남는다 */
+export function roundsOf(detail: Pick<PartnerProductionOverview, 'events'>): SaleRound[] {
+  return detail.events.map((e) => ({
+    eventId: e.eventId,
+    startsAtText: kstStamp(e.startsAt),
+    openAtText: kstStamp(e.openAt),
+    phase: phaseOfSaleStatus(e.saleStatus),
+  }));
+}
+
+/** 승인 이력으로 재승인 대기·변경 반려를 가른다(event-overview와 같은 규칙, d5 §6.3). */
+export function reviewOfDetail(detail: Pick<PartnerProductionOverview, 'saleReview' | 'hasApprovalHistory'>): SaleReview {
+  if (detail.saleReview === 'SUBMITTED' && detail.hasApprovalHistory) return 'RESUBMITTED';
+  if (detail.saleReview === 'REJECTED' && detail.hasApprovalHistory) return 'CHANGE_REJECTED';
+  return detail.saleReview;
+}
+
+/* ---------- 숫자 타일·그래프 값 ---------- */
 
 export interface Tile {
   label: string;
@@ -30,115 +69,205 @@ export interface Tile {
   meta: string;
 }
 
-/** 휴대폰·태블릿·데스크톱 타일 4개(보드 m·t·d) */
-export const TILES: Record<'live' | 'before', readonly Tile[]> = {
-  live: [
-    { label: '판매', value: '1,204석', meta: '판매 대상 2,400석 중 50.2%' },
-    { label: '잔여', value: '1,196석', meta: '다른 분이 홀드·결제 중인 좌석 포함' },
-    { label: '예상 매진', value: '21:12 KST', meta: '최근 5분 판매 속도로 계산 [가정]' },
-    { label: '지금 대기', value: '9,214명', meta: '대기열 진입 누적 48,000명' },
-  ],
-  before: [
-    { label: '판매', value: '0석', meta: '판매 대상 2,400석' },
-    { label: '잔여', value: '2,400석', meta: '다른 분이 홀드·결제 중인 좌석 포함' },
-    { label: '예상 매진', value: '—', meta: '오픈 전입니다' },
-    { label: '지금 대기', value: '0명', meta: '대기열 진입 누적 0명' },
-  ],
-};
-
-/** xl 1440 타일 6개(보드 SCR-026-xl). '판매 전'은 xl 보드에 없어 m·t·d 판매 전 값으로 채웠다(추천안) */
-export const TILES_XL: Record<'live' | 'before', readonly Tile[]> = {
-  live: [
-    { label: '판매', value: '1,204석', meta: '판매 대상 2,400석' },
-    { label: '판매율', value: '50.2%', meta: '판매 ÷ 판매 대상 좌석' },
-    { label: '잔여', value: '1,196석', meta: '다른 분이 홀드·결제 중인 좌석 포함' },
-    { label: '예상 매진', value: '21:12 KST', meta: '최근 5분 판매 속도 [가정]' },
-    { label: '대기열 진입(누적)', value: '48,000명', meta: '오픈 20:00 KST부터' },
-    { label: '지금 대기', value: '9,214명', meta: `${AS_OF} 집계` },
-  ],
-  before: [
-    { label: '판매', value: '0석', meta: '판매 대상 2,400석' },
-    { label: '판매율', value: '0%', meta: '판매 ÷ 판매 대상 좌석' },
-    { label: '잔여', value: '2,400석', meta: '다른 분이 홀드·결제 중인 좌석 포함' },
-    { label: '예상 매진', value: '—', meta: '오픈 전입니다' },
-    { label: '대기열 진입(누적)', value: '0명', meta: `오픈 ${OPEN_AT}부터` },
-    { label: '지금 대기', value: '0명', meta: `${AS_OF_BEFORE} 집계` },
-  ],
-};
-
-/* ---------- 구역별 잔여석(HeatmapGrid) ---------- */
-
-/** 열 묶음(무대 쪽부터 3열씩) */
-export const ROW_BANDS = ['1~3', '4~6', '7~9', '10~12', '13~15', '16~18'] as const;
-
-/** 보드 SCR-026의 구역 정의: R구역 15열(묶음당 60석), S·A구역 18열(묶음당 75석). null은 그 묶음에 좌석이 없음 */
-const HEAT_SPEC: readonly { zone: string; grade: string; cap: number; rem: readonly (number | null)[]; mergeFrom: number }[] = [
-  { zone: 'R1', grade: 'R석', cap: 60, rem: [0, 2, 6, 13, 21, null], mergeFrom: -1 },
-  { zone: 'R2', grade: 'R석', cap: 60, rem: [0, 1, 5, 11, 19, null], mergeFrom: -1 },
-  { zone: 'S1', grade: 'S석', cap: 75, rem: [3, 9, 18, 31, 44, 58], mergeFrom: -1 },
-  { zone: 'S2', grade: 'S석', cap: 75, rem: [2, 8, 16, 29, 41, 55], mergeFrom: -1 },
-  // 판매 5건 [가정] 미만인 10~18열은 한 칸으로 합친다
-  { zone: 'A1', grade: 'A석', cap: 75, rem: [53, 61, 67, 70, 73, 74], mergeFrom: 3 },
-  { zone: 'A2', grade: 'A석', cap: 75, rem: [57, 63, 68, 71, 73, 74], mergeFrom: 3 },
-];
-
-export type HeatLevel = 'h1' | 'h2' | 'h3';
-
-export interface HeatCell {
-  /** 남은 좌석. null이면 '—'(좌석 없음) */
-  rem: number | null;
-  level: HeatLevel | null;
-  /** 합친 칸이면 몇 묶음 */
-  span: number;
+/** 분당 판매 한 점. at은 'HH:MM'(KST) */
+export interface MinutePoint {
+  at: string;
+  sold: number;
 }
 
-export interface HeatRow {
-  zone: string;
-  grade: string;
-  cells: HeatCell[];
-  total: number;
+/** 구역별 남은 좌석. 응답에 등급·열 묶음·판매 대상 좌석 수가 없어 남은 좌석만 싣는다 */
+export interface SectionRemaining {
+  id: string;
+  remaining: number;
 }
 
-/** 남은 비율 3단계(d2 CMP-034, ADR-0089): h1 50% 이상 · h2 10% 이상 50% 미만 · h3 10% 미만(매진 포함) */
-function levelOf(rem: number, cap: number): HeatLevel {
-  const r = rem / cap;
-  if (r >= 0.5) return 'h1';
-  if (r >= 0.1) return 'h2';
-  return 'h3';
+export interface LiveValues {
+  phase: SalePhase;
+  /** 집계 시각(ISO). 첫 집계 전이면 null */
+  asOf: string | null;
+  /** '20:22 KST'. 첫 집계 전이면 '—' */
+  asOfText: string;
+  nextUpdateAt: string | null;
+  sold: number | null;
+  remaining: number | null;
+  /** 판매 대상 좌석(판매 + 잔여). 응답의 두 값으로만 센다 */
+  saleTarget: number | null;
+  percent: number | null;
+  percentText: string;
+  projectedSoldOutText: string;
+  projectedReason: string;
+  waiting: number | null;
+  queueEntries: number | null;
+  minutes: MinutePoint[];
+  average: number | null;
+  peak: MinutePoint | null;
+  last: MinutePoint | null;
+  chartSummary: string;
+  sections: SectionRemaining[];
+  sectionsTotal: number | null;
+  /**
+   * 매출(원). LiveSnapshot 계약에 금액 칸이 없어 늘 null이다(판매 요약·정산이 정본).
+   * 화면은 이 값으로 타일을 만들지 않는다 — 없는 숫자를 지어내지 않는다.
+   */
+  revenue: null;
+  tiles: readonly Tile[];
+  tilesXl: readonly Tile[];
 }
-
-/** 보드 heatRows() 그대로. 오픈 전(before)이면 모든 좌석이 남고 칸을 합치지 않는다 */
-export function heatRows(before: boolean): HeatRow[] {
-  return HEAT_SPEC.map((s) => {
-    const cells: HeatCell[] = [];
-    let total = 0;
-    s.rem.forEach((r, b) => {
-      if (r === null) {
-        cells.push({ rem: null, level: null, span: 1 });
-        return;
-      }
-      if (!before && s.mergeFrom >= 0 && b >= s.mergeFrom) {
-        if (b === s.mergeFrom) {
-          const merged = s.rem.slice(b) as number[];
-          const sum = merged.reduce((a, v) => a + v, 0);
-          total += sum;
-          cells.push({ rem: sum, level: levelOf(sum, s.cap * merged.length), span: merged.length });
-        }
-        return;
-      }
-      const rem = before ? s.cap : r;
-      total += rem;
-      cells.push({ rem, level: levelOf(rem, s.cap), span: 1 });
-    });
-    return { zone: s.zone, grade: s.grade, cells, total };
-  });
-}
-
-export const HEAT_SUMMARY = {
-  live: '구역별 잔여석 격자. R1·R2구역은 무대 쪽 1~3열이 매진이고 뒤로 갈수록 남은 좌석이 많습니다. A1·A2구역은 대부분 남아 있고, 판매 5건 미만인 10~18열은 한 칸으로 합쳤습니다. 구역 잔여 합계 1,196석.',
-  before: '구역별 잔여석 격자. 오픈 전이라 모든 좌석이 남아 있습니다. 구역 잔여 합계 2,400석.',
-} as const;
 
 export function fmt(n: number): string {
   return n.toLocaleString('ko-KR');
+}
+
+/** 'HH:MM KST' → 'HH:MM'. 값이 없으면 '—' */
+function hhmm(value: string): string {
+  const t = kstTime(value);
+  return t.endsWith(' KST') ? t.slice(0, -4) : t;
+}
+
+function numberOrNull(value: number | undefined | null): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function minutesOf(snapshot: PartnerLiveSnapshot | null): MinutePoint[] {
+  const rows = Array.isArray(snapshot?.soldPerMinute) ? snapshot.soldPerMinute : [];
+  const points: { at: string; sold: number; ms: number }[] = [];
+  for (const r of rows) {
+    if (typeof r.minute !== 'string' || typeof r.sold !== 'number' || !Number.isFinite(r.sold)) continue;
+    const ms = Date.parse(r.minute);
+    if (!Number.isFinite(ms)) continue;
+    points.push({ at: hhmm(r.minute), sold: r.sold, ms });
+  }
+  points.sort((a, b) => a.ms - b.ms);
+  // 계약은 180개까지만 싣는다. 방어적으로 한 번 더 자른다
+  return points.slice(-180).map(({ at, sold }) => ({ at, sold }));
+}
+
+function statsOf(points: readonly MinutePoint[]): { average: number | null; peak: MinutePoint | null; last: MinutePoint | null } {
+  if (points.length === 0) return { average: null, peak: null, last: null };
+  let peak = points[0]!;
+  let sum = 0;
+  for (const p of points) {
+    sum += p.sold;
+    if (p.sold > peak.sold) peak = p;
+  }
+  return { average: sum / points.length, peak, last: points[points.length - 1]! };
+}
+
+function chartSummaryOf(points: readonly MinutePoint[], average: number | null, peak: MinutePoint | null, last: MinutePoint | null): string {
+  if (points.length === 0 || peak === null || last === null) return '아직 분당 판매 기록이 없습니다.';
+  const avg = average === null ? '—' : `${Math.round(average)}석`;
+  return `분당 판매 추이 그래프. 오픈 뒤 ${peak.at}에 분당 ${fmt(peak.sold)}석으로 가장 많았고, ${last.at}에는 분당 ${fmt(last.sold)}석입니다. 오픈 뒤 평균은 분당 ${avg}입니다.`;
+}
+
+function projectedOf(snapshot: PartnerLiveSnapshot | null, phase: SalePhase): { text: string; reason: string } {
+  const projected = snapshot?.projectedSoldOutAt ?? null;
+  if (projected !== null && Number.isFinite(Date.parse(projected))) {
+    return { text: kstTime(projected), reason: '최근 5분 판매 속도로 계산 [가정]' };
+  }
+  if (snapshot === null) return { text: '—', reason: phase === 'before' ? '오픈 전입니다' : '첫 집계를 기다리는 중' };
+  if (phase === 'before') return { text: '—', reason: '오픈 전입니다' };
+  if (phase === 'ended') return { text: '—', reason: '판매가 끝났습니다' };
+  if (snapshot.remaining === 0) return { text: '—', reason: '매진되었습니다' };
+  return { text: '—', reason: '최근 5분 판매가 없습니다' };
+}
+
+function sectionsOf(snapshot: PartnerLiveSnapshot | null): SectionRemaining[] {
+  const rows = Array.isArray(snapshot?.sections) ? snapshot.sections : [];
+  const out: SectionRemaining[] = [];
+  for (const s of rows) {
+    if (typeof s.sectionId !== 'string' || s.sectionId.length === 0) continue;
+    if (typeof s.remaining !== 'number' || !Number.isFinite(s.remaining)) continue;
+    out.push({ id: s.sectionId, remaining: s.remaining });
+  }
+  return out;
+}
+
+/**
+ * 응답 → 화면 값. snapshot이 null이면 첫 집계 전이고, 값 자리에 '—'와 이유를 둔다.
+ * phase는 회차의 saleStatus에서 온다(오픈 전·판매 중·종료).
+ */
+export function liveValuesOf(snapshot: PartnerLiveSnapshot | null, phase: SalePhase, round: SaleRound | null): LiveValues {
+  const sold = snapshot === null ? null : numberOrNull(snapshot.sold);
+  const remaining = snapshot === null ? null : numberOrNull(snapshot.remaining);
+  const saleTarget = sold !== null && remaining !== null ? sold + remaining : null;
+  const percent = sold !== null && saleTarget !== null && saleTarget > 0 ? (sold / saleTarget) * 100 : null;
+  const percentText = percent === null ? '—' : `${Math.round(percent * 10) / 10}%`;
+  const asOfText = snapshot === null ? '—' : kstTime(snapshot.asOf);
+  const projected = projectedOf(snapshot, phase);
+  const waiting = numberOrNull(snapshot?.waiting);
+  const queueEntries = numberOrNull(snapshot?.queueEntries);
+  const minutes = minutesOf(snapshot);
+  const { average, peak, last } = statsOf(minutes);
+  const sections = sectionsOf(snapshot);
+  const sectionsTotal = sections.length === 0 ? null : sections.reduce((sum, s) => sum + s.remaining, 0);
+  const before = phase === 'before';
+  const noSnapshot = snapshot === null;
+
+  const soldMeta =
+    saleTarget !== null
+      ? `판매 대상 ${fmt(saleTarget)}석 중 ${percentText}`
+      : before
+        ? '오픈 전입니다'
+        : noSnapshot
+          ? '첫 집계를 기다리는 중'
+          : '판매 대상 좌석 수가 응답에 없습니다';
+  const remainingMeta = noSnapshot
+    ? before
+      ? '오픈 전입니다'
+      : '첫 집계를 기다리는 중'
+    : before
+      ? '오픈 전입니다'
+      : '다른 분이 홀드·결제 중인 좌석 포함';
+  const waitingValue = waiting === null ? '—' : `${fmt(waiting)}명`;
+  const waitingMeta = waiting === null ? (before ? '오픈 전입니다' : '대기열 집계가 없습니다') : `${asOfText} 집계`;
+  const queueValue = queueEntries === null ? '—' : `${fmt(queueEntries)}명`;
+  const queueMeta = queueEntries === null ? (before ? `오픈 ${round?.openAtText ?? '—'}부터` : '대기열 집계가 없습니다') : '오픈부터 누적';
+
+  const tiles: Tile[] = [
+    { label: '판매', value: sold === null ? '—' : `${fmt(sold)}석`, meta: soldMeta },
+    { label: '잔여', value: remaining === null ? '—' : `${fmt(remaining)}석`, meta: remainingMeta },
+    { label: '예상 매진', value: projected.text, meta: projected.reason },
+    { label: '지금 대기', value: waitingValue, meta: waitingMeta },
+  ];
+  const tilesXl: Tile[] = [
+    { label: '판매', value: sold === null ? '—' : `${fmt(sold)}석`, meta: saleTarget === null ? soldMeta : `판매 대상 ${fmt(saleTarget)}석` },
+    { label: '판매율', value: percentText, meta: '판매 ÷ 판매 대상 좌석' },
+    { label: '잔여', value: remaining === null ? '—' : `${fmt(remaining)}석`, meta: remainingMeta },
+    { label: '예상 매진', value: projected.text, meta: projected.reason },
+    { label: '대기열 진입(누적)', value: queueValue, meta: queueMeta },
+    { label: '지금 대기', value: waitingValue, meta: waitingMeta },
+  ];
+
+  return {
+    phase,
+    asOf: snapshot?.asOf ?? null,
+    asOfText,
+    nextUpdateAt: snapshot?.nextUpdateAt ?? null,
+    sold,
+    remaining,
+    saleTarget,
+    percent,
+    percentText,
+    projectedSoldOutText: projected.text,
+    projectedReason: projected.reason,
+    waiting,
+    queueEntries,
+    minutes,
+    average,
+    peak,
+    last,
+    chartSummary: chartSummaryOf(minutes, average, peak, last),
+    sections,
+    sectionsTotal,
+    revenue: null,
+    tiles,
+    tilesXl,
+  };
+}
+
+/** '마지막 갱신 n초 전' 꼴. 1분이 넘으면 분으로 적는다 */
+export function ageTextOf(ageSeconds: number | null): string {
+  if (ageSeconds === null) return '—';
+  if (ageSeconds < 60) return `${ageSeconds}초 전`;
+  return `${Math.floor(ageSeconds / 60)}분 전`;
 }
