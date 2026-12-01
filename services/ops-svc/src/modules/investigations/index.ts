@@ -3,6 +3,7 @@ export { InvestigationsModule, type InvestigationsModuleDeps } from './investiga
 export { Investigations, etag, type FraudActor, type InvestigationsDeps } from './application/investigations.js';
 export { FraudClusterRunService } from './application/run-cluster.js';
 export { VerifyDailySnapshots } from './application/verify-daily.js';
+export { SNAPSHOT_VERIFY_SWEEP_MS, startSnapshotVerificationSweep, type SnapshotVerificationSweep } from './application/investigation-maintenance.js';
 export { MemoryInvestigationStore } from './adapters/memory-investigation-store.js';
 export { UnavailableInvestigationReplaySource } from './adapters/unavailable-replay.js';
 export { DrizzleInvestigationStore } from './adapters/db/drizzle-investigation-store.js';

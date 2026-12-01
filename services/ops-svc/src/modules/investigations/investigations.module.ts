@@ -6,6 +6,8 @@ import type { SaleScheduleSource } from '../readiness/index.js';
 import { Investigations, type InvestigationsDeps } from './application/investigations.js';
 import { FraudActions } from './application/fraud-actions.js';
 import { EvidenceBundles, ExternalPosts, type EvidenceBundlesDeps } from './application/fraud-evidence.js';
+import { FraudClusterRunService } from './application/run-cluster.js';
+import { VerifyDailySnapshots } from './application/verify-daily.js';
 import { InvestigationsController } from './inbound/investigations.controller.js';
 import { FraudAppealsController } from './inbound/fraud-appeals.controller.js';
 import { EvidenceBundlesController } from './inbound/evidence-bundles.controller.js';
@@ -25,6 +27,7 @@ import type {
   TransferLocks,
 } from './domain/ports.js';
 import { UnavailableInvestigationReplaySource } from './adapters/unavailable-replay.js';
+import { UnavailableFraudForensicsRunner } from './adapters/logging-ports.js';
 
 export interface InvestigationsModuleDeps {
   readonly store: InvestigationStore;
@@ -59,6 +62,8 @@ export interface InvestigationsModuleDeps {
 export class InvestigationsModule {
   static register(deps: InvestigationsModuleDeps): DynamicModule {
     const evidenceServices = deps.evidenceServices ?? (deps.evidence ? { evidence: new EvidenceBundles(deps.evidence), posts: new ExternalPosts(deps.evidence) } : undefined);
+    // F-04-12 실행기·검증기는 한 인스턴스를 Investigations와 배경 작업이 함께 쓴다. 없으면 판정하지 않는 닫힌 대역이다.
+    const runner = deps.runner ?? new UnavailableFraudForensicsRunner();
     const service: Provider = {
       provide: Investigations,
       inject: [CLOCK],
@@ -77,7 +82,7 @@ export class InvestigationsModule {
           verifier: deps.verifier,
           now: deps.now ?? (() => clock.now()),
           ...(deps.audit ? { audit: deps.audit } : {}),
-          ...(deps.runner ? { runner: deps.runner } : {}),
+          runner,
           ...(deps.fraudCopies ? { copies: deps.fraudCopies } : {}),
           ...(deps.fraudTickets ? { tickets: deps.fraudTickets } : {}),
           ...(deps.graph ? { graph: deps.graph } : {}),
@@ -91,7 +96,38 @@ export class InvestigationsModule {
             : {}),
         }),
     };
-    const providers: Provider[] = [service, { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN }, InternalTokenGuard];
+    // F-04-12 후보 계산·하루 검증은 main.ts가 꺼내 스윕에 넘긴다(IR-18). 실행기·검증기가 닫힌 대역이면 판정하지 않는다.
+    const clusterRun: Provider = {
+      provide: FraudClusterRunService,
+      inject: [CLOCK],
+      useFactory: (clock: Clock) =>
+        new FraudClusterRunService({
+          store: deps.store,
+          runner,
+          events: deps.events,
+          alerts: deps.alerts,
+          now: deps.now ?? (() => clock.now()),
+        }),
+    };
+    const dailyVerification: Provider = {
+      provide: VerifyDailySnapshots,
+      inject: [CLOCK],
+      useFactory: (clock: Clock) =>
+        new VerifyDailySnapshots({
+          store: deps.store,
+          verifier: deps.verifier,
+          alerts: deps.alerts,
+          events: deps.events,
+          now: deps.now ?? (() => clock.now()),
+        }),
+    };
+    const providers: Provider[] = [
+      service,
+      clusterRun,
+      dailyVerification,
+      { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN },
+      InternalTokenGuard,
+    ];
     if (deps.fraudActions) providers.push({ provide: FraudActions, useValue: deps.fraudActions });
     if (evidenceServices) {
       providers.push({ provide: EvidenceBundles, useValue: evidenceServices.evidence }, { provide: ExternalPosts, useValue: evidenceServices.posts });
@@ -106,7 +142,12 @@ export class InvestigationsModule {
       module: InvestigationsModule,
       controllers,
       providers,
-      ...(deps.fraudActions || evidenceServices ? { exports: [...(deps.fraudActions ? [FraudActions] : []), ...(evidenceServices ? [EvidenceBundles, ExternalPosts] : [])] } : {}),
+      exports: [
+        FraudClusterRunService,
+        VerifyDailySnapshots,
+        ...(deps.fraudActions ? [FraudActions] : []),
+        ...(evidenceServices ? [EvidenceBundles, ExternalPosts] : []),
+      ],
     };
   }
 }

@@ -74,6 +74,8 @@ import {
   UnavailableFraudInquiries,
   UnavailableFraudSeats,
   startEvidenceSweep,
+  VerifyDailySnapshots,
+  startSnapshotVerificationSweep,
 } from './modules/investigations/index.js';
 import { GrantPriority, ResolveFraudObjection, WithdrawPriority } from './modules/priority/index.js';
 import { HttpCoreSaleSchedule, UnavailableSaleSchedule } from './modules/readiness/index.js';
@@ -423,6 +425,12 @@ const evidenceSweep = evidence
       intervalMs: 60_000,
     })
   : undefined;
+// F-04-12 하루 기록 검증(24시간 [가정], FX-T12 ㉑). 열린 사건이 있는 회차의 마지막 판만 다시 계산해 SEV2·내보내기 차단을 남긴다.
+// FraudClusterRunService도 AppModule의 조사 모듈이 함께 조립하며, 후보 계산 스케줄러(1시간 판 더하기·T+60분)는 F-04-19 몫이다.
+const snapshotVerifySweep = startSnapshotVerificationSweep({
+  verify: service.app.get(VerifyDailySnapshots),
+  onError: (err: unknown) => service.logger.warn({ err }, 'fraud snapshot verification tick failed'),
+});
 
 // 명령 요청·결과 사건 소비자(ops.command-events, BAT-465 R-584). HTTP 수신기와 같은 처리기를 쓴다.
 // 승인 수명주기 실제 포트와 5분 tick(IR-01·IR-02): 시작 조립이 끝난 뒤 로거·알림을 꽂는다.
@@ -461,6 +469,7 @@ process.once('SIGTERM', () => {
   if (coreApplyTimer) clearInterval(coreApplyTimer);
   fraudActionSweep?.stop();
   researchSweep?.stop();
+  snapshotVerifySweep.stop();
   approvalTick.stop();
   void (async () => {
     try {
