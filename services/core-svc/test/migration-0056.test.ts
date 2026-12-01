@@ -4,9 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const sql = readFileSync(new URL('../migrations/0048_support_appeal.sql', import.meta.url), 'utf8');
+const sql = readFileSync(new URL('../migrations/0056_support_appeal.sql', import.meta.url), 'utf8');
 
-test('FX-T20 ⑬ 마이그레이션 0048은 appeal 표·검사·인덱스·core_app 권한을 만든다', () => {
+test('FX-T20 ⑬ 마이그레이션 0056은 appeal 표·검사·인덱스·core_app 권한을 만든다', () => {
   assert.match(sql, /create table "appeal"/i);
   for (const column of ['id', 'account_id', 'kind', 'target_id', 'body', 'status', 'result', 'case_id', 'submitted_at', 'decided_at']) {
     assert.match(sql, new RegExp(`"${column}"`, 'i'), column);
