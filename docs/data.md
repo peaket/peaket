@@ -2485,6 +2485,14 @@ erDiagram
         text request_hash "메서드·경로·본문 SHA-256(hex). 같은 키의 다른 본문은 422 idempotency-key-reused"
         timestamptz created_at
     }
+    home_layout {
+        uuid id PK "한 행뿐(고정 UUID, F-03-5 OPS-410, ops 0046). 칸은 openapi HomeLayout과 같다"
+        int version "판. 응답 ETag와 PUT의 If-Match에 쓴다. 저장하면 1 오르고, 첫 저장은 지금 판 0에서 시작한다"
+        jsonb banners "배너 목록(최대 10). 판매 승인된 공연만, 노출 끝은 시작 뒤. 배너 이미지는 POST /v1/ops/home-layout/banner-images로 먼저 올린 것만"
+        jsonb themes "테마 목록(최대 5). 테마마다 이름 1~30자·공연 1~20개, 노출 끝은 시작 뒤"
+        text updated_by "마지막으로 저장한 운영자 관리 계정 ID(operator 1인)"
+        timestamptz updated_at "마지막 저장 시각"
+    }
     command_event {
         uuid command_id PK
         int seq PK
@@ -3174,6 +3182,7 @@ erDiagram
 - 후기 사진 올리기 시도 표 `review_image_upload_attempt`의 권한(추천 적용 2026-11-26, F-07-10 구현 리뷰 IR-04): 쓰는 쪽 `core_app`에는 읽기와 넣기를 주고, 정비 역할 `core_maintenance`에는 읽기와 행 지우기(보관 기간이 지난 시도 정리)를 준다. `id`·`account_id`·`created_at`만 두고 파일 이름·사유·후기 내용은 두지 않는다. 계정별 한 시간 창의 시도를 세어 성공·거절·실패를 모두 계정당 30장 한도에 넣는다.
 - 신고 기록·통보 표의 DB 권한(추천 적용 2026-11-26, F-07-11): 신고 기록 `content_report`의 정리 작업 `review-report-retention`은 `core_maintenance`가 `SELECT ("purge_at", "status")`와 `DELETE`를 쓴다(처리 뒤 1년이 지난 RESOLVED 행만 지운다). `core_app`에는 행 지우기를 주지 않는다. ops 논리 DB의 `takedown_notice`와 `takedown_notice_action`은 `ops_app`에 읽기·넣기·고치기를 주고 행 지우기는 주지 않는다. `takedown_notice_action`의 `actor_ref`는 관리 계정 가명 참조이고, `reason`·`request_hash`에는 개인정보를 싣지 않는다.
 - 대기실 공지 템플릿·파트너 긴급 공지 표의 DB 권한(F-03-5 OPS-410, 계약 openapi `/v1/ops/notice-templates*`·`/v1/ops/partner-notices*`): `notice_template`는 `ops_app`에 읽기·넣기·고치기를 주고, `notice_template_approval`은 읽기·넣기만 준다(승인 기록은 고치지 않는다). `partner_notice`는 읽기·넣기·고치기를 준다. 셋 다 행 지우기는 주지 않는다(승인 근거·발송 이력). `notice_template_approval`은 상태 저장과 같은 트랜잭션에 넣는다. `partner_notice.recipient_count`는 알림 쪽 작업이 나중에 채울 수 있게 고치기를 준다. 템플릿 문구와 파트너 공지 본문에는 팬 개인정보·개별 주문·봇 탐지 세부를 싣지 않는다(POL-022, 작성 안내로 지킨다).
+- 홈 구성 표 `home_layout`의 DB 권한(F-03-5 OPS-410, ops 0046, 계약 openapi `PUT /v1/ops/home-layout`): `ops_app`에 읽기·넣기·고치기를 주고 행 지우기는 주지 않는다(구성의 이전 판은 감사 로그에 남고, 되돌리려면 그 값을 다시 저장한다). 한 행(고정 UUID)만 두고, 배너·테마는 공개 콘텐츠라 JSON으로 값 전체를 둔다. 저장한 뒤 core-svc 홈 캐시 태그를 best-effort로 무효화하며(`POST /internal/v1/home-cache/revalidate`), 그 실패는 저장을 막지 않는다. core-svc 홈 피드 표(`home_banner`·`home_theme`)로 옮기는 게시 경로는 proto `CatalogAdminService.PublishHomeLayout`를 core-svc가 받을 때 잇는다.
 
 후기 파기(소유자 결정 2026-11-16 OPEN[42]·[44], ADR-0278, 칸과 마이그레이션 나눔은 추천 적용 2026-11-16, W8-audit2a): 작성자가 후기를 지우거나 회원이 탈퇴하면 그 행을 파기한다(§6 '관람 후기', ADR-0086 ⑧, docs/features/identity.md §8 '후기 파기').
 
