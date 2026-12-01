@@ -93,7 +93,7 @@ function List({ rows }: { rows: HomeRow[] }): ReactNode {
     ),
     h(
       'div',
-      { className: 'table-wrap table-scroll', role: 'region', 'aria-label': '공연 목록 표', tabIndex: 0 },
+      { className: 'table-wrap table-scroll max-md:hidden', role: 'region', 'aria-label': '공연 목록 표', tabIndex: 0 },
       h(
         'table',
         { className: 'table' },
@@ -115,7 +115,7 @@ function List({ rows }: { rows: HomeRow[] }): ReactNode {
               h('td', null, h('span', { className: r.reviewBadge }, r.reviewLabel)),
               h('td', { className: 'num nowrap' }, r.firstOpenText),
               h('td', null, h('span', { className: r.saleStatusBadge }, r.saleStatusText)),
-              h('td', null, r.nextActions.map((a) => h('a', { key: a.label, className: 'link-more', href: a.href }, a.label))),
+              h('td', null, h('div', { className: 'row', style: { gap: 8 } }, r.nextActions.map((a) => h('a', { key: a.label, className: 'link-more', href: a.href }, a.label)))),
             ),
           ),
         ),

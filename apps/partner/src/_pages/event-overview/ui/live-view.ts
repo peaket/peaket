@@ -1,6 +1,6 @@
 // SCR-063 라이브 화면의 순수 렌더(TR-03). 훅·fetch 없이 상태를 받아 글자·요소만 그린다.
 // `LiveEventOverview.tsx`가 API 결과를 이 뷰에 넘긴다. 값은 React 글자 노드로만 넣는다.
-import { createElement, type ReactNode } from 'react';
+import { createElement, Fragment, type ReactNode } from 'react';
 import type { EventRow, ProgressStep } from '../model/live';
 
 export type OverviewViewMode = 'loading' | 'error' | 'notFound' | 'ready';
@@ -66,21 +66,55 @@ export function OverviewLiveView({ mode, production, progress, rounds = [], sell
 
 function Progress(progress: OverviewLiveViewProps['progress']): ReactNode {
   if (!progress) return null;
+  const last = progress.steps.length - 1;
   return h(
     'section',
     { className: 'card col gap-3', 'aria-labelledby': 'h-prog' },
     h('h2', { className: 't-md fw-b', id: 'h-prog' }, '진행 단계'),
+    // 휴대폰 세로 · 태블릿 7칸 격자 · 데스크톱 가로(d5 §3.9, 목업 SCR-063과 같은 배치).
+    // 공용 .stepper도 넘치면 줄을 바꾸지만, 이 일곱 단계는 화면이 폭에 맞는 배치를 고른다.
     h(
       'nav',
-      { className: 'stepper', 'aria-label': '공연 진행 단계' },
-      progress.steps.map((s, i) =>
-        h(
-          'span',
-          { className: `step${i < progress.current ? ' is-done' : ''}${i === progress.current ? ' is-current' : ''}`, key: s.label, 'aria-current': i === progress.current ? 'step' : undefined },
-          h('span', { className: 'step-num' }, i < progress.current ? '✓' : String(i + 1)),
-          h('span', { className: 'col' }, h('span', null, s.label), h('span', { className: 't-xs muted' }, s.meta)),
-        ),
-      ),
+      {
+        className:
+          'stepper max-md:flex-col max-md:items-stretch max-md:gap-0.5 md:max-lg:grid md:max-lg:grid-cols-7 md:max-lg:items-start md:max-lg:gap-0 lg:items-start',
+        'aria-label': '공연 진행 단계',
+      },
+      progress.steps.map((s, i) => {
+        const done = i < progress.current;
+        const current = i === progress.current;
+        return h(
+          Fragment,
+          { key: s.label },
+          h(
+            'span',
+            {
+              className: `step${done ? ' is-done' : ''}${current ? ' is-current' : ''} md:max-lg:flex-col md:max-lg:items-stretch md:max-lg:gap-2 md:max-lg:whitespace-normal lg:items-start`,
+              'aria-current': current ? 'step' : undefined,
+            },
+            h(
+              'span',
+              { className: 'row', style: { gap: 6 } },
+              h('span', { className: 'step-num' }, done ? '✓' : String(i + 1)),
+              i < last ? h('span', { className: 'step-line hidden md:max-lg:block', 'aria-hidden': true }) : null,
+            ),
+            h(
+              'span',
+              { className: 'col max-md:hidden', style: { gap: 2 } },
+              h('span', null, s.label),
+              h('span', { className: 't-xs muted' }, s.meta),
+            ),
+            h('span', { className: 'grow md:hidden' }, s.label),
+            h('span', { className: 'col md:hidden', style: { alignItems: 'flex-end', gap: 2 } }, h('span', { className: 't-xs muted' }, s.meta)),
+          ),
+          i < last
+            ? h('span', {
+                className: `step-line${done ? ' is-done' : ''} md:max-lg:hidden max-md:ml-[11px] max-md:h-2.5 max-md:w-0.5 max-md:min-w-0.5 max-md:flex-none lg:mt-[11px]`,
+                'aria-hidden': true,
+              })
+            : null,
+        );
+      }),
     ),
   );
 }
@@ -132,7 +166,7 @@ function Shortcuts(production: OverviewProductionView): ReactNode {
     'section',
     { className: 'card col gap-2', 'aria-labelledby': 'h-go' },
     h('h2', { className: 't-md fw-b', id: 'h-go' }, '바로가기'),
-    items.map((x) => h('a', { key: x.title, className: 'link-more', href: x.href }, `${x.title} — ${x.desc}`)),
+    items.map((x) => h('a', { key: x.title, className: 'link-more max-md:whitespace-normal', href: x.href }, `${x.title} — ${x.desc}`)),
   );
 }
 
@@ -147,7 +181,7 @@ function Seller(seller: OverviewLiveViewProps['seller']): ReactNode {
     h(
       'dl',
       { className: 'kv' },
-      seller.fields.map((f) => [h('dt', { key: `${f.label}-t` }, f.label), h('dd', { key: `${f.label}-d` }, f.value)]),
+      seller.fields.map((f) => h(Fragment, { key: f.label }, h('dt', null, f.label), h('dd', null, f.value))),
     ),
   );
 }

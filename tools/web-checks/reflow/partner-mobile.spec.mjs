@@ -118,6 +118,53 @@ const liveRoutes = (events) => ({
   '/v1/partner/seller-profile': LIVE_SELLER,
 });
 
+// F-07-12 SCR-062 라이브 홈(TR-13): 공연 목록·할 일 카드를 partner-api 대역으로 열어 360/768 배치를 본다.
+const HOME_PAGE = {
+  items: [
+    {
+      productionId: LIVE_PRODUCTION,
+      title: 'LUMEN 라이브 공연',
+      eventCount: 1,
+      saleReview: 'APPROVED',
+      hasApprovalHistory: true,
+      rejectionReason: null,
+      suspensionReasonCode: null,
+      firstOpenAt: '2026-10-14T11:00:00.000Z',
+      saleStatus: 'ON_SALE',
+      pgPrimary: null,
+      payoutHoldReason: null,
+    },
+    {
+      productionId: '0190f3a1-7c2e-7a00-8000-000000000403',
+      title: '가을 뮤지컬 — 이름이 길어도 휴대폰 카드에서 잘리지 않는지 보는 값',
+      eventCount: 12,
+      saleReview: 'REJECTED',
+      hasApprovalHistory: false,
+      rejectionReason: '통신판매업 신고번호 누락',
+      suspensionReasonCode: null,
+      firstOpenAt: '2026-11-02T11:00:00.000Z',
+      saleStatus: null,
+      pgPrimary: null,
+      payoutHoldReason: null,
+    },
+  ],
+  nextCursor: null,
+};
+
+const HOME_TODO = {
+  asOf: '2026-12-02T00:00:00.000Z',
+  rejectedSaleReviewCount: 1,
+  settlementDisputeDueCount: 0,
+  settlementDisputeEarliestDueAt: null,
+  openGateFlagCount: null,
+  pendingStaffInvitationCount: 3,
+};
+
+const homeRoutes = (page = HOME_PAGE, todo = HOME_TODO) => ({
+  '/v1/partner/productions': page,
+  '/v1/partner/todo-summary': todo,
+});
+
 const POLICY = {
   version: 3,
   pending: false,
@@ -217,10 +264,27 @@ for (const size of SIZES) {
 
     for (const path of PARTNER) {
       test(`${path} 문서 가로 스크롤 0`, async ({ page }) => {
+        // SCR-062 라이브 홈은 대역을 열어 성공 화면(카드/표)의 배치까지 본다(F-07-12 FE-T31).
+        if (path === '/events') await stubPartnerApi(page, homeRoutes());
         await openReflowPage(page, { app: 'partner', path });
         await expect(page.locator('h1').first()).toBeVisible();
         const m = await overflow(page);
         expect(m.scrollWidth, `${path} 가로 스크롤 ${m.scrollWidth} > ${m.clientWidth}`).toBeLessThanOrEqual(m.clientWidth + 1);
+        if (path === '/events') {
+          // d5 §3.9·AC-05: 휴대폰은 카드, 태블릿·데스크톱은 표다. 둘을 함께 그려 가로 스크롤로 덮지 않는다.
+          const cards = page.getByRole('list', { name: '공연 목록 2건' });
+          const table = page.getByRole('region', { name: '공연 목록 표' });
+          if (size.width < 768) {
+            await expect(cards).toBeVisible();
+            await expect(cards.getByText('LUMEN 라이브 공연')).toBeVisible();
+            await expect(cards.getByText(/이름이 길어도 휴대폰 카드에서 잘리지 않는지/)).toBeVisible();
+            await expect(table).toBeHidden();
+          } else {
+            await expect(table).toBeVisible();
+            await expect(table.getByText('LUMEN 라이브 공연')).toBeVisible();
+            await expect(cards).toBeHidden();
+          }
+        }
       });
     }
   });
@@ -419,6 +483,28 @@ for (const size of SIZES) {
       await openReflowPage(page, { app: 'partner', path: `/events/${LIVE_PRODUCTION}` });
       await expect(page.getByRole('heading', { name: 'LUMEN 라이브 공연' })).toBeVisible();
       await expect(page.getByText('10/25(일) 18:00 KST')).toBeVisible();
+
+      // d5 §3.9: 진행 단계 일곱은 휴대폰에서 세로, 태블릿에서 7칸 한 줄이다. 넘칠 때는 공용 .stepper가 줄을 바꾼다.
+      const nav = page.getByRole('navigation', { name: '공연 진행 단계' });
+      await expect(nav).toBeVisible();
+      const steps = nav.locator('.step');
+      await expect(steps).toHaveCount(7);
+      const boxes = await steps.evaluateAll((els) =>
+        els.map((el) => {
+          const r = el.getBoundingClientRect();
+          return { x: Math.round(r.x), y: Math.round(r.y), h: Math.round(r.height) };
+        }),
+      );
+      if (size.width < 768) {
+        expect(new Set(boxes.map((b) => b.x)).size, '휴대폰은 단계를 한 열로 쌓는다').toBe(1);
+        for (let i = 1; i < boxes.length; i += 1) expect(boxes[i].y).toBeGreaterThanOrEqual(boxes[i - 1].y + boxes[i - 1].h - 1);
+      } else {
+        expect(new Set(boxes.map((b) => b.y)).size, '태블릿은 단계를 한 줄 7칸으로 둔다').toBe(1);
+        for (let i = 1; i < boxes.length; i += 1) expect(boxes[i].x).toBeGreaterThan(boxes[i - 1].x);
+      }
+      const navSize = await nav.evaluate((el) => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }));
+      expect(navSize.scrollWidth).toBeLessThanOrEqual(navSize.clientWidth + 1);
+
       const m = await overflow(page);
       expect(m.scrollWidth).toBeLessThanOrEqual(m.clientWidth + 1);
     });

@@ -367,7 +367,9 @@
 .seg{display:inline-flex;padding:3px;gap:2px;border-radius:10px;background:var(--fill-weak)}
 .seg-item{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:0 14px;border-radius:8px;border:0;background:transparent;font-size:14px;font-weight:700;color:var(--text-muted);white-space:nowrap;cursor:pointer}
 .seg-item[aria-pressed="true"],.seg-item.is-active{background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm)}
-.stepper{display:flex;align-items:center;gap:8px;font-size:13px;line-height:18px}
+/* 단계가 상자보다 넓으면 줄을 바꾼다. 한 줄 고정이면 7단계(SCR-063 라이브 개요)가 360·768에서 문서를 넓힌다.
+   줄 사이 간격은 space.2(8px)이고, 휴대폰 세로·태블릿 7칸 격자는 화면이 정한다(d5 §3.9). */
+.stepper{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;line-height:18px}
 .step{display:flex;align-items:center;gap:8px;color:var(--text-muted);font-weight:500;white-space:nowrap}
 .step-num{display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:50%;border:2px solid var(--border-input);font-size:12px;font-weight:700;background:var(--surface);color:var(--text-muted)}
 .step-num .ic{width:14px;height:14px}
