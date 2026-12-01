@@ -28,6 +28,7 @@ export async function migrateTicket(databaseUrl) {
         });
         // 표가 실제 파티션 부모(relkind='p')일 때만 월 파티션을 만든다. 지금 스키마는 일반 표라
         // ATTACH PARTITION이 42809로 실패한다(정본 data.md의 파티션 규칙과 다른 점, open-items).
+        /** @param {string} table */
         const partitioned = async (table) => {
           const r = await client.query("select relkind from pg_class where oid = to_regclass($1)", [`public.${table}`]);
           return r.rows[0]?.relkind === 'p';
