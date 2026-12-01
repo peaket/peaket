@@ -1,5 +1,8 @@
 // F-04-15 SCR-042 부정 예매 소명 화면 모델(동결 로컬, LCH-310).
 // 정본: docs/features/forensic-replay.md §6.7.5 '팬 화면', docs/api/openapi.yaml FraudAppealView.
+// 소명 글 검증은 예매 제한과 같은 규칙이라 content.ts가 맡고 여기서는 다시 내보낸다.
+export { appealContentError } from './content.ts';
+
 export type FraudParty = 'PAYER' | 'HOLDER';
 export type FraudAppealState = 'OPEN' | 'SUBMITTED' | 'ACCEPTED' | 'REJECTED' | 'EXPIRED';
 export type ObjectionState = 'NONE' | 'SUBMITTED' | 'ACCEPTED' | 'REJECTED';
@@ -37,11 +40,6 @@ const msOf = (v: unknown): number | null => {
   }
   return null;
 };
-const len = (s: string) => Array.from(s).length;
-const ZERO_WIDTH = /[\u200b-\u200d\u2060\ufeff]/g;
-const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
-const clean = (s: string) => s.normalize('NFC').replace(ZERO_WIDTH, '').replace(CONTROL, '').trim();
-
 export function mapFraudLive(raw: Record<string, unknown>, nowMs: number): FraudLiveView {
   const party: FraudParty = raw.party === 'HOLDER' ? 'HOLDER' : 'PAYER';
   const action = obj(raw.actionResult);
@@ -94,13 +92,6 @@ export function submissionOf(v: FraudLiveView, nowMs: number): { allowed: boolea
   if (nowMs <= v.dueAtMs) return { allowed: true };
   if (v.objectionDueAtMs !== null && nowMs <= v.objectionDueAtMs) return { allowed: true };
   return { allowed: false, reason: 'expired' };
-}
-
-export function appealContentError(text: string): string | undefined {
-  const n = len(clean(text));
-  if (n === 0) return '소명 내용을 1자 이상 적어 주세요';
-  if (n > 2_000) return '소명 내용은 2,000자까지 쓸 수 있습니다';
-  return undefined;
 }
 
 export function createFraudAppealBody(v: FraudLiveView, text: string): { kind: 'FRAUD_CASE'; targetId: string; body: string } {

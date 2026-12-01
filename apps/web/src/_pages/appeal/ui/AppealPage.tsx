@@ -1,4 +1,6 @@
-// SCR-042 소명 제출(d5 §5.24, 캔버스 보드 SCR-042-m·t·d를 한 페이지 반응형으로 합쳤다). 주소의 id는 소명 건이다.
+// SCR-042 소명 제출(d5 §5.24, 캔버스 보드 SCR-042-m·t·d를 한 페이지 반응형으로 합쳤다).
+// 실제 팬 경로의 주소 id는 예매 제한 ID(restrictionId, ADR-0213 결정 3) 또는 부정 예매 사건 ID다. 그 경로는 AppealLive가
+// GET /v1/booking-restrictions/me·/v1/appeals로 잇는다. apl- 예시와 ?state=는 퍼블리싱 보드다(목업).
 // 머리(제목·설명) 아래에 상태별 본문: 작성·제출됨·기한 지남은 CMP-063 AppealForm, 검토 결과·소명 닫힘은 사안 카드 + 결과 카드, 빈 화면.
 // 휴대폰 먼저, 태블릿(md)·데스크톱(lg)은 가운데 560 폭 한 단이다. 상태는 ?state=(보드 state 값), 다크는 ?theme=dark.
 // 부정 예매 소명(apl-0003 결제자, CMP-063 fraud)은 보드가 없어 d5 §5.24 '부정 예매 소명' 그림을 따른다. 팬 화면 사본(FraudAppealView)의 칸만 보이고,
@@ -6,7 +8,6 @@
 // 2026-10-31 법률 검토(ADR-0173)로 잠금 최대 기한 문장, 양도 잠금 풀림·조치 결과·이의 결과, 받은 사람 변형(apl-0004, CMP-063 fraud holder:
 // 사유 범주·잠금 줄·이용 제한·이의·우선 구매 없음)을 더했다(apply-legal-review-to-screens).
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { AppealCaseCard, AppealForm, type AppealLockedTickets } from '@peaket/ds/AppealForm';
 import { resolvePreviewState, resolvePreviewTheme } from '@peaket/ds/Preview';
@@ -55,7 +56,7 @@ import type { PageProps } from '@/shared/lib/page-props';
 import { PreviewSwitcher } from '@/shared/ui/PreviewSwitcher';
 import { AppShell } from '@/widgets/app-shell';
 import { appealView, type AppealView } from '../model/state';
-import { FraudAppealLive } from './FraudAppealLive';
+import { AppealLive } from './AppealLive';
 import { ObjectionToggle } from './ObjectionToggle';
 
 const HINT = '건강 정보 같은 민감한 내용은 적지 않아도 됩니다';
@@ -107,20 +108,20 @@ export async function AppealPage({ params, searchParams }: PageProps<{ id: strin
   const { id } = await params;
   const sp = await searchParams;
   const dark = resolvePreviewTheme(sp) === 'dark';
-  // 실제 부정 예매 소명(사건 UUID)은 live 화면, apl- 예시와 ?state=는 퍼블리싱 보드다.
-  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+  const base = getAppeal(id);
+  // apl- 예시는 퍼블리싱 보드(목업)다. 그 밖의 실제 경로(제한 ID·부정 예매 사건 ID)는 API로 잇는 live 화면이다.
+  // 실제 경로에는 ?state=를 보지 않는다(목업 RESTRICTION을 남기지 않는다).
+  if (!base) {
     return (
       <AppShell dark={dark}>
         <main className="page-main px-4 pt-4 pb-10 md:px-6 md:pt-8 md:pb-12 lg:pt-10 lg:pb-16" id="main" tabIndex={-1}>
           <div className="col mx-auto w-full max-w-[560px] gap-5">
-            <FraudAppealLive caseId={id} />
+            <AppealLive id={id} />
           </div>
         </main>
       </AppShell>
     );
   }
-  const base = getAppeal(id);
-  if (!base) notFound();
   const state = resolvePreviewState(sp, SCR042_STATES, defaultState(base));
   const v = appealView(state);
   const appeal = pickAppeal(v, base);
