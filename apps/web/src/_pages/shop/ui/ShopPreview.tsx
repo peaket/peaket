@@ -5,6 +5,7 @@
 // 상태: 보드 state 열거값 그대로(옵션 고르기·장바구니 드로어는 열린 채로, 담음·품절·한도 초과는 토스트를 띄운 채로 그린다).
 // '로딩'은 보드에 없고 d5 상태 표 '로딩·빈 화면'에서 더했다(상품 목록 스켈레톤).
 import { PRODUCTS, PRODUCT_CATEGORIES } from '@/entities/product';
+import { CART_GROUPS } from '@/entities/cart';
 import { SCR015_SHOP_STATES, type Scr015ShopState } from '@/shared/config/screens.booking';
 import { PreviewSwitcher } from '@/shared/ui/PreviewSwitcher';
 import { AppShell } from '@/widgets/app-shell';
@@ -67,6 +68,7 @@ export function ShopPreview({ state, dark, ownedPerformanceIds }: ShopPreviewPro
         initial={{ products: PRODUCTS, nextCursor: null }}
         filters={PRODUCT_CATEGORIES}
         ownedPerformanceIds={ownedPerformanceIds}
+        previewGroups={CART_GROUPS}
         {...previewProps(state)}
       />
     );

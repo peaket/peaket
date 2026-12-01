@@ -12,6 +12,7 @@ import { AppShell } from '@/widgets/app-shell';
 import { linkedEventHrefOf, pickupOptionsOf, salePeriodTextOf } from '../model/detail';
 import { LiveStock } from './LiveStock';
 import { ProductActions } from './ProductActions';
+import { ProductPurchaseProvider } from './ProductPurchase';
 import { PurchaseForm } from './PurchaseForm';
 
 const H2 = 't-md fw-b lg:text-xl lg:leading-[27px]';
@@ -28,17 +29,19 @@ export function ShopProductLive({ product: p, ownedPerformanceIds }: ShopProduct
   const soldOut = p.soldOut === true || p.saleStatus === 'SOLD_OUT';
   const notOnSale = !soldOut && (p.saleStatus === 'UPCOMING' || p.saleStatus === 'ENDED');
   const saleReasonId = notOnSale ? 'sale-note' : undefined;
-  const reasonId = blocked ? 'nt-alert' : soldOut ? 'so-note' : saleReasonId;
+  const pass = p.delivery === 'pass';
+  const pickupOptions = pickupOptionsOf(p, ownsEvent);
+  const reasonId = blocked ? 'nt-alert' : soldOut ? 'so-note' : pass ? 'pass-note' : saleReasonId;
   const saleReason = p.saleStatus === 'UPCOMING' ? '판매가 아직 시작되지 않았습니다' : p.saleStatus === 'ENDED' ? '판매가 끝난 상품입니다' : undefined;
   const price = displayPrice(p);
   const period = salePeriodTextOf(p);
   const eventHref = linkedEventHrefOf(p);
   const sale = p.saleStatus ? saleStatusBadge(p.saleStatus) : undefined;
-  const pass = p.delivery === 'pass';
 
   return (
-    <AppShell current="shop">
-      <main className="page-main" id="main" tabIndex={-1}>
+    <ProductPurchaseProvider product={p} pickupOptions={pickupOptions}>
+      <AppShell current="shop">
+        <main className="page-main" id="main" tabIndex={-1}>
         <div className="mx-auto col w-full max-w-[1280px] gap-5 px-4 pt-3 pb-8 md:gap-6 md:px-6 md:pt-6 md:pb-12 lg:gap-8 lg:px-8 lg:pb-16">
           <Link className="row t-sm muted" href="/shop" style={{ gap: 2, alignSelf: 'flex-start' }}>
             <i className="ic ic-chevron-left ic-16" aria-hidden="true" />
@@ -98,6 +101,19 @@ export function ShopProductLive({ product: p, ownedPerformanceIds }: ShopProduct
                     {saleReason}
                   </p>
                 ) : null}
+                {pass && !blocked ? (
+                  <div className="banner banner-info" role="status" id="pass-note">
+                    <i className="ic ic-ticket" aria-hidden="true" />
+                    <div className="banner-body">
+                      <span className="banner-title">티켓 연동 부가 상품입니다</span>
+                      마이 티켓의 부가 상품에서 티켓과 함께 구매할 수 있습니다.{' '}
+                      <Link className="link-more" href="/my/tickets">
+                        마이 티켓 보기
+                        <i className="ic ic-chevron-right" aria-hidden="true" />
+                      </Link>
+                    </div>
+                  </div>
+                ) : null}
               </div>
               <div className="divider hidden lg:block" />
 
@@ -121,7 +137,7 @@ export function ShopProductLive({ product: p, ownedPerformanceIds }: ShopProduct
                   </div>
                 </>
               ) : (
-                <PurchaseForm product={p} pickupOptions={pickupOptionsOf(p, ownsEvent)} />
+                <PurchaseForm />
               )}
               <ProductActions placement="inline" blockedReasonId={reasonId} />
             </div>
@@ -135,8 +151,9 @@ export function ShopProductLive({ product: p, ownedPerformanceIds }: ShopProduct
         </div>
         {/* 하단 띠는 main의 끝(셸 바닥글 앞)에 둔다. 보이는 높이 320px 이하에서 흐름에 들어가도 바닥글을 지나지 않고 닿는다(docs/frontend.md §5.11, d5 §5.2, BAT-171 R171-3) */}
         <ProductActions placement="bar" blockedReasonId={reasonId} />
-      </main>
-    </AppShell>
+        </main>
+      </AppShell>
+    </ProductPurchaseProvider>
   );
 }
 

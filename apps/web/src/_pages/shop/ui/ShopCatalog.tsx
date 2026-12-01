@@ -6,9 +6,19 @@
 // 계정당 한도에 걸리면 토스트로 알린다(d5 §5.15, ADR-0066). 목록 요약에는 옵션이 없어, 실제 경로에서는 누를 때 상세를 한 번 읽어 확인한다.
 // 장바구니 버튼은 휴대폰·태블릿은 /shop/cart 링크, 데스크톱은 오른쪽 드로어다(장바구니·결제 연결은 다음 작업).
 import Link from 'next/link';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Skeleton, SkeletonGroup } from '@peaket/ds/Skeleton';
-import { CART_GROUPS, CartDrawer, cartLineCount, cartQuantities, useShopToast, type ShopToastKind } from '@/entities/cart';
+import { CartDrawer, cartLineCount, cartQuantities, useShopToast, type CartGroup, type ShopToastKind } from '@/entities/cart';
+import {
+  addToShopCart,
+  pickupChoiceOf,
+  productToCartProduct,
+  shopCartGroups,
+  shopCartInputOf,
+  shopCartQuantities,
+  useShopCart,
+  type ShopPickupOption,
+} from '@/entities/product/browser';
 import {
   apiFailureOf,
   EMPTY_SHOP_PAGE,
@@ -17,10 +27,13 @@ import {
   type ProductView,
   type ShopFilter,
   type ShopPageData,
+  type ShopProductDetailView,
 } from '@/entities/product';
 import { cx } from '@/shared/lib/cx';
 import { fetchShopPage, fetchShopProduct } from '../api/client';
+import { pickupOptionsForCart } from '../model/pickup';
 import { OptionSheet } from './OptionSheet';
+import { ShopCartDrawer } from './ShopCartDrawer';
 
 export interface ShopCatalogProps {
   /** 서버가 읽은 첫 쪽(미리보기는 목업 목록) */
@@ -29,8 +42,10 @@ export interface ShopCatalogProps {
   filters: readonly ShopFilter[];
   /** 지금 사용자가 티켓을 가진 회차 id(티켓 보유자 전용 상품 판단) */
   ownedPerformanceIds: readonly string[];
-  /** 실제 API 연결이면 true. 미리보기면 받은 목록에서 거른다 */
+  /** 실제 API 연결이면 true. 미리보기면 받은 목록에서 거르고 실제 장바구니를 건드리지 않는다 */
   live?: boolean;
+  /** 미리보기 보드의 목업 장바구니(실제 장바구니는 쓰지 않는다) */
+  previewGroups?: readonly CartGroup[];
   /** 상태 미리보기: 처음부터 연 옵션 시트의 상품 id */
   initialSheetProductId?: string;
   initialDrawer?: boolean;
@@ -41,19 +56,36 @@ const CART_HREF = '/shop/cart';
 type Phase = 'idle' | 'loading' | 'appending' | 'error';
 type Failure = { offline: boolean; traceId?: string };
 
-export function ShopCatalog({ initial, filters, ownedPerformanceIds, live = false, initialSheetProductId, initialDrawer = false, initialToast = null }: ShopCatalogProps) {
+export function ShopCatalog({
+  initial,
+  filters,
+  ownedPerformanceIds,
+  live = false,
+  previewGroups = [],
+  initialSheetProductId,
+  initialDrawer = false,
+  initialToast = null,
+}: ShopCatalogProps) {
   const [filter, setFilter] = useState<string>('all');
   const [page, setPage] = useState<ShopPageData>(initial);
   const [phase, setPhase] = useState<Phase>('idle');
   const [failure, setFailure] = useState<Failure | null>(null);
   const [cartError, setCartError] = useState<string | null>(null);
+  const [cartNotice, setCartNotice] = useState<string | null>(null);
   const [sheet, setSheet] = useState<ProductView | null>(() => page.products.find((p) => p.id === initialSheetProductId) ?? null);
   const [drawer, setDrawer] = useState(initialDrawer);
-  const [counts, setCounts] = useState<Record<string, number>>(() => cartQuantities(CART_GROUPS));
-  const [lineCount, setLineCount] = useState(() => cartLineCount(CART_GROUPS));
+  const realCart = useShopCart();
+  const realGroups = useMemo(() => shopCartGroups(realCart), [realCart]);
+  const [mockCounts, setMockCounts] = useState<Record<string, number>>(() => (previewGroups.length > 0 ? cartQuantities(previewGroups) : {}));
+  const [mockLineCount, setMockLineCount] = useState(() => (previewGroups.length > 0 ? cartLineCount(previewGroups) : 0));
+  const counts = live ? shopCartQuantities(realCart) : mockCounts;
+  const lineCount = live ? realGroups.reduce((n, g) => n + g.lines.length, 0) : mockLineCount;
   const [toastNode, showToast] = useShopToast(initialToast, CART_HREF);
   const cartLabel = `장바구니, 담은 상품 ${lineCount}개`;
   const shown = live ? page.products : page.products.filter((p) => filter === 'all' || filterKeyOf(p) === filter);
+  const ownsEventOf = (p: Pick<ProductView, 'performanceId'>): boolean => Boolean(p.performanceId && ownedPerformanceIds.includes(p.performanceId));
+  const sheetChoices = sheet ? pickupOptionsForCart(sheet, ownsEventOf(sheet)).filter((c) => !live || c.value !== 'site') : [];
+  const sheetRemaining = sheet ? Math.max(0, (sheet.perAccountLimit ?? 99) - (counts[sheet.id] ?? 0)) : undefined;
   /** 마지막 요청(다시 시도용). append면 같은 커서로, 아니면 같은 유형의 첫 쪽을 다시 부른다 */
   const last = useRef<{ type?: string; cursor?: string; append: boolean }>({ append: false });
   /** 응답 순서가 뒤집혀도 늦게 온 옛 쪽이 화면을 덮지 않게 한다 */
@@ -103,20 +135,57 @@ export function ShopCatalog({ initial, filters, ownedPerformanceIds, live = fals
     void run(last.current);
   };
 
-  const add = (p: ProductView, quantity: number) => {
-    const have = counts[p.id] ?? 0;
+  const addMock = (p: ProductView, quantity: number) => {
+    const have = mockCounts[p.id] ?? 0;
     if (p.perAccountLimit !== null && have + quantity > p.perAccountLimit) {
       showToast('limit', p.perAccountLimit);
       return false;
     }
-    setCounts((c) => ({ ...c, [p.id]: have + quantity }));
-    if (have === 0) setLineCount((n) => n + 1);
+    setMockCounts((c) => ({ ...c, [p.id]: have + quantity }));
+    if (have === 0) setMockLineCount((n) => n + 1);
     showToast('added');
     return true;
   };
 
+  const addLive = (p: ShopProductDetailView, options: Readonly<Record<string, string>>, quantity: number, choice: ShopPickupOption | undefined): boolean => {
+    const pickup = pickupChoiceOf(choice);
+    if (!pickup) {
+      setCartError('수령 방식을 확인할 수 없습니다. 상품 상세에서 다시 시도해 주세요.');
+      return false;
+    }
+    // 현장 수령은 주문에 pickupSlotId가 꼭 필요하다. 시간대가 없는 상품은 담아도 주문할 수 없다
+    if (pickup.fulfillment === 'PICKUP' && !pickup.pickupSlotId) {
+      setCartError('수령 시간대가 없어 주문할 수 없습니다. 상품 상세에서 확인해 주세요.');
+      return false;
+    }
+    const change = addToShopCart(shopCartInputOf(productToCartProduct(p), options, quantity, pickup));
+    switch (change.result) {
+      case 'added':
+        setCartNotice(null);
+        setCartError(null);
+        showToast('added');
+        return true;
+      case 'separate':
+        setCartNotice('판매자·수령 방식이 달라 장바구니에서 따로 결제합니다');
+        setCartError(null);
+        showToast('added');
+        return true;
+      case 'limit':
+        showToast('limit', change.max ?? (p.perAccountLimit ?? 99));
+        return false;
+      case 'soldout':
+        showToast('soldout');
+        return false;
+      default:
+        setCartError('지금은 담을 수 없습니다. 상품 정보를 다시 확인해 주세요.');
+        return false;
+    }
+  };
+
   const addFromCard = async (p: ProductView) => {
-    if (p.ticketOnly && !(p.performanceId && ownedPerformanceIds.includes(p.performanceId))) {
+    setCartError(null);
+    setCartNotice(null);
+    if (p.ticketOnly && !ownsEventOf(p)) {
       showToast('ticket');
       return;
     }
@@ -124,35 +193,66 @@ export function ShopCatalog({ initial, filters, ownedPerformanceIds, live = fals
       showToast('soldout');
       return;
     }
-    setCartError(null);
-    let full = p;
-    // 목록 요약에는 옵션이 없다. 실제 경로에서만 누를 때 상세를 읽어 옵션을 확인한다(미리보기는 목업이 이미 들고 있다)
-    if (live && !p.options) {
-      if (pending.current.has(p.id)) return;
-      pending.current.add(p.id);
-      try {
-        const detail = await fetchShopProduct(p.id);
-        if (!detail) {
-          setCartError(cartLoadError());
-          return;
-        }
-        full = detail;
-      } catch {
-        setCartError(cartLoadError());
-        return;
-      } finally {
-        pending.current.delete(p.id);
-      }
+    if (p.saleStatus === 'ENDED') {
+      setCartError('판매가 끝난 상품입니다.');
+      return;
+    }
+    if (p.saleStatus === 'UPCOMING') {
+      setCartError('판매가 아직 시작되지 않았습니다.');
+      return;
+    }
+    // 미리보기는 목업 목록으로 그대로 담는다(실제 장바구니를 건드리지 않는다)
+    if (!live) {
+      if (p.options?.length) setSheet(p);
+      else addMock(p, 1);
+      return;
+    }
+    if (pending.current.has(p.id)) return;
+    pending.current.add(p.id);
+    let full: ShopProductDetailView | undefined;
+    try {
+      full = await fetchShopProduct(p.id);
+    } catch {
+      setCartError(cartLoadError());
+      return;
+    } finally {
+      pending.current.delete(p.id);
+    }
+    if (!full) {
+      setCartError(cartLoadError());
+      return;
     }
     if (full.soldOut || full.saleStatus === 'SOLD_OUT') {
       showToast('soldout');
       return;
     }
-    if (full.options?.length) {
+    if (full.saleStatus === 'ENDED') {
+      setCartError('판매가 끝난 상품입니다.');
+      return;
+    }
+    if (full.saleStatus === 'UPCOMING') {
+      setCartError('판매가 아직 시작되지 않았습니다.');
+      return;
+    }
+    if (full.delivery === 'pass') {
+      setCartError('티켓 연동 부가 상품은 마이 티켓의 부가 상품에서 구매할 수 있습니다.');
+      return;
+    }
+    const choices = pickupOptionsForCart(full, ownsEventOf(full)).filter((c) => c.value !== 'site');
+    if (choices.length === 0) {
+      setCartError('수령 시간대가 없어 주문할 수 없습니다. 상품 상세에서 확인해 주세요.');
+      return;
+    }
+    const limit = full.perAccountLimit ?? 99;
+    if ((counts[full.id] ?? 0) >= limit) {
+      showToast('limit', limit);
+      return;
+    }
+    if (full.options?.length || choices.length > 1) {
       setSheet(full);
       return;
     }
-    add(full, 1);
+    addLive(full, {}, 1, choices[0]);
   };
 
   return (
@@ -218,6 +318,12 @@ export function ShopCatalog({ initial, filters, ownedPerformanceIds, live = fals
         ) : (
           <>
             {failure ? <InlineError offline={failure.offline} traceId={failure.traceId} onRetry={retry} /> : null}
+            {cartNotice ? (
+              <div className="banner banner-info" role="status">
+                <i className="ic ic-info" aria-hidden="true" />
+                <div className="banner-body">{cartNotice}</div>
+              </div>
+            ) : null}
             {cartError ? (
               <p className="t-sm" role="alert">
                 {cartError}
@@ -237,13 +343,23 @@ export function ShopCatalog({ initial, filters, ownedPerformanceIds, live = fals
 
       <OptionSheet
         product={sheet}
+        pickupOptions={sheetChoices}
+        {...(sheetRemaining !== undefined ? { remaining: sheetRemaining } : {})}
         onClose={() => setSheet(null)}
         onLimit={(n) => showToast('limit', n)}
-        onAdd={(p, _options, qty) => {
-          if (add(p, qty)) setSheet(null);
+        onAdd={(p, options, qty, choice) => {
+          if (live) {
+            if (addLive(p as ShopProductDetailView, options, qty, choice)) setSheet(null);
+          } else if (addMock(p, qty)) {
+            setSheet(null);
+          }
         }}
       />
-      <CartDrawer open={drawer} onClose={() => setDrawer(false)} groups={CART_GROUPS} />
+      {live ? (
+        <ShopCartDrawer open={drawer} onClose={() => setDrawer(false)} />
+      ) : (
+        <CartDrawer open={drawer} onClose={() => setDrawer(false)} groups={previewGroups} />
+      )}
       {toastNode}
     </>
   );

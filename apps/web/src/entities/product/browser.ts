@@ -38,6 +38,8 @@ export {
   shopCartQuantities,
   shopCartSubtotal,
   shopCartTotal,
+  shopCartInputOf,
+  pickupChoiceOf,
   updateShopCartLines,
   writeShopCart,
   type ShopCartChange,
@@ -48,4 +50,6 @@ export {
   type ShopCartProduct,
   type ShopCartResult,
   type ShopFulfillment,
+  type ShopPickupChoice,
+  type ShopPickupOption,
 } from './cart';

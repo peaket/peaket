@@ -99,17 +99,16 @@ test('WEB-SHOP ① 수령 방식 고르기는 응답의 fulfillments·pickupSlot
   const withTicket = pickupOptionsOf(d, true);
   assert.deepEqual(
     withTicket.map((o) => o.value),
-    ['ship', 'site', `slot:${SLOT_WITH_TICKET}`, `slot:${SLOT_OPEN}`],
+    ['ship', `slot:${SLOT_WITH_TICKET}`, `slot:${SLOT_OPEN}`],
   );
   assert.equal(withTicket[0].label, '택배 배송');
-  assert.equal(withTicket[1].label, '현장 수령');
   assert.match(String(withTicket[0].description), /배송지는 주문서/);
-  assert.equal(withTicket[2].description, '티켓 소지자 전용 수령 시간대');
-  assert.equal(withTicket[3].description, '현장 수령 시간대');
+  assert.equal(withTicket[1].description, '티켓 소지자 전용 수령 시간대');
+  assert.equal(withTicket[2].description, '현장 수령 시간대');
   const withoutTicket = pickupOptionsOf(d, false);
   assert.deepEqual(
     withoutTicket.map((o) => o.value),
-    ['ship', 'site', `slot:${SLOT_OPEN}`],
+    ['ship', `slot:${SLOT_OPEN}`],
   );
   // 부가 상품(월렛 이용권)은 수령 방식이 없다
   assert.deepEqual(pickupOptionsOf(toProductDetail(product({ fulfillments: ['WALLET'], pickupSlots: [] })), true), []);

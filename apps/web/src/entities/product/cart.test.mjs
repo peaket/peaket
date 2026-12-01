@@ -4,11 +4,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   addShopCartLine,
+  pickupChoiceOf,
   readShopCart,
   removeShopCartLine,
   setShopCartLineQuantity,
   shopCartGroupTotal,
   shopCartGroups,
+  shopCartInputOf,
   shopCartLineMeta,
   shopCartQuantities,
   shopCartTotal,

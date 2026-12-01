@@ -12,6 +12,8 @@ const loadError = read('./ProductLoadError.tsx');
 const loader = read('../api/load-product.ts');
 const stock = read('./LiveStock.tsx');
 const form = read('./PurchaseForm.tsx');
+const actions = read('./ProductActions.tsx');
+const purchase = read('./ProductPurchase.tsx');
 
 test('WEB-SHOP ① 실제 상세는 서버가 getShopProduct로 읽고, 화면은 목업 상수를 쓰지 않는다', () => {
   assert.match(loader, /getShopProduct/);
@@ -30,8 +32,11 @@ test('WEB-SHOP ① 실제 상세는 서버가 getShopProduct로 읽고, 화면�
   for (const needle of ['p.title', 'displayPrice(p)', 'PurchaseForm', 'pickupOptionsOf(p, ownsEvent)', 'salePeriodTextOf(p)', 'p.returnShippingFee', 'p.seller', 'p.imageUrl']) {
     assert.ok(live.includes(needle), `${needle}가 상세 화면에 없다`);
   }
+  assert.match(live, /ProductPurchaseProvider/);
   assert.match(form, /options\.map/);
   assert.match(form, /perAccountLimit/);
+  assert.match(form, /useProductPurchase/);
+  assert.match(form, /RadioGroup/);
 });
 
 test('WEB-SHOP ④ 없는 상품(404)은 기존 not-found로 보낸다', () => {
@@ -62,6 +67,23 @@ test('WEB-SHOP ④ 상세 응답의 Cache-Control(s-maxage=5)은 브라우저가
   assert.match(live, /<LiveStock/);
 });
 
+test('WEB-SHOP ③ 상세의 [장바구니 담기]·[바로 구매]는 같은 고르기 값으로 공용 장바구니에 담는다', () => {
+  assert.match(purchase, /addToShopCart\(shopCartInputOf\(/);
+  assert.match(purchase, /productToCartProduct\(product\)/);
+  assert.match(purchase, /useShopCart\(\)/);
+  assert.match(purchase, /productId === product\.id/);
+  assert.match(actions, /useProductPurchase\(\)/);
+  assert.match(actions, /const r = add\(\)/);
+  assert.match(actions, /router\.push\(checkoutHref\)/);
+  assert.match(actions, /showToast\('limit'/);
+  assert.match(actions, /showToast\('soldout'/);
+  assert.match(actions, /'separate'/);
+  // 미리보기는 실제 장바구니를 건드리지 않고 기존 바로 구매 링크를 유지한다
+  assert.match(purchase, /if \(preview\) return \{ kind: product\.soldOut \? 'soldout' : 'added' \}/);
+  assert.match(actions, /preview \? \(/);
+  assert.match(actions, /<Link className="btn btn-primary btn-lg grow" href=\{checkoutHref\}>/);
+});
+
 test('WEB-SHOP ⑥ ?state= 미리보기 보드는 목업 상품으로 그대로 남는다', () => {
   assert.match(page, /previewProductOf\(productId\)/);
   assert.match(page, /resolvePreviewState\(sp, SCR015_PRODUCT_STATES, '상품 상세'\)/);
@@ -71,4 +93,6 @@ test('WEB-SHOP ⑥ ?state= 미리보기 보드는 목업 상품으로 그대로 
   assert.match(preview, /SCR015_PRODUCT_STATES/);
   assert.match(preview, /TICKET_PICKUP_SLOT/);
   assert.match(preview, /soldOut = Boolean\(p\.soldOut\) \|\| state === '품절'/);
+  assert.match(preview, /<ProductPurchaseProvider product=\{p\} pickupOptions=\{pickupChoices\} preview>/);
+  assert.match(preview, /<PurchaseForm \/>/);
 });

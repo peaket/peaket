@@ -66,6 +66,45 @@ export interface ShopCartProduct {
   soldOut?: boolean;
 }
 
+/** 수령 방식 고르기 한 줄(상품 상세·옵션 시트가 같은 값 모양을 쓴다) */
+export interface ShopPickupOption {
+  /** 'ship' · 'site' · 'slot:{pickupSlotId}' */
+  value: string;
+  label: string;
+  description?: string;
+}
+
+/** 고른 수령 방식 → 주문에 싣는 값 */
+export interface ShopPickupChoice extends ShopPickupOption {
+  fulfillment: ShopFulfillment;
+  pickupSlotId?: string;
+}
+
+/**
+ * 수령 방식 값 → 주문 값. 'ship'은 택배, 'slot:{id}'는 그 시간대의 현장 수령, 그 밖('site')은 시간대 없이 현장 수령이다.
+ * 빈 'slot:' 값은 고를 수 없는 값이라 undefined다.
+ */
+export function pickupChoiceOf(option: ShopPickupOption | undefined): ShopPickupChoice | undefined {
+  if (!option || option.value === '') return undefined;
+  if (option.value === 'ship') return { ...option, fulfillment: 'DELIVERY' };
+  if (option.value.startsWith('slot:')) {
+    const pickupSlotId = option.value.slice('slot:'.length);
+    return pickupSlotId === '' ? undefined : { ...option, fulfillment: 'PICKUP', pickupSlotId };
+  }
+  return { ...option, fulfillment: 'PICKUP' };
+}
+
+/** 화면에서 고른 옵션·수량·수령 방식을 담기 입력으로 만든다(장바구니와 주문서가 같은 값을 쓴다) */
+export function shopCartInputOf(product: ShopCartProduct, options: Readonly<Record<string, string>> | undefined, quantity: number, pickup: ShopPickupChoice): ShopCartInput {
+  return {
+    product,
+    quantity,
+    ...(options && Object.keys(options).length > 0 ? { options: { ...options } } : {}),
+    fulfillment: pickup.fulfillment,
+    ...(pickup.pickupSlotId ? { pickupSlot: { pickupSlotId: pickup.pickupSlotId, text: pickup.label } } : {}),
+  };
+}
+
 export interface ShopCartInput {
   product: ShopCartProduct;
   quantity: number;

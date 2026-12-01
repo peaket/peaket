@@ -5,7 +5,6 @@
 // 인기 MD 대기열(보드 상태)은 대기실 경량 페이지(포트 3004)의 /shop/[productId]/queue가 그린다.
 import Link from 'next/link';
 import { Fragment } from 'react';
-import type { RadioOption } from '@peaket/ds/RadioGroup';
 import { getProduction } from '@/entities/production';
 import { getProduct, productBrokerNotice, productHref, TICKET_PICKUP_SLOT, won, type Product } from '@/entities/product';
 import { getSeller, type Seller } from '@/entities/seller';
@@ -15,7 +14,9 @@ import { SCR015_PRODUCT_STATES, type Scr015ProductState } from '@/shared/config/
 import { cx } from '@/shared/lib/cx';
 import { PreviewSwitcher } from '@/shared/ui/PreviewSwitcher';
 import { AppShell } from '@/widgets/app-shell';
+import type { PickupOption } from '../model/detail';
 import { ProductActions } from './ProductActions';
+import { ProductPurchaseProvider } from './ProductPurchase';
 import { PurchaseForm } from './PurchaseForm';
 
 const GONE = new Set(['취소 접수', '공연 취소됨', '지난 공연']);
@@ -32,9 +33,9 @@ export function previewProductOf(productId: string): Product | undefined {
   return getProduct(productId);
 }
 
-function pickupOptions(p: Product, ownsProduction: boolean, productionTitle: string, venueName: string): RadioOption[] {
+function pickupOptions(p: Product, ownsProduction: boolean, productionTitle: string, venueName: string): PickupOption[] {
   if (p.delivery === 'pass') return [];
-  const opts: RadioOption[] = [{ value: 'ship', label: '택배 배송', description: '배송지는 주문서에서 입력합니다' }];
+  const opts: PickupOption[] = [{ value: 'ship', label: '택배 배송', description: '배송지는 주문서에서 입력합니다' }];
   if (p.delivery === 'ship-or-site') {
     opts.push({ value: 'site', label: '현장 수령', description: `공연 당일 ${venueName}` });
     if (ownsProduction) {
@@ -135,10 +136,12 @@ export function ShopProductPreview({ product: p, state, dark }: ShopProductPrevi
   const venueName = (production && getVenue(production.venueId)?.name) ?? '';
   const eventHref = `/events/${p.performanceId ?? production?.performanceIds[0] ?? ''}`;
   const toast = state === '품절' ? ({ kind: 'soldout' } as const) : null;
+  const pickupChoices = pickupOptions(p, ownsProduction, productionTitle, venueName);
 
   return (
-    <AppShell dark={dark} current="shop">
-      <main className="page-main" id="main" tabIndex={-1}>
+    <ProductPurchaseProvider product={p} pickupOptions={pickupChoices} preview>
+      <AppShell dark={dark} current="shop">
+        <main className="page-main" id="main" tabIndex={-1}>
         <div className="mx-auto col w-full max-w-[1280px] gap-5 px-4 pt-3 pb-8 md:gap-6 md:px-6 md:pt-6 md:pb-12 lg:gap-8 lg:px-8 lg:pb-16">
           <Link className="row t-sm muted" href="/shop" style={{ gap: 2, alignSelf: 'flex-start' }}>
             <i className="ic ic-chevron-left ic-16" aria-hidden="true" />
@@ -191,7 +194,7 @@ export function ShopProductPreview({ product: p, state, dark }: ShopProductPrevi
                   </div>
                 </>
               ) : (
-                <PurchaseForm product={p} pickupOptions={pickupOptions(p, ownsProduction, productionTitle, venueName)} />
+                <PurchaseForm />
               )}
               <ProductActions placement="inline" blockedReasonId={reasonId} initialToast={toast} />
             </div>
@@ -207,6 +210,7 @@ export function ShopProductPreview({ product: p, state, dark }: ShopProductPrevi
         <ProductActions placement="bar" blockedReasonId={reasonId} initialToast={toast} />
       </main>
       <PreviewSwitcher path={productHref(p.id)} states={SCR015_PRODUCT_STATES} current={state} keep={{ theme: dark ? 'dark' : undefined }} />
-    </AppShell>
+      </AppShell>
+    </ProductPurchaseProvider>
   );
 }
