@@ -20,7 +20,7 @@ import {
 import type { FraudCaseEventRecord, FraudCaseRecord, FraudClusterMemberRecord, FraudSnapshotRecord } from '../domain/investigation.js';
 import { bareProblem, asBareProblem } from './bare-problem.js';
 import { addBusinessDays, weekendOnlyCalendar, type BusinessCalendar } from '../../cases/index.js';
-import { FraudApprovalConflictError, FraudCaseConflictError } from '../domain/ports.js';
+import { FRAUD_RESTRICTION_REASON_CODE, FraudApprovalConflictError, FraudCaseConflictError } from '../domain/ports.js';
 import type {
   CaseAuditRecord,
   FraudAppealCopies,
@@ -28,6 +28,7 @@ import type {
   FraudApprovalStore,
   FraudApproverDirectory,
   FraudApproverIdentity,
+  FraudBookingRestrictionView,
   FraudCancellations,
   FraudCaseNotifier,
   FraudIdentityHold,
@@ -84,7 +85,9 @@ export interface FraudActionsDeps {
     readonly identity: FraudIdentityHold;
     readonly queue: FraudRestrictionCopies;
     readonly purchase: FraudRestrictionCopies;
-    activeForCase(caseId: string): Promise<readonly { accountId: string; caseId?: string; restrictionId: string; untilMs: number; version: number }[]>;
+    /** F-04-15 예매 제한의 화면용 사본(core-svc `sup:rst`). 없으면 보내지 않는다. 실패해도 실행은 끝난다 */
+    readonly view?: FraudBookingRestrictionView;
+    activeForCase(caseId: string): Promise<readonly { accountId: string; caseId?: string; restrictionId: string; untilMs: number; version: number; reasonCode?: string; startsAtMs?: number; endsAtMs?: number; appealDueAtMs?: number }[]>;
   };
   readonly restrictionRows?: FraudRestrictionRows;
   readonly locks: TransferLocks;
@@ -439,6 +442,8 @@ export class FraudActions {
           await this.d.restrictions.identity.restrict({ accountId: a, caseId: r.caseId, version: v, untilMs });
           await this.d.restrictions.queue.set({ accountId: a, caseId: r.caseId, restrictionId, state: 'ACTIVE', version: v, untilMs });
           await this.d.restrictions.purchase.set({ accountId: a, caseId: r.caseId, restrictionId, state: 'ACTIVE', version: v, untilMs });
+          // 집행 사본이 모두 끝난 뒤 화면용 사본을 best-effort로 보낸다(실패해도 실행은 끝난다).
+          await this.#sendRestrictionView({ accountId: a, restrictionId, state: 'ACTIVE', version: v, untilMs, nowMs, row: applied });
         }
         this.executions.set(approvalId, { results: priorResults, restrictions });
         const a = this.#actionedCase(c, targetAccounts, { approvalId, action: r.action }, nowMs, actor.accountId);
@@ -465,6 +470,8 @@ export class FraudActions {
           await this.d.restrictions.purchase.set({ accountId: a, caseId: r.caseId, restrictionId, state: 'LIFTED', version: version + 1, untilMs: nowMs });
           const lifted = await this.d.restrictionRows?.lift({ accountId: a, caseId: r.caseId, restrictionId, version: version + 1, actedBy: actor.accountId });
           restrictions.set(a, { restrictionId, version: lifted?.version ?? version + 1 });
+          // 화면용 사본도 풀린 판을 보낸다(실패해도 실행은 끝난다).
+          await this.#sendRestrictionView({ accountId: a, restrictionId, state: 'LIFTED', version: lifted?.version ?? version + 1, untilMs: nowMs, nowMs, row: lifted ?? row });
         }
         this.executions.set(approvalId, { results: priorResults, restrictions });
         const accepted = targetAccounts.filter((a) => c.members.find((m) => m.accountId === a)?.objectionResult === 'ACCEPTED');
@@ -962,6 +969,41 @@ export class FraudActions {
       } catch {
         // 위와 같다.
       }
+    }
+  }
+
+  /**
+   * 예매 제한의 화면용 사본(core-svc `sup:rst:{account}`)을 best-effort로 보낸다.
+   * 집행 사본(q:rst·s:rst)과 달리 실패해도 조치·승인을 실패시키지 않는다(다시 보내기는 작업 워커 몫, docs/data.md §3, core.proto).
+   * 사유·시작·끝·소명 기한은 ops DB booking_restriction 행에서 읽은 값을 쓰고, 행을 읽지 못한 조립(메모리)만 대신 채운다.
+   */
+  async #sendRestrictionView(i: {
+    accountId: string;
+    restrictionId: string;
+    state: 'ACTIVE' | 'LIFTED';
+    version: number;
+    nowMs: number;
+    /** 행을 읽지 못했을 때 실을 제한 끝(ACTIVE는 제한 끝, LIFTED는 푼 시각). */
+    untilMs: number;
+    row?: { reasonCode?: string; startsAtMs?: number; endsAtMs?: number; appealDueAtMs?: number };
+  }): Promise<void> {
+    const view = this.d.restrictions?.view;
+    if (!view) return;
+    try {
+      await view.set({
+        accountId: i.accountId,
+        restrictionId: i.restrictionId,
+        reasonCode: i.row?.reasonCode ?? FRAUD_RESTRICTION_REASON_CODE,
+        state: i.state,
+        startsAtMs: i.row?.startsAtMs ?? i.nowMs,
+        endsAtMs: i.row?.endsAtMs ?? i.untilMs,
+        // 새 행의 소명 기한은 시작 + 1일이다(DrizzleFraudRestrictions.insert의 now() + interval '1 day').
+        appealDueAtMs: i.row?.appealDueAtMs ?? i.nowMs + DAY,
+        version: i.version,
+      });
+    } catch (e) {
+      // 화면용 사본 실패는 조치 결과를 막지 않는다.
+      console.warn(JSON.stringify({ level: 'warn', kind: 'fraud-restriction-view', accountId: i.accountId, restrictionId: i.restrictionId, state: i.state, version: i.version, msg: e instanceof Error ? e.message : String(e) }));
     }
   }
 

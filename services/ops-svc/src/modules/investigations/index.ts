@@ -73,6 +73,8 @@ export type {
   FraudIdentityHold,
   FraudRestrictionCopies,
   FraudRestrictionRows,
+  FraudRestrictionState,
+  FraudBookingRestrictionView,
   FraudCaseNotifier,
   FraudApproverIdentity,
   FraudApproverDirectory,

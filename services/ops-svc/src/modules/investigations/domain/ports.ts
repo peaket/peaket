@@ -161,10 +161,40 @@ export interface FraudRestrictionCopies {
   set(i: { accountId: string; caseId: string; restrictionId: string; state: 'ACTIVE' | 'LIFTED'; version: number; untilMs: number }): Promise<void>;
 }
 
+/**
+ * 예매 제한의 화면용 사본(core-svc support `sup:rst:{account}`)을 보낸다.
+ * 집행 사본(q:rst·s:rst)이 아니라 팬 화면(GET /v1/booking-restrictions/me)에 답하는 값이고, 실패해도 실행은 끝난다(docs/data.md §3).
+ * 필드 모양은 core.proto SetBookingRestrictionViewRequest와 같다.
+ */
+export interface FraudBookingRestrictionView {
+  set(i: {
+    accountId: string;
+    restrictionId: string;
+    reasonCode: string;
+    state: 'ACTIVE' | 'LIFTED';
+    startsAtMs: number;
+    endsAtMs: number | null;
+    appealDueAtMs: number;
+    version: number;
+  }): Promise<void>;
+}
+
+/** booking_restriction 행에서 사본에 실을 값. 행을 읽지 못한 조립(메모리)에서는 version만 있다. */
+export interface FraudRestrictionState {
+  readonly version: number;
+  readonly reasonCode?: string;
+  readonly startsAtMs?: number;
+  readonly endsAtMs?: number;
+  readonly appealDueAtMs?: number;
+}
+
+/** 부정 예매 이용 제한의 사유 코드(booking_restriction.reason_code). 지금은 FRAUD 하나다(docs/data.md §3) */
+export const FRAUD_RESTRICTION_REASON_CODE = 'FRAUD';
+
 export interface FraudRestrictionRows {
-  restrict(i: { accountId: string; caseId: string; restrictionId: string; version: number; untilMs: number; actedBy: string }): Promise<{ version: number }>;
-  lift(i: { accountId: string; caseId: string; restrictionId: string; version: number; actedBy: string }): Promise<{ version: number }>;
-  activeForCase(caseId: string): Promise<readonly { accountId: string; caseId: string; restrictionId: string; untilMs: number; version: number }[]>;
+  restrict(i: { accountId: string; caseId: string; restrictionId: string; version: number; untilMs: number; actedBy: string }): Promise<FraudRestrictionState>;
+  lift(i: { accountId: string; caseId: string; restrictionId: string; version: number; actedBy: string }): Promise<FraudRestrictionState>;
+  activeForCase(caseId: string): Promise<readonly ({ accountId: string; caseId: string; restrictionId: string; untilMs: number } & FraudRestrictionState)[]>;
 }
 
 export interface FraudCaseNotifier {
