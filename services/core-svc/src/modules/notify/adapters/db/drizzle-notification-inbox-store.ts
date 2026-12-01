@@ -61,6 +61,16 @@ export class DrizzleNotificationInboxStore implements NotificationInboxStore {
     return rows.length > 0;
   }
 
+  async markAllRead(accountId: string, now: Date): Promise<number> {
+    // 안 읽은 행만 고른다. 이미 읽은 행의 첫 읽은 시각은 건드리지 않는다(멱등)
+    const rows = await this.db.db
+      .update(notificationInbox)
+      .set({ readAt: sql`coalesce(${notificationInbox.readAt}, ${now.toISOString()}::timestamptz)` })
+      .where(and(eq(notificationInbox.accountId, accountId), isNull(notificationInbox.readAt)))
+      .returning({ id: notificationInbox.id });
+    return rows.length;
+  }
+
   async insert(record: NotificationInboxRecord): Promise<{ created: boolean }> {
     // ON CONFLICT의 충돌 대상을 적으면 그 칸을 읽을 SELECT 권한이 필요하다. 대상 없이 두면
     // (account_id, logical_key) 유일 제약이 알아서 걸러 내고, core_notify는 INSERT만 가지면 된다.

@@ -31,6 +31,16 @@ export class MemoryNotificationInboxStore implements NotificationInboxStore {
     return false;
   }
 
+  async markAllRead(accountId: string, now: Date): Promise<number> {
+    let changed = 0;
+    for (const [key, row] of this.rows) {
+      if (row.accountId !== accountId || row.readAt !== null) continue;
+      this.rows.set(key, { ...row, readAt: now });
+      changed += 1;
+    }
+    return changed;
+  }
+
   async insert(record: NotificationInboxRecord): Promise<{ created: boolean }> {
     const key = keyOf(record.accountId, record.logicalKey);
     if (this.rows.has(key)) return { created: false };

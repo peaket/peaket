@@ -11,6 +11,8 @@ export interface NotificationInboxReader {
   countUnread(accountId: string): Promise<number>;
   /** 내 계정 행만 읽음으로 바꾼다. 없거나 남의 행이면 false. 이미 읽었으면 읽은 시각을 그대로 둔다 */
   markRead(accountId: string, notificationId: string, now: Date): Promise<boolean>;
+  /** 내 계정의 안 읽은 행을 모두 읽음으로 바꾸고 바꾼 수를 돌려준다. 이미 읽은 행의 시각은 그대로 둔다 */
+  markAllRead(accountId: string, now: Date): Promise<number>;
 }
 
 /** 발송기(core_notify)가 쓰는 넣기 포트 */

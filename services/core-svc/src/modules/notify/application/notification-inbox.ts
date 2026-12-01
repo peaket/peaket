@@ -1,5 +1,5 @@
-// 알림함 유스케이스: 내 목록(최근 순·커서·분류·안 읽음)과 하나 읽음(멱등, 남의 항목 404).
-// 정본: docs/features/notify.md §4.11, docs/api/openapi.yaml listNotifications·createNotificationRead, ADR-0390.
+// 알림함 유스케이스: 내 목록(최근 순·커서·분류·안 읽음), 안 읽은 수, 하나 읽음·모두 읽음(멱등).
+// 정본: docs/features/notify.md §4.11, docs/api/openapi.yaml listNotifications·getNotificationUnreadCount·createNotificationRead·createNotificationReadAll, ADR-0390.
 import { type Clock, ProblemError } from '@peaket/platform';
 import {
   decodeNotificationInboxCursor,
@@ -61,5 +61,15 @@ export class NotificationInbox {
   async markRead(accountId: string, notificationId: string): Promise<void> {
     const found = await this.d.store.markRead(accountId, notificationId, new Date(this.d.clock.now()));
     if (!found) throw problem('notification-not-found', 404, '알림을 찾을 수 없습니다');
+  }
+
+  /** 머리 배지용 안 읽은 수. 본인 것만 센다 */
+  async unreadCount(accountId: string): Promise<{ count: number }> {
+    return { count: await this.d.store.countUnread(accountId) };
+  }
+
+  /** 본인 것의 안 읽은 행만 읽음으로 바꾼다. 이미 읽은 행의 첫 읽은 시각은 그대로 둔다(멱등) */
+  async markAllRead(accountId: string): Promise<void> {
+    await this.d.store.markAllRead(accountId, new Date(this.d.clock.now()));
   }
 }

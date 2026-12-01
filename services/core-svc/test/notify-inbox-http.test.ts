@@ -68,6 +68,8 @@ const seed = async (o: {
 const list = (accountId: string, query = '') => svc.http.inject({ method: 'GET', url: `/v1/notifications${query}`, headers: fan(accountId) });
 const read = (accountId: string, notificationId: string) =>
   svc.http.inject({ method: 'POST', url: `/v1/notifications/${notificationId}/read`, headers: fan(accountId) });
+const unreadCount = (accountId: string) => svc.http.inject({ method: 'GET', url: '/v1/notification-unread-count', headers: fan(accountId) });
+const readAll = (accountId: string) => svc.http.inject({ method: 'POST', url: '/v1/notification-read-all', headers: fan(accountId) });
 const body = (r: { payload: string }) => JSON.parse(r.payload) as Record<string, unknown>;
 const itemsOf = (r: { payload: string }) => body(r).items as { notificationId: string; category: string; title: string; body: string; url: string | null; createdAt: string; readAt: string | null }[];
 const rowOf = (id: string): NotificationInboxRecord => [...store.rows.values()].find((r) => r.id === id)!;
@@ -257,5 +259,77 @@ describe('N-T33 알림함 개인정보·보존 칸', () => {
     expect((await read(account, first.id)).statusCode).toBe(204);
     expect(rowOf(first.id).createdAt).toEqual(createdAt);
     expect(rowOf(first.id).readAt).not.toBeNull();
+  });
+});
+
+describe('N-T33 알림함 안 읽은 수·모두 읽음', () => {
+  test('N-T33 ⑧ 안 읽은 수는 본인 것의 read_at IS NULL만 센다', async () => {
+    const account = randomUUID();
+    const other = randomUUID();
+    await seed({ accountId: account });
+    await seed({ accountId: account });
+    const alreadyRead = await seed({ accountId: account, readAt: new Date(NOW_MS) });
+    await seed({ accountId: other });
+
+    const mine = await unreadCount(account);
+    expect(mine.statusCode).toBe(200);
+    expect(mine.headers['cache-control']).toBe('private, no-store');
+    expect(body(mine)).toEqual({ count: 2 });
+    expect(body(await unreadCount(other))).toEqual({ count: 1 });
+    expect(rowOf(alreadyRead.id).readAt).toEqual(new Date(NOW_MS));
+
+    // 목록의 unreadCount와 같은 값이다
+    expect(body(await list(account)).unreadCount).toBe(2);
+  });
+
+  test('N-T33 ⑨ 모두 읽음은 본인 것만 바꾸고 응답은 204, no-store다', async () => {
+    const account = randomUUID();
+    const oldRead = await seed({ accountId: account, readAt: new Date(NOW_MS - 1_000) });
+    const unread1 = await seed({ accountId: account });
+    const unread2 = await seed({ accountId: account });
+
+    const r = await readAll(account);
+    expect(r.statusCode).toBe(204);
+    expect(r.headers['cache-control']).toBe('private, no-store');
+    expect(body(await unreadCount(account))).toEqual({ count: 0 });
+    expect(itemsOf(await list(account, '?unreadOnly=true'))).toEqual([]);
+    expect(rowOf(unread1.id).readAt).toEqual(new Date(clock.now()));
+    expect(rowOf(unread2.id).readAt).toEqual(new Date(clock.now()));
+    expect(rowOf(oldRead.id).readAt).toEqual(new Date(NOW_MS - 1_000));
+  });
+
+  test('N-T33 ⑩ 모두 읽음을 두 번 불러도 첫 읽은 시각을 지킨다', async () => {
+    const account = randomUUID();
+    const row = await seed({ accountId: account });
+    const before = clock.now();
+
+    expect((await readAll(account)).statusCode).toBe(204);
+    const firstReadAt = rowOf(row.id).readAt;
+    expect(firstReadAt).toEqual(new Date(before));
+
+    clock.advance(60_000);
+    expect((await readAll(account)).statusCode).toBe(204);
+    expect(rowOf(row.id).readAt).toEqual(firstReadAt);
+    expect(body(await unreadCount(account))).toEqual({ count: 0 });
+    clock.advance(-60_000);
+  });
+
+  test('N-T33 ⑪ 남의 계정 안 읽은 행은 그대로 둔다', async () => {
+    const me = randomUUID();
+    const other = randomUUID();
+    const mine = await seed({ accountId: me });
+    const theirs = await seed({ accountId: other });
+
+    expect((await readAll(me)).statusCode).toBe(204);
+    expect(rowOf(mine.id).readAt).not.toBeNull();
+    expect(rowOf(theirs.id).readAt).toBeNull();
+    expect(body(await unreadCount(other))).toEqual({ count: 1 });
+  });
+
+  test('N-T33 ⑫ 로그인하지 않은 안 읽은 수·모두 읽음 요청은 401이다', async () => {
+    const anonymousCount = await svc.http.inject({ method: 'GET', url: '/v1/notification-unread-count' });
+    expect(anonymousCount.statusCode).toBe(401);
+    const anonymousReadAll = await svc.http.inject({ method: 'POST', url: '/v1/notification-read-all' });
+    expect(anonymousReadAll.statusCode).toBe(401);
   });
 });

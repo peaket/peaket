@@ -185,4 +185,28 @@ describe('0062 알림함(실제 PostgreSQL)', () => {
     expect(await rows('select count(*)::int as n from notification_job where dedup_key = $1', [failed.dedupKey])).toEqual([{ n: 0 }]);
     expect(await rows('select count(*)::int as n from notification_inbox where logical_key = $1', [inbox.logicalKey])).toEqual([{ n: 0 }]);
   });
+
+  test('N-T33 ⑨ Drizzle 모두 읽음은 본인 안 읽은 행만 바꾸고 두 번 불러도 첫 읽은 시각을 지킨다', async () => {
+    const account = randomUUID();
+    const other = randomUUID();
+    const appStore = new DrizzleNotificationInboxStore(app);
+    const notifyStore = new DrizzleNotificationInboxStore(notify);
+    const first = record({ accountId: account, createdAt: new Date(NOW) });
+    const second = record({ accountId: account, createdAt: new Date(NOW + 1_000) });
+    const oldRead = record({ accountId: account, createdAt: new Date(NOW + 2_000), readAt: new Date(NOW - 5_000) });
+    const theirs = record({ accountId: other, createdAt: new Date(NOW + 3_000) });
+    for (const r of [first, second, oldRead, theirs]) expect(await notifyStore.insert(r)).toEqual({ created: true });
+
+    expect(await appStore.countUnread(account)).toBe(2);
+    expect(await appStore.markAllRead(account, new Date(NOW + 10_000))).toBe(2);
+    expect(await appStore.countUnread(account)).toBe(0);
+    expect(await appStore.markAllRead(account, new Date(NOW + 20_000))).toBe(0);
+    expect(await appStore.countUnread(other)).toBe(1);
+
+    const mine = await appStore.list(account, { categories: [], unreadOnly: false, cursor: null, limit: 20 });
+    expect(mine.find((r) => r.id === first.id)?.readAt).toEqual(new Date(NOW + 10_000));
+    expect(mine.find((r) => r.id === second.id)?.readAt).toEqual(new Date(NOW + 10_000));
+    expect(mine.find((r) => r.id === oldRead.id)?.readAt).toEqual(new Date(NOW - 5_000));
+    expect((await appStore.list(other, { categories: [], unreadOnly: false, cursor: null, limit: 20 }))[0]?.readAt).toBeNull();
+  });
 });
