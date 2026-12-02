@@ -20,8 +20,9 @@ import {
   type NotificationTemplateRecord,
   type NotificationTemplateSummaryView,
   type NotificationEvent,
-  type NotificationStatus,
   type NotificationLocale,
+  type NotificationStatus,
+  type ProviderStatus,
 } from '../domain/notification-template.js';
 import {
   NotificationTemplateExistsError,
@@ -66,13 +67,37 @@ const reusedKey = (): ProblemError => new ProblemError({ type: 'idempotency-key-
 const versionExists = (): ProblemError => new ProblemError({ type: 'notification-template-version-exists', status: 409, title: '이미 있는 템플릿 판입니다' });
 const invalidState = (): ProblemError => new ProblemError({ type: 'notification-template-invalid-state', status: 409, title: '지금 상태에서는 할 수 없습니다' });
 const reviewRequired = (): ProblemError => new ProblemError({ type: 'notification-template-review-required', status: 409, title: '내부 검토를 마쳐야 합니다' });
-const hashMismatch = (): ProblemError => new ProblemError({ type: 'notification-template-hash-mismatch', status: 409, title: '검토한 문안과 지금 코드가 다릅니다' });
 const activationForbidden = (): ProblemError => new ProblemError({ type: 'notification-template-activation-forbidden', status: 403, title: '제출자와 다른 사람이 활성해야 합니다' });
 const reviewSelfForbidden = (): ProblemError => new ProblemError({ type: 'notification-template-review-self-forbidden', status: 403, title: '등록자와 같은 사람은 검토할 수 없습니다' });
 const reasonRequired = (detail: string): ProblemError => new ProblemError({ type: 'notification-template-reason-required', status: 422, title: '사유를 적어 주세요', detail });
 const codeMissing = (): ProblemError => new ProblemError({ type: 'notification-template-code-missing', status: 422, title: '코드에 있는 판이 아니거나 해시를 만들 수 없습니다' });
 const providerUnavailable = (cause?: unknown): ProblemError =>
   new ProblemError({ type: 'notify-sender-unavailable', status: 503, title: '알림 발송기를 쓸 수 없습니다', retryAfterSeconds: 5, cause });
+
+/** 정합 한 바퀴가 읽는 판 상한. 판은 종류×언어×판 수라 이보다 훨씬 적다 */
+export const NOTIFICATION_TEMPLATE_RECONCILE_SCAN_LIMIT = 1_000;
+
+export interface NotificationTemplateReconcileResult {
+  readonly checked: number;
+  readonly changed: number;
+  /** 장부와 제공자가 달라 바로잡았거나 살핀 수 */
+  readonly mismatched: number;
+  readonly suspended: number;
+  readonly rejected: number;
+  /** 제공자에 닿지 못해 이번 바퀴에 확인하지 못한 수 */
+  readonly failed: number;
+}
+
+/** 정합이 판 하나를 보고 돌려주는 결과. alerts·지표는 바깥 한 바퀴가 이 값으로 모은다 */
+interface ReconcileOutcome {
+  readonly failed: boolean;
+  readonly mismatch: boolean;
+  readonly changed: boolean;
+  readonly suspended: boolean;
+  readonly suspendedFromActive: boolean;
+  readonly rejectedReason: string | null;
+  readonly providerStatus?: ProviderStatus;
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -191,7 +216,7 @@ export class NotificationTemplates {
       if (registered?.actorId === actor.accountId) throw reviewSelfForbidden();
 
       const def = this.d.catalog.get(current.kind, current.locale, current.version);
-      if (definitionMatches(current, def) !== 'ok') throw hashMismatch();
+      if (definitionMatches(current, def) !== 'ok') throw this.hashMismatch();
 
       const decision = input.decision;
       const note = noteOf(input.note, 1_000, '반려 사유를 1~1,000자로 적어 주세요');
@@ -225,12 +250,13 @@ export class NotificationTemplates {
       if (!current) throw notFound();
       if (current.status !== 'READY') throw invalidState();
       const def = this.d.catalog.get(current.kind, current.locale, current.version);
-      if (!def || definitionMatches(current, def) !== 'ok') throw hashMismatch();
+      if (!def || definitionMatches(current, def) !== 'ok') throw this.hashMismatch();
 
       let submitted;
       try {
         submitted = await this.d.provider.submit(current, def);
       } catch (e) {
+        this.d.signals?.submitted('error');
         if (e instanceof NotificationTemplateProviderUnavailableError) throw providerUnavailable(e);
         throw e;
       }
@@ -251,6 +277,8 @@ export class NotificationTemplates {
       if (target === 'REJECTED') writes.push(this.event(current, 'PROVIDER_REJECTED', null, next.rejectReasonCode, null, now));
       if (target === 'SUSPENDED') writes.push(this.event(current, 'SUSPENDED', null, submitted.providerStatus, null, now));
       if (!(await this.d.store.save(next, current.status, writes))) throw invalidState();
+      this.d.signals?.submitted(submitResultOf(submitted.providerStatus));
+      if (target === 'REJECTED') this.d.signals?.rejected(next.rejectReasonCode ?? 'OTHER');
       await this.d.audit.record({ action: 'NOTIFICATION_TEMPLATE_SUBMITTED', templateId: next.id, slug: next.templateCode, actorId: actor.accountId, role: actor.role, version: next.version, atMs: now });
       return notificationTemplateView(next);
     });
@@ -291,8 +319,140 @@ export class NotificationTemplates {
     if (suspended) writes.push(this.event(current, 'SUSPENDED', null, reported.providerStatus, null, now));
     const changed = target !== current.status || reported.providerStatus !== current.providerStatus || providerTemplateId !== current.providerTemplateId;
     if ((writes.length > 0 || changed) && !(await this.d.store.save(next, current.status, writes))) throw invalidState();
+    if (rejected) this.d.signals?.rejected(next.rejectReasonCode ?? 'OTHER');
     await this.d.audit.record({ action: 'NOTIFICATION_TEMPLATE_PROVIDER_REFRESHED', templateId: next.id, slug: next.templateCode, actorId: actor.accountId, role: actor.role, version: next.version, atMs: now });
     return notificationTemplateView(next);
+  }
+
+  /**
+   * 15분 [가정] 정합(ADR-0391 결정 7, notify §4.12.4). ACTIVE·SUBMITTED 판의 제공자 상태를 읽어
+   * 밖에서 승인·반려된 것은 반영하고, ACTIVE가 정지·삭제됐으면 SUSPENDED와 SEV2를 남긴다.
+   * 제공자에 닿지 못한 판은 장부를 바꾸지 않고 failed로 센다(다음 바퀴에 다시 본다).
+   */
+  async reconcile(): Promise<NotificationTemplateReconcileResult> {
+    const now = this.d.clock.now();
+    const rows = await this.d.store.list({ limit: NOTIFICATION_TEMPLATE_RECONCILE_SCAN_LIMIT });
+    this.#publishInventory(rows, now);
+    const summary = { checked: 0, changed: 0, mismatched: 0, suspended: 0, rejected: 0, failed: 0 };
+
+    for (const row of rows) {
+      if (row.status !== 'ACTIVE' && row.status !== 'SUBMITTED') continue;
+      summary.checked++;
+      const out = await this.#reconcileOne(row, now);
+      if (out.failed) {
+        summary.failed++;
+        continue;
+      }
+      if (out.mismatch) {
+        summary.mismatched++;
+        this.d.signals?.reconcileMismatch();
+      }
+      if (!out.changed) continue;
+      summary.changed++;
+      if (out.rejectedReason !== null) {
+        summary.rejected++;
+        this.d.signals?.rejected(out.rejectedReason);
+      }
+      if (out.suspended) summary.suspended++;
+      if (out.suspendedFromActive && this.d.alerts) {
+        await this.d.alerts.raise({
+          eventKey: `notify-template:${row.id}`,
+          kind: 'NOTIFICATION_TEMPLATE_SUSPENDED',
+          severity: 'SEV2',
+          source: 'ops-svc',
+          reason: '알림톡 템플릿 판이 제공자에서 정지·삭제되었습니다',
+          detail: { templateId: row.id, kind: row.kind, locale: row.locale, version: row.version, providerStatus: out.providerStatus },
+          atMs: now,
+        });
+      }
+    }
+    return summary;
+  }
+
+  /** 판 하나의 제공자 상태를 읽어 장부에 반영한다. 저장은 기대 상태 조건부라 사람의 동시 조작을 덮지 않는다 */
+  async #reconcileOne(row: NotificationTemplateRecord, now: number): Promise<ReconcileOutcome> {
+    let reported;
+    try {
+      reported = await this.d.provider.refresh(row);
+    } catch {
+      // 설정 없음·인증 실패·시간 초과. 장부는 그대로 두고 다음 바퀴에 다시 본다
+      return { failed: true, mismatch: false, changed: false, suspended: false, suspendedFromActive: false, rejectedReason: null };
+    }
+    const mapped = statusForProvider(reported.providerStatus);
+    const reportedId = typeof reported.providerTemplateId === 'string' ? reported.providerTemplateId.trim() : '';
+    const providerTemplateId = reportedId !== '' ? reportedId : row.providerTemplateId;
+
+    let target: NotificationStatus = row.status;
+    let differs = false;
+    if (row.status === 'ACTIVE') {
+      if (reported.providerStatus === 'SUSPENDED' || reported.providerStatus === 'DELETED') {
+        target = 'SUSPENDED';
+        differs = true;
+      } else if (mapped === 'SUBMITTED' || mapped === 'REJECTED') {
+        // 장부는 ACTIVE인데 제공자는 승인 전·반려다. 지금 판을 내리지는 않고 불일치로만 센다
+        differs = true;
+      }
+    } else if (mapped === 'APPROVED' || mapped === 'REJECTED' || mapped === 'SUSPENDED') {
+      target = mapped;
+      differs = true;
+    }
+
+    const becameRejected = target === 'REJECTED';
+    const becameSuspended = target === 'SUSPENDED';
+    const decidedNow = target !== row.status && (target === 'APPROVED' || target === 'REJECTED' || target === 'SUSPENDED');
+    const next: NotificationTemplateRecord = {
+      ...row,
+      status: target,
+      providerStatus: reported.providerStatus,
+      providerTemplateId,
+      rejectReasonCode: becameRejected ? (reported.rejectReasonCode ?? rejectReasonFromComments(reported.comments)) : row.rejectReasonCode,
+      providerDecidedAtMs: decidedNow ? now : row.providerDecidedAtMs,
+      // ACTIVE가 제공자에서 정지·삭제되면 활성 자리에서 내려온다(부분 유일 인덱스도 비운다)
+      retiredAtMs: becameSuspended && row.status === 'ACTIVE' ? now : row.retiredAtMs,
+    };
+    const writes: NotificationTemplateEventRecord[] = [];
+    if (mapped === 'APPROVED' && row.status === 'SUBMITTED') writes.push(this.event(row, 'PROVIDER_APPROVED', null, null, null, now));
+    if (becameRejected) writes.push(this.event(row, 'PROVIDER_REJECTED', null, next.rejectReasonCode, null, now));
+    if (becameSuspended) writes.push(this.event(row, 'SUSPENDED', null, reported.providerStatus, null, now));
+
+    const stateChanged = target !== row.status || reported.providerStatus !== row.providerStatus || providerTemplateId !== row.providerTemplateId;
+    if (!stateChanged && writes.length === 0) {
+      return { failed: false, mismatch: differs, changed: false, suspended: false, suspendedFromActive: false, rejectedReason: null, providerStatus: reported.providerStatus };
+    }
+    // 그사이 사람이 먼저 상태를 바꿨으면 이번 바퀴는 건너뛴다(다음 바퀴에 다시 본다)
+    if (!(await this.d.store.save(next, row.status, writes))) {
+      return { failed: false, mismatch: differs, changed: false, suspended: false, suspendedFromActive: false, rejectedReason: null, providerStatus: reported.providerStatus };
+    }
+    return {
+      failed: false,
+      mismatch: differs,
+      changed: true,
+      suspended: becameSuspended,
+      suspendedFromActive: becameSuspended && row.status === 'ACTIVE',
+      rejectedReason: becameRejected ? (next.rejectReasonCode ?? 'OTHER') : null,
+      providerStatus: reported.providerStatus,
+    };
+  }
+
+  /** 정합 한 바퀴가 지금 장부를 세어 상태·심사 나이 게이지를 낸다 */
+  #publishInventory(rows: readonly NotificationTemplateRecord[], now: number): void {
+    const counts = new Map<string, number>();
+    let internalAgeMs = 0;
+    let providerAgeMs = 0;
+    for (const row of rows) {
+      const key = `${row.kind}|${row.locale}|${row.status}`;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+      if (row.status === 'DRAFT' || row.status === 'IN_REVIEW') internalAgeMs = Math.max(internalAgeMs, now - row.createdAtMs);
+      if (row.status === 'SUBMITTED' && row.submittedAtMs !== null) providerAgeMs = Math.max(providerAgeMs, now - row.submittedAtMs);
+    }
+    this.d.signals?.statusCounts(counts);
+    this.d.signals?.reviewAgeHours({ internal: internalAgeMs / 3_600_000, provider: providerAgeMs / 3_600_000 });
+  }
+
+  /** 검토 뒤 코드 문안이 바뀌었다. 지표를 세고 409로 막는다 */
+  private hashMismatch(): ProblemError {
+    this.d.signals?.hashMismatch();
+    return new ProblemError({ type: 'notification-template-hash-mismatch', status: 409, title: '검토한 문안과 지금 코드가 다릅니다' });
   }
 
   async activate(id: string, note: string | undefined, actor: NotificationTemplateActor, idem: NotificationTemplateIdempotencyInput): Promise<NotificationTemplateSummaryView> {
@@ -301,7 +461,7 @@ export class NotificationTemplates {
       if (!current) throw notFound();
       if (current.status !== 'APPROVED') throw invalidState();
       const def = this.d.catalog.get(current.kind, current.locale, current.version);
-      if (definitionMatches(current, def) !== 'ok') throw hashMismatch();
+      if (definitionMatches(current, def) !== 'ok') throw this.hashMismatch();
       if (current.submittedBy !== null && current.submittedBy === actor.accountId) throw activationForbidden();
 
       const memo = noteOf(note, 1_000, '활성 사유·메모는 1,000자까지입니다');
@@ -395,5 +555,23 @@ export class NotificationTemplates {
     const value = await run();
     await this.d.idempotency.remember(accountRef, operation, idem.key, idem.requestHash, JSON.stringify(value), now);
     return value;
+  }
+}
+
+/** 제출 응답의 제공자 상태를 지표 결과 라벨로 옮긴다 */
+function submitResultOf(status: ProviderStatus): 'submitted' | 'approved' | 'rejected' | 'suspended' | 'unknown' {
+  switch (status) {
+    case 'APPROVED':
+      return 'approved';
+    case 'REJECTED':
+      return 'rejected';
+    case 'SUSPENDED':
+    case 'DELETED':
+      return 'suspended';
+    case 'UNKNOWN':
+      return 'unknown';
+    case 'PENDING':
+    case 'INSPECTING':
+      return 'submitted';
   }
 }

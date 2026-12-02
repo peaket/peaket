@@ -132,7 +132,7 @@ export class SolapiSmsTransport implements SmsTransport {
     if (this.#limiter && !this.#limiter.take()) throw new SmsTransportError('RETRYABLE', 'rate-limited', 429);
     const templateId = input.kind && this.o.alimtalk ? solapiTemplateIdOf(this.o.alimtalk.templates, input.kind, input.locale, input.templateVersion) : undefined;
     if (input.kind && this.o.alimtalk && !templateId) {
-      throw new SmsTransportError('PERMANENT', `template-missing: ${input.kind}`, 400);
+      throw new SmsTransportError('PERMANENT', `template-missing: ${input.kind}`, 400, undefined, 'template-missing');
     }
     const to = domesticPhoneOf(input.to);
     if (!to) throw new SmsTransportError('PERMANENT', 'foreign-or-invalid-phone', 400);

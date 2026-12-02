@@ -1,6 +1,6 @@
 export { NoticeTemplatesModule, type DatabaseNoticeTemplatesWiring, type MemoryNoticeTemplatesWiring } from './notice-templates.module.js';
 export { NoticeTemplates } from './application/notice-templates.js';
-export { NotificationTemplates } from './application/notification-templates.js';
+export { NotificationTemplates, type NotificationTemplateReconcileResult } from './application/notification-templates.js';
 export { MemoryNoticeTemplateStore } from './adapters/memory-notice-template-store.js';
 export { MemoryNotificationTemplateStore } from './adapters/memory-notification-template-store.js';
 export { DrizzleNoticeTemplateStore } from './adapters/db/drizzle-notice-template-store.js';
@@ -10,6 +10,8 @@ export { CodeNotificationTemplateCatalog } from './adapters/notification-templat
 export { MemoryNotificationTemplateProvider, UnavailableNotificationTemplateProvider } from './adapters/memory-notification-template-provider.js';
 export { GrpcCoreNotificationTemplateProvider, TEMPLATE_PROVIDER_DEADLINE_MS, providerStatusOfProto, type GrpcCoreNotificationTemplateProviderOptions } from './adapters/grpc-core-notification-template-provider.js';
 export { notificationTemplateProviderFromEnv, type NotificationTemplateWiring } from './adapters/wiring.js';
+export { OpsAlertNotificationTemplates } from './adapters/ops-alert-notification-templates.js';
+export { PromNotificationTemplateSignals } from './adapters/prom-notification-template-signals.js';
 export { MemoryNotificationTemplateIdempotency } from './adapters/memory-notification-template-idempotency.js';
 export { NoopNoticeTemplateAudit, UnavailableNoticeReauth } from './adapters/defaults.js';
 export * from './domain/notice-template.js';

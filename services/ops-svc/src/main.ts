@@ -27,6 +27,8 @@ import { AuditSignals, DrizzleAuditChain, auditEnvName } from './modules/audit/i
 import { CORE_APPLY_RETRY_MS, EventCancellations, PromEventCancellationSignals } from './modules/event-cancellations/index.js';
 import { AwsWafIpSets, ControlFanout, ControlPreviewDryRunSource, DrizzleApplyChecks, DrizzleControlDeliveries, GrpcPgAssignmentCheck, GrpcPgSwitchResolver, HttpCoreSaleStart, HttpOnsaleScheduleSource, MemoryCdnEdgeSettings, MemoryEntryMode, MemoryWafBlocks, PromCommandSignals, settingsProbeFromEnv, wafIpSetsConfigFromEnv, type HandleCommandEvent } from './modules/commands/index.js';
 import { DrizzleOpsAlertStore } from './modules/alerts/index.js';
+import { NotificationTemplates, PromNotificationTemplateSignals } from './modules/notice-templates/index.js';
+import { NotificationTemplateReconcileJob } from './jobs/notification-template-reconcile.js';
 import { GrpcPurchasePriorityGrants, HttpPurchasePriorityGrants, HttpQueuePriorityGrantCopies } from './modules/priority/index.js';
 import { GrpcTicketScannerDevices } from './modules/scanner-devices/index.js';
 import { HttpCoreCompliance } from './modules/compliance/index.js';
@@ -328,6 +330,7 @@ const research = researchWiring.enabled
 // 명령·감사 체인 지표(BAT-355): ops_command_dry_run_unavailable_total, ops_audit_mac_lag_seconds, ops_audit_kms_failover_total. 서비스를 만든 뒤 레지스트리에 붙인다
 const commandSignals = new PromCommandSignals();
 const auditSignals = new AuditSignals();
+const notificationTemplateSignals = new PromNotificationTemplateSignals();
 const service = await createService({
   name: SERVICE,
   adminAuthz,
@@ -367,6 +370,7 @@ const service = await createService({
       signals: botReviewSignals,
       accountRef: (accountId: string) => botReviewActorRef.ref(accountId),
     },
+    noticeTemplates: { signals: notificationTemplateSignals },
     onCommandEvent: (h) => (commandEvents = h),
     commandExtras: { signals: commandSignals, pgAssignment, ...(wafIpSets ? { blockIpSets: wafIpSets } : {}), ...(edgePorts ? { edge: edgePorts } : {}), dryRunSources: { ADMISSION_TARGET: previewSource, KILL_SWITCH: previewSource }, settingsApply: { probe: settingsProbeFromEnv(process.env), store: new DrizzleApplyChecks(database), alerts: new DrizzleOpsAlertStore(database) }, ...(coreUrl ? { onsaleSchedule: { source: new HttpOnsaleScheduleSource({ baseUrl: coreUrl, token: process.env.PEAKET_INTERNAL_TOKEN }) } } : {}), control: { fanout: controlFanout, deliveries: new DrizzleControlDeliveries(database), ...(pgSwitchResolver ? { pgSwitch: pgSwitchResolver } : {}), simulatorPg: ['local', 'ci'].includes(process.env.PEAKET_ENV ?? '') } },
     auditSignals,
@@ -398,6 +402,7 @@ realtimeTable.deps.board.setLog(service.logger);
 for (const warning of realtimeTable.warnings) service.logger.warn({}, warning);
 for (const warning of fanLookup.warnings) service.logger.warn({}, warning);
 csDispatchSignals.register(service.metrics.registry);
+notificationTemplateSignals.register(service.metrics.registry);
 if (csAppealPorts.missing.length > 0) {
   service.logger.warn({ missing: csAppealPorts.missing }, '추가 검증 이의 처리 주소가 없어 그 보낼 호출을 NOT_CONFIGURED로 쌓아 둔다(local·ci·demo만 허락한다)');
 }
@@ -425,6 +430,9 @@ if (controlTargets.missing.length > 0) service.logger.warn({ services: controlTa
 // 종료 세션 목록(ADR-0333 결정 2): 듣기 전에 두 제어 토픽을 읽기 시작한다(다 읽어야 /ready 200). 브로커가 없으면 local·ci만 경고로 끄고 그 밖은 여기서 시작에 실패한다
 const controlSync = startServiceControlSync(service, process.env);
 await service.listen();
+// 알림 템플릿 15분 [가정] 정합(ADR-0391 결정 7): ACTIVE·SUBMITTED 판의 제공자 상태를 다시 읽는다. 한 바퀴 실패는 다음 바퀴가 잇는다
+const notificationTemplateReconcile = service.app ? new NotificationTemplateReconcileJob(service.app.get(NotificationTemplates), service.logger) : undefined;
+notificationTemplateReconcile?.start();
 // core 회차 상태 반영 다시 하기(1분 [가정], BAT-420-rest GAT-110, R-T41 ③). 잡기 뒤 미루기(SKIP LOCKED)라 파드 여럿이 함께 돌려도 한 요청은 한쪽만 부른다
 const coreApplyTimer = cancellationDeps.core
   ? setInterval(() => {
@@ -491,6 +499,7 @@ process.once('SIGTERM', () => {
   if (coreApplyTimer) clearInterval(coreApplyTimer);
   fraudActionSweep?.stop();
   restrictionResend?.stop();
+  notificationTemplateReconcile?.stop();
   researchSweep?.stop();
   snapshotVerifySweep.stop();
   approvalTick.stop();

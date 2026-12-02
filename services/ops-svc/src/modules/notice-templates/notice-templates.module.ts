@@ -2,6 +2,7 @@
 // 감사·재인증 확인기·현재 사용 여부는 AppModule이 넘기고, 없으면 닫힌 기본값을 쓴다.
 import { type DynamicModule, Module, type Provider } from '@nestjs/common';
 import { type Clock, CLOCK, type Database } from '@peaket/platform';
+import type { OpsAlertStore } from '../alerts/index.js';
 import { NoopNoticeTemplateAudit, UnavailableNoticeReauth } from './adapters/defaults.js';
 import { DrizzleNoticeTemplateStore } from './adapters/db/drizzle-notice-template-store.js';
 import { DrizzleNotificationTemplateIdempotency } from './adapters/db/drizzle-notification-template-idempotency.js';
@@ -11,9 +12,10 @@ import { MemoryNotificationTemplateIdempotency } from './adapters/memory-notific
 import { MemoryNotificationTemplateProvider, UnavailableNotificationTemplateProvider } from './adapters/memory-notification-template-provider.js';
 import { MemoryNotificationTemplateStore } from './adapters/memory-notification-template-store.js';
 import { CodeNotificationTemplateCatalog } from './adapters/notification-template-catalog.js';
+import { OpsAlertNotificationTemplates } from './adapters/ops-alert-notification-templates.js';
 import { NoticeTemplates } from './application/notice-templates.js';
 import { NotificationTemplates } from './application/notification-templates.js';
-import type { NotificationTemplateDeps, NotificationTemplateProvider } from './domain/notification-template-ports.js';
+import type { NotificationTemplateDeps, NotificationTemplateProvider, NotificationTemplateSignals } from './domain/notification-template-ports.js';
 import type { NoticeTemplateAudit, NoticeTemplateReauth, NoticeTemplateStore, NoticeTemplateUsage } from './domain/ports.js';
 
 import { NoticeTemplatesController } from './inbound/notice-templates.controller.js';
@@ -30,6 +32,10 @@ export interface MemoryNoticeTemplatesWiring {
   readonly usage?: NoticeTemplateUsage;
   /** F-06-11 알림 템플릿 제공자. 없으면 메모리 흉내다 */
   readonly provider?: NotificationTemplateProvider;
+  /** F-06-11 정합 불일치 SEV2 경보. 없으면 경보를 남기지 않는다 */
+  readonly alerts?: OpsAlertStore;
+  /** F-06-11 notify_template_* 지표. 없으면 지표를 세지 않는다 */
+  readonly signals?: NotificationTemplateSignals;
 }
 export interface DatabaseNoticeTemplatesWiring {
   readonly database: Database;
@@ -38,6 +44,10 @@ export interface DatabaseNoticeTemplatesWiring {
   readonly usage?: NoticeTemplateUsage;
   /** F-06-11 알림 템플릿 제공자. 없으면 닫힌 503이다(AppModule이 PEAKET_CORE_GRPC_URL로 만든다) */
   readonly provider?: NotificationTemplateProvider;
+  /** F-06-11 정합 불일치 SEV2 경보. 없으면 경보를 남기지 않는다 */
+  readonly alerts?: OpsAlertStore;
+  /** F-06-11 notify_template_* 지표. 없으면 지표를 세지 않는다 */
+  readonly signals?: NotificationTemplateSignals;
 }
 
 @Module({})
@@ -56,6 +66,8 @@ export class NoticeTemplatesModule {
       provider: o.provider ?? (o.storage === 'memory' ? new MemoryNotificationTemplateProvider() : new UnavailableNotificationTemplateProvider()),
       idempotency: o.storage === 'memory' ? new MemoryNotificationTemplateIdempotency() : new DrizzleNotificationTemplateIdempotency(o.database),
       audit,
+      ...(o.alerts ? { alerts: new OpsAlertNotificationTemplates(o.alerts) } : {}),
+      ...(o.signals ? { signals: o.signals } : {}),
     };
     const providers: Provider[] = [
       { provide: NOTICE_TEMPLATE_STORE, useValue: store },
@@ -73,6 +85,6 @@ export class NoticeTemplatesModule {
         inject: [CLOCK],
       },
     ];
-    return { module: NoticeTemplatesModule, controllers: [NoticeTemplatesController, NotificationTemplatesController], providers };
+    return { module: NoticeTemplatesModule, controllers: [NoticeTemplatesController, NotificationTemplatesController], providers, exports: [NotificationTemplates] };
   }
 }

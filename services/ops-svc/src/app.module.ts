@@ -34,6 +34,7 @@ import {
   type NoticeTemplateStore,
   type NoticeTemplateUsage,
   type NotificationTemplateProvider,
+  type NotificationTemplateSignals,
 } from './modules/notice-templates/index.js';
 import {
   AuditPartnerNotices,
@@ -175,6 +176,8 @@ interface CommonWiring {
     readonly usage?: NoticeTemplateUsage;
     /** F-06-11 알림 템플릿 제공자(시험). 없으면 운영은 PEAKET_CORE_GRPC_URL, 메모리는 흉내다 */
     readonly provider?: NotificationTemplateProvider;
+    /** F-06-11 notify_template_* 지표. 없으면 지표를 세지 않는다 */
+    readonly signals?: NotificationTemplateSignals;
   };
   /** 파트너 긴급 공지(F-03-5 OPS-410): 시험 저장소·감사·회차 실재 확인. 없으면 메모리·감사 체인·회차 검사 생략 */
   readonly partnerNotices?: {
@@ -509,6 +512,8 @@ export class AppModule {
             audit: o.noticeTemplates?.audit ?? new AuditNoticeTemplates(chain),
             reauth: o.noticeTemplates?.reauth ?? o.approvals?.reauth ?? o.payouts?.reauth ?? new UnavailableApprovalVerifier(),
             provider: notificationTemplateProviderFromEnv(process.env, o.noticeTemplates ?? {}),
+            alerts,
+            ...(o.noticeTemplates?.signals ? { signals: o.noticeTemplates.signals } : {}),
             ...(o.noticeTemplates?.usage ? { usage: o.noticeTemplates.usage } : {}),
           }),
           PartnerNoticesModule.register({
@@ -589,6 +594,8 @@ export class AppModule {
           audit: o.noticeTemplates?.audit ?? new AuditNoticeTemplates(chain),
           reauth: o.noticeTemplates?.reauth ?? o.approvals?.reauth ?? o.payouts?.reauth ?? new UnavailableApprovalVerifier(),
           ...(o.noticeTemplates?.provider ? { provider: o.noticeTemplates.provider } : {}),
+          alerts: memoryAlerts,
+          ...(o.noticeTemplates?.signals ? { signals: o.noticeTemplates.signals } : {}),
           ...(o.noticeTemplates?.usage ? { usage: o.noticeTemplates.usage } : {}),
         }),
         PartnerNoticesModule.register({

@@ -185,6 +185,8 @@ export interface NotifySignals {
   alimtalkResponse?(result: 'accepted' | 'fallback' | 'rejected' | 'retry'): void;
   /** 알림톡이 같은 요청에서 문자로 대체된 수 */
   smsFallback?(): void;
+  /** 활성 알림톡 판(템플릿 ID)이 없어 문자·이메일·웹 푸시로 대체한 수(reason: no_active) */
+  templateFallback?(reason: 'no_active'): void;
   /** 발송 성공의 비용(원). 라벨에 계정·주문·번호를 넣지 않는다 */
   cost?(provider: 'ses' | 'solapi', channel: 'EMAIL' | 'ALIMTALK' | 'SMS' | 'LMS'): void;
   /** 월 예산이 바닥나 SMS 대체를 멈춰야 하는가. 예매 확인서 이메일은 계속 간다 */
@@ -329,6 +331,8 @@ export class SmsTransportError extends Error {
     readonly status?: number,
     /** 대행사 Retry-After(ms). 워커가 max(정본 간격, 이 값)으로 다음 시도를 잡는다 */
     readonly retryAfterMs?: number,
+    /** 알림톡 판이 없어 보내지 못한 경우. 워커가 no_active 대체 지표를 센다 */
+    readonly reason?: 'template-missing',
   ) {
     super(message);
     this.name = 'SmsTransportError';

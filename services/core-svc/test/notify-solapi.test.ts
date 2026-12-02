@@ -93,11 +93,13 @@ function setup(o: { phone?: string | null; getPhoneFails?: boolean; subscription
   };
   const catalog = { calls: [] as { eventId: string; tierIds: readonly string[] }[], async getBookingNotice(eventId: string, tierIds: readonly string[]) { this.calls.push({ eventId, tierIds }); return CATALOG; } };
   const textSkipped: string[] = [];
+  const templateFallbacks: string[] = [];
   const signals = {
     suppressed: () => undefined,
     textSkipped: (r: string) => textSkipped.push(r),
     alimtalkResponse: () => undefined,
     smsFallback: () => undefined,
+    templateFallback: (r: string) => templateFallbacks.push(r),
     cost: () => undefined,
     budgetExhausted: () => o.budgetExhausted ?? false,
   };
@@ -123,7 +125,7 @@ function setup(o: { phone?: string | null; getPhoneFails?: boolean; subscription
     publicOrigin: 'https://peaket.example',
   } as never);
   const event = { type: 'CONFIRMED', eventKey, orderId, eventId: EVENT, accountId, occurredAtMs: NOW, amount: 308_000, items: [{ tierId: 'R' }, { tierId: 'R' }, { tierId: 'S' }] };
-  return { clock, store, mail, push, sms, recipients, accountId, orderId, noticeReader, catalog, signals, textSkipped, intake, worker, event, fixed };
+  return { clock, store, mail, push, sms, recipients, accountId, orderId, noticeReader, catalog, signals, textSkipped, templateFallbacks, intake, worker, event, fixed };
 }
 
 function alimtalkJob(store: MemoryFanNotifyStore, orderId: string, accountId: string): NotificationJob {
@@ -167,6 +169,29 @@ describe('F-06-9 N-T26 예매 확정 알림톡·문자', () => {
     expect(text[0]).toMatchObject({ channel: 'SMS', requestedChannel: 'ALIMTALK' });
     expect(text[0]!.providerMessageId).toBe('solapi-sms-1');
     expect(t.store.deliveries.filter((d) => d.dedupKey.endsWith(':SMS'))).toHaveLength(0);
+  });
+
+  test('N-T36 ㉒ 활성 알림톡 판이 없으면 알림톡을 건너뛰고 notify_template_fallback_total{reason=no_active}·문자 대체로 간다', async () => {
+    const t = setup();
+    await t.intake.bookingConfirmed(t.event);
+    // SolapiSmsTransport가 설정에 그 종류의 템플릿 ID가 없을 때 내는 오류와 같은 모양이다
+    t.sms.fail!.push(new SmsTransportError('PERMANENT', 'template-missing: BOOKING_CONFIRMED', 400, undefined, 'template-missing'));
+    const run = await t.worker.processDue(new Date(NOW + 1_000));
+    expect(run).toMatchObject({ attempted: 3, sent: 2, dead: 1 });
+    expect(t.templateFallbacks).toEqual(['no_active']);
+    // 알림톡 판이 없어도 같은 예매의 문자 대체 작업이 하나 만들어져 다음 바퀴에 나간다
+    expect([...t.store.jobs.keys()].some((k) => k.endsWith(':SMS'))).toBe(true);
+    expect(t.store.deliveries.filter((d) => d.dedupKey.endsWith(':ALIMTALK'))).toHaveLength(1);
+    expect(t.store.deliveries.find((d) => d.dedupKey.endsWith(':ALIMTALK'))?.status).toBe('DEAD');
+  });
+
+  test('N-T36 ㉒-b 대체 지표는 계정·번호 없이 reason 라벨만 쓴다', async () => {
+    const registry = new PlatformMetrics('core-svc').registry;
+    const signals = new PromNotifySignals();
+    signals.register(registry);
+    signals.templateFallback('no_active');
+    const line = (await registry.metrics()).split('\n').find((l) => l.startsWith('notify_template_fallback_total{'));
+    expect(line).toContain('notify_template_fallback_total{reason="no_active"} 1');
   });
 
   test('N-T26 ③ 번호 조회가 늦거나 실패하면 알림톡 작업만 다시 하고 이메일·웹 푸시는 그대로 간다', async () => {

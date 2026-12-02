@@ -57,6 +57,7 @@ export class PromNotifySignals implements NotifySignals {
   readonly #budgetRatio = new Gauge({ name: 'notify_budget_ratio', help: '월 알림 예산 대비 쓴 비율(1이면 100%)', registers: [] });
   readonly #textSkipped = new Counter({ name: 'notify_text_skipped_total', help: '알림톡·문자를 건너뛴 수', labelNames: ['reason'] as const, registers: [] });
   readonly #smsFallback = new Counter({ name: 'notify_sms_fallback_total', help: '알림톡이 같은 요청에서 문자로 대체된 수', registers: [] });
+  readonly #templateFallback = new Counter({ name: 'notify_template_fallback_total', help: '활성 알림톡 판이 없어 문자·이메일·웹 푸시로 대체한 수(ADR-0391 결정 7)', labelNames: ['reason'] as const, registers: [] });
   readonly #alimtalk = new Counter({ name: 'notify_alimtalk_responses_total', help: '알림톡 응답', labelNames: ['provider', 'result'] as const, registers: [] });
   #month = '';
   #monthKrw = 0;
@@ -79,6 +80,7 @@ export class PromNotifySignals implements NotifySignals {
     registry.registerMetric(this.#budgetRatio);
     registry.registerMetric(this.#textSkipped);
     registry.registerMetric(this.#smsFallback);
+    registry.registerMetric(this.#templateFallback);
     registry.registerMetric(this.#alimtalk);
     this.#roll();
     return this;
@@ -123,6 +125,9 @@ export class PromNotifySignals implements NotifySignals {
   }
   smsFallback(): void {
     this.#smsFallback.inc();
+  }
+  templateFallback(reason: 'no_active'): void {
+    this.#templateFallback.inc({ reason });
   }
   alimtalkResponse(result: 'accepted' | 'fallback' | 'rejected' | 'retry'): void {
     this.#alimtalk.inc({ provider: 'solapi', result });

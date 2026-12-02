@@ -458,6 +458,7 @@ export class FanNotificationWorker {
       }
     } catch (e) {
       const err = e instanceof SmsTransportError ? e : new SmsTransportError(smsFailureKind(e), e instanceof Error ? e.message : 'transport-error');
+      if (err.reason === 'template-missing') this.d.signals?.templateFallback?.('no_active');
       if (err.kind === 'PERMANENT') {
         this.d.signals?.alimtalkResponse?.('rejected');
         // 대행사가 같은 요청에서 대체하지 못한 경우에만 같은 예매의 문자 작업을 하나 더 만든다(둘 다 보내지 않는다)

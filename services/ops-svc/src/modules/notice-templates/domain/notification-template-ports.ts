@@ -79,6 +79,43 @@ export interface NotificationTemplateProvider {
   refresh(record: NotificationTemplateRecord): Promise<NotificationTemplateProviderRefresh>;
 }
 
+/** 정합이 제공자에서 ACTIVE 판의 정지·삭제를 발견했을 때 남기는 SEV2 경보(ADR-0391 결정 7) */
+export interface NotificationTemplateAlertInput {
+  /** 같은 판은 한 건으로 모은다(경보 저장소의 멱등 키) */
+  readonly eventKey: string;
+  readonly kind: 'NOTIFICATION_TEMPLATE_SUSPENDED';
+  readonly severity: 'SEV2';
+  readonly source: 'ops-svc';
+  readonly reason: string;
+  /** 본문 원문·수신자 정보는 넣지 않는다 */
+  readonly detail: Record<string, unknown>;
+  readonly atMs: number;
+}
+
+/** ops_alert 저장소에 경보를 연다. 없으면 경보를 남기지 않는다 */
+export interface NotificationTemplateAlerts {
+  raise(input: NotificationTemplateAlertInput): Promise<void>;
+}
+
+/**
+ * 알림 템플릿 지표(ADR-0391 결정 9, notify §4.12.7). 라벨에는 계정·주문·전화번호를 쓰지 않는다.
+ * status·reviewAge는 정합 한 바퀴가 현재 장부를 세어 게이지로 내고, 나머지는 사건때마다 카운터를 올린다.
+ */
+export interface NotificationTemplateSignals {
+  /** `kind|locale|status` → 판 수. 정합 한 바퀴마다 지금 장부로 다시 세운다 */
+  statusCounts(counts: ReadonlyMap<string, number>): void;
+  /** 내부 검토·제공자 심사에서 가장 오래 기다린 판의 나이(시간). 없으면 0 */
+  reviewAgeHours(input: { readonly internal: number; readonly provider: number }): void;
+  /** 제공자 제출 결과. submitted·approved·rejected·suspended·unknown·error */
+  submitted(result: 'submitted' | 'approved' | 'rejected' | 'suspended' | 'unknown' | 'error'): void;
+  /** 제공자 반려 사유 코드별 수 */
+  rejected(reason: string): void;
+  /** 장부와 제공자가 달라 정합이 바로잡은 수 */
+  reconcileMismatch(): void;
+  /** 검토·제출·활성 때 지금 코드의 해시와 달랐던 수 */
+  hashMismatch(): void;
+}
+
 export class NotificationTemplateProviderUnavailableError extends Error {
   constructor(cause?: unknown) {
     super('알림 발송기(제공자)에 닿지 못했습니다', cause === undefined ? undefined : { cause });
@@ -106,4 +143,8 @@ export interface NotificationTemplateDeps {
   readonly idempotency: NotificationTemplateIdempotency;
   readonly audit: NoticeTemplateAudit;
   readonly clock: { now(): number; monotonicMs(): number };
+  /** 없으면 시험·메모리 조립이라 경보를 남기지 않는다 */
+  readonly alerts?: NotificationTemplateAlerts;
+  /** 없으면 지표를 세지 않는다 */
+  readonly signals?: NotificationTemplateSignals;
 }
