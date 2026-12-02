@@ -113,6 +113,11 @@ test('F023-DEPLOY ② freeze-guard CronJob은 1분마다 guard 명령을 부르�
   const calendar = JSON.parse(data.data['freeze.json']);
   assert.equal(calendar.schemaVersion, 1);
   assert.deepEqual(calendar.windows, []);
+
+  const jobsApp = docs('deploy/projects/applicationsets.yaml').find((o) => o.kind === 'Application' && o.metadata?.name === 'peaket-jobs');
+  assert.ok(jobsApp, 'peaket-jobs Application');
+  assert.equal(jobsApp.spec.source.path, 'deploy/jobs');
+  assert.equal(jobsApp.spec.source.directory.recurse, true, 'deploy/jobs 아래 정적 매니페스트를 모두 적용한다');
 });
 
 test('F023-DEPLOY ③ 두 Job은 같은 보안 기준을 쓰고 RBAC은 롤아웃 읽기·중단 패치만 준다', () => {
