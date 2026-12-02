@@ -41,4 +41,32 @@ describe('계정 연결 값', () => {
     await r.resolve(['acct-900']);
     expect(calls.length).toBe(before + 1);
   });
+
+  test('ST-T21 ⑨ 10분이 지난 캐시 항목은 다음 조회 때 지워 메모리가 무한히 늘지 않는다', async () => {
+    const calls: string[][] = [];
+    const source: AccountRefSource = {
+      async get(ids) {
+        calls.push([...ids]);
+        return ids.map((id) => refs(Number(id.slice(5))));
+      },
+    };
+    let now = 0;
+    const r = new BatchRefResolver(source, { clock: () => now });
+    await r.resolve(['acct-0', 'acct-1']);
+    expect(r.cacheSize).toBe(2);
+    // 10분 안에는 그대로 남고 다시 묻지 않는다
+    now = 9 * 60_000;
+    await r.resolve(['acct-0']);
+    expect(calls).toHaveLength(1);
+    expect(r.cacheSize).toBe(2);
+    // 10분이 지난 항목은 다음 조회 때 지운다(다시 찾지 않은 acct-1도 함께)
+    now = 10 * 60_000 + 1_000;
+    await r.resolve(['acct-2']);
+    expect(calls.at(-1)).toEqual(['acct-2']);
+    expect(r.cacheSize).toBe(1);
+    // 지운 항목은 다시 묻는다
+    await r.resolve(['acct-1']);
+    expect(calls.at(-1)).toEqual(['acct-1']);
+    expect(r.cacheSize).toBe(2);
+  });
 });

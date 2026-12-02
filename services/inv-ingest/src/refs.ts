@@ -32,8 +32,10 @@ export class BatchRefResolver {
   readonly #ttl: number;
   readonly #retry: number;
   readonly #clock: () => number;
+  readonly #sweepEvery: number;
   readonly #cache = new Map<string, { refs: InvestigationRefs; at: number }>();
   readonly #retryAt = new Map<string, number>();
+  #lastSweepAt = Number.NEGATIVE_INFINITY;
 
   constructor(source: AccountRefSource, o: BatchRefOptions = {}) {
     this.#source = source;
@@ -41,10 +43,24 @@ export class BatchRefResolver {
     this.#ttl = o.cacheTtlMs ?? REF_CACHE_MS;
     this.#retry = o.retryMs ?? REF_RETRY_MS;
     this.#clock = o.clock ?? Date.now;
+    // 만료 삭제는 조회 때 하되, 캐시가 큰 회차에서 매번 전체를 훑지 않게 1분(다시 묻는 간격)에 한 번만 한다.
+    this.#sweepEvery = Math.max(1, Math.min(this.#ttl, REF_RETRY_MS));
+  }
+
+  /** 지금 남아 있는 캐시 항목 수(만료 삭제를 시험·계측으로 확인한다). */
+  get cacheSize(): number {
+    return this.#cache.size;
   }
 
   async resolve(accountIds: readonly string[]): Promise<Map<string, InvestigationRefs>> {
     const now = this.#clock();
+    // 10분 TTL을 지난 항목을 지운다(계획 F-04-10 §14.4 4). 지우지 않으면 100만 계정 회차에서 파드 메모리가 계속 는다.
+    if (now - this.#lastSweepAt >= this.#sweepEvery) {
+      this.#lastSweepAt = now;
+      for (const [id, hit] of this.#cache) {
+        if (now - hit.at >= this.#ttl) this.#cache.delete(id);
+      }
+    }
     const out = new Map<string, InvestigationRefs>();
     const missing: string[] = [];
     for (const id of new Set(accountIds)) {
