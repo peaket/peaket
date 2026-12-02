@@ -15,6 +15,8 @@ import { ACCOUNT, CONSENT_VERSION, EVENT, JOURNEY, LOGIN, NOW, OrderFakes, PID, 
 const TOKEN = 'f0415-order-lookup-internal';
 const ORDER = '0190f3a1-7c2e-7f00-8000-0000000000f1';
 const BOOKING = '2026120100001';
+const BOOKING_2 = '2026120100002';
+const ORDER_2 = '0190f3a1-7c2e-7f00-8000-0000000000f2';
 const STARTS = Date.parse('2026-12-25T10:30:00.000Z');
 const quiet = new Writable({ write: (_c, _e, cb) => cb() });
 const clock = fakeClock({ now: NOW });
@@ -23,12 +25,30 @@ fx.sale = { ...fx.sale!, title: '겨울 콘서트', startsAtMs: STARTS, tierName
 const sessions = new MemoryPurchaseSessions();
 sessions.open({ sessionId: PSID, accountId: ACCOUNT, eventId: EVENT, journeyId: JOURNEY, loginSessionId: LOGIN, key: Buffer.alloc(32, 7) });
 
+const views = {
+  [BOOKING]: { orderId: ORDER, bookingNo: BOOKING, eventId: EVENT, status: 'CONFIRMED' as const, itemCount: 2, tiers: [{ tierId: 'R', quantity: 1 }, { tierId: 'S', quantity: 1 }] },
+  [ORDER]: { orderId: ORDER, bookingNo: BOOKING, eventId: EVENT, status: 'CONFIRMED' as const, itemCount: 2, tiers: [{ tierId: 'R', quantity: 1 }, { tierId: 'S', quantity: 1 }] },
+  [BOOKING_2]: { orderId: ORDER_2, bookingNo: BOOKING_2, eventId: EVENT, status: 'CONFIRMED' as const, itemCount: 1, tiers: [{ tierId: 'R', quantity: 1 }] },
+};
+
 const lookup = {
   calls: [] as { bookingNo: string; accountId: string }[],
+  batchCalls: [] as { bookingNos: readonly string[]; accountId: string }[],
   async findByNumber(bookingNo: string, accountId: string) {
     this.calls.push({ bookingNo, accountId });
-    if (bookingNo !== BOOKING || accountId !== ACCOUNT) return undefined;
-    return { orderId: ORDER, bookingNo: BOOKING, eventId: EVENT, status: 'CONFIRMED' as const, itemCount: 2, tiers: [{ tierId: 'R', quantity: 1 }, { tierId: 'S', quantity: 1 }] };
+    if (accountId !== ACCOUNT) return undefined;
+    return views[bookingNo as keyof typeof views];
+  },
+  async findByNumbers(bookingNos: readonly string[], accountId: string) {
+    this.batchCalls.push({ bookingNos, accountId });
+    if (accountId !== ACCOUNT) return [];
+    const seen = new Set<string>();
+    return bookingNos.flatMap((no) => {
+      const row = views[no as keyof typeof views];
+      if (!row || seen.has(row.orderId)) return [];
+      seen.add(row.orderId);
+      return [row];
+    });
   },
 };
 
@@ -63,6 +83,7 @@ afterAll(async () => {
 });
 afterEach(() => {
   lookup.calls = [];
+  lookup.batchCalls = [];
 });
 
 const get = (orderRef: string, accountId: string | null = ACCOUNT, token: string | null = TOKEN) => {
@@ -73,6 +94,13 @@ const get = (orderRef: string, accountId: string | null = ACCOUNT, token: string
     headers: token === null ? {} : { 'x-peaket-internal-token': token },
   });
 };
+const summaries = (body: unknown, token: string | null = TOKEN) =>
+  svc.http.inject({
+    method: 'POST',
+    url: '/internal/v1/orders/summaries',
+    headers: { 'content-type': 'application/json', ...(token === null ? {} : { 'x-peaket-internal-token': token }) },
+    payload: JSON.stringify(body),
+  });
 const json = (r: { payload: string }) => JSON.parse(r.payload) as Record<string, unknown>;
 
 describe('F-04-15 관련 주문 확인 내부 경로', () => {
@@ -104,6 +132,47 @@ describe('F-04-15 관련 주문 확인 내부 경로', () => {
     }
     expect(lookup.calls.map((c) => c.bookingNo)).toEqual(['123', BOOKING, '2026120100999', BOOKING]);
     expect(lookup.calls[3]).toEqual({ bookingNo: BOOKING, accountId: ACCOUNT });
+  });
+
+  test('배치는 예매번호와 주문 UUID가 섞여도 한 번에 읽고 중복·없는 주문을 걸러 단건과 같은 모양으로 준다', async () => {
+    const ok = await summaries({ accountId: ACCOUNT, orderRefs: [BOOKING, ORDER, BOOKING_2, BOOKING, '2026120100999'] });
+    expect(ok.statusCode).toBe(200);
+    expect(String(ok.headers['cache-control'])).toBe('no-store');
+    expect(lookup.batchCalls).toHaveLength(1);
+    expect(lookup.batchCalls[0]).toEqual({ bookingNos: [BOOKING, ORDER, BOOKING_2, '2026120100999'], accountId: ACCOUNT });
+    expect(json(ok).items).toEqual([
+      {
+        orderId: ORDER,
+        bookingNo: BOOKING,
+        eventId: EVENT,
+        status: 'CONFIRMED',
+        itemCount: 2,
+        eventTitle: '겨울 콘서트',
+        eventStartsAt: new Date(STARTS).toISOString(),
+        tiers: [
+          { tierName: 'R석', quantity: 1 },
+          { tierName: 'S석', quantity: 1 },
+        ],
+      },
+      {
+        orderId: ORDER_2,
+        bookingNo: BOOKING_2,
+        eventId: EVENT,
+        status: 'CONFIRMED',
+        itemCount: 1,
+        eventTitle: '겨울 콘서트',
+        eventStartsAt: new Date(STARTS).toISOString(),
+        tiers: [{ tierName: 'R석', quantity: 1 }],
+      },
+    ]);
+
+    const other = await summaries({ accountId: randomUUID(), orderRefs: [BOOKING] });
+    expect(other.statusCode).toBe(200);
+    expect(json(other).items).toEqual([]);
+    expect((await summaries({ accountId: ACCOUNT, orderRefs: [] })).statusCode).toBe(400);
+    expect((await summaries({ accountId: 'not-a-uuid', orderRefs: [BOOKING] })).statusCode).toBe(400);
+    expect((await summaries({ accountId: ACCOUNT, orderRefs: Array.from({ length: 51 }, () => BOOKING) })).statusCode).toBe(400);
+    expect((await summaries({ accountId: ACCOUNT, orderRefs: [BOOKING] }, null)).statusCode).toBe(401);
   });
 
   test('내부 토큰이 없거나 틀리면 401이고 운영에서 토큰이 없으면 시작을 막는다', async () => {

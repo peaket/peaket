@@ -1,17 +1,19 @@
 // F-04-15 core-svc support → purchase-svc 내부 HTTP: 예매번호로 그 계정의 주문을 확인한다.
 // 내부 토큰이 없거나 틀리면 401, accountId가 없거나 틀리면 400, 없는 주문·남의 주문·모양이 틀린 예매번호는 모두 404다.
+// 문의 목록은 여러 예매번호·주문 UUID를 POST /internal/v1/orders/summaries 한 번으로 묻는다(응답 항목 모양은 단건과 같다).
 // 응답은 주문 번호·회차·상태·등급별 매수와 표시용 공연명·시각뿐이고 이름·전화번호·좌석 ID는 싣지 않는다.
-import { type CanActivate, Controller, type ExecutionContext, Get, Inject, Injectable, Optional, Param, Query, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
+import { type CanActivate, Body, Controller, type ExecutionContext, Get, HttpCode, Inject, Injectable, Optional, Param, Post, Query, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { ContractRouteSchema, constantTimeEqual, INTERNAL_TOKEN, INTERNAL_TOKEN_REQUIRED, ProblemError, Roles } from '@peaket/platform';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { SaleConfigs } from '../domain/ports.js';
-import type { OrderLookupReader } from '../domain/ports.js';
+import type { OrderLookupReader, OrderLookupView, SaleConfig, SaleConfigs } from '../domain/ports.js';
 
 export const ORDER_LOOKUP_READER = Symbol.for('peaket.booking.order-lookup-reader');
 export const ORDER_LOOKUP_CONFIGS = Symbol.for('peaket.booking.order-lookup-configs');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** 한 문의 목록 페이지의 최대 건수와 같은 상한이다 */
+const MAX_BATCH = 50;
 
 const OrderLookupResponse = z.object({
   orderId: z.string().uuid(),
@@ -23,6 +25,13 @@ const OrderLookupResponse = z.object({
   eventStartsAt: z.string().optional(),
   tiers: z.array(z.object({ tierName: z.string(), quantity: z.number().int().positive() })).optional(),
 });
+
+const OrderSummariesBody = z
+  .object({
+    accountId: z.string().uuid(),
+    orderRefs: z.array(z.string()).min(1).max(MAX_BATCH),
+  })
+  .strict();
 
 /** notice-view와 같은 내부 토큰 가드(운영에서 토큰이 없으면 시작을 막는다) */
 @Injectable()
@@ -46,6 +55,21 @@ export class OrderLookupTokenGuard implements CanActivate {
   }
 }
 
+/** 주문 최소 칸과 표시용 설정을 단건·배치가 같은 모양으로 내보낸다 */
+function responseOf(found: OrderLookupView, config?: SaleConfig): z.output<typeof OrderLookupResponse> {
+  const tierNames = config?.tierNames ?? {};
+  return {
+    orderId: found.orderId,
+    bookingNo: found.bookingNo,
+    eventId: found.eventId,
+    status: found.status,
+    itemCount: found.itemCount,
+    ...(config?.title ? { eventTitle: config.title } : {}),
+    ...(config?.startsAtMs !== undefined ? { eventStartsAt: new Date(config.startsAtMs).toISOString() } : {}),
+    ...(found.tiers.length > 0 ? { tiers: found.tiers.map((t) => ({ tierName: tierNames[t.tierId] ?? t.tierId, quantity: t.quantity })) } : {}),
+  };
+}
+
 @Controller('internal/v1/orders')
 @UseGuards(OrderLookupTokenGuard)
 export class OrderLookupController {
@@ -63,18 +87,33 @@ export class OrderLookupController {
     // 모양이 틀린 예매번호도 '없는 주문'과 같은 404로 답한다(코어는 404를 422 order-ref-invalid로 바꾼다).
     const found = await this.reader?.findByNumber(orderRef, accountId);
     if (!found) throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+    return responseOf(found, await this.#configOf(found.eventId));
+  }
 
-    const config = this.configs ? await this.configs.get(found.eventId).catch(() => undefined) : undefined;
-    const tierNames = config?.tierNames ?? {};
-    return {
-      orderId: found.orderId,
-      bookingNo: found.bookingNo,
-      eventId: found.eventId,
-      status: found.status,
-      itemCount: found.itemCount,
-      ...(config?.title ? { eventTitle: config.title } : {}),
-      ...(config?.startsAtMs !== undefined ? { eventStartsAt: new Date(config.startsAtMs).toISOString() } : {}),
-      ...(found.tiers.length > 0 ? { tiers: found.tiers.map((t) => ({ tierName: tierNames[t.tierId] ?? t.tierId, quantity: t.quantity })) } : {}),
+  /** 문의 목록 한 페이지의 서로 다른 예매번호·주문 UUID를 한 번에 읽는다. 없는·남의 주문은 응답에서 빠진다. */
+  @Post('summaries')
+  @HttpCode(200)
+  @Roles(['public'])
+  @ContractRouteSchema({ body: OrderSummariesBody, responses: { 200: z.object({ items: z.array(OrderLookupResponse) }) } })
+  async summaries(@Body() body: z.output<typeof OrderSummariesBody>, @Res({ passthrough: true }) reply: FastifyReply) {
+    void reply.header('cache-control', 'no-store');
+    const refs = [...new Set(body.orderRefs.map((ref) => ref.trim()).filter((ref) => ref !== ''))];
+    if (refs.length === 0 || !this.reader) return { items: [] };
+    const found = await this.reader.findByNumbers(refs, body.accountId);
+    const configs = new Map<string, Promise<SaleConfig | undefined>>();
+    const configOf = (eventId: string) => {
+      let pending = configs.get(eventId);
+      if (!pending) {
+        pending = this.#configOf(eventId);
+        configs.set(eventId, pending);
+      }
+      return pending;
     };
+    return { items: await Promise.all(found.map(async (view) => responseOf(view, await configOf(view.eventId)))) };
+  }
+
+  async #configOf(eventId: string): Promise<SaleConfig | undefined> {
+    if (!this.configs) return undefined;
+    return this.configs.get(eventId).catch(() => undefined);
   }
 }

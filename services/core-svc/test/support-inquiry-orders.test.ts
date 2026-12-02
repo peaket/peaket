@@ -83,4 +83,65 @@ describe('F-04-15 HttpInquiryOrders', () => {
     const e3 = await caught(new HttpInquiryOrders(offline.client).resolve(ACCOUNT, ORDER_REF));
     expect(e3).toMatchObject({ status: 503 });
   });
+
+  test('resolveMany는 한 번의 POST로 묻고 중복을 하나로 줄이며 예매번호·주문 UUID를 모두 표시로 바꾼다', async () => {
+    const other = '2026120100002';
+    const orderId = randomUUID();
+    const { client, seen } = clientOf(
+      () =>
+        new Response(
+          JSON.stringify({
+            items: [
+              okBody({ orderId }),
+              okBody({ bookingNo: other, eventTitle: '봄 콘서트', eventStartsAt: undefined, tiers: [{ tierName: 'S석', quantity: 1 }], itemCount: 1 }),
+              okBody({ bookingNo: '2026120100999' }),
+            ],
+          }),
+          { status: 200 },
+        ),
+    );
+    const orders = new HttpInquiryOrders(client, 'internal-token');
+    const uuidRef = orderId.toUpperCase();
+    const found = await orders.resolveMany(ACCOUNT, [ORDER_REF, other, uuidRef, ORDER_REF]);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({
+      method: 'POST',
+      path: '/internal/v1/orders/summaries',
+      headers: { 'content-type': 'application/json', 'x-peaket-internal-token': 'internal-token' },
+      timeoutCapMs: 300,
+    });
+    expect(JSON.parse(String(seen[0]!.body))).toEqual({ accountId: ACCOUNT, orderRefs: [ORDER_REF, other, uuidRef] });
+    expect(found.size).toBe(3);
+    expect(found.get(ORDER_REF)).toEqual({ summary: '겨울 콘서트 · 2026-12-25 19:30 · R석 2매 · 예매 확정' });
+    // 주문 UUID로 접수한 문의도 같은 주문의 표시를 받는다(대소문자는 가리지 않는다).
+    expect(found.get(uuidRef)).toEqual({ summary: '겨울 콘서트 · 2026-12-25 19:30 · R석 2매 · 예매 확정' });
+    expect(found.get(other)).toEqual({ summary: '봄 콘서트 · S석 1매 · 예매 확정' });
+    expect(found.has('2026120100999')).toBe(false);
+  });
+
+  test('resolveMany 빈 목록은 부르지 않고, 실패·모양 오류는 503이다', async () => {
+    let calls = 0;
+    const empty = await new HttpInquiryOrders({
+      async request() {
+        calls += 1;
+        return new Response('', { status: 200 });
+      },
+    }).resolveMany(ACCOUNT, []);
+    expect(empty.size).toBe(0);
+    expect(calls).toBe(0);
+
+    const failed = clientOf(() => new Response('', { status: 503 }));
+    expect((await caught(new HttpInquiryOrders(failed.client).resolveMany(ACCOUNT, [ORDER_REF]))).status).toBe(503);
+
+    const malformed = clientOf(() => new Response(JSON.stringify({ items: [{ bookingNo: ORDER_REF }] }), { status: 200 }));
+    expect((await caught(new HttpInquiryOrders(malformed.client).resolveMany(ACCOUNT, [ORDER_REF]))).status).toBe(503);
+
+    const notArray = clientOf(() => new Response(JSON.stringify({}), { status: 200 }));
+    expect((await caught(new HttpInquiryOrders(notArray.client).resolveMany(ACCOUNT, [ORDER_REF]))).status).toBe(503);
+
+    const offline = clientOf(() => {
+      throw new Error('connect ECONNREFUSED');
+    });
+    expect((await caught(new HttpInquiryOrders(offline.client).resolveMany(ACCOUNT, [ORDER_REF]))).status).toBe(503);
+  });
 });

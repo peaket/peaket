@@ -18,12 +18,24 @@ const bodyOf = (over: Record<string, unknown> = {}) => ({ category: 'MERCH', tit
 
 class FakeOrders implements InquiryOrders {
   readonly calls: { accountId: string; orderRef: string }[] = [];
+  readonly batches: { accountId: string; orderRefs: readonly string[] }[] = [];
   readonly known = new Map<string, { summary: string }>();
   fail = false;
   async resolve(accountId: string, orderRef: string): Promise<{ summary: string } | null> {
     this.calls.push({ accountId, orderRef });
     if (this.fail) throw new Error('주문 확인 실패');
     return this.known.get(`${accountId}:${orderRef}`) ?? null;
+  }
+
+  async resolveMany(accountId: string, orderRefs: readonly string[]): Promise<ReadonlyMap<string, { summary: string }>> {
+    this.batches.push({ accountId, orderRefs });
+    if (this.fail) throw new Error('주문 확인 실패');
+    const out = new Map<string, { summary: string }>();
+    for (const ref of orderRefs) {
+      const found = this.known.get(`${accountId}:${ref}`);
+      if (found) out.set(ref, found);
+    }
+    return out;
   }
 }
 
@@ -53,6 +65,7 @@ beforeEach(() => {
   nowMs = NOW_MS;
   store.outbox.length = 0;
   orders.calls.length = 0;
+  orders.batches.length = 0;
   orders.known.clear();
   orders.fail = false;
 });
@@ -280,7 +293,8 @@ describe('R-T27 고객 문의', () => {
     // 목록도 같은 주문 표시를 채운다(같은 페이지의 같은 예매번호는 한 번만 묻는다).
     const listed = json(await list(me));
     expect(listed.items.find((x: any) => x.inquiryId === json(ok).inquiryId)).toMatchObject({ orderRef: 'ORDER-1', orderSummary: '겨울 콘서트 · 1층 A열 2매' });
-    expect(orders.calls.filter((c) => c.orderRef === 'ORDER-1')).toHaveLength(3);
+    expect(orders.calls.filter((c) => c.orderRef === 'ORDER-1')).toHaveLength(2);
+    expect(orders.batches).toEqual([{ accountId: me, orderRefs: ['ORDER-1'] }]);
 
     const foreign = await create(other, bodyOf({ orderRef: 'ORDER-1' }));
     expect(foreign.statusCode).toBe(422);
@@ -317,5 +331,23 @@ describe('R-T27 고객 문의', () => {
     const closed = closeInquiry(created.inquiry, Date.parse('2028-02-29T12:00:00.000Z'));
     expect(closed).toMatchObject({ status: 'CLOSED', closedAtMs: now });
     expect(closed.purgeAtMs).toBe(Date.parse('2031-03-01T12:00:00.000Z'));
+  });
+
+  test('R-T27 ⑬ 목록은 서로 다른 예매번호 세 개를 한 번의 배치로 묻는다', async () => {
+    const me = randomUUID();
+    for (const ref of ['ORDER-A', 'ORDER-A', 'ORDER-B', 'ORDER-C']) {
+      orders.known.set(`${me}:${ref}`, { summary: `공연 ${ref}` });
+      expect((await create(me, bodyOf({ orderRef: ref }))).statusCode).toBe(201);
+    }
+    orders.calls.length = 0;
+    orders.batches.length = 0;
+
+    const listed = json(await list(me));
+    expect(orders.calls).toEqual([]);
+    expect(orders.batches).toHaveLength(1);
+    expect(orders.batches[0]!.orderRefs).toHaveLength(3);
+    expect(new Set(orders.batches[0]!.orderRefs)).toEqual(new Set(['ORDER-A', 'ORDER-B', 'ORDER-C']));
+    expect(listed.items).toHaveLength(4);
+    for (const item of listed.items) expect(item.orderSummary).toBe(`공연 ${item.orderRef}`);
   });
 });

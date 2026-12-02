@@ -6,6 +6,8 @@ import type { InquiryOrders } from '../domain/ports.js';
 
 const TIMEOUT_MS = 300;
 
+const unavailable = () => new ProblemError({ type: 'order-lookup-unavailable', status: 503, title: '관련 주문을 확인할 수 없습니다' });
+
 const STATUS_LABEL: Readonly<Record<string, string>> = {
   CREATED: '주문 생성',
   AUTHENTICATED: '결제 진행',
@@ -30,6 +32,7 @@ function kstMinute(iso: string): string | null {
 }
 
 interface LookupBody {
+  orderId?: unknown;
   bookingNo?: unknown;
   eventId?: unknown;
   status?: unknown;
@@ -44,7 +47,7 @@ interface TierBody {
   quantity?: unknown;
 }
 
-function parsed(res: unknown): { bookingNo: string; status: string; itemCount: number; eventTitle?: string; eventStartsAt?: string; tiers?: { tierName: string; quantity: number }[] } {
+function parsed(res: unknown): { orderId?: string; bookingNo: string; status: string; itemCount: number; eventTitle?: string; eventStartsAt?: string; tiers?: { tierName: string; quantity: number }[] } {
   const b = res as LookupBody;
   if (
     typeof b.bookingNo !== 'string' ||
@@ -52,6 +55,7 @@ function parsed(res: unknown): { bookingNo: string; status: string; itemCount: n
     typeof b.itemCount !== 'number' ||
     !Number.isSafeInteger(b.itemCount) ||
     b.itemCount < 0 ||
+    (b.orderId !== undefined && typeof b.orderId !== 'string') ||
     (b.eventTitle !== undefined && typeof b.eventTitle !== 'string') ||
     (b.eventStartsAt !== undefined && typeof b.eventStartsAt !== 'string')
   ) {
@@ -64,6 +68,7 @@ function parsed(res: unknown): { bookingNo: string; status: string; itemCount: n
       })
     : undefined;
   return {
+    ...(typeof b.orderId === 'string' ? { orderId: b.orderId } : {}),
     bookingNo: b.bookingNo,
     status: b.status,
     itemCount: b.itemCount,
@@ -91,6 +96,13 @@ export class HttpInquiryOrders implements InquiryOrders {
     private readonly internalToken?: string,
   ) {}
 
+  private headers(json: boolean): Record<string, string> {
+    return {
+      ...(json ? { 'content-type': 'application/json' } : {}),
+      ...(this.internalToken ? { 'x-peaket-internal-token': this.internalToken } : {}),
+    };
+  }
+
   async resolve(accountId: string, orderRef: string): Promise<{ summary: string } | null> {
     let res: Response;
     try {
@@ -99,22 +111,69 @@ export class HttpInquiryOrders implements InquiryOrders {
         path: '/internal/v1/orders/by-number/{orderRef}',
         params: { orderRef },
         query: { accountId },
-        headers: this.internalToken ? { 'x-peaket-internal-token': this.internalToken } : {},
+        headers: this.headers(false),
         timeoutCapMs: TIMEOUT_MS,
       });
     } catch {
-      throw new ProblemError({ type: 'order-lookup-unavailable', status: 503, title: '관련 주문을 확인할 수 없습니다' });
+      throw unavailable();
     }
     // 남의 주문과 없는 주문은 purchase-svc가 같은 404로 답한다(있는지 알리지 않는다).
     if (res.status === 404) return null;
-    if (res.status !== 200) throw new ProblemError({ type: 'order-lookup-unavailable', status: 503, title: '관련 주문을 확인할 수 없습니다' });
+    if (res.status !== 200) throw unavailable();
     const body = await res.json().catch(() => {
-      throw new ProblemError({ type: 'order-lookup-unavailable', status: 503, title: '관련 주문을 확인할 수 없습니다' });
+      throw unavailable();
     });
     try {
       return { summary: summaryOf(parsed(body)) };
     } catch {
-      throw new ProblemError({ type: 'order-lookup-unavailable', status: 503, title: '관련 주문을 확인할 수 없습니다' });
+      throw unavailable();
     }
+  }
+
+  /** 문의 목록 한 페이지의 예매번호·주문 UUID를 한 번의 내부 POST로 묻는다. 응답에 없는 번호는 결과에서 빠진다. */
+  async resolveMany(accountId: string, orderRefs: readonly string[]): Promise<ReadonlyMap<string, { summary: string }>> {
+    const refs = [...new Set(orderRefs)];
+    if (refs.length === 0) return new Map();
+    let res: Response;
+    try {
+      res = await this.client.request({
+        method: 'POST',
+        path: '/internal/v1/orders/summaries',
+        headers: this.headers(true),
+        body: JSON.stringify({ accountId, orderRefs: refs }),
+        timeoutCapMs: TIMEOUT_MS,
+      });
+    } catch {
+      throw unavailable();
+    }
+    if (res.status !== 200) throw unavailable();
+    const body = (await res.json().catch(() => {
+      throw unavailable();
+    })) as { items?: unknown };
+    if (!Array.isArray(body.items)) throw unavailable();
+    // 문의의 orderRef는 예매번호(13자리)와 주문 UUID 둘 다 올 수 있다. 응답의 bookingNo·orderId 가운데
+    // 요청한 값과 같은 키에 표시를 붙여, 주문 UUID로 접수한 문의도 요약이 빠지지 않게 한다.
+    const wanted = new Map<string, string[]>();
+    for (const ref of refs) {
+      const key = ref.toLowerCase();
+      const list = wanted.get(key);
+      if (list) list.push(ref);
+      else wanted.set(key, [ref]);
+    }
+    const out = new Map<string, { summary: string }>();
+    try {
+      for (const raw of body.items) {
+        const row = parsed(raw);
+        const keys = new Set<string>();
+        for (const ref of wanted.get(row.bookingNo.toLowerCase()) ?? []) keys.add(ref);
+        if (row.orderId !== undefined) {
+          for (const ref of wanted.get(row.orderId.toLowerCase()) ?? []) keys.add(ref);
+        }
+        for (const ref of keys) out.set(ref, { summary: summaryOf(row) });
+      }
+    } catch {
+      throw unavailable();
+    }
+    return out;
   }
 }

@@ -364,6 +364,11 @@ export interface OrderLookupView {
 export interface OrderLookupReader {
   /** 예매번호가 그 계정의 주문이 아니거나 없으면 undefined(남의 주문과 없는 주문을 가리지 않는다) */
   findByNumber(bookingNo: string, accountId: string): Promise<OrderLookupView | undefined>;
+  /**
+   * 여러 예매번호·주문 UUID를 한 번에 읽는다(`POST /internal/v1/orders/summaries`). 요청 순서대로 돌려주고
+   * 이 계정의 주문이 아니거나 없는 번호는 결과에서 빠진다. 모양이 틀린 번호도 빠진다.
+   */
+  findByNumbers(bookingNos: readonly string[], accountId: string): Promise<readonly OrderLookupView[]>;
 }
 
 /** 예매 제한 사본 하나(s:rst:{account} Hash의 st·until·rid·ver) */

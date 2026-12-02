@@ -57,22 +57,20 @@ export class SupportInquiries {
 
   async list(actor: { accountId: string }, q: InquiryListParams): Promise<Record<string, unknown>> {
     const page = await this.d.store.listByAccount(actor.accountId, { statuses: q.status, page: q.page, limit: q.limit });
-    // 한 페이지 안에서 같은 예매번호를 다시 묻지 않는다. 주문 확인이 실패해도 목록은 그대로 보여 준다(표시만 빈다).
-    const summaries = new Map<string, Promise<string | null>>();
-    const items = await Promise.all(
-      page.items.map(async (inquiry) => {
-        let found: string | null = null;
-        if (inquiry.orderRef !== null) {
-          let pending = summaries.get(inquiry.orderRef);
-          if (!pending) {
-            pending = this.#orderSummary(inquiry);
-            summaries.set(inquiry.orderRef, pending);
-          }
-          found = await pending;
-        }
-        return inquiryResponse(inquiry, found === null ? {} : { orderSummary: found });
-      }),
-    );
+    // 한 페이지의 서로 다른 예매번호·주문 UUID를 한 번에 묻는다(예전에는 서로 다른 번호마다 한 번씩 셌다). 실패해도 목록은 그대로 보여 준다(표시만 빈다).
+    const refs = [...new Set(page.items.flatMap((inquiry) => (inquiry.orderRef === null ? [] : [inquiry.orderRef])))];
+    let summaries: ReadonlyMap<string, { summary: string }> = new Map();
+    if (refs.length > 0 && this.d.orders) {
+      try {
+        summaries = await this.d.orders.resolveMany(actor.accountId, refs);
+      } catch {
+        // 표시만 빈다.
+      }
+    }
+    const items = page.items.map((inquiry) => {
+      const summary = inquiry.orderRef === null ? undefined : summaries.get(inquiry.orderRef)?.summary;
+      return inquiryResponse(inquiry, summary === undefined ? {} : { orderSummary: summary });
+    });
     return { items, total: page.total, page: q.page, limit: q.limit };
   }
 

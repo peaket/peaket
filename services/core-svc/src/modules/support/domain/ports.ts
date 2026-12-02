@@ -172,6 +172,11 @@ export class InquiryClosedError extends Error {
 /** 관련 주문 확인(purchase-svc). 이 계정의 주문이 아니거나 없으면 null이다. */
 export interface InquiryOrders {
   resolve(accountId: string, orderRef: string): Promise<{ summary: string } | null>;
+  /**
+   * 한 페이지의 서로 다른 예매번호·주문 UUID를 한 번에 읽는다(F-06-5 목록 N+1 제거).
+   * 요청한 번호 가운데 이 계정의 주문이 아니거나 없는 것은 결과에서 빠진다.
+   */
+  resolveMany(accountId: string, orderRefs: readonly string[]): Promise<ReadonlyMap<string, { summary: string }>>;
 }
 
 /** 담당자가 남긴 답변·진행 경과를 팬에게 알리는 통지(notify 모듈 NotificationIntake). */

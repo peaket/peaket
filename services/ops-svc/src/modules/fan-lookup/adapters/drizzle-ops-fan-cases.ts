@@ -70,9 +70,12 @@ export class DrizzleOpsFanCases implements FanCaseSource {
   }
 
   async #inquiriesOf(accountIds: readonly string[]): Promise<readonly FanInquiryRef[]> {
+    // 계정마다 따로 await하면 계정 수만큼 순차 왕복이 된다. Promise.all은 입력 순서대로 결과를 돌려주므로
+    // 같은 문의가 두 계정에 걸쳐 있어도 예전처럼 앞 계정의 값이 먼저 들어간다.
+    const pages = await Promise.all(accountIds.map((id) => this.d.inquiries.list(id)));
     const out = new Map<string, FanInquiryRef>();
-    for (const id of accountIds) {
-      for (const ref of await this.d.inquiries.list(id)) out.set(ref.inquiryId, ref);
+    for (const refs of pages) {
+      for (const ref of refs) out.set(ref.inquiryId, ref);
     }
     return [...out.values()];
   }
