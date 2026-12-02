@@ -47,6 +47,9 @@ function operatingSources() {
     }
   };
   visit(root);
+  for (const name of OPERATING_FILES) {
+    assert.ok(existsSync(resolve(root, name)), `운영 화면 src/operating/${name}이 없다`);
+  }
   assert.ok(out.length >= OPERATING_FILES.length, '운영 화면 파일이 계획 §4.4보다 적다');
   return out;
 }
@@ -94,6 +97,15 @@ test('FX-T17 ① 운영 빌드는 ?source=를 읽지 않고 연 길(?case=·?exp
   assert.equal(research.target.sourceLabel, 'research');
   assert.equal(research.target.exportId, EXPORT_ID);
   assert.equal(research.target.caseId, null);
+
+  // 공개 인터페이스는 URLSearchParams도 받는다(OperatingApp은 useSearch()의 문자열을 넘긴다)
+  const fromParams = resolveOpen(new URLSearchParams({ event: 'evt-lumen-2026-r1', case: CASE_ID }));
+  assert.equal(fromParams.ok, true);
+  assert.equal(fromParams.target.caseId, CASE_ID);
+
+  // 회차 ID는 기존 parseOpened의 꼴만 받는다(첫 글자 영숫자, 64자 이하)
+  assert.equal(resolveOpen(`?event=-evt&case=${CASE_ID}`).code, 'event-id');
+  assert.equal(resolveOpen(`?event=${'a'.repeat(65)}&case=${CASE_ID}`).code, 'event-id');
 });
 
 test('FX-T17 ① 사건 작업대 탭은 연구 원천을, 연구 메뉴 탭은 조사 원천을 열 수 없다', () => {
@@ -132,7 +144,9 @@ test('FX-T21 ① 사건 작업대에서 연 탭은 사건·회차와 조사 배�
   assert.equal(opened.ok, true);
   assert.equal(badge(opened.target), '조사');
   assert.equal(spec(opened.target).badge, '조사');
+  assert.match(spec(opened.target).title, /조사/, '화면 제목(h1)에 원천 이름이 없다');
   assert.equal(spec(opened.target).caseLabel, `사건 ${CASE_ID}`);
+  assert.equal(spec(opened.target).consolePath, `/investigations/${CASE_ID}`);
   assert.equal(consolePathFor(opened.target), `/investigations/${CASE_ID}`);
 
   // 격리 여부는 상태 띠에만 쓰고 재생 가능 여부를 바꾸지 않는다(정본 §3.3, d5 §7.17)
@@ -141,9 +155,11 @@ test('FX-T21 ① 사건 작업대에서 연 탭은 사건·회차와 조사 배�
 
   const head = readOperating('OperatingHead.tsx');
   assert.match(head, /ReplaySourceBadge/, '머리가 CMP-082 ReplaySourceBadge를 쓰지 않는다');
+  assert.match(head, /source=\{target\.sourceLabel\}/, '배지가 연 길의 원천을 쓰지 않는다');
   assert.match(head, /crossOriginIsolated/, '상태 띠가 격리 여부를 읽지 않는다');
   assert.match(head, /isolationLabel\(/, '상태 띠가 공유 메모리/복사 방식을 가르지 않는다');
   assert.match(head, /<h1/, '화면 제목(h1)이 없다');
+  assert.match(head, /\{spec\.title\}/, '화면 제목(h1)이 원천 이름이 든 제목을 쓰지 않는다');
   assert.match(head, /aria-live|role=["']status["']/, '상태 띠에 알림 역할이 없다');
   assert.match(readOperating('ReceivingMain.tsx'), /role=["']status["']|aria-live/, '받는 중 상태에 알림 역할이 없다');
   assert.match(readOperating('ProblemMain.tsx'), /role=["']alert["']|aria-live/, '오류 상태에 알림 역할이 없다');
@@ -160,6 +176,7 @@ test('A-T23 ② 연구 탭은 내보내기 ID와 회차가 있어야 열리고 �
   assert.equal(opened.ok, true);
   assert.equal(badge(opened.target), '연구');
   assert.equal(spec(opened.target).badge, '연구');
+  assert.match(spec(opened.target).title, /연구/, '화면 제목(h1)에 원천 이름이 없다');
   assert.match(spec(opened.target).event ?? '', /evt-lumen-2026-r1/);
   assert.equal(spec(opened.target).window, '시간창 T+00:00 ~ T+30:00');
   assert.equal(spec(opened.target).caseLabel, undefined, '연구 원천에는 사건 라벨이 없다');
@@ -189,6 +206,12 @@ test('A-T24 ⑤ 조사 원천 화면 모델은 계정 ID·사건 ID·계정끼�
     bot_tier: 2,
     member: 1,
     post_seat: 1,
+    // 표시 모델로 옮기면 안 되는 값. 조건부로 통과시키는 구현도 잡는다(RV0416-02)
+    account_id: 'acct-0001',
+    caseId: CASE_ID,
+    ip: '203.0.113.7',
+    similar: 0.93,
+    rank: 1,
   };
   const view = rowView(rich, opened.target);
   assert.deepEqual(view, { sessionNo: 99, kind: 2, seat: 42, section: 3, result: 1, member: true, postSeat: true, atMs: 1_234 });
@@ -199,6 +222,7 @@ test('A-T24 ⑤ 조사 원천 화면 모델은 계정 ID·사건 ID·계정끼�
   assert.doesNotMatch(text, /account/i);
   assert.doesNotMatch(text, /caseId/i);
   assert.doesNotMatch(text, /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+  assert.doesNotMatch(text, /203\.0\.113\.7/);
   // 계정끼리 행동 값을 견주는 값(엔트로피·유사도·순위)과 기기·망 값은 표시 모델에 없다(ADR-0173 결정 5)
   assert.doesNotMatch(text, /entropy|similar|rank|device_group|net_type|asn|bot_tier/i);
 });
@@ -234,6 +258,10 @@ test('FX-T17 ① 운영 묶음에는 합성 시나리오·시드·정답·파일
   assert.match(app, /from\s+['"]@peaket\/api-client['"]/, 'api-client를 가져오지 않는다');
   assert.match(app, /createApiClient\(/, 'api-client를 만들지 않는다');
   assert.match(app, /\.request\(/, 'api-client request를 부르지 않는다');
+  assert.match(app, /signal:\s*controller\.signal/, '받기 요청에 중단 신호를 넘기지 않는다');
+  assert.match(app, /replayHeadersIssue\(response\.status,\s*response\.headers\)/, '응답 상태·머리를 헤더 검사에 넘기지 않는다');
+  assert.match(app, /replayProblem\(err\.status,\s*err\.type,\s*target\.source\)/, 'ApiError를 화면 문제로 가르지 않는다');
+  assert.doesNotMatch(app, /crossOriginIsolated/, 'OperatingApp이 격리 여부로 받기·재생을 막는다');
   const calls = ['replayOperation', 'replayHeadersIssue', 'arrayBuffer', 'replayEnvelopeOf', 'replayFileIssue', 'replayFileValidation'];
   const order = calls.map((x) => app.indexOf(`${x}(`));
   for (let i = 0; i < order.length; i += 1) assert.ok(order[i] >= 0, `OperatingApp이 ${calls[i]}을 부르지 않는다`);

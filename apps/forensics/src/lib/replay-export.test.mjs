@@ -1,6 +1,7 @@
 // F-04-16 replay-export 받기·응답 계약·파일 검증 시험. 정본: docs/features/forensic-replay.md §4.2·§6.3·§6.5·§6.7.1·§6.8,
 // docs/api/openapi.yaml GET /v1/ops/fraud-cases/{caseId}/replay-export·GET /v1/ops/research-exports/{exportId},
 // docs/security/asvs/forensic-replay.md(v5.0.0-1.5.2·5.2.1·5.2.2·5.2.3·5.4.1·14.3.3).
+// [ASVS v5.0.0-8.2.1]은 이 파일이 아니라 apps/console-host/src/pages/investigations/model/investigations.test.mjs가 맡는다.
 // 운영 모듈이 없으면 시험마다 단언으로 실패하게 동적 import를 쓴다(architecture §8.6 4의 3·7).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -187,6 +188,23 @@ test('FX-T21 ③ 응답은 no-store·Content-Disposition 없음·Arrow 미디어
   const wrongType = new Headers({ 'content-type': 'application/json', 'cache-control': 'no-store' });
   assert.match(headersIssue(200, wrongType), /Arrow|형식/);
 
+  // HTTP 미디어 타입·캐시 지시문은 대소문자를 가리지 않는다
+  const caseInsensitive = new Headers({
+    'content-type': 'Application/Vnd.Apache.Arrow.File',
+    'cache-control': 'No-Store',
+  });
+  assert.equal(headersIssue(200, caseInsensitive), undefined);
+
+  // Content-Length가 숫자가 아니거나 음수이면 본문을 읽기 전에 거절한다
+  for (const length of ['not-a-number', '-1']) {
+    const badLength = new Headers({
+      'content-type': 'application/vnd.apache.arrow.file',
+      'cache-control': 'no-store',
+      'content-length': length,
+    });
+    assert.match(headersIssue(200, badLength), /Content-Length/, `Content-Length ${length}`);
+  }
+
   const cached = new Headers({ 'content-type': 'application/vnd.apache.arrow.file', 'cache-control': 'private, max-age=60' });
   assert.match(headersIssue(200, cached), /no-store/);
 
@@ -207,6 +225,12 @@ test('FX-T21 ③ 응답은 no-store·Content-Disposition 없음·Arrow 미디어
 test('FX-T21 ③ 받은 파일은 스키마·원천 대조를 통과해야 하고 원천이 다르면 파일 거절이다', () => {
   const fileValidation = need('replayFileValidation');
   assert.equal(fileValidation(invFile(), TARGET_INV).ok, true);
+
+  // 6바이트 ARROW1 봉투는 앞뒤 슬라이스가 모두 ARROW1이라 봉투 검사를 건너뛰면 통과한다.
+  // 파일 검증 경계도 같은 최소 길이를 지켜야 한다(RV0416-13, FX-T21 ②).
+  const short = fileValidation(invFile({ envelope: { byteLength: 6, head: 'ARROW1', tail: 'ARROW1' } }), TARGET_INV);
+  assert.equal(short.ok, false, '6바이트 ARROW1 봉투는 파일 검증에서도 거절한다');
+  assert.match(short.message, /ARROW1|크기|짧/);
 
   // 행이 0개인 빈 시간창도 유효하다
   const empty = fileValidation(invFile({ columns: columnsFromRows([]) }), TARGET_INV);
@@ -297,6 +321,7 @@ test('FX-T21 ⑤ 지정 없는 운영자의 403은 권한 없음 화면이고 �
   assert.equal(unavailable.kind, 'unavailable');
   assert.equal(unavailable.retry, true);
   assert.match(unavailable.message, /잠시 뒤/);
+  assert.equal(problem(500, null, 'INVESTIGATION').kind, 'error');
 });
 
 test('FX-T10 ④ [ASVS v5.0.0-5.4.1] 연구 내보내기는 fetch로만 받고 내려받기 링크·Content-Disposition·주소 열기를 만들지 않는다', () => {
@@ -344,6 +369,7 @@ test('FX-T21 ③ 시간창은 시작·끝을 함께 적고 30분을 넘기지 �
   assert.match(windowIssue({ fromMs: 0, toMs: MAX_WINDOW_MS + 1 }), /30분/);
   assert.equal(windowIssue({ fromMs: 0, toMs: MAX_WINDOW_MS }), undefined);
   assert.match(windowIssue({ fromMs: 0.5, toMs: 1 }), /정수/);
+  assert.match(windowIssue({ fromMs: 0, toMs: 0.5 }), /정수/);
 });
 
 test('FX-T21 ④ replay-export 작업은 사건 작업대와 연구 메뉴의 계약 경로를 가른다', () => {
@@ -361,15 +387,33 @@ test('FX-T21 ④ replay-export 작업은 사건 작업대와 연구 메뉴의 �
   const res = operationOf(TARGET_RES);
   assert.equal(res.operationId, 'getOpsResearchExport');
   assert.throws(() => operationOf(TARGET_RES, { fromMs: 0, toMs: 1_000 }), /연구 내보내기/);
+  assert.throws(() => operationOf(TARGET_RES, {}), /연구 내보내기/);
+
+  // 작업 이름·경로가 api-client 생성물의 작업 표와 같아야 OperatingApp의 OPERATIONS[op.operationId]가 산다.
+  // gen:check는 계약과 생성물만 견주므로, 앱이 쓰는 이름·쿼리는 이 시험이 고정한다(FX-T10 ④).
+  const operationsSource = readFileSync(resolve(process.cwd(), '../../packages/api-client/src/gen/operations.ts'), 'utf8');
+  const operationLine = (id) => operationsSource.split('\n').find((line) => line.includes(`${id}: {`)) ?? '';
+  const invLine = operationLine('getOpsFraudCaseReplayExport');
+  assert.match(invLine, /method:\s*"GET"/, 'getOpsFraudCaseReplayExport가 GET이 아니다');
+  assert.match(invLine, /path:\s*"\/v1\/ops\/fraud-cases\/\{caseId\}\/replay-export"/, '사건 작업대 재생 경로가 계약과 다르다');
+  assert.match(invLine, /host:\s*"ops-api"/, '사건 작업대 재생 호스트가 ops-api가 아니다');
+  assert.match(invLine, /query:\s*\["fromMs","toMs"\]/, '사건 작업대 재생 쿼리 이름이 계약과 다르다');
+  const resLine = operationLine('getOpsResearchExport');
+  assert.match(resLine, /method:\s*"GET"/, 'getOpsResearchExport가 GET이 아니다');
+  assert.match(resLine, /path:\s*"\/v1\/ops\/research-exports\/\{exportId\}"/, '연구 내보내기 경로가 계약과 다르다');
+  assert.match(resLine, /host:\s*"ops-api"/, '연구 내보내기 호스트가 ops-api가 아니다');
+  assert.doesNotMatch(resLine, /query:/, '연구 내보내기에는 시간창 쿼리가 없다');
 });
 
 test('[ASVS v5.0.0-14.3.3] 받은 파일은 화면 메모리에만 두고 브라우저 저장소·URL·로그에 쓰지 않는다', () => {
   const forbidden = [
     /localStorage|sessionStorage|indexedDB|document\.cookie/,
-    /navigator\.storage|caches\.open/,
-    /console\.(log|info|debug|warn|error)/,
+    /navigator\.storage|caches\s*\./,
+    /console\s*\./,
+    /history\.(pushState|replaceState)/,
     /document\.title\s*=/,
     /location\.(href|assign|replace)/,
+    /(?:window|document|top|parent)\.location\s*=/,
   ];
   for (const file of operatingSources()) {
     const source = readFileSync(file, 'utf8');
@@ -380,4 +424,5 @@ test('[ASVS v5.0.0-14.3.3] 받은 파일은 화면 메모리에만 두고 브라
   const app = readFileSync(appPath, 'utf8');
   assert.match(app, /setFile\(null\)/, '화면을 떠날 때 파일을 지우는 정리가 없다');
   assert.match(app, /AbortController/, '화면을 떠날 때 받기를 멈추는 신호가 없다');
+  assert.match(app, /controller\.abort\(\)/, '화면을 떠날 때 받기를 실제로 멈추지 않는다');
 });

@@ -46,6 +46,9 @@ test('FX-T17 ① vite.config는 개발·미리보기 서버에 COOP same-origin�
     assert.equal(dev(mode)['Cross-Origin-Opener-Policy'], 'same-origin', `${mode} COOP`);
     assert.equal(dev(mode)['Cross-Origin-Embedder-Policy'], 'require-corp', `${mode} COEP`);
     assert.equal(dev(mode)['Referrer-Policy'], 'no-referrer', `${mode} Referrer-Policy`);
+    // 개발 서버는 HMR(코드를 고치면 바로 반영하는 기능) 때문에 CSP를 걸지 않는다(계획 §4.3)
+    assert.equal(dev(mode)['Content-Security-Policy'], undefined, `${mode} 개발 서버에 CSP가 있다`);
+    assert.match(dev(mode)['Permissions-Policy'], /camera=\(\)/, `${mode} 개발 헤더가 카메라를 끄지 않는다`);
     assert.equal(preview(mode)['Cross-Origin-Opener-Policy'], 'same-origin', `${mode} preview COOP`);
     assert.equal(preview(mode)['Cross-Origin-Embedder-Policy'], 'require-corp', `${mode} preview COEP`);
   }
@@ -78,6 +81,8 @@ test('FX-T17 ① vite.config가 빌드 갈래·헤더 함수를 실제로 쓴다
   }
   assert.match(config, /server:\s*\{[^}]*headers:\s*forensicsDevHeaders\(/s);
   assert.match(config, /preview:\s*\{[^}]*headers:\s*forensicsPreviewHeaders\(/s);
+  // 기반 경로도 빌드 갈래에서 온다(운영은 /forensics/, 시험·시연은 /)
+  assert.match(config, /base:\s*[^,\n]*forensicsBase\(/, 'vite.config의 base가 forensicsBase(mode)를 쓰지 않는다');
   // 운영 묶음의 진입점은 반드시 forensicsInput(mode)에서 온다(RV0416-03)
   assert.match(config, /rolldownOptions:\s*\{[^}]*input:\s*forensicsInput\(/s, 'build.rolldownOptions.input이 forensicsInput(mode)을 쓰지 않는다');
 });

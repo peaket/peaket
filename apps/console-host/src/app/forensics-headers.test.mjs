@@ -1,6 +1,7 @@
 // F-04-16 콘솔 주소 아래 /forensics 페이지의 응답 헤더 시험. 정본: docs/frontend.md §5.14.1('2단계: 콘솔 묶음 C에 COEP require-corp를
 // 이 경로에만 더한다'), docs/features/forensic-replay.md §6.8(헤더·배포), docs/security/asvs/forensic-replay.md v5.0.0-3.4.8·3.5.4.
-// 헤더 생성기는 packages/config가 정본이고, 이 시험은 그 값이 콘솔 경로에서 실제로 쓰이는지 본다.
+// 헤더 생성기는 packages/config가 정본이고, 이 시험은 생성기 값만 본다. 콘솔 이미지의 nginx `/forensics`
+// 실제 연결은 deploy/workloads/test/console-host-forensics-headers.test.mjs가 본다(T1, 2026-12-02).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

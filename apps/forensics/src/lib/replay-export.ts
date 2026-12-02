@@ -84,6 +84,11 @@ export function replayHeadersIssue(status: number, headers: Headers | Record<str
 }
 
 export function replayFileValidation(file: ReplayFileInput, t: OpenTarget): Validation {
+  // 6바이트 `ARROW1` 봉투는 앞뒤 슬라이스가 모두 `ARROW1`이라 validateFile의 매직 검사만으로는 통과한다.
+  // 파일 검증 경계에서도 최소 길이를 먼저 본다(계획 §4.2·§8.13, FX-T21 ②).
+  if (!Number.isInteger(file.envelope.byteLength) || file.envelope.byteLength < 12) {
+    return { ok: false, code: 'size', message: replayFileIssue(file.envelope) ?? '파일이 너무 짧습니다' };
+  }
   return validateFile({
     meta: file.meta,
     schema: file.schema,
