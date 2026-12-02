@@ -71,6 +71,7 @@ export function demoBuildArgs(origins = demoOrigins()) {
     'console-host': Object.freeze({
       PEAKET_OPS_API_ORIGIN: origins['ops-api'],
       PEAKET_SCANNER_ORIGIN: origins.scanner,
+      PEAKET_CONSOLE_IMAGE_ORIGIN: origins.www,
     }),
     // 파트너 콘솔은 partner-api 출처를 Next 공개 값으로 굽는다
     partner: Object.freeze({ NEXT_PUBLIC_PARTNER_API_ORIGIN: origins['partner-api'] }),
@@ -93,7 +94,7 @@ export const DEMO_REQUIRED_BUILD_ARGS = Object.freeze({
     'NEXT_PUBLIC_CONSOLE_ORIGIN',
     'NEXT_PUBLIC_SCANNER_ORIGIN',
   ]),
-  'console-host': Object.freeze(['PEAKET_OPS_API_ORIGIN', 'PEAKET_SCANNER_ORIGIN']),
+  'console-host': Object.freeze(['PEAKET_OPS_API_ORIGIN', 'PEAKET_SCANNER_ORIGIN', 'PEAKET_CONSOLE_IMAGE_ORIGIN']),
   partner: Object.freeze(['NEXT_PUBLIC_PARTNER_API_ORIGIN']),
   scanner: Object.freeze(['VITE_SCANNER_API_ORIGIN', 'PEAKET_SCANNER_WEB_API_ORIGIN']),
 });

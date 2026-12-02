@@ -65,7 +65,7 @@ export const CSP = {
     "connect-src 'self' {api} {queue} {queueFiles}; worker-src 'self'; manifest-src 'self'; frame-src 'none'; form-action 'self'; " +
     TAIL,
   C:
-    "default-src 'none'; script-src 'self' {h}; style-src 'self'; img-src 'self' data:; font-src 'self'; " +
+    "default-src 'none'; script-src 'self' {h}; style-src 'self'; img-src 'self' data: {img}; font-src 'self'; " +
     "connect-src 'self' {opsApi}; worker-src 'self'; manifest-src 'self'; form-action 'self'; " +
     TAIL,
   D:

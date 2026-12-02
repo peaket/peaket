@@ -1444,7 +1444,7 @@ frame-src, connect-src, form-action에 결제사 출처: 스테이징 보고 모
 connect-src에 wss://api.peaket.example   ('self'가 ws 스킴을 모든 브라우저에서 덮지는 않아 출처를 적는다)
 
 [C 관제 콘솔]  붙이는 곳: console 배포 응답 헤더 정책
-default-src 'none'; script-src 'self' {h}; style-src 'self'; img-src 'self' data:; font-src 'self';
+default-src 'none'; script-src 'self' {h}; style-src 'self'; img-src 'self' data: https://img.peaket.example; font-src 'self';
 connect-src 'self' https://ops-api.peaket.example;   (관제 실시간은 SSE라 wss 출처가 없다, ADR-0100)
 worker-src 'self'; manifest-src 'self'; form-action 'self';
 object-src 'none'; base-uri 'none'; frame-ancestors 'none'; report-to csp

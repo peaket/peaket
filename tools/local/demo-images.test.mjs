@@ -207,7 +207,7 @@ test('V-T7 ④ 깨끗한 빌드는 포트 붙은 데모 출처를 VITE_* build-a
   assert.deepEqual(buildArgsProblems(web), [], 'web의 build-arg 정적 문제');
 
   // 관제 콘솔도 ops-api·스캐너 출처를 빌드 인자로 받는다
-  const consoleExpected = { PEAKET_OPS_API_ORIGIN: demoOrigins()['ops-api'], PEAKET_SCANNER_ORIGIN: demoOrigins().scanner };
+  const consoleExpected = { PEAKET_OPS_API_ORIGIN: demoOrigins()['ops-api'], PEAKET_SCANNER_ORIGIN: demoOrigins().scanner, PEAKET_CONSOLE_IMAGE_ORIGIN: demoOrigins().www };
   assert.deepEqual(DEMO_BUILD_ARGS['console-host'], consoleExpected, 'console-host의 데모 build-arg 계획');
   assert.deepEqual(DEMO_REQUIRED_BUILD_ARGS['console-host'], Object.keys(consoleExpected), 'console-host의 필수 build-arg 목록');
   const consoleHost = DEMO_IMAGES.find((i) => i.workload === 'console-host');
