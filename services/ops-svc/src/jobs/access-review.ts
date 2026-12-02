@@ -75,12 +75,18 @@ export function stableFilterKey(filter: Record<string, unknown>): string {
  * 점검 구간의 DOWNLOAD 행에서 규칙별 대상 관리 계정을 찾는다.
  * BULK_DOWNLOAD는 행 하나의 targetCount가 1만 이상, REPEAT_DOWNLOAD는 같은 조합이 24시간 안 3회 이상이다.
  */
-export function detectDownloadFindings(rows: readonly AdminDataAccessRow[]): readonly DetectedDownloadFinding[] {
+export function detectDownloadFindings(
+  rows: readonly AdminDataAccessRow[],
+  o: { readonly windowFromMs?: number } = {},
+): readonly DetectedDownloadFinding[] {
   const bulk = new Set<string>();
   const groups = new Map<string, { adminAccountId: string; times: number[] }>();
   for (const row of rows) {
     if (row.action !== 'DOWNLOAD') continue;
-    if (row.targetCount >= BULK_DOWNLOAD_THRESHOLD) bulk.add(row.adminAccountId);
+    // BULK는 그 행 자체가 이번 점검 구간에 들어야 한다. REPEAT는 24시간 앞을 더 읽어 경계를 걸친 묶음을 세되,
+    // 세 번째(묶음을 완성한) 행이 이번 구간에 들어야 finding을 만든다.
+    const inWindow = o.windowFromMs === undefined || row.occurredAtMs >= o.windowFromMs;
+    if (inWindow && row.targetCount >= BULK_DOWNLOAD_THRESHOLD) bulk.add(row.adminAccountId);
     const key = `${row.adminAccountId}\u0000${row.eventId ?? ''}\u0000${row.targetKind}\u0000${stableFilterKey(row.filter)}`;
     const group = groups.get(key) ?? { adminAccountId: row.adminAccountId, times: [] };
     group.times.push(row.occurredAtMs);
@@ -90,7 +96,9 @@ export function detectDownloadFindings(rows: readonly AdminDataAccessRow[]): rea
   for (const group of groups.values()) {
     group.times.sort((a, b) => a - b);
     for (let i = 0; i + REPEAT_DOWNLOAD_COUNT - 1 < group.times.length; i++) {
-      if (group.times[i + REPEAT_DOWNLOAD_COUNT - 1]! - group.times[i]! <= REPEAT_DOWNLOAD_WINDOW_MS) {
+      const first = group.times[i]!;
+      const last = group.times[i + REPEAT_DOWNLOAD_COUNT - 1]!;
+      if (last - first <= REPEAT_DOWNLOAD_WINDOW_MS && (o.windowFromMs === undefined || last >= o.windowFromMs)) {
         repeat.add(group.adminAccountId);
         break;
       }
@@ -133,8 +141,9 @@ export class AccessReviewSweepJob {
     const period = `${kstDate(nowMs).slice(0, 7)}`;
     const { review, created: createdReview } = await this.#reviewOf(period, reviewerId, nowMs);
     // 하루 탐지는 이번 점검 구간의 시작부터 지금까지 읽는다. 점검 행의 window_to는 만들 때의 시각으로 남는다
-    const rows = await this.d.access.between(review.windowFromMs, Math.max(review.windowToMs, nowMs));
-    const detected = detectDownloadFindings(rows);
+    // 경계를 걸친 REPEAT_DOWNLOAD를 놓치지 않게 24시간 앞부터 읽되, finding은 세 번째 행이 window_from 이후일 때만 만든다.
+    const rows = await this.d.access.between(review.windowFromMs - REPEAT_DOWNLOAD_WINDOW_MS, Math.max(review.windowToMs, nowMs));
+    const detected = detectDownloadFindings(rows, { windowFromMs: review.windowFromMs });
     const existing = await this.d.records.findingsOfReview(review.reviewId);
     let findingsCreated = 0;
     let findingsSkipped = 0;

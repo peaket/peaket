@@ -1,7 +1,7 @@
 // 운영 법정 기록 저장소(F-07-11, ops 0047). 자료 요청·사고·접속기록 점검·문서 메타데이터를 DB에 둔다.
 // 바이트는 DB에 넣지 않는다(Blob 포트가 맡는다). 목록은 법정 기록 수가 적어 DB에서 거른 뒤 커서를 JS에서 자른다.
 import type { Database } from '@peaket/platform';
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt } from 'drizzle-orm';
 import type { ComplianceDocumentOwnerKind, ComplianceDocumentRecord, ComplianceScanStatus } from '../../domain/compliance-document.js';
 import type { AccessFindingRecord, AccessReviewRecord } from '../../domain/access-review.js';
 import type { DataRequestDecisionRecord, DataRequestExtraction, DataRequestRecord, ProvisionLedgerRecord } from '../../domain/data-request.js';
@@ -561,10 +561,11 @@ export class DrizzleComplianceRecords implements ComplianceRecordsStore, DataReq
   }
 
   async advanceAccessReviewWindow(reviewId: string, windowToMs: number): Promise<void> {
+    // 늦게 끝난 병렬 실행이 window_to를 뒤로 돌리지 않게 앞으로만 전진한다.
     await this.database.db
       .update(accessReview)
       .set({ windowTo: new Date(windowToMs), updatedAt: new Date(windowToMs) })
-      .where(eq(accessReview.id, reviewId));
+      .where(and(eq(accessReview.id, reviewId), lt(accessReview.windowTo, new Date(windowToMs))));
   }
 
   async insertAccessFinding(f: AccessFindingRecord): Promise<void> {

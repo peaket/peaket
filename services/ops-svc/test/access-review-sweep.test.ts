@@ -138,6 +138,50 @@ describe('AccessReviewSweepJob', () => {
     expect(january.reviewId).not.toBe(again.reviewId);
   });
 
+  test('OPS-275 ⑨ window_from 경계를 걸친 REPEAT_DOWNLOAD는 세 번째 행이 구간 안이면 잡고, 전부 앞이면 잡지 않는다', async () => {
+    const { job, access, records } = harness();
+    const reviewId = randomUUID();
+    await records.insertAccessReview({
+      reviewId,
+      period: '2026-12',
+      windowFromMs: NOW - 2 * HOUR,
+      windowToMs: NOW - HOUR,
+      reviewerId: REVIEWER,
+      dueAtMs: Date.parse('2026-12-31T23:59:59+09:00'),
+      version: 1,
+      createdAtMs: NOW - 2 * HOUR,
+      updatedAtMs: NOW - 2 * HOUR,
+    });
+    // 경계 전 2건 + 구간 안 1건: lookback으로 세어 finding을 만든다.
+    for (const at of [NOW - 2.5 * HOUR, NOW - 1.5 * HOUR, NOW - 0.5 * HOUR]) await access.record(download({ occurredAtMs: at }));
+    const run = await job.runOnce(NOW);
+    expect(run.findingsCreated).toBe(1);
+
+    // 전부 구간 앞인 묶음은 이번 review의 finding이 아니다.
+    const second = harness();
+    const reviewId2 = randomUUID();
+    await second.records.insertAccessReview({
+      reviewId: reviewId2,
+      period: '2026-12',
+      windowFromMs: NOW - 2 * HOUR,
+      windowToMs: NOW - HOUR,
+      reviewerId: REVIEWER,
+      dueAtMs: Date.parse('2026-12-31T23:59:59+09:00'),
+      version: 1,
+      createdAtMs: NOW - 2 * HOUR,
+      updatedAtMs: NOW - 2 * HOUR,
+    });
+    for (const at of [NOW - 4 * HOUR, NOW - 3 * HOUR, NOW - 2.5 * HOUR]) await second.access.record(download({ occurredAtMs: at }));
+    expect((await second.job.runOnce(NOW)).findingsCreated).toBe(0);
+  });
+
+  test('OPS-275 ⑩ window_to 전진은 앞으로만 하고 늦은 실행이 뒤로 돌리지 않는다', async () => {
+    const { job, records } = harness();
+    const run = await job.runOnce(NOW);
+    await records.advanceAccessReviewWindow(run.reviewId!, NOW - HOUR);
+    expect((await records.listAccessReviews({ period: '2026-12' }))[0]!.windowToMs).toBe(NOW);
+  });
+
   test('OPS-275 ⑥ 같은 날 다시 실행해도 점검 행과 이상 건이 늘지 않는다', async () => {
     const { job, access, records } = harness();
     for (const at of [NOW - 3 * HOUR, NOW - 2 * HOUR, NOW - HOUR]) await access.record(download({ occurredAtMs: at }));

@@ -189,7 +189,7 @@ export class MemoryComplianceRecords implements ComplianceRecordsStore, DataRequ
 
   async advanceAccessReviewWindow(reviewId: string, windowToMs: number): Promise<void> {
     const cur = this.reviews.get(reviewId);
-    if (!cur) return;
+    if (!cur || windowToMs <= cur.windowToMs) return;
     this.reviews.set(reviewId, cloneReview({ ...cur, windowToMs, updatedAtMs: windowToMs }));
   }
 
