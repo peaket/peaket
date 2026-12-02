@@ -14,8 +14,8 @@ spec:
   storage:
     type: ephemeral
   resources:
-    requests: { cpu: 250m, memory: 1Gi }
-    limits: { memory: 1Gi }
+    requests: { cpu: 250m, memory: 2Gi }
+    limits: { memory: 2Gi }
 ---
 apiVersion: kafka.strimzi.io/v1beta2
 kind: Kafka
