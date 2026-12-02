@@ -6,18 +6,23 @@
 // 실제 AWS 호출은 미실행·[가정]이다. 이 파일은 처리량·인원·K1/K2/K7 수치를 새로 주장하지 않는다.
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { EdgeCommandExecutor } from '../src/modules/commands/application/edge-command-executor.js';
 import { MemoryCdnEdgeSettings } from '../src/modules/commands/adapters/memory-cdn-edge-settings.js';
 import { MemoryEntryMode } from '../src/modules/commands/adapters/memory-entry-mode.js';
 import { MemoryWafBlocks } from '../src/modules/commands/adapters/memory-waf-blocks.js';
 import {
+  approvalModeOf,
   ComputeDryRun,
   ExecuteCommand,
   MaintainCommands,
   MemoryAuditChain,
   MemoryCommandStore,
+  reauthRequiredFor,
+  requesterRolesOf,
   RevertCommand,
+  WafAsnWriteOnly,
   type Command,
   type CommandType,
 } from '../src/modules/commands/index.js';
@@ -75,6 +80,10 @@ describe('F026-WAF 명령 4 WAF 포트', () => {
     // 같은 명령을 다시 넣어도 목록이 늘지 않는다(멱등)
     await h.waf.apply(command.commandId, { cidrs: ['198.51.100.0/24'], asns: [64512], expiresAtMs: NOW + HOUR });
     expect((await h.waf.remaining(command.commandId)).cidrs).toEqual(['198.51.100.0/24', '2001:db8:1::/48']);
+    // 실행 시작·ACKED 감사 기록에도 전송 결과가 남는다(명령 4의 감사 경로)
+    const auditOf = (recordType: string) => h.audit.entries.filter((e) => e.recordType === recordType).map((e) => e.record.payload);
+    expect(auditOf('COMMAND_EXECUTION_STARTED')).toContainEqual(expect.objectContaining({ state: 'DISPATCHED', attempt: 1 }));
+    expect(auditOf('COMMAND_ACKED')).toContainEqual(expect.objectContaining({ state: 'ACKED', result: { transport: 'waf', cidrs: 2, asns: 2 } }));
   });
 
   test('F026-WAF ② WAF 실패는 waf-unavailable:cidr·:asn으로 갈리고 부분 성공 뒤 재시도가 그 부분을 보존한다', async () => {
@@ -143,6 +152,61 @@ describe('F026-WAF 명령 4 WAF 포트', () => {
     expect((await h.store.find(c.commandId))!.state).toBe('AUTO_EXPIRED');
     expect(await h.waf.remaining(c.commandId)).toEqual({ cidrs: [], asns: [] });
   });
+
+  test('F026-WAF ⑨ 명령 4는 operator 이상 요청·2인 승인·재인증이고, dry-run은 WAF 포트를 건드리지 않는다', async () => {
+    const params = { cidrs: ['198.51.100.0/24'], asns: [64512], expiresAt: expiry(NOW + HOUR) };
+    expect([...requesterRolesOf('BLOCK_ASN_IP')].sort()).toEqual(['commander', 'operator']);
+    expect(approvalModeOf('BLOCK_ASN_IP', params)).toBe('TWO');
+    expect(reauthRequiredFor('BLOCK_ASN_IP', params)).toBe(true);
+
+    const h = harness();
+    const dryRun = new ComputeDryRun({
+      sources: {
+        BLOCK_ASN_IP: {
+          count: async (_target, keys) => ({
+            counted: keys.map((key) => ({ key, value: key === 'requests5m' ? 12 : 3, source: '시험', measuredAt: new Date(NOW).toISOString() })),
+            unavailable: [],
+          }),
+        },
+      },
+    });
+    const out = await dryRun.compute({ type: 'BLOCK_ASN_IP', params }, NOW);
+    expect(out.approvalMode).toBe('TWO');
+    expect(out.reauthRequired).toBe(true);
+    expect(out.counted.map((c) => c.key).sort()).toEqual(['entryAttempts5m', 'requests5m']);
+    expect(out.predicted).toEqual([]);
+    expect(Object.keys(out.limits).sort()).toEqual(['blockMaxEntries', 'blockMaxTtlMs']);
+    // dry-run은 저장·전송을 하지 않는다(WAF·엣지·CDN 포트 그대로, 명령 행 0)
+    expect(await h.waf.remaining('not-created')).toEqual({ cidrs: [], asns: [] });
+    expect(await h.entryMode.read()).toBeUndefined();
+    expect(await h.cdn.read()).toMatchObject({ queueFilesOrigin: 'ORIGIN_GROUP', queueEntryResponse: 'ORIGIN' });
+    expect((await h.store.list({ limit: 10 })).items).toEqual([]);
+  });
+
+  test('F026-WAF ⑩ ASN 쓰기 전용 포트는 put·remove·list만 부르고 CIDR을 다루지 않는다', async () => {
+    const calls: string[] = [];
+    let owned: readonly number[] = [];
+    const port = new WafAsnWriteOnly({
+      put: async (commandId, asns, expiresAtMs) => {
+        calls.push(`put:${commandId}`);
+        expect(expiresAtMs).toBe(NOW + HOUR);
+        owned = [...asns];
+      },
+      remove: async (commandId) => {
+        calls.push(`remove:${commandId}`);
+        owned = [];
+      },
+      list: async (commandId) => {
+        calls.push(`list:${commandId}`);
+        return owned;
+      },
+    });
+    await port.applyAsns('c1', { asns: [64512, 64513], expiresAtMs: NOW + HOUR });
+    expect(await port.remainingAsns('c1')).toEqual([64512, 64513]);
+    await port.releaseAsns('c1');
+    expect(await port.remainingAsns('c1')).toEqual([]);
+    expect(calls).toEqual(['put:c1', 'list:c1', 'remove:c1', 'list:c1']);
+  });
 });
 
 describe('F026-ENTRY·F026-CDN 명령 6 포트', () => {
@@ -155,6 +219,57 @@ describe('F026-ENTRY·F026-CDN 명령 6 포트', () => {
     const reverted = await h.edge.revert(out, ACTOR);
     expect(reverted.status).toBe('ACKED');
     expect(h.entryMode.value).toEqual({ on: false, expireAtMs: NOW });
+  });
+
+  test('F026-ENTRY ⑦ 엣지 저장소·CloudFront 설정 실패는 FAILED edge-mode-unavailable·cdn-settings-unavailable이고 다시 하기가 같은 값을 다시 쓴다', async () => {
+    // 엣지 저장소 실패: ACKED가 아니고 값도 쓰지 않는다
+    const entry = harness();
+    const entryCommand = await entry.create('DEGRADED_MODE', { mode: 'ENTRY_DEGRADED', expiresAt: expiry(NOW + HOUR) });
+    entry.entryMode.failWrites = true;
+    const entryFailed = await entry.execution.run(entryCommand, ACTOR, NOW);
+    expect(entryFailed.state).toBe('FAILED');
+    expect(entryFailed.lastError).toBe('edge-mode-unavailable');
+    expect(entry.entryMode.value).toBeUndefined();
+    // 다시 하기(T11): 같은 값(on·expireAtMs)을 그대로 다시 쓴다
+    entry.entryMode.failWrites = false;
+    const entryRetried = await entry.execution.run((await entry.store.find(entryCommand.commandId))!, ACTOR, NOW + 1);
+    expect(entryRetried.state).toBe('ACKED');
+    expect(entry.entryMode.value).toEqual({ on: true, expireAtMs: NOW + HOUR });
+
+    // CloudFront 설정 실패: S3 고정이 켜졌다고 기록하지 않는다
+    const cdn = harness();
+    const mirror = await cdn.create('DEGRADED_MODE', { mode: 'STATE_MIRROR_FIXED' });
+    cdn.cdn.failApplies = true;
+    const cdnFailed = await cdn.execution.run(mirror, ACTOR, NOW);
+    expect(cdnFailed.state).toBe('FAILED');
+    expect(cdnFailed.lastError).toBe('cdn-settings-unavailable');
+    expect((await cdn.cdn.read()).queueFilesOrigin).toBe('ORIGIN_GROUP');
+    cdn.cdn.failApplies = false;
+    const cdnRetried = await cdn.execution.run((await cdn.store.find(mirror.commandId))!, ACTOR, NOW + 1);
+    expect(cdnRetried.state).toBe('ACKED');
+    expect((await cdn.cdn.read()).queueFilesOrigin).toBe('S3_FALLBACK');
+  });
+
+  test('F026-ENTRY ⑧ 네 모드 dry-run은 2인·재인증을 알리고 엣지·CDN 포트를 쓰지 않는다', async () => {
+    const h = harness();
+    const dryRun = new ComputeDryRun();
+    const modes: Record<string, unknown>[] = [
+      { mode: 'ENTRY_DEGRADED', expiresAt: expiry(NOW + HOUR) },
+      { mode: 'STATE_DEGRADED', scope: 'PLATFORM' },
+      { mode: 'STATE_MIRROR_FIXED' },
+      { mode: 'SOLD_OUT_STATIC' },
+    ];
+    for (const params of modes) {
+      const out = await dryRun.compute({ type: 'DEGRADED_MODE', params }, NOW);
+      expect(out.approvalMode).toBe('TWO');
+      expect(out.reauthRequired).toBe(true);
+      // 새 네 모드는 유형별로 세는 값이 없다(값을 0으로 지어내지 않는다)
+      expect(out.counted).toEqual([]);
+      expect(out.predicted).toEqual([]);
+    }
+    expect(await h.entryMode.read()).toBeUndefined();
+    expect(await h.cdn.read()).toMatchObject({ queueFilesOrigin: 'ORIGIN_GROUP', queueEntryResponse: 'ORIGIN' });
+    expect((await h.store.list({ limit: 10 })).items).toEqual([]);
   });
 
   test('F026-CDN ① STATE_MIRROR_FIXED는 queue-files 원본을 S3 사본으로 고정하고 되돌리기는 원본 그룹으로 돌린다', async () => {
@@ -246,5 +361,15 @@ describe('F026-PORTS 공개 면', () => {
     expect(typeof cdn.read).toBe('function');
     expect(typeof cdn.apply).toBe('function');
     expect(await entry.read()).toBeUndefined();
+  });
+
+  test('F026-PORTS ② main.ts는 local·ci에서 WAF·엣지 저장소·CloudFront 가짜를 commandExtras.edge로 잇는다', () => {
+    // 주석을 빼고 실제 조립 줄만 본다(실제 AWS 어댑터는 F-09-4 미실행이라 local·ci만 가짜로 잇는다)
+    const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+    expect(main).toMatch(/const edgePorts = \['local', 'ci'\]\.includes\(auditEnvName\(process\.env\)\)/);
+    expect(main).toContain('new MemoryWafBlocks()');
+    expect(main).toContain('new MemoryEntryMode()');
+    expect(main).toContain('new MemoryCdnEdgeSettings()');
+    expect(main).toContain('...(edgePorts ? { edge: edgePorts } : {})');
   });
 });

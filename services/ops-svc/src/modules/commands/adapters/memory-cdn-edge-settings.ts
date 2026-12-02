@@ -11,12 +11,15 @@ const INITIAL: CdnEdgeState = Object.freeze({
 
 export class MemoryCdnEdgeSettings implements CdnEdgeSettings {
   #state: CdnEdgeState = INITIAL;
+  /** 시험 손잡이: 참이면 바꾸기가 던진다(CloudFront 설정 실패 재시험) */
+  failApplies = false;
 
   async read(): Promise<CdnEdgeState> {
     return this.#state;
   }
 
   async apply(change: CdnEdgeChange): Promise<CdnEdgeState> {
+    if (this.failApplies) throw new Error('cdn-settings-unavailable');
     // 두 스위치는 서로 독립이다: 준 칸만 바꾸고 다른 칸·원본 그룹은 그대로 둔다
     this.#state = {
       queueFilesOrigin: change.stateMirrorFixed === undefined ? this.#state.queueFilesOrigin : change.stateMirrorFixed ? 'S3_FALLBACK' : 'ORIGIN_GROUP',

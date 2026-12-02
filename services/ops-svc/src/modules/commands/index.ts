@@ -88,6 +88,7 @@ export {
   type CdnOriginGroup,
   type EntryModeStore,
   type EntryModeValue,
+  type WafAsnBlocks,
   type WafBlockInput,
   type WafBlockPart,
   type WafBlockRemaining,

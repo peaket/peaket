@@ -33,6 +33,21 @@ export interface WafBlocks {
   remaining(commandId: string): Promise<WafBlockRemaining>;
 }
 
+/**
+ * ASN 쓰기 전용 작은 함수의 포트(ADR-0234와 같은 결, control-tower §5 'AWS WAF API'). ASN은 IP 집합에 담을 수 없어
+ * 미리 만든 WAF 규칙의 목록을 이 함수가 바꾼다. CIDR은 `WafIpSets`가 맡으므로 이 포트는 CIDR을 다루지 않는다.
+ * 실제 AWS 함수·IAM은 `[가정]`·`미실행`이고 구간 5(F-09-4)가 잇는다. 이 포트의 어댑터는 실행기에 직접 넣지 않고,
+ * local·시험의 WAF 전체 가짜(`MemoryWafBlocks`)가 ASN까지 받는다.
+ */
+export interface WafAsnBlocks {
+  /** 그 명령의 ASN 목록을 만료 시각과 함께 멱등으로 쓴다 */
+  applyAsns(commandId: string, block: Pick<WafBlockInput, 'asns' | 'expiresAtMs'>): Promise<void>;
+  /** 그 명령이 소유한 ASN만 뺀다(다른 명령의 같은 ASN은 남긴다) */
+  releaseAsns(commandId: string): Promise<void>;
+  /** 그 명령이 아직 소유한 ASN 목록 */
+  remainingAsns(commandId: string): Promise<readonly number[]>;
+}
+
 /** 엣지 저장소 mode:entry 값(엣지 함수가 읽는 꼴 그대로) */
 export interface EntryModeValue {
   readonly on: boolean;

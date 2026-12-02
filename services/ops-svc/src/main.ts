@@ -25,7 +25,7 @@ import { eventCancellationDepsFromEnv, partnerDatabaseUrlFromEnv, partnerRoleChe
 import { kafkaConsumersFromEnv, type OpsConsumers, startOpsConsumers } from './consumers/index.js';
 import { AuditSignals, DrizzleAuditChain, auditEnvName } from './modules/audit/index.js';
 import { CORE_APPLY_RETRY_MS, EventCancellations, PromEventCancellationSignals } from './modules/event-cancellations/index.js';
-import { AwsWafIpSets, ControlFanout, ControlPreviewDryRunSource, DrizzleApplyChecks, DrizzleControlDeliveries, GrpcPgAssignmentCheck, GrpcPgSwitchResolver, HttpCoreSaleStart, HttpOnsaleScheduleSource, PromCommandSignals, settingsProbeFromEnv, wafIpSetsConfigFromEnv, type HandleCommandEvent } from './modules/commands/index.js';
+import { AwsWafIpSets, ControlFanout, ControlPreviewDryRunSource, DrizzleApplyChecks, DrizzleControlDeliveries, GrpcPgAssignmentCheck, GrpcPgSwitchResolver, HttpCoreSaleStart, HttpOnsaleScheduleSource, MemoryCdnEdgeSettings, MemoryEntryMode, MemoryWafBlocks, PromCommandSignals, settingsProbeFromEnv, wafIpSetsConfigFromEnv, type HandleCommandEvent } from './modules/commands/index.js';
 import { DrizzleOpsAlertStore } from './modules/alerts/index.js';
 import { GrpcPurchasePriorityGrants, HttpPurchasePriorityGrants, HttpQueuePriorityGrantCopies } from './modules/priority/index.js';
 import { GrpcTicketScannerDevices } from './modules/scanner-devices/index.js';
@@ -82,6 +82,7 @@ import { GrantPriority, ResolveFraudObjection, WithdrawPriority } from './module
 import { HttpCoreSaleSchedule, UnavailableSaleSchedule } from './modules/readiness/index.js';
 import { PromCsCaseSignals, PromCsDispatchSignals, ReceiveCaseRequested, loadBusinessCalendar } from './modules/cases/index.js';
 import { csAppealPortsFromEnv } from './cs-appeal-wiring.js';
+import { fanLookupWiringFromEnv } from './modules/fan-lookup/index.js';
 
 const SERVICE = 'ops-svc';
 assertInternalGrpcToken(process.env);
@@ -153,6 +154,11 @@ const pgAssignment = {
 // 명령 4 만료 확인(ADR-0349 결정 10): 정비 바퀴가 관제용 WAF IP 집합 둘(PEAKET_WAF_IPSET_V4·V6·SCOPE)을 읽기만 한다. 없으면 명령 4를 AUTO_EXPIRED로 적지 않는다
 const wafConfig = wafIpSetsConfigFromEnv(process.env, { envName: auditEnvName(process.env) });
 const wafIpSets = wafConfig ? new AwsWafIpSets(wafConfig) : undefined;
+// F-02-6(동결 로컬): 명령 4 WAF 전송과 명령 6 엣지 저장소(mode:entry)·CloudFront 설정(S3 사본 고정·매진 정적)을
+// local·ci에서 가짜로 잇는다. 실제 AWS 어댑터는 F-09-4 `미실행`이라 그 밖 환경은 이 포트가 없어 target-not-wired다.
+const edgePorts = ['local', 'ci'].includes(auditEnvName(process.env))
+  ? { waf: new MemoryWafBlocks(), entryMode: new MemoryEntryMode(), cdn: new MemoryCdnEdgeSettings() }
+  : undefined;
 const purchasePriority = purchaseGrpcAddr ? new GrpcPurchasePriorityGrants(purchaseGrpcAddr) : undefined;
 const priority =
   (purchasePriority || purchaseUrl) && queueClient
@@ -228,6 +234,8 @@ const fraudCancellations = purchaseGrpcAddr ? new GrpcFraudCancellations({ addre
 const trustGrpcUrl = process.env.PEAKET_TRUST_GRPC_URL;
 const queueGrpcUrl = process.env.PEAKET_QUEUE_GRPC_URL;
 const coreGrpcUrl = process.env.PEAKET_CORE_GRPC_URL;
+// 팬 조회(SCR-066, F-06-5): 원천 여섯의 주소·토큰이 있는 것만 잇고, 없는 칸은 503으로 닫는다
+const fanLookup = fanLookupWiringFromEnv(process.env, { database, calendar: caseCalendar, now: () => Date.now() });
 const fraudLabels = trustGrpcUrl ? new GrpcFraudLabels({ address: trustGrpcUrl, ...(internalToken ? { token: internalToken } : {}) }) : new LoggingFraudLabels();
 const fraudCopies = coreGrpcUrl ? new GrpcFraudAppealCopies({ address: coreGrpcUrl, ...(internalToken ? { token: internalToken } : {}) }) : undefined;
 const fraudRestrictions = identityUrl && queueGrpcUrl && purchaseGrpcAddr
@@ -343,6 +351,14 @@ const service = await createService({
         }
       : {}),
     realtimeTable: realtimeTable.deps,
+    fanLookup: {
+      accounts: fanLookup.accounts,
+      orders: fanLookup.orders,
+      tickets: fanLookup.tickets,
+      transfers: fanLookup.transfers,
+      queue: fanLookup.queue,
+      cases: fanLookup.cases,
+    },
     investigations,
     ...(research ? { research: research } : {}),
     botReview: {
@@ -352,7 +368,7 @@ const service = await createService({
       accountRef: (accountId: string) => botReviewActorRef.ref(accountId),
     },
     onCommandEvent: (h) => (commandEvents = h),
-    commandExtras: { signals: commandSignals, pgAssignment, ...(wafIpSets ? { blockIpSets: wafIpSets } : {}), dryRunSources: { ADMISSION_TARGET: previewSource, KILL_SWITCH: previewSource }, settingsApply: { probe: settingsProbeFromEnv(process.env), store: new DrizzleApplyChecks(database), alerts: new DrizzleOpsAlertStore(database) }, ...(coreUrl ? { onsaleSchedule: { source: new HttpOnsaleScheduleSource({ baseUrl: coreUrl, token: process.env.PEAKET_INTERNAL_TOKEN }) } } : {}), control: { fanout: controlFanout, deliveries: new DrizzleControlDeliveries(database), ...(pgSwitchResolver ? { pgSwitch: pgSwitchResolver } : {}), simulatorPg: ['local', 'ci'].includes(process.env.PEAKET_ENV ?? '') } },
+    commandExtras: { signals: commandSignals, pgAssignment, ...(wafIpSets ? { blockIpSets: wafIpSets } : {}), ...(edgePorts ? { edge: edgePorts } : {}), dryRunSources: { ADMISSION_TARGET: previewSource, KILL_SWITCH: previewSource }, settingsApply: { probe: settingsProbeFromEnv(process.env), store: new DrizzleApplyChecks(database), alerts: new DrizzleOpsAlertStore(database) }, ...(coreUrl ? { onsaleSchedule: { source: new HttpOnsaleScheduleSource({ baseUrl: coreUrl, token: process.env.PEAKET_INTERNAL_TOKEN }) } } : {}), control: { fanout: controlFanout, deliveries: new DrizzleControlDeliveries(database), ...(pgSwitchResolver ? { pgSwitch: pgSwitchResolver } : {}), simulatorPg: ['local', 'ci'].includes(process.env.PEAKET_ENV ?? '') } },
     auditSignals,
     calendar: caseCalendar,
     caseSignals,
@@ -380,6 +396,7 @@ caseSignals.register(service.metrics.registry);
 realtimeTable.signals.register(service.metrics.registry);
 realtimeTable.deps.board.setLog(service.logger);
 for (const warning of realtimeTable.warnings) service.logger.warn({}, warning);
+for (const warning of fanLookup.warnings) service.logger.warn({}, warning);
 csDispatchSignals.register(service.metrics.registry);
 if (csAppealPorts.missing.length > 0) {
   service.logger.warn({ missing: csAppealPorts.missing }, '추가 검증 이의 처리 주소가 없어 그 보낼 호출을 NOT_CONFIGURED로 쌓아 둔다(local·ci·demo만 허락한다)');
@@ -393,6 +410,7 @@ if (!purchaseUrl && !purchaseGrpcAddr) service.logger.warn({}, 'PEAKET_PURCHASE_
 if (!coreUrl) service.logger.warn({}, 'PEAKET_CORE_HTTP_URL이 없어 SCALE_CHANGE 실행을 하지 않는다');
 if (!coreGrpcUrl) service.logger.warn({}, 'PEAKET_CORE_GRPC_URL이 없어 core 화면용 사본(sup:rst·sup:far)을 보내지 않는다');
 if (!wafIpSets) service.logger.warn({}, 'PEAKET_WAF_IPSET_V4·PEAKET_WAF_IPSET_V6이 없어 만료가 지난 명령 4를 AUTO_EXPIRED로 적지 않는다(ACKED 그대로)');
+if (!edgePorts) service.logger.warn({}, 'local·ci가 아니라서 명령 4 WAF 전송과 명령 6 엣지 저장소·CloudFront 설정 포트를 잇지 않았다(실제 어댑터는 F-09-4 미실행, 실행은 target-not-wired)');
 if (!coreUrl || !pgAssignmentCheck) service.logger.warn({}, 'PEAKET_CORE_HTTP_URL·PEAKET_PAYMENT_GRPC_ADDR이 없어 명령 12(PG_ASSIGN) 미리보기·접수·실행이 503이다');
 if (!purchaseUrl || !queueUrl) service.logger.warn({}, 'PEAKET_PURCHASE_HTTP_URL·PEAKET_QUEUE_HTTP_URL이 없어 SALE_STOP·SALE_RESUME 실행을 하지 않는다');
 if (!priority) service.logger.warn({}, 'PEAKET_PURCHASE_HTTP_URL·PEAKET_QUEUE_HTTP_URL이 없어 우선 구매 권리 발급·회수를 열지 않는다');
