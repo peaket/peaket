@@ -52,6 +52,11 @@ export class BatchRefResolver {
     return this.#cache.size;
   }
 
+  /** 다시 묻기를 기다리는 계정 수(실패 기억이 무한히 늘지 않는지 시험한다). */
+  get retrySize(): number {
+    return this.#retryAt.size;
+  }
+
   async resolve(accountIds: readonly string[]): Promise<Map<string, InvestigationRefs>> {
     const now = this.#clock();
     // 10분 TTL을 지난 항목을 지운다(계획 F-04-10 §14.4 4). 지우지 않으면 100만 계정 회차에서 파드 메모리가 계속 는다.
@@ -60,6 +65,8 @@ export class BatchRefResolver {
       for (const [id, hit] of this.#cache) {
         if (now - hit.at >= this.#ttl) this.#cache.delete(id);
       }
+      // 다시 묻기 시각이 지난 실패 기억도 지운다. 남겨 두면 실패한 계정 수만큼 영원히 쌓인다.
+      for (const [id, at] of this.#retryAt) if (at <= now) this.#retryAt.delete(id);
     }
     const out = new Map<string, InvestigationRefs>();
     const missing: string[] = [];

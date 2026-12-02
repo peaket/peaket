@@ -69,4 +69,30 @@ describe('계정 연결 값', () => {
     expect(calls.at(-1)).toEqual(['acct-1']);
     expect(r.cacheSize).toBe(2);
   });
+
+  test('ST-T21 ⑨ 다시 묻기 시각이 지난 실패 기억도 지워 메모리가 무한히 늘지 않는다', async () => {
+    const calls: number[] = [];
+    let fail = true;
+    const source: AccountRefSource = {
+      async get(ids) {
+        calls.push(ids.length);
+        if (fail) throw new Error('identity-svc 없음');
+        return ids.map((id) => refs(Number(id.slice(5))));
+      },
+    };
+    let now = 0;
+    const r = new BatchRefResolver(source, { clock: () => now });
+    await r.resolve(['acct-0', 'acct-1', 'acct-2']);
+    expect(r.retrySize).toBe(3);
+    // 다시 묻기 시각(1분) 전에는 묻지 않는다
+    now = 59_999;
+    await r.resolve(['acct-0']);
+    expect(calls).toHaveLength(1);
+    // 1분이 지나면 실패 기억을 지우고, 다시 찾지 않은 계정의 기억도 함께 지운다
+    now = 60_000;
+    fail = false;
+    await r.resolve(['acct-9']);
+    expect(calls).toHaveLength(2);
+    expect(r.retrySize).toBe(0);
+  });
 });

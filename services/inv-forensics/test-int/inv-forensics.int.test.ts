@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { buildInvSeed, writeInvSeed } from '../../../apps/forensics/scripts/seed-inv.mjs';
 import { migrateInv } from '../../inv-ingest/src/migrate.js';
-import { ClickHouseReader, loadClusterInput, loadSnapshotTables } from '../src/clickhouse.js';
+import { ClickHouseReader, ingestProgressAt, loadClusterInput, loadSnapshotTables } from '../src/clickhouse.js';
 import { computeClusters } from '../src/cluster.js';
 import { buildSnapshot, verifySnapshot } from '../src/snapshot.js';
 import { CH_PASSWORD, CH_USER, startClickHouse, type ClickHouseContainer } from './clickhouse.js';
@@ -34,6 +34,13 @@ const insertStep = async (row: Record<string, unknown>) => {
 const insertLink = async (row: Record<string, unknown>) => {
   await ch.query(
     `INSERT INTO inv.inv_link SETTINGS date_time_input_format = 'best_effort' FORMAT JSONEachRow\n` +
+      `${JSON.stringify(row)}\n`,
+  );
+};
+
+const insertProgress = async (row: Record<string, unknown>) => {
+  await ch.query(
+    `INSERT INTO inv.inv_ingest_progress SETTINGS date_time_input_format = 'best_effort' FORMAT JSONEachRow\n` +
       `${JSON.stringify(row)}\n`,
   );
 };
@@ -140,6 +147,8 @@ test('FX-T11 ⑧ 실제 ClickHouse 시드에서 9계정 묶음과 대기열 우�
 
   const input = await loadClusterInput(reader, {
     eventId: EVENT_ID,
+    frozenAtMs: FROZEN2,
+    rangeFromMs: null,
     saleStartMs: SALE_START,
     limitPerPerson: 4,
     snapshotVersion: 1,
@@ -232,6 +241,8 @@ test('FX-T11 ⑩ 실제 ClickHouse의 적재 모양에서도 결제 수단 묶�
 
   const input = await loadClusterInput(reader, {
     eventId: EVENT_ID,
+    frozenAtMs: FROZEN2,
+    rangeFromMs: null,
     saleStartMs: SALE_START,
     limitPerPerson: 4,
     snapshotVersion: 1,
@@ -255,6 +266,8 @@ test('FX-T11 ⑩ 실제 ClickHouse의 적재 모양에서도 결제 수단 묶�
 
   const again = await loadClusterInput(reader, {
     eventId: EVENT_ID,
+    frozenAtMs: FROZEN2,
+    rangeFromMs: null,
     saleStartMs: SALE_START,
     limitPerPerson: 4,
     snapshotVersion: 1,
@@ -262,3 +275,126 @@ test('FX-T11 ⑩ 실제 ClickHouse의 적재 모양에서도 결제 수단 묶�
   });
   expect(computeClusters(again).resultFingerprint).toBe(out.resultFingerprint);
 }, 120_000);
+
+test('FX-T11 ⑭ 실제 ClickHouse에서 늦게 적재된 더 이른 사건이 first_seen_at을 당긴다', async () => {
+  const value = 'k1.agg-device';
+  const journey = 'agg-journey';
+  const linkRow = (o: { firstSeen: number; lastSeen: number; ingested: number }) => ({
+    event_id: EVENT_ID,
+    kind: 'DEVICE',
+    value,
+    account_id: 'agg-account',
+    pid: '',
+    journey_id: journey,
+    source: 'identity',
+    first_seen_at: new Date(o.firstSeen).toISOString(),
+    last_seen_at: new Date(o.lastSeen).toISOString(),
+    ingested_at: new Date(o.ingested).toISOString(),
+    retain_until: '2030-01-31T00:00:00.000Z',
+    ingest_rank: rank(o.ingested),
+  });
+  await insertLink(linkRow({ firstSeen: FROZEN2, lastSeen: FROZEN2, ingested: FROZEN2 }));
+
+  const v1 = await loadClusterInput(reader, {
+    eventId: EVENT_ID,
+    frozenAtMs: FROZEN2,
+    rangeFromMs: null,
+    saleStartMs: SALE_START,
+    limitPerPerson: 4,
+    snapshotVersion: 1,
+  });
+  const before = v1.links.find((l) => l.value === value)!;
+  expect([before.firstSeenAt, before.lastSeenAt]).toEqual([FROZEN2, FROZEN2]);
+
+  // 판 1을 고정한 뒤 더 이른 사건이 늦게 적재된다. ReplacingMergeTree는 가장 이른 적재 행(11:00)만 남기지만,
+  // 읽기는 키의 모든 사건을 모아 first_seen_at을 09:00으로 당긴다. 판 1은 흔들리지 않는다.
+  const earlier = Date.parse('2026-12-01T09:00:00.000Z');
+  await insertLink(linkRow({ firstSeen: earlier, lastSeen: FROZEN2, ingested: FROZEN2 + 3_600_000 }));
+
+  const v1Again = await loadClusterInput(reader, {
+    eventId: EVENT_ID,
+    frozenAtMs: FROZEN2,
+    rangeFromMs: null,
+    saleStartMs: SALE_START,
+    limitPerPerson: 4,
+    snapshotVersion: 1,
+  });
+  expect(v1Again.links.find((l) => l.value === value)!.firstSeenAt).toBe(FROZEN2);
+
+  const v2 = await loadClusterInput(reader, {
+    eventId: EVENT_ID,
+    frozenAtMs: FROZEN2 + 3_600_000,
+    rangeFromMs: null,
+    saleStartMs: SALE_START,
+    limitPerPerson: 4,
+    snapshotVersion: 2,
+  });
+  const after = v2.links.find((l) => l.value === value)!;
+  expect([after.firstSeenAt, after.lastSeenAt]).toEqual([earlier, FROZEN2]);
+  // 표 해시는 정본 §6.7.2대로 FINAL(가장 이른 적재 행)을 읽는다. 읽기 집계와 저장 행은 다르다.
+  const tables = await loadSnapshotTables(reader, { eventId: EVENT_ID, from: null, to: FROZEN2 + 3_600_000 });
+  expect(Number(tables.inv_link.find((r) => r.value === value)!.first_seen_at)).toBe(FROZEN2);
+});
+
+test('FX-T11 ⑮ 실제 ClickHouse에서 판 범위는 range_from < ingested_at <= frozen_at이다', async () => {
+  const stepRow = (key: string, ingested: number) => ({
+    event_id: EVENT_ID,
+    source_key: key,
+    ts: new Date(ingested).toISOString(),
+    ingested_at: new Date(ingested).toISOString(),
+    journey_id: '',
+    step: 'HOLD_TRY',
+    pid: '',
+    account_id: 'range-account',
+    queue_entry_id: '',
+    purchase_session_id: '',
+    order_id: '',
+    ticket_id: '',
+    seat_ids: [],
+    held_at: '',
+    result: '',
+    verify_route: '',
+    payment_method_ref: '',
+    card_bin: '',
+    ref_missing: 0,
+    retain_until: '2030-01-31T00:00:00.000Z',
+    ingest_rank: rank(ingested),
+  });
+  const atFrom = FROZEN2;
+  const inside = FROZEN2 + 1;
+  const atFrozen = FROZEN2 + 86_400_000;
+  await insertStep(stepRow('range-at-from', atFrom));
+  await insertStep(stepRow('range-inside', inside));
+  await insertStep(stepRow('range-at-frozen', atFrozen));
+  await insertStep(stepRow('range-after-frozen', atFrozen + 1));
+
+  const load = (frozenAtMs: number, rangeFromMs: number | null) =>
+    loadClusterInput(reader, { eventId: EVENT_ID, frozenAtMs, rangeFromMs, saleStartMs: SALE_START, limitPerPerson: 4, snapshotVersion: 2 });
+  const keys = async (frozenAtMs: number, rangeFromMs: number | null) =>
+    (await load(frozenAtMs, rangeFromMs)).steps.filter((s) => s.sourceKey?.startsWith('range-')).map((s) => s.sourceKey);
+
+  // 판 1: 적재 시각 <= 고정 시각. range_from 경계 행도 든다
+  expect(await keys(FROZEN2, null)).toContain('range-at-from');
+  expect(await keys(FROZEN2, null)).not.toContain('range-inside');
+  // 판 2: range_from(같은 시각)은 빼고, 1ms 뒤와 고정 시각은 넣는다
+  expect(await keys(atFrozen, atFrom)).toEqual(['range-inside', 'range-at-frozen']);
+  expect(await keys(atFrozen, atFrom)).not.toContain('range-after-frozen');
+}, 120_000);
+
+test('FX-T14 ⑩ 실제 ClickHouse에서 적재 진행을 회차·토픽 단위로 읽는다', async () => {
+  const progress = (topic: string, eventId: string, at: number) => ({
+    topic,
+    partition: 0,
+    event_id: eventId,
+    offset: '1',
+    ingested_at: new Date(at).toISOString(),
+  });
+  const other = '22222222-2222-7222-8222-222222222222';
+  await insertProgress(progress('trade.orders', EVENT_ID, FROZEN2));
+  await insertProgress(progress('trade.tickets', EVENT_ID, FROZEN1));
+  await insertProgress(progress('trade.orders', other, FROZEN2 + 3_600_000));
+  // 다른 회차가 앞서 있어도 이 회차의 뒤진 토픽을 따른다
+  expect(await ingestProgressAt(reader, { eventId: EVENT_ID })).toBe(FROZEN1);
+  expect(await ingestProgressAt(reader, { eventId: other })).toBe(FROZEN2 + 3_600_000);
+  expect(await ingestProgressAt(reader, { eventId: 'no-such-event' })).toBe(0);
+});

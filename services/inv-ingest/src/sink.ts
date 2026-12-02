@@ -42,7 +42,11 @@ export class InvSink implements BatchSink<DecodedInvEvent> {
     const resolved = this.o.refs && accounts.length ? await this.o.refs.resolve(accounts) : new Map();
     const rows = new Map<InvTable, InvRow[]>();
     const seen = new Set<string>();
+    const eventIds = new Set<string>();
     for (const r of batch.records) {
+      // 진행 표는 회차 단위로도 읽는다(고정 대기는 그 회차의 토픽들이 따라왔는지 본다). 사건의 회차 ID를 모은다.
+      const eventId = r.value.value.eventId;
+      if (typeof eventId === 'string' && eventId.length > 0 && eventId.length <= 64) eventIds.add(eventId);
       const mapped = mapEvent(r.value.record, r.value.value, {
         ingestedAt,
         eventDates: this.o.eventDates,
@@ -73,12 +77,13 @@ export class InvSink implements BatchSink<DecodedInvEvent> {
       await this.o.clickhouse.insert(table, list.map((x) => x.row), batch.dedupToken);
       this.o.signals?.loaded(table, list.length);
     }
-    const progress = {
-      topic: batch.topic,
-      partition: batch.partition,
-      offset: String(BigInt(batch.lastOffset) + 1n),
-      ingested_at: new Date(ingestedAt).toISOString(),
-    };
-    await this.o.clickhouse.insert('inv.inv_ingest_progress', [progress], `${batch.dedupToken}:progress`);
+    const offset = String(BigInt(batch.lastOffset) + 1n);
+    const ingestedIso = new Date(ingestedAt).toISOString();
+    // event_id 빈 행은 그 토픽·파티션 전체의 진행, 회차 행은 그 회차의 토픽별 진행이다.
+    const progress = [
+      ...[...eventIds].sort().map((eventId) => ({ topic: batch.topic, partition: batch.partition, event_id: eventId, offset, ingested_at: ingestedIso })),
+      { topic: batch.topic, partition: batch.partition, event_id: '', offset, ingested_at: ingestedIso },
+    ];
+    await this.o.clickhouse.insert('inv.inv_ingest_progress', progress, `${batch.dedupToken}:progress`);
   }
 }

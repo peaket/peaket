@@ -113,6 +113,18 @@ export function versionHash(o: {
   return sha256Hex(parts.join('\n'));
 }
 
+/** F-04-12가 보관하는 스냅샷(ISO 8601)에서 읽기 범위(밀리초)를 만든다. 범위는 (rangeFrom, frozenAt]이다 */
+export function snapshotRangeOf(s: Pick<SnapshotRecord, 'frozenAt' | 'rangeFrom'>): { frozenAtMs: number; rangeFromMs: number | null } {
+  const frozenAtMs = Date.parse(s.frozenAt);
+  assertTime('스냅샷 고정 시각', frozenAtMs);
+  let rangeFromMs: number | null = null;
+  if (s.rangeFrom !== null) {
+    rangeFromMs = Date.parse(s.rangeFrom);
+    assertTime('스냅샷 범위 시작', rangeFromMs);
+  }
+  return { frozenAtMs, rangeFromMs };
+}
+
 export function buildSnapshot(o: {
   eventId: string;
   version: number;

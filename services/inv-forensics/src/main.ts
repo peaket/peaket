@@ -48,11 +48,16 @@ async function main(): Promise<void> {
     const eventId = required('event');
     const limitPerPerson = Number(required('limit'));
     const saleStartMs = ms('sale-start');
+    // F-04-12가 fraud_snapshot에서 넘기는 경계와 같다. 판 1은 --range-from 없이 고정 시각만 준다.
+    const frozenAtMs = ms('frozen-at');
+    const rangeFromMs = arg('range-from') ? ms('range-from') : null;
     const snapshotVersion = Number(arg('snapshot-version') ?? '1');
     const postsPath = arg('posts');
     const posts = postsPath ? (JSON.parse(readFileSync(postsPath, 'utf8')) as ExternalPost[]) : [];
     const input = await loadClusterInput(reader(), {
       eventId,
+      frozenAtMs,
+      rangeFromMs,
       saleStartMs,
       limitPerPerson,
       snapshotVersion,
@@ -63,9 +68,10 @@ async function main(): Promise<void> {
     return;
   }
   if (command === 'freeze') {
+    const eventId = required('event');
     const windowEndsAt = ms('window-end');
     const now = ms('now');
-    const progress = arg('progress') ? ms('progress') : await ingestProgressAt(reader());
+    const progress = arg('progress') ? ms('progress') : await ingestProgressAt(reader(), { eventId });
     process.stdout.write(`${JSON.stringify(freezeDecision({ windowEndsAt, now, ingestProgressAt: progress }))}\n`);
     return;
   }

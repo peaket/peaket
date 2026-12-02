@@ -349,7 +349,7 @@ describe('inv 적재 매핑', () => {
     ];
     await sink.write({ topic: 'telemetry.purchase', partition: 3, firstOffset: '10', lastOffset: '13', dedupToken: 'telemetry.purchase:3:10:13', records: records.map((value, i) => ({ topic: 'telemetry.purchase', partition: 3, offset: String(10 + i), timestamp: String(ms(INGESTED)), value })), rejected: [] });
     const progress = inserts.find((i) => i.table === 'inv.inv_ingest_progress')!;
-    expect(progress.rows).toEqual([{ topic: 'telemetry.purchase', partition: 3, offset: '14', ingested_at: INGESTED }]);
+    expect(progress.rows).toEqual([{ topic: 'telemetry.purchase', partition: 3, event_id: '', offset: '14', ingested_at: INGESTED }]);
     expect(inserts.some((i) => i.table.startsWith('inv.inv_step'))).toBe(false);
   });
 

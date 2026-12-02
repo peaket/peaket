@@ -116,15 +116,18 @@ ORDER BY (event_id, kind, value, account_id, pid, journey_id)
 TTL toDate(retain_until) + INTERVAL 30 DAY DELETE;
 
 -- 적재 진행 표시(inv_ingest_lag_seconds의 원천). 표 넷 밖의 운영 표다(추천 적용 2026-11-24, F-04-10 계획 §1.2).
+-- 회차·토픽 단위 진행을 읽으려고 event_id를 둔다(추천 적용 2026-12-03, ADR-0397).
+-- 한 묶음은 (topic, partition, event_id별 행 + event_id 빈 행 하나)를 쓴다. event_id가 빈 행은 그 토픽·파티션 전체의 진행이다.
 CREATE TABLE IF NOT EXISTS inv.inv_ingest_progress ON CLUSTER '{cluster}'
 (
     topic        LowCardinality(String),
     partition    UInt32,
+    event_id     String,
     offset       UInt64,
     ingested_at  DateTime64(3),
     ingest_rank  UInt64 DEFAULT bitNot(toUInt64(toUnixTimestamp64Milli(ingested_at)))
 )
 ENGINE = ReplicatedReplacingMergeTree(ingest_rank)
 PARTITION BY toYYYYMMDD(ingested_at)
-ORDER BY (topic, partition)
+ORDER BY (topic, partition, event_id)
 TTL toDateTime(ingested_at) + INTERVAL 30 DAY;

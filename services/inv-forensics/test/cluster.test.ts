@@ -309,6 +309,73 @@ describe('R2~R6 근거 신호', () => {
     expect(c!.scoreBand).toBe('MEDIUM');
   });
 
+  test('FX-T11 ⑤ R3 다시 쓴 입장 링크는 ADMIT별로 고른 기기가 다를 때만 신호다', () => {
+    const pair = (links: ClusterLink[], steps: ClusterStep[]) =>
+      computeClusters(base({ links: [link('CONTACT', 'c-admit', 'a0'), link('CONTACT', 'c-admit', 'a1'), ...links], steps })).clusters.find(
+        (x) => x.accounts.length === 2,
+      )!;
+    // 한 여정에서 기기를 바꾼 것(ADMIT 하나, 기기 둘)은 다시 쓴 입장 링크가 아니다
+    const switched = pair(
+      [link('DEVICE', 'dev-1', 'a0', 'j-a0', 1), link('DEVICE', 'dev-2', 'a0', 'j-a0', 2)],
+      [
+        step('a0', 'ADMIT', 10, { journeyId: 'j-a0', queueEntryId: 'q-switch' }),
+        step('a0', 'HOLD_TRY', 11, { journeyId: 'j-a0' }),
+        step('a1', 'SALE', 12, { journeyId: 'j-a1', seatIds: [] }),
+      ],
+    );
+    expect(switched.signals).not.toContain('VELOCITY');
+    expect(switched.candidate).toBe(false);
+
+    // ADMIT 둘이 같은 기기면 다시 쓴 것이 아니다
+    const same = pair(
+      [link('DEVICE', 'dev-same', 'a0', 'j-a0', 1), link('DEVICE', 'dev-same', 'a1', 'j-a1', 1)],
+      [
+        step('a0', 'ADMIT', 10, { journeyId: 'j-a0', queueEntryId: 'q-same' }),
+        step('a1', 'ADMIT', 11, { journeyId: 'j-a1', queueEntryId: 'q-same' }),
+        step('a0', 'HOLD_TRY', 12, { journeyId: 'j-a0' }),
+        step('a1', 'HOLD_TRY', 13, { journeyId: 'j-a1' }),
+      ],
+    );
+    expect(same.signals).not.toContain('VELOCITY');
+
+    // ADMIT마다 그 시각 전에 마지막으로 본 기기를 고른다. a0은 dev-5(5), a1은 dev-19(19)라 서로 다르다
+    const reuseLinks = [
+      link('DEVICE', 'dev-1', 'a0', 'j-a0', 1),
+      link('DEVICE', 'dev-5', 'a0', 'j-a0', 5),
+      link('DEVICE', 'dev-15', 'a1', 'j-a1', 15),
+      link('DEVICE', 'dev-19', 'a1', 'j-a1', 19),
+    ];
+    const reuseSteps = [
+      step('a0', 'ADMIT', 10, { journeyId: 'j-a0', queueEntryId: 'q-reuse2' }),
+      step('a1', 'ADMIT', 20, { journeyId: 'j-a1', queueEntryId: 'q-reuse2' }),
+      step('a0', 'HOLD_TRY', 30, { journeyId: 'j-a0' }),
+      step('a1', 'HOLD_TRY', 31, { journeyId: 'j-a1' }),
+    ];
+    const reused = pair(reuseLinks, reuseSteps);
+    expect(reused.signals).toContain('VELOCITY');
+    expect(reused.candidate).toBe(true);
+    // 입력 순서를 섞어도 같은 지문이다
+    const reversed = computeClusters(
+      base({
+        links: [link('CONTACT', 'c-admit', 'a0'), link('CONTACT', 'c-admit', 'a1'), ...[...reuseLinks].reverse()],
+        steps: [...reuseSteps].reverse(),
+      }),
+    );
+    expect(reversed.clusters.find((x) => x.accounts.length === 2)!.signals).toEqual(reused.signals);
+  });
+
+  test('FX-T11 ⑬ 기기 속도는 처음 본 시각뿐 아니라 마지막으로 본 시각도 쓴다', () => {
+    const accounts = ['l0', 'l1', 'l2', 'l3', 'l4'];
+    const MIN = 60_000;
+    const links = accounts.map((a, i) => ({ ...link('DEVICE', 'shared-device', a, `j-${a}`, i * 20 * MIN), lastSeenAt: 100 + i }));
+    // 처음 본 시각은 20분씩 떨어져 있지만 마지막으로 본 시각은 10분 안에 모인다.
+    // 같은 기기를 쓴 5계정은 R1 강한 연결로도 한 묶음이 된다.
+    const out = computeClusters(base({ links, steps: accounts.map((a, i) => step(a, 'HOLD_TRY', 200 + i, { journeyId: `j-${a}` })) }));
+    expect(out.clusters).toHaveLength(1);
+    expect(out.clusters[0]!.accounts).toEqual(accounts);
+    expect(out.clusters[0]!.signals).toContain('VELOCITY');
+  });
+
   test('FX-T11 ⑤ R4 하위 0.1%보다 빠른 단계 둘이면 시간 기준선 신호다', () => {
     const steps: ClusterStep[] = [];
     for (let i = 0; i < 2_000; i += 1) {
@@ -403,6 +470,36 @@ describe('지문과 공개 모양', () => {
     expect([...purchasesOfSteps(steps)]).toEqual([
       ['a', 2],
       ['b', 1],
+    ]);
+  });
+
+  test('FX-T11 ⑫ 주문 취소와 티켓 취소가 겹쳐도 주문·좌석 단위로 한 번만 뺀다', () => {
+    const steps = [
+      // 같은 좌석 취소가 주문 사건과 티켓 사건으로 두 번 와도 1만 뺀다
+      step('a', 'SALE', 100, { orderId: 'o-a', seatIds: ['s-a1', 's-a2', 's-a3'] }),
+      step('a', 'CANCEL', 200, { orderId: 'o-a', seatIds: ['s-a2'], result: 'REFUNDED' }),
+      step('a', 'CANCEL', 201, { orderId: 'o-a', ticketId: 't-a2', result: 'REFUNDED' }),
+      // 주문 사건 없이 티켓만 둘이 취소되면 2를 뺀다
+      step('b', 'SALE', 110, { orderId: 'o-b', seatIds: ['s-b1', 's-b2'] }),
+      step('b', 'CANCEL', 210, { orderId: 'o-b', ticketId: 't-b1', result: 'REFUNDED' }),
+      step('b', 'CANCEL', 211, { orderId: 'o-b', ticketId: 't-b2', result: 'VOIDED' }),
+      // 전체 환불(좌석 목록 없음)과 티켓 취소가 겹쳐도 그 주문의 판매 좌석 수만 뺀다
+      step('c', 'SALE', 120, { orderId: 'o-c', seatIds: ['s-c1', 's-c2'] }),
+      step('c', 'CANCEL', 220, { orderId: 'o-c', result: 'REFUNDED' }),
+      step('c', 'CANCEL', 221, { orderId: 'o-c', ticketId: 't-c1', result: 'REFUNDED' }),
+      // 취소 요청은 완료된 취소가 아니다
+      step('d', 'SALE', 130, { orderId: 'o-d', seatIds: ['s-d1'] }),
+      step('d', 'CANCEL', 230, { orderId: 'o-d', seatIds: ['s-d1'], result: 'CANCEL_REQUESTED' }),
+      // 주문 ID가 없는 전체 환불도 1로 센다
+      step('e', 'SALE', 140, { seatIds: ['s-e1'] }),
+      step('e', 'CANCEL', 240, { result: 'REFUNDED' }),
+    ];
+    expect([...purchasesOfSteps(steps)]).toEqual([
+      ['a', 2],
+      ['b', 0],
+      ['c', 0],
+      ['d', 1],
+      ['e', 0],
     ]);
   });
 });

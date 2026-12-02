@@ -138,6 +138,8 @@ test('ST-T21 ⑩ 실제 Kafka·ClickHouse에서 한 여정과 다시 보낸 묶�
   const kinds = await ch.rows<{ kind: string }>(`SELECT kind FROM inv.inv_link FINAL WHERE event_id = '${EVENT_ID}' ORDER BY kind`);
   expect(new Set(kinds.map((k) => k.kind))).toEqual(new Set(['ACCOUNT', 'CONTACT', 'DEVICE', 'PID']));
   expect(await n(`SELECT count() c FROM inv.inv_ingest_progress`)).toBeGreaterThanOrEqual(9);
+  // 적재 진행은 회차·토픽 단위 행을 함께 쓴다(F-04-11 ingestProgressAt)
+  expect(await n(`SELECT count() c FROM inv.inv_ingest_progress FINAL WHERE event_id = '${EVENT_ID}'`)).toBeGreaterThan(0);
   // 홀드 행에 좌석·잡은 시각, 결제 행에 결제 수단 연결값·BIN
   const rows = await ch.rows<Record<string, unknown>>(`SELECT step, seat_ids, held_at, payment_method_ref, card_bin FROM inv.inv_step FINAL WHERE event_id = '${EVENT_ID}'`);
   expect(rows.find((r) => r.step === 'HOLD_TRY')).toMatchObject({ seat_ids: ['seat-1', 'seat-2'], held_at: '2026-12-01T09:00:05.000Z' });

@@ -20,6 +20,25 @@ export interface ClickHouseReaderOptions {
   fetch?: typeof fetch;
 }
 
+/** 고정 문장 질의만 하는 읽기 원천. 단위 시험은 가짜 구현을 넣는다 */
+export interface ClickHouseRows {
+  rows<T = Record<string, unknown>>(sql: string, params?: Readonly<Record<string, string>>): Promise<T[]>;
+}
+
+/** 적재 진행을 볼 토픽(services/inv-ingest/src/worker.ts의 INV_TOPICS와 같다). 서비스 사이 import 대신 여기 고정한다 */
+export const INV_PROGRESS_TOPICS = [
+  'trade.purchase-sessions',
+  'trade.seats',
+  'trade.orders',
+  'trade.payments',
+  'trade.tickets',
+  'telemetry.queue',
+  'telemetry.purchase',
+  'telemetry.behavior',
+  'telemetry.trust-verdicts',
+  'investigation.requests',
+] as const;
+
 export class ClickHouseReader {
   readonly #client: ExternalHttpClient;
   readonly #auth: Record<string, string>;
@@ -51,7 +70,7 @@ export class ClickHouseReader {
 
 /** 판 범위의 표 넷을 읽는다. DateTime64 칸은 toUnixTimestamp64Milli로 정수 밀리초가 된다 */
 export async function loadSnapshotTables(
-  reader: ClickHouseReader,
+  reader: ClickHouseRows,
   o: { eventId: string; from: number | null; to: number },
 ): Promise<Record<SnapshotTable, Row[]>> {
   const out = {} as Record<SnapshotTable, Row[]>;
@@ -73,11 +92,26 @@ export async function loadSnapshotTables(
   return out;
 }
 
-/** 후보 계산 입력을 읽는다. 행동 요약(inv_behavior)은 읽지 않는다(ADR-0173 결정 5) */
+function assertReadRange(o: { frozenAtMs: number; rangeFromMs: number | null }): void {
+  if (!Number.isFinite(o.frozenAtMs)) throw new Error('후보 읽기: frozenAtMs가 유한한 밀리초가 아니다');
+  if (o.rangeFromMs !== null) {
+    if (!Number.isFinite(o.rangeFromMs)) throw new Error('후보 읽기: rangeFromMs가 유한한 밀리초가 아니다');
+    if (o.rangeFromMs >= o.frozenAtMs) throw new Error('후보 읽기: rangeFromMs는 frozenAtMs보다 작아야 한다');
+  }
+}
+
+/**
+ * 고정 판 범위의 후보 계산 입력을 읽는다. 범위는 `range_from < ingested_at <= frozen_at`이다(docs/features/forensic-replay.md §6.7.2).
+ * 행동 요약(inv_behavior)은 읽지 않는다(ADR-0173 결정 5).
+ * inv_link는 키마다 가장 이른 적재 행이 그 판의 행이지만, 처음·마지막으로 본 시각은 그 키로 들어온
+ * 모든 사건의 최솟값·최댓값으로 읽는다(늦게 적재된 더 이른 사건도 first_seen_at을 당긴다). 표 DDL은 바꾸지 않는다.
+ */
 export async function loadClusterInput(
-  reader: ClickHouseReader,
+  reader: ClickHouseRows,
   o: {
     eventId: string;
+    frozenAtMs: number;
+    rangeFromMs: number | null;
     saleStartMs: number;
     limitPerPerson: number;
     snapshotVersion: number;
@@ -85,21 +119,41 @@ export async function loadClusterInput(
     posts?: readonly ExternalPost[];
   },
 ): Promise<ClusterInput> {
+  assertReadRange(o);
   const eventId = o.eventId;
-  const rawLinks = await reader.rows<{ kind: ClusterLink['kind']; value: string; account_id: string; journey_id: string; first_seen_at: number }>(
-    `SELECT kind, value, account_id, journey_id, toUnixTimestamp64Milli(first_seen_at) AS first_seen_at
-       FROM inv.inv_link FINAL
+  const range: Record<string, string> = { eventId, frozenMs: String(o.frozenAtMs) };
+  if (o.rangeFromMs !== null) range.fromMs = String(o.rangeFromMs);
+  const inRange = (column = 'ingested_at') => [
+    `${column} <= fromUnixTimestamp64Milli({frozenMs:Int64})`,
+    ...(o.rangeFromMs !== null ? [`${column} > fromUnixTimestamp64Milli({fromMs:Int64})`] : []),
+  ];
+  const rawLinks = await reader.rows<{
+    kind: ClusterLink['kind'];
+    value: string;
+    account_id: string;
+    journey_id: string;
+    first_seen_at: number;
+    last_seen_at: number;
+  }>(
+    // 키마다 (그 판까지 적재된) 모든 사건의 처음·마지막 시각을 모은다. 판의 행은 가장 이른 적재 행이 갖는다(HAVING).
+    `SELECT kind, value, account_id, journey_id,
+            toUnixTimestamp64Milli(min(first_seen_at)) AS first_seen_at,
+            toUnixTimestamp64Milli(max(last_seen_at)) AS last_seen_at
+       FROM inv.inv_link
       WHERE event_id = {eventId:String} AND (account_id != '' OR journey_id != '')
         AND kind IN ('ACCOUNT', 'DEVICE', 'CONTACT', 'PAYMENT_METHOD', 'IDENTITY_CONFLICT')
+        AND ingested_at <= fromUnixTimestamp64Milli({frozenMs:Int64})
+      GROUP BY kind, value, account_id, journey_id
+      ${o.rangeFromMs !== null ? 'HAVING min(ingested_at) > fromUnixTimestamp64Milli({fromMs:Int64})' : ''}
       ORDER BY kind, value, account_id`,
-    { eventId },
+    range,
   );
   const rawRequests = await reader.rows<{ account_id: string; ip: string; net_class: string; asn: number; ts: number }>(
     `SELECT account_id, IPv6NumToString(ip) AS ip, net_class, asn, toUnixTimestamp64Milli(ts) AS ts
        FROM inv.inv_request FINAL
-      WHERE event_id = {eventId:String} AND account_id != ''
+      WHERE event_id = {eventId:String} AND account_id != '' AND ${inRange().join(' AND ')}
       ORDER BY ts, account_id`,
-    { eventId },
+    range,
   );
   const rawSteps = await reader.rows<{
     account_id: string;
@@ -112,12 +166,16 @@ export async function loadClusterInput(
     purchase_session_id: string;
     payment_method_ref: string;
     ref_missing: number;
+    ticket_id: string;
+    source_key: string;
+    result: string;
   }>(
-    `SELECT account_id, journey_id, step, toUnixTimestamp64Milli(ts) AS ts, queue_entry_id, seat_ids, order_id, purchase_session_id, payment_method_ref, ref_missing
+    `SELECT account_id, journey_id, step, toUnixTimestamp64Milli(ts) AS ts, queue_entry_id, seat_ids, order_id, purchase_session_id,
+            payment_method_ref, ref_missing, ticket_id, source_key, result
        FROM inv.inv_step FINAL
-      WHERE event_id = {eventId:String}
+      WHERE event_id = {eventId:String} AND ${inRange().join(' AND ')}
       ORDER BY ts, source_key`,
-    { eventId },
+    range,
   );
   const links: ClusterLink[] = rawLinks.map((r) => ({
     kind: r.kind,
@@ -125,6 +183,7 @@ export async function loadClusterInput(
     accountId: r.account_id,
     journeyId: r.journey_id,
     firstSeenAt: Number(r.first_seen_at),
+    lastSeenAt: Number(r.last_seen_at),
   }));
   const requests: ClusterRequest[] = rawRequests.map((r) => ({
     accountId: r.account_id,
@@ -144,6 +203,9 @@ export async function loadClusterInput(
     purchaseSessionId: r.purchase_session_id,
     paymentMethodRef: r.payment_method_ref,
     refMissing: Number(r.ref_missing) === 1,
+    ticketId: r.ticket_id,
+    sourceKey: r.source_key,
+    result: r.result,
   }));
   // 적재된 행은 QUEUE_ENTER·ADMIT·HOLD_TRY의 계정 칸이 비어 있고(원천에 accountId가 없다),
   // PAY_TRY는 주문으로만 계정을 안다. 읽는 쪽에서 여정·주문으로 이어 후보 대상이 되게 한다.
@@ -163,11 +225,28 @@ export async function loadClusterInput(
   };
 }
 
-/** 적재 진행 표시의 가장 늦은 적재 시각(밀리초). 없으면 0 */
-export async function ingestProgressAt(reader: ClickHouseReader): Promise<number> {
-  const rows = await reader.rows<{ at: number | string | null }>(
-    'SELECT toUnixTimestamp64Milli(max(ingested_at)) AS at FROM inv.inv_ingest_progress',
+/**
+ * 그 회차의 적재 진행 시각(밀리초)을 토픽 단위로 읽고 가장 뒤진 토픽의 값을 돌려준다.
+ * 정본은 "회차의 토픽들을 모두 읽었을 때" 고정한다고 하므로, 한 토픽이 앞서도 다른 토픽이 뒤지면 뒤진 값이다.
+ * 다른 회차의 적재는 세지 않는다. 그 회차 사건이 없는 토픽은 진행으로 세지 않는다(0이 아니다).
+ */
+export async function ingestProgressAt(
+  reader: ClickHouseRows,
+  o: { eventId: string; topics?: readonly string[] },
+): Promise<number> {
+  if (!o.eventId) throw new Error('적재 진행: 회차 ID가 필요하다');
+  const topics = o.topics ?? INV_PROGRESS_TOPICS;
+  const allowed = new Set<string>(INV_PROGRESS_TOPICS);
+  for (const topic of topics) if (!allowed.has(topic)) throw new Error(`적재 진행: 모르는 토픽 ${topic}`);
+  if (!topics.length) return 0;
+  const list = topics.map((topic) => `'${topic}'`).join(', ');
+  const rows = await reader.rows<{ topic: string; at: number | string | null }>(
+    `SELECT topic, toUnixTimestamp64Milli(max(ingested_at)) AS at
+       FROM inv.inv_ingest_progress FINAL
+      WHERE event_id = {eventId:String} AND topic IN (${list})
+      GROUP BY topic`,
+    { eventId: o.eventId },
   );
-  const at = rows[0]?.at;
-  return at === null || at === undefined ? 0 : Number(at);
+  const ats = rows.map((r) => (r.at === null || r.at === undefined ? 0 : Number(r.at))).filter((n) => Number.isFinite(n));
+  return ats.length ? Math.min(...ats) : 0;
 }

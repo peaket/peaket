@@ -43,6 +43,8 @@ export interface ClusterLink {
   accountId: string;
   journeyId?: string;
   firstSeenAt: number;
+  /** 마지막으로 본 시각(밀리초). 없으면 firstSeenAt과 같게 본다 */
+  lastSeenAt?: number;
 }
 
 export interface ClusterRequest {
@@ -66,6 +68,12 @@ export interface ClusterStep {
   paymentMethodRef?: string;
   /** 원천이 조사용 가명을 계산하지 못했다(refMissing). 이 사건으로 연결 행을 만들지 않는다 */
   refMissing?: boolean;
+  /** 티켓 단위 취소(TicketEvent)를 주문 단위 취소(OrderEvent)와 겹치지 않게 세는 데 쓴다 */
+  ticketId?: string;
+  /** 원천 사건 키. 티켓 ID가 없는 취소를 한 번만 세는 마지막 구분자다 */
+  sourceKey?: string;
+  /** 원천의 결과·종류 코드(REFUNDED·PARTIALLY_REFUNDED·VOIDED·CANCEL_REQUESTED …) */
+  result?: string;
 }
 
 export interface ExternalPost {
@@ -115,7 +123,6 @@ export interface ClusterResult {
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const sortAccounts = (xs: Iterable<string>): string[] => [...xs].sort(cmp);
 const sortSignals = (xs: Iterable<FraudSignalName>): FraudSignalName[] => [...new Set(xs)].sort((a, b) => SIGNAL_ORDER.indexOf(a) - SIGNAL_ORDER.indexOf(b));
-const seats = (s: ClusterStep | undefined): number => Math.max(1, s?.seatIds?.length ?? 0);
 
 function assertInt(name: string, value: number, min: number): void {
   if (!Number.isInteger(value) || value < min) throw new Error(`${name}은 ${min} 이상 정수여야 한다(${value})`);
@@ -124,15 +131,54 @@ function assertTime(name: string, value: number): void {
   if (!Number.isFinite(value)) throw new Error(`${name} 시각이 유한한 밀리초가 아니다`);
 }
 
-/** SALE 좌석 수 합에서 CANCEL 좌석 수 합을 뺀 계정별 구매 수 */
+/** 완료된 취소로 세는 결과 코드. CANCEL_REQUESTED 같은 요청 단계는 구매 수에서 빼지 않는다 */
+const COMPLETED_CANCELS = new Set(['REFUNDED', 'PARTIALLY_REFUNDED', 'VOIDED']);
+
+/**
+ * SALE 좌석 수 합에서 CANCEL 좌석 수 합을 뺀 계정별 구매 수.
+ * 같은 취소가 OrderEvent(REFUNDED·PARTIALLY_REFUNDED)와 TicketEvent(REFUNDED·VOIDED)로
+ * 두 번 들어와도 주문 단위로 한 번만 뺀다(F-04-11 계획 §15.4 4). 주문마다
+ * (주문 사건이 가리킨 좌석 수 | 전체 환불이면 그 주문의 판매 좌석 수 | 티켓 사건 수)의 최댓값을 쓴다.
+ */
 export function purchasesOfSteps(steps: readonly ClusterStep[]): Map<string, number> {
-  const out = new Map<string, number>();
+  const purchases = new Map<string, number>();
+  const saleSeatsByOrder = new Map<string, Set<string>>();
   for (const s of steps) {
-    if (!s.accountId) continue;
-    if (s.step === 'SALE') out.set(s.accountId, (out.get(s.accountId) ?? 0) + seats(s));
-    else if (s.step === 'CANCEL') out.set(s.accountId, Math.max(0, (out.get(s.accountId) ?? 0) - seats(s)));
+    if (s.step !== 'SALE' || !s.accountId) continue;
+    const list = s.seatIds ?? [];
+    purchases.set(s.accountId, (purchases.get(s.accountId) ?? 0) + (list.length ? list.length : 1));
+    if (s.orderId && list.length) {
+      const set = saleSeatsByOrder.get(s.orderId) ?? new Set<string>();
+      for (const seat of list) set.add(seat);
+      saleSeatsByOrder.set(s.orderId, set);
+    }
   }
-  return out;
+  const cancels = new Map<string, { account: string; orderId: string; seats: Set<string>; wholeOrder: boolean; tickets: Set<string> }>();
+  for (const s of steps) {
+    if (s.step !== 'CANCEL' || !s.accountId) continue;
+    if (s.result && !COMPLETED_CANCELS.has(s.result)) continue;
+    const orderId = s.orderId ?? '';
+    const key = `${s.accountId}\u0000${orderId}`;
+    const g = cancels.get(key) ?? { account: s.accountId, orderId, seats: new Set<string>(), wholeOrder: false, tickets: new Set<string>() };
+    const list = s.seatIds ?? [];
+    for (const seat of list) g.seats.add(seat);
+    if (!list.length) {
+      if (s.ticketId) g.tickets.add(s.ticketId);
+      else if (s.sourceKey) g.tickets.add(s.sourceKey);
+      else if (s.result !== 'PARTIALLY_REFUNDED') g.wholeOrder = true;
+      // 부분 환불인데 좌석·티켓 ID가 없으면 사건 시각으로 한 번만 센다(같은 밀리초의 두 사건은 하나로 본다)
+      else g.tickets.add(`@${s.ts}`);
+    }
+    cancels.set(key, g);
+  }
+  const cancelled = new Map<string, number>();
+  for (const g of cancels.values()) {
+    const soldSeats = g.orderId ? saleSeatsByOrder.get(g.orderId)?.size ?? 0 : 0;
+    const units = Math.max(g.seats.size, g.wholeOrder ? soldSeats || 1 : 0, g.tickets.size);
+    cancelled.set(g.account, (cancelled.get(g.account) ?? 0) + units);
+  }
+  for (const [account, n] of cancelled) purchases.set(account, Math.max(0, (purchases.get(account) ?? 0) - n));
+  return purchases;
 }
 
 export interface ResolvedClusterRefs {
@@ -397,28 +443,48 @@ export function computeClusters(input: ClusterInput): ClusterResult {
       if (accounts.size >= VELOCITY_MIN_ACCOUNTS) for (const a of accounts) velocityAccounts.add(a);
     }
   }
-  const deviceLinks = input.links.filter((l) => l.kind === 'DEVICE' && l.journeyId);
-  const byDevice = new Map<string, ClusterLink[]>();
+  const deviceLinks = input.links.filter((l) => l.kind === 'DEVICE');
+  // 기기 속도는 처음·마지막으로 본 시각을 모두 쓴다. 한 번 본 시각만 쓰면 오래 함께 쓴 기기를 놓친다.
+  const byDeviceUses = new Map<string, { accountId: string; at: number }[]>();
   for (const l of deviceLinks) {
-    const list = byDevice.get(l.value) ?? [];
-    list.push(l);
-    byDevice.set(l.value, list);
+    const list = byDeviceUses.get(l.value) ?? [];
+    list.push({ accountId: l.accountId, at: l.firstSeenAt });
+    const last = l.lastSeenAt ?? l.firstSeenAt;
+    if (last !== l.firstSeenAt) list.push({ accountId: l.accountId, at: last });
+    byDeviceUses.set(l.value, list);
   }
-  for (const list of byDevice.values()) {
-    list.sort((a, b) => a.firstSeenAt - b.firstSeenAt);
+  for (const list of byDeviceUses.values()) {
+    list.sort((a, b) => a.at - b.at || cmp(a.accountId, b.accountId));
     for (let right = 0; right < list.length; right += 1) {
       let left = right;
-      while (left > 0 && list[right]!.firstSeenAt - list[left - 1]!.firstSeenAt <= VELOCITY_WINDOW_MS) left -= 1;
-      const accounts = new Set(list.slice(left, right + 1).map((l) => l.accountId));
+      while (left > 0 && list[right]!.at - list[left - 1]!.at <= VELOCITY_WINDOW_MS) left -= 1;
+      const accounts = new Set(list.slice(left, right + 1).map((u) => u.accountId));
       if (accounts.size >= VELOCITY_MIN_ACCOUNTS) for (const a of accounts) velocityAccounts.add(a);
     }
   }
-  const devicesByJourney = new Map<string, Set<string>>();
+  const devicesByJourney = new Map<string, { value: string; firstSeenAt: number }[]>();
   for (const l of deviceLinks) {
-    const set = devicesByJourney.get(l.journeyId!) ?? new Set<string>();
-    set.add(l.value);
-    devicesByJourney.set(l.journeyId!, set);
+    if (!l.journeyId) continue;
+    const list = devicesByJourney.get(l.journeyId) ?? [];
+    list.push({ value: l.value, firstSeenAt: l.firstSeenAt });
+    devicesByJourney.set(l.journeyId, list);
   }
+  // ADMIT 하나가 쓴 기기 하나를 고른다. 그 여정에 기기가 여럿이면(사용자가 기기를 바꿈)
+  // ADMIT 시각 전에 마지막으로 본 기기, 없으면 가장 이른 기기를 쓴다. 같은 시각이면 값 순서로 정한다.
+  const deviceAt = (journeyId: string, ts: number): string | undefined => {
+    const list = devicesByJourney.get(journeyId);
+    if (!list?.length) return undefined;
+    let best: { value: string; firstSeenAt: number } | undefined;
+    for (const d of list) {
+      if (d.firstSeenAt > ts) continue;
+      if (!best || d.firstSeenAt > best.firstSeenAt || (d.firstSeenAt === best.firstSeenAt && d.value < best.value)) best = d;
+    }
+    if (best) return best.value;
+    for (const d of list) {
+      if (!best || d.firstSeenAt < best.firstSeenAt || (d.firstSeenAt === best.firstSeenAt && d.value < best.value)) best = d;
+    }
+    return best?.value;
+  };
   const admissionReuse = new Set<string>();
   const byQueueEntry = new Map<string, ClusterStep[]>();
   for (const s of input.steps) {
@@ -428,10 +494,11 @@ export function computeClusters(input: ClusterInput): ClusterResult {
     byQueueEntry.set(s.queueEntryId, list);
   }
   for (const list of byQueueEntry.values()) {
-    const devices = new Set<string>();
-    for (const s of list) for (const d of devicesByJourney.get(s.journeyId) ?? []) devices.add(d);
-    if (devices.size < 2) continue;
-    for (const s of list) {
+    // 입장 링크 하나를 다른 기기에서 다시 썼는지는 ADMIT마다 고른 기기로 센다.
+    // 한 여정에서 기기를 바꾼 것(ADMIT 하나, 기기 둘)은 다시 쓴 입장 링크가 아니다.
+    const admitted = list.map((s) => ({ s, device: deviceAt(s.journeyId, s.ts) })).filter((x): x is { s: ClusterStep; device: string } => !!x.device);
+    if (new Set(admitted.map((x) => x.device)).size < 2) continue;
+    for (const { s } of admitted) {
       if (s.accountId) {
         admissionReuse.add(s.accountId);
         velocityAccounts.add(s.accountId);

@@ -1,6 +1,6 @@
 // inv-ingest 시작 파일(docs/streaming.md §6.4, LCH-240, F-04-10). HTTP는 상태 확인과 지표에만 연다.
 // 명령: (없음) 작업자 · `migrate` 표·사용자 이전 · `purge` 보존이 지난 회차 파티션 지우기
-import { Gauge, Registry } from '@prometheus-io/client';
+import { Counter, Gauge, Registry } from '@prometheus-io/client';
 import Fastify from 'fastify';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -70,6 +70,12 @@ async function main(argv: string[], env: Env): Promise<void> {
   }
   const registry = new Registry();
   const lag = new Gauge({ name: 'inv_ingest_lag_seconds', help: '조사 적재 진행 표시와 지금 시각의 차(topic)', labelNames: ['topic'], registers: [registry] });
+  // 공연 날짜를 몰라 싣지 못한 사건 수(계획 F-04-10 §1.2 2). SEV3 후보 판단의 원천이다.
+  const eventDateMissing = new Counter({
+    name: 'inv_event_date_missing_total',
+    help: '공연 날짜가 없어 버린 조사 사건 수(SEV3 후보)',
+    registers: [registry],
+  });
   const auth = kafkaAuthFromEnv(INV_INGEST_WORKER, env);
   const run = startInvIngest({
     env: c.env,
@@ -80,6 +86,12 @@ async function main(argv: string[], env: Env): Promise<void> {
     clickhouse: new ClickHouseHttp({ baseUrl: c.clickhouseUrl, user: c.clickhouseUser, password: c.clickhousePassword }),
     eventDates: c.eventDates,
     asnTable: c.asnTablePath ? JSON.parse(readFileSync(c.asnTablePath, 'utf8')) : { version: 0, hosting: [], proxy: [] },
+    signals: {
+      loaded: () => undefined,
+      skipped: () => undefined,
+      rejected: () => undefined,
+      eventDateMissing: (n) => eventDateMissing.inc(n),
+    },
     refs: new BatchRefResolver({
       async get(ids) {
         // identity-svc gRPC 어댑터는 F-04-12가 붙인다(포트만 둔다)
