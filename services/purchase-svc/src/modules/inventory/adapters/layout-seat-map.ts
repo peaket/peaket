@@ -18,6 +18,8 @@ export interface SeatMapSource {
    * 파일이 없으면 undefined, 읽지 못하면 던진다
    */
   stamp?(eventId: string): Promise<string | undefined>;
+  /** 진단용: 이 회차에 읽으려는 파일 경로(없으면 undefined). 없으면 로그에 경로를 싣지 않는다 */
+  pathOf?(eventId: string): string | undefined;
 }
 
 const isFileMissing = (err: unknown): boolean => (err as { code?: unknown } | null)?.code === 'ENOENT';
@@ -37,6 +39,10 @@ export class FileSeatMapSource implements SeatMapSource {
     const rel = relative(root, file);
     if (rel.startsWith('..') || isAbsolute(rel) || dirname(rel) !== '.') return undefined;
     return file;
+  }
+
+  pathOf(eventId: string): string | undefined {
+    return this.#fileOf(eventId);
   }
 
   async load(eventId: string): Promise<unknown | undefined> {
@@ -286,12 +292,15 @@ export class LayoutSeatMap implements SeatMap, SeatMapIndex, SeatMapSections, Se
     try {
       const stamp = await this.o.source.stamp?.(eventId);
       const raw = await this.o.source.load(eventId);
-      if (raw === undefined) return remember();
+      if (raw === undefined) {
+        this.o.logger?.warn({ eventId, file: this.o.source.pathOf?.(eventId) ?? null }, '좌석맵 판 파일이 없다');
+        return remember();
+      }
       const entry: Entry = { parsed: parseEventSeatMapFile(eventId, raw), stamp, signature: signatureOf(raw) ?? '' };
       this.#entries.set(eventId, entry);
       return entry;
     } catch (err) {
-      this.o.logger?.warn({ eventId, code: err instanceof SeatMapFileError ? err.code : 'LOAD_FAILED' }, '좌석맵 판 파일을 받지 못했다');
+      this.o.logger?.warn({ eventId, file: this.o.source.pathOf?.(eventId) ?? null, code: err instanceof SeatMapFileError ? err.code : 'LOAD_FAILED' }, '좌석맵 판 파일을 받지 못했다');
       return remember();
     }
   }
