@@ -223,6 +223,15 @@ test('V-T7 ④ 깨끗한 빌드는 포트 붙은 데모 출처를 VITE_* build-a
   const partnerArgs = dockerBuildArgs(partner);
   for (const [name, value] of Object.entries(partnerExpected)) assert.ok(partnerArgs.includes(`${name}=${value}`), `docker build 명령에 ${name}=${value}가 없다: ${partnerArgs.join(' ')}`);
   assert.deepEqual(buildArgsProblems(partner), [], 'partner의 build-arg 정적 문제');
+
+  // 스캐너 PWA도 Vite 출처와 nginx CSP 출처를 빌드 인자로 받는다
+  const scannerExpected = { VITE_SCANNER_API_ORIGIN: demoOrigins()['scanner-api'], PEAKET_SCANNER_WEB_API_ORIGIN: demoOrigins().api };
+  assert.deepEqual(DEMO_BUILD_ARGS.scanner, scannerExpected, 'scanner의 데모 build-arg 계획');
+  assert.deepEqual(DEMO_REQUIRED_BUILD_ARGS.scanner, Object.keys(scannerExpected), 'scanner의 필수 build-arg 목록');
+  const scanner = DEMO_IMAGES.find((i) => i.workload === 'scanner');
+  const scannerArgs = dockerBuildArgs(scanner);
+  for (const [name, value] of Object.entries(scannerExpected)) assert.ok(scannerArgs.includes(`${name}=${value}`), `docker build 명령에 ${name}=${value}가 없다: ${scannerArgs.join(' ')}`);
+  assert.deepEqual(buildArgsProblems(scanner), [], 'scanner의 build-arg 정적 문제');
 });
 
 test('V-T7 ④ demo-images --check가 기대 build-arg(ARG 선언·데모 포트)를 검사한다', () => {

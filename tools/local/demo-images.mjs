@@ -74,6 +74,8 @@ export function demoBuildArgs(origins = demoOrigins()) {
     }),
     // 파트너 콘솔은 partner-api 출처를 Next 공개 값으로 굽는다
     partner: Object.freeze({ NEXT_PUBLIC_PARTNER_API_ORIGIN: origins['partner-api'] }),
+    // 스캐너 PWA는 Vite 빌드와 nginx CSP 두 곳에 출처를 굽는다
+    scanner: Object.freeze({ VITE_SCANNER_API_ORIGIN: origins['scanner-api'], PEAKET_SCANNER_WEB_API_ORIGIN: origins.api }),
   });
 }
 
@@ -93,6 +95,7 @@ export const DEMO_REQUIRED_BUILD_ARGS = Object.freeze({
   ]),
   'console-host': Object.freeze(['PEAKET_OPS_API_ORIGIN', 'PEAKET_SCANNER_ORIGIN']),
   partner: Object.freeze(['NEXT_PUBLIC_PARTNER_API_ORIGIN']),
+  scanner: Object.freeze(['VITE_SCANNER_API_ORIGIN', 'PEAKET_SCANNER_WEB_API_ORIGIN']),
 });
 
 /**
