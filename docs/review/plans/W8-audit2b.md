@@ -250,3 +250,20 @@ CREATE INDEX admin_data_access_account_idx ON admin_data_access (admin_account_i
 - (OPEN[43]) 사건 계약 `audit.data-accessed`/`DataAccessed`(칸·필수·키), Outbox 같은 트랜잭션, ops 그룹 이름, `admin_data_access` 칸 더함(`promoter_id`·`source_service`·`recorded_at`·`retain_until`, `action` LIST), 체인 payload는 행 해시만, 표시 이름 뺌, `attendee_export_audit`은 쓰지 않고 다음 출시에 지움, FR-064 읽기 면 [시작, 끝)(asyncapi, avro, data.md, streaming.md, settlement.md §9·J-T26, control-tower §7·C-T19, data-classification, internal-management-plan §4.5, asvs settlement, 추천 적용).
 - ASVS settlement 16.2.1은 '부분 적용'(빠진 몫: 접속지 대체 지표 S3, 매일 탐지 일 없음), 16.4.2는 '부분 적용'(빠진 몫: 체인 mac·체인 작업자·역할 나누기 OPS-270). 시험 칸은 '미실행' 그대로(구현 뒤 기록 담당이 고친다).
 - 결정의 까닭과 버린 대안은 ADR-0278이다.
+
+## 6. 구현 메모(2026-12-03, W8-audit2b 생산·소비 경로)
+
+- **정본과 같은 결정**: core `attendee_export_audit` 직접 쓰기를 **새 Outbox 사건 경로로 대체**했다(이중 쓰기 아님). 까닭은 ADR-0278 결정 3·5 그대로다. 두 곳에 쓰면 FR-064 점검이 두 저장소를 읽어야 하고, 해시 체인 밖의 사본이 남아 위·변조 대조가 한 곳으로 모이지 않는다. 운영 전이라 옮길 행이 없고, 표·권한은 이전 판(N-1)이 배포 창에 쓰도록 남긴다(다음 출시에 지운다). 구현: `export/domain/data-accessed.ts`, `export/adapters/data-accessed-outbox.ts`(계약 생성 Zod는 도메인 층이 가져올 수 없어 `service-layers` 린트에 맞춰 어댑터로 옮김), `export/adapters/db/drizzle-export-store.ts`(이력+Outbox 한 트랜잭션, Outbox가 마지막), `export/adapters/memory-export-store.ts`(`events`·`failNextEvent`), `migrations/0069_outbox_partner_grant.sql`(`core_partner`: `outbox` INSERT, `outbox_seq` USAGE만).
+- **ops 소비**: `consumers/data-access-events.ts`가 `DataAccessed` Zod 검사 → `adminDataAccessRowOf` → `AdminDataAccessStore.record`(행+체인 한 트랜잭션). 그룹 `peaket.ops-svc-data-access.<환경>`, 업무 키 `eventKey`, 보류는 기존 `held_event`. `start.ts`가 기존 명령 소비자와 함께 둘째 `runKeyedConsumer`를 건다. `main.ts`는 바꾸지 않았다.
+- **닫은 시험**: core `test/export-audit.test.ts` 9건·`test/export.test.ts`·`test/export-paging-limit.test.ts` 회귀, ops `test/data-access.test.ts` 6건·`test/data-access-events.test.ts` 6건·`test/migration-admin-data-access.test.ts` 1건. 실제 Kafka E2E는 T4다.
+
+### T4(이번에 구현하지 않음): `retain_until` 파기와 감사 체인
+
+- **왜 미루나**: `admin_data_access` 행을 지우면 `sourceMatches`가 `ADMIN_DATA_ACCESS_RECORDED`의 `rowSha256`을 다시 계산할 원본이 없어져 체인 검증이 거짓이 된다. 지우기만 먼저 넣으면 법정 보존 뒤 정상 파기가 변조로 보인다.
+- **T4 설계(정확히 이 순서)**:
+  1. **파기 증거를 체인에 먼저 남긴다**: 같은 트랜잭션에서 `recordType` `ADMIN_DATA_ACCESS_PURGED`, `recordId` = 행 ID, payload `{ rowSha256, purgeBatchId, purgedAt, retainUntil }`만 append한다(접속지·계정 원문 없음). 파기 배치 ID는 UUIDv7이고 배치 하나가 지운 행 ID·해시 목록을 `admin_data_access_purge`(id, row_sha256, purged_at, batch_id)에 남긴다.
+  2. **그 뒤 행을 지운다**: 같은 트랜잭션에서 `admin_data_access` 행을 DELETE한다. 커밋 전에 실패하면 증거·행 모두 남지 않는다(재시도).
+  3. **검증 규칙**: `sourceMatches`는 행이 있으면 지금처럼 해시를 견주고, 행이 없으면 같은 `recordId`의 `ADMIN_DATA_ACCESS_PURGED`에 같은 `rowSha256`이 있는지 본다. 파기 증거 없이 사라진 행은 지금처럼 거짓(변조)이다. 파기 기록 자체는 공개 체크포인트 잎에 남아 사슬에서 빠지지 않는다.
+  4. **전용 역할**: `ops_audit_purge`만 `admin_data_access` SELECT·DELETE, `audit_chain` INSERT·SELECT, `audit_chain_head` UPDATE, `admin_data_access_purge` INSERT를 갖는다. `ops_app`에는 DELETE를 주지 않고, 파기 역할은 다른 표를 고치지 못한다.
+  5. **CronJob**: 배포 차트에 `ops-audit-access-purge`(하루 1회, 정비 시간, `concurrencyPolicy: Forbid`, 서비스 계정 `ops_audit_purge`)를 둔다. `retain_until <= now()`를 배치(예: 1,000행)로 잠그고 위 트랜잭션을 반복한다. 처리 행 수·마지막 성공 시각·실패를 지표로 내고, 마지막 성공이 26시간을 넘으면 SEV2다. 첫 배포는 dry-run 행 수만 센다.
+  6. **시험(T4)**: 실제 PostgreSQL에서 파기 뒤 체인 검증이 참(파기 증거로 원본 대조), 파기 증거 없이 지운 행은 거짓, `retain_until` 경계(같으면 남김), 다른 역할의 DELETE 42501, 배치 재실행 멱등(`purgeBatchId`), 접속지 원문이 체인·파기 증거에 없음.

@@ -6,6 +6,8 @@
 // - 같은 id·같은 내용은 'duplicate'(체인에 더하지 않는다), 같은 id·다른 내용은 'conflict'(아무것도 쓰지 않는다).
 // - `between`은 FR-064 매일 탐지·월 정기 점검이 읽는 면이다. occurred_at이 [fromMs, toMs)인 행을 occurred_at·id 순으로 준다.
 import { createHash } from 'node:crypto';
+import { isIP } from 'node:net';
+import { DataAccessed } from '@peaket/contracts/asyncapi';
 import { sql } from 'drizzle-orm';
 import type { Database, DbTransaction } from '@peaket/platform';
 import { appendAuditIn, type AuditChain, type AuditRecord } from './audit.js';
@@ -79,10 +81,61 @@ export function adminDataAccessRowSha256(row: AdminDataAccessRow): string {
   return createHash('sha256').update(canonicalAdminDataAccessRow(row)).digest('hex');
 }
 
+const nonEmpty = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
+
+/**
+ * 사건 `audit.data-accessed`를 `admin_data_access` 행으로 푼다(F-06-5·W8-audit2b, ADR-0278).
+ * filter는 LIST면 `{ limit, cursor? }`, DOWNLOAD면 `{}`다. `retain_until`은 접근한 때 + 2년(UTC 달력)이다.
+ * @throws RangeError 계약·모양 규칙(LIST는 사유·형식 없음, DOWNLOAD는 둘 다 있음, ATTENDEE_LIST는 파트너·회차 있음, 접속지는 IP)에 맞지 않으면.
+ *   오류 글에는 IP·계정 ID 같은 값을 싣지 않는다.
+ */
+export function adminDataAccessRowOf(e: DataAccessed, nowMs: number): AdminDataAccessRow {
+  if (!DataAccessed.safeParse(e).success) throw new RangeError('접속기록 사건이 계약 모양이 아니다');
+  if (!nonEmpty(e.actorRole) || !nonEmpty(e.sourceService)) throw new RangeError('접속기록 사건의 행위자 칸이 비었다');
+  if (typeof e.sourceIp !== 'string' || isIP(e.sourceIp) === 0) throw new RangeError('접속기록 사건의 접속지가 IP 모양이 아니다');
+  if (!Number.isInteger(e.targetCount) || e.targetCount < 0) throw new RangeError('접속기록 사건의 건수가 0 이상의 정수가 아니다');
+  if (!nonEmpty(e.promoterId) || !nonEmpty(e.eventId)) throw new RangeError('접속기록 사건의 파트너·회차 칸이 비었다');
+  const occurredAtMs = Date.parse(e.occurredAt);
+  if (!Number.isFinite(occurredAtMs)) throw new RangeError('접속기록 사건의 접근 시각을 읽지 못했다');
+  if (!Number.isFinite(nowMs)) throw new RangeError('접속기록을 쓰는 시각을 읽지 못했다');
+
+  let filter: Record<string, unknown>;
+  if (e.action === 'LIST') {
+    if (e.reason !== undefined || e.format !== undefined) throw new RangeError('접속기록 사건의 보기 모양에 내려받기 칸이 있다');
+    if (e.pageLimit === undefined || !Number.isInteger(e.pageLimit) || e.pageLimit < 1) throw new RangeError('접속기록 사건의 보기 limit이 없다');
+    if (e.cursor !== undefined && !nonEmpty(e.cursor)) throw new RangeError('접속기록 사건의 커서가 비었다');
+    filter = { limit: e.pageLimit, ...(e.cursor !== undefined ? { cursor: e.cursor } : {}) };
+  } else {
+    if (!nonEmpty(e.reason)) throw new RangeError('접속기록 사건의 내려받기 사유가 없다');
+    if (e.format === undefined) throw new RangeError('접속기록 사건의 내려받기 형식이 없다');
+    if (e.pageLimit !== undefined || e.cursor !== undefined) throw new RangeError('접속기록 사건의 내려받기 모양에 보기 칸이 있다');
+    filter = {};
+  }
+
+  return {
+    id: e.eventKey,
+    adminAccountId: e.actorAccountId,
+    actorRole: e.actorRole,
+    promoterId: e.promoterId,
+    action: e.action,
+    targetKind: e.targetKind,
+    eventId: e.eventId,
+    filter,
+    occurredAtMs,
+    reason: e.reason ?? null,
+    targetCount: e.targetCount,
+    format: e.format ?? null,
+    sourceIp: e.sourceIp,
+    sourceService: e.sourceService,
+    recordedAtMs: nowMs,
+    retainUntilMs: accessLogRetainUntil(occurredAtMs),
+  };
+}
+
 export type AdminDataAccessRecordResult = 'recorded' | 'duplicate' | 'conflict';
 
 export interface AdminDataAccessStore {
-  /** 행 넣기와 appendAuditIn을 한 트랜잭션에. 같은 id·같은 내용이면 'duplicate', 같은 id·다른 내용이면 'conflict' */
+  /** 행 넣기와 appendAuditIn을 한 트랜잭션에. 같은 id·같은 사건 내용이면 'duplicate'(받은 시각 recorded_at은 내용이 아니다), 같은 id·다른 내용이면 'conflict' */
   record(row: AdminDataAccessRow): Promise<AdminDataAccessRecordResult>;
   /** FR-064 매일 탐지·월 정기 점검이 읽는 면. occurred_at이 [fromMs, toMs)인 행, occurred_at·id 순 */
   between(fromMs: number, toMs: number): Promise<readonly AdminDataAccessRow[]>;
@@ -145,7 +198,8 @@ export class MemoryAdminDataAccessStore implements AdminDataAccessStore {
 
   async record(row: AdminDataAccessRow): Promise<AdminDataAccessRecordResult> {
     const existing = this.rows.find((r) => r.id === row.id);
-    if (existing) return adminDataAccessRowSha256(existing) === adminDataAccessRowSha256(row) ? 'duplicate' : 'conflict';
+    // recorded_at은 받은 시각(메타데이터)이라 다시 받은 사건과 값이 달라도 같은 내용이다. 나머지 칸이 모두 같아야 duplicate다
+    if (existing) return adminDataAccessRowSha256(existing) === adminDataAccessRowSha256({ ...row, recordedAtMs: existing.recordedAtMs }) ? 'duplicate' : 'conflict';
     this.rows.push(row);
     await this.chain.append(this.#auditOf(row));
     return 'recorded';
@@ -184,7 +238,8 @@ export class DrizzleAdminDataAccessStore implements AdminDataAccessStore {
         const [existingRaw] = (await tx.execute(sql`select ${SELECT_COLUMNS} from admin_data_access where id = ${row.id}::uuid`)).rows as unknown as RawRow[];
         if (!existingRaw) return 'conflict';
         const existing = adminDataAccessRowOfRaw(existingRaw);
-        return adminDataAccessRowSha256({ ...row, sourceIp: existing.sourceIp }) === adminDataAccessRowSha256(existing) ? 'duplicate' : 'conflict';
+        // recorded_at은 받은 시각(메타데이터)이라 다시 받은 사건과 값이 달라도 같은 내용이다. 접속지는 DB inet 정규 표기로 맞춘다
+        return adminDataAccessRowSha256({ ...row, sourceIp: existing.sourceIp, recordedAtMs: existing.recordedAtMs }) === adminDataAccessRowSha256(existing) ? 'duplicate' : 'conflict';
       }
       const saved = { ...row, sourceIp: String((inserted.rows[0] as { source_ip: string }).source_ip) };
       await this.#appendChain(tx, saved);

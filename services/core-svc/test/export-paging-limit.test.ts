@@ -157,7 +157,7 @@ describe('A2-17 내보내기 페이지 상한', () => {
     expect(err).toMatchObject({ title: '의존 서비스를 잠시 쓸 수 없습니다', detail: '예매자 명단 원천이 같은 페이지를 되풀이했습니다', retryAfterSeconds: 30 });
     expect(s.calls.map((c) => c.cursor)).toEqual([undefined, 'c1']);
     expect(store.rows).toHaveLength(0);
-    expect(store.audits).toHaveLength(0);
+    expect(store.events).toHaveLength(0);
   });
 });
 

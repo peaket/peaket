@@ -5,6 +5,7 @@ export {
   DrizzleAdminDataAccessStore,
   MemoryAdminDataAccessStore,
   accessLogRetainUntil,
+  adminDataAccessRowOf,
   adminDataAccessRowOfRaw,
   adminDataAccessRowSha256,
   canonicalAdminDataAccessRow,

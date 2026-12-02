@@ -45,3 +45,4 @@
 ## 확인
 
 - W8-audit2a가 끝나면 I-T83 ①~⑦의 결과를, W8-audit2b가 끝나면 J-T26 ⑤⑥·C-T19 ①~⑤의 결과를 여기에 적는다.
+- 2026-12-03 W8-audit2b 구현(커밋 전): core export가 보기·내려받기마다 `audit.data-accessed` Outbox를 쓰고(내려받기는 이력과 한 트랜잭션), ops가 그룹 `peaket.ops-svc-data-access.<환경>`으로 받아 `admin_data_access` 행과 감사 체인을 한 트랜잭션에 쓴다. core `attendee_export_audit` 직접 쓰기는 결정 3·5대로 대체했고 이중 쓰기는 하지 않는다(까닭은 두 저장소에 사본이 생겨 FR-064 점검·체인 대조가 갈라지고, 운영 전이라 옮길 행이 없기 때문). 단위·HTTP 경계 시험은 통과했고, 실제 Kafka E2E와 `retain_until` 파기(파기 증거 체인 기록·전용 역할·CronJob)는 T4로 계획 W8-audit2b §6에 남겼다.

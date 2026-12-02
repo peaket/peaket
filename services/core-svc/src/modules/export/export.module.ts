@@ -63,7 +63,7 @@ export class ExportModule {
     if (o.storage === 'database') {
       const providers: Provider[] = [
         { provide: EXPORT_PARTNER_DATABASE, useValue: o.partnerDatabase },
-        { provide: ATTENDEE_EXPORT_STORE, useFactory: (db: Database) => new DrizzleAttendeeExportStore(db), inject: [EXPORT_PARTNER_DATABASE] },
+        { provide: ATTENDEE_EXPORT_STORE, useFactory: (db: Database, clock: Clock) => new DrizzleAttendeeExportStore(db, clock), inject: [EXPORT_PARTNER_DATABASE, CLOCK] },
         {
           provide: ATTENDEE_SOURCE,
           useFactory: (partner: Database, app: Database) =>

@@ -133,7 +133,7 @@ describe('I-T53·J-T26 예매자 명단', () => {
     expect(ok.rawPayload.toString('utf8')).toContain('010-1234-5678');
     const history = JSON.parse((await svc.http.inject({ method: 'GET', url: `/v1/partner/events/${EVENT}/attendee-exports`, headers: headers() })).payload);
     expect(history.items[0]).toMatchObject({ actorDisplayName: '스텔라 관리자', actorRole: 'partner_admin', reason: '현장 명단 대조', count: 2, format: 'CSV', result: 'COMPLETED' });
-    expect(exportsStore.audits.at(-1)).toMatchObject({ reason: '현장 명단 대조', format: 'CSV', count: 2, actorRole: 'partner_admin' });
+    expect(exportsStore.events.at(-1)).toMatchObject({ topic: 'audit.data-accessed', value: { action: 'DOWNLOAD', reason: '현장 명단 대조', format: 'CSV', targetCount: 2, actorRole: 'partner_admin' } });
   });
 
   test('J-T26 ② XLSX는 ZIP 머리로 시작하고 파일 이름이 붙는다', async () => {
@@ -200,7 +200,7 @@ describe('I-T53·J-T26 예매자 명단', () => {
   });
 
   test('A2-19 J-T26 ⑤ GET …/attendees는 로그인 주체를 접속기록 행위자로 쓴다', async () => {
-    const before = exportsStore.views.length;
+    const before = exportsStore.events.length;
     const first: Record<string, string> = headers();
     const second: Record<string, string> = headers();
     expect(first['x-user-id']).not.toBe(second['x-user-id']);
@@ -208,17 +208,30 @@ describe('I-T53·J-T26 예매자 명단', () => {
       const r = await svc.http.inject({ method: 'GET', url: `/v1/partner/events/${EVENT}/attendees?limit=50`, headers: h });
       expect(r.statusCode).toBe(200);
     }
-    const added = exportsStore.views.slice(before);
+    const added = exportsStore.events.slice(before).map((e) => e.value);
     expect(added.map((v) => v.actorAccountId)).toEqual([first['x-user-id'], second['x-user-id']]);
     for (const v of added) {
-      expect(v).toMatchObject({ promoterId: TENANT, eventId: EVENT, actorRole: 'partner_admin', actorDisplayName: '스텔라 관리자', count: 2 });
+      expect(v).toMatchObject({ promoterId: TENANT, eventId: EVENT, actorRole: 'partner_admin', action: 'LIST', pageLimit: 50, targetCount: 2 });
       expect(v.actorAccountId).not.toBe(TENANT);
-      expect(v.filter).toStrictEqual({ limit: 50 });
+      expect(v).not.toHaveProperty('cursor');
+      expect(JSON.stringify(v)).not.toContain('스텔라 관리자');
     }
     // 실무자는 403이고 접속기록이 늘지 않는다
     const member = await svc.http.inject({ method: 'GET', url: `/v1/partner/events/${EVENT}/attendees?limit=50`, headers: headers(TENANT, undefined, 'partner_member') });
     expect(member.statusCode).toBe(403);
-    expect(exportsStore.views.length).toBe(before + 2);
+    expect(exportsStore.events.length).toBe(before + 2);
+  });
+
+  test('A2-19 J-T26 ⑤ 접속기록 사건을 쓰지 못하면 명단을 돌려주지 않는다 — GET …/attendees', async () => {
+    exportsStore.failNextEvent = new Error('outbox-down');
+    try {
+      const r = await svc.http.inject({ method: 'GET', url: `/v1/partner/events/${EVENT}/attendees?limit=50`, headers: headers() });
+      expect(r.statusCode).toBeGreaterThanOrEqual(500);
+      expect(r.payload).not.toContain('김*수');
+      expect(r.payload).not.toContain('010-****-5678');
+    } finally {
+      exportsStore.failNextEvent = undefined;
+    }
   });
 
   test('A2-19 J-T26 ⑥ 접속기록 저장이 실패하면 내려받기 성공으로 답하지 않는다 — POST …/attendee-exports', async () => {
@@ -234,7 +247,7 @@ describe('I-T53·J-T26 예매자 명단', () => {
   });
 
   test('A2-19 R2 J-T26 ⑤ 명단 보기 접속기록에 요청의 접속지를 남긴다 — GET …/attendees', async () => {
-    const before = exportsStore.views.length;
+    const before = exportsStore.events.length;
     // 입구가 다시 쓴 x-forwarded-for가 IP 모양이면 그것, 없거나 IP 모양이 아니면 연결 주소(주입 요청은 127.0.0.1)
     const cases: [Record<string, string>, string][] = [
       [{ 'x-forwarded-for': '203.0.113.7' }, '203.0.113.7'],
@@ -248,14 +261,14 @@ describe('I-T53·J-T26 예매자 명단', () => {
       // 응답에는 접속지를 싣지 않는다
       expect(r.payload).not.toContain('203.0.113.7');
     }
-    expect(exportsStore.views.slice(before).map((v) => v.clientIp)).toEqual(cases.map(([, ip]) => ip));
+    expect(exportsStore.events.slice(before).map((e) => e.value.sourceIp)).toEqual(cases.map(([, ip]) => ip));
   });
 
   test('A2-19 R2 J-T26 ⑥ 내려받기 접속기록에도 접속지를 남기고 이력 응답에는 싣지 않는다 — POST·GET …/attendee-exports', async () => {
     const h = { ...headers(), 'x-forwarded-for': '203.0.113.7' };
     const r = await svc.http.inject({ method: 'POST', url: `/v1/partner/events/${EVENT}/attendee-exports`, headers: h, payload: JSON.stringify({ reason: '접속지 확인', format: 'CSV' }) });
     expect(r.statusCode).toBe(200);
-    expect(exportsStore.audits.at(-1)).toMatchObject({ reason: '접속지 확인', clientIp: '203.0.113.7' });
+    expect(exportsStore.events.at(-1)?.value).toMatchObject({ action: 'DOWNLOAD', reason: '접속지 확인', sourceIp: '203.0.113.7' });
     expect(Object.keys(exportsStore.rows.at(-1)!)).not.toContain('clientIp');
     const history = await svc.http.inject({ method: 'GET', url: `/v1/partner/events/${EVENT}/attendee-exports`, headers: h });
     expect(history.statusCode).toBe(200);
@@ -265,7 +278,7 @@ describe('I-T53·J-T26 예매자 명단', () => {
 
   test('A2-17 C1 J-T26 ④ 같은 커서를 되풀이하면 503 dependency-unavailable의 목록 제목·detail·Retry-After 30을 싣는다 — POST …/attendee-exports', async () => {
     const rows = Array.from({ length: 1_000 }, (_, i) => ({ orderId: `c1-order-${String(i).padStart(4, '0')}`, eventId: EVENT, buyerName: '김민수', buyerPhone: '010-1234-5678', seatLabel: `R-${i}`, quantity: 1 }));
-    const before = { rows: exportsStore.rows.length, audits: exportsStore.audits.length };
+    const before = { rows: exportsStore.rows.length, events: exportsStore.events.length };
     source.override = { list: async () => ({ items: rows, nextCursor: 'same-cursor' }), count: async () => ({ bookings: 1_000, tickets: 1_000 }) };
     try {
       const r = await svc.http.inject({ method: 'POST', url: `/v1/partner/events/${EVENT}/attendee-exports`, headers: headers(), payload: JSON.stringify({ reason: '되풀이 커서', format: 'CSV' }) });
@@ -277,14 +290,14 @@ describe('I-T53·J-T26 예매자 명단', () => {
         title: '의존 서비스를 잠시 쓸 수 없습니다',
         detail: '예매자 명단 원천이 같은 페이지를 되풀이했습니다',
       });
-      expect({ rows: exportsStore.rows.length, audits: exportsStore.audits.length }).toEqual(before);
+      expect({ rows: exportsStore.rows.length, events: exportsStore.events.length }).toEqual(before);
     } finally {
       delete source.override;
     }
   });
 
   test('A2-17 C1 GET …/attendees는 원천을 쓸 수 없으면 503과 Retry-After 30이고 접속기록이 없다', async () => {
-    const before = exportsStore.views.length;
+    const before = exportsStore.events.length;
     source.override = {
       list: async () => {
         throw attendeeSourceUnavailable('예매자 명단 원천을 쓸 수 없습니다');
@@ -300,7 +313,7 @@ describe('I-T53·J-T26 예매자 명단', () => {
         title: '의존 서비스를 잠시 쓸 수 없습니다',
         detail: '예매자 명단 원천을 쓸 수 없습니다',
       });
-      expect(exportsStore.views.length).toBe(before);
+      expect(exportsStore.events.length).toBe(before);
     } finally {
       delete source.override;
     }
