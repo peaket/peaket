@@ -15,7 +15,7 @@ import type {
 import type { PaymentDepositRead, PaymentStatusBody, PaymentStatusView } from './payment-status.js';
 import type { FallbackReason, MisconfiguredReason, RecheckAnswer } from './recheck.js';
 import type { SagaFailTransition, SagaFailureReason, SagaStep } from './saga.js';
-import type { IssuedTicketRef, TicketIssueAttemptResult, TicketIssueFailureCode, TicketIssueRunStage } from './ticket-issue.js';
+import type { IssuedTicketRef, TicketIssueAttemptResult, TicketIssueFailureCode, TicketIssueRunStage, TicketNotIssuedReason } from './ticket-issue.js';
 
 /** 호출 시간 한도(도메인은 플랫폼을 모른다. 플랫폼 Deadline이 이 모양을 만족한다) */
 export interface HoldMarkDeadline {
@@ -1777,8 +1777,44 @@ export interface TicketIssueJobs {
    * @throws RangeError limit이 1 이상의 정수가 아님
    */
   markOverdue(limit: number): Promise<string[]>;
+  /**
+   * TICKET_NOT_ISSUED CS 건을 아직 열지 않은 후보(not_issued_case_at 있음·not_issued_case_opened_at 빔)를
+   * 표시 시각·주문 ID 차례로 limit개까지 돌려준다. 그사이 발권된 주문(주문이 APPROVED가 아니거나 큐 행이 지워짐)은 넣지 않는다.
+   * 없으면 빈 배열(옛 저장소는 이 메서드가 없다, F-06-3 T1)
+   */
+  pendingNotIssuedCases?(limit: number): Promise<readonly TicketNotIssuedCaseTarget[]>;
+  /** TICKET_NOT_ISSUED 건을 ops-svc가 2xx로 받은 시각을 적는다. 이미 적혔거나 후보가 아니면 false */
+  markNotIssuedCaseOpened?(orderId: string, nowMs: number): Promise<boolean>;
   /** 큐 게이지 한 질의(잠그지 않는다) */
   gauges(): Promise<TicketIssueGauges>;
+}
+
+/** TICKET_NOT_ISSUED 건을 열 후보(ticket_issue_job 한 행). 개인정보·좌석은 없다 */
+export interface TicketNotIssuedCaseTarget {
+  readonly orderId: string;
+  /** 발권 세대(재발권이면 새 사건 키) */
+  readonly issueGeneration: number;
+  /** 어느 신호가 후보로 정했는가(기한 넘김·자동 재시도 멈춤) */
+  readonly reason: TicketNotIssuedReason;
+}
+
+/** TICKET_NOT_ISSUED 후보 저장소(운영은 DrizzleTicketIssue가 TicketIssueJobs와 함께 구현한다) */
+export interface TicketIssueCsCaseOutbox {
+  pendingNotIssuedCases(limit: number): Promise<readonly TicketNotIssuedCaseTarget[]>;
+  markNotIssuedCaseOpened(orderId: string, nowMs: number): Promise<boolean>;
+}
+
+/**
+ * TICKET_NOT_ISSUED CS 건 열기(ops-svc 내부 HTTP POST /internal/v1/cs-cases, asyncapi CaseRequested).
+ * 2xx·accepted: true가 아니면 던진다(부른 쪽이 표시를 남기지 않고 다음 틱에 다시 연다). 개인정보를 싣지 않는다
+ */
+export interface TicketIssueCsCases {
+  openNotIssued(q: { readonly orderId: string; readonly issueGeneration: number; readonly reason: TicketNotIssuedReason; readonly nowMs: number }): Promise<void>;
+}
+
+/** TICKET_NOT_ISSUED 건을 열지 못했을 때 세는 지표(purchase_cs_case_open_failures_total{kind}) */
+export interface TicketIssueCsCaseSignals {
+  inc(kind: 'TICKET_NOT_ISSUED'): void;
 }
 
 /** 발권 실행기 로그(서비스 로그 한 줄. 좌석·계정·티켓 ID는 싣지 않는다). 던지지 않는다 */

@@ -61,6 +61,11 @@ const PINNED_TAG = '0008_order_pinned_at';
 const LEASE_TAG = '0009_ticket_issue_lease';
 /** 0009가 ticket_issue_job에 더한 칸 셋(이 차례로 표 끝에 붙는다) */
 const LEASE_COLUMNS = ['lease_until', 'delayed_at', 'overdue_at'];
+/** 0044(F-06-3 T1)가 ticket_issue_job에 더한 결제 뒤 미발권 CS 건 후보 칸 셋 */
+const NOT_ISSUED_TAG = '0044_ticket_not_issued_case';
+const NOT_ISSUED_COLUMNS = ['not_issued_case_at', 'not_issued_case_reason', 'not_issued_case_opened_at'];
+const NOT_ISSUED_CHECKS = ['ticket_issue_job_not_issued_case_check', 'ticket_issue_job_not_issued_case_opened_check'];
+const NOT_ISSUED_INDEX = 'ticket_issue_job_not_issued_case_open_idx';
 /** 결제 결과 당기기의 작업 단계 AWAIT와 다음 점검 시각 order_saga_job.pull_next_at(BUILD_ORDER PRF-171, ADR-0140) */
 const AWAIT_TAG = '0010_saga_await_pull';
 /** 구매 세션이 끝날 때 그 세션의 주문을 찾는 조건 없는 인덱스(BUILD_ORDER PRF-172, ADR-0107, docs/data.md §5.1 '만료 고리의 열린 주문 찾기') */
@@ -1246,8 +1251,8 @@ describe('마이그레이션 SQL 파일(0006_saga_step_one.sql, PRF-165)', () =>
 
 /** 0007(결제 결과 반영, PRF-163): 발권 재시도 큐 ticket_issue_job */
 const ticketShape = shapeOf(ticketIssueJob);
-/** schema.ts ticket_issue_job 가운데 0007이 만든 칸(0009가 더한 칸 셋을 뺀 것) */
-const ticket0007Columns = ticketShape.columns.filter((c) => !LEASE_COLUMNS.includes(c.name) && c.name !== 'issue_generation');
+/** schema.ts ticket_issue_job 가운데 0007이 만든 칸(0009·0044가 더한 칸을 뺀 것) */
+const ticket0007Columns = ticketShape.columns.filter((c) => !LEASE_COLUMNS.includes(c.name) && !NOT_ISSUED_COLUMNS.includes(c.name) && c.name !== 'issue_generation');
 const ticketFile = readFileSync(join(MIGRATIONS, `${TICKET_TAG}.sql`), 'utf8');
 const ticketBody = ticketFile
   .split('\n')
@@ -1298,7 +1303,8 @@ describe('마이그레이션 SQL 파일(0007_ticket_issue_job.sql, PRF-163)', ()
     expect(getTableConfig(ticketIssueJob).columns.find((x) => x.name === 'attempts')!.default).toBe(0);
     expect(c).toContain('attempts integer default 0 not null');
     expect([...ticketBody.matchAll(/\bDEFAULT\b/gi)]).toHaveLength(1);
-    expect(ticketShape.checks).toEqual([]);
+    // 0007은 CHECK를 만들지 않는다. 0044가 더한 미발권 후보 CHECK 둘은 0044 절에서 본다
+    expect(ticketShape.checks.filter((k) => !NOT_ISSUED_CHECKS.includes(k.name))).toEqual([]);
   });
 
   test('ticket_issue_job.order_id는 purchase_order.id를 가리키는 외래 키 하나이고, 이름·SQL이 schema.ts와 같다 [ASVS v5.0.0-2.3.4]', () => {
@@ -1316,8 +1322,8 @@ describe('마이그레이션 SQL 파일(0007_ticket_issue_job.sql, PRF-163)', ()
     expect(ticketStatements[1]).toContain('REFERENCES "public"."purchase_order"("id")');
   });
 
-  test('쓸기 색인: ticket_issue_job_next_attempt_idx는 ticket_issue_job (next_attempt_at)의 btree 일반 색인이고 WHERE가 없다. 이 표의 색인은 이것 하나다 [ASVS v5.0.0-2.3.4]', () => {
-    expect(ticketShape.indexes).toEqual([{ name: 'ticket_issue_job_next_attempt_idx', unique: false, columns: ['next_attempt_at'], where: undefined }]);
+  test('쓸기 색인: ticket_issue_job_next_attempt_idx는 ticket_issue_job (next_attempt_at)의 btree 일반 색인이고 WHERE가 없다. 0044가 더한 부분 색인은 0044 절에서 본다 [ASVS v5.0.0-2.3.4]', () => {
+    expect(ticketShape.indexes.filter((i) => i.name !== NOT_ISSUED_INDEX)).toEqual([{ name: 'ticket_issue_job_next_attempt_idx', unique: false, columns: ['next_attempt_at'], where: undefined }]);
     expect(canon(ticketStatements[2]!).replace(/;$/, '')).toBe('create index ticket_issue_job_next_attempt_idx on ticket_issue_job using btree(next_attempt_at)');
   });
 });
@@ -1371,15 +1377,52 @@ describe('마이그레이션 SQL 파일(0009_ticket_issue_lease.sql, PRF-170)', 
       const col = LEASE_COLUMNS[i]!;
       expect(canon(stmt).replace(/;$/, ''), col).toBe(`alter table ticket_issue_job add column ${col} timestamp with time zone`);
     });
-    expect(ticketShape.columns.filter((c) => c.name !== 'issue_generation').slice(-3).map((c) => ({ name: c.name, type: c.type, notNull: c.notNull, hasDefault: c.hasDefault, primary: c.primary }))).toEqual(
+    expect(ticketShape.columns.filter((c) => LEASE_COLUMNS.includes(c.name)).map((c) => ({ name: c.name, type: c.type, notNull: c.notNull, hasDefault: c.hasDefault, primary: c.primary }))).toEqual(
       LEASE_COLUMNS.map((name) => ({ name, type: TZ, notNull: false, hasDefault: false, primary: false })),
     );
   });
 
-  test('큐 행은 승인 뒤 발권까지만 남아 적어 새 인덱스를 두지 않는다: ticket_issue_job의 색인은 0007의 쓸기 색인 하나 그대로이고 check도 없다 (ADR0106) [ASVS v5.0.0-2.3.4]', () => {
-    expect(ticketShape.indexes.map((i) => i.name)).toEqual(['ticket_issue_job_next_attempt_idx']);
-    expect(ticketShape.checks).toEqual([]);
+  test('큐 행은 승인 뒤 발권까지만 남아 적어 0009는 새 인덱스·CHECK를 두지 않는다(0044가 더한 미발권 후보 색인·CHECK는 0044 절): ticket_issue_job의 0007·0009 색인은 쓸기 색인 하나 그대로다 (ADR0106) [ASVS v5.0.0-2.3.4]', () => {
+    expect(ticketShape.indexes.map((i) => i.name).filter((n) => n !== NOT_ISSUED_INDEX)).toEqual(['ticket_issue_job_next_attempt_idx']);
+    expect(ticketShape.checks.filter((k) => !NOT_ISSUED_CHECKS.includes(k.name))).toEqual([]);
     expect(getTableConfig(ticketIssueJob).foreignKeys.map((f) => f.getName())).toEqual(['ticket_issue_job_order_id_purchase_order_id_fk']);
+  });
+});
+
+/** 0044(F-06-3 T1): 결제 뒤 미발권 CS 건 후보 칸 셋·CHECK 둘·부분 색인 */
+const notIssuedFile = readFileSync(join(MIGRATIONS, `${NOT_ISSUED_TAG}.sql`), 'utf8');
+const notIssuedStatements = statementsOf(notIssuedFile);
+
+describe('마이그레이션 SQL 파일(0044_ticket_not_issued_case.sql, F-06-3 T1)', () => {
+  test('칸 셋을 더하고, 이유 CHECK와 연 시각 짝 CHECK를 NOT VALID로 더하며, 열지 않은 후보 부분 색인 하나를 만든다', () => {
+    expect(notIssuedStatements).toHaveLength(6);
+    expect(notIssuedStatements.slice(0, 3).map((s) => /^ALTER TABLE "ticket_issue_job" ADD COLUMN "([a-z_]+)" /.exec(s)?.[1])).toEqual(NOT_ISSUED_COLUMNS);
+    expect(notIssuedStatements[3]).toContain('"not_issued_case_reason" in (\'DEADLINE_EXCEEDED\', \'AUTO_RETRY_STOPPED\')');
+    expect(notIssuedStatements[3]).toContain('NOT VALID');
+    expect(notIssuedStatements[4]).toContain('"not_issued_case_opened_at" is null or "not_issued_case_at" is not null');
+    expect(notIssuedStatements[4]).toContain('NOT VALID');
+    expect(notIssuedStatements[5]).toContain(`CREATE INDEX IF NOT EXISTS "${NOT_ISSUED_INDEX}"`);
+    expect(notIssuedStatements[5]).toContain('WHERE "not_issued_case_at" is not null and "not_issued_case_opened_at" is null');
+  });
+
+  test('schema.ts의 칸 셋·CHECK 둘·부분 색인이 SQL과 같은 이름·모양이다(후보는 다음 틱에 다시 열 수 있게 빈 값 허용)', () => {
+    expect(
+      NOT_ISSUED_COLUMNS.map((name) => {
+        const c = ticketShape.columns.find((x) => x.name === name)!;
+        return { name: c.name, type: c.type, notNull: c.notNull, hasDefault: c.hasDefault, primary: c.primary };
+      }),
+    ).toEqual([
+      { name: 'not_issued_case_at', type: TZ, notNull: false, hasDefault: false, primary: false },
+      { name: 'not_issued_case_reason', type: 'text', notNull: false, hasDefault: false, primary: false },
+      { name: 'not_issued_case_opened_at', type: TZ, notNull: false, hasDefault: false, primary: false },
+    ]);
+    expect(ticketShape.checks.filter((k) => NOT_ISSUED_CHECKS.includes(k.name)).map((k) => k.name)).toEqual(NOT_ISSUED_CHECKS);
+    expect(ticketShape.indexes.find((i) => i.name === NOT_ISSUED_INDEX)).toEqual({
+      name: NOT_ISSUED_INDEX,
+      unique: false,
+      columns: ['not_issued_case_at'],
+      where: 'not_issued_case_at is not null and not_issued_case_opened_at is null',
+    });
   });
 });
 

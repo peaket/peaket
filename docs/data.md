@@ -976,6 +976,9 @@ erDiagram
         timestamptz lease_until "실행기가 잡은 동안의 임대 끝(잡을 때 지금 + 30초 [가정], 다시 보낼 실패면 비운다). 널 허용(추천 적용 2026-11-05, BUILD_ORDER PRF-170)"
         timestamptz delayed_at "ISSUE_DELAYED를 낸 시각. 한 번만 내려고 적는다. 널 허용"
         timestamptz overdue_at "발권 기한 넘김 신호(SEV1)를 낸 시각. 한 번만 내려고 적는다. 널 허용"
+        timestamptz not_issued_case_at "TICKET_NOT_ISSUED CS 건을 열 후보로 정한 시각(F-06-3 T1, purchase 0044). 발권 기한 넘김(markOverdue)이나 자동 재시도 멈춤(stop)이 한 번 적는다"
+        text not_issued_case_reason "후보를 정한 신호(DEADLINE_EXCEEDED·AUTO_RETRY_STOPPED). 건의 category가 된다. 첫 신호를 덮지 않는다"
+        timestamptz not_issued_case_opened_at "그 건을 ops-svc가 2xx로 받은 시각. 비어 있으면 발권 실행기 틱 끝이 다시 연다. 주문이 그사이 발권됐으면(APPROVED 아님·큐 행 없음) 열지 않는다"
     }
     ticket_void_job {
         uuid order_id PK "입금 오류 되돌림(T21) 트랜잭션이 넣는다. 무효 호출이 끝나면 지운다(추천 적용 2026-11-09, BUILD_ORDER HOT-152)"
@@ -1050,16 +1053,15 @@ erDiagram
         timestamptz entry_recorded_at "입장 시작 뒤 취소(REQUESTED)의 마감 뒤 대조에서 찾은 가장 이른 들어감·통과 시각. 있으면 환급 실행기가 결제사를 부르지 않고 refund_due_at을 비우며 CS 처리함 FLAGGED 건을 연다. 무효·환급은 CS가 정한다(추천 적용 2026-11-16, BUILD_ORDER GAT-090, docs/features/transfer-refund.md §3.1 '입장 기록 대조')"
     }
     approval_refund {
-        uuid approval_id PK "ops 승인 업무 ID. 같은 승인 ID의 다시 부름은 처음 답을 준다(F-06-3, purchase 0040)"
-        uuid order_id
+        uuid approval_id PK "ops 승인 업무 ID. 같은 승인 ID의 다시 부름은 처음 답을 준다(F-06-3 T1, purchase 0041·0045). 환급 실행이 order_cancellation과 같은 트랜잭션에서 남기는 승인 단위 기록이다"
+        uuid order_id "첫 대상 주문(여러 주문 재량 면제면 대표 주문). 실제 취소 행은 order_cancellation이 갖는다"
+        uuid ticket_id "첫 대상 티켓. 재량 면제처럼 티켓을 취소하지 않는 경우에도 실행 UUID를 남긴다"
         text kind "SYSTEM_FAULT_REFUND|DISCRETIONARY_WAIVER|MINOR_CONTRACT_CANCEL(openapi ApprovalRequest.kind의 부분집합)"
-        bigint amount "승인된 환급액(원). 시스템 잘못·미성년자는 권면 전액, 재량 면제는 면제분"
-        text status "REQUESTED|REFUND_PENDING|REFUNDED|VOIDED. 티켓을 취소하는 둘은 order_cancellation.status와 같은 뜻이고, 재량 면제는 payment 부분 취소만 한다"
+        bigint amount "승인된 환급액(원). 여러 티켓·주문 행의 합. 시스템 잘못·미성년자는 권면 전액, 재량 면제는 면제분"
+        bigint refund_amount "실제로 환급한 금액(원). amount와 같고, 같은 승인의 행이 여럿이면 더한다"
+        text status "REQUESTED|REFUND_PENDING|REFUNDED|VOIDED. 그 승인의 order_cancellation 행 전체를 보고 맞춘다(모두 끝났으면 VOIDED·REFUNDED, 하나라도 진행 중이면 그 상태)"
         uuid cancellation_id "order_cancellation.id 또는 재량 면제의 payment 부분 취소 ID. 같은 승인 ID의 실행 멱등키"
-        timestamptz refund_due_at
-        timestamptz created_at
-        timestamptz updated_at
-        int version
+        timestamptz created_at "기록을 처음 만든 시각"
     }
     fraud_cancellation_request {
         uuid approval_id PK "ops 승인 업무 ID(FRAUD_ACTION). CancelFraudTickets의 멱등키(추천 적용 2026-11-16, BUILD_ORDER GAT-080, docs/features/transfer-refund.md §7.4)"

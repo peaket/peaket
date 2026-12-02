@@ -275,6 +275,7 @@ export {
   type GrpcTicketIssuerOptions,
 } from './adapters/grpc-ticket-issue.js';
 export { PromTicketIssueSignals } from './adapters/prom-ticket-issue-signals.js';
+export { HttpTicketNotIssuedNotice, TicketNotIssuedCaseRejected } from './adapters/http-ticket-not-issued-notice.js';
 export { TicketIssueRunner, type TicketIssueDeps, type TicketIssueTickResult, type TicketIssueTimer } from './application/ticket-issue.js';
 export { DrizzlePaymentPull, paymentPullDatabaseOptions, type DrizzlePaymentPullOptions } from './adapters/db/drizzle-payment-pull.js';
 export {
@@ -330,6 +331,7 @@ export {
   TICKET_ISSUE_ACTOR,
   TICKET_ISSUE_ATTEMPT_RESULTS,
   TICKET_ISSUE_CALL_DEADLINE_MS,
+  TICKET_ISSUE_CASE_BATCH,
   TICKET_ISSUE_CLAIM_LIMIT,
   TICKET_ISSUE_CONCURRENCY,
   TICKET_ISSUE_CS_CASE,
@@ -350,6 +352,8 @@ export {
   ticketIssueBackoffMs,
   ticketIssueFailureKind,
   ticketIssueRetryDelayMs,
+  ticketNotIssuedEventKey,
+  TICKET_NOT_ISSUED_REASONS,
   type BuildIssueDelayedEventInput,
   type GrpcStatusName,
   type IssuedTicketRef,
@@ -360,6 +364,7 @@ export {
   type TicketIssueJobState,
   type TicketIssueOutcome,
   type TicketIssueRunStage,
+  type TicketNotIssuedReason,
 } from './domain/ticket-issue.js';
 export {
   ApplyPaymentResult,
@@ -690,6 +695,9 @@ export type {
   TicketIssueCommand,
   TicketIssueCompleteInput,
   TicketIssueCompleteOutcome,
+  TicketIssueCsCaseOutbox,
+  TicketIssueCsCaseSignals,
+  TicketIssueCsCases,
   TicketIssueGauges,
   TicketIssueJob,
   TicketIssueJobs,
@@ -699,6 +707,7 @@ export type {
   TicketIssueRetryInput,
   TicketIssueSignals,
   TicketIssueStopInput,
+  TicketNotIssuedCaseTarget,
   TransactionCallOptions,
   TransitionInput,
   TransitionResult,

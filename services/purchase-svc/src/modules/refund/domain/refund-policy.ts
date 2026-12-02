@@ -108,6 +108,12 @@ export function parseHolidayCalendar(text: string): WeekendBusinessCalendar {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/**
+ * 입장 기록 마감의 보수적 상한 50시간 [가정](공연 시작 + 24시간 역할 유효 끝 2 + 미보고 24, docs/features/transfer-refund.md §3.1).
+ * 입장 시작 뒤 취소(REQUESTED)를 환급 실행기가 집을 시각을 정할 때 쓴다(예매 취소·승인 환불이 같은 값을 쓴다)
+ */
+export const ENTRY_CLOSE_SAFE_MS = 50 * 60 * 60_000;
+
 export const ZERO_BP = 0;
 export const TEN_PERCENT_BP = 1000;
 export const TWENTY_PERCENT_BP = 2000;

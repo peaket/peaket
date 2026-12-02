@@ -1,4 +1,4 @@
-// purchase DB의 좌석 표 마이그레이션을 실제 PostgreSQL 18 컨테이너에서 돈다(docs/data.md §4 'purchase DB의 좌석 표 마이그레이션', docs/features/seat-hold.md §6 'Hard Sale 저장소의 첫 구현',
+﻿// purchase DB의 좌석 표 마이그레이션을 실제 PostgreSQL 18 컨테이너에서 돈다(docs/data.md §4 'purchase DB의 좌석 표 마이그레이션', docs/features/seat-hold.md §6 'Hard Sale 저장소의 첫 구현',
 // BUILD_ORDER PRF-140 ①). 마이그레이션 멱등, seat_hold의 월 파티션, check 제약, 활성 상태 부분 유일 인덱스가 실제 DB에서 정본대로 막는지 본다.
 // 세 번째 마이그레이션(0002, BUILD_ORDER PRF-143, docs/data.md §4 '다시 만들기 표와 원장 칸')의 seat_rebuild 표와 seat_hold의 hold_id·purchase_session_id 칸도 본다.
 // 네 번째 마이그레이션(0003, BUILD_ORDER PRF-160, docs/data.md §4 '주문 표 마이그레이션')은 표가 생기는 것과 파티션 여부만 여기서 보고(주문 표 다섯은 나누지 않고 Outbox 부모만 ID 범위로 나눈다),
@@ -64,7 +64,9 @@ const putQuota = (account: string, event: string, used: number, limit: number) =
 const count = async (text: string, params: unknown[]): Promise<number> => Number((await q<{ n: string }>(text, params)).rows[0]!.n);
 /** 마이그레이션 기록(migrations/meta/_journal.json). 적용 건수와 마지막 적용을 이 기록과 견준다(새 마이그레이션마다 숫자를 고치지 않게) */
 const journal = JSON.parse(readFileSync(fileURLToPath(new URL('../migrations/meta/_journal.json', import.meta.url)), 'utf8')) as { entries: { idx: number; tag: string; when: number }[] };
-const lastApplied = async (): Promise<number> => Number((await q<{ n: string }>('select max(created_at)::bigint as n from drizzle.__drizzle_migrations')).rows[0]!.n);
+/** 적용 기록은 플랫폼 원장 peaket_migration이다(예전 drizzle.__drizzle_migrations가 아니다) */
+const APPLIED_TABLE = 'peaket_migration';
+const countApplied = async (): Promise<number> => Number((await q<{ n: string }>(`select count(*) as n from ${APPLIED_TABLE}`)).rows[0]!.n);
 const salesOf = (e: string, s: string) => count('select count(*) as n from seat_sale where event_id = $1 and seat_id = $2', [e, s]);
 
 describe('마이그레이션과 표 모양', () => {
@@ -78,9 +80,10 @@ describe('마이그레이션과 표 모양', () => {
     await migratePurchase(url);
     await migratePurchase(url);
     expect(await tables()).toEqual(before);
-    // 적용 기록은 마이그레이션 기록의 항목 수와 같고, 마지막으로 적용한 것은 기록의 마지막(지금은 0022 부정 예매 취소 표)이다
-    expect(await count('select count(*) as n from drizzle.__drizzle_migrations', [])).toBe(journal.entries.length);
-    expect(await lastApplied()).toBe(journal.entries.at(-1)!.when);
+    // 적용 기록은 마이그레이션 기록의 항목 수와 같고, 마지막 파일까지 적용 기록에 있다
+    expect(await countApplied()).toBe(journal.entries.length);
+    const last = journal.entries.at(-1)!;
+    expect((await q<{ n: string }>(`select count(*) as n from ${APPLIED_TABLE} where name = $1`, [`${last.tag}.sql`])).rows[0]!.n).toBe('1');
     expect(journal.entries.map((e) => e.tag)).toContain('0022_fraud_cancellation');
   });
 
@@ -179,7 +182,8 @@ describe('마이그레이션과 표 모양', () => {
       ['lease_until', 'delayed_at', 'overdue_at'].map((n) => ({ column_name: n, data_type: 'timestamp with time zone', is_nullable: 'YES', column_default: null })),
     );
     const checks = await q<{ def: string }>(`select pg_get_constraintdef(oid) as def from pg_constraint where conrelid = 'public.ticket_issue_job'::regclass and contype = 'c'`);
-    expect(checks.rows).toEqual([]);
+    // 0009의 세 칸에는 CHECK가 없다. 0044가 더한 미발권 후보 CHECK 둘은 아래 0044 시험이 본다
+    expect(checks.rows.filter((r) => !r.def.includes('not_issued_case_'))).toEqual([]);
     const idx = await q<{ indexdef: string }>(`select indexdef from pg_indexes where schemaname = 'public' and tablename = 'ticket_issue_job'`);
     expect(idx.rows.filter((r) => /lease_until|delayed_at|overdue_at/.test(r.indexdef))).toEqual([]);
   });
@@ -214,7 +218,8 @@ describe('마이그레이션과 표 모양', () => {
     const cons = await q<{ contype: string; def: string }>(
       `select contype, pg_get_constraintdef(oid) as def from pg_constraint where conrelid = 'public.ticket_issue_job'::regclass and contype <> 'n' order by contype`,
     );
-    expect(cons.rows).toEqual([
+    // 0007은 외래 키와 기본 키만 만든다. 0044가 더한 미발권 후보 CHECK 둘은 아래 0044 시험이 본다
+    expect(cons.rows.filter((r) => !(r.contype === 'c' && r.def.includes('not_issued_case_')))).toEqual([
       { contype: 'f', def: 'FOREIGN KEY (order_id) REFERENCES purchase_order(id)' },
       { contype: 'p', def: 'PRIMARY KEY (order_id)' },
     ]);
@@ -836,7 +841,7 @@ describe('0024 회차 취소 요청 중 환급 미룸 표 [BAT-420 몫 D]', () =
     expect(await count('select count(*) as n from event_refund_hold where event_id = $1', [eventId])).toBe(1);
     await migratePurchase(url);
     expect(await count('select count(*) as n from event_refund_hold where event_id = $1', [eventId])).toBe(1);
-    expect(await count('select count(*) as n from drizzle.__drizzle_migrations', [])).toBe(journal.entries.length);
+    expect(await countApplied()).toBe(journal.entries.length);
   });
 });
 
@@ -866,7 +871,7 @@ describe('0025 CS 건 다시 열기·일괄 환불 잡기 칸 [BAT-420 웨이브
     expect(idx.some((d) => d.includes('entry_recorded_at is not null') && d.includes('entry_flag_opened_at is null'))).toBe(true);
     expect(idx.some((d) => d.includes('deduction_gap_at is not null') && d.includes('deduction_gap_opened_at is null'))).toBe(true);
     await migratePurchase(url);
-    expect(await count('select count(*) as n from drizzle.__drizzle_migrations', [])).toBe(journal.entries.length);
+    expect(await countApplied()).toBe(journal.entries.length);
   });
 
   test('GAT-110 K2·C2 짝 검사: 차액 표시 시각과 요청 ID는 함께 있거나 함께 없고, 잡기 값과 기한도 그렇다(23514)', async () => {
@@ -917,6 +922,6 @@ describe('0026 환급 실패·일괄 환불 실패 건의 연 시각 칸 [BAT-42
     await expect(item(null, null)).resolves.toBeDefined();
     // 다시 돌려도 같다
     await migratePurchase(url);
-    expect(await count('select count(*) as n from drizzle.__drizzle_migrations', [])).toBe(journal.entries.length);
+    expect(await countApplied()).toBe(journal.entries.length);
   });
 });

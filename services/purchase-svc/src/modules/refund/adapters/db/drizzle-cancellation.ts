@@ -206,6 +206,17 @@ export class DrizzleCancellationWrites implements CancellationWrites, Cancellati
         createdAt: now,
         statusChangedAt: now,
       });
+      // 승인된 예외 환불이면 승인 단위 기록(approval_refund)도 같은 트랜잭션에 남긴다(F-06-3 T1, docs/data.md approval_refund).
+      // 같은 승인의 여러 티켓·주문 행은 금액을 더한다(승인 금액 = 실제 환급 합). 취소 ID·티켓은 첫 행을 둔다
+      if (q.approvalId !== undefined && q.kind !== undefined) {
+        await tx.execute(sql`
+          insert into approval_refund (approval_id, order_id, ticket_id, kind, amount, refund_amount, cancellation_id, status, created_at)
+          values (${q.approvalId}::uuid, ${q.orderId}::uuid, ${q.ticketId}::uuid, ${q.kind}, ${q.refundAmount}, ${q.refundAmount}, ${q.cancellationId}::uuid, ${q.status}, ${now}::timestamptz)
+          on conflict (approval_id) do update set
+            amount = approval_refund.amount + excluded.amount,
+            refund_amount = approval_refund.refund_amount + excluded.refund_amount,
+            status = excluded.status`);
+      }
       // 부분 환불·전액 환불을 주문 상태(T22~T25)와 이력·Outbox에 남긴다. 아직 환급이 끝나지 않은 취소가 있으면
       // 전액 취소라도 REFUNDED가 아니라 PARTIALLY_REFUNDED다(환급 성공 때 updateStatus가 T23/T24로 마무리한다)
       const counts = await tx.execute(sql`
@@ -257,6 +268,16 @@ export class DrizzleCancellationWrites implements CancellationWrites, Cancellati
         .where(guard ? and(eq(orderCancellation.id, q.cancellationId), guard) : eq(orderCancellation.id, q.cancellationId))
         .returning({ id: orderCancellation.id });
       if (updated.length === 0) return false;
+      // 승인된 예외 환불 기록(approval_refund)의 상태도 그 승인의 취소 행 전체를 보고 맞춘다(F-06-3 T1).
+      // 취소 행이 없는 승인(환불 기록이 아직 없는 옛 행)은 0행이라 그대로다
+      await tx.execute(sql`
+        update approval_refund ar
+        set status = case
+          when not exists (select 1 from order_cancellation oc where oc.approval_id = ar.approval_id and oc.status <> 'VOIDED') then 'VOIDED'
+          when not exists (select 1 from order_cancellation oc where oc.approval_id = ar.approval_id and oc.status <> 'REFUNDED') then 'REFUNDED'
+          when exists (select 1 from order_cancellation oc where oc.approval_id = ar.approval_id and oc.status = 'REQUESTED') then 'REQUESTED'
+          else 'REFUND_PENDING' end
+        where ar.approval_id = (select oc2.approval_id from order_cancellation oc2 where oc2.id = ${q.cancellationId}::uuid and oc2.approval_id is not null)`);
       if (q.status !== 'REFUNDED') return true;
       // 모든 항목의 취소가 환급으로 끝났으면 주문을 REFUNDED(T23·T24)로 마무리한다
       const counts = await tx.execute(sql`
@@ -277,12 +298,25 @@ export class DrizzleCancellationWrites implements CancellationWrites, Cancellati
   }
 
   /** REFUND_PENDING 행에만 다음 재시도를 적는다(그사이 무효·환급으로 끝난 행을 되돌리지 않는다, BAT-420 A3) */
-  /** 기존 취소 행에 승인 ID를 단다(FLAGGED REFUND를 그 취소에 잇는다, IR-11). 이미 다른 승인 ID가 있으면 그대로 둔다 */
-  async markApproval(q: { readonly cancellationId: string; readonly approvalId: string }): Promise<void> {
-    await this.database.db
-      .update(orderCancellation)
-      .set({ approvalId: q.approvalId })
-      .where(and(eq(orderCancellation.id, q.cancellationId), isNull(orderCancellation.approvalId)));
+  /**
+   * 기존 취소 행에 승인 ID를 단다(FLAGGED REFUND를 그 취소에 잇는다, IR-11). 이미 다른 승인 ID가 있으면 그대로 둔다.
+   * 같은 트랜잭션에서 approval_refund 기록도 남긴다(F-06-3 T1. 이미 있으면 상태만 맞춘다)
+   */
+  async markApproval(q: { readonly cancellationId: string; readonly approvalId: string; readonly kind?: string; readonly nowMs: number }): Promise<void> {
+    await this.database.transaction(async (tx) => {
+      await tx
+        .update(orderCancellation)
+        .set({ approvalId: q.approvalId })
+        .where(and(eq(orderCancellation.id, q.cancellationId), isNull(orderCancellation.approvalId)));
+      await tx.execute(sql`
+        insert into approval_refund (approval_id, order_id, ticket_id, kind, amount, refund_amount, cancellation_id, status, created_at)
+        select ${q.approvalId}::uuid, oc.order_id, oc.ticket_id,
+               coalesce(${q.kind ?? null}::text, oc.approval_kind, 'SYSTEM_FAULT_REFUND'),
+               oc.refund_amount, oc.refund_amount, oc.id, oc.status, ${new Date(q.nowMs)}::timestamptz
+        from order_cancellation oc
+        where oc.id = ${q.cancellationId}::uuid and oc.approval_id = ${q.approvalId}::uuid
+        on conflict (approval_id) do update set status = excluded.status`);
+    });
   }
 
   async scheduleRefundRetry(q: { readonly cancellationId: string; readonly attempts: number; readonly nextRetryAtMs: number; readonly lastError: string; readonly nowMs: number }): Promise<boolean> {

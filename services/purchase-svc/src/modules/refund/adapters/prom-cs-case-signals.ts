@@ -4,7 +4,7 @@
 // - purchase_cs_case_reopen_cut_total{reason}(카운터, reason: budget·unreachable): 한 틱의 다시 열기를 시간 예산 넘김·잇따른 무응답으로 멈춘 수(transfer-refund §3.1 ⑥)
 import { Counter, type Registry } from '@peaket/platform';
 
-const KINDS = ['DEDUCTION_GAP', 'FLAGGED', 'REFUND_FAILED', 'EVENT_REFUND_FAILED', 'REFUND_ACCOUNT_PENDING'] as const;
+const KINDS = ['DEDUCTION_GAP', 'FLAGGED', 'REFUND_FAILED', 'EVENT_REFUND_FAILED', 'REFUND_ACCOUNT_PENDING', 'TICKET_NOT_ISSUED'] as const;
 type CsCaseKind = (typeof KINDS)[number];
 const CUT_REASONS = ['budget', 'unreachable'] as const;
 type CutReason = (typeof CUT_REASONS)[number];
@@ -12,7 +12,7 @@ type CutReason = (typeof CUT_REASONS)[number];
 export class PromCsCaseSignals {
   readonly #failures = new Counter({
     name: 'purchase_cs_case_open_failures_total',
-    help: 'ops-svc CS 처리함이 2xx로 받지 않아 열지 못한 건 수(kind: DEDUCTION_GAP 공제 차액·FLAGGED 이상 표시·REFUND_FAILED 환급 실패·EVENT_REFUND_FAILED 일괄 환불 실패·REFUND_ACCOUNT_PENDING 환불 대기, 다음 틱에 다시 연다)',
+    help: 'ops-svc CS 처리함이 2xx로 받지 않아 열지 못한 건 수(kind: DEDUCTION_GAP 공제 차액·FLAGGED 이상 표시·REFUND_FAILED 환급 실패·EVENT_REFUND_FAILED 일괄 환불 실패·REFUND_ACCOUNT_PENDING 환불 대기·TICKET_NOT_ISSUED 결제 뒤 미발권, 다음 틱에 다시 연다)',
     labelNames: ['kind'] as const,
     registers: [],
   });

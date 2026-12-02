@@ -6,7 +6,9 @@
 //   ④ 파드의 동시 자리 8개 [가정] 가운데 빈자리만큼(min(50 [가정], 빈자리)) 자리를 먼저 쥐고, 기한이 된 행을 짧은 트랜잭션으로 그만큼 잡아(claimDue, 임대 30초 [가정])
 //      커밋한 뒤 돈다(빈자리가 0이면 잡지 않는다. 잡은 수만큼 남기고 나머지 자리는 놓는다, 리뷰 고침 H1). 잠금을 쥔 채 ticket-svc를 부르지 않는다.
 //      행을 시작하기 전에 멈췄거나 남은 임대가 TICKET_ISSUE_LEASE_MIN_REMAINING_MS(5초 [정함]) 미만이면 부르지 않고 임대를 놓는다.
-//   ①~④는 서로 막지 않는다(하나가 던져도 log.runError 뒤 다음으로 간다).
+//   ⑤ TICKET_NOT_ISSUED CS 건(F-06-3 T1): 기한 넘김·자동 재시도 멈춤이 표시한 후보(not_issued_case_at 있음·opened_at 빔)를 100건 [가정]까지
+//      ops-svc 내부 HTTP로 열고, 2xx를 받은 행만 연 시각을 적는다. 주문이 그사이 발권됐으면(APPROVED 아님·큐 행 없음) 열지 않는다.
+//   ①~⑤는 서로 막지 않는다(하나가 던져도 log.runError 뒤 다음으로 간다).
 // 자리 하나는 발권 호출과 그 뒤 쓰기(complete·retry·stop·release)가 끝날 때까지 쥔다(리뷰 고침 H1: ticket-svc가 멈춰 실패가 한꺼번에 몰려도
 //   파드의 동시 쓰기가 8을 넘지 않게. 쓰기는 main.ts가 넘긴 실행기 전용 일반 풀을 쓴다).
 // 큐 행 하나(runJob): TicketIssuer.issue(주문 ID·회차·결제자·좌석, 데드라인 2초 [가정])
@@ -38,11 +40,14 @@ import type { Clock } from '@peaket/platform';
 import {
   TicketIssueCallError,
   type TicketIssueCompleteOutcome,
+  type TicketIssueCsCaseSignals,
+  type TicketIssueCsCases,
   type TicketIssueJob,
   type TicketIssueJobs,
   type TicketIssueLog,
   type TicketIssuer,
   type TicketIssueSignals,
+  type TicketNotIssuedCaseTarget,
 } from '../domain/ports.js';
 import {
   type IssuedTicketRef,
@@ -50,6 +55,7 @@ import {
   issuedTicketsMatch,
   TICKET_ISSUE_ACTOR,
   TICKET_ISSUE_CALL_DEADLINE_MS,
+  TICKET_ISSUE_CASE_BATCH,
   TICKET_ISSUE_CLAIM_LIMIT,
   TICKET_ISSUE_CONCURRENCY,
   TICKET_ISSUE_GAUGE_INTERVAL_MS,
@@ -103,6 +109,17 @@ export interface TicketIssueDeps {
   onOrderChanged?: (orderId: string) => void;
   /** 발권 호출에 실을 좌석 이름(F-05-12 O-T2 ②). 없거나 실패하면 칸을 비워 seatId로 물러난다 */
   seatLabels?: { labels(eventId: string, seatIds: readonly string[]): Promise<readonly (string | undefined)[]> };
+  /**
+   * TICKET_NOT_ISSUED CS 건 열기(F-06-3 T1, ADR-0106). csOutbox와 함께 꽂아야 동작한다(없으면 건을 열지 않는 옛 조립).
+   * 틱 끝에서 열지 않은 후보를 100건 [가정]까지 열고, ops-svc가 2xx로 받은 행만 연 시각을 적는다. 실패는 다음 틱에 다시 한다
+   */
+  csCases?: TicketIssueCsCases;
+  /** 열지 않은 TICKET_NOT_ISSUED 후보 목록·연 표시(ticket_issue_job.not_issued_case_*, 0044). csCases와 함께 꽂는다 */
+  csOutbox?: { pendingNotIssuedCases(limit: number): Promise<readonly TicketNotIssuedCaseTarget[]>; markNotIssuedCaseOpened(orderId: string, nowMs: number): Promise<boolean> };
+  /** purchase_cs_case_open_failures_total{kind} */
+  csCaseOpenFailures?: TicketIssueCsCaseSignals;
+  /** 한 틱에 TICKET_NOT_ISSUED 건을 여는 상한(기본 TICKET_ISSUE_CASE_BATCH 100건 [가정]) */
+  caseBatch?: number;
 }
 
 /** 틱 하나의 결과(시험·로그용 수) */
@@ -298,7 +315,42 @@ export class TicketIssueRunner {
     for (let i = held.length; i < reserved; i += 1) this.#releaseSlot();
     // 잡은 행을 함께 돈다(#runHeld·runJob은 던지지 않는다)
     await Promise.all([...held.map((job) => this.#runHeld(job)), ...jobs.slice(reserved).map((job) => this.runJob(job))]);
+    // ⑤ TICKET_NOT_ISSUED CS 건: 기한 넘김·자동 재시도 멈춤으로 표시된 후보를 틱 끝 한 곳에서 연다(F-06-3 T1).
+    //    2xx를 받은 행만 연 시각을 적어, 실패하면 다음 틱에 같은 eventKey로 다시 보낸다(ops가 한 건으로 모은다)
+    await this.reopenNotIssuedCases();
     return { claimed: jobs.length, delayed, overdue, measured };
+  }
+
+  /**
+   * TICKET_NOT_ISSUED 건을 아직 열지 않은 후보를 한 번 연다(F-06-3 T1). csCases·csOutbox가 없으면 아무것도 하지 않는다.
+   * 행마다 따로 열어 하나가 실패해도 나머지를 이어 간다. 던지지 않는다(실패는 경고 로그·지표 뒤 다음 틱에 다시).
+   * 시험·시작 조립이 직접 부를 수 있다(tick이 ⑤에서 부른다)
+   */
+  async reopenNotIssuedCases(limit = this.deps.caseBatch ?? TICKET_ISSUE_CASE_BATCH): Promise<{ opened: number; failed: number }> {
+    const { csCases, csOutbox } = this.deps;
+    if (!csCases || !csOutbox) return { opened: 0, failed: 0 };
+    let rows: readonly TicketNotIssuedCaseTarget[];
+    try {
+      rows = await csOutbox.pendingNotIssuedCases(limit);
+    } catch (err) {
+      this.#runError('cases', err);
+      return { opened: 0, failed: 0 };
+    }
+    let opened = 0;
+    let failed = 0;
+    for (const row of rows) {
+      const nowMs = this.deps.clock.now();
+      try {
+        await csCases.openNotIssued({ orderId: row.orderId, issueGeneration: row.issueGeneration, reason: row.reason, nowMs });
+        // 그사이 발권돼 후보가 아니게 됐으면(0행) 열었다고 세지 않는다. ops에 이미 간 건은 같은 eventKey라 한 건이다
+        if (await csOutbox.markNotIssuedCaseOpened(row.orderId, nowMs)) opened += 1;
+      } catch (err) {
+        failed += 1;
+        this.#safe(() => this.deps.csCaseOpenFailures?.inc('TICKET_NOT_ISSUED'));
+        this.#runError('cases', err, row.orderId);
+      }
+    }
+    return { opened, failed };
   }
 
   /**

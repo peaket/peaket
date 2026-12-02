@@ -375,8 +375,25 @@ export const ticketIssueJob = pgTable(
     overdueAt: at('overdue_at'),
     // 이 발권을 낳은 승인 사건의 순번(재발권이 앞 세대와 멱등 충돌하지 않게, BUILD_ORDER HOT-152, 0013). 0은 세대를 적지 않은 행이다
     issueGeneration: bigint('issue_generation', { mode: 'number' }).notNull().default(0),
+    /**
+     * TICKET_NOT_ISSUED CS 건을 열 후보로 정한 시각(F-06-3 T1, ADR-0106). 기한 넘김(markOverdue)이나 자동 재시도 멈춤(stop)이 한 번 적는다.
+     * not_issued_case_opened_at이 빌 때 실행기 틱 끝이 ops-svc에 건을 열고, 2xx를 받은 뒤에만 연 시각을 적는다(0044)
+     */
+    notIssuedCaseAt: at('not_issued_case_at'),
+    /** 후보로 정한 신호(DEADLINE_EXCEEDED·AUTO_RETRY_STOPPED). 건의 category가 된다. 첫 신호를 덮지 않는다 */
+    notIssuedCaseReason: text('not_issued_case_reason'),
+    /** 그 건을 ops-svc가 2xx로 받은 시각. not_issued_case_at이 있는데 비어 있으면 다시 연다. not_issued_case_at 없이 쓰지 않는다(CHECK) */
+    notIssuedCaseOpenedAt: at('not_issued_case_opened_at'),
   },
-  (t) => [index('ticket_issue_job_next_attempt_idx').on(t.nextAttemptAt)],
+  (t) => [
+    index('ticket_issue_job_next_attempt_idx').on(t.nextAttemptAt),
+    // TICKET_NOT_ISSUED 건 다시 열기 목록(열지 않은 후보)을 받치는 부분 색인(0044, F-06-3 T1)
+    index('ticket_issue_job_not_issued_case_open_idx')
+      .on(t.notIssuedCaseAt)
+      .where(sql`${t.notIssuedCaseAt} is not null and ${t.notIssuedCaseOpenedAt} is null`),
+    check('ticket_issue_job_not_issued_case_check', sql`${t.notIssuedCaseReason} in ('DEADLINE_EXCEEDED', 'AUTO_RETRY_STOPPED')`),
+    check('ticket_issue_job_not_issued_case_opened_check', sql`${t.notIssuedCaseOpenedAt} is null or ${t.notIssuedCaseAt} is not null`),
+  ],
 );
 
 /** 티켓 무효 큐(0013, BUILD_ORDER HOT-152, data.md §2 ERD ticket_void_job). 입금 오류 되돌림(T21) 트랜잭션이 넣고 무효 호출이 끝나면 지운다 */

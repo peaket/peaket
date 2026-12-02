@@ -9,15 +9,8 @@
 import { REFUND_RETRY_MAX_ATTEMPTS, refundRetryDelayMs, type CancellationReason, type CancellationStatus, type CancelTicketResult, type RefundAccount } from '../domain/cancellation.js';
 import { type CancellationOrders, type CancellationWrites, type EventCancellationLookup, PAYMENT_METHOD_LOOKUP_DEADLINE_MS, type PaymentCancellations, type PaymentMethodLookup, type SeatReturns, type TicketCancellations } from '../domain/ports.js';
 import type { BusinessCalendar, RefundQuote } from '../domain/refund-policy.js';
-import { quoteRefund } from '../domain/refund-policy.js';
+import { ENTRY_CLOSE_SAFE_MS, quoteRefund } from '../domain/refund-policy.js';
 import { eventStartsAtOf } from './quote-cancellation.js';
-
-/**
- * 입장 기록 마감의 보수적 상한(ms). core-svc의 `event.entry_closed_at`이 purchase-svc에 오기 전까지 쓴다:
- * 공연 24시간 [가정] + 역할 유효 끝 2시간 + 미보고 기기 24시간 [가정] = 50시간. 이보다 일찍 환급하지 않는다.
- * 정확한 마감 시각을 연결하면 이 상수를 그 값으로 바꾼다(known gap).
- */
-const ENTRY_CLOSE_SAFE_MS = 50 * 60 * 60_000;
 
 export interface CancelTicketInput {
   readonly accountId: string;

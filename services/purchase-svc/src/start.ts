@@ -201,6 +201,7 @@ import {
   TICKET_DEPENDENCY,
   ticketIssueDatabaseOptions,
   ticketIssuerFromEnv,
+  HttpTicketNotIssuedNotice,
   TicketIssueRunner,
   TicketVoidRunner,
   DrizzleTicketVoid,
@@ -886,8 +887,13 @@ export async function start(o: StartOptions): Promise<StartedService> {
     for (const w of ticketIssuer.warnings) service.logger.warn({ dep: TICKET_DEPENDENCY }, w);
     const ticketDb = createDatabase(ticketIssueDatabaseOptions(databaseUrl));
     ticketIssueDatabase = ticketDb;
+    const ticketIssueJobs = new DrizzleTicketIssue({ database: ticketDb, store: orderStore, clock: systemClock, ...(orderCodec ? { codec: orderCodec } : {}) });
+    // TICKET_NOT_ISSUED CS 건 생산자(F-06-3 T1): ops-svc 주소가 있으면 발권 실행기 틱 끝이 열지 않은 후보를 연다.
+    // 주소가 없으면(로그 대역 환경) 건을 열지 않고 후보 표시만 남긴다(주소가 생기면 다음 틱에 연다)
+    const ticketOpsUrl = env.PEAKET_OPS_HTTP_URL;
+    const ticketOpsClient = ticketOpsUrl ? createExternalHttpClient({ provider: 'ops-svc', baseUrl: ticketOpsUrl, timeoutCapMs: 5_000 }) : undefined;
     ticketRunner = new TicketIssueRunner({
-      jobs: new DrizzleTicketIssue({ database: ticketDb, store: orderStore, clock: systemClock, ...(orderCodec ? { codec: orderCodec } : {}) }),
+      jobs: ticketIssueJobs,
       issuer: ticketIssuer.issuer,
       log: new LoggerTicketIssueLog(service.logger),
       signals: new PromTicketIssueSignals().register(service.metrics.registry),
@@ -895,6 +901,9 @@ export async function start(o: StartOptions): Promise<StartedService> {
       seatLabels: {
         labels: async (eventId: string, seatIds: readonly string[]) => (await seatMap.resolve(eventId, [...seatIds])).map((s) => s?.label),
       },
+      ...(ticketOpsClient
+        ? { csCases: new HttpTicketNotIssuedNotice(ticketOpsClient, env.PEAKET_INTERNAL_TOKEN), csOutbox: ticketIssueJobs, csCaseOpenFailures: csCaseSignals }
+        : {}),
       ...(paymentStatusWaiters ? { onOrderChanged: (orderId: string) => paymentStatusWaiters.notify(orderId) } : {}),
     });
     ticketVoidRunner = new TicketVoidRunner({ jobs: new DrizzleTicketVoid({ database: ticketDb, clock: systemClock }), voider: ticketIssuer.voider, log: new LoggerTicketVoidLog(service.logger), signals: new PromTicketVoidSignals().register(service.metrics.registry), clock: systemClock });

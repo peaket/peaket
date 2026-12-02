@@ -10,6 +10,8 @@
 //   고른 주문의 주문 행·항목을 한 번씩(= any) 읽고, delayed_at = 지금을 한 문장으로 쓴 뒤, buildIssueDelayedEvent로 만든 사건들을 Outbox에 마지막으로 한 번에 쓴다
 //   (writeOutbox, Kafka 키 = 회차 ID. Outbox가 업무 문장의 마지막, ADR-0116 결정 3, 리뷰 고침 L7). 상태·이력은 바꾸지 않는다.
 // - 기한 넘김 표시(markOverdue): issue_due_at ≤ 지금이고 overdue_at이 빈 행을 SKIP LOCKED로 골라 overdue_at = 지금(한 문장). next_attempt_at은 그대로다.
+//   같은 문장이 TICKET_NOT_ISSUED CS 건 후보(not_issued_case_at·reason, 0044)를 한 번만 표시한다. stop도 같은 표시를 남긴다(F-06-3 T1).
+// - 후보 열기(pendingNotIssuedCases·markNotIssuedCaseOpened): 주문이 아직 APPROVED인 후보만 돌려주고, ops-svc가 2xx로 받은 뒤에만 연 시각을 적는다.
 // - 게이지(gauges): 잠그지 않는 한 질의(next_attempt_at 있음·없음 수, 다시 보낼 행(next_attempt_at 있음)의 min(created_at), 리뷰 고침 M3).
 // 운영은 핫패스 풀이 아니라 실행기 전용 일반 풀(ticketIssueDatabaseOptions, 연결 4개 [가정])을 넘긴다(리뷰 고침 H1).
 // 주문 상태는 주문 전이 함수로만 바꾼다(상태 SQL은 drizzle-orders.ts에만, test/order-status-sql.test.ts). 임대·기한의 '지금'은 앱 시계(DrizzleTicketIssueOptions.clock)다.
@@ -32,12 +34,14 @@ import type {
   OrderEventCodec,
   TicketIssueCompleteInput,
   TicketIssueCompleteOutcome,
+  TicketIssueCsCaseOutbox,
   TicketIssueGauges,
   TicketIssueJob,
   TicketIssueJobs,
   TicketIssueJobView,
   TicketIssueRetryInput,
   TicketIssueStopInput,
+  TicketNotIssuedCaseTarget,
 } from '../../domain/ports.js';
 import { SAGA_STATEMENT_TIMEOUT_MS } from '../../domain/saga.js';
 import {
@@ -47,6 +51,7 @@ import {
   TICKET_ISSUE_RETRY_CODES,
   TICKET_ISSUE_STOP_CODES,
   type TicketIssueFailureCode,
+  type TicketNotIssuedReason,
 } from '../../domain/ticket-issue.js';
 import { jsonOrderEventCodec, TRADE_ORDERS_TOPIC } from '../order-events.js';
 import type { DrizzleOrderStore } from './drizzle-orders.js';
@@ -182,7 +187,7 @@ class TicketIssueRollback extends Error {
 }
 
 /** 발권 큐의 purchase DB 구현(위 머리 주석의 차례) */
-export class DrizzleTicketIssue implements TicketIssueJobs {
+export class DrizzleTicketIssue implements TicketIssueJobs, TicketIssueCsCaseOutbox {
   readonly #codec: OrderEventCodec;
 
   constructor(private readonly o: DrizzleTicketIssueOptions) {
@@ -308,9 +313,13 @@ export class DrizzleTicketIssue implements TicketIssueJobs {
     assertCode(input.code);
     assertLease(input.leaseUntilMs);
     // next_attempt_at을 비워 자동 재시도를 멈춘다(잡기 조건 밖이다). CS가 다시 시도 시각을 당기는 계약은 GAT-280
+    // TICKET_NOT_ISSUED 건 후보도 같은 문장에서 한 번만 표시한다(첫 신호를 덮지 않는다, F-06-3 T1)
+    const at = new Date(this.o.clock.now());
     const r = await this.#tx((tx) =>
       tx.execute(sql`
-        update ticket_issue_job set attempts = attempts + 1, last_error = ${input.code}, next_attempt_at = null, lease_until = null
+        update ticket_issue_job set attempts = attempts + 1, last_error = ${input.code}, next_attempt_at = null, lease_until = null,
+          not_issued_case_at = coalesce(not_issued_case_at, ${at}::timestamptz),
+          not_issued_case_reason = coalesce(not_issued_case_reason, 'AUTO_RETRY_STOPPED')
         where order_id = ${input.orderId}::uuid${leaseCond(input.leaseUntilMs)}
         returning order_id`),
     );
@@ -373,7 +382,8 @@ export class DrizzleTicketIssue implements TicketIssueJobs {
   async markOverdue(limit: number): Promise<string[]> {
     if (!isPositiveInt(limit)) throw new RangeError(`limit은 1 이상의 정수다: ${String(limit)}`);
     const at = new Date(this.o.clock.now());
-    // 한 문장(SKIP LOCKED로 골라 overdue_at만 쓴다. next_attempt_at·attempts는 그대로라 재시도는 이어 간다, ADR-0106 결정 2)
+    // 한 문장(SKIP LOCKED로 골라 overdue_at만 쓴다. next_attempt_at·attempts는 그대로라 재시도는 이어 간다, ADR-0106 결정 2).
+    // 같은 문장이 TICKET_NOT_ISSUED 건 후보도 한 번만 표시한다(첫 신호를 덮지 않는다, F-06-3 T1)
     const r = await this.#tx((tx) =>
       tx.execute(sql`
         with picked as (
@@ -382,7 +392,9 @@ export class DrizzleTicketIssue implements TicketIssueJobs {
           order by issue_due_at, order_id
           limit ${limit}::int
           for update skip locked)
-        update ticket_issue_job j set overdue_at = ${at}::timestamptz
+        update ticket_issue_job j set overdue_at = ${at}::timestamptz,
+          not_issued_case_at = coalesce(j.not_issued_case_at, ${at}::timestamptz),
+          not_issued_case_reason = coalesce(j.not_issued_case_reason, 'DEADLINE_EXCEEDED')
         from picked p
         where j.order_id = p.order_id
         returning j.order_id::text as order_id, j.issue_due_at`),
@@ -391,6 +403,37 @@ export class DrizzleTicketIssue implements TicketIssueJobs {
       .map((x) => ({ id: x.order_id, at: msOf(x.issue_due_at) }))
       .sort(byAtThenId)
       .map((x) => x.id);
+  }
+
+  /**
+   * TICKET_NOT_ISSUED 건을 아직 열지 않은 후보(F-06-3 T1). 그사이 발권된 주문은 주문이 APPROVED가 아니거나 큐 행이 지워져 빠진다.
+   * 잠그지 않는 한 질의(실행기 틱 끝이 부른다)
+   */
+  async pendingNotIssuedCases(limit: number): Promise<readonly TicketNotIssuedCaseTarget[]> {
+    if (!isPositiveInt(limit)) throw new RangeError(`limit은 1 이상의 정수다: ${String(limit)}`);
+    const r = await this.o.database.db.execute(sql`
+      select j.order_id::text as order_id, j.issue_generation::text as issue_generation, j.not_issued_case_reason as reason
+      from ticket_issue_job j
+      join purchase_order o on o.id = j.order_id
+      where j.not_issued_case_at is not null and j.not_issued_case_opened_at is null
+        and o.status = 'APPROVED'
+      order by j.not_issued_case_at, j.order_id
+      limit ${limit}::int`);
+    return (r.rows as { order_id: string; issue_generation: string; reason: string | null }[]).map((x) => {
+      const reason: TicketNotIssuedReason = x.reason === 'AUTO_RETRY_STOPPED' ? 'AUTO_RETRY_STOPPED' : 'DEADLINE_EXCEEDED';
+      return { orderId: x.order_id, issueGeneration: Number(x.issue_generation), reason };
+    });
+  }
+
+  /** TICKET_NOT_ISSUED 건을 ops-svc가 2xx로 받은 시각을 적는다(이미 적혔거나 후보가 아니면 false). 다른 칸은 그대로다 */
+  async markNotIssuedCaseOpened(orderId: string, nowMs: number): Promise<boolean> {
+    if (!isUuid(orderId)) return false;
+    if (typeof nowMs !== 'number' || !Number.isSafeInteger(nowMs) || nowMs < 0) throw new RangeError(`nowMs는 epoch ms 정수다: ${String(nowMs)}`);
+    const updated = await this.o.database.db.execute(sql`
+      update ticket_issue_job set not_issued_case_opened_at = ${new Date(nowMs)}::timestamptz
+      where order_id = ${orderId}::uuid and not_issued_case_at is not null and not_issued_case_opened_at is null
+      returning order_id`);
+    return updated.rows.length > 0;
   }
 
   async gauges(): Promise<TicketIssueGauges> {

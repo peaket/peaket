@@ -125,7 +125,7 @@ export interface CancellationWrites {
     readonly approvalId?: string;
   }): Promise<CancellationWriteOutcome>;
   /** 기존 취소 행에 승인 ID를 단다(FLAGGED REFUND를 이미 있는 취소에 잇는다, IR-11). 없으면 하지 않는다 */
-  markApproval?(q: { readonly cancellationId: string; readonly approvalId: string }): Promise<void>;
+  markApproval?(q: { readonly cancellationId: string; readonly approvalId: string; readonly kind?: string; readonly nowMs: number }): Promise<void>;
   /** 입장 기록 마감 뒤 환급할 REQUESTED와 재시도할 REFUND_PENDING(환급 시각이 지난 것) */
   dueRefunds(nowMs: number, limit: number): Promise<readonly DueRefund[]>;
   /**

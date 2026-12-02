@@ -51,11 +51,30 @@ export const TICKET_ISSUE_JITTER_RATIO = 0.2;
 export const TICKET_ISSUE_DELAYED_AFTER_MS = ISSUE_DELAYED_AFTER_MS;
 /** 한 틱에 ISSUE_DELAYED·기한 넘김 신호를 내는 행 수 상한 100건 [가정](기한 넘김의 상한은 정함: ISSUE_DELAYED와 같은 값) */
 export const TICKET_ISSUE_SIGNAL_BATCH = 100;
+/** 한 틱에 TICKET_NOT_ISSUED CS 건을 여는 상한 100건 [가정](F-06-3 T1. 열지 못한 행은 다음 틱에 다시 연다) */
+export const TICKET_ISSUE_CASE_BATCH = 100;
 /** 큐 게이지(행 수·가장 오래된 행의 나이)를 재는 간격 10초 [가정](한 질의. 파드마다 같은 값이라 경보는 최댓값으로 본다) */
 export const TICKET_ISSUE_GAUGE_INTERVAL_MS = 10_000;
 
-/** 발권하지 못한 주문의 CS 표시(로그 csCase 칸). CS 건 요청 계약은 아직 없어(asyncapi CaseRequested kind에 없다) 로그 표시로만 둔다(건 요청은 GAT-280) */
+/**
+ * 발권하지 못한 주문의 CS 건 종류(asyncapi CaseRequested kind, docs/features/transfer-refund.md §7.1, ADR-0106).
+ * 결제 승인 뒤 발권 기한(30분 [가정])을 넘겼거나 다시 보내도 같은 오류로 자동 재시도를 멈춘 주문을 ops-svc CS 처리함에 한 번 연다.
+ * eventKey가 주문·발권 세대마다 고정이라 다시 보내도 한 건이다(생산자는 booking application/ticket-issue.ts, 어댑터는 http-ticket-not-issued-notice.ts).
+ */
 export const TICKET_ISSUE_CS_CASE = 'TICKET_NOT_ISSUED';
+
+/** TICKET_NOT_ISSUED 건의 category(어느 신호가 건을 열었는가). 기한 넘김과 자동 재시도 멈춤을 가른다 */
+export const TICKET_NOT_ISSUED_REASONS = ['DEADLINE_EXCEEDED', 'AUTO_RETRY_STOPPED'] as const;
+export type TicketNotIssuedReason = (typeof TICKET_NOT_ISSUED_REASONS)[number];
+
+/**
+ * TICKET_NOT_ISSUED CS 건 요청의 eventKey: UUID 버전 8(SHA-256('CsCase:TICKET_NOT_ISSUED:' + 주문 ID + ':' + 세대)의 앞 16바이트).
+ * 같은 주문·같은 발권 세대는 늘 같은 값이라 다시 보내도 ops가 한 건으로 모은다. 세대가 다르면(입금 오류 뒤 재발권) 새 건이다.
+ * asyncapi CaseRequested.eventKey가 format uuid라 글 그대로는 쓰지 않는다(issueDelayedEventKey와 같은 계산)
+ */
+export function ticketNotIssuedEventKey(orderId: string, issueGeneration = 0): string {
+  return uuid8(issueGeneration > 0 ? `CsCase:TICKET_NOT_ISSUED:${orderId}:${issueGeneration}` : `CsCase:TICKET_NOT_ISSUED:${orderId}`);
+}
 
 /** gRPC 상태 코드 이름(차례가 곧 번호다: 0 OK … 16 UNAUTHENTICATED, grpc-js status와 같다) */
 export const GRPC_STATUS_NAMES = [
@@ -288,7 +307,7 @@ export const TICKET_ISSUE_JOB_STATES = ['pending', 'stopped'] as const;
 export type TicketIssueJobState = (typeof TICKET_ISSUE_JOB_STATES)[number];
 
 /** 실행기 오류 로그의 단계 이름(TicketIssueLog.runError what) */
-export type TicketIssueRunStage = 'claim' | 'issue' | 'complete' | 'retry' | 'stop' | 'release' | 'delayed' | 'overdue' | 'gauges';
+export type TicketIssueRunStage = 'claim' | 'issue' | 'complete' | 'retry' | 'stop' | 'release' | 'delayed' | 'overdue' | 'gauges' | 'cases';
 
 /**
  * 큐 행 하나를 돈 결과(실행기 안의 값. 저장소에 쓰는 일은 끝났다).

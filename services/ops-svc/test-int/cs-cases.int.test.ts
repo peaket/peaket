@@ -67,7 +67,8 @@ const iso = (v: unknown): string | null => (v === null || v === undefined ? null
 
 describe('0030 마이그레이션 [R-T48 ① R-T49 ⑥]', () => {
   test('R-T48 ① 0030이 적용되고 cs_case에 data.md의 칸이, cs_case_request 표와 (next_due_at, id) 부분 인덱스가 있다', async () => {
-    expect((await q<{ name: string }>("select name from ops_migration where name like '0030_%'")).map((r) => r.name)).toEqual(['0030_cs_case_deadlines.sql']);
+    // 적용 기록은 플랫폼 원장 peaket_migration이다(예전 ops_migration이 아니다)
+    expect((await q<{ name: string }>("select name from peaket_migration where name like '0030_%'")).map((r) => r.name)).toEqual(['0030_cs_case_deadlines.sql']);
     const cols = (await q<{ column_name: string; is_nullable: string; is_generated: string }>("select column_name, is_nullable, is_generated from information_schema.columns where table_name = 'cs_case'")).reduce<Record<string, { nullable: string; generated: string }>>(
       (m, c) => ({ ...m, [c.column_name]: { nullable: c.is_nullable, generated: c.is_generated } }),
       {},

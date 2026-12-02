@@ -3,6 +3,7 @@ export {
   businessHoursBetween,
   calendarDaysBefore,
   deductionBpFor,
+  ENTRY_CLOSE_SAFE_MS,
   parseHolidayCalendar,
   quoteRefund,
   seoulDateKey,
