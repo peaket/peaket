@@ -5,6 +5,38 @@ import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
 
 export type SellerReviewDecision = 'APPLIED' | 'REJECTED';
 
+/**
+ * 판매자 정보 변경 검토의 초안. 어느 파트너의 어느 요청을 어떤 결정으로 처리 중인지 함께 묶는다.
+ * 파트너를 바꾸면 이전 파트너의 결정·사유·오류·요청 ID를 버린다(다른 파트너 요청에 섞이지 않게).
+ */
+export interface SellerReviewDraft {
+  promoterId: string | null;
+  requestId: string | null;
+  decision: SellerReviewDecision | null;
+  reason: string;
+  error: string | null;
+  busy: boolean;
+}
+
+export const EMPTY_SELLER_REVIEW: SellerReviewDraft = { promoterId: null, requestId: null, decision: null, reason: '', error: null, busy: false };
+
+/** 파트너 선택이 바뀌면 이전 검토를 버린다. 같은 파트너를 다시 고르면(새로 고침) 입력하던 사유를 지킨다. */
+export function switchSellerReview(prev: SellerReviewDraft, promoterId: string | null): SellerReviewDraft {
+  if (promoterId === prev.promoterId) return prev;
+  return { ...EMPTY_SELLER_REVIEW };
+}
+
+/** 승인·반려 단추를 눌렀을 때: 지금 상세의 요청 ID를 그 파트너에 묶고, 이전 사유·오류를 지운다. */
+export function beginSellerReview(promoterId: string, requestId: string, decision: SellerReviewDecision): SellerReviewDraft {
+  return { promoterId, requestId, decision, reason: '', error: null, busy: false };
+}
+
+/** 이 초안을 지금 고른 파트너·지금 상세의 대기 요청에 그대로 써도 되는가. 아니면 이전 요청 ID로 보내지 않는다(404 방지). */
+export function reviewTargets(draft: SellerReviewDraft, promoterId: string | null, requestId: string | null): boolean {
+  if (!draft.decision || !promoterId || !requestId) return false;
+  return draft.promoterId === promoterId && draft.requestId === requestId;
+}
+
 /** 판매자 정보 7항목의 화면 이름(openapi SellerChangeRequest.changes[].field) */
 export const SELLER_FIELD_LABELS: Readonly<Record<string, string>> = {
   legalName: '상호',

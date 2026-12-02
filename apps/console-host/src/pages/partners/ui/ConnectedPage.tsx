@@ -1,7 +1,7 @@
 // SCR-065 실제 경로: ops-svc 파트너사·계약 API에 연결한 화면(BAT-615 LCH-070).
 // 계약 탭(지금 조건·변경 이력·변경 요청·승인 대기), 판매자 정보 탭(있는 칸만), 결제사 등록 탭은 지급대행 연동 전 자리다.
 // viewer는 메뉴에서 숨기고(들어와도 안내), CS는 읽기만 한다. 승인은 SCR-046(다음 묶음)에서 한다.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
 import type { SellerChangeSummary } from '@peaket/api-client/model';
 import { useChosenRole } from '@/features/preview-host';
@@ -10,13 +10,17 @@ import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
 import { useLayout } from '@/shared/lib/layout';
 import { contractProblemMessage, formatBp, formatKst, guaranteeLabel, parseBp, periodLabel, type GuaranteeKind } from '../model/contracts';
 import {
+  EMPTY_SELLER_REVIEW,
+  beginSellerReview,
   canDecideSellerChange,
   decisionLabel,
+  reviewTargets,
   sellerChangeRows,
   sellerDecisionBody,
   sellerReviewProblemMessage,
+  switchSellerReview,
   validateSellerDecision,
-  type SellerReviewDecision,
+  type SellerReviewDraft,
 } from '../model/seller-review';
 
 interface PromoterSummary {
@@ -70,7 +74,9 @@ export function ConnectedPage() {
   const detailSpan = layout === 'phone' ? 'span-12' : 'span-7';
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<PromoterDetail | null>(null);
+  const [detailState, setDetailState] = useState<PromoterDetail | null>(null);
+  // 다른 파트너를 고른 뒤 효과가 돌기 전 한 번, 또는 늦은 응답이 와도 이전 파트너 상세를 그리지 않는다.
+  const detail = detailState && detailState.promoterId === selectedId ? detailState : null;
   const [terms, setTerms] = useState<ContractPeriod[]>([]);
   const [tab, setTab] = useState<Tab>('contract');
   const [query, setQuery] = useState('');
@@ -86,10 +92,14 @@ export function ConnectedPage() {
   const [changeGuarantee, setChangeGuarantee] = useState('');
   const [changeKind, setChangeKind] = useState<GuaranteeKind | ''>('');
   const [changeReason, setChangeReason] = useState('');
-  const [reviewDecision, setReviewDecision] = useState<SellerReviewDecision | null>(null);
-  const [reviewReason, setReviewReason] = useState('');
-  const [reviewBusy, setReviewBusy] = useState(false);
-  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [review, setReview] = useState<SellerReviewDraft>(EMPTY_SELLER_REVIEW);
+  const reviewDecision = review.decision;
+  const reviewReason = review.reason;
+  const reviewBusy = review.busy;
+  const reviewError = review.error;
+  // 비동기 응답이 돌아왔을 때 아직 같은 파트너를 보고 있는지 센다(다른 파트너 상세를 덮지 않는다).
+  const selectedRef = useRef(selectedId);
+  selectedRef.current = selectedId;
 
   const refresh = useCallback(async () => {
     if (!ensureConsoleApi() || !opsApiAvailable()) {
@@ -113,18 +123,18 @@ export function ConnectedPage() {
   }, [refresh]);
 
   useEffect(() => {
-    if (!selectedId) {
-      setDetail(null);
-      setTerms([]);
-      return;
-    }
+    // 파트너를 바꾸면 이전 상세·계약 이력·검토를 즉시 버린다. 로딩 중에 이전 파트너의 상세나 요청 ID를 쓰지 않는다.
+    setDetailState(null);
+    setTerms([]);
+    setReview((prev) => switchSellerReview(prev, selectedId));
+    if (!selectedId) return;
     let live = true;
     void (async () => {
       try {
         const [{ getOpsPromoter, listOpsPromoterContractTerms }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
         const [d, t] = await Promise.all([getOpsPromoter(selectedId), listOpsPromoterContractTerms(selectedId, { limit: 100 })]);
         if (!live) return;
-        setDetail(d.data as unknown as PromoterDetail);
+        setDetailState(d.data as unknown as PromoterDetail);
         setTerms(((t.data as unknown as { items: ContractPeriod[] }).items ?? []) as ContractPeriod[]);
       } catch {
         if (live) setNotice({ tone: 'bad', text: '파트너사 상세를 불러오지 못했습니다.' });
@@ -137,6 +147,8 @@ export function ConnectedPage() {
 
   const current = detail?.contract ?? null;
   const pending = detail?.pendingContractApprovalId ?? null;
+  const reviewRequestId = detail?.pendingSellerChange?.requestId ?? null;
+  const reviewOpen = reviewDecision !== null && reviewTargets(review, selectedId, reviewRequestId);
   const selected = useMemo(() => (load.kind === 'ready' ? load.items.find((p) => p.promoterId === selectedId) : undefined), [load, selectedId]);
 
   const create = async () => {
@@ -194,7 +206,8 @@ export function ConnectedPage() {
       setNotice({ tone: 'ok', text: '변경 요청을 보냈습니다. 요청자가 아닌 commander가 승인해야 적용됩니다.' });
       const [{ getOpsPromoter, listOpsPromoterContractTerms }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
       const [d, t] = await Promise.all([getOpsPromoter(selectedId), listOpsPromoterContractTerms(selectedId, { limit: 100 })]);
-      setDetail(d.data as unknown as PromoterDetail);
+      if (selectedRef.current !== selectedId) return;
+      setDetailState(d.data as unknown as PromoterDetail);
       setTerms(((t.data as unknown as { items: ContractPeriod[] }).items ?? []) as ContractPeriod[]);
     } catch (e) {
       setNotice({ tone: 'bad', text: contractProblemMessage(e) });
@@ -204,27 +217,34 @@ export function ConnectedPage() {
   };
 
   const decideSellerRequest = async () => {
-    const requestId = detail?.pendingSellerChange?.requestId;
+    const requestId = detail?.pendingSellerChange?.requestId ?? null;
     if (!selectedId || !requestId || !reviewDecision) return;
-    const invalid = validateSellerDecision(reviewReason);
-    if (invalid) {
-      setReviewError(invalid);
+    // 파트너를 바꾼 뒤 남은 초안이면 이전 파트너의 요청 ID로 보내지 않는다(새 파트너에서 404가 난다).
+    if (!reviewTargets(review, selectedId, requestId)) {
+      setReview(EMPTY_SELLER_REVIEW);
       return;
     }
-    setReviewBusy(true);
-    setReviewError(null);
+    const invalid = validateSellerDecision(reviewReason);
+    if (invalid) {
+      setReview((prev) => ({ ...prev, error: invalid }));
+      return;
+    }
+    setReview((prev) => ({ ...prev, busy: true, error: null }));
     try {
       const [{ createOpsPromoterSellerProfileChangeDecision, getOpsPromoter }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
       await createOpsPromoterSellerProfileChangeDecision(selectedId, requestId, sellerDecisionBody(reviewDecision, reviewReason));
+      // 응답을 기다리는 사이 다른 파트너를 골랐으면 그 화면의 상세·검토를 덮지 않는다.
+      if (selectedRef.current !== selectedId) return;
       setNotice({ tone: 'ok', text: `판매자 정보 변경 요청을 ${decisionLabel(reviewDecision)}했습니다.` });
-      setReviewDecision(null);
-      setReviewReason('');
+      setReview(EMPTY_SELLER_REVIEW);
       const fresh = await getOpsPromoter(selectedId);
-      setDetail(fresh.data as unknown as PromoterDetail);
+      if (selectedRef.current !== selectedId) return;
+      setDetailState(fresh.data as unknown as PromoterDetail);
     } catch (e) {
-      setReviewError(sellerReviewProblemMessage(e));
+      if (selectedRef.current !== selectedId) return;
+      setReview((prev) => (prev.promoterId === selectedId ? { ...prev, error: sellerReviewProblemMessage(e) } : prev));
     } finally {
-      setReviewBusy(false);
+      if (selectedRef.current === selectedId) setReview((prev) => (prev.busy ? { ...prev, busy: false } : prev));
     }
   };
 
@@ -376,6 +396,7 @@ export function ConnectedPage() {
                 <button className={`tab ${tab === 'pg' ? 'is-active' : ''}`} type="button" role="tab" aria-selected={tab === 'pg'} onClick={() => setTab('pg')}>결제사 등록</button>
               </div>
               <div className="widget-body" style={{ gap: 14 }}>
+                {tab === 'contract' && !detail ? <p className="t-sm muted" role="status">계약 정보를 불러오는 중…</p> : null}
                 {tab === 'contract' && detail && current ? (
                   <>
                     {pending ? (
@@ -512,25 +533,22 @@ export function ConnectedPage() {
                               </tbody>
                             </table>
                           </div>
-                          {reviewDecision ? (
+                          {reviewOpen ? (
                             <section className="card-flat col" style={{ gap: 10, padding: 14 }} aria-labelledby="h-seller-review-reason">
                               <h4 className="t-sm fw-b" id="h-seller-review-reason">{decisionLabel(reviewDecision)} 사유</h4>
                               <label className="field">
                                 <span className="label">사유(1~500자, 승인·반려 모두 필요)</span>
-                                <textarea className="input" rows={3} maxLength={500} value={reviewReason} onChange={(e) => setReviewReason(e.target.value)} />
+                                <textarea
+                                  className="input"
+                                  rows={3}
+                                  maxLength={500}
+                                  value={reviewReason}
+                                  onChange={(e) => setReview((prev) => ({ ...prev, reason: e.target.value, error: null }))}
+                                />
                               </label>
                               {reviewError ? <p className="t-sm" role="alert">{reviewError}</p> : null}
                               <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
-                                <button
-                                  className="btn btn-outline"
-                                  type="button"
-                                  disabled={reviewBusy}
-                                  onClick={() => {
-                                    setReviewDecision(null);
-                                    setReviewReason('');
-                                    setReviewError(null);
-                                  }}
-                                >
+                                <button className="btn btn-outline" type="button" disabled={reviewBusy} onClick={() => setReview(EMPTY_SELLER_REVIEW)}>
                                   취소
                                 </button>
                                 <button className="btn btn-primary" type="button" disabled={reviewBusy} onClick={() => void decideSellerRequest()}>
@@ -546,9 +564,8 @@ export function ConnectedPage() {
                               disabled={!canDecide || reviewBusy}
                               aria-disabled={!canDecide || reviewBusy}
                               onClick={() => {
-                                setReviewDecision('APPLIED');
-                                setReviewReason('');
-                                setReviewError(null);
+                                const requestId = detail.pendingSellerChange?.requestId;
+                                if (selectedId && requestId) setReview(beginSellerReview(selectedId, requestId, 'APPLIED'));
                               }}
                             >
                               승인
@@ -559,9 +576,8 @@ export function ConnectedPage() {
                               disabled={!canDecide || reviewBusy}
                               aria-disabled={!canDecide || reviewBusy}
                               onClick={() => {
-                                setReviewDecision('REJECTED');
-                                setReviewReason('');
-                                setReviewError(null);
+                                const requestId = detail.pendingSellerChange?.requestId;
+                                if (selectedId && requestId) setReview(beginSellerReview(selectedId, requestId, 'REJECTED'));
                               }}
                             >
                               반려

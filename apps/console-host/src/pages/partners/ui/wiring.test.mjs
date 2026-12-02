@@ -111,6 +111,31 @@ test('SCR065_RV-03_계약_변경_요청은_멱등_키를_보낸다', () => {
   assert.match(call, /['"]idempotency-key['"]\s*:/i, '생성 호출이 Idempotency-Key를 싣지 않는다');
 });
 
+test('F-07-9 T2-12_파트너를_바꾸면_이전_상세·검토를_버리고_늦게_온_응답으로_덮지_않는다', () => {
+  const src = read('./ConnectedPage.tsx');
+  // selectedId가 바뀌는 효과가 상세·계약 이력·검토를 먼저 비우고 나서 새 상세를 부른다.
+  const effectAt = src.indexOf('파트너를 바꾸면 이전 상세');
+  assert.ok(effectAt >= 0, 'selectedId 효과의 초기화 주석이 없다');
+  const effect = src.slice(effectAt, effectAt + 1000);
+  const clearAt = effect.indexOf('setDetailState(null)');
+  const reviewAt = effect.indexOf('switchSellerReview(prev, selectedId)');
+  const loadAt = effect.indexOf('getOpsPromoter(selectedId)');
+  assert.ok(clearAt >= 0, '바뀐 파트너를 읽기 전에 이전 detail을 비우지 않는다');
+  assert.ok(reviewAt > clearAt, '상세를 비우기 전에 검토 상태를 초기화한다');
+  assert.ok(loadAt > reviewAt, '검토를 초기화하기 전에 새 상세를 부른다');
+  // 응답의 파트너 ID가 지금 고른 파트너와 같을 때만 상세를 그린다(늦은 응답·전환 직전 렌더).
+  assert.match(src, /detailState\.promoterId === selectedId \? detailState : null/);
+  // 승인·반려는 지금 상세의 요청 ID를 그 파트너에 묶고, 결정 호출은 묶인 대상일 때만 보낸다.
+  assert.match(src, /const requestId = detail\.pendingSellerChange\?\.requestId;/);
+  assert.match(src, /setReview\(beginSellerReview\(selectedId, requestId, 'APPLIED'\)\)/);
+  assert.match(src, /setReview\(beginSellerReview\(selectedId, requestId, 'REJECTED'\)\)/);
+  assert.match(src, /reviewTargets\(review, selectedId, requestId\)/);
+  assert.match(src, /reviewTargets\(review, selectedId, reviewRequestId\)/);
+  assert.match(src, /setReview\(EMPTY_SELLER_REVIEW\)/);
+  // 늦게 온 상세·결정 응답이 다른 파트너 화면을 덮지 않는다.
+  assert.ok((src.match(/if \(selectedRef\.current !== selectedId\) return;/g) ?? []).length >= 3, '늦은 응답을 거르지 않는다');
+});
+
 test('SCR065_실제_경로는_연결_화면을_쓰고_디자인_보드는_미리보기에만_남긴다', () => {
   const src = read('./Page.tsx');
   assert.match(src, /__PREVIEW__ && sp\.get\('state'\) \? <BoardPage \/> : <ConnectedPage \/>/);
