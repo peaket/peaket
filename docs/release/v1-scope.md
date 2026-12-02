@@ -61,12 +61,12 @@
 | F-04-10 | 분석·포렌식 | ClickHouse inv 표·inv-ingest·권한 | 일부 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
 | F-04-11 | 분석·포렌식 | 기록 고정·해시 사슬·후보 R1~R6 | 일부 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
 | F-04-12 | 분석·포렌식 | FRAUD_INVESTIGATOR 권한·조사 API | 일부 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
-| F-04-13 | 분석·포렌식 | FRAUD_ACTION 승인·제재·이의·사건 닫기 | 동결 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
-| F-04-14 | 분석·포렌식 | 증거 묶음·Object Lock·보존/파기·내보내기 | 동결 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
+| F-04-13 | 분석·포렌식 | FRAUD_ACTION 승인·제재·이의·사건 닫기 | 일부 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
+| F-04-14 | 분석·포렌식 | 증거 묶음·Object Lock·보존/파기·내보내기 | 일부 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
 | F-04-15 | 분석·포렌식 | /investigations·SCR-070/071·소명 제출 | 일부 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
 | F-04-16 | 분석·포렌식 | /forensics 운영 빌드·COEP·replay-export | 일부 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
-| F-04-17 | 분석·포렌식 | SCR-069 리플레이 화면·타임라인 | 동결 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
-| F-04-18 | 분석·포렌식 | CMP-079 봇 후보 산점도·2D 대체 | 동결 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
+| F-04-17 | 분석·포렌식 | SCR-069 리플레이 화면·타임라인 | 일부 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
+| F-04-18 | 분석·포렌식 | CMP-079 봇 후보 산점도·2D 대체 | 일부 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
 | F-04-19 | 분석·포렌식 | 연구 내보내기·fraud summary·용량 외삽 | 일부 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
 | F-04-20 | 분석·포렌식 | queue-svc 1초 대기 집계 QueueAggregate | 완료 | release | R-797, 8d0b58848, 계획 docs/review/plans/F-04-20.md | queue-svc | 없음 | - | QueueEntryRecord 몫은 F-04-7 범위 |
 | F-05-1 | 현장 입장 | 월렛·부스 재발급·홈 화면 추가·SW 정리 | 일부 완료 | release | R-787, 계획 docs/review/plans/F-05-1.md. GAT-020 Android 월렛 QR·새로고침·PWA 설치 통과(9914e4718), PC 키 증명 측정 af63e511b. 키 증명 v1 미채택, 기존 QR·부스 재발급 유지. iPhone Safari·홈 화면·실제 스캐너는 소유자 보류로 v1 위험 수용 | ticket-svc, web, partner | 없음 | ticket 0012 | iPhone Safari·홈 화면·실제 스캐너 확인은 보류(위험 수용). 키 증명은 v1 미채택(기존 QR·부스 재발급 유지) |
@@ -83,7 +83,7 @@
 | F-05-10 | 현장 입장 | 스캐너 서비스 워커·판정 Worker·동기화 예비 | 일부 완료 | frozen-local | 동결(범위): 스캐너 워커·앱 판. F-05-4 계획에서 분리. | - | - | - | F-05-4 뒤 로컬 트랙 |
 | F-06-1 | 고객·CS·법정 | 이메일·웹 푸시·문자 발송·구독·수신 거부 | 동결 | frozen-local | v1 제외(CS·법정): 알림 발송은 대행사 계약·VAPID 운영 키가 필요(F-06-6). | - | - | - | F-06-6 계약 뒤 |
 | F-06-2 | 고객·CS·법정 | CS 처리함·자동 등록·영업일 기한 | 완료 | release | R-783, d2c11542e, ADR-0364, 계획 docs/review/plans/F-06-2.md | ops-svc, console-host | 없음 | ops 0030 | 없음 |
-| F-06-3 | 고객·CS·법정 | 1/2인 승인·철회·만료·예외 환불·미성년자 | 동결 | frozen-local | v1 제외(CS·법정): 1/2인 승인·예외 환불·미성년자 취소. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
+| F-06-3 | 고객·CS·법정 | 1/2인 승인·철회·만료·예외 환불·미성년자 | 일부 완료 | frozen-local | v1 제외(CS·법정): 1/2인 승인·예외 환불·미성년자 취소. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-06-4 | 고객·CS·법정 | 예매 제한·FRAUD_CASE·소명·화면 사본 | 일부 완료 | frozen-local | v1 제외(CS·법정): 예매 제한·FRAUD_CASE 소명. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-06-5 | 고객·CS·법정 | 팬 조회·문의·계좌번호 탐지·담당자 가림 | 일부 완료 | frozen-local | v1 제외(CS·법정): 팬 조회·문의·계좌번호 탐지. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-06-7 | 고객·CS·법정 | 추가 검증 이의 인정·기각·후속 반영 | 완료 | release | R-793, c8dcd468d, ADR-0364, 계획 docs/review/plans/F-06-7.md | ops-svc, queue-svc, trust-svc, core-svc | 없음 | ops 0031 | 없음 |
@@ -123,7 +123,7 @@
 | F-09-1 | 기반·보안 | 스테이징 Terraform·MSK/NLB/CloudFront | 일부 완료 | frozen-local | v1 제외(외부 계정): 클라우드 스테이징 Terraform·providers lock 소유자 결정(막힘). | - | - | - | 소유자 결정(도구 이미지·providers lock) 뒤 |
 | F-09-2 | 기반·보안 | 마이그레이션 도구·Squawk·릴리스 플래그 | 동결 | frozen-local | v1 제외(외부 계정): 마이그레이션 도구·릴리스 플래그는 배포 환경이 있어야 한다. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-09-3 | 기반·보안 | Redis/Aurora/MSK/Schema Registry/PgBouncer | 동결 | frozen-local | v1 제외(외부 계정): Aurora·MSK·Redis 관리형 설정. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
-| F-09-4 | 기반·보안 | TLS/KMS/MSK 역할·비밀 교체·CloudFront/WAF | 동결 | frozen-local | v1 제외(외부 계정): TLS·KMS·CloudFront·WAF 실제 연결. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
+| F-09-4 | 기반·보안 | TLS/KMS/MSK 역할·비밀 교체·CloudFront/WAF | 일부 완료 | frozen-local | v1 제외(외부 계정): TLS·KMS·CloudFront·WAF 실제 연결. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-09-6 | 기반·보안 | gw-ops IP/VPN·재인증·관리 계정·DAST | 동결 | frozen-local | v1 제외(외부 계정): gw-ops IP/VPN·DAST·관리 계정. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-09-8 | 기반·보안 | kind 재가동·야간 실행 복구 | 일부 구현 있음 | frozen-local | 동결(범위): 구간 5 인프라. 측정에 kind가 필요하면 클러스터 재가동 몫만. 2026-11-26 동결 로컬: 예약 셋·kind 재가동·장부 재확인, DAST·야간 성능 잔여. | - | - | - | 측정에 kind가 필요할 때 클러스터 재가동만 |
 | F-09-9 | 기반·보안 | 엣지 KVS·KMS 키·WS 게이트웨이 PoC | 막힘 | frozen-local | v1 제외(외부 계정): 엣지 KVS·KMS 키·WS PoC(막힘, ADR-0234). | - | - | - | 클라우드 계정·KMS 키 뒤 |
