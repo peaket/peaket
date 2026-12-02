@@ -1,50 +1,74 @@
-// 어댑터: core_app 읽기 전용(DATABASE)으로 search_document와 home_banner·home_theme·home_theme_item을 읽는다(HOT-305).
-// search_document는 0023에서 core_app·core_search에 SELECT가 열려 있고, 0051 배너·테마 표는 core_app에만 SELECT가 열려 있다.
-import { Inject, Injectable, Optional } from '@nestjs/common';
+// 어댑터: search_document는 검색 전용 연결(SEARCH_DATABASE, 운영은 core_search·읽기 복제본)로,
+// 홈 구성 표(home_banner·home_theme·home_theme_item)는 앱 연결(DATABASE, core_app)로 읽는다(HOT-305, IR-02).
+// - 오픈 예정 10·판매 중 9는 SQL LIMIT으로 자르고, 배너·테마가 가리키는 공연만 ID로 읽는다(표 전체를 앱으로 읽지 않는다).
+// - 공연장 줄은 (sale_status, place_id) 색인만 읽는 GROUP BY로 센다. 색인은 0067 마이그레이션에 있다.
+import type { Database } from '@peaket/platform';
 import { and, asc, gt, inArray, lte, sql } from 'drizzle-orm';
-import { DATABASE, type Database } from '@peaket/platform';
-import type { HomeBannerRow, HomeThemeRow } from '../../domain/home-feed.js';
+import { HOME_ON_SALE_MAX, HOME_PLACES_MAX, HOME_UPCOMING_MAX, type HomeBannerRow, type HomePlaceRow, type HomeThemeRow } from '../../domain/home-feed.js';
 import type { HomeFeedSource } from '../../domain/home-ports.js';
-import { IMAGE_ORIGIN } from '../../domain/media-ports.js';
 import type { SearchDocument } from '../../domain/search.js';
 import { homeBanner, homeTheme, homeThemeItem } from './schema.js';
 import { documentOfRow, rowsOf, type DocumentRow } from './search-rows.js';
 
 export const HOME_STATEMENT_TIMEOUT_MS = 300;
 
-@Injectable()
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** uuid[] 매개변수 글(드라이버가 배열을 그대로 못 받는 자리, drizzle-search-read-model과 같은 꼴) */
+function uuidArray(ids: readonly string[]): string {
+  for (const id of ids) if (!UUID.test(id)) throw new RangeError(`공연 ID가 UUID가 아니다: ${id}`);
+  return `{${ids.join(',')}}`;
+}
+
 export class DrizzleHomeFeedSource implements HomeFeedSource {
   constructor(
-    @Inject(DATABASE) private readonly db: Database,
-    @Optional() @Inject(IMAGE_ORIGIN) private readonly origin: string = 'https://img.peaket.example',
+    /** 앱 연결(core_app). 홈 구성 표만 읽는다 */
+    private readonly db: Database,
+    /** 검색 전용 연결(core_search·읽기 복제본). search_document만 읽는다 */
+    private readonly searchDb: Database,
+    private readonly origin: string = 'https://img.peaket.example',
   ) {}
 
-  async documents(now: Date): Promise<SearchDocument[]> {
-    const rows = await this.db.transaction(
+  async documents(now: Date, layoutProductionIds: readonly string[] = []): Promise<SearchDocument[]> {
+    const rows = await this.searchDb.transaction(
       async (tx) => {
+        // 다음 오픈이 이른 순 10개. (sale_status, next_open_at, production_id) 색인으로 정렬을 끝낸다
         const upcomingRows = rowsOf<DocumentRow>(
           await tx.execute(sql`
             select * from search_document
             where sale_status = 'UPCOMING' and next_open_at > ${now}
             order by next_open_at asc, production_id asc
+            limit ${HOME_UPCOMING_MAX}
           `),
         );
         // 공개 카드에서 ALL_HELD는 ON_SALE로 접는다(search-rows·drizzle-search-index와 같은 뜻, F-07-12 RV-02).
+        // sale_status IN (...)은 정렬 색인을 타지 않아 상태마다 LIMIT한 뒤 합친다(각 갈래가 색인을 탄다).
         const onSaleRows = rowsOf<DocumentRow>(
           await tx.execute(sql`
-            select * from search_document
-            where sale_status in ('ON_SALE', 'ALL_HELD')
+            (select * from search_document
+              where sale_status = 'ON_SALE'
+              order by sale_ends_at asc nulls last, production_id asc
+              limit ${HOME_ON_SALE_MAX})
+            union all
+            (select * from search_document
+              where sale_status = 'ALL_HELD'
+              order by sale_ends_at asc nulls last, production_id asc
+              limit ${HOME_ON_SALE_MAX})
             order by sale_ends_at asc nulls last, production_id asc
+            limit ${HOME_ON_SALE_MAX}
           `),
         );
-        const otherRows = rowsOf<DocumentRow>(
-          await tx.execute(sql`
-            select * from search_document
-            where sale_status in ('SOLD_OUT', 'ENDED')
-               or (sale_status = 'UPCOMING' and (next_open_at is null or next_open_at <= ${now}))
-          `),
-        );
-        return [...upcomingRows, ...onSaleRows, ...otherRows];
+        // 배너·테마 대상 공연만 공개 문서에서 읽는다(기본 키 읽기, 표 전체 훑기 없음)
+        const layoutRows =
+          layoutProductionIds.length === 0
+            ? []
+            : rowsOf<DocumentRow>(
+                await tx.execute(sql`
+                  select * from search_document
+                  where production_id = any(${uuidArray(layoutProductionIds)}::uuid[])
+                `),
+              );
+        return [...upcomingRows, ...onSaleRows, ...layoutRows];
       },
       { isolationLevel: 'repeatable read', accessMode: 'read only', statementTimeoutMs: HOME_STATEMENT_TIMEOUT_MS },
     );
@@ -56,6 +80,25 @@ export class DrizzleHomeFeedSource implements HomeFeedSource {
       }
     }
     return [...byId.values()];
+  }
+
+  async places(_now: Date): Promise<HomePlaceRow[]> {
+    const rows = await this.searchDb.transaction(
+      async (tx) =>
+        rowsOf<{ place_id: string; place_name: string; n: string | number }>(
+          await tx.execute(sql`
+            select place_id, min(place_name) as place_name, count(*) as n
+            from search_document
+            where sale_status in ('UPCOMING', 'ON_SALE', 'ALL_HELD')
+              and place_id is not null and place_name is not null
+            group by place_id
+            order by count(*) desc, min(place_name) collate "ko-x-icu" asc, place_id asc
+            limit ${HOME_PLACES_MAX}
+          `),
+        ),
+      { isolationLevel: 'repeatable read', accessMode: 'read only', statementTimeoutMs: HOME_STATEMENT_TIMEOUT_MS },
+    );
+    return rows.map((r) => ({ placeId: r.place_id, name: r.place_name, count: Number(r.n) }));
   }
 
   async banners(now: Date): Promise<HomeBannerRow[]> {
@@ -118,7 +161,7 @@ export class DrizzleHomeFeedSource implements HomeFeedSource {
 }
 
 function bannerImageUrl(origin: string, imageKey: string): string {
-  if (/^https?:\/\//.test(imageKey)) return imageKey;
+  if (/^https?:\/\//i.test(imageKey)) return imageKey;
   const base = origin.replace(/\/+$/, '');
   const key = imageKey.replace(/^\/+/, '');
   return `${base}/${key}`;

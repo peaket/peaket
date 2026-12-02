@@ -1,7 +1,7 @@
 // 모듈 조립 파일: 포트에 어댑터를 묶는다(층 규칙의 밖. 모든 층을 가져온다).
 import { type DynamicModule, type MiddlewareConsumer, Module, type NestModule, type Provider, RequestMethod } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
-import { type Clock, type Database, DATABASE, INTERNAL_TOKEN, LogPseudonymizer, CLOCK } from '@peaket/platform';
+import { type Clock, type Database, DATABASE, INTERNAL_TOKEN, LogPseudonymizer, PLATFORM_LOGGER, CLOCK, type PlatformLogger } from '@peaket/platform';
 import { EmptyDemandForecastSource } from './adapters/empty-demand-forecast-source.js';
 import { ChangeEventScale } from './application/change-event-scale.js';
 import { GetDemandForecast } from './application/demand-forecast.js';
@@ -120,6 +120,7 @@ import { HomeController } from './inbound/home.controller.js';
 import { InternalHomeCacheController } from './inbound/internal-home-cache.controller.js';
 import { HomeFeed } from './application/home-feed.js';
 import { HomeCacheInvalidator } from './application/home-cache.js';
+import { HomeFeedMetrics, HOME_FEED_METRICS } from './application/home-feed-metrics.js';
 import { PublishHomeLayout } from './application/publish-home-layout.js';
 import { HOME_BANNER_IMAGES, HOME_FEED_SOURCE, HOME_LAYOUT_APPROVALS, HOME_LAYOUT_STORE, type HomeBannerImages, type HomeLayoutProductionApprovals, type HomeLayoutStore, type HomeMemoryWiring } from './domain/home-ports.js';
 import { NEXT_CACHE_INVALIDATOR } from './domain/next-cache-ports.js';
@@ -201,6 +202,16 @@ const searchNoStore = (req: { url?: string; originalUrl?: string }, res: { setHe
 /** 검색 전용 연결 묶음(ADR-0271 결정 5). 없으면 앱 연결(DATABASE)을 쓴다(로컬·시험) */
 export const SEARCH_DATABASE = Symbol('SEARCH_DATABASE');
 
+/**
+ * 웹 홈 캐시 무효화 어댑터. 생성자 기본값을 살리려고 factory로 만든다(값은 부를 때 환경에서 읽는다).
+ * 값이 없으면 닫힌 대역이다(IR-03).
+ */
+const nextCacheProvider = {
+  provide: NEXT_CACHE_INVALIDATOR,
+  useFactory: (logger: PlatformLogger, metrics: HomeFeedMetrics) => new HttpNextCacheInvalidator(undefined, undefined, logger, metrics),
+  inject: [PLATFORM_LOGGER, HOME_FEED_METRICS],
+};
+
 @Module({})
 export class CatalogModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
@@ -259,7 +270,7 @@ export class CatalogModule implements NestModule {
         }
       | { storage: 'memory'; repository?: MemoryCatalogRepository; media?: Partial<MediaWiring>; saleConfigs?: SaleConfigStore; opsApprovals?: OpsApprovalClient; saleOpen?: SaleOpen; saleConfigMetrics?: SaleConfigMetrics; payoutRegistration?: PayoutRegistrationPort; pgDefaults?: PgDefaults; home?: HomeMemoryWiring },
   ): DynamicModule {
-    const shared = [GetEventSummary, CreateProduction, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, ApproveSaleReview, RejectSaleReview, GetDemandForecast, ChangeEventScale, Promoters, ApplyContractApproval, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator];
+    const shared = [GetEventSummary, CreateProduction, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, ApproveSaleReview, RejectSaleReview, GetDemandForecast, ChangeEventScale, Promoters, ApplyContractApproval, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator, HomeFeedMetrics, { provide: HOME_FEED_METRICS, useExisting: HomeFeedMetrics }];
     const controllers = [EventSummaryController, PartnerProductionController, PartnerSaleReviewController, PartnerDirectoryController, WishController, PartnerMediaController, PartnerSeatmapController, PartnerSeatmapTemplatesController, PartnerSalePolicyController, PartnerSaleEligibilityController, PartnerEventController, SearchController, OpsSaleReviewController, OpsArtistController, OpsPlaceController, OpsProductionAliasController, InternalSaleConfigController, InternalEntryClosedController, OpsEventController, OpsPromoterController, PartnerHomeController, InternalPromoterController, HomeController, InternalHomeCacheController, BannerUploadController];
     if (o.storage === 'database') {
       return {
@@ -302,7 +313,7 @@ export class CatalogModule implements NestModule {
           { provide: SEARCH_DICTIONARY_SOURCE, useExisting: SEARCH_READ_MODEL_SYNC },
           { provide: SEARCH_DICTIONARY, useFactory: (source: SearchDictionarySource, clock: Clock) => new SuggestionDictionary(source, clock), inject: [SEARCH_DICTIONARY_SOURCE, CLOCK] },
           { provide: DEMAND_FORECAST_SOURCE, useValue: o.media.demandSource ?? new EmptyDemandForecastSource() },
-          { provide: HOME_FEED_SOURCE, useClass: DrizzleHomeFeedSource },
+          { provide: HOME_FEED_SOURCE, useFactory: (db: Database, search: Database, origin: string) => new DrizzleHomeFeedSource(db, search, origin), inject: [DATABASE, SEARCH_DATABASE, IMAGE_ORIGIN] },
           { provide: HOME_LAYOUT_STORE, useFactory: (db: Database) => new DrizzleHomeLayoutStore(db), inject: [OPS_DATABASE] },
           { provide: HOME_LAYOUT_APPROVALS, useFactory: (db: Database) => new DrizzleHomeLayoutApprovals(db), inject: [OPS_DATABASE] },
           { provide: HOME_BANNER_IMAGES, useFactory: (db: Database) => new DrizzleHomeBannerImages(db), inject: [DATABASE] },
@@ -312,8 +323,7 @@ export class CatalogModule implements NestModule {
               new PublishHomeLayout({ store, approvals, images, cache }),
             inject: [HOME_LAYOUT_STORE, HOME_LAYOUT_APPROVALS, HOME_BANNER_IMAGES, HomeCacheInvalidator],
           },
-          { provide: NEXT_CACHE_INVALIDATOR, useClass: HttpNextCacheInvalidator },
-          { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN },
+          nextCacheProvider,
           { provide: IMAGE_JOB_STORE, useFactory: (db: Database) => new DrizzleImageJobStore(db), inject: [DATABASE] },
           {
             provide: BannerUploads,
@@ -368,8 +378,7 @@ export class CatalogModule implements NestModule {
           useFactory: (publisher: MemoryHomeLayoutPublisher, cache: HomeCacheInvalidator) => new PublishHomeLayout({ store: publisher, approvals: publisher, images: publisher, cache }),
           inject: [MemoryHomeLayoutPublisher, HomeCacheInvalidator],
         },
-        { provide: NEXT_CACHE_INVALIDATOR, useClass: HttpNextCacheInvalidator },
-        { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN },
+        nextCacheProvider,
         { provide: IMAGE_JOB_STORE, useValue: o.media?.imageJobs ?? new MemoryImageJobStore() },
         {
           provide: BannerUploads,

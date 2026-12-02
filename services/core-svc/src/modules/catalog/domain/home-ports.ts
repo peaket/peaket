@@ -1,6 +1,6 @@
 // 도메인 층: SCR-001 홈 피드 읽기 포트와 홈 구성 게시 포트(docs/features/search.md §2.4, BUILD_ORDER HOT-305, F-03-5). 어댑터가 구현한다.
 import type { HomeLayoutPublishIssue, HomeLayoutWrite } from './home-layout.js';
-import type { HomeBannerRow, HomeThemeRow } from './home-feed.js';
+import type { HomeBannerRow, HomePlaceRow, HomeThemeRow } from './home-feed.js';
 import type { SearchDocument } from './search.js';
 
 export const HOME_FEED_SOURCE = Symbol('HOME_FEED_SOURCE');
@@ -34,7 +34,16 @@ export interface HomeLayoutSource {
 }
 
 export interface HomeFeedSource extends HomeLayoutSource {
-  documents(now: Date): Promise<SearchDocument[]>;
+  /**
+   * 홈 줄에 필요한 검색 문서. 오픈 예정·판매 중 줄은 원천이 상한만큼만 주고,
+   * `layoutProductionIds`는 노출 기간 안의 배너·테마가 가리키는 공연이다(공개 문서만 남는다).
+   */
+  documents(now: Date, layoutProductionIds?: readonly string[]): Promise<SearchDocument[]>;
+  /**
+   * 공연장 줄의 집계(오픈 예정·판매 중 공연 수). 없으면 부르는 쪽이 `documents`에서 센다
+   * (메모리·시험 대역). DB 원천은 `search_document` 전체를 앱으로 읽지 않고 SQL에서 센다.
+   */
+  places?(now: Date): Promise<HomePlaceRow[]>;
 }
 
 export interface HomeBannerSeed {

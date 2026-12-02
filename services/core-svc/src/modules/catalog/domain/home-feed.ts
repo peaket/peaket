@@ -53,6 +53,13 @@ export interface HomePlace {
   initial: string;
 }
 
+/** 공연장 줄의 원천 집계(오픈 예정·판매 중 공연 수). DB 원천은 SQL에서 세고, 메모리 원천은 문서에서 센다 */
+export interface HomePlaceRow {
+  placeId: string;
+  name: string;
+  count: number;
+}
+
 export interface HomeFeedPayload {
   banners: HomeBanner[];
   upcoming: SearchCard[];
@@ -83,6 +90,8 @@ export function assembleHomeFeed(input: {
   documents: readonly SearchDocument[];
   banners: readonly HomeBannerRow[];
   themes: readonly HomeThemeRow[];
+  /** 원천이 SQL에서 센 공연장 집계(없으면 documents에서 센다) */
+  places?: readonly HomePlaceRow[];
   now: Date;
 }): HomeFeedPayload {
   const nowMs = input.now.getTime();
@@ -144,12 +153,17 @@ export function assembleHomeFeed(input: {
   }
 
   const placeCounts = new Map<string, { placeId: string; name: string; count: number }>();
-  for (const doc of uniqueDocs) {
-    if (doc.saleStatus !== 'UPCOMING' && doc.saleStatus !== 'ON_SALE') continue;
-    if (!doc.placeId || !doc.placeName) continue;
-    const prev = placeCounts.get(doc.placeId);
-    if (prev) prev.count += 1;
-    else placeCounts.set(doc.placeId, { placeId: doc.placeId, name: doc.placeName, count: 1 });
+  if (input.places) {
+    // 원천이 SQL에서 세어 준 집계(오픈 예정·판매 중). 차례는 같은 규칙으로 다시 매긴다
+    for (const row of input.places) placeCounts.set(row.placeId, { placeId: row.placeId, name: row.name, count: row.count });
+  } else {
+    for (const doc of uniqueDocs) {
+      if (doc.saleStatus !== 'UPCOMING' && doc.saleStatus !== 'ON_SALE') continue;
+      if (!doc.placeId || !doc.placeName) continue;
+      const prev = placeCounts.get(doc.placeId);
+      if (prev) prev.count += 1;
+      else placeCounts.set(doc.placeId, { placeId: doc.placeId, name: doc.placeName, count: 1 });
+    }
   }
   const places: HomePlace[] = [...placeCounts.values()]
     .sort((a, b) => b.count - a.count || koCollator.compare(a.name, b.name) || compareId(a.placeId, b.placeId))

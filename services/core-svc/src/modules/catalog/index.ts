@@ -63,6 +63,7 @@ export {
   type HomeThemeSeed,
 } from './domain/home-ports.js';
 export { HomeFeed } from './application/home-feed.js';
+export { HOME_FEED_METRICS, HomeFeedMetrics } from './application/home-feed-metrics.js';
 export { HomeCacheInvalidator } from './application/home-cache.js';
 export { PublishHomeLayout } from './application/publish-home-layout.js';
 export { publishHomeLayoutHandlers, type PublishHomeLayoutGrpcOptions } from './inbound/publish-home-layout.grpc.js';

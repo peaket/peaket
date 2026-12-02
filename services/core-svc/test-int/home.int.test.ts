@@ -233,4 +233,69 @@ describe('F-10-1 홈 피드 실제 PostgreSQL 읽기 [PostgreSQL]', () => {
     expect(body.themes?.[0]?.name).toBe('이번 주 추천');
     expect(body.themes?.[0]?.productions?.map((c) => c.productionId)).toEqual([ON_SALE, UPCOMING]);
   });
+
+  // IR-02: 홈이 search_document를 전체 정렬하지 않고 SQL LIMIT으로 자르는지, 공연장 줄을 전체 표에서 세는지,
+  // 배너 대상 공연을 ID로 읽는지 본다. EXPLAIN 수치는 docs/review/plans/F-10-1.md §17에 있다.
+  test('0067 홈 질의는 상한만큼만 읽고 공연장은 전체 표에서 세며 배너 대상은 ID로 읽는다 (IR-02)', async () => {
+    // 1) 새 색인이 있다
+    const indexes = (
+      await admin.pool.query<{ indexname: string; indexdef: string }>(
+        `select indexname, indexdef from pg_indexes where schemaname = 'public' and tablename = 'search_document' order by indexname`,
+      )
+    ).rows;
+    const indexDefs = new Map(indexes.map((i) => [i.indexname, i.indexdef]));
+    expect(indexDefs.get('search_document_upcoming_idx')).toMatch(/\(sale_status, next_open_at, production_id\)/);
+    expect(indexDefs.get('search_document_on_sale_idx')).toMatch(/\(sale_status, sale_ends_at, production_id\)/);
+    expect(indexDefs.get('search_document_places_idx')).toMatch(/\(place_id\)/);
+    expect(indexDefs.get('search_document_places_idx')).toMatch(/INCLUDE \(place_name\)/);
+    expect(indexDefs.get('search_document_places_idx')).toMatch(/WHERE/);
+
+    // 2) 오픈 예정 15개를 다섯 공연장에 3개씩 넣어도 줄은 10개만 나온다
+    const upcomingPlaces = Array.from({ length: 5 }, () => randomUUID());
+    const upcomingValues = Array.from({ length: 15 }, (_, i) => {
+      const id = randomUUID();
+      return sql`(${id}, ${`한정 오픈 공연 ${i}`}, '콘서트', ${upcomingPlaces[i % 5]}, ${`한정 오픈홀 ${i % 5}`}, 'UPCOMING', ${new Date(NOW + (30 + i) * D)}, null::timestamptz, 1)`;
+    });
+    await admin.db.execute(sql`
+      insert into search_document (production_id, title, genre, place_id, place_name, sale_status, next_open_at, sale_ends_at, updated_version)
+      values ${sql.join(upcomingValues, sql`, `)}
+    `);
+
+    // 3) 판매 중은 공연장 M(가나다홀)에 15개, F(하하홀)에 9개를 넣는다. F 9개가 판매 종료가 가장 일러 카드 9장을 모두 차지한다.
+    //    공연장 줄을 카드 문서에서 세면 F(9)가 먼저지만, 전체 표에서 세면 M(15)이 먼저다.
+    const manyPlace = randomUUID();
+    const fewPlace = randomUUID();
+    const fewIds: string[] = [];
+    const manyValues = Array.from({ length: 15 }, (_, i) => {
+      const id = randomUUID();
+      return sql`(${id}, ${`많은 판매 공연 ${i}`}, '뮤지컬', ${manyPlace}, '가나다홀', 'ON_SALE', null::timestamptz, ${new Date(NOW + (i + 1) * H)}, 1)`;
+    });
+    const fewValues = Array.from({ length: 9 }, (_, i) => {
+      const id = randomUUID();
+      fewIds.push(id);
+      return sql`(${id}, ${`이른 판매 공연 ${i}`}, '뮤지컬', ${fewPlace}, '하하홀', 'ON_SALE', null::timestamptz, ${new Date(NOW + (i + 1) * 60_000)}, 1)`;
+    });
+    await admin.db.execute(sql`
+      insert into search_document (production_id, title, genre, place_id, place_name, sale_status, next_open_at, sale_ends_at, updated_version)
+      values ${sql.join([...manyValues, ...fewValues], sql`, `)}
+    `);
+
+    // 4) 끝난 공연 하나를 진짜 원천으로 만들고 그 공연에만 배너를 단다. 카드 줄에는 없지만 배너 줄에는 있어야 한다(대상 ID로 읽는다)
+    const archived = randomUUID();
+    await addProduction(archived, { title: '끝난 공연', placeId: PLACE_B });
+    await addEvent(randomUUID(), archived, NOW - 20 * D, NOW - 9 * D);
+    await admin.transaction((tx) => sync.sync(tx, [archived], new Date(NOW)));
+    const archivedBanner = randomUUID();
+    await admin.db.execute(sql`
+      insert into home_banner (id, production_id, image_key, alt_text, sort_order, display_from, display_until, created_by, updated_by)
+      values (${archivedBanner}, ${archived}, ${`banner/${randomUUID()}/960.webp`}, '끝난 공연 배너', 2, ${new Date(NOW - D)}, ${new Date(NOW + D)}, ${ACTOR}, ${ACTOR})`);
+
+    const body = await getHome();
+    expect(body.upcoming).toHaveLength(10);
+    expect(body.onSale).toHaveLength(9);
+    const onSaleIds = (body.onSale ?? []).map((c) => c.productionId).filter((id): id is string => id !== undefined);
+    expect([...onSaleIds].sort()).toEqual([...fewIds].sort());
+    expect(body.places?.[0]?.name).toBe('가나다홀');
+    expect(body.banners?.map((b) => b.bannerId)).toContain(archivedBanner);
+  });
 });

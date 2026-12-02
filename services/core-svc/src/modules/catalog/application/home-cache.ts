@@ -4,6 +4,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { PLATFORM_LOGGER, type PlatformLogger } from '@peaket/platform';
 import { CDN_INVALIDATION, type CdnInvalidation } from '../domain/media-ports.js';
 import { NEXT_CACHE_INVALIDATOR, type HomeCacheInvalidationReason, type NextCacheInvalidator } from '../domain/next-cache-ports.js';
+import { HOME_FEED_METRICS, type HomeFeedMetrics } from './home-feed-metrics.js';
 
 @Injectable()
 export class HomeCacheInvalidator {
@@ -11,6 +12,7 @@ export class HomeCacheInvalidator {
     @Optional() @Inject(CDN_INVALIDATION) private readonly cdn?: Pick<CdnInvalidation, 'invalidate'>,
     @Optional() @Inject(NEXT_CACHE_INVALIDATOR) private readonly nextCache?: NextCacheInvalidator,
     @Optional() @Inject(PLATFORM_LOGGER) private readonly logger?: Pick<PlatformLogger, 'info' | 'warn'>,
+    @Optional() @Inject(HOME_FEED_METRICS) private readonly metrics?: Pick<HomeFeedMetrics, 'cacheInvalidateFailed'>,
   ) {}
 
   async invalidate(reason: HomeCacheInvalidationReason): Promise<void> {
@@ -18,11 +20,13 @@ export class HomeCacheInvalidator {
       await this.cdn?.invalidate(['home']);
     } catch (err) {
       safeWarn(this.logger, { event: 'home_cache_invalidate_failed', target: 'cdn', reason, err: errName(err) }, '홈 피드 CDN 태그 무효화에 실패했다');
+      safeMetric(() => this.metrics?.cacheInvalidateFailed('cdn'));
     }
     try {
       await this.nextCache?.revalidate('home');
     } catch (err) {
       safeWarn(this.logger, { event: 'home_cache_invalidate_failed', target: 'next', reason, err: errName(err) }, '홈 피드 웹 캐시 무효화에 실패했다');
+      safeMetric(() => this.metrics?.cacheInvalidateFailed('next'));
     }
   }
 }
@@ -36,5 +40,13 @@ function safeWarn(logger: Pick<PlatformLogger, 'warn'> | undefined, o: Record<st
     logger?.warn(o, msg);
   } catch {
     // 로그 실패는 처리를 바꾸지 않는다
+  }
+}
+
+function safeMetric(fn: () => void): void {
+  try {
+    fn();
+  } catch {
+    // 지표 실패는 처리를 바꾸지 않는다
   }
 }
