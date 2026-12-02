@@ -10,6 +10,7 @@
  * OpenAPI spec version: 1.0.0-draft
  */
 import type { SellerChangeRequestState } from './sellerChangeRequestState';
+import type { SellerChangeSummary } from './sellerChangeSummary';
 import type { SellerInfo } from './sellerInfo';
 
 /**
@@ -19,6 +20,8 @@ export interface SellerProfile {
   seller?: SellerInfo;
   /** 마지막 확인(PEAKET 판매 승인에 쓰인 값) */
   verifiedAt?: string;
-  /** 검토 중인 변경 요청. 없으면 null */
+  /** 검토 중인 변경 요청. 없으면 null. 바꿀 값은 pendingSellerChange에 있다 */
   pendingChange?: SellerChangeRequestState | null;
+  /** 검토 중인 변경 요청의 바꿀 값·근거 서류 참조. 없으면 null(F-07-9) */
+  pendingSellerChange?: SellerChangeSummary | null;
 }

@@ -19,7 +19,7 @@ import {
 import { CATALOG_REPOSITORY, type CatalogRepository } from '../domain/ports.js';
 import { derivativeUrls, imageBaseUrl } from '../domain/production-image.js';
 import type { EventSaleState, Genre, SaleReview } from '../domain/production.js';
-import { sellerChangeState, type SellerChangeState, SellerProfileProblem, validateSellerChange, type SellerChangeRequestInput } from '../domain/seller-profile.js';
+import { sellerChangeState, sellerChangeSummary, type SellerChangeState, type SellerChangeSummaryState, SellerProfileProblem, validateSellerChange, type SellerChangeRequestInput } from '../domain/seller-profile.js';
 import { notFound } from './problems.js';
 
 export interface PartnerProductionPage {
@@ -105,6 +105,8 @@ export interface PartnerSellerProfile {
   };
   verifiedAt: string | null;
   pendingChange: SellerChangeState | null;
+  /** 검토 중 요청의 바꿀 값·근거 서류 참조(F-07-9). 없으면 null */
+  pendingSellerChange: SellerChangeSummaryState | null;
 }
 
 @Injectable()
@@ -223,6 +225,7 @@ export class PartnerHomeRead {
       },
       verifiedAt: s.verifiedAt?.toISOString() ?? null,
       pendingChange: s.pendingChange ? sellerChangeState(s.pendingChange.id, s.pendingChange.changes, s.pendingChange.status, s.pendingChange.requestedAt) : null,
+      pendingSellerChange: s.pendingChange ? sellerChangeSummary(s.pendingChange.id, s.pendingChange.changes, s.pendingChange.status, s.pendingChange.requestedAt) : null,
     };
   }
 

@@ -6095,6 +6095,9 @@ export const CreateOpsPromoterBody = zod.object({
   "guaranteeKind": zod.enum(['DEPOSIT', 'PERFORMANCE_BOND']).describe('보증금·이행보증보험(transfer-refund §6) [가정]')
 }).strict().describe('파트너사 등록 본문(SCR-065). 첫 계약 조건을 함께 받는다')
 
+
+
+
 export const CreateOpsPromoterResponse = zod.object({
   "promoterId": zod.string().optional(),
   "legalName": zod.string().optional(),
@@ -6117,6 +6120,18 @@ export const CreateOpsPromoterResponse = zod.object({
   "mailOrderReportNo": zod.string().optional().describe('통신판매업 신고번호. 없으면 exemptionBasis 필수'),
   "exemptionBasis": zod.string().optional()
 }).describe('판매자 신원정보(전자상거래법 §20②, POL-037)'),zod.null()]).optional().describe('판매자 신원정보. 아직 받지 않았으면 null'),
+  "pendingSellerChange": zod.union([zod.object({
+  "requestId": zod.string().optional(),
+  "status": zod.enum(['IN_REVIEW', 'APPLIED', 'REJECTED']).optional(),
+  "fields": zod.array(zod.string()).optional().describe('바뀌는 항목 이름(changes의 field와 같은 차례)'),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "identityReviewRequired": zod.boolean().optional().describe('상호(legalName)나 대표자(representative)를 바꾸면 true(ADR-0066 결정 12)'),
+  "changes": zod.array(zod.object({
+  "field": zod.enum(['legalName', 'representative', 'address', 'phone', 'email', 'businessRegNo', 'mailOrderReportNo']),
+  "newValue": zod.string().min(1)
+})).optional(),
+  "evidenceRef": zod.string().optional().describe('근거 서류 참조(파일은 받지 않는다)')
+}).describe('판매자 정보 변경 요청의 요약(SCR-020 [판매자 정보]·SCR-065 판매자 정보 탭, F-07-9). 바꿀 7항목 가운데 바뀌는 값과 근거 서류 참조를 함께 싣는다. 계좌번호는 이 요청에 없다.'),zod.null()]).optional().describe('검토 중인 판매자 정보 변경 요청(바꿀 값·근거 서류 참조). 없으면 null(F-07-9, SCR-065 판매자 정보 탭)'),
   "verifiedAt": zod.iso.datetime({"offset":true}).nullish().describe('사업자 진위 확인 시각'),
   "payoutAccount": zod.object({
   "bankCode": zod.string().optional(),
@@ -6143,6 +6158,9 @@ export const GetOpsPromoterParams = zod.object({
   "promoterId": zod.string()
 })
 
+
+
+
 export const GetOpsPromoterResponse = zod.object({
   "promoterId": zod.string().optional(),
   "legalName": zod.string().optional(),
@@ -6165,6 +6183,18 @@ export const GetOpsPromoterResponse = zod.object({
   "mailOrderReportNo": zod.string().optional().describe('통신판매업 신고번호. 없으면 exemptionBasis 필수'),
   "exemptionBasis": zod.string().optional()
 }).describe('판매자 신원정보(전자상거래법 §20②, POL-037)'),zod.null()]).optional().describe('판매자 신원정보. 아직 받지 않았으면 null'),
+  "pendingSellerChange": zod.union([zod.object({
+  "requestId": zod.string().optional(),
+  "status": zod.enum(['IN_REVIEW', 'APPLIED', 'REJECTED']).optional(),
+  "fields": zod.array(zod.string()).optional().describe('바뀌는 항목 이름(changes의 field와 같은 차례)'),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "identityReviewRequired": zod.boolean().optional().describe('상호(legalName)나 대표자(representative)를 바꾸면 true(ADR-0066 결정 12)'),
+  "changes": zod.array(zod.object({
+  "field": zod.enum(['legalName', 'representative', 'address', 'phone', 'email', 'businessRegNo', 'mailOrderReportNo']),
+  "newValue": zod.string().min(1)
+})).optional(),
+  "evidenceRef": zod.string().optional().describe('근거 서류 참조(파일은 받지 않는다)')
+}).describe('판매자 정보 변경 요청의 요약(SCR-020 [판매자 정보]·SCR-065 판매자 정보 탭, F-07-9). 바꿀 7항목 가운데 바뀌는 값과 근거 서류 참조를 함께 싣는다. 계좌번호는 이 요청에 없다.'),zod.null()]).optional().describe('검토 중인 판매자 정보 변경 요청(바꿀 값·근거 서류 참조). 없으면 null(F-07-9, SCR-065 판매자 정보 탭)'),
   "verifiedAt": zod.iso.datetime({"offset":true}).nullish().describe('사업자 진위 확인 시각'),
   "payoutAccount": zod.object({
   "bankCode": zod.string().optional(),
@@ -6329,6 +6359,43 @@ export const CreateOpsPromoterContractTermChangeResponse = zod.object({
   "requestedGuaranteeKind": zod.union([zod.literal('DEPOSIT'),zod.literal('PERFORMANCE_BOND'),zod.literal(null)]).nullish()
 }).nullish().describe('CONTRACT_TERMS_CHANGE에만. 지금 값과 바꿀 값. 다른 종류는 null이다')
 }).describe('승인 업무(POL-038)')
+
+/**
+ * SCR-065 [판매자 정보] 검토 구획, d5 §1.6 38번(해소), settlement §6, POL-037·POL-039, ADR-0066 결정 12, F-07-9. 운영자가 판매자 정보 변경 요청(SCR-020 [변경 요청], POST /v1/partner/seller-profile/change-requests)을 승인(APPLIED)하면 promoter의 7항목(legal_name·representative·address·phone·email·business_reg_no·mail_order_report_no)을 저장된 새 값으로 덮고, 반려(REJECTED)하면 값을 바꾸지 않는다. 사유는 필수(1~500자)이고 seller_profile_change.decided_by·decision_reason에 남긴다. 결정은 operator·commander가 한다(CS 두 역할과 viewer는 403). 판매자 정보는 계약 조건이 아니므로 재인증과 2인 승인을 받지 않는다(POL-038 ⑨는 계약 조건 변경에만 적용하고 d5 §7.13·§3.3도 판매자 정보는 operator·commander가 입력·조회한다고 적는다). 같은 결정을 다시 보내면 처음 결정 시각·결과를 그대로 200으로 답하고(자연 멱등, guidelines §4), 다른 결정이면 409 seller-change-decided다. 요청이 없거나 다른 파트너사의 요청이면 같은 404다. 계좌번호 전체는 응답·감사에 싣지 않는다(정산 계좌는 payment-svc 몫, ASVS 8.2.3·14.2.6). Cache-Control: no-store
+ * @summary 판매자 정보 변경 요청 승인·반려(7항목 반영, 사유 필수)
+ */
+export const CreateOpsPromoterSellerProfileChangeDecisionParams = zod.object({
+  "promoterId": zod.string(),
+  "requestId": zod.string()
+})
+
+export const createOpsPromoterSellerProfileChangeDecisionBodyReasonMax = 500;
+
+
+
+export const CreateOpsPromoterSellerProfileChangeDecisionBody = zod.object({
+  "decision": zod.enum(['APPLIED', 'REJECTED']).describe('APPLIED 승인(저장된 새 값 7항목 반영), REJECTED 반려(값을 바꾸지 않음)'),
+  "reason": zod.string().min(1).max(createOpsPromoterSellerProfileChangeDecisionBodyReasonMax).describe('승인·반려 사유(1~500자). 승인과 반려 모두 필요하다')
+}).strict().describe('판매자 정보 변경 요청 결정(F-07-9, SCR-065 판매자 정보 탭). 사유는 필수이고 앞뒤 공백은 지운다.')
+
+export const CreateOpsPromoterSellerProfileChangeDecisionResponse = zod.object({
+  "promoterId": zod.string().optional(),
+  "requestId": zod.string().optional(),
+  "status": zod.enum(['APPLIED', 'REJECTED']).optional(),
+  "decidedAt": zod.iso.datetime({"offset":true}).optional(),
+  "reason": zod.string().optional().describe('저장한 결정 사유'),
+  "fields": zod.array(zod.string()).optional().describe('APPLIED면 실제로 덮은 칸, REJECTED면 빈 배열'),
+  "seller": zod.object({
+  "legalName": zod.string(),
+  "representative": zod.string(),
+  "address": zod.string(),
+  "phone": zod.string(),
+  "email": zod.email(),
+  "businessRegNo": zod.string(),
+  "mailOrderReportNo": zod.string().optional().describe('통신판매업 신고번호. 없으면 exemptionBasis 필수'),
+  "exemptionBasis": zod.string().optional()
+}).optional().describe('판매자 신원정보(전자상거래법 §20②, POL-037)')
+}).describe('판매자 정보 변경 요청 결정 결과(F-07-9). APPLIED면 seller가 바뀐 값을, REJECTED면 지금 값을 그대로 싣는다.')
 
 /**
  * SCR-066, docs/planning/03 §3 '팬 조회' 행, identity §1, transfer-refund §7.3, guidelines §9·§12. 찾는 값이 주소와 로그에 남지 않게 GET 대신 POST …-lookups로 받는다(회원 코드를 본문으로 받는 POST /v1/transfer-recipient-lookups와 같다). 상태를 바꾸지 않는 읽기라 Idempotency-Key를 받지 않는다. 이름·전화로는 찾지 않는다(그런 칸을 두지 않는다). 찾는 값은 정확히 하나다(둘 이상이면 400). 응답은 가린 값만 싣는다. 조회는 관리 계정 접속기록과 대량 조회 점검(FR-064) 대상이다. 계정당 요청 한도 [가정]. Cache-Control: no-store

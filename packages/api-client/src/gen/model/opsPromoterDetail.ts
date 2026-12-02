@@ -12,6 +12,7 @@
 import type { OpsPayoutAccountSummary } from './opsPayoutAccountSummary';
 import type { OpsPgRegistration } from './opsPgRegistration';
 import type { PromoterContractTerms } from './promoterContractTerms';
+import type { SellerChangeSummary } from './sellerChangeSummary';
 import type { SellerInfo } from './sellerInfo';
 
 /**
@@ -28,6 +29,8 @@ export interface OpsPromoterDetail {
   pendingContractApprovalId?: string | null;
   /** 판매자 신원정보. 아직 받지 않았으면 null */
   seller?: SellerInfo | null;
+  /** 검토 중인 판매자 정보 변경 요청(바꿀 값·근거 서류 참조). 없으면 null(F-07-9, SCR-065 판매자 정보 탭) */
+  pendingSellerChange?: SellerChangeSummary | null;
   /**
      * 사업자 진위 확인 시각
      * @nullable

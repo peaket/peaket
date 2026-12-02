@@ -480,7 +480,7 @@ const ALLOWED_EVENT = new Set([
 ]);
 const ALLOWED_IMAGE = new Set(['imageId', 'kind', 'alt', 'order', 'width', 'height', 'version', 'url', 'derivatives']);
 const ALLOWED_SELLER = new Set(['legalName', 'representative', 'address', 'phone', 'email', 'businessRegNo', 'mailOrderReportNo', 'exemptionBasis']);
-const ALLOWED_PROFILE = new Set(['seller', 'verifiedAt', 'pendingChange']);
+const ALLOWED_PROFILE = new Set(['seller', 'verifiedAt', 'pendingChange', 'pendingSellerChange']);
 const extraKeys = (o: Record<string, unknown>, allowed: Set<string>) => Object.keys(o).filter((k) => !allowed.has(k));
 
 describe('F-07-12 SCR-062 공연 목록 읽기', () => {

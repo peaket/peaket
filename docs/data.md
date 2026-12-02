@@ -683,7 +683,7 @@ erDiagram
         int sort_order
     }
     promoter {
-        uuid id PK "테넌트 값 자체(행 보안: 파트너 DB 역할은 이 값이 요청 테넌트인 자기 행만 읽고 판매자 정보 칸만 고친다, ADR-0327 결정 13)"
+        uuid id PK "테넌트 값 자체(행 보안: 파트너 DB 역할은 이 값이 요청 테넌트인 자기 행만 읽고 판매자 정보 칸만 고친다, ADR-0327 결정 13). 관제(core_ops)는 판매자 정보 변경 검토 승인 때 7항목을 고친다(0068, F-07-9)"
         text legal_name "상호(판매자 신원정보, POL-037)"
         text representative "대표자"
         text address
@@ -802,6 +802,8 @@ erDiagram
         text status "IN_REVIEW|APPLIED|REJECTED(openapi SellerChangeRequestState)"
         timestamptz requested_at
         timestamptz decided_at
+        uuid decided_by "검토한 관리 계정(operator·commander, 0068 F-07-9)"
+        text decision_reason "승인·반려 사유(1~500자, 0068 F-07-9)"
     }
 ```
 

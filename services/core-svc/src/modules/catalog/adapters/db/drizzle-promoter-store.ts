@@ -9,15 +9,18 @@ import {
   sellerInfoOf,
   type ContractTerms,
   type GuaranteeKind,
+  type PendingSellerChange,
   type PromoterContractPage,
   type PromoterContractPeriod,
   type PromoterDetail,
   type PromoterPage,
   type PromoterSummary,
 } from '../../domain/promoter-contract.js';
-import type { OpsPromoterActor, PromoterCreateInput, PromoterStore, PromoterTermsQuery, ReservedContractChange, ReserveChangeResult } from '../../domain/promoter-ports.js';
+import { planSellerChangeDecision } from '../../domain/seller-profile.js';
+import type { SellerRow } from '../../domain/event-detail.js';
+import type { OpsPromoterActor, PromoterCreateInput, PromoterStore, PromoterTermsQuery, ReservedContractChange, ReserveChangeResult, SellerChangeDecisionOutcome, SellerChangeDecisionWrite } from '../../domain/promoter-ports.js';
 import { CONTRACT_CHANGE_IDEMPOTENCY_SCOPE } from '../../domain/promoter-ports.js';
-import { promoter, promoterContract, promoterContractState } from './schema.js';
+import { promoter, promoterContract, promoterContractState, sellerProfileChange } from './schema.js';
 
 /** 예약이 도중에 거절됐다(멱등 트랜잭션을 되돌리고 앱에 그 뜻을 돌려준다) */
 class ReservationRejected extends Error {
@@ -70,6 +73,36 @@ const periodOf = (row: { commissionRateBp: number; guaranteeRateBp: number; guar
   validFrom: toDate(row.validFrom),
   validUntil: row.validUntil === null ? null : toDate(row.validUntil),
   approvalId: row.approvalId,
+});
+
+/** promoter 행의 판매자 8칸(도메인 SellerRow). raw SQL 행(snake_case)을 쓴다. */
+const sellerRowOf = (r: {
+  legal_name: string;
+  representative: string | null;
+  address: string | null;
+  phone: string | null;
+  email: string | null;
+  business_reg_no: string | null;
+  mail_order_report_no: string | null;
+  exemption_basis: string | null;
+}): SellerRow => ({
+  legalName: r.legal_name,
+  representative: r.representative,
+  address: r.address,
+  phone: r.phone,
+  email: r.email,
+  businessRegNo: r.business_reg_no,
+  mailOrderReportNo: r.mail_order_report_no,
+  exemptionBasis: r.exemption_basis,
+});
+
+/** seller_profile_change 행 하나(검토 화면에 싣는 모양). */
+const pendingSellerChangeOf = (r: { id: string; changes: unknown; status: string; requested_at: Date | string; decided_at: Date | string | null }): PendingSellerChange => ({
+  id: r.id,
+  changes: r.changes,
+  status: r.status,
+  requestedAt: toDate(r.requested_at),
+  decidedAt: r.decided_at === null ? null : toDate(r.decided_at),
 });
 
 export class DrizzlePromoterStore implements PromoterStore {
@@ -137,12 +170,18 @@ export class DrizzlePromoterStore implements PromoterStore {
       .limit(1);
     const r = rows[0];
     if (!r || r.commissionRateBp === null || r.guaranteeRateBp === null || r.guaranteeKind === null || r.validFrom === null) return undefined;
+    const [pendingChange] = await this.db.db
+      .select({ id: sellerProfileChange.id, changes: sellerProfileChange.changes, status: sellerProfileChange.status, requestedAt: sellerProfileChange.requestedAt, decidedAt: sellerProfileChange.decidedAt })
+      .from(sellerProfileChange)
+      .where(and(eq(sellerProfileChange.promoterId, promoterId), eq(sellerProfileChange.status, 'IN_REVIEW')))
+      .limit(1);
     return {
       promoterId: r.promoterId,
       legalName: r.legalName,
       contract: periodOf({ commissionRateBp: r.commissionRateBp, guaranteeRateBp: r.guaranteeRateBp, guaranteeKind: r.guaranteeKind, validFrom: r.validFrom, validUntil: r.validUntil, approvalId: r.approvalId }),
       pendingContractApprovalId: r.pending,
       seller: sellerInfoOf({ legalName: r.legalName, representative: r.representative, address: r.address, phone: r.phone, email: r.email, businessRegNo: r.businessRegNo, mailOrderReportNo: r.mailOrderReportNo, exemptionBasis: r.exemptionBasis }),
+      pendingSellerChange: pendingChange ? { id: pendingChange.id, changes: pendingChange.changes, status: pendingChange.status, requestedAt: pendingChange.requestedAt, decidedAt: pendingChange.decidedAt } : null,
       verifiedAt: r.verifiedAt,
       payoutAccount: null,
       pgRegistration: { tossSellers: [], portonePartnerRegistered: false },
@@ -292,6 +331,57 @@ export class DrizzlePromoterStore implements PromoterStore {
       });
       await tx.update(promoterContractState).set({ commissionRateBp: next.commissionRateBp, pendingContractApprovalId: null }).where(eq(promoterContractState.id, promoterId));
       return { kind: 'applied', validFrom: approvedAt };
+    });
+  }
+
+  async decideSellerChange(q: SellerChangeDecisionWrite): Promise<SellerChangeDecisionOutcome> {
+    if (!UUID.test(q.promoterId) || !UUID.test(q.requestId)) return 'not-found';
+    return this.db.transaction(async (tx) => {
+      const locked = await tx.execute(sql`
+        select legal_name, representative, address, phone, email, business_reg_no, mail_order_report_no, exemption_basis
+        from promoter where id = ${q.promoterId}::uuid for update`);
+      const p = (locked.rows as Parameters<typeof sellerRowOf>[0][])[0];
+      if (!p) return 'not-found';
+      const changes = await tx.execute(sql`
+        select id, changes, status, requested_at, decided_at, decision_reason
+        from seller_profile_change
+        where id = ${q.requestId}::uuid and promoter_id = ${q.promoterId}::uuid
+        for update`);
+      const c = (changes.rows as { id: string; changes: unknown; status: string; requested_at: Date | string; decided_at: Date | string | null; decision_reason: string | null }[])[0];
+      if (!c) return 'not-found';
+      const before = sellerRowOf(p);
+      const result = planSellerChangeDecision({
+        requestId: c.id,
+        status: c.status,
+        changes: c.changes,
+        current: before,
+        decision: q.decision,
+        reason: q.reason,
+        reviewer: { accountId: q.reviewer.accountId, role: q.reviewer.role },
+        now: q.now,
+        decidedAt: c.decided_at === null ? null : toDate(c.decided_at),
+        decidedReason: c.decision_reason,
+      });
+      if (result.kind === 'decided') {
+        await tx
+          .update(sellerProfileChange)
+          .set({ status: result.status, decidedAt: result.decidedAt, decidedBy: q.reviewer.accountId, decisionReason: result.reason })
+          .where(eq(sellerProfileChange.id, q.requestId));
+        if (result.status === 'APPLIED') {
+          await tx.update(promoter).set(result.patch).where(eq(promoter.id, q.promoterId));
+        }
+      }
+      return {
+        kind: result.kind,
+        promoterId: q.promoterId,
+        requestId: q.requestId,
+        status: result.status,
+        decidedAt: result.decidedAt,
+        reason: result.reason,
+        fields: result.fields,
+        before,
+        seller: result.seller,
+      };
     });
   }
 

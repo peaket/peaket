@@ -487,6 +487,11 @@ export type ProblemType =
   | 'security-incident-state-conflict'
   | 'self-target-forbidden'
   | 'self-transfer'
+  | 'seller-change-decided'
+  | 'seller-change-invalid'
+  | 'seller-change-pending'
+  | 'seller-change-reason-required'
+  | 'seller-review-role-required'
   | 'seq-not-in-checkpoint'
   | 'server-busy'
   | 'session-not-found'
@@ -1028,6 +1033,11 @@ export const PROBLEM_TYPES = {
   'security-incident-state-conflict': { status: 409, title: "지금 보안 사고 상태에서는 할 수 없습니다" },
   'self-target-forbidden': { status: 403, title: "자기 계정에는 할 수 없습니다" },
   'self-transfer': { status: 422, title: "자신에게는 양도할 수 없습니다" },
+  'seller-change-decided': { status: 409, title: "이미 결정된 판매자 정보 변경 요청입니다" },
+  'seller-change-invalid': { status: 422, title: "판매자 정보 변경 요청을 확인해 주세요" },
+  'seller-change-pending': { status: 409, title: "이미 검토 중인 변경 요청이 있습니다" },
+  'seller-change-reason-required': { status: 422, title: "판매자 정보 변경을 승인하거나 반려한 사유를 적어 주세요" },
+  'seller-review-role-required': { status: 403, title: "판매자 정보를 검토할 수 없는 역할입니다" },
   'seq-not-in-checkpoint': { status: 422, title: "그 체크포인트가 덮지 않는 기록입니다" },
   'server-busy': { status: 429, title: "요청이 많아 잠시 처리하지 못했습니다" },
   'session-not-found': { status: 404, title: "로그인한 기기가 아니거나 이미 로그아웃했습니다" },

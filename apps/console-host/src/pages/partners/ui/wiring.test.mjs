@@ -34,6 +34,34 @@ test('SCR065_판매자_정보_탭은_있는_칸만_보여_주고_없는_칸은_�
   assert.match(src, /detail\.verifiedAt/);
 });
 
+test('F-07-9_T1-08_판매자_정보_변경_검토는_목록·현재값_대비·승인_반려_사유를_실제_API로_보낸다', () => {
+  const src = read('./ConnectedPage.tsx');
+  for (const label of ['판매자 정보 변경 검토', '검토 중인 변경 요청', '지금 값', '바꿀 값', '승인', '반려', '사유', '판매자 정보를 불러오는 중…', '검토할 판매자 정보 변경 요청이 없습니다.']) {
+    assert.ok(src.includes(label), `${label} 화면 요소가 없다`);
+  }
+  assert.match(src, /pendingSellerChange/);
+  assert.match(src, /sellerChangeRows\(detail\.seller, detail\.pendingSellerChange\.changes\)/);
+  assert.match(src, /createOpsPromoterSellerProfileChangeDecision/);
+  assert.match(src, /import\('@peaket\/api-client\/endpoints\/ops'\)/);
+  assert.match(src, /decisionLabel\(reviewDecision\)/);
+  assert.match(src, /validateSellerDecision\(reviewReason\)/);
+  assert.match(src, /sellerReviewProblemMessage\(e\)/);
+  assert.match(src, /maxLength=\{500\}/);
+  // 계좌 전체 번호는 이 화면이 읽지도 쓰지도 않는다(ASVS 14.2.6).
+  assert.doesNotMatch(src, /accountNumber|account_number/);
+});
+
+test('F-07-9_T1-08_검토_버튼은_operator·commander만_활성이고_CS·viewer는_비활성_이유가_보인다', () => {
+  const src = read('./ConnectedPage.tsx');
+  assert.match(src, /canDecideSellerChange\(role\)/);
+  assert.match(src, /disabled=\{!canDecide \|\| reviewBusy\}/);
+  assert.match(src, /aria-disabled=\{!canDecide \|\| reviewBusy\}/);
+  assert.match(src, /판매자 정보 검토는 operator·commander만 할 수 있습니다\. CS는 읽기만 합니다\./);
+  // 360(휴대폰)에서 두 열이 12열로 펴진다(콘솔 반응형).
+  assert.match(src, /const listSpan = layout === 'phone' \? 'span-12' : 'span-5'/);
+  assert.match(src, /const detailSpan = layout === 'phone' \? 'span-12' : 'span-7'/);
+});
+
 test('SCR065_결제사_등록_탭은_연동_전_자리이며_가짜_상태를_채우지_않는다', () => {
   const src = read('./ConnectedPage.tsx');
   assert.match(src, /tab === 'pg'/);

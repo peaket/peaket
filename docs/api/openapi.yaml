@@ -111,6 +111,11 @@ x-peaket-problem-types:
     checkpoint-empty: { status: 409, title: "묶을 감사 기록이 없습니다" }
     audit-chain-broken: { status: 409, title: "감사 체인 구간이 비었습니다" }
     checkpoint-not-ready: { status: 409, title: "아직 서명하지 않았거나 옛 체크포인트입니다" }
+    seller-change-decided: { status: 409, title: "이미 결정된 판매자 정보 변경 요청입니다" }
+    seller-change-invalid: { status: 422, title: "판매자 정보 변경 요청을 확인해 주세요" }
+    seller-change-pending: { status: 409, title: "이미 검토 중인 변경 요청이 있습니다" }
+    seller-change-reason-required: { status: 422, title: "판매자 정보 변경을 승인하거나 반려한 사유를 적어 주세요" }
+    seller-review-role-required: { status: 403, title: "판매자 정보를 검토할 수 없는 역할입니다" }
     seq-not-in-checkpoint: { status: 422, title: "그 체크포인트가 덮지 않는 기록입니다" }
     consent-required: { status: 422, title: "동의가 필요합니다" }
     consent-version-outdated: { status: 422, title: "동의 문안이 바뀌었습니다. 다시 확인해 주세요" }
@@ -3105,7 +3110,44 @@ components:
         changes: { type: array, minItems: 1, maxItems: 7, items: { type: object, additionalProperties: false, required: [field, newValue], properties: { field: { type: string, enum: [legalName, representative, address, phone, email, businessRegNo, mailOrderReportNo] }, newValue: { type: string, minLength: 1 } } } }
         evidenceRef: { type: string, description: "근거 서류 참조(예 서류 종류와 발급 번호). 파일은 받지 않는다" }
     SellerChangeRequestState: { type: object, properties: { requestId: { type: string }, status: { type: string, enum: [IN_REVIEW, APPLIED, REJECTED] }, fields: { type: array, items: { type: string } }, requestedAt: { type: string, format: date-time }, identityReviewRequired: { type: boolean, description: "상호(legalName)나 대표자(representative)를 바꾸면 true. PEAKET 운영자가 판매자 정보를 다시 확인한다(판매자 정보 재승인, POL-039, docs/planning/03 §2.14). 공연의 판매 재승인은 아니며 확인이 끝날 때까지 지금 정보가 보인다(ADR-0066 결정 12)" } } }
-    SellerProfile: { type: object, description: "파트너 판매자 정보(SCR-020 [판매자 정보], FR-052·FR-053, POL-037, ADR-0066). 공연 상세·결제 직전·예매 확인서에 판매자 정보로 보이는 값(전자상거래법 §20②)", properties: { seller: { $ref: '#/components/schemas/SellerInfo' }, verifiedAt: { type: string, format: date-time, description: "마지막 확인(PEAKET 판매 승인에 쓰인 값)" }, pendingChange: { oneOf: [{ $ref: '#/components/schemas/SellerChangeRequestState' }, { type: 'null' }], description: "검토 중인 변경 요청. 없으면 null" } } }
+    SellerChangeSummary:
+      type: object
+      description: "판매자 정보 변경 요청의 요약(SCR-020 [판매자 정보]·SCR-065 판매자 정보 탭, F-07-9). 바꿀 7항목 가운데 바뀌는 값과 근거 서류 참조를 함께 싣는다. 계좌번호는 이 요청에 없다."
+      properties:
+        requestId: { type: string }
+        status: { type: string, enum: [IN_REVIEW, APPLIED, REJECTED] }
+        fields: { type: array, items: { type: string }, description: "바뀌는 항목 이름(changes의 field와 같은 차례)" }
+        requestedAt: { type: string, format: date-time }
+        identityReviewRequired: { type: boolean, description: "상호(legalName)나 대표자(representative)를 바꾸면 true(ADR-0066 결정 12)" }
+        changes:
+          type: array
+          items:
+            type: object
+            required: [field, newValue]
+            properties:
+              field: { type: string, enum: [legalName, representative, address, phone, email, businessRegNo, mailOrderReportNo] }
+              newValue: { type: string, minLength: 1 }
+        evidenceRef: { type: string, description: "근거 서류 참조(파일은 받지 않는다)" }
+    SellerChangeDecision:
+      type: object
+      additionalProperties: false
+      description: "판매자 정보 변경 요청 결정(F-07-9, SCR-065 판매자 정보 탭). 사유는 필수이고 앞뒤 공백은 지운다."
+      required: [decision, reason]
+      properties:
+        decision: { type: string, enum: [APPLIED, REJECTED], description: "APPLIED 승인(저장된 새 값 7항목 반영), REJECTED 반려(값을 바꾸지 않음)" }
+        reason: { type: string, minLength: 1, maxLength: 500, description: "승인·반려 사유(1~500자). 승인과 반려 모두 필요하다" }
+    SellerChangeDecisionResult:
+      type: object
+      description: "판매자 정보 변경 요청 결정 결과(F-07-9). APPLIED면 seller가 바뀐 값을, REJECTED면 지금 값을 그대로 싣는다."
+      properties:
+        promoterId: { type: string }
+        requestId: { type: string }
+        status: { type: string, enum: [APPLIED, REJECTED] }
+        decidedAt: { type: string, format: date-time }
+        reason: { type: string, description: "저장한 결정 사유" }
+        fields: { type: array, items: { type: string }, description: "APPLIED면 실제로 덮은 칸, REJECTED면 빈 배열" }
+        seller: { $ref: '#/components/schemas/SellerInfo' }
+    SellerProfile: { type: object, description: "파트너 판매자 정보(SCR-020 [판매자 정보], FR-052·FR-053, POL-037, ADR-0066). 공연 상세·결제 직전·예매 확인서에 판매자 정보로 보이는 값(전자상거래법 §20②)", properties: { seller: { $ref: '#/components/schemas/SellerInfo' }, verifiedAt: { type: string, format: date-time, description: "마지막 확인(PEAKET 판매 승인에 쓰인 값)" }, pendingChange: { oneOf: [{ $ref: '#/components/schemas/SellerChangeRequestState' }, { type: 'null' }], description: "검토 중인 변경 요청. 없으면 null. 바꿀 값은 pendingSellerChange에 있다" }, pendingSellerChange: { oneOf: [{ $ref: '#/components/schemas/SellerChangeSummary' }, { type: 'null' }], description: "검토 중인 변경 요청의 바꿀 값·근거 서류 참조. 없으면 null(F-07-9)" } } }
     VerificationStart:
       type: object
       description: "본인확인 시작 응답(SCR-006 본인확인 흐름, 소유자 결정 2026-10-14, ADR-0063)"
@@ -4486,6 +4528,11 @@ components:
             - $ref: '#/components/schemas/SellerInfo'
             - type: 'null'
           description: "판매자 신원정보. 아직 받지 않았으면 null"
+        pendingSellerChange:
+          oneOf:
+            - $ref: '#/components/schemas/SellerChangeSummary'
+            - type: 'null'
+          description: "검토 중인 판매자 정보 변경 요청(바꿀 값·근거 서류 참조). 없으면 null(F-07-9, SCR-065 판매자 정보 탭)"
         verifiedAt: { type: [string, 'null'], format: date-time, description: "사업자 진위 확인 시각" }
         payoutAccount:
           $ref: '#/components/schemas/OpsPayoutAccountSummary'
@@ -7831,6 +7878,42 @@ paths:
         '409': { $ref: '#/components/responses/Problem', description: "같은 파트너사에 승인 대기 중인 변경이 있음(contract-change-pending), idempotency-request-in-progress" }
         '422': { $ref: '#/components/responses/Problem', description: "바꿀 칸 없음, 지금 값과 같음, 수수료율·보증이 0~10,000bp 밖, 사유 없음·2,001자, 모르는 칸, idempotency-key-reused" }
         '503': { $ref: '#/components/responses/Problem', description: "ops-svc 승인 업무를 만들 수 없음(dependency-unavailable)" }
+  /v1/ops/promoters/{promoterId}/seller-profile-change-decisions/{requestId}:
+    post:
+      operationId: createOpsPromoterSellerProfileChangeDecision
+      tags: [ops]
+      x-peaket-roles: [operator, commander]
+      x-peaket-trace-rare: true
+      summary: "판매자 정보 변경 요청 승인·반려(7항목 반영, 사유 필수)"
+      description: "SCR-065 [판매자 정보] 검토 구획, d5 §1.6 38번(해소), settlement §6, POL-037·POL-039, ADR-0066 결정 12, F-07-9. 운영자가 판매자 정보 변경 요청(SCR-020 [변경 요청], POST /v1/partner/seller-profile/change-requests)을 승인(APPLIED)하면 promoter의 7항목(legal_name·representative·address·phone·email·business_reg_no·mail_order_report_no)을 저장된 새 값으로 덮고, 반려(REJECTED)하면 값을 바꾸지 않는다. 사유는 필수(1~500자)이고 seller_profile_change.decided_by·decision_reason에 남긴다. 결정은 operator·commander가 한다(CS 두 역할과 viewer는 403). 판매자 정보는 계약 조건이 아니므로 재인증과 2인 승인을 받지 않는다(POL-038 ⑨는 계약 조건 변경에만 적용하고 d5 §7.13·§3.3도 판매자 정보는 operator·commander가 입력·조회한다고 적는다). 같은 결정을 다시 보내면 처음 결정 시각·결과를 그대로 200으로 답하고(자연 멱등, guidelines §4), 다른 결정이면 409 seller-change-decided다. 요청이 없거나 다른 파트너사의 요청이면 같은 404다. 계좌번호 전체는 응답·감사에 싣지 않는다(정산 계좌는 payment-svc 몫, ASVS 8.2.3·14.2.6). Cache-Control: no-store"
+      security:
+        - opsCookie: []
+      parameters:
+        - name: promoterId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: requestId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SellerChangeDecision' }
+      responses:
+        '200':
+          description: "결정 결과(갱신된 판매자 정보, 같은 결정 재요청은 처음 결과)"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SellerChangeDecisionResult' }
+        '400': { $ref: '#/components/responses/Problem', description: "본문 형식 오류(decision 밖, reason 없음·500자 초과, 모르는 칸)" }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "operator·commander가 아님(seller-review-role-required)" }
+        '404': { $ref: '#/components/responses/Problem', description: "없는 파트너사·요청이거나 다른 파트너사의 요청(not-found)" }
+        '409': { $ref: '#/components/responses/Problem', description: "이미 다른 결정을 했다(seller-change-decided)" }
+        '422': { $ref: '#/components/responses/Problem', description: "사유 없음·공백(seller-change-reason-required), 저장된 요청 행이 깨졌거나 바꿀 항목이 없음(seller-change-invalid)" }
   # ---------- 3-10. 팬 조회(SCR-066) ----------
   /v1/ops/fan-lookups:
     post:

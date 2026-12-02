@@ -2,7 +2,7 @@
 // 공개 계약(openapi)에 검토 경로가 아직 없어 받는 층·저장소는 붙이지 않았고, 전이 규칙만 순수 함수로 본다.
 // 권한(operator·commander), 사유 필수, 한 번만 결정, 같은 결정 재요청의 멱등, APPLIED의 7항목 덮기를 확인한다.
 import { describe, expect, test } from 'vitest';
-import { planSellerChangeDecision, type SellerChangeDecisionInput } from '../src/modules/catalog/domain/seller-profile.js';
+import { planSellerChangeDecision, sellerChangeSummary, type SellerChangeDecisionInput } from '../src/modules/catalog/domain/seller-profile.js';
 import type { SellerRow } from '../src/modules/catalog/domain/event-detail.js';
 
 const NOW = new Date('2026-12-02T03:00:00.000Z');
@@ -127,6 +127,11 @@ describe('F-07-9 T2-06 한 번만 결정하고 같은 결정은 멱등이다', (
     expect(retry.seller.legalName).toBe('(주)피켓공연 새이름');
   });
 
+  test('F-07-9 T2-06_같은_결정의_재요청은_처음_저장한_사유를_그대로_준다', () => {
+    const retry = planSellerChangeDecision(input({ status: 'APPLIED', decidedAt: DECIDED_AT, decidedReason: '처음 저장한 사유', reason: '다른 사유로 다시 보냄' }));
+    expect(retry).toMatchObject({ kind: 'already', status: 'APPLIED', reason: '처음 저장한 사유', decidedAt: DECIDED_AT });
+  });
+
   test('F-07-9 T2-06_반려를_다시_받아도_멱등이고_APPLIED로_뒤집을_수_없다', () => {
     const retry = planSellerChangeDecision(input({ decision: 'REJECTED', status: 'REJECTED', decidedAt: DECIDED_AT }));
     expect(retry).toMatchObject({ kind: 'already', status: 'REJECTED', decidedAt: DECIDED_AT, fields: [], patch: {} });
@@ -155,5 +160,25 @@ describe('F-07-9 T2-07 저장된 요청의 모양을 다시 본다', () => {
     const out = planSellerChangeDecision(input({ changes: { items: [{ field: 'phone', newValue: '02-1' }, { field: 'phone', newValue: '02-2' }] } }));
     expect(out.patch).toEqual({ phone: '02-2' });
     expect(out.fields).toEqual(['phone']);
+  });
+});
+
+describe('F-07-9 T2-08 검토 화면용 요약', () => {
+  test('F-07-9 T2-08_바꿀_값과_근거_서류_참조를_함께_준다', () => {
+    const summary = sellerChangeSummary('req-1', changes, 'IN_REVIEW', new Date('2026-12-02T01:00:00.000Z'));
+    expect(summary).toMatchObject({ requestId: 'req-1', status: 'IN_REVIEW', requestedAt: '2026-12-02T01:00:00.000Z', identityReviewRequired: true, evidenceRef: '사업자등록증 2026-12' });
+    expect(summary.changes).toEqual(changes.items);
+    expect(summary.fields).toEqual(changes.items.map((item) => item.field));
+  });
+
+  test('F-07-9 T2-08_모양이_깨진_행은_빈_항목과_근거_없음으로_읽는다', () => {
+    expect(sellerChangeSummary('req-1', { items: [{ field: 'nope', newValue: '값' }], evidenceRef: ' ' }, 'REJECTED', new Date(0))).toMatchObject({
+      requestId: 'req-1',
+      status: 'REJECTED',
+      changes: [],
+      fields: [],
+      identityReviewRequired: false,
+    });
+    expect(sellerChangeSummary('req-1', null, 'UNKNOWN', new Date(0)).status).toBe('IN_REVIEW');
   });
 });

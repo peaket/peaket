@@ -43,6 +43,12 @@ export interface SellerChangeState {
   identityReviewRequired: boolean;
 }
 
+/** openapi SellerChangeSummary. 검토 중 요청의 바꿀 값과 근거 서류 참조를 함께 답한다(F-07-9). */
+export interface SellerChangeSummaryState extends SellerChangeState {
+  changes: SellerChangeItem[];
+  evidenceRef?: string;
+}
+
 /** 상호·대표자를 바꾸면 PEAKET 운영자가 판매자 정보를 다시 확인한다(ADR-0066 결정 12). */
 export const IDENTITY_REVIEW_FIELDS: readonly SellerProfileField[] = ['legalName', 'representative'];
 
@@ -79,6 +85,8 @@ export interface SellerChangeDecisionInput {
   now: Date;
   /** 이미 결정된 요청을 같은 결정으로 다시 부를 때의 결정 시각(없으면 now). */
   decidedAt?: Date | null;
+  /** 이미 결정된 요청을 같은 결정으로 다시 부를 때 저장된 결정 사유(없으면 이번 사유). 응답을 처음과 같게 만든다. */
+  decidedReason?: string | null;
 }
 
 export interface SellerChangeDecisionResult {
@@ -145,7 +153,7 @@ export function planSellerChangeDecision(input: SellerChangeDecisionInput): Sell
         status: input.decision,
         decidedAt: input.decidedAt ?? input.now,
         reviewer: input.reviewer,
-        reason,
+        reason: input.decidedReason ?? reason,
         fields: Object.keys(patch) as SellerProfileField[],
         patch,
         seller: input.current,
@@ -254,6 +262,23 @@ export function sellerChangeState(id: string, changes: unknown, status: string, 
     requestedAt: requestedAt.toISOString(),
     identityReviewRequired: items.some((item) => IDENTITY_REVIEW_FIELDS.includes(item.field)),
   };
+}
+
+/** 저장된 요청을 검토 화면용 요약(openapi SellerChangeSummary)으로 푼다. 바꿀 값과 근거 서류 참조를 함께 싣는다. */
+export function sellerChangeSummary(id: string, changes: unknown, status: string, requestedAt: Date): SellerChangeSummaryState {
+  const evidenceRef = storedEvidenceRef(changes);
+  return {
+    ...sellerChangeState(id, changes, status, requestedAt),
+    changes: storedItems(changes),
+    ...(evidenceRef ? { evidenceRef } : {}),
+  };
+}
+
+/** 저장된 changes jsonb의 근거 서류 참조. 없거나 모양이 다르면 undefined */
+export function storedEvidenceRef(changes: unknown): string | undefined {
+  if (typeof changes !== 'object' || changes === null) return undefined;
+  const evidenceRef = (changes as { evidenceRef?: unknown }).evidenceRef;
+  return typeof evidenceRef === 'string' && evidenceRef.trim() !== '' ? evidenceRef : undefined;
 }
 
 export function storedItems(changes: unknown): SellerChangeItem[] {

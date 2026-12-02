@@ -8,6 +8,7 @@ import { Promoters } from '../application/promoters.js';
 
 const GuaranteeKind = z.enum(['DEPOSIT', 'PERFORMANCE_BOND']);
 const PromoterParams = z.object({ promoterId: z.string().min(1).max(64) });
+const SellerChangeDecisionParams = z.object({ promoterId: z.string().min(1).max(64), requestId: z.string().min(1).max(64) });
 export const PromoterCreateBodySchema = z
   .object({
     legalName: z.string().min(1).max(100),
@@ -22,6 +23,12 @@ export const PromoterChangeBodySchema = z
     guaranteeRateBp: z.number().int().min(0).max(10_000).optional(),
     guaranteeKind: GuaranteeKind.optional(),
     reason: z.string().min(1).max(2_000),
+  })
+  .strict();
+export const SellerChangeDecisionBodySchema = z
+  .object({
+    decision: z.enum(['APPLIED', 'REJECTED']),
+    reason: z.string().min(1).max(500),
   })
   .strict();
 
@@ -61,6 +68,17 @@ const PromoterPageView = z
   })
   .passthrough();
 const ContractPageView = z.object({ items: z.array(ContractView), nextCursor: z.string().nullable() }).passthrough();
+const SellerChangeDecisionView = z
+  .object({
+    promoterId: z.string(),
+    requestId: z.string(),
+    status: z.enum(['APPLIED', 'REJECTED']),
+    decidedAt: z.string(),
+    reason: z.string(),
+    fields: z.array(z.string()),
+    seller: z.record(z.string(), z.unknown()).nullable(),
+  })
+  .passthrough();
 const ApprovalView = z.record(z.string(), z.unknown());
 
 const actorOf = (me: Principal) => ({ accountId: me.accountId, role: me.role ?? 'operator' });
@@ -121,5 +139,22 @@ export class OpsPromoterController {
     @IdempotencyRequest() once: IdempotencyRequestValue,
   ) {
     return this.promoters.requestChange(params.promoterId, body, actorOf(me), once);
+  }
+
+  /**
+   * 판매자 정보 변경 요청 검토(F-07-9, SCR-065 판매자 정보 탭). operator·commander만 결정하고 CS·viewer는 403이다.
+   * 같은 결정 재요청은 처음 결정 시각으로 같은 200이라 Idempotency-Key를 받지 않는다(guidelines §4).
+   */
+  @Post(':promoterId/seller-profile-change-decisions/:requestId')
+  @HttpCode(200)
+  @Roles(['operator', 'commander'])
+  @Header('Cache-Control', 'no-store')
+  @ContractRouteSchema({ params: SellerChangeDecisionParams, body: SellerChangeDecisionBodySchema, responses: { 200: SellerChangeDecisionView } })
+  async decideSellerChange(
+    @ContractParams(SellerChangeDecisionParams) params: z.output<typeof SellerChangeDecisionParams>,
+    @ContractBody(SellerChangeDecisionBodySchema) body: z.output<typeof SellerChangeDecisionBodySchema>,
+    @CurrentPrincipal() me: Principal,
+  ) {
+    return this.promoters.decideSellerChange(params.promoterId, params.requestId, body, actorOf(me));
   }
 }

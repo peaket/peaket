@@ -3,10 +3,21 @@
 // viewer는 메뉴에서 숨기고(들어와도 안내), CS는 읽기만 한다. 승인은 SCR-046(다음 묶음)에서 한다.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
+import type { SellerChangeSummary } from '@peaket/api-client/model';
 import { useChosenRole } from '@/features/preview-host';
 import { NoAccess } from '@/features/screen-access';
 import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
+import { useLayout } from '@/shared/lib/layout';
 import { contractProblemMessage, formatBp, formatKst, guaranteeLabel, parseBp, periodLabel, type GuaranteeKind } from '../model/contracts';
+import {
+  canDecideSellerChange,
+  decisionLabel,
+  sellerChangeRows,
+  sellerDecisionBody,
+  sellerReviewProblemMessage,
+  validateSellerDecision,
+  type SellerReviewDecision,
+} from '../model/seller-review';
 
 interface PromoterSummary {
   promoterId: string;
@@ -31,6 +42,7 @@ interface PromoterDetail {
   contract: ContractPeriod;
   pendingContractApprovalId: string | null;
   seller: Record<string, string | null> | null;
+  pendingSellerChange: SellerChangeSummary | null;
   verifiedAt: string | null;
   payoutAccount: null;
   pgRegistration: { tossSellers: unknown[]; portonePartnerRegistered: boolean };
@@ -50,8 +62,12 @@ const contractChangeCopy = (status?: string): string => {
 
 export function ConnectedPage() {
   const chosen = useChosenRole();
+  const layout = useLayout();
   const role: ConsoleRole = chosen ?? 'operator';
   const canWrite = role === 'operator' || role === 'commander';
+  const canDecide = canDecideSellerChange(role);
+  const listSpan = layout === 'phone' ? 'span-12' : 'span-5';
+  const detailSpan = layout === 'phone' ? 'span-12' : 'span-7';
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<PromoterDetail | null>(null);
@@ -70,6 +86,10 @@ export function ConnectedPage() {
   const [changeGuarantee, setChangeGuarantee] = useState('');
   const [changeKind, setChangeKind] = useState<GuaranteeKind | ''>('');
   const [changeReason, setChangeReason] = useState('');
+  const [reviewDecision, setReviewDecision] = useState<SellerReviewDecision | null>(null);
+  const [reviewReason, setReviewReason] = useState('');
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     if (!ensureConsoleApi() || !opsApiAvailable()) {
@@ -183,6 +203,31 @@ export function ConnectedPage() {
     }
   };
 
+  const decideSellerRequest = async () => {
+    const requestId = detail?.pendingSellerChange?.requestId;
+    if (!selectedId || !requestId || !reviewDecision) return;
+    const invalid = validateSellerDecision(reviewReason);
+    if (invalid) {
+      setReviewError(invalid);
+      return;
+    }
+    setReviewBusy(true);
+    setReviewError(null);
+    try {
+      const [{ createOpsPromoterSellerProfileChangeDecision, getOpsPromoter }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
+      await createOpsPromoterSellerProfileChangeDecision(selectedId, requestId, sellerDecisionBody(reviewDecision, reviewReason));
+      setNotice({ tone: 'ok', text: `판매자 정보 변경 요청을 ${decisionLabel(reviewDecision)}했습니다.` });
+      setReviewDecision(null);
+      setReviewReason('');
+      const fresh = await getOpsPromoter(selectedId);
+      setDetail(fresh.data as unknown as PromoterDetail);
+    } catch (e) {
+      setReviewError(sellerReviewProblemMessage(e));
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+
   if (!ACCESS[role]) return <NoAccess title={TITLE} role={role} who="operator·commander·CS 담당" />;
   if (load.kind === 'config') {
     return (
@@ -195,7 +240,7 @@ export function ConnectedPage() {
 
   return (
     <>
-      <div className="row between" style={{ alignItems: 'flex-end', gap: 16 }}>
+      <div className="row between" style={{ alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
         <div className="col" style={{ gap: 4 }}>
           <h1 className="t-xl">{TITLE}</h1>
           <p className="t-sm muted">파트너의 계약 수수료율·보증, 판매자 정보, 결제사 등록을 봅니다. 수수료율·보증 변경은 operator가 요청하고 요청자가 아닌 commander가 승인합니다(2인).</p>
@@ -224,7 +269,7 @@ export function ConnectedPage() {
             <h2 className="t-sm fw-b" id="h-create">파트너사 등록(첫 계약)</h2>
           </div>
           <div className="widget-body" style={{ gap: 12 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,minmax(0,1fr))', gap: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: layout === 'phone' ? '1fr' : 'repeat(4,minmax(0,1fr))', gap: 12 }}>
               <label className="field">
                 <span className="label">상호</span>
                 <input className="input" value={createName} onChange={(e) => setCreateName(e.target.value)} maxLength={100} />
@@ -255,7 +300,7 @@ export function ConnectedPage() {
       ) : null}
 
       <div className="grid-12" style={{ rowGap: 16, alignItems: 'start' }}>
-        <div className="span-5 col" style={{ gap: 16 }}>
+        <div className={`${listSpan} col`} style={{ gap: 16 }}>
           <section className="widget" aria-labelledby="h-partners">
             <div className="widget-head">
               <h2 className="t-sm fw-b" id="h-partners">파트너 {load.kind === 'ready' ? load.items.length : 0}곳</h2>
@@ -316,7 +361,7 @@ export function ConnectedPage() {
           </section>
         </div>
 
-        <div className="span-7 col" style={{ gap: 16 }}>
+        <div className={`${detailSpan} col`} style={{ gap: 16 }}>
           {!selectedId && load.kind === 'ready' ? (
             <section className="widget"><p className="t-sm muted" style={{ padding: 16 }}>왼쪽에서 파트너사를 골라 주세요.</p></section>
           ) : null}
@@ -372,7 +417,7 @@ export function ConnectedPage() {
                     {changeOpen && canWrite && !pending ? (
                       <section className="card-flat col" style={{ gap: 10, padding: 14 }} aria-labelledby="h-change">
                         <h3 className="t-sm fw-b" id="h-change">계약 조건 변경 요청</h3>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gap: 12 }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: layout === 'phone' ? '1fr' : 'repeat(3,minmax(0,1fr))', gap: 12 }}>
                           <label className="field">
                             <span className="label">수수료율(%) — 바꿀 때만</span>
                             <input className="input" inputMode="decimal" value={changeRate} onChange={(e) => setChangeRate(e.target.value)} placeholder={formatBp(current.commissionRateBp)} />
@@ -423,18 +468,110 @@ export function ConnectedPage() {
                 ) : null}
 
                 {tab === 'seller' ? (
-                  detail?.seller ? (
-                    <dl className="kv">
-                      <dt>상호</dt><dd>{detail.seller.legalName ?? detail.legalName}</dd>
-                      <dt>대표자</dt><dd>{detail.seller.representative ?? '받지 않음'}</dd>
-                      <dt>사업자등록번호</dt><dd>{detail.seller.businessRegNo ?? '받지 않음'}</dd>
-                      <dt>통신판매업 신고번호</dt><dd>{detail.seller.mailOrderReportNo ?? detail.seller.exemptionBasis ?? '받지 않음'}</dd>
-                      <dt>주소</dt><dd>{detail.seller.address ?? '받지 않음'}</dd>
-                      <dt>전화</dt><dd>{detail.seller.phone ?? '받지 않음'}</dd>
-                      <dt>이메일</dt><dd>{detail.seller.email ?? '받지 않음'}</dd>
-                      <dt>사업자 확인</dt><dd>{detail.verifiedAt ? formatKst(detail.verifiedAt) : '확인 전'}</dd>
-                    </dl>
-                  ) : <p className="t-sm muted">판매자 신원정보를 아직 받지 않았습니다. 판매 승인 요청 때 받습니다(SCR-021, 다음 묶음).</p>
+                  <>
+                    {!detail ? <p className="t-sm muted" role="status">판매자 정보를 불러오는 중…</p> : null}
+                    {detail?.seller ? (
+                      <dl className="kv">
+                        <dt>상호</dt><dd>{detail.seller.legalName ?? detail.legalName}</dd>
+                        <dt>대표자</dt><dd>{detail.seller.representative ?? '받지 않음'}</dd>
+                        <dt>사업자등록번호</dt><dd>{detail.seller.businessRegNo ?? '받지 않음'}</dd>
+                        <dt>통신판매업 신고번호</dt><dd>{detail.seller.mailOrderReportNo ?? detail.seller.exemptionBasis ?? '받지 않음'}</dd>
+                        <dt>주소</dt><dd>{detail.seller.address ?? '받지 않음'}</dd>
+                        <dt>전화</dt><dd>{detail.seller.phone ?? '받지 않음'}</dd>
+                        <dt>이메일</dt><dd>{detail.seller.email ?? '받지 않음'}</dd>
+                        <dt>사업자 확인</dt><dd>{detail.verifiedAt ? formatKst(detail.verifiedAt) : '확인 전'}</dd>
+                      </dl>
+                    ) : detail ? <p className="t-sm muted">판매자 신원정보를 아직 받지 않았습니다. 판매 승인 요청 때 받습니다(SCR-021, 다음 묶음).</p> : null}
+
+                    <section className="col" style={{ gap: 10 }} aria-labelledby="h-seller-review">
+                      <h3 className="t-sm fw-b" id="h-seller-review">판매자 정보 변경 검토</h3>
+                      {detail?.pendingSellerChange ? (
+                        <>
+                          <div className="banner banner-warning" role="status">
+                            <div className="banner-body">
+                              <span className="banner-title">검토 중인 변경 요청</span>
+                              {formatKst(detail.pendingSellerChange.requestedAt)} 접수
+                              {detail.pendingSellerChange.identityReviewRequired ? ' · 상호·대표자 변경이라 판매자 정보를 다시 확인합니다' : ''}
+                              {detail.pendingSellerChange.evidenceRef ? ` · 근거 서류: ${detail.pendingSellerChange.evidenceRef}` : ' · 근거 서류 참조 없음'}
+                            </div>
+                          </div>
+                          <div className="table-wrap">
+                            <table className="table dense">
+                              <caption className="sr-only">검토 중인 판매자 정보 변경 요청의 현재 값과 바꿀 값</caption>
+                              <thead>
+                                <tr><th scope="col">항목</th><th scope="col">지금 값</th><th scope="col">바꿀 값</th></tr>
+                              </thead>
+                              <tbody>
+                                {sellerChangeRows(detail.seller, detail.pendingSellerChange.changes).map((row) => (
+                                  <tr key={row.field}>
+                                    <th scope="row">{row.label}</th>
+                                    <td>{row.from}</td>
+                                    <td className="fw-b">{row.to}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                          {reviewDecision ? (
+                            <section className="card-flat col" style={{ gap: 10, padding: 14 }} aria-labelledby="h-seller-review-reason">
+                              <h4 className="t-sm fw-b" id="h-seller-review-reason">{decisionLabel(reviewDecision)} 사유</h4>
+                              <label className="field">
+                                <span className="label">사유(1~500자, 승인·반려 모두 필요)</span>
+                                <textarea className="input" rows={3} maxLength={500} value={reviewReason} onChange={(e) => setReviewReason(e.target.value)} />
+                              </label>
+                              {reviewError ? <p className="t-sm" role="alert">{reviewError}</p> : null}
+                              <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
+                                <button
+                                  className="btn btn-outline"
+                                  type="button"
+                                  disabled={reviewBusy}
+                                  onClick={() => {
+                                    setReviewDecision(null);
+                                    setReviewReason('');
+                                    setReviewError(null);
+                                  }}
+                                >
+                                  취소
+                                </button>
+                                <button className="btn btn-primary" type="button" disabled={reviewBusy} onClick={() => void decideSellerRequest()}>
+                                  {reviewBusy ? '처리 중…' : `${decisionLabel(reviewDecision)}하기`}
+                                </button>
+                              </div>
+                            </section>
+                          ) : null}
+                          <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
+                            <button
+                              className="btn btn-primary"
+                              type="button"
+                              disabled={!canDecide || reviewBusy}
+                              aria-disabled={!canDecide || reviewBusy}
+                              onClick={() => {
+                                setReviewDecision('APPLIED');
+                                setReviewReason('');
+                                setReviewError(null);
+                              }}
+                            >
+                              승인
+                            </button>
+                            <button
+                              className="btn btn-outline"
+                              type="button"
+                              disabled={!canDecide || reviewBusy}
+                              aria-disabled={!canDecide || reviewBusy}
+                              onClick={() => {
+                                setReviewDecision('REJECTED');
+                                setReviewReason('');
+                                setReviewError(null);
+                              }}
+                            >
+                              반려
+                            </button>
+                          </div>
+                          {!canDecide ? <p className="hint">판매자 정보 검토는 operator·commander만 할 수 있습니다. CS는 읽기만 합니다.</p> : null}
+                        </>
+                      ) : detail ? <p className="t-sm muted">검토할 판매자 정보 변경 요청이 없습니다.</p> : null}
+                    </section>
+                  </>
                 ) : null}
 
                 {tab === 'pg' ? (

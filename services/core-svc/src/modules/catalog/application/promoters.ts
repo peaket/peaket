@@ -15,6 +15,7 @@ import {
   type PromoterDetail,
   type PromoterPage,
 } from '../domain/promoter-contract.js';
+import { sellerChangeSummary, SellerProfileProblem, type SellerChangeDecision } from '../domain/seller-profile.js';
 import { PAYOUT_REGISTRATION, type PayoutRegistrationPort } from '../domain/payout-registration-port.js';
 import { payoutRegistrationOf } from './payout-registration-view.js';
 import { OPS_APPROVAL_CLIENT, PROMOTER_STORE, type OpsApprovalClient, type OpsPromoterActor, type PromoterCreateInput, type PromoterStore, type ReservedContractChange } from '../domain/promoter-ports.js';
@@ -28,6 +29,11 @@ export interface PromoterListQuery {
 export interface PromoterCreateBody extends PromoterCreateInput {}
 
 export interface PromoterChangeBody extends ContractTermsChange {}
+
+export interface SellerChangeDecisionBody {
+  decision: SellerChangeDecision;
+  reason: string;
+}
 
 export interface ContractApprovalApplyInput {
   commissionRateBp?: number | undefined;
@@ -44,6 +50,7 @@ const guard = async <T>(fn: () => Promise<T>): Promise<T> => {
     return await fn();
   } catch (e) {
     if (e instanceof ContractTermsProblem) throw new ProblemError({ type: e.type, status: e.status, title: e.title });
+    if (e instanceof SellerProfileProblem) throw new ProblemError({ type: e.type, status: e.status, title: e.title, ...(e.detail !== undefined ? { detail: e.detail } : {}) });
     throw e;
   }
 };
@@ -87,6 +94,18 @@ const periodView = (p: PromoterContractPeriod) => ({
   approvalId: p.approvalId,
 });
 
+/** 결정 응답의 판매자 7항목. 상호만 있는 파트너도 null이 아니라 객체로 답한다(검토 결과를 읽을 수 있게). */
+const sellerView = (s: { legalName: string; representative: string | null; address: string | null; phone: string | null; email: string | null; businessRegNo: string | null; mailOrderReportNo: string | null; exemptionBasis: string | null }) => ({
+  legalName: s.legalName,
+  representative: s.representative,
+  address: s.address,
+  phone: s.phone,
+  email: s.email,
+  businessRegNo: s.businessRegNo,
+  mailOrderReportNo: s.mailOrderReportNo,
+  ...(s.exemptionBasis ? { exemptionBasis: s.exemptionBasis } : {}),
+});
+
 /** 상세 응답의 계약 기간을 문자열 시각으로 바꾼다(openapi date-time). 지급대행 등록 값은 payment 등록 읽기에서 온다(F-07-7, ADR-0370 결정 4) */
 const detailView = (d: PromoterDetail, registration: Awaited<ReturnType<typeof payoutRegistrationOf>>) => ({
   promoterId: d.promoterId,
@@ -94,6 +113,7 @@ const detailView = (d: PromoterDetail, registration: Awaited<ReturnType<typeof p
   contract: periodView(d.contract),
   pendingContractApprovalId: d.pendingContractApprovalId,
   seller: d.seller,
+  pendingSellerChange: d.pendingSellerChange ? sellerChangeSummary(d.pendingSellerChange.id, d.pendingSellerChange.changes, d.pendingSellerChange.status, d.pendingSellerChange.requestedAt) : null,
   verifiedAt: d.verifiedAt ? d.verifiedAt.toISOString() : null,
   payoutAccount: registration.payoutAccount,
   pgRegistration: registration.pgRegistration,
@@ -182,6 +202,51 @@ export class Promoters {
       }
       this.logger?.info({ event: 'contract_change_requested', promoterId, approvalId, fromBp: reserved.current.commissionRateBp, toBp: requested.commissionRateBp, rate: formatBp(requested.commissionRateBp) }, '계약 조건 변경을 요청했다');
       return approvalView({ approvalId, promoterId, actor, reasonText, current: reserved.current, requested, now });
+    });
+  }
+
+  /**
+   * 판매자 정보 변경 요청 검토(F-07-9). operator·commander가 승인(APPLIED)·반려(REJECTED)하고 사유를 남긴다.
+   * 판매자 정보는 계약 조건이 아니므로 재인증·2인 승인을 받지 않는다(POL-038 ⑨·d5 §7.13).
+   * 같은 결정 재요청은 저장된 결정 시각으로 같은 200을 주고, 다른 결정은 409다(도메인 planSellerChangeDecision).
+   */
+  async decideSellerChange(promoterId: string, requestId: string, body: SellerChangeDecisionBody, actor: OpsPromoterActor) {
+    return guard(async () => {
+      const result = await this.store.decideSellerChange({
+        promoterId,
+        requestId,
+        decision: body.decision,
+        reason: body.reason,
+        reviewer: actor,
+        now: new Date(this.clock.now()),
+      });
+      if (result === 'not-found') throw notFound();
+      // 감사 로그: 누가·언제·무엇을·왜. 바뀐 칸의 전후 값만 싣고 계좌번호는 원래 이 흐름에 없다.
+      if (result.kind === 'decided') {
+        this.logger?.info(
+          {
+            event: 'seller_profile_change_decided',
+            promoterId,
+            requestId,
+            decision: result.status,
+            reviewerAccountId: actor.accountId,
+            reviewerRole: actor.role,
+            reason: result.reason,
+            decidedAt: result.decidedAt.toISOString(),
+            changes: result.fields.map((field) => ({ field, from: result.before[field], to: result.seller[field] })),
+          },
+          '판매자 정보 변경 요청을 결정했다',
+        );
+      }
+      return {
+        promoterId,
+        requestId,
+        status: result.status,
+        decidedAt: result.decidedAt.toISOString(),
+        reason: result.reason,
+        fields: result.fields,
+        seller: sellerView(result.seller),
+      };
     });
   }
 }

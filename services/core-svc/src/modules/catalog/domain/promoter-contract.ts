@@ -60,6 +60,15 @@ export interface SellerInfo {
   exemptionBasis?: string | null;
 }
 
+/** 판매자 정보 변경 요청의 저장 모양(검토 화면용, F-07-9). changes jsonb는 유스케이스가 요약으로 푼다. */
+export interface PendingSellerChange {
+  id: string;
+  changes: unknown;
+  status: string;
+  requestedAt: Date;
+  decidedAt: Date | null;
+}
+
 /** 파트너사 상세(openapi OpsPromoterDetail). 결제사의 셀러·파트너 ID 원문은 없다 */
 export interface PromoterDetail {
   promoterId: string;
@@ -67,6 +76,8 @@ export interface PromoterDetail {
   contract: PromoterContractPeriod;
   pendingContractApprovalId: string | null;
   seller: SellerInfo | null;
+  /** 검토 중인 판매자 정보 변경 요청. 없으면 null(F-07-9) */
+  pendingSellerChange: PendingSellerChange | null;
   verifiedAt: Date | null;
   /** 저장소는 늘 null이다. 응답 값은 유스케이스가 payment 등록 읽기로 채운다(F-07-7, ADR-0370 결정 4) */
   payoutAccount: null;

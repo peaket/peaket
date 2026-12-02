@@ -85,6 +85,10 @@ export const sellerProfileChange = pgTable(
     status: text('status').notNull().default('IN_REVIEW'),
     requestedAt: at('requested_at').notNull().defaultNow(),
     decidedAt: at('decided_at'),
+    /** 검토한 관리 계정(operator·commander, F-07-9) */
+    decidedBy: uuid('decided_by'),
+    /** 승인·반려 사유(1~500자, F-07-9) */
+    decisionReason: text('decision_reason'),
   },
   (t) => [
     check('seller_profile_change_status_check', sql`${t.status} in ('IN_REVIEW', 'APPLIED', 'REJECTED')`),

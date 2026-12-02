@@ -1,6 +1,8 @@
 // 파트너사·계약 저장소와 ops 승인 업무 클라이언트의 포트(BAT-615 LCH-070, ADR-0320).
 // 관제 경로는 core_ops 풀로, 상품 게시의 수수료율 읽기는 core_partner 풀로 접속한다(ADR-0320 결정 8).
 import type { ContractTerms, ContractTermsChange, PromoterContractPage, PromoterDetail, PromoterPage, PromoterSummary, PromoterContractPeriod } from './promoter-contract.js';
+import type { SellerRow } from './event-detail.js';
+import type { SellerChangeDecision, SellerProfileField } from './seller-profile.js';
 
 /** 멱등 요청 값(플랫폼 IdempotencyRequest와 모양이 같다). 도메인 층이 바깥 의존을 모르게 구조로 받는다 */
 export interface Once {
@@ -37,6 +39,32 @@ export interface ReplayedChange {
 
 export type ReserveChangeResult = ReservedContractChange | 'not-found' | 'pending' | 'no-contract' | ReplayedChange;
 
+/** 판매자 정보 변경 요청 결정 저장 입력(F-07-9). */
+export interface SellerChangeDecisionWrite {
+  promoterId: string;
+  requestId: string;
+  decision: SellerChangeDecision;
+  /** 도메인이 trim·1~500자를 다시 본다. */
+  reason: string;
+  reviewer: OpsPromoterActor;
+  now: Date;
+}
+
+/** 판매자 정보 변경 요청 결정 결과. before·seller는 감사 로그의 전후 값을 만드는 데 쓴다. */
+export interface SellerChangeDecisionDone {
+  kind: 'decided' | 'already';
+  promoterId: string;
+  requestId: string;
+  status: SellerChangeDecision;
+  decidedAt: Date;
+  reason: string;
+  fields: SellerProfileField[];
+  before: SellerRow;
+  seller: SellerRow;
+}
+
+export type SellerChangeDecisionOutcome = SellerChangeDecisionDone | 'not-found';
+
 export interface PromoterStore {
   list(q: { q?: string | undefined; cursor?: string | undefined; limit: number }): Promise<PromoterPage>;
   /** 없으면 undefined(다른 테넌트라는 개념이 없는 관제 경로) */
@@ -57,6 +85,12 @@ export interface PromoterStore {
   summary(promoterId: string): Promise<PromoterSummary | undefined>;
   /** 그 파트너의 지금 계약 수수료율. 계약이 없으면 undefined(임의 1000bp를 만들지 않는다) */
   currentCommissionRateBp(promoterId: string): Promise<number | undefined>;
+  /**
+   * 판매자 정보 변경 요청을 승인(APPLIED)·반려(REJECTED)한다. 요청 행과 promoter 행을 잠그고,
+   * 같은 결정 재요청은 처음 결정 시각으로 같은 결과를 돌려준다(도메인 planSellerChangeDecision).
+   * 없는 파트너·요청이거나 다른 파트너의 요청이면 'not-found'다.
+   */
+  decideSellerChange(q: SellerChangeDecisionWrite): Promise<SellerChangeDecisionOutcome>;
 }
 
 /** core-svc가 ops-svc의 내부 승인 생성 경로를 부른다. 같은 승인 ID 재호출은 같은 답이다 */

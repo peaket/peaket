@@ -11,6 +11,8 @@
  */
 import * as zod from 'zod';
 
+
+
 export const OpsPromoterDetail = zod.object({
   "promoterId": zod.string().optional(),
   "legalName": zod.string().optional(),
@@ -33,6 +35,18 @@ export const OpsPromoterDetail = zod.object({
   "mailOrderReportNo": zod.string().optional().describe('통신판매업 신고번호. 없으면 exemptionBasis 필수'),
   "exemptionBasis": zod.string().optional()
 }).describe('판매자 신원정보(전자상거래법 §20②, POL-037)'),zod.null()]).optional().describe('판매자 신원정보. 아직 받지 않았으면 null'),
+  "pendingSellerChange": zod.union([zod.object({
+  "requestId": zod.string().optional(),
+  "status": zod.enum(['IN_REVIEW', 'APPLIED', 'REJECTED']).optional(),
+  "fields": zod.array(zod.string()).optional().describe('바뀌는 항목 이름(changes의 field와 같은 차례)'),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "identityReviewRequired": zod.boolean().optional().describe('상호(legalName)나 대표자(representative)를 바꾸면 true(ADR-0066 결정 12)'),
+  "changes": zod.array(zod.object({
+  "field": zod.enum(['legalName', 'representative', 'address', 'phone', 'email', 'businessRegNo', 'mailOrderReportNo']),
+  "newValue": zod.string().min(1)
+})).optional(),
+  "evidenceRef": zod.string().optional().describe('근거 서류 참조(파일은 받지 않는다)')
+}).describe('판매자 정보 변경 요청의 요약(SCR-020 [판매자 정보]·SCR-065 판매자 정보 탭, F-07-9). 바꿀 7항목 가운데 바뀌는 값과 근거 서류 참조를 함께 싣는다. 계좌번호는 이 요청에 없다.'),zod.null()]).optional().describe('검토 중인 판매자 정보 변경 요청(바꿀 값·근거 서류 참조). 없으면 null(F-07-9, SCR-065 판매자 정보 탭)'),
   "verifiedAt": zod.iso.datetime({"offset":true}).nullish().describe('사업자 진위 확인 시각'),
   "payoutAccount": zod.object({
   "bankCode": zod.string().optional(),

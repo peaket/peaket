@@ -122,6 +122,7 @@ export type OperationId =
   | 'createOpsPlace'
   | 'createOpsPromoter'
   | 'createOpsPromoterContractTermChange'
+  | 'createOpsPromoterSellerProfileChangeDecision'
   | 'createOpsReceivableBilling'
   | 'createOpsReceivableCollection'
   | 'createOpsReceivableGuaranteeCollection'
@@ -563,6 +564,7 @@ export const OPERATIONS = {
   createOpsPlace: {operationId: "createOpsPlace",method: "POST",path: "/v1/ops/places",host: "ops-api",kind: "write",cookie: true},
   createOpsPromoter: {operationId: "createOpsPromoter",method: "POST",path: "/v1/ops/promoters",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsPromoterContractTermChange: {operationId: "createOpsPromoterContractTermChange",method: "POST",path: "/v1/ops/promoters/{promoterId}/contract-term-changes",host: "ops-api",kind: "write",idempotent: true,cookie: true},
+  createOpsPromoterSellerProfileChangeDecision: {operationId: "createOpsPromoterSellerProfileChangeDecision",method: "POST",path: "/v1/ops/promoters/{promoterId}/seller-profile-change-decisions/{requestId}",host: "ops-api",kind: "write",cookie: true},
   createOpsReceivableBilling: {operationId: "createOpsReceivableBilling",method: "POST",path: "/v1/ops/receivables/{receivableId}/billing",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsReceivableCollection: {operationId: "createOpsReceivableCollection",method: "POST",path: "/v1/ops/receivables/{receivableId}/collections",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsReceivableGuaranteeCollection: {operationId: "createOpsReceivableGuaranteeCollection",method: "POST",path: "/v1/ops/receivables/{receivableId}/guarantee-collections",host: "ops-api",kind: "write",idempotent: true,cookie: true},

@@ -4,7 +4,9 @@ import { timingSafeEqual } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
 import { idempotencyKeyReused, type IdempotencyRequest } from '@peaket/platform';
 import { currentPeriod, isSameApproval, sellerInfoOf, type ContractTerms, type PromoterContractPage, type PromoterDetail, type PromoterPage, type PromoterSummary } from '../domain/promoter-contract.js';
-import type { OpsPromoterActor, PromoterCreateInput, PromoterStore, PromoterTermsQuery, ReservedContractChange, ReserveChangeResult } from '../domain/promoter-ports.js';
+import { planSellerChangeDecision } from '../domain/seller-profile.js';
+import type { SellerRow } from '../domain/event-detail.js';
+import type { OpsPromoterActor, PromoterCreateInput, PromoterStore, PromoterTermsQuery, ReservedContractChange, ReserveChangeResult, SellerChangeDecisionOutcome, SellerChangeDecisionWrite } from '../domain/promoter-ports.js';
 import { CONTRACT_CHANGE_IDEMPOTENCY_SCOPE } from '../domain/promoter-ports.js';
 import type { MemoryCatalogRepository, MemoryPromoter, MemoryPromoterContract } from './memory-catalog-repository.js';
 
@@ -25,6 +27,18 @@ const decodeTermCursor = (cursor: string): Date | undefined => {
   const d = new Date(Buffer.from(cursor, 'base64url').toString('utf8'));
   return Number.isNaN(d.getTime()) ? undefined : d;
 };
+
+/** 메모리 파트너 행의 판매자 8칸(도메인 SellerRow) */
+const sellerRowOf = (p: MemoryPromoter): SellerRow => ({
+  legalName: p.legalName,
+  representative: p.representative,
+  address: p.address,
+  phone: p.phone,
+  email: p.email,
+  businessRegNo: p.businessRegNo,
+  mailOrderReportNo: p.mailOrderReportNo,
+  exemptionBasis: p.exemptionBasis,
+});
 
 export class MemoryPromoterStore implements PromoterStore {
   readonly #idempotency = new Map<string, { hash: Buffer; resultRef: string }>();
@@ -61,12 +75,14 @@ export class MemoryPromoterStore implements PromoterStore {
     const periods = this.repo.promoterContracts.get(promoterId) ?? [];
     const current = currentPeriod(periods);
     if (!current) return undefined;
+    const pending = (this.repo.sellerChanges.get(promoterId) ?? []).find((c) => c.status === 'IN_REVIEW');
     return {
       promoterId,
       legalName: p.legalName,
       contract: { ...current },
       pendingContractApprovalId: p.pendingContractApprovalId,
       seller: sellerInfoOf(p),
+      pendingSellerChange: pending ? { id: pending.id, changes: pending.changes, status: pending.status, requestedAt: pending.requestedAt, decidedAt: pending.decidedAt } : null,
       verifiedAt: p.verifiedAt,
       payoutAccount: null,
       pgRegistration: { tossSellers: [], portonePartnerRegistered: false },
@@ -179,6 +195,48 @@ export class MemoryPromoterStore implements PromoterStore {
     this.repo.promoterContracts.set(promoterId, periods.map((x) => (x.id === closed.id ? closed : x)).concat(nextPeriod).sort((a, b) => a.validFrom.getTime() - b.validFrom.getTime()));
     this.repo.promoters.set(promoterId, { ...p, commissionRateBp: next.commissionRateBp, pendingContractApprovalId: null });
     return { kind: 'applied', validFrom: approvedAt };
+  }
+
+  async decideSellerChange(q: SellerChangeDecisionWrite): Promise<SellerChangeDecisionOutcome> {
+    const p = this.repo.promoters.get(q.promoterId);
+    if (!p) return 'not-found';
+    const change = (this.repo.sellerChanges.get(q.promoterId) ?? []).find((c) => c.id === q.requestId);
+    if (!change) return 'not-found';
+    const before = sellerRowOf(p);
+    const result = planSellerChangeDecision({
+      requestId: change.id,
+      status: change.status,
+      changes: change.changes,
+      current: before,
+      decision: q.decision,
+      reason: q.reason,
+      reviewer: { accountId: q.reviewer.accountId, role: q.reviewer.role },
+      now: q.now,
+      decidedAt: change.decidedAt,
+      decidedReason: change.decisionReason ?? null,
+    });
+    if (result.kind === 'decided') {
+      change.status = result.status;
+      change.decidedAt = result.decidedAt;
+      change.decidedBy = q.reviewer.accountId;
+      change.decisionReason = result.reason;
+      if (result.status === 'APPLIED') {
+        const next = { ...p, ...result.patch };
+        this.repo.promoters.set(q.promoterId, next);
+        this.repo.sellerNames.set(q.promoterId, next.legalName);
+      }
+    }
+    return {
+      kind: result.kind,
+      promoterId: q.promoterId,
+      requestId: q.requestId,
+      status: result.status,
+      decidedAt: result.decidedAt,
+      reason: result.reason,
+      fields: result.fields,
+      before,
+      seller: result.seller,
+    };
   }
 
   async summary(promoterId: string): Promise<PromoterSummary | undefined> {

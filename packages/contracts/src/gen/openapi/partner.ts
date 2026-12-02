@@ -1149,6 +1149,9 @@ export const PutPartnerPayoutAccountResponse = zod.object({
  * FR-052, FR-053, POL-037, 추천 적용 2026-10-19, ADR-0066. 공연 상세·결제 직전·예매 확인서에 판매자 정보로 보이는 값이고 PEAKET 판매 승인에 쓰인 값이다(전자상거래법 §20②). 소속 파트너만, 파트너 관리자·실무자 모두 읽는다
  * @summary 판매자 정보(판매자 신원정보 7항목, 마지막 확인, 검토 중인 변경 요청)
  */
+
+
+
 export const GetPartnerSellerProfileResponse = zod.object({
   "seller": zod.object({
   "legalName": zod.string(),
@@ -1167,7 +1170,19 @@ export const GetPartnerSellerProfileResponse = zod.object({
   "fields": zod.array(zod.string()).optional(),
   "requestedAt": zod.iso.datetime({"offset":true}).optional(),
   "identityReviewRequired": zod.boolean().optional().describe('상호(legalName)나 대표자(representative)를 바꾸면 true. PEAKET 운영자가 판매자 정보를 다시 확인한다(판매자 정보 재승인, POL-039, docs/planning/03 §2.14). 공연의 판매 재승인은 아니며 확인이 끝날 때까지 지금 정보가 보인다(ADR-0066 결정 12)')
-}),zod.null()]).optional().describe('검토 중인 변경 요청. 없으면 null')
+}),zod.null()]).optional().describe('검토 중인 변경 요청. 없으면 null. 바꿀 값은 pendingSellerChange에 있다'),
+  "pendingSellerChange": zod.union([zod.object({
+  "requestId": zod.string().optional(),
+  "status": zod.enum(['IN_REVIEW', 'APPLIED', 'REJECTED']).optional(),
+  "fields": zod.array(zod.string()).optional().describe('바뀌는 항목 이름(changes의 field와 같은 차례)'),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "identityReviewRequired": zod.boolean().optional().describe('상호(legalName)나 대표자(representative)를 바꾸면 true(ADR-0066 결정 12)'),
+  "changes": zod.array(zod.object({
+  "field": zod.enum(['legalName', 'representative', 'address', 'phone', 'email', 'businessRegNo', 'mailOrderReportNo']),
+  "newValue": zod.string().min(1)
+})).optional(),
+  "evidenceRef": zod.string().optional().describe('근거 서류 참조(파일은 받지 않는다)')
+}).describe('판매자 정보 변경 요청의 요약(SCR-020 [판매자 정보]·SCR-065 판매자 정보 탭, F-07-9). 바꿀 7항목 가운데 바뀌는 값과 근거 서류 참조를 함께 싣는다. 계좌번호는 이 요청에 없다.'),zod.null()]).optional().describe('검토 중인 변경 요청의 바꿀 값·근거 서류 참조. 없으면 null(F-07-9)')
 }).describe('파트너 판매자 정보(SCR-020 [판매자 정보], FR-052·FR-053, POL-037, ADR-0066). 공연 상세·결제 직전·예매 확인서에 판매자 정보로 보이는 값(전자상거래법 §20②)')
 
 /**

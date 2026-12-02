@@ -79,7 +79,7 @@ export class MemoryCatalogRepository implements CatalogRepository {
   /** 파트너사 ID → 계약 기간(오래된 차례) */
   readonly promoterContracts = new Map<string, MemoryPromoterContract[]>();
   /** 판매자 정보 변경 요청(검토 중 포함, 파트너별 최근 차례). F-07-3 */
-  readonly sellerChanges = new Map<string, { id: string; promoterId: string; changes: unknown; status: 'IN_REVIEW' | 'APPLIED' | 'REJECTED'; requestedAt: Date; decidedAt: Date | null }[]>();
+  readonly sellerChanges = new Map<string, { id: string; promoterId: string; changes: unknown; status: 'IN_REVIEW' | 'APPLIED' | 'REJECTED'; requestedAt: Date; decidedAt: Date | null; decidedBy?: string; decisionReason?: string }[]>();
   /** 판매자 정보 변경 요청 멱등 기록. 플랫폼 지문과 처음 응답을 함께 둔다 */
   #sellerOnce = new Map<string, { hash: Buffer; result: string }>();
   #sellerQueue: Promise<unknown> = Promise.resolve();
