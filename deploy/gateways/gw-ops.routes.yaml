@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-ops.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 5b395fb60a0981677daf845a3b159441e667a963ed924602fc24f913c572b62a
+# openapi info.version 1.0.0-draft · 계약 sha256 7c5a388ff2930381ef959f93065798eb3f6af64d9a264b117e0d8697e9beca1e
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -1273,15 +1273,15 @@ spec:
           method: OPTIONS
         - path:
             type: RegularExpression
-            value: /v1/ops/cases/[^/]+/verification-appeal-decision
+            value: /v1/ops/cases/[^/]+/ticket-reissue
           method: POST
         - path:
             type: RegularExpression
-            value: /v1/ops/cases/[^/]+/verification-appeal-decision
+            value: /v1/ops/cases/[^/]+/ticket-reissue
           method: OPTIONS
         - path:
-            type: Exact
-            value: /v1/ops/command-dry-runs
+            type: RegularExpression
+            value: /v1/ops/cases/[^/]+/verification-appeal-decision
           method: POST
       filters:
         - type: RequestHeaderModifier
@@ -1306,6 +1306,14 @@ spec:
           port: 8080
     - matches:
         - path:
+            type: RegularExpression
+            value: /v1/ops/cases/[^/]+/verification-appeal-decision
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/command-dry-runs
+          method: POST
+        - path:
             type: Exact
             value: /v1/ops/command-dry-runs
           method: OPTIONS
@@ -1552,14 +1560,6 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/ops/compliance/notices/[^/]+/documents
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/compliance/notices/[^/]+/takedown
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/compliance/notices/[^/]+/takedown
           method: OPTIONS
       filters:
         - type: RequestHeaderModifier
@@ -1601,6 +1601,14 @@ spec:
     - matches:
         - path:
             type: RegularExpression
+            value: /v1/ops/compliance/notices/[^/]+/takedown
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/compliance/notices/[^/]+/takedown
+          method: OPTIONS
+        - path:
+            type: RegularExpression
             value: /v1/ops/compliance/notices/[^/]+/withdrawal
           method: POST
         - path:
@@ -1846,14 +1854,6 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/ops/fraud-cases/[^/]+/action-requests
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fraud-cases/[^/]+/action-requests
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fraud-cases/[^/]+/appeal-requests
           method: POST
       filters:
         - type: RequestHeaderModifier
@@ -1879,6 +1879,14 @@ spec:
     - matches:
         - path:
             type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+/action-requests
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+/appeal-requests
+          method: POST
+        - path:
+            type: RegularExpression
             value: /v1/ops/fraud-cases/[^/]+/appeal-requests
           method: OPTIONS
         - path:
@@ -2125,14 +2133,6 @@ spec:
             type: RegularExpression
             value: /v1/ops/research-exports/[^/]+
           method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/scanner-devices
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/scanner-devices
-          method: POST
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -2171,6 +2171,14 @@ spec:
     - ops-api.peaket.example
   rules:
     - matches:
+        - path:
+            type: Exact
+            value: /v1/ops/scanner-devices
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/scanner-devices
+          method: POST
         - path:
             type: Exact
             value: /v1/ops/scanner-devices
