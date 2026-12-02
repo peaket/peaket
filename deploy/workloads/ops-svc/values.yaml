@@ -11,6 +11,13 @@ name: ops-svc
 # staging·prod·demo는 이 값이 없으면 시작하지 않는다. local·ci만 재인증 Redis로 닫힌 대역을 쓴다.
 secretEnvFrom: ops-svc-secrets
 
+# 부정 예매 증거 저장소(F-04-14). staging·prod 환경 값이 셋을 함께 채운다. 비우면 증거 경로가 404다.
+evidence:
+  bucket: ""
+  kmsKeyId: ""
+  quarantineBucket: ""
+  s3Endpoint: ""
+
 managementPort: 9464
 
 service:

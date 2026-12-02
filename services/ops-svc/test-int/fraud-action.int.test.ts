@@ -138,4 +138,94 @@ describe('F-04-13 ops DB 통합', () => {
     const lifted = await raw.query('select status, version from booking_restriction where id = $1', [activeId]);
     expect(lifted.rows[0]).toEqual({ status: 'LIFTED', version: '3' });
   });
+
+  test('FX-T12 78 [ASVS v5.0.0-2.1.2] 0037은 approval_summary_view·booking_restriction과 열린 승인 부분 유일 인덱스를 실제 DB에 적용한다', async () => {
+    const pk = await raw.query(`
+      select a.attname
+      from pg_index i
+      join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey)
+      where i.indrelid = 'approval_summary_view'::regclass and i.indisprimary
+      order by array_position(i.indkey, a.attnum)
+    `);
+    expect(pk.rows.map((r: any) => r.attname)).toEqual(['approval_id', 'admin_account_id']);
+
+    const fk = await raw.query(`
+      select confrelid::regclass::text as target
+      from pg_constraint
+      where conrelid = 'approval_summary_view'::regclass and contype = 'f'
+    `);
+    expect(fk.rows.map((r: any) => r.target)).toEqual(['approval_request']);
+
+    const checks = await raw.query(`
+      select conname, pg_get_constraintdef(oid) as def
+      from pg_constraint
+      where conrelid = 'booking_restriction'::regclass and contype = 'c'
+      order by conname
+    `);
+    const defs = checks.rows.map((r: any) => r.def).join('\n');
+    expect(defs).toMatch(/reason_code.*FRAUD/);
+    expect(defs).toMatch(/status.*ACTIVE.*LIFTED.*EXPIRED/);
+    expect(defs).toMatch(/version >= 1/);
+
+    const indexes = await raw.query(`
+      select indexname from pg_indexes
+      where tablename = 'booking_restriction'
+      order by indexname
+    `);
+    expect(indexes.rows.map((r: any) => r.indexname)).toEqual(
+      expect.arrayContaining(['booking_restriction_account_status_idx', 'booking_restriction_case_idx']),
+    );
+
+    const partial = await raw.query(`
+      select indexdef from pg_indexes
+      where tablename = 'approval_request' and indexname = 'approval_request_fraud_open_uq'
+    `);
+    expect(partial.rows[0]?.indexdef).toMatch(/FRAUD_ACTION/);
+    expect(partial.rows[0]?.indexdef).toMatch(/PENDING_APPROVAL/);
+    expect(partial.rows[0]?.indexdef).toMatch(/EXECUTING/);
+    expect(partial.rows[0]?.indexdef).toMatch(/FAILED/);
+  });
+
+  test('FX-T12 79 [ASVS v5.0.0-2.1.2] ops_app 역할은 승인 요약·이용 제한을 넣고 읽을 수 있지만 지우거나 요약을 고칠 수 없다(역할 예외)', async () => {
+    const Store = mod.DrizzleFraudApprovalStore as any;
+    const approvals = new Store(database);
+    const c = caseOf();
+    await store.putCase(c as any);
+    const approvalId = uuid();
+    await approvals.request(
+      { approvalId, caseId: c.caseId, eventId: c.eventId, action: 'RESTRICT', accountIds: [id(1)], targets: [], restrictionEndsAtMs: NOW + 30 * DAY, reason: '제한', requestedBy: c.assigneeId, dueAtMs: NOW + DAY, nowMs: NOW },
+      { idem: { accountRef: c.assigneeId, operation: 'CREATE_FRAUD_ACTION_REQUEST', key: uuid(), requestHash: new Uint8Array(32) }, result: { approvalId }, audit: { recordType: 'ADMIN_DATA_ACCESS', recordId: approvalId, payload: { action: 'REQUEST' }, nowMs: NOW }, events: [] },
+    );
+    const adminId = uuid();
+    const restrictionId = uuid();
+    try {
+      await raw.query('SET ROLE ops_app');
+      await raw.query('insert into approval_summary_view (approval_id, admin_account_id, first_viewed_at) values ($1, $2, $3)', [approvalId, adminId, new Date(NOW)]);
+      const viewed = await raw.query('select first_viewed_at from approval_summary_view where approval_id = $1 and admin_account_id = $2', [approvalId, adminId]);
+      expect(viewed.rows).toHaveLength(1);
+      await expect(raw.query('update approval_summary_view set first_viewed_at = now() where approval_id = $1', [approvalId])).rejects.toThrow();
+      await expect(raw.query('delete from approval_summary_view where approval_id = $1', [approvalId])).rejects.toThrow();
+
+      await raw.query(
+        `insert into booking_restriction (id, account_id, reason_code, fraud_case_id, confirmed_by, starts_at, ends_at, appeal_due_at, status, version)
+         values ($1, $2, 'FRAUD', $3, $4, now(), now() + interval '30 days', now() + interval '31 days', 'ACTIVE', 1)`,
+        [restrictionId, uuid(), c.caseId, c.assigneeId],
+      );
+      await raw.query('update booking_restriction set status = $1, version = version + 1 where id = $2', ['LIFTED', restrictionId]);
+      await expect(raw.query('delete from booking_restriction where id = $1', [restrictionId])).rejects.toThrow();
+
+      const insertOp = (operation: string) =>
+        raw.query(
+          "insert into idempotency_record (account_ref, operation, idempotency_key, request_hash, created_at) values ('ops-test', $1, $2, decode(repeat('aa', 32), 'hex'), now())",
+          [operation, uuid()],
+        );
+      await insertOp('CREATE_FRAUD_ACTION_REQUEST');
+      await insertOp('CLEAR_FRAUD_CASE');
+      await expect(insertOp('NOT_A_FRAUD_OPERATION')).rejects.toThrow();
+    } finally {
+      await raw.query('RESET ROLE');
+    }
+    const after = await raw.query('select status, version from booking_restriction where id = $1', [restrictionId]);
+    expect(after.rows[0]).toEqual({ status: 'LIFTED', version: '2' });
+  });
 });

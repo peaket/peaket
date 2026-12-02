@@ -53,7 +53,7 @@ function CheckGroup({
     <fieldset className="col" style={{ gap: 4, border: 0, padding: 0, margin: 0 }}>
       <legend className="t-xs muted">{title}</legend>
       {values.map((value) => (
-        <label key={value} className="row t-sm" style={{ gap: 6 }}>
+        <label key={value} className="row t-sm fx-check" style={{ gap: 6 }}>
           <input type="checkbox" checked={selected.includes(value)} onChange={() => onToggle(value)} />
           {label(value)}
         </label>
@@ -127,7 +127,7 @@ export function ReplayFilters({
             <fieldset className="col" style={{ gap: 4, border: 0, padding: 0, margin: 0 }}>
               <legend className="t-xs muted">묶음</legend>
               {[0, 1].map((value) => (
-                <label key={value} className="row t-sm" style={{ gap: 6 }}>
+                <label key={value} className="row t-sm fx-check" style={{ gap: 6 }}>
                   <input type="radio" name="fx-member" checked={member === value} onChange={() => update({ member: value as 0 | 1 })} />
                   {value === 1 ? '묶음 계정' : '나머지'}
                 </label>

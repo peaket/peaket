@@ -11,6 +11,7 @@ import {
   HeadBucketCommand,
   HeadObjectCommand,
   ListObjectVersionsCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -20,6 +21,7 @@ import * as inv from '../src/modules/investigations/index.js';
 const MOTO_IMAGE = 'motoserver/moto:5.2.5';
 const REGION = 'ap-northeast-2';
 const BUCKET = 'peaket-it-evidence';
+const QUARANTINE = 'peaket-it-evidence-quarantine';
 const docker = (args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000 }).trim();
 
 let container = '';
@@ -28,6 +30,8 @@ let s3: S3Client;
 let kms: KMSClient;
 let kmsKeyId = '';
 let store: any;
+let disposer: any;
+let captures: any;
 
 beforeAll(async () => {
   process.env.AWS_ACCESS_KEY_ID = 'test';
@@ -69,6 +73,18 @@ beforeAll(async () => {
   const Store = (inv as unknown as Record<string, any>).S3EvidenceObjectStore;
   if (typeof Store !== 'function') throw new Error('S3EvidenceObjectStore가 없다');
   store = new Store({ bucket: BUCKET, region: REGION, endpoint, kmsKeyId, client: s3 });
+  try {
+    await s3.send(new CreateBucketCommand({ Bucket: QUARANTINE }));
+  } catch (e) {
+    const name = (e as { name?: string }).name;
+    if (name !== 'BucketAlreadyOwnedByYou' && name !== 'BucketAlreadyExists') throw e;
+  }
+  const Disposer = (inv as unknown as Record<string, any>).S3EvidenceDisposer;
+  const Captures = (inv as unknown as Record<string, any>).S3ExternalPostCaptures;
+  if (typeof Disposer !== 'function') throw new Error('S3EvidenceDisposer가 없다');
+  if (typeof Captures !== 'function') throw new Error('S3ExternalPostCaptures가 없다');
+  disposer = new Disposer({ bucket: BUCKET, quarantineBucket: QUARANTINE, region: REGION, endpoint, kmsKeyId, client: s3 });
+  captures = new Captures({ evidenceBucket: BUCKET, quarantineBucket: QUARANTINE, region: REGION, endpoint, kmsKeyId, client: s3 });
 }, 180_000);
 
 afterAll(async () => {
@@ -125,5 +141,34 @@ describe('F-04-14 S3 증거 저장소', () => {
     expect(await store.putOnce(key, Buffer.from('same'), 'application/json')).toBe('CREATED');
     expect(await store.putOnce(key, Buffer.from('same'), 'application/json')).toBe('SAME');
     expect(await store.putOnce(key, Buffer.from('different'), 'application/json')).toBe('DIFFERENT');
+  });
+
+  test('FX-T13 ⑰ [ASVS v5.0.0-13.2.2] 외부 게시물 캡처는 격리 버킷에서 검사 뒤 증거 버킷으로 옮기고, 파기 전용 포트가 두 버킷을 함께 지운다', async () => {
+    const prefix = 'captures/post-1/';
+    const original = Buffer.from('original-png-bytes');
+    const view = Buffer.from('view-png-bytes');
+    await captures.putQuarantine(`${prefix}original.png`, original, 'image/png');
+    const quarantine = await s3.send(new GetObjectCommand({ Bucket: QUARANTINE, Key: `${prefix}original.png` }));
+    expect(Buffer.from(await quarantine.Body!.transformToByteArray()).toString('utf8')).toBe(original.toString('utf8'));
+
+    await captures.promote(`${prefix}original.png`, original, 'image/png');
+    await captures.putView(`${prefix}view.png`, view);
+    const head = await s3.send(new HeadObjectCommand({ Bucket: BUCKET, Key: `${prefix}original.png` }));
+    expect(head.ObjectLockLegalHoldStatus).toBe('ON');
+    expect(head.ServerSideEncryption).toBe('aws:kms');
+    expect(String(head.SSEKMSKeyId)).toContain(kmsKeyId);
+
+    await disposer.disposeCapture(prefix);
+    const evidence = await s3.send(new ListObjectVersionsCommand({ Bucket: BUCKET, Prefix: prefix }));
+    expect(evidence.Versions ?? []).toHaveLength(0);
+    expect(evidence.DeleteMarkers ?? []).toHaveLength(0);
+    const left = await s3.send(new ListObjectsV2Command({ Bucket: QUARANTINE, Prefix: prefix }));
+    expect(left.Contents ?? []).toHaveLength(0);
+    await expect(s3.send(new GetObjectCommand({ Bucket: BUCKET, Key: `${prefix}view.png` }))).rejects.toThrow();
+  });
+
+  test('FX-T13 ⑱ [ASVS v5.0.0-13.2.2] 외부 게시물 캡처 저장소는 격리 버킷 이름 없이 만들지 못한다', () => {
+    const Captures = (inv as unknown as Record<string, any>).S3ExternalPostCaptures;
+    expect(() => new Captures({ evidenceBucket: BUCKET, kmsKeyId, client: s3 })).toThrow(/격리 버킷/);
   });
 });

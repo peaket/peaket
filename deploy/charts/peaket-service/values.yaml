@@ -35,6 +35,14 @@ diagnose:
   # V8 힙 상한(메모리 한도에 대한 백분율, 10~90) [가정]. 나머지는 힙 밖 메모리와 힙 스냅샷 여유다
   heapPercent: 75
 
+# 부정 예매 증거 저장소(F-04-14, docs/infra.md §9 '증거 버킷'). 값을 비우면 ops-svc는 증거 경로를 열지 않는다(404, 기준 트리).
+# 버킷·KMS 키·격리 버킷 셋은 함께 있어야 하고, 흉내 S3 주소는 local·ci에서만 받는다. Object Lock·법적 보존은 코드가 객체마다 건다.
+evidence:
+  bucket: ""
+  kmsKeyId: ""
+  quarantineBucket: ""
+  s3Endpoint: ""
+
 service:
   enabled: true
   replicas: 2

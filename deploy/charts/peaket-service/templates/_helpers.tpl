@@ -79,6 +79,7 @@ spec:
         {{- end }}
       env:
         {{- include "peaket.commonEnv" . | nindent 8 }}
+        {{- include "peaket.evidenceEnv" . | nindent 8 }}
         {{- if not .Values.worker.enabled }}
         - name: PORT
           value: {{ .Values.service.port | quote }}
@@ -137,6 +138,38 @@ spec:
 - name: {{ $k }}
   value: {{ $v | quote }}
 {{- end }}
+{{- end }}
+{{- end -}}
+
+{{- define "peaket.evidenceEnv" -}}
+{{- $ev := .Values.evidence | default dict -}}
+{{- $bucket := toString ($ev.bucket | default "") -}}
+{{- $kms := toString ($ev.kmsKeyId | default "") -}}
+{{- $quarantine := toString ($ev.quarantineBucket | default "") -}}
+{{- $endpoint := toString ($ev.s3Endpoint | default "") -}}
+{{- $set := list $bucket $kms $quarantine | compact | len -}}
+{{- if and (gt $set 0) (lt $set 3) -}}
+{{- fail "evidence.bucket·evidence.kmsKeyId·evidence.quarantineBucket는 셋을 함께 적거나 모두 비운다(증거 저장소 Object Lock/KMS, F-04-14)" -}}
+{{- end -}}
+{{- if $endpoint -}}
+{{- $env := toString ($.Values.env.PEAKET_ENV | default "") -}}
+{{- if not (has $env (list "local" "ci")) -}}{{- fail (printf "evidence.s3Endpoint(흉내 S3 주소)는 PEAKET_ENV local·ci에서만 쓴다(%s, 증거는 전용 버킷으로만 보낸다)" $env) -}}{{- end -}}
+{{- end -}}
+{{- with $bucket }}
+- name: PEAKET_EVIDENCE_BUCKET
+  value: {{ . | quote }}
+{{- end }}
+{{- with $kms }}
+- name: PEAKET_EVIDENCE_KMS_KEY_ID
+  value: {{ . | quote }}
+{{- end }}
+{{- with $quarantine }}
+- name: PEAKET_EVIDENCE_QUARANTINE_BUCKET
+  value: {{ . | quote }}
+{{- end }}
+{{- with $endpoint }}
+- name: PEAKET_EVIDENCE_S3_ENDPOINT
+  value: {{ . | quote }}
 {{- end }}
 {{- end -}}
 
