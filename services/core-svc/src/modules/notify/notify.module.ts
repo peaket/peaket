@@ -228,6 +228,7 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
           ...(o.wiring?.bookingNotice ? { noticeReader: o.wiring.bookingNotice } : {}),
           ...(o.wiring?.bookingCatalog ? { catalog: o.wiring.bookingCatalog } : {}),
           ...(o.wiring?.notifySignals ? { signals: o.wiring.notifySignals } : {}),
+          ...(o.wiring?.csCases ? { csCases: o.wiring.csCases } : {}),
           publicOrigin: o.wiring?.publicOrigin ?? publicOriginFromEnv(env),
           topicKey: o.wiring?.topicKey ?? topicKeyFromEnv(env, k),
           log: (line) => console.log(JSON.stringify(line)),

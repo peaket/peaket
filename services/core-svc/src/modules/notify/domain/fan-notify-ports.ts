@@ -276,9 +276,44 @@ export interface SmsSendResult {
   channel?: 'ALIMTALK' | 'SMS' | 'LMS';
 }
 
-/** 반송·스팸 신고 때 CS 건을 여는 포트(notify §4.9.3, ADR-0388). 실제 ops-svc 연결은 후속이다 */
+/**
+ * 알림이 끝내 닿지 못한 까닭(notify §4.10.1). BOUNCED는 영구 반송, COMPLAINED는 스팸 신고다.
+ * DEAD·EXPIRED는 우리 발송기가 다시 보내기를 끝냈을 때다. FAILED는 건을 열지 않는다(다시 보내기 대상도 아니다).
+ */
+export type NotifyCsCaseReason = 'BOUNCED' | 'COMPLAINED' | 'DEAD' | 'EXPIRED';
+
+/**
+ * 알림 미도달 CS 건을 여는 입력. 대상은 원래 배송(deliveryId)이고 같은 배송은 한 건이다(멱등 키 `notify-undelivered:{deliveryId}`).
+ * 원문 이메일·전화번호·주문 ID·본문은 싣지 않는다.
+ */
+export interface NotifyCsCaseInput {
+  readonly deliveryId: string;
+  readonly reason: NotifyCsCaseReason;
+  readonly provider: 'ses' | 'solapi' | null;
+  readonly resultCode: string | null;
+  readonly occurredAt: Date;
+}
+
+/**
+ * 반송·스팸 신고·최종 실패 때 CS 건(NOTIFICATION_UNDELIVERED)을 여는 포트(notify §4.10.1, ADR-0389).
+ * 구현은 ops-svc 내부 `POST /internal/v1/cs-cases`다. 설정이 없으면 경보 로그만 남긴다.
+ */
 export interface NotifyCsCaseSink {
-  open(input: { type: 'NOTIFY_EMAIL_UNDELIVERED'; deliveryId: string | null; provider: 'ses' | 'solapi'; resultCode: string | null; occurredAt: Date }): Promise<void> | void;
+  open(input: NotifyCsCaseInput): Promise<void> | void;
+}
+
+/**
+ * ops-svc CS 처리함에 닿지 못했다(503·시간 초과·모양 오류). 제공자 웹훅은 503으로 돌려 재전송을 받는다.
+ * retryable=false는 토큰·본문·받지 않는 종류처럼 다시 보내도 같은 실패다(발송 워커가 대기열에서 버리고 오류로 남긴다).
+ */
+export class NotifyCsCaseUnavailable extends Error {
+  constructor(
+    readonly status?: number,
+    readonly retryable = true,
+  ) {
+    super('알림 미도달 CS 건을 열지 못했습니다');
+    this.name = 'NotifyCsCaseUnavailable';
+  }
 }
 
 export interface SmsTransport {

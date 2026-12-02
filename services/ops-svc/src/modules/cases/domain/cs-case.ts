@@ -71,6 +71,8 @@ export const ACCEPTED_KINDS: ReadonlySet<CsCaseKind> = new Set<CsCaseKind>([
   'INQUIRY',
   // 소명(F-06-4, transfer-refund §7.1). 대상 = 예매 제한 ID 또는 사건 ID, category = RESTRICTION·FRAUD_CASE. 결과 3영업일 [가정]
   'APPEAL',
+  // 알림 미도달(F-06-9 T2, notify §4.10.1). core notify가 영구 반송·스팸 신고·DEAD·EXPIRED 때 연다. 대상 = deliveryId, 기한 1영업일 [가정]
+  'NOTIFICATION_UNDELIVERED',
 ]);
 
 /**

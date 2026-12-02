@@ -32,6 +32,7 @@ import {
   GrpcImageProcessing,
   GrpcMemberCodeDirectory,
   GrpcSeatmapParser,
+  HomeFeedMetrics,
   ImageJobProcessing,
   ImageJobWorker,
   bannerUploadHandlers,
@@ -77,6 +78,7 @@ import {
   NotificationTemplateSubmissions,
   NotifyEventHandler,
   PromNotifySignals,
+  notifyCsCaseSinkFromEnv,
   ProviderEventsMetrics,
   WebhookDispatcher,
   WebhookWorker,
@@ -85,6 +87,8 @@ import {
 } from './modules/notify/index.js';
 import { GrpcHeldTickets, GrpcMerchPayments, RedisMerchStock, type ShopLogger, ShopSignals, closedShopReauthGate, shopReauthGateFromEnv, unavailableHeldTickets, unavailableMerchPayments, unavailableMerchStock } from './modules/shop/index.js';
 import {
+  HttpAppealTargets,
+  HttpCaseRequests,
   HttpFraudCaseAppeals,
   HttpInquiryOrders,
   InquiryAutoClose,
@@ -212,7 +216,11 @@ if (!opsApprovals) console.warn(JSON.stringify({ level: 'warn', kind: 'promoter-
 const supportRedis = process.env.PEAKET_REDIS_URL ? await createHotRedis({ url: process.env.PEAKET_REDIS_URL }) : undefined;
 const supportViews = supportRedis ? new RedisFraudAppealViews(supportRedis) : new MemoryFraudAppealViews();
 const supportRestrictions = supportRedis ? new RedisBookingRestrictionViews(supportRedis) : new MemoryBookingRestrictionViews();
-const supportCases = opsHttpUrl ? new HttpFraudCaseAppeals(createExternalHttpClient({ provider: 'ops-svc', baseUrl: opsHttpUrl, timeoutCapMs: 3_000 }), process.env.PEAKET_INTERNAL_TOKEN) : undefined;
+// 같은 ops 주소·같은 내부 토큰으로 소명 세 길을 잇는다: 사건 ID 소명(FRAUD_CASE), 제한 ID 소명(RESTRICTION), CS 처리함 APPEAL 건(조사관 assignee 포함).
+const supportOpsHttp = opsHttpUrl ? createExternalHttpClient({ provider: 'ops-svc', baseUrl: opsHttpUrl, timeoutCapMs: 3_000 }) : undefined;
+const supportCases = supportOpsHttp ? new HttpFraudCaseAppeals(supportOpsHttp, process.env.PEAKET_INTERNAL_TOKEN) : undefined;
+const supportTargets = supportOpsHttp ? new HttpAppealTargets(supportOpsHttp, process.env.PEAKET_INTERNAL_TOKEN) : undefined;
+const supportCaseRequests = supportOpsHttp ? new HttpCaseRequests(supportOpsHttp, process.env.PEAKET_INTERNAL_TOKEN) : undefined;
 // 답변 뒤 14일 자동 닫기 지표(지금 도는 파드가 닫은 수). 문의·답변 알림은 notify NotificationIntake를 조립 뒤에 붙인다
 const supportInquirySignals = new PromSupportInquirySignals();
 
@@ -339,10 +347,9 @@ const service = await createService({
         bookingCatalog,
         heldEvents: bookingHeldEvents,
         notifySignals,
-        // 반송·스팸 신고의 CS 건은 ops-svc 사건 표가 정본이다. 연결 전에는 경보 로그로 남긴다(notify §4.9.3)
-        csCases: {
-          open: (input) => console.log(JSON.stringify({ level: 'warn', kind: 'notify-cs-case-open', ...input, occurredAt: input.occurredAt.toISOString() })),
-        },
+        // 반송·스팸 신고·최종 실패의 CS 건은 ops-svc 내부 POST /internal/v1/cs-cases로 연다(notify §4.10.1).
+        // PEAKET_OPS_HTTP_URL·PEAKET_INTERNAL_TOKEN이 없으면 예전처럼 경보 로그만 남긴다
+        csCases: notifyCsCaseSinkFromEnv(process.env),
       },
     },
     identityGrpc,
@@ -351,6 +358,8 @@ const service = await createService({
       views: supportViews,
       restrictions: supportRestrictions,
       ...(supportCases ? { fraudCases: supportCases } : {}),
+      ...(supportTargets ? { targets: supportTargets } : {}),
+      ...(supportCaseRequests ? { caseRequests: supportCaseRequests } : {}),
       ...(inquiryOrders ? { orders: inquiryOrders } : {}),
       inquirySignals: supportInquirySignals,
     },
@@ -364,6 +373,7 @@ const supportGrpcPort = process.env.PEAKET_SUPPORT_GRPC_PORT ? Number(process.en
 const supportGrpc = supportGrpcPort && Number.isInteger(supportGrpcPort) ? startSupportGrpc({ port: supportGrpcPort, ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}), views: supportViews, restrictions: supportRestrictions }) : undefined;
 shopSignals.register(service.metrics.registry);
 saleConfigMetrics.register(service.metrics.registry);
+service.app.get(HomeFeedMetrics).register(service.metrics.registry);
 // notify_suppressed_total은 PromNotifySignals가 한 번만 등록한다(중복 등록은 prom-client가 던진다)
 notifySignals.register(service.metrics.registry);
 supportInquirySignals.register(service.metrics.registry);

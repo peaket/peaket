@@ -26,6 +26,7 @@ import {
 } from '../domain/fan-notify.js';
 import {
   MailTransportError,
+  NotifyCsCaseUnavailable,
   SmsTransportError,
   type AbsorbedNoticeInbox,
   type BookingNoticeReader,
@@ -33,6 +34,8 @@ import {
   type FanNotifyStore,
   type MailTransport,
   type NoticeCatalogView,
+  type NotifyCsCaseInput,
+  type NotifyCsCaseSink,
   type NotifySignals,
   type PushTransport,
   type Recipient,
@@ -64,6 +67,8 @@ export interface FanNotificationWorkerDeps {
   readonly catalog?: NoticeCatalogView;
   /** F-06-8 발송 지표와 F-06-6 억제 사유(notify_suppressed_total)를 함께 받는다. 억제 사유만 필수다 */
   readonly signals?: NotificationWorkerSignals;
+  /** F-06-9 T2: 예매 확정 이메일이 DEAD·EXPIRED로 끝나면 CS 건(NOTIFICATION_UNDELIVERED)을 연다 */
+  readonly csCases?: NotifyCsCaseSink;
   readonly log?: (line: Record<string, unknown>) => void;
 }
 
@@ -88,6 +93,10 @@ const subscriptionKindOf = (kind: string): 'OPEN' | 'CANCELLATION' | null => {
 export class FanNotificationWorker {
   #timer: NodeJS.Timeout | undefined;
   #running = false;
+  /** ops-svc가 503이면 다음 바퀴에 다시 보낼 알림 미도달 CS 건(프로세스 안, 최대 100건). 기한은 ops가 건을 열 때 센다 */
+  #pendingCsCases: NotifyCsCaseInput[] = [];
+  /** CS 건 sink가 실패한 뒤 다음 시도 시각. ops 장애가 발송 작업을 붙잡지 않게 30초 쉰다 */
+  #csCaseRetryAtMs = 0;
 
   constructor(private readonly d: FanNotificationWorkerDeps) {}
 
@@ -116,6 +125,8 @@ export class FanNotificationWorker {
   }
 
   async processDue(now: Date, limit = 20): Promise<WorkerResult> {
+    // 지난 바퀴에 ops-svc가 503이라 미룬 CS 건을 먼저 다시 보낸다(같은 사건 키라 ops는 중복을 만들지 않는다)
+    if (now.getTime() >= this.#csCaseRetryAtMs) await this.#flushCsCases(now.getTime());
     const due = await this.d.store.leaseDueJobs(now, limit, NOTIFY_LEASE_MS);
     const out: WorkerResult = { attempted: due.length, sent: 0, retrying: 0, dead: 0, expired: 0, failed: 0, suppressed: 0 };
     const bookingDue = due.filter((j) => j.kind === 'BOOKING_CONFIRMED').length;
@@ -532,9 +543,10 @@ export class FanNotificationWorker {
     templateVersion?: string,
     actualChannel?: NotificationChannel,
   ): Promise<void> {
+    const deliveryId = uuidv7(this.d.clock);
     const delivery: NotificationDeliveryRecord = {
       dedupKey: job.dedupKey,
-      deliveryId: uuidv7(this.d.clock),
+      deliveryId,
       sentAt: now,
       kind: job.kind,
       targetId: job.targetId,
@@ -552,6 +564,46 @@ export class FanNotificationWorker {
     await this.d.store.deleteJob(job.dedupKey);
     if (job.kind === 'ACCOUNT_MERGED_ABSORBED') this.d.absorbedNotices?.delete(job.dedupKey);
     if (status === 'DEAD') this.d.log?.({ kind: 'notify-dead', dedupKey: job.dedupKey, channel: job.channel, attempts });
+    // 예매 확정 이메일이 끝내 닿지 않았을 때만 CS 건을 연다(notify §4.10.1, §4.12.8). 알림톡만 DEAD면 이메일은 그대로 갔으므로 열지 않는다.
+    // 다시 보내기 배송이면 원래 배송 ID로 모아 같은 건에 쌓는다(ADR-0389)
+    if ((status === 'DEAD' || status === 'EXPIRED') && job.kind === 'BOOKING_CONFIRMED' && delivery.channel === 'EMAIL') {
+      // 발송 원장을 먼저 끝내고 CS 건은 다음 바퀴에 보낸다(ops가 느려도 발송 작업을 붙잡지 않는다)
+      this.#enqueueCsCase({ deliveryId: job.resendOf ?? deliveryId, reason: status, provider: null, resultCode: null, occurredAt: now });
+    }
+  }
+
+  #enqueueCsCase(input: NotifyCsCaseInput): void {
+    if (!this.d.csCases) return;
+    if (this.#pendingCsCases.some((p) => p.deliveryId === input.deliveryId)) return;
+    if (this.#pendingCsCases.length >= 100) {
+      const dropped = this.#pendingCsCases.shift();
+      this.d.log?.({ kind: 'notify-cs-case-queue-full', deliveryId: dropped?.deliveryId });
+    }
+    this.#pendingCsCases.push(input);
+  }
+
+  /**
+   * ops-svc가 503이면 다음 바퀴에 다시 보낸다. 한 바퀴에 하나만 보내 발송 작업을 오래 붙잡지 않는다.
+   * 실패는 조용히 미루고 발송 원장은 건드리지 않는다. 같은 사건 키라 ops는 중복 건을 만들지 않는다
+   */
+  async #flushCsCases(nowMs: number): Promise<void> {
+    const input = this.#pendingCsCases[0];
+    if (!this.d.csCases || !input) return;
+    try {
+      await this.d.csCases.open(input);
+      this.#pendingCsCases.shift();
+      this.#csCaseRetryAtMs = 0;
+    } catch (e) {
+      // 토큰·본문이 틀리거나 받지 않는 종류는 다시 보내도 같다. 한 건을 버리고 다음 건으로 넘어간다
+      if (e instanceof NotifyCsCaseUnavailable && !e.retryable) {
+        this.#pendingCsCases.shift();
+        this.#csCaseRetryAtMs = 0;
+        this.d.log?.({ level: 'error', kind: 'notify-cs-case-rejected', deliveryId: input.deliveryId, status: e.status });
+        return;
+      }
+      this.#csCaseRetryAtMs = nowMs + 30_000;
+      this.d.log?.({ kind: 'notify-cs-case-retry', pending: this.#pendingCsCases.length });
+    }
   }
 }
 

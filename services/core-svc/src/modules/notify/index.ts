@@ -85,6 +85,8 @@ export type {
   NotificationJob,
   NotificationDeliveryRecord,
   NotifyEvent,
+  NotifyCsCaseInput,
+  NotifyCsCaseReason,
   NotifyCsCaseSink,
   PushLookup,
   PushSendInput,
@@ -101,7 +103,7 @@ export type {
   SubscriptionStateView,
   VapidConfig,
 } from './domain/fan-notify-ports.js';
-export { MailTransportError, SmsTransportError } from './domain/fan-notify-ports.js';
+export { MailTransportError, NotifyCsCaseUnavailable, SmsTransportError } from './domain/fan-notify-ports.js';
 export { encryptWebPush, vapidAuthorization, pushTopic, pushTtlUrgency } from './domain/push-crypto.js';
 export { FanSubscriptions, PushSubscriptions, SubscriptionOptOuts, MemoryRecipientDirectory } from './application/fan-notify.js';
 export { NotificationIntake, type AccountMergedInput, type BookingConfirmedEvent, type BookingIntakeResult, type InquiryReplyNoticeEvent, type LoginMethodChangedInput, type NoticeInput, type TicketKeyNoticeEvent, type TradeNoticeEvent, type TransferNoticeEvent, type TransferNoticeParty, type TransferNoticeType } from './application/notification-intake.js';
@@ -116,6 +118,14 @@ export { MemoryNotificationEventDirectory } from './adapters/memory-event-direct
 export { FakeMailTransport, FakePushTransport, FakeSmsTransport } from './adapters/fake-transports.js';
 export { DrizzleNotifyHeldEvents } from './adapters/db/drizzle-held-events.js';
 export { HttpBookingNoticeReader } from './adapters/http-booking-notice.js';
+export {
+  HttpNotifyCsCaseSink,
+  LogNotifyCsCaseSink,
+  NOTIFY_CS_CASE_TIMEOUT_MS,
+  notifyCsCaseEventKey,
+  notifyCsCaseSinkFromEnv,
+  type NotifyCsCaseSinkOptions,
+} from './adapters/http-notify-cs-cases.js';
 export { CatalogBookingNoticeView } from './adapters/catalog-booking-notice.js';
 export { BOOKING_CONFIRMED_TEMPLATE_VERSION, renderBookingConfirmed, resolveBookingLocale, type BookingLocale, type RenderedBookingEmail } from './templates/booking-confirmed/index.js';
 export { FileMailTransport } from './adapters/file-mail-transport.js';

@@ -81,7 +81,7 @@ function insertDelivery(store: MemoryFanNotifyStore, over: Partial<NotificationD
 
 function setup() {
   const store = new MemoryFanNotifyStore();
-  const cases: { type: string; deliveryId: string | null; provider: string; resultCode: string | null }[] = [];
+  const cases: { reason: string; deliveryId: string; provider: string | null; resultCode: string | null }[] = [];
   const orphan: string[] = [];
   const events = new ProviderEvents({
     wiring: {
@@ -89,7 +89,7 @@ function setup() {
       sms: { secret: SECRET, now: () => NOW },
     },
     store,
-    csCases: { open: (i) => { cases.push({ type: i.type, deliveryId: i.deliveryId, provider: i.provider, resultCode: i.resultCode }); } },
+    csCases: { open: (i) => { cases.push({ reason: i.reason, deliveryId: i.deliveryId, provider: i.provider, resultCode: i.resultCode }); } },
     signals: { event: () => undefined, rejected: () => undefined, orphan: (p) => orphan.push(p) },
     clock: () => NOW,
   });
@@ -160,7 +160,7 @@ describe('F-06-9 N-T29 제공자 웹훅·결과 상태', () => {
       expect(r.accepted).toBe(true);
       const d = await t.store.findDelivery('BOOKING_CONFIRMED:o1:CONFIRMED:a1:EMAIL');
       expect(d!.providerStatus, type).toBe(status);
-      if (type === 'Bounce' || type === 'Complaint') expect(t.cases.map((c) => c.type)).toContain('NOTIFY_EMAIL_UNDELIVERED');
+      if (type === 'Bounce' || type === 'Complaint') expect(t.cases.map((c) => c.reason)).toEqual([type === 'Complaint' ? 'COMPLAINED' : 'BOUNCED']);
       else expect(t.cases).toHaveLength(0);
     }
     // 일시 반송은 CS 건을 열지 않는다

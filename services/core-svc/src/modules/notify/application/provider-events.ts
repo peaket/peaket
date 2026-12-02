@@ -16,7 +16,7 @@ import {
   verifySnsNotification,
   type ProviderResultEvent,
 } from '../domain/provider-webhook.js';
-import type { FanNotifyStore, NotifyCsCaseSink } from '../domain/fan-notify-ports.js';
+import { NotifyCsCaseUnavailable, type FanNotifyStore, type NotifyCsCaseSink } from '../domain/fan-notify-ports.js';
 import type { NotificationWorkerSignals } from './fan-notification-worker.js';
 
 export interface ProviderEventsWiring {
@@ -84,6 +84,11 @@ export class ProviderEvents {
       this.o.log?.({ provider: 'ses', kind: event.kind, messageId: event.providerMessageId, result });
       return { accepted: true, kind: event.kind };
     } catch (e) {
+      // CS 건 sink가 닿지 않은 것은 서명·모양 거절이 아니다. 제공자가 다시 보내도록 503으로 돌려준다
+      if (e instanceof NotifyCsCaseUnavailable) {
+        this.o.log?.({ level: 'warn', kind: 'notify-cs-case-unavailable', provider: 'ses', status: e.status });
+        throw e;
+      }
       const reason = e instanceof ProviderWebhookError ? e.code : e instanceof Error ? e.name : 'unknown';
       this.o.signals?.rejected('ses', reason);
       throw e;
@@ -126,6 +131,10 @@ export class ProviderEvents {
       }
       return { accepted: true, kind: events[0]!.kind };
     } catch (e) {
+      if (e instanceof NotifyCsCaseUnavailable) {
+        this.o.log?.({ level: 'warn', kind: 'notify-cs-case-unavailable', provider: 'solapi', status: e.status });
+        throw e;
+      }
       const reason = e instanceof ProviderWebhookError ? e.code : e instanceof Error ? e.name : 'unknown';
       this.o.signals?.rejected('solapi', reason);
       throw e;
@@ -146,35 +155,42 @@ export class ProviderEvents {
       receivedAt,
       appliedAt: null,
     });
-    if (!created) return 'duplicate';
-    if (!event.providerMessageId) return 'accepted';
+    if (!event.providerMessageId) return created ? 'accepted' : 'duplicate';
     const delivery = await this.o.store.findDeliveryByProviderMessageId(event.providerMessageId);
     if (!delivery) {
-      this.o.signals?.orphan?.(event.provider);
-      return 'accepted';
+      if (created) this.o.signals?.orphan?.(event.provider);
+      return created ? 'accepted' : 'duplicate';
     }
-    const applied = await this.o.store.applyProviderResult({
-      dedupKey: delivery.dedupKey,
-      sentAt: delivery.sentAt,
-      providerStatus: event.providerStatus,
-      providerResultCode: event.resultCode,
-      providerEventId: event.providerEventId,
-      occurredAt: event.occurredAt,
-    });
-    if (applied) {
-      await this.o.store.markProviderEventApplied(event.provider, event.providerEventId, receivedAt);
-      // 영구 반송·스팸 신고는 CS 건을 연다(notify §4.9.3). 같은 주소로 자동 재발송하지 않는다
-      if (event.provider === 'ses' && (event.providerStatus === 'COMPLAINED' || (event.providerStatus === 'BOUNCED' && isPermanentBounce(event.resultCode)))) {
+    let applied = false;
+    if (created) {
+      applied = await this.o.store.applyProviderResult({
+        dedupKey: delivery.dedupKey,
+        sentAt: delivery.sentAt,
+        providerStatus: event.providerStatus,
+        providerResultCode: event.resultCode,
+        providerEventId: event.providerEventId,
+        occurredAt: event.occurredAt,
+      });
+      if (applied) await this.o.store.markProviderEventApplied(event.provider, event.providerEventId, receivedAt);
+    }
+    // 영구 반송·스팸 신고는 CS 건을 연다(notify §4.10.1). 같은 주소로 자동 재발송하지 않는다.
+    // 같은 사건이 다시 오거나(중복) 앞선 요청이 CS 건 sink에서 503을 받았으면 원장이 이미 BOUNCED·COMPLAINED이므로 여기서 다시 보장한다.
+    // 늦게 온 옛 사건(원장이 DELIVERED)은 건을 열지 않는다.
+    if (event.provider === 'ses' && delivery.deliveryId) {
+      const complained = event.providerStatus === 'COMPLAINED';
+      const bounced = event.providerStatus === 'BOUNCED' && isPermanentBounce(event.resultCode);
+      const alreadyUndelivered = delivery.providerStatus === 'BOUNCED' || delivery.providerStatus === 'COMPLAINED';
+      if ((complained || bounced) && (applied || alreadyUndelivered)) {
         await this.o.csCases?.open({
-          type: 'NOTIFY_EMAIL_UNDELIVERED',
-          deliveryId: delivery.deliveryId ?? null,
+          deliveryId: delivery.resendOf ?? delivery.deliveryId,
+          reason: complained ? 'COMPLAINED' : 'BOUNCED',
           provider: event.provider,
           resultCode: event.resultCode,
           occurredAt: event.occurredAt,
         });
       }
     }
-    return 'accepted';
+    return created ? 'accepted' : 'duplicate';
   }
 
   #now(): number {

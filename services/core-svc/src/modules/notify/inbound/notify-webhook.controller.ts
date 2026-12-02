@@ -6,6 +6,7 @@ import { ContractRouteSchema, ProblemError, Roles, rawBodyOf } from '@peaket/pla
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { ProviderEvents } from '../application/provider-events.js';
+import { NotifyCsCaseUnavailable } from '../domain/fan-notify-ports.js';
 import { ProviderWebhookError } from '../domain/provider-webhook.js';
 
 const Response = z.object({ accepted: z.literal(true), kind: z.string().nullable() });
@@ -39,6 +40,10 @@ export class NotifyWebhookController {
 }
 
 function problemOf(e: unknown): unknown {
+  // 원장 반영은 끝났지만 CS 건 sink가 닿지 않았다. 제공자가 같은 사건을 다시 보내도록 5xx(503)로 돌려준다
+  if (e instanceof NotifyCsCaseUnavailable) {
+    return new ProblemError({ type: 'notify-cs-case-unavailable', status: 503, title: '알림 미도달 CS 건을 열지 못했습니다', detail: e.status !== undefined ? String(e.status) : undefined });
+  }
   if (!(e instanceof ProviderWebhookError)) return e;
   const status = e.code === 'SIGNATURE' ? 401 : 403;
   return new ProblemError({
