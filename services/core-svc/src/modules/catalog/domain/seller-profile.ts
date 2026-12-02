@@ -46,6 +46,142 @@ export interface SellerChangeState {
 /** 상호·대표자를 바꾸면 PEAKET 운영자가 판매자 정보를 다시 확인한다(ADR-0066 결정 12). */
 export const IDENTITY_REVIEW_FIELDS: readonly SellerProfileField[] = ['legalName', 'representative'];
 
+// ---- 운영자 검토(APPLIED/REJECTED, F-07-9 남은 T2) ----
+// 공개 계약(openapi)에 운영자 검토 경로가 아직 없어 받는 층은 두지 않는다. 규칙만 순수 함수로 두어
+// 계약이 정해진 뒤 저장소·화면이 같은 판정을 쓰게 한다. 2인 규칙은 계획·정본에 없다(POL-038 ⑨는 계약 조건 변경만).
+
+/** 검토 결정(openapi SellerChangeRequestState.status의 APPLIED·REJECTED). */
+export type SellerChangeDecision = 'APPLIED' | 'REJECTED';
+
+/** 반려·승인 사유의 최대 길이. 계약 조건 변경의 2,000자와 달리 판매자 정보는 500자로 둔다. */
+export const SELLER_DECISION_REASON_MAX = 500;
+
+/** 판매자 정보 검토 역할(d5 §7.13·§3.3). CS 두 역할과 viewer는 읽기만 한다. */
+export const SELLER_REVIEW_ROLES = ['operator', 'commander'] as const;
+
+export interface SellerChangeReviewer {
+  accountId: string;
+  /** operator·commander만 결정할 수 있다. */
+  role: string;
+}
+
+export interface SellerChangeDecisionInput {
+  requestId: string;
+  /** 저장된 요청의 지금 상태. IN_REVIEW여야 결정한다. */
+  status: string;
+  /** 저장된 changes jsonb(`{ items, evidenceRef? }`). */
+  changes: unknown;
+  /** 지금 promoter 값. APPLIED면 이 값 위에 덮는다. */
+  current: SellerRow;
+  decision: SellerChangeDecision;
+  reason: string;
+  reviewer: SellerChangeReviewer;
+  now: Date;
+  /** 이미 결정된 요청을 같은 결정으로 다시 부를 때의 결정 시각(없으면 now). */
+  decidedAt?: Date | null;
+}
+
+export interface SellerChangeDecisionResult {
+  /** decided: 이번에 바꿨다. already: 같은 결정을 다시 받아 처음 결과를 그대로 답한다. */
+  kind: 'decided' | 'already';
+  requestId: string;
+  status: SellerChangeDecision;
+  decidedAt: Date;
+  reviewer: SellerChangeReviewer;
+  reason: string;
+  /** APPLIED면 실제로 덮은 칸, REJECTED면 빈 배열. */
+  fields: SellerProfileField[];
+  /** APPLIED면 바꿀 칸. 저장소가 promoter에 덮는다. */
+  patch: Partial<Pick<SellerRow, SellerProfileField>>;
+  /** 결정 뒤 promoter 값. APPLIED면 새 값, REJECTED면 지금 값. */
+  seller: SellerRow;
+}
+
+/** 판매자 정보 검토는 operator·commander만 한다(ASVS 8.2.3, d5 §7.13). */
+export function assertSellerReviewer(role: string): void {
+  if (!(SELLER_REVIEW_ROLES as readonly string[]).includes(role)) {
+    throw new SellerProfileProblem('seller-review-role-required', 403, '판매자 정보를 검토할 수 없는 역할입니다');
+  }
+}
+
+/** 승인·반려 사유는 비울 수 없고 500자 이하다. 앞뒤 공백은 지운다. */
+export function validateSellerDecisionReason(reason: string): string {
+  const text = reason.trim();
+  if (text.length < 1) throw new SellerProfileProblem('seller-change-reason-required', 422, '판매자 정보 변경을 승인하거나 반려한 사유를 적어 주세요');
+  if (text.length > SELLER_DECISION_REASON_MAX) throw new SellerProfileProblem('seller-change-reason-required', 422, `사유는 ${SELLER_DECISION_REASON_MAX}자 이하여야 합니다`);
+  return text;
+}
+
+/** 저장된 변경 항목을 promoter에 덮을 칸으로 바꾼다. 저장 때 검사를 마쳤어도 옛 행을 믿지 않고 모양을 다시 본다. */
+export function appliedSellerPatch(items: readonly SellerChangeItem[]): Partial<Pick<SellerRow, SellerProfileField>> {
+  const patch: Partial<Pick<SellerRow, SellerProfileField>> = {};
+  for (const item of items) {
+    if (!isSellerField(item.field)) continue;
+    const value = item.newValue.trim();
+    if (value.length < 1 || value.length > FIELD_MAX[item.field]) throw sellerChangeInvalid(`${item.field} 값의 길이가 맞지 않습니다`);
+    patch[item.field] = value;
+  }
+  if (Object.keys(patch).length === 0) throw sellerChangeInvalid('바꿀 수 있는 항목이 없습니다');
+  return patch;
+}
+
+/**
+ * 검토 결정을 판정한다. 상태 전이는 IN_REVIEW → APPLIED|REJECTED 한 번뿐이고,
+ * 같은 결정을 다시 받으면 처음 결정 시각으로 같은 결과를 답한다(멱등). 다른 결정은 409다.
+ * 저장소는 이 결과의 `patch`를 promoter에, `status`·`decidedAt`을 seller_profile_change에 쓴다.
+ */
+export function planSellerChangeDecision(input: SellerChangeDecisionInput): SellerChangeDecisionResult {
+  assertSellerReviewer(input.reviewer.role);
+  const reason = validateSellerDecisionReason(input.reason);
+  const items = storedItems(input.changes);
+  if (items.length === 0) throw sellerChangeInvalid('변경 항목이 없는 요청은 결정할 수 없습니다');
+
+  if (input.status !== 'IN_REVIEW') {
+    if (input.status === input.decision) {
+      const patch = input.decision === 'APPLIED' ? appliedSellerPatch(items) : {};
+      return {
+        kind: 'already',
+        requestId: input.requestId,
+        status: input.decision,
+        decidedAt: input.decidedAt ?? input.now,
+        reviewer: input.reviewer,
+        reason,
+        fields: Object.keys(patch) as SellerProfileField[],
+        patch,
+        seller: input.current,
+      };
+    }
+    throw new SellerProfileProblem('seller-change-decided', 409, '이미 결정된 판매자 정보 변경 요청입니다');
+  }
+
+  if (input.decision === 'REJECTED') {
+    return {
+      kind: 'decided',
+      requestId: input.requestId,
+      status: 'REJECTED',
+      decidedAt: input.now,
+      reviewer: input.reviewer,
+      reason,
+      fields: [],
+      patch: {},
+      seller: input.current,
+    };
+  }
+
+  const patch = appliedSellerPatch(items);
+  return {
+    kind: 'decided',
+    requestId: input.requestId,
+    status: 'APPLIED',
+    decidedAt: input.now,
+    reviewer: input.reviewer,
+    reason,
+    fields: Object.keys(patch) as SellerProfileField[],
+    patch,
+    seller: { ...input.current, ...patch },
+  };
+}
+
 export class SellerProfileProblem extends Error {
   constructor(
     readonly type: string,
