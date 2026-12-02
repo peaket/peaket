@@ -22,6 +22,8 @@ env:
   # 후기 자격(티켓 확인)과 신고 → CS 처리함 건(F-07-10·F-07-11). 없으면 후기 자격이 503, 신고 건은 로그만 남는다
   PEAKET_TICKET_GRPC_URL: ticket-svc.ticket.svc.cluster.local:50051
   PEAKET_OPS_HTTP_URL: http://ops-svc.core.svc.cluster.local:8080
+  # 예매 제한·소명 화면 사본(F-04-15·F-06-4)과 support 캐시. 없으면 local 메모리라 ops가 쓴 사본을 팬 화면이 못 본다
+  PEAKET_REDIS_URL: redis://demo-valkey.purchase.svc.cluster.local:6379
   PEAKET_IMAGE_BASE_URL: https://www.peaket.example:18441
   PEAKET_IMAGE_STORE_DIR: /var/peaket/images
   PEAKET_PUBLIC_FILE_DIR: /var/peaket/public

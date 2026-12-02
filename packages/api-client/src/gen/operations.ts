@@ -446,7 +446,7 @@ export type OperationId =
 
 /** 작업 서술 표(docs/frontend.md §4.1). 화면은 OPERATIONS.<작업 이름>을 api-client의 request에 넘기거나, 생성 훅을 쓴다 */
 export const OPERATIONS = {
-  createAppeal: {operationId: "createAppeal",method: "POST",path: "/v1/appeals",host: "api",kind: "write",cookie: true},
+  createAppeal: {operationId: "createAppeal",method: "POST",path: "/v1/appeals",host: "api",kind: "write",idempotent: true,cookie: true},
   createCancellationAccount: {operationId: "createCancellationAccount",method: "POST",path: "/v1/cancellations/{cancellationId}/account",host: "api",kind: "write",idempotent: true,cookie: true},
   createCompensationAccount: {operationId: "createCompensationAccount",method: "POST",path: "/v1/compensations/{compensationId}/account",host: "api",kind: "write",idempotent: true,cookie: true},
   createDeviceApproval: {operationId: "createDeviceApproval",method: "POST",path: "/v1/device-approvals",host: "api",kind: "write",cookie: true},

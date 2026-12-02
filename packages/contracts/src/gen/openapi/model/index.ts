@@ -86,6 +86,7 @@ export * from './complianceNoticePage.zod.js';
 export * from './contentReportCreate.zod.js';
 export * from './contentReportResult.zod.js';
 export * from './createAppealBody.zod.js';
+export * from './createAppealHeaders.zod.js';
 export * from './createCancellationAccountBody.zod.js';
 export * from './createCancellationAccountHeaders.zod.js';
 export * from './createCompensationAccountBody.zod.js';
