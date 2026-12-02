@@ -66,6 +66,10 @@ test('F-03-7 T3-1 리플레이 플레이어는 사건·재생 위치를 보이�
   assert.ok(text.includes('판매 일시정지 접수'));
   assert.ok(text.includes('받는 쪽 3/3 적용'));
   assert.ok(text.includes('00:00:03'), `재생 위치 시각이 보인다: ${text.slice(0, 120)}`);
+  const late = render({ ReplayPlayer }, 'ReplayPlayer', { timeline, layout: 'desktop', positionMs: Date.parse('2026-11-23T11:05:30.000Z'), playing: false, speed: 1, onToggle: noop, onSeek: noop, onSpeed: noop });
+  const live = late.match(/aria-live="polite"[^>]*>([\s\S]*?)<\/span>/)?.[1] ?? '';
+  assert.equal(live.includes('00:05:30'), false, '마지막 사건보다 뒤 위치를 그대로 그리지 않는다');
+  assert.ok(live.includes('00:04:00'), '마지막 사건 시각으로 자른다');
   assert.ok(buttons(html).some((b) => b.text.includes('재생')), '재생 단추');
   const phone = render({ ReplayPlayer }, 'ReplayPlayer', { timeline, layout: 'phone', positionMs: 0, playing: false, speed: 1, onToggle: noop, onSeek: noop, onSpeed: noop });
   assert.equal(textOf(phone), '', '휴대폰에는 플레이어가 없다');
@@ -120,6 +124,13 @@ test('F-03-7 T14 ASVS-1.2.1-2 감사 화면 파일에는 dangerouslySetInnerHTML
   assert.ok(text.includes('<img src=x onerror=alert(1)>'));
   assert.ok(text.includes('</script><script>alert(1)</script>'));
   assert.equal(html.includes('<img src=x'), false, '태그가 생기지 않는다');
+});
+
+test('F-03-7 T2-6 목록 응답에 dryRun이 없으면 0으로 지어내지 않고 상세에서 확인하라고 쓴다', async () => {
+  const { dryRunSummary } = await import('./connected/AuditTable.tsx');
+  const base = { commandId: 'c-1', at: AT, atMs: Date.parse(AT), actor: '수진', actorRole: 'commander', type: 'KILL_SWITCH', typeLabel: '판매 일시정지', reason: '사유', approver: '—', result: '적용 확인', state: 'ACKED' };
+  assert.match(dryRunSummary({ ...base, dryRun: { known: false, approval: 'unknown', reauth: false, counted: 0, predicted: 0, unavailable: 0 } }), /목록에는 없음/);
+  assert.match(dryRunSummary({ ...base, dryRun: { known: true, approval: 'none', reauth: true, counted: 1, predicted: 0, unavailable: 1 } }), /센 값 1 · 예측 0 · 세지 못함 1/);
 });
 
 test('F-03-7 T19-1 실제 경로는 연결 화면을, 미리보기 ?state=는 보드를 그린다', () => {

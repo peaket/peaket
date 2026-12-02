@@ -192,6 +192,18 @@ export function validateFilingDraft(d: { duty?: string; channel?: string; doneAt
   return null;
 }
 
+/** 서버 `AccessFindingView.rule`(openapi 점검 규칙) → 화면 글. 서버는 영문 상수만 준다 */
+export const FINDING_RULE_LABELS: Record<string, string> = {
+  REPEAT_DOWNLOAD: '반복 다운로드',
+  BULK_DOWNLOAD: '대량 다운로드',
+  OFF_HOURS: '근무 시간 밖',
+  OUTSIDE_IP: '허용 IP 밖',
+  OUT_OF_SCOPE: '권한 밖 조회',
+  INV_CASE_VOLUME: '조사 사건 대량 조회',
+  INV_EXPORT_VOLUME: '조사 내보내기 대량',
+  MANUAL_REVIEW: '수동 검토',
+};
+
 export const FINDING_ACTIONS = ['NONE', 'REPORTED', 'RECALLED', 'DELETED', 'ACCESS_REVOKED', 'INCIDENT'] as const;
 export const FINDING_ACTION_LABELS: Record<string, string> = {
   NONE: '조치 없음',

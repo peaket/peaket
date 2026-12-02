@@ -41,7 +41,7 @@ pnpm run console-commands
 
 ## 5. 남은 것
 
-- 데이터가 있는 `/audit`(명령 원장·체크포인트·검증 묶음·리플레이)·`/compliance`(통보 등록·차단·철회·접속기록)를 실제로 눌러 본다. 무대에 픽스처를 넣거나 실제 데모 무대를 써야 한다.
+- 데이터가 있는 `/audit`(명령 원장·체크포인트·리플레이)·`/compliance`(통보·자료 요청·보안 사고 판단·접속기록 종결)는 2026-12-03 같은 무대에서 확인했다 → `actual-server-data.md`. 통보 차단·철회, 자료 추출·승인 성공 흐름은 무대 한계로 남았다.
 - WebKit은 HTTPS 무대에서 다시 본다.
 - NVDA·VoiceOver 수동 확인은 사람 몫이다.
 - `pnpm run console-commands`는 `docker-2` 자리를 쓰므로 다른 gate와 동시에 돌리지 않는다.

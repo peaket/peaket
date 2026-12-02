@@ -32,6 +32,18 @@ pnpm run console-commands
 `playwright.console-commands.config.mjs`의 `webServer`가 무대를 띄운다. 로컬에서 무대를 손으로 띄워 두고 반복할 때는 그 무대를 재사용한다(`CI`가 있으면 늘 새로 띄운다).
 무대가 서지 않으면 표준 오류에 어느 단계에서 멈췄는지 남는다(비밀번호·TOTP 시드·패스키 개인키는 로그에 싣지 않는다).
 
+## 데이터 있는 `/audit`·`/compliance`(F-03-7 T2)
+
+```bash
+# tools/web-checks
+pnpm run console-audit
+```
+
+`audit-compliance.spec.mjs`가 같은 무대에 실제 REST(commander의 명령 1·체크포인트, operator의 통보·자료 요청·보안 사고)와
+무대 PostgreSQL의 `access_review`·`access_finding`(생성 REST 없음, `psql`로 마이그레이션 스키마대로) 픽스처를 넣고,
+Chromium·Firefox에서 목록·상세·판단·접속기록 종결을 누른다. 무대 계정에 viewer를 더해 역할 막힘도 본다.
+`stage.mjs`의 `/stage/status`가 이 시험 도구에만 postgres 컨테이너 ID를 알려 준다(호스트 DB URL은 싣지 않는다).
+
 ## 브라우저 확인(계획 §9, OPS-390)
 
 ```bash

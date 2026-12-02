@@ -34,7 +34,9 @@ export function ReplayPlayer({
   if (layout === 'phone') return null;
   const first = timeline[0]?.atMs ?? positionMs;
   const last = timeline[timeline.length - 1]?.atMs ?? positionMs;
-  const at = replayAt(timeline, positionMs);
+  // 처음 열 때 위치가 마지막 사건보다 뒤(지금)일 수 있다. 글·슬라이더·현재 사건을 같은 값으로 자른다.
+  const atMs = Math.min(Math.max(positionMs, first), last);
+  const at = replayAt(timeline, atMs);
   return (
     <section
       className="widget"
@@ -71,7 +73,7 @@ export function ReplayPlayer({
                 </button>
               ))}
               <span className="t-xs muted" aria-live="polite">
-                {elapsedLabel(first, positionMs)} / {elapsedLabel(first, last)}
+                {elapsedLabel(first, atMs)} / {elapsedLabel(first, last)}
               </span>
             </div>
             <label className="field">
@@ -82,7 +84,7 @@ export function ReplayPlayer({
                 min={first}
                 max={last}
                 step={1000}
-                value={Math.min(Math.max(positionMs, first), last)}
+                value={atMs}
                 onChange={(e) => onSeek(Number(e.target.value))}
                 aria-label="재생 위치"
               />

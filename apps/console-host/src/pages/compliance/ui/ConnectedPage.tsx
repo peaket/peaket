@@ -35,8 +35,9 @@ const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {});
 const arr = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? (v as Record<string, unknown>[]) : []);
 const statusOf = (v: Record<string, unknown>): string => text(v.status);
-const titleOf = (v: Record<string, unknown>): string => text(v.agencyName) || text(v.kind) || text(v.noticeId) || text(v.requestId) || text(v.incidentId);
-const idOf = (v: Record<string, unknown>): string => text(v.noticeId) || text(v.requestId) || text(v.incidentId) || text(v.findingId);
+const titleOf = (v: Record<string, unknown>): string => text(v.agencyName) || text(v.kind) || text(v.period) || text(v.noticeId) || text(v.requestId) || text(v.incidentId);
+/** 접속기록 점검 목록 행에도 ID가 있어야 상세를 고를 수 있다(서버 ReviewView.reviewId) */
+const idOf = (v: Record<string, unknown>): string => text(v.noticeId) || text(v.requestId) || text(v.incidentId) || text(v.reviewId) || text(v.findingId);
 const iso = (v: string | undefined): string => {
   if (!v) return '';
   const t = Date.parse(v);
@@ -52,6 +53,7 @@ export function ConnectedPage() {
   const navigate = useNavigate();
   const tab = tabFromParam(sp.get('tab'));
   const [role, setRole] = useState<string | null>(null);
+  const [myAccountId, setMyAccountId] = useState<string | undefined>(undefined);
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [items, setItems] = useState<Record<string, unknown>[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -84,7 +86,10 @@ export function ConnectedPage() {
         const ops = await import('@peaket/api-client/endpoints/ops');
         const r = await ops.getMyOpsAuthSession();
         const got = text(obj(r.data).role);
-        if (alive) setRole(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead'].includes(got) ? got : 'viewer');
+        if (alive) {
+          setRole(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead'].includes(got) ? got : 'viewer');
+          setMyAccountId(text(obj(r.data).adminAccountId) || undefined);
+        }
       } catch {
         if (alive) setRole('viewer');
       }
@@ -94,39 +99,49 @@ export function ConnectedPage() {
     };
   }, []);
 
-  const loadList = useCallback(async () => {
+  const loadList = useCallback(async (): Promise<Record<string, unknown>[] | null> => {
     if (!ensureConsoleApi()) {
       setLoad({ kind: 'config' });
-      return;
+      return null;
     }
-    if ((tab === 'requests' && role === 'viewer') || (tab === 'access-reviews' && role !== null && role !== 'commander')) {
+    // 역할을 읽기 전에는 부르지 않는다. viewer가 통보·자료 요청, operator가 접속기록 점검을 부르면 403이다(ASVS 8.1.2).
+    if (role === null) {
+      setLoad({ kind: 'loading' });
+      return null;
+    }
+    if ((tab === 'requests' && role === 'viewer') || (tab === 'access-reviews' && role !== 'commander')) {
       setLoad({ kind: 'ready' });
       setItems([]);
-      return;
+      setNextCursor(null);
+      return [];
     }
     setLoad((p) => (p.kind === 'ready' ? p : { kind: 'loading' }));
     try {
       const ops = await import('@peaket/api-client/endpoints/ops');
+      let next: Record<string, unknown>[] = [];
       if (tab === 'requests') {
         const [n, d] = await Promise.all([
           ops.listOpsComplianceNotices({ ...(statusFilter ? { status: [statusFilter] as never } : {}), sort, limit: 100 }),
           ops.listOpsComplianceDataRequests({ ...(statusFilter ? { status: [statusFilter] as never } : {}), sort, limit: 100 }),
         ]);
-        setItems([...arr(obj(n.data).items), ...arr(obj(d.data).items)]);
+        next = [...arr(obj(n.data).items), ...arr(obj(d.data).items)];
         setNextCursor(text(obj(n.data).nextCursor) || text(obj(d.data).nextCursor) || null);
       } else if (tab === 'incidents') {
         const r = await ops.listOpsComplianceIncidents({ ...(statusFilter ? { status: [statusFilter] as never } : {}), sort, limit: 100 });
-        setItems(arr(obj(r.data).items));
+        next = arr(obj(r.data).items);
         setNextCursor(text(obj(r.data).nextCursor) || null);
       } else {
         const r = await ops.listOpsComplianceAccessReviews({ limit: 100 });
-        setItems(arr(obj(r.data).items));
+        next = arr(obj(r.data).items);
         setNextCursor(text(obj(r.data).nextCursor) || null);
         setFindings([]);
       }
+      setItems(next);
       setLoad({ kind: 'ready' });
+      return next;
     } catch (e) {
       setLoad({ kind: 'error', message: complianceProblemMessage(obj(e)) });
+      return null;
     }
   }, [tab, role, statusFilter, sort]);
 
@@ -135,7 +150,7 @@ export function ConnectedPage() {
   }, [loadList]);
 
   const loadDetail = useCallback(
-    async (id: string) => {
+    async (id: string, source: readonly Record<string, unknown>[] = items) => {
       setSelectedId(id);
       setDetail(null);
       if (!id || !ensureConsoleApi()) return;
@@ -153,7 +168,8 @@ export function ConnectedPage() {
           const r = await ops.getOpsComplianceIncident(id);
           setDetail(obj(r.data));
         } else {
-          const review = items.find((x) => text(x.reviewId) === id);
+          // 접속기록 점검은 상세 경로가 없다. 방금 다시 읽은 목록(source)에서 고른 행을 쓴다.
+          const review = source.find((x) => text(x.reviewId) === id);
           setDetail(review ?? null);
           const rs = arr((review ?? {}).items);
           setFindings(rs.length > 0 ? rs : arr((review ?? {}).findings));
@@ -172,8 +188,8 @@ export function ConnectedPage() {
     try {
       await fn();
       setNotice({ tone: 'ok', text: okText });
-      await loadList();
-      if (selectedId) await loadDetail(selectedId);
+      const fresh = await loadList();
+      if (selectedId) await loadDetail(selectedId, fresh ?? items);
     } catch (e) {
       const status = e instanceof ApiError ? e.status : 0;
       if (status === 409) setNotice({ tone: 'bad', text: '다른 곳에서 먼저 바뀌었습니다(409). 목록을 다시 읽었습니다.' });
@@ -181,8 +197,8 @@ export function ConnectedPage() {
       else setNotice({ tone: 'bad', text: complianceProblemMessage(obj(e)) });
       // 409·503은 다른 곳의 변경이나 일시 장애다: 지금 보고 있는 목록·상세를 다시 읽는다
       if (status === 409 || status === 503) {
-        await loadList();
-        if (selectedId) await loadDetail(selectedId);
+        const fresh = await loadList();
+        if (selectedId) await loadDetail(selectedId, fresh ?? items);
       }
     } finally {
       setBusy(false);
@@ -366,12 +382,16 @@ export function ConnectedPage() {
             <ul className="col" style={{ gap: 6 }}>
               {items.map((it) => {
                 const id = tab === 'requests' ? `${it.noticeId ? 'N:' : 'D:'}${idOf(it)}` : idOf(it);
+                const rawStatus = statusOf(it);
+                const reviewDone = tab === 'access-reviews' && text(it.completedAt) !== '';
+                const rowStatus = tab === 'access-reviews' ? (reviewDone ? '완료' : '진행 중') : rawStatus || '—';
+                const done = rawStatus === 'REFUSED' || rawStatus === 'CLOSED' || reviewDone;
                 return (
                   <li key={id}>
                     <button type="button" className="card-flat pad col" style={{ gap: 2, textAlign: 'left', width: '100%', borderColor: selectedId === id ? 'var(--color-primary, #2563eb)' : undefined }} aria-current={selectedId === id ? 'true' : undefined} onClick={() => void loadDetail(id)}>
                       <span className="row between wrap" style={{ gap: 6 }}>
                         <strong className="t-sm">{titleOf(it)}</strong>
-                        <span className={`badge${statusOf(it) === 'REFUSED' || statusOf(it) === 'CLOSED' ? '' : ' badge-warning'}`}>{statusOf(it) || '—'}</span>
+                        <span className={`badge${done ? '' : ' badge-warning'}`}>{rowStatus}</span>
                       </span>
                       <span className="t-xs muted">{text(it.dueAt) || text(it.period) || text(it.kind) || '—'}</span>
                     </button>
@@ -524,6 +544,7 @@ export function ConnectedPage() {
                 demo={demo}
                 review={detail}
                 findings={findings}
+                myAccountId={myAccountId}
                 busy={busy}
                 onComplete={() => {
                   const reviewId = text(detail.reviewId);

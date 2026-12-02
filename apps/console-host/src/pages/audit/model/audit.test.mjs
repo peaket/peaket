@@ -64,6 +64,7 @@ test('F-03-7 T1 FR-031-1 명령 원장 행이 감사 행 일곱 칸(시각·행�
   assert.equal(row.reason, '결제사 승인 지연으로 판매를 멈춥니다');
   assert.equal(row.approver, 'acc-2');
   assert.equal(row.result, '적용 확인');
+  assert.equal(row.dryRun.known, true, '상세·목록에 dryRun이 실리면 아는 값이다');
   assert.equal(row.dryRun.approval, 'none');
   assert.equal(row.dryRun.reauth, true);
   assert.equal(row.dryRun.counted, 1);
@@ -78,6 +79,7 @@ test('F-03-7 T1 FR-031-2 행위자 없는 자동 만료는 SYSTEM, 승인자·dr
   assert.equal(row.actorRole, 'SYSTEM');
   assert.equal(row.approver, '—');
   assert.equal(row.result, '자동 만료');
+  assert.equal(row.dryRun.known, false, '목록 계약이 dryRun을 빼면 모르는 값이다');
   assert.equal(row.dryRun.approval, 'unknown');
   assert.equal(row.dryRun.counted, 0);
   assert.equal(row.at, '2026-11-23T11:20:00.000Z');

@@ -277,6 +277,8 @@ function buildAccounts() {
   const defs = [
     { key: 'commander', email: 'gate-f034-commander@peaket.test', displayName: 'F-03-4 commander', role: 'commander' },
     { key: 'operator', email: 'gate-f034-operator@peaket.test', displayName: 'F-03-4 operator', role: 'operator' },
+    // F-03-7 T2 역할 막힘 확인용. viewer는 통보·자료 요청 목록을 부르지 않고 보안 사고 요약만 본다.
+    { key: 'viewer', email: 'gate-f034-viewer@peaket.test', displayName: 'F-03-4 viewer', role: 'viewer' },
   ];
   const out = {};
   for (const d of defs) {
@@ -649,6 +651,8 @@ function statusView() {
     stageUrl: `http://127.0.0.1:${STAGE_PORT}`,
     accounts: accountView(),
     ports: { identity: ID_PORTS, ops: opsState, bundle: bundlePorts },
+    // 접속기록 점검 픽스처는 생성 API가 없어 시험 도구가 psql로 넣는다(docker-2의 이 무대 컨테이너만).
+    postgres: postgres ? { containerId: postgres.id, port: postgres.port } : null,
     logs: logs.slice(-50),
   };
 }

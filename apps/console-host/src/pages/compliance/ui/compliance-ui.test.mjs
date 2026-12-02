@@ -162,8 +162,9 @@ test('F-03-7 T9-4 보안 사고 상세는 판단 전 기록 단추를 막고 이
 
 test('F-03-7 T10-2 접속기록 점검 부품은 운영에서 본인 종결을 막고, 데모에서만 자기 점검(시연)을 연다', async () => {
   const { AccessReviewPanel } = await import('./connected/AccessReviewPanel.tsx');
-  const finding = { findingId: 'f'.repeat(36), self: true, state: 'OPEN', kind: '반복 다운로드' };
-  const props = { role: 'commander', layout: 'desktop', review: { reviewId: 'r-1', period: '2026-11', state: 'OPEN' }, findings: [finding], busy: false, onComplete: noop, onResolve: noop };
+  const me = 'a'.repeat(36);
+  const finding = { findingId: 'f'.repeat(36), reviewId: 'r-1', rule: 'REPEAT_DOWNLOAD', subjectAccountId: me, detectedAt: AT, reason: null, action: null, selfReviewDemo: false, closedAt: null };
+  const props = { role: 'commander', layout: 'desktop', review: { reviewId: 'r-1', period: '2026-11', completedAt: null }, findings: [finding], myAccountId: me, busy: false, onComplete: noop, onResolve: noop };
   const prod = render({ AccessReviewPanel }, 'AccessReviewPanel', { ...props, demo: false });
   const prodText = textOf(prod);
   assert.ok(prodText.includes('본인 접속기록은 다른 commander가 점검하고 종결합니다'));
@@ -173,6 +174,30 @@ test('F-03-7 T10-2 접속기록 점검 부품은 운영에서 본인 종결을 �
   assert.ok(demoText.includes('데모 환경'));
   assert.ok(btn(demo, /자기 점검\(시연\)/), '데모에는 자기 점검 단추');
   assert.equal(off(btn(demo, /자기 점검\(시연\)/)), false);
+});
+
+test('F-03-7 T2-7 접속기록 점검 부품은 서버 AccessFindingView(rule·subjectAccountId·closedAt·action)와 completedAt을 그대로 그린다', async () => {
+  const { AccessReviewPanel } = await import('./connected/AccessReviewPanel.tsx');
+  const other = 'b'.repeat(36);
+  const closed = { findingId: 'f'.repeat(36), reviewId: 'r-1', rule: 'REPEAT_DOWNLOAD', subjectAccountId: other, detectedAt: AT, reason: '소명 확인', action: 'REPORTED', selfReviewDemo: false, closedAt: AT };
+  const html = render({ AccessReviewPanel }, 'AccessReviewPanel', {
+    role: 'commander',
+    layout: 'desktop',
+    demo: false,
+    review: { reviewId: 'r-1', period: '2026-11', completedAt: AT },
+    findings: [closed],
+    myAccountId: 'a'.repeat(36),
+    busy: false,
+    onComplete: noop,
+    onResolve: noop,
+  });
+  const text = textOf(html);
+  assert.ok(text.includes('반복 다운로드'), 'rule 상수를 화면 글로 옮긴다');
+  assert.ok(text.includes(other), 'subjectAccountId를 보인다');
+  assert.ok(text.includes('종결'), 'closedAt이 있으면 종결이다');
+  assert.ok(text.includes('보고'), 'action REPORTED를 화면 글로 옮긴다');
+  assert.ok(text.includes('완료'), 'completedAt이 있으면 점검이 완료다');
+  assert.equal(off(btn(html, /이상 건 종결/)), true, '이미 종결한 건은 다시 종결하지 않는다');
 });
 
 test('F-03-7 T11 ASVS-8.1.2-5 휴대폰은 조회만 하고 등록·집행 단추를 그리지 않는다', async () => {

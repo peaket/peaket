@@ -79,7 +79,8 @@ export interface AuditRow {
   typeLabel: string;
   reason: string;
   approver: string;
-  dryRun: { approval: 'none' | 'one' | 'two' | 'unknown'; reauth: boolean; counted: number; predicted: number; unavailable: number };
+  /** `known`은 목록 응답에 dryRun이 실렸는지다. 목록 계약은 dryRun을 빼므로 모르는 값을 0으로 그리지 않는다 */
+  dryRun: { known: boolean; approval: 'none' | 'one' | 'two' | 'unknown'; reauth: boolean; counted: number; predicted: number; unavailable: number };
   result: string;
   state: string;
   eventId?: string;
@@ -120,6 +121,7 @@ export function auditRowOf(raw: RawAuditCommand): AuditRow {
     reason: text(raw.reason),
     approver,
     dryRun: {
+      known: raw.dryRun !== undefined && raw.dryRun !== null,
       approval,
       reauth: raw.dryRun?.reauthRequired === true,
       counted: count(raw.dryRun?.counted),

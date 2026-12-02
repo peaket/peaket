@@ -6,6 +6,8 @@ const APPROVAL: Record<AuditRow['dryRun']['approval'], string> = { none: '승인
 
 export function dryRunSummary(row: AuditRow): string {
   const d = row.dryRun;
+  // 명령 목록 계약(CommandBaseView)은 dryRun을 싣지 않는다. 없는 값을 '센 값 0'으로 지어내지 않는다.
+  if (!d.known) return 'dry-run — (목록에는 없음, 상세에서 확인)';
   return `${APPROVAL[d.approval]}${d.reauth ? ' · 재인증' : ''} · 센 값 ${d.counted} · 예측 ${d.predicted} · 세지 못함 ${d.unavailable}`;
 }
 
