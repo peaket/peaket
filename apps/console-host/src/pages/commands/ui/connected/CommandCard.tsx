@@ -20,6 +20,8 @@ export interface CommandCardProps {
   onReject: () => void;
   onRetry: () => void;
   onRevert: () => void;
+  /** 명령 3·11의 사후 검토 보고서 열기(있을 때만 단추를 그린다) */
+  onPostReview?: () => void;
 }
 
 /** 남은 시간 m:ss(올림, 9:41) */
@@ -45,7 +47,7 @@ function revertLabel(type: string | undefined): string {
 
 const ack = (s: CardState) => (typeof s.acked === 'number' && typeof s.target === 'number' ? `ack ${s.acked}/${s.target}` : null);
 
-export function CommandCard({ detail, state, role, layout = 'desktop', busy = false, onApprove, onReject, onRetry, onRevert }: CommandCardProps) {
+export function CommandCard({ detail, state, role, layout = 'desktop', busy = false, onApprove, onReject, onRetry, onRevert, onPostReview }: CommandCardProps) {
   const canOperate = role === 'operator' || role === 'commander';
   const progress = ack(state);
   const revert = revertAvailability({ role, layout, type: detail.type, params: detail.params ?? null });
@@ -155,7 +157,9 @@ export function CommandCard({ detail, state, role, layout = 'desktop', busy = fa
       break;
   }
 
-  const due = detail.type === 'KILL_SWITCH' && state.kind === 'acked' && detail.postReviewDueAt ? formatKstDateTime(detail.postReviewDueAt) : null;
+  const reviewDue =
+    (detail.type === 'KILL_SWITCH' || detail.type === 'AUTOMATION_STOP') && detail.postReviewDueAt ? formatKstDateTime(detail.postReviewDueAt) : null;
+  const reviewText = detail.type === 'KILL_SWITCH' ? '판매 일시정지를 1인 실행으로 걸었습니다' : '입장 제어 자동화를 1인 긴급 실행으로 멈췄습니다';
 
   return (
     <article className="col" style={{ gap: 12 }} aria-label={`명령 ${cardTitle(detail)}`}>
@@ -163,10 +167,17 @@ export function CommandCard({ detail, state, role, layout = 'desktop', busy = fa
         <h3 className="t-sm fw-b">{cardTitle(detail)}</h3>
         <span className={`badge badge-${stateTone((detail.state ?? 'DRAFTED') as CommandStateValue)}`}>{stateLabel((detail.state ?? 'DRAFTED') as CommandStateValue)}</span>
       </div>
-      {due ? (
-        <p className="t-sm" role="status" style={{ padding: 8, border: '1px solid var(--warning)', borderRadius: 6 }}>
-          판매 일시정지를 1인 실행으로 걸었습니다. {due}까지 사후 검토 보고서를 써야 합니다
-        </p>
+      {reviewDue ? (
+        <div className="col" style={{ gap: 6, padding: 8, border: '1px solid var(--warning)', borderRadius: 6 }}>
+          <p className="t-sm" role="status" style={{ margin: 0 }}>
+            {reviewText}. {reviewDue}까지 사후 검토 보고서를 써야 합니다
+          </p>
+          {onPostReview ? (
+            <button className="btn btn-outline btn-sm" type="button" onClick={onPostReview}>
+              {role === 'commander' ? '보고서 쓰기' : '사후 검토 보기'}
+            </button>
+          ) : null}
+        </div>
       ) : null}
       {line}
       {runbook ? (

@@ -271,6 +271,19 @@ export function replayAt(timeline: readonly ReplayEvent[], tMs: number): { index
   return { index: done - 1, atMs: tMs, done };
 }
 
+/**
+ * 감사 리플레이의 Space 재생·정지(d5 §3.3 단축키 표). 플레이어에 초점이 있을 때만이고(스위치와 상관없다),
+ * 입력 칸·단추 같은 조작 요소에 초점이 있으면 그 요소의 기본 동작을 지킨다. IME 조합 중에는 받지 않는다.
+ */
+export function replayKeyToggles(e: { key: string; isComposing?: boolean; target?: { tagName?: string; isContentEditable?: boolean } | null }): boolean {
+  if (e.isComposing) return false;
+  const key = e.key === 'Spacebar' ? ' ' : e.key;
+  if (key !== ' ') return false;
+  const tag = (e.target?.tagName ?? '').toUpperCase();
+  if (['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'A', 'SUMMARY'].includes(tag) || e.target?.isContentEditable) return false;
+  return true;
+}
+
 export interface ExportAvailability {
   bundle: boolean;
   raw: boolean;

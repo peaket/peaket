@@ -1,5 +1,6 @@
 // 명령 화면 위 줄의 효과 줄·걸린 자동 조치·자동 조절 복귀 확인(F-03-7).
 // 값이 없으면 0이 아니라 '원천 연결 전'으로 둔다. 복귀 확인 단추는 서버 경로가 없어 비활성이다.
+import { Overlay } from '@/shared/ui/Overlay';
 import type { EffectRow } from '../../model/command-effects';
 import type { AutoActionRow } from '../../model/auto-actions';
 
@@ -47,6 +48,7 @@ export function AutoActionStrip({ stuck, recentlyCleared, unavailable, message }
             {a.name}
             {a.target ? ` · ${a.target}` : ''} · {a.state}
             {a.progress ? ` · ${Math.round(a.progress.ratio * 100)}% (남은 ${Math.round(a.progress.remainingMs / 1000)}초)` : ''}
+            {' · '}끝내는 조건: {a.endCondition}
           </span>
         ))}
         {recentlyCleared.length > 0 ? <span className="t-xs muted">최근 풀림: {recentlyCleared.map((a) => a.name).join(', ')}</span> : null}
@@ -57,9 +59,10 @@ export function AutoActionStrip({ stuck, recentlyCleared, unavailable, message }
 
 export function AutoResumeDialog({ open, why, onClose }: { open: boolean; why: string | null; onClose: () => void }) {
   if (!open) return null;
+  // Overlay가 초점을 안에 가두고 Esc·바깥 누름으로 닫으며 닫을 때 초점을 돌려준다(초점 거르기, d2 대화상자 요건)
   return (
-    <div className="dialog-backdrop" role="presentation" onClick={onClose}>
-      <div className="dialog col" role="alertdialog" aria-modal="true" aria-labelledby="auto-resume-h" aria-describedby="auto-resume-d" style={{ maxWidth: 480, gap: 10 }} onClick={(e) => e.stopPropagation()}>
+    <Overlay onClose={onClose}>
+      <div className="dialog col" role="alertdialog" aria-modal="true" aria-labelledby="auto-resume-h" aria-describedby="auto-resume-d" style={{ maxWidth: 480, gap: 10 }}>
         <h2 className="dialog-title" id="auto-resume-h">자동 조절 복귀 확인</h2>
         <p className="t-sm" id="auto-resume-d">입력 없음이 풀렸습니다. 확인해야 자동 증액이 다시 시작됩니다.</p>
         {why ? <p className="hint">{why}</p> : null}
@@ -68,6 +71,6 @@ export function AutoResumeDialog({ open, why, onClose }: { open: boolean; why: s
           <button className="btn btn-primary" type="button" disabled aria-disabled="true" title={why ?? undefined}>확인</button>
         </div>
       </div>
-    </div>
+    </Overlay>
   );
 }

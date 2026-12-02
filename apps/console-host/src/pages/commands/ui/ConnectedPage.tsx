@@ -30,6 +30,9 @@ import { DryRunPanel } from './connected/DryRunPanel';
 import { CommandCard } from './connected/CommandCard';
 import { KillSwitchConfirm } from './connected/KillSwitchConfirm';
 import { RevertDialog } from './connected/RevertDialog';
+import { PostReviewDialog, type PostReviewLoad } from './connected/PostReviewDialog';
+import { createPostReviewActions, type PostReviewActionResult } from '../model/post-review-actions';
+import type { PostReviewConfirmationBody, PostReviewSubmitBody, RawPostReview } from '../model/post-review';
 
 type Load = { kind: 'loading' } | { kind: 'ready'; items: CommandRow[]; nextCursor: string | null } | { kind: 'error'; message: string } | { kind: 'config' };
 type CheckpointRow = { checkpointId: string; fromSeq: number; toSeq: number; rootHash: string; prevCheckpointHash: string; reason: string; actorRef: string; createdAt: string };
@@ -87,6 +90,7 @@ export function ConnectedPage() {
   const eventParam = params.get('event');
   const eventId = eventParam && UUID.test(eventParam) ? eventParam.toLowerCase() : null;
   const [role, setRole] = useState<ConsoleRole | null>(null);
+  const [myAccountId, setMyAccountId] = useState<string | null>(null);
   const canCheckpoint = role === 'commander';
   const canDetail = role === 'operator' || role === 'commander';
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
@@ -107,9 +111,14 @@ export function ConnectedPage() {
   const [draft, setDraft] = useState<SimpleCommandDraft | null>(null);
   const [dryRun, setDryRun] = useState<{ view: DryRunView | null; error?: string }>({ view: null });
   const [formError, setFormError] = useState<string | null>(null);
+  const [moreError, setMoreError] = useState<string | null>(null);
   const [killOpen, setKillOpen] = useState(false);
   const [revertOpen, setRevertOpen] = useState(false);
   const [reauthOpen, setReauthOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewLoad, setReviewLoad] = useState<PostReviewLoad>('loading');
+  const [reviewRaw, setReviewRaw] = useState<RawPostReview | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const tabRef = useRef(tab);
@@ -140,10 +149,16 @@ export function ConnectedPage() {
       try {
         const { getMyOpsAuthSession } = await import('@peaket/api-client/endpoints/ops');
         const r = await getMyOpsAuthSession();
-        const got = (r.data as { role?: string }).role;
-        if (alive) setRole(got === 'commander' || got === 'operator' ? got : 'viewer');
+        const data = r.data as { role?: string; adminAccountId?: string };
+        if (alive) {
+          setRole(data.role === 'commander' || data.role === 'operator' ? data.role : 'viewer');
+          setMyAccountId(typeof data.adminAccountId === 'string' ? data.adminAccountId : null);
+        }
       } catch {
-        if (alive) setRole('viewer');
+        if (alive) {
+          setRole('viewer');
+          setMyAccountId(null);
+        }
       }
     })();
     return () => {
@@ -190,6 +205,9 @@ export function ConnectedPage() {
   useEffect(() => {
     setDetail(null);
     setRejectOpen(false);
+    setReviewOpen(false);
+    setReviewRaw(null);
+    setMoreError(null);
     syncRef.current?.select(selectedId);
   }, [selectedId]);
 
@@ -270,6 +288,65 @@ export function ConnectedPage() {
   };
 
   const actions = useMemo(() => (role ? createCommandActions({ role, layout, reauth: promptReauth }) : null), [role, layout, promptReauth]);
+  const reviewActions = useMemo(() => (role ? createPostReviewActions({ role, layout }) : null), [role, layout]);
+  const dryRunMore = useCallback(
+    (d: CommandDraft) => (actions ? actions.dryRun(d) : Promise.resolve({ kind: 'blocked' as const, reason: '권한을 확인하는 중입니다' })),
+    [actions],
+  );
+
+  const openReview = useCallback(
+    async (commandId: string) => {
+      setReviewOpen(true);
+      setReviewLoad('loading');
+      setReviewError(null);
+      setReviewRaw(null);
+      if (!reviewActions) return;
+      const r = await reviewActions.load(commandId);
+      if (r.kind === 'ok') {
+        setReviewRaw(r.view);
+        setReviewLoad('ready');
+      } else {
+        setReviewError(r.kind === 'problem' || r.kind === 'blocked' ? (r.kind === 'problem' ? r.message : r.reason) : '사후 검토 보고서를 불러오지 못했습니다.');
+        setReviewLoad('error');
+      }
+    },
+    [reviewActions],
+  );
+
+  const afterReview = (r: PostReviewActionResult, okText: string) => {
+    if (r.kind === 'ok' || r.kind === 'done') {
+      setReviewRaw(r.view);
+      setReviewLoad('ready');
+      setReviewError(null);
+      notify(okText);
+      syncRef.current?.refresh();
+      return;
+    }
+    const message = r.kind === 'problem' ? r.message : r.kind === 'blocked' ? r.reason : '사후 검토 보고서 값을 확인해 주세요.';
+    setReviewError(message);
+    setReviewLoad('error');
+    notify(message);
+  };
+
+  const submitReview = async (body: PostReviewSubmitBody) => {
+    if (!detail?.commandId || !reviewActions || busy) return;
+    setBusy(true);
+    try {
+      afterReview(await reviewActions.submit(detail.commandId, body), '사후 검토 보고서를 제출하고 검토를 요청했습니다.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmReview = async (body: PostReviewConfirmationBody) => {
+    if (!detail?.commandId || !reviewActions || busy) return;
+    setBusy(true);
+    try {
+      afterReview(await reviewActions.confirm(detail.commandId, body), '사후 검토 보고서 검토를 마쳤습니다.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   // dry-run: 작성 칸이 모두 차고 0.5초 멈추면 한 번, 그 뒤 값이 바뀔 때마다(계획 6-7)
   const draftKey = draft ? JSON.stringify(draft) : '';
@@ -420,17 +497,18 @@ export function ConnectedPage() {
     if (row) effectRows.push({ type: detail.type, row });
   }
 
-  const sendMore = async (d: CommandDraft) => {
+  const sendMore = async (d: CommandDraft, opts: { reauth: boolean }) => {
     if (!actions) return;
-    const dry = await actions.dryRun(d);
-    const reauth = dry.kind === 'ok' ? dry.view.reauth : true;
+    setMoreError(null);
     const r = await run(
-      () => actions.submit(d, new Submission(), { reauth }),
+      () => actions.submit(d, submissionFor(d), { reauth: opts.reauth }),
       (c) => {
+        submission.current = null;
+        setMoreError(null);
         if (c.commandId) setSelectedId(c.commandId);
       },
     );
-    if (r?.kind === 'problem') setFormError(r.message);
+    if (r?.kind === 'problem') setMoreError(r.message);
   };
 
   return (
@@ -469,7 +547,7 @@ export function ConnectedPage() {
         <div className="grid-12" style={{ rowGap: 16, alignItems: 'start', marginTop: 16 }}>
           <div className={`${layout === 'phone' ? 'span-12' : 'span-4'} col`} style={{ gap: 16 }}>
             {role ? <CommandCatalog role={viewRole} layout={layout} picked={draft?.kind ?? null} onPick={(kind) => { if (kind === 'ADMISSION_TARGET' || kind === 'KILL_SWITCH' || kind === 'PG_FALLBACK' || kind === 'PG_ENTRY_RELEASE') setDraft(draftOf(kind, eventId)); }} /> : null}
-            {role ? <MoreCommands role={viewRole} layout={layout} eventId={eventId} busy={busy} onSend={(d) => void sendMore(d)} /> : null}
+            {role ? <MoreCommands role={viewRole} layout={layout} eventId={eventId} busy={busy} error={moreError} onDirty={() => setMoreError(null)} onDryRun={dryRunMore} onSend={(d, opts) => void sendMore(d, opts)} /> : null}
             {draft && layout !== 'phone' ? (
               <section className="widget" aria-labelledby="h-form">
                 <div className="widget-head">
@@ -576,6 +654,7 @@ export function ConnectedPage() {
                     onReject={() => setRejectOpen(true)}
                     onRetry={() => void retry()}
                     onRevert={() => setRevertOpen(true)}
+                    {...(detail.commandId ? { onPostReview: () => void openReview(detail.commandId!) } : {})}
                   />
                   {rejectOpen ? (
                     <div className="widget" style={{ padding: 12 }}>
@@ -649,6 +728,24 @@ export function ConnectedPage() {
         />
       ) : null}
       {revertOpen && detail ? <RevertDialog detail={detail} busy={busy} onClose={() => setRevertOpen(false)} onConfirm={(reason) => revert(reason)} /> : null}
+      {reviewOpen && detail ? (
+        <PostReviewDialog
+          detail={detail}
+          raw={reviewRaw}
+          load={reviewLoad}
+          error={reviewError}
+          role={viewRole}
+          layout={layout}
+          myAccountId={myAccountId}
+          busy={busy}
+          onSubmit={(body) => void submitReview(body)}
+          onConfirm={(body) => void confirmReview(body)}
+          onReload={() => {
+            if (detail.commandId) void openReview(detail.commandId);
+          }}
+          onClose={() => setReviewOpen(false)}
+        />
+      ) : null}
       <AutoResumeDialog open={autoResumeOpen} why={autoResume.why ?? null} onClose={() => setAutoResumeOpen(false)} />
       <ReauthDialog open={reauthOpen} act="OPS_COMMAND" title="명령을 보내기 전에 다시 인증해 주세요" description={REAUTH_LINE} onDone={(token) => finishReauth(token)} onClose={() => finishReauth(null)} />
 

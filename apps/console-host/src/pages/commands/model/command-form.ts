@@ -15,6 +15,7 @@ export type CommandKind =
   | 'BOT_LEVEL'
   | 'LOG_LEVEL'
   | 'FEATURE_OFF'
+  | 'LOBBY_BANNER'
   | 'AUTOMATION_STOP'
   | 'PG_ASSIGN';
 export type CommandScope = 'EVENT' | 'PLATFORM';
@@ -40,6 +41,8 @@ export type CommandDraft =
   | { kind: 'LOG_LEVEL'; service: string; level: 'DEBUG' | 'TRACE' | 'INFO'; reason: string }
   /** 명령 9: 비핵심 기능 끄기(계약 params가 아직 열려 있어 flag 최소 칸만) */
   | { kind: 'FEATURE_OFF'; flag: string; reason: string }
+  /** 명령 7: 대기실 공지(LobbyBannerTemplates 승인 템플릿만. 회차를 비우면 전체 회차) */
+  | { kind: 'LOBBY_BANNER'; eventId: string; templateId: string; reason: string }
   /** 명령 11: 자동화 정지(commander 1인, 휴대폰도 허용, params 없음) */
   | { kind: 'AUTOMATION_STOP'; reason: string }
   /** 명령 12: 결제사 지정(온세일 윈도우 밖, 1인 승인) */
@@ -57,6 +60,7 @@ export type CommandType =
   | 'BOT_LEVEL'
   | 'LOG_LEVEL'
   | 'FEATURE_OFF'
+  | 'LOBBY_BANNER'
   | 'AUTOMATION_STOP'
   | 'PG_ASSIGN';
 
@@ -83,6 +87,7 @@ export const COMMAND_NAMES: Record<CommandKind, string> = {
   BOT_LEVEL: '봇 판정 강도',
   LOG_LEVEL: '로그 레벨',
   FEATURE_OFF: '비핵심 기능 끄기',
+  LOBBY_BANNER: '대기실 공지',
   AUTOMATION_STOP: '자동화 정지',
   PG_ASSIGN: '결제사 지정',
 };
@@ -148,6 +153,13 @@ export function commandBodyOf(draft: CommandDraft): CommandBody | null {
       const flag = draft.flag.trim();
       return flag === '' ? null : { type: 'FEATURE_OFF', reason, params: { flag } };
     }
+    case 'LOBBY_BANNER': {
+      const templateId = draft.templateId.trim();
+      if (!/^[a-z][a-z0-9-]{2,39}$/.test(templateId)) return null;
+      const eventId = draft.eventId.trim();
+      if (eventId !== '' && !isUuidLike(eventId)) return null;
+      return { type: 'LOBBY_BANNER', reason, params: { templateId, ...(eventId !== '' ? { eventId } : {}) } };
+    }
     case 'AUTOMATION_STOP':
       return { type: 'AUTOMATION_STOP', reason };
     case 'PG_ASSIGN': {
@@ -170,7 +182,7 @@ export function commandAvailability(o: { role: ConsoleRole; layout: ConsoleLayou
   if (o.kind === 'ADMISSION_TARGET') {
     return o.role === 'operator' || o.role === 'commander' ? { canRequest: true } : { canRequest: false, reason: '동시 입장 목표 조정은 operator 이상만 요청할 수 있습니다' };
   }
-  if (o.kind === 'ADMISSION_PAUSE' || o.kind === 'BLOCK_ASN_IP' || o.kind === 'BOT_LEVEL' || o.kind === 'LOG_LEVEL' || o.kind === 'FEATURE_OFF' || o.kind === 'PG_ASSIGN') {
+  if (o.kind === 'ADMISSION_PAUSE' || o.kind === 'BLOCK_ASN_IP' || o.kind === 'BOT_LEVEL' || o.kind === 'LOG_LEVEL' || o.kind === 'FEATURE_OFF' || o.kind === 'LOBBY_BANNER' || o.kind === 'PG_ASSIGN') {
     return o.role === 'operator' || o.role === 'commander' ? { canRequest: true } : { canRequest: false, reason: `${COMMAND_NAMES[o.kind]}는 operator 이상만 요청할 수 있습니다` };
   }
   if (o.role === 'commander') return { canRequest: true };

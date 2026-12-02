@@ -76,9 +76,25 @@ test('F-03-7 T15-5 명령 12는 PG_ASSIGN {eventId, primaryPg, fallbackPg?}이�
   assert.equal(commandBodyOf({ kind: 'PG_ASSIGN', eventId: '', primaryPg: 'TOSS', reason: '사유' }), null);
 });
 
-test('F-03-7 T16-1 명령 2·4·5·8·9·12는 operator 이상, 11은 commander만, 휴대폰은 11만 살아 있다', async () => {
+test('F-03-7 T15-6 명령 7은 LOBBY_BANNER {templateId, eventId?}이고, 승인 템플릿 ID 꼴이 아니면 null이다', async () => {
+  const { commandBodyOf } = await load();
+  assert.deepStrictEqual(commandBodyOf({ kind: 'LOBBY_BANNER', eventId: E, templateId: ' entry-delay ', reason: '입장 지연 안내' }), {
+    type: 'LOBBY_BANNER',
+    reason: '입장 지연 안내',
+    params: { templateId: 'entry-delay', eventId: E },
+  });
+  const all = commandBodyOf({ kind: 'LOBBY_BANNER', eventId: '', templateId: 'notice-1', reason: '전체 공지' });
+  assert.deepStrictEqual(all, { type: 'LOBBY_BANNER', reason: '전체 공지', params: { templateId: 'notice-1' } });
+  assert.equal(Object.hasOwn(all.params, 'eventId'), false, '회차를 비우면 전체 회차다');
+  for (const templateId of ['', 'Entry-Delay', 'a', 'entry delay', 'entry_delay']) {
+    assert.equal(commandBodyOf({ kind: 'LOBBY_BANNER', eventId: E, templateId, reason: '사유' }), null, templateId);
+  }
+  assert.equal(commandBodyOf({ kind: 'LOBBY_BANNER', eventId: E, templateId: 'entry-delay', reason: '  ' }), null);
+});
+
+test('F-03-7 T16-1 명령 2·4·5·7·8·9·12는 operator 이상, 11은 commander만, 휴대폰은 11만 살아 있다', async () => {
   const { commandAvailability } = await load();
-  const operatorKinds = ['ADMISSION_PAUSE', 'BLOCK_ASN_IP', 'BOT_LEVEL', 'LOG_LEVEL', 'FEATURE_OFF', 'PG_ASSIGN'];
+  const operatorKinds = ['ADMISSION_PAUSE', 'BLOCK_ASN_IP', 'BOT_LEVEL', 'LOBBY_BANNER', 'LOG_LEVEL', 'FEATURE_OFF', 'PG_ASSIGN'];
   for (const kind of operatorKinds) {
     assert.deepEqual(commandAvailability({ role: 'operator', layout: 'desktop', kind }), { canRequest: true }, kind);
     assert.deepEqual(commandAvailability({ role: 'commander', layout: 'tablet', kind }), { canRequest: true }, kind);
@@ -96,10 +112,10 @@ test('F-03-7 T16-1 명령 2·4·5·8·9·12는 operator 이상, 11은 commander�
   assert.match(operator.reason, /commander/);
 });
 
-test('F-03-7 T16-2 명령 7·10은 이 화면의 작성 카드가 아니다(계약·경로가 없다)', async () => {
+test('F-03-7 T16-2 명령 10(TAKEDOWN)은 명령 작성 카드가 아니라 법정 조치 통보 경로로만 낸다', async () => {
   const { COMMAND_NAMES } = await load();
-  assert.equal(Object.hasOwn(COMMAND_NAMES, 'LOBBY_BANNER'), false);
-  assert.equal(Object.hasOwn(COMMAND_NAMES, 'TAKEDOWN'), false);
+  assert.equal(Object.hasOwn(COMMAND_NAMES, 'TAKEDOWN'), false, '명령 10은 /compliance 통보 상세에서만 낸다');
+  assert.equal(Object.hasOwn(COMMAND_NAMES, 'LOBBY_BANNER'), true, '명령 7은 대기실 공지 작성 카드가 있다');
   assert.ok(Object.hasOwn(COMMAND_NAMES, 'AUTOMATION_STOP'));
   assert.ok(Object.hasOwn(COMMAND_NAMES, 'PG_ASSIGN'));
 });

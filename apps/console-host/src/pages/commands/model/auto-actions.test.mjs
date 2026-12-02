@@ -23,6 +23,7 @@ test('F-03-7 T18-1 걸린 조치는 이름·대상·상태·시작 시각과 시
   assert.equal(view.stuck[0].progress.elapsedMs, 4 * MIN);
   assert.equal(view.stuck[0].progress.remainingMs, 6 * MIN);
   assert.equal(view.stuck[0].progress.ratio, 0.4);
+  assert.match(view.stuck[0].endCondition, /남은 시간이 다하면/);
   assert.equal(view.unavailable, false);
 });
 
@@ -43,6 +44,7 @@ test('F-03-7 T18-3 본문이 없는 사건은 이름·상태만, 값이 없으�
   assert.equal(unknown.stuck.length, 1);
   assert.equal(unknown.stuck[0].startedAt, null);
   assert.equal(unknown.stuck[0].progress, null);
+  assert.equal(unknown.stuck[0].endCondition, '원천 연결 전');
   assert.equal(unknown.unavailable, false, '이름과 상태가 있으면 그린다');
   const none = autoActionView([], AT_MS);
   assert.equal(none.unavailable, true);

@@ -12,6 +12,8 @@ export interface AutoActionLike {
   startedAt?: string;
   endedAt?: string;
   condition?: { startedAt?: string; durationMs?: number };
+  /** 끝내는 조건 글. 사건 본문 모양이 정해지기 전에는 없고, 없으면 '원천 연결 전'이다 */
+  endCondition?: string;
 }
 
 export interface AutoActionRow {
@@ -20,6 +22,8 @@ export interface AutoActionRow {
   state: string;
   startedAt: string | null;
   progress: { elapsedMs: number; remainingMs: number; ratio: number } | null;
+  /** 이 조치가 풀리는 조건. 값이 없으면 0이 아니라 '원천 연결 전'이다(C-T44 ⑦) */
+  endCondition: string;
 }
 
 const TERMINAL = new Set(['CLEARED', 'RELEASED', 'ENDED']);
@@ -44,12 +48,19 @@ export function autoActionView(list: readonly AutoActionLike[], nowMs: number): 
   const stuck: AutoActionRow[] = [];
   const recentlyCleared: AutoActionRow[] = [];
   for (const a of list) {
+    const progress = progressOf(a, nowMs);
     const row: AutoActionRow = {
       name: a.name,
       target: a.target ?? '',
       state: a.state,
       startedAt: typeof a.startedAt === 'string' ? a.startedAt : null,
-      progress: progressOf(a, nowMs),
+      progress,
+      endCondition:
+        typeof a.endCondition === 'string' && a.endCondition.trim() !== ''
+          ? a.endCondition.trim()
+          : progress
+            ? '남은 시간이 다하면 자동으로 풀립니다'
+            : '원천 연결 전',
     };
     if (isTerminal(a)) {
       const ended = a.endedAt ? Date.parse(a.endedAt) : Number.NaN;

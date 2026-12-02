@@ -55,6 +55,23 @@ test('F-03-4 T9 C-T4 ②-1 요청자 본인 403은 "요청자 본인은 승인�
   assert.match(commandProblemMessage({ status: 409, type: 'command-not-pending' }), /이미 처리/);
 });
 
+test('F-03-7 T27-5 명령 작성 화면의 409·422·503은 서로 다른 우리 글이고 서버 원문을 싣지 않는다', async () => {
+  const { commandProblemMessage } = await load();
+  const cases = [
+    { status: 409, type: 'command-not-pending', re: /이미 처리/ },
+    { status: 409, type: 'idempotency-key-reused', re: /명령 상태가 바뀌었습니다/ },
+    { status: 422, type: 'invalid-command', re: /명령 값이 맞지 않습니다/ },
+    { status: 503, type: 'reauth-unavailable', re: /다시 로그인한 확인/ },
+    { status: 503, type: 'onsale-window-unavailable', re: /지금은 처리하지 못했습니다/ },
+  ];
+  for (const c of cases) {
+    const m = commandProblemMessage({ ...c, title: TITLE, detail: DETAIL });
+    assert.match(m, c.re, c.type);
+    assert.equal(m.includes(TITLE), false, c.type);
+    assert.equal(m.includes(DETAIL), false, c.type);
+  }
+});
+
 test('F-03-4 T8 C-T46 ③-3 역할 밖 403은 d5 공통 403 글로, 500은 d5 공통 500 글로 보인다', async () => {
   const { commandProblemMessage } = await load();
   assert.match(commandProblemMessage({ status: 403, type: 'command-role-forbidden' }), /^이 작업을 할 권한이 없습니다/);

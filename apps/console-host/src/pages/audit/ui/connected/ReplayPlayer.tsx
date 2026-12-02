@@ -1,6 +1,6 @@
 // 인시던트 리플레이 플레이어(SCR-031, d5 §7.4): 명령 원장·체크포인트 사건을 시간축에 놓고 재생한다.
 // 휴대폰 배치에는 그리지 않는다(d5 §3.9). 사건 글은 텍스트 노드로만 그린다.
-import { replayAt, type ReplayEvent } from '../../model/audit';
+import { replayAt, replayKeyToggles, type ReplayEvent } from '../../model/audit';
 
 export const REPLAY_SPEEDS = [1, 2, 4] as const;
 
@@ -36,7 +36,17 @@ export function ReplayPlayer({
   const last = timeline[timeline.length - 1]?.atMs ?? positionMs;
   const at = replayAt(timeline, positionMs);
   return (
-    <section className="widget" aria-labelledby="replay-h">
+    <section
+      className="widget"
+      aria-labelledby="replay-h"
+      aria-keyshortcuts="Space"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (!replayKeyToggles({ key: e.key, isComposing: e.nativeEvent.isComposing, target: e.target as { tagName?: string; isContentEditable?: boolean } })) return;
+        e.preventDefault();
+        onToggle();
+      }}
+    >
       <div className="widget-head">
         <h2 className="t-sm fw-b" id="replay-h">
           인시던트 리플레이
