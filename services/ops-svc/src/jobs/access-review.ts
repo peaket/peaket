@@ -132,7 +132,8 @@ export class AccessReviewSweepJob {
 
     const period = `${kstDate(nowMs).slice(0, 7)}`;
     const { review, created: createdReview } = await this.#reviewOf(period, reviewerId, nowMs);
-    const rows = await this.d.access.between(review.windowFromMs, review.windowToMs);
+    // 하루 탐지는 이번 점검 구간의 시작부터 지금까지 읽는다. 점검 행의 window_to는 만들 때의 시각으로 남는다
+    const rows = await this.d.access.between(review.windowFromMs, Math.max(review.windowToMs, nowMs));
     const detected = detectDownloadFindings(rows);
     const existing = await this.d.records.findingsOfReview(review.reviewId);
     const today = kstDate(nowMs);

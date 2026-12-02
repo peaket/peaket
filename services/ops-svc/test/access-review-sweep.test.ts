@@ -118,7 +118,18 @@ describe('AccessReviewSweepJob', () => {
     expect(findings[0]).toMatchObject({ subjectAccountId: ADMIN, detectedAtMs: NOW });
   });
 
-  test('OPS-275 ⑤ 같은 날 다시 실행해도 점검 행과 이상 건이 늘지 않는다', async () => {
+  test('OPS-275 ⑤ 첫 실행 뒤에 쌓인 내려받기도 다음 날 실행에서 읽는다', async () => {
+    const { job, access, records } = harness();
+    await access.record(download({ occurredAtMs: NOW - 2 * HOUR }));
+    await access.record(download({ occurredAtMs: NOW - HOUR }));
+    expect((await job.runOnce(NOW)).findingsCreated).toBe(0);
+    await access.record(download({ occurredAtMs: NOW + HOUR }));
+    const nextDay = await job.runOnce(NOW + 2 * HOUR);
+    expect(nextDay.findingsCreated).toBe(1);
+    expect((await records.findingsOfReview(nextDay.reviewId!)).map((f) => f.rule)).toEqual(['REPEAT_DOWNLOAD']);
+  });
+
+  test('OPS-275 ⑥ 같은 날 다시 실행해도 점검 행과 이상 건이 늘지 않는다', async () => {
     const { job, access, records } = harness();
     for (const at of [NOW - 3 * HOUR, NOW - 2 * HOUR, NOW - HOUR]) await access.record(download({ occurredAtMs: at }));
     const first = await job.runOnce(NOW);
@@ -129,7 +140,7 @@ describe('AccessReviewSweepJob', () => {
     expect(await records.findingsOfReview(first.reviewId!)).toHaveLength(1);
   });
 
-  test('OPS-275 ⑥ 경계(2회, 9,999건)는 이상 건이 아니고, 조건이 다르면 합산하지 않는다', async () => {
+  test('OPS-275 ⑦ 경계(2회, 9,999건)는 이상 건이 아니고, 조건이 다르면 합산하지 않는다', async () => {
     const { job, access, records } = harness();
     await access.record(download({ occurredAtMs: NOW - 3 * HOUR }));
     await access.record(download({ occurredAtMs: NOW - 2 * HOUR }));
@@ -141,7 +152,7 @@ describe('AccessReviewSweepJob', () => {
     expect(await records.findingsOfReview(run.reviewId!)).toHaveLength(0);
   });
 
-  test('OPS-275 ⑦ DOWNLOAD가 아닌 행과 24시간을 넘긴 3회는 탐지하지 않는다', async () => {
+  test('OPS-275 ⑧ DOWNLOAD가 아닌 행과 24시간을 넘긴 3회는 탐지하지 않는다', async () => {
     const { job, access, records } = harness();
     await access.record(download({ action: 'VIEW_UNMASKED', targetCount: 20_000 }));
     await access.record(download({ occurredAtMs: NOW - 26 * HOUR }));
