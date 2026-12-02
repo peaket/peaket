@@ -27,7 +27,10 @@ ENV PEAKET_ENV=local \
 RUN pnpm --filter @peaket/console-host build
 
 FROM nginxinc/nginx-unprivileged:1.29.3-alpine@sha256:5aea7cc516b419e3526f47dd1531be31a56a046cfe44754d94f9383e13e2ee99
+# CSP의 ops-api 출처도 빌드 인자로 바꾼다(정적 nginx 설정이라 webpack 밖이다)
+ARG PEAKET_OPS_API_ORIGIN=https://ops-api.peaket.example:18444
 COPY deploy/local/demo/nginx/console-host.conf /etc/nginx/conf.d/default.conf
+RUN sed -i "s|https://ops-api.peaket.example:18444|${PEAKET_OPS_API_ORIGIN}|g" /etc/nginx/conf.d/default.conf
 COPY --from=build /repo/apps/console-host/dist /usr/share/nginx/html
 USER 101
 EXPOSE 8080
