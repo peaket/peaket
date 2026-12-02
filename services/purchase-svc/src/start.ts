@@ -140,6 +140,7 @@ import {
   DrizzleSaga,
   DrizzleSalePaying,
   DrizzleTicketIssue,
+  DrizzleTicketIssueRequeue,
   DrizzleCompensation,
   EventCompensationQueue,
   FenceCompensation,
@@ -660,6 +661,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   const booking: BookingModuleDeps | undefined = database
     ? {
         ...(refund ? { approvalBasis: { orders: refund.orders } } : {}),
+        ticketReissue: new DrizzleTicketIssueRequeue(database),
         startPayment: {
           starts: new DrizzleOrderStarts({ database, store: orderStore, clock: systemClock }),
           checkouts: { prepare: (q) => (startLate.checkouts ?? simulatorPaymentCheckouts).prepare(q) },

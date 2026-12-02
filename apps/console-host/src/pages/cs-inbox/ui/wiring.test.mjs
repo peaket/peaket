@@ -1,4 +1,4 @@
-// SCR-045 실제 화면의 배선 시험(F-06-2 GAT-280, R-T51 ②⑥). 시험 담당 lane3-f062-test.
+﻿// SCR-045 실제 화면의 배선 시험(F-06-2 GAT-280, R-T51 ②⑥). 시험 담당 lane3-f062-test.
 // 정본: docs/features/transfer-refund.md §11 R-T51 ②(PATCH가 If-Match와 함께, 메모가 비면 보내지 않고 오류 요약으로 초점)·⑥(메모 초안은 브라우저 저장소 0, 서버 글은 글자 노드로만),
 // docs/design/d5-screen-blueprint.md §7.6 상태 표('먼저 고친 건' [다시 불러오기], '없는 건', '빈 화면', 'viewer'), docs/frontend.md §2.2(생성 호출만, 화면 늦은 가져오기),
 // docs/security/asvs/transfer-refund.md 'F-06-2 GAT-280 계획 메모'(1.2.1·3.2.2 글자 노드).
@@ -24,24 +24,29 @@ const methodOf = (name) => {
 };
 
 // F-06-7 GAT-280(시험 담당 lane3-f067-test): 이의 심사 패널이 넷째 생성 호출(createOpsCaseVerificationAppealDecision)을 더한다(계획 §4 화면, B-T28 ⑦)
-test('R-T51 ② B-T28 ⑦ F-06-3 화면은 생성 호출 여덟(목록·상세·갱신·이의 결정·시스템 잘못 환불·후기 상세·후기 조치)과 세션 읽기만 쓰고 fetch를 만들지 않는다', () => {
+test('R-T51 ② B-T28 ⑦ F-06-3 화면은 생성 호출 아홉(목록·상세·갱신·이의 결정·시스템 잘못 환불·다시 발권·후기 상세·후기 조치)과 세션 읽기만 쓰고 fetch를 만들지 않는다', () => {
   assert.equal(methodOf('listOpsCases'), 'GET');
   assert.equal(methodOf('getOpsCase'), 'GET');
   assert.equal(methodOf('updateOpsCase'), 'PATCH');
   assert.equal(methodOf('createOpsCaseSystemRefund'), 'POST');
+  assert.equal(methodOf('createOpsCaseTicketReissue'), 'POST');
   assert.match(operations, /updateOpsCase: \{[^}]*method: "PATCH",path: "\/v1\/ops\/cases\/\{caseId\}"[^}]*ifMatch: true/);
   const used = [...connected.matchAll(/const \{ (\w+) \} = await ops\(\)/g)].map((m) => m[1]).sort();
-  assert.deepEqual(used, ['createOpsCaseSystemRefund', 'createOpsCaseVerificationAppealDecision', 'createOpsReviewModeration', 'getMyOpsAuthSession', 'getOpsCase', 'getOpsReview', 'listOpsCases', 'updateOpsCase']);
+  assert.deepEqual(used, ['createOpsCaseSystemRefund', 'createOpsCaseTicketReissue', 'createOpsCaseVerificationAppealDecision', 'createOpsReviewModeration', 'getMyOpsAuthSession', 'getOpsCase', 'getOpsReview', 'listOpsCases', 'updateOpsCase']);
   assert.match(connected, /const ops = \(\) => import\('@peaket\/api-client\/endpoints\/ops'\)/);
   assert.doesNotMatch(connected, /\bfetch\s*\(/);
   assert.doesNotMatch(connected, /XMLHttpRequest|EventSource|WebSocket/);
   assert.match(connected, /ensureConsoleApi\(\)/);
 });
 
-test('F-06-3 SCR-045 결제 뒤 미발권은 cs_lead만 시스템 잘못 환불 요청을 보낸다', () => {
+test('F-06-3 SCR-045 결제 뒤 미발권은 cs_agent·cs_lead가 다시 발권하고 cs_lead만 시스템 잘못 환불을 요청한다', () => {
   assert.equal(methodOf('createOpsCaseSystemRefund'), 'POST');
+  assert.equal(methodOf('createOpsCaseTicketReissue'), 'POST');
   assert.match(connected, /createOpsCaseSystemRefund\(c\.caseId, \{ reason \}\)/);
-  assert.match(connected, /c\.kind === 'TICKET_NOT_ISSUED' && p\.role === 'cs_lead' && c\.status !== 'RESOLVED'/);
+  assert.match(connected, /createOpsCaseTicketReissue\(c\.caseId\)/);
+  assert.match(connected, /c\.kind === 'TICKET_NOT_ISSUED' && \(p\.role === 'cs_lead' \|\| p\.role === 'cs_agent'\) && c\.status !== 'RESOLVED'/);
+  assert.match(connected, /다시 발권/);
+  assert.match(connected, /p\.role === 'cs_lead' \?/);
   assert.match(connected, /시스템 잘못 환불/);
   assert.match(connected, /환불 사유\(필수, 2,000자까지\)/);
   assert.match(connected, /setRefundReason\(''\)/);

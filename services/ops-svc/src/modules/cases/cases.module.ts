@@ -16,6 +16,7 @@ import { VerificationAppealDecision } from './application/verification-appeal-de
 import { VerificationAppealDetail } from './application/verification-appeal-detail.js';
 import { weekendOnlyCalendar, type BusinessCalendar } from './domain/business-calendar.js';
 import type { CsAssigneeDirectory, CsCaseDetailReader, CsCaseKind, CsCaseSignals, CsCaseStore } from './domain/cs-case.js';
+import { TICKET_ISSUE_REQUEUE, type TicketIssueRequeue } from './domain/ticket-reissue.js';
 import type { SupportCaseReplyPort } from './domain/support-case.js';
 import { CS_CASE_DISPATCH_TICK_MS, type CsAppealPorts, type CsAppealStore } from './domain/verification-appeal.js';
 import { CasesController } from './inbound/cases.controller.js';
@@ -71,6 +72,8 @@ export interface CasesModuleOptions {
   readonly dispatchBackground?: { readonly enabled: boolean; readonly intervalMs?: number };
   /** 문의 답변(F-06-5) core-svc SupportCaseService.AddInquiryReply. 없으면 답변 경로가 503이다 */
   readonly supportCases?: SupportCaseReplyPort;
+  /** CS '다시 발권'(F-06-3 T3) purchase 내부 HTTP. 없으면 그 경로가 503이다 */
+  readonly ticketReissue?: TicketIssueRequeue;
 }
 
 const CS_CASE_KIT = Symbol.for('peaket.ops.cs-case-kit');
@@ -208,6 +211,7 @@ export class CasesModule {
         CsCaseDeadlineJob,
         { provide: CS_CASE_DISPATCH_BACKGROUND, useValue: { enabled: o.dispatchBackground?.enabled ?? false, intervalMs: o.dispatchBackground?.intervalMs ?? CS_CASE_DISPATCH_TICK_MS } },
         CsCaseDispatchJob,
+        ...(o.ticketReissue ? [{ provide: TICKET_ISSUE_REQUEUE, useValue: o.ticketReissue }] : []),
         { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN },
         InternalTokenGuard,
       ],

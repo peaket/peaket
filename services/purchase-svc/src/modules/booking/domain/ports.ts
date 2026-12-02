@@ -1724,6 +1724,14 @@ export interface TicketIssueStopInput {
   readonly leaseUntilMs?: number;
 }
 
+/** 결제 뒤 미발권 건의 '다시 발권' 결과(F-06-3 T3). ok면 다음 실행기 틱이 집는다 */
+export type TicketIssueRequeueResult = 'ok' | 'not-found' | 'not-approved';
+
+/** CS '다시 발권'이 부르는 얇은 포트. 발권 큐 행의 다음 시도 시각을 지금으로 당긴다 */
+export interface TicketIssueRequeue {
+  requeue(orderId: string): Promise<TicketIssueRequeueResult>;
+}
+
 /** 큐 게이지(한 질의로 잰 값) */
 export interface TicketIssueGauges {
   /** next_attempt_at이 있는 행 수(처음·다시 보낼 행, ticket_issue_jobs{state="pending"}) */

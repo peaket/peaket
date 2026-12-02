@@ -196,6 +196,7 @@ export {
 } from './adapters/grpc-payment-confirm.js';
 export { ORDER_SAGA_ACTOR, OrderSagaRunner, type OrderSagaDeps, type SagaRunResult, type SagaTimer } from './application/order-saga.js';
 export { DrizzleTicketIssue, ticketIssueDatabaseOptions, type DrizzleTicketIssueOptions } from './adapters/db/drizzle-ticket-issue.js';
+export { DrizzleTicketIssueRequeue } from './adapters/db/drizzle-ticket-issue-requeue.js';
 export { DrizzleCompensation, type DrizzleCompensationOptions } from './adapters/db/drizzle-compensation.js';
 export {
   CancelCompensation,

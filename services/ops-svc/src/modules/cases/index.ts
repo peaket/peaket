@@ -32,6 +32,7 @@ export {
   type BusinessCalendar,
 } from './domain/business-calendar.js';
 export { deadlinesOf, dueSoonAtOf, dueStateOf, type CsDueState } from './domain/case-deadlines.js';
+export { TICKET_ISSUE_REQUEUE, type TicketIssueRequeue, type TicketIssueRequeueResult } from './domain/ticket-reissue.js';
 export { ReceiveCaseRequested, type CaseRequestResult } from './application/receive-case-requested.js';
 export { CsCases, type CsCaseView, type CsCaseUpdateBody } from './application/cs-cases.js';
 export { CASE_REPLY_MAX, CaseReplies, graphemeLength, isInquiryCase, normalizeReplyBody, type CaseReplyAuditPayload } from './application/case-replies.js';
@@ -61,6 +62,7 @@ export { VerificationAppealDetail } from './application/verification-appeal-deta
 export { GrpcAccountHolds, GrpcAppealLabels, GrpcVerdictEvidence, GrpcVerificationAppeals } from './adapters/grpc-appeal-ports.js';
 export { GrpcSupportCases, type GrpcSupportCasesOptions } from './adapters/grpc-support-cases.js';
 export { SupportCaseCallError, type InquiryReplyKind, type SupportCaseMessage, type SupportCaseReplyAnswer, type SupportCaseReplyPort } from './domain/support-case.js';
+export { HttpTicketIssueRequeue } from './adapters/http-ticket-issue-requeue.js';
 export { supportCaseWiringFromEnv } from './wiring.js';
 export { PromCsDispatchSignals } from './adapters/prom-cs-dispatch-signals.js';
 export { MemoryCsCaseStore } from './adapters/memory-cs-case-store.js';

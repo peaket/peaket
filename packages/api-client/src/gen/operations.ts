@@ -57,6 +57,7 @@ export type OperationId =
   | 'createOpsCaseCancellationDecision'
   | 'createOpsCaseReply'
   | 'createOpsCaseSystemRefund'
+  | 'createOpsCaseTicketReissue'
   | 'createOpsCaseVerificationAppealDecision'
   | 'createOpsCommand'
   | 'createOpsCommandApproval'
@@ -499,6 +500,7 @@ export const OPERATIONS = {
   createOpsCaseCancellationDecision: {operationId: "createOpsCaseCancellationDecision",method: "POST",path: "/v1/ops/cases/{caseId}/cancellation-decision",host: "ops-api",kind: "write",cookie: true},
   createOpsCaseReply: {operationId: "createOpsCaseReply",method: "POST",path: "/v1/ops/cases/{caseId}/replies",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsCaseSystemRefund: {operationId: "createOpsCaseSystemRefund",method: "POST",path: "/v1/ops/cases/{caseId}/system-refund",host: "ops-api",kind: "write",cookie: true},
+  createOpsCaseTicketReissue: {operationId: "createOpsCaseTicketReissue",method: "POST",path: "/v1/ops/cases/{caseId}/ticket-reissue",host: "ops-api",kind: "write",cookie: true},
   createOpsCaseVerificationAppealDecision: {operationId: "createOpsCaseVerificationAppealDecision",method: "POST",path: "/v1/ops/cases/{caseId}/verification-appeal-decision",host: "ops-api",kind: "write",idempotent: true,cookie: true,ifMatch: true},
   createOpsCommand: {operationId: "createOpsCommand",method: "POST",path: "/v1/ops/commands",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsCommandApproval: {operationId: "createOpsCommandApproval",method: "POST",path: "/v1/ops/commands/{commandId}/approvals",host: "ops-api",kind: "write",cookie: true},

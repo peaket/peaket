@@ -42,12 +42,14 @@ import type {
   StartPaymentReads,
   StartPaymentSignals,
   StartPaymentWrites,
+  TicketIssueRequeue,
 } from './domain/ports.js';
 import { BOOKING_NOTICE_READER, NoticeViewController, NoticeViewTokenGuard } from './inbound/notice-view.controller.js';
 import { ORDER_LOOKUP_CONFIGS, ORDER_LOOKUP_READER, OrderLookupController, OrderLookupTokenGuard } from './inbound/order-lookup.controller.js';
 import { CONSENT_VERSION_PATTERN, OrdersController } from './inbound/orders.controller.js';
 import { ApprovalBasisOrders } from './application/approval-basis.js';
 import { InternalApprovalBasisController } from './inbound/internal-approval-basis.controller.js';
+import { InternalTicketIssueRequeueController, TICKET_ISSUE_REQUEUE } from './inbound/internal-ticket-issue-requeue.controller.js';
 import type { CancellationOrders } from '../refund/index.js';
 
 /**
@@ -121,6 +123,8 @@ export interface BookingModuleDeps {
   hotPath?: HotPathMetrics;
   /** 승인 근거 내부 조회(F-06-3 IR-03). 없으면 그 경로를 열지 않는다 */
   approvalBasis?: { orders: CancellationOrders };
+  /** CS '다시 발권' 내부 경로(F-06-3 T3). 없으면 그 경로를 열지 않는다 */
+  ticketReissue?: TicketIssueRequeue;
   /** F-06-8 예매번호 일련번호. 없으면 번호 없이 만든다 */
   bookingNumbers?: BookingNumbers;
   /** F-06-8 내부 notice-view 읽기. 없으면 그 경로가 404를 준다 */
@@ -235,7 +239,7 @@ export class BookingModule {
       : [];
     return {
       module: BookingModule,
-      controllers: [OrdersController, NoticeViewController, OrderLookupController, ...(deps.approvalBasis ? [InternalApprovalBasisController] : [])],
+      controllers: [OrdersController, NoticeViewController, OrderLookupController, ...(deps.approvalBasis ? [InternalApprovalBasisController] : []), ...(deps.ticketReissue ? [InternalTicketIssueRequeueController] : [])],
       providers: [
         createOrder,
         acceptPayment,
@@ -243,6 +247,7 @@ export class BookingModule {
         ...startPaymentProvider,
         ...orderHistoryProviders,
         ...(deps.approvalBasis ? [{ provide: ApprovalBasisOrders, useValue: new ApprovalBasisOrders(deps.approvalBasis.orders) }] : []),
+        ...(deps.ticketReissue ? [{ provide: TICKET_ISSUE_REQUEUE, useValue: deps.ticketReissue }] : []),
         { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN },
         { provide: BOOKING_NOTICE_READER, useValue: noticeViews },
         ...(orderLookup ? [{ provide: ORDER_LOOKUP_READER, useValue: orderLookup }] : []),

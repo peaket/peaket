@@ -213,6 +213,8 @@ export * from './createOpsAuditCheckpointBody';
 export * from './createOpsCaseCancellationDecisionBody';
 export * from './createOpsCaseCancellationDecisionBodyDecision';
 export * from './createOpsCaseSystemRefundBody';
+export * from './createOpsCaseTicketReissue202';
+export * from './createOpsCaseTicketReissue202Status';
 export * from './createOpsCaseVerificationAppealDecisionBody';
 export * from './createOpsCaseVerificationAppealDecisionBodyOutcome';
 export * from './createOpsCommandExtensionBody';

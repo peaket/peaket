@@ -86,6 +86,7 @@ export function ConnectedPage() {
   const [refundOpen, setRefundOpen] = useState(false);
   const [refundReason, setRefundReason] = useState('');
   const [refundBusy, setRefundBusy] = useState(false);
+  const [reissueBusy, setReissueBusy] = useState(false);
   const [review, setReview] = useState<ReviewDetail | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [reviewAction, setReviewAction] = useState<ReviewAction | null>(null);
@@ -270,6 +271,24 @@ export function ConnectedPage() {
       setNotice({ tone: 'bad', text: mapped.text });
     } finally {
       setRefundBusy(false);
+    }
+  };
+
+  /** 결제 뒤 미발권의 [다시 발권]: purchase 발권 큐의 다음 시도를 당기고 상세를 다시 읽는다(F-06-3 T3) */
+  const requestTicketReissue = async (c: CaseView) => {
+    setReissueBusy(true);
+    setNotice(null);
+    try {
+      const { createOpsCaseTicketReissue } = await ops();
+      const r = await createOpsCaseTicketReissue(c.caseId);
+      setNotice({ tone: 'ok', text: `다시 발권을 요청했습니다. 주문 ${r.data.orderId} · 발권이 끝나면 이 건을 해결로 닫아 주세요.` });
+      await loadDetail(c.caseId);
+      await loadList(filter);
+    } catch (e) {
+      const mapped = errorOf(e as never);
+      setNotice({ tone: 'bad', text: mapped.text });
+    } finally {
+      setReissueBusy(false);
     }
   };
 
@@ -564,6 +583,8 @@ export function ConnectedPage() {
                 onRefundOpen={setRefundOpen}
                 onRefundReason={setRefundReason}
                 onSystemRefund={() => void requestSystemRefund(selected.c)}
+                reissueBusy={reissueBusy}
+                onReissue={() => void requestTicketReissue(selected.c)}
               />
             ) : null}
             {selected && reviewIdOf(selected.c) ? (
@@ -630,6 +651,8 @@ interface CaseDetailProps {
   onRefundOpen(open: boolean): void;
   onRefundReason(v: string): void;
   onSystemRefund(): void;
+  reissueBusy: boolean;
+  onReissue(): void;
 }
 
 function CaseDetail(p: CaseDetailProps) {
@@ -691,19 +714,24 @@ function CaseDetail(p: CaseDetailProps) {
 
       {panel ? <AppealReview panel={panel} /> : null}
 
-      {c.kind === 'TICKET_NOT_ISSUED' && p.role === 'cs_lead' && c.status !== 'RESOLVED' ? (
+      {c.kind === 'TICKET_NOT_ISSUED' && (p.role === 'cs_lead' || p.role === 'cs_agent') && c.status !== 'RESOLVED' ? (
         <section aria-labelledby="h-not-issued" className="col" style={{ gap: 8 }}>
           <h3 className="t-sm fw-b" id="h-not-issued">
             결제 뒤 미발권
           </h3>
           <p className="t-sm muted">
-            결제자는 환불을 받을 수 있습니다. 원인을 고쳐 발권할 수 있으면 다시 실행하고, 환불을 원하거나 발권할 수 없으면 시스템 잘못 환불을 요청합니다. 시스템 잘못 환불은 CS 책임자 1명이 승인합니다.
+            결제자는 환불을 받을 수 있습니다. 원인을 고쳐 발권할 수 있으면 [다시 발권]으로 발권 큐에 넣고, 환불을 원하거나 발권할 수 없으면 시스템 잘못 환불을 요청합니다. 시스템 잘못 환불은 CS 책임자 1명이 승인합니다.
           </p>
           {!p.refundOpen ? (
             <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
-              <button className="btn btn-primary" type="button" disabled={p.refundBusy} onClick={() => p.onRefundOpen(true)}>
-                시스템 잘못 환불
+              <button className="btn btn-outline" type="button" disabled={p.reissueBusy} onClick={p.onReissue}>
+                다시 발권
               </button>
+              {p.role === 'cs_lead' ? (
+                <button className="btn btn-primary" type="button" disabled={p.refundBusy} onClick={() => p.onRefundOpen(true)}>
+                  시스템 잘못 환불
+                </button>
+              ) : null}
             </div>
           ) : (
             <div className="col" style={{ gap: 8 }}>

@@ -92,6 +92,7 @@ import type {
   CreateOpsAuditCheckpointBody,
   CreateOpsCaseCancellationDecisionBody,
   CreateOpsCaseSystemRefundBody,
+  CreateOpsCaseTicketReissue202,
   CreateOpsCaseVerificationAppealDecisionBody,
   CreateOpsCommandExtensionBody,
   CreateOpsCommandPostReviewBody,
@@ -8289,6 +8290,112 @@ export const useCreateOpsCaseSystemRefund = <TError = ErrorType<ProblemResponse>
         TContext
       > => {
       return useMutation(getCreateOpsCaseSystemRefundMutationOptions(options), queryClient);
+    }
+    export type createOpsCaseTicketReissueResponse202 = {
+  data: CreateOpsCaseTicketReissue202
+  status: 202
+}
+
+export type createOpsCaseTicketReissueResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsCaseTicketReissueResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsCaseTicketReissueResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsCaseTicketReissueResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createOpsCaseTicketReissueResponseSuccess = (createOpsCaseTicketReissueResponse202) & {
+  headers: Headers;
+};
+export type createOpsCaseTicketReissueResponseError = (createOpsCaseTicketReissueResponse403 | createOpsCaseTicketReissueResponse404 | createOpsCaseTicketReissueResponse409 | createOpsCaseTicketReissueResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateOpsCaseTicketReissueUrl = (caseId: string,) => {
+
+
+
+
+  return `/v1/ops/cases/${encodeURIComponent(String(caseId))}/ticket-reissue`
+}
+
+/**
+ * GAT-300, F-06-3 T3. TICKET_NOT_ISSUED 건의 주문을 purchase-svc 발권 재시도 큐에 지금 다시 넣는다. 건은 닫지 않고, 발권이 끝나면 CS 담당자가 해결로 닫는다. 주문이 APPROVED가 아니면 409, 발권 큐 행이 없으면 404, purchase 연결이 없거나 실패하면 503이다
+ * @summary 결제 뒤 미발권 다시 발권(CS 담당자)
+ */
+export const createOpsCaseTicketReissue = async (caseId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsCaseTicketReissueResponseSuccess> => {
+
+  return orvalFetch<createOpsCaseTicketReissueResponseSuccess>(getCreateOpsCaseTicketReissueUrl(caseId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCreateOpsCaseTicketReissueMutationKey = () => ['createOpsCaseTicketReissue'] as const;
+
+export const getCreateOpsCaseTicketReissueMutationOptions = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsCaseTicketReissue>>, TError,CreateOpsCaseTicketReissueMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createOpsCaseTicketReissue>>, TError,CreateOpsCaseTicketReissueMutationVariables, TContext> => {
+
+const mutationKey = getCreateOpsCaseTicketReissueMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOpsCaseTicketReissue>>, CreateOpsCaseTicketReissueMutationVariables> = (props) => {
+          const {caseId} = props ?? {};
+
+          return  createOpsCaseTicketReissue(caseId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateOpsCaseTicketReissueMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsCaseTicketReissue>>>
+
+    export type CreateOpsCaseTicketReissueMutationError = ErrorType<ProblemResponse>
+    export type CreateOpsCaseTicketReissueMutationVariables = {caseId: string}
+
+    /**
+ * @summary 결제 뒤 미발권 다시 발권(CS 담당자)
+ */
+export const useCreateOpsCaseTicketReissue = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsCaseTicketReissue>>, TError,CreateOpsCaseTicketReissueMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createOpsCaseTicketReissue>>,
+        TError,
+        CreateOpsCaseTicketReissueMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateOpsCaseTicketReissueMutationOptions(options), queryClient);
     }
     export type createOpsCaseReplyResponse201 = {
   data: InquiryMessage

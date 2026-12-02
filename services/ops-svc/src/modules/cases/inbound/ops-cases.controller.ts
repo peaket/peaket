@@ -1,11 +1,11 @@
-// 받는 층: CS 처리함 목록·상세·갱신(openapi listOpsCases·getOpsCase·updateOpsCase, gw-ops /v1/ops/cases*, F-06-2 GAT-280, ADR-0364 결정 5).
+﻿// 받는 층: CS 처리함 목록·상세·갱신(openapi listOpsCases·getOpsCase·updateOpsCase, gw-ops /v1/ops/cases*, F-06-2 GAT-280, ADR-0364 결정 5).
 // 역할은 platform RolesGuard가 identity GetAdminAuthz로 판정한다(operator·commander·cs_agent·cs_lead, viewer는 403). 건 종류와 역할의 재판정은 CsCases가 한다.
 // 단건 GET·PATCH 200은 ETag(판 번호)를 싣고, PATCH는 If-Match를 읽는다(없으면 428, 다르면 412, docs/api/guidelines.md '동시 수정').
 // 응답은 Cache-Control: no-store다(가린 값과 처리 메모가 공용 캐시에 남지 않게).
 // 추가 검증 이의 인정·기각(F-06-7, openapi createOpsCaseVerificationAppealDecision): 경로 역할은 넷이고(operator·commander가 403 case-update-not-allowed를 받게)
 // 결정은 CS 담당자만 한다. Idempotency-Key(@Idempotent)·If-Match를 읽고 202에 해결한 새 판의 ETag를 싣는다.
 // 문의 답변·진행 경과(F-06-5, openapi createOpsCaseReply): cs_agent·cs_lead만, Idempotency-Key 필수, core SupportCaseService.AddInquiryReply.
-import { Body, Controller, Get, Header, Headers, HttpCode, Optional, Param, Patch, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, Header, Headers, HttpCode, Inject, Optional, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import { CreateOpsCaseReplyResponse, CreateOpsCaseVerificationAppealDecisionResponse, GetOpsCaseResponse, ListOpsCasesResponse, UpdateOpsCaseResponse } from '@peaket/contracts/openapi/ops';
 import { ContractRouteSchema, CurrentPrincipal, Idempotent, IdempotencyRequest, idempotencyKeyInvalid, parseIdempotencyKey, ProblemError, Roles, type Principal } from '@peaket/platform';
 import type { FastifyReply } from 'fastify';
@@ -15,6 +15,7 @@ import { CaseReplies } from '../application/case-replies.js';
 import { ApprovalLifecycle } from '../../approvals/index.js';
 import { DECIDE_VERIFICATION_APPEAL, VerificationAppealDecision } from '../application/verification-appeal-decision.js';
 import { CS_CASE_STATUSES } from '../domain/cs-case.js';
+import { TICKET_ISSUE_REQUEUE, type TicketIssueRequeue } from '../domain/ticket-reissue.js';
 
 const CASE_ROLES = ['operator', 'commander', 'cs_agent', 'cs_lead'] as const;
 /**
@@ -59,6 +60,7 @@ export class OpsCasesController {
     private readonly decision: VerificationAppealDecision,
     @Optional() private readonly approvalLifecycle?: ApprovalLifecycle,
     @Optional() private readonly caseReplies?: CaseReplies,
+    @Optional() @Inject(TICKET_ISSUE_REQUEUE) private readonly ticketReissuePort?: TicketIssueRequeue,
   ) {}
 
   @Get()
@@ -192,6 +194,22 @@ export class OpsCasesController {
     const approval = await this.approvalLifecycle.request({ kind: 'SYSTEM_FAULT_REFUND', targetRef: basis.orderId, amount: basis.refundableAmount, reasonCode: 'TICKET_NOT_ISSUED', reasonText: parsed.data.reason }, { ...actorOf(me), role: 'cs_agent', sessionId: 'case-action' });
     await this.cases.resolveAsSystem(caseId, `system-refund:${parsed.data.reason}`, Date.now(), me.accountId);
     return approval;
+  }
+
+  /** GAT-300 TICKET_NOT_ISSUED의 '다시 발권'(F-06-3 T3). cs_agent·cs_lead가 발권 큐의 다음 시도를 당긴다. 건은 유지한다. */
+  @Post(':caseId/ticket-reissue')
+  @HttpCode(202)
+  @Roles(['cs_agent', 'cs_lead'])
+  @ContractRouteSchema({ responses: { 202: z.object({ status: z.literal('REQUEUED'), orderId: z.string() }) } })
+  async ticketReissue(@Param('caseId') caseId: string, @CurrentPrincipal() me: Principal) {
+    const before = await this.cases.get(actorOf(me), caseId);
+    if (before.view.kind !== 'TICKET_NOT_ISSUED') throw new ProblemError({ type: 'case-not-reissuable', status: 409, title: '미발권 건이 아닙니다' });
+    if (before.view.status === 'RESOLVED') throw new ProblemError({ type: 'case-not-reissuable', status: 409, title: '이미 닫힌 건입니다' });
+    if (!this.ticketReissuePort) throw new ProblemError({ type: 'ticket-reissue-unavailable', status: 503, title: '다시 발권 연결을 사용할 수 없습니다' });
+    const result = await this.ticketReissuePort.requeue(before.view.targetRef);
+    if (result === 'not-found') throw new ProblemError({ type: 'order-not-found', status: 404, title: '발권 대기 주문을 찾지 못했습니다' });
+    if (result === 'not-approved') throw new ProblemError({ type: 'ticket-issue-not-approved', status: 409, title: '발권할 수 있는 주문 상태가 아닙니다' });
+    return { status: 'REQUEUED' as const, orderId: before.view.targetRef };
   }
 
 }

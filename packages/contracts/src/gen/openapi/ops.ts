@@ -3098,6 +3098,19 @@ export const CreateOpsCaseSystemRefundResponse = zod.object({
 }).describe('승인 업무(POL-038)')
 
 /**
+ * GAT-300, F-06-3 T3. TICKET_NOT_ISSUED 건의 주문을 purchase-svc 발권 재시도 큐에 지금 다시 넣는다. 건은 닫지 않고, 발권이 끝나면 CS 담당자가 해결로 닫는다. 주문이 APPROVED가 아니면 409, 발권 큐 행이 없으면 404, purchase 연결이 없거나 실패하면 503이다
+ * @summary 결제 뒤 미발권 다시 발권(CS 담당자)
+ */
+export const CreateOpsCaseTicketReissueParams = zod.object({
+  "caseId": zod.string()
+})
+
+export const CreateOpsCaseTicketReissueResponse = zod.object({
+  "status": zod.enum(['REQUEUED']),
+  "orderId": zod.string()
+})
+
+/**
  * FR-057, FR-069, POL-038, 추천 적용 2026-10-19, ADR-0066. kind ANSWER는 답변, PROGRESS는 진행 경과다. 문의가 이어진 건(INQUIRY와 문의로 접수한 DISPUTE·MINOR_CONTRACT_CANCEL)만 받고 그 밖은 409. CS 담당자(cs_agent)만(docs/planning/03 §3). ops-svc가 권한과 감사 로그(담당자 관리 계정 ID)를 처리한 뒤 core-svc support 모듈 내부 API로 기록을 넣고 팬에게 알린다(앱 알림·이메일). 팬에게는 '피켓 고객센터'로만 보이고 담당자 이름은 싣지 않는다. ANSWER면 문의가 답변 완료가 되고 답변 뒤 14일 [가정] 동안 추가 문의가 없으면 닫힌다. 담당자가 문의를 닫을 때는 PATCH /v1/ops/cases/{caseId}의 status RESOLVED다. 분쟁 건은 진행 경과 3영업일·결과 10영업일 기한을 지킨다(전자상거래법 §20③, 시행령 §25의2). 휴대폰 화면은 보기만 한다(docs/design/d5 §3.9)
  * @summary 문의 답변·진행 경과 남기기(CS 담당자, 문의가 이어진 건만)
  */

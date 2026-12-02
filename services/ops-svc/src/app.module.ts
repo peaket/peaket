@@ -1,4 +1,4 @@
-// 뿌리 모듈: 운영 명령·CS 처리함의 저장소를 DB/메모리로 골라 싣는다.
+﻿// 뿌리 모듈: 운영 명령·CS 처리함의 저장소를 DB/메모리로 골라 싣는다.
 // DB 조립은 감사 체인 작업자·5분 앵커와 명령 정비 작업을 모듈 수명주기로 켠다(BAT-355). 지표 묶음은 COMMAND_SIGNALS·AUDIT_SIGNALS로 내놓는다.
 import { type DynamicModule, Module } from '@nestjs/common';
 import { type Database, databaseModule } from '@peaket/platform';
@@ -24,7 +24,7 @@ import {
 } from './modules/audit/index.js';
 import { CommandsModule, type CommandExecutor, type CommandsModuleExtras, type HandleCommandEvent } from './modules/commands/index.js';
 import { DrizzleCommandStore, IdentityActiveCommanders, MemoryCommandStore } from './modules/commands/index.js';
-import { CasesModule, DrizzleCsCaseStore, IdentityCsAssigneeDirectory, MemoryCsCaseStore, csCaseKit, supportCaseWiringFromEnv, type BusinessCalendar, type CsAppealPorts, type CsAppealStore, type CsCaseKit, type CsCaseSignals, type SupportCaseReplyPort } from './modules/cases/index.js';
+import { CasesModule, DrizzleCsCaseStore, IdentityCsAssigneeDirectory, MemoryCsCaseStore, csCaseKit, supportCaseWiringFromEnv, type BusinessCalendar, type CsAppealPorts, type CsAppealStore, type CsCaseKit, type CsCaseSignals, type SupportCaseReplyPort, type TicketIssueRequeue } from './modules/cases/index.js';
 import { AuditCompliance, ComplianceModule, type AuthorityDataCounter, type AuthorityExtractor, type ComplianceAudit, type ComplianceCore, type ComplianceDocumentBlobs, type ComplianceDocumentScanner, type ComplianceNoticeStore, type ComplianceRecordsStore, type ComplianceReauth } from './modules/compliance/index.js';
 import {
   AuditNoticeTemplates,
@@ -126,6 +126,8 @@ interface CommonWiring {
   readonly csAppeals?: CsAppealPorts;
   /** CS 처리함 영업일 달력(F-06-2 ADR-0364 결정 1). 시작 조립이 공휴일 파일로 만든다. 없으면 주말만 뺀다 */
   readonly calendar?: BusinessCalendar;
+  /** CS '다시 발권'(F-06-3 T2) purchase 내부 HTTP. 없으면 그 경로가 503이다 */
+  readonly ticketReissue?: TicketIssueRequeue;
   /** 문의 답변·진행 경과(F-06-5) core-svc SupportCaseService.AddInquiryReply. 없으면 PEAKET_CORE_GRPC_URL로 만든다 */
   readonly supportCases?: SupportCaseReplyPort;
   /** CS 처리함 건 지표(main.ts가 서비스 레지스트리에 붙인다) */
@@ -324,6 +326,7 @@ function casesModule(o: CommonWiring, kit: CsCaseKit, background: { csCaseDeadli
     background: { enabled: background !== undefined, ...(background?.csCaseDeadlineMs !== undefined ? { intervalMs: background.csCaseDeadlineMs } : {}) },
     dispatchBackground: { enabled: dispatch !== undefined, ...(dispatch?.csCaseDispatchMs !== undefined ? { intervalMs: dispatch.csCaseDispatchMs } : {}) },
     ...(supportCases ? { supportCases } : {}),
+    ...(o.ticketReissue ? { ticketReissue: o.ticketReissue } : {}),
   });
 }
 
