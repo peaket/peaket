@@ -3,6 +3,7 @@
 import { describe, expect, test } from 'vitest';
 import { InvSink, type DecodedInvEvent } from '../src/sink.js';
 import { invRowKey, mapEvent, type InvContext } from '../src/records.js';
+import type { InvestigationRefs } from '../src/refs.js';
 
 const ms = (iso: string) => Date.parse(iso);
 const EVENT_ID = '11111111-1111-7111-8111-111111111111';
@@ -278,6 +279,62 @@ describe('inv 적재 매핑', () => {
     // 빈 값은 행을 만들지 않는다
     const empty = rowsOf('TrustVerdict', verdict({ pid: null, deviceRef: null }));
     expect(empty.filter((r) => r.table === 'inv.inv_link')).toHaveLength(0);
+  });
+
+  test('ST-T21 ⑫ 본인확인 충돌은 두 계정 ID를 정렬한 쌍 키로 남고 방향·중복에 흔들리지 않는다', () => {
+    const a = 'acct-a';
+    const b = 'acct-b';
+    const at = ms('2026-11-30T08:00:00.000Z');
+    const later = ms('2026-12-01T08:00:00.000Z');
+    const refs = new Map<string, InvestigationRefs>([
+      [
+        a,
+        {
+          accountId: a,
+          contactRefs: [],
+          deviceRefs: [],
+          identityConflicts: [
+            { otherAccountId: b, attemptedAt: later },
+            { otherAccountId: b, attemptedAt: at },
+            { otherAccountId: b, attemptedAt: at },
+            { otherAccountId: a, attemptedAt: at },
+            { otherAccountId: '', attemptedAt: at },
+            { otherAccountId: b, attemptedAt: Number.NaN },
+          ],
+        },
+      ],
+      [b, { accountId: b, contactRefs: [], deviceRefs: [], identityConflicts: [{ otherAccountId: a, attemptedAt: at }] }],
+    ]);
+    const withRefs: InvContext = { ...ctx, refs };
+    const conflicts = (record: string, value: Record<string, unknown>) =>
+      map(record, value, withRefs)
+        .rows.filter((r) => r.table === 'inv.inv_link' && r.row.kind === 'IDENTITY_CONFLICT')
+        .map((r) => r.row);
+
+    // A→B와 B→A가 같은 쌍 키를 쓰고, 계정 칸만 각자다. 중복·자기 자신·빈 값·틀린 시각은 줄어든다.
+    expect(conflicts('InvestigationRequest', request({ accountId: a, requestId: 'req-a' }))).toEqual([
+      {
+        event_id: EVENT_ID,
+        kind: 'IDENTITY_CONFLICT',
+        value: `${a}:${b}`,
+        account_id: a,
+        pid: '',
+        journey_id: '',
+        source: 'identity',
+        first_seen_at: new Date(at).toISOString(),
+        last_seen_at: new Date(at).toISOString(),
+        ingested_at: INGESTED,
+        retain_until: RETAIN,
+        ingest_rank: expect.any(String),
+      },
+    ]);
+    expect(conflicts('InvestigationRequest', request({ accountId: b, requestId: 'req-b' }))).toEqual([
+      expect.objectContaining({ kind: 'IDENTITY_CONFLICT', value: `${a}:${b}`, account_id: b, journey_id: '', first_seen_at: new Date(at).toISOString() }),
+    ]);
+    // 주문 사건도 같은 연결 값을 남긴다
+    expect(conflicts('OrderEvent', order({ accountId: a }))).toEqual([expect.objectContaining({ value: `${a}:${b}`, account_id: a })]);
+    // 같은 입력을 다시 매핑해도 같은 행이다(정렬 키가 같다)
+    expect(invRowKey('inv.inv_link', conflicts('InvestigationRequest', request({ accountId: a, requestId: 'req-a' }))[0]!)).toBe(`${EVENT_ID}|IDENTITY_CONFLICT|${a}:${b}|${a}||`);
   });
 
   test('ST-T21 ⑤ 건너뛰는 사건도 진행 위치를 남긴다', async () => {

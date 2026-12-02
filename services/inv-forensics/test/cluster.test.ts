@@ -162,6 +162,32 @@ describe('R1 연결 그래프와 구매 수 대 한도', () => {
     expect(twentyOne.clusters.some((c) => c.accounts.length > 1)).toBe(false);
   });
 
+  test('FX-T11 ⑪ 본인확인 충돌의 정렬 쌍 키는 두 계정을 한 묶음으로 잇는다', () => {
+    const a = 'conflict-a';
+    const b = 'conflict-b';
+    const value = [a, b].sort().join(':');
+    const steps = [step(a, 'SALE', 100, { seatIds: ['s-a1', 's-a2', 's-a3'] }), step(b, 'SALE', 200, { seatIds: ['s-b1', 's-b2', 's-b3'] })];
+    // inv-ingest의 IDENTITY_CONFLICT 행 모양: Journey는 비고 계정만 각자다(ADR-0395)
+    const links = [link('IDENTITY_CONFLICT', value, a, '', 10), link('IDENTITY_CONFLICT', value, b, '', 10)];
+    const out = computeClusters(base({ links, steps }));
+    const pair = out.clusters.find((c) => c.accounts.length === 2);
+    expect(pair).toBeDefined();
+    expect(pair!.accounts).toEqual([a, b]);
+    expect(pair!.sharedAttributes).toEqual(['IDENTITY_CONFLICT']);
+    expect(pair!.signals).toContain('LINK_GRAPH');
+    expect(pair!.purchaseCount).toBe(6);
+    expect(pair!.candidate).toBe(true);
+
+    // 방향마다 상대 계정 ID 하나만 값으로 쓰면 값이 둘로 갈라 두 계정이 이어지지 않는다
+    const directional = computeClusters(
+      base({
+        links: [link('IDENTITY_CONFLICT', `${a}:${b}`, a, '', 10), link('IDENTITY_CONFLICT', `${b}:${a}`, b, '', 10)],
+        steps,
+      }),
+    );
+    expect(directional.clusters.some((c) => c.accounts.length > 1)).toBe(false);
+  });
+
   test('FX-T11 ⑨ 적재 모양의 빈 계정 칸을 여정·주문으로 이어 결제 수단 묶음과 우회 후보를 만든다', () => {
     // inv-ingest는 QUEUE_ENTER·ADMIT·HOLD_TRY의 account_id를 비우고(원천에 없다), PAY_TRY도 계정이 없다.
     // 시드가 계정을 직접 채워 주는 것과 달리 실제 적재 모양에서는 읽는 쪽이 여정·주문으로 이어야 한다.

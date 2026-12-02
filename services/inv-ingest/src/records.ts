@@ -228,13 +228,30 @@ const ticketStep = (type: string): string | null => {
 const reject = (reason: string): MappedEvent => ({ rows: [], outcome: 'REJECTED', reason });
 const skip = (reason: string): MappedEvent => ({ rows: [], outcome: 'SKIPPED', reason });
 
-/** 계정 연결 값을 더한다(같은 계정·여정의 CONTACT·DEVICE). 계산하지 못한 값은 빼고 refMissing만 남긴다 */
+/**
+ * 계정 연결 값을 더한다(같은 계정·여정의 CONTACT·DEVICE).
+ * 본인확인 충돌은 두 계정 ID를 정렬한 쌍 키로 남긴다(ADR-0395). 그래야 A→B·B→A 두 사건이 같은 값으로 모여 cluster가 두 계정을 잇는다.
+ * 같은 쌍은 가장 이른 attemptedAt 하나로 줄이고, 여정·pid는 비운다(충돌은 여정의 사건이 아니다).
+ */
 function refLinks(b: Base, accountId: string, journeyId: string, ctx: InvContext, out: InvRow[]): void {
   if (!accountId) return;
   const refs = ctx.refs?.get(accountId);
   if (!refs) return;
   for (const v of refs.contactRefs) if (v) out.push(linkOf(b, 'CONTACT', v, accountId, '', journeyId, 'identity'));
   for (const v of refs.deviceRefs) if (v) out.push(linkOf(b, 'DEVICE', v, accountId, '', journeyId, 'identity'));
+  const firstAttempt = new Map<string, number>();
+  for (const c of refs.identityConflicts ?? []) {
+    const other = str(c.otherAccountId, 128);
+    const at = msOf(c.attemptedAt);
+    if (!other || other === accountId || at === undefined) continue;
+    const value = accountId < other ? `${accountId}:${other}` : `${other}:${accountId}`;
+    const cur = firstAttempt.get(value);
+    if (cur === undefined || at < cur) firstAttempt.set(value, at);
+  }
+  // 입력 순서에 기대지 않게 값으로 정렬하고, 행마다 가장 이른 시각을 쓴다.
+  for (const [value, at] of [...firstAttempt].sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))) {
+    out.push(linkOf({ ...b, ts: at }, 'IDENTITY_CONFLICT', value, accountId, '', '', 'identity'));
+  }
 }
 
 /** 계정 연결 값을 물을 계정(묶음 하나의 계정 목록) */
