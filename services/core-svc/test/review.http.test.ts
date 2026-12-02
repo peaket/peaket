@@ -166,6 +166,8 @@ describe('신고와 운영자 조치', () => {
     expect(JSON.parse((await getReviews(eventId, reporter)).payload).items).toHaveLength(0);
     expect(JSON.parse((await getReviews(eventId, author)).payload).items[0]).toMatchObject({ status: 'HIDDEN', body: '신고 대상이 되는 후기 본문입니다.' });
     expect(cases.requests.map((r) => r.kind)).toEqual(['CONTENT_REPORT', 'CONTENT_REPORT']);
+    // F-07-11 T2 보완: ops 건의 중복 키·분류·접수 시각을 신고 행에서 그대로 넘긴다
+    expect(cases.requests.at(-1)).toMatchObject({ targetId: created.reviewId, category: 'ILLEGAL_FILMING', reportId: expect.any(String), createdAtMs: expect.any(Number) });
     expect(notifier.received).toHaveLength(2);
   });
 

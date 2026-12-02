@@ -267,7 +267,7 @@ export class Reviews {
       }
       const kind = v.rightsHolder ? 'RIGHTS_REQUEST' : 'CONTENT_REPORT';
       const dueAtMs = now + (v.rightsHolder ? DAY_MS : 3 * DAY_MS);
-      await this.d.cases.request({ kind, targetId: reviewId, dueAtMs });
+      await this.d.cases.request({ kind, targetId: reviewId, dueAtMs, reportId, category: v.category, createdAtMs: now });
       await this.d.notifier.reportReceived(report);
       return { reportId };
     });

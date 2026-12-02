@@ -19,6 +19,9 @@ env:
   # image-worker(HOT-200)는 아직 없다. 이미지 경로만 503이고 나머지 core 경로는 뜬다
   PEAKET_IMAGE_GRPC_URL: 127.0.0.1:59999
   PEAKET_SEATMAP_GRPC_URL: core-seatmap-worker.core.svc.cluster.local:50051
+  # 후기 자격(티켓 확인)과 신고 → CS 처리함 건(F-07-10·F-07-11). 없으면 후기 자격이 503, 신고 건은 로그만 남는다
+  PEAKET_TICKET_GRPC_URL: ticket-svc.ticket.svc.cluster.local:50051
+  PEAKET_OPS_HTTP_URL: http://ops-svc.core.svc.cluster.local:8080
   PEAKET_IMAGE_BASE_URL: https://www.peaket.example:18441
   PEAKET_IMAGE_STORE_DIR: /var/peaket/images
   PEAKET_PUBLIC_FILE_DIR: /var/peaket/public

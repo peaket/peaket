@@ -87,9 +87,9 @@ describe('R-T48 ④ support.cases-requested 소비자', () => {
 
   test('R-T48 ④ 받지 않는 종류와 계약 모양이 아닌 메시지는 던지지 않고(보류 없이) 넘기며 ignored로 센다', async () => {
     const handler = topicsHandler();
-    const values: unknown[] = [caseRequest('CONTENT_REPORT'), caseRequest('RIGHTS_REQUEST'), '{not json', null, [1, 2], { ...caseRequest('DISPUTE'), extra: 'x' }];
+    const values: unknown[] = [caseRequest('UNKNOWN_PAYMENT'), caseRequest('ABUSE_FLAG'), '{not json', null, [1, 2], { ...caseRequest('DISPUTE'), extra: 'x' }];
     for (const v of values) await expect(consume(handler, message(v))).resolves.toBeDefined();
-    expect([await h.requests('CONTENT_REPORT', 'ignored'), await h.requests('RIGHTS_REQUEST', 'ignored'), await h.requests('UNKNOWN', 'ignored'), await h.requests('DISPUTE', 'ignored')]).toEqual([1, 1, 3, 1]);
+    expect([await h.requests('UNKNOWN_PAYMENT', 'ignored'), await h.requests('ABUSE_FLAG', 'ignored'), await h.requests('UNKNOWN', 'ignored'), await h.requests('DISPUTE', 'ignored')]).toEqual([1, 1, 3, 1]);
     // 넘긴 메시지마다 업무 키가 달라 한 줄에 막히지 않는다
     const keys = await Promise.all(values.map(async (v) => handler.keyOf(await handler.decode(message(v)))));
     expect(new Set(keys).size).toBe(values.length);

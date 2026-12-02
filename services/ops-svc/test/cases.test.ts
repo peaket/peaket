@@ -27,7 +27,7 @@ describe('CS 처리함 건 접수', () => {
   test('GAT110_이_골격이_받지_않는_종류는_건을_만들지_않는다', async () => {
     const store = new MemoryCsCaseStore();
     const handler = new ReceiveCaseRequested(store);
-    const r = await handler.handle({ ...payload, kind: 'CONTENT_REPORT' }, NOW);
+    const r = await handler.handle({ ...payload, kind: 'UNKNOWN_PAYMENT' }, NOW);
     expect(r.accepted).toBe(false);
     expect(store.cases.size).toBe(0);
   });
@@ -75,7 +75,7 @@ describe('CS 처리함 건 접수', () => {
   // F-07-7 시험 담당(lane5-f077-test, 2026-11-23, 시험 이의 TO-07): ADR-0370 결정 7·8(계획 I-07)이 포트원 둘(PORTONE_PAYOUT_EXECUTION·PORTONE_LEDGER_MISMATCH)을
   // 받게 해(J-T41 ②·J-T20 ②, cs-case-portone-kinds.test.ts) 받는 종류는 열일곱이다
   // F-06-4: 소명(APPEAL)을 받아 받는 종류는 스물하나다(대상 = 예매 제한 ID 또는 사건 ID, 결과 3영업일)
-  test('GAT-090 A4 J-T35 ③ R-T48 ③ J-T38 ⑥ J-T41 ② IR-11 F-06-5 받는 종류 스물한 밖은 종류마다 건을 만들지 않는다', async () => {
+  test('GAT-090 A4 J-T35 ③ R-T48 ③ J-T38 ⑥ J-T41 ② IR-11 F-06-5 받는 종류 스물넷 밖은 종류마다 건을 만들지 않는다', async () => {
     const accepted = new Set([
       'REFUND_FAILED',
       'FLAGGED',
@@ -98,10 +98,13 @@ describe('CS 처리함 건 접수', () => {
       'TICKET_NOT_ISSUED',
       'INQUIRY',
       'APPEAL',
+      'CONTENT_REPORT',
+      'RIGHTS_REQUEST',
+      'NOTIFICATION_UNDELIVERED',
     ]);
     const others = CS_CASE_KINDS.filter((k) => !accepted.has(k));
-    expect(others.length).toBe(CS_CASE_KINDS.length - 21);
-    expect(others).toEqual(expect.arrayContaining(['CONTENT_REPORT']));
+    expect(others.length).toBe(CS_CASE_KINDS.length - 24);
+    expect(others).toEqual(expect.arrayContaining(['UNKNOWN_PAYMENT']));
     expect(others).not.toContain('TICKET_NOT_ISSUED');
     // 포트원 실행·원장 불일치는 이제 받는 쪽이다
     expect(others).not.toContain('PORTONE_PAYOUT_EXECUTION');

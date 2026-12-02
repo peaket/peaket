@@ -1,4 +1,5 @@
 // 신고·조치 알림 어댑터. 운영은 로그 한 줄만 남긴다(notify 모듈 연결은 뒤 단계). 시험은 MemoryReviewNotifier를 쓴다.
+import type { ExternalHttpClient } from '@peaket/platform';
 import type { ReportRecord, ReviewRecord } from '../domain/review.js';
 import type { ReviewCaseSink, ReviewNotifier } from '../domain/ports.js';
 
@@ -41,14 +42,54 @@ export class MemoryReviewNotifier implements ReviewNotifier {
 export class LogReviewCaseSink implements ReviewCaseSink {
   constructor(private readonly log: Log = (line) => console.log(JSON.stringify(line))) {}
 
-  async request(input: { kind: 'CONTENT_REPORT' | 'RIGHTS_REQUEST'; targetId: string; dueAtMs: number }): Promise<void> {
-    this.log({ kind: 'review-case-request', caseKind: input.kind, targetId: input.targetId, dueAt: new Date(input.dueAtMs).toISOString() });
+  async request(input: { kind: 'CONTENT_REPORT' | 'RIGHTS_REQUEST'; targetId: string; dueAtMs: number; reportId?: string; category?: string; createdAtMs?: number }): Promise<void> {
+    this.log({ kind: 'review-case-request', caseKind: input.kind, targetId: input.targetId, reportId: input.reportId, category: input.category, dueAt: new Date(input.dueAtMs).toISOString() });
   }
 }
 
 export class MemoryReviewCaseSink implements ReviewCaseSink {
-  readonly requests: { kind: 'CONTENT_REPORT' | 'RIGHTS_REQUEST'; targetId: string; dueAtMs: number }[] = [];
-  async request(input: { kind: 'CONTENT_REPORT' | 'RIGHTS_REQUEST'; targetId: string; dueAtMs: number }): Promise<void> {
+  readonly requests: { kind: 'CONTENT_REPORT' | 'RIGHTS_REQUEST'; targetId: string; dueAtMs: number; reportId?: string; category?: string; createdAtMs?: number }[] = [];
+  async request(input: { kind: 'CONTENT_REPORT' | 'RIGHTS_REQUEST'; targetId: string; dueAtMs: number; reportId?: string; category?: string; createdAtMs?: number }): Promise<void> {
     this.requests.push({ ...input });
+  }
+}
+
+/**
+ * 신고를 ops-svc 내부 `POST /internal/v1/cs-cases`로 넘긴다(F-07-11 T2 갭 보완).
+ * 본문: `{ eventKey, kind, sourceId, category, createdAt, dueBaseAt }`. `eventKey`는 신고 ID로 겹치지 않게 한다.
+ * **최선 노력**이다: ops가 답하지 않아도 팬의 신고 접수는 이미 끝났으므로 던지지 않고 경고 로그만 남긴다
+ * (던지면 신고가 503이 되고 재시도는 already-reported로 끝나 건이 영영 사라진다).
+ */
+export class HttpReviewCaseSink implements ReviewCaseSink {
+  constructor(
+    private readonly client: Pick<ExternalHttpClient, 'request'>,
+    private readonly token?: string,
+    private readonly log: Log = (line) => console.warn(JSON.stringify(line)),
+  ) {}
+
+  async request(input: { kind: 'CONTENT_REPORT' | 'RIGHTS_REQUEST'; targetId: string; dueAtMs: number; reportId?: string; category?: string; createdAtMs?: number }): Promise<void> {
+    const createdAt = new Date(input.createdAtMs ?? Date.now()).toISOString();
+    try {
+      const res = await this.client.request({
+        method: 'POST',
+        path: '/internal/v1/cs-cases',
+        headers: { 'content-type': 'application/json', ...(this.token ? { 'x-peaket-internal-token': this.token } : {}) },
+        body: JSON.stringify({
+          eventKey: `review-report:${input.reportId ?? input.targetId}`,
+          kind: input.kind,
+          sourceId: input.targetId,
+          category: input.category ?? '',
+          createdAt,
+          dueBaseAt: createdAt,
+        }),
+        timeoutCapMs: 2_000,
+      });
+      if (res.status !== 202) throw new Error(`status ${res.status}`);
+      // ops는 본문이 어긋나면 202 accepted:false로 답한다(건을 만들지 않음). 202만 보고 성공으로 오해하지 않는다
+      const body = (await res.json().catch(() => null)) as { accepted?: unknown } | null;
+      if (body?.accepted !== true) throw new Error('not accepted');
+    } catch (err) {
+      this.log({ kind: 'review-case-request-failed', caseKind: input.kind, targetId: input.targetId, err: err instanceof Error ? err.name : 'unknown' });
+    }
   }
 }

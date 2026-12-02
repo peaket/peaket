@@ -30,7 +30,7 @@ describe('/internal/v1/cs-cases', () => {
   });
 
   test('GAT130_이_경로가_받지_않는_종류와_잘못된_본문은_건을_만들지_않는다', async () => {
-    const body = { eventKey: 'report-1', kind: 'CONTENT_REPORT', sourceId: 'report-1', category: 'ABUSE', createdAt: new Date(NOW).toISOString() };
+    const body = { eventKey: 'unknown-1', kind: 'UNKNOWN_PAYMENT', sourceId: 'unknown-1', category: 'ABUSE', createdAt: new Date(NOW).toISOString() };
     expect(JSON.parse((await post(body)).payload)).toEqual({ accepted: false });
     expect(JSON.parse((await post({ kind: 'REFUND_FAILED' })).payload)).toEqual({ accepted: false });
   });

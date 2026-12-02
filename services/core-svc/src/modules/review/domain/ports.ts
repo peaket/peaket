@@ -195,7 +195,11 @@ export const REVIEW_NOTIFIER = Symbol('REVIEW_NOTIFIER');
 
 /** CS 처리함 건 요청(support.cases-requested). ops-svc가 없어 운영 어댑터는 로그만 남긴다 */
 export interface ReviewCaseSink {
-  request(input: { kind: 'CONTENT_REPORT' | 'RIGHTS_REQUEST'; targetId: string; dueAtMs: number }): Promise<void>;
+  /**
+   * 신고를 CS 처리함 건으로 넘긴다. `targetId`는 후기 ID이고, `reportId`·`category`·`createdAtMs`는
+   * ops 건의 중복 키·분류·접수 시각을 채우는 데 쓴다(없으면 targetId·빈 분류·지금으로 채운다).
+   */
+  request(input: { kind: 'CONTENT_REPORT' | 'RIGHTS_REQUEST'; targetId: string; dueAtMs: number; reportId?: string; category?: string; createdAtMs?: number }): Promise<void>;
 }
 
 export const REVIEW_CASE_SINK = Symbol('REVIEW_CASE_SINK');

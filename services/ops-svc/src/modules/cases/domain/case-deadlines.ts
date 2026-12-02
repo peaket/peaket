@@ -65,6 +65,12 @@ function ruleOf(kind: CsCaseKind, category: string): Rule | undefined {
     // d5 §7.6 '알림 미도달 건'(기한 1영업일 [가정], notify §4.10.1)
     case 'NOTIFICATION_UNDELIVERED':
       return { result: bd(1) };
+    // d5 §7.6 '게시물 신고'(결과 3영업일 [가정]). 불법 촬영물 신고는 들어오면 바로 가리고 1영업일 [가정] 안에 판단한다
+    case 'CONTENT_REPORT':
+      return { result: bd(category === 'ILLEGAL_FILMING' ? 1 : 3) };
+    // d5 §7.6 '권리 침해 삭제 요청'(1영업일 [가정], 정보통신망법 §44의2② '지체 없이')
+    case 'RIGHTS_REQUEST':
+      return { result: bd(1) };
     default:
       return undefined;
   }

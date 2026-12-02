@@ -56,6 +56,7 @@ import {
   DrizzleReviewStore,
   FAN_PROFILE,
   GrpcReviewEligibility,
+  HttpReviewCaseSink,
   REVIEW_CASE_SINK,
   REVIEW_ELIGIBILITY,
   REVIEW_EVENT_DIRECTORY,
@@ -319,7 +320,13 @@ const service = await createService({
     opsDatabase,
     searchDatabase,
     media: { imageOrigin, processing: imageProcessing, store: imageObjectStore, seatmap: seatmapParser, publicFiles: new LocalFolderPublicFileStore(publicFileDir), memberCodes, eligibilityCopy, pseudonym, eligibilityMetrics, templates },
-    review: { eligibility: reviewEligibility, fanProfile: new UnavailableFanProfile(), settings: reviewSettings },
+    review: {
+      eligibility: reviewEligibility,
+      fanProfile: new UnavailableFanProfile(),
+      settings: reviewSettings,
+      // 신고 → ops CS 처리함 건(F-07-11). ops 주소가 없으면 ReviewModule의 LogReviewCaseSink(로그만)를 쓴다
+      ...(supportOpsHttp ? { cases: new HttpReviewCaseSink(supportOpsHttp, process.env.PEAKET_INTERNAL_TOKEN) } : {}),
+    },
     shop: {
       stock: merchStock,
       payments: grpcPayments ?? unavailableMerchPayments,

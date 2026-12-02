@@ -36,6 +36,13 @@ describe('R-T48 ① 받는 종류마다 두 기한(§7.1·d5 §7.6 기한 칸)',
     expect(due('STATEMENT_DISPUTE', 'SETTLEMENT')).toEqual({ progress: BD3, result: BD10 });
   });
 
+  test('R-T48 ① 게시물 신고는 결과 3영업일, 불법 촬영물은 1영업일이고 권리 침해 삭제 요청은 1영업일이다', () => {
+    // d5 §7.6 '게시물 신고'·'권리 침해 삭제 요청' 행. 받기는 F-07-10·F-07-11
+    expect(due('CONTENT_REPORT', 'SPAM')).toEqual({ progress: null, result: BD3 });
+    expect(due('CONTENT_REPORT', 'ILLEGAL_FILMING')).toEqual({ progress: null, result: BD1 });
+    expect(due('RIGHTS_REQUEST', 'RIGHTS')).toEqual({ progress: null, result: BD1 });
+  });
+
   test('R-T48 ① 환급 실패 3영업일, 배상 대기 10영업일, 판정 대기 1영업일', () => {
     expect(due('REFUND_FAILED', 'REFUND')).toEqual({ progress: null, result: BD3 });
     expect(due('COMPENSATION_PENDING')).toEqual({ progress: null, result: BD10 });
