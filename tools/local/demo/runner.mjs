@@ -329,7 +329,8 @@ async function walletTickets(ctx, account) {
  * 고정 대기 없이 응답 조건으로 기다리고, 응답 상태 코드를 돌려준다(201이면 등록됨, 화면은 회전 QR로 바뀐다)
  */
 async function registerWalletDevice(page, ticketId) {
-  const button = page.getByRole('button', { name: new RegExp(`티켓 ${ticketId}.*이 휴대폰을 입장용으로 등록$`) });
+  // 좌석 이름이 앞에 붙는 화면과 티켓 ID가 붙는 화면이 모두 있다. 문구 끝으로 찾는다.
+  const button = page.getByRole('button', { name: /이 휴대폰을 입장용으로 등록$/ }).first();
   await button.waitFor({ state: 'visible', timeout: ACTION_TIMEOUT_MS });
   const [res] = await Promise.all([
     page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `/v1/tickets/${ticketId}/device-keys`, { timeout: ACTION_TIMEOUT_MS }),
@@ -359,6 +360,8 @@ function resetDemoEventClock(ctx, eventId) {
 
 /** 앞 재생이 남긴 좌석 홀드를 지운다(같은 좌석으로 다시 재생) */
 function resetDemoHolds(ctx, eventId) {
+  // 앞 재생의 주문 사가가 좌석을 다시 잡지 않게 그 회차의 사가 작업부터 지운다.
+  sqlDemoWrite(ctx, 'peaket_demo_purchase', `delete from order_saga_job where order_id in (select id from purchase_order where event_id = '${eventId}')`);
   sqlDemoWrite(ctx, 'peaket_demo_purchase', `delete from seat_hold where event_id = '${eventId}'`);
   sqlDemoWrite(ctx, 'peaket_demo_purchase', `delete from seat_sale where event_id = '${eventId}'`);
   sqlDemoWrite(ctx, 'peaket_demo_purchase', `delete from purchase_quota where event_id = '${eventId}'`);
@@ -992,7 +995,7 @@ const FLOWS = {
     await resetQueueAdmission(ctx, eventId);
     const admission = await admit(ctx, 'jimin', eventId);
     const signer = await purchaseSigner(admission);
-    const hold = heldOf(await holdSeats(ctx, 'jimin', eventId, signer, { seatIds: [demoSeatId(eventId, 'R1-1-7'), demoSeatId(eventId, 'R1-1-8')] }), 'S1');
+    const hold = heldOf(await holdSeats(ctx, 'jimin', eventId, signer, { seatIds: [demoSeatId(eventId, 'R1-1-9'), demoSeatId(eventId, 'R1-1-10')] }), 'S1');
     ctx.vars.holdId = hold.holdId;
     ctx.addCheck('seat-hold-2', hold.seatIds.length === 2, `홀드 좌석 ${hold.seatIds.join(', ')}`);
     // 구매 전 월렛 목록(앞 시나리오·앞 실행이 남긴 표와 이번 결제의 새 표를 가른다)

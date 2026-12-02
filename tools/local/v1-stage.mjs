@@ -140,6 +140,8 @@ export function v1EnvFiles(o) {
     ...(o.pgSimUrl ? { PEAKET_PG_SIM_URL: o.pgSimUrl, PEAKET_PG_SIM_SECRET_KEY: k.pgSim.secretKey, PEAKET_PG_SIM_CLIENT_KEY: k.pgSim.clientKey } : {}),
     ...(o.paymentPodCount ? { PEAKET_PAYMENT_POD_COUNT: String(o.paymentPodCount) } : {}),
     ...(o.prometheusUrl ? { PEAKET_PROMETHEUS_URL: o.prometheusUrl } : {}),
+    // 결제 결과 소비자·제어 토픽. 이게 없으면 결제 접수 뒤 CONFIRMED로 넘어가지 않는다.
+    ...kafka,
   };
   const purchase = {
     ...common('purchase-svc'),
