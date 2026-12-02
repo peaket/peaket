@@ -39,7 +39,7 @@
 | F-02-2 | 관제 명령·감사 | 명령 6 결제사 전환·해제·채널 상한 | 완료 | release | R-790, 5a06f93c2, 계획 docs/review/plans/F-02-2.md | ops-svc, payment-svc, admission-ctrl, purchase-svc | 없음 | - | 명령 4·WAF는 F-02-6 동결 |
 | F-02-3 | 관제 명령·감사 | 변경 동결 달력·승격 게이트 | 일부 완료 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-02-4 | 관제 명령·감사 | 접속기록 전용 저장소·보존 만료 파기 | 동결 | frozen-local | v1 제외(법정): 접속기록 전용 저장소·보존 만료 파기. ADR-0373 동결. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
-| F-02-5 | 관제 명령·감사 | 설정형 명령 5·7·8·9·PreviewControl | 동결 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
+| F-02-5 | 관제 명령·감사 | 설정형 명령 5·7·8·9·PreviewControl | 일부 완료 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-02-6 | 관제 명령·감사 | 명령 4 WAF·Degraded 진입·S3/매진 정적 응답 | 동결 | frozen-local | v1 제외(외부 계정): AWS WAF·S3 실제 연결. 포트·가짜만 로컬 트랙. | - | - | - | AWS 계정·WAF/S3 연결 승인 뒤 |
 | F-02-7 | 관제 명령·감사 | 런북 CLI KMS 2인 서명 | 동결 | frozen-local | v1 제외(외부 계정): KMS 2인 서명 런북 CLI. | - | - | - | KMS 키·2인 서명 승인 뒤 |
 | F-03-1 | 관제 콘솔 | 콘솔 MF 호스트·팀 위젯·CSP | 완료 | release | R-788, 52d465c5b, 계획 docs/review/plans/F-03-1.md. BUILD_ORDER는 진행이나 합쳐짐 | console-host, widgets, ops-svc | 없음 | ops 0028 | BUILD_ORDER 체크만 남음(합쳐짐) |
