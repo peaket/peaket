@@ -136,13 +136,11 @@ export class AccessReviewSweepJob {
     const rows = await this.d.access.between(review.windowFromMs, Math.max(review.windowToMs, nowMs));
     const detected = detectDownloadFindings(rows);
     const existing = await this.d.records.findingsOfReview(review.reviewId);
-    const today = kstDate(nowMs);
     let findingsCreated = 0;
     let findingsSkipped = 0;
     for (const finding of detected) {
-      const duplicate = existing.some(
-        (f) => f.rule === finding.rule && f.subjectAccountId === finding.subjectAccountId && kstDate(f.detectedAtMs) === today,
-      );
+      // 같은 점검·규칙·대상이면 그 달에는 한 번만 만든다. 매일 같은 내려받기를 다시 세어 중복을 쌓지 않는다.
+      const duplicate = existing.some((f) => f.rule === finding.rule && f.subjectAccountId === finding.subjectAccountId);
       if (duplicate) {
         findingsSkipped++;
         continue;

@@ -127,6 +127,10 @@ describe('AccessReviewSweepJob', () => {
     const nextDay = await job.runOnce(NOW + 2 * HOUR);
     expect(nextDay.findingsCreated).toBe(1);
     expect((await records.findingsOfReview(nextDay.reviewId!)).map((f) => f.rule)).toEqual(['REPEAT_DOWNLOAD']);
+    // 같은 달에 다시 돌아도 같은 규칙·대상 finding을 또 만들지 않는다.
+    const again = await job.runOnce(NOW + 4 * HOUR);
+    expect(again).toMatchObject({ findingsCreated: 0, findingsSkipped: 1 });
+    expect(await records.findingsOfReview(nextDay.reviewId!)).toHaveLength(1);
   });
 
   test('OPS-275 ⑥ 같은 날 다시 실행해도 점검 행과 이상 건이 늘지 않는다', async () => {
