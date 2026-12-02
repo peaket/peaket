@@ -1,0 +1,154 @@
+// 접속기록 하루 탐지 작업(OPS-275, FR-064, internal-management-plan §4.1~§4.3).
+// 메모리 저장소로 점검 행 생성·재사용, BULK·REPEAT_DOWNLOAD 탐지, 같은 날 중복 방지, 경계(2회·9,999건)를 본다.
+import { randomUUID } from 'node:crypto';
+import type { PlatformLogger } from '@peaket/platform';
+import { describe, expect, test } from 'vitest';
+import { MemoryAuditChain, MemoryAdminDataAccessStore, type AdminDataAccessRow } from '../src/modules/audit/index.js';
+import { MemoryComplianceRecords } from '../src/modules/compliance/adapters/memory-compliance-records.js';
+import { AccessReviewSweepJob, accessReviewPeriodBounds } from '../src/jobs/access-review.js';
+
+const NOW = Date.parse('2026-12-03T03:00:00.000Z'); // 2026-12-03 12:00 KST
+const HOUR = 60 * 60 * 1000;
+const ADMIN = '11111111-1111-4111-8111-111111111111';
+const EVENT = '22222222-2222-4222-8222-222222222222';
+const REVIEWER = '33333333-3333-4333-8333-333333333333';
+
+function harness(reviewerId: string | null = REVIEWER) {
+  const warns: { fields: unknown; msg: string }[] = [];
+  const logger = {
+    warn: (fields: unknown, msg: string) => void warns.push({ fields, msg }),
+    error: () => undefined,
+    info: () => undefined,
+  } as unknown as PlatformLogger;
+  const chain = new MemoryAuditChain();
+  const access = new MemoryAdminDataAccessStore(chain);
+  const records = new MemoryComplianceRecords();
+  const job = new AccessReviewSweepJob({ access, records, reviewerId: reviewerId ?? undefined, logger });
+  return { job, access, records, warns };
+}
+
+function download(over: Partial<AdminDataAccessRow> = {}): AdminDataAccessRow {
+  const occurredAtMs = over.occurredAtMs ?? NOW - HOUR;
+  return {
+    id: randomUUID(),
+    adminAccountId: ADMIN,
+    actorRole: 'commander',
+    promoterId: null,
+    action: 'DOWNLOAD',
+    targetKind: 'ATTENDEE_LIST',
+    eventId: EVENT,
+    filter: { status: 'PAID' },
+    occurredAtMs,
+    reason: '업무상 명단 확인',
+    targetCount: 100,
+    format: 'CSV',
+    sourceIp: '203.0.113.10',
+    sourceService: 'ops-svc',
+    recordedAtMs: occurredAtMs,
+    retainUntilMs: occurredAtMs + 2 * 365 * 24 * HOUR,
+    ...over,
+  };
+}
+
+describe('AccessReviewSweepJob', () => {
+  test('OPS-275 ① PEAKET_ACCESS_REVIEW_REVIEWER가 없거나 UUID가 아니면 0행이고 경고만 남긴다', async () => {
+    for (const reviewerId of [null, '', 'not-a-uuid']) {
+      const { job, records, warns } = harness(reviewerId);
+      const run = await job.runOnce(NOW);
+      expect(run).toMatchObject({ period: null, reviewId: null, createdReview: false, findingsCreated: 0, findingsSkipped: 0 });
+      expect(await records.listAccessReviews({})).toHaveLength(0);
+      expect(records.findings.size).toBe(0);
+      expect(warns.some((w) => w.msg.includes('PEAKET_ACCESS_REVIEW_REVIEWER'))).toBe(true);
+    }
+  });
+
+  test('OPS-275 ② 이번 달 점검 행을 만들고, window_from은 직전 점검의 window_to·없으면 그달 1일 00:00 KST다', async () => {
+    const first = harness();
+    const created = await first.job.runOnce(NOW);
+    expect(created).toMatchObject({ period: '2026-12', createdReview: true });
+    const review = (await first.records.listAccessReviews({ period: '2026-12' }))[0]!;
+    const bounds = accessReviewPeriodBounds('2026-12');
+    expect(review).toMatchObject({
+      reviewId: created.reviewId,
+      period: '2026-12',
+      windowFromMs: Date.parse('2026-12-01T00:00:00+09:00'),
+      windowToMs: NOW,
+      reviewerId: REVIEWER,
+      dueAtMs: Date.parse('2026-12-31T23:59:59+09:00'),
+      version: 1,
+    });
+    expect(review.windowFromMs).toBe(bounds.periodStartMs);
+    expect(review.dueAtMs).toBe(bounds.dueAtMs);
+
+    const previousWindowTo = Date.parse('2026-11-30T14:59:59.000Z');
+    const second = harness();
+    await second.records.insertAccessReview({
+      reviewId: randomUUID(),
+      period: '2026-11',
+      windowFromMs: Date.parse('2026-11-01T00:00:00+09:00'),
+      windowToMs: previousWindowTo,
+      reviewerId: REVIEWER,
+      dueAtMs: Date.parse('2026-11-30T23:59:59+09:00'),
+      completedAtMs: Date.parse('2026-11-30T15:00:00.000Z'),
+      version: 1,
+      createdAtMs: previousWindowTo - HOUR,
+      updatedAtMs: previousWindowTo,
+    });
+    await second.job.runOnce(NOW);
+    expect((await second.records.listAccessReviews({ period: '2026-12' }))[0]!.windowFromMs).toBe(previousWindowTo);
+  });
+
+  test('OPS-275 ③ 같은 계정·회차·대상 종류·거른 조건의 DOWNLOAD가 24시간 안 3회면 REPEAT_DOWNLOAD 이상 건을 만든다', async () => {
+    const { job, access, records } = harness();
+    for (const at of [NOW - 3 * HOUR, NOW - 2 * HOUR, NOW - HOUR]) await access.record(download({ occurredAtMs: at }));
+    const run = await job.runOnce(NOW);
+    expect(run.findingsCreated).toBe(1);
+    const findings = await records.findingsOfReview(run.reviewId!);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({ rule: 'REPEAT_DOWNLOAD', subjectAccountId: ADMIN, detectedAtMs: NOW, selfReviewDemo: false });
+    expect(findings[0]!.reason).toBeUndefined();
+  });
+
+  test('OPS-275 ④ 한 번에 1만 건 이상 내려받으면 BULK_DOWNLOAD 이상 건을 만든다', async () => {
+    const { job, access, records } = harness();
+    await access.record(download({ targetCount: 10_000 }));
+    const run = await job.runOnce(NOW);
+    const findings = await records.findingsOfReview(run.reviewId!);
+    expect(findings.map((f) => f.rule)).toEqual(['BULK_DOWNLOAD']);
+    expect(findings[0]).toMatchObject({ subjectAccountId: ADMIN, detectedAtMs: NOW });
+  });
+
+  test('OPS-275 ⑤ 같은 날 다시 실행해도 점검 행과 이상 건이 늘지 않는다', async () => {
+    const { job, access, records } = harness();
+    for (const at of [NOW - 3 * HOUR, NOW - 2 * HOUR, NOW - HOUR]) await access.record(download({ occurredAtMs: at }));
+    const first = await job.runOnce(NOW);
+    const second = await job.runOnce(NOW + 2 * HOUR);
+    expect(first.findingsCreated).toBe(1);
+    expect(second).toMatchObject({ reviewId: first.reviewId, createdReview: false, findingsCreated: 0, findingsSkipped: 1 });
+    expect(await records.listAccessReviews({ period: '2026-12' })).toHaveLength(1);
+    expect(await records.findingsOfReview(first.reviewId!)).toHaveLength(1);
+  });
+
+  test('OPS-275 ⑥ 경계(2회, 9,999건)는 이상 건이 아니고, 조건이 다르면 합산하지 않는다', async () => {
+    const { job, access, records } = harness();
+    await access.record(download({ occurredAtMs: NOW - 3 * HOUR }));
+    await access.record(download({ occurredAtMs: NOW - 2 * HOUR }));
+    await access.record(download({ occurredAtMs: NOW - HOUR, targetCount: 9_999, filter: { status: 'REFUNDED' } }));
+    await access.record(download({ occurredAtMs: NOW - 30 * 60 * 1000, filter: { status: 'CANCELED' } }));
+    await access.record(download({ occurredAtMs: NOW - 20 * 60 * 1000, filter: { status: 'CANCELED' } }));
+    const run = await job.runOnce(NOW);
+    expect(run.findingsCreated).toBe(0);
+    expect(await records.findingsOfReview(run.reviewId!)).toHaveLength(0);
+  });
+
+  test('OPS-275 ⑦ DOWNLOAD가 아닌 행과 24시간을 넘긴 3회는 탐지하지 않는다', async () => {
+    const { job, access, records } = harness();
+    await access.record(download({ action: 'VIEW_UNMASKED', targetCount: 20_000 }));
+    await access.record(download({ occurredAtMs: NOW - 26 * HOUR }));
+    await access.record(download({ occurredAtMs: NOW - 2 * HOUR }));
+    await access.record(download({ occurredAtMs: NOW - HOUR }));
+    const run = await job.runOnce(NOW);
+    expect(run.findingsCreated).toBe(0);
+    expect(await records.findingsOfReview(run.reviewId!)).toHaveLength(0);
+  });
+});

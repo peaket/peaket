@@ -23,7 +23,7 @@ import { assertOpsPartnerRole } from './adapters/db/database-role.js';
 import { reauthWiring } from './reauth-wiring.js';
 import { eventCancellationDepsFromEnv, partnerDatabaseUrlFromEnv, partnerRoleCheckRequired, requireCoreEventStatusUrl } from './event-cancellation-wiring.js';
 import { kafkaConsumersFromEnv, type OpsConsumers, startOpsConsumers } from './consumers/index.js';
-import { AuditSignals, DrizzleAuditChain, auditEnvName } from './modules/audit/index.js';
+import { AuditSignals, DrizzleAdminDataAccessStore, DrizzleAuditChain, auditEnvName } from './modules/audit/index.js';
 import { CORE_APPLY_RETRY_MS, EventCancellations, PromEventCancellationSignals } from './modules/event-cancellations/index.js';
 import { AwsWafIpSets, ControlFanout, ControlPreviewDryRunSource, DrizzleApplyChecks, DrizzleControlDeliveries, GrpcPgAssignmentCheck, GrpcPgSwitchResolver, HttpCoreSaleStart, HttpOnsaleScheduleSource, MemoryCdnEdgeSettings, MemoryEntryMode, MemoryWafBlocks, PromCommandSignals, settingsProbeFromEnv, wafIpSetsConfigFromEnv, type HandleCommandEvent } from './modules/commands/index.js';
 import { DrizzleOpsAlertStore } from './modules/alerts/index.js';
@@ -31,10 +31,11 @@ import { NotificationTemplates, PromNotificationTemplateSignals } from './module
 import { NotificationTemplateReconcileJob } from './jobs/notification-template-reconcile.js';
 import { GrpcPurchasePriorityGrants, HttpPurchasePriorityGrants, HttpQueuePriorityGrantCopies } from './modules/priority/index.js';
 import { GrpcTicketScannerDevices } from './modules/scanner-devices/index.js';
-import { HttpCoreCompliance } from './modules/compliance/index.js';
+import { DrizzleComplianceRecords, HttpCoreCompliance } from './modules/compliance/index.js';
 import { HttpPayoutPaymentClient, JwksApprovalVerifier } from './modules/payouts/index.js';
 import { ApprovalLifecycle, HttpApprovalLifecyclePorts, LogApprovalAlerts, LogApprovalNotifier, TicketReclaimClient } from './modules/approvals/index.js';
 import { ApprovalTickJob } from './jobs/approval-tick.js';
+import { AccessReviewSweepJob } from './jobs/access-review.js';
 import { RestrictionResendJob } from './jobs/restriction-resend.js';
 import { PromBotReviewSignals } from './modules/bot-review/index.js';
 import { botReviewLabelsFromEnv, botReviewSourceFromEnv } from './bot-review-wiring.js';
@@ -474,6 +475,14 @@ const approvalLifecycle = service.app.get(ApprovalLifecycle);
 approvalLifecycle.configure({ notifier: new LogApprovalNotifier(service.logger), alerts: new LogApprovalAlerts(service.logger) });
 const approvalTick = new ApprovalTickJob(approvalLifecycle, service.logger);
 approvalTick.start();
+// 접속기록 하루 탐지(FR-064, OPS-275): 이번 달 access_review와 BULK·REPEAT_DOWNLOAD 이상 건. 배포 CronJob은 T4다
+const accessReviewSweep = new AccessReviewSweepJob({
+  access: new DrizzleAdminDataAccessStore(database),
+  records: new DrizzleComplianceRecords(database),
+  reviewerId: process.env.PEAKET_ACCESS_REVIEW_REVIEWER,
+  logger: service.logger,
+});
+accessReviewSweep.start();
 
 let consumers: OpsConsumers | undefined;
 try {
@@ -509,6 +518,7 @@ process.once('SIGTERM', () => {
   researchSweep?.stop();
   snapshotVerifySweep.stop();
   approvalTick.stop();
+  accessReviewSweep.stop();
   void (async () => {
     try {
       await consumers?.stop();
