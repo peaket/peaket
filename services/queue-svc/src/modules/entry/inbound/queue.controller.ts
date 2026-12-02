@@ -1,7 +1,7 @@
 // 받는 층: 사전 검증 토큰 발급·대기열 진입(openapi /v1/queues/{eventId}/pre-verifications·entries, docs/features/queue-admission.md §3).
 // 팬 경로라 게이트웨이가 넘긴 신원(계정·pid)과 구매 권한(ticket:buy)을 쓴다. 진입은 사전 요청이 없도록 text/plain 본문도 받는다(ADR-0065 결정 6).
 // 응답은 캐시하지 않는다.
-import { Controller, Delete, HttpCode, Param, Post, Res } from '@nestjs/common';
+import { Controller, Delete, HttpCode, Inject, Optional, Param, Post, Res } from '@nestjs/common';
 import { AcceptTextPlain, ContractBody, CurrentPrincipal, type Principal, ProblemError, Roles } from '@peaket/platform';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
@@ -12,6 +12,7 @@ import { JoinLobby } from '../application/join-lobby.js';
 import { LeaveQueue } from '../application/leave-queue.js';
 import type { RiskClient } from '../domain/ports.js';
 import { ARRIVAL_COOKIE_NAME, ARRIVAL_UNSIGNED_HEADER, cookieValue, FIRST_VISIT_COOKIE_NAME, QueueStoreUnavailable } from '../domain/queue.js';
+import { FAN_QUEUE_HISTORY, type FanQueueHistory } from '../../fan-read/index.js';
 
 // openapi 요청 본문 모양(계약 생성물의 작업별 스키마 이름이 operationId 정리(wbs 0.2.3) 뒤 바뀌므로 여기 같은 모양으로 둔다)
 const BehaviorSummary = z
@@ -113,7 +114,15 @@ export class QueueController {
     private readonly enterQueue: EnterQueue,
     private readonly joinLobby: JoinLobby,
     private readonly leaveQueue: LeaveQueue,
+    // 팬 조회(SCR-066, F-06-5)의 대기 참여 이력. 없으면(시험 조립) 기록하지 않는다
+    @Optional() @Inject(FAN_QUEUE_HISTORY) private readonly history?: FanQueueHistory,
   ) {}
+
+  /** 참여 이력은 관제 조회용이다. 기록 실패가 진입·취소 응답을 막지 않는다 */
+  async #historySafely(fn: (h: FanQueueHistory) => Promise<void>): Promise<void> {
+    if (!this.history) return;
+    await fn(this.history).catch(() => undefined);
+  }
 
   // 팬 쿠키로 부르므로 처음 기기가 없어도 된다(ADR-0060). 경로에 ID가 없고 호출자 pid의 참가만 지운다
   @Delete('lobby-participants/me')
@@ -122,6 +131,7 @@ export class QueueController {
   async leaveLobby(@Param('eventId') eventId: string, @CurrentPrincipal() me: Principal, @Res({ passthrough: true }) reply: FastifyReply): Promise<void> {
     void reply.header('cache-control', 'no-store');
     await problem((async () => this.leaveQueue.lobby({ eventId, ...who(eventId, me) }))());
+    void this.#historySafely((h) => h.finish({ accountId: me.accountId, eventId, status: 'LEFT', atMs: Date.now() }));
   }
 
   @Delete('entries/me')
@@ -130,6 +140,7 @@ export class QueueController {
   async leaveEntry(@Param('eventId') eventId: string, @CurrentPrincipal() me: Principal, @Res({ passthrough: true }) reply: FastifyReply): Promise<void> {
     void reply.header('cache-control', 'no-store');
     await problem((async () => this.leaveQueue.entry({ eventId, ...who(eventId, me) }))());
+    void this.#historySafely((h) => h.finish({ accountId: me.accountId, eventId, status: 'LEFT', atMs: Date.now() }));
   }
 
   @Post('lobby-participants')
@@ -137,7 +148,9 @@ export class QueueController {
   @HttpCode(201)
   async lobby(@Param('eventId') eventId: string, @ContractBody(LobbyBody) body: z.output<typeof LobbyBody>, @CurrentPrincipal() me: Principal, @Res({ passthrough: true }) reply: FastifyReply) {
     void reply.header('cache-control', 'no-store');
-    return problem((async () => this.joinLobby.run({ accountId: me.accountId, eventId, body, ...who(eventId, me), client: clientOf(reply), ...firstVisitOf(reply) }))());
+    const out = await problem((async () => this.joinLobby.run({ accountId: me.accountId, eventId, body, ...who(eventId, me), client: clientOf(reply), ...firstVisitOf(reply) }))());
+    void this.#historySafely((h) => h.record({ accountId: me.accountId, eventId, status: 'LOBBY', atMs: Date.now() }));
+    return out;
   }
 
   @Post('pre-verifications')
@@ -159,6 +172,7 @@ export class QueueController {
     const { kind, ...out } = await problem((async () => this.enterQueue.run({ accountId: me.accountId, sessionId: me.sessionId, eventId, body, ...who(eventId, me), ...(arrivalCookie ? { arrivalCookie } : {}), ...(arrivalUnsigned ? { arrivalUnsigned } : {}) }))());
     // 동시 도착 구간 묶음에 넣었으면 202 BATCHING(결과 파일 경로·공개 예정 시각·분산 창, ADR-0041·0058)
     if (kind === 'BATCHING') void reply.code(202);
+    if (kind === 'TICKET') void this.#historySafely((h) => h.record({ accountId: me.accountId, eventId, status: 'WAITING', atMs: Date.now() }));
     return out;
   }
 }

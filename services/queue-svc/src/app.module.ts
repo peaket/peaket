@@ -3,6 +3,7 @@ import { type DynamicModule, Module } from '@nestjs/common';
 import type { ExternalHttpClient, HotPathMetrics, HotRedis } from '@peaket/platform';
 import { type AdmissionCounts, AdmissionModule, type AdmissionSignals, type AdmissionStore, type AdmissionTokens, type BookingRestrictions, type PriorityGrantStore } from './modules/admission/index.js';
 import { type ArrivalCookies, type ArrivalSignals, type DegradedLimits, EntryModule, type EligibilitySignals, type EventSchedules, type FirstVisitCookies, type FirstVisitSignals, type LeaveSignals, type LobbySignals, type QueueCounts, type QueueTokens, type RiskPort, type SeedSealer } from './modules/entry/index.js';
+import { FanReadModule } from './modules/fan-read/index.js';
 import { MemorySaleSuspensionCopies, RedisSaleSuspensionCopies, SaleSuspensionModule, type SaleSuspensionCopies } from './modules/sale/index.js';
 import { type ShuffleProofSource, StateModule, type StateSnapshots } from './modules/state/index.js';
 import { VerificationModule, type VerificationModuleOptions, type VerificationStore } from './modules/verification/index.js';
@@ -66,7 +67,9 @@ export class AppModule {
     const { store: verificationStore, ...v } = o.verification ?? {};
     const verification = 'redis' in o ? VerificationModule.register({ storage: 'redis', redis: o.redis, ...v }) : VerificationModule.register({ storage: 'memory', schedules: o.schedules, ...(verificationStore ? { store: verificationStore } : {}), ...v });
     const saleSuspension = SaleSuspensionModule.register(o.saleSuspension ?? ('redis' in o ? new RedisSaleSuspensionCopies(o.redis) : new MemorySaleSuspensionCopies()));
-    return { module: AppModule, imports: [entry, state, admission, verification, saleSuspension] };
+    // 팬 조회(SCR-066, F-06-5) 대기 참여 이력. 진입·입장 처리기가 전역 토큰으로 기록을 남긴다
+    const fanRead = FanReadModule.register('redis' in o ? { redis: o.redis } : { memory: true });
+    return { module: AppModule, imports: [entry, state, admission, verification, saleSuspension, fanRead] };
   }
 }
 

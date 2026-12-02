@@ -770,3 +770,63 @@ message ProcessAccountWithdrawalResponse {
   int32 pending_received_offers = 7;
   repeated WithdrawalPendingReason reasons = 8;
 }
+
+// 팬 조회의 티켓·양도 읽기(SCR-066, F-06-5). 부르는 쪽: ops-svc만(내부 gRPC 토큰과 호출자).
+// 입장 코드·티켓 키·서명은 싣지 않는다. 계정 묶음(대표+흡수)을 한 번에 받는다.
+service FanTicketQueryService {
+  rpc ListFanTickets(ListFanTicketsRequest) returns (ListFanTicketsResponse);
+  rpc ListFanTransfers(ListFanTransfersRequest) returns (ListFanTransfersResponse);
+}
+
+message ListFanTicketsRequest {
+  // 대표 계정과 흡수 계정(1~10)
+  repeated string account_ids = 1;
+  string cursor = 2;
+  int32 limit = 3;
+}
+
+message FanTicketRow {
+  string ticket_id = 1;
+  string order_id = 2;
+  string event_id = 3;
+  // 발권 때 저장한 좌석 표시명(없으면 좌석 ID)
+  string seat_label = 4;
+  // 티켓 상태(ISSUED·ACTIVE·TRANSFER_PENDING·CANCEL_REQUESTED·REFUNDED·FLAGGED·VOIDED)
+  string status = 5;
+  // 부정 예매 양도 잠금이 걸렸는지
+  bool transfer_locked = 6;
+  // 지금 보유자가 결제자인지
+  bool holder_is_payer = 7;
+  // 정렬 키(발권 시각, 밀리초)
+  int64 issued_at_ms = 8;
+}
+
+message ListFanTicketsResponse {
+  repeated FanTicketRow tickets = 1;
+  string next_cursor = 2;
+}
+
+message ListFanTransfersRequest {
+  repeated string account_ids = 1;
+  string cursor = 2;
+  int32 limit = 3;
+}
+
+message FanTransferRow {
+  string offer_id = 1;
+  string ticket_id = 2;
+  // SENT·RECEIVED
+  string direction = 3;
+  // 상대 계정 닉네임을 가린 값(모르면 빈 값)
+  string counterpart_nickname_masked = 4;
+  string status = 5;
+  google.protobuf.Timestamp created_at = 6;
+  google.protobuf.Timestamp closed_at = 7;
+  // 정렬 키(요청 시각, 밀리초)
+  int64 created_at_ms = 8;
+}
+
+message ListFanTransfersResponse {
+  repeated FanTransferRow transfers = 1;
+  string next_cursor = 2;
+}

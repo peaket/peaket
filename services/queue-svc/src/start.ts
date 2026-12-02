@@ -17,6 +17,7 @@ import { BOOKING_RESTRICTIONS, Es256AdmissionTokens, priorityGrantHandlers, book
 import { AccountWithdrawnHandler, GrpcTrustRisk, kmsSealClient, MemoryDegradedLimits, PreviewWaiting, PromRiskSignals, RedisQueueWaitingReader, seedSealerFromEnv, HmacArrivalCookies, HmacFirstVisitCookies, HmacQueueTokens, PromArrivalSignals, PromEligibilitySignals, PromFirstVisitSignals, PromLeaveSignals, PromLobbySignals, PurgeWithdrawnKeys, RedisEventSchedules, RedisWithdrawnKeys, ShuffleCommits, ShuffleCommitWorker, TRUST_BREAKER, unavailableRisk } from './modules/entry/index.js';
 import { ApplySaleChange, type EdgeFlagSync, edgeSyncPausedFromEnv, EventSaleChangedHandler, RedisQueueNotices, RedisSaleStates, SetQueueNotice, SetSaleSuspensionCopy } from './modules/sale/index.js';
 import { type CaseRequestPublisher, GetVerificationAppeal, GrpcReverification, KafkaCaseRequests, LocalCaseRequests, PromVerificationSignals, queuePackage, ResolveVerificationAppeal, verificationAppealHandlers } from './modules/verification/index.js';
+import { FAN_QUEUE_HISTORY, fanQueueQueryHandlers } from './modules/fan-read/index.js';
 
 const SERVICE = 'queue-svc';
 /** 업무 gRPC 포트 기본값 [가정]. 공용 설정(PEAKET_GRPC_PORT, packages/platform config)의 값이다(BUILD_ORDER BAS-080) */
@@ -222,6 +223,15 @@ export async function start(o: StartOptions): Promise<StartedService> {
           handlers: bookingRestrictionHandlers(
             { apply: (i) => service.app.get(BOOKING_RESTRICTIONS).apply(i) },
             (method, err) => service.logger.error({ err: errorSummary(err), method }, 'BookingRestrictionService 처리 실패'),
+            { ...(env.PEAKET_INTERNAL_GRPC_TOKEN ? { internalToken: env.PEAKET_INTERNAL_GRPC_TOKEN } : {}) },
+          ),
+        },
+        {
+          // 팬 조회의 대기 참여 이력(ops-svc만, SCR-066·F-06-5). 부르는 쪽·토큰은 처리기가 본다
+          definition: queuePackage().FanQueueQueryService.service,
+          handlers: fanQueueQueryHandlers(
+            { history: service.app.get(FAN_QUEUE_HISTORY) },
+            (method, err) => service.logger.error({ err: errorSummary(err), method }, 'FanQueueQueryService 처리 실패'),
             { ...(env.PEAKET_INTERNAL_GRPC_TOKEN ? { internalToken: env.PEAKET_INTERNAL_GRPC_TOKEN } : {}) },
           ),
         },

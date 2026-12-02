@@ -2,6 +2,7 @@
 import { type DynamicModule, type MiddlewareConsumer, Module, type NestModule, RequestMethod } from '@nestjs/common';
 import type { Database, HotPathMetrics, HotRedis } from '@peaket/platform';
 import { AttendeeExportModule } from './modules/booking/attendee-export.module.js';
+import { FanReadModule } from './modules/fan-read/index.js';
 import { BookingModule, type BookingModuleDeps } from './modules/booking/index.js';
 import { PriorityModule, type PriorityModuleDeps } from './modules/priority/index.js';
 import { RefundModule, type RefundModuleDeps } from './modules/refund/index.js';
@@ -80,6 +81,8 @@ export class AppModule implements NestModule {
       saleControl?: SaleControlModuleDeps;
       /** 예매자 명단 내부 HTTP(A2-03). purchase DB가 있을 때만 연다 */
       attendeeExport?: { database: Database; labels?: { resolve(eventId: string, seatIds: readonly string[]): Promise<readonly (string | undefined)[]> } };
+      /** 팬 조회(SCR-066, F-06-5) purchase 내부 HTTP. purchase DB가 있을 때만 연다 */
+      fanRead?: { database: Database };
       /** 핫패스 구간 진단(BAT-027). 없으면 계측하지 않는다 */
       hotPath?: HotPathMetrics;
     },
@@ -126,6 +129,7 @@ export class AppModule implements NestModule {
         ...(o.priority ? [PriorityModule.register(o.priority)] : []),
         ...(o.saleControl ? [SaleControlModule.register(o.saleControl)] : []),
         ...(o.attendeeExport ? [AttendeeExportModule.register(o.attendeeExport)] : []),
+        ...(o.fanRead ? [FanReadModule.register(o.fanRead)] : []),
       ],
     };
   }

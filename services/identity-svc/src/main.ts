@@ -8,6 +8,7 @@ import { type AdminAuthzPort, CircuitBreaker, type CircuitBreakerOptions, Counte
 import { AppModule } from './app.module.js';
 import { KMSClient } from '@aws-sdk/client-kms';
 import { adminAccountHandlers, adminAuthConfigFromEnv, adminDesignationHandlers, adminAuthzHandlers, adminMailerFromEnv, adminPepperFromEnv, adminSessionHandlers, CheckPasswordOnlyLogins, DispatchAdminNotices, GetAdminAuthz, hibpBreachListFromEnv, JoseAdminReauthVerifier, ManageAdminAccounts, JoseAdminTokenSigner, kmsPepperClient, loadPolicyLists, PromAdminLoginSignals, RedisLoginCounters, RedisPasskeyChallenges, relyingPartiesOf, TerminateAdminSessions, totpSeedCipherFromEnv, TURNSTILE_BREAKER, turnstileFromEnv } from './modules/admin/index.js';
+import { DrizzleFanAccounts, fanAccountHandlers } from './modules/fan-read/index.js';
 import { startGrpcServer } from './grpc-server.js';
 import {
   AddProvider,
@@ -151,6 +152,8 @@ if (contactRefRps !== undefined && !(Number.isInteger(contactRefRps) && contactR
 const database = createDatabase({ url, applicationName: SERVICE });
 /** 회원 코드 일괄 변환(GAT-050, ADR-0261 결정 6). 같은 DB의 account.member_code 색인을 읽는다 */
 const memberCodes = new DrizzleMemberCodeResolver(database);
+// 팬 조회(SCR-066, F-06-5)의 계정 요약·원문 열람. ops-svc만 부른다(내부 gRPC 토큰)
+const fanAccounts = new DrizzleFanAccounts(database);
 // 세션·캐시 Redis: 가입 때 연결 제안(id:link, identity §2.1). 운영·데모는 반드시 둔다. 로컬·CI만 없으면 프로세스 메모리로 대신한다(파드가 여럿이면 제안을 잃는다)
 const cacheUrl = process.env.PEAKET_IDENTITY_REDIS_URL;
 // 없거나 비면 운영으로 본다(위 RP 검사·플랫폼 설정과 같다). 로컬에서 Redis 없이 띄우려면 PEAKET_ENV=local을 준다
@@ -388,8 +391,15 @@ const grpc = await startGrpcServer({
         service.logger.error({ err, method }, 'MemberCodeService 처리 실패'),
       ),
     },
+    // 팬 조회(SCR-066, F-06-5): ops-svc만. 계정 요약·가림 값·원문 열람
+    {
+      definition: identityPackage().FanAccountService.service,
+      handlers: fanAccountHandlers({ accounts: fanAccounts }, (method, err) => service.logger.error({ err, method }, 'FanAccountService 처리 실패'), {
+        ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}),
+      }),
+    },
   ],
-  internal: { ...(internalGrpcToken ? { token: internalGrpcToken } : {}), services: ['peaket.identity.v1.AdminAuthzService'] },
+  internal: { ...(internalGrpcToken ? { token: internalGrpcToken } : {}), services: ['peaket.identity.v1.AdminAuthzService', 'peaket.identity.v1.FanAccountService'] },
 });
 service.logger.info({ port: grpc.port }, '업무 gRPC 포트를 열었다');
 

@@ -265,6 +265,68 @@ export const queueV1Queue: Record<string, unknown> = {
                       "id": 1
                     }
                   }
+                },
+                "FanQueueQueryService": {
+                  "methods": {
+                    "ListFanQueueEntries": {
+                      "requestType": "ListFanQueueEntriesRequest",
+                      "responseType": "ListFanQueueEntriesResponse"
+                    }
+                  }
+                },
+                "ListFanQueueEntriesRequest": {
+                  "fields": {
+                    "account_ids": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 1
+                    },
+                    "cursor": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "limit": {
+                      "type": "int32",
+                      "id": 3
+                    }
+                  }
+                },
+                "FanQueueEntryRow": {
+                  "fields": {
+                    "event_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "status": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "entered_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 3
+                    },
+                    "ended_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 4
+                    },
+                    "entered_at_ms": {
+                      "type": "int64",
+                      "id": 5
+                    }
+                  }
+                },
+                "ListFanQueueEntriesResponse": {
+                  "fields": {
+                    "entries": {
+                      "rule": "repeated",
+                      "type": "FanQueueEntryRow",
+                      "id": 1
+                    },
+                    "next_cursor": {
+                      "type": "string",
+                      "id": 2
+                    }
+                  }
                 }
               }
             }

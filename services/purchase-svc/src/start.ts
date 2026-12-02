@@ -734,6 +734,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
         : {}),
       ...(saleControl ? { saleControl } : {}),
       ...(database ? { attendeeExport: { database, labels: { resolve: async (eventId: string, seatIds: readonly string[]) => (await seatMap.resolve(eventId, [...seatIds])).map((s) => s?.label) } } } : {}),
+      ...(database ? { fanRead: { database } } : {}),
       hotPath,
       admission: {
         store: sessionStore,

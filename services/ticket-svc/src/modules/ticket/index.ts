@@ -20,6 +20,22 @@ export { MemoryTicketStore } from './adapters/memory-ticket-store.js';
 export { MemoryTransferStore } from './adapters/memory-transfer-store.js';
 export { MemoryDeviceKeyStore } from './adapters/memory-device-key-store.js';
 export { DrizzleTicketStore, type DrizzleTicketStoreOptions } from './adapters/db/drizzle-ticket-store.js';
+export { DrizzleFanTicketReads } from './adapters/db/drizzle-fan-ticket-reads.js';
+export { FanTicketQuery, type FanTicketQueryDeps } from './application/fan-ticket-query.js';
+export {
+  decodeCursor as decodeFanCursor,
+  encodeCursor as encodeFanCursor,
+  FAN_PAGE_LIMIT_DEFAULT,
+  FAN_PAGE_LIMIT_MAX,
+  maskNickname as maskFanNickname,
+  type FanPageQuery,
+  type FanTicketPage,
+  type FanTicketReads,
+  type FanTicketRow,
+  type FanTransferPage,
+  type FanTransferRow,
+} from './domain/fan-ticket-query.js';
+export { fanTicketQueryHandlers, type FanTicketQueryGrpcOptions } from './inbound/fan-ticket-query.grpc.js';
 export { DrizzleTransferStore, type DrizzleTransferStoreOptions } from './adapters/db/drizzle-transfer-store.js';
 export { DrizzleDeviceKeyStore } from './adapters/db/drizzle-device-key-store.js';
 export { JwksFanReauthGate } from './adapters/jwks-fan-reauth-gate.js';

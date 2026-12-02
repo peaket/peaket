@@ -1246,6 +1246,150 @@ export const ticketV1Ticket: Record<string, unknown> = {
                       "id": 8
                     }
                   }
+                },
+                "FanTicketQueryService": {
+                  "methods": {
+                    "ListFanTickets": {
+                      "requestType": "ListFanTicketsRequest",
+                      "responseType": "ListFanTicketsResponse"
+                    },
+                    "ListFanTransfers": {
+                      "requestType": "ListFanTransfersRequest",
+                      "responseType": "ListFanTransfersResponse"
+                    }
+                  }
+                },
+                "ListFanTicketsRequest": {
+                  "fields": {
+                    "account_ids": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 1
+                    },
+                    "cursor": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "limit": {
+                      "type": "int32",
+                      "id": 3
+                    }
+                  }
+                },
+                "FanTicketRow": {
+                  "fields": {
+                    "ticket_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "order_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "event_id": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "seat_label": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "status": {
+                      "type": "string",
+                      "id": 5
+                    },
+                    "transfer_locked": {
+                      "type": "bool",
+                      "id": 6
+                    },
+                    "holder_is_payer": {
+                      "type": "bool",
+                      "id": 7
+                    },
+                    "issued_at_ms": {
+                      "type": "int64",
+                      "id": 8
+                    }
+                  }
+                },
+                "ListFanTicketsResponse": {
+                  "fields": {
+                    "tickets": {
+                      "rule": "repeated",
+                      "type": "FanTicketRow",
+                      "id": 1
+                    },
+                    "next_cursor": {
+                      "type": "string",
+                      "id": 2
+                    }
+                  }
+                },
+                "ListFanTransfersRequest": {
+                  "fields": {
+                    "account_ids": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 1
+                    },
+                    "cursor": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "limit": {
+                      "type": "int32",
+                      "id": 3
+                    }
+                  }
+                },
+                "FanTransferRow": {
+                  "fields": {
+                    "offer_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "ticket_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "direction": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "counterpart_nickname_masked": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "status": {
+                      "type": "string",
+                      "id": 5
+                    },
+                    "created_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 6
+                    },
+                    "closed_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 7
+                    },
+                    "created_at_ms": {
+                      "type": "int64",
+                      "id": 8
+                    }
+                  }
+                },
+                "ListFanTransfersResponse": {
+                  "fields": {
+                    "transfers": {
+                      "rule": "repeated",
+                      "type": "FanTransferRow",
+                      "id": 1
+                    },
+                    "next_cursor": {
+                      "type": "string",
+                      "id": 2
+                    }
+                  }
                 }
               }
             }

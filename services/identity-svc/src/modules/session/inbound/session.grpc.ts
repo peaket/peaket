@@ -41,6 +41,8 @@ export interface IdentityPackage {
   ScannerSessionCheckService: grpc.ServiceClientConstructor;
   /** 알림 받는 사람 묶음(core-svc 팬 알림 발송 워커만, notify §2.1 E6, BAT-455 N-T24) */
   RecipientQueryService: grpc.ServiceClientConstructor;
+  /** 팬 조회의 계정 요약·원문 열람(ops-svc만, SCR-066·F-06-5) */
+  FanAccountService: grpc.ServiceClientConstructor;
 }
 
 let pkg: IdentityPackage | undefined;

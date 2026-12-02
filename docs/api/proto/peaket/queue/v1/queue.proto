@@ -207,3 +207,30 @@ message SetPriorityGrantRequest {
 message SetPriorityGrantResponse {
   bool changed = 1;
 }
+
+// 팬 조회의 대기 참여 이력(SCR-066, F-06-5). 부르는 쪽: ops-svc만(내부 gRPC 토큰과 호출자).
+// 순번·위험 점수·판정 근거는 싣지 않는다. 계정별 참여 기록은 queue-svc가 진입·로비 참가 때 Redis에 남긴다.
+service FanQueueQueryService {
+  rpc ListFanQueueEntries(ListFanQueueEntriesRequest) returns (ListFanQueueEntriesResponse);
+}
+
+message ListFanQueueEntriesRequest {
+  repeated string account_ids = 1;
+  string cursor = 2;
+  int32 limit = 3;
+}
+
+message FanQueueEntryRow {
+  string event_id = 1;
+  // LOBBY·WAITING·ADMITTED·LEFT (queue-svc가 남긴 값)
+  string status = 2;
+  google.protobuf.Timestamp entered_at = 3;
+  google.protobuf.Timestamp ended_at = 4;
+  // 정렬 키(참여 시각, 밀리초)
+  int64 entered_at_ms = 5;
+}
+
+message ListFanQueueEntriesResponse {
+  repeated FanQueueEntryRow entries = 1;
+  string next_cursor = 2;
+}

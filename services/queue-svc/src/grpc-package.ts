@@ -1,4 +1,4 @@
-// queue-svc 업무 gRPC 패키지(queue.proto)의 한 번 로더. 검증 이의·우선 구매 권리 두 서비스가 함께 쓴다.
+// queue-svc 업무 gRPC 패키지(queue.proto)의 한 번 로더. 검증 이의·우선 구매 권리·예매 제한·팬 대기 참여 네 서비스가 함께 쓴다.
 // 설명자 선택지는 appeal.grpc.ts와 같다: 필드 이름은 snake_case, int64는 Number, enum은 이름 글자.
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
@@ -10,6 +10,7 @@ export interface QueuePackage {
   VerificationAppealService: grpc.ServiceClientConstructor;
   PriorityGrantService: grpc.ServiceClientConstructor;
   BookingRestrictionService: grpc.ServiceClientConstructor;
+  FanQueueQueryService: grpc.ServiceClientConstructor;
 }
 
 let pkg: QueuePackage | undefined;

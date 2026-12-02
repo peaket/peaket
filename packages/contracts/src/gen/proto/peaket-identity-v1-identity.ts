@@ -1574,6 +1574,166 @@ export const identityV1Identity: Record<string, unknown> = {
                       "id": 1
                     }
                   }
+                },
+                "FanAccountService": {
+                  "methods": {
+                    "FindFanAccount": {
+                      "requestType": "FindFanAccountRequest",
+                      "responseType": "FindFanAccountResponse"
+                    },
+                    "GetFanAccount": {
+                      "requestType": "GetFanAccountRequest",
+                      "responseType": "GetFanAccountResponse"
+                    },
+                    "UnmaskFanAccount": {
+                      "requestType": "UnmaskFanAccountRequest",
+                      "responseType": "UnmaskFanAccountResponse"
+                    }
+                  }
+                },
+                "FanAccountView": {
+                  "fields": {
+                    "account_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "member_code": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "nickname": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "status": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "name_masked": {
+                      "type": "string",
+                      "id": 5
+                    },
+                    "phone_masked": {
+                      "type": "string",
+                      "id": 6
+                    },
+                    "email_masked": {
+                      "type": "string",
+                      "id": 7
+                    },
+                    "identity_verified_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 8
+                    },
+                    "login_providers": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 9
+                    },
+                    "merge_history": {
+                      "rule": "repeated",
+                      "type": "FanMergeEntry",
+                      "id": 10
+                    },
+                    "account_ids": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 11
+                    },
+                    "retention_ended": {
+                      "type": "bool",
+                      "id": 12
+                    },
+                    "merged_into_account_id": {
+                      "type": "string",
+                      "id": 13
+                    }
+                  }
+                },
+                "FanMergeEntry": {
+                  "fields": {
+                    "absorbed_account_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "merged_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 2
+                    }
+                  }
+                },
+                "FindFanAccountRequest": {
+                  "fields": {
+                    "member_code": {
+                      "type": "string",
+                      "id": 1
+                    }
+                  }
+                },
+                "FindFanAccountResponse": {
+                  "fields": {
+                    "found": {
+                      "type": "bool",
+                      "id": 1
+                    },
+                    "account": {
+                      "type": "FanAccountView",
+                      "id": 2
+                    }
+                  }
+                },
+                "GetFanAccountRequest": {
+                  "fields": {
+                    "account_id": {
+                      "type": "string",
+                      "id": 1
+                    }
+                  }
+                },
+                "GetFanAccountResponse": {
+                  "fields": {
+                    "found": {
+                      "type": "bool",
+                      "id": 1
+                    },
+                    "account": {
+                      "type": "FanAccountView",
+                      "id": 2
+                    }
+                  }
+                },
+                "UnmaskFanAccountRequest": {
+                  "fields": {
+                    "account_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "fields": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 2
+                    }
+                  }
+                },
+                "UnmaskFanAccountResponse": {
+                  "fields": {
+                    "result": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "name": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "phone": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "email": {
+                      "type": "string",
+                      "id": 4
+                    }
+                  }
                 }
               }
             }

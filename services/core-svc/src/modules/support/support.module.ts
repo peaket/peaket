@@ -17,6 +17,8 @@ import type { AppealTargets, BookingRestrictionViews, CaseRequests, FraudAppealV
 import { BookingRestrictionsController } from './inbound/booking-restrictions.controller.js';
 import { SupportAppealsController } from './inbound/appeals.controller.js';
 import { SupportInquiriesController } from './inbound/inquiries.controller.js';
+import { InternalFanInquiriesController } from './inbound/internal-fan-inquiries.controller.js';
+import { INQUIRY_AUTO_CLOSE_SIGNALS, INQUIRY_ORDERS, INQUIRY_REPLY_NOTIFIER, INQUIRY_STORE } from './support.tokens.js';
 
 export const SUPPORT_APPEAL_STORE = Symbol('support.appeal-store');
 export const FRAUD_APPEAL_VIEWS = Symbol('support.fraud-appeal-views');
@@ -24,10 +26,7 @@ export const BOOKING_RESTRICTION_VIEWS = Symbol('support.booking-restriction-vie
 export const FRAUD_CASE_APPEALS = Symbol('support.fraud-case-appeals');
 export const APPEAL_TARGETS = Symbol('support.appeal-targets');
 export const CASE_REQUESTS = Symbol('support.case-requests');
-export const INQUIRY_STORE = Symbol('support.inquiry-store');
-export const INQUIRY_ORDERS = Symbol('support.inquiry-orders');
-export const INQUIRY_REPLY_NOTIFIER = Symbol('support.inquiry-reply-notifier');
-export const INQUIRY_AUTO_CLOSE_SIGNALS = Symbol('support.inquiry-auto-close-signals');
+export { INQUIRY_AUTO_CLOSE_SIGNALS, INQUIRY_ORDERS, INQUIRY_REPLY_NOTIFIER, INQUIRY_STORE } from './support.tokens.js';
 
 export interface SupportWiring {
   readonly appeals: SupportAppealStore;
@@ -113,7 +112,7 @@ export class SupportModule {
     };
     return {
       module: SupportModule,
-      controllers: [SupportAppealsController, BookingRestrictionsController, SupportInquiriesController],
+      controllers: [SupportAppealsController, BookingRestrictionsController, SupportInquiriesController, InternalFanInquiriesController],
       providers: [store, inquiryStore, inquiryOrders, replyNotifier, inquirySignals, views, restrictions, fraudCases, targets, caseRequests, service, restrictionService, inquiryService, supportCases, inquiryAutoClose],
     };
   }

@@ -1,12 +1,13 @@
 // 받는 층: 입장 확정(openapi POST /v1/queues/{eventId}/admission, docs/features/queue-admission.md §6). 팬 경로라 게이트웨이가 넘긴 신원(계정·세션·pid)과
 // 구매 권한(ticket:buy)을 쓴다. 사전 요청이 없도록 text/plain 본문도 받는다(ADR-0065 결정 6). 응답은 캐시하지 않는다(ASVS v5.0.0-14.3.2).
-import { Controller, HttpCode, Param, Post, Res } from '@nestjs/common';
+import { Controller, HttpCode, Inject, Optional, Param, Post, Res } from '@nestjs/common';
 import { AcceptTextPlain, ContractBody, CurrentPrincipal, type Principal, ProblemError, Roles } from '@peaket/platform';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { QueueStoreUnavailable } from '../../entry/index.js';
 import { AdmissionError } from '../application/admission-error.js';
 import { ConfirmAdmission } from '../application/confirm-admission.js';
+import { FAN_QUEUE_HISTORY, type FanQueueHistory } from '../../fan-read/index.js';
 
 // openapi 요청 본문 모양을 여기 같은 모양으로 둔다. 계약처럼 닫는다(정하지 않은 칸은 400, docs/api/guidelines.md §1, BAS-040)
 const AdmissionBody = z
@@ -40,7 +41,11 @@ const PROBLEM: Record<AdmissionError['code'], { status: number; type: string; ti
 
 @Controller('v1/queues/:eventId')
 export class AdmissionController {
-  constructor(private readonly confirmAdmission: ConfirmAdmission) {}
+  constructor(
+    private readonly confirmAdmission: ConfirmAdmission,
+    // 팬 조회(SCR-066, F-06-5)의 대기 참여 이력. 없으면(시험 조립) 기록하지 않는다
+    @Optional() @Inject(FAN_QUEUE_HISTORY) private readonly history?: FanQueueHistory,
+  ) {}
 
   @Post('admission')
   @Roles(['fan'], { scopes: ['ticket:buy'] })
@@ -54,7 +59,10 @@ export class AdmissionController {
       // pid 키 전환 기간의 옛 pid(X-User-Pid-Prev)도 같은 모양이어야 한다. pid와 같으면 버린다(queue-admission §3 'pid 키 전환 기간'의 첫 구현)
       if (me.pidPrev !== undefined && !KEY_PART.test(me.pidPrev)) throw new AdmissionError('IDENTITY_VERIFICATION_REQUIRED', '옛 pid 모양이 틀렸다');
       const pidPrev = me.pidPrev && me.pidPrev !== me.pid ? { pidPrev: me.pidPrev } : {};
-      return await this.confirmAdmission.run({ accountId: me.accountId, pid: me.pid, ...pidPrev, sessionId: me.sessionId, eventId, body });
+      const out = await this.confirmAdmission.run({ accountId: me.accountId, pid: me.pid, ...pidPrev, sessionId: me.sessionId, eventId, body });
+      // 참여 이력은 관제 조회용이다. 기록 실패가 입장 응답을 막지 않는다
+      if (this.history) void this.history.finish({ accountId: me.accountId, eventId, status: 'ADMITTED', atMs: Date.now() }).catch(() => undefined);
+      return out;
     } catch (e) {
       if (e instanceof AdmissionError) {
         // 410 확장 칸: 만료는 rejoinAllowed, 이의 기각으로 끝난 대기 참여는 removeReason BLOCKED(그 밖의 빠진 번호는 칸 없음, ADR-0259 결정 4)

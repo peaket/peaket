@@ -17,6 +17,8 @@ import { TicketBooth } from './modules/ticket/application/booth.js';
 import { DrizzleTicketStore } from './modules/ticket/adapters/db/drizzle-ticket-store.js';
 import { DrizzleTransferStore } from './modules/ticket/adapters/db/drizzle-transfer-store.js';
 import { GrpcMemberCodeDirectory } from './modules/ticket/adapters/identity-member-codes.js';
+import { DrizzleFanTicketReads } from './modules/ticket/adapters/db/drizzle-fan-ticket-reads.js';
+import { FanTicketQuery, fanTicketQueryHandlers } from './modules/ticket/index.js';
 import { JwksFanReauthGate } from './modules/ticket/adapters/jwks-fan-reauth-gate.js';
 import { Transfers, type TransferReauthGate } from './modules/ticket/application/transfers.js';
 import { TransferWithdrawal } from './modules/ticket/application/account-withdrawal.js';
@@ -184,6 +186,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
     const boothAuthorizeMetric = new Counter({ name: 'ticket_booth_authorizations_total', help: '부스 코드 허용(result: authorized·not_found·expired·event_mismatch)', labelNames: ['result'] as const, registers: [] });
     const boothRegisterMetric = new Counter({ name: 'ticket_booth_registrations_total', help: 'BOOTH 기기 키 등록(result: registered·not_authorized·expired·reused)', labelNames: ['result'] as const, registers: [] });
     const memberCodes = config.identityGrpcUrl ? new GrpcMemberCodeDirectory(config.identityGrpcUrl, lbProfile, { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) }) : undefined;
+    // 팬 조회(SCR-066, F-06-5): ops-svc만 부르는 티켓·양도 읽기. 닉네임 가림은 identity 조회 결과로 한다
+    const fanTickets = new FanTicketQuery({ reads: new DrizzleFanTicketReads(database), ...(memberCodes ? { directory: memberCodes } : {}) });
     const transfers = new Transfers({
       store: transferStore,
       reauth,
@@ -666,10 +670,21 @@ export async function start(o: StartOptions): Promise<StartedService> {
             { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
           ),
         },
+        {
+          // 팬 조회의 티켓·양도 목록(ops-svc만, SCR-066·F-06-5). 부르는 쪽·토큰은 처리기가 본다
+          definition: ticketPackage().FanTicketQueryService.service,
+          handlers: fanTicketQueryHandlers(
+            { query: fanTickets },
+            (method, err) => {
+              service!.logger.error({ method, err }, 'FanTicketQueryService 처리 실패');
+            },
+            { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
+          ),
+        },
       ],
       internal: {
         ...(internalGrpcToken ? { token: internalGrpcToken } : {}),
-        services: ['peaket.ticket.v1.ScannerDeviceService', 'peaket.ticket.v1.WithdrawalParticipantService'],
+        services: ['peaket.ticket.v1.ScannerDeviceService', 'peaket.ticket.v1.WithdrawalParticipantService', 'peaket.ticket.v1.FanTicketQueryService'],
       },
     });
     service.readiness.complete('grpc');

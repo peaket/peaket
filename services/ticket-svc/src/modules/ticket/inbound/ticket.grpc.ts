@@ -16,6 +16,8 @@ export interface TicketPackage {
   TransferLockService: grpc.ServiceClientConstructor;
   TicketTransferService: grpc.ServiceClientConstructor;
   WithdrawalParticipantService: grpc.ServiceClientConstructor;
+  /** 팬 조회의 티켓·양도 목록(ops-svc만, SCR-066·F-06-5) */
+  FanTicketQueryService: grpc.ServiceClientConstructor;
 }
 
 /** 이름은 proto 그대로, enum은 이름, int64는 숫자로 읽는다. */

@@ -9,7 +9,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateOps } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
-import { FAN_ACCESS_RECORD_TYPE, MemoryFanLookupSource, type FanSeed } from '../src/modules/fan-lookup/index.js';
+import { DrizzleFanRestrictions, DrizzleOpsFanCases, FAN_ACCESS_RECORD_TYPE, MemoryFanLookupSource, type FanSeed } from '../src/modules/fan-lookup/index.js';
 import { FakeIdentity } from '../test/support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 
@@ -99,5 +99,46 @@ describe('F-06-5 ④ 가림 열람 접속기록(PostgreSQL)', () => {
     } finally {
       await svc.close();
     }
+  });
+});
+
+describe('F-06-5 ⑤ 문의·건과 예매 제한 읽기(PostgreSQL)', () => {
+  test('F-06-5 ⑤ core 문의 ID와 verification_case.account_id로 그 계정의 건만 고르고, 조사 소명은 빼며, 지금 ACTIVE 예매 제한을 읽는다 [ASVS v5.0.0-8.2.2]', async () => {
+    const inquiryId = '0194f065-0000-7000-8000-0000000000d1';
+    const inquiryCase = '0194f065-0000-7000-8000-0000000000e1';
+    const appealCase = '0194f065-0000-7000-8000-0000000000e2';
+    const hiddenCase = '0194f065-0000-7000-8000-0000000000e3';
+    const restrictionId = '0194f065-0000-7000-8000-0000000000f1';
+    await raw.query(
+      `insert into cs_case (id, kind, target_ref, status, category, created_at, updated_at) values
+         ($1::uuid, 'INQUIRY', $2, 'OPEN', 'ACCOUNT', $5::timestamptz, $5::timestamptz),
+         ($3::uuid, 'VERIFICATION_APPEAL', 'appeal-1', 'OPEN', '', $5::timestamptz, $5::timestamptz),
+         ($4::uuid, 'APPEAL', 'appeal-2', 'OPEN', 'FRAUD_CASE', $5::timestamptz, $5::timestamptz)`,
+      [inquiryCase, inquiryId, appealCase, hiddenCase, '2026-12-01T00:00:00.000Z'],
+    );
+    await raw.query(`insert into verification_case (id, case_id, account_id, status, created_at, updated_at) values ($1::uuid, $2::uuid, $3::uuid, 'PENDING', $4::timestamptz, $4::timestamptz)`, [
+      '0194f065-0000-7000-8000-0000000000f2',
+      appealCase,
+      A,
+      '2026-12-01T00:00:00.000Z',
+    ]);
+    await raw.query(
+      `insert into booking_restriction (id, account_id, reason_code, starts_at, ends_at, appeal_due_at, status, version)
+       values ($1::uuid, $2::uuid, 'FRAUD', $3::timestamptz, $4::timestamptz, $5::timestamptz, 'ACTIVE', 1)`,
+      [restrictionId, A, '2026-11-01T00:00:00.000Z', '2027-11-01T00:00:00.000Z', '2026-11-30T00:00:00.000Z'],
+    );
+
+    const cases = new DrizzleOpsFanCases({
+      database,
+      now: () => NOW,
+      inquiries: { list: async (accountId) => (accountId === A ? [{ inquiryId, category: 'ACCOUNT', status: 'RECEIVED', caseId: inquiryCase, createdAt: '2026-12-01T00:00:00.000Z' }] : []) },
+    });
+    const page = await cases.page([A], { accountId: 'admin-1', role: 'cs_agent' }, { after: null, limit: 10 });
+    expect(page.items.map((c) => c.caseId).sort()).toEqual([inquiryCase, appealCase].sort());
+    expect(page.items.find((c) => c.caseId === hiddenCase)).toBeUndefined();
+    expect(await cases.selfRequestCaseIds([A])).toEqual(expect.arrayContaining([inquiryCase, appealCase]));
+
+    const restriction = await new DrizzleFanRestrictions(database).activeOf([A]);
+    expect(restriction).toMatchObject({ reasonCode: 'FRAUD', startsAt: '2026-11-01T00:00:00.000Z', endsAt: '2027-11-01T00:00:00.000Z' });
   });
 });

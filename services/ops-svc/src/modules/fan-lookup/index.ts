@@ -37,3 +37,13 @@ export { AuditFanAccessLog, FAN_ACCESS_RECORD_TYPE } from './adapters/audit-fan-
 export { MemoryFanAccessLog, MemoryFanLookupSource, type FanSeed } from './adapters/memory-fan-source.js';
 export { PromFanLookupSignals } from './adapters/prom-fan-lookup-signals.js';
 export { FanSourceUnavailable, unavailableFanLookup, type UnavailableFanLookup } from './adapters/unavailable-fan-source.js';
+export { CompositeFanAccountSource, UnavailableFanAccountSource, type FanAccountSourceDeps, type FanSelfRequests } from './adapters/fan-account-source.js';
+export { DrizzleFanRestrictions, type FanRestrictionReader } from './adapters/drizzle-fan-restrictions.js';
+export { DrizzleOpsFanCases, type OpsFanCasesDeps } from './adapters/drizzle-ops-fan-cases.js';
+export { GrpcIdentityFans, type GrpcIdentityFansOptions, type IdentityFanBase, type IdentityFans } from './adapters/grpc-identity-fans.js';
+export { GrpcQueueFan, type GrpcQueueFanOptions } from './adapters/grpc-queue-fan.js';
+export { GrpcTicketFan, type GrpcTicketFanOptions, type TicketFanTickets, type TicketFanTransfers } from './adapters/grpc-ticket-fan.js';
+export { HttpCoreFanInquiries, type FanInquiries, type FanInquiryRef } from './adapters/http-core-fan-inquiries.js';
+export { HttpEventTitles, NoEventTitles, type EventTitles } from './adapters/http-event-titles.js';
+export { HttpPurchaseFanOrders, type PurchaseFanOrders } from './adapters/http-purchase-fan-orders.js';
+export { fanLookupWiringFromEnv, type FanLookupWiring, type FanLookupWiringOptions } from './wiring.js';
