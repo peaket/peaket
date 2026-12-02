@@ -33,7 +33,7 @@ export interface AccessReviewSweepDeps {
   /** `admin_data_access` 읽기 면. 점검 구간의 행을 준다 */
   readonly access: Pick<AdminDataAccessStore, 'between'>;
   /** `access_review`·`access_finding` 저장소 */
-  readonly records: Pick<AccessReviewStore, 'insertAccessReview' | 'listAccessReviews' | 'findingsOfReview' | 'insertAccessFinding'>;
+  readonly records: Pick<AccessReviewStore, 'insertAccessReview' | 'listAccessReviews' | 'findingsOfReview' | 'insertAccessFinding' | 'advanceAccessReviewWindow'>;
   /** 개인정보 보호책임자가 지정한 commander(PEAKET_ACCESS_REVIEW_REVIEWER). 없으면 아무 것도 만들지 않는다 */
   readonly reviewerId: string | undefined;
   readonly logger: PlatformLogger;
@@ -158,6 +158,8 @@ export class AccessReviewSweepJob {
       });
       findingsCreated++;
     }
+    // 다음 실행·다음 달 점검은 이번에 읽은 끝부터 본다(같은 구간을 다시 훑어 중복 finding을 만들지 않는다).
+    await this.d.records.advanceAccessReviewWindow(review.reviewId, nowMs);
     return { period, reviewId: review.reviewId, createdReview, findingsCreated, findingsSkipped };
   }
 

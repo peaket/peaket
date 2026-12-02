@@ -187,6 +187,12 @@ export class MemoryComplianceRecords implements ComplianceRecordsStore, DataRequ
     return true;
   }
 
+  async advanceAccessReviewWindow(reviewId: string, windowToMs: number): Promise<void> {
+    const cur = this.reviews.get(reviewId);
+    if (!cur) return;
+    this.reviews.set(reviewId, cloneReview({ ...cur, windowToMs, updatedAtMs: windowToMs }));
+  }
+
   async insertAccessFinding(f: AccessFindingRecord): Promise<void> {
     this.findings.set(f.findingId, cloneFinding(f));
   }

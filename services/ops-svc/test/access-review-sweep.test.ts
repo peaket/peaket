@@ -131,6 +131,11 @@ describe('AccessReviewSweepJob', () => {
     const again = await job.runOnce(NOW + 4 * HOUR);
     expect(again).toMatchObject({ findingsCreated: 0, findingsSkipped: 1 });
     expect(await records.findingsOfReview(nextDay.reviewId!)).toHaveLength(1);
+    // 읽은 끝을 전진시켜 다음 달 점검이 같은 구간을 다시 훑지 않는다.
+    expect((await records.listAccessReviews({ period: '2026-12' }))[0]!.windowToMs).toBe(NOW + 4 * HOUR);
+    const january = await job.runOnce(Date.parse('2027-01-02T03:00:00.000Z'));
+    expect((await records.listAccessReviews({ period: '2027-01' }))[0]!.windowFromMs).toBe(NOW + 4 * HOUR);
+    expect(january.reviewId).not.toBe(again.reviewId);
   });
 
   test('OPS-275 ⑥ 같은 날 다시 실행해도 점검 행과 이상 건이 늘지 않는다', async () => {

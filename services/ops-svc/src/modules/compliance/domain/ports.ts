@@ -107,6 +107,8 @@ export interface AccessReviewStore {
   findAccessReview(reviewId: string): Promise<AccessReviewRecord | undefined>;
   listAccessReviews(q: AccessReviewListQuery): Promise<readonly AccessReviewRecord[]>;
   saveAccessReview(next: AccessReviewRecord, expectedVersion: number): Promise<boolean>;
+  /** 매일 탐지가 읽은 끝을 다음 점검의 window_from으로 넘긴다(판·완료 시각은 바꾸지 않는다) */
+  advanceAccessReviewWindow(reviewId: string, windowToMs: number): Promise<void>;
   insertAccessFinding(f: AccessFindingRecord): Promise<void>;
   findAccessFinding(findingId: string): Promise<AccessFindingRecord | undefined>;
   findingsOfReview(reviewId: string): Promise<readonly AccessFindingRecord[]>;

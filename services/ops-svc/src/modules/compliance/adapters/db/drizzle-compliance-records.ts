@@ -560,6 +560,13 @@ export class DrizzleComplianceRecords implements ComplianceRecordsStore, DataReq
     return updated.length > 0;
   }
 
+  async advanceAccessReviewWindow(reviewId: string, windowToMs: number): Promise<void> {
+    await this.database.db
+      .update(accessReview)
+      .set({ windowTo: new Date(windowToMs), updatedAt: new Date(windowToMs) })
+      .where(eq(accessReview.id, reviewId));
+  }
+
   async insertAccessFinding(f: AccessFindingRecord): Promise<void> {
     await this.database.db.insert(accessFinding).values({
       id: f.findingId,
