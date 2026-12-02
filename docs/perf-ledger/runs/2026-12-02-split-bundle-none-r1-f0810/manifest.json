@@ -1,0 +1,67 @@
+{
+  "run_id": "2026-12-02-split-bundle-none-r1-f0810",
+  "kpi": "V-T18",
+  "version": "v1",
+  "profile": "local-10k",
+  "scale": {
+    "users": 45002,
+    "arrival_rps": 300.0,
+    "duration_s": 120,
+    "warmup_s": 30
+  },
+  "scenario": {
+    "path": "loadtest/scenarios/v1-payment.js",
+    "args": null,
+    "open_model": true
+  },
+  "commit": {
+    "code": "1f74aba5d3049660750291d314f504e811978ed4",
+    "docs": null
+  },
+  "experiment": {
+    "id": "split-3way",
+    "config": "bundle"
+  },
+  "raw_uri": null,
+  "redis_tls": true,
+  "paired_run": null,
+  "host": null,
+  "generator": {
+    "description": "k6 1.4.2, 발생기 1대(CPU 4·메모리 2048Mi, kind 안)",
+    "dropped_iterations": 34178
+  },
+  "started_at": "2026-12-02T10:54:26Z",
+  "ended_at": "2026-12-02T10:56:56Z",
+  "region": "local",
+  "cost_krw": null,
+  "exchange_rate": null,
+  "k6": {
+    "p50_ms": 416.47366350000004,
+    "p95_ms": 1575.6793189500002,
+    "p99_ms": 3469.3639382999977,
+    "error_rate": 0.3182957393483709,
+    "requests": 798,
+    "rps": 6.65,
+    "dropped_iterations": 34178
+  },
+  "bench": null,
+  "k6_eval": null,
+  "k6_plan": null,
+  "k6_cost": null,
+  "attachments": {
+    "infra": "infra.txt",
+    "extra": [
+      "generator.json",
+      "run.json"
+    ]
+  },
+  "valid": false,
+  "invalid_reason": "발생기가 반복을 시작하지 못함(dropped_iterations 34178); 시나리오 오류 9676건",
+  "checks": null,
+  "latency_crosscheck": null,
+  "evidence": "측정함",
+  "verdict": null,
+  "notes": null,
+  "collected_at": "2026-12-02T10:58:48Z",
+  "tool": "tools/perf-ledger/collect.py"
+}

@@ -1,0 +1,70 @@
+{
+  "cpus": 4,
+  "memoryMi": 2048,
+  "stats": {
+    "cpuMeanPct": 11.9,
+    "cpuMaxPct": 68.4,
+    "memMaxPct": 69.5,
+    "memMaxBytes": 1491468288,
+    "samples": 108
+  },
+  "judge": {
+    "valid": false,
+    "reasons": [
+      "발생기가 반복을 시작하지 못함(dropped_iterations 42717)",
+      "시나리오 오류 315건"
+    ]
+  },
+  "scenarioErrors": 315,
+  "dropped": 42717,
+  "droppedByScenario": {
+    "warm": 8119,
+    "main": 34598
+  },
+  "vusMax": 1229,
+  "perVuBytes": 1213563,
+  "marks": {
+    "main_start": 1796209523792,
+    "main_end": 1796209643865
+  },
+  "startedS": 1796209492,
+  "generators": 1,
+  "loadStartMs": 1796209492646,
+  "startSkewS": 0,
+  "cpuMeanPctMax": 11.9,
+  "cpuMaxPctMax": 68.4,
+  "memMaxPctMax": 69.5,
+  "each": [
+    {
+      "cpus": 4,
+      "memoryMi": 2048,
+      "stats": {
+        "cpuMeanPct": 11.9,
+        "cpuMaxPct": 68.4,
+        "memMaxPct": 69.5,
+        "memMaxBytes": 1491468288,
+        "samples": 108
+      },
+      "judge": {
+        "valid": false,
+        "reasons": [
+          "발생기가 반복을 시작하지 못함(dropped_iterations 42717)",
+          "시나리오 오류 315건"
+        ]
+      },
+      "scenarioErrors": 315,
+      "dropped": 42717,
+      "droppedByScenario": {
+        "warm": 8119,
+        "main": 34598
+      },
+      "vusMax": 1229,
+      "perVuBytes": 1213563,
+      "marks": {
+        "main_start": 1796209523792,
+        "main_end": 1796209643865
+      },
+      "startedS": 1796209492
+    }
+  ]
+}

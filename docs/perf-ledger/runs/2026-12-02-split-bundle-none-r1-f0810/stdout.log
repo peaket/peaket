@@ -1,0 +1,20 @@
+2026-12-02T10:58:47Z 측정 폴더: D:\ticketpass\docs\perf-ledger\runs\2026-12-02-split-bundle-none-r1-f0810
+2026-12-02T10:58:47Z 첨부: .cache\peaket-f10\runs\bundle-none-r1\summary.json → k6-summary.json
+2026-12-02T10:58:47Z k6: p99=3469.3639382999977 ms, 오류율=0.3182957393483709, 요청=798, 못 보낸 반복=34178
+2026-12-02T10:58:48Z prometheus origin_rps: 0 시계열, 0 점 → metrics/origin_rps.csv
+2026-12-02T10:58:48Z prometheus app_rps: 0 시계열, 0 점 → metrics/app_rps.csv
+2026-12-02T10:58:48Z prometheus p99_ms: 0 시계열, 0 점 → metrics/p99_ms.csv
+2026-12-02T10:58:48Z prometheus error_rate: 0 시계열, 0 점 → metrics/error_rate.csv
+2026-12-02T10:58:48Z prometheus event_loop_lag_ms: 1 시계열, 2 점 → metrics/event_loop_lag_ms.csv
+2026-12-02T10:58:48Z prometheus app_cpu_cores: 1 시계열, 12 점 → metrics/app_cpu_cores.csv
+2026-12-02T10:58:48Z prometheus hold_p99_ms: 0 시계열, 0 점 → metrics/hold_p99_ms.csv
+2026-12-02T10:58:48Z prometheus payment_new_paused_rps: 0 시계열, 0 점 → metrics/payment_new_paused_rps.csv
+2026-12-02T10:58:48Z prometheus rss_mb: 1 시계열, 2 점 → metrics/rss_mb.csv
+2026-12-02T10:58:48Z prometheus heap_used_mb: 1 시계열, 2 점 → metrics/heap_used_mb.csv
+2026-12-02T10:58:48Z 첨부: .cache\peaket-f10\runs\bundle-none-r1\infra.txt → infra.txt
+2026-12-02T10:58:48Z 첨부: .cache\peaket-f10\runs\bundle-none-r1\generator.json → generator.json
+2026-12-02T10:58:48Z 첨부: .cache\peaket-f10\runs\bundle-none-r1\run.json → run.json
+2026-12-02T10:58:48Z metrics-summary.json: 10개 쿼리 식별자(예열 뺀 p50·p99·최대·평균)
+2026-12-02T10:58:48Z 원본 버킷(--raw-bucket)이 없어 큰 원본(metrics/·traces/·grafana/·stdout.log)이 폴더에 남는다. Git에는 작은 파일만 넣는다(docs/perf-ledger.md §2.1)
+2026-12-02T10:58:48Z Redis TLS 짝 실행(--paired-run)이 없다. TLS 켬·끔을 한 번씩 재어 짝을 적는다(docs/verification.md §3.5 7번)
+2026-12-02T10:58:48Z manifest.json 작성
