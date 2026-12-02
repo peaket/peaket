@@ -1,9 +1,10 @@
 // FX-T11·FX-T14 실제 ClickHouse 시험. F-04-10 inv 표에 F-04-9 생성기 시드를 넣고 해시 사슬·후보를 본다.
 // Docker 엔진이 없으면 건너뛰지 않고 실패한다(기존 통합 시험과 같다).
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { buildInvSeed, writeInvSeed } from '../../../apps/forensics/scripts/seed-inv.mjs';
-import { migrateInv } from '../../inv-ingest/src/migrate.js';
+import { forTopology, migrateInv, statementsOf } from '../../inv-ingest/src/migrate.js';
 import { ClickHouseReader, ingestProgressAt, loadClusterInput, loadSnapshotTables } from '../src/clickhouse.js';
 import { computeClusters } from '../src/cluster.js';
 import { buildSnapshot, verifySnapshot } from '../src/snapshot.js';
@@ -321,10 +322,12 @@ test('FX-T11 ⑭ 실제 ClickHouse에서 늦게 적재된 더 이른 사건이 f
   });
   expect(v1Again.links.find((l) => l.value === value)!.firstSeenAt).toBe(FROZEN2);
 
+  // 판 2는 실제 range_from(판 1 고정 시각)을 넘긴다. 키의 가장 이른 적재 행이 판 1에 있었어도,
+  // 그 판 뒤에 늦게 적재된 더 이른 사건이 있으면(max(ingested_at) > range_from) 이번 판에 들어와야 한다.
   const v2 = await loadClusterInput(reader, {
     eventId: EVENT_ID,
     frozenAtMs: FROZEN2 + 3_600_000,
-    rangeFromMs: null,
+    rangeFromMs: FROZEN2,
     saleStartMs: SALE_START,
     limitPerPerson: 4,
     snapshotVersion: 2,
@@ -380,6 +383,33 @@ test('FX-T11 ⑮ 실제 ClickHouse에서 판 범위는 range_from < ingested_at 
   expect(await keys(atFrozen, atFrom)).toEqual(['range-inside', 'range-at-frozen']);
   expect(await keys(atFrozen, atFrom)).not.toContain('range-after-frozen');
 }, 120_000);
+
+test('FX-T11 ⑯ 기존 inv_ingest_progress에 event_id와 정렬 키를 더한다', async () => {
+  await ch.query('RENAME TABLE inv.inv_ingest_progress TO inv.inv_ingest_progress_keep');
+  try {
+    await ch.query(
+      'CREATE TABLE inv.inv_ingest_progress (topic String, partition UInt32, offset UInt64, ingested_at DateTime64(3)) ENGINE = ReplacingMergeTree ORDER BY (topic, partition)',
+    );
+    await ch.query(
+      "INSERT INTO inv.inv_ingest_progress VALUES ('trade.orders', 0, 1, toDateTime64('2026-12-01 09:00:00', 3))",
+    );
+    const sql = readFileSync(new URL('../../../data/clickhouse/inv/0003_inv_ingest_progress_event_id.sql', import.meta.url), 'utf8');
+    for (const stmt of statementsOf(sql).map((s) => forTopology(s, 'single'))) await ch.query(stmt);
+    // 기존 행은 빈 event_id로 읽히고, 새 행은 event_id를 넣을 수 있다.
+    const oldRows = await ch.rows<{ event_id: string }>('SELECT event_id FROM inv.inv_ingest_progress');
+    expect(oldRows[0]?.event_id).toBe('');
+    await ch.query(
+      "INSERT INTO inv.inv_ingest_progress (topic, partition, offset, ingested_at, event_id) VALUES ('trade.orders', 0, 2, toDateTime64('2026-12-01 10:00:00', 3), 'e-1')",
+    );
+    const rows = await ch.rows<{ event_id: string }>('SELECT event_id FROM inv.inv_ingest_progress ORDER BY offset');
+    expect(rows.map((r) => r.event_id)).toEqual(['', 'e-1']);
+    const ddl = await ch.rows<{ create_table_query: string }>("SELECT create_table_query FROM system.tables WHERE database = 'inv' AND name = 'inv_ingest_progress'");
+    expect(ddl[0]?.create_table_query).toContain('event_id');
+  } finally {
+    await ch.query('DROP TABLE IF EXISTS inv.inv_ingest_progress');
+    await ch.query('RENAME TABLE inv.inv_ingest_progress_keep TO inv.inv_ingest_progress');
+  }
+});
 
 test('FX-T14 ⑩ 실제 ClickHouse에서 적재 진행을 회차·토픽 단위로 읽는다', async () => {
   const progress = (topic: string, eventId: string, at: number) => ({

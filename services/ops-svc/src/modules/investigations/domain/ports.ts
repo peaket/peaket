@@ -382,6 +382,8 @@ export interface FraudForensicsRunner {
     /** 이 판의 고정 시각·범위. inv-forensics cluster CLI가 같은 행 범위를 읽는 데 쓴다. */
     frozenAtMs?: number;
     rangeFromMs?: number | null;
+    /** 회차 판매 설정의 1인 한도. 없으면 실행기 기본값 */
+    limitPerPerson?: number;
     ruleVersion: string;
   }): Promise<
     /** result는 F-04-11 ClusterResult JSON이다. 있으면 실행기가 후보 묶음을 저장한다(F-04-19 결과 적재). */
@@ -403,6 +405,8 @@ export interface FraudEventWindows {
 
 /** 기록 고정 판을 만드는 실행기. inv-forensics `snapshot` CLI를 부르는 어댑터가 구현한다. */
 export interface FraudSnapshotFreezer {
+  /** 적재 진행을 보고 지금 고정할지·늦은 적재로 고정할지 정한다. 없으면 바로 고정한다 */
+  decide?(i: { eventId: string; windowEndsAtMs: number; nowMs: number }): Promise<{ action: 'freeze' | 'wait'; late: boolean }>;
   freeze(i: {
     eventId: string;
     version: number;

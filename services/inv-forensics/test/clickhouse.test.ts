@@ -68,7 +68,7 @@ describe('판 범위와 연결 시각 읽기', () => {
     }
     const link = reader.calls.find((c) => c.sql.includes('FROM inv.inv_link'))!;
     // 키의 판 소유는 가장 이른 적재 행(min(ingested_at))으로 가른다
-    expect(link.sql).toContain('HAVING min(ingested_at) > fromUnixTimestamp64Milli({fromMs:Int64})');
+    expect(link.sql).toContain('HAVING max(ingested_at) > fromUnixTimestamp64Milli({fromMs:Int64})');
     for (const call of reader.calls.filter((c) => !c.sql.includes('FROM inv.inv_link'))) {
       expect(call.sql).toContain('ingested_at > fromUnixTimestamp64Milli({fromMs:Int64})');
     }

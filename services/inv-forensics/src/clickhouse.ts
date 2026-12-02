@@ -144,7 +144,7 @@ export async function loadClusterInput(
         AND kind IN ('ACCOUNT', 'DEVICE', 'CONTACT', 'PAYMENT_METHOD', 'IDENTITY_CONFLICT')
         AND ingested_at <= fromUnixTimestamp64Milli({frozenMs:Int64})
       GROUP BY kind, value, account_id, journey_id
-      ${o.rangeFromMs !== null ? 'HAVING min(ingested_at) > fromUnixTimestamp64Milli({fromMs:Int64})' : ''}
+      ${o.rangeFromMs !== null ? 'HAVING max(ingested_at) > fromUnixTimestamp64Milli({fromMs:Int64})' : ''}
       ORDER BY kind, value, account_id`,
     range,
   );

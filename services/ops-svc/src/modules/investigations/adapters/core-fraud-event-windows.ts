@@ -9,6 +9,8 @@ import type { SaleScheduleSource } from '../../readiness/index.js';
 /** 판매가 열린 회차를 찾는 뒤 보기 [가정]. 콘서트 판매는 보통 이보다 짧다. */
 export const FRAUD_EVENT_LOOKBACK_MS = 180 * 86_400_000;
 export const FRAUD_EVENT_WINDOWS_TIMEOUT_MS = 5_000;
+/** core의 onsale-opens는 200행을 넘으면 400이다. 30일씩 나눠 묻고, 그래도 넘으면 반으로 쪼갠다. */
+const FRAUD_EVENT_CHUNK_MS = 30 * 86_400_000;
 
 export class FraudEventWindowsUnavailable extends Error {
   override readonly name = 'FraudEventWindowsUnavailable';
@@ -42,26 +44,42 @@ export class CoreFraudEventWindows implements FraudEventWindows {
     },
   ) {}
 
-  async list(nowMs: number): Promise<readonly FraudEventWindow[]> {
-    if (!Number.isFinite(nowMs)) throw new FraudEventWindowsUnavailable('지금 시각이 유한한 밀리초가 아니다');
-    const lookback = this.d.lookbackMs ?? FRAUD_EVENT_LOOKBACK_MS;
+  async #fetch(fromMs: number, toMs: number): Promise<{ eventId: string; opensAtMs: number }[]> {
     let res: Response;
     try {
       res = await this.d.client.request({
         method: 'GET',
         path: '/internal/v1/events/onsale-opens',
-        query: {
-          from: new Date(nowMs - lookback).toISOString(),
-          to: new Date(nowMs).toISOString(),
-        },
+        query: { from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString() },
         headers: this.d.internalToken ? { 'x-peaket-internal-token': this.d.internalToken } : {},
         timeoutCapMs: FRAUD_EVENT_WINDOWS_TIMEOUT_MS,
       });
     } catch (err) {
       throw new FraudEventWindowsUnavailable(err instanceof Error ? err.message : 'onsale-opens 요청 실패');
     }
-    if (!res.ok) throw new FraudEventWindowsUnavailable(`onsale-opens ${res.status}`);
-    const parsed = onsaleOpensOf(await res.json().catch(() => undefined));
+    if (res.ok) return onsaleOpensOf(await res.json().catch(() => undefined));
+    // 200행 상한(400 too-many-rows)이면 같은 구간을 반으로 쪼개 다시 읽는다. 하루보다 잘게는 쪼개지 않는다.
+    if (res.status === 400 && toMs - fromMs > 86_400_000) {
+      const mid = fromMs + Math.floor((toMs - fromMs) / 2);
+      const [left, right] = await Promise.all([this.#fetch(fromMs, mid), this.#fetch(mid, toMs)]);
+      return [...left, ...right];
+    }
+    throw new FraudEventWindowsUnavailable(`onsale-opens ${res.status}`);
+  }
+
+  async list(nowMs: number): Promise<readonly FraudEventWindow[]> {
+    if (!Number.isFinite(nowMs)) throw new FraudEventWindowsUnavailable('지금 시각이 유한한 밀리초가 아니다');
+    const lookback = this.d.lookbackMs ?? FRAUD_EVENT_LOOKBACK_MS;
+    if (!Number.isFinite(lookback) || lookback < 0) throw new FraudEventWindowsUnavailable('onsale-opens 뒤 보기가 올바르지 않다');
+    const chunks: [number, number][] = [];
+    for (let from = nowMs - lookback; from < nowMs; from += FRAUD_EVENT_CHUNK_MS) {
+      chunks.push([from, Math.min(from + FRAUD_EVENT_CHUNK_MS, nowMs)]);
+    }
+    const pages = await Promise.all(chunks.map(([from, to]) => this.#fetch(from, to)));
+    // 경계가 겹칠 수 있으므로 회차 ID로 한 번만 센다.
+    const unique = new Map<string, { eventId: string; opensAtMs: number }>();
+    for (const page of pages) for (const item of page) if (!unique.has(item.eventId)) unique.set(item.eventId, item);
+    const parsed = [...unique.values()];
     const windows: FraudEventWindow[] = [];
     for (const item of parsed) {
       const schedule = await this.d.schedule.get(item.eventId);

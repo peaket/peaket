@@ -152,6 +152,8 @@ export class DrizzleInvestigationStore implements InvestigationStore {
   }
   async putClusters(eventId: string, generation: number, clusters: readonly FraudClusterRecord[], ruleVersion: string): Promise<void> {
     await this.db.transaction(async (tx) => {
+      // 파드 둘이 같은 (회차, 판)을 동시에 저장해도 한 쪽만 넣도록 트랜잭션 범위 자문 잠금을 잡는다.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`${eventId}:${generation}`}, 0))`);
       const seen = await tx.select({ id: fraudCluster.id }).from(fraudCluster).where(and(eq(fraudCluster.eventId, eventId), eq(fraudCluster.generation, generation))).limit(1);
       if (seen[0]) return;
       for (const c of clusters) {

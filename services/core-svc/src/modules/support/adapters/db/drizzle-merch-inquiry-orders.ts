@@ -66,7 +66,15 @@ export class DrizzleMerchInquiryOrders implements MerchInquiryOrders {
       from merch_order o
       left join merch_order_item i on i.order_id = o.id
       where o.account_id = ${accountId.toLowerCase()}
-        and (o.order_number = any(${sql.param(numbers)}::text[]) or o.id = any(${sql.param(ids)}::uuid[]))
+        and (
+          o.order_number = any(${sql.param(numbers)}::text[])
+          or o.id = any(${sql.param(ids)}::uuid[])
+          -- 0070 이전 주문은 order_number가 비어 있고 화면은 M+UUID 앞 12자리를 보여 준다. 그 값으로도 찾는다.
+          or (
+            o.order_number is null
+            and ('M' || upper(substr(replace(o.id::text, '-', ''), 1, 12))) = any(${sql.param(numbers)}::text[])
+          )
+        )
       group by o.id
       order by o.ordered_at desc, o.id desc
       limit ${MAX_REFS}`);

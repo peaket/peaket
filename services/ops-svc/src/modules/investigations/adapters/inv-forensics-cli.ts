@@ -112,6 +112,25 @@ export function snapshotArgs(i: InvForensicsSnapshotInput): string[] {
   ];
 }
 
+export interface InvForensicsFreezeInput {
+  readonly eventId: string;
+  readonly windowEndsAtMs: number;
+  readonly nowMs: number;
+}
+
+export function freezeArgs(i: InvForensicsFreezeInput): string[] {
+  return ['freeze', '--event', i.eventId, '--window-end', iso(i.windowEndsAtMs), '--now', iso(i.nowMs)];
+}
+
+/** `freeze` CLI 결과를 검사한다. 모르는 action은 받지 않는다. */
+export function freezeDecisionOf(raw: unknown): { action: 'freeze' | 'wait'; late: boolean } {
+  if (typeof raw !== 'object' || raw === null) throw new InvForensicsCliError('freeze 결과가 JSON 객체가 아니다', 'OTHER');
+  const r = raw as Record<string, unknown>;
+  if (r.action !== 'freeze' && r.action !== 'wait') throw new InvForensicsCliError('freeze 결과 action이 freeze|wait가 아니다', 'OTHER');
+  if (typeof r.late !== 'boolean') throw new InvForensicsCliError('freeze 결과 late가 불리언이 아니다', 'OTHER');
+  return { action: r.action, late: r.late };
+}
+
 /** stdout에서 JSON 객체 한 줄만 꺼낸다. 여러 줄·빈 출력·배열은 받지 않는다. */
 export function parseInvForensicsJson(stdout: string): Record<string, unknown> {
   const lines = stdout
@@ -234,6 +253,10 @@ export class InvForensicsCli {
     return snapshotFromForensics(await this.#json(snapshotArgs(i)));
   }
 
+  async freezeDecision(i: InvForensicsFreezeInput): Promise<{ action: 'freeze' | 'wait'; late: boolean }> {
+    return freezeDecisionOf(await this.#json(freezeArgs(i)));
+  }
+
   async #json(args: readonly string[]): Promise<unknown> {
     const timeoutMs = this.c.timeoutMs ?? INV_FORENSICS_CLI_TIMEOUT_MS;
     const result = await this.#spawn({
@@ -276,6 +299,7 @@ export class InvForensicsClusterRunner implements FraudForensicsRunner {
     snapshotVersion: number;
     frozenAtMs?: number;
     rangeFromMs?: number | null;
+    limitPerPerson?: number;
     ruleVersion: string;
   }): Promise<{ ok: true; resultFingerprint: string; clusterCount: number; result: unknown } | { ok: false; error: unknown }> {
     try {
@@ -288,7 +312,7 @@ export class InvForensicsClusterRunner implements FraudForensicsRunner {
       }
       const raw = await this.d.cli.cluster({
         eventId: i.eventId,
-        limitPerPerson: this.d.limitPerPerson ?? 4,
+        limitPerPerson: i.limitPerPerson ?? this.d.limitPerPerson ?? 4,
         saleStartMs: schedule.opensAtMs,
         frozenAtMs: i.frozenAtMs,
         rangeFromMs: i.rangeFromMs ?? null,
@@ -346,6 +370,10 @@ export class InvForensicsSnapshotVerifier implements SnapshotVerifier {
 /** 다음 기록 고정 판을 `snapshot` CLI로 만든다. 저장은 호출자(스케줄러)가 한다. */
 export class InvForensicsSnapshotFreezer implements FraudSnapshotFreezer {
   constructor(private readonly d: { readonly cli: InvForensicsCli }) {}
+
+  async decide(i: { eventId: string; windowEndsAtMs: number; nowMs: number }): Promise<{ action: 'freeze' | 'wait'; late: boolean }> {
+    return this.d.cli.freezeDecision(i);
+  }
 
   async freeze(i: {
     eventId: string;

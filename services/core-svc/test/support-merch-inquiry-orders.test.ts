@@ -1,5 +1,6 @@
 // core support의 굿즈 주문번호 fallback(ADR-0396 결정 7). 티켓(purchase)이 404면 굿즈(core DB)를 한 번 더 본다.
 // 한 원천이 죽어도 다른 원천의 답은 살리고, 둘 다 죽으면 접수를 503으로 닫을 수 있게 오류를 던진다.
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { describe, expect, test } from 'vitest';
 import { CompositeInquiryOrders } from '../src/modules/support/application/composite-inquiry-orders.js';
 import { DrizzleMerchInquiryOrders } from '../src/modules/support/adapters/db/drizzle-merch-inquiry-orders.js';
@@ -62,6 +63,23 @@ describe('ADR-0396 문의 주문 확인 fallback', () => {
       { resolve: async () => null, resolveMany: async () => { throw new Error('core down'); } },
     );
     await expect(bothDown.resolveMany(A, [MERCH])).rejects.toThrow('purchase down');
+  });
+
+  test('ADR-0396 0070 이전 주문은 order_number가 null이어도 M+UUID 앞 12자리로 찾는다', async () => {
+    let captured: unknown;
+    const db = {
+      db: {
+        execute: async (query: unknown) => {
+          captured = query;
+          return { rows: [] };
+        },
+      },
+    };
+    const read = new DrizzleMerchInquiryOrders(db as never);
+    await read.resolve(A, 'M0194F0650000');
+    const compiled = new PgDialect().sqlToQuery(captured as never);
+    expect(compiled.sql).toContain('order_number is null');
+    expect(compiled.sql).toContain("'M' || upper(substr(replace(o.id::text, '-', ''), 1, 12))");
   });
 
   test('ADR-0396 core DB 읽기는 상품 이름·수량·상태만 요약하고, 요청한 번호 키로 돌려준다', async () => {

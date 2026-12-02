@@ -82,13 +82,57 @@ describe('F-04-19 후보 계산 스케줄러', () => {
 
     expect(await scheduler.tick()).toEqual({ snapshots: 1, runs: 1, errors: 0, skipped: false });
     expect(freezes).toEqual([{ eventId: EVENT, version: 1, frozenAtMs: OPENS + HOUR, rangeFromMs: null, prevHash: null, late: false }]);
-    expect(runs).toEqual([{ eventId: EVENT, generation: 1, snapshotVersion: 1, frozenAtMs: OPENS + HOUR, rangeFromMs: null, ruleVersion: 'fraud-rules-v1', trigger: 'SCHEDULED' }]);
+    expect(runs).toEqual([{ eventId: EVENT, generation: 1, snapshotVersion: 1, frozenAtMs: OPENS + HOUR, rangeFromMs: null, limitPerPerson: 4, ruleVersion: 'fraud-rules-v1', trigger: 'SCHEDULED' }]);
     expect((await store.latestSnapshot(EVENT))?.version).toBe(1);
 
     now = OPENS + HOUR + 30 * 60_000;
     expect(await scheduler.tick()).toEqual({ snapshots: 0, runs: 0, errors: 0, skipped: false });
     expect(freezes).toHaveLength(1);
     expect(runs).toHaveLength(1);
+  });
+
+  test('F-04-19 ⑯ 후보 계산은 판 2에서도 누적 범위를 읽고 회차별 1인 한도를 넘긴다', async () => {
+    const now = OPENS + 2 * HOUR;
+    const store = new MemoryInvestigationStore();
+    await store.putSnapshot(snapshotOf({ version: 1, frozenAtMs: OPENS + HOUR, rangeFromMs: null, prevHash: null }));
+    const runs: Parameters<FraudClusterRunService['runOnce']>[0][] = [];
+    const scheduler = new FraudClusterScheduler({
+      store,
+      freezer: { async freeze(i) { return snapshotOf({ version: i.version, frozenAtMs: i.frozenAtMs, rangeFromMs: i.rangeFromMs, prevHash: i.prevHash }); } },
+      runs: { async runOnce(i) { runs.push(i); return { status: 'DONE', attempts: 1 }; } },
+      windows: windows([{ ...window(), limitPerPerson: 6 }]),
+      now: () => now,
+    });
+    await scheduler.tick();
+    expect(runs[0]).toMatchObject({ snapshotVersion: 2, rangeFromMs: null, limitPerPerson: 6 });
+  });
+
+  test('F-04-19 ⑰ 적재가 따라오지 않으면 기다렸다가 30분 뒤 늦은 적재로 고정한다', async () => {
+    let now = OPENS + HOUR;
+    let calls = 0;
+    const freezes: Parameters<FraudSnapshotFreezer['freeze']>[0][] = [];
+    const scheduler = new FraudClusterScheduler({
+      store: new MemoryInvestigationStore(),
+      freezer: {
+        async decide() {
+          calls += 1;
+          return calls === 1 ? { action: 'wait' as const, late: false } : { action: 'freeze' as const, late: true };
+        },
+        async freeze(i) {
+          freezes.push(i);
+          return snapshotOf({ version: i.version, frozenAtMs: i.frozenAtMs, rangeFromMs: i.rangeFromMs, prevHash: i.prevHash });
+        },
+      },
+      runs: { async runOnce() { return { status: 'DONE', attempts: 1 }; } },
+      windows: windows([window()]),
+      now: () => now,
+    });
+    expect(await scheduler.tick()).toEqual({ snapshots: 0, runs: 0, errors: 0, skipped: false });
+    expect(freezes).toHaveLength(0);
+
+    now = OPENS + HOUR + 5 * 60_000;
+    expect(await scheduler.tick()).toEqual({ snapshots: 1, runs: 1, errors: 0, skipped: false });
+    expect(freezes[0]?.late).toBe(true);
   });
 
   test('F-04-19 ⑤ 다음 시간에는 직전 고정 시각·판 해시를 이어 판을 더하고 늦게 돈 바퀴는 최근 시각 하나만 만든다', async () => {
@@ -127,7 +171,8 @@ describe('F-04-19 후보 계산 스케줄러', () => {
       prevHash: hex(1),
       late: false,
     });
-    expect(runs[1]).toMatchObject({ generation: 2, snapshotVersion: 2 });
+    // 후보 계산은 판 2에서도 고정 시각까지 누적해 읽는다(range_from은 해시 범위일 뿐이다).
+    expect(runs[1]).toMatchObject({ generation: 2, snapshotVersion: 2, rangeFromMs: null, limitPerPerson: 4 });
 
     now = SALE_ENDS;
     expect(await scheduler.tick()).toEqual({ snapshots: 0, runs: 0, errors: 0, skipped: false });
@@ -217,6 +262,7 @@ describe('F-04-19 후보 계산 스케줄러', () => {
       snapshotVersion: 1,
       frozenAtMs: OPENS + HOUR,
       rangeFromMs: null,
+      limitPerPerson: 4,
       ruleVersion: 'fraud-rules-v1',
       trigger: 'AUTO_RETRY',
       startAttempt: 2,

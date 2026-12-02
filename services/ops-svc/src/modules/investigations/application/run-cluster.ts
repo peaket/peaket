@@ -24,6 +24,8 @@ export class FraudClusterRunService {
     /** 새 실행기가 읽을 판 범위. 없으면 실행기가 고정 시각을 알 수 없어 실패로 닫는다. */
     frozenAtMs?: number;
     rangeFromMs?: number | null;
+    /** 회차별 1인 한도. 없으면 실행기 기본값을 쓴다 */
+    limitPerPerson?: number;
   }): Promise<{ status: 'DONE' | 'FAILED'; attempts: number }> {
     let attempt = i.startAttempt ?? 1;
     let trigger = i.trigger;
@@ -40,6 +42,7 @@ export class FraudClusterRunService {
           snapshotVersion: i.snapshotVersion,
           ...(i.frozenAtMs !== undefined ? { frozenAtMs: i.frozenAtMs } : {}),
           ...(i.rangeFromMs !== undefined ? { rangeFromMs: i.rangeFromMs } : {}),
+          ...(i.limitPerPerson !== undefined ? { limitPerPerson: i.limitPerPerson } : {}),
           ruleVersion: i.ruleVersion,
         });
       } catch (error) {
