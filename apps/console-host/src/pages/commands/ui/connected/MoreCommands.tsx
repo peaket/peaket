@@ -3,11 +3,12 @@
 //   (openapi POST /v1/ops/compliance/notices/{noticeId}/takedown '명령 10은 이 경로로만 낸다').
 // - 막힘·본문은 model/command-form.ts가 정하고, 이 부품은 칸만 그린다. 8·9는 계약 확정 전 표지를 단다.
 // - 작성 값이 차면 0.5초 멈춘 뒤 dry-run을 불러 결과를 그 자리에서 보인다. 재인증·멱등 키는 보내기 쪽(ConnectedPage)이 맡는다.
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { commandAvailability, commandBodyOf, COMMAND_NAMES, type CommandDraft, type CommandKind, type ConsoleLayoutKind, type ConsoleRole } from '../../model/command-form';
 import type { DryRunResult } from '../../model/command-actions';
 import type { DryRunView } from '../../model/dry-run';
+import { LOBBY_TEMPLATES_UNREADABLE, NO_APPROVED_TEMPLATES, loadLobbyTemplates, lobbyTemplateLabel, type LobbyTemplatesState } from '../../model/lobby-templates';
 import { DryRunPanel } from './DryRunPanel';
 
 const KINDS: readonly CommandKind[] = ['ADMISSION_PAUSE', 'BLOCK_ASN_IP', 'BOT_LEVEL', 'LOBBY_BANNER', 'LOG_LEVEL', 'FEATURE_OFF', 'AUTOMATION_STOP', 'PG_ASSIGN'];
@@ -53,6 +54,57 @@ export function CommandTenGuide() {
   );
 }
 
+/**
+ * 명령 7의 승인 템플릿 선택(F-03-5). 자유 입력을 두지 않고 GET /v1/ops/notice-templates(status=APPROVED)의 행만 고른다.
+ * 목록이 비었거나 읽지 못하면 선택을 막고 공지 관리에서 승인하라는 안내를 보인다. 이미 고른 값은 목록이 바뀌어도 지우지 않는다.
+ */
+export function LobbyTemplatePicker({
+  state,
+  value,
+  onChange,
+  onRetry,
+}: {
+  state: LobbyTemplatesState;
+  value: string;
+  onChange: (templateId: string) => void;
+  onRetry: () => void;
+}) {
+  const templates = state.kind === 'ready' ? state.templates : [];
+  const selectable = state.kind === 'ready' && templates.length > 0;
+  const retained = value !== '' && !templates.some((t) => t.templateId === value);
+  return (
+    <div className="col" style={{ gap: 4 }}>
+      <label className="field">
+        <span className="label">승인된 문구 템플릿 ID</span>
+        <select className="input" value={value} disabled={!selectable} aria-describedby="lobby-template-hint" onChange={(e) => onChange(e.target.value)}>
+          <option value="">템플릿 고르기</option>
+          {templates.map((t) => <option key={t.templateId} value={t.templateId}>{lobbyTemplateLabel(t)}</option>)}
+          {retained ? <option value={value}>{`${value} (지금 승인 목록에 없음)`}</option> : null}
+        </select>
+      </label>
+      {state.kind === 'loading' ? <p className="hint" id="lobby-template-hint">승인된 템플릿을 읽는 중입니다.</p> : null}
+      {state.kind === 'failed' ? (
+        <p className="hint" id="lobby-template-hint">
+          {NO_APPROVED_TEMPLATES} {LOBBY_TEMPLATES_UNREADABLE}{' '}
+          <button className="btn btn-outline" type="button" onClick={onRetry}>다시 읽기</button>
+        </p>
+      ) : null}
+      {state.kind === 'ready' && templates.length === 0 ? (
+        <p className="hint" id="lobby-template-hint">
+          {NO_APPROVED_TEMPLATES}{' '}
+          <button className="btn btn-outline" type="button" onClick={onRetry}>다시 읽기</button>
+        </p>
+      ) : null}
+      {selectable ? (
+        <p className="hint" id="lobby-template-hint">
+          승인된 템플릿만 보냅니다. 문구를 고치면 공지 관리에서 다시 승인해야 이 목록에 나타납니다.
+          {retained ? ` 이미 고른 ${value}는 지금 승인 목록에 없습니다.` : ''}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export function MoreCommands({
   role,
   layout,
@@ -77,8 +129,14 @@ export function MoreCommands({
   const [kind, setKind] = useState<CommandKind>('ADMISSION_PAUSE');
   const [draft, setDraft] = useState<CommandDraft>(() => initial('ADMISSION_PAUSE', eventId ?? ''));
   const [dry, setDry] = useState<{ key: string; view: DryRunView | null; error?: string }>({ key: '', view: null });
+  const [lobbyTemplates, setLobbyTemplates] = useState<LobbyTemplatesState>({ kind: 'loading' });
   const availability = commandAvailability({ role, layout, kind });
   const ready = commandBodyOf(draft) !== null;
+  // 명령 7은 자유 입력 대신 승인된 템플릿 목록에서만 고른다(화면이 열릴 때 한 번 읽고, 실패하면 다시 읽기)
+  const reloadLobbyTemplates = useCallback(() => {
+    setLobbyTemplates({ kind: 'loading' });
+    void loadLobbyTemplates().then(setLobbyTemplates);
+  }, []);
   // 휴대폰에서는 안전 쪽 조치인 명령 11만 고를 수 있다(control-tower §12)
   const kinds: readonly CommandKind[] = layout === 'phone' ? ['AUTOMATION_STOP'] : KINDS;
   const pick = (k: CommandKind) => {
@@ -91,6 +149,10 @@ export function MoreCommands({
     setDraft((d) => ({ ...d, ...patch }) as CommandDraft);
   };
   const draftKey = JSON.stringify(draft);
+
+  useEffect(() => {
+    reloadLobbyTemplates();
+  }, [reloadLobbyTemplates]);
 
   // 작성 값이 차면 한 번, 그 뒤 값이 바뀔 때마다 dry-run을 다시 부른다(명령 1·3·6 폼과 같은 0.5초 [가정])
   useEffect(() => {
@@ -170,11 +232,12 @@ export function MoreCommands({
             <label className="field"><span className="label">기능 플래그</span><input className="input" value={draft.flag} onChange={(e) => set({ flag: e.target.value })} /></label>
           ) : null}
           {kind === 'LOBBY_BANNER' && draft.kind === 'LOBBY_BANNER' ? (
-            <label className="field">
-              <span className="label">승인된 문구 템플릿 ID</span>
-              <input className="input" value={draft.templateId} onChange={(e) => set({ templateId: e.target.value })} placeholder="entry-delay" />
-              <span className="hint">승인된 템플릿만 받습니다. 템플릿 저장소와 문구 적용 경로가 아직 서버에 연결되지 않아 지금은 422로 거절될 수 있습니다.</span>
-            </label>
+            <LobbyTemplatePicker
+              state={lobbyTemplates}
+              value={draft.templateId}
+              onChange={(templateId) => set({ templateId })}
+              onRetry={reloadLobbyTemplates}
+            />
           ) : null}
           {kind === 'PG_ASSIGN' && draft.kind === 'PG_ASSIGN' ? (
             <div className="row wrap" style={{ gap: 8 }}>
