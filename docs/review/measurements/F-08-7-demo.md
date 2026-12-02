@@ -14,8 +14,10 @@
 | S1 화면 | SCR-001 → 002 → 007 → 008 → 010 → 011 → 012 → 013까지 실제 API로 진행 |
 | S1 결제·발권 | 첫 `all` 실행에서 `payment-approved`·`wallet-list` 통과(결제 CONFIRMED, ISSUED 표 2장) |
 | S1 마지막 | SCR-013의 [이 휴대폰을 입장용으로 등록] locator가 화면 문구와 어긋나 실패 |
-| S7 | SCR-029 → 030 → 031 화면은 열렸으나, 시드 계정 `sujin`의 패스키 재인증이 422 `passkey-assertion-invalid`로 실패 |
-| 촬영본 | webm 0개. A1~A4 미통과 |
+| S7 | **통과(1/1)**. 패스키 재인증 origin을 19444로 맞추고 명령 멱등 키·감사 확인을 고친 뒤, 요청자 자기 승인 403·두 번째 승인·감사 기록을 실제 API로 확인 |
+| S7 촬영본 | webm 1개(3.4MB, `.cache/peaket-tools/demo-artifacts/2026-12-02T05-02-58-148Z-e60dea9c/video/`) |
+| S1 촬영본 | webm 0개(결제가 ACCEPTED에서 멈춤) |
+| 전체 | A1~A4 미통과(S1 결제 blocker). A3의 S7 check는 통과 |
 
 ## 2. 재시도 중 고친 것
 
@@ -28,8 +30,8 @@
 ## 3. 남은 blocker
 
 - **S1 결제 확인**: 마지막 재시도에서 결제 접수는 202·`ACCEPTED`까지 갔으나 90초 안에 `CONFIRMED`로 넘어가지 않았다. payment-svc가 `control.settings` 토픽에서 `Unknown topic or partition`을 반복해 Kafka 클라이언트가 끊기는 상태다. 토픽은 존재하므로, 데모 Kafka 클라이언트/브로커 조합을 더 봐야 한다.
-- **S1 입장용 등록**: locator는 [이 휴대폰을 입장용으로 등록] 문구 끝으로 고쳤지만, 결제가 `CONFIRMED`로 가야 SCR-013까지 다시 진행할 수 있다.
-- **S7 패스키 재인증**: 시드 `sujin`의 WebAuthn assertion이 422다. 데모 시드의 패스키·챌린지·오리진 조합을 다시 맞춰야 한다.
+- **S1 입장용 등록**: locator는 [이 휴대폰을 입장용으로 등록] 문구 끝으로 고쳤다. 결제가 `CONFIRMED`로 가야 SCR-013까지 다시 진행할 수 있다.
+- **S7**: 해결됐다. identity-svc의 콘솔 출처가 18444로 고정돼 19444 origin과 어긋나던 것을 19444로 맞추고, 명령 멱등 키·감사 비교를 실제 계정 값으로 고쳤다. S7은 `--video`로 1/1 통과했다.
 
 ## 4. 판정
 
