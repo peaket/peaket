@@ -2067,6 +2067,7 @@ erDiagram
     }
     merch_order {
         uuid id PK "UUIDv7"
+        text order_number "표시·CS·문의 orderRef가 함께 쓰는 주문번호(M + KST YYMMDD + 6자리 일별 일련번호, 예 M261203000001). 옛 행은 M + UUID 앞 12자리 16진을 보존하고, 유일 색인 merch_order_order_number_uq가 보장한다(ADR-0396)"
         uuid account_id
         uuid promoter_id "판매자(상품을 등록한 파트너, POL-037)"
         text fulfillment "DELIVERY|PICKUP|WALLET, 수령 방식. 한 주문은 한 판매자·한 수령 방식(POL-016)"
@@ -2084,6 +2085,10 @@ erDiagram
         uuid pickup_slot_id "PICKUP만. 고른 현장 수령 시간대(pickup_slot.id). CHECK ((fulfillment = 'PICKUP') = (pickup_slot_id IS NOT NULL)) [가정](openapi MerchOrderCreatePickup의 pickupSlotId, 추천 적용 2026-10-30)"
         timestamptz purchase_confirmed_at "에스크로 구매 확정(결제사 상태, 3영업일 무선택이면 자동)"
         timestamptz created_at
+    }
+    merch_order_number_sequence {
+        date day PK "한국 시각 날짜"
+        int next "그날 마지막으로 쓴 굿즈 주문번호 일련번호. 주문 만들기 앞에서 INSERT … ON CONFLICT (day) DO UPDATE … RETURNING으로 잡는다. 999,999를 넘으면 주문을 닫는다(SEV2 경보는 관제 몫, ADR-0396)"
     }
     merch_order_item {
         uuid id PK

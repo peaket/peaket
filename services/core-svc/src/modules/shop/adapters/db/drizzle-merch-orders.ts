@@ -28,6 +28,7 @@ import {
   type AcceptBody,
   depositDeadlineMs,
   entryStarted,
+  legacyOrderNumberOf,
   type LimitedLine,
   type MerchAttempt,
   merchCancelNotAllowed,
@@ -61,8 +62,10 @@ const n = (v: unknown): number => Number(v);
 const rowsOf = (r: { rows: unknown[] }): Row[] => r.rows as Row[];
 
 function orderOf(r: Row): ShopOrder {
+  const orderId = String(r.id);
   return {
-    orderId: String(r.id),
+    orderId,
+    orderNumber: (r.order_number as string | null) ?? legacyOrderNumberOf(orderId),
     accountId: String(r.account_id ?? ''),
     promoterId: String(r.promoter_id),
     eventId: (r.event_id as string | null) ?? null,
@@ -362,9 +365,9 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
       this.#once(tx, once, async () => {
         const x = o.order;
         await tx.execute(sql`
-          insert into merch_order (id, account_id, promoter_id, event_id, fulfillment, status, amount, stock_reserved_until, pg, pg_store, escrow, shipping_fee,
+          insert into merch_order (id, order_number, account_id, promoter_id, event_id, fulfillment, status, amount, stock_reserved_until, pg, pg_store, escrow, shipping_fee,
             consent_version, recipient_name, recipient_phone, delivery_address, pickup_slot_id, ordered_at)
-          values (${x.orderId}, ${x.accountId}, ${x.promoterId}, ${x.eventId}, ${x.fulfillment}, 'CREATED', ${x.amount}, ${x.stockReservedUntil}, null, ${x.pgStore}, false, ${x.shippingFee},
+          values (${x.orderId}, ${x.orderNumber}, ${x.accountId}, ${x.promoterId}, ${x.eventId}, ${x.fulfillment}, 'CREATED', ${x.amount}, ${x.stockReservedUntil}, null, ${x.pgStore}, false, ${x.shippingFee},
             ${x.consentVersion}, ${x.recipientName}, ${x.recipientPhone}, ${x.deliveryAddress}, ${x.pickupSlotId}, ${x.orderedAt})`);
         for (const i of o.items) {
           await tx.execute(sql`
@@ -406,6 +409,60 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
         and not exists (select 1 from merch_payment_attempt a where a.order_id = o.id and a.status = 'ACCEPTED')
       order by o.stock_reserved_until limit ${limit}`);
     return rowsOf(r).map((x) => String(x.id));
+  }
+
+  async nextOrderSequence(day: string): Promise<number> {
+    const r = rowsOf(
+      await this.db.db.execute(sql`
+        insert into merch_order_number_sequence (day, next) values (${day}::date, 1)
+        on conflict (day) do update set next = merch_order_number_sequence.next + 1
+        returning next`),
+    );
+    return n(r[0]?.next ?? 0);
+  }
+
+  async findByOrderNumber(orderNumber: string): Promise<ShopOrderDetail | undefined> {
+    const ref = orderNumber.trim();
+    if (ref === '') return undefined;
+    const number = ref.toUpperCase();
+    const id = ref.toLowerCase();
+    const o = rowsOf(
+      UUID.test(id)
+        ? await this.db.db.execute(sql`
+            select * from merch_order
+            where account_id is not null
+              and (order_number = ${number} or id = ${id}
+                or (order_number is null and 'M' || upper(substr(replace(id::text, '-', ''), 1, 12)) = ${number}))`)
+        : await this.db.db.execute(sql`
+            select * from merch_order
+            where account_id is not null
+              and (order_number = ${number} or (order_number is null and 'M' || upper(substr(replace(id::text, '-', ''), 1, 12)) = ${number}))`),
+    );
+    if (!o[0]) return undefined;
+    return (await this.#details([o[0]]))[0];
+  }
+
+  async listOrdersForAccounts(
+    accountIds: readonly string[],
+    limit: number,
+    after?: { readonly orderedAtMs: number; readonly orderId: string },
+  ): Promise<{ items: ShopOrderDetail[]; nextCursor: { readonly orderedAtMs: number; readonly orderId: string } | null }> {
+    const ids = [...new Set(accountIds.map((id) => id.toLowerCase()).filter((id) => UUID.test(id)))];
+    if (ids.length === 0) return { items: [], nextCursor: null };
+    const at = after === undefined ? undefined : new Date(after.orderedAtMs);
+    const r = rowsOf(
+      await this.db.db.execute(sql`
+        select * from merch_order
+        where account_id = any(${sql.param(ids)}::uuid[])
+          ${at === undefined ? sql`` : sql`and (ordered_at < ${at} or (ordered_at = ${at} and id < ${after!.orderId}))`}
+        order by ordered_at desc, id desc limit ${limit + 1}`),
+    );
+    const page = await this.#details(r.slice(0, limit));
+    const last = page[page.length - 1]?.order;
+    return {
+      items: page,
+      nextCursor: r.length > limit && last ? { orderedAtMs: last.orderedAt.getTime(), orderId: last.orderId } : null,
+    };
   }
 
   async findOrder(orderId: string): Promise<ShopOrderDetail | undefined> {

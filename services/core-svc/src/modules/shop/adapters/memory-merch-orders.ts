@@ -26,6 +26,7 @@ import {
   type AcceptBody,
   depositDeadlineMs,
   entryStarted,
+  legacyOrderNumberOf,
   type LimitedLine,
   type MerchAttempt,
   merchCancelNotAllowed,
@@ -77,6 +78,8 @@ export class MemoryShopOrderStore implements ShopOrderStore {
   readonly refundItems = new Map<string, RefundItemState>();
   readonly slots = new Map<string, PickupSlotRecord>();
   readonly idempotency = new Map<string, { hash: Buffer; resultRef: string }>();
+  /** 한국 날짜(YYYY-MM-DD)별 마지막 굿즈 주문번호 일련번호(ADR-0396) */
+  readonly orderNumberSequences = new Map<string, number>();
   /** 회차 → 끝 시각(시험이 넣는다) */
   readonly eventEnds = new Map<string, Date>();
   /** 회차 → 입장 시작 시각(시험이 넣는다) */
@@ -235,6 +238,44 @@ export class MemoryShopOrderStore implements ShopOrderStore {
 
   async replayOf(once: IdempotencyRequest): Promise<string | undefined> {
     return this.#seen(once);
+  }
+
+  async nextOrderSequence(day: string): Promise<number> {
+    const next = (this.orderNumberSequences.get(day) ?? 0) + 1;
+    this.orderNumberSequences.set(day, next);
+    return next;
+  }
+
+  async findByOrderNumber(orderNumber: string): Promise<ShopOrderDetail | undefined> {
+    const ref = orderNumber.trim().toLowerCase();
+    for (const o of this.orders.values()) {
+      if (o.accountId === '') continue;
+      if (o.orderNumber.toLowerCase() === ref || o.orderId.toLowerCase() === ref || legacyOrderNumberOf(o.orderId).toLowerCase() === ref) return this.#detail(o);
+    }
+    return undefined;
+  }
+
+  async listOrdersForAccounts(
+    accountIds: readonly string[],
+    limit: number,
+    after?: { readonly orderedAtMs: number; readonly orderId: string },
+  ): Promise<{ items: ShopOrderDetail[]; nextCursor: { readonly orderedAtMs: number; readonly orderId: string } | null }> {
+    const ids = new Set(accountIds.map((id) => id.toLowerCase()));
+    const rows = [...this.orders.values()]
+      .filter((o) => ids.has(o.accountId.toLowerCase()))
+      .sort((a, b) => b.orderedAt.getTime() - a.orderedAt.getTime() || b.orderId.localeCompare(a.orderId))
+      .filter(
+        (o) =>
+          after === undefined ||
+          o.orderedAt.getTime() < after.orderedAtMs ||
+          (o.orderedAt.getTime() === after.orderedAtMs && o.orderId < after.orderId),
+      );
+    const page = rows.slice(0, limit).map((o) => this.#detail(o));
+    const last = page[page.length - 1]?.order;
+    return {
+      items: page,
+      nextCursor: rows.length > limit && last ? { orderedAtMs: last.orderedAt.getTime(), orderId: last.orderId } : null,
+    };
   }
 
   async insertOrder(once: IdempotencyRequest, o: NewShopOrder): Promise<{ kind: 'created' } | { kind: 'replay'; resultRef: string }> {

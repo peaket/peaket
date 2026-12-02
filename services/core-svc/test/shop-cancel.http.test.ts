@@ -99,6 +99,7 @@ function paidOrder(o: { accountId?: string; items?: number; unitAmount?: number;
   const p = registerProduct();
   const order: ShopOrder = {
     orderId,
+    orderNumber: 'M261119000004',
     accountId,
     promoterId: p.promoterId,
     eventId: null,

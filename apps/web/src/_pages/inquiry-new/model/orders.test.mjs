@@ -1,7 +1,7 @@
 // 문의하기의 관련 주문 선택지 시험(R-T27, d5 §5.30, openapi InquiryCreate.orderRef·OrderSummary).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { orderOptionOf, orderOptionsOf } from './orders.ts';
+import { goodsOrderOptionOf, orderOptionOf, orderOptionsOf } from './orders.ts';
 
 const order = (over = {}) => ({
   orderId: 'ord-1',
@@ -36,4 +36,37 @@ test('R-T27 ② 같은 예매번호는 한 번만 고르게 하고, 주문이 �
     ['2026101400123', '2026101800010'],
   );
   assert.deepEqual(orderOptionsOf([]), []);
+});
+
+const goods = (over = {}) => ({
+  orderId: 'shop-1',
+  orderNumber: 'M261203000001',
+  fulfillment: 'DELIVERY',
+  status: 'PAID',
+  totalAmount: 15300,
+  items: [{ itemId: 'item-1', productId: 'p-1', name: '공식 응원봉', quantity: 1, status: 'SHIPPED' }],
+  createdAt: '2026-12-03T01:00:00.000Z',
+  ...over,
+});
+
+test('F-06-5 관련 주문 선택지에 굿즈 주문번호도 넣는다', () => {
+  assert.deepEqual(goodsOrderOptionOf(goods()), {
+    value: 'M261203000001',
+    label: '공식 응원봉 · 12/3(목) 10:00 · 택배 · 주문번호 M261203000001',
+  });
+  assert.deepEqual(goodsOrderOptionOf(goods({ items: [goods().items[0], { ...goods().items[0], itemId: 'item-2', productId: 'p-2', name: '공식 후드' }] })), {
+    value: 'M261203000001',
+    label: '공식 응원봉 외 1건 · 12/3(목) 10:00 · 택배 · 주문번호 M261203000001',
+  });
+  assert.equal(goodsOrderOptionOf(goods({ orderNumber: '  ' })), undefined);
+  assert.equal(goodsOrderOptionOf(goods({ fulfillment: 'PICKUP' }))?.label.includes('현장 수령'), true);
+});
+
+test('F-06-5 티켓·굿즈 선택지를 주문 시각 내림차순으로 섞고 같은 값은 한 번만 준다', () => {
+  const list = orderOptionsOf([order({ createdAt: '2026-12-01T01:00:00.000Z' })], [goods()]);
+  assert.deepEqual(
+    list.map((o) => o.value),
+    ['M261203000001', '2026101400123'],
+  );
+  assert.deepEqual(orderOptionsOf([order({ bookingNumber: 'M261203000001' })], [goods()]).length, 1);
 });

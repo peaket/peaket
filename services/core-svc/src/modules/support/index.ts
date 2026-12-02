@@ -29,7 +29,10 @@ export {
 } from './domain/inquiry.js';
 export type { InquiryCaseKind, InquiryCaseRequest, InquiryCategory, InquiryListPage, InquiryListQuery, InquiryMessageAuthor, InquiryMessageKind, InquiryMessageRecord, InquiryRecord, InquiryStatus, NewInquiry } from './domain/inquiry.js';
 export { InquiryClosedError, InquiryRequestConflictError } from './domain/ports.js';
-export type { AgentReplyInput, AgentReplyResult, AppealTargetResult, AppealTargets, BookingRestrictionViews, CaseRequestInput, CaseRequests, CloseInquiryInput, FraudAppealViews, FraudCaseAppealResult, FraudCaseAppeals, IdempotentLookup, IdempotentWrite, InquiryAppendInput, InquiryCreateInput, InquiryOrders, InquiryReplyNotice, InquiryReplyNotifier, InquiryStore, SupportAppealStore } from './domain/ports.js';
+export type { AgentReplyInput, AgentReplyResult, AppealTargetResult, AppealTargets, BookingRestrictionViews, CaseRequestInput, CaseRequests, CloseInquiryInput, FraudAppealViews, FraudCaseAppealResult, FraudCaseAppeals, IdempotentLookup, IdempotentWrite, InquiryAppendInput, InquiryCreateInput, InquiryOrders, InquiryReplyNotice, InquiryReplyNotifier, InquiryStore, MerchInquiryOrders, SupportAppealStore } from './domain/ports.js';
+export { CompositeInquiryOrders } from './application/composite-inquiry-orders.js';
+export { DrizzleMerchInquiryOrders } from './adapters/db/drizzle-merch-inquiry-orders.js';
+export { UnavailableMerchInquiryOrders } from './adapters/unavailable-ports.js';
 export { applyBookingRestrictionView, SupportBookingRestrictions } from './application/booking-restrictions.js';
 export { applyFraudAppealView, SupportAppeals } from './application/support-appeals.js';
 export {

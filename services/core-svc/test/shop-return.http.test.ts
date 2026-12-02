@@ -81,6 +81,7 @@ function deliveredOrder(deliveredAt: number | null) {
   const itemId = randomUUID();
   const order: ShopOrder = {
     orderId,
+    orderNumber: 'M261119000006',
     accountId,
     promoterId: p.promoterId,
     eventId: null,

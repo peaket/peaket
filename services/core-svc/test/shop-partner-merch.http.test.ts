@@ -49,6 +49,7 @@ function seed(over: Partial<ShopOrder> = {}, items: SeedItem[] = [{}]) {
   const orderedAt = over.orderedAt ?? new Date(NOW_MS);
   const order: ShopOrder = {
     orderId,
+    orderNumber: 'M261119000005',
     accountId: randomUUID(),
     promoterId,
     eventId: null,

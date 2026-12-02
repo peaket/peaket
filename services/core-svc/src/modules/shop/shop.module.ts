@@ -8,6 +8,7 @@ import { ShopProducts } from './application/shop-products.js';
 import { MerchSettlements } from './application/merch-settlements.js';
 import { CreateMerchOrder } from './application/create-merch-order.js';
 import { MerchCancel } from './application/merch-cancel.js';
+import { MerchFansRead } from './application/merch-fans-read.js';
 import { MerchOrdersRead } from './application/merch-orders-read.js';
 import { MerchPartner } from './application/merch-partner.js';
 import { MerchPayment } from './application/merch-payment.js';
@@ -60,6 +61,7 @@ import { MEMORY_MERCH_VOUCHER_KEY, merchVoucherToken } from './domain/merch-part
 import { PartnerProductController } from './inbound/partner-product.controller.js';
 import { ShopProductController } from './inbound/shop-product.controller.js';
 import { PartnerMerchController } from './inbound/partner-merch.controller.js';
+import { InternalMerchFansController } from './inbound/internal-merch-fans.controller.js';
 import { InternalMerchSettlementController } from './inbound/internal-merch-settlement.controller.js';
 import { ShopOrderController } from './inbound/shop-order.controller.js';
 import { TicketAddonController } from './inbound/ticket-addon.controller.js';
@@ -172,6 +174,11 @@ export class ShopModule {
         inject: [SHOP_ORDER_STORE, MERCH_PAYMENTS, CLOCK, SHOP_SLEEP, MERCH_VOUCHER_KEY],
       },
       {
+        provide: MerchFansRead,
+        useFactory: (store: ShopOrderStore) => new MerchFansRead(store),
+        inject: [SHOP_ORDER_STORE],
+      },
+      {
         provide: MerchPartner,
         useFactory: (store: MerchPartnerStore, clock: Clock, logger: ShopLogger, voucherKey: string | undefined, reauth: MerchPartnerExportReauth) =>
           new MerchPartner({
@@ -210,7 +217,7 @@ export class ShopModule {
         inject: [SHOP_ORDER_STORE, HELD_TICKETS, CreateMerchOrder],
       },
     ];
-    const controllers = [PartnerProductController, ShopProductController, PartnerMerchController, InternalMerchSettlementController, ShopOrderController, TicketAddonController];
+    const controllers = [PartnerProductController, ShopProductController, PartnerMerchController, InternalMerchSettlementController, InternalMerchFansController, ShopOrderController, TicketAddonController];
     if (o.storage === 'database') {
       return {
         module: ShopModule,

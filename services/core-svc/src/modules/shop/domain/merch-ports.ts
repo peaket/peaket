@@ -390,6 +390,15 @@ export interface AddonItemRow {
 }
 
 export interface ShopOrderStore {
+  /**
+   * 그 한국 날짜의 다음 굿즈 주문번호 일련번호(ADR-0396 결정 2). 같은 날짜에 원자적으로 1씩 는다.
+   * 주문 만들기 트랜잭션 밖에서 먼저 잡으므로 실패·멱등 재생이면 번호가 비어도 된다.
+   */
+  nextOrderSequence(day: string): Promise<number>;
+  /** 주문번호(또는 주문 ID)로 주문 하나. 없으면 undefined(ADR-0396 결정 5) */
+  findByOrderNumber(orderNumber: string): Promise<ShopOrderDetail | undefined>;
+  /** 계정 묶음의 주문 목록(모든 상태, 최근 순). ops 팬 조회가 쓴다(ADR-0396 결정 6) */
+  listOrdersForAccounts(accountIds: readonly string[], limit: number, after?: { readonly orderedAtMs: number; readonly orderId: string }): Promise<{ items: ShopOrderDetail[]; nextCursor: { readonly orderedAtMs: number; readonly orderId: string } | null }>;
   /** 주문에 쓰는 상품(core_app). 없는 ID는 빠진다 */
   products(ids: readonly string[]): Promise<OrderableProduct[]>;
   /** 그 계정의 PAID·결제 접수한(CREATED) 주문의 상품별 수량(취소·환급 항목 뺌) */

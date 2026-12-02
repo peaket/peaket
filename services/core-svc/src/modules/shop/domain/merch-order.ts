@@ -70,6 +70,8 @@ export type RefundKind = 'UNCLAIMED' | 'USER_CANCEL' | 'RETURN';
 
 export interface ShopOrder {
   orderId: string;
+  /** 표시·CS·문의 orderRef가 함께 쓰는 주문번호(ADR-0396). 옛 행은 legacyOrderNumberOf로 물러난다 */
+  orderNumber: string;
   accountId: string;
   promoterId: string;
   /** 현장 수령은 시간대의 회차, 부가 상품은 연결 회차. 택배는 null */
@@ -248,6 +250,8 @@ export const paymentAttemptMismatch = () => conflict('payment-attempt-mismatch',
 export const paymentNotAccepted = () => conflict('payment-not-accepted', '아직 결제를 접수하지 않은 주문입니다');
 export const pgUnavailable = (retryAfterSeconds = 2) => new ShopProblem('pg-unavailable', 503, '결제를 잠시 시작할 수 없습니다', retryAfterSeconds);
 export const dependencyUnavailable = (retryAfterSeconds = 1) => new ShopProblem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다', retryAfterSeconds);
+/** 하루 굿즈 주문번호 일련번호를 다 썼다(ADR-0396 결정 2) */
+export const merchOrderNumberExhausted = () => new ShopProblem('merch-order-number-exhausted', 503, '오늘 굿즈 주문을 더 받을 수 없습니다', 60);
 /** 금액 불일치는 이름 없는 400(about:blank)이다(티켓 결제 접수와 같다) */
 export const amountMismatch = () => new ShopProblem('amount_mismatch', 400, '결제 금액이 주문 금액과 다릅니다');
 /** 이름 없는 400(요청 오류) */
@@ -431,8 +435,23 @@ export function confirmRetryDelayMs(tries: number): number {
   return Math.min(CONFIRM_RETRY_MAX_MS, CONFIRM_RETRY_BASE_MS * 2 ** Math.max(0, tries - 1));
 }
 
-/** 주문번호 [가정]: 주문 ID의 앞 12자리 16진수를 대문자로(예매번호와 같은 꼴은 정해지지 않았다, openapi MerchOrderSummary.orderNumber) */
-export const orderNumberOf = (orderId: string): string => `M${orderId.replace(/-/g, '').slice(0, 12).toUpperCase()}`;
+/** 하루 굿즈 주문번호 일련번호 상한(ADR-0396 결정 2). 넘으면 주문 만들기를 503으로 닫는다 */
+export const MERCH_ORDER_NUMBER_DAILY_MAX = 999_999;
+
+/**
+ * 새 굿즈 주문번호(ADR-0396 결정 2): `M` + 한국 시각 날짜 YYMMDD + 6자리 일별 일련번호.
+ * 예 `M261203000001`. 일련번호는 `merch_order_number_sequence`가 같은 트랜잭션에서 잡는다.
+ */
+export function merchOrderNumber(nowMs: number, sequence: number): string {
+  const date = kstDateOf(nowMs);
+  return `M${date.slice(2, 4)}${date.slice(5, 7)}${date.slice(8, 10)}${String(sequence).padStart(6, '0')}`;
+}
+
+/**
+ * 옛 주문번호(호환용): 주문 ID의 앞 12자리 16진수를 대문자로. UUIDv7의 앞 48비트가 밀리초라
+ * 같은 밀리초 주문은 같은 값이 된다. `0070` backfill과 `order_number`가 빈 옛 행의 표시에만 쓴다(ADR-0396 결정 3·4).
+ */
+export const legacyOrderNumberOf = (orderId: string): string => `M${orderId.replace(/-/g, '').slice(0, 12).toUpperCase()}`;
 
 /**
  * 미수령 취소 대상인가(ADR-0301 결정 5): 그 상품·그 회차의 마지막 시간대가 끝난 KST 날짜 D에 대해, 오늘이 D 다음 영업일이거나 그 뒤면 참.

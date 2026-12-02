@@ -24,6 +24,7 @@ export { MerchReturn, type MerchReturnDeps, type ReturnBody } from './applicatio
 export { MerchRefundRetry, type MerchRefundRetryDeps, type RefundRetryTick, REFUND_RETRY_BATCH } from './application/merch-refund-retry.js';
 export { MerchStockExpiry, LIMITED_PRODUCTS_REFRESH_MS, type ExpiryTick, type MerchExpiryDeps } from './application/merch-stock-expiry.js';
 export { MerchOrdersRead, type PaymentStatusView } from './application/merch-orders-read.js';
+export { MerchFansRead, merchFanOrderViewOf, merchTitleOf, type MerchFanOrderView } from './application/merch-fans-read.js';
 export { MerchPartner, itemViewOf, versionFromIfMatch, type DeliveryExportInput, type MerchPartnerActor, type MerchPartnerDeps, type PartnerItemsQuery, type PartnerStatsQueryInput } from './application/merch-partner.js';
 export { MemoryMerchPartnerStore } from './adapters/memory-merch-partner.js';
 export { DrizzleMerchPartnerStore } from './adapters/db/drizzle-merch-partner.js';

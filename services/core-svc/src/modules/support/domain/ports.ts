@@ -179,6 +179,14 @@ export interface InquiryOrders {
   resolveMany(accountId: string, orderRefs: readonly string[]): Promise<ReadonlyMap<string, { summary: string }>>;
 }
 
+/** 굿즈 주문번호 확인(core shop, ADR-0396 결정 7). 문의의 orderRef가 티켓 주문이 아닐 때 한 번 더 본다. */
+export interface MerchInquiryOrders {
+  /** 그 계정의 굿즈 주문번호(또는 주문 ID)면 표시를, 아니면 null. 원문 개인정보는 만들지 않는다 */
+  resolve(accountId: string, orderRef: string): Promise<{ summary: string } | null>;
+  /** 여러 주문번호를 한 번에. 없는·남의·모양이 틀린 값은 결과에서 빠진다 */
+  resolveMany(accountId: string, orderRefs: readonly string[]): Promise<ReadonlyMap<string, { summary: string }>>;
+}
+
 /** 담당자가 남긴 답변·진행 경과를 팬에게 알리는 통지(notify 모듈 NotificationIntake). */
 export interface InquiryReplyNotice {
   readonly inquiryId: string;

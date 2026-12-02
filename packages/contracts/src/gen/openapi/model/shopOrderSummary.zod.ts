@@ -16,7 +16,7 @@ export const shopOrderSummaryItemsMax = 20;
 
 export const ShopOrderSummary = zod.object({
   "orderId": zod.string(),
-  "orderNumber": zod.string().describe('주문번호 [가정] 예매번호와 같은 꼴. 고객 문의의 orderRef와 같은 값. docs/data.md merch_order에 칸이 아직 없다'),
+  "orderNumber": zod.string().describe('주문번호. `M` + 한국 날짜 YYMMDD + 6자리 일련번호(예: M261203000001)이고, 옛 주문은 옛 표시값(M + UUID 앞 12자리 16진)을 보존한다. 고객 문의의 orderRef와 같은 값이며 docs/data.md merch_order.order_number에 저장한다(ADR-0396)'),
   "fulfillment": zod.enum(['DELIVERY', 'PICKUP', 'WALLET']),
   "status": zod.enum(['CREATED', 'AWAITING_DEPOSIT', 'PAID', 'EXPIRED', 'FAILED']).describe('merch_order.status(docs/planning/03 §2.13)'),
   "paymentStore": zod.enum(['STANDARD', 'ESCROW']).optional().describe('결제 상점(merch_order.pg_store)'),

@@ -137,6 +137,7 @@ function fixture(o: { quantities?: number[]; unitAmount?: number; lastEndsAt?: n
   const quantities = o.quantities ?? [2];
   const order: ShopOrder = {
     orderId,
+    orderNumber: 'M261119000003',
     accountId: randomUUID(),
     promoterId: product.promoterId,
     eventId,

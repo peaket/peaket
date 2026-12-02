@@ -10,7 +10,10 @@ import {
   consentRequired,
   consentVersionOutdated,
   dependencyUnavailable,
+  MERCH_ORDER_NUMBER_DAILY_MAX,
   merchOrderInProgress,
+  merchOrderNumber,
+  merchOrderNumberExhausted,
   merchProductUnavailable,
   merchSoldOut,
   orderAmount,
@@ -27,6 +30,7 @@ import {
   STOCK_RESERVATION_MS,
   stockKeyTtlSeconds,
 } from '../domain/merch-order.js';
+import { kstDateOf } from '../domain/business-day.js';
 import { type HeldTicketsPort, HeldTicketsUnavailable, type MerchStock, type ReserveResult, type ShopOrderStore, StockUnavailable } from '../domain/merch-ports.js';
 import type { Fulfillment } from '../domain/product.js';
 import { replayMismatch, type ShopLogger, type ShopSignals, silentShopLogger } from './shop-signals.js';
@@ -175,11 +179,16 @@ export class CreateMerchOrder {
     const pgStore = pgStoreOf(c.fulfillment);
     const { amount, shippingFee } = orderAmount(c.fulfillment, c.lines, c.products);
     const orderId = uuidv7(this.d.clock);
+    // 주문번호는 표시·CS·문의 orderRef의 공통 값이다(ADR-0396). 일별 일련번호를 먼저 잡고, 실패하면 번호가 비어도 된다
+    const sequence = await this.d.store.nextOrderSequence(kstDateOf(c.nowMs));
+    if (sequence < 1 || sequence > MERCH_ORDER_NUMBER_DAILY_MAX) throw merchOrderNumberExhausted();
+    const orderNumber = merchOrderNumber(c.nowMs, sequence);
     const reservedUntil = new Date(c.nowMs + STOCK_RESERVATION_MS);
     const first = c.products.get(c.lines[0]!.productId)!;
     const eventEndsAt = c.path === 'addon' && c.eventId ? await this.d.store.eventEndsAt(c.eventId) : null;
     const order: ShopOrder = {
       orderId,
+      orderNumber,
       accountId: c.accountId,
       promoterId: first.promoterId,
       eventId: c.eventId,

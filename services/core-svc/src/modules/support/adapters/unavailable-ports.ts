@@ -1,7 +1,7 @@
 // F-04-15 support 닫힌 대역. 실제 대상(예매 제한·양도 회수·ops 내부·주문 확인)이 없을 때 쓴다.
 import { ProblemError } from '@peaket/platform';
 import type { AppealKind } from '../domain/appeal.js';
-import type { AppealTargets, CaseRequestInput, CaseRequests, FraudCaseAppeals, InquiryOrders, InquiryReplyNotifier } from '../domain/ports.js';
+import type { AppealTargets, CaseRequestInput, CaseRequests, FraudCaseAppeals, InquiryOrders, InquiryReplyNotifier, MerchInquiryOrders } from '../domain/ports.js';
 
 export class UnavailableFraudCaseAppeals implements FraudCaseAppeals {
   async submit(_i?: unknown): Promise<never> {
@@ -30,6 +30,20 @@ export class UnavailableInquiryOrders implements InquiryOrders {
 
   async resolveMany(_accountId: string, _orderRefs: readonly string[]): Promise<never> {
     throw new ProblemError({ type: 'order-lookup-unavailable', status: 503, title: '관련 주문을 확인할 수 없습니다' });
+  }
+}
+
+/**
+ * 굿즈 주문 확인이 붙기 전(메모리 단위 시험). 티켓 주문 확인을 막지 않도록 던지지 않고 '없음'으로 답한다.
+ * 운영 database 조립은 DrizzleMerchInquiryOrders를 늘 끼운다.
+ */
+export class UnavailableMerchInquiryOrders implements MerchInquiryOrders {
+  async resolve(_accountId: string, _orderRef: string): Promise<null> {
+    return null;
+  }
+
+  async resolveMany(_accountId: string, _orderRefs: readonly string[]): Promise<Map<string, { summary: string }>> {
+    return new Map();
   }
 }
 

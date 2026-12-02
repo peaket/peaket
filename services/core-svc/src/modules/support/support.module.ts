@@ -2,23 +2,25 @@
 import { type DynamicModule, Module, type Provider } from '@nestjs/common';
 import { type Clock, CLOCK, type Database, DATABASE, PLATFORM_LOGGER, type PlatformLogger } from '@peaket/platform';
 import { DrizzleInquiryStore } from './adapters/db/drizzle-inquiry-store.js';
+import { DrizzleMerchInquiryOrders } from './adapters/db/drizzle-merch-inquiry-orders.js';
 import { DrizzleSupportAppealStore } from './adapters/db/drizzle-support-appeal-store.js';
 import { MemoryBookingRestrictionViews } from './adapters/memory-booking-restriction-views.js';
 import { MemoryFraudAppealViews } from './adapters/memory-fraud-appeal-views.js';
 import { MemoryInquiryStore } from './adapters/memory-inquiry-store.js';
 import { MemorySupportAppealStore } from './adapters/memory-support-appeal-store.js';
-import { UnavailableAppealTargets, UnavailableCaseRequests, UnavailableFraudCaseAppeals, UnavailableInquiryOrders, UnavailableInquiryReplyNotifier } from './adapters/unavailable-ports.js';
+import { UnavailableAppealTargets, UnavailableCaseRequests, UnavailableFraudCaseAppeals, UnavailableInquiryOrders, UnavailableInquiryReplyNotifier, UnavailableMerchInquiryOrders } from './adapters/unavailable-ports.js';
 import { SupportBookingRestrictions } from './application/booking-restrictions.js';
+import { CompositeInquiryOrders } from './application/composite-inquiry-orders.js';
 import { InquiryAutoClose, NoopInquiryAutoCloseSignals, type InquiryAutoCloseSignals } from './application/inquiry-auto-close.js';
 import { SupportAppeals } from './application/support-appeals.js';
 import { SupportCases } from './application/support-cases.js';
 import { SupportInquiries } from './application/support-inquiries.js';
-import type { AppealTargets, BookingRestrictionViews, CaseRequests, FraudAppealViews, FraudCaseAppeals, InquiryOrders, InquiryReplyNotifier, InquiryStore, SupportAppealStore } from './domain/ports.js';
+import type { AppealTargets, BookingRestrictionViews, CaseRequests, FraudAppealViews, FraudCaseAppeals, InquiryOrders, InquiryReplyNotifier, InquiryStore, MerchInquiryOrders, SupportAppealStore } from './domain/ports.js';
 import { BookingRestrictionsController } from './inbound/booking-restrictions.controller.js';
 import { SupportAppealsController } from './inbound/appeals.controller.js';
 import { SupportInquiriesController } from './inbound/inquiries.controller.js';
 import { InternalFanInquiriesController } from './inbound/internal-fan-inquiries.controller.js';
-import { INQUIRY_AUTO_CLOSE_SIGNALS, INQUIRY_ORDERS, INQUIRY_REPLY_NOTIFIER, INQUIRY_STORE } from './support.tokens.js';
+import { INQUIRY_AUTO_CLOSE_SIGNALS, INQUIRY_ORDERS, INQUIRY_REPLY_NOTIFIER, INQUIRY_STORE, MERCH_INQUIRY_ORDERS, PURCHASE_INQUIRY_ORDERS } from './support.tokens.js';
 
 export const SUPPORT_APPEAL_STORE = Symbol('support.appeal-store');
 export const FRAUD_APPEAL_VIEWS = Symbol('support.fraud-appeal-views');
@@ -38,8 +40,10 @@ export interface SupportWiring {
   readonly caseRequests?: CaseRequests;
   /** 문의 저장소(시험·local). 없으면 메모리 저장소를 만든다. 운영은 database 조립이 Drizzle 저장소를 만든다 */
   readonly inquiries?: InquiryStore;
-  /** 관련 주문 확인. 없으면 닫힌 대역(주문을 붙인 접수는 503) */
+  /** 관련 주문 확인(티켓 주문, purchase 내부 HTTP). 없으면 닫힌 대역(주문을 붙인 접수는 503) */
   readonly orders?: InquiryOrders;
+  /** 굿즈 주문 확인(core shop DB). 메모리 조립에서 없으면 '없음' 대역이고, database 조립은 늘 Drizzle을 쓴다 */
+  readonly merchOrders?: MerchInquiryOrders;
   /** 답변·진행 경과 알림. main이 notify NotificationIntake를 붙이기 전에는 닫힌 대역이다 */
   readonly replyNotifier?: InquiryReplyNotifier;
   /** 답변 뒤 14일 자동 닫기 지표. 없으면 지표를 세지 않는다 */
@@ -58,7 +62,16 @@ export class SupportModule {
       o.storage === 'database'
         ? { provide: INQUIRY_STORE, useFactory: (db: Database, clock: Clock) => new DrizzleInquiryStore(db, clock), inject: [DATABASE, CLOCK] }
         : { provide: INQUIRY_STORE, useValue: o.wiring?.inquiries ?? new MemoryInquiryStore() };
-    const inquiryOrders: Provider = { provide: INQUIRY_ORDERS, useValue: (o.storage === 'memory' ? o.wiring?.orders : o.orders) ?? new UnavailableInquiryOrders() };
+    const purchaseInquiryOrders: Provider = { provide: PURCHASE_INQUIRY_ORDERS, useValue: (o.storage === 'memory' ? o.wiring?.orders : o.orders) ?? new UnavailableInquiryOrders() };
+    const merchInquiryOrders: Provider =
+      o.storage === 'database'
+        ? { provide: MERCH_INQUIRY_ORDERS, useFactory: (db: Database) => new DrizzleMerchInquiryOrders(db), inject: [DATABASE] }
+        : { provide: MERCH_INQUIRY_ORDERS, useValue: o.wiring?.merchOrders ?? new UnavailableMerchInquiryOrders() };
+    const inquiryOrders: Provider = {
+      provide: INQUIRY_ORDERS,
+      useFactory: (purchase: InquiryOrders, merch: MerchInquiryOrders) => new CompositeInquiryOrders(purchase, merch),
+      inject: [PURCHASE_INQUIRY_ORDERS, MERCH_INQUIRY_ORDERS],
+    };
     const replyNotifier: Provider = { provide: INQUIRY_REPLY_NOTIFIER, useValue: (o.storage === 'memory' ? o.wiring?.replyNotifier : o.replyNotifier) ?? new UnavailableInquiryReplyNotifier() };
     const inquirySignals: Provider = { provide: INQUIRY_AUTO_CLOSE_SIGNALS, useValue: (o.storage === 'memory' ? o.wiring?.inquirySignals : o.inquirySignals) ?? new NoopInquiryAutoCloseSignals() };
     const views: Provider = { provide: FRAUD_APPEAL_VIEWS, useValue: (o.storage === 'memory' ? o.wiring?.views : o.views) ?? new MemoryFraudAppealViews() };
@@ -113,7 +126,25 @@ export class SupportModule {
     return {
       module: SupportModule,
       controllers: [SupportAppealsController, BookingRestrictionsController, SupportInquiriesController, InternalFanInquiriesController],
-      providers: [store, inquiryStore, inquiryOrders, replyNotifier, inquirySignals, views, restrictions, fraudCases, targets, caseRequests, service, restrictionService, inquiryService, supportCases, inquiryAutoClose],
+      providers: [
+        store,
+        inquiryStore,
+        purchaseInquiryOrders,
+        merchInquiryOrders,
+        inquiryOrders,
+        replyNotifier,
+        inquirySignals,
+        views,
+        restrictions,
+        fraudCases,
+        targets,
+        caseRequests,
+        service,
+        restrictionService,
+        inquiryService,
+        supportCases,
+        inquiryAutoClose,
+      ],
     };
   }
 }

@@ -42,6 +42,7 @@ function fixture(nowMs = CREATED + MIN) {
   const itemId = randomUUID();
   const order: ShopOrder = {
     orderId,
+    orderNumber: 'M261119000002',
     accountId: randomUUID(),
     promoterId: randomUUID(),
     eventId: null,

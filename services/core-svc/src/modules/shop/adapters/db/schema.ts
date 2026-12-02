@@ -89,6 +89,8 @@ export const merchOrder = pgTable(
   'merch_order',
   {
     id: uuid('id').primaryKey(),
+    /** 표시·CS·문의 orderRef가 함께 쓰는 주문번호(ADR-0396). 옛 코드가 넣는 행은 null일 수 있다 */
+    orderNumber: text('order_number'),
     accountId: uuid('account_id'),
     promoterId: uuid('promoter_id').notNull(),
     eventId: uuid('event_id'),
@@ -126,6 +128,8 @@ export const merchOrder = pgTable(
     // 입금 기한 + 10분 만료 작업(ADR-0314)
     index('merch_order_deposit_due_idx').on(t.stockReservedUntil).where(sql`${t.status} = 'AWAITING_DEPOSIT'`),
     index('merch_order_account_idx').on(t.accountId, t.orderedAt, t.id),
+    // 주문번호 유일성(ADR-0396 결정 1). null은 여러 행이어도 된다(N-1 호환)
+    uniqueIndex('merch_order_order_number_uq').on(t.orderNumber),
   ],
 );
 

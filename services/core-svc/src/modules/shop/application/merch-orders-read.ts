@@ -6,9 +6,9 @@ import { maskPhone } from '../domain/merch.js';
 import {
   defectReturnDueAtMs,
   GET_PAYMENT_DEADLINE_MS,
+  legacyOrderNumberOf,
   orderExpired,
   orderNotFound,
-  orderNumberOf,
   PAYMENT_STATUS_POLL_MS,
   PAYMENT_STATUS_WAIT_MS,
   paymentNotAccepted,
@@ -50,7 +50,7 @@ const realSleep = (ms: number, signal?: AbortSignal): Promise<void> =>
 function summaryOf(d: ShopOrderDetail) {
   return {
     orderId: d.order.orderId,
-    orderNumber: orderNumberOf(d.order.orderId),
+    orderNumber: d.order.orderNumber || legacyOrderNumberOf(d.order.orderId),
     fulfillment: d.order.fulfillment,
     status: d.order.status,
     paymentStore: d.order.pgStore,

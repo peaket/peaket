@@ -30,6 +30,7 @@ function fixture(status: ShopOrder['status']) {
   const itemId = randomUUID();
   const order: ShopOrder = {
     orderId,
+    orderNumber: 'M261119000001',
     accountId,
     promoterId: randomUUID(),
     eventId: null,

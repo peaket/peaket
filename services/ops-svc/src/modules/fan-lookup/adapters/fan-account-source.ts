@@ -5,6 +5,7 @@ import type { FanSummary, UnmaskField } from '../domain/fan-lookup.js';
 import type { FanAccountRecord, FanAccountSource, FanLookupInput, FanUnmaskResult } from '../domain/ports.js';
 import type { FanRestrictionReader } from './drizzle-fan-restrictions.js';
 import type { IdentityFans } from './grpc-identity-fans.js';
+import type { MerchFanOrders } from './http-core-fan-orders.js';
 import type { PurchaseFanOrders } from './http-purchase-fan-orders.js';
 
 export interface FanSelfRequests {
@@ -15,6 +16,8 @@ export interface FanAccountSourceDeps {
   readonly identity: IdentityFans;
   /** 주문번호·예매번호로 계정을 찾고, 주문 예매자 원문을 읽는다. 없으면 그 찾기·열람이 503이다 */
   readonly orders?: PurchaseFanOrders;
+  /** 굿즈 주문번호로 계정을 찾는다(ADR-0396 결정 6). 티켓에서 못 찾으면 한 번 더 본다 */
+  readonly merch?: MerchFanOrders;
   readonly restrictions?: FanRestrictionReader;
   readonly selfRequests?: FanSelfRequests;
 }
@@ -26,9 +29,28 @@ export class CompositeFanAccountSource implements FanAccountSource {
     if (input.memberCode !== undefined) return this.d.identity.find(input.memberCode);
     const ref = input.orderNo ?? input.reservationNo;
     if (ref === undefined) return undefined;
-    if (!this.d.orders) throw new Error('purchase-svc 주문 원천이 없다');
-    const accountId = await this.d.orders.accountOf(ref);
-    if (accountId === undefined) return undefined;
+    if (!this.d.orders && !this.d.merch) throw new Error('주문 원천이 없다');
+    let accountId: string | undefined;
+    let firstError: unknown;
+    if (this.d.orders) {
+      try {
+        accountId = await this.d.orders.accountOf(ref);
+      } catch (e) {
+        firstError = e;
+      }
+    }
+    // 티켓에서 404(없는·남의 주문)일 때만 굿즈를 본다. 한 원천의 장애를 '없음'으로 속이지 않는다
+    if (accountId === undefined && this.d.merch) {
+      try {
+        accountId = await this.d.merch.accountOf(ref);
+      } catch (e) {
+        firstError ??= e;
+      }
+    }
+    if (accountId === undefined) {
+      if (firstError !== undefined) throw firstError;
+      return undefined;
+    }
     const base = await this.d.identity.detail(accountId);
     if (!base) return undefined;
     const v = base.view;

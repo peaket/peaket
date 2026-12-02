@@ -20,7 +20,7 @@ import type { ShopOrderSummaryStatus } from './shopOrderSummaryStatus';
  */
 export interface ShopOrderSummary {
   orderId: string;
-  /** 주문번호 [가정] 예매번호와 같은 꼴. 고객 문의의 orderRef와 같은 값. docs/data.md merch_order에 칸이 아직 없다 */
+  /** 주문번호. `M` + 한국 날짜 YYMMDD + 6자리 일련번호(예: M261203000001)이고, 옛 주문은 옛 표시값(M + UUID 앞 12자리 16진)을 보존한다. 고객 문의의 orderRef와 같은 값이며 docs/data.md merch_order.order_number에 저장한다(ADR-0396) */
   orderNumber: string;
   fulfillment: ShopOrderSummaryFulfillment;
   /** merch_order.status(docs/planning/03 §2.13) */
