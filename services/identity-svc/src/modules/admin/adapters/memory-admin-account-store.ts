@@ -165,6 +165,7 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
       inviteStepExpiresAt: i.expiresAt,
       inviteStepStage: 'PASSWORD',
       inviteStepCodeFailures: 0,
+      invitationAcceptedAt: null,
       updatedAt: i.now,
     });
     for (let k = this.#recovery.length - 1; k >= 0; k--) if (this.#recovery[k]!.accountId === i.accountId) this.#recovery.splice(k, 1);
@@ -704,7 +705,7 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
         return true;
       },
       setRole: async (id, role, now) => patch(id, { role }, now),
-      resetInvite: async (id, now) => patch(id, { status: 'INVITED', inviteTokenHash: null, inviteExpiresAt: null, inviteStepHash: null, inviteStepExpiresAt: null, inviteStepStage: null, inviteStepCodeFailures: 0 }, now),
+      resetInvite: async (id, now) => patch(id, { status: 'INVITED', inviteTokenHash: null, inviteExpiresAt: null, inviteStepHash: null, inviteStepExpiresAt: null, inviteStepStage: null, inviteStepCodeFailures: 0, invitationAcceptedAt: null }, now),
       wipeCredentials: async (id, now) => {
         patch(id, { status: 'INVITED', passwordPhc: null, totpSeedEnc: null, totpPendingEnc: null, totpPendingSessionId: null, totpPendingFailures: 0, totpLastStep: null, passwordChangeRequired: false, breachCheckedAt: null, inviteTokenHash: null, inviteExpiresAt: null, inviteStepHash: null, inviteStepExpiresAt: null, inviteStepStage: null, inviteStepCodeFailures: 0, invitationAcceptedAt: null, ...structuredClone(FRESH_LOGIN_STATE) }, now);
         drop(this.#recovery, (c) => c.accountId !== id);
@@ -727,6 +728,11 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
             totpLastStep: null,
             inviteTokenHash: null,
             inviteExpiresAt: null,
+            inviteStepHash: null,
+            inviteStepExpiresAt: null,
+            inviteStepStage: null,
+            inviteStepCodeFailures: 0,
+            invitationAcceptedAt: null,
             lastLoginAt: null,
             breachCheckedAt: null,
             passwordChangeRequired: false,
@@ -859,7 +865,7 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
     let n = 0;
     for (const r of this.#rows.values()) {
       if (r.status === 'INVITED' && r.inviteExpiresAt !== null && r.inviteExpiresAt <= now) {
-        Object.assign(r, { status: 'INVITE_EXPIRED', inviteTokenHash: null, inviteStepHash: null, inviteStepExpiresAt: null, inviteStepStage: null, inviteStepCodeFailures: 0, updatedAt: now });
+        Object.assign(r, { status: 'INVITE_EXPIRED', inviteTokenHash: null, inviteStepHash: null, inviteStepExpiresAt: null, inviteStepStage: null, inviteStepCodeFailures: 0, invitationAcceptedAt: null, updatedAt: now });
         n++;
       }
     }

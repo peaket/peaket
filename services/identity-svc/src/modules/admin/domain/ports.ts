@@ -78,7 +78,7 @@ export interface AdminLoginAccount {
   passwordPhc: string | null;
   breachCheckedAt: number | null;
   passwordChangeRequired: boolean;
-  /** 초대 수락으로 활성화된 때(첫 로그인 2단계 응답을 구분한다) */
+  /** 초대 수락을 마친 때(감사·운영 확인용. 로그인 응답을 가르지 않는다) */
   invitationAcceptedAt?: number | null;
   state: AccountLoginState;
 }

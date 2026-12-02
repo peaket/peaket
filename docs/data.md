@@ -259,7 +259,7 @@ erDiagram
         timestamptz invite_step_expires_at "초대 수락 단계 토큰의 만료 시각(30분)"
         text invite_step_stage "PASSWORD|TOTP|PASSKEY. 초대 수락의 지금 단계"
         int invite_step_code_failures "초대 수락 TOTP 코드 실패 수. 5번째까지 세고 6번째에 단계를 버린다"
-        timestamptz invitation_accepted_at "초대 수락을 마친 때. 그 계정의 첫 로그인 2단계 응답을 구분한다(F-09-6)"
+        timestamptz invitation_accepted_at "초대 수락을 마친 때(감사·운영 확인용). 완료 트랜잭션에서 적고 재초대·삭제 때 지운다. 로그인 2단계 응답을 가르지 않는다(F-09-6)"
         timestamptz last_login_at "마지막 로그인 성공 시각. SCR-064 계정 표와 SCR-020 팀 계정의 마지막 접속(추천 적용 2026-10-30)"
         timestamptz removed_at "삭제 시각. 삭제하면 email·display_name·password_phc·totp_seed_enc·totp_pending_enc·totp_pending_session_id·totp_pending_failures와 패스키·복구 코드, 마지막 접속·유출 대조·실패 수·잠금 칸을 바로 지우고 ID·역할·삭제 시각만 남긴다(파트너사 ID는 역할 묶음 제약 때문에 남는다, BOT-150). 행은 권한 부여·변경·말소 내역과 같이 3년 뒤 지운다(고시 제5조 제3항, 추천 적용 2026-10-30, F-07-13에서 다시 등록 대기 칸 추가)"
         bigint version "판. 역할 변경의 If-Match와 ETag(docs/api/guidelines.md §12, 추천 적용 2026-10-30)"

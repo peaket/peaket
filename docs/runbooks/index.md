@@ -19,7 +19,7 @@
 | 게이트웨이 | [RB-02](RB-02.md)·[RB-13](RB-13.md)·[RB-22](RB-22.md)·[RB-40](RB-40.md)·[RB-41](RB-41.md) |
 | 관측 | [RB-09](RB-09.md)·[RB-34](RB-34.md)·[RB-38](RB-38.md) |
 | 배포·플랫폼 | [RB-23](RB-23.md)·[RB-24](RB-24.md)·[RB-25](RB-25.md)·[RB-27](RB-27.md)·[RB-28](RB-28.md)·[RB-29](RB-29.md)·[RB-30](RB-30.md) |
-| 보안·법정 | [RB-16](RB-16.md)·[RB-20](RB-20.md)·[RB-21](RB-21.md)·[RB-26](RB-26.md)·[RB-37](RB-37.md) |
+| 보안·법정 | [RB-16](RB-16.md)·[RB-20](RB-20.md)·[RB-21](RB-21.md)·[RB-26](RB-26.md)·[RB-37](RB-37.md)·[F-09-6 DAST 닫힘](F-09-6-dast-closure.md) |
 | 공통·운영 | [RB-01](RB-01.md)·[RB-10](RB-10.md)·[RB-11](RB-11.md)·[RB-17](RB-17.md)·[RB-18](RB-18.md)·[RB-31](RB-31.md)·[RB-32](RB-32.md)·[RB-33](RB-33.md)·[RB-36](RB-36.md)·[RB-39](RB-39.md) |
 
 ## 증상별 색인
@@ -31,7 +31,7 @@
 | 오류·정합성 | [RB-11](RB-11.md)·[RB-14](RB-14.md)·[RB-15](RB-15.md)·[RB-17](RB-17.md)·[RB-35](RB-35.md)·[RB-36](RB-36.md)·[RB-39](RB-39.md) |
 | 포화·용량 | [RB-02](RB-02.md)·[RB-30](RB-30.md) |
 | 보안·법정 | [RB-16](RB-16.md)·[RB-20](RB-20.md)·[RB-21](RB-21.md)·[RB-22](RB-22.md)·[RB-26](RB-26.md)·[RB-37](RB-37.md) |
-| 변경·배포 | [RB-23](RB-23.md)·[RB-24](RB-24.md)·[RB-25](RB-25.md)·[RB-27](RB-27.md)·[RB-28](RB-28.md)·[RB-29](RB-29.md) |
+| 변경·배포 | [RB-23](RB-23.md)·[RB-24](RB-24.md)·[RB-25](RB-25.md)·[RB-27](RB-27.md)·[RB-28](RB-28.md)·[RB-29](RB-29.md)·[F-09-6 DAST 닫힘](F-09-6-dast-closure.md) |
 | 데이터 손상·복구 | [RB-05](RB-05.md)·[RB-06](RB-06.md)·[RB-10](RB-10.md)·[RB-38](RB-38.md) |
 | 관측 공백 | [RB-09](RB-09.md)·[RB-31](RB-31.md)·[RB-34](RB-34.md) |
 

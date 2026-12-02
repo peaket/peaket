@@ -146,6 +146,23 @@ export function passkeyCases(name: string, make: () => Promise<PasskeyStoreUnder
       expect(k.seen.issued.at(-1)).toBe('partner:password_totp_passkey');
     });
 
+    test('BOT-152 ⑰ 재인증 토큰은 typ·aud·sid·act·factors·jti와 5분 만료를 싣고, 만료 뒤 확인기는 거부한다 [ASVS v5.0.0-9.2.2]', async () => {
+      const k = await kitOf(await make());
+      const a = await k.account('commander');
+      const sid = await k.login(a);
+      const d = k.done(await k.start(a, sid, 'OPS_COMMAND'));
+      const exp = k.clock.now() + 300_000;
+      const payload = decodeJwt(d.reauthToken) as { iat?: number; exp?: number; jti?: string };
+      expect(payload.iat).toBe(Math.floor(k.clock.now() / 1000));
+      expect(payload.exp).toBe(Math.floor(exp / 1000));
+      expect(payload.exp! - payload.iat!).toBe(300);
+      expect(payload.jti).toMatch(/^[A-Za-z0-9_-]{16,}$/);
+      const verifier = new TokenVerifier({ issuer: ISSUER, jwks: () => k.jwks(), clock: k.clock });
+      expect(await verifier.verifyReauth(d.reauthToken, { keySet: 'admin', audience: 'ops', sessionId: sid, act: 'OPS_COMMAND' })).toMatchObject({ accountId: a.id, factors: ['password', 'totp'] });
+      k.clock.advance(300_001);
+      await expect(verifier.verifyReauth(d.reauthToken, { keySet: 'admin', audience: 'ops', sessionId: sid, act: 'OPS_COMMAND' })).rejects.toBeInstanceOf(TokenRejected);
+    });
+
     test('I-T53②_비밀번호·TOTP만으로재인증한토큰의factors에는passkey가없다', async () => {
       const k = await kitOf(await make());
       const a = await k.account('commander');

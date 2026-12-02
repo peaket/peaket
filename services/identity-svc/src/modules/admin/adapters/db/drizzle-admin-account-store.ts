@@ -552,6 +552,7 @@ export class DrizzleAdminAccountStore implements AdminManagementStore, AdminAcco
           inviteStepExpiresAt: new Date(i.expiresAt),
           inviteStepStage: 'PASSWORD',
           inviteStepCodeFailures: 0,
+          invitationAcceptedAt: null,
           updatedAt: new Date(i.now),
         })
         .where(eq(adminAccount.id, i.accountId));
@@ -658,6 +659,7 @@ export class DrizzleAdminAccountStore implements AdminManagementStore, AdminAcco
           inviteStepExpiresAt: null,
           inviteStepStage: null,
           inviteStepCodeFailures: 0,
+          invitationAcceptedAt: new Date(i.now),
           totpPendingEnc: null,
           ...(i.displayName !== undefined ? { displayName: i.displayName } : {}),
           version: r.version + 1,
@@ -903,7 +905,7 @@ export class DrizzleAdminAccountStore implements AdminManagementStore, AdminAcco
           await tx.update(adminAccount).set({ role, ...bump, updatedAt: new Date(now) }).where(eq(adminAccount.id, id));
         },
         resetInvite: async (id, now) => {
-          await tx.update(adminAccount).set({ status: 'INVITED', inviteTokenHash: null, inviteExpiresAt: null, inviteStepHash: null, inviteStepExpiresAt: null, inviteStepStage: null, inviteStepCodeFailures: 0, ...bump, updatedAt: new Date(now) }).where(eq(adminAccount.id, id));
+          await tx.update(adminAccount).set({ status: 'INVITED', inviteTokenHash: null, inviteExpiresAt: null, inviteStepHash: null, inviteStepExpiresAt: null, inviteStepStage: null, inviteStepCodeFailures: 0, invitationAcceptedAt: null, ...bump, updatedAt: new Date(now) }).where(eq(adminAccount.id, id));
         },
         wipeCredentials: async (id, now) => {
           await tx
@@ -930,6 +932,11 @@ export class DrizzleAdminAccountStore implements AdminManagementStore, AdminAcco
               totpLastStep: null,
               inviteTokenHash: null,
               inviteExpiresAt: null,
+              inviteStepHash: null,
+              inviteStepExpiresAt: null,
+              inviteStepStage: null,
+              inviteStepCodeFailures: 0,
+              invitationAcceptedAt: null,
               // ID·역할·삭제 시각만 남긴다(docs/data.md admin_account, 재검토 2026-11-05)
               lastLoginAt: null,
               breachCheckedAt: null,
@@ -1092,7 +1099,7 @@ export class DrizzleAdminAccountStore implements AdminManagementStore, AdminAcco
   async expireInvites(now: number): Promise<number> {
     const done = await this.database.db
       .update(adminAccount)
-      .set({ status: 'INVITE_EXPIRED', inviteTokenHash: null, updatedAt: new Date(now) })
+      .set({ status: 'INVITE_EXPIRED', inviteTokenHash: null, inviteStepHash: null, inviteStepExpiresAt: null, inviteStepStage: null, inviteStepCodeFailures: 0, invitationAcceptedAt: null, updatedAt: new Date(now) })
       .where(and(eq(adminAccount.status, 'INVITED'), lte(adminAccount.inviteExpiresAt, new Date(now))))
       .returning({ id: adminAccount.id });
     return done.length;
