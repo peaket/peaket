@@ -182,6 +182,24 @@ describe('포트원 플랫폼 전송 요청 모양(계약 시험)', () => {
     expect(fake.calls('GET /platform/partners/{id}/schedule')).toHaveLength(2);
   });
 
+  test('J-T39 ①-2 결제사에 이미 있는 파트너는 계좌가 같으면 이어 쓰고, 계좌가 다르면 REJECTED다', async () => {
+    const t = transport();
+    const partnerId = 'peaket-1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b';
+    const input = {
+      partnerId,
+      contractId: PORTONE_CONTRACT_ID,
+      company: { name: HOLDER, representativeName: '김대표', businessRegistrationNumber: '1234567890', email: 'pay@peaket.test', phone: '0212345678' },
+      account: { bankCode: BANK, accountNumber: ACCOUNT, holderName: HOLDER },
+    };
+    await expect(t.registerPartner(input)).resolves.toEqual({ partnerId });
+    // 등록 행이 사라진 뒤 다시 보낸 경우(결제사에는 남아 있다): 조회로 확인하고 이어 쓴다
+    await expect(t.registerPartner(input)).resolves.toEqual({ partnerId });
+    expect(fake.calls('POST /platform/partners')).toHaveLength(2);
+    expect(fake.calls('GET /platform/partners/{id}')).toHaveLength(1);
+    // 같은 ID인데 계좌가 다르면 남의 등록을 이어 쓰지 않는다
+    await expect(t.registerPartner({ ...input, account: { bankCode: '06', accountNumber: '06476543210987', holderName: HOLDER } })).rejects.toMatchObject({ kind: 'REJECTED', status: 409 });
+  });
+
   test('J-T41 ①-1 수기 정산건: 아이디 = 정산서 ID, 같은 아이디는 조회로 확인해 created false, 금액이 다르면 REJECTED', async () => {
     const t = transport();
     const input = { transferId: '01937b2e-5d0a-7c11-8a2b-3c4d5e6f7a8b', partnerId: 'peaket-a', amount: 12_193_000, settlementDate: '2026-11-27' };

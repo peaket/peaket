@@ -125,6 +125,15 @@ export class HttpPortonePlatformTransport implements PortonePlatformTransport {
       type: { business: { companyName: c.name, representativeName: c.representativeName, businessRegistrationNumber: c.businessRegistrationNumber } },
     };
     const r = await this.#call('POST', path, { body });
+    if (r.status === 409) {
+      // 결제사에는 있는데 우리 등록 행이 없는 경우(등록 직후 DB 쓰기 전에 멈춤·DB 복구)를 이어 쓴다.
+      // 같은 파트너 ID(판매자마다 하나)이고 계좌가 요청과 같을 때만 이어 쓰며, 다르면 REJECTED로 멈춘다.
+      const existing = await this.getPartner(input.partnerId);
+      if (existing.bankCode !== input.account.bankCode || existing.accountLast4 !== last4(input.account.accountNumber) || existing.holderName !== input.account.holderName) {
+        throw new PortoneTransportError('REJECTED', template, 409);
+      }
+      return { partnerId: existing.partnerId };
+    }
     return { partnerId: this.#ok(r, PartnerAnswer, template).partner.id };
   }
 
