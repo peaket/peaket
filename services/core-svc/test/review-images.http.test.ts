@@ -187,18 +187,18 @@ describe('후기 사진 올리기', () => {
 
     const gif = await upload(me, GIF, { type: 'image/gif', name: 'x.gif' });
     expect(gif.statusCode).toBe(422);
-    expect(JSON.parse(gif.payload).extensions.reason).toBe('UNSUPPORTED_TYPE');
+    expect(JSON.parse(gif.payload).reason).toBe('UNSUPPORTED_TYPE');
 
     // 앞부분·Content-Type·확장자 가운데 하나만 틀려도 받지 않는다
     const typeMismatch = await upload(me, JPEG, { type: 'image/png', name: 'x.jpg' });
     expect(typeMismatch.statusCode).toBe(422);
-    expect(JSON.parse(typeMismatch.payload).extensions.reason).toBe('UNSUPPORTED_TYPE');
+    expect(JSON.parse(typeMismatch.payload).reason).toBe('UNSUPPORTED_TYPE');
     const extMismatch = await upload(me, JPEG, { type: 'image/jpeg', name: 'x.png' });
     expect(extMismatch.statusCode).toBe(422);
-    expect(JSON.parse(extMismatch.payload).extensions.reason).toBe('UNSUPPORTED_TYPE');
+    expect(JSON.parse(extMismatch.payload).reason).toBe('UNSUPPORTED_TYPE');
     const headMismatch = await upload(me, PNG, { type: 'image/jpeg', name: 'x.jpg' });
     expect(headMismatch.statusCode).toBe(422);
-    expect(JSON.parse(headMismatch.payload).extensions.reason).toBe('UNSUPPORTED_TYPE');
+    expect(JSON.parse(headMismatch.payload).reason).toBe('UNSUPPORTED_TYPE');
 
     const png = await upload(me, PNG, { type: 'image/png', name: 'x.png' });
     expect(png.statusCode).toBe(201);
@@ -228,7 +228,7 @@ describe('후기 사진 올리기', () => {
     for (const [marker, reason] of [['SMALL', 'TOO_SMALL'], ['LARGE', 'TOO_LARGE'], ['MALWARE', 'MALWARE']] as const) {
       const r = await upload(me, marked(JPEG, marker));
       expect(r.statusCode).toBe(422);
-      expect(JSON.parse(r.payload).extensions.reason).toBe(reason);
+      expect(JSON.parse(r.payload).reason).toBe(reason);
     }
     expect((await upload(me, marked(JPEG, 'PENDING'))).statusCode).toBe(503);
     expect((await upload(me, marked(JPEG, 'BADKEYS'))).statusCode).toBe(503);
@@ -247,7 +247,7 @@ describe('후기 사진 올리기', () => {
     const me = randomUUID();
     const short = await upload(me, marked(JPEG, 'SHORT319'));
     expect(short.statusCode).toBe(422);
-    expect(JSON.parse(short.payload).extensions.reason).toBe('TOO_SMALL');
+    expect(JSON.parse(short.payload).reason).toBe('TOO_SMALL');
     expect((await upload(me, marked(JPEG, 'SHORT320'))).statusCode).toBe(201);
     expect((await upload(me, marked(JPEG, 'LONG20000'))).statusCode).toBe(201);
     expect((await upload(me, marked(JPEG, 'LONG20001'))).statusCode).toBe(422);
@@ -262,7 +262,7 @@ describe('후기 사진 올리기', () => {
     over.set(JPEG);
     const tooLarge = await upload(me, over);
     expect(tooLarge.statusCode).toBe(422);
-    expect(JSON.parse(tooLarge.payload).extensions.reason).toBe('TOO_LARGE');
+    expect(JSON.parse(tooLarge.payload).reason).toBe('TOO_LARGE');
   });
 
   test('IMG-11 [ASVS v5.0.0-2.4.1][ASVS v5.0.0-2.3.2] 한 계정은 한 시간에 30장까지이고 31번째는 429, 다른 계정은 따로 센다. 한 시간이 지나면 다시 받는다', async () => {
