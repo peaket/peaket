@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { parse as parseYaml } from 'yaml';
 import { CSP } from '../../packages/config/headers/security-headers.mjs';
 
 const { values, positionals } = parseArgs({
@@ -332,7 +333,7 @@ export function checkIacCheck(root = ROOT) {
     fail('.github/workflows/iac-check.yml', 'iac-check', '워크플로를 읽지 못했다');
     return 1;
   }
-  for (const module of ['infra/modules/kms', 'infra/modules/msk-iam', 'infra/modules/cloudfront-waf']) {
+  for (const module of ['infra/modules/kms', 'infra/modules/msk-iam', 'infra/modules/cloudfront-waf', 'infra/modules/db-secrets']) {
     if (!workflow.includes(module)) fail('.github/workflows/iac-check.yml', 'iac-check', `${module}를 검증하지 않는다`);
   }
   if (!/terraform\s+validate/.test(workflow)) fail('.github/workflows/iac-check.yml', 'iac-check', 'terraform validate가 없다');
@@ -345,9 +346,196 @@ export function checkIacCheck(root = ROOT) {
   return errors.length - before;
 }
 
+const DB_NAMES = ['purchase', 'payment', 'ticket', 'ops', 'identity', 'core'];
+const SECRET_ROTATION_TOKENS = [
+  '04:00~06:00',
+  'AWSCURRENT',
+  'AWSPREVIOUS',
+  'RELOAD',
+  'verify-full',
+  'auth_query',
+  'aws-msk-iam-auth',
+  'Cannot change principals during re-authentication',
+  'Bot Control',
+  'Targeted',
+  'kms:ScheduleKeyDeletion',
+  '미실행',
+];
+
+/**
+ * 저장소 비밀(교대 사용자) 교체 모듈과 Helm 배포 값(F-09-4 T3)을 본다.
+ * Secrets Manager·Lambda를 부르지 않고 계획 JSON·HCL·차트 값만 읽는다.
+ */
+export function checkSecrets(root = ROOT) {
+  const before = errors.length;
+  const planPath = 'infra/modules/db-secrets/secrets-plan.json';
+  let plan;
+  try {
+    plan = readPlan(planPath);
+  } catch (error) {
+    fail(planPath, 'T3', `계획을 읽지 못했다: ${error instanceof Error ? error.message : String(error)}`);
+    return errors.length - before;
+  }
+  if (plan.rotationDays !== 30) fail(planPath, 'D-T34', '교체 주기가 30일이 아니다');
+  if (plan.maintenanceWindow !== '04:00-06:00 Asia/Seoul') fail(planPath, 'D-T34', '교체 창이 정비 시간이 아니다');
+  if (plan.scheduleExpression !== 'cron(0 19 * * ? *)') fail(planPath, 'D-T34', '교체 일정이 UTC 19:00(04:00 KST)이 아니다');
+  if (plan.restartWithinDays !== 30) fail(planPath, 'D-T34', '30일 안 파드 재시작 조건이 없다');
+  if (JSON.stringify(plan.exclusions ?? []) !== JSON.stringify(['onsale', 'freeze'])) fail(planPath, 'D-T34', '온세일·동결 창 제외가 없다');
+  if (plan.userPattern !== '<service>_app' || plan.clonePattern !== '<service>_app_clone') {
+    fail(planPath, 'D-T34', '교대 사용자 이름이 <service>_app·<service>_app_clone이 아니다');
+  }
+  const databases = Array.isArray(plan.databases) ? plan.databases : [];
+  const names = databases.map((db) => db.name);
+  if (JSON.stringify([...names].sort()) !== JSON.stringify([...DB_NAMES].sort())) fail(planPath, 'D-T34', 'DB 목록이 서비스 DB 여섯과 다르다');
+  const secrets = new Set();
+  for (const db of databases) {
+    if (!Array.isArray(db.users) || db.users.length !== 2) fail(planPath, 'D-T34', `${db.name} 교대 사용자가 둘이 아니다`);
+    else if (db.users[0] !== `${db.name}_app` || db.users[1] !== `${db.name}_app_clone`) {
+      fail(planPath, 'D-T34', `${db.name} 교대 사용자 이름이 다르다`);
+    }
+    if (secrets.has(db.secretSuffix)) fail(planPath, 'D-T34', `${db.name} 비밀 경로가 겹친다`);
+    secrets.add(db.secretSuffix);
+    if (!db.workloadRole?.startsWith('peaket-')) fail(planPath, 'D-T34', `${db.name} 워크로드 역할이 없다`);
+  }
+  const actions = plan.iam?.secretActions ?? [];
+  for (const action of ['secretsmanager:GetSecretValue', 'secretsmanager:PutSecretValue', 'secretsmanager:UpdateSecretVersionStage']) {
+    if (!actions.includes(action)) fail(planPath, 'D-T34', `교체 IAM에 ${action}이 없다`);
+  }
+  const main = readText('infra/modules/db-secrets/main.tf');
+  if (!main.includes('jsondecode(file("${path.module}/secrets-plan.json"))')) fail('infra/modules/db-secrets/main.tf', 'HCL', 'secrets-plan.json을 읽지 않는다');
+  for (const db of databases) {
+    const resource = `resource "aws_secretsmanager_secret" "${snake(db.name)}"`;
+    if (!main.includes(resource)) fail('infra/modules/db-secrets/main.tf', 'HCL', `${db.name} 비밀 리소스가 없다`);
+    if (!main.includes(`resource "aws_secretsmanager_secret_rotation" "${snake(db.name)}"`)) {
+      fail('infra/modules/db-secrets/main.tf', 'HCL', `${db.name} 교체 일정이 없다`);
+    }
+  }
+  if (!main.includes('schedule_expression = local.plan.scheduleExpression')) fail('infra/modules/db-secrets/main.tf', 'HCL', '교체 일정을 계획에서 읽지 않는다');
+  if (/aws_secretsmanager_secret_version/.test(main)) fail('infra/modules/db-secrets/main.tf', 'D-T34', '비밀 값(secret version)을 Terraform에 둔다');
+  if (!readTextOrEmpty('infra/modules/db-secrets/outputs.tf').includes('rotation_role_arn')) fail('infra/modules/db-secrets/outputs.tf', 'HCL', '교체 역할 출력이 없다');
+  return errors.length - before;
+}
+
+const readTextOrEmpty = (rel) => {
+  try {
+    return readText(rel);
+  } catch {
+    return '';
+  }
+};
+
+/**
+ * F-09-4 T3 배포 직전 준비: PgBouncer 차트 값·Terraform 정책·런북이 정본과 같은지 본다.
+ * helm·terraform을 실행하지 않고 파일만 읽는다(렌더 검사는 tools/ci/f09-4-t3.test.mjs).
+ */
+export function checkT3(root = ROOT) {
+  const before = errors.length;
+  const chartPath = 'deploy/platform/pgbouncer/values.yaml';
+  let chart;
+  try {
+    chart = parseYaml(readText(chartPath));
+  } catch (error) {
+    fail(chartPath, 'T3', `차트 값을 읽지 못했다: ${error instanceof Error ? error.message : String(error)}`);
+    return errors.length - before;
+  }
+  const dataPath = 'deploy/data/peaket-data.yaml';
+  let data;
+  try {
+    data = parseYaml(readText(dataPath));
+  } catch (error) {
+    fail(dataPath, 'T3', `데이터 원천을 읽지 못했다: ${error instanceof Error ? error.message : String(error)}`);
+    return errors.length - before;
+  }
+  const pgb = data?.pgbouncer ?? {};
+  if (chart?.replicas !== data?.aurora?.pgbouncerReplicas) fail(chartPath, 'T3', 'PgBouncer 복제 수가 데이터 원천과 다르다');
+  if (chart?.pdb?.minAvailable !== 2) fail(chartPath, 'T3', 'PDB minAvailable이 2가 아니다');
+  if (chart?.image?.tag !== '1.26.1') fail(chartPath, 'T3', 'PgBouncer 이미지 판이 1.26.1이 아니다');
+  if (chart?.pgbouncer?.poolMode !== pgb.poolMode) fail(chartPath, 'T3', 'pool_mode가 데이터 원천과 다르다');
+  for (const [key, expected] of [
+    ['maxPreparedStatements', pgb.maxPreparedStatements],
+    ['queryWaitTimeoutSeconds', pgb.queryWaitTimeoutSeconds],
+    ['idleTransactionTimeoutSeconds', pgb.idleTransactionTimeoutSeconds],
+    ['queryTimeoutSeconds', pgb.queryTimeoutSeconds],
+    ['serverIdleTimeoutSeconds', pgb.serverIdleTimeoutSeconds],
+    ['serverLifetimeSeconds', pgb.serverLifetimeSeconds],
+    ['authType', pgb.authType],
+    ['authFile', pgb.authFile],
+    ['useAuthQuery', pgb.useAuthQuery],
+  ]) {
+    if (chart?.pgbouncer?.[key] !== expected) fail(chartPath, 'T3', `PgBouncer ${key}가 데이터 원천과 다르다`);
+  }
+  if (chart?.pgbouncer?.clientTls?.sslMode !== pgb.clientTls?.sslMode) fail(chartPath, 'T3', '클라이언트 TLS 모드가 데이터 원천과 다르다');
+  if (chart?.pgbouncer?.serverTls?.sslMode !== 'verify-full') fail(chartPath, 'T3', '서버 TLS가 verify-full이 아니다');
+  if (chart?.pgbouncer?.serverTls?.sslMode !== pgb.serverTls?.sslMode) fail(chartPath, 'T3', '서버 TLS 모드가 데이터 원천과 다르다');
+  if (chart?.externalSecret?.refreshInterval !== '1m') fail(chartPath, 'T3', '사용자 목록을 1분마다 다시 읽지 않는다');
+  const chartDbs = new Map((chart?.databases ?? []).map((db) => [db.name, db]));
+  for (const name of DB_NAMES) {
+    const db = chartDbs.get(name);
+    if (!db) {
+      fail(chartPath, 'T3', `${name} DB가 차트에 없다`);
+      continue;
+    }
+    const pool = pgb.pools?.[name] ?? {};
+    if (db.poolSize !== pool.defaultPoolSize) fail(chartPath, 'T3', `${name} poolSize가 데이터 원천과 다르다`);
+    if (db.minPoolSize !== pool.minPoolSize) fail(chartPath, 'T3', `${name} minPoolSize가 데이터 원천과 다르다`);
+    if (db.reservePoolSize !== pool.reservePoolSize) fail(chartPath, 'T3', `${name} reservePoolSize가 데이터 원천과 다르다`);
+    if (!db.host) fail(chartPath, 'T3', `${name} 호스트가 없다`);
+  }
+  for (const template of ['configmap', 'deployment', 'service', 'pdb', 'externalsecret']) {
+    if (!readTextOrEmpty(`deploy/platform/pgbouncer/templates/${template}.yaml`)) {
+      fail('deploy/platform/pgbouncer/templates', 'T3', `${template}.yaml 템플릿이 없다`);
+    }
+  }
+  try {
+    const app = parseYaml(readText('deploy/platform/pgbouncer/application.yaml'));
+    if (app?.spec?.source?.path !== 'deploy/platform/pgbouncer') fail('deploy/platform/pgbouncer/application.yaml', 'T3', 'Application 경로가 차트와 다르다');
+    if (app?.spec?.destination?.namespace !== 'data') fail('deploy/platform/pgbouncer/application.yaml', 'T3', 'Application 네임스페이스가 data가 아니다');
+  } catch {
+    fail('deploy/platform/pgbouncer/application.yaml', 'T3', 'Application을 읽지 못했다');
+  }
+
+  // KMS HCL: provider 인자 이름과 키 정책이 계획을 읽는지.
+  const kmsMain = readTextOrEmpty('infra/modules/kms/main.tf');
+  if (!kmsMain.includes('customer_master_key_spec')) fail('infra/modules/kms/main.tf', 'T3', 'KMS 키 종류 인자가 없다');
+  if (/\bkey_spec\s*=/.test(kmsMain)) fail('infra/modules/kms/main.tf', 'T3', 'provider에 없는 key_spec 인자를 쓴다');
+  if (!/policy\s*=\s*local\.key_policies\[/.test(kmsMain)) fail('infra/modules/kms/main.tf', 'T3', '키 정책을 계획에서 읽지 않는다');
+  if (!readTextOrEmpty('infra/modules/kms/outputs.tf').includes('workload_kms_policy_arns')) {
+    fail('infra/modules/kms/outputs.tf', 'T3', '워크로드 KMS 정책 출력이 없다');
+  }
+
+  // MSK: MSK 전용 역할에 정책을 붙이고, 세션 이름을 출력한다.
+  const iamPlan = readPlan('infra/modules/msk-iam/iam-plan.json');
+  const iamMain = readTextOrEmpty('infra/modules/msk-iam/main.tf');
+  const attachments = (iamMain.match(/resource "aws_iam_role_policy_attachment"/g) ?? []).length;
+  if (attachments < (iamPlan.workloads ?? []).length) fail('infra/modules/msk-iam/main.tf', 'T3', 'MSK 정책을 역할에 붙이지 않는다');
+  if (!readTextOrEmpty('infra/modules/msk-iam/outputs.tf').includes('msk_session_names')) {
+    fail('infra/modules/msk-iam/outputs.tf', 'T3', 'MSK 고정 세션 이름 출력이 없다');
+  }
+
+  // 엣지: 원본 요청 정책·WAF 로그 필터.
+  const edge = readPlan('infra/modules/cloudfront-waf/edge-plan.json');
+  const edgeMain = readTextOrEmpty('infra/modules/cloudfront-waf/main.tf');
+  for (const policy of edge.originRequestPolicies ?? []) {
+    if (!edgeMain.includes(`resource "aws_cloudfront_origin_request_policy" "${snake(policy.name)}"`)) {
+      fail('infra/modules/cloudfront-waf/main.tf', 'T3', `${policy.name} 원본 요청 정책이 없다`);
+    }
+  }
+  if (!/resource "aws_wafv2_web_acl_logging_configuration"/.test(edgeMain)) fail('infra/modules/cloudfront-waf/main.tf', 'T3', 'WAF 로그 설정이 없다');
+  if (!/logging_filter/.test(edgeMain)) fail('infra/modules/cloudfront-waf/main.tf', 'T3', 'WAF 로그 필터가 없다');
+  if (!/redacted_fields\s*\{\s*query_string/.test(edgeMain)) fail('infra/modules/cloudfront-waf/main.tf', 'T3', 'WAF 로그에서 쿼리 문자열을 가리지 않는다');
+
+  // 런북: 실제 T4 절차가 정본 값으로 적혀 있는지.
+  const runbook = readTextOrEmpty('docs/runbooks/F-09-4-rotation-and-edge.md');
+  if (!runbook) fail('docs/runbooks/F-09-4-rotation-and-edge.md', 'T3', 'F-09-4 런북이 없다');
+  for (const token of SECRET_ROTATION_TOKENS) {
+    if (!runbook.includes(token)) fail('docs/runbooks/F-09-4-rotation-and-edge.md', 'T3', `런북에 ${token}이 없다`);
+  }
+  return errors.length - before;
+}
+
 function main() {
-  if (!['kms', 'iam', 'edge', 'all'].includes(command)) {
-    console.error('쓰는 법: node tools/ci/platform-security.mjs <kms|iam|edge|all> [--root <폴더>]');
+  if (!['kms', 'iam', 'edge', 'secrets', 't3', 'all'].includes(command)) {
+    console.error('쓰는 법: node tools/ci/platform-security.mjs <kms|iam|edge|secrets|t3|all> [--root <폴더>]');
     process.exitCode = 2;
     return;
   }
@@ -355,12 +543,16 @@ function main() {
     if (command === 'kms') checkKms();
     else if (command === 'iam') checkIam();
     else if (command === 'edge') checkEdge();
+    else if (command === 'secrets') checkSecrets();
+    else if (command === 't3') checkT3();
     else {
       checkKms();
       checkIam();
       checkEdge();
       checkHcl();
       checkIacCheck();
+      checkSecrets();
+      checkT3();
     }
   } catch (error) {
     if (error instanceof LoadError) {

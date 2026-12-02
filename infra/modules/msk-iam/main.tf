@@ -313,3 +313,39 @@ resource "aws_iam_policy" "realtime_gw_msk" {
   })
 }
 
+
+# MSK 전용 역할에만 토픽·소비자 그룹 정책을 붙인다. Pod Identity 역할에는 붙이지 않는다(D-T30 ①).
+resource "aws_iam_role_policy_attachment" "purchase_svc_msk" {
+  role       = aws_iam_role.purchase_svc_msk.name
+  policy_arn = aws_iam_policy.purchase_svc_msk.arn
+}
+
+resource "aws_iam_role_policy_attachment" "core_svc_msk" {
+  role       = aws_iam_role.core_svc_msk.name
+  policy_arn = aws_iam_policy.core_svc_msk.arn
+}
+
+resource "aws_iam_role_policy_attachment" "ops_svc_msk" {
+  role       = aws_iam_role.ops_svc_msk.name
+  policy_arn = aws_iam_policy.ops_svc_msk.arn
+}
+
+resource "aws_iam_role_policy_attachment" "queue_svc_msk" {
+  role       = aws_iam_role.queue_svc_msk.name
+  policy_arn = aws_iam_policy.queue_svc_msk.arn
+}
+
+resource "aws_iam_role_policy_attachment" "trust_svc_msk" {
+  role       = aws_iam_role.trust_svc_msk.name
+  policy_arn = aws_iam_policy.trust_svc_msk.arn
+}
+
+resource "aws_iam_role_policy_attachment" "payment_svc_msk" {
+  role       = aws_iam_role.payment_svc_msk.name
+  policy_arn = aws_iam_policy.payment_svc_msk.arn
+}
+
+resource "aws_iam_role_policy_attachment" "realtime_gw_msk" {
+  role       = aws_iam_role.realtime_gw_msk.name
+  policy_arn = aws_iam_policy.realtime_gw_msk.arn
+}

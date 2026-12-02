@@ -1,0 +1,28 @@
+# F-09-4 T3 PgBouncer 무대의 Argo CD Application.
+# 실제 동기화는 T4다. 이 파일은 차트 경로·이름·네임스페이스만 고정하고, 정적 시험(tools/ci/f09-4-t3.test.mjs)이 읽는다.
+# 환경(staging)은 지금 Application 하나로 고정한다. 환경 값 파일(deploy/envs/<환경>/pgbouncer.yaml)은 T4·INF-020 몫이다.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: peaket-pgbouncer
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: peaket
+    peaket.io/environment: staging
+spec:
+  project: peaket-platform
+  source:
+    repoURL: https://github.com/peaket/peaket
+    targetRevision: develop
+    path: deploy/platform/pgbouncer
+    helm:
+      releaseName: pgbouncer
+      parameters:
+        - name: environment
+          value: staging
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: data
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true]
