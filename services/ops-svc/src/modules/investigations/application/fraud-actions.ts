@@ -297,8 +297,9 @@ export class FraudActions {
     const items: Record<string, unknown>[] = [];
     for (const r of rows) {
       if (r.requestedBy !== actor.accountId && !(await this.#eligible(actor.accountId, actor.role))) continue;
-      const c = await this.d.store.getCase(r.caseId);
-      if (c) items.push(await this.#approvalView(r, c));
+      if (!(await this.d.store.getCase(r.caseId))) continue;
+      // openapi listOpsApprovalRequests: 목록은 fraudCaseSummary를 null로 두고 묶음·고정 판·요약 열람 표를 읽지 않는다(ADR-0173).
+      items.push(this.#approvalListView(r));
     }
     return { items, nextCursor: null };
   }
@@ -1198,6 +1199,32 @@ export class FraudActions {
     }
   }
 
+  /** 승인 업무 공통 칸(목록·상세). 사건을 보지 않는다. */
+  #approvalBase(r: FraudApprovalRecord): Record<string, unknown> {
+    return {
+      approvalId: r.approvalId,
+      kind: 'FRAUD_ACTION',
+      targetRef: r.caseId,
+      fraudAction: r.action,
+      reasonCode: 'FRAUD_ACTION',
+      reasonText: r.reason,
+      requiredApprovals: 2,
+      approvals: r.approvals,
+      status: r.status,
+      requestedBy: { adminAccountId: r.requestedBy, displayName: null, role: r.requesterRole ?? null },
+      requestedAt: iso(r.requestedAtMs ?? r.nowMs ?? 0),
+      canApprove: r.status === 'PENDING_APPROVAL',
+      dueAt: iso(r.dueAtMs),
+      closeReason: r.closeReason,
+      summaryViewedAt: null,
+    };
+  }
+
+  /** 목록용 승인 업무. fraudCaseSummary는 null이고 사건의 묶음·고정 판을 읽지 않는다(openapi listOpsApprovalRequests). */
+  #approvalListView(r: FraudApprovalRecord): Record<string, unknown> {
+    return { ...this.#approvalBase(r), fraudCaseSummary: null };
+  }
+
   async #approvalView(r: FraudApprovalRecord, c: FraudCaseRecord): Promise<Record<string, unknown>> {
     const targets = r.accountIds.map((accountId) => ({
       accountId,
@@ -1216,21 +1243,7 @@ export class FraudActions {
       else if (m.appealResult === 'PENDING') appealCounts.pending += 1;
     }
     return {
-      approvalId: r.approvalId,
-      kind: 'FRAUD_ACTION',
-      targetRef: r.caseId,
-      fraudAction: r.action,
-      reasonCode: 'FRAUD_ACTION',
-      reasonText: r.reason,
-      requiredApprovals: 2,
-      approvals: r.approvals,
-      status: r.status,
-      requestedBy: { adminAccountId: r.requestedBy, displayName: null, role: r.requesterRole ?? null },
-      requestedAt: iso(r.requestedAtMs ?? r.nowMs ?? 0),
-      canApprove: r.status === 'PENDING_APPROVAL',
-      dueAt: iso(r.dueAtMs),
-      closeReason: r.closeReason,
-      summaryViewedAt: null,
+      ...this.#approvalBase(r),
       fraudCaseSummary: {
         caseId: c.caseId,
         eventId: c.eventId,

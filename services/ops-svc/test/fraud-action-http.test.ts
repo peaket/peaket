@@ -425,6 +425,8 @@ const getCase = (caseId: string, who: Record<string, string>) => send('GET', `/v
 
 const getApproval = (approvalId: string, who: Record<string, string>) => send('GET', `/v1/ops/approval-requests/${approvalId}`, who);
 
+const listApprovals = (who: Record<string, string>, query = '') => send('GET', `/v1/ops/approval-requests${query}`, who);
+
 const approve = (approvalId: string, who: Record<string, string>, body: Record<string, any> | undefined, token = kit.token({ accountId: who['x-user-id']!, sessionId: who['x-session-id']!, act: 'APPROVAL' })) =>
   send('POST', `/v1/ops/approval-requests/${approvalId}/approvals`, who, { body, reauth: token });
 
@@ -786,6 +788,32 @@ describe('F-04-13 FRAUD_ACTION 조치·승인', () => {
     expect(json(viewed).fraudCaseSummary.targets[0].accountId).toBe(A(110));
     expect(JSON.stringify(json(viewed))).not.toMatch(/deviceRef|contactRef|125\.|ip"/);
     expect((await getApproval(approvalId, other)).statusCode).toBe(404);
+  });
+
+  test('C-T71 ⑤ [ASVS v5.0.0-8.1.2] 승인 업무 목록은 fraudCaseSummary를 null로 두고 묶음·고정 판·요약 열람 표를 읽지 않는다', async () => {
+    const who = investigator();
+    const approver = commander();
+    const c = await seedCase({ status: 'APPEAL_PENDING', appealDueAtMs: NOW - HOUR, members: [memberOf(A(111), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR })] });
+    const created = await actionRequest(c.caseId, who, { fraudAction: 'RESTRICT', accountIds: [A(111)], reason: '제한' });
+    const approvalId = String(json(created).approvalId);
+    const cluster = vi.spyOn(store, 'getCluster');
+    const snapshot = vi.spyOn(store, 'latestSnapshot');
+    try {
+      const listed = await listApprovals(approver);
+      expect(listed.statusCode, listed.payload).toBe(200);
+      const item = (json(listed).items as any[]).find((x) => x.approvalId === approvalId);
+      expect(item, listed.payload).toBeTruthy();
+      expect(item.fraudCaseSummary).toBeNull();
+      expect(cluster).not.toHaveBeenCalled();
+      expect(snapshot).not.toHaveBeenCalled();
+    } finally {
+      cluster.mockRestore();
+      snapshot.mockRestore();
+    }
+    // 목록은 approval_summary_view를 쓰지 않는다. 그래서 이 승인자는 아직 상세를 연 적이 없고 승인이 409로 막힌다.
+    const denied = await approve(approvalId, approver, { reason: '근거' });
+    expect(denied.statusCode).toBe(409);
+    expect(typeOf(denied)).toBe('fraud-summary-not-viewed');
   });
 
   test('FX-T12 71 [ASVS v5.0.0-2.1.3] 조치 요청은 기한 경계·계정 100·표 500·빈 목록·C9/C16 상태를 지킨다', async () => {
