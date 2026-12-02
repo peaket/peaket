@@ -1,4 +1,4 @@
-// F-03-4 실제 서버 무대(T13~T16, 계획 '감독에게' 5 (가)).
+﻿// F-03-4 실제 서버 무대(T13~T16, 계획 '감독에게' 5 (가)).
 // 한 프로세스에 받는 쪽 넷(bundle의 startBundle: payment-svc·purchase-svc·admission-ctrl·queue-svc)을 띄우고,
 // identity-svc(실제 프로세스, 관리 계정 commander·operator, 비밀번호·TOTP·패스키)와 ops-svc(실제 프로세스, PostgreSQL)를 띄운다.
 // 콘솔은 운영 빌드(apps/console-host/dist)를 preview-server로 내고, /v1/ops는 ops-svc로, /v1/ops/auth/*는 identity-svc로 넘긴다(ops-proxy.mjs).
@@ -420,10 +420,21 @@ async function startValkey() {
 
 function createDatabases(names) {
   for (const name of names) {
-    try {
-      docker(['exec', postgres.id, 'psql', '-U', 'postgres', '-d', 'peaket', '-c', `create database ${name}`]);
-    } catch (e) {
-      if (!String(e?.stderr ?? e).includes('already exists')) throw e;
+    // 공식 postgres 이미지는 init 중 임시 서버를 내렸다가 다시 띄운다. pg_isready가 먼저 통과해도
+    // 첫 CREATE DATABASE가 'the database system is shutting down'으로 질 수 있어 잠깐 기다리며 다시 보낸다.
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        docker(['exec', postgres.id, 'psql', '-U', 'postgres', '-d', 'peaket', '-c', `create database ${name}`]);
+        break;
+      } catch (e) {
+        const text = String(e?.stderr ?? e);
+        if (text.includes('already exists')) break;
+        if (attempt < 30 && (text.includes('shutting down') || text.includes('starting up') || text.includes('not yet accepting') || text.includes('No such file') || text.includes('connection to server'))) {
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+          continue;
+        }
+        throw e;
+      }
     }
   }
 }
@@ -437,7 +448,7 @@ function migrateAll(urls) {
   ];
   for (const [svc, label, url] of jobs) {
     log(`${label} 마이그레이션`);
-    runNode(join(REPO, 'services', svc), 'scripts/migrate.mjs', { PEAKET_ENV: 'local', PEAKET_DATABASE_URL: url }, `${label} 마이그레이션`);
+    runNode(join(REPO, 'services', svc), 'scripts/migrate.mjs', { PEAKET_ENV: 'local', PEAKET_DATABASE_URL: url, PEAKET_MIGRATION_DATABASE_URL: url }, `${label} 마이그레이션`);
   }
 }
 
