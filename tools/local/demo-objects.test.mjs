@@ -28,6 +28,7 @@ import {
   demoNamespaces,
   demoNotifyEnv,
   demoOrigins,
+  demoPortEnvOverrides,
   demoPostgresObjects,
   demoSecrets,
   demoValkeyObjects,
@@ -173,6 +174,32 @@ test('DS-04 다른 kind 클러스터가 18441~18445를 쓰면 데모 시작 포�
     scanner: 19445,
   });
   assert.equal(demoOrigins(ports).www, 'https://www.peaket.example:19441');
+});
+
+test('DS-04 포트를 옮긴 무대는 오버레이의 출처 환경 값을 그 포트로 덮는다', () => {
+  assert.deepEqual(demoPortEnvOverrides(demoGatewayPorts(18441)), {}, '기본 포트는 덮지 않는다');
+  const over = demoPortEnvOverrides(demoGatewayPorts(19441));
+  assert.deepEqual(Object.keys(over).sort(), ['console-host', 'core-svc', 'identity-svc', 'realtime-gw', 'ticket-svc', 'web']);
+  assert.equal(over['identity-svc'].PEAKET_OPS_CONSOLE_ORIGIN, 'https://console.peaket.example:19444');
+  assert.equal(over['identity-svc'].PEAKET_PARTNER_CONSOLE_ORIGIN, 'https://partner.peaket.example:19443');
+  assert.equal(over['identity-svc'].PEAKET_SCANNER_PWA_ORIGIN, 'https://scanner.peaket.example:19445');
+  assert.equal(over['identity-svc'].PEAKET_PUBLIC_ORIGIN, 'https://scanner-api.peaket.example:19445');
+  assert.equal(over['identity-svc'].PEAKET_STAFF_INVITATION_URL, 'https://www.peaket.example:19441/staff/invitations');
+  assert.equal(over['ticket-svc'].PEAKET_SCANNER_PWA_ORIGIN, 'https://scanner.peaket.example:19445');
+  assert.equal(over['realtime-gw'].PEAKET_WEB_ORIGIN, 'https://www.peaket.example:19441');
+  assert.equal(over['realtime-gw'].PEAKET_ADMISSION_ISSUER, 'https://queue.peaket.example:19442');
+  assert.equal(over['console-host'].PEAKET_OPS_API_ORIGIN, 'https://ops-api.peaket.example:19444');
+  assert.equal(over['console-host'].PEAKET_SCANNER_ORIGIN, 'https://scanner.peaket.example:19445');
+  assert.deepEqual(JSON.parse(over.web.PEAKET_CSP_ORIGINS), {
+    api: 'https://api.peaket.example:19441',
+    queue: 'https://queue.peaket.example:19442',
+    queueFiles: 'https://queue-files.peaket.example:19442',
+    partnerApi: 'https://partner-api.peaket.example:19443',
+    opsApi: 'https://ops-api.peaket.example:19444',
+    scannerApi: 'https://scanner-api.peaket.example:19445',
+    apiWs: 'wss://api.peaket.example:19441',
+  });
+  assert.equal(over['core-svc'].PEAKET_IMAGE_BASE_URL, 'https://www.peaket.example:19441');
 });
 
 test('DS-04 CORS 허용 출처와 CSRF 추가 출처가 모두 포트 붙은 값이다', () => {

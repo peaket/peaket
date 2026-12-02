@@ -38,7 +38,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { DEFAULT_ROOT, ensureTool, httpsDownload } from './tools.mjs';
 import { admissionJwks, admissionJwksConfigMap, admissionKeySet, ADMISSION_JWKS_CONFIGMAP, assertRatelimitBackend, echoObjects, GATEWAY_BASE_PORT, GATEWAY_CONTROLLER_IMAGE, GATEWAY_ECHO, GATEWAY_ECHO_IMAGE, GATEWAY_NAMES, GATEWAY_NAMESPACE, GATEWAY_NODE_PORTS, GATEWAY_PROXY_IMAGE, GATEWAY_RATELIMIT, gatewayCertArgs, gatewayContract, gatewayHostPorts, gatewayInstall, gatewayNodePortService, gatewayPortMappings, gatewaysAdmissionMode, gatewaySecrets, hostsOf, listenerCertificates, localGatewayObjects, RATELIMIT_REDIS, RATELIMIT_REDIS_IMAGE, ratelimitRedisObjects, ratelimitRedisSecret, ratelimitRedisTlsNames, readGatewayObjects } from './gateway-objects.mjs';
 import { MESH_NETPOL_POLICIES, MESH_NETPOL_SOURCE, meshNetpolContract, meshNetpolLayout, meshNetpolStandIns } from './mesh-netpol-objects.mjs';
-import { DEMO_CLUSTER, DEMO_DATABASES, DEMO_IMAGES as DEMO_WORKLOAD_IMAGES, DEMO_NAMESPACES, DEMO_PORTS, DEMO_WORKLOADS, demoAppObjects, demoCoreRolesSql, demoDatabaseInitSql, demoDatabaseUrls, demoExpectedWorkloads, demoGatewayBasePort, demoGatewayObjects, demoGrpcNodePortService, demoNamespaces, demoOpsRolesSql, demoOrigins, demoPostgresObjects, demoSecrets, demoTopics, demoValkeyObjects } from './demo-objects.mjs';
+import { DEMO_CLUSTER, DEMO_DATABASES, DEMO_IMAGES as DEMO_WORKLOAD_IMAGES, DEMO_NAMESPACES, DEMO_PORTS, DEMO_WORKLOADS, demoAppObjects, demoCoreRolesSql, demoDatabaseInitSql, demoDatabaseUrls, demoExpectedWorkloads, demoGatewayBasePort, demoGatewayObjects, demoGrpcNodePortService, demoNamespaces, demoOpsRolesSql, demoOrigins, demoPortEnvOverrides, demoPostgresObjects, demoSecrets, demoTopics, demoValkeyObjects } from './demo-objects.mjs';
 import { DEMO_IMAGES as DEMO_NEW_IMAGES, buildImage as buildDemoImage } from './demo-images.mjs';
 import { DEMO_CONTRACT_FILE, prepareDemoSecrets } from './demo-auth.mjs';
 import { applySeed, checkSeed } from './demo-seed.mjs';
@@ -1589,6 +1589,19 @@ export async function demo(argv = []) {
     await helm(args);
   }
   for (const w of workloads) await kubectl(['-n', w.namespace, 'rollout', 'status', `deploy/${w.name}`, '--timeout=300s']);
+  // 오버레이의 출처 환경 값은 18441~18445 기준이다. 포트를 옮긴 무대에서는 WebAuthn Origin·CSRF가
+  // 브라우저 출처와 어긋나므로 워크로드 환경 값을 지금 포트로 덮어쓴다(기본 포트면 아무것도 하지 않는다).
+  const portEnv = demoPortEnvOverrides();
+  if (Object.keys(portEnv).length > 0) {
+    step(`데모 출처를 ${demoGatewayBasePort()} 포트에 맞춘다`);
+    const namespaceOf = Object.fromEntries(DEMO_WORKLOADS.map((w) => [w.name, w.namespace]));
+    const deployed = new Set(workloads.map((w) => w.name));
+    for (const [name, env] of Object.entries(portEnv)) {
+      if (!deployed.has(name)) continue;
+      await kubectl(['-n', namespaceOf[name], 'set', 'env', `deploy/${name}`, ...Object.entries(env).map(([key, value]) => `${key}=${value}`)]);
+      await kubectl(['-n', namespaceOf[name], 'rollout', 'status', `deploy/${name}`, '--timeout=300s']);
+    }
+  }
 
   await demoGateways();
   step('준비됨');

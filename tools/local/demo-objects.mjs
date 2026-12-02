@@ -58,6 +58,42 @@ export function demoOrigins(ports = demoGatewayPorts()) {
 const baseOrigins = (ports = demoGatewayPorts()) =>
   Object.fromEntries(Object.entries(DEMO_HOSTS).map(([k, host]) => [`https://${host}`, `https://${host}:${ports[k]}`]));
 
+/**
+ * `deploy/envs/local/demo/*.yaml`의 출처 환경 값은 18441~18445로 적혀 있다. 다른 kind 클러스터가 그 포트를
+ * 쓰고 있어 시작 포트를 옮기면(예: 19441) WebAuthn Origin·CSRF 검사가 브라우저 출처와 어긋난다.
+ * 그때만 워크로드별로 덮어쓸 환경 값을 돌려준다(기본 포트면 빈 객체). 값은 demoOrigins와 같은 포트 붙은 출처다.
+ */
+export function demoPortEnvOverrides(ports = demoGatewayPorts()) {
+  if (ports.www === DEMO_GATEWAY_PORTS.www) return {};
+  const o = demoOrigins(ports);
+  return {
+    'core-svc': { PEAKET_IMAGE_BASE_URL: o.www },
+    'identity-svc': {
+      PEAKET_PARTNER_CONSOLE_ORIGIN: o.partner,
+      PEAKET_OPS_CONSOLE_ORIGIN: o.console,
+      PEAKET_SCANNER_PWA_ORIGIN: o.scanner,
+      PEAKET_PUBLIC_ORIGIN: o['scanner-api'],
+      PEAKET_STAFF_INVITATION_URL: `${o.www}/staff/invitations`,
+    },
+    'realtime-gw': { PEAKET_WEB_ORIGIN: o.www, PEAKET_ADMISSION_ISSUER: o.queue },
+    'ticket-svc': { PEAKET_PUBLIC_ORIGIN: o['scanner-api'], PEAKET_SCANNER_PWA_ORIGIN: o.scanner },
+    // 관제 콘솔은 이미지 ENV의 18444·18445를 런타임 값으로 덮는다(서버가 시작할 때 읽는다)
+    'console-host': { PEAKET_OPS_API_ORIGIN: o['ops-api'], PEAKET_SCANNER_ORIGIN: o.scanner },
+    // 소비자 웹의 CSP connect-src는 요청마다 이 값으로 만든다(포트 없는 기본값이면 브라우저가 19441 API를 막는다)
+    web: {
+      PEAKET_CSP_ORIGINS: JSON.stringify({
+        api: o.api,
+        queue: o.queue,
+        queueFiles: o['queue-files'],
+        partnerApi: o['partner-api'],
+        opsApi: o['ops-api'],
+        scannerApi: o['scanner-api'],
+        apiWs: o.api.replace('https://', 'wss://'),
+      }),
+    },
+  };
+}
+
 /** 데모 이미지 이름(기존 셋은 재사용, 새 열은 demo-images.mjs가 만든다) */
 export const DEMO_IMAGES = Object.freeze({
   'identity-svc': 'peaket/identity-svc:demo',

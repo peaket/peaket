@@ -195,6 +195,25 @@ test('V-T7 ④ 깨끗한 빌드는 포트 붙은 데모 출처를 VITE_* build-a
   assert.equal(dockerBuildArgs(DEMO_IMAGES.find((i) => i.workload === 'identity-svc')).includes('--build-arg'), false, 'identity-svc에 --build-arg가 붙었다');
   // 데이터가 갈라지지 않게 출처는 demoOrigins 하나만 쓴다
   for (const value of Object.values(expected)) assert.ok(new Set(Object.values(demoOrigins())).has(value), `build-arg 출처 ${value}가 demoOrigins에 없다`);
+
+  // 소비자 웹도 빌드 때 굽는 출처를 데모 포트로 넘긴다(월렛 받기·QR이 부르는 API)
+  const webExpected = DEMO_BUILD_ARGS.web;
+  assert.deepEqual(Object.keys(webExpected), DEMO_REQUIRED_BUILD_ARGS.web, 'web의 필수 build-arg 목록');
+  assert.equal(webExpected.NEXT_PUBLIC_API_ORIGIN, demoOrigins().api, 'web의 API 출처');
+  assert.equal(webExpected.NEXT_PUBLIC_QUEUE_ORIGIN, demoOrigins().queue, 'web의 대기열 출처');
+  const web = DEMO_IMAGES.find((i) => i.workload === 'web');
+  const webArgs = dockerBuildArgs(web);
+  for (const [name, value] of Object.entries(webExpected)) assert.ok(webArgs.includes(`${name}=${value}`), `docker build 명령에 ${name}=${value}가 없다: ${webArgs.join(' ')}`);
+  assert.deepEqual(buildArgsProblems(web), [], 'web의 build-arg 정적 문제');
+
+  // 관제 콘솔도 ops-api·스캐너 출처를 빌드 인자로 받는다
+  const consoleExpected = { PEAKET_OPS_API_ORIGIN: demoOrigins()['ops-api'], PEAKET_SCANNER_ORIGIN: demoOrigins().scanner };
+  assert.deepEqual(DEMO_BUILD_ARGS['console-host'], consoleExpected, 'console-host의 데모 build-arg 계획');
+  assert.deepEqual(DEMO_REQUIRED_BUILD_ARGS['console-host'], Object.keys(consoleExpected), 'console-host의 필수 build-arg 목록');
+  const consoleHost = DEMO_IMAGES.find((i) => i.workload === 'console-host');
+  const consoleArgs = dockerBuildArgs(consoleHost);
+  for (const [name, value] of Object.entries(consoleExpected)) assert.ok(consoleArgs.includes(`${name}=${value}`), `docker build 명령에 ${name}=${value}가 없다: ${consoleArgs.join(' ')}`);
+  assert.deepEqual(buildArgsProblems(consoleHost), [], 'console-host의 build-arg 정적 문제');
 });
 
 test('V-T7 ④ demo-images --check가 기대 build-arg(ARG 선언·데모 포트)를 검사한다', () => {

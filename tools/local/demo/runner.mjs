@@ -329,14 +329,27 @@ async function walletTickets(ctx, account) {
  * 고정 대기 없이 응답 조건으로 기다리고, 응답 상태 코드를 돌려준다(201이면 등록됨, 화면은 회전 QR로 바뀐다)
  */
 async function registerWalletDevice(page, ticketId) {
+  // 데스크톱(이 재생기는 1280px)은 큰 등록 버튼을 누르면 안내 카드의 ( 그래도 이 기기에 등록 )이 한 번 더 나온다.
   // 좌석 이름이 앞에 붙는 화면과 티켓 ID가 붙는 화면이 모두 있다. 문구 끝으로 찾는다.
-  const button = page.getByRole('button', { name: /이 휴대폰을 입장용으로 등록$/ }).first();
-  await button.waitFor({ state: 'visible', timeout: ACTION_TIMEOUT_MS });
-  const [res] = await Promise.all([
-    page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `/v1/tickets/${ticketId}/device-keys`, { timeout: ACTION_TIMEOUT_MS }),
-    button.click(),
-  ]);
-  return res.status();
+  const main = page.getByRole('button', { name: /이 휴대폰을 입장용으로 등록$/ }).first();
+  const guide = page.getByRole('button', { name: /그래도 이 기기에 등록$/ }).first();
+  try {
+    await main.or(guide).first().waitFor({ state: 'visible', timeout: ACTION_TIMEOUT_MS });
+  } catch (err) {
+    // 화면이 loading에 머물렀는지, 티켓을 찾지 못했는지 남긴다(다음 실행의 진단)
+    const text = await page.locator('main').innerText().catch(() => '');
+    throw new Error(`${err instanceof Error ? err.message : String(err)}\n화면 글: ${text.slice(0, 600)}`);
+  }
+  try {
+    const response = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `/v1/tickets/${ticketId}/device-keys`, { timeout: ACTION_TIMEOUT_MS });
+    if (await main.isVisible().catch(() => false)) await main.click();
+    // 안내 카드가 한 번 더 나오면(데스크톱) 그 버튼을 누른다. 안 나오면(휴대폰) 큰 버튼이 바로 등록한다
+    if (await guide.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true).catch(() => false)) await guide.click();
+    return (await response).status();
+  } catch (err) {
+    const text = await page.locator('main').innerText().catch(() => '');
+    throw new Error(`${err instanceof Error ? err.message : String(err)}\n화면 글: ${text.slice(0, 600)}`);
+  }
 }
 
 /** SQL 읽기(로컬 데모 전용 예외: 파트너 목록·상세 API가 없는 곳의 읽기만). 쓰기는 sqlDemoWrite 하나로 좁힌다 */
@@ -358,8 +371,19 @@ function resetDemoEventClock(ctx, eventId) {
   sqlDemoWrite(ctx, 'peaket_demo_core', `update event set open_at = now() + interval '30 seconds', pg_primary = null, pg_fallback = null where id = '${eventId}'`);
 }
 
+/**
+ * 좌석 Redis의 판 번호를 purchase DB seat_rebuild.gen에 맞춘다(데모 재생 전용).
+ * 주문 접수는 Redis 판 번호를 쓰고 Saga 예약은 DB 판 번호를 대조하므로, 두 값이 갈리면
+ * GEN_CHANGED로 끝없이 다시 한다. 데모는 좌석 Redis를 비웠다가 다시 만들기 때문에 이 보정이 필요하다.
+ */
+function syncSeatGen(ctx, eventId) {
+  const gen = redis(ctx, ['HGET', `s:{event:${eventId}}:epoch`, 'gen']);
+  if (gen === '') return;
+  sqlDemoWrite(ctx, 'peaket_demo_purchase', `update seat_rebuild set gen = ${Number(gen)} where event_id = '${eventId}'`);
+}
+
 /** 앞 재생이 남긴 좌석 홀드를 지운다(같은 좌석으로 다시 재생) */
-function resetDemoHolds(ctx, eventId) {
+async function resetDemoHolds(ctx, eventId) {
   // 앞 재생의 주문 사가가 좌석을 다시 잡지 않게 그 회차의 사가 작업부터 지운다.
   sqlDemoWrite(ctx, 'peaket_demo_purchase', `delete from order_saga_job where order_id in (select id from purchase_order where event_id = '${eventId}')`);
   sqlDemoWrite(ctx, 'peaket_demo_purchase', `delete from seat_hold where event_id = '${eventId}'`);
@@ -369,6 +393,21 @@ function resetDemoHolds(ctx, eventId) {
   const flushed = redis(ctx, ['FLUSHDB']);
   const bits = redis(ctx, ['BITCOUNT', `s:{event:${eventId}}:bitmap`]);
   ctx.log(`  좌석 저장소 초기화 FLUSHDB=${flushed} bitmap=${bits}`);
+  // FLUSHDB 뒤 다시 만들기 반복이 좌석 Redis를 다시 만든다. 그 사이 판매 열기가 세대 키를
+  // 먼저 만들면 Redis 판 번호와 purchase DB seat_rebuild.gen이 갈린다. 주문은 접수 때 Redis 판 번호를
+  // 쓰고 Saga 예약은 DB 판 번호를 대조하므로, 다시 만들기가 끝난 뒤 DB 판 번호를 Redis에 맞춘다.
+  const epochKey = `s:{event:${eventId}}:epoch`;
+  for (let k = 0; k < 30; k += 1) {
+    // 끝내기 Lua가 세대 키를 마지막에 쓴다. 비트맵은 빈 좌석이면 만들지 않고 첫 홀드가 늘린다
+    const gen = redis(ctx, ['HGET', epochKey, 'gen']);
+    if (gen !== '') {
+      syncSeatGen(ctx, eventId);
+      ctx.log(`  좌석 다시 만들기 확인 gen=${gen}`);
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+  }
+  throw new Error(`좌석 Redis 다시 만들기가 30초 안에 끝나지 않았다: ${eventId}`);
 }
 
 /** 대기열 Valkey 한 번(로컬 데모 전용 예외: 매진 픽스처를 만들 때만 쓴다). 실패는 던진다 */
@@ -976,7 +1015,7 @@ const FLOWS = {
     const eventId = demoEventId(ctx, 'LUMEN 콘서트 2026 서울');
     ctx.vars.eventId = eventId;
     resetDemoEventClock(ctx, eventId);
-    resetDemoHolds(ctx, eventId);
+    await resetDemoHolds(ctx, eventId);
     await resetQueueAdmission(ctx, eventId);
     writeSeatMap(ctx, eventId, 'e1-1025');
     await ensureFanVerified(ctx, 'jimin');
@@ -1016,6 +1055,8 @@ const FLOWS = {
         : simulatorAuthenticate(ctx, orderId, amount);
     ctx.log(`  결제 시도 ${JSON.stringify({ pg: attempt.pg, attemptId: attempt.attemptId, amount, checkout: attempt.checkout })}`);
     ctx.log(`  시뮬레이터 인증 ${JSON.stringify(auth)}`);
+    // 접수가 읽을 Redis 판 번호와 Saga가 대조할 DB 판 번호를 마지막으로 맞춘다
+    syncSeatGen(ctx, eventId);
     const accepted = await acceptPayment(
       ctx,
       'jimin',

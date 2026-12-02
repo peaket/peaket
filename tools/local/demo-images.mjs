@@ -56,6 +56,22 @@ export function demoBuildArgs(origins = demoOrigins()) {
       VITE_PEAKET_QUEUE_ORIGIN: origins.queue,
       VITE_PEAKET_QUEUE_FILES_ORIGIN: origins['queue-files'],
     }),
+    // 소비자 웹은 빌드 때 굽는 공개 출처로 API·대기열을 부른다(월렛 받기·QR). 기본값은 18441이라
+    // 포트를 옮긴 무대에서는 그대로 두면 브라우저가 엉뚱한 포트로 불러 월렛이 '인터넷 연결' 오류가 된다.
+    web: Object.freeze({
+      NEXT_PUBLIC_API_ORIGIN: origins.api,
+      NEXT_PUBLIC_QUEUE_ORIGIN: origins.queue,
+      NEXT_PUBLIC_QUEUE_FILES_ORIGIN: origins['queue-files'],
+      NEXT_PUBLIC_PARTNER_ORIGIN: origins.partner,
+      NEXT_PUBLIC_OPS_API_ORIGIN: origins['ops-api'],
+      NEXT_PUBLIC_CONSOLE_ORIGIN: origins.console,
+      NEXT_PUBLIC_SCANNER_ORIGIN: origins.scanner,
+    }),
+    // 관제 콘솔 호스트는 ops-api·스캐너 출처를 webpack 빌드에 굽는다
+    'console-host': Object.freeze({
+      PEAKET_OPS_API_ORIGIN: origins['ops-api'],
+      PEAKET_SCANNER_ORIGIN: origins.scanner,
+    }),
   });
 }
 
@@ -64,6 +80,16 @@ export const DEMO_BUILD_ARGS = demoBuildArgs();
 /** 데모 빌드에 반드시 넘겨야 하는 build-arg(빠지면 S2 같은 시나리오가 조용히 깨진다) */
 export const DEMO_REQUIRED_BUILD_ARGS = Object.freeze({
   'queue-room': Object.freeze(['VITE_PEAKET_API_ORIGIN', 'VITE_PEAKET_QUEUE_ORIGIN', 'VITE_PEAKET_QUEUE_FILES_ORIGIN']),
+  web: Object.freeze([
+    'NEXT_PUBLIC_API_ORIGIN',
+    'NEXT_PUBLIC_QUEUE_ORIGIN',
+    'NEXT_PUBLIC_QUEUE_FILES_ORIGIN',
+    'NEXT_PUBLIC_PARTNER_ORIGIN',
+    'NEXT_PUBLIC_OPS_API_ORIGIN',
+    'NEXT_PUBLIC_CONSOLE_ORIGIN',
+    'NEXT_PUBLIC_SCANNER_ORIGIN',
+  ]),
+  'console-host': Object.freeze(['PEAKET_OPS_API_ORIGIN', 'PEAKET_SCANNER_ORIGIN']),
 });
 
 /**

@@ -18,9 +18,12 @@ RUN pnpm install --frozen-lockfile --filter @peaket/console-host...
 COPY packages packages
 COPY apps/widgets apps/widgets
 COPY apps/console-host apps/console-host
+# 포트를 옮긴 kind 무대(예: 19441)는 빌드 인자로 출처를 바꾼다(값은 webpack이 빌드 때 굽는다)
+ARG PEAKET_OPS_API_ORIGIN=https://ops-api.peaket.example:18444
+ARG PEAKET_SCANNER_ORIGIN=https://scanner.peaket.example:18445
 ENV PEAKET_ENV=local \
-    PEAKET_OPS_API_ORIGIN=https://ops-api.peaket.example:18444 \
-    PEAKET_SCANNER_ORIGIN=https://scanner.peaket.example:18445
+    PEAKET_OPS_API_ORIGIN=$PEAKET_OPS_API_ORIGIN \
+    PEAKET_SCANNER_ORIGIN=$PEAKET_SCANNER_ORIGIN
 RUN pnpm --filter @peaket/console-host build
 
 FROM nginxinc/nginx-unprivileged:1.29.3-alpine@sha256:5aea7cc516b419e3526f47dd1531be31a56a046cfe44754d94f9383e13e2ee99
