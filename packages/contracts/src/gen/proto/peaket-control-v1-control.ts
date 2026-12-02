@@ -30,7 +30,8 @@ export const controlV1Control: Record<string, unknown> = {
                     "CONTROL_KIND_AUTOMATION_STOP": 6,
                     "CONTROL_KIND_SALE_SUSPENSION": 7,
                     "CONTROL_KIND_PG_SWITCH": 8,
-                    "CONTROL_KIND_ENTRY_PAUSE_RELEASE": 9
+                    "CONTROL_KIND_ENTRY_PAUSE_RELEASE": 9,
+                    "CONTROL_KIND_STATE_DEGRADED": 10
                   }
                 },
                 "ApplyControlRequest": {

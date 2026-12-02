@@ -9,7 +9,10 @@ import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
 import { createHotRedis, type HotRedis } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { RedisStateSnapshots } from '../src/modules/state/adapters/redis-state-snapshots.js';
+import { buildStateFiles, type QueueStateBody } from '../src/modules/state/domain/state.js';
 import { start, type StartedService } from '../src/start.js';
+import { openSchedule } from '../test/support.js';
 import { type ControlClient, controlClient, freePort, status } from './control-client.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
 
@@ -71,6 +74,8 @@ const pause = (scope: string, version: number | string, paused: boolean, command
   control.apply({ commandId, scope, kind: 'CONTROL_KIND_SALE_PAUSE', version, desiredStateJson: JSON.stringify({ paused }) });
 const banner = (scope: string, version: number | string, text: string | null, commandId = randomUUID()) =>
   control.apply({ commandId, scope, kind: 'CONTROL_KIND_LOBBY_BANNER', version, desiredStateJson: JSON.stringify({ banner: text }) });
+const stateDegraded = (scope: string, version: number | string, value: boolean, commandId = randomUUID()) =>
+  control.apply({ commandId, scope, kind: 'CONTROL_KIND_STATE_DEGRADED', version, desiredStateJson: JSON.stringify({ stateDegraded: value }) });
 
 describe('F021-Q queue-svc 대기 상태 파일 사본 (B17)', () => {
   test('F021-Q ① 명령 3 회차 범위는 notice에 paused·pausedRev·pausedCmd와 마지막 적용 version·commandId를 쓰고, ack는 그 판과 이 파드 이름이다', async () => {
@@ -114,6 +119,25 @@ describe('F021-Q queue-svc 대기 상태 파일 사본 (B17)', () => {
     // 풀기
     expect((await pause('PLATFORM', 3_002, false)).appliedVersion).toBe(3_002);
     expect(await hash(notice('PLATFORM'))).toMatchObject({ paused: '0', pausedRev: '3002' });
+  });
+
+  test('F026-STATE ⑥ 실제 Valkey에서 명령 6 상태 조회 Degraded가 notice를 거쳐 대기 상태 파일의 pollHintMs를 2배로 만든다', async () => {
+    const e = randomUUID();
+    const cmd = randomUUID();
+    const ack = await stateDegraded(e, 5_000, true, cmd);
+    expect(ack).toMatchObject({ appliedVersion: 5_000, podName: POD });
+    expect(await hash(notice(e))).toMatchObject({ stateDegraded: '1', stateDegradedRev: '5000', stateDegradedCmd: cmd, version: '5000', commandId: cmd });
+
+    const snapshots = new RedisStateSnapshots(redis);
+    const snap = await snapshots.read(e);
+    expect(snap.notice?.stateDegraded).toBe(true);
+    const file = JSON.parse(buildStateFiles(snap, openSchedule(Date.now()), Date.now())[0]!.body) as QueueStateBody;
+    expect(file.pollHintMs).toBe(1_000);
+
+    expect((await stateDegraded(e, 5_001, false)).appliedVersion).toBe(5_001);
+    expect(await hash(notice(e))).toMatchObject({ stateDegraded: '0', stateDegradedRev: '5001' });
+    const after = JSON.parse(buildStateFiles(await snapshots.read(e), openSchedule(Date.now()), Date.now())[0]!.body) as QueueStateBody;
+    expect(after.pollHintMs).toBe(0);
   });
 
   test('F021-Q ④ 판매 중지(suspRev)와 판매 일시정지(pausedRev)는 서로 막지 않는다: 판매 중지 판보다 작은 명령 3 판도 적용되고 판매 중지 칸은 그대로다', async () => {
