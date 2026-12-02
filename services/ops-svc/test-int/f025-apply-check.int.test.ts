@@ -554,6 +554,42 @@ describe('C-T54 설정형 명령의 적용 확인(실제 PostgreSQL·Kafka·릴�
     expect(await alertsOf(commandId)).toEqual([]);
     expect((await commandView(commandId)).delivery).toMatchObject({ kind: 'APPLY_CHECK', applyStatus: 'UNKNOWN' });
   }, 90_000);
+
+  test('F025-APPLY ㉓ ops-svc 파드 둘이 같은 적용 확인 행을 동시에 보아도 한 번만 잡고 경보도 하나다(TR-06, 0026 FOR UPDATE SKIP LOCKED)', async () => {
+    const p1 = new ReceiverPod('ops-svc', 'ops-svc-a');
+    const p2 = new ReceiverPod('ops-svc', 'ops-svc-b');
+    prometheus.up.set('ops-svc', [p1, p2]);
+    const { commandId } = await issue('LOG_LEVEL', { service: 'ops-svc', level: 'DEBUG' });
+    const sent = await sentAtOf(commandId);
+    // 파드 하나만 받은 상태(둘 다 받으면 CONFIRMED라 경보 경합을 볼 수 없다)
+    expect(p1.receive(await recordOf(commandId))).toBe(true);
+    clockTo(sent + WINDOW_MS);
+    // 앞선 시험이 남긴 활성 행은 아주 먼 미래로 미뤄 이번 두 바퀴가 이 명령 행 하나만 보게 한다
+    await admin.query(
+      `update command_apply_check set next_check_at = $1 where command_id <> $2 and status in ('OUTBOX_WAITING', 'CHECKING', 'UNCONFIRMED', 'UNKNOWN')`,
+      [new Date(clock.now() + 10 * 365 * 24 * 60 * 60 * 1_000), commandId],
+    );
+    const podA = checkerWith(new PrometheusSettingsProbe({ url: prometheus.url }));
+    const podB = checkerWith(new PrometheusSettingsProbe({ url: prometheus.url }));
+    const asked = prometheus.queries.length;
+    const [a, b] = await Promise.all([podA.runOnce(1), podB.runOnce(1)]);
+    // due가 한 문장으로 행을 잡아 한쪽만 probe하고, 30초 정각의 경보는 한 번만 연다
+    expect(a.checked + b.checked).toBe(1);
+    expect(a.opened + b.opened).toBe(1);
+    expect(prometheus.queries.length - asked).toBe(2);
+    expect((await applyRows(commandId))[0]).toMatchObject({ status: 'UNCONFIRMED', alert_open: true, target_count: 2, acked_count: 1 });
+    expect(await alertsOf(commandId)).toEqual([{ severity: 'SEV3', source: 'ops-svc', resolved_at: null }]);
+
+    // 다시 보기 바퀴에서 파드 둘이 또 겹쳐도 열린 경보를 다시 열지 않는다(경보 사건 키 = 명령 ID)
+    clockTo(clock.now() + MIN);
+    await admin.query('update command_apply_check set next_check_at = $1 where command_id = $2', [new Date(clock.now()), commandId]);
+    const askedAgain = prometheus.queries.length;
+    const [c, d] = await Promise.all([podA.runOnce(1), podB.runOnce(1)]);
+    expect(c.checked + d.checked).toBe(1);
+    expect(c.opened + d.opened).toBe(0);
+    expect(prometheus.queries.length - askedAgain).toBe(2);
+    expect(await alertsOf(commandId)).toHaveLength(1);
+  }, 90_000);
 });
 
 describe('[ASVS v5.0.0-2.3.3] 설정 사건 Outbox 쓰기가 실패하면 상태·사건·감사·적용 확인 행이 모두 남지 않는다(실제 PostgreSQL)', () => {

@@ -163,6 +163,61 @@ describe('F025-SET 매개변수 허용 목록(ADR-0365 결정 13, B2·B5)', () =
     }
   });
 
+  test('F025-AUTH ① viewer·cs_agent·cs_lead는 명령 8·9를 요청할 수 없고 명령·감사·설정 사건이 0건이다', async () => {
+    // control-tower §3 8·9행: 요청은 operator 이상. 라우트 가드가 먼저 막고, 도메인 표(ALL_ROLES)도 같은 값을 지킨다
+    const h = await harness();
+    const bodies = [logLevel({ service: 'core-svc', level: 'DEBUG' }), featureOff({ flag: 'reviews' })];
+    for (const role of ['viewer', 'cs_agent', 'cs_lead'] as const) {
+      for (const body of bodies) {
+        const r = await h.post('/v1/ops/commands', h.identity.ops(role), body);
+        expect(r.statusCode, `${role} ${body.type}: ${r.payload}`).toBe(403);
+      }
+    }
+    expect(await counts(h)).toEqual({ commands: 0, audits: 0, settings: 0 });
+  });
+
+  test('F025-AUTH ② operator는 명령 8·9를 요청해 ACKED로 끝내고 각각 설정 사건·적용 확인 delivery를 남긴다', async () => {
+    const h = await harness();
+    const op = h.identity.ops('operator');
+    h.clock.advance(1_234);
+    const at = NOW + 1_234;
+    const log = await h.post('/v1/ops/commands', op, logLevel({ service: 'core-svc', level: 'DEBUG' }));
+    expect(log.statusCode, log.payload).toBe(201);
+    expect(json(log)).toMatchObject({ type: 'LOG_LEVEL', state: 'ACKED' });
+    const feature = await h.post('/v1/ops/commands', op, featureOff({ flag: 'reviews' }));
+    expect(feature.statusCode, feature.payload).toBe(201);
+    expect(json(feature)).toMatchObject({ type: 'FEATURE_OFF', state: 'ACKED' });
+    // 두 명령이 같은 밀리초라도 종류가 달라 원장 판은 각각 지금 밀리초이다(ADR-0365 결정 1)
+    expect(h.store.outboxSettings().map((s) => s.message.key)).toEqual(['PLATFORM:LOG_LEVEL:core-svc', 'PLATFORM:FEATURE_FLAG:reviews']);
+    expect(decoded(h, 0)).toMatchObject({ commandId: idOf(log), key: 'LOG_LEVEL', scope: 'PLATFORM', value: { level: 'DEBUG' }, occurredAt: at });
+    expect(decoded(h, 1)).toMatchObject({ commandId: idOf(feature), key: 'FEATURE_FLAG', scope: 'PLATFORM', value: { enabled: false }, occurredAt: at });
+    // 두 명령 모두 명령 카드가 읽는 delivery(APPLY_CHECK)를 상세 응답에 싣는다
+    for (const r of [log, feature]) {
+      const detail = json(await h.get(`/v1/ops/commands/${idOf(r)}`, op));
+      expect(detail.delivery).toEqual({ kind: 'APPLY_CHECK', applyStatus: 'CHECKING', targetCount: 0, ackedCount: 0, unackedTargets: [] });
+    }
+  });
+
+  test('F025-AUTH ③ 라우트를 지나 CreateCommand에 닿아도 viewer·cs_agent·cs_lead는 명령 8·9를 만들 수 없다', async () => {
+    // 라우트 가드가 뚫리거나 내부 호출로 들어와도 도메인 표(requesterRolesOf)가 같은 역할을 닫는다
+    const audit = new MemoryAuditChain();
+    const store = new MemoryCommandStore(audit);
+    const create = new CreateCommand(store, new ExecuteCommand(store, { execute: async () => ({ status: 'FAILED' as const, error: 'target-not-wired' }) }));
+    for (const role of ['viewer', 'cs_agent', 'cs_lead'] as const) {
+      for (const [type, params] of [
+        ['LOG_LEVEL', { service: 'core-svc', level: 'DEBUG' }],
+        ['FEATURE_OFF', { flag: 'reviews' }],
+      ] as const) {
+        await expect(create.execute({ type, reason: '역할 시험', params, requestedBy: randomUUID(), requestedRole: role, nowMs: NOW })).rejects.toMatchObject({
+          status: 403,
+          slug: 'command-role-forbidden',
+        });
+      }
+    }
+    expect((await store.list({ limit: 10 })).items).toHaveLength(0);
+    expect(audit.entries).toHaveLength(0);
+  });
+
   test('F025-SET ③ 바깥 HTTP: 목록 밖 명령 8·9는 422 invalid-command이고 detail은 어긋난 칸 이름이며 명령·감사·설정 사건이 0건이다', async () => {
     const h = await harness();
     const op = h.identity.ops('operator');
