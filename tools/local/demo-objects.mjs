@@ -378,7 +378,8 @@ export function demoSecrets(o) {
   files['payment-svc'].PEAKET_PG_PORTONE_WEBHOOK_SECRET = `whsec_${createHash('sha256').update(`peaket-demo-portone-webhook:${k.pgSim.secretKey}`).digest().subarray(0, 24).toString('base64')}`;
   // 판매 승인 게이트(core)와 결제 경로가 같은 결제사를 보게, 데모의 기본 결제사를 시뮬레이터가 대신하는 포트원으로 맞춘다.
   // 지급대행 스위치도 켜야 청구서의 portoneEnabled가 참이 된다(결제 포트원 설정만으로는 꺼져 있다)
-  files['payment-svc'].PEAKET_PG_DEFAULT = 'PORTONE';
+  // S1 재생은 시뮬레이터 인증 경로를 쓴다. PORTONE 채널 값은 판매 승인 확인용으로 그대로 둔다.
+  files['payment-svc'].PEAKET_PG_DEFAULT = 'SIMULATOR';
   files['payment-svc'].PEAKET_PG_FALLBACK = 'none';
   files['payment-svc'].PEAKET_PAYOUT_PORTONE_ENABLED = 'true';
   files['payment-svc'].PEAKET_PAYOUT_PORTONE_CONTRACT_ID = 'contract-demo';

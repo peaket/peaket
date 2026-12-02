@@ -351,6 +351,23 @@ function sqlDemoWrite(ctx, db, statement) {
   return kubectl(['-n', 'purchase', 'exec', 'deploy/demo-postgres', '--', 'psql', '-U', 'postgres', '-d', db, '-v', 'ON_ERROR_STOP=1', '-tAc', statement], { env: ctx.env }).trim();
 }
 
+/** 데모 재생 전 회차 시계를 지금 기준으로 되돌린다(시드가 늙어도 같은 장면을 다시 찍게) */
+function resetDemoEventClock(ctx, eventId) {
+  // 시드가 늙어도 재생되게 시계와 결제사 지정을 되돌린다. 결제사는 payment-svc 데모 기본값(SIMULATOR)을 쓴다.
+  sqlDemoWrite(ctx, 'peaket_demo_core', `update event set open_at = now() + interval '30 seconds', pg_primary = null, pg_fallback = null where id = '${eventId}'`);
+}
+
+/** 앞 재생이 남긴 좌석 홀드를 지운다(같은 좌석으로 다시 재생) */
+function resetDemoHolds(ctx, eventId) {
+  sqlDemoWrite(ctx, 'peaket_demo_purchase', `delete from seat_hold where event_id = '${eventId}'`);
+  sqlDemoWrite(ctx, 'peaket_demo_purchase', `delete from seat_sale where event_id = '${eventId}'`);
+  sqlDemoWrite(ctx, 'peaket_demo_purchase', `delete from purchase_quota where event_id = '${eventId}'`);
+  // 좌석 비트맵·홀드 해시·만료 색인을 한 번에 비운다. 데모 재생 전용이다.
+  const flushed = redis(ctx, ['FLUSHDB']);
+  const bits = redis(ctx, ['BITCOUNT', `s:{event:${eventId}}:bitmap`]);
+  ctx.log(`  좌석 저장소 초기화 FLUSHDB=${flushed} bitmap=${bits}`);
+}
+
 /** 대기열 Valkey 한 번(로컬 데모 전용 예외: 매진 픽스처를 만들 때만 쓴다). 실패는 던진다 */
 function redis(ctx, args) {
   return kubectl(['-n', 'purchase', 'exec', 'deploy/demo-valkey', '--', 'valkey-cli', ...args], { env: ctx.env }).trim();
@@ -691,7 +708,7 @@ async function scannerJson(ctx, o) {
 
 /** 시드 회차의 ID(공연 제목 + 가장 이른 회차). 시드는 두 번 돌려도 중복을 만들지 않는다 */
 function demoEventId(ctx, productionTitle) {
-  const id = sqlRead(ctx, 'peaket_demo_core', `select e.id from event e join production p on p.id = e.production_id where p.title = '${productionTitle.replaceAll("'", "''")}' order by e.starts_at, e.id limit 1`);
+  const id = sqlRead(ctx, 'peaket_demo_core', `select e.id from event e join production p on p.id = e.production_id where p.title = '${productionTitle.replaceAll("'", "''")}' and e.starts_at > now() + interval '24 hours' order by e.starts_at, e.id limit 1`);
   if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error(`회차를 찾지 못했다(공연 ${productionTitle}): ${JSON.stringify(id)}`);
   return id;
 }
@@ -875,7 +892,10 @@ async function startPayment(ctx, account, signer, orderId) {
 /** 결제 접수 */
 async function acceptPayment(ctx, account, signer, orderId, attempt) {
   const path = `/v1/orders/${orderId}/payment-acceptance`;
-  const body = { pg: attempt.pg, paymentKey: attempt.paymentKey, amount: attempt.amount, attemptId: attempt.attemptId };
+  const body =
+    attempt.pg === 'PORTONE'
+      ? { pg: 'PORTONE', paymentId: attempt.paymentId, paymentToken: attempt.paymentToken, txId: attempt.txId, ...(attempt.attemptId ? { attemptId: attempt.attemptId } : {}) }
+      : { pg: attempt.pg, paymentKey: attempt.paymentKey, amount: attempt.amount, ...(attempt.attemptId ? { attemptId: attempt.attemptId } : {}) };
   const sig = await signer.sign('POST', path, body);
   return api(ctx, account, { method: 'POST', host: 'api', path, headers: { ...sig, 'idempotency-key': randomUUID(), 'content-type': 'application/json' }, body });
 }
@@ -952,6 +972,8 @@ const FLOWS = {
   async S1(ctx) {
     const eventId = demoEventId(ctx, 'LUMEN 콘서트 2026 서울');
     ctx.vars.eventId = eventId;
+    resetDemoEventClock(ctx, eventId);
+    resetDemoHolds(ctx, eventId);
     await resetQueueAdmission(ctx, eventId);
     writeSeatMap(ctx, eventId, 'e1-1025');
     await ensureFanVerified(ctx, 'jimin');
@@ -970,7 +992,7 @@ const FLOWS = {
     await resetQueueAdmission(ctx, eventId);
     const admission = await admit(ctx, 'jimin', eventId);
     const signer = await purchaseSigner(admission);
-    const hold = heldOf(await holdSeats(ctx, 'jimin', eventId, signer, { seatIds: [demoSeatId(eventId, 'R1-1-5'), demoSeatId(eventId, 'R1-1-6')] }), 'S1');
+    const hold = heldOf(await holdSeats(ctx, 'jimin', eventId, signer, { seatIds: [demoSeatId(eventId, 'R1-1-7'), demoSeatId(eventId, 'R1-1-8')] }), 'S1');
     ctx.vars.holdId = hold.holdId;
     ctx.addCheck('seat-hold-2', hold.seatIds.length === 2, `홀드 좌석 ${hold.seatIds.join(', ')}`);
     // 구매 전 월렛 목록(앞 시나리오·앞 실행이 남긴 표와 이번 결제의 새 표를 가른다)
@@ -982,10 +1004,24 @@ const FLOWS = {
     const started = await startPayment(ctx, 'jimin', signer, orderId);
     if (started.status !== 201) throw new Error(`결제 시도 시작 → ${started.status} ${tail(started.text, 800)}`);
     const attempt = started.json ?? {};
-    if (attempt.pg !== 'SIMULATOR') throw new Error(`데모 결제사가 SIMULATOR가 아니다: ${JSON.stringify(attempt.pg)}`);
+    // 데모는 pg-simulator를 PORTONE 설정 뒤에 두기도 한다(판매 승인 채널 확인, demo-objects). 둘 다 같은 시뮬레이터다
+    if (attempt.pg !== 'SIMULATOR' && attempt.pg !== 'PORTONE') throw new Error(`데모 결제사가 SIMULATOR/PORTONE이 아니다: ${JSON.stringify(attempt.pg)}`);
     const amount = attempt.checkout?.amount ?? order.json.amount;
-    const auth = simulatorAuthenticate(ctx, orderId, amount);
-    const accepted = await acceptPayment(ctx, 'jimin', signer, orderId, { pg: 'SIMULATOR', paymentKey: auth.paymentKey, amount, attemptId: attempt.attemptId });
+    const auth =
+      attempt.pg === 'PORTONE'
+        ? simCall(ctx, 'POST', '/sim/portone/authenticate', { orderId, amount, ...(attempt.checkout?.channelKey ? { channelKey: attempt.checkout.channelKey } : {}) })
+        : simulatorAuthenticate(ctx, orderId, amount);
+    ctx.log(`  결제 시도 ${JSON.stringify({ pg: attempt.pg, attemptId: attempt.attemptId, amount, checkout: attempt.checkout })}`);
+    ctx.log(`  시뮬레이터 인증 ${JSON.stringify(auth)}`);
+    const accepted = await acceptPayment(
+      ctx,
+      'jimin',
+      signer,
+      orderId,
+      attempt.pg === 'PORTONE'
+        ? { pg: 'PORTONE', paymentId: auth.paymentId, paymentToken: auth.paymentToken, txId: auth.txId, attemptId: attempt.attemptId }
+        : { pg: 'SIMULATOR', paymentKey: auth.paymentKey, amount, attemptId: attempt.attemptId },
+    );
     if (accepted.status !== 202) throw new Error(`결제 접수 → ${accepted.status} ${tail(accepted.text, 800)}`);
     // 이 구현의 결제 성공 종착 상태는 CONFIRMED다(APPROVED는 승인 뒤 발권을 기다리는 중간 상태). 둘 다 결제 승인으로 본다
     const paid = await waitPayment(ctx, 'jimin', orderId, ['CONFIRMED', 'APPROVED']);
