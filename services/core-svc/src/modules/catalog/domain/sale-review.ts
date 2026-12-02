@@ -91,8 +91,13 @@ export interface OpsSaleReviewItem {
   submittedAt: Date | null;
   firstOpenAt: Date | null;
   eventCount: number;
-  /** LCH-090 전에는 늘 false다 */
+  /** SALE_STOP·SALE_RESUME가 2인 승인 대기 중인가(ADR-0123, F-07-4). ops 명령 기록을 읽지 못하면 false다 */
   suspensionApprovalPending: boolean;
+  /**
+   * 이 공연의 취소 아닌 회차 ID(승인 대기 표시를 묶어 묻는 내부 값, F-07-4).
+   * 응답에 싣지 않는다: OpsSaleReviews.list가 ops 조회 뒤 지운다
+   */
+  eventIds?: string[];
 }
 
 export interface OpsSaleReviewPage {
@@ -138,6 +143,7 @@ export interface OpsSaleReviewDetail {
   accessibleSeatingCheck: boolean | null;
   /** 파트너 확인과 서버가 좌석맵으로 다시 센 휠체어석 값(LCH-090). 아직 요청 전이면 null */
   accessibleSeating: AccessibleSeatingRecord | null;
+  /** SALE_STOP·SALE_RESUME가 2인 승인 대기 중인가(ADR-0123, F-07-4). ops 명령 기록을 읽지 못하면 false다 */
   suspensionApprovalPending: boolean;
 }
 

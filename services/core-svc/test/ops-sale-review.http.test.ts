@@ -4,9 +4,9 @@ import 'reflect-metadata';
 import { createService, fakeClock } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import { MemoryCdnInvalidation, MemoryCatalogRepository, MemorySaleConfigStore, OpsSaleReviews } from '../src/modules/catalog/index.js';
+import { MemoryCdnInvalidation, MemoryCatalogRepository, MemorySaleConfigStore, OpsSaleReviews, type SaleSuspensionPendingLookup } from '../src/modules/catalog/index.js';
 import type { CdnInvalidation } from '../src/modules/catalog/domain/media-ports.js';
 import { FakeIdentity, NOW_MS, quiet } from './support.js';
 import { problem as payoutProblem, readyView, RecordingPayoutRegistration } from './payout-registration-double.js';
@@ -33,6 +33,23 @@ const originalWeb = process.env.PEAKET_WEB_INTERNAL_URL;
 let web: Server | undefined;
 let webStatus = 204;
 let webHits: { method: string | undefined; url: string | undefined; token: string | undefined }[] = [];
+/** 판매 중지·재개 승인 대기 대역(F-07-4). 시험마다 pendingIds·failure를 바꾼다 */
+let pendingIds = new Set<string>();
+let pendingFailure: Error | undefined;
+const suspensionCalls: string[][] = [];
+const suspensions: SaleSuspensionPendingLookup = {
+  pending: async (eventIds) => {
+    suspensionCalls.push([...eventIds]);
+    if (pendingFailure) throw pendingFailure;
+    return eventIds.filter((id) => pendingIds.has(id.toLowerCase()));
+  },
+};
+
+beforeEach(() => {
+  pendingIds = new Set();
+  pendingFailure = undefined;
+  suspensionCalls.length = 0;
+});
 
 beforeAll(async () => {
   repo.places.add(PLACE);
@@ -50,7 +67,7 @@ beforeAll(async () => {
   process.env.PEAKET_WEB_INTERNAL_URL = `http://127.0.0.1:${address.port}`;
   svc = await createService({
     name: 'core-svc',
-    module: AppModule.register({ memory: true, catalog: repo, saleConfigs, media: { cdn: flakyCdn } }),
+    module: AppModule.register({ memory: true, catalog: repo, saleConfigs, media: { cdn: flakyCdn }, saleSuspensions: suspensions }),
     env: { PEAKET_ENV: 'ci' },
     clock: fakeClock({ now: NOW_MS }),
     logDestination: quiet(),
@@ -262,6 +279,8 @@ describe('관제 판매 승인 목록·상세·반려·CDN(S-T41 ④⑤⑩)', ()
     expect(out.events.find((e) => e.eventId === p.eventIds[0])?.scale).toBe('MEDIUM');
     expect(out.events[0]!.demandForecastPath).toBe(`/v1/ops/events/${p.eventIds[0]}/demand-forecast`);
     expect(out.salePolicy).toEqual([{ ...general, name: '재승인 대기 규칙' }]);
+    // F-07-4: 서버 값은 ops 명령 기록 조회 결과다. ops가 대기 없다고 답한 이 공연은 false이고, 회차 ID 둘을 한 번에 묻는다
+    expect(suspensionCalls).toEqual([[p.eventIds[0], p.eventIds[1]]]);
     expect(out.suspensionApprovalPending).toBe(false);
 
     const draft = production({ saleReview: 'DRAFT' });
@@ -344,6 +363,63 @@ describe('관제 판매 승인 목록·상세·반려·CDN(S-T41 ④⑤⑩)', ()
       webStatus = 204;
     }
     expect(new Set(cdn.calls.slice(cdnBeforeWebFail).flat())).toEqual(new Set([`event:${p4.eventIds[0]!.toLowerCase()}`, `production:${p4.id.toLowerCase()}`, 'home']));
+  });
+});
+
+// F-07-4 시험 담당(2026-12-03): 관제 판매 승인 목록·상세의 판매 중지·재개 승인 대기 표시(LCH-090 ④).
+// ops-svc 명령 기록의 SALE_STOP·SALE_RESUME PENDING_APPROVAL을 묶어 읽어 채우고, 읽기 실패는 200+false+경고로 닫는다.
+describe('LCH-090 ④ 판매 중지·재개 승인 대기 표시(F-07-4)', () => {
+  test('LCH-090 ④ 상세는 대기 중인 회차가 있으면 true이고 회차 ID를 한 번에 묻는다', async () => {
+    const p = production({ events: 2 });
+    const cancelled = randomUUID();
+    repo.events.set(cancelled, { id: cancelled, productionId: p.id, venueId: null, openAt: new Date(NOW_MS + 5 * 3_600_000), startsAt: new Date(NOW_MS + 5 * 86_400_000), status: 'CANCELLED' });
+    pendingIds = new Set([p.eventIds[1]!.toLowerCase()]);
+
+    const d = await detail(ops('viewer'), p.id);
+    expect(d.statusCode).toBe(200);
+    expect(JSON.parse(d.payload).suspensionApprovalPending).toBe(true);
+    // 상세가 보이는 회차(취소 회차 포함)를 한 번에 묻는다. op 호출은 한 번이다
+    expect(suspensionCalls).toHaveLength(1);
+    expect(suspensionCalls[0]).toEqual(expect.arrayContaining([p.eventIds[0], p.eventIds[1], cancelled]));
+
+    // 대기가 풀리면(승인·거부 뒤) 다시 읽어 false다. 상세를 읽을 때마다 ops에 한 번 묻는다
+    suspensionCalls.length = 0;
+    pendingIds = new Set();
+    expect(JSON.parse((await detail(ops('viewer'), p.id)).payload).suspensionApprovalPending).toBe(false);
+    expect(suspensionCalls).toHaveLength(1);
+  });
+
+  test('LCH-090 ④ 목록은 페이지의 회차 ID를 한 번에 묻고 공연 줄마다 대기 여부를 채우며, 내부 eventIds는 응답에 싣지 않는다 [ASVS v5.0.0-8.2.2]', async () => {
+    const pending = production({ events: 2, submittedAt: new Date(NOW_MS - 2 * 3_600_000) });
+    const quietOne = production({ events: 1, submittedAt: new Date(NOW_MS - 3 * 3_600_000) });
+    pendingIds = new Set([pending.eventIds[1]!.toLowerCase()]);
+
+    const l = await list(ops('operator'), '?status=SUBMITTED&limit=100');
+    expect(l.statusCode).toBe(200);
+    const out = JSON.parse(l.payload) as { items: { productionId: string; suspensionApprovalPending: boolean; eventIds?: unknown }[] };
+    const row = (id: string) => out.items.find((x) => x.productionId === id);
+    expect(row(pending.id)?.suspensionApprovalPending).toBe(true);
+    expect(row(quietOne.id)?.suspensionApprovalPending).toBe(false);
+    // 페이지 전체 회차 ID를 한 번에 묻는다(공연 수만큼 부르지 않는다)
+    expect(suspensionCalls).toHaveLength(1);
+    expect(suspensionCalls[0]).toEqual(expect.arrayContaining([...pending.eventIds, ...quietOne.eventIds]));
+    for (const item of out.items) expect(item).not.toHaveProperty('eventIds');
+    expect(l.payload).not.toContain('eventIds');
+  });
+
+  test('LCH-090 ④ ops 조회가 실패해도 상세·목록은 200이고 false로 닫는다(상세를 503으로 막지 않는다)', async () => {
+    const p = production({ events: 2 });
+    pendingFailure = new Error('ops-svc down');
+
+    const d = await detail(ops('viewer'), p.id);
+    expect(d.statusCode).toBe(200);
+    expect(JSON.parse(d.payload).suspensionApprovalPending).toBe(false);
+    // 실패해도 상세의 나머지 값은 그대로다
+    expect(JSON.parse(d.payload).events).toHaveLength(2);
+
+    const l = await list(ops('viewer'), '?status=SUBMITTED&limit=100');
+    expect(l.statusCode).toBe(200);
+    for (const item of JSON.parse(l.payload).items as { suspensionApprovalPending: boolean }[]) expect(item.suspensionApprovalPending).toBe(false);
   });
 });
 

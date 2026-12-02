@@ -325,6 +325,11 @@ export interface CommandStore {
   postReviewsToOpen?(limit: number): Promise<readonly string[]>;
   /** 명령의 사건 차례와 행위자(사후 검토 ★ 칸) */
   timelineOf?(commandId: string): Promise<readonly CommandTimelineEntry[]>;
+  /**
+   * 그 회차들 가운데 SALE_STOP·SALE_RESUME가 PENDING_APPROVAL인 회차 ID(관제 판매 승인 상세의
+   * suspensionApprovalPending, ADR-0123, F-07-4). 회차 ID 목록 한 번으로 묶어 읽는다. 모르는 회차 ID는 무시한다
+   */
+  pendingSaleSuspensions(eventIds: readonly string[]): Promise<readonly string[]>;
 }
 
 /** 판매 재개 막기(BAT-420 GAT-110, ADR-0280 결정 2): 그 회차에 CANCEL 요청이 APPROVED·RUNNING·PAUSED·COMPLETED인가 */

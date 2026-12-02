@@ -1,7 +1,7 @@
 // 뿌리 모듈: 컨텍스트 모듈과 공용 설정(DB)을 모은다. catalog·review·shop·notify·export를 싣는다.
 import { type DynamicModule, Module } from '@nestjs/common';
 import { type Database, databaseModule } from '@peaket/platform';
-import { CatalogModule, type HomeMemoryWiring, type MediaWiring, type MemoryCatalogRepository, type OpsApprovalClient, type PayoutRegistrationPort, type PgDefaults, type SaleConfigMetrics, type SaleConfigStore, type SaleOpen } from './modules/catalog/index.js';
+import { CatalogModule, type HomeMemoryWiring, type MediaWiring, type MemoryCatalogRepository, type OpsApprovalClient, type PayoutRegistrationPort, type PgDefaults, type SaleConfigMetrics, type SaleConfigStore, type SaleOpen, type SaleSuspensionPendingLookup } from './modules/catalog/index.js';
 import { ReviewModule, type DatabaseReviewWiring, type MemoryReviewWiring } from './modules/review/index.js';
 import { JwksMerchExportReauth, ShopModule, unavailableHeldTickets, unavailableMerchPayments, unavailableMerchStock, type DatabaseShopWiring, type MemoryShopWiring } from './modules/shop/index.js';
 import { NotifyModule } from './modules/notify/index.js';
@@ -46,6 +46,8 @@ export class AppModule {
           payoutRegistration?: PayoutRegistrationPort;
           /** 판매 승인 때 회차에 고정할 플랫폼 기본 결제사(R-T19). main.ts가 환경 값으로 넘긴다 */
           pgDefaults?: PgDefaults;
+          /** 판매 중지·재개 승인 대기 조회(ops-svc 내부, F-07-4). 없으면 늘 false다 */
+          saleSuspensions?: SaleSuspensionPendingLookup;
           /** F-04-15 support. 운영은 DB 저장소와 Redis 사본을 main이 넘긴다 */
           support?: Partial<SupportWiring>;
         }
@@ -67,6 +69,8 @@ export class AppModule {
           payoutRegistration?: PayoutRegistrationPort;
           /** 시험이 넘기는 플랫폼 기본 결제사(R-T19). 없으면 결제사 칸·채널 확인을 쓰지 않는다 */
           pgDefaults?: PgDefaults;
+          /** 시험이 넘기는 판매 중지·재개 승인 대기 조회(F-07-4). 없으면 늘 false */
+          saleSuspensions?: SaleSuspensionPendingLookup;
           /** F-04-15 support. 시험은 메모리 저장소·사본·fake 포트를 넘긴다 */
           support?: SupportWiring;
           /** 홈 피드 배너·테마 씨앗 또는 원천 대역(HOT-305, 시험·로컬) */
@@ -78,7 +82,7 @@ export class AppModule {
         module: AppModule,
         imports: [
           databaseModule(o.database),
-          CatalogModule.register({ storage: 'database', partnerDatabase: o.partnerDatabase, ...(o.opsDatabase ? { opsDatabase: o.opsDatabase } : {}), ...(o.searchDatabase ? { searchDatabase: o.searchDatabase } : {}), media: o.media, ...(o.opsApprovals ? { opsApprovals: o.opsApprovals } : {}), ...(o.saleConfigStore ? { saleConfigStore: o.saleConfigStore } : {}), ...(o.saleOpen ? { saleOpen: o.saleOpen } : {}), ...(o.saleConfigMetrics ? { saleConfigMetrics: o.saleConfigMetrics } : {}), ...(o.payoutRegistration ? { payoutRegistration: o.payoutRegistration } : {}), ...(o.pgDefaults ? { pgDefaults: o.pgDefaults } : {}) }),
+          CatalogModule.register({ storage: 'database', partnerDatabase: o.partnerDatabase, ...(o.opsDatabase ? { opsDatabase: o.opsDatabase } : {}), ...(o.searchDatabase ? { searchDatabase: o.searchDatabase } : {}), media: o.media, ...(o.opsApprovals ? { opsApprovals: o.opsApprovals } : {}), ...(o.saleConfigStore ? { saleConfigStore: o.saleConfigStore } : {}), ...(o.saleOpen ? { saleOpen: o.saleOpen } : {}), ...(o.saleConfigMetrics ? { saleConfigMetrics: o.saleConfigMetrics } : {}), ...(o.payoutRegistration ? { payoutRegistration: o.payoutRegistration } : {}), ...(o.pgDefaults ? { pgDefaults: o.pgDefaults } : {}), ...(o.saleSuspensions ? { saleSuspensions: o.saleSuspensions } : {}) }),
           ReviewModule.register({ storage: 'database', database: o.database, ...(o.review ? o.review : {}), ...(o.media ? { images: { origin: o.media.imageOrigin, objects: o.media.store, processing: o.media.processing } } : {}) }),
           ShopModule.register({
             storage: 'database',
@@ -110,7 +114,7 @@ export class AppModule {
     return {
       module: AppModule,
       imports: [
-        CatalogModule.register({ storage: 'memory', ...(o.catalog ? { repository: o.catalog } : {}), ...(o.media ? { media: o.media } : {}), ...(o.saleConfigs ? { saleConfigs: o.saleConfigs } : {}), ...(o.opsApprovals ? { opsApprovals: o.opsApprovals } : {}), ...(o.saleOpen ? { saleOpen: o.saleOpen } : {}), ...(o.saleConfigMetrics ? { saleConfigMetrics: o.saleConfigMetrics } : {}), ...(o.payoutRegistration ? { payoutRegistration: o.payoutRegistration } : {}), ...(o.pgDefaults ? { pgDefaults: o.pgDefaults } : {}), ...(o.home ? { home: o.home } : {}) }),
+        CatalogModule.register({ storage: 'memory', ...(o.catalog ? { repository: o.catalog } : {}), ...(o.media ? { media: o.media } : {}), ...(o.saleConfigs ? { saleConfigs: o.saleConfigs } : {}), ...(o.opsApprovals ? { opsApprovals: o.opsApprovals } : {}), ...(o.saleOpen ? { saleOpen: o.saleOpen } : {}), ...(o.saleConfigMetrics ? { saleConfigMetrics: o.saleConfigMetrics } : {}), ...(o.payoutRegistration ? { payoutRegistration: o.payoutRegistration } : {}), ...(o.pgDefaults ? { pgDefaults: o.pgDefaults } : {}), ...(o.saleSuspensions ? { saleSuspensions: o.saleSuspensions } : {}), ...(o.home ? { home: o.home } : {}) }),
         ReviewModule.register({ storage: 'memory', wiring: { ...(o.catalog ? { catalogRepository: o.catalog } : {}), ...(o.review ?? {}), ...(o.media?.store && o.media.processing && o.media.imageOrigin ? { images: { origin: o.media.imageOrigin, objects: o.media.store, processing: o.media.processing } } : {}) } }),
         ShopModule.register({ storage: 'memory', ...(o.shop ? { wiring: o.shop } : {}) }),
         NotifyModule.register({ storage: 'memory', ...(o.notify?.store ? { store: o.notify.store } : {}), ...(o.notify?.notificationTransport ? { notificationTransport: o.notify.notificationTransport } : {}), ...(o.notify?.env ? { env: o.notify.env } : {}), ...(o.notify?.fanNotify ? { fanNotify: o.notify.fanNotify } : {}), ...(o.catalog ? { catalog: o.catalog } : {}) }),

@@ -304,6 +304,7 @@ export class MemorySaleStore implements SaleStore {
       firstOpenAt: events.length > 0 ? events[0]!.openAt : null,
       eventCount: events.length,
       suspensionApprovalPending: false,
+      eventIds: events.map((e) => e.id),
     }));
     const last = page[page.length - 1];
     return { items, nextCursor: rows.length > q.limit && last ? encodeSaleReviewCursor(last.at, last.p.id) : null };

@@ -38,6 +38,7 @@ import {
   bannerUploadHandlers,
   S3ImageObjectStore,
   HttpOpsApprovals,
+  HttpOpsSaleSuspensions,
   assemblePayoutRegistration,
   LocalFolderImageStore,
   LocalFolderPublicFileStore,
@@ -213,6 +214,11 @@ const opsApprovals = opsHttpUrl
   ? new HttpOpsApprovals(createExternalHttpClient({ provider: 'ops-svc', baseUrl: opsHttpUrl, timeoutCapMs: 3_000 }), process.env.PEAKET_INTERNAL_TOKEN)
   : undefined;
 if (!opsApprovals) console.warn(JSON.stringify({ level: 'warn', kind: 'promoter-contract-wiring', msg: 'PEAKET_OPS_HTTP_URL이 없어 계약 변경 요청이 503 dependency-unavailable이다' }));
+// 판매 중지·재개 승인 대기 표시(F-07-4): ops 명령 기록을 묶어 읽는다. 주소가 없으면 늘 false이고, 읽기 실패도 false로 닫는다
+const saleSuspensions = opsHttpUrl
+  ? new HttpOpsSaleSuspensions(createExternalHttpClient({ provider: 'ops-svc', baseUrl: opsHttpUrl, timeoutCapMs: 300 }), process.env.PEAKET_INTERNAL_TOKEN)
+  : undefined;
+if (!saleSuspensions) console.warn(JSON.stringify({ level: 'warn', kind: 'sale-suspension-wiring', msg: 'PEAKET_OPS_HTTP_URL이 없어 판매 중지·재개 승인 대기 표시가 늘 false다' }));
 // F-04-15 support. 화면용 사본은 PEAKET_REDIS_URL이 있으면 세션·캐시 Redis, 없으면 local·ci 메모리다. FRAUD_CASE는 ops 내부 경로로 잇는다.
 const supportRedis = process.env.PEAKET_REDIS_URL ? await createHotRedis({ url: process.env.PEAKET_REDIS_URL }) : undefined;
 const supportViews = supportRedis ? new RedisFraudAppealViews(supportRedis) : new MemoryFraudAppealViews();
@@ -338,6 +344,7 @@ const service = await createService({
       logger: shopLogger,
     },
     ...(opsApprovals ? { opsApprovals } : {}),
+    ...(saleSuspensions ? { saleSuspensions } : {}),
     ...(saleConfigStore ? { saleConfigStore } : {}),
     saleOpen,
     saleConfigMetrics,

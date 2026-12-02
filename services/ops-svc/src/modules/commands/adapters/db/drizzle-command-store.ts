@@ -399,6 +399,21 @@ export class DrizzleCommandStore extends CommandStoreBase {
     return { items, ...(rows.length > query.limit && last ? { nextCursor: encodeCursor(last) } : {}) };
   }
 
+  /**
+   * 그 회차들 가운데 SALE_STOP·SALE_RESUME가 PENDING_APPROVAL인 회차 ID(관제 판매 승인 상세,
+   * ADR-0123, F-07-4). 회차 ID 목록 한 번으로 묶어 읽는다(판매 중지·재개는 회차 단위 2인 승인이다)
+   */
+  async pendingSaleSuspensions(eventIds: readonly string[]): Promise<readonly string[]> {
+    if (eventIds.length === 0) return [];
+    const rows = (
+      await this.database.db.execute(sql`
+        select distinct event_id::text as event_id from ops_command
+         where event_id in (${sql.join(eventIds.map((id) => sql`${id}::uuid`), sql`, `)})
+           and type in ('SALE_STOP', 'SALE_RESUME') and state = 'PENDING_APPROVAL'`)
+    ).rows as { event_id: string }[];
+    return rows.map((r) => r.event_id);
+  }
+
   async mutate<T>(commandId: string, fn: (w: CommandWriter) => Promise<T>): Promise<T | undefined> {
     return this.database.transaction(async (tx) => {
       const [locked] = (await tx.execute(sql`select id from ops_command where id = ${commandId}::uuid for update`)).rows as { id: string }[];

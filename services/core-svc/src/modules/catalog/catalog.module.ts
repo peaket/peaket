@@ -89,6 +89,7 @@ import type { TemplateCatalog } from './domain/seatmap-templates.js';
 import { OPS_SALE_STORE, SALE_STORE } from './domain/sale-ports.js';
 import { PG_DEFAULTS, type PgDefaults } from './domain/sale-approval.js';
 import { SALE_SUSPENSION_STORE } from './domain/sale-suspension.js';
+import { SALE_SUSPENSION_PENDING, type SaleSuspensionPendingLookup } from './domain/sale-suspension-port.js';
 import { DrizzleSaleSuspensionStore } from './adapters/db/drizzle-sale-suspension-store.js';
 import { InternalSaleSuspensionController } from './inbound/internal-sale-suspension.controller.js';
 import { DrizzlePromoterStore } from './adapters/db/drizzle-promoter-store.js';
@@ -267,8 +268,10 @@ export class CatalogModule implements NestModule {
           payoutRegistration?: PayoutRegistrationPort;
           /** 판매 승인 때 회차에 고정할 플랫폼 기본 결제사(R-T19). 없으면 결제사 칸을 쓰지 않는다(시험 조립) */
           pgDefaults?: PgDefaults;
+          /** 판매 중지·재개 승인 대기 조회(ops-svc 내부, F-07-4). 없으면 늘 false다(시험·로컬) */
+          saleSuspensions?: SaleSuspensionPendingLookup;
         }
-      | { storage: 'memory'; repository?: MemoryCatalogRepository; media?: Partial<MediaWiring>; saleConfigs?: SaleConfigStore; opsApprovals?: OpsApprovalClient; saleOpen?: SaleOpen; saleConfigMetrics?: SaleConfigMetrics; payoutRegistration?: PayoutRegistrationPort; pgDefaults?: PgDefaults; home?: HomeMemoryWiring },
+      | { storage: 'memory'; repository?: MemoryCatalogRepository; media?: Partial<MediaWiring>; saleConfigs?: SaleConfigStore; opsApprovals?: OpsApprovalClient; saleOpen?: SaleOpen; saleConfigMetrics?: SaleConfigMetrics; payoutRegistration?: PayoutRegistrationPort; pgDefaults?: PgDefaults; saleSuspensions?: SaleSuspensionPendingLookup; home?: HomeMemoryWiring },
   ): DynamicModule {
     const shared = [GetEventSummary, CreateProduction, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, ApproveSaleReview, RejectSaleReview, GetDemandForecast, ChangeEventScale, Promoters, ApplyContractApproval, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator, HomeFeedMetrics, { provide: HOME_FEED_METRICS, useExisting: HomeFeedMetrics }];
     const controllers = [EventSummaryController, PartnerProductionController, PartnerSaleReviewController, PartnerDirectoryController, WishController, PartnerMediaController, PartnerSeatmapController, PartnerSeatmapTemplatesController, PartnerSalePolicyController, PartnerSaleEligibilityController, PartnerEventController, SearchController, OpsSaleReviewController, OpsArtistController, OpsPlaceController, OpsProductionAliasController, InternalSaleConfigController, InternalEntryClosedController, OpsEventController, OpsPromoterController, PartnerHomeController, InternalPromoterController, HomeController, InternalHomeCacheController, BannerUploadController];
@@ -302,6 +305,7 @@ export class CatalogModule implements NestModule {
           { provide: SALE_CONFIG_METRICS, useValue: o.saleConfigMetrics ?? new SaleConfigMetrics() },
           { provide: PAYOUT_REGISTRATION, useValue: o.payoutRegistration ?? new UnavailablePayoutRegistration() },
           ...(o.pgDefaults ? [{ provide: PG_DEFAULTS, useValue: o.pgDefaults }] : []),
+          ...(o.saleSuspensions ? [{ provide: SALE_SUSPENSION_PENDING, useValue: o.saleSuspensions }] : []),
           { provide: SEARCH_DATABASE, useFactory: (db: Database) => o.searchDatabase ?? db, inject: [DATABASE] },
           // 0건 제안은 메모리 사전이 답한다(ADR-0271 결정 13). 사전이 아직 준비되지 않았으면 search_term으로 대신한다.
           // 한 글자 입력의 단계별 후보 읽기(결정 25)는 사전이 첫 통째로 읽기를 마친 뒤에만 쓴다(그 전에는 지금 질의)
@@ -362,6 +366,7 @@ export class CatalogModule implements NestModule {
         { provide: SALE_CONFIG_METRICS, useValue: o.saleConfigMetrics ?? new SaleConfigMetrics() },
         { provide: PAYOUT_REGISTRATION, useValue: o.payoutRegistration ?? new UnavailablePayoutRegistration() },
         ...(o.pgDefaults ? [{ provide: PG_DEFAULTS, useValue: o.pgDefaults }] : []),
+        ...(o.saleSuspensions ? [{ provide: SALE_SUSPENSION_PENDING, useValue: o.saleSuspensions }] : []),
         { provide: SEARCH_INDEX, useFactory: (catalog: MemoryCatalogRepository, origin: string, clock: Clock) => new MemorySearchIndex(catalog, origin, clock), inject: [CATALOG_REPOSITORY, IMAGE_ORIGIN, CLOCK] },
         // 메모리 검색은 저장소를 그때그때 읽으므로 따로 동기화하지 않는다
         { provide: PRODUCTION_SEARCH_SYNC, useValue: new NoopProductionSearchSync() },

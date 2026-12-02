@@ -17,6 +17,8 @@ export { DrizzlePromoterStore } from './adapters/db/drizzle-promoter-store.js';
 export { MemoryPromoterStore } from './adapters/memory-promoter-store.js';
 export { DrizzleCommissionRate } from './adapters/db/drizzle-commission-rate.js';
 export { HttpOpsApprovals, MemoryOpsApprovals, UnavailableOpsApprovals } from './adapters/http-ops-approvals.js';
+export { HttpOpsSaleSuspensions, OPS_SALE_SUSPENSION_TIMEOUT_MS } from './adapters/http-ops-sale-suspensions.js';
+export { SALE_SUSPENSION_PENDING, type SaleSuspensionPendingLookup } from './domain/sale-suspension-port.js';
 export { ApplyContractApproval, Promoters } from './application/promoters.js';
 export { OPS_APPROVAL_CLIENT, PROMOTER_STORE, type OpsApprovalClient, type PromoterStore } from './domain/promoter-ports.js';
 export type { ContractTerms, ContractTermsChange, GuaranteeKind, PromoterContractPeriod, PromoterDetail, PromoterPage, PromoterSummary, SellerInfo } from './domain/promoter-contract.js';

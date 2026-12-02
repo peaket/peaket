@@ -314,6 +314,18 @@ export class MemoryCommandStore extends CommandStoreBase {
     return { items: page, ...(items.length > query.limit && last ? { nextCursor: encodeCursor(last) } : {}) };
   }
 
+  /** 그 회차들 가운데 SALE_STOP·SALE_RESUME가 PENDING_APPROVAL인 회차 ID(ADR-0123, F-07-4) */
+  async pendingSaleSuspensions(eventIds: readonly string[]): Promise<readonly string[]> {
+    const want = new Set(eventIds.map((id) => id.toLowerCase()));
+    const found = new Set<string>();
+    for (const row of this.#rows.values()) {
+      if (row.eventId === undefined || !want.has(row.eventId.toLowerCase())) continue;
+      if (row.type !== 'SALE_STOP' && row.type !== 'SALE_RESUME') continue;
+      if (row.state === 'PENDING_APPROVAL') found.add(row.eventId);
+    }
+    return [...found];
+  }
+
   async mutate<T>(commandId: string, fn: (w: CommandWriter) => Promise<T>): Promise<T | undefined> {
     if (!this.#rows.has(commandId)) return undefined;
     return this.#lock(commandId, () => this.#write(commandId, fn));

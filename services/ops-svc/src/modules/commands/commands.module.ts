@@ -36,6 +36,7 @@ import { CommandDryRunsController } from './inbound/command-dry-runs.controller.
 import { CommandMaintenanceJob, type CommandMaintenanceOptions } from './inbound/command-maintenance.job.js';
 import { CommandsController } from './inbound/commands.controller.js';
 import { InternalCommandEventsController } from './inbound/internal-command-events.controller.js';
+import { InternalSaleSuspensionsController } from './inbound/internal-sale-suspensions.controller.js';
 import { PostReviewController } from './inbound/post-review.controller.js';
 import { COMMAND_EXECUTOR, COMMAND_MAINTENANCE_EXTRAS, COMMAND_MAINTENANCE_OPTIONS, COMMAND_OPS_EVENTS, COMMAND_REAUTH, COMMAND_SECURITY_EVENTS, COMMAND_SIGNALS, COMMAND_STORE } from './tokens.js';
 
@@ -190,7 +191,7 @@ export class CommandsModule {
     ];
     return {
       module: CommandsModule,
-      controllers: [CommandsController, CommandDryRunsController, InternalCommandEventsController, PostReviewController],
+      controllers: [CommandsController, CommandDryRunsController, InternalCommandEventsController, InternalSaleSuspensionsController, PostReviewController],
       providers,
       exports: [MaintainCommands, COMMAND_SIGNALS, PostReviews, ControlDispatcher],
     };

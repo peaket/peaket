@@ -338,7 +338,8 @@ export class DrizzleSaleStore implements SaleStore {
       select p.id, p.title, p.promoter_id, pr.legal_name as promoter_name, p.sale_review, p.sale_approved_at, p.sale_submitted_at,
              coalesce(p.sale_submitted_at, p.sale_approved_at, p.created_at) as sort_at,
              (select min(e.open_at) from event e where e.production_id = p.id and e.status <> 'CANCELLED') as first_open_at,
-             (select count(*)::int from event e where e.production_id = p.id and e.status <> 'CANCELLED') as event_count
+             (select count(*)::int from event e where e.production_id = p.id and e.status <> 'CANCELLED') as event_count,
+             (select coalesce(array_agg(e.id::text order by e.id), '{}'::text[]) from event e where e.production_id = p.id and e.status <> 'CANCELLED') as event_ids
         from production p
         join promoter pr on pr.id = p.promoter_id
        where p.sale_review in (${inList}) ${after}
@@ -355,6 +356,7 @@ export class DrizzleSaleStore implements SaleStore {
       sort_at: Date | string;
       first_open_at: Date | string | null;
       event_count: number;
+      event_ids: string[] | null;
     }[];
     const page = rows.slice(0, q.limit);
     const items = page.map((x) => ({
@@ -368,6 +370,7 @@ export class DrizzleSaleStore implements SaleStore {
       firstOpenAt: x.first_open_at === null ? null : new Date(x.first_open_at),
       eventCount: x.event_count,
       suspensionApprovalPending: false,
+      eventIds: x.event_ids ?? [],
     }));
     const last = items[items.length - 1];
     return { items, nextCursor: rows.length > q.limit && last ? encodeSaleReviewCursor(new Date(page[page.length - 1]!.sort_at), last.productionId) : null };
