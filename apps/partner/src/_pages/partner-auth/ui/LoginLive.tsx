@@ -10,6 +10,7 @@ import { createPartnerLoginSession } from '@/shared/api/partner-live';
 import {
   loginDestination,
   loginFailureText,
+  loginCodeValid,
   loginRetryable,
   loginViewStateOf,
   lockedBodyOf,
@@ -17,7 +18,7 @@ import {
   remainingAttemptsText,
   submitCode,
   submitPassword,
-  totpCodeValid,
+  type LoginCodeMode,
   type LoginFailure,
   type LoginTransport,
 } from '../model/login-live';
@@ -32,6 +33,7 @@ export function LoginLive() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
+  const [codeMode, setCodeMode] = useState<LoginCodeMode>('totp');
   const [loginStep, setLoginStep] = useState('');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<LoginFailure | null>(null);
@@ -45,12 +47,13 @@ export function LoginLive() {
   const credentialsBanner = failure?.kind === 'credentials' ? failure : null;
   const inlineError =
     localError ??
-    (failure && failure.kind !== 'credentials' && failure.kind !== 'locked' ? loginFailureText(failure) : null);
+    (failure && failure.kind !== 'credentials' && failure.kind !== 'locked' ? loginFailureText(failure, codeMode) : null);
 
   function clearStepTwo() {
     setStep(1);
     setLoginStep('');
     setCode('');
+    setCodeMode('totp');
     setFailure(null);
     setLocalError(null);
   }
@@ -102,8 +105,8 @@ export function LoginLive() {
       return;
     }
     const codeValue = (value ?? code).replace(/\s/g, '');
-    if (!totpCodeValid(codeValue)) {
-      setLocalError('인증 앱의 6자리 코드를 적어 주세요');
+    if (!loginCodeValid(codeValue, codeMode)) {
+      setLocalError(codeMode === 'recovery' ? '복구 코드 16자를 적어 주세요' : '인증 앱의 6자리 코드를 적어 주세요');
       return;
     }
     inFlight.current = true;
@@ -248,7 +251,7 @@ export function LoginLive() {
             <span className="fw-b" style={{ color: 'var(--text)' }}>
               {email}
             </span>{' '}
-            계정입니다. 휴대폰의 인증 앱을 여세요.
+            {codeMode === 'recovery' ? '계정입니다. 보관해 둔 복구 코드를 여세요.' : '계정입니다. 휴대폰의 인증 앱을 여세요.'}
           </p>
           {inlineError ? (
             <span className="error-msg" id="login-error" role="alert">
@@ -256,31 +259,75 @@ export function LoginLive() {
               {inlineError}
             </span>
           ) : null}
-          <form className="col" style={{ gap: 16 }} aria-label="2단계 인증 앱 코드" aria-busy={busy || undefined} onSubmit={onSubmitCode}>
+          <form className="col" style={{ gap: 16 }} aria-label={codeMode === 'recovery' ? '2단계 복구 코드' : '2단계 인증 앱 코드'} aria-busy={busy || undefined} onSubmit={onSubmitCode}>
             <div className="field">
-              <label className="label" htmlFor="s2-otp">
-                인증 앱의 6자리 코드
-              </label>
-              <input
-                className="otp-input"
-                id="s2-otp"
-                name="code"
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                pattern="[0-9]*"
-                autoFocus
-                value={code}
-                readOnly={busy}
-                onChange={(e) => setCode(e.target.value)}
-                aria-invalid={failure?.kind === 'code' || inlineError ? 'true' : undefined}
-                aria-describedby={inlineError ? 's2-otp-h login-error' : 's2-otp-h'}
-              />
-              <span className="hint" id="s2-otp-h">
-                이 단계로 오면 첫 칸에 바로 입력할 수 있습니다
-              </span>
+              {codeMode === 'recovery' ? (
+                <>
+                  <label className="label" htmlFor="s2-recovery">
+                    복구 코드
+                  </label>
+                  <input
+                    className="input mono"
+                    id="s2-recovery"
+                    name="code"
+                    type="text"
+                    autoComplete="off"
+                    spellCheck={false}
+                    maxLength={19}
+                    autoFocus
+                    value={code}
+                    readOnly={busy}
+                    placeholder="XXXX-XXXX-XXXX-XXXX"
+                    onChange={(e) => setCode(e.target.value)}
+                    aria-invalid={failure?.kind === 'code' || inlineError ? 'true' : undefined}
+                    aria-describedby={inlineError ? 's2-recovery-h login-error' : 's2-recovery-h'}
+                  />
+                  <span className="hint" id="s2-recovery-h">
+                    복구 코드 하나는 한 번만 쓸 수 있습니다
+                  </span>
+                </>
+              ) : (
+                <>
+                  <label className="label" htmlFor="s2-otp">
+                    인증 앱의 6자리 코드
+                  </label>
+                  <input
+                    className="otp-input"
+                    id="s2-otp"
+                    name="code"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    pattern="[0-9]*"
+                    autoFocus
+                    value={code}
+                    readOnly={busy}
+                    onChange={(e) => setCode(e.target.value)}
+                    aria-invalid={failure?.kind === 'code' || inlineError ? 'true' : undefined}
+                    aria-describedby={inlineError ? 's2-otp-h login-error' : 's2-otp-h'}
+                  />
+                  <span className="hint" id="s2-otp-h">
+                    이 단계로 오면 첫 칸에 바로 입력할 수 있습니다
+                  </span>
+                </>
+              )}
             </div>
+            <button
+              className="link-more"
+              type="button"
+              style={{ alignSelf: 'flex-start', background: 'transparent', border: 0, padding: 0, cursor: 'pointer' }}
+              disabled={busy}
+              onClick={() => {
+                setCodeMode(codeMode === 'totp' ? 'recovery' : 'totp');
+                setCode('');
+                setFailure(null);
+                setLocalError(null);
+              }}
+            >
+              {codeMode === 'totp' ? '복구 코드로 로그인' : '인증 앱 코드로 로그인'}
+              <i className="ic ic-chevron-right" aria-hidden="true" />
+            </button>
             <div className="row" style={{ gap: 8 }}>
               <button className="btn btn-outline btn-lg" type="button" disabled={busy} onClick={backToStepOne}>
                 이전
@@ -292,7 +339,7 @@ export function LoginLive() {
             </div>
             {busy ? (
               <span className="sr-only" role="status">
-                인증 앱 코드를 확인하고 있습니다
+                {codeMode === 'recovery' ? '복구 코드를 확인하고 있습니다' : '인증 앱 코드를 확인하고 있습니다'}
               </span>
             ) : null}
             {failure && loginRetryable(failure) ? (

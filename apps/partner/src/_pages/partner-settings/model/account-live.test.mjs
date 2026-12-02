@@ -21,8 +21,7 @@ const device = (over = {}) => ({
 });
 
 test('I-T53 ③ [ASVS v5.0.0-6.4.4] 보안 요약은 인증 앱 등록 여부와 남은 복구 코드 수를 0~10으로 보이고 화면 모드·재인증 패스키·기기 줄 동작·복구 코드 닫기 상태를 값으로 가른다', async () => {
-  const { accountSecurityView } = await mod();
-  assert.deepEqual(accountSecurityView(setting()), { totpText: '등록됨', recoveryText: '남은 코드 7개', passkeyCount: 1, sessionLimit: 2 });
+  const { accountSecurityView } = await mod();  assert.deepEqual(accountSecurityView(setting()), { totpText: '등록됨', recoveryText: '남은 코드 7개', passkeyCount: 1, sessionLimit: 2 });
   assert.deepEqual(accountSecurityView(setting({ totpRegistered: false, recoveryCodesRemaining: 0, passkeyCount: 0 })), {
     totpText: '등록되지 않음',
     recoveryText: '남은 코드 0개',
@@ -127,4 +126,18 @@ test('I-T53 ③ [ASVS v5.0.0-7.5.1] 재인증·확인 코드·만료·없는 세
   }
   // 그 밖의 연결 실패만 서버 안내로 남긴다
   assert.match(reauthFailureText(new TypeError('fetch failed')), /서버에 연결하지 못했습니다/);
+});
+
+test('F-07-13 T2-① otpauth 주소에서 비밀 키만 뽑아 4자씩 보이고, 주소가 아니거나 secret이 없으면 지어내지 않는다', async () => {
+  const { totpSecretOf, totpSecretText } = await mod();
+  // 20바이트 시드의 base32(32자). URI 인코딩·소문자·padding을 너그럽게 읽는다
+  assert.equal(totpSecretOf('otpauth://totp/PEAKET:partner%40example.test?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=PEAKET'), 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP');
+  assert.equal(totpSecretOf('otpauth://totp/PEAKET:a?secret=jbswy3dpehpk3pxp'), 'JBSWY3DPEHPK3PXP');
+  assert.equal(totpSecretOf('otpauth://totp/PEAKET:a?secret=JBSWY3DP===='), 'JBSWY3DP');
+  assert.equal(totpSecretOf('not-a-url'), '');
+  assert.equal(totpSecretOf('otpauth://totp/PEAKET:a?issuer=PEAKET'), '');
+  assert.equal(totpSecretOf('otpauth://totp/PEAKET:a?secret=not base32!'), '');
+  // 4자씩 띄우되 원문 글자는 바꾸지 않는다
+  assert.equal(totpSecretText('JBSWY3DPEHPK3PXP'), 'JBSW Y3DP EHPK 3PXP');
+  assert.equal(totpSecretText(''), '');
 });

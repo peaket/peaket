@@ -14,7 +14,7 @@ import {
 import { isProblem } from '@/shared/api/problem';
 import { ErrorCard, LoadingCard, useAsync } from '@/shared/ui/Async';
 import { Modal } from '@/shared/ui/Modal';
-import { accountSecurityProblemMessage, accountSecurityView, deviceRowActions, deviceSessionsView, reauthFailureText, recoveryCodeDialogState, reauthWithPasskey } from '../../model/account-live';
+import { accountSecurityProblemMessage, accountSecurityView, deviceRowActions, deviceSessionsView, reauthFailureText, recoveryCodeDialogState, reauthWithPasskey, totpSecretOf, totpSecretText } from '../../model/account-live';
 
 type Action = 'totp' | 'recovery' | 'device';
 
@@ -36,6 +36,8 @@ export function AccountSecurityLive() {
 
   const view = summary.status === 'ready' ? accountSecurityView(summary.data) : null;
   const devices = sessions.status === 'ready' ? deviceSessionsView(sessions.data, Date.now()) : [];
+  // QR 라이브러리를 더하지 않는다. otpauth 주소와 비밀 키를 글로 보여 사용자가 인증 앱에 직접 넣는다(계획 §감독 4)
+  const totpSecret = otpauthUri ? totpSecretOf(otpauthUri) : '';
 
   function clearSecrets() {
     setPassword('');
@@ -274,6 +276,22 @@ export function AccountSecurityLive() {
           <code className="t-xs" style={{ wordBreak: 'break-all', background: 'var(--surface-muted)', padding: 8, borderRadius: 'var(--r-md)' }}>
             {otpauthUri}
           </code>
+          {totpSecret ? (
+            <div className="field">
+              <span className="label" id="as-totp-secret-l">
+                비밀 키
+              </span>
+              <code
+                className="t-sm"
+                id="as-totp-secret"
+                aria-labelledby="as-totp-secret-l"
+                data-testid="totp-secret"
+                style={{ wordBreak: 'break-all', background: 'var(--surface-muted)', padding: 8, borderRadius: 'var(--r-md)' }}
+              >
+                {totpSecretText(totpSecret)}
+              </code>
+            </div>
+          ) : null}
           {error ? (
             <span className="error-msg" role="alert">
               <i className="ic ic-alert-circle" aria-hidden="true" />

@@ -39,6 +39,10 @@ test('I-T53 ③ 실제 보안 줄은 partner-live의 여섯 함수만 부르고 
   assert.doesNotMatch(live, /\bfetch\s*\(/);
   // QR 라이브러리가 없어 otpauth 주소와 비밀 키를 글로 보인다(계획 §4 [가정])
   assert.match(live, /otpauthUri/);
+  assert.match(live, /totpSecretOf\(/);
+  assert.match(live, /totpSecretText\(/);
+  assert.match(live, /비밀 키/);
+  assert.match(live, /data-testid="totp-secret"/);
   assert.doesNotMatch(live, /QRCode|qrcode|qr-code|<canvas|new\s+Canvas/i);
   // IR13-04: 실제 판도 d5 §6.1의 네 줄(비밀번호·인증 앱·패스키·복구 코드)을 그린다.
   // 비밀번호·패스키는 이 기능(F-07-13)이 바꾸지 않으므로 자리만 두고 비활성으로 표시한다.

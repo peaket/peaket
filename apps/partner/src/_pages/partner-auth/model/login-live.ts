@@ -117,13 +117,14 @@ export function lockedBodyOf(f: Extract<LoginFailure, { kind: 'locked' }>): stri
     : '업무 이메일로 보낸 링크에서 인증 앱 코드를 넣으면 바로 풀립니다';
 }
 
-/** 폼 위 인라인 오류 한 줄. 서버 title·detail 원문은 그대로 보이지 않는다 */
-export function loginFailureText(f: LoginFailure): string {
+/** 폼 위 인라인 오류 한 줄. 서버 title·detail 원문은 그대로 보이지 않는다. 복구 코드 단계는 코드 이름을 바꾼다 */
+export function loginFailureText(f: LoginFailure, mode: LoginCodeMode = 'totp'): string {
+  const codeName = mode === 'recovery' ? '복구 코드' : '인증 앱 코드';
   switch (f.kind) {
     case 'credentials':
       return '이메일이나 비밀번호가 맞지 않습니다';
     case 'code':
-      return f.remainingAttempts === null ? '인증 앱 코드가 맞지 않습니다' : `인증 앱 코드가 맞지 않습니다. ${remainingAttemptsText(f.remainingAttempts)}`;
+      return f.remainingAttempts === null ? `${codeName}가 맞지 않습니다` : `${codeName}가 맞지 않습니다. ${remainingAttemptsText(f.remainingAttempts)}`;
     case 'step-expired':
       return '로그인 단계가 만료되었습니다. 처음부터 다시 로그인해 주세요';
     case 'locked':
@@ -199,7 +200,19 @@ export async function submitCode(
   }
 }
 
-/** 인증 앱 코드 6자리(복구 코드는 이 화면이 아직 받지 않는다, d5 §6.1) */
+/** 인증 앱 코드 6자리(띄어 쓴 꼴도) 또는 복구 코드 16자(Crockford base32, 붙임표·빈칸 허용) */
+export type LoginCodeMode = 'totp' | 'recovery';
+
 export function totpCodeValid(code: string): boolean {
   return /^\d{6}$/.test(code.replace(/\s/g, ''));
+}
+
+/** 복구 코드 꼴. 서버가 O→0·I/L→1을 맞추므로 화면은 대소문자·붙임표·빈칸만 너그럽게 받는다 */
+export function recoveryCodeValid(code: string): boolean {
+  const clean = code.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+  return /^[0-9A-HJKMNP-TV-Z]{16}$/.test(clean);
+}
+
+export function loginCodeValid(code: string, mode: LoginCodeMode = 'totp'): boolean {
+  return mode === 'recovery' ? recoveryCodeValid(code) : totpCodeValid(code);
 }

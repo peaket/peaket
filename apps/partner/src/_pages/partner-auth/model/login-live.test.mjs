@@ -18,6 +18,8 @@ const {
   loginViewStateOf,
   lockedMinutesOf,
   lockedTitleOf,
+  loginCodeValid,
+  recoveryCodeValid,
   remainingAttemptsText,
   submitCode,
   submitPassword,
@@ -66,6 +68,29 @@ test('② TOTP가 맞으면 DONE이고 파트너 홈(/events)으로 간다', asy
   assert.equal(totpCodeValid('123456'), true);
   assert.equal(totpCodeValid('12345'), false);
   assert.equal(totpCodeValid('12a456'), false);
+});
+
+test('F-07-13 T2-② 복구 코드 모드는 16자 Crockford 코드를 받고 6자리 TOTP와 구분한다', async () => {
+  // 붙임표·빈칸·소문자·헷갈리는 글자(O→0, I/L→1)를 서버와 같은 규칙으로 받는다
+  assert.equal(recoveryCodeValid('ABCD-EFGH-JKMN-PQRS'), true);
+  assert.equal(recoveryCodeValid('abcd efgh jkmn pqrs'), true);
+  assert.equal(recoveryCodeValid('O123-I456-7890-ABCD'), true);
+  assert.equal(recoveryCodeValid('ABCD-EFGH-JKMN-PQR'), false);
+  assert.equal(recoveryCodeValid('123456'), false);
+  assert.equal(totpCodeValid('ABCD-EFGH-JKMN-PQRS'), false);
+  assert.equal(loginCodeValid('123456', 'totp'), true);
+  assert.equal(loginCodeValid('ABCD-EFGH-JKMN-PQRS', 'totp'), false);
+  assert.equal(loginCodeValid('123456', 'recovery'), false);
+  assert.equal(loginCodeValid('ABCD-EFGH-JKMN-PQRS', 'recovery'), true);
+  // 같은 401 코드 오류도 복구 코드 단계에서는 그 이름으로 안내한다
+  const codeFailure = { kind: 'code', remainingAttempts: 2 };
+  assert.match(loginFailureText(codeFailure), /인증 앱 코드/);
+  assert.match(loginFailureText(codeFailure, 'recovery'), /복구 코드/);
+
+  // 복구 코드는 화면이 바꾸지 않고 서버 본문 code에만 싣는다(서버가 정규화한다)
+  const transport = transportOf({ next: 'DONE' });
+  assert.deepEqual(await submitCode(transport, { loginStep: 'c'.repeat(43), code: 'ABCD-EFGH-JKMN-PQRS' }), { kind: 'done' });
+  assert.deepEqual(transport.calls, [{ loginStep: 'c'.repeat(43), code: 'ABCD-EFGH-JKMN-PQRS' }]);
 });
 
 test('③ 401 admin-login-failed는 남은 시도와 사람 확인 여부로 실패·반복 실패에 모인다', async () => {
@@ -176,6 +201,11 @@ test('배선: LoginLive는 실제 생성 클라이언트를 쓰고, 연타를 �
   assert.match(live, /disabled=\{busy\}/);
   assert.match(live, /aria-busy=\{busy \|\| undefined\}/);
   assert.equal(/ops@stella\.example|0000000000000000/.test(live), false, '목업 이메일·비밀번호를 남기면 안 된다');
+  // F-07-13 T2: d5 §6.1의 '복구 코드로 로그인'을 실제 2단계에 잇는다(코드는 서버 본문 code 하나)
+  assert.match(live, /codeMode/);
+  assert.match(live, /복구 코드로 로그인/);
+  assert.match(live, /loginCodeValid\(/);
+  assert.match(live, /s2-recovery/);
   const api = readFileSync(new URL('../../../shared/api/partner-live.ts', import.meta.url), 'utf8');
   assert.match(api, /export async function createPartnerLoginSession/);
   assert.match(api, /OPERATIONS\.createPartnerAuthSession/);

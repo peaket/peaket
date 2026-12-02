@@ -102,6 +102,25 @@ export function recoveryCodeDialogState(codesSaved: boolean): { closeEnabled: bo
   return { closeEnabled: codesSaved === true };
 }
 
+/**
+ * otpauth 주소에서 비밀 키(base32)만 뽑는다. QR 라이브러리를 더하지 않고 화면이 비밀 키를 글자로 보이게 한다(F-07-13 T2).
+ * 주소가 아니거나 secret이 base32 꼴이 아니면 빈 문자열이다(지어내지 않는다).
+ */
+export function totpSecretOf(otpauthUri: string): string {
+  try {
+    const secret = new URL(otpauthUri).searchParams.get('secret') ?? '';
+    return /^[A-Z2-7]+=*$/i.test(secret) ? secret.replace(/=+$/, '').toUpperCase() : '';
+  } catch {
+    return '';
+  }
+}
+
+/** 비밀 키를 인증 앱에 넣기 쉽게 4자씩 띄운다(원문은 바꾸지 않는다) */
+export function totpSecretText(secret: string): string {
+  const clean = secret.replace(/\s/g, '').toUpperCase();
+  return clean.match(/.{1,4}/g)?.join(' ') ?? '';
+}
+
 export interface SecurityProblem {
   status: number;
   type?: string;

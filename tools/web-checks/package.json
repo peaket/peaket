@@ -19,6 +19,7 @@
     "ds": "playwright test -c playwright.ds.config.mjs",
     "csp": "playwright test -c playwright.csp.config.mjs",
     "reflow": "playwright test -c playwright.reflow.config.mjs",
+    "partner-account-security": "playwright test -c playwright.partner-account-security.config.mjs",
     "rich-text:build": "node rich-text/build.mjs",
     "rich-text": "playwright test -c playwright.rich-text.config.mjs",
     "queue-room:build": "node queue-room/build.mjs",
@@ -31,7 +32,8 @@
     "console-remotes": "playwright test -c playwright.console-remotes.config.mjs",
     "console-baseline": "playwright test -c playwright.console-baseline.config.mjs",
     "scanner-enroll": "playwright test -c playwright.scanner-enroll.config.mjs",
-    "scanner-scan": "playwright test -c playwright.scanner-scan.config.mjs"
+    "scanner-scan": "playwright test -c playwright.scanner-scan.config.mjs",
+    "forensics": "playwright test -c playwright.forensics.config.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
