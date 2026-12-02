@@ -484,6 +484,16 @@ export async function applySeed(o = {}) {
   const partnerHeaders = { cookie: cookieHeader(partner.cookies), origin: demoOrigins().partner, 'sec-fetch-site': 'same-origin' };
   const ops = await demoAuth('admin', 'sujin');
   const opsHeaders = { cookie: cookieHeader(ops.cookies), origin: demoOrigins().console, 'sec-fetch-site': 'same-origin' };
+  // 0033의 첫 계약 백필은 마이그레이션 때 이미 있던 promoter만 채운다. 시드는 그 뒤에 promoter를 만들므로
+  // 관제 파트너 상세(GET /v1/ops/promoters/{id})가 계약 없음(404)이 되지 않게 첫 계약을 함께 만든다.
+  if (promoterId) {
+    await psql(
+      'peaket_demo_core',
+      `insert into promoter_contract (id, promoter_id, commission_rate_bp, guarantee_rate_bp, guarantee_kind, valid_during, approval_id, created_at)
+       select gen_random_uuid(), ${sqlLiteral(promoterId)}::uuid, 1000, 1000, 'DEPOSIT', tstzrange(now(), null, '[)'), null, now()
+       where not exists (select 1 from promoter_contract where promoter_id = ${sqlLiteral(promoterId)}::uuid)`,
+    );
+  }
 
   const counts = { productions: 0, events: 0, seatMaps: 0, purchaseSeatMaps: 0, staff: 0, devices: 0 };
   const places = await ensurePlaces(seed, promoterId);
