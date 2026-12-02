@@ -16,7 +16,7 @@ import { DEMO_SEED_FILE, demoUuid, readSeed } from './demo-auth.mjs';
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const IDENTITY_SEED = join(REPO, 'services', 'identity-svc', 'scripts', 'seed-demo.mjs');
 const CORE_SEED = join(REPO, 'services', 'core-svc', 'scripts', 'seed-demo.mjs');
-const ADMIN_KEYS = ['sujin', 'minho', 'seoyeon', 'daeun', 'jun', 'second-commander', 'stella-admin'];
+const ADMIN_KEYS = ['sujin', 'minho', 'seoyeon', 'daeun', 'jun', 'second-commander', 'stella-admin', 'stella-member'];
 const FAN_KEYS = ['jimin', 'haneul', 'doyun', 'newbie'];
 const PASSKEY_KEYS = ['sujin', 'second-commander', 'stella-admin'];
 
@@ -134,9 +134,9 @@ test('DS-05 시드 참조가 맞고 개수가 계획·d5 §10.3과 같다', () =
   const result = checkSeed();
   assert.equal(result.ok, true, `시드 검사 실패: ${result.problems.join('; ')}`);
   assert.deepEqual(result.counts, {
-    accounts: 11,
+    accounts: 12,
     fans: 4,
-    admins: 7,
+    admins: 8,
     passkeys: 3,
     promoters: 1,
     productions: 4,

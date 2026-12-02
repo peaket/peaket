@@ -132,6 +132,21 @@ export function prepareDemoSecrets(o = {}) {
         changed = true;
       }
     }
+    // 시드에 관리 계정·패스키가 늘면 기존 비밀 파일에도 그 값만 더한다(있던 값은 바꾸지 않는다)
+    secrets.accounts ??= {};
+    secrets.passkeys ??= {};
+    for (const a of seed.accounts) {
+      if (a.kind === 'admin' && !secrets.accounts[a.key]) {
+        secrets.accounts[a.key] = { password: randomBytes(18).toString('base64url'), totpSeed: base32(randomBytes(20)) };
+        changed = true;
+      }
+    }
+    for (const p of seed.adminPasskeys ?? []) {
+      if (!secrets.passkeys[p.accountKey]) {
+        secrets.passkeys[p.accountKey] = passkeyMaterial(p.name);
+        changed = true;
+      }
+    }
     if (changed) writeSecretJson(secretsFile, secrets);
     return { secrets, bootstrap: bootstrapOf(seed, secrets, seedFile) };
   }

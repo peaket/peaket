@@ -68,7 +68,11 @@ test('데모 인증 계약: 부트스트랩은 관리 계정 전부·promoter·�
   }
   // 패스키가 있는 계정만 자격을 싣는다
   for (const key of ['sujin', 'second-commander', 'stella-admin']) assert.equal(bootstrap.accounts.find((a) => a.key === key)?.passkeys.length, 1, `${key} 패스키`);
-  for (const key of ['minho', 'seoyeon', 'daeun', 'jun']) assert.equal(bootstrap.accounts.find((a) => a.key === key)?.passkeys.length, 0, `${key}는 패스키가 없다`);
+  for (const key of ['minho', 'seoyeon', 'daeun', 'jun', 'stella-member']) assert.equal(bootstrap.accounts.find((a) => a.key === key)?.passkeys.length, 0, `${key}는 패스키가 없다`);
+  // 파트너 실무자 계정은 같은 테넌트의 partner_member이고, 관리자 전용 화면을 보는 데 쓴다
+  const member = bootstrap.accounts.find((a) => a.key === 'stella-member');
+  assert.equal(member?.role, 'partner_member');
+  assert.equal(member?.promoterId, bootstrap.promoters[0].id);
   // 같은 시드·비밀이면 같은 ID(두 번 넣어도 키가 같다)
   assert.deepEqual(bootstrapOf(seed, fakeSecrets()), bootstrap);
 });
@@ -150,6 +154,20 @@ test('W12S-04 ① 새로 만든 데모 비밀 파일의 serverActionsKey는 서�
     assert.equal(Buffer.from(key, 'base64').length, 32, 'serverActionsKey가 32바이트가 아니다');
     assert.equal(out.secrets.serverActionsKey, key, '돌려준 비밀과 파일의 serverActionsKey가 다르다');
     assert.notEqual(key, OLD_DEMO_KEY, '예전 데모 상수를 그대로 쓴다');
+  });
+});
+
+test('데모 인증 계약: 기존 비밀 파일에 시드에 새로 더한 관리 계정의 비밀만 채운다', async () => {
+  await withTempSecrets(({ file }) => {
+    const first = prepareDemoSecrets({ secretsFile: file('a') });
+    const stored = JSON.parse(readFileSync(file('a'), 'utf8'));
+    const before = stored.accounts.sujin;
+    delete stored.accounts['stella-member'];
+    writeFileSync(file('a'), JSON.stringify(stored), { mode: 0o600 });
+    const next = prepareDemoSecrets({ secretsFile: file('a') });
+    assert.ok(next.secrets.accounts['stella-member']?.password, '새 관리 계정의 비밀을 채우지 않았다');
+    assert.deepEqual(next.secrets.accounts.sujin, before, '있던 계정의 비밀을 바꿨다');
+    assert.equal(first.secrets.accounts.sujin.password, before.password);
   });
 });
 

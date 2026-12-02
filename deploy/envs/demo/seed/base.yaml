@@ -22,6 +22,8 @@ accounts:
   - { key: second-commander, kind: admin, provider: LOCAL, providerUserId: second-commander, email: second@peaket.test, displayName: 두 번째 commander, role: commander, passwordEnv: DEMO_SECOND_COMMANDER_PASSWORD, totpEnv: DEMO_SECOND_COMMANDER_TOTP }
   # 파트너 관리자(스텔라엔터테인먼트). promoterId는 부트스트랩이 만든 promoter 행과 같다
   - { key: stella-admin, kind: admin, provider: LOCAL, providerUserId: stella-admin, email: stella-admin@peaket.test, displayName: 스텔라 관리자, role: partner_admin, promoterKey: stella, passwordEnv: DEMO_STELLA_ADMIN_PASSWORD, totpEnv: DEMO_STELLA_ADMIN_TOTP }
+  # 파트너 실무자(partner_member). 관리자 전용 단추가 비활성·403인지 화면에서 보는 데 쓴다
+  - { key: stella-member, kind: admin, provider: LOCAL, providerUserId: stella-member, email: stella-member@peaket.test, displayName: 스텔라 실무자, role: partner_member, promoterKey: stella, passwordEnv: DEMO_STELLA_MEMBER_PASSWORD, totpEnv: DEMO_STELLA_MEMBER_TOTP }
 
 # 2인 승인·판매 재개에 필요한 패스키(공개키·자격 ID·서명 횟수 0). 개인키는 .cache에만 두고 CDP 가상 인증기가 쓴다
 adminPasskeys:
