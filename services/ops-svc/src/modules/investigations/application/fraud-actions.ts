@@ -640,11 +640,16 @@ export class FraudActions {
     return this.#approvalView((await this.d.approvals.get(approvalId))!, (await this.d.store.getCase(r.caseId)) ?? next.next);
   }
 
-  async receiveObjection(caseId: string, body: { appealId: string; accountId: string; party: 'PAYER' | 'HOLDER'; submittedAt: string }): Promise<{ result: string; status?: number }> {
+  async receiveObjection(
+    caseId: string,
+    body: { appealId: string; accountId: string; party: 'PAYER' | 'HOLDER'; submittedAt: string },
+  ): Promise<{ result: string; caseId: string; assigneeId: string }> {
     const nowMs = Date.parse(body.submittedAt);
     if (!Number.isFinite(nowMs)) throw bareProblem('invalid-time', 400, '접수 시각이 올바르지 않습니다');
     const c = await this.d.store.getCase(caseId);
     if (!c) throw bareProblem('not-found', 404, '사건을 찾을 수 없습니다');
+    // core support가 CS 처리함 APPEAL 건에 조사관(assignee)을 싣는다(R-T32 ④). 사건과 함께 돌려준다
+    const target = { caseId: c.caseId, assigneeId: c.assigneeId };
     if (body.party === 'HOLDER') {
       if (c.status !== 'ACTIONED' && c.status !== 'OBJECTED') throw bareProblem('fraud-case-state', 409, '이 사건 상태에서는 받은 사람 진술을 받을 수 없습니다');
       if (c.appealDueAtMs !== null && this.d.now() >= c.appealDueAtMs) throw bareProblem('fraud-case-state', 409, '소명 기한이 지났습니다');
@@ -662,7 +667,7 @@ export class FraudActions {
         }
         if (appeal.result === 'EXPIRED') await this.d.notifier.objectionDecided({ eventId: c.eventId, caseId, accountId: body.accountId, decision: 'REJECTED', reason: '기한 경과', restrictionLifted: false });
         await this.#syncAppealCopy(appeal.next, body.accountId, body.party, nowMs);
-        return { result: appeal.result };
+        return { result: appeal.result, ...target };
       }
     }
     const r = this.#domain(() => receiveObjection({ case: c, accountId: body.accountId, party: body.party, appealId: body.appealId, nowMs }));
@@ -673,7 +678,7 @@ export class FraudActions {
     }
     if (r.result === 'EXPIRED') await this.d.notifier.objectionDecided({ eventId: c.eventId, caseId, accountId: body.accountId, decision: 'REJECTED', reason: '기한 경과', restrictionLifted: false });
     if (r.result === 'ACCEPTED' || r.result === 'HOLDER_STATEMENT') await this.#syncAppealCopy(r.next, body.accountId, body.party, nowMs);
-    return { result: r.result };
+    return { result: r.result, ...target };
   }
 
   /** 소명 접수·이의 접수 뒤 팬 화면 사본(sup:far)을 새 상태·판으로 다시 쓴다. 실패는 접수를 막지 않는다 */
@@ -689,7 +694,7 @@ export class FraudActions {
   }
 
   /** 사유 FRAUD 예매 제한에 낸 소명(RESTRICTION)을 그 제한의 사건에 잇는다(R-T32 ⑥). 대상 계정이 다르면 없는 것과 같이 404다 */
-  async receiveRestrictionAppeal(restrictionId: string, body: { appealId: string; accountId: string; submittedAt: string }): Promise<{ result: string }> {
+  async receiveRestrictionAppeal(restrictionId: string, body: { appealId: string; accountId: string; submittedAt: string }): Promise<{ result: string; caseId: string; assigneeId: string }> {
     const target = await this.d.restrictionRows?.caseOfRestriction?.(restrictionId);
     if (!target || target.accountId !== body.accountId) throw bareProblem('not-found', 404, '소명 대상을 찾을 수 없습니다');
     return this.receiveObjection(target.caseId, { ...body, party: 'PAYER' });

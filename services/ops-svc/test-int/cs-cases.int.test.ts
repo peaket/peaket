@@ -124,6 +124,23 @@ describe('실제 DB 위 건 받기 [R-T48 ①②]', () => {
     expect(await q('select case_id, kind from cs_case_request where event_key = $1', [body.eventKey])).toEqual([{ case_id: r.caseId, kind: 'DISPUTE' }]);
   });
 
+  // F-06-9 T2(연결): core notify가 영구 반송·스팸·DEAD·EXPIRED 때 보내는 건. 대상 = deliveryId, 기한 1영업일 [가정]
+  test('F-06-9 T2 NOTIFICATION_UNDELIVERED를 deliveryId 대상·1영업일 기한으로 받는다', async () => {
+    const deliveryId = randomUUID();
+    const body = caseRequest('NOTIFICATION_UNDELIVERED', { sourceId: deliveryId, eventKey: `notify-undelivered:${deliveryId}`, category: 'BOUNCED' });
+    const r = await intake(body);
+    const row = (await q<Record<string, unknown>>('select kind, status, category, progress_due_at, result_due_at, next_due_at from cs_case where id = $1', [r.caseId]))[0]!;
+    expect({ ...row, progress_due_at: iso(row.progress_due_at), result_due_at: iso(row.result_due_at), next_due_at: iso(row.next_due_at) }).toEqual({
+      kind: 'NOTIFICATION_UNDELIVERED',
+      status: 'OPEN',
+      category: 'BOUNCED',
+      progress_due_at: null,
+      result_due_at: BD1,
+      next_due_at: BD1,
+    });
+    expect(await q('select case_id, kind from cs_case_request where event_key = $1', [body.eventKey])).toEqual([{ case_id: r.caseId, kind: 'NOTIFICATION_UNDELIVERED' }]);
+  });
+
   test('R-T48 ② 같은 eventKey·같은 대상의 다른 eventKey는 같은 건이고, 해결된 건의 같은 eventKey는 새 행 0이다', async () => {
     const body = caseRequest('REFUND_FAILED', { category: 'REFUND' });
     const a = await intake(body);
@@ -152,6 +169,17 @@ describe('실제 DB 위 건 받기 [R-T48 ①②]', () => {
     const row = (await q<Record<string, unknown>>('select kind, target_ref, category, result_due_at from cs_case where id = $1', [r.caseId]))[0]!;
     expect({ ...row, result_due_at: iso(row.result_due_at) }).toEqual({ kind: 'INQUIRY', target_ref: body.sourceId, category: 'MERCH', result_due_at: BD3 });
     expect(await q('select case_id from cs_case_request where event_key = $1', [body.eventKey])).toEqual([{ case_id: r.caseId }]);
+  });
+
+  test('F-06-4 R-T32 ④ APPEAL·FRAUD_CASE 건은 조사관(assignee)을 저장하고 같은 eventKey는 한 건이다', async () => {
+    const investigator = identity.ops('cs_lead')['x-user-id']!;
+    const body = { ...caseRequest('APPEAL', { category: 'FRAUD_CASE' }), assignee: investigator };
+    const a = await intake(body);
+    expect(a.accepted).toBe(true);
+    const row = (await q<Record<string, unknown>>('select kind, category, assignee, result_due_at from cs_case where id = $1', [a.caseId]))[0]!;
+    expect({ ...row, result_due_at: iso(row.result_due_at) }).toEqual({ kind: 'APPEAL', category: 'FRAUD_CASE', assignee: investigator, result_due_at: BD3 });
+    expect(await intake(body)).toEqual({ accepted: true, caseId: a.caseId });
+    expect((await q<{ n: string }>("select count(*)::text as n from cs_case where kind = 'APPEAL' and target_ref = $1", [body.sourceId]))[0]!.n).toBe('1');
   });
 
   test('IR-11 TICKET_NOT_ISSUED도 DB에 건을 만든다', async () => {

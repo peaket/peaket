@@ -4,7 +4,7 @@
 // 소명은 core DB에 두고, FRAUD_CASE만 ops-svc 내부 경로로 잇는다. 화면용 사본은 판이 클 때만 바뀐다.
 // 이 시험은 실제 MemorySupportAppealStore·MemoryFraudAppealViews를 쓴다(TR-03).
 import 'reflect-metadata';
-import { createService, fakeClock } from '@peaket/platform';
+import { createService, fakeClock, ProblemError } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
@@ -15,6 +15,7 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const CASE = '0194b220-0000-7000-8000-000000000301';
 const T1 = '0194b220-0000-7000-8000-000000000401';
+const INVESTIGATOR = '0194b220-0000-7000-8000-000000000501';
 const iso = (ms: number) => new Date(ms).toISOString();
 
 /** 구현 전에는 모듈이 없어 실패하고, 구현 뒤에는 같은 이름을 쓴다(문자열 동적 import라 타입 검사를 깨지 않는다). */
@@ -22,18 +23,36 @@ const loadSupport = async (): Promise<any> => import(new URL('../src/modules/sup
 
 class FakeFraudCases {
   readonly calls: any[] = [];
-  result: 'SUBMITTED' | 'OBJECTION_SUBMITTED' | 'EXPIRED' | 'INVALID' = 'SUBMITTED';
+  result: 'SUBMITTED' | 'ACCEPTED' | 'HOLDER_STATEMENT' | 'EXPIRED' | 'INVALID' = 'SUBMITTED';
+  caseId?: string;
+  assigneeId?: string;
   async submit(i: any) {
     this.calls.push(i);
-    return { result: this.result };
+    return { result: this.result, ...(this.caseId ? { caseId: this.caseId } : {}), ...(this.assigneeId ? { assigneeId: this.assigneeId } : {}) };
   }
 }
 
 class FakeTargets {
   readonly calls: any[] = [];
+  result: 'SUBMITTED' | 'ACCEPTED' | 'EXPIRED' | 'INVALID' | 'UNAVAILABLE' = 'UNAVAILABLE';
+  caseId?: string;
+  assigneeId?: string;
+  failure?: unknown;
   async submit(i: any) {
     this.calls.push(i);
-    return { result: 'UNAVAILABLE' as const };
+    if (this.failure) throw this.failure;
+    return { result: this.result, ...(this.caseId ? { caseId: this.caseId } : {}), ...(this.assigneeId ? { assigneeId: this.assigneeId } : {}) };
+  }
+}
+
+class FakeCaseRequests {
+  readonly calls: any[] = [];
+  accepted = true;
+  failure?: unknown;
+  async request(i: any) {
+    this.calls.push(i);
+    if (this.failure) throw this.failure;
+    return { accepted: this.accepted };
   }
 }
 
@@ -42,6 +61,7 @@ let appeals: any;
 let views: any;
 const fraudCases = new FakeFraudCases();
 const targets = new FakeTargets();
+const caseRequests = new FakeCaseRequests();
 let svc: Awaited<ReturnType<typeof createService>>;
 
 beforeAll(async () => {
@@ -52,7 +72,7 @@ beforeAll(async () => {
     name: 'core-svc',
     module: AppModule.register({
       memory: true,
-      support: { appeals, views, fraudCases, targets, now: () => NOW_MS },
+      support: { appeals, views, fraudCases, targets, caseRequests, now: () => NOW_MS },
     } as never),
     env: { PEAKET_ENV: 'ci' },
     clock: fakeClock({ now: NOW_MS }),
@@ -66,7 +86,16 @@ afterAll(async () => {
 beforeEach(() => {
   fraudCases.calls.length = 0;
   fraudCases.result = 'SUBMITTED';
+  fraudCases.caseId = undefined;
+  fraudCases.assigneeId = undefined;
   targets.calls.length = 0;
+  targets.result = 'UNAVAILABLE';
+  targets.caseId = undefined;
+  targets.assigneeId = undefined;
+  targets.failure = undefined;
+  caseRequests.calls.length = 0;
+  caseRequests.accepted = true;
+  caseRequests.failure = undefined;
 });
 
 const headers = (accountId: string, key: string = randomUUID()) => ({ ...fan(accountId), 'content-type': 'application/json', 'idempotency-key': key });
@@ -161,7 +190,87 @@ describe('support 소명 제출', () => {
     expect(json(r).status).toBe('SUBMITTED');
     expect(fraudCases.calls).toHaveLength(0);
     expect(targets.calls).toHaveLength(1);
+    expect(caseRequests.calls).toHaveLength(0);
     expect(json(await list(me)).items).toHaveLength(1);
+  });
+
+  test('R-T32 ⑥ RESTRICTION 소명은 ops 제한 ID 경로로 잇고 사건 ID를 남기며 CS APPEAL 건을 만든다', async () => {
+    const me = randomUUID();
+    targets.result = 'SUBMITTED';
+    targets.caseId = CASE;
+    targets.assigneeId = INVESTIGATOR;
+    const r = await submit(me, { kind: 'RESTRICTION', targetId: 'restriction-1', body: '사정이 있습니다' });
+    expect(r.statusCode).toBe(201);
+    const body = json(r);
+    expect(body.status).toBe('SUBMITTED');
+    expect(body.caseId).toBe(CASE);
+    expect(targets.calls).toHaveLength(1);
+    expect(targets.calls[0]).toEqual({ appealId: body.appealId, kind: 'RESTRICTION', targetId: 'restriction-1', accountId: me, submittedAt: iso(NOW_MS) });
+    expect(await appeals.get(body.appealId)).toMatchObject({ caseId: CASE, status: 'SUBMITTED' });
+    expect(caseRequests.calls).toHaveLength(1);
+    expect(caseRequests.calls[0]).toEqual({ eventKey: body.appealId, kind: 'APPEAL', sourceId: body.appealId, category: 'RESTRICTION', createdAtMs: NOW_MS });
+    expect(caseRequests.calls[0]).not.toHaveProperty('assignee');
+  });
+
+  test('R-T32 ⑥ ops 404·409·503은 삼키지 않고 같은 상태로 팬에게 전하며 소명을 저장하지 않는다', async () => {
+    const me = randomUUID();
+    targets.failure = new ProblemError({ type: 'not-found', status: 404, title: '소명 대상을 찾을 수 없습니다' });
+    const missing = await submit(me, { kind: 'RESTRICTION', targetId: 'restriction-1', body: '사정이 있습니다' });
+    expect(missing.statusCode).toBe(404);
+    expect(json(missing).type).toContain('not-found');
+
+    targets.failure = new ProblemError({ type: 'appeal-state-invalid', status: 409, title: '지금 상태에서는 소명을 낼 수 없습니다' });
+    const conflict = await submit(me, { kind: 'RESTRICTION', targetId: 'restriction-1', body: '사정이 있습니다' });
+    expect(conflict.statusCode).toBe(409);
+    expect(json(conflict).type).toContain('appeal-state-invalid');
+
+    targets.failure = new Error('ops-svc 연결 실패');
+    const down = await submit(me, { kind: 'RESTRICTION', targetId: 'restriction-1', body: '사정이 있습니다' });
+    expect(down.statusCode).toBe(503);
+    expect(json(down).type).toContain('investigation-link-unavailable');
+
+    expect((await list(me)).statusCode).toBe(200);
+    expect(json(await list(me)).items).toHaveLength(0);
+    expect(caseRequests.calls).toHaveLength(0);
+  });
+
+  test('R-T32 ⑥ ops가 EXPIRED를 주면 소명을 닫고 CS 건을 만들지 않는다', async () => {
+    const me = randomUUID();
+    targets.result = 'EXPIRED';
+    const r = await submit(me, { kind: 'RESTRICTION', targetId: 'restriction-1', body: '기한이 지났습니다' });
+    expect(r.statusCode).toBe(201);
+    expect(json(await list(me)).items[0]).toMatchObject({ status: 'INVALID', result: null });
+    expect(caseRequests.calls).toHaveLength(0);
+  });
+
+  test('R-T32 ④ FRAUD_CASE 소명은 조사관을 assignee로 실은 APPEAL 건을 만들고 기한 경과는 만들지 않는다', async () => {
+    const me = randomUUID();
+    fraudCases.result = 'SUBMITTED';
+    fraudCases.caseId = CASE;
+    fraudCases.assigneeId = INVESTIGATOR;
+    const made = await submit(me, { kind: 'FRAUD_CASE', targetId: CASE, body: '가족이 대신 예매했습니다' });
+    expect(made.statusCode).toBe(201);
+    const body = json(made);
+    expect(body.caseId).toBe(CASE);
+    expect(await appeals.get(body.appealId)).toMatchObject({ caseId: CASE });
+    expect(caseRequests.calls).toHaveLength(1);
+    expect(caseRequests.calls[0]).toMatchObject({ eventKey: body.appealId, kind: 'APPEAL', sourceId: body.appealId, category: 'FRAUD_CASE', assignee: INVESTIGATOR, createdAtMs: NOW_MS });
+
+    fraudCases.result = 'EXPIRED';
+    const expired = await submit(me, { kind: 'FRAUD_CASE', targetId: CASE, body: '기한이 지났습니다' });
+    expect(expired.statusCode).toBe(201);
+    expect(json(await get(me, json(expired).appealId)).status).toBe('INVALID');
+    expect(caseRequests.calls).toHaveLength(1);
+  });
+
+  test('CS 처리함 건을 만들지 못해도 소명 접수는 유지한다(건 생산 실패는 접수를 막지 않는다)', async () => {
+    const me = randomUUID();
+    fraudCases.assigneeId = INVESTIGATOR;
+    caseRequests.failure = new Error('ops-svc 503');
+    const r = await submit(me, { kind: 'FRAUD_CASE', targetId: CASE, body: '가족이 대신 예매했습니다' });
+    expect(r.statusCode).toBe(201);
+    expect(await appeals.get(json(r).appealId)).toMatchObject({ status: 'SUBMITTED' });
+    expect(caseRequests.calls).toHaveLength(1);
   });
 
   test('C-T70 ④ ops가 INVALID·EXPIRED를 주면 소명을 닫는다', async () => {

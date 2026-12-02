@@ -12,7 +12,7 @@ const BodySchema = z
     submittedAt: z.string().min(1),
   })
   .strict();
-const View = z.object({ result: z.string() });
+const View = z.object({ result: z.string(), caseId: z.uuid().optional(), assigneeId: z.uuid().optional() });
 const RestrictionBody = z
   .object({
     appealId: z.string().min(1),

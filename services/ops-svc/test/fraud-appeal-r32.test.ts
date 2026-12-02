@@ -138,7 +138,7 @@ describe('R-T32 부정 예매 사건 소명(ops)', () => {
 
   test('R-T32 ① 소명 요청을 받은 팬이 기한 안에 내면 소명 접수(SUBMITTED)로 사건 기록을 남긴다', async () => {
     const x = await harness();
-    expect(await x.actions.receiveObjection(CASE, { appealId: randomUUID(), accountId: A1, party: 'PAYER', submittedAt: iso(NOW) })).toEqual({ result: 'SUBMITTED' });
+    expect(await x.actions.receiveObjection(CASE, { appealId: randomUUID(), accountId: A1, party: 'PAYER', submittedAt: iso(NOW) })).toMatchObject({ result: 'SUBMITTED', caseId: CASE, assigneeId: REQUESTER });
     const c = await x.store.getCase(CASE);
     expect(c!.members[0]).toMatchObject({ appealResult: 'SUBMITTED' });
     expect(c!.events.at(-1)).toMatchObject({ kind: 'APPEAL_RECEIVED', detail: { party: 'PAYER', accountId: A1 } });
@@ -153,14 +153,14 @@ describe('R-T32 부정 예매 사건 소명(ops)', () => {
 
   test('R-T32 ③ 기한이 지난 소명은 EXPIRED로 닫고 알린다', async () => {
     const x = await harness(caseOf({ appealDueAtMs: NOW - 1 }));
-    expect(await x.actions.receiveObjection(CASE, { appealId: randomUUID(), accountId: A1, party: 'PAYER', submittedAt: iso(NOW) })).toEqual({ result: 'EXPIRED' });
+    expect(await x.actions.receiveObjection(CASE, { appealId: randomUUID(), accountId: A1, party: 'PAYER', submittedAt: iso(NOW) })).toMatchObject({ result: 'EXPIRED', caseId: CASE, assigneeId: REQUESTER });
     expect((await x.store.getCase(CASE))!.members[0]).toMatchObject({ appealResult: 'EXPIRED' });
     expect(x.decided.at(-1)).toMatchObject({ decision: 'REJECTED', reason: '기한 경과' });
   });
 
   test('R-T32 ⑤ 조치 뒤(ACTIONED) 같은 대상으로 내면 이의로 받아 OBJECTED가 된다', async () => {
     const x = await harness(caseOf({ status: 'ACTIONED', members: [memberOf(A1, { actionNotifiedAtMs: NOW - 10 * DAY })] }));
-    expect(await x.actions.receiveObjection(CASE, { appealId: randomUUID(), accountId: A1, party: 'PAYER', submittedAt: iso(NOW) })).toEqual({ result: 'ACCEPTED' });
+    expect(await x.actions.receiveObjection(CASE, { appealId: randomUUID(), accountId: A1, party: 'PAYER', submittedAt: iso(NOW) })).toMatchObject({ result: 'ACCEPTED', caseId: CASE, assigneeId: REQUESTER });
     const c = await x.store.getCase(CASE);
     expect(c!.status).toBe('OBJECTED');
     expect(c!.members[0]).toMatchObject({ objectionResult: 'SUBMITTED' });
@@ -170,13 +170,13 @@ describe('R-T32 부정 예매 사건 소명(ops)', () => {
     const x = await harness();
     const restrictionId = randomUUID();
     x.rows.byRestriction.set(restrictionId, { caseId: CASE, accountId: A1 });
-    expect(await x.actions.receiveRestrictionAppeal(restrictionId, { appealId: randomUUID(), accountId: A1, submittedAt: iso(NOW) })).toEqual({ result: 'SUBMITTED' });
+    expect(await x.actions.receiveRestrictionAppeal(restrictionId, { appealId: randomUUID(), accountId: A1, submittedAt: iso(NOW) })).toMatchObject({ result: 'SUBMITTED', caseId: CASE, assigneeId: REQUESTER });
     expect((await x.store.getCase(CASE))!.events.at(-1)).toMatchObject({ kind: 'APPEAL_RECEIVED', detail: { accountId: A1 } });
     await expect(x.actions.receiveRestrictionAppeal(restrictionId, { appealId: randomUUID(), accountId: B1, submittedAt: iso(NOW) })).rejects.toMatchObject({ status: 404, type: 'not-found' });
   });
 
   test('R-T32 ⑦ 받은 사람 알림을 받은 계정의 진술은 사건 상태·사건 계정의 소명 상태를 바꾸지 않는다', async () => {    const x = await harness(caseOf({ status: 'ACTIONED', members: [memberOf(A1, { actionNotifiedAtMs: NOW - 10 * DAY })] }));
-    expect(await x.actions.receiveObjection(CASE, { appealId: randomUUID(), accountId: B1, party: 'HOLDER', submittedAt: iso(NOW) })).toEqual({ result: 'HOLDER_STATEMENT' });
+    expect(await x.actions.receiveObjection(CASE, { appealId: randomUUID(), accountId: B1, party: 'HOLDER', submittedAt: iso(NOW) })).toMatchObject({ result: 'HOLDER_STATEMENT', caseId: CASE, assigneeId: REQUESTER });
     const c = await x.store.getCase(CASE);
     expect(c!.status).toBe('ACTIONED');
     expect(c!.members[0]).toMatchObject({ appealResult: 'NOT_REQUESTED', objectionResult: 'NONE' });

@@ -29,7 +29,7 @@ export {
 } from './domain/inquiry.js';
 export type { InquiryCaseKind, InquiryCaseRequest, InquiryCategory, InquiryListPage, InquiryListQuery, InquiryMessageAuthor, InquiryMessageKind, InquiryMessageRecord, InquiryRecord, InquiryStatus, NewInquiry } from './domain/inquiry.js';
 export { InquiryClosedError, InquiryRequestConflictError } from './domain/ports.js';
-export type { AgentReplyInput, AgentReplyResult, AppealTargets, BookingRestrictionViews, CloseInquiryInput, FraudAppealViews, FraudCaseAppeals, IdempotentLookup, IdempotentWrite, InquiryAppendInput, InquiryCreateInput, InquiryOrders, InquiryReplyNotice, InquiryReplyNotifier, InquiryStore, SupportAppealStore } from './domain/ports.js';
+export type { AgentReplyInput, AgentReplyResult, AppealTargetResult, AppealTargets, BookingRestrictionViews, CaseRequestInput, CaseRequests, CloseInquiryInput, FraudAppealViews, FraudCaseAppealResult, FraudCaseAppeals, IdempotentLookup, IdempotentWrite, InquiryAppendInput, InquiryCreateInput, InquiryOrders, InquiryReplyNotice, InquiryReplyNotifier, InquiryStore, SupportAppealStore } from './domain/ports.js';
 export { applyBookingRestrictionView, SupportBookingRestrictions } from './application/booking-restrictions.js';
 export { applyFraudAppealView, SupportAppeals } from './application/support-appeals.js';
 export {
@@ -56,8 +56,10 @@ export { bookingRestrictionViewHandlers } from './inbound/booking-restriction-vi
 export { startSupportGrpc } from './inbound/fraud-appeal-views.grpc.js';
 export { supportCaseServiceDefinition, supportCaseServiceHandlers, type SupportCaseGrpcOptions } from './inbound/support-case.grpc.js';
 export { HttpFraudCaseAppeals } from './adapters/http-fraud-case-appeals.js';
+export { HttpAppealTargets } from './adapters/http-appeal-targets.js';
+export { HttpCaseRequests } from './adapters/http-case-requests.js';
 export { HttpInquiryOrders } from './adapters/http-inquiry-orders.js';
 export { IntakeInquiryReplyNotifier } from './adapters/notify-inquiry-replies.js';
 export { PromSupportInquirySignals } from './adapters/prom-support-inquiry-signals.js';
-export { UnavailableAppealTargets, UnavailableFraudCaseAppeals, UnavailableInquiryOrders, UnavailableInquiryReplyNotifier } from './adapters/unavailable-ports.js';
+export { UnavailableAppealTargets, UnavailableCaseRequests, UnavailableFraudCaseAppeals, UnavailableInquiryOrders, UnavailableInquiryReplyNotifier } from './adapters/unavailable-ports.js';
 export { SupportModule, type SupportWiring } from './support.module.js';

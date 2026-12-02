@@ -31,12 +31,49 @@ export interface SupportAppealStore {
   releaseClaim?(idem: IdempotentWrite): Promise<void>;
 }
 
+/** ops 내부 소명 접수 결과. ACCEPTED는 조치 뒤 이의, HOLDER_STATEMENT는 받은 사람 진술이다(R-T32 ⑤⑦) */
+export type FraudCaseAppealResult = 'SUBMITTED' | 'ACCEPTED' | 'HOLDER_STATEMENT' | 'EXPIRED' | 'INVALID';
+
 export interface FraudCaseAppeals {
-  submit(i: { caseId: string; appealId: string; accountId: string; party: 'PAYER' | 'HOLDER'; submittedAt: string }): Promise<{ result: 'SUBMITTED' | 'OBJECTION_SUBMITTED' | 'EXPIRED' | 'INVALID' }>;
+  submit(i: { caseId: string; appealId: string; accountId: string; party: 'PAYER' | 'HOLDER'; submittedAt: string }): Promise<{
+    result: FraudCaseAppealResult;
+    /** ops 사건 ID(응답에 있으면 core appeal.caseId에 남긴다) */
+    caseId?: string;
+    /** 그 사건의 조사관. CS 처리함 APPEAL·FRAUD_CASE 건의 첫 담당자다(R-T32 ④) */
+    assigneeId?: string;
+  }>;
 }
 
+/** 소명 대상 연결 결과. EXPIRED·INVALID면 소명을 닫고, UNAVAILABLE은 그 대상의 연결 경로가 아직 없다는 뜻이다 */
+export interface AppealTargetResult {
+  readonly result: 'SUBMITTED' | 'ACCEPTED' | 'EXPIRED' | 'INVALID' | 'UNAVAILABLE';
+  readonly caseId?: string;
+  readonly assigneeId?: string;
+}
+
+/** 예매 제한·양도 회수 대상 연결. RESTRICTION은 ops 내부 제한 ID 경로로 잇는다(F-06-4 R-T32 ⑥) */
 export interface AppealTargets {
-  submit(i: { appealId: string; kind: AppealKind; targetId: string; accountId: string }): Promise<{ result: 'SUBMITTED' | 'UNAVAILABLE' }>;
+  submit(i: { appealId: string; kind: AppealKind; targetId: string; accountId: string; submittedAt: string }): Promise<AppealTargetResult>;
+}
+
+/**
+ * CS 처리함 건 요청(asyncapi support.cases-requested 모양, ops 내부 POST /internal/v1/cs-cases).
+ * ops는 Kafka 소비자와 같은 처리기로 받는다. assignee는 내부 HTTP로만 싣는다(계약의 Kafka 본문에는 그 칸이 없다).
+ */
+export interface CaseRequestInput {
+  /** 중복 제거 키. 소명 ID를 쓴다 */
+  readonly eventKey: string;
+  readonly kind: 'APPEAL';
+  readonly sourceId: string;
+  /** 소명 종류(RESTRICTION·FRAUD_CASE). RECLAIM은 승인 업무 경로가 맡는다 */
+  readonly category: AppealKind;
+  readonly createdAtMs: number;
+  /** 그 사건의 조사관. FRAUD_CASE 건은 이 사람에게만 보인다 */
+  readonly assignee?: string;
+}
+
+export interface CaseRequests {
+  request(i: CaseRequestInput): Promise<{ accepted: boolean; caseId?: string }>;
 }
 
 export interface FraudAppealViews {

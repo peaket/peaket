@@ -1,7 +1,7 @@
 // F-04-15 support 닫힌 대역. 실제 대상(예매 제한·양도 회수·ops 내부·주문 확인)이 없을 때 쓴다.
 import { ProblemError } from '@peaket/platform';
 import type { AppealKind } from '../domain/appeal.js';
-import type { AppealTargets, FraudCaseAppeals, InquiryOrders, InquiryReplyNotifier } from '../domain/ports.js';
+import type { AppealTargets, CaseRequestInput, CaseRequests, FraudCaseAppeals, InquiryOrders, InquiryReplyNotifier } from '../domain/ports.js';
 
 export class UnavailableFraudCaseAppeals implements FraudCaseAppeals {
   async submit(_i?: unknown): Promise<never> {
@@ -10,8 +10,15 @@ export class UnavailableFraudCaseAppeals implements FraudCaseAppeals {
 }
 
 export class UnavailableAppealTargets implements AppealTargets {
-  async submit(_i: { appealId: string; kind: AppealKind; targetId: string; accountId: string }): Promise<{ result: 'UNAVAILABLE' }> {
+  async submit(_i: { appealId: string; kind: AppealKind; targetId: string; accountId: string; submittedAt: string }): Promise<{ result: 'UNAVAILABLE' }> {
     return { result: 'UNAVAILABLE' };
+  }
+}
+
+/** CS 건 생산자가 조립되기 전(local·ci 단위 시험). 소명 접수는 그대로이고 건만 만들지 않는다 */
+export class UnavailableCaseRequests implements CaseRequests {
+  async request(_i: CaseRequestInput): Promise<{ accepted: false }> {
+    return { accepted: false };
   }
 }
 
