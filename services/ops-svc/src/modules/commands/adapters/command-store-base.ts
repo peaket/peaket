@@ -29,6 +29,8 @@ export abstract class CommandStoreBase implements CommandStore {
   abstract mutateDue(kind: CommandDueKind, nowMs: number, fn: (w: CommandWriter) => Promise<void>): Promise<boolean>;
   abstract dueForCompare(nowMs: number, limit: number): Promise<readonly string[]>;
   abstract purgeActors(beforeMs: number): Promise<number>;
+  /** 그 회차들 가운데 SALE_STOP·SALE_RESUME가 PENDING_APPROVAL인 회차 ID(F-07-4, ADR-0123) */
+  abstract pendingSaleSuspensions(eventIds: readonly string[]): Promise<readonly string[]>;
 
   async #decide(commandId: string, accountId: string, role: string, decision: 'APPROVED' | 'REJECTED', reason: string | undefined, nowMs: number): Promise<CommandDecision> {
     try {
