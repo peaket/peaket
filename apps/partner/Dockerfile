@@ -18,7 +18,9 @@ COPY packages packages
 COPY apps/partner apps/partner
 # 서버 액션 암호화 키는 이미지에 굽지 않는다. 빌드는 키 없이 하고, 실행 때 Secret demo-partner로 받은 키가
 # 빌드가 만든 키를 이긴다(docs/infra.md '로컬 데모의 비밀')
-ENV NEXT_PUBLIC_PARTNER_API_ORIGIN=https://partner-api.peaket.example:18443 \
+# 포트를 옮긴 kind 무대(예: 19441)는 이 출처를 빌드 인자로 바꾼다
+ARG NEXT_PUBLIC_PARTNER_API_ORIGIN=https://partner-api.peaket.example:18443
+ENV NEXT_PUBLIC_PARTNER_API_ORIGIN=$NEXT_PUBLIC_PARTNER_API_ORIGIN \
     PEAKET_ENV=local
 # 점 세 개(`...`)는 작업 공간 의존 패키지(@peaket/platform·@peaket/validation 등)까지 먼저 빌드한다.
 # 점이 없으면 Next가 telemetry·sale-policy·seatmap-checks 하위 경로를 찾지 못해 빌드가 실패한다

@@ -214,6 +214,15 @@ test('V-T7 ④ 깨끗한 빌드는 포트 붙은 데모 출처를 VITE_* build-a
   const consoleArgs = dockerBuildArgs(consoleHost);
   for (const [name, value] of Object.entries(consoleExpected)) assert.ok(consoleArgs.includes(`${name}=${value}`), `docker build 명령에 ${name}=${value}가 없다: ${consoleArgs.join(' ')}`);
   assert.deepEqual(buildArgsProblems(consoleHost), [], 'console-host의 build-arg 정적 문제');
+
+  // 파트너 콘솔도 partner-api 출처를 빌드 인자로 받는다
+  const partnerExpected = { NEXT_PUBLIC_PARTNER_API_ORIGIN: demoOrigins()['partner-api'] };
+  assert.deepEqual(DEMO_BUILD_ARGS.partner, partnerExpected, 'partner의 데모 build-arg 계획');
+  assert.deepEqual(DEMO_REQUIRED_BUILD_ARGS.partner, Object.keys(partnerExpected), 'partner의 필수 build-arg 목록');
+  const partner = DEMO_IMAGES.find((i) => i.workload === 'partner');
+  const partnerArgs = dockerBuildArgs(partner);
+  for (const [name, value] of Object.entries(partnerExpected)) assert.ok(partnerArgs.includes(`${name}=${value}`), `docker build 명령에 ${name}=${value}가 없다: ${partnerArgs.join(' ')}`);
+  assert.deepEqual(buildArgsProblems(partner), [], 'partner의 build-arg 정적 문제');
 });
 
 test('V-T7 ④ demo-images --check가 기대 build-arg(ARG 선언·데모 포트)를 검사한다', () => {
