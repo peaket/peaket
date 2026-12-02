@@ -1,0 +1,21 @@
+# F-02-3 freeze-guard가 마운트하는 달력 자리(OPS-320, docs/devops.md §8.2).
+# 실제 값은 T4에서 `deploy/calendar/freeze.json`을 ConfigMap으로 옮기는 어댑터(또는 ArgoCD 플러그인)가 채운다.
+# 지금은 빈 달력만 둔다. 롤아웃 목록 파일은 두지 않는다: T4 전에 freeze-guard를 풀면 파일이 없어 종료 1로
+# 실패하게 해, 빈 목록을 조용히 "중단 0건"으로 통과시키지 않는다(fail-closed, ASVS 16.5.3).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: freeze-calendar-data
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: freeze-calendar
+    app.kubernetes.io/part-of: peaket
+data:
+  freeze.json: |
+    {
+      "schemaVersion": 1,
+      "revision": 0,
+      "renderedAt": "1970-01-01T00:00:00.000Z",
+      "windows": [],
+      "deployableHoursNext7d": { "all": 168, "hotpath": 168 }
+    }

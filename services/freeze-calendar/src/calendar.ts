@@ -3,7 +3,7 @@
 // §8.5(배포 가능 시간), §14 D-T1·D-T4. 시각의 기준은 UTC이고, 크론은 UTC 5칸이다.
 // 실제 S3·ArgoCD·Karpenter 연결은 포트 뒤에 두고, 이 파일은 계산과 파일 쓰기만 한다(구간 5, INF-020).
 import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join, posix } from 'node:path';
 
 export const SCALES = ['large', 'medium', 'small'] as const;
 export type Scale = (typeof SCALES)[number];
@@ -31,6 +31,7 @@ export const ARGOCD_PROJECTS = [
 
 /** 봇이 쓰는 경로(devops §8.2 '봇 쓰기 범위'). 바깥은 건드리지 않는다 */
 export const CALENDAR_FILE = 'deploy/calendar/freeze.json';
+export const RENDER_DIR = 'deploy/calendar/rendered';
 export const ARGOCD_WINDOWS_FILE = 'deploy/calendar/rendered/argocd-windows.json';
 export const KARPENTER_BUDGETS_FILE = 'deploy/calendar/rendered/karpenter-budgets.json';
 
@@ -288,6 +289,9 @@ export interface CalendarDeps {
   readonly now: () => number;
   /** 시험·로컬에서 쓰는 루트(로그에만 쓴다) */
   readonly root?: string;
+  /** 산출물 경로를 바꾸는 배포 값(기본은 저장소 상대 경로). 절대 경로도 받는다 */
+  readonly calendarFile?: string;
+  readonly renderDir?: string;
   readonly log?: (line: Record<string, unknown>) => void;
 }
 
@@ -316,9 +320,11 @@ export async function runCalendarOnce(deps: CalendarDeps): Promise<CalendarRun> 
     return { result: 'skipped', reason: 'source-stale' };
   }
   const render = renderCalendar(schedule, nowMs);
-  await deps.writer.write(CALENDAR_FILE, `${JSON.stringify(render.calendar, null, 2)}\n`);
-  await deps.writer.write(ARGOCD_WINDOWS_FILE, `${JSON.stringify(render.argocd, null, 2)}\n`);
-  await deps.writer.write(KARPENTER_BUDGETS_FILE, `${JSON.stringify(render.karpenter, null, 2)}\n`);
+  const calendarFile = deps.calendarFile ?? CALENDAR_FILE;
+  const renderDir = deps.renderDir ?? RENDER_DIR;
+  await deps.writer.write(calendarFile, `${JSON.stringify(render.calendar, null, 2)}\n`);
+  await deps.writer.write(posix.join(renderDir, 'argocd-windows.json'), `${JSON.stringify(render.argocd, null, 2)}\n`);
+  await deps.writer.write(posix.join(renderDir, 'karpenter-budgets.json'), `${JSON.stringify(render.karpenter, null, 2)}\n`);
   await deps.applier?.apply(render);
   await deps.budgetApplier?.apply(render.karpenter);
   log({
@@ -335,7 +341,7 @@ export async function runCalendarOnce(deps: CalendarDeps): Promise<CalendarRun> 
 export function fsCalendarWriter(root: string): CalendarWriter {
   return {
     async write(path, text) {
-      const full = join(root, path);
+      const full = isAbsolute(path) ? path : join(root, path);
       await mkdir(dirname(full), { recursive: true });
       await writeFile(full, text, 'utf8');
     },

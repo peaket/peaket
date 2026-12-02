@@ -36,7 +36,7 @@ spec:
             dependency: platform
           annotations:
             summary: 변경 동결 달력이 30분 넘게 갱신되지 않았다
-            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/infra.md#rb-28-변경-동결-창-장애와-복구
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-28.md
             dashboard_url: /d/peaket-platform
             game_day: G-19
             description: 'freeze-calendar가 30분 넘게 freeze.json을 다시 그리지 않았다. 이미 걸린 창은 그대로 두고, 2시간을 넘기면 gitops-check가 운영 승격을 막는다(docs/devops.md §8.2).'

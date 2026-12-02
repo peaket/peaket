@@ -5,8 +5,8 @@
 // 일정 파일은 PEAKET_FREEZE_SCHEDULE_FILE(로컬) 또는 PEAKET_FREEZE_SCHEDULE_BUCKET·_KEY(S3)에서 읽는다.
 // 실제 ArgoCD·Karpenter·Argo Rollouts 연결과 CronJob·RBAC은 구간 5(INF-020)다.
 import { join } from 'node:path';
-import { CALENDAR_FILE, fsCalendarWriter, runCalendarOnce } from './calendar.js';
-import { ConfigError, DEFAULT_SCHEDULE_KEY, parseNowArg, requireEnv } from './config.js';
+import { CALENDAR_FILE, RENDER_DIR, fsCalendarWriter, runCalendarOnce } from './calendar.js';
+import { ConfigError, DEFAULT_SCHEDULE_KEY, parseEnvName, parseNowArg, requireEnv } from './config.js';
 import { runGuardOnce } from './guard.js';
 import { FileCalendarSource } from './adapters/file-calendar-source.js';
 import { FileRolloutSource } from './adapters/file-rollout-source.js';
@@ -22,11 +22,13 @@ function rootOf(env: NodeJS.ProcessEnv): string {
 
 async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<number> {
   const [mode] = argv;
+  parseEnvName(env);
   const nowMs = parseNowArg(argv);
   if (nowMs === null) {
     log({ kind: 'usage', message: 'calendar [--now ISO] | guard [--now ISO]' });
     return 2;
   }
+  const root = rootOf(env);
   if (mode === 'calendar') {
     const file = env.PEAKET_FREEZE_SCHEDULE_FILE;
     const source = file
@@ -37,16 +39,17 @@ async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<nu
           ...(env.PEAKET_FREEZE_S3_ENDPOINT ? { endpoint: env.PEAKET_FREEZE_S3_ENDPOINT } : {}),
         });
     await runCalendarOnce({
-      root: rootOf(env),
+      root,
       source,
-      writer: fsCalendarWriter(rootOf(env)),
+      writer: fsCalendarWriter(root),
+      calendarFile: env.PEAKET_FREEZE_CALENDAR_FILE ?? join(root, CALENDAR_FILE),
+      renderDir: env.PEAKET_FREEZE_RENDER_DIR ?? join(root, RENDER_DIR),
       now: () => nowMs,
       log,
     });
     return 0;
   }
   if (mode === 'guard') {
-    const root = rootOf(env);
     const calendarFile = env.PEAKET_FREEZE_CALENDAR_FILE ?? join(root, CALENDAR_FILE);
     const rolloutsFile = requireEnv(env, 'PEAKET_FREEZE_ROLLOUTS_FILE');
     const run = await runGuardOnce({

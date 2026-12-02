@@ -5,6 +5,19 @@ export class ConfigError extends Error {
 
 export const DEFAULT_SCHEDULE_KEY = 'ops-calendar/upcoming-onsales.json';
 
+/** 배포 환경 이름(docs/devops.md §5.1). docker·CronJob 매니페스트의 PEAKET_ENV와 같은 값이다 */
+export const ENVIRONMENTS = ['local', 'ci', 'demo', 'staging', 'prod'] as const;
+export type Environment = (typeof ENVIRONMENTS)[number];
+
+export function parseEnvName(env: NodeJS.ProcessEnv): Environment | undefined {
+  const value = env.PEAKET_ENV;
+  if (value === undefined || value === '') return undefined;
+  if (!(ENVIRONMENTS as readonly string[]).includes(value)) {
+    throw new ConfigError(`PEAKET_ENV는 ${ENVIRONMENTS.join('·')} 가운데 하나여야 합니다: ${value}`);
+  }
+  return value as Environment;
+}
+
 export function parseNowArg(argv: readonly string[]): number | null {
   const i = argv.indexOf('--now');
   if (i < 0) return Date.now();

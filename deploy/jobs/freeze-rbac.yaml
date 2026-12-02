@@ -1,0 +1,52 @@
+# F-02-3 배포 자리 ServiceAccount·RBAC(OPS-320, docs/devops.md §8.2).
+# - freeze-calendar: S3 일정 읽기만 한다. 쿠버네티스 API 권한은 없다(Pod Identity 역할은 T4).
+# - freeze-guard: Rollout 읽기와 중단 패치뿐이다. 달력·목록 원천은 ConfigMap과 T4 어댑터가 맡는다.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: freeze-calendar
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: freeze-calendar
+    app.kubernetes.io/part-of: peaket
+automountServiceAccountToken: true
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: freeze-guard
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: freeze-guard
+    app.kubernetes.io/part-of: peaket
+automountServiceAccountToken: true
+---
+# 가드의 권한은 롤아웃 읽기(get/list/watch)와 중단 패치(patch)뿐이다.
+# 다른 자원·비밀·네임스페이스 만들기 권한은 주지 않는다(ASVS 16.5.3, 최소 권한).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: freeze-guard-rollouts
+  labels:
+    app.kubernetes.io/name: freeze-guard
+    app.kubernetes.io/part-of: peaket
+rules:
+  - apiGroups: ["argoproj.io"]
+    resources: ["rollouts"]
+    verbs: ["get", "list", "watch", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: freeze-guard-rollouts
+  labels:
+    app.kubernetes.io/name: freeze-guard
+    app.kubernetes.io/part-of: peaket
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: freeze-guard-rollouts
+subjects:
+  - kind: ServiceAccount
+    name: freeze-guard
+    namespace: platform

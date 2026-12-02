@@ -1,0 +1,2 @@
+# freeze-calendar가 `rendered/argocd-windows.json`·`rendered/karpenter-budgets.json`를 쓰는 자리다.
+# 파일 내용은 봇 PR 산출물이라 커밋하지 않는다(.gitignore). 이 파일만 폴더 자리를 남긴다.

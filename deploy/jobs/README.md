@@ -47,3 +47,12 @@ ALTER FUNCTION public.research_export_denial_purge() OWNER TO ops_research_purge
 ## 확인
 - 성공: Job 로그에 `research_export_denial_purge`가 돌려준 삭제 행 수가 한 줄로 남는다.
 - 실패: `permission denied`면 함수 소유자 DELETE·`SET ROLE` 멤버십을, `function ... does not exist`면 0041 적용 여부를 본다.
+
+# freeze-calendar·freeze-guard (F-02-3)
+
+변경 동결 달력(F-02-3, OPS-320)의 배포 자리다. 정본은 [docs/devops.md](../../docs/devops.md) §8.1·§8.2이고, 산출물 경로는 [deploy/calendar/README.md](../calendar/README.md)다.
+
+- 파일: `freeze-calendar.yaml`(CronJob 10분), `freeze-guard.yaml`(CronJob 1분), `freeze-rbac.yaml`(ServiceAccount 둘·Rollout 읽기/중단 ClusterRole), `freeze-data.yaml`(가드가 마운트하는 달력 ConfigMap).
+- 두 CronJob은 같은 이미지의 `calendar`·`guard` 명령을 부르고 `PEAKET_ENV=prod`·`NODE_OPTIONS=--disable-sigusr1`·관제 풀(`peaket.io/pool=ops`)·`peaket-control`을 쓴다.
+- **T4(INF-020) 전에는 둘 다 `suspend: true`다.** 실제 S3·ArgoCD·Karpenter·Argo Rollouts 어댑터와 서명된 이미지 다이제스트가 준비되면 `suspend`를 풀고 `freeze-calendar-data`를 실제 달력으로 채운다.
+- 정적 시험: `node --test tools/ci/f02-3-t3.test.mjs`.
