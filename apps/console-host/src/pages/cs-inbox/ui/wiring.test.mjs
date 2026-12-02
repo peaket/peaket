@@ -24,17 +24,27 @@ const methodOf = (name) => {
 };
 
 // F-06-7 GAT-280(시험 담당 lane3-f067-test): 이의 심사 패널이 넷째 생성 호출(createOpsCaseVerificationAppealDecision)을 더한다(계획 §4 화면, B-T28 ⑦)
-test('R-T51 ② B-T28 ⑦ 화면은 생성 호출 여섯(목록·상세·갱신·이의 결정·후기 상세·후기 조치)과 세션 읽기만 쓰고 fetch를 만들지 않는다', () => {
+test('R-T51 ② B-T28 ⑦ F-06-3 화면은 생성 호출 여덟(목록·상세·갱신·이의 결정·시스템 잘못 환불·후기 상세·후기 조치)과 세션 읽기만 쓰고 fetch를 만들지 않는다', () => {
   assert.equal(methodOf('listOpsCases'), 'GET');
   assert.equal(methodOf('getOpsCase'), 'GET');
   assert.equal(methodOf('updateOpsCase'), 'PATCH');
+  assert.equal(methodOf('createOpsCaseSystemRefund'), 'POST');
   assert.match(operations, /updateOpsCase: \{[^}]*method: "PATCH",path: "\/v1\/ops\/cases\/\{caseId\}"[^}]*ifMatch: true/);
   const used = [...connected.matchAll(/const \{ (\w+) \} = await ops\(\)/g)].map((m) => m[1]).sort();
-  assert.deepEqual(used, ['createOpsCaseVerificationAppealDecision', 'createOpsReviewModeration', 'getMyOpsAuthSession', 'getOpsCase', 'getOpsReview', 'listOpsCases', 'updateOpsCase']);
+  assert.deepEqual(used, ['createOpsCaseSystemRefund', 'createOpsCaseVerificationAppealDecision', 'createOpsReviewModeration', 'getMyOpsAuthSession', 'getOpsCase', 'getOpsReview', 'listOpsCases', 'updateOpsCase']);
   assert.match(connected, /const ops = \(\) => import\('@peaket\/api-client\/endpoints\/ops'\)/);
   assert.doesNotMatch(connected, /\bfetch\s*\(/);
   assert.doesNotMatch(connected, /XMLHttpRequest|EventSource|WebSocket/);
   assert.match(connected, /ensureConsoleApi\(\)/);
+});
+
+test('F-06-3 SCR-045 결제 뒤 미발권은 cs_lead만 시스템 잘못 환불 요청을 보낸다', () => {
+  assert.equal(methodOf('createOpsCaseSystemRefund'), 'POST');
+  assert.match(connected, /createOpsCaseSystemRefund\(c\.caseId, \{ reason \}\)/);
+  assert.match(connected, /c\.kind === 'TICKET_NOT_ISSUED' && p\.role === 'cs_lead' && c\.status !== 'RESOLVED'/);
+  assert.match(connected, /시스템 잘못 환불/);
+  assert.match(connected, /환불 사유\(필수, 2,000자까지\)/);
+  assert.match(connected, /setRefundReason\(''\)/);
 });
 
 test('R-T51 ② 갱신은 한 곳에서만 보내고 늘 읽은 판을 If-Match로 싣는다', () => {

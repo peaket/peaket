@@ -82,6 +82,10 @@ export function ConnectedPage() {
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   const [noteError, setNoteError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<DecisionDialog | null>(null);
+  /** 결제 뒤 미발권(TICKET_NOT_ISSUED)의 시스템 잘못 환불 요청(F-06-3). cs_lead만 연다 */
+  const [refundOpen, setRefundOpen] = useState(false);
+  const [refundReason, setRefundReason] = useState('');
+  const [refundBusy, setRefundBusy] = useState(false);
   const [review, setReview] = useState<ReviewDetail | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [reviewAction, setReviewAction] = useState<ReviewAction | null>(null);
@@ -195,6 +199,8 @@ export function ConnectedPage() {
     setAssignTo('');
     setNotice(null);
     setDialog(null);
+    setRefundOpen(false);
+    setRefundReason('');
     decisionKey.current = null;
   }, [caseId, loadDetail]);
 
@@ -240,6 +246,31 @@ export function ConnectedPage() {
     }
     setNoteError(null);
     void patch(c, version, { status: 'RESOLVED', resultNote: note }, '해결로 닫았습니다');
+  };
+
+  /** 결제 뒤 미발권의 [시스템 잘못 환불]: cs_lead 1인 승인 업무를 만들고 상세·목록을 다시 읽는다(F-06-3) */
+  const requestSystemRefund = async (c: CaseView) => {
+    const reason = refundReason.trim();
+    if (reason === '') {
+      setNotice({ tone: 'bad', text: '환불 사유를 적어 주세요' });
+      return;
+    }
+    setRefundBusy(true);
+    setNotice(null);
+    try {
+      const { createOpsCaseSystemRefund } = await ops();
+      const r = await createOpsCaseSystemRefund(c.caseId, { reason });
+      setRefundOpen(false);
+      setRefundReason('');
+      setNotice({ tone: 'ok', text: `시스템 잘못 환불 승인 업무를 만들었습니다. 승인 ID ${r.data.approvalId} · CS 책임자 1명이 승인합니다.` });
+      await loadDetail(c.caseId);
+      await loadList(filter);
+    } catch (e) {
+      const mapped = errorOf(e as never);
+      setNotice({ tone: 'bad', text: mapped.text });
+    } finally {
+      setRefundBusy(false);
+    }
   };
 
   /** [이의 인정]·[이의 기각]: 메모가 없으면 대화상자를 열지 않고 오류 요약으로 간다(d5 §7.6 '이의 결정 확인') */
@@ -527,6 +558,12 @@ export function ConnectedPage() {
                 onPatch={(body, done) => void patch(selected.c, selected.version, body, done)}
                 onResolve={() => resolve(selected.c, selected.version)}
                 onOpenDecision={openDecision}
+                refundOpen={refundOpen}
+                refundReason={refundReason}
+                refundBusy={refundBusy}
+                onRefundOpen={setRefundOpen}
+                onRefundReason={setRefundReason}
+                onSystemRefund={() => void requestSystemRefund(selected.c)}
               />
             ) : null}
             {selected && reviewIdOf(selected.c) ? (
@@ -587,6 +624,12 @@ interface CaseDetailProps {
   onPatch(body: { assignee?: string | null; status?: 'IN_PROGRESS' | 'RESOLVED' }, done: string): void;
   onResolve(): void;
   onOpenDecision(outcome: AppealOutcome): void;
+  refundOpen: boolean;
+  refundReason: string;
+  refundBusy: boolean;
+  onRefundOpen(open: boolean): void;
+  onRefundReason(v: string): void;
+  onSystemRefund(): void;
 }
 
 function CaseDetail(p: CaseDetailProps) {
@@ -647,6 +690,39 @@ function CaseDetail(p: CaseDetailProps) {
       </dl>
 
       {panel ? <AppealReview panel={panel} /> : null}
+
+      {c.kind === 'TICKET_NOT_ISSUED' && p.role === 'cs_lead' && c.status !== 'RESOLVED' ? (
+        <section aria-labelledby="h-not-issued" className="col" style={{ gap: 8 }}>
+          <h3 className="t-sm fw-b" id="h-not-issued">
+            결제 뒤 미발권
+          </h3>
+          <p className="t-sm muted">
+            결제자는 환불을 받을 수 있습니다. 원인을 고쳐 발권할 수 있으면 다시 실행하고, 환불을 원하거나 발권할 수 없으면 시스템 잘못 환불을 요청합니다. 시스템 잘못 환불은 CS 책임자 1명이 승인합니다.
+          </p>
+          {!p.refundOpen ? (
+            <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
+              <button className="btn btn-primary" type="button" disabled={p.refundBusy} onClick={() => p.onRefundOpen(true)}>
+                시스템 잘못 환불
+              </button>
+            </div>
+          ) : (
+            <div className="col" style={{ gap: 8 }}>
+              <label className="field">
+                <span className="field-label">환불 사유(필수, 2,000자까지)</span>
+                <textarea className="input" rows={3} maxLength={2000} value={p.refundReason} onChange={(e) => p.onRefundReason(e.target.value)} autoComplete="off" />
+              </label>
+              <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
+                <button className="btn btn-outline" type="button" disabled={p.refundBusy} onClick={() => p.onRefundOpen(false)}>
+                  취소
+                </button>
+                <button className="btn btn-primary" type="button" disabled={p.refundBusy || p.refundReason.trim() === ''} onClick={p.onSystemRefund}>
+                  환불 요청
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      ) : null}
 
       {!act && c.status !== 'RESOLVED' ? (
         <p className="t-sm muted" role="note">
