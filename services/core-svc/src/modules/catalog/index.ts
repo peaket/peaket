@@ -97,6 +97,8 @@ export { QueueSaleConfigStore, SALE_CONFIG_LUA, saleEpochKey } from './adapters/
 export { CompositeSaleConfigStore } from './adapters/composite-sale-config-store.js';
 export { HttpPurchaseSaleOpen, MemorySaleOpen, SALE_OPEN_TIMEOUT_MS, UnwiredSaleOpen } from './adapters/http-purchase-sale-open.js';
 export { SALE_OPEN, type SaleOpen, type SaleOpenInput, type SaleOpenResult } from './domain/sale-open-port.js';
+export { assemblePgAssignmentPublisher, HttpPgAssignmentPublisher, MemoryPgAssignmentPublisher, PG_ASSIGNMENT_PUBLISH_TIMEOUT_MS } from './adapters/http-pg-assignment-publisher.js';
+export { PG_ASSIGNMENT_PUBLISHER, UNWIRED_PG_ASSIGNMENT_PUBLISHER, type PgAssignment, type PgAssignmentPublisher, type PgAssignmentWrite } from './domain/pg-assignment-publisher.js';
 export { SALE_CONFIG_METRICS, SaleConfigMetrics, type SaleOpenMetricResult } from './application/sale-config-metrics.js';
 export { OpsSaleReviews, RequestSaleReview } from './application/request-sale-review.js';
 export { OpsCatalog } from './application/ops-catalog.js';

@@ -15,6 +15,7 @@ import {
   S3ImageObjectStore,
   SaleConfigMetrics,
   SaleEligibilityMetrics,
+  assemblePgAssignmentPublisher,
   saleConfigMaintenanceTasks,
   saleEligibilityMaintenanceTasks,
   UnwiredSaleEligibilityCopy,
@@ -35,7 +36,7 @@ export function coreMaintenanceTasks(
   database: Database,
   clock: Clock,
   env: NodeJS.ProcessEnv = process.env,
-  o: { saleConfigStore?: SaleConfigStore; opsDatabase?: Database; saleOpen?: SaleOpen; saleConfigMetrics?: SaleConfigMetrics; shop?: { database: Database; payments: MerchPayments; signals: ShopSignals } } = {},
+  o: { saleConfigStore?: SaleConfigStore; opsDatabase?: Database; saleOpen?: SaleOpen; saleConfigMetrics?: SaleConfigMetrics; pgAssignmentPublisher?: import('./modules/catalog/index.js').PgAssignmentPublisher; shop?: { database: Database; payments: MerchPayments; signals: ShopSignals } } = {},
 ): { tasks: MaintenanceTask[]; copy: UnwiredSaleEligibilityCopy; metrics: SaleEligibilityMetrics } {
   const config = loadPlatformConfig(env);
   const logger = createPlatformLogger({ service: 'core-svc', env: config.env, version: config.version, clock, level: config.logLevel });
@@ -45,7 +46,9 @@ export function coreMaintenanceTasks(
   const tasks = saleEligibilityMaintenanceTasks(new DrizzleSaleMaintenanceStore(database), copy, clock, logger, metrics);
   if (o.opsDatabase) {
     const store = o.saleConfigStore ?? new DrizzleSaleConfigStore(o.opsDatabase);
-    const publish = new PublishSaleConfigs(new DrizzleSaleStore(o.opsDatabase), store, new NoopSaleConfigFacts(), clock, o.saleOpen, o.saleConfigMetrics);
+    // 정비 일도 승인과 같은 경로로 회차 결제사 지정을 payment에 다시 보낸다(F-07-4). 주소가 없으면 경고만 남는다
+    const pgPublisher = o.pgAssignmentPublisher ?? assemblePgAssignmentPublisher(env, { warn: (m) => logger.warn({ kind: 'pg-assignment-publisher-wiring' }, m) });
+    const publish = new PublishSaleConfigs(new DrizzleSaleStore(o.opsDatabase), store, new NoopSaleConfigFacts(), clock, o.saleOpen, o.saleConfigMetrics, logger, pgPublisher);
     tasks.push(...saleConfigMaintenanceTasks(new DrizzleSaleConfigMaintenanceStore(o.opsDatabase), publish, logger));
   }
   // 후기 사진 정리는 웹 요청과 같은 저장소를 써야 공개 파생본을 실제로 지운다(HOT-200 S3, 개발은 폴더).

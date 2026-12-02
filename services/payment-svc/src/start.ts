@@ -285,6 +285,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
 
   const database = createDatabase({ url: config.databaseUrl, profile: 'hot', max: PAYMENT_HOT_POOL_MAX, applicationName: SERVICE });
   const batchDatabase = createDatabase({ url: config.databaseUrl, max: PAYMENT_BATCH_POOL_MAX, applicationName: `${SERVICE}-batch` });
+  // 회차 결제사 지정 쓰임새(내부 HTTP·설정 사건이 같은 객체를 쓴다, F-07-4, ADR-0349 결정 5)
+  const pgAssignmentAssign = new AssignEventPg({ store: new DrizzlePgSelection({ database: batchDatabase }), ...(portoneChannels ? { portone: portoneChannels } : {}), clock: systemClock });
   const confirmDatabase = createDatabase(confirmRunnerDatabaseOptions(config.databaseUrl));
   const webhookDatabase = createDatabase(webhookDatabaseOptions(config.databaseUrl));
   const store = new DrizzlePaymentStore({ database, batchDatabase });
@@ -365,6 +367,7 @@ let circuitsRef: PgCircuits | undefined;
       signals,
       webhook: { store: new DrizzleWebhookStore({ database: webhookDatabase }), gateways, log: lateWebhookLog, signals: webhookSignals, allowSimulator: webhookAcceptsSimulator(env) },
       circuits: () => circuitsRef,
+      assignPg: pgAssignmentAssign,
       // 토스 지급·셀러 웹훅(payout.changed·seller.changed)은 늘 정산 수신기가 받는다. 설정이 없으면 400이고 결제 웹훅 처리로 넘기지 않는다(ADR-0369 결정 5)
       settlementWebhook: lateSettlementWebhook,
       settlement: {
@@ -467,7 +470,7 @@ let circuitsRef: PgCircuits | undefined;
   // 설정 사건 PG_ASSIGNMENT(명령 12): 설정 저장소의 변경마다 회차 지정을 쓴다. 지정 시각은 사건의 occurredAt이다(일반 풀, ADR-0349 결정 5, BUILD_ORDER BAT-360).
   // 읽기는 listen 전에 시작한 소비가 비동기로 하므로, 여기서 바로 붙이면 첫 레코드부터 듣는다. 제어 토픽 소비가 꺼진 local·ci는 받는 쪽도 없다
   const pgAssignmentSettings = new PgAssignmentSettingHandler({
-    assign: new AssignEventPg({ store: new DrizzlePgSelection({ database: batchDatabase }), ...(portoneChannels ? { portone: portoneChannels } : {}), clock: systemClock }),
+    assign: pgAssignmentAssign,
     log: pgAssignmentSettingLog(service.logger),
   });
   if (controlSync) pgAssignmentSettings.subscribe(controlSync.sync.settings);

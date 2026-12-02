@@ -5,6 +5,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock, PLATFORM_LOGGER, type PlatformLogger, ProblemError } from '@peaket/platform';
 import { buildEventSaleConfigs } from '../domain/event-sale-config.js';
+import { PG_ASSIGNMENT_PUBLISHER, type PgAssignmentPublisher } from '../domain/pg-assignment-publisher.js';
 import { SALE_CONFIG_FACTS, SALE_CONFIG_STORE, type SaleConfigFactsSource, type SaleConfigStore } from '../domain/sale-config-ports.js';
 import { SALE_OPEN, type SaleOpen, type SaleOpenResult } from '../domain/sale-open-port.js';
 import { saleEndsAt } from '../domain/production.js';
@@ -22,6 +23,8 @@ export class PublishSaleConfigs {
     @Optional() @Inject(SALE_OPEN) private readonly saleOpen?: SaleOpen,
     @Optional() @Inject(SALE_CONFIG_METRICS) private readonly metrics?: SaleConfigMetrics,
     @Optional() @Inject(PLATFORM_LOGGER) private readonly logger?: Pick<PlatformLogger, 'info' | 'warn'>,
+    /** 회차 결제사 지정을 payment에 알린다(F-07-4). 없으면(직접 조립한 시험) 건너뛴다 */
+    @Optional() @Inject(PG_ASSIGNMENT_PUBLISHER) private readonly pgPublisher?: PgAssignmentPublisher,
   ) {}
 
   /** 승인된 공연 하나의 모든 회차를 쓴다. 승인 전이면 409다 */
@@ -69,6 +72,21 @@ export class PublishSaleConfigs {
     } catch (err) {
       this.metrics?.publish('failed');
       throw err;
+    }
+    // 승인 때 고정한 회차 결제사 지정을 payment의 event_pg_config 사본에도 쓴다(payment §2.2, F-07-4).
+    // 실패해도 승인·사본 쓰기는 그대로이고, 정비 일 sale-config-publish가 같은 함수로 다시 보낸다
+    const assignments = publishable.flatMap((e) =>
+      e.pgPrimary === undefined ? [] : [{ eventId: e.eventId, primary: e.pgPrimary, ...(e.pgFallback !== undefined ? { fallback: e.pgFallback } : {}), updatedAtMs: now.getTime() }],
+    );
+    if (assignments.length > 0 && this.pgPublisher) {
+      try {
+        await this.pgPublisher.publish(assignments);
+      } catch (err) {
+        this.logger?.warn(
+          { event: 'event_pg_assignment_publish_failed', productionId: st.production.id, events: assignments.length, err: (err as Error).name },
+          '회차 결제사 지정을 payment에 보내지 못했다(정비 일 sale-config-publish가 다시 보낸다)',
+        );
+      }
     }
     return { events: configs.length, rev: Math.max(0, ...configs.map((c) => c.rev)) };
   }
