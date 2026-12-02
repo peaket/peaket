@@ -4,6 +4,9 @@
 # 설정(loadtest/nightly/config.json: v0 대기열 시나리오·두 판을 kind에 올리는 준비 명령·실행 명령)이 없으면 건너뛴다(BSL-090에서 둠).
 # 수동 실행의 mode: aa는 A/A 실행 10번으로 이 러너의 잡음 폭과 기준값(threshold.json)을 정해 산출물로 올린다(D-T40 ①). 커밋은 소유자가 한다.
 # 2026-11-26 F-09-8(INF-030): 매일 03:00 KST(18:00 UTC) 예약을 되살린다. 기준값을 넘거나 실행이 실패하면 SEV3 이슈를 연다.
+# 2026-12-02 F-09-8(T3): 측정 창 전용 러너를 저장소 변수 PEAKET_PERF_RUNNER(러너 라벨)로 고른다. 변수가 없으면 GitHub 호스트 러너에서 돈다.
+#   nightly와 aa가 같은 식을 쓰므로 A/A 기준값도 야간 비교와 같은 러너에서 잰다(러너가 다르면 잡음 폭이 다르다, docs/devops.md §3.3).
+#   야간 결과(nightly-results.json·nightly-alert.md)도 실패 여부와 상관없이 30일 산출물로 남긴다.
 name: perf-nightly
 
 on:
@@ -23,7 +26,9 @@ permissions:
 jobs:
   nightly:
     if: github.event_name == 'schedule' || inputs.mode != 'aa'
-    runs-on: ubuntu-24.04
+    # 측정 창 전용 러너(저장소 변수 PEAKET_PERF_RUNNER의 라벨)가 있으면 그 러너에서, 없으면 GitHub 호스트 러너에서 돈다.
+    # 러너를 파일에 박지 않는다(러너가 저장소에 열리지 않았을 때 잡이 영원히 기다리는 일을 피한다, ADR-0187 결정 6과 같은 꼴).
+    runs-on: ${{ vars.PEAKET_PERF_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 150
     permissions:
       contents: read
@@ -75,13 +80,23 @@ jobs:
             gh label create sev3 --color B60205 --description 'SEV3(docs/devops.md)' --force
             gh issue create --title "$title" --label sev3 --body-file .cache/nightly-alert.md
           fi
+      # 설정이 있고 잡이 시작됐으면 결과·알림 초안을 실패 여부와 상관없이 남긴다(T3). 30일 보존해 원인을 다시 본다
+      - if: always() && steps.plan.outputs.ready == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-nightly-results
+          path: |
+            .cache/nightly-results.json
+            .cache/nightly-alert.md
+          if-no-files-found: warn
+          retention-days: 30
       - if: always() && steps.plan.outputs.ready == 'true'
         run: node tools/local/cluster.mjs down || true
 
   aa:
     # A/A 실행 10번(D-T40 ①): 준비 명령을 한 번 부르고 같은 판끼리 번갈아 10번 잰다. 기준값은 야간 비교가 실제로 도는 이 러너의 잡음으로 정한다(docs/devops.md §3.3)
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'aa'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.PEAKET_PERF_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 350
     permissions:
       contents: read

@@ -47,6 +47,10 @@ data:
     global:
       scrape_interval: 5s
       evaluation_interval: 5s
+    # F-01-5(INF-040): 로컬 Prometheus가 SLO 기록 규칙을 실제로 싣는다. 아래 rules.yaml은
+    # deploy/platform/observability/rules/slo-onsale.yaml의 부분집합이고, 같은 ConfigMap의 다른 키로 마운트된다.
+    rule_files:
+      - /etc/prometheus/rules.yaml
     scrape_configs:
       # 주석 prometheus.io/scrape: "true"를 단 파드만(공용 서비스 차트가 관리 포트에 단다)
       - job_name: pods
@@ -78,6 +82,50 @@ data:
             target_label: app
           - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component]
             target_label: component
+  # F-01-5(INF-040): 로컬에서 평가할 SLO 기록 규칙의 부분집합. 원천(deploy/platform/observability/rules/slo-onsale.yaml)과
+  # record·expr·labels가 같아야 하고(정적 시험이 대조한다), 여기서는 입장 제어가 읽는 다운스트림 p99·오류율과 목표 상수만 싣는다.
+  # 운영 판은 Prometheus Operator의 PrometheusRule CRD로 싣고, 로컬에는 Operator가 없어 이 파일로 편다.
+  rules.yaml: |
+    groups:
+      - name: peaket-local-slo
+        interval: 5s
+        rules:
+          - record: peaket:slo_error_budget:ratio
+            expr: vector(1 - 0.9995)
+            labels:
+              journey: hold
+          - record: peaket:slo_error_budget:ratio
+            expr: vector(1 - 0.9995)
+            labels:
+              journey: payment_accept
+          - record: peaket:slo_error_budget:ratio
+            expr: vector(1 - 0.9995)
+            labels:
+              journey: payment_confirm
+          - record: peaket:slo_error_budget:ratio
+            expr: vector(1 - 0.99)
+            labels:
+              journey: seat_status
+          - record: peaket:slo_error_budget:ratio
+            expr: vector(1 - 0.999)
+            labels:
+              journey: queue_entry
+          - record: peaket:admission:downstream_p99_seconds:30s
+            expr: |
+              (
+                  histogram_quantile(0.99, sum by (le) (rate(http_server_request_duration_seconds_bucket{service="purchase-svc",route!="/v1/orders/{orderId}/payment-status"}[30s])))
+                  and on() (sum(rate(http_server_request_duration_seconds_count{service="purchase-svc",route!="/v1/orders/{orderId}/payment-status"}[30s])) > 0)
+                or vector(0)
+              )
+              and on() (max(up{app="purchase-svc"}) == 1)
+          - record: peaket:admission:downstream_error_ratio:30s
+            expr: |
+              (
+                  sum(rate(http_server_request_duration_seconds_count{service="purchase-svc",route!="/v1/orders/{orderId}/payment-status",status_class="5xx"}[30s]))
+                / (sum(rate(http_server_request_duration_seconds_count{service="purchase-svc",route!="/v1/orders/{orderId}/payment-status"}[30s])) > 0)
+                or vector(0)
+              )
+              and on() (max(up{app="purchase-svc"}) == 1)
 ---
 apiVersion: apps/v1
 kind: Deployment

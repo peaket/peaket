@@ -104,6 +104,9 @@ python -I -X utf8 tools/perf-ledger/nightly.py compare --results .cache/nightly-
 
 `prepare.mjs`가 kind를 `up --v0-only`로 올리고 v0를 배포하며, 가장 최근 출시 태그를 기준판으로 따로 빌드해 `v0-base`에 올린다. 두 판을 번갈아 5번 재고 p99 중앙값 비율을 `threshold.json`의 `max_ratio`와 견준다. 기준값과 A/A 목록은 소유자·감독 결정 없이 바꾸지 않는다. 실행이 실패하면 `--deadline-s`와 잡 시간 상한의 관계, k6 종료 코드, 입력 파일을 적는다.
 
+- 워크플로는 저장소 변수 `PEAKET_PERF_RUNNER`(러너 라벨)가 있으면 그 전용 러너에서, 없으면 GitHub 호스트 러너에서 돈다. A/A도 같은 식을 쓰므로 기준값은 야간 비교와 같은 러너의 잡음으로 정한다. 이 PC에서 손으로 돌릴 때는 변수를 쓰지 않는다(측정 창 전용 러너는 T4).
+- 이 PC에서 발생기가 반복 시작을 놓쳐 `dropped_iterations`가 나오면 측정이 무효다. 결과 파일이 없으면 `compare`를 돌리지 않고 무효로 적는다.
+
 ## 5. 장부 재확인
 
 `docs/review/measurements/F-09-8-kind-recheck.md`의 표를 위에서 아래로 돈다. 행마다 명령·판정 근거·상태를 채운다.
@@ -111,6 +114,8 @@ python -I -X utf8 tools/perf-ledger/nightly.py compare --results .cache/nightly-
 - 상태는 `대기`·`통과`·`실패`·`해당 없음`·`동결` 다섯뿐이다. 실행하지 않은 항목을 `통과`로 적지 않는다.
 - `동결`은 까닭을 적는다(예: C-T61 ⑦은 BAT-365/INF-020, V-T47 ⑥·V-T30 ③은 운영 Grafana·Mimir·수집기 배포가 INF-020, F-01-4 운영 확인 네 줄·Tempo 마이크로서비스 모드도 같은 배포가 필요하다).
 - F-01-5의 로컬 Prometheus `rule_files`와 Grafana 주석 링크는 로컬 관측 최소로 확인한다. `prometheus`·`grafana`는 `kubectl port-forward`라 끝나지 않으므로 **셸을 나눠 켜 두고** 다른 셸에서 `curl`·브라우저로 본다. `&&`로 이어 붙이지 않는다.
+  - `deploy/local/observability.yaml`의 `prometheus-config` ConfigMap은 `prometheus.yml`의 `rule_files`에 `/etc/prometheus/rules.yaml`을 적고, 같은 ConfigMap의 `rules.yaml` 키에 원천 `deploy/platform/observability/rules/slo-onsale.yaml`의 부분집합(목표 상수와 입장 제어 입력)을 싣는다. `/api/v1/rules`의 `groups`가 0이면 이 ConfigMap과 배포의 `/etc/prometheus` 마운트를 먼저 본다.
+  - 정적 검사는 `node --test tools/ci/f09-8-t3.test.mjs`가 한다. 규칙의 `record`·`labels`·`expr`이 원천과 같은지 대조하므로, 원천 규칙을 고치면 이 파일도 함께 고친다.
 
   ```bash
   # 셸 1: 관측 스택을 올린다(끝나면 다음 셸로)
@@ -149,7 +154,7 @@ PEAKET_CLUSTER=freeze-f098 node tools/local/cluster.mjs status
 PEAKET_CLUSTER=freeze-f098 node tools/local/cluster.mjs down
 ```
 
-- `down`은 `PEAKET_CLUSTER=freeze-f098` 클러스터만 지운다. 기본 이름 `peaket`이나 다른 갈래의 `lane*` 클러스터를 지우지 않았는지 `kind get clusters`와 `docker ps`로 확인한다.
+- `down`은 `PEAKET_CLUSTER=freeze-f098` 클러스터만 지운다. 기본 이름 `peaket`이나 다른 갈래의 `lane*` 클러스터를 지우지 않았는지 `kind get clusters`와 `docker ps`로 확인한다. `ci-kind.yml`도 같은 정리를 `if: always()` 단계로 하므로, 실패한 실행도 이 클러스터를 남기지 않는다.
 - Docker 잠금을 놓고 시각을 적는다.
 
   ```bash
@@ -162,6 +167,7 @@ PEAKET_CLUSTER=freeze-f098 node tools/local/cluster.mjs down
 
 - **기본 가지 예약**: GitHub은 예약 워크플로를 기본 가지(`develop`)의 최신 커밋에서만 돌린다. freeze 가지의 `on.schedule`은 병합 전에 울리지 않는다.
 - **저장소 변수**: `PEAKET_KIND_IN_CI`는 저장소 변수라 소유자가 켠다. 이 절차는 `ci.yml`의 조건이 그 변수를 보는지 정적으로 확인할 뿐, 변수를 켜지 않는다.
+- **야간 성능 러너**: `PEAKET_PERF_RUNNER`(러너 라벨)도 소유자가 정한다. 켜지 않으면 워크플로는 GitHub 호스트 러너에서 돈다. 이 PC에서 잰 값은 측정 창 전용 러너의 기준값으로 쓰지 않는다.
 - **Windows Kyverno**: Kyverno 입장 시험은 Linux 환경 몫이다. Windows에서는 설치·정책 적용까지만 본다.
 - **동결 몫**: INF-020의 배포 묶음, 운영 Grafana·Mimir·Loki·Tempo 응답, 수집기 셋의 실제 kind 확인, CronJob 마지막 성공 경보, F-01-4 운영 확인 표 네 줄·Tempo 마이크로서비스 모드는 이 절차에서 닫지 않는다.
 - **비용·알림**: 병합 뒤 예약이 돌면 주 1회 kind(약 90분 상한), 매일 DAST·야간 성능이 돌고, DAST·성능 실패는 SEV3 이슈를 연다. 동결을 풀 때 소유자가 판단한다.
