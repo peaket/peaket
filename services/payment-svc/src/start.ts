@@ -470,7 +470,7 @@ let circuitsRef: PgCircuits | undefined;
   // 설정 사건 PG_ASSIGNMENT(명령 12): 설정 저장소의 변경마다 회차 지정을 쓴다. 지정 시각은 사건의 occurredAt이다(일반 풀, ADR-0349 결정 5, BUILD_ORDER BAT-360).
   // 읽기는 listen 전에 시작한 소비가 비동기로 하므로, 여기서 바로 붙이면 첫 레코드부터 듣는다. 제어 토픽 소비가 꺼진 local·ci는 받는 쪽도 없다
   const pgAssignmentSettings = new PgAssignmentSettingHandler({
-    assign: pgAssignmentAssign,
+    assign: new AssignEventPg({ store: new DrizzlePgSelection({ database: batchDatabase }), ...(portoneChannels ? { portone: portoneChannels } : {}), clock: systemClock }),
     log: pgAssignmentSettingLog(service.logger),
   });
   if (controlSync) pgAssignmentSettings.subscribe(controlSync.sync.settings);
