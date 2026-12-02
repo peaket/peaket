@@ -6,6 +6,7 @@ import {
   FraudEventWindowsUnavailable,
   onsaleOpensOf,
 } from '../src/modules/investigations/adapters/core-fraud-event-windows.js';
+import { scheduleOf } from '../src/modules/readiness/adapters/http-core-sale-schedule.js';
 
 const NOW = Date.parse('2026-12-03T00:00:00.000Z');
 const DAY = 86_400_000;
@@ -31,7 +32,7 @@ function client(handler: (call: Call) => { ok: boolean; status: number; body?: u
 
 const schedule = {
   async get(eventId: string) {
-    return { opensAtMs: NOW - 10 * DAY, saleEndsAtMs: NOW + 10 * DAY, eventId };
+    return { opensAtMs: NOW - 10 * DAY, saleEndsAtMs: NOW + 10 * DAY, eventId, perPersonLimit: eventId === 'e-1' ? 7 : 3 };
   },
 };
 
@@ -55,6 +56,8 @@ describe('F-04-19 core 회차 창', () => {
     const windows = await source.list(NOW);
     expect(c.calls.length).toBe(2);
     expect(windows.map((w) => w.eventId)).toEqual(['e-1']);
+    // 회차 판매 설정의 1인 한도를 환경 기본값(4)으로 덮지 않는다.
+    expect(windows[0]?.limitPerPerson).toBe(7);
   });
 
   test('F-04-19 ⑲ 200행 상한(400)이면 구간을 반으로 쪼개 끝까지 읽는다', async () => {
@@ -83,5 +86,8 @@ describe('F-04-19 core 회차 창', () => {
     expect(() => onsaleOpensOf({ items: [{ eventId: 'e-1', opensAt: 'not-a-date' }] })).toThrow(FraudEventWindowsUnavailable);
     expect(() => onsaleOpensOf({})).toThrow(FraudEventWindowsUnavailable);
     expect(FRAUD_EVENT_WINDOWS_TIMEOUT_MS).toBe(5_000);
+    expect(scheduleOf({ opensAtMs: 1, saleEndsAtMs: 2, entryOpensAtMs: null, entryClosedAtMs: null, perPersonLimit: 7 })).toMatchObject({ perPersonLimit: 7 });
+    expect(scheduleOf({ opensAtMs: 1, saleEndsAtMs: 2, entryOpensAtMs: null, entryClosedAtMs: null })).not.toHaveProperty('perPersonLimit');
+    expect(scheduleOf({ opensAtMs: 1, saleEndsAtMs: 2, entryOpensAtMs: null, entryClosedAtMs: null, perPersonLimit: 0 })).toBeUndefined();
   });
 });

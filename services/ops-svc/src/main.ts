@@ -501,6 +501,7 @@ const fraudClusterScheduler =
         runs: service.app.get(FraudClusterRunService),
         windows: fraudClusterWindows,
         now: () => Date.now(),
+        alerts: fraudAlerts,
         ruleVersion: fraudClusterRuleVersion,
         onError: (err: unknown) => service.logger.warn({ err }, 'fraud cluster schedule tick failed'),
       })

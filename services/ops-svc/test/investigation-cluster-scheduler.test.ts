@@ -107,12 +107,14 @@ describe('F-04-19 후보 계산 스케줄러', () => {
     expect(runs[0]).toMatchObject({ snapshotVersion: 2, rangeFromMs: null, limitPerPerson: 6 });
   });
 
-  test('F-04-19 ⑰ 적재가 따라오지 않으면 기다렸다가 30분 뒤 늦은 적재로 고정한다', async () => {
+  test('F-04-19 ⑰ 적재가 따라오지 않으면 기다렸다가 30분 뒤 늦은 적재로 고정하고 SEV3를 남긴다', async () => {
     let now = OPENS + HOUR;
     let calls = 0;
     const freezes: Parameters<FraudSnapshotFreezer['freeze']>[0][] = [];
+    const raised: Parameters<FraudAlerts['raise']>[0][] = [];
     const scheduler = new FraudClusterScheduler({
       store: new MemoryInvestigationStore(),
+      alerts: { async raise(i) { raised.push(i); } },
       freezer: {
         async decide() {
           calls += 1;
@@ -120,7 +122,7 @@ describe('F-04-19 후보 계산 스케줄러', () => {
         },
         async freeze(i) {
           freezes.push(i);
-          return snapshotOf({ version: i.version, frozenAtMs: i.frozenAtMs, rangeFromMs: i.rangeFromMs, prevHash: i.prevHash });
+          return { ...snapshotOf({ version: i.version, frozenAtMs: i.frozenAtMs, rangeFromMs: i.rangeFromMs, prevHash: i.prevHash }), late: i.late };
         },
       },
       runs: { async runOnce() { return { status: 'DONE', attempts: 1 }; } },
@@ -133,6 +135,7 @@ describe('F-04-19 후보 계산 스케줄러', () => {
     now = OPENS + HOUR + 5 * 60_000;
     expect(await scheduler.tick()).toEqual({ snapshots: 1, runs: 1, errors: 0, skipped: false });
     expect(freezes[0]?.late).toBe(true);
+    expect(raised).toEqual([{ eventId: EVENT, version: 1, severity: 'SEV3', kind: 'FRAUD_SNAPSHOT_LATE' }]);
   });
 
   test('F-04-19 ⑤ 다음 시간에는 직전 고정 시각·판 해시를 이어 판을 더하고 늦게 돈 바퀴는 최근 시각 하나만 만든다', async () => {

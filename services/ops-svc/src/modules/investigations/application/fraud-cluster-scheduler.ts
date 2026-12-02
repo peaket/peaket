@@ -5,7 +5,7 @@
 // - 판을 만든 뒤 FraudClusterRunService.runOnce를 부른다. 실행기 실패의 자동 재시도 3회는 그 서비스가 맡는다.
 // - 판매 종료 뒤에는 새 판·후보를 만들지 않는다. 같은 시각을 두 번 처리하지 않도록 진행 중 잠금과 마지막 판을 쓴다.
 import type { InvestigationStore } from '../domain/ports.js';
-import type { FraudEventWindow, FraudEventWindows, FraudSnapshotFreezer } from '../domain/ports.js';
+import type { FraudAlerts, FraudEventWindow, FraudEventWindows, FraudSnapshotFreezer } from '../domain/ports.js';
 import { autoRetriesLeftOf } from '../domain/investigation.js';
 import type { FraudClusterRunService } from './run-cluster.js';
 
@@ -46,6 +46,7 @@ export interface FraudClusterSchedulerDeps {
   readonly runs: Pick<FraudClusterRunService, 'runOnce'>;
   readonly windows: FraudEventWindows;
   readonly now: () => number;
+  readonly alerts?: Pick<FraudAlerts, 'raise'>;
   readonly ruleVersion?: string;
   readonly onError?: (e: unknown) => void;
 }
@@ -117,6 +118,14 @@ export class FraudClusterScheduler {
         throw new Error(`기록 고정 결과가 요청과 다르다(회차 ${window.eventId}, 판 ${version})`);
       }
       await this.d.store.putSnapshot(made);
+      // 30분을 기다려도 적재가 따라오지 않은 판은 정본 §6.7.2대로 SEV3를 남긴다.
+      if (made.late) {
+        try {
+          await this.d.alerts?.raise({ eventId: window.eventId, version: made.version, severity: 'SEV3', kind: 'FRAUD_SNAPSHOT_LATE' });
+        } catch (e) {
+          this.d.onError?.(e);
+        }
+      }
       latest = made;
       snapshots += 1;
     }

@@ -88,7 +88,7 @@ export class CoreFraudEventWindows implements FraudEventWindows {
         eventId: item.eventId,
         opensAtMs: schedule.opensAtMs,
         saleEndsAtMs: schedule.saleEndsAtMs,
-        limitPerPerson: this.d.limitPerPerson,
+        limitPerPerson: schedule.perPersonLimit ?? this.d.limitPerPerson,
       });
     }
     return windows.sort((a, b) => (a.eventId < b.eventId ? -1 : a.eventId > b.eventId ? 1 : 0));

@@ -18,6 +18,8 @@ export interface SaleSchedule {
   readonly saleEndsAtMs: number;
   readonly entryOpensAtMs: number | null;
   readonly entryClosedAtMs: number | null;
+  /** 회차별 1인 구매 한도. 원천이 주지 않으면 없다(부르는 쪽 기본값) */
+  readonly perPersonLimit?: number;
 }
 
 /**
