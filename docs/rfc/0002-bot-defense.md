@@ -1,6 +1,6 @@
 # RFC 0002: 봇 방어 — 로비에서 미리 판정하고, 축소 운영에서도 대기열을 막지 않는다
 
-- **상태**: 초안(2026-11-12, BUILD_ORDER BAS-230, wbs 0.8.1), 정본 대조 2026-11-25. 규범이 아니다. 정본은 [docs/features/bot-defense.md](../features/bot-defense.md), [queue-admission.md](../features/queue-admission.md) §2·§3·§7, [docs/features/analytics.md](../features/analytics.md) §13, [docs/streaming.md](../streaming.md) §5·§11이다. 봇 판정 통계의 측정 범위와 판정하지 못한 항목은 [docs/verification.md](../verification.md) §1.2·§1.3과 성능 장부([docs/perf-ledger.md](../perf-ledger.md))를 따른다.
+- **상태**: 초안(2026-11-12, BUILD_ORDER BAS-230, wbs 0.8.1), 정본 대조 2026-11-25·2026-12-02. 규범이 아니다. 정본은 [docs/features/bot-defense.md](../features/bot-defense.md), [queue-admission.md](../features/queue-admission.md) §2·§3·§7, [docs/features/analytics.md](../features/analytics.md) §13, [docs/streaming.md](../streaming.md) §5·§11이다. 봇 판정 통계의 측정 범위와 판정하지 못한 항목은 [docs/verification.md](../verification.md) §1.2·§1.3과 성능 장부([docs/perf-ledger.md](../perf-ledger.md))를 따른다.
 - **독자**: 대기열·신뢰·계정·분석을 구현하는 엔지니어, 운영자, 봇 대응 정책을 검토하는 이해관계자.
 - **요약**: PEAKET은 오픈 순간의 진입 경로에서 봇을 판정하지 않는다. 로비와 공연 상세의 사전 검증에서 미리 판정하고, T=0에는 이미 받은 토큰만 확인한다. 판정은 사람 확인·기기 이력·네트워크·행동 요약·일관성·공유 패턴의 여섯 점수기와 확정 신호(차단 기기 목록·허니팟)로 한다. trust-svc가 멈추면 통과시키지 않고, queue-svc가 캐시한 기기·IP 한도로 줄인다.
 
@@ -101,6 +101,7 @@
 - 축소 운영 한도(10초 5회)와 서킷 문턱(20건·50%·5초)은 [가정]이다.
 - 표본 검토 200건과 사람 오탐 0.5% 상한의 정확한 식은 wbs 3.7.1에서 확정한다.
 - 실제 사람 기준의 오탐은 첫 온세일 뒤에만 확인할 수 있다.
+- 2026-12-02 상태: 표본 검토는 절차만 마감되고 판정은 보류다(F-11-2). K6도 미실행이라 탐지율·오탐률·봇 점유율의 실측값은 아직 없다. 이 초안은 그 값을 주장하지 않는다.
 
 ## 11. 참고
 
@@ -110,9 +111,9 @@
 - [docs/streaming.md](../streaming.md) §5·§11
 - ADR-0039, ADR-0065, ADR-0148, ADR-0151, ADR-0156, ADR-0161, ADR-0171, ADR-0174, ADR-0248, ADR-0249, ADR-0251, ADR-0258, ADR-0259
 
-## 12. 정본 대조(2026-11-25)
+## 12. 정본 대조(2026-11-25, 다시 2026-12-02)
 
-아래는 이 초안의 주장을 지금 정본과 대조한 기록이다. '같음'은 고치지 않았고, '바뀜'만 본문에 반영했다. 새 결정·새 숫자는 만들지 않았다.
+아래는 이 초안의 주장을 지금 정본과 대조한 기록이다. '같음'은 고치지 않았고, '바뀜'만 본문에 반영했다. 새 결정·새 숫자는 만들지 않았다. 2026-12-02에 다시 대조해 바뀐 상태만 아래에 더했다.
 
 | 주장(절) | 정본 자리 | 같음/바뀜 | 고친 곳 |
 | --- | --- | --- | --- |
@@ -126,3 +127,4 @@
 | 이의 제기는 추가 검증 화면의 `appeal`로 받아 CS 처리함 `VERIFICATION_APPEAL`로 보낸다(§5) | docs/features/bot-defense.md §12, queue-admission §7 | 같음 | — |
 | 사람 오탐 상한 0.5% 이하는 출시 뒤 확인(§2·§7) | docs/features/bot-defense.md §13, NFR-022 | 같음(출시 뒤 확인) | — |
 | 봇 평가 통계·Q-T57·Q-T58은 아직 측정 전(§8 열린 질문) | docs/features/bot-defense.md §13, docs/verification.md §9 | 같음(측정 전). 이번 F-08-7에서도 수치를 새로 만들지 않는다 | — |
+| 2026-12-02 재대조: 판정 흐름·점수기·축소 운영 주장은 그대로(§1~§7) | docs/features/bot-defense.md §3~§13, docs/review/measurements/F-11-2-bot-sample-review.md | **상태 보완**: 표본 검토는 절차만 마감되고 판정은 보류다. K6도 미실행이라 탐지율·오탐률·봇 점유율의 실측값은 없다 | §10 열린 질문에 F-11-2 상태를 가리키는 문장을 더했다 |

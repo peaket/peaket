@@ -1,6 +1,6 @@
 # RFC 0001: 온세일 핫패스 — 100만 대기, 20만 진입 RPS, 5만 석을 한 흐름으로
 
-- **상태**: 초안(2026-11-12, BUILD_ORDER BAS-230, wbs 0.8.1), 정본 대조 2026-11-25. 규범이 아니다. 정본은 [docs/architecture.md](../architecture.md) §9.1·§9.2·§9.5, [docs/features/queue-admission.md](../features/queue-admission.md), [seat-hold.md](../features/seat-hold.md), [payment.md](../features/payment.md), [docs/verification.md](../verification.md) §3이다. 측정 범위와 판정하지 못한 항목은 [docs/verification.md](../verification.md) §1.2·§1.3과 성능 장부([docs/perf-ledger.md](../perf-ledger.md))를 따른다.
+- **상태**: 초안(2026-11-12, BUILD_ORDER BAS-230, wbs 0.8.1), 정본 대조 2026-11-25·2026-12-02. 규범이 아니다. 정본은 [docs/architecture.md](../architecture.md) §9.1·§9.2·§9.5, [docs/features/queue-admission.md](../features/queue-admission.md), [seat-hold.md](../features/seat-hold.md), [payment.md](../features/payment.md), [docs/verification.md](../verification.md) §3이다. 측정 범위와 판정하지 못한 항목은 [docs/verification.md](../verification.md) §1.2·§1.3과 성능 장부([docs/perf-ledger.md](../perf-ledger.md))를 따른다.
 - **독자**: 대기열·구매·결제·플랫폼을 구현하는 엔지니어, 운영자, 기술 방향을 검토하는 이해관계자.
 - **요약**: PEAKET은 오픈 순간의 읽기 폭주와 좌석 쓰기 경합을 같은 데이터베이스로 받지 않는다. 대기 상태는 CDN의 정적 파일로, 진입 순번은 Redis의 원자 연산으로, 좌석 홀드는 Redis Lua와 PostgreSQL의 판매 확정으로, 결제는 멱등 접수와 Outbox로 나눈다. 목표는 100만 명 대기, T=0 진입 20만 RPS, 5만 석, 결제 피크 300 TPS다.
 
@@ -110,6 +110,7 @@
 - 토스 300 TPS·포트원 초당 50건은 계약 전 추정이다. 실제 계약 한도가 오면 동시 입장 목표와 80% 판정을 다시 한다.
 - CDN 한도 상향 승인 기간과 한도를 넘었을 때의 응답은 AWS 문서에서 확인하지 못했다(ADR-0058).
 - 100만 명 전 구간은 실측하지 않는다. PC·소규모 측정과 설계 식의 외삽이며, 그 한계를 성능 장부에 남긴다.
+- 2026-12-02 다시 대조한 측정 상태: 100만 외삽(V-T4)은 판정하지 못했고, 진입 서버의 비례 전제도 확인하지 못했다. 이 초안은 100만 달성을 주장하지 않고, 잰 범위와 한계는 정본 §1.2·§1.3과 측정 기록을 따른다.
 
 ## 9. 참고
 
@@ -118,9 +119,9 @@
 - [docs/verification.md](../verification.md) §3, [docs/observability.md](../observability.md) §3·§4
 - ADR-0003, ADR-0015, ADR-0036, ADR-0044, ADR-0057, ADR-0058, ADR-0063, ADR-0065, ADR-0069, ADR-0079, ADR-0106, ADR-0110, ADR-0116, ADR-0121, ADR-0140, ADR-0179
 
-## 10. 정본 대조(2026-11-25)
+## 10. 정본 대조(2026-11-25, 다시 2026-12-02)
 
-아래는 이 초안의 주장을 지금 정본과 대조한 기록이다. '같음'은 고치지 않았고, '바뀜'만 본문에 반영했다. 새 결정·새 숫자는 만들지 않았다.
+아래는 이 초안의 주장을 지금 정본과 대조한 기록이다. '같음'은 고치지 않았고, '바뀜'만 본문에 반영했다. 새 결정·새 숫자는 만들지 않았다. 2026-12-02에 다시 대조해 바뀐 상태만 아래에 더했다.
 
 | 주장(절) | 정본 자리 | 같음/바뀜 | 고친 곳 |
 | --- | --- | --- | --- |
@@ -132,3 +133,4 @@
 | 100만 명 전 구간을 실측하지 않고 PC·소규모 측정과 설계 식으로 외삽(§2 비목표·§8) | docs/verification.md §1.2, ADR-0057 | 같음. 측정 범위·판정하지 못한 항목은 정본 §1.2·§1.3과 성능 장부를 따른다 | 상태 줄에 측정 범위를 가리키는 문장을 더했다 |
 | 30만 RPS 공연 페이지 피크의 30%·2회·5건은 [가정](§8) | docs/architecture.md §9.1 '페이지당 호출 수' | 같음([가정] 표시) | — |
 | 토스 300 TPS·포트원 50/s는 계약 전 추정(§8) | ADR-0036·0044, docs/features/payment.md §2.2 | 같음 | — |
+| 2026-12-02 재대조: 본문 주장 가운데 바뀐 사실 없음(§1~§8) | docs/verification.md §1.2·§1.3, docs/review/ledger-notes.md V-T4, docs/review/measurements/F-08-2-msr020.md | **상태 보완**: 100만 외삽(V-T4)은 판정하지 못했고, 진입 서버의 비례 전제도 확인하지 못했다. 초안은 100만 달성을 주장하지 않는다 | §8 끝에 측정 상태 문장을 더하고, 상태 줄의 대조 날짜를 2026-12-02로 넓혔다 |
