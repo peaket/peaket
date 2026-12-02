@@ -284,7 +284,8 @@ describe('F-10-2 이미지 작업 원장 실제 DB 배선', () => {
     const id = json(r).imageId as string;
     expect(key).toBe(`quarantine/production/${id}`);
     const job = await jobStore.find(key);
-    expect(job).toMatchObject({ kind: 'PRODUCTION', status: 'DONE', resultStatus: 'ACCEPTED', attempts: 1, sourceKey: key });
+    // attempts는 '다시 맡긴 횟수'다. 첫 성공은 아직 다시 맡긴 적이 없어 0이다(IR-17).
+    expect(job).toMatchObject({ kind: 'PRODUCTION', status: 'DONE', resultStatus: 'ACCEPTED', attempts: 0, sourceKey: key });
     expect(job!.leaseUntil).toBeNull();
     expect(publicFiles(id)).toEqual([...namesFor(1200)].sort());
     // 게시가 끝나면 격리 원본·준비 위치가 남지 않는다

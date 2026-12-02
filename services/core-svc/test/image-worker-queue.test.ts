@@ -58,13 +58,34 @@ describe('F-10-2 image-worker 동시 처리', () => {
     await Promise.all([first, second]);
   });
 
-  test('F-10-2 image-worker 작업 큐는 동시 처리 1이 아니면 만들지 않고, 시한이 지난 작업은 거절한 뒤 자리를 비운다 [ASVS v5.0.0-5.2.1]', async () => {
+  test('F-10-2 image-worker 작업 큐는 동시 처리 1이 아니면 만들지 않고, 시한이 지난 작업은 거절한다 [ASVS v5.0.0-5.2.1]', async () => {
     const make = ready();
     expect(() => make({ concurrency: 0 })).toThrow();
     expect(() => make({ concurrency: 2 })).toThrow();
     const q = make({ concurrency: 1, timeoutMs: 20 });
+    // 시한이 지나면 요청은 거절한다. 실제 작업이 끝날 때 자리를 넘기는 것은 아래 시험이 본다(IR-13).
     await expect(q.run(() => new Promise<void>(() => {}))).rejects.toThrow(/timeout|시한|시간/i);
-    // 시한이 지난 작업이 자리를 쥐고 있지 않다
-    await expect(q.run(async () => 'next')).resolves.toBe('next');
+  });
+
+  test('F-10-2 시한이 지나도 원래 작업이 끝날 때까지 다음 작업을 시작하지 않는다 [ASVS v5.0.0-5.2.1]', async () => {
+    // IR-13: 시한 초과는 답만 먼저 거절하고, 실제 sharp 작업이 도는 동안 다음 작업을 겹쳐 시작하면 안 된다.
+    const q = ready()({ concurrency: 1, timeoutMs: 10 });
+    let releaseSlow!: () => void;
+    const slow = q.run(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseSlow = resolve;
+        }),
+    );
+    await expect(slow).rejects.toThrow(/timeout|시한|시간/i);
+    let secondStarted = false;
+    const next = q.run(async () => {
+      secondStarted = true;
+      return 'next';
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(secondStarted, '시한이 지난 작업이 아직 도는데 다음 작업을 시작했다').toBe(false);
+    releaseSlow();
+    await expect(next).resolves.toBe('next');
   });
 });

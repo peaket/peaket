@@ -28,7 +28,11 @@ export interface ImageJobStore {
   /** 같은 원본 키는 한 번만 적는다(멱등). */
   enqueue(record: { sourceKey: string; kind: ImageJobKind; derivativeKeys?: string[] }, now: Date): Promise<ImageJobRecord | undefined>;
   find(sourceKey: string): Promise<ImageJobRecord | undefined>;
-  save(record: ImageJobRecord): Promise<void>;
+  /**
+   * 작업을 쓴다. leaseUntil을 주면 그 lease를 아직 쥐고 있을 때만 쓴다(늦은 저장이 다른 파드 결과를 덮지 않게, IR-08).
+   * 쓴 행이 없으면 false다.
+   */
+  save(record: ImageJobRecord, leaseUntil?: Date): Promise<boolean>;
   leaseDue(now: Date, limit: number, leaseMs: number): Promise<ImageJobRecord[]>;
   /**
    * 아직 처리할 수 없는 작업을 미리 적는다(홈 배너 올리기 첫 단계). next_attempt_at을 비워 두어 작업 워커가 집지 않는다.

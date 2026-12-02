@@ -26,7 +26,7 @@ const filesUnder = (dir: string): string[] => {
 const stripComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
 describe('F-10-2 image-worker 배포·코드 모양', () => {
-  test('D-T35 ①②③ image-worker 배포 값은 DB·Kafka·Redis Secret이 없고, 비루트·읽기 전용 루트·S3 하나만 나가며, IRSA는 격리 읽기·준비 쓰기만 준다 [ASVS v5.0.0-15.2.5] [ASVS v5.0.0-5.2.1]', () => {
+  test('D-T35 ①②③ image-worker 배포 값은 DB·Kafka·Redis Secret이 없고, 비루트·읽기 전용 루트·S3 VPC와 로컬 moto egress가 endpoint에 맞으며, IRSA는 격리 읽기·준비 쓰기만 준다 [ASVS v5.0.0-15.2.5] [ASVS v5.0.0-5.2.1]', () => {
     const values = read('deploy/workloads/image-worker/values.yaml');
     expect(values, 'deploy/workloads/image-worker/values.yaml이 없다').not.toBe('');
     expect(values).toMatch(/name:\s*image-worker/);
@@ -49,13 +49,25 @@ describe('F-10-2 image-worker 배포·코드 모양', () => {
     expect(values).toMatch(/serviceAccountAnnotations:/);
     expect(values).toMatch(/eks\.amazonaws\.com\/role-arn:\s*arn:aws:iam::<ACCOUNT_ID>:role\/peaket-image-worker/);
     expect(helpers, '공용 차트가 serviceAccountAnnotations를 싣지 않는다').toContain('serviceAccountAnnotations');
-    // ③ 나가는 통신은 S3 VPC 엔드포인트 하나(10.20.0.0/16 [가정], 443)다. 공인 HTTPS·다른 namespace는 열지 않는다
+    // ③ 나가는 통신은 S3 VPC 엔드포인트 하나(10.20.0.0/16 [가정], 443)이고 공인 HTTPS·다른 namespace는 열지 않는다.
+    // 로컬 kind에서는 moto(aws·peaket-local:5000)에 닿아야 하므로 endpoint와 같은 로컬 전용 egress만 더한다(IR-11).
     expect(values).toMatch(/publicHttps:\s*false/);
     expect(values, 'egress 값이 없다').toContain('egress:');
     const egress = values.slice(values.indexOf('egress:'));
+    const endpoint = /PEAKET_IMAGE_S3_ENDPOINT:\s*["']?([^"'\s]+)/.exec(values)?.[1];
+    expect(endpoint, 'PEAKET_IMAGE_S3_ENDPOINT가 없다').toBeTruthy();
+    const endpointUrl = new URL(endpoint!);
+    expect(endpointUrl.hostname, '로컬 kind의 moto 서비스 주소가 아니다').toBe('aws.peaket-local.svc.cluster.local');
+    expect(endpointUrl.port).toBe('5000');
+    expect(values, 'moto.data 주소는 이 클러스터에 없다').not.toContain('moto.data');
+    expect(egress, '로컬 moto egress가 endpoint와 맞지 않는다').toMatch(/namespaces:\s*\[\s*peaket-local\s*\]/);
+    expect(egress).toMatch(/podLabels:\s*\{\s*app:\s*aws\s*\}/);
+    expect(egress).toMatch(/ports:\s*\[\s*5000\s*\]/);
     expect((egress.match(/cidrs:/g) ?? []).length).toBe(1);
     expect(egress).toMatch(/cidrs:\s*\[\s*10\.20\.0\.0\/16\s*\]/);
-    expect(egress).not.toMatch(/0\.0\.0\.0\/0|::\/0|namespaces:|publicHttps:\s*true/);
+    expect(egress).not.toMatch(/0\.0\.0\.0\/0|::\/0|publicHttps:\s*true/);
+    const namespaces = [...egress.matchAll(/namespaces:\s*\[([^\]]*)\]/g)].flatMap((m) => m[1]!.split(',').map((s) => s.trim()).filter(Boolean));
+    expect(namespaces, 'S3·moto 밖 namespace를 열었다').toEqual(['peaket-local']);
     expect(egress).toMatch(/ports:\s*\[\s*443\s*\]/);
     // 동시 처리 1, 메모리·CPU 상한
     expect(values).toMatch(/PEAKET_IMAGE_CONCURRENCY:\s*["']1["']/);
@@ -118,7 +130,7 @@ describe('F-10-2 image-worker 배포·코드 모양', () => {
     expect(store).toMatch(/ContentDisposition/);
     expect(store).toMatch(/inline; filename=/);
     expect(store).toMatch(/ContentType/);
-    expect(store).toMatch(/IfNoneMatch|If-None-Match/);
+    // If-None-Match: *는 주석 낱말이 아니라 실제 PutObject 옵션을 test/image-store-s3.test.ts가 본다(IR-09)
     for (const kind of ['production', 'banner', 'review']) expect(store, `S3 어댑터에 ${kind} 접두사가 없다`).toContain(kind);
     const localStore = read('services/core-svc/src/modules/catalog/adapters/image-store.ts');
     for (const kind of ['production', 'banner', 'review']) expect(localStore, `로컬 저장소에 ${kind} 접두사가 없다`).toContain(kind);

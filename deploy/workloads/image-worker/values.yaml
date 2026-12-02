@@ -20,7 +20,9 @@ service:
   command: ["node", "dist/image-worker/main.js"]
   env:
     PEAKET_GRPC_PORT: "50051"
-    PEAKET_IMAGE_S3_ENDPOINT: "http://moto.data.svc.cluster.local:5000"
+    # 로컬 kind의 AWS 흉내 서버(deploy/local/aws.yaml: Service aws, namespace peaket-local, port 5000).
+    # 출시 환경 값은 이 파일을 쓰지 않는다(ADR-0386). endpoint와 egress는 같은 서비스를 가리켜야 한다(IR-11).
+    PEAKET_IMAGE_S3_ENDPOINT: "http://aws.peaket-local.svc.cluster.local:5000"
     PEAKET_IMAGE_S3_REGION: "ap-northeast-2"
     PEAKET_IMAGE_BUCKET: "peaket-image"
     PEAKET_IMAGE_CONCURRENCY: "1"
@@ -34,5 +36,10 @@ service:
     egress:
       publicHttps: false
       internal:
+        # 로컬 kind 전용: 위 endpoint의 moto 서비스(aws.peaket-local)에만 5000을 연다.
+        - namespaces: [peaket-local]
+          podLabels: { app: aws }
+          ports: [5000]
+        # 실제 S3 VPC 엔드포인트(10.20.0.0/16 [가정], 443). 공인 HTTPS는 열지 않는다(D-T35 ③).
         - cidrs: [10.20.0.0/16]
           ports: [443]

@@ -1,6 +1,6 @@
 // 시험·로컬용 이미지 작업 원장(메모리). DrizzleImageJobStore와 같은 규칙을 흉내 낸다:
 // 원본 키로 멱등하고, reserve한 작업은 next_attempt_at이 비어 작업 워커가 집지 않는다.
-import { randomUUID } from 'node:crypto';
+import { uuidv7 } from '@peaket/platform';
 import type { ImageJobKind, ImageJobRecord, ImageJobStore } from '../domain/image-job.js';
 
 export class MemoryImageJobStore implements ImageJobStore {
@@ -10,7 +10,7 @@ export class MemoryImageJobStore implements ImageJobStore {
     const existing = this.rows.get(record.sourceKey);
     if (existing) return existing;
     const row: ImageJobRecord = {
-      id: randomUUID(),
+      id: uuidv7({ now: () => now.getTime(), monotonicMs: () => now.getTime() }),
       sourceKey: record.sourceKey,
       kind: record.kind,
       status: 'PENDING',
@@ -34,8 +34,13 @@ export class MemoryImageJobStore implements ImageJobStore {
     return row ? { ...row, derivativeKeys: [...row.derivativeKeys] } : undefined;
   }
 
-  async save(record: ImageJobRecord): Promise<void> {
+  async save(record: ImageJobRecord, leaseUntil?: Date): Promise<boolean> {
+    const row = this.rows.get(record.sourceKey);
+    if (!row || row.id !== record.id) return false;
+    // 집었던 lease가 그대로일 때만 쓴다(IR-08).
+    if (leaseUntil !== undefined && row.leaseUntil?.getTime() !== leaseUntil.getTime()) return false;
     this.rows.set(record.sourceKey, { ...record, derivativeKeys: [...record.derivativeKeys] });
+    return true;
   }
 
   async leaseDue(now: Date, limit: number, leaseMs: number): Promise<ImageJobRecord[]> {

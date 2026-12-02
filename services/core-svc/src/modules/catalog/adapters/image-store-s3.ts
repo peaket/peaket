@@ -133,7 +133,7 @@ export class S3ImageObjectStore implements ImageObjectStore {
     const ext = k.slice(k.lastIndexOf('.') + 1);
     if (CONTENT_TYPES[ext] !== contentType) throw new Error('확장자와 Content-Type이 다른 공개 파생본');
     await this.#ensureLocalReadable();
-    // 같은 공개 키는 덮어쓰지 않는다(immutable). IfNoneMatch/If-None-Match를 흉내 서버가 무시해도 막도록 먼저 HeadObject로 본다.
+    // 같은 공개 키는 덮어쓰지 않는다(immutable). PutObject에 If-None-Match: *를 싣고, 흉내 서버가 무시해도 먼저 HeadObject로 본다.
     try {
       await this.#client.send(new HeadObjectCommand({ Bucket: this.#bucket, Key: k }));
       throw new Error('이미 있는 공개 파생본');
@@ -148,6 +148,8 @@ export class S3ImageObjectStore implements ImageObjectStore {
         ContentType: contentType,
         CacheControl: PUBLIC_CACHE,
         ContentDisposition: `inline; filename="${k.split('/')[1]}.${ext}"`,
+        // 실제 S3는 이 머리로 같은 키 동시 쓰기를 원자적으로 막는다(IR-09). 흉내 서버가 무시해도 위 HeadObject가 막는다.
+        IfNoneMatch: '*',
         ...(this.#kmsKeyId ? { ServerSideEncryption: 'aws:kms', SSEKMSKeyId: this.#kmsKeyId } : {}),
       }),
     );

@@ -86,23 +86,28 @@ export class ImageJobWorker {
           const bad = bannerSpecViolation(outcome.width, outcome.height);
           if (bad) {
             // 결과를 먼저 적고 원본을 지운다. #save가 실패하면 원본이 남아 다음 시도가 다시 판정한다(#save 실패 경로).
-            await this.#save(job, now, { status: 'DONE', attempts: job.attempts + 1, resultStatus: 'REJECTED' }, { rejectReason: bad, derivativeKeys: [] });
-            await this.#discardAfterSave(job, now);
-            out.done++;
+            const saved = await this.#save(job, now, { status: 'DONE', attempts: job.attempts, resultStatus: 'REJECTED' }, { rejectReason: bad, derivativeKeys: [] });
+            if (saved) {
+              await this.#discardAfterSave(job, now);
+              out.done++;
+            }
             return;
           }
         }
         // 첫 시도는 요청 경로가 게시한다. 재시도로 늦게 성공하면 여기서 검증·게시하고 원본·준비 위치를 지운다.
         if (job.attempts > 0) await this.#publish(job, outcome);
         // 결과를 먼저 적는다. 저장이 실패하면 원본을 남겨 두어 다음 시도가 다시 처리할 수 있게 한다(#save 실패 경로).
-        await this.#save(job, now, { status: 'DONE', attempts: job.attempts + 1, resultStatus: 'ACCEPTED' }, { width: outcome.width, height: outcome.height, derivativeKeys: outcome.derivativeKeys, rejectReason: null });
+        // attempts는 '다시 맡긴 횟수'라 성공에는 더하지 않는다(IR-17).
+        const accepted = await this.#save(job, now, { status: 'DONE', attempts: job.attempts, resultStatus: 'ACCEPTED' }, { width: outcome.width, height: outcome.height, derivativeKeys: outcome.derivativeKeys, rejectReason: null });
+        if (!accepted) return;
         if (job.attempts > 0) await this.#discardAfterSave(job, now);
         out.done++;
         return;
       }
       if (outcome.status === 'REJECTED') {
         // 늦게 악성·형식 불일치로 끝난 원본도 남기지 않는다(IR-02). 결과를 먼저 적고 지운다(#save 실패 경로).
-        await this.#save(job, now, { status: 'DONE', attempts: job.attempts + 1, resultStatus: 'REJECTED' }, { rejectReason: outcome.reason, derivativeKeys: [] });
+        const saved = await this.#save(job, now, { status: 'DONE', attempts: job.attempts, resultStatus: 'REJECTED' }, { rejectReason: outcome.reason, derivativeKeys: [] });
+        if (!saved) return;
         await this.#discardAfterSave(job, now);
         out.done++;
         return;
@@ -122,25 +127,32 @@ export class ImageJobWorker {
     const next = nextImageJobState({ status: job.status, attempts: job.attempts, outcome: reason, now });
     // 10번째 시도까지는 다시 맡기고, 그 시도의 결과가 또 재시도면 DEAD로 둔다(요청은 503).
     const capped = next.status === 'RETRYING' && next.attempts >= IMAGE_JOB_MAX_ATTEMPTS ? { status: 'DEAD' as const, attempts: next.attempts } : next;
-    await this.#save(job, now, capped, { rejectReason: reason });
+    const saved = await this.#save(job, now, capped, { rejectReason: reason });
+    if (!saved) return;
     if (capped.status === 'DEAD') out.dead++;
     else out.retrying++;
   }
 
-  async #save(job: ImageJobRecord, now: Date, next: { status: ImageJobRecord['status']; attempts: number; nextAttemptAt?: Date; resultStatus?: ImageJobRecord['resultStatus'] }, extra: Partial<Pick<ImageJobRecord, 'width' | 'height' | 'derivativeKeys' | 'rejectReason'>>): Promise<void> {
-    await this.d.store.save({
-      ...job,
-      status: next.status,
-      attempts: next.attempts,
-      nextAttemptAt: next.nextAttemptAt ?? null,
-      leaseUntil: null,
-      resultStatus: next.resultStatus ?? null,
-      width: extra.width ?? job.width,
-      height: extra.height ?? job.height,
-      derivativeKeys: extra.derivativeKeys ?? job.derivativeKeys,
-      rejectReason: extra.rejectReason !== undefined ? extra.rejectReason : job.rejectReason,
-      updatedAt: now,
-    });
+  /** lease를 아직 쥐고 있으면 결과를 적고 true, 다른 파드가 집었으면 아무것도 덮지 않고 false다(IR-08). */
+  async #save(job: ImageJobRecord, now: Date, next: { status: ImageJobRecord['status']; attempts: number; nextAttemptAt?: Date; resultStatus?: ImageJobRecord['resultStatus'] }, extra: Partial<Pick<ImageJobRecord, 'width' | 'height' | 'derivativeKeys' | 'rejectReason'>>): Promise<boolean> {
+    const saved = await this.d.store.save(
+      {
+        ...job,
+        status: next.status,
+        attempts: next.attempts,
+        nextAttemptAt: next.nextAttemptAt ?? null,
+        leaseUntil: null,
+        resultStatus: next.resultStatus ?? null,
+        width: extra.width ?? job.width,
+        height: extra.height ?? job.height,
+        derivativeKeys: extra.derivativeKeys ?? job.derivativeKeys,
+        rejectReason: extra.rejectReason !== undefined ? extra.rejectReason : job.rejectReason,
+        updatedAt: now,
+      },
+      job.leaseUntil ?? undefined,
+    );
+    if (!saved) this.d.log?.({ event: 'image_job_save_stale', id: job.id, kind: job.kind, status: next.status });
+    return saved;
   }
 
   /**
@@ -223,7 +235,9 @@ export class ImageJobWorker {
     const prefix = prefixOfJob(kind);
     for (const name of derivativeNames(LONG_SIDE_MAX, derivativeKind(kind))) await this.d.objects.deleteStaging(`staging/${prefix}/${id}/${name}`);
     await this.d.objects.deleteQuarantine(`quarantine/${prefix}/${id}`);
-    await this.d.store.save({ ...job, status: 'DONE', attempts: job.attempts + 1, nextAttemptAt: null, leaseUntil: null, resultStatus: 'DELETED', derivativeKeys: [], rejectReason: null, updatedAt: now });
-    this.d.log?.({ event: 'image_job_cleanup', id: job.id, kind, attempts: job.attempts, maxAttempts: IMAGE_JOB_MAX_ATTEMPTS });
+    // 지우기는 끝났으니 다시 맡긴 횟수는 그대로 두고 DONE·DELETED로 적는다(IR-17).
+    const saved = await this.d.store.save({ ...job, status: 'DONE', attempts: job.attempts, nextAttemptAt: null, leaseUntil: null, resultStatus: 'DELETED', derivativeKeys: [], rejectReason: null, updatedAt: now }, job.leaseUntil ?? undefined);
+    if (saved) this.d.log?.({ event: 'image_job_cleanup', id: job.id, kind, attempts: job.attempts, maxAttempts: IMAGE_JOB_MAX_ATTEMPTS });
+    else this.d.log?.({ event: 'image_job_save_stale', id: job.id, kind, status: 'DONE' });
   }
 }

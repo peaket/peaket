@@ -8,6 +8,8 @@ export type ProcessResult =
   | { status: 'REJECTED'; reason: 'UNSUPPORTED_TYPE' | 'TOO_LARGE' | 'TOO_SMALL' | 'MALWARE' };
 
 const ALLOWED = new Set(['jpeg', 'png', 'webp']);
+/** 후기 사진의 짧은 변 최소 크기(docs/data.md §2 review_image, openapi createReviewImage 422 TOO_SMALL, IR-14). */
+const REVIEW_MIN_SHORT_SIDE = 320;
 
 /** 디코딩 전에 헤더만 읽어 폭·높이를 얻는다. 모르면 undefined(그때만 sharp metadata를 쓴다). */
 function headerSize(b: Uint8Array): { width: number; height: number } | undefined {
@@ -59,6 +61,8 @@ export async function processImage(o: { bytes: Uint8Array; kind: ImageKindProto;
   if (!ALLOWED.has(meta.format ?? '')) return { status: 'REJECTED', reason: 'UNSUPPORTED_TYPE' };
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) return { status: 'REJECTED', reason: 'UNSUPPORTED_TYPE' };
   if (Math.max(width, height) > 20_000 || width * height > o.maxPixels) return { status: 'REJECTED', reason: 'TOO_LARGE' };
+  // 후기 사진은 짧은 변 320px 이상만 받는다(IR-14). 공연·배너에는 이 규칙이 없다.
+  if (o.kind === 'IMAGE_KIND_REVIEW_PHOTO' && Math.min(width, height) < REVIEW_MIN_SHORT_SIDE) return { status: 'REJECTED', reason: 'TOO_SMALL' };
   const names = derivativeNamesFor(o.kind, width, height);
   const derivatives = new Map<string, Uint8Array>();
   try {
