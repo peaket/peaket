@@ -63,9 +63,11 @@ export function summaryTargets(s: FraudSummary): { label: string; accountId: str
 }
 
 export function approveBlockReason(i: { summary: FraudSummary | null; status: string; canApprove: boolean; requesterId: string; meId: string; role: string; designations: readonly string[]; summaryViewedAt: string | null }): string | undefined {
-  if (!i.summary) return '사건 요약이 아직 실리지 않았습니다';
+  // 요청자 본인은 서버가 canApprove=false를 준 이유보다 먼저 '요청한 분은 승인할 수 없습니다'를 본다(d5 §7.7).
+  // 두 값이 모두 비어 있는 첫 렌더에서 요청자로 오인하지 않도록 둘 다 있을 때만 견준다.
+  if (i.requesterId !== '' && i.meId !== '' && i.meId === i.requesterId) return '요청한 분은 승인할 수 없습니다';
+  if (!i.summary) return '사건 요약을 연 뒤에 승인할 수 있습니다';
   if (!i.canApprove) return '서버가 이 요청을 승인할 수 없다고 판정했습니다';
-  if (i.meId === i.requesterId) return '요청자 본인은 승인할 수 없습니다';
   if (i.role !== 'commander') return '승인 권한이 없습니다';
   if (i.designations.includes('PSEUDONYM_HANDLER')) return '가명정보 취급자는 승인할 수 없습니다';
   if (i.summaryViewedAt === null) return '사건 요약을 먼저 여세요';
@@ -87,6 +89,15 @@ export function exclusionIssues(s: FraudSummary, excluded: readonly string[]): s
   return undefined;
 }
 
+/** 승인을 시작하기 전에 막을 이유(비활성 이유 → 판단 이유 → 범위). 없으면 undefined */
+export function approvalStartIssue(i: { block: string | undefined; reason: string; summary: FraudSummary | null; excludedLabels: readonly string[] }): string | undefined {
+  if (i.block) return i.block;
+  const reasonIssue = approvalReasonError(i.reason);
+  if (reasonIssue) return reasonIssue;
+  if (!i.summary) return '사건 요약을 연 뒤에 승인할 수 있습니다';
+  return exclusionIssues(i.summary, i.excludedLabels);
+}
+
 export function fraudApprovalBody(s: FraudSummary, i: { reason: string; excludedLabels: readonly string[] }): { reason: string; excludeAccountIds: string[]; excludeTicketIds: string[] } {
   const rows = summaryTargets(s);
   const picked = rows.filter((r) => i.excludedLabels.includes(r.label));
@@ -99,8 +110,174 @@ export function fraudApprovalProblem(e: unknown): { message: string; reload: boo
   const code = typeof o.code === 'string' ? o.code : typeof o.type === 'string' ? o.type : undefined;
   if (status === 403) return { message: '승인 권한이 없습니다', reload: false, ...(code ? { code } : {}) };
   if (status === 422) return { message: '승인 범위가 올바르지 않습니다', reload: false, ...(code ? { code } : {}) };
-  if (status === 409 && code === 'fraud-summary-not-viewed') return { message: '사건 요약을 먼저 열어야 승인할 수 있습니다', reload: true, code };
+  if (status === 409 && code === 'fraud-summary-not-viewed') return { message: '사건 요약을 연 기록이 없어 승인하지 못했습니다. 요약을 다시 불러온 뒤 승인해 주세요', reload: true, code };
   if (status === 409 && code === 'approval-already-open') return { message: '이미 진행 중인 승인 업무가 있습니다', reload: true, code };
   if (status === 404) return { message: '승인 업무를 찾을 수 없습니다', reload: false, ...(code ? { code } : {}) };
   return { message: '승인하지 못했습니다', reload: true, ...(code ? { code } : {}) };
+}
+
+// ── 화면 글(열거값 → 한국어) ──
+// 서버가 준 값을 그대로 옮긴다. 모르는 값은 지어내지 않고 원값을 글자 그대로 보인다(안전한 대체).
+
+const REASON_LABELS: Readonly<Record<string, string>> = {
+  MACRO_BOT: '자동화 프로그램(매크로·봇)',
+  QUEUE_BYPASS: '대기열 우회 링크',
+  CAPTCHA_BYPASS: '보안문자 우회',
+  ACCOUNT_LENDING: '명의 대여·사들인 계정',
+  LIMIT_EVASION: '1인 매수 제한 회피',
+};
+
+const LINK_LABELS: Readonly<Record<string, string>> = {
+  DEVICE: '기기',
+  PAYMENT_METHOD: '결제 수단',
+  CONTACT: '연락처',
+  IP: 'IP',
+  ASN: 'ASN',
+  IDENTITY_CONFLICT: '본인확인 충돌',
+};
+
+const SIGNAL_LABELS: Readonly<Record<string, string>> = {
+  LINK_GRAPH: '연결 그래프',
+  SYNC_STEPS: '동시 행동 군집',
+  VELOCITY: '속도 규칙',
+  TIMING_BASELINE: '시간 기준선',
+  BYPASS_TRACE: '대기열 우회 흔적',
+  POST_MATCH: '외부 게시물 대조',
+};
+
+const SCORE_BAND_LABELS: Readonly<Record<string, string>> = { HIGH: '높음', MEDIUM: '보통', LOW: '낮음' };
+
+const APPEAL_OUTCOME_LABELS: Readonly<Record<string, string>> = {
+  NOT_REQUESTED: '요청 안 함',
+  PENDING: '요청함·제출 전',
+  SUBMITTED: '제출함·판단 전',
+  ACCEPTED: '인정',
+  REJECTED: '불인정',
+  EXPIRED: '기한까지 안 냄',
+};
+
+const FRAUD_ACTION_LABELS: Readonly<Record<string, string>> = {
+  CANCEL_TICKETS: '표 취소와 환급',
+  RESTRICT: '이용 제한',
+  LIFT_RESTRICTION: '이용 제한 풀기',
+};
+
+const STATUS_LABELS: Readonly<Record<string, string>> = {
+  PENDING_APPROVAL: '승인 대기',
+  FAILED: '실행 실패',
+  DONE: '승인됨',
+  REJECTED: '반려됨',
+  WITHDRAWN: '철회됨',
+  EXPIRED: '만료',
+};
+
+const textOf = (labels: Readonly<Record<string, string>>, value: string): string => {
+  const raw = value.trim();
+  return raw === '' ? '—' : (labels[raw] ?? raw);
+};
+
+export function reasonCategoryLabel(value: string): string {
+  return textOf(REASON_LABELS, value);
+}
+
+export function scoreBandLabel(value: string): string {
+  return textOf(SCORE_BAND_LABELS, value);
+}
+
+export function appealOutcomeLabel(value: string): string {
+  return textOf(APPEAL_OUTCOME_LABELS, value);
+}
+
+export function fraudActionLabel(value: string): string {
+  return textOf(FRAUD_ACTION_LABELS, value);
+}
+
+export function approvalStatusLabel(value: string): string {
+  return textOf(STATUS_LABELS, value);
+}
+
+export function roleLabel(value: string): string {
+  const raw = value.trim();
+  return raw === '' ? '—' : raw;
+}
+
+/** 공유 속성 목록. 빈 목록은 '없음', 모르는 값은 원값 그대로 */
+export function sharedAttributeLabels(values: readonly string[]): string {
+  return values.length === 0 ? '없음' : values.map((v) => textOf(LINK_LABELS, v)).join('·');
+}
+
+/** 근거 신호 목록. 빈 목록은 '없음', 모르는 값은 원값 그대로 */
+export function signalLabels(values: readonly string[]): string {
+  return values.length === 0 ? '없음' : values.map((v) => textOf(SIGNAL_LABELS, v)).join('·');
+}
+
+const KST = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  month: 'numeric',
+  day: 'numeric',
+  weekday: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** 서버 시각(ISO)을 '10/24(토) 16:00 KST'로 보인다. 값이 없거나 잘못되면 '—'(던지지 않는다) */
+export function kstText(iso: string | null | undefined): string {
+  if (typeof iso !== 'string' || iso.trim() === '') return '—';
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at)) return '—';
+  const p: Record<string, string> = {};
+  for (const part of KST.formatToParts(new Date(at))) p[part.type] = part.value;
+  return `${p.month}/${p.day}(${p.weekday}) ${p.hour}:${p.minute} KST`;
+}
+
+/** 요청자 표시 '이름(역할)'. 이름이 없으면 역할만, 둘 다 없으면 '—'. 내부 계정 ID는 싣지 않는다 */
+export function requesterText(name: string, role: string): string {
+  const who = name.trim();
+  const roleText = roleLabel(role);
+  return who === '' ? roleText : `${who}(${roleText})`;
+}
+
+/** 승인 단추 글. 범위를 줄이면 남은 표 수와 뺀 표 수를 함께 말한다(d5 §7.7) */
+export function fraudApproveButtonText(summary: FraudSummary, excludedLabels: readonly string[]): string {
+  const excludedTickets = fraudApprovalBody(summary, { reason: '', excludedLabels }).excludeTicketIds.length;
+  if (excludedTickets === 0) return `표 ${summary.ticketCount}장 취소와 환급을 승인합니다`;
+  const left = Math.max(0, summary.ticketCount - excludedTickets);
+  return `표 ${left}장 취소와 환급을 승인합니다(${excludedTickets}장 뺌)`;
+}
+
+/** 승인 상세(ApprovalRequest)의 머리 칸만 화면 모델로 옮긴다. 없는 칸은 빈 값으로 둔다 */
+export interface FraudApprovalHeader {
+  approvalId: string;
+  caseId: string;
+  eventId: string;
+  requesterId: string;
+  requesterName: string;
+  requesterRole: string;
+  requestedAt: string;
+  reasonText: string;
+  fraudAction: string;
+  dueAt: string;
+  status: string;
+  canApprove: boolean;
+  summaryViewedAt: string | null;
+}
+
+export function mapFraudApprovalHeader(raw: Record<string, unknown>, summary: FraudSummary | null): FraudApprovalHeader {
+  const by = obj(raw.requestedBy) ?? {};
+  return {
+    approvalId: str(raw.approvalId),
+    caseId: str(raw.targetRef) || (summary?.caseId ?? ''),
+    eventId: summary?.eventId || str(raw.eventId),
+    requesterId: str(by.adminAccountId),
+    requesterName: str(by.displayName),
+    requesterRole: str(by.role),
+    requestedAt: str(raw.requestedAt),
+    reasonText: str(raw.reasonText),
+    fraudAction: str(raw.fraudAction),
+    dueAt: str(raw.dueAt),
+    status: str(raw.status),
+    canApprove: raw.canApprove === true,
+    summaryViewedAt: typeof raw.summaryViewedAt === 'string' && raw.summaryViewedAt !== '' ? raw.summaryViewedAt : null,
+  };
 }

@@ -6,11 +6,23 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   approvalReasonError,
+  approvalStartIssue,
+  approvalStatusLabel,
   approveBlockReason,
+  appealOutcomeLabel,
   exclusionIssues,
+  fraudActionLabel,
   fraudApprovalBody,
   fraudApprovalProblem,
+  fraudApproveButtonText,
+  kstText,
+  mapFraudApprovalHeader,
   mapFraudSummary,
+  reasonCategoryLabel,
+  requesterText,
+  scoreBandLabel,
+  sharedAttributeLabels,
+  signalLabels,
   summaryTargets,
 } from './fraud-summary.ts';
 
@@ -75,12 +87,20 @@ test('C-T71 ⑤ [ASVS v5.0.0-8.2.2] 승인 가능은 요청자·역할·지정·
   const base = { summary: s, status: 'PENDING_APPROVAL', canApprove: true, requesterId: 'requester', meId: 'approver', role: 'commander', designations: [], summaryViewedAt: '2026-11-26T00:00:00.000Z' };
   assert.equal(approveBlockReason(base), undefined);
   assert.match(approveBlockReason({ ...base, canApprove: false }), /서버|승인/);
-  assert.match(approveBlockReason({ ...base, meId: 'requester' }), /요청자/);
+  // 요청자 본인은 서버가 준 canApprove=false보다 '요청한 분은 승인할 수 없습니다'가 먼저다(d5 §7.7)
+  assert.equal(approveBlockReason({ ...base, canApprove: false, meId: 'requester' }), '요청한 분은 승인할 수 없습니다');
+  assert.match(approveBlockReason({ ...base, meId: 'requester' }), /요청한 분/);
   assert.match(approveBlockReason({ ...base, role: 'cs_lead' }), /권한/);
   assert.match(approveBlockReason({ ...base, designations: ['PSEUDONYM_HANDLER'] }), /가명/);
   assert.match(approveBlockReason({ ...base, summaryViewedAt: null }), /요약/);
   assert.match(approveBlockReason({ ...base, status: 'DONE' }), /승인/);
-  assert.match(approveBlockReason({ ...base, summary: null }), /요약/);
+  assert.equal(approveBlockReason({ ...base, summary: null }), '사건 요약을 연 뒤에 승인할 수 있습니다');
+  // 서버가 canApprove=false여도 사건 요약이 없으면 그 이유를 먼저 보인다(요약 게이트가 먼저다)
+  assert.equal(approveBlockReason({ ...base, summary: null, canApprove: false }), '사건 요약을 연 뒤에 승인할 수 있습니다');
+  // 요청자 본인은 요약이 없어도 '요청한 분은 승인할 수 없습니다'가 먼저다
+  assert.equal(approveBlockReason({ ...base, summary: null, canApprove: false, requesterId: 'requester', meId: 'requester' }), '요청한 분은 승인할 수 없습니다');
+  // 세션과 요청자 ID가 모두 비어 있는 첫 렌더를 요청자 본인으로 오인하지 않는다
+  assert.equal(approveBlockReason({ ...base, requesterId: '', meId: '' }), undefined);
 });
 
 test('C-T71 ⑤ 판단 이유와 범위 줄이기는 서버 본문으로만 만들고 모두 빼기를 막는다', () => {
@@ -97,11 +117,93 @@ test('C-T71 ⑤ 판단 이유와 범위 줄이기는 서버 본문으로만 만�
   assert.deepEqual(fraudApprovalBody(s, { reason: '전부 승인', excludedLabels: [] }), { reason: '전부 승인', excludeAccountIds: [], excludeTicketIds: [] });
 });
 
+test('C-T71 ⑤ 승인을 시작하기 전 막을 이유는 비활성·판단 이유·범위 순서로 갈린다', () => {
+  const s = summary();
+  assert.equal(approvalStartIssue({ block: undefined, reason: '내가 본 이유', summary: s, excludedLabels: [] }), undefined);
+  // 승인 단추가 비활성인 이유가 먼저다(요약 미열람·요청자 본인 등)
+  assert.equal(approvalStartIssue({ block: '요청한 분은 승인할 수 없습니다', reason: '', summary: s, excludedLabels: [] }), '요청한 분은 승인할 수 없습니다');
+  assert.match(approvalStartIssue({ block: undefined, reason: '', summary: s, excludedLabels: [] }), /이유/);
+  assert.match(approvalStartIssue({ block: undefined, reason: '내가 본 이유', summary: s, excludedLabels: ['계정 1', '계정 2'] }), /모두/);
+  assert.equal(approvalStartIssue({ block: undefined, reason: '내가 본 이유', summary: null, excludedLabels: [] }), '사건 요약을 연 뒤에 승인할 수 있습니다');
+});
+
 test('C-T71 ⑤ 승인 오류는 요약 미열람·범위·권한으로 갈린다', () => {
-  assert.match(fraudApprovalProblem({ status: 409, code: 'fraud-summary-not-viewed' }).message, /요약/);
-  assert.equal(fraudApprovalProblem({ status: 409, code: 'fraud-summary-not-viewed' }).reload, true);
+  const notViewed = fraudApprovalProblem({ status: 409, code: 'fraud-summary-not-viewed' });
+  assert.match(notViewed.message, /요약/);
+  assert.equal(notViewed.reload, true);
+  // 화면은 이 코드일 때만 [요약 다시 불러오기]를 보인다
+  assert.equal(notViewed.code, 'fraud-summary-not-viewed');
+  assert.equal(fraudApprovalProblem({ status: 409, type: 'fraud-summary-not-viewed' }).code, 'fraud-summary-not-viewed');
   assert.match(fraudApprovalProblem({ status: 422, code: 'approval-scope-invalid' }).message, /범위/);
   assert.match(fraudApprovalProblem({ status: 403, code: 'fraud-approver-ineligible' }).message, /권한/);
   assert.match(fraudApprovalProblem({ status: 409, code: 'approval-already-open' }).message, /진행/);
   assert.equal(fraudApprovalProblem({ status: 404 }).reload, false);
+});
+
+test('C-T71 ⑤ 사건 요약의 열거값은 한국어 라벨과 KST로 보이고 모르는 값은 원값을 지킨다', () => {
+  assert.equal(reasonCategoryLabel('MACRO_BOT'), '자동화 프로그램(매크로·봇)');
+  assert.equal(sharedAttributeLabels(['DEVICE', 'PAYMENT_METHOD']), '기기·결제 수단');
+  assert.equal(sharedAttributeLabels([]), '없음');
+  assert.equal(signalLabels(['LINK_GRAPH', 'VELOCITY']), '연결 그래프·속도 규칙');
+  assert.equal(signalLabels(['VELOCITY', 'FUTURE_SIGNAL']), '속도 규칙·FUTURE_SIGNAL');
+  assert.equal(scoreBandLabel('MEDIUM'), '보통');
+  assert.equal(appealOutcomeLabel('EXPIRED'), '기한까지 안 냄');
+  assert.equal(fraudActionLabel('CANCEL_TICKETS'), '표 취소와 환급');
+  assert.equal(approvalStatusLabel('PENDING_APPROVAL'), '승인 대기');
+  // 모르는 값·빈 값은 지어내지 않는다
+  assert.equal(reasonCategoryLabel('FUTURE_CATEGORY'), 'FUTURE_CATEGORY');
+  assert.equal(reasonCategoryLabel(''), '—');
+  assert.equal(kstText('2026-11-27T00:00:00.000Z'), '11/27(금) 09:00 KST');
+  assert.equal(kstText(null), '—');
+  assert.equal(kstText('not-a-date'), '—');
+  assert.equal(requesterText('도윤', 'cs_lead'), '도윤(cs_lead)');
+  assert.equal(requesterText('', 'cs_lead'), 'cs_lead');
+  assert.equal(requesterText('', ''), '—');
+  assert.equal(requesterText('수진', 'FUTURE_ROLE'), '수진(FUTURE_ROLE)');
+});
+
+test('C-T71 ⑤ 승인 상세 머리는 사건·공연·요청자·요청 시각·근거를 서버 값으로 옮긴다', () => {
+  const s = summary();
+  const h = mapFraudApprovalHeader(
+    {
+      approvalId: 'apr-1',
+      targetRef: 'case-1',
+      status: 'PENDING_APPROVAL',
+      canApprove: true,
+      fraudAction: 'CANCEL_TICKETS',
+      reasonText: '같은 기기에서 결제가 반복됐습니다',
+      requestedAt: '2026-10-18T04:30:00.000Z',
+      dueAt: '2026-10-24T07:00:00.000Z',
+      summaryViewedAt: '2026-10-19T00:12:00.000Z',
+      requestedBy: { adminAccountId: A1, displayName: '도윤', role: 'cs_lead' },
+    },
+    s,
+  );
+  assert.equal(h.approvalId, 'apr-1');
+  assert.equal(h.caseId, 'case-1');
+  assert.equal(h.eventId, 'event-1');
+  assert.equal(h.requesterId, A1);
+  assert.equal(h.requesterName, '도윤');
+  assert.equal(h.requesterRole, 'cs_lead');
+  assert.equal(h.requestedAt, '2026-10-18T04:30:00.000Z');
+  assert.equal(h.reasonText, '같은 기기에서 결제가 반복됐습니다');
+  assert.equal(h.fraudAction, 'CANCEL_TICKETS');
+  assert.equal(h.dueAt, '2026-10-24T07:00:00.000Z');
+  assert.equal(h.status, 'PENDING_APPROVAL');
+  assert.equal(h.canApprove, true);
+  assert.equal(h.summaryViewedAt, '2026-10-19T00:12:00.000Z');
+  // 요약이 없으면 사건 ID는 targetRef, 공연·열람 시각은 빈 값으로 둔다
+  const noSummary = mapFraudApprovalHeader({ targetRef: 'case-2', summaryViewedAt: null, requestedBy: null }, null);
+  assert.equal(noSummary.caseId, 'case-2');
+  assert.equal(noSummary.eventId, '');
+  assert.equal(noSummary.summaryViewedAt, null);
+  assert.equal(noSummary.canApprove, false);
+});
+
+test('C-T71 ⑤ 승인 단추 글은 남은 표와 뺀 표를 함께 말한다', () => {
+  const s = summary();
+  assert.equal(fraudApproveButtonText(s, []), '표 3장 취소와 환급을 승인합니다');
+  assert.equal(fraudApproveButtonText(s, ['계정 2']), '표 2장 취소와 환급을 승인합니다(1장 뺌)');
+  // 받은 사람이 가진 표는 결제자 표와 같은 표라 두 번 세지 않는다
+  assert.equal(fraudApproveButtonText(s, ['계정 1', '계정 2']), '표 0장 취소와 환급을 승인합니다(3장 뺌)');
 });

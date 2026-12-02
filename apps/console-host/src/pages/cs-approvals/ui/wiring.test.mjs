@@ -94,4 +94,72 @@ test('F-04-15 부정 예매 조치 승인은 사건 요약·대상 줄이기 화
   assert.match(fraudPage, /fraudApprovalBody\(/);
   assert.match(fraudPage, /summaryViewedAt/);
   assert.doesNotMatch(fraudPage, /localStorage|sessionStorage|indexedDB/);
+  assert.doesNotMatch(fraudPage, /dangerouslySetInnerHTML/);
+  assert.doesNotMatch(fraudPage, /entities\/fraud-case/);
+  // 승인자는 조사 경로를 부르지 않고 생성된 ops 호출만 쓴다(d5 §7.7)
+  assert.match(fraudPage, /import\('@peaket\/api-client\/endpoints\/ops'\)/);
+  assert.doesNotMatch(fraudPage, /endpoints\/investigations|\/v1\/ops\/fraud-cases/);
+  assert.doesNotMatch(fraudPage, /\bfetch\s*\(/);
+});
+
+test('UI-01 SCR-046 live는 사건 ID·공연·요청자·요청 시각·요청 근거와 요약 열람 시각 안내를 보인다', () => {
+  const fraudPage = read('./FraudApprovalPage.tsx');
+  assert.match(fraudPage, /mapFraudApprovalHeader\(/);
+  assert.match(fraudPage, /header\.caseId/);
+  assert.match(fraudPage, /header\.eventId/);
+  assert.match(fraudPage, /requesterText\(header\.requesterName, header\.requesterRole\)/);
+  assert.match(fraudPage, /kstText\(header\.requestedAt\)/);
+  assert.match(fraudPage, /header\.reasonText/);
+  assert.match(fraudPage, /요약을 처음 연 시각/);
+  assert.match(fraudPage, /kstText\(summaryViewedAt\)/);
+  assert.match(fraudPage, /이 열람 시각이 승인 기록에 함께 남습니다/);
+});
+
+test('UI-01 SCR-046 live는 사건 요약이 없으면 스켈레톤과 비활성 승인 이유를 보인다', () => {
+  const fraudPage = read('./FraudApprovalPage.tsx');
+  assert.match(fraudPage, /approveBlockReason\(/);
+  assert.match(fraudPage, /approvalStartIssue\(/);
+  assert.match(fraudPage, /requesterId: header\?\.requesterId \?\? ''/);
+  assert.match(fraudPage, /meId: me\?\.accountId \?\? ''/);
+  assert.match(fraudPage, /aria-busy=\{summary \? undefined : 'true'\}/);
+  assert.match(fraudPage, /className="skel"/);
+  assert.match(fraudPage, /disabled=\{block !== undefined \|\| busy\}/);
+  assert.match(fraudPage, /id="fa-why"/);
+});
+
+test('UI-01 SCR-046 live는 409 fraud-summary-not-viewed이면 안내와 요약 다시 불러오기를 보인다', () => {
+  const fraudPage = read('./FraudApprovalPage.tsx');
+  assert.match(fraudPage, /const SUMMARY_NOT_VIEWED = 'fraud-summary-not-viewed'/);
+  assert.match(fraudPage, /setSummaryReload\(problem\.code === SUMMARY_NOT_VIEWED\)/);
+  assert.match(fraudPage, /요약 다시 불러오기/);
+  assert.match(fraudPage, /const retrySummary = async \(\) => \{[\s\S]*?await load\(\)/);
+  assert.match(fraudPage, /onClick=\{\(\) => void retrySummary\(\)\}/);
+});
+
+test('UI-01 SCR-046 live는 손입력 토큰 대신 ReauthDialog(act APPROVAL)를 쓰고 busy로 중복 호출을 막는다', () => {
+  const fraudPage = read('./FraudApprovalPage.tsx');
+  assert.match(fraudPage, /<ReauthDialog/);
+  assert.match(fraudPage, /act="APPROVAL"/);
+  assert.match(fraudPage, /onClose=\{\(\) => setReauthOpen\(false\)\}/);
+  assert.match(fraudPage, /onDone=\{\(token\) => void approve\(token\)\}/);
+  assert.match(fraudPage, /setReauthOpen\(true\)/);
+  assert.match(fraudPage, /onClick=\{tryApprove\}/);
+  assert.match(fraudPage, /'x-reauth-token': reauthToken/);
+  assert.doesNotMatch(fraudPage, /재인증 토큰/);
+  // 승인·반려 두 길 모두 시작 전에 막고 끝나면 푼다
+  assert.ok(count(fraudPage, /if \(busy\) return/g) >= 2);
+  assert.ok(count(fraudPage, /setBusy\(true\)/g) >= 2);
+  assert.ok(count(fraudPage, /finally \{\s*setBusy\(false\)/g) >= 2);
+  assert.match(fraudPage, /disabled=\{block !== undefined \|\| busy\}/);
+  assert.match(fraudPage, /disabled=\{busy\}/);
+});
+
+test('UI-01 SCR-046 live는 사유 범주·공유 속성·근거 신호·취소 마감을 라벨/KST로 보이고 철회 단추를 만들지 않는다', () => {
+  const fraudPage = read('./FraudApprovalPage.tsx');
+  for (const name of ['reasonCategoryLabel', 'sharedAttributeLabels', 'signalLabels', 'kstText']) {
+    assert.match(fraudPage, new RegExp(`${name}\\(`));
+  }
+  assert.match(fraudPage, /kstText\(summary\.cancelDeadlineAt\)/);
+  assert.doesNotMatch(fraudPage, /createOpsApprovalRequestWithdrawal/);
+  assert.doesNotMatch(fraudPage, /요청 철회/);
 });
