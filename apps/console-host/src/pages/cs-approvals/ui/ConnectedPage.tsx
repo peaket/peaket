@@ -2,7 +2,7 @@
 // 생성 클라이언트의 목록·상세·승인·반려·철회·세션 읽기만 쓴다. 승인 값은 브라우저 저장소에 남기지 않는다.
 // 계약 조건 변경(CONTRACT_TERMS_CHANGE)은 현재 값↔바꿀 값을 보이고, 요청자가 아닌 commander만 재인증(CMP-064) 뒤 승인·반려한다.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { ensureConsoleApi } from '@/shared/api';
 import { approvalBodyOf, cardActionsOf, decisionFailureOf, rejectionBodyOf } from '../model/contract-approval';
@@ -186,6 +186,10 @@ export function ConnectedPage() {
   return (
     <main className="cs-approvals">
       <h1>승인 업무</h1>
+      <p>
+        판매 중지·재개 승인은 운영 명령 화면에서 합니다.{' '}
+        <Link to="/commands?state=PENDING_APPROVAL">운영 명령 승인 열기</Link>
+      </p>
       {notice ? <p role="status">{notice.text}</p> : null}
       {view ? (
         <>

@@ -85,6 +85,12 @@ test('상세 경로가 라우터에 있다', () => {
   assert.match(router, /path: 'cs\/approvals',[^\n]*Component: m\.ConnectedPage/);
 });
 
+test('F-07-4 T2 SCR-046은 판매 중지·재개 승인은 운영 명령 화면에서 한다고 안내하고 승인 대기로 바로 가는 링크를 둔다', () => {
+  assert.match(connected, /판매 중지·재개 승인은 운영 명령 화면에서 합니다/);
+  assert.match(connected, /to="\/commands\?state=PENDING_APPROVAL"/);
+  assert.match(connected, /운영 명령 승인 열기/);
+});
+
 test('F-04-15 부정 예매 조치 승인은 사건 요약·대상 줄이기 화면으로 넘긴다', () => {
   const fraudPage = read('./FraudApprovalPage.tsx');
   assert.match(connected, /view\?\.kind === 'FRAUD_ACTION'/);

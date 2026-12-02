@@ -12,7 +12,7 @@ export { drain };
 /** 상세 GET 경로 */
 export const detailPath = (id) => `/v1/ops/commands/${id}`;
 
-export async function syncHarness({ role = 'operator', list = [], details = {} } = {}) {
+export async function syncHarness({ role = 'operator', list = [], details = {}, filters } = {}) {
   mock.timers.enable({ apis: ['setTimeout'] });
   mock.method(Math, 'random', () => 0);
   const api = fakeOpsApi();
@@ -32,7 +32,7 @@ export async function syncHarness({ role = 'operator', list = [], details = {} }
   assert.equal(typeof mod.syncCommands, 'function', 'command-sync.ts에 syncCommands가 없다');
   const lists = [];
   const shown = [];
-  const sync = mod.syncCommands({ role, onList: (p) => lists.push(p), onDetail: (d) => shown.push(d) });
+  const sync = mod.syncCommands({ role, ...(filters ? { filters } : {}), onList: (p) => lists.push(p), onDetail: (d) => shown.push(d) });
   await drain();
   let seq = 10;
   return {

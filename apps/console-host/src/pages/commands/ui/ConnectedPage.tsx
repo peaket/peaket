@@ -13,10 +13,10 @@ import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
 import { onLive, setLiveEvent } from '@/shared/api/live';
 import { useLayout } from '@/shared/lib/layout';
 import { useLiveHost } from '@/shared/model/live-host';
-import { filterCommands, formatKstDateTime, stateLabel, stateTone, typeLabel, type CommandRow, type CommandStateValue } from '../model/commands';
+import { COMMAND_STATES, COMMAND_TYPES, commandListFilterOf, filterCommands, formatKstDateTime, stateLabel, stateTone, typeLabel, type CommandRow, type CommandStateValue } from '../model/commands';
 import { commandAvailability, commandBodyOf, Submission, type CommandDraft, type CommandKind, type ConsoleRole, type SimpleCommandDraft } from '../model/command-form';
 import { createCommandActions, type ActionResult, type CommandDetail } from '../model/command-actions';
-import { syncCommands, type CommandSync } from '../model/command-sync';
+import { syncCommands, type CommandListFilters, type CommandSync } from '../model/command-sync';
 import { commandCardState } from '../model/card-state';
 import type { DryRunView } from '../model/dry-run';
 import { CommandCatalog } from './connected/CommandCatalog';
@@ -40,8 +40,6 @@ type Verification = { valid: boolean; rootValid: boolean; prevValid: boolean };
 
 /** 끝 상태: 이 상태가 되면 감사 탭이 체크포인트를 다시 읽는다(옛 audit 사건 대신, ADR-0360 결정 8) */
 const TERMINAL = new Set<string>(['SUCCEEDED', 'FAILED', 'REVERTED', 'ACKED']);
-const STATES: readonly CommandStateValue[] = ['PENDING_APPROVAL', 'DISPATCHED', 'SUCCEEDED', 'FAILED', 'APPROVED', 'REJECTED', 'REVERT_PENDING', 'REVERTED', 'AUTO_EXPIRED', 'DRAFTED', 'DRY_RUN', 'ACKED'];
-const TYPES = ['EVENT_CANCEL', 'SCALE_CHANGE', 'SALE_STOP', 'SALE_RESUME', 'KILL_SWITCH', 'ADMISSION_PAUSE', 'ADMISSION_TARGET', 'BOT_LEVEL', 'DEGRADED_MODE', 'BLOCK_ASN_IP', 'LOBBY_BANNER', 'LOG_LEVEL', 'FEATURE_OFF', 'TAKEDOWN', 'AUTOMATION_STOP', 'PG_ASSIGN'] as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** 작성 칸이 차고 이만큼 멈추면 dry-run을 부른다 [가정](계획 6-7) */
 const DRY_RUN_DEBOUNCE_MS = 500;
@@ -89,6 +87,8 @@ export function ConnectedPage() {
   const [params] = useSearchParams();
   const eventParam = params.get('event');
   const eventId = eventParam && UUID.test(eventParam) ? eventParam.toLowerCase() : null;
+  // 목록 주소의 state·type(F-07-4 T2: SCR-048·SCR-046에서 바로 오는 길). 처음 한 번만 읽는다
+  const [urlFilter] = useState(() => commandListFilterOf(params));
   const [role, setRole] = useState<ConsoleRole | null>(null);
   const [myAccountId, setMyAccountId] = useState<string | null>(null);
   const canCheckpoint = role === 'commander';
@@ -96,8 +96,8 @@ export function ConnectedPage() {
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<CommandDetail | null>(null);
-  const [stateFilter, setStateFilter] = useState<CommandStateValue | 'ALL'>('ALL');
-  const [typeFilter, setTypeFilter] = useState<string | 'ALL'>('ALL');
+  const [stateFilter, setStateFilter] = useState<CommandStateValue | 'ALL'>(() => (urlFilter.state.length === 1 ? urlFilter.state[0]! : 'ALL'));
+  const [typeFilter, setTypeFilter] = useState<string | 'ALL'>(() => (urlFilter.type.length === 1 ? urlFilter.type[0]! : 'ALL'));
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<'commands' | 'audit'>('commands');
   const [checkpoints, setCheckpoints] = useState<readonly CheckpointRow[]>([]);
@@ -126,6 +126,11 @@ export function ConnectedPage() {
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
   const syncRef = useRef<CommandSync | null>(null);
+  /** 서버 목록 필터: 처음엔 목록 주소의 값, 화면에서 고르면 그 값. type은 계약이 한 값만 받아 여럿이면 비운다 */
+  const listFilter = useRef<CommandListFilters>({
+    ...(urlFilter.state.length > 0 ? { state: urlFilter.state } : {}),
+    ...(urlFilter.type.length === 1 ? { type: urlFilter.type[0]! } : {}),
+  });
   const reauthResolve = useRef<((token: string | null) => void) | null>(null);
   /** 명령마다 화면이 DISPATCHED를 처음 본 시각(전파 지연 3초를 센다) */
   const dispatchSeen = useRef(new Map<string, number>());
@@ -186,6 +191,7 @@ export function ConnectedPage() {
     if (!role || !ensureConsoleApi()) return;
     const sync = syncCommands({
       role,
+      filters: listFilter.current,
       onList: (page) => {
         setLoad({ kind: 'ready', ...page });
         setSelectedId((prev) => prev ?? page.items[0]?.commandId ?? null);
@@ -376,6 +382,26 @@ export function ConnectedPage() {
 
   const items = load.kind === 'ready' ? load.items : [];
   const filtered = useMemo(() => filterCommands(items, { state: stateFilter, type: typeFilter, query }), [items, stateFilter, typeFilter, query]);
+
+  /** 화면에서 필터를 바꾸면 주소에서 읽은 초기 필터 대신 그 값을 서버 목록에도 싣는다 */
+  const changeStateFilter = (value: CommandStateValue | 'ALL') => {
+    setStateFilter(value);
+    const next: CommandListFilters = {
+      ...(value !== 'ALL' ? { state: [value] } : {}),
+      ...(listFilter.current.type ? { type: listFilter.current.type } : {}),
+    };
+    listFilter.current = next;
+    syncRef.current?.setFilters(next);
+  };
+  const changeTypeFilter = (value: string | 'ALL') => {
+    setTypeFilter(value);
+    const next: CommandListFilters = {
+      ...(listFilter.current.state ? { state: listFilter.current.state } : {}),
+      ...(value !== 'ALL' ? { type: value } : {}),
+    };
+    listFilter.current = next;
+    syncRef.current?.setFilters(next);
+  };
 
   /** 결과를 화면에 알리고 목록·상세를 다시 읽는다 */
   const settle = (r: ActionResult, ok?: (c: CommandDetail) => void): boolean => {
@@ -585,13 +611,13 @@ export function ConnectedPage() {
               <div className="widget-head" style={{ flexWrap: 'wrap' }}>
                 <h2 className="t-sm fw-b" id="h-cmd">명령 {filtered.length}건</h2>
                 <div className="actions" style={{ gap: 8, flexWrap: 'wrap' }}>
-                  <select aria-label="상태" value={stateFilter} onChange={(e) => setStateFilter(e.currentTarget.value as CommandStateValue | 'ALL')}>
+                  <select aria-label="상태" value={stateFilter} onChange={(e) => changeStateFilter(e.currentTarget.value as CommandStateValue | 'ALL')}>
                     <option value="ALL">전체 상태</option>
-                    {STATES.map((s) => <option key={s} value={s}>{stateLabel(s)}</option>)}
+                    {COMMAND_STATES.map((s) => <option key={s} value={s}>{stateLabel(s)}</option>)}
                   </select>
-                  <select aria-label="유형" value={typeFilter} onChange={(e) => setTypeFilter(e.currentTarget.value)}>
+                  <select aria-label="유형" value={typeFilter} onChange={(e) => changeTypeFilter(e.currentTarget.value)}>
                     <option value="ALL">전체 유형</option>
-                    {TYPES.map((t) => <option key={t} value={t}>{typeLabel(t)}</option>)}
+                    {COMMAND_TYPES.map((t) => <option key={t} value={t}>{typeLabel(t)}</option>)}
                   </select>
                 </div>
               </div>

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   canApprove,
+  commandListFilterOf,
   filterCommands,
   formatKstDateTime,
   isRetryable,
@@ -73,6 +74,17 @@ test('상태·유형·검색어로 거르고 실패만 재시도한다', () => {
   assert.deepEqual(filterCommands(items, { query: '규모' }).map((x) => x.commandId), ['a']);
   assert.equal(isRetryable(items[0]), false);
   assert.equal(isRetryable(items[1]), true);
+});
+
+test('F-07-4 T2 목록 주소의 state·type 쿼리를 초기 필터로 읽고, 쉼표 목록과 모르는 값을 다룬다', () => {
+  const read = (q) => commandListFilterOf(new URLSearchParams(q));
+  assert.deepEqual(read('state=PENDING_APPROVAL&type=SALE_STOP'), { state: ['PENDING_APPROVAL'], type: ['SALE_STOP'] });
+  assert.deepEqual(read('state=pending_approval,REVERT_PENDING&type=sale_stop,sale_resume'), {
+    state: ['PENDING_APPROVAL', 'REVERT_PENDING'],
+    type: ['SALE_STOP', 'SALE_RESUME'],
+  });
+  assert.deepEqual(read('state=NOPE,FAILED&type=NOPE'), { state: ['FAILED'], type: [] });
+  assert.deepEqual(read(''), { state: [], type: [] });
 });
 
 test('승인 가능 여부는 서버가 준 canApprove만 따른다', () => {

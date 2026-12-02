@@ -90,8 +90,11 @@ test('LCH-090 ㉣ SCR-048은 판매 중지·재개를 사유 코드와 함께 �
 });
 
 test('LCH-090 ㉣ 판매 중지·재개 성공·실패 뒤 승인 업무로 이어지고 실패는 이전 상태를 지킨다', () => {
-  // 승인 업무(운영 명령 승인)로 가는 링크와 요청자 아닌 commander 안내
-  assert.match(page, /to="\/commands"/);
+  // 운영 명령 화면의 해당 유형 승인 대기로 가는 딥링크(F-07-4 T2)와 요청자 아닌 commander 안내
+  assert.match(page, /\/commands\?state=PENDING_APPROVAL&type=SALE_STOP/);
+  assert.match(page, /\/commands\?state=PENDING_APPROVAL&type=SALE_RESUME/);
+  assert.ok(page.includes('to={`/commands?state=PENDING_APPROVAL&type=${suspendResult.kind}`}'), '보낸 명령 유형에 맞는 승인 대기 링크가 없다');
+  assert.match(page, /운영 명령 승인 열기/);
   assert.match(page, /요청자가 아닌 commander/);
   // 실패는 saleSuspensionProblem의 reload가 참일 때만 다시 읽는다
   assert.match(page, /saleSuspensionProblem\(e\)[\s\S]{0,200}problem\.reload/);

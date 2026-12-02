@@ -4,9 +4,11 @@
 // - ack가 쌓이는 동안(DISPATCHED)은 상태가 바뀌지 않아 사건이 오지 않는다(감독 결정 2026-11-23: 그 동안의 사건은 동결).
 //   그래서 DISPATCHED 상세를 읽으면 3초마다 다시 읽어 덮어 그리고, 끝 상태를 읽으면 멈춘다. 주기 폴링은 이것뿐이다.
 // - viewer는 목록만 본다(openapi getOpsCommand는 operator·commander만).
+// - 목록 필터(state·type)는 서버에 싣는다(F-07-4 T2): 처음엔 목록 주소에서 읽은 값을, 화면에서 필터를 바꾸면 그 값을 쓴다.
+import type { ListOpsCommandsStateItem, ListOpsCommandsType } from '@peaket/api-client/model';
 import { ensureConsoleApi } from '@/shared/api';
 import { onLive } from '@/shared/api/live';
-import { mapCommandList, type CommandPage } from './commands';
+import { mapCommandList, type CommandPage, type CommandStateValue } from './commands';
 import type { CommandDetail } from './command-actions';
 import type { ConsoleRole } from './command-form';
 
@@ -16,14 +18,32 @@ export const DETAIL_REREAD_MS = 3_000;
 /** 이 상태의 상세는 ack가 더 쌓일 수 있어 다시 읽는다 */
 const MOVING = new Set(['APPROVED', 'DISPATCHED']);
 
+/** 목록 조회에 실을 서버 필터. 빈 값이면 거르지 않는다 */
+export interface CommandListFilters {
+  /** 계약은 쉼표로 여럿을 받는다(state=PENDING_APPROVAL,REVERT_PENDING) */
+  state?: readonly CommandStateValue[];
+  /** 계약은 한 값만 받는다(openapi listOpsCommands). 주소의 쉼표 목록은 화면이 한 값일 때만 싣는다 */
+  type?: string;
+}
+
 export interface CommandSync {
   select(commandId: string | null): void;
   /** 목록과 고른 상세를 지금 다시 읽는다(사람이 누른 새로 고침·요청 뒤) */
   refresh(): void;
+  /** 목록 필터를 바꾸고 목록을 다시 읽는다(화면의 상태·유형 선택) */
+  setFilters(filters: CommandListFilters): void;
   stop(): void;
 }
 
-export function syncCommands(o: { role: ConsoleRole; onList: (page: CommandPage) => void; onDetail: (detail: CommandDetail) => void; onListError?: () => void; onDetailError?: () => void }): CommandSync {
+export function syncCommands(o: {
+  role: ConsoleRole;
+  /** 처음 목록 조회부터 실을 필터(목록 주소에서 읽은 값) */
+  filters?: CommandListFilters;
+  onList: (page: CommandPage) => void;
+  onDetail: (detail: CommandDetail) => void;
+  onListError?: () => void;
+  onDetailError?: () => void;
+}): CommandSync {
   const canDetail = o.role === 'operator' || o.role === 'commander';
   let selected: string | null = null;
   let stopped = false;
@@ -31,6 +51,8 @@ export function syncCommands(o: { role: ConsoleRole; onList: (page: CommandPage)
   /** 늦게 온 응답이 새 응답을 덮지 않게 요청마다 번호를 단다 */
   let listSeq = 0;
   let detailSeq = 0;
+  /** 지금 목록 조회에 실을 서버 필터(처음엔 목록 주소의 값) */
+  let filters: CommandListFilters = o.filters ?? {};
 
   const clearTimer = () => {
     if (timer !== undefined) globalThis.clearTimeout(timer);
@@ -42,7 +64,10 @@ export function syncCommands(o: { role: ConsoleRole; onList: (page: CommandPage)
     const seq = (listSeq += 1);
     try {
       const { listOpsCommands } = await import('@peaket/api-client/endpoints/ops');
-      const r = await listOpsCommands({ limit: 100 });
+      // 화면 모델의 상태 값은 계약 생성 모델과 같은 값이다(둘 다 openapi에서 온다)
+      const state = filters.state && filters.state.length > 0 ? ([...filters.state] as ListOpsCommandsStateItem[]) : undefined;
+      const type = filters.type ? (filters.type as ListOpsCommandsType) : undefined;
+      const r = await listOpsCommands({ limit: 100, ...(state ? { state } : {}), ...(type ? { type } : {}) });
       if (stopped || seq !== listSeq) return;
       o.onList(mapCommandList(r.data as Parameters<typeof mapCommandList>[0]));
     } catch {
@@ -92,6 +117,11 @@ export function syncCommands(o: { role: ConsoleRole; onList: (page: CommandPage)
       if (stopped) return;
       void readList();
       if (selected) void readDetail(selected);
+    },
+    setFilters(next) {
+      if (stopped) return;
+      filters = next;
+      void readList();
     },
     stop() {
       stopped = true;

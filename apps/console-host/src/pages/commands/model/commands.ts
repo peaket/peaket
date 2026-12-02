@@ -15,6 +15,42 @@ export type CommandStateValue =
   | 'REVERTED'
   | 'AUTO_EXPIRED';
 
+/** 화면이 거를 수 있는 상태 값(계약 GET /v1/ops/commands의 state와 같다) */
+export const COMMAND_STATES: readonly CommandStateValue[] = [
+  'PENDING_APPROVAL',
+  'DISPATCHED',
+  'SUCCEEDED',
+  'FAILED',
+  'APPROVED',
+  'REJECTED',
+  'REVERT_PENDING',
+  'REVERTED',
+  'AUTO_EXPIRED',
+  'DRAFTED',
+  'DRY_RUN',
+  'ACKED',
+];
+
+/** 화면이 거를 수 있는 유형 값(계약 GET /v1/ops/commands의 type 가운데 이 화면이 다루는 것) */
+export const COMMAND_TYPES = [
+  'EVENT_CANCEL',
+  'SCALE_CHANGE',
+  'SALE_STOP',
+  'SALE_RESUME',
+  'KILL_SWITCH',
+  'ADMISSION_PAUSE',
+  'ADMISSION_TARGET',
+  'BOT_LEVEL',
+  'DEGRADED_MODE',
+  'BLOCK_ASN_IP',
+  'LOBBY_BANNER',
+  'LOG_LEVEL',
+  'FEATURE_OFF',
+  'TAKEDOWN',
+  'AUTOMATION_STOP',
+  'PG_ASSIGN',
+] as const;
+
 export interface RawCommand {
   commandId?: string;
   type?: string;
@@ -158,6 +194,23 @@ export function typeLabel(type: string): string {
     default:
       return type;
   }
+}
+
+/**
+ * 목록 주소의 state·type 쿼리를 초기 필터로 읽는다(F-07-4 T2: SCR-048·SCR-046에서 바로 오는 길).
+ * state는 계약도 쉼표로 여럿을 받고, type은 계약이 한 값만 받지만(openapi listOpsCommands) 주소에는 쉼표 목록이 올 수 있어 배열로 돌려준다.
+ * 모르는 값은 버린다. 링크가 만든 값은 대문자지만 손으로 친 소문자도 받는다.
+ */
+export function commandListFilterOf(sp: Pick<URLSearchParams, 'get'>): { state: CommandStateValue[]; type: string[] } {
+  const list = (key: string): string[] =>
+    (sp.get(key) ?? '')
+      .split(',')
+      .map((v) => v.trim().toUpperCase())
+      .filter((v) => v !== '');
+  return {
+    state: list('state').filter((v): v is CommandStateValue => COMMAND_STATES.includes(v as CommandStateValue)),
+    type: list('type').filter((v) => (COMMAND_TYPES as readonly string[]).includes(v)),
+  };
 }
 
 /** 승인 대기·상태·유형·검색어로 거른다. 검색어는 사유·명령 ID·유형 이름을 본다 */

@@ -460,8 +460,8 @@ export function ConnectedPage() {
         <div className="banner banner-info" role="status" style={{ marginBottom: 12 }}>
           <div className="banner-body">
             {suspendResult.kind === 'SALE_STOP' ? '판매 중지' : '판매 재개'} 요청 {suspendResult.total}건을 보냈습니다. 승인 전까지 공개와 판매 상태는 그대로입니다.{' '}
-            <Link to="/commands" className="link-more">
-              승인 업무 열기
+            <Link to={`/commands?state=PENDING_APPROVAL&type=${suspendResult.kind}`} className="link-more">
+              운영 명령 승인 열기
               <i className="ic ic-chevron-right" aria-hidden="true" />
             </Link>{' '}
             <span className="t-xs muted">참조 {suspendResult.suspensionRef}</span>
@@ -473,8 +473,8 @@ export function ConnectedPage() {
         <div className="banner banner-warning" role="status" style={{ marginBottom: 12 }}>
           <div className="banner-body">
             판매 중지 승인을 기다립니다. 승인 전까지 공개와 판매는 계속됩니다. 급하면 명령 3으로 판매만 먼저 멈추세요.{' '}
-            <Link to="/commands" className="link-more">
-              승인 업무 열기
+            <Link to="/commands?state=PENDING_APPROVAL&type=SALE_STOP" className="link-more">
+              운영 명령 승인 열기
               <i className="ic ic-chevron-right" aria-hidden="true" />
             </Link>
           </div>
@@ -485,8 +485,8 @@ export function ConnectedPage() {
         <div className="banner banner-warning" role="status" style={{ marginBottom: 12 }}>
           <div className="banner-body">
             판매 재개 승인을 기다립니다. 승인 전까지 공개와 검색은 빠진 채이고 새 판매도 막혀 있습니다.{' '}
-            <Link to="/commands" className="link-more">
-              승인 업무 열기
+            <Link to="/commands?state=PENDING_APPROVAL&type=SALE_RESUME" className="link-more">
+              운영 명령 승인 열기
               <i className="ic ic-chevron-right" aria-hidden="true" />
             </Link>
           </div>
