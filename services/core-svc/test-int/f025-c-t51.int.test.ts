@@ -35,7 +35,7 @@ let flagVersion = 0;
 /** 브로커 컨테이너 ID(무작위 호스트 포트로 찾는다). 토픽 설정은 컨테이너 안 kafka-configs.sh로 읽는다(관리 클라이언트에 describeConfigs가 없다) */
 function brokerContainer(): string {
   const port = kafka.brokers[0]!.split(':')[1]!;
-  const id = execFileSync('docker', ['ps', '-q', '--filter', `publish=${port}`], { encoding: 'utf8' }).trim();
+  const id = execFileSync('docker', ['ps', '-q', '--filter', `publish=${port}`], { encoding: 'utf8', timeout: 30_000 }).trim();
   if (!id) throw new Error(`포트 ${port}의 Kafka 컨테이너를 찾지 못했다`);
   return id;
 }
