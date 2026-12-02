@@ -479,7 +479,7 @@ F-09-6 동결 로컬 구현의 실제 통합을 Docker 잠금 안에서 실행�
 - 옛 F-06-5 범위는 `docs/features/transfer-refund.md`·`docs/security/data-classification.md`·`docs/security/asvs/support.md` 문서 통째라 290항목이었다. 이번 SCR-066 팬 조회 구현이 직접 닫는 다섯 ASVS 행만 남긴다: `transfer-refund:v5.0.0-8.1.1`, `8.2.1`, `8.2.2`, `8.2.3`, `16.3.2`. 근거는 계획 `docs/review/plans/F-06-5.md` §2와 시험 이름의 `[ASVS v5.0.0-…]` 태그다.
 - `transfer-refund` 문서의 나머지 시나리오 행(양도·회차 취소·일괄 환불·소명·이용 제한 등)은 F-06-2·F-06-3·F-06-7·F-07-8과 F-04 조사 묶음 몫이라 이 범위에서 뺐다. `data-classification.md`는 장부 항목이 없어 토큰에서 뺐다(장부 도구 경고).
 - `support.md`의 8.1.1·8.2.1·8.2.2·8.2.3·16.3.2 행은 구현 위치가 `core-svc` 문의 모듈이라 ops-svc 팬 조회 시험을 그 행의 근거로 세지 않았다(장부의 코드 영역 규칙). 팬 조회의 같은 기준은 `transfer-refund` 행으로 센다.
-- `admin_data_access` 표는 이 가지에 마이그레이션이 없어 첫 구현이 불변 감사 체인 `ADMIN_DATA_ACCESS_RECORDED`로 같은 칸을 남긴다. 표·매일 탐지·월 점검 연결은 T2이고, 그때까지 ASVS 16.3.2의 '접속기록 저장소' 문구는 부분 적용으로 본다(계획 §1 '접속기록').
+- `admin_data_access`는 2026-12-03에 표(ops 마이그레이션 0050)·행 해시만 두는 감사 체인(`ADMIN_DATA_ACCESS_RECORDED`)·`between` 점검 읽기 면을 갖췄다(계획 §9). 매일 탐지 배경 작업과 월 점검 목록의 서버 몫(OPS-275)은 아직이라, ASVS 16.3.2의 '매일 탐지·월 점검 연결' 문구는 부분 적용으로 본다.
 - `docs/BUILD_ORDER.md`의 F-06-5 장부 범위 칸은 감독이 위 다섯으로 바꾼다. 그 전에는 `node tools/ci/ledger.mjs --batch F-06-5 --require`가 옛 범위로 실패한다.
 
 ## F-05-10·F-05-12 T1·T2 보강(2026-12-02)

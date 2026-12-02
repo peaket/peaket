@@ -71,6 +71,12 @@ export interface FanAccessLog {
   record(entry: FanAccessEntry): Promise<void>;
 }
 
+/** 가림 열람 하루 상한의 공용 카운터(F-06-5 T2). 파드 여럿이 같은 Redis/DB를 보고 합산한다 */
+export interface UnmaskDailyCounter {
+  /** KST 날짜(day) 키에 관리 계정+팬 계정 시도 하나를 원자적으로 더하고 새 횟수를 돌려준다 */
+  hit(adminAccountId: string, fanAccountId: string, day: number): Promise<number>;
+}
+
 /** 지표(FR-064 대량 조회 점검). 없으면 구조화 로그만 남긴다 */
 export interface FanLookupSignals {
   lookup(role: string, kind: 'orderNo' | 'reservationNo' | 'memberCode', result: 'found' | 'not-found' | 'denied' | 'limited' | 'unavailable'): void;

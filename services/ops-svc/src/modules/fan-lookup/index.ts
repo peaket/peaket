@@ -1,5 +1,5 @@
 // 팬 조회(F-06-5, SCR-066) 공개 표면. AppModule·시험이 여기서만 가져온다.
-export { FanLookup } from './application/fan-lookup.js';
+export { FanLookup, kstDayOf, kstNextDayStartMs } from './application/fan-lookup.js';
 export { FanLookupModule, type FanLookupModuleDeps } from './fan-lookup.module.js';
 export {
   BULK_LOOKUP_THRESHOLD,
@@ -32,9 +32,10 @@ export {
   type FanUnmasking,
   type UnmaskField,
 } from './domain/fan-lookup.js';
-export type { FanAccessEntry, FanAccessLog, FanAccountRecord, FanAccountSource, FanCaseSource, FanLookupInput, FanLookupSignals, FanOrderSource, FanQueueSource, FanTicketSource, FanTransferSource, FanUnmaskResult, PageQuery } from './domain/ports.js';
-export { AuditFanAccessLog, FAN_ACCESS_RECORD_TYPE } from './adapters/audit-fan-access-log.js';
+export type { FanAccessEntry, FanAccessLog, FanAccountRecord, FanAccountSource, FanCaseSource, FanLookupInput, FanLookupSignals, FanOrderSource, FanQueueSource, FanTicketSource, FanTransferSource, FanUnmaskResult, PageQuery, UnmaskDailyCounter } from './domain/ports.js';
+export { AuditFanAccessLog, FAN_ACCESS_RECORD_TYPE, fanAccessRowOf } from './adapters/audit-fan-access-log.js';
 export { MemoryFanAccessLog, MemoryFanLookupSource, type FanSeed } from './adapters/memory-fan-source.js';
+export { MemoryUnmaskDailyCounter, RedisUnmaskDailyCounter, unmaskDailyKey } from './adapters/unmask-daily-counter.js';
 export { PromFanLookupSignals } from './adapters/prom-fan-lookup-signals.js';
 export { FanSourceUnavailable, unavailableFanLookup, type UnavailableFanLookup } from './adapters/unavailable-fan-source.js';
 export { CompositeFanAccountSource, UnavailableFanAccountSource, type FanAccountSourceDeps, type FanSelfRequests } from './adapters/fan-account-source.js';

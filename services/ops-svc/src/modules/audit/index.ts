@@ -1,6 +1,21 @@
 // 감사 모듈의 공개 면.
 export { appendAuditIn, auditHash, canonicalAuditRecord, demoMarked, MemoryAuditChain, type AuditChain, type AuditEntry, type AuditRecord } from './audit.js';
 export {
+  ADMIN_DATA_ACCESS_RECORD_TYPE,
+  DrizzleAdminDataAccessStore,
+  MemoryAdminDataAccessStore,
+  accessLogRetainUntil,
+  adminDataAccessRowOfRaw,
+  adminDataAccessRowSha256,
+  canonicalAdminDataAccessRow,
+  type AdminDataAccessAction,
+  type AdminDataAccessRawRow,
+  type AdminDataAccessRecordResult,
+  type AdminDataAccessRow,
+  type AdminDataAccessStore,
+  type AdminDataAccessTargetKind,
+} from './data-access.js';
+export {
   AUDIT_BACKGROUND,
   AUDIT_CHECKPOINTS,
   AUDIT_INTAKE,

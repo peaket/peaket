@@ -11,6 +11,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type Database, type DbTransaction, ProblemError } from '@peaket/platform';
 import { sql, type SQL } from 'drizzle-orm';
 import { appendAuditIn, auditHash, canonicalAuditRecord, type AuditChain, type AuditEntry, type AuditRecord } from './audit.js';
+import { ADMIN_DATA_ACCESS_RECORD_TYPE, adminDataAccessRowOfRaw, adminDataAccessRowSha256, type AdminDataAccessRawRow } from './data-access.js';
 import { verificationBundleOf, type AuditVerificationBundle } from './bundle.js';
 import { canonicalCheckpointJson, checkpointHashOf, parseCheckpointJson } from './checkpoint-json.js';
 import { CHECKPOINT_SIGNATURE_ALG, spkiPem, verifyCheckpointSignature } from './checkpoint-signer.js';
@@ -885,6 +886,17 @@ export class DrizzleAuditChain implements AuditChain, AuditChainReader {
         const [row] = (await this.database.db.execute(sql`
           select amount from payout_approval where batch_id = ${String(p.batchId)}::uuid limit 1`)).rows as { amount: number | string }[];
         return !row || Number(row.amount) === Number(p.amount);
+      }
+      case ADMIN_DATA_ACCESS_RECORD_TYPE: {
+        // 2026-12-03 이전 팬 열람 기록은 admin_data_access 행 없이 체인에만 있었다(과도기). 그 기록은 원본 대조 대상이 아니다
+        if (typeof p.rowSha256 !== 'string') return true;
+        const [row] = (await this.database.db.execute(sql`
+          select id::text as id, admin_account_id::text as admin_account_id, actor_role, promoter_id::text as promoter_id,
+                 action, target_kind, event_id::text as event_id, filter, occurred_at, reason, target_count, format,
+                 host(source_ip) as source_ip, source_service, recorded_at, retain_until
+          from admin_data_access where id = ${id}::uuid`)).rows as unknown as AdminDataAccessRawRow[];
+        if (!row) return false;
+        return adminDataAccessRowSha256(adminDataAccessRowOfRaw(row)) === p.rowSha256;
       }
       case 'AUDIT_CHECKPOINT_CREATED': {
         const [row] = (await this.database.db.execute(sql`

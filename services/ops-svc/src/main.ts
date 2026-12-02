@@ -84,7 +84,7 @@ import { GrantPriority, ResolveFraudObjection, WithdrawPriority } from './module
 import { HttpCoreSaleSchedule, UnavailableSaleSchedule } from './modules/readiness/index.js';
 import { PromCsCaseSignals, PromCsDispatchSignals, ReceiveCaseRequested, loadBusinessCalendar } from './modules/cases/index.js';
 import { csAppealPortsFromEnv } from './cs-appeal-wiring.js';
-import { fanLookupWiringFromEnv } from './modules/fan-lookup/index.js';
+import { PromFanLookupSignals, RedisUnmaskDailyCounter, fanLookupWiringFromEnv } from './modules/fan-lookup/index.js';
 
 const SERVICE = 'ops-svc';
 assertInternalGrpcToken(process.env);
@@ -236,7 +236,9 @@ const fraudCancellations = purchaseGrpcAddr ? new GrpcFraudCancellations({ addre
 const trustGrpcUrl = process.env.PEAKET_TRUST_GRPC_URL;
 const queueGrpcUrl = process.env.PEAKET_QUEUE_GRPC_URL;
 const coreGrpcUrl = process.env.PEAKET_CORE_GRPC_URL;
-// 팬 조회(SCR-066, F-06-5): 원천 여섯의 주소·토큰이 있는 것만 잇고, 없는 칸은 503으로 닫는다
+// 팬 조회(SCR-066, F-06-5): 원천 여섯의 주소·토큰이 있는 것만 잇고, 없는 칸은 503으로 닫는다.
+// 지표는 서비스 레지스트리에 붙이고, 가림 열람 하루 상한은 모든 파드가 같은 세션·캐시 Redis로 센다.
+const fanLookupSignals = new PromFanLookupSignals();
 const fanLookup = fanLookupWiringFromEnv(process.env, { database, calendar: caseCalendar, now: () => Date.now() });
 const fraudLabels = trustGrpcUrl ? new GrpcFraudLabels({ address: trustGrpcUrl, ...(internalToken ? { token: internalToken } : {}) }) : new LoggingFraudLabels();
 const fraudCopies = coreGrpcUrl ? new GrpcFraudAppealCopies({ address: coreGrpcUrl, ...(internalToken ? { token: internalToken } : {}) }) : undefined;
@@ -361,6 +363,8 @@ const service = await createService({
       transfers: fanLookup.transfers,
       queue: fanLookup.queue,
       cases: fanLookup.cases,
+      signals: fanLookupSignals,
+      ...(tenantRedis ? { unmaskDaily: new RedisUnmaskDailyCounter(tenantRedis) } : {}),
     },
     investigations,
     ...(research ? { research: research } : {}),
@@ -397,6 +401,7 @@ botReviewSignals.register(service.metrics.registry);
 commandSignals.register(service.metrics.registry);
 auditSignals.register(service.metrics.registry);
 caseSignals.register(service.metrics.registry);
+fanLookupSignals.register(service.metrics.registry);
 realtimeTable.signals.register(service.metrics.registry);
 realtimeTable.deps.board.setLog(service.logger);
 for (const warning of realtimeTable.warnings) service.logger.warn({}, warning);

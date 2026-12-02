@@ -5,12 +5,15 @@ import { type Database, databaseModule } from '@peaket/platform';
 import {
   AuditCheckpointService,
   AuditModule,
+  DrizzleAdminDataAccessStore,
   DrizzleAuditChain,
   DrizzleAuditCheckpointStore,
   DrizzleAuditIntakeStore,
+  MemoryAdminDataAccessStore,
   MemoryAuditChain,
   MemoryAuditCheckpointStore,
   MemoryAuditIntakeStore,
+  type AdminDataAccessStore,
   type AuditCheckpointStore,
   type AuditBackgroundOptions,
   type AuditChain,
@@ -231,6 +234,8 @@ interface CommonWiring {
     readonly cases?: FanCaseSource;
     readonly accessLog?: FanAccessLog;
     readonly signals?: FanLookupSignals;
+    /** 가림 열람 하루 상한의 공용 카운터(F-06-5 T2). 없으면 프로세스 메모리로 센다(시험·local) */
+    readonly unmaskDaily?: import('./modules/fan-lookup/index.js').UnmaskDailyCounter;
   };
   /**
    * SCR-027 파트너 판매 요약·부정 예매 조치(FR-068·FR-074). gold 원천은 시작 조립이 고르고,
@@ -384,9 +389,9 @@ function evidenceServicesOf(o: CommonWiring, audit?: InvestigationsModuleDeps['a
 
 /**
  * F-06-5 팬 조회 조립. 원천이 없는 칸은 503 어댑터로 채운다(0건으로 속이지 않는다).
- * 열람 기록은 넘긴 저장소가 먼저이고, 없으면 불변 감사 체인에 ADMIN_DATA_ACCESS_RECORDED로 남긴다.
+ * 열람 기록은 넘긴 저장소가 먼저이고, 없으면 admin_data_access 행과 ADMIN_DATA_ACCESS_RECORDED 체인을 함께 남긴다.
  */
-function fanLookupModule(o: CommonWiring, chain: import('./modules/audit/index.js').AuditChain): DynamicModule {
+function fanLookupModule(o: CommonWiring, accessStore: AdminDataAccessStore): DynamicModule {
   const u = unavailableFanLookup();
   return FanLookupModule.register({
     accounts: o.fanLookup?.accounts ?? u.account,
@@ -395,8 +400,9 @@ function fanLookupModule(o: CommonWiring, chain: import('./modules/audit/index.j
     transfers: o.fanLookup?.transfers ?? u.transfers,
     queue: o.fanLookup?.queue ?? u.queue,
     cases: o.fanLookup?.cases ?? u.cases,
-    accessLog: o.fanLookup?.accessLog ?? new AuditFanAccessLog(chain),
+    accessLog: o.fanLookup?.accessLog ?? new AuditFanAccessLog(accessStore),
     ...(o.fanLookup?.signals ? { signals: o.fanLookup.signals } : {}),
+    ...(o.fanLookup?.unmaskDaily ? { unmaskDaily: o.fanLookup.unmaskDaily } : {}),
   });
 }
 
@@ -420,6 +426,7 @@ export class AppModule {
   static register(o: ({ database: Database; partnerDatabase?: Database } & CommonWiring) | ({ memory: true } & CommonWiring)): DynamicModule {
     if ('database' in o) {
       const chain = o.auditChain ?? new DrizzleAuditChain(o.database);
+      const dataAccess = new DrizzleAdminDataAccessStore(o.database);
       const checkpoints = new AuditCheckpointService(new DrizzleAuditCheckpointStore(o.database), chain, () => o.nowMs ?? Date.now());
       const store = new DrizzleCommandStore(o.database);
       const cancellations = new DrizzleEventCancellationStore(o.database);
@@ -476,7 +483,7 @@ export class AppModule {
           ...(o.investigations && o.adminAccounts ? [InvestigationsModule.register({ ...o.investigations, identity: o.adminAccounts.identity, audit: chain, ...(fraudActions ? { fraudActions } : {}), ...(evidenceServices ? { evidenceServices } : {}) })] : []),
           ...(o.research && o.adminAccounts ? [ResearchExportsModule.register({ ...o.research, identity: o.adminAccounts.identity })] : []),
           ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
-          fanLookupModule(o, chain),
+          fanLookupModule(o, dataAccess),
           partnerReportsModule(o),
           EventCancellationsModule.register(
             eventCancellationDeps(
@@ -532,6 +539,7 @@ export class AppModule {
       };
     }
     const chain = o.auditChain ?? new MemoryAuditChain();
+    const dataAccess = new MemoryAdminDataAccessStore(chain);
     const checkpoints = new AuditCheckpointService(o.auditCheckpoints ?? new MemoryAuditCheckpointStore(), chain, () => o.nowMs ?? Date.now());
     const store = new MemoryCommandStore(chain);
     const cancellations = new MemoryEventCancellationStore(chain);
@@ -570,7 +578,7 @@ export class AppModule {
         ...(o.investigations && o.adminAccounts ? [InvestigationsModule.register({ ...o.investigations, identity: o.adminAccounts.identity, audit: chain, ...(fraudActions ? { fraudActions } : {}), ...(evidenceServices ? { evidenceServices } : {}) })] : []),
         ...(o.research && o.adminAccounts ? [ResearchExportsModule.register({ ...o.research, identity: o.adminAccounts.identity })] : []),
         ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
-        fanLookupModule(o, chain),
+        fanLookupModule(o, dataAccess),
         partnerReportsModule(o),
         EventCancellationsModule.register(eventCancellationDeps(o, cancellations, { suspension: new MemorySaleSuspensionLookup(store), cases: new CsCaseEventCancellationCases(cases.receive) }, chain)),
         ComplianceModule.register({

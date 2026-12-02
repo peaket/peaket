@@ -7,8 +7,8 @@ import { Writable } from 'node:stream';
 import { createService, fakeClock } from '@peaket/platform';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import { MemoryAuditChain } from '../src/modules/audit/index.js';
-import { MemoryFanAccessLog, MemoryFanLookupSource, type FanSeed } from '../src/modules/fan-lookup/index.js';
+import { MemoryAdminDataAccessStore, MemoryAuditChain } from '../src/modules/audit/index.js';
+import { AuditFanAccessLog, MemoryFanAccessLog, MemoryFanLookupSource, MemoryUnmaskDailyCounter, type FanAccessLog, type FanSeed, type UnmaskDailyCounter } from '../src/modules/fan-lookup/index.js';
 import { FakeAdminIdentity } from './admin-support.js';
 import { FakeIdentity } from './support.js';
 
@@ -111,9 +111,9 @@ interface Harness {
   close(): Promise<void>;
 }
 
-async function harness(o: { auditAccessLog?: boolean; accessFails?: boolean; unavailable?: boolean } = {}): Promise<Harness> {
+async function harness(o: { accessFails?: boolean; unavailable?: boolean; identity?: FakeIdentity; accessLog?: FanAccessLog; unmaskDaily?: UnmaskDailyCounter } = {}): Promise<Harness> {
   const clock = fakeClock({ now: NOW });
-  const identity = new FakeIdentity();
+  const identity = o.identity ?? new FakeIdentity();
   const admins = new FakeAdminIdentity();
   const audit = new MemoryAuditChain();
   const logs = logSink();
@@ -130,7 +130,8 @@ async function harness(o: { auditAccessLog?: boolean; accessFails?: boolean; una
           transfers: source.transfers,
           queue: source.queue,
           cases: source.cases,
-          ...(o.auditAccessLog ? {} : { accessLog: access }),
+          accessLog: o.accessLog ?? access,
+          ...(o.unmaskDaily ? { unmaskDaily: o.unmaskDaily } : {}),
         },
       };
   const svc = await createService({
@@ -378,17 +379,23 @@ describe('F-06-5 ⑦ 문의·건 [ASVS v5.0.0-8.2.2]', () => {
 });
 
 describe('F-06-5 ⑧ 접속기록과 원천 없음', () => {
-  test('F-06-5 ⑧ 열람 기록을 넘기지 않으면 불변 감사 체인에 ADMIN_DATA_ACCESS_RECORDED로 사유·칸·접속지만 남고 원문은 남지 않는다 [ASVS v5.0.0-16.3.2]', async () => {
-    const a = await harness({ auditAccessLog: true });
+  test('F-06-5 ⑧ 열람 기록을 넘기지 않으면 admin_data_access 행과 ADMIN_DATA_ACCESS_RECORDED 체인 한 줄을 함께 남기고, 체인에는 행 해시만 둔다 [ASVS v5.0.0-16.3.2]', async () => {
+    const chain = new MemoryAuditChain();
+    const store = new MemoryAdminDataAccessStore(chain);
+    const a = await harness({ accessLog: new AuditFanAccessLog(store) });
     try {
-      const r = await a.unmask(a.as('cs_lead'), A, { fields: ['NAME', 'EMAIL'], reason });
+      const me = a.as('cs_lead');
+      const r = await a.unmask(me, A, { fields: ['NAME', 'EMAIL'], reason });
       expect(r.status).toBe(200);
-      const entry = a.audit.entries.find((e) => e.recordType === 'ADMIN_DATA_ACCESS_RECORDED');
+      expect(store.rows).toHaveLength(1);
+      expect(store.rows[0]).toMatchObject({ adminAccountId: me['x-user-id'], actorRole: 'cs_lead', action: 'VIEW_UNMASKED', targetKind: 'FAN_PROFILE', targetCount: 2, reason });
+      expect(store.rows[0]!.filter).toMatchObject({ targetAccountId: A, fields: ['NAME', 'EMAIL'] });
+      const entry = chain.entries.find((e) => e.recordType === 'ADMIN_DATA_ACCESS_RECORDED');
       expect(entry).toBeDefined();
-      expect(entry!.payload).toMatchObject({ action: 'VIEW_UNMASKED', targetKind: 'FAN_PROFILE', targetAccountId: A, fields: ['NAME', 'EMAIL'], targetCount: 2, reason, occurredAt: '2026-12-02T05:00:00.000Z' });
-      const text = JSON.stringify(entry!.payload);
-      expect(text).not.toContain('김테스트');
-      expect(text).not.toContain('fan-looking@example.test');
+      expect(entry!.recordId).toBe(store.rows[0]!.id);
+      expect(entry!.record.payload).toEqual({ rowSha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
+      const text = JSON.stringify(entry!.record);
+      for (const hidden of ['김테스트', 'fan-looking@example.test', A, store.rows[0]!.sourceIp, reason]) expect(text).not.toContain(hidden);
     } finally {
       await a.close();
     }
@@ -403,6 +410,27 @@ describe('F-06-5 ⑧ 접속기록과 원천 없음', () => {
       expect([q.status, typeOf(q.body)]).toEqual([503, 'fan-lookup-unavailable']);
     } finally {
       await u.close();
+    }
+  });
+});
+
+describe('F-06-5 ⑨ 하루 상한 공용 카운터', () => {
+  test('F-06-5 ⑨ 같은 공용 카운터를 쓰는 두 파드가 하루 200회를 합산해 201번째 열람을 429로 막는다 [ASVS v5.0.0-16.3.2]', async () => {
+    const identity = new FakeIdentity();
+    const me = identity.ops('cs_agent');
+    const counter = new MemoryUnmaskDailyCounter();
+    const a = await harness({ identity, unmaskDaily: counter });
+    const b = await harness({ identity, unmaskDaily: counter });
+    try {
+      for (let i = 0; i < 200; i++) {
+        const r = await a.unmask(me, A, { fields: ['NAME'], reason });
+        expect(r.status, String(i)).toBe(200);
+      }
+      const over = await b.unmask(me, A, { fields: ['NAME'], reason });
+      expect([over.status, typeOf(over.body)]).toEqual([429, 'fan-unmask-limited']);
+    } finally {
+      await a.close();
+      await b.close();
     }
   });
 });

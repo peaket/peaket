@@ -28,7 +28,7 @@ import {
   type FanPage,
   type UnmaskField,
 } from '../domain/fan-lookup.js';
-import type { FanAccessLog, FanAccountSource, FanCaseSource, FanLookupInput, FanLookupSignals, FanOrderSource, FanQueueSource, FanTicketSource, FanTransferSource } from '../domain/ports.js';
+import type { FanAccessLog, FanAccountSource, FanCaseSource, FanLookupInput, FanLookupSignals, FanOrderSource, FanQueueSource, FanTicketSource, FanTransferSource, UnmaskDailyCounter } from '../domain/ports.js';
 
 /** 구조화 로그에 쓰는 최소 인터페이스(플랫폼 Pino 로거). 시험은 가짜를 넣는다 */
 export interface FanLog {
@@ -53,6 +53,8 @@ export interface FanLookupDeps {
   readonly clock: { now(): number };
   readonly log?: FanLog;
   readonly signals?: FanLookupSignals;
+  /** 없으면 프로세스 메모리로 센다(시험·local). 운영은 Redis 공용 카운터를 넘긴다 */
+  readonly unmaskDaily?: UnmaskDailyCounter;
 }
 
 export interface PageInput {
@@ -69,6 +71,11 @@ export interface UnmaskInput {
 /** 해마다 같은 날을 셀 필요는 없다. KST 날짜 번호 하나로 하루를 가른다 */
 export function kstDayOf(nowMs: number): number {
   return Math.floor((nowMs + KST_OFFSET_MS) / DAY_MS);
+}
+
+/** 다음 KST 날짜가 시작하는 시각(그 날짜의 00:00 KST) */
+export function kstNextDayStartMs(nowMs: number): number {
+  return (kstDayOf(nowMs) + 1) * DAY_MS - KST_OFFSET_MS;
 }
 
 export class FanLookup {
@@ -120,7 +127,7 @@ export class FanLookup {
     // 주문에는 이메일 칸이 없다(openapi: EMAIL에 orderId면 422)
     if (orderId !== undefined && fields.includes('EMAIL')) throw problem('field-not-on-order', 422, '주문에는 이메일이 없습니다. 계정의 이메일은 주문 없이 열어 주세요');
 
-    this.#countUnmask(actor, accountId);
+    await this.#countUnmask(actor, accountId);
     const out = await this.#d.accounts.unmask({ accountId, fields, ...(orderId !== undefined ? { orderId } : {}) }).catch((e: unknown) => {
       this.#log('warn', { event: 'fan-unmask', actorRole: actor.role, result: 'unavailable' }, '가림 열람 원천에 닿지 못했다');
       this.#d.signals?.unmask(actor.role, 'failed');
@@ -257,20 +264,41 @@ export class FanLookup {
     }
   }
 
-  #countUnmask(actor: FanActor, accountId: string): void {
-    const day = kstDayOf(this.#d.clock.now());
+  /**
+   * 하루 상한(계정+부른 관리 계정, KST 날짜). 공용 카운터가 있으면 모든 파드가 같은 값을 본다.
+   * 공용 카운터가 실패하면 메모리로 물러나 세고 경고를 남긴다(열림). 원문을 주기 전 접속기록은 그대로 필수다.
+   */
+  async #countUnmask(actor: FanActor, accountId: string): Promise<void> {
+    const now = this.#d.clock.now();
+    const day = kstDayOf(now);
+    let count: number;
+    if (this.#d.unmaskDaily) {
+      try {
+        count = await this.#d.unmaskDaily.hit(actor.accountId, accountId, day);
+      } catch {
+        this.#log('warn', { event: 'fan-unmask', actorRole: actor.role, result: 'counter-unavailable' }, '공용 열람 카운터에 닿지 못해 프로세스 메모리로 센다');
+        count = this.#countUnmaskInMemory(actor, accountId, day);
+      }
+    } else {
+      count = this.#countUnmaskInMemory(actor, accountId, day);
+    }
+    if (count > UNMASK_DAILY_MAX) {
+      const retryAfterSeconds = Math.min(86_400, Math.max(1, Math.ceil((kstNextDayStartMs(now) - now) / 1_000)));
+      this.#log('warn', { event: 'fan-unmask', actorRole: actor.role, result: 'limited' }, '가림 열람 하루 한도를 넘었다');
+      this.#d.signals?.unmask(actor.role, 'denied');
+      throw problem('fan-unmask-limited', 429, '가린 값 열람이 하루 한도를 넘었습니다', retryAfterSeconds);
+    }
+  }
+
+  #countUnmaskInMemory(actor: FanActor, accountId: string, day: number): number {
     if (this.#unmaskCounts.size > 5_000) {
       for (const [k, v] of this.#unmaskCounts) if (v.day !== day) this.#unmaskCounts.delete(k);
     }
     const key = `${actor.accountId}:${accountId}`;
     const cur = this.#unmaskCounts.get(key);
-    const count = cur && cur.day === day ? cur.count : 0;
-    if (count >= UNMASK_DAILY_MAX) {
-      this.#log('warn', { event: 'fan-unmask', actorRole: actor.role, result: 'limited' }, '가림 열람 하루 한도를 넘었다');
-      this.#d.signals?.unmask(actor.role, 'denied');
-      throw problem('fan-unmask-limited', 429, '가린 값 열람이 하루 한도를 넘었습니다', 3_600);
-    }
-    this.#unmaskCounts.set(key, { day, count: count + 1 });
+    const count = (cur && cur.day === day ? cur.count : 0) + 1;
+    this.#unmaskCounts.set(key, { day, count });
+    return count;
   }
 
   #log(level: 'info' | 'warn' | 'error', obj: object, msg: string): void {

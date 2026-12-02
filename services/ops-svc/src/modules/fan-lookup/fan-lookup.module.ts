@@ -3,7 +3,7 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { CLOCK, type Clock, PLATFORM_LOGGER, type PlatformLogger } from '@peaket/platform';
 import { FanLookup } from './application/fan-lookup.js';
-import type { FanAccessLog, FanAccountSource, FanCaseSource, FanLookupSignals, FanOrderSource, FanQueueSource, FanTicketSource, FanTransferSource } from './domain/ports.js';
+import type { FanAccessLog, FanAccountSource, FanCaseSource, FanLookupSignals, FanOrderSource, FanQueueSource, FanTicketSource, FanTransferSource, UnmaskDailyCounter } from './domain/ports.js';
 import { OpsFansController } from './inbound/ops-fans.controller.js';
 
 export interface FanLookupModuleDeps {
@@ -15,6 +15,7 @@ export interface FanLookupModuleDeps {
   readonly cases: FanCaseSource;
   readonly accessLog: FanAccessLog;
   readonly signals?: FanLookupSignals;
+  readonly unmaskDaily?: UnmaskDailyCounter;
 }
 
 @Module({})
@@ -39,6 +40,7 @@ export class FanLookupModule {
               clock,
               ...(logger ? { log: logger } : {}),
               ...(deps.signals ? { signals: deps.signals } : {}),
+              ...(deps.unmaskDaily ? { unmaskDaily: deps.unmaskDaily } : {}),
             }),
         },
       ],

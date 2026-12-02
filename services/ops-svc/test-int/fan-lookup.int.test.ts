@@ -1,17 +1,26 @@
-// F-06-5 팬 조회 가림 열람의 접속기록이 실제 ops DB의 불변 감사 체인에 남는지 본다(PostgreSQL).
+// F-06-5 팬 조회 가림 열람의 접속기록이 실제 ops DB의 admin_data_access 행과 불변 감사 체인에 남는지 본다(PostgreSQL).
 // 정본: openapi createOpsFanUnmasking(응답 전에 admin_data_access(action VIEW_UNMASKED, target_kind FAN_PROFILE)를 남기고, 실패하면 503),
-// docs/data.md audit_chain, docs/security/data-classification.md '관리자 시스템 접속기록'.
-// 이 가지에는 admin_data_access 표 마이그레이션이 아직 없어 첫 구현은 같은 칸을 감사 체인 기록 ADMIN_DATA_ACCESS_RECORDED로 남긴다(계획 F-06-5 §4).
+// docs/data.md admin_data_access·audit_chain(체인 payload는 행 해시만, 접속지 원문은 행에만),
+// docs/security/data-classification.md '관리자 시스템 접속기록', docs/features/control-tower.md C-T19.
 import 'reflect-metadata';
 import { Writable } from 'node:stream';
-import { createDatabase, createService, fakeClock, type Database } from '@peaket/platform';
+import { createDatabase, createHotRedis, createService, fakeClock, type Database } from '@peaket/platform';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateOps } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
-import { DrizzleFanRestrictions, DrizzleOpsFanCases, FAN_ACCESS_RECORD_TYPE, MemoryFanLookupSource, type FanSeed } from '../src/modules/fan-lookup/index.js';
+import {
+  ADMIN_DATA_ACCESS_RECORD_TYPE,
+  DrizzleAdminDataAccessStore,
+  DrizzleAuditChain,
+  accessLogRetainUntil,
+  adminDataAccessRowSha256,
+  type AdminDataAccessRow,
+} from '../src/modules/audit/index.js';
+import { DrizzleFanRestrictions, DrizzleOpsFanCases, MemoryFanLookupSource, RedisUnmaskDailyCounter, unmaskDailyKey, type FanSeed } from '../src/modules/fan-lookup/index.js';
 import { FakeIdentity } from '../test/support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
+import { startValkey } from './valkey.js';
 
 const NOW = Date.parse('2026-12-02T05:00:00.000Z');
 const A = '0194f065-0000-7000-8000-0000000000aa';
@@ -47,9 +56,10 @@ afterAll(async () => {
 });
 
 describe('F-06-5 ④ 가림 열람 접속기록(PostgreSQL)', () => {
-  test('F-06-5 ④ 열람은 원문을 주기 전에 감사 체인에 ADMIN_DATA_ACCESS_RECORDED 한 줄을 남기고, 그 기록에 원문 이름·전화·이메일은 없다 [ASVS v5.0.0-16.3.2]', async () => {
+  test('F-06-5 ④ 열람은 원문을 주기 전에 admin_data_access 행 하나와 ADMIN_DATA_ACCESS_RECORDED 체인 한 줄을 한 트랜잭션에 남기고, 체인에는 행 해시만 둔다 [ASVS v5.0.0-16.3.2]', async () => {
     const clock = fakeClock({ now: NOW });
     const identity = new FakeIdentity();
+    const me = identity.ops('cs_lead');
     const source = new MemoryFanLookupSource([seed]);
     const logs = new Writable({ write(_c, _e, cb) { cb(); } });
     const svc = await createService({
@@ -68,34 +78,84 @@ describe('F-06-5 ④ 가림 열람 접속기록(PostgreSQL)', () => {
       const r = await svc.http.inject({
         method: 'POST',
         url: `/v1/ops/fans/${A}/unmaskings`,
-        headers: { ...identity.ops('cs_lead'), 'content-type': 'application/json' },
+        headers: { ...me, 'content-type': 'application/json' },
         payload: JSON.stringify({ fields: ['NAME', 'PHONE'], reason: REASON }),
       });
       expect(r.statusCode).toBe(200);
 
-      const rows = await raw.query('select record_type, record_id, record_json from audit_chain where record_type = $1', [FAN_ACCESS_RECORD_TYPE]);
-      expect(rows.rowCount).toBe(1);
-      const record = rows.rows[0]!;
-      const json = typeof record.record_json === 'string' ? (JSON.parse(record.record_json) as Record<string, unknown>) : record.record_json;
-      expect(json).toMatchObject({
-        recordType: FAN_ACCESS_RECORD_TYPE,
-        recordId: record.record_id,
-        at: '2026-12-02T05:00:00.000Z',
-        payload: {
-          action: 'VIEW_UNMASKED',
-          targetKind: 'FAN_PROFILE',
-          targetAccountId: A,
-          fields: ['NAME', 'PHONE'],
-          orderId: null,
-          targetCount: 2,
-          reason: REASON,
-          occurredAt: '2026-12-02T05:00:00.000Z',
-        },
+      const access = await raw.query('select * from admin_data_access');
+      expect(access.rowCount).toBe(1);
+      const row = access.rows[0]!;
+      expect(row).toMatchObject({
+        admin_account_id: me['x-user-id'],
+        actor_role: 'cs_lead',
+        promoter_id: null,
+        action: 'VIEW_UNMASKED',
+        target_kind: 'FAN_PROFILE',
+        event_id: null,
+        reason: REASON,
+        target_count: 2,
+        format: null,
+        source_service: 'ops-svc',
       });
+      expect(row.source_ip).toMatch(/^[0-9a-f.:]+$/i);
+      expect(row.filter).toMatchObject({ targetAccountId: A, fields: ['NAME', 'PHONE'] });
+      expect(new Date(row.occurred_at).getTime()).toBe(NOW);
+      expect(new Date(row.recorded_at).getTime()).toBe(NOW);
+      expect(new Date(row.retain_until).getTime()).toBe(accessLogRetainUntil(NOW));
+
+      const chainRows = await raw.query('select record_type, record_id, record_json from audit_chain where record_type = $1', [ADMIN_DATA_ACCESS_RECORD_TYPE]);
+      expect(chainRows.rowCount).toBe(1);
+      const chainRow = chainRows.rows[0]!;
+      const json = typeof chainRow.record_json === 'string' ? (JSON.parse(chainRow.record_json) as Record<string, unknown>) : chainRow.record_json;
+      expect(json).toMatchObject({ recordType: ADMIN_DATA_ACCESS_RECORD_TYPE, recordId: row.id, at: '2026-12-02T05:00:00.000Z' });
+      expect(Object.keys(json.payload as Record<string, unknown>)).toEqual(['rowSha256']);
+      const rowForHash: AdminDataAccessRow = {
+        id: row.id,
+        adminAccountId: row.admin_account_id,
+        actorRole: row.actor_role,
+        promoterId: null,
+        action: 'VIEW_UNMASKED',
+        targetKind: 'FAN_PROFILE',
+        eventId: null,
+        filter: row.filter,
+        occurredAtMs: NOW,
+        reason: REASON,
+        targetCount: 2,
+        format: null,
+        sourceIp: row.source_ip,
+        sourceService: 'ops-svc',
+        recordedAtMs: NOW,
+        retainUntilMs: accessLogRetainUntil(NOW),
+      };
+      expect((json.payload as { rowSha256: string }).rowSha256).toBe(adminDataAccessRowSha256(rowForHash));
       const text = JSON.stringify(json);
-      for (const rawValue of ['김테스트', '+821000005678', 'fan-looking@example.test']) expect(text).not.toContain(rawValue);
+      for (const rawValue of ['김테스트', '+821000005678', 'fan-looking@example.test', row.source_ip, REASON, A]) expect(text).not.toContain(rawValue);
+
       const head = await raw.query('select last_hash from audit_chain_head');
       expect(Buffer.from(head.rows[0]?.last_hash as Buffer).toString('hex')).toMatch(/^[0-9a-f]{64}$/);
+
+      // 체인 검증의 원본 대조는 지금 행의 해시를 다시 계산해 맞춘다. 행을 고치면 찾아낸다
+      const chain = new DrizzleAuditChain(database);
+      const [entry] = await chain.entriesBetween(1, 999);
+      expect(await chain.sourceMatches(entry!)).toBe(true);
+      await raw.query('update admin_data_access set source_ip = $1::inet where id = $2::uuid', ['198.51.100.9', row.id]);
+      expect(await chain.sourceMatches(entry!)).toBe(false);
+
+      // FR-064 매일 탐지·월 점검이 읽는 면은 [시작, 끝)이다
+      const store = new DrizzleAdminDataAccessStore(database);
+      expect((await store.between(NOW, NOW + 1)).map((x) => x.id)).toEqual([row.id]);
+      expect(await store.between(NOW + 1, NOW + 2)).toEqual([]);
+
+      // 2026-12-03 이전 팬 열람 기록(행 없이 체인에만 있던 과도기)은 원본 대조 대상이 아니다
+      await chain.append({
+        recordType: ADMIN_DATA_ACCESS_RECORD_TYPE,
+        recordId: '0194f065-0000-7000-8000-0000000000ff',
+        payload: { action: 'VIEW_UNMASKED', targetKind: 'FAN_PROFILE', targetAccountId: A, fields: ['NAME'], targetCount: 1, reason: REASON, occurredAt: '2026-12-02T05:00:00.000Z' },
+        nowMs: NOW,
+      });
+      const legacy = (await chain.entriesBetween(2, 2))[0]!;
+      expect(await chain.sourceMatches(legacy)).toBe(true);
     } finally {
       await svc.close();
     }
@@ -140,5 +200,25 @@ describe('F-06-5 ⑤ 문의·건과 예매 제한 읽기(PostgreSQL)', () => {
 
     const restriction = await new DrizzleFanRestrictions(database).activeOf([A]);
     expect(restriction).toMatchObject({ reasonCode: 'FRAUD', startsAt: '2026-11-01T00:00:00.000Z', endsAt: '2027-11-01T00:00:00.000Z' });
+  });
+});
+
+describe('F-06-5 ⑨ 하루 상한 공용 카운터(실제 Valkey)', () => {
+  test('F-06-5 ⑨ 두 연결(파드)이 같은 Redis 키에 200회를 합산하고 201번째에 201을 받는다 [ASVS v5.0.0-16.3.2]', async () => {
+    const valkey = await startValkey();
+    const first = await createHotRedis({ url: valkey.url });
+    const second = await createHotRedis({ url: valkey.url });
+    try {
+      const a = new RedisUnmaskDailyCounter(first);
+      const b = new RedisUnmaskDailyCounter(second);
+      for (let i = 1; i <= 200; i++) expect(await a.hit('0194f065-0000-7000-8000-0000000000b1', A, 20_000)).toBe(i);
+      expect(await b.hit('0194f065-0000-7000-8000-0000000000b1', A, 20_000)).toBe(201);
+      const ttl = Number(await first.command(['TTL', unmaskDailyKey('0194f065-0000-7000-8000-0000000000b1', A, 20_000)]));
+      expect(ttl).toBeGreaterThan(0);
+    } finally {
+      await first.close();
+      await second.close();
+      valkey.stop();
+    }
   });
 });
