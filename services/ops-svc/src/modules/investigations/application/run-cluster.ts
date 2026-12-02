@@ -1,6 +1,6 @@
 // F-04-12 후보 계산 실행기. 시도마다 fraud_cluster_run 행을 남기고, 실패하면 같은 판의 다음 시도(AUTO_RETRY)를 돈다.
 // 네 번째 실패(처음 1 + 자동 3)에 SEV3를 낸다(docs/features/forensic-replay.md §6.7.3, §1.3 4).
-import { autoRetriesLeftOf, classifyRunFailure, type FraudRunRecord, type FraudRunTrigger } from '../domain/investigation.js';
+import { autoRetriesLeftOf, classifyRunFailure, clustersFromForensics, type FraudRunRecord, type FraudRunTrigger } from '../domain/investigation.js';
 import type { FraudAlerts, FraudForensicsRunner, FraudOpsEventSink, InvestigationStore } from '../domain/ports.js';
 
 export class FraudClusterRunService {
@@ -21,6 +21,9 @@ export class FraudClusterRunService {
     ruleVersion: string;
     trigger: FraudRunTrigger;
     startAttempt?: number;
+    /** 새 실행기가 읽을 판 범위. 없으면 실행기가 고정 시각을 알 수 없어 실패로 닫는다. */
+    frozenAtMs?: number;
+    rangeFromMs?: number | null;
   }): Promise<{ status: 'DONE' | 'FAILED'; attempts: number }> {
     let attempt = i.startAttempt ?? 1;
     let trigger = i.trigger;
@@ -28,15 +31,34 @@ export class FraudClusterRunService {
     for (;;) {
       consumed += 1;
       const startedAtMs = this.d.now();
-      const result = await this.d.runner.run({
-        eventId: i.eventId,
-        generation: i.generation,
-        attempt,
-        snapshotVersion: i.snapshotVersion,
-        ruleVersion: i.ruleVersion,
-      });
+      let result: Awaited<ReturnType<FraudForensicsRunner['run']>>;
+      try {
+        result = await this.d.runner.run({
+          eventId: i.eventId,
+          generation: i.generation,
+          attempt,
+          snapshotVersion: i.snapshotVersion,
+          ...(i.frozenAtMs !== undefined ? { frozenAtMs: i.frozenAtMs } : {}),
+          ...(i.rangeFromMs !== undefined ? { rangeFromMs: i.rangeFromMs } : {}),
+          ruleVersion: i.ruleVersion,
+        });
+      } catch (error) {
+        // 실행기가 값을 닫지 않고 던져도 한 시도로 센다. 그래야 자동 재시도 3회와 네 번째 SEV3가 산다.
+        result = { ok: false, error };
+      }
       const finishedAtMs = this.d.now();
       if (result.ok) {
+        // F-04-11 결과가 실려 오면 후보(candidate=true)만 먼저 저장한다. 같은 (회차, 판)의 첫 결과가 이긴다.
+        // 저장이 실패하면 시도 행을 남기지 않아 다음 tick이 같은 판을 다시 시도할 수 있다.
+        if (result.result !== undefined) {
+          const converted = clustersFromForensics(result.result, {
+            eventId: i.eventId,
+            generation: i.generation,
+            snapshotVersion: i.snapshotVersion,
+            createdAtMs: finishedAtMs,
+          });
+          await this.d.store.putClusters(i.eventId, i.generation, converted.clusters, converted.ruleVersion);
+        }
         const run: FraudRunRecord = {
           eventId: i.eventId,
           generation: i.generation,

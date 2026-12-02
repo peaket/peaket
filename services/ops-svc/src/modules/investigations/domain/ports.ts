@@ -374,9 +374,43 @@ export interface SnapshotVerifier {
 }
 
 export interface FraudForensicsRunner {
-  run(i: { eventId: string; generation: number; attempt: number; snapshotVersion: number; ruleVersion: string }): Promise<
-    { ok: true; resultFingerprint: string; clusterCount: number } | { ok: false; error: unknown }
+  run(i: {
+    eventId: string;
+    generation: number;
+    attempt: number;
+    snapshotVersion: number;
+    /** 이 판의 고정 시각·범위. inv-forensics cluster CLI가 같은 행 범위를 읽는 데 쓴다. */
+    frozenAtMs?: number;
+    rangeFromMs?: number | null;
+    ruleVersion: string;
+  }): Promise<
+    /** result는 F-04-11 ClusterResult JSON이다. 있으면 실행기가 후보 묶음을 저장한다(F-04-19 결과 적재). */
+    { ok: true; resultFingerprint: string; clusterCount: number; result?: unknown } | { ok: false; error: unknown }
   >;
+}
+
+/** 후보 계산 스케줄러가 보는 판매 창. 실제 core-svc 조회는 어댑터가 맡는다(F-04-19). */
+export interface FraudEventWindow {
+  readonly eventId: string;
+  readonly opensAtMs: number;
+  readonly saleEndsAtMs: number;
+  readonly limitPerPerson: number;
+}
+
+export interface FraudEventWindows {
+  list(nowMs: number): Promise<readonly FraudEventWindow[]>;
+}
+
+/** 기록 고정 판을 만드는 실행기. inv-forensics `snapshot` CLI를 부르는 어댑터가 구현한다. */
+export interface FraudSnapshotFreezer {
+  freeze(i: {
+    eventId: string;
+    version: number;
+    frozenAtMs: number;
+    rangeFromMs: number | null;
+    prevHash: string | null;
+    late: boolean;
+  }): Promise<FraudSnapshotRecord>;
 }
 
 /** F-04-14 증거 객체 저장소. ops-svc는 넣기·읽기·법적 보존 걸기만 하고 dispose는 파기 정비만 부른다. */

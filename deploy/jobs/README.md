@@ -56,3 +56,13 @@ ALTER FUNCTION public.research_export_denial_purge() OWNER TO ops_research_purge
 - 두 CronJob은 같은 이미지의 `calendar`·`guard` 명령을 부르고 `PEAKET_ENV=prod`·`NODE_OPTIONS=--disable-sigusr1`·관제 풀(`peaket.io/pool=ops`)·`peaket-control`을 쓴다.
 - **T4(INF-020) 전에는 둘 다 `suspend: true`다.** 실제 S3·ArgoCD·Karpenter·Argo Rollouts 어댑터와 서명된 이미지 다이제스트가 준비되면 `suspend`를 풀고 `freeze-calendar-data`를 실제 달력으로 채운다.
 - 정적 시험: `node --test tools/ci/f02-3-t3.test.mjs`.
+
+# 후보 계산 스케줄러 — CronJob을 두지 않는다(F-04-19, 2026-12-03)
+
+F-04-19의 후보 계산 스케줄러는 `ops-svc` 프로세스 안의 1시간 타이머(`startFraudClusterCandidateSweep`)로 돈다. 그래서 이 디렉터리에 별도 CronJob을 만들지 않는다.
+
+- **동작**: `PEAKET_INV_FORENSICS_CLI`(inv-forensics `dist/main.js` 경로)와 `PEAKET_CORE_HTTP_URL`이 모두 있을 때만 켠다. T+60분에 판 1, 판매 종료(공연 시작 24시간 전)까지 1시간마다 판을 더하고, 판마다 `FraudClusterRunService.runOnce`가 후보 계산을 한다. 판매 종료 뒤에는 새 판을 만들지 않는다.
+- **왜 CronJob이 아닌가**: 판을 더하는 주기가 회차의 판매 시작·종료에 붙어 있어 고정 cron으로 표현하기 어렵고, `peaket-jobs`의 CronJob은 ops-svc와 별도 파드라 스케줄러의 진행 중 잠금·마지막 판 기억을 공유하지 못한다. in-process 타이머가 같은 `FraudClusterRunService`·저장소를 쓴다.
+- **T4로 남긴 것**: (1) `ops-svc` 이미지에 `inv-forensics` `dist`가 없고 `services/inv-forensics/Dockerfile`도 아직 없다. 실행하려면 CLI를 같은 이미지에 넣거나 별도 실행 이미지를 만들어야 한다. (2) 실제 ClickHouse `inv_reader` URL·자격과 `PEAKET_INV_FORENSICS_CLI` 경로 주입. (3) 승격 이미지 다이제스트 고정. (4) 실제 회차로 T+60·1시간·판매 종료 중단 확인.
+- **나중에 CronJob으로 나눌 때**: `peaket-jobs` recursive Application이 이 디렉터리를 그대로 적용하므로, 위 T4가 풀리고 일회 실행 진입점(`node dist/... tick`)이 생기면 `suspend: true`로 먼저 넣고 실제 동기화·실행을 확인한 뒤 `suspend`를 푼다. 그때도 `concurrencyPolicy: Forbid`와 `activeDeadlineSeconds`를 둔다.
+- **시험**: `services/ops-svc/test/inv-forensics-cli.test.ts`·`investigation-cluster-scheduler.test.ts`가 가짜 spawn·가짜 시계로 CLI 인자·시간 제한·T+60·1시간 판 더하기·자동 재시도·판매 종료 중단을 본다. 실제 ClickHouse·S3·클러스터는 부르지 않는다.

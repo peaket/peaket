@@ -18,6 +18,8 @@ import { GrpcEventRefunds } from './adapters/grpc-event-refunds.js';
 import { GrpcAdminAuthz } from './adapters/identity-admin-authz.js';
 import { GrpcIdentityAdminAccounts } from './modules/admin-accounts/adapters/grpc-identity-admin-accounts.js';
 import { HttpCommandExecutor } from './adapters/http-command-executor.js';
+import { HttpCorePgAssignment } from './adapters/http-core-pg-assignment.js';
+import { HttpSaleReopen } from './adapters/http-sale-reopen.js';
 import { HttpCorePromoterDirectory, UnavailablePromoterDirectory } from './adapters/http-core-promoters.js';
 import { assertOpsPartnerRole } from './adapters/db/database-role.js';
 import { reauthWiring } from './reauth-wiring.js';
@@ -46,16 +48,18 @@ import {
   DrizzleInvestigationStore,
   DrizzleFraudRestrictions,
   FraudActions,
+  FraudClusterRunService,
+  FraudClusterScheduler,
   GrpcTransferLocks,
   LoggingFraudAlerts,
   LoggingFraudLabels,
   LoggingFraudNotifier,
   LoggingFraudOpsEvent,
   LoggingInvestigationAccess,
-  UnavailableFraudForensicsRunner,
-  UnavailableSnapshotVerifier,
   UnavailableTransferLocks,
+  assembleInvForensics,
   startFraudActionSweep,
+  startFraudClusterCandidateSweep,
   GrpcFraudTickets,
   GrpcFraudCancellations,
   GrpcFraudLabels,
@@ -153,7 +157,15 @@ const pgSwitchResolver = paymentGrpcAddr ? new GrpcPgSwitchResolver({ address: p
 const pgAssignment = {
   ...(coreUrl ? { onsale: new HttpCoreSaleStart(createExternalHttpClient({ provider: 'core-svc', baseUrl: coreUrl, timeoutCapMs: 5_000 }), internalToken) } : {}),
   ...(pgAssignmentCheck ? { pgCheck: pgAssignmentCheck } : {}),
+  // 집행이 payment 설정 사건과 함께 core event.pg_primary·pg_fallback 정본을 고친다(F-07-4). 주소가 없으면 명령 12가 FAILED target-not-wired다
+  ...(coreUrl ? { target: new HttpCorePgAssignment(createExternalHttpClient({ provider: 'core-svc', baseUrl: coreUrl, timeoutCapMs: 5_000 }), internalToken) } : {}),
 };
+// core가 재승인 커밋 뒤 보내는 오픈 전 회차 판매 중지 표시 풀기(F-07-4). purchase·queue 주소가 둘 다 있어야 잇는다
+const saleReopen =
+  purchaseUrl && queueClient
+    ? new HttpSaleReopen(createExternalHttpClient({ provider: 'purchase-svc', baseUrl: purchaseUrl, timeoutCapMs: 5_000 }), queueClient, internalToken)
+    : undefined;
+if (!saleReopen) console.warn(JSON.stringify({ level: 'warn', kind: 'sale-reopen-wiring', msg: 'PEAKET_PURCHASE_HTTP_URL·PEAKET_QUEUE_HTTP_URL이 없어 재승인 뒤 판매 중지 표시 풀기가 503이다' }));
 // 명령 4 만료 확인(ADR-0349 결정 10): 정비 바퀴가 관제용 WAF IP 집합 둘(PEAKET_WAF_IPSET_V4·V6·SCOPE)을 읽기만 한다. 없으면 명령 4를 AUTO_EXPIRED로 적지 않는다
 const wafConfig = wafIpSetsConfigFromEnv(process.env, { envName: auditEnvName(process.env) });
 const wafIpSets = wafConfig ? new AwsWafIpSets(wafConfig) : undefined;
@@ -254,6 +266,15 @@ const fraudPriority = priority
 const investigationStore = new DrizzleInvestigationStore(database);
 const fraudAlerts = new LoggingFraudAlerts();
 const investigationAccess = new LoggingInvestigationAccess();
+// F-04-12·F-04-19 inv-forensics 조립. CLI 경로가 없으면 Unavailable로 닫고, 있으면 실행기·검증기·기록 고정기를 쓴다.
+// ClickHouse URL·자격은 CLI 프로세스 env로만 넘기고, 실제 연결은 T4다.
+const saleSchedule = coreUrl ? HttpCoreSaleSchedule.fromUrl(coreUrl, () => Date.now(), internalToken) : new UnavailableSaleSchedule();
+const invForensics = assembleInvForensics({
+  env: process.env,
+  schedule: saleSchedule,
+  ...(coreUrl ? { coreUrl } : {}),
+  ...(internalToken ? { internalToken } : {}),
+});
 // F-04-14 증거 저장소. 버킷·KMS 키가 없으면 증거 경로를 열지 않는다(기준 트리 404).
 const evidenceBucket = process.env.PEAKET_EVIDENCE_BUCKET;
 const evidenceKmsKeyId = process.env.PEAKET_EVIDENCE_KMS_KEY_ID;
@@ -293,7 +314,7 @@ const evidence =
     : undefined;
 const investigations = {
   store: investigationStore,
-  schedule: coreUrl ? HttpCoreSaleSchedule.fromUrl(coreUrl, () => Date.now(), internalToken) : new UnavailableSaleSchedule(),
+  schedule: saleSchedule,
   locks: ticketGrpcUrl ? new GrpcTransferLocks(ticketGrpcUrl) : new UnavailableTransferLocks(),
   ...(fraudTickets ? { fraudTickets } : {}),
   ...(fraudCancellations ? { fraudCancellations } : {}),
@@ -310,8 +331,8 @@ const investigations = {
   alerts: fraudAlerts,
   access: investigationAccess,
   events: new LoggingFraudOpsEvent(),
-  verifier: new UnavailableSnapshotVerifier(),
-  runner: new UnavailableFraudForensicsRunner(),
+  verifier: invForensics.verifier,
+  runner: invForensics.runner,
   now: () => Date.now(),
 };
 // F-04-19 연구 내보내기(동결 로컬). 다섯 환경 값이 없으면 모듈을 만들지 않아 경로가 404다.
@@ -377,7 +398,7 @@ const service = await createService({
     },
     noticeTemplates: { signals: notificationTemplateSignals },
     onCommandEvent: (h) => (commandEvents = h),
-    commandExtras: { signals: commandSignals, pgAssignment, ...(wafIpSets ? { blockIpSets: wafIpSets } : {}), ...(edgePorts ? { edge: edgePorts } : {}), dryRunSources: { ADMISSION_TARGET: previewSource, KILL_SWITCH: previewSource }, settingsApply: { probe: settingsProbeFromEnv(process.env), store: new DrizzleApplyChecks(database), alerts: new DrizzleOpsAlertStore(database) }, ...(coreUrl ? { onsaleSchedule: { source: new HttpOnsaleScheduleSource({ baseUrl: coreUrl, token: process.env.PEAKET_INTERNAL_TOKEN }) } } : {}), control: { fanout: controlFanout, deliveries: new DrizzleControlDeliveries(database), ...(pgSwitchResolver ? { pgSwitch: pgSwitchResolver } : {}), simulatorPg: ['local', 'ci'].includes(process.env.PEAKET_ENV ?? '') } },
+    commandExtras: { signals: commandSignals, pgAssignment, ...(saleReopen ? { saleReopen } : {}), ...(wafIpSets ? { blockIpSets: wafIpSets } : {}), ...(edgePorts ? { edge: edgePorts } : {}), dryRunSources: { ADMISSION_TARGET: previewSource, KILL_SWITCH: previewSource }, settingsApply: { probe: settingsProbeFromEnv(process.env), store: new DrizzleApplyChecks(database), alerts: new DrizzleOpsAlertStore(database) }, ...(coreUrl ? { onsaleSchedule: { source: new HttpOnsaleScheduleSource({ baseUrl: coreUrl, token: process.env.PEAKET_INTERNAL_TOKEN }) } } : {}), control: { fanout: controlFanout, deliveries: new DrizzleControlDeliveries(database), ...(pgSwitchResolver ? { pgSwitch: pgSwitchResolver } : {}), simulatorPg: ['local', 'ci'].includes(process.env.PEAKET_ENV ?? '') } },
     auditSignals,
     calendar: caseCalendar,
     caseSignals,
@@ -463,11 +484,33 @@ const evidenceSweep = evidence
     })
   : undefined;
 // F-04-12 하루 기록 검증(24시간 [가정], FX-T12 ㉑). 열린 사건이 있는 회차의 마지막 판만 다시 계산해 SEV2·내보내기 차단을 남긴다.
-// FraudClusterRunService도 AppModule의 조사 모듈이 함께 조립하며, 후보 계산 스케줄러(1시간 판 더하기·T+60분)는 F-04-19 몫이다.
 const snapshotVerifySweep = startSnapshotVerificationSweep({
   verify: service.app.get(VerifyDailySnapshots),
   onError: (err: unknown) => service.logger.warn({ err }, 'fraud snapshot verification tick failed'),
 });
+// F-04-19 후보 계산 스케줄러(1시간 [가정]): T+60분 첫 판, 판매 종료까지 판 더하기, 판매 종료 뒤 중단.
+// 실행기 실패의 자동 재시도 3회는 FraudClusterRunService가 한다. CLI·core 회차 원천이 모두 있을 때만 켠다(T4 실제 ClickHouse).
+const fraudClusterFreezer = invForensics.freezer;
+const fraudClusterWindows = invForensics.windows;
+const fraudClusterRuleVersion = invForensics.ruleVersion;
+const fraudClusterScheduler =
+  service.app && fraudClusterFreezer && fraudClusterWindows && fraudClusterRuleVersion
+    ? new FraudClusterScheduler({
+        store: investigationStore,
+        freezer: fraudClusterFreezer,
+        runs: service.app.get(FraudClusterRunService),
+        windows: fraudClusterWindows,
+        now: () => Date.now(),
+        ruleVersion: fraudClusterRuleVersion,
+        onError: (err: unknown) => service.logger.warn({ err }, 'fraud cluster schedule tick failed'),
+      })
+    : undefined;
+const fraudClusterSweep = fraudClusterScheduler
+  ? startFraudClusterCandidateSweep({
+      scheduler: fraudClusterScheduler,
+      onError: (err: unknown) => service.logger.warn({ err }, 'fraud cluster schedule tick failed'),
+    })
+  : undefined;
 
 // 명령 요청·결과 사건 소비자(ops.command-events, BAT-465 R-584). HTTP 수신기와 같은 처리기를 쓴다.
 // 승인 수명주기 실제 포트와 5분 tick(IR-01·IR-02): 시작 조립이 끝난 뒤 로거·알림을 꽂는다.
@@ -517,6 +560,7 @@ process.once('SIGTERM', () => {
   notificationTemplateReconcile?.stop();
   researchSweep?.stop();
   snapshotVerifySweep.stop();
+  fraudClusterSweep?.stop();
   approvalTick.stop();
   accessReviewSweep.stop();
   void (async () => {

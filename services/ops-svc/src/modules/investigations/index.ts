@@ -4,6 +4,38 @@ export { Investigations, etag, type FraudActor, type InvestigationsDeps } from '
 export { FraudClusterRunService } from './application/run-cluster.js';
 export { VerifyDailySnapshots } from './application/verify-daily.js';
 export { SNAPSHOT_VERIFY_SWEEP_MS, startSnapshotVerificationSweep, type SnapshotVerificationSweep } from './application/investigation-maintenance.js';
+export {
+  FRAUD_CLUSTER_TICK_MS,
+  FRAUD_FIRST_SNAPSHOT_AFTER_MS,
+  FraudClusterScheduler,
+  dueSnapshotAtMs,
+  startFraudClusterCandidateSweep,
+  type FraudClusterSweep,
+  type FraudClusterTickResult,
+} from './application/fraud-cluster-scheduler.js';
+export {
+  INV_FORENSICS_CLI_TIMEOUT_MS,
+  InvForensicsCli,
+  InvForensicsCliError,
+  InvForensicsClusterRunner,
+  InvForensicsSnapshotFreezer,
+  InvForensicsSnapshotVerifier,
+  InvForensicsTimeoutError,
+  clusterArgs,
+  invForensicsEnv,
+  invForensicsWiringFromEnv,
+  parseInvForensicsJson,
+  snapshotArgs,
+  spawnInvForensics,
+  type InvForensicsCliConfig,
+  type InvForensicsClusterInput,
+  type InvForensicsSnapshotInput,
+  type InvForensicsSpawn,
+  type InvForensicsSpawnResult,
+  type InvForensicsWiring,
+} from './adapters/inv-forensics-cli.js';
+export { CoreFraudEventWindows, FraudEventWindowsUnavailable, onsaleOpensOf } from './adapters/core-fraud-event-windows.js';
+export { assembleInvForensics, type InvForensicsAssembly } from './adapters/inv-forensics-wiring.js';
 export { MemoryInvestigationStore } from './adapters/memory-investigation-store.js';
 export { UnavailableInvestigationReplaySource } from './adapters/unavailable-replay.js';
 export { DrizzleInvestigationStore } from './adapters/db/drizzle-investigation-store.js';
@@ -77,7 +109,10 @@ export {
 } from './domain/investigation.js';
 export type {
   FraudAlerts,
+  FraudEventWindow,
+  FraudEventWindows,
   FraudForensicsRunner,
+  FraudSnapshotFreezer,
   FraudLabels,
   FraudNotifier,
   FraudOpsEventSink,
