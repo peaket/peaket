@@ -22,7 +22,8 @@ import { ExtendCommand, RevertCommand } from './application/revert-command.js';
 import { COMMAND_MAINTENANCE_INTERVAL_MS, type CommandType } from './domain/command.js';
 import type { DryRunSource } from './domain/dry-run.js';
 import type { CdnEdgeSettings, EntryModeStore, WafBlocks } from './domain/edge-ports.js';
-import type { ApplyCheckStore, CancelledEventGuard, CommandExecutor, CommandSignals, CommandStore, ControlDeliveries, LobbyBannerTemplates, OnsaleStartSource, PgAssignmentCheck, PgSwitchResolver, SettingsApplyProbe } from './domain/ports.js';
+import type { ApplyCheckStore, CancelledEventGuard, CommandExecutor, CommandSignals, CommandStore, ControlDeliveries, LobbyBannerTemplates, OnsaleStartSource, PgAssignmentCheck, PgAssignmentTarget, PgSwitchResolver, SaleReopenPort, SettingsApplyProbe } from './domain/ports.js';
+import { SALE_REOPEN } from './domain/ports.js';
 import { PgSwitchPlanner } from './application/pg-switch-plan.js';
 import type { ProtectedRangeList } from './domain/protected-ranges.js';
 import { LogCommandSecurityEvents, PromCommandSignals } from './adapters/command-signals.js';
@@ -56,7 +57,9 @@ export interface CommandsModuleExtras {
    * 명령 12 온세일 윈도우(core-svc 판매 설정)·하위 결제사 판정(payment-svc gRPC)의 원천(ADR-0349 결정 2·3, BAT-360). 없으면 명령 12가 503이다.
    * 주면 실행기 없이도 명령 12를 접수 뒤 바로 실행한다(설정 사건은 저장소 Outbox로 낸다)
    */
-  readonly pgAssignment?: { readonly onsale?: OnsaleStartSource; readonly pgCheck?: PgAssignmentCheck; readonly onsaleTimeoutMs?: number; readonly pgCheckTimeoutMs?: number };
+  readonly pgAssignment?: { readonly onsale?: OnsaleStartSource; readonly pgCheck?: PgAssignmentCheck; readonly target?: PgAssignmentTarget; readonly onsaleTimeoutMs?: number; readonly pgCheckTimeoutMs?: number };
+  /** 재승인 뒤 아직 오픈 전인 회차의 purchase·queue 판매 중지 표시 풀기(F-07-4). 없으면 그 내부 경로가 503이다 */
+  readonly saleReopen?: SaleReopenPort;
   /** 명령 3·11 사후 검토(ADR-0349 결정 7): 1인 기간 판정(identity 활성 commander)과 기한 넘김 SEV3 경보 저장소. commanders가 없으면 실행자의 검토는 503이다 */
   readonly postReviews?: { readonly commanders?: ActiveCommanders; readonly alerts?: OpsAlertStore };
   /** 명령 4 만료 확인이 읽는 WAF IP 집합 둘(ADR-0349 결정 10). 없으면 명령 4는 정비가 AUTO_EXPIRED로 적지 않는다 */
@@ -125,7 +128,7 @@ export class CommandsModule {
       ? new EdgeCommandExecutor({ waf: extras.edge.waf, entryMode: extras.edge.entryMode, cdn: extras.edge.cdn, ...(executor ? { next: executor } : {}) })
       : executor;
     const sender: CommandExecutor | undefined = dispatcher ? new ControlAwareExecutor(edgeExecutor, dispatcher) : edgeExecutor;
-    const execution = new ExecuteCommand(store, sender, checkpoints, guard, { pgGate, pgSwitch, ...(dispatcher ? { control: dispatcher } : {}) });
+    const execution = new ExecuteCommand(store, sender, checkpoints, guard, { pgGate, pgSwitch, ...(extras.pgAssignment?.target ? { pgTarget: extras.pgAssignment.target } : {}), ...(dispatcher ? { control: dispatcher } : {}) });
     // 설정 사건은 메모리 저장소의 setting()이나 DB 저장소 쓰기 트랜잭션(settingsWritable 표시)이 낸다(F-02-5)
     const storeSettingsWritable = typeof (rawStore as { setting?: unknown }).setting === 'function' || (rawStore as { settingsWritable?: unknown }).settingsWritable === true;
     const wired = sender || extras.pgAssignment || storeSettingsWritable ? execution : undefined;
@@ -165,6 +168,7 @@ export class CommandsModule {
     onCommandEvent?.(new HandleCommandEvent({ createCommand, store }));
     const providers: Provider[] = [
       { provide: COMMAND_STORE, useValue: rawStore },
+      ...(extras.saleReopen ? [{ provide: SALE_REOPEN, useValue: extras.saleReopen }] : []),
       { provide: COMMAND_OPS_EVENTS, useFactory: (logger?: PlatformLogger) => opsEvents.attach(logger), inject: [{ token: PLATFORM_LOGGER, optional: true }] },
       { provide: PostReviews, useValue: postReviews },
       { provide: COMMAND_EXECUTOR, useValue: executor },

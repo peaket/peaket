@@ -219,7 +219,8 @@ export {
 } from './domain/command-params.js';
 export { ONSALE_WINDOW_AFTER_MS, ONSALE_WINDOW_BEFORE_MS, ONSALE_WINDOW_READ_TIMEOUT_MS, inOnsaleWindow } from './domain/onsale-window.js';
 export { PG_ADMISSION_CAP_INPUTS, PG_CAP_KEYS, PG_TPS_KEYS, pgAdmissionCap, predictPgCaps } from './domain/dry-run.js';
-export type { OnsaleStartSource, PgAssignmentCheck, PgAssignmentVerdict, PgName, SettingChange } from './domain/ports.js';
+export type { OnsaleStartSource, PgAssignmentCheck, PgAssignmentTarget, PgAssignmentVerdict, PgName, SaleReopenPort, SettingChange } from './domain/ports.js';
+export { SALE_REOPEN } from './domain/ports.js';
 export { SETTING_EVENT_KEY_DOMAIN, SETTING_KINDS, SettingChangeRejected, publishSetting, settingEventKey, settingMessageKey, settingOutboxMessage } from './adapters/settings-outbox.js';
 export { GrpcPgAssignmentCheck, PG_CHECK_GRPC_TIMEOUT_MS, pgAssignmentVerdictOf, type GrpcPgAssignmentCheckOptions } from './adapters/grpc-pg-assignment-check.js';
 // 명령 6 결제 갈래 전송(F-02-2 OPS-310, ADR-0366 결정 1·4·5·7·8)

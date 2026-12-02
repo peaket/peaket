@@ -92,7 +92,8 @@ export class ApproveSaleReview {
     );
     if (out === 'not-found') throw notFound();
     try {
-      await this.publish.publishState(out, tenantId);
+      // 첫 승인이면 풀 판매 중지 표시가 없다. 승인 이력이 있는 재승인만 오픈 전 회차의 남은 표시를 푼다(F-07-4, ADR-0123 결정 5)
+      await this.publish.publishState(out, tenantId, { reopen: before.production.saleApprovedAt !== null });
     } catch (err) {
       // 승인은 커밋됐다. 사본은 정비 일이 다시 쓰므로 응답을 실패로 바꾸지 않는다(로그만 남긴다)
       this.logger?.warn({ event: 'sale_config_publish_failed', productionId: q.productionId, err: (err as Error).name }, '판매 승인 뒤 회차 판매 설정 사본을 쓰지 못했다(정비 일이 다시 쓴다)');

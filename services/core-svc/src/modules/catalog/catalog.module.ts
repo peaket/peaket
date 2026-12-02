@@ -53,6 +53,7 @@ import { OpsSaleReviewController } from './inbound/ops-sale-review.controller.js
 import { OPS_DATABASE, SALE_CONFIG_FACTS, SALE_CONFIG_READER, SALE_CONFIG_STORE, ENTRY_CLOSED_STORE, type SaleConfigStore } from './domain/sale-config-ports.js';
 import { SALE_OPEN, type SaleOpen } from './domain/sale-open-port.js';
 import { PG_ASSIGNMENT_PUBLISHER, UNWIRED_PG_ASSIGNMENT_PUBLISHER, type PgAssignmentPublisher } from './domain/pg-assignment-publisher.js';
+import { SALE_REOPEN, type SaleReopenPort } from './domain/sale-reopen.js';
 import { PAYOUT_REGISTRATION, type PayoutRegistrationPort } from './domain/payout-registration-port.js';
 import { UnavailablePayoutRegistration } from './adapters/http-payout-registration.js';
 import { MemorySaleOpen } from './adapters/http-purchase-sale-open.js';
@@ -84,6 +85,7 @@ import {
 } from './domain/media-ports.js';
 import { LOG_PSEUDONYM, type LogPseudonym, MEMBER_CODE_DIRECTORY, type MemberCodeDirectory, SALE_ELIGIBILITY_COPY, SALE_ELIGIBILITY_METRICS, type SaleEligibilityCopy } from './domain/eligibility-ports.js';
 import { SaleEligibilityMetrics } from './application/sale-eligibility-metrics.js';
+import { AssignEventPg } from './application/assign-event-pg.js';
 import { CATALOG_REPOSITORY } from './domain/ports.js';
 import { SEARCH_DICTIONARY, SEARCH_DICTIONARY_SOURCE, SEARCH_INDEX, SEARCH_READ_MODEL_SYNC, PRODUCTION_SEARCH_SYNC, type SearchDictionarySource, SuggestionDictionary } from './domain/search.js';
 import type { TemplateCatalog } from './domain/seatmap-templates.js';
@@ -105,6 +107,10 @@ import { EventSummaryController } from './inbound/event-summary.controller.js';
 import { InternalSaleConfigController } from './inbound/internal-sale-config.controller.js';
 import { InternalEntryClosedController } from './inbound/internal-entry-closed.controller.js';
 import { InternalEventStatusController } from './inbound/internal-event-status.controller.js';
+import { InternalEventPgAssignmentController } from './inbound/internal-event-pg-assignment.controller.js';
+import { EVENT_PG_ASSIGNMENT_STORE, type EventPgAssignmentStore } from './domain/event-pg-assignment.js';
+import { DrizzleEventPgAssignmentStore } from './adapters/db/drizzle-event-pg-assignment-store.js';
+import { MemoryEventPgAssignmentStore } from './adapters/memory-event-pg-assignment-store.js';
 import { ApplyEventCancellationStatus } from './application/apply-event-cancellation-status.js';
 import { DrizzleEventStatusStore } from './adapters/db/drizzle-event-status-store.js';
 import { EVENT_STATUS_STORE } from './domain/event-cancellation-status.js';
@@ -271,13 +277,15 @@ export class CatalogModule implements NestModule {
           pgDefaults?: PgDefaults;
           /** 회차 결제사 지정을 payment에 보내는 포트(F-07-4). 없으면 건너뛴다(직접 조립한 시험) */
           pgAssignmentPublisher?: PgAssignmentPublisher;
+          /** 재승인 뒤 오픈 전 회차의 판매 중지 표시를 푸는 포트(F-07-4). 없으면 건너뛴다(직접 조립한 시험) */
+          saleReopen?: SaleReopenPort;
           /** 판매 중지·재개 승인 대기 조회(ops-svc 내부, F-07-4). 없으면 늘 false다(시험·로컬) */
           saleSuspensions?: SaleSuspensionPendingLookup;
         }
-      | { storage: 'memory'; repository?: MemoryCatalogRepository; media?: Partial<MediaWiring>; saleConfigs?: SaleConfigStore; opsApprovals?: OpsApprovalClient; saleOpen?: SaleOpen; saleConfigMetrics?: SaleConfigMetrics; payoutRegistration?: PayoutRegistrationPort; pgDefaults?: PgDefaults; pgAssignmentPublisher?: PgAssignmentPublisher; saleSuspensions?: SaleSuspensionPendingLookup; home?: HomeMemoryWiring },
+      | { storage: 'memory'; repository?: MemoryCatalogRepository; media?: Partial<MediaWiring>; saleConfigs?: SaleConfigStore; opsApprovals?: OpsApprovalClient; saleOpen?: SaleOpen; saleConfigMetrics?: SaleConfigMetrics; payoutRegistration?: PayoutRegistrationPort; pgDefaults?: PgDefaults; pgAssignmentPublisher?: PgAssignmentPublisher; saleSuspensions?: SaleSuspensionPendingLookup; eventPgAssignments?: EventPgAssignmentStore; saleReopen?: SaleReopenPort; home?: HomeMemoryWiring },
   ): DynamicModule {
-    const shared = [GetEventSummary, CreateProduction, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, ApproveSaleReview, RejectSaleReview, GetDemandForecast, ChangeEventScale, Promoters, ApplyContractApproval, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator, HomeFeedMetrics, { provide: HOME_FEED_METRICS, useExisting: HomeFeedMetrics }];
-    const controllers = [EventSummaryController, PartnerProductionController, PartnerSaleReviewController, PartnerDirectoryController, WishController, PartnerMediaController, PartnerSeatmapController, PartnerSeatmapTemplatesController, PartnerSalePolicyController, PartnerSaleEligibilityController, PartnerEventController, SearchController, OpsSaleReviewController, OpsArtistController, OpsPlaceController, OpsProductionAliasController, InternalSaleConfigController, InternalEntryClosedController, OpsEventController, OpsPromoterController, PartnerHomeController, InternalPromoterController, HomeController, InternalHomeCacheController, BannerUploadController];
+    const shared = [GetEventSummary, CreateProduction, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, ApproveSaleReview, AssignEventPg, RejectSaleReview, GetDemandForecast, ChangeEventScale, Promoters, ApplyContractApproval, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator, HomeFeedMetrics, { provide: HOME_FEED_METRICS, useExisting: HomeFeedMetrics }];
+    const controllers = [EventSummaryController, PartnerProductionController, PartnerSaleReviewController, PartnerDirectoryController, WishController, PartnerMediaController, PartnerSeatmapController, PartnerSeatmapTemplatesController, PartnerSalePolicyController, PartnerSaleEligibilityController, PartnerEventController, SearchController, OpsSaleReviewController, OpsArtistController, OpsPlaceController, OpsProductionAliasController, InternalSaleConfigController, InternalEntryClosedController, InternalEventPgAssignmentController, OpsEventController, OpsPromoterController, PartnerHomeController, InternalPromoterController, HomeController, InternalHomeCacheController, BannerUploadController];
     if (o.storage === 'database') {
       return {
         module: CatalogModule,
@@ -289,6 +297,7 @@ export class CatalogModule implements NestModule {
           ChangeSaleSuspension,
           { provide: EVENT_STATUS_STORE, useFactory: (db: Database) => new DrizzleEventStatusStore(db), inject: [OPS_DATABASE] },
           { provide: SALE_SUSPENSION_STORE, useFactory: (db: Database) => new DrizzleSaleSuspensionStore(db), inject: [OPS_DATABASE] },
+          { provide: EVENT_PG_ASSIGNMENT_STORE, useFactory: (db: Database) => new DrizzleEventPgAssignmentStore(db), inject: [OPS_DATABASE] },
           { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN },
           { provide: PARTNER_DATABASE, useValue: o.partnerDatabase },
           { provide: CATALOG_REPOSITORY, useClass: DrizzleCatalogRepository },
@@ -309,6 +318,7 @@ export class CatalogModule implements NestModule {
           { provide: PAYOUT_REGISTRATION, useValue: o.payoutRegistration ?? new UnavailablePayoutRegistration() },
           ...(o.pgDefaults ? [{ provide: PG_DEFAULTS, useValue: o.pgDefaults }] : []),
           { provide: PG_ASSIGNMENT_PUBLISHER, useValue: o.pgAssignmentPublisher ?? UNWIRED_PG_ASSIGNMENT_PUBLISHER },
+          ...(o.saleReopen ? [{ provide: SALE_REOPEN, useValue: o.saleReopen }] : []),
           ...(o.saleSuspensions ? [{ provide: SALE_SUSPENSION_PENDING, useValue: o.saleSuspensions }] : []),
           { provide: SEARCH_DATABASE, useFactory: (db: Database) => o.searchDatabase ?? db, inject: [DATABASE] },
           // 0건 제안은 메모리 사전이 답한다(ADR-0271 결정 13). 사전이 아직 준비되지 않았으면 search_term으로 대신한다.
@@ -359,6 +369,7 @@ export class CatalogModule implements NestModule {
         { provide: PROMOTER_STORE, useFactory: () => new MemoryPromoterStore(repo) },
         { provide: OPS_APPROVAL_CLIENT, useValue: o.opsApprovals ?? new MemoryOpsApprovals() },
         { provide: SALE_CONFIG_STORE, useValue: o.saleConfigs ?? new MemorySaleConfigStore() },
+        { provide: EVENT_PG_ASSIGNMENT_STORE, useValue: o.eventPgAssignments ?? new MemoryEventPgAssignmentStore(repo) },
         { provide: SALE_CONFIG_READER, useExisting: SALE_CONFIG_STORE },
         {
           provide: ENTRY_CLOSED_STORE,
@@ -371,6 +382,7 @@ export class CatalogModule implements NestModule {
         { provide: PAYOUT_REGISTRATION, useValue: o.payoutRegistration ?? new UnavailablePayoutRegistration() },
         ...(o.pgDefaults ? [{ provide: PG_DEFAULTS, useValue: o.pgDefaults }] : []),
         { provide: PG_ASSIGNMENT_PUBLISHER, useValue: o.pgAssignmentPublisher ?? UNWIRED_PG_ASSIGNMENT_PUBLISHER },
+        ...(o.saleReopen ? [{ provide: SALE_REOPEN, useValue: o.saleReopen }] : []),
         ...(o.saleSuspensions ? [{ provide: SALE_SUSPENSION_PENDING, useValue: o.saleSuspensions }] : []),
         { provide: SEARCH_INDEX, useFactory: (catalog: MemoryCatalogRepository, origin: string, clock: Clock) => new MemorySearchIndex(catalog, origin, clock), inject: [CATALOG_REPOSITORY, IMAGE_ORIGIN, CLOCK] },
         // 메모리 검색은 저장소를 그때그때 읽으므로 따로 동기화하지 않는다

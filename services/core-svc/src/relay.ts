@@ -15,7 +15,7 @@ import {
   systemClock,
 } from '@peaket/platform';
 import { createKafkaProducer, kafkaOutboxPublisher } from '@peaket/platform/stream-worker';
-import { assertDatabaseRole, CompositeSaleConfigStore, DrizzleSaleConfigStore, HttpPurchaseSaleOpen, QueueSaleConfigStore, SaleConfigMetrics, UnwiredSaleOpen } from './modules/catalog/index.js';
+import { assertDatabaseRole, assembleSaleReopen, CompositeSaleConfigStore, DrizzleSaleConfigStore, HttpPurchaseSaleOpen, QueueSaleConfigStore, SaleConfigMetrics, UnwiredSaleOpen } from './modules/catalog/index.js';
 import { coreMaintenanceTasks } from './maintenance-tasks.js';
 import {
   DrizzleShopOrderStore,
@@ -63,6 +63,8 @@ const saleOpen = saleOpenUrl
   ? new HttpPurchaseSaleOpen(createExternalHttpClient({ provider: 'purchase-svc', baseUrl: saleOpenUrl, timeoutCapMs: 3_000 }), process.env.PEAKET_INTERNAL_TOKEN)
   : new UnwiredSaleOpen();
 const saleConfigMetrics = new SaleConfigMetrics();
+// 정비 일도 재승인 때 남은 판매 중지 표시를 다시 푼다(F-07-4). 주소가 없으면 경고만 남긴다
+const saleReopen = assembleSaleReopen(process.env, { warn: (m) => console.warn(JSON.stringify({ level: 'warn', kind: 'sale-reopen-wiring', msg: m })) });
 // 굿즈 주문의 리더 반복 셋(재고 예약 만료·결과 당기기와 승인 명령 다시 보내기·미수령 환급 다시 부르기)과 shop 정비 일 둘(BAT-600, ADR-0300 결정 2·6·7, ADR-0301 결정 5).
 // 서비스 역할 연결(core_app, PEAKET_DATABASE_URL)이 있을 때만 돈다. 재고 Redis(PEAKET_SHOP_REDIS_URL)나 payment-svc(PEAKET_PAYMENT_GRPC_ADDR)가 없으면 그 호출이 실패로 끝나고
 // 반복은 다음 바퀴에 다시 한다(경고 로그)
@@ -84,6 +86,7 @@ const core = coreMaintenanceTasks(maintenanceDatabase, systemClock, process.env,
   ...(opsDatabase ? { opsDatabase } : {}),
   saleOpen,
   saleConfigMetrics,
+  ...(saleReopen ? { saleReopen } : {}),
   ...(shopDatabase ? { shop: { database: shopDatabase, payments: merchPayments, signals: shopSignals } } : {}),
 });
 const relay = await startOutboxRelayProcess({

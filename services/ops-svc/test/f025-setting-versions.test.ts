@@ -28,6 +28,7 @@ import {
   type MemoryOutboxSetting,
   type OnsaleStartSource,
   type PgAssignmentCheck,
+  type PgAssignmentTarget,
   type PgAssignmentVerdict,
 } from '../src/modules/commands/index.js';
 import { FakeIdentity, quiet } from './support.js';
@@ -130,6 +131,10 @@ class AllowPg implements PgAssignmentCheck {
     return pgAssignmentVerdictOf({ allowed: true, current_primary_pg: 'PG_PROVIDER_TOSS', approval_limits: [] });
   }
 }
+/** 명령 12 집행이 회차 결제사 정본을 쓰는 짝 가짜(F-07-4). 이 시험은 원장 판만 본다 */
+class AllowAssign implements PgAssignmentTarget {
+  async assign(): Promise<void> {}
+}
 
 describe('F025-VER 명령 12도 원장 판(ADR-0365 결정 13, B7)', () => {
   const opened: { svc: Awaited<ReturnType<typeof createService>> }[] = [];
@@ -142,7 +147,7 @@ describe('F025-VER 명령 12도 원장 판(ADR-0365 결정 13, B7)', () => {
     const identity = new FakeIdentity();
     const svc = await createService({
       name: 'ops-svc',
-      module: AppModule.register({ memory: true, auditChain: new MemoryAuditChain(), commandExtras: { pgAssignment: { onsale: new NoOnsale(), pgCheck: new AllowPg() } } }),
+      module: AppModule.register({ memory: true, auditChain: new MemoryAuditChain(), commandExtras: { pgAssignment: { onsale: new NoOnsale(), pgCheck: new AllowPg(), target: new AllowAssign() } } }),
       env: { PEAKET_ENV: 'ci' },
       clock,
       logDestination: quiet(),

@@ -19,6 +19,10 @@ export { DrizzleCommissionRate } from './adapters/db/drizzle-commission-rate.js'
 export { HttpOpsApprovals, MemoryOpsApprovals, UnavailableOpsApprovals } from './adapters/http-ops-approvals.js';
 export { HttpOpsSaleSuspensions, OPS_SALE_SUSPENSION_TIMEOUT_MS } from './adapters/http-ops-sale-suspensions.js';
 export { SALE_SUSPENSION_PENDING, type SaleSuspensionPendingLookup } from './domain/sale-suspension-port.js';
+export { EVENT_PG_ASSIGNMENT_STORE, type EventPgAssignmentStore, type EventPgName } from './domain/event-pg-assignment.js';
+export { DrizzleEventPgAssignmentStore } from './adapters/db/drizzle-event-pg-assignment-store.js';
+export { MemoryEventPgAssignmentStore } from './adapters/memory-event-pg-assignment-store.js';
+export type { AssignEventPgInput, AssignEventPgResult } from './application/assign-event-pg.js';
 export { ApplyContractApproval, Promoters } from './application/promoters.js';
 export { OPS_APPROVAL_CLIENT, PROMOTER_STORE, type OpsApprovalClient, type PromoterStore } from './domain/promoter-ports.js';
 export type { ContractTerms, ContractTermsChange, GuaranteeKind, PromoterContractPeriod, PromoterDetail, PromoterPage, PromoterSummary, SellerInfo } from './domain/promoter-contract.js';
@@ -98,6 +102,8 @@ export { CompositeSaleConfigStore } from './adapters/composite-sale-config-store
 export { HttpPurchaseSaleOpen, MemorySaleOpen, SALE_OPEN_TIMEOUT_MS, UnwiredSaleOpen } from './adapters/http-purchase-sale-open.js';
 export { SALE_OPEN, type SaleOpen, type SaleOpenInput, type SaleOpenResult } from './domain/sale-open-port.js';
 export { assemblePgAssignmentPublisher, HttpPgAssignmentPublisher, MemoryPgAssignmentPublisher, PG_ASSIGNMENT_PUBLISH_TIMEOUT_MS } from './adapters/http-pg-assignment-publisher.js';
+export { assembleSaleReopen, HttpSaleReopen, SALE_REOPEN_TIMEOUT_MS } from './adapters/http-sale-reopen.js';
+export { SALE_REOPEN, type SaleReopenInput, type SaleReopenPort } from './domain/sale-reopen.js';
 export { PG_ASSIGNMENT_PUBLISHER, UNWIRED_PG_ASSIGNMENT_PUBLISHER, type PgAssignment, type PgAssignmentPublisher, type PgAssignmentWrite } from './domain/pg-assignment-publisher.js';
 export { SALE_CONFIG_METRICS, SaleConfigMetrics, type SaleOpenMetricResult } from './application/sale-config-metrics.js';
 export { OpsSaleReviews, RequestSaleReview } from './application/request-sale-review.js';

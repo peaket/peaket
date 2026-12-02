@@ -272,6 +272,21 @@ export interface PgAssignmentCheck {
 }
 
 /**
+ * 명령 12 집행의 core 반영 포트(ops-svc → core-svc 내부 HTTP PUT /internal/v1/events/{eventId}/pg-assignment, F-07-4).
+ * payment 설정 사건과 함께 event.pg_primary·pg_fallback 정본을 고친다. 2xx가 아니면 던져 명령을 FAILED로 남긴다(재시도 가능).
+ */
+export interface PgAssignmentTarget {
+  assign(q: { readonly eventId: string; readonly primaryPg: PgName; readonly fallbackPg?: PgName; readonly commandId: string }): Promise<void>;
+}
+
+/** 재승인 뒤 아직 오픈 전인 회차의 purchase·queue 판매 중지 표시를 푸는 포트(core-svc → ops-svc 내부 HTTP, F-07-4) */
+export const SALE_REOPEN = Symbol('SALE_REOPEN');
+export interface SaleReopenPort {
+  /** purchase → queue 차례로 기존 내부 RESUME 경로를 부른다. 이미 풀린 회차도 멱등이다. 실패는 던진다 */
+  reopen(q: { readonly productionId: string; readonly eventIds: readonly string[] }): Promise<void>;
+}
+
+/**
  * 명령 6 대체 결제사 전환의 갈 곳 묻기(ops-svc → payment-svc gRPC ResolvePgSwitch, 데드라인 2초 [가정], ADR-0366 결정 5).
  * 회차마다 전환이 켜졌을 때 갈 결제사와 그 승인 상한, 설정에 있는 결제사의 승인 상한을 준다. 실패·시간 초과는 던진다(503 pg-check-unavailable)
  */

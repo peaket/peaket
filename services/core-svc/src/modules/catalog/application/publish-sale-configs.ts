@@ -8,6 +8,7 @@ import { buildEventSaleConfigs } from '../domain/event-sale-config.js';
 import { PG_ASSIGNMENT_PUBLISHER, type PgAssignmentPublisher } from '../domain/pg-assignment-publisher.js';
 import { SALE_CONFIG_FACTS, SALE_CONFIG_STORE, type SaleConfigFactsSource, type SaleConfigStore } from '../domain/sale-config-ports.js';
 import { SALE_OPEN, type SaleOpen, type SaleOpenResult } from '../domain/sale-open-port.js';
+import { SALE_REOPEN, type SaleReopenPort } from '../domain/sale-reopen.js';
 import { saleEndsAt } from '../domain/production.js';
 import { SALE_STORE, type SaleState, type SaleStore } from '../domain/sale-ports.js';
 import { SALE_CONFIG_METRICS, type SaleConfigMetrics } from './sale-config-metrics.js';
@@ -25,17 +26,20 @@ export class PublishSaleConfigs {
     @Optional() @Inject(PLATFORM_LOGGER) private readonly logger?: Pick<PlatformLogger, 'info' | 'warn'>,
     /** 회차 결제사 지정을 payment에 알린다(F-07-4). 없으면(직접 조립한 시험) 건너뛴다 */
     @Optional() @Inject(PG_ASSIGNMENT_PUBLISHER) private readonly pgPublisher?: PgAssignmentPublisher,
+    /** 재승인 뒤 아직 오픈 전인 회차의 판매 중지 표시를 ops에 풀게 한다(F-07-4). 없으면 건너뛴다 */
+    @Optional() @Inject(SALE_REOPEN) private readonly saleReopen?: SaleReopenPort,
   ) {}
 
   /** 승인된 공연 하나의 모든 회차를 쓴다. 승인 전이면 409다 */
   async run(q: { productionId: string; tenantId: string }): Promise<{ events: number; rev: number }> {
     const st = await this.sales.read(q.productionId, q.tenantId);
     if (!st) throw notFound();
-    return this.publishState(st, q.tenantId);
+    // 정비 일은 승인 뒤 남은 판매 중지 표시를 다시 풀 기회다(재승인 때와 같은 경로, F-07-4)
+    return this.publishState(st, q.tenantId, { reopen: true });
   }
 
-  /** 이미 읽은 승인 상태로 쓴다(승인 트랜잭션 직후, 다시 읽지 않는다) */
-  async publishState(st: SaleState, _tenantId: string): Promise<{ events: number; rev: number }> {
+  /** 이미 읽은 승인 상태로 쓴다(승인 트랜잭션 직후, 다시 읽지 않는다). reopen은 재승인·정비 때만 참이다 */
+  async publishState(st: SaleState, _tenantId: string, o: { readonly reopen?: boolean } = {}): Promise<{ events: number; rev: number }> {
     if (st.production.saleReview !== 'APPROVED' || st.production.saleApprovedAt === null) {
       throw new ProblemError({ type: 'sale-review-not-approved', status: 409, title: '판매 승인된 공연만 회차 설정을 쓸 수 있습니다' });
     }
@@ -86,6 +90,22 @@ export class PublishSaleConfigs {
           { event: 'event_pg_assignment_publish_failed', productionId: st.production.id, events: assignments.length, err: (err as Error).name },
           '회차 결제사 지정을 payment에 보내지 못했다(정비 일 sale-config-publish가 다시 보낸다)',
         );
+      }
+    }
+    // 재승인 때 아직 오픈 전인 비취소 회차의 남은 판매 중지 표시를 푼다(F-07-4, ADR-0123 결정 5).
+    // 판매 중지 동안 오픈 시각이 지난 회차는 여기서도 열지 않는다(오픈 시각을 바꿔 재승인받은 회차만 대상이다).
+    // 실패해도 승인·사본 쓰기는 그대로이고, 정비 일 sale-config-publish가 같은 함수로 다시 부른다.
+    if (o.reopen === true && this.saleReopen) {
+      const reopenEventIds = live.filter((e) => e.openAt.getTime() > now.getTime()).map((e) => e.eventId);
+      if (reopenEventIds.length > 0) {
+        try {
+          await this.saleReopen.reopen({ productionId: st.production.id, eventIds: reopenEventIds });
+        } catch (err) {
+          this.logger?.warn(
+            { event: 'sale_suspension_reopen_failed', productionId: st.production.id, events: reopenEventIds.length, err: (err as Error).name },
+            '재승인 뒤 판매 중지 표시를 풀지 못했다(정비 일 sale-config-publish가 다시 부른다)',
+          );
+        }
       }
     }
     return { events: configs.length, rev: Math.max(0, ...configs.map((c) => c.rev)) };

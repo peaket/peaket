@@ -18,6 +18,7 @@ import {
   pgAssignmentVerdictOf,
   type OnsaleStartSource,
   type PgAssignmentCheck,
+  type PgAssignmentTarget,
   type PgAssignmentVerdict,
   type PgName,
 } from '../src/modules/commands/index.js';
@@ -30,6 +31,19 @@ const BEFORE = 10 * MIN;
 const AFTER = 60 * MIN;
 
 type Headers = Record<string, string>;
+
+/** 명령 12 집행이 부르는 core 회차 결제사 지정 짝 가짜. 정한 오류를 한 번 낸다(재시도 시험) */
+class FakeCorePgAssign implements PgAssignmentTarget {
+  readonly calls: { eventId: string; primaryPg: PgName; fallbackPg?: PgName; commandId: string }[] = [];
+  failNext = false;
+  async assign(q: { eventId: string; primaryPg: PgName; fallbackPg?: PgName; commandId: string }): Promise<void> {
+    this.calls.push({ ...q });
+    if (this.failNext) {
+      this.failNext = false;
+      throw new Error('core-svc pg assignment 503');
+    }
+  }
+}
 
 /** 판매 시작 원천 짝 가짜: 회차마다 판매 시작(없으면 404 = undefined)을 주고, 실패·멈춤을 흉내 낸다. 부를 때마다 다음 답을 쓴다(실행 직전 확인을 바꿔 볼 때) */
 class FakeOnsale implements OnsaleStartSource {
@@ -73,6 +87,7 @@ interface Harness {
   readonly store: MemoryCommandStore;
   readonly onsale: FakeOnsale;
   readonly pg: FakePgCheck;
+  readonly corePg: FakeCorePgAssign;
   post(url: string, who: Headers, body: unknown): Promise<{ statusCode: number; payload: string }>;
   get(url: string, who: Headers): Promise<{ statusCode: number; payload: string }>;
 }
@@ -83,15 +98,20 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-async function harness(o: { wire?: boolean } = {}): Promise<Harness> {
+async function harness(o: { wire?: boolean; noTarget?: boolean } = {}): Promise<Harness> {
   const clock = fakeClock({ now: NOW });
   const identity = new FakeIdentity();
   const audit = new MemoryAuditChain();
   const onsale = new FakeOnsale();
   const pg = new FakePgCheck();
+  const corePg = new FakeCorePgAssign();
   const svc = await createService({
     name: 'ops-svc',
-    module: AppModule.register({ memory: true, auditChain: audit, ...(o.wire === false ? {} : { commandExtras: { pgAssignment: { onsale, pgCheck: pg } } }) }),
+    module: AppModule.register({
+      memory: true,
+      auditChain: audit,
+      ...(o.wire === false ? {} : { commandExtras: { pgAssignment: { onsale, pgCheck: pg, ...(o.noTarget ? {} : { target: corePg }) } } }),
+    }),
     env: { PEAKET_ENV: 'ci' },
     clock,
     logDestination: quiet(),
@@ -107,6 +127,7 @@ async function harness(o: { wire?: boolean } = {}): Promise<Harness> {
     store: found,
     onsale,
     pg,
+    corePg,
     post: (url, who, body) =>
       svc.http.inject({ method: 'POST', url, headers: { ...(url === '/v1/ops/commands' ? { 'idempotency-key': randomUUID() } : {}), ...who, 'content-type': 'application/json' }, payload: JSON.stringify(body) }),
     get: (url, who) => svc.http.inject({ method: 'GET', url, headers: who }),
@@ -354,6 +375,53 @@ describe('B360-PG dry-run 예측(ADR-0349 결정 4, B16)', () => {
     const none = json(await h.post('/v1/ops/command-dry-runs', op, assign({ eventId: randomUUID(), primaryPg: 'PORTONE' }))) as { predicted: unknown[]; unavailable: unknown[] };
     expect(none.predicted).toEqual([]);
     expect(none.unavailable.length).toBe(4);
+  });
+});
+
+describe('F-07-4 명령 12 core event 반영(ADR-0349 결정 5)', () => {
+  test('집행은 core 내부 경로에 지정을 보낸 뒤 ACKED와 payment 설정 사건을 남긴다', async () => {
+    const h = await harness();
+    const op = h.identity.ops('operator');
+    const eventId = randomUUID();
+    h.onsale.set(eventId, NOW + 20 * MIN);
+    const r = await h.post('/v1/ops/commands', op, assign({ eventId, primaryPg: 'PORTONE', fallbackPg: 'TOSS' }));
+    expect(r.statusCode, r.payload).toBe(201);
+    expect(json(r).state).toBe('ACKED');
+    expect(h.corePg.calls).toEqual([{ eventId, primaryPg: 'PORTONE', fallbackPg: 'TOSS', commandId: json(r).commandId }]);
+    expect(h.store.outboxSettings()).toHaveLength(1);
+    expect(h.store.eventsOf(json(r).commandId as string).map((e) => e.type)).toContain('ACKED');
+  });
+
+  test('core 호출이 실패하면 명령을 FAILED로 닫고 설정 사건을 내지 않으며, 같은 명령 재시도가 core를 다시 부른다', async () => {
+    const h = await harness();
+    const op = h.identity.ops('operator');
+    const eventId = randomUUID();
+    h.onsale.set(eventId, NOW + 20 * MIN);
+    h.corePg.failNext = true;
+    const r = await h.post('/v1/ops/commands', op, assign({ eventId, primaryPg: 'TOSS' }));
+    expect(r.statusCode, r.payload).toBe(201);
+    const commandId = json(r).commandId as string;
+    expect(json(r)).toMatchObject({ state: 'FAILED', lastError: 'core-svc pg assignment 503' });
+    expect(h.store.outboxSettings()).toEqual([]);
+    expect(h.store.eventsOf(commandId).map((e) => e.type)).not.toContain('ACKED');
+
+    const retried = await h.post(`/v1/ops/commands/${commandId}/retries`, op, {});
+    expect(retried.statusCode, retried.payload).toBe(200);
+    expect(json(retried).state).toBe('ACKED');
+    expect(h.corePg.calls).toHaveLength(2);
+    expect(h.corePg.calls[1]).toEqual({ eventId, primaryPg: 'TOSS', commandId });
+    expect(h.store.outboxSettings()).toHaveLength(1);
+  });
+
+  test('core 반영 포트를 잇지 않은 조립은 명령을 성공으로 닫지 않는다(target-not-wired)', async () => {
+    const h = await harness({ noTarget: true });
+    const op = h.identity.ops('operator');
+    const eventId = randomUUID();
+    h.onsale.set(eventId, NOW + 20 * MIN);
+    const r = await h.post('/v1/ops/commands', op, assign({ eventId, primaryPg: 'TOSS' }));
+    expect(r.statusCode, r.payload).toBe(201);
+    expect(json(r)).toMatchObject({ state: 'FAILED', lastError: 'target-not-wired' });
+    expect(h.store.outboxSettings()).toEqual([]);
   });
 });
 

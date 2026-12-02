@@ -2,7 +2,8 @@
 // 대상 결과를 성공(카탈로그 명령 ACKED·1회 실행 명령 SUCCEEDED, ADR-0340 결정 1)·FAILED로 남긴다.
 // 대상이 없으면 target-not-wired로 실패해 재시도할 수 있게 한다. 감사 기록은 DISPATCHED 사건과 함께 보내기 전에 커밋된다.
 // 명령 12(PG_ASSIGN)는 실행기를 부르지 않는다: 실행 직전에 온세일 윈도우·하위 결제사 판정을 다시 보고(걸리면 FAILED, 사유는 그 Problem 이름),
-// 통과하면 ACKED 상태 쓰기와 같은 트랜잭션에 control.settings 사건(키 '<회차>:PG_ASSIGNMENT:', 값 PgAssignmentValue) 하나를 Outbox로 쓴다(ADR-0349 결정 5).
+// 통과하면 core-svc 내부 경로로 event.pg_primary·pg_fallback 정본을 고친 뒤(F-07-4), ACKED 상태 쓰기와 같은 트랜잭션에 control.settings 사건(키 '<회차>:PG_ASSIGNMENT:', 값 PgAssignmentValue) 하나를 Outbox로 쓴다(ADR-0349 결정 5).
+// core 쓰기가 실패하면 ACKED·설정 사건을 쓰지 않고 FAILED로 남겨 같은 명령 ID의 재시도가 다시 부르게 한다.
 // 설정형 명령의 적용 확인 표시는 OPS-300(F-02-5)이다.
 // 제어 gRPC 카탈로그 명령 1·2·3·7·11(F-02-1, ADR-0365 결정 4)은 DISPATCHED(판 번호를 같은 트랜잭션에 매김)를 커밋한 뒤 배경 작업(ControlDispatcher)에 넘기고
 // DISPATCHED로 돌아온다. 끝 상태(ACKED·FAILED)는 배경 작업이 쓴다. 배경 작업이 없으면 전처럼 실행기를 부른다.
@@ -18,7 +19,7 @@ import { isSettingCommand, settingDraftOf, settingLedgerKindOf, settingReceiverO
 import { settingMessageKey } from '../domain/setting-commands.js';
 import { controlScopesOf, isDispatchedControl } from '../domain/control-kinds.js';
 import type { PgSwitchRoutes } from '../domain/pg-switch.js';
-import type { CancelledEventGuard, CommandExecutor, CommandStore, SettingChange } from '../domain/ports.js';
+import type { CancelledEventGuard, CommandExecutor, CommandStore, PgAssignmentTarget, SettingChange } from '../domain/ports.js';
 import { PgAssignmentGate } from './pg-assignment-gate.js';
 import { PgSwitchPlanner } from './pg-switch-plan.js';
 
@@ -26,6 +27,8 @@ import { PgSwitchPlanner } from './pg-switch-plan.js';
 export interface ExecuteCommandOptions {
   /** 명령 12 온세일 윈도우·하위 결제사 판정(CreateCommand와 같은 객체) */
   readonly pgGate?: PgAssignmentGate;
+  /** 명령 12가 회차 결제사 지정 정본을 core event에 쓰는 포트(F-07-4). 없으면 실행을 실패로 닫는다(target-not-wired) */
+  readonly pgTarget?: PgAssignmentTarget;
   /** 제어 gRPC 명령의 배경 보내기(F-02-1, ADR-0365 결정 4). 없으면 실행기가 보낸다. 명령 6 전환은 물은 갈 곳을 함께 넘긴다 */
   readonly control?: { dispatch(command: Command, o?: { readonly pgRoutes?: PgSwitchRoutes }): void };
   /** 명령 6 대체 결제사 전환의 갈 곳 묻기(F-02-2, ADR-0366 결정 5). 없으면 원천 없는 문이라 503 pg-check-unavailable이다 */
@@ -58,6 +61,7 @@ const scopesReadable = (c: Command): boolean => {
 
 export class ExecuteCommand {
   readonly #pgGate: PgAssignmentGate;
+  readonly #pgTarget: ExecuteCommandOptions['pgTarget'];
   readonly #control: ExecuteCommandOptions['control'];
   readonly #pgSwitch: PgSwitchPlanner;
 
@@ -70,6 +74,7 @@ export class ExecuteCommand {
     options: ExecuteCommandOptions = {},
   ) {
     this.#pgGate = options.pgGate ?? new PgAssignmentGate();
+    this.#pgTarget = options.pgTarget;
     this.#control = options.control;
     this.#pgSwitch = options.pgSwitch ?? new PgSwitchPlanner();
   }
@@ -101,6 +106,19 @@ export class ExecuteCommand {
     } catch (e) {
       if (e instanceof ProblemError) return this.store.markDispatchFailed(command.commandId, e.slug, nowMs);
       throw e;
+    }
+    // core event.pg_primary·pg_fallback 정본을 payment 설정 사건과 함께 고친다(F-07-4). 실패하면 ACKED·설정 사건을 쓰지 않고 FAILED로 남겨
+    // 기존 재시도 경로(같은 명령 ID)가 다시 부르게 한다. core 쓰기는 같은 값이라 재시도가 멱등이다
+    if (!this.#pgTarget) return this.store.markDispatchFailed(command.commandId, 'target-not-wired', nowMs);
+    try {
+      await this.#pgTarget.assign({
+        eventId: params.eventId,
+        primaryPg: params.primaryPg,
+        ...(params.fallbackPg !== undefined ? { fallbackPg: params.fallbackPg } : {}),
+        commandId: command.commandId,
+      });
+    } catch (e) {
+      return this.store.markDispatchFailed(command.commandId, e instanceof Error ? e.message : 'pg-assignment-target-failed', nowMs);
     }
     const setting = pgAssignmentSettingOf(command, params, nowMs);
     const done = await this.store.mutate(command.commandId, async (w) => {
