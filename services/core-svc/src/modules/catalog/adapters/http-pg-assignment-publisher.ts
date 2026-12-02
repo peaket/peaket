@@ -14,15 +14,18 @@ export class HttpPgAssignmentPublisher implements PgAssignmentPublisher {
 
   async publish(items: readonly PgAssignmentWrite[]): Promise<void> {
     if (items.length === 0) return;
-    const res = await this.client.request({
-      method: 'POST',
-      path: '/internal/v1/events/pg-assignments',
-      headers: { 'content-type': 'application/json', ...(this.internalToken ? { 'x-peaket-internal-token': this.internalToken } : {}) },
-      body: JSON.stringify({ assignments: items }),
-      timeoutCapMs: PG_ASSIGNMENT_PUBLISH_TIMEOUT_MS,
-    });
-    if (res.status < 200 || res.status > 299) throw new Error(`payment-svc 결제사 지정 ${res.status}`);
-    await res.text().catch(() => '');
+    // payment 내부 경로의 한 번 상한(200)에 맞춰 나눈다. 공연 하나에 회차가 많아도 일부만 조용히 빠지지 않는다.
+    for (let i = 0; i < items.length; i += 200) {
+      const res = await this.client.request({
+        method: 'POST',
+        path: '/internal/v1/events/pg-assignments',
+        headers: { 'content-type': 'application/json', ...(this.internalToken ? { 'x-peaket-internal-token': this.internalToken } : {}) },
+        body: JSON.stringify({ assignments: items.slice(i, i + 200) }),
+        timeoutCapMs: PG_ASSIGNMENT_PUBLISH_TIMEOUT_MS,
+      });
+      if (res.status < 200 || res.status > 299) throw new Error(`payment-svc 결제사 지정 ${res.status}`);
+      await res.text().catch(() => '');
+    }
   }
 }
 
