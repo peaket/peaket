@@ -13,7 +13,7 @@
 ## 결정
 
 1. **inv-forensics는 이미지 둘로 낸다.**
-   - `services/inv-forensics/Dockerfile`: CLI 단독 이미지 `peaket/inv-forensics`. 다른 서비스와 같은 고정 Node 기본 이미지(다이제스트), 잠금 파일대로 설치, 실행 단계 `USER node`, 원본·시험 파일 없음. 듣는 포트가 없고 `ENTRYPOINT ["node", "dist/main.js"]`라 `docker run … snapshot|cluster|freeze …`로 부른다. 조사 담당자가 한 번 돌리는 재계산·고정 확인(T4의 일회 Job)과 CI 이미지 빌드 시험이 이 이미지를 쓴다.
+   - `services/inv-forensics/Dockerfile`: CLI 단독 이미지 `peaket/inv-forensics`. 다른 서비스와 같은 고정 Node 기본 이미지(다이제스트), 잠금 파일대로 설치, 실행 단계 `USER node`, 원본·시험 파일 없음. 듣는 포트가 없고 기본 명령이 `CMD ["node", "dist/main.js"]`라 `docker run <이미지> node dist/main.js snapshot|cluster|freeze …`로 부른다. ENTRYPOINT를 두지 않는 것은 CI 이미지 스모크가 `node /smoke.mjs`를 명령으로 넘기기 때문이다. 조사 담당자가 한 번 돌리는 재계산·고정 확인(T4의 일회 Job)과 CI 이미지 빌드 시험이 이 이미지를 쓴다.
    - `services/ops-svc/Dockerfile`: 같은 빌드 단계에서 inv-forensics를 함께 빌드해 실행 이미지의 `/opt/inv-forensics`에 넣는다(같은 이미지에 굽기). 운영 값은 `PEAKET_INV_FORENSICS_CLI=/opt/inv-forensics/dist/main.js`다. 이 환경 값은 이미지에 굽지 않는다. 켜는 것은 ClickHouse `inv_reader` 자격이 준비된 뒤 배포 값이 한다(T4). 이미지에 구우면 `PEAKET_CORE_HTTP_URL`만 있는 환경에서 스케줄러가 저절로 켜져 ClickHouse 없이 판마다 실패하기 때문이다.
    - CI 이미지 빌드 행렬·변경 범위(`image`), `.dockerignore`, 로컬 데모 이미지 목록(`tools/local/demo-images.mjs`의 도구 이미지)에 넣는다. devops §4.1 산출물 표의 작업 이미지에 더한다.
 2. **Mimir·Alertmanager 배포 직전 값.** Loki·Tempo·Grafana와 같은 꼴(차트 저장소 + `$values` 참조, `peaket-platform` 프로젝트, `observability` 네임스페이스, 관측 풀 배치, `peaket-addon` 우선순위)로 둔다.

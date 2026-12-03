@@ -229,8 +229,9 @@ test('V-T52 ⑪ OPS-100 경보마다 정본의 severity·kind·for·임계와 �
 
 // ---------------------------------------------------------------------------
 // V-T52 ⑪ 엣지 502·504 몫 규칙(rules/edge-failures.yaml)의 정적 시험.
-// 정본: docs/observability.md §4 '엣지에서 끝난 실패' ①~④, §8 허용 라벨.
-// 배포별로 나누려면 distribution이 필요한데 §8 허용 라벨에 없어 `by (distribution)`을 쓰지 않고 선택자로 고른다.
+// 정본: docs/observability.md §4 '엣지에서 끝난 실패' ①~④, §5 '경보 규칙 검사'의 이용자 식별값 허용 목록.
+// distribution(CloudFront 배포 이름, queue·api)은 허용 목록에 있어 1분 묶음이 `sum by (distribution)`으로 배포별로 모은다(ADR-0403 결정 3).
+// 그 밖의 by/without과 라벨은 쓰지 않는다.
 // 합성 시계열 시험은 test/edge-failures.test.yaml·test/edge-budget.test.yaml이 맡는다.
 // ---------------------------------------------------------------------------
 function edgeGroups() {
@@ -247,7 +248,7 @@ function edgeGroups() {
   return pr.spec.groups ?? [];
 }
 
-test('V-T52 ⑪ 엣지 502·504 기록 규칙은 1분·5분 묶음과 여정 셋을 갖고 distribution을 by로 쓰지 않는다', () => {
+test('V-T52 ⑪ 엣지 502·504 기록 규칙은 1분·5분 묶음과 여정 셋을 갖고 by는 1분 묶음의 배포별 합에만 쓴다', () => {
   const groups = edgeGroups();
   assert.deepEqual(
     groups.map((g) => [g.name, String(g.interval)]),
@@ -275,12 +276,20 @@ test('V-T52 ⑪ 엣지 502·504 기록 규칙은 1분·5분 묶음과 여정 셋
     ],
     '엣지 기록 규칙 이름 집합',
   );
-  // 5분 묶음의 여정 라벨만 세 가지이고, distribution을 by/without이나 라벨로 쓰지 않는다
+  // 5분 묶음의 여정 라벨만 세 가지이고, 라벨은 journey만 붙인다
   const journeys = records.filter((r) => r.labels?.journey).map((r) => r.labels.journey).sort();
   assert.deepEqual(journeys, ['hold', 'payment_accept', 'queue_entry'], '엣지 몫을 나누는 여정 셋');
+  const oneMinute = new Set((groups.find((g) => g.name === 'cloudfront-edge-1m')?.rules ?? []).map((r) => r.record));
   for (const r of records) {
     for (const k of Object.keys(r.labels ?? {})) assert.equal(k, 'journey', `${r.record}: 라벨 ${k}`);
-    assert.doesNotMatch(String(r.expr), /\b(?:by|without)\s*\(/, `${r.record}: by/without을 쓰면 distribution을 막을 수 없다`);
+    const groupings = [...String(r.expr).matchAll(/\b(by|without)\s*\(([^)]*)\)/g)].map((m) => `${m[1]} (${m[2].trim()})`);
+    if (oneMinute.has(r.record)) {
+      // 원천 이름표(YACE·파드·클러스터)가 달라도 더하고 뺄 수 있게 배포별로 모은다(ADR-0403 결정 3)
+      assert.ok(groupings.length >= 1, `${r.record}: 배포별 합이 없다`);
+      for (const g of groupings) assert.equal(g, 'by (distribution)', `${r.record}: 배포별 합 밖의 묶기 ${g}`);
+    } else {
+      assert.deepEqual(groupings, [], `${r.record}: 5분 묶음은 by/without을 쓰지 않는다`);
+    }
     assert.doesNotMatch(String(r.expr), /histogram_quantile/, `${r.record}: 히스토그램 분위수를 쓰지 않는다`);
   }
   const all = records.map((r) => String(r.expr)).join('\n');

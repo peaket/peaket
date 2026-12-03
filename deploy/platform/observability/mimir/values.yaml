@@ -1,0 +1,159 @@
+# F-01-10 Mimir 운영 무대 Helm 값(T3, ADR-0403 결정 2). 정본: docs/observability.md §1 Mimir 줄·§9 보존 표,
+# deploy/platform/observability/mimir/config.yaml(인제스터 링·버킷)·runtime-overrides.yaml(테넌트 보존).
+# 차트: grafana/mimir-distributed 6.2.3 [가정]. 값의 정본은 위 두 파일이고, 이 파일은 같은 값을 배포 모양(부품별 복제·영역·풀)에 옮긴 것이다.
+# 실제 배포·helm 그리기는 T4다. tools/ci/f01-10-t3.test.mjs가 두 원천 파일과 견준다.
+# - 이 차트 판의 기본은 Kafka 쓰기 큐 구조(ingest storage)다. 정본 §1은 고전 구조(인제스터 링 영역 인식 3중 복제)라 Kafka를 끈다.
+# - config.yaml의 target: all(한 프로세스)·server·runtime_config 자리는 옮기지 않는다. 차트가 부품마다 target과 실행 설정 파일 자리를 준다.
+#   memberlist 주소는 릴리스 이름 mimir(application.yaml)로 차트가 만드는 mimir-gossip-ring이라 config.yaml과 같다.
+# - 영역 이름·버킷 KMS·IRSA 역할은 INF-020이 넣는다 [가정]. 규칙 평가기가 읽을 규칙(mimir/rules/)을 raw 테넌트에 올리는 것도 T4다.
+image:
+  repository: docker.io/grafana/mimir
+  tag: 3.2.7
+
+mimir:
+  structuredConfig:
+    multitenancy_enabled: true
+    ingester:
+      ring:
+        kvstore:
+          store: memberlist
+        replication_factor: 3
+        zone_awareness_enabled: true
+    blocks_storage:
+      backend: s3
+      s3:
+        endpoint: s3.ap-northeast-2.amazonaws.com
+        region: ap-northeast-2
+        bucket_name: peaket-obs-mimir-blocks
+    # 규칙 평가기의 규칙 저장소 [가정, 버킷 이름은 INF-020이 대조]
+    ruler_storage:
+      backend: s3
+      s3:
+        endpoint: s3.ap-northeast-2.amazonaws.com
+        region: ap-northeast-2
+        bucket_name: peaket-obs-mimir-ruler
+    ingest_storage:
+      enabled: false
+    usage_stats:
+      enabled: false
+
+# 테넌트별 보존: runtime-overrides.yaml과 같은 내용(raw 90일·agg5m 403일)
+runtimeConfig:
+  overrides:
+    raw:
+      compactor_blocks_retention_period: 90d
+    agg5m:
+      compactor_blocks_retention_period: 403d
+
+kafka:
+  enabled: false
+minio:
+  enabled: false
+# 경보 보내기는 따로 둔 Alertmanager(deploy/platform/observability/alertmanager/)가 한다
+alertmanager:
+  enabled: false
+
+distributor:
+  replicas: 3
+  priorityClassName: peaket-addon
+  nodeSelector:
+    peaket.io/pool: observability
+  tolerations:
+    - key: peaket.io/pool
+      operator: Equal
+      value: observability
+      effect: NoSchedule
+
+# 인제스터: 영역마다 하나씩 셋(정본 §1 '영역 인식 3중 복제'). 영역 이름은 서울 리전 AZ 셋 [가정]
+ingester:
+  replicas: 3
+  priorityClassName: peaket-addon
+  nodeSelector:
+    peaket.io/pool: observability
+  tolerations:
+    - key: peaket.io/pool
+      operator: Equal
+      value: observability
+      effect: NoSchedule
+  zoneAwareReplication:
+    enabled: true
+    zones:
+      - name: zone-a
+        nodeSelector:
+          topology.kubernetes.io/zone: ap-northeast-2a
+          peaket.io/pool: observability
+      - name: zone-b
+        nodeSelector:
+          topology.kubernetes.io/zone: ap-northeast-2b
+          peaket.io/pool: observability
+      - name: zone-c
+        nodeSelector:
+          topology.kubernetes.io/zone: ap-northeast-2c
+          peaket.io/pool: observability
+
+querier:
+  replicas: 2
+  priorityClassName: peaket-addon
+  nodeSelector:
+    peaket.io/pool: observability
+  tolerations:
+    - key: peaket.io/pool
+      operator: Equal
+      value: observability
+      effect: NoSchedule
+
+query_frontend:
+  replicas: 2
+  priorityClassName: peaket-addon
+  nodeSelector:
+    peaket.io/pool: observability
+  tolerations:
+    - key: peaket.io/pool
+      operator: Equal
+      value: observability
+      effect: NoSchedule
+
+query_scheduler:
+  replicas: 2
+  priorityClassName: peaket-addon
+  nodeSelector:
+    peaket.io/pool: observability
+  tolerations:
+    - key: peaket.io/pool
+      operator: Equal
+      value: observability
+      effect: NoSchedule
+
+store_gateway:
+  priorityClassName: peaket-addon
+  nodeSelector:
+    peaket.io/pool: observability
+  tolerations:
+    - key: peaket.io/pool
+      operator: Equal
+      value: observability
+      effect: NoSchedule
+
+compactor:
+  replicas: 1
+  priorityClassName: peaket-addon
+  nodeSelector:
+    peaket.io/pool: observability
+  tolerations:
+    - key: peaket.io/pool
+      operator: Equal
+      value: observability
+      effect: NoSchedule
+
+# 28일 남은 예산(mimir/rules/slo-budget28d.yaml, 기록 규칙만)을 5분마다 도는 규칙 평가기
+ruler:
+  enabled: true
+  replicas: 2
+  priorityClassName: peaket-addon
+  nodeSelector:
+    peaket.io/pool: observability
+  tolerations:
+    - key: peaket.io/pool
+      operator: Equal
+      value: observability
+      effect: NoSchedule

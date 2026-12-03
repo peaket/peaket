@@ -22,6 +22,8 @@ services
 !services/admission-ctrl
 !services/purchase-svc
 !services/ops-svc
+# 조사 계산기 CLI 단독 이미지와 ops-svc 이미지에 굽는 같은 CLI(F-04-19, ADR-0403 결정 1)
+!services/inv-forensics
 # v0 모놀리스의 개발 의존성(작업 공간 연결에 package.json만 있으면 된다)
 !services/invariant-checker/package.json
 # BAT-087 데모 무대의 새 서비스 이미지 다섯

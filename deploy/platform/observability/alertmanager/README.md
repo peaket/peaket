@@ -39,7 +39,7 @@
 
 ## 바꾸는 법
 
-1. `alertmanager.yaml`을 고친다. 받는 곳을 더하면 위 표와 `tools/ci/alertmanager-config.test.mjs`의 받는 곳·비밀 목록도 함께 고친다.
+1. `alertmanager.yaml`을 고친다. 받는 곳을 더하면 위 표와 `tools/ci/alertmanager-config.test.mjs`의 받는 곳·비밀 목록도 함께 고친다. 운영 무대 Helm 값 `values.yaml`의 `config`·`templates`도 같은 내용으로 고친다(문구 틀 자리만 `/etc/alertmanager/*.tmpl`, `node --test tools/ci/f01-10-t3.test.mjs`가 견준다, ADR-0403). 이미지 판을 올리면 `values.yaml`의 `image.tag`도 함께 고친다.
 2. `node --test tools/ci/alertmanager-config.test.mjs`로 설정 키를 확인한다.
 3. Docker 잠금을 잡고 `pnpm --filter @peaket/platform test:integration test-int/alertmanager-routes.int.test.ts test-int/alertmanager-deadman.int.test.ts`를 돌린다(실제 Alertmanager·Prometheus).
 4. 배포는 INF-020·INF-040에 넘긴다. 비밀 파일 일곱과 문구 틀 싣기는 그쪽 몫이다.

@@ -29,7 +29,9 @@ test('F-04-19 이미지 ① inv-forensics Dockerfile은 고정 Node·잠금 파�
   const run = runStage(text);
   assert.match(run, /^USER\s+node$/m, '실행 사용자 node');
   assert.match(run, /COPY --from=build --chown=node:node \/out \/app/);
-  assert.match(run, /^ENTRYPOINT\s+\["node",\s*"dist\/main\.js"\]$/m, 'CLI 진입점');
+  assert.match(run, /^CMD\s+\["node",\s*"dist\/main\.js"\]$/m, 'CLI 기본 명령');
+  // CI 이미지 스모크(image-build.mjs smokeRunArgs)는 `node /smoke.mjs <아키텍처>`를 명령으로 넘긴다. ENTRYPOINT가 있으면 그 명령이 CLI 인자가 된다
+  assert.doesNotMatch(text, /^ENTRYPOINT/m, 'ENTRYPOINT를 두지 않는다');
   assert.doesNotMatch(run, /^EXPOSE/m, 'CLI라 듣는 포트가 없다');
   assert.doesNotMatch(text, /^(ARG|ENV)\s+\S*(SECRET|TOKEN|PASSWORD|KEY)/im, '비밀을 빌드 인자·환경 값으로 굽지 않는다');
 });

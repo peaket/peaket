@@ -1,0 +1,29 @@
+# F-01-10 Mimir 운영 무대 Argo CD Application(T3, ADR-0403 결정 2). 실제 동기화는 T4다.
+# 차트: grafana/mimir-distributed 6.2.3(Mimir 3.2.7) [가정, 2026-12-02 Grafana 차트 색인의 최신 정식 판]. 값: deploy/platform/observability/mimir/values.yaml.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: peaket-mimir
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: peaket
+    peaket.io/environment: platform
+spec:
+  project: peaket-platform
+  sources:
+    - repoURL: https://grafana.github.io/helm-charts
+      chart: mimir-distributed
+      targetRevision: 6.2.3
+      helm:
+        releaseName: mimir
+        valueFiles:
+          - $values/deploy/platform/observability/mimir/values.yaml
+    - repoURL: https://github.com/peaket/peaket
+      targetRevision: develop
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true]
