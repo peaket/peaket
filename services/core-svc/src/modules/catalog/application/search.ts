@@ -4,6 +4,7 @@
 //   첫 통째로 읽기 전에는 자동완성이 빈 후보(받는 층이 no-store를 단다)이고 0건 검색의 didYouMean은 null이다. 사전은 준비 확인에 넣지 않는다
 //   (준비 확인은 공유 의존성을 보지 않는다, docs/architecture.md §8 '프로브 규칙', ADR-0271 결정 14 바로잡음).
 // - 정규 로그 줄: search_query(가린 정규화 검색어 50자 이하·결과 수·필터 이름·쪽·소요 ms), search_suggest(입력 길이·후보 수·사전 판 dictionaryVersion). 계정·IP·쿠키는 싣지 않는다.
+//   결과 0건이면 같은 가린 값을 0건 검색어 모음(ZeroQueryRecorder)에 넘긴다(주간 목록, ADR-0414).
 //   바탕 칸 이름(version 등)을 줄 칸으로 쓰지 않는다(ADR-0271 결정 15).
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock, PLATFORM_LOGGER, type PlatformLogger, ProblemError, RequestValidationError } from '@peaket/platform';
@@ -20,6 +21,7 @@ import {
   SearchUnavailable,
   type SuggestionDictionary,
 } from '../domain/search.js';
+import { ZeroQueryRecorder } from './zero-queries.js';
 
 /** 로그 줄의 검색어 상한(catalog-review.md:172, 정규화한 값 50자) */
 export const SEARCH_LOG_QUERY_MAX = 50;
@@ -44,6 +46,7 @@ export class SearchCatalog {
     @Inject(SEARCH_DICTIONARY) readonly dictionary: SuggestionDictionary,
     @Inject(CLOCK) private readonly clock: Clock,
     @Optional() @Inject(PLATFORM_LOGGER) private readonly logger?: Pick<PlatformLogger, 'info' | 'warn'>,
+    @Optional() private readonly zeroQueries?: ZeroQueryRecorder,
   ) {}
 
   async search(q: SearchInput): Promise<SearchOutcome> {
@@ -62,7 +65,10 @@ export class SearchCatalog {
     const filters: string[] = FILTERS.filter((k) => q[k] !== undefined);
     if (q.includePast) filters.push('includePast');
     const durationMs = Math.max(0, Math.round(this.clock.monotonicMs() - started));
-    this.#log('info', { event: 'search_query', query: loggedQuery(q.q), results: out.total, filters, page: q.page, durationMs }, '검색');
+    const query = loggedQuery(q.q);
+    this.#log('info', { event: 'search_query', query, results: out.total, filters, page: q.page, durationMs }, '검색');
+    // 0건 검색어 주간 목록(ADR-0414): 줄과 같은 가린 값만 넘긴다. 모으기만 하고 DB에 쓰지 않는다(60초 주기 일이 더한다)
+    this.zeroQueries?.record(query, out.total);
     return out;
   }
 

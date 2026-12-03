@@ -54,6 +54,10 @@ export { MemorySearchDictionarySource, MemorySearchIndex } from './adapters/memo
 export { DatabaseProductionSearchSync, NoopProductionSearchSync } from './adapters/production-search-sync.js';
 export { DrizzleSearchIndex, registerSearchPoolWaiting, SEARCH_STATEMENT_TIMEOUT_MS } from './adapters/db/drizzle-search-index.js';
 export { SearchCatalog } from './application/search.js';
+export { ZERO_QUERY_BUFFER_MAX, ZERO_QUERY_FLUSH_MS, ZeroQueryRecorder, ZeroQueryReport, type ZeroQueryWeek } from './application/zero-queries.js';
+export { countableZeroQuery, isWeekStart, kstWeekStartOf, previousWeekStartOf, rankZeroQueries, ZERO_QUERY_KEEP_DAYS, ZERO_QUERY_RARE_GRACE_MS, ZERO_QUERY_STORE, zeroQueryPurgeOf, type ZeroQueryCount, type ZeroQueryPurge, type ZeroQueryStore } from './domain/zero-queries.js';
+export { MemoryZeroQueryStore } from './adapters/memory-zero-query-store.js';
+export { DrizzleZeroQueryStore } from './adapters/db/drizzle-zero-query-store.js';
 export { SEARCH_INDEX, type SearchDocument, type SearchIndex } from './domain/search.js';
 export {
   HOME_BANNER_IMAGES,
