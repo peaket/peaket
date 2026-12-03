@@ -177,7 +177,10 @@ export class OpsCasesController {
     return after.view;
   }
 
-  /** GAT-300 TICKET_NOT_ISSUED의 시스템 잘못 환불 승인 업무(F-06-3 IR-11). cs_lead만. */
+  /**
+   * GAT-300 TICKET_NOT_ISSUED(F-06-3 IR-11)와 PRF-175 CHARGED_ON_CLOSED_ORDER의 시스템 잘못 환불 승인 업무. cs_lead만.
+   * 승인 사유 코드는 건 종류이고, 금액은 그 주문의 남은 환급액이다(ADR-0106 결정 3, ADR-0400)
+   */
   @Post(':caseId/system-refund')
   @HttpCode(201)
   @Roles(['cs_lead'])
@@ -186,12 +189,13 @@ export class OpsCasesController {
     const parsed = SystemRefundBody.safeParse(body ?? {});
     if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
     const before = await this.cases.get(actorOf(me), caseId);
-    if (before.view.kind !== 'TICKET_NOT_ISSUED') throw new ProblemError({ type: 'case-not-refundable', status: 409, title: '미발권 건이 아닙니다' });
+    const kind = before.view.kind;
+    if (kind !== 'TICKET_NOT_ISSUED' && kind !== 'CHARGED_ON_CLOSED_ORDER') throw new ProblemError({ type: 'case-not-refundable', status: 409, title: '시스템 잘못 환불 대상 건이 아닙니다' });
     if (!this.approvalLifecycle) throw new ProblemError({ type: 'approval-link-unavailable', status: 503, title: '승인 업무 연결을 사용할 수 없습니다' });
     const basis = await this.approvalLifecycle.refundBasis(before.view.targetRef);
     if (!basis) throw new ProblemError({ type: 'approval-target-not-found', status: 404, title: '승인 대상을 찾지 못했습니다' });
     if (basis.refundableAmount <= 0) throw new ProblemError({ type: 'case-nothing-to-refund', status: 409, title: '환급할 남은 금액이 없습니다' });
-    const approval = await this.approvalLifecycle.request({ kind: 'SYSTEM_FAULT_REFUND', targetRef: basis.orderId, amount: basis.refundableAmount, reasonCode: 'TICKET_NOT_ISSUED', reasonText: parsed.data.reason }, { ...actorOf(me), role: 'cs_agent', sessionId: 'case-action' });
+    const approval = await this.approvalLifecycle.request({ kind: 'SYSTEM_FAULT_REFUND', targetRef: basis.orderId, amount: basis.refundableAmount, reasonCode: kind, reasonText: parsed.data.reason }, { ...actorOf(me), role: 'cs_agent', sessionId: 'case-action' });
     await this.cases.resolveAsSystem(caseId, `system-refund:${parsed.data.reason}`, Date.now(), me.accountId);
     return approval;
   }

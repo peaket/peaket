@@ -278,6 +278,19 @@ export {
 export { PromTicketIssueSignals } from './adapters/prom-ticket-issue-signals.js';
 export { HttpTicketNotIssuedNotice, TicketNotIssuedCaseRejected } from './adapters/http-ticket-not-issued-notice.js';
 export { TicketIssueRunner, type TicketIssueDeps, type TicketIssueTickResult, type TicketIssueTimer } from './application/ticket-issue.js';
+// 닫힌 주문 과금 CS 건(PRF-175, ADR-0400)
+export { ChargedClosedOrderCases, type ChargedClosedOrderCasesDeps } from './application/charged-closed-order-cases.js';
+export { ChargedClosedCaseRejected, HttpChargedClosedOrderNotice } from './adapters/http-charged-closed-order-notice.js';
+export { DrizzleChargedClosedCases } from './adapters/db/drizzle-charged-closed-cases.js';
+export {
+  CHARGED_CLOSED_CASE_BATCH,
+  CHARGED_CLOSED_CS_CASE,
+  CHARGED_CLOSED_EVENT_TYPES,
+  chargedClosedOrderEventKey,
+  isChargedClosedEventType,
+  type ChargedClosedCaseTarget,
+  type ChargedClosedEventType,
+} from './domain/charged-closed-order-case.js';
 export { DrizzlePaymentPull, paymentPullDatabaseOptions, type DrizzlePaymentPullOptions } from './adapters/db/drizzle-payment-pull.js';
 export {
   emptyPaymentResultReader,
@@ -698,6 +711,9 @@ export type {
   TicketIssueCompleteOutcome,
   TicketIssueCsCaseOutbox,
   TicketIssueCsCaseSignals,
+  ChargedClosedCaseNotice,
+  ChargedClosedCaseOutbox,
+  ChargedClosedCaseSignals,
   TicketIssueCsCases,
   TicketIssueGauges,
   TicketIssueJob,

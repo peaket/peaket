@@ -14,7 +14,7 @@
     },
     {
       "name": "kind",
-      "doc": "CsCase 종류(data.md cs_case). VERIFICATION_APPEAL은 queue-svc가 내는 봇 판정 이의 제기(설명 요구·재검토 신청)다(추천 적용 2026-10-30, docs/features/bot-defense.md §12). APPEAL은 core-svc support 모듈이 내는 소명(예매 제한·양도 회수 대상 팬의 사정 설명, openapi POST /v1/appeals)이다(추천 적용 2026-10-30, docs/features/transfer-refund.md §7.1). REFUND_FAILED·FLAGGED·REFUND_ACCOUNT_PENDING·COMPENSATION_PENDING·SCANNER_UNREPORTED는 asyncapi 열거와 맞추려 끝에 더했다(추천 적용 2026-11-23, ADR-0364 결정 4)",
+      "doc": "CsCase 종류(data.md cs_case). VERIFICATION_APPEAL은 queue-svc가 내는 봇 판정 이의 제기(설명 요구·재검토 신청)다(추천 적용 2026-10-30, docs/features/bot-defense.md §12). APPEAL은 core-svc support 모듈이 내는 소명(예매 제한·양도 회수 대상 팬의 사정 설명, openapi POST /v1/appeals)이다(추천 적용 2026-10-30, docs/features/transfer-refund.md §7.1). REFUND_FAILED·FLAGGED·REFUND_ACCOUNT_PENDING·COMPENSATION_PENDING·SCANNER_UNREPORTED는 asyncapi 열거와 맞추려 끝에 더했다(추천 적용 2026-11-23, ADR-0364 결정 4). TICKET_NOT_ISSUED·CHARGED_ON_CLOSED_ORDER는 purchase-svc가 내는 결제 뒤 미발권·닫힌 주문 과금 건이고 같은 까닭으로 끝에 더했다(sourceId = 주문 ID, ADR-0400)",
       "type": {
         "type": "enum",
         "name": "CaseRequestedKind",
@@ -32,7 +32,9 @@
           "FLAGGED",
           "REFUND_ACCOUNT_PENDING",
           "COMPENSATION_PENDING",
-          "SCANNER_UNREPORTED"
+          "SCANNER_UNREPORTED",
+          "TICKET_NOT_ISSUED",
+          "CHARGED_ON_CLOSED_ORDER"
         ]
       }
     },

@@ -150,10 +150,31 @@ export interface ComplianceWithdrawResult {
   readonly fingerprintsCleared: number;
 }
 
+/**
+ * core-svc 내부 통보 결과 조회(GET /internal/v1/reviews/notice-takedowns/{noticeId})의 답. 그 통보로 가린 후기(NOTICE)와
+ * 같은 지문의 같은 내용 자동 숨김(SAME_CONTENT)이다. 본문·작성자는 싣지 않는다(C-T22, LCH-160 조치 결과서의 원천)
+ */
+export interface ComplianceNoticeReport {
+  readonly noticeId: string;
+  readonly reviews: readonly {
+    readonly reviewId: string;
+    readonly reason: 'NOTICE' | 'SAME_CONTENT';
+    readonly fingerprint: string;
+    readonly hiddenAt: string;
+    readonly restoredAt: string | null;
+  }[];
+  readonly counts: { readonly notice: number; readonly sameContent: number; readonly restored: number; readonly activeSameContent: number };
+}
+
 /** core-svc 내부 통보 경로(F-07-11). 답하지 않으면 응용이 503으로 닫는다 */
 export interface ComplianceCore {
   applyNotice(input: ComplianceApplyInput): Promise<ComplianceApplyResult>;
   withdrawNotice(input: ComplianceWithdrawInput): Promise<ComplianceWithdrawResult>;
+  /**
+   * 통보 결과 조회(LCH-160 조치 결과서). 가린 후기가 하나도 없으면(core 404) undefined다.
+   * 없거나 실패하면 조치 결과서를 만들지 못한다(다시 만들기는 503)
+   */
+  noticeReport?(noticeId: string): Promise<ComplianceNoticeReport | undefined>;
 }
 
 export interface ComplianceAuditInput {
@@ -184,6 +205,7 @@ export const COMPLIANCE_EVENT_ACTIONS = [
   'SECURITY_INCIDENT_CLOSED',
   'ACCESS_REVIEW_COMPLETED',
   'ACCESS_FINDING_RESOLVED',
+  'TAKEDOWN_REPORT_CREATED',
 ] as const;
 export type ComplianceEventAction = (typeof COMPLIANCE_EVENT_ACTIONS)[number];
 

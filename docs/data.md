@@ -825,6 +825,7 @@ erDiagram
     account ||--o{ purchase_quota : "per event"
     purchase_order ||--o{ payment_attempt : "결제 시도(활성 1건)"
     purchase_order ||--o| ticket_issue_job : "발권 재시도 큐(승인 뒤 발권 전까지, ADR-0106)"
+    purchase_order ||--o| charged_closed_order_case : "닫힌 주문 과금 CS 건 후보(PRF-175, ADR-0400)"
     purchase_order ||--o| ticket_void_job : "티켓 무효 큐(입금 오류 되돌림 뒤)"
     purchase_order ||--o| order_saga_job : "주문 Saga 작업(결제 접수부터 결과 반영·실패 해제까지, PRF-165)"
     purchase_order ||--o| order_compensation : "보상 세 걸음(회차 취소 확정 뒤 발권 대기 주문, BAT-011)"
@@ -981,6 +982,12 @@ erDiagram
         timestamptz not_issued_case_at "TICKET_NOT_ISSUED CS 건을 열 후보로 정한 시각(F-06-3 T1, purchase 0044). 발권 기한 넘김(markOverdue)이나 자동 재시도 멈춤(stop)이 한 번 적는다"
         text not_issued_case_reason "후보를 정한 신호(DEADLINE_EXCEEDED·AUTO_RETRY_STOPPED). 건의 category가 된다. 첫 신호를 덮지 않는다"
         timestamptz not_issued_case_opened_at "그 건을 ops-svc가 2xx로 받은 시각. 비어 있으면 발권 실행기 틱 끝이 다시 연다. 주문이 그사이 발권됐으면(APPROVED 아님·큐 행 없음) 열지 않는다"
+    }
+    charged_closed_order_case {
+        uuid order_id PK "닫힌 주문(FAILED·EXPIRED·COMPENSATED)에 과금 사건이 와 결제 결과 반영이 CHARGED_ON_CLOSED_ORDER로 보류할 때 한 번 넣는다(INSERT … ON CONFLICT DO NOTHING, purchase 0046, PRF-175, ADR-0400)"
+        text event_type "APPROVED|AWAITING_DEPOSIT. 보류한 과금 사건 종류. CS 건의 category가 된다. 첫 사건을 덮지 않는다"
+        timestamptz detected_at "후보로 정한 시각. 열지 않은 후보는 이 차례로 발권 실행기 틱 끝이 100건 [가정]까지 연다(부분 색인 case_opened_at is null)"
+        timestamptz case_opened_at "ops-svc가 CHARGED_ON_CLOSED_ORDER 건을 2xx로 받은 시각. 비어 있으면 다음 틱에 같은 eventKey로 다시 연다"
     }
     ticket_void_job {
         uuid order_id PK "입금 오류 되돌림(T21) 트랜잭션이 넣는다. 무효 호출이 끝나면 지운다(추천 적용 2026-11-09, BUILD_ORDER HOT-152)"
@@ -2807,7 +2814,7 @@ erDiagram
     }
     cs_case {
         uuid id PK
-        text kind "UNKNOWN_PAYMENT|REFUND_FAILED|FLAGGED|REFUND_ACCOUNT_PENDING|COMPENSATION_PENDING|ABUSE_FLAG|DISPUTE|JUDGEMENT_PENDING|STATEMENT_DISPUTE|SELLER_KYC_REQUIRED|PAYOUT_ERROR|PAYOUT_FAILED|PAYOUT_DELAYED|PORTONE_PAYOUT_EXECUTION|SCANNER_UNREPORTED|KOPIS_REPORT_FAILED|VERIFICATION_APPEAL|APPROVAL_EXECUTION_FAILED|RETURN_DELAYED|MINOR_CONTRACT_CANCEL|INQUIRY|CONTENT_REPORT|RIGHTS_REQUEST|TICKET_NOT_ISSUED|PORTONE_LEDGER_MISMATCH|PG_BALANCE_MISMATCH|APPEAL|FRAUD_OBJECTION_COMPENSATION. FRAUD_OBJECTION_COMPENSATION은 부정 예매 이의 보상(이의가 인정된 표 취소에서 같은 좌석도 같은 등급 남은 좌석도 없어 우선 구매를 줄 수 없을 때 ops-svc가 만든다. 처리는 cs_lead, 3영업일 [가정], POL-046 ⑦, 추천 적용 2026-10-31, ADR-0171). APPEAL은 소명(예매 제한·양도 회수 대상 팬의 사정 설명. core-svc support 모듈이 받아 건을 요청한다, 추천 적용 2026-10-30). INQUIRY는 고객 문의, CONTENT_REPORT는 게시물 신고, RIGHTS_REQUEST는 권리 침해 삭제 요청(ADR-0066). TICKET_NOT_ISSUED는 결제 뒤 미발권(발권 기한 초과 또는 다시 보내도 같은 오류, ADR-0106). PORTONE_LEDGER_MISMATCH는 포트원 원장 불일치(지급과 이어지지 않거나 다른 출금, 콘솔에서 바뀐 파트너 정산 계좌, 이체 원장과 다른 잔액 입력, ADR-0108). PG_BALANCE_MISMATCH는 결제사·상점별 지급대행 잔액 대사 차이(docs/features/settlement.md §5.5, 기술 검토 중간-043)"
+        text kind "UNKNOWN_PAYMENT|REFUND_FAILED|FLAGGED|REFUND_ACCOUNT_PENDING|COMPENSATION_PENDING|ABUSE_FLAG|DISPUTE|JUDGEMENT_PENDING|STATEMENT_DISPUTE|SELLER_KYC_REQUIRED|PAYOUT_ERROR|PAYOUT_FAILED|PAYOUT_DELAYED|PORTONE_PAYOUT_EXECUTION|SCANNER_UNREPORTED|KOPIS_REPORT_FAILED|VERIFICATION_APPEAL|APPROVAL_EXECUTION_FAILED|RETURN_DELAYED|MINOR_CONTRACT_CANCEL|INQUIRY|CONTENT_REPORT|RIGHTS_REQUEST|TICKET_NOT_ISSUED|PORTONE_LEDGER_MISMATCH|PG_BALANCE_MISMATCH|APPEAL|FRAUD_OBJECTION_COMPENSATION|CHARGED_ON_CLOSED_ORDER. CHARGED_ON_CLOSED_ORDER는 닫힌 주문에 과금(대상 = 주문 ID, category = 과금 사건 종류, 확인 4시간 [가정], 시스템 잘못 환불로 닫는다, PRF-175, ADR-0400). FRAUD_OBJECTION_COMPENSATION은 부정 예매 이의 보상(이의가 인정된 표 취소에서 같은 좌석도 같은 등급 남은 좌석도 없어 우선 구매를 줄 수 없을 때 ops-svc가 만든다. 처리는 cs_lead, 3영업일 [가정], POL-046 ⑦, 추천 적용 2026-10-31, ADR-0171). APPEAL은 소명(예매 제한·양도 회수 대상 팬의 사정 설명. core-svc support 모듈이 받아 건을 요청한다, 추천 적용 2026-10-30). INQUIRY는 고객 문의, CONTENT_REPORT는 게시물 신고, RIGHTS_REQUEST는 권리 침해 삭제 요청(ADR-0066). TICKET_NOT_ISSUED는 결제 뒤 미발권(발권 기한 초과 또는 다시 보내도 같은 오류, ADR-0106). PORTONE_LEDGER_MISMATCH는 포트원 원장 불일치(지급과 이어지지 않거나 다른 출금, 콘솔에서 바뀐 파트너 정산 계좌, 이체 원장과 다른 잔액 입력, ADR-0108). PG_BALANCE_MISMATCH는 결제사·상점별 지급대행 잔액 대사 차이(docs/features/settlement.md §5.5, 기술 검토 중간-043)"
         text target_ref "문의 건은 inquiry ID, 신고 건은 신고된 후기 ID, 소명 건은 appeal ID(core 논리 DB), 포트원 원장 불일치는 포트원 이체 ID·파트너 ID·지급 묶음 ID"
         timestamptz progress_due_at "분쟁 진행 경과 3영업일, 미보고 스캐너 파트너 확인 요청 1영업일"
         timestamptz result_due_at "분쟁 결과 10영업일, 환급 3영업일, 추가 검증 이의 결과 10영업일, 현장 건 3영업일, 배상 대기 10영업일(docs/design/d5 §7.6, 수치 [가정], ADR-0062). 문의 답변 3영업일, 게시물 신고 결과 3영업일, 권리 침해 삭제 요청과 불법 촬영물 사유 신고의 판단 1영업일(수치 [가정], ADR-0066)"
@@ -3154,7 +3161,7 @@ erDiagram
     }
 ```
 
-**법정 원본 표(`compliance_document`, F-07-11)**: 통보 공문·자료 요청서·법원 허가서와 승인 뒤 만든 제출 파일의 메타데이터만 둔다. 칸은 `kind`(OFFICIAL_LETTER·COURT_WARRANT·SUBMISSION_FILE), `media_type`(PDF·CSV·XLSX), `size_bytes`(20MB [가정]까지), `sha256`, `scan_status`(PENDING·CLEAN·THREAT. CLEAN일 때만 내려준다), `original_name`(정화한 파일 이름, 메타데이터로만), `object_key`(서버가 만든 키), `uploaded_by`, `uploaded_at`이다. 원본 바이트는 DB에 넣지 않고 격리 버킷(S3)에 둔다(ADR-0159 결정 9).
+**법정 원본 표(`compliance_document`, F-07-11)**: 통보 공문·자료 요청서·법원 허가서와 승인 뒤 만든 제출 파일의 메타데이터만 둔다. 칸은 `kind`(OFFICIAL_LETTER·COURT_WARRANT·SUBMISSION_FILE·TAKEDOWN_REPORT. TAKEDOWN_REPORT는 차단·철회 뒤 서버가 만드는 통보 조치 결과서 CSV이고 `scan_status`는 CLEAN이다, ops 0053, LCH-160, ADR-0400), `media_type`(PDF·CSV·XLSX), `size_bytes`(20MB [가정]까지), `sha256`, `scan_status`(PENDING·CLEAN·THREAT. CLEAN일 때만 내려준다), `original_name`(정화한 파일 이름, 메타데이터로만), `object_key`(서버가 만든 키), `uploaded_by`, `uploaded_at`이다. 원본 바이트는 DB에 넣지 않고 격리 버킷(S3)에 둔다(ADR-0159 결정 9).
 
 - **구현 칸(2026-11-20, BAT-045 BOT-152, ADR-0322)**: ops-svc의 `approval_request`에는 구현에 필요한 `from_role`(권한 변경 내역의 이전 역할)과 `target_version`(승인 때 다시 보는 대상 계정의 판, If-Match)을 더한다(마이그레이션 ops 0019). 이 묶음의 kind는 `COMMANDER_ROLE_CHANGE` 하나이고, 요청자 역할은 이 종류에서 늘 commander다. `approval_vote`는 `(request_id, approver_id)` 기본 키, `requester_id`, `approved_at`, `reason`을 쓰고 `approver_id <> requester_id` CHECK로 요청자 본인 승인을 DB에서도 막는다.
 

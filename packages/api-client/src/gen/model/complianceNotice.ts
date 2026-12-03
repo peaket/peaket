@@ -35,7 +35,7 @@ export interface ComplianceNotice {
   reviewIds?: string[];
   /** FULL만 */
   summary?: string;
-  /** FULL만. 공문 원본 */
+  /** FULL만. 공문 원본(OFFICIAL_LETTER)과 조치 결과서(TAKEDOWN_REPORT) */
   documents?: ComplianceDocument[];
   /**
      * FULL만

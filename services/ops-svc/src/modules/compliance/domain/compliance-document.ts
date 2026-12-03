@@ -3,7 +3,8 @@
 // 바이트는 DB에 넣지 않는다. 저장은 ComplianceDocumentBlobs 포트(운영 S3, 시험·local 메모리)가 맡는다.
 export const COMPLIANCE_DOCUMENT_MAX_BYTES = 20 * 1024 * 1024;
 export const COMPLIANCE_DOCUMENT_UPLOAD_KINDS = ['OFFICIAL_LETTER', 'COURT_WARRANT'] as const;
-export const COMPLIANCE_DOCUMENT_KINDS = ['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE'] as const;
+/** TAKEDOWN_REPORT는 서버가 만드는 통보 조치 결과서다(LCH-160, takedown-report.ts, ADR-0400). 올리기로는 만들 수 없다 */
+export const COMPLIANCE_DOCUMENT_KINDS = ['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE', 'TAKEDOWN_REPORT'] as const;
 export const COMPLIANCE_DOCUMENT_MEDIA_TYPES = ['application/pdf', 'text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'] as const;
 export const COMPLIANCE_SCAN_STATUSES = ['PENDING', 'CLEAN', 'THREAT'] as const;
 

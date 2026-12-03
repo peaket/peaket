@@ -1,10 +1,13 @@
 // SCR-032 통보 탭의 REST 경계(F-07-11, openapi /v1/ops/compliance/notices*).
 // 쓰기는 operator·commander, 읽기는 CS 두 역할까지. CS는 SUMMARY만 받고 목록·상세 모두 private, no-store다.
+// 조치 결과서 다시 만들기(action-reports, LCH-160)도 이 경계에 둔다(operator·commander, Idempotency-Key 필수).
 import { Body, Controller, Get, Header, Headers, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
 import { ContractRouteSchema, CurrentPrincipal, parseIdempotencyKey, ProblemError, Roles, type Principal } from '@peaket/platform';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
+import { CreateOpsComplianceNoticeActionReportResponse } from '@peaket/contracts/openapi/ops';
 import { ComplianceNotices } from '../application/compliance-notices.js';
+import { TakedownReports } from '../application/takedown-reports.js';
 import { COMPLIANCE_DEADLINES, COMPLIANCE_REQUESTERS, COMPLIANCE_STATUSES } from '../domain/compliance-notice.js';
 
 const NoticeCreateBody = z
@@ -53,7 +56,10 @@ const keyOf = (raw: string | undefined): string => {
 
 @Controller('v1/ops/compliance/notices')
 export class ComplianceNoticeController {
-  constructor(private readonly notices: ComplianceNotices) {}
+  constructor(
+    private readonly notices: ComplianceNotices,
+    private readonly reports: TakedownReports,
+  ) {}
 
   @Post()
   @HttpCode(201)
@@ -107,6 +113,15 @@ export class ComplianceNoticeController {
     @Headers('idempotency-key') rawKey: string | undefined,
   ): Promise<z.output<typeof NoticeActionView>> {
     return (await this.notices.takedown(noticeId, body.reason, { accountId: me.accountId, role: me.role ?? 'operator' }, keyOf(rawKey))) as z.output<typeof NoticeActionView>;
+  }
+
+  /** 통보 조치 결과서 다시 만들기(LCH-160, C-T16·C-T22). 본문 없음, Idempotency-Key 필수 */
+  @Post(':noticeId/action-reports')
+  @HttpCode(201)
+  @Roles(['operator', 'commander'])
+  @ContractRouteSchema({ params: NoticeParams, responses: { 201: CreateOpsComplianceNoticeActionReportResponse } })
+  async actionReport(@Param('noticeId') noticeId: string, @CurrentPrincipal() me: Principal, @Headers('idempotency-key') rawKey: string | undefined) {
+    return this.reports.create(noticeId, { accountId: me.accountId, role: me.role ?? 'operator' }, keyOf(rawKey));
   }
 
   @Post(':noticeId/withdrawal')

@@ -396,6 +396,30 @@ export const ticketIssueJob = pgTable(
   ],
 );
 
+/**
+ * 닫힌 주문 과금(CHARGED_ON_CLOSED_ORDER) CS 건 후보(0046, PRF-175, ADR-0400). 결제 결과 반영이 그 까닭으로 보류할 때 주문마다 한 번 넣고,
+ * 발권 실행기 틱 끝이 ops-svc에 건을 연 뒤 2xx를 받은 시각을 적는다. 좌석·계정·금액은 두지 않는다(대상은 주문 ID뿐)
+ */
+export const chargedClosedOrderCase = pgTable(
+  'charged_closed_order_case',
+  {
+    orderId: uuid('order_id')
+      .primaryKey()
+      .references(() => purchaseOrder.id),
+    /** 과금 사건 종류(APPROVED·AWAITING_DEPOSIT). 건의 category가 된다. 첫 사건을 덮지 않는다 */
+    eventType: text('event_type').notNull(),
+    /** 보류하며 후보로 정한 시각 */
+    detectedAt: at('detected_at').notNull(),
+    /** ops-svc가 2xx로 받은 시각. 비었으면 다음 틱에 다시 연다 */
+    caseOpenedAt: at('case_opened_at'),
+  },
+  (t) => [
+    check('charged_closed_order_case_event_type_check', sql`${t.eventType} in ('APPROVED', 'AWAITING_DEPOSIT')`),
+    // 열지 않은 후보 목록을 받치는 부분 색인
+    index('charged_closed_order_case_open_idx').on(t.detectedAt).where(sql`${t.caseOpenedAt} is null`),
+  ],
+);
+
 /** 티켓 무효 큐(0013, BUILD_ORDER HOT-152, data.md §2 ERD ticket_void_job). 입금 오류 되돌림(T21) 트랜잭션이 넣고 무효 호출이 끝나면 지운다 */
 export const ticketVoidJob = pgTable(
   'ticket_void_job',

@@ -253,10 +253,11 @@ describe('LCH-160 조치 결과서 CSV 칸 가드', () => {
     const rows = linesOf(new TextDecoder().decode(csv));
     expect(rows[0]).toEqual(HEADER);
     expect(rows.find((r) => r[0] === '통보 조치')!.slice(2, 8)).toEqual(["'=1+1", 'TAKEDOWN', '', new Date(NOW).toISOString(), '', "'@admin"]);
-    const reviews = rows.filter((r) => r[0] === '게시물 조치');
-    expect(reviews[0]!.slice(4)).toEqual(["'-r", new Date(NOW).toISOString(), '', "'@admin", `'+x"y`]);
-    expect(reviews[1]![4]).toBe("'\tr2");
-    expect(reviews[1]![7]).toBe('SYSTEM');
-    expect(reviews[1]![8]).toBe("'\rz");
+    const notice = rows.find((r) => r[0] === '게시물 조치' && r[3] === 'NOTICE')!;
+    const same = rows.find((r) => r[0] === '게시물 조치' && r[3] === 'SAME_CONTENT')!;
+    expect(notice.slice(4)).toEqual(["'-r", new Date(NOW).toISOString(), '', "'@admin", `'+x"y`]);
+    expect(same[4]).toBe("'\tr2");
+    expect(same[7]).toBe('SYSTEM');
+    expect(same[8]).toBe("'\rz");
   });
 });

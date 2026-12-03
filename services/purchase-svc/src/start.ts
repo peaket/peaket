@@ -203,6 +203,9 @@ import {
   ticketIssueDatabaseOptions,
   ticketIssuerFromEnv,
   HttpTicketNotIssuedNotice,
+  ChargedClosedOrderCases,
+  DrizzleChargedClosedCases,
+  HttpChargedClosedOrderNotice,
   TicketIssueRunner,
   TicketVoidRunner,
   DrizzleTicketVoid,
@@ -905,7 +908,19 @@ export async function start(o: StartOptions): Promise<StartedService> {
         labels: async (eventId: string, seatIds: readonly string[]) => (await seatMap.resolve(eventId, [...seatIds])).map((s) => s?.label),
       },
       ...(ticketOpsClient
-        ? { csCases: new HttpTicketNotIssuedNotice(ticketOpsClient, env.PEAKET_INTERNAL_TOKEN), csOutbox: ticketIssueJobs, csCaseOpenFailures: csCaseSignals }
+        ? {
+            csCases: new HttpTicketNotIssuedNotice(ticketOpsClient, env.PEAKET_INTERNAL_TOKEN),
+            csOutbox: ticketIssueJobs,
+            csCaseOpenFailures: csCaseSignals,
+            // 닫힌 주문 과금 CS 건(PRF-175): 결제 결과 반영이 남긴 후보를 같은 틱 끝에서 연다
+            chargedClosedCases: new ChargedClosedOrderCases({
+              outbox: new DrizzleChargedClosedCases(ticketDb),
+              notice: new HttpChargedClosedOrderNotice(ticketOpsClient, env.PEAKET_INTERNAL_TOKEN),
+              clock: systemClock,
+              failures: csCaseSignals,
+              log: { runError: (e) => service.logger.warn({ kind: 'charged-closed-case', ...(e.orderId ? { orderId: e.orderId } : {}), err: errorSummary(e.err) }, 'CHARGED_ON_CLOSED_ORDER 건을 열지 못했다(다음 틱에 다시 연다)') },
+            }),
+          }
         : {}),
       ...(paymentStatusWaiters ? { onOrderChanged: (orderId: string) => paymentStatusWaiters.notify(orderId) } : {}),
     });
