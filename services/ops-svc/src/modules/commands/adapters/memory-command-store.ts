@@ -3,7 +3,7 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { idempotencyKeyReused, IDEMPOTENCY_RETENTION_MS } from '@peaket/platform';
 import type { AuditChain } from '../../audit/audit.js';
-import { AUTO_EXPIRE_TYPES, type Command, type CommandIdempotency, type CommandState, type CommandType, type NewCommand } from '../domain/command.js';
+import { AUTO_EXPIRE_TYPES, SALE_STOP_IN_FLIGHT_STATES, type Command, type CommandIdempotency, type CommandState, type CommandType, type NewCommand } from '../domain/command.js';
 import { planCreation } from '../domain/command-writes.js';
 import {
   DuplicateCommandActor,
@@ -322,6 +322,17 @@ export class MemoryCommandStore extends CommandStoreBase {
       if (row.eventId === undefined || !want.has(row.eventId.toLowerCase())) continue;
       if (row.type !== 'SALE_STOP' && row.type !== 'SALE_RESUME') continue;
       if (row.state === 'PENDING_APPROVAL') found.add(row.eventId);
+    }
+    return [...found];
+  }
+
+  /** 그 회차들 가운데 SALE_STOP이 승인 대기·실행 중인 회차 ID(ADR-0412) */
+  async saleStopsInFlight(eventIds: readonly string[]): Promise<readonly string[]> {
+    const want = new Set(eventIds.map((id) => id.toLowerCase()));
+    const found = new Set<string>();
+    for (const row of this.#rows.values()) {
+      if (row.eventId === undefined || !want.has(row.eventId.toLowerCase())) continue;
+      if (row.type === 'SALE_STOP' && SALE_STOP_IN_FLIGHT_STATES.includes(row.state)) found.add(row.eventId);
     }
     return [...found];
   }

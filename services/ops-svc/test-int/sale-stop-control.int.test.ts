@@ -1,6 +1,7 @@
 // BAT-465 R-584 판매 중지·재개 집행의 실제 PostgreSQL 18 통합 시험.
 // 2인 승인, purchase-svc → queue-svc 차례(중지)·반대 차례(재개), 실패·재시도, 실행 전후 감사 체크포인트,
 // 공개 앵커(Ed25519)까지 HTTP로 본다. purchase/queue는 같은 계약을 흉내 내는 HTTP 서버다.
+// 재승인 뒤 판매 중지 표시 풀기가 승인 대기·실행 중 판매 중지를 만나면 거절하는 판정(ADR-0412)도 같은 서버로 본다.
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
@@ -10,6 +11,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateOps } from '../scripts/migrate.mjs';
 import { HttpCommandExecutor } from '../src/adapters/http-command-executor.js';
+import { HttpSaleReopen } from '../src/adapters/http-sale-reopen.js';
 import { AppModule } from '../src/app.module.js';
 import { FakeIdentity, quiet } from '../test/support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
@@ -66,13 +68,13 @@ beforeAll(async () => {
   await Promise.all([new Promise<void>((r) => purchaseServer.listen(0, '127.0.0.1', r)), new Promise<void>((r) => queueServer.listen(0, '127.0.0.1', r))]);
   const purchasePort = (purchaseServer.address() as AddressInfo).port;
   const queuePort = (queueServer.address() as AddressInfo).port;
-  const executor = new HttpCommandExecutor({
-    purchase: createExternalHttpClient({ provider: 'purchase-svc', baseUrl: `http://127.0.0.1:${purchasePort}`, timeoutCapMs: 5_000 }),
-    queue: createExternalHttpClient({ provider: 'queue-svc', baseUrl: `http://127.0.0.1:${queuePort}`, timeoutCapMs: 5_000 }),
-  });
+  const purchaseClient = createExternalHttpClient({ provider: 'purchase-svc', baseUrl: `http://127.0.0.1:${purchasePort}`, timeoutCapMs: 5_000 });
+  const queueClient = createExternalHttpClient({ provider: 'queue-svc', baseUrl: `http://127.0.0.1:${queuePort}`, timeoutCapMs: 5_000 });
+  const executor = new HttpCommandExecutor({ purchase: purchaseClient, queue: queueClient });
   svc = await createService({
     name: 'ops-svc',
-    module: AppModule.register({ database: db, executor, nowMs: NOW, adminAccounts: adminAccountsForCommands }),
+    // 재승인 뒤 판매 중지 표시 풀기(F-07-4)도 같은 purchase·queue 흉내 서버로 보낸다(ADR-0412 거절 시험)
+    module: AppModule.register({ database: db, executor, nowMs: NOW, adminAccounts: adminAccountsForCommands, commandExtras: { saleReopen: new HttpSaleReopen(purchaseClient, queueClient) } }),
     env: { PEAKET_ENV: 'ci' },
     clock: fakeClock({ now: NOW }),
     logDestination: quiet(),
@@ -173,5 +175,51 @@ describe('BAT-465 판매 중지·재개 집행 실제 DB', () => {
     expect(byKind.EXECUTION!.n).toBeGreaterThanOrEqual(2);
     expect(byKind.EXECUTION!.numbered).toBe(0);
     expect(byKind.MANUAL).toEqual({ n: 1, numbered: 1 });
+  });
+});
+
+// 재개 표시 풀기 거절(ADR-0412, F-07-4 계획 '잔여 2026-12-03 ②'): ops_command를 읽는 실제 DB 판정과, 거절 때 purchase·queue에 닿지 않음을 본다
+describe('LCH-090 재개 표시 풀기 거절 실제 DB', () => {
+  test('R-T23 ④ ⑨ 실제 DB에서도 승인 대기·실행 중 판매 중지가 있는 회차의 재개 표시 풀기는 409이고 purchase·queue에 닿지 않으며, 끝난 판매 중지는 막지 않는다', async () => {
+    const requester = identity.ops('commander');
+    const productionId = randomUUID();
+    const stopped = randomUUID();
+    const open = randomUUID();
+    const created = await post('/v1/ops/commands', requester, { type: 'SALE_STOP', reason: '사기 의심', params: { eventId: stopped, reasonCode: 'FRAUD_SUSPECTED' } });
+    expect(created.statusCode, created.payload).toBe(201);
+    const stop = JSON.parse(created.payload) as { commandId: string; state: string };
+    expect(stop.state).toBe('PENDING_APPROVAL');
+    // 목록 안 회차의 승인 대기 판매 재개와 목록 밖 회차의 승인 대기 판매 중지는 막지 않는다
+    expect((await post('/v1/ops/commands', requester, { type: 'SALE_RESUME', reason: '확인 끝', params: { eventId: open } })).statusCode).toBe(201);
+    expect((await post('/v1/ops/commands', requester, { type: 'SALE_STOP', reason: '다른 공연', params: { eventId: randomUUID(), reasonCode: 'OTHER' } })).statusCode).toBe(201);
+    const reopen = () =>
+      svc.http.inject({ method: 'POST', url: '/internal/v1/sale-suspensions/reopen', headers: { 'content-type': 'application/json' }, payload: JSON.stringify({ productionId, eventIds: [open, stopped] }) });
+
+    // 승인 뒤 실행은 같은 요청 안에서 끝나 HTTP로는 APPROVED·DISPATCHED에 머물게 할 수 없다. 그 명령의 상태 칸만 DB에서 바꿔 판정을 본다
+    for (const state of ['PENDING_APPROVAL', 'APPROVED', 'DISPATCHED']) {
+      await admin.query('update ops_command set state = $2 where id = $1', [stop.commandId, state]);
+      purchaseCalls.length = 0;
+      queueCalls.length = 0;
+      const r = await reopen();
+      expect(r.statusCode, state).toBe(409);
+      expect(JSON.parse(r.payload), state).toMatchObject({ type: 'https://peaket.example/problems/sale-suspension-conflict', status: 409, title: '판매 승인 상태와 맞지 않습니다' });
+      expect([purchaseCalls, queueCalls], state).toEqual([[], []]);
+    }
+    for (const state of ['SUCCEEDED', 'FAILED', 'REJECTED']) {
+      await admin.query('update ops_command set state = $2 where id = $1', [stop.commandId, state]);
+      purchaseCalls.length = 0;
+      queueCalls.length = 0;
+      const r = await reopen();
+      expect(r.statusCode, `${state} ${r.payload}`).toBe(200);
+      expect(JSON.parse(r.payload)).toEqual({ reopened: 2 });
+      expect(purchaseCalls.map((c) => [c.url, c.body.action]), state).toEqual([
+        [`/internal/v1/event-sales/${open}/suspensions`, 'RESUME'],
+        [`/internal/v1/event-sales/${stopped}/suspensions`, 'RESUME'],
+      ]);
+      expect(queueCalls.map((c) => [c.url, c.body.action]), state).toEqual([
+        [`/internal/v1/event-sales/${open}/suspensions`, 'RESUME'],
+        [`/internal/v1/event-sales/${stopped}/suspensions`, 'RESUME'],
+      ]);
+    }
   });
 });
