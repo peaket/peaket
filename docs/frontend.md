@@ -801,7 +801,7 @@ architecture §6.4의 원칙('앱 × 상태 종류'마다 도구 하나)을 그�
 #### 4.4.1 좌석 델타 WebSocket
 
 - **주소**: `wss://api.peaket.example/v1/events/{eventId}/seats/stream`(정본).
-- **연결**: `new WebSocket(주소, ["peaket.seats.v1", "peaket.auth." + 입장 토큰])`. 서버는 `peaket.seats.v1`을 고른다(토큰 값은 되돌려 보내지 않는다). realtime-gw는 연결을 맺는 핸드셰이크에서 `Sec-WebSocket-Protocol`의 토큰(서명·만료·회차)과 `Origin`(`https://www.peaket.example`)을 스스로 확인한다(ADR-0296 결정 2, docs/features/seat-hold.md §7 'realtime-gw의 첫 구현'). 게이트웨이도 첫 방어선으로 같은 것을 확인하고(HOT-415에서 잰다) 이 헤더를 접근 로그에서 가린다. 하위 프로토콜 값은 RFC 6455의 토큰 문자열이어야 한다. JWT(서명된 정보 묶음 형식의 토큰)는 base64url 문자와 점으로 이뤄져 그 범위 안에 든다.
+- **연결**: `new WebSocket(주소, ["peaket.seats.v1", "peaket.auth." + 입장 토큰])`. 서버는 `peaket.seats.v1`을 고른다(토큰 값은 되돌려 보내지 않는다). realtime-gw는 연결을 맺는 핸드셰이크에서 `Sec-WebSocket-Protocol`의 토큰(서명·만료·회차)과 `Origin`(`https://www.peaket.example`)을 스스로 확인한다(ADR-0296 결정 2, docs/features/seat-hold.md §7 'realtime-gw의 첫 구현'). 게이트웨이(gw-fan)도 첫 방어선으로 팬 토큰의 `ticket:buy`, 하위 프로토콜의 입장 토큰(서명·만료 등, 회차 대조는 빼고), `Origin`을 핸드셰이크에서 확인한다(추천 적용 2026-12-04, F-09-9 계획, ADR-0429). 회차가 다른 토큰은 게이트웨이가 막지 않아 realtime-gw의 4403 `bad event`가 그대로 화면에 온다. 이 헤더는 게이트웨이 접근 로그 칸에 없다. 하위 프로토콜 값은 RFC 6455의 토큰 문자열이어야 한다. JWT(서명된 정보 묶음 형식의 토큰)는 base64url 문자와 점으로 이뤄져 그 범위 안에 든다.
 - **바이트 순서**: 리틀 엔디언이다. 모든 프레임의 머리는 `u8 version(=1)`, `u8 type`이다.
 
 | type | 방향 | 이름 | 본문 |
