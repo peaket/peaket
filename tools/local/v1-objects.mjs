@@ -279,7 +279,9 @@ export function v1Secrets(o) {
   /** @param {string} name @param {Record<string, string>} stringData */
   const secret = (name, stringData) => ({ apiVersion: 'v1', kind: 'Secret', metadata: { name, namespace: V1_NAMESPACE }, type: 'Opaque', stringData });
   /** @param {string} url */
-  const relayDb = (url) => ({ PEAKET_DATABASE_URL: url, PEAKET_OUTBOX_DATABASE_URL: url, PEAKET_MAINTENANCE_DATABASE_URL: url, PEAKET_KAFKA_BROKERS: L.kafkaBrokers });
+  // 마이그레이션 잡은 scripts/migrate.mjs가 PEAKET_MIGRATION_DATABASE_URL을 먼저 읽는다. 같은 DB 주소를 함께 넣어
+  // v1 무대가 마이그레이션 환경 이름 누락으로 서지 않던 결함을 없앤다(F-08-10 측정 창).
+  const relayDb = (url) => ({ PEAKET_DATABASE_URL: url, PEAKET_MIGRATION_DATABASE_URL: url, PEAKET_OUTBOX_DATABASE_URL: url, PEAKET_MAINTENANCE_DATABASE_URL: url, PEAKET_KAFKA_BROKERS: L.kafkaBrokers });
   return [
     secret('v1-bundle-env', Object.fromEntries(V1_SERVICES.map((s) => [`${s}.env`, envFileText(files[/** @type {keyof typeof files} */ (s)])]))),
     secret('v1-relay-purchase', { ...relayDb(db.purchase), PEAKET_SEAT_REDIS_URL: L.seatRedisUrl }),
