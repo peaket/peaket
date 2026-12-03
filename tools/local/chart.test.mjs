@@ -793,6 +793,16 @@ test('CIFIX ① PRF-215 S1·F-01-8 IR-13 ⓕ local·ci 밖의 운영 값(staging
   }
 });
 
+test('CIFIX ① PRF-215 S1·F-01-8 IR-13 ⓖ local·ci 밖의 운영 값(staging·prod·demo)에서도 다른 이름·persistence 꺼짐·릴레이 PVC는 렌더를 멈춘다(환경으로 가르지 않는다, TRC-02) [ASVS v5.0.0-13.2.2]', () => {
+  // local 하나만 보면 '운영 값이면 이름 대조 없이 받는' 틀린 구현을 놓친다(§8.6 자주 놓친 결함: 목록 밖의 값마다 거부를 본다)
+  for (const env of ['staging', 'prod', 'demo']) {
+    const prod = [...CIFIX_PROD, `env.PEAKET_ENV=${env}`];
+    assert.match(render([...prod, 'service.persistence.enabled=true', ...pvcVolume('service.volumes', 'other-data')]).error ?? '(렌더됨)', /persistentVolumeClaim/, `ⓖ ${env} ⓒ 다른 이름`);
+    assert.match(render([...prod, ...pvcVolume('service.volumes', 'example-svc-data')]).error ?? '(렌더됨)', /persistentVolumeClaim/, `ⓖ ${env} ⓓ persistence 끔`);
+    assert.match(render([...prod, 'outboxRelay.enabled=true', 'service.persistence.enabled=true', ...pvcVolume('outboxRelay.volumes', 'example-svc-data')]).error ?? '(렌더됨)', /persistentVolumeClaim/, `ⓖ ${env} ⓔ 릴레이 PVC`);
+  }
+});
+
 // --- BAS-080 프로브 값과 진단 실행 옵션(docs/architecture.md §5 '프로브 규칙', docs/devops.md D-T19 ③·D-T18 ①, ADR-0070 결정 1, ADR-0303) ---
 
 const containersOf = (objects) => [

@@ -49,7 +49,7 @@ test('FX-T19 ⑩ [ASVS v5.0.0-3.5.3] 게시물 등록은 multipart POST 하나�
   assert.match(page, /postUrlDisplay\(/);
 });
 
-test('CIFIX ⑤ F-04-15 LCH-310 캡처 미리보기는 createImageBitmap으로 읽어 canvas에 그리고, 고른 파일의 주소를 img src나 .src에 넣지 않는다(CodeQL js/xss-through-dom)', () => {
+test('CIFIX ⑤ F-04-15 LCH-310 캡처 미리보기는 createImageBitmap으로 읽어 비트맵 크기의 canvas에 그리고, 고른 파일의 주소를 img src나 .src에 넣지 않는다(CodeQL js/xss-through-dom)', () => {
   const page = read('./ConnectedPage.tsx');
   // ⓐ 고른 이미지 파일을 비트맵으로 읽고 canvas에 그린다
   assert.match(page, /createImageBitmap\(/, 'ⓐ createImageBitmap 호출이 없다');
@@ -75,4 +75,16 @@ test('CIFIX ⑤ F-04-15 LCH-310 캡처 미리보기는 createImageBitmap으로 �
   const objectUrls = [...page.matchAll(/createObjectURL\(([^)]*)\)/g)].map((m) => m[1].trim());
   assert.equal(objectUrls.length, 1, `ⓔ createObjectURL 호출: ${JSON.stringify(objectUrls)}`);
   assert.match(page, /setCaptureUrl\(URL\.createObjectURL\(/, 'ⓔ 하나 남은 주소가 게시물 보기용 사본(captureUrl)이 아니다');
+  // 그 인자는 서버 응답 본문(<응답>.data)이다: 고른 파일을 captureUrl로 돌려 img에 넣는 우회를 막는다(TRC-04)
+  assert.match(objectUrls[0], /^\w+\.data(\s+as\s+Blob)?$/, `ⓔ createObjectURL 인자가 서버 응답 본문이 아니다: ${objectUrls[0]}`);
+  // ⓕ 비트맵 크기가 가림 상자의 기준 크기(imageSize)와 canvas 크기가 된다(TRC-01). 0으로 남으면 키보드 가림 상자가 늘 거절되고,
+  // canvas를 기본 300×150으로 두면 표시 비율로 만든 가림 상자(maskRegionOfDrag)가 원본의 다른 자리를 가린다
+  const bitmap = /(?:const|let)\s+(\w+)\s*=\s*await\s+createImageBitmap\(/.exec(page)?.[1] ?? /createImageBitmap\([^)]*\)\s*\.then\(\s*\(?(\w+)\)?\s*=>/.exec(page)?.[1];
+  assert.ok(bitmap, 'ⓕ createImageBitmap 결과를 받는 이름이 없다');
+  assert.match(page, new RegExp(String.raw`setImageSize\(\{\s*width:\s*${bitmap}\.width,\s*height:\s*${bitmap}\.height\s*\}\)`), `ⓕ setImageSize가 비트맵(${bitmap}) 크기를 받지 않는다`);
+  const sizedByAttr = /\bwidth=\{[^}]*\.width\s*\}/.test(tag) && /\bheight=\{[^}]*\.height\s*\}/.test(tag);
+  const sizedByCode = /\.width\s*=\s*\w+\.width\b/.test(page) && /\.height\s*=\s*\w+\.height\b/.test(page);
+  assert.ok(sizedByAttr || sizedByCode, `ⓕ canvas의 width·height를 비트맵(또는 imageSize) 크기로 두지 않는다: ${tag}`);
+  // 이미지가 아닌 파일(PDF)은 지금처럼 크기를 0으로 되돌린다
+  assert.match(page, /setImageSize\(\{\s*width:\s*0,\s*height:\s*0\s*\}\)/, 'ⓕ 이미지가 아닌 파일의 크기 되돌리기가 없다');
 });

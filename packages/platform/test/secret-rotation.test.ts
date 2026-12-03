@@ -366,8 +366,8 @@ describe('D-T34 저장소 비밀 교대 교체', () => {
 });
 
 // CIFIX-2026-12-04 2.5(CodeQL js/polynomial-redos): 사용자 목록(auth_file)을 고치는 시간은 줄 수에 비례해야 한다.
-// 끝 줄바꿈 지우기를 /\n+$/로 하면 줄바꿈이 길게 이어진 뒤 다른 글자가 올 때 제곱 시간이 걸린다(빈 줄 20만 개에 이 PC 약 15초).
-// 한도 2초는 줄 수에 비례하는 처리(수십 ms)보다 넉넉히 크고, 제곱 시간보다는 한참 작다.
+// 끝 줄바꿈 지우기를 /\n+$/로 하면 줄바꿈이 길게 이어진 뒤 다른 글자가 올 때 제곱 시간이 걸린다(빈 줄 20만 개에 수십 초,
+// 2026-12-04 실측 약 38~51초). 한도 2초는 줄 수에 비례하는 처리(실측 약 15ms)보다 넉넉히 크고, 제곱 시간보다는 한참 작다.
 describe('CIFIX ④ D-T34 교대 사용자 줄 쓰기(upsertUserlistLine)는 빈 줄이 길게 이어진 auth_file에서도 짧은 시간에 끝난다', () => {
   const BLANK_LINES = 200_000;
   const LIMIT_MS = 2_000;
@@ -402,5 +402,16 @@ describe('CIFIX ④ D-T34 교대 사용자 줄 쓰기(upsertUserlistLine)는 빈
     expect(out.slice(-120)).toBe(want.slice(-120));
     expect(out.length).toBe(want.length);
     expect(out === want, '결과 글이 기대와 다르다(줄 순서·빈 줄·끝 줄바꿈)').toBe(true);
+  });
+
+  test('CIFIX ④ D-T34 ⓒ 끝의 줄바꿈만 하나로 줄이고 마지막 줄의 뒤 공백·\\r은 그대로 둔다(돌려주는 값은 지금과 같다, TRC-03)', () => {
+    // 뒤 공백 + 줄바꿈 둘: 공백은 남고 줄바꿈만 하나가 된다
+    expect(upsertUserlistLine('"purchase_app_clone" "old-verifier"\n"pgbouncer_auth" "auth-verifier"  \n\n', 'purchase_app_clone', 'new-verifier')).toBe(
+      '"purchase_app_clone" "new-verifier"\n"pgbouncer_auth" "auth-verifier"  \n',
+    );
+    // \r\n 끝: 바꾼 줄은 새 줄 하나로 쓰고, 다른 줄의 \r은 남는다
+    expect(upsertUserlistLine('"purchase_app_clone" "old-verifier"\r\n"pgbouncer_auth" "auth-verifier"\r\n', 'purchase_app_clone', 'new-verifier')).toBe(
+      '"purchase_app_clone" "new-verifier"\n"pgbouncer_auth" "auth-verifier"\r\n',
+    );
   });
 });
