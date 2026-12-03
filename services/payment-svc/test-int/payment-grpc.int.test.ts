@@ -178,10 +178,11 @@ describe('마이그레이션과 표 모양', () => {
     await migratePayment(pgc!.url);
     await migratePayment(pgc!.url);
     expect(await tables()).toEqual(before);
-    // 적용 기록 수는 migrations 폴더의 SQL 파일 수와 같다(마이그레이션을 더할 때마다 수를 고치지 않게 한다. 파일 목록과 기록 차례는 단위 payment-schema.test가 맞춘다)
-    const sqlFiles = readdirSync(new URL('../migrations/', import.meta.url)).filter((f) => f.endsWith('.sql'));
+    // 적용 기록은 공용 실행기의 원장 peaket_migration이다(docs/devops.md §7.2, F-09-2. 예전 drizzle.__drizzle_migrations가 아니다).
+    // 두 번 돌려도 migrations 폴더의 SQL 파일마다 한 줄씩, 파일 이름 차례 그대로 남는다(마이그레이션을 더할 때마다 수를 고치지 않게 한다)
+    const sqlFiles = readdirSync(new URL('../migrations/', import.meta.url)).filter((f) => f.endsWith('.sql')).sort();
     expect(sqlFiles).toContain('0021_payment_cancel.sql');
-    expect((await q<{ n: string }>('select count(*) as n from drizzle.__drizzle_migrations'))[0]!.n).toBe(String(sqlFiles.length));
+    expect((await q<{ name: string }>('select name from peaket_migration order by name')).map((r) => r.name)).toEqual(sqlFiles);
   });
 
   test.each(Object.keys(COLUMNS))('PRF180_%s 표의 칸 이름·종류·빈 값 허용이 docs/data.md ERD와 같다', async (table) => {
