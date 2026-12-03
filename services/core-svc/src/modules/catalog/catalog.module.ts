@@ -3,6 +3,7 @@ import { type DynamicModule, type MiddlewareConsumer, Module, type NestModule, t
 import { randomBytes } from 'node:crypto';
 import { type Clock, type Database, DATABASE, INTERNAL_TOKEN, LogPseudonymizer, PLATFORM_LOGGER, CLOCK, type PlatformLogger } from '@peaket/platform';
 import { EmptyDemandForecastSource } from './adapters/empty-demand-forecast-source.js';
+import { openSubscriberCounter } from './adapters/db/drizzle-open-subscribers.js';
 import { ChangeEventScale } from './application/change-event-scale.js';
 import { GetDemandForecast } from './application/demand-forecast.js';
 import { DEMAND_FORECAST_SOURCE, type DemandForecastSource } from './domain/demand-ports.js';
@@ -330,7 +331,8 @@ export class CatalogModule implements NestModule {
           { provide: PRODUCTION_SEARCH_SYNC, useFactory: (db: Database, origin: string) => new DatabaseProductionSearchSync(db, new DrizzleSearchReadModel(db, origin)), inject: [OPS_DATABASE, IMAGE_ORIGIN] },
           { provide: SEARCH_DICTIONARY_SOURCE, useExisting: SEARCH_READ_MODEL_SYNC },
           { provide: SEARCH_DICTIONARY, useFactory: (source: SearchDictionarySource, clock: Clock) => new SuggestionDictionary(source, clock), inject: [SEARCH_DICTIONARY_SOURCE, CLOCK] },
-          { provide: DEMAND_FORECAST_SOURCE, useValue: o.media.demandSource ?? new EmptyDemandForecastSource() },
+          // 구독 수는 core 오픈 알림 신청을 센다. 지난 회차 비율 원천(ops 골드 뷰 mtr_demand_ratio)은 아직 없어 빈 이력이다(ADR-0401 결정 3)
+          { provide: DEMAND_FORECAST_SOURCE, useFactory: (db: Database) => o.media.demandSource ?? new EmptyDemandForecastSource(openSubscriberCounter(db)), inject: [OPS_DATABASE] },
           { provide: HOME_FEED_SOURCE, useFactory: (db: Database, search: Database, origin: string) => new DrizzleHomeFeedSource(db, search, origin), inject: [DATABASE, SEARCH_DATABASE, IMAGE_ORIGIN] },
           { provide: HOME_LAYOUT_STORE, useFactory: (db: Database) => new DrizzleHomeLayoutStore(db), inject: [OPS_DATABASE] },
           { provide: HOME_LAYOUT_APPROVALS, useFactory: (db: Database) => new DrizzleHomeLayoutApprovals(db), inject: [OPS_DATABASE] },

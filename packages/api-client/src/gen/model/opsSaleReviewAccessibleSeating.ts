@@ -45,4 +45,9 @@ export interface OpsSaleReviewAccessibleSeating {
      * @nullable
      */
   onlineWheelchairSeats?: number | null;
+  /**
+     * 판매 승인 때 운영자가 이 휠체어석 줄을 확인했는지(승인 본문 accessibleSeatingCheck를 합친 값, ADR-0401 결정 1). 승인 전이거나 새 판매 승인 요청 뒤면 null
+     * @nullable
+     */
+  opsChecked?: boolean | null;
 }

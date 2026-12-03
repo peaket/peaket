@@ -50,6 +50,8 @@ export interface AccessibleSeatingSummary {
   requiredSeats: number | null;
   locationCheckSeats: number | null;
   onlineWheelchairSeats: number | null;
+  /** 판매 승인 때 운영자가 이 줄을 확인했는지(ADR-0401 결정 1). 승인 전·새 요청 뒤면 null */
+  opsChecked: boolean | null;
 }
 
 /** 수요 예측 응답의 화면 값(ADR-0078 결정 1) */
@@ -169,18 +171,20 @@ export function mapAccessibleSeating(raw: unknown): AccessibleSeatingSummary | n
     requiredSeats: n(r.requiredSeats),
     locationCheckSeats: n(r.locationCheckSeats),
     onlineWheelchairSeats: n(r.onlineWheelchairSeats),
+    opsChecked: typeof r.opsChecked === 'boolean' ? r.opsChecked : null,
   };
 }
 
-/** 휠체어석 한 줄(예 "휠체어석 2석(기준 3석 이상) · 위치 확인 1석 · 온라인 1석 · 파트너 확인함") */
+/** 휠체어석 한 줄(예 "휠체어석 2석(기준 3석 이상) · 위치 확인 1석 · 온라인 1석 · 파트너 확인함 · 운영자 확인함") */
 export function accessibleSeatingLabel(s: AccessibleSeatingSummary | null): string {
   if (s === null) return '휠체어석 확인: 아직 없음';
-  if (s.wheelchairSeats === null || s.requiredSeats === null) return `휠체어석 확인: ${s.confirmed ? '파트너 확인함' : '확인하지 않음'}`;
+  const ops = s.opsChecked === true ? ' · 운영자 확인함' : '';
+  if (s.wheelchairSeats === null || s.requiredSeats === null) return `휠체어석 확인: ${s.confirmed ? '파트너 확인함' : '확인하지 않음'}${ops}`;
   const parts = [`휠체어석 ${s.wheelchairSeats}석(기준 ${s.requiredSeats}석 이상)`];
   if (s.locationCheckSeats !== null && s.locationCheckSeats > 0) parts.push(`위치 확인 ${s.locationCheckSeats}석`);
   if (s.onlineWheelchairSeats !== null) parts.push(`온라인 ${s.onlineWheelchairSeats}석`);
   parts.push(s.confirmed ? '파트너 확인함' : '확인하지 않음');
-  return parts.join(' · ');
+  return parts.join(' · ') + ops;
 }
 
 /** 상세의 지급대행 등록 읽기(F-07-7). 없거나 모양이 다르면 null로 두고 화면이 '읽지 못함'을 적는다 */
@@ -234,7 +238,8 @@ export function mapSaleReviewDetail(raw: Record<string, unknown>): SaleReviewDet
     placeName: typeof raw.placeName === 'string' ? raw.placeName : null,
     requestedPlace: raw.requestedPlace === true,
     artists: mapArtists(raw.artists),
-    accessibleSeatingCheck: typeof raw.accessibleSeatingCheck === 'boolean' ? raw.accessibleSeatingCheck : null,
+    // 호환 boolean이 없으면 jsonb 요약의 파트너 확인으로 채운다(LCH-090 ㉣)
+    accessibleSeatingCheck: typeof raw.accessibleSeatingCheck === 'boolean' ? raw.accessibleSeatingCheck : (mapAccessibleSeating(raw.accessibleSeating)?.confirmed ?? null),
     accessibleSeating: mapAccessibleSeating(raw.accessibleSeating),
     ...mapPayout(raw),
     salePolicy: Array.isArray(raw.salePolicy) ? raw.salePolicy : [],
@@ -307,8 +312,11 @@ export function validateLinkage(detail: SaleReviewDetail, resolved: ResolvedLink
   return issues;
 }
 
-/** 승인 본문: 회차 규모·고른 공연장·요청 이름별 아티스트만 낸다(artistIds·aliases 없음) */
-export function linkageBody(detail: SaleReviewDetail, resolved: ResolvedLinkage, scales: Record<string, ShowScale | ''>) {
+/**
+ * 승인 본문: 회차 규모·고른 공연장·요청 이름별 아티스트만 낸다(artistIds·aliases 없음).
+ * 운영자가 표시 사항의 휠체어석 줄을 확인했으면(seatingChecked) accessibleSeatingCheck: true를 싣는다(ADR-0401 결정 1)
+ */
+export function linkageBody(detail: SaleReviewDetail, resolved: ResolvedLinkage, scales: Record<string, ShowScale | ''>, seatingChecked = false) {
   const artists = detail.artists
     .filter((a) => a.artistId === null)
     .flatMap((a) => {
@@ -323,6 +331,7 @@ export function linkageBody(detail: SaleReviewDetail, resolved: ResolvedLinkage,
     }),
     ...(placeId !== null && placeId !== '' ? { placeId } : {}),
     ...(artists.length > 0 ? { artists } : {}),
+    ...(seatingChecked ? { accessibleSeatingCheck: true } : {}),
   };
 }
 

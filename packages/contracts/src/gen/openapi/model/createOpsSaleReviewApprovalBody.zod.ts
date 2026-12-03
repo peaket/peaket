@@ -23,7 +23,7 @@ export const CreateOpsSaleReviewApprovalBody = zod.object({
   "name": zod.string().describe('파트너가 적은 새 이름'),
   "artistId": zod.uuid()
 }).strict()).optional().describe('파트너가 새 이름으로 요청한 아티스트를 잇는 목록(LCH-080 잔여). 요청 이름마다 하나씩이고, 빠지거나 모르는 artistId면 422 sale-review-artists-missing이다'),
-  "accessibleSeatingCheck": zod.boolean().optional().describe('휠체어석 확인 결과를 승인과 함께 남긴다. 없으면 지금 값을 둔다')
+  "accessibleSeatingCheck": zod.boolean().optional().describe('운영자가 표시 사항의 휠체어석 줄(서버가 다시 센 수·파트너 확인)을 확인했는지. 판매 승인 요청 때 남긴 값에 opsChecked로 합치고 파트너 확인·다시 센 수는 덮지 않는다(ADR-0401 결정 1). 없으면 지금 값을 둔다')
 }).strict()
 
 export type CreateOpsSaleReviewApprovalBody = zod.input<typeof CreateOpsSaleReviewApprovalBody>;

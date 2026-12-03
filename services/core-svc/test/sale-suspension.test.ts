@@ -102,10 +102,26 @@ describe('LCH-090 판매 중지·재개 판정', () => {
       events: [wasOpen, passedWhileSuspended, future, cancelled],
     });
     expect(resume(current)).toEqual({
-      write: { kind: 'RESUMED', approvalId: 'AP-2', at: NOW },
+      write: { kind: 'RESUMED', approvalId: 'AP-2', at: NOW, leftoverEventIds: ['e-passed'] },
       eventIds: ['e-open', 'e-passed', 'e-future'],
       resumeEventIds: ['e-open', 'e-future'],
     });
+  });
+
+  test('R-T23 ④ ⑤ 재개가 다시 열지 않은 비취소 회차만 남은 목록에 넣고, 다 열면 남은 목록은 비어 있다', () => {
+    const passed = ev('e-passed', NOW.getTime() - 2 * H);
+    const passedToo = ev('e-passed-2', NOW.getTime() - 3 * H);
+    const cancelledPassed = ev('e-cancelled', NOW.getTime() - 2 * H, { status: 'CANCELLED' });
+    const future = ev('e-future', NOW.getTime() + 72 * H);
+    const suspended = (events: SaleSuspensionEvent[]) =>
+      state({ saleReview: 'SUSPENDED', suspendedAt: new Date(NOW.getTime() - 4 * H), suspensionApprovalId: 'AP-1', suspensionOpenEventIds: [], events });
+    expect(resume(suspended([passed, passedToo, cancelledPassed, future])).write).toEqual({
+      kind: 'RESUMED',
+      approvalId: 'AP-2',
+      at: NOW,
+      leftoverEventIds: ['e-passed', 'e-passed-2'],
+    });
+    expect(resume(suspended([future])).write).toEqual({ kind: 'RESUMED', approvalId: 'AP-2', at: NOW, leftoverEventIds: [] });
   });
 
   test('판매 중지가 아닌 공연의 재개는 409 not-suspended이고, 이미 승인된 공연의 재개는 아무것도 바꾸지 않는다', () => {

@@ -1,5 +1,5 @@
 // 유스케이스: 회차 수요 예측 조회(openapi GET /v1/ops/events/{eventId}/demand-forecast, ADR-0078 결정 1).
-// 원천(구독 수·지난 회차)은 포트로 분리한다. notify 모듈이 구독 표를 쓰기 전에는 0·빈 이력이라 기본 비율을 쓴다.
+// 원천(구독 수·지난 회차)은 포트로 분리한다. 구독 수는 오픈 알림 신청 수이고, 지난 회차 이력은 원천이 생기기 전까지 비어 기본 비율을 쓴다(ADR-0401 결정 3).
 // 판매 승인 전 화면에서도 보여야 하므로 공개 카탈로그가 아니라 관제 저장소에서 회차의 공연·판매자를 찾는다.
 import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock } from '@peaket/platform';

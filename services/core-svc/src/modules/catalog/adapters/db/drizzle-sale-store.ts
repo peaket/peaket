@@ -152,6 +152,7 @@ async function readState(tx: Tx, p: ProductionRow, tenantId: string): Promise<Sa
       rules: rulesOf(p.salePolicy),
       pendingRules: Array.isArray(rev.salePolicy) ? rev.salePolicy : undefined,
       salePolicyVersion: p.salePolicyVersion,
+      suspensionLeftoverEventIds: Array.isArray(p.suspensionLeftoverEventIds) ? (p.suspensionLeftoverEventIds as unknown[]).filter((x): x is string => typeof x === 'string') : [],
     },
     events: events.map(eventRow),
     eventChanges: Object.fromEntries(Object.entries(rev.eventChanges ?? {}).map(([id, c]) => [id, fromStoredChange(c)])),
@@ -614,7 +615,10 @@ export class DrizzleSaleStore implements SaleStore {
             placeId: input.placeId ?? p.placeId,
             requestedPlace: null,
             requestedArtists: null,
-            ...(input.accessibleSeatingCheck !== undefined ? { accessibleSeatingCheck: input.accessibleSeatingCheck } : {}),
+            // 운영자 확인은 jsonb에 합친다. 파트너 확인·서버가 다시 센 수는 덮지 않는다(0051 객체 CHECK, ADR-0401 결정 1)
+            ...(input.accessibleSeatingCheck !== undefined
+              ? { accessibleSeatingCheck: sql`${production.accessibleSeatingCheck} || jsonb_build_object('opsChecked', ${input.accessibleSeatingCheck}::boolean)` }
+              : {}),
           })
           .where(mineProduction);
         // 같은 트랜잭션에서 검색 읽기 모델에 넣는다(첫 승인·재승인 반영, ADR-0271 결정 2)
@@ -640,6 +644,15 @@ export class DrizzleSaleStore implements SaleStore {
           })
           .where(eq(promoter.id, tenantId));
         await tx.update(production).set({ saleReview: 'SUBMITTED', saleSubmittedAt: now, rejectionReason: null, accessibleSeatingCheck: accessible }).where(mineProduction);
+      },
+      releaseSuspensionLeftovers: async (eventIds) => {
+        if (eventIds.length === 0) return;
+        // 남은 목록에서 뺀다. 비면 null로 둔다(0071, ADR-0401 결정 2). 공연 행 잠금 안이라 재개·중지와 겹치지 않는다
+        const drop = sql`array[${sql.join(eventIds.map((id) => sql`${id}`), sql`, `)}]::text[]`;
+        await tx
+          .update(production)
+          .set({ suspensionLeftoverEventIds: sql`nullif(coalesce(${production.suspensionLeftoverEventIds}, '[]'::jsonb) - ${drop}, '[]'::jsonb)` })
+          .where(mineProduction);
       },
       cancelReview: async () => {
         await tx.update(production).set({ pendingRevision: null, saleReview: 'APPROVED', saleSubmittedAt: null, rejectionReason: null }).where(mineProduction);
