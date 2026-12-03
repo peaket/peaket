@@ -386,6 +386,7 @@ export type OperationId =
   | 'listOpsReceivables'
   | 'listOpsSaleReviews'
   | 'listOpsScannerDevices'
+  | 'listOpsSearchZeroResultQueries'
   | 'listOpsSettlements'
   | 'listOrders'
   | 'listPartnerArtists'
@@ -831,6 +832,7 @@ export const OPERATIONS = {
   listOpsReceivables: {operationId: "listOpsReceivables",method: "GET",path: "/v1/ops/receivables",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listOpsSaleReviews: {operationId: "listOpsSaleReviews",method: "GET",path: "/v1/ops/sale-reviews",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","status"]},
   listOpsScannerDevices: {operationId: "listOpsScannerDevices",method: "GET",path: "/v1/ops/scanner-devices",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit"]},
+  listOpsSearchZeroResultQueries: {operationId: "listOpsSearchZeroResultQueries",method: "GET",path: "/v1/ops/search/zero-result-queries",host: "ops-api",kind: "read",cookie: true,query: ["weekStart"]},
   listOpsSettlements: {operationId: "listOpsSettlements",method: "GET",path: "/v1/ops/settlements",host: "ops-api",kind: "read",cookie: true,query: ["cursor","kind","limit","payoutDate","pg","pgStore","status"]},
   listOrders: {operationId: "listOrders",method: "GET",path: "/v1/orders",host: "api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listPartnerArtists: {operationId: "listPartnerArtists",method: "GET",path: "/v1/partner/artists",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit","q"]},

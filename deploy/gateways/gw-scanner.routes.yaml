@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-scanner.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 a9e764c9cb2342017c3fc87a90444ed4362bcdb893ba718f8a536186b7427662
+# openapi info.version 1.0.0-draft · 계약 sha256 7bc95d569ac804fe36f337bcd3b6823418c7d65b37f8a3f4e0af61270ae7d587
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
