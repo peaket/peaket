@@ -1,0 +1,194 @@
+# 알림 대행사·예산 경보 규칙(F-06-9 갈래 A, GAT-252 T1)의 합성 시계열 시험(시험 N-T32 ①~④).
+# 정본: docs/features/notify.md §4.10.3·§11('N-T32 경보 규칙' 글과 'SES 쿼터·평판'·'Solapi 잔액·한도'·'다시 보내기와 비용' 행)·N-T32,
+#   ADR-0389 결정 4·5, docs/observability.md §4 '긁기·평가·알림 간격'·§5 '경보 규칙 검사', docs/verification.md §2.7.
+# 계획: docs/review/plans/F-06-9.md '2026-12-04 RECLASS 남은 몫' 갈래 A(A-2 경보 이름·식, A-5 시험 목록).
+# 입력 간격 15초(§4 '그 밖의 긁기 작업'), 평가 30초(§4 '그 밖의 규칙 평가 간격'). 경보는 ALERTS 시계열로 보고 라벨까지 정확히 맞춘다
+#   (라벨은 severity·kind·dependency뿐, 정본 §11 'N-T32 경보 규칙'). 원천 지표에는 긁을 때 붙는 namespace·pod를 달아, 규칙이 그 라벨을
+#   경보로 흘리면 시험이 실패하게 한다. 경계는 정본 값의 바로 아래·위와 지속 시간 앞뒤로 넣는다(V-T9).
+# 계정 상태 값(SES 쿼터·반송·스팸, Solapi 잔액·일일 한도)은 계정 하나의 값이라 파드 둘이 같은 값을 낸다고 둔다. 파드마다 따로 센 값
+#   (알림톡 응답 수, 월 예산 비율)은 파드 둘에 나눠 넣어 더한 값으로 판정되는지 본다.
+# 실행: node --test deploy/platform/observability/test/notify.test.mjs(시험 ID별로 골라 tools/ci/prom-rules.mjs test로 돌린다).
+rule_files:
+  - deploy/platform/observability/alerts/notify.yaml
+evaluation_interval: 30s
+tests:
+  # N-T32 ① SES 쿼터 80%·반송 5%·스팸 0.1%(정본 [가정]) 초과가 5분 이어지면 SEV3(쿼터 cause, 반송·스팸 hygiene, dependency amazon-ses).
+  # 0~9분 45초는 바로 아래 값(0.79·0.049·0.0009), 10분부터 바로 위 값(0.81·0.051·0.0011)이다.
+  - name: 'N-T32 ① SES 쿼터 80%·반송 5%·스팸 0.1%는 넘은 채 5분일 때만 SEV3이고 바로 아래 값과 4분은 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'notify_ses_quota_used_ratio{namespace="core",pod="core-svc-a"}'
+        values: '0.79x39 0.81x40'
+      - series: 'notify_ses_quota_used_ratio{namespace="core",pod="core-svc-b"}'
+        values: '0.79x39 0.81x40'
+      - series: 'notify_ses_bounce_ratio{namespace="core",pod="core-svc-a"}'
+        values: '0.049x39 0.051x40'
+      - series: 'notify_ses_bounce_ratio{namespace="core",pod="core-svc-b"}'
+        values: '0.049x39 0.051x40'
+      - series: 'notify_ses_complaint_ratio{namespace="core",pod="core-svc-a"}'
+        values: '0.0009x39 0.0011x40'
+      - series: 'notify_ses_complaint_ratio{namespace="core",pod="core-svc-b"}'
+        values: '0.0009x39 0.0011x40'
+    promql_expr_test:
+      # 바로 아래 값이 9분 30초 이어져도 대기(pending)조차 없다
+      - expr: 'ALERTS{alertname=~"notify_ses_.+"}'
+        eval_time: 9m30s
+        exp_samples: []
+      # 넘은 지 4분 30초: 아직 발생(firing)이 아니다
+      - expr: 'ALERTS{alertname=~"notify_ses_.+",alertstate="firing"}'
+        eval_time: 14m30s
+        exp_samples: []
+      # 넘은 지 5분 30초: 셋 모두 SEV3
+      - expr: 'ALERTS{alertname=~"notify_ses_.+",alertstate="firing"}'
+        eval_time: 15m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="notify_ses_quota_high",alertstate="firing",dependency="amazon-ses",kind="cause",severity="sev3"}'
+            value: 1
+          - labels: 'ALERTS{alertname="notify_ses_bounce_ratio_high",alertstate="firing",dependency="amazon-ses",kind="hygiene",severity="sev3"}'
+            value: 1
+          - labels: 'ALERTS{alertname="notify_ses_complaint_ratio_high",alertstate="firing",dependency="amazon-ses",kind="hygiene",severity="sev3"}'
+            value: 1
+
+  # N-T32 ② Solapi 잔액이 3일치(정본 [가정]) 미만이면 SEV3, 0이면 SEV2(cause, dependency solapi).
+  # 3일치 = 지난 하루 보낸 알림톡·대체 문자 수(notify_alimtalk_responses_total의 accepted·fallback)의 세 배(정본 §11 'N-T32 경보 규칙').
+  # 하루 1,000건 = 파드 a accepted 600건 + 파드 b fallback 400건(표본마다 600/5760·400/5760씩). 파드 b의 rejected(하루 2,880건)는 보낸 수가 아니다.
+  # 1일 창이 차도록 26시간 [가정] 넣는다. 잔액: 0~25시간 3,001, 25시간~25시간 30분 2,999, 25시간 30분부터 0.
+  - name: 'N-T32 ② Solapi 잔액이 하루 보낸 수의 세 배 아래면 SEV3, 0이면 SEV2이고 세 배 이상이면 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'notify_solapi_balance_messages{namespace="core",pod="core-svc-a"}'
+        values: '3001x5999 2999x119 0x120'
+      - series: 'notify_solapi_balance_messages{namespace="core",pod="core-svc-b"}'
+        values: '3001x5999 2999x119 0x120'
+      - series: 'notify_alimtalk_responses_total{namespace="core",pod="core-svc-a",provider="solapi",result="accepted"}'
+        values: '0+0.10416666666666667x6240'
+      - series: 'notify_alimtalk_responses_total{namespace="core",pod="core-svc-b",provider="solapi",result="fallback"}'
+        values: '0+0.06944444444444445x6240'
+      - series: 'notify_alimtalk_responses_total{namespace="core",pod="core-svc-b",provider="solapi",result="rejected"}'
+        values: '0+0.5x6240'
+    promql_expr_test:
+      # 1일 창이 찬 24시간 30분: 잔액 3,001 ≥ 3 × 1,000이라 대기조차 없다
+      - expr: 'ALERTS{alertname=~"notify_solapi_balance_.+"}'
+        eval_time: 24h30m
+        exp_samples: []
+      # 잔액 2,999 < 3,000이 된 지 6분: SEV3 하나
+      - expr: 'ALERTS{alertname=~"notify_solapi_balance_.+"}'
+        eval_time: 25h6m
+        exp_samples:
+          - labels: 'ALERTS{alertname="notify_solapi_balance_low",alertstate="firing",dependency="solapi",kind="cause",severity="sev3"}'
+            value: 1
+      # 잔액 0이 된 지 2분: SEV2 하나(3일치 미만 SEV3은 함께 울리지 않는다)
+      - expr: 'ALERTS{alertname=~"notify_solapi_balance_.+"}'
+        eval_time: 25h32m
+        exp_samples:
+          - labels: 'ALERTS{alertname="notify_solapi_balance_empty",alertstate="firing",dependency="solapi",kind="cause",severity="sev2"}'
+            value: 1
+
+  # N-T32 ② 하루 보낸 것이 없으면(카운터가 있으나 늘지 않음) 잔액이 적어도 3일치 경보는 울리지 않고, 잔액 0은 그래도 SEV2다.
+  # 고정 문턱(예: 잔액 < 3,000)으로 쓴 규칙은 여기서 실패한다. 잔액: 0~9분 45초 5, 10분부터 0.
+  - name: 'N-T32 ② Solapi 하루 보낸 것이 없으면 잔액이 적어도 SEV3이 울리지 않고 0이면 SEV2다'
+    interval: 15s
+    input_series:
+      - series: 'notify_solapi_balance_messages{namespace="core",pod="core-svc-a"}'
+        values: '5x39 0x12'
+      - series: 'notify_solapi_balance_messages{namespace="core",pod="core-svc-b"}'
+        values: '5x39 0x12'
+      - series: 'notify_alimtalk_responses_total{namespace="core",pod="core-svc-a",provider="solapi",result="accepted"}'
+        values: '1200x52'
+      - series: 'notify_alimtalk_responses_total{namespace="core",pod="core-svc-b",provider="solapi",result="fallback"}'
+        values: '300x52'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"notify_solapi_balance_.+"}'
+        eval_time: 6m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"notify_solapi_balance_.+"}'
+        eval_time: 9m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"notify_solapi_balance_.+"}'
+        eval_time: 12m
+        exp_samples:
+          - labels: 'ALERTS{alertname="notify_solapi_balance_empty",alertstate="firing",dependency="solapi",kind="cause",severity="sev2"}'
+            value: 1
+
+  # N-T32 ③ Solapi 일일 한도 80%(정본 [가정]) 5분 → SEV3(cause). 템플릿 반려·휴면(hygiene)과 허용 IP 거절(cause)은 1건이면 바로 SEV3.
+  # 반려·거절 카운터는 예전에 쌓인 값(2·1)으로 늘지 않다가 10분에 하나씩 는다(누적 값이 0보다 큰 것만으로는 울리지 않는다).
+  - name: 'N-T32 ③ Solapi 일일 한도 80%는 5분이면 SEV3이고 템플릿 반려·허용 IP 거절은 한 건이면 바로 SEV3이다'
+    interval: 15s
+    input_series:
+      - series: 'notify_solapi_daily_quota_ratio{namespace="core",pod="core-svc-a"}'
+        values: '0.79x39 0.81x40'
+      - series: 'notify_solapi_daily_quota_ratio{namespace="core",pod="core-svc-b"}'
+        values: '0.79x39 0.81x40'
+      - series: 'notify_solapi_template_rejected_total{namespace="core",pod="core-svc-a"}'
+        values: '2x39 3x40'
+      - series: 'notify_solapi_ip_denied_total{namespace="core",pod="core-svc-b"}'
+        values: '1x39 2x40'
+    promql_expr_test:
+      # 한도 79%가 9분 30초 이어지고 반려·거절이 늘지 않은 동안은 대기조차 없다
+      - expr: 'ALERTS{alertname=~"notify_solapi_(daily_quota_high|template_rejected|ip_denied)"}'
+        eval_time: 9m30s
+        exp_samples: []
+      # 반려·거절이 10분에 한 건씩 늘면 기다림 없이 다음 평가(30초) 안에 SEV3
+      - expr: 'ALERTS{alertname=~"notify_solapi_(template_rejected|ip_denied)",alertstate="firing"}'
+        eval_time: 10m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="notify_solapi_template_rejected",alertstate="firing",dependency="solapi",kind="hygiene",severity="sev3"}'
+            value: 1
+          - labels: 'ALERTS{alertname="notify_solapi_ip_denied",alertstate="firing",dependency="solapi",kind="cause",severity="sev3"}'
+            value: 1
+      # 한도 81%가 된 지 4분 30초: 아직 아니다
+      - expr: 'ALERTS{alertname="notify_solapi_daily_quota_high",alertstate="firing"}'
+        eval_time: 14m30s
+        exp_samples: []
+      # 5분 30초: SEV3
+      - expr: 'ALERTS{alertname="notify_solapi_daily_quota_high",alertstate="firing"}'
+        eval_time: 15m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="notify_solapi_daily_quota_high",alertstate="firing",dependency="solapi",kind="cause",severity="sev3"}'
+            value: 1
+
+  # N-T32 ④ 월 예산(PEAKET_NOTIFY_MONTHLY_BUDGET_KRW) 50%·80%는 SEV3, 100%는 SEV2(hygiene, 정본 [가정]). 구간이 겹치지 않아 한때 하나만 울린다.
+  # 파드마다 메모리에서 센 notify_budget_ratio를 더한 값으로 본다(정본 §11 'N-T32 경보 규칙'). 두 파드에 같은 값을 넣어 합이 정확히 떨어지게 한다.
+  # 합: 0~1분 45초 0.49, 2분 0.5, 4분 0.79, 6분 0.8, 8분 0.99, 10분부터 1.0.
+  - name: 'N-T32 ④ 월 예산 50%·80%는 SEV3, 100%는 SEV2이고 한때 하나만 울리며 49%는 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'notify_budget_ratio{namespace="core",pod="core-svc-a"}'
+        values: '0.245x7 0.25x7 0.395x7 0.4x7 0.495x7 0.5x8'
+      - series: 'notify_budget_ratio{namespace="core",pod="core-svc-b"}'
+        values: '0.245x7 0.25x7 0.395x7 0.4x7 0.495x7 0.5x8'
+    promql_expr_test:
+      # 49%: 없음
+      - expr: 'ALERTS{alertname=~"notify_budget_.+"}'
+        eval_time: 1m30s
+        exp_samples: []
+      # 50%: 50% 경보 하나
+      - expr: 'ALERTS{alertname=~"notify_budget_.+"}'
+        eval_time: 3m
+        exp_samples:
+          - labels: 'ALERTS{alertname="notify_budget_half",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+      # 79%: 아직 50% 경보 하나
+      - expr: 'ALERTS{alertname=~"notify_budget_.+"}'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'ALERTS{alertname="notify_budget_half",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+      # 80%: 80% 경보 하나(50% 경보는 내려간다)
+      - expr: 'ALERTS{alertname=~"notify_budget_.+"}'
+        eval_time: 7m
+        exp_samples:
+          - labels: 'ALERTS{alertname="notify_budget_high",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+      # 99%: 아직 80% 경보 하나
+      - expr: 'ALERTS{alertname=~"notify_budget_.+"}'
+        eval_time: 9m
+        exp_samples:
+          - labels: 'ALERTS{alertname="notify_budget_high",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+      # 100%: SEV2 하나
+      - expr: 'ALERTS{alertname=~"notify_budget_.+"}'
+        eval_time: 11m
+        exp_samples:
+          - labels: 'ALERTS{alertname="notify_budget_exhausted",alertstate="firing",kind="hygiene",severity="sev2"}'
+            value: 1
