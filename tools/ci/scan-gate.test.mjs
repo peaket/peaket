@@ -378,9 +378,21 @@ test('명령줄은 판정 결과를 종료 코드로 내고 GitHub 주석에 규
   assert.equal(spawnSync(process.execPath, [SCRIPT, '--tool', 'codeql', '--sarif', join(dir, 'ok.sarif'), '--exceptions', none], { encoding: 'utf8' }).status, 0);
 });
 
+// R-481 두 시험은 저장소 예외 파일의 그 줄(codeql js/reflected-xss, mock-api.mjs, 이슈 #11, 2026-11-12~12-12) 하나만 걸러 읽는다.
+// 시각을 그 줄의 유효 기간 안(2026-11-12)에 고정하므로, 파일 전체를 읽으면 그 뒤에 만든 다른 줄(예: ADR-0417의 받아들인 결과,
+// createdOn 2026-12-04)이 '만든 날이 오늘보다 뒤'로 막혀 이 시험의 뜻과 상관없이 깨진다(CIFIX-2026-12-04 시험 이의 TO-01).
+// 다른 줄의 꼴은 이 파일의 다른 시험과 CI의 실제 판정이 본다
+function r481ExceptionText() {
+  const file = JSON.parse(readFileSync(join(HERE, 'scan-exceptions.json'), 'utf8'));
+  const lines = file.exceptions.filter((x) => x.tool === 'codeql' && x.rule === 'js/reflected-xss' && x.path === 'apps/web/scripts/mock-api.mjs');
+  // 걸러 낸 줄이 없으면 아래 시험이 빈 예외로 '막힘'을 보는 대신 여기서 멈춘다(조용한 통과·엉뚱한 실패를 막는다)
+  assert.equal(lines.length, 1, `R-481 줄 수: ${lines.length}`);
+  return JSON.stringify({ ...file, exceptions: lines });
+}
+
 test('R-481 저장소 예외 파일의 codeql js/reflected-xss 줄이 모의 결과를 지나가게 한다', () => {
   const now = new Date('2026-11-12T03:00:00Z');
-  const exceptions = parseScanExceptions(readFileSync(join(HERE, 'scan-exceptions.json'), 'utf8'), { now });
+  const exceptions = parseScanExceptions(r481ExceptionText(), { now });
   const finding = { tool: 'codeql', rule: 'js/reflected-xss', path: 'apps/web/scripts/mock-api.mjs', line: 661, severity: 7.8 };
   const r = judge({ tool: 'codeql', findings: [finding], exceptions, now });
   assert.equal(r.ok, true, JSON.stringify(r));
@@ -395,7 +407,10 @@ test('R-481 모의 SARIF의 js/reflected-xss 한 건은 예외로 지나가고 �
   const dir = tempDir('scan-gate-r481-');
   const file = join(dir, 'mock-api.sarif');
   writeFileSync(file, codeql([result('js/reflected-xss', 'apps/web/scripts/mock-api.mjs', 661)], codeqlRules([rule('js/reflected-xss', 7.8)])));
-  const r = spawnSync(process.execPath, [SCRIPT, '--tool', 'codeql', '--sarif', file, '--now', '2026-11-12T03:00:00Z'], { encoding: 'utf8' });
+  // 명령줄도 저장소 파일에서 그 줄만 걸러 쓴 사본을 받는다(TO-01)
+  const only = join(dir, 'r481-exceptions.json');
+  writeFileSync(only, r481ExceptionText());
+  const r = spawnSync(process.execPath, [SCRIPT, '--tool', 'codeql', '--sarif', file, '--exceptions', only, '--now', '2026-11-12T03:00:00Z'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /예외로 지나감: codeql js\/reflected-xss/);
 });
