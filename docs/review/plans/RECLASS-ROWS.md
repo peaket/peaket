@@ -21,7 +21,7 @@
 | `docs/review/plans/RECLASS-ROWS.md` | 계획(이 커밋), 그 뒤 담당마다 자기 절과 담당 표 한 줄 | 이 계획 |
 | `tools/ci/release-scope.test.mjs` | 시험 | 시험 무대 114개, 저장소 시험의 기대 수, 새 시험 셋(§5의 ① ⓑ·③·④) |
 | `tools/ci/release-scope.mjs` | 구현 | `FEATURE_COUNT` 한 줄 |
-| `docs/BUILD_ORDER.md` | 구현 | 새 행 넷, 기능 행 비고 넷, 단계 줄 꼬리 넷 |
+| `docs/BUILD_ORDER.md` | 구현 | 새 행 넷, 기능 행 비고 넷, 단계 줄 꼬리 다섯(체크한 HOT-280 줄 하나 포함) |
 | `docs/release/v1-scope.md` | 구현 | 새 행 넷, 개수·목록 문장 여섯 줄 |
 | `docs/release/v1-scope.json` | 구현 | `features` 항목 넷, `frozen` 배열 항목 넷 |
 
@@ -121,7 +121,7 @@
 
 ## 4. 함께 고칠 곳(같은 구현 커밋)
 
-- `tools/ci/release-scope.mjs`의 주석('기능을 더하거나 빼면 … 같은 커밋에서 고친다')과 v1-scope §7이 요구하므로, 아래 아홉 곳과 §2·§3은 **구현 커밋 하나**에 함께 넣는다. 커밋 사이에 출시 범위 검사(`release-scope.mjs --check`, CI `tools-check.yml`)가 깨지지 않게 하려는 것이다.
+- `tools/ci/release-scope.mjs`의 주석('기능을 더하거나 빼면 … 같은 커밋에서 고친다')과 v1-scope §7이 요구하므로, 아래 열 곳과 §2·§3은 **구현 커밋 하나**에 함께 넣는다. 커밋 사이에 출시 범위 검사(`release-scope.mjs --check`, CI `tools-check.yml`)가 깨지지 않게 하려는 것이다.
 - 줄 번호는 기준 트리 것이다. '찾을 글'로 찾아 그 글만 바꾸고, 줄의 다른 글은 건드리지 않는다. 줄 끝은 LF 그대로 둔다(파이썬 `open` 쓰기는 CRLF로 바꿀 수 있다).
 
 ```text
@@ -142,6 +142,8 @@
 바꿀 글: (합친 OPS-180)는 F-04-21이 맡는다.
 
 [5] docs/BUILD_ORDER.md F-07-9 행 비고 첫머리 (기준 123줄)
+    주의: 이 찾을 글은 '2026-12-04 다시 나눔' 첫머리 구절이라 기준 트리에 24곳 있다.
+    F-07-9 행(`| F-07-9 |`로 시작하는 줄, 그 안에서는 한 곳) 안에서만 바꾸고, 다른 행은 건드리지 않는다.
 찾을 글: **2026-12-04 다시 나눔(ADR-0418)**: 목표 안 남은 것과 미실행 T4는
 바꿀 글: **2026-12-04 다시 나눔(ADR-0418)**: 합친 LCH-140은 F-07-16이 맡는다. 목표 안 남은 것과 미실행 T4는
 
@@ -160,11 +162,16 @@
 [9] docs/BUILD_ORDER.md 단계 줄 LCH-170 꼬리 (기준 810줄)
 찾을 글: 원장 해시)은 저장소에 없고 맡을 기능 행도 없다(F-07-9 완료 정의 밖, 감독 확인);
 바꿀 글: 원장 해시)은 저장소에 없다(맡을 행 F-07-16, F-07-9 완료 정의 밖);
+
+[10] docs/BUILD_ORDER.md 체크한 단계 줄 HOT-280 꼬리의 '넘김' 구절 (기준 629줄, `- [x] HOT-280 `으로 시작하는 줄)
+찾을 글: `/_t/rum` 품질 사건 지표화(OPS-070, 맡을 행: RECLASS-ROWS가 더할 F-01-12(계획 RECLASS-2026-12-04 §7));
+바꿀 글: `/_t/rum` 품질 사건 지표화(OPS-070, 맡을 행: F-01-12);
 ```
 
-- 끝난 뒤 `grep -n 'RECLASS-ROWS' docs/BUILD_ORDER.md`가 아무 줄도 찍지 않아야 한다(기준 트리에서는 54·55·78·683·690·691줄 여섯).
+- [10]은 시험 담당이 찾았다(커밋 `79c04975c`의 '실패 확인' 알림 1). 체크한 줄이지만 원문이 남아 있어, 시험 ④가 파일 전체에서 임시 문구가 없기를 보므로 함께 바꾼다. 줄 머리 `- [x] HOT-280 wbs 2.10.8 ②:`와 꼬리의 다른 부분은 그대로 둔다.
+- 끝난 뒤 `grep -n 'RECLASS-ROWS' docs/BUILD_ORDER.md`가 아무 줄도 찍지 않아야 한다(기준 트리에서는 54·55·78·629·683·690·691줄 일곱).
 - 단계 줄의 머리(`- [ ] <ID> wbs …:` 첫 쌍점까지)는 건드리지 않고 줄을 나누거나 들여 쓰지 않는다(ADR-0418 결정 2, `records.mjs`·`brief.mjs`가 이 꼴로 찾는다).
-- BUILD_ORDER의 바뀐 부분은 더한 행 4줄과 고친 줄 8줄([2]~[9])뿐이어야 한다(`git diff -U0 886d14415 -- docs/BUILD_ORDER.md`). v1-scope.md는 더한 행 4줄과 고친 줄 6줄(§3.3), json은 더한 줄 20줄(`features` 16줄, `frozen` 4줄)이다.
+- BUILD_ORDER의 바뀐 부분은 더한 행 4줄과 고친 줄 9줄([2]~[10])뿐이어야 한다(`git diff -U0 886d14415 -- docs/BUILD_ORDER.md`). v1-scope.md는 더한 행 4줄과 고친 줄 6줄(§3.3), json은 더한 줄 20줄(`features` 16줄, `frozen` 4줄)이다.
 
 ## 5. 시험 목록(시험 담당, `tools/ci/release-scope.test.mjs` 하나)
 
@@ -178,7 +185,7 @@
 | ① ⓑ | (새 시험) 무대에서 마지막 기능(`F-01-114`)을 기능 표·분류 표·manifest `features`·`frozen`에서 함께 빼면 끝 코드 1이고, 표준 오류에 `docs/BUILD_ORDER.md: 기능이 113개다(114개여야 한다)`와 `docs/release/v1-scope.md: 분류 표 줄이 113개다(114개여야 한다)`가 있다. 구현이 개수 검사를 지우거나 다른 수로 바꾸면 ⓐ만으로는 잡지 못하는 것을 잡는다 | 오류 글이 `(110개여야 한다)`라 맞지 않는다 |
 | ② | 지금의 '저장소의 v1 범위는 39·0·71이고 gate가 없다'를 `RECLASS-ROWS ② 저장소의 v1 범위는 39·0·75이고 gate가 없다`로 바꾼다. 저장소에서 `--check`가 0이고, manifest `gates`가 빈 배열이며, 분류 수가 `{ release: 39, gate: 0, 'frozen-local': 75 }`(합 114)다 | 저장소는 아직 71이다 |
 | ③ | (새 시험) 저장소 BUILD_ORDER 기능 표(`^\| F-\d{2}-\d+ \|` 줄)에 F-01-11·F-01-12·F-04-21·F-07-16 행이 **한 번씩** 있고, 행마다: 칸이 10개다(도구의 기능 표 읽기는 칸 수를 보지 않는다); 영역 칸이 차례로 `관측·경보`·`관측·경보`·`분석·포렌식`·`정산·커머스·파트너`다; 단계 칸을 `·`로 나눈 목록에 차례로 `OPS-140`·`OPS-070`·`OPS-250`·`LCH-170`이 들어 있다(같음이 아니라 들어 있음. 나중에 그 행을 시작한 담당이 단계를 더할 수 있다); 상태 칸이 알려진 상태(도구의 `대기`·`진행`·`완료`·`일부 완료`·`일부 구현 있음`·`막힘`·`동결`) 가운데 하나다(**상태 글자는 고정하지 않는다**: 다른 갈래가 곧 행을 시작해 `진행`으로 바꿀 수 있다); 바로 앞 기능 행이 차례로 F-01-10·F-01-11·F-04-20·F-07-15다. `docs/release/v1-scope.md` §2 표에서도 그 넷의 바로 앞 행 ID가 같고 분류 칸이 `frozen-local`이다. `docs/release/v1-scope.json`에서 넷의 `class`가 `frozen-local`이고 `frozen` 배열에 있다 | 행이 없어 '한 번씩'에서 실패한다 |
-| ④ | (새 시험) 저장소 `docs/BUILD_ORDER.md` 전체에 `RECLASS-ROWS가 더할`이 없다. 단계·행 짝 (OPS-140, F-01-11)·(OPS-070, F-01-12)·(OPS-250, F-04-21)·(LCH-170, F-07-16)마다 줄 머리가 `- [ ] <단계 ID> ` 또는 `- [x] <단계 ID> `인 줄(들여 쓰지 않음)이 하나다. 그 줄이 `- [ ] `이면 줄에 `맡을 행:?\s*<행 ID>(?!\d)` 꼴이 있고, LCH-170 줄에는 `맡을 기능 행도 없다`가 없다. `- [x] `이면 꼬리는 보지 않는다(체크한 줄은 원문을 `docs/progress-archive.md`로 옮기고 첫 구절만 남기므로, ADR-0190 결정 3) | `RECLASS-ROWS가 더할`이 여섯 곳(54·55·78·683·690·691줄)에 있고, LCH-170 줄에 F-07-16이 없다 |
+| ④ | (새 시험) 저장소 `docs/BUILD_ORDER.md` 전체에 `RECLASS-ROWS가 더할`이 없다. 단계·행 짝 (OPS-140, F-01-11)·(OPS-070, F-01-12)·(OPS-250, F-04-21)·(LCH-170, F-07-16)마다 줄 머리가 `- [ ] <단계 ID> ` 또는 `- [x] <단계 ID> `인 줄(들여 쓰지 않음)이 하나다. 그 줄이 `- [ ] `이면 줄에 `맡을 행:?\s*<행 ID>(?!\d)` 꼴이 있고, LCH-170 줄에는 `맡을 기능 행도 없다`가 없다. `- [x] `이면 꼬리는 보지 않는다(체크한 줄은 원문을 `docs/progress-archive.md`로 옮기고 첫 구절만 남기므로, ADR-0190 결정 3) | `RECLASS-ROWS가 더할`이 일곱 곳(54·55·78·629·683·690·691줄, 629줄은 체크한 HOT-280 줄의 넘김 구절)에 있고, LCH-170 줄에 F-07-16이 없다 |
 
 - **기준 트리에서 기대하는 결과**: 시험 21개(지금 18개 + ① ⓑ·③·④) 가운데 실패 10개, 통과 11개.
   - 실패: ① ⓐ, ① ⓑ, ②, ③, ④, 그리고 무대가 통과해야 뜻이 있는 옛 시험 다섯 — 'frozen-local 기능도 BUILD_ORDER 상태가 완료면 통과한다(ADR-0410 결정 8)', '--release는 릴리스 가지에서 맞는 무대를 통과한다', '--release는 릴리스 가지가 아니면 실패한다', '--release는 릴리스 플래그에 섞인 동결 기능을 잡는다', '--release는 마이그레이션 주석에 섞인 동결 기능을 잡는다'. 다섯은 모두 개수 오류(`기능이 114개다(110개여야 한다)`)로 `--check`가 먼저 막혀, `--release` 검사가 돌지 않는다.
@@ -196,9 +203,9 @@
 5. `node tools/ci/records.mjs --check` → 끝 코드 0('기록 표가 맞다').
 6. `node tools/ci/ledger.mjs --check` → 끝 코드 0('장부가 맞다'). 시험 이름에 시나리오 ID를 넣지 않았으므로 장부 수가 기준 트리(항목 4341, 빈칸 375, ID만 958, 미검증 15)와 같아야 한다.
 7. 새 행 넷마다 `node tools/ci/brief.mjs --batch <ID> --out <작업 폴더 밖 임시 파일>` → 끝 코드 0(기준 트리에서는 '기능 묶음 표에 <ID> 행이 없다'로 2). 같은 넷에 `node tools/ci/ledger.mjs --batch <ID>` → 끝 코드 0, '항목 0개'(장부 범위 `-`).
-8. `npx eslint tools/ci/release-scope.mjs tools/ci/release-scope.test.mjs` 또는 뿌리 `pnpm lint` → 오류 0(이 PC에서 `pnpm`이 응용 프로그램 제어에 막히면 `npx eslint`로).
+8. 린트: 뿌리 `eslint.config.mjs`의 `files` 무늬는 `tools/ci/`를 덮지 않아 뿌리 린트(`pnpm lint`)가 이 두 파일에 거는 규칙이 없다. 또 이 작업 폴더에는 `node_modules`가 없어 `npx eslint <파일>`이 뿌리 설정을 읽다 멈춘다(`@typescript-eslint/parser`를 찾지 못함). 그래서 설정을 읽지 않고 문법과 기본 규칙만 본다: `npx eslint --no-config-lookup --rule '{"no-unused-vars":"error","no-redeclare":"error","no-dupe-keys":"error","no-unreachable":"error","no-constant-condition":"error"}' tools/ci/release-scope.mjs tools/ci/release-scope.test.mjs` → 오류 0(시험 담당이 시험 파일에 같은 명령을 썼다). 뿌리 설정이 `tools/ci`를 덮게 바뀌고 `node_modules`가 있으면 `pnpm lint`로 바꾼다.
 9. ID 대조: `node --test --test-reporter=junit --test-reporter-destination=<임시>/rs.xml tools/ci/release-scope.test.mjs` → `node tools/ci/trace-check.mjs --ids "RECLASS-ROWS ①,RECLASS-ROWS ②,RECLASS-ROWS ③,RECLASS-ROWS ④" --report <임시>/rs.xml` → '대조 통과: ID 4개'.
-10. 바뀐 파일: `git diff --name-only 886d14415..HEAD`가 §1.2의 여섯 파일뿐이고, 줄 수가 §4 끝 항목과 같다. `grep -n 'RECLASS-ROWS' docs/BUILD_ORDER.md`가 비었다.
+10. 바뀐 파일: `git diff --name-only 886d14415..HEAD`가 §1.2의 여섯 파일뿐이고, 줄 수가 §4 끝 항목과 같다(BUILD_ORDER는 더한 행 4줄·고친 줄 9줄, v1-scope.md는 더한 4줄·고친 6줄, json은 더한 20줄, `release-scope.mjs`는 고친 1줄). `grep -n 'RECLASS-ROWS' docs/BUILD_ORDER.md`가 비었다.
 11. 역할 확인: `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`와 ADR-0372 판(§7.3). 결과는 둘 다 적는다.
 
 ## 7. 차례와 담당
@@ -324,5 +331,5 @@
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
-| plan | claude-wave-rows-plan | claude-opus-5-5 | 2026-12-04T07:40+09:00 | 2026-12-04T08:10+09:00 |
+| plan | claude-wave-rows-plan | claude-opus-5-5 | 2026-12-04T07:40+09:00 | 2026-12-04T08:25+09:00 |
 | test | claude-wave-rows-test | claude-opus-5-5 | 2026-12-04T08:10+09:00 | 2026-12-04T08:17+09:00 |
