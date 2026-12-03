@@ -24,9 +24,12 @@ export interface TakedownReportActor {
 }
 
 const notFound = (): ProblemError => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
-const conflict = (): ProblemError => new ProblemError({ type: 'compliance-notice-conflict', status: 409, title: '아직 차단하지 않은 통보에는 조치 결과서가 없습니다' });
+// 이름의 제목은 목록(openapi x-peaket-problem-types)과 같게 두고 이 유스케이스의 까닭은 detail에 둔다(PRF-192)
+const conflict = (): ProblemError =>
+  new ProblemError({ type: 'compliance-notice-conflict', status: 409, title: '지금 통보 상태에서는 할 수 없습니다', detail: '아직 차단하지 않은 통보에는 조치 결과서가 없습니다' });
 const invalidKey = (): ProblemError => new ProblemError({ type: 'idempotency-key-invalid', status: 400, title: '멱등 키(Idempotency-Key)가 없거나 형식이 맞지 않습니다' });
-const coreUnavailable = (): ProblemError => new ProblemError({ type: 'compliance-core-unavailable', status: 503, title: 'core-svc 통보 결과 조회에 닿지 못했습니다', retryAfterSeconds: 5 });
+const coreUnavailable = (): ProblemError =>
+  new ProblemError({ type: 'compliance-core-unavailable', status: 503, title: 'core-svc 통보 경로에 닿지 못했습니다', detail: 'core-svc 통보 결과 조회에 닿지 못했습니다', retryAfterSeconds: 5 });
 const storageUnavailable = (): ProblemError => new ProblemError({ type: 'compliance-document-storage-unavailable', status: 503, title: '법정 원본 저장소를 쓸 수 없습니다', retryAfterSeconds: 5 });
 const isUniqueViolation = (e: unknown): boolean => {
   const code = (e as { code?: unknown } | undefined)?.code ?? (e as { cause?: { code?: unknown } } | undefined)?.cause?.code;

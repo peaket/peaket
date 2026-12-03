@@ -80,6 +80,7 @@ export type ProblemType =
   | 'case-cancellation-not-voidable'
   | 'case-cancellation-void-failed'
   | 'case-entry-record-missing'
+  | 'case-link-unavailable'
   | 'case-not-actioned'
   | 'case-not-flagged'
   | 'case-not-refundable'
@@ -102,6 +103,7 @@ export type ProblemType =
   | 'compensation-not-account-pending'
   | 'compensation-transfer-failed'
   | 'compensation-transfer-unavailable'
+  | 'compliance-audit-unavailable'
   | 'compliance-core-unavailable'
   | 'compliance-document-storage-unavailable'
   | 'compliance-document-too-large'
@@ -337,6 +339,8 @@ export type ProblemType =
   | 'payout-retry-approval-required'
   | 'payout-sale-suspended'
   | 'payout-seller-unverified'
+  | 'pg-assignment-invalid'
+  | 'pg-assignment-unavailable'
   | 'pg-balance-unavailable'
   | 'pg-check-unavailable'
   | 'pg-fallback-same-provider'
@@ -515,6 +519,7 @@ export type ProblemType =
   | 'subscription-limit'
   | 'support-unavailable'
   | 'ticket-ended'
+  | 'ticket-issue-not-approved'
   | 'too-many-requests'
   | 'toss-seller-registration-failed'
   | 'totp-enrollment-invalid'
@@ -626,9 +631,10 @@ export const PROBLEM_TYPES = {
   'case-cancellation-not-voidable': { status: 409, title: "이미 환급·무효로 끝난 취소입니다" },
   'case-cancellation-void-failed': { status: 409, title: "취소 행을 무효로 끝내지 못했습니다" },
   'case-entry-record-missing': { status: 409, title: "입장 기록이 없어 취소를 무효로 할 수 없습니다" },
+  'case-link-unavailable': { status: 503, title: "CS 처리함 건을 만들 수 없습니다" },
   'case-not-actioned': { status: 409, title: "조치하지 않은 사건입니다" },
   'case-not-flagged': { status: 409, title: "이상 표시 건이 아닙니다" },
-  'case-not-refundable': { status: 409, title: "미발권 건이 아닙니다" },
+  'case-not-refundable': { status: 409, title: "시스템 잘못 환불 대상 건이 아닙니다" },
   'case-nothing-to-refund': { status: 409, title: "환급할 남은 금액이 없습니다" },
   'case-result-note-required': { status: 422, title: "결과 메모를 적어 주세요" },
   'case-status-transition-invalid': { status: 422, title: "지금 상태에서 바꿀 수 없는 상태입니다" },
@@ -648,6 +654,7 @@ export const PROBLEM_TYPES = {
   'compensation-not-account-pending': { status: 409, title: "배상 계좌를 기다리는 건이 아닙니다" },
   'compensation-transfer-failed': { status: 422, title: "배상금 송금이 실패했습니다. 고객센터가 이어 봅니다" },
   'compensation-transfer-unavailable': { status: 503, title: "지금은 배상금을 보낼 수 없습니다" },
+  'compliance-audit-unavailable': { status: 503, title: "통보 감사 기록을 남기지 못했습니다" },
   'compliance-core-unavailable': { status: 503, title: "core-svc 통보 경로에 닿지 못했습니다" },
   'compliance-document-storage-unavailable': { status: 503, title: "법정 원본 저장소를 쓸 수 없습니다" },
   'compliance-document-too-large': { status: 413, title: "원본은 한 파일 20MB까지 올릴 수 있습니다" },
@@ -710,7 +717,7 @@ export const PROBLEM_TYPES = {
   'external-post-source-invalid': { status: 422, title: "신고 출처가 올바르지 않습니다" },
   'external-post-view-unavailable': { status: 409, title: "보기용 사본을 만들 수 없는 게시물입니다" },
   'first-partner-account-must-be-admin': { status: 422, title: "파트너사의 첫 계정은 관리자여야 합니다" },
-  'forbidden': { status: 403, title: "ops-svc만 부를 수 있습니다" },
+  'forbidden': { status: 403, title: "권한이 없습니다" },
   'fraud-action-requires-case-request': { status: 422, title: "FRAUD_ACTION은 사건 조치 요청 경로로만 만듭니다" },
   'fraud-approver-ineligible': { status: 403, title: "이 사건을 승인할 수 없는 계정입니다" },
   'fraud-case-exists': { status: 409, title: "이 묶음으로 만든 사건이 이미 있습니다" },
@@ -883,6 +890,8 @@ export const PROBLEM_TYPES = {
   'payout-retry-approval-required': { status: 409, title: "금액이나 셀러를 바꾼 재요청은 새 지급 묶음 승인이 필요합니다" },
   'payout-sale-suspended': { status: 409, title: "판매 중지된 공연의 정산서라 지급할 수 없습니다" },
   'payout-seller-unverified': { status: 409, title: "판매자 확인이 끝나지 않아 정산 계좌를 받을 수 없습니다" },
+  'pg-assignment-invalid': { status: 422, title: "결제사 지정 입력이 올바르지 않습니다" },
+  'pg-assignment-unavailable': { status: 503, title: "결제사 지정을 쓸 수 없습니다" },
   'pg-balance-unavailable': { status: 503, title: "결제사 잔액을 확인할 수 없습니다" },
   'pg-check-unavailable': { status: 503, title: "결제사 지정을 지금 확인할 수 없습니다" },
   'pg-fallback-same-provider': { status: 422, title: "대체 결제사가 기본 결제사와 같은 하위 결제사를 거칩니다" },
@@ -1061,6 +1070,7 @@ export const PROBLEM_TYPES = {
   'subscription-limit': { status: 422, title: "알림 신청 수를 넘었습니다" },
   'support-unavailable': { status: 503, title: "문의 연결을 사용할 수 없습니다" },
   'ticket-ended': { status: 409, title: "이미 끝난 티켓입니다" },
+  'ticket-issue-not-approved': { status: 409, title: "발권할 수 있는 주문 상태가 아닙니다" },
   'too-many-requests': { status: 429, title: "24시간 안에 이미 다시 받았습니다" },
   'toss-seller-registration-failed': { status: 502, title: "결제사 셀러 등록에 실패했습니다" },
   'totp-enrollment-invalid': { status: 410, title: "인증 앱 다시 등록을 처음부터 해 주세요" },

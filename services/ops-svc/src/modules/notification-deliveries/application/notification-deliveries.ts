@@ -66,7 +66,8 @@ export function resendProblemOf(e: NotificationCoreProblem): ProblemError {
     case 'FORBIDDEN':
       return problem('forbidden', 403, '다시 보내기는 CS 책임자(cs_lead)만 합니다');
     case 'NOT_FOUND':
-      return problem('not-found', 404, '알림 배송을 찾을 수 없습니다');
+      // 받는 층의 배송 ID 형식 404와 같은 응답이다(목록 제목, 까닭은 detail, PRF-192)
+      return new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다', detail: '알림 배송을 찾을 수 없습니다' });
     case 'INVALID':
       return problem('invalid-reason', 422, '다시 보내는 사유는 1~200자입니다');
     case 'RATE_LIMITED':

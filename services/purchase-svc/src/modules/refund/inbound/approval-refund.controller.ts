@@ -19,6 +19,8 @@ const InputBody = z
   })
   .strict();
 const Result = z.object({ status: z.enum(['REFUNDED', 'REFUND_PENDING', 'REQUESTED']), cancellationId: z.string(), refundAmount: z.number().int() });
+/** forbidden은 일반 이름이라 목록 제목을 쓰고 이 경로의 까닭은 detail에 둔다(PRF-192) */
+const callerForbidden = (): ProblemError => new ProblemError({ type: 'forbidden', status: 403, title: '권한이 없습니다', detail: 'ops-svc만 부를 수 있습니다' });
 
 @Controller('internal/v1/approval-refunds')
 @UseGuards(InternalTokenGuard)
@@ -30,7 +32,7 @@ export class ApprovalRefundController {
   @Roles(['public'])
   @ContractRouteSchema({ responses: { 200: Result } })
   async execute(@Param('approvalId') approvalId: string, @ContractBody(InputBody) body: z.output<typeof InputBody>, @Req() request: FastifyRequest) {
-    if (request.headers['x-peaket-caller'] !== 'ops-svc') throw new ProblemError({ type: 'forbidden', status: 403, title: 'ops-svc만 부를 수 있습니다' });
+    if (request.headers['x-peaket-caller'] !== 'ops-svc') throw callerForbidden();
     if (typeof approvalId !== 'string' || approvalId.length === 0 || approvalId.length > 64) throw new ProblemError({ type: 'approval-id-invalid', status: 400, title: '승인 ID가 맞지 않습니다' });
     return this.refunds.execute(approvalId, body);
   }
@@ -49,7 +51,7 @@ export class ApprovalCancellationVoidController {
   @Roles(['public'])
   @ContractRouteSchema({ responses: { 200: VoidResult } })
   async execute(@Param('cancellationId') cancellationId: string, @Req() request: FastifyRequest) {
-    if (request.headers['x-peaket-caller'] !== 'ops-svc') throw new ProblemError({ type: 'forbidden', status: 403, title: 'ops-svc만 부를 수 있습니다' });
+    if (request.headers['x-peaket-caller'] !== 'ops-svc') throw callerForbidden();
     const voided = await this.voidCancellation.execute(cancellationId);
     return { voided };
   }

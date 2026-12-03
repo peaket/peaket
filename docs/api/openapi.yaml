@@ -351,6 +351,8 @@ x-peaket-problem-types:
     settlement-dependency-unavailable: { status: 503, title: "정산 서비스에 연결하지 못했습니다" }
     settlement-dispute-window-closed: { status: 409, title: "이의 기간이 끝났습니다" }
     settlement-not-disputable: { status: 409, title: "지금은 이의를 낼 수 없는 정산서입니다" }
+    pg-assignment-invalid: { status: 422, title: "결제사 지정 입력이 올바르지 않습니다" }
+    pg-assignment-unavailable: { status: 503, title: "결제사 지정을 쓸 수 없습니다" }
     pg-fallback-same-provider: { status: 422, title: "대체 결제사가 기본 결제사와 같은 하위 결제사를 거칩니다" }
     pg-unavailable: { status: 503, title: "결제를 잠시 시작할 수 없습니다" }
     pickup-slot-unavailable: { status: 422, title: "고를 수 없는 수령 시간대입니다" }
@@ -533,11 +535,13 @@ x-peaket-problem-types:
     case-entry-record-missing: { status: 409, title: "입장 기록이 없어 취소를 무효로 할 수 없습니다" }
     case-cancellation-void-failed: { status: 409, title: "취소 행을 무효로 끝내지 못했습니다" }
     case-nothing-to-refund: { status: 409, title: "환급할 남은 금액이 없습니다" }
-    case-not-refundable: { status: 409, title: "미발권 건이 아닙니다" }
+    case-not-refundable: { status: 409, title: "시스템 잘못 환불 대상 건이 아닙니다" }
     compliance-notice-conflict: { status: 409, title: "지금 통보 상태에서는 할 수 없습니다" }
     compliance-core-unavailable: { status: 503, title: "core-svc 통보 경로에 닿지 못했습니다" }
-    forbidden: { status: 403, title: "ops-svc만 부를 수 있습니다" }
+    compliance-audit-unavailable: { status: 503, title: "통보 감사 기록을 남기지 못했습니다" }
+    forbidden: { status: 403, title: "권한이 없습니다" }
     booking-number-exhausted: { status: 503, title: "오늘 예매번호가 모두 소진되어 주문을 받을 수 없습니다" }
+    case-link-unavailable: { status: 503, title: "CS 처리함 건을 만들 수 없습니다" }
     investigation-link-unavailable: { status: 503, title: "조사 사건 연결을 쓸 수 없습니다" }
     fraud-case-not-found: { status: 404, title: "조사 사건을 찾을 수 없습니다" }
     appeal-state-invalid: { status: 409, title: "지금 상태에서는 소명을 낼 수 없습니다" }
@@ -549,6 +553,7 @@ x-peaket-problem-types:
     approval-id-invalid: { status: 400, title: "승인 ID가 맞지 않습니다" }
     order-item-not-found: { status: 404, title: "주문 항목을 찾지 못했습니다" }
     order-not-found: { status: 404, title: "주문을 찾지 못했습니다" }
+    ticket-issue-not-approved: { status: 409, title: "발권할 수 있는 주문 상태가 아닙니다" }
     cancellation-not-found: { status: 404, title: "취소를 찾을 수 없습니다" }
     access-finding-self-resolution: { status: 403, title: "점검 대상 본인은 종결할 수 없습니다. 다른 commander가 종결합니다" }
     access-review-state-conflict: { status: 409, title: "지금 접속기록 점검 상태에서는 할 수 없습니다" }
@@ -6419,7 +6424,7 @@ paths:
   /v1/ops/cases/{caseId}/system-refund:
     post: { operationId: createOpsCaseSystemRefund, tags: [ops], x-peaket-roles: [cs_lead], summary: "TICKET_NOT_ISSUED·CHARGED_ON_CLOSED_ORDER 시스템 잘못 환불 승인 업무(CS 팀장)", description: "GAT-300, F-06-3 IR-11, PRF-175. 결제 뒤 미발권(TICKET_NOT_ISSUED)이나 닫힌 주문에 과금(CHARGED_ON_CLOSED_ORDER) 건에서 그 주문의 남은 환급액으로 시스템 잘못 환불(SYSTEM_FAULT_REFUND, reasonCode는 건 종류) 승인 업무를 만들고 CS 건을 해결한다. 남은 환급액이 0이면 409 case-nothing-to-refund이고 건은 그대로다(ADR-0106 결정 3, ADR-0400)", security: [{ opsCookie: [] }], parameters: [{ name: caseId, in: path, required: true, schema: { type: string } }], requestBody: { required: true, content: { application/json: { schema: { additionalProperties: false, type: object, required: [reason], properties: { reason: { type: string, minLength: 1, maxLength: 2000 } } } } } }, responses: { '201': { description: "승인 업무", content: { application/json: { schema: { $ref: '#/components/schemas/ApprovalRequest' } } } }, '403': { $ref: '#/components/responses/Problem', description: "cs_lead가 아님" }, '404': { $ref: '#/components/responses/Problem', description: "없는 건" }, '409': { $ref: '#/components/responses/Problem', description: "TICKET_NOT_ISSUED·CHARGED_ON_CLOSED_ORDER가 아님, 남은 환급액 없음" } } }
   /v1/ops/cases/{caseId}/ticket-reissue:
-    post: { operationId: createOpsCaseTicketReissue, tags: [ops], x-peaket-roles: [cs_agent, cs_lead], summary: "결제 뒤 미발권 다시 발권(CS 담당자)", description: "GAT-300, F-06-3 T3. TICKET_NOT_ISSUED 건의 주문을 purchase-svc 발권 재시도 큐에 지금 다시 넣는다. 건은 닫지 않고, 발권이 끝나면 CS 담당자가 해결로 닫는다. 주문이 APPROVED가 아니면 409, 발권 큐 행이 없으면 404, purchase 연결이 없거나 실패하면 503이다", security: [{ opsCookie: [] }], parameters: [{ name: caseId, in: path, required: true, schema: { type: string } }], responses: { '202': { description: "다시 발권을 요청함", content: { application/json: { schema: { type: object, required: [status, orderId], properties: { status: { type: string, enum: [REQUEUED] }, orderId: { type: string } } } } } }, '403': { $ref: '#/components/responses/Problem', description: "CS 담당자가 아님" }, '404': { $ref: '#/components/responses/Problem', description: "없는 건, 또는 발권 큐 행이 없는 주문" }, '409': { $ref: '#/components/responses/Problem', description: "TICKET_NOT_ISSUED가 아니거나 이미 닫힌 건, 또는 주문이 APPROVED가 아님" }, '503': { $ref: '#/components/responses/Problem', description: "다시 발권 연결 없음·purchase-svc 장애" } } }
+    post: { operationId: createOpsCaseTicketReissue, tags: [ops], x-peaket-roles: [cs_agent, cs_lead], summary: "결제 뒤 미발권 다시 발권(CS 담당자)", description: "GAT-300, F-06-3 T3. TICKET_NOT_ISSUED 건의 주문을 purchase-svc 발권 재시도 큐에 지금 다시 넣는다. 건은 닫지 않고, 발권이 끝나면 CS 담당자가 해결로 닫는다. 주문이 APPROVED가 아니면 409, 발권 큐 행이 없으면 404, purchase 연결이 없거나 실패하면 503이다", security: [{ opsCookie: [] }], parameters: [{ name: caseId, in: path, required: true, schema: { type: string } }], responses: { '202': { description: "다시 발권을 요청함", content: { application/json: { schema: { type: object, required: [status, orderId], properties: { status: { type: string, enum: [REQUEUED] }, orderId: { type: string } } } } } }, '403': { $ref: '#/components/responses/Problem', description: "CS 담당자가 아님" }, '404': { $ref: '#/components/responses/Problem', description: "없는 건(not-found), 또는 발권 큐 행이 없는 주문(order-not-found)" }, '409': { $ref: '#/components/responses/Problem', description: "TICKET_NOT_ISSUED가 아니면 case-action-not-applicable, 이미 닫힌 건이면 case-already-resolved, 주문이 APPROVED가 아니면 ticket-issue-not-approved" }, '503': { $ref: '#/components/responses/Problem', description: "purchase-unavailable(다시 발권 연결 없음·purchase-svc 장애)" } } }
   /v1/ops/cases/{caseId}/replies:
     post: { operationId: createOpsCaseReply, tags: [ops], x-peaket-roles: [cs_agent], summary: "문의 답변·진행 경과 남기기(CS 담당자, 문의가 이어진 건만)", description: "FR-057, FR-069, POL-038, 추천 적용 2026-10-19, ADR-0066. kind ANSWER는 답변, PROGRESS는 진행 경과다. 문의가 이어진 건(INQUIRY와 문의로 접수한 DISPUTE·MINOR_CONTRACT_CANCEL)만 받고 그 밖은 409. CS 담당자(cs_agent)만(docs/planning/03 §3). ops-svc가 권한과 감사 로그(담당자 관리 계정 ID)를 처리한 뒤 core-svc support 모듈 내부 API로 기록을 넣고 팬에게 알린다(앱 알림·이메일). 팬에게는 '피켓 고객센터'로만 보이고 담당자 이름은 싣지 않는다. ANSWER면 문의가 답변 완료가 되고 답변 뒤 14일 [가정] 동안 추가 문의가 없으면 닫힌다. 담당자가 문의를 닫을 때는 PATCH /v1/ops/cases/{caseId}의 status RESOLVED다. 분쟁 건은 진행 경과 3영업일·결과 10영업일 기한을 지킨다(전자상거래법 §20③, 시행령 §25의2). 휴대폰 화면은 보기만 한다(docs/design/d5 §3.9)", security: [{ opsCookie: [] }], parameters: [{ name: caseId, in: path, required: true, schema: { type: string } }, { $ref: '#/components/parameters/IdempotencyKey' }], requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CaseReply' } } } }, responses: { '201': { description: 기록됨, content: { application/json: { schema: { $ref: '#/components/schemas/InquiryMessage' } } } }, '403': { $ref: '#/components/responses/Problem', description: "CS 담당자가 아님" }, '404': { $ref: '#/components/responses/Problem', description: 없는 건 }, '409': { $ref: '#/components/responses/Problem', description: "문의가 이어진 건이 아님·닫힌 문의" }, '422': { $ref: '#/components/responses/Problem', description: "본문 1~2,000자 밖" } } }
   /v1/ops/reviews/{reviewId}:

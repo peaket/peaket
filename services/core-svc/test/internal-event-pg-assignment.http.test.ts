@@ -63,12 +63,13 @@ describe('F-07-4 명령 12 core 회차 결제사 반영(HTTP)', () => {
     const e = event();
     const unknown = await put(e.eventId, { primary: 'KAKAO' });
     expect(unknown.statusCode).toBe(422);
-    expect(problem(unknown).type).toMatch(/invalid-pg-assignment$/);
+    // payment-svc 지정 쓰기와 같은 뜻이라 목록의 이름 하나를 쓴다(PRF-192)
+    expect(problem(unknown)).toMatchObject({ type: expect.stringMatching(/\/pg-assignment-invalid$/), title: '결제사 지정 입력이 올바르지 않습니다' });
     expect(problem(unknown)).toMatchObject({ detail: 'primary' });
 
     const same = await put(e.eventId, { primary: 'TOSS', fallback: 'TOSS' });
     expect(same.statusCode).toBe(422);
-    expect(problem(same).type).toMatch(/invalid-pg-assignment$/);
+    expect(problem(same).type).toMatch(/\/pg-assignment-invalid$/);
     expect(problem(same)).toMatchObject({ detail: 'fallback' });
     expect(repo.events.get(e.eventId)?.pgPrimary).toBeUndefined();
   });

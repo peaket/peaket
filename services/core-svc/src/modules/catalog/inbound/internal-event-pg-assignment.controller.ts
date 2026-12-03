@@ -1,6 +1,6 @@
 // 받는 층: ops-svc 운영 명령 12(PG_ASSIGN)가 회차 결제사 지정 정본(event.pg_primary·pg_fallback)을 고치는 내부 HTTP 경로(F-07-4).
 // 판매 설정 읽기·판매 중지·재개와 같은 내부 토큰 가드(InternalToken401Guard)를 쓴다. 게이트웨이 HTTPRoute에 없고 클러스터 안에서만 닿는다.
-// 모르는 회차는 404, 모르는 결제사 값·기본과 같은 대체는 422 invalid-pg-assignment다. 응답은 always no-store이고 감사 로그는 유스케이스가 남긴다.
+// 모르는 회차는 404, 모르는 결제사 값·기본과 같은 대체는 422 pg-assignment-invalid다. 응답은 always no-store이고 감사 로그는 유스케이스가 남긴다.
 import { Body, Controller, HttpCode, Param, Put, Res, UseGuards } from '@nestjs/common';
 import { ContractBody, ContractRouteSchema, Roles } from '@peaket/platform';
 import type { FastifyReply } from 'fastify';

@@ -15,7 +15,7 @@ import { CaseReplies } from '../application/case-replies.js';
 import { ApprovalLifecycle } from '../../approvals/index.js';
 import { DECIDE_VERIFICATION_APPEAL, VerificationAppealDecision } from '../application/verification-appeal-decision.js';
 import { CS_CASE_STATUSES } from '../domain/cs-case.js';
-import { TICKET_ISSUE_REQUEUE, type TicketIssueRequeue } from '../domain/ticket-reissue.js';
+import { TICKET_ISSUE_REQUEUE, type TicketIssueRequeue, type TicketIssueRequeueResult } from '../domain/ticket-reissue.js';
 
 const CASE_ROLES = ['operator', 'commander', 'cs_agent', 'cs_lead'] as const;
 /**
@@ -207,11 +207,20 @@ export class OpsCasesController {
   @ContractRouteSchema({ responses: { 202: z.object({ status: z.literal('REQUEUED'), orderId: z.string() }) } })
   async ticketReissue(@Param('caseId') caseId: string, @CurrentPrincipal() me: Principal) {
     const before = await this.cases.get(actorOf(me), caseId);
-    if (before.view.kind !== 'TICKET_NOT_ISSUED') throw new ProblemError({ type: 'case-not-reissuable', status: 409, title: '미발권 건이 아닙니다' });
-    if (before.view.status === 'RESOLVED') throw new ProblemError({ type: 'case-not-reissuable', status: 409, title: '이미 닫힌 건입니다' });
-    if (!this.ticketReissuePort) throw new ProblemError({ type: 'ticket-reissue-unavailable', status: 503, title: '다시 발권 연결을 사용할 수 없습니다' });
-    const result = await this.ticketReissuePort.requeue(before.view.targetRef);
-    if (result === 'not-found') throw new ProblemError({ type: 'order-not-found', status: 404, title: '발권 대기 주문을 찾지 못했습니다' });
+    // 오류 이름은 목록(openapi x-peaket-problem-types)의 기존 이름을 쓰고 이 경로의 사정은 detail에 둔다(PRF-192)
+    if (before.view.kind !== 'TICKET_NOT_ISSUED') {
+      throw new ProblemError({ type: 'case-action-not-applicable', status: 409, title: '이 건 종류에는 이 처리가 없습니다', detail: '다시 발권은 미발권(TICKET_NOT_ISSUED) 건만 합니다' });
+    }
+    if (before.view.status === 'RESOLVED') throw new ProblemError({ type: 'case-already-resolved', status: 409, title: '이미 해결한 건입니다' });
+    if (!this.ticketReissuePort) throw new ProblemError({ type: 'purchase-unavailable', status: 503, title: 'purchase-svc에 연결하지 못했습니다', detail: '다시 발권 연결이 조립되지 않았습니다' });
+    let result: TicketIssueRequeueResult;
+    try {
+      result = await this.ticketReissuePort.requeue(before.view.targetRef);
+    } catch {
+      // purchase 5xx·시간 초과·연결 실패(openapi createOpsCaseTicketReissue 503)
+      throw new ProblemError({ type: 'purchase-unavailable', status: 503, title: 'purchase-svc에 연결하지 못했습니다', detail: '다시 발권 요청이 purchase-svc에 닿지 못했습니다' });
+    }
+    if (result === 'not-found') throw new ProblemError({ type: 'order-not-found', status: 404, title: '주문을 찾지 못했습니다', detail: '발권 큐 행이 없는 주문입니다' });
     if (result === 'not-approved') throw new ProblemError({ type: 'ticket-issue-not-approved', status: 409, title: '발권할 수 있는 주문 상태가 아닙니다' });
     return { status: 'REQUEUED' as const, orderId: before.view.targetRef };
   }

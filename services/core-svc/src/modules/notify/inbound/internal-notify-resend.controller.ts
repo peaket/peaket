@@ -29,7 +29,8 @@ export class InternalNotifyResendController {
   @ContractRouteSchema({ responses: { 202: InternalNotifyResendResponse } })
   async resend(@Body() body: unknown, @Headers('idempotency-key') idempotencyKey?: string): Promise<z.output<typeof InternalNotifyResendResponse>> {
     const parsed = InternalNotifyResendBody.safeParse(body);
-    if (!parsed.success) throw new ProblemError({ type: 'invalid-reason', status: 422, title: '다시 보내기 요청이 올바르지 않습니다', detail: '사유는 1~200자이고 배송·행위자가 필요합니다' });
+    // ops 어댑터는 core 422만 사유 오류로 옮기고 400은 503으로 닫으므로 422 invalid-reason을 지킨다(목록 제목, PRF-192)
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-reason', status: 422, title: '다시 보내는 사유가 올바르지 않습니다', detail: '사유는 1~200자이고 배송·행위자가 필요합니다' });
     try {
       return await this.resends.run({
         ...parsed.data,
@@ -45,9 +46,10 @@ export class InternalNotifyResendController {
 
 function problemOf(e: unknown): unknown {
   if (!(e instanceof NotifyResendProblem)) return e;
-  if (e.code === 'FORBIDDEN') return new ProblemError({ type: 'forbidden', status: 403, title: 'CS 책임자만 다시 보낼 수 있습니다' });
-  if (e.code === 'NOT_FOUND') return new ProblemError({ type: 'not-found', status: 404, title: '알림 배송을 찾을 수 없습니다' });
-  if (e.code === 'INVALID') return new ProblemError({ type: 'invalid-reason', status: 422, title: '다시 보내기 사유가 올바르지 않습니다' });
+  // 일반 이름(forbidden·not-found)은 목록 제목을 쓰고 까닭은 detail에 둔다(PRF-192)
+  if (e.code === 'FORBIDDEN') return new ProblemError({ type: 'forbidden', status: 403, title: '권한이 없습니다', detail: 'CS 책임자만 다시 보낼 수 있습니다' });
+  if (e.code === 'NOT_FOUND') return new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다', detail: '알림 배송을 찾을 수 없습니다' });
+  if (e.code === 'INVALID') return new ProblemError({ type: 'invalid-reason', status: 422, title: '다시 보내는 사유가 올바르지 않습니다' });
   if (e.code === 'RATE_LIMITED') {
     return new ProblemError({ type: 'notification-resend-rate-limited', status: 429, title: '다시 보내기 한도를 넘었습니다', ...(e.retryAfterSeconds !== undefined ? { retryAfterSeconds: e.retryAfterSeconds } : {}) });
   }
