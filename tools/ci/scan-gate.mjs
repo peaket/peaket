@@ -147,7 +147,7 @@ export function readFindings(inputs, tool) {
       });
     });
   }
-  // IaC 설정 검사는 같은 차트를 두 값으로 그리므로(deploy·chart-ci) 같은 (규칙, 경로, 줄) 결과를 하나로 센다(다시 보기 7).
+  // IaC 설정 검사는 같은 차트를 여러 값으로 그리므로(deploy·chart-ci·chart-ci-keda) 같은 (규칙, 경로, 줄) 결과를 하나로 센다(다시 보기 7).
   // DAST는 같은 규칙·주소가 인스턴스마다 올 수 있어 하나로 센다(ADR-0323).
   if (tool === 'trivy-config' || tool === 'zap') {
     const seen = new Set();
