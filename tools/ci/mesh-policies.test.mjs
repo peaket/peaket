@@ -359,6 +359,36 @@ test('MG-09 인자: 인자 없음·--write --check·--bogus·--root 뒤 폴더 �
   }
 });
 
+// ===================== MG-11 배포 값의 앱 포트(2026-12-03, 계획 docs/review/plans/W12-mesh.md '잔여 2026-12-03') =====================
+
+test('D-T36 MG-11 배포 값 service.port: REST 없이 업무 gRPC만 여는 image-worker는 업무 gRPC 포트 50051이면 0이고 8080이면 1과 그 파일을 보이며, admission-ctrl은 원천 REST 8080과 같아야 해서 원천에서 rest를 빼면 1이다(ADR-0285 결정 6과 그 보충)', () => {
+  const IMAGE = 'deploy/workloads/image-worker/values.yaml';
+  const ADMISSION = 'deploy/workloads/admission-ctrl/values.yaml';
+  // 저장소 그대로: 둘 다 정본 포트라 통과한다(빈 통과가 아니게 두 파일의 service.port를 먼저 본다)
+  {
+    const root = fixture();
+    assert.equal(parse(readIn(root, IMAGE))?.service?.port, 50051, `${IMAGE} service.port`);
+    assert.equal(parse(readIn(root, ADMISSION))?.service?.port, 8080, `${ADMISSION} service.port`);
+    const c = run(root, '--check');
+    assert.equal(c.status, 0, `저장소 복사본 --check: ${c.out}`);
+  }
+  // image-worker를 REST 포트 8080으로 적은 판: 업무 gRPC 포트와 달라 막는다
+  {
+    const root = fixture();
+    writeIn(root, IMAGE, readIn(root, IMAGE).replace(/^(\s*)port: 50051$/m, '$1port: 8080'));
+    assert.equal(parse(readIn(root, IMAGE))?.service?.port, 8080, '시험 판의 image-worker service.port');
+    assertBlocked(root, [IMAGE, 'service.port 8080'], 'image-worker service.port 8080');
+  }
+  // admission-ctrl 원천에서 앱 포트(rest)를 뺀 판: service.port 8080을 견줄 원천 포트가 없어 막는다
+  {
+    const root = fixture();
+    editSource(root, (s) => {
+      delete s.workloads['admission-ctrl'].ports.rest;
+    });
+    assertBlocked(root, [ADMISSION, 'service.port 8080'], 'admission-ctrl 원천 rest 없음');
+  }
+});
+
 // ===================== MG-10 =====================
 
 /** 워크플로의 run 줄(주석 줄을 뺀다)과 그 단계·잡 */

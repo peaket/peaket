@@ -108,6 +108,7 @@ const INTERNAL_HTTP = [
  * docs/api/proto/README.md:39 '부르는 쪽 확인', §3 '호출 목록'(:65-122) 첫 칸, docs/architecture.md:743·:290, docs/features/payment.md:720.
  * 배상 송금(CompensationTransferService)은 메서드 단위다: RequestCompensationTransfer는 purchase-svc만 부르고 GetCompensationTransfer는 부르는 쪽이 없다
  * (ADR-0317 결정 1, docs/api/proto/README.md §3 '호출 목록' purchase-svc → payment-svc 행 :75, docs/features/transfer-refund.md §5 '배상 계좌 입력').
+ * 2026-12-03 메시 원천 맞추기(계획 docs/review/plans/W12-mesh.md '잔여 2026-12-03' T1~T12): proto 서비스·메서드 머리 주석과 §3에서 부르는 쪽을 더했다.
  */
 const GRPC = {
   'core-svc': {
@@ -115,6 +116,10 @@ const GRPC = {
     'peaket.core.v1.BookingRestrictionViewService': ['ops-svc'],
     'peaket.core.v1.CatalogAdminService': ['ops-svc'],
     'peaket.core.v1.FraudAppealViewService': ['ops-svc'],
+    // 흡수 계정 완료 통지: identity-svc만(core.proto 머리 주석, POL-034, docs/features/identity.md §2.1·§22, 2026-12-03 메시 원천 맞추기)
+    'peaket.core.v1.MergeNoticeService': ['identity-svc'],
+    // 알림 템플릿 제공자 제출·상태 확인: ops-svc만(core.proto 머리 주석, docs/api/proto/README.md §3 F-06-11 행, ADR-0391 결정 5)
+    'peaket.core.v1.NotificationTemplateService': ['ops-svc'],
     'peaket.core.v1.ReviewModerationService': ['ops-svc'],
     'peaket.core.v1.SaleReviewService': ['ops-svc'],
     'peaket.core.v1.SupportCaseService': ['ops-svc'],
@@ -126,12 +131,17 @@ const GRPC = {
     'peaket.identity.v1.AdminDesignationService': ['ops-svc'],
     'peaket.identity.v1.AdminSessionService': ['ops-svc'],
     'peaket.identity.v1.ContactRefService': ['purchase-svc'],
+    // 팬 조회(SCR-066, F-06-5): ops-svc만(identity.proto 머리 주석)
+    'peaket.identity.v1.FanAccountService': ['ops-svc'],
     'peaket.identity.v1.IdentityService': ['purchase-svc'],
     'peaket.identity.v1.InvestigationRefService': ['inv-ingest'],
-    'peaket.identity.v1.MemberCodeService': ['core-svc'],
-    'peaket.identity.v1.RecipientQueryService': ['core-notify-sender'],
+    // 판매 자격 명단(core-svc, ADR-0261 결정 6)과 양도 받는 사람 회원 코드 찾기(ticket-svc, BUILD_ORDER GAT-050, docs/features/transfer-refund.md §4)
+    'peaket.identity.v1.MemberCodeService': ['core-svc', 'ticket-svc'],
+    // 받는 사람 묶음은 알림 발송 워커, 휴대폰 찾기는 양도(ticket-svc), 닉네임은 양도와 후기(core-svc)(docs/api/proto/README.md §3, ADR-0402 결정 2)
+    'peaket.identity.v1.RecipientQueryService': { BatchGetRecipients: ['core-notify-sender'], ResolvePhone: ['ticket-svc'], BatchGetNicknames: ['ticket-svc', 'core-svc'] },
     'peaket.identity.v1.RestrictedCiHoldService': ['ops-svc'],
-    'peaket.identity.v1.ReverificationCheckService': ['queue-svc'],
+    // 추가 검증 재통과는 queue-svc, 부스 재발급 대조 토큰은 ticket-svc(identity.proto rpc 주석, docs/features/identity.md §6.1, docs/features/offline-gate.md §9.1, F-05-12)
+    'peaket.identity.v1.ReverificationCheckService': { CheckReverification: ['queue-svc'], VerifyBoothReverification: ['ticket-svc'] },
     'peaket.identity.v1.ScannerSessionCheckService': ['ticket-svc'],
     'peaket.identity.v1.ScannerSessionQueryService': ['ops-svc'],
     'peaket.identity.v1.SessionService': ['web'],
@@ -165,6 +175,8 @@ const GRPC = {
   },
   'queue-svc': {
     'peaket.queue.v1.BookingRestrictionService': ['ops-svc'],
+    // 팬 조회의 대기 참여 이력: ops-svc만(queue.proto 머리 주석, SCR-066)
+    'peaket.queue.v1.FanQueueQueryService': ['ops-svc'],
     'peaket.queue.v1.PriorityGrantService': ['ops-svc', 'purchase-svc'],
     'peaket.queue.v1.QueueService': ['trust-svc'],
     'peaket.queue.v1.VerificationAppealService': ['ops-svc'],
@@ -172,13 +184,20 @@ const GRPC = {
   'seatmap-worker': { 'peaket.seatmap.v1.SeatmapImportService': ['core-svc'] },
   'ticket-svc': {
     'peaket.ticket.v1.AccountMergeCheckService': ['identity-svc'],
+    // 팬 조회의 티켓·양도 읽기: ops-svc만(ticket.proto 머리 주석, SCR-066)
+    'peaket.ticket.v1.FanTicketQueryService': ['ops-svc'],
     'peaket.ticket.v1.ScannerDeviceLookupService': ['identity-svc'],
     'peaket.ticket.v1.ScannerDeviceService': ['ops-svc'],
     'peaket.ticket.v1.TicketReclaimService': ['ops-svc'],
+    // 연기 확정 시작의 양도 요청 철회: purchase-svc만(ticket.proto 머리 주석, F-05-11, docs/features/transfer-refund.md §5)
+    'peaket.ticket.v1.TicketTransferService': ['purchase-svc'],
+    // 탈퇴 참여자(ticket 몫): identity-svc만(ticket.proto 머리 주석, docs/features/identity.md §8)
+    'peaket.ticket.v1.WithdrawalParticipantService': ['identity-svc'],
     'peaket.ticket.v1.TicketService': {
       IssueTickets: ['purchase-svc'],
       BlockTicketIssuance: ['purchase-svc'],
-      VoidTickets: ['purchase-svc'],
+      // 입금 오류 되돌림(purchase-svc)과 FLAGGED 취소 무효(ops-svc, F-06-3 IR-30)(ticket.proto VoidTickets 주석)
+      VoidTickets: ['purchase-svc', 'ops-svc'],
       CancelTickets: ['purchase-svc'],
       OperatorCancelTickets: ['purchase-svc'],
       EventCancelTickets: ['purchase-svc'],
@@ -187,6 +206,10 @@ const GRPC = {
       ListHeldTickets: ['core-svc'],
       // 월렛 목록은 ticket-svc HTTP가 받는다(offline-gate §2 '월렛 목록 서버', proto README §3 '(부르는 쪽 없음)', FIX-wallet-tickets)
       ListTickets: [],
+      // 부정 예매 사건의 결제자별 표 나열(F-04-13)과 양도 회수 승인 전 대상 확인·실행(F-06-3): ops-svc만(ticket.proto rpc 주석)
+      ListFraudTickets: ['ops-svc'],
+      GetReclaimBasis: ['ops-svc'],
+      ReclaimTransfer: ['ops-svc'],
     },
     'peaket.ticket.v1.TransferLockService': ['ops-svc'],
   },
@@ -760,7 +783,7 @@ test('MS-08 proto 대조: ControlReceiver를 뺀 proto 서비스는 모두 정�
   for (const w of WORKLOADS) for (const m of control.methods) assert.equal(waypointAllowed(mesh, w, `/${CONTROL_SERVICE}/${m}`).size, 0, `${w} 웨이포인트에 ${CONTROL_SERVICE}/${m} 경로`);
 });
 
-test('MS-09 부르는 쪽 표 대조: proto 메서드마다 웨이포인트가 받는 주체가 정본 표(서비스·메서드 → 부르는 쪽)와 같다(TicketService/ListTickets는 아무도 없음(FIX-wallet-tickets), IssueTickets에 web 없음, VoidTickets는 purchase-svc, 배상 송금은 RequestCompensationTransfer만 purchase-svc이고 GetCompensationTransfer는 아무도 없음)', () => {
+test('MS-09 부르는 쪽 표 대조: proto 메서드마다 웨이포인트가 받는 주체가 정본 표(서비스·메서드 → 부르는 쪽)와 같다(TicketService/ListTickets는 아무도 없음(FIX-wallet-tickets), IssueTickets에 web 없음, VoidTickets는 purchase-svc·ops-svc, 배상 송금은 RequestCompensationTransfer만 purchase-svc이고 GetCompensationTransfer는 아무도 없음)', () => {
   const mesh = meshObjects();
   const table = methodTable();
   assert.ok(table.size > 80, `정본 표가 너무 작다(${table.size})`);
@@ -773,7 +796,7 @@ test('MS-09 부르는 쪽 표 대조: proto 메서드마다 웨이포인트가 �
   const t = (m) => sorted(waypointAllowed(mesh, 'ticket-svc', `/peaket.ticket.v1.TicketService/${m}`));
   assert.deepEqual(t('ListTickets'), [], 'TicketService/ListTickets를 받는 주체가 있다(부르는 쪽 없음, 최소 권한)');
   assert.ok(!t('IssueTickets').includes(principalOf('web')), 'IssueTickets에 web이 있다(메서드 단위를 버렸다)');
-  assert.deepEqual(t('VoidTickets'), [principalOf('purchase-svc')]);
+  assert.deepEqual(t('VoidTickets'), sorted([principalOf('purchase-svc'), principalOf('ops-svc')]));
   const pay = (m) => sorted(waypointAllowed(mesh, 'payment-svc', `/peaket.payment.v1.PaymentService/${m}`));
   assert.deepEqual(pay('ApprovePayoutBatch'), [principalOf('ops-svc')]);
   assert.deepEqual(pay('RegisterPayoutSeller'), [principalOf('core-svc')]);
@@ -953,8 +976,18 @@ test('MS-20 RV-02 V26 다른 인가 정책·NetworkPolicy 없음: deploy/ 아래
   const holders = files.filter((x) => /AuthorizationPolicy/.test(x.text)).map((x) => rel(x.file));
   assert.deepEqual(holders, ['deploy/platform/mesh/policies.yaml'], 'AuthorizationPolicy가 있는 파일');
   // 검증 V26: kind 칸을 줄 모양에 기대지 않고 찾는다(줄 끝 주석·흐름 꼴·JSON). 공용 차트의 NetworkPolicy와의 합집합은 정리 목록(리뷰 RV-10)
-  const np = files.filter((x) => /\bkind["']?\s*:\s*["']?NetworkPolicy\b/.test(x.text)).map((x) => rel(x.file));
-  assert.deepEqual(np.filter((f) => !f.startsWith('deploy/charts/peaket-service/templates/')), ['deploy/platform/mesh/meshless-networkpolicies.yaml'], 'NetworkPolicy가 있는 파일(차트 템플릿 밖)');
+  const npFiles = files.filter((x) => /\bkind["']?\s*:\s*["']?NetworkPolicy\b/.test(x.text));
+  const np = npFiles.map((x) => rel(x.file));
+  const MESHLESS_REL = 'deploy/platform/mesh/meshless-networkpolicies.yaml';
+  assert.ok(np.includes(MESHLESS_REL), 'meshless 파일의 NetworkPolicy를 찾지 못했다');
+  // 메시·공용 차트 템플릿 밖의 NetworkPolicy는 들어옴을 막기만 해야 한다(ingress: []뿐). 허용 규칙이 하나라도 있으면 합집합으로 표를 넓힌다.
+  // 2026-12-03: 접근 로그 차트(F-01-8·9, deploy/platform/observability/access-log/chart/templates/networkpolicy.yaml)가 이 꼴이다(계획 W12-mesh.md '잔여 2026-12-03')
+  const others = npFiles.filter((x) => rel(x.file) !== MESHLESS_REL && !rel(x.file).startsWith('deploy/charts/peaket-service/templates/'));
+  for (const { file, text } of others) {
+    const ingressKeys = [...text.matchAll(/^\s*["']?ingress["']?\s*:(.*)$/gm)].map((m) => m[1].trim());
+    assert.ok(ingressKeys.every((v) => v === '[]'), `${rel(file)}: 메시·차트 템플릿 밖 NetworkPolicy에 들어옴 허용 규칙이 있다(ingress: ${JSON.stringify(ingressKeys)})`);
+    assert.doesNotMatch(text, /^\s*-?\s*from\s*:/m, `${rel(file)}: 메시·차트 템플릿 밖 NetworkPolicy에 from 칸이 있다`);
+  }
 });
 
 test('MS-13 V13 V14 최소 TLS 1.3: istiod 값이 정확히 meshConfig.trustDomain: cluster.local과 meshMTLS.minProtocolVersion: TLSV1_3이고(다른 기본값 덮어쓰기 없음, ADR-0285 결정 10), deploy/ 아래에 다른 최소 판·istio-system 밖의 rootNamespace·trustDomainAliases가 없다', () => {
@@ -1039,7 +1072,7 @@ test('MS-15 V15 앰비언트 등록: namespaces.yaml이 ADR-0285 결정 10의 �
 
 // ===================== MS-16·17·18·19 =====================
 
-test('MS-16 포트 번호: 규칙의 포트가 ADR-0285 결정 6과 같고(REST 8080·web 3000·partner 3001, 지표 9464, 업무 gRPC 50051·ticket-svc 50052, 제어 50061), 배포 단위 값의 service.port·managementPort가 같다', () => {
+test('MS-16 포트 번호: 규칙의 포트가 ADR-0285 결정 6과 같고(REST 8080·web 3000·partner 3001, 지표 9464, 업무 gRPC 50051·ticket-svc 50052, 제어 50061), 배포 단위 값의 service.port(REST 없는 업무 gRPC 작업자는 업무 gRPC 포트)·managementPort가 같다', () => {
   const mesh = meshObjects();
   const meshless = meshlessObjects();
   const wantPorts = (w) => {
@@ -1065,7 +1098,10 @@ test('MS-16 포트 번호: 규칙의 포트가 ADR-0285 결정 6과 같고(REST 
     if (!WORKLOADS.includes(w)) continue;
     const v = parse(readFileSync(f, 'utf8')) ?? {};
     if (v.service?.port !== undefined) {
-      assert.equal(v.service.port, REST_PORT(w), `${rel(f)} service.port`);
+      // 차트 service.port는 앱 포트다. REST 없이 업무 gRPC만 여는 작업자(image-worker·seatmap-worker)는 그 포트가 업무 gRPC 포트다
+      // (ADR-0285 결정 6 보충 2026-12-03, services/core-svc/src/image-worker/main.ts가 PEAKET_GRPC_PORT만 듣는다)
+      const appPort = !REST_RECEIVERS.includes(w) && GRPC_RECEIVERS.includes(w) ? GRPC_PORT(w) : REST_PORT(w);
+      assert.equal(v.service.port, appPort, `${rel(f)} service.port`);
       seen++;
     }
     if (v.managementPort !== undefined) {
@@ -1195,4 +1231,61 @@ test('W12M-01 ② purchase-svc → payment-svc REST: purchase-svc는 payment-svc
   const nameOnly = { namespace: 'purchase', podLabels: { 'app.kubernetes.io/name': 'purchase-svc' } };
   assert.equal(meshlessAllows(meshless, 'payment-svc', rest, relay), false, 'meshless payment-svc REST에 purchase-svc 릴레이 파드가 닿는다');
   assert.equal(meshlessAllows(meshless, 'payment-svc', rest, nameOnly), false, 'meshless payment-svc REST에 이름 라벨만 단 purchase-svc 파드가 닿는다');
+});
+
+// ===================== T3M-01 2026-12-03 메시 원천 맞추기(계획 docs/review/plans/W12-mesh.md '잔여 2026-12-03') =====================
+
+/**
+ * 새로 연 경로 → 정확히 받는 부르는 쪽(정본: 각 proto 서비스·메서드 머리 주석, docs/api/proto/README.md §3).
+ * 서비스 단위로 연 것도 메서드마다 본다(proto에서 메서드를 읽어 편다).
+ */
+const T3_NEW = [
+  ['core-svc', 'peaket.core.v1.MergeNoticeService', null, ['identity-svc']],
+  ['core-svc', 'peaket.core.v1.NotificationTemplateService', null, ['ops-svc']],
+  ['identity-svc', 'peaket.identity.v1.FanAccountService', null, ['ops-svc']],
+  ['identity-svc', 'peaket.identity.v1.MemberCodeService', null, ['core-svc', 'ticket-svc']],
+  ['identity-svc', 'peaket.identity.v1.ReverificationCheckService', 'CheckReverification', ['queue-svc']],
+  ['identity-svc', 'peaket.identity.v1.ReverificationCheckService', 'VerifyBoothReverification', ['ticket-svc']],
+  ['identity-svc', 'peaket.identity.v1.RecipientQueryService', 'BatchGetRecipients', ['core-notify-sender']],
+  ['identity-svc', 'peaket.identity.v1.RecipientQueryService', 'ResolvePhone', ['ticket-svc']],
+  ['identity-svc', 'peaket.identity.v1.RecipientQueryService', 'BatchGetNicknames', ['core-svc', 'ticket-svc']],
+  ['queue-svc', 'peaket.queue.v1.FanQueueQueryService', null, ['ops-svc']],
+  ['ticket-svc', 'peaket.ticket.v1.TicketService', 'ListFraudTickets', ['ops-svc']],
+  ['ticket-svc', 'peaket.ticket.v1.TicketService', 'GetReclaimBasis', ['ops-svc']],
+  ['ticket-svc', 'peaket.ticket.v1.TicketService', 'ReclaimTransfer', ['ops-svc']],
+  ['ticket-svc', 'peaket.ticket.v1.TicketService', 'VoidTickets', ['ops-svc', 'purchase-svc']],
+  ['ticket-svc', 'peaket.ticket.v1.TicketTransferService', null, ['purchase-svc']],
+  ['ticket-svc', 'peaket.ticket.v1.WithdrawalParticipantService', null, ['identity-svc']],
+  ['ticket-svc', 'peaket.ticket.v1.FanTicketQueryService', null, ['ops-svc']],
+];
+
+test('D-T36 T3M-01 ① 새로 연 업무 gRPC 경로는 정확히 정본의 부르는 쪽만 받는다: 팬 조회 셋·알림 템플릿·양도 회수·부정 예매 표 나열은 ops-svc, 흡수 계정 통지·ticket 탈퇴 참여자는 identity-svc, 양도 철회는 purchase-svc, 부스 재발급 대조는 ticket-svc 하나이고 웹·게이트웨이·다른 받는 쪽 웨이포인트는 받지 않는다', () => {
+  const mesh = meshObjects();
+  let checked = 0;
+  for (const [w, svc, only, callers] of T3_NEW) {
+    const p = protos().get(svc);
+    assert.ok(p, `proto에 ${svc}가 없다`);
+    const methods = only ? [only] : p.methods;
+    assert.ok(methods.length > 0 && methods.every((m) => p.methods.includes(m)), `${svc}의 proto 메서드(${methods})`);
+    for (const m of methods) {
+      const path = `/${svc}/${m}`;
+      const got = waypointAllowed(mesh, w, path);
+      assert.deepEqual(sorted(got), sorted(callers.map(principalOf)), `${w} ${path}의 주체`);
+      for (const n of ['web', 'partner', ...GATEWAYS]) assert.ok(!got.has(principalOf(n)) && !got.has(ALL), `${path}에 ${n}`);
+      for (const other of GRPC_RECEIVERS.filter((x) => x !== w)) assert.equal(waypointAllowed(mesh, other, path).size, 0, `${other} 웨이포인트가 ${path}를 받는다`);
+      checked++;
+    }
+  }
+  assert.ok(checked >= 22, `본 경로 수 ${checked}`);
+  // 메서드로 나눈 서비스는 서비스 통째 경로(/*)로 열지 않는다(좁은 쪽이 넓은 쪽에 묻히지 않게)
+  const wide = [];
+  for (const p of mesh.filter((o) => o.kind === 'AuthorizationPolicy'))
+    for (const r of p.spec?.rules ?? [])
+      for (const t of r.to ?? [])
+        for (const pat of t.operation?.paths ?? [])
+          if (['peaket.identity.v1.ReverificationCheckService', 'peaket.identity.v1.RecipientQueryService', 'peaket.ticket.v1.TicketService'].some((s) => pat === `/${s}/*`)) wide.push(`${p.metadata?.name} ${pat}`);
+  assert.deepEqual(wide, [], '메서드로 나눈 서비스의 통째 경로');
+  // 휴대폰으로 계정을 찾는 길은 후기(core-svc)에 열지 않고, 추가 검증 재통과는 ticket-svc에 열지 않는다(ADR-0402 결정 2, identity.proto)
+  assert.ok(!waypointAllowed(mesh, 'identity-svc', '/peaket.identity.v1.RecipientQueryService/ResolvePhone').has(principalOf('core-svc')), 'ResolvePhone에 core-svc');
+  assert.ok(!waypointAllowed(mesh, 'identity-svc', '/peaket.identity.v1.ReverificationCheckService/CheckReverification').has(principalOf('ticket-svc')), 'CheckReverification에 ticket-svc');
 });
