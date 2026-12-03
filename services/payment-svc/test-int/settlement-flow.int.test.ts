@@ -162,7 +162,8 @@ describe('마이그레이션 0027', () => {
     expect(cols[0]!.column_default).toBe('0');
     const table = await q<{ n: string }>("select count(*) as n from information_schema.tables where table_name = 'statement_adjustment'");
     expect(table[0]!.n).toBe('1');
-    await expect(migratePayment(pgc.url)).resolves.toBeUndefined();
+    // 재적용은 실행기 결과(F-09-2, docs/devops.md §7.2 실행기 계약)로 새로 적용·채택한 파일과 남은 파일이 없음을 본다
+    await expect(migratePayment(pgc.url)).resolves.toEqual({ applied: [], adopted: [], pending: [], dryRun: false });
   });
 
   test('J-T36 ②·③ 0027 제약: 금액 0·사유 코드 밖·근거 메모 2,001자·적용 시각 없는 APPLIED·한 정산서의 두 PENDING·같은 승인 ID를 막는다', async () => {

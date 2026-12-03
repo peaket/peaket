@@ -134,7 +134,8 @@ describe('payment 0030·0032 표와 칸', () => {
       "select table_name, column_name from information_schema.columns where table_schema = 'public' and table_name in ('portone_partner','payout_account_change','portone_transfer','portone_ledger_sync','settlement_alert_request','payout_account','toss_seller') and (column_name like '%account_number%' or column_name like '%holder_name%' or column_name = 'account_no')",
     );
     expect(sensitive).toEqual([]);
-    await expect(migratePayment(pgc.url)).resolves.toBeUndefined();
+    // 재적용은 실행기 결과(F-09-2, docs/devops.md §7.2 실행기 계약)로 새로 적용·채택한 파일과 남은 파일이 없음을 본다
+    await expect(migratePayment(pgc.url)).resolves.toEqual({ applied: [], adopted: [], pending: [], dryRun: false });
   });
 
   test('J-T39 ① 칸 제약: 끝 4자리는 숫자 4자리, 변경 결과 셋·대사 결과 셋·경보 심각도 둘만, reauth_jti 유일, CS 종류에 포트원 둘·잔액 대사 결제사에 PORTONE', async () => {
