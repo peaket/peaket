@@ -1276,7 +1276,7 @@ test('D-T36 T3M-01 ① 새로 연 업무 gRPC 경로는 정확히 정본의 부�
       checked++;
     }
   }
-  assert.ok(checked >= 22, `본 경로 수 ${checked}`);
+  assert.ok(checked >= 21, `본 경로 수 ${checked}`);
   // 메서드로 나눈 서비스는 서비스 통째 경로(/*)로 열지 않는다(좁은 쪽이 넓은 쪽에 묻히지 않게)
   const wide = [];
   for (const p of mesh.filter((o) => o.kind === 'AuthorizationPolicy'))

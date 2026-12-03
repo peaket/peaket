@@ -12,6 +12,8 @@
 #   grpc.services는 proto 서비스 전체 이름마다 부르는 쪽이다. 한 서비스 안에서 메서드마다 부르는 쪽이 다르면 methods로 메서드마다 적는다
 #   (docs/api/proto/README.md §3 '호출 목록'). 빈 목록은 아무도 부르지 못한다(규칙을 만들지 않는다).
 # - 포트 번호는 ADR-0285 결정 6이다: REST 8080(화면 앱 서버는 라우트의 포트), 지표 9464, 업무 gRPC 50051(ticket-svc 50052), 제어 50061(ADR-0366 결정 1).
+#   배포 단위 값(deploy/workloads/<워크로드>/values.yaml)의 service.port(차트의 앱 포트)는 rest 포트와 같아야 한다. rest가 없는 업무 gRPC 작업자는
+#   업무 gRPC 포트와 같다(ADR-0285 결정 6 보충 2026-12-03). 앱 포트를 열지만 부르는 쪽이 없으면 rest를 callers: []로 둔다(규칙 없음).
 # - 새 proto 서비스·메서드를 더하면 --check가 막는다. 받는 워크로드의 grpc.services에 부르는 쪽과 함께 한 줄을 더한다.
 version: 1
 
@@ -87,6 +89,8 @@ workloads:
     namespace: queue
     podLabels: { app.kubernetes.io/name: admission-ctrl, app.kubernetes.io/component: service }
     ports:
+      # 서비스 뼈대가 앱 포트 8080을 열지만(deploy/workloads/admission-ctrl/values.yaml service.port) 라우트도 내부 HTTP도 없다. 아무도 받지 않는다(2026-12-03)
+      rest: { port: 8080, callers: [] }
       control: { port: 50061, callers: [ops-svc, ops-breakglass] }
       metrics: { port: 9464, callers: [prometheus] }
 
@@ -105,6 +109,10 @@ workloads:
           peaket.core.v1.BookingRestrictionViewService: [ops-svc]
           peaket.core.v1.CatalogAdminService: [ops-svc]
           peaket.core.v1.FraudAppealViewService: [ops-svc]
+          # 계정 병합 확정의 흡수 계정 완료 통지(core.proto 머리 주석 '부르는 쪽: identity-svc만', POL-034, 2026-12-03)
+          peaket.core.v1.MergeNoticeService: [identity-svc]
+          # 알림 템플릿 제공자 제출·상태 확인(core.proto 머리 주석 '부르는 쪽: ops-svc만', ADR-0391 결정 5, docs/api/proto/README.md §3, 2026-12-03)
+          peaket.core.v1.NotificationTemplateService: [ops-svc]
           peaket.core.v1.ReviewModerationService: [ops-svc]
           peaket.core.v1.SaleReviewService: [ops-svc]
           peaket.core.v1.SupportCaseService: [ops-svc]
@@ -125,9 +133,12 @@ workloads:
           peaket.identity.v1.AdminDesignationService: [ops-svc]
           peaket.identity.v1.AdminSessionService: [ops-svc]
           peaket.identity.v1.ContactRefService: [purchase-svc]
+          # 팬 조회(SCR-066, F-06-5. identity.proto 머리 주석 '부르는 쪽: ops-svc만', 2026-12-03)
+          peaket.identity.v1.FanAccountService: [ops-svc]
           peaket.identity.v1.IdentityService: [purchase-svc]
           peaket.identity.v1.InvestigationRefService: [inv-ingest]
-          peaket.identity.v1.MemberCodeService: [core-svc]
+          # 판매 자격 명단(core-svc, ADR-0261 결정 6)과 양도 받는 사람 회원 코드 찾기(ticket-svc, BUILD_ORDER GAT-050, docs/features/transfer-refund.md §4, 2026-12-03)
+          peaket.identity.v1.MemberCodeService: [core-svc, ticket-svc]
           # 받는 사람 묶음은 알림 발송 워커, 휴대폰 찾기는 양도(ticket-svc), 닉네임은 양도와 후기(core-svc, ADR-0402)
           peaket.identity.v1.RecipientQueryService:
             methods:
@@ -135,7 +146,11 @@ workloads:
               BatchGetRecipients: [core-notify-sender]
               ResolvePhone: [ticket-svc]
           peaket.identity.v1.RestrictedCiHoldService: [ops-svc]
-          peaket.identity.v1.ReverificationCheckService: [queue-svc]
+          # 추가 검증 재통과는 queue-svc, 부스 재발급 대조 토큰은 ticket-svc(identity.proto rpc 주석, docs/features/identity.md §6.1, F-05-12, 2026-12-03)
+          peaket.identity.v1.ReverificationCheckService:
+            methods:
+              CheckReverification: [queue-svc]
+              VerifyBoothReverification: [ticket-svc]
           peaket.identity.v1.ScannerSessionCheckService: [ticket-svc]
           peaket.identity.v1.ScannerSessionQueryService: [ops-svc]
           # 소비자 웹 앱 서버만(proto 서비스 머리 주석, 메서드 모두)
@@ -230,6 +245,8 @@ workloads:
         port: 50051
         services:
           peaket.queue.v1.BookingRestrictionService: [ops-svc]
+          # 팬 조회의 대기 참여 이력(queue.proto 머리 주석 '부르는 쪽: ops-svc만', 2026-12-03)
+          peaket.queue.v1.FanQueueQueryService: [ops-svc]
           peaket.queue.v1.PriorityGrantService: [ops-svc, purchase-svc]
           peaket.queue.v1.QueueService: [trust-svc]
           peaket.queue.v1.VerificationAppealService: [ops-svc]
@@ -255,6 +272,8 @@ workloads:
         port: 50052
         services:
           peaket.ticket.v1.AccountMergeCheckService: [identity-svc]
+          # 팬 조회의 티켓·양도 읽기(ticket.proto 머리 주석 '부르는 쪽: ops-svc만', SCR-066, 2026-12-03)
+          peaket.ticket.v1.FanTicketQueryService: [ops-svc]
           peaket.ticket.v1.ScannerDeviceLookupService: [identity-svc]
           peaket.ticket.v1.ScannerDeviceService: [ops-svc]
           peaket.ticket.v1.TicketReclaimService: [ops-svc]
@@ -265,14 +284,24 @@ workloads:
               CheckReviewEligibility: [core-svc]
               EventCancelTickets: [purchase-svc]
               GetEntryRecords: [purchase-svc]
+              # 양도 회수 승인 전 대상 확인과 실행(F-06-3, ticket.proto rpc 주석 '부르는 쪽은 ops-svc뿐', 2026-12-03)
+              GetReclaimBasis: [ops-svc]
               IssueTickets: [purchase-svc]
+              # 부정 예매 사건의 결제자별 표 나열(F-04-13, ticket.proto rpc 주석 '호출자 ops-svc만', 2026-12-03)
+              ListFraudTickets: [ops-svc]
               ListHeldTickets: [core-svc]
               # 월렛 목록은 팬이 gw-fan → ticket-svc HTTP(GET /v1/tickets)로 받는다. gRPC 목록은 부르는 쪽이 없다(FIX-wallet-tickets, docs/api/proto/README.md §3)
               ListTickets: []
               OperatorCancelTickets: [purchase-svc]
-              # 입금 오류 되돌림의 티켓 무효(docs/features/payment.md §6 '티켓 무효·재발권', 구현 메모 4)
-              VoidTickets: [purchase-svc]
+              ReclaimTransfer: [ops-svc]
+              # 입금 오류 되돌림의 티켓 무효(purchase-svc, docs/features/payment.md §6 '티켓 무효·재발권')와 FLAGGED 취소 무효(ops-svc, F-06-3 IR-30,
+              # ticket.proto VoidTickets 주석, 2026-12-03)
+              VoidTickets: [ops-svc, purchase-svc]
+          # 연기 확정 시작의 양도 요청 철회(ticket.proto 머리 주석 '부르는 쪽: purchase-svc', F-05-11, docs/features/transfer-refund.md §5, 2026-12-03)
+          peaket.ticket.v1.TicketTransferService: [purchase-svc]
           peaket.ticket.v1.TransferLockService: [ops-svc]
+          # 탈퇴 참여자의 ticket 몫(ticket.proto 머리 주석 '부르는 쪽: identity-svc', docs/features/identity.md §8, 2026-12-03)
+          peaket.ticket.v1.WithdrawalParticipantService: [identity-svc]
       metrics: { port: 9464, callers: [prometheus] }
 
   trust-svc:

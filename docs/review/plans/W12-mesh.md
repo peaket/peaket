@@ -203,4 +203,13 @@
 - MS-08·MS-16·MS-20은 시험 고침만으로 통과한다(표가 proto를 모두 덮음, image-worker 50051이 업무 gRPC 포트, 접근 로그 차트 정책은 `ingress: []`뿐). 이 셋은 시험 쪽 판정이 틀렸던 것이라 ★가 아니다.
 - `node --test tools/ci/dockerignore-context.test.mjs`: 시험 2·통과 1·실패 1. ②가 `services/alert-issue-relay`·`services/evidence-collector`(폴더와 `package.json`) 넷을 빌드 맥락에 없다고 보인다.
 
+구현 메모(2026-12-03):
+
+- 원천 `port-allow.yaml`: T1~T12를 더하고 `ReverificationCheckService`를 메서드로 나눴다. admission-ctrl에 `rest: { port: 8080, callers: [] }`. 머리 주석에 배포 값 앱 포트 규칙 두 줄.
+- 생성기 `valuesProblems`: 원천에 REST가 없고 업무 gRPC가 있으면 `service.port`를 업무 gRPC 포트와 견주고 까닭 줄에 '업무 gRPC 포트'라고 적는다. REST도 gRPC도 없으면 그대로 '(없음)'으로 막는다.
+- 생성물은 `--write`로만 다시 만들었다. `policies.yaml`은 웨이포인트 정책 경로 규칙만 늘었다(T1~T12, `RecipientQueryService`·`ReverificationCheckService`의 `/*`가 메서드 경로로 바뀜. `RecipientQueryService`는 0c3885483 원천 변경 뒤 `--check`가 막혀 생성물이 아직 `/*`였다). 노드 프록시 정책·`meshless-networkpolicies.yaml` 차이 0. 부르는 쪽 없는 업무 gRPC는 그대로 `GetCompensationTransfer`·`ListTickets` 둘.
+- 정본: ADR-0285 결정 6 보충 한 줄, README §2 '부르는 쪽 확인'(셋 고쳐 씀·새 일곱 한 문장), §3 끝 아홉 줄과 기록 줄, LCH-150이 남긴 §3 두 줄의 빈 칸(표 열 수 오류, doc-check 오류 1의 원인)을 채움, architecture §5 예시 두 곳.
+- `.dockerignore`: `!services/evidence-collector`·`!services/alert-issue-relay`.
+- 시험 커밋 뒤 고친 것: T3M-01 ①의 빈 통과 막이 하한을 22에서 21로(셈 실수, 펼친 경로가 21이다). 단언 뜻은 그대로.
+
 게이트: `node --test deploy/platform/mesh/test/*.test.mjs tools/ci/mesh-policies.test.mjs tools/ci/bat450b-contract.test.mjs tools/ci/dockerignore-context.test.mjs` 실패 0, `--check` exit 0, 생성물 diff가 위 표의 웨이포인트 경로뿐(메시 없는 판 차이 0), 고친 `.mjs` eslint, `python tools/doc-check/check_all.py` 새 오류 0, Docker 잠금 안에서 `docker build -f services/evidence-collector/Dockerfile`.

@@ -24,6 +24,9 @@ services
 !services/ops-svc
 # 조사 계산기 CLI 단독 이미지와 ops-svc 이미지에 굽는 같은 CLI(F-04-19, ADR-0403 결정 1)
 !services/inv-forensics
+# 관측 보조 이미지 둘: 증거 수집기(F-01-1)와 경보 티켓 중계(F-01-6). 빠지면 Dockerfile의 COPY가 빌드 맥락에서 못 찾는다(2026-12-03)
+!services/evidence-collector
+!services/alert-issue-relay
 # v0 모놀리스의 개발 의존성(작업 공간 연결에 package.json만 있으면 된다)
 !services/invariant-checker/package.json
 # BAT-087 데모 무대의 새 서비스 이미지 다섯

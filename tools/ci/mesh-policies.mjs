@@ -503,13 +503,17 @@ export function protoProblems(workloads, protos) {
   return out;
 }
 
-/** 배포 단위 값과 원천이 같은지(ADR-0285 결정 5·6) */
+/**
+ * 배포 단위 값과 원천이 같은지(ADR-0285 결정 5·6). 차트 service.port는 앱 포트라 원천 REST 포트와 같아야 하고,
+ * REST 없이 업무 gRPC만 여는 작업자(image-worker 등)는 업무 gRPC 포트와 같아야 한다(결정 6 보충 2026-12-03)
+ */
 export function valuesProblems(workloads, values) {
   const out = [];
   const grpcUrls = [];
   for (const [name, { file, values: v }] of values) {
     const w = workloads.get(name);
-    if (w && v?.service?.port !== undefined && v.service.port !== w.ports.rest?.port) out.push([file, `service.port ${v.service.port}가 원천 REST 포트 ${w.ports.rest?.port ?? '(없음)'}와 다르다`]);
+    const app = w?.ports.rest ? { kind: 'REST', port: w.ports.rest.port } : w?.ports.grpc ? { kind: '업무 gRPC', port: w.ports.grpc.port } : { kind: 'REST', port: undefined };
+    if (w && v?.service?.port !== undefined && v.service.port !== app.port) out.push([file, `service.port ${v.service.port}가 원천 ${app.kind} 포트 ${app.port ?? '(없음)'}와 다르다`]);
     if (w && v?.managementPort !== undefined && v.managementPort !== w.ports.metrics?.port) out.push([file, `managementPort ${v.managementPort}가 원천 지표 포트 ${w.ports.metrics?.port ?? '(없음)'}와 다르다`]);
     for (const at of ['env', 'service.env', 'outboxRelay.env']) {
       const env = at.split('.').reduce((o, k) => o?.[k], v);
