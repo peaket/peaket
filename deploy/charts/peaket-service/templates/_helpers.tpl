@@ -115,7 +115,9 @@ spec:
     {{- include "peaket.diagnoseVolumes" (dict "resources" .Values.service.resources "where" "service") | nindent 4 }}
     {{- include "peaket.schemaIdsVolume" . | nindent 4 }}
     {{- with .Values.service.volumes }}
-    {{- include "peaket.volumes" (dict "volumes" . "env" $.Values.env.PEAKET_ENV "where" "service.volumes") | nindent 4 }}
+    {{- $claim := "" }}
+    {{- if $.Values.service.persistence.enabled }}{{- $claim = $.Values.service.persistence.claimName | default (printf "%s-data" (include "peaket.name" $)) }}{{- end }}
+    {{- include "peaket.volumes" (dict "volumes" . "env" $.Values.env.PEAKET_ENV "where" "service.volumes" "claim" $claim) | nindent 4 }}
     {{- end }}
 {{- end -}}
 
@@ -405,11 +407,13 @@ startupProbe:
 {{- end -}}
 
 {{/* 값으로 받는 볼륨(service.volumes·outboxRelay.volumes, BUILD_ORDER PRF-215 코드 리뷰 S1). 칸마다 name과 종류 하나이고, 종류는 secret·configMap·emptyDir만 받는다.
-    hostPath(노드 폴더)는 PEAKET_ENV local·ci에서만 받는다(합본 v1 무대의 좌석맵·묶음 결과 폴더). projected(서비스 계정 토큰을 붙일 수 있다)·PVC 등 그밖의 종류는 렌더를 멈춘다(ASVS v5.0.0-13.2.2).
-    인자: dict "volumes" 목록 "env" PEAKET_ENV "where" 값 이름 */}}
+    hostPath(노드 폴더)는 PEAKET_ENV local·ci에서만 받는다(합본 v1 무대의 좌석맵·묶음 결과 폴더). PVC는 service.persistence가 켜졌을 때 차트가 만드는 그 PVC 하나(claimName이 claim과 같음)만 받는다(F-01-8 IR-13, 환경으로 가르지 않음).
+    projected(서비스 계정 토큰을 붙일 수 있다)·그 밖의 PVC 등 그밖의 종류는 렌더를 멈춘다(ASVS v5.0.0-13.2.2, docs/verification.md 3.8 공용 차트 볼륨 줄).
+    인자: dict "volumes" 목록 "env" PEAKET_ENV "where" 값 이름 "claim" 받을 PVC 이름(없으면 빈 글, 릴레이는 늘 빈 글) */}}
 {{- define "peaket.volumes" -}}
 {{- $env := .env | default "" | toString -}}
 {{- $where := .where -}}
+{{- $claim := .claim | default "" | toString -}}
 {{- range .volumes -}}
 {{- if not (kindIs "map" .) -}}{{- fail (printf "%s: 칸마다 name과 종류 하나를 적는다" $where) -}}{{- end -}}
 {{- if not .name -}}{{- fail (printf "%s: 칸마다 name이 있어야 한다" $where) -}}{{- end -}}
@@ -418,8 +422,8 @@ startupProbe:
 {{- $kind := first $kinds -}}
 {{- if eq $kind "hostPath" -}}
 {{- if not (has $env (list "local" "ci")) -}}{{- fail (printf "%s: hostPath 볼륨 %v는 PEAKET_ENV local·ci에서만 쓴다(%s)" $where .name $env) -}}{{- end -}}
-{{- else if not (has $kind (list "secret" "configMap" "emptyDir" "persistentVolumeClaim")) -}}
-{{- fail (printf "%s: 볼륨 %v의 종류 %s는 받지 않는다(secret·configMap·emptyDir·persistentVolumeClaim, local·ci의 hostPath만)" $where .name $kind) -}}
+{{- else if not (or (has $kind (list "secret" "configMap" "emptyDir")) (and (eq $kind "persistentVolumeClaim") (ne $claim "") (kindIs "map" .persistentVolumeClaim) (eq (toString (.persistentVolumeClaim.claimName | default "")) $claim))) -}}
+{{- fail (printf "%s: 볼륨 %v의 종류 %s는 받지 않는다(secret·configMap·emptyDir, service.persistence의 PVC 하나, local·ci의 hostPath만)" $where .name $kind) -}}
 {{- end -}}
 {{- end -}}
 {{- toYaml .volumes -}}
