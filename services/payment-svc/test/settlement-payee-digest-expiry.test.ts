@@ -167,6 +167,21 @@ describe('payeeDigest 대조 [ASVS v5.0.0-2.3.4]', () => {
     expect(await store.findPayoutBatch(batch.batchId)).toMatchObject({ status: 'APPROVED' });
     expect(payoutsOf(batch.batchId)).toHaveLength(0);
   });
+
+  // settlement §5.1 '지급 대상 지문': 승인과 실행 직전에 다시 계산한다. 자동 전송 일꾼도 실행이라 같은 대조를 지난다(2026-12-03 감독)
+  test('승인 뒤 계좌가 바뀌면 자동 전송 submitDueBatches도 보내지 않고 묶음은 APPROVED·지급 건 0이다 [ASVS v5.0.0-2.3.4]', async () => {
+    await confirmedStatements(1);
+    const batch = await create();
+    const approval = approvalFor(batch);
+    await settlements.approveBatch(batch.batchId, approval.approvalId);
+    const approved = (await store.findPayoutBatch(batch.batchId))!;
+    if (approved.nextSubmitAt === null) store.batches.set(batch.batchId, { ...approved, nextSubmitAt: NOW });
+    await store.savePayoutAccount({ promoterId: PROMOTER, bankCode: BANK, accountLast4: '9999', version: 2, changedAt: NOW, holdUntil: NOW, holderVerified: true });
+    const out = await settlements.submitDueBatches();
+    expect(out.submitted).toBe(0);
+    expect(await store.findPayoutBatch(batch.batchId)).toMatchObject({ status: 'APPROVED' });
+    expect(payoutsOf(batch.batchId)).toHaveLength(0);
+  });
 });
 
 describe('15시 만료의 트랜잭션 [ASVS v5.0.0-2.3.3] [ASVS v5.0.0-2.3.4]', () => {

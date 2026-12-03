@@ -1827,7 +1827,8 @@ export class Settlements {
           postponed += 1;
           continue;
         }
-        await this.#submitBatch(claimed);
+        // 자동 전송도 실행이라 승인 때의 지급 대상 지문을 다시 본다(settlement §5.1 '지급 대상 지문'). 다르면 409로 멈추고 아래에서 기록한다
+        await this.#submitBatch(claimed, { checkPayeeDigest: true });
         submitted += 1;
       } catch (e) {
         // 한 묶음의 실패가 나머지를 멈추지 않는다. 잡은 시각(5분 [가정]) 뒤 다시 본다
