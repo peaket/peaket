@@ -1,6 +1,6 @@
 // F-04-15 SCR-070 부정 거래 조사 사건 목록 운영 연결(동결 로컬, LCH-310).
 // 실제 조사 API만 부르고, 디자인 보드는 Page.tsx의 ?state= 미리보기에만 남긴다.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ApiError } from '@peaket/api-client';
 import { ensureConsoleApi } from '@/shared/api';
@@ -48,7 +48,9 @@ export function ConnectedPage() {
   const [checks, setChecks] = useState([false, false, false]);
   const [regions, setRegions] = useState<MaskRegion[]>([]);
   const [capture, setCapture] = useState<ExternalPostFormInput['capture'] | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  // 캡처 미리보기는 고른 파일의 주소를 img에 넣지 않고 비트맵으로 읽어 canvas에 그린다(CodeQL js/xss-through-dom, CIFIX 2.5)
+  const [preview, setPreview] = useState<ImageBitmap | null>(null);
+  const previewCanvas = useRef<HTMLCanvasElement | null>(null);
   const [imageSize, setImageSize] = useState({ width: 0, height: 0 });
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
   const [dragCurrent, setDragCurrent] = useState<{ x: number; y: number } | null>(null);
@@ -93,6 +95,11 @@ export function ConnectedPage() {
     void load();
   }, [load]);
 
+  // canvas 크기는 비트맵 크기(width·height 속성)라, 표시 크기로 만든 가림 상자 비율이 원본 비율과 같다
+  useEffect(() => {
+    if (preview) previewCanvas.current?.getContext('2d')?.drawImage(preview, 0, 0);
+  }, [preview]);
+
   const createCase = async (clusterId: string) => {
     const [{ createOpsFraudCase }] = await Promise.all([import('@peaket/api-client/endpoints/investigations')]);
     try {
@@ -115,19 +122,22 @@ export function ConnectedPage() {
 
   const pickCapture = async (file: File | undefined) => {
     if (!file) return;
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
     const bytes = new Uint8Array(await file.arrayBuffer());
     setCapture({ name: file.name, type: file.type, sizeBytes: file.size, bytes });
     if (file.type.startsWith('image/')) {
-      const u = URL.createObjectURL(file);
-      setPreviewUrl(u);
-      const img = new Image();
-      img.onload = () => setImageSize({ width: img.naturalWidth, height: img.naturalHeight });
-      img.src = u;
-    } else {
-      setPreviewUrl(null);
-      setImageSize({ width: 0, height: 0 });
+      try {
+        const bitmap = await createImageBitmap(file);
+        preview?.close();
+        setImageSize({ width: bitmap.width, height: bitmap.height });
+        setPreview(bitmap);
+        return;
+      } catch {
+        // 이미지로 읽히지 않는 파일은 미리보기 없이 둔다(형식은 등록 검사 externalPostIssues와 서버가 거른다)
+      }
     }
+    preview?.close();
+    setPreview(null);
+    setImageSize({ width: 0, height: 0 });
   };
 
   const addKeyboardRegion = () => {
@@ -193,8 +203,8 @@ export function ConnectedPage() {
       setRegions([]);
       setChecks([false, false, false]);
       setCapture(null);
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      setPreviewUrl(null);
+      preview?.close();
+      setPreview(null);
       await load();
     } catch (e) {
       setMessage(investigationsProblem(e).message);
@@ -281,7 +291,7 @@ export function ConnectedPage() {
           {source === 'REPORT' ? <input className="input" value={reportCaseId} onChange={(e) => setReportCaseId(e.target.value)} aria-label="신고 CS 처리함 건" /> : null}
           <textarea className="textarea" value={claimedSeats} onChange={(e) => setClaimedSeats(e.target.value)} aria-label="게시물이 말하는 좌석" />
           <input className="input" type="file" accept="image/png,image/jpeg,application/pdf" onChange={(e) => void pickCapture(e.target.files?.[0])} aria-label="캡처 파일" />
-          {previewUrl ? (
+          {preview ? (
             <div
               className="capture-preview"
               style={{ position: 'relative', display: 'inline-block' }}
@@ -304,7 +314,7 @@ export function ConnectedPage() {
                 setDragCurrent(null);
               }}
             >
-              <img src={previewUrl} alt="캡처 미리보기" style={{ maxWidth: 480 }} />
+              <canvas ref={previewCanvas} width={preview.width} height={preview.height} role="img" aria-label="캡처 미리보기" style={{ maxWidth: 480 }} />
               {dragStart && dragCurrent ? (
                 <span
                   style={{

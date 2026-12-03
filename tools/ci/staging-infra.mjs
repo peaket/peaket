@@ -520,7 +520,7 @@ export function checkStaging({ root = process.cwd() } = {}) {
     }
     for (const property of MSK_PROPERTIES) {
       const pattern = new RegExp(
-        `(?:^|\\n)\\s*${property.replace(/\./g, '\\.')}\\s*=\\s*([^\\s#]+)`,
+        `(?:^|\\n)\\s*${escapeRegExp(property)}\\s*=\\s*([^\\s#]+)`,
       );
       const value = config.body.match(pattern)?.[1]?.trim() ?? null;
       if (value !== MSK_EXPECTED[property]) {

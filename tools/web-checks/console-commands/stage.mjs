@@ -7,6 +7,7 @@
 // - HTTPS 무대(PEAKET_CONSOLE_COMMANDS_HTTPS=1): 미리보기와 이 제어 서버를 같은 localhost PFX로 띄운다.
 //   그래야 WebKit이 `__Host-`·Secure 쿠키를 HTTPS에서 저장한다(HTTP 무대에서 WebKit이 로그인하지 못한 한계, F-03-7 T4).
 //   기본은 HTTP다. PFX·암호는 PEAKET_PREVIEW_TLS_PFX·PEAKET_PREVIEW_TLS_PFX_PASSPHRASE(없으면 .cache/peaket-tools/peaket-localhost.pfx·peaket-local).
+//   이 프로세스의 HTTPS 확인 요청은 검증을 끄지 않고 그 인증서(PEM, PEAKET_PREVIEW_TLS_CA, 없으면 .cache/peaket-tools/peaket-localhost.crt)를 믿는다.
 // - 단계별 준비: PostgreSQL·Valkey → 마이그레이션 → 관리 계정 시드 → bundle 넷 → identity → ops → 미리보기.
 //   실행: node console-commands/stage.mjs (tools/web-checks에서). Playwright webServer가 이 명령을 띄운다.
 // - T16은 ops-svc의 받는 곳 목록에 닿지 않는 주소를 더해야 하므로 POST /stage/ops/restart로 ops-svc만 다시 띄운다.
@@ -31,6 +32,7 @@ const PREVIEW_ORIGIN = `${HTTPS_MODE ? 'https' : 'http'}://localhost:${PREVIEW_P
 const STAGE_ORIGIN = HTTPS_MODE ? `https://localhost:${STAGE_PORT}` : `http://127.0.0.1:${STAGE_PORT}`;
 const TLS_PFX = process.env.PEAKET_PREVIEW_TLS_PFX?.trim() || (HTTPS_MODE ? join(REPO, '.cache', 'peaket-tools', 'peaket-localhost.pfx') : undefined);
 const TLS_PASSPHRASE = process.env.PEAKET_PREVIEW_TLS_PFX_PASSPHRASE || (HTTPS_MODE ? 'peaket-local' : undefined);
+const TLS_CA = process.env.PEAKET_PREVIEW_TLS_CA?.trim() || (HTTPS_MODE ? join(REPO, '.cache', 'peaket-tools', 'peaket-localhost.crt') : undefined);
 const LOCK_ROOT = process.env.PEAKET_LOCK_ROOT ?? 'D:/ticketpass-locks';
 const DOCKER_SLOT = 'docker-2';
 const OWNER = 'gate-F-03-4';
@@ -105,9 +107,10 @@ async function waitFor(what, cond, timeoutMs = 120_000, intervalMs = 200) {
 
 const statusOf = (url) => {
   if (!url.startsWith('https:')) return fetch(url).then((r) => r.status, () => 0);
-  // 자기 서명 localhost 인증서를 쓰는 무대라 이 확인 요청만 검증을 끈다(브라우저는 ignoreHTTPSErrors)
+  // 자기 서명 localhost 인증서를 쓰는 무대라 검증을 끄지 않고 그 인증서만 믿는다(CodeQL js/disabling-certificate-validation)
+  const ca = tlsCa();
   return new Promise((resolveP) => {
-    const req = httpsGet(url, { rejectUnauthorized: false, timeout: 5_000 }, (res) => {
+    const req = httpsGet(url, { ca, timeout: 5_000 }, (res) => {
       res.resume();
       resolveP(res.statusCode ?? 0);
     });
@@ -122,11 +125,23 @@ function tlsOptions() {
   return { pfx: readFileSync(TLS_PFX), passphrase: TLS_PASSPHRASE || undefined };
 }
 
+/** HTTPS 무대 인증서의 공개 인증서(PEM). 확인 요청이 이것만 믿는다. 없으면 검증을 끄는 대체 길 없이 멈춘다 */
+let tlsCaPem;
+function tlsCa() {
+  if (tlsCaPem) return tlsCaPem;
+  if (!TLS_CA || !existsSync(TLS_CA)) {
+    throw new Error(`HTTPS 무대의 공개 인증서(PEM)가 없다: ${TLS_CA}(make-local-pfx.ps1이나 console-commands/README.md의 openssl 절차가 PFX 옆에 peaket-localhost.crt를 남긴다. 다른 자리면 PEAKET_PREVIEW_TLS_CA)`);
+  }
+  tlsCaPem = readFileSync(TLS_CA);
+  return tlsCaPem;
+}
+
 function assertTls() {
   if (!HTTPS_MODE) return;
   if (!TLS_PFX || !existsSync(TLS_PFX)) {
     throw new Error(`HTTPS 무대의 PFX가 없다: ${TLS_PFX}(tools/web-checks/console-commands/make-local-pfx.ps1로 만든다)`);
   }
+  tlsCa();
 }
 
 function assertDockerSlot() {

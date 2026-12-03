@@ -204,7 +204,14 @@ export function upsertUserlistLine(text: string, username: string, verifier: str
     if (next.length > 0 && next[next.length - 1] === '') next.splice(next.length - 1, 0, line);
     else next.push(line);
   }
-  return `${next.join('\n').replace(/\n+$/, '')}\n`;
+  return `${trimTrailingNewlines(next.join('\n'))}\n`;
+}
+
+/** 끝의 줄바꿈(`\n`)만 모두 떼어 낸다. 정규식 `/\n+$/`는 긴 줄바꿈 뒤 다른 글자에서 제곱 시간이라 끝에서 한 번만 훑는다(CodeQL js/polynomial-redos). */
+function trimTrailingNewlines(text: string): string {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === '\n') end -= 1;
+  return text.slice(0, end);
 }
 
 /**
