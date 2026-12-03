@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 125 | 96 | 0 | 0 | 0 | 7 | 0 | 24 | 85 | 337 |
-| 합계 | 125 | 96 | 0 | 0 | 0 | 7 | 0 | 24 | 85 | 337 |
+| B | 149 | 102 | 0 | 0 | 0 | 7 | 0 | 24 | 55 | 337 |
+| 합계 | 149 | 102 | 0 | 0 | 0 | 7 | 0 | 24 | 55 | 337 |
 
 ## docs/features/control-tower.md
 
@@ -32,19 +32,19 @@
 | C-T13 | — | ops-svc 장애 시 런북 구동 | ops-svc가 멈춘 상태에서 비상 Job으로 런북을 돌려 전파 p99 ≤ 10초를 달성한다. 두 사람의 서명이 필요한 묶음에 KMS 서명이 없거나 하나뿐이면… | 자동 시험 | B | 시험: services/admission-ctrl/test/f027-runbook-cli-control.test.ts |
 | C-T14 | — | 대규모 관제 지표 반영 지연시간 | 초당 3만 건의 원천 텔레메트리(시스템이 내보내는 지표·로그·요청 기록 같은 운영 신호) 이벤트가 들어오는 환경에서 신선도 두 길(누적 길: 심장 박동 발행 →… | 빈칸 | B | — |
 | C-T15 | — | 관측 스택 전체 정지 시 생존성 | 메트릭 수집 스택이 마비되면 데드맨 스위치가 바로 작동한다. 관측 스택과 함께 멈춘 Grafana 대신 외부 합성 점검과 콘솔의 Prometheus 밖… | 빈칸 | B | — |
-| C-T16 | — | 법정 24시간 조치 기한 준수 | 신고기관·수사기관 공문 등록 후 22시간이 지난 시점까지 미처리면 SEV2 보안 경보가 자동으로 발령되고, 조치 결과서가 정상으로 출력된다. | 빈칸 | B | — |
+| C-T16 | — | 법정 24시간 조치 기한 준수 | 신고기관·수사기관 공문 등록 후 22시간이 지난 시점까지 미처리면 SEV2 보안 경보가 자동으로 발령되고, 조치 결과서가 정상으로 출력된다. | 자동 시험 | B | 시험: apps/console-host/src/pages/compliance/model/compliance.test.mjs, apps/console-host/src/pages/compliance/notice-pane… |
 | C-T17 | — | 수사기관 자료 요청 적법성 검증 | 법원 영장이 없는 통신사실확인자료 요청이 오면 시스템이 거부 사유를 밝혀 차단하고, 적법한 요청은 법정 대장에 정상으로 저장된다. 적법한 요청의 제출 파일에는… | 빈칸 | B | — |
 | C-T18 | — | 인시던트 타임라인 리플레이·Game Day 탐지와 반영 시간 | Game Day 모의 훈련 타임라인이 장애 주입 → 경보 발령 → 명령 집행 → 시스템 정상화 순으로 오차 없이 재현된다. 같은 실행의… | 빈칸 | B | — |
-| C-T19 | ① | 관리자 개인정보 접속기록 보존 | ① 명단 보기·내려받기 사건(`audit.data-accessed`) 하나에 `admin_data_access` 행 하나와 감사 체인 기록 하나가 한 트랜잭션에… | 빈칸 | B | — |
-| C-T19 | ② | 관리자 개인정보 접속기록 보존 | ② 같은 사건을 다시 받으면 행과 체인이 그대로이고, 같은 `eventKey`에 다른 내용이면 쓰지 않고 보류한다 | 빈칸 | B | — |
-| C-T19 | ③ | 관리자 개인정보 접속기록 보존 | ③ 칸이 빠지거나 모양이 틀린 사건은 쓰지 않고 보류하며 다른 사건은 계속 처리한다 | 빈칸 | B | — |
-| C-T19 | ④ | 관리자 개인정보 접속기록 보존 | ④ 체인이 앞 기록과 이어지고, 행의 접속지를 DB에서 고치면 체인 검증이 찾는다 | 빈칸 | B | — |
-| C-T19 | ⑤ | 관리자 개인정보 접속기록 보존 | ⑤ 점검 읽기(FR-064)가 기간 [시작, 끝)의 파트너 명단 보기·내려받기 기록을 계정·회차·종류·건수·시각·접속지와 함께 읽는다 | 빈칸 | B | — |
+| C-T19 | ① | 관리자 개인정보 접속기록 보존 | ① 명단 보기·내려받기 사건(`audit.data-accessed`) 하나에 `admin_data_access` 행 하나와 감사 체인 기록 하나가 한 트랜잭션에… | 자동 시험 | B | 시험: services/ops-svc/test/data-access-events.test.ts, services/ops-svc/test/data-access.test.ts |
+| C-T19 | ② | 관리자 개인정보 접속기록 보존 | ② 같은 사건을 다시 받으면 행과 체인이 그대로이고, 같은 `eventKey`에 다른 내용이면 쓰지 않고 보류한다 | 자동 시험 | B | 시험: services/ops-svc/test/data-access-events.test.ts, services/ops-svc/test/data-access.test.ts |
+| C-T19 | ③ | 관리자 개인정보 접속기록 보존 | ③ 칸이 빠지거나 모양이 틀린 사건은 쓰지 않고 보류하며 다른 사건은 계속 처리한다 | 자동 시험 | B | 시험: services/ops-svc/test/data-access-events.test.ts, services/ops-svc/test/data-access.test.ts 외 1곳 |
+| C-T19 | ④ | 관리자 개인정보 접속기록 보존 | ④ 체인이 앞 기록과 이어지고, 행의 접속지를 DB에서 고치면 체인 검증이 찾는다 | ID만 | B | 시험: services/ops-svc/test/data-access-events.test.ts, services/ops-svc/test/data-access.test.ts 외 1곳 |
+| C-T19 | ⑤ | 관리자 개인정보 접속기록 보존 | ⑤ 점검 읽기(FR-064)가 기간 [시작, 끝)의 파트너 명단 보기·내려받기 기록을 계정·회차·종류·건수·시각·접속지와 함께 읽는다 | 자동 시험 | B | 시험: services/ops-svc/test/data-access.test.ts |
 | C-T20 | — | 파트너 판매 현황 조회의 복구력(2026-10-28 SSE에서 바꿈… | 네트워크를 3분 끊었다 되살리면 다음 조회가 지금의 전체 상태(누적 판매 수가 관제 누적 뷰와 같음)를 받고, 끊긴 동안 연결 표시등이 경고였다가 돌아온다. 탭… | 자동 시험 | B | 시험: apps/console-host/src/pages/dashboard/model/rt-sales-value.test.mjs, apps/console-host/src/pages/dashboard/ui/live-s… |
 | C-T21 | — | 비인가 IP 대역 접근 통제 | 허용 IP 대역 밖에서 관제 콘솔·`ops-api`에 접속하려 하면 관제 배포의 웹 ACL에서 막힌다. 원본 확인 머리가 없거나 시청자… | 빈칸 | B | — |
-| C-T22 | — | 같은 내용 게시물 자동 차단 | 명령 10으로 차단한 게시물과 공백·문장부호·전각 차이만 있는 본문으로 새 관람 후기를 저장하면 즉시 숨김 상태가 되고, 조치 결과서에 '같은 내용 차단'으로… | 자동 시험 | B | 시험: services/core-svc/test/review-notice.http.test.ts, services/core-svc/test/review.http.test.ts |
+| C-T22 | — | 같은 내용 게시물 자동 차단 | 명령 10으로 차단한 게시물과 공백·문장부호·전각 차이만 있는 본문으로 새 관람 후기를 저장하면 즉시 숨김 상태가 되고, 조치 결과서에 '같은 내용 차단'으로… | 자동 시험 | B | 시험: services/core-svc/test/review-notice.http.test.ts, services/core-svc/test/review.http.test.ts 외 1곳 |
 | C-T23 | — | 보안 사고 신고·통지 기한 | 인지 시각 10:00으로 침해사고를 등록하면 SEV1이 뜨고 다음 날 10:00 신고 기한이 생긴다. 22시간이 지난 때(다음 날 08:00) SEV2가 다시… | 빈칸 | B | — |
-| C-T24 | — | 접속기록 점검 | 파트너 계정이 같은 명단을 24시간에 3회 내려받으면 다음 날 점검 목록에 '반복 다운로드'로 올라오고, 사유 확인과 사후조치를 기록할 때까지 미조치로 남는다… | 빈칸 | B | — |
+| C-T24 | — | 접속기록 점검 | 파트너 계정이 같은 명단을 24시간에 3회 내려받으면 다음 날 점검 목록에 '반복 다운로드'로 올라오고, 사유 확인과 사후조치를 기록할 때까지 미조치로 남는다… | 자동 시험 | B | 시험: services/ops-svc/test-int/compliance-records.int.test.ts, services/ops-svc/test/compliance-access-reviews.http.test… |
 | C-T25 | ① | Go/No-Go 필수 항목 실패 | ① 노드 시계 오프셋을 30ms로 만든 상태로 T-30분 점검을 하면 No-Go가 되고, 판정과 사유가 감사 로그에 남는다 … 은 점검·판정과 기록, | 자동 시험 | B | 시험: apps/console-host/src/pages/dashboard/ui/live/live-widgets.test.mjs, services/ops-svc/test-int/ops-readiness.int.tes… |
 | C-T25 | ② | Go/No-Go 필수 항목 실패 | ② 오픈 시각에는 입장 일시정지와 대기실 공지가 걸린 채로 로비 셔플은 예정대로 실행된다. 오프셋이 회복되면 입장이 재개되고, 그 판정과 사유도 감사 로그에… | ID만 | B | 시험: apps/console-host/src/pages/dashboard/ui/live/live-widgets.test.mjs, services/ops-svc/test-int/ops-readiness.int.tes… |
 | C-T26 | — | 진행 중 배포가 남은 T-30분 점검 | 대형 회차 T-100분에 시작해 표본 부족으로 판정 불가에 멈춘 카나리(devops §6.2)를 두고, 그 카나리의 `freeze-guard` 자동… | 빈칸 | B | — |
@@ -103,35 +103,35 @@
 | C-T51 | — | 오래 끈 기능 플래그 | 관람 후기 기능 플래그를 명령 9로 끄고 시계를 8일 넘긴 뒤 core-svc를 다시 시작하면 새 파드에서도 꺼져 있다. 만료가 지난 로그 레벨 값은 새 파드가… | 자동 시험 | B | 시험: packages/platform/test/control-log-sampling.test.ts, services/core-svc/test-int/f025-c-t51.int.test.ts |
 | C-T52 | — | 에러 버짓 100% 소진과 Degraded 후보 추천(추천 적용… | 온세일 윈도우 안에서 결제 확정 여정의 에러 버짓을 100% 소진시키면, 시스템이 Degraded Mode 후보를 추천하고 긴급 알림을 보낸다. 운영자 한 명의… | 빈칸 | B | — |
 | C-T53 | — | Kafka 장애 중 대체 결제사 전환(추천 적용 2026-10-29… | 로컬 거래·제어 Kafka(Strimzi)를 막은 채 명령 6 대체 결제사 전환을 내면, 제어 gRPC로 payment-svc 모든 파드와… | 자동 시험 | B | 시험: services/ops-svc/test-int/f022-pg-switch-e2e.int.test.ts |
-| C-T54 | — | 설정형 명령의 적용 확인(추천 적용 2026-10-29… | 명령 8(로그 레벨)을 내고 받는 서비스 파드 하나가 설정 사건을 받지 못하게 하면, 30초 [가정] 안에 명령 카드가 '적용 확인 중'에서 '적용 확인 안… | 자동 시험 | B | 시험: services/ops-svc/test-int/f025-apply-check.int.test.ts, services/ops-svc/test/f025-apply-check.test.ts 외 1곳 |
+| C-T54 | — | 설정형 명령의 적용 확인(추천 적용 2026-10-29… | 명령 8(로그 레벨)을 내고 받는 서비스 파드 하나가 설정 사건을 받지 못하게 하면, 30초 [가정] 안에 명령 카드가 '적용 확인 중'에서 '적용 확인 안… | 자동 시험 | B | 시험: apps/console-host/src/pages/commands/model/card-state.test.mjs, apps/console-host/src/pages/commands/model/command-s… |
 | C-T55 | ① | 경보 링크 허용 목록(추천 적용 2026-10-30, §8… | ①만 콘솔 경보 배너와 패널에 새 탭 링크(`rel="noopener"`)로 보이고 | 빈칸 | B | — |
 | C-T55 | ② | 경보 링크 허용 목록(추천 적용 2026-10-30, §8… | ②는 글자로만 보인다. 어느 경우든 ops-svc에서 경보 주소로 나간 연결이 0번이다(시험 서버 접속 기록). `runbookUrl`이 빈 경보는… | 빈칸 | B | — |
 | C-T55 | ③ | 경보 링크 허용 목록(추천 적용 2026-10-30, §8… | ③는 글자로만 보인다. 어느 경우든 ops-svc에서 경보 주소로 나간 연결이 0번이다(시험 서버 접속 기록). `runbookUrl`이 빈 경보는… | 빈칸 | B | — |
 | C-T55 | ④ | 경보 링크 허용 목록(추천 적용 2026-10-30, §8… | ④는 글자로만 보인다. 어느 경우든 ops-svc에서 경보 주소로 나간 연결이 0번이다(시험 서버 접속 기록). `runbookUrl`이 빈 경보는… | 빈칸 | B | — |
 | C-T55 | ⑤ | 경보 링크 허용 목록(추천 적용 2026-10-30, §8… | ⑤는 글자로만 보인다. 어느 경우든 ops-svc에서 경보 주소로 나간 연결이 0번이다(시험 서버 접속 기록). `runbookUrl`이 빈 경보는… | 빈칸 | B | — |
-| C-T56 | ① | 기관 요청서 PDF 받기(추천 적용 2026-10-30, §9 '자료… | ①은 검사 결과 '위협 없음' 뒤에만 내려받기가 되고, 그 전에는 내려받을 수 없다 | 빈칸 | B | — |
-| C-T56 | ② | 기관 요청서 PDF 받기(추천 적용 2026-10-30, §9 '자료… | ②는 415, | 빈칸 | B | — |
-| C-T56 | ③ | 기관 요청서 PDF 받기(추천 적용 2026-10-30, §9 '자료… | ③는 415, | 빈칸 | B | — |
-| C-T56 | ④ | 기관 요청서 PDF 받기(추천 적용 2026-10-30, §9 '자료… | ④는 413이다 | 빈칸 | B | — |
-| C-T56 | ⑤ | 기관 요청서 PDF 받기(추천 적용 2026-10-30, §9 '자료… | ⑤는 415, | 빈칸 | B | — |
-| C-T56 | ⑥ | 기관 요청서 PDF 받기(추천 적용 2026-10-30, §9 '자료… | ⑥은 내려받기가 막히고 SEV2가 뜨며 감사 저장소로 옮겨지지 않는다. 내려받기 응답은 `Content-Disposition: attachment`이고 이름은… | 빈칸 | B | — |
-| C-T57 | ① | 조회 역할의 칸 가림(추천 적용 2026-10-30, §9 '접근 권한… | ①의 응답에는 건 요약(기관, 종류, 기한, 상태)만 있고 요청 대상자 식별값·제출 파일·통지 대상 목록이 0건이다. 붙인 매개변수는 무시되고, 제출 파일… | 빈칸 | B | — |
-| C-T57 | ② | 조회 역할의 칸 가림(추천 적용 2026-10-30, §9 '접근 권한… | ②의 응답에는 건 요약(기관, 종류, 기한, 상태)만 있고 요청 대상자 식별값·제출 파일·통지 대상 목록이 0건이다. 붙인 매개변수는 무시되고, 제출 파일… | 빈칸 | B | — |
-| C-T57 | ③ | 조회 역할의 칸 가림(추천 적용 2026-10-30, §9 '접근 권한… | ③에는 원문 칸이 보이고 열람이 접속기록에 남는다 | 빈칸 | B | — |
+| C-T56 | ① | 기관 요청서 PDF 받기(추천 적용 2026-10-30, §9 '자료… | ①은 검사 결과 '위협 없음' 뒤에만 내려받기가 되고, 그 전에는 내려받을 수 없다 | 자동 시험 | B | 시험: services/ops-svc/test/compliance-documents.http.test.ts |
+| C-T56 | ② | 기관 요청서 PDF 받기(추천 적용 2026-10-30, §9 '자료… | ②는 415, | 자동 시험 | B | 시험: services/ops-svc/test/compliance-documents.http.test.ts |
+| C-T56 | ③ | 기관 요청서 PDF 받기(추천 적용 2026-10-30, §9 '자료… | ③는 415, | 자동 시험 | B | 시험: services/ops-svc/test/compliance-documents.http.test.ts |
+| C-T56 | ④ | 기관 요청서 PDF 받기(추천 적용 2026-10-30, §9 '자료… | ④는 413이다 | 자동 시험 | B | 시험: services/ops-svc/test/compliance-documents.http.test.ts |
+| C-T56 | ⑤ | 기관 요청서 PDF 받기(추천 적용 2026-10-30, §9 '자료… | ⑤는 415, | 자동 시험 | B | 시험: services/ops-svc/test/compliance-documents.http.test.ts |
+| C-T56 | ⑥ | 기관 요청서 PDF 받기(추천 적용 2026-10-30, §9 '자료… | ⑥은 내려받기가 막히고 SEV2가 뜨며 감사 저장소로 옮겨지지 않는다. 내려받기 응답은 `Content-Disposition: attachment`이고 이름은… | ID만 | B | 시험: services/ops-svc/test-int/compliance-records.int.test.ts, services/ops-svc/test/compliance-documents.http.test.ts |
+| C-T57 | ① | 조회 역할의 칸 가림(추천 적용 2026-10-30, §9 '접근 권한… | ①의 응답에는 건 요약(기관, 종류, 기한, 상태)만 있고 요청 대상자 식별값·제출 파일·통지 대상 목록이 0건이다. 붙인 매개변수는 무시되고, 제출 파일… | 자동 시험 | B | 시험: services/ops-svc/test/compliance-data-requests.http.test.ts |
+| C-T57 | ② | 조회 역할의 칸 가림(추천 적용 2026-10-30, §9 '접근 권한… | ②의 응답에는 건 요약(기관, 종류, 기한, 상태)만 있고 요청 대상자 식별값·제출 파일·통지 대상 목록이 0건이다. 붙인 매개변수는 무시되고, 제출 파일… | 자동 시험 | B | 시험: services/ops-svc/test/compliance-data-requests.http.test.ts |
+| C-T57 | ③ | 조회 역할의 칸 가림(추천 적용 2026-10-30, §9 '접근 권한… | ③에는 원문 칸이 보이고 열람이 접속기록에 남는다 | 자동 시험 | B | 시험: services/ops-svc/test/compliance-incidents.http.test.ts |
 | C-T58 | ① | ops-svc AWS 권한 범위(운영 설계만, 추천 적용… | ①만 허용이고 | 빈칸 | B | — |
 | C-T58 | ② | ops-svc AWS 권한 범위(운영 설계만, 추천 적용… | ②만 허용이고 | 빈칸 | B | — |
 | C-T58 | ③ | ops-svc AWS 권한 범위(운영 설계만, 추천 적용… | ③은 거부다. 정책에 와일드카드 자원(`*`)이 없다. 결과는 '설계 검사'로 적는다(docs/architecture.md §8.2 4). 포트폴리오 로컬에는… | 빈칸 | B | — |
 | C-T58 | ④ | ops-svc AWS 권한 범위(운영 설계만, 추천 적용… | ④은 거부다. 정책에 와일드카드 자원(`*`)이 없다. 결과는 '설계 검사'로 적는다(docs/architecture.md §8.2 4). 포트폴리오 로컬에는… | 빈칸 | B | — |
 | C-T58 | ⑤ | ops-svc AWS 권한 범위(운영 설계만, 추천 적용… | ⑤은 거부다. 정책에 와일드카드 자원(`*`)이 없다. 결과는 '설계 검사'로 적는다(docs/architecture.md §8.2 4). 포트폴리오 로컬에는… | 빈칸 | B | — |
 | C-T58 | ⑥ | ops-svc AWS 권한 범위(운영 설계만, 추천 적용… | ⑥은 거부다. 정책에 와일드카드 자원(`*`)이 없다. 결과는 '설계 검사'로 적는다(docs/architecture.md §8.2 4). 포트폴리오 로컬에는… | 빈칸 | B | — |
-| C-T59 | ① | 수사기관 제공 자료의 commander 승인(추천 적용… | ①은 409이고 승인 전 상세에는 제출 파일이 없다 | 빈칸 | B | — |
-| C-T59 | ② | 수사기관 제공 자료의 commander 승인(추천 적용… | ②는 403(요청자 본인) | 빈칸 | B | — |
-| C-T59 | ③ | 수사기관 제공 자료의 commander 승인(추천 적용… | ③은 403(commander 아님) | 빈칸 | B | — |
-| C-T59 | ④ | 수사기관 제공 자료의 commander 승인(추천 적용… | ④는 403 `reauth-required` | 빈칸 | B | — |
-| C-T59 | ⑤ | 수사기관 제공 자료의 commander 승인(추천 적용… | ⑤는 RECEIVED → PENDING_APPROVAL → RECEIVED → PENDING_APPROVAL → APPROVED → EXTRACTED이고, 제출… | 빈칸 | B | — |
-| C-T59 | ⑥ | 수사기관 제공 자료의 commander 승인(추천 적용… | ⑥은 422이고 대장에 행이 생기지 않는다 | 빈칸 | B | — |
-| C-T59 | ⑦ | 수사기관 제공 자료의 commander 승인(추천 적용… | ⑦은 RECEIVED로 돌아가고 행위자 SYSTEM의 만료 기록이 남는다. 승인·거부·만료는 모두 감사 로그와 `data_request_approval`에 남는다 | 빈칸 | B | — |
-| C-T60 | — | 접속기록 자기 점검(시연)(추천 적용 2026-10-30, §9… | 데모 환경은 200이고 종결 기록에 '자기 점검(시연)'이 남으며, SCR-032 이상 건 줄과 점검 보고 요약에 그 표시가 보인다. 운영 설정은… | 빈칸 | B | — |
+| C-T59 | ① | 수사기관 제공 자료의 commander 승인(추천 적용… | ①은 409이고 승인 전 상세에는 제출 파일이 없다 | 자동 시험 | B | 시험: services/ops-svc/test-int/compliance-records.int.test.ts, services/ops-svc/test/compliance-data-requests.http.test.t… |
+| C-T59 | ② | 수사기관 제공 자료의 commander 승인(추천 적용… | ②는 403(요청자 본인) | 자동 시험 | B | 시험: services/ops-svc/test/compliance-data-requests.http.test.ts |
+| C-T59 | ③ | 수사기관 제공 자료의 commander 승인(추천 적용… | ③은 403(commander 아님) | 자동 시험 | B | 시험: services/ops-svc/test/compliance-data-requests.http.test.ts |
+| C-T59 | ④ | 수사기관 제공 자료의 commander 승인(추천 적용… | ④는 403 `reauth-required` | 자동 시험 | B | 시험: services/ops-svc/test/compliance-data-requests.http.test.ts |
+| C-T59 | ⑤ | 수사기관 제공 자료의 commander 승인(추천 적용… | ⑤는 RECEIVED → PENDING_APPROVAL → RECEIVED → PENDING_APPROVAL → APPROVED → EXTRACTED이고, 제출… | ID만 | B | 시험: services/ops-svc/test-int/compliance-records.int.test.ts, services/ops-svc/test/compliance-data-requests.http.test.t… |
+| C-T59 | ⑥ | 수사기관 제공 자료의 commander 승인(추천 적용… | ⑥은 422이고 대장에 행이 생기지 않는다 | ID만 | B | 시험: services/ops-svc/test-int/compliance-records.int.test.ts, services/ops-svc/test/compliance-data-requests.http.test.t… |
+| C-T59 | ⑦ | 수사기관 제공 자료의 commander 승인(추천 적용… | ⑦은 RECEIVED로 돌아가고 행위자 SYSTEM의 만료 기록이 남는다. 승인·거부·만료는 모두 감사 로그와 `data_request_approval`에 남는다 | ID만 | B | 시험: services/ops-svc/test-int/compliance-records.int.test.ts, services/ops-svc/test/compliance-data-requests.http.test.t… |
+| C-T60 | — | 접속기록 자기 점검(시연)(추천 적용 2026-10-30, §9… | 데모 환경은 200이고 종결 기록에 '자기 점검(시연)'이 남으며, SCR-032 이상 건 줄과 점검 보고 요약에 그 표시가 보인다. 운영 설정은… | 자동 시험 | B | 시험: services/ops-svc/test-int/compliance-records.int.test.ts, services/ops-svc/test/compliance-access-reviews.http.test… |
 | C-T61 | ① | 만료된 WAF 차단 거두기(추천 적용 2026-10-30, §5… | ①만 빠지고 | 자동 시험 | B | 시험: services/ops-svc/test-int/waf-block-expirer.int.test.ts, services/ops-svc/test/waf-block-expiry.test.ts |
 | C-T61 | ② | 만료된 WAF 차단 거두기(추천 적용 2026-10-30, §5… | ②는 남는다. | 자동 시험 | B | 시험: services/ops-svc/test-int/waf-block-expirer.int.test.ts, services/ops-svc/test/waf-block-expiry.test.ts |
 | C-T61 | ③ | 만료된 WAF 차단 거두기(추천 적용 2026-10-30, §5… | ③는 남는다. | 자동 시험 | B | 시험: services/ops-svc/test-int/waf-block-expirer.int.test.ts, services/ops-svc/test/waf-block-expiry.test.ts |
@@ -140,12 +140,12 @@
 | C-T61 | ⑥ | 만료된 WAF 차단 거두기(추천 적용 2026-10-30, §5… | ⑥ ops-svc를 다시 올리면 빠진 대역의 명령이 AUTO_EXPIRED(행위자 SYSTEM)가 된다. | 자동 시험 | B | 시험: services/ops-svc/test-int/waf-block-expirer.int.test.ts, services/ops-svc/test/waf-block-expiry.test.ts |
 | C-T61 | ⑦ | 만료된 WAF 차단 거두기(추천 적용 2026-10-30, §5… | ⑦ 작업이 5분 [가정] 넘게 성공하지 못하면 SEV2가 뜬다. | 다른 단계 | B | 구간 5(인프라 구축, ADR-0332), BAT-365 넘김 · 작업의 마지막 성공 시각(kube-state-metrics `kube_cronjob_status_last_successful_time`)으로 내는… |
 | C-T61 | ⑧ | 만료된 WAF 차단 거두기(추천 적용 2026-10-30, §5… | ⑧ 작업 역할이 그 IP 집합의 읽기·갱신만 할 수 있는지는 C-T58과 같은 정책 시험으로 보고 결과는 '설계 검사'로 적는다. 뒤의 네 번호는… | 다른 단계 | B | 구간 5(인프라 구축, ADR-0332), C-T58과 같은 정책 시험, BAT-365 넘김 · 작업 역할이 그 IP 집합의 읽기·갱신만 갖는지는 Terraform 정책 시험·IAM 정책 판정의 설계 검사이고… |
-| C-T62 | ① | 법정 조치 목록·상세 조회(추천 적용 2026-10-30, §9… | ①은 두 페이지 합이 150건이고 빠지거나 겹친 건이 0건이며, 기본 순서가 기한이 가까운 순이다 | 빈칸 | B | — |
-| C-T62 | ② | 법정 조치 목록·상세 조회(추천 적용 2026-10-30, §9… | ②는 400이다 | 빈칸 | B | — |
-| C-T62 | ③ | 법정 조치 목록·상세 조회(추천 적용 2026-10-30, §9… | ③은 통보·자료 요청이 403이고 보안 사고는 `view` SUMMARY만 온다 | 빈칸 | B | — |
-| C-T62 | ④ | 법정 조치 목록·상세 조회(추천 적용 2026-10-30, §9… | ④는 모두 SUMMARY이고 원문 칸이 0건이다(C-T57) | 빈칸 | B | — |
-| C-T62 | ⑤ | 법정 조치 목록·상세 조회(추천 적용 2026-10-30, §9… | ⑤는 모두 `Cache-Control: private, no-store`다 | 빈칸 | B | — |
-| C-T62 | ⑥ | 법정 조치 목록·상세 조회(추천 적용 2026-10-30, §9… | ⑥은 404다. operator가 자료 요청 상세를 연 것은 접속기록에 남는다 | 빈칸 | B | — |
+| C-T62 | ① | 법정 조치 목록·상세 조회(추천 적용 2026-10-30, §9… | ①은 두 페이지 합이 150건이고 빠지거나 겹친 건이 0건이며, 기본 순서가 기한이 가까운 순이다 | 자동 시험 | B | 시험: services/ops-svc/test-int/compliance-records.int.test.ts, services/ops-svc/test/compliance-incidents.http.test.ts |
+| C-T62 | ② | 법정 조치 목록·상세 조회(추천 적용 2026-10-30, §9… | ②는 400이다 | 자동 시험 | B | 시험: services/ops-svc/test/compliance-incidents.http.test.ts |
+| C-T62 | ③ | 법정 조치 목록·상세 조회(추천 적용 2026-10-30, §9… | ③은 통보·자료 요청이 403이고 보안 사고는 `view` SUMMARY만 온다 | 자동 시험 | B | 시험: services/ops-svc/test/compliance-incidents.http.test.ts |
+| C-T62 | ④ | 법정 조치 목록·상세 조회(추천 적용 2026-10-30, §9… | ④는 모두 SUMMARY이고 원문 칸이 0건이다(C-T57) | 자동 시험 | B | 시험: services/ops-svc/test/compliance-incidents.http.test.ts |
+| C-T62 | ⑤ | 법정 조치 목록·상세 조회(추천 적용 2026-10-30, §9… | ⑤는 모두 `Cache-Control: private, no-store`다 | 자동 시험 | B | 시험: services/ops-svc/test/compliance-incidents.http.test.ts |
+| C-T62 | ⑥ | 법정 조치 목록·상세 조회(추천 적용 2026-10-30, §9… | ⑥은 404다. operator가 자료 요청 상세를 연 것은 접속기록에 남는다 | ID만 | B | 시험: services/ops-svc/test-int/compliance-records.int.test.ts, services/ops-svc/test/compliance-incidents.http.test.ts |
 | C-T63 | ① | 지정 없는 운영자의 조사 경로(추천 적용 2026-10-31, §9.2… | ①은 ops-svc가 403 `investigator-required`를 돌려주고, 감사 기록과 `admin_data_access`에 권한 밖 조회 시도가 남아… | ID만 | B | 시험: services/ops-svc/test/fraud-action-http.test.ts |
 | C-T63 | ② | 지정 없는 운영자의 조사 경로(추천 적용 2026-10-31, §9.2… | ②는 ops-svc의 `RolesGuard`가 요청마다 판정한 역할로 403이다(ADR-0172). … 의 콘솔에는 '부정 거래 조사' 메뉴와 대시보드 종료 후… | ID만 | B | 시험: services/ops-svc/test/fraud-action-http.test.ts |
 | C-T63 | ③ | 지정 없는 운영자의 조사 경로(추천 적용 2026-10-31, §9.2… | ③은 200이고 로그 줄에 `invAccess`·`caseRef`·`rows`가 있으며 원문 IP는 없다 | ID만 | B | 시험: services/ops-svc/test/fraud-action-http.test.ts |
@@ -194,7 +194,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | v5.0.0-1.1.1 | — | L2 | 입력은 그 형식으로 인코딩된 데이터가 기대될 때만 정규 형식으로 한 번만 디코딩(이스케이프 해제 포함)하고, 검증·정화 같은 다음 처리보다 먼저 한다. | 자동 시험 | B | 시험: services/ops-svc/test/post-review.test.ts |
 | v5.0.0-1.1.2 | — | L2 | 출력 인코딩·이스케이프는 그 값을 쓰는 해석기 바로 앞의 마지막 단계에서 하거나 해석기가 직접 한다. | ID만 | B | 다른 곳 시험: apps/forensics/src/lib/replay/candidate-panel.test.mjs, apps/partner/src/_pages/seatmap-editor/model/golden.tes… |
-| v5.0.0-1.2.1 | — | L1 | HTTP 응답·HTML·XML 출력은 문맥(HTML 요소·속성·주석, CSS, HTTP 헤더)에 맞게 인코딩해 메시지·문서 구조가 바뀌지 않게 한다. | 자동 시험 | B | 시험: apps/console-host/src/pages/audit/ui/audit-ui.test.mjs, apps/console-host/src/pages/commands/ui/connected/connected… |
+| v5.0.0-1.2.1 | — | L1 | HTTP 응답·HTML·XML 출력은 문맥(HTML 요소·속성·주석, CSS, HTTP 헤더)에 맞게 인코딩해 메시지·문서 구조가 바뀌지 않게 한다. | 자동 시험 | B | 시험: apps/console-host/src/pages/audit/ui/audit-ui.test.mjs, apps/console-host/src/pages/commands/ui/connected/apply-stat… |
 | v5.0.0-1.2.2 | — | L1 | URL을 동적으로 만들 때 신뢰하지 않는 값을 문맥에 맞게 인코딩하고 안전한 프로토콜만 허용한다(`javascript:`·`data:` 금지). | 자동 시험 | B | 시험: apps/console-host/src/pages/investigations/model/investigations.test.mjs… |
 | v5.0.0-1.2.3 | — | L1 | JavaScript·JSON을 동적으로 만들 때 인코딩·이스케이프해 구조가 바뀌지 않게 한다. | 자동 시험 | B | 시험: services/ops-svc/test/ops-live.test.ts |
 | v5.0.0-1.2.4 | — | L1 | 데이터 조회·DB 쿼리는 파라미터 쿼리, ORM 등으로 SQL 등 DB 주입을 막는다(저장 프로시저 포함). | 자동 시험 | B | 시험: services/ops-svc/test/ops-cases-http.test.ts, services/ops-svc/test/research-export-domain.test.ts |
@@ -218,25 +218,25 @@
 | v5.0.0-1.4.2 | — | L2 | 부호·범위·입력 검증으로 정수 오버플로를 막는다. | 자동 시험 | B | 시험: services/admission-ctrl/test-int/f021-leader-control.int.test.ts, services/purchase-svc/test-int/f021-sale-pause-con… |
 | v5.0.0-1.4.3 | — | L2 | 할당한 메모리와 자원을 해제하고 해제된 참조를 지워 use-after-free를 막는다. | 해당 없음 | B | 해당 없음(메모리 관리 언어만 쓴다) |
 | v5.0.0-1.5.1 | — | L1 | XML 파서를 제한적으로 설정하고 외부 엔터티 해석 같은 위험 기능을 꺼 XXE를 막는다. | 해당 없음 | B | 해당 없음(XML을 처리하지 않는다. 요청서 PDF는 해석하지 않고 저장만 한다) |
-| v5.0.0-1.5.2 | — | L2 | 신뢰하지 않는 데이터의 역직렬화는 허용 객체 타입 목록 등으로 안전하게 처리하고, 안전하지 않다고 알려진 방식은 쓰지 않는다. | ID만 | B | 다른 곳 시험: apps/forensics/src/lib/replay-export.test.mjs, apps/forensics/src/lib/replay/arrow.test.mjs 외 8곳 (영역: function… |
+| v5.0.0-1.5.2 | — | L2 | 신뢰하지 않는 데이터의 역직렬화는 허용 객체 타입 목록 등으로 안전하게 처리하고, 안전하지 않다고 알려진 방식은 쓰지 않는다. | ID만 | B | 다른 곳 시험: apps/forensics/src/lib/forensics/replay-file.test.mjs, apps/forensics/src/lib/replay-export.test.mjs 외 10곳… |
 | v5.0.0-2.1.1 | — | L1 | 데이터 항목이 기대 구조에 맞는지 확인하는 입력 검증 규칙을 문서에 정의한다. | 자동 시험 | B | 시험: services/admission-ctrl/test-int/f021-leader-control.int.test.ts, services/purchase-svc/test-int/f021-sale-pause-con… |
-| v5.0.0-2.1.2 | — | L2 | 여러 데이터 항목을 함께 볼 때의 논리적·문맥적 일관성을 검증하는 방법을 문서에 정의한다. | 자동 시험 | B | 시험: services/ops-svc/test-int/fraud-action.int.test.ts, services/ops-svc/test-int/investigation-store.int.test.ts 외 10곳 |
-| v5.0.0-2.1.3 | — | L2 | 사용자별·시스템 전체의 업무 로직 한도와 검증 기대값을 문서화한다. | ID만 | B | 다른 곳 시험: services/core-svc/test/fan-notify-http.test.ts, services/core-svc/test/home.http.test.ts 외 10곳 (영역:… |
-| v5.0.0-2.2.1 | — | L1 | 입력이 업무·기능 기대를 만족하는지 허용 목록(값·패턴·범위)이나 미리 정한 규칙의 기대 구조·논리 한도로 검증하고, L1은 업무·보안 결정에 쓰는 입력에… | 자동 시험 | B | 시험: services/ops-svc/test/approval-lifecycle-http.test.ts, services/ops-svc/test/command-dry-run.test.ts 외 1곳 |
+| v5.0.0-2.1.2 | — | L2 | 여러 데이터 항목을 함께 볼 때의 논리적·문맥적 일관성을 검증하는 방법을 문서에 정의한다. | 자동 시험 | B | 시험: services/ops-svc/test-int/fraud-action.int.test.ts, services/ops-svc/test-int/investigation-store.int.test.ts 외 12곳 |
+| v5.0.0-2.1.3 | — | L2 | 사용자별·시스템 전체의 업무 로직 한도와 검증 기대값을 문서화한다. | ID만 | B | 다른 곳 시험: services/core-svc/test-int/home.int.test.ts, services/core-svc/test/fan-notify-http.test.ts 외 12곳 (영역:… |
+| v5.0.0-2.2.1 | — | L1 | 입력이 업무·기능 기대를 만족하는지 허용 목록(값·패턴·범위)이나 미리 정한 규칙의 기대 구조·논리 한도로 검증하고, L1은 업무·보안 결정에 쓰는 입력에… | 자동 시험 | B | 시험: services/ops-svc/test/approval-lifecycle-http.test.ts, services/ops-svc/test/command-dry-run.test.ts 외 2곳 |
 | v5.0.0-2.2.2 | — | L1 | 입력 검증을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 검증에 의존하지 않는다. | ID만 | B | 다른 곳 시험: apps/partner/src/_pages/seatmap-editor/model/save-answer.test.mjs… |
-| v5.0.0-2.2.3 | — | L2 | 관련 데이터 항목의 조합이 미리 정한 규칙에 맞는지 확인한다. | 자동 시험 | B | 시험: services/ops-svc/test/compliance-notices.http.test.ts, services/ops-svc/test/pg-assign-command.test.ts 외 27곳 |
+| v5.0.0-2.2.3 | — | L2 | 관련 데이터 항목의 조합이 미리 정한 규칙에 맞는지 확인한다. | 자동 시험 | B | 시험: services/ops-svc/test/compliance-notices.http.test.ts, services/ops-svc/test/notice-templates.http.test.ts 외 29곳 |
 | v5.0.0-2.3.1 | — | L1 | 같은 사용자의 업무 흐름을 정해진 순서대로만 처리하고 단계를 건너뛰지 못하게 한다. | 자동 시험 | B | 시험: services/ops-svc/test/command-lifecycle-http.test.ts, services/ops-svc/test/research-export-http.test.ts |
 | v5.0.0-2.3.2 | — | L2 | 문서화된 업무 로직 한도를 구현해 악용을 막는다. | 자동 시험 | B | 시험: services/ops-svc/test-int/command-lifecycle.int.test.ts, services/ops-svc/test/command-lifecycle-http.test.ts |
-| v5.0.0-2.3.3 | — | L2 | 업무 로직 수준의 트랜잭션으로 작업이 전부 성공하거나 이전의 올바른 상태로 되돌아가게 한다. | 자동 시험 | B | 시험: services/ops-svc/test-int/approval-request.int.test.ts, services/ops-svc/test-int/command-lifecycle.int.test.ts 외 9곳 |
+| v5.0.0-2.3.3 | — | L2 | 업무 로직 수준의 트랜잭션으로 작업이 전부 성공하거나 이전의 올바른 상태로 되돌아가게 한다. | 자동 시험 | B | 시험: services/ops-svc/test-int/approval-request.int.test.ts, services/ops-svc/test-int/command-lifecycle.int.test.ts 외… |
 | v5.0.0-2.3.4 | — | L2 | 한정 수량 자원이 로직 조작으로 이중 예약되지 않도록 업무 수준 잠금을 쓴다. | 해당 없음 | B | 해당 없음(관제 업무에 한정 수량 자원이 없다. 같은 범위·종류의 명령이 겹치면 판 번호가 큰 쪽이 이기고, 승인 대기·전파 중 겹침은 콘솔이 표시한다, control-tower §4) |
-| v5.0.0-2.4.1 | — | L2 | 데이터 유출, 쓰레기 데이터, 할당량 소진, 레이트 리밋 위반, 서비스 거부, 비싼 자원 남용으로 이어지는 과도한 호출을 막는 자동화 방지 통제를 둔다. | ID만 | B | 다른 곳 시험: packages/platform/test-int/tenant-rate-limit.int.test.ts, packages/platform/test/body-limit.test.ts 외 42곳 (영역:… |
-| v5.0.0-3.2.1 | — | L1 | API 응답·사용자가 올린 파일 등이 잘못된 문맥(HTML 등)으로 그려지지 않게 한다(`Sec-Fetch-*`, CSP sandbox… | 자동 시험 | B | 시험: services/ops-svc/test/bot-review-http.test.ts, services/ops-svc/test/research-export-http.test.ts |
+| v5.0.0-2.4.1 | — | L2 | 데이터 유출, 쓰레기 데이터, 할당량 소진, 레이트 리밋 위반, 서비스 거부, 비싼 자원 남용으로 이어지는 과도한 호출을 막는 자동화 방지 통제를 둔다. | ID만 | B | 다른 곳 시험: packages/platform/test-int/tenant-rate-limit.int.test.ts, packages/platform/test/body-limit.test.ts 외 44곳 (영역:… |
+| v5.0.0-3.2.1 | — | L1 | API 응답·사용자가 올린 파일 등이 잘못된 문맥(HTML 등)으로 그려지지 않게 한다(`Sec-Fetch-*`, CSP sandbox… | 자동 시험 | B | 시험: services/ops-svc/test/bot-review-http.test.ts, services/ops-svc/test/investigation-replay-export.test.ts 외 1곳 |
 | v5.0.0-3.2.2 | — | L1 | HTML이 아니라 글로 보일 내용은 `textContent` 같은 안전한 렌더링 함수로 다룬다. | 자동 시험 | B | 시험: apps/console-host/src/pages/bot-review/ui/wiring.test.mjs, apps/console-host/src/pages/cancellation/model/live.test… |
 | v5.0.0-3.3.1 | — | L1 | 쿠키에 `Secure`를 두고, `__Host-`를 쓰지 않으면 이름에 `__Secure-` 접두사를 붙인다. | ID만 | B | 다른 곳 시험: apps/web/src/features/social-login/server/login-routes.test.mjs… |
 | v5.0.0-3.3.2 | — | L2 | 쿠키마다 목적에 맞는 `SameSite`를 둬 CSRF 같은 공격 노출을 줄인다. | ID만 | B | 다른 곳 시험: apps/web/src/_pages/transfer-offer/model/offer-flow.test.mjs, apps/web/src/_pages/transfer-offer/ui/live-wiring… |
 | v5.0.0-3.3.3 | — | L2 | 다른 호스트와 공유하도록 설계한 쿠키가 아니면 이름에 `__Host-` 접두사를 쓴다. | ID만 | B | 다른 곳 시험: apps/web/src/features/social-login/server/login-routes.test.mjs… |
 | v5.0.0-3.3.4 | — | L2 | 스크립트가 읽을 필요 없는 쿠키(세션 토큰 등)는 `HttpOnly`이고 그 값은 `Set-Cookie`로만 보낸다. | 자동 시험 | B | 시험: apps/console-host/src/pages/commands/model/command-actions.test.mjs, apps/console-host/src/pages/compliance/model/co… |
-| v5.0.0-3.4.1 | — | L1 | 모든 응답에 HSTS를 둔다(최대 기간 1년 이상, L2부터 하위 도메인 포함). | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/v0-monolith/test/gateway-http-rules.test.ts 외 4곳 (영역:… |
+| v5.0.0-3.4.1 | — | L1 | 모든 응답에 HSTS를 둔다(최대 기간 1년 이상, L2부터 하위 도메인 포함). | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/v0-monolith/test/gateway-http-rules.test.ts 외 5곳 (영역:… |
 | v5.0.0-3.4.2 | — | L1 | CORS `Access-Control-Allow-Origin`은 고정 값으로 두거나 요청의 `Origin`을 신뢰 출처 허용 목록과 대조해 정하고, `*`을… | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/queue-svc/test/state-http.test.ts 외 1곳 (영역:… |
 | v5.0.0-3.4.3 | — | L2 | HTTP 응답에 CSP를 둬 브라우저가 신뢰한 콘텐츠·자원만 싣고 실행하게 하고, 최소한 `object-src 'none'`·`base-uri 'none'`과… | 자동 시험 | B | 시험: apps/console-host/test/console-csp.test.mjs |
 | v5.0.0-3.4.4 | — | L2 | 모든 응답에 `X-Content-Type-Options: nosniff`를 둔다. | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/v0-monolith/test-int/seat.int.test.ts 외 5곳 (영역:… |
@@ -247,7 +247,7 @@
 | v5.0.0-3.5.3 | — | L1 | 민감 기능은 GET·HEAD·OPTIONS 같은 안전 메서드가 아닌 POST·PUT·PATCH·DELETE 같은 메서드로 부르거나, `Sec-Fetch-*`… | 자동 시험 | B | 시험: apps/console-host/src/pages/cancellation/ui/wiring.test.mjs, apps/console-host/src/pages/investigations/ui/wiring.te… |
 | v5.0.0-3.5.4 | — | L2 | 서로 다른 애플리케이션을 다른 호스트 이름에 둬 동일 출처 정책의 제한을 쓴다. | 자동 시험 | B | 시험: apps/console-host/src/app/forensics-headers.test.mjs |
 | v5.0.0-3.5.5 | — | L2 | `postMessage`로 받은 메시지는 출처를 믿을 수 없거나 형식이 틀리면 버린다. | 해당 없음 | B | 해당 없음(관제 콘솔은 창 메시지를 받지 않는다. 원격 위젯과는 모듈 호출과 Zod로 검사한 사건으로만 주고받는다, asvs/frontend.md 1.5.2) |
-| v5.0.0-3.7.1 | — | L2 | 지원이 끝났거나 안전하지 않은 클라이언트 기술(플러그인, Flash 등)을 쓰지 않는다. | ID만 | B | 다른 곳 시험: tools/web-checks/console-csp/console.spec.mjs, tools/web-checks/console-csp/partner.spec.mjs (영역:… |
+| v5.0.0-3.7.1 | — | L2 | 지원이 끝났거나 안전하지 않은 클라이언트 기술(플러그인, Flash 등)을 쓰지 않는다. | ID만 | B | 다른 곳 시험: tools/web-checks/console-csp/console.spec.mjs, tools/web-checks/console-csp/partner.spec.mjs 외 1곳 (영역:… |
 | v5.0.0-3.7.2 | — | L2 | 애플리케이션이 통제하지 않는 다른 호스트로 자동 이동시킬 때는 허용 목록에 있는 곳으로만 보낸다. | 자동 시험 | B | 시험: apps/console-host/src/pages/dashboard/ui/live/live-widgets.test.mjs |
 | v5.0.0-4.1.1 | — | L1 | 본문이 있는 모든 HTTP 응답에 실제 내용과 맞는 `Content-Type`을 두고, 텍스트·XML처럼 IANA 미디어 타입이 정하는 경우 안전한 문자… | ID만 | B | 다른 곳 시험: services/core-svc/test-int/image-store-s3.int.test.ts, services/ops-svc/test/research-export-http.test.ts 외 2곳… |
 | v5.0.0-4.1.2 | — | L2 | 브라우저로 직접 여는 사용자 화면만 HTTP에서 HTTPS로 자동 리디렉션하고, 그 밖의 서비스·엔드포인트는 리디렉션하지 않는다. | 빈칸 | B | 영역: apps/console-host |
@@ -270,10 +270,10 @@
 | v5.0.0-5.4.3 | — | L2 | 신뢰하지 않는 출처의 파일은 백신으로 검사해 알려진 악성 파일을 내려주지 않는다. | ID만 | B | 다른 곳 시험: services/core-svc/test-int/image-job.int.test.ts, services/core-svc/test-int/image-worker.int.test.ts 외 2곳… |
 | v5.0.0-8.1.1 | — | L1 | 인가 문서에 호출자 권한과 자원 속성에 따라 기능 수준·데이터 수준 접근을 제한하는 규칙을 정한다. | 자동 시험 | B | 시험: apps/console-host/src/pages/notices/model/notice-actions.test.mjs, apps/console-host/src/pages/notices/model/notices… |
 | v5.0.0-8.1.2 | — | L2 | 인가 문서에 호출자 권한과 자원 속성(상태 등)에 따라 필드 수준 읽기·쓰기 접근을 제한하는 규칙을 정한다. | 자동 시험 | B | 시험: apps/console-host/src/pages/compliance/model/compliance.test.mjs, apps/console-host/src/pages/compliance/ui/complian… |
-| v5.0.0-8.2.1 | — | L1 | 기능 접근을 명시적 권한이 있는 호출자로 제한한다. | 자동 시험 | B | 시험: services/ops-svc/test-int/admin-accounts.int.test.ts, services/ops-svc/test/admin-accounts-authz.test.ts 외 9곳 |
-| v5.0.0-8.2.2 | — | L1 | 데이터 접근을 그 데이터 항목에 명시적 권한이 있는 호출자로 제한해 IDOR·BOLA를 막는다. | 자동 시험 | B | 시험: services/ops-svc/test-int/admin-accounts.int.test.ts, services/ops-svc/test/admin-accounts-authz.test.ts 외 8곳 |
-| v5.0.0-8.2.3 | — | L2 | 필드 수준 접근을 그 필드에 명시적 권한이 있는 호출자로 제한해 BOPLA를 막는다. | 자동 시험 | B | 시험: services/ops-svc/test/admin-accounts-authz.test.ts, services/ops-svc/test/approval-visibility.test.ts 외 5곳 |
-| v5.0.0-8.3.1 | — | L1 | 인가 규칙을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 쪽 제어에 기대지 않는다. | 자동 시험 | B | 시험: services/ops-svc/test/approval-expiry-payout.test.ts, services/ops-svc/test/approval-lifecycle-http.test.ts 외 2곳 |
+| v5.0.0-8.2.1 | — | L1 | 기능 접근을 명시적 권한이 있는 호출자로 제한한다. | 자동 시험 | B | 시험: services/ops-svc/test-int/admin-accounts.int.test.ts, services/ops-svc/test/admin-accounts-authz.test.ts 외 12곳 |
+| v5.0.0-8.2.2 | — | L1 | 데이터 접근을 그 데이터 항목에 명시적 권한이 있는 호출자로 제한해 IDOR·BOLA를 막는다. | 자동 시험 | B | 시험: services/ops-svc/test-int/admin-accounts.int.test.ts, services/ops-svc/test-int/fan-lookup.int.test.ts 외 11곳 |
+| v5.0.0-8.2.3 | — | L2 | 필드 수준 접근을 그 필드에 명시적 권한이 있는 호출자로 제한해 BOPLA를 막는다. | 자동 시험 | B | 시험: services/ops-svc/test/admin-accounts-authz.test.ts, services/ops-svc/test/approval-visibility.test.ts 외 9곳 |
+| v5.0.0-8.3.1 | — | L1 | 인가 규칙을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 쪽 제어에 기대지 않는다. | 자동 시험 | B | 시험: services/ops-svc/test-int/compliance-notice.int.test.ts, services/ops-svc/test/approval-expiry-payout.test.ts 외 3곳 |
 | v5.0.0-8.4.1 | — | L2 | 다중 테넌트 애플리케이션은 테넌트 사이 통제로 호출자의 작업이 상호작용 권한이 없는 테넌트에 영향을 주지 않게 한다. | 해당 없음 | B | 해당 없음(관제 콘솔은 플랫폼 운영자만 쓰고 파트너 테넌트가 들어오지 않는다. 파트너 실시간 판매 현황(§11)은 이 표 범위 밖이다) |
 | v5.0.0-11.1.1 | — | L2 | NIST SP 800-57 같은 키 관리 표준을 따르는 키 관리 정책과 키 수명 주기를 문서로 두고, 키를 필요 이상의 주체와 공유하지 않는다(공유 비밀은 두… | ID만 | B | 다른 곳 시험: apps/web/src/widgets/ticket-wallet/model/transfer-actions.test.mjs… |
 | v5.0.0-11.1.2 | — | L2 | 애플리케이션이 쓰는 모든 암호 키·알고리즘·인증서의 암호 목록을 만들어 정기적으로 갱신하고, 키마다 쓸 수 있는 곳과 없는 곳, 보호할 수 있는 데이터와 없는… | ID만 | B | 다른 곳 시험: services/ops-svc/test/fraud-evidence-domain.test.ts, services/ops-svc/test/fraud-evidence-http.test.ts (영역:… |
@@ -314,9 +314,9 @@
 | v5.0.0-14.1.1 | — | L2 | 애플리케이션이 만들고 처리하는 민감 데이터를 Base64·JWT 본문처럼 인코딩만 된 것까지 모두 찾아, 따라야 할 데이터 보호·개인정보 법규와 표준을 반영한… | ID만 | B | 다른 곳 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/evidence-collector/test-int/collector.int.tes… |
 | v5.0.0-14.1.2 | — | L2 | 보호 등급마다 암호화, 무결성 검증, 보존, 로그 기록 방식과 로그 속 민감 데이터 접근 통제, DB 수준 암호화, 개인정보 보호 기술 같은 보호 요구사항을… | ID만 | B | 다른 곳 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/realtime-gw/test-int/stream.int.test.ts 외 2곳… |
 | v5.0.0-14.2.1 | — | L1 | 민감 데이터는 HTTP 본문이나 헤더로만 서버에 보내고 URL·쿼리 문자열에 넣지 않는다. | 자동 시험 | B | 시험: apps/console-host/src/pages/audit/ui/audit-ui.test.mjs, apps/console-host/src/pages/commands/model/command-actions.t… |
-| v5.0.0-14.2.2 | — | L2 | 민감 데이터가 로드밸런서·애플리케이션 캐시 같은 서버 구성요소에 캐시되지 않게 하거나 사용 뒤 안전하게 지운다. | ID만 | B | 다른 곳 시험: packages/platform/test/diagnose.test.ts, services/core-svc/test-int/partner-home.int.test.ts 외 8곳 (영역:… |
+| v5.0.0-14.2.2 | — | L2 | 민감 데이터가 로드밸런서·애플리케이션 캐시 같은 서버 구성요소에 캐시되지 않게 하거나 사용 뒤 안전하게 지운다. | ID만 | B | 다른 곳 시험: packages/platform/test/diagnose.test.ts, services/core-svc/test-int/partner-home.int.test.ts 외 9곳 (영역:… |
 | v5.0.0-14.2.3 | — | L2 | 정의된 민감 데이터를 신뢰하지 않는 제3자(사용자 추적 도구 등)에게 보내지 않는다. | ID만 | B | 다른 곳 시험: apps/web/src/widgets/app-shell/model/search-quality.test.mjs, packages/config/eslint/service-security.test.mjs… |
-| v5.0.0-14.2.4 | — | L2 | 보호 등급 문서에 정한 대로 암호화, 무결성 검증, 보존, 로그 기록 방식과 로그 속 민감 데이터 접근 통제, 개인정보 보호 기술을 구현한다. | ID만 | B | 다른 곳 시험: loadtest/e2e/v0-rehearsal.e2e.mjs, packages/platform/test-int/held-events.int.test.ts 외 27곳 (영역:… |
+| v5.0.0-14.2.4 | — | L2 | 보호 등급 문서에 정한 대로 암호화, 무결성 검증, 보존, 로그 기록 방식과 로그 속 민감 데이터 접근 통제, 개인정보 보호 기술을 구현한다. | ID만 | B | 다른 곳 시험: loadtest/e2e/v0-rehearsal.e2e.mjs, packages/platform/test-int/held-events.int.test.ts 외 28곳 (영역:… |
 | v5.0.0-14.3.1 | — | L1 | 클라이언트나 세션이 끝나면 브라우저 DOM 같은 클라이언트 저장소에서 인증 뒤 받은 데이터를 지우고, 서버에 연결되지 않을 때도 클라이언트가 스스로 지울 수… | 자동 시험 | B | 시험: apps/console-host/src/pages/investigation-case/model/investigation-case.test.mjs |
 | v5.0.0-14.3.2 | — | L2 | 민감 데이터가 브라우저에 캐시되지 않게 `Cache-Control: no-store` 등 캐시 방지 헤더를 둔다. | ID만 | B | 다른 곳 시험: apps/web/src/features/wallet-device-key/sw-rules.test.mjs, services/core-svc/test/fan-notify-http.test.ts 외… |
 | v5.0.0-14.3.3 | — | L2 | 브라우저 저장소(localStorage, sessionStorage, IndexedDB, 쿠키)에 세션 토큰 말고는 민감 데이터를 두지 않는다. | ID만 | B | 다른 곳 시험: apps/forensics/src/lib/replay-export.test.mjs, apps/scanner/test/package-store-contract.ts 외 6곳 (영역:… |
@@ -333,8 +333,8 @@
 | v5.0.0-15.3.5 | — | L2 | 변수 타입을 확인하고 엄격한 동등·비교 연산을 써서 타입 혼동을 막는다. | 자동 시험 | B | 시험: services/admission-ctrl/test-int/f021-leader-control.int.test.ts, services/purchase-svc/test-int/f021-sale-pause-con… |
 | v5.0.0-15.3.6 | — | L2 | 프로토타입 오염을 막도록 JavaScript를 작성한다(객체 리터럴 대신 `Set`·`Map` 등). | ID만 | B | 다른 곳 시험: packages/api-client/test/policy.test.ts, packages/config/eslint/js-security.test.mjs 외 7곳 (영역: function… |
 | v5.0.0-15.3.7 | — | L2 | HTTP 파라미터 오염 공격을 막는다. | ID만 | B | 다른 곳 시험: packages/platform/test/request-checks.test.ts, services/purchase-svc/test/read-seat-snapshot.test.ts 외 1곳 (영역:… |
-| v5.0.0-16.1.1 | — | L2 | 기술 스택의 계층마다 어떤 이벤트를 어떤 형식으로 기록하는지, 로그를 어디에 두고 어디에 쓰는지, 접근을 어떻게 통제하는지, 얼마나 보관하는지를 적은 로그… | ID만 | B | 다른 곳 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/search-removal.test.ts 외 3곳 (영역:… |
-| v5.0.0-16.2.1 | — | L2 | 로그 항목에 언제, 어디서, 누가, 무엇을 같은 조사용 메타데이터를 넣는다. | 자동 시험 | B | 시험: services/ops-svc/test-int/command-lifecycle.int.test.ts, services/ops-svc/test/command-lifecycle-http.test.ts 외 2곳 |
+| v5.0.0-16.1.1 | — | L2 | 기술 스택의 계층마다 어떤 이벤트를 어떤 형식으로 기록하는지, 로그를 어디에 두고 어디에 쓰는지, 접근을 어떻게 통제하는지, 얼마나 보관하는지를 적은 로그… | ID만 | B | 다른 곳 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/search-removal.test.ts 외 4곳 (영역:… |
+| v5.0.0-16.2.1 | — | L2 | 로그 항목에 언제, 어디서, 누가, 무엇을 같은 조사용 메타데이터를 넣는다. | 자동 시험 | B | 시험: services/ops-svc/test-int/command-lifecycle.int.test.ts, services/ops-svc/test/command-lifecycle-http.test.ts 외 3곳 |
 | v5.0.0-16.2.2 | — | L2 | 로그 구성요소의 시각을 동기화하고 UTC 또는 시간대 오프셋을 쓴다. | 자동 시험 | B | 시험: services/ops-svc/test-int/ops-readiness.int.test.ts, services/ops-svc/test/readiness-http.test.ts |
 | v5.0.0-16.2.3 | — | L2 | 로그 목록에 적힌 파일과 서비스로만 로그를 저장·전송한다. | ID만 | B | 다른 곳 시험: services/realtime-gw/test-int/stream.int.test.ts (영역: apps/console-host, apps/widgets) |
 | v5.0.0-16.2.4 | — | L2 | 쓰고 있는 로그 처리기가 로그를 읽고 서로 연관 지을 수 있게 하고, 되도록 공통 로그 형식을 쓴다. | 자동 시험 | B | 시험: services/ops-svc/test/ops-event-log.test.ts |
@@ -348,7 +348,7 @@
 | v5.0.0-16.4.3 | — | L2 | 로그를 분석·탐지·경보용으로 논리적으로 분리된 시스템에 안전하게 보낸다. | ID만 | B | 다른 곳 시험: services/ops-svc/test-int/access-log-retention.int.test.ts, services/ops-svc/test/audit-admin-access.test.ts 외… |
 | v5.0.0-16.5.1 | — | L2 | 예상하지 못한 오류나 보안상 민감한 오류에는 일반 메시지를 돌려주고 내부 정보를 드러내지 않는다. | ID만 | B | 다른 곳 시험: deploy/gateways/test/limits-errors.test.mjs, packages/platform/test/problem.test.ts 외 2곳 (영역:… |
 | v5.0.0-16.5.2 | — | L2 | 외부 자원 접근이 실패해도 안전하게 동작한다. | 자동 시험 | B | 시험: services/ops-svc/test-int/f022-pg-switch-e2e.int.test.ts |
-| v5.0.0-16.5.3 | — | L2 | 예외가 나도 안전하게 실패하고, 검증 오류가 있는데도 거래를 처리하는 fail-open을 막는다. | ID만 | B | 다른 곳 시험: packages/platform/test/circuit-breaker.test.ts, services/core-svc/test-int/image-job.int.test.ts 외 80곳 (영역:… |
+| v5.0.0-16.5.3 | — | L2 | 예외가 나도 안전하게 실패하고, 검증 오류가 있는데도 거래를 처리하는 fail-open을 막는다. | ID만 | B | 다른 곳 시험: packages/platform/test/circuit-breaker.test.ts, services/core-svc/test-int/image-job.int.test.ts 외 82곳 (영역:… |
 | v5.0.0-2.3.5 | — | L3 | 고가치 업무 흐름에는 여러 사람의 승인을 요구한다. | 자동 시험 | B | 시험: services/ops-svc/test/command-lifecycle-http.test.ts |
 | v5.0.0-4.1.5 | — | L3 | 아주 민감하거나 여러 시스템을 거치는 요청·거래에는 전송 보호 위에 메시지마다 디지털 서명을 더한다. | 자동 시험 | B | 시험: services/admission-ctrl/test/f027-runbook-cli-control.test.ts, services/purchase-svc/test/f027-runbook-bundle.test.t… |
 | v5.0.0-8.4.2 | — | L3 | 관리 화면 접근에는 지속적인 신원 확인, 기기 보안 상태 평가, 맥락 위험 분석 같은 여러 겹의 보안을 두고, 네트워크 위치나 신뢰 단말만으로 인가하지 않는다. | 빈칸 | B | 영역: apps/console-host, apps/widgets |

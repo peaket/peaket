@@ -5,8 +5,8 @@
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | A | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| B | 108 | 4 | 11 | 1 | 2 | 1 | 0 | 0 | 31 | 158 |
-| 합계 | 111 | 4 | 11 | 1 | 2 | 1 | 0 | 0 | 31 | 161 |
+| B | 107 | 4 | 12 | 1 | 2 | 1 | 0 | 0 | 31 | 158 |
+| 합계 | 110 | 4 | 12 | 1 | 2 | 1 | 0 | 0 | 31 | 161 |
 
 ## docs/verification.md
 
@@ -30,7 +30,7 @@
 | V-T16 | — | 표준 칸 목록에서 0.2를 빼거나 Envoy 설정에만 다른 칸을 둔 PR | `alert-check`의 칸 검사가 PR을 막는다(ADR-0077) | 자동 시험 | B | 시험: tools/ci/alert-check.test.mjs |
 | V-T17 | — | 다른 프로세스로 호스트 CPU를 90%까지 채운 채 진입 서버 8대… | manifest에 '호스트 포화'가 남고, 비례 효율과 설계 식 계산에서 그 점이 빠진다. 장부 행은 지워지지 않는다 | 자동 시험 | B | 시험: loadtest/test/entry-scale.test.mjs, tools/perf-ledger/f082.test.mjs |
 | V-T18 | — | 세 구성 비교(§3.8)의 실행을 수집한다 | 세 구성의 실행이 같은 실험 묶음으로 장부에 남는다. 구성 사이 차이가 3회 반복 편차 안이면 '차이 없음'으로 표시된다 | 측정 | B | HOT-500 · 2026-11-27 동결 로컬 트랙 계획·시험(측정 준비) 끝, 측정 전(미측정). 세 구성 가운데 로컬은 (가) 한 프로세스 합본·(나) 역할별 배포만 재고, (다) 10개 서비스는 로컬 v1… |
-| V-T19 | — | 관제 실시간 표의 한계 찾기(§3.7): 입력을 초당 3만 건부터… | 신선도 p95가 5초를 넘거나 ClickHouse가 포화되는 첫 지점(입력 건수, 조회 p95, CPU)이 '실측(PC)'으로 성능 장부에 남고… | 자동 시험 | B | 시험: loadtest/test/analytics.test.mjs |
+| V-T19 | — | 관제 실시간 표의 한계 찾기(§3.7): 입력을 초당 3만 건부터… | 신선도 p95가 5초를 넘거나 ClickHouse가 포화되는 첫 지점(입력 건수, 조회 p95, CPU)이 '실측(PC)'으로 성능 장부에 남고… | 측정 | B | F-04-8 · 2026-12-02 사다리(실측(PC), 18:42~19:14 KST, `f3ba0ab27` 트리에서 18:41 빌드). 요청 사다리: 2,000건/초 60초는 도구 pass(3,315ms)이나… |
 | V-T20 | ① | 긁기·평가 간격 설정 검사와 운영 간격 경보 시험(기술 검토… | ①은 `alert-check`가 PR을 막는다. | 자동 시험 | B | 시험: tools/ci/alert-check.test.mjs |
 | V-T20 | ② | 긁기·평가 간격 설정 검사와 운영 간격 경보 시험(기술 검토… | ②은 `alert-check`가 PR을 막는다. | 자동 시험 | B | 시험: tools/ci/alert-check.test.mjs |
 | V-T20 | ③ | 긁기·평가 간격 설정 검사와 운영 간격 경보 시험(기술 검토… | ③은 `alert-check`가 PR을 막는다. | 자동 시험 | B | 시험: tools/ci/alert-check.test.mjs |
@@ -46,7 +46,7 @@
 | V-T52 | ① | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ① 1.1%·첫 429·81%만 울리고 0.9%·재전송 429·79%는 울리지 않는다 | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
 | V-T52 | ② | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ② 21ms·27시간·갱신 예정 뒤 절반 아래만 울리고 그 아래는 울리지 않는다(인증서는 갱신 예정 전·절반 위가 SEV3, 절반 아래가 SEV2) | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
 | V-T52 | ③ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ③ 121초·11건만 울린다 | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
-| V-T52 | ④ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ④ 1건·1회만 울리고 다른 `reason`은 울리지 않는다 | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
+| V-T52 | ④ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ④ 1건·1회만 울리고 다른 `reason`은 울리지 않는다 | 자동 시험 | B | 시험: deploy/platform/observability/test/edge-failures.test.mjs, deploy/platform/observability/test/ops-100.test.mjs |
 | V-T52 | ⑤ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ⑤ 2시간·12시간 남음과 기한 초과 1건만 울린다 | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
 | V-T52 | ⑥ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ⑥ 임계 바로 위만 울리고, 거래·제어 오프라인은 SEV1, 텔레메트리는 SEV2다 | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
 | V-T52 | ⑦ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ⑦ 1분에 0보다 크면 울리고, 보류는 결제·주문만 SEV2다 | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |

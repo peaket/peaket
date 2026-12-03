@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 19 | 124 | 0 | 0 | 0 | 0 | 0 | 21 | 52 | 216 |
-| 합계 | 19 | 124 | 0 | 0 | 0 | 0 | 0 | 21 | 52 | 216 |
+| B | 38 | 124 | 0 | 0 | 0 | 0 | 0 | 21 | 33 | 216 |
+| 합계 | 38 | 124 | 0 | 0 | 0 | 0 | 0 | 21 | 33 | 216 |
 
 ## docs/features/notify.md
 
@@ -45,11 +45,11 @@
 | N-T23 | — | 로그인 수단 변경·계정 병합(BAT-455, I-T34·POL-034):… | 한 번만 적고 이메일·웹 푸시로 한 번 보낸다. 병합은 신청·구독을 옮기고 겹치면 하나만 남기며(보낸 횟수는 큰 쪽), 대표 계정에 완료 통지를 적는다. 연결:… | 자동 시험 | B | 시험: services/core-svc/test/notify-identity-events.test.ts, services/core-svc/test/notify-identity-merge-notice.test.ts… |
 | N-T24 | — | 받는 사람 묶음(BAT-455): identity… | 요청 순서대로 상태·본인확인·언어를 주고, 이메일은 `includeEmail`일 때만 준다. 병합·탈퇴 계정 이메일은 비고, 501명은… | 자동 시험 | B | 시험: services/identity-svc/test-int/recipients.int.test.ts, services/identity-svc/test/recipients.test.ts |
 | N-T25 | — | 예매 확정(발권) 알림(추천 적용 2026-11-26… | 확정된 주문마다 이메일 한 통과 구독마다 웹 푸시 한 번이 가고, 확정 사건을 받은 뒤 5분 [가정] 안에 보낸다. 같은 사건을 다시 넣어도 늘지 않는다… | 자동 시험 | B | 시험: services/core-svc/test/booking-confirmed-intake.test.ts |
-| N-T26 | ① | 예매 확정 알림톡·문자(추천 적용 2026-11-26… | ① 알림톡 한 번, 문자 0건이다 | 빈칸 | B | — |
-| N-T26 | ② | 예매 확정 알림톡·문자(추천 적용 2026-11-26… | ② 같은 요청에서 문자 한 번으로 대체되고 알림톡·문자가 둘 다 가지 않는다 | 빈칸 | B | — |
-| N-T26 | ③ | 예매 확정 알림톡·문자(추천 적용 2026-11-26… | ③ 알림톡·문자 작업만 남은 TTL 안에서 다시 하고 이메일·푸시는 그대로 간다 | 빈칸 | B | — |
-| N-T26 | ④ | 예매 확정 알림톡·문자(추천 적용 2026-11-26… | ④ `notify_text_skipped_total{reason="no_phone"}`이 오르고 이메일·푸시는 간다 | 빈칸 | B | — |
-| N-T26 | ⑤ | 예매 확정 알림톡·문자(추천 적용 2026-11-26… | ⑤ 알림톡·문자·이메일·푸시가 채널마다 한 번이다. 작업·기록·로그에 번호 원문이 없고, 문자 본문에 좌석·금액·예매번호·링크가 없다. 연결: FR-053 | 빈칸 | B | — |
+| N-T26 | ① | 예매 확정 알림톡·문자(추천 적용 2026-11-26… | ① 알림톡 한 번, 문자 0건이다 | 자동 시험 | B | 시험: services/core-svc/test/notify-solapi.test.ts |
+| N-T26 | ② | 예매 확정 알림톡·문자(추천 적용 2026-11-26… | ② 같은 요청에서 문자 한 번으로 대체되고 알림톡·문자가 둘 다 가지 않는다 | 자동 시험 | B | 시험: services/core-svc/test/notify-solapi.test.ts |
+| N-T26 | ③ | 예매 확정 알림톡·문자(추천 적용 2026-11-26… | ③ 알림톡·문자 작업만 남은 TTL 안에서 다시 하고 이메일·푸시는 그대로 간다 | 자동 시험 | B | 시험: services/core-svc/test/notify-solapi.test.ts |
+| N-T26 | ④ | 예매 확정 알림톡·문자(추천 적용 2026-11-26… | ④ `notify_text_skipped_total{reason="no_phone"}`이 오르고 이메일·푸시는 간다 | 자동 시험 | B | 시험: services/core-svc/test/notify-solapi.test.ts |
+| N-T26 | ⑤ | 예매 확정 알림톡·문자(추천 적용 2026-11-26… | ⑤ 알림톡·문자·이메일·푸시가 채널마다 한 번이다. 작업·기록·로그에 번호 원문이 없고, 문자 본문에 좌석·금액·예매번호·링크가 없다. 연결: FR-053 | 자동 시험 | B | 시험: services/core-svc/test/notify-solapi.test.ts |
 | N-T27 | ① | 예매번호·데이터 조립·상태 가드(추천 적용 2026-11-26… | ① 예매번호가 `2026101400001`·`2026101400002`이고 UNIQUE·CS `orderRef`로 찾힌다 | 자동 시험 | B | 시험: services/purchase-svc/test-int/booking-number.int.test.ts, services/purchase-svc/test/booking-number.test.ts |
 | N-T27 | ② | 예매번호·데이터 조립·상태 가드(추천 적용 2026-11-26… | ② 99,999는 되고 100,000은 503 `booking-number-exhausted`와 SEV2다 | 자동 시험 | B | 시험: services/purchase-svc/test-int/booking-number.int.test.ts, services/purchase-svc/test/booking-number.test.ts 외 1곳 |
 | N-T27 | ③ | 예매번호·데이터 조립·상태 가드(추천 적용 2026-11-26… | ③ vars는 `productionName`·`eventStartsAt`·`venueName`·`seatSummary`("R석 2매, S석… | 자동 시험 | B | 시험: services/core-svc/test/booking-confirmed-intake.test.ts |
@@ -58,21 +58,21 @@
 | N-T27 | ⑥ | 예매번호·데이터 조립·상태 가드(추천 적용 2026-11-26… | ⑥ 예매번호 없음은 작업을 만들지 않고 SEV3, 등급 이름 없음은 "좌석 3매"와 `notify_tier_name_missing_total`이다 | 자동 시험 | B | 시험: services/core-svc/test/booking-confirmed-intake.test.ts |
 | N-T27 | ⑦ | 예매번호·데이터 조립·상태 가드(추천 적용 2026-11-26… | ⑦ 재시도 뒤 `held_event`로 보류하고 오프셋은 적은 뒤 커밋한다. 연결: FR-053 | 자동 시험 | B | 시험: services/core-svc/test/booking-confirmed-intake.test.ts |
 | N-T28 | — | 이메일 HTML·법정 고지·현지화(추천 적용 2026-11-26… | 네 언어 모두 판매자 7항목·중개자 고지·미성년자 고지·취소·환불 안내가 있고, text와 html이 같은 내용·링크를 담으며 외부 이미지·추적… | 자동 시험 | B | 시험: services/core-svc/test/booking-confirmed-email.test.ts, services/core-svc/test/booking-confirmed-intake.test.ts |
-| N-T29 | ① | 제공자 웹훅·결과 상태(추천 적용 2026-11-26… | ① 맞는 것만 200이고 토픽·서명이 틀리면 4xx이며 아무것도 쓰지 않는다 | 빈칸 | B | — |
-| N-T29 | ② | 제공자 웹훅·결과 상태(추천 적용 2026-11-26… | ② 맞는 것만 200, 틀린 서명·오래된 사건은 4xx다 | 빈칸 | B | — |
-| N-T29 | ③ | 제공자 웹훅·결과 상태(추천 적용 2026-11-26… | ③ 두 번째는 200이고 표·원장이 늘지 않는다 | 빈칸 | B | — |
-| N-T29 | ④ | 제공자 웹훅·결과 상태(추천 적용 2026-11-26… | ④ `provider_status`가 `DELIVERED`·`BOUNCED`·`COMPLAINED`·`REJECTED`·`DELAYED`로 바뀌고 영구… | 빈칸 | B | — |
-| N-T29 | ⑤ | 제공자 웹훅·결과 상태(추천 적용 2026-11-26… | ⑤ `DELIVERED`·`FAILED`·`REJECTED`로 바뀐다 | 빈칸 | B | — |
-| N-T29 | ⑥ | 제공자 웹훅·결과 상태(추천 적용 2026-11-26… | ⑥ `channel=SMS`, `requested_channel=ALIMTALK`, `dedup_key` 채널 자리는 `ALIMTALK`다 | 빈칸 | B | — |
-| N-T29 | ⑦ | 제공자 웹훅·결과 상태(추천 적용 2026-11-26… | ⑦이벤트 표에만 적고 `notify_provider_event_orphan_total`이 오른다. 어느 경우에도… | 빈칸 | B | — |
-| N-T30 | — | CS 다시 보내기(추천 적용 2026-11-26, ADR-0389):… | 조건이 맞는 것만 202 `{status:"PENDING"}`이고 새 작업의 `resend_of`가 원래 `delivery_id`, `resend_no`가… | 빈칸 | B | — |
+| N-T29 | ① | 제공자 웹훅·결과 상태(추천 적용 2026-11-26… | ① 맞는 것만 200이고 토픽·서명이 틀리면 4xx이며 아무것도 쓰지 않는다 | 자동 시험 | B | 시험: services/core-svc/test/notify-provider-events.test.ts |
+| N-T29 | ② | 제공자 웹훅·결과 상태(추천 적용 2026-11-26… | ② 맞는 것만 200, 틀린 서명·오래된 사건은 4xx다 | 자동 시험 | B | 시험: services/core-svc/test/notify-provider-events.test.ts |
+| N-T29 | ③ | 제공자 웹훅·결과 상태(추천 적용 2026-11-26… | ③ 두 번째는 200이고 표·원장이 늘지 않는다 | 자동 시험 | B | 시험: services/core-svc/test/notify-provider-events.test.ts |
+| N-T29 | ④ | 제공자 웹훅·결과 상태(추천 적용 2026-11-26… | ④ `provider_status`가 `DELIVERED`·`BOUNCED`·`COMPLAINED`·`REJECTED`·`DELAYED`로 바뀌고 영구… | 자동 시험 | B | 시험: services/core-svc/test/notify-provider-events.test.ts |
+| N-T29 | ⑤ | 제공자 웹훅·결과 상태(추천 적용 2026-11-26… | ⑤ `DELIVERED`·`FAILED`·`REJECTED`로 바뀐다 | 자동 시험 | B | 시험: services/core-svc/test/notify-provider-events.test.ts |
+| N-T29 | ⑥ | 제공자 웹훅·결과 상태(추천 적용 2026-11-26… | ⑥ `channel=SMS`, `requested_channel=ALIMTALK`, `dedup_key` 채널 자리는 `ALIMTALK`다 | 자동 시험 | B | 시험: services/core-svc/test/notify-provider-events.test.ts |
+| N-T29 | ⑦ | 제공자 웹훅·결과 상태(추천 적용 2026-11-26… | ⑦이벤트 표에만 적고 `notify_provider_event_orphan_total`이 오른다. 어느 경우에도… | 자동 시험 | B | 시험: services/core-svc/test/notify-provider-events.test.ts |
+| N-T30 | — | CS 다시 보내기(추천 적용 2026-11-26, ADR-0389):… | 조건이 맞는 것만 202 `{status:"PENDING"}`이고 새 작업의 `resend_of`가 원래 `delivery_id`, `resend_no`가… | 자동 시험 | B | 시험: apps/console-host/src/pages/cs-inbox/model/deliveries.test.mjs, apps/console-host/src/pages/cs-inbox/ui/notification… |
 | N-T31 | — | 발신번호·카카오 채널·템플릿(추천 적용 2026-11-26… | 등록된 `from`·유효한 `channelId`·승인된 템플릿만 알림톡이 가고, 틀린 `from`·정지 채널·반려·휴면은 문자 대체로 가며… | 빈칸 | B | — |
-| N-T32 | — | 관측·예산·부하(추천 적용 2026-11-26, ADR-0389):… | 각 기준에서 SEV3/SEV2 경보가 나고, 예산 100%에서도 예매 확인서 이메일은 계속 가며 SMS 대체만 멈추고 소유자에게 SEV2가 간다. 부하에서 초당… | 빈칸 | B | — |
-| N-T33 | — | 알림함 데이터·API(추천 적용 2026-11-26… | 논리 알림 하나에 알림함 항목 하나이고, 채널·다시 보내기로 늘지 않는다. 목록은 최근 순·커서·분류·안 읽음 거르기를 지키고 `unreadCount`가… | 빈칸 | B | — |
-| N-T34 | — | 알림함 화면·접근성(추천 적용 2026-11-26, ADR-0390):… | 배지는 "알림, 읽지 않음 n개"로 읽히고 0이면 숨는다. 목록은 `list` 시맨틱이고 안 읽음이 색만이 아니라 글자로도 읽힌다. [모두 읽음] 결과는… | 빈칸 | B | — |
-| N-T35 | — | 템플릿 판·내부 검토·활성(추천 적용 2026-11-26… | 등록은 `DRAFT`, 같은 판은 409 `notification-template-version-exists`, 코드에 없으면 422다. 해시가 다르면 409… | 빈칸 | B | — |
-| N-T36 | — | 제공자 제출·반려·정합(추천 적용 2026-11-26… | 제출은 `channelId`·`name`(`PEAKET_{KIND}_{LOCALE}_V{n}`)·`content`·`categoryCode`·`buttons`·… | 빈칸 | B | — |
-| N-T37 | — | 템플릿 관리 화면·권한·접근성(추천 적용 2026-11-26… | 목록은 최근 판과 `ACTIVE`를 구분해 보여 준다. 상세의 변수는 강조되고 실제 개인정보는 없다. `operator`는 등록·제출, `cs_lead`는… | 빈칸 | B | — |
+| N-T32 | — | 관측·예산·부하(추천 적용 2026-11-26, ADR-0389):… | 각 기준에서 SEV3/SEV2 경보가 나고, 예산 100%에서도 예매 확인서 이메일은 계속 가며 SMS 대체만 멈추고 소유자에게 SEV2가 간다. 부하에서 초당… | 자동 시험 | B | 시험: services/core-svc/test/notify-solapi.test.ts |
+| N-T33 | — | 알림함 데이터·API(추천 적용 2026-11-26… | 논리 알림 하나에 알림함 항목 하나이고, 채널·다시 보내기로 늘지 않는다. 목록은 최근 순·커서·분류·안 읽음 거르기를 지키고 `unreadCount`가… | 자동 시험 | B | 시험: services/core-svc/test-int/notify-inbox.int.test.ts, services/core-svc/test/migration-0062.test.ts 외 2곳 |
+| N-T34 | — | 알림함 화면·접근성(추천 적용 2026-11-26, ADR-0390):… | 배지는 "알림, 읽지 않음 n개"로 읽히고 0이면 숨는다. 목록은 `list` 시맨틱이고 안 읽음이 색만이 아니라 글자로도 읽힌다. [모두 읽음] 결과는… | 자동 시험 | B | 시험: apps/web/src/_pages/notifications/model/inbox.test.mjs |
+| N-T35 | — | 템플릿 판·내부 검토·활성(추천 적용 2026-11-26… | 등록은 `DRAFT`, 같은 판은 409 `notification-template-version-exists`, 코드에 없으면 422다. 해시가 다르면 409… | 자동 시험 | B | 시험: services/ops-svc/test-int/notification-templates.int.test.ts, services/ops-svc/test/notification-template-rules.test… |
+| N-T36 | — | 제공자 제출·반려·정합(추천 적용 2026-11-26… | 제출은 `channelId`·`name`(`PEAKET_{KIND}_{LOCALE}_V{n}`)·`content`·`categoryCode`·`buttons`·… | 자동 시험 | B | 시험: services/core-svc/test/notify-solapi.test.ts, services/core-svc/test/notify-template-provider.test.ts 외 4곳 |
+| N-T37 | — | 템플릿 관리 화면·권한·접근성(추천 적용 2026-11-26… | 목록은 최근 판과 `ACTIVE`를 구분해 보여 준다. 상세의 변수는 강조되고 실제 개인정보는 없다. `operator`는 등록·제출, `cs_lead`는… | 자동 시험 | B | 시험: apps/console-host/src/pages/notification-templates/model/notification-templates.test.mjs… |
 
 ## docs/security/asvs/notify.md
 
@@ -80,7 +80,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | v5.0.0-1.1.1 | — | L2 | 입력은 그 형식으로 인코딩된 데이터가 기대될 때만 정규 형식으로 한 번만 디코딩(이스케이프 해제 포함)하고, 검증·정화 같은 다음 처리보다 먼저 한다. | ID만 | B | 다른 곳 시험: apps/forensics/src/lib/replay/arrow.test.mjs, services/core-svc/test-int/seatmap-import.int.test.ts 외 4곳 (영역:… |
 | v5.0.0-1.1.2 | — | L2 | 출력 인코딩·이스케이프는 그 값을 쓰는 해석기 바로 앞의 마지막 단계에서 하거나 해석기가 직접 한다. | ID만 | B | 다른 곳 시험: apps/forensics/src/lib/replay/candidate-panel.test.mjs, apps/partner/src/_pages/seatmap-editor/model/golden.tes… |
-| v5.0.0-1.2.1 | — | L1 | HTTP 응답·HTML·XML 출력은 문맥(HTML 요소·속성·주석, CSS, HTTP 헤더)에 맞게 인코딩해 메시지·문서 구조가 바뀌지 않게 한다. | ID만 | B | 다른 곳 시험: apps/console-host/src/pages/audit/ui/audit-ui.test.mjs, apps/console-host/src/pages/commands/ui/connected/conne… |
+| v5.0.0-1.2.1 | — | L1 | HTTP 응답·HTML·XML 출력은 문맥(HTML 요소·속성·주석, CSS, HTTP 헤더)에 맞게 인코딩해 메시지·문서 구조가 바뀌지 않게 한다. | ID만 | B | 다른 곳 시험: apps/console-host/src/pages/audit/ui/audit-ui.test.mjs, apps/console-host/src/pages/commands/ui/connected/apply… |
 | v5.0.0-1.2.2 | — | L1 | URL을 동적으로 만들 때 신뢰하지 않는 값을 문맥에 맞게 인코딩하고 안전한 프로토콜만 허용한다(`javascript:`·`data:` 금지). | ID만 | B | 다른 곳 시험: apps/console-host/src/pages/investigations/model/investigations.test.mjs… |
 | v5.0.0-1.2.3 | — | L1 | JavaScript·JSON을 동적으로 만들 때 인코딩·이스케이프해 구조가 바뀌지 않게 한다. | ID만 | B | 다른 곳 시험: apps/web/src/_pages/event-detail/model/detail.test.mjs, services/core-svc/test-int/seatmap-import.int.test.ts… |
 | v5.0.0-1.2.4 | — | L1 | 데이터 조회·DB 쿼리는 파라미터 쿼리, ORM 등으로 SQL 등 DB 주입을 막는다(저장 프로시저 포함). | ID만 | B | 다른 곳 시험: services/core-svc/test/search.http.test.ts, services/ops-svc/test/ops-cases-http.test.ts 외 18곳 (영역: 아직 코드가 없다) |
@@ -91,7 +91,7 @@
 | v5.0.0-1.2.9 | — | L2 | 정규식의 특수 문자를 이스케이프해 메타 문자로 해석되지 않게 한다. | 해당 없음 | B | 해당 없음(사용자 값을 정규식에 넣지 않는다. 알림 문구 변수의 이메일·전화번호 꼴 검사는 고정 정규식이다) |
 | v5.0.0-1.3.1 | — | L1 | WYSIWYG 편집기 등에서 오는 신뢰하지 않는 HTML 입력은 모두 잘 알려진 안전한 HTML 정화 라이브러리나 프레임워크 기능으로 정화한다. | 해당 없음 | B | 해당 없음(HTML 입력을 받지 않는다) |
 | v5.0.0-1.3.2 | — | L1 | `eval()` 같은 동적 코드 실행을 피하고, 불가피하면 사용자 입력을 실행 전에 정화한다. | ID만 | B | 다른 곳 시험: apps/partner/src/_pages/seatmap-editor/security.test.mjs (영역: 아직 코드가 없다) |
-| v5.0.0-1.3.3 | — | L2 | 위험할 수 있는 문맥에 넘기는 데이터는 그 문맥에 안전한 문자만 허용하고 너무 긴 입력을 자르는 등 미리 정화한다. | ID만 | B | 다른 곳 시험: services/core-svc/test/review-images.http.test.ts, services/core-svc/test/review-notice.http.test.ts 외 8곳 (영역:… |
+| v5.0.0-1.3.3 | — | L2 | 위험할 수 있는 문맥에 넘기는 데이터는 그 문맥에 안전한 문자만 허용하고 너무 긴 입력을 자르는 등 미리 정화한다. | ID만 | B | 다른 곳 시험: services/core-svc/test/review-images.http.test.ts, services/core-svc/test/review-notice.http.test.ts 외 9곳 (영역:… |
 | v5.0.0-1.3.4 | — | L2 | 사용자가 준 SVG는 애플리케이션에 안전한 태그·속성만 담도록 검증하거나 정화한다(`script`·`foreignObject` 제외). | 해당 없음 | B | 해당 없음(SVG를 받지 않는다) |
 | v5.0.0-1.3.5 | — | L2 | 사용자가 넣은 Markdown·CSS·XSL·BBCode 같은 스크립트·표현식 템플릿 내용을 정화하거나 끈다. | 해당 없음 | B | 해당 없음(알림 문구 템플릿은 코드에 고정하고, 사용자가 넣은 Markdown·CSS 같은 템플릿 내용을 받지 않는다) |
 | v5.0.0-1.3.6 | — | L2 | 다른 서비스를 부르는 데 쓰기 전에 신뢰하지 않는 값을 프로토콜·도메인·경로·포트 허용 목록과 대조하고 위험할 수 있는 문자를 정화해 SSRF를 막는다. | ID만 | B | 다른 곳 시험: services/core-svc/test-int/production-image.int.test.ts, services/core-svc/test-int/seatmap-import.int.test.ts… |
@@ -104,25 +104,25 @@
 | v5.0.0-1.4.2 | — | L2 | 부호·범위·입력 검증으로 정수 오버플로를 막는다. | ID만 | B | 다른 곳 시험: apps/forensics/src/lib/replay/arrow.test.mjs, services/admission-ctrl/test-int/f021-leader-control.int.test.ts… |
 | v5.0.0-1.4.3 | — | L2 | 할당한 메모리와 자원을 해제하고 해제된 참조를 지워 use-after-free를 막는다. | 해당 없음 | B | 해당 없음(메모리 관리 언어만 쓴다) |
 | v5.0.0-1.5.1 | — | L1 | XML 파서를 제한적으로 설정하고 외부 엔터티 해석 같은 위험 기능을 꺼 XXE를 막는다. | 해당 없음 | B | 해당 없음(XML을 파싱하지 않는다) |
-| v5.0.0-1.5.2 | — | L2 | 신뢰하지 않는 데이터의 역직렬화는 허용 객체 타입 목록 등으로 안전하게 처리하고, 안전하지 않다고 알려진 방식은 쓰지 않는다. | ID만 | B | 다른 곳 시험: apps/forensics/src/lib/replay-export.test.mjs, apps/forensics/src/lib/replay/arrow.test.mjs 외 8곳 (영역: 아직 코드가… |
+| v5.0.0-1.5.2 | — | L2 | 신뢰하지 않는 데이터의 역직렬화는 허용 객체 타입 목록 등으로 안전하게 처리하고, 안전하지 않다고 알려진 방식은 쓰지 않는다. | ID만 | B | 다른 곳 시험: apps/forensics/src/lib/forensics/replay-file.test.mjs, apps/forensics/src/lib/replay-export.test.mjs 외 10곳… |
 | v5.0.0-2.1.1 | — | L1 | 데이터 항목이 기대 구조에 맞는지 확인하는 입력 검증 규칙을 문서에 정의한다. | ID만 | B | 다른 곳 시험: apps/console-host/src/pages/notices/model/notices.test.mjs, apps/console-host/src/pages/notices/ui/connected/co… |
-| v5.0.0-2.1.2 | — | L2 | 여러 데이터 항목을 함께 볼 때의 논리적·문맥적 일관성을 검증하는 방법을 문서에 정의한다. | ID만 | B | 다른 곳 시험: apps/scanner/test/judge.test.ts, packages/validation/test/sale-policy.test.ts 외 18곳 (영역: 아직 코드가 없다) |
-| v5.0.0-2.1.3 | — | L2 | 사용자별·시스템 전체의 업무 로직 한도와 검증 기대값을 문서화한다. | ID만 | B | 다른 곳 시험: services/core-svc/test/fan-notify-http.test.ts, services/core-svc/test/home.http.test.ts 외 10곳 (영역: 아직 코드가 없다) |
-| v5.0.0-2.2.1 | — | L1 | 입력이 업무·기능 기대를 만족하는지 허용 목록(값·패턴·범위)이나 미리 정한 규칙의 기대 구조·논리 한도로 검증하고, L1은 업무·보안 결정에 쓰는 입력에… | ID만 | B | 다른 곳 시험: apps/scanner/test/judge.test.ts, apps/scanner/test/qr-v1.test.ts 외 96곳 (영역: 아직 코드가 없다) |
+| v5.0.0-2.1.2 | — | L2 | 여러 데이터 항목을 함께 볼 때의 논리적·문맥적 일관성을 검증하는 방법을 문서에 정의한다. | ID만 | B | 다른 곳 시험: apps/scanner/test/judge.test.ts, packages/validation/test/sale-policy.test.ts 외 20곳 (영역: 아직 코드가 없다) |
+| v5.0.0-2.1.3 | — | L2 | 사용자별·시스템 전체의 업무 로직 한도와 검증 기대값을 문서화한다. | ID만 | B | 다른 곳 시험: services/core-svc/test-int/home.int.test.ts, services/core-svc/test/fan-notify-http.test.ts 외 12곳 (영역: 아직 코드가… |
+| v5.0.0-2.2.1 | — | L1 | 입력이 업무·기능 기대를 만족하는지 허용 목록(값·패턴·범위)이나 미리 정한 규칙의 기대 구조·논리 한도로 검증하고, L1은 업무·보안 결정에 쓰는 입력에… | ID만 | B | 다른 곳 시험: apps/scanner/test/judge.test.ts, apps/scanner/test/qr-v1.test.ts 외 97곳 (영역: 아직 코드가 없다) |
 | v5.0.0-2.2.2 | — | L1 | 입력 검증을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 검증에 의존하지 않는다. | ID만 | B | 다른 곳 시험: apps/partner/src/_pages/seatmap-editor/model/save-answer.test.mjs… |
 | v5.0.0-2.2.3 | — | L2 | 관련 데이터 항목의 조합이 미리 정한 규칙에 맞는지 확인한다. | ID만 | B | 다른 곳 시험: apps/console-host/src/pages/cs-inbox/review-panel.test.mjs, apps/console-host/src/pages/notices/model/home-layo… |
 | v5.0.0-2.3.1 | — | L1 | 같은 사용자의 업무 흐름을 정해진 순서대로만 처리하고 단계를 건너뛰지 못하게 한다. | ID만 | B | 다른 곳 시험: services/core-svc/test/shop-order.http.test.ts, services/identity-svc/test-int/withdrawal-participant.int.test… |
 | v5.0.0-2.3.2 | — | L2 | 문서화된 업무 로직 한도를 구현해 악용을 막는다. | ID만 | B | 다른 곳 시험: apps/console-host/src/pages/cs-inbox/review-panel.test.mjs, apps/console-host/src/pages/notices/model/home-layo… |
 | v5.0.0-2.3.3 | — | L2 | 업무 로직 수준의 트랜잭션으로 작업이 전부 성공하거나 이전의 올바른 상태로 되돌아가게 한다. | ID만 | B | 다른 곳 시험: services/core-svc/test-int/promoter-contract.int.test.ts, services/core-svc/test-int/shop-expiry.int.test.ts 외… |
 | v5.0.0-2.3.4 | — | L2 | 한정 수량 자원이 로직 조작으로 이중 예약되지 않도록 업무 수준 잠금을 쓴다. | ID만 | B | 다른 곳 시험: apps/scanner/test/scan-flow.test.ts, packages/platform/test-int/idempotency.int.test.ts 외 83곳 (영역: 아직 코드가 없다) |
-| v5.0.0-2.4.1 | — | L2 | 데이터 유출, 쓰레기 데이터, 할당량 소진, 레이트 리밋 위반, 서비스 거부, 비싼 자원 남용으로 이어지는 과도한 호출을 막는 자동화 방지 통제를 둔다. | ID만 | B | 다른 곳 시험: packages/platform/test-int/tenant-rate-limit.int.test.ts, packages/platform/test/body-limit.test.ts 외 42곳 (영역:… |
-| v5.0.0-3.2.1 | — | L1 | API 응답·사용자가 올린 파일 등이 잘못된 문맥(HTML 등)으로 그려지지 않게 한다(`Sec-Fetch-*`, CSP sandbox… | ID만 | B | 다른 곳 시험: services/admission-ctrl/test/result-files.test.ts, services/core-svc/test-int/image-store-s3.int.test.ts 외 6곳… |
+| v5.0.0-2.4.1 | — | L2 | 데이터 유출, 쓰레기 데이터, 할당량 소진, 레이트 리밋 위반, 서비스 거부, 비싼 자원 남용으로 이어지는 과도한 호출을 막는 자동화 방지 통제를 둔다. | ID만 | B | 다른 곳 시험: packages/platform/test-int/tenant-rate-limit.int.test.ts, packages/platform/test/body-limit.test.ts 외 44곳 (영역:… |
+| v5.0.0-3.2.1 | — | L1 | API 응답·사용자가 올린 파일 등이 잘못된 문맥(HTML 등)으로 그려지지 않게 한다(`Sec-Fetch-*`, CSP sandbox… | ID만 | B | 다른 곳 시험: services/admission-ctrl/test/result-files.test.ts, services/core-svc/test-int/image-store-s3.int.test.ts 외 7곳… |
 | v5.0.0-3.2.2 | — | L1 | HTML이 아니라 글로 보일 내용은 `textContent` 같은 안전한 렌더링 함수로 다룬다. | ID만 | B | 다른 곳 시험: apps/console-host/src/pages/bot-review/ui/wiring.test.mjs, apps/console-host/src/pages/cancellation/model/live… |
 | v5.0.0-3.3.1 | — | L1 | 쿠키에 `Secure`를 두고, `__Host-`를 쓰지 않으면 이름에 `__Secure-` 접두사를 붙인다. | ID만 | B | 다른 곳 시험: apps/web/src/features/social-login/server/login-routes.test.mjs… |
 | v5.0.0-3.3.2 | — | L2 | 쿠키마다 목적에 맞는 `SameSite`를 둬 CSRF 같은 공격 노출을 줄인다. | ID만 | B | 다른 곳 시험: apps/web/src/_pages/transfer-offer/model/offer-flow.test.mjs, apps/web/src/_pages/transfer-offer/ui/live-wiring… |
 | v5.0.0-3.3.3 | — | L2 | 다른 호스트와 공유하도록 설계한 쿠키가 아니면 이름에 `__Host-` 접두사를 쓴다. | ID만 | B | 다른 곳 시험: apps/web/src/features/social-login/server/login-routes.test.mjs… |
 | v5.0.0-3.3.4 | — | L2 | 스크립트가 읽을 필요 없는 쿠키(세션 토큰 등)는 `HttpOnly`이고 그 값은 `Set-Cookie`로만 보낸다. | ID만 | B | 다른 곳 시험: apps/console-host/src/pages/commands/model/command-actions.test.mjs… |
-| v5.0.0-3.4.1 | — | L1 | 모든 응답에 HSTS를 둔다(최대 기간 1년 이상, L2부터 하위 도메인 포함). | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/v0-monolith/test/gateway-http-rules.test.ts 외 4곳 (영역: 아직 코드가… |
+| v5.0.0-3.4.1 | — | L1 | 모든 응답에 HSTS를 둔다(최대 기간 1년 이상, L2부터 하위 도메인 포함). | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/v0-monolith/test/gateway-http-rules.test.ts 외 5곳 (영역: 아직 코드가… |
 | v5.0.0-3.4.2 | — | L1 | CORS `Access-Control-Allow-Origin`은 고정 값으로 두거나 요청의 `Origin`을 신뢰 출처 허용 목록과 대조해 정하고, `*`을… | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/queue-svc/test/state-http.test.ts 외 1곳 (영역: 아직 코드가 없다) |
 | v5.0.0-3.4.3 | — | L2 | HTTP 응답에 CSP를 둬 브라우저가 신뢰한 콘텐츠·자원만 싣고 실행하게 하고, 최소한 `object-src 'none'`·`base-uri 'none'`과… | ID만 | B | 다른 곳 시험: apps/console-host/test/console-csp.test.mjs, apps/partner/src/_pages/seatmap-editor/security.test.mjs 외 11곳… |
 | v5.0.0-3.4.4 | — | L2 | 모든 응답에 `X-Content-Type-Options: nosniff`를 둔다. | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/v0-monolith/test-int/seat.int.test.ts 외 5곳 (영역: 아직 코드가 없다) |
@@ -131,9 +131,9 @@
 | v5.0.0-3.5.1 | — | L1 | CORS 사전 요청에 기대지 않는다면 민감 기능 요청이 애플리케이션에서 왔는지 확인한다(위조 방지 토큰, safelisted가 아닌 헤더 요구 등). | ID만 | B | 다른 곳 시험: apps/console-host/src/pages/notices/model/notice-actions.test.mjs, apps/web/scripts/local-fan-gateway.test.mjs… |
 | v5.0.0-3.5.2 | — | L1 | CORS 사전 요청에 기댄다면 사전 요청을 일으키지 않는 요청으로 그 기능을 부를 수 없게 한다(`Origin`·`Content-Type` 확인 등). | ID만 | B | 다른 곳 시험: apps/partner/src/_pages/seatmap-editor/model/golden.test.mjs, apps/partner/src/_pages/seatmap-editor/model/save… |
 | v5.0.0-3.5.3 | — | L1 | 민감 기능은 GET·HEAD·OPTIONS 같은 안전 메서드가 아닌 POST·PUT·PATCH·DELETE 같은 메서드로 부르거나, `Sec-Fetch-*`… | ID만 | B | 다른 곳 시험: apps/console-host/src/pages/cancellation/ui/wiring.test.mjs, apps/console-host/src/pages/investigations/ui/wiri… |
-| v5.0.0-3.5.4 | — | L2 | 서로 다른 애플리케이션을 다른 호스트 이름에 둬 동일 출처 정책의 제한을 쓴다. | ID만 | B | 다른 곳 시험: apps/console-host/src/app/forensics-headers.test.mjs, apps/forensics/src/lib/build.test.mjs 외 4곳 (영역: 아직 코드가… |
+| v5.0.0-3.5.4 | — | L2 | 서로 다른 애플리케이션을 다른 호스트 이름에 둬 동일 출처 정책의 제한을 쓴다. | ID만 | B | 다른 곳 시험: apps/console-host/src/app/forensics-headers.test.mjs, apps/forensics/src/lib/build.test.mjs 외 5곳 (영역: 아직 코드가… |
 | v5.0.0-3.5.5 | — | L2 | `postMessage`로 받은 메시지는 출처를 믿을 수 없거나 형식이 틀리면 버린다. | ID만 | B | 다른 곳 시험: apps/forensics/src/lib/replay/chart-runtime.test.mjs, apps/partner/src/_pages/seatmap-editor/security.test.mjs… |
-| v5.0.0-3.7.1 | — | L2 | 지원이 끝났거나 안전하지 않은 클라이언트 기술(플러그인, Flash 등)을 쓰지 않는다. | ID만 | B | 다른 곳 시험: tools/web-checks/console-csp/console.spec.mjs, tools/web-checks/console-csp/partner.spec.mjs (영역: 아직 코드가 없다) |
+| v5.0.0-3.7.1 | — | L2 | 지원이 끝났거나 안전하지 않은 클라이언트 기술(플러그인, Flash 등)을 쓰지 않는다. | ID만 | B | 다른 곳 시험: tools/web-checks/console-csp/console.spec.mjs, tools/web-checks/console-csp/partner.spec.mjs 외 1곳 (영역: 아직 코드가… |
 | v5.0.0-3.7.2 | — | L2 | 애플리케이션이 통제하지 않는 다른 호스트로 자동 이동시킬 때는 허용 목록에 있는 곳으로만 보낸다. | ID만 | B | 다른 곳 시험: apps/console-host/src/pages/dashboard/ui/live/live-widgets.test.mjs… |
 | v5.0.0-4.1.1 | — | L1 | 본문이 있는 모든 HTTP 응답에 실제 내용과 맞는 `Content-Type`을 두고, 텍스트·XML처럼 IANA 미디어 타입이 정하는 경우 안전한 문자… | ID만 | B | 다른 곳 시험: services/core-svc/test-int/image-store-s3.int.test.ts, services/ops-svc/test/research-export-http.test.ts 외 2곳… |
 | v5.0.0-4.1.2 | — | L2 | 브라우저로 직접 여는 사용자 화면만 HTTP에서 HTTPS로 자동 리디렉션하고, 그 밖의 서비스·엔드포인트는 리디렉션하지 않는다. | 빈칸 | B | 영역: 아직 코드가 없다 |
@@ -150,8 +150,8 @@
 | v5.0.0-8.2.1 | — | L1 | 기능 접근을 명시적 권한이 있는 호출자로 제한한다. | ID만 | B | 다른 곳 시험: apps/console-host/src/pages/investigations/model/investigations.test.mjs… |
 | v5.0.0-8.2.2 | — | L1 | 데이터 접근을 그 데이터 항목에 명시적 권한이 있는 호출자로 제한해 IDOR·BOLA를 막는다. | ID만 | B | 다른 곳 시험: apps/console-host/src/pages/cs-approvals/model/fraud-summary.test.mjs… |
 | v5.0.0-8.2.3 | — | L2 | 필드 수준 접근을 그 필드에 명시적 권한이 있는 호출자로 제한해 BOPLA를 막는다. | ID만 | B | 다른 곳 시험: apps/console-host/src/pages/investigation-case/model/investigation-case.test.mjs… |
-| v5.0.0-8.3.1 | — | L1 | 인가 규칙을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 쪽 제어에 기대지 않는다. | ID만 | B | 다른 곳 시험: packages/platform/test/bulkhead-auth.test.ts, services/core-svc/test/partner-bulkhead-auth.test.ts 외 9곳 (영역:… |
-| v5.0.0-8.4.1 | — | L2 | 다중 테넌트 애플리케이션은 테넌트 사이 통제로 호출자의 작업이 상호작용 권한이 없는 테넌트에 영향을 주지 않게 한다. | ID만 | B | 다른 곳 시험: packages/platform/test-int/tenant-rate-limit.int.test.ts, services/core-svc/test-int/export-audit.int.test.ts… |
+| v5.0.0-8.3.1 | — | L1 | 인가 규칙을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 쪽 제어에 기대지 않는다. | ID만 | B | 다른 곳 시험: packages/platform/test/bulkhead-auth.test.ts, services/core-svc/test/partner-bulkhead-auth.test.ts 외 10곳 (영역:… |
+| v5.0.0-8.4.1 | — | L2 | 다중 테넌트 애플리케이션은 테넌트 사이 통제로 호출자의 작업이 상호작용 권한이 없는 테넌트에 영향을 주지 않게 한다. | ID만 | B | 다른 곳 시험: packages/platform/test-int/tenant-rate-limit.int.test.ts, services/core-svc/test-int/idempotency-migration.int… |
 | v5.0.0-11.1.1 | — | L2 | NIST SP 800-57 같은 키 관리 표준을 따르는 키 관리 정책과 키 수명 주기를 문서로 두고, 키를 필요 이상의 주체와 공유하지 않는다(공유 비밀은 두… | ID만 | B | 다른 곳 시험: apps/web/src/widgets/ticket-wallet/model/transfer-actions.test.mjs… |
 | v5.0.0-11.1.2 | — | L2 | 애플리케이션이 쓰는 모든 암호 키·알고리즘·인증서의 암호 목록을 만들어 정기적으로 갱신하고, 키마다 쓸 수 있는 곳과 없는 곳, 보호할 수 있는 데이터와 없는… | ID만 | B | 다른 곳 시험: services/ops-svc/test/fraud-evidence-domain.test.ts, services/ops-svc/test/fraud-evidence-http.test.ts (영역: 아직… |
 | v5.0.0-11.2.1 | — | L2 | 업계에서 검증된 암호 구현(라이브러리, 하드웨어 가속 구현)을 쓴다. | ID만 | B | 다른 곳 시험: packages/api-client/test/purchase-crypto.test.ts, services/admission-ctrl/test/quicknet-verifier.test.ts 외 4곳… |
@@ -177,7 +177,7 @@
 | v5.0.0-12.3.4 | — | L2 | 내부 서비스 사이 TLS는 신뢰한 인증서를 쓰고, 내부 발급·자체 서명 인증서를 쓰면 받는 서비스가 지정한 내부 CA와 지정한 자체 서명 인증서만 신뢰하게 한다. | 빈칸 | B | 영역: 아직 코드가 없다 |
 | v5.0.0-13.1.1 | — | L2 | 애플리케이션의 통신 필요(의존하는 외부 서비스, 사용자가 외부 위치를 줄 수 있는 경우 포함)를 모두 문서화한다. | ID만 | B | 다른 곳 시험: services/purchase-svc/test/consumers.test.ts (영역: 아직 코드가 없다) |
 | v5.0.0-13.2.1 | — | L2 | 표준 사용자 세션을 쓰지 않는 백엔드 구성 요소 사이 통신을 개별 서비스 계정·단기 토큰·인증서로 인증하고, 바뀌지 않는 비밀번호·API 키를 쓰지 않는다. | ID만 | B | 다른 곳 시험: services/core-svc/test/push-crypto.test.ts, services/payment-svc/test-int/portone-gateway.int.test.ts 외 5곳… |
-| v5.0.0-13.2.2 | — | L2 | 백엔드 통신을 최소 권한 계정으로 한다. | ID만 | B | 다른 곳 시험: loadtest/test/manifests090.test.mjs, loadtest/test/review060.test.mjs 외 19곳 (영역: 아직 코드가 없다) |
+| v5.0.0-13.2.2 | — | L2 | 백엔드 통신을 최소 권한 계정으로 한다. | ID만 | B | 다른 곳 시험: deploy/workloads/test/evidence-store.test.mjs, loadtest/test/manifests090.test.mjs 외 20곳 (영역: 아직 코드가 없다) |
 | v5.0.0-13.2.3 | — | L2 | 서비스 인증에 기본 자격 증명을 쓰지 않는다. | ID만 | B | 다른 곳 시험: services/payment-svc/test/portone-config.test.ts, services/payment-svc/test/toss-config.test.ts 외 3곳 (영역: 아직… |
 | v5.0.0-13.2.4 | — | L2 | 애플리케이션이 통신할 수 있는 외부 자원의 허용 목록을 정의한다. | ID만 | B | 다른 곳 시험: services/payment-svc/test/portone-config.test.ts, services/payment-svc/test/toss-config.test.ts 외 2곳 (영역: 아직… |
 | v5.0.0-13.2.5 | — | L2 | 서버가 요청을 보내거나 자원을 불러올 수 있는 대상의 허용 목록을 설정한다. | ID만 | B | 다른 곳 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/payment-svc/test/portone-config.test.ts 외 3곳… |
@@ -191,9 +191,9 @@
 | v5.0.0-14.1.1 | — | L2 | 애플리케이션이 만들고 처리하는 민감 데이터를 Base64·JWT 본문처럼 인코딩만 된 것까지 모두 찾아, 따라야 할 데이터 보호·개인정보 법규와 표준을 반영한… | ID만 | B | 다른 곳 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/evidence-collector/test-int/collector.int.tes… |
 | v5.0.0-14.1.2 | — | L2 | 보호 등급마다 암호화, 무결성 검증, 보존, 로그 기록 방식과 로그 속 민감 데이터 접근 통제, DB 수준 암호화, 개인정보 보호 기술 같은 보호 요구사항을… | ID만 | B | 다른 곳 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/realtime-gw/test-int/stream.int.test.ts 외 2곳… |
 | v5.0.0-14.2.1 | — | L1 | 민감 데이터는 HTTP 본문이나 헤더로만 서버에 보내고 URL·쿼리 문자열에 넣지 않는다. | ID만 | B | 다른 곳 시험: apps/console-host/src/pages/audit/ui/audit-ui.test.mjs, apps/console-host/src/pages/commands/model/command-acti… |
-| v5.0.0-14.2.2 | — | L2 | 민감 데이터가 로드밸런서·애플리케이션 캐시 같은 서버 구성요소에 캐시되지 않게 하거나 사용 뒤 안전하게 지운다. | ID만 | B | 다른 곳 시험: packages/platform/test/diagnose.test.ts, services/core-svc/test-int/partner-home.int.test.ts 외 8곳 (영역: 아직 코드가… |
+| v5.0.0-14.2.2 | — | L2 | 민감 데이터가 로드밸런서·애플리케이션 캐시 같은 서버 구성요소에 캐시되지 않게 하거나 사용 뒤 안전하게 지운다. | ID만 | B | 다른 곳 시험: packages/platform/test/diagnose.test.ts, services/core-svc/test-int/partner-home.int.test.ts 외 9곳 (영역: 아직 코드가… |
 | v5.0.0-14.2.3 | — | L2 | 정의된 민감 데이터를 신뢰하지 않는 제3자(사용자 추적 도구 등)에게 보내지 않는다. | ID만 | B | 다른 곳 시험: apps/web/src/widgets/app-shell/model/search-quality.test.mjs, packages/config/eslint/service-security.test.mjs… |
-| v5.0.0-14.2.4 | — | L2 | 보호 등급 문서에 정한 대로 암호화, 무결성 검증, 보존, 로그 기록 방식과 로그 속 민감 데이터 접근 통제, 개인정보 보호 기술을 구현한다. | ID만 | B | 다른 곳 시험: loadtest/e2e/v0-rehearsal.e2e.mjs, packages/platform/test-int/held-events.int.test.ts 외 27곳 (영역: 아직 코드가 없다) |
+| v5.0.0-14.2.4 | — | L2 | 보호 등급 문서에 정한 대로 암호화, 무결성 검증, 보존, 로그 기록 방식과 로그 속 민감 데이터 접근 통제, 개인정보 보호 기술을 구현한다. | ID만 | B | 다른 곳 시험: loadtest/e2e/v0-rehearsal.e2e.mjs, packages/platform/test-int/held-events.int.test.ts 외 28곳 (영역: 아직 코드가 없다) |
 | v5.0.0-14.3.1 | — | L1 | 클라이언트나 세션이 끝나면 브라우저 DOM 같은 클라이언트 저장소에서 인증 뒤 받은 데이터를 지우고, 서버에 연결되지 않을 때도 클라이언트가 스스로 지울 수… | ID만 | B | 다른 곳 시험: apps/console-host/src/pages/investigation-case/model/investigation-case.test.mjs… |
 | v5.0.0-14.3.2 | — | L2 | 민감 데이터가 브라우저에 캐시되지 않게 `Cache-Control: no-store` 등 캐시 방지 헤더를 둔다. | ID만 | B | 다른 곳 시험: apps/web/src/features/wallet-device-key/sw-rules.test.mjs, services/core-svc/test/fan-notify-http.test.ts 외… |
 | v5.0.0-14.3.3 | — | L2 | 브라우저 저장소(localStorage, sessionStorage, IndexedDB, 쿠키)에 세션 토큰 말고는 민감 데이터를 두지 않는다. | ID만 | B | 다른 곳 시험: apps/forensics/src/lib/replay-export.test.mjs, apps/scanner/test/package-store-contract.ts 외 6곳 (영역: 아직 코드가 없다) |
@@ -210,8 +210,8 @@
 | v5.0.0-15.3.5 | — | L2 | 변수 타입을 확인하고 엄격한 동등·비교 연산을 써서 타입 혼동을 막는다. | ID만 | B | 다른 곳 시험: services/admission-ctrl/test-int/f021-leader-control.int.test.ts… |
 | v5.0.0-15.3.6 | — | L2 | 프로토타입 오염을 막도록 JavaScript를 작성한다(객체 리터럴 대신 `Set`·`Map` 등). | ID만 | B | 다른 곳 시험: packages/api-client/test/policy.test.ts, packages/config/eslint/js-security.test.mjs 외 7곳 (영역: 아직 코드가 없다) |
 | v5.0.0-15.3.7 | — | L2 | HTTP 파라미터 오염 공격을 막는다. | ID만 | B | 다른 곳 시험: packages/platform/test/request-checks.test.ts, services/purchase-svc/test/read-seat-snapshot.test.ts 외 1곳 (영역:… |
-| v5.0.0-16.1.1 | — | L2 | 기술 스택의 계층마다 어떤 이벤트를 어떤 형식으로 기록하는지, 로그를 어디에 두고 어디에 쓰는지, 접근을 어떻게 통제하는지, 얼마나 보관하는지를 적은 로그… | ID만 | B | 다른 곳 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/search-removal.test.ts 외 3곳 (영역:… |
-| v5.0.0-16.2.1 | — | L2 | 로그 항목에 언제, 어디서, 누가, 무엇을 같은 조사용 메타데이터를 넣는다. | ID만 | B | 다른 곳 시험: packages/platform/test/request-log.test.ts, services/core-svc/test-int/production-image.int.test.ts 외 5곳 (영역:… |
+| v5.0.0-16.1.1 | — | L2 | 기술 스택의 계층마다 어떤 이벤트를 어떤 형식으로 기록하는지, 로그를 어디에 두고 어디에 쓰는지, 접근을 어떻게 통제하는지, 얼마나 보관하는지를 적은 로그… | ID만 | B | 다른 곳 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/search-removal.test.ts 외 4곳 (영역:… |
+| v5.0.0-16.2.1 | — | L2 | 로그 항목에 언제, 어디서, 누가, 무엇을 같은 조사용 메타데이터를 넣는다. | ID만 | B | 다른 곳 시험: packages/platform/test/request-log.test.ts, services/close-runner/test/close-runner.test.ts 외 8곳 (영역: 아직 코드가… |
 | v5.0.0-16.2.2 | — | L2 | 로그 구성요소의 시각을 동기화하고 UTC 또는 시간대 오프셋을 쓴다. | ID만 | B | 다른 곳 시험: packages/platform/test/request-log.test.ts, services/ops-svc/test-int/ops-readiness.int.test.ts 외 2곳 (영역: 아직… |
 | v5.0.0-16.2.3 | — | L2 | 로그 목록에 적힌 파일과 서비스로만 로그를 저장·전송한다. | ID만 | B | 다른 곳 시험: services/realtime-gw/test-int/stream.int.test.ts (영역: 아직 코드가 없다) |
 | v5.0.0-16.2.4 | — | L2 | 쓰고 있는 로그 처리기가 로그를 읽고 서로 연관 지을 수 있게 하고, 되도록 공통 로그 형식을 쓴다. | ID만 | B | 다른 곳 시험: packages/platform/test-int/loki-labels.int.test.ts, packages/platform/test/telemetry.test.ts 외 3곳 (영역: 아직 코드가… |
@@ -224,8 +224,8 @@
 | v5.0.0-16.4.2 | — | L2 | 로그를 권한 없는 접근과 수정에서 보호한다. | ID만 | B | 다른 곳 시험: services/ops-svc/test-int/access-log-retention.int.test.ts, services/ops-svc/test-int/audit-chain-mac.int.test… |
 | v5.0.0-16.4.3 | — | L2 | 로그를 분석·탐지·경보용으로 논리적으로 분리된 시스템에 안전하게 보낸다. | ID만 | B | 다른 곳 시험: services/ops-svc/test-int/access-log-retention.int.test.ts, services/ops-svc/test/audit-admin-access.test.ts 외… |
 | v5.0.0-16.5.1 | — | L2 | 예상하지 못한 오류나 보안상 민감한 오류에는 일반 메시지를 돌려주고 내부 정보를 드러내지 않는다. | ID만 | B | 다른 곳 시험: deploy/gateways/test/limits-errors.test.mjs, packages/platform/test/problem.test.ts 외 2곳 (영역: 아직 코드가 없다) |
-| v5.0.0-16.5.2 | — | L2 | 외부 자원 접근이 실패해도 안전하게 동작한다. | ID만 | B | 다른 곳 시험: apps/web/queue-room/test/lobby.test.mjs, apps/web/src/_pages/event-detail/model/eligibility-store.test.mjs 외… |
-| v5.0.0-16.5.3 | — | L2 | 예외가 나도 안전하게 실패하고, 검증 오류가 있는데도 거래를 처리하는 fail-open을 막는다. | ID만 | B | 다른 곳 시험: packages/platform/test/circuit-breaker.test.ts, services/core-svc/test-int/image-job.int.test.ts 외 80곳 (영역: 아직… |
+| v5.0.0-16.5.2 | — | L2 | 외부 자원 접근이 실패해도 안전하게 동작한다. | ID만 | B | 다른 곳 시험: apps/console-host/src/shared/lib/remotes/remote-loader.test.mjs, apps/web/queue-room/test/lobby.test.mjs 외… |
+| v5.0.0-16.5.3 | — | L2 | 예외가 나도 안전하게 실패하고, 검증 오류가 있는데도 거래를 처리하는 fail-open을 막는다. | ID만 | B | 다른 곳 시험: packages/platform/test/circuit-breaker.test.ts, services/core-svc/test-int/image-job.int.test.ts 외 82곳 (영역: 아직… |
 | v5.0.0-4.1.5 | — | L3 | 아주 민감하거나 여러 시스템을 거치는 요청·거래에는 전송 보호 위에 메시지마다 디지털 서명을 더한다. | ID만 | B | 다른 곳 시험: services/admission-ctrl/test/f027-runbook-cli-control.test.ts, services/purchase-svc/test/f027-runbook-bundle.t… |
 | v5.0.0-11.2.4 | — | L3 | 모든 암호 연산을 상수 시간으로 하고 비교·계산·반환에서 조기 종료하지 않아 정보가 새지 않게 한다. | ID만 | B | 다른 곳 시험: packages/platform/test/internal-token-constant-time.test.ts, packages/platform/test/purchase-auth.test.ts 외 2곳… |
 | v5.0.0-13.1.3 | — | L3 | 쓰는 외부 시스템·서비스마다 자원 관리 전략(해제 절차, 시간 초과, 실패 처리, 재시도 횟수·간격·백오프)을 문서에 정하고, 동기 HTTP 요청에는 짧은 시간… | ID만 | B | 다른 곳 시험: packages/platform/test-int/idempotency.int.test.ts, packages/platform/test/outbox-relay.test.ts (영역: 아직 코드가 없다) |

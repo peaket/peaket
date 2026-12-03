@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 142 | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 37 | 186 |
+| A | 177 | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 12 | 196 |
 | B | 83 | 24 | 0 | 0 | 0 | 0 | 0 | 20 | 2 | 129 |
-| 합계 | 225 | 30 | 1 | 0 | 0 | 0 | 0 | 20 | 39 | 315 |
+| 합계 | 260 | 30 | 1 | 0 | 0 | 0 | 0 | 20 | 14 | 325 |
 
 ## docs/features/transfer-refund.md
 
@@ -16,7 +16,7 @@
 | R-T2 | — | 받은 사람이 다른 회원에게 양도 시도 | 409, 보안 이벤트 기록 | 자동 시험 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-flow.test.mjs, services/ticket-svc/test-int/transfer-wiring.int.t… |
 | R-T3 | — | 양도 요청 중 결제자 취소 | 409, 안내 문구 | 자동 시험 | A | 시험: services/purchase-svc/test-int/cancellation.int.test.ts, services/purchase-svc/test/cancel-ticket.test.ts 외 1곳 |
 | R-T4 | — | 돌려받은 뒤 결제자 취소 | 공제율대로 결제자가 처음 결제한 수단으로 환급 | 자동 시험 | A | 시험: services/purchase-svc/test-int/cancellation.int.test.ts, services/purchase-svc/test/cancel-ticket.test.ts |
-| R-T5 | — | 수락·스캔·취소 동시 경합 1,000회 | 각 시도에서 정확히 하나만 성공 | 측정 | A | F-05-11 부하 무대 · 수락·스캔·취소 동시 경합 1,000회는 k6 시나리오(`loadtest/scenarios/transfer-race.js`)로 두고 측정 창에서 돌린다. 동결 로컬 범위라 측정 결과가… |
+| R-T5 | — | 수락·스캔·취소 동시 경합 1,000회 | 각 시도에서 정확히 하나만 성공 | 측정 | A | F-05-11 부하 무대 · 수락·스캔·취소 동시 경합 1,000회는 k6 시나리오(`loadtest/scenarios/transfer-race.js`)로 두고 측정 창에서 돌린다. 2026-12-02 시나리오… |
 | R-T6 | — | 재량 면제 29만 원과 31만 원 | 29만 원은 `cs_lead` 1인 승인, 31만 원은 2인 승인이 필요하다 | 자동 시험 | A | 시험: services/ops-svc/test/approval-lifecycle-http.test.ts |
 | R-T7 | — | 요청자가 자기 승인 업무를 승인 | 403 | 자동 시험 | A | 시험: services/ops-svc/test/approval-lifecycle-http.test.ts |
 | R-T29 | ① | 승인 업무 철회와 만료(추천 적용 2026-10-28, 기술 검토… | ①은 WITHDRAWN과 사유가 남고 상위 승인자 알림이 멈춘다 | 자동 시험 | A | 시험: services/ops-svc/test/approval-lifecycle-http.test.ts |
@@ -35,9 +35,9 @@
 | R-T23 | ① | 판매 중지·재개·회차 취소 요청(추천 적용 2026-10-28… | ① 403 | 자동 시험 | A | 시험: services/ops-svc/test/commands-http.test.ts |
 | R-T23 | ② | 판매 중지·재개·회차 취소 요청(추천 적용 2026-10-28… | ② 같은 트랜잭션으로 비공개가 되고 검색·홈에서 빠지며 CDN 무효화를 부른다. 판매 중인 회차의 새 홀드·결제 접수는 423이고 serving이 멈추며, 대기… | 자동 시험 | A | 시험: services/core-svc/test-int/sale-suspension.int.test.ts, services/payment-svc/test/settlement-sale-suspension.test.ts |
 | R-T23 | ③ | 판매 중지·재개·회차 취소 요청(추천 적용 2026-10-28… | ③ 판매 중지가 풀리지 않는다 | 자동 시험 | A | 시험: services/purchase-svc/test/sale-suspension-boundary.test.ts |
-| R-T23 | ④ | 판매 중지·재개·회차 취소 요청(추천 적용 2026-10-28… | ④ 판매 중이던 회차는 다시 열리고, 오픈 시각이 지난 회차는 열리지 않으며 파트너에게 오픈 시각을 바꾸라고 알린다 | 자동 시험 | A | 시험: services/core-svc/test-int/sale-suspension.int.test.ts, services/ops-svc/test/sale-stop-executor.test.ts |
-| R-T23 | ⑤ | 판매 중지·재개·회차 취소 요청(추천 적용 2026-10-28… | ⑤ 409 `sale-not-suspended` | 자동 시험 | A | 시험: services/ops-svc/test-int/event-cancellations.int.test.ts, services/ops-svc/test/event-cancellation-request.test.ts… |
-| R-T23 | ⑥ | 판매 중지·재개·회차 취소 요청(추천 적용 2026-10-28… | ⑥ 요청이 생기고 판정·판정자 외 1인 확정·일괄 환불이 docs/planning/03 §2.11대로 이어진다 | 자동 시험 | A | 시험: services/ops-svc/test-int/event-cancellations.int.test.ts, services/ops-svc/test/event-cancellation-request.test.ts… |
+| R-T23 | ④ | 판매 중지·재개·회차 취소 요청(추천 적용 2026-10-28… | ④ 판매 중이던 회차는 다시 열리고, 오픈 시각이 지난 회차는 열리지 않으며 파트너에게 오픈 시각을 바꾸라고 알린다 | 자동 시험 | A | 시험: services/core-svc/test-int/sale-suspension.int.test.ts, services/core-svc/test/sale-reopen-approval.http.test.ts 외… |
+| R-T23 | ⑤ | 판매 중지·재개·회차 취소 요청(추천 적용 2026-10-28… | ⑤ 409 `sale-not-suspended` | 자동 시험 | A | 시험: services/core-svc/test-int/sale-suspension.int.test.ts, services/core-svc/test/sale-suspension.test.ts 외 3곳 |
+| R-T23 | ⑥ | 판매 중지·재개·회차 취소 요청(추천 적용 2026-10-28… | ⑥ 요청이 생기고 판정·판정자 외 1인 확정·일괄 환불이 docs/planning/03 §2.11대로 이어진다 | 자동 시험 | A | 시험: services/core-svc/test/sale-reopen-approval.http.test.ts, services/core-svc/test/sale-reopen.test.ts 외 3곳 |
 | R-T24 | — | 입장 시작 뒤 회차 취소(추천 적용 2026-10-28, 기술 검토… | 여섯 가지 모두 환급 대상이고, 입장 기록 마감을 기다리지 않고 일괄 환불이 시작된다. 보류 중이던 예매 취소는 공제 없이 전액으로 바뀌고, 양도 요청은 먼저… | 자동 시험 | A | 시험: services/purchase-svc/test-int/event-cancel-r-t24.int.test.ts, services/purchase-svc/test/event-ticket-canceller.tes… |
 | R-T25 | ① | 회차 취소·연기 때 진행 중인 양도 요청(추천 적용… | ① 양도 요청이 모두 WITHDRAWN(사유 `EVENT_CANCELLED`)이 되고, 같은 트랜잭션에서 결제자 환급이 걸려 3영업일 안에 끝난다. 받는 사람과… | 자동 시험 | A | 시험: services/purchase-svc/test/event-postpone-withdraw-f0511.test.ts, services/ticket-svc/test-int/transfer-f0511.int.te… |
 | R-T25 | ② | 회차 취소·연기 때 진행 중인 양도 요청(추천 적용… | ② 철회와 수락 가운데 하나만 성공하고, 어느 쪽이든 환급은 결제자에게 한 번만 간다 | 자동 시험 | A | 시험: services/purchase-svc/test/event-postpone-withdraw-f0511.test.ts, services/ticket-svc/test-int/transfer-f0511.int.te… |
@@ -58,27 +58,27 @@
 | R-T21 | ① | 양도 거절·철회의 멱등키와 알림 링크로 들어오는 경우: ① 같은… | ① 두 번째도 처음 결과를 돌려주고 상태는 한 번만 바뀐다 | 자동 시험 | A | 시험: services/ticket-svc/test/transfer-domain.test.ts, services/ticket-svc/test/transfer-f0511.test.ts 외 1곳 |
 | R-T21 | ② | 양도 거절·철회의 멱등키와 알림 링크로 들어오는 경우: ① 같은… | ② 400 `idempotency-key-invalid`로 거절된다(키 필수, guidelines §4) | 자동 시험 | A | 시험: services/ticket-svc/test/transfer-f0511.test.ts, services/ticket-svc/test/transfer-service.test.ts 외 1곳 |
 | R-T21 | ③ | 양도 거절·철회의 멱등키와 알림 링크로 들어오는 경우: ① 같은… | ③ 링크의 첫 요청에는 팬 쿠키가 실리지 않고 응답은 정적 셸이다. 양도 요청 조회와 수락·거절은 화면 스크립트가 같은 사이트로 보내는 요청으로 간다 | 자동 시험 | A | 시험: apps/web/src/_pages/transfer-offer/model/offer-flow.test.mjs, apps/web/src/_pages/transfer-offer/ui/live-wiring.test… |
-| R-T26 | ① | 예외 환불의 증빙과 미성년자 계약 취소(추천 적용 2026-10-28… | ① CS 책임자 1인 승인으로 3영업일 안에 환급된다. | 자동 시험 | A | 시험: services/purchase-svc/test/approval-refund-http.test.ts |
-| R-T26 | ② | 예외 환불의 증빙과 미성년자 계약 취소(추천 적용 2026-10-28… | ② 확인 사실과 확인자만 기록되고 파일은 저장되지 않는다. | 자동 시험 | A | 시험: services/ops-svc/test/approval-lifecycle-http.test.ts, services/purchase-svc/test/approval-refund-http.test.ts |
+| R-T26 | ① | 예외 환불의 증빙과 미성년자 계약 취소(추천 적용 2026-10-28… | ① CS 책임자 1인 승인으로 3영업일 안에 환급된다. | 자동 시험 | A | 시험: services/purchase-svc/test-int/approval-refund.int.test.ts, services/purchase-svc/test/approval-refund-http.test.ts |
+| R-T26 | ② | 예외 환불의 증빙과 미성년자 계약 취소(추천 적용 2026-10-28… | ② 확인 사실과 확인자만 기록되고 파일은 저장되지 않는다. | 자동 시험 | A | 시험: services/ops-svc/test/approval-lifecycle-http.test.ts, services/purchase-svc/test-int/approval-refund.int.test.ts 외… |
 | R-T26 | ③ | 예외 환불의 증빙과 미성년자 계약 취소(추천 적용 2026-10-28… | ③ 휴대폰 본인확인 대조 뒤 CS 책임자 1인이 승인하면 공제 없이 전액이 환급되고 좌석이 취소표로 돌아간다. 생년월일은 DB·로그에 0건이다 | 자동 시험 | A | 시험: services/identity-svc/test/minor-contract-check-http.test.ts, services/purchase-svc/test/approval-refund-http.test.t… |
-| R-T27 | ① | 고객 문의(추천 적용 2026-10-28, 기술 검토 중간-005):… | ① 201, 접수 번호 토스트, CS 처리함에 '문의' 건. | 빈칸 | A | — |
-| R-T27 | ② | 고객 문의(추천 적용 2026-10-28, 기술 검토 중간-005):… | ② 오류 요약 두 줄과 첫 오류로 초점 이동. | 빈칸 | A | — |
-| R-T27 | ③ | 고객 문의(추천 적용 2026-10-28, 기술 검토 중간-005):… | ③ 429와 안내 문구. | 빈칸 | A | — |
-| R-T27 | ④ | 고객 문의(추천 적용 2026-10-28, 기술 검토 중간-005):… | ④ 진행 경과 3영업일·결과 10영업일 기한이 보인다. | 빈칸 | A | — |
-| R-T27 | ⑤ | 고객 문의(추천 적용 2026-10-28, 기술 검토 중간-005):… | ⑤ 문의가 닫히고 추가 문의는 409. | 빈칸 | A | — |
-| R-T27 | ⑥ | 고객 문의(추천 적용 2026-10-28, 기술 검토 중간-005):… | ⑥ 없는 문의와 같은 404. | 빈칸 | A | — |
-| R-T27 | ⑦ | 고객 문의(추천 적용 2026-10-28, 기술 검토 중간-005):… | ⑦ 유형 목록이 12개이고 첨부 칸이 없다. CS 처리함에 category `RESALE_POST_REPORT`인 '문의' 건이 생긴다. 등록된 수집본(출처… | 빈칸 | A | — |
+| R-T27 | ① | 고객 문의(추천 적용 2026-10-28, 기술 검토 중간-005):… | ① 201, 접수 번호 토스트, CS 처리함에 '문의' 건. | 자동 시험 | A | 시험: apps/web/src/_pages/inquiries/ui/live-wiring.test.mjs, apps/web/src/entities/inquiry/live.test.mjs 외 3곳 |
+| R-T27 | ② | 고객 문의(추천 적용 2026-10-28, 기술 검토 중간-005):… | ② 오류 요약 두 줄과 첫 오류로 초점 이동. | 자동 시험 | A | 시험: apps/web/src/_pages/inquiries/ui/live-wiring.test.mjs, apps/web/src/_pages/inquiry-new/model/orders.test.mjs 외 2곳 |
+| R-T27 | ③ | 고객 문의(추천 적용 2026-10-28, 기술 검토 중간-005):… | ③ 429와 안내 문구. | 자동 시험 | A | 시험: apps/web/src/entities/inquiry/live.test.mjs, services/core-svc/test-int/support-inquiry.int.test.ts 외 1곳 |
+| R-T27 | ④ | 고객 문의(추천 적용 2026-10-28, 기술 검토 중간-005):… | ④ 진행 경과 3영업일·결과 10영업일 기한이 보인다. | 자동 시험 | A | 시험: apps/web/src/_pages/inquiries/ui/live-wiring.test.mjs, apps/web/src/entities/inquiry/live.test.mjs 외 2곳 |
+| R-T27 | ⑤ | 고객 문의(추천 적용 2026-10-28, 기술 검토 중간-005):… | ⑤ 문의가 닫히고 추가 문의는 409. | 자동 시험 | A | 시험: apps/web/src/_pages/inquiries/ui/live-wiring.test.mjs, apps/web/src/entities/inquiry/live.test.mjs 외 2곳 |
+| R-T27 | ⑥ | 고객 문의(추천 적용 2026-10-28, 기술 검토 중간-005):… | ⑥ 없는 문의와 같은 404. | 자동 시험 | A | 시험: apps/web/src/_pages/inquiries/ui/live-wiring.test.mjs, services/core-svc/test-int/support-inquiry.int.test.ts 외 2곳 |
+| R-T27 | ⑦ | 고객 문의(추천 적용 2026-10-28, 기술 검토 중간-005):… | ⑦ 유형 목록이 12개이고 첨부 칸이 없다. CS 처리함에 category `RESALE_POST_REPORT`인 '문의' 건이 생긴다. 등록된 수집본(출처… | 자동 시험 | A | 시험: services/core-svc/test/support-inquiry.http.test.ts |
 | R-T28 | ① | 후기 신고와 처리(추천 적용 2026-10-28, 기술 검토… | ① 확인 모달을 거친 뒤 201, 버튼이 비활성 [신고함]. | 빈칸 | A | — |
 | R-T28 | ② | 후기 신고와 처리(추천 적용 2026-10-28, 기술 검토… | ② 오류 요약으로 초점이 가고 확인 모달은 열리지 않는다. | 빈칸 | A | — |
 | R-T28 | ③ | 후기 신고와 처리(추천 적용 2026-10-28, 기술 검토… | ③ 처음은 오류, 다음은 CS 처리함에 '권리 침해 삭제 요청' 건(기한 1영업일 [가정]). | 빈칸 | A | — |
 | R-T28 | ④ | 후기 신고와 처리(추천 적용 2026-10-28, 기술 검토… | ④ 31일은 거부되고, 30일은 후기 자리에 임시조치 공시와 신청인·글쓴이 알림이 생긴다(글쓴이 알림에 신고한 사람이 없다). | 빈칸 | A | — |
 | R-T28 | ⑤ | 후기 신고와 처리(추천 적용 2026-10-28, 기술 검토… | ⑤ 접수하자마자 후기와 사진이 가려진다. | 빈칸 | A | — |
 | R-T28 | ⑥ | 후기 신고와 처리(추천 적용 2026-10-28, 기술 검토… | ⑥ 409와 429 | 빈칸 | A | — |
-| R-T30 | ① | 소명이 들어오는 길(추천 적용 2026-10-30, §7.1 '소명이… | ①은 core DB `appeal`에 한 행, `support.cases-requested`(kind `APPEAL`) 한 건, 그 예매 제한에 이어진 CS… | 빈칸 | A | — |
-| R-T30 | ② | 소명이 들어오는 길(추천 적용 2026-10-30, §7.1 '소명이… | ②는 support의 화면용 사본으로 409다. | 빈칸 | A | — |
-| R-T30 | ③ | 소명이 들어오는 길(추천 적용 2026-10-30, §7.1 '소명이… | ③은 접수되지만 ops-svc가 '대상 아님'으로 닫고 팬에게 알린다. | 빈칸 | A | — |
-| R-T30 | ④ | 소명이 들어오는 길(추천 적용 2026-10-30, §7.1 '소명이… | ④는 그 승인 업무(SCR-046)에 '받은 분 소명 <제출됨>'으로 붙는다. | 빈칸 | A | — |
-| R-T30 | ⑤ | 소명이 들어오는 길(추천 적용 2026-10-30, §7.1 '소명이… | ⑤는 Outbox에 남았다가 ops-svc가 돌아오면 건이 한 번만 생긴다. ops-svc로 바로 가는 팬 요청은 0건이다 | 빈칸 | A | — |
+| R-T30 | ① | 소명이 들어오는 길(추천 적용 2026-10-30, §7.1 '소명이… | ①은 core DB `appeal`에 한 행, `support.cases-requested`(kind `APPEAL`) 한 건, 그 예매 제한에 이어진 CS… | 자동 시험 | A | 시험: services/ops-svc/test-int/restriction-outbox.int.test.ts, services/ops-svc/test/appeal-account-hold.test.ts |
+| R-T30 | ② | 소명이 들어오는 길(추천 적용 2026-10-30, §7.1 '소명이… | ②는 support의 화면용 사본으로 409다. | 자동 시험 | A | 시험: services/ops-svc/test/appeal-account-hold.test.ts |
+| R-T30 | ③ | 소명이 들어오는 길(추천 적용 2026-10-30, §7.1 '소명이… | ③은 접수되지만 ops-svc가 '대상 아님'으로 닫고 팬에게 알린다. | 자동 시험 | A | 시험: services/ops-svc/test/appeal-account-hold.test.ts |
+| R-T30 | ④ | 소명이 들어오는 길(추천 적용 2026-10-30, §7.1 '소명이… | ④는 그 승인 업무(SCR-046)에 '받은 분 소명 <제출됨>'으로 붙는다. | 자동 시험 | A | 시험: services/ops-svc/test/appeal-account-hold.test.ts |
+| R-T30 | ⑤ | 소명이 들어오는 길(추천 적용 2026-10-30, §7.1 '소명이… | ⑤는 Outbox에 남았다가 ops-svc가 돌아오면 건이 한 번만 생긴다. ops-svc로 바로 가는 팬 요청은 0건이다 | 자동 시험 | A | 시험: services/ops-svc/test-int/restriction-outbox.int.test.ts |
 | R-T31 | ① | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ① 양도 요청이 WITHDRAWN(사유 `FRAUD_LOCK`)이 되고 티켓은 보낸 사람에게 남는다. 세 티켓의 `fraud_lock_case_id`가 사건… | 자동 시험 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/ticket-svc/test-int/transfer.int.test.ts… |
 | R-T31 | ② | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ② 양도 요청은 409 `transfer-locked`이고 키·보유자가 그대로다. 받은 사람의 돌려주기는 성공하고, 돌아온 표는 결제자에게… | 자동 시험 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/ticket-svc/test/transfer-domain.test.ts… |
 | R-T31 | ③ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ③ 공제율대로 환급된다 | 자동 시험 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/ticket-svc/test/transfer-service.test.ts |
@@ -92,13 +92,13 @@
 | R-T31 | ⑪ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑪ `lockExpiresAt`이 처음 값 그대로다 | 자동 시험 | A | 시험: services/ticket-svc/test-int/transfer.int.test.ts |
 | R-T31 | ⑫ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑫ 반려·만료는 잠금이 풀리고, 철회는 잠금이 남는다 | ID만 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/purchase-svc/test/cancel-ticket.test.ts… |
 | R-T31 | ⑬ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑬ "이 회차 표는 부정 예매 조사가 끝날 때까지 양도가 잠깁니다"가 보이고, 결제 뒤 발권한 표도 잠긴다 | ID만 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/purchase-svc/test/cancel-ticket.test.ts… |
-| R-T32 | ① | 부정 예매 사건 소명(추천 적용 2026-10-31, ADR-0171… | ① `support.cases-requested`(kind `APPEAL`, category `FRAUD_CASE`) 한 건, 그 사건에 이어진 CS… | 빈칸 | A | — |
-| R-T32 | ② | 부정 예매 사건 소명(추천 적용 2026-10-31, ADR-0171… | ② '대상 아님'으로 닫고 알린다 | 빈칸 | A | — |
-| R-T32 | ③ | 부정 예매 사건 소명(추천 적용 2026-10-31, ADR-0171… | ③ '기한 경과'로 닫고 알린다 | 빈칸 | A | — |
-| R-T32 | ④ | 부정 예매 사건 소명(추천 적용 2026-10-31, ADR-0171… | ④ 없는 건과 같은 404 | 빈칸 | A | — |
-| R-T32 | ⑤ | 부정 예매 사건 소명(추천 적용 2026-10-31, ADR-0171… | ⑤이의로 받아 사건이 `OBJECTED`가 된다 | 빈칸 | A | — |
-| R-T32 | ⑥ | 부정 예매 사건 소명(추천 적용 2026-10-31, ADR-0171… | ⑥ 그 제한의 사건에 이어지고 처리자가 조사관이다 | 빈칸 | A | — |
-| R-T32 | ⑦ | 부정 예매 사건 소명(추천 적용 2026-10-31, ADR-0171… | ⑦ '보유자 진술'로 사건에 이어지고(사건 기록 `APPEAL_RECEIVED`, party `HOLDER`), 사건 계정의 소명 상태와 사건 상태는 바뀌지… | 빈칸 | A | — |
+| R-T32 | ① | 부정 예매 사건 소명(추천 적용 2026-10-31, ADR-0171… | ① `support.cases-requested`(kind `APPEAL`, category `FRAUD_CASE`) 한 건, 그 사건에 이어진 CS… | 자동 시험 | A | 시험: services/ops-svc/test-int/fraud-appeal-restriction.int.test.ts, services/ops-svc/test/appeal-account-hold.test.ts 외… |
+| R-T32 | ② | 부정 예매 사건 소명(추천 적용 2026-10-31, ADR-0171… | ② '대상 아님'으로 닫고 알린다 | 자동 시험 | A | 시험: services/ops-svc/test/appeal-account-hold.test.ts, services/ops-svc/test/fraud-appeal-r32.test.ts |
+| R-T32 | ③ | 부정 예매 사건 소명(추천 적용 2026-10-31, ADR-0171… | ③ '기한 경과'로 닫고 알린다 | 자동 시험 | A | 시험: services/ops-svc/test-int/fraud-appeal-restriction.int.test.ts, services/ops-svc/test/fraud-appeal-r32.test.ts |
+| R-T32 | ④ | 부정 예매 사건 소명(추천 적용 2026-10-31, ADR-0171… | ④ 없는 건과 같은 404 | 자동 시험 | A | 시험: services/core-svc/test/support-appeal-targets.test.ts, services/core-svc/test/support-appeal.http.test.ts 외 2곳 |
+| R-T32 | ⑤ | 부정 예매 사건 소명(추천 적용 2026-10-31, ADR-0171… | ⑤이의로 받아 사건이 `OBJECTED`가 된다 | 자동 시험 | A | 시험: services/ops-svc/test/fraud-appeal-r32.test.ts |
+| R-T32 | ⑥ | 부정 예매 사건 소명(추천 적용 2026-10-31, ADR-0171… | ⑥ 그 제한의 사건에 이어지고 처리자가 조사관이다 | 자동 시험 | A | 시험: services/core-svc/test/support-appeal-targets.test.ts, services/core-svc/test/support-appeal.http.test.ts 외 2곳 |
+| R-T32 | ⑦ | 부정 예매 사건 소명(추천 적용 2026-10-31, ADR-0171… | ⑦ '보유자 진술'로 사건에 이어지고(사건 기록 `APPEAL_RECEIVED`, party `HOLDER`), 사건 계정의 소명 상태와 사건 상태는 바뀌지… | 자동 시험 | A | 시험: services/ops-svc/test/fraud-appeal-r32.test.ts |
 | R-T33 | ① | 부정 예매 표 취소와 환급(추천 적용 2026-10-31… | ① `order_cancellation`(사유 `FRAUD`, `fraud_case_id`, `approval_id`)이 생기고 공제 0원으로 결제자에게 결정을… | 자동 시험 | A | 시험: services/ops-svc/test/fraud-action-http.test.ts |
 | R-T33 | ② | 부정 예매 표 취소와 환급(추천 적용 2026-10-31… | ② 그 건만 재시도 큐로 가고, 다 쓰면 CS '환급 실패'다 | 자동 시험 | A | 시험: services/ops-svc/test/fraud-action-http.test.ts |
 | R-T33 | ③ | 부정 예매 표 취소와 환급(추천 적용 2026-10-31… | ③ EXPIRED이고 표가 바뀌지 않는다 | 자동 시험 | A | 시험: services/ops-svc/test/fraud-action-http.test.ts |
@@ -109,12 +109,12 @@
 | R-T33 | ⑧ | 부정 예매 표 취소와 환급(추천 적용 2026-10-31… | ⑧ 422 `approval-reason-required` | 자동 시험 | A | 시험: services/ops-svc/test/fraud-action-http.test.ts |
 | R-T33 | ⑨ | 부정 예매 표 취소와 환급(추천 적용 2026-10-31… | ⑨ 남은 계정의 표만 취소되고, 뺀 계정은 반려된 것으로 보아 다른 열린 조치 요청이 없으면 양도 잠금이 풀린다. 요청 밖이나 모두 빼면 422… | 자동 시험 | A | 시험: services/ops-svc/test/fraud-action-http.test.ts |
 | R-T33 | ⑩ | 부정 예매 표 취소와 환급(추천 적용 2026-10-31… | ⑩ 그 표는 '건너뜀'이고 그대로 남는다 | 자동 시험 | A | 시험: services/ops-svc/test/fraud-action-http.test.ts |
-| R-T34 | ① | 부정 예매 이용 제한(추천 적용 2026-10-31, ADR-0171… | ① `booking_restriction`(사유 `FRAUD`)이 queue-svc·purchase-svc 두 곳에 반영된 뒤 Done이고, 입장 확정과 주문… | 빈칸 | A | — |
-| R-T34 | ② | 부정 예매 이용 제한(추천 적용 2026-10-31, ADR-0171… | ② 403 | 빈칸 | A | — |
-| R-T34 | ③ | 부정 예매 이용 제한(추천 적용 2026-10-31, ADR-0171… | ③ 제한이 그대로라 막힌다 | 빈칸 | A | — |
-| R-T34 | ④ | 부정 예매 이용 제한(추천 적용 2026-10-31, ADR-0171… | ④ 두 곳에서 풀린 뒤 Done | 빈칸 | A | — |
-| R-T34 | ⑤ | 부정 예매 이용 제한(추천 적용 2026-10-31, ADR-0171… | ⑤ ops-svc가 다시 보내 Done이 되고, 처리 기한 안에 끝나지 않으면 '승인 업무 실행 실패'다 | 빈칸 | A | — |
-| R-T34 | ⑥ | 부정 예매 이용 제한(추천 적용 2026-10-31, ADR-0171… | ⑥ 넘는 요청은 422 `restriction-too-long`이고 승인 업무가 생기지 않는다. 늘리는 요청은 2인 승인 뒤 Done이 되고… | 빈칸 | A | — |
+| R-T34 | ① | 부정 예매 이용 제한(추천 적용 2026-10-31, ADR-0171… | ① `booking_restriction`(사유 `FRAUD`)이 queue-svc·purchase-svc 두 곳에 반영된 뒤 Done이고, 입장 확정과 주문… | 자동 시험 | A | 시험: services/ops-svc/test-int/booking-restriction-e2e.int.test.ts, services/ops-svc/test-int/booking-restriction.int.tes… |
+| R-T34 | ② | 부정 예매 이용 제한(추천 적용 2026-10-31, ADR-0171… | ② 403 | 자동 시험 | A | 시험: services/ops-svc/test-int/booking-restriction-e2e.int.test.ts, services/ops-svc/test-int/restriction-outbox.int.test… |
+| R-T34 | ③ | 부정 예매 이용 제한(추천 적용 2026-10-31, ADR-0171… | ③ 제한이 그대로라 막힌다 | 자동 시험 | A | 시험: services/ops-svc/test-int/booking-restriction-e2e.int.test.ts, services/ops-svc/test/restriction-dispatch.test.ts |
+| R-T34 | ④ | 부정 예매 이용 제한(추천 적용 2026-10-31, ADR-0171… | ④ 두 곳에서 풀린 뒤 Done | 자동 시험 | A | 시험: services/ops-svc/test-int/booking-restriction-e2e.int.test.ts, services/ops-svc/test-int/restriction-outbox.int.test… |
+| R-T34 | ⑤ | 부정 예매 이용 제한(추천 적용 2026-10-31, ADR-0171… | ⑤ ops-svc가 다시 보내 Done이 되고, 처리 기한 안에 끝나지 않으면 '승인 업무 실행 실패'다 | 자동 시험 | A | 시험: services/ops-svc/test-int/booking-restriction.int.test.ts, services/ops-svc/test-int/restriction-outbox.int.test.ts… |
+| R-T34 | ⑥ | 부정 예매 이용 제한(추천 적용 2026-10-31, ADR-0171… | ⑥ 넘는 요청은 422 `restriction-too-long`이고 승인 업무가 생기지 않는다. 늘리는 요청은 2인 승인 뒤 Done이 되고… | 자동 시험 | A | 시험: services/ops-svc/test/fraud-appeal-r32.test.ts |
 | R-T35 | — | 이의 인정 뒤 우선 구매(추천 적용 2026-10-31… | A는 같은 좌석, B는 같은 등급 좌석의 우선 구매 권리(48시간 [가정], 원래 가격·수수료 없음)가 생기고 팬의 GET… | 자동 시험 | A | 시험: services/ops-svc/test/fraud-evidence-domain.test.ts, services/ops-svc/test/fraud-evidence-http.test.ts |
 | R-T36 | ① | 파트너의 회차 취소·연기 요청과 상태(추천 적용 2026-11-16… | ① 202 REQUESTED이고 요청 경로 PARTNER·테넌트·귀책 의견·증빙 참조·바뀐 일시가 저장되며, 감사 체인 기록과 CS 처리함 '판정 대기' 건이… | 자동 시험 | A | 시험: services/ops-svc/test-int/event-cancellations.int.test.ts, services/ops-svc/test/partner-event-cancellation-http.tes… |
 | R-T36 | ② | 파트너의 회차 취소·연기 요청과 상태(추천 적용 2026-11-16… | ② 요청은 403, 상태 보기는 200 | 자동 시험 | A | 시험: services/ops-svc/test/partner-event-cancellation-http.test.ts |
@@ -201,6 +201,16 @@
 | R-T52 | ① | 일괄 환불의 결제사별 토큰 버킷(추천 적용, 2026-11-23, 기능… | ① 토스형 결제사 취소 호출의 시각 t초까지 누적이 300 + ⌊300 × t⌋건 [가정]을 넘지 않고(0초 300건, 3ms 300건, 4ms 301건, 1초… | 자동 시험 | A | 시험: services/purchase-svc/test/event-refund-token-bucket.test.ts, services/purchase-svc/test/pg-token-bucket.test.ts 외… |
 | R-T52 | ② | 일괄 환불의 결제사별 토큰 버킷(추천 적용, 2026-11-23, 기능… | ② 보내기 직전에 잡기를 늘리고, 늘리기가 0행이면 그 표를 보내지 않는다 | 자동 시험 | A | 시험: services/purchase-svc/test/event-refund-token-bucket.test.ts |
 | R-T52 | ③ | 일괄 환불의 결제사별 토큰 버킷(추천 적용, 2026-11-23, 기능… | ③ 멈춘 뒤 새 호출 0이다 | 자동 시험 | A | 시험: services/purchase-svc/test/event-refund-token-bucket.test.ts |
+| R-T53 | ① | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ① T−10분에 들어가고 T+60분에 나간다(직전 −1ms는 밖·안) | 자동 시험 | A | 시험: services/purchase-svc/test/onsale-deferral.test.ts |
+| R-T53 | ② | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ② 미루지 않는다 | 자동 시험 | A | 시험: services/purchase-svc/test/onsale-deferral.test.ts |
+| R-T53 | ③ | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ③이어진 끝까지 미루되 시작 + 70분에 보낸다 | 자동 시험 | A | 시험: services/purchase-svc/test/onsale-deferral.test.ts |
+| R-T53 | ④ | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ④ 결제사 호출·시도 기록 0, 미룸(T−5분 ~ T+60분)이 남고 끝 −1ms까지 일정을 다시 읽지 않으며, 끝에 모두 보내고 미룸을 지운다 | 자동 시험 | A | 시험: services/purchase-svc/test/event-refund-onsale-deferral.test.ts |
+| R-T53 | ⑤ | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ⑤ 시작한 묶음은 끝까지 보내고 다음 묶음부터 미룬다 | 자동 시험 | A | 시험: services/purchase-svc/test/event-refund-onsale-deferral.test.ts |
+| R-T53 | ⑥ | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ⑥ 상태는 RUNNING, 호출 0, 미룸이 남는다 | 자동 시험 | A | 시험: services/purchase-svc/test/event-refund-onsale-deferral.test.ts |
+| R-T53 | ⑦ | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ⑦ T+60분에 보낸다 | 자동 시험 | A | 시험: services/purchase-svc/test/event-refund-onsale-deferral.test.ts |
+| R-T53 | ⑧ | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ⑧ 마지막 일정으로 계속 미루고 SEV3(`ONSALE_CALENDAR_UNAVAILABLE`)는 한 번, 읽은 적이 없으면 보내고 SEV3 | 자동 시험 | A | 시험: services/purchase-svc/test/event-refund-onsale-deferral.test.ts |
+| R-T53 | ⑨ | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ⑨ 내부 토큰·[from, to) ISO로 부르고 200이 아니거나 꼴이 틀리면 던진다 | 자동 시험 | A | 시험: services/purchase-svc/test/http-core-onsale-opens.test.ts, services/purchase-svc/test/start-f078-assembly.test.ts |
+| R-T53 | ⑩ | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ⑩ 끝 전에는 읽지도 보내지도 않고, 진행률 쓰기가 미룸을 지우지 않으며, 두 칸은 함께 있거나 함께 빈다 | 자동 시험 | A | 시험: services/purchase-svc/test-int/event-refund-onsale-deferral.int.test.ts |
 
 ## docs/security/asvs/transfer-refund.md
 
@@ -208,7 +218,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | v5.0.0-1.1.1 | — | L2 | 입력은 그 형식으로 인코딩된 데이터가 기대될 때만 정규 형식으로 한 번만 디코딩(이스케이프 해제 포함)하고, 검증·정화 같은 다음 처리보다 먼저 한다. | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/fan-notify-http.test.ts 외 3곳 |
 | v5.0.0-1.1.2 | — | L2 | 출력 인코딩·이스케이프는 그 값을 쓰는 해석기 바로 앞의 마지막 단계에서 하거나 해석기가 직접 한다. | ID만 | B | 다른 곳 시험: apps/forensics/src/lib/replay/candidate-panel.test.mjs, apps/partner/src/_pages/seatmap-editor/model/golden.tes… |
-| v5.0.0-1.2.1 | — | L1 | HTTP 응답·HTML·XML 출력은 문맥(HTML 요소·속성·주석, CSS, HTTP 헤더)에 맞게 인코딩해 메시지·문서 구조가 바뀌지 않게 한다. | 자동 시험 | B | 시험: apps/console-host/src/pages/audit/ui/audit-ui.test.mjs, apps/console-host/src/pages/commands/ui/connected/connected… |
+| v5.0.0-1.2.1 | — | L1 | HTTP 응답·HTML·XML 출력은 문맥(HTML 요소·속성·주석, CSS, HTTP 헤더)에 맞게 인코딩해 메시지·문서 구조가 바뀌지 않게 한다. | 자동 시험 | B | 시험: apps/console-host/src/pages/audit/ui/audit-ui.test.mjs, apps/console-host/src/pages/commands/ui/connected/apply-stat… |
 | v5.0.0-1.2.2 | — | L1 | URL을 동적으로 만들 때 신뢰하지 않는 값을 문맥에 맞게 인코딩하고 안전한 프로토콜만 허용한다(`javascript:`·`data:` 금지). | ID만 | B | 다른 곳 시험: apps/console-host/src/pages/investigations/model/investigations.test.mjs… |
 | v5.0.0-1.2.3 | — | L1 | JavaScript·JSON을 동적으로 만들 때 인코딩·이스케이프해 구조가 바뀌지 않게 한다. | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/ops-svc/test/ops-live.test.ts |
 | v5.0.0-1.2.4 | — | L1 | 데이터 조회·DB 쿼리는 파라미터 쿼리, ORM 등으로 SQL 등 DB 주입을 막는다(저장 프로시저 포함). | 자동 시험 | B | 시험: services/core-svc/test/search.http.test.ts, services/ops-svc/test/ops-cases-http.test.ts 외 15곳 |
@@ -219,7 +229,7 @@
 | v5.0.0-1.2.9 | — | L2 | 정규식의 특수 문자를 이스케이프해 메타 문자로 해석되지 않게 한다. | 해당 없음 | B | 해당 없음(사용자 값을 정규식에 넣지 않는다. 받는 사람 조회는 정규화한 값의 정확한 일치로 찾는다) |
 | v5.0.0-1.3.1 | — | L1 | WYSIWYG 편집기 등에서 오는 신뢰하지 않는 HTML 입력은 모두 잘 알려진 안전한 HTML 정화 라이브러리나 프레임워크 기능으로 정화한다. | 해당 없음 | B | 해당 없음(소명·사유·CS 메모는 HTML을 받지 않는 평문이다) |
 | v5.0.0-1.3.2 | — | L1 | `eval()` 같은 동적 코드 실행을 피하고, 불가피하면 사용자 입력을 실행 전에 정화한다. | ID만 | B | 다른 곳 시험: apps/partner/src/_pages/seatmap-editor/security.test.mjs (영역: services/core-svc, services/ops-svc… |
-| v5.0.0-1.3.3 | — | L2 | 위험할 수 있는 문맥에 넘기는 데이터는 그 문맥에 안전한 문자만 허용하고 너무 긴 입력을 자르는 등 미리 정화한다. | 자동 시험 | B | 시험: services/core-svc/test/review-images.http.test.ts, services/core-svc/test/review-notice.http.test.ts 외 8곳 |
+| v5.0.0-1.3.3 | — | L2 | 위험할 수 있는 문맥에 넘기는 데이터는 그 문맥에 안전한 문자만 허용하고 너무 긴 입력을 자르는 등 미리 정화한다. | 자동 시험 | B | 시험: services/core-svc/test/review-images.http.test.ts, services/core-svc/test/review-notice.http.test.ts 외 9곳 |
 | v5.0.0-1.3.4 | — | L2 | 사용자가 준 SVG는 애플리케이션에 안전한 태그·속성만 담도록 검증하거나 정화한다(`script`·`foreignObject` 제외). | 해당 없음 | B | 해당 없음(파일을 받지 않는다. 회차 취소 증빙도 문서의 종류·번호만 적는다, 3.2.1) |
 | v5.0.0-1.3.5 | — | L2 | 사용자가 넣은 Markdown·CSS·XSL·BBCode 같은 스크립트·표현식 템플릿 내용을 정화하거나 끈다. | 해당 없음 | B | 해당 없음(소명·사유를 Markdown 같은 형식으로 해석하지 않고 평문으로만 보인다) |
 | v5.0.0-1.3.6 | — | L2 | 다른 서비스를 부르는 데 쓰기 전에 신뢰하지 않는 값을 프로토콜·도메인·경로·포트 허용 목록과 대조하고 위험할 수 있는 문자를 정화해 SSRF를 막는다. | 해당 없음 | B | 해당 없음(사용자가 준 주소로 요청을 보내지 않는다. 송금·공연예술통합전산망 주소는 설정에 고정한다) |
@@ -234,23 +244,23 @@
 | v5.0.0-1.5.1 | — | L1 | XML 파서를 제한적으로 설정하고 외부 엔터티 해석 같은 위험 기능을 꺼 XXE를 막는다. | 해당 없음 | B | 해당 없음(XML을 파싱하지 않는다. 공연예술통합전산망 연동 규격이 XML 응답이면 규격을 받을 때 다시 판정한다) |
 | v5.0.0-1.5.2 | — | L2 | 신뢰하지 않는 데이터의 역직렬화는 허용 객체 타입 목록 등으로 안전하게 처리하고, 안전하지 않다고 알려진 방식은 쓰지 않는다. | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/sale-policy.http.test.ts 외 3곳 |
 | v5.0.0-2.1.1 | — | L1 | 데이터 항목이 기대 구조에 맞는지 확인하는 입력 검증 규칙을 문서에 정의한다. | 자동 시험 | B | 시험: services/core-svc/test/sale-eligibility.http.test.ts, services/core-svc/test/sale-policy.http.test.ts 외 8곳 |
-| v5.0.0-2.1.2 | — | L2 | 여러 데이터 항목을 함께 볼 때의 논리적·문맥적 일관성을 검증하는 방법을 문서에 정의한다. | 자동 시험 | B | 시험: services/core-svc/test-int/production-image.int.test.ts, services/core-svc/test-int/sale-policy.int.test.ts 외 16곳 |
-| v5.0.0-2.1.3 | — | L2 | 사용자별·시스템 전체의 업무 로직 한도와 검증 기대값을 문서화한다. | 자동 시험 | B | 시험: services/core-svc/test/fan-notify-http.test.ts, services/core-svc/test/home.http.test.ts 외 9곳 |
-| v5.0.0-2.2.1 | — | L1 | 입력이 업무·기능 기대를 만족하는지 허용 목록(값·패턴·범위)이나 미리 정한 규칙의 기대 구조·논리 한도로 검증하고, L1은 업무·보안 결정에 쓰는 입력에… | 자동 시험 | B | 시험: services/ops-svc/test/approval-lifecycle-http.test.ts, services/ops-svc/test/command-dry-run.test.ts 외 1곳 |
+| v5.0.0-2.1.2 | — | L2 | 여러 데이터 항목을 함께 볼 때의 논리적·문맥적 일관성을 검증하는 방법을 문서에 정의한다. | 자동 시험 | B | 시험: services/core-svc/test-int/production-image.int.test.ts, services/core-svc/test-int/sale-policy.int.test.ts 외 18곳 |
+| v5.0.0-2.1.3 | — | L2 | 사용자별·시스템 전체의 업무 로직 한도와 검증 기대값을 문서화한다. | 자동 시험 | B | 시험: services/core-svc/test-int/home.int.test.ts, services/core-svc/test/fan-notify-http.test.ts 외 11곳 |
+| v5.0.0-2.2.1 | — | L1 | 입력이 업무·기능 기대를 만족하는지 허용 목록(값·패턴·범위)이나 미리 정한 규칙의 기대 구조·논리 한도로 검증하고, L1은 업무·보안 결정에 쓰는 입력에… | 자동 시험 | B | 시험: services/ops-svc/test/approval-lifecycle-http.test.ts, services/ops-svc/test/command-dry-run.test.ts 외 2곳 |
 | v5.0.0-2.2.2 | — | L1 | 입력 검증을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 검증에 의존하지 않는다. | 자동 시험 | B | 시험: services/purchase-svc/test/auto-assign.test.ts, services/purchase-svc/test/hold-seats.test.ts 외 2곳 |
-| v5.0.0-2.2.3 | — | L2 | 관련 데이터 항목의 조합이 미리 정한 규칙에 맞는지 확인한다. | 자동 시험 | B | 시험: services/core-svc/test-int/catalog.int.test.ts, services/core-svc/test-int/production-image.int.test.ts 외 49곳 |
+| v5.0.0-2.2.3 | — | L2 | 관련 데이터 항목의 조합이 미리 정한 규칙에 맞는지 확인한다. | 자동 시험 | B | 시험: services/core-svc/test-int/catalog.int.test.ts, services/core-svc/test-int/production-image.int.test.ts 외 51곳 |
 | v5.0.0-2.3.1 | — | L1 | 같은 사용자의 업무 흐름을 정해진 순서대로만 처리하고 단계를 건너뛰지 못하게 한다. | 자동 시험 | B | 시험: services/core-svc/test/shop-order.http.test.ts, services/ops-svc/test/command-lifecycle-http.test.ts 외 34곳 |
 | v5.0.0-2.3.2 | — | L2 | 문서화된 업무 로직 한도를 구현해 악용을 막는다. | 자동 시험 | B | 시험: services/ops-svc/test-int/command-lifecycle.int.test.ts, services/ops-svc/test/command-lifecycle-http.test.ts |
-| v5.0.0-2.3.3 | — | L2 | 업무 로직 수준의 트랜잭션으로 작업이 전부 성공하거나 이전의 올바른 상태로 되돌아가게 한다. | 자동 시험 | B | 시험: services/core-svc/test-int/promoter-contract.int.test.ts, services/core-svc/test-int/shop-expiry.int.test.ts 외 38곳 |
+| v5.0.0-2.3.3 | — | L2 | 업무 로직 수준의 트랜잭션으로 작업이 전부 성공하거나 이전의 올바른 상태로 되돌아가게 한다. | 자동 시험 | B | 시험: services/core-svc/test-int/promoter-contract.int.test.ts, services/core-svc/test-int/shop-expiry.int.test.ts 외 40곳 |
 | v5.0.0-2.3.4 | — | L2 | 한정 수량 자원이 로직 조작으로 이중 예약되지 않도록 업무 수준 잠금을 쓴다. | 자동 시험 | B | 시험: services/core-svc/test-int/promoter-contract.int.test.ts, services/core-svc/test-int/shop-expiry.int.test.ts 외 66곳 |
-| v5.0.0-2.4.1 | — | L2 | 데이터 유출, 쓰레기 데이터, 할당량 소진, 레이트 리밋 위반, 서비스 거부, 비싼 자원 남용으로 이어지는 과도한 호출을 막는 자동화 방지 통제를 둔다. | 자동 시험 | B | 시험: services/core-svc/test-int/search-read-model.int.test.ts, services/core-svc/test/review-images.http.test.ts 외 20곳 |
-| v5.0.0-3.2.1 | — | L1 | API 응답·사용자가 올린 파일 등이 잘못된 문맥(HTML 등)으로 그려지지 않게 한다(`Sec-Fetch-*`, CSP sandbox… | 자동 시험 | B | 시험: services/core-svc/test-int/image-store-s3.int.test.ts, services/ops-svc/test/bot-review-http.test.ts 외 2곳 |
+| v5.0.0-2.4.1 | — | L2 | 데이터 유출, 쓰레기 데이터, 할당량 소진, 레이트 리밋 위반, 서비스 거부, 비싼 자원 남용으로 이어지는 과도한 호출을 막는 자동화 방지 통제를 둔다. | 자동 시험 | B | 시험: services/core-svc/test-int/search-read-model.int.test.ts, services/core-svc/test/review-images.http.test.ts 외 22곳 |
+| v5.0.0-3.2.1 | — | L1 | API 응답·사용자가 올린 파일 등이 잘못된 문맥(HTML 등)으로 그려지지 않게 한다(`Sec-Fetch-*`, CSP sandbox… | 자동 시험 | B | 시험: services/core-svc/test-int/image-store-s3.int.test.ts, services/ops-svc/test/bot-review-http.test.ts 외 3곳 |
 | v5.0.0-3.2.2 | — | L1 | HTML이 아니라 글로 보일 내용은 `textContent` 같은 안전한 렌더링 함수로 다룬다. | 자동 시험 | B | 시험: apps/console-host/src/pages/bot-review/ui/wiring.test.mjs, apps/console-host/src/pages/cancellation/model/live.test… |
 | v5.0.0-3.3.1 | — | L1 | 쿠키에 `Secure`를 두고, `__Host-`를 쓰지 않으면 이름에 `__Secure-` 접두사를 붙인다. | ID만 | B | 다른 곳 시험: apps/web/src/features/social-login/server/login-routes.test.mjs… |
 | v5.0.0-3.3.2 | — | L2 | 쿠키마다 목적에 맞는 `SameSite`를 둬 CSRF 같은 공격 노출을 줄인다. | 자동 시험 | B | 시험: apps/web/src/_pages/transfer-offer/model/offer-flow.test.mjs, apps/web/src/_pages/transfer-offer/ui/live-wiring.test… |
 | v5.0.0-3.3.3 | — | L2 | 다른 호스트와 공유하도록 설계한 쿠키가 아니면 이름에 `__Host-` 접두사를 쓴다. | ID만 | B | 다른 곳 시험: apps/web/src/features/social-login/server/login-routes.test.mjs… |
 | v5.0.0-3.3.4 | — | L2 | 스크립트가 읽을 필요 없는 쿠키(세션 토큰 등)는 `HttpOnly`이고 그 값은 `Set-Cookie`로만 보낸다. | 자동 시험 | B | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-flow.test.mjs, apps/web/src/features/social-login/server/login-ro… |
-| v5.0.0-3.4.1 | — | L1 | 모든 응답에 HSTS를 둔다(최대 기간 1년 이상, L2부터 하위 도메인 포함). | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/v0-monolith/test/gateway-http-rules.test.ts 외 4곳 (영역:… |
+| v5.0.0-3.4.1 | — | L1 | 모든 응답에 HSTS를 둔다(최대 기간 1년 이상, L2부터 하위 도메인 포함). | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/v0-monolith/test/gateway-http-rules.test.ts 외 5곳 (영역:… |
 | v5.0.0-3.4.2 | — | L1 | CORS `Access-Control-Allow-Origin`은 고정 값으로 두거나 요청의 `Origin`을 신뢰 출처 허용 목록과 대조해 정하고, `*`을… | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/queue-svc/test/state-http.test.ts 외 1곳 (영역:… |
 | v5.0.0-3.4.3 | — | L2 | HTTP 응답에 CSP를 둬 브라우저가 신뢰한 콘텐츠·자원만 싣고 실행하게 하고, 최소한 `object-src 'none'`·`base-uri 'none'`과… | 자동 시험 | B | 시험: apps/web/server/csp-hash-server.test.mjs, apps/web/src/_app/security/page-headers.test.mjs 외 1곳 |
 | v5.0.0-3.4.4 | — | L2 | 모든 응답에 `X-Content-Type-Options: nosniff`를 둔다. | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/v0-monolith/test-int/seat.int.test.ts 외 5곳 (영역:… |
@@ -259,17 +269,17 @@
 | v5.0.0-3.5.1 | — | L1 | CORS 사전 요청에 기대지 않는다면 민감 기능 요청이 애플리케이션에서 왔는지 확인한다(위조 방지 토큰, safelisted가 아닌 헤더 요구 등). | 자동 시험 | B | 시험: services/core-svc/test-int/production-image.int.test.ts, services/ticket-svc/test-int/scanner-f055.int.test.ts 외 2곳 |
 | v5.0.0-3.5.2 | — | L1 | CORS 사전 요청에 기댄다면 사전 요청을 일으키지 않는 요청으로 그 기능을 부를 수 없게 한다(`Origin`·`Content-Type` 확인 등). | 자동 시험 | B | 시험: services/core-svc/test/local-gateway.test.ts, services/ticket-svc/test/scanner-origin.test.ts 외 1곳 |
 | v5.0.0-3.5.3 | — | L1 | 민감 기능은 GET·HEAD·OPTIONS 같은 안전 메서드가 아닌 POST·PUT·PATCH·DELETE 같은 메서드로 부르거나, `Sec-Fetch-*`… | 자동 시험 | B | 시험: apps/console-host/src/pages/cancellation/ui/wiring.test.mjs, apps/console-host/src/pages/investigations/ui/wiring.te… |
-| v5.0.0-3.5.4 | — | L2 | 서로 다른 애플리케이션을 다른 호스트 이름에 둬 동일 출처 정책의 제한을 쓴다. | ID만 | B | 다른 곳 시험: apps/console-host/src/app/forensics-headers.test.mjs, apps/forensics/src/lib/build.test.mjs 외 4곳 (영역:… |
+| v5.0.0-3.5.4 | — | L2 | 서로 다른 애플리케이션을 다른 호스트 이름에 둬 동일 출처 정책의 제한을 쓴다. | ID만 | B | 다른 곳 시험: apps/console-host/src/app/forensics-headers.test.mjs, apps/forensics/src/lib/build.test.mjs 외 5곳 (영역:… |
 | v5.0.0-3.5.5 | — | L2 | `postMessage`로 받은 메시지는 출처를 믿을 수 없거나 형식이 틀리면 버린다. | 해당 없음 | B | 해당 없음: 이 기능 화면은 창 메시지(`postMessage`)를 받지 않는다. 양도·취소 전 소셜 재인증 흐름은 auth.md가 판정한다 |
-| v5.0.0-3.7.1 | — | L2 | 지원이 끝났거나 안전하지 않은 클라이언트 기술(플러그인, Flash 등)을 쓰지 않는다. | ID만 | B | 다른 곳 시험: tools/web-checks/console-csp/console.spec.mjs, tools/web-checks/console-csp/partner.spec.mjs (영역:… |
+| v5.0.0-3.7.1 | — | L2 | 지원이 끝났거나 안전하지 않은 클라이언트 기술(플러그인, Flash 등)을 쓰지 않는다. | ID만 | B | 다른 곳 시험: tools/web-checks/console-csp/console.spec.mjs, tools/web-checks/console-csp/partner.spec.mjs 외 1곳 (영역:… |
 | v5.0.0-3.7.2 | — | L2 | 애플리케이션이 통제하지 않는 다른 호스트로 자동 이동시킬 때는 허용 목록에 있는 곳으로만 보낸다. | 자동 시험 | B | 시험: services/payment-svc/test-int/payment-checkout.int.test.ts, services/payment-svc/test-int/payment-merch-grpc.int.tes… |
-| v5.0.0-8.1.1 | — | L1 | 인가 문서에 호출자 권한과 자원 속성에 따라 기능 수준·데이터 수준 접근을 제한하는 규칙을 정한다. | 자동 시험 | B | 시험: services/core-svc/test-int/search-read-model.int.test.ts, services/core-svc/test/event-summary.http.test.ts 외 5곳 |
-| v5.0.0-8.1.2 | — | L2 | 인가 문서에 호출자 권한과 자원 속성(상태 등)에 따라 필드 수준 읽기·쓰기 접근을 제한하는 규칙을 정한다. | 자동 시험 | B | 시험: services/ops-svc/test/fraud-evidence-http.test.ts |
+| v5.0.0-8.1.1 | — | L1 | 인가 문서에 호출자 권한과 자원 속성에 따라 기능 수준·데이터 수준 접근을 제한하는 규칙을 정한다. | 자동 시험 | B | 시험: services/core-svc/test-int/search-read-model.int.test.ts, services/core-svc/test-int/search-zero-queries.int.test.ts… |
+| v5.0.0-8.1.2 | — | L2 | 인가 문서에 호출자 권한과 자원 속성(상태 등)에 따라 필드 수준 읽기·쓰기 접근을 제한하는 규칙을 정한다. | 자동 시험 | B | 시험: services/ops-svc/test/fraud-action-http.test.ts, services/ops-svc/test/fraud-evidence-http.test.ts |
 | v5.0.0-8.2.1 | — | L1 | 기능 접근을 명시적 권한이 있는 호출자로 제한한다. | 자동 시험 | B | 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/core-svc/test-int/sale-policy.int.test.ts 외 6곳 |
-| v5.0.0-8.2.2 | — | L1 | 데이터 접근을 그 데이터 항목에 명시적 권한이 있는 호출자로 제한해 IDOR·BOLA를 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/idempotency-rls.int.test.ts, services/core-svc/test-int/partner-home.int.test.ts 외 57곳 |
-| v5.0.0-8.2.3 | — | L2 | 필드 수준 접근을 그 필드에 명시적 권한이 있는 호출자로 제한해 BOPLA를 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/notify-role.int.test.ts, services/core-svc/test-int/partner-home.int.test.ts 외 13곳 |
-| v5.0.0-8.3.1 | — | L1 | 인가 규칙을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 쪽 제어에 기대지 않는다. | 자동 시험 | B | 시험: services/ops-svc/test/approval-expiry-payout.test.ts, services/ops-svc/test/approval-lifecycle-http.test.ts 외 2곳 |
-| v5.0.0-8.4.1 | — | L2 | 다중 테넌트 애플리케이션은 테넌트 사이 통제로 호출자의 작업이 상호작용 권한이 없는 테넌트에 영향을 주지 않게 한다. | 자동 시험 | B | 시험: services/core-svc/test-int/export-audit.int.test.ts, services/core-svc/test-int/idempotency-migration.int.test.ts 외… |
+| v5.0.0-8.2.2 | — | L1 | 데이터 접근을 그 데이터 항목에 명시적 권한이 있는 호출자로 제한해 IDOR·BOLA를 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/idempotency-rls.int.test.ts, services/core-svc/test-int/partner-home.int.test.ts 외 62곳 |
+| v5.0.0-8.2.3 | — | L2 | 필드 수준 접근을 그 필드에 명시적 권한이 있는 호출자로 제한해 BOPLA를 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/f073-seller-alias.int.test.ts, services/core-svc/test-int/notify-role.int.test.ts 외 15곳 |
+| v5.0.0-8.3.1 | — | L1 | 인가 규칙을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 쪽 제어에 기대지 않는다. | 자동 시험 | B | 시험: services/ops-svc/test-int/compliance-notice.int.test.ts, services/ops-svc/test/approval-expiry-payout.test.ts 외 3곳 |
+| v5.0.0-8.4.1 | — | L2 | 다중 테넌트 애플리케이션은 테넌트 사이 통제로 호출자의 작업이 상호작용 권한이 없는 테넌트에 영향을 주지 않게 한다. | 자동 시험 | B | 시험: services/core-svc/test-int/idempotency-migration.int.test.ts, services/core-svc/test-int/idempotency-rls.int.test.ts… |
 | v5.0.0-9.1.1 | — | L1 | 자체 완결형 토큰은 서명이나 MAC을 검증한 뒤에만 내용을 받아들인다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/purchase-session.int.test.ts, services/purchase-svc/test/admission-token.test.ts 외 8곳 |
 | v5.0.0-9.1.2 | — | L1 | 자체 완결형 토큰의 생성·검증에는 맥락별 허용 목록의 알고리즘만 쓰고(`none` 제외, 되도록 대칭·비대칭 중 한쪽만), 둘 다 써야 하면 키 혼동을 막는… | 자동 시험 | B | 시험: services/purchase-svc/test/admission-token.test.ts |
 | v5.0.0-9.1.3 | — | L1 | 검증 키는 미리 정한 신뢰 출처에서만 얻고 `jku`·`x5u`·`jwk` 헤더를 허용 목록으로 검증한다. | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, deploy/workloads/test/workloads.test.mjs 외 6곳 (영역:… |
@@ -294,15 +304,15 @@
 | v5.0.0-14.1.1 | — | L2 | 애플리케이션이 만들고 처리하는 민감 데이터를 Base64·JWT 본문처럼 인코딩만 된 것까지 모두 찾아, 따라야 할 데이터 보호·개인정보 법규와 표준을 반영한… | 자동 시험 | B | 시험: services/core-svc/test-int/sale-eligibility.int.test.ts |
 | v5.0.0-14.1.2 | — | L2 | 보호 등급마다 암호화, 무결성 검증, 보존, 로그 기록 방식과 로그 속 민감 데이터 접근 통제, DB 수준 암호화, 개인정보 보호 기술 같은 보호 요구사항을… | 자동 시험 | B | 시험: services/core-svc/test-int/sale-eligibility.int.test.ts |
 | v5.0.0-14.2.1 | — | L1 | 민감 데이터는 HTTP 본문이나 헤더로만 서버에 보내고 URL·쿼리 문자열에 넣지 않는다. | 자동 시험 | B | 시험: services/core-svc/test/fan-notify-http.test.ts, services/core-svc/test/notify-worker.test.ts 외 1곳 |
-| v5.0.0-14.2.2 | — | L2 | 민감 데이터가 로드밸런서·애플리케이션 캐시 같은 서버 구성요소에 캐시되지 않게 하거나 사용 뒤 안전하게 지운다. | 자동 시험 | B | 시험: services/core-svc/test-int/partner-home.int.test.ts, services/core-svc/test-int/seatmap-save.int.test.ts 외 6곳 |
+| v5.0.0-14.2.2 | — | L2 | 민감 데이터가 로드밸런서·애플리케이션 캐시 같은 서버 구성요소에 캐시되지 않게 하거나 사용 뒤 안전하게 지운다. | 자동 시험 | B | 시험: services/core-svc/test-int/partner-home.int.test.ts, services/core-svc/test-int/seatmap-save.int.test.ts 외 7곳 |
 | v5.0.0-14.2.3 | — | L2 | 정의된 민감 데이터를 신뢰하지 않는 제3자(사용자 추적 도구 등)에게 보내지 않는다. | 자동 시험 | B | 시험: services/core-svc/test/search.http.test.ts, services/payment-svc/test/portone-gateway.test.ts 외 1곳 |
 | v5.0.0-14.2.4 | — | L2 | 보호 등급 문서에 정한 대로 암호화, 무결성 검증, 보존, 로그 기록 방식과 로그 속 민감 데이터 접근 통제, 개인정보 보호 기술을 구현한다. | 자동 시험 | B | 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/core-svc/test/search-log.test.ts 외 18곳 |
 | v5.0.0-14.3.1 | — | L1 | 클라이언트나 세션이 끝나면 브라우저 DOM 같은 클라이언트 저장소에서 인증 뒤 받은 데이터를 지우고, 서버에 연결되지 않을 때도 클라이언트가 스스로 지울 수… | ID만 | B | 다른 곳 시험: apps/console-host/src/pages/investigation-case/model/investigation-case.test.mjs… |
-| v5.0.0-14.3.2 | — | L2 | 민감 데이터가 브라우저에 캐시되지 않게 `Cache-Control: no-store` 등 캐시 방지 헤더를 둔다. | 자동 시험 | B | 시험: services/core-svc/test/fan-notify-http.test.ts, services/core-svc/test/notify-channels.test.ts 외 8곳 |
+| v5.0.0-14.3.2 | — | L2 | 민감 데이터가 브라우저에 캐시되지 않게 `Cache-Control: no-store` 등 캐시 방지 헤더를 둔다. | 자동 시험 | B | 시험: services/core-svc/test/fan-notify-http.test.ts, services/core-svc/test/notify-channels.test.ts 외 9곳 |
 | v5.0.0-14.3.3 | — | L2 | 브라우저 저장소(localStorage, sessionStorage, IndexedDB, 쿠키)에 세션 토큰 말고는 민감 데이터를 두지 않는다. | ID만 | B | 다른 곳 시험: apps/forensics/src/lib/replay-export.test.mjs, apps/scanner/test/package-store-contract.ts 외 6곳 (영역:… |
 | v5.0.0-15.1.1 | — | L1 | 취약한 서드파티 구성요소와 라이브러리 갱신의 위험 기반 조치 기한을 문서에 정한다. | ID만 | B | 다른 곳 시험: tools/ci/vuln-deadline.test.mjs (영역: services/core-svc, services/ops-svc, services/payment-svc… |
 | v5.0.0-15.1.2 | — | L2 | 모든 서드파티 라이브러리의 목록(SBOM)을 유지하고, 미리 정한 믿을 수 있고 계속 관리되는 저장소에서 오는지 확인한다. | ID만 | B | 다른 곳 시험: tools/ci/sbom-find.test.mjs, tools/web-checks/static/assets.test.mjs (영역: services/core-svc, services/ops-svc… |
-| v5.0.0-15.1.3 | — | L2 | 시간이 오래 걸리거나 자원을 많이 쓰는 기능을 문서에 밝히고, 그 남용으로 가용성을 잃지 않는 방법과 응답 만들기가 호출자의 시간 초과보다 길어지지 않게 하는… | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/ops-svc/test-int/f021-review-deadline.int.test.ts 외… |
+| v5.0.0-15.1.3 | — | L2 | 시간이 오래 걸리거나 자원을 많이 쓰는 기능을 문서에 밝히고, 그 남용으로 가용성을 잃지 않는 방법과 응답 만들기가 호출자의 시간 초과보다 길어지지 않게 하는… | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts |
 | v5.0.0-15.2.1 | — | L1 | 문서에 정한 갱신·조치 기한을 넘긴 구성요소가 없다. | ID만 | B | 다른 곳 시험: tools/ci/min-versions.test.mjs (영역: services/core-svc, services/ops-svc, services/payment-svc… |
 | v5.0.0-15.2.2 | — | L2 | 시간이 오래 걸리거나 자원을 많이 쓰는 기능에 문서대로 가용성 방어를 구현한다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/seat-stream-relay.int.test.ts, services/purchase-svc/test/seat-stream-relay.test.ts |
 | v5.0.0-15.2.3 | — | L2 | 운영 환경에는 필요한 기능만 두고 시험 코드·예제·개발 기능을 노출하지 않는다. | 빈칸 | B | 영역: services/core-svc, services/ops-svc, services/payment-svc, services/purchase-svc, services/ticket-svc |
@@ -314,7 +324,7 @@
 | v5.0.0-15.3.6 | — | L2 | 프로토타입 오염을 막도록 JavaScript를 작성한다(객체 리터럴 대신 `Set`·`Map` 등). | 자동 시험 | B | 시험: services/payment-svc/test/portone-gateway.test.ts, services/purchase-svc/test/http.test.ts |
 | v5.0.0-15.3.7 | — | L2 | HTTP 파라미터 오염 공격을 막는다. | 자동 시험 | B | 시험: services/purchase-svc/test/read-seat-snapshot.test.ts, services/purchase-svc/test/snapshot-http.test.ts |
 | v5.0.0-16.1.1 | — | L2 | 기술 스택의 계층마다 어떤 이벤트를 어떤 형식으로 기록하는지, 로그를 어디에 두고 어디에 쓰는지, 접근을 어떻게 통제하는지, 얼마나 보관하는지를 적은 로그… | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/search-removal.test.ts 외 1곳 |
-| v5.0.0-16.2.1 | — | L2 | 로그 항목에 언제, 어디서, 누가, 무엇을 같은 조사용 메타데이터를 넣는다. | 자동 시험 | B | 시험: services/ops-svc/test-int/command-lifecycle.int.test.ts, services/ops-svc/test/command-lifecycle-http.test.ts 외 2곳 |
+| v5.0.0-16.2.1 | — | L2 | 로그 항목에 언제, 어디서, 누가, 무엇을 같은 조사용 메타데이터를 넣는다. | 자동 시험 | B | 시험: services/ops-svc/test-int/command-lifecycle.int.test.ts, services/ops-svc/test/command-lifecycle-http.test.ts 외 3곳 |
 | v5.0.0-16.2.2 | — | L2 | 로그 구성요소의 시각을 동기화하고 UTC 또는 시간대 오프셋을 쓴다. | 자동 시험 | B | 시험: services/ops-svc/test-int/ops-readiness.int.test.ts, services/ops-svc/test/readiness-http.test.ts |
 | v5.0.0-16.2.3 | — | L2 | 로그 목록에 적힌 파일과 서비스로만 로그를 저장·전송한다. | ID만 | B | 다른 곳 시험: services/realtime-gw/test-int/stream.int.test.ts (영역: services/core-svc, services/ops-svc… |
 | v5.0.0-16.2.4 | — | L2 | 쓰고 있는 로그 처리기가 로그를 읽고 서로 연관 지을 수 있게 하고, 되도록 공통 로그 형식을 쓴다. | 자동 시험 | B | 시험: services/ops-svc/test/ops-event-log.test.ts |
@@ -328,7 +338,7 @@
 | v5.0.0-16.4.3 | — | L2 | 로그를 분석·탐지·경보용으로 논리적으로 분리된 시스템에 안전하게 보낸다. | 자동 시험 | B | 시험: services/ops-svc/test-int/access-log-retention.int.test.ts, services/ops-svc/test/audit-admin-access.test.ts |
 | v5.0.0-16.5.1 | — | L2 | 예상하지 못한 오류나 보안상 민감한 오류에는 일반 메시지를 돌려주고 내부 정보를 드러내지 않는다. | ID만 | B | 다른 곳 시험: deploy/gateways/test/limits-errors.test.mjs, packages/platform/test/problem.test.ts 외 2곳 (영역:… |
 | v5.0.0-16.5.2 | — | L2 | 외부 자원 접근이 실패해도 안전하게 동작한다. | 자동 시험 | B | 시험: services/core-svc/test/home-cache.test.ts, services/core-svc/test/home.http.test.ts 외 68곳 |
-| v5.0.0-16.5.3 | — | L2 | 예외가 나도 안전하게 실패하고, 검증 오류가 있는데도 거래를 처리하는 fail-open을 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/image-job.int.test.ts, services/core-svc/test-int/image-worker.int.test.ts 외 77곳 |
+| v5.0.0-16.5.3 | — | L2 | 예외가 나도 안전하게 실패하고, 검증 오류가 있는데도 거래를 처리하는 fail-open을 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/image-job.int.test.ts, services/core-svc/test-int/image-worker.int.test.ts 외 79곳 |
 | v5.0.0-2.3.5 | — | L3 | 고가치 업무 흐름에는 여러 사람의 승인을 요구한다. | 자동 시험 | B | 시험: services/ops-svc/test/command-lifecycle-http.test.ts |
 | v5.0.0-14.2.7 | — | L3 | 민감 정보에 보존 등급을 매기고, 쓸모없어진 데이터를 정한 일정이나 상황에 따라 자동으로 지운다. | 자동 시험 | B | 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/payment-svc/test-int/payment-confirm-runner.int.te… |
 | v5.0.0-15.4.2 | — | L3 | 자원 상태 확인과 그 상태에 따른 동작을 원자적으로 해서 확인 시점과 사용 시점의 경합(TOCTOU)을 막는다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/payment-result-e2e.int.test.ts, services/purchase-svc/test-int/pin-failed-mark.int.te… |

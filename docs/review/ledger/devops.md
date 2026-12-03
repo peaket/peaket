@@ -48,7 +48,7 @@
 | D-T29 | ② | 서비스 템플릿의 시작 작업(추천 적용 2026-10-28… | ② 동안은 준비 상태가 아니다. | 자동 시험 | B | 시험: packages/platform/test/control.test.ts |
 | D-T29 | ③ | 서비스 템플릿의 시작 작업(추천 적용 2026-10-28… | ③ 동안은 준비 상태가 아니다. | 자동 시험 | B | 시험: packages/platform/test/control.test.ts |
 | D-T29 | ④ | 서비스 템플릿의 시작 작업(추천 적용 2026-10-28… | ④는 30초 [가정] 뒤 준비 상태가 되며 SEV2 `control_sync_lagging{kind}`가 뜬다. 준비 프로브는 시작 작업이 켠 표시만 본다… | 자동 시험 | B | 시험: packages/platform/test/control.test.ts |
-| D-T30 | — | IAM 코드에서 워크로드의 Pod Identity 역할에… | 셋 모두 정적 검사가 PR을 막는다. 워크로드마다 MSK 전용 역할 하나와, 그 역할만 맡을 수 있는 Pod Identity 역할의 짝이면 통과한다 | 자동 시험 | B | 시험: tools/ci/data-platform.test.mjs, tools/ci/platform-security.test.mjs |
+| D-T30 | — | IAM 코드에서 워크로드의 Pod Identity 역할에… | 셋 모두 정적 검사가 PR을 막는다. 워크로드마다 MSK 전용 역할 하나와, 그 역할만 맡을 수 있는 Pod Identity 역할의 짝이면 통과한다 | 자동 시험 | B | 시험: tools/ci/data-platform.test.mjs, tools/ci/f09-4-t3.test.mjs 외 1곳 |
 | D-T32 | ① | 공급망 잡 분리(추천 적용 2026-10-28, 기술 검토… | ①은 워크플로 검사(`tools/ci/check-workflows.mjs`)가 PR을 막는다. 빌드 잡의 권한 규칙(그 잡의 `permissions`가… | 자동 시험 | B | 시험: tools/ci/check-workflows.test.mjs |
 | D-T32 | ② | 공급망 잡 분리(추천 적용 2026-10-28, 기술 검토… | ② 캐시 금지 규칙은 이 묶음에서 더했다. 빌드 잡에는 `id-token` 권한이 없어 토큰 요청도 실패한다. | 자동 시험 | B | 시험: tools/ci/check-workflows.test.mjs, tools/ci/image-build.test.mjs |
 | D-T32 | ③ | 공급망 잡 분리(추천 적용 2026-10-28, 기술 검토… | ③은 `gitops-check`가 인증서의 소스 ref·실행기 종류로 거부하고, 스테이징·운영 입장 정책도 기동을 거부한다. 출시·핫픽스 가지를 GitHub… | 자동 시험 | B | 시험: tools/ci/gitops-check.test.mjs, tools/ci/supply-chain-verify.test.mjs |

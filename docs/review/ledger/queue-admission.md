@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 119 | 50 | 5 | 0 | 1 | 1 | 0 | 0 | 20 | 196 |
+| A | 125 | 43 | 6 | 0 | 1 | 1 | 0 | 0 | 20 | 196 |
 | B | 37 | 15 | 0 | 0 | 0 | 3 | 0 | 2 | 2 | 59 |
-| 합계 | 156 | 65 | 5 | 0 | 1 | 4 | 0 | 2 | 22 | 255 |
+| 합계 | 162 | 58 | 6 | 0 | 1 | 4 | 0 | 2 | 22 | 255 |
 
 ## docs/features/queue-admission.md
 
@@ -144,13 +144,13 @@
 | Q-T58 | ③ | 봇 판정 서비스 장애 때의 축소 운영(추천 적용 2026-10-29… | ③ 한도는 기기·계정 단위로 걸리고, 통신사 대역에는 IP 제한이 걸리지 않는다 | 빈칸 | A | — |
 | Q-T58 | ④ | 봇 판정 서비스 장애 때의 축소 운영(추천 적용 2026-10-29… | ④ 축소 운영 동안 통과한 봇 수와 막힌 정상 사용자 수를 따로 세어 성능 장부에 남긴다(목표는 두지 않는다. 품질 목표 순서에서 가용성이 봇 방어보다 앞이라… | 빈칸 | A | — |
 | Q-T58 | ⑤ | 봇 판정 서비스 장애 때의 축소 운영(추천 적용 2026-10-29… | ⑤ trust-svc를 되살리면 정상 판정으로 돌아온다 | 빈칸 | A | — |
-| Q-T59 | ① | 예매 제한의 입장 확정 집행(소유자 결정 2026-10-30… | ① 403 `booking-restricted`이고 입장 자리·곧 입장 대기열·전진 기록에 변화가 0이다. 로비 참가·진입은 막지 않는다 | ID만 | A | 시험: services/ops-svc/test-int/immutable-anchor.int.test.ts, services/purchase-svc/test-int/booking-restrictions.int.test… |
-| Q-T59 | ② | 예매 제한의 입장 확정 집행(소유자 결정 2026-10-30… | ② 사본이 바뀌지 않는다(`changed` false) | ID만 | A | 시험: services/ops-svc/test-int/immutable-anchor.int.test.ts, services/purchase-svc/test-int/booking-restrictions.int.test… |
-| Q-T59 | ③ | 예매 제한의 입장 확정 집행(소유자 결정 2026-10-30… | ③ ADMITTED | ID만 | A | 시험: services/ops-svc/test-int/immutable-anchor.int.test.ts, services/purchase-svc/test-int/booking-restrictions.int.test… |
-| Q-T59 | ④ | 예매 제한의 입장 확정 집행(소유자 결정 2026-10-30… | ④ ADMITTED(끝 시각 뒤는 제한이 아니다) | ID만 | A | 시험: services/ops-svc/test-int/immutable-anchor.int.test.ts, services/purchase-svc/test-int/booking-restrictions.int.test… |
-| Q-T59 | ⑤ | 예매 제한의 입장 확정 집행(소유자 결정 2026-10-30… | ⑤ 10분 [가정] 안에 사본이 다시 서고, 그 뒤 입장 확정이 403이다 | ID만 | A | 시험: services/ops-svc/test-int/immutable-anchor.int.test.ts, services/purchase-svc/test-int/booking-restrictions.int.test… |
-| Q-T59 | ⑥ | 예매 제한의 입장 확정 집행(소유자 결정 2026-10-30… | ⑥ `PERMISSION_DENIED` | ID만 | A | 시험: services/ops-svc/test-int/immutable-anchor.int.test.ts, services/purchase-svc/test-int/booking-restrictions.int.test… |
-| Q-T59 | ⑦ | 예매 제한의 입장 확정 집행(소유자 결정 2026-10-30… | ⑦ 입장 확정 p99가 사본 읽기 전보다 나빠진 값을 적고, 제한된 계정의 번호가 입장 자리를 쓰지 않는다 | ID만 | A | 시험: services/ops-svc/test-int/immutable-anchor.int.test.ts, services/purchase-svc/test-int/booking-restrictions.int.test… |
+| Q-T59 | ① | 예매 제한의 입장 확정 집행(소유자 결정 2026-10-30… | ① 403 `booking-restricted`이고 입장 자리·곧 입장 대기열·전진 기록에 변화가 0이다. 로비 참가·진입은 막지 않는다 | 자동 시험 | A | 시험: services/ops-svc/test-int/booking-restriction-e2e.int.test.ts, services/ops-svc/test/restriction-dispatch.test.ts 외… |
+| Q-T59 | ② | 예매 제한의 입장 확정 집행(소유자 결정 2026-10-30… | ② 사본이 바뀌지 않는다(`changed` false) | 자동 시험 | A | 시험: services/ops-svc/test-int/restriction-outbox.int.test.ts, services/ops-svc/test/restriction-dispatch.test.ts 외 1곳 |
+| Q-T59 | ③ | 예매 제한의 입장 확정 집행(소유자 결정 2026-10-30… | ③ ADMITTED | 자동 시험 | A | 시험: services/ops-svc/test-int/booking-restriction-e2e.int.test.ts, services/ops-svc/test/fraud-restriction-outbox.test.t… |
+| Q-T59 | ④ | 예매 제한의 입장 확정 집행(소유자 결정 2026-10-30… | ④ ADMITTED(끝 시각 뒤는 제한이 아니다) | 자동 시험 | A | 시험: services/ops-svc/test-int/restriction-outbox.int.test.ts, services/queue-svc/test/booking-restriction-admission.test… |
+| Q-T59 | ⑤ | 예매 제한의 입장 확정 집행(소유자 결정 2026-10-30… | ⑤ 10분 [가정] 안에 사본이 다시 서고, 그 뒤 입장 확정이 403이다 | 자동 시험 | A | 시험: services/ops-svc/test-int/booking-restriction-e2e.int.test.ts, services/ops-svc/test-int/restriction-outbox.int.test… |
+| Q-T59 | ⑥ | 예매 제한의 입장 확정 집행(소유자 결정 2026-10-30… | ⑥ `PERMISSION_DENIED` | 자동 시험 | A | 시험: services/ops-svc/test-int/booking-restriction.int.test.ts, services/purchase-svc/test/booking-restriction.test.ts 외… |
+| Q-T59 | ⑦ | 예매 제한의 입장 확정 집행(소유자 결정 2026-10-30… | ⑦ 입장 확정 p99가 사본 읽기 전보다 나빠진 값을 적고, 제한된 계정의 번호가 입장 자리를 쓰지 않는다 | 측정 | A | 구간 측정 · 제한된 계정 1%가 섞인 입장 부하(초당 1,000번호)를 넣어 입장 확정 p99와 제한 계정의 입장 자리 미사용을 재는 항목이다. 단위·통합… |
 | Q-T60 | ① | 여정 ID 발급과 옮기기(추천 적용 2026-10-31… | ①는 서로 다른 UUIDv7이고 … 의 `ScoreRisk` `journey_id`와 `TrustVerdict.journeyId`가 토큰 값과 같고, 추가 검증… | ID만 | A | 시험: services/queue-svc/test/admission-cases.ts, services/queue-svc/test/entry-cases.ts 외 3곳 |
 | Q-T60 | ② | 여정 ID 발급과 옮기기(추천 적용 2026-10-31… | ②는 서로 다른 UUIDv7이고 … 와 같다. … 의 `ScoreRisk` `journey_id`와 `TrustVerdict.journeyId`가 토큰 값과… | 자동 시험 | A | 시험: services/queue-svc/test/preverify.test.ts |
 | Q-T60 | ③ | 여정 ID 발급과 옮기기(추천 적용 2026-10-31… | ③은 | 자동 시험 | A | 시험: services/queue-svc/test/preverify.test.ts |
@@ -219,7 +219,7 @@
 | v5.0.0-3.3.2 | — | L2 | 쿠키마다 목적에 맞는 `SameSite`를 둬 CSRF 같은 공격 노출을 줄인다. | 자동 시험 | B | 시험: apps/web/src/_pages/transfer-offer/model/offer-flow.test.mjs, apps/web/src/_pages/transfer-offer/ui/live-wiring.test… |
 | v5.0.0-3.3.3 | — | L2 | 다른 호스트와 공유하도록 설계한 쿠키가 아니면 이름에 `__Host-` 접두사를 쓴다. | 자동 시험 | B | 시험: services/queue-svc/test/edge-first-visit-function.test.ts |
 | v5.0.0-3.3.4 | — | L2 | 스크립트가 읽을 필요 없는 쿠키(세션 토큰 등)는 `HttpOnly`이고 그 값은 `Set-Cookie`로만 보낸다. | 자동 시험 | B | 시험: services/queue-svc/test/edge-first-visit-function.test.ts, services/queue-svc/test/first-visit-cookie.test.ts |
-| v5.0.0-3.4.1 | — | L1 | 모든 응답에 HSTS를 둔다(최대 기간 1년 이상, L2부터 하위 도메인 포함). | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/v0-monolith/test/gateway-http-rules.test.ts 외 4곳 (영역:… |
+| v5.0.0-3.4.1 | — | L1 | 모든 응답에 HSTS를 둔다(최대 기간 1년 이상, L2부터 하위 도메인 포함). | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/v0-monolith/test/gateway-http-rules.test.ts 외 5곳 (영역:… |
 | v5.0.0-3.4.2 | — | L1 | CORS `Access-Control-Allow-Origin`은 고정 값으로 두거나 요청의 `Origin`을 신뢰 출처 허용 목록과 대조해 정하고, `*`을… | 자동 시험 | B | 시험: services/queue-svc/test/state-http.test.ts |
 | v5.0.0-3.4.3 | — | L2 | HTTP 응답에 CSP를 둬 브라우저가 신뢰한 콘텐츠·자원만 싣고 실행하게 하고, 최소한 `object-src 'none'`·`base-uri 'none'`과… | 자동 시험 | B | 시험: apps/web/server/csp-hash-server.test.mjs, apps/web/src/_app/security/page-headers.test.mjs 외 1곳 |
 | v5.0.0-3.4.4 | — | L2 | 모든 응답에 `X-Content-Type-Options: nosniff`를 둔다. | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/v0-monolith/test-int/seat.int.test.ts 외 5곳 (영역: apps/web… |
@@ -230,7 +230,7 @@
 | v5.0.0-3.5.3 | — | L1 | 민감 기능은 GET·HEAD·OPTIONS 같은 안전 메서드가 아닌 POST·PUT·PATCH·DELETE 같은 메서드로 부르거나, `Sec-Fetch-*`… | 자동 시험 | B | 시험: apps/web/src/_pages/ticket-cancel/ui/live-wiring.test.mjs, services/queue-svc/test/leave-http.test.ts 외 2곳 |
 | v5.0.0-3.5.4 | — | L2 | 서로 다른 애플리케이션을 다른 호스트 이름에 둬 동일 출처 정책의 제한을 쓴다. | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/pwa-config.test.mjs, apps/web/src/features/wallet-device-key/sw-rules.test.m… |
 | v5.0.0-3.5.5 | — | L2 | `postMessage`로 받은 메시지는 출처를 믿을 수 없거나 형식이 틀리면 버린다. | 자동 시험 | B | 시험: apps/web/src/features/identity-verify/flow.test.mjs |
-| v5.0.0-3.7.1 | — | L2 | 지원이 끝났거나 안전하지 않은 클라이언트 기술(플러그인, Flash 등)을 쓰지 않는다. | ID만 | B | 다른 곳 시험: tools/web-checks/console-csp/console.spec.mjs, tools/web-checks/console-csp/partner.spec.mjs (영역: apps/web… |
+| v5.0.0-3.7.1 | — | L2 | 지원이 끝났거나 안전하지 않은 클라이언트 기술(플러그인, Flash 등)을 쓰지 않는다. | ID만 | B | 다른 곳 시험: tools/web-checks/console-csp/console.spec.mjs, tools/web-checks/console-csp/partner.spec.mjs 외 1곳 (영역:… |
 | v5.0.0-3.7.2 | — | L2 | 애플리케이션이 통제하지 않는 다른 호스트로 자동 이동시킬 때는 허용 목록에 있는 곳으로만 보낸다. | 자동 시험 | B | 시험: apps/web/queue-room/test/verify-return.test.mjs, apps/web/src/_pages/login/model/state.test.mjs 외 5곳 |
 | v5.0.0-9.1.1 | — | L1 | 자체 완결형 토큰은 서명이나 MAC을 검증한 뒤에만 내용을 받아들인다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/purchase-session.int.test.ts, services/purchase-svc/test/admission-token.test.ts 외… |
 | v5.0.0-9.1.2 | — | L1 | 자체 완결형 토큰의 생성·검증에는 맥락별 허용 목록의 알고리즘만 쓰고(`none` 제외, 되도록 대칭·비대칭 중 한쪽만), 둘 다 써야 하면 키 혼동을 막는… | 자동 시험 | B | 시험: services/purchase-svc/test/admission-token.test.ts |
@@ -262,7 +262,7 @@
 | v5.0.0-12.3.2 | — | L2 | TLS 클라이언트가 서버 인증서를 검증한 뒤 통신한다. | ID만 | B | 다른 곳 시험: services/realtime-gw/test/config.test.ts (영역: services/admission-ctrl) |
 | v5.0.0-12.3.3 | — | L2 | 애플리케이션 안 내부 HTTP 서비스 사이의 모든 연결에 TLS 같은 전송 암호화를 쓰고, 안전하지 않거나 암호화되지 않은 통신으로 돌아가지 않는다. | 다른 단계 | B | 운영 확인 · 구현 위치가 '(운영 설계만)'이다 |
 | v5.0.0-12.3.4 | — | L2 | 내부 서비스 사이 TLS는 신뢰한 인증서를 쓰고, 내부 발급·자체 서명 인증서를 쓰면 받는 서비스가 지정한 내부 CA와 지정한 자체 서명 인증서만 신뢰하게 한다. | 다른 단계 | B | 운영 확인 · 구현 위치가 '(운영 설계만)'이다 |
-| v5.0.0-13.2.2 | — | L2 | 백엔드 통신을 최소 권한 계정으로 한다. | ID만 | B | 다른 곳 시험: loadtest/test/manifests090.test.mjs, loadtest/test/review060.test.mjs 외 19곳 (영역: services/admission-ctrl) |
+| v5.0.0-13.2.2 | — | L2 | 백엔드 통신을 최소 권한 계정으로 한다. | ID만 | B | 다른 곳 시험: deploy/workloads/test/evidence-store.test.mjs, loadtest/test/manifests090.test.mjs 외 20곳 (영역:… |
 | v5.0.0-13.3.1 | — | L2 | 키 보관소 같은 비밀 관리 도구로 백엔드 비밀을 안전하게 만들고 저장·접근 통제·폐기하며, 소스 코드와 빌드 산출물에 비밀을 넣지 않고, L3는 HSM 같은… | 자동 시험 | B | 시험: services/queue-svc/test/first-visit-cookie.test.ts |
 | v5.0.0-13.3.2 | — | L2 | 비밀 자산 접근은 최소 권한 원칙을 따른다. | 자동 시험 | B | 시험: services/admission-ctrl/test/kms-seed-opener.test.ts, services/admission-ctrl/test/seed-reveal.test.ts 외 5곳 |
 | v5.0.0-2.3.2 | — | L2 | 문서화된 업무 로직 한도를 구현해 악용을 막는다. | 자동 시험 | B | 시험: services/admission-ctrl/test/admission-leader.test.ts, services/admission-ctrl/test/aimd.test.ts 외 16곳 |

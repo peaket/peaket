@@ -4,8 +4,8 @@
 
 ## 완성 판정
 
-- 항목 4331개: 시험 시나리오(세부 단위) 2290, 시나리오가 가리키지 않는 요구사항·정책 14, ASVS 추적 표의 행 2027
-- 빈칸 455, ID만 961: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
+- 항목 4341개: 시험 시나리오(세부 단위) 2300, 시나리오가 가리키지 않는 요구사항·정책 14, ASVS 추적 표의 행 2027
+- 빈칸 380, ID만 958: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
 - ID만의 뜻: 시나리오는 이름에 ID만 있고 그 세부 번호가 없는 시험만 있다. ASVS는 다른 곳 시험만 있는 경우도 ID만이다(같은 ID의 태그가 그 행의 코드 영역 밖 시험 파일에만 있다)
 - 미검증 12(모두 사유가 있다): 완료로 세지 않고 따로 센다
 - 다시 볼 notes 17: notes는 다른 단계·미검증인데 이름을 단 시험이 이미 있다
@@ -14,10 +14,10 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 714 | 93 | 21 | 2 | 8 | 17 | 1 | 0 | 58 | 914 |
-| B | 1804 | 868 | 29 | 3 | 4 | 66 | 0 | 245 | 396 | 3415 |
+| A | 755 | 86 | 22 | 2 | 8 | 17 | 1 | 0 | 33 | 924 |
+| B | 1849 | 872 | 30 | 3 | 4 | 66 | 0 | 245 | 346 | 3415 |
 | C | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 | 2 |
-| 합계 | 2518 | 961 | 50 | 6 | 12 | 83 | 1 | 245 | 455 | 4331 |
+| 합계 | 2604 | 958 | 52 | 6 | 12 | 83 | 1 | 245 | 380 | 4341 |
 
 ## 분야별 상태
 
@@ -26,21 +26,21 @@
 | analytics | B | 10 | 123 | 0 | 0 | 0 | 1 | 0 | 29 | 30 | 193 |
 | bot-defense | B | 130 | 22 | 0 | 0 | 0 | 5 | 0 | 0 | 2 | 159 |
 | catalog-review | B | 79 | 17 | 0 | 0 | 0 | 0 | 0 | 16 | 4 | 116 |
-| control-tower | B | 125 | 96 | 0 | 0 | 0 | 7 | 0 | 24 | 85 | 337 |
+| control-tower | B | 149 | 102 | 0 | 0 | 0 | 7 | 0 | 24 | 55 | 337 |
 | delivery | B | 57 | 14 | 0 | 0 | 0 | 2 | 0 | 3 | 1 | 77 |
 | devops | B | 118 | 0 | 2 | 0 | 1 | 1 | 0 | 0 | 8 | 130 |
 | forensic-replay | B | 66 | 90 | 2 | 0 | 0 | 3 | 0 | 19 | 11 | 191 |
-| frontend | B | 119 | 45 | 9 | 2 | 0 | 2 | 0 | 22 | 16 | 215 |
+| frontend | B | 121 | 43 | 9 | 2 | 0 | 2 | 0 | 22 | 16 | 215 |
 | identity | A | 10 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 10 |
 | identity | B | 332 | 44 | 0 | 0 | 0 | 6 | 0 | 7 | 54 | 443 |
-| notify | B | 19 | 124 | 0 | 0 | 0 | 0 | 0 | 21 | 52 | 216 |
+| notify | B | 38 | 124 | 0 | 0 | 0 | 0 | 0 | 21 | 33 | 216 |
 | offline-gate | B | 150 | 96 | 2 | 0 | 0 | 1 | 0 | 19 | 34 | 302 |
 | payment | A | 165 | 24 | 5 | 0 | 3 | 10 | 0 | 0 | 0 | 207 |
 | payment | B | 58 | 0 | 0 | 0 | 0 | 31 | 0 | 0 | 0 | 89 |
-| queue-admission | A | 119 | 50 | 5 | 0 | 1 | 1 | 0 | 0 | 20 | 196 |
+| queue-admission | A | 125 | 43 | 6 | 0 | 1 | 1 | 0 | 0 | 20 | 196 |
 | queue-admission | B | 37 | 15 | 0 | 0 | 0 | 3 | 0 | 2 | 2 | 59 |
 | requirements | A | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| requirements | B | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 9 | 11 |
+| requirements | B | 2 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 8 | 11 |
 | requirements | C | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 | 2 |
 | search | B | 20 | 0 | 2 | 0 | 1 | 0 | 0 | 0 | 0 | 23 |
 | seat-hold | A | 133 | 13 | 10 | 2 | 4 | 6 | 1 | 0 | 0 | 169 |
@@ -50,13 +50,13 @@
 | settlement | B | 80 | 40 | 0 | 0 | 0 | 0 | 0 | 23 | 10 | 153 |
 | streaming | B | 16 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 10 | 27 |
 | support | B | 0 | 76 | 0 | 0 | 0 | 0 | 0 | 22 | 3 | 101 |
-| transfer-refund | A | 142 | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 37 | 186 |
+| transfer-refund | A | 177 | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 12 | 196 |
 | transfer-refund | B | 83 | 24 | 0 | 0 | 0 | 0 | 0 | 20 | 2 | 129 |
 | v0-baseline | B | 28 | 2 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 31 |
 | verification | A | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| verification | B | 108 | 4 | 11 | 1 | 2 | 1 | 0 | 0 | 31 | 158 |
+| verification | B | 107 | 4 | 12 | 1 | 2 | 1 | 0 | 0 | 31 | 158 |
 | verification-tools | B | 9 | 7 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 18 |
-| 합계 |  | 2518 | 961 | 50 | 6 | 12 | 83 | 1 | 245 | 455 | 4331 |
+| 합계 |  | 2604 | 958 | 52 | 6 | 12 | 83 | 1 | 245 | 380 | 4341 |
 
 ## 다시 볼 notes
 
@@ -64,14 +64,14 @@
 | --- | --- | --- |
 | D-T18 ② | 다른 단계 | tools/local/e2e/kyverno.e2e.mjs |
 | A-T26 ④ | 다른 단계 | services/queue-svc/test/queue-aggregate.test.ts, tools/local/v1-stage.test.mjs |
-| C-T43 | 다른 단계 | services/core-svc/test-int/ops-event.int.test.ts, services/core-svc/test/change-event-scale.test.ts… |
+| C-T43 | 다른 단계 | services/close-runner/test/close-runner.test.ts, services/core-svc/test-int/ops-event.int.test.ts… |
 | I-T43 ② | 다른 단계 | services/identity-svc/test/recipient-f0511.test.ts, services/ticket-svc/test/transfer-f0511.test.ts |
 | P-T39 ① | 다른 단계 | services/purchase-svc/test-int/ticket-issue.int.test.ts, services/purchase-svc/test/apply-payment-result.test.ts… |
-| P-T39 ② | 다른 단계 | services/purchase-svc/test-int/ticket-issue.int.test.ts, services/purchase-svc/test/ticket-issue-adapters.test.ts… |
-| P-T39 ④ | 다른 단계 | services/purchase-svc/test-int/ticket-issue.int.test.ts, services/purchase-svc/test/ticket-issue-adapters.test.ts… |
+| P-T39 ② | 다른 단계 | services/purchase-svc/test-int/charged-closed-case.int.test.ts, services/purchase-svc/test-int/ticket-issue.int.test.ts… |
+| P-T39 ④ | 다른 단계 | apps/console-host/src/pages/cs-inbox/model/live.test.mjs, apps/console-host/src/pages/cs-inbox/ui/wiring.test.mjs… |
 | S-T10 | 미검증 | loadtest/e2e/before090.e2e.mjs, loadtest/e2e/v0-rehearsal.e2e.mjs, loadtest/test/args090.test.mjs… |
 | S-T11 | 미검증 | services/purchase-svc/test-int/seat-sales.int.test.ts |
-| delivery:v5.0.0-16.1.1 | 다른 단계 | tools/ci/access-log-retention.test.mjs |
+| delivery:v5.0.0-16.1.1 | 다른 단계 | tools/ci/access-log-retention.test.mjs, tools/ci/analytics-access.test.mjs |
 | payment:v5.0.0-2.1.3 | 다른 단계 | services/payment-svc/test/settlement-payout-account.http.test.ts, services/ticket-svc/test/list-fraud-tickets.test.ts |
 | payment:v5.0.0-3.3.2 | 다른 단계 | apps/web/src/_pages/transfer-offer/model/offer-flow.test.mjs, apps/web/src/_pages/transfer-offer/ui/live-wiring.test.mjs… |
 | payment:v5.0.0-3.4.5 | 다른 단계 | apps/web/src/shared/lib/staff-fragment.test.mjs, apps/web/src/widgets/app-shell/model/search-quality.test.mjs |
@@ -83,6 +83,7 @@
 ## 정본에 없는 ID·세부 번호를 단 시험 이름
 
 - AM-T1: services/purchase-svc/test/account-merged-handler.test.ts
+- AM-T10: services/purchase-svc/test-int/merged-account.int.test.ts
 - AM-T2: services/purchase-svc/test/account-merged-handler.test.ts
 - AM-T3: services/purchase-svc/test/account-merged-handler.test.ts
 - AM-T4: services/purchase-svc/test/account-merged-handler.test.ts
@@ -91,9 +92,11 @@
 - AM-T7: services/purchase-svc/test-int/merged-account.int.test.ts
 - AM-T8: services/purchase-svc/test-int/merged-account.int.test.ts
 - AM-T9: services/purchase-svc/test-int/merged-account.int.test.ts
-- C-T71 ⑤: apps/console-host/src/pages/cs-approvals/model/fraud-summary.test.mjs, apps/console-host/src/pages/investigations/model/investigations.test.mjs, services/ops-svc/test/fraud-evidence-http.test.ts
+- C-T71 ⑤: apps/console-host/src/pages/cs-approvals/model/fraud-summary.test.mjs, apps/console-host/src/pages/investigations/model/investigations.test.mjs, services/ops-svc/test/fraud-action-http.test.ts 외 1곳
 - C-T71 ⑥: apps/console-host/src/pages/investigation-case/model/investigation-case.test.mjs, services/ops-svc/test/fraud-evidence-http.test.ts
 - C-T71 ⑦: services/core-svc/test/support-appeal.http.test.ts
+- I-T43 ⑩: services/ticket-svc/test-int/transfer-f0511.int.test.ts
+- I-T43 ⑪: services/ticket-svc/test/transfer-f0511.test.ts
 - I-T43 ③: services/identity-svc/test/recipient-f0511.test.ts, services/ticket-svc/test/transfer-f0511.test.ts
 - I-T43 ④: services/ticket-svc/test/transfer-f0511.test.ts
 - I-T43 ⑤: services/ticket-svc/test/transfer-f0511.test.ts
@@ -103,13 +106,27 @@
 - I-T43 ⑨: services/ticket-svc/test-int/transfer-f0511.int.test.ts
 - I-T51 ①: tools/poc/login-compare/login-compare.test.mjs
 - I-T51 ⑥: tools/poc/login-compare/login-compare.test.mjs
+- N-T29 ⑩: apps/console-host/src/pages/cs-inbox/model/deliveries.test.mjs, services/ops-svc/test/notification-deliveries.http.test.ts
+- N-T29 ⑪: services/ops-svc/test/http-core-notification-deliveries.test.ts
+- N-T29 ⑧: services/core-svc/test-int/notify-provider-resend.int.test.ts, services/core-svc/test/migration-0065.test.ts
+- N-T29 ⑨: services/core-svc/test-int/notify-provider-resend.int.test.ts, services/core-svc/test/migration-0065.test.ts
 - Q-T62 ⑤: services/queue-svc/test-int/priority-grant.int.test.ts, services/queue-svc/test/priority-grant-grpc.test.ts, services/queue-svc/test/priority-grant-http.test.ts 외 1곳
 - Q-T62 ⑥: services/queue-svc/test-int/priority-grant.int.test.ts, services/queue-svc/test/priority-grant-grpc.test.ts, services/queue-svc/test/priority-grant-http.test.ts 외 1곳
 - Q-T62 ⑦: services/queue-svc/test-int/priority-grant.int.test.ts, services/queue-svc/test/priority-grant-grpc.test.ts, services/queue-svc/test/priority-grant.test.ts
 - Q-T64 ⑤: services/queue-svc/test/admission-cases.ts
 - R-T21 ④: services/ticket-svc/test/transfer-f0511.test.ts
+- R-T23 ⑩: services/ops-svc/test/sale-reopen.test.ts
+- R-T23 ⑦: services/core-svc/test/sale-reopen-approval.http.test.ts, services/core-svc/test/sale-reopen.test.ts
+- R-T23 ⑧: services/core-svc/test/sale-reopen.test.ts
+- R-T23 ⑨: services/ops-svc/test-int/sale-stop-control.int.test.ts, services/ops-svc/test/sale-reopen.test.ts
 - R-T25 ④: services/purchase-svc/test/event-postpone-withdraw-f0511.test.ts, services/ticket-svc/test-int/transfer-f052.int.test.ts
 - R-T25 ⑤: services/ticket-svc/test-int/transfer-f052.int.test.ts
+- R-T27 ⑩: services/core-svc/test/support-inquiry.http.test.ts
+- R-T27 ⑪: services/core-svc/test/support-inquiry.http.test.ts
+- R-T27 ⑫: services/core-svc/test/support-inquiry.http.test.ts
+- R-T27 ⑬: services/core-svc/test/support-inquiry.http.test.ts
+- R-T27 ⑧: services/core-svc/test/migration-0061.test.ts, services/core-svc/test/support-inquiry.http.test.ts
+- R-T27 ⑨: services/core-svc/test/support-inquiry.http.test.ts
 - R-T45 ④: apps/console-host/src/pages/cancellation/model/resume.test.mjs, services/ops-svc/test/event-cancellation-resume-conditions.test.ts, services/purchase-svc/test-int/refund-account.int.test.ts 외 1곳
 - RF-T1: services/realtime-gw/test/degraded.test.ts
 - RF-T10: services/realtime-gw/test/degraded.test.ts
@@ -136,15 +153,16 @@
 - S-T37 ⑭: services/purchase-svc/test/priority-grant.test.ts
 - S-T37 ⑮: services/purchase-svc/test-int/priority-grant-expire-race.int.test.ts
 - S-T37 ⑯: services/purchase-svc/test-int/priority-grant-sync-cursor.int.test.ts
+- S-T43: services/core-svc/test-int/partner-production-update.int.test.ts
 
 ## 표 읽기 경고
 
-- docs/features/identity.md:793: I-T51 시나리오 칸의 ①⑥이 판정 칸에 없어 세부로 세지 않는다
-- docs/features/identity.md:815: I-T73 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
-- docs/features/payment.md:954: P-T73 시나리오 칸의 ⑥이 판정 칸에 없어 세부로 세지 않는다
-- docs/features/payment.md:955: P-T74 시나리오 칸의 ⑦이 판정 칸에 없어 세부로 세지 않는다
-- docs/features/queue-admission.md:716: Q-T64 시나리오 칸의 ⑤이 판정 칸에 없어 세부로 세지 않는다
-- docs/features/seat-hold.md:595: S-T30 시나리오 칸의 ①②③④이 판정 칸에 없어 세부로 세지 않는다
+- docs/features/identity.md:794: I-T51 시나리오 칸의 ①⑥이 판정 칸에 없어 세부로 세지 않는다
+- docs/features/identity.md:816: I-T73 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
+- docs/features/payment.md:957: P-T73 시나리오 칸의 ⑥이 판정 칸에 없어 세부로 세지 않는다
+- docs/features/payment.md:958: P-T74 시나리오 칸의 ⑦이 판정 칸에 없어 세부로 세지 않는다
+- docs/features/queue-admission.md:718: Q-T64 시나리오 칸의 ⑤이 판정 칸에 없어 세부로 세지 않는다
+- docs/features/seat-hold.md:598: S-T30 시나리오 칸의 ①②③④이 판정 칸에 없어 세부로 세지 않는다
 - docs/frontend.md:1671: FE-T29 시나리오 칸의 ①②④이 판정 칸에 없어 세부로 세지 않는다
 - docs/frontend.md:1676: FE-T34 시나리오 칸의 ②이 판정 칸에 없어 세부로 세지 않는다
 - docs/security/authz-matrix.md:369: AZ-T15 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
@@ -155,8 +173,8 @@
 - docs/security/authz-matrix.md:373: AZ-T18 ⑤가 docs/security/authz-matrix.md:372에도 있어 뒤의 것은 뺀다
 - docs/security/authz-matrix.md:373: AZ-T18 ⑥가 docs/security/authz-matrix.md:372에도 있어 뒤의 것은 뺀다
 - docs/security/authz-matrix.md:373: AZ-T18 ⑦가 docs/security/authz-matrix.md:372에도 있어 뒤의 것은 뺀다
-- docs/verification.md:664: V-T32 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
-- docs/verification.md:671: V-T48 시나리오 칸의 ③이 판정 칸에 없어 세부로 세지 않는다
+- docs/verification.md:668: V-T32 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
+- docs/verification.md:675: V-T48 시나리오 칸의 ③이 판정 칸에 없어 세부로 세지 않는다
 
 ## 이 도구의 한계
 

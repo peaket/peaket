@@ -397,3 +397,8 @@
 - F-10-2(2026-11-26 구현 리뷰 낮음 IR-13): `createImageQueue`가 시한을 넘긴 작업을 취소하지 않고 다음 작업을 시작해 동시 처리 1이 깨질 수 있다. 시한 뒤 원래 작업의 정리를 기다리거나 sharp 취소 수단을 둔다.
 - F-10-2(2026-11-26 구현 리뷰 낮음 IR-14): image-worker가 `TOO_SMALL`을 돌려주지 않아 후기 사진 짧은 변 320px 미만을 거르지 않는다. F-10-1이 이 포트를 쓰기 전에 worker 또는 review 경로에 최소 크기 검사를 둔다.
 - F-10-2(2026-11-26 구현 리뷰 낮음 IR-17): 워커는 성공·거절에도 `attempts`를 +1 하지만 순수 상태 함수는 +하지 않는다. `docs/data.md`의 '다시 맡긴 횟수' 뜻과 시험 단언(`image-job.int` 첫 성공 attempts 1)을 한쪽으로 맞춘다.
+- F-04-9(2026-12-04 검증 중간 VF-01): `apps/forensics/scripts/loadtest-to-replay.test.mjs`에 정본 `docs/features/forensic-replay.md` §5.4 '세부'(세션 번호는 끝 시각 차례의 첫 등장, 옮기지 않는 줄의 계정은 번호 없음, 회차 하나면 `eventId`에 실음)를 지키는 단언이 없다. 구현은 맞다(일회용 확인). 시험 담당이 단언 셋을 더한다(`Fix-By: test`).
+- F-04-9(검증 낮음 VF-03): FX-T2 ⑩이 메타데이터 키 차례를 보지 않는다. 계획 §17.3 '키 차례 고정'을 판정으로 삼을 때만 단언 한 줄.
+- F-04-9(검증 낮음 VF-04): `apps/forensics/scripts/measure-replay.mjs` 명령줄에서 모르는 `--preset`·수가 아닌 `--points`가 끝 코드 1(측정 실패)로 섞인다. `RangeError`를 끝 코드 2로.
+- F-04-9 넘김(계획 §17.8): [파일 불러오기]·[이 시나리오 내려받기] 화면 연결과 거절 때 '아무것도 그리지 않음'은 F-04-17 남은 몫, FX-T1 ⑩ 세 엔진 시험을 CI(`ci-web.yml`)에 넣을지, FX-T6·FX-T7·FX-T24 장부 범위를 F-04-17·F-04-18·F-04-11 가운데 어디에 둘지, 홀드·결제 줄 변환(시험 기록 형식 `docs/verification.md` §2.5에 그 줄이 생길 때).
+- 2026-12-04 F-04-9 게이트에서 본 남의 실패: `tools/web-checks` `corepack pnpm test`의 `F081-06`·`F081-06b`가 `/my/notifications`(커밋 aadcab37e)가 `budgets/routes.mjs` 예산표에 없어 빨갛다. 그 화면 담당 몫.
