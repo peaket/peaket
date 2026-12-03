@@ -908,6 +908,7 @@
 | R-857 | 첫 파도 뒤 후속(콘솔 화면·GAT-310 영속 보낼 사본·HOT-280 0건 표)과 기준 트리부터 빨갛던 검사(감사 받기 동시성·메시 --check·게이트웨이 정적·PRF192·통합/단위/tools/ci 시험), 자동 지급 전송이 지급 대상 지문을 건너뛰던 우회가 있었다 | services/*, apps/console-host, deploy/gateways·platform/mesh, tools/ci, .github/workflows/ci-node.yml, docs/adr 0412·0414·0415 | 고치고 실제 DB·ClickHouse·정적 시험으로 확인, 자동 지급도 checkPayeeDigest | 통과 |
 | R-858 | develop에만 있던 로컬 커밋 39개가 ADR 번호 셋에서 merge/freeze-all과 겹쳤고, 소유자 결정(수요 예측 원천·웹훅 상한·CS 거르기·봇 시뮬레이터 T4)과 다른 세션 가지 셋이 대기 중이었다 | docs/adr 0408·0409·0392·0410·0416, services/ops-svc·core-svc, data, deploy/gateways, apps/console-host | ADR 번호를 옮겨 합치고 결정대로 구현(ADR-0416 등), a11y·데모 등급·상태 정리 가지를 합침 | 통과 |
 | R-859 | R-856~R-858 묶음이 §8.6 역할 꼬리말(Role·Agent-Session·Batch)·역할 분리·합치기 전 roles-check를 어긴 채 develop에 올라갔다 | docs/review/plans/BO-REMAINDER-2026-12-03.md, docs/PROGRESS.md | 커밋은 다시 쓰지 않고 합치기 커밋 22개의 가지·세션 대응표, 감독 커밋 역할, A등급 범위 시험 리뷰 권고를 예외 기록으로 남김 | 통과 |
+| R-860 | F-04-9의 미룬 몫(실물 Arrow·세 엔진 재현·변환 스크립트·5만 석 재구성)이 동결로 남아 있고 기능 표·단계 줄이 1차 구현 뒤에도 고쳐지지 않았다 | apps/forensics, tools/web-checks/forensics, docs/features/forensic-replay.md, docs/review/plans/F-04-9.md, docs/BUILD_ORDER.md | 계획·시험·시험 리뷰·구현·검증을 다른 담당이 맡아 남은 몫을 만들고 LCH-215 체크, 압축 몸통 결정은 OPEN[59] | 통과 |
 
 ## 4. 숫자 일치표
 
