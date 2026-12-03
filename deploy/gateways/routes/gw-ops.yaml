@@ -232,22 +232,20 @@ spec:
           name: ops-svc
           namespace: core
           port: 8080
+    # 관제 아티스트·공연장·공연 다른 이름은 core-svc catalog가 받는다(처리기 ops-catalog.controller, F-07-3, infra §4.1 '백엔드 대조')
     - matches:
         - path:
             type: PathPrefix
-            value: /v1/ops/notification-deliveries
+            value: /v1/ops/artists
         - path:
             type: PathPrefix
-            value: /v1/ops/notification-templates
+            value: /v1/ops/places
+        - path:
+            type: PathPrefix
+            value: /v1/ops/productions
         - path:
             type: PathPrefix
             value: /v1/ops/events/{eventId}/demand-forecast
-        - path:
-            type: PathPrefix
-            value: /v1/ops/events/{eventId}/fraud-cluster-runs
-        - path:
-            type: PathPrefix
-            value: /v1/ops/events/{eventId}/fraud-overview
         - path:
             type: PathPrefix
             value: /v1/ops/events/{eventId}/reports
@@ -358,9 +356,6 @@ spec:
             value: /v1/ops/approval-requests
         - path:
             type: PathPrefix
-            value: /v1/ops/artists
-        - path:
-            type: PathPrefix
             value: /v1/ops/audit-checkpoints
         - path:
             type: PathPrefix
@@ -383,6 +378,13 @@ spec:
         - path:
             type: PathPrefix
             value: /v1/ops/event-cancellations
+        # 회차 부정 예매 조사 머리·후보 계산 다시 돌리기(SCR-070)는 ops-svc investigations가 받는다(forensic-replay §6.7.8, infra §4.1 '백엔드 대조')
+        - path:
+            type: PathPrefix
+            value: /v1/ops/events/{eventId}/fraud-cluster-runs
+        - path:
+            type: PathPrefix
+            value: /v1/ops/events/{eventId}/fraud-overview
         - path:
             type: PathPrefix
             value: /v1/ops/evidence-bundles
@@ -407,6 +409,13 @@ spec:
         - path:
             type: PathPrefix
             value: /v1/ops/notice-templates
+        # 알림 배송 목록·다시 보내기와 알림 템플릿 관리는 ops-svc가 받고 core-svc notify를 내부로 부른다(notify §4.10.1, ADR-0389·0391, infra §4.1 '백엔드 대조')
+        - path:
+            type: PathPrefix
+            value: /v1/ops/notification-deliveries
+        - path:
+            type: PathPrefix
+            value: /v1/ops/notification-templates
         - path:
             type: PathPrefix
             value: /v1/ops/partner-notices
@@ -416,12 +425,6 @@ spec:
         - path:
             type: PathPrefix
             value: /v1/ops/pg-circuits
-        - path:
-            type: PathPrefix
-            value: /v1/ops/places
-        - path:
-            type: PathPrefix
-            value: /v1/ops/productions
         - path:
             type: PathPrefix
             value: /v1/ops/receivables

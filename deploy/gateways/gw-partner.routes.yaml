@@ -442,7 +442,7 @@ spec:
           requestHeaderModifier:
             set:
               - name: x-peaket-app
-                value: core
+                value: partner
               - name: x-forwarded-for
                 value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
             remove:
