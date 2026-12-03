@@ -7,10 +7,11 @@
 # 서비스 쪽 SLI 임시 원천(ADR-0382)을 쓴다. 게이트웨이 히스토그램이 생기면 그 원천으로 바꾼다(배포 뒤 T3/T4).
 # 지표 이름 셋(aws_cloudfront_requests_sum·aws_cloudfront_502_error_rate_average·aws_cloudfront_504_error_rate_average)은
 # YACE가 CloudWatch 지표를 snake_case로 내는 꼴이다 [가정, INF-020이 YACE를 세울 때 대조].
-# 게이트웨이 502·504 응답 수(gateway_502_responses_total·gateway_504_responses_total)는 아직 내는 코드가 없다.
-# 엣지 배포(INF-020)와 게이트웨이 계측(T3/T4)이 붙이면 이 규칙이 바로 동작한다. 이름은 그때 정본 §5에 함께 적는다.
-# `by (distribution)`을 쓰지 않는 까닭: distribution은 docs/observability.md §8 허용 라벨 목록에 없다. 배포는 선택자로 고르고,
-# 원천 지표의 distribution 라벨은 그대로 실어 Mimir가 여정으로 합칠 때 떨어뜨린다. 경보 라벨로는 쓰지 않는다.
+# 게이트웨이 502·504 응답 수(gateway_502_responses_total·gateway_504_responses_total)는 prometheus/scrape-gateway-edge.yaml의
+# PodMonitor가 gw-queue·gw-fan 프록시의 Envoy 업스트림 응답 통계(envoy_cluster_upstream_rq)에서 이름을 바꿔 받는다(ADR-0403 결정 3).
+# 이름은 정본 §5 'OPS-100 규칙과 이름이 없던 지표'에 있다. 실제 Envoy에서 통계 이름·클러스터 이름 꼴 확인은 T4다.
+# distribution(CloudFront 배포 이름, queue·api)은 §5 '경보 규칙 검사'의 허용 목록에 있어 `by (distribution)`으로 배포별로 모은다(ADR-0403 결정 3).
+# Mimir가 여정으로 합칠 때(`sum by (journey)`) 이 라벨은 떨어진다. 경보 라벨로는 쓰지 않는다.
 # 검사: node tools/ci/alert-check.mjs, node --test "deploy/platform/observability/test/*.test.mjs", node tools/ci/prom-rules.mjs check·test
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
@@ -26,21 +27,31 @@ spec:
       interval: 1m
       rules:
         - record: peaket:cloudfront_502_504:count1m
-          # 배포 d의 1분 구간마다 Requests × (502ErrorRate + 504ErrorRate) ÷ 100(§4 ①)
+          # 배포 d의 1분 구간마다 Requests × (502ErrorRate + 504ErrorRate) ÷ 100(§4 ①).
+          # YACE가 더 붙이는 이름표(job 등)를 떼고 배포별로 모아, 아래 게이트웨이 수와 이름표가 같게 한다(ADR-0403 결정 3)
           expr: |
-            aws_cloudfront_requests_sum{distribution=~"queue|api"}
-            * (
-                aws_cloudfront_502_error_rate_average{distribution=~"queue|api"}
-                +
-                aws_cloudfront_504_error_rate_average{distribution=~"queue|api"}
-              )
-            / 100
+            sum by (distribution) (
+              aws_cloudfront_requests_sum{distribution=~"queue|api"}
+              * (
+                  aws_cloudfront_502_error_rate_average{distribution=~"queue|api"}
+                  +
+                  aws_cloudfront_504_error_rate_average{distribution=~"queue|api"}
+                )
+              / 100
+            )
         - record: peaket:gateway_502_504:count1m
-          # 같은 1분 구간에 게이트웨이가 d의 호스트로 받아 502·504로 답한 수(§4 ②). CloudFront 값이 5분 늦어 offset 5m
+          # 같은 1분 구간에 게이트웨이가 d의 호스트로 받아 502·504로 답한 수(§4 ②). CloudFront 값이 5분 늦어 offset 5m.
+          # 원천은 PodMonitor gateway-edge(prometheus/scrape-gateway-edge.yaml)가 Envoy 업스트림 응답 통계에서 이름을 바꾼 것이라
+          # 파드·클러스터마다 시계열이 따로 있고, Envoy는 그 응답 코드가 처음 날 때 통계를 만든다. 그래서 배포별로 모으고,
+          # 502·504 가운데 한쪽만 있으면 그쪽만 쓴다(ADR-0403 결정 3)
           expr: |
-            increase(gateway_502_responses_total{distribution=~"queue|api"}[1m] offset 5m)
-            +
-            increase(gateway_504_responses_total{distribution=~"queue|api"}[1m] offset 5m)
+            (
+              sum by (distribution) (increase(gateway_502_responses_total{distribution=~"queue|api"}[1m] offset 5m))
+              +
+              sum by (distribution) (increase(gateway_504_responses_total{distribution=~"queue|api"}[1m] offset 5m))
+            )
+            or sum by (distribution) (increase(gateway_502_responses_total{distribution=~"queue|api"}[1m] offset 5m))
+            or sum by (distribution) (increase(gateway_504_responses_total{distribution=~"queue|api"}[1m] offset 5m))
     # 5분마다 ①의 합에서 ②의 합을 빼고(0 아래는 0), 그 몫을 여정 셋에 나눠 28일 예산 입력으로 남긴다(§4 ③④)
     - name: cloudfront-edge-5m
       interval: 5m
@@ -49,11 +60,16 @@ spec:
           # max(0, 5분 동안 ①의 합 − ②의 합). clamp_min이 그 max(0, …)다.
           # 1분 묶음이 같은 시각에 먼저 평가됐다고 기대하지 않도록 1분 앞선 5개 표본을 읽는다(offset 1m).
           # 5분 창은 그대로이고, 창마다 5분씩 앞으로 가므로 겹치지 않는다.
+          # 게이트웨이 502·504가 한 번도 없으면(평상시) 게이트웨이 시계열이 없으므로 0을 뺀다(ADR-0403 결정 3)
           expr: |
             clamp_min(
               sum_over_time(peaket:cloudfront_502_504:count1m[5m] offset 1m)
               -
-              sum_over_time(peaket:gateway_502_504:count1m[5m] offset 1m),
+              (
+                sum_over_time(peaket:gateway_502_504:count1m[5m] offset 1m)
+                or
+                sum_over_time(peaket:cloudfront_502_504:count1m[5m] offset 1m) * 0
+              ),
               0
             )
         # 여정 몫의 분자(그 여정 요청 수)와 분모(그 배포로 받은 모든 요청 수)의 비. 분모가 0이면 값이 없다

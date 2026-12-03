@@ -123,6 +123,9 @@ jobs:
             image: pg-simulator
           - dockerfile: services/ops-svc/Dockerfile
             image: ops-svc
+          # 조사 계산기 CLI 단독 이미지(F-04-19, ADR-0403 결정 1). 같은 CLI는 ops-svc 이미지의 /opt/inv-forensics에도 굽는다
+          - dockerfile: services/inv-forensics/Dockerfile
+            image: inv-forensics
           - dockerfile: packages/platform/template/Dockerfile
             image: example-svc
           # 한 프로세스 합본(증명 핵심 측정의 무대, BUILD_ORDER PRF-215). 서비스 넷과 릴레이가 같은 이미지다

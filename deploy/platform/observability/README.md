@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | `mimir/config.yaml` | Mimir 운영 판(인제스터 링 복제·영역 인식) | `observability-stores.mjs` |
 | `mimir/runtime-overrides.yaml` | Mimir 테넌트별 보존 | `observability-config.mjs` |
+| `mimir/values.yaml`, `mimir/application.yaml` | Mimir 운영 무대 Helm 값(`mimir-distributed` 6.2.3, 고전 구조)·Argo CD Application(T3, ADR-0403) | `f01-10-t3.test.mjs` |
 | `loki/config.yaml`, `loki/local.yaml` | Loki 운영 판과 로컬 판(복제·보존·한도·OTLP 색인 라벨) | `observability-stores.mjs` |
 | `loki/values.yaml`, `loki/application.yaml` | Loki 운영 무대 Helm 값(7.6.0)·Argo CD Application(T3) | `f01-9-t3.test.mjs` |
 | `tempo/config.yaml`, `tempo/local.yaml` | Tempo 운영 판과 로컬 판(쓰기 큐·보존·서비스 그래프·원격 쓰기) | `observability-stores.mjs` |
@@ -19,8 +20,10 @@
 | `exporters/postgres-exporter.yaml` | postgres_exporter 이미지와 인자(쿼리 통계) | `observability-stores.mjs` |
 | `exporters/yace.yaml` | CloudWatch 내보내기 도구 YACE의 CloudFront 수집 작업 둘 | `observability-stores.mjs` |
 | `prometheus/remote-write.yaml` | 클러스터 Prometheus → Mimir 원격 쓰기 | `observability-config.mjs` |
+| `prometheus/scrape-gateway-edge.yaml` | gw-queue·gw-fan 프록시의 Envoy 502·504 업스트림 응답을 `gateway_50x_responses_total{distribution}`으로 바꿔 긁기(엣지 502·504 몫, ADR-0403) | `f01-10-t3.test.mjs` |
 | `rules/`, `alerts/` | 기록 규칙과 경보 규칙 | `observability-config.mjs` |
 | `alertmanager/` | Alertmanager 받는 곳 다섯·경로·Slack 문구 틀, 데드맨 규칙의 받는 곳 | `tools/ci/alertmanager-config.test.mjs`, 플랫폼 통합 시험 |
+| `alertmanager/values.yaml`, `alertmanager/application.yaml` | Alertmanager 운영 무대 Helm 값(`prometheus-community/alertmanager` 2.5.3, 원천 설정·문구 틀과 같은 내용)·Argo CD Application(T3, ADR-0403) | `f01-10-t3.test.mjs` |
 | `alert-check.yaml` | 경보 규칙 검사의 '그 밖의 긁기 작업' 간격과 규칙 시험 간격 예외 목록(docs/observability.md §4 '검사 방법' ③) | `alert-check.mjs` |
 | `grafana/` | Grafana 조직·폴더, 데이터 소스(신호 연결 포함)·대시보드 공급자 | 둘 다 |
 

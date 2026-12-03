@@ -39,7 +39,7 @@ import { DEFAULT_ROOT, ensureTool, httpsDownload } from './tools.mjs';
 import { admissionJwks, admissionJwksConfigMap, admissionKeySet, ADMISSION_JWKS_CONFIGMAP, assertRatelimitBackend, echoObjects, GATEWAY_BASE_PORT, GATEWAY_CONTROLLER_IMAGE, GATEWAY_ECHO, GATEWAY_ECHO_IMAGE, GATEWAY_NAMES, GATEWAY_NAMESPACE, GATEWAY_NODE_PORTS, GATEWAY_PROXY_IMAGE, GATEWAY_RATELIMIT, gatewayCertArgs, gatewayContract, gatewayHostPorts, gatewayInstall, gatewayNodePortService, gatewayPortMappings, gatewaysAdmissionMode, gatewaySecrets, hostsOf, listenerCertificates, localGatewayObjects, RATELIMIT_REDIS, RATELIMIT_REDIS_IMAGE, ratelimitRedisObjects, ratelimitRedisSecret, ratelimitRedisTlsNames, readGatewayObjects } from './gateway-objects.mjs';
 import { MESH_NETPOL_POLICIES, MESH_NETPOL_SOURCE, meshNetpolContract, meshNetpolLayout, meshNetpolStandIns } from './mesh-netpol-objects.mjs';
 import { DEMO_CLUSTER, DEMO_DATABASES, DEMO_IMAGES as DEMO_WORKLOAD_IMAGES, DEMO_NAMESPACES, DEMO_PORTS, DEMO_WORKLOADS, demoAppObjects, demoCoreRolesSql, demoDatabaseInitSql, demoDatabaseUrls, demoExpectedWorkloads, demoGatewayBasePort, demoGatewayObjects, demoGrpcNodePortService, demoNamespaces, demoOpsRolesSql, demoOrigins, demoPortEnvOverrides, demoPostgresObjects, demoSecrets, demoTopics, demoValkeyObjects } from './demo-objects.mjs';
-import { DEMO_IMAGES as DEMO_NEW_IMAGES, buildImage as buildDemoImage } from './demo-images.mjs';
+import { DEMO_IMAGES as DEMO_NEW_IMAGES, DEMO_TOOL_IMAGES, buildImage as buildDemoImage } from './demo-images.mjs';
 import { DEMO_CONTRACT_FILE, prepareDemoSecrets } from './demo-auth.mjs';
 import { applySeed, checkSeed } from './demo-seed.mjs';
 import { generateV0TokenKey, loadOrCreateV0TokenKey } from './v0-token.mjs';
@@ -1529,8 +1529,10 @@ export async function demo(argv = []) {
   const workloads = DEMO_WORKLOADS.filter((w) => !only || only.has(w.name));
 
   if (!plan.skipBuild) {
-    step(`이미지 ${DEMO_NEW_IMAGES.length + 3}개 빌드(${DEMO_NEW_IMAGES.map((i) => i.workload).join('·')}·bundle·ops-svc·pg-simulator)`);
+    step(`이미지 ${DEMO_NEW_IMAGES.length + DEMO_TOOL_IMAGES.length + 3}개 빌드(${[...DEMO_NEW_IMAGES, ...DEMO_TOOL_IMAGES].map((i) => i.workload).join('·')}·bundle·ops-svc·pg-simulator)`);
     for (const i of DEMO_NEW_IMAGES) buildDemoImage(i);
+    // 도구 이미지(조사 계산기 CLI 등, ADR-0403 결정 1): 싣기만 하고 워크로드로 띄우지 않는다
+    for (const i of DEMO_TOOL_IMAGES) buildDemoImage(i);
     for (const [file, image] of [
       ['services/bundle/Dockerfile', DEMO_WORKLOAD_IMAGES.bundle],
       ['services/ops-svc/Dockerfile', DEMO_WORKLOAD_IMAGES['ops-svc']],
@@ -1541,7 +1543,7 @@ export async function demo(argv = []) {
     }
   }
   step('이미지 미리 싣기(kind 노드)');
-  await preloadLocalImages([...DEMO_NEW_IMAGES.map((i) => i.image), ...Object.values(DEMO_WORKLOAD_IMAGES), ...V1_PRELOAD_IMAGES]);
+  await preloadLocalImages([...DEMO_NEW_IMAGES.map((i) => i.image), ...DEMO_TOOL_IMAGES.map((i) => i.image), ...Object.values(DEMO_WORKLOAD_IMAGES), ...V1_PRELOAD_IMAGES]);
 
   step('네임스페이스 여섯과 Secret');
   await applyList(demoNamespaces());

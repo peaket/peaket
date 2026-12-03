@@ -146,3 +146,80 @@ tests:
           - labels: 'agg5m:slo_edge_errors:increase5m{distribution="queue",journey="queue_entry"}'
             value: 0
 
+  # V-T52 ④ 게이트웨이 502만 여러 파드·라우트에서 나도 배포별로 모아 뺀다(ADR-0403 결정 3).
+  # 원천은 PodMonitor gateway-edge가 Envoy 업스트림 응답 통계에서 이름을 바꾼 것이라 파드·클러스터 이름표가 붙어 있고,
+  # Envoy는 그 응답 코드가 처음 날 때 통계를 만들므로 504 시계열이 아직 없다.
+  - name: 'V-T52 ④ 게이트웨이 502만 여러 파드·라우트에서 나도 배포별로 모아 뺀다'
+    interval: 15s
+    input_series:
+      # CloudFront: 1분에 10,000건 가운데 502 0.5%·504 0.5% = 100건. YACE 이름표가 더 붙어 있다
+      - series: 'aws_cloudfront_requests_sum{distribution="queue",job="yace"}'
+        values: '10000x80'
+      - series: 'aws_cloudfront_502_error_rate_average{distribution="queue",job="yace"}'
+        values: '0.5x80'
+      - series: 'aws_cloudfront_504_error_rate_average{distribution="queue",job="yace"}'
+        values: '0.5x80'
+      # 게이트웨이 502: 파드 둘 × gw-queue-api 20건 + 파드 하나 × gw-queue-buy 20건 = 1분에 60건, 504는 없다
+      - series: 'gateway_502_responses_total{distribution="queue",envoy_cluster_name="httproute/envoy-gateway-system/gw-queue-api/rule/0",pod="envoy-gw-queue-a"}'
+        values: '0+5x80'
+      - series: 'gateway_502_responses_total{distribution="queue",envoy_cluster_name="httproute/envoy-gateway-system/gw-queue-api/rule/0",pod="envoy-gw-queue-b"}'
+        values: '0+5x80'
+      - series: 'gateway_502_responses_total{distribution="queue",envoy_cluster_name="httproute/envoy-gateway-system/gw-queue-buy/rule/0",pod="envoy-gw-queue-a"}'
+        values: '0+5x80'
+      - series: 'http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}'
+        values: '0+6000x80'
+      - series: 'http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/status",method="GET"}'
+        values: '0+2000x80'
+    promql_expr_test:
+      - expr: 'peaket:cloudfront_502_504:count1m'
+        eval_time: 8m
+        exp_samples:
+          - labels: 'peaket:cloudfront_502_504:count1m{distribution="queue"}'
+            value: 100
+      - expr: 'peaket:gateway_502_504:count1m'
+        eval_time: 8m
+        exp_samples:
+          - labels: 'peaket:gateway_502_504:count1m{distribution="queue"}'
+            value: 60
+      # 5분: 500 − 300 = 200, 여정 몫 200 × 0.75 = 150
+      - expr: 'peaket:edge_failures:increase5m'
+        eval_time: 15m
+        exp_samples:
+          - labels: 'peaket:edge_failures:increase5m{distribution="queue"}'
+            value: 200
+      - expr: 'agg5m:slo_edge_errors:increase5m'
+        eval_time: 15m
+        exp_samples:
+          - labels: 'agg5m:slo_edge_errors:increase5m{distribution="queue",journey="queue_entry"}'
+            value: 150
+
+  # V-T52 ④ 게이트웨이 502·504가 한 번도 없으면(평상시) CloudFront 수를 그대로 엣지 실패로 센다(ADR-0403 결정 3)
+  - name: 'V-T52 ④ 게이트웨이 502·504가 한 번도 없으면 CloudFront 수를 그대로 엣지 실패로 센다'
+    interval: 15s
+    input_series:
+      - series: 'aws_cloudfront_requests_sum{distribution="queue",job="yace"}'
+        values: '10000x80'
+      - series: 'aws_cloudfront_502_error_rate_average{distribution="queue",job="yace"}'
+        values: '0.5x80'
+      - series: 'aws_cloudfront_504_error_rate_average{distribution="queue",job="yace"}'
+        values: '0.5x80'
+      - series: 'http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}'
+        values: '0+6000x80'
+      - series: 'http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/status",method="GET"}'
+        values: '0+2000x80'
+    promql_expr_test:
+      - expr: 'peaket:gateway_502_504:count1m'
+        eval_time: 8m
+        exp_samples: []
+      # 5분: 500 − 0 = 500, 여정 몫 500 × 0.75 = 375
+      - expr: 'peaket:edge_failures:increase5m'
+        eval_time: 15m
+        exp_samples:
+          - labels: 'peaket:edge_failures:increase5m{distribution="queue"}'
+            value: 500
+      - expr: 'agg5m:slo_edge_errors:increase5m'
+        eval_time: 15m
+        exp_samples:
+          - labels: 'agg5m:slo_edge_errors:increase5m{distribution="queue",journey="queue_entry"}'
+            value: 375
+

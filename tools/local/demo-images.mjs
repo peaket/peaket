@@ -37,8 +37,8 @@ function entry(workload, kind, dockerfile, extra = {}) {
     kind,
     image: `peaket/${workload}:demo`,
     dockerfile,
-    base: kind === 'service' ? DEMO_NODE_IMAGE : workload === 'web' || workload === 'partner' ? DEMO_NODE_IMAGE : DEMO_NGINX_IMAGE,
-    user: kind === 'service' || workload === 'web' || workload === 'partner' ? 'node' : '101',
+    base: kind !== 'app' ? DEMO_NODE_IMAGE : workload === 'web' || workload === 'partner' ? DEMO_NODE_IMAGE : DEMO_NGINX_IMAGE,
+    user: kind !== 'app' || workload === 'web' || workload === 'partner' ? 'node' : '101',
     buildArgs: DEMO_BUILD_ARGS[workload] ?? Object.freeze({}),
     ...extra,
   });
@@ -116,6 +116,13 @@ export const DEMO_IMAGES = Object.freeze([
   entry('queue-room', 'app', 'apps/web/queue-room/Dockerfile'),
 ]);
 
+/**
+ * 워크로드가 아닌 도구 이미지(F-04-19, ADR-0403 결정 1). 데모 무대가 빌드해 kind에 싣지만 Deployment로 띄우지 않는다.
+ * inv-forensics: 조사 계산기 CLI 단독 이미지. 조사 담당자가 `kubectl run`으로 한 번 돌리는 재계산·고정 확인용이고,
+ * ops-svc 스케줄러가 부르는 같은 CLI는 ops-svc 이미지의 /opt/inv-forensics에 따로 구워져 있다.
+ */
+export const DEMO_TOOL_IMAGES = Object.freeze([entry('inv-forensics', 'tool', 'services/inv-forensics/Dockerfile')]);
+
 /** 정적 앱의 nginx 설정(저장소에 커밋한다) */
 export const DEMO_NGINX_CONFS = Object.freeze({
   'console-host': 'deploy/local/demo/nginx/console-host.conf',
@@ -130,6 +137,7 @@ export const DEMO_DOCKERIGNORE_PATHS = Object.freeze([
   '!services/trust-svc',
   '!services/core-svc',
   '!services/realtime-gw',
+  '!services/inv-forensics',
   '!apps/web',
   '!apps/partner',
   '!apps/console-host',
@@ -223,7 +231,7 @@ export function demoImagesPlan(argv = []) {
  * @returns {{ ok: boolean, images: { workload: string, image: string, dockerfile: string, problems: string[] }[], problems: string[] }}
  */
 export function checkImages() {
-  const images = DEMO_IMAGES.map((i) => {
+  const images = [...DEMO_IMAGES, ...DEMO_TOOL_IMAGES].map((i) => {
     const problems = [];
     if (!existsSync(join(REPO, i.dockerfile))) problems.push(`${i.dockerfile}이 없다`);
     else {
@@ -246,17 +254,18 @@ export function buildImage(i) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const plan = demoImagesPlan(process.argv.slice(2));
   const json = process.argv.includes('--json');
+  const all = [...DEMO_IMAGES, ...DEMO_TOOL_IMAGES];
   if (plan.mode === 'build') {
-    for (const i of DEMO_IMAGES) {
+    for (const i of all) {
       console.log(`\n== ${i.image} (${i.dockerfile})`);
       buildImage(i);
     }
-    console.log(`\n준비됨: ${DEMO_IMAGES.map((i) => i.image).join(', ')}`);
+    console.log(`\n준비됨: ${all.map((i) => i.image).join(', ')}`);
     process.exit(0);
   }
   const result = checkImages();
   if (json) console.log(JSON.stringify(result, null, 2));
-  else if (result.ok) console.log(`이미지 ${DEMO_IMAGES.length}개 계획이 맞다: ${DEMO_IMAGES.map((i) => i.image).join(', ')}`);
+  else if (result.ok) console.log(`이미지 ${all.length}개 계획이 맞다(도구 ${DEMO_TOOL_IMAGES.length}개 포함): ${all.map((i) => i.image).join(', ')}`);
   else console.error(result.problems.join('\n'));
   process.exit(result.ok ? 0 : 1);
 }

@@ -1,0 +1,29 @@
+# F-01-10 Alertmanager 운영 무대 Argo CD Application(T3, ADR-0403 결정 2). 실제 동기화는 T4다.
+# 차트: prometheus-community/alertmanager 2.5.3 [가정, 2026-12-03 차트 저장소의 판]. 값: deploy/platform/observability/alertmanager/values.yaml.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: peaket-alertmanager
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: peaket
+    peaket.io/environment: platform
+spec:
+  project: peaket-platform
+  sources:
+    - repoURL: https://prometheus-community.github.io/helm-charts
+      chart: alertmanager
+      targetRevision: 2.5.3
+      helm:
+        releaseName: alertmanager
+        valueFiles:
+          - $values/deploy/platform/observability/alertmanager/values.yaml
+    - repoURL: https://github.com/peaket/peaket
+      targetRevision: develop
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true]
