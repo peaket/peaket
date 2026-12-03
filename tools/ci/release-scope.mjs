@@ -31,7 +31,7 @@ import { parseArgs } from 'node:util';
 
 const CLASSES = new Set(['release', 'gate', 'frozen-local']);
 // 기능 표의 행 수. 기능을 더하거나 빼면 docs/release/v1-scope.md·json과 시험 무대도 같은 커밋에서 고친다.
-const FEATURE_COUNT = 110;
+const FEATURE_COUNT = 114;
 const STATUSES = new Set(['대기', '진행', '완료', '일부 완료', '일부 구현 있음', '막힘', '동결']);
 const RELEASE_STATUSES = new Set(['진행', '완료', '일부 완료', '일부 구현 있음']);
 const GATE_STATUSES = new Set(['대기', '진행', '일부 완료', '일부 구현 있음']);

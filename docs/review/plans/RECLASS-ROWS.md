@@ -353,7 +353,26 @@
 
 ## 시험 결과
 
-구현 담당이 채운다(돌린 명령과 결과).
+- **구현**(claude-wave-rows-impl, 2026-12-04): §2 행 넷·§3 v1-scope·§4 [1]~[10]을 커밋 하나로 넣었다. 시험 파일은 고치지 않았다. 행 넷의 글과 v1-scope md 행 넷·json `features` 항목 넷은 이 계획의 원문 덩이(§2·§3.1·§3.2)와 바이트까지 같다(`cmp`로 대조). 줄 끝은 모두 LF 그대로다.
+- **바뀐 줄 수**(`git diff --numstat`): `docs/BUILD_ORDER.md` +13 −9(더한 행 4줄, 고친 줄 9줄 [2]~[10]), `docs/release/v1-scope.md` +10 −6(더한 행 4줄, 고친 줄 6줄 §3.3), `docs/release/v1-scope.json` +20 −0(`features` 16줄, `frozen` 4줄, 파일 끝 줄바꿈 그대로), `tools/ci/release-scope.mjs` +1 −1(`FEATURE_COUNT`, 그 위 주석은 뜻이 그대로 맞아 두었다). §4 끝 항목·§6 10과 같다.
+- **돌린 명령과 결과**(작업 폴더 뿌리, 커밋 전 작업 트리):
+
+| 명령 | 결과 |
+| --- | --- |
+| `node --test --test-reporter=tap tools/ci/release-scope.test.mjs` | 21개 모두 통과(실패 0) |
+| `node tools/ci/release-scope.mjs --check` | `v1 릴리스 범위 검사 통과: 기능 114개(release 39, gate 0, frozen-local 75), gates 0개, frozen 75개` |
+| `python -X utf8 tools/doc-check/check_all.py` | `오류 0, 경고 12 → 통과`(기준 트리와 같은 12개, mermaid 건너뜀 포함) |
+| `node tools/ci/records.mjs --check` | 끝 코드 0, `기록 표가 맞다`(경고는 기존 R 번호 겹침 경고뿐) |
+| `node tools/ci/ledger.mjs --check` | 끝 코드 0, `장부가 맞다(항목 4341개, 빈칸 375, ID만 958, 미검증 15)` — 기준과 같다 |
+| `node tools/ci/brief.mjs --batch <ID> --out <작업 폴더 밖>`(넷) | 넷 다 끝 코드 0. F-01-11 판정 항목 0·코드 파일 4, F-01-12 0·127, F-04-21 0·6, F-07-16 0·13 |
+| `node tools/ci/ledger.mjs --batch <ID>`(넷) | 넷 다 끝 코드 0, `범위: <ID> '-' (항목 0개, 묶음 등급 B)` |
+| `grep -n 'RECLASS-ROWS' docs/BUILD_ORDER.md` | 빈 결과(끝 코드 1) |
+| `npx eslint --no-config-lookup --rule '{…§6 8의 규칙 다섯…}' tools/ci/release-scope.mjs tools/ci/release-scope.test.mjs` | 오류 0(eslint v10.13.0) |
+| `git diff --name-only`(이 절을 채우기 전) | 네 파일(BUILD_ORDER·v1-scope md·json·`release-scope.mjs`), 이 계획 파일을 더해 다섯 |
+
+- **v1-scope 분류 표로 다시 센 값**: 행 114개, `frozen-local` 75개의 BUILD_ORDER 상태가 `동결` 17·`일부 완료` 24·`완료` 27·`대기` 7이라 §1 목록 줄의 새 수와 맞는다.
+- **계획을 읽은 법(다르게 한 곳은 없다)**: §3.3 19줄 '바꾼 뒤' 칸 끝의 괄호 `(`동결` 17개, … 17+24+27+7 = 75)`는 구현 담당에게 남긴 설명으로 읽고 문서에 옮기지 않았다. 문서 줄은 `**frozen-local 75개**: … `대기` 7개다(ADR-0418 다시 나눔과 그 새 행 넷 뒤).`까지다.
+- **전체 `node --test "tools/ci/*.test.mjs"`와 §6 9·11(ID 대조·역할 확인)**은 검증 담당 몫으로 남겼다.
 
 ## 검증
 
@@ -366,3 +385,4 @@
 | plan | claude-wave-rows-plan | claude-opus-5-5 | 2026-12-04T07:40+09:00 | 2026-12-04T08:25+09:00 |
 | test | claude-wave-rows-test | claude-opus-5-5 | 2026-12-04T08:10+09:00 | 2026-12-04T08:17+09:00 |
 | review | claude-wave-rows-test-review | claude-sonnet-5-5 | 2026-12-04T08:21+09:00 | 2026-12-04T08:30+09:00 |
+| impl | claude-wave-rows-impl | claude-opus-5-5 | 2026-12-04T08:25+09:00 | 2026-12-04T08:33+09:00 |
