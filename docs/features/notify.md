@@ -233,6 +233,7 @@ stateDiagram-v2
 - 받는 쪽 메일 서비스의 한도: Gmail은 하루 5,000통 넘게 보내는 발신자에게 SPF·DKIM·DMARC, 스팸 신고율 0.3% 미만, 마케팅·구독 메시지의 한 번 누름 수신 거부(RFC 8058)를 요구한다. 또 일정한 속도로 보내고 갑자기 몰아 보내지 말며, 한도를 넘어 4.7.28 오류를 받으면 10분 이상 쉬라고 한다(Google 발신자 안내 2026-10-30 확인). 그래서 대량 이메일은 몇 시간 창에 고르게 보내고(§5.2), 신청 알림 이메일에 한 번 누름 수신 거부를 둔다(§7.4). 네이버·다음 메일의 한도는 [확인 필요]다.
 - SES 샌드박스는 하루 200통·초당 1통이고, 운영으로 옮기면 쓰임새에 따라 한도가 정해지며 요청해 올릴 수 있다. 갑작스러운 몰림이 받는 쪽의 차단을 부르지 않게 한도를 단계적으로 올린다(AWS 문서 2026-11-26 확인).
 - **F-06-6 동결 로컬 구현(2026-11-28)**: 이메일 운영 어댑터 `SesMailTransport`를 넣었다. IAM 역할(Pod Identity)로 `ses:SendEmail`만 쓰고 정적 키를 두지 않는다. `PEAKET_NOTIFY_MAIL_PROVIDER=ses`와 `PEAKET_SES_REGION=ap-northeast-2`·`PEAKET_NOTIFY_MAIL_FROM`·`PEAKET_NOTIFY_MAIL_FROM_DOMAIN`·`PEAKET_SES_CONFIGURATION_SET`·`PEAKET_SES_SNS_TOPIC_ARN`·`PEAKET_NOTIFY_MAIL_RATE_PER_SEC`가 staging·prod 필수이고, 없거나 틀리면 시작 전에 실패한다. 발신 주소는 발신 도메인과 맞아야 하고, 본문은 평문, 머리는 `List-Unsubscribe`·`List-Unsubscribe-Post`만, 태그는 `peaket-dedup`(SHA-256 43자) 하나만 보낸다. 400은 `PERMANENT`, 401·403·404·409·429·5xx·시간 초과는 `RETRYABLE`, 300·418은 `UNKNOWN`이고 `Retry-After`를 `retryAfterMs`로 읽는다. SDK 자체 재시도는 끄고(`maxAttempts: 1`) 원장 재시도 하나만 쓴다. 실제 SES 계정·production access·도메인 검증·키는 소유자 몫이라 발송은 **미실행**이다.
+- **운영 밖 실발송의 허용 목록과 실서비스 설계(추천 적용 2026-12-04, ADR-0420)**: 실운영(`PEAKET_ENV`가 staging·prod, 또는 환경 이름 없이 `NODE_ENV=production`)이 아닌 곳에서 메일 `ses`나 문자 `solapi`를 쓰면 `PEAKET_NOTIFY_TEST_ALLOWLIST`(실제로 받아도 되는 번호·주소 목록)가 필수다. 메일이면 주소 하나 이상, 문자면 번호 하나 이상이 있어야 하고, 없으면 시작 전에 멈춘다. 데모 D 이미지처럼 `NODE_ENV=production`이어도 `PEAKET_ENV=demo`면 운영 밖이다. 웹 푸시는 사용자가 구독한 브라우저에만 가므로 이 목록 대상이 아니다. SES identity·DKIM·configuration set·SNS 결과 토픽·웹훅 구독·발송 IAM은 Terraform 모듈 `infra/modules/notify-ses`가, 발송 워커 값과 비밀 참조는 배포 단위 `core-notify-sender`가 맡는다(실행하지 않는 T3). 켜기·키 교체 절차는 런북 `F-06-6-notify-providers.md`(runbooks 폴더, 예정)다.
 
 **알림톡·문자**: 업체는 **Solapi**로 정했다(2026-11-26, ADR-0387). 계정·발신번호 등록·카카오 채널(`pfId`)·템플릿 심사가 끝나기 전에는 켜지 않고, 그 전에는 이메일과 웹 푸시로만 보낸다. 신청 알림에는 쓰지 않는다(docs/design/d5 §9.1.1). 쓰는 곳은 §4.8(예매 확정)과 §8이다.
 
@@ -442,7 +443,7 @@ docs/design/d5 §9.1의 '예매 확인서(발권)' 줄을 보내는 길이다. �
 **입구**
 
 - `gw-partner`의 웹훅 입구(`gw-partner-webhooks` HTTPRoute)에 `/v1/notify-webhooks/ses`(SNS)와 `/v1/notify-webhooks/solapi` 규칙을 더해 core-svc로 보낸다. 쿠키·`Origin` 없이 받고, IP별 레이트 리밋·본문 상한(SNS 256KiB·Solapi 32KiB, 소유자 결정 2026-12-03)·5초 응답·WAF·캐시 금지를 둔다. 본문 상한은 게이트웨이(두 경로를 규칙 둘로 나눠 규칙마다 상한)와 core-svc 받는 층이 같은 값으로 지키고, 넘으면 본문을 해석하기 전에 413이다.
-- **SES SNS**: 구독은 인프라가 미리 만든다. 받은 `TopicArn`이 기대 값인지, `SigningCertURL` 호스트가 `sns.<리전>.amazonaws.com`인지, 서명과 `MessageId`가 맞는지 검증한다. 임의 URL을 받아 가지 않는다. `SubscriptionConfirmation`은 기대한 토픽일 때만 확인한다.
+- **SES SNS**: 구독은 인프라가 미리 만든다. 받은 `TopicArn`이 기대 값인지, `SigningCertURL` 호스트가 `sns.<리전>.amazonaws.com`인지, 서명과 `MessageId`가 맞는지 검증한다. 임의 URL을 받아 가지 않는다. 구독 확인은 서비스가 하지 않는다(추천 적용 2026-12-04, ADR-0420 결정 5): `SubscriptionConfirmation`은 서명 문자열에 `Token`을 넣어 확인하고, 토픽·인증서 주소·서명이 모두 맞으면 403으로 거절하면서 `topicArn`·`token`만 운영 로그 한 줄(`notify-sns-subscription-pending`)에 남긴다. `SubscribeURL`은 부르지 않는다. 운영자가 그 값으로 `aws sns confirm-subscription --authenticate-on-unsubscribe true`를 부른다.
 - **Solapi**: `X-Solapi-Signature`(`t=<unix 초>,v1=<HMAC-SHA256 hex>`)를 Secrets Manager의 웹훅 비밀로 검증한다. 서명 키는 `SHA1(secret)`의 소문자 hex 문자열이고, HMAC은 `<t>.<원문 본문>` 바이트에 건다. `t`가 5분 밖이면 거절하고, `X-Solapi-Event-Name`이 `SINGLE-REPORT`인지 확인한다. 본문은 JSON 배열이며 `statusCode` 4000=성공, 5000=실패만 반영한다. 가능하면 Solapi가 알려 준 발신 IP 대역도 허용 목록에 둔다. 5초 안에 200을 돌려주고 실제 처리는 비동기로 한다.
 
 **표와 상태**
@@ -924,6 +925,8 @@ docs/architecture.md §8.4의 운영 확인 계측 표다. SLI는 실제로 재�
 | 밤·광고 규칙이 지켜진다 | `notify_suppressed_total{reason}`(night·quiet_ad·unsubscribed·expired), `notify_ad_sent_quiet_hours_total` | 없다 | 알림 규칙 | `notify_ad_sent_quiet_hours_total`가 0보다 크면 SEV2(`kind` legal) | N-T3·N-T4 |
 | 이메일 평판이 나빠지지 않는다 | Amazon SES configuration set 이벤트(SNS)의 반송·스팸 신고 수 | 없다 | 알림 채널 | 하루 스팸 신고율 0.1% [가정] 초과 SEV3(`kind` hygiene). Google 안내의 '0.1% 아래 유지, 0.3% 피하기'를 따른다 | N-T13 |
 | 파트너 웹훅이 간다 | `webhook_delivery` 상태별 수, `webhook_endpoint_failing`(계속 실패하는 엔드포인트 수) | 없다 | 발송 원장 | DEAD 1건이면 SEV3(ADR-0078), 서명 비밀을 읽지 못하면 SEV3 | V-T24·V-T34 |
+| SES 결과 구독이 확인됐다(ADR-0420) | 운영 로그 `notify-sns-subscription-pending`(`topicArn`·`token`), `notify_provider_webhook_rejected_total{provider="ses", reason="SUBSCRIPTION_CONFIRMATION"}` | 없다 | 알림 채널 | 경보 없음. 켜기 런북의 확인 단계에서 본다 | SNS 구독 상태가 '확인됨'이고 시험 발송의 `Delivery` 사건이 원장에 붙는다 |
+| 운영 밖 실발송이 허용 목록 안에서만 나간다(ADR-0420) | 시작 거부 오류(`PEAKET_NOTIFY_TEST_ALLOWLIST`), 목록 밖 수신자의 `DEAD`(`test-recipient-not-allowed`) | 없다 | 발송 원장 | 경보 없음(데모·로컬 전용) | 데모를 켠 뒤 목록 밖 주소로 낸 시험 작업 하나가 대행사를 부르지 않고 `DEAD`다 |
 
 - 공연 리포트(R1)에 오픈 알림 발송 합계(단계별 대상·보냄·건너뜀·만료), 푸시 서비스별 429 비율, ③ 창 안 초당 발송 수를 남긴다. 바깥 한도의 [추정]을 실제 값으로 바꾸는 근거다.
 - **대행사 결과 웹훅(F-06-6, 2026-11-28)**: `notify_provider_events_total{provider,kind,result}`(받은 사건)와 `notify_provider_webhook_rejected_total{provider,reason}`(거절)를 둔다. 라벨 값은 provider(ses·solapi)·kind(BOUNCE·COMPLAINT·DELIVERY·SMS_DELIVERED·SMS_FAILED)·result(accepted·ignored)·reason(서명·토픽·인증서·시각·모양·상한·구독 확인)뿐이고 계정·주소·전화번호·메시지 ID를 쓰지 않는다. 연속 거절은 SEV3 후보이고, 반송·스팸 신고를 신청 삭제로 잇는 일은 `notification_delivery.provider_message_id` 조회 인덱스가 필요해 F-06-9·소유자 몫으로 남긴다.
