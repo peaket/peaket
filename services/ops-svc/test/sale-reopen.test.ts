@@ -7,7 +7,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { HttpSaleReopen, SALE_REOPEN_REASON, saleReopenCommandId } from '../src/adapters/http-sale-reopen.js';
 import { AppModule } from '../src/app.module.js';
 import { MemoryAuditChain } from '../src/modules/audit/index.js';
-import type { SaleReopenPort } from '../src/modules/commands/index.js';
+import { COMMAND_STORE, MemoryCommandStore, type NewCommand, type SaleReopenPort } from '../src/modules/commands/index.js';
 import { FakeIdentity, quiet } from './support.js';
 
 const NOW = Date.parse('2026-12-03T01:00:00.000Z');
@@ -121,5 +121,91 @@ describe('F-07-4 판매 중지 표시 풀기 내부 HTTP', () => {
     const svc = await harness();
     const r = await reopenRequest(svc, { productionId: randomUUID(), eventIds: [randomUUID()] });
     expect(r.statusCode).toBe(503);
+  });
+});
+
+// 재개 표시 풀기 거절(ADR-0412, F-07-4 계획 '잔여 2026-12-03 ②'). 정비가 승인 상태를 읽은 뒤 새 판매 중지가 집행되면(purchase·queue를 막은 뒤
+// core를 내리기 전) 풀기가 그 새 표시를 풀 수 있었다(ADR-0401 남는 위험). 판매 중지 화면은 공연의 취소 아닌 회차마다 SALE_STOP을 만든다
+function memoryStore(svc: Awaited<ReturnType<typeof harness>>): MemoryCommandStore {
+  const found: unknown = svc.app.get(COMMAND_STORE);
+  if (!(found instanceof MemoryCommandStore)) throw new Error('메모리 조립의 명령 저장소가 아니다');
+  return found;
+}
+
+/** 판매 중지·재개·규모 명령 한 줄. TWO면 승인 대기, ONE이면 승인됨(실행 전)이다 */
+async function saleCommand(store: MemoryCommandStore, type: 'SALE_STOP' | 'SALE_RESUME' | 'SCALE_CHANGE', eventId: string, approvalMode: 'ONE' | 'TWO'): Promise<string> {
+  const commandId = randomUUID();
+  const input: NewCommand = {
+    commandId,
+    type,
+    reason: '시험용 판매 중지·재개',
+    params: type === 'SCALE_CHANGE' ? { eventId, scale: 'MEDIUM', reason: '규모 올리기' } : { eventId, reasonCode: 'FRAUD_SUSPECTED' },
+    requestedBy: randomUUID(),
+    requestedRole: 'operator',
+    eventId,
+    nowMs: NOW,
+    approvalMode,
+  };
+  await store.insert(input);
+  return commandId;
+}
+
+const CONFLICT = { type: 'https://peaket.example/problems/sale-suspension-conflict', status: 409, title: '판매 승인 상태와 맞지 않습니다' };
+
+describe('LCH-090 재개 표시 풀기 거절(F-07-4 잔여 ②, ADR-0412)', () => {
+  test('R-T23 ④ ⑨ 재개 표시 풀기는 보낸 회차에 판매 중지가 승인 대기·실행 중이면 409 sale-suspension-conflict로 거절하고 purchase·queue를 부르지 않는다', async () => {
+    const reopen = new RecordingReopen();
+    const svc = await harness(reopen);
+    const store = memoryStore(svc);
+    const productionId = randomUUID();
+    const open = randomUUID();
+    const cases: [string, string, (eventId: string) => Promise<string>][] = [
+      ['승인 대기', 'PENDING_APPROVAL', (eventId) => saleCommand(store, 'SALE_STOP', eventId, 'TWO')],
+      ['승인됨·실행 전', 'APPROVED', (eventId) => saleCommand(store, 'SALE_STOP', eventId, 'ONE')],
+      ['실행 중', 'DISPATCHED', async (eventId) => (await store.markDispatched(await saleCommand(store, 'SALE_STOP', eventId, 'ONE'), NOW)).commandId],
+    ];
+    for (const [label, state, prepare] of cases) {
+      const stopped = randomUUID();
+      const commandId = await prepare(stopped);
+      expect((await store.find(commandId))?.state, label).toBe(state);
+      // 막힌 회차가 목록 뒤에 있어도 앞 회차까지 풀지 않는다(한 번에 거절)
+      const r = await reopenRequest(svc, { productionId, eventIds: [open, stopped] });
+      expect(r.statusCode, label).toBe(409);
+      expect(JSON.parse(r.payload), label).toMatchObject(CONFLICT);
+    }
+    expect(reopen.calls).toEqual([]);
+  });
+
+  test('R-T23 ④ ⑩ 끝났거나 반려·실패한 판매 중지, 목록 밖 회차의 판매 중지, 승인 대기 판매 재개는 재개 표시 풀기를 막지 않는다', async () => {
+    const reopen = new RecordingReopen();
+    const svc = await harness(reopen);
+    const store = memoryStore(svc);
+    const productionId = randomUUID();
+    const succeeded = randomUUID();
+    const failed = randomUUID();
+    const rejected = randomUUID();
+    const resumePending = randomUUID();
+    const scalePending = randomUUID();
+    const done = await saleCommand(store, 'SALE_STOP', succeeded, 'ONE');
+    await store.markDispatched(done, NOW);
+    await store.markSucceeded(done, { suspended: true }, NOW);
+    const broken = await saleCommand(store, 'SALE_STOP', failed, 'ONE');
+    await store.markDispatched(broken, NOW);
+    await store.markDispatchFailed(broken, 'purchase-svc sale suspension 503', NOW);
+    const refused = await saleCommand(store, 'SALE_STOP', rejected, 'TWO');
+    expect(await store.reject(refused, randomUUID(), 'commander', '근거 부족', NOW)).toMatchObject({ status: 'APPLIED' });
+    await saleCommand(store, 'SALE_RESUME', resumePending, 'TWO');
+    await saleCommand(store, 'SCALE_CHANGE', scalePending, 'TWO');
+    // 목록 밖 회차의 승인 대기 판매 중지
+    await saleCommand(store, 'SALE_STOP', randomUUID(), 'TWO');
+    expect((await store.find(done))?.state).toBe('SUCCEEDED');
+    expect((await store.find(broken))?.state).toBe('FAILED');
+    expect((await store.find(refused))?.state).toBe('REJECTED');
+
+    const eventIds = [succeeded, failed, rejected, resumePending, scalePending];
+    const r = await reopenRequest(svc, { productionId, eventIds });
+    expect(r.statusCode, r.payload).toBe(200);
+    expect(JSON.parse(r.payload)).toEqual({ reopened: 5 });
+    expect(reopen.calls).toEqual([{ productionId, eventIds }]);
   });
 });

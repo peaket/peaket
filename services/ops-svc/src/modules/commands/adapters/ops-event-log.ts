@@ -147,6 +147,10 @@ export class OpsEventStore extends CommandStoreBase {
     return this.inner.pendingSaleSuspensions(eventIds);
   }
 
+  saleStopsInFlight(eventIds: readonly string[]): Promise<readonly string[]> {
+    return this.inner.saleStopsInFlight(eventIds);
+  }
+
   dueForCompare(nowMs: number, limit: number): Promise<readonly string[]> {
     return this.inner.dueForCompare(nowMs, limit);
   }

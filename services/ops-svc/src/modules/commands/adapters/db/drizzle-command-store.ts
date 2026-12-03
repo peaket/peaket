@@ -5,7 +5,7 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { DATABASE, IDEMPOTENCY_RECORD_TABLE, IDEMPOTENCY_RETENTION_MS, IdempotencyStore, idempotencyKeyReused, type Database, type DbTransaction } from '@peaket/platform';
 import { sql, type SQL } from 'drizzle-orm';
-import { AUTO_EXPIRE_TYPES, type Command, type CommandIdempotency, type CommandState, type CommandType, type NewCommand } from '../../domain/command.js';
+import { AUTO_EXPIRE_TYPES, SALE_STOP_IN_FLIGHT_STATES, type Command, type CommandIdempotency, type CommandState, type CommandType, type NewCommand } from '../../domain/command.js';
 import { planCreation } from '../../domain/command-writes.js';
 import { DuplicateCommandActor, type ActorSide, type CommandDueKind, type CommandListQuery, type CommandPage, type CommandPatch, type CommandWriter, type NewCommandApproval, type NewCommandEvent } from '../../domain/ports.js';
 import { appendAuditIn } from '../../../audit/audit.js';
@@ -410,6 +410,22 @@ export class DrizzleCommandStore extends CommandStoreBase {
         select distinct event_id::text as event_id from ops_command
          where event_id in (${sql.join(eventIds.map((id) => sql`${id}::uuid`), sql`, `)})
            and type in ('SALE_STOP', 'SALE_RESUME') and state = 'PENDING_APPROVAL'`)
+    ).rows as { event_id: string }[];
+    return rows.map((r) => r.event_id);
+  }
+
+  /**
+   * 그 회차들 가운데 SALE_STOP이 승인 대기·실행 중인 회차 ID(재승인 뒤 판매 중지 표시 풀기 거절, ADR-0412).
+   * 상태 조건은 상태 색인(ops_command_state_idx)으로 좁힌다(승인 대기·실행 중 명령은 몇 줄뿐이다)
+   */
+  async saleStopsInFlight(eventIds: readonly string[]): Promise<readonly string[]> {
+    if (eventIds.length === 0) return [];
+    const rows = (
+      await this.database.db.execute(sql`
+        select distinct event_id::text as event_id from ops_command
+         where state in (${sql.join(SALE_STOP_IN_FLIGHT_STATES.map((s) => sql`${s}`), sql`, `)})
+           and type = 'SALE_STOP'
+           and event_id in (${sql.join(eventIds.map((id) => sql`${id}::uuid`), sql`, `)})`)
     ).rows as { event_id: string }[];
     return rows.map((r) => r.event_id);
   }

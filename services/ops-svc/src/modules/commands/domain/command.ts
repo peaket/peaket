@@ -82,6 +82,12 @@ export const COMMAND_STATES = [
 export type CommandState = (typeof COMMAND_STATES)[number];
 
 /**
+ * 재승인 뒤 판매 중지 표시 풀기를 막는 SALE_STOP 상태: 승인 대기와 실행 중(승인됨·보냄)이다(ADR-0412 결정 1).
+ * FAILED는 넣지 않는다(끝 상태로 가는 전이가 없어 버려진 실패가 끝없이 막고, 다시 시도는 DISPATCHED를 지나 판매를 다시 막는다)
+ */
+export const SALE_STOP_IN_FLIGHT_STATES: readonly CommandState[] = ['PENDING_APPROVAL', 'APPROVED', 'DISPATCHED'];
+
+/**
  * 안전 한계(ADR-0340 결정 9, control-tower §3·§4). 정적 설정이라 운영 명령으로 바꾸지 못한다.
  * 명령 1 목표의 그 회차 결제사 상한은 원천이 생긴 뒤 더한다(BAT-355 계획 '감독에게' 1)
  */

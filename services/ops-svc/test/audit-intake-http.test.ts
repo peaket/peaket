@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { createService, fakeClock } from '@peaket/platform';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import { MemoryAuditChain } from '../src/modules/audit/index.js';
+import { AuditRecordIntakeBody, MemoryAuditChain, MemoryAuditIntakeStore, intakeRecordOf } from '../src/modules/audit/index.js';
 import { FakeIdentity, quiet } from './support.js';
 
 const NOW = Date.parse('2026-11-22T07:00:00.000Z');
@@ -80,5 +80,41 @@ describe('OPS-270 다른 서비스의 감사 기록 받기', () => {
     expect(h.audit.entries[0]!.record.payload).toEqual({ ...good.payload, eventKey: good.eventKey, occurredAt: good.occurredAt, actorRef: SYSTEM_REF, actorRole: 'system' });
     const second = await h.post(auth, disclosure(eventId, { eventKey: `shuffle-commit:${eventId}:1:${'cd'.repeat(32)}`, payload: { ...good.payload, group: 1, commit: 'cd'.repeat(32) } }));
     expect(JSON.parse(second.payload)).toEqual({ accepted: true, duplicate: false, seq: 2 });
+  });
+});
+
+// 메모리 저장소는 memory 조립과 단위 시험이 쓰는 DB 저장소의 짝이다. 겹쳐 온 받기에도 DB 저장소(사건 키 행 on conflict, 실제 DB 시험은
+// test-int/audit-chain-mac.int.test.ts)와 같은 답을 내야 한다(BAT-355 계획 '잔여 2026-12-03' ③). 응답을 기다리지 않고 둘을 함께 불러 겹치게 한다
+describe('OPS-270 겹쳐 온 감사 기록 받기(메모리 저장소)', () => {
+  const recordOf = (eventId: string, group: 'lobby' | number, commit: string) =>
+    AuditRecordIntakeBody.parse({
+      eventKey: `shuffle-commit:${eventId}:${group}:${commit}`,
+      recordType: 'SHUFFLE_COMMIT_DISCLOSED',
+      recordId: eventId,
+      payload: { eventId, group, commit, chain: 'quicknet', round: 7, algorithm: 'shuffle-v1' },
+      occurredAt: new Date(NOW - 1_000).toISOString(),
+    });
+
+  test('OPS-270 ② 같은 eventKey가 겹쳐 와도 메모리 저장소도 체인 행 하나이고 두 응답의 seq가 같으며 하나만 duplicate다', async () => {
+    const chain = new MemoryAuditChain();
+    const store = new MemoryAuditIntakeStore(chain);
+    const body = recordOf(randomUUID(), 'lobby', 'ab'.repeat(32));
+    const answers = await Promise.all([store.accept(body.eventKey, intakeRecordOf(body, NOW)), store.accept(body.eventKey, intakeRecordOf(body, NOW))]);
+    expect(answers).toHaveLength(2);
+    expect(answers).toEqual(expect.arrayContaining([{ seq: 1, duplicate: false }, { seq: 1, duplicate: true }]));
+    expect(chain.entries.map((e) => [e.seq, e.record.payload.eventKey])).toEqual([[1, body.eventKey]]);
+  });
+
+  test('OPS-270 ③ 다른 eventKey가 겹쳐 오면 저마다 제 기록의 seq를 돌려준다', async () => {
+    const chain = new MemoryAuditChain();
+    const store = new MemoryAuditIntakeStore(chain);
+    const eventId = randomUUID();
+    const bodies = [recordOf(eventId, 'lobby', 'ab'.repeat(32)), recordOf(eventId, 1, 'cd'.repeat(32)), recordOf(eventId, 2, 'ef'.repeat(32))];
+    const answers = await Promise.all(bodies.map((b) => store.accept(b.eventKey, intakeRecordOf(b, NOW))));
+    expect(answers.map((a) => a.duplicate)).toEqual([false, false, false]);
+    expect(answers.map((a) => a.seq).sort()).toEqual([1, 2, 3]);
+    // 응답의 seq가 가리키는 체인 행이 그 요청의 사건 키다(남의 seq를 돌려주지 않는다)
+    const keyAt = new Map(chain.entries.map((e) => [e.seq, e.record.payload.eventKey]));
+    expect(answers.map((a) => keyAt.get(a.seq))).toEqual(bodies.map((b) => b.eventKey));
   });
 });
