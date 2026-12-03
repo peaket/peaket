@@ -1,6 +1,6 @@
 # ADR-0422: 예매 제한 승인이 두 곳 반영을 기다리고 처리 기한 뒤 실행 실패가 되며, 반영 실패 경보·남용 표시의 사람 확인 제한·소명 계정 링크 파기를 둔다(2026-12-04)
 
-- **상태**: 초안(2026-12-04, 기능 F-06-4(GAT-310) 계획 담당이 씀. 감독이 확인하면 '채택(추천 적용)'으로 바꾼다. 결정 4의 [가정] 값(제한 30일·소명 기한 3일·30일 창)과 결정 4를 이 묶음에서 할지는 사람 확인 대상이다)
+- **상태**: 채택(2026-12-04, 추천 적용, wave-cs 갈래 감독 결정. 기능 F-06-4(GAT-310) 계획 담당이 썼다. 결정 4(남용 표시)는 단계 줄 GAT-310의 '취소·양도 남용 표시 확인'이 코드 없음으로 끝나 이 묶음에서 한다. 결정 4의 [가정] 값(제한 30일·소명 기한 3일·셈 창 30일)은 정본 '최근 1개월'·'1일 이상'·POL-046 ③에서 가져온 추천 값이고, 소유자가 바꾸면 값만 고친다)
 - **관련**: [docs/features/transfer-refund.md](../features/transfer-refund.md) §3.2·§7.1·§7.2(T14~T16)·§7.4·§11(R-T13·R-T34)·§13, [docs/features/queue-admission.md](../features/queue-admission.md) §6 '예매 제한 확인', [docs/features/bot-defense.md](../features/bot-defense.md) §12 'CS 처리 첫 구현'·§15, [docs/observability.md](../observability.md) §5 SEV3 줄, [docs/data.md](../data.md) `approval_request`·`booking_restriction`·`booking_restriction_dispatch`·`appeal_account`·§6 '소명 본문', [ADR-0046](0046-cancel-transfer-refund-approvals.md) 결정 9, [ADR-0364](0364-cs-inbox-business-days-deadlines-and-assignment.md) 결정 1·5·6, [ADR-0415](0415-booking-restriction-dispatch-outbox-and-appeal-account-hold.md), [ADR-0418](0418-step-lines-close-at-target-grade.md), 계획 [docs/review/plans/F-06-4.md](../review/plans/F-06-4.md) '남은 몫 2026-12-04(ADR-0418)'
 - **관련 ID**: GAT-310, R-T13, R-T30, R-T34, Q-T59
 
