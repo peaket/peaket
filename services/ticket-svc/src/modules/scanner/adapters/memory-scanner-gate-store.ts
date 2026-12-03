@@ -1,6 +1,6 @@
 // 시험·로컬용 스캐너 목록·스캔·이상 표시 저장소. 운영은 DrizzleScannerGateStore다.
 import { randomUUID } from 'node:crypto';
-import type { DeviceKeyStore } from '../../ticket/index.js';
+import { TicketEventOutbox, type DeviceKeyStore, type EntryScannedRecord, type TransferEventCodec, type TransferOutboxMessage } from '../../ticket/index.js';
 import type { ScannerGateStore } from '../domain/ports.js';
 import type { PartnerGateSummary } from '../domain/partner-gate.js';
 import type {
@@ -21,6 +21,10 @@ import type {
 export interface ScannerGateTicketSeed {
   ticketId: string;
   eventId: string;
+  /** ENTRY_SCANNED Outbox의 주문 칸(없으면 빈 값) */
+  orderId?: string;
+  /** ENTRY_SCANNED Outbox의 보유자 칸(없으면 빈 값) */
+  accountId?: string;
   seatId: string;
   /** 사람이 읽는 좌석 이름(없으면 seatId로 물러난다, F-05-12 O-T2 ②) */
   seatLabel?: string;
@@ -95,9 +99,17 @@ export class MemoryScannerGateStore implements ScannerGateStore {
   readonly entryCloses = new Map<string, number>();
   /** 시험·로컬용 부스 재발급 건수 대역(booth_authorization USED). 운영은 DrizzleScannerGateStore가 표에서 센다 */
   readonly boothCounts = new Map<string, number>();
+  /** 시험·로컬용 trade.tickets Outbox 대역(운영은 outbox 표에 쓴다) */
+  readonly events: TransferOutboxMessage[] = [];
+  readonly #outbox: TicketEventOutbox;
   readonly #policyChains = new Map<string, Promise<unknown>>();
 
-  constructor(private readonly deviceKeys?: DeviceKeyStore) {}
+  constructor(
+    private readonly deviceKeys?: DeviceKeyStore,
+    options: { readonly outboxCodec?: TransferEventCodec } = {},
+  ) {
+    this.#outbox = new TicketEventOutbox(options.outboxCodec === undefined ? {} : { codec: options.outboxCodec });
+  }
 
   seedTicket(t: ScannerGateTicketSeed): void {
     this.tickets.set(t.ticketId, { ...t });
@@ -244,6 +256,8 @@ export class MemoryScannerGateStore implements ScannerGateStore {
     const acceptedIds: string[] = [];
     const duplicateIds: string[] = [];
     const createdFlags: GateFlagView[] = [];
+    /** 같은 묶음 안에서 뒤 기록이 앞 기록을 내리면(C1-03) 내보내기 전에 판정을 고친다 */
+    const outboxByScan = new Map<string, EntryScannedRecord>();
     const stale = new Set(i.staleVersionIds ?? []);
     for (const scan of i.scans) {
       if (this.scans.has(scan.id)) {
@@ -360,8 +374,24 @@ export class MemoryScannerGateStore implements ScannerGateStore {
         const flag = this.#createFlag(i.eventId, old.ticketId, 'DUPLICATE', old.knownSeq, i.nowMs, stateSeq ?? null, old.id);
         createdFlags.push(this.#flagView(flag));
         this.#appendChange(i.eventId, 'FLAG', { v: 1, flagId: flag.flagId, ticketId: flag.ticketId, kind: flag.kind, status: flag.status });
+        const before = outboxByScan.get(old.id);
+        if (before) outboxByScan.set(old.id, { ...before, scanResult: 'REJECT', reason: 'ALREADY_IN' });
       }
+      outboxByScan.set(scan.id, {
+        scanId: scan.id,
+        ticketId: scan.ticketId,
+        eventId: i.eventId,
+        orderId: ticket?.orderId ?? '',
+        accountId: ticket?.accountId ?? '',
+        scanResult: result,
+        ...(reason === undefined ? {} : { reason }),
+        gateZone: scan.gateZone ?? ticket?.gateZone ?? '',
+        direction: scan.direction,
+        scannedAtMs: corrected,
+        occurredAtMs: corrected,
+      });
     }
+    this.events.push(...[...outboxByScan.values()].flatMap((e) => this.#outbox.entryScanned(e)));
     return { acceptedIds, flags: createdFlags, resyncRequired: stale.size > 0, staleIds: [...stale], duplicateIds };
   }
 

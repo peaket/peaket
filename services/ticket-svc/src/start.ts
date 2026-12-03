@@ -142,15 +142,15 @@ export async function start(o: StartOptions): Promise<StartedService> {
   // 스캐너 가드 거절 이유 지표(O-T37 ⑨). 서비스 지표 묶음은 createService 뒤에 생기므로 그때 잇는다
   let scannerRejections: Counter<'service' | 'reason'> | undefined;
   try {
-    const gateStore = new DrizzleScannerGateStore(database);
     // trade.tickets Outbox 값은 Confluent Avro다(ADR-0357). local·ci·demo는 계약의 고정 스키마 ID, 그 밖은 ConfigMap이 필수다
     const localEnv = env.PEAKET_ENV === 'local' || env.PEAKET_ENV === 'ci' || env.PEAKET_ENV === 'demo';
     const schemaIds = localEnv ? localSchemaIds : readSchemaIdsFile(env);
     const transferEventCodec = ticketEventCodec(
       createAvroEncoder({ schemaIds, schemas: avroSchemas, produces: [{ topic: 'trade.tickets', record: 'peaket.trade.TicketEvent' }] }),
     );
+    const gateStore = new DrizzleScannerGateStore(database, { outboxCodec: transferEventCodec, clock: systemClock });
     const shiftStore = new DrizzleScannerShiftStore(database);
-    const entryCloseStore = new DrizzleEntryCloseStore(database);
+    const entryCloseStore = new DrizzleEntryCloseStore(database, { outboxCodec: transferEventCodec, clock: systemClock });
     const boothStore = new DrizzleBoothStore({ database });
     const deviceKeyStore = new DrizzleDeviceKeyStore({ database, changes: gateStore, booth: boothStore });
     const store = new DrizzleTicketStore({ database, changes: gateStore, deviceKeys: deviceKeyStore, clock: systemClock, outboxCodec: transferEventCodec });

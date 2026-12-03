@@ -47,7 +47,7 @@ export { MemoryBoothAttemptLimiter } from './adapters/memory-booth-attempt-limit
 export { RedisBoothAttemptLimiter } from './adapters/redis-booth-attempt-limiter.js';
 export { TransferError, Transfers, type TransferReauthGate, type TransferStore, type TransferAct, type TransferOp } from './application/transfers.js';
 export { TransferWithdrawal, type TransferWithdrawalDeps, type TransferWithdrawalResult } from './application/account-withdrawal.js';
-export { TRANSFER_EVENT_TOPIC, TransferOutbox, type TransferEventCodec } from './application/transfer-outbox.js';
+export { TRANSFER_EVENT_TOPIC, TransferOutbox, type TransferEventCodec, type TransferOutboxMessage } from './application/transfer-outbox.js';
 export {
   TRANSFER_NOTICE_EVERY_MS,
   TRANSFER_NOTICE_LEASE_MS,
@@ -68,6 +68,7 @@ export {
 } from './domain/transfer-notice.js';
 export { noticesOf as transferNoticesOf } from './domain/transfer-notice.js';
 export { ticketEventOf, transferEventKeyOf, type TransferEventRecord, type TransferEventType } from './domain/transfer-events.js';
+export { TicketEventOutbox, ticketEventKeyOf, type EntryClosedRecord, type EntryScanDirection, type EntryScannedRecord, type EntryScanResult } from './domain/ticket-event-outbox.js';
 export { HttpTransferNoticeSink, TRANSFER_NOTICE_PATH } from './adapters/http-transfer-notice-sink.js';
 export { transferEventWithdrawalHandlers, transferWithdrawalHandlers, type TransferEventWithdrawalUseCases, type TransferWithdrawalUseCases } from './inbound/transfer-withdrawal.grpc.js';
 export { TransfersController } from './inbound/transfers.controller.js';

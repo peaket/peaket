@@ -1,9 +1,10 @@
 ﻿// 운영 스캐너 목록·변경분·스캔·이상 표시 저장소(Drizzle, BUILD_ORDER GAT-180·GAT-190).
 // 목록은 REPEATABLE READ 한 스냅샷에서 scanner_seq와 내용을 함께 읽고(offline-gate §6.3),
 // 스캔 판정·이상 표시·변경 기록은 한 트랜잭션에서 끝낸다. 티켓 표는 ticket 모듈 소유라 이름으로만 읽는다.
-import type { Database, DbTransaction } from '@peaket/platform';
+import { systemClock, writeOutbox, type Clock, type Database, type DbTransaction } from '@peaket/platform';
 import { and, asc, eq, gte, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
+import { TicketEventOutbox, type EntryScannedRecord, type TransferEventCodec } from '../../../ticket/index.js';
 import type { ScannerGateStore } from '../../domain/ports.js';
 import type { PartnerGateSummary } from '../../domain/partner-gate.js';
 import type {
@@ -24,11 +25,19 @@ import { gateFlag, gateFlagScan, scanEvent, scannerChange, scannerEventPolicy, s
 
 interface TicketRow {
   id: string;
+  account_id: string;
+  order_id: string;
   seat_id: string;
   seat_label?: string | null;
   gate_zone: string;
   status: ScannerTicketStatus;
   cancelled_at?: Date | string | null;
+}
+
+export interface DrizzleScannerGateStoreOptions {
+  /** trade.tickets 인코더(ADR-0357). 없으면 시험·로컬용 JSON */
+  readonly outboxCodec?: TransferEventCodec;
+  readonly clock?: Clock;
 }
 
 interface LatestScanRow {
@@ -91,7 +100,16 @@ const flagView = (r: FlagRow): GateFlagView => ({
 });
 
 export class DrizzleScannerGateStore implements ScannerGateStore {
-  constructor(private readonly database: Database) {}
+  readonly #outbox: TicketEventOutbox;
+  readonly #clock: Clock;
+
+  constructor(
+    private readonly database: Database,
+    options: DrizzleScannerGateStoreOptions = {},
+  ) {
+    this.#outbox = new TicketEventOutbox(options.outboxCodec === undefined ? {} : { codec: options.outboxCodec });
+    this.#clock = options.clock ?? systemClock;
+  }
 
   /** 티켓 발권·취소 트랜잭션에서도 부른다. 회차 카운터를 올리고 변경 기록을 같은 트랜잭션에 넣는다. */
   append(tx: DbTransaction, eventId: string, kind: string, payload: Record<string, unknown>): Promise<number> {
@@ -318,6 +336,8 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
       const acceptedIds: string[] = [];
       const duplicateIds: string[] = [];
       const flags: GateFlagView[] = [];
+      /** 같은 묶음 안에서 뒤 기록이 앞 기록을 내리면(C1-03) 내보내기 전에 판정을 고친다 */
+      const outboxByScan = new Map<string, EntryScannedRecord>();
       const stale = new Set(i.staleVersionIds ?? []);
       const makeFlag = async (ticket: TicketRow | undefined, ticketId: string, kind: GateFlagKind, knownSeq: number, scanId: string, awarenessBase?: number | null): Promise<void> => {
         const flagId = randomUUID();
@@ -354,7 +374,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${i.eventId} || ':' || ${scan.ticketId}, 0))`);
         const ticket = (
           (await tx.execute(sql`
-            select t.id, t.seat_id, t.seat_label, t.gate_zone, t.status,
+            select t.id, t.account_id, t.order_id, t.seat_id, t.seat_label, t.gate_zone, t.status,
                    (select min(c.cancelled_at) from ticket_cancellation c where c.ticket_id = t.id) as cancelled_at
             from ticket t where t.event_id = ${i.eventId} and t.id = ${scan.ticketId} limit 1
           `)).rows as unknown as TicketRow[]
@@ -489,8 +509,26 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
           await tx.execute(sql`update scan_event set result = 'REJECT', reason = 'ALREADY_IN', flag = 'DUPLICATE' where event_id = ${i.eventId} and id = ${old.id}`);
           // 내려간 기록은 새로 정상이 된 기록의 state_seq와 견준다
           await makeFlag(ticket, scan.ticketId, 'DUPLICATE', Number(old.known_seq), old.id, stateSeq ?? null);
+          const before = outboxByScan.get(old.id);
+          if (before) outboxByScan.set(old.id, { ...before, scanResult: 'REJECT', reason: 'ALREADY_IN' });
         }
+        // 올린 기록마다 ENTRY_SCANNED를 남긴다. 티켓을 모르는 기록은 계약의 필수 문자열 칸을 빈 값으로 둔다
+        outboxByScan.set(scan.id, {
+          scanId: scan.id,
+          ticketId: scan.ticketId,
+          eventId: i.eventId,
+          orderId: ticket?.order_id ?? '',
+          accountId: ticket?.account_id ?? '',
+          scanResult: result,
+          ...(reason === undefined ? {} : { reason }),
+          gateZone: scan.gateZone ?? ticket?.gate_zone ?? '',
+          direction: scan.direction,
+          scannedAtMs: corrected,
+          occurredAtMs: corrected,
+        });
       }
+      // Outbox는 업무 변경 뒤 같은 트랜잭션의 마지막 문장으로 넣는다(ADR-0116 결정 3)
+      await writeOutbox(tx, this.#clock, [...outboxByScan.values()].flatMap((e) => this.#outbox.entryScanned(e)));
       return { acceptedIds, flags, resyncRequired: stale.size > 0, staleIds: [...stale], duplicateIds };
     });
   }

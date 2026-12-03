@@ -3,11 +3,18 @@
 // (DrizzleScannerGateStore·putQueueReport). 그래서 업로드는 마감 커밋 전이면 마감 전 기록으로, 커밋 뒤면 '마감 뒤 도착'으로 받는다.
 // 후보의 차례 열쇠는 마감해도 지워지지 않는 회차 목록(ticket_event_start.starts_at)에서 읽는다. 그 회차가 그 판단에서
 // 마감돼도 다음 판단이 자리를 잇는다. 목록은 ticket 발권 트리거가 유지한다(마이그레이션 0020, IR-03).
-import type { Database } from '@peaket/platform';
+import { systemClock, writeOutbox, type Clock, type Database } from '@peaket/platform';
 import { sql, type SQL } from 'drizzle-orm';
+import { TicketEventOutbox, type TransferEventCodec } from '../../../ticket/index.js';
 import { decideEntryClose, scannerUnreportedEventKey, type EntryCloseReason } from '../../domain/entry-close.js';
 import type { EntryCloseStore } from '../../domain/ports.js';
 import { entryClose, scannerQueueReport, scannerUnreportedCase } from './schema.js';
+
+export interface DrizzleEntryCloseStoreOptions {
+  /** trade.tickets 인코더(ADR-0357). 없으면 시험·로컬용 JSON */
+  readonly outboxCodec?: TransferEventCodec;
+  readonly clock?: Clock;
+}
 
 /** 회차 잠금 열쇠(스캔 올리기·큐 보고와 같은 키). 열쇠 글에는 다른 잠금과 섞이지 않게 접두사를 붙인다 */
 const lockKey = (eventId: string): string => `ticket-entry-close:${eventId}`;
@@ -48,7 +55,16 @@ export function entryCloseCandidatesQuery(i: { nowMs: number; limit: number; aft
 }
 
 export class DrizzleEntryCloseStore implements EntryCloseStore {
-  constructor(private readonly database: Database) {}
+  readonly #outbox: TicketEventOutbox;
+  readonly #clock: Clock;
+
+  constructor(
+    private readonly database: Database,
+    options: DrizzleEntryCloseStoreOptions = {},
+  ) {
+    this.#outbox = new TicketEventOutbox(options.outboxCodec === undefined ? {} : { codec: options.outboxCodec });
+    this.#clock = options.clock ?? systemClock;
+  }
 
   /** 배치가 없으면 저장하지 않는다. 받은 시각은 nowMs(서버 시각) */
   async putQueueReport(i: { eventId: string; deviceId: string; pendingUploads: number; nowMs: number }): Promise<'stored' | 'no_placement'> {
@@ -111,6 +127,8 @@ export class DrizzleEntryCloseStore implements EntryCloseStore {
           .values({ eventId: i.eventId, scannerDeviceId: deviceId, eventKey: scannerUnreportedEventKey(i.eventId, deviceId), createdAt: new Date(closedAtMs) })
           .onConflictDoNothing();
       }
+      // Outbox는 업무 변경 뒤 같은 트랜잭션의 마지막 문장으로 넣는다(ADR-0116 결정 3)
+      await writeOutbox(tx, this.#clock, this.#outbox.entryClosed({ eventId: i.eventId, closedAtMs }));
       return { closed: true, reason: decision.reason, closedAtMs, unreported: decision.unreportedDeviceIds.length };
     });
   }
