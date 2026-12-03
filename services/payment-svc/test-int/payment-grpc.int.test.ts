@@ -168,13 +168,14 @@ const insertPayment = (over: Record<string, unknown> = {}) => {
 
 describe('마이그레이션과 표 모양', () => {
   test('PRF180_PRF181_PRF182_PRF183_GAT080_마이그레이션(0000~0021)을 더 돌려도 오류가 없고 표가 그대로이며 적용 기록 수는 migrations 폴더의 SQL 파일 수와 같다', async () => {
-    const tables = async () => (await q<{ relname: string }>(`select relname from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p') and relname !~ '^outbox_p' order by relname`)).map((r) => r.relname);
+    const tables = async () => (await q<{ relname: string }>(`select relname from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p') and relname !~ '^outbox_p' and relname <> 'peaket_migration' order by relname`)).map((r) => r.relname);
     const before = await tables();
     // 0027(F-07-5, ADR-0368 결정 7)이 statement_adjustment를 더해 30개다
     // 0028(FIX-invariant-m3)은 receivable_move를 정본 이름 receivable_movement로 바꿨다. 옛 이름은 뷰(relkind v)라 이 목록(r·p)에 없다
     // 0029(F-07-6, ADR-0369)가 toss_seller·payout_retry_audit·settlement_case_request·pg_balance_reconciliation을 더해 34개다
     // 0030·0032(F-07-7, ADR-0370)가 portone_partner·payout_account_change와 portone_transfer·portone_ledger_sync·settlement_alert_request를 더해 39개다(시험 이의 TO-14)
-    expect(before).toEqual(['compensation_transfer', 'event_pg_config', 'guarantee_collection', 'outbox', 'partner_receivable', 'payment', 'payment_cancel', 'payment_channel_limit', 'payment_confirm_job', 'payment_entry_pause', 'payment_entry_trial', 'payment_event', 'payment_pg_channel_observed', 'payout', 'payout_account', 'payout_account_change', 'payout_batch', 'payout_batch_audit', 'payout_retry_audit', 'pg_balance_reconciliation', 'pg_switch', 'portone_ledger_sync', 'portone_partner', 'portone_transfer', 'receivable_movement', 'reconciliation_diff', 'reconciliation_run', 'reconciliation_seen', 'seller_kyc', 'settlement_alert_request', 'settlement_case_request', 'settlement_recalculation', 'settlement_refund_scan', 'settlement_statement', 'settlement_statement_audit', 'settlement_webhook_receipt', 'statement_adjustment', 'statement_dispute', 'statement_source', 'toss_seller', 'webhook_receipt']);
+    // 0034(F-07-15)가 receivable_action을 더한다. 실행기 원장 peaket_migration은 업무 표가 아니라 목록에서 뺀다(F-09-2)
+    expect(before).toEqual(['compensation_transfer', 'event_pg_config', 'guarantee_collection', 'outbox', 'partner_receivable', 'payment', 'payment_cancel', 'payment_channel_limit', 'payment_confirm_job', 'payment_entry_pause', 'payment_entry_trial', 'payment_event', 'payment_pg_channel_observed', 'payout', 'payout_account', 'payout_account_change', 'payout_batch', 'payout_batch_audit', 'payout_retry_audit', 'pg_balance_reconciliation', 'pg_switch', 'portone_ledger_sync', 'portone_partner', 'portone_transfer', 'receivable_action', 'receivable_movement', 'reconciliation_diff', 'reconciliation_run', 'reconciliation_seen', 'seller_kyc', 'settlement_alert_request', 'settlement_case_request', 'settlement_recalculation', 'settlement_refund_scan', 'settlement_statement', 'settlement_statement_audit', 'settlement_webhook_receipt', 'statement_adjustment', 'statement_dispute', 'statement_source', 'toss_seller', 'webhook_receipt']);
     await migratePayment(pgc!.url);
     await migratePayment(pgc!.url);
     expect(await tables()).toEqual(before);

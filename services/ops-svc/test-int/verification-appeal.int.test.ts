@@ -263,7 +263,7 @@ const verifyField = async (eventId: string, ticket: string) => String(await qRed
 
 describe('0031 마이그레이션', () => {
   test('B-T28 ⑥ 0031이 적용되고 verification_case·cs_case_dispatch가 data.md 칸·기본 키 (case_id, call)·보낼 호출 부분 인덱스를 갖는다', async () => {
-    expect((await q<{ name: string }>("select name from ops_migration where name like '0031_%'")).map((r) => r.name)).toEqual(['0031_verification_appeal_dispatch.sql']);
+    expect((await q<{ name: string }>("select name from peaket_migration where name like '0031_%'")).map((r) => r.name)).toEqual(['0031_verification_appeal_dispatch.sql']);
     const cols = async (t: string) => (await q<{ column_name: string }>('select column_name from information_schema.columns where table_name = $1 order by column_name', [t])).map((r) => r.column_name);
     expect(await cols('verification_case')).toEqual(
       ['account_id', 'appeal_result', 'appeal_text', 'block_list_change', 'case_id', 'created_at', 'decided_at', 'decided_by', 'event_id', 'id', 'pid', 'reason_category', 'received_at', 'status', 'updated_at'].sort(),

@@ -118,7 +118,7 @@ describe('BAT-465 실제 PostgreSQL·대상 HTTP', () => {
     await migrateOps(container!.url);
     expect(await tables()).toEqual(before);
     // BAT-420(2026-11-17): 수를 고정하지 않는다. 두 번 다시 돌려도 migrations/의 파일마다 한 행이고, 목록 끝은 0015(파트너 행 보안) 이후다
-    const applied = (await q<{ name: string }>('select name from ops_migration order by name')).rows.map((r) => r.name);
+    const applied = (await q<{ name: string }>('select name from peaket_migration order by name')).rows.map((r) => r.name);
     expect(applied).toEqual(readdirSync(fileURLToPath(new URL('../migrations', import.meta.url))).filter((n) => n.endsWith('.sql')).sort());
     expect(applied).toContain('0015_event_cancellation_partner_rls.sql');
     expect(applied.at(-1)! >= '0015_').toBe(true);

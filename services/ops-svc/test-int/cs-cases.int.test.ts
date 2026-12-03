@@ -156,7 +156,8 @@ describe('실제 DB 위 건 받기 [R-T48 ①②]', () => {
   });
 
   test('R-T48 ③ 받지 않는 종류는 cs_case·cs_case_request 행이 0이다', async () => {
-    const body = caseRequest('CONTENT_REPORT');
+    // CONTENT_REPORT는 LCH-150(F-07-11)부터 받는 종류다. 아직 받지 않는 종류(ACCEPTED_KINDS 밖)로 본다
+    const body = caseRequest('KOPIS_REPORT_FAILED');
     expect(await intake(body)).toEqual({ accepted: false });
     expect(await q('select 1 from cs_case where target_ref = $1', [body.sourceId])).toEqual([]);
     expect(await q('select 1 from cs_case_request where event_key = $1', [body.eventKey])).toEqual([]);
