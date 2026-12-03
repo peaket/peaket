@@ -23,7 +23,7 @@ export function ConsoleLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const navigation = useNavigation();
-  const theme = useResolvedTheme(layout, params.get('theme'));
+  const theme = useResolvedTheme(params.get('theme'));
   useBodyTheme(theme);
   // ?state= 미리보기(개발 서버에서만)와 관제 API 주소가 없는 빌드에서는 서버 세션을 쓰지 않는다
   const previewState = __PREVIEW__ && params.get('state') !== null;
