@@ -57,7 +57,7 @@
 | F-04-6 | 분석·포렌식 | 마감 실행기 R0~R3·동결·정산 대조 | 완료 | release | R-805, 2551627bd, 계획 docs/review/plans/F-04-6.md | close-runner, dbt(analytics), ClickHouse | 없음 | dbt macros·gold | 장부 빈칸 36은 B, 막지 않음 |
 | F-04-7 | 분석·포렌식 | 공연 리포트·결정 규칙·파트너 판매 요약 | 완료 | release | R-808, 994c1ab2d, 계획 docs/review/plans/F-04-7.md | dbt(analytics), ClickHouse | 없음 | dbt metrics | 장부 빈칸 24는 B, 막지 않음 |
 | F-04-8 | 분석·포렌식 | 초당 3만 건 신선도·누락률 측정 | 일부 완료 | release | 계획 docs/review/plans/F-04-8.md §10. 2026-11-25 측정: 30k 불가, hash 10분 안정 한계 5k(신선도 p95 3,744ms·누락 0). 병목 ops-rt 단일 핫 파티션. V-T19 ①②③ 미통과, v1 30k 수치 주장 제외. | loadtest/analytics, ClickHouse | 없음 | - | 30k 미달·5k 한계. v1은 30k 수치 주장 제외(위험 수용) |
-| F-04-9 | 분석·포렌식 | 포렌식 합성 시나리오·사건 v2·체크포인트 | 동결 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
+| F-04-9 | 분석·포렌식 | 포렌식 합성 시나리오·사건 v2·체크포인트 | 일부 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
 | F-04-10 | 분석·포렌식 | ClickHouse inv 표·inv-ingest·권한 | 일부 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
 | F-04-11 | 분석·포렌식 | 기록 고정·해시 사슬·후보 R1~R6 | 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 목표 등급 완료(ADR-0410). T4 미실행: 실제 MSK/S3/IAM·운영 규모 측정 |
 | F-04-12 | 분석·포렌식 | FRAUD_INVESTIGATOR 권한·조사 API | 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 목표 등급 완료(ADR-0410). T4 미실행: 실제 ops/trust/ClickHouse·S3·이미지, 실행기·스케줄러 실제 실행 |
