@@ -4,12 +4,16 @@
 // 추가 검증 이의(F-06-7, ops 0031, docs/data.md verification_case·cs_case_dispatch·§5.1 'CS 처리함 보낼 호출' 행):
 // 건을 처음 열 때 같은 트랜잭션에 이의 행과 보낼 호출 둘을 넣고, 결정은 건 해결·이의 결과·보낼 호출·감사·멱등 기록을 한 트랜잭션에 쓴다.
 // 보낼 호출은 앱 시계 값($now)으로 FOR UPDATE SKIP LOCKED로 잡고 claimed_until을 30초 [가정] 뒤로 둔다(DB now()를 쓰지 않는다).
+// 소명(APPEAL, ops 0058, ADR-0415): 건을 처음 여는 트랜잭션에 ACCOUNT_HOLD_OPEN(연 때의 판), 해결하는 갱신 트랜잭션에 ACCOUNT_HOLD_CLOSE(해결한 판)를 넣는다.
+// 계정은 appeal_account(소명 ID → 계정)에서 읽고, 링크를 적을 때 그 소명 건에서 링크를 기다리던 호출을 지금으로 당긴다.
 import { Inject, Injectable } from '@nestjs/common';
 import { DATABASE, IdempotencyStore, systemClock, type Database, type DbTransaction } from '@peaket/platform';
 import { sql, type SQL } from 'drizzle-orm';
 import { appendAuditIn, type AuditRecord } from '../../../audit/index.js';
 import type { CsCase, CsCaseKind, CsCaseListQuery, CsCaseOpenInput, CsCaseReceiveResult, CsCaseStatus, CsCaseStore } from '../../domain/cs-case.js';
 import {
+  APPEAL_ACCOUNT_MISSING,
+  APPEAL_KIND,
   VERIFICATION_APPEAL_KIND,
   type AppealContent,
   type AppealDecisionResult,
@@ -209,8 +213,19 @@ export class DrizzleCsCaseStore implements CsCaseStore, CsAppealStore {
         return { result: 'duplicate' as const, case: toCase(again[0]!) };
       }
       if (appeal) await this.#openAppeal(tx, input.targetRef, opened.case, input.nowMs);
+      // 소명 건을 처음 열면 병합 막기 OPEN(연 때의 판)을 같은 트랜잭션에 넣는다(ADR-0415)
+      if (input.kind === APPEAL_KIND && opened.created) await this.#insertHold(tx, opened.case.caseId, 'ACCOUNT_HOLD_OPEN', opened.case.version, input.nowMs);
       return { result: opened.created ? ('opened' as const) : ('existing' as const), case: opened.case };
     });
+  }
+
+  /** 소명 건의 병합 막기 호출 하나(이미 있으면 그대로) */
+  async #insertHold(ex: Executor, caseId: string, call: 'ACCOUNT_HOLD_OPEN' | 'ACCOUNT_HOLD_CLOSE', version: number, nowMs: number): Promise<void> {
+    const at = new Date(nowMs);
+    await ex.execute(sql`
+      insert into cs_case_dispatch (case_id, call, source_version, state, attempts, next_attempt_at, created_at, updated_at)
+      values (${caseId}::uuid, ${call}, ${version}, 'PENDING', 0, ${at}::timestamptz, ${at}::timestamptz, ${at}::timestamptz)
+      on conflict (case_id, call) do nothing`);
   }
 
   /** 이의 행(내용 없음, PENDING)과 보낼 호출 APPEAL_COPY·ACCOUNT_HOLD_OPEN(연 때의 판)을 넣는다. 이미 있으면 그대로 */
@@ -271,6 +286,8 @@ export class DrizzleCsCaseStore implements CsCaseStore, CsAppealStore {
         where id = ${next.caseId}::uuid and version = ${expectedVersion}
         returning id`);
       if (updated.rows.length === 0) return false;
+      // 소명 건을 해결하면 병합 막기 CLOSE(해결한 판)를 같은 트랜잭션에 넣는다(ADR-0415). 해결은 끝이라 한 번뿐이다
+      if (next.kind === APPEAL_KIND && next.status === 'RESOLVED') await this.#insertHold(tx, next.caseId, 'ACCOUNT_HOLD_CLOSE', next.version, next.updatedAtMs);
       if (audit) await appendAuditIn(tx, audit);
       return true;
     });
@@ -403,6 +420,34 @@ export class DrizzleCsCaseStore implements CsCaseStore, CsAppealStore {
   async claimCase(caseId: string, nowMs: number, claimMs: number): Promise<CsCaseDispatchRow[]> {
     if (!UUID.test(caseId)) return [];
     return this.#claim(sql`case_id = ${caseId}::uuid and next_attempt_at is not null`, sql`call`, null, nowMs, claimMs);
+  }
+
+  // ---- 소명(APPEAL) 병합 막기(ops 0058, ADR-0415) ----
+
+  async appealHoldOf(caseId: string): Promise<{ readonly accountId: string | null } | undefined> {
+    if (!UUID.test(caseId)) return undefined;
+    const rows = (
+      await this.database.db.execute(sql`
+        select a.account_id from cs_case c left join appeal_account a on a.appeal_id::text = c.target_ref
+         where c.id = ${caseId}::uuid and c.kind = ${APPEAL_KIND}`)
+    ).rows as unknown as Array<{ account_id: string | null }>;
+    return rows[0] ? { accountId: rows[0].account_id } : undefined;
+  }
+
+  async linkAppealAccount(i: { appealId: string; accountId: string; nowMs: number }): Promise<void> {
+    const at = new Date(i.nowMs);
+    await this.database.transaction(async (tx) => {
+      await tx.execute(sql`
+        insert into appeal_account (appeal_id, account_id, created_at)
+        values (${i.appealId}::uuid, ${i.accountId}::uuid, ${at}::timestamptz)
+        on conflict (appeal_id) do nothing`);
+      await tx.execute(sql`
+        update cs_case_dispatch d set next_attempt_at = ${at}::timestamptz, updated_at = ${at}::timestamptz
+          from cs_case c
+         where c.id = d.case_id and c.kind = ${APPEAL_KIND} and c.target_ref = ${i.appealId}
+           and d.call in ('ACCOUNT_HOLD_OPEN', 'ACCOUNT_HOLD_CLOSE') and d.state <> 'APPLIED'
+           and d.last_error = ${APPEAL_ACCOUNT_MISSING} and d.next_attempt_at > ${at}::timestamptz`);
+    });
   }
 
   async saveDispatch(row: CsCaseDispatchRow): Promise<void> {

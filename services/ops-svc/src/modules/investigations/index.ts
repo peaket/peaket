@@ -129,6 +129,12 @@ export type {
   FraudRestrictionCopies,
   FraudRestrictionRows,
   FraudRestrictionState,
+  FraudRestrictionOutbox,
+  FraudAppealAccounts,
+  RestrictionCopyTarget,
+  RestrictionDispatchRow,
+  RestrictionDispatchState,
+  RestrictionDispatchSignals,
   FraudBookingRestrictionView,
   FraudCaseNotifier,
   FraudApproverIdentity,
@@ -161,6 +167,20 @@ export {
 export { MemoryFraudApprovalStore } from './adapters/memory-fraud-approval-store.js';
 export { DrizzleFraudApprovalStore } from './adapters/db/drizzle-fraud-approval-store.js';
 export { DrizzleFraudRestrictions } from './adapters/db/drizzle-fraud-restrictions.js';
+export { MemoryFraudRestrictions } from './adapters/memory-fraud-restrictions.js';
+export { RESTRICTION_COPY_TARGETS } from './domain/ports.js';
+export {
+  RESTRICTION_DISPATCH_BATCH,
+  RESTRICTION_DISPATCH_CLAIM_MS,
+  RESTRICTION_DISPATCH_FAIL_AFTER,
+  RESTRICTION_DISPATCH_TICK_MS,
+  RestrictionDispatch,
+  grpcCodeOf,
+  restrictionRetryWaitMs,
+  type RestrictionDispatchDeps,
+  type RestrictionDispatchTally,
+} from './application/restriction-dispatch.js';
+export { PromRestrictionDispatchSignals } from './adapters/prom-restriction-dispatch-signals.js';
 export { startFraudActionSweep } from './application/fraud-action-sweep.js';
 export { EvidenceBundles, ExternalPosts, startEvidenceSweep, type EvidenceBundlesDeps, type ExternalPostForm } from './application/fraud-evidence.js';
 export {

@@ -2,10 +2,15 @@
 // 같은 kind·targetRef의 열린 건은 하나, eventKey는 한 번(cs_case_request), 판 조건부 갱신과 감사는 함께 쓴다.
 // 추가 검증 이의(F-06-7): 건을 처음 열 때 이의 행과 보낼 호출 둘을 같이 넣고, 같은 이의 ID의 다른 eventKey는 그 건으로 적는다(duplicate).
 // 결정은 판 확인·건 해결·이의 결과·보낼 호출·멱등 기록을 한꺼번에 바꾸고, 감사가 실패하면 모두 되돌린다(DB 저장소의 한 트랜잭션과 같다).
+// 소명(APPEAL, ADR-0415): 건을 처음 열 때 ACCOUNT_HOLD_OPEN(연 때의 판), 해결하는 갱신에서 ACCOUNT_HOLD_CLOSE(해결한 판)를 함께 넣는다.
+// 소명 ID → 계정 링크(appeal_account)를 적으면 그 소명 건에서 링크를 기다리던(APPEAL_ACCOUNT_MISSING) 병합 막기 호출을 지금으로 당긴다.
 import { idempotencyKeyReused, idempotencyRequestInProgress } from '@peaket/platform';
 import type { AuditChain, AuditRecord } from '../../audit/index.js';
 import { compareByDue, newCsCase, nextDueOf, type CsCase, type CsCaseKind, type CsCaseListQuery, type CsCaseOpenInput, type CsCaseReceiveResult, type CsCaseStore } from '../domain/cs-case.js';
 import {
+  ACCOUNT_HOLD_CALLS,
+  APPEAL_ACCOUNT_MISSING,
+  APPEAL_KIND,
   DISPATCH_CALLS,
   VERIFICATION_APPEAL_KIND,
   newDispatchRow,
@@ -33,6 +38,8 @@ export class MemoryCsCaseStore implements CsCaseStore, CsAppealStore {
   readonly appeals = new Map<string, VerificationCase>();
   /** cs_case_dispatch: 건 ID → 호출 → 행 */
   readonly dispatch = new Map<string, Map<DispatchCall, CsCaseDispatchRow>>();
+  /** appeal_account: 소명 ID → 소명한 계정(ops 0058) */
+  readonly appealAccounts = new Map<string, string>();
   /** 결정 멱등 기록(caseId null은 처리 중) */
   readonly #decisions = new Map<string, { hash: string; requestHash: Uint8Array; caseId: string | null }>();
 
@@ -81,6 +88,8 @@ export class MemoryCsCaseStore implements CsCaseStore, CsAppealStore {
         ]),
       );
     }
+    // 소명 건을 처음 열면 병합 막기 OPEN(연 때의 판)을 함께 넣는다(ADR-0415)
+    if (input.kind === APPEAL_KIND && !existing) this.dispatch.set(c.caseId, new Map([['ACCOUNT_HOLD_OPEN', newDispatchRow(c.caseId, 'ACCOUNT_HOLD_OPEN', c.version, input.nowMs)]]));
     this.requests.set(input.eventKey, { caseId: c.caseId, kind: input.kind, receivedAtMs: input.nowMs });
     return { result: existing ? 'existing' : 'opened', case: c };
   }
@@ -116,6 +125,12 @@ export class MemoryCsCaseStore implements CsCaseStore, CsAppealStore {
     // 감사가 실패하면 상태도 바꾸지 않는다(DB 저장소의 한 트랜잭션과 같다)
     if (audit) await this.audit?.append(audit);
     this.cases.set(next.caseId, next);
+    // 소명 건을 해결하면 병합 막기 CLOSE(해결한 판)를 함께 넣는다(ADR-0415)
+    if (next.kind === APPEAL_KIND && next.status === 'RESOLVED' && cur.status !== 'RESOLVED') {
+      const rows = this.dispatch.get(next.caseId) ?? new Map<DispatchCall, CsCaseDispatchRow>();
+      if (!rows.has('ACCOUNT_HOLD_CLOSE')) rows.set('ACCOUNT_HOLD_CLOSE', newDispatchRow(next.caseId, 'ACCOUNT_HOLD_CLOSE', next.version, next.updatedAtMs));
+      this.dispatch.set(next.caseId, rows);
+    }
     return true;
   }
 
@@ -247,5 +262,24 @@ export class MemoryCsCaseStore implements CsCaseStore, CsAppealStore {
   async saveDispatch(row: CsCaseDispatchRow): Promise<void> {
     const m = this.dispatch.get(row.caseId);
     if (m) m.set(row.call, { ...row, claimedUntilMs: null });
+  }
+
+  // ---- 소명(APPEAL) 병합 막기(ADR-0415) ----
+
+  async appealHoldOf(caseId: string): Promise<{ readonly accountId: string | null } | undefined> {
+    const c = this.cases.get(caseId);
+    if (!c || c.kind !== APPEAL_KIND) return undefined;
+    return { accountId: this.appealAccounts.get(c.targetRef) ?? null };
+  }
+
+  async linkAppealAccount(i: { appealId: string; accountId: string; nowMs: number }): Promise<void> {
+    if (!this.appealAccounts.has(i.appealId)) this.appealAccounts.set(i.appealId, i.accountId);
+    for (const c of this.cases.values()) {
+      if (c.kind !== APPEAL_KIND || c.targetRef !== i.appealId) continue;
+      const m = this.dispatch.get(c.caseId);
+      for (const [call, r] of m ?? []) {
+        if (ACCOUNT_HOLD_CALLS.has(call) && r.state !== 'APPLIED' && r.lastError === APPEAL_ACCOUNT_MISSING && r.nextAttemptAtMs !== null && r.nextAttemptAtMs > i.nowMs) m!.set(call, { ...r, nextAttemptAtMs: i.nowMs });
+      }
+    }
   }
 }
