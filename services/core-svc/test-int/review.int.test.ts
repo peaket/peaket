@@ -75,8 +75,8 @@ async function seed(): Promise<{ productionId: string; eventId: string }> {
   return { productionId, eventId };
 }
 
-const postReview = (eventId: string, account: string, body: Record<string, unknown>) => svc.http.inject({ method: 'POST', url: `/v1/events/${eventId}/reviews`, headers: { ...fan(account), 'content-type': 'application/json' }, payload: JSON.stringify(body) });
-const report = (reviewId: string, account: string) => svc.http.inject({ method: 'POST', url: `/v1/reviews/${reviewId}/reports`, headers: { ...fan(account), 'content-type': 'application/json' }, payload: JSON.stringify({ category: 'SPAM' }) });
+const postReview = (eventId: string, account: string, body: Record<string, unknown>) => svc.http.inject({ method: 'POST', url: `/v1/events/${eventId}/reviews`, headers: { ...fan(account), 'content-type': 'application/json', 'idempotency-key': randomUUID() }, payload: JSON.stringify(body) });
+const report = (reviewId: string, account: string) => svc.http.inject({ method: 'POST', url: `/v1/reviews/${reviewId}/reports`, headers: { ...fan(account), 'content-type': 'application/json', 'idempotency-key': randomUUID() }, payload: JSON.stringify({ category: 'SPAM' }) });
 
 describe('review PostgreSQL [BAT-585]', () => {
   test('0013_review.sql이 네 표와 부분 유일 인덱스를 만든다', async () => {
@@ -151,5 +151,54 @@ describe('review PostgreSQL [BAT-585]', () => {
     expect(moderated.statusCode).toBe(200);
     const rows = await admin.pool.query("select r.status, r.notice, c.status as report_status, c.outcome from review r join content_report c on c.target_id = r.id where r.id = $1", [targetReview.reviewId]);
     expect(rows.rows[0]).toMatchObject({ status: 'HIDDEN', notice: 'POLICY', report_status: 'RESOLVED', outcome: 'BLOCKED' });
+  });
+
+  // LCH-150 G-12(ADR-0402 결정 4): core_app 로그인으로 0072의 작업 CHECK·행 보안 정책과 IdempotencyStore 트랜잭션을 실제 DB에서 본다
+  const withKey = (method: 'POST', url: string, account: string, payload: string, key: string) =>
+    svc.http.inject({ method, url, headers: { ...fan(account), 'content-type': 'application/json', 'idempotency-key': key }, payload });
+
+  test('LCH-150 IDEM-INT ① 같은 키·같은 본문은 같은 201을 돌려주고 기록은 한 행이며, 같은 키·다른 본문은 422다(후기·신고)', async () => {
+    const { eventId } = await seed();
+    const me = randomUUID();
+    eligibility.set(me, eventId, { eligible: true, basisOrderId: randomUUID() });
+    const key = randomUUID();
+    const payload = JSON.stringify({ rating: 5, body: '실제 DB에서 같은 키로 두 번 보낸 후기입니다.' });
+    const first = await withKey('POST', `/v1/events/${eventId}/reviews`, me, payload, key);
+    const again = await withKey('POST', `/v1/events/${eventId}/reviews`, me, payload, key);
+    expect([first.statusCode, again.statusCode]).toEqual([201, 201]);
+    expect(JSON.parse(again.payload)).toEqual(JSON.parse(first.payload));
+    const reviewId = (JSON.parse(first.payload) as { reviewId: string }).reviewId;
+    const reused = await withKey('POST', `/v1/events/${eventId}/reviews`, me, JSON.stringify({ rating: 1, body: '같은 키에 다른 본문을 보낸 후기입니다.' }), key);
+    expect(reused.statusCode).toBe(422);
+    expect(JSON.parse(reused.payload).type).toBe('https://peaket.example/problems/idempotency-key-reused');
+
+    const reporter = randomUUID();
+    const reportKey = randomUUID();
+    const r1 = await withKey('POST', `/v1/reviews/${reviewId}/reports`, reporter, JSON.stringify({ category: 'ILLEGAL_FILMING' }), reportKey);
+    const r2 = await withKey('POST', `/v1/reviews/${reviewId}/reports`, reporter, JSON.stringify({ category: 'ILLEGAL_FILMING' }), reportKey);
+    expect([r1.statusCode, r2.statusCode]).toEqual([201, 201]);
+    expect(JSON.parse(r2.payload)).toEqual(JSON.parse(r1.payload));
+    expect(cases.requests.filter((c) => c.targetId === reviewId)).toHaveLength(1);
+
+    const records = await admin.pool.query('select operation, result_ref from idempotency_record where idempotency_key = any($1::uuid[]) order by operation', [[key, reportKey]]);
+    expect(records.rows).toEqual([
+      { operation: 'CREATE_REVIEW', result_ref: reviewId },
+      { operation: 'CREATE_REVIEW_REPORT', result_ref: (JSON.parse(r1.payload) as { reportId: string }).reportId },
+    ]);
+    const reports = await admin.pool.query('select count(*)::int as n from content_report where target_id = $1', [reviewId]);
+    expect(reports.rows[0].n).toBe(1);
+  });
+
+  test('LCH-150 IDEM-INT ② 같은 키로 동시에 두 번 쓰면 후기는 하나이고 둘 다 같은 reviewId의 201이다', async () => {
+    const { eventId } = await seed();
+    const me = randomUUID();
+    eligibility.set(me, eventId, { eligible: true, basisOrderId: randomUUID() });
+    const key = randomUUID();
+    const payload = JSON.stringify({ rating: 4, body: '같은 키로 동시에 두 번 보낸 후기입니다.' });
+    const results = await Promise.all([withKey('POST', `/v1/events/${eventId}/reviews`, me, payload, key), withKey('POST', `/v1/events/${eventId}/reviews`, me, payload, key)]);
+    expect(results.map((r) => r.statusCode)).toEqual([201, 201]);
+    expect(new Set(results.map((r) => (JSON.parse(r.payload) as { reviewId: string }).reviewId)).size).toBe(1);
+    const rows = await admin.pool.query('select count(*)::int as n from review where event_id = $1 and account_id = $2', [eventId, me]);
+    expect(rows.rows[0].n).toBe(1);
   });
 });

@@ -78,7 +78,7 @@ async function harness(o: { settings?: boolean } = {}): Promise<Harness> {
   opened.push(h);
   // 켜진 동안 후기 하나를 써 둔다(쓰기·고치기·신고 경로가 실제 후기를 가리키게)
   eligibility.set(h.author, eventId, { eligible: true, basisOrderId: randomUUID() });
-  const created = await svc.http.inject({ method: 'POST', url: `/v1/events/${eventId}/reviews`, headers: { ...fan(h.author), 'content-type': 'application/json' }, payload: JSON.stringify({ rating: 5, body: '정말 좋았습니다! 다음에도 또 보고 싶어요.' }) });
+  const created = await svc.http.inject({ method: 'POST', url: `/v1/events/${eventId}/reviews`, headers: { ...fan(h.author), 'content-type': 'application/json', 'idempotency-key': randomUUID() }, payload: JSON.stringify({ rating: 5, body: '정말 좋았습니다! 다음에도 또 보고 싶어요.' }) });
   expect(created.statusCode).toBe(201);
   h.reviewId = (JSON.parse(created.payload) as { reviewId: string }).reviewId;
   return h;
@@ -92,10 +92,10 @@ function fanRoutes(h: Harness) {
     { name: '목록 GET /v1/events/{eventId}/reviews', req: { method: 'GET' as const, url: `/v1/events/${h.eventId}/reviews` } },
     { name: '요약 GET /v1/events/{eventId}/review-summary', req: { method: 'GET' as const, url: `/v1/events/${h.eventId}/review-summary` } },
     { name: '자격 GET /v1/events/{eventId}/review-eligibility', req: { method: 'GET' as const, url: `/v1/events/${h.eventId}/review-eligibility`, headers: fan(reader) } },
-    { name: '쓰기 POST /v1/events/{eventId}/reviews', req: { method: 'POST' as const, url: `/v1/events/${h.eventId}/reviews`, headers: { ...fan(reader), ...json }, payload: JSON.stringify({ rating: 4, body: '꺼진 동안 쓰는 후기 본문입니다.' }) } },
+    { name: '쓰기 POST /v1/events/{eventId}/reviews', req: { method: 'POST' as const, url: `/v1/events/${h.eventId}/reviews`, headers: { ...fan(reader), ...json, 'idempotency-key': randomUUID() }, payload: JSON.stringify({ rating: 4, body: '꺼진 동안 쓰는 후기 본문입니다.' }) } },
     { name: '하나 GET /v1/reviews/{reviewId}', req: { method: 'GET' as const, url: `/v1/reviews/${h.reviewId}` } },
     { name: '고치기 PATCH /v1/reviews/{reviewId}', req: { method: 'PATCH' as const, url: `/v1/reviews/${h.reviewId}`, headers: { ...fan(h.author), ...json }, payload: JSON.stringify({ rating: 3, body: '꺼진 동안 고치는 후기 본문입니다.' }) } },
-    { name: '신고 POST /v1/reviews/{reviewId}/reports', req: { method: 'POST' as const, url: `/v1/reviews/${h.reviewId}/reports`, headers: { ...fan(reader), ...json }, payload: JSON.stringify({ category: 'SPAM' }) } },
+    { name: '신고 POST /v1/reviews/{reviewId}/reports', req: { method: 'POST' as const, url: `/v1/reviews/${h.reviewId}/reports`, headers: { ...fan(reader), ...json, 'idempotency-key': randomUUID() }, payload: JSON.stringify({ category: 'SPAM' }) } },
     { name: '지우기 DELETE /v1/reviews/{reviewId}', req: { method: 'DELETE' as const, url: `/v1/reviews/${h.reviewId}`, headers: fan(h.author) } },
   ];
 }

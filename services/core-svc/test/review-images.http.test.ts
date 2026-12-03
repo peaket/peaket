@@ -151,14 +151,14 @@ async function uploadOk(account: string): Promise<{ imageId: string; thumbnailUr
 }
 
 const postReview = (eventId: string, account: string, body: Record<string, unknown>) =>
-  svc.http.inject({ method: 'POST', url: `/v1/events/${eventId}/reviews`, headers: { ...fan(account), 'content-type': 'application/json' }, payload: JSON.stringify(body) });
+  svc.http.inject({ method: 'POST', url: `/v1/events/${eventId}/reviews`, headers: { ...fan(account), 'content-type': 'application/json', 'idempotency-key': randomUUID() }, payload: JSON.stringify(body) });
 const patchReview = (reviewId: string, account: string, body: Record<string, unknown>) =>
   svc.http.inject({ method: 'PATCH', url: `/v1/reviews/${reviewId}`, headers: { ...fan(account), 'content-type': 'application/json' }, payload: JSON.stringify(body) });
 const getReview = (reviewId: string, account?: string) => svc.http.inject({ method: 'GET', url: `/v1/reviews/${reviewId}`, headers: account ? fan(account) : {} });
 const getList = (eventId: string, account?: string) => svc.http.inject({ method: 'GET', url: `/v1/events/${eventId}/reviews`, headers: account ? fan(account) : {} });
 const getSummary = (eventId: string) => svc.http.inject({ method: 'GET', url: `/v1/events/${eventId}/review-summary` });
 const report = (reviewId: string, account: string, category: string, extra: Record<string, unknown> = {}) =>
-  svc.http.inject({ method: 'POST', url: `/v1/reviews/${reviewId}/reports`, headers: { ...fan(account), 'content-type': 'application/json' }, payload: JSON.stringify({ category, ...extra }) });
+  svc.http.inject({ method: 'POST', url: `/v1/reviews/${reviewId}/reports`, headers: { ...fan(account), 'content-type': 'application/json', 'idempotency-key': randomUUID() }, payload: JSON.stringify({ category, ...extra }) });
 
 const publishedKeys = (imageId: string) => [...objects.published.keys()].filter((k) => k.startsWith(`review/${imageId}/`));
 /** 저장소가 후기 사진 행을 돌려주면 그 행(삭제 표시 포함). 구현 전에는 메서드가 없어 빈 배열이라 시험이 실패한다 */

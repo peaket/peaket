@@ -29,6 +29,27 @@ export interface NoticeWithdrawResult {
   readonly fingerprintsCleared: number;
 }
 
+/** 후기 쓰기·신고의 멱등 작업 이름(core-svc idempotency_record CHECK, ADR-0402 결정 4) */
+export type ReviewIdempotentOperation = 'CREATE_REVIEW' | 'CREATE_REVIEW_REPORT';
+
+/** 멱등 모듈이 붙인 요청 값(@peaket/platform IdempotencyRequest와 같은 모양). 범위는 계정 × 작업 × 키다 */
+export interface ReviewIdempotency {
+  readonly accountRef: string;
+  readonly operation: string;
+  /** 소문자 UUID v4 */
+  readonly key: string;
+  /** 요청 지문(SHA-256) */
+  readonly requestHash: Uint8Array;
+}
+
+/** 저장된 멱등 기록 읽기 결과. none은 처음 요청(또는 보관 24시간이 지난 키), reused는 다른 지문, replay는 처음 결과 참조 */
+export type ReviewIdempotentLookup = { readonly kind: 'none' } | { readonly kind: 'reused' } | { readonly kind: 'replay'; readonly resultRef: string };
+
+/** 멱등 쓰기의 결과. 같은 키가 먼저 커밋돼 이번에 쓰지 않았으면 처음 결과 참조(후기·신고 ID)를 싣는다 */
+export interface ReviewIdempotentInsert {
+  readonly replayedRef?: string;
+}
+
 /** 손으로 처리(purgeHeldWithdrawal)가 처리한 보류 행 하나 */
 export interface HeldWithdrawalRow {
   /** held_event.id(uuid, 보류한 시각과 무작위 값으로 만든 uuidv7이라 사람을 가리키지 않는다) */
@@ -38,8 +59,13 @@ export interface HeldWithdrawalRow {
 }
 
 export interface ReviewStore {
-  /** 후기 저장과 사진 붙이기를 한 트랜잭션으로 한다. 사진 하나라도 틀리면 후기 행도 남기지 않는다 */
-  insertReview(r: ReviewRecord, images?: readonly ReviewImageAttach[]): Promise<void>;
+  /**
+   * 후기 저장과 사진 붙이기를 한 트랜잭션으로 한다. 사진 하나라도 틀리면 후기 행도 남기지 않는다.
+   * idem이 있으면 멱등 키 행을 같은 트랜잭션의 첫 쓰기로 넣고, 같은 키가 먼저 커밋됐으면 쓰지 않고 replayedRef를 돌려준다(다른 지문은 422)
+   */
+  insertReview(r: ReviewRecord, images?: readonly ReviewImageAttach[], idem?: ReviewIdempotency): Promise<ReviewIdempotentInsert>;
+  /** 보관 기간(24시간) 안의 멱등 기록을 읽는다. 업무 검사 앞에서 재생할지 본다 */
+  findIdempotentWrite(idem: ReviewIdempotency, nowMs: number): Promise<ReviewIdempotentLookup>;
   findReview(reviewId: string): Promise<ReviewRecord | undefined>;
   findReviewByEventAccount(eventId: string, accountId: string): Promise<ReviewRecord | undefined>;
   /** 후기 고치기와 사진 바꾸기를 한 트랜잭션으로 한다. 빠진 사진의 공개 키를 돌려준다 */
@@ -68,8 +94,8 @@ export interface ReviewStore {
   /** 보관 기간이 지난 올리기 시도 행을 지운다(정비 일). 지운 행 수 */
   deleteUploadAttemptsBefore(beforeMs: number): Promise<number>;
 
-  /** 신고 저장과 불법 촬영물 즉시 가림을 한 트랜잭션으로 한다(2.3.3) */
-  insertReport(r: ReportRecord, hide?: { takedown: TakedownRecord; status: 'HIDDEN' }): Promise<void>;
+  /** 신고 저장과 불법 촬영물 즉시 가림을 한 트랜잭션으로 한다(2.3.3). idem은 insertReview와 같다 */
+  insertReport(r: ReportRecord, hide?: { takedown: TakedownRecord; status: 'HIDDEN' }, idem?: ReviewIdempotency): Promise<ReviewIdempotentInsert>;
   findReportByTargetReporter(targetId: string, reporterAccountId: string): Promise<ReportRecord | undefined>;
   countReportsByReporterSince(reporterAccountId: string, sinceMs: number): Promise<number>;
   reportsByTarget(targetId: string): Promise<readonly ReportRecord[]>;
@@ -177,9 +203,20 @@ export class ReviewEligibilityUnavailable extends Error {
 
 export const REVIEW_ELIGIBILITY = Symbol('REVIEW_ELIGIBILITY');
 
-/** 작성자 표시에 쓸 닉네임. identity-svc 팬 프로필 조회가 아직 없어 운영 어댑터는 '***'를 돌려준다 */
+/**
+ * 작성자 표시에 쓸 닉네임(ADR-0402). 운영 어댑터는 identity RecipientQueryService.BatchGetNicknames다.
+ * ACTIVE가 아닌 계정·없는 계정은 undefined, identity가 실패하거나 시간을 넘기면 FanProfileUnavailable을 던진다
+ */
 export interface FanProfile {
   nickname(accountId: string): Promise<string | undefined>;
+}
+
+/** 닉네임을 읽지 못함. reason은 gRPC 상태 이름(계정 ID·닉네임은 싣지 않는다) */
+export class FanProfileUnavailable extends Error {
+  constructor(readonly reason: string) {
+    super(`작성자 닉네임을 읽지 못했습니다: ${reason}`);
+    this.name = 'FanProfileUnavailable';
+  }
 }
 
 export const FAN_PROFILE = Symbol('FAN_PROFILE');

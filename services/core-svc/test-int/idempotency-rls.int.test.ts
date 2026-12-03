@@ -16,7 +16,8 @@ import { loginFor } from './roles.js';
 
 /** 결정 1: 역할마다 쓰는 작업 */
 const PARTNER_OPS = ['CREATE_PRODUCTION', 'CREATE_PRODUCTION_EVENT', 'CREATE_PARTNER_SELLER_PROFILE_CHANGE'] as const;
-const APP_OPS = ['CREATE_MERCH_ORDER', 'START_MERCH_PAYMENT', 'ACCEPT_MERCH_PAYMENT', 'CREATE_TICKET_ADDON', 'CANCEL_MERCH_ORDER', 'RETURN_MERCH_ORDER', 'SHOP_CANCEL_REFUND_ACCOUNT', 'CREATE_APPEAL', 'CREATE_INQUIRY', 'CREATE_INQUIRY_MESSAGE'] as const;
+// 후기 쓰기·신고 둘은 0072가 더했다(LCH-150, ADR-0402 결정 4)
+const APP_OPS = ['CREATE_MERCH_ORDER', 'START_MERCH_PAYMENT', 'ACCEPT_MERCH_PAYMENT', 'CREATE_TICKET_ADDON', 'CANCEL_MERCH_ORDER', 'RETURN_MERCH_ORDER', 'SHOP_CANCEL_REFUND_ACCOUNT', 'CREATE_APPEAL', 'CREATE_INQUIRY', 'CREATE_INQUIRY_MESSAGE', 'CREATE_REVIEW', 'CREATE_REVIEW_REPORT'] as const;
 const OPS_OPS = ['CREATE_OPS_PROMOTER', 'CREATE_OPS_PROMOTER_CONTRACT_CHANGE'] as const;
 type Role = 'core_partner' | 'core_app' | 'core_ops';
 const OPS_OF: Record<Role, readonly string[]> = { core_partner: PARTNER_OPS, core_app: APP_OPS, core_ops: OPS_OPS };
@@ -95,6 +96,8 @@ const SEEDS: readonly Seed[] = [
   seed('core_app', C, 'CREATE_APPEAL', randomUUID()),
   seed('core_app', C, 'CREATE_INQUIRY', randomUUID()),
   seed('core_app', D, 'CREATE_INQUIRY_MESSAGE', randomUUID()),
+  seed('core_app', C, 'CREATE_REVIEW', randomUUID()),
+  seed('core_app', D, 'CREATE_REVIEW_REPORT', randomUUID()),
   seed('core_ops', OPS, 'CREATE_OPS_PROMOTER', randomUUID()),
   seed('core_ops', CONTRACT_SCOPE, 'CREATE_OPS_PROMOTER_CONTRACT_CHANGE', JSON.stringify({ promoterId: randomUUID(), status: 'PENDING' })),
 ];

@@ -435,7 +435,8 @@ service RecipientQueryService {
   rpc BatchGetRecipients(BatchGetRecipientsRequest) returns (BatchGetRecipientsResponse);
   // F-05-11 양도 받는 사람 찾기: 숫자만 남긴 휴대폰 번호로 ACTIVE 계정을 정확히 찾는다. 부르는 쪽은 ticket-svc만이다.
   rpc ResolvePhone(ResolvePhoneRequest) returns (ResolvePhoneResponse);
-  // F-05-11 가린 닉네임: 계정 ID 여럿의 ACTIVE 닉네임만 답한다(최대 500개). 부르는 쪽은 ticket-svc만이다.
+  // F-05-11 가린 닉네임: 계정 ID 여럿의 ACTIVE 닉네임만 답한다(최대 500개). 부르는 쪽은 ticket-svc와 core-svc다
+  // (core-svc는 후기를 쓸 때 작성자 표시용으로 계정 하나를 묻는다, 데드라인 500ms [가정], ADR-0402).
   rpc BatchGetNicknames(BatchGetNicknamesRequest) returns (BatchGetNicknamesResponse);
 }
 

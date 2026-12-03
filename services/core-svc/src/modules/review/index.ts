@@ -16,6 +16,7 @@ export {
   type ReviewWithdrawnEvent,
 } from './inbound/account-withdrawn.handler.js';
 export { MemoryFanProfile, UnavailableFanProfile } from './adapters/fan-profile.js';
+export { FAN_NICKNAME_DEADLINE_MS, GrpcFanProfile } from './adapters/grpc-fan-profile.js';
 export { HttpReviewCaseSink, LogReviewCaseSink, LogReviewNotifier, MemoryReviewCaseSink, MemoryReviewNotifier } from './adapters/review-notifier.js';
 export * from './domain/review.js';
 export * from './domain/ports.js';

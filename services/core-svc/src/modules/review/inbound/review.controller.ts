@@ -1,6 +1,8 @@
 // 받는 층: 관람 후기·신고(openapi reviews 태그, SCR-016, FR-016·FR-070, ADR-0063·0066, BAT-585).
 // 목록·요약은 공개(팬 쿠키가 있으면 mine·reportedByMe), 쓰기·고치기·지우기·신고는 로그인 팬만이다.
-import { Controller, Delete, Get, HttpCode, Patch, Post, UseGuards } from '@nestjs/common';
+// 쓰기·신고는 Idempotency-Key를 플랫폼 멱등 모듈로 다룬다(guidelines §4, ADR-0402 결정 4).
+import { Controller, Delete, Get, HttpCode, Patch, Post, Res, UseGuards } from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
 import {
   CreateEventReviewBody,
   CreateEventReviewResponse,
@@ -15,7 +17,18 @@ import {
   ListEventReviewsResponse,
   UpdateReviewResponse,
 } from '@peaket/contracts/openapi/reviews';
-import { ContractBody, ContractParams, ContractQuery, ContractRouteSchema, CurrentPrincipal, type Principal, Roles } from '@peaket/platform';
+import {
+  ContractBody,
+  ContractParams,
+  ContractQuery,
+  ContractRouteSchema,
+  CurrentPrincipal,
+  IdempotencyRequest,
+  Idempotent,
+  type IdempotencyRequest as Idem,
+  type Principal,
+  Roles,
+} from '@peaket/platform';
 import { z } from 'zod';
 import { Reviews } from '../application/reviews.js';
 import { ReviewFeatureGuard } from '../application/review-feature.js';
@@ -60,9 +73,18 @@ export class ReviewController {
   @Post('events/:eventId/reviews')
   @ContractRouteSchema({ responses: { 201: CreateEventReviewResponse } })
   @Roles(['fan'])
+  @Idempotent({ operation: 'CREATE_REVIEW' })
   @HttpCode(201)
-  async create(@ContractParams(EventParams) params: z.output<typeof EventParams>, @ContractBody(WriteBody) body: z.output<typeof WriteBody>, @CurrentPrincipal() me: Principal): Promise<ReviewView> {
-    return this.reviews.create(params.eventId.toLowerCase(), me.accountId, body);
+  async create(
+    @ContractParams(EventParams) params: z.output<typeof EventParams>,
+    @ContractBody(WriteBody) body: z.output<typeof WriteBody>,
+    @CurrentPrincipal() me: Principal,
+    @IdempotencyRequest() idem: Idem,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<ReviewView> {
+    const made = await this.reviews.create(params.eventId.toLowerCase(), me.accountId, body, idem);
+    reply.header('Location', `/v1/reviews/${made.reviewId}`);
+    return made;
   }
 
   @Get('reviews/:reviewId')
@@ -90,8 +112,14 @@ export class ReviewController {
   @Post('reviews/:reviewId/reports')
   @ContractRouteSchema({ responses: { 201: CreateReviewReportResponse } })
   @Roles(['fan'])
+  @Idempotent({ operation: 'CREATE_REVIEW_REPORT' })
   @HttpCode(201)
-  async report(@ContractParams(ReviewParams) params: z.output<typeof ReviewParams>, @ContractBody(ReportBody) body: z.output<typeof ReportBody>, @CurrentPrincipal() me: Principal): Promise<{ reportId: string }> {
-    return this.reviews.report(params.reviewId.toLowerCase(), me.accountId, body);
+  async report(
+    @ContractParams(ReviewParams) params: z.output<typeof ReviewParams>,
+    @ContractBody(ReportBody) body: z.output<typeof ReportBody>,
+    @CurrentPrincipal() me: Principal,
+    @IdempotencyRequest() idem: Idem,
+  ): Promise<{ reportId: string }> {
+    return this.reviews.report(params.reviewId.toLowerCase(), me.accountId, body, idem);
   }
 }

@@ -72,7 +72,7 @@ async function seedEvent(): Promise<string> {
 }
 
 const postReview = (eventId: string, account: string, body: Record<string, unknown>) =>
-  svc.http.inject({ method: 'POST', url: `/v1/events/${eventId}/reviews`, headers: { ...fan(account), 'content-type': 'application/json' }, payload: JSON.stringify(body) });
+  svc.http.inject({ method: 'POST', url: `/v1/events/${eventId}/reviews`, headers: { ...fan(account), 'content-type': 'application/json', 'idempotency-key': randomUUID() }, payload: JSON.stringify(body) });
 
 describe('I-T83 작성자 지우기와 살아 있는 후기 CHECK(실제 DB)', () => {
   test('I-T83 ⑥ 작성자가 지운 후기도 같은 칸을 비우고 같은 회차에 다시 쓸 수 있다', async () => {
