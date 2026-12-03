@@ -85,6 +85,9 @@ import {
   HttpCompensationCaseNotice,
   HttpSettlementRecalculation,
   PgTokenBuckets,
+  CachedOnsaleCalendar,
+  CORE_ONSALE_OPENS_TIMEOUT_MS,
+  HttpCoreOnsaleOpens,
   RefreshCompensationTransfers,
   unsentSettlementRecalculation,
   HttpRefundAccountNotice,
@@ -274,6 +277,17 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
   // F-07-8 I-07(R-T52): 결제사 몫마다 토큰 버킷(초당·최대 PEAKET_EVENT_REFUND_PG_RATE, 기본 300 [가정]). 버킷은 이 프로세스 것이다(C-01)
   const eventRefundPgRate = eventRefundPgRateOf(o.env?.PEAKET_EVENT_REFUND_PG_RATE);
   const eventRefundBuckets = new PgTokenBuckets({ ratePerSecond: eventRefundPgRate, burst: eventRefundPgRate, clock });
+  // GAT-120 잔여(ADR-0404, R-T53): 대형·중형 온세일 윈도우에는 실행기 틱이 새 묶음을 미룬다(이미 시작한 묶음은 끝낸다, 최대 70분).
+  // 일정은 core-svc 내부 경로(GET /internal/v1/events/onsale-opens)를 1분 [가정]마다 읽고, 못 읽으면 마지막 일정·SEV3다. 주소가 없으면(local·ci) 미루지 않는다
+  const onsaleCoreUrl = o.env?.PEAKET_CORE_HTTP_URL;
+  const eventRefundOnsaleCalendar = onsaleCoreUrl
+    ? new CachedOnsaleCalendar({
+        source: new HttpCoreOnsaleOpens({
+          client: createExternalHttpClient({ provider: 'core-svc', baseUrl: onsaleCoreUrl, timeoutCapMs: CORE_ONSALE_OPENS_TIMEOUT_MS, clock }),
+          ...(o.env?.PEAKET_INTERNAL_TOKEN ? { internalToken: o.env.PEAKET_INTERNAL_TOKEN } : {}),
+        }),
+      })
+    : undefined;
   // F-07-8 I-06(R-T47 ③): 틱 끝의 배상 송금 결과 확정. payment-svc 배상 송금 gRPC(GetCompensationTransfer)가 있을 때만 만든다
   const compensationLookup = paymentCancelAddress ? new GrpcCompensationTransfer({ address: paymentCancelAddress }) : undefined;
   // 입장 기록이 나온 취소의 CS '이상 표시'. ops-svc 주소가 없으면 로그 대역이다
@@ -374,6 +388,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
           // F-07-8: 정산 알리기 다시 하기·결제사별 토큰 버킷·틱 끝 배상 송금 결과 확정
           settlement: settlementRecalculation,
           buckets: eventRefundBuckets,
+          ...(eventRefundOnsaleCalendar ? { onsaleCalendar: eventRefundOnsaleCalendar } : {}),
           compensationRefresh: new RefreshCompensationTransfers({
             store: new DrizzleCompensations(o.serviceDatabase),
             transfer: compensationLookup,

@@ -96,6 +96,9 @@ import {
   eventRefundPgRateOf,
   HttpSettlementRecalculation,
   PgTokenBuckets,
+  CachedOnsaleCalendar,
+  CORE_ONSALE_OPENS_TIMEOUT_MS,
+  HttpCoreOnsaleOpens,
   unsentSettlementRecalculation,
   HttpRefundFailureNotice,
   OutboxEventRefundFanNotifier,
@@ -478,6 +481,16 @@ export async function start(o: StartOptions): Promise<StartedService> {
   // F-07-8 I-07(R-T52): Start 첫 묶음·재개·신청도 결제사 몫마다 토큰 버킷 안에서 보낸다(PEAKET_EVENT_REFUND_PG_RATE, 기본 300 [가정]). 버킷은 이 파드 것이다(C-01)
   const eventRefundPgRate = eventRefundPgRateOf(env.PEAKET_EVENT_REFUND_PG_RATE);
   const eventRefundBuckets = new PgTokenBuckets({ ratePerSecond: eventRefundPgRate, burst: eventRefundPgRate, clock: systemClock });
+  // GAT-120 잔여(ADR-0404, R-T53): 대형·중형 온세일 윈도우에는 Start 첫 묶음·재개·신청도 미룬다. 일정은 core-svc 내부 경로를 1분 [가정]마다 읽는다.
+  // 주소가 없으면(local·ci·demo, 운영은 위에서 시작 실패) 미루지 않는다
+  const eventRefundOnsaleCalendar = coreHttpUrl
+    ? new CachedOnsaleCalendar({
+        source: new HttpCoreOnsaleOpens({
+          client: createExternalHttpClient({ provider: 'core-svc', baseUrl: coreHttpUrl, timeoutCapMs: CORE_ONSALE_OPENS_TIMEOUT_MS, clock: systemClock }),
+          ...(env.PEAKET_INTERNAL_TOKEN ? { internalToken: env.PEAKET_INTERNAL_TOKEN } : {}),
+        }),
+      })
+    : undefined;
   // 회차 취소 일괄 환불(BAT-425 GAT-120·GAT-130). 기존 예매 취소 Saga를 티켓마다 부르고, 진행률·부분 실패·수동 일시정지·재개,
   // 자동 정지(실패율·실패 금액·연속 실패·거절률), 연기 신청 창, 백그라운드 실행기, 팬 알림 Outbox를 남긴다.
   // CS 처리함·경보 연결은 ops-svc 내부 HTTP다. 주소가 없으면 로그 대역이다.
@@ -554,6 +567,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       compensation: compensationQueueLate,
       ...(settlementRecalculation ? { settlement: settlementRecalculation } : {}),
       buckets: eventRefundBuckets,
+      ...(eventRefundOnsaleCalendar ? { onsaleCalendar: eventRefundOnsaleCalendar } : {}),
     });
     refund.eventRefund = eventRefundService;
   }

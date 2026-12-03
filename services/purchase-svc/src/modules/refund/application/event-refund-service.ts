@@ -9,6 +9,7 @@
 // 5초 [가정] 예산과 잇따른 무응답 멈춤 안에서 행마다 연다(cs-case-reopen.ts, 실패해도 항목 상태는 그대로). 포트가 없는 옛 조립만 처리 중에 한 번 연다.
 // F-07-8(ADR-0380, transfer-refund §5·§6): 확정 커밋 뒤 payment-svc 정산 보류 열기, COMPLETED(또는 확정 + 3영업일 [가정]) 뒤 완료 알리기(실패는 틱이 1분 → 5분 → 15분 [가정] 다시),
 // 결제사로 보내기 직전의 결제사별 토큰 버킷(R-T52), 쓸어 담기의 늦은 주문 배상 행(R-T46 ④), 틱 끝의 배상 송금 결과 확정(R-T47 ③)을 더했다.
+// GAT-120 잔여(ADR-0404, R-T53): 새 묶음을 시작하기 전에 대형·중형 온세일 윈도우 안이면 요청에 미룸을 남기고 시작하지 않는다(시작한 묶음은 끝낸다, 최대 70분).
 import { randomUUID } from 'node:crypto';
 import {
   EventRefundActiveConflict,
@@ -46,6 +47,7 @@ import {
 } from '../domain/event-refund-ports.js';
 import { parseEventRefundHold, type EventRefundHoldInput, type EventRefundHoldState } from '../domain/event-refund-hold.js';
 import type { EventRefundSettlementNotice } from '../domain/event-refund-ports.js';
+import { onsaleDeferralOf } from '../domain/onsale-deferral.js';
 
 /** 정산 알리기 다시 부르기 간격 1분 → 5분 → 15분, 그 뒤 15분마다 [가정](ADR-0380 결정 2) */
 const SETTLEMENT_NOTICE_RETRY_MS = [60_000, 5 * 60_000, 15 * 60_000] as const;
@@ -162,6 +164,10 @@ export class EventRefundService {
    * 같은 프로세스에서 미리보기 뒤 확정하는 옛 호출자를 위해 마지막 미리보기를 잠시 들고 있다가 쓴다
    */
   readonly #previews = new Map<string, { readonly orders?: readonly CompensationOrder[]; readonly atMs: number }>();
+  /** 온세일 달력을 읽지 못해 SEV3를 이미 냈는지(실패가 이어지는 동안 한 번, 다시 읽히면 풀린다) */
+  #onsaleCalendarAlerted = false;
+  /** 70분 상한에 닿아 미루지 않고 보낸다는 경고를 남긴 요청(프로세스 안 한 번) */
+  readonly #onsaleCappedLogged = new Set<string>();
 
   constructor(private readonly o: EventRefundServiceDeps) {}
 
@@ -280,7 +286,8 @@ export class EventRefundService {
       await this.#queueCompensation(created);
       // 정산 보류 열기는 요청을 커밋한 뒤 처리 전에 한 번 부른다(ADR-0380 결정 1). 실패는 확정·환급을 막지 않는다
       await this.#settlementNotice(created, 'hold-only');
-      await this.#run(created, targets, this.o.firstBatch ?? 200);
+      // 첫 묶음도 새 묶음이다: 온세일 윈도우 안이면 미루고 실행기 틱이 창 끝에 이어 간다(R-T53 ④)
+      if (items.length === 0 || !(await this.#deferredForOnsale(created))) await this.#run(created, targets, this.o.firstBatch ?? 200);
     }
     // 연기는 보류 열기만, 취소는 처리 뒤 COMPLETED면 완료도 같은 자리에서 알린다
     await this.#settlementNotice(await this.get(i.requestId));
@@ -545,6 +552,8 @@ export class EventRefundService {
       return { ...current, status: windowOpen ? 'REFUND_WINDOW' : 'RUNNING', progress: progressOf(items, paused, windowOpen), updatedAtMs: nowMs };
     });
     if (!running) throw new EventRefundError('CONFLICT', '끝난 작업은 다시 시작할 수 없습니다');
+    // 재개 뒤의 묶음도 온세일 윈도우 안이면 미룬다(상태는 RUNNING, R-T53 ⑥)
+    if (await this.#deferredForOnsale(running)) return this.get(i.requestId);
     const targets = await this.#targets(request.eventId);
     await this.#run(running, targets, this.o.firstBatch ?? 200);
     return this.get(i.requestId);
@@ -566,8 +575,10 @@ export class EventRefundService {
         if (again?.appliedAtMs === undefined) throw new EventRefundError('CONFLICT', '환급 신청 창이 닫혔습니다');
       }
     }
+    const current = await this.get(i.requestId);
+    if (await this.#deferredForOnsale(current)) return this.get(i.requestId);
     const targets = await this.#targets(request.eventId);
-    await this.#run(await this.get(i.requestId), targets, this.o.firstBatch ?? 200);
+    await this.#run(current, targets, this.o.firstBatch ?? 200);
     return this.get(i.requestId);
   }
 
@@ -579,8 +590,10 @@ export class EventRefundService {
     const reason = i.reason.trim();
     if (reason.length === 0) throw new EventRefundError('INVALID', '창을 닫는 사유가 필요합니다');
     await this.#closeWindowNow(request, i.closedBy);
+    const current = await this.get(i.requestId);
+    if (await this.#deferredForOnsale(current)) return this.get(i.requestId);
     const targets = await this.#targets(request.eventId);
-    await this.#run(await this.get(i.requestId), targets, this.o.firstBatch ?? 200);
+    await this.#run(current, targets, this.o.firstBatch ?? 200);
     return this.get(i.requestId);
   }
 
@@ -621,6 +634,8 @@ export class EventRefundService {
       if (request.status === 'PAUSED') continue;
       const items = await this.o.store.dueItems(request.requestId, nowMs, this.o.batchSize ?? 200);
       if (items.length === 0 && !sweeping) continue;
+      // 보낼 항목이 있는 새 묶음만 온세일 윈도우를 본다(할 항목이 없는 완료 다시 보기는 결제사를 부르지 않는다, R-T53 ④)
+      if (items.length > 0 && (await this.#deferredForOnsale(request))) continue;
       targets ??= await this.#targets(request.eventId);
       await this.#run(request, targets, items.length);
       processed += items.length;
@@ -1079,6 +1094,73 @@ export class EventRefundService {
       return { reason: 'AUTO_REJECT_RATE', all: true, detail: { pg, ...all, rejectRateBp: rateBp(all.rejects, all.calls) } };
     }
     return undefined;
+  }
+
+  /**
+   * 새 묶음을 시작하기 전의 온세일 윈도우 판정(GAT-120 잔여, ADR-0404, ADR-0069 결정 10, R-T53). 미루면 true다.
+   * 저장한 미룸 끝 전이면 달력을 다시 읽지 않고 미룬다. 창 안이면 미룸(시작·끝)을 쓰고, 창 밖이면 지난 미룸을 지운다.
+   * 70분 상한에 닿으면 미룸을 지우지 않고(이어진 창 동안 다시 세지 않게) 보낸다. 달력을 읽지 못하면 SEV3를 실패가 이어지는 동안 한 번 낸다.
+   * 미룸 쓰기가 실패해도 이번 묶음은 미룬다(다음 틱이 다시 본다)
+   */
+  async #deferredForOnsale(request: EventCancellationRequest): Promise<boolean> {
+    const calendar = this.o.onsaleCalendar;
+    if (!calendar) return false;
+    const nowMs = this.o.nowMs();
+    const prev = request.onsaleDeferral;
+    if (prev !== undefined && prev.untilMs > nowMs) return true;
+    const read = await calendar.windowAt(nowMs, request.eventId);
+    if (read.degraded) await this.#onsaleCalendarUnavailable(request, read.known, nowMs);
+    else this.#onsaleCalendarAlerted = false;
+    const decision = onsaleDeferralOf(prev, read.window, nowMs);
+    if (decision.defer) {
+      await this.#markOnsaleDeferral(request, decision.deferral);
+      if (prev?.sinceMs !== decision.deferral.sinceMs) {
+        this.o.log?.info?.(
+          { event: 'event-refund-onsale-deferred', requestId: request.requestId, until: new Date(decision.deferral.untilMs).toISOString() },
+          'event-refund-onsale-deferred: 대형·중형 온세일 윈도우라 일괄 환불의 새 묶음을 창 끝까지 미룬다(ADR-0069 결정 10)',
+        );
+      }
+      return true;
+    }
+    if (decision.capped) {
+      if (!this.#onsaleCappedLogged.has(request.requestId)) {
+        this.#onsaleCappedLogged.add(request.requestId);
+        this.o.log?.warn(
+          { event: 'event-refund-onsale-deferral-capped', requestId: request.requestId },
+          'event-refund-onsale-deferral-capped: 온세일 윈도우가 이어지지만 70분을 미뤘으므로 일괄 환불을 보낸다',
+        );
+      }
+      return false;
+    }
+    if (prev !== undefined) {
+      this.#onsaleCappedLogged.delete(request.requestId);
+      await this.#markOnsaleDeferral(request, undefined);
+    }
+    return false;
+  }
+
+  async #markOnsaleDeferral(request: EventCancellationRequest, deferral: { readonly sinceMs: number; readonly untilMs: number } | undefined): Promise<void> {
+    try {
+      await this.o.store.markOnsaleDeferral?.(request.requestId, deferral);
+    } catch (err) {
+      this.o.log?.warn({ event: 'event-refund-onsale-deferral-write-failed', requestId: request.requestId, err: err instanceof Error ? err.name : 'unknown' }, 'event-refund-onsale-deferral-write-failed');
+    }
+  }
+
+  /** 온세일 일정을 읽지 못함: 실패가 이어지는 동안 한 번 SEV3(마지막 일정으로 판정했으면 last-schedule, 읽은 적이 없으면 none) */
+  async #onsaleCalendarUnavailable(request: EventCancellationRequest, known: boolean, nowMs: number): Promise<void> {
+    if (this.#onsaleCalendarAlerted) return;
+    this.#onsaleCalendarAlerted = true;
+    const fallback = known ? 'last-schedule' : 'none';
+    this.o.log?.warn(
+      { event: 'event-refund-onsale-calendar-unavailable', requestId: request.requestId, fallback },
+      'event-refund-onsale-calendar-unavailable: 온세일 일정을 읽지 못해 마지막으로 읽은 일정으로 미루기를 판정한다(읽은 적이 없으면 미루지 않는다)',
+    );
+    try {
+      await this.o.alert?.raise({ requestId: request.requestId, eventId: request.eventId, severity: 'SEV3', reason: 'ONSALE_CALENDAR_UNAVAILABLE', detail: { fallback }, nowMs });
+    } catch (err) {
+      this.o.log?.warn({ event: 'event-refund-onsale-calendar-unavailable', requestId: request.requestId, stage: 'alert', err: err instanceof Error ? err.name : 'unknown' }, 'event-refund-onsale-calendar-unavailable: 경보를 남기지 못했다');
+    }
   }
 
   #windowOpen(request: EventCancellationRequest): boolean {

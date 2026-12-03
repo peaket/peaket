@@ -16,6 +16,7 @@ import {
 } from '../../domain/event-refund.js';
 import type { EventRefundItemAdder, EventRefundOutboxMessage, EventRefundSettlementNotice, EventRefundStore } from '../../domain/event-refund-ports.js';
 import type { CompensationRow } from '../../domain/compensation.js';
+import type { OnsaleDeferral } from '../../domain/onsale-deferral.js';
 
 interface RequestRow {
   id: string;
@@ -35,6 +36,9 @@ interface RequestRow {
   progress: EventRefundProgress | string;
   created_at: Date | string;
   updated_at: Date | string;
+  /** GAT-120 잔여(ADR-0404, purchase 0047). 둘 다 있거나 둘 다 빈다 */
+  onsale_deferred_since?: Date | string | null;
+  onsale_deferred_until?: Date | string | null;
 }
 
 /** event_refund_item 행과 그 취소 행의 상태(잡기 어댑터도 같은 꼴로 읽는다) */
@@ -71,6 +75,9 @@ const toRequest = (r: RequestRow): EventCancellationRequest => ({
   ...(r.confirmed_by !== null ? { confirmedBy: r.confirmed_by } : {}),
   createdAtMs: new Date(r.created_at).getTime(),
   updatedAtMs: new Date(r.updated_at).getTime(),
+  ...(r.onsale_deferred_since != null && r.onsale_deferred_until != null
+    ? { onsaleDeferral: { sinceMs: new Date(r.onsale_deferred_since).getTime(), untilMs: new Date(r.onsale_deferred_until).getTime() } }
+    : {}),
 });
 
 export const toItem = (r: ItemRow): EventRefundItem => {
@@ -239,6 +246,15 @@ export class DrizzleEventRefundStore implements EventRefundStore, EventRefundIte
              settlement_completion_sent_at = ${at(state.completionSentAtMs)}::timestamptz,
              settlement_next_at = ${at(state.nextAtMs)}::timestamptz,
              settlement_notice_failures = ${state.failures}
+       where id = ${requestId}::uuid`);
+  }
+
+  /** 온세일 미룸 두 칸만 쓴다(GAT-120 잔여, ADR-0404, purchase 0047). undefined면 비운다. 진행률·updated_at은 그대로 */
+  async markOnsaleDeferral(requestId: string, deferral: OnsaleDeferral | undefined): Promise<void> {
+    await this.database.db.execute(sql`
+      update event_cancellation_request
+         set onsale_deferred_since = ${deferral === undefined ? null : new Date(deferral.sinceMs)}::timestamptz,
+             onsale_deferred_until = ${deferral === undefined ? null : new Date(deferral.untilMs)}::timestamptz
        where id = ${requestId}::uuid`);
   }
 

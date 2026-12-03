@@ -96,6 +96,9 @@ export { GrpcCompensationTransfer, type GrpcCompensationTransferOptions } from '
 export { HttpPgCircuits, PG_CIRCUIT_CACHE_MS, type HttpPgCircuitsOptions } from './adapters/http-pg-circuits.js';
 export { HttpSettlementRecalculation, SettlementNoticeError, SETTLEMENT_NOTICE_TIMEOUT_MS, unsentSettlementRecalculation } from './adapters/http-settlement-recalculation.js';
 export { EVENT_REFUND_PG_RATE_DEFAULT, eventRefundPgRateOf, PgTokenBuckets, type PgTokenBucketsOptions } from './domain/pg-token-bucket.js';
+export { CachedOnsaleCalendar, ONSALE_CALENDAR_RANGE_MS, ONSALE_CALENDAR_REFRESH_MS } from './application/onsale-calendar.js';
+export { CORE_ONSALE_OPENS_TIMEOUT_MS, HttpCoreOnsaleOpens } from './adapters/http-core-onsale-opens.js';
+export { ONSALE_DEFERRAL_MAX_MS, onsaleDeferralOf, onsaleWindowAt, type OnsaleDeferral, type OnsaleOpen, type OnsaleWindow } from './domain/onsale-deferral.js';
 export { COMPENSATION_REFRESH_DEFAULT_LIMIT, RefreshCompensationTransfers, type RefreshCompensationTransfersDeps } from './application/refresh-compensation-transfers.js';
 export { HttpCompensationCaseNotice, compensationCaseEventKey } from './adapters/http-compensation-case-notice.js';
 export { DrizzleCompensations } from './adapters/db/drizzle-compensations.js';

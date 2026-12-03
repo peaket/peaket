@@ -33,6 +33,10 @@ export const eventCancellationRequest = pgTable(
     settlementNextAt: at('settlement_next_at'),
     /** 정산 알리기가 잇따라 실패한 수(다시 부를 간격을 고른다). 성공하면 0으로 돌린다 */
     settlementNoticeFailures: integer('settlement_notice_failures').notNull().default(0),
+    /** 온세일 윈도우 미룸을 시작한 시각(GAT-120 잔여, ADR-0404). 이어진 창 동안 70분 상한을 이 시각부터 센다 */
+    onsaleDeferredSince: at('onsale_deferred_since'),
+    /** 온세일 윈도우 미룸이 끝나 새 묶음을 다시 볼 시각. 이 전에는 일괄 환불 실행기가 새 묶음을 시작하지 않는다 */
+    onsaleDeferredUntil: at('onsale_deferred_until'),
   },
   (t) => [
     uniqueIndex('event_cancellation_active_key')
@@ -48,6 +52,8 @@ export const eventCancellationRequest = pgTable(
     check('event_cancellation_people_check', sql`${t.ruledBy} is null or ${t.confirmedBy} is null or ${t.ruledBy} <> ${t.confirmedBy}`),
     check('event_cancellation_window_check', sql`${t.refundWindowClosesAt} is null or ${t.postponedTo} is null or ${t.refundWindowClosesAt} <= ${t.postponedTo}`),
     check('event_cancellation_settlement_failures_check', sql`${t.settlementNoticeFailures} >= 0`),
+    // 온세일 미룸 두 칸은 함께 있거나 함께 빈다(GAT-120 잔여)
+    check('event_cancellation_onsale_deferral_check', sql`(${t.onsaleDeferredSince} is null) = (${t.onsaleDeferredUntil} is null)`),
     // 정산 알리기를 다 보내지 않은 요청만 실행기 틱이 본다(F-07-8)
     index('event_cancellation_settlement_due_idx').on(t.settlementNextAt).where(sql`${t.settlementCompletionSentAt} is null`),
   ],
