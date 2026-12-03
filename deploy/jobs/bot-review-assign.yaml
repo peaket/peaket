@@ -1,0 +1,89 @@
+# 봇 판정 표본 배정 CronJob(BOT-080 잔여, FR-049, ADR-0406, docs/features/bot-defense.md §13).
+# 한 시간마다 ops-svc 이미지의 `bot-review-assign --due`를 부른다. 오픈 24시간 뒤부터 R2(오픈 + 7일) 전까지의 회차마다
+# 표본 후보 원장 trust.bot_sample_review를 한 번 만들고(bot_sample_writer), PASSED_SAMPLE·HUMAN_BASELINE 배치를 만든다(ops DB).
+# 같은 회차를 다시 돌려도 원장·배치는 하나다. 적용 경로는 deploy/jobs/README.md.
+# T4 전에는 suspend: true다. 이미지 다이제스트, ClickHouse Service 이름, Secret 키(아래 셋), 사본 적재 작업자 배포가 준비되면 푼다.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: bot-review-assign
+  labels:
+    app.kubernetes.io/name: bot-review-assign
+    app.kubernetes.io/part-of: peaket
+spec:
+  # 매시 17분 UTC. 회차 하나는 오픈 24시간 뒤 첫 실행에서 배정된다.
+  schedule: "17 * * * *"
+  timeZone: "Etc/UTC"
+  # 앞 실행이 끝나지 않았으면 건너뛴다(같은 회차 원장을 두 번 만드는 경합을 막는다).
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  suspend: true
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      # 다음 시간 실행과 겹치지 않게 30분에서 끊는다.
+      activeDeadlineSeconds: 1800
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: bot-review-assign
+            app.kubernetes.io/part-of: peaket
+        spec:
+          restartPolicy: OnFailure
+          automountServiceAccountToken: false
+          nodeSelector:
+            peaket.io/pool: ops
+          tolerations:
+            - key: peaket.io/pool
+              operator: Equal
+              value: ops
+              effect: NoSchedule
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: assign
+              # T4에서 서명된 다이제스트로 고정한다(docs/devops.md §5.2, ADR-0288).
+              image: ghcr.io/peaket/ops-svc:0.1.0
+              imagePullPolicy: IfNotPresent
+              command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/bot-review-assign.js"]
+              args: ["--due"]
+              env:
+                # Kyverno peaket-pod-baseline은 PEAKET_ENV를 env에 직접 둔 값으로 본다.
+                - { name: PEAKET_ENV, value: prod }
+                - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
+                - { name: PEAKET_BOT_REVIEW_SOURCE, value: clickhouse }
+                # [가정] ops-svc 값과 같은 Service 이름이다. 분석 저장소 배포 때 확인한다.
+                - { name: PEAKET_ANALYTICS_CLICKHOUSE_URL, value: "http://clickhouse.analytics.svc.cluster.local:8123" }
+                - { name: PEAKET_ANALYTICS_CLICKHOUSE_USER, value: an_ops_reader }
+                - { name: PEAKET_BOT_SAMPLE_CLICKHOUSE_USER, value: bot_sample_writer }
+                # 비밀 셋은 Secret ops-svc-secrets의 같은 이름 키에서만 받는다(docs/security/secrets-and-keys.md).
+                - name: PEAKET_DATABASE_URL
+                  valueFrom:
+                    secretKeyRef: { name: ops-svc-secrets, key: PEAKET_DATABASE_URL, optional: false }
+                - name: PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD
+                  valueFrom:
+                    secretKeyRef: { name: ops-svc-secrets, key: PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD, optional: false }
+                - name: PEAKET_BOT_SAMPLE_CLICKHOUSE_PASSWORD
+                  valueFrom:
+                    secretKeyRef: { name: ops-svc-secrets, key: PEAKET_BOT_SAMPLE_CLICKHOUSE_PASSWORD, optional: false }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { memory: 256Mi }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: tmp
+              emptyDir: {}

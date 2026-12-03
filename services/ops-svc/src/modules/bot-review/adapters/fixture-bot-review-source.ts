@@ -1,5 +1,5 @@
 // 시험·local·ci용 표본 후보 원장 대역(PEAKET_BOT_REVIEW_SOURCE=fixture).
-// 운영 원장(bot_sample_review)은 OPS-220이 적재한다. 단위 시험은 이 클래스에 행을 넘겨 REST·판정을 본다.
+// 운영 원장(trust.bot_sample_review)은 사본 적재 작업자와 배정 작업이 만든다(ADR-0406). 단위 시험은 이 클래스에 행을 넘겨 REST·판정을 본다.
 import { BotReviewSourceFailure, type ReviewBatch, type ReviewKind } from '../domain/bot-review.js';
 import type { BotReviewCandidate, BotReviewSource } from '../domain/ports.js';
 

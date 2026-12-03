@@ -1,4 +1,4 @@
-// 표본 검토 시작 조립(BAT-197). 후보 원장은 분석 저장소 ClickHouse(bot_sample_review, OPS-220이 적재)이고,
+// 표본 검토 시작 조립(BAT-197). 후보 원장은 분석 저장소 ClickHouse(trust.bot_sample_review, 적재는 ADR-0406)이고,
 // local·ci는 PEAKET_BOT_REVIEW_SOURCE=fixture로 시험 시드를 쓴다. 주소가 없으면 닫힌 원장(503)으로 시작한다.
 // trust-svc ApplyLabel 주소(PEAKET_TRUST_GRPC_URL)가 없으면 HUMAN·BOT 판정이 503 label-unavailable이다.
 import { ClickHouseBotReviewSource, FixtureBotReviewSource, GrpcTrustLabels, UnavailableBotReviewSource } from './modules/bot-review/index.js';
