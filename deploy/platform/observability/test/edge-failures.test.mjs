@@ -67,7 +67,7 @@ function runGroups(file, prefix, evaluationInterval, defaultInputInterval) {
 
 test('V-T52 ④ 엣지 502·504 몫은 5분마다 게이트웨이 응답을 빼고 여정 셋에 나눈다', () => {
   const tests = runGroups('edge-failures.test.yaml', 'V-T52 ④', '1m', '15s');
-  assert.equal(tests.length, 3, '경계 묶음 셋을 모두 돈다(0·음수·분모 0)');
+  assert.equal(tests.length, 5, '경계 묶음 다섯을 모두 돈다(0·음수·분모 0, 502만 여러 파드, 게이트웨이 시계열 없음)');
 });
 
 test('V-T52 ④ 28일 예산은 엣지 몫을 실패·전체 수에 더하고, 엣지 값이 없으면 기존 값으로 돌아간다', () => {
