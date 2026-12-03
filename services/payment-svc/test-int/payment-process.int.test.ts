@@ -205,8 +205,9 @@ describe('payment-svc 앱 프로세스', () => {
     expect((await fetch(`http://127.0.0.1:${s.managementPort}/livez`)).status).toBe(200);
     expect((await fetch(`http://127.0.0.1:${s.managementPort}/ready`)).status).toBe(200);
     const text = await metricsOf(s);
-    expect(text).toMatch(/^# TYPE payment_confirm_commands_total counter$/m);
-    expect(text).toMatch(/^# TYPE payment_batch_get_requests_total counter$/m);
+    // 관리 포트 /metrics는 OpenMetrics(docs/observability.md §3)라 Counter 묶음 줄은 `_total`을 뗀 이름이다
+    expect(text).toMatch(/^# TYPE payment_confirm_commands counter$/m);
+    expect(text).toMatch(/^# TYPE payment_batch_get_requests counter$/m);
   }, 120_000);
 
   test('P-T17_앱 포트에 웹훅 경로가 열리고, 어댑터가 없으면 포트원 경로는 400·토스 경로는 200이며 지표 no_adapter가 오른다 [ASVS v5.0.0-16.5.3]', async () => {

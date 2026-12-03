@@ -18,12 +18,12 @@ import { processAccountWithdrawal, quoteAccountWithdrawal } from '../../purchase
 
 type Svc = 'payment-svc' | 'purchase-svc' | 'admission-ctrl' | 'queue-svc';
 const SERVICES: Svc[] = ['payment-svc', 'purchase-svc', 'admission-ctrl', 'queue-svc'];
-/** 서비스마다 그 서비스만 내는 지표 묶음 */
+/** 서비스마다 그 서비스만 내는 지표 묶음. 관리 포트 /metrics는 OpenMetrics(docs/observability.md §3 'SLI 실시간 산출')라 Counter 묶음 이름은 `_total`을 뗀 꼴이다 */
 const OWN_METRIC: Record<Svc, RegExp> = {
-  'payment-svc': /^# TYPE payment_confirm_commands_total counter$/m,
-  'purchase-svc': /^# TYPE seat_lua_errors_total counter$/m,
+  'payment-svc': /^# TYPE payment_confirm_commands counter$/m,
+  'purchase-svc': /^# TYPE seat_lua_errors counter$/m,
   'admission-ctrl': /^# TYPE admission_loop_duration_seconds histogram$/m,
-  'queue-svc': /^# TYPE queue_admit_before_turn_total counter$/m,
+  'queue-svc': /^# TYPE queue_admit_before_turn counter$/m,
 };
 
 let queueRedis: Container;
@@ -145,7 +145,7 @@ describe('purchase-svc 시작 파일의 탈퇴 참여자 gRPC(P-T55 ⑥, BAT-010
         expect(await quoteAccountWithdrawal(address, account, { caller: 'identity-svc' })).toEqual({ ok: false, code: 'UNAUTHENTICATED' });
         expect(await quoteAccountWithdrawal(address, account, { token: TOKEN, caller: 'identity-svc' })).toEqual({ ok: false, code: 'UNAVAILABLE' });
         const metrics = await (await fetch(`http://127.0.0.1:${p['purchase-svc'].management}/metrics`)).text();
-        expect(metrics).toMatch(/^# TYPE purchase_withdrawal_participant_total counter$/m);
+        expect(metrics).toMatch(/^# TYPE purchase_withdrawal_participant counter$/m);
         expect(done(metrics)).toBe(done(before) + 1);
         const left = await sigterm(r);
         expect(left, r.output().slice(-2000)).toEqual({ code: 0, signal: null });

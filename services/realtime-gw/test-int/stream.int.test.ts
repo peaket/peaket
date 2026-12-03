@@ -355,8 +355,25 @@ describe('운영 확인과 로그', () => {
     expect(await trace('/metrics')).toBe(405);
     expect(await trace(streamPath('ev-1'))).toBe(405);
     const metrics = await svc.metrics();
-    for (const name of ['realtime_gw_connections', 'realtime_gw_handshake_rejects_total', 'realtime_gw_closes_total', 'realtime_gw_batches_total', 'realtime_gw_batch_bytes_total', 'realtime_gw_batch_wait_ms', 'realtime_gw_pubsub_messages_total', 'realtime_gw_redis_up', 'realtime_gw_subscribe_mismatch']) {
-      expect(metrics, name).toContain(`# TYPE ${name} `);
+    // 관리 포트 /metrics는 OpenMetrics(docs/observability.md §3 'SLI 실시간 산출')라 Counter 묶음 이름은 `_total`을 뗀 꼴로 `# TYPE`에 오고,
+    // 표본 줄은 `<묶음>_total`이다. 라벨 있는 Counter는 아직 센 값이 없으면 표본 줄이 없어 묶음 줄만 본다
+    const families: [name: string, type: 'counter' | 'gauge' | 'histogram'][] = [
+      ['realtime_gw_connections', 'gauge'],
+      ['realtime_gw_handshake_rejects', 'counter'],
+      ['realtime_gw_closes', 'counter'],
+      ['realtime_gw_batches', 'counter'],
+      ['realtime_gw_batch_bytes', 'counter'],
+      ['realtime_gw_batch_wait_ms', 'histogram'],
+      ['realtime_gw_pubsub_messages', 'counter'],
+      ['realtime_gw_redis_up', 'gauge'],
+      ['realtime_gw_subscribe_mismatch', 'gauge'],
+    ];
+    for (const [name, type] of families) {
+      expect(metrics.split('\n'), name).toContain(`# TYPE ${name} ${type}`);
+    }
+    // 라벨 없는 Counter는 처음부터 표본 줄 `<묶음>_total <값>`이 있다
+    for (const name of ['realtime_gw_batches', 'realtime_gw_batch_bytes']) {
+      expect(metricValue(metrics, `${name}_total`), name).toBeGreaterThanOrEqual(0);
     }
     expect(metricValue(metrics, 'realtime_gw_redis_up')).toBe(1);
     // 원하는 상태와 실제가 다른 채널 수(ADR-0297 결정 1): 평상시 0

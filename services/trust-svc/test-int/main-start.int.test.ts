@@ -19,7 +19,8 @@ test('운영환경에서_텔레메트리설정이없어도_시작하고_준비�
   const r = await fetch(`http://127.0.0.1:${managementPort}/ready`);
   expect(r.status).toBe(200);
   const metrics = await (await fetch(`http://127.0.0.1:${managementPort}/metrics`)).text();
-  expect(metrics).toContain('telemetry_dropped_total');
+  // 관리 포트 /metrics는 OpenMetrics(docs/observability.md §3)라 Counter 묶음 줄은 `_total`을 뗀 이름이다. 라벨 있는 Counter라 센 값이 없으면 표본 줄은 아직 없다
+  expect(metrics).toMatch(/^# TYPE telemetry_dropped counter$/m);
 });
 
 // 운영 값 시험은 제어 설정 동기화 도우미 하나만 가짜로 바꾼다(main-boot.ts). 그 가짜가 시작 파일의 진짜 호출과 짝인지 여기서 본다
