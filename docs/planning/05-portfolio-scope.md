@@ -132,7 +132,7 @@ D 구성을 정할 때 이 표를 채운다. 칸은 '실서비스 설계(T3)·�
 | F-08-13 Game Day 모의 진행·복원 연습 | T2 | 로컬 kind | 관리형 서비스 복원 실연 |
 | F-08-14 K8/K9·관측 백엔드 비교 계산 | T1 | 계산·문서 | - |
 | F-08-15 보내기 비교·Sentry 판정·M4 블로그 | T2 | 로컬 | 블로그 게시(소유자 몫) |
-| F-09-1 스테이징 Terraform | T3 | `terraform validate`/`plan`·정적 검사 | `apply` |
+| F-09-1 스테이징 Terraform | T3 | `terraform fmt`·`validate`·정적 검사(`plan`은 AWS 자격 증명·원격 상태가 있어야 돌아 목표 밖) | `plan`·`apply` |
 | F-09-2 마이그레이션 도구·Squawk·릴리스 플래그 | T1+T3 | 로컬 PostgreSQL·CI | - |
 | F-09-3 Redis/Aurora/MSK/PgBouncer 기본값 | T3 | 정적 검사 | 관리형 서비스 실제 생성 |
 | F-09-4 TLS/KMS/CloudFront/WAF·헤더 | T3 | 정적 검사·로컬 흉내 서버 | 실제 키 교체·배포 |

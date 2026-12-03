@@ -217,9 +217,8 @@ function checkStatus(id, cls, status, source) {
   if (cls === 'gate' && !GATE_STATUSES.has(status)) {
     errors.push(`막음: ${source}: ${id}는 gate인데 BUILD_ORDER 상태 '${status}'는 쓸 수 없다`);
   }
-  if (cls === 'frozen-local' && status === '완료') {
-    errors.push(`막음: ${source}: ${id}는 frozen-local인데 BUILD_ORDER 상태 '완료'는 쓸 수 없다`);
-  }
+  // frozen-local은 'v1 출시 계약 밖'이다. 동결을 푼 뒤(ADR-0393) BUILD_ORDER의 `완료`는 포트폴리오 목표 등급까지
+  // 끝났다는 뜻이라(ADR-0410 결정 8), 출시 계약 밖 기능도 `완료`일 수 있다. 출시에 넣을지는 분류가 따로 정한다.
 }
 
 const buildText = read('docs/BUILD_ORDER.md');
