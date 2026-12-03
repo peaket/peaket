@@ -75,6 +75,23 @@ test('CMS-03 통보 상세 모델은 계정·주문·팬 이름을 버리고 사
   assert.ok(m.noticeActionsFor(detail, 'operator').includes('TAKEDOWN'));
 });
 
+// LCH-160 잔여 2026-12-03(ADR-0400 결정 7): [결과서 다시 만들기]는 POST …/notices/{noticeId}/action-reports(Idempotency-Key 필수)를 생성 함수로 부른다.
+// 같은 통보의 재시도는 같은 키(같은 문서가 돌아온다), 성공하면 키를 버린다. 409·503 처리와 다시 읽기는 차단·철회와 같은 run 길이다.
+test('C-T16 ⑫ 결과서 다시 만들기는 생성 함수를 같은 통보의 재시도 키와 함께 한 곳에서 부르고, 성공하면 키를 버린다', () => {
+  const connected = read('./ui/ConnectedPage.tsx');
+  const ops = read('../../../../../packages/api-client/src/gen/endpoints/ops/ops.ts');
+  const at = ops.indexOf('export const createOpsComplianceNoticeActionReport = async');
+  assert.ok(at >= 0, '생성 함수가 있다');
+  assert.match(ops.slice(at, at + 600), /method: 'POST'/);
+  assert.equal((connected.match(/createOpsComplianceNoticeActionReport\(/g) ?? []).length, 1);
+  assert.match(connected, /createOpsComplianceNoticeActionReport\(id, \{ headers: \{ 'Idempotency-Key': noticeKeyFor\(id, 'REPORT'\) \} \}\)/);
+  assert.match(connected, /noticeKeys\.current\.delete\(`REPORT:\$\{id\}`\)/);
+  assert.match(connected, /onRegenerateReport=\{/);
+  // 차단·철회와 같은 실패 처리·다시 읽기(run)를 탄다
+  const call = connected.indexOf('createOpsComplianceNoticeActionReport(');
+  assert.ok(connected.lastIndexOf('void run(async', call) > connected.lastIndexOf('onRegenerateReport=', call), 'run 안에서 부른다');
+});
+
 test('CMS-04 통보 탭은 자료 요청·보안 사고·접속기록 점검 탭과 함께 있다', () => {
   assert.equal(has('./ui/ConnectedPage.tsx'), true);
   const connected = read('./ui/ConnectedPage.tsx');

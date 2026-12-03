@@ -44,12 +44,33 @@ test('F-06-3 SCR-045 결제 뒤 미발권은 cs_agent·cs_lead가 다시 발권�
   assert.equal(methodOf('createOpsCaseTicketReissue'), 'POST');
   assert.match(connected, /createOpsCaseSystemRefund\(c\.caseId, \{ reason \}\)/);
   assert.match(connected, /createOpsCaseTicketReissue\(c\.caseId\)/);
-  assert.match(connected, /c\.kind === 'TICKET_NOT_ISSUED' && \(p\.role === 'cs_lead' \|\| p\.role === 'cs_agent'\) && c\.status !== 'RESOLVED'/);
+  // 패널을 그릴지·단추를 둘지는 systemRefundPanelOf(역할 cs_agent·cs_lead, 해결 전, 종류)가 정한다(PRF-175에서 판정을 모델로 옮김)
+  assert.match(connected, /systemRefundPanelOf\(c\.kind, p\.role, c\.status\)/);
   assert.match(connected, /다시 발권/);
-  assert.match(connected, /p\.role === 'cs_lead' \?/);
+  assert.match(connected, /refund\.canRefund \?/);
   assert.match(connected, /시스템 잘못 환불/);
   assert.match(connected, /환불 사유\(필수, 2,000자까지\)/);
   assert.match(connected, /setRefundReason\(''\)/);
+});
+
+// PRF-175 잔여 2026-12-03(ADR-0400): 닫힌 주문에 과금 건도 같은 환불 호출 하나를 쓰고, 다시 발권은 미발권에만 둔다. 판정 값 자체는 model/live.test.mjs가 본다.
+test('P-T39 ④ PRF-175 ⑦ 시스템 잘못 환불 패널은 systemRefundPanelOf 값으로만 그리고 환불·다시 발권 호출은 한 곳씩이다', () => {
+  assert.equal(count(connected, /createOpsCaseSystemRefund\(/g), 1);
+  assert.equal(count(connected, /createOpsCaseTicketReissue\(/g), 1);
+  // 종류를 화면 파일에서 따로 견주지 않는다(새 종류가 생겨도 모델 한 곳만 고친다)
+  assert.doesNotMatch(connected, /=== 'TICKET_NOT_ISSUED'|=== 'CHARGED_ON_CLOSED_ORDER'/);
+  assert.match(connected, /\{refund\.heading\}/);
+  assert.match(connected, /\{refund\.guide\}/);
+  assert.match(connected, /refund\.canReissue \?/);
+  assert.match(connected, /refund\.leadOnlyNote \?/);
+  // 안내 글은 모델이 만든다(화면 파일에 같은 글을 두지 않는다)
+  for (const text of ['이 건에는 다시 발권이 없습니다', '시스템 잘못 환불 요청은 CS 책임자(cs_lead)가 합니다.']) {
+    assert.ok(model.includes(text), `live.ts: ${text}`);
+    assert.equal(connected.includes(text), false, `ConnectedPage가 글을 따로 둔다: ${text}`);
+  }
+  // 패널 영역은 제목으로 이름이 붙는다(접근성: 영역 역할·이름)
+  assert.match(connected, /<section aria-labelledby="h-system-refund"/);
+  assert.match(connected, /id="h-system-refund"/);
 });
 
 test('R-T51 ② 갱신은 한 곳에서만 보내고 늘 읽은 판을 If-Match로 싣는다', () => {

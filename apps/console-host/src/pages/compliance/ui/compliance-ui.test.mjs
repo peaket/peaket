@@ -220,3 +220,107 @@ test('F-03-7 T19-4 법정 조치 연결 화면은 계약의 목록·상세·쓰�
     assert.ok(page.includes(name), `${name}을 가져오지 않는다`);
   }
 });
+
+// LCH-160 잔여 2026-12-03(ADR-0400 결정 5~7): 통보 상세 문서 목록의 조치 결과서와 [결과서 다시 만들기].
+// 정본: openapi ComplianceNotice.documents(FULL만, OFFICIAL_LETTER·TAKEDOWN_REPORT), 내려받기 GET /v1/ops/compliance/documents/{documentId}, createOpsComplianceNoticeActionReport.
+// 글은 계획 F-07-11 '잔여 — 콘솔 조치 결과서'의 [가정]이다.
+const LETTER = { documentId: '5d6e7f80-1a2b-4c3d-8e4f-5a6b7c8d9e01', kind: 'OFFICIAL_LETTER', mediaType: 'application/pdf', sizeBytes: 1024, sha256: 'a'.repeat(64), scanStatus: 'CLEAN', uploadedAt: AT };
+const REPORT = { documentId: '5d6e7f80-1a2b-4c3d-8e4f-5a6b7c8d9e02', kind: 'TAKEDOWN_REPORT', mediaType: 'text/csv', sizeBytes: 512, sha256: 'b'.repeat(64), scanStatus: 'CLEAN', uploadedAt: AT };
+const links = (html) => [...html.matchAll(/<a(\s[^>]*)>([\s\S]*?)<\/a>/g)].map((m) => ({ ...Object.fromEntries([...m[1].matchAll(/([^\s"'>/=]+)(?:="([^"]*)")?/g)].map((a) => [a[1], a[2] ?? ''])), text: textOf(m[2]) }));
+
+test('C-T16 ⑪ 차단한 통보 상세는 공문 원본·조치 결과서를 종류 이름과 이름 붙은 내려받기 고리로 보이고 [결과서 다시 만들기]를 켠다', async () => {
+  const { NoticePanel } = await import('./connected/NoticePanel.tsx');
+  const html = render({ NoticePanel }, 'NoticePanel', { role: 'operator', layout: 'desktop', notice: notice({ status: 'TAKEN_DOWN', takenDownAt: AT, documents: [LETTER, REPORT] }), nowMs: AT_MS, busy: false, onTakedown: noop, onWithdraw: noop, onUpload: noop, onRegenerateReport: noop });
+  const text = textOf(html);
+  assert.ok(text.includes('공문 원본·조치 결과서'), '문서 절 제목');
+  const report = links(html).find((l) => l['aria-label'] === '조치 결과서 내려받기');
+  assert.ok(report, '결과서 고리는 종류 이름이 붙은 이름이다');
+  assert.equal(report.href, `https://ops-api.test/v1/ops/compliance/documents/${REPORT.documentId}`);
+  assert.equal(links(html).find((l) => l['aria-label'] === '공문 원본 내려받기')?.href, `https://ops-api.test/v1/ops/compliance/documents/${LETTER.documentId}`);
+  assert.equal(text.includes('TAKEDOWN_REPORT'), false, '영문 상수를 그리지 않는다');
+  const regen = btn(html, /결과서 다시 만들기/);
+  assert.ok(regen, '[결과서 다시 만들기]');
+  assert.equal(off(regen), false);
+  assert.ok(text.includes('차단 뒤 같은 내용으로 자동 숨긴 글이 생기면 결과서를 다시 만들어 싣습니다.'));
+});
+
+test('C-T16 ⑪ 차단 전 통보는 [결과서 다시 만들기]를 막고 이유를 보이며, 건 요약(SUMMARY)에는 문서·단추를 그리지 않는다', async () => {
+  const { NoticePanel } = await import('./connected/NoticePanel.tsx');
+  const open = render({ NoticePanel }, 'NoticePanel', { role: 'commander', layout: 'desktop', notice: notice({ status: 'OPEN', documents: [LETTER] }), nowMs: AT_MS, busy: false, onTakedown: noop, onWithdraw: noop, onUpload: noop, onRegenerateReport: noop });
+  assert.ok(off(btn(open, /결과서 다시 만들기/)));
+  assert.ok(textOf(open).includes('노출을 차단한 뒤에 결과서를 만들 수 있습니다'));
+  const summary = render({ NoticePanel }, 'NoticePanel', { role: 'cs_agent', layout: 'desktop', notice: notice({ view: 'SUMMARY', status: 'TAKEN_DOWN', receivedAt: undefined, reviewIds: undefined, documents: undefined }), nowMs: AT_MS, busy: false, onTakedown: noop, onWithdraw: noop, onUpload: noop, onRegenerateReport: noop });
+  assert.equal(btn(summary, /결과서 다시 만들기/), undefined);
+  assert.equal(textOf(summary).includes('조치 결과서'), false);
+});
+
+// F-06-5 OPS-275 잔여 2026-12-03(ADR-0405 결정 3): 이상 건 근거 펼치기. 근거 값은 ops-svc 실제 경로 시험(OPS-275 ⑯)이 받은 모양이다.
+const EVIDENCE_RAW = {
+  findingId: 'f'.repeat(36),
+  rule: 'OUTSIDE_IP',
+  accessCount: 2,
+  targetCountTotal: 2,
+  firstOccurredAt: '2026-12-02T17:00:00.000Z',
+  lastOccurredAt: '2026-12-02T18:00:00.000Z',
+  accessIds: ['0194f275-0000-7000-8000-00000000a001', '0194f275-0000-7000-8000-00000000a002'],
+  kstHours: [],
+  sourceNetworks: ['198.51.100.0/24', '198.51.100.23'],
+  updatedAt: '2026-12-03T03:00:00.000Z',
+};
+const reviewProps = (over = {}) => ({
+  role: 'commander',
+  layout: 'desktop',
+  demo: false,
+  review: { reviewId: 'r-1', period: '2026-12', completedAt: null },
+  findings: [{ findingId: 'f'.repeat(36), reviewId: 'r-1', rule: 'OUTSIDE_IP', subjectAccountId: 'b'.repeat(36), detectedAt: AT, reason: null, action: null, selfReviewDemo: false, closedAt: null }],
+  myAccountId: 'a'.repeat(36),
+  busy: false,
+  onComplete: noop,
+  onResolve: noop,
+  evidence: {},
+  onEvidence: noop,
+  ...over,
+});
+
+test('OPS-275 ㉓ 펼친 근거는 건수·KST 시각·가린 대역·접속기록 ID 수를 글자로 보이고, 원문 IP는 없으며 단추가 펼친 영역을 가리킨다', async () => {
+  const { AccessReviewPanel } = await import('./connected/AccessReviewPanel.tsx');
+  const { findingEvidenceOf } = await import('../model/access-evidence.ts');
+  const view = findingEvidenceOf(EVIDENCE_RAW);
+  const html = render({ AccessReviewPanel }, 'AccessReviewPanel', reviewProps({ evidence: { ['f'.repeat(36)]: { kind: 'ready', view } } }));
+  const text = textOf(html);
+  for (const s of ['허용 IP 밖 접속 대역', '198.51.100.0/24', '걸린 접속기록', '2건', '2026-12-03 02:00 KST', '접속기록 ID', '2개', '접속지는 가린 대역(IPv4 /24, IPv6 /48)으로만 보입니다.']) assert.ok(text.includes(s), s);
+  assert.equal(text.includes('198.51.100.23'), false, '원문 IP를 그리지 않는다');
+  const fold = btn(html, /근거 접기/);
+  assert.ok(fold, '펼친 뒤에는 [근거 접기]');
+  assert.equal(fold['aria-expanded'], 'true');
+  assert.ok(fold['aria-controls'], 'aria-controls');
+  assert.match(html, new RegExp(`id="${fold['aria-controls']}"`), '가리킨 영역이 있다');
+  assert.equal(off(fold), false);
+});
+
+test('OPS-275 ㉓ 근거를 펼치기 전·읽는 중·오류를 보이고, commander가 아니면 [근거 보기]를 이유와 함께 막는다', async () => {
+  const { AccessReviewPanel } = await import('./connected/AccessReviewPanel.tsx');
+  const id = 'f'.repeat(36);
+  const closed = render({ AccessReviewPanel }, 'AccessReviewPanel', reviewProps());
+  const show = btn(closed, /근거 보기/);
+  assert.ok(show);
+  assert.equal(show['aria-expanded'], 'false');
+  assert.equal(off(show), false);
+  const loading = render({ AccessReviewPanel }, 'AccessReviewPanel', reviewProps({ evidence: { [id]: { kind: 'loading' } } }));
+  assert.match(loading, /role="status"[^>]*>근거를 불러오는 중…/);
+  const failed = render({ AccessReviewPanel }, 'AccessReviewPanel', reviewProps({ evidence: { [id]: { kind: 'error', text: '이 이상 건에는 자동 탐지 근거가 없습니다(수동 검토 건 등)' } } }));
+  assert.match(failed, /role="alert"[^>]*>이 이상 건에는 자동 탐지 근거가 없습니다\(수동 검토 건 등\)/);
+  const op = render({ AccessReviewPanel }, 'AccessReviewPanel', reviewProps({ role: 'operator' }));
+  const blocked = btn(op, /근거 보기/);
+  assert.ok(off(blocked), 'operator는 막힌다');
+  assert.equal(blocked.title, '이상 건 근거는 commander만 봅니다');
+});
+
+test('OPS-275 ㉓ 연결 화면은 근거를 생성 함수로 읽고 모델로 옮기며, 오류는 근거 전용 글로 보인다', () => {
+  const page = READ('../ui/ConnectedPage.tsx');
+  assert.match(page, /getOpsComplianceAccessFindingEvidence\(findingId\)/);
+  assert.match(page, /findingEvidenceOf\(r\.data\)/);
+  assert.match(page, /evidenceProblemMessage\(/);
+  assert.match(page, /onEvidence=\{/);
+  assert.doesNotMatch(page, /\bfetch\s*\(/);
+});
