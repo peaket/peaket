@@ -227,29 +227,7 @@ describe('F-06-9 N-T29 제공자 웹훅·결과 상태', () => {
 
   test('N-T29 공개 HTTP 입구는 200, 서명 실패는 401이고 내부 입구는 기존처럼 202다', async () => {
     const store = new MemoryFanNotifyStore();
-    const svc = await createService({
-      name: 'core-svc',
-      module: AppModule.register({
-        memory: true,
-        notify: {
-          fanNotify: {
-            store,
-            mail: new FakeMailTransport(),
-            push: new FakePushTransport(),
-            recipients: new MemoryRecipientDirectory(),
-            optOutKey: Buffer.alloc(32, 1).toString('base64url'),
-            vapid: vapidKeys() as VapidConfig,
-            providerEvents: {
-              ses: { allowedTopicArn: TOPIC, certHost: 'sns.ap-northeast-2.amazonaws.com', certResolver: async () => PEM, now: () => NOW },
-              sms: { secret: SECRET, now: () => NOW },
-            },
-          },
-        },
-      }),
-      env: { PEAKET_ENV: 'ci' },
-      logDestination: quiet(),
-      adminAuthz: new FakeIdentity(),
-    }, );
+    const svc = await publicService(store);
     try {
       insertDelivery(store);
       const good = await svc.http.inject({ method: 'POST', url: '/v1/notify-webhooks/ses', headers: { 'content-type': 'application/json' }, payload: JSON.stringify(sns(sesEvent('Delivery', 'ses-1'), { MessageId: 'http-ses-1' })) });
@@ -265,4 +243,61 @@ describe('F-06-9 N-T29 제공자 웹훅·결과 상태', () => {
       await svc.close();
     }
   }, 30_000);
+
+  test('N-T29 공개 HTTP 입구 본문 상한은 SNS 262,144바이트·Solapi 32,768바이트이고 넘으면 해석 전에 413이다(소유자 결정 2026-12-03)', async () => {
+    const store = new MemoryFanNotifyStore();
+    const svc = await publicService(store);
+    try {
+      insertDelivery(store);
+      insertDelivery(store, { dedupKey: 'BOOKING_CONFIRMED:o1:CONFIRMED:a1:SMS', deliveryId: '0190f3a1-7c2e-7c00-8000-0000000000d2', channel: 'SMS', requestedChannel: 'SMS', providerMessageId: 'sms-big' });
+      // 서명이 맞는 본문 뒤에 JSON 공백을 채워 크기를 맞춘다(SNS 서명은 봉투 칸으로 계산해 공백과 무관하고, Solapi 서명은 채운 원문 그대로에 건다)
+      const padTo = (text: string, size: number): string => text + ' '.repeat(size - Buffer.byteLength(text, 'utf8'));
+      const snsAt = (size: number, id: string) => padTo(JSON.stringify(sns(sesEvent('Delivery', 'ses-1'), { MessageId: id })), size);
+      const solapiAt = (size: number) => padTo(smsPayload([{ statusCode: '4000', messageId: 'sms-big', type: 'SMS', dateProcessed: '2026-12-24 09:59:00' }]), size);
+      const post = (path: string, payload: string, extra: Record<string, string> = {}) =>
+        svc.http.inject({ method: 'POST', url: path, headers: { 'content-type': 'application/json', ...extra }, payload });
+
+      const snsEdge = await post('/v1/notify-webhooks/ses', snsAt(256 * 1024, 'big-ses-1'));
+      expect(snsEdge.statusCode, snsEdge.payload).toBe(200);
+      const snsOver = await post('/v1/notify-webhooks/ses', snsAt(256 * 1024 + 1, 'big-ses-2'));
+      expect(snsOver.statusCode, snsOver.payload).toBe(413);
+      expect(snsOver.headers['content-type']).toMatch(/^application\/problem\+json/);
+
+      const smsEdge = solapiAt(32 * 1024);
+      expect((await post('/v1/notify-webhooks/solapi', smsEdge, smsHeaders(smsEdge))).statusCode).toBe(200);
+      const smsOver = solapiAt(32 * 1024 + 1);
+      const over = await post('/v1/notify-webhooks/solapi', smsOver, smsHeaders(smsOver));
+      expect(over.statusCode, over.payload).toBe(413);
+      expect(over.headers['content-type']).toMatch(/^application\/problem\+json/);
+    } finally {
+      await svc.close();
+    }
+  }, 30_000);
 });
+
+/** 공개 웹훅 입구가 붙은 core-svc(메모리 저장소, 가짜 SNS 인증서·Solapi 비밀) */
+function publicService(store: MemoryFanNotifyStore) {
+  return createService({
+    name: 'core-svc',
+    module: AppModule.register({
+      memory: true,
+      notify: {
+        fanNotify: {
+          store,
+          mail: new FakeMailTransport(),
+          push: new FakePushTransport(),
+          recipients: new MemoryRecipientDirectory(),
+          optOutKey: Buffer.alloc(32, 1).toString('base64url'),
+          vapid: vapidKeys() as VapidConfig,
+          providerEvents: {
+            ses: { allowedTopicArn: TOPIC, certHost: 'sns.ap-northeast-2.amazonaws.com', certResolver: async () => PEM, now: () => NOW },
+            sms: { secret: SECRET, now: () => NOW },
+          },
+        },
+      },
+    }),
+    env: { PEAKET_ENV: 'ci' },
+    logDestination: quiet(),
+    adminAuthz: new FakeIdentity(),
+  });
+}
