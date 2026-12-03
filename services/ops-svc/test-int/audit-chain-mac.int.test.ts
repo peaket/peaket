@@ -394,11 +394,34 @@ describe('다른 서비스의 감사 기록 받기(실제 DB)', () => {
       occurredAt: new Date(clock.now()).toISOString(),
     };
     const send = () => svc.http.inject({ method: 'POST', url: '/internal/v1/ops/audit-records', headers: { 'content-type': 'application/json' }, payload: JSON.stringify(body) });
-    const [a, b] = await Promise.all([send(), send()]);
+    // 두 요청을 정말 겹치게 한다(잔여 2026-12-03 ②): 다른 연결이 체인 머리 행을 잠가 두면 먼저 온 요청은 사건 키 행을 쓴 채 머리 잠금을,
+    // 뒤 요청은 앞 요청의 커밋 전 사건 키 행(on conflict)을 기다린다. 둘 다 기다리는 것을 본 뒤 잠금을 놓는다(고정 대기 없음).
+    // pg_stat_activity는 트랜잭션마다 한 번 찍어 두므로 잠금을 쥔 연결이 아닌 관리 연결로 묻는다
+    const holder = new pg.Client({ connectionString: container!.url });
+    await holder.connect();
+    await holder.query('begin');
+    await holder.query('select 1 from audit_chain_head where id = 1 for update');
+    const both = Promise.all([send(), send()]);
+    try {
+      await expect
+        .poll(() => count("select count(*) as n from pg_stat_activity where application_name = 'ops-svc-audit-mac-it' and wait_event_type = 'Lock'"), { timeout: 15_000, interval: 50 })
+        .toBe(2);
+    } finally {
+      await holder.query('commit');
+      await holder.end();
+    }
+    const [a, b] = await both;
     expect([a.statusCode, b.statusCode]).toEqual([202, 202]);
-    expect(JSON.parse(a.payload)).toEqual(JSON.parse(b.payload));
-    const seq = (JSON.parse(a.payload) as { seq: number }).seq;
-    expect(seq).toBeGreaterThan(0);
+    // 처음 받은 쪽만 덧붙이고, 뒤 쪽은 같은 seq에 중복 표시(duplicate, F-02-4 IR-08)를 단다. 빈 체인이라 seq는 1이다
+    const answers = [JSON.parse(a.payload), JSON.parse(b.payload)] as { accepted: boolean; duplicate: boolean; seq: number }[];
+    expect(answers).toHaveLength(2);
+    expect(answers).toEqual(
+      expect.arrayContaining([
+        { accepted: true, duplicate: false, seq: 1 },
+        { accepted: true, duplicate: true, seq: 1 },
+      ]),
+    );
+    const seq = answers[0]!.seq;
     expect(await count("select count(*) as n from audit_chain where record_type = 'SHUFFLE_COMMIT_DISCLOSED'")).toBe(1);
     expect((await q<{ seq: string }>('select seq from audit_record_intake where event_key = $1', [body.eventKey])).rows).toEqual([{ seq: String(seq) }]);
     const [row] = (await q<{ seq: string; record_json: { payload: Record<string, unknown> }; mac: Buffer | null }>("select seq, record_json, mac from audit_chain where record_type = 'SHUFFLE_COMMIT_DISCLOSED'")).rows;

@@ -129,17 +129,32 @@ export class DrizzleAuditIntakeStore implements AuditIntakeStore {
   }
 }
 
+/**
+ * DB 저장소의 짝(memory 조립·단위 시험). 겹쳐 온 받기에도 DB 저장소와 같은 답을 낸다(BAT-355 계획 '잔여 2026-12-03'):
+ * 사건 키는 덧붙이기를 기다리기 전에 적어 같은 키의 뒤 요청이 처음 seq를 기다리게 하고(사건 키 행 on conflict와 같은 뜻),
+ * 받기끼리는 차례로 덧붙여 덧붙인 직후의 머리 seq가 그 기록의 seq다(DB의 머리 행 잠금과 같은 뜻)
+ */
 export class MemoryAuditIntakeStore implements AuditIntakeStore {
-  readonly #seen = new Map<string, number>();
+  readonly #seen = new Map<string, Promise<number>>();
+  #tail: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly chain: AuditChain & { headSeq(): Promise<number> }) {}
 
   async accept(eventKey: string, record: ReturnType<typeof intakeRecordOf>): Promise<{ seq: number; duplicate: boolean }> {
     const seen = this.#seen.get(eventKey);
-    if (seen !== undefined) return { seq: seen, duplicate: true };
-    await this.chain.append(record);
-    const seq = await this.chain.headSeq();
-    this.#seen.set(eventKey, seq);
-    return { seq, duplicate: false };
+    if (seen !== undefined) return { seq: await seen, duplicate: true };
+    const appended = this.#tail.then(async () => {
+      await this.chain.append(record);
+      return this.chain.headSeq();
+    });
+    this.#tail = appended.catch(() => undefined);
+    this.#seen.set(eventKey, appended);
+    try {
+      return { seq: await appended, duplicate: false };
+    } catch (err) {
+      // 덧붙이지 못했으면 받지 않은 것이다(DB 저장소는 트랜잭션째 되돌린다). 다음 요청이 다시 덧붙인다
+      this.#seen.delete(eventKey);
+      throw err;
+    }
   }
 }
