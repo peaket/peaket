@@ -38,3 +38,12 @@ test('R-T47 ③ relay-app.ts는 배상 송금 결과 확정을 만들어 일괄 
       : new RegExp(String.raw`compensationRefresh\s*:\s*${name}\b`).test(r) || (name === 'compensationRefresh' && /[{,]\s*compensationRefresh\s*[,}]/.test(r));
   expect(passed).toBe(true);
 });
+
+test('R-T53 ⑨ relay-app.ts·start.ts는 core-svc 온세일 일정 어댑터로 달력을 만들어 일괄 환불 실행기 의존 onsaleCalendar로 넘긴다(ADR-0404)', () => {
+  for (const file of ['relay-app.ts', 'start.ts']) {
+    const s = source(file);
+    expect(s, `${file}: core-svc 일정 어댑터`).toContain('new HttpCoreOnsaleOpens(');
+    expect(s, `${file}: 달력 캐시`).toContain('new CachedOnsaleCalendar(');
+    expect(/onsaleCalendar\s*[:,}]/.test(s), `${file}: 실행기 의존 onsaleCalendar`).toBe(true);
+  }
+});
