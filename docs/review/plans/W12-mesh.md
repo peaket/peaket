@@ -153,3 +153,77 @@
 - R-738. 합치기 전 `origin/develop`(650ef80e0) 위로 다시 쌓음. 다시 쌓은 트리에서 `node --test deploy/platform/mesh/test/*.test.mjs tools/ci/mesh-policies.test.mjs` 38/38, `mesh-policies --check` 통과, `roles-check` 통과(커밋 7).
 - PR #53 CI 44920667562: tools-check success(develop에서 처음 끝까지 초록), node는 갈래 2에 맡긴 `@peaket/partner#test` 기준선 실패.
 - 정리 목록: `docs/lanes/lane4-cleanup.md`(RV-01 정산 승인 대조 — 감독에게 따로, RV-02~04).
+
+## 잔여 2026-12-03
+
+- **무엇**: 기준 트리(`integrate/2026-12-03`, 082be10b4)에서 `node tools/ci/mesh-policies.mjs --check`가 대조 오류 12건으로 1이다. 원천에 없는 proto 서비스 7개, `TicketService`의 새 메서드 3개, 배포 값 포트 2건(admission-ctrl `service.port` 8080 ↔ 원천 REST 없음, image-worker `service.port` 50051 ↔ 원천 REST 없음). 정적 시험은 MS-08·09·16·20, MG-01·02·03·06·07이 실패한다. 묶음 T3(감독 지시 2026-12-03). 맡은 번호 ADR-0411은 쓰지 않는다(아래 포트 결정은 ADR-0285 결정 6 보충 한 줄로 충분하다).
+- **목표**: 원천 부르는 쪽을 정본(proto 서비스·메서드 머리 주석, `docs/api/proto/README.md` §3, 기능 설계서)과 실제 클라이언트 코드(`createGrpcClient`)에 맞추고 생성물을 `--write`로만 다시 만든다. 정적 시험의 기대 표(시험이 스스로 드는 정본 값)도 같은 근거로 맞춘다. §3에 빠진 줄은 정본에 더한다.
+- **비목표**: `services/*/src`·`apps` 고침, proto 파일 주석 고침(계약 생성물에 닿는다), REST 경로 단위 거르기, 표 밖 워크로드(릴레이 등) 더하기.
+- **이미 들어 있는 판단 유지**: `RecipientQueryService` 메서드 단위(`BatchGetRecipients` core-notify-sender, `ResolvePhone` ticket-svc, `BatchGetNicknames` core-svc·ticket-svc, ADR-0402, 0c3885483). 원천에는 있으나 정적 시험 표·README §2·architecture §5 예시가 따라오지 않아 함께 맞춘다.
+
+부르는 쪽(허용이 늘어나는 것, 정본·코드 1:1):
+
+| # | 받는 쪽 | 서비스·메서드 | 부르는 쪽 | 정본 근거 | 코드 근거(`services/<부르는 쪽>/src/…`) |
+| --- | --- | --- | --- | --- | --- |
+| T1 | core-svc | `MergeNoticeService` | identity-svc | core.proto 머리 주석(POL-034, identity.md §2.1·§22) | `modules/session/adapters/grpc-merge-notice.ts`(main.ts 188) |
+| T2 | core-svc | `NotificationTemplateService` | ops-svc | core.proto 머리 주석, README §3 F-06-11 행 | `modules/notice-templates/adapters/grpc-core-notification-template-provider.ts` |
+| T3 | identity-svc | `FanAccountService` | ops-svc | identity.proto 머리 주석(SCR-066, F-06-5) | `modules/fan-lookup/adapters/grpc-identity-fans.ts` |
+| T4 | identity-svc | `MemberCodeService` | core-svc + **ticket-svc** | ADR-0261 결정 6, BUILD_ORDER GAT-050 '양도 받는 사람 찾기와 같은 회원 코드 찾기', transfer-refund §4 | `modules/ticket/adapters/identity-member-codes.ts`(start.ts 188) |
+| T5 | identity-svc | `ReverificationCheckService`를 메서드로 나눔: `CheckReverification` queue-svc, `VerifyBoothReverification` **ticket-svc** | — | identity.proto rpc·`VerifyBoothReverificationRequest` 주석, identity.md §6.1, offline-gate §9.1 | `modules/ticket/adapters/grpc-booth-reverification.ts`(start.ts 237), queue-svc `modules/verification/adapters/grpc-reverification.ts` |
+| T6 | queue-svc | `FanQueueQueryService` | ops-svc | queue.proto 머리 주석 | `modules/fan-lookup/adapters/grpc-queue-fan.ts` |
+| T7 | ticket-svc | `TicketService/ListFraudTickets` | ops-svc | ticket.proto rpc 주석(F-04-13) | `modules/investigations/adapters/grpc-fraud-tickets.ts`(main.ts 248) |
+| T8 | ticket-svc | `TicketService/GetReclaimBasis`·`ReclaimTransfer` | ops-svc | ticket.proto rpc 주석(F-06-3, transfer-refund §3.1·§7.2) | `modules/approvals/adapters/service-ports.ts`(main.ts 211) |
+| T9 | ticket-svc | `TicketService/VoidTickets` | purchase-svc + **ops-svc** | ticket.proto rpc 주석(F-06-3 IR-30) | 같은 `service-ports.ts` |
+| T10 | ticket-svc | `TicketTransferService` | purchase-svc | ticket.proto 머리 주석(F-05-11, transfer-refund §5) | `modules/refund/adapters/grpc-transfer-withdrawals.ts`(start.ts 420) |
+| T11 | ticket-svc | `WithdrawalParticipantService` | identity-svc | ticket.proto 머리 주석, identity.md §8 | `modules/session/adapters/grpc-withdrawal-participants.ts` |
+| T12 | ticket-svc | `FanTicketQueryService` | ops-svc | ticket.proto 머리 주석(SCR-066) | `modules/fan-lookup/adapters/grpc-ticket-fan.ts` |
+
+- 메시 없는 판(업무 gRPC 포트는 부르는 쪽의 합, ADR-0285 결정 8)은 새 쌍이 모두 이미 합에 들어 있어 바뀌지 않아야 한다. 바뀌면 멈추고 까닭을 본다.
+- **열지 않는 것(정본과 코드가 다름, 감독에게)**: core-svc export가 identity `AdminAccountService.GetAdminAccount`로 내려받은 사람의 표시 이름을 읽는다(`services/core-svc/src/modules/export/adapters/sources.ts:67`, BAT-610 b8332d63a). 정본(README §2, identity.proto)은 `AdminAccountService`를 ops-svc 신원만으로 둔다. 관리 계정 읽기를 core-svc에 여는 것은 정본을 바꾸는 결정이라 열지 않는다(코드는 실패하면 역할 이름으로 내려앉는다). payment-svc `TicketGrpcIssuer`는 조립되지 않아(Saga 연결 후속) 부르는 쪽이 아니다.
+- **포트(ADR-0285 결정 6)**: admission-ctrl은 앱 포트 8080을 열지만(`createService`가 `PORT`로 듣는다) 부르는 쪽이 없다 → 원천 `rest: { port: 8080, callers: [] }`(규칙 없음, 생성물 차이 없음). image-worker는 업무 gRPC만 연다(`services/core-svc/src/image-worker/main.ts`가 `PEAKET_GRPC_PORT`만 듣는다)라 차트 `service.port`가 곧 업무 gRPC 포트 50051이다 → 생성기 배포 값 대조를 "REST 포트가 없는 워크로드의 `service.port`는 업무 gRPC 포트"로 넓히고 ADR-0285 결정 6에 보충 한 줄. REST도 업무 gRPC도 없는 워크로드의 `service.port`는 지금처럼 막는다.
+- **정본 보충**: README §2 '부르는 쪽 확인'(바뀐 셋 고쳐 쓰기와 새 일곱 한 문장), §3 빠진 줄, architecture §5 '포트별 허용 표' 예시의 `RecipientQueryService`·`ReverificationCheckService`.
+- **MS-20**: F-01-8·9(a7a34e16f)의 접근 로그 차트 `deploy/platform/observability/access-log/chart/templates/networkpolicy.yaml`이 메시 밖 NetworkPolicy라 실패한다. 그 정책은 `ingress: []`(들어옴을 막기만 함)라 합집합으로 표를 넓히지 못한다. 시험 뜻(다른 파일의 정책이 표를 넓힘)을 지키며 "메시·차트 템플릿 밖 NetworkPolicy는 들어옴 허용 규칙이 없어야 한다"로 고친다(그 파일은 건드리지 않는다).
+- **덤(빌드 맥락)**: `.dockerignore`가 `services`를 통째로 빼고 이미지 폴더만 다시 여는데 `services/evidence-collector`(F-01-1, OPS-030)와 `services/alert-issue-relay`(F-01-6, OPS-110)가 빠졌다. 두 Dockerfile의 `COPY services/<그 폴더>`가 빌드 맥락에 없다. 다른 서비스와 같은 꼴 `!services/<폴더>`를 더한다.
+
+시험(★는 고치기 전 트리에서 실패해야 한다):
+
+| 시험 | 단언 | 고치기 전 |
+| --- | --- | --- |
+| MS-08·MS-09 ★(기존, 표 고침) | 시험 표 `GRPC`에 T1~T12와 `RecipientQueryService` 메서드 표를 더하고, proto 메서드마다 웨이포인트 주체가 표와 같다(`VoidTickets`는 ops-svc·purchase-svc) | 실패 |
+| D-T36 T3M-01 ① ★(새) | 새 경로는 정확히 그 부르는 쪽만 받는다: `VerifyBoothReverification`은 ticket-svc 하나·`CheckReverification`에 ticket-svc 없음, `ResolvePhone`에 core-svc 없음, `ListFraudTickets`·`ReclaimTransfer`·`GetReclaimBasis`·팬 조회 셋은 ops-svc 하나, `MergeNoticeService`·ticket `WithdrawalParticipantService`는 identity-svc 하나, `TicketTransferService`는 purchase-svc 하나, 웹·게이트웨이 없음 | 실패 |
+| MS-16 ★(기존, 고침) | 배포 값 `service.port`는 REST 포트, REST 없는 업무 gRPC 작업자(image-worker·seatmap-worker)는 업무 gRPC 포트 | 실패 |
+| MS-20(기존, 고침) | 메시·차트 템플릿 밖 NetworkPolicy 파일은 들어옴 허용 규칙이 없다(`ingress: []`뿐) | 실패 |
+| D-T36 MG-11 ★(새, 생성기) | 배포 값: image-worker `service.port` 50051은 통과, 8080이면 1과 그 파일 이름. admission-ctrl 원천에서 `rest`를 빼면 1 | 실패 |
+| MG-01·02·03·06·07(기존) | 저장소 대조가 0으로 끝나야 도는 사례 | 실패 → 통과 |
+| OPS-030 OPS-110 빌드 맥락 ① ★(새 `tools/ci/dockerignore-context.test.mjs`) | `services/*/Dockerfile`·`apps/**/Dockerfile`의 `COPY` 원본 경로가 `.dockerignore`로 빠지지 않는다(나중 줄이 이긴다, `!` 다시 넣기) | 실패(evidence-collector·alert-issue-relay) |
+
+실패 확인(시험만 고친 트리, 082be10b4 위):
+
+- `node --test deploy/platform/mesh/test/mesh-policies.test.mjs tools/ci/mesh-policies.test.mjs`: 시험 40·통과 32·실패 8. MS-09·T3M-01 ①은 `core-svc /peaket.core.v1.MergeNoticeService/SendAbsorbedNotice`가 `[]`를 받는다(기대 identity-svc). MG-11은 저장소 복사본 `--check`가 대조 오류 12건으로 1. MG-01·02·03·06·07은 같은 12건.
+- MS-08·MS-16·MS-20은 시험 고침만으로 통과한다(표가 proto를 모두 덮음, image-worker 50051이 업무 gRPC 포트, 접근 로그 차트 정책은 `ingress: []`뿐). 이 셋은 시험 쪽 판정이 틀렸던 것이라 ★가 아니다.
+- `node --test tools/ci/dockerignore-context.test.mjs`: 시험 2·통과 1·실패 1. ②가 `services/alert-issue-relay`·`services/evidence-collector`(폴더와 `package.json`) 넷을 빌드 맥락에 없다고 보인다.
+
+구현 메모(2026-12-03):
+
+- 원천 `port-allow.yaml`: T1~T12를 더하고 `ReverificationCheckService`를 메서드로 나눴다. admission-ctrl에 `rest: { port: 8080, callers: [] }`. 머리 주석에 배포 값 앱 포트 규칙 두 줄.
+- 생성기 `valuesProblems`: 원천에 REST가 없고 업무 gRPC가 있으면 `service.port`를 업무 gRPC 포트와 견주고 까닭 줄에 '업무 gRPC 포트'라고 적는다. REST도 gRPC도 없으면 그대로 '(없음)'으로 막는다.
+- 생성물은 `--write`로만 다시 만들었다. `policies.yaml`은 웨이포인트 정책 경로 규칙만 늘었다(T1~T12, `RecipientQueryService`·`ReverificationCheckService`의 `/*`가 메서드 경로로 바뀜. `RecipientQueryService`는 0c3885483 원천 변경 뒤 `--check`가 막혀 생성물이 아직 `/*`였다). 노드 프록시 정책·`meshless-networkpolicies.yaml` 차이 0. 부르는 쪽 없는 업무 gRPC는 그대로 `GetCompensationTransfer`·`ListTickets` 둘.
+- 정본: ADR-0285 결정 6 보충 한 줄, README §2 '부르는 쪽 확인'(셋 고쳐 씀·새 일곱 한 문장), §3 끝 아홉 줄과 기록 줄, LCH-150이 남긴 §3 두 줄의 빈 칸(표 열 수 오류, doc-check 오류 1의 원인)을 채움, architecture §5 예시 두 곳.
+- `.dockerignore`: `!services/evidence-collector`·`!services/alert-issue-relay`.
+- 시험 커밋 뒤 고친 것: T3M-01 ①의 빈 통과 막이 하한을 22에서 21로(셈 실수, 펼친 경로가 21이다). 단언 뜻은 그대로.
+
+시험 결과(f43263bd9):
+
+- `node tools/ci/mesh-policies.mjs --check` exit 0(부르는 쪽 없는 업무 gRPC `GetCompensationTransfer`·`ListTickets`).
+- `node --test deploy/platform/mesh/test/mesh-policies.test.mjs deploy/platform/mesh/test/runbook-control-port.test.mjs tools/ci/dockerignore-context.test.mjs` 30/30, `node --test tools/ci/mesh-policies.test.mjs tools/ci/bat450b-contract.test.mjs tools/ci/bat450a-contract.test.mjs tools/ci/inv-forensics-image.test.mjs` 24/24, `node --test tools/local/demo-images.test.mjs tools/ci/image-build.test.mjs` 28/28.
+- `pnpm exec eslint`(고친 `.mjs` 넷) 0, `python -X utf8 tools/doc-check/check_all.py` 오류 0·경고 13(모두 이 변경 밖), `node tools/ci/observability-config.mjs --check` 통과.
+- Docker 잠금(`w2-mesh`) 안에서 `docker build -f services/evidence-collector/Dockerfile .`·`docker build -f services/alert-issue-relay/Dockerfile .` 둘 다 성공(만든 이미지는 지움).
+- 돌리지 않음: kind 시험(`ci-kind` MK-*, 메시 없는 판 차이 0이라 영향 없음으로 봄), `node --test "tools/ci/*.test.mjs"` 전체.
+
+남은 것(감독에게):
+
+- proto 파일 주석이 낡았다: identity.proto `ReverificationCheckService`·`MemberCodeService` 머리 '부르는 쪽' 줄, ticket.proto `TicketService` 머리 '부르는 쪽' 줄. 고치면 계약 생성물(`gen`)이 따라야 해 이 묶음에서 하지 않았다.
+- core-svc export의 `AdminAccountService.GetAdminAccount`(위 '열지 않는 것')는 정본 결정이 먼저다.
+- purchase-svc 릴레이(`relay-app.ts:251`)도 `TicketTransferService`를 부른다. 릴레이 신원은 원천에 없다(W12-mesh RV-04와 같은 몫).
+
+게이트: `node --test deploy/platform/mesh/test/*.test.mjs tools/ci/mesh-policies.test.mjs tools/ci/bat450b-contract.test.mjs tools/ci/dockerignore-context.test.mjs` 실패 0, `--check` exit 0, 생성물 diff가 위 표의 웨이포인트 경로뿐(메시 없는 판 차이 0), 고친 `.mjs` eslint, `python tools/doc-check/check_all.py` 새 오류 0, Docker 잠금 안에서 `docker build -f services/evidence-collector/Dockerfile`.

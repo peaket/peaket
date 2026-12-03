@@ -169,6 +169,22 @@ spec:
     - from:
         - source:
             principals:
+              - cluster.local/ns/core/sa/identity-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.core.v1.MergeNoticeService/*
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/ops-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.core.v1.NotificationTemplateService/*
+    - from:
+        - source:
+            principals:
               - cluster.local/ns/core/sa/ops-svc
       to:
         - operation:
@@ -349,6 +365,14 @@ spec:
     - from:
         - source:
             principals:
+              - cluster.local/ns/core/sa/ops-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.identity.v1.FanAccountService/*
+    - from:
+        - source:
+            principals:
               - cluster.local/ns/purchase/sa/purchase-svc
       to:
         - operation:
@@ -366,6 +390,7 @@ spec:
         - source:
             principals:
               - cluster.local/ns/core/sa/core-svc
+              - cluster.local/ns/ticket/sa/ticket-svc
       to:
         - operation:
             paths:
@@ -373,11 +398,28 @@ spec:
     - from:
         - source:
             principals:
+              - cluster.local/ns/core/sa/core-svc
+              - cluster.local/ns/ticket/sa/ticket-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.identity.v1.RecipientQueryService/BatchGetNicknames
+    - from:
+        - source:
+            principals:
               - cluster.local/ns/core/sa/core-notify-sender
       to:
         - operation:
             paths:
-              - /peaket.identity.v1.RecipientQueryService/*
+              - /peaket.identity.v1.RecipientQueryService/BatchGetRecipients
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/ticket/sa/ticket-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.identity.v1.RecipientQueryService/ResolvePhone
     - from:
         - source:
             principals:
@@ -393,7 +435,15 @@ spec:
       to:
         - operation:
             paths:
-              - /peaket.identity.v1.ReverificationCheckService/*
+              - /peaket.identity.v1.ReverificationCheckService/CheckReverification
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/ticket/sa/ticket-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.identity.v1.ReverificationCheckService/VerifyBoothReverification
     - from:
         - source:
             principals:
@@ -1032,6 +1082,14 @@ spec:
         - source:
             principals:
               - cluster.local/ns/core/sa/ops-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.queue.v1.FanQueueQueryService/*
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/ops-svc
               - cluster.local/ns/purchase/sa/purchase-svc
       to:
         - operation:
@@ -1250,6 +1308,14 @@ spec:
     - from:
         - source:
             principals:
+              - cluster.local/ns/core/sa/ops-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.ticket.v1.FanTicketQueryService/*
+    - from:
+        - source:
+            principals:
               - cluster.local/ns/core/sa/identity-svc
       to:
         - operation:
@@ -1314,11 +1380,27 @@ spec:
     - from:
         - source:
             principals:
+              - cluster.local/ns/core/sa/ops-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.ticket.v1.TicketService/GetReclaimBasis
+    - from:
+        - source:
+            principals:
               - cluster.local/ns/purchase/sa/purchase-svc
       to:
         - operation:
             paths:
               - /peaket.ticket.v1.TicketService/IssueTickets
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/ops-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.ticket.v1.TicketService/ListFraudTickets
     - from:
         - source:
             principals:
@@ -1338,6 +1420,15 @@ spec:
     - from:
         - source:
             principals:
+              - cluster.local/ns/core/sa/ops-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.ticket.v1.TicketService/ReclaimTransfer
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/ops-svc
               - cluster.local/ns/purchase/sa/purchase-svc
       to:
         - operation:
@@ -1346,11 +1437,27 @@ spec:
     - from:
         - source:
             principals:
+              - cluster.local/ns/purchase/sa/purchase-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.ticket.v1.TicketTransferService/*
+    - from:
+        - source:
+            principals:
               - cluster.local/ns/core/sa/ops-svc
       to:
         - operation:
             paths:
               - /peaket.ticket.v1.TransferLockService/*
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/identity-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.ticket.v1.WithdrawalParticipantService/*
 ---
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
