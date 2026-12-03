@@ -12,6 +12,26 @@
       "reviewOn": "2027-11-10"
     },
     {
+      "tool": "trivy-config",
+      "rule": "AWS-0011",
+      "path": "infra/modules/cloudfront-waf/main.tf",
+      "reason": "대기열 파일(queue_files)·개발자 포털(developers) 두 배포에는 정본이 웹 ACL을 일부러 두지 않는다(ADR-0417 결정 1; 대기열 파일은 ADR-0144 결정 3·docs/infra.md §9 WAF 규칙표 첫 행, 개발자 포털은 ADR-0194 결정 4·docs/infra.md §4.1 developers 행, D-T37 ①이 webAcl 빈 값을 지킴). 완화: 대기열 파일은 공개 캐시 파일이라 캐시·Origin Shield·S3 대체 원본과 한도 사용률 경보(infra §4.1)로 버티고, 개발자 포털은 정적 S3 원본이며 쿠키·요청 머리를 원본에 넘기지 않는다",
+      "adr": "ADR-0417",
+      "count": 2,
+      "createdOn": "2026-12-04",
+      "reviewOn": "2027-12-04"
+    },
+    {
+      "tool": "trivy-config",
+      "rule": "AWS-0053",
+      "path": "infra/stacks/staging/network.tf",
+      "reason": "스캐너 NLB는 게이트 스캐너 단말이 CloudFront를 거치지 않고 gw-scanner에 닿는 공개 입구다(ADR-0417 결정 2, ADR-0144 결정 1 ③). 완화: 보안 그룹이 443만 열고, 스캐너 API는 기기 키 DPoP로 요청마다 단말을 확인한다(network.tf 주석, docs/features/offline-gate.md 단말 인증)",
+      "adr": "ADR-0417",
+      "count": 1,
+      "createdOn": "2026-12-04",
+      "reviewOn": "2027-12-04"
+    },
+    {
       "tool": "codeql",
       "rule": "js/reflected-xss",
       "path": "apps/web/scripts/mock-api.mjs",
