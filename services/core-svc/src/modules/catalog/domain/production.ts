@@ -18,6 +18,11 @@ export interface AccessibleSeatingRecord {
   requiredSeats: number | null;
   locationCheckSeats: number | null;
   onlineWheelchairSeats: number | null;
+  /**
+   * 판매 승인 때 운영자가 표시 사항의 휠체어석 줄을 확인했는지(승인 본문 accessibleSeatingCheck, ADR-0401 결정 1).
+   * 판매 승인 요청이 새로 오면 지운다(다시 확인한다). 저장 값에 없으면 null로 읽는다
+   */
+  opsChecked?: boolean | null;
 }
 
 /**
@@ -25,7 +30,7 @@ export interface AccessibleSeatingRecord {
  * 옛 true는 확인만 남은 값이고, false·빈 객체는 확인 전이다. 값이 없으면 null.
  */
 export function accessibleSeatingOf(value: unknown): AccessibleSeatingRecord | null {
-  if (value === true) return { confirmed: true, totalSeats: null, wheelchairSeats: null, requiredSeats: null, locationCheckSeats: null, onlineWheelchairSeats: null };
+  if (value === true) return { confirmed: true, totalSeats: null, wheelchairSeats: null, requiredSeats: null, locationCheckSeats: null, onlineWheelchairSeats: null, opsChecked: null };
   if (value === false || value === null || value === undefined) return null;
   if (typeof value !== 'object' || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
@@ -43,7 +48,17 @@ export function accessibleSeatingOf(value: unknown): AccessibleSeatingRecord | n
     requiredSeats: numberOrNull(v.requiredSeats),
     locationCheckSeats: numberOrNull(v.locationCheckSeats),
     onlineWheelchairSeats: numberOrNull(v.onlineWheelchairSeats),
+    opsChecked: typeof v.opsChecked === 'boolean' ? v.opsChecked : null,
   };
+}
+
+/**
+ * 승인 본문의 운영자 확인을 저장 값에 합친다(ADR-0401 결정 1). 파트너 확인·부족 이유·서버가 다시 센 수는 덮지 않는다.
+ * 저장 값이 없으면(요청 전 옛 행) 확인 전 값에 운영자 확인만 남긴다. DB 저장소는 같은 일을 jsonb 합치기(||)로 한다.
+ */
+export function withOpsSeatingCheck(stored: AccessibleSeatingRecord | null | undefined, opsChecked: boolean): AccessibleSeatingRecord {
+  const base: AccessibleSeatingRecord = stored ?? { confirmed: false, totalSeats: null, wheelchairSeats: null, requiredSeats: null, locationCheckSeats: null, onlineWheelchairSeats: null };
+  return { ...base, opsChecked };
 }
 /** 판매 중지 사유 코드(openapi PartnerProductionSummary.suspensionReasonCode, ADR-0123 결정 2) */
 export type SuspensionReasonCode = 'SELLER_IDENTITY' | 'LEGAL_REQUEST' | 'FRAUD_SUSPECTED' | 'OTHER';
@@ -76,6 +91,8 @@ export interface Production {
   version?: number;
   /** 판매 중지 사유 코드(SUSPENDED일 때만). 원문 사유는 싣지 않는다(ADR-0123) */
   suspensionReasonCode?: SuspensionReasonCode | null;
+  /** 판매 재개 때 다시 열지 않은 회차(production.suspension_leftover_event_ids, ADR-0401 결정 2). 없으면 빈 목록 */
+  suspensionLeftoverEventIds?: string[];
 }
 
 /** 회차 상태(docs/data.md event.status) */

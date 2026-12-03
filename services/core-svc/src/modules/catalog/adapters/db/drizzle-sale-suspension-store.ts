@@ -72,6 +72,7 @@ export class DrizzleSaleSuspensionStore implements SaleSuspensionStore<DbTransac
                suspension_reason = ${write.reason ?? null},
                suspension_approval_id = ${write.approvalId},
                suspension_open_event_ids = ${JSON.stringify(write.openEventIds ?? [])}::jsonb,
+               suspension_leftover_event_ids = null,
                pending_revision = null,
                sale_submitted_at = null,
                rejection_reason = null
@@ -79,6 +80,8 @@ export class DrizzleSaleSuspensionStore implements SaleSuspensionStore<DbTransac
       return;
     }
     // 재개: 마지막 승인본으로 돌아간다. sale_approved_at은 그대로 둔다(공개 여부의 기준).
+    // 다시 열지 않은 회차는 남은 목록에 둔다(비면 null, 0071, ADR-0401 결정 2)
+    const leftover = write.leftoverEventIds !== undefined && write.leftoverEventIds.length > 0 ? JSON.stringify(write.leftoverEventIds) : null;
     await tx.execute(sql`
       update production
          set sale_review = 'APPROVED',
@@ -87,6 +90,7 @@ export class DrizzleSaleSuspensionStore implements SaleSuspensionStore<DbTransac
              suspension_reason = null,
              suspension_approval_id = null,
              suspension_open_event_ids = null,
+             suspension_leftover_event_ids = ${leftover}::jsonb,
              pending_revision = null,
              sale_submitted_at = null,
              rejection_reason = null

@@ -2,7 +2,7 @@
 // 공연마다 한 줄로 세워 잠금을 흉내 내고, 쓰기는 fn이 끝난 뒤에만 반영한다(던지면 버린다, DB 트랜잭션과 같게 답한다). 운영은 Drizzle 저장소다.
 import type { EventEditable, ListWrite, SaleEventRow, SaleOwnerView, SaleState, SaleStore, SaleTx } from '../domain/sale-ports.js';
 import { applyApproval, type SaleApprovalInput } from '../domain/sale-approval.js';
-import { accessibleSeatingOf } from '../domain/production.js';
+import { accessibleSeatingOf, withOpsSeatingCheck } from '../domain/production.js';
 import { sellerInfoOf } from '../domain/promoter-contract.js';
 import { decodeSaleReviewCursor, encodeSaleReviewCursor, saleReviewSortKey, type OpsSaleReviewDetail, type OpsSaleReviewPage, type OpsSaleReviewQuery, type PartnerSaleReviewView } from '../domain/sale-review.js';
 import type { MemoryCatalogRepository } from './memory-catalog-repository.js';
@@ -122,6 +122,10 @@ export class MemorySaleStore implements SaleStore {
               placeId: input.placeId ?? p.placeId,
               requestedPlace: null,
               requestedArtists: null,
+              // 운영자 확인은 저장 값에 합친다(파트너 확인·다시 센 수는 그대로, ADR-0401 결정 1)
+              ...(input.accessibleSeatingCheck !== undefined
+                ? { accessibleSeating: withOpsSeatingCheck(p.accessibleSeating ?? accessibleSeatingOf(p.accessibleSeatingCheck), input.accessibleSeatingCheck) }
+                : {}),
             });
             if (input.artistLinks !== undefined && input.artistLinks.length > 0) {
               const current = this.repo.productionArtists.get(productionId) ?? [];
@@ -186,6 +190,14 @@ export class MemorySaleStore implements SaleStore {
             this.repo.sellerNames.set(tenantId, body.seller.legalName);
             const p = this.repo.productions.get(productionId)!;
             this.repo.productions.set(productionId, { ...p, saleReview: 'SUBMITTED', saleSubmittedAt: now, rejectionReason: null, accessibleSeatingCheck: true, accessibleSeating: accessible });
+          });
+        },
+        releaseSuspensionLeftovers: async (eventIds) => {
+          writes.push(() => {
+            const p = this.repo.productions.get(productionId)!;
+            const drop = new Set(eventIds);
+            const left = (p.suspensionLeftoverEventIds ?? []).filter((id) => !drop.has(id));
+            this.repo.productions.set(productionId, { ...p, suspensionLeftoverEventIds: left });
           });
         },
         cancelReview: async () => {
@@ -338,8 +350,8 @@ export class MemorySaleStore implements SaleStore {
           .sort((a, b) => a.sortOrder - b.sortOrder || (a.name < b.name ? -1 : 1))
           .map((a) => ({ artistId: null, name: a.name })),
       ],
-      accessibleSeatingCheck: (p.accessibleSeating ?? accessibleSeatingOf(p.accessibleSeatingCheck))?.confirmed ?? null,
-      accessibleSeating: p.accessibleSeating ?? accessibleSeatingOf(p.accessibleSeatingCheck),
+      accessibleSeatingCheck: accessibleSeatingOf(p.accessibleSeating ?? p.accessibleSeatingCheck)?.confirmed ?? null,
+      accessibleSeating: accessibleSeatingOf(p.accessibleSeating ?? p.accessibleSeatingCheck),
       events: events.map((e) => ({
         eventId: e.id,
         openAt: e.openAt,
@@ -435,6 +447,7 @@ export class MemorySaleStore implements SaleStore {
         rules: policy?.rules ?? [],
         pendingRules: policy?.pending,
         salePolicyVersion: policy?.version ?? 1,
+        suspensionLeftoverEventIds: [...(p.suspensionLeftoverEventIds ?? [])],
       },
       events: [...this.repo.events.values()]
         .filter((e) => e.productionId === productionId)

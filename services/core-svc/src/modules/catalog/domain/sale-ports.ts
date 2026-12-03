@@ -83,6 +83,11 @@ export interface SaleState {
     artists?: { artistId: string; name: string; sortOrder: number }[];
     /** 새 공연장 요청(이름·주소). 승인 때 placeId로 잇고 비운다 */
     requestedPlace?: { name: string; address: string } | null;
+    /**
+     * 판매 재개 때 다시 열지 않은 회차(production.suspension_leftover_event_ids, ADR-0401 결정 2).
+     * 재승인·정비가 이 가운데 오픈 시각이 미래로 바뀐 회차의 판매 중지 표시만 푼다. 없으면 빈 목록이다
+     */
+    suspensionLeftoverEventIds?: string[];
   };
   /** event 행(공개본) */
   events: SaleEventRow[];
@@ -149,6 +154,8 @@ export interface SaleTx {
    * 부를 수 있는 상태인지는 유스케이스가 먼저 본다.
    */
   cancelReview(): Promise<void>;
+  /** 판매 중지 표시를 푼(또는 풀 필요가 없어진) 회차를 남은 목록에서 뺀다. 목록이 비면 null로 둔다(ADR-0401 결정 2) */
+  releaseSuspensionLeftovers(eventIds: readonly string[]): Promise<void>;
 }
 
 /** 잠금 밖에서 먼저 보는 공연(소속·승인 이력·판매 중지). 잠금 안에서 다시 본다 */

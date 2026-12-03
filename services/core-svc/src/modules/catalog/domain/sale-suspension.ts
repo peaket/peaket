@@ -3,7 +3,7 @@
 // docs/features/search.md §2.3 '구현 자리'·§12 SR-T8 ③.
 // 판매 중지는 한 트랜잭션으로 공연 상태·비공개·검색 읽기 모델을 함께 바꾸고, 커밋 뒤 CDN을 비운다(유스케이스 ChangeSaleSuspension).
 // 판매 재개는 마지막 승인본(APPROVED)으로 돌아가되, 중지 동안 오픈 시각이 지난 회차는 다시 열지 않는다(ADR-0123 결정 5).
-import type { EventStatus, SaleReview } from './production.js';
+import { saleEndsAt, type EventStatus, type SaleReview } from './production.js';
 
 export const SALE_SUSPENSION_STORE = Symbol('SALE_SUSPENSION_STORE');
 
@@ -50,6 +50,11 @@ export interface SaleSuspensionWrite {
   readonly reason?: string;
   /** 중지면 지금 판매 중이던 회차(재개 때 다시 열 목록) */
   readonly openEventIds?: readonly string[];
+  /**
+   * 재개면 다시 열지 않은 판매 종료 전 비취소 회차(중지 동안 오픈 시각이 지남). 저장소가 production.suspension_leftover_event_ids에
+   * 남기고(비면 null), 재승인·정비가 오픈 시각이 미래로 바뀐 회차의 판매 중지 표시만 푼다(ADR-0401 결정 2). 중지는 그 목록을 비운다
+   */
+  readonly leftoverEventIds?: readonly string[];
 }
 
 export interface SaleSuspensionDecision {
@@ -110,7 +115,10 @@ export function decideSaleSuspension(current: LockedSaleSuspension, input: SaleS
   const resumeEventIds = live
     .filter((e) => e.openAt.getTime() > now.getTime() || current.suspensionOpenEventIds.includes(e.eventId))
     .map((e) => e.eventId);
-  return { write: { kind: 'RESUMED', approvalId: input.approvalId, at: now }, eventIds, resumeEventIds };
+  // 다시 열지 않은 회차는 판매 중지 표시가 남는다. 판매가 이미 끝난 회차는 다시 열 일이 없어 넣지 않는다
+  const reopened = new Set(resumeEventIds);
+  const leftoverEventIds = live.filter((e) => !reopened.has(e.eventId) && now.getTime() < saleEndsAt(e).getTime()).map((e) => e.eventId);
+  return { write: { kind: 'RESUMED', approvalId: input.approvalId, at: now, leftoverEventIds }, eventIds, resumeEventIds };
 }
 
 /** 집행 전에 회차 목록을 읽는 값(중지는 판매를 먼저 막고 공개를 내린다) */

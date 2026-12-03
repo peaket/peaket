@@ -19,7 +19,8 @@ export const OpsSaleReviewAccessibleSeating = zod.object({
   "wheelchairSeats": zod.int().nullish().describe('휠체어석 수(판매 제외 포함)'),
   "requiredSeats": zod.int().nullish().describe('기준 수 min(⌈전체÷100⌉, 20)'),
   "locationCheckSeats": zod.int().nullish().describe('열 안 위치 확인이 필요한 휠체어석 수(W2)'),
-  "onlineWheelchairSeats": zod.int().nullish().describe('온라인 판매 가능 휠체어석 수(판매 제외가 아닌 것)')
+  "onlineWheelchairSeats": zod.int().nullish().describe('온라인 판매 가능 휠체어석 수(판매 제외가 아닌 것)'),
+  "opsChecked": zod.boolean().nullish().describe('판매 승인 때 운영자가 이 휠체어석 줄을 확인했는지(승인 본문 accessibleSeatingCheck를 합친 값, ADR-0401 결정 1). 승인 전이거나 새 판매 승인 요청 뒤면 null')
 }).describe('파트너가 확인한 휠체어석과 서버가 저장된 좌석맵으로 다시 센 값(FR-023, LCH-090). 좌석맵이 없으면 수 칸은 null이고 확인·이유만 있다')
 
 export type OpsSaleReviewAccessibleSeating = zod.input<typeof OpsSaleReviewAccessibleSeating>;

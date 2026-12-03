@@ -25,7 +25,7 @@ export interface SaleApprovalInput {
   artists?: { name: string; artistId: string }[];
   /** 유스케이스가 연결 검사로 정한 저장 값(요청 순서). 저장소만 읽는다 */
   artistLinks?: { artistId: string; sortOrder: number }[];
-  /** 휠체어석 확인(LCH-090). 지금은 승인 본문이 true만 받는다 */
+  /** 운영자가 표시 사항의 휠체어석 줄을 확인했는지(LCH-090). 저장소가 jsonb에 opsChecked로 합친다(ADR-0401 결정 1). 없으면 저장 값을 둔다 */
   accessibleSeatingCheck?: boolean;
   /** 승인 트랜잭션 안에서 읽은 그 파트너의 지금 계약 수수료율(만분율). 계약이 없으면 없다 */
   commissionRateBp?: number;

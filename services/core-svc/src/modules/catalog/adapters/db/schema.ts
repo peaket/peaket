@@ -146,6 +146,8 @@ export const production = pgTable(
     suspensionReason: text('suspension_reason'),
     suspensionApprovalId: text('suspension_approval_id'),
     suspensionOpenEventIds: jsonb('suspension_open_event_ids'),
+    /** 판매 재개 때 다시 열지 않은 회차 ID 배열(0071, ADR-0401 결정 2). 재승인·정비가 오픈 전으로 바뀐 회차의 표시를 풀고 뺀다. 비면 null */
+    suspensionLeftoverEventIds: jsonb('suspension_leftover_event_ids'),
     /** 새 공연장 요청 { name, address } */
     requestedPlace: jsonb('requested_place'),
     /** 새 아티스트 이름 요청 [{ name, sortOrder }] */
@@ -168,6 +170,7 @@ export const production = pgTable(
     check('production_suspension_reason_check', sql`${t.suspensionReasonCode} is null or ${t.suspensionReasonCode} in ('SELLER_IDENTITY', 'LEGAL_REQUEST', 'FRAUD_SUSPECTED', 'OTHER')`),
     check('production_suspension_reason_len_check', sql`${t.suspensionReason} is null or char_length(${t.suspensionReason}) between 1 and 1000`),
     check('production_suspension_open_ids_check', sql`${t.suspensionOpenEventIds} is null or jsonb_typeof(${t.suspensionOpenEventIds}) = 'array'`),
+    check('production_suspension_leftover_ids_check', sql`${t.suspensionLeftoverEventIds} is null or jsonb_typeof(${t.suspensionLeftoverEventIds}) = 'array'`),
     // 공연장은 등록된 공연장과 새 공연장 요청 가운데 꼭 하나다. 승인 이력이 있으면 등록된 공연장이다(ADR-0198 결정 4)
     check('production_place_check', sql`(${t.placeId} is null) <> (${t.requestedPlace} is null)`),
     check('production_approved_place_check', sql`${t.saleApprovedAt} is null or ${t.placeId} is not null`),

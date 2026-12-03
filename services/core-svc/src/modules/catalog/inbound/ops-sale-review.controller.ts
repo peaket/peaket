@@ -69,6 +69,7 @@ const SaleReviewDetailView = z
         requiredSeats: z.number().nullable(),
         locationCheckSeats: z.number().nullable(),
         onlineWheelchairSeats: z.number().nullable(),
+        opsChecked: z.boolean().nullable(),
       })
       .nullable(),
     suspensionApprovalPending: z.boolean(),

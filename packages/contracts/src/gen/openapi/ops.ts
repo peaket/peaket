@@ -4226,7 +4226,7 @@ export const CreateOpsSaleReviewApprovalBody = zod.object({
   "name": zod.string().describe('파트너가 적은 새 이름'),
   "artistId": zod.uuid()
 }).strict()).optional().describe('파트너가 새 이름으로 요청한 아티스트를 잇는 목록(LCH-080 잔여). 요청 이름마다 하나씩이고, 빠지거나 모르는 artistId면 422 sale-review-artists-missing이다'),
-  "accessibleSeatingCheck": zod.boolean().optional().describe('휠체어석 확인 결과를 승인과 함께 남긴다. 없으면 지금 값을 둔다')
+  "accessibleSeatingCheck": zod.boolean().optional().describe('운영자가 표시 사항의 휠체어석 줄(서버가 다시 센 수·파트너 확인)을 확인했는지. 판매 승인 요청 때 남긴 값에 opsChecked로 합치고 파트너 확인·다시 센 수는 덮지 않는다(ADR-0401 결정 1). 없으면 지금 값을 둔다')
 }).strict()
 
 export const CreateOpsSaleReviewApprovalResponse = zod.unknown()
@@ -6011,7 +6011,8 @@ export const GetOpsSaleReviewResponse = zod.object({
   "wheelchairSeats": zod.int().nullish().describe('휠체어석 수(판매 제외 포함)'),
   "requiredSeats": zod.int().nullish().describe('기준 수 min(⌈전체÷100⌉, 20)'),
   "locationCheckSeats": zod.int().nullish().describe('열 안 위치 확인이 필요한 휠체어석 수(W2)'),
-  "onlineWheelchairSeats": zod.int().nullish().describe('온라인 판매 가능 휠체어석 수(판매 제외가 아닌 것)')
+  "onlineWheelchairSeats": zod.int().nullish().describe('온라인 판매 가능 휠체어석 수(판매 제외가 아닌 것)'),
+  "opsChecked": zod.boolean().nullish().describe('판매 승인 때 운영자가 이 휠체어석 줄을 확인했는지(승인 본문 accessibleSeatingCheck를 합친 값, ADR-0401 결정 1). 승인 전이거나 새 판매 승인 요청 뒤면 null')
 }).describe('파트너가 확인한 휠체어석과 서버가 저장된 좌석맵으로 다시 센 값(FR-023, LCH-090). 좌석맵이 없으면 수 칸은 null이고 확인·이유만 있다'),zod.null()]).optional().describe('파트너 확인과 서버가 좌석맵으로 다시 센 휠체어석 값(LCH-090). 아직 요청 전이면 null'),
   "reapproval": zod.boolean().optional().describe('승인 이력이 있는 공연의 변경 재승인인지'),
   "submittedAt": zod.iso.datetime({"offset":true}).nullish(),

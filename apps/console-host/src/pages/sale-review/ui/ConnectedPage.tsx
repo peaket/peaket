@@ -92,6 +92,8 @@ export function ConnectedPage() {
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   /** 운영자가 고른 연결 값(요청 아티스트 이름 → ID, 공연장 ID) */
   const [resolved, setResolved] = useState<ResolvedLinkage>({ artists: {}, placeId: null });
+  // 운영자가 표시 사항의 휠체어석 줄을 확인했는지(승인 본문 accessibleSeatingCheck, ADR-0401 결정 1). 상세를 다시 읽으면 비운다
+  const [seatingChecked, setSeatingChecked] = useState(false);
   const [artistQuery, setArtistQuery] = useState<Record<string, string>>({});
   const [artistItems, setArtistItems] = useState<Record<string, { artistId: string; name: string }[]>>({});
   const [createArtistFor, setCreateArtistFor] = useState<string | null>(null);
@@ -178,6 +180,7 @@ export function ConnectedPage() {
         setDetail(mapped);
         setScales(initialScales(mapped.events));
         setResolved({ artists: {}, placeId: mapped.placeId });
+        setSeatingChecked(false);
         void loadForecasts(mapped.events.map((e) => e.eventId));
       } else {
         setDetail(null);
@@ -301,7 +304,7 @@ export function ConnectedPage() {
     setNotice(null);
     try {
       const [{ createOpsSaleReviewApproval, createOpsSaleReviewRejection }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
-      if (kind === 'approve') await createOpsSaleReviewApproval(detail.productionId, linkageBody(detail, resolved, scales));
+      if (kind === 'approve') await createOpsSaleReviewApproval(detail.productionId, linkageBody(detail, resolved, scales, seatingChecked));
       else await createOpsSaleReviewRejection(detail.productionId, { reason: reason.trim() });
       setConfirm(null);
       setNotice({ tone: 'ok', text: kind === 'approve' ? '판매를 승인했습니다. 판매 열기와 대기열 사본은 서버가 잇습니다.' : '판매 승인을 반려했습니다. 사유가 파트너 화면에 보입니다.' });
@@ -702,6 +705,12 @@ export function ConnectedPage() {
                   ) : null}
                   <p className="t-sm" data-accessible-check={String(detail.accessibleSeatingCheck)}>{accessibleSeatingLabel(detail.accessibleSeating)}</p>
                   {detail.accessibleSeating?.shortfallReason ? <p className="t-xs muted">부족 이유: {detail.accessibleSeating.shortfallReason}{detail.accessibleSeating.note ? ` · ${detail.accessibleSeating.note}` : ''}</p> : null}
+                  {write && detail.accessibleSeating !== null && (detail.status === 'SUBMITTED' || detail.status === 'REJECTED') ? (
+                    <label className="check-row t-sm" htmlFor="sr-seating-checked">
+                      <input className="cb" type="checkbox" id="sr-seating-checked" checked={seatingChecked} disabled={busy} onChange={(ev) => setSeatingChecked(ev.target.checked)} />
+                      휠체어석 줄이 좌석맵·파트너 확인과 맞는지 봤습니다(승인과 함께 남깁니다)
+                    </label>
+                  ) : null}
                 </div>
 
                 <div className="divider" />

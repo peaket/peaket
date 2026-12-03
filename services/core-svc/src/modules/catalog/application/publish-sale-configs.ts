@@ -92,23 +92,48 @@ export class PublishSaleConfigs {
         );
       }
     }
-    // 재승인 때 아직 오픈 전인 비취소 회차의 남은 판매 중지 표시를 푼다(F-07-4, ADR-0123 결정 5).
-    // 판매 중지 동안 오픈 시각이 지난 회차는 여기서도 열지 않는다(오픈 시각을 바꿔 재승인받은 회차만 대상이다).
-    // 실패해도 승인·사본 쓰기는 그대로이고, 정비 일 sale-config-publish가 같은 함수로 다시 부른다.
-    if (o.reopen === true && this.saleReopen) {
-      const reopenEventIds = live.filter((e) => e.openAt.getTime() > now.getTime()).map((e) => e.eventId);
-      if (reopenEventIds.length > 0) {
-        try {
-          await this.saleReopen.reopen({ productionId: st.production.id, eventIds: reopenEventIds });
-        } catch (err) {
-          this.logger?.warn(
-            { event: 'sale_suspension_reopen_failed', productionId: st.production.id, events: reopenEventIds.length, err: (err as Error).name },
-            '재승인 뒤 판매 중지 표시를 풀지 못했다(정비 일 sale-config-publish가 다시 부른다)',
-          );
-        }
+    if (o.reopen === true) await this.#reopenLeftovers(st, now);
+    return { events: configs.length, rev: Math.max(0, ...configs.map((c) => c.rev)) };
+  }
+
+  /**
+   * 재개 때 남은 회차(production.suspension_leftover_event_ids) 가운데 오픈 시각이 미래로 바뀐 비취소 회차의 판매 중지 표시를 푼다
+   * (F-07-4, ADR-0123 결정 5, ADR-0401 결정 2). 남은 회차가 없으면 ops를 부르지 않는다. 오픈 시각이 그대로 지난 회차는 남긴다.
+   * 성공한 회차와, 취소·판매 종료·없는 회차(풀 필요가 없음)는 남은 목록에서 뺀다. 실패하면 부른 회차를 남겨 정비 일이 다시 부른다.
+   * 승인·사본 쓰기는 이미 끝났으므로 여기 실패는 경고만 남긴다.
+   */
+  async #reopenLeftovers(st: SaleState, now: Date): Promise<void> {
+    const leftover = st.production.suspensionLeftoverEventIds ?? [];
+    if (leftover.length === 0) return;
+    const byId = new Map(st.events.map((e) => [e.eventId, e]));
+    const reopen: string[] = [];
+    const settled: string[] = [];
+    for (const id of leftover) {
+      const e = byId.get(id);
+      if (e === undefined || e.status === 'CANCELLED' || this.#ended(e, now)) settled.push(id);
+      else if (e.openAt.getTime() > now.getTime()) reopen.push(id);
+    }
+    // 부를 회차의 차례는 회차 목록(시작 시각 오름차순)을 따른다
+    const order = new Map(st.events.map((e, i) => [e.eventId, i]));
+    reopen.sort((a, b) => order.get(a)! - order.get(b)!);
+    if (reopen.length > 0 && this.saleReopen) {
+      try {
+        await this.saleReopen.reopen({ productionId: st.production.id, eventIds: reopen });
+        settled.push(...reopen);
+      } catch (err) {
+        this.logger?.warn(
+          { event: 'sale_suspension_reopen_failed', productionId: st.production.id, events: reopen.length, err: (err as Error).name },
+          '재승인 뒤 판매 중지 표시를 풀지 못했다(정비 일 sale-config-publish가 다시 부른다)',
+        );
       }
     }
-    return { events: configs.length, rev: Math.max(0, ...configs.map((c) => c.rev)) };
+    if (settled.length === 0) return;
+    try {
+      await this.sales.withLockedProduction(st.production.id, st.production.promoterId, (tx) => tx.releaseSuspensionLeftovers(settled));
+    } catch (err) {
+      // 목록을 줄이지 못하면 다음 정비가 같은 회차를 다시 부른다(ops 재개는 멱등이다)
+      this.logger?.warn({ event: 'sale_suspension_leftover_release_failed', productionId: st.production.id, events: settled.length, err: (err as Error).name }, '남은 판매 중지 회차 목록을 줄이지 못했다');
+    }
   }
 
   #ended(e: { startsAt: Date }, now: Date): boolean {
