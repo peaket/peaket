@@ -58,7 +58,7 @@ jobs:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          # 라벨·본문은 사용자가 고칠 수 있으므로 ${{ }}에 싣지 않고 사건 파일에서 읽는다(스크립트 주입 방지)
+          # 라벨·본문은 사용자가 고칠 수 있으므로 워크플로 식에 싣지 않고 사건 파일에서 읽는다(스크립트 주입 방지)
           PR_LABELS="$(node -e "const e=require(process.env.GITHUB_EVENT_PATH); process.stdout.write((e.pull_request?.labels??[]).map((l)=>l.name).join(','))")"
           PR_BODY="$(node -e "const e=require(process.env.GITHUB_EVENT_PATH); process.stdout.write(e.pull_request?.body??'')")"
           git fetch --no-tags origin "$PR_BASE"
