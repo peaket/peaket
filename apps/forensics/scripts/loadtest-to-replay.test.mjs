@@ -119,6 +119,26 @@ test('LCH-215 ① 결과가 ok인 queue_entry·queue_admit를 QUEUE_ENTER·ADMIT
   assert.equal(file.meta.loaderRunId, 'k6-run_2026.12.04');
   assert.equal(file.meta.source, 'SYNTHETIC');
   assert.deepEqual([...file.columns.kind], [QUEUE_ENTER, QUEUE_ENTER, ADMIT, ADMIT]);
+
+  // 여러 VU가 쓴 실제 기록은 끝 시각 차례가 아니다(TR2-01). 끝 시각으로 정렬해 t_ms 오름차순 파일이 되어야 FX-T2 검증을 통과한다.
+  // 시작 시각 차례(acct-a admit 500 < acct-b entry 1,900)와 끝 시각 차례(acct-b entry 2,000 < acct-a admit 3,000)가 다른 줄을 넣었다.
+  // 계정이 처음 나온 차례는 입력 줄로 세도 시각으로 세도 a·b·c로 같게 짰다(계획 §17.10 4).
+  const shuffled = [
+    queueLine('queue_entry', { account: 'acct-a', endMs: 1_000 }),
+    queueLine('queue_admit', { account: 'acct-b', endMs: 5_000 }),
+    queueLine('queue_admit', { account: 'acct-a', endMs: 3_000, latencyMs: 2_500 }),
+    queueLine('queue_entry', { account: 'acct-c', endMs: 4_000 }),
+    queueLine('queue_entry', { account: 'acct-b', endMs: 2_000, latencyMs: 100 }),
+  ];
+  const mixed = convertLoadtestRecords(shuffled, BASE_OPTS);
+  assert.deepEqual([...mixed.columns.t_ms], [1_000, 2_000, 3_000, 4_000, 5_000], '끝 시각 오름차순');
+  assert.deepEqual([...mixed.columns.kind], [QUEUE_ENTER, QUEUE_ENTER, ADMIT, QUEUE_ENTER, ADMIT]);
+  assert.deepEqual([...mixed.columns.session], [0, 1, 0, 2, 1]);
+  assert.deepEqual([...mixed.columns.latency_ms], [250, 100, 2_500, 250, 250]);
+  const mixedOpen = openSynthetic(encodeReplayFile(mixed.meta, mixed.columns));
+  assert.equal(mixedOpen.result.ok, true, mixedOpen.result.ok ? '' : `${mixedOpen.result.code}: ${mixedOpen.result.message}`);
+  assert.equal(mixedOpen.result.rowCount, 5);
+  assert.equal(mixedOpen.result.dropped, 0);
 });
 
 test('LCH-215 ② fail·unknown은 옮기지 않고 queue_serving·pg_charge·다른 회차는 종류별로 세며 시간창 밖 사건은 버린 수로 센다', () => {
@@ -173,7 +193,6 @@ test('LCH-215 ③ 같은 기록·인자면 같은 바이트이고 계정 가명�
   const text = Buffer.from(first).toString('latin1');
   for (const ref of accounts) assert.ok(!text.includes(ref), `파일에 계정 가명 ${ref}가 있다`);
   assert.ok(!text.includes('acct-'), '파일에 계정 가명 조각이 있다');
-
 });
 
 test('LCH-215 ④ 봇 등급 지도의 계정은 그 등급(1~3)을 싣고 지도 밖 계정은 0이며 0·4·문자열 값은 거절한다', () => {
@@ -204,6 +223,30 @@ test('LCH-215 ④ 봇 등급 지도의 계정은 그 등급(1~3)을 싣고 지�
       (err) => err instanceof LoadtestRecordError || err instanceof RangeError,
       `봇 등급 ${JSON.stringify(bad)}를 받았다`,
     );
+  }
+
+  // 인자 경계(계획 §17.3, TR2-05): runId 1~64자 [A-Za-z0-9._-], 좌석 수는 정본 §4.3 1천~10만, saleStart는 ISO 8601
+  const optionError = (err) => err instanceof LoadtestRecordError || err instanceof RangeError;
+  const runId64 = `r${'x'.repeat(62)}9`;
+  assert.equal(runId64.length, 64);
+  for (const good of [{ runId: runId64 }, { runId: 'a' }, { seatCount: 1_000 }, { seatCount: 100_000 }]) {
+    const converted = convertLoadtestRecords(lines, { ...BASE_OPTS, ...good });
+    assert.equal(converted.report.events, 5, `받아야 한다: ${JSON.stringify(good)}`);
+    if (good.runId) assert.equal(converted.meta.loaderRunId, good.runId);
+    if (good.seatCount) assert.equal(converted.meta.seatCount, good.seatCount);
+  }
+  for (const bad of [
+    { runId: `${runId64}0` },
+    { runId: '' },
+    { runId: 'run 1' },
+    { runId: 'run/1' },
+    { seatCount: 999 },
+    { seatCount: 100_001 },
+    { seatCount: 1_500.5 },
+    { saleStart: 'not-a-date' },
+    { saleStart: '2026-12-04 10:00:00' },
+  ]) {
+    assert.throws(() => convertLoadtestRecords(lines, { ...BASE_OPTS, ...bad }), optionError, `받으면 안 된다: ${JSON.stringify(bad)}`);
   }
 });
 
@@ -302,6 +345,36 @@ test('LCH-215 ⑥ 명령줄은 인자가 모자라거나 출력 파일이 있으
     const { result } = openSynthetic(new Uint8Array(written));
     assert.equal(result.ok, true, result.ok ? '' : `${result.code}: ${result.message}`);
     assert.equal(result.rowCount, 2);
+
+    // 선택 인자(계획 §17.3, TR2-05): --event로 회차를 고르고 --sections·--bot-tiers(계정 가명 → 1~3 JSON 파일)를 싣는다
+    const twoEvents = join(dir, 'two-events.ndjson');
+    writeFileSync(
+      twoEvents,
+      `${[
+        queueLine('queue_entry', { account: 'acct-a', endMs: 1_000 }),
+        queueLine('queue_entry', { account: 'acct-x', endMs: 1_500, event: EVENT_B }),
+        queueLine('queue_entry', { account: 'acct-b', endMs: 2_000 }),
+        queueLine('queue_admit', { account: 'acct-a', endMs: 3_000 }),
+      ].join('\n')}\n`,
+    );
+    const tiersFile = join(dir, 'bot-tiers.json');
+    writeFileSync(tiersFile, JSON.stringify({ 'acct-b': 2 }));
+    const optOut = join(dir, 'options.arrow');
+    const withOptions = runCli([
+      '--in', twoEvents, '--run-id', 'k6-run-opts', '--sale-start', SALE_START, '--seats', '2400',
+      '--sections', '7', '--event', EVENT_A, '--bot-tiers', tiersFile, '--out', optOut,
+    ]);
+    assert.equal(withOptions.status, 0, `선택 인자로 성공해야 한다: ${withOptions.stderr}`);
+    const optSummary = JSON.parse(withOptions.stdout.trim());
+    assert.equal(optSummary.events, 3);
+    assert.deepEqual(optSummary.ignored, { queue_serving: 0, pg_charge: 0, otherEvent: 1 });
+    const opened = openSynthetic(new Uint8Array(readFileSync(optOut)));
+    assert.equal(opened.result.ok, true, opened.result.ok ? '' : `${opened.result.code}: ${opened.result.message}`);
+    assert.equal(opened.file.meta.eventId, EVENT_A);
+    assert.equal(opened.file.meta.sectionCount, 7);
+    assert.equal(opened.file.meta.loaderRunId, 'k6-run-opts');
+    assert.deepEqual([...opened.file.columns.bot_tier], [0, 2, 0]);
+    assert.deepEqual([...opened.file.columns.session], [0, 1, 0]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

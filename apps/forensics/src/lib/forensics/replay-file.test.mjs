@@ -133,7 +133,7 @@ test('FX-T1 ⑨ 같은 시드·매개변수·판의 시나리오 파일은 SHA-2
   assert.equal(opened.result.dropped, 0);
   assert.equal(opened.result.kept, scenario.columns.t_ms.length);
   assertSameColumns(opened.file.columns, scenario.columns, '시나리오');
-  for (const key of ['schema', 'source', 'seatCount', 'sectionCount', 'saleStart', 'seed', 'generatorVersion']) {
+  for (const key of ['schema', 'source', 'seatCount', 'sectionCount', 'saleStart', 'seed', 'generatorVersion', 'windowToMs']) {
     assert.equal(opened.file.meta[key], scenario.meta[key], `메타 ${key}`);
   }
   assert.equal(opened.file.meta.schema, 'peaket-forensics-v2');
@@ -142,6 +142,9 @@ test('FX-T1 ⑨ 같은 시드·매개변수·판의 시나리오 파일은 SHA-2
   assert.equal(opened.file.meta.seatCount, 1_000);
   assert.equal(opened.file.meta.sectionCount, 3);
   assert.equal(rawMetadata(otherVersion).generatorVersion, '10', '판은 십진 정수 문자열');
+  // 2분 시나리오의 창 끝이 파일에 실려야 30분 창으로 열리지 않는다(TR2-02)
+  assert.equal(opened.file.meta.windowToMs, 120_000);
+  assert.equal(rawMetadata(first).windowToMs, '120000');
 });
 
 // 정본 §4.2·§4.3 경계를 담은 열: 엔트로피 NaN, 좌석 없음(0xFFFFFFFF), 세션 2^31·0xFFFFFFFF, 로비 10분 앞(−600,000)과 창 끝(30분), 좌석·구역 상한 − 1
@@ -164,6 +167,25 @@ const SEED_META = {
   seed: 'edge-seed',
   generatorVersion: 10,
 };
+// 창·사건·고정 판 키를 쓰는 길(정본 §4.2 '메타데이터 키', TR2-02). 조사 원천 칸 규칙: 봇 등급 0, 묶음 밖 행은 기기·망·행동 칸이 빈다
+const INV_ROWS = [
+  { t_ms: -600_000, kind: 7, session: 0xffffffff },
+  { t_ms: 0, kind: 1, session: 0xffffffff },
+  { t_ms: 60_000, kind: 2, seat: SEATS - 1, section: SECTIONS - 1, session: 5, result: RESULT.HELD, member: 1, post_seat: 1, entropy: 0.75, net_type: NET_TYPE.HOSTING, asn: 64_512, device_group: 9 },
+  { t_ms: 120_000, kind: 3, seat: SEATS - 1, section: SECTIONS - 1, session: 5, member: 1 },
+];
+const INV_META = {
+  schema: 'peaket-forensics-v2',
+  source: 'INVESTIGATION',
+  seatCount: SEATS,
+  sectionCount: SECTIONS,
+  saleStart: '2026-12-04T10:00:00.000Z',
+  eventId: '0193a7f0-0000-7000-8000-000000000002',
+  caseId: '11111111-1111-7111-8111-111111111111',
+  windowFromMs: -600_000,
+  windowToMs: 120_000,
+  snapshotVersion: 'v10',
+};
 const LOADER_META = {
   schema: 'peaket-forensics-v2',
   source: 'SYNTHETIC',
@@ -175,11 +197,18 @@ const LOADER_META = {
 };
 
 test('FX-T2 ⑩ [ASVS v5.0.0-1.5.2] 실물 시나리오 파일은 decodeArrowIpc와 validateFile(SYNTHETIC 연 길)을 통과하고 열 16·메타 값이 원본과 같다', () => {
-  const columns = columnsOf(EDGE_ROWS);
-  for (const [label, meta, rawExpected] of [
-    ['시드·판', SEED_META, { schema: 'peaket-forensics-v2', source: 'SYNTHETIC', seatCount: '2400', sectionCount: '3', saleStart: '2026-12-04T10:00:00.000Z', seed: 'edge-seed', generatorVersion: '10' }],
-    ['부하 시험 실행 ID', LOADER_META, { schema: 'peaket-forensics-v2', source: 'SYNTHETIC', seatCount: '2400', sectionCount: '3', saleStart: '2026-12-04T10:00:00.000Z', loaderRunId: 'run-2026.12.04_a', eventId: '0193a7f0-0000-7000-8000-000000000001' }],
+  const SOURCES = ['SYNTHETIC', 'RESEARCH', 'INVESTIGATION'];
+  for (const [label, meta, rows, rawExpected] of [
+    ['시드·판', SEED_META, EDGE_ROWS, { schema: 'peaket-forensics-v2', source: 'SYNTHETIC', seatCount: '2400', sectionCount: '3', saleStart: '2026-12-04T10:00:00.000Z', seed: 'edge-seed', generatorVersion: '10' }],
+    ['부하 시험 실행 ID', LOADER_META, EDGE_ROWS, { schema: 'peaket-forensics-v2', source: 'SYNTHETIC', seatCount: '2400', sectionCount: '3', saleStart: '2026-12-04T10:00:00.000Z', loaderRunId: 'run-2026.12.04_a', eventId: '0193a7f0-0000-7000-8000-000000000001' }],
+    [
+      '창·사건·고정 판(조사)',
+      INV_META,
+      INV_ROWS,
+      { schema: 'peaket-forensics-v2', source: 'INVESTIGATION', seatCount: '2400', sectionCount: '3', saleStart: '2026-12-04T10:00:00.000Z', eventId: '0193a7f0-0000-7000-8000-000000000002', caseId: '11111111-1111-7111-8111-111111111111', windowFromMs: '-600000', windowToMs: '120000', snapshotVersion: 'v10' },
+    ],
   ]) {
+    const columns = columnsOf(rows);
     const bytes = encodeReplayFile(meta, columns);
     assert.equal(headOf(bytes), 'ARROW1', `${label}: 앞 매직`);
     assert.equal(tailOf(bytes), 'ARROW1', `${label}: 뒤 매직`);
@@ -193,17 +222,17 @@ test('FX-T2 ⑩ [ASVS v5.0.0-1.5.2] 실물 시나리오 파일은 decodeArrowIpc
       CANON_COLUMNS.map(([name, type]) => `${name}:${type[0].toUpperCase()}${type.slice(1)}:false`),
       `${label}: 열 이름·형·차례`,
     );
-    assert.equal(table.numRows, EDGE_ROWS.length, `${label}: 행 수`);
+    assert.equal(table.numRows, rows.length, `${label}: 행 수`);
 
-    const opened = openFile(bytes, 'SYNTHETIC');
+    const opened = openFile(bytes, meta.source);
     assert.equal(opened.result.ok, true, opened.result.ok ? '' : `${label}: ${opened.result.code} ${opened.result.message}`);
-    assert.equal(opened.result.rowCount, EDGE_ROWS.length, label);
+    assert.equal(opened.result.rowCount, rows.length, label);
     assert.equal(opened.result.dropped, 0, label);
     assertSameColumns(opened.file.columns, columns, label);
     for (const key of META_KEYS) assert.equal(opened.file.meta[key], meta[key], `${label}: 메타 ${key}`);
 
     // 연 길과 원천이 다르면 거절(정본 §4.2 마지막 줄, §6.6)
-    for (const other of ['RESEARCH', 'INVESTIGATION']) {
+    for (const other of SOURCES.filter((source) => source !== meta.source)) {
       const mismatch = openFile(bytes, other).result;
       assert.equal(mismatch.ok, false, `${label}: ${other} 연 길`);
       assert.equal(mismatch.code, 'source-mismatch', `${label}: ${other} 연 길`);
@@ -221,6 +250,23 @@ test('FX-T2 ⑩ [ASVS v5.0.0-1.5.2] 실물 시나리오 파일은 decodeArrowIpc
   const research = openFile(bytes, 'RESEARCH').result;
   assert.equal(research.ok, false);
   assert.equal(research.code, 'source-mismatch');
+
+  // 쓰기 함수는 검증이 거절할 메타나 길이가 다른 열로 파일을 만들지 않는다(계획 §17.3, TR2-05)
+  const edge = columnsOf(EDGE_ROWS);
+  for (const [label, badMeta] of [
+    ['좌석 수 999(정본 §4.3 아래 경계 밖)', { ...SEED_META, seatCount: 999 }],
+    ['좌석 수 100,001(위 경계 밖)', { ...SEED_META, seatCount: 100_001 }],
+    ['스키마 이름 v1', { ...SEED_META, schema: 'peaket-forensics-v1' }],
+    ['합성 원천에 시드·실행 ID 둘 다 없음', { ...SEED_META, seed: undefined, generatorVersion: undefined }],
+  ]) {
+    assert.throws(() => encodeReplayFile(badMeta, edge), RangeError, `${label}: 거절해야 한다`);
+  }
+  // 경계 안쪽(1,000·100,000석)은 만든다: 위 거절이 다른 까닭(예: 열)으로 난 것이 아님을 대조한다
+  const fewSeats = columnsOf(EDGE_ROWS.map((row) => (row.seat === undefined ? row : { ...row, seat: row.seat === SEATS - 1 ? 999 : row.seat })));
+  assert.equal(headOf(encodeReplayFile({ ...SEED_META, seatCount: 1_000 }, fewSeats)), 'ARROW1');
+  assert.equal(headOf(encodeReplayFile({ ...SEED_META, seatCount: 100_000 }, edge)), 'ARROW1');
+  const ragged = { ...edge, kind: edge.kind.subarray(0, EDGE_ROWS.length - 1) };
+  assert.throws(() => encodeReplayFile(SEED_META, ragged), RangeError, '길이가 다른 열을 받았다');
 });
 
 // ── FX-T2 ⑪: 쓰기 함수와 따로 만든 실물 .arrow ──

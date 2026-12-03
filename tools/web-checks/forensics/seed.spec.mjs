@@ -5,6 +5,7 @@
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { firefoxKind } from '../lib/firefox.mjs';
 
 const FORENSICS_URL = new URL('../../../apps/forensics/', import.meta.url);
 const FORENSICS = fileURLToPath(FORENSICS_URL);
@@ -45,8 +46,11 @@ test.beforeAll(() => {
   baseline = nodeBaseline();
 });
 
-test('FX-T1 ⑩ 세 엔진(Chromium·WebKit·Firefox)에서 프리셋 셋과 다른 시드 하나의 시나리오 파일 SHA-256이 Node 기준값과 같다', async ({ page }, testInfo) => {
+test('FX-T1 ⑩ 세 엔진(Chromium·WebKit·Firefox)에서 프리셋 셋과 다른 시드 하나의 시나리오 파일 SHA-256이 Node 기준값과 같다', async ({ page, browser }, testInfo) => {
   const engine = testInfo.project.name;
+  // 어느 엔진 판으로 쟀는지 결과(reports/forensics-seed.json)에 남긴다. Firefox는 Playwright 판인지 설치한 정식 판인지도(lib/firefox.mjs 머리말)
+  testInfo.annotations.push({ type: 'engine', description: `${engine} ${browser.version()}` });
+  if (engine === 'firefox') testInfo.annotations.push({ type: 'firefox-kind', description: firefoxKind(process.env.PEAKET_FIREFOX) });
 
   // Node 기준값 자체가 비거나 겹치면 비교가 뜻이 없다
   expect(baseline.map((b) => b.name)).toEqual(CASES.map((c) => c.name));
