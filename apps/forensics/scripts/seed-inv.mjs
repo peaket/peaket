@@ -4,6 +4,7 @@
 // 명령: node apps/forensics/scripts/seed-inv.mjs --event <ID> --performance-date 2026-12-01 [--write <ClickHouse URL>]
 //   쓰기는 inv_ingest 사용자(PEAKET_INV_INGEST_PASSWORD)로 한다. 파일만 만들려면 --out <경로>.
 import { writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { defaultParams, generateScenario, SALE_START_ISO } from '../src/lib/forensics/scenario.ts';
 import { EVENT_KIND, NO_SEAT } from '../src/lib/forensics/events.ts';
 
@@ -304,7 +305,8 @@ export async function writeInvSeed(seed, o) {
   }
 }
 
-if (process.argv[1] && import.meta.url === new URL(`file:///${process.argv[1].replaceAll('\\', '/')}`).href) {
+// 직접 실행 판정: Windows(D:\…)·POSIX(/home/…) 경로 모두 node:url이 같은 file: 주소로 바꾼다(CIFIX 2.8, FX-T1 ⑪).
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
   const arg = (name, fallback) => {
     const i = args.indexOf(`--${name}`);
