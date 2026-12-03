@@ -152,6 +152,16 @@ test('동결 기능을 release로 분류하면 실패한다', () => {
   assert.match(r.stderr, /F-01-40는 release인데 BUILD_ORDER 상태 '동결'는 쓸 수 없다/);
 });
 
+test('frozen-local 기능도 BUILD_ORDER 상태가 완료면 통과한다(ADR-0410 결정 8)', () => {
+  const dir = writeFixture((d) => {
+    d.build[40] = d.build[40].replace('| 동결 |', '| 완료 |');
+    d.table[40] = d.table[40].replace('| 동결 | frozen-local |', '| 완료 | frozen-local |');
+  });
+  const r = run(dir, '--check');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /release 32, gate 6, frozen-local 72/);
+});
+
 test('표의 BUILD_ORDER 상태가 실제와 다르면 실패한다', () => {
   const dir = writeFixture((d) => {
     d.table[0] = d.table[0].replace('| 완료 | release |', '| 진행 | release |');
