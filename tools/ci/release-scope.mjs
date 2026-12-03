@@ -30,6 +30,8 @@ import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 
 const CLASSES = new Set(['release', 'gate', 'frozen-local']);
+// 기능 표의 행 수. 기능을 더하거나 빼면 docs/release/v1-scope.md·json과 시험 무대도 같은 커밋에서 고친다.
+const FEATURE_COUNT = 110;
 const STATUSES = new Set(['대기', '진행', '완료', '일부 완료', '일부 구현 있음', '막힘', '동결']);
 const RELEASE_STATUSES = new Set(['진행', '완료', '일부 완료', '일부 구현 있음']);
 const GATE_STATUSES = new Set(['대기', '진행', '일부 완료', '일부 구현 있음']);
@@ -234,8 +236,8 @@ if (buildText != null) build = parseBuildOrder(buildText);
 if (tableText != null) table = parseScopeTable(tableText);
 if (manifestText != null) manifest = parseManifest(manifestText);
 
-if (build.length !== 109) errors.push(`막음: docs/BUILD_ORDER.md: 기능이 ${build.length}개다(109개여야 한다)`);
-if (table.length !== 109) errors.push(`막음: docs/release/v1-scope.md: 분류 표 줄이 ${table.length}개다(109개여야 한다)`);
+if (build.length !== FEATURE_COUNT) errors.push(`막음: docs/BUILD_ORDER.md: 기능이 ${build.length}개다(${FEATURE_COUNT}개여야 한다)`);
+if (table.length !== FEATURE_COUNT) errors.push(`막음: docs/release/v1-scope.md: 분류 표 줄이 ${table.length}개다(${FEATURE_COUNT}개여야 한다)`);
 
 const buildById = new Map(build.map((r) => [r.id, r]));
 const tableById = new Map(table.map((r) => [r.id, r]));
