@@ -3,6 +3,7 @@
 //   고른 명령이면 상세를, 그 밖이면 목록을 REST로 다시 읽는다. reset이면 목록과 고른 상세를 다시 읽는다.
 // - ack가 쌓이는 동안(DISPATCHED)은 상태가 바뀌지 않아 사건이 오지 않는다(감독 결정 2026-11-23: 그 동안의 사건은 동결).
 //   그래서 DISPATCHED 상세를 읽으면 3초마다 다시 읽어 덮어 그리고, 끝 상태를 읽으면 멈춘다. 주기 폴링은 이것뿐이다.
+//   설정형 명령은 곧장 ACKED이고 적용 확인(APPLY_CHECK)이 그 뒤에 움직이므로, 적용 확인이 아직 움직이는 동안도 같은 3초로 다시 읽는다(F-02-5 잔여 2026-12-03 [가정] 4).
 // - viewer는 목록만 본다(openapi getOpsCommand는 operator·commander만).
 // - 목록 필터(state·type)는 서버에 싣는다(F-07-4 T2): 처음엔 목록 주소에서 읽은 값을, 화면에서 필터를 바꾸면 그 값을 쓴다.
 import type { ListOpsCommandsStateItem, ListOpsCommandsType } from '@peaket/api-client/model';
@@ -11,6 +12,7 @@ import { onLive } from '@/shared/api/live';
 import { mapCommandList, type CommandPage, type CommandStateValue } from './commands';
 import type { CommandDetail } from './command-actions';
 import type { ConsoleRole } from './command-form';
+import { applyCheckMoving, type CardDelivery } from './card-state';
 
 /** DISPATCHED 상세를 다시 읽는 간격: 전파 지연 기준 3초(docs/features/control-tower.md §4 T10)와 같다 */
 export const DETAIL_REREAD_MS = 3_000;
@@ -85,7 +87,7 @@ export function syncCommands(o: {
       if (stopped || selected !== id || seq !== detailSeq) return;
       const d = r.data as CommandDetail;
       o.onDetail(d);
-      if (MOVING.has(d.state ?? '')) timer = globalThis.setTimeout(() => void readDetail(id), DETAIL_REREAD_MS);
+      if (MOVING.has(d.state ?? '') || applyCheckMoving((d as { delivery?: CardDelivery | null }).delivery)) timer = globalThis.setTimeout(() => void readDetail(id), DETAIL_REREAD_MS);
     } catch {
       if (!stopped && selected === id && seq === detailSeq) o.onDetailError?.();
     }
