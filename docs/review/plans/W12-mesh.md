@@ -212,4 +212,18 @@
 - `.dockerignore`: `!services/evidence-collector`·`!services/alert-issue-relay`.
 - 시험 커밋 뒤 고친 것: T3M-01 ①의 빈 통과 막이 하한을 22에서 21로(셈 실수, 펼친 경로가 21이다). 단언 뜻은 그대로.
 
+시험 결과(f43263bd9):
+
+- `node tools/ci/mesh-policies.mjs --check` exit 0(부르는 쪽 없는 업무 gRPC `GetCompensationTransfer`·`ListTickets`).
+- `node --test deploy/platform/mesh/test/mesh-policies.test.mjs deploy/platform/mesh/test/runbook-control-port.test.mjs tools/ci/dockerignore-context.test.mjs` 30/30, `node --test tools/ci/mesh-policies.test.mjs tools/ci/bat450b-contract.test.mjs tools/ci/bat450a-contract.test.mjs tools/ci/inv-forensics-image.test.mjs` 24/24, `node --test tools/local/demo-images.test.mjs tools/ci/image-build.test.mjs` 28/28.
+- `pnpm exec eslint`(고친 `.mjs` 넷) 0, `python -X utf8 tools/doc-check/check_all.py` 오류 0·경고 13(모두 이 변경 밖), `node tools/ci/observability-config.mjs --check` 통과.
+- Docker 잠금(`w2-mesh`) 안에서 `docker build -f services/evidence-collector/Dockerfile .`·`docker build -f services/alert-issue-relay/Dockerfile .` 둘 다 성공(만든 이미지는 지움).
+- 돌리지 않음: kind 시험(`ci-kind` MK-*, 메시 없는 판 차이 0이라 영향 없음으로 봄), `node --test "tools/ci/*.test.mjs"` 전체.
+
+남은 것(감독에게):
+
+- proto 파일 주석이 낡았다: identity.proto `ReverificationCheckService`·`MemberCodeService` 머리 '부르는 쪽' 줄, ticket.proto `TicketService` 머리 '부르는 쪽' 줄. 고치면 계약 생성물(`gen`)이 따라야 해 이 묶음에서 하지 않았다.
+- core-svc export의 `AdminAccountService.GetAdminAccount`(위 '열지 않는 것')는 정본 결정이 먼저다.
+- purchase-svc 릴레이(`relay-app.ts:251`)도 `TicketTransferService`를 부른다. 릴레이 신원은 원천에 없다(W12-mesh RV-04와 같은 몫).
+
 게이트: `node --test deploy/platform/mesh/test/*.test.mjs tools/ci/mesh-policies.test.mjs tools/ci/bat450b-contract.test.mjs tools/ci/dockerignore-context.test.mjs` 실패 0, `--check` exit 0, 생성물 diff가 위 표의 웨이포인트 경로뿐(메시 없는 판 차이 0), 고친 `.mjs` eslint, `python tools/doc-check/check_all.py` 새 오류 0, Docker 잠금 안에서 `docker build -f services/evidence-collector/Dockerfile`.
