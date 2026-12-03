@@ -51,12 +51,14 @@ export function TicketAddonsPreview({ ticketId, state, dark }: TicketAddonsPrevi
                 {lineCount}
               </span>
             </Link>
-            <Link className="btn btn-outline hidden md:inline-flex" href="/shop/cart" aria-label={cartLabel}>
+            <Link className="btn btn-outline hidden md:inline-flex" href="/shop/cart">
               <i className="ic ic-cart" aria-hidden="true" />
               장바구니
-              <span className="badge badge-primary" aria-hidden="true">
+              <span className="badge badge-primary">
                 {lineCount}
               </span>
+              {/* 이름은 보이는 글(장바구니·수)에서 나온다(WCAG 2.5.3) */}
+              <span className="sr-only">, 담은 상품 {lineCount}개</span>
             </Link>
           </div>
 

@@ -188,7 +188,9 @@ export function ConnectedPage() {
       <h1>승인 업무</h1>
       <p>
         판매 중지·재개 승인은 운영 명령 화면에서 합니다.{' '}
-        <Link to="/commands?state=PENDING_APPROVAL">운영 명령 승인 열기</Link>
+        <Link to="/commands?state=PENDING_APPROVAL" style={{ textDecoration: 'underline' }}>
+          운영 명령 승인 열기
+        </Link>
       </p>
       {notice ? <p role="status">{notice.text}</p> : null}
       {view ? (

@@ -184,12 +184,12 @@ export function PartnerShell({
           aria-haspopup="dialog"
           aria-expanded={popup === "account"}
           aria-controls={`${ids}-acct`}
-          aria-label="계정 메뉴(내 계정·로그아웃)"
           data-popup-toggle=""
           onClick={() => setPopup((p) => (p === "account" ? null : "account"))}
         >
-          <span className="avatar">{avatarText}</span>
+          <span className="avatar" aria-hidden="true">{avatarText}</span>
           {roleLabel}
+          <span className="sr-only"> 계정 메뉴(내 계정·로그아웃)</span>
           <i className="ic ic-chevron-down" aria-hidden="true" />
         </button>
         <button

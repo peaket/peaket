@@ -616,11 +616,13 @@ function AccountMenu({
           aria-haspopup="menu"
           aria-expanded={open}
           aria-controls={open ? menuId : undefined}
-          aria-label={name}
+          aria-label={label}
           onClick={() => setOpen((v) => !v)}
         >
-          <span className="avatar">{avatar}</span>
+          <span className="avatar" aria-hidden="true">{avatar}</span>
           {user.name}
+          {/* 이름은 보이는 글(사용자 이름)에서 나오고, 무엇을 여는지는 화면 낭독기만 읽는다(WCAG 2.5.3) */}
+          {label ? null : <span className="sr-only"> 계정 메뉴</span>}
           <i className="ic ic-chevron-down" aria-hidden="true" />
         </button>
       ) : (
