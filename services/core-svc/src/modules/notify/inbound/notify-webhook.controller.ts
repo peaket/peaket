@@ -1,13 +1,14 @@
 // F-06-9 제공자 결과 웹훅의 공개 입구(gw-partner의 /v1/notify-webhooks/*, notify §4.9.3, ADR-0388).
 // 쿠키·Origin 없이 서명으로만 확인한다. 받으면 200, 서명 불일치 401, 그 밖의 거절 403이다.
+// 본문 상한(SNS 256KiB·Solapi 32KiB, 소유자 결정 2026-12-03)은 @BodyLimit이 플랫폼 본문 해석기가 읽기 전에 413으로 막는다(gw-partner 규칙별 상한과 같다).
 // 실제 처리는 같은 요청에서 하고(표 적기·원장 반영), 같은 사건은 멱등하다.
 import { Controller, HttpCode, Post, Req } from '@nestjs/common';
-import { ContractRouteSchema, ProblemError, Roles, rawBodyOf } from '@peaket/platform';
+import { BodyLimit, ContractRouteSchema, ProblemError, Roles, rawBodyOf } from '@peaket/platform';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { ProviderEvents } from '../application/provider-events.js';
 import { NotifyCsCaseUnavailable } from '../domain/fan-notify-ports.js';
-import { ProviderWebhookError } from '../domain/provider-webhook.js';
+import { ProviderWebhookError, SNS_WEBHOOK_MAX_BYTES, SOLAPI_WEBHOOK_MAX_BYTES } from '../domain/provider-webhook.js';
 
 const Response = z.object({ accepted: z.literal(true), kind: z.string().nullable() });
 
@@ -18,6 +19,7 @@ export class NotifyWebhookController {
 
   @Post('ses')
   @HttpCode(200)
+  @BodyLimit(SNS_WEBHOOK_MAX_BYTES)
   @ContractRouteSchema({ responses: { 200: Response } })
   async ses(@Req() req: FastifyRequest): Promise<{ accepted: true; kind: string | null }> {
     try {
@@ -29,6 +31,7 @@ export class NotifyWebhookController {
 
   @Post('solapi')
   @HttpCode(200)
+  @BodyLimit(SOLAPI_WEBHOOK_MAX_BYTES)
   @ContractRouteSchema({ responses: { 200: Response } })
   async solapi(@Req() req: FastifyRequest): Promise<{ accepted: true; kind: string | null }> {
     try {

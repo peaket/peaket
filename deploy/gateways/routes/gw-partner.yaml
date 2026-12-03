@@ -77,6 +77,8 @@ spec:
           port: 8080
 ---
 # gw-partner-webhooks: 결제사·알림 제공자 웹훅(토큰·출처 확인·CORS 없음, 출발지 IP 한도와 본문 상한, docs/infra.md §4.1 '웹훅 경로'). IP 한도를 규칙마다 두 경로 합쳐 버킷 하나로 세도록 peaket.io/match: merged(RV-14)
+# 규칙마다 이름(name)을 둔다: 본문 상한이 규칙마다 달라(결제 64KB·SES SNS 256KiB·Solapi 32KiB, 소유자 결정 2026-12-03) 정책이 규칙 이름(sectionName)으로 규칙 하나씩 겨눈다
+# (deploy/gateways/gw-partner.yaml의 gw-partner-webhooks-* 정책, Envoy Gateway v1.10.0)
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -92,7 +94,8 @@ spec:
   hostnames:
     - partner-api.peaket.example
   rules:
-    - matches:
+    - name: payment-webhooks
+      matches:
         - path:
             type: PathPrefix
             value: /v1/webhooks
@@ -113,11 +116,33 @@ spec:
           namespace: purchase
           port: 8080
     # 알림 제공자 웹훅(SES SNS·Solapi): 같은 입구로 core-svc notify에 보낸다(ADR-0388 결정 5, notify §4.9.3). x-peaket-app은 게이트웨이 값 partner다
-    # (infra §4.1 '들어올 때 지우고 넣는 머리', 백엔드 서비스 이름이 아니다)
-    - matches:
+    # (infra §4.1 '들어올 때 지우고 넣는 머리', 백엔드 서비스 이름이 아니다). 본문 상한이 달라 SNS와 Solapi를 규칙 둘로 나눈다(IP 버킷도 따로)
+    - name: notify-ses
+      matches:
         - path:
             type: PathPrefix
-            value: /v1/notify-webhooks
+            value: /v1/notify-webhooks/ses
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: x-peaket-app
+                value: partner
+              - name: x-forwarded-for
+                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+            remove:
+              - x-peaket-browser-traceparent
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: core-svc
+          namespace: core
+          port: 8080
+    - name: notify-solapi
+      matches:
+        - path:
+            type: PathPrefix
+            value: /v1/notify-webhooks/solapi
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:

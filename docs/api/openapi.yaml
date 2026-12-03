@@ -8848,7 +8848,7 @@ paths:
         '200': { description: "처리함(중복 사건 포함)" }
         '400': { $ref: '#/components/responses/Problem', description: "본문·서명 형식 오류" }
         '401': { $ref: '#/components/responses/Problem', description: "서명 불일치" }
-        '413': { $ref: '#/components/responses/Problem', description: "본문 상한(32KiB) 초과" }
+        '413': { $ref: '#/components/responses/Problem', description: "본문 상한(256KiB) 초과" }
   /v1/notify-webhooks/solapi:
     post:
       operationId: receiveSolapiWebhook

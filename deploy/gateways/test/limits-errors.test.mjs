@@ -5,8 +5,9 @@
 // docs/api/guidelines.md §2 '게이트웨이 Problem의 요청별 값'·§6, docs/architecture.md §4 '전역 레이트 리밋 서비스', docs/devops.md §14 D-T43·D-T50,
 // docs/features/payment.md §5 '웹훅 받기의 첫 구현'(본문 상한은 payment-svc와 같은 64KB = 65,536바이트).
 // 시험 값(60·600·30회/분, 웹훅 초당 100건, 65,536바이트, 복제 2, 키 접두사 rl:, 판정 시간 상한 20ms, 상태 문구)은 코드·YAML에서 가져오지 않고 정본 값을 적는다.
-// 정책이 라우트에 닿는 법은 Envoy Gateway v1.10의 차례를 따른다: 라우트에 건 정책이 있으면 그것(mergeType이 있으면 게이트웨이 정책과 합침),
-// 없으면 부모 게이트웨이에 건 정책. 대상은 targetRefs(이름)나 targetSelectors(이름표)로 고른다(나뉜 생성 라우트 <이름>-2에도 닿는지 본다).
+// 정책이 라우트에 닿는 법은 Envoy Gateway v1.10의 차례를 따른다: 규칙 이름(sectionName)을 겨눈 정책이 있으면 그 규칙에서는 그것(라우트 전체 정책을 덮는다),
+// 없으면 라우트에 건 정책(mergeType이 있으면 게이트웨이 정책과 합침), 그것도 없으면 부모 게이트웨이에 건 정책(breaker.test.mjs와 같은 차례).
+// 대상은 targetRefs(이름)나 targetSelectors(이름표)로 고른다(나뉜 생성 라우트 <이름>-2에도 닿는지 본다).
 // 실행(저장소 뿌리): node --test "deploy/gateways/test/*.test.mjs"
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -41,14 +42,16 @@ const globalTarget = (r) => {
 const WEBHOOK_ROUTE = 'gw-partner-webhooks';
 /**
  * gw-partner 웹훅 입구가 받는 외부 수신 경로와 받는 서비스(infra §4.1 '웹훅 경로'): 결제사 웹훅 둘은 payment-svc(payment.md §5),
- * 알림 제공자 웹훅 둘은 core-svc(같은 입구에 규칙을 더함, ADR-0388 결정 5, notify.md §4.9.3, 2026-11-26)
+ * 알림 제공자 웹훅 둘은 core-svc(같은 입구에 규칙을 더함, ADR-0388 결정 5, notify.md §4.9.3, 2026-11-26).
+ * 무리 하나가 IP 버킷 하나이고 본문 상한 하나다: 결제 두 경로는 한 버킷에 payment-svc와 같은 64KB(65,536바이트, payment.md §5),
+ * SES SNS는 256KiB(262,144바이트), Solapi는 32KiB(32,768바이트)다(notify §4.9.3·infra §4.1 '웹훅 경로', 소유자 결정 2026-12-03)
  */
 const WEBHOOK_GROUPS = [
-  { backend: 'payment-svc', paths: ['/v1/webhooks/toss', '/v1/webhooks/portone'], outside: ['/v1/webhooks/tossx', '/v1/webhooks/toss/x', '/v1/webhooks/other'] },
-  { backend: 'core-svc', paths: ['/v1/notify-webhooks/ses', '/v1/notify-webhooks/solapi'], outside: ['/v1/notify-webhooks/sesx', '/v1/notify-webhooks/ses/x', '/v1/notify-webhooks/other'] },
+  { name: '결제', backend: 'payment-svc', bodyBytes: 65536, paths: ['/v1/webhooks/toss', '/v1/webhooks/portone'], outside: ['/v1/webhooks/tossx', '/v1/webhooks/toss/x', '/v1/webhooks/other'] },
+  { name: 'SES SNS', backend: 'core-svc', bodyBytes: 262144, paths: ['/v1/notify-webhooks/ses'], outside: ['/v1/notify-webhooks/sesx', '/v1/notify-webhooks/ses/x', '/v1/notify-webhooks/other'] },
+  { name: 'Solapi', backend: 'core-svc', bodyBytes: 32768, paths: ['/v1/notify-webhooks/solapi'], outside: ['/v1/notify-webhooks/solapix', '/v1/notify-webhooks/solapi/x', '/v1/notify-webhooks/other'] },
 ];
 const WEBHOOK_PATHS = WEBHOOK_GROUPS.flatMap((g) => g.paths);
-const WEBHOOK_BODY_BYTES = 65536;
 const ROUTE_LABEL = 'peaket.io/route';
 const USER_HEADER = 'x-user-id';
 
@@ -97,22 +100,31 @@ function findKey(obj, key, out = []) {
   return out;
 }
 
-/** 정책이 객체(라우트·게이트웨이)를 고르는가: targetRefs·targetRef의 이름, targetSelectors의 종류·이름표 */
+const refsOf = (p) => [...(p.spec?.targetRefs ?? []), ...(p.spec?.targetRef ? [p.spec.targetRef] : [])];
+/** 정책이 객체(라우트·게이트웨이) 전체를 고르는가: targetRefs·targetRef의 이름(HTTPRoute는 규칙을 겨눈 sectionName이 없는 것만), targetSelectors의 종류·이름표 */
 function targets(p, obj) {
-  const refs = [...(p.spec?.targetRefs ?? []), ...(p.spec?.targetRef ? [p.spec.targetRef] : [])];
-  if (refs.some((t) => t.kind === obj.kind && t.name === obj.metadata?.name)) return true;
+  if (refsOf(p).some((t) => t.kind === obj.kind && t.name === obj.metadata?.name && (obj.kind !== 'HTTPRoute' || t.sectionName === undefined))) return true;
   const labels = obj.metadata?.labels ?? {};
   return (p.spec?.targetSelectors ?? []).some((s) => s.kind === obj.kind && Object.entries(s.matchLabels ?? {}).every(([k, v]) => labels[k] === v) && Object.keys(s.matchLabels ?? {}).length > 0);
 }
+/** 정책이 라우트의 규칙 하나를 겨누는가(sectionName = 규칙 이름, Envoy Gateway v1.10.0) */
+const targetsRule = (p, route, rule) => rule?.name !== undefined && refsOf(p).some((t) => t.kind === 'HTTPRoute' && t.name === route.metadata?.name && t.sectionName === rule.name);
 const gatewayPolicies = (kind, gw) => byKind(kind).filter((p) => targets(p, { kind: 'Gateway', metadata: { name: gw } }));
-/** 라우트에 닿는 정책(라우트 정책이 있으면 그것, mergeType이 있으면 게이트웨이 정책과 함께, 없으면 게이트웨이 정책) */
-function effective(kind, route) {
-  const own = byKind(kind).filter((p) => targets(p, route));
+/**
+ * 라우트(규칙을 주면 그 규칙)에 닿는 정책: 그 규칙을 겨눈 정책이 있으면 그것, 없으면 라우트 전체를 겨눈 정책, 그것도 없으면 게이트웨이 정책.
+ * 고른 정책에 mergeType이 있으면 게이트웨이 정책과 함께다
+ */
+function effective(kind, route, rule) {
   const parents = (route.spec?.parentRefs ?? []).flatMap((x) => gatewayPolicies(kind, x.name));
+  const ruled = rule ? byKind(kind).filter((p) => targetsRule(p, route, rule)) : [];
+  const own = ruled.length ? ruled : byKind(kind).filter((p) => targets(p, route));
   if (!own.length) return parents;
   if (own.some((p) => p.spec?.mergeType)) return [...own, ...parents];
   return own;
 }
+/** 라우트의 규칙마다 닿는 정책(규칙, 정책들) */
+const effectiveRules = (kind, route) => (route.spec?.rules ?? []).map((rule) => ({ rule, policies: effective(kind, route, rule) }));
+const ruleWhere = (route, rule) => `${route.metadata?.name}${rule?.name ? `/${rule.name}` : ''}`;
 
 /** 경로 맞춤(Exact > 긴 PathPrefix > 정규식) */
 function pathScore(match, method, path) {
@@ -221,7 +233,8 @@ test('D-T43 ① 다섯 게이트웨이 모두 413·429·503에 같은 고정 본
     const rs = routesOf(gw);
     assert.ok(rs.length > 0, `${gw}: 라우트가 없다`);
     // 라우트에 따로 건 BackendTrafficPolicy(한도 등)가 게이트웨이 정책을 가리면 그 라우트에서 빠진다
-    for (const r of rs) assertProblemOverrides(effective('BackendTrafficPolicy', r), `${gw}/${r.metadata?.name}`);
+    // 규칙 이름을 겨눈 정책은 그 규칙에서 라우트 정책을 덮으므로 규칙마다 본다
+    for (const r of rs) for (const { rule, policies } of effectiveRules('BackendTrafficPolicy', r)) assertProblemOverrides(policies, `${gw}/${ruleWhere(r, rule)}`);
     // 404를 응답 고치기에 두면 머리를 새로 써 직접 응답의 X-Trace-Id가 빠진다(2026-11-16 kind 확인)
     const plain404 = overrides(gatewayPolicies('BackendTrafficPolicy', gw)).filter(({ o }) => codesOf(o).includes(404));
     assert.deepEqual(plain404.map(({ policy }) => policy), [], `${gw}: 404가 응답 고치기에 있다`);
@@ -343,8 +356,10 @@ test('D-T50 ⑤ gw-queue·gw-fan-buy·gw-fan-search·gw-ops·gw-scanner·gw-part
   let checked = 0;
   for (const r of routes()) {
     if (globalTarget(r)) continue;
-    const gs = globalRules(effective('BackendTrafficPolicy', r));
-    assert.deepEqual(gs, [], `${r.metadata?.name}(원천 ${sourceName(r)}, 이름표 ${r.metadata?.labels?.[AUTH_LABEL]}): 전역 한도가 닿는다`);
+    for (const { rule, policies } of effectiveRules('BackendTrafficPolicy', r)) {
+      const gs = globalRules(policies);
+      assert.deepEqual(gs, [], `${ruleWhere(r, rule)}(원천 ${sourceName(r)}, 이름표 ${r.metadata?.labels?.[AUTH_LABEL]}): 전역 한도가 닿는다`);
+    }
     checked++;
   }
   assert.ok(checked > 0, '본 라우트가 없다');
@@ -504,23 +519,25 @@ test('RV-14 SR-T13 ② gw-fan-search 생성 규칙은 GET 맞춤 하나가 /v1/s
 const matchesTo = (name, backend, method) =>
   routesFrom(name).flatMap((r) => (r.spec?.rules ?? []).filter((rule) => (rule.backendRefs ?? []).some((b) => b.name === backend)).flatMap((rule) => (rule.matches ?? []).filter((m) => m.method === method)));
 
-test('RV-14 D-T50 ⑥ gw-partner-webhooks 생성 규칙은 백엔드 규칙마다 POST 맞춤 하나가 그 웹훅 두 경로를 함께 맞춘다(버킷 하나)', () => {
+test('RV-14 D-T50 ⑥ gw-partner-webhooks 생성 규칙은 무리(결제 두 경로·SES SNS·Solapi)마다 POST 맞춤 하나다(결제 두 경로는 버킷 하나)', () => {
   requireDefinitions();
-  // 백엔드가 다른 두 무리(결제·알림 제공자, infra §4.1 '웹훅 경로', ADR-0388 결정 5)는 규칙이 갈려 맞춤도 둘이다. 무리마다는 하나여야 두 경로를 한 버킷으로 센다
+  // 본문 상한이 다른 무리(결제 64KB·SNS 256KiB·Solapi 32KiB, infra §4.1 '웹훅 경로', notify §4.9.3, 소유자 결정 2026-12-03)는 규칙이 갈려 맞춤도 무리 수만큼이다.
+  // 무리마다는 하나여야 결제 두 경로를 한 버킷으로 센다
   const posts = matchesFrom(WEBHOOK_ROUTE, 'POST');
-  assert.equal(posts.length, WEBHOOK_GROUPS.length, `${WEBHOOK_ROUTE}의 POST 맞춤이 백엔드 무리 수(${WEBHOOK_GROUPS.length})가 아니다(${posts.length}): ${JSON.stringify(posts.map((m) => m.path))}`);
+  assert.equal(posts.length, WEBHOOK_GROUPS.length, `${WEBHOOK_ROUTE}의 POST 맞춤이 무리 수(${WEBHOOK_GROUPS.length})가 아니다(${posts.length}): ${JSON.stringify(posts.map((m) => m.path))}`);
   for (const g of WEBHOOK_GROUPS) {
-    const mine = matchesTo(WEBHOOK_ROUTE, g.backend, 'POST');
-    assert.equal(mine.length, 1, `${WEBHOOK_ROUTE}의 ${g.backend} POST 맞춤이 하나가 아니다(${mine.length}): ${JSON.stringify(mine.map((m) => m.path))}`);
-    for (const p of g.paths) assert.ok(pathScore(mine[0], 'POST', p) >= 0, `${g.backend}: ${p}를 맞추지 않는다`);
-    for (const p of g.outside) assert.ok(pathScore(mine[0], 'POST', p) < 0, `${g.backend}: ${p}를 맞춘다`);
-    for (const p of WEBHOOK_PATHS.filter((w) => !g.paths.includes(w))) assert.ok(pathScore(mine[0], 'POST', p) < 0, `${g.backend}: 다른 무리 경로 ${p}를 맞춘다`);
+    const mine = posts.filter((m) => g.paths.some((p) => pathScore(m, 'POST', p) >= 0));
+    assert.equal(mine.length, 1, `${WEBHOOK_ROUTE}의 ${g.name} POST 맞춤이 하나가 아니다(${mine.length}): ${JSON.stringify(mine.map((m) => m.path))}`);
+    assert.deepEqual(matchesTo(WEBHOOK_ROUTE, g.backend, 'POST').filter((m) => m === mine[0]).length, 1, `${g.name}: 맞춤의 백엔드가 ${g.backend}가 아니다`);
+    for (const p of g.paths) assert.ok(pathScore(mine[0], 'POST', p) >= 0, `${g.name}: ${p}를 맞추지 않는다`);
+    for (const p of g.outside) assert.ok(pathScore(mine[0], 'POST', p) < 0, `${g.name}: ${p}를 맞춘다`);
+    for (const p of WEBHOOK_PATHS.filter((w) => !g.paths.includes(w))) assert.ok(pathScore(mine[0], 'POST', p) < 0, `${g.name}: 다른 무리 경로 ${p}를 맞춘다`);
   }
 });
 
 test("RV-14 infra §4.1 '경로별 메서드 생성기' IP별 로컬 한도(sourceCIDR Distinct)가 걸린 라우트마다 이름표 peaket.io/match: merged가 있다(라우트 각각, 겹친 가드)", () => {
   requireDefinitions();
-  const limited = byKind('HTTPRoute').filter((r) => localRules(effective('BackendTrafficPolicy', r)).some((g) => selectors(g.rule).some((s) => s.sourceCIDR?.type === 'Distinct')));
+  const limited = byKind('HTTPRoute').filter((r) => effectiveRules('BackendTrafficPolicy', r).some(({ policies }) => localRules(policies).some((g) => selectors(g.rule).some((s) => s.sourceCIDR?.type === 'Distinct'))));
   const names = new Set(limited.map(sourceName));
   for (const want of ['gw-fan-search', WEBHOOK_ROUTE]) assert.ok(names.has(want), `IP별 로컬 한도 라우트에 ${want}가 없다(${[...names]})`);
   for (const r of limited) assert.equal(r.metadata?.labels?.[MATCH_LABEL], 'merged', `${r.metadata?.name}: IP별 로컬 한도가 걸렸는데 ${MATCH_LABEL}: merged가 없다(경로마다 버킷이 따로 생긴다)`);
@@ -543,29 +560,34 @@ test('RV-03 웹훅 네 경로(결제·알림 제공자)의 GET·PUT·PATCH·DELE
   }
 });
 
-test('D-T50 ⑥ 웹훅 라우트의 로컬 한도는 sourceCIDR Distinct IPv4·IPv6 두 규칙이고 둘 다 100·Second, 전역 한도·토큰 확인·출처 확인·CORS가 없다', () => {
+test('D-T50 ⑥ 웹훅 라우트의 규칙마다 로컬 한도는 sourceCIDR Distinct IPv4·IPv6 두 규칙이고 둘 다 100·Second, 전역 한도·토큰 확인·출처 확인·CORS가 없다(규칙 각각)', () => {
   requireDefinitions();
   const rs = routesFrom(WEBHOOK_ROUTE);
   assert.ok(rs.length > 0, `${WEBHOOK_ROUTE} 라우트가 없다`);
-  for (const r of rs) {
-    const btp = effective('BackendTrafficPolicy', r);
-    const local = localRules(btp);
-    const perIp = local.filter((g) => selectors(g.rule).some((s) => s.sourceCIDR?.type === 'Distinct'));
-    assert.equal(perIp.length, 2, `${r.metadata?.name}: IP마다 세는 규칙은 IPv4·IPv6 둘이다(${perIp.length})`);
-    assert.equal(local.length, 2, `${r.metadata?.name}: IP 한도 밖의 로컬 규칙이 있다`);
-    assert.deepEqual(perIp.map((g) => selectors(g.rule).find((s) => s.sourceCIDR?.type === 'Distinct').sourceCIDR.value).sort(), ['0.0.0.0/0', '::/0'], `${r.metadata?.name}: 덮는 주소`);
-    for (const g of perIp) {
-      assert.equal(g.rule.limit?.requests, 100, `${r.metadata?.name} ${ruleId(g)}: 초당 건수`);
-      assert.equal(g.rule.limit?.unit, 'Second', `${r.metadata?.name} ${ruleId(g)}: 단위`);
+  let checked = 0;
+  for (const r of rs)
+    for (const rule of r.spec?.rules ?? []) {
+      const where = ruleWhere(r, rule);
+      const btp = effective('BackendTrafficPolicy', r, rule);
+      const local = localRules(btp);
+      const perIp = local.filter((g) => selectors(g.rule).some((s) => s.sourceCIDR?.type === 'Distinct'));
+      assert.equal(perIp.length, 2, `${where}: IP마다 세는 규칙은 IPv4·IPv6 둘이다(${perIp.length})`);
+      assert.equal(local.length, 2, `${where}: IP 한도 밖의 로컬 규칙이 있다`);
+      assert.deepEqual(perIp.map((g) => selectors(g.rule).find((s) => s.sourceCIDR?.type === 'Distinct').sourceCIDR.value).sort(), ['0.0.0.0/0', '::/0'], `${where}: 덮는 주소`);
+      for (const g of perIp) {
+        assert.equal(g.rule.limit?.requests, 100, `${where} ${ruleId(g)}: 초당 건수`);
+        assert.equal(g.rule.limit?.unit, 'Second', `${where} ${ruleId(g)}: 단위`);
+      }
+      assert.deepEqual(globalRules(btp), [], `${where}: 전역 한도가 닿는다`);
+      for (const p of effective('SecurityPolicy', r, rule)) {
+        assert.equal(p.spec?.jwt, undefined, `${where}(${p.metadata?.name}): 토큰 확인이 있다`);
+        assert.equal(p.spec?.csrf, undefined, `${where}(${p.metadata?.name}): 출처 확인이 있다`);
+        assert.equal(p.spec?.cors, undefined, `${where}(${p.metadata?.name}): CORS가 있다`);
+        assert.deepEqual(findKey(p.spec?.authorization ?? {}, 'jwt'), [], `${where}(${p.metadata?.name}): 토큰 주체를 요구하는 인가`);
+      }
+      checked++;
     }
-    assert.deepEqual(globalRules(btp), [], `${r.metadata?.name}: 전역 한도가 닿는다`);
-    for (const p of effective('SecurityPolicy', r)) {
-      assert.equal(p.spec?.jwt, undefined, `${r.metadata?.name}(${p.metadata?.name}): 토큰 확인이 있다`);
-      assert.equal(p.spec?.csrf, undefined, `${r.metadata?.name}(${p.metadata?.name}): 출처 확인이 있다`);
-      assert.equal(p.spec?.cors, undefined, `${r.metadata?.name}(${p.metadata?.name}): CORS가 있다`);
-      assert.deepEqual(findKey(p.spec?.authorization ?? {}, 'jwt'), [], `${r.metadata?.name}(${p.metadata?.name}): 토큰 주체를 요구하는 인가`);
-    }
-  }
+  assert.ok(checked >= WEBHOOK_GROUPS.length, `본 규칙이 무리 수(${WEBHOOK_GROUPS.length})보다 적다(${checked})`);
 });
 
 /** 쿠버네티스 수량(65536·64Ki·64k)을 바이트로 */
@@ -577,20 +599,29 @@ function bytes(q) {
   return Number(m[1]) * unit;
 }
 
-test("HOT-410 infra §4.1 '웹훅 경로' 웹훅 라우트의 게이트웨이 본문 상한은 payment-svc와 같은 64KB(65,536바이트)이고 본문 전체를 받아 상한을 지킨다", () => {
+/** 규칙에 닿는 requestBuffer가 하나이고 본문 전체를 받아 상한을 지키는지 보고 그 상한(바이트)을 돌려준다 */
+function bodyLimitOf(route, rule) {
+  const where = ruleWhere(route, rule);
+  const buffers = effective('BackendTrafficPolicy', route, rule)
+    .map((p) => p.spec?.requestBuffer)
+    .filter(Boolean);
+  assert.equal(buffers.length, 1, `${where}: requestBuffer가 하나가 아니다(${buffers.length})`);
+  // LimitOnly는 흘려보내는 본문을 막지 못한다(CRD 설명). 기본(BufferAndLimit)이어야 상한이 된다
+  assert.ok(buffers[0].mode === undefined || buffers[0].mode === 'BufferAndLimit', `${where}: requestBuffer.mode ${buffers[0].mode}`);
+  return bytes(buffers[0].limit);
+}
+
+test("HOT-410 D-T50 ⑥ infra §4.1 '웹훅 경로' notify §4.9.3 웹훅 규칙마다 게이트웨이 본문 상한이 정본 값이다(결제 65,536·SES SNS 262,144·Solapi 32,768바이트, 경로 넷 각각)이고 본문 전체를 받아 상한을 지킨다", () => {
   requireDefinitions();
-  const rs = routesFrom(WEBHOOK_ROUTE);
-  assert.ok(rs.length > 0, `${WEBHOOK_ROUTE} 라우트가 없다`);
-  for (const r of rs) {
-    const buffers = effective('BackendTrafficPolicy', r)
-      .map((p) => p.spec?.requestBuffer)
-      .filter(Boolean);
-    assert.equal(buffers.length, 1, `${r.metadata?.name}: requestBuffer가 하나가 아니다(${buffers.length})`);
-    assert.equal(bytes(buffers[0].limit), WEBHOOK_BODY_BYTES, `${r.metadata?.name}: 본문 상한`);
-    assert.notEqual(bytes(buffers[0].limit), WEBHOOK_BODY_BYTES - 1);
-    // LimitOnly는 흘려보내는 본문을 막지 못한다(CRD 설명). 기본(BufferAndLimit)이어야 상한이 된다
-    assert.ok(buffers[0].mode === undefined || buffers[0].mode === 'BufferAndLimit', `${r.metadata?.name}: requestBuffer.mode ${buffers[0].mode}`);
-  }
+  for (const g of WEBHOOK_GROUPS)
+    for (const path of g.paths) {
+      const hit = routeOf('gw-partner', 'POST', path, WEBHOOK_ROUTE);
+      const limit = bodyLimitOf(hit.route, hit.rule);
+      assert.equal(limit, g.bodyBytes, `${path}(${g.name}, ${ruleWhere(hit.route, hit.rule)}): 본문 상한`);
+      assert.notEqual(limit, g.bodyBytes - 1);
+    }
+  // 웹훅 라우트의 어느 규칙도 requestBuffer 없이 남지 않는다(새 규칙이 플랫폼 기본 상한으로 새지 않게)
+  for (const r of routesFrom(WEBHOOK_ROUTE)) for (const rule of r.spec?.rules ?? []) bodyLimitOf(r, rule);
 });
 
 test('HOT-410 저장소 openapi의 웹훅 네 경로(결제·알림 제공자)는 POST만 있고 인증 없는(security: []) 작업이다(게이트웨이가 토큰을 묻지 않는 근거)', () => {
@@ -601,4 +632,14 @@ test('HOT-410 저장소 openapi의 웹훅 네 경로(결제·알림 제공자)�
     assert.deepEqual(Object.keys(item).filter((k) => ['get', 'put', 'post', 'delete', 'patch', 'options', 'head'].includes(k)), ['post'], `${p}: 메서드`);
     assert.deepEqual(item.post.security, [], `${p}: security`);
   }
+});
+
+test('HOT-410 N-T29 저장소 openapi의 알림 제공자 웹훅 413 설명이 그 무리의 본문 상한(SES SNS 256KiB·Solapi 32KiB)을 적는다(소유자 결정 2026-12-03)', () => {
+  const openapi = parse(readFileSync(join(REPO, 'docs', 'api', 'openapi.yaml'), 'utf8'));
+  for (const g of WEBHOOK_GROUPS.filter((x) => x.backend === 'core-svc'))
+    for (const p of g.paths) {
+      const desc = String(openapi.paths?.[p]?.post?.responses?.['413']?.description ?? '');
+      const kib = [...desc.matchAll(/(\d+)KiB/g)].map((m) => Number(m[1]) * 1024);
+      assert.deepEqual(kib, [g.bodyBytes], `${p}(${g.name}): 413 설명 ${JSON.stringify(desc)}`);
+    }
 });
