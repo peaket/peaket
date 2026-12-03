@@ -910,6 +910,7 @@
 | R-859 | R-856~R-858 묶음이 §8.6 역할 꼬리말(Role·Agent-Session·Batch)·역할 분리·합치기 전 roles-check를 어긴 채 develop에 올라갔다 | docs/review/plans/BO-REMAINDER-2026-12-03.md, docs/PROGRESS.md | 커밋은 다시 쓰지 않고 합치기 커밋 22개의 가지·세션 대응표, 감독 커밋 역할, A등급 범위 시험 리뷰 권고를 예외 기록으로 남김 | 통과 |
 | R-860 | F-04-9의 미룬 몫(실물 Arrow·세 엔진 재현·변환 스크립트·5만 석 재구성)이 동결로 남아 있고 기능 표·단계 줄이 1차 구현 뒤에도 고쳐지지 않았다 | apps/forensics, tools/web-checks/forensics, docs/features/forensic-replay.md, docs/review/plans/F-04-9.md, docs/BUILD_ORDER.md | 계획·시험·시험 리뷰·구현·검증을 다른 담당이 맡아 남은 몫을 만들고 LCH-215 체크, 압축 몸통 결정은 OPEN[59] | 통과 |
 | R-861 | develop CI가 1,395커밋 합치기 뒤 tools-check·security-scan 넷·kind·docs-check·node에서 빨강이었다 | deploy/charts/peaket-service, tools/ci/gitleaks.toml·scan-exceptions.json·scan-gate.test.mjs, infra/modules/cloudfront-waf, docs/adr/0417, packages/platform/src/secret-rotation.ts, apps/console-host, tools/web-checks/console-commands, tools/local/e2e/kyverno.e2e.mjs, docs/data.md, pnpm-lock.yaml, apps/forensics/scripts/seed-inv.mjs, docs/release/v1-scope.md | 계획·시험·시험 리뷰·구현·검증 역할로 원인별 고침, 사람 결정 둘(Solapi SHA-1·tar)은 OPEN[60]·[61], 남은 기존 빨강은 CIFIX-2로 | 통과 |
+| R-862 | ADR-0410 목표 등급이 기능 표에만 반영되고 남은 단계 줄 99개는 실서비스 전제 문구로 남아 T4 몫이 섞인 줄이 영영 체크되지 않았고, 반대로 로컬에서 할 몫이 T4로 적힌 곳도 있었다 | docs/BUILD_ORDER.md, docs/adr/0418-step-lines-close-at-target-grade.md, docs/planning/05-portfolio-scope.md, docs/release/v1-scope.md, docs/review/ledger-notes.md | 계획·작성 둘·리뷰를 다른 담당이 맡아 단계 줄마다 목표 등급 꼬리를 달고 목표에 닿은 14줄 체크·12행 완료 | 통과 |
 
 ## 4. 숫자 일치표
 
