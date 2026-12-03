@@ -322,7 +322,8 @@ describe('PromPaymentCommandSignals', () => {
     expect(got).toContain('payment_confirm_commands_total{outcome="mismatch"} 1');
     expect(got).toContain('payment_confirm_commands_total{outcome="invalid"} 1');
     expect(got).toContain('payment_confirm_commands_total{outcome="error"} 1');
-    expect(await metrics.registry.metrics()).toContain('# TYPE payment_confirm_commands_total counter');
+    // 서비스 레지스트리는 OpenMetrics로 낸다(docs/observability.md §2 'SLI 실시간 산출', F-01-9). 그 형식의 TYPE 줄은 `_total`을 뗀 지표 묶음 이름이고 표본 줄에만 `_total`이 붙는다
+    expect(await metrics.registry.metrics()).toContain('# TYPE payment_confirm_commands counter');
   });
 
   test('P-T53_리뷰 고침 L7: 일어나기 전에도 error 이름표를 0으로 보인다(경보식이 값을 보게)', async () => {
@@ -343,7 +344,8 @@ describe('PromPaymentCommandSignals', () => {
     expect(got).toContain('payment_batch_get_requests_total{outcome="ok"} 1');
     expect(got).toContain('payment_batch_get_requests_total{outcome="invalid"} 1');
     expect(got).toContain('payment_batch_get_requests_total{outcome="error"} 2');
-    expect(await metrics.registry.metrics()).toContain('# TYPE payment_batch_get_requests_total counter');
+    // 서비스 레지스트리는 OpenMetrics로 낸다(docs/observability.md §2 'SLI 실시간 산출', F-01-9). 그 형식의 TYPE 줄은 `_total`을 뗀 지표 묶음 이름이고 표본 줄에만 `_total`이 붙는다
+    expect(await metrics.registry.metrics()).toContain('# TYPE payment_batch_get_requests counter');
   });
 
   test('PRF180_레지스트리에 붙이기 전에 불러도 던지지 않는다', () => {

@@ -1805,8 +1805,7 @@ export class Settlements {
       if (b.status !== 'APPROVED') throw new SettlementProblem('payout-batch-not-approved', 409, '승인된 지급 묶음이 아닙니다');
       // 승인 기록을 거치지 않고 APPROVED가 된 묶음은 실행하지 않는다(승인 ID가 없으면 승인 근거가 없다).
       if (!b.approvalId) throw new SettlementProblem('payout-batch-not-approved', 409, '승인 업무 ID가 없는 지급 묶음입니다');
-      await this.#assertPayeeDigest(b);
-      return payoutBatchView(await this.#submitBatch(b));
+      return payoutBatchView(await this.#submitBatch(b, { checkPayeeDigest: true }));
     });
   }
 
@@ -1838,7 +1837,11 @@ export class Settlements {
     return { submitted, postponed };
   }
 
-  async #submitBatch(b: PayoutBatchRecord): Promise<PayoutBatchRecord> {
+  /**
+   * checkPayeeDigest: 실행 직전에 지급 대상 지문을 다시 본다(F-06-3, settlement §5.1 '지급 대상 지문'). 합계 대조(같은 절 '승인 시점 고정')를 먼저 하고
+   * 지문은 그 뒤에 본다. 지문은 합계·건수가 같은 바꿔치기를 잡으려고 더한 것이라, 합계가 달라진 묶음은 원인을 바로 말하는 amount-mismatch로 멈춘다(CONS-02).
+   */
+  async #submitBatch(b: PayoutBatchRecord, options: { checkPayeeDigest?: boolean } = {}): Promise<PayoutBatchRecord> {
     const boundStatements = await this.d.store.listStatementsByBatch(b.batchId);
     if (boundStatements.length === 0) throw new SettlementProblem('payout-batch-empty', 409, '지급할 확정 정산서가 없습니다');
     // 승인 뒤 판매가 중지됐을 수 있다. 결제사에 요청하기 직전에 다시 확인하고, 하나라도 중지면 멈춘다(ADR-0123).
@@ -1848,6 +1851,7 @@ export class Settlements {
     const now = this.#now();
     const boundTotal = boundStatements.reduce((total, s) => total + s.payoutAmount, 0);
     if (boundTotal !== b.totalAmount) throw new SettlementProblem('payout-batch-amount-mismatch', 409, '승인한 지급 금액과 정산서 합계가 다릅니다');
+    if (options.checkPayeeDigest) await this.#assertPayeeDigest(b);
     // 포트원 플랫폼이 켜진 갈래(PortonePlatformPayoutGateway는 전송을 들고 있다, F-07-7 I-07)
     if (b.pg === 'PORTONE' && this.d.portone && 'transport' in gateway) return this.#submitPortonePlatform(b, this.d.portone, boundStatements, now);
     let payouts = await this.d.store.listPayouts(b.batchId);
