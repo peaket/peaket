@@ -8,7 +8,8 @@
 //      행을 시작하기 전에 멈췄거나 남은 임대가 TICKET_ISSUE_LEASE_MIN_REMAINING_MS(5초 [정함]) 미만이면 부르지 않고 임대를 놓는다.
 //   ⑤ TICKET_NOT_ISSUED CS 건(F-06-3 T1): 기한 넘김·자동 재시도 멈춤이 표시한 후보(not_issued_case_at 있음·opened_at 빔)를 100건 [가정]까지
 //      ops-svc 내부 HTTP로 열고, 2xx를 받은 행만 연 시각을 적는다. 주문이 그사이 발권됐으면(APPROVED 아님·큐 행 없음) 열지 않는다.
-//   ①~⑤는 서로 막지 않는다(하나가 던져도 log.runError 뒤 다음으로 간다).
+//   ⑥ CHARGED_ON_CLOSED_ORDER CS 건(PRF-175): 결제 결과 반영이 보류하며 남긴 후보를 ChargedClosedOrderCases로 연다(같은 꼴, 꽂혔을 때만).
+//   ①~⑥은 서로 막지 않는다(하나가 던져도 log.runError 뒤 다음으로 간다).
 // 자리 하나는 발권 호출과 그 뒤 쓰기(complete·retry·stop·release)가 끝날 때까지 쥔다(리뷰 고침 H1: ticket-svc가 멈춰 실패가 한꺼번에 몰려도
 //   파드의 동시 쓰기가 8을 넘지 않게. 쓰기는 main.ts가 넘긴 실행기 전용 일반 풀을 쓴다).
 // 큐 행 하나(runJob): TicketIssuer.issue(주문 ID·회차·결제자·좌석, 데드라인 2초 [가정])
@@ -120,6 +121,11 @@ export interface TicketIssueDeps {
   csCaseOpenFailures?: TicketIssueCsCaseSignals;
   /** 한 틱에 TICKET_NOT_ISSUED 건을 여는 상한(기본 TICKET_ISSUE_CASE_BATCH 100건 [가정]) */
   caseBatch?: number;
+  /**
+   * 닫힌 주문 과금(CHARGED_ON_CLOSED_ORDER) CS 건 열기(PRF-175, ChargedClosedOrderCases). 틱 끝 ⑥에서 한 번 부른다.
+   * 던지지 않기로 했지만 던져도 실행기는 삼킨다. 없으면 열지 않는다
+   */
+  chargedClosedCases?: { openPending(): Promise<unknown> };
 }
 
 /** 틱 하나의 결과(시험·로그용 수) */
@@ -318,6 +324,14 @@ export class TicketIssueRunner {
     // ⑤ TICKET_NOT_ISSUED CS 건: 기한 넘김·자동 재시도 멈춤으로 표시된 후보를 틱 끝 한 곳에서 연다(F-06-3 T1).
     //    2xx를 받은 행만 연 시각을 적어, 실패하면 다음 틱에 같은 eventKey로 다시 보낸다(ops가 한 건으로 모은다)
     await this.reopenNotIssuedCases();
+    // ⑥ CHARGED_ON_CLOSED_ORDER CS 건(PRF-175): 결제 결과 반영이 보류하며 남긴 후보를 같은 틱 끝에서 연다
+    if (this.deps.chargedClosedCases) {
+      try {
+        await this.deps.chargedClosedCases.openPending();
+      } catch (err) {
+        this.#runError('cases', err);
+      }
+    }
     return { claimed: jobs.length, delayed, overdue, measured };
   }
 

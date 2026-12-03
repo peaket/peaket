@@ -1,4 +1,5 @@
 // booking 모듈의 포트(바깥 저장소·지표와 닿는 면, BUILD_ORDER PRF-160·PRF-161).
+import type { ChargedClosedCaseTarget, ChargedClosedEventType } from './charged-closed-order-case.js';
 import type { OrderEventMessage, OrderItem, OrderStatus, OrderRow, CreatedExtras, SeatAssignment, TransitionId } from './order.js';
 import type { OrderHistoryOrder } from './order-history.js';
 import type { OrderExpiryNotYetReason, OrderExpiryStage, OrderExpiryTransition, OrderExpiryTrigger } from './order-expiry.js';
@@ -1828,6 +1829,32 @@ export interface TicketIssueCsCases {
 /** TICKET_NOT_ISSUED 건을 열지 못했을 때 세는 지표(purchase_cs_case_open_failures_total{kind}) */
 export interface TicketIssueCsCaseSignals {
   inc(kind: 'TICKET_NOT_ISSUED'): void;
+}
+
+/**
+ * 닫힌 주문 과금(CHARGED_ON_CLOSED_ORDER) CS 건 후보 저장소(charged_closed_order_case, 0046, PRF-175).
+ * 운영은 DrizzleChargedClosedCases다. 주문 ID가 기본 키라 같은 주문은 한 행이다
+ */
+export interface ChargedClosedCaseOutbox {
+  /** 후보를 한 번 남긴다(있으면 그대로 두고 false). 결제 결과 반영이 CHARGED_ON_CLOSED_ORDER로 보류할 때 부른다. DB 오류는 던진다 */
+  mark(q: { readonly orderId: string; readonly eventType: ChargedClosedEventType; readonly nowMs: number }): Promise<boolean>;
+  /** 아직 열지 않은 후보를 표시 시각·주문 ID 차례로 limit개까지 */
+  pending(limit: number): Promise<readonly ChargedClosedCaseTarget[]>;
+  /** ops-svc가 2xx로 받은 시각을 적는다. 이미 적혔거나 후보가 아니면 false */
+  markOpened(orderId: string, nowMs: number): Promise<boolean>;
+}
+
+/**
+ * CHARGED_ON_CLOSED_ORDER CS 건 열기(ops-svc 내부 HTTP POST /internal/v1/cs-cases, asyncapi CaseRequested).
+ * 2xx·accepted: true가 아니면 던진다(부른 쪽이 연 시각을 적지 않고 다음 틱에 다시 연다). 좌석·계정·금액을 싣지 않는다
+ */
+export interface ChargedClosedCaseNotice {
+  openChargedClosed(q: { readonly orderId: string; readonly eventType: ChargedClosedEventType; readonly nowMs: number }): Promise<void>;
+}
+
+/** CHARGED_ON_CLOSED_ORDER 건을 열지 못했을 때 세는 지표(purchase_cs_case_open_failures_total{kind}) */
+export interface ChargedClosedCaseSignals {
+  inc(kind: 'CHARGED_ON_CLOSED_ORDER'): void;
 }
 
 /** 발권 실행기 로그(서비스 로그 한 줄. 좌석·계정·티켓 ID는 싣지 않는다). 던지지 않는다 */

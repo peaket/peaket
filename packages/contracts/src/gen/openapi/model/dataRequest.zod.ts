@@ -34,7 +34,7 @@ export const DataRequest = zod.object({
   "refusalReason": zod.string().nullish().describe('FULL만. 점검표가 통과하지 않았거나 제공하지 않음(DECLINE)으로 끝낸 사유'),
   "documents": zod.array(zod.object({
   "documentId": zod.uuid().optional(),
-  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번)'),
+  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE', 'TAKEDOWN_REPORT']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번). TAKEDOWN_REPORT는 통보 조치 결과서다. 통보를 차단·철회하면 서버가 만들고, 그 뒤 같은 내용 자동 숨김이 생기면 POST /v1/ops/compliance/notices/{noticeId}/action-reports로 다시 만든다. CSV(UTF-8)이고 칸은 구분·통보 ID·조치 ID·조치 종류·대상 게시물 ID·조치 시각·복원 시각·처리자·내용 지문이다. 기관 이름·요약·사유·게시물 본문·작성자는 싣지 않는다. 서버가 만든 파일이라 scanStatus는 CLEAN이다(control-tower §9 \'게시물 차단 및 증적 생성\', C-T16·C-T22, 형식은 [가정], ADR-0400)'),
   "mediaType": zod.enum(['application/pdf', 'text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']).optional().describe('내려받기 응답의 Content-Type. 올린 원본은 늘 application/pdf이고, 제출 파일만 요청 기관의 형식에 맞춰 셋 가운데 하나다(형식 목록은 [가정, wbs 4.4.1], 추천 적용 2026-10-30, GET /v1/ops/compliance/documents/{documentId})'),
   "sizeBytes": zod.int().optional(),
   "sha256": zod.string().regex(dataRequestDocumentsItemSha256RegExp).optional(),

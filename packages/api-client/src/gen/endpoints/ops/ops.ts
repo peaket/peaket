@@ -6369,6 +6369,117 @@ export const useCreateOpsComplianceDataRequestDocument = <TError = ErrorType<Pro
       > => {
       return useMutation(getCreateOpsComplianceDataRequestDocumentMutationOptions(options), queryClient);
     }
+    export type createOpsComplianceNoticeActionReportResponse201 = {
+  data: ComplianceDocument
+  status: 201
+}
+
+export type createOpsComplianceNoticeActionReportResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createOpsComplianceNoticeActionReportResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsComplianceNoticeActionReportResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsComplianceNoticeActionReportResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsComplianceNoticeActionReportResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createOpsComplianceNoticeActionReportResponseSuccess = (createOpsComplianceNoticeActionReportResponse201) & {
+  headers: Headers;
+};
+export type createOpsComplianceNoticeActionReportResponseError = (createOpsComplianceNoticeActionReportResponse400 | createOpsComplianceNoticeActionReportResponse403 | createOpsComplianceNoticeActionReportResponse404 | createOpsComplianceNoticeActionReportResponse409 | createOpsComplianceNoticeActionReportResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateOpsComplianceNoticeActionReportUrl = (noticeId: string,) => {
+
+
+
+
+  return `/v1/ops/compliance/notices/${encodeURIComponent(String(noticeId))}/action-reports`
+}
+
+/**
+ * FR-033, C-T16·C-T22, LCH-160. 차단·철회 때 서버가 자동으로 만든 조치 결과서(TAKEDOWN_REPORT)를 지금 상태로 다시 만든다. 차단 뒤 같은 내용 자동 숨김이 생기면 이 경로로 그 게시물을 결과서에 싣는다(control-tower §9 '게시물 차단 및 증적 생성'). 본문은 없고 Idempotency-Key가 필수다. 같은 키의 재시도는 같은 문서를 돌려준다. 아직 차단하지 않은 통보(OPEN)는 409, core-svc 결과 조회가 답하지 않으면 503 compliance-core-unavailable, 파일 저장소를 쓸 수 없으면 503 compliance-document-storage-unavailable이다. 내려받기는 GET /v1/ops/compliance/documents/{documentId}다(형식은 [가정], ADR-0400)
+ * @summary 통보 조치 결과서 다시 만들기
+ */
+export const createOpsComplianceNoticeActionReport = async (noticeId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsComplianceNoticeActionReportResponseSuccess> => {
+
+  return orvalFetch<createOpsComplianceNoticeActionReportResponseSuccess>(getCreateOpsComplianceNoticeActionReportUrl(noticeId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCreateOpsComplianceNoticeActionReportMutationKey = () => ['createOpsComplianceNoticeActionReport'] as const;
+
+export const getCreateOpsComplianceNoticeActionReportMutationOptions = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsComplianceNoticeActionReport>>, TError,CreateOpsComplianceNoticeActionReportMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createOpsComplianceNoticeActionReport>>, TError,CreateOpsComplianceNoticeActionReportMutationVariables, TContext> => {
+
+const mutationKey = getCreateOpsComplianceNoticeActionReportMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOpsComplianceNoticeActionReport>>, CreateOpsComplianceNoticeActionReportMutationVariables> = (props) => {
+          const {noticeId} = props ?? {};
+
+          return  createOpsComplianceNoticeActionReport(noticeId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateOpsComplianceNoticeActionReportMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsComplianceNoticeActionReport>>>
+
+    export type CreateOpsComplianceNoticeActionReportMutationError = ErrorType<ProblemResponse>
+    export type CreateOpsComplianceNoticeActionReportMutationVariables = {noticeId: string}
+
+    /**
+ * @summary 통보 조치 결과서 다시 만들기
+ */
+export const useCreateOpsComplianceNoticeActionReport = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsComplianceNoticeActionReport>>, TError,CreateOpsComplianceNoticeActionReportMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createOpsComplianceNoticeActionReport>>,
+        TError,
+        CreateOpsComplianceNoticeActionReportMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateOpsComplianceNoticeActionReportMutationOptions(options), queryClient);
+    }
     export type getOpsComplianceDocumentResponse200ApplicationPdf = {
   data: Blob
   status: 200
@@ -8340,8 +8451,8 @@ export const getCreateOpsCaseSystemRefundUrl = (caseId: string,) => {
 }
 
 /**
- * GAT-300, F-06-3 IR-11. 미발권 건에서 시스템 잘못 환불 승인 업무를 만들고 CS 건을 해결한다
- * @summary TICKET_NOT_ISSUED 시스템 잘못 환불 승인 업무(CS 팀장)
+ * GAT-300, F-06-3 IR-11, PRF-175. 결제 뒤 미발권(TICKET_NOT_ISSUED)이나 닫힌 주문에 과금(CHARGED_ON_CLOSED_ORDER) 건에서 그 주문의 남은 환급액으로 시스템 잘못 환불(SYSTEM_FAULT_REFUND, reasonCode는 건 종류) 승인 업무를 만들고 CS 건을 해결한다. 남은 환급액이 0이면 409 case-nothing-to-refund이고 건은 그대로다(ADR-0106 결정 3, ADR-0400)
+ * @summary TICKET_NOT_ISSUED·CHARGED_ON_CLOSED_ORDER 시스템 잘못 환불 승인 업무(CS 팀장)
  */
 export const createOpsCaseSystemRefund = async (caseId: string,
     createOpsCaseSystemRefundBody: CreateOpsCaseSystemRefundBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsCaseSystemRefundResponseSuccess> => {
@@ -8408,7 +8519,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateOpsCaseSystemRefundMutationVariables = {caseId: string;data: BodyType<CreateOpsCaseSystemRefundBody>}
 
     /**
- * @summary TICKET_NOT_ISSUED 시스템 잘못 환불 승인 업무(CS 팀장)
+ * @summary TICKET_NOT_ISSUED·CHARGED_ON_CLOSED_ORDER 시스템 잘못 환불 승인 업무(CS 팀장)
  */
 export const useCreateOpsCaseSystemRefund = <TError = ErrorType<ProblemResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsCaseSystemRefund>>, TError,CreateOpsCaseSystemRefundMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}

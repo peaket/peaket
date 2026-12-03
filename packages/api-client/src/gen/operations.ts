@@ -81,6 +81,7 @@ export type OperationId =
   | 'createOpsComplianceIncidentDetermination'
   | 'createOpsComplianceIncidentFiling'
   | 'createOpsComplianceNotice'
+  | 'createOpsComplianceNoticeActionReport'
   | 'createOpsComplianceNoticeDocument'
   | 'createOpsComplianceNoticeTakedown'
   | 'createOpsComplianceNoticeWithdrawal'
@@ -525,6 +526,7 @@ export const OPERATIONS = {
   createOpsComplianceIncidentDetermination: {operationId: "createOpsComplianceIncidentDetermination",method: "POST",path: "/v1/ops/compliance/incidents/{incidentId}/determination",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsComplianceIncidentFiling: {operationId: "createOpsComplianceIncidentFiling",method: "POST",path: "/v1/ops/compliance/incidents/{incidentId}/filings",host: "ops-api",kind: "write",cookie: true},
   createOpsComplianceNotice: {operationId: "createOpsComplianceNotice",method: "POST",path: "/v1/ops/compliance/notices",host: "ops-api",kind: "write",idempotent: true,cookie: true},
+  createOpsComplianceNoticeActionReport: {operationId: "createOpsComplianceNoticeActionReport",method: "POST",path: "/v1/ops/compliance/notices/{noticeId}/action-reports",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsComplianceNoticeDocument: {operationId: "createOpsComplianceNoticeDocument",method: "POST",path: "/v1/ops/compliance/notices/{noticeId}/documents",host: "ops-api",kind: "upload",cookie: true},
   createOpsComplianceNoticeTakedown: {operationId: "createOpsComplianceNoticeTakedown",method: "POST",path: "/v1/ops/compliance/notices/{noticeId}/takedown",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsComplianceNoticeWithdrawal: {operationId: "createOpsComplianceNoticeWithdrawal",method: "POST",path: "/v1/ops/compliance/notices/{noticeId}/withdrawal",host: "ops-api",kind: "write",idempotent: true,cookie: true},

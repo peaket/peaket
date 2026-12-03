@@ -22,6 +22,7 @@ import { AccessReviews } from './application/access-reviews.js';
 import { ComplianceNotices } from './application/compliance-notices.js';
 import { DataRequests } from './application/data-requests.js';
 import { Incidents } from './application/incidents.js';
+import { TakedownReports } from './application/takedown-reports.js';
 import type {
   AuthorityDataCounter,
   AuthorityExtractor,
@@ -98,10 +99,17 @@ export class ComplianceModule {
       { provide: COMPLIANCE_AUTHORITY_EXTRACTOR, useValue: authorityExtractor },
       { provide: COMPLIANCE_DEMO_MODE, useValue: demoMode },
       {
+        // 통보 조치 결과서(LCH-160): 차단·철회 뒤 자동으로 만들고 다시 만들기 경로가 쓴다
+        provide: TakedownReports,
+        useFactory: (s: ComplianceNoticeStore, c: ComplianceCore, r: ComplianceRecordsStore, b: ComplianceDocumentBlobs, a: ComplianceAudit, clock: Clock) =>
+          new TakedownReports({ notices: s, core: c, documents: r, blobs: b, audit: a, clock }),
+        inject: [COMPLIANCE_STORE, COMPLIANCE_CORE, COMPLIANCE_RECORDS, COMPLIANCE_DOCUMENT_BLOBS, COMPLIANCE_AUDIT, CLOCK],
+      },
+      {
         provide: ComplianceNotices,
-        useFactory: (s: ComplianceNoticeStore, c: ComplianceCore, a: ComplianceAudit, clock: Clock, r: ComplianceRecordsStore) =>
-          new ComplianceNotices({ store: s, core: c, audit: a, clock, documents: r }),
-        inject: [COMPLIANCE_STORE, COMPLIANCE_CORE, COMPLIANCE_AUDIT, CLOCK, COMPLIANCE_RECORDS],
+        useFactory: (s: ComplianceNoticeStore, c: ComplianceCore, a: ComplianceAudit, clock: Clock, r: ComplianceRecordsStore, reports: TakedownReports) =>
+          new ComplianceNotices({ store: s, core: c, audit: a, clock, documents: r, reports }),
+        inject: [COMPLIANCE_STORE, COMPLIANCE_CORE, COMPLIANCE_AUDIT, CLOCK, COMPLIANCE_RECORDS, TakedownReports],
       },
       {
         provide: DataRequests,

@@ -27,6 +27,7 @@ import {
   ACCOUNTS_MERGED_TOPIC,
   AccountMergedHandler,
   ApplyPaymentResult,
+  DrizzleChargedClosedCases,
   DrizzlePaymentResults,
   type DrizzleOrderStore,
   InventoryPaymentResultSessions,
@@ -117,6 +118,8 @@ export function paymentResultApply(o: PaymentResultApplyOptions): ApplyPaymentRe
     ...(o.onApproved ? { onApproved: o.onApproved } : {}),
     ...(o.onDepositReversed ? { onDepositReversed: o.onDepositReversed } : {}),
     ...(o.hotPath ? { hotPath: o.hotPath } : {}),
+    // 닫힌 주문 과금으로 보류하면 CS 건 후보를 같은 풀로 한 번 남긴다(PRF-175, 0046). 건 열기는 발권 실행기 틱 끝이다
+    chargedClosedCases: new DrizzleChargedClosedCases(o.database),
   });
 }
 

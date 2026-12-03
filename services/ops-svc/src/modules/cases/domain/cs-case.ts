@@ -35,6 +35,8 @@ export const CS_CASE_KINDS = [
   'NOTIFICATION_UNDELIVERED',
   // payment-svc 대사 미완 결제가 풀린 뒤의 조정 제안(F-07-8 I-05, ADR-0380 결정 7). 대상 = 정산서 ID. 조정 자체는 SETTLEMENT_ADJUSTMENT 2인 승인으로만 적용한다
   'SETTLEMENT_ADJUSTMENT_SUGGESTED',
+  // 닫힌 주문에 과금(PRF-175, ADR-0106 결정 3, ADR-0400). 대상 = 주문 ID, category = 과금 사건 종류. 확인 4시간 [가정]
+  'CHARGED_ON_CLOSED_ORDER',
 ] as const;
 export type CsCaseKind = (typeof CS_CASE_KINDS)[number];
 
@@ -67,6 +69,9 @@ export const ACCEPTED_KINDS: ReadonlySet<CsCaseKind> = new Set<CsCaseKind>([
   'SETTLEMENT_ADJUSTMENT_SUGGESTED',
   // 결제 뒤 미발권(F-06-3 IR-11, ADR-0106). 대상 = 주문 ID. 확인 4시간, 시스템 잘못 환불 승인 업무로 닫는다
   'TICKET_NOT_ISSUED',
+  // 닫힌 주문에 과금(PRF-175, ADR-0400). purchase-svc가 결과를 보류한 뒤 연다. 대상 = 주문 ID, category = APPROVED·AWAITING_DEPOSIT.
+  // 확인 4시간 [가정], TICKET_NOT_ISSUED와 같이 시스템 잘못 환불 승인 업무로 닫는다
+  'CHARGED_ON_CLOSED_ORDER',
   // 고객 문의(F-06-5). 대상 = inquiry ID, category = 문의 유형. 답변 3영업일 [가정]
   'INQUIRY',
   // 소명(F-06-4, transfer-refund §7.1). 대상 = 예매 제한 ID 또는 사건 ID, category = RESTRICTION·FRAUD_CASE. 결과 3영업일 [가정]

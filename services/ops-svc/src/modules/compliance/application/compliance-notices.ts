@@ -60,6 +60,8 @@ export interface ComplianceNoticesDeps {
   readonly clock: Clock;
   /** 원본 문서 메타데이터. 없으면 빈 배열이다 */
   readonly documents?: ComplianceDocumentStore;
+  /** 차단·철회 뒤 조치 결과서 자동 만들기(LCH-160). 던지지 않는다. 없으면 만들지 않는다 */
+  readonly reports?: { afterAction(noticeId: string, actionId: string): Promise<unknown> };
 }
 
 const hashOf = (value: unknown): string => createHash('sha256').update(JSON.stringify(value), 'utf8').digest('hex');
@@ -235,6 +237,8 @@ export class ComplianceNotices {
       }
       throw e;
     }
+    // 증적 보고서(조치 결과서)를 자동으로 만든다. 실패해도 차단은 그대로다(control-tower §9, LCH-160)
+    await this.d.reports?.afterAction(noticeId, action.actionId);
     return { noticeId, status: 'TAKEN_DOWN', takenDownAt: new Date(now).toISOString(), reason };
   }
 
@@ -284,6 +288,8 @@ export class ComplianceNotices {
       }
       throw e;
     }
+    // 철회 뒤 결과서도 자동으로 다시 만든다(복원 시각이 실린다). 실패해도 철회는 그대로다
+    await this.d.reports?.afterAction(noticeId, action.actionId);
     return { noticeId, status: 'WITHDRAWN', withdrawnAt: new Date(now).toISOString(), reason };
   }
 }

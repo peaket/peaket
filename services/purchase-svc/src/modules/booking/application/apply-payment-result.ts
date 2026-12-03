@@ -25,7 +25,9 @@ import {
   type PaymentResultTransition,
   type PaymentResultWrite,
 } from '../domain/payment-result.js';
+import { isChargedClosedEventType } from '../domain/charged-closed-order-case.js';
 import type {
+  ChargedClosedCaseOutbox,
   PaymentMarkInput,
   PaymentResultLog,
   PaymentResultOrder,
@@ -77,6 +79,11 @@ export interface ApplyPaymentResultDeps {
   onDepositReversed?: (orderId: string) => void;
   /** 결제 결과 반영 구간 진단(BAT-029). 없으면 계측하지 않는다 */
   hotPath?: HotPathMetrics;
+  /**
+   * 닫힌 주문 과금 CS 건 후보 표시(charged_closed_order_case, 0046, PRF-175). CHARGED_ON_CLOSED_ORDER로 보류할 때 보류 표지를 던지기 전에 한 번 부른다.
+   * 없으면 남기지 않는다(옛 조립). 건 열기는 발권 실행기 틱 끝의 ChargedClosedOrderCases가 한다
+   */
+  chargedClosedCases?: Pick<ChargedClosedCaseOutbox, 'mark'>;
 }
 
 /**
@@ -164,6 +171,10 @@ export class ApplyPaymentResult {
         // 발권 중인 주문에 입금 되돌림이 왔다: 전이는 정본대로 CONFIRMED만 T21이라 보류하고, 돈이 없는 티켓이 새로 나가지 않게 발권 작업을 멈춘다(사람이 발권을 다시 켜 CONFIRMED가 된 뒤 RB-11 다시 처리가 T21로 간다).
         // 멈추지 못하면 DB 오류를 그대로 던져 처리기가 일시 실패로 다시 한다(발권이 도는 채 보류하지 않는다, BUILD_ORDER HOT-152 코드 리뷰)
         if (d.reason === 'DEPOSIT_REVERSED_NOT_CONFIRMED' && order?.status === 'APPROVED') await this.deps.writes.holdIssue(order.orderId);
+        // 닫힌 주문에 과금: CS 처리함 건(CHARGED_ON_CLOSED_ORDER) 후보를 한 번 남긴다(PRF-175). DB 오류는 그대로 던져 처리기가 일시 실패로 다시 한다
+        if (d.reason === 'CHARGED_ON_CLOSED_ORDER' && order && this.deps.chargedClosedCases && isChargedClosedEventType(event.type)) {
+          await this.deps.chargedClosedCases.mark({ orderId: order.orderId, eventType: event.type, nowMs: this.deps.clock.now() });
+        }
         throw this.#held(event, d.reason);
       }
       // APPLY는 주문이 있을 때만 나온다(결정 ①)

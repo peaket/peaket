@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-ops.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 8571419bb61401456cf0f612785698f660222b137a7caa133875707a5d557fcc
+# openapi info.version 1.0.0-draft · 계약 sha256 a9e764c9cb2342017c3fc87a90444ed4362bcdb893ba718f8a536186b7427662
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -1601,6 +1601,14 @@ spec:
     - matches:
         - path:
             type: RegularExpression
+            value: /v1/ops/compliance/notices/[^/]+/action-reports
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/compliance/notices/[^/]+/action-reports
+          method: OPTIONS
+        - path:
+            type: RegularExpression
             value: /v1/ops/compliance/notices/[^/]+/documents
           method: POST
         - path:
@@ -1847,14 +1855,6 @@ spec:
             type: Exact
             value: /v1/ops/fraud-cases
           method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fraud-cases/[^/]+
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fraud-cases/[^/]+
-          method: PATCH
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -1880,6 +1880,14 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/ops/fraud-cases/[^/]+
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+
+          method: PATCH
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+
           method: OPTIONS
         - path:
             type: RegularExpression
@@ -2124,14 +2132,6 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/ops/receivables/[^/]+/write-offs
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/research-exports
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/research-exports
           method: OPTIONS
       filters:
         - type: RequestHeaderModifier
@@ -2171,6 +2171,14 @@ spec:
     - ops-api.peaket.example
   rules:
     - matches:
+        - path:
+            type: Exact
+            value: /v1/ops/research-exports
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/ops/research-exports
+          method: OPTIONS
         - path:
             type: RegularExpression
             value: /v1/ops/research-exports/[^/]+

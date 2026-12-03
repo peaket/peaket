@@ -166,7 +166,7 @@ export const complianceDocument = pgTable(
   },
   (t) => [
     check('compliance_document_owner_check', sql`${t.ownerKind} in ('NOTICE', 'DATA_REQUEST')`),
-    check('compliance_document_kind_check', sql`${t.kind} in ('OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE')`),
+    check('compliance_document_kind_check', sql`${t.kind} in ('OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE', 'TAKEDOWN_REPORT')`),
     check('compliance_document_media_check', sql`${t.mediaType} in ('application/pdf', 'text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')`),
     check('compliance_document_scan_check', sql`${t.scanStatus} in ('PENDING', 'CLEAN', 'THREAT')`),
     check('compliance_document_size_check', sql`${t.sizeBytes} between 0 and 20971520`),
