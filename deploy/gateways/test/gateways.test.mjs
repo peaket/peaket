@@ -250,15 +250,31 @@ test('[ASVS v5.0.0-13.4.4] 다섯 게이트웨이 모두 TRACE를 405로 거절�
   }
 });
 
-test('HOT-400 어느 게이트웨이 라우트도 /internal/ 경로를 내지 않는다(identity §3 공개키 배포)', () => {
+/**
+ * 정규식 맞춤 글에 경로 마디 `internal`이 있는가(identity §3 '공개키 배포': 게이트웨이가 내지 않는 것은 `/internal/` 경로다).
+ * 앞뒤가 글자·숫자·`-`·`_`가 아닌 `internal`만 본다: `/internal/x`·`(?:/a|/internal/x)`·`/v1/(?:internal)/x`는 잡고,
+ * 계약 경로의 마디 일부인 `…/internal-review`(openapi `/v1/ops/notification-templates/{templateId}/internal-review`, ADR-0391)는 잡지 않는다.
+ */
+const INTERNAL_SEGMENT = /(?<![A-Za-z0-9_-])internal(?![A-Za-z0-9_-])/i;
+/** 백엔드로 넘기는 정규식 맞춤이 받아서는 안 되는 내부 경로 보기(identity §3, ADR-0388 결정 2의 내부 HTTP) */
+const INTERNAL_SAMPLES = ['/internal/jwks/fan.json', '/internal/jwks/admin.json', '/internal/v1/orders/a1/notice-view', '/internal/x'];
+
+test('HOT-400 어느 게이트웨이 라우트도 /internal/ 경로(마디 internal)를 내지 않는다(identity §3 공개키 배포)', () => {
   requireDefinitions();
   assert.ok(byKind('HTTPRoute').length > 0, 'HTTPRoute가 없다');
+  // 판정 자체가 잡아야 할 꼴과 잡지 말아야 할 꼴(판정이 약해지면 여기서 먼저 실패한다)
+  for (const bad of ['/internal/jwks/[^/]+', '(?:/v1/a|/internal/x)', '/v1/(?:internal)/x', '/INTERNAL(/.*)?', '^/internal$']) assert.ok(INTERNAL_SEGMENT.test(bad), `판정이 ${bad}를 놓친다`);
+  for (const ok of ['/v1/ops/notification-templates/[^/]+/internal-review', '/v1/x-internal/y', '/v1/internals']) assert.ok(!INTERNAL_SEGMENT.test(ok), `판정이 ${ok}를 잡는다`);
   for (const r of byKind('HTTPRoute')) {
     for (const rule of routeRules(r)) {
       for (const m of rule.matches ?? [{}]) {
         const v = m.path?.value ?? '/';
         assert.ok(!lc(v).startsWith('/internal'), `${r.metadata?.name}: ${v}`);
-        if (m.path?.type === 'RegularExpression') assert.ok(!/internal/i.test(v), `${r.metadata?.name}: 정규식 ${v}`);
+        if (m.path?.type === 'RegularExpression') {
+          assert.ok(!INTERNAL_SEGMENT.test(v), `${r.metadata?.name}: 정규식 ${v}`);
+          // 백엔드로 넘기는 정규식이 내부 경로를 받지 않는다(Envoy 정규식은 경로 전체 맞춤)
+          if (backendNames(rule).length && m.method !== 'TRACE') for (const s of INTERNAL_SAMPLES) assert.ok(!new RegExp(`^(?:${v})$`).test(s), `${r.metadata?.name}: 정규식 ${v}가 ${s}를 받는다`);
+        }
         // 뿌리 전체를 identity로 넘기면 /internal/도 나간다
         if ((m.path?.type ?? 'PathPrefix') === 'PathPrefix' && (v === '/' || v === '')) assert.ok(!backendNames(rule).some((b) => /identity/.test(b)), `${r.metadata?.name}: / 전체를 identity로 넘긴다`);
       }
@@ -1093,13 +1109,21 @@ test('W7-WIR-04 API 호스트 라우트마다 작업 응답 머리 가운데 COR
   assert.deepEqual([...new Set(missing)], [], '노출하지 않는 응답 머리');
 });
 
-test("W7-COR-01 W7-WIR-04 infra §4.1 '웹훅 경로' 교차 출처 대상에서 빠지는 것은 외부 수신 작업(태그 webhooks·security: [])뿐이고 그 작업이 닿는 라우트에는 CORS가 없다", () => {
+/**
+ * 외부 수신 앞부분(infra §4.1 '웹훅 경로'): 결제사 웹훅 `/v1/webhooks/`(payment.md §5)와, 같은 gw-partner 웹훅 입구로 받는
+ * 알림 제공자 웹훅 `/v1/notify-webhooks/`(ADR-0388 결정 5, notify.md §4.9.3, 2026-11-26)
+ */
+const SERVER_TO_SERVER_PREFIXES = ['/v1/webhooks/', '/v1/notify-webhooks/'];
+
+test("W7-COR-01 W7-WIR-04 infra §4.1 '웹훅 경로' 교차 출처 대상에서 빠지는 것은 외부 수신 작업(태그 webhooks·security: [], 결제·알림 제공자 웹훅)뿐이고 그 작업이 닿는 라우트에는 CORS가 없다", () => {
   requireDefinitions();
   const skipped = serverToServerOps();
   assert.ok(skipped.length > 0, '빠지는 외부 수신 작업이 없다(규칙이 아무것도 고르지 못한다)');
+  // 앞부분마다 빠지는 작업이 있다(한 앞부분이 소리 없이 비지 않게)
+  for (const pre of SERVER_TO_SERVER_PREFIXES) assert.ok(skipped.some((k) => k.split(' ')[1].startsWith(pre)), `${pre} 아래 외부 수신 작업이 없다`);
   for (const key of skipped) {
     const [method, path] = key.split(' ');
-    assert.ok(path.startsWith('/v1/webhooks/'), `${key}: 외부 수신 앞부분 밖의 작업이 교차 출처 대상에서 빠진다`);
+    assert.ok(SERVER_TO_SERVER_PREFIXES.some((pre) => path.startsWith(pre)), `${key}: 외부 수신 앞부분 밖의 작업이 교차 출처 대상에서 빠진다`);
     const hit = routeFor('gw-partner', 'partner-api.peaket.example', method, path);
     assert.ok(hit && (hit.rule.backendRefs ?? []).length > 0, `${key}: 받는 라우트가 없다`);
     assert.deepEqual(corsFor(hit.route), [], `${key}: ${hit.route.metadata?.name}에 CORS가 있다(외부 수신에는 걸지 않는다)`);

@@ -215,15 +215,6 @@ spec:
             value: /v1/identity/verifications
         - path:
             type: PathPrefix
-            value: /v1/notifications
-        - path:
-            type: PathPrefix
-            value: /v1/notification-read-all
-        - path:
-            type: PathPrefix
-            value: /v1/notification-unread-count
-        - path:
-            type: PathPrefix
             value: /v1/device-approval-lookups
         - path:
             type: PathPrefix
@@ -356,6 +347,16 @@ spec:
         - path:
             type: PathPrefix
             value: /v1/inquiries
+        # 알림함(SCR-072)은 core-svc notify의 notification_inbox가 받는다(처리기 fan-notification-inbox.controller, ADR-0390, infra §4.1 '백엔드 대조')
+        - path:
+            type: PathPrefix
+            value: /v1/notification-read-all
+        - path:
+            type: PathPrefix
+            value: /v1/notification-unread-count
+        - path:
+            type: PathPrefix
+            value: /v1/notifications
         - path:
             type: PathPrefix
             value: /v1/push-subscriptions

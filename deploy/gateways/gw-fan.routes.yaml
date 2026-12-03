@@ -751,38 +751,6 @@ spec:
           method: OPTIONS
         - path:
             type: Exact
-            value: /v1/notification-read-all
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/notification-read-all
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/notification-unread-count
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/notification-unread-count
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/notifications
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/notifications
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/notifications/[^/]+/read
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/notifications/[^/]+/read
-          method: OPTIONS
-        - path:
-            type: Exact
             value: /v1/staff-assignments
           method: GET
         - path:
@@ -1058,6 +1026,38 @@ spec:
             value: /v1/inquiries/[^/]+/messages
           method: OPTIONS
         - path:
+            type: Exact
+            value: /v1/notification-read-all
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/notification-read-all
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/notification-unread-count
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/notification-unread-count
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/notifications
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/notifications
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/notifications/[^/]+/read
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/notifications/[^/]+/read
+          method: OPTIONS
+        - path:
             type: RegularExpression
             value: /v1/productions/[^/]+/wish
           method: PUT
@@ -1181,6 +1181,28 @@ spec:
             type: RegularExpression
             value: /v1/shop/orders/[^/]+/payments
           method: OPTIONS
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: x-peaket-app
+                value: web
+              - name: x-forwarded-for
+                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+            remove:
+              - x-peaket-browser-traceparent
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: X-Trace-Id
+                value: "%TRACE_ID%"
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: core-svc
+          namespace: core
+          port: 8080
+    - matches:
         - path:
             type: RegularExpression
             value: /v1/shop/orders/[^/]+/returns
@@ -1213,28 +1235,6 @@ spec:
             type: Exact
             value: /v1/wishes
           method: GET
-      filters:
-        - type: RequestHeaderModifier
-          requestHeaderModifier:
-            set:
-              - name: x-peaket-app
-                value: web
-              - name: x-forwarded-for
-                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
-            remove:
-              - x-peaket-browser-traceparent
-        - type: ResponseHeaderModifier
-          responseHeaderModifier:
-            set:
-              - name: X-Trace-Id
-                value: "%TRACE_ID%"
-      backendRefs:
-        - group: ""
-          kind: Service
-          name: core-svc
-          namespace: core
-          port: 8080
-    - matches:
         - path:
             type: Exact
             value: /v1/wishes

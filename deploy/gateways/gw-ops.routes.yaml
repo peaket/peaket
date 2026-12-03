@@ -689,28 +689,32 @@ spec:
           port: 8080
     - matches:
         - path:
-            type: RegularExpression
-            value: /v1/ops/events/[^/]+/demand-forecast
+            type: Exact
+            value: /v1/ops/artists
           method: GET
         - path:
-            type: RegularExpression
-            value: /v1/ops/events/[^/]+/demand-forecast
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/events/[^/]+/fraud-cluster-runs
+            type: Exact
+            value: /v1/ops/artists
           method: POST
         - path:
-            type: RegularExpression
-            value: /v1/ops/events/[^/]+/fraud-cluster-runs
+            type: Exact
+            value: /v1/ops/artists
           method: OPTIONS
         - path:
             type: RegularExpression
-            value: /v1/ops/events/[^/]+/fraud-overview
+            value: /v1/ops/artists/[^/]+/aliases
+          method: PUT
+        - path:
+            type: RegularExpression
+            value: /v1/ops/artists/[^/]+/aliases
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/events/[^/]+/demand-forecast
           method: GET
         - path:
             type: RegularExpression
-            value: /v1/ops/events/[^/]+/fraud-overview
+            value: /v1/ops/events/[^/]+/demand-forecast
           method: OPTIONS
         - path:
             type: RegularExpression
@@ -738,79 +742,39 @@ spec:
           method: OPTIONS
         - path:
             type: Exact
-            value: /v1/ops/notification-deliveries
+            value: /v1/ops/places
           method: GET
         - path:
             type: Exact
-            value: /v1/ops/notification-deliveries
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/notification-deliveries/[^/]+/resends
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/notification-deliveries/[^/]+/resends
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/notification-templates
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/notification-templates
+            value: /v1/ops/places
           method: POST
         - path:
             type: Exact
-            value: /v1/ops/notification-templates
+            value: /v1/ops/places
           method: OPTIONS
         - path:
             type: RegularExpression
-            value: /v1/ops/notification-templates/[^/]+
-          method: GET
+            value: /v1/ops/places/[^/]+
+          method: PATCH
         - path:
             type: RegularExpression
-            value: /v1/ops/notification-templates/[^/]+
+            value: /v1/ops/places/[^/]+
           method: OPTIONS
         - path:
             type: RegularExpression
-            value: /v1/ops/notification-templates/[^/]+/activation
-          method: POST
+            value: /v1/ops/places/[^/]+/aliases
+          method: PUT
         - path:
             type: RegularExpression
-            value: /v1/ops/notification-templates/[^/]+/activation
+            value: /v1/ops/places/[^/]+/aliases
           method: OPTIONS
         - path:
             type: RegularExpression
-            value: /v1/ops/notification-templates/[^/]+/internal-review
-          method: POST
+            value: /v1/ops/productions/[^/]+/aliases
+          method: PUT
         - path:
             type: RegularExpression
-            value: /v1/ops/notification-templates/[^/]+/internal-review
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/notification-templates/[^/]+/provider-refresh
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/notification-templates/[^/]+/provider-refresh
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/notification-templates/[^/]+/retirement
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/notification-templates/[^/]+/retirement
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/notification-templates/[^/]+/submissions
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/notification-templates/[^/]+/submissions
+            value: /v1/ops/productions/[^/]+/aliases
           method: OPTIONS
         - path:
             type: RegularExpression
@@ -1177,26 +1141,6 @@ spec:
           method: OPTIONS
         - path:
             type: Exact
-            value: /v1/ops/artists
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/artists
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/artists
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/artists/[^/]+/aliases
-          method: PUT
-        - path:
-            type: RegularExpression
-            value: /v1/ops/artists/[^/]+/aliases
-          method: OPTIONS
-        - path:
-            type: Exact
             value: /v1/ops/audit-checkpoints
           method: GET
         - path:
@@ -1295,6 +1239,26 @@ spec:
             type: RegularExpression
             value: /v1/ops/cases/[^/]+/verification-appeal-decision
           method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/cases/[^/]+/verification-appeal-decision
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/command-dry-runs
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/ops/command-dry-runs
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/commands
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/commands
+          method: POST
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -1318,26 +1282,6 @@ spec:
           port: 8080
     - matches:
         - path:
-            type: RegularExpression
-            value: /v1/ops/cases/[^/]+/verification-appeal-decision
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/command-dry-runs
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/command-dry-runs
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/commands
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/commands
-          method: POST
-        - path:
             type: Exact
             value: /v1/ops/commands
           method: OPTIONS
@@ -1573,6 +1517,26 @@ spec:
             type: RegularExpression
             value: /v1/ops/compliance/notices/[^/]+
           method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/compliance/notices/[^/]+/action-reports
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/compliance/notices/[^/]+/action-reports
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/compliance/notices/[^/]+/documents
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/compliance/notices/[^/]+/documents
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/compliance/notices/[^/]+/takedown
+          method: POST
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -1613,26 +1577,6 @@ spec:
     - matches:
         - path:
             type: RegularExpression
-            value: /v1/ops/compliance/notices/[^/]+/action-reports
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/compliance/notices/[^/]+/action-reports
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/compliance/notices/[^/]+/documents
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/compliance/notices/[^/]+/documents
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/compliance/notices/[^/]+/takedown
-          method: POST
-        - path:
-            type: RegularExpression
             value: /v1/ops/compliance/notices/[^/]+/takedown
           method: OPTIONS
         - path:
@@ -1724,6 +1668,22 @@ spec:
             value: /v1/ops/event-cancellations/[^/]+/resumptions
           method: OPTIONS
         - path:
+            type: RegularExpression
+            value: /v1/ops/events/[^/]+/fraud-cluster-runs
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/events/[^/]+/fraud-cluster-runs
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/events/[^/]+/fraud-overview
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/events/[^/]+/fraud-overview
+          method: OPTIONS
+        - path:
             type: Exact
             value: /v1/ops/evidence-bundles
           method: GET
@@ -1867,6 +1827,10 @@ spec:
             type: Exact
             value: /v1/ops/fraud-cases
           method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+
+          method: GET
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -1892,10 +1856,6 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/ops/fraud-cases/[^/]+
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fraud-cases/[^/]+
           method: PATCH
         - path:
             type: RegularExpression
@@ -2023,6 +1983,82 @@ spec:
           method: OPTIONS
         - path:
             type: Exact
+            value: /v1/ops/notification-deliveries
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/notification-deliveries
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-deliveries/[^/]+/resends
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-deliveries/[^/]+/resends
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/notification-templates
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/notification-templates
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/ops/notification-templates
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/activation
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/activation
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/internal-review
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/internal-review
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/provider-refresh
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/provider-refresh
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/retirement
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/retirement
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/submissions
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/submissions
+          method: OPTIONS
+        - path:
+            type: Exact
             value: /v1/ops/partner-notices
           method: GET
         - path:
@@ -2071,80 +2107,8 @@ spec:
           method: OPTIONS
         - path:
             type: Exact
-            value: /v1/ops/places
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/places
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/places
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/places/[^/]+
-          method: PATCH
-        - path:
-            type: RegularExpression
-            value: /v1/ops/places/[^/]+
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/places/[^/]+/aliases
-          method: PUT
-        - path:
-            type: RegularExpression
-            value: /v1/ops/places/[^/]+/aliases
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/productions/[^/]+/aliases
-          method: PUT
-        - path:
-            type: RegularExpression
-            value: /v1/ops/productions/[^/]+/aliases
-          method: OPTIONS
-        - path:
-            type: Exact
             value: /v1/ops/receivables
           method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/receivables
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/receivables/[^/]+/billing
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/receivables/[^/]+/billing
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/receivables/[^/]+/collections
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/receivables/[^/]+/collections
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/receivables/[^/]+/guarantee-collections
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/receivables/[^/]+/guarantee-collections
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/receivables/[^/]+/write-offs
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/receivables/[^/]+/write-offs
-          method: OPTIONS
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -2183,6 +2147,42 @@ spec:
     - ops-api.peaket.example
   rules:
     - matches:
+        - path:
+            type: Exact
+            value: /v1/ops/receivables
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/receivables/[^/]+/billing
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/receivables/[^/]+/billing
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/receivables/[^/]+/collections
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/receivables/[^/]+/collections
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/receivables/[^/]+/guarantee-collections
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/receivables/[^/]+/guarantee-collections
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/receivables/[^/]+/write-offs
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/receivables/[^/]+/write-offs
+          method: OPTIONS
         - path:
             type: Exact
             value: /v1/ops/research-exports
