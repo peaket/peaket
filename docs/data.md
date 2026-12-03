@@ -1098,6 +1098,8 @@ erDiagram
         text status "REQUESTED|JUDGED|PENDING_APPROVAL|APPROVED|RUNNING|PAUSED|REFUND_WINDOW|COMPLETED|REJECTED. PAUSED는 결제사 몫이 모두 멈췄거나 작업 전체를 멈춘 때(docs/planning/03 §2.11). REFUND_WINDOW는 연기 확정 뒤 바뀐 공연 시작 전까지 환급 신청을 받는 때(기술 검토 중간-044)"
         int done_count
         int failed_count
+        timestamptz onsale_deferred_since "온세일 윈도우 미룸을 시작한 시각. 이어진 창 동안 70분 상한을 여기서 센다(추천 적용 2026-12-03, ADR-0404, purchase 0047)"
+        timestamptz onsale_deferred_until "새 묶음을 다시 볼 시각 = min(이어진 창 끝, 시작 + 70분). onsale_deferred_since와 함께 있거나 함께 빈다"
     }
     event_refund_pg_part {
         uuid request_id PK "회차 취소 요청"

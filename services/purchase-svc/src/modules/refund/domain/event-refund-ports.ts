@@ -3,6 +3,7 @@ import type { EventRefundHoldInput, EventRefundHoldState } from './event-refund-
 import type { CompensationRow } from './compensation.js';
 import type { CancellationConfigs } from './ports.js';
 import type { PgTokenBuckets } from './pg-token-bucket.js';
+import type { OnsaleDeferral, OnsaleOpen, OnsaleWindow } from './onsale-deferral.js';
 import type {
   CompensationOrder,
   EventCancellationRequest,
@@ -84,6 +85,11 @@ export interface EventRefundStore {
   markSettlementNotice?(requestId: string, state: EventRefundSettlementNotice): Promise<void>;
   /** 정산 완료를 아직 보내지 않았고(REJECTED 빼고) 다시 부를 시각이 지났거나 빈 요청(오래된 차례) */
   settlementNoticesDue?(nowMs: number, limit: number): Promise<readonly EventCancellationRequest[]>;
+  /**
+   * GAT-120 잔여(ADR-0404): 온세일 미룸 두 칸(onsale_deferred_since·until)만 쓴다. undefined면 두 칸을 비운다. 진행률·updated_at은 건드리지 않는다.
+   * 선택 메서드다(없는 대역은 미룸을 남기지 않아 틱마다 달력을 다시 보고, 70분 상한을 세지 못한다)
+   */
+  markOnsaleDeferral?(requestId: string, deferral: OnsaleDeferral | undefined): Promise<void>;
   /** 그 요청에서 지금 처리할 수 있는 항목(신청됨·PENDING/UNKNOWN·next_attempt_at <= now)을 준다 */
   dueItems(requestId: string, nowMs: number, limit: number): Promise<readonly EventRefundItem[]>;
   /** 연기 신청 창이 닫힌 요청을 찾는다 */
@@ -241,6 +247,31 @@ export interface EventRefundServiceDeps {
   readonly buckets?: PgTokenBuckets;
   /** F-07-8 I-06(R-T47 ③): 틱 끝의 배상 송금 결과 확정(RefreshCompensationTransfers). 없으면 하지 않는다 */
   readonly compensationRefresh?: { run(limit?: number): Promise<{ paid: number; failed: number; pending: number }> };
+  /**
+   * GAT-120 잔여(ADR-0404, ADR-0069 결정 10): 대형·중형 온세일 윈도우 달력. 새 묶음(Start 첫 묶음·재개·신청·창 닫기·실행기 틱)을 시작하기 전에 보고,
+   * 창 안이면 미룸을 남기고 묶음을 시작하지 않는다. 이미 시작한 묶음은 끝낸다. 없으면 미루지 않는다
+   */
+  readonly onsaleCalendar?: EventRefundOnsaleCalendar;
+}
+
+// ---- GAT-120 잔여: 온세일 윈도우 미루기(ADR-0404, docs/devops.md §8.2 '배경 작업 미루기') ----
+
+/** 온세일 오픈 일정 원천(core-svc GET /internal/v1/events/onsale-opens, [fromMs, untilMs)). 실패·시간 초과·꼴 틀림은 던진다 */
+export interface OnsaleOpensSource {
+  opensBetween(fromMs: number, untilMs: number): Promise<readonly OnsaleOpen[]>;
+}
+
+/** 달력 한 번 읽기의 결과. degraded면 원천을 읽지 못해 마지막으로 읽은 일정(known)이나 빈 일정(!known)으로 판정한 것이다 */
+export interface OnsaleCalendarRead {
+  readonly window?: OnsaleWindow;
+  readonly degraded: boolean;
+  readonly known: boolean;
+}
+
+/** 일괄 환불이 보는 온세일 달력. 던지지 않는다 */
+export interface EventRefundOnsaleCalendar {
+  /** nowMs를 품은 대형·중형 이어진 창. exceptEventId(취소한 그 회차)의 오픈은 빼고 본다 */
+  windowAt(nowMs: number, exceptEventId: string): Promise<OnsaleCalendarRead>;
 }
 
 // ---- F-07-8: 정산 다시 계산 알리기(ADR-0380 결정 2, transfer-refund §5 '정산 다시 계산 알리기') ----

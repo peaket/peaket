@@ -2,6 +2,7 @@
 // 취소(CANCEL)는 확정 즉시 전 대상를 환불하고, 연기(POSTPONE)는 환급 신청 창(REFUND_WINDOW)을 연다.
 // 자동 정지·재시도·백그라운드 실행기·팬 알림·배상 연결은 이 파일의 값으로만 판단한다.
 import { createHash } from 'node:crypto';
+import type { OnsaleDeferral } from './onsale-deferral.js';
 
 /** 같은 회차에 진행 중인 회차 취소·연기 요청이 이미 있을 때(0016 event_cancellation_active_key) */
 export class EventRefundActiveConflict extends Error {
@@ -218,6 +219,11 @@ export interface EventCancellationRequest {
   readonly confirmedBy?: string;
   readonly createdAtMs: number;
   readonly updatedAtMs: number;
+  /**
+   * 온세일 윈도우 미룸(GAT-120 잔여, ADR-0404, purchase 0047 onsale_deferred_since·until). 있으면 untilMs 전에는 새 묶음을 시작하지 않는다.
+   * 진행률 쓰기(update·updateLocked)는 이 값을 쓰지 않고 저장소 markOnsaleDeferral만 쓴다
+   */
+  readonly onsaleDeferral?: OnsaleDeferral;
 }
 
 export interface EventRefundPreview {

@@ -2,6 +2,13 @@
 import { EventRefundActiveConflict, type EventCancellationRequest, type EventRefundAttempt, type EventRefundAttemptOutcome, type EventRefundItem, type EventRefundWindowStats, type RefundPgProvider } from '../domain/event-refund.js';
 import type { EventRefundAttemptStore, EventRefundItemAdder, EventRefundOutboxMessage, EventRefundSettlementNotice, EventRefundStore } from '../domain/event-refund-ports.js';
 import type { CompensationRow } from '../domain/compensation.js';
+import type { OnsaleDeferral } from '../domain/onsale-deferral.js';
+
+/** 진행률 쓰기는 미룸 칸을 바꾸지 않는다(Drizzle requestColumns와 같다): 지금 값의 미룸을 그대로 둔다 */
+function keepDeferral(current: EventCancellationRequest, written: EventCancellationRequest): EventCancellationRequest {
+  const { onsaleDeferral: _ignored, ...rest } = written;
+  return current.onsaleDeferral === undefined ? rest : { ...rest, onsaleDeferral: current.onsaleDeferral };
+}
 
 export class MemoryEventRefundStore implements EventRefundStore, EventRefundItemAdder {
   readonly requests = new Map<string, EventCancellationRequest>();
@@ -45,15 +52,24 @@ export class MemoryEventRefundStore implements EventRefundStore, EventRefundItem
   }
 
   async update(request: EventCancellationRequest): Promise<void> {
-    if (!this.requests.has(request.requestId)) throw new Error(`회차 취소 요청이 없다: ${request.requestId}`);
-    this.requests.set(request.requestId, request);
+    const current = this.requests.get(request.requestId);
+    if (!current) throw new Error(`회차 취소 요청이 없다: ${request.requestId}`);
+    this.requests.set(request.requestId, keepDeferral(current, request));
   }
 
   async updateActive(request: EventCancellationRequest): Promise<boolean> {
     const current = this.requests.get(request.requestId);
     if (!current || (current.status !== 'RUNNING' && current.status !== 'REFUND_WINDOW')) return false;
-    this.requests.set(request.requestId, request);
+    this.requests.set(request.requestId, keepDeferral(current, request));
     return true;
+  }
+
+  /** 온세일 미룸 칸만 쓴다(DB의 onsale_deferred_since·until처럼 진행률 쓰기와 따로, GAT-120 잔여) */
+  async markOnsaleDeferral(requestId: string, deferral: OnsaleDeferral | undefined): Promise<void> {
+    const current = this.requests.get(requestId);
+    if (!current) return;
+    const { onsaleDeferral: _old, ...rest } = current;
+    this.requests.set(requestId, deferral === undefined ? rest : { ...rest, onsaleDeferral: { ...deferral } });
   }
 
   /**
@@ -65,8 +81,9 @@ export class MemoryEventRefundStore implements EventRefundStore, EventRefundItem
     if (!current) return undefined;
     const written = next(current);
     if (written === undefined) return undefined;
-    this.requests.set(requestId, written);
-    return written;
+    const kept = keepDeferral(current, written);
+    this.requests.set(requestId, kept);
+    return kept;
   }
 
   async items(requestId: string): Promise<readonly EventRefundItem[]> {
