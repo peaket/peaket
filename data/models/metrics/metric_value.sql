@@ -51,6 +51,9 @@ f15 as (
 f8 as (
     select event_id, route, sum(refunds) as n, sum(refund_amount) as amt from {{ ref('fct_refund_daily') }} where {{ this_run() }} group by event_id, route
 ),
+fd as (
+    select event_id, forecast_median, forecast_upper, entrants from {{ ref('fct_demand_forecast') }} where {{ this_run() }}
+),
 tiers as ({{ tier_sold_out(this_run()) }}),
 tier_cum as (
     select event_id, tier_id, open_minute, sum(sold) over (partition by event_id, tier_id order by open_minute rows between unbounded preceding and current row) as cum
@@ -138,6 +141,14 @@ metric_rows as (
     -- 30 현장 입장률(F10 ÷ F11 발권)
     union all select f11.event_id, {{ mrow('onsite_entry_rate', ratio('ifNull(f10.entered, 0)', 'f11.tickets_issued'), 'ifNull(f10.entered, 0)', 'f11.tickets_issued', 'greatest(f11.tickets_issued, 0)') }}
         from f11 left join f10 on f10.event_id = f11.event_id
+    -- 31 수요 예측 오차(ADR-0078 결정 1, ADR-0416): 실제 진입 인원(대기 기록 가명 중복 뺀 수) ÷ T-30분 예측 중앙·상단, 상단을 넘었는지(1·0).
+    -- T-30분 예측이 없는 회차는 값 NULL·source_ok 0(ClickHouse 왼쪽 결합의 짝 없는 줄은 event_id가 '')
+    union all select ev.event_id, {{ mrow('demand_forecast_error', ratio('fd.entrants', 'fd.forecast_median'), 'fd.entrants', 'fd.forecast_median', 'fd.entrants', "'median'", ok="fd.event_id != ''") }}
+        from ev left join fd on fd.event_id = ev.event_id
+    union all select ev.event_id, {{ mrow('demand_forecast_error', ratio('fd.entrants', 'fd.forecast_upper'), 'fd.entrants', 'fd.forecast_upper', 'fd.entrants', "'upper'", ok="fd.event_id != ''") }}
+        from ev left join fd on fd.event_id = ev.event_id
+    union all select ev.event_id, {{ mrow('demand_forecast_error', "if(fd.event_id = '', NULL, toFloat64(fd.entrants > fd.forecast_upper))", sample='fd.entrants', dim="'over_upper'", ok="fd.event_id != ''") }}
+        from ev left join fd on fd.event_id = ev.event_id
     -- 원천이 없는 지표(metrics.yml source: none): 값 NULL
     {%- for m in metrics if m.get('source') == 'none' %}
     union all select event_id, {{ mrow(m['name'], 'NULL', ok='0') }} from ev

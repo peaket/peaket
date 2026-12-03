@@ -652,6 +652,14 @@ spec:
       matches:
         - path:
             type: RegularExpression
+            value: /v1/ops/events/[^/]+/demand-forecast
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/events/[^/]+/demand-forecast
+          method: OPTIONS
+        - path:
+            type: RegularExpression
             value: /v1/ops/events/[^/]+/go-no-go-judgements
           method: POST
         - path:
@@ -707,14 +715,6 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/ops/artists/[^/]+/aliases
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/events/[^/]+/demand-forecast
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/events/[^/]+/demand-forecast
           method: OPTIONS
         - path:
             type: RegularExpression

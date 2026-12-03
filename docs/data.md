@@ -2933,8 +2933,8 @@ erDiagram
         uuid id PK
         uuid event_id "core 논리 DB라 외래키 없음"
         timestamptz computed_at
-        text trigger "SALE_REVIEW|DAILY|T_MINUS_30"
-        int subscribers "오픈 알림 구독 수(core-svc가 넘긴 수, 계정 없음)"
+        text trigger "SALE_REVIEW|DAILY|T_MINUS_30. SALE_REVIEW는 화면 조회(같은 회차 10분 [가정]에 한 줄), DAILY는 09:00 KST 경계마다 한 줄, T_MINUS_30은 회차당 한 줄(부분 고유 색인, ops 0059). 줄은 쌓기만 한다(ADR-0416)"
+        int subscribers "오픈 알림 구독 수(core-svc가 넘긴 수, 계정 없음). T_MINUS_30 줄의 값이 오픈 30분 전 구독 수의 원본이다(신청은 오픈 뒤 지워진다, ADR-0416)"
         numeric ratio_median "구독 대비 진입 비율 중앙값"
         numeric ratio_upper "75번째 백분위"
         int sample_count "비율에 쓴 지난 회차 수. 10 미만이면 기본 비율"

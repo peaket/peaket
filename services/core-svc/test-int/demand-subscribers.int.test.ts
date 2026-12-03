@@ -1,6 +1,6 @@
 // 수요 예측의 구독 수 원천 [PostgreSQL·실제 HTTP](LCH-090 ㉥, ADR-0078 결정 1, ADR-0401 결정 3).
 // 정본: '구독 수는 core-svc가 회차별 수만 넘긴다(계정 없음)'. 그 회차의 오픈 알림(kind OPEN) 가운데 ACTIVE인 신청만 센다.
-// 운영과 같은 DB 역할(core_ops)로 띄운 서비스에 관제 역할로 GET /v1/ops/events/{eventId}/demand-forecast를 부른다.
+// 운영과 같은 DB 역할(core_ops)로 띄운 서비스의 내부 GET /internal/v1/events/{eventId}/demand-inputs를 부른다(예측 계산은 ops-svc, ADR-0416).
 // core_ops는 notification_subscription의 event_id·kind·status 칸만 읽을 수 있다(계정 칸은 읽지 못한다).
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
@@ -79,8 +79,7 @@ async function subscribe(eventId: string, kind: 'OPEN' | 'CANCELLATION', status:
   );
 }
 
-const forecast = (eventId: string) =>
-  svc.http.inject({ method: 'GET', url: `/v1/ops/events/${eventId}/demand-forecast`, headers: identity.ops('viewer') });
+const forecast = (eventId: string) => svc.http.inject({ method: 'GET', url: `/internal/v1/events/${eventId}/demand-inputs` });
 
 describe('LCH-090 ㉥ 수요 예측 구독 수 원천 [PostgreSQL]', () => {
   test('LCH-090 ㉥ ① 그 회차의 ACTIVE 오픈 알림만 세고, 취소표 알림·끝난 신청·다른 회차는 세지 않는다', async () => {
@@ -92,15 +91,15 @@ describe('LCH-090 ㉥ 수요 예측 구독 수 원천 [PostgreSQL]', () => {
     await subscribe(other, 'OPEN');
     const r = await forecast(target);
     expect(r.statusCode, r.payload).toBe(200);
-    // 지난 회차 비율 원천(mtr_demand_ratio)은 아직 없어 기본 비율 2.0·3.0을 쓴다
-    expect(JSON.parse(r.payload)).toMatchObject({ eventId: target, subscribers: 3, defaultRatioUsed: true, expectedMedian: 6, expectedUpper: 9 });
+    // 판매 승인 전(SUBMITTED) 회차라 규모가 아직 없다. 계정 칸은 싣지 않는다
+    expect(JSON.parse(r.payload)).toEqual({ eventId: target, subscribers: 3, currentScale: null });
   });
 
   test('LCH-090 ㉥ ② 구독이 없는 회차는 0이고, core_ops는 신청의 계정 칸을 읽지 못한다', async () => {
     const target = await seedEvent();
     const r = await forecast(target);
     expect(r.statusCode, r.payload).toBe(200);
-    expect(JSON.parse(r.payload)).toMatchObject({ subscribers: 0 });
+    expect(JSON.parse(r.payload)).toEqual({ eventId: target, subscribers: 0, currentScale: null });
     await expect(opsDb.pool.query('select account_id from notification_subscription limit 1')).rejects.toThrow(/permission denied/);
   });
 });

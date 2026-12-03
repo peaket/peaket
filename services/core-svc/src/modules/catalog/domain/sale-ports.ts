@@ -4,7 +4,7 @@
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import type { AccessibleSeatingRecord, EventStatus, SaleReview } from './production.js';
 import type { SaleApprovalInput } from './sale-approval.js';
-import type { ShowScale } from './demand-forecast.js';
+import type { ShowScale } from './show-scale.js';
 import type { PendingEvent } from './registration.js';
 import type { OpsSaleReviewDetail, OpsSaleReviewPage, OpsSaleReviewQuery, PartnerSaleReviewView, SaleReviewRequestBody } from './sale-review.js';
 

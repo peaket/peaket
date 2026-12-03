@@ -239,4 +239,18 @@ describe('회차 기준 자료 파일 싣기(analytics §3.2)', () => {
     expect(again[0]).toMatchObject({ path: 'ref-event/a.json', result: 'SKIPPED' });
     expect(REF_MAX_BYTES).toBe(50 * 1024 * 1024);
   });
+
+  it('C-T43 ⑫ ops-svc 수요 예측 파일(ops-forecast/)은 bronze.brz_ops_forecast에 모르는 칸 거절로 싣는다(ADR-0416)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'intake-'));
+    mkdirSync(join(dir, 'ops-forecast'));
+    const line = { event_id: 'e1', computed_at: '2026-03-06T01:30:00.000Z', basis: 'T_MINUS_30', subscriptions: 1000, ratio_median: 2, ratio_upper: 3, past_rounds: 0, expected_median: 2000, expected_upper: 3000, proposed_tier: 'SMALL' };
+    writeFileSync(join(dir, 'ops-forecast', 'e1-1.jsonl'), `${JSON.stringify(line)}
+`);
+    const { ch, inserts } = fakeCh(() => [{ n: '0' }]);
+    const out = await loadIntakeDir(ch, dir);
+    expect(out.map((o) => [o.path, o.result])).toEqual([['ops-forecast/e1-1.jsonl', 'LOADED']]);
+    const insert = inserts.find((i) => i.table === 'bronze.brz_ops_forecast')!;
+    expect(JSON.parse(insert.body.trim())).toEqual(line);
+    expect(insert.settings).toMatchObject({ input_format_skip_unknown_fields: 0, input_format_allow_errors_num: 0 });
+  });
 });

@@ -114,6 +114,9 @@ class MetricsRules(unittest.TestCase):
         # 지표 사전의 나머지 원천이 E1에 한 줄씩 있게: 대기 기록 1(예상 120초·실제 120초 → 비율 1.0), 결제 승인·실패, 셀프 환불
         cls.rows('brz_queue_entry', 'QueueEntryRecord', [(E1, OPEN + timedelta(minutes=3), {'queueEntryId': 'qe-1', 'pid': 'p-1', 'number': 1, 'entryMode': 'ONLINE', 'enteredAt': ms(OPEN + timedelta(minutes=1)),
                                                                                          'firstEtaSec': 120, 'turnAt': ms(OPEN + timedelta(minutes=3)), 'admittedAt': ms(OPEN + timedelta(minutes=3)), 'admissionJti': 'adm-q1'})])
+        # 31 수요 예측 오차 원천(ADR-0416): ops-svc T-30분 예측(구독 1명 → 기본 비율 예상 중앙 2·상단 3). 진입 인원은 위 대기 기록 1명
+        cls.ch.insert('bronze.brz_ops_forecast', [[E1, OPEN - timedelta(minutes=30), 'T_MINUS_30', 1, 2.0, 3.0, 0, 2, 3, 'SMALL']],
+                      column_names=['event_id', 'computed_at', 'basis', 'subscriptions', 'ratio_median', 'ratio_upper', 'past_rounds', 'expected_median', 'expected_upper', 'proposed_tier'])
         cls.rows('brz_payment_event', 'PaymentEvent', [
             (E1, OPEN + timedelta(minutes=5), {'orderId': 'p1', 'pg': 'TOSS', 'type': 'APPROVED', 'amount': 100_000, 'payMethodCategory': 'CARD', 'latencyMs': 300}),
             (E1, OPEN + timedelta(minutes=6), {'orderId': 'p2', 'pg': 'PORTONE', 'type': 'FAILED', 'amount': 100_000, 'payMethodCategory': 'CARD', 'failureCategory': 'CARD_DECLINED', 'latencyMs': 700}),
@@ -221,6 +224,11 @@ class MetricsRules(unittest.TestCase):
         self.assertEqual((mv[('pg_approval_rate', 'TOSS')], mv[('pg_approval_rate', 'PORTONE')], mv[('pg_latency_p99_ms', 'TOSS')]), (1.0, 0.0, 500.0))
         self.assertEqual(mv[('payment_failure_share', 'CARD_DECLINED')], 1.0)
         self.assertEqual(mv[('refunds', 'SELF')], 100_000.0)
+        # A-T25 ⑦ 31 수요 예측 오차: 진입 1 ÷ 예측 중앙 2 = 0.5, ÷ 상단 3, 상단을 넘지 않음(0). 다른 회차는 T-30분 예측이 없어 source_ok 0
+        self.assertEqual(mv[('demand_forecast_error', 'median')], 0.5)
+        self.assertAlmostEqual(mv[('demand_forecast_error', 'upper')], 1 / 3, places=9)
+        self.assertEqual(mv[('demand_forecast_error', 'over_upper')], 0.0)
+        self.assertEqual(self.q(f"SELECT DISTINCT source_ok FROM gold.mtr_event_metric WHERE event_id = '{E2}' AND metric = 'demand_forecast_error'"), [(0,)])
 
         # 뷰는 현재 판만: E1 행은 판 하나, 등급별 매진 시각 R 3분·S 없음, 판매 곡선 R 3분 누적 100%
         self.assertEqual(self.q(f"SELECT uniqExact(run_id) FROM gold.mtr_event_metric WHERE event_id = '{E1}'")[0][0], 1)

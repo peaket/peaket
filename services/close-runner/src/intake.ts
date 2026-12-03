@@ -1,5 +1,5 @@
 // 회차 기준 자료 파일 싣기(docs/features/analytics.md §3.2 '싣는 방법·싣기 전 검사·형식 검사·기록과 경보', ASVS 5.2.1, F-04-6).
-// 수집 폴더의 ref-event/·ref-seat-map/ 아래 JSONEachRow 파일(.json·.jsonl)을 브론즈 brz_ref_event·brz_ref_seat_map에 싣는다.
+// 수집 폴더의 ref-event/·ref-seat-map/·ops-forecast/ 아래 JSONEachRow 파일(.json·.jsonl)을 브론즈 brz_ref_event·brz_ref_seat_map·brz_ops_forecast에 싣는다.
 // 열 구조 밖의 칸이나 맞지 않는 줄이 하나라도 있으면 그 파일 전체를 싣지 않고(input_format_skip_unknown_fields = 0), 실은 파일은
 // bronze.brz_intake_log(경로·ETag(SHA-256)·행 수·결과)에 남겨 다시 싣지 않는다. 운영의 S3 수집 버킷(s3() 표 함수)은 배포(F-09-8) 몫이다.
 import { createHash } from 'node:crypto';
@@ -9,7 +9,8 @@ import { ClickHouseError, type ClickHouse } from './clickhouse.js';
 
 /** 회차 기준 자료 크기 상한(50MB [가정], analytics §3.2 표) */
 export const REF_MAX_BYTES = 50 * 1024 * 1024;
-export const INTAKE_TARGETS = { 'ref-event': 'bronze.brz_ref_event', 'ref-seat-map': 'bronze.brz_ref_seat_map' } as const;
+// ops-forecast/는 ops-svc 수요 예측 줄(T-30분 예측을 남길 때 그 회차 줄 전부, ADR-0416 결정 5). 상한은 같은 50MB다
+export const INTAKE_TARGETS = { 'ref-event': 'bronze.brz_ref_event', 'ref-seat-map': 'bronze.brz_ref_seat_map', 'ops-forecast': 'bronze.brz_ops_forecast' } as const;
 const EXT = /\.(json|jsonl)$/;
 
 export const ensureIntakeLog = (ch: ClickHouse): Promise<void> =>

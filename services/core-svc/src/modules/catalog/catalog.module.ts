@@ -2,11 +2,11 @@
 import { type DynamicModule, type MiddlewareConsumer, Module, type NestModule, type Provider, RequestMethod } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { type Clock, type Database, DATABASE, INTERNAL_TOKEN, LogPseudonymizer, PLATFORM_LOGGER, CLOCK, type PlatformLogger } from '@peaket/platform';
-import { EmptyDemandForecastSource } from './adapters/empty-demand-forecast-source.js';
 import { openSubscriberCounter } from './adapters/db/drizzle-open-subscribers.js';
 import { ChangeEventScale } from './application/change-event-scale.js';
-import { GetDemandForecast } from './application/demand-forecast.js';
-import { DEMAND_FORECAST_SOURCE, type DemandForecastSource } from './domain/demand-ports.js';
+import { GetDemandInputs } from './application/demand-inputs.js';
+import { DEMAND_SUBSCRIBER_SOURCE, type DemandSubscriberSource } from './domain/demand-ports.js';
+import { InternalDemandInputsController } from './inbound/internal-demand-inputs.controller.js';
 import { OpsEventController } from './inbound/ops-event.controller.js';
 import { OpsArtistController, OpsPlaceController, OpsProductionAliasController } from './inbound/ops-catalog.controller.js';
 import { OpsCatalog } from './application/ops-catalog.js';
@@ -169,8 +169,8 @@ export interface MediaWiring {
   pseudonym?: LogPseudonym;
   /** 판매 자격 명단 운영 지표(서비스 등록부에 다는 것은 main.ts). 없으면 등록하지 않은 묶음 */
   eligibilityMetrics?: SaleEligibilityMetrics;
-  /** 수요 예측 원천(구독 수·지난 회차). 없으면 0·빈 이력이라 기본 비율을 쓴다 */
-  demandSource?: DemandForecastSource;
+  /** 수요 예측 입력의 구독 수 원천(ADR-0416 결정 2). DB 조립은 오픈 알림 신청을 세고, 메모리는 없으면 0이다 */
+  demandSource?: DemandSubscriberSource;
 }
 
 /** 시험 기본값: 처리·해석 작업을 잇지 않았으면 늘 503(조용히 통과시키지 않는다) */
@@ -290,8 +290,8 @@ export class CatalogModule implements NestModule {
         }
       | { storage: 'memory'; repository?: MemoryCatalogRepository; media?: Partial<MediaWiring>; saleConfigs?: SaleConfigStore; opsApprovals?: OpsApprovalClient; saleOpen?: SaleOpen; saleConfigMetrics?: SaleConfigMetrics; payoutRegistration?: PayoutRegistrationPort; pgDefaults?: PgDefaults; pgAssignmentPublisher?: PgAssignmentPublisher; saleSuspensions?: SaleSuspensionPendingLookup; eventPgAssignments?: EventPgAssignmentStore; saleReopen?: SaleReopenPort; home?: HomeMemoryWiring },
   ): DynamicModule {
-    const shared = [GetEventSummary, CreateProduction, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, ApproveSaleReview, AssignEventPg, RejectSaleReview, GetDemandForecast, ChangeEventScale, Promoters, ApplyContractApproval, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator, HomeFeedMetrics, { provide: HOME_FEED_METRICS, useExisting: HomeFeedMetrics }, ZeroQueryRecorder, ZeroQueryReport];
-    const controllers = [EventSummaryController, PartnerProductionController, PartnerSaleReviewController, PartnerDirectoryController, WishController, PartnerMediaController, PartnerSeatmapController, PartnerSeatmapTemplatesController, PartnerSalePolicyController, PartnerSaleEligibilityController, PartnerEventController, SearchController, OpsSaleReviewController, OpsArtistController, OpsPlaceController, OpsProductionAliasController, InternalSaleConfigController, InternalEntryClosedController, InternalEventPgAssignmentController, OpsEventController, OpsPromoterController, PartnerHomeController, InternalPromoterController, HomeController, InternalHomeCacheController, BannerUploadController, OpsSearchQualityController];
+    const shared = [GetEventSummary, CreateProduction, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, ApproveSaleReview, AssignEventPg, RejectSaleReview, GetDemandInputs, ChangeEventScale, Promoters, ApplyContractApproval, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator, HomeFeedMetrics, { provide: HOME_FEED_METRICS, useExisting: HomeFeedMetrics }, ZeroQueryRecorder, ZeroQueryReport];
+    const controllers = [EventSummaryController, PartnerProductionController, PartnerSaleReviewController, PartnerDirectoryController, WishController, PartnerMediaController, PartnerSeatmapController, PartnerSeatmapTemplatesController, PartnerSalePolicyController, PartnerSaleEligibilityController, PartnerEventController, SearchController, OpsSaleReviewController, OpsArtistController, OpsPlaceController, OpsProductionAliasController, InternalSaleConfigController, InternalDemandInputsController, InternalEntryClosedController, InternalEventPgAssignmentController, OpsEventController, OpsPromoterController, PartnerHomeController, InternalPromoterController, HomeController, InternalHomeCacheController, BannerUploadController, OpsSearchQualityController];
     if (o.storage === 'database') {
       return {
         module: CatalogModule,
@@ -338,8 +338,8 @@ export class CatalogModule implements NestModule {
           { provide: SEARCH_DICTIONARY, useFactory: (source: SearchDictionarySource, clock: Clock) => new SuggestionDictionary(source, clock), inject: [SEARCH_DICTIONARY_SOURCE, CLOCK] },
           // 0건 검색어 주간 목록(ADR-0414): 검색 연결(core_search, 읽기만)이 아니라 core_ops 쓰기 연결로 더하고 읽는다
           { provide: ZERO_QUERY_STORE, useFactory: (db: Database) => new DrizzleZeroQueryStore(db), inject: [OPS_DATABASE] },
-          // 구독 수는 core 오픈 알림 신청을 센다. 지난 회차 비율 원천(ops 골드 뷰 mtr_demand_ratio)은 아직 없어 빈 이력이다(ADR-0401 결정 3)
-          { provide: DEMAND_FORECAST_SOURCE, useFactory: (db: Database) => o.media.demandSource ?? new EmptyDemandForecastSource(openSubscriberCounter(db)), inject: [OPS_DATABASE] },
+          // 구독 수는 core 오픈 알림 신청을 센다(ADR-0401 결정 3). 비율·예측 계산은 ops-svc가 한다(ADR-0416)
+          { provide: DEMAND_SUBSCRIBER_SOURCE, useFactory: (db: Database): DemandSubscriberSource => o.media.demandSource ?? { subscribers: openSubscriberCounter(db) }, inject: [OPS_DATABASE] },
           { provide: HOME_FEED_SOURCE, useFactory: (db: Database, search: Database, origin: string) => new DrizzleHomeFeedSource(db, search, origin), inject: [DATABASE, SEARCH_DATABASE, IMAGE_ORIGIN] },
           { provide: HOME_LAYOUT_STORE, useFactory: (db: Database) => new DrizzleHomeLayoutStore(db), inject: [OPS_DATABASE] },
           { provide: HOME_LAYOUT_APPROVALS, useFactory: (db: Database) => new DrizzleHomeLayoutApprovals(db), inject: [OPS_DATABASE] },
@@ -399,7 +399,7 @@ export class CatalogModule implements NestModule {
         { provide: SEARCH_DICTIONARY_SOURCE, useFactory: (index: MemorySearchIndex) => new MemorySearchDictionarySource(index), inject: [SEARCH_INDEX] },
         { provide: SEARCH_DICTIONARY, useFactory: (source: SearchDictionarySource, clock: Clock) => new SuggestionDictionary(source, clock), inject: [SEARCH_DICTIONARY_SOURCE, CLOCK] },
         { provide: ZERO_QUERY_STORE, useValue: new MemoryZeroQueryStore() },
-        { provide: DEMAND_FORECAST_SOURCE, useValue: o.media?.demandSource ?? new EmptyDemandForecastSource() },
+        { provide: DEMAND_SUBSCRIBER_SOURCE, useValue: o.media?.demandSource ?? ({ subscribers: async () => 0 } satisfies DemandSubscriberSource) },
         { provide: HOME_FEED_SOURCE, useFactory: (index: MemorySearchIndex) => o.home?.source ?? new MemoryHomeFeedSource(index, o.home ?? {}), inject: [SEARCH_INDEX] },
         { provide: MemoryHomeLayoutPublisher, useClass: MemoryHomeLayoutPublisher },
         { provide: HOME_LAYOUT_STORE, useExisting: MemoryHomeLayoutPublisher },

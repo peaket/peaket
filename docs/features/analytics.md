@@ -127,7 +127,7 @@ ADR-0042의 1층(원시 비즈니스 이벤트)은 브론즈, 2층(공연 리포
 브론즈 표의 칸 이름은 아래와 같다(소유자 결정 2026-11-11, open-items 101번 ⑽). 개인정보·계정 ID·자유 텍스트는 넣지 않는다.
 - `brz_ops_command`: `command_id`, `seq`, `command_kind`, `type`, `actor_role`, `event_id`, `reason_code`, `occurred_at`, `result`, `dry_run`.
 - `brz_ops_case`: `case_id`, `kind`, `status`, `event_id`, `reason_code`, `opened_at`, `due_at`, `closed_at`, `outcome`.
-- `brz_ops_forecast`: `event_id`, `computed_at`, `basis`, `subscriptions`, `ratio`, `past_rounds`, `expected_entries`, `proposed_tier`.
+- `brz_ops_forecast`: `event_id`, `computed_at`, `basis`, `subscriptions`, `ratio_median`, `ratio_upper`, `past_rounds`, `expected_median`, `expected_upper`, `proposed_tier`. 비율과 예상 진입 인원은 중앙값·상단(75번째 백분위) 두 칸이다. ops-svc는 T-30분 예측 줄(`basis` `T_MINUS_30`)을 남길 때 그 회차의 예측 줄 전부를 수집 폴더 `ops-forecast/`에 한 파일로 쓴다. T-30분 뒤에는 예측 줄이 더 생기지 않으므로 온세일 윈도우 종료를 기다리지 않는다(ADR-0416 결정 5·6).
 - `brz_ref_event`: `event_id`, `production_id`, `production_name`, `genre`, `venue_id`, `venue_name`, `starts_at`, `open_at`, `sale_end_at`, `seat_count`, `sale_policy`, `promoter_name`, `size_grade`.
 - `brz_ref_seat_map`: `event_id`, `layout_version`, `section_id`, `section_name`, `tier_id`, `price`, `seat_count`, `seat_index_from`, `seat_index_to`.
 | 비용(네임스페이스·라벨별 할당 비용, 비용 할당 태그별 일 비용) | 비용 내보내기 잡, 하루 1회 | CSV·Parquet(gzip 가능), 200MB [가정] | `brz_cost` |
@@ -392,7 +392,7 @@ ADR-0042의 1층(원시 비즈니스 이벤트)은 브론즈, 2층(공연 리포
 | 퍼널 단계 누적 `funnel_admitted`·`funnel_first_hold`·`funnel_payment_accepted`·`funnel_approved`·`funnel_issued` | 입장, 첫 홀드 성공, 결제 접수, 승인, 발권에 처음 닿은 수. 주문·구매 세션마다 한 번만 세고, 입금 되돌림 뒤 다시 확정되어도 다시 세지 않는다(4번의 분자·분모) | F3 | 전체, 등급(첫 홀드만) |
 | 대기열 누적 `queue_entries`·`queue_admissions`·`queue_removed` | 대기열 진입·입장·빠진 번호의 누적 수. 지금 대기 인원은 진입 − 입장 − 빠진 번호다. 1번 진입 인원은 사람 가명으로 중복을 빼므로 `queue_entries`와 다를 수 있다 | F1 | 전체 |
 
-수요 예측(ADR-0078 결정 1)에 쓰는 비율은 ops-svc(`an_ops_reader`)가 골드 뷰 `mtr_demand_ratio`를 읽어 계산한다. 이 뷰에는 회차별 오픈 30분 전 구독 수와 실제 진입 인원이 최근 2년 치 들어 있고, 사람 단위 행은 없다. 31번은 그 예측이 얼마나 맞았는지 남기고, 다음 예측은 이 회차를 지난 회차로 쓴다.
+수요 예측(ADR-0078 결정 1)에 쓰는 비율은 ops-svc(`an_ops_reader`)가 골드 뷰 `mtr_demand_ratio`를 읽어 계산한다. 이 뷰에는 회차별 오픈 30분 전 구독 수와 실제 진입 인원이 최근 2년 치 들어 있고, 사람 단위 행은 없다. 31번은 그 예측이 얼마나 맞았는지 남기고, 다음 예측은 이 회차를 지난 회차로 쓴다. 뷰는 골드 사실 표 `fct_demand_forecast`(회차 × 판)의 현재 판에서 오픈 30분 전 구독 수가 0보다 큰 회차만 보인다. 오픈 30분 전 구독 수는 `brz_ops_forecast`의 T-30분 줄(ops `demand_forecast` T_MINUS_30)이고, 실제 진입 인원은 1번 정의대로 대기 기록(`QueueEntryRecord`)의 사람 가명 중복을 뺀 수다. 실버가 90일 뒤 지워져도 R2 판의 행을 옮겨 2년 지킨다. 31번은 진입 인원 ÷ T-30분 예측 중앙·상단과 상단을 넘었는지를 칸 `median`·`upper`·`over_upper`로 내고, T-30분 예측이 없는 회차는 값이 없다(ADR-0416 결정 4·6).
 
 ### 6.4 결정 규칙 판정
 

@@ -41,6 +41,8 @@ import { AccessReviewSweepJob } from './jobs/access-review.js';
 import { DrizzleAccessReviewStore, IdentityAccessReviewers, PromAccessReviewSignals, accessReviewPolicyFromEnv, accessReviewRunnerFromEnv } from './modules/access-review/index.js';
 import { RestrictionResendJob } from './jobs/restriction-resend.js';
 import { RestrictionDispatchJob } from './jobs/restriction-dispatch.js';
+import { DemandForecastJob } from './jobs/demand-forecast.js';
+import { DemandForecasts, demandForecastWiringFromEnv } from './modules/demand-forecast/index.js';
 import { PromBotReviewSignals } from './modules/bot-review/index.js';
 import { botReviewLabelsFromEnv, botReviewSourceFromEnv } from './bot-review-wiring.js';
 import { realtimeTableFromEnv } from './rt-wiring.js';
@@ -490,6 +492,10 @@ restrictionResend?.start();
 // 예매 제한 보낼 사본 작업 워커(10초 [가정], ADR-0415): 승인 실행이 바로 보내지 못한 queue·purchase 사본을 DB에 남은 행대로 다시 보낸다
 const restrictionDispatchJob = service.app ? new RestrictionDispatchJob(service.app.get(FraudActions), service.logger) : undefined;
 restrictionDispatchJob?.start();
+// 수요 예측 다시 계산(1분 [가정], ADR-0416): 오픈 30분 안 회차의 T_MINUS_30, 09:00 KST 뒤 오픈 전 회차의 DAILY 줄을 남긴다
+for (const w of demandForecastWiringFromEnv(process.env).warnings) service.logger.warn({ event: 'demand-forecast-wiring' }, w);
+const demandForecastJob = service.app ? new DemandForecastJob(service.app.get(DemandForecasts), service.logger) : undefined;
+demandForecastJob?.start();
 const evidenceSweep = evidence
   ? startEvidenceSweep({
       evidence: service.app.get(EvidenceBundles),
@@ -582,6 +588,7 @@ process.once('SIGTERM', () => {
   fraudActionSweep?.stop();
   restrictionResend?.stop();
   restrictionDispatchJob?.stop();
+  demandForecastJob?.stop();
   notificationTemplateReconcile?.stop();
   researchSweep?.stop();
   snapshotVerifySweep.stop();
