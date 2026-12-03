@@ -714,10 +714,14 @@ spec:
             unit: Minute
           shared: true
 ---
-# gw-partner-webhooks: 결제사 웹훅의 출발지 IP 한도와 본문 상한(docs/infra.md §4.1 '웹훅 경로', docs/features/payment.md §5, D-T50 ⑥).
+# gw-partner-webhooks: 웹훅의 출발지 IP 한도와 본문 상한(docs/infra.md §4.1 '웹훅 경로', docs/features/payment.md §5, docs/features/notify.md §4.9.3, D-T50 ⑥).
 # 토스 결제 웹훅에는 서명이 없어 받는 쪽만으로는 위조 요청의 양을 막지 못한다. 출발지 IP마다(IPv4·IPv6 규칙 하나씩, sourceCIDR Distinct) 초당 100건이고
-# 넘으면 429다(게이트웨이 파드마다 센다). 본문은 payment-svc와 같은 64KB(65,536바이트)를 넘으면 413이다(BufferAndLimit: 본문을 다 받아 상한을 지킨다).
+# 넘으면 429다(게이트웨이 파드마다 센다). 본문은 상한을 넘으면 413이다(BufferAndLimit: 본문을 다 받아 상한을 지킨다).
+# 본문 상한이 규칙마다 달라 규칙 이름(sectionName, 라우트 원천 routes/gw-partner.yaml의 규칙 name)으로 규칙 하나씩 겨눈다(Envoy Gateway v1.10.0).
+# 규칙을 겨눈 정책은 그 규칙에서 라우트 전체를 겨눈 정책을 덮으므로 라우트 전체 정책은 두지 않는다(breaker.test.mjs). 규칙마다 IP 버킷이 따로다:
+# 결제 두 경로는 규칙 하나의 맞춤 하나라 버킷 하나, SES SNS·Solapi는 규칙이 달라 버킷도 따로다.
 # 토큰 확인·출처 확인·CORS는 걸지 않는다(SecurityPolicy 없음). 게이트웨이의 응답 고치기(gw-partner-responses)와 합친다(mergeType).
+# 결제 웹훅: payment-svc와 같은 64KB(65,536바이트, payment.md §5)
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
 metadata:
@@ -728,6 +732,7 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: gw-partner-webhooks
+      sectionName: payment-webhooks
   mergeType: StrategicMerge
   rateLimit:
     local:
@@ -748,3 +753,69 @@ spec:
             unit: Second
   requestBuffer:
     limit: 64Ki
+---
+# 알림 제공자 SES SNS 웹훅: 256KiB(262,144바이트, notify §4.9.3, 소유자 결정 2026-12-03). core-svc 받는 층의 @BodyLimit과 같다
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: gw-partner-webhooks-ses-limits
+  namespace: envoy-gateway-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: gw-partner-webhooks
+      sectionName: notify-ses
+  mergeType: StrategicMerge
+  rateLimit:
+    local:
+      rules:
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: 0.0.0.0/0
+          limit:
+            requests: 100
+            unit: Second
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: ::/0
+          limit:
+            requests: 100
+            unit: Second
+  requestBuffer:
+    limit: 256Ki
+---
+# 알림 제공자 Solapi 웹훅: 32KiB(32,768바이트, notify §4.9.3, 소유자 결정 2026-12-03). core-svc 받는 층의 @BodyLimit과 같다
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: gw-partner-webhooks-solapi-limits
+  namespace: envoy-gateway-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: gw-partner-webhooks
+      sectionName: notify-solapi
+  mergeType: StrategicMerge
+  rateLimit:
+    local:
+      rules:
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: 0.0.0.0/0
+          limit:
+            requests: 100
+            unit: Second
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: ::/0
+          limit:
+            requests: 100
+            unit: Second
+  requestBuffer:
+    limit: 32Ki

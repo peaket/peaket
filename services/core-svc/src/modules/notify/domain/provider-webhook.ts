@@ -28,7 +28,10 @@ export const PROVIDER_EVENTS_LABELS = ['provider', 'kind', 'result'] as const;
 export const PROVIDER_REJECTED_METRIC = 'notify_provider_webhook_rejected_total';
 export const PROVIDER_REJECTED_LABELS = ['provider', 'reason'] as const;
 
-const MAX_BYTES = 256 * 1024;
+/** SES SNS 웹훅 본문 상한 256KiB(notify §4.9.3, 소유자 결정 2026-12-03). 공개 입구는 이 값으로 해석 전에 413, 여기는 두 번째 겹이다 */
+export const SNS_WEBHOOK_MAX_BYTES = 256 * 1024;
+/** Solapi 웹훅 본문 상한 32KiB(notify §4.9.3, 소유자 결정 2026-12-03). 공개 입구는 이 값으로 해석 전에 413, 여기는 두 번째 겹이다 */
+export const SOLAPI_WEBHOOK_MAX_BYTES = 32 * 1024;
 const MAX_AGE_MS = 60 * 60 * 1_000;
 const MAX_FUTURE_MS = 5 * 60 * 1_000;
 const HMAC_TOLERANCE_MS = 5 * 60 * 1_000;
@@ -69,7 +72,7 @@ const canonical = (m: SnsShape, type: string): string => {
 
 /** SNS Notification 서명을 인증서까지 기다려 확인한다. SubscriptionConfirmation은 서명 확인 뒤에도 자동 승인하지 않는다 */
 export async function verifySnsNotification(rawBody: string, o: SnsVerifyOptions): Promise<{ topicArn: string; message: unknown }> {
-  if (Buffer.byteLength(rawBody, 'utf8') > (o.maxBytes ?? MAX_BYTES)) return bad('TOO_LARGE', 'SNS 본문이 너무 큽니다');
+  if (Buffer.byteLength(rawBody, 'utf8') > (o.maxBytes ?? SNS_WEBHOOK_MAX_BYTES)) return bad('TOO_LARGE', 'SNS 본문이 너무 큽니다');
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawBody);
@@ -144,13 +147,13 @@ export function sesEventOf(message: unknown): ProviderEvent | null {
  * Solapi 결과 웹훅 서명(X-Solapi-Signature)을 검증한다.
  * 서명 키는 SHA1(secret)의 소문자 hex 문자열이고, HMAC-SHA256은 `<t>.<원문 본문>` 바이트에 건다.
  * t는 unix 초이며 5분 밖이면 거절한다. 비교는 상수 시간이고 오류에 비밀을 싣지 않는다.
- * 본문은 32KiB [가정]를 넘으면 받지 않는다(notify §4.9.3).
+ * 본문은 32KiB를 넘으면 받지 않는다(notify §4.9.3, 소유자 결정 2026-12-03).
  */
 export function verifyProviderWebhook(
   input: { rawBody: Buffer; signature: string | undefined; eventName?: string | undefined },
   o: { secret: string; nowMs: number; toleranceMs?: number; maxBytes?: number },
 ): void {
-  if (input.rawBody.length > (o.maxBytes ?? 32 * 1024)) bad('TOO_LARGE', 'Solapi 본문이 너무 큽니다');
+  if (input.rawBody.length > (o.maxBytes ?? SOLAPI_WEBHOOK_MAX_BYTES)) bad('TOO_LARGE', 'Solapi 본문이 너무 큽니다');
   if (input.eventName !== undefined && input.eventName !== 'SINGLE-REPORT') bad('MALFORMED', 'Solapi 이벤트 이름이 SINGLE-REPORT가 아닙니다');
   const parts = new Map<string, string>();
   for (const piece of (input.signature ?? '').split(',')) {

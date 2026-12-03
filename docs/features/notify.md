@@ -441,7 +441,7 @@ docs/design/d5 §9.1의 '예매 확인서(발권)' 줄을 보내는 길이다. �
 
 **입구**
 
-- `gw-partner`의 웹훅 입구(`gw-partner-webhooks` HTTPRoute)에 `/v1/notify-webhooks/ses`(SNS)와 `/v1/notify-webhooks/solapi` 규칙을 더해 core-svc로 보낸다. 쿠키·`Origin` 없이 받고, IP별 레이트 리밋·본문 상한(SNS 256KiB·Solapi 32KiB [가정])·5초 응답·WAF·캐시 금지를 둔다.
+- `gw-partner`의 웹훅 입구(`gw-partner-webhooks` HTTPRoute)에 `/v1/notify-webhooks/ses`(SNS)와 `/v1/notify-webhooks/solapi` 규칙을 더해 core-svc로 보낸다. 쿠키·`Origin` 없이 받고, IP별 레이트 리밋·본문 상한(SNS 256KiB·Solapi 32KiB, 소유자 결정 2026-12-03)·5초 응답·WAF·캐시 금지를 둔다. 본문 상한은 게이트웨이(두 경로를 규칙 둘로 나눠 규칙마다 상한)와 core-svc 받는 층이 같은 값으로 지키고, 넘으면 본문을 해석하기 전에 413이다.
 - **SES SNS**: 구독은 인프라가 미리 만든다. 받은 `TopicArn`이 기대 값인지, `SigningCertURL` 호스트가 `sns.<리전>.amazonaws.com`인지, 서명과 `MessageId`가 맞는지 검증한다. 임의 URL을 받아 가지 않는다. `SubscriptionConfirmation`은 기대한 토픽일 때만 확인한다.
 - **Solapi**: `X-Solapi-Signature`(`t=<unix 초>,v1=<HMAC-SHA256 hex>`)를 Secrets Manager의 웹훅 비밀로 검증한다. 서명 키는 `SHA1(secret)`의 소문자 hex 문자열이고, HMAC은 `<t>.<원문 본문>` 바이트에 건다. `t`가 5분 밖이면 거절하고, `X-Solapi-Event-Name`이 `SINGLE-REPORT`인지 확인한다. 본문은 JSON 배열이며 `statusCode` 4000=성공, 5000=실패만 반영한다. 가능하면 Solapi가 알려 준 발신 IP 대역도 허용 목록에 둔다. 5초 안에 200을 돌려주고 실제 처리는 비동기로 한다.
 
@@ -1058,7 +1058,7 @@ docs/verification.md의 V-T36(알림 규칙)을 여기 N-T1~N-T5로 옮겼다. �
 | 워커 6개(최대 12), 건당 0.5ms, 응답 0.2초 | §5.3 | N-T6 |
 | Amazon SES Essentials 1,000통당 0.16달러, 샌드박스 하루 200통·초당 1통, 운영 쿼터 초당 56통 이상 | §4.4·§11 | AWS 쿼터·계약 |
 | Solapi 알림톡 13원·SMS 18원·LMS 45원, 발송 권한 키 공인 IP 허용 목록, 10,000건/요청(그룹 API 1,000,000건) | §4.4·§11 | Solapi 계약·운영 데이터 |
-| 예매번호 하루 5자리(99,999) 상한·80,000 경고, 제공자 이벤트 90일 보존, 웹훅 본문 SNS 256KiB·Solapi 32KiB, Solapi 재전송 창 5분 | §4.9·§4.9.3·§11 | 운영 데이터·제공자 문서 |
+| 예매번호 하루 5자리(99,999) 상한·80,000 경고, 제공자 이벤트 90일 보존, Solapi 재전송 창 5분(웹훅 본문 SNS 256KiB·Solapi 32KiB는 소유자 결정 2026-12-03으로 정함) | §4.9·§4.9.3·§11 | 운영 데이터·제공자 문서 |
 | 다시 보내기 배송당 3회·주문 하루 3회·cs_lead 분당 10회, CS 기한 1영업일 | §4.10.1 | 운영 데이터 |
 | 발신번호 예 `1544-0000`, 템플릿 심사 카카오 2영업일·Solapi 1~3영업일(2026-11-26 확인), 옛 템플릿 24시간 유지, 알림톡 1차 한국어 | §4.10.2 | Solapi·카카오 계약 |
 | 예산 50·80·100%, Solapi 잔액 3일치, 쿼터 80%, 반송 5%, 스팸 0.1%, 부하 초당 약 28건·15분 | §4.10.3·§4.10.4 | 운영 데이터·부하 시험 |
