@@ -1011,7 +1011,7 @@ K7의 비교 기준인 v0 결제다. v0는 '유능한 팀이 처음 만들 법�
      - 그래서 ②~④ 사이에 프로세스가 멈추면 주문은 `PAYING`, 좌석은 `SOLD`에 남고, ⑤ 도중에 멈추면 `APPROVED`에 남는다. 손으로 고치기 전까지 그대로다.
   3. **주문 보기** `GET /v0/orders/{orderId}`: 자기 주문만 준다(남의 주문과 없는 주문은 똑같이 404 `order-not-found`). 1의 모양이고 `tickets`에 발권한 티켓(`ticketId`·`seatId`·`code`)을 싣는다.
   4. **가격 넣기**: HTTP로 하지 않는다. 시험·부하 시험 준비 스크립트가 모듈 공개 함수로 회차의 등급별 가격(1원~1억 원 정수)을 넣는다.
-- **불변식 검사(docs/verification.md §2.5)**: v0 DB에 검사기가 읽는 표 이름·칸·형(`services/invariant-checker/src/tables.ts`)대로 읽기 전용 뷰 묶음(스키마 `v0_check`)을 둔다. 검사기는 원본 DB 주소에 `options=-c search_path=v0_check`를 붙여 그 뷰를 읽는다.
+- **불변식 검사(docs/verification.md §2.5)**: v0 DB에 검사기가 읽는 표 이름·칸·형(`services/invariant-checker/src/tables.ts`)대로 읽기 전용 뷰 묶음(스키마 `v0_check`)을 둔다. 검사기는 원본 DB 주소에 `options=-c search_path=v0_check`를 붙여 그 뷰를 읽는다. 검사기가 칸을 더하면 뷰도 같은 칸을 낸다. v0에 그 값이 없으면 v0의 뜻으로 채운다: 결제 원장의 주문 종류 `order_kind`는 늘 `TICKET`(v0에는 굿즈 결제가 없다), 주문 사건의 직전 상태 `from_status`는 같은 주문 바로 앞 사건(`seq` 차례)의 `to_status`이고 첫 사건은 빈 값이다(추천 적용, 2026-12-04, CIFIX-2 계획 2.3).
   - `purchase_order`·`order_event`·`order_item`·`payment`·`ticket`은 v0 표를 그대로 옮긴다. `seat_sale`은 주문 좌석에서 만든다. `APPROVED`·`CONFIRMED` 주문의 좌석은 `SOLD`, `PAYING`은 그 좌석이 그 주문으로 팔렸을 때만 `PENDING`(판매로 바꾸기 전에 멈춘 `PAYING`은 좌석이 팔리지 않았으므로 `RETURNED`), `FAILED`는 `RETURNED`이고 `CREATED`는 넣지 않는다. `order_item`의 티켓 ID는 주문 좌석 칸이 비어 있으면(발권 뒤 주문 확정이 실패) 그 주문·좌석의 티켓에서 가져온다. `purchase_quota`는 `v0_quota`의 판 좌석 수와 그 회차의 1인 한도, `event_sale`은 회차의 좌석 수다. v0에 없는 `ticket_issue_job`·`payment_cancel`·`order_cancellation`은 빈 뷰다.
   - v0의 회차·좌석·계정 ID는 UUID가 아니므로 `md5(값)::uuid`로 바꿔 싣는다. 같은 값은 같은 UUID가 되므로 묶어 세는 결과는 같다. 좌석은 `회차:좌석`으로 바꾼다.
   - v0 시험 뒤 `peaket-invariants`로 S1·S4·P1~P6을 돌린다(결제사 원장은 시뮬레이터 `GET /sim/ledger`). 승인 응답을 잃은 결제는 P6(결제사에는 승인이 있는데 결제 원장에 없음)으로 잡힌다.
