@@ -9,6 +9,7 @@ import { checkVars, type DbtExec, factsArgs, metricsArgs, swapArgs } from '../sr
 import { loadIntakeDir, REF_MAX_BYTES } from '../src/intake.js';
 import { runTask } from '../src/runner.js';
 import { nextBusinessDay10Kst, parseHolidayCalendar, planTasks, stageTimes } from '../src/schedule.js';
+import { statisticsFromEnv, type CloseStatistics } from '../src/statistics.js';
 
 const E = '0b5e2f3c-1d2e-4f5a-8b6c-7d8e9f0a1b2c';
 const R = '1c6f3a4d-2e3f-4a5b-9c7d-8e9f0a1b2c3d';
@@ -130,6 +131,90 @@ describe('한 회차 처리(analytics §4.1·§4.2)', () => {
     const facts = JSON.parse(calls[0]!.at(-1)!);
     expect(facts).toMatchObject({ event_id: E, run_id: R, stage: 'R3', onsale_run: r2, carry_run: carry, carry_before: '2026-04-17' });
     expect(JSON.parse(calls[1]!.at(-1)!).quality_failed).toEqual(['sales_amount']);
+  });
+});
+
+describe('OPS-210 가명정보 처리 기록', () => {
+  const stageTask = { eventId: E, stage: 'R2' as const, kind: 'STAGE' as const, due: new Date() };
+
+  it('statisticsFromEnv는 ops-svc 내부 경로·토큰·본문을 보내고, 설정이 없으면 만들지 않는다', async () => {
+    const seen: Array<{ url: string; init: RequestInit }> = [];
+    const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => {
+      seen.push({ url: String(url), init: init ?? {} });
+      return new Response(JSON.stringify({ accepted: true, duplicate: false }), { status: 202, headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch;
+    expect(statisticsFromEnv({}, fetchImpl)).toBeUndefined();
+    const s = statisticsFromEnv({ PEAKET_OPS_HTTP_URL: 'http://ops-svc:3000', PEAKET_INTERNAL_TOKEN: 'internal-test' }, fetchImpl)!;
+    await s.record({ eventId: E, stage: 'R1', runId: R, processedAt: new Date('2026-07-06T01:05:00Z'), sourceLoadedAt: null });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.url).toBe(`http://ops-svc:3000/internal/v1/ops/pseudonymization-log`);
+    expect(seen[0]!.init.method).toBe('POST');
+    const headers = new Headers(seen[0]!.init.headers);
+    expect(headers.get('x-peaket-internal-token')).toBe('internal-test');
+    expect(JSON.parse(String(seen[0]!.init.body))).toEqual({
+      eventKey: `close-stat:${E}:R1:${R}`,
+      eventId: E,
+      stage: 'R1',
+      runId: R,
+      processedAt: '2026-07-06T01:05:00.000Z',
+      sourceLoadedAt: null,
+    });
+  });
+
+  it('OPS-210 ④ [ASVS v5.0.0-16.2.1] 사실·지표 빌드 뒤·판 바꾸기 전에 회차·단계·판·실버 적재 시각을 한 번 기록한다', async () => {
+    const silverAt = Date.parse('2026-07-05T00:00:00Z');
+    const { ch } = fakeCh((sql) => (sql.includes("merge('silver'") ? [{ at: String(silverAt) }] : []));
+    const order: string[] = [];
+    const dbt: DbtExec = async (args) => {
+      order.push(args[0]!);
+      return { code: 0, tail: '', timedOut: false };
+    };
+    const statistics: CloseStatistics = {
+      async record(i) {
+        order.push('statistics');
+        expect(i).toMatchObject({ eventId: E, stage: 'R2', runId: R, sourceLoadedAt: new Date(silverAt) });
+      },
+    };
+    const out = await runTask({ ch, dbt, now: () => new Date('2026-07-06T01:05:00Z'), newRunId: () => R, holidays: new Set(), log: () => {}, statistics }, stageTask, null, null);
+    expect(out.result).toBe('DONE');
+    expect(order).toEqual(['build', 'build', 'statistics', 'run-operation']);
+  });
+
+  it('기록이 실패하면 판을 바꾸지 않고 FAILED로 남겨 다음 실행이 다시 시도한다', async () => {
+    const { ch, inserts } = fakeCh();
+    const calls: string[][] = [];
+    const dbt: DbtExec = async (args) => {
+      calls.push([...args]);
+      return { code: 0, tail: '', timedOut: false };
+    };
+    const statistics: CloseStatistics = {
+      async record() {
+        throw new Error('ops-svc 503');
+      },
+    };
+    const out = await runTask({ ch, dbt, now: () => new Date('2026-07-06T01:05:00Z'), newRunId: () => R, holidays: new Set(), log: () => {}, statistics }, stageTask, null, null);
+    expect(out.result).toBe('FAILED');
+    expect(calls.map((c) => c[0])).toEqual(['build', 'build']);
+    expect(JSON.parse(inserts.find((i) => i.table === 'gold.close_run_log')!.body)).toMatchObject({ result: 'FAILED', detail: expect.stringContaining('가명정보 처리 기록 실패') });
+  });
+
+  it('매일 쌓기(DAILY)는 같은 단계를 다시 만드는 일이라 기록을 더하지 않는다', async () => {
+    const { ch } = fakeCh();
+    const calls: string[][] = [];
+    const dbt: DbtExec = async (args) => {
+      calls.push([...args]);
+      return { code: 0, tail: '', timedOut: false };
+    };
+    let recorded = 0;
+    const statistics: CloseStatistics = {
+      async record() {
+        recorded += 1;
+      },
+    };
+    const out = await runTask({ ch, dbt, now: () => new Date('2026-07-06T01:05:00Z'), newRunId: () => R, holidays: new Set(), log: () => {}, statistics }, { ...stageTask, kind: 'DAILY' }, null, null);
+    expect(out.result).toBe('DONE');
+    expect(recorded).toBe(0);
+    expect(calls.map((c) => c[0])).toEqual(['build', 'build', 'run-operation']);
   });
 });
 

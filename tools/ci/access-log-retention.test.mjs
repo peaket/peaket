@@ -120,7 +120,7 @@ test('[ASVS v5.0.0-14.1.2] 접속기록 보존 값이 정본과 설정·표에�
   expectBlocked((root) => set(root, 'docs/data.md', '최소 3개월 보존', '최소 2개월 보존'), '3개월');
   expectBlocked((root) => set(root, 'docs/security/data-classification.md', '최소 2년 이상 보존', '최소 1년 이상 보존'), '2년');
   expectBlocked((root) => set(root, 'deploy/platform/observability/access-log/jobs.yaml', 'retention: P3M7D', 'retention: P3M6D'), 'P3M7D');
-  expectBlocked((root) => set(root, 'docs/security/data-classification.md', '| 7일 [가정](ADR-0053 결정 10). 복원하면', '| 6일 [가정](ADR-0053 결정 10). 복원하면'), '7일');
+  expectBlocked((root) => set(root, 'docs/security/data-classification.md', '| 7일(ADR-0053 결정 10에서 확정, 2026-12-03). 복원하면', '| 6일(ADR-0053 결정 10에서 확정, 2026-12-03). 복원하면'), '7일');
   // 하루 사본의 7일(3개월 보존이 끝난 뒤)도 별도 값이다.
   expectBlocked((root) => set(root, 'docs/security/data-classification.md', '보존이 끝난 뒤 7일 [가정]', '보존이 끝난 뒤 8일 [가정]'), '7일');
 });

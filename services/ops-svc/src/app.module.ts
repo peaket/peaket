@@ -68,6 +68,7 @@ import { BotReviewModule, type BotReviewSignals, type BotReviewSource, type Trus
 import { RealtimeTableModule, RtWidgetSource, type RealtimeTableModuleDeps } from './modules/realtime-table/index.js';
 import { DrizzleFraudApprovalStore, DrizzleFraudRestrictions, EvidenceBundles, ExternalPosts, FraudActions, InvestigationsModule, MemoryFraudApprovalStore, type EvidenceBundlesDeps, type InvestigationsModuleDeps } from './modules/investigations/index.js';
 import { ResearchExportsModule, type ResearchExportsModuleDeps } from './modules/research-exports/index.js';
+import { DrizzleStatisticsLogStore, MemoryStatisticsLogStore, StatisticsLogModule, type StatisticsLogStore } from './modules/statistics-log/index.js';
 import {
   AuditFanAccessLog,
   FanLookupModule,
@@ -223,6 +224,8 @@ interface CommonWiring {
   readonly investigations?: Omit<InvestigationsModuleDeps, 'identity' | 'audit'>;
   /** F-04-19 연구 내보내기 모듈. identity는 AppModule이 채운다. 없으면 그 경로를 열지 않는다(404) */
   readonly research?: Omit<ResearchExportsModuleDeps, 'identity'>;
+  /** OPS-210 통계작성 가명정보 처리 기록. 없으면 DB 조립은 Drizzle, 메모리 조립은 메모리 저장소를 만든다. 시험은 저장소를 넘겨 행을 본다 */
+  readonly statisticsLog?: { readonly store?: StatisticsLogStore; readonly keyVersion?: string };
   /**
    * F-06-5 팬 조회(SCR-066). 원천 다섯과 열람 기록 저장소. 빈 칸은 503(원천 없음)으로 조립한다.
    * 지금 저장소에는 팬 계정 요약·주문 목록·대기 참여 목록을 주는 내부 계약이 없어 운영 어댑터는 후속이다(계획 F-06-5 §4).
@@ -464,6 +467,10 @@ export class AppModule {
           casesModule(o, cases, background, background),
           notificationDeliveriesModule(o, cases, chain),
           AlertsModule.register(alerts),
+          StatisticsLogModule.register(
+            o.statisticsLog?.store ?? new DrizzleStatisticsLogStore(o.database),
+            o.statisticsLog?.keyVersion ?? process.env.PEAKET_ANALYTICS_KEY_VERSION ?? 'v1',
+          ),
           ...(o.priority ? [PriorityModule.register({ ...o.priority, audit: chain })] : []),
           ...(o.scannerDevices ? [ScannerDevicesModule.register({ devices: o.scannerDevices, audit: chain })] : []),
           PayoutsModule.register(
@@ -562,6 +569,10 @@ export class AppModule {
         casesModule(o, cases, undefined, o.background === false ? undefined : o.background),
         notificationDeliveriesModule(o, cases, chain),
         AlertsModule.register(memoryAlerts),
+        StatisticsLogModule.register(
+          o.statisticsLog?.store ?? new MemoryStatisticsLogStore(),
+          o.statisticsLog?.keyVersion ?? process.env.PEAKET_ANALYTICS_KEY_VERSION ?? 'v1',
+        ),
         ...(o.priority ? [PriorityModule.register({ ...o.priority, audit: chain })] : []),
         ...(o.scannerDevices ? [ScannerDevicesModule.register({ devices: o.scannerDevices, audit: chain })] : []),
         PayoutsModule.register({ storage: 'memory', deps: { ...(o.payouts ?? {}), audit: chain, failureCases: cases.approvalFailures } }),

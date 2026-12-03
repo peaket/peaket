@@ -12,6 +12,7 @@ import { spawnDbt } from './dbt.js';
 import { loadIntakeDir } from './intake.js';
 import { runOnce } from './runner.js';
 import { parseHolidayCalendar } from './schedule.js';
+import { statisticsFromEnv } from './statistics.js';
 
 const log = (event: Record<string, unknown>) => process.stdout.write(`${JSON.stringify({ service: 'close-runner', at: new Date().toISOString(), ...event })}\n`);
 
@@ -55,6 +56,13 @@ async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<nu
   }
   const holidays = env.PEAKET_HOLIDAY_CALENDAR_FILE ? parseHolidayCalendar(readFileSync(env.PEAKET_HOLIDAY_CALENDAR_FILE, 'utf8')) : new Set<string>();
   const projectDir = env.PEAKET_DBT_PROJECT_DIR ?? resolve(fileURLToPath(new URL('../../../data', import.meta.url)));
+  const statistics = statisticsFromEnv(env);
+  // 운영·스테이징·데모는 가명정보 처리 기록 호출이 꼭 있어야 한다. local·ci와 PEAKET_ENV가 없는 개발 실행은 끈다.
+  const production = env.PEAKET_ENV !== undefined && env.PEAKET_ENV !== 'local' && env.PEAKET_ENV !== 'ci';
+  if (!statistics && production) {
+    log({ kind: 'config-error', missing: ['PEAKET_OPS_HTTP_URL', 'PEAKET_INTERNAL_TOKEN'] });
+    return 2;
+  }
   const outcomes = await runOnce({
     ch,
     dbt: spawnDbt(env.PEAKET_DBT_BIN ?? 'dbt', projectDir, env),
@@ -62,6 +70,7 @@ async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<nu
     newRunId: randomUUID,
     holidays,
     log,
+    ...(statistics ? { statistics } : {}),
   });
   log({ kind: 'close-run-summary', tasks: outcomes.length, failed: outcomes.filter((o) => o.result !== 'DONE').length });
   return failed || outcomes.some((o) => o.result !== 'DONE') ? 1 : 0;

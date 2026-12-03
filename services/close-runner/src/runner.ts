@@ -7,6 +7,7 @@ import { reconcileRun } from './accuracy.js';
 import { ClickHouseError, type ClickHouse } from './clickhouse.js';
 import { type DbtExec, type DbtVars, factsArgs, metricsArgs, swapArgs } from './dbt.js';
 import { type EventRef, type EventState, kstDateKey, planTasks, type Stage, STAGES, type Task } from './schedule.js';
+import type { CloseStatistics } from './statistics.js';
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
 /** 앞 판에서 옮길 날의 기준: 실버 보관 90일보다 앞선 80일 [가정] */
@@ -21,6 +22,8 @@ export interface RunnerDeps {
   newRunId: () => string;
   holidays: ReadonlySet<string>;
   log: (event: Record<string, unknown>) => void;
+  /** 통계작성 가명정보 처리 기록(OPS-210). local·ci는 없고, 운영은 main.ts가 채운다 */
+  statistics?: CloseStatistics;
   timeoutMs?: number;
 }
 
@@ -97,6 +100,20 @@ export async function ensureRunLog(ch: ClickHouse): Promise<void> {
   await ch.command(CLOSE_RUN_LOG_DDL);
 }
 
+/** 실버 표의 마지막 적재 시각(가명정보 처리 기간의 기준). 표가 없거나 비면 null이다. */
+export async function latestSilverLoadedAt(ch: ClickHouse, eventId: string): Promise<Date | null> {
+  try {
+    const rows = await ch.query<{ at: string }>(
+      "SELECT toString(toUnixTimestamp64Milli(max(source_loaded_at))) AS at FROM merge('silver', '^slv_') WHERE event_id = {e:String}",
+      { e: eventId },
+    );
+    const ms = Number(rows[0]?.at);
+    return Number.isFinite(ms) && ms > 0 ? new Date(ms) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function runOnce(deps: RunnerDeps): Promise<TaskOutcome[]> {
   const { ch } = deps;
   await ensureRunLog(ch);
@@ -160,6 +177,16 @@ export async function runTask(deps: RunnerDeps, task: Task, carryRun: string | n
   }
   const metrics = await dbt(metricsArgs({ ...base, quality_failed: qualityFailed }), left());
   if (metrics.code !== 0) return finish(metrics.timedOut ? 'TIMEOUT' : 'FAILED', `지표·판정 빌드 실패: ${lastLine(metrics.tail)}`);
+  // 가명정보 처리 기록은 단계 마감(STAGE)에서만 남긴다. 매일 쌓기(DAILY)는 같은 단계를 다시 만드는 일이라
+  // 회차·단계·판이 같은 기록을 되풀이하지 않는다. 기록이 실패하면 판을 바꾸지 않고 다음 실행이 다시 시도한다.
+  if (deps.statistics && task.kind === 'STAGE') {
+    const sourceLoadedAt = await latestSilverLoadedAt(ch, task.eventId);
+    try {
+      await deps.statistics.record({ eventId: task.eventId, stage: task.stage, runId, processedAt: deps.now(), sourceLoadedAt });
+    } catch (e) {
+      return finish('FAILED', `가명정보 처리 기록 실패: ${(e instanceof Error ? e.message : String(e)).slice(0, 360)}`);
+    }
+  }
   const swap = await dbt(swapArgs(task.eventId, runId), left());
   if (swap.code !== 0) return finish(swap.timedOut ? 'TIMEOUT' : 'FAILED', `현재 판 바꾸기 실패: ${lastLine(swap.tail)}`);
   return finish('DONE', reconciled || '완료');

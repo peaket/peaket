@@ -5,6 +5,7 @@
 - 무엇을 어느 팀이 맡는지: [docs/architecture.md](../docs/architecture.md) §10, 분석 설계: [docs/features/analytics.md](../docs/features/analytics.md)
 - `clickhouse/rt/`: 관제 실시간 표(F-04-1, `services/ops-rt`가 이전 실행기로 만든다)
 - `clickhouse/bronze/`: 분석 브론즈(F-04-3, `services/analytics-ingest`가 이전 실행기로 만든다)
+- `clickhouse/analytics/`: 층별 ClickHouse 사용자·설정 프로필·GRANT와 실버 조회 2년 기록(OPS-210, ADR-0399). 적용 차례는 폴더의 README에 있다
 - dbt 프로젝트(F-04-4, wbs 4.3.5): `dbt_project.yml`, `models/`(staging·silver·gold), `macros/`, `seeds/`(고정 차원), `tests/`(A-T21 등), `tests_int/`(실제 ClickHouse 통합 시험)
 - 지표 사전·결정 규칙(F-04-5, analytics §6·§7): `models/metrics/metrics.yml`(지표 사전)·`rules.yml`(결정 규칙), 판마다 쌓는 `metric_value`·`quality_check`·`fct_rule_check`(F12)와 현재 판만 읽는 지표 뷰 `mtr_*`. 마감 실행기가 바깥 품질 검사 실패를 `--vars '{quality_failed: [<지표 코드>]}'`로 넘긴다
 - 마감 실행기(F-04-6, analytics §3.2·§4·§7): `services/close-runner`가 R0~R3 예정을 찾아 `--vars`로 회차·판·단계를 넘기고, R3이면 정산서와 F15·F8을 대조한 뒤 현재 판을 바꾼다. `macros/close.sql`은 R2 판의 온세일 사실(`onsale_run`)과 앞 판의 오래된 날짜별 사실·차원(`carry_run`·`carry_before`)을 잇는다. 기준 자료 파일은 `ref-event/`·`ref-seat-map/`에서 실어 `bronze.brz_intake_log`에 남긴다
@@ -27,9 +28,11 @@ PYTHONUTF8=1 .venv/Scripts/python -m unittest tests_int.test_dbt_models tests_in
 마감 실행기 한 번(데모 시계)은 저장소 뿌리에서 다음과 같이 돌린다. 기준 자료 폴더가 있으면 먼저 싣는다.
 
 ```bash
-PEAKET_ANALYTICS_CLICKHOUSE_HOST=127.0.0.1 PEAKET_ANALYTICS_CLICKHOUSE_USER=... PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD=... \
+PEAKET_ENV=local PEAKET_ANALYTICS_CLICKHOUSE_HOST=127.0.0.1 PEAKET_ANALYTICS_CLICKHOUSE_USER=... PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD=... \
 PEAKET_DBT_BIN=data/.venv/Scripts/dbt.exe PEAKET_DBT_PROJECT_DIR=data PEAKET_CLOSE_INTAKE_DIR=<수집 폴더> \
 node services/close-runner/dist/main.js run-once --now 2026-03-06T03:40:00Z
 ```
+
+단계 마감(`STAGE`)은 사실·지표 빌드 뒤 ops-svc 내부 경로로 통계작성 가명정보 처리 기록을 남긴다(OPS-210). local·ci는 이 호출을 끄고, 운영·스테이징·데모는 `PEAKET_OPS_HTTP_URL`과 `PEAKET_INTERNAL_TOKEN`이 없으면 시작하지 않는다.
 
 Windows는 `PYTHONUTF8=1`이 있어야 한글이 든 파일을 읽는다. 리눅스는 `.venv/bin/dbt`다.

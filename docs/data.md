@@ -2890,7 +2890,7 @@ erDiagram
         text purpose "STATISTICS|SCIENTIFIC_RESEARCH. STATISTICS는 통계작성(공연 리포트·결정 규칙), SCIENTIFIC_RESEARCH는 과학적 연구(연구 갈래 내보내기, 봇 판정 규칙의 탐지율·사람 오탐률 개선). 두 목적은 다른 줄로 남기고 처리 기간도 따로 센다(가명정보 처리 가이드라인 p.32, 법률 확인 31번(추천 적용 2026-10-31, ADR-0173))"
         text items "pid, 계정 ID, 대기 참여·입장 토큰(jti)·로그인 세션·구매 세션·주문·티켓·홀드 ID"
         text key_version "분석 가명 키 버전"
-        jsonb usage "이용 내역: 적재 건수, 마감 단계, 실버 조회 요약"
+        jsonb usage "이용 내역: 통계작성은 마감 단계·판·실버 적재 시각(CLOSE_STAGE), 과학적 연구는 내보내기 요약"
         timestamptz processed_from
         timestamptz destroy_due_at "적재 뒤 90일"
         timestamptz destroyed_at

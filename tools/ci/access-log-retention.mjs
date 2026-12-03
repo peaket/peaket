@@ -189,7 +189,7 @@ export function canonFrom(root) {
   const adminYears = num(classification, /최소 (\d+)년 이상 보존/, `${FILES.classification} '관리자 시스템 접속기록'`);
   const copyMonths = num(classification, /하루 사본은 그 날짜의 (\d+)개월 보존/, `${FILES.classification} '법정 접속기록' 하루 사본`);
   const copyDays = num(classification, /보존이 끝난 뒤 (\d+)일 \[가정\]/, `${FILES.classification} '법정 접속기록' 하루 사본`);
-  const snapshotDays = num(classification, /\| ClickHouse \|[^\n]*?\| (\d+)일 \[가정\]\(ADR-0053 결정 10\)/, `${FILES.classification} ClickHouse 백업`);
+  const snapshotDays = num(classification, /\| ClickHouse \|[^\n]*?\| (\d+)일(?: \[가정\])?\(ADR-0053 결정 10[^)]*\)/, `${FILES.classification} ClickHouse 백업`);
   const reapplyDays = num(classification, /가장 긴 백업 상한\(35일\)보다 길게 (\d+)일 \[가정\]/, `${FILES.classification} 파기 기록 보존`);
   const observabilityMonths = num(observability, /(\d+)개월 \(통신비밀보호법/, `${FILES.observability} §9 '법정 시스템 접속기록'`);
   return {
