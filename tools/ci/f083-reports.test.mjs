@@ -264,7 +264,10 @@ test('MSR-030 ① M6 초안이 F-08-7 목차의 M6 자리를 채우고 상태가
   }
   assert.match(cardRows.find((line) => /^\|\s*1\s*\|/.test(line)), /판정 못 함/, 'M6 카드 1이 100만 외삽 판정 못 함이 아니다');
   const readme = read(BLOG_README, '블로그 README');
-  const m6row = readme.split(/\r?\n/).find((line) => line.startsWith('| M6 |'));
+  // 목차 표는 F-08-7(LCH-350)에서 맨 앞에 '순서' 칸이 생겼다(| 순서 | 마일스톤 | 제목 | …). 그래서 마일스톤 칸으로 찾는다
+  const m6rows = readme.split(/\r?\n/).filter((line) => /^\|\s*\d+\s*\|\s*M6\s*\|/.test(line));
+  assert.ok(m6rows.length <= 1, `블로그 README에 M6 행이 ${m6rows.length}개다`);
+  const m6row = m6rows[0];
   assert.ok(m6row, '블로그 README에 M6 행이 없다');
   assert.match(m6row, /초안\(2026-11-26\)/, '블로그 README M6 행이 초안 상태가 아니다');
   assert.match(m6row, /게시 전/, '블로그 README M6 행이 게시 전이 아니다');
@@ -511,7 +514,21 @@ test('MSR-080 ⑥ 보고서의 사실 ID가 대장에 있고 릴리스 범위·�
     'docs/release/v1-scope.md',
     'docs/BUILD_ORDER.md',
   ];
-  const diff = spawnSync('git', ['diff', '--name-only', '19b33ba85..HEAD', '--', ...canon], { cwd: REPO, encoding: 'utf8' });
-  assert.equal(diff.status, 0, `정본 diff를 읽지 못했다: ${diff.stderr}`);
-  assert.equal(diff.stdout.trim(), '', `정본·릴리스 노트·manifest가 바뀌었다: ${diff.stdout.trim()}`);
+  // F-08-3은 동결 트랙이라(ADR-0386 결정 4) 이 묶음의 커밋은 정본·릴리스 노트·manifest·BUILD_ORDER를 고치지 않는다(리뷰 TR-10).
+  // 처음에는 출발점 19b33ba85에서 HEAD까지의 diff로 봤다. 그런데 묶음이 develop에 합쳐진 뒤 다른 묶음이 정본을 고치면(예 ADR-0410) 이 묶음과
+  // 무관하게 깨지고, CI의 얕은 받기에는 그 커밋이 없어 읽지도 못했다. 그래서 정본을 고친 커밋 가운데 제목 끝 ID 괄호에 이 묶음의 ID
+  // (MSR-030·MSR-080)가 든 것이 없는지 본다. 얕은 받기에서는 받은 커밋만 보고, 부모가 없는 커밋(얕은 받기의 경계는 모든 파일을 더한 것처럼
+  // 보인다)은 뺀다
+  const ownId = /\([^()]*\bMSR-0[38]0\b[^()]*\)\s*$/;
+  assert.match('docs(measure,blog): F-08-3 사실 대장·용량·비용·DORA·M6 초안을 작성·검증한다 (MSR-030, MSR-080)', ownId);
+  assert.doesNotMatch('docs(scope): 완료 등급을 기능마다 정하고 데모는 면접 기간에만 켠다 (ADR-0410, V-T7)', ownId);
+  const log = spawnSync('git', ['log', '--format=%h%x09%p%x09%s', '--', ...canon], { cwd: REPO, encoding: 'utf8' });
+  assert.equal(log.status, 0, `정본 이력을 읽지 못했다: ${log.stderr}`);
+  assert.ok(log.stdout.trim().length > 0, '정본을 고친 커밋이 하나도 안 보인다(경로·작업 폴더를 의심한다)');
+  const own = log.stdout
+    .split(/\r?\n/)
+    .map((line) => line.split('\t'))
+    .filter(([, parents, subject]) => Boolean(parents) && ownId.test(subject ?? ''))
+    .map(([hash, , subject]) => `${hash} ${subject}`);
+  assert.deepEqual(own, [], `F-08-3 묶음 커밋이 정본·릴리스 노트·manifest를 고쳤다: ${own.join(', ')}`);
 });
