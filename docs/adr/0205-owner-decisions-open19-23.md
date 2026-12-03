@@ -1,6 +1,6 @@
 # ADR-0205: 2026-11-05 소유자 결정 다섯 — 흔한 비밀번호 목록, 패스키 확인 라이브러리, 같은 종류 로그인 수단 병합, 흡수 계정의 기기 행, 봇 시뮬레이터 미룸
 
-- **상태**: 채택(2026-11-05, 소유자 결정 "추천안대로". 갈래 3 세션이 docs/PROGRESS.md '미해결' OPEN[19]~[23]의 추천을 설명했고, 소유자가 다섯 모두 추천안으로 정했다. 같은 답으로 정한 OPEN[18]은 갈래 2 몫이라 갈래 2가 따로 반영한다)
+- **상태**: 채택(2026-11-05, 소유자 결정 "추천안대로". 갈래 3 세션이 docs/PROGRESS.md '미해결' OPEN[19]~[23]의 추천을 설명했고, 소유자가 다섯 모두 추천안으로 정했다. 같은 답으로 정한 OPEN[18]은 갈래 2 몫이라 갈래 2가 따로 반영한다). 결정 5는 [ADR-0418](0418-step-lines-close-at-target-grade.md) 결정 6이 닫았다(2026-12-04, 2026-12-03 소유자 결정으로 봇 시뮬레이터를 만들지 않음).
 - **관련**: ADR-0165(목록의 판은 출시와 함께 고정), ADR-0048·ADR-0174(봇 평가), [docs/security/auth-controls.md](../security/auth-controls.md) §4.1, [docs/features/identity.md](../features/identity.md) §2.1·§6·§9.1, [docs/data.md](../data.md) `device`, [docs/devops.md](../devops.md) §4.4(공급망 규칙)
 - **관련 ID**: POL-020, POL-034, I-T14, I-T31, I-T32, I-T53, ASVS v5.0.0-6.2.4, BUILD_ORDER BOT-110·BOT-122·BOT-042·BOT-045·BAS-250·BOT-170
 
