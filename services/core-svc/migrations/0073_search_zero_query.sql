@@ -13,4 +13,7 @@ CREATE TABLE "search_zero_query" (
 	CONSTRAINT "search_zero_query_hits_check" CHECK ("hits" > 0)
 );
 --> statement-breakpoint
+-- 0004의 기본 권한(새 표 SELECT를 core_app에 준다)을 이 표에서 거둔다. 팬 경로는 이 표를 읽을 일이 없다
+REVOKE ALL ON "search_zero_query" FROM core_app;
+--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE, DELETE ON "search_zero_query" TO core_ops;

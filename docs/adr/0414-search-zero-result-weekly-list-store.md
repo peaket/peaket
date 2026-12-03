@@ -1,6 +1,6 @@
 # ADR-0414: 결과 0건 검색어 주간 목록을 검색 원본의 주간 횟수 표로 모은다
 
-- **상태**: 채택(추천 적용 2026-12-03)
+- **상태**: 채택(추천 적용 2026-12-03). [ADR-0271](0271-search-read-model-tables-incremental-dictionary.md) 결정 7의 '로그 저장소에서 주마다 읽어 운영자에게 보이는 연결은 관측 단계 몫'을 아래 결정 1~5로 바꾼다
 - **관련**: [docs/features/search.md](../features/search.md) §11 '0건 검색어 목록'·'검색어 가리기와 최소 빈도'·§12 SR-T17, [docs/data.md](../data.md) `search_zero_query`, [docs/observability.md](../observability.md) §10 정형 로그 보존·§11 검색 품질 사건, [docs/security/data-classification.md](../security/data-classification.md) '최근 검색어 목록과 검색어 기록', [docs/api/openapi.yaml](../api/openapi.yaml) `listOpsSearchZeroResultQueries`, [ADR-0094](0094-search-redesign-autocomplete-read-model-search-port.md), [ADR-0271](0271-search-read-model-tables-incremental-dictionary.md) 결정 7, [docs/review/plans/F-10-1.md](../review/plans/F-10-1.md) '잔여 2026-12-03'
 - **관련 ID**: HOT-280, F-10-1, SR-T17
 
@@ -14,7 +14,7 @@
 
 1. **검색 원본이 주간 횟수를 직접 센다.** 검색(`SearchCatalog.search`)은 `search_query` 줄을 남길 때 같은 가린 값(정규화 → 가리기 → 50자)과 결과 수를 `ZeroQueryRecorder`에 넘긴다. 결과가 0건이고 검색어가 비지 않았고 제어 글자(U+0000~U+001F, U+007F)가 없을 때만 (주, 검색어)마다 1을 센다 `[가정]`. 한 주는 KST 월요일 0시부터 7일이다(BAT-165 계획의 '정본에 없던 세부'를 정본으로 옮긴다).
 2. **검색마다 DB에 쓰지 않는다.** 파드 안에서 모아 60초 `[가정]`마다 한 문장(`INSERT … ON CONFLICT DO UPDATE hits = hits + n`)으로 더한다. 서로 다른 (주, 검색어)는 500개 `[가정]`까지만 모으고, 넘은 새 검색어는 버리며 `search_zero_query_dropped_total`로 센다(무작위 입력이 메모리와 표를 키우지 않게). 더하기가 실패하면 모은 수를 되돌려 다음 차례에 더한다. 파드를 끌 때 한 번 더한다. 횟수는 정본대로 대략이다(CDN이 받아 준 검색, 끌 때 처리 중인 검색은 세지 않는다).
-3. **저장은 core DB 표 `search_zero_query` 하나다(마이그레이션 0073).** 칸은 주(월요일 날짜)·가린 검색어(1~50자)·횟수·고친 시각뿐이고 계정·IP·요청 ID는 없다. 쓰기·읽기는 core_ops 역할만 한다(팬 경로 core_app, 파트너, 검색 전용 연결 core_search는 권한이 없다). 여러 파드가 같은 줄을 더할 때 교착을 피하려고 (주, 검색어 코드 포인트) 차례로 넣는다.
+3. **저장은 core DB 표 `search_zero_query` 하나다(마이그레이션 0073).** 칸은 주(월요일 날짜)·가린 검색어(1~50자)·횟수·고친 시각뿐이고 계정·IP·요청 ID는 없다. 쓰기·읽기는 core_ops 역할만 한다(팬 경로 core_app, 파트너, 검색 전용 연결 core_search는 권한이 없다. core_app은 0004의 기본 권한으로 새 표를 읽게 되므로 0073이 거둔다). 여러 파드가 같은 줄을 더할 때 교착을 피하려고 (주, 검색어 코드 포인트) 차례로 넣는다.
 4. **보존은 로그와 맞춘다.** 그 주가 끝나고 30일(정형 로그 보존, observability §10)이 지나면 그 주 줄을 모두 지운다. 끝난 주의 5번 미만 줄은 주 끝 1시간 `[가정]` 뒤 지운다(목록에 오를 수 없는 드문 검색어, 대개 한두 번 친 개인정보 조각을 오래 두지 않는다. 1시간은 다른 파드의 늦은 더하기를 기다리는 유예다). 지우기는 더하기 차례마다 한다.
 5. **관제 조회 경로**: `GET /v1/ops/search/zero-result-queries?weekStart=YYYY-MM-DD`(viewer·operator·commander, no-store). 그 주에 5번 `[가정]` 이상인 검색어를 많은 차례로, 같은 횟수는 검색어 코드 포인트 차례로 50개 준다. `weekStart`가 없으면 지난주(주간 보고)이고, 월요일이 아니면 400이다. 게이트웨이는 gw-ops의 core-svc 규칙(`/v1/ops/search` 앞부분)이 맡는다.
 6. **관제 화면은 이번에 만들지 않는다.** 정본에 화면 정의·SCR 번호가 없다. 화면은 이 조회 경로를 읽는 표 하나로 충분하고, 운영자가 판매 승인 화면(SCR-048)의 다른 이름 고치기로 이어 가는 동선을 정할 때 화면 번호와 함께 정한다.

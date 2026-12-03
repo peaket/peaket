@@ -22,7 +22,8 @@ const H = 3_600_000;
 const D = 24 * H;
 /** 2026-12-02(수) 12:00 KST. 그 주 월요일 2026-11-30 */
 const WED_NOON = Date.parse('2026-12-02T03:00:00.000Z');
-const run = randomUUID().slice(0, 8);
+// 검색어에 숫자가 5자리 넘게 이어지면 가려지므로([숫자]) 실행 표시는 글자만 쓴다
+const run = randomUUID().replace(/-/g, '').slice(0, 8).replace(/[0-9]/g, (d) => 'ghijklmnop'[Number(d)]!);
 const clock = fakeClock({ now: WED_NOON });
 const identity = new FakeIdentity();
 const all = { min: 1, limit: 1000 };
