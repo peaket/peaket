@@ -35,7 +35,8 @@
     "console-baseline": "playwright test -c playwright.console-baseline.config.mjs",
     "scanner-enroll": "playwright test -c playwright.scanner-enroll.config.mjs",
     "scanner-scan": "playwright test -c playwright.scanner-scan.config.mjs",
-    "forensics": "playwright test -c playwright.forensics.config.mjs"
+    "forensics": "playwright test -c playwright.forensics.config.mjs",
+    "forensics-seed": "playwright test -c playwright.forensics-seed.config.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",

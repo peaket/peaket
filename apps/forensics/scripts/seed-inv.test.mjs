@@ -1,6 +1,12 @@
 // 조사 갈래 시험 시드 시험(docs/features/forensic-replay.md §5.5, docs/streaming.md §10 ST-T21·ST-T24, F-04-10).
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { buildInvSeed } from './seed-inv.mjs';
 
 const args = {
@@ -55,4 +61,37 @@ test('ST-T24 ⑥ 시드 회차의 retain_until이 공연일 + 30일이다', () =
   const moved = buildInvSeed({ ...args, performanceDate: '2030-01-01', ingestedAt: '2026-12-01T09:00:00.000Z' });
   assert.deepEqual(new Set(moved.steps.map((s) => s.retain_until)), new Set(['2030-01-31T00:00:00.000Z']));
   assert.deepEqual(new Set(moved.steps.map((s) => s.ingested_at)), new Set(['2026-12-01T09:00:00.000Z']));
+});
+
+// 명령줄 그대로(--out 파일)를 두 번 돌려 바이트를 견준다. 파일 쓰기와 명령 조립까지가 판정 대상이라 자식 프로세스를 쓴다.
+const SEED_SCRIPT = fileURLToPath(new URL('./seed-inv.mjs', import.meta.url));
+function runSeedCli(dir, name, seedValue) {
+  const out = join(dir, name);
+  const run = spawnSync(
+    process.execPath,
+    [SEED_SCRIPT, '--event', '22222222-2222-7222-8222-222222222222', '--performance-date', '2026-12-05', '--seed', seedValue, '--out', out],
+    { encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: '' } },
+  );
+  assert.equal(run.status, 0, `seed-inv.mjs가 실패했다: ${run.stderr}`);
+  return readFileSync(out);
+}
+
+test('FX-T1 ⑪ 같은 시드의 조사 갈래 시험 시드 파일은 두 번 만들어도 SHA-256이 같고 다른 시드면 다르다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fx-t1-seed-'));
+  try {
+    const first = runSeedCli(dir, 'a.json', 'fx-t1-inv');
+    const second = runSeedCli(dir, 'b.json', 'fx-t1-inv');
+    const other = runSeedCli(dir, 'c.json', 'fx-t1-inv-b');
+    const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+    // 빈 파일끼리 같아 통과하는 길을 막는다: 행이 든 시드 파일이다
+    const parsed = JSON.parse(first.toString('utf8'));
+    assert.ok(parsed.stats.sessions > 0, '세션이 없는 시드 파일이다');
+    assert.ok(parsed.steps.length > 0, 'inv_step 행이 없다');
+    assert.equal(parsed.bundles.paymentNine.accountIds.length, 9);
+    assert.equal(sha(second), sha(first), '같은 시드인데 바이트가 다르다');
+    assert.ok(second.equals(first));
+    assert.notEqual(sha(other), sha(first), '다른 시드인데 바이트가 같다');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
