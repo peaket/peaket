@@ -32,17 +32,23 @@ let startedAt = 0;
 let container: PostgresContainer | undefined;
 let url = '';
 let db: pg.Client;
-/** 처음 ensureSeatHoldPartitions가 돌려준 이름 */
-let firstCreated: string[] = [];
+/**
+ * 마이그레이션 직후 공용 실행기가 만든 seat_hold 월 파티션 이름(차례대로).
+ * 첫 월 파티션은 마이그레이션 직후 공용 실행기가 ensureMonthlyPartitions로 만든다(docs/data.md seat_hold 줄·'파티션 표 규칙', docs/devops.md §7.2, F-09-2)
+ */
+let firstPartitions: string[] = [];
+/** 마이그레이션 뒤 처음 부른 ensureSeatHoldPartitions가 돌려준 이름(이미 다 있으니 비어야 한다) */
+let ensuredAfterMigrate: string[] = [];
 
 beforeAll(async () => {
   container = await startPostgres();
   url = container.url;
   startedAt = Date.now();
   await migratePurchase(url);
-  firstCreated = await ensureSeatHoldPartitions(url);
   db = new pg.Client({ connectionString: url });
   await db.connect();
+  firstPartitions = (await q<{ relname: string }>(`select c.relname from pg_inherits i join pg_class c on c.oid = i.inhrelid where i.inhparent = 'seat_hold'::regclass order by c.relname`)).rows.map((x) => x.relname);
+  ensuredAfterMigrate = await ensureSeatHoldPartitions(url);
 });
 
 afterAll(async () => {
@@ -317,7 +323,7 @@ describe('마이그레이션과 표 모양', () => {
           [table],
         )
       ).rows.map((x) => [x.column_name, x.data_type, x.is_nullable]);
-    for (const table of ['seat_hold', firstCreated[0]!]) {
+    for (const table of ['seat_hold', firstPartitions[0]!]) {
       const hold = await cols(table);
       expect(hold, table).toContainEqual(['hold_id', 'uuid', 'YES']);
       expect(hold, table).toContainEqual(['purchase_session_id', 'text', 'YES']);
@@ -367,8 +373,9 @@ describe('마이그레이션과 표 모양', () => {
           [table],
         )
       ).rows.map((x) => [x.column_name, x.data_type, x.is_nullable, x.column_default]);
-    // 부모와 마이그레이션 뒤 ensureSeatHoldPartitions가 새로 만든 월 파티션(처음·마지막) 모두 칸이 있다(널 허용, 기본값 없음)
-    for (const table of ['seat_hold', firstCreated[0]!, firstCreated.at(-1)!]) expect(await cols(table), table).toEqual([['hold_limit', 'integer', 'YES', null]]);
+    // 부모와 마이그레이션 직후 공용 실행기가 만든 월 파티션(처음·마지막) 모두 칸이 있다(널 허용, 기본값 없음)
+    expect(firstPartitions).toHaveLength(4);
+    for (const table of ['seat_hold', firstPartitions[0]!, firstPartitions.at(-1)!]) expect(await cols(table), table).toEqual([['hold_limit', 'integer', 'YES', null]]);
     const ins = (limit: unknown) =>
       q(`insert into seat_hold (event_id, seat_id, account_id, fencing_token, status, expires_at, hold_limit) values ($1, $2, $3, 1, 'RELEASED', now() + interval '1 minute', $4)`, [eventAt(Date.now()), id(), id(), limit]);
     // 0·음수는 CHECK가 거절한다(23514)
@@ -386,11 +393,17 @@ describe('마이그레이션과 표 모양', () => {
 });
 
 describe('seat_hold 월 파티션', () => {
-  test('ensureSeatHoldPartitions는 처음에 이번 달부터 3개월 앞까지 4개 파티션(seat_hold_pYYYYMM, 한국 시각 달)을 만들어 이름을 돌려준다 [ASVS v5.0.0-2.3.4]', async () => {
+  test('마이그레이션 직후 공용 실행기가 이번 달부터 3개월 앞까지 4개 파티션(seat_hold_pYYYYMM, 한국 시각 달)을 만들고, 빠진 달은 ensureSeatHoldPartitions가 그 달만 다시 만들어 이름을 돌려준다 [ASVS v5.0.0-2.3.4]', async () => {
     const expected = [0, 1, 2, 3].map((add) => partitionName(startedAt, add));
-    expect(firstCreated).toEqual(expected);
-    expect(firstCreated).toHaveLength(4);
-    for (const n of firstCreated) expect(n).toMatch(/^seat_hold_p\d{4}(0[1-9]|1[0-2])$/);
+    expect(firstPartitions).toEqual(expected);
+    for (const n of firstPartitions) expect(n).toMatch(/^seat_hold_p\d{4}(0[1-9]|1[0-2])$/);
+    // 마이그레이션이 이미 넷을 다 만들었으니 그 뒤 첫 호출은 아무것도 만들지 않는다
+    expect(ensuredAfterMigrate).toEqual([]);
+    // 가장 먼 달(아직 행이 없다)을 지우면 그 달 하나만 다시 만들고 그 이름을 돌려준다
+    const furthest = expected.at(-1)!;
+    await q(`drop table ${furthest}`);
+    expect(await count(`select count(*) as n from pg_inherits where inhparent = 'seat_hold'::regclass`, [])).toBe(3);
+    await expect(ensureSeatHoldPartitions(url)).resolves.toEqual([furthest]);
     const r = await q<{ relname: string }>(`select c.relname from pg_inherits i join pg_class c on c.oid = i.inhrelid where i.inhparent = 'seat_hold'::regclass order by c.relname`);
     expect(r.rows.map((x) => x.relname)).toEqual(expected);
   });
@@ -411,7 +424,7 @@ describe('seat_hold 월 파티션', () => {
       expect(p.bound, p.relname).toMatch(/^FOR VALUES FROM \(/);
     }
     const all = await q<{ relname: string }>(`select relname from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p') and relname like 'seat\\_hold%' order by relname`);
-    expect(all.rows.map((x) => x.relname)).toEqual(['seat_hold', ...firstCreated]);
+    expect(all.rows.map((x) => x.relname)).toEqual(['seat_hold', ...firstPartitions]);
   });
 
   test('이번 달에 만든 회차 ID(UUIDv7)로 홀드 행을 넣으면 들어가고 그 달 파티션에 있다 [ASVS v5.0.0-2.3.4]', async () => {

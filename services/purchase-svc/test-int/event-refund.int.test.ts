@@ -44,9 +44,14 @@ afterAll(async () => {
 
 const q = <R extends pg.QueryResultRow = pg.QueryResultRow>(text: string, params?: unknown[]) => admin.query<R>(text, params);
 const count = async (text: string, params: unknown[] = []): Promise<number> => Number((await q<{ n: string }>(text, params)).rows[0]!.n);
-/** 마이그레이션 기록(migrations/meta/_journal.json). 적용 건수와 마지막 적용을 이 기록과 견준다(새 마이그레이션마다 숫자를 고치지 않게) */
+/** 마이그레이션 기록(migrations/meta/_journal.json). 적용 기록을 이 기록과 견준다(새 마이그레이션마다 숫자를 고치지 않게) */
 const journal = JSON.parse(readFileSync(fileURLToPath(new URL('../migrations/meta/_journal.json', import.meta.url)), 'utf8')) as { entries: { idx: number; tag: string; when: number }[] };
-const lastApplied = async (): Promise<number> => Number((await q<{ n: string }>('select max(created_at)::bigint as n from drizzle.__drizzle_migrations')).rows[0]!.n);
+/**
+ * 적용 기록은 공용 실행기의 원장 peaket_migration이다(docs/devops.md §7.2 '도구 판정과 실행기 계약', F-09-2. 예전 drizzle.__drizzle_migrations가 아니다).
+ * 파일 이름 목록이 마이그레이션 기록의 항목과 차례까지 같아야 한다(빠진 파일·두 번 적은 파일·마지막 파일 누락을 함께 잡는다)
+ */
+const appliedNames = async (): Promise<string[]> => (await q<{ name: string }>('select name from peaket_migration order by name')).rows.map((r) => r.name);
+const journalNames = (): string[] => journal.entries.map((e) => `${e.tag}.sql`);
 
 async function seedOrder(o: { eventId: string; accountId: string; amount: number; pg: 'TOSS' | 'PORTONE'; cancelled?: boolean }): Promise<{ orderId: string; ticketId: string }> {
   const orderId = randomUUID();
@@ -120,8 +125,8 @@ describe('0016 회차 취소 일괄 환불', () => {
     await migratePurchase(url);
     await migratePurchase(url);
     expect(await tables()).toEqual(before);
-    expect(await count('select count(*) as n from drizzle.__drizzle_migrations')).toBe(journal.entries.length);
-    expect(await lastApplied()).toBe(journal.entries.at(-1)!.when);
+    expect(journalNames()).toContain('0016_event_refund.sql');
+    expect(await appliedNames()).toEqual(journalNames());
     const idx = await q<{ indexdef: string }>("select indexdef from pg_indexes where schemaname = 'public' and tablename = 'event_refund_item' and indexname = 'event_refund_item_cancellation_key'");
     expect(idx.rows[0]?.indexdef).toContain('UNIQUE INDEX');
   });
@@ -223,8 +228,8 @@ describe('0016 회차 취소 일괄 환불', () => {
     expect(await cols('event_refund_item')).toEqual(expect.arrayContaining(['applied_at', 'next_attempt_at']));
     expect(await cols('event_refund_attempt')).toEqual(expect.arrayContaining(['request_id', 'ticket_id', 'pg', 'amount', 'outcome', 'attempted_at']));
     await migratePurchase(url);
-    expect(await count('select count(*) as n from drizzle.__drizzle_migrations')).toBe(journal.entries.length);
-    expect(await lastApplied()).toBe(journal.entries.at(-1)!.when);
+    expect(journalNames()).toContain('0018_event_refund_window_runner.sql');
+    expect(await appliedNames()).toEqual(journalNames());
   });
 
   test('BAT425_자동_정지는_1분_창_실패율로_멈추고_경보를_남긴다', async () => {
