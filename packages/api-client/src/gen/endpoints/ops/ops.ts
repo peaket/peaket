@@ -29,6 +29,7 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AccessFindingEvidence,
   AdminAccount,
   AdminAccountDetail,
   AdminAccountPage,
@@ -7428,7 +7429,135 @@ export const useCreateOpsComplianceAccessReviewCompletion = <TError = ErrorType<
       > => {
       return useMutation(getCreateOpsComplianceAccessReviewCompletionMutationOptions(options), queryClient);
     }
-    export type createOpsComplianceAccessFindingResolutionResponse200 = {
+    export type getOpsComplianceAccessFindingEvidenceResponse200 = {
+  data: AccessFindingEvidence
+  status: 200
+}
+
+export type getOpsComplianceAccessFindingEvidenceResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getOpsComplianceAccessFindingEvidenceResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getOpsComplianceAccessFindingEvidenceResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getOpsComplianceAccessFindingEvidenceResponseSuccess = (getOpsComplianceAccessFindingEvidenceResponse200) & {
+  headers: Headers;
+};
+export type getOpsComplianceAccessFindingEvidenceResponseError = (getOpsComplianceAccessFindingEvidenceResponse401 | getOpsComplianceAccessFindingEvidenceResponse403 | getOpsComplianceAccessFindingEvidenceResponse404) & {
+  headers: Headers;
+};
+
+export const getGetOpsComplianceAccessFindingEvidenceUrl = (findingId: string,) => {
+
+
+
+
+  return `/v1/ops/compliance/access-findings/${encodeURIComponent(String(findingId))}/evidence`
+}
+
+/**
+ * FR-064, OPS-275, ADR-0405 결정 3. 하루 탐지가 남긴 누적 근거(docs/data.md access_finding_evidence)다. 접속지 원문·사유·대상 팬 계정은 싣지 않는다(원문은 접속기록 ID로 admin_data_access에서 본다). commander만. Cache-Control: no-store
+ * @summary 이상 건의 근거(건수·시각·시간대·가린 접속 대역·접속기록 ID)
+ */
+export const getOpsComplianceAccessFindingEvidence = async (findingId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsComplianceAccessFindingEvidenceResponseSuccess> => {
+
+  return orvalFetch<getOpsComplianceAccessFindingEvidenceResponseSuccess>(getGetOpsComplianceAccessFindingEvidenceUrl(findingId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetOpsComplianceAccessFindingEvidenceQueryKey = (findingId: string,) => {
+    return [
+    `/v1/ops/compliance/access-findings/${findingId}/evidence`
+    ] as const;
+    }
+
+
+export const getGetOpsComplianceAccessFindingEvidenceQueryOptions = <TData = Awaited<ReturnType<typeof getOpsComplianceAccessFindingEvidence>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(findingId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsComplianceAccessFindingEvidence>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetOpsComplianceAccessFindingEvidenceQueryKey(findingId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getOpsComplianceAccessFindingEvidence>>> = ({ signal }) => getOpsComplianceAccessFindingEvidence(findingId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: findingId !== null && findingId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOpsComplianceAccessFindingEvidence>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetOpsComplianceAccessFindingEvidenceQueryResult = NonNullable<Awaited<ReturnType<typeof getOpsComplianceAccessFindingEvidence>>>
+export type GetOpsComplianceAccessFindingEvidenceQueryError = ErrorType<UnauthorizedResponse | ProblemResponse>
+
+
+export function useGetOpsComplianceAccessFindingEvidence<TData = Awaited<ReturnType<typeof getOpsComplianceAccessFindingEvidence>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
+ findingId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsComplianceAccessFindingEvidence>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOpsComplianceAccessFindingEvidence>>,
+          TError,
+          Awaited<ReturnType<typeof getOpsComplianceAccessFindingEvidence>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetOpsComplianceAccessFindingEvidence<TData = Awaited<ReturnType<typeof getOpsComplianceAccessFindingEvidence>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
+ findingId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsComplianceAccessFindingEvidence>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOpsComplianceAccessFindingEvidence>>,
+          TError,
+          Awaited<ReturnType<typeof getOpsComplianceAccessFindingEvidence>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetOpsComplianceAccessFindingEvidence<TData = Awaited<ReturnType<typeof getOpsComplianceAccessFindingEvidence>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
+ findingId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsComplianceAccessFindingEvidence>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary 이상 건의 근거(건수·시각·시간대·가린 접속 대역·접속기록 ID)
+ */
+
+export function useGetOpsComplianceAccessFindingEvidence<TData = Awaited<ReturnType<typeof getOpsComplianceAccessFindingEvidence>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
+ findingId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsComplianceAccessFindingEvidence>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetOpsComplianceAccessFindingEvidenceQueryOptions(findingId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type createOpsComplianceAccessFindingResolutionResponse200 = {
   data: void
   status: 200
 }

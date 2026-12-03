@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-ops.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 7c5a388ff2930381ef959f93065798eb3f6af64d9a264b117e0d8697e9beca1e
+# openapi info.version 1.0.0-draft · 계약 sha256 8058f65f460d1f45869a22b2b245ef47917c447ada578d046f58b463cf71e2e3
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -1399,6 +1399,14 @@ spec:
           method: OPTIONS
         - path:
             type: RegularExpression
+            value: /v1/ops/compliance/access-findings/[^/]+/evidence
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/compliance/access-findings/[^/]+/evidence
+          method: OPTIONS
+        - path:
+            type: RegularExpression
             value: /v1/ops/compliance/access-findings/[^/]+/resolution
           method: POST
         - path:
@@ -1552,14 +1560,6 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/ops/compliance/notices/[^/]+
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/compliance/notices/[^/]+/documents
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/compliance/notices/[^/]+/documents
           method: OPTIONS
       filters:
         - type: RequestHeaderModifier
@@ -1601,6 +1601,14 @@ spec:
     - matches:
         - path:
             type: RegularExpression
+            value: /v1/ops/compliance/notices/[^/]+/documents
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/compliance/notices/[^/]+/documents
+          method: OPTIONS
+        - path:
+            type: RegularExpression
             value: /v1/ops/compliance/notices/[^/]+/takedown
           method: POST
         - path:
@@ -1847,14 +1855,6 @@ spec:
             type: RegularExpression
             value: /v1/ops/fraud-cases/[^/]+
           method: PATCH
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fraud-cases/[^/]+
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fraud-cases/[^/]+/action-requests
-          method: POST
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -1879,6 +1879,14 @@ spec:
     - matches:
         - path:
             type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+/action-requests
+          method: POST
+        - path:
+            type: RegularExpression
             value: /v1/ops/fraud-cases/[^/]+/action-requests
           method: OPTIONS
         - path:
@@ -2124,14 +2132,6 @@ spec:
         - path:
             type: Exact
             value: /v1/ops/research-exports
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/research-exports/[^/]+
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/research-exports/[^/]+
           method: OPTIONS
       filters:
         - type: RequestHeaderModifier
@@ -2171,6 +2171,14 @@ spec:
     - ops-api.peaket.example
   rules:
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/ops/research-exports/[^/]+
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/research-exports/[^/]+
+          method: OPTIONS
         - path:
             type: Exact
             value: /v1/ops/scanner-devices

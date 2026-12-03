@@ -1,0 +1,74 @@
+# 접속기록 점검 경보의 합성 시계열 시험(OPS-275 ⑱, ADR-0405 결정 6).
+# 정본: docs/observability.md §5 '접속기록 점검 신호', docs/verification.md §2.7(경보 규칙 시험).
+# 입력 간격 15초(§4 '그 밖의 긁기 작업'), 평가 30초. 경계는 임계의 바로 아래·위와 for 지속을 넣는다. rule_files는 저장소 뿌리 기준이다.
+# 실행: node tools/ci/prom-rules.mjs test 또는 node --test deploy/platform/observability/test/access-review.test.mjs
+rule_files:
+  - deploy/platform/observability/alerts/access-review.yaml
+evaluation_interval: 30s
+tests:
+  - name: 'OPS-275 ⑱ ① 월말 미완료는 파드 둘의 값을 하나로 묶어 5분 지속 뒤에만 SEV3 legal로 울린다'
+    interval: 15s
+    input_series:
+      # 2분 30초부터 1(말일이 지남). 파드 둘이 같은 값을 낸다
+      - series: 'access_review_overdue{instance="ops-svc-a"}'
+        values: '0x9 1x50'
+      - series: 'access_review_overdue{instance="ops-svc-b"}'
+        values: '0x9 1x50'
+    promql_expr_test:
+      # 7분: 1이 된 지 4분 30초라 아직 pending이다
+      - expr: 'ALERTS{alertname="access_review_overdue",alertstate="firing"}'
+        eval_time: 7m
+        exp_samples: []
+      # 8분 30초: 5분을 넘겨 경보 하나(파드 라벨 없음)
+      - expr: 'ALERTS{alertname="access_review_overdue",alertstate="firing"}'
+        eval_time: 8m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="access_review_overdue",alertstate="firing",kind="legal",severity="sev3"}'
+            value: 1
+      # 끝난 점검(0)은 울리지 않는다
+      - expr: 'max(access_review_overdue)'
+        eval_time: 1m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+
+  - name: 'OPS-275 ⑱ ② 하루 탐지의 마지막 성공이 26시간을 넘은 채 10분이면 SEV3 hygiene이다'
+    interval: 15s
+    input_series:
+      # 시험 시계 0초에 마지막 성공이 25시간 50분(93,000초) 전이다. 10분(600초)이 지나면 26시간(93,600초)이 되고, 그 뒤로 넘는다
+      - series: 'access_review_sweep_last_success_timestamp_seconds{instance="ops-svc-a"}'
+        values: '-93000x120'
+    promql_expr_test:
+      # 20분: 26시간을 넘은 지(10분 30초부터) 9분 30초라 아직 pending이다
+      - expr: 'ALERTS{alertname="access_review_sweep_stale",alertstate="firing"}'
+        eval_time: 20m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="access_review_sweep_stale",alertstate="firing"}'
+        eval_time: 21m
+        exp_samples:
+          - labels: 'ALERTS{alertname="access_review_sweep_stale",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+
+  - name: 'OPS-275 ⑱ ③ 실패 실행이 하나 늘면 바로 SEV3이고, 성공·건너뜀이 느는 것은 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'access_review_sweep_runs_total{instance="ops-svc-a",result="failure"}'
+        values: '2x20 3x40'
+      - series: 'access_review_sweep_runs_total{instance="ops-svc-b",result="failure"}'
+        values: '2x20 3x40'
+      - series: 'access_review_sweep_runs_total{instance="ops-svc-a",result="success"}'
+        values: '30+1x60'
+      - series: 'access_review_sweep_runs_total{instance="ops-svc-a",result="skipped"}'
+        values: '1+1x60'
+    promql_expr_test:
+      # 5분: 실패 수가 그대로다
+      - expr: 'ALERTS{alertname="access_review_sweep_failed",alertstate="firing"}'
+        eval_time: 5m
+        exp_samples: []
+      # 6분: 실패가 하나 늘어 경보 하나
+      - expr: 'ALERTS{alertname="access_review_sweep_failed",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples:
+          - labels: 'ALERTS{alertname="access_review_sweep_failed",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+

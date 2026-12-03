@@ -1,0 +1,52 @@
+# 접속기록 점검 경보(FR-064, OPS-275, ADR-0405 결정 6).
+# 정본: docs/observability.md §5 '접속기록 점검 신호'(월말 미완료 SEV3), docs/security/internal-management-plan.md §4.5 '경보', 런북 RB-21.
+# 지표는 상시 ops-svc 파드가 긁힐 때 DB(access_review·access_finding·access_review_run)를 읽어 낸다. 파드 여럿이 같은 값을 내므로 max로 묶는다.
+# 평가 간격 30초(§4 '그 밖의 규칙 평가 간격'). 규칙 시험: deploy/platform/observability/test/access-review.test.yaml(+ .test.mjs).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: access-review
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    - name: access-review
+      interval: 30s
+      rules:
+        - alert: access_review_overdue
+          # 말일(그달 23:59:59 KST)까지 정기 점검이 끝나지 않으면 SEV3(정본). 파드가 다시 뜰 때 흔들리지 않게 5분 [가정] 지속
+          expr: max(access_review_overdue) == 1
+          for: 5m
+          labels:
+            severity: sev3
+            kind: legal
+          annotations:
+            summary: 말일까지 끝나지 않은 접속기록 정기 점검이 있다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-21.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: '접속기록 월 정기 점검(access_review)이 말일까지 완료되지 않았다(FR-064, internal-management-plan §4.5). 점검자가 이상 건을 모두 처리하고 완료를 기록한다(RB-21).'
+        - alert: access_review_sweep_stale
+          # 하루 탐지의 마지막 성공이 26시간 [가정]을 넘으면 SEV3. 점검자 미지정(SKIPPED)·설정 오류·CronJob 멈춤을 모두 잡는다
+          expr: time() - max(access_review_sweep_last_success_timestamp_seconds) > 26 * 3600
+          for: 10m
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: 접속기록 하루 탐지가 26시간 넘게 성공하지 않았다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-21.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: '하루 탐지(CronJob access-review-sweep)의 마지막 성공이 26시간 [가정]을 넘었다(ADR-0405 결정 6). access_review_run의 최근 결과로 까닭을 본다: SKIPPED NO_REVIEWER면 ACCESS_REVIEWER 지정, FAILURE CONFIG_INVALID면 근무 일정·허용 IP 설정, ERROR면 Job 로그.'
+        - alert: access_review_sweep_failed
+          # 실패 실행이 한 번이라도 생기면 SEV3 [가정]. 1시간 창이라 그동안 울린 채로 남는다
+          expr: max(increase(access_review_sweep_runs_total{result="failure"}[1h])) > 0
+          for: 0m
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: 접속기록 하루 탐지가 실패했다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-21.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: '하루 탐지 실행이 FAILURE로 끝났다(access_review_run.reason: CONFIG_INVALID 또는 ERROR). 다음 실행 전에 까닭을 고치지 않으면 그날의 이상 건이 다음 날 점검 목록에 오르지 않는다.'
