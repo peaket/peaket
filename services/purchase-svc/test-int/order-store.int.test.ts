@@ -492,22 +492,25 @@ describe('마이그레이션: 표·칸·키·제약', () => {
   });
 
   // BAT-010(PRF-169, ADR-0284)이 0028에서 탈퇴 참여자의 계정 인덱스를 더했다(data.md §5.1 '탈퇴 참여자의 계정 주문 찾기', 0011 다음의 '탈퇴 참여자 마이그레이션' 줄)
-  test('purchase_order의 인덱스는 기본 키, 0004의 hold_id 유일 인덱스(purchase_order_hold_key), 0011의 구매 세션 인덱스(purchase_order_session_idx), 0028의 계정 인덱스(purchase_order_account_idx) 넷뿐이다(쓰기가 많은 표라 그 밖의 인덱스를 두지 않는다, data.md §4·§5.1, payment §2 같은 홀드의 두 주문) [ASVS v5.0.0-2.3.4]', async () => {
+  test('purchase_order의 인덱스는 기본 키, 0004의 hold_id 유일 인덱스(purchase_order_hold_key), 0011의 구매 세션 인덱스(purchase_order_session_idx), 0028의 계정 인덱스(purchase_order_account_idx), 0043의 예매번호 유일 인덱스(purchase_order_booking_no_key) 다섯뿐이다(쓰기가 많은 표라 그 밖의 인덱스를 두지 않는다, data.md §4·§5.1, payment §2 같은 홀드의 두 주문) [ASVS v5.0.0-2.3.4]', async () => {
     const r = await q<{ primary: boolean; unique: boolean; name: string; def: string }>(
       `select i.indisprimary as primary, i.indisunique as unique, c.relname as name, pg_get_indexdef(i.indexrelid) as def
          from pg_index i join pg_class c on c.oid = i.indexrelid where i.indrelid = 'purchase_order'::regclass order by i.indisprimary desc, c.relname`,
     );
-    expect(r).toHaveLength(4);
+    expect(r).toHaveLength(5);
     expect(r[0]).toMatchObject({ primary: true });
     expect(r[0]!.def).toMatch(/USING btree \(id\)$/);
     // 0028: 계정·주문 ID 두 열의 유일이 아닌 조건 없는 인덱스(account_id·id는 바뀌지 않아 HOT 갱신을 막지 않는다, data.md §5.1)
     expect(r[1]).toMatchObject({ primary: false, unique: false, name: 'purchase_order_account_idx' });
     expect(r[1]!.def).toMatch(/^CREATE INDEX purchase_order_account_idx ON (public\.)?purchase_order USING btree \(account_id, id\)$/);
-    expect(r[2]).toMatchObject({ primary: false, unique: true, name: 'purchase_order_hold_key' });
+    // 0043: 예매번호는 UNIQUE다(data.md purchase_order.booking_no, ADR-0388)
+    expect(r[2]).toMatchObject({ primary: false, unique: true, name: 'purchase_order_booking_no_key' });
+    expect(r[2]!.def).toMatch(/^CREATE UNIQUE INDEX purchase_order_booking_no_key ON (public\.)?purchase_order USING btree \(booking_no\)$/);
+    expect(r[3]).toMatchObject({ primary: false, unique: true, name: 'purchase_order_hold_key' });
     // 부분 인덱스가 아니다(모든 주문이 홀드 하나에 묶인다)
-    expect(r[2]!.def).toMatch(/^CREATE UNIQUE INDEX purchase_order_hold_key ON (public\.)?purchase_order USING btree \(hold_id\)$/);
+    expect(r[3]!.def).toMatch(/^CREATE UNIQUE INDEX purchase_order_hold_key ON (public\.)?purchase_order USING btree \(hold_id\)$/);
     // 조건 없는 인덱스다(모양은 purchase-migration.int.test.ts의 0011 시험이 본다)
-    expect(r[3]).toMatchObject({ primary: false, unique: false, name: 'purchase_order_session_idx' });
+    expect(r[4]).toMatchObject({ primary: false, unique: false, name: 'purchase_order_session_idx' });
   });
 
   test('0004: 같은 hold_id로 주문 행을 또 넣으면 23505(purchase_order_hold_key)이고, hold_id·purchase_session_id에 널을 넣으면 거절된다 [ASVS v5.0.0-2.3.4]', async () => {
@@ -1304,9 +1307,18 @@ describe('동시성(같은 주문의 두 전이)', () => {
 // ───────────────────────────── 원자성 ─────────────────────────────
 
 describe('원자성(Outbox 쓰기가 실패하면 함께 되돌아간다)', () => {
-  /** Outbox 일 파티션이 없는 날(기준 + 30일)의 시계: 그날 ID의 Outbox 행은 들어갈 파티션이 없어 실패한다 */
-  const farFuture = () => fresh(BASE_MS + 30 * DAY);
-  const NO_OUTBOX_PARTITION = /no partition of relation "outbox" found for row/;
+  // Outbox 넣기 실패는 outbox의 BEFORE INSERT 트리거로 넣고 시험 끝에 지운다. 예전에는 '파티션 없는 먼 날의 시계'로 넣었으나
+  // 일 파티션을 마이그레이션 뒤 실행기가 실제 시계로 만들게 되어(docs/devops.md §7.2) 그 날이 파티션에 들 수 있다
+  const OUTBOX_DOWN = /cifix2 outbox down/;
+  async function withOutboxDown<T>(run: () => Promise<T>): Promise<T> {
+    await admin.pool.query(`CREATE OR REPLACE FUNCTION cifix2_fail_outbox() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'cifix2 outbox down'; END $$`);
+    await admin.pool.query('CREATE TRIGGER cifix2_fail_outbox BEFORE INSERT ON outbox FOR EACH ROW EXECUTE FUNCTION cifix2_fail_outbox()');
+    try {
+      return await run();
+    } finally {
+      await admin.pool.query('DROP TRIGGER IF EXISTS cifix2_fail_outbox ON outbox');
+    }
+  }
 
   test('사건이 있는 전이(T4)에서 Outbox 쓰기가 실패하면 transition이 던지고 상태·event_seq·이력·Outbox가 바뀌지 않는다 [ASVS v5.0.0-2.3.3] [ASVS v5.0.0-16.5.3]', async () => {
     const s = fresh();
@@ -1314,23 +1326,23 @@ describe('원자성(Outbox 쓰기가 실패하면 함께 되돌아간다)', () =
     const before = await traceOf(o);
     expect(before.order).toMatchObject({ status: 'AUTHENTICATED', event_seq: 2 });
 
-    const err = await transit(farFuture(), step(o.id, 'T4', SAGA)).catch((e: unknown) => e);
+    const err = await withOutboxDown(() => transit(s, step(o.id, 'T4', SAGA)).catch((e: unknown) => e));
 
     expect(err).toBeInstanceOf(Error);
-    expect(messagesOf(err)).toMatch(NO_OUTBOX_PARTITION);
+    expect(messagesOf(err)).toMatch(OUTBOX_DOWN);
     expect(await traceOf(o)).toEqual(before);
-    // 그 뒤 정상 시계로는 같은 전이가 된다(되돌아간 뒤 번호 3을 다시 쓴다)
+    // 트리거를 지운 뒤에는 같은 전이가 된다(되돌아간 뒤 번호 3을 다시 쓴다)
     expect(applied(await transit(s, step(o.id, 'T4', SAGA))).seq).toBe(3);
   });
 
   test('createOrder에서 Outbox 쓰기가 실패하면 던지고 주문 행·항목·이력이 하나도 남지 않는다 [ASVS v5.0.0-2.3.3] [ASVS v5.0.0-16.5.3]', async () => {
-    const far = farFuture();
-    const o = newOrderInput(far.clock);
+    const s = fresh();
+    const o = newOrderInput(s.clock);
 
-    const err = await create(far, o).catch((e: unknown) => e);
+    const err = await withOutboxDown(() => create(s, o).catch((e: unknown) => e));
 
     expect(err).toBeInstanceOf(Error);
-    expect(messagesOf(err)).toMatch(NO_OUTBOX_PARTITION);
+    expect(messagesOf(err)).toMatch(OUTBOX_DOWN);
     expect(await traceOf(o)).toEqual({ order: undefined, items: [], history: [], outbox: [] });
   });
 });

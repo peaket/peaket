@@ -208,13 +208,34 @@ async function fakeServer(answer: (req: Record<string, unknown>) => Record<strin
   return { address: `127.0.0.1:${port}`, requests, close: () => server.forceShutdown() };
 }
 
+/** 미리 묻기에 쓰는 다른 주문(단언하는 요청과 섞이지 않게) */
+const WARM_ORDER = '0195f3a0-0000-7000-8000-000000000027';
+/** 미리 묻기 한도 [가정] */
+const WARM_TRIES = 10;
+
+/**
+ * 연결 미리 맺기(CIFIX-2 2.1, W12-pt36 P-T36 ③과 같은 꼴): 호출 마감은 min(deadlineMs, 300ms)이고 다시 묻지 않으므로
+ * (docs/features/payment.md 결제창 준비 300ms [가정]) 바쁜 러너에서 새 클라이언트의 첫 연결이 마감을 넘으면 단언할 호출이 PG_UNAVAILABLE이 된다.
+ * 단언 전에 같은 클라이언트로 다른 주문을 서버가 받을 때까지 묻고, 돌려준 위치 뒤의 요청만 본다.
+ * 차단기 없는 클라이언트에만 쓴다(차단기가 있으면 미리 묻기가 셈을 바꾼다)
+ */
+async function warmUp(c: GrpcPaymentCheckouts, requests: readonly Record<string, unknown>[]): Promise<number> {
+  for (let i = 0; i < WARM_TRIES; i += 1) {
+    await c.prepare(query({ orderId: WARM_ORDER }));
+    if (requests.some((r) => r.order_id === WARM_ORDER)) return requests.length;
+  }
+  throw new Error(`연결을 맺지 못함: 미리 묻기 ${WARM_TRIES}번 동안 서버가 요청을 받지 못했다`);
+}
+
 describe('GrpcPaymentCheckouts와 가짜 payment-svc', () => {
   test('PT27_요청의 pinned_pg·order_kind가 선을 지나고 답을 읽는다 [ASVS v5.0.0-2.2.3]', async () => {
     const srv = await fakeServer(() => portoneAnswer());
     const c = new GrpcPaymentCheckouts({ address: srv.address });
     try {
+      const from = await warmUp(c, srv.requests);
       expect(await c.prepare(query({ pinnedPg: 'PORTONE' }))).toMatchObject({ status: 'OK', pg: 'PORTONE' });
-      expect(srv.requests[0]).toMatchObject({ order_kind: 'ORDER_KIND_TICKET', pinned_pg: 'PG_PROVIDER_PORTONE', order_id: ORDER_ID, attempt_id: ATTEMPT_ID, amount: { krw: AMOUNT } });
+      expect(srv.requests).toHaveLength(from + 1);
+      expect(srv.requests[from]).toMatchObject({ order_kind: 'ORDER_KIND_TICKET', pinned_pg: 'PG_PROVIDER_PORTONE', order_id: ORDER_ID, attempt_id: ATTEMPT_ID, amount: { krw: AMOUNT } });
     } finally {
       c.close();
       srv.close();
@@ -225,8 +246,10 @@ describe('GrpcPaymentCheckouts와 가짜 payment-svc', () => {
     const srv = await fakeServer(() => tossAnswer());
     const c = new GrpcPaymentCheckouts({ address: srv.address });
     try {
+      const from = await warmUp(c, srv.requests);
       expect((await c.prepare(query())).status).toBe('OK');
-      expect(srv.requests[0]!.pinned_pg).toBe('PG_PROVIDER_UNSPECIFIED');
+      expect(srv.requests).toHaveLength(from + 1);
+      expect(srv.requests[from]!.pinned_pg).toBe('PG_PROVIDER_UNSPECIFIED');
     } finally {
       c.close();
       srv.close();
@@ -237,7 +260,10 @@ describe('GrpcPaymentCheckouts와 가짜 payment-svc', () => {
     const srv = await fakeServer(() => Object.assign(new Error('pg-unavailable'), { code: grpc.status.UNAVAILABLE, details: 'pg-unavailable', metadata: new grpc.Metadata() }) as grpc.ServiceError);
     const c = new GrpcPaymentCheckouts({ address: srv.address });
     try {
+      const from = await warmUp(c, srv.requests);
       expect(await c.prepare(query())).toEqual({ status: 'PG_UNAVAILABLE', reason: 'pg_unavailable' });
+      // 그 답은 서버가 요청을 받고 낸 것이다(연결 실패의 PG_UNAVAILABLE이 아니다)
+      expect(srv.requests.slice(from).map((r) => r.order_id)).toEqual([ORDER_ID]);
     } finally {
       c.close();
       srv.close();
@@ -331,7 +357,10 @@ describe('리뷰 고침 M3: 쓰임새 + 실제 클라이언트', () => {
     const c = new GrpcPaymentCheckouts({ address: srv.address });
     const fx = new StartFakes();
     try {
+      const from = await warmUp(c, srv.requests);
       expect(await useCase(fx, c).execute(startCommand())).toEqual({ status: 'REJECTED', reason: 'CHECKOUT_MISCONFIGURED' });
+      // 설정 오류는 서버의 답을 읽고 낸 것이다(연결 실패가 아니다)
+      expect(srv.requests).toHaveLength(from + 1);
       expect(fx.misconfiguredLogs).toEqual([{ reason: 'bad_answer' }]);
       expect(fx.started).toHaveLength(0);
     } finally {
@@ -347,7 +376,9 @@ describe('리뷰 고침 M3: 쓰임새 + 실제 클라이언트', () => {
     fx.committed = { status: 'COMMITTED', attemptId: ATTEMPT_ID };
     fx.attemptView = { attemptId: ATTEMPT_ID, orderId: ORDER_ID, pg: 'PORTONE' };
     try {
+      const from = await warmUp(c, srv.requests);
       expect(await useCase(fx, c).execute(startCommand())).toEqual({ status: 'REJECTED', reason: 'CHECKOUT_MISCONFIGURED' });
+      expect(srv.requests).toHaveLength(from + 1);
       expect(fx.misconfiguredLogs).toEqual([{ reason: 'bad_answer' }]);
       expect(fx.metrics).toEqual([{ pg: 'none', outcome: 'misconfigured' }]);
     } finally {

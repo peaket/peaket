@@ -3,7 +3,7 @@
 // docs/api/openapi.yaml ApprovalRequest.kind. 실제 Drizzle 저장소로 금액·상태 전이·409·멱등·부분 환불·입장 뒤 환급 시각을 본다.
 // ticket-svc·payment-svc는 기록 대역이다(이 시험은 purchase DB 기록과 실행 경계만 본다).
 import { randomUUID } from 'node:crypto';
-import { createDatabase, fakeClock, type Database } from '@peaket/platform';
+import { createDatabase, ensureOutboxPartitions, fakeClock, type Database } from '@peaket/platform';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { DrizzleOrderStore } from '../src/modules/booking/index.js';
 import { MemorySeatMap } from '../src/modules/inventory/index.js';
@@ -34,6 +34,8 @@ beforeAll(async () => {
   await migratePurchase(server.url);
   database = createDatabase({ url: server.url, profile: 'general', max: 8, applicationName: 'f063-approval-refund' });
   admin = createDatabase({ url: server.url, profile: 'general', max: 4, applicationName: 'f063-approval-refund-admin' });
+  // Outbox 일 파티션은 마이그레이션 뒤 실행기가 실제 시계로 만든다(docs/devops.md §7.2, docs/data.md Outbox 일 파티션). 이 파일의 시계(NOW) 날의 파티션을 따로 만든다
+  await ensureOutboxPartitions(admin, clock);
   seatMap = new MemorySeatMap();
 });
 

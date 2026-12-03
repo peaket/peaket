@@ -198,15 +198,36 @@ async function fakePaymentServer(answer: (req: Record<string, unknown>) => Recor
   return { address: `127.0.0.1:${port}`, requests, close: () => server.forceShutdown() };
 }
 
+/** 미리 묻기에 쓰는 다른 주문(단언하는 요청과 섞이지 않게) */
+const WARM_ORDER = '0195f3a0-0000-7000-8000-000000000028';
+/** 미리 묻기 한도 [가정] */
+const WARM_TRIES = 10;
+
+/**
+ * 연결 미리 맺기(CIFIX-2, W12-pt36 P-T36 ③과 같은 꼴): 승인 명령 마감은 min(deadlineMs, 200ms)이고 다시 묻지 않으므로
+ * (docs/architecture.md 시간 초과 표 '승인 명령 gRPC' 200ms [가정]) 바쁜 러너에서 새 클라이언트의 첫 연결이 마감을 넘으면 단언할 호출이 RETRYABLE이 된다.
+ * 단언 전에 같은 클라이언트로 다른 주문을 서버가 받을 때까지 묻고, 돌려준 위치 뒤의 요청만 본다.
+ * 플랫폼 gRPC 채널은 지역 subchannel 풀(grpc.use_local_subchannel_pool)이라 다른 클라이언트로 데워도 이 클라이언트의 연결은 서지 않는다.
+ * 차단기 없는 클라이언트에만 쓴다(차단기가 있으면 미리 묻기가 셈을 바꾼다)
+ */
+async function warmUp(c: GrpcPaymentConfirms, requests: readonly Record<string, unknown>[]): Promise<number> {
+  for (let i = 0; i < WARM_TRIES; i += 1) {
+    await c.confirm(tossCommand({ orderId: WARM_ORDER }));
+    if (requests.some((r) => r.order_id === WARM_ORDER)) return requests.length;
+  }
+  throw new Error(`연결을 맺지 못함: 미리 묻기 ${WARM_TRIES}번 동안 서버가 요청을 받지 못했다`);
+}
+
 describe('GrpcPaymentConfirms와 가짜 payment-svc(리뷰 고침 H1·낮음)', () => {
   test('H1_답을 받으면 ACCEPTED(결과 이름)이고, 보내기 전 표시(beforeSend)를 보내기 바로 전에 한 번 부른다. 요청은 order_id·attempt_id·pg·toss.payment_key·amount.krw다', async () => {
     const order: string[] = [];
-    const srv = await fakePaymentServer(() => {
-      order.push('server');
+    const srv = await fakePaymentServer((req) => {
+      if (req.order_id !== WARM_ORDER) order.push('server');
       return { result: 'CONFIRM_RESULT_IN_PROGRESS', payment_id: 'p1' };
     });
     const c = new GrpcPaymentConfirms({ address: srv.address });
     try {
+      const from = await warmUp(c, srv.requests);
       const out = await c.confirm(tossCommand(), {
         beforeSend: async () => {
           order.push('beforeSend');
@@ -214,11 +235,11 @@ describe('GrpcPaymentConfirms와 가짜 payment-svc(리뷰 고침 H1·낮음)', 
       });
       expect(out).toEqual({ status: 'ACCEPTED', result: 'IN_PROGRESS' });
       expect(order).toEqual(['beforeSend', 'server']);
-      expect(srv.requests).toHaveLength(1);
-      expect(srv.requests[0]).toMatchObject({ order_id: ORDER_ID, attempt_id: ATTEMPT_ID, pg: 'PG_PROVIDER_TOSS', toss: { payment_key: PAYMENT_KEY }, amount: { krw: AMOUNT } });
+      expect(srv.requests).toHaveLength(from + 1);
+      expect(srv.requests[from]).toMatchObject({ order_id: ORDER_ID, attempt_id: ATTEMPT_ID, pg: 'PG_PROVIDER_TOSS', toss: { payment_key: PAYMENT_KEY }, amount: { krw: AMOUNT } });
       // 포트원은 portone 칸(payment_id = pg_order_ref·tx_id·payment_token)
       await c.confirm(portoneCommand());
-      expect(srv.requests[1]).toMatchObject({ pg: 'PG_PROVIDER_PORTONE', portone: { payment_id: PORTONE_PAYMENT_ID, tx_id: TX_ID, payment_token: PAYMENT_TOKEN } });
+      expect(srv.requests[from + 1]).toMatchObject({ pg: 'PG_PROVIDER_PORTONE', portone: { payment_id: PORTONE_PAYMENT_ID, tx_id: TX_ID, payment_token: PAYMENT_TOKEN } });
     } finally {
       c.close();
       srv.close();
@@ -229,10 +250,12 @@ describe('GrpcPaymentConfirms와 가짜 payment-svc(리뷰 고침 H1·낮음)', 
     const srv = await fakePaymentServer(() => ({ result: 'CONFIRM_RESULT_IN_PROGRESS', payment_id: 'p1' }));
     const c = new GrpcPaymentConfirms({ address: srv.address });
     try {
+      const from = await warmUp(c, srv.requests);
       await c.confirm({ ...tossCommand(), entryOpensAtMs: 1_800_000_000_123 });
-      expect(srv.requests[0]).toMatchObject({ entry_opens_at: { seconds: 1_800_000_000, nanos: 123_000_000 } });
+      expect(srv.requests[from]).toMatchObject({ order_id: ORDER_ID, entry_opens_at: { seconds: 1_800_000_000, nanos: 123_000_000 } });
       await c.confirm(tossCommand());
-      expect(srv.requests[1]!.entry_opens_at).toBeNull();
+      expect(srv.requests).toHaveLength(from + 2);
+      expect(srv.requests[from + 1]!.entry_opens_at).toBeNull();
     } finally {
       c.close();
       srv.close();
@@ -243,8 +266,9 @@ describe('GrpcPaymentConfirms와 가짜 payment-svc(리뷰 고침 H1·낮음)', 
     const srv = await fakePaymentServer(() => ({ result }));
     const c = new GrpcPaymentConfirms({ address: srv.address });
     try {
+      const from = await warmUp(c, srv.requests);
       expect(await c.confirm(tossCommand())).toEqual({ status: 'REJECTED', reason: 'unexpected' });
-      expect(srv.requests).toHaveLength(1);
+      expect(srv.requests).toHaveLength(from + 1);
     } finally {
       c.close();
       srv.close();
