@@ -1,5 +1,6 @@
 # F-09-4 CloudFront·WAF·응답 헤더(T3). 정본: docs/infra.md §4.1·§9 WAF 규칙표, docs/infra.md:333~352·:538~578.
 # 값의 원천은 같은 폴더의 edge-plan.json이다. 배포 여덟·캐시 정책·응답 헤더 정책·웹 ACL 이름이 1:1이다.
+# 시청자 최소 TLS(minimum_protocol_version)는 값의 원천이 edge-plan.json이지만, Trivy가 jsondecode를 풀지 못해 글자로 적는다(ADR-0417 결정 3, 같은지는 D-T37이 본다).
 # 실제 배포(apply)는 AWS 계정·ACM·로그 버킷이 생긴 뒤(T4)이고, 이 파일은 terraform validate까지만 확인한다.
 # WAF(CLOUDFRONT 범위)는 us-east-1에서만 만들 수 있다. 이 모듈을 부르는 스택은 us-east-1 provider 별칭을 넘긴다.
 locals {
@@ -729,7 +730,7 @@ resource "aws_cloudfront_distribution" "www" {
   viewer_certificate {
     acm_certificate_arn      = var.certificate_arn
     ssl_support_method       = "sni-only"
-    minimum_protocol_version = local.edge.tls.viewerMinimumProtocolVersion
+    minimum_protocol_version = "TLSv1.2_2021"
   }
 }
 
@@ -786,7 +787,7 @@ resource "aws_cloudfront_distribution" "queue" {
   viewer_certificate {
     acm_certificate_arn      = var.certificate_arn
     ssl_support_method       = "sni-only"
-    minimum_protocol_version = local.edge.tls.viewerMinimumProtocolVersion
+    minimum_protocol_version = "TLSv1.2_2021"
   }
 }
 
@@ -842,7 +843,7 @@ resource "aws_cloudfront_distribution" "queue_files" {
   viewer_certificate {
     acm_certificate_arn      = var.certificate_arn
     ssl_support_method       = "sni-only"
-    minimum_protocol_version = local.edge.tls.viewerMinimumProtocolVersion
+    minimum_protocol_version = "TLSv1.2_2021"
   }
 }
 
@@ -899,7 +900,7 @@ resource "aws_cloudfront_distribution" "api" {
   viewer_certificate {
     acm_certificate_arn      = var.certificate_arn
     ssl_support_method       = "sni-only"
-    minimum_protocol_version = local.edge.tls.viewerMinimumProtocolVersion
+    minimum_protocol_version = "TLSv1.2_2021"
   }
 }
 
@@ -956,7 +957,7 @@ resource "aws_cloudfront_distribution" "partner" {
   viewer_certificate {
     acm_certificate_arn      = var.certificate_arn
     ssl_support_method       = "sni-only"
-    minimum_protocol_version = local.edge.tls.viewerMinimumProtocolVersion
+    minimum_protocol_version = "TLSv1.2_2021"
   }
 }
 
@@ -1013,7 +1014,7 @@ resource "aws_cloudfront_distribution" "console" {
   viewer_certificate {
     acm_certificate_arn      = var.certificate_arn
     ssl_support_method       = "sni-only"
-    minimum_protocol_version = local.edge.tls.viewerMinimumProtocolVersion
+    minimum_protocol_version = "TLSv1.2_2021"
   }
 }
 
@@ -1057,7 +1058,7 @@ resource "aws_cloudfront_distribution" "scanner" {
   viewer_certificate {
     acm_certificate_arn      = var.certificate_arn
     ssl_support_method       = "sni-only"
-    minimum_protocol_version = local.edge.tls.viewerMinimumProtocolVersion
+    minimum_protocol_version = "TLSv1.2_2021"
   }
 }
 
@@ -1100,6 +1101,6 @@ resource "aws_cloudfront_distribution" "developers" {
   viewer_certificate {
     acm_certificate_arn      = var.certificate_arn
     ssl_support_method       = "sni-only"
-    minimum_protocol_version = local.edge.tls.viewerMinimumProtocolVersion
+    minimum_protocol_version = "TLSv1.2_2021"
   }
 }
