@@ -1,8 +1,8 @@
 // 웹 푸시 구독·로그아웃 차례 실제 서버 연결 시험(BUILD_ORDER GAT-040, F-05-1 계획 §8, docs/architecture.md §8.6 4의 4,
 // docs/frontend.md §6 FE-T47·FE-T48·FE-T43 서버 쪽, docs/features/notify.md §3.4·§4.7, docs/features/offline-gate.md §11 O-T48 core 쪽).
 // 가짜 API로 끝내지 않는다: 웹의 화면 흐름 모듈(apps/web features/web-push/flow.ts·features/session-cleanup/routine.ts)을 동적으로 가져와
-// 로컬 게이트웨이 대역(apps/web/scripts/local-fan-gateway.mjs, coreUrl) → 실제 core-svc HTTP 앱(알림 저장소는 실제 DrizzleFanNotifyStore)
-// → 실제 PostgreSQL 18(core 마이그레이션)로 잇는다. 입장 키 알림 내부 입구도 같은 앱에 보내 작업 행 수를 DB에서 센다.
+// 로컬 게이트웨이 대역(apps/web/scripts/local-fan-gateway.mjs, coreUrl) → 실제 core-svc HTTP 앱(DB 조립: 팬 경로는 core_app, 발송기는 core_notify 로그인)
+// → 실제 PostgreSQL 18(core 마이그레이션)로 잇는다. 발송기는 알림함을 같은 트랜잭션에 쓰므로 DB 저장소끼리만 조립한다(docs/data.md §2 ⑥, ADR-0390). 입장 키 알림 내부 입구도 같은 앱에 보내 작업 행 수를 DB에서 센다.
 // - 실제가 아닌 것: 브라우저의 푸시 서비스(고정 구독을 주는 PushManager 대역), 메일·푸시 대행사(Fake*Transport), 수신자 찾기(메모리),
 //   서버 로그아웃(앱 서버 POST /logout 대역: 차례만 기록), DNS 찾기(공개 주소를 준다).
 import 'reflect-metadata';
@@ -12,10 +12,11 @@ import { createDatabase, createService, type Database, ensureMonthlyPartitions, 
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
-import { DrizzleFanNotifyStore, FakeMailTransport, FakePushTransport, MemoryRecipientDirectory, type FanNotifyWiring } from '../src/modules/notify/index.js';
-import { FakeIdentity } from '../test/support.js';
+import { FakeMailTransport, FakePushTransport, MemoryRecipientDirectory, type FanNotifyWiring } from '../src/modules/notify/index.js';
+import { FakeIdentity, testMedia } from '../test/support.js';
 import { OPTOUT_KEY, vapidKeys } from '../test/fan-notify-support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
+import { ensureNotifyLogin, loginFor } from './roles.js';
 
 const web = (p: string) => new URL(`../../../apps/web/${p}`, import.meta.url).href;
 const ISS = 'https://identity.f051-push.test';
@@ -38,6 +39,9 @@ interface WebFlow {
 
 let pg: PostgresContainer;
 let admin: Database;
+let appDb: Database;
+let notifyDb: Database;
+let partnerDb: Database;
 let svc: Awaited<ReturnType<typeof createService>>;
 let gateway: { url: string; close(): Promise<void> };
 let flow: WebFlow;
@@ -94,8 +98,11 @@ beforeAll(async () => {
   admin = createDatabase({ url: pg.url, applicationName: 'core-svc-web-push-wiring-int', max: 6 });
   await ensureMonthlyPartitions(admin, systemClock, { table: 'notification_delivery', key: 'timestamptz' });
   for (const a of [ACCOUNT_A, ACCOUNT_B]) recipients.rows.set(a, { accountId: a, status: 'ACTIVE', verified: true, locale: 'ko', email: `${a.slice(0, 8)}@example.com` });
+  // 운영과 같은 역할의 연결: 팬 경로(구독 등록·해제) core_app, 발송기(내부 입구·작업·알림함 쓰기) core_notify
+  appDb = await loginFor(admin, pg, 'core_app_web_push', 'core_app', 4);
+  partnerDb = await loginFor(admin, pg, 'core_partner_web_push', 'core_partner', 2);
+  notifyDb = createDatabase({ url: await ensureNotifyLogin(admin, pg), applicationName: 'core-svc-web-push-notify', max: 4 });
   const wiring: FanNotifyWiring = {
-    store: new DrizzleFanNotifyStore(admin),
     mail: new FakeMailTransport(),
     push: new FakePushTransport(),
     recipients,
@@ -105,7 +112,7 @@ beforeAll(async () => {
   };
   svc = await createService({
     name: 'core-svc',
-    module: AppModule.register({ memory: true, notify: { fanNotify: wiring, env: { PEAKET_ENV: 'ci', PEAKET_INTERNAL_TOKEN: INTERNAL_TOKEN } } }),
+    module: AppModule.register({ database: appDb, notifyDatabase: notifyDb, partnerDatabase: partnerDb, media: testMedia(), notify: { fanNotify: wiring, env: { PEAKET_ENV: 'ci', PEAKET_INTERNAL_TOKEN: INTERNAL_TOKEN } } }),
     env: { PEAKET_ENV: 'ci', PORT: '0', PEAKET_MANAGEMENT_PORT: '0' },
     clock: fakeClock({ now: Date.parse('2026-11-23T09:00:05.000Z') }),
     logDestination: quiet(),
@@ -135,6 +142,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await gateway?.close().catch(() => {});
   await svc?.close().catch(() => {});
+  await Promise.allSettled([appDb?.close(), notifyDb?.close(), partnerDb?.close()]);
   await admin?.close().catch(() => {});
   pg?.stop();
 });

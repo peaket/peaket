@@ -3,7 +3,7 @@
 // 내려받기는 이력(attendee_export)과 Outbox가 한 트랜잭션이라 Outbox 쓰기가 실패하면(파티션 없는 날) 이력도 남지 않는다.
 // 저장은 운영과 같은 파트너 DB 역할(core_partner, 행 보안)로 하고, 확인은 관리자 풀의 직접 SQL로 읽는다.
 import 'reflect-metadata';
-import { createDatabase, fakeClock, type Database } from '@peaket/platform';
+import { createDatabase, ensureOutboxPartitions, fakeClock, type Database } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -74,6 +74,8 @@ beforeAll(async () => {
   pg = await startPostgres();
   await migrateCore(pg.url);
   admin = createDatabase({ url: pg.url, applicationName: 'core-svc-export-outbox-admin', max: 2 });
+  // Outbox 일 파티션은 마이그레이션 뒤 실행기가 실제 시계로 만든다(docs/devops.md §7.2, docs/data.md Outbox 일 파티션). 시험은 가짜 시계 날의 파티션을 따로 만든다
+  await ensureOutboxPartitions(admin, clock);
   partner = await loginFor(admin, pg, 'core_partner_export_outbox', 'core_partner', 2);
 });
 afterAll(async () => {

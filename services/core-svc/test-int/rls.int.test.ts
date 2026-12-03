@@ -98,15 +98,31 @@ describe('AZ-T5 파트너 전용 DB 사용자', () => {
     const denied = async (fn: Parameters<Database['transaction']>[0]) => expect(partner.transaction(fn, { tenantId: A })).rejects.toMatchObject({ cause: { code: '42501' } });
     await denied(async (tx) => tx.update(production).set({ saleApprovedAt: new Date() }));
     await denied(async (tx) => tx.update(production).set({ promoterId: B }));
-    await denied(async (tx) => tx.update(production).set({ title: '바꿈' }));
+    // 0060이 공연명 등을 열었어도(아래) 공개본 설명·판매 중지 칸은 여전히 닫혀 있다(0060 머리 주석 '넓히지 않는다')
+    await denied(async (tx) => tx.update(production).set({ description: '바꿈' }));
+    await denied(async (tx) => tx.update(production).set({ suspendedAt: new Date() }));
     await denied(async (tx) => tx.update(event).set({ status: 'CANCELLED' }));
+    // 0060(SCR-021, openapi updatePartnerProduction, docs/planning/03 §2.14 T7, ADR-0198 결정 1): 공연명은 파트너가 바로 고친다. 자기 테넌트 행만 바뀐다
+    const [before] = await admin.db.select({ a: production.title }).from(production).where(sql`${production.id} = ${PROD_A}`);
+    const [otherBefore] = await admin.db.select({ b: production.title }).from(production).where(sql`${production.id} = ${PROD_B}`);
+    const renamed = await partner.transaction(async (tx) => tx.update(production).set({ title: '바꿈' }).where(sql`true`).returning({ id: production.id }), { tenantId: A });
+    expect(renamed.map((r) => r.id)).toEqual([PROD_A]);
+    const [otherAfter] = await admin.db.select({ b: production.title }).from(production).where(sql`${production.id} = ${PROD_B}`);
+    expect(otherAfter).toEqual(otherBefore);
+    await admin.db.update(production).set({ title: before!.a }).where(sql`${production.id} = ${PROD_A}`);
   });
 
   // 판매자 표는 0034부터 파트너가 자기 행을 읽는다(ADR-0327 결정 1·11·13). 그 범위는 아래 'AZ-T5 판매자 표 ①~⑦'이 본다
+  // 0050은 판매 승인 요청의 readState가 등록 아티스트를 읽게 production_artist SELECT를, 0060은 다른 이름 내리기의 WHERE 칸만 search_alias SELECT를 열었다.
+  // 별칭의 글·ID·작성자 칸은 여전히 닫혀 있다
   test('[ASVS v5.0.0-8.4.1] 리뷰 재현: 코드가 쓰지 않는 표는 읽지 못한다(승인 전 공연 별칭·출연진)', async () => {
     const denied = async (fn: Parameters<Database['transaction']>[0]) => expect(partner.transaction(fn, { tenantId: A })).rejects.toMatchObject({ cause: { code: '42501' } });
     await denied(async (tx) => tx.select({ id: searchAlias.id }).from(searchAlias));
-    await denied(async (tx) => tx.select({ id: productionArtist.artistId }).from(productionArtist));
+    await denied(async (tx) => tx.select({ alias: searchAlias.alias }).from(searchAlias));
+    await denied(async (tx) => tx.select({ by: searchAlias.createdBy }).from(searchAlias));
+    // 열린 칸: 0060의 search_alias 네 칸, 0050의 production_artist 읽기
+    await expect(partner.transaction(async (tx) => tx.select({ k: searchAlias.targetKind, t: searchAlias.targetId, s: searchAlias.source, r: searchAlias.removedAt }).from(searchAlias), { tenantId: A })).resolves.toEqual(expect.any(Array));
+    await expect(partner.transaction(async (tx) => tx.select({ id: productionArtist.artistId }).from(productionArtist), { tenantId: A })).resolves.toEqual(expect.any(Array));
   });
 
   test('[ASVS v5.0.0-8.4.1] 리뷰 재현: 임시 표로 함수의 대상을 바꿔치지 못한다', async () => {

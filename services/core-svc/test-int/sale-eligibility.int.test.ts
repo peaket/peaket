@@ -733,12 +733,14 @@ describe('시작 파일(main.ts)과 relay 정비 일 조립', () => {
       { cwd: SERVICE_DIR, env: { ...base, URL: pg.url }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
     );
     const line = out.split('\n').find((l) => l.startsWith('{"tasks"'))!;
-    // 후기 정비 일은 review-temp-block-expire(매일) → review-purge-legacy(정비 시간, I-T83 ⑧, W8-audit2a 리뷰 A2) 차례다
+    // 후기 정비 일은 review-temp-block-expire(매일) → review-report-retention(매일, 처리 뒤 1년 지난 신고 지우기, F-07-11 AC-09·docs/data.md content_report)
+    // → review-purge-legacy(정비 시간, I-T83 ⑧, W8-audit2a 리뷰 A2) 차례다
     expect(JSON.parse(line)).toMatchObject({
       tasks: [
         ['sale-eligibility-purge', 'daily'],
         ['sale-eligibility-copy', 'daily'],
         ['review-temp-block-expire', 'daily'],
+        ['review-report-retention', 'daily'],
         ['review-purge-legacy', 'window'],
         // BAT-455 알림 표 정비 넷(월 파티션·90일 지난 파티션·끝난 구독·7일 지난 중복 키)
         ['notification-delivery-partitions', 'daily'],
