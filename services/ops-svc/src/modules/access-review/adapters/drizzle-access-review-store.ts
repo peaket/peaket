@@ -102,7 +102,17 @@ export class DrizzleAccessReviewStore implements AccessFindingEvidenceStore, Acc
       runs[r.result] = Number(r.n);
       if (r.result === 'SUCCESS' && r.last_at !== null) lastSuccessAtMs = ms(r.last_at);
     }
+    const purgeRows = (await db.execute(sql`
+      select result, count(*)::int as n, coalesce(sum(purged), 0)::bigint as purged, max(finished_at) as last_at
+      from admin_data_access_purge_run group by result`)).rows as { result: 'SUCCESS' | 'FAILURE'; n: number | string; purged: number | string; last_at: Date | string | null }[];
+    const purge = { runs: { SUCCESS: 0, FAILURE: 0 }, purged: 0, lastSuccessAtMs: null as number | null };
+    for (const r of purgeRows) {
+      purge.runs[r.result] = Number(r.n);
+      purge.purged += Number(r.purged);
+      if (r.result === 'SUCCESS' && r.last_at !== null) purge.lastSuccessAtMs = ms(r.last_at);
+    }
     return {
+      purge,
       overdue: overdue?.overdue === true,
       findings: ACCESS_FINDING_RULE_NAMES.map((rule) => ({ rule, total: Number(byRule.get(rule)?.total ?? 0), open: Number(byRule.get(rule)?.open ?? 0) })),
       runs,

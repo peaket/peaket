@@ -48,7 +48,8 @@ function row(over: Partial<AdminDataAccessRow>): AdminDataAccessRow {
     actorRole: 'commander',
     promoterId: null,
     action: 'DOWNLOAD',
-    targetKind: 'ATTENDEE_LIST',
+    // 관제 계정(파트너 없음)의 내려받기라 ATTENDEE_LIST(파트너 필수)가 아닌 배송 명단으로 둔다
+    targetKind: 'SHIPPING_LIST',
     eventId: '0194f065-0000-7000-8000-00000000e001',
     filter: { status: 'PAID' },
     occurredAtMs,

@@ -66,3 +66,25 @@ F-04-19의 후보 계산 스케줄러는 `ops-svc` 프로세스 안의 1시간 �
 - **T4로 남긴 것**: (1) `ops-svc` 이미지에 `inv-forensics` `dist`가 없고 `services/inv-forensics/Dockerfile`도 아직 없다. 실행하려면 CLI를 같은 이미지에 넣거나 별도 실행 이미지를 만들어야 한다. (2) 실제 ClickHouse `inv_reader` URL·자격과 `PEAKET_INV_FORENSICS_CLI` 경로 주입. (3) 승격 이미지 다이제스트 고정. (4) 실제 회차로 T+60·1시간·판매 종료 중단 확인.
 - **나중에 CronJob으로 나눌 때**: `peaket-jobs` recursive Application이 이 디렉터리를 그대로 적용하므로, 위 T4가 풀리고 일회 실행 진입점(`node dist/... tick`)이 생기면 `suspend: true`로 먼저 넣고 실제 동기화·실행을 확인한 뒤 `suspend`를 푼다. 그때도 `concurrencyPolicy: Forbid`와 `activeDeadlineSeconds`를 둔다.
 - **시험**: `services/ops-svc/test/inv-forensics-cli.test.ts`·`investigation-cluster-scheduler.test.ts`가 가짜 spawn·가짜 시계로 CLI 인자·시간 제한·T+60·1시간 판 더하기·자동 재시도·판매 종료 중단을 본다. 실제 ClickHouse·S3·클러스터는 부르지 않는다.
+
+# access-review-sweep — 접속기록 하루 탐지(F-06-5 OPS-275)
+
+접속기록 매일 이상 탐지(FR-064, internal-management-plan §4.2)를 돌리는 CronJob이다. 결정은 [ADR-0405](../../docs/adr/0405-access-review-sources-and-runner.md) 결정 5다.
+
+- 파일: `access-review.yaml`(ConfigMap `access-review-policy`, ExternalSecret `ops-access-review-secrets`, CronJob `access-review-sweep`, 매일 16:00 UTC = 01:00 KST [가정]). 셋 다 `platform` 네임스페이스다.
+- 명령: ops-svc 이미지의 일회 진입점 `node --import @peaket/platform/telemetry/register dist/jobs/access-review-sweep.js`(package.json `access-review:sweep`). 끝 코드 0 성공·건너뜀, 1 탐지 실패, 2 설정 오류.
+- 결과: ops DB `access_review_run`에 한 줄씩 남는다. 지표 `access_review_*`는 상시 ops-svc 파드가 이 표를 읽어 내고, 경보는 `deploy/platform/observability/alerts/access-review.yaml`이다(26시간 무성공·실패·월말 미완료 SEV3).
+- 정책 값: `workSchedule`(근무 일정 JSON, 관리 책임자)과 `allowedCidrs`(허용 IP, 플랫폼 책임자, gw-ops `peaket-ops-allow`의 `cidrs`와 같은 값)은 `<운영 전 지정>`이라 저장소에서는 비어 있다. 비어 있으면 `OFF_HOURS`·`OUTSIDE_IP`를 건너뛰고 실행 기록의 `rules_unconfigured`에 남는다.
+- **T4 전에는 `suspend: true`다.** 풀기 전에 할 일: (1) 서명된 ops-svc 이미지 다이제스트로 `image`를 고정한다. (2) Secrets Manager `peaket/ops-access-review/database-url`에 `ops_app` 멤버 로그인 역할의 DSN을 넣는다. (3) `platform` 네임스페이스 → identity-svc 업무 gRPC(`AdminAccountService/ListAdminAccounts`)와 ops DB로 가는 메시·네트워크 허용을 더한다. (4) `deploy/workloads/ops-svc/values.yaml`의 `service.env`에 `PEAKET_ACCESS_REVIEW_RUNNER: cronjob`을 같은 커밋에 넣어 앱 안 하루 타이머를 끈다(겹쳐도 결과는 같지만 일을 두 번 한다). `tools/ci/ops-275-t3.test.mjs`가 이 짝을 본다.
+- 정적 시험: `node --test tools/ci/ops-275-t3.test.mjs`.
+
+# access-log-purge — 접속기록 보존 끝 파기(F-06-5 OPS-275 잔여)
+
+`admin_data_access`의 `retain_until`(접근 + 2년)이 지난 행을 감사 사슬을 깨지 않고 지우는 CronJob이다. 설계는 `docs/review/plans/W8-audit2b.md` §6 'T4 설계', 표·역할은 ops 마이그레이션 0056, 정본 서술은 `docs/data.md` '관리 계정 개인정보 열람·내려받기 기록'의 '파기'다.
+
+- 파일: `access-log-purge.yaml`(ExternalSecret `ops-audit-purge-secrets`, CronJob `access-log-purge`, 매일 19:30 UTC = 04:30 KST [가정]). 명령은 ops-svc 이미지의 `dist/jobs/access-log-purge.js`(package.json `access-log:purge`).
+- 순서(한 트랜잭션): 체인 `ADMIN_DATA_ACCESS_PURGED` → `admin_data_access_purge` 행 → `admin_data_access` 행 지우기. 커밋 전에 실패하면 아무것도 남지 않고 다음 실행이 다시 한다. 체인 검증은 행이 없으면 파기 기록의 행 해시로 대조한다.
+- 역할: DSN의 로그인 역할은 `ops_audit_purge_login`(표 권한 없음)이고 작업이 트랜잭션마다 `SET LOCAL ROLE ops_audit_purge`를 한다. `ops_app`은 `admin_data_access`를 고치거나 지우지 못한다.
+- **첫 배포는 드라이런**(`PEAKET_ACCESS_LOG_PURGE_DRY_RUN: "true"`, 대상 수만 센다)이고, **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 서명된 ops-svc 이미지 다이제스트 고정 (2) Secrets Manager `peaket/ops-audit-purge/database-url`에 `ops_audit_purge_login` DSN(비밀번호는 출시 때 정한다) (3) `platform` → ops DB 네트워크 허용. 실제로 지우는 것은 드라이런 결과(`admin_data_access_purge_run.candidates`)를 본 뒤 값을 `"false"`로 바꾸는 별도 커밋이다.
+- 지표·경보: 상시 ops-svc 파드가 `admin_data_access_purge_run`을 읽어 `admin_data_access_purge_runs_total{result}`·`admin_data_access_purged_total`·`admin_data_access_purge_last_success_timestamp_seconds`를 낸다. 한 번이라도 성공한 뒤 26시간 넘게 성공이 없으면 SEV2, 실패 실행이 생기면 SEV2(`deploy/platform/observability/alerts/access-review.yaml`). 한 번도 돌지 않은 환경은 울리지 않으므로, 켠 뒤 첫 성공을 눈으로 확인한다.
+- 정적 시험: `node --test tools/ci/ops-275-t3.test.mjs`(⑥). DB 시험: `services/ops-svc/test-int/access-log-purge.int.test.ts`.

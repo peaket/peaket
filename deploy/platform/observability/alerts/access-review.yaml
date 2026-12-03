@@ -50,3 +50,30 @@ spec:
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-21.md
             dashboard_url: /d/peaket-svc-ops-svc
             description: '하루 탐지 실행이 FAILURE로 끝났다(access_review_run.reason: CONFIG_INVALID 또는 ERROR). 다음 실행 전에 까닭을 고치지 않으면 그날의 이상 건이 다음 날 점검 목록에 오르지 않는다.'
+    - name: access-log-purge
+      interval: 30s
+      rules:
+        - alert: admin_data_access_purge_stale
+          # 보존 끝 파기(CronJob access-log-purge, 드라이런 포함)의 마지막 성공이 26시간을 넘으면 SEV2(W8-audit2b 계획 §6 'T4 설계' 5).
+          # 한 번도 돌지 않은 환경(0)은 보지 않는다: CronJob을 켜기 전(T4)의 local·ci·스테이징에서 늘 울리지 않게 한다
+          expr: max(admin_data_access_purge_last_success_timestamp_seconds) > 0 and time() - max(admin_data_access_purge_last_success_timestamp_seconds) > 26 * 3600
+          for: 10m
+          labels:
+            severity: sev2
+            kind: legal
+          annotations:
+            summary: 접속기록 보존 끝 파기가 26시간 넘게 성공하지 않았다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-21.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: '보존 기간(2년)이 끝난 접속기록은 5일 안에 파기한다(internal-management-plan §5). 파기 CronJob의 마지막 성공이 26시간을 넘었다. admin_data_access_purge_run과 Job 로그를 본다.'
+        - alert: admin_data_access_purge_failed
+          expr: max(increase(admin_data_access_purge_runs_total{result="failure"}[1h])) > 0
+          for: 0m
+          labels:
+            severity: sev2
+            kind: legal
+          annotations:
+            summary: 접속기록 보존 끝 파기가 실패했다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-21.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: '파기 실행이 FAILURE로 끝났다. 커밋 전에 실패한 배치는 증거·행 모두 남지 않으므로 다음 실행이 다시 한다. 권한(ops_audit_purge)·체인 머리 잠금·DB 연결을 본다.'

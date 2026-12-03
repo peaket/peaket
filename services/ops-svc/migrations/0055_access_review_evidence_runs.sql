@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS "access_review_run" (
   "finished_at" timestamp with time zone NOT NULL,
   CONSTRAINT "access_review_run_runner_check" CHECK ("runner" in ('CRONJOB', 'IN_PROCESS')),
   CONSTRAINT "access_review_run_result_check" CHECK ("result" in ('SUCCESS', 'FAILURE', 'SKIPPED')),
-  CONSTRAINT "access_review_run_reason_check" CHECK (("result" = 'SUCCESS' and "reason" is null) or ("result" <> 'SUCCESS' and "reason" in ('NO_REVIEWER', 'CONFIG_INVALID', 'ERROR'))),
+  CONSTRAINT "access_review_run_reason_check" CHECK (("result" = 'SUCCESS' and "reason" is null) or ("result" <> 'SUCCESS' and "reason" is not null and "reason" in ('NO_REVIEWER', 'CONFIG_INVALID', 'ERROR'))),
   CONSTRAINT "access_review_run_period_check" CHECK ("period" is null or "period" ~ '^\d{4}-(0[1-9]|1[0-2])$'),
   CONSTRAINT "access_review_run_counts_check" CHECK ("findings_created" >= 0 and "findings_skipped" >= 0),
   CONSTRAINT "access_review_run_rules_check" CHECK ("rules_unconfigured" <@ '{OFF_HOURS,OUTSIDE_IP}'::text[]),

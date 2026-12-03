@@ -17,6 +17,13 @@ export {
   type AdminDataAccessTargetKind,
 } from './data-access.js';
 export {
+  ADMIN_DATA_ACCESS_PURGE_BATCH,
+  ADMIN_DATA_ACCESS_PURGE_RECORD_TYPE,
+  DrizzleAdminDataAccessPurger,
+  type AdminDataAccessPurgeOptions,
+  type AdminDataAccessPurgeRun,
+} from './data-access-purge.js';
+export {
   AUDIT_BACKGROUND,
   AUDIT_CHECKPOINTS,
   AUDIT_INTAKE,

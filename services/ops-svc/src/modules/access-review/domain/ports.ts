@@ -52,6 +52,14 @@ export interface AccessReviewSignalSnapshot {
   readonly runs: Readonly<Record<AccessReviewRunResult, number>>;
   /** 마지막 성공 실행이 끝난 시각. 없으면 null */
   readonly lastSuccessAtMs: number | null;
+  /** 접속기록 보존 끝 파기(admin_data_access_purge_run, 0056). 없으면 그 지표를 내지 않는다 */
+  readonly purge?: {
+    readonly runs: Readonly<Record<'SUCCESS' | 'FAILURE', number>>;
+    /** 실제로 지운 행 수 합(드라이런은 0) */
+    readonly purged: number;
+    /** 마지막 성공 실행(드라이런 포함)이 끝난 시각. 없으면 null */
+    readonly lastSuccessAtMs: number | null;
+  };
 }
 
 export interface AccessReviewSignalSource {

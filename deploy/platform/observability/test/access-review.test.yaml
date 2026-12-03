@@ -72,3 +72,36 @@ tests:
           - labels: 'ALERTS{alertname="access_review_sweep_failed",alertstate="firing",kind="hygiene",severity="sev3"}'
             value: 1
 
+  - name: 'OPS-275 ⑱ ④ 파기는 한 번이라도 성공한 뒤 26시간을 넘은 채 10분이면 SEV2 legal이고, 실패 실행은 바로 SEV2다'
+    interval: 15s
+    input_series:
+      # 시험 시계 1초에 마지막 성공(0보다 크다). 93,601초(26시간 1초)부터 26시간을 넘는다
+      - series: 'admin_data_access_purge_last_success_timestamp_seconds{instance="ops-svc-a"}'
+        values: '1x6600'
+      - series: 'admin_data_access_purge_runs_total{instance="ops-svc-a",result="failure"}'
+        values: '0x20 1x40'
+    promql_expr_test:
+      # 26시간 10분: 넘은 지(93,630초부터) 9분 30초라 아직 pending이다
+      - expr: 'ALERTS{alertname="admin_data_access_purge_stale",alertstate="firing"}'
+        eval_time: 26h10m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="admin_data_access_purge_stale",alertstate="firing"}'
+        eval_time: 26h11m
+        exp_samples:
+          - labels: 'ALERTS{alertname="admin_data_access_purge_stale",alertstate="firing",kind="legal",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname="admin_data_access_purge_failed",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples:
+          - labels: 'ALERTS{alertname="admin_data_access_purge_failed",alertstate="firing",kind="legal",severity="sev2"}'
+            value: 1
+
+  - name: 'OPS-275 ⑱ ⑤ 파기가 한 번도 돌지 않은 환경(0)은 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'admin_data_access_purge_last_success_timestamp_seconds{instance="ops-svc-a"}'
+        values: '0x120'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="admin_data_access_purge_stale",alertstate="firing"}'
+        eval_time: 25m
+        exp_samples: []

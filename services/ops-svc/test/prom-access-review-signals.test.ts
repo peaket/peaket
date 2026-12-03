@@ -12,10 +12,11 @@ const SNAPSHOT: AccessReviewSignalSnapshot = {
   ],
   runs: { SUCCESS: 30, FAILURE: 2, SKIPPED: 1 },
   lastSuccessAtMs: Date.parse('2026-12-03T16:00:05.900Z'),
+  purge: { runs: { SUCCESS: 5, FAILURE: 1 }, purged: 42, lastSuccessAtMs: Date.parse('2026-12-03T16:00:05.900Z') },
 };
 
 describe('OPS-275 ⑰ 접속기록 점검 지표', () => {
-  test('OPS-275 ⑰ 정본 지표 셋과 실행 지표 둘을 DB 스냅샷 값으로 내고, 라벨은 규칙·결과뿐이다', async () => {
+  test('OPS-275 ⑰ 정본 지표 셋과 실행 지표 둘, 파기 지표 셋을 DB 스냅샷 값으로 내고, 라벨은 규칙·결과뿐이다', async () => {
     const registry = new PlatformMetrics('ops-svc').registry;
     let reads = 0;
     new PromAccessReviewSignals({ snapshot: async () => (reads++, SNAPSHOT) }, { now: () => 0 }).register(registry);
@@ -33,6 +34,11 @@ describe('OPS-275 ⑰ 접속기록 점검 지표', () => {
     expect(text).toContain('access_review_sweep_runs_total{result="failure"} 2');
     expect(text).toContain('access_review_sweep_runs_total{result="skipped"} 1');
     expect(text).toContain('access_review_sweep_last_success_timestamp_seconds 1796313605');
+    // 보존 끝 파기(0056) 지표 셋
+    expect(text).toContain('admin_data_access_purge_runs_total{result="success"} 5');
+    expect(text).toContain('admin_data_access_purge_runs_total{result="failure"} 1');
+    expect(text).toContain('admin_data_access_purged_total 42');
+    expect(text).toContain('admin_data_access_purge_last_success_timestamp_seconds 1796313605');
     // 한 번 긁는 동안 여러 지표가 DB를 한 번만 읽는다
     expect(reads).toBe(1);
   });
