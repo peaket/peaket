@@ -72,7 +72,7 @@ corepack pnpm run console-audit          # 10/10 통과 — Chromium 5/5, Firefo
 - **자료 요청 추출 요청·승인·제출 기록은 누르지 않았다**: `X-Reauth-Token(act AUTHORITY_DATA)` 패스키 재인증이 필요하다. 이번 대본은 보안 사고 판단과 접속기록 이상 건 종결로 '가능한 조치'를 확인했다.
 - **검증 묶음 내보내기 성공은 확인하지 않았다**: 수동 체크포인트가 서명·게시 전이라 `POST …/verification-bundles`가 409 `checkpoint-not-ready`일 것으로 본다. 서명·게시 작업은 T4다.
 - **공문·요청서 PDF 업로드**는 확인하지 않았다(무대 조립이 DB 저장소일 때 업로드 503).
-- **WebKit HTTPS는 T4로 남긴다**. 이번에도 HTTP 무대의 `__Host-` 쿠키 때문에 WebKit 로그인은 확인하지 않았다(2026-12-03 앞선 기록과 같은 무대 한계).
+- **WebKit HTTPS는 T4로 남긴다**. 이번에도 HTTP 무대의 `__Host-` 쿠키 때문에 WebKit 로그인은 확인하지 않았다(2026-12-03 앞선 기록과 같은 무대 한계). → 같은 날 T4에서 localhost HTTPS 무대로 WebKit 27.2 확인 2/2를 마쳤다(`actual-server-webkit.md`).
 - **NVDA·VoiceOver 수동 확인**은 사람 몫이다.
 - 목록 배지가 보안 사고·자료 요청에서 영문 상태/종류(`PERSONAL_DATA_POSSIBLE`, `OPEN`, `RECEIVED`)를 그대로 보인다. 상세는 한국어다. 계약 값과 어긋나 깨지는 것은 아니어서 이번 최소 수정 범위에서 빼고 남은 다듬기로 적는다.
 

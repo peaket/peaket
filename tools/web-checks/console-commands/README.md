@@ -44,6 +44,57 @@ pnpm run console-audit
 Chromium·Firefox에서 목록·상세·판단·접속기록 종결을 누른다. 무대 계정에 viewer를 더해 역할 막힘도 본다.
 `stage.mjs`의 `/stage/status`가 이 시험 도구에만 postgres 컨테이너 ID를 알려 준다(호스트 DB URL은 싣지 않는다).
 
+## HTTPS 무대(WebKit 확인, F-03-7 T4)
+
+HTTP 무대에서는 콘솔 로그인 쿠키(`__Host-peaket_ops_at`·`__Host-peaket_ops_rt`, Secure)를 WebKit이 저장하지 못해 `/stage/login` 뒤 `/login`으로 돌아간다.
+`PEAKET_CONSOLE_COMMANDS_HTTPS=1`이면 미리보기(4280)와 무대 제어(4281)를 **같은 localhost PFX**로 HTTPS로 띄우고, `/stage/status`의 `previewUrl`·`/stage/login`의 redirect·cookie도 HTTPS 출처를 쓴다. 기본은 지금처럼 HTTP다.
+
+### 인증서 만들기(Windows, 이 PC에 openssl 없음)
+
+```powershell
+# tools/web-checks/console-commands
+powershell -NoProfile -ExecutionPolicy Bypass -File .\make-local-pfx.ps1
+```
+
+- 안에서 `New-SelfSignedCertificate -DnsName localhost`로 `Cert:\CurrentUser\My`에 만들고 `Export-PfxCertificate`로 `.cache/peaket-tools/peaket-localhost.pfx`에 내보낸 뒤 인증서를 지운다(관리자 권한 불필요).
+- 기본 암호는 `peaket-local`이다. 로컬 시험용 공개 값이라 비밀로 다루지 않는다. 다른 암호를 쓰려면 `-Passphrase`로 넘긴다.
+- `.cache/`는 `.gitignore`에 있어 PFX는 커밋되지 않는다. PFX를 저장소나 대화에 싣지 않는다.
+
+Linux/CI(openssl):
+
+```bash
+mkdir -p .cache/peaket-tools
+openssl req -x509 -newkey rsa:2048 -nodes -days 825 \
+  -keyout .cache/peaket-tools/peaket-localhost.key \
+  -out .cache/peaket-tools/peaket-localhost.crt \
+  -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost"
+openssl pkcs12 -export \
+  -out .cache/peaket-tools/peaket-localhost.pfx \
+  -inkey .cache/peaket-tools/peaket-localhost.key \
+  -in .cache/peaket-tools/peaket-localhost.crt \
+  -passout pass:peaket-local
+```
+
+### 실행
+
+콘솔 빌드에 넣는 관제 API 주소도 HTTPS 출처여야 한다(무대가 빌드에 박힌 주소를 검증한다).
+
+```powershell
+# 저장소 뿌리
+$env:PEAKET_OPS_API_ORIGIN='https://localhost:4280'; corepack pnpm --filter @peaket/console-host build
+
+# tools/web-checks
+$env:PEAKET_CONSOLE_COMMANDS_HTTPS='1'
+$env:PEAKET_PREVIEW_TLS_PFX='D:\ticketpass\.cache\peaket-tools\peaket-localhost.pfx'
+$env:PEAKET_PREVIEW_TLS_PFX_PASSPHRASE='peaket-local'
+corepack pnpm run console-webkit      # WebKit, 무대를 HTTPS로 새로 띄운다(1.5~7분)
+```
+
+- `playwright.console-webkit.config.mjs`가 WebKit·`ignoreHTTPSErrors: true`·`workers: 1`로 무대를 띄운다. `webServer`에도 `ignoreHTTPSErrors: true`가 필요하다(준비 확인이 별도 설정이다).
+- PFX 경로·암호를 생략하면 위 기본 경로와 `peaket-local`을 쓴다.
+- 시험은 무대 자동 로그인(`/stage/login?account=commander&next=/audit`)으로 들어가 `__Host-` 쿠키의 Secure·Path=/·Domain 없음·HttpOnly를 확인하고, 실제 REST로 만든 명령 원장·체크포인트와 통보·자료 요청이 `/audit`·`/compliance?tab=requests`에 그려지는지 본다. WebKit의 cookie 조회는 SameSite를 늘 `None`으로 보고해 SameSite는 이 대본에서 읽지 않는다(서버는 Strict를 보낸다). 결과는 `docs/review/browser-check/F-03-7/actual-server-webkit.md`.
+- HTTP 무대로 돌아갈 때는 세 환경 변수를 지우고 `PEAKET_OPS_API_ORIGIN=http://localhost:4280`으로 다시 빌드한다. 기존 `console-commands`·`console-audit` 설정은 HTTP 그대로다.
+
 ## 브라우저 확인(계획 §9, OPS-390)
 
 ```bash

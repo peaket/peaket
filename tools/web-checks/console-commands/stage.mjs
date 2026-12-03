@@ -4,11 +4,15 @@
 // 콘솔은 운영 빌드(apps/console-host/dist)를 preview-server로 내고, /v1/ops는 ops-svc로, /v1/ops/auth/*는 identity-svc로 넘긴다(ops-proxy.mjs).
 // - Docker는 docker-2 자리만 쓴다(gate-F-03-4 owner.txt 확인). 컨테이너는 시작할 때와 끝날 때 `docker rm -f -v`로 지운다.
 // - 이 파일은 시험 도구다. 비밀번호·TOTP 시드·패스키 개인키는 임시 폴더와 이 프로세스 메모리에만 두고 로그·저장소에 남기지 않는다.
+// - HTTPS 무대(PEAKET_CONSOLE_COMMANDS_HTTPS=1): 미리보기와 이 제어 서버를 같은 localhost PFX로 띄운다.
+//   그래야 WebKit이 `__Host-`·Secure 쿠키를 HTTPS에서 저장한다(HTTP 무대에서 WebKit이 로그인하지 못한 한계, F-03-7 T4).
+//   기본은 HTTP다. PFX·암호는 PEAKET_PREVIEW_TLS_PFX·PEAKET_PREVIEW_TLS_PFX_PASSPHRASE(없으면 .cache/peaket-tools/peaket-localhost.pfx·peaket-local).
 // - 단계별 준비: PostgreSQL·Valkey → 마이그레이션 → 관리 계정 시드 → bundle 넷 → identity → ops → 미리보기.
 //   실행: node console-commands/stage.mjs (tools/web-checks에서). Playwright webServer가 이 명령을 띄운다.
 // - T16은 ops-svc의 받는 곳 목록에 닿지 않는 주소를 더해야 하므로 POST /stage/ops/restart로 ops-svc만 다시 띄운다.
 import { execFileSync, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
+import { createServer as createHttpsServer, get as httpsGet } from 'node:https';
 import { createHmac, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createNetServer } from 'node:net';
@@ -22,7 +26,11 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO = resolve(HERE, '..', '..', '..');
 const STAGE_PORT = Number(process.env.PEAKET_CONSOLE_COMMANDS_STAGE_PORT ?? 4281);
 const PREVIEW_PORT = Number(process.env.PEAKET_CONSOLE_COMMANDS_PREVIEW_PORT ?? 4280);
-const PREVIEW_ORIGIN = `http://localhost:${PREVIEW_PORT}`;
+const HTTPS_MODE = process.env.PEAKET_CONSOLE_COMMANDS_HTTPS === '1';
+const PREVIEW_ORIGIN = `${HTTPS_MODE ? 'https' : 'http'}://localhost:${PREVIEW_PORT}`;
+const STAGE_ORIGIN = HTTPS_MODE ? `https://localhost:${STAGE_PORT}` : `http://127.0.0.1:${STAGE_PORT}`;
+const TLS_PFX = process.env.PEAKET_PREVIEW_TLS_PFX?.trim() || (HTTPS_MODE ? join(REPO, '.cache', 'peaket-tools', 'peaket-localhost.pfx') : undefined);
+const TLS_PASSPHRASE = process.env.PEAKET_PREVIEW_TLS_PFX_PASSPHRASE || (HTTPS_MODE ? 'peaket-local' : undefined);
 const LOCK_ROOT = process.env.PEAKET_LOCK_ROOT ?? 'D:/ticketpass-locks';
 const DOCKER_SLOT = 'docker-2';
 const OWNER = 'gate-F-03-4';
@@ -95,8 +103,31 @@ async function waitFor(what, cond, timeoutMs = 120_000, intervalMs = 200) {
   }
 }
 
-const statusOf = (url) => fetch(url).then((r) => r.status, () => 0);
+const statusOf = (url) => {
+  if (!url.startsWith('https:')) return fetch(url).then((r) => r.status, () => 0);
+  // 자기 서명 localhost 인증서를 쓰는 무대라 이 확인 요청만 검증을 끈다(브라우저는 ignoreHTTPSErrors)
+  return new Promise((resolveP) => {
+    const req = httpsGet(url, { rejectUnauthorized: false, timeout: 5_000 }, (res) => {
+      res.resume();
+      resolveP(res.statusCode ?? 0);
+    });
+    req.on('error', () => resolveP(0));
+    req.on('timeout', () => req.destroy());
+  });
+};
 const readyOf = (port) => statusOf(`http://127.0.0.1:${port}/ready`);
+
+/** HTTPS 무대의 인증서. 시작할 때 한 번 읽어 두 서버(미리보기·제어)가 같은 PFX를 쓴다 */
+function tlsOptions() {
+  return { pfx: readFileSync(TLS_PFX), passphrase: TLS_PASSPHRASE || undefined };
+}
+
+function assertTls() {
+  if (!HTTPS_MODE) return;
+  if (!TLS_PFX || !existsSync(TLS_PFX)) {
+    throw new Error(`HTTPS 무대의 PFX가 없다: ${TLS_PFX}(tools/web-checks/console-commands/make-local-pfx.ps1로 만든다)`);
+  }
+}
 
 function assertDockerSlot() {
   const file = join(LOCK_ROOT, DOCKER_SLOT, 'owner.txt');
@@ -372,6 +403,7 @@ function previewEnv(opsPort, identityPort) {
     PEAKET_OPS_PROXY_TARGET: `http://127.0.0.1:${opsPort}`,
     PEAKET_IDENTITY_PROXY_TARGET: `http://127.0.0.1:${identityPort}`,
     PEAKET_IDENTITY_ISSUER: ISSUER,
+    ...(HTTPS_MODE ? { PEAKET_PREVIEW_TLS_PFX: TLS_PFX, PEAKET_PREVIEW_TLS_PFX_PASSPHRASE: TLS_PASSPHRASE } : {}),
   };
 }
 
@@ -648,7 +680,8 @@ function statusView() {
     ready,
     eventId,
     previewUrl: PREVIEW_ORIGIN,
-    stageUrl: `http://127.0.0.1:${STAGE_PORT}`,
+    stageUrl: STAGE_ORIGIN,
+    https: HTTPS_MODE,
     accounts: accountView(),
     ports: { identity: ID_PORTS, ops: opsState, bundle: bundlePorts },
     // 접속기록 점검 픽스처는 생성 API가 없어 시험 도구가 psql로 넣는다(docker-2의 이 무대 컨테이너만).
@@ -696,7 +729,7 @@ async function readJson(req) {
 }
 
 async function startController(urls) {
-  const server = createServer(async (req, res) => {
+  const handler = async (req, res) => {
     try {
       const url = new URL(req.url ?? '/', `http://127.0.0.1:${STAGE_PORT}`);
       if (req.method === 'GET' && url.pathname === '/health') return sendJson(res, ready ? 200 : 503, { ok: ready, ready });
@@ -734,7 +767,8 @@ async function startController(urls) {
       log(`stage 요청 실패: ${e instanceof Error ? e.message : String(e)}`);
       return sendJson(res, 500, { error: e instanceof Error ? e.message : String(e) });
     }
-  });
+  };
+  const server = HTTPS_MODE ? createHttpsServer(tlsOptions(), handler) : createServer(handler);
   await new Promise((resolveP, reject) => {
     server.once('error', reject);
     server.listen(STAGE_PORT, '127.0.0.1', resolveP);
@@ -744,6 +778,7 @@ async function startController(urls) {
 
 async function main() {
   assertDockerSlot();
+  assertTls();
   assertBuild();
   removeStaleContainers();
   accounts = buildAccounts();

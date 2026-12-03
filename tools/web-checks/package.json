@@ -27,6 +27,7 @@
     "purchase": "playwright test -c playwright.purchase.config.mjs",
     "console-commands": "playwright test -c playwright.console-commands.config.mjs",
     "console-audit": "playwright test -c playwright.console-audit.config.mjs",
+    "console-webkit": "playwright test -c playwright.console-webkit.config.mjs",
     "console-notices": "playwright test -c playwright.console-notices.config.mjs",
     "console-browser-check": "playwright test -c playwright.console-browser-check.config.mjs",
     "console-csp": "playwright test -c playwright.console-csp.config.mjs",

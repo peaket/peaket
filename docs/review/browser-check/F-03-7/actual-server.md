@@ -33,6 +33,7 @@ pnpm run console-commands
 - WebKit은 `/stage/login?account=commander&next=/audit` 뒤에 `/login`으로 돌아갔다. 콘솔 오류는 CSP `style-src` 해시 거절과 `405 Method Not Allowed`였다.
 - 원인은 무대가 HTTP(`localhost`)인데 콘솔 로그인 쿠키가 `__Host-` 접두사(HTTPS 전용)라 WebKit이 쿠키를 저장하지 않는 것으로 보인다. Chromium·Firefox는 무대용 예외로 통과했다.
 - 제품 결함이 아니라 **무대 로그인 방식의 한계**다. 실제 HTTPS 운영에서는 `__Host-` 쿠키가 정상이며, T4에서 CloudFront/HTTPS로 WebKit을 다시 본다.
+- 같은 날 T4에서 무대를 localhost HTTPS(PFX)로 띄워 WebKit 27.2로 다시 봤고 `/audit`·`/compliance?tab=requests`가 2/2로 통과했다. 위 HTTP 막힘은 HTTPS 무대에서 해소됐다 → `actual-server-webkit.md`.
 
 ## 4. 무대 도구 고침
 

@@ -4,8 +4,11 @@
 // 캐시: 화면 HTML과 원격 목록(remotes.json)은 매번 확인(no-cache), 원격 진입 파일은 경로에 sha가 있어 해시 붙은 자산처럼 오래 캐시한다(ADR-0361 결정 3).
 // 실행: pnpm --filter @peaket/console-host build && PEAKET_OPS_API_ORIGIN=http://localhost:4173 PEAKET_OPS_PROXY_TARGET=http://127.0.0.1:3000 \
 //       pnpm --filter @peaket/console-host preview [포트, 기본 4173]
-import { createReadStream, existsSync, statSync } from 'node:fs';
+// HTTPS: PEAKET_PREVIEW_TLS_PFX=<localhost PFX 경로>와 PEAKET_PREVIEW_TLS_PFX_PASSPHRASE를 주면 node:https로 낸다(무대 도구 전용).
+//        없으면 지금처럼 HTTP다. PFX 만드는 법은 tools/web-checks/console-commands/README.md.
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { staticAppHeaders } from '@peaket/config/headers/security-headers.mjs';
@@ -36,8 +39,21 @@ export function createPreviewServer(o = {}) {
   const opsApi = env.PEAKET_OPS_API_ORIGIN;
   const headers = staticAppHeaders('console', opsApi ? { origins: { opsApi } } : {});
   const proxy = opsProxyMiddleware(env);
-  return createServer((req, res) => {
+  const handler = (req, res) => {
     const url = new URL(req.url ?? '/', 'http://preview.local');
+    // CSP·Trusted Types 보고를 받는 자리(preview는 저장하지 않고 204로 받는다). 이 자리가 없으면 브라우저가
+    // report-to csp POST를 405로 받아 콘솔에 'Failed to load resource' 오류를 남긴다(WebKit에서 확인).
+    if (url.pathname === '/_t/csp') {
+      if (req.method === 'POST') {
+        req.resume();
+        res.writeHead(204, { 'cache-control': 'no-store' });
+        res.end();
+        return;
+      }
+      res.writeHead(405, { allow: 'POST' });
+      res.end();
+      return;
+    }
     if (proxy && url.pathname.startsWith('/v1/ops/')) {
       proxy(req, res);
       return;
@@ -73,10 +89,14 @@ export function createPreviewServer(o = {}) {
       return;
     }
     createReadStream(file).pipe(res);
-  });
+  };
+  const pfx = env.PEAKET_PREVIEW_TLS_PFX?.trim();
+  if (pfx) return createHttpsServer({ pfx: readFileSync(pfx), passphrase: env.PEAKET_PREVIEW_TLS_PFX_PASSPHRASE || undefined }, handler);
+  return createServer(handler);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const port = Number(process.argv[2] ?? process.env.PORT ?? 4173);
-  createPreviewServer().listen(port, '127.0.0.1', () => console.log(`관제 콘솔 미리보기: http://localhost:${port}`));
+  const scheme = process.env.PEAKET_PREVIEW_TLS_PFX ? 'https' : 'http';
+  createPreviewServer().listen(port, '127.0.0.1', () => console.log(`관제 콘솔 미리보기: ${scheme}://localhost:${port}`));
 }
