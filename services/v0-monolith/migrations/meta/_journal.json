@@ -22,6 +22,13 @@
       "when": 1793629437387,
       "tag": "0002_v0_check_views",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796339948517,
+      "tag": "0003_v0_check_checker_columns",
+      "breakpoints": true
     }
   ]
 }
