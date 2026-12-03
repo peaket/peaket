@@ -155,7 +155,11 @@ async function waitPolicy(kind, name) {
   }
 }
 function cosign(args) {
-  return docker(['run', '--rm', '--network', 'host', '-v', `${keyDir}:/keys`, '-w', '/keys', '-e', 'COSIGN_PASSWORD=', COSIGN_IMAGE, ...args]);
+  // keyDir는 mkdtempSync가 만든 러너 사용자 전용 폴더(0700)다. cosign 이미지는 비루트 사용자로 돌아 그 폴더에 쓰지 못하므로
+  // POSIX에서는 컨테이너를 러너와 같은 uid:gid로 돌린다(폴더를 0777로 넓히지 않는다: 시험용 개인키가 든다, CIFIX-2026-12-04 2.6).
+  // 그 uid에는 이미지 안 홈 폴더가 없을 수 있어 HOME도 키 폴더로 둔다. Windows Docker Desktop은 폴더 권한을 흉내 내지 않아 지금처럼 둔다
+  const user = typeof process.getuid === 'function' && typeof process.getgid === 'function' ? ['--user', `${process.getuid()}:${process.getgid()}`, '-e', 'HOME=/keys'] : [];
+  return docker(['run', '--rm', '--network', 'host', ...user, '-v', `${keyDir}:/keys`, '-w', '/keys', '-e', 'COSIGN_PASSWORD=', COSIGN_IMAGE, ...args]);
 }
 /** 로컬 레지스트리 컨테이너를 kind 네트워크에 붙이고, 클러스터 안에서 이름이 풀리게 Service·Endpoints를 만든다 */
 async function startRegistry() {

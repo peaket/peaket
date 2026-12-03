@@ -247,7 +247,7 @@ test('D-T37·[ASVS v5.0.0-3.4.1] CloudFront HCL은 원본 요청 정책·WAF 로
   assert.match(main, /strict_transport_security\s*\{[\s\S]*?access_control_max_age_sec\s*=\s*31536000/);
   assert.match(main, /include_subdomains\s*=\s*true/);
   assert.match(main, /content_type_options\s*\{\s*override\s*=\s*true/);
-  assert.match(main, /minimum_protocol_version\s*=\s*local\.edge\.tls\.viewerMinimumProtocolVersion/);
+  // 시청자 최소 TLS 판은 아래 CIFIX ③이 배포마다 글자 값으로 본다(ADR-0417 결정 3)
   assert.match(main, /origin_protocol_policy\s*=\s*local\.edge\.tls\.originProtocolPolicy/);
   // WAF 규칙 순서: 관제 허용 IP → IP 평판 → 기본 규칙 → IP 속도 제한 → Bot Control.
   const screen = main.slice(main.indexOf('resource "aws_wafv2_web_acl" "screen_partner_console"'));
@@ -257,6 +257,25 @@ test('D-T37·[ASVS v5.0.0-3.4.1] CloudFront HCL은 원본 요청 정책·WAF 로
   assert.match(screen, /inspection_level\s*=\s*"COMMON"/);
   assert.doesNotMatch(main, /targeted/i, 'Targeted 단계를 켜면 안 된다');
   assert.match(main, /aws_wafv2_ip_set" "console_allowlist"/);
+});
+
+test('CIFIX ③ D-T37 CloudFront 배포 여덟의 시청자 최소 TLS 판은 edge-plan.json 값을 글자로 적고 local. 식으로 읽지 않는다(Trivy AWS-0013, ADR-0417 결정 3)', () => {
+  const plan = JSON.parse(read('infra/modules/cloudfront-waf/edge-plan.json'));
+  const main = read('infra/modules/cloudfront-waf/main.tf');
+  const want = plan.tls.viewerMinimumProtocolVersion;
+  // 정본 값(docs/infra.md 보안 표 '서비스 간 통신 계층' 줄의 CloudFront TLSv1.2_2021, ADR-0417 결정 3)
+  assert.equal(want, 'TLSv1.2_2021');
+  // 배포(resource "aws_cloudfront_distribution") 블록마다 따로 본다: 수만 맞추고 한 블록에 몰아 적은 결함을 잡는다
+  const starts = [...main.matchAll(/^resource "([a-z0-9_]+)" "([a-z0-9_]+)"/gm)].map((m) => ({ type: m[1], name: m[2], at: m.index }));
+  const blocks = starts.map((r, i) => ({ ...r, text: main.slice(r.at, starts[i + 1]?.at ?? main.length) })).filter((r) => r.type === 'aws_cloudfront_distribution');
+  assert.deepEqual(blocks.map((b) => b.name), ['www', 'queue', 'queue_files', 'api', 'partner', 'console', 'scanner', 'developers']);
+  for (const b of blocks) {
+    const values = [...b.text.matchAll(/minimum_protocol_version\s*=\s*(.+)/g)].map((m) => m[1].trim());
+    assert.deepEqual(values, [`"${want}"`], `${b.name}: minimum_protocol_version`);
+  }
+  // 파일 전체에 식 꼴(local.·var.)이 남지 않는다
+  assert.doesNotMatch(main, /minimum_protocol_version\s*=\s*(local|var)\./);
+  assert.equal([...main.matchAll(/minimum_protocol_version\s*=\s*"([^"]+)"/g)].filter((m) => m[1] === want).length, 8);
 });
 
 test('[ASVS v5.0.0-13.3.4] Secrets Manager 모듈은 30일·04:00 KST 교체 일정을 계획에서 읽는다', () => {

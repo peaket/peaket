@@ -8,6 +8,7 @@ import {
   parseScramVerifier,
   rotateDbSecret,
   scramSha256Verifier,
+  upsertUserlistLine,
   type RotationPorts,
   type SecretRotationError,
 } from '../src/secret-rotation.js';
@@ -361,5 +362,45 @@ describe('D-T34 저장소 비밀 교대 교체', () => {
     ).rejects.toThrow('AUTH_FAILED');
     expect(attempts).toBe(3);
     expect(metrics.filter((m) => m.name === 'datastore_auth_failures_total')).toHaveLength(3);
+  });
+});
+
+// CIFIX-2026-12-04 2.5(CodeQL js/polynomial-redos): 사용자 목록(auth_file)을 고치는 시간은 줄 수에 비례해야 한다.
+// 끝 줄바꿈 지우기를 /\n+$/로 하면 줄바꿈이 길게 이어진 뒤 다른 글자가 올 때 제곱 시간이 걸린다(빈 줄 20만 개에 이 PC 약 15초).
+// 한도 2초는 줄 수에 비례하는 처리(수십 ms)보다 넉넉히 크고, 제곱 시간보다는 한참 작다.
+describe('CIFIX ④ D-T34 교대 사용자 줄 쓰기(upsertUserlistLine)는 빈 줄이 길게 이어진 auth_file에서도 짧은 시간에 끝난다', () => {
+  const BLANK_LINES = 200_000;
+  const LIMIT_MS = 2_000;
+  const head = '"purchase_app" "SCRAM-SHA-256$4096:c2FsdA==$a2V5:c2VydmVy"\n';
+  const blanks = '\n'.repeat(BLANK_LINES);
+
+  /** 한 번 부르고 걸린 시간과 결과를 돌려준다 */
+  function timed(text: string, username: string, verifier: string): { out: string; ms: number } {
+    // real-time: 정규식 되돌아가기(ReDoS)는 실제 실행 시간으로만 드러난다. 가짜 시계로 잴 수 없다 CIFIX-2026-12-04
+    const started = performance.now();
+    const out = upsertUserlistLine(text, username, verifier);
+    return { out, ms: performance.now() - started };
+  }
+
+  test('CIFIX ④ D-T34 ⓐ 사이에 빈 줄 20만 개가 든 목록에서 있는 사용자 줄을 바꾸면 2초 안에 끝나고, 다른 줄·빈 줄·순서를 지키며 끝 줄바꿈을 하나로 맞춘다', () => {
+    const text = `${head}${blanks}"purchase_app_clone" "old-verifier"\n"pgbouncer_auth" "auth-verifier"\n\n\n`;
+    const { out, ms } = timed(text, 'purchase_app_clone', 'new-verifier');
+    expect(ms, `${Math.round(ms)}ms 걸렸다(한도 ${LIMIT_MS}ms)`).toBeLessThan(LIMIT_MS);
+    const want = `${head}${blanks}"purchase_app_clone" "new-verifier"\n"pgbouncer_auth" "auth-verifier"\n`;
+    // 끝부분을 먼저 견줘 틀렸을 때 어디가 다른지 보이게 하고, 그다음 글 전체를 견준다
+    expect(out.slice(-120)).toBe(want.slice(-120));
+    expect(out.length).toBe(want.length);
+    expect(out === want, '결과 글이 기대와 다르다(줄 순서·빈 줄·끝 줄바꿈)').toBe(true);
+  });
+
+  test('CIFIX ④ D-T34 ⓑ 같은 목록에 없는 사용자를 더하면 2초 안에 끝나고, 끝에 그 줄 하나와 줄바꿈 하나를 붙인다', () => {
+    const text = `${head}${blanks}"pgbouncer_auth" "auth-verifier"\n`;
+    const { out, ms } = timed(text, 'purchase_app_clone', 'new-verifier');
+    expect(ms, `${Math.round(ms)}ms 걸렸다(한도 ${LIMIT_MS}ms)`).toBeLessThan(LIMIT_MS);
+    const want = `${head}${blanks}"pgbouncer_auth" "auth-verifier"\n"purchase_app_clone" "new-verifier"\n`;
+    // 끝부분을 먼저 견줘 틀렸을 때 어디가 다른지 보이게 하고, 그다음 글 전체를 견준다
+    expect(out.slice(-120)).toBe(want.slice(-120));
+    expect(out.length).toBe(want.length);
+    expect(out === want, '결과 글이 기대와 다르다(줄 순서·빈 줄·끝 줄바꿈)').toBe(true);
   });
 });

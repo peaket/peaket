@@ -790,6 +790,11 @@ const KEDA_TRIGGER_KEYS = Object.freeze({
   redis: ['listName', 'listLength'],
 });
 
+/** 공용 차트 peaket.volumes가 어디서나 받는 볼륨 종류(docs/verification.md 3.8 공용 차트 볼륨 줄). PVC·hostPath는 조건부라 따로 본다 */
+const CHART_VOLUME_KINDS = Object.freeze(['secret', 'configMap', 'emptyDir']);
+/** 서비스 파드가 붙일 수 있는 PVC 이름: persistence가 켜졌으면 claimName(비우면 <name>-data), 꺼졌으면 빈 글(받지 않음) */
+const chartPvcClaim = (values) => (values.service.persistence?.enabled ? (values.service.persistence.claimName || `${values.name}-data`) : '');
+
 /** 공용 차트의 fail 조건을 값으로 계산한 표(참이면 그 fail에 걸리지 않는다). 템플릿이 켜질 때만 도는 fail은 꺼져 있으면 참이다 */
 function chartFailChecks(values) {
   const isMap = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
@@ -828,10 +833,14 @@ function chartFailChecks(values) {
     'leaderLease는 글이나 글 목록': typeof s.leaderLease === 'string' || (Array.isArray(s.leaderLease) && s.leaderLease.every((x) => typeof x === 'string')),
     'leaderLease 이름은 DNS-1123': leaderLeases(values).every((x) => /^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/.test(x)),
     'leaderLease 이름이 겹치지 않음': new Set(leaderLeases(values)).size === leaderLeases(values).length,
-    // peaket.volumes(service·outboxRelay): 칸마다 name과 종류 하나, 종류는 secret·configMap·emptyDir·persistentVolumeClaim(hostPath는 local·ci만)
-    '볼륨 칸마다 name과 종류 하나(받는 종류)': [...(s.volumes ?? []), ...(values.outboxRelay.volumes ?? [])].every((v) => {
+    // peaket.volumes(service·outboxRelay): 칸마다 name과 종류 하나, 종류는 secret·configMap·emptyDir(hostPath는 local·ci만).
+    // PVC는 service.volumes에서만, service.persistence가 켜지고 claimName이 차트가 만드는 PVC 이름(persistence.claimName, 비우면 <name>-data)과 같을 때만.
+    // 릴레이 파드의 PVC는 받지 않는다(docs/verification.md 3.8 공용 차트 볼륨 줄, CIFIX-2026-12-04 2.1)
+    '볼륨 칸마다 name과 종류 하나(받는 종류)': [...(s.volumes ?? []).map((v) => [v, chartPvcClaim(values)]), ...(values.outboxRelay.volumes ?? []).map((v) => [v, ''])].every(([v, claim]) => {
       const kinds = Object.keys(v ?? {}).filter((x) => x !== 'name');
-      return v && typeof v === 'object' && v.name && kinds.length === 1 && (['secret', 'configMap', 'emptyDir', 'persistentVolumeClaim'].includes(kinds[0]) || (kinds[0] === 'hostPath' && ['local', 'ci'].includes(values.env.PEAKET_ENV)));
+      return v && typeof v === 'object' && v.name && kinds.length === 1 && (CHART_VOLUME_KINDS.includes(kinds[0])
+        || (kinds[0] === 'persistentVolumeClaim' && claim !== '' && v.persistentVolumeClaim?.claimName === claim)
+        || (kinds[0] === 'hostPath' && ['local', 'ci'].includes(values.env.PEAKET_ENV)));
     }),
     // peaket.extraPorts: name은 소문자·숫자·- 15자 안, port 1~65535, 앱·관리 포트·서로와 겹치지 않음
     '추가 포트 name 꼴': (s.extraPorts ?? []).every((x) => /^[a-z]([-a-z0-9]{0,13}[a-z0-9])?$/.test(String(x.name))),
@@ -927,6 +936,40 @@ test('공용 차트의 CI 값 파일은 템플릿의 required 값을 모두 채�
   assert.deepEqual(broken({ service: { keda: { enabled: true, minReplicaCount: 1, maxReplicaCount: 2, triggers: [{ type: 'cpu', metadata: {} }] } } }), ['KEDA와 HPA를 함께 켜지 않음', 'KEDA trigger type은 cron·prometheus·kafka·redis']);
   assert.deepEqual(broken({ service: { rollout: { steps: [{ weight: 50, pauseSeconds: 60 }, { weight: 25 }] } } }), ['rollout weight는 단계마다 커진다', 'rollout 마지막 weight는 100']);
   assert.deepEqual(broken({ service: { legalAccessSeq: { enabled: true } } }), ['legalAccessSeq는 autoscaling과 함께 켜지 않음', 'legalAccessSeq는 rollout과 함께 켜지 않음']);
+});
+
+test('CIFIX ② PRF-215 S1·F-01-8 IR-13 차트 fail 대조표의 볼륨 항목은 서비스 PVC를 persistence 켜짐·같은 이름일 때만 받고 릴레이 PVC는 거부하며, 차트가 어디서나 받는 종류에 PVC가 없다 [ASVS v5.0.0-13.2.2]', { skip: !YAML && 'yaml 패키지가 없다(pnpm install 전)' }, () => {
+  const ROOT = join(HERE, '..', '..');
+  const sets = ciChartValueSets();
+  const [, base] = sets[0];
+  // CI 값은 persistence를 켠다(trivy-chart-values.yaml). 차트가 만드는 PVC 이름은 <name>-data
+  assert.equal(base.service.persistence.enabled, true, 'CI 값이 persistence를 켜지 않는다');
+  const own = `${base.name}-data`;
+  const VOL = '볼륨 칸마다 name과 종류 하나(받는 종류)';
+  const pvc = (claimName) => [{ name: 'legal-seq', persistentVolumeClaim: { claimName } }];
+  const broken = (patch) => Object.entries(chartFailChecks(chartMerge(base, patch))).filter(([, ok]) => !ok).map(([w]) => w);
+  // ⓐ 서비스 파드의 같은 이름 PVC(persistence 켜짐)는 걸리지 않는다
+  assert.deepEqual(broken({ service: { volumes: pvc(own) } }), [], 'ⓐ 같은 이름 서비스 PVC');
+  // ⓑ claimName을 주면 그 이름만, 기본 이름은 다른 이름이 된다
+  assert.deepEqual(broken({ service: { persistence: { claimName: 'legal-seq-10' }, volumes: pvc('legal-seq-10') } }), [], 'ⓑ claimName 같은 이름');
+  assert.deepEqual(broken({ service: { persistence: { claimName: 'legal-seq-10' }, volumes: pvc(own) } }), [VOL], 'ⓑ claimName을 줬는데 기본 이름');
+  // ⓒ 다른 이름 서비스 PVC는 걸린다
+  assert.deepEqual(broken({ service: { volumes: pvc('other-data') } }), [VOL], 'ⓒ 다른 이름');
+  assert.deepEqual(broken({ service: { volumes: pvc(`${own}2`) } }), [VOL], 'ⓒ 뒤에 글자가 붙은 이름');
+  // ⓓ persistence가 꺼졌으면 같은 이름이어도 걸린다
+  assert.deepEqual(broken({ service: { persistence: { enabled: false }, volumes: pvc(own) } }), [VOL], 'ⓓ persistence 끔');
+  // ⓔ 릴레이 PVC는 같은 이름이어도 걸린다
+  assert.deepEqual(broken({ outboxRelay: { volumes: pvc(own) } }), [VOL], 'ⓔ 릴레이 PVC');
+  // 차트 쪽: peaket.volumes가 종류를 가리지 않고 받는 목록(has $kind (list …))은 표의 목록과 같고 PVC를 담지 않는다.
+  // PVC를 목록에 남기면 이름·persistence와 상관없이 어떤 PVC든 붙는다(cfd9df361이 깬 S1)
+  const helpers = readFileSync(join(ROOT, 'deploy', 'charts', 'peaket-service', 'templates', '_helpers.tpl'), 'utf8');
+  const start = helpers.indexOf('{{- define "peaket.volumes" -}}');
+  assert.ok(start >= 0, 'peaket.volumes 정의가 없다');
+  const next = helpers.indexOf('{{- define', start + 1);
+  const body = helpers.slice(start, next >= 0 ? next : helpers.length);
+  const lists = [...body.matchAll(/has \$kind \(list ((?:"[A-Za-z]+"\s*)+)\)/g)].map((m) => [...m[1].matchAll(/"([A-Za-z]+)"/g)].map((x) => x[1]));
+  assert.deepEqual(lists, [[...CHART_VOLUME_KINDS]], `peaket.volumes의 받는 종류 목록: ${JSON.stringify(lists)}`);
+  // 렌더로 본 차트 동작은 tools/local/chart.test.mjs CIFIX ①, fail 수(69, 새 fail 없이 기존 줄 조건을 고친다)는 앞 시험이 본다
 });
 
 // ===================== ZAP 기준선(DAST, BAT-045 BOT-161, ADR-0323) =====================

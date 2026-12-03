@@ -732,6 +732,67 @@ test('PRF215_코드리뷰S1_볼륨은_secret·configMap·emptyDir만받고_hostP
   }
 });
 
+// --- CIFIX-2026-12-04 2.1: PVC는 service.persistence가 만드는 그 PVC 하나만 서비스 파드에(docs/verification.md 3.8 공용 차트 볼륨 줄, F-01-8 IR-13) ---
+// 정본: PVC는 service.volumes에서만, service.persistence.enabled가 켜지고 이름이 차트가 만드는 PVC 이름
+// (service.persistence.claimName, 비우면 <서비스 이름>-data)과 같을 때만 받는다. 다른 이름·persistence 꺼짐·릴레이 파드는 렌더를 멈춘다.
+// 환경으로는 가르지 않는다(identity-svc가 운영에서 쓴다).
+const CIFIX_PROD = ['name=example-svc', 'image.repository=peaket/example-svc', `image.digest=sha256:${'a'.repeat(64)}`, 'diagnose.bucket=peaket-diag'];
+const pvcVolume = (where, claim) => [`${where}[0].name=legal-seq`, `${where}[0].persistentVolumeClaim.claimName=${claim}`];
+const pvcOf = (spec) => spec.volumes.filter((v) => v.persistentVolumeClaim);
+
+test('CIFIX ① PRF-215 S1·F-01-8 IR-13 ⓐ persistence를 켜고 service.volumes의 PVC 이름이 기본 이름 <서비스 이름>-data면 렌더되고 서비스 파드에만 그 PVC가 붙는다 [ASVS v5.0.0-13.2.2]', () => {
+  const { objects, error } = render([...BASE, 'service.persistence.enabled=true', 'outboxRelay.enabled=true', ...pvcVolume('service.volumes', 'example-svc-data')]);
+  assert.equal(error, undefined, `ⓐ 기본 이름 PVC가 렌더되지 않았다: ${error}`);
+  // 차트가 만드는 PVC의 이름과 파드가 붙이는 이름이 같다
+  assert.equal(find(objects, 'PersistentVolumeClaim', 'example-svc-data')?.kind, 'PersistentVolumeClaim', 'ⓐ persistence.yaml이 example-svc-data를 만들지 않았다');
+  assert.deepEqual(pvcOf(find(objects, 'Deployment', 'example-svc').spec.template.spec), [{ name: 'legal-seq', persistentVolumeClaim: { claimName: 'example-svc-data' } }], 'ⓐ 서비스 파드 PVC');
+  assert.deepEqual(pvcOf(find(objects, 'Deployment', 'example-svc-outbox-relay').spec.template.spec), [], 'ⓐ 릴레이 파드에는 PVC가 없다');
+});
+
+test('CIFIX ① PRF-215 S1·F-01-8 IR-13 ⓑ persistence.claimName을 주면 그 이름과 같은 PVC만 받는다(기본 이름은 이제 다른 이름이다) [ASVS v5.0.0-13.2.2]', () => {
+  const named = ['service.persistence.enabled=true', 'service.persistence.claimName=legal-seq-10'];
+  const { objects, error } = render([...BASE, ...named, ...pvcVolume('service.volumes', 'legal-seq-10')]);
+  assert.equal(error, undefined, `ⓑ 같은 이름 PVC가 렌더되지 않았다: ${error}`);
+  assert.equal(find(objects, 'PersistentVolumeClaim', 'legal-seq-10')?.kind, 'PersistentVolumeClaim', 'ⓑ persistence.yaml이 legal-seq-10을 만들지 않았다');
+  assert.deepEqual(pvcOf(find(objects, 'Deployment', 'example-svc').spec.template.spec), [{ name: 'legal-seq', persistentVolumeClaim: { claimName: 'legal-seq-10' } }], 'ⓑ 서비스 파드 PVC');
+  // claimName을 주면 기본 이름(<서비스 이름>-data)은 차트가 만드는 이름이 아니다
+  assert.match(render([...BASE, ...named, ...pvcVolume('service.volumes', 'example-svc-data')]).error ?? '(렌더됨)', /persistentVolumeClaim/, 'ⓑ claimName을 줬는데 기본 이름 PVC를 받았다');
+});
+
+test('CIFIX ① PRF-215 S1·F-01-8 IR-13 ⓒ persistence가 켜졌어도 이름이 다른 PVC는 렌더를 멈추고 오류에 persistentVolumeClaim이 든다 [ASVS v5.0.0-13.2.2]', () => {
+  // 기본 이름 곁의 이름(앞부분만 같음·뒤에 글자가 붙음·전혀 다름)과 claimName을 준 경우의 다른 이름
+  for (const [sets, claim] of [
+    [['service.persistence.enabled=true'], 'other-data'],
+    [['service.persistence.enabled=true'], 'example-svc-data2'],
+    [['service.persistence.enabled=true'], 'example-svc'],
+    [['service.persistence.enabled=true', 'service.persistence.claimName=legal-seq-10'], 'legal-seq-1'],
+  ]) {
+    assert.match(render([...BASE, ...sets, ...pvcVolume('service.volumes', claim)]).error ?? '(렌더됨)', /persistentVolumeClaim/, `ⓒ ${sets.join(' ')} 볼륨 ${claim}`);
+  }
+});
+
+test('CIFIX ① PRF-215 S1·F-01-8 IR-13 ⓓ persistence가 꺼졌으면 차트 이름과 같은 PVC여도 렌더를 멈춘다 [ASVS v5.0.0-13.2.2]', () => {
+  // 기본값(끔)과 claimName만 적고 끈 경우 둘 다
+  assert.match(render([...BASE, ...pvcVolume('service.volumes', 'example-svc-data')]).error ?? '(렌더됨)', /persistentVolumeClaim/, 'ⓓ 기본값(끔) 기본 이름');
+  assert.match(render([...BASE, 'service.persistence.enabled=false', 'service.persistence.claimName=legal-seq-10', ...pvcVolume('service.volumes', 'legal-seq-10')]).error ?? '(렌더됨)', /persistentVolumeClaim/, 'ⓓ 끔 claimName 같은 이름');
+});
+
+test('CIFIX ① PRF-215 S1·F-01-8 IR-13 ⓔ outboxRelay.volumes의 PVC는 persistence가 켜지고 이름이 같아도 렌더를 멈춘다 [ASVS v5.0.0-13.2.2]', () => {
+  const relay = ['outboxRelay.enabled=true', 'service.persistence.enabled=true'];
+  assert.match(render([...BASE, ...relay, ...pvcVolume('outboxRelay.volumes', 'example-svc-data')]).error ?? '(렌더됨)', /persistentVolumeClaim/, 'ⓔ 릴레이 기본 이름');
+  // 서비스 쪽에 바르게 붙인 같은 PVC가 있어도 릴레이 쪽은 거부한다
+  assert.match(render([...BASE, ...relay, ...pvcVolume('service.volumes', 'example-svc-data'), ...pvcVolume('outboxRelay.volumes', 'example-svc-data')]).error ?? '(렌더됨)', /persistentVolumeClaim/, 'ⓔ 서비스와 릴레이 둘 다');
+  assert.match(render([...BASE, ...relay, 'service.persistence.claimName=legal-seq-10', ...pvcVolume('outboxRelay.volumes', 'legal-seq-10')]).error ?? '(렌더됨)', /persistentVolumeClaim/, 'ⓔ 릴레이 claimName 같은 이름');
+});
+
+test('CIFIX ① PRF-215 S1·F-01-8 IR-13 ⓕ local·ci 밖의 운영 값(staging·prod·demo)에서도 ⓐ가 렌더된다(환경으로 가르지 않는다) [ASVS v5.0.0-13.2.2]', () => {
+  for (const env of ['staging', 'prod', 'demo']) {
+    const { objects, error } = render([...CIFIX_PROD, `env.PEAKET_ENV=${env}`, 'service.persistence.enabled=true', ...pvcVolume('service.volumes', 'example-svc-data')]);
+    assert.equal(error, undefined, `ⓕ ${env}: ${error}`);
+    assert.deepEqual(pvcOf(find(objects, 'Deployment', 'example-svc').spec.template.spec), [{ name: 'legal-seq', persistentVolumeClaim: { claimName: 'example-svc-data' } }], `ⓕ ${env} 서비스 파드 PVC`);
+  }
+});
+
 // --- BAS-080 프로브 값과 진단 실행 옵션(docs/architecture.md §5 '프로브 규칙', docs/devops.md D-T19 ③·D-T18 ①, ADR-0070 결정 1, ADR-0303) ---
 
 const containersOf = (objects) => [
