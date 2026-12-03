@@ -1,6 +1,6 @@
 // BAT-455 받는 층: gRPC RecipientQueryService(identity.proto, notify §2.1 E6, N-T24).
 // F-05-11: 양도 받는 사람 찾기 ResolvePhone과 가린 닉네임 BatchGetNicknames를 더한다(docs/features/transfer-refund.md §4).
-// 부르는 쪽은 core-svc 팬 알림 발송 워커와 ticket-svc다. 읽기라 멱등 키가 없다.
+// 부르는 쪽은 core-svc 팬 알림 발송 워커와 ticket-svc, 닉네임만은 core-svc 후기도 부른다(ADR-0402). 읽기라 멱등 키가 없다.
 import * as grpc from '@grpc/grpc-js';
 import { verifyInternalGrpcActor } from '@peaket/platform';
 import type { GetRecipients, RecipientsProblem } from '../application/get-recipients.js';
@@ -36,9 +36,11 @@ export interface RecipientQueryUseCases {
 export function recipientQueryHandlers(uc: RecipientQueryUseCases, onError?: (method: string, err: unknown) => void, o?: { readonly internalToken?: string }): grpc.UntypedServiceImplementation {
   const handlers: grpc.UntypedServiceImplementation = {};
   /** 내부 토큰이 설정된 조립은 정해진 호출자만 받는다. 없으면 local·ci 시험 조립이라 통과한다 */
-  const allowed = (call: grpc.ServerUnaryCall<Req, Req>, caller: string, cb: grpc.sendUnaryData<Req>): boolean => {
+  const allowed = (call: grpc.ServerUnaryCall<Req, Req>, callers: readonly string[], cb: grpc.sendUnaryData<Req>): boolean => {
     if (!o?.internalToken) return true;
-    const v = verifyInternalGrpcActor(call.metadata ?? new grpc.Metadata(), o.internalToken, { caller });
+    const md = call.metadata ?? new grpc.Metadata();
+    // 토큰을 먼저 보고(UNAUTHENTICATED), 맞으면 호출자가 이 메서드의 목록에 있는지 본다(PERMISSION_DENIED)
+    const v = callers.map((caller) => verifyInternalGrpcActor(md, o.internalToken!, { caller })).find((r) => r.ok) ?? verifyInternalGrpcActor(md, o.internalToken, { caller: callers[0] });
     if (v.ok) return true;
     cb({ code: v.reason === 'token' ? grpc.status.UNAUTHENTICATED : grpc.status.PERMISSION_DENIED, details: '부를 수 없는 호출자다' });
     return false;
@@ -77,7 +79,7 @@ export function recipientQueryHandlers(uc: RecipientQueryUseCases, onError?: (me
   }
   if (uc.resolvePhone) {
     handlers.ResolvePhone = (call: grpc.ServerUnaryCall<Req, Req>, cb: grpc.sendUnaryData<Req>) => {
-      if (!allowed(call, 'ticket-svc', cb)) return;
+      if (!allowed(call, ['ticket-svc'], cb)) return;
       const digits = normalizePhoneDigits(text(call.request.phone_number));
       if (digits === undefined) {
         cb({ code: grpc.status.INVALID_ARGUMENT, details: '휴대폰 번호 모양이 올바르지 않습니다' });
@@ -95,7 +97,8 @@ export function recipientQueryHandlers(uc: RecipientQueryUseCases, onError?: (me
   }
   if (uc.resolveNicknames) {
     handlers.BatchGetNicknames = (call: grpc.ServerUnaryCall<Req, Req>, cb: grpc.sendUnaryData<Req>) => {
-      if (!allowed(call, 'ticket-svc', cb)) return;
+      // 양도 받는 사람 확인(ticket-svc)과 후기 작성자 닉네임(core-svc review, ADR-0402 결정 2)
+      if (!allowed(call, ['ticket-svc', 'core-svc'], cb)) return;
       const raw = Array.isArray(call.request.account_ids) ? (call.request.account_ids as unknown[]).map(text) : [];
       if (raw.length === 0 || raw.length > NICKNAME_BATCH_MAX) {
         cb({ code: grpc.status.INVALID_ARGUMENT, details: `계정 ID는 1~${NICKNAME_BATCH_MAX}개여야 합니다` });

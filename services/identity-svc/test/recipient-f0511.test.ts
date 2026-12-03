@@ -72,7 +72,7 @@ describe('F-05-11 T6 identity ResolvePhone', () => {
     expect(out.err?.code).toBe(grpc.status.INTERNAL);
     expect(JSON.stringify(out.err)).not.toContain(PHONE_B);
   });
-  test('F-05-11 T6 ⑦ 내부 토큰이 설정되면 ResolvePhone·BatchGetNicknames는 ticket-svc 호출자만 받는다', async () => {
+  test('F-05-11 T6 ⑦ 내부 토큰이 설정되면 ResolvePhone은 ticket-svc만, BatchGetNicknames는 ticket-svc·core-svc만 받는다(ADR-0402 결정 2, LCH-150 G-13 ③)', async () => {
     const r = await import(/* @vite-ignore */ new URL('../src/modules/session/inbound/recipient-query.grpc.ts', import.meta.url).href);
     const make = (r as { recipientQueryHandlers?: (uc: object, onError?: (m: string, e: unknown) => void, o?: { internalToken?: string }) => Record<string, unknown> }).recipientQueryHandlers;
     if (!make) throw new Error('recipientQueryHandlers가 없다');
@@ -87,11 +87,16 @@ describe('F-05-11 T6 identity ResolvePhone', () => {
       const req = method === 'ResolvePhone' ? { phone_number: PHONE_B } : { account_ids: [B] };
       const missing = await invoke(asUnary(h[method]), req);
       expect(missing.err?.code, `${method} 토큰 없음`).toBe(grpc.status.UNAUTHENTICATED);
-      const wrongCaller = await invoke(asUnary(h[method]), req, md('f0511-identity-token', 'core-svc'));
+      const wrongCaller = await invoke(asUnary(h[method]), req, md('f0511-identity-token', 'ops-svc'));
       expect(wrongCaller.err?.code, `${method} 다른 호출자`).toBe(grpc.status.PERMISSION_DENIED);
       const ok = await invoke(asUnary(h[method]), req, md('f0511-identity-token', 'ticket-svc'));
       expect(ok.err?.code, `${method} ticket-svc`).toBeUndefined();
     }
+    // 후기 작성자 닉네임(core-svc review)은 닉네임만 받고, 휴대폰으로 계정을 찾는 길은 열지 않는다
+    const nick = await invoke(asUnary(h.BatchGetNicknames), { account_ids: [B] }, md('f0511-identity-token', 'core-svc'));
+    expect(nick.err?.code, 'BatchGetNicknames core-svc').toBeUndefined();
+    const phone = await invoke(asUnary(h.ResolvePhone), { phone_number: PHONE_B }, md('f0511-identity-token', 'core-svc'));
+    expect(phone.err?.code, 'ResolvePhone core-svc').toBe(grpc.status.PERMISSION_DENIED);
   });
 });
 

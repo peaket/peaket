@@ -128,7 +128,12 @@ workloads:
           peaket.identity.v1.IdentityService: [purchase-svc]
           peaket.identity.v1.InvestigationRefService: [inv-ingest]
           peaket.identity.v1.MemberCodeService: [core-svc]
-          peaket.identity.v1.RecipientQueryService: [core-notify-sender]
+          # 받는 사람 묶음은 알림 발송 워커, 휴대폰 찾기는 양도(ticket-svc), 닉네임은 양도와 후기(core-svc, ADR-0402)
+          peaket.identity.v1.RecipientQueryService:
+            methods:
+              BatchGetNicknames: [core-svc, ticket-svc]
+              BatchGetRecipients: [core-notify-sender]
+              ResolvePhone: [ticket-svc]
           peaket.identity.v1.RestrictedCiHoldService: [ops-svc]
           peaket.identity.v1.ReverificationCheckService: [queue-svc]
           peaket.identity.v1.ScannerSessionCheckService: [ticket-svc]
