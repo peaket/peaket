@@ -25,15 +25,23 @@ describe('F-06-3 T3 CS 다시 발권', () => {
   test('미발권 건이 아니거나 이미 닫힌 건은 409이고 purchase를 부르지 않는다', async () => {
     let called = 0;
     const c = new OpsCasesController({ get: async () => view({ kind: 'FLAGGED' }) } as never, {} as never, undefined, undefined, { requeue: async () => { called += 1; return 'ok'; } });
-    await expect(c.ticketReissue('case-1', me)).rejects.toMatchObject({ status: 409, type: expect.stringContaining('case-not-reissuable') });
+    // 오류 이름은 목록(openapi x-peaket-problem-types)의 기존 이름이다(PRF-192): 다른 종류 건은 case-action-not-applicable, 닫힌 건은 case-already-resolved
+    await expect(c.ticketReissue('case-1', me)).rejects.toMatchObject({ status: 409, type: expect.stringMatching(/\/case-action-not-applicable$/) });
     const closed = new OpsCasesController({ get: async () => view({ status: 'RESOLVED' }) } as never, {} as never, undefined, undefined, { requeue: async () => { called += 1; return 'ok'; } });
-    await expect(closed.ticketReissue('case-1', me)).rejects.toMatchObject({ status: 409, type: expect.stringContaining('case-not-reissuable') });
+    await expect(closed.ticketReissue('case-1', me)).rejects.toMatchObject({ status: 409, type: expect.stringMatching(/\/case-already-resolved$/) });
     expect(called).toBe(0);
   });
 
   test('연결이 없으면 503이다', async () => {
     const c = new OpsCasesController({ get: async () => view() } as never, {} as never);
-    await expect(c.ticketReissue('case-1', me)).rejects.toMatchObject({ status: 503, type: expect.stringContaining('ticket-reissue-unavailable') });
+    // 다시 발권 포트는 purchase-svc 내부 HTTP라 purchase 포트 없음과 같은 이름이다(PRF-192)
+    await expect(c.ticketReissue('case-1', me)).rejects.toMatchObject({ status: 503, type: expect.stringMatching(/\/purchase-unavailable$/) });
+  });
+
+  test('PRF-192 ① purchase 다시 발권 호출이 실패하면 500이 아니라 503 purchase-unavailable이다(openapi createOpsCaseTicketReissue 503)', async () => {
+    const down = new HttpTicketIssueRequeue({ request: async () => new Response('{}', { status: 500 }) } as never, 'token');
+    const c = new OpsCasesController({ get: async () => view() } as never, {} as never, undefined, undefined, down);
+    await expect(c.ticketReissue('case-1', me)).rejects.toMatchObject({ status: 503, type: expect.stringMatching(/\/purchase-unavailable$/) });
   });
 
   test('HTTP 클라이언트는 purchase의 202·404·409를 각각 ok·not-found·not-approved로 옮긴다', async () => {
