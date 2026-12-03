@@ -67,7 +67,7 @@ import {
   ReviewAccountWithdrawnHandler,
   Reviews,
   UnavailableReviewEligibility,
-  UnavailableFanProfile,
+  GrpcFanProfile,
 } from './modules/review/index.js';
 import {
   CatalogBookingNoticeView,
@@ -172,6 +172,9 @@ const templates = StaticTemplateCatalog.load(templateDir);
 const ticketGrpc = process.env.PEAKET_TICKET_GRPC_URL;
 const reviewEligibility = ticketGrpc ? new GrpcReviewEligibility(ticketGrpc, lbProfile) : new UnavailableReviewEligibility();
 if (!ticketGrpc) console.warn(JSON.stringify({ level: 'warn', kind: 'review-eligibility', msg: 'PEAKET_TICKET_GRPC_URL이 없어 후기 자격 확인이 503이다' }));
+// 후기 작성자 닉네임은 identity RecipientQueryService.BatchGetNicknames로 쓸 때 한 번 읽는다(ADR-0402). 주소는 위 AdminAuthz와 같다.
+// 실패·시간 초과면 작성자 표시가 '***'로 떨어진다(쓰기는 막지 않는다)
+const fanProfile = new GrpcFanProfile(identityGrpc, lbProfile);
 
 // 굿즈 주문의 바깥 잇기(BAT-600, ADR-0299~0301). 하나라도 없으면 그 경로만 503이고 나머지는 뜬다(후기 자격과 같은 꼴):
 // 재고 Redis(세션·캐시 클러스터 PEAKET_SHOP_REDIS_URL) → 한정 상품 주문 503, payment-svc(PEAKET_PAYMENT_GRPC_ADDR) → 결제 시도 503 pg-unavailable,
@@ -334,7 +337,7 @@ const service = await createService({
     media: { imageOrigin, processing: imageProcessing, store: imageObjectStore, seatmap: seatmapParser, publicFiles: new LocalFolderPublicFileStore(publicFileDir), memberCodes, eligibilityCopy, pseudonym, eligibilityMetrics, templates },
     review: {
       eligibility: reviewEligibility,
-      fanProfile: new UnavailableFanProfile(),
+      fanProfile,
       settings: reviewSettings,
       // 신고 → ops CS 처리함 건(F-07-11). ops 주소가 없으면 ReviewModule의 LogReviewCaseSink(로그만)를 쓴다
       ...(supportOpsHttp ? { cases: new HttpReviewCaseSink(supportOpsHttp, process.env.PEAKET_INTERNAL_TOKEN) } : {}),
@@ -599,6 +602,7 @@ function shutdown(): Promise<void> {
         imageWorkerProc.close();
         seatmapParser.close();
         if (reviewEligibility instanceof GrpcReviewEligibility) reviewEligibility.close();
+        fanProfile.close();
         grpcPayments?.close();
         heldTickets?.close();
         void queueRedis?.close();

@@ -57,7 +57,7 @@ function seed(o: { startsAt?: Date; status?: 'SCHEDULED' | 'CANCELLED'; saleRevi
   return { eventId, productionId: p.id };
 }
 
-const postReview = (eventId: string, account: string, body: Record<string, unknown>) => svc.http.inject({ method: 'POST', url: `/v1/events/${eventId}/reviews`, headers: { ...fan(account), 'content-type': 'application/json' }, payload: JSON.stringify(body) });
+const postReview = (eventId: string, account: string, body: Record<string, unknown>) => svc.http.inject({ method: 'POST', url: `/v1/events/${eventId}/reviews`, headers: { ...fan(account), 'content-type': 'application/json', 'idempotency-key': randomUUID() }, payload: JSON.stringify(body) });
 const getReviews = (eventId: string, account?: string) => svc.http.inject({ method: 'GET', url: `/v1/events/${eventId}/reviews`, headers: account ? fan(account) : {} });
 const getSummary = (eventId: string) => svc.http.inject({ method: 'GET', url: `/v1/events/${eventId}/review-summary` });
 const getEligibility = (eventId: string, account: string) => svc.http.inject({ method: 'GET', url: `/v1/events/${eventId}/review-eligibility`, headers: fan(account) });
@@ -152,16 +152,16 @@ describe('신고와 운영자 조치', () => {
     eligibility.set(author, eventId, { eligible: true, basisOrderId: randomUUID() });
     const created = JSON.parse((await postReview(eventId, author, { rating: 5, body: '신고 대상이 되는 후기 본문입니다.' })).payload);
 
-    const self = await svc.http.inject({ method: 'POST', url: `/v1/reviews/${created.reviewId}/reports`, headers: { ...fan(author), 'content-type': 'application/json' }, payload: JSON.stringify({ category: 'SPAM' }) });
+    const self = await svc.http.inject({ method: 'POST', url: `/v1/reviews/${created.reviewId}/reports`, headers: { ...fan(author), 'content-type': 'application/json', 'idempotency-key': randomUUID() }, payload: JSON.stringify({ category: 'SPAM' }) });
     expect(self.statusCode).toBe(403);
-    const first = await svc.http.inject({ method: 'POST', url: `/v1/reviews/${created.reviewId}/reports`, headers: { ...fan(reporter), 'content-type': 'application/json' }, payload: JSON.stringify({ category: 'SPAM' }) });
+    const first = await svc.http.inject({ method: 'POST', url: `/v1/reviews/${created.reviewId}/reports`, headers: { ...fan(reporter), 'content-type': 'application/json', 'idempotency-key': randomUUID() }, payload: JSON.stringify({ category: 'SPAM' }) });
     expect(first.statusCode).toBe(201);
     expect(JSON.parse((await getReviews(eventId, reporter)).payload).items[0]).toMatchObject({ reportedByMe: true });
-    const again = await svc.http.inject({ method: 'POST', url: `/v1/reviews/${created.reviewId}/reports`, headers: { ...fan(reporter), 'content-type': 'application/json' }, payload: JSON.stringify({ category: 'SPAM' }) });
+    const again = await svc.http.inject({ method: 'POST', url: `/v1/reviews/${created.reviewId}/reports`, headers: { ...fan(reporter), 'content-type': 'application/json', 'idempotency-key': randomUUID() }, payload: JSON.stringify({ category: 'SPAM' }) });
     expect(again.statusCode).toBe(409);
     expect(JSON.parse(again.payload).type).toBe('https://peaket.example/problems/already-reported');
 
-    const filming = await svc.http.inject({ method: 'POST', url: `/v1/reviews/${created.reviewId}/reports`, headers: { ...fan(third), 'content-type': 'application/json' }, payload: JSON.stringify({ category: 'ILLEGAL_FILMING' }) });
+    const filming = await svc.http.inject({ method: 'POST', url: `/v1/reviews/${created.reviewId}/reports`, headers: { ...fan(third), 'content-type': 'application/json', 'idempotency-key': randomUUID() }, payload: JSON.stringify({ category: 'ILLEGAL_FILMING' }) });
     expect(filming.statusCode).toBe(201);
     expect(JSON.parse((await getReviews(eventId, reporter)).payload).items).toHaveLength(0);
     expect(JSON.parse((await getReviews(eventId, author)).payload).items[0]).toMatchObject({ status: 'HIDDEN', body: '신고 대상이 되는 후기 본문입니다.' });
@@ -215,7 +215,7 @@ describe('신고와 운영자 조치', () => {
     const r = await svc.http.inject({
       method: 'POST',
       url: `/v1/reviews/${created.reviewId}/reports`,
-      headers: { ...fan(reporter), 'content-type': 'application/json' },
+      headers: { ...fan(reporter), 'content-type': 'application/json', 'idempotency-key': randomUUID() },
       payload: JSON.stringify({ category: 'RIGHTS', rightsHolder: true, detail: '내 개인정보가 보입니다', notifyChannel: 'APP' }),
     });
     expect(r.statusCode).toBe(201);
@@ -281,7 +281,7 @@ describe('신고와 운영자 조치', () => {
   test('모양이 틀린 회차·후기 ID는 500이 아니라 404이고, 자격 답에 근거 주문이 없으면 503이다', async () => {
     expect((await getReviews('not-a-uuid')).statusCode).toBe(404);
     expect((await svc.http.inject({ method: 'GET', url: '/v1/reviews/not-a-uuid' })).statusCode).toBe(404);
-    expect((await svc.http.inject({ method: 'POST', url: '/v1/reviews/not-a-uuid/reports', headers: { ...fan(randomUUID()), 'content-type': 'application/json' }, payload: JSON.stringify({ category: 'SPAM' }) })).statusCode).toBe(404);
+    expect((await svc.http.inject({ method: 'POST', url: '/v1/reviews/not-a-uuid/reports', headers: { ...fan(randomUUID()), 'content-type': 'application/json', 'idempotency-key': randomUUID() }, payload: JSON.stringify({ category: 'SPAM' }) })).statusCode).toBe(404);
     const { eventId } = seed();
     const me = randomUUID();
     eligibility.set(me, eventId, { eligible: true });
@@ -302,10 +302,10 @@ describe('신고와 운영자 조치', () => {
       reviewIds.push(JSON.parse(r.payload).reviewId);
     }
     for (let i = 0; i < 10; i += 1) {
-      const r = await svc.http.inject({ method: 'POST', url: `/v1/reviews/${reviewIds[i]}/reports`, headers: { ...fan(reporter), 'content-type': 'application/json' }, payload: JSON.stringify({ category: 'SPAM' }) });
+      const r = await svc.http.inject({ method: 'POST', url: `/v1/reviews/${reviewIds[i]}/reports`, headers: { ...fan(reporter), 'content-type': 'application/json', 'idempotency-key': randomUUID() }, payload: JSON.stringify({ category: 'SPAM' }) });
       expect(r.statusCode).toBe(201);
     }
-    const limited = await svc.http.inject({ method: 'POST', url: `/v1/reviews/${reviewIds[10]}/reports`, headers: { ...fan(reporter), 'content-type': 'application/json' }, payload: JSON.stringify({ category: 'SPAM' }) });
+    const limited = await svc.http.inject({ method: 'POST', url: `/v1/reviews/${reviewIds[10]}/reports`, headers: { ...fan(reporter), 'content-type': 'application/json', 'idempotency-key': randomUUID() }, payload: JSON.stringify({ category: 'SPAM' }) });
     expect(limited.statusCode).toBe(429);
     expect(JSON.parse(limited.payload).type).toBe('https://peaket.example/problems/report-limited');
   });

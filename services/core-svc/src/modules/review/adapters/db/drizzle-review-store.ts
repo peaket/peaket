@@ -1,18 +1,33 @@
 // 운영 후기 저장소(BUILD_ORDER BAT-585). 후기 목록은 event를 조인해 공연 단위로 모으고,
 // 신고 저장·불법 촬영물 즉시 가림은 한 트랜잭션으로 한다(ASVS 2.3.3).
 // 작성자 지우기·탈퇴 파기는 docs/data.md §2 '후기 파기'의 칸을 한 문장으로 비우고, 탈퇴 사건은 파기와 다시 정리 예약을 한 트랜잭션에 쓴다(ADR-0278).
-import { randomUUID } from 'node:crypto';
-import type { Database, DbTransaction } from '@peaket/platform';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { type Database, type DbTransaction, IDEMPOTENCY_RETENTION_MS, IdempotencyStore } from '@peaket/platform';
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import type { ReportRecord, ReviewRecord, ReviewSort, TakedownRecord } from '../../domain/review.js';
 import { REVIEW_IMAGE_UNATTACHED_TTL_MS, type ReviewImageAttach, type ReviewImageRecord } from '../../domain/review-image.js';
-import type { HeldWithdrawalRow, NoticeWithdrawResult, ReviewListInput, ReviewListResult, ReviewStore } from '../../domain/ports.js';
+import type {
+  HeldWithdrawalRow,
+  NoticeWithdrawResult,
+  ReviewIdempotency,
+  ReviewIdempotentInsert,
+  ReviewIdempotentLookup,
+  ReviewListInput,
+  ReviewListResult,
+  ReviewStore,
+} from '../../domain/ports.js';
 import { contentReport, review, reviewHiddenFingerprint, reviewImage, reviewImageUploadAttempt, takedownAction } from './schema.js';
 
 type Db = Database['db'] | DbTransaction;
 type ReviewRow = typeof review.$inferSelect;
 type ReportRow = typeof contentReport.$inferSelect;
 type TakedownRow = typeof takedownAction.$inferSelect;
+
+/**
+ * 멱등 기록(core-svc idempotency_record, 작업 CREATE_REVIEW·CREATE_REVIEW_REPORT). 보관 24시간의 기준 시각은
+ * 유스케이스가 그 쓰기에 쓴 지금(후기·신고의 created_at)이다. 키 기다림 1초·되돌림 규칙은 플랫폼 IdempotencyStore를 그대로 쓴다
+ */
+const idempotencyAt = (nowMs: number): IdempotencyStore => new IdempotencyStore({ clock: { now: () => nowMs, monotonicMs: () => 0 } });
 
 interface Cursor {
   readonly t: number;
@@ -142,26 +157,56 @@ const cursorWhere = (c: Cursor | undefined, sort: ReviewSort) => {
 export class DrizzleReviewStore implements ReviewStore {
   constructor(private readonly database: Database) {}
 
-  async insertReview(r: ReviewRecord, images: readonly ReviewImageAttach[] = []): Promise<void> {
-    await this.database.transaction(async (tx) => {
-      await tx.insert(review).values({
-        id: r.reviewId,
-        eventId: r.eventId,
-        accountId: r.accountId,
-        basisOrderId: r.basisOrderId,
-        rating: r.rating,
-        body: r.body,
-        status: r.status,
-        notice: r.notice ?? null,
-        noticeUntil: r.noticeUntilMs === undefined ? null : new Date(r.noticeUntilMs),
-        contentFingerprint: r.contentFingerprint,
-        authorDisplay: r.authorDisplay,
-        edited: r.edited,
-        createdAt: new Date(r.createdAtMs),
-        updatedAt: new Date(r.updatedAtMs),
+  async insertReview(r: ReviewRecord, images: readonly ReviewImageAttach[] = [], idem?: ReviewIdempotency): Promise<ReviewIdempotentInsert> {
+    return this.database.transaction(async (tx) => {
+      if (!idem) {
+        await this.#insertReviewIn(tx, r, images);
+        return {};
+      }
+      // 멱등 키 행이 이 트랜잭션의 첫 쓰기다(guidelines §4, ADR-0402 결정 4). 후기 쓰기가 실패하면 키 행도 함께 되돌아간다
+      return idempotencyAt(r.createdAtMs).run<ReviewIdempotentInsert>(tx, idem, {
+        execute: async () => {
+          await this.#insertReviewIn(tx, r, images);
+          return { resultRef: r.reviewId, value: {} };
+        },
+        replay: async (ref) => ({ replayedRef: ref }),
       });
-      await this.#attachImages(tx, r.reviewId, r.accountId, images, r.createdAtMs);
     });
+  }
+
+  async findIdempotentWrite(idem: ReviewIdempotency, nowMs: number): Promise<ReviewIdempotentLookup> {
+    const res = await this.database.db.execute(sql`
+      select request_hash, result_ref from idempotency_record
+      where account_ref = ${idem.accountRef} and operation = ${idem.operation} and idempotency_key = ${idem.key}
+        and created_at > ${new Date(nowMs - IDEMPOTENCY_RETENTION_MS)}
+      limit 1`);
+    const row = res.rows[0] as { request_hash: Buffer; result_ref: string | null } | undefined;
+    // 결과 참조가 없는 행은 커밋 전 키 행뿐이라 보이지 않는다. 보이면 처음 요청으로 보고 쓰기 때 키 행에서 다시 가린다
+    if (!row || row.result_ref === null) return { kind: 'none' };
+    const stored = Buffer.from(row.request_hash);
+    const hash = Buffer.from(idem.requestHash);
+    if (stored.length !== hash.length || !timingSafeEqual(stored, hash)) return { kind: 'reused' };
+    return { kind: 'replay', resultRef: row.result_ref };
+  }
+
+  async #insertReviewIn(tx: DbTransaction, r: ReviewRecord, images: readonly ReviewImageAttach[]): Promise<void> {
+    await tx.insert(review).values({
+      id: r.reviewId,
+      eventId: r.eventId,
+      accountId: r.accountId,
+      basisOrderId: r.basisOrderId,
+      rating: r.rating,
+      body: r.body,
+      status: r.status,
+      notice: r.notice ?? null,
+      noticeUntil: r.noticeUntilMs === undefined ? null : new Date(r.noticeUntilMs),
+      contentFingerprint: r.contentFingerprint,
+      authorDisplay: r.authorDisplay,
+      edited: r.edited,
+      createdAt: new Date(r.createdAtMs),
+      updatedAt: new Date(r.updatedAtMs),
+    });
+    await this.#attachImages(tx, r.reviewId, r.accountId, images, r.createdAtMs);
   }
 
   async findReview(reviewId: string): Promise<ReviewRecord | undefined> {
@@ -350,26 +395,40 @@ export class DrizzleReviewStore implements ReviewStore {
     return new Set(rows.map((r) => r.targetId));
   }
 
-  async insertReport(r: ReportRecord, hide?: { takedown: TakedownRecord; status: 'HIDDEN' }): Promise<void> {
-    await this.database.transaction(async (tx) => {
-      await tx.insert(contentReport).values({
-        id: r.reportId,
-        targetKind: 'REVIEW',
-        targetId: r.targetId,
-        reporterAccountId: r.reporterAccountId,
-        category: r.category,
-        detail: r.detail,
-        rightsHolder: r.rightsHolder,
-        notifyChannel: r.notifyChannel ?? null,
-        status: r.status,
-        createdAt: new Date(r.createdAtMs),
-        purgeAt: new Date(r.purgeAtMs),
-      });
-      if (hide) {
-        await tx.update(review).set({ status: hide.status, updatedAt: new Date(hide.takedown.hiddenAtMs) }).where(eq(review.id, r.targetId));
-        await tx.insert(takedownAction).values(valuesOfTakedown(hide.takedown));
+  async insertReport(r: ReportRecord, hide?: { takedown: TakedownRecord; status: 'HIDDEN' }, idem?: ReviewIdempotency): Promise<ReviewIdempotentInsert> {
+    return this.database.transaction(async (tx) => {
+      if (!idem) {
+        await this.#insertReportIn(tx, r, hide);
+        return {};
       }
+      return idempotencyAt(r.createdAtMs).run<ReviewIdempotentInsert>(tx, idem, {
+        execute: async () => {
+          await this.#insertReportIn(tx, r, hide);
+          return { resultRef: r.reportId, value: {} };
+        },
+        replay: async (ref) => ({ replayedRef: ref }),
+      });
     });
+  }
+
+  async #insertReportIn(tx: DbTransaction, r: ReportRecord, hide: { takedown: TakedownRecord; status: 'HIDDEN' } | undefined): Promise<void> {
+    await tx.insert(contentReport).values({
+      id: r.reportId,
+      targetKind: 'REVIEW',
+      targetId: r.targetId,
+      reporterAccountId: r.reporterAccountId,
+      category: r.category,
+      detail: r.detail,
+      rightsHolder: r.rightsHolder,
+      notifyChannel: r.notifyChannel ?? null,
+      status: r.status,
+      createdAt: new Date(r.createdAtMs),
+      purgeAt: new Date(r.purgeAtMs),
+    });
+    if (hide) {
+      await tx.update(review).set({ status: hide.status, updatedAt: new Date(hide.takedown.hiddenAtMs) }).where(eq(review.id, r.targetId));
+      await tx.insert(takedownAction).values(valuesOfTakedown(hide.takedown));
+    }
   }
 
   async findReportByTargetReporter(targetId: string, reporterAccountId: string): Promise<ReportRecord | undefined> {

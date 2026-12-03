@@ -88,7 +88,7 @@ function seed(o: { startsAt?: Date; saleReview?: SaleReview; saleApprovedAt?: Da
 }
 
 const postReview = (eventId: string, account: string, body: Record<string, unknown>) =>
-  svc.http.inject({ method: 'POST', url: `/v1/events/${eventId}/reviews`, headers: { ...fan(account), 'content-type': 'application/json' }, payload: JSON.stringify(body) });
+  svc.http.inject({ method: 'POST', url: `/v1/events/${eventId}/reviews`, headers: { ...fan(account), 'content-type': 'application/json', 'idempotency-key': randomUUID() }, payload: JSON.stringify(body) });
 const getReviews = (eventId: string, account?: string) => svc.http.inject({ method: 'GET', url: `/v1/events/${eventId}/reviews`, headers: account ? fan(account) : {} });
 
 async function makeReview(eventId: string, account: string, body: string): Promise<string> {
@@ -259,12 +259,12 @@ describe('법정 통보 내부 경로', () => {
     const reported = await svc.http.inject({
       method: 'POST',
       url: `/v1/reviews/${b}/reports`,
-      headers: { ...fan(reporter), 'content-type': 'application/json' },
+      headers: { ...fan(reporter), 'content-type': 'application/json', 'idempotency-key': randomUUID() },
       payload: JSON.stringify({ category: 'ILLEGAL_FILMING' }),
     });
     expect(reported.statusCode).toBe(201);
     for (const reviewId of [c, d]) {
-      expect((await svc.http.inject({ method: 'POST', url: `/v1/reviews/${reviewId}/reports`, headers: { ...fan(randomUUID()), 'content-type': 'application/json' }, payload: JSON.stringify({ category: 'SPAM' }) })).statusCode).toBe(201);
+      expect((await svc.http.inject({ method: 'POST', url: `/v1/reviews/${reviewId}/reports`, headers: { ...fan(randomUUID()), 'content-type': 'application/json', 'idempotency-key': randomUUID() }, payload: JSON.stringify({ category: 'SPAM' }) })).statusCode).toBe(201);
     }
     const cs = identity.ops('cs_agent');
     const moderate = (reviewId: string, payload: Record<string, unknown>) => svc.http.inject({ method: 'POST', url: `/v1/ops/reviews/${reviewId}/moderation`, headers: { ...cs, 'content-type': 'application/json' }, payload: JSON.stringify(payload) });

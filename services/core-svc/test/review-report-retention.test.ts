@@ -63,7 +63,7 @@ async function reviewAndReport(eventId: string): Promise<{ reviewId: string; rep
   const created = await svc.http.inject({
     method: 'POST',
     url: `/v1/events/${eventId}/reviews`,
-    headers: { ...fan(author), 'content-type': 'application/json' },
+    headers: { ...fan(author), 'content-type': 'application/json', 'idempotency-key': randomUUID() },
     payload: JSON.stringify({ rating: 5, body: '보관 정리 시험용 후기 본문입니다.' }),
   });
   expect(created.statusCode).toBe(201);
@@ -71,7 +71,7 @@ async function reviewAndReport(eventId: string): Promise<{ reviewId: string; rep
   const reported = await svc.http.inject({
     method: 'POST',
     url: `/v1/reviews/${reviewId}/reports`,
-    headers: { ...fan(reporter), 'content-type': 'application/json' },
+    headers: { ...fan(reporter), 'content-type': 'application/json', 'idempotency-key': randomUUID() },
     payload: JSON.stringify({ category: 'SPAM' }),
   });
   expect(reported.statusCode).toBe(201);

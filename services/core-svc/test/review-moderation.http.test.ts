@@ -70,9 +70,9 @@ function seed(o: { startsAt?: Date; status?: 'SCHEDULED' | 'CANCELLED'; saleRevi
 }
 
 const postReview = (eventId: string, account: string, body: string) =>
-  svc.http.inject({ method: 'POST', url: `/v1/events/${eventId}/reviews`, headers: { ...fan(account), 'content-type': 'application/json' }, payload: JSON.stringify({ rating: 5, body }) });
+  svc.http.inject({ method: 'POST', url: `/v1/events/${eventId}/reviews`, headers: { ...fan(account), 'content-type': 'application/json', 'idempotency-key': randomUUID() }, payload: JSON.stringify({ rating: 5, body }) });
 const report = (reviewId: string, account: string, category: string) =>
-  svc.http.inject({ method: 'POST', url: `/v1/reviews/${reviewId}/reports`, headers: { ...fan(account), 'content-type': 'application/json' }, payload: JSON.stringify({ category }) });
+  svc.http.inject({ method: 'POST', url: `/v1/reviews/${reviewId}/reports`, headers: { ...fan(account), 'content-type': 'application/json', 'idempotency-key': randomUUID() }, payload: JSON.stringify({ category }) });
 const moderate = (reviewId: string, body: Record<string, unknown>) =>
   svc.http.inject({ method: 'POST', url: `/v1/ops/reviews/${reviewId}/moderation`, headers: { ...identity.ops('cs_agent'), 'content-type': 'application/json' }, payload: JSON.stringify(body) });
 const opsDetail = (reviewId: string) => svc.http.inject({ method: 'GET', url: `/v1/ops/reviews/${reviewId}`, headers: identity.ops('cs_agent') });

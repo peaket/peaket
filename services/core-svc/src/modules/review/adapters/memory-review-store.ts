@@ -1,8 +1,19 @@
 // 메모리 후기 저장소(단위 시험). 운영은 adapters/db/drizzle-review-store.ts를 쓴다.
 import { randomUUID } from 'node:crypto';
+import { IDEMPOTENCY_RETENTION_MS, idempotencyKeyReused } from '@peaket/platform';
 import { purgedReview, type ReportRecord, type ReviewRecord, type ReviewSort, type TakedownRecord } from '../domain/review.js';
 import { reviewImageAttachable, REVIEW_IMAGE_UNATTACHED_TTL_MS, type ReviewImageAttach, type ReviewImageRecord } from '../domain/review-image.js';
-import type { HeldWithdrawalRow, NoticeWithdrawResult, ReportSummary, ReviewListInput, ReviewListResult, ReviewStore } from '../domain/ports.js';
+import type {
+  HeldWithdrawalRow,
+  NoticeWithdrawResult,
+  ReportSummary,
+  ReviewIdempotency,
+  ReviewIdempotentInsert,
+  ReviewIdempotentLookup,
+  ReviewListInput,
+  ReviewListResult,
+  ReviewStore,
+} from '../domain/ports.js';
 
 interface Cursor {
   readonly t: number;
@@ -86,10 +97,46 @@ export class MemoryReviewStore implements ReviewStore {
   /** 시험용 보류 사건(core DB held_event의 대역). 손으로 처리(purgeHeldWithdrawal)가 읽고 다시 처리로 표시한다 */
   readonly heldEvents: MemoryHeldEvent[] = [];
 
-  async insertReview(r: ReviewRecord, images: readonly ReviewImageAttach[] = []): Promise<void> {
+  /** 멱등 기록(idempotency_record의 대역): 계정 × 작업 × 키 → 지문·결과 참조·만든 시각 */
+  readonly idempotency = new Map<string, { requestHash: Buffer; resultRef: string; createdAtMs: number }>();
+
+  async insertReview(r: ReviewRecord, images: readonly ReviewImageAttach[] = [], idem?: ReviewIdempotency): Promise<ReviewIdempotentInsert> {
+    const prior = idem ? this.#claimed(idem, r.createdAtMs) : undefined;
+    if (prior) return { replayedRef: prior };
     const planned = this.#planAttach(r.reviewId, r.accountId, images);
     this.reviews.set(r.reviewId, { ...r });
     this.#applyAttach(r.reviewId, planned, r.createdAtMs);
+    if (idem) this.#record(idem, r.reviewId, r.createdAtMs);
+    return {};
+  }
+
+  async findIdempotentWrite(idem: ReviewIdempotency, nowMs: number): Promise<ReviewIdempotentLookup> {
+    const row = this.#fresh(idem, nowMs);
+    if (!row) return { kind: 'none' };
+    if (!row.requestHash.equals(Buffer.from(idem.requestHash))) return { kind: 'reused' };
+    return { kind: 'replay', resultRef: row.resultRef };
+  }
+
+  #idemKey(idem: ReviewIdempotency): string {
+    return `${idem.accountRef}\n${idem.operation}\n${idem.key}`;
+  }
+
+  /** 보관 기간(24시간) 안의 기록. 운영 IdempotencyStore와 같이 created_at <= now - 보관이면 지난 것으로 본다 */
+  #fresh(idem: ReviewIdempotency, nowMs: number) {
+    const row = this.idempotency.get(this.#idemKey(idem));
+    return row && row.createdAtMs > nowMs - IDEMPOTENCY_RETENTION_MS ? row : undefined;
+  }
+
+  /** 같은 키가 먼저 기록됐으면 그 결과 참조, 다른 지문이면 422(운영 IdempotencyStore.run과 같은 결과) */
+  #claimed(idem: ReviewIdempotency, nowMs: number): string | undefined {
+    const row = this.#fresh(idem, nowMs);
+    if (!row) return undefined;
+    if (!row.requestHash.equals(Buffer.from(idem.requestHash))) throw idempotencyKeyReused();
+    return row.resultRef;
+  }
+
+  #record(idem: ReviewIdempotency, resultRef: string, nowMs: number): void {
+    this.idempotency.set(this.#idemKey(idem), { requestHash: Buffer.from(idem.requestHash), resultRef, createdAtMs: nowMs });
   }
 
   async findReview(reviewId: string): Promise<ReviewRecord | undefined> {
@@ -161,7 +208,9 @@ export class MemoryReviewStore implements ReviewStore {
     return out;
   }
 
-  async insertReport(r: ReportRecord, hide?: { takedown: TakedownRecord; status: 'HIDDEN' }): Promise<void> {
+  async insertReport(r: ReportRecord, hide?: { takedown: TakedownRecord; status: 'HIDDEN' }, idem?: ReviewIdempotency): Promise<ReviewIdempotentInsert> {
+    const prior = idem ? this.#claimed(idem, r.createdAtMs) : undefined;
+    if (prior) return { replayedRef: prior };
     // 운영의 content_report_target_reporter_uq와 같은 규칙: 같은 사람이 같은 후기를 두 번 신고하면 유일 위반이다
     if ([...this.reports.values()].some((x) => x.targetId === r.targetId && x.reporterAccountId === r.reporterAccountId)) {
       throw Object.assign(new Error('content_report_target_reporter_uq'), { code: '23505' });
@@ -172,6 +221,8 @@ export class MemoryReviewStore implements ReviewStore {
       const review = this.reviews.get(r.targetId);
       if (review) this.reviews.set(r.targetId, { ...review, status: hide.status });
     }
+    if (idem) this.#record(idem, r.reportId, r.createdAtMs);
+    return {};
   }
 
   async findReportByTargetReporter(targetId: string, reporterAccountId: string): Promise<ReportRecord | undefined> {
