@@ -96,6 +96,8 @@ const SEEDS: readonly Seed[] = [
   seed('core_app', C, 'CREATE_APPEAL', randomUUID()),
   seed('core_app', C, 'CREATE_INQUIRY', randomUUID()),
   seed('core_app', D, 'CREATE_INQUIRY_MESSAGE', randomUUID()),
+  seed('core_app', C, 'CREATE_REVIEW', randomUUID()),
+  seed('core_app', D, 'CREATE_REVIEW_REPORT', randomUUID()),
   seed('core_ops', OPS, 'CREATE_OPS_PROMOTER', randomUUID()),
   seed('core_ops', CONTRACT_SCOPE, 'CREATE_OPS_PROMOTER_CONTRACT_CHANGE', JSON.stringify({ promoterId: randomUUID(), status: 'PENDING' })),
 ];
