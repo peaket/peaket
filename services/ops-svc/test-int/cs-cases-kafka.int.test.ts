@@ -92,7 +92,7 @@ describe('R-T48 ④ support.cases-requested', () => {
     const heldBefore = Number((await admin.query<{ n: string }>('select count(*)::text as n from held_event')).rows[0]!.n);
     const inquiry = caseRequest('INQUIRY', { category: 'MERCH' });
     await send(inquiry);
-    await send(caseRequest('CONTENT_REPORT'));
+    await send(caseRequest('UNKNOWN_PAYMENT'));
     await send('{not json');
     const sentinel = caseRequest('SCANNER_UNREPORTED', { category: 'QUEUE_NOT_FLUSHED' });
     await send(sentinel);

@@ -149,7 +149,7 @@ describe('BAT425 ops-svc 환불 gRPC 클라이언트', () => {
     expect(received.at(-1)!.req).toMatchObject({ ruling: 'CANCELLATION_RULING_FORCE_MAJEURE' });
   });
 
-  test('GAT-110 W4 진행률 읽기는 결제사 몫마다 상태·멈춘 이유·끝남·실패·결과 모름과 연기 신청 수·신청 창 닫힘을 읽는다', async () => {
+  test('GAT-110 W4 진행률 읽기는 결제사 몫마다 상태·멈춘 이유·끝남·실패·결과 모름·최근 시도와 실패 수(F-07-15)와 연기 신청 수·신청 창 닫힘을 읽는다', async () => {
     const closesAtMs = NOW + 7 * 86_400_000 + 250;
     jobAnswer = {
       state: 'REFUND_JOB_STATE_PAUSED',
@@ -157,8 +157,8 @@ describe('BAT425 ops-svc 환불 gRPC 클라이언트', () => {
       done_orders: 8,
       failed_orders: 5,
       per_pg: [
-        { pg: 'PG_PROVIDER_TOSS', state: 'REFUND_JOB_STATE_RUNNING', pause_reason: 'REFUND_PAUSE_REASON_UNSPECIFIED', done_orders: 5, failed_orders: 1, unknown_orders: 2, not_applied_orders: 0 },
-        { pg: 'PG_PROVIDER_PORTONE', state: 'REFUND_JOB_STATE_PAUSED', pause_reason: 'REFUND_PAUSE_REASON_AUTO_CIRCUIT_OPEN', done_orders: 3, failed_orders: 4, unknown_orders: 6, not_applied_orders: 0 },
+        { pg: 'PG_PROVIDER_TOSS', state: 'REFUND_JOB_STATE_RUNNING', pause_reason: 'REFUND_PAUSE_REASON_UNSPECIFIED', done_orders: 5, failed_orders: 1, unknown_orders: 2, not_applied_orders: 0, recent_calls: 12, recent_failures: 3, recent_window_seconds: 300 },
+        { pg: 'PG_PROVIDER_PORTONE', state: 'REFUND_JOB_STATE_PAUSED', pause_reason: 'REFUND_PAUSE_REASON_AUTO_CIRCUIT_OPEN', done_orders: 3, failed_orders: 4, unknown_orders: 6, not_applied_orders: 0, recent_calls: 40, recent_failures: 9, recent_window_seconds: 300 },
       ],
       kind: 'EVENT_REFUND_KIND_POSTPONE',
       refund_window_closes_at: { seconds: Math.floor(closesAtMs / 1000), nanos: (closesAtMs % 1000) * 1_000_000 },
@@ -172,9 +172,10 @@ describe('BAT425 ops-svc 환불 gRPC 클라이언트', () => {
     const r = answered!;
     expect(r).toMatchObject({ state: 'PAUSED', total: 30, done: 8, failed: 5, appliedOrders: 9, refundWindowClosesAt: new Date(closesAtMs).toISOString() });
     expect(r.perPg).toHaveLength(2);
-    expect(r.perPg[0]).toMatchObject({ pg: 'TOSS', state: 'RUNNING', done: 5, failed: 1, unknown: 2 });
+    expect(r.perPg[0]).toMatchObject({ pg: 'TOSS', state: 'RUNNING', done: 5, failed: 1, unknown: 2, recentCalls: 12, recentFailures: 3 });
     expect(r.perPg[0]!.pauseReason).toBeUndefined();
-    expect(r.perPg[1]).toEqual({ pg: 'PORTONE', state: 'PAUSED', pauseReason: 'AUTO_CIRCUIT_OPEN', done: 3, failed: 4, unknown: 6 });
+    // 최근 5분 시도 집계(refund.proto PgRefundPart 8·9, F-07-15)
+    expect(r.perPg[1]).toEqual({ pg: 'PORTONE', state: 'PAUSED', pauseReason: 'AUTO_CIRCUIT_OPEN', done: 3, failed: 4, unknown: 6, recentCalls: 40, recentFailures: 9 });
   });
 
   // 웨이브 끝 리뷰 K4(transfer-refund §5 '판정·미리보기·확정의 차례' 예외): 다시 확정은 GetEventRefundJob이 NOT_FOUND일 때만 이어 간다.

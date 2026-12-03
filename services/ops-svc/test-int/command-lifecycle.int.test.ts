@@ -165,7 +165,12 @@ describe('AZ-T10 실제 DB의 2인 분리', () => {
     const race = await Promise.all([post(`/v1/ops/commands/${id2}/approvals`, identity.ops('commander'), {}), post(`/v1/ops/commands/${id2}/approvals`, identity.ops('commander'), {})]);
     expect(race.map((r) => r.statusCode).sort()).toEqual([200, 409]);
     expect(await count('select count(*) as n from command_approval where command_id = $1', [id2])).toBe(1);
-    expect(executed.filter((x) => x === id2)).toEqual([id2]);
+    // 명령 5(BOT_LEVEL)는 설정형이라 실행기를 부르지 않고 승인 뒤 바로 ACKED와 설정 사건 하나를 쓴다(ADR-0365 결정 9).
+    // 그래서 '실행은 한 번'을 실행기 기록이 아니라 DB로 본다: ACKED 사건 하나, 그 명령의 설정 사건 Outbox 행 하나
+    expect(await count("select count(*) as n from command_event where command_id = $1 and type = 'ACKED'", [id2])).toBe(1);
+    expect((await q<{ state: string }>('select state from ops_command where id = $1', [id2])).rows[0]!.state).toBe('ACKED');
+    expect(await count("select count(*) as n from outbox where topic = 'control.settings' and convert_from(payload, 'UTF8')::jsonb ->> 'commandId' = $1", [id2])).toBe(1);
+    expect(executed).not.toContain(id2);
   });
 
   test('AZ-T10 command_actor의 회차별 부분 유일 색인은 응용 층 검사와 따로 같은 사람의 요청·승인 두 행을 막는다(ACTOR와 다른 회차는 막지 않는다)', async () => {

@@ -4,7 +4,7 @@
 //   Outbox 행: 토픽 control.settings, 키 '<회차>:PG_ASSIGNMENT:', 값은 받는 쪽 플랫폼 해독기(controlEventCodec.setting)가 그대로 읽는 SettingChanged JSON.
 // - B27 ②: Outbox 쓰기가 실패하면(트리거로 실패를 넣는다) ACKED 사건도 Outbox 행도 남지 않는다.
 // - B27 ③: Kafka가 멈춰 있어도(릴레이를 띄우지 않음) 행은 sent_at 없이 남고, 릴레이(startOpsRelay)를 띄우면 control.settings에 키·값 그대로 나가고 sent_at이 적힌다.
-// 판매 시작 원천·하위 결제사 판정은 다른 서비스 경계라 포트를 구현한 짝 가짜다. Lease는 메모리 API, 릴레이·정비 DB 자리는 슈퍼유저 풀이다(역할 권한은 운영 실행기 몫).
+// 판매 시작 원천·하위 결제사 판정·core 회차 결제사 쓰기는 다른 서비스 경계라 포트를 구현한 짝 가짜다. Lease는 메모리 API, 릴레이·정비 DB 자리는 슈퍼유저 풀이다(역할 권한은 운영 실행기 몫).
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
@@ -14,7 +14,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateOps } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
-import { pgAssignmentVerdictOf, type OnsaleStartSource, type PgAssignmentCheck, type PgAssignmentVerdict, type PgName } from '../src/modules/commands/index.js';
+import { pgAssignmentVerdictOf, type OnsaleStartSource, type PgAssignmentCheck, type PgAssignmentTarget, type PgAssignmentVerdict, type PgName } from '../src/modules/commands/index.js';
 import { startOpsRelay } from '../src/relay-app.js';
 import { FakeIdentity, quiet } from '../test/support.js';
 import { collectTopics, type KafkaContainer, startKafka, type TopicCollector } from './kafka.js';
@@ -34,6 +34,17 @@ const pgCheck: PgAssignmentCheck = {
   check: async (_q: { eventId: string; primaryPg: PgName; fallbackPg?: PgName }): Promise<PgAssignmentVerdict> =>
     pgAssignmentVerdictOf({ allowed: true, current_primary_pg: 'PG_PROVIDER_TOSS', approval_limits: [{ pg: 'PG_PROVIDER_TOSS', approvals_per_second: 30 }, { pg: 'PG_PROVIDER_PORTONE', approvals_per_second: 20 }] }),
 };
+/**
+ * core 회차 결제사 쓰기 짝 가짜(포트 PgAssignmentTarget, 진짜 짝은 src/adapters/http-core-pg-assignment.ts의 HttpCorePgAssignment).
+ * 명령 12는 이 쓰기가 성공한 뒤에만 ACKED다(F-07-4, docs/features/payment.md '회차별 지정'). 받은 값을 기록만 하고 성공한다
+ */
+class RecordingCorePgAssign implements PgAssignmentTarget {
+  readonly calls: { eventId: string; primaryPg: PgName; fallbackPg?: PgName; commandId: string }[] = [];
+  async assign(q: { eventId: string; primaryPg: PgName; fallbackPg?: PgName; commandId: string }): Promise<void> {
+    this.calls.push({ ...q });
+  }
+}
+const target = new RecordingCorePgAssign();
 
 let pgc: PostgresContainer | undefined;
 let kafka: KafkaContainer | undefined;
@@ -62,7 +73,7 @@ beforeAll(async () => {
   appDb = createDatabase({ url: pgc!.urlFor('rv03_app', 'rv03-app'), applicationName: 'ops-svc-rv03-app' });
   svc = await createService({
     name: 'ops-svc',
-    module: AppModule.register({ database: appDb, background: false, adminAccounts: adminAccountsForCommands, commandExtras: { pgAssignment: { onsale, pgCheck } } }),
+    module: AppModule.register({ database: appDb, background: false, adminAccounts: adminAccountsForCommands, commandExtras: { pgAssignment: { onsale, pgCheck, target } } }),
     env: { PEAKET_ENV: 'ci' },
     clock,
     logDestination: quiet(),
@@ -113,6 +124,8 @@ describe('B27 설정 사건 Outbox와 릴레이(PostgreSQL·Kafka)', () => {
     const { commandId, state } = JSON.parse(r.payload) as { commandId: string; state: string };
     expect(state).toBe('ACKED');
     expect(await eventsOf(commandId)).toContain('ACKED');
+    // core 회차 결제사 쓰기를 한 번, 지정한 값 그대로 불렀다(그 성공 뒤에만 ACKED)
+    expect(target.calls.filter((c) => c.eventId === eventId)).toEqual([{ eventId, primaryPg: 'PORTONE', fallbackPg: 'TOSS', commandId }]);
     const key = `${eventId}:PG_ASSIGNMENT:`;
     const rows = await outboxOf(key);
     expect(rows).toHaveLength(1);

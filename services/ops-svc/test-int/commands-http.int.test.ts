@@ -72,10 +72,11 @@ describe('/v1/ops/commands 실제 DB HTTP', () => {
     const commander = identity.ops('commander');
     const approved = await post(`/v1/ops/commands/${body.commandId}/approvals`, commander, {});
     expect(approved.statusCode).toBe(200);
-    expect(JSON.parse(approved.payload)).toMatchObject({ commandId: body.commandId, state: 'APPROVED', approvals: [commander['x-user-id']] });
+    // 명령 5(BOT_LEVEL)는 설정형이라 실행기 없는 조립에서도 승인 뒤 바로 ACKED다(ADR-0365 결정 9·13). 2인 승인 기록은 그대로 남는다
+    expect(JSON.parse(approved.payload)).toMatchObject({ commandId: body.commandId, state: 'ACKED', approvals: [commander['x-user-id']] });
 
     const row = await db.db.execute(sql`select state from ops_command where id = ${body.commandId}::uuid`);
-    expect((row.rows[0] as { state: string }).state).toBe('APPROVED');
+    expect((row.rows[0] as { state: string }).state).toBe('ACKED');
   });
 
   test('GAT110_거부와_모르는_명령_유형·빈_사유는_계약대로_응답한다', async () => {

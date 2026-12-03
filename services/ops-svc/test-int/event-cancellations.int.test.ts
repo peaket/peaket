@@ -179,7 +179,7 @@ async function pendingApproval(eventId: string, commander: Headers = identity.op
 
 describe('회차 취소 요청 실제 DB·HTTP [BAT-425]', () => {
   test('0011이 적용·재적용되고 요청→판정→판정자 아닌 확정이 일괄 환불을 시작한다', async () => {
-    const applied = await admin.query("select name from ops_migration where name in ('0011_event_cancellation_request.sql') or name like '0013_%' or name like '0014_%' order by name");
+    const applied = await admin.query("select name from peaket_migration where name in ('0011_event_cancellation_request.sql') or name like '0013_%' or name like '0014_%' order by name");
     expect(applied.rows.map((r: { name: string }) => r.name.slice(0, 4))).toEqual(['0011', '0013', '0014']);
     const commander = identity.ops('commander');
     const operator = identity.ops('operator');
@@ -551,7 +551,7 @@ describe('0013·0014 마이그레이션 실제 PostgreSQL 18 [BAT-420 GAT-110 P3
     } finally {
       await c.end();
     }
-    const applied = await admin.query("select name from ops_migration where name like '0013_%' or name like '0014_%'");
+    const applied = await admin.query("select name from peaket_migration where name like '0013_%' or name like '0014_%'");
     expect(applied.rowCount).toBe(2);
   });
 });
