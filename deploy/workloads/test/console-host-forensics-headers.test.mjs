@@ -38,7 +38,8 @@ const forensics = locationBlock('/forensics');
 const forensicsHeaders = addHeaders(forensics);
 
 test('[ASVS v5.0.0-3.4.8] [ASVS v5.0.0-3.5.4] /forensics 응답은 콘솔 묶음 C에 COEP require-corp를 더하고 COOP same-origin을 유지한다', () => {
-  const expected = headers.consoleForensicsHeaders({ origins: { opsApi: 'https://ops-api.peaket.example:18444' } });
+  // 데모 이미지 출처는 데모 www 하나다(docs/frontend.md §5.14.1 '데모 관제 콘솔의 이미지 출처', 생성기의 {img}는 출처 하나)
+  const expected = headers.consoleForensicsHeaders({ origins: { opsApi: 'https://ops-api.peaket.example:18444', img: 'https://www.peaket.example:18441' } });
   assert.equal(forensicsHeaders['cross-origin-embedder-policy'], 'require-corp');
   assert.equal(forensicsHeaders['cross-origin-opener-policy'], expected['Cross-Origin-Opener-Policy']);
   assert.equal(forensicsHeaders['referrer-policy'], expected['Referrer-Policy']);
@@ -48,6 +49,8 @@ test('[ASVS v5.0.0-3.4.8] [ASVS v5.0.0-3.5.4] /forensics 응답은 콘솔 묶음
   assert.equal(forensicsHeaders['reporting-endpoints'], expected['Reporting-Endpoints']);
   assert.equal(forensicsHeaders['x-content-type-options'], 'nosniff');
   assert.equal(forensicsHeaders['cache-control'], 'no-cache');
+  // 콘솔 경로 `/`도 같은 묶음 C CSP다(같은 정본 줄)
+  assert.equal(addHeaders(locationBlock('/'))['content-security-policy'], expected['Content-Security-Policy']);
 });
 
 test('COEP는 /forensics에만 있고 콘솔·자산 경로에는 없다', () => {

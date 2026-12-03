@@ -125,7 +125,12 @@ test('OPS-150 ⑨ 작업자 모드가 받지 않는 값(앱 포트에 기대는 
     { sets: [], json: ['service.networkPolicy.appFromPodLabels={"app":"gw"}'], says: 'service.networkPolicy.appFromPodLabels' },
     { sets: ['service.leaderLease=ops-rt-leader'], json: [], says: 'service.leaderLease' },
     { sets: ['service.autoscaling.enabled=true'], json: [], says: 'autoscaling' },
-    { sets: ['service.keda.enabled=true'], json: [], says: 'keda' },
+    // KEDA 값 검사(minReplicaCount 1 이상·트리거 하나 이상, docs/streaming.md §2.3·values.yaml keda)가 먼저 멈추지 않게 올바른 KEDA 값을 함께 준다
+    {
+      sets: ['service.keda.enabled=true', 'service.keda.minReplicaCount=1', 'service.keda.maxReplicaCount=2'],
+      json: ['service.keda.triggers=[{"type":"cron","metadata":{"start":"0 9 * * *","end":"0 18 * * *","desiredReplicas":"2","timezone":"Asia/Seoul"}}]'],
+      says: 'keda',
+    },
     { sets: ['service.rollout.enabled=true'], json: [], says: 'rollout' },
   ];
   for (const c of cases) {
