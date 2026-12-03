@@ -6,7 +6,9 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { CompositeSaleConfigStore, QueueSaleConfigStore, SALE_CONFIG_LUA, type EventSaleConfig, type SaleConfigStore } from '../src/modules/catalog/index.js';
 import { startValkey, type ValkeyContainer } from '../../queue-svc/test-int/valkey.js';
 
-const NOW = Date.parse('2026-11-20T00:00:00Z');
+// real-time: 수명(PEXPIREAT)은 Valkey 서버의 실제 시계로 판정한다. 날짜를 박으면 그 날이 지난 뒤 '판매 종료 + 1일'이 과거가 되어
+// 쓰자마자 키가 지워진다(2026-11-20을 박았던 시험이 2026-11-30부터 실패, 시한 폭탄). 그래서 지금을 기준으로 앞날 회차를 만든다
+const NOW = Date.now();
 const DAY = 86_400_000;
 const CLUSTER_EPOCH = 7;
 

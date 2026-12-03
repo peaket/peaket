@@ -158,7 +158,14 @@ describe('SR-T7 DB 문자 분류', () => {
     try {
       // 대조: 정말 C 로케일로 떴다
       expect((await rows(d, 'select datctype from pg_database where datname = current_database()'))[0]!.datctype).toBe('C');
-      await expect(migrateCore(c.url)).rejects.toThrow(/lc_ctype/);
+      // 공용 실행기(docs/devops.md §7.2 '도구 판정과 실행기 계약', F-09-2)는 DB 오류를 MigrationError로 감싸고 원래 오류를 cause에 둔다.
+      // 멈춘 파일(검색 표를 만드는 0023)과 까닭(첫 문장의 문자 분류 검사가 낸 RAISE EXCEPTION)을 함께 본다
+      await expect(migrateCore(c.url)).rejects.toMatchObject({
+        name: 'MigrationError',
+        code: 'STATEMENT_FAILED',
+        file: '0023_search_read_model_tables.sql',
+        cause: expect.objectContaining({ code: 'P0001', message: expect.stringMatching(/lc_ctype/) }),
+      });
       const kinds = await rows(d, "select relname, relkind from pg_class where relname in ('search_document', 'search_document_source')");
       expect(kinds.filter((k) => k.relkind === 'r' || k.relname === 'search_document_source')).toEqual([]);
       expect(await rows(d, "select 1 from pg_proc where proname = 'search_document_source_at'")).toEqual([]);
@@ -893,12 +900,15 @@ describe('R165-14 따라잡기는 끊음마다 커밋하고 바뀐 것만 판을
 
   test('HOT-270 따라잡기는 끊음마다 커밋해 그동안의 판매 승인 동기화가 따라잡기 끝을 기다리지 않는다(R165-14)', async () => {
     const at = new Date(B);
-    // 따라잡기 동안 승인될 공연(시작 때는 승인 전이라 따라잡기 목록에 없다)
-    const late = randomUUID();
+    // 따라잡기 동안 승인될 공연(시작 때는 승인 전이라 따라잡기 목록에 없다).
+    // ID를 가장 작은 값으로 고정한다: 끊음은 커서(앞 끊음의 마지막 ID) 뒤를 그때의 원천에서 고르므로, 무작위 ID가 커서 뒤에 오면 승인 뒤의 끊음에 끼어든다.
+    // 그런데 이미 승인 동기화가 적은 공연뿐인 끊음은 판을 올리지 않아(바뀐 것만 판을 올린다) 아래 판 셈이 무작위로 하나 어긋났다(2026-12-03 재현)
+    const late = '00000000-0000-4000-8000-000000000001';
     await d.db.insert(production).values({ id: late, promoterId: P, placeId: L, title: '끊음 늦은승인 공연', genre: '콘서트', saleReview: 'SUBMITTED' });
     await d.db.insert(event).values({ id: randomUUID(), productionId: late, promoterId: P, venueId: null, openAt: new Date(B - D), startsAt: new Date(B + 20 * D), endsAt: new Date(B + 20 * D + 2 * H) });
-    // 1분 정리에 할 일이 있게: 창 (B − 1분, B] 안에 오픈하는 공연
-    const tidyTarget = randomUUID();
+    // 1분 정리에 할 일이 있게: 창 (B − 1분, B] 안에 오픈하는 공연.
+    // ID를 가운데 값으로 고정한다: 무작위 ID가 51개 가운데 가장 크면 마지막 끊음이 끊음 사이 정리가 이미 적은 이 공연 하나뿐이라 판이 오르지 않는다(위와 같은 어긋남)
+    const tidyTarget = '80000000-0000-4000-8000-000000000000';
     await d.db.insert(production).values({ id: tidyTarget, promoterId: P, placeId: L, title: '끊음 정리대상 공연', genre: '콘서트', saleReview: 'APPROVED', saleApprovedAt: new Date(B - 10 * D) });
     await d.db.insert(event).values({ id: randomUUID(), productionId: tidyTarget, promoterId: P, venueId: null, openAt: new Date(B - 30_000), startsAt: new Date(B + 20 * D), endsAt: new Date(B + 20 * D + 2 * H) });
 
@@ -984,8 +994,10 @@ describe('R165-14 따라잡기는 끊음마다 커밋하고 바뀐 것만 판을
     const podB = new SearchReadModelTimers({ sync: bSync, clock: clockB });
     let runningA: Promise<unknown> = Promise.resolve();
     try {
-      // 파드 A가 따라잡기를 시작해 첫 끊음을 커밋하고 섰다
-      runningA = new DrizzleSearchReadModel(a.db, 'https://img.test').reconcileAll(new Date(at), { chunkSize: 10, owner: 'a', leaseMs: 1_500 }).catch((e: unknown) => e);
+      // 파드 A가 따라잡기를 시작해 첫 끊음을 커밋하고 섰다.
+      // 임대는 길게 둔다(아래에서 SQL로 만료시킨다). 1.5초로 두면 기계가 바쁠 때(파일 전체 실행) B의 두 시도가 끝나기 전에 임대가 저절로 끝나
+      // 두 번째 시도가 넘겨받아 버렸다(2026-12-03 재현: 1.6초 늦추면 [false, true])
+      runningA = new DrizzleSearchReadModel(a.db, 'https://img.test').reconcileAll(new Date(at), { chunkSize: 10, owner: 'a', leaseMs: 60_000 }).catch((e: unknown) => e);
       await Promise.race([a.atGate, new Promise((_, rej) => setTimeout(() => rej(new Error('첫 끊음 커밋 뒤 장벽에 닿지 않았다')), 5_000))]);
       // 파드 B가 뜬다: A가 임대를 쥐고 있어 B의 시작 따라잡기는 건너뛴다. A는 멈춘 채 돌아오지 않는다(죽은 파드)
       await podB.start();
