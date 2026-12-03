@@ -19,7 +19,10 @@ test('UI-05 SCR-042 부정 예매 실제 화면은 listFraudAppealRequests·crea
   // IR-15: 잠금 최대 기한·제외 표·이의 상태를 보이고, 우선 구매 기한은 서버 시각으로 판정한다.
   assert.match(page, /lockExpiresAtMs/);
   assert.match(page, /excludedTicketIds/);
-  assert.match(page, /objectionStatus/);
+  // F-06-4(aa2ac2914)부터 이의 상태는 날값(objectionStatus) 대신 모델의 objectionText가 상태·기한을 문구로 바꿔 보인다.
+  // 상태별 문구는 model/fraud-live.test.mjs 'UI-04 소명·이의 기한과 결과 문구…'가 본다. 여기서는 화면이 그 문구를 그릴 때의 시각으로 부르는지만 본다
+  assert.match(page, /const objection = objectionText\(view,\s*nowMs\)/);
+  assert.match(page, /\{objection \? <p>\{objection\}<\/p> : null\}/);
   assert.match(page, /priorityPurchaseRows\(view,\s*nowMs\)/);
   // IR-15: 기한 판정은 마운트 때 한 번이 아니라 그릴 때마다 다시 잡는다.
   assert.match(page, /const nowMs = Date\.now\(\)/);
