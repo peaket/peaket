@@ -907,6 +907,7 @@
 | R-856 | BUILD_ORDER 잔여 행이 대부분 T4만 남았는데, 코드로 남은 몫(applyStatus 표시·온세일 환불 미루기·봇 표본 원장·inv-forensics 이미지·Mimir/Alertmanager·후기 닉네임/멱등·승인 휠체어석 23514·접속기록 점검·닫힌 주문 과금 CS·조치 결과서)이 흩어져 있었다 | services/core-svc·ops-svc·purchase-svc·identity-svc, apps/console-host, deploy, data/clickhouse, docs/adr 0400~0406 | 조사 셋으로 코드 몫만 골라 worktree 에이전트 여덟이 시험 먼저 구현, 통합 가지에 합침 | 통과 |
 | R-857 | 첫 파도 뒤 후속(콘솔 화면·GAT-310 영속 보낼 사본·HOT-280 0건 표)과 기준 트리부터 빨갛던 검사(감사 받기 동시성·메시 --check·게이트웨이 정적·PRF192·통합/단위/tools/ci 시험), 자동 지급 전송이 지급 대상 지문을 건너뛰던 우회가 있었다 | services/*, apps/console-host, deploy/gateways·platform/mesh, tools/ci, .github/workflows/ci-node.yml, docs/adr 0412·0414·0415 | 고치고 실제 DB·ClickHouse·정적 시험으로 확인, 자동 지급도 checkPayeeDigest | 통과 |
 | R-858 | develop에만 있던 로컬 커밋 39개가 ADR 번호 셋에서 merge/freeze-all과 겹쳤고, 소유자 결정(수요 예측 원천·웹훅 상한·CS 거르기·봇 시뮬레이터 T4)과 다른 세션 가지 셋이 대기 중이었다 | docs/adr 0408·0409·0392·0410·0416, services/ops-svc·core-svc, data, deploy/gateways, apps/console-host | ADR 번호를 옮겨 합치고 결정대로 구현(ADR-0416 등), a11y·데모 등급·상태 정리 가지를 합침 | 통과 |
+| R-859 | R-856~R-858 묶음이 §8.6 역할 꼬리말(Role·Agent-Session·Batch)·역할 분리·합치기 전 roles-check를 어긴 채 develop에 올라갔다 | docs/review/plans/BO-REMAINDER-2026-12-03.md, docs/PROGRESS.md | 커밋은 다시 쓰지 않고 합치기 커밋 22개의 가지·세션 대응표, 감독 커밋 역할, A등급 범위 시험 리뷰 권고를 예외 기록으로 남김 | 통과 |
 
 ## 4. 숫자 일치표
 
