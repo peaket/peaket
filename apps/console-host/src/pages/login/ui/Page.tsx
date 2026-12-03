@@ -4,7 +4,6 @@
 import type { FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useBoardPage } from '@/shared/lib/board';
-import { useLayout } from '@/shared/lib/layout';
 import { useBodyTheme, useResolvedTheme, useUiPrefs } from '@/shared/lib/theme';
 import { usePreviewHost } from '@/features/preview-host';
 import { useMainStyle } from '@/shared/model/shell';
@@ -18,7 +17,7 @@ import { AuthT, MeT, ME_MAIN_STYLE_T, valsT } from './board-t';
 
 export function LoginPage() {
   const [params] = useSearchParams();
-  const theme = useResolvedTheme(useLayout(), params.get('theme'));
+  const theme = useResolvedTheme(params.get('theme'));
   useBodyTheme(theme);
   return __PREVIEW__ && params.get('state') !== null ? <LoginBoard /> : <ConnectedLogin />;
 }

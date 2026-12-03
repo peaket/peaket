@@ -1,9 +1,9 @@
-// 관제 화면 테마(d2 §1, d5 §7.1 '화면 설정'): 자동 = 데스크톱 배치 다크 · 휴대폰·태블릿 배치 기기 설정. /me에서 다크·라이트로 바꾼다.
+// 관제 화면 테마(d2 §1, d5 §7.1 '화면 설정'): 처음 값은 다크. /me에서 자동(기기 설정)·다크·라이트로 바꾼다.
+// 테마는 창 폭(배치)과 상관없이 같다. 폭이 바뀔 때 배경색이 바뀌지 않는다(ADR-0384).
 // 운영자 설정(테마·한 글자 단축키·접은 위젯)은 이 브라우저에만 남긴다(peaket.console.ui, frontend §3.12. 저장소 접근이 막혀도 화면은 그대로 그린다).
 // ?theme=dark|light는 퍼블리싱 미리보기용 덮어쓰기.
 import { useEffect, useSyncExternalStore } from 'react';
 import { create } from 'zustand';
-import type { ConsoleLayout } from '@peaket/ds/ConsoleShell';
 
 export type ThemePref = 'auto' | 'dark' | 'light';
 
@@ -20,12 +20,12 @@ function load(): Stored {
     if (raw) {
       const v = JSON.parse(raw) as { theme?: ThemePref; singleKey?: boolean; collapsed?: unknown };
       const collapsed = Array.isArray(v.collapsed) ? v.collapsed.filter((n): n is string => typeof n === 'string' && WIDGET_NAME.test(n)).slice(0, 64) : [];
-      return { theme: v.theme === 'dark' || v.theme === 'light' ? v.theme : 'auto', singleKey: v.singleKey === true, collapsed };
+      return { theme: v.theme === 'auto' || v.theme === 'dark' || v.theme === 'light' ? v.theme : 'dark', singleKey: v.singleKey === true, collapsed };
     }
   } catch {
     /* 저장소를 쓸 수 없으면 처음 값 */
   }
-  return { theme: 'auto', singleKey: false, collapsed: [] };
+  return { theme: 'dark', singleKey: false, collapsed: [] };
 }
 
 interface UiPrefs extends Stored {
@@ -72,13 +72,13 @@ function subscribeScheme(cb: () => void) {
   return () => m.removeEventListener('change', cb);
 }
 
-/** 지금 그릴 테마. override는 주소의 ?theme= 값 */
-export function useResolvedTheme(layout: ConsoleLayout, override: string | null): 'dark' | 'light' {
+/** 지금 그릴 테마. override는 주소의 ?theme= 값. 자동은 창 폭과 상관없이 기기 설정을 따른다 */
+export function useResolvedTheme(override: string | null): 'dark' | 'light' {
   const pref = useUiPrefs((s) => s.theme);
   const osDark = useSyncExternalStore(subscribeScheme, () => window.matchMedia('(prefers-color-scheme: dark)').matches, () => true);
   if (override === 'dark' || override === 'light') return override;
-  if (pref !== 'auto') return pref;
-  return layout === 'desktop' ? 'dark' : osDark ? 'dark' : 'light';
+  if (pref === 'dark' || pref === 'light') return pref;
+  return osDark ? 'dark' : 'light';
 }
 
 /** <body class="pk">에 dark를 붙이거나 뗀다(키트 색 변수가 .pk.dark 아래에서 바뀐다) */
