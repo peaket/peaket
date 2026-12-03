@@ -34,7 +34,9 @@ export function buildTakedownReportCsv(input: TakedownReportInput): Uint8Array {
   const rows: string[][] = [[...TAKEDOWN_REPORT_HEADER]];
   const noticeId = input.notice.noticeId;
   rows.push(['통보', noticeId, '', 'RECEIVED', '', iso(input.notice.receivedAtMs), '', '', '']);
-  const actions = [...input.actions].sort((a, b) => a.createdAtMs - b.createdAtMs || byCode(a.actionId, b.actionId));
+  // 같은 시각이면 차단이 철회보다 앞이다(철회는 차단 뒤에만 된다). 그다음은 조치 ID 차례다
+  const rank = (a: ComplianceAction): number => (a === 'TAKEDOWN' ? 0 : 1);
+  const actions = [...input.actions].sort((a, b) => a.createdAtMs - b.createdAtMs || rank(a.action) - rank(b.action) || byCode(a.actionId, b.actionId));
   for (const a of actions) rows.push(['통보 조치', noticeId, a.actionId, a.action, '', iso(a.createdAtMs), '', a.actorRef, '']);
   // 통보로 가린 후기의 처리자는 그 통보를 차단한 관리 계정(마지막 TAKEDOWN), 같은 내용 자동 숨김은 SYSTEM이다
   const takedownActor = [...actions].reverse().find((a) => a.action === 'TAKEDOWN')?.actorRef ?? '';
