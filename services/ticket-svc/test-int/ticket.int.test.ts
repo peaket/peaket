@@ -53,7 +53,7 @@ afterAll(async () => {
 describe('ticket-svc PostgreSQL [HOT-160] [P-T15]', () => {
   test('0000_ticket.sql이 세 표·CHECK·유일 인덱스를 만든다', async () => {
     const again = await migrateTicket(pg.url);
-    expect(again).toEqual([]);
+    expect(again.applied).toEqual([]);
     const r = await database.pool.query("select table_name from information_schema.tables where table_schema = 'public' and table_name in ('ticket_issue','ticket','ticket_cancellation') order by table_name");
     expect(r.rows.map((x) => x.table_name)).toEqual(['ticket', 'ticket_cancellation', 'ticket_issue']);
     const idx = await database.pool.query("select indexname from pg_indexes where schemaname = 'public' and tablename = 'ticket' order by indexname");

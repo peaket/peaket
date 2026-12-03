@@ -139,7 +139,7 @@ async function seededDevice(name: string): Promise<{ key: Key; deviceId: string;
 
 describe('근무 준비·배치·준비 보고 실제 PostgreSQL [GAT-170]', () => {
   test('0005_scanner_shift.sql을 적용·재적용하고, 배치 모드 CHECK와 준비 보고 표가 있다', async () => {
-    expect(await migrateTicket(pg.url)).toEqual([]);
+    expect((await migrateTicket(pg.url)).applied).toEqual([]);
     const tables = await database.pool.query("select table_name from information_schema.tables where table_schema = 'public' and table_name in ('scanner_placement', 'scanner_readiness') order by table_name");
     expect(tables.rows.map((r) => r.table_name)).toEqual(['scanner_placement', 'scanner_readiness']);
     await expect(

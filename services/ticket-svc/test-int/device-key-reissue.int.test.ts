@@ -96,7 +96,7 @@ afterAll(async () => {
 
 describe('0012 device_key_notice [GAT-020]', () => {
   test('O-T48 0012_device_key_notice.sql을 적용하고 다시 적용해도 같으며 종류 CHECK·키당 한 행·보낼 행 색인을 만든다', async () => {
-    expect(await migrateTicket(pg.url)).toEqual([]);
+    expect((await migrateTicket(pg.url)).applied).toEqual([]);
     const cols = (await database.pool.query("select column_name from information_schema.columns where table_name = 'device_key_notice' order by column_name")).rows.map((r) => r.column_name);
     // docs/data.md device_key_notice 칸(연락처·키 값 칸은 없다)
     expect(cols).toEqual(['account_id', 'attempts', 'created_at', 'device_key_id', 'id', 'next_attempt_at', 'sent_at', 'ticket_id', 'type']);

@@ -169,7 +169,7 @@ const pttl = async (key: string) => Number(await redis.command(['PTTL', key], { 
 
 describe('스캐너 기기 원장 PostgreSQL·Valkey [GAT-170]', () => {
   test('0001_scanner_device.sql을 적용하고 다시 적용해도 같으며, 상태 CHECK와 지문 유일 인덱스가 있다', async () => {
-    expect(await migrateTicket(pg.url)).toEqual([]);
+    expect((await migrateTicket(pg.url)).applied).toEqual([]);
     const tables = await database.pool.query("select table_name from information_schema.tables where table_schema = 'public' and table_name = 'scanner_device'");
     expect(tables.rows.map((r) => r.table_name)).toEqual(['scanner_device']);
     const indexes = await database.pool.query("select indexname from pg_indexes where schemaname = 'public' and tablename = 'scanner_device' order by indexname");

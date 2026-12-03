@@ -84,7 +84,7 @@ afterAll(async () => {
 
 describe('버전 벡터 PostgreSQL [GAT-160]', () => {
   test('0004를 적용·재적용해도 같고 인덱스·STALE_VERSION CHECK가 있다', async () => {
-    expect(await migrateTicket(pg.url)).toEqual([]);
+    expect((await migrateTicket(pg.url)).applied).toEqual([]);
     const idx = await database.pool.query("select indexname from pg_indexes where schemaname='public' and tablename='scanner_change' and indexname='scanner_change_event_kind_seq_idx'");
     expect(idx.rows).toEqual([{ indexname: 'scanner_change_event_kind_seq_idx' }]);
     const checks = await database.pool.query("select conname, pg_get_constraintdef(oid) as def from pg_constraint where conname in ('scan_event_flag_check','gate_flag_kind_check')");

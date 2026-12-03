@@ -124,7 +124,7 @@ afterAll(async () => {
 
 describe('기기 키 PostgreSQL [GAT-140]', () => {
   test('0003_device_key.sql을 적용하고 다시 적용해도 같으며 표·부분 유니크·CHECK를 만든다', async () => {
-    expect(await migrateTicket(pg.url)).toEqual([]);
+    expect((await migrateTicket(pg.url)).applied).toEqual([]);
     const tables = await database.pool.query("select table_name from information_schema.tables where table_schema = 'public' and table_name = 'device_key'");
     expect(tables.rows).toEqual([{ table_name: 'device_key' }]);
     const indexes = await database.pool.query("select indexname from pg_indexes where schemaname = 'public' and tablename = 'device_key' order by indexname");

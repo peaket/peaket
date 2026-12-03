@@ -177,7 +177,7 @@ const count = async (table: string, where = 'true') => Number((await database.po
 
 describe('스캐너 게이트 PostgreSQL [GAT-180]', () => {
   test('0002_scanner_gate.sql을 적용하고 다시 적용해도 같으며 다섯 표가 있다', async () => {
-    expect(await migrateTicket(pg.url)).toEqual([]);
+    expect((await migrateTicket(pg.url)).applied).toEqual([]);
     const r = await database.pool.query("select table_name from information_schema.tables where table_schema = 'public' and table_name in ('scanner_seq','scanner_change','scan_event','gate_flag','gate_flag_scan') order by table_name");
     expect(r.rows.map((x) => x.table_name)).toEqual(['gate_flag', 'gate_flag_scan', 'scan_event', 'scanner_change', 'scanner_seq']);
     await expect(database.pool.query("insert into gate_flag (id, event_id, ticket_id, kind, awareness, status, created_at) values ($1,$2,$3,'NOPE','CONCURRENT','OPEN',now())", [randomUUID(), EVENT, TICKET_A])).rejects.toThrow(/gate_flag_kind_check/);
