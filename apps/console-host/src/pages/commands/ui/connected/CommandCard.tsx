@@ -1,11 +1,13 @@
 // 명령 카드(d5 §7.3 CMP-036 상태 표). 상세(REST)와 카드 상태(card-state.ts)로 그린다. props만으로 그린다.
 // 승인 대기(남은 시간)·전파 중·전파 지연(ack 못 한 대상)·실패와 [다시 시도]·적용 확인·재개 승인 대기·되돌림·자동 만료.
+// 설정형 명령은 ack 대신 적용 확인(applyStatus)마다 다른 배지 글·줄을 그린다(F-02-5 잔여 2026-12-03, 글은 model/card-state.ts applyStatusView).
 // 승인자도 접수 때 남긴 dry-run을 그대로 본다(d2 §3.5). 실패하면 런북 CLI 한 줄(C-T7 ③, runbook.ts)도 보인다. 모든 값은 글자로만 그린다(ASVS v5.0.0-1.2.1).
 import type { ReactNode } from 'react';
+import { Badge } from '@peaket/ds/Badge';
 import { formatKstDateTime, stateLabel, stateTone, typeLabel, type CommandStateValue } from '../../model/commands';
 import { revertAvailability, type CommandDetail } from '../../model/command-actions';
 import type { ConsoleLayoutKind, ConsoleRole } from '../../model/command-form';
-import type { CardState } from '../../model/card-state';
+import type { ApplyView, CardState } from '../../model/card-state';
 import { dryRunView } from '../../model/dry-run';
 import { runbookLineOf } from '../../model/runbook';
 import { DryRunPanel } from './DryRunPanel';
@@ -43,6 +45,31 @@ function revertLabel(type: string | undefined): string {
   if (type === 'DEGRADED_MODE') return 'Degraded 모두 해제';
   if (type === 'ADMISSION_TARGET') return '자동 조절로 되돌리기';
   return '되돌리기';
+}
+
+/** 적용 확인 한 줄(설정형 명령). 배지 글과 줄 글이 값마다 달라 색 없이도 나뉜다. 안 됨은 알림, 나머지는 상태 알림 */
+function ApplyLine({ apply }: { apply: ApplyView }) {
+  const counts = typeof apply.acked === 'number' && typeof apply.target === 'number' && apply.target > 0 ? `적용 판에 닿은 파드 ${apply.acked}/${apply.target}` : null;
+  const unconfirmed = apply.kind === 'apply-unconfirmed';
+  return (
+    <div className="col" style={{ gap: 4 }}>
+      <p className="t-sm" role={unconfirmed ? 'alert' : 'status'} style={{ margin: 0, ...(unconfirmed ? { color: 'var(--danger)' } : {}) }}>
+        {apply.label}
+        {unconfirmed && apply.behindCount !== undefined ? ` · 판에 못 미친 파드 ${apply.behindCount}개` : ''}
+        {counts ? ` · ${counts}` : ''}
+      </p>
+      {unconfirmed && apply.behind.length > 0 ? (
+        <ul className="t-xs" style={{ margin: 0, paddingLeft: 16, overflowWrap: 'anywhere' }}>
+          {apply.behind.map((b, i) => (
+            <li key={`${b.pod}-${i}`}>
+              {b.pod} · {b.version === null ? '판 없음(설정을 받지 못함)' : `판 ${b.version}`}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {apply.note ? <p className="t-xs muted" style={{ margin: 0 }}>{apply.note}</p> : null}
+    </div>
+  );
 }
 
 const ack = (s: CardState) => (typeof s.acked === 'number' && typeof s.target === 'number' ? `ack ${s.acked}/${s.target}` : null);
@@ -144,13 +171,27 @@ export function CommandCard({ detail, state, role, layout = 'desktop', busy = fa
       }
       break;
     case 'reverted':
-      line = <p className="t-sm">되돌림 · 이전 상태로 돌아갔습니다</p>;
+      line = (
+        <div className="col" style={{ gap: 4 }}>
+          <p className="t-sm">되돌림 · 이전 상태로 돌아갔습니다</p>
+          {state.apply ? <ApplyLine apply={state.apply} /> : null}
+        </div>
+      );
       break;
     case 'auto-expired':
-      line = <p className="t-sm">자동 만료 · 정한 시간이 지나 풀렸습니다</p>;
+      line = (
+        <div className="col" style={{ gap: 4 }}>
+          <p className="t-sm">자동 만료 · 정한 시간이 지나 풀렸습니다</p>
+          {state.apply ? <ApplyLine apply={state.apply} /> : null}
+        </div>
+      );
       break;
+    case 'outbox-waiting':
+    case 'apply-checking':
+    case 'apply-confirmed':
+    case 'apply-unconfirmed':
     case 'apply-unknown':
-      line = <p className="t-sm">적용 여부를 이 화면에서 확인할 수 없습니다</p>;
+      line = state.apply ? <ApplyLine apply={state.apply} /> : null;
       break;
     case 'done':
       line = <p className="t-sm">{stateLabel((detail.state ?? 'DRAFTED') as CommandStateValue)}</p>;
@@ -165,7 +206,12 @@ export function CommandCard({ detail, state, role, layout = 'desktop', busy = fa
     <article className="col" style={{ gap: 12 }} aria-label={`명령 ${cardTitle(detail)}`}>
       <div className="row between" style={{ gap: 8 }}>
         <h3 className="t-sm fw-b">{cardTitle(detail)}</h3>
-        <span className={`badge badge-${stateTone((detail.state ?? 'DRAFTED') as CommandStateValue)}`}>{stateLabel((detail.state ?? 'DRAFTED') as CommandStateValue)}</span>
+        {/* 설정형 명령의 실행·ACKED는 ack가 아니라서 서버 상태 글('적용 확인') 대신 적용 확인 배지를 단다(계획 F-02-5 잔여 [가정] 1) */}
+        {state.apply && state.kind === state.apply.kind ? (
+          <Badge tone={state.apply.tone}>{state.apply.label}</Badge>
+        ) : (
+          <Badge tone={stateTone((detail.state ?? 'DRAFTED') as CommandStateValue)}>{stateLabel((detail.state ?? 'DRAFTED') as CommandStateValue)}</Badge>
+        )}
       </div>
       {reviewDue ? (
         <div className="col" style={{ gap: 6, padding: 8, border: '1px solid var(--warning)', borderRadius: 6 }}>
