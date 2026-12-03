@@ -64,7 +64,7 @@ export class NotificationDeliveriesController {
     if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
     await this.#verifyReauth(me, request);
     const deliveryId = deliveryIdRaw.toLowerCase();
-    if (!z.uuid().safeParse(deliveryId).success) throw new ProblemError({ type: 'not-found', status: 404, title: '알림 배송을 찾을 수 없습니다' });
+    if (!z.uuid().safeParse(deliveryId).success) throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다', detail: '알림 배송을 찾을 수 없습니다' });
     return this.deliveries.resend(actorOf(me), deliveryId, key, parsed.data.reason);
   }
 

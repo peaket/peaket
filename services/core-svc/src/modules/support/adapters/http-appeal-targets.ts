@@ -33,7 +33,7 @@ export class HttpAppealTargets implements AppealTargets {
       throw unavailable();
     }
     // 남의 제한과 없는 제한은 ops가 같은 404로 답한다(있는지 알리지 않는다)
-    if (res.status === 404) throw new ProblemError({ type: 'not-found', status: 404, title: '소명 대상을 찾을 수 없습니다' });
+    if (res.status === 404) throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다', detail: '소명 대상을 찾을 수 없습니다' });
     // 409는 소명 기한이 지났거나 그 계정의 대상이 아니다. 팬 화면이 '잠시 뒤'가 아니라 그대로 안내한다(IR-10)
     if (res.status === 409) throw new ProblemError({ type: 'appeal-state-invalid', status: 409, title: '지금 상태에서는 소명을 낼 수 없습니다' });
     // 접수 시각 모양 오류(ops invalid-time)는 클라이언트 결함이라 팬에게 내용 오류로 돌려준다
