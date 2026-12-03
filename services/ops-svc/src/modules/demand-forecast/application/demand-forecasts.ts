@@ -49,7 +49,7 @@ export interface SweepResult {
 /** 나눠 물을 때 가장 짧은 구간(1시간). 그보다 짧은데도 넘치면 그 구간을 건너뛴다 */
 const MIN_SPLIT_MS = 60 * 60_000;
 
-const notFound = (): ProblemError => new ProblemError({ type: 'not-found', status: 404, title: '대상을 찾을 수 없습니다' });
+const notFound = (): ProblemError => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다', detail: '수요 예측 대상 회차가 없습니다' });
 const unavailable = (detail: string): ProblemError =>
   new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', detail, retryAfterSeconds: 5 });
 
