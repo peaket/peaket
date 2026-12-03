@@ -12,6 +12,8 @@
 - **F-05-3 계획 메모(2026-11-24)**: GAT-135의 남은 A13·A14를 닫는 계획이다. purchase-svc `PriorityGrantSync`가 30초 [가정]마다 ① 기한 지난 `OFFERED`(진행 중 주문 없음)를 `EXPIRED`로 바꾸고 ② 만료 전 `OFFERED`·`USED`·`WITHDRAWN` 권리를 queue-svc `SetPriorityGrant`로 다시 보내 사본과 권리 상태를 맞춘다(8.2.2, 2.3.3). queue-svc는 `USED`·`EXPIRED` 사본을 받아 들이고 입장 확정은 `OFFERED`·만료 전만 통과한다. 보내기·DB 실패는 지표·로그로 드러내고 다음 틱에 다시 하며(16.5.2), 로그에는 권리 ID·회차 ID만 둔다(16.3.2). 시험은 Q-T62 ⑤~⑦·S-T37 ⑩~⑭이고, A12(PRIORITY→FAN)는 감독 결정으로 남긴다. 계획 `docs/review/plans/F-05-3.md`.
 - **F-05-3 구현 메모(2026-11-24)**: ADR-0385. queue-svc는 `queue.proto` `PriorityGrantState`에 `USED=3`·`EXPIRED=4`를 더하고 `src/modules/admission/{domain,application,adapters,inbound}`에서 네 상태를 받는다. purchase-svc는 `src/modules/priority/application/sync-priority-grants.ts`, `adapters/grpc-queue-priority-grants.ts`, `adapters/db/drizzle-priority-grant-store.ts`(`expireDue`·`listSyncable`), `adapters/prom-priority-grant-signals.ts`, `start.ts`의 30초 대조를 넣었다. A12는 PRIORITY 유지+`pin`·`ordered`(감독 결정 1). 시험 Q-T62 ⑤~⑦·S-T37 ⑩~⑭, purchase 단위 4,433·queue 단위 708·통합 10·66. 화면 입구는 `docs/lanes/lane2-cleanup.md`로 넘겼다.
 
+- **OPS-190 계획 메모(2026-12-03)**: `QueueEntryRecord`를 일곱 종료 사유까지 내는 계획이다(ADR-0398). Redis 원장 세 키에 pid·journeyId·진입 시각을 두되 수명을 판매 종료 + 1일로 제한하고, 텔레메트리에는 계정 ID·연락처·기기 원문을 싣지 않는다(2.3.3, 14.2.4, 16.3.2). 진입 Lua의 원장 쓰기 실패는 진입을 막지 않고 지표·로그만 남기며, 텔레메트리 버퍼 포화는 `telemetry_dropped_total{record}`로 센다(16.5.2). 계획 `docs/review/plans/OPS-190.md`.
+
 **작성 및 판독 가이드**
 
 - **적용 여부**: 적용, 부분 적용, 미적용 중 하나로 적는다.
