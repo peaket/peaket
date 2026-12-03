@@ -2,6 +2,7 @@
 
 - **상태**: 채택(2026-11-09, 추천 적용. authz-matrix §5.3의 행 보안은 추천 적용 2026-10-30이다). BUILD_ORDER HOT-172.
   - 보충(2026-11-22, 감독 결정 W12-core-rls): 결정 4의 '판매자 연락처를 읽지 못한다'를 [ADR-0327](0327-sale-review-request-and-sale-open.md) 결정 13이 '다른 파트너의 판매자 행을 읽지 못한다'로 좁혔다. 자기 판매자 행의 판매자 정보 칸은 판매 승인 요청·현황이 읽고 쓰고, 판매자 표 `promoter`에도 결정 3과 같은 식의 행 보안이 걸린다.
+  - 보충(추천 적용, 2026-12-04, CIFIX-2 시험 리뷰 TRC2-02): 결정 4의 '`production_artist`는 넣기만'은 그 뒤 마이그레이션 0050(F-07-3, 판매 승인 요청·변경 취소가 등록 아티스트를 함께 읽음)이 읽기를, 0060(SCR-021, 공연 수정 저장이 아티스트 목록을 갈아 끼움)이 지우기를 `core_partner`에 열었는데 행 보안이 없어 다른 파트너 공연의 행까지 닿았다. 두 기능은 자기 공연의 행만 다루므로 범위를 그 행으로 좁힌다. `production_artist`에 행 보안을 켜고, `core_partner`는 부모 공연이 자기 테넌트인 행만 읽고 넣고 지운다(`production_id`의 `production.promoter_id = app.tenant_id`, 결정 3과 같은 식이고 [authz-matrix](../security/authz-matrix.md) §3.3 '하위 자원은 부모의 `promoter_id`로 판정'을 따른다). 행 보안을 켜도 다른 역할의 지금 권한은 그대로 둔다: 그 표에 권한이 있는 `core_app`(읽기)·`core_ops`(읽기·넣기)에는 모든 행 정책을 준다. 결정 4의 '승인 전 공연 별칭을 읽지 못한다'는 `search_alias`에 그대로다(0060이 연 것은 `id`·`alias`·`created_by`가 아닌 네 칸뿐이다).
 - **관련**: [docs/security/authz-matrix.md](../security/authz-matrix.md) §3.3·§5.3, ADR-0083, ADR-0198 결정 2·8
 - **관련 ID**: AZ-T5, FR-021, ASVS v5.0.0-8.4.1
 
