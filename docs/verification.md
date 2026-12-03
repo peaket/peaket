@@ -287,7 +287,7 @@ ADR-0007은 진입이 몰려도 결제·발권·관제로 번지지 않게 서�
     - Valkey TLS 시험 인증서(인증 기관과 서버, P-256, 수명 30일)는 `cluster.mjs`가 임시 폴더(`v1-redis-tls-*`)에서 openssl로 만들어 Secret `v1-redis-tls`에만 넣고 그 폴더를 바로 지운다. 강제로 끝나 남은 폴더는 `node loadtest/run.mjs cleanup`이 지운다. 무대를 다시 올리면 새로 만든다.
     - 고정 판 nginx는 이 PC의 Docker에 미리 받아 둔다(이 명령은 받지 않는다). 태그의 이미지 ID가 고정 다이제스트와 같고 Docker 엔진 아키텍처(`docker info`)의 매니페스트가 있는지 본 뒤 그 플랫폼 하나만 싣고, 실은 뒤 kind 노드의 다이제스트가 그 매니페스트인지 본다. 이미지 ID·플랫폼·매니페스트는 `infra.txt`에 적는다.
     - 같은 클러스터에 다시 올리면 합본·릴레이를 먼저 0개로 줄인다(DB·Valkey·키를 새로 만드는 동안 옛 값으로 다시 시작하지 않게). 내리기는 `node tools/local/cluster.mjs v1-down`(네임스페이스 `v1`과 kind 노드 폴더)이다.
-    - 공용 차트는 값으로 받는 볼륨을 secret·configMap·emptyDir로 좁히고, 노드 폴더(hostPath)는 `PEAKET_ENV` local·ci에서만 받는다(합본의 좌석맵·묶음 결과 폴더). projected 등 그밖의 종류는 렌더를 멈춘다. 합본 이미지 `peaket/bundle`은 게시하지 않고 스테이징·운영 네임스페이스에서 막는다(docs/devops.md §3.1·§4).
+    - 공용 차트는 값으로 받는 볼륨을 secret·configMap·emptyDir로 좁히고, 노드 폴더(hostPath)는 `PEAKET_ENV` local·ci에서만 받는다(합본의 좌석맵·묶음 결과 폴더). 영속 볼륨 요청(PVC, persistentVolumeClaim)은 서비스 파드(`service.volumes`)에서만, `service.persistence.enabled`가 켜지고 그 이름이 차트가 만드는 PVC 이름(`service.persistence.claimName`, 비우면 `<서비스 이름>-data`)과 같을 때만 받는다. 법정 접속기록 일련번호 파일(F-01-8 IR-13)이 쓰는 한 자리이고, 다른 PVC를 이름으로 붙이거나 릴레이 파드에 붙이는 값은 렌더를 멈춘다(추천 적용, 2026-12-04, 계획 docs/review/plans/CIFIX-2026-12-04.md 2.1). projected 등 그밖의 종류는 렌더를 멈춘다. 합본 이미지 `peaket/bundle`은 게시하지 않고 스테이징·운영 네임스페이스에서 막는다(docs/devops.md §3.1·§4).
 
 ### 3.9 k6 시나리오와 부하 발생기(추천 적용 2026-11-03, wbs 1.2.1)
 
