@@ -100,6 +100,8 @@ const KIND_LABELS: Readonly<Record<string, string>> = {
   VERIFICATION_APPEAL: '추가 검증 이의',
   JUDGEMENT_PENDING: '판정 대기',
   NOTIFICATION_UNDELIVERED: '알림 미도달',
+  // 대사 미완 결제가 풀린 뒤의 정산 조정 제안(ADR-0380 결정 7). 화면 이름은 [가정]
+  SETTLEMENT_ADJUSTMENT_SUGGESTED: '정산 조정 제안',
   STATEMENT_DISPUTE: '정산 이의',
   MINOR_CONTRACT_CANCEL: '미성년자 계약 취소',
   SELLER_KYC_REQUIRED: 'KYC 필요',
@@ -138,6 +140,13 @@ export const FILTER_KINDS: readonly string[] = [
   'STATEMENT_DISPUTE',
   'CONTENT_REPORT',
   'RIGHTS_REQUEST',
+  // 2026-12-03 소유자 결정: 서버가 받는 CS 건 종류를 모두 거르기에 둔다
+  'TICKET_NOT_ISSUED',
+  'CHARGED_ON_CLOSED_ORDER',
+  'INQUIRY',
+  'APPEAL',
+  'NOTIFICATION_UNDELIVERED',
+  'SETTLEMENT_ADJUSTMENT_SUGGESTED',
 ];
 
 /** 지급·대사·KYC 건(operator·commander만 처리, open-items 72번) */
