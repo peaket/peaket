@@ -33,7 +33,7 @@
 
 | 파일 | 책임 |
 |---|---|
-| `docs/adr/0392-*.md` (새 파일) | 결정·대안·결과·되돌릴 조건 |
+| `docs/adr/0408-*.md` (새 파일) | 결정·대안·결과·되돌릴 조건 |
 | `docs/planning/03-policies-glossary.md` | POL-009·POL-012 정본 값, POL-013·POL-036 상호 참조 |
 | `docs/features/seat-hold.md` | 세션·홀드 시계의 동작, 보장 경계, 판정 기준 |
 | `docs/features/queue-admission.md` | 선택 예산·최대 체류, 세션 종료 |
@@ -48,7 +48,7 @@
 ### Task 1: 새 ADR 작성
 
 **Files:**
-- Create: `docs/adr/0392-*.md` (Step 1에서 번호를 확인해 실제 파일 이름을 정한다)
+- Create: `docs/adr/0408-*.md` (Step 1에서 번호를 확인해 실제 파일 이름을 정한다)
 
 **Interfaces:**
 - Consumes: `docs/review/three-clocks-time-budget-design.md` §4·§5·§7·§11.
@@ -85,7 +85,7 @@ Expected: `오류 0` (기존 경고 10건은 그대로).
 - [ ] **Step 4: 커밋**
 
 ```bash
-git add docs/adr/0392-*.md
+git add docs/adr/0408-*.md
 git commit -m "docs(adr): 좌석 선택·결제 시간 예산을 세 시계로 분리한다 (TIME-BUDGET-01)"
 ```
 
@@ -417,7 +417,7 @@ git commit -m "docs(asvs): 세 시계 시간 제한의 보안 추적을 갱신�
 
 - [ ] **Step 1: 값의 잔재를 찾는다**
 
-Run: `rg -n "7분|3분|45분|30분|0\.5%|0\.1%|1%" docs/adr/0392-*.md docs/planning/03-policies-glossary.md docs/features/seat-hold.md docs/features/queue-admission.md docs/features/payment.md docs/planning/01-overview.md docs/verification.md docs/design/d5-screen-blueprint.md docs/security/asvs/seat-hold.md`
+Run: `rg -n "7분|3분|45분|30분|0\.5%|0\.1%|1%" docs/adr/0408-*.md docs/planning/03-policies-glossary.md docs/features/seat-hold.md docs/features/queue-admission.md docs/features/payment.md docs/planning/01-overview.md docs/verification.md docs/design/d5-screen-blueprint.md docs/security/asvs/seat-hold.md`
 Expected: 값이 정본(POL-009·POL-012)과 측정·판정 규칙(01-overview·verification)에만 있고, 다른 문서는 위치를 가리킨다. "30분 동안 좌석 보장", "1% PG 창", "45분에 결제 취소" 문장이 없어야 한다.
 
 - [ ] **Step 2: 링크와 용어를 확인한다**
@@ -434,7 +434,7 @@ Expected: 오류 0, 공백 오류 0.
 - [ ] **Step 4: 최종 커밋**
 
 ```bash
-git add docs/adr/0392-*.md docs/planning/03-policies-glossary.md docs/features/seat-hold.md docs/features/queue-admission.md docs/features/payment.md docs/planning/01-overview.md docs/verification.md docs/design/d5-screen-blueprint.md docs/security/asvs/seat-hold.md
+git add docs/adr/0408-*.md docs/planning/03-policies-glossary.md docs/features/seat-hold.md docs/features/queue-admission.md docs/features/payment.md docs/planning/01-overview.md docs/verification.md docs/design/d5-screen-blueprint.md docs/security/asvs/seat-hold.md
 git commit -m "docs(policy): 세 시계 시간 예산 정본 반영을 마무리한다 (TIME-BUDGET-01)"
 ```
 

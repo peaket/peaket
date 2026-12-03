@@ -1,4 +1,4 @@
-# ADR-0385: 개발 개념 교재를 docs/study/에 비정본으로 둔다(2026-11-26)
+# ADR-0409: 개발 개념 교재를 docs/study/에 비정본으로 둔다(2026-11-26)
 
 - **상태**: 채택(2026-11-26). 소유자가 개념 교재를 6부 44장으로 만들기로 승인했다.
 - **관련**: [docs/study/00-design.md](../study/00-design.md), [docs/walkthrough/README.md](../walkthrough/README.md), [docs/planning/03-policies-glossary.md](../planning/03-policies-glossary.md) §5

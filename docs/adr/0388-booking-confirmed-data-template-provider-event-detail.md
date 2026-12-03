@@ -6,7 +6,7 @@
 
 ## 맥락
 
-- ADR-0386은 예매 확정 알림의 트리거·채널·중복 키를, ADR-0387은 Amazon SES·Solapi를 정했다. 그런데 실제로 보내려면 ⑴ 예매번호가 데이터에 없고, ⑵ 이벤트에서 문안 변수(공연명·장소·좌석 등급명·판매자 정보)를 조립하는 길이 없고, ⑶ 이메일이 `text/plain` 한국어 문안뿐이며, ⑷ SES SNS·Solapi 웹훅을 받는 입구와 결과 상태가 없다.
+- ADR-0392은 예매 확정 알림의 트리거·채널·중복 키를, ADR-0387은 Amazon SES·Solapi를 정했다. 그런데 실제로 보내려면 ⑴ 예매번호가 데이터에 없고, ⑵ 이벤트에서 문안 변수(공연명·장소·좌석 등급명·판매자 정보)를 조립하는 길이 없고, ⑶ 이메일이 `text/plain` 한국어 문안뿐이며, ⑷ SES SNS·Solapi 웹훅을 받는 입구와 결과 상태가 없다.
 - `openapi Order.bookingNumber`는 `[가정]`이고 "docs/data.md purchase_order에 칸이 아직 없다"고 적혀 있다. `OrderEvent`에는 `orderId`·`eventId`·`amount`·`items`(tierId·sectionId·price)만 있고 예매번호·판매자 정보·등급 이름이 없다.
 - `fan-notify.ts`의 `VARS_ALLOWED`는 `BOOKING_CONFIRMED`가 없고, `assertVars`는 `name`·`phone` 키와 이메일·전화번호 꼴 값을 막는다. §4.8이 `seller` 7항목을 `vars`에 넣는다고 적은 것은 이 규칙과 충돌한다.
 - `notification_delivery.status`는 `PENDING|SENT|FAILED|DEAD|EXPIRED`뿐이라 제공자의 `DELIVERED`·`BOUNCED`·`COMPLAINED`를 담을 수 없다.

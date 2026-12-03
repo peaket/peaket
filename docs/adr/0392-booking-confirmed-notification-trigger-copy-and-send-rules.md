@@ -1,4 +1,4 @@
-# ADR-0386: 예매 확정(발권) 알림의 트리거·문안·발송 규칙(2026-11-26)
+# ADR-0392: 예매 확정(발권) 알림의 트리거·문안·발송 규칙(2026-11-26)
 
 - **상태**: 채택(2026-11-26, 소유자 요청 "예매가 확정됐을때 알림이 가도록 설계되었는지 설계문서를 모두 뒤져서 확인해보세요. 없으면 설계해봅시다."에 따라 상세 설계를 정했다. 값을 새로 고른 곳은 추천 적용). 2026-11-26 ADR-0387이 발송 업체를 Amazon SES·Solapi로 정했다.
 - **관련**: [docs/features/notify.md](../features/notify.md) §4.4·§4.8·§8·§10·§11·§14, [docs/design/d5-screen-blueprint.md](../design/d5-screen-blueprint.md) §9.1, [docs/features/payment.md](../features/payment.md) §2·§3, [docs/security/data-classification.md](../security/data-classification.md) '예매자 성명 및 휴대폰 번호', [docs/planning/04-ia-flows-screens.md](../planning/04-ia-flows-screens.md) SCR-011, [docs/security/secrets-and-keys.md](../security/secrets-and-keys.md) 'Amazon SES 발송 권한'·'Solapi API 키', [docs/review/open-items.md](../review/open-items.md) 57, [docs/api/guidelines.md](../api/guidelines.md) §8, [ADR-0060](0060-screen-blueprint-open-decisions.md), [ADR-0106](0106-forward-recovery-after-payment-approval-ticket-issue-retry.md), [ADR-0180](0180-three-failure-lists-contention-external-calls-resource-limits.md), FR-053, POL-023, POL-037

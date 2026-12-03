@@ -1,7 +1,7 @@
 # ADR-0390: 알림함(인앱 알림 이력) 설계(2026-11-26)
 
 - **상태**: 채택(2026-11-26, 소유자 결정 "알림 이력/알림함은 설계해야 겠네요"). 세부 값은 추천 적용.
-- **관련**: [docs/features/notify.md](../features/notify.md) §4.11·§11·§12·§14·§16·§17, [docs/data.md](../data.md) `notification_inbox`, [docs/api/openapi.yaml](../api/openapi.yaml) `/v1/notifications*`, [docs/design/d5-screen-blueprint.md](../design/d5-screen-blueprint.md) §3·§5.36, [docs/design/d3-screens.md](../design/d3-screens.md) SCR-072, [docs/planning/04-ia-flows-screens.md](../planning/04-ia-flows-screens.md) SCR-072, [docs/security/data-classification.md](../security/data-classification.md), [ADR-0386](0386-booking-confirmed-notification-trigger-copy-and-send-rules.md), [ADR-0388](0388-booking-confirmed-data-template-provider-event-detail.md), [ADR-0389](0389-notification-operations-cs-resend-sender-kakao-observability-cost.md)
+- **관련**: [docs/features/notify.md](../features/notify.md) §4.11·§11·§12·§14·§16·§17, [docs/data.md](../data.md) `notification_inbox`, [docs/api/openapi.yaml](../api/openapi.yaml) `/v1/notifications*`, [docs/design/d5-screen-blueprint.md](../design/d5-screen-blueprint.md) §3·§5.36, [docs/design/d3-screens.md](../design/d3-screens.md) SCR-072, [docs/planning/04-ia-flows-screens.md](../planning/04-ia-flows-screens.md) SCR-072, [docs/security/data-classification.md](../security/data-classification.md), [ADR-0392](0392-booking-confirmed-notification-trigger-copy-and-send-rules.md), [ADR-0388](0388-booking-confirmed-data-template-provider-event-detail.md), [ADR-0389](0389-notification-operations-cs-resend-sender-kakao-observability-cost.md)
 - **관련 ID**: FR-053, N-T33, N-T34
 
 ## 맥락

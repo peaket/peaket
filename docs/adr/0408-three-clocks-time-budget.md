@@ -1,4 +1,4 @@
-# ADR-0392: 좌석 선택·결제 시간 예산을 세 시계로 분리한다
+# ADR-0408: 좌석 선택·결제 시간 예산을 세 시계로 분리한다
 
 - **상태**: 채택(2026-11-26, 사용자 승인. 설계 검토는 [docs/review/three-clocks-time-budget-design.md](../review/three-clocks-time-budget-design.md))
 - **관련**: POL-009, POL-012, POL-013, POL-036, ADR-0060(시간 제한과 접근성), ADR-0073(결제사 장애 때 홀드 연장), ADR-0085(결제 진입 정지 때 홀드 멈춤), ADR-0180(실패 목록과 판정 규칙), NFR-005, NFR-006, P-T22, P-T34, P-T40, P-T43, K7

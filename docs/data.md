@@ -2085,12 +2085,12 @@ erDiagram
         timestamptz expires_at "알림이 쓸모 있는 기한(지나면 보내지 않고 EXPIRED로 기록)"
     }
     notification_delivery {
-        text dedup_key PK "종류:대상:사건·버전:계정:채널. 알림톡이 문자로 대체되어도 채널 자리는 요청한 ALIMTALK 그대로다(추천 적용 2026-11-26, ADR-0386)"
+        text dedup_key PK "종류:대상:사건·버전:계정:채널. 알림톡이 문자로 대체되어도 채널 자리는 요청한 ALIMTALK 그대로다(추천 적용 2026-11-26, ADR-0392)"
         uuid delivery_id "UNIQUE. CS 다시 보내기 API의 대상 ID(UUIDv7). 추천 적용 2026-11-26, ADR-0389"
         text kind
         text target_ref
         uuid account_id
-        text channel "EMAIL|WEB_PUSH|ALIMTALK|SMS|CONSOLE. 알림톡이 문자로 대체되면 실제로 나간 SMS를 적는다(추천 적용 2026-11-26, ADR-0386)"
+        text channel "EMAIL|WEB_PUSH|ALIMTALK|SMS|CONSOLE. 알림톡이 문자로 대체되면 실제로 나간 SMS를 적는다(추천 적용 2026-11-26, ADR-0392)"
         text requested_channel "요청한 채널. 알림톡이 문자로 대체되면 channel은 SMS, requested_channel은 ALIMTALK이다(추천 적용 2026-11-26, ADR-0388)"
         uuid resend_of "다시 보내기로 만든 배송이면 원래 delivery_id. 처음 배송이면 null"
         int resend_no "다시 보내기 횟수. 처음 0, 다시 보낼 때마다 1씩. 같은 배송은 3회 [가정]까지"

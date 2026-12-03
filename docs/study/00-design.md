@@ -3,7 +3,7 @@
 - **상태**: 설계 승인(2026-11-26). 이 문서는 교재의 설계를 적은 작업 문서이고, 교재 본문이 아니다.
 - **지위**: 비정본. `docs/` 정본과 다르면 정본이 이긴다. 이 문서와 교재 본문은 새 결정이나 새 운영 숫자를 만들지 않는다.
 - **독자**: 이 설계를 검토하는 프로젝트 소유자와, 교재를 집필·검토하는 사람.
-- **관련**: ADR-0385, [docs/walkthrough/README.md](../walkthrough/README.md)(다른 비정본 해설서), [docs/planning/03-policies-glossary.md](../planning/03-policies-glossary.md) §5(문서 쓰기 규칙), [tools/doc-check/README.md](../../tools/doc-check/README.md).
+- **관련**: ADR-0409, [docs/walkthrough/README.md](../walkthrough/README.md)(다른 비정본 해설서), [docs/planning/03-policies-glossary.md](../planning/03-policies-glossary.md) §5(문서 쓰기 규칙), [tools/doc-check/README.md](../../tools/doc-check/README.md).
 - **기준 기획 버전**: v1.0.
 
 ## 1. 목적
@@ -196,7 +196,7 @@ docs/study/
 
 | 단계 | 산출 | 사용자 확인 |
 | --- | --- | --- |
-| 0 | 교재 첫머리, 이 설계 문서, ADR-0385, 1장 샘플 | 말투, 깊이, ASCII 그림 밀도 확인 |
+| 0 | 교재 첫머리, 이 설계 문서, ADR-0409, 1장 샘플 | 말투, 깊이, ASCII 그림 밀도 확인 |
 | 1 | 1부 7장 | 1권 앞부분 읽고 피드백 |
 | 2 | 2부 7장 | 1권 완성본 확인 |
 | 3 | 3부 8장 | 2권 앞부분 확인 |
@@ -230,11 +230,11 @@ docs/study/
 - **정본 변경**: 교재는 비정본이라 정본이 바뀌면 링크가 깨질 수 있다. doc-check로 링크를 확인하고, 숫자를 복사하지 않는다.
 - **범위 밖 지식**: 티켓팅 도메인, 알림·검색, 프로젝트 관리는 다루지 않는다. 필요하면 `docs/walkthrough/`와 정본을 가리킨다.
 - **다른 세션과의 충돌**: 이 저장소는 여러 세션이 함께 고친다. 이 작업은 `docs/study/`와 새 ADR 파일만 건드리고, 다른 변경은 스테이징하지 않는다.
-- **ADR 번호 충돌**: ADR-0385는 2026-11-26 현재 비어 있다. 다른 세션이 먼저 쓰면 다음 번호로 바꾼다.
+- **ADR 번호 충돌**: ADR-0409는 2026-11-26 현재 비어 있다. 다른 세션이 먼저 쓰면 다음 번호로 바꾼다.
 
 ## 13. 결정과 참조
 
-- 결정 기록: `docs/adr/0385-study-concept-textbook.md`
+- 결정 기록: `docs/adr/0409-study-concept-textbook.md`
 - 문서 쓰기 규칙: [docs/planning/03-policies-glossary.md](../planning/03-policies-glossary.md) §5
 - 문서 점검 도구: [tools/doc-check/README.md](../../tools/doc-check/README.md)
 - 다른 비정본 해설서: [docs/walkthrough/README.md](../walkthrough/README.md), ADR-0177
