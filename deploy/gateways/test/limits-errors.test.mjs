@@ -39,7 +39,15 @@ const globalTarget = (r) => {
   return false;
 };
 const WEBHOOK_ROUTE = 'gw-partner-webhooks';
-const WEBHOOK_PATHS = ['/v1/webhooks/toss', '/v1/webhooks/portone'];
+/**
+ * gw-partner 웹훅 입구가 받는 외부 수신 경로와 받는 서비스(infra §4.1 '웹훅 경로'): 결제사 웹훅 둘은 payment-svc(payment.md §5),
+ * 알림 제공자 웹훅 둘은 core-svc(같은 입구에 규칙을 더함, ADR-0388 결정 5, notify.md §4.9.3, 2026-11-26)
+ */
+const WEBHOOK_GROUPS = [
+  { backend: 'payment-svc', paths: ['/v1/webhooks/toss', '/v1/webhooks/portone'], outside: ['/v1/webhooks/tossx', '/v1/webhooks/toss/x', '/v1/webhooks/other'] },
+  { backend: 'core-svc', paths: ['/v1/notify-webhooks/ses', '/v1/notify-webhooks/solapi'], outside: ['/v1/notify-webhooks/sesx', '/v1/notify-webhooks/ses/x', '/v1/notify-webhooks/other'] },
+];
+const WEBHOOK_PATHS = WEBHOOK_GROUPS.flatMap((g) => g.paths);
 const WEBHOOK_BODY_BYTES = 65536;
 const ROUTE_LABEL = 'peaket.io/route';
 const USER_HEADER = 'x-user-id';
@@ -433,35 +441,44 @@ test("HOT-410 infra §4.1 '전역 레이트 리밋 걸기' 컨트롤러 설정�
 
 // ===================== 웹훅 경로(D-T50 ⑥) =====================
 
-test("HOT-410 infra §4.1 '웹훅 경로' 웹훅 두 경로는 gw-partner partner-api의 gw-partner-webhooks에서 payment-svc 앱 포트(8080)로 가고 POST 맞춤(두 경로를 묶은 맞춤 하나)이며, 토큰 확인은 /v1/partner/… 라우트에 그대로다", () => {
+test("HOT-410 infra §4.1 '웹훅 경로' 결제 웹훅 두 경로는 payment-svc, 알림 제공자 웹훅 두 경로는 core-svc 앱 포트(8080)로 gw-partner partner-api의 gw-partner-webhooks에서 가고 POST 맞춤이며, 토큰 확인은 /v1/partner/… 라우트에 그대로다", () => {
   requireDefinitions();
-  for (const path of WEBHOOK_PATHS) {
-    const hit = routeOf('gw-partner', 'POST', path, WEBHOOK_ROUTE);
-    assert.ok(['Exact', 'RegularExpression'].includes(hit.match.path?.type), `${path}: 맞춤 꼴 ${JSON.stringify(hit.match.path)}`);
-    assert.equal(hit.match.method, 'POST', `${path}: 메서드`);
-    assert.deepEqual((hit.rule.backendRefs ?? []).map((b) => [b.name, b.port]), [['payment-svc', 8080]], `${path}: 백엔드`);
-    assert.deepEqual(hit.route.spec?.hostnames, ['partner-api.peaket.example'], `${path}: 호스트`);
-    // 계약 밖 메서드(GET·PUT·DELETE 각각)는 서비스에 닿지 않고 게이트웨이 404로 끝난다(infra §4.1 '메서드가 맞지 않는 요청', '호스트와 내부 경로'의
-    // <게이트웨이>-not-found, BAT-060 시험 이의 1 판단): 맞는 규칙이 없거나, 맞은 규칙에 백엔드가 없고 그 필터가 404 Problem 직접 응답이다
-    for (const method of ['GET', 'PUT', 'DELETE']) {
-      const other = routeFor('gw-partner', 'partner-api.peaket.example', method, path);
-      if (!other) continue;
-      const where = `${method} ${path}(${other.route.metadata?.name})`;
-      assert.deepEqual(other.rule.backendRefs ?? [], [], `${where}: 계약 밖 메서드가 백엔드로 간다`);
-      const direct = (other.rule.filters ?? []).filter((f) => f.type === 'ExtensionRef' && f.extensionRef?.kind === 'HTTPRouteFilter').map((f) => named('HTTPRouteFilter', f.extensionRef.name)?.spec?.directResponse);
-      assert.equal(direct.length, 1, `${where}: 직접 응답 필터가 하나가 아니다(${direct.length})`);
-      assert.equal(Number(direct[0]?.statusCode), 404, `${where}: 직접 응답 상태`);
-      assert.equal(direct[0]?.contentType, 'application/problem+json', `${where}: 직접 응답 형식`);
-      assert.deepEqual(JSON.parse(findKey(direct[0]?.body ?? {}, 'inline')[0] ?? 'null'), { type: 'about:blank', title: 'Not Found', status: 404 }, `${where}: 직접 응답 본문`);
-    }
-  }
-  // 웹훅 라우트는 웹훅 두 경로만 받는다
-  for (const r of routesFrom(WEBHOOK_ROUTE))
-    for (const rule of r.spec?.rules ?? [])
-      for (const m of rule.matches ?? [{}]) {
-        assert.ok(WEBHOOK_PATHS.some((w) => pathScore({ ...m, method: undefined }, 'POST', w) >= 0), `${r.metadata?.name}: 웹훅 경로를 맞추지 않는 맞춤 ${JSON.stringify(m.path)}`);
-        for (const bad of ['/v1/webhooks/other', '/v1/webhooks/toss/x', '/v1/webhooksx/toss', '/v1/webhooks/', '/v1/partner/webhooks/toss']) assert.ok(pathScore({ ...m, method: undefined }, 'POST', bad) < 0, `${r.metadata?.name}: 웹훅 밖 경로 ${bad}를 맞춘다 ${JSON.stringify(m.path)}`);
+  for (const { backend, paths } of WEBHOOK_GROUPS)
+    for (const path of paths) {
+      const hit = routeOf('gw-partner', 'POST', path, WEBHOOK_ROUTE);
+      assert.ok(['Exact', 'RegularExpression'].includes(hit.match.path?.type), `${path}: 맞춤 꼴 ${JSON.stringify(hit.match.path)}`);
+      assert.equal(hit.match.method, 'POST', `${path}: 메서드`);
+      assert.deepEqual((hit.rule.backendRefs ?? []).map((b) => [b.name, b.port]), [[backend, 8080]], `${path}: 백엔드`);
+      assert.deepEqual(hit.route.spec?.hostnames, ['partner-api.peaket.example'], `${path}: 호스트`);
+      // 계약 밖 메서드(GET·PUT·DELETE 각각)는 서비스에 닿지 않고 게이트웨이 404로 끝난다(infra §4.1 '메서드가 맞지 않는 요청', '호스트와 내부 경로'의
+      // <게이트웨이>-not-found, BAT-060 시험 이의 1 판단): 맞는 규칙이 없거나, 맞은 규칙에 백엔드가 없고 그 필터가 404 Problem 직접 응답이다
+      for (const method of ['GET', 'PUT', 'DELETE']) {
+        const other = routeFor('gw-partner', 'partner-api.peaket.example', method, path);
+        if (!other) continue;
+        const where = `${method} ${path}(${other.route.metadata?.name})`;
+        assert.deepEqual(other.rule.backendRefs ?? [], [], `${where}: 계약 밖 메서드가 백엔드로 간다`);
+        const direct = (other.rule.filters ?? []).filter((f) => f.type === 'ExtensionRef' && f.extensionRef?.kind === 'HTTPRouteFilter').map((f) => named('HTTPRouteFilter', f.extensionRef.name)?.spec?.directResponse);
+        assert.equal(direct.length, 1, `${where}: 직접 응답 필터가 하나가 아니다(${direct.length})`);
+        assert.equal(Number(direct[0]?.statusCode), 404, `${where}: 직접 응답 상태`);
+        assert.equal(direct[0]?.contentType, 'application/problem+json', `${where}: 직접 응답 형식`);
+        assert.deepEqual(JSON.parse(findKey(direct[0]?.body ?? {}, 'inline')[0] ?? 'null'), { type: 'about:blank', title: 'Not Found', status: 404 }, `${where}: 직접 응답 본문`);
       }
+    }
+  // 웹훅 라우트는 웹훅 경로 넷만 받고, 규칙마다 그 백엔드 무리의 경로만 맞춘다(결제 웹훅이 core-svc로, 알림 웹훅이 payment-svc로 새지 않게)
+  const outside = [
+    '/v1/webhooks/other', '/v1/webhooks/toss/x', '/v1/webhooksx/toss', '/v1/webhooks/', '/v1/partner/webhooks/toss',
+    '/v1/notify-webhooks/other', '/v1/notify-webhooks/ses/x', '/v1/notify-webhooksx/ses', '/v1/notify-webhooks/', '/v1/partner/notify-webhooks/ses',
+  ];
+  for (const r of routesFrom(WEBHOOK_ROUTE))
+    for (const rule of r.spec?.rules ?? []) {
+      const backends = (rule.backendRefs ?? []).map((b) => b.name);
+      for (const m of rule.matches ?? [{}]) {
+        const hits = WEBHOOK_PATHS.filter((w) => pathScore({ ...m, method: undefined }, 'POST', w) >= 0);
+        assert.ok(hits.length > 0, `${r.metadata?.name}: 웹훅 경로를 맞추지 않는 맞춤 ${JSON.stringify(m.path)}`);
+        for (const w of hits) assert.deepEqual(backends, [WEBHOOK_GROUPS.find((g) => g.paths.includes(w)).backend], `${r.metadata?.name}: ${w}를 맞추는 규칙의 백엔드 ${JSON.stringify(m.path)}`);
+        for (const bad of outside) assert.ok(pathScore({ ...m, method: undefined }, 'POST', bad) < 0, `${r.metadata?.name}: 웹훅 밖 경로 ${bad}를 맞춘다 ${JSON.stringify(m.path)}`);
+      }
+    }
   // 파트너 API의 토큰 확인은 그대로다(웹훅 앞부분까지 넓히거나 /v1/partner/…를 열지 않는다)
   const partner = routeOf('gw-partner', 'POST', '/v1/partner/productions/p1/events', 'gw-partner-api');
   const sp = effective('SecurityPolicy', partner.route);
@@ -483,12 +500,22 @@ test('RV-14 SR-T13 ② gw-fan-search 생성 규칙은 GET 맞춤 하나가 /v1/s
   for (const p of ['/v1/searchx', '/v1/search/a/b', '/v1/search/', '/v1/search/suggestionsx']) assert.ok(pathScore(gets[0], 'GET', p) < 0, `${p}를 맞춘다`);
 });
 
-test('RV-14 D-T50 ⑥ gw-partner-webhooks 생성 규칙은 POST 맞춤 하나가 두 웹훅 경로를 함께 맞춘다(버킷 하나)', () => {
+/** 원천 라우트들에서 백엔드가 그 서비스인 규칙의, 그 메서드 맞춤 조건 전부 */
+const matchesTo = (name, backend, method) =>
+  routesFrom(name).flatMap((r) => (r.spec?.rules ?? []).filter((rule) => (rule.backendRefs ?? []).some((b) => b.name === backend)).flatMap((rule) => (rule.matches ?? []).filter((m) => m.method === method)));
+
+test('RV-14 D-T50 ⑥ gw-partner-webhooks 생성 규칙은 백엔드 규칙마다 POST 맞춤 하나가 그 웹훅 두 경로를 함께 맞춘다(버킷 하나)', () => {
   requireDefinitions();
+  // 백엔드가 다른 두 무리(결제·알림 제공자, infra §4.1 '웹훅 경로', ADR-0388 결정 5)는 규칙이 갈려 맞춤도 둘이다. 무리마다는 하나여야 두 경로를 한 버킷으로 센다
   const posts = matchesFrom(WEBHOOK_ROUTE, 'POST');
-  assert.equal(posts.length, 1, `${WEBHOOK_ROUTE}의 POST 맞춤이 하나가 아니다(${posts.length}): ${JSON.stringify(posts.map((m) => m.path))}`);
-  for (const p of WEBHOOK_PATHS) assert.ok(pathScore(posts[0], 'POST', p) >= 0, `${p}를 맞추지 않는다`);
-  for (const p of ['/v1/webhooks/tossx', '/v1/webhooks/toss/x', '/v1/webhooks/other']) assert.ok(pathScore(posts[0], 'POST', p) < 0, `${p}를 맞춘다`);
+  assert.equal(posts.length, WEBHOOK_GROUPS.length, `${WEBHOOK_ROUTE}의 POST 맞춤이 백엔드 무리 수(${WEBHOOK_GROUPS.length})가 아니다(${posts.length}): ${JSON.stringify(posts.map((m) => m.path))}`);
+  for (const g of WEBHOOK_GROUPS) {
+    const mine = matchesTo(WEBHOOK_ROUTE, g.backend, 'POST');
+    assert.equal(mine.length, 1, `${WEBHOOK_ROUTE}의 ${g.backend} POST 맞춤이 하나가 아니다(${mine.length}): ${JSON.stringify(mine.map((m) => m.path))}`);
+    for (const p of g.paths) assert.ok(pathScore(mine[0], 'POST', p) >= 0, `${g.backend}: ${p}를 맞추지 않는다`);
+    for (const p of g.outside) assert.ok(pathScore(mine[0], 'POST', p) < 0, `${g.backend}: ${p}를 맞춘다`);
+    for (const p of WEBHOOK_PATHS.filter((w) => !g.paths.includes(w))) assert.ok(pathScore(mine[0], 'POST', p) < 0, `${g.backend}: 다른 무리 경로 ${p}를 맞춘다`);
+  }
 });
 
 test("RV-14 infra §4.1 '경로별 메서드 생성기' IP별 로컬 한도(sourceCIDR Distinct)가 걸린 라우트마다 이름표 peaket.io/match: merged가 있다(라우트 각각, 겹친 가드)", () => {
@@ -499,7 +526,7 @@ test("RV-14 infra §4.1 '경로별 메서드 생성기' IP별 로컬 한도(sour
   for (const r of limited) assert.equal(r.metadata?.labels?.[MATCH_LABEL], 'merged', `${r.metadata?.name}: IP별 로컬 한도가 걸렸는데 ${MATCH_LABEL}: merged가 없다(경로마다 버킷이 따로 생긴다)`);
 });
 
-test('RV-03 웹훅 두 경로의 GET·PUT·PATCH·DELETE·OPTIONS는 맞는 규칙이 없거나 404 Problem 직접 응답 규칙에만 맞는다(메서드 다섯 각각)', () => {
+test('RV-03 웹훅 네 경로(결제·알림 제공자)의 GET·PUT·PATCH·DELETE·OPTIONS는 맞는 규칙이 없거나 404 Problem 직접 응답 규칙에만 맞는다(메서드 다섯 각각)', () => {
   requireDefinitions();
   for (const path of WEBHOOK_PATHS) {
     for (const method of ['GET', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
@@ -566,7 +593,7 @@ test("HOT-410 infra §4.1 '웹훅 경로' 웹훅 라우트의 게이트웨이 �
   }
 });
 
-test('HOT-410 저장소 openapi의 웹훅 두 경로는 POST만 있고 인증 없는(security: []) 작업이다(게이트웨이가 토큰을 묻지 않는 근거)', () => {
+test('HOT-410 저장소 openapi의 웹훅 네 경로(결제·알림 제공자)는 POST만 있고 인증 없는(security: []) 작업이다(게이트웨이가 토큰을 묻지 않는 근거)', () => {
   const openapi = parse(readFileSync(join(REPO, 'docs', 'api', 'openapi.yaml'), 'utf8'));
   for (const p of WEBHOOK_PATHS) {
     const item = openapi.paths?.[p];
