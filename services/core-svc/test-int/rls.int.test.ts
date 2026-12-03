@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
 import { assertDatabaseRole } from '../src/modules/catalog/adapters/db/database-role.js';
-import { event, place, priceTier, production, productionArtist, promoter, promoterContractState, saleEligibilityList, saleEligibilityMember, searchAlias, seat, section, venue } from '../src/modules/catalog/adapters/db/schema.js';
+import { artist, event, place, priceTier, production, productionArtist, productionImage, promoter, promoterContractState, saleEligibilityList, saleEligibilityMember, searchAlias, seat, section, venue } from '../src/modules/catalog/adapters/db/schema.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { loginFor } from './roles.js';
 
@@ -102,6 +102,9 @@ describe('AZ-T5 파트너 전용 DB 사용자', () => {
     await denied(async (tx) => tx.update(production).set({ description: '바꿈' }));
     await denied(async (tx) => tx.update(production).set({ suspendedAt: new Date() }));
     await denied(async (tx) => tx.update(event).set({ status: 'CANCELLED' }));
+    // 이미지(0006은 alt·display_order·version·updated_at만 열었다)와 좌석맵 좌석(파트너 UPDATE 권한 없음)도 0060이 넓히지 않았다
+    await denied(async (tx) => tx.update(productionImage).set({ promoterId: B }));
+    await denied(async (tx) => tx.update(seat).set({ x: 1 }));
     // 0060(SCR-021, openapi updatePartnerProduction, docs/planning/03 §2.14 T7, ADR-0198 결정 1): 공연명은 파트너가 바로 고친다. 자기 테넌트 행만 바뀐다
     const [before] = await admin.db.select({ a: production.title }).from(production).where(sql`${production.id} = ${PROD_A}`);
     const [otherBefore] = await admin.db.select({ b: production.title }).from(production).where(sql`${production.id} = ${PROD_B}`);
@@ -113,16 +116,15 @@ describe('AZ-T5 파트너 전용 DB 사용자', () => {
   });
 
   // 판매자 표는 0034부터 파트너가 자기 행을 읽는다(ADR-0327 결정 1·11·13). 그 범위는 아래 'AZ-T5 판매자 표 ①~⑦'이 본다
-  // 0050은 판매 승인 요청의 readState가 등록 아티스트를 읽게 production_artist SELECT를, 0060은 다른 이름 내리기의 WHERE 칸만 search_alias SELECT를 열었다.
-  // 별칭의 글·ID·작성자 칸은 여전히 닫혀 있다
+  // 0060은 다른 이름 내리기의 WHERE 칸만 search_alias SELECT를 열었다. 별칭의 글·ID·작성자 칸은 여전히 닫혀 있다.
+  // 출연진(production_artist)은 자기 공연 행만 읽는다(아래 'AZ-T5 출연진 표 ⓐ~ⓔ', 계획 CIFIX-2 2.8)
   test('[ASVS v5.0.0-8.4.1] 리뷰 재현: 코드가 쓰지 않는 표는 읽지 못한다(승인 전 공연 별칭·출연진)', async () => {
     const denied = async (fn: Parameters<Database['transaction']>[0]) => expect(partner.transaction(fn, { tenantId: A })).rejects.toMatchObject({ cause: { code: '42501' } });
     await denied(async (tx) => tx.select({ id: searchAlias.id }).from(searchAlias));
     await denied(async (tx) => tx.select({ alias: searchAlias.alias }).from(searchAlias));
     await denied(async (tx) => tx.select({ by: searchAlias.createdBy }).from(searchAlias));
-    // 열린 칸: 0060의 search_alias 네 칸, 0050의 production_artist 읽기
+    // 열린 칸: 0060의 search_alias 네 칸
     await expect(partner.transaction(async (tx) => tx.select({ k: searchAlias.targetKind, t: searchAlias.targetId, s: searchAlias.source, r: searchAlias.removedAt }).from(searchAlias), { tenantId: A })).resolves.toEqual(expect.any(Array));
-    await expect(partner.transaction(async (tx) => tx.select({ id: productionArtist.artistId }).from(productionArtist), { tenantId: A })).resolves.toEqual(expect.any(Array));
   });
 
   test('[ASVS v5.0.0-8.4.1] 리뷰 재현: 임시 표로 함수의 대상을 바꿔치지 못한다', async () => {
@@ -498,5 +500,68 @@ describe('AZ-T5 팬·관제 사용자와 권한', () => {
   test('오픈 간격 함수는 파트너 사용자만 부른다', async () => {
     const q = sql`select * from public_open_times(now(), now(), ${PROD_A}::uuid)`;
     await expect(app.db.execute(q)).rejects.toMatchObject({ cause: { code: '42501' } });
+  });
+});
+
+// CIFIX-2 계획 2.8(시험 리뷰 TRC2-02): 0050이 파트너에게 production_artist SELECT를, 0060이 DELETE를 행 보안 없이 줬다.
+// 파트너는 자기 테넌트 공연의 출연진만 읽고 지우고 넣는다(ADR-0241 결정 3·4 보충, authz-matrix §3.3 '하위 자원은 부모의 promoter_id로 판정').
+// 팬 경로(core_app)는 공개 공연 상세를 그리므로 둘 다 읽는다
+describe('AZ-T5 출연진 표(production_artist) 파트너 행 보안', () => {
+  const ARTIST_A = randomUUID();
+  const ARTIST_B = randomUUID();
+  const ARTIST_X = randomUUID();
+  const linksOf = async (productionId: string) =>
+    rows<{ artist_id: string }>(await admin.db.execute(sql`select artist_id::text as artist_id from production_artist where production_id = ${productionId}::uuid order by artist_id`)).map((r) => r.artist_id);
+
+  beforeAll(async () => {
+    await admin.db.insert(artist).values([
+      { id: ARTIST_A, name: 'A 출연자', createdBy: randomUUID() },
+      { id: ARTIST_B, name: 'B 출연자', createdBy: randomUUID() },
+      { id: ARTIST_X, name: '끼어들 출연자', createdBy: randomUUID() },
+    ]);
+    await admin.db.insert(productionArtist).values([
+      { productionId: PROD_A, artistId: ARTIST_A, sortOrder: 1 },
+      { productionId: PROD_B, artistId: ARTIST_B, sortOrder: 1 },
+    ]);
+  });
+
+  test('AZ-T5 출연진 ⓐ 파트너는 자기 공연의 출연진을 읽는다(판매 승인 요청 readState, 0050) [ASVS v5.0.0-8.4.1]', async () => {
+    const seen = await partner.transaction(async (tx) => tx.select({ p: productionArtist.productionId, a: productionArtist.artistId }).from(productionArtist).where(sql`${productionArtist.productionId} = ${PROD_A}`), { tenantId: A });
+    expect(seen).toEqual([{ p: PROD_A, a: ARTIST_A }]);
+  });
+
+  test('AZ-T5 출연진 ⓑ 다른 파트너 공연의 출연진은 조건을 빼고 읽어도 0행이다 [ASVS v5.0.0-8.4.1]', async () => {
+    const byId = await partner.transaction(async (tx) => tx.select({ a: productionArtist.artistId }).from(productionArtist).where(sql`${productionArtist.productionId} = ${PROD_B}`), { tenantId: A });
+    expect(byId).toEqual([]);
+    const all = await partner.transaction(async (tx) => tx.select({ p: productionArtist.productionId }).from(productionArtist), { tenantId: A });
+    expect(all.map((r) => r.p)).toEqual([PROD_A]);
+  });
+
+  test('AZ-T5 출연진 ⓒ 다른 파트너 공연의 출연진 지우기는 0행이 지워지고 그 행이 남는다 [ASVS v5.0.0-8.4.1]', async () => {
+    try {
+      const gone = await partner.transaction(async (tx) => tx.delete(productionArtist).where(sql`${productionArtist.productionId} = ${PROD_B}`).returning({ a: productionArtist.artistId }), { tenantId: A });
+      expect(gone).toEqual([]);
+      expect(await linksOf(PROD_B)).toEqual([ARTIST_B]);
+    } finally {
+      // 기준 트리(행 보안 없음)에서 지워졌으면 뒤 시험을 위해 되살린다
+      await admin.db.insert(productionArtist).values({ productionId: PROD_B, artistId: ARTIST_B, sortOrder: 1 }).onConflictDoNothing();
+    }
+  });
+
+  test('AZ-T5 출연진 ⓓ 다른 파트너 공연에 출연진을 넣으면 42501이고 행이 생기지 않는다 [ASVS v5.0.0-8.4.1]', async () => {
+    try {
+      await expect(partner.transaction(async (tx) => tx.insert(productionArtist).values({ productionId: PROD_B, artistId: ARTIST_X, sortOrder: 2 }), { tenantId: A })).rejects.toMatchObject({ cause: { code: '42501' } });
+      expect(await linksOf(PROD_B)).toEqual([ARTIST_B]);
+    } finally {
+      await admin.db.execute(sql`delete from production_artist where production_id = ${PROD_B}::uuid and artist_id = ${ARTIST_X}::uuid`);
+    }
+  });
+
+  test('AZ-T5 출연진 ⓔ 팬 경로(core_app)는 두 파트너 공연의 출연진을 모두 읽는다 [ASVS v5.0.0-8.4.1]', async () => {
+    const seen = await app.db.select({ p: productionArtist.productionId, a: productionArtist.artistId }).from(productionArtist).where(sql`${productionArtist.productionId} in (${PROD_A}, ${PROD_B})`);
+    expect([...seen].sort((x, y) => (x.p === PROD_A ? -1 : y.p === PROD_A ? 1 : 0))).toEqual([
+      { p: PROD_A, a: ARTIST_A },
+      { p: PROD_B, a: ARTIST_B },
+    ]);
   });
 });

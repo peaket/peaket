@@ -232,20 +232,22 @@ describe('불변식 검사기(peaket-invariants)', () => {
   });
 
   // CIFIX-2 계획 2.3(docs/features/payment.md '불변식 검사'·docs/verification.md §2.5): 검사기가 칸을 더하면 v0 검사 뷰도 같은 칸을 낸다.
-  // v0에 없는 값은 v0의 뜻으로 채운다: order_kind는 늘 TICKET, from_status는 같은 주문 바로 앞 사건(seq 차례)의 to_status이고 첫 사건은 빈 값.
+  // v0에 없는 값은 v0의 뜻으로 채운다: order_kind는 늘 TICKET, from_status는 같은 주문 바로 앞 사건(seq 차례)의 to_status이고 첫 사건은 빈 값,
+// payment_event는 검사기 칸·형대로 둔 빈 뷰(v0에는 RESOLVED 사건이 없다). v0에 없는 표는 정산·대사 여섯뿐이다.
   // 위 세 시험의 개수에 섞이지 않게 맨 뒤에 둔다
-  test('CIFIX2 ①ⓐ K7 v0 검사 뷰(v0_check)는 검사기 SOURCE_TABLES의 같은 이름 표 칸을 모두 내고, 뷰가 없는 것은 v0에 없는 결제 사건·정산 표뿐이다', async () => {
+  test('CIFIX2 ①ⓐ K7 v0 검사 뷰(v0_check)는 검사기 SOURCE_TABLES의 같은 이름 표 칸을 모두 내고, 뷰가 없는 것은 v0에 없는 정산·대사 표 여섯뿐이다', async () => {
     const cols = (await h.inspect.query<{ table_name: string; column_name: string }>("select table_name, column_name from information_schema.columns where table_schema = 'v0_check'")).rows;
     const views = new Map<string, Set<string>>();
     for (const c of cols) views.set(c.table_name, (views.get(c.table_name) ?? new Set()).add(c.column_name));
     // 뷰마다 검사기 칸 가운데 빠진 것(없어야 한다)
     const missing = SOURCE_TABLES.filter((t) => views.has(t.name)).flatMap((t) => t.columns.filter((c) => !views.get(t.name)!.has(c)).map((c) => `${t.name}.${c}`));
     expect(missing).toEqual([]);
-    // 건너뛴 표가 늘어 위 대조가 조용히 비지 않게, 뷰가 없는 표를 정확히 본다(v0에는 결제 사건·정산·대사가 없다)
+    // 건너뛴 표가 늘어 위 대조가 조용히 비지 않게, 뷰가 없는 표를 정확히 본다(v0에는 정산·대사가 없다). P3이 읽는 payment_event는 뷰가 있어야 한다
+    // (없으면 P3이 SKIPPED라 K7의 PASS 기대가 깨진다, 시험 리뷰 TRC2-01)
     expect(SOURCE_TABLES.filter((t) => !views.has(t.name)).map((t) => t.name).sort()).toEqual(
-      ['partner_receivable', 'payment_event', 'payout', 'receivable_movement', 'reconciliation_run', 'settlement_statement', 'statement_source'],
+      ['partner_receivable', 'payout', 'receivable_movement', 'reconciliation_run', 'settlement_statement', 'statement_source'],
     );
-    expect(views.size).toBe(SOURCE_TABLES.length - 7);
+    expect(views.size).toBe(SOURCE_TABLES.length - 6);
   });
 
   test('CIFIX2 ①ⓑ K7 v0 검사 뷰 order_event의 from_status는 같은 주문 바로 앞 사건의 to_status이고 첫 사건은 빈 값이다(사건 셋인 거절 주문)', { timeout: 120_000 }, async () => {
@@ -269,11 +271,16 @@ describe('불변식 검사기(peaket-invariants)', () => {
     ]);
   });
 
-  test('CIFIX2 ①ⓒ K7 v0 검사 뷰 payment의 order_kind는 모두 TICKET이다(v0에는 굿즈 결제가 없다)', async () => {
+  test('CIFIX2 ①ⓒ K7 v0 검사 뷰 payment의 order_kind는 모두 TICKET이다(v0에는 굿즈 결제가 없다)', { timeout: 120_000 }, async () => {
+    // 이 시험이 스스로 결제 하나를 만든다(앞 시험에 기대지 않는다)
+    const e = await h.openSaleEvent();
+    await h.admit(e, ['cx-kind']);
+    const bought = await h.buy(e, 'cx-kind', ['R-1']);
+    const own = (await h.inspect.query<{ order_kind: string | null }>('select order_kind from v0_check.payment where order_id = $1', [bought.order.orderId])).rows;
+    expect(own).toEqual([{ order_kind: 'TICKET' }]);
+    // 뷰 전체도 TICKET 하나뿐이고 v0 결제 행 수와 같다
     const r = (await h.inspect.query<{ order_kind: string | null; n: number }>('select order_kind, count(*)::int as n from v0_check.payment group by order_kind')).rows;
     const total = Number((await h.inspect.query<{ n: string }>('select count(*) as n from public.v0_payment')).rows[0]!.n);
-    // 앞 시험들이 만든 결제(승인·거절·기다림)가 있어야 빈 뷰의 통과가 아니다
-    expect(total).toBeGreaterThan(0);
     expect(r).toEqual([{ order_kind: 'TICKET', n: total }]);
   });
 });

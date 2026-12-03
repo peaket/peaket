@@ -1,6 +1,6 @@
 // J-T26 ⑤⑥(실제 PostgreSQL 18): 파트너 예매자 명단 보기·내려받기 접속기록이 core Outbox 사건 `audit.data-accessed`로
 // 나가고, core 표 `attendee_export_audit`에는 더 쓰지 않는 것을 본다(소유자 결정 2026-11-16 OPEN[43], ADR-0278).
-// 내려받기는 이력(attendee_export)과 Outbox가 한 트랜잭션이라 Outbox 쓰기가 실패하면(파티션 없는 날) 이력도 남지 않는다.
+// 내려받기는 이력(attendee_export)과 Outbox가 한 트랜잭션이라 Outbox 쓰기가 실패하면(트리거로 넣는다) 이력도 남지 않는다.
 // 저장은 운영과 같은 파트너 DB 역할(core_partner, 행 보안)로 하고, 확인은 관리자 풀의 직접 SQL로 읽는다.
 import 'reflect-metadata';
 import { createDatabase, ensureOutboxPartitions, fakeClock, type Database } from '@peaket/platform';
@@ -144,9 +144,19 @@ describe('J-T26 ⑤⑥ core Outbox 접속기록(실제 DB)', () => {
 
   test('J-T26 ⑥ Outbox 쓰기가 실패하면 attendee_export도 남지 않는다', async () => {
     const r = record();
-    // 파티션이 없는 먼 날의 시계를 쓰면 Outbox 넣기가 실패한다(플랫폼은 기본 파티션을 두지 않는다)
-    const noPartition = fakeClock({ now: Date.parse('2031-01-01T00:00:00Z') });
-    await expect(new DrizzleAttendeeExportStore(partner, noPartition).recordExport(r, { clientIp: '198.51.100.30' })).rejects.toThrow();
+    // Outbox 넣기 실패는 outbox BEFORE INSERT 트리거로 넣고 끝에 지운다(일 파티션은 실행기가 실제 시계로 만들어 '먼 날' 꼴은 날짜에 기댄다)
+    await admin.pool.query(`CREATE OR REPLACE FUNCTION cifix2_fail_outbox() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'cifix2 outbox down'; END $$`);
+    await admin.pool.query('CREATE TRIGGER cifix2_fail_outbox BEFORE INSERT ON outbox FOR EACH ROW EXECUTE FUNCTION cifix2_fail_outbox()');
+    let err: unknown;
+    try {
+      err = await new DrizzleAttendeeExportStore(partner, clock).recordExport(r, { clientIp: '198.51.100.30' }).then(() => undefined, (e: unknown) => e);
+    } finally {
+      await admin.pool.query('DROP TRIGGER IF EXISTS cifix2_fail_outbox ON outbox');
+    }
+    // 던진 까닭이 그 Outbox 실패다(다른 오류로 던져도 통과하지 않게 원인 사슬의 글을 본다)
+    const chain: string[] = [];
+    for (let e = err; e instanceof Error; e = (e as { cause?: unknown }).cause) chain.push(e.message);
+    expect(chain.join(' <- ')).toMatch(/cifix2 outbox down/);
     expect((await admin.pool.query('select count(*)::int as n from attendee_export where id = $1', [r.exportId])).rows[0].n).toBe(0);
   });
 

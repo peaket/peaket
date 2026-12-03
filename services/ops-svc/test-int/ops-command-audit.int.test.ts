@@ -361,9 +361,10 @@ describe('CS 처리함 REFUND_FAILED', () => {
     expect(c.case!.caseId).not.toBe(a.case!.caseId);
     expect(await count('select count(*) as n from cs_case where kind = $1 and target_ref = $2', ['REFUND_FAILED', target])).toBe(2);
 
-    const report = await receiveCase.handle({ ...payload, kind: 'UNKNOWN_PAYMENT' }, NOW + 3);
+    // 받지 않는 종류: asyncapi CS kind 열거 안이고 ADR-0364 결정 4의 받는 목록 밖(그 밖 종류는 accepted false)
+    const report = await receiveCase.handle({ ...payload, kind: 'MINOR_CONTRACT_CANCEL' }, NOW + 3);
     expect(report.accepted).toBe(false);
-    expect(await count('select count(*) as n from cs_case where kind = $1 and target_ref = $2', ['UNKNOWN_PAYMENT', target])).toBe(0);
+    expect(await count('select count(*) as n from cs_case where kind = $1 and target_ref = $2', ['MINOR_CONTRACT_CANCEL', target])).toBe(0);
 
     const otherKind = await cases.open({ caseId: randomUUID(), kind: 'INQUIRY', targetRef: target, nowMs: NOW + 4 });
     expect(otherKind.caseId).not.toBe(c.case!.caseId);

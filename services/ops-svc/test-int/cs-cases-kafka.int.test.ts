@@ -92,7 +92,8 @@ describe('R-T48 ④ support.cases-requested', () => {
     const heldBefore = Number((await admin.query<{ n: string }>('select count(*)::text as n from held_event')).rows[0]!.n);
     const inquiry = caseRequest('INQUIRY', { category: 'MERCH' });
     await send(inquiry);
-    await send(caseRequest('UNKNOWN_PAYMENT'));
+    // 받지 않는 종류: asyncapi CS kind 열거 안이고 ADR-0364 결정 4의 받는 목록 밖(그 밖 종류는 accepted false)
+    await send(caseRequest('MINOR_CONTRACT_CANCEL'));
     await send('{not json');
     const sentinel = caseRequest('SCANNER_UNREPORTED', { category: 'QUEUE_NOT_FLUSHED' });
     await send(sentinel);
