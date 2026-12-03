@@ -3,6 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  accessibleSeatingLabel,
+  linkageBody,
   mapDemandForecast,
   mapSaleReviewDetail,
   saleSuspensionCommand,
@@ -103,6 +105,7 @@ test('LCH-090 ㉢ 상세는 휠체어 재계산 값과 회차별 결제사 지�
     requiredSeats: 3,
     locationCheckSeats: 1,
     onlineWheelchairSeats: 1,
+    opsChecked: null,
   });
   assert.equal(d.accessibleSeatingCheck, true);
   assert.equal(d.events[0].pgPrimary, 'TOSS');
@@ -123,4 +126,28 @@ test('LCH-090 판매 중지·재개 요청은 취소되지 않은 회차마다 �
   const bad = saleSuspensionCommand(detail(), 'SALE_STOP', 'FRAUD_SUSPECTED', '  ');
   assert.deepEqual(bad.commands, []);
   assert.deepEqual(bad.issues, ['사유를 적어 주세요']);
+});
+
+test('LCH-090 ㉤ ④ 상세는 운영자 확인(opsChecked)을 옮기고 한 줄에 보이며, 호환 boolean이 없으면 파트너 확인으로 채운다', () => {
+  const raw = detail();
+  raw.accessibleSeating = { ...raw.accessibleSeating, opsChecked: true };
+  delete raw.accessibleSeatingCheck;
+  const d = mapSaleReviewDetail(raw);
+  assert.equal(d.accessibleSeating.opsChecked, true);
+  assert.equal(d.accessibleSeatingCheck, true);
+  assert.equal(accessibleSeatingLabel(d.accessibleSeating), '휠체어석 2석(기준 3석 이상) · 위치 확인 1석 · 온라인 1석 · 파트너 확인함 · 운영자 확인함');
+  // 운영자 확인 전에는 그 조각이 없다
+  assert.equal(accessibleSeatingLabel(mapSaleReviewDetail(detail()).accessibleSeating), '휠체어석 2석(기준 3석 이상) · 위치 확인 1석 · 온라인 1석 · 파트너 확인함');
+});
+
+test('LCH-090 ㉤ ④ 승인 본문은 운영자가 휠체어석 줄을 확인했을 때만 accessibleSeatingCheck를 싣는다', () => {
+  const d = mapSaleReviewDetail(detail());
+  const resolved = { artists: {}, placeId: null };
+  assert.deepEqual(linkageBody(d, resolved, { 'ev-1': 'SMALL', 'ev-2': 'MEDIUM' }, true), {
+    scales: [{ eventId: 'ev-1', scale: 'SMALL' }, { eventId: 'ev-2', scale: 'MEDIUM' }],
+    placeId: '3f1c2d9e-0000-4000-8000-000000000001',
+    accessibleSeatingCheck: true,
+  });
+  assert.equal('accessibleSeatingCheck' in linkageBody(d, resolved, { 'ev-1': 'SMALL', 'ev-2': 'MEDIUM' }, false), false);
+  assert.equal('accessibleSeatingCheck' in linkageBody(d, resolved, { 'ev-1': 'SMALL', 'ev-2': 'MEDIUM' }), false);
 });

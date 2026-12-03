@@ -154,7 +154,7 @@ const eventRow = async (id: string) => (await admin.db.select().from(event).wher
 const configRow = async (id: string) => (await admin.db.select().from(eventSaleConfig).where(eq(eventSaleConfig.eventId, id)))[0]!;
 
 describe('판매 승인 실행(실제 DB, core_ops)', () => {
-  test('S-T41 승인은 pending 규칙·회차 고침·더한 회차·규모를 공개본에 옮기고 설정 사본을 쓴다', async () => {
+  test('S-T41 승인은 pending 규칙·회차 고침·더한 회차·규모를 공개본에 옮기고 설정 사본을 쓴다(LCH-090 ㉤ ① 운영자 휠체어석 확인은 jsonb에 합친다)', async () => {
     const m = await makeSubmitted();
     const r = await approval(m.productionId, {
       scales: [
@@ -172,7 +172,8 @@ describe('판매 승인 실행(실제 DB, core_ops)', () => {
     expect(p.saleApprovedAt?.getTime()).toBe(now);
     expect(p.salePolicy).toEqual([presale, general]);
     expect(p.pendingRevision).toBeNull();
-    expect(p.accessibleSeatingCheck).toBe(true);
+    // LCH-090 ㉤ ① 승인 본문의 운영자 확인은 jsonb 객체에 opsChecked로 합친다(0051 뒤 boolean을 쓰면 CHECK 23514로 실패했다, ADR-0401 결정 1)
+    expect(p.accessibleSeatingCheck).toEqual({ opsChecked: true });
 
     const fixed = await eventRow(m.eventId);
     expect(fixed).toMatchObject({ perPersonLimit: 2, lobbyShuffle: false, scale: 'SMALL', version: 4 });

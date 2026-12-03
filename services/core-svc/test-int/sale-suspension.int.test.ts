@@ -12,6 +12,7 @@ import { migrateCore } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
 import { event, place, production, promoter } from '../src/modules/catalog/adapters/db/schema.js';
 import { DrizzleSearchReadModel, MemoryCdnInvalidation } from '../src/modules/catalog/index.js';
+import { DrizzleSaleStore } from '../src/modules/catalog/adapters/db/drizzle-sale-store.js';
 import { FakeIdentity, quiet, testMedia } from '../test/support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { loginFor } from './roles.js';
@@ -132,7 +133,7 @@ const apply = (eventId: string, body: Record<string, unknown>, token: string | n
 const productionRow = async (productionId: string) =>
   (
     await rows(
-      'select sale_review, suspended_at, suspension_reason_code, suspension_reason, suspension_approval_id, suspension_open_event_ids, pending_revision, sale_submitted_at, rejection_reason from production where id = $1',
+      'select sale_review, suspended_at, suspension_reason_code, suspension_reason, suspension_approval_id, suspension_open_event_ids, suspension_leftover_event_ids, pending_revision, sale_submitted_at, rejection_reason from production where id = $1',
       [productionId],
     )
   )[0] as Record<string, unknown>;
@@ -218,6 +219,8 @@ describe('LCH-090 판매 중지·재개 core 트랜잭션 [PostgreSQL·실제 HT
       suspension_reason: null,
       suspension_approval_id: null,
       suspension_open_event_ids: null,
+      // R-T23 ④ ⑤ 다시 열지 않은 회차는 남은 목록에 남아 재승인 때 그 회차만 표시를 푼다(ADR-0401 결정 2)
+      suspension_leftover_event_ids: [p.futureEventId],
     });
     expect(await docIds()).toContain(p.productionId);
     expect((await svc.http.inject({ method: 'GET', url: `/v1/events/${p.openEventId}` })).statusCode).toBe(200);
@@ -226,6 +229,28 @@ describe('LCH-090 판매 중지·재개 core 트랜잭션 [PostgreSQL·실제 HT
     // 검색은 다시 들어오고, 경로 무효화도 한 번 더 부른다(캐시에 남은 '없음'을 지운다)
     expect(cdn.pathCalls.at(-1)).toEqual(['/v1/search*']);
     now = NOW;
+  });
+
+  test('R-T23 ④ ⑤ 다시 판매 중지하면 남은 목록을 비우고, 재승인 경로(core_ops·core_partner)는 남은 목록에서 고른 회차만 뺀다', async () => {
+    const p = await seeded('남은목록 공연');
+    await rows('update production set suspension_leftover_event_ids = $2::jsonb where id = $1', [p.productionId, JSON.stringify([p.openEventId, p.futureEventId])]);
+    // 판매 승인 저장소(운영·파트너 두 역할)로 회차 하나씩 뺀다. 다른 공연 행은 건드리지 않는다
+    const other = await seeded('남은목록 다른 공연');
+    await rows('update production set suspension_leftover_event_ids = $2::jsonb where id = $1', [other.productionId, JSON.stringify([other.futureEventId])]);
+    const opsStore = new DrizzleSaleStore(opsDb);
+    expect(await opsStore.withLockedProduction(p.productionId, TENANT, (tx) => tx.releaseSuspensionLeftovers([p.futureEventId]))).toBeUndefined();
+    expect((await productionRow(p.productionId)).suspension_leftover_event_ids).toEqual([p.openEventId]);
+    const partnerStore = new DrizzleSaleStore(partnerDb);
+    await partnerStore.withLockedProduction(p.productionId, TENANT, (tx) => tx.releaseSuspensionLeftovers([p.openEventId]));
+    expect((await productionRow(p.productionId)).suspension_leftover_event_ids).toBeNull();
+    expect((await productionRow(other.productionId)).suspension_leftover_event_ids).toEqual([other.futureEventId]);
+
+    // 다시 판매 중지하면 재개가 남은 목록을 새로 센다
+    expect((await apply(other.openEventId, { kind: 'SUSPENDED', approvalId: 'AP-STOP-LEFT', reasonCode: 'OTHER', reason: '확인' })).statusCode).toBe(200);
+    expect((await productionRow(other.productionId)).suspension_leftover_event_ids).toBeNull();
+    expect((await apply(other.openEventId, { kind: 'RESUMED', approvalId: 'AP-RESUME-LEFT' })).statusCode).toBe(200);
+    // 두 회차 모두 다시 열었으므로 남은 회차가 없다(빈 목록은 null로 둔다)
+    expect((await productionRow(other.productionId)).suspension_leftover_event_ids).toBeNull();
   });
 
   test('검색 쓰기가 실패하면 판매 중지 상태도 되돌려지고 무효화·search_removed가 0이다', async () => {

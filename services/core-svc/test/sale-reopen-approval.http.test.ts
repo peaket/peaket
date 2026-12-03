@@ -1,5 +1,5 @@
-// 재승인 때 판매 중지 표시 풀기 트리거(F-07-4, ADR-0123 결정 5).
-// 승인 이력이 없는 첫 승인은 부르지 않고, 승인 이력이 있는 재승인만 아직 오픈 전인 비취소 회차를 보낸다.
+// 재승인 때 판매 중지 표시 풀기 트리거(F-07-4, ADR-0123 결정 5, ADR-0401 결정 2).
+// 승인 이력이 없는 첫 승인은 부르지 않고, 승인 이력이 있는 재승인만 재개 때 남은 회차 가운데 아직 오픈 전인 비취소 회차를 보낸다.
 // 재개 표시 풀기가 실패해도 승인 응답은 200이고, 같은 경로를 정비 일이 다시 부른다.
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
@@ -84,6 +84,8 @@ function seedProduction(repo: MemoryCatalogRepository, approved: boolean) {
   ] as const) {
     repo.events.set(eventId, { id: eventId, productionId: id, venueId: null, openAt, startsAt: new Date(openAt.getTime() + 2 * H), status: 'SCHEDULED' });
   }
+  // 재승인 공연은 판매 재개 때 두 회차를 다시 열지 못해 남은 목록에 두었다(ADR-0401 결정 2)
+  if (approved) repo.productions.set(id, { ...repo.productions.get(id)!, suspensionLeftoverEventIds: [future, past] });
   return { id, future, past };
 }
 
@@ -110,6 +112,27 @@ describe('F-07-4 재승인 때 판매 중지 표시 풀기 트리거', () => {
     const r = await approve(h, p.id, [p.future, p.past]);
     expect(r.statusCode, r.payload).toBe(200);
     expect(h.reopen.calls).toEqual([{ productionId: p.id, eventIds: [p.future] }]);
+  });
+
+  test('R-T23 ④ ⑥ 파트너가 오픈 시각을 미래로 바꿔 재승인받은 남은 회차만 보내고, 오픈 시각이 그대로 지난 회차는 남긴다', async () => {
+    const h = await harness();
+    const p = seedProduction(h.repo, true);
+    const moved = p.past;
+    // 오픈 시각이 지난 회차를 파트너가 미래로 고쳐 재승인을 요청했다(pending_revision.eventChanges)
+    h.repo.eventChanges.set(p.id, { [moved]: { openAt: new Date(NOW_MS + 24 * H), startsAt: new Date(NOW_MS + 30 * H), endsAt: new Date(NOW_MS + 32 * H) } });
+    const r = await approve(h, p.id, [p.future, p.past]);
+    expect(r.statusCode, r.payload).toBe(200);
+    expect(h.reopen.calls).toEqual([{ productionId: p.id, eventIds: [moved, p.future] }]);
+    expect(h.repo.productions.get(p.id)?.suspensionLeftoverEventIds ?? []).toEqual([]);
+  });
+
+  test('R-T23 ④ ⑦ 남은 회차가 없는 재승인은 ops를 부르지 않는다', async () => {
+    const h = await harness();
+    const p = seedProduction(h.repo, true);
+    h.repo.productions.set(p.id, { ...h.repo.productions.get(p.id)!, suspensionLeftoverEventIds: [] });
+    const r = await approve(h, p.id, [p.future, p.past]);
+    expect(r.statusCode, r.payload).toBe(200);
+    expect(h.reopen.calls).toEqual([]);
   });
 
   test('재개 표시 풀기가 실패해도 승인은 200이고 경고로 남는다(정비 재시도)', async () => {

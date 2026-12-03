@@ -1,6 +1,7 @@
-// 재승인 뒤 판매 중지 표시 풀기(F-07-4, ADR-0123 결정 5).
-// 재승인 시점에 아직 오픈 전인 비취소 회차만 ops에 보내 RESUME하게 하고, 과거 오픈 회차·취소 회차·첫 승인은 보내지 않는다.
-// 실패는 승인 응답을 깨지 않고 경고만 남기며 정비 일(run)이 같은 경로로 다시 부른다.
+// 재승인 뒤 판매 중지 표시 풀기(F-07-4, ADR-0123 결정 5, ADR-0401 결정 2).
+// 재개 때 다시 열지 않은 회차(남은 목록 production.suspension_leftover_event_ids) 가운데 오픈 시각이 미래로 바뀐 비취소 회차만
+// ops에 보내 RESUME하게 하고, 성공하면 남은 목록에서 뺀다. 과거 오픈 회차는 남기고, 취소 회차는 부르지 않고 뺀다.
+// 실패는 승인 응답을 깨지 않고 경고만 남기며 남은 목록을 그대로 두어 정비 일(run)이 같은 경로로 다시 부른다.
 import { describe, expect, test } from 'vitest';
 import { fakeClock } from '@peaket/platform';
 import { MemoryCatalogRepository } from '../src/modules/catalog/adapters/memory-catalog-repository.js';
@@ -24,7 +25,8 @@ class RecordingReopen implements SaleReopenPort {
   }
 }
 
-function seed() {
+/** leftover: 재개 때 다시 열지 않은 회차(남은 목록). 없으면 판매 중지를 겪지 않은 공연이다 */
+function seed(leftover?: string[]) {
   const repo = new MemoryCatalogRepository();
   repo.productions.set(PROD, {
     id: PROD,
@@ -34,6 +36,7 @@ function seed() {
     genre: '콘서트',
     saleReview: 'APPROVED',
     saleApprovedAt: new Date(NOW - 10 * 24 * H),
+    ...(leftover !== undefined ? { suspensionLeftoverEventIds: leftover } : {}),
   });
   const future = 'ev-future';
   const pastOpen = 'ev-past-open';
@@ -63,38 +66,52 @@ function seed() {
   return { repo, sales, reopen, logs, publish };
 }
 
+const ALL_LEFTOVER = ['ev-future', 'ev-past-open', 'ev-cancelled'];
+const leftoverOf = (repo: MemoryCatalogRepository) => repo.productions.get(PROD)?.suspensionLeftoverEventIds ?? [];
+
 describe('F-07-4 재승인 뒤 판매 중지 표시 풀기', () => {
-  test('재승인은 아직 오픈 전인 비취소 회차만 ops에 보내고, 과거 오픈·취소 회차는 보내지 않는다', async () => {
-    const w = seed();
+  test('R-T23 ④ ⑥ 재승인은 남은 목록 가운데 아직 오픈 전인 비취소 회차만 보내고, 성공하면 그 회차와 취소 회차를 목록에서 뺀다', async () => {
+    const w = seed(ALL_LEFTOVER);
     const st = (await w.sales.read(PROD, TENANT))!;
     const out = await w.publish.publishState(st, TENANT, { reopen: true });
     expect(out.events).toBeGreaterThan(0);
     expect(w.reopen.calls).toEqual([{ productionId: PROD, eventIds: ['ev-future'] }]);
+    // 오픈 시각이 아직 지난 회차는 파트너가 바꿔 재승인받을 때까지 남는다
+    expect(leftoverOf(w.repo)).toEqual(['ev-past-open']);
   });
 
-  test('첫 승인처럼 reopen이 거짓이면 한 번도 부르지 않는다', async () => {
-    const w = seed();
-    const st = (await w.sales.read(PROD, TENANT))!;
-    await w.publish.publishState(st, TENANT, { reopen: false });
-    expect(w.reopen.calls).toEqual([]);
-  });
-
-  test('정비 일(run)은 같은 경로로 다시 부르고, 같은 회차를 다시 보내도 결과는 그대로다(멱등)', async () => {
+  test('R-T23 ④ ⑦ 남은 목록이 없으면(판매 중지를 겪지 않았거나 이미 풀었으면) 재승인·정비가 ops를 부르지 않는다', async () => {
     const w = seed();
     const st = (await w.sales.read(PROD, TENANT))!;
     await w.publish.publishState(st, TENANT, { reopen: true });
+    await w.publish.run({ productionId: PROD, tenantId: TENANT });
+    expect(w.reopen.calls).toEqual([]);
+  });
+
+  test('첫 승인처럼 reopen이 거짓이면 한 번도 부르지 않는다', async () => {
+    const w = seed(ALL_LEFTOVER);
+    const st = (await w.sales.read(PROD, TENANT))!;
+    await w.publish.publishState(st, TENANT, { reopen: false });
+    expect(w.reopen.calls).toEqual([]);
+    expect(leftoverOf(w.repo)).toEqual(ALL_LEFTOVER);
+  });
+
+  test('R-T23 ④ ⑧ 표시 풀기가 실패하면 경고만 남기고 남은 목록을 그대로 두어, 정비 일(run)이 다시 보내고 성공하면 더 부르지 않는다', async () => {
+    const w = seed(ALL_LEFTOVER);
+    w.reopen.fail = true;
+    const st = (await w.sales.read(PROD, TENANT))!;
+    await expect(w.publish.publishState(st, TENANT, { reopen: true })).resolves.toMatchObject({ events: expect.any(Number) });
+    expect(w.logs.some((l) => l.event === 'sale_suspension_reopen_failed' && l.productionId === PROD)).toBe(true);
+    // 실패한 회차는 남고, 부를 필요가 없는 취소 회차만 빠진다
+    expect(leftoverOf(w.repo)).toEqual(['ev-future', 'ev-past-open']);
+
+    w.reopen.fail = false;
+    await w.publish.run({ productionId: PROD, tenantId: TENANT });
     await w.publish.run({ productionId: PROD, tenantId: TENANT });
     expect(w.reopen.calls).toEqual([
       { productionId: PROD, eventIds: ['ev-future'] },
       { productionId: PROD, eventIds: ['ev-future'] },
     ]);
-  });
-
-  test('재개 표시 풀기 실패는 승인·사본 쓰기를 깨지 않고 경고만 남긴다', async () => {
-    const w = seed();
-    w.reopen.fail = true;
-    const st = (await w.sales.read(PROD, TENANT))!;
-    await expect(w.publish.publishState(st, TENANT, { reopen: true })).resolves.toMatchObject({ events: expect.any(Number) });
-    expect(w.logs.some((l) => l.event === 'sale_suspension_reopen_failed' && l.productionId === PROD)).toBe(true);
+    expect(leftoverOf(w.repo)).toEqual(['ev-past-open']);
   });
 });
