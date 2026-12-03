@@ -286,6 +286,8 @@ export const caseKindLabel = (kind: string): string =>
     REFUND_ACCOUNT_PENDING: '환불 계좌 확인',
     RETURN_DELAYED: '반품 지연',
     TICKET_NOT_ISSUED: '미발권',
+    // 닫힌 주문에 과금(PRF-175, ADR-0400, d5 §7.6 건 종류 표의 이름)
+    CHARGED_ON_CLOSED_ORDER: '닫힌 주문에 과금',
     REFUND_FAILED: '환불 실패',
   })[kind] ?? kind;
 export const caseStatusLabel = (s: string): string => ({ OPEN: '열림', IN_PROGRESS: '진행 중', RESOLVED: '해결' })[s] ?? s;

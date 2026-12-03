@@ -1,8 +1,53 @@
 // SCR-032 접속기록 점검(FR-064, d5 §7.5). 월 점검 완료·이상 건 사유·사후조치, 데모 환경의 자기 점검(시연)을 보인다.
-import { useState } from 'react';
+// 이상 건마다 [근거 보기]로 자동 탐지 근거(건수·시각·시간대·가린 대역, OPS-275 ADR-0405 결정 3)를 펼친다. 근거 읽기는 부모가 하고 여기는 받은 값만 그린다.
+import { Fragment, useState } from 'react';
+import { evidenceFieldsOf, type EvidenceLoad } from '../../model/access-evidence';
 import { actionAvailability, FINDING_ACTION_LABELS, FINDING_ACTIONS, FINDING_RULE_LABELS, type ComplianceLayout, type ComplianceRole } from '../../model/compliance';
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
+const NO_EVIDENCE: Readonly<Record<string, EvidenceLoad>> = {};
+
+/** 펼친 근거 한 건(읽는 중·오류·값) */
+function EvidenceBody({ load }: { load: EvidenceLoad }) {
+  if (load.kind === 'loading') {
+    return (
+      <p className="t-sm muted" role="status">
+        근거를 불러오는 중…
+      </p>
+    );
+  }
+  if (load.kind === 'error') {
+    return (
+      <p className="t-sm" role="alert">
+        {load.text}
+      </p>
+    );
+  }
+  const { view } = load;
+  return (
+    <>
+      <dl className="kv">
+        {evidenceFieldsOf(view).map((f) => (
+          <Fragment key={f.label}>
+            <dt>{f.label}</dt>
+            <dd>{f.value}</dd>
+          </Fragment>
+        ))}
+      </dl>
+      <p className="t-xs muted">접속지는 가린 대역(IPv4 /24, IPv6 /48)으로만 보입니다.</p>
+      {view.accessIds.length > 0 ? (
+        <details>
+          <summary className="t-xs">접속기록 ID 목록</summary>
+          <ul className="mono t-xs" style={{ margin: 0, paddingLeft: 18 }}>
+            {view.accessIds.map((id) => (
+              <li key={id}>{id}</li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </>
+  );
+}
 
 export function AccessReviewPanel({
   role,
@@ -14,6 +59,8 @@ export function AccessReviewPanel({
   busy,
   onComplete,
   onResolve,
+  evidence = NO_EVIDENCE,
+  onEvidence,
 }: {
   role: ComplianceRole;
   layout: ComplianceLayout;
@@ -25,6 +72,10 @@ export function AccessReviewPanel({
   busy: boolean;
   onComplete: () => void;
   onResolve: (findingId: string, d: { reason: string; action: string }) => void;
+  /** 펼친 이상 건의 근거(이상 건 ID → 읽는 중·값·오류). 없는 ID는 접힌 것이다 */
+  evidence?: Readonly<Record<string, EvidenceLoad>>;
+  /** [근거 보기]·[근거 접기]: 부모가 펼침을 바꾸고 처음 펼칠 때 근거를 읽는다 */
+  onEvidence: (findingId: string) => void;
 }) {
   const a = actionAvailability({ role, tab: 'access-reviews', layout, view: 'FULL', detail: review, demo });
   const [reason, setReason] = useState('');
@@ -63,6 +114,8 @@ export function AccessReviewPanel({
           const canResolve = !closed && (!self || demo) && row.resolveFinding.enabled;
           const rule = FINDING_RULE_LABELS[text(f.rule)] ?? (text(f.rule) || '이상 건');
           const actionLabel = FINDING_ACTION_LABELS[text(f.action)] ?? text(f.action);
+          const ev = Object.hasOwn(evidence, id) ? evidence[id] : undefined;
+          const evidenceId = `finding-evidence-${id}`;
           return (
             <div key={id} className="card-flat pad col" style={{ gap: 6 }}>
               <div className="row between wrap" style={{ gap: 6 }}>
@@ -97,6 +150,23 @@ export function AccessReviewPanel({
                     자기 점검(시연)으로 종결
                   </button>
                 ) : null}
+              </div>
+              <div className="row wrap" style={{ gap: 8 }}>
+                <button
+                  className="btn btn-ghost btn-sm"
+                  type="button"
+                  aria-expanded={ev !== undefined}
+                  aria-controls={evidenceId}
+                  disabled={!row.viewEvidence.enabled}
+                  aria-disabled={!row.viewEvidence.enabled}
+                  title={row.viewEvidence.reason}
+                  onClick={() => onEvidence(id)}
+                >
+                  {ev ? '근거 접기' : '근거 보기'}
+                </button>
+              </div>
+              <div id={evidenceId} className="col" style={{ gap: 6 }} role="region" aria-label={`${rule} 이상 건 근거`} hidden={ev === undefined}>
+                {ev ? <EvidenceBody load={ev} /> : null}
               </div>
             </div>
           );

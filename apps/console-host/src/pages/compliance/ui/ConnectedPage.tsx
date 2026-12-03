@@ -30,6 +30,7 @@ import { DataRequestPanel } from './connected/DataRequestPanel';
 import { IncidentPanel } from './connected/IncidentPanel';
 import { NoticePanel } from './connected/NoticePanel';
 import { noticeActionPlan, noticeActionsFor, type NoticeStatus } from '../model/notice';
+import { evidenceProblemMessage, findingEvidenceOf, type EvidenceLoad } from '../model/access-evidence';
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {});
@@ -60,6 +61,8 @@ export function ConnectedPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
   const [findings, setFindings] = useState<Record<string, unknown>[]>([]);
+  /** 펼친 이상 건의 근거(OPS-275). 화면 상태에만 두고 브라우저 저장소에 두지 않는다(응답은 no-store) */
+  const [evidence, setEvidence] = useState<Record<string, EvidenceLoad>>({});
   const [statusFilter, setStatusFilter] = useState('');
   const [sort, setSort] = useState<'DUE_ASC' | 'LATEST'>('DUE_ASC');
   const [busy, setBusy] = useState(false);
@@ -135,6 +138,7 @@ export function ConnectedPage() {
         next = arr(obj(r.data).items);
         setNextCursor(text(obj(r.data).nextCursor) || null);
         setFindings([]);
+        setEvidence({});
       }
       setItems(next);
       setLoad({ kind: 'ready' });
@@ -171,6 +175,7 @@ export function ConnectedPage() {
           // 접속기록 점검은 상세 경로가 없다. 방금 다시 읽은 목록(source)에서 고른 행을 쓴다.
           const review = source.find((x) => text(x.reviewId) === id);
           setDetail(review ?? null);
+          setEvidence({});
           const rs = arr((review ?? {}).items);
           setFindings(rs.length > 0 ? rs : arr((review ?? {}).findings));
         }
@@ -193,6 +198,8 @@ export function ConnectedPage() {
     } catch (e) {
       const status = e instanceof ApiError ? e.status : 0;
       if (status === 409) setNotice({ tone: 'bad', text: '다른 곳에서 먼저 바뀌었습니다(409). 목록을 다시 읽었습니다.' });
+      // 결과서 다시 만들기의 파일 저장소 503(openapi createOpsComplianceNoticeActionReport)은 core-svc 503과 까닭이 다르다
+      else if (status === 503 && e instanceof ApiError && e.type === 'compliance-document-storage-unavailable') setNotice({ tone: 'bad', text: '파일 저장소에 닿지 못했습니다(503). 같은 키로 다시 시도할 수 있습니다.' });
       else if (status === 503) setNotice({ tone: 'bad', text: 'core-svc 통보 경로에 닿지 못했습니다(503). 같은 키로 다시 시도할 수 있습니다.' });
       else setNotice({ tone: 'bad', text: complianceProblemMessage(obj(e)) });
       // 409·503은 다른 곳의 변경이나 일시 장애다: 지금 보고 있는 목록·상세를 다시 읽는다
@@ -206,15 +213,39 @@ export function ConnectedPage() {
   };
 
   const idem = () => ({ 'Idempotency-Key': crypto.randomUUID() });
-  /** 통보 차단·철회는 같은 대상·같은 조치의 재시도에 같은 Idempotency-Key를 쓴다(성공하면 지운다) */
+  /** 통보 차단·철회·결과서 다시 만들기는 같은 대상·같은 조치의 재시도에 같은 Idempotency-Key를 쓴다(성공하면 지운다) */
   const noticeKeys = useRef(new Map<string, string>());
-  const noticeKeyFor = (noticeId: string, action: 'TAKEDOWN' | 'WITHDRAWAL'): string => {
+  const noticeKeyFor = (noticeId: string, action: 'TAKEDOWN' | 'WITHDRAWAL' | 'REPORT'): string => {
     const slot = `${action}:${noticeId}`;
     const saved = noticeKeys.current.get(slot);
     if (saved) return saved;
     const key = crypto.randomUUID();
     noticeKeys.current.set(slot, key);
     return key;
+  };
+
+  /**
+   * 이상 건 근거 펼치기·접기(OPS-275, ADR-0405 결정 3). 펼칠 때만 생성 함수로 읽고 계약 칸만 옮긴다.
+   * 읽기라 run(쓰기 길)을 타지 않는다. commander가 아니면 부르지 않는다(서버도 403이다)
+   */
+  const toggleEvidence = async (findingId: string) => {
+    if (Object.hasOwn(evidence, findingId)) {
+      setEvidence((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => k !== findingId)));
+      return;
+    }
+    if (role !== 'commander' || !ensureConsoleApi()) return;
+    setEvidence((prev) => ({ ...prev, [findingId]: { kind: 'loading' } }));
+    let next: EvidenceLoad;
+    try {
+      const ops = await import('@peaket/api-client/endpoints/ops');
+      const r = await ops.getOpsComplianceAccessFindingEvidence(findingId);
+      const view = findingEvidenceOf(r.data);
+      next = view ? { kind: 'ready', view } : { kind: 'error', text: '근거 모양이 올바르지 않습니다. 잠시 뒤 다시 시도해 주세요' };
+    } catch (e) {
+      next = { kind: 'error', text: evidenceProblemMessage(obj(e)) };
+    }
+    // 읽는 사이에 접었으면 다시 펼치지 않는다
+    setEvidence((prev) => (Object.hasOwn(prev, findingId) ? { ...prev, [findingId]: next } : prev));
   };
 
   const submitExtract = (scope: { dataItems: string[]; periodFrom?: string; periodTo?: string; reason: string }) => {
@@ -460,6 +491,19 @@ export function ConnectedPage() {
                     await ops.createOpsComplianceNoticeDocument(id, { kind: 'OFFICIAL_LETTER', file });
                   }, '공문 원본을 올렸습니다. 악성 코드 검사가 끝나면 내려받을 수 있습니다.');
                 }}
+                onRegenerateReport={() => {
+                  // 조치 결과서 다시 만들기(LCH-160, ADR-0400 결정 7). 같은 통보의 재시도는 같은 키라 같은 문서가 돌아온다
+                  if (!availability.regenerateReport.enabled) {
+                    setNotice({ tone: 'bad', text: availability.regenerateReport.reason ?? '지금은 결과서를 다시 만들 수 없습니다.' });
+                    return;
+                  }
+                  const id = text(noticeDetail.noticeId);
+                  void run(async () => {
+                    const ops = await import('@peaket/api-client/endpoints/ops');
+                    await ops.createOpsComplianceNoticeActionReport(id, { headers: { 'Idempotency-Key': noticeKeyFor(id, 'REPORT') } });
+                    noticeKeys.current.delete(`REPORT:${id}`);
+                  }, '조치 결과서를 다시 만들었습니다. 문서 목록에서 내려받을 수 있습니다.');
+                }}
               />
             ) : null}
             {dataDetail ? (
@@ -546,6 +590,8 @@ export function ConnectedPage() {
                 findings={findings}
                 myAccountId={myAccountId}
                 busy={busy}
+                evidence={evidence}
+                onEvidence={(findingId) => void toggleEvidence(findingId)}
                 onComplete={() => {
                   const reviewId = text(detail.reviewId);
                   void run(async () => {
