@@ -7,6 +7,17 @@ export { AssignBotReviewSamples, type AssignBotReviewInput, type AssignBotReview
 export { MemoryBotReviewStore } from './adapters/memory-bot-review-store.js';
 export { DrizzleBotReviewStore } from './adapters/db/drizzle-bot-review-store.js';
 export { ClickHouseBotReviewSource } from './adapters/clickhouse-bot-review-source.js';
+export { ClickHouseBotSampleLedger, CLICKHOUSE_BOT_SAMPLE_WRITER } from './adapters/clickhouse-bot-sample-ledger.js';
+export { BotSampleSink, type DecodedBotSampleEvent } from './adapters/bot-sample-sink.js';
+export {
+  ASSIGN_AFTER_OPEN_MS,
+  BOT_SAMPLE_TOPICS,
+  RunDueBotReviewAssignments,
+  isAssignDue,
+  queueCopyOf,
+  verdictCopyOf,
+  type DueEventResult,
+} from './application/bot-sample-ledger.js';
 export { FixtureBotReviewSource, UnavailableBotReviewSource } from './adapters/fixture-bot-review-source.js';
 export { GrpcTrustLabels } from './adapters/grpc-trust-labels.js';
 export { PromBotReviewSignals } from './adapters/prom-bot-review-signals.js';
@@ -41,4 +52,4 @@ export {
   type ReviewKind,
   type SampleStatus,
 } from './domain/bot-review.js';
-export type { BotReviewCandidate, BotReviewSource, BotReviewStore, TrustLabels, ApplySampleLabelInput, BotReviewSignals } from './domain/ports.js';
+export type { BotReviewCandidate, BotReviewSource, BotReviewStore, TrustLabels, ApplySampleLabelInput, BotReviewSignals, BotSampleLedger } from './domain/ports.js';

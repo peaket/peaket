@@ -10,6 +10,7 @@
 | 2 | dbt `build` | staging·silver·gold 표와 뷰를 만든다(`an_transform` 사용자) |
 | 3 | `0002_reader_grants.sql` | 파트너·연구·관제 읽기 사용자의 표 단위 권한 |
 | 4 | `0003_silver_access.sql` | 실버 조회 2년 표·materialized view·읽기 뷰, 점검자 권한 |
+| 5 | `0004_bot_sample_review.sql` | 봇 판정 표본 후보 원장 `trust` 세 표(판정 사본·대기 기록 사본·원장, 30일 뒤 집계로 접힘), 쓰기 사용자 `bot_sample_writer`, `an_ops_reader`의 원장 읽기(ADR-0406). 0001 뒤 아무 때나 돈다 |
 
 표 단위 GRANT는 표·뷰가 생기기 전에 실패하므로 1과 3을 나눴다. 3을 먼저 돌리면 `gold.partner_sales_gold`·실버 표가 없다는 오류가 난다.
 
@@ -29,6 +30,7 @@
 - `PEAKET_ANALYTICS_AN_AUDIT_READER_PASSWORD`
 - `PEAKET_ANALYTICS_RT_WRITER_PASSWORD`
 - `PEAKET_ANALYTICS_TRUST_RAW_WRITER_PASSWORD`
+- `PEAKET_ANALYTICS_BOT_SAMPLE_WRITER_PASSWORD`(0004)
 
 ## 실버 조회 기록
 

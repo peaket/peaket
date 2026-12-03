@@ -20,7 +20,7 @@ export interface JudgementIdempotency {
   readonly key: string;
   readonly requestHash: Uint8Array;
 }
-/** 후보 원장(분석 저장소 bot_sample_review)의 한 줄. 이 묶음은 읽기만 한다(OPS-220이 적재한다) */
+/** 후보 원장(분석 저장소 bot_sample_review)의 한 줄. 읽기 계약이다(적재는 BotSampleLedger, ADR-0406) */
 export interface BotReviewCandidate {
   readonly sessionRef: string;
   /** 적용 판 판정 기록 사건 키(UUID). ApplyLabel의 verdict_event_key다 */
@@ -148,4 +148,45 @@ export interface BotReviewLog {
     readonly accountRef?: string;
   }): void;
   labelFailure(e: { readonly sampleId: string; readonly reason: string; readonly atMs: number }): void;
+}
+
+/** 판정 사본 한 줄(trust.bot_sample_verdict, ADR-0406). 조사 칸(journeyId·deviceRef)은 없다 */
+export interface BotSampleVerdictRow {
+  readonly event_id: string;
+  readonly event_key: string;
+  /** 대기 번호. 없으면 빈 글 */
+  readonly queue_entry_id: string;
+  /** 사후 라벨처럼 pid로만 잇는 판정의 pid. 없으면 빈 글 */
+  readonly pid: string;
+  readonly category: string;
+  readonly source: string;
+  readonly shadow: 0 | 1;
+  /** 그림자 판정이 짝을 이루는 적용 판정 키. 없으면 빈 글 */
+  readonly paired_event_key: string;
+  /** ISO 8601(UTC) */
+  readonly occurred_at: string;
+}
+
+/** 대기 기록 사본 한 줄(trust.bot_sample_queue, ADR-0406) */
+export interface BotSampleQueueRow {
+  readonly event_id: string;
+  readonly queue_entry_id: string;
+  readonly pid: string;
+  /** ISO 8601(UTC) */
+  readonly entered_at: string;
+  readonly event_key: string;
+}
+
+/**
+ * 표본 후보 원장 쓰기(ADR-0406). 사본 적재 작업자와 배정 작업이 쓴다(사용자 bot_sample_writer).
+ * 원장 만들기는 회차마다 한 번이고, 이미 있으면 다시 만들지 않는다.
+ */
+export interface BotSampleLedger {
+  /** token이 같으면 서버가 같은 묶음을 거른다(적어도 한 번 전달) */
+  insertVerdicts(rows: readonly BotSampleVerdictRow[], token: string): Promise<void>;
+  insertQueue(rows: readonly BotSampleQueueRow[], token: string): Promise<void>;
+  /** 오픈 시각(첫 실시간 적용 판정)이 [fromMs, toMs)인 회차 */
+  openedEvents(q: { readonly fromMs: number; readonly toMs: number }): Promise<readonly { readonly eventId: string; readonly openAtMs: number }[]>;
+  /** 원장에 그 회차 행이 없으면 사본 두 표를 이어 만든다. rows는 만든 뒤(또는 이미 있던) 원장 행 수 */
+  build(eventId: string): Promise<{ readonly built: boolean; readonly rows: number }>;
 }

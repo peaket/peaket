@@ -1,5 +1,6 @@
-// 표본 후보 원장(ClickHouse 분석 저장소 bot_sample_review) 읽기 어댑터(FR-049, BAT-197).
-// - 적재는 OPS-180·OPS-220 몫이다. 여기서는 읽기만 하고 쓰지 않는다(사용자 an_ops_reader, SELECT만).
+// 표본 후보 원장(ClickHouse 분석 저장소 trust.bot_sample_review) 읽기 어댑터(FR-049, BAT-197).
+// - 적재는 같은 모듈의 사본 적재 작업자와 배정 작업의 원장 만들기다(ADR-0406). 여기서는 읽기만 하고 쓰지 않는다(사용자 an_ops_reader, SELECT만).
+// - 보존(open_at + 30일)이 지나 접힌 집계 줄은 세션 가명·pid가 비어 후보·pid로 읽히지 않는다.
 // - SQL은 고정 문장이고 event_id·bundle·limit만 매개변수로 넘긴다. 사용자가 SQL·열 이름·정렬 열을 넘기지 못한다.
 // - pid는 판정할 때만 읽고 저장하지 않는다(POL-006, 계획 G9).
 // - 원장이 없거나 질의가 실패하면 BotReviewSourceFailure이고, 부르는 층이 503으로 바꾼다.
@@ -48,7 +49,7 @@ export class ClickHouseBotReviewSource implements BotReviewSource {
 
   async population(q: { eventId: string; reviewKind: ReviewKind; bundle?: ReviewBatch }): Promise<number> {
     const bundle = bundleOf(q.reviewKind, q.bundle);
-    const sql = `SELECT count() AS n FROM bot_sample_review WHERE event_id = {event_id:UUID}${bundle ? ' AND review_batch = {bundle:String}' : ''} FORMAT JSON`;
+    const sql = `SELECT count() AS n FROM trust.bot_sample_review WHERE event_id = {event_id:UUID}${bundle ? ' AND review_batch = {bundle:String}' : ''} FORMAT JSON`;
     const rows = await this.#query(sql, {
       event_id: q.eventId.toLowerCase(),
       ...(bundle ? { bundle } : {}),
@@ -64,7 +65,7 @@ export class ClickHouseBotReviewSource implements BotReviewSource {
         risk_band, behavior_summary_band, timeline, evidence_available,
         toUnixTimestamp64Milli(occurred_at) AS occurred_at_ms,
         toUnixTimestamp64Milli(open_at) AS open_at_ms
-      FROM bot_sample_review
+      FROM trust.bot_sample_review
       WHERE event_id = {event_id:UUID}${bundle ? ' AND review_batch = {bundle:String}' : ''}
       ORDER BY rand()
       LIMIT {limit:UInt32}
@@ -100,7 +101,7 @@ export class ClickHouseBotReviewSource implements BotReviewSource {
   }
 
   async pidOf(q: { eventId: string; verdictEventKey: string }): Promise<string | undefined> {
-    const sql = `SELECT pid FROM bot_sample_review
+    const sql = `SELECT pid FROM trust.bot_sample_review
       WHERE event_id = {event_id:UUID} AND verdict_event_key = {verdict_event_key:UUID}
       LIMIT 1 FORMAT JSON`;
     const rows = await this.#query(sql, {

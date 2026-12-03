@@ -578,7 +578,8 @@ R1·R2 리포트를 받으면 아래 순서로 본다.
 | 관제 실시간 적재 작업자(`ops-rt`) | `rt_writer` | 없다 | `rt` 원시 표 |
 | 대기 중 재평가 작업자(`trust-reassess`) | `trust_raw_writer` | 없다 | `trust.behavior_raw`(행동 신호 원시 표, 30일) |
 | 마감 실행기 | `an_transform`(설정 프로필 `an_transform_profile`: 메모리 4GiB·스레드 4·우선순위 10, ADR-0399) | `bronze`, `silver`, `gold`, `rt` 뷰(마감 대조, §4.4) | `silver`, `gold`, `rt.sale_event`(원시 표 다시 채우기, docs/streaming.md §4.7), S3 아카이브 파일과 `gold.archive_manifest`(쓰기만, 지우기 없음, ADR-0115) |
-| ops-svc(공연 리포트) | `an_ops_reader` | `gold`의 지표 뷰·F11·F12, `archive.<표>` 뷰(2년보다 오래된 회차 비교, ADR-0115) | 없다 |
+| ops-svc(공연 리포트) | `an_ops_reader` | `gold`의 지표 뷰·F11·F12, `archive.<표>` 뷰(2년보다 오래된 회차 비교, ADR-0115), 봇 판정 표본 후보 원장 `trust.bot_sample_review`(표본 검토, ADR-0406) | 없다 |
+| ops-svc 표본 후보 원장 적재(사본 적재 작업자 `bot-sample-ingest`·배정 작업 `bot-review-assign --due`, ADR-0406) | `bot_sample_writer` | `trust.bot_sample_verdict`·`trust.bot_sample_queue`·`trust.bot_sample_review`(원장 만들기의 INSERT … SELECT) | 같은 세 표만 |
 | ops-svc(관제 실시간) | `an_rt_reader`(설정 프로필 `force_primary_key = 1`과 조회마다 실행 시간 상한 `max_execution_time` 1초 [가정]. 아래 '읽기 사용자의 상한'의 10초가 아니다, docs/streaming.md §4.3, 추천 적용 2026-10-22, ADR-0086) | `rt`, `bronze.brz_ref_seat_map`(회차 기준 자료라 개인정보가 없다. 잔여석 계산용, ADR-0073) | 없다 |
 | 파트너 판매 요약 API | `an_partner_reader` | `gold`의 파트너 뷰 `partner_sales_gold`(테넌트 필터는 서버가 강제한다) | 없다 |
 | 랭킹 게시 잡(§8.5) | `an_ranking_reader` | `gold`의 `mtr_genre_ranking_daily`만 | 없다 |
@@ -588,7 +589,7 @@ R1·R2 리포트를 받으면 아래 순서로 본다.
 | 가명정보 취급자(개인정보 보호책임자가 지정한 commander) | 개인 계정 | `silver`(조회는 접속기록 점검 FR-064 대상). `inv`는 읽지 못하고, 부정 거래 조사관 지정을 함께 받지 못한다(추천 적용 2026-10-31, ADR-0171 결정 7) | 없다 |
 | 조사 저장소(분석 저장소가 아니다. 정본은 docs/data.md, 추천 적용 2026-10-31, ADR-0171) | `inv_ingest`(조사 적재 작업자 `inv-ingest`), `inv_reader`(ops-svc 조사 모듈), `inv_purger`(파기 작업 `inv-partition-purge`, 추천 적용 2026-10-31, ADR-0173) | `inv_reader`만 `inv`를 읽는다. 셋 다 `bronze`·`silver`·`gold`·`rt` 권한이 없다 | `inv_ingest`만 `inv`에 넣는다. 보존이 끝난 회차 파티션 지우기는 `inv_purger`만, 표 바꾸기는 마이그레이션 역할만 한다 |
 
-- **층별 권한 파일(추천 적용 2026-12-03, ADR-0399)**: 사용자·설정 프로필·쿼터·GRANT는 `data/clickhouse/analytics/`에 있다. 적용 차례는 `0001_users.sql` → dbt `build` → `0002_reader_grants.sql` → `0003_silver_access.sql`이다. 표 단위 GRANT는 dbt가 표·뷰를 만든 뒤에만 줄 수 있어 0001과 0002를 나눈다. 실버 조회 기록은 `0003`이 `system.query_log`를 2년 표 `audit.silver_read_log`로 복사하고 `audit.silver_read` 뷰로 점검자에게 보인다.
+- **층별 권한 파일(추천 적용 2026-12-03, ADR-0399)**: 사용자·설정 프로필·쿼터·GRANT는 `data/clickhouse/analytics/`에 있다. 적용 차례는 `0001_users.sql` → dbt `build` → `0002_reader_grants.sql` → `0003_silver_access.sql`이다. 봇 판정 표본 후보 원장 `0004_bot_sample_review.sql`은 0001 뒤 아무 때나 돈다(ADR-0406). 표 단위 GRANT는 dbt가 표·뷰를 만든 뒤에만 줄 수 있어 0001과 0002를 나눈다. 실버 조회 기록은 `0003`이 `system.query_log`를 2년 표 `audit.silver_read_log`로 복사하고 `audit.silver_read` 뷰로 점검자에게 보인다.
 - **읽기 사용자의 상한(추천 적용 2026-10-26, ADR-0089)**: 화면이 부르는 읽기 사용자(`an_ops_reader`·`an_partner_reader`·`an_grafana_reader`)는 읽기 전용 설정 프로필 `an_readonly_profile`(사용자에게 묶는 설정 묶음, `readonly=1`)로 쿼리마다 실행 시간 10초·메모리 2GiB를 넘지 못하게 한다. `readonly=1`이면 쿼리가 설정을 바꿀 수 없으므로, 더 짧게 끊고 싶은 쿼리를 위해 `max_execution_time`에만 `CHANGEABLE_IN_READONLY` 제약을 걸어 10초 안에서 낮출 수 있게 한다. 쿼터(사용자마다 정한 시간 안의 쿼리 수 등을 세는 상한)로 1분에 쿼리 300개(`an_grafana_reader`는 120개)를 넘으면 거절한다(확정, 2026-12-03, ADR-0399). 쿼터는 요청을 받은 서버마다 따로 세고 서버를 다시 켜면 처음부터 센다. 그래서 클러스터 전체 상한은 서버 수만큼 넉넉해진다. ops-svc는 이 거절을 503과 `Retry-After`로 돌려준다. 게이트웨이의 계정당 한도(docs/api/guidelines.md §6)가 잘못 풀려도 관제 실시간 표(`an_rt_reader`)의 조회를 막지 않게 하려는 것이다.
 
 보안 요구사항 추적은 [docs/security/asvs/analytics.md](../security/asvs/analytics.md)에 있다.

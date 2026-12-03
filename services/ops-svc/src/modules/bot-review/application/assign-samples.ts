@@ -2,7 +2,7 @@
 // 후보 원장에서 PASSED_SAMPLE은 통과 세션 200건 [가정], HUMAN_BASELINE은 통과 200 + 그림자 추가 검증 200을 뽑아
 // 한 줄로 섞어 bot_review_batch·bot_review_sample에 넣는다. 묶음 전체가 200건 이하면 전수 검토한다.
 // 같은 회차·종류에 두 번 돌려도 배치 하나만 만든다(DB 유일 제약이 마지막 가드다).
-// 원장 적재는 OPS-220 몫이다. 여기서는 읽기 계약(BotReviewSource)만 쓴다.
+// 원장 적재는 bot-sample-ledger.ts(ADR-0406)다. 여기서는 읽기 계약(BotReviewSource)만 쓴다.
 import { randomUUID } from 'node:crypto';
 import {
   BotReviewProblem,
