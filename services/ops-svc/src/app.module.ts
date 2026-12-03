@@ -91,6 +91,7 @@ import {
   type PartnerEventOwners,
   type PartnerSalesGoldSource,
 } from './modules/partner-reports/index.js';
+import { DemandForecastModule, demandForecastWiringFromEnv, type DemandForecastWiring } from './modules/demand-forecast/index.js';
 import type { AdminIdentity, AdminReauth, PromoterDirectory } from './modules/admin-accounts/domain/ports.js';
 import {
   CsCaseEventCancellationCases,
@@ -250,6 +251,11 @@ interface CommonWiring {
    * 소속 확인은 eventCancellations.owners, 끝난 사건은 investigations.store를 기본으로 쓴다.
    * 시험은 source·owners·cases·now를 직접 넘긴다.
    */
+  /**
+   * 수요 예측(ADR-0078 결정 1, ADR-0416). 시험은 core 입력·골드 비율·수집·일정·메모리 저장소를 넘긴다.
+   * DB 조립에서 주지 않은 칸은 환경 값(PEAKET_CORE_HTTP_URL·PEAKET_ANALYTICS_CLICKHOUSE_URL·PEAKET_ANALYTICS_INTAKE_DIR)으로 채운다.
+   */
+  readonly demandForecast?: DemandForecastWiring;
   readonly partnerReports?: {
     readonly source?: PartnerSalesGoldSource;
     readonly owners?: PartnerEventOwners;
@@ -518,6 +524,7 @@ export class AppModule {
           ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
           fanLookupModule(o, dataAccess),
           partnerReportsModule(o),
+          DemandForecastModule.register({ storage: 'database', database: o.database, ...demandForecastWiringFromEnv(process.env).wiring, ...(o.demandForecast ?? {}) }),
           AccessReviewModule.register({ evidence: o.accessReview?.evidence ?? new DrizzleAccessReviewStore(o.database) }),
           EventCancellationsModule.register(
             eventCancellationDeps(
@@ -618,6 +625,7 @@ export class AppModule {
         ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
         fanLookupModule(o, dataAccess),
         partnerReportsModule(o),
+        DemandForecastModule.register({ storage: 'memory', ...(o.demandForecast ?? {}) }),
         AccessReviewModule.register({ evidence: o.accessReview?.evidence ?? new MemoryAccessReviewStore() }),
         EventCancellationsModule.register(eventCancellationDeps(o, cancellations, { suspension: new MemorySaleSuspensionLookup(store), cases: new CsCaseEventCancellationCases(cases.receive) }, chain)),
         ComplianceModule.register({

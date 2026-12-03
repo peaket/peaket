@@ -17,3 +17,5 @@ sources:
       - name: brz_trust_verdict
       - name: brz_ref_event
       - name: brz_ref_seat_map
+      # ops-svc 수요 예측 줄(analytics §3.2, ADR-0416). 마감 실행기가 수집 폴더 ops-forecast/에서 싣는다
+      - name: brz_ops_forecast

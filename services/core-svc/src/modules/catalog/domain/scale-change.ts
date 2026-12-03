@@ -1,7 +1,6 @@
 // 규모 올리기 규칙(ADR-0078 결정 1, POL-030): 판매 승인 뒤 T-30분 점검 시작 전까지 올리기만 한다.
 // LARGE로 올릴 때 다른 LARGE 공연과 오픈 30분 안이면 409이고, commander가 재인증해 간격 예외를 고를 때만 통과한다.
-import type { ShowScale } from './demand-forecast.js';
-import { scaleRank } from './demand-forecast.js';
+import { scaleRank, type ShowScale } from './show-scale.js';
 
 export const SCALE_CHANGE_CLOSE_MS = 30 * 60 * 1000;
 export const LARGE_INTERVAL_MS = 30 * 60 * 1000;

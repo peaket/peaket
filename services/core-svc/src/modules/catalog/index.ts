@@ -132,13 +132,12 @@ export { DrizzleSaleConfigReader, DrizzleSaleConfigStore } from './adapters/db/d
 export { DrizzleSaleConfigMaintenanceStore } from './adapters/db/drizzle-sale-config-maintenance-store.js';
 export type { CardSaleStatus, CatalogEvent, EventSaleState, Production, SaleReview } from './domain/production.js';
 export { CATALOG_REPOSITORY, type CatalogRepository } from './domain/ports.js';
-export { GetDemandForecast } from './application/demand-forecast.js';
+export { GetDemandInputs, type DemandInputs } from './application/demand-inputs.js';
 export { ChangeEventScale } from './application/change-event-scale.js';
-export { forecastDemand, medianAndUpper, suggestedScaleOf, DEFAULT_RATIO_MEDIAN, DEFAULT_RATIO_UPPER, MIN_FORECAST_SAMPLE, type DemandForecast as DemandForecastView, type ForecastHistoryRow, type ForecastTrigger, type ShowScale } from './domain/demand-forecast.js';
+export { scaleRank, type ShowScale } from './domain/show-scale.js';
 export { applyApproval, PG_DEFAULTS, type PgDefaults, type PgName } from './domain/sale-approval.js';
 export { checkScaleChange, SCALE_CHANGE_CLOSE_MS, LARGE_INTERVAL_MS } from './domain/scale-change.js';
-export { EmptyDemandForecastSource } from './adapters/empty-demand-forecast-source.js';
-export { DEMAND_FORECAST_SOURCE, type DemandForecastSource } from './domain/demand-ports.js';
+export { DEMAND_SUBSCRIBER_SOURCE, type DemandSubscriberSource } from './domain/demand-ports.js';
 export { assertDatabaseRole } from './adapters/db/database-role.js';
 export { CoreEventSaleChangedHandler, jsonEventSaleChangedCodec, SEATS_TOPIC, type EventSaleChangedCodec, type EventSaleRecord } from './inbound/event-sale-changed.handler.js';
 export {

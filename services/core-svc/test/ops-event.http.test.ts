@@ -1,5 +1,5 @@
-﻿// 받는 층: 관제 수요 예측·규모 올리기(BUILD_ORDER BAT-620, ADR-0078 결정 1, POL-030).
-// 판매 승인된 회차의 예측을 viewer 이상이 읽고, operator 이상이 더 큰 규모로만 올린다.
+// 받는 층: 관제 규모 올리기와 수요 예측 입력(BUILD_ORDER BAT-620, ADR-0078 결정 1, POL-030, ADR-0416).
+// operator 이상이 더 큰 규모로만 올린다. 예측 계산은 ops-svc가 하고, core는 내부 경로로 구독 수와 지금 규모만 준다.
 import 'reflect-metadata';
 import { createService, fakeClock } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
@@ -12,13 +12,15 @@ const OPEN = new Date('2026-11-20T11:00:00.000Z');
 const PROMOTER = randomUUID();
 const repo = new MemoryCatalogRepository();
 const identity = new FakeIdentity();
+/** 오픈 알림 구독 수 원천(회차 → 수). 운영 조립은 notification_subscription을 센다(demand-subscribers.int) */
+const subscribers = new Map<string, number>();
 let svc: Awaited<ReturnType<typeof createService>>;
 
 beforeAll(async () => {
   repo.sellerNames.set(PROMOTER, '(주)피켓공연');
   svc = await createService({
     name: 'core-svc',
-    module: AppModule.register({ memory: true, catalog: repo }),
+    module: AppModule.register({ memory: true, catalog: repo, media: { demandSource: { subscribers: async (id: string) => subscribers.get(id) ?? 0 } } }),
     env: { PEAKET_ENV: 'ci' },
     clock: fakeClock({ now: NOW_MS }),
     logDestination: quiet(),
@@ -46,44 +48,32 @@ function seed(o: { saleReview?: Production['saleReview']; openAt?: Date; scale?:
   return { eventId, productionId };
 }
 
-const forecast = (eventId: string, headers: Record<string, string>) => svc.http.inject({ method: 'GET', url: `/v1/ops/events/${eventId}/demand-forecast`, headers });
+const inputs = (eventId: string) => svc.http.inject({ method: 'GET', url: `/internal/v1/events/${eventId}/demand-inputs` });
 const scaleChange = (eventId: string, headers: Record<string, string>, body: Record<string, unknown>) =>
   svc.http.inject({ method: 'POST', url: `/v1/ops/events/${eventId}/scale-changes`, headers: { ...headers, 'content-type': 'application/json' }, payload: JSON.stringify(body) });
 
-describe('GET /v1/ops/events/{eventId}/demand-forecast', () => {
-  test('C-T43  viewer는 기본 비율 예측과 지금 규모·올리기 제안을 읽는다', async () => {
-    const { eventId } = seed({ scale: 'SMALL' });
-    const r = await forecast(eventId, identity.ops('viewer'));
-    expect(r.statusCode).toBe(200);
-    const body = JSON.parse(r.payload);
-    expect(body).toMatchObject({
-      eventId,
-      trigger: 'SALE_REVIEW',
-      subscribers: 0,
-      ratioMedian: 2,
-      ratioUpper: 3,
-      sampleCount: 0,
-      defaultRatioUsed: true,
-      expectedMedian: 0,
-      expectedUpper: 0,
-      suggestedScale: 'SMALL',
-      currentScale: 'SMALL',
-      raiseSuggested: false,
-    });
-    expect(body.computedAt).toBe(new Date(NOW_MS).toISOString());
+describe('C-T43 ⑨ 수요 예측 입력(내부 GET /internal/v1/events/{eventId}/demand-inputs, ADR-0416 결정 2)', () => {
+  test('C-T43 ⑨ 회차의 오픈 알림 구독 수와 지금 규모만 주고 계정은 싣지 않는다', async () => {
+    const { eventId } = seed({ scale: 'MEDIUM' });
+    subscribers.set(eventId, 82_400);
+    const r = await inputs(eventId);
+    expect(r.statusCode, r.payload).toBe(200);
+    expect(r.headers['cache-control']).toBe('no-store');
+    expect(JSON.parse(r.payload)).toEqual({ eventId, subscribers: 82_400, currentScale: 'MEDIUM' });
   });
 
-  test('C-T43 판매 승인 전 회차도 예측을 읽는다', async () => {
+  test('C-T43 ⑨ 판매 승인 전 회차도 입력을 주고, 없는 회차는 404다', async () => {
     const { eventId } = seed({ saleReview: 'SUBMITTED' });
-    const r = await forecast(eventId, identity.ops('viewer'));
-    expect(r.statusCode).toBe(200);
-    expect(JSON.parse(r.payload)).toMatchObject({ eventId, currentScale: 'SMALL', suggestedScale: 'SMALL' });
+    const r = await inputs(eventId.toUpperCase());
+    expect(r.statusCode, r.payload).toBe(200);
+    expect(JSON.parse(r.payload)).toEqual({ eventId, subscribers: 0, currentScale: 'SMALL' });
+    expect((await inputs(randomUUID())).statusCode).toBe(404);
   });
 
-  test('C-T43 신원이 없으면 401, 없는 회차는 404다', async () => {
+  test('C-T43 ⑨ 공개 수요 예측 경로는 core-svc에 없다(계산 자리는 ops-svc)', async () => {
     const { eventId } = seed();
-    expect((await forecast(eventId, {})).statusCode).toBe(401);
-    expect((await forecast(randomUUID(), identity.ops('viewer'))).statusCode).toBe(404);
+    const r = await svc.http.inject({ method: 'GET', url: `/v1/ops/events/${eventId}/demand-forecast`, headers: identity.ops('viewer') });
+    expect(r.statusCode).toBe(404);
   });
 });
 

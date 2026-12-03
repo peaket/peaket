@@ -3,7 +3,7 @@
 // 정산 계좌는 모양만 보고 저장하지 않는다(지급대행 연동 전, LCH-110). 계좌번호 원문은 응답·로그·감사에 싣지 않는다.
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import type { AccessibleSeatingRecord, EventStatus, SaleReview } from './production.js';
-import type { ShowScale } from './demand-forecast.js';
+import type { ShowScale } from './show-scale.js';
 import type { SellerInfo } from './promoter-contract.js';
 
 /** 파트너가 보내는 판매자 신원정보(openapi SellerInfoInput). 6칸은 필수이고 신고번호·면제 근거 가운데 하나가 필요하다 */

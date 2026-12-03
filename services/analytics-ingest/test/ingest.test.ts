@@ -164,11 +164,11 @@ describe('F-04-3 설정·토픽·이전 파일', () => {
     await expect(s.byId(5)).rejects.toMatchObject({ name: 'UnknownSchemaError' });
   });
 
-  test('이전 파일: 사건 브론즈 열한 표·거절·커버리지·기준 자료 둘, 조사 칸 열 없음', () => {
+  test('이전 파일: 사건 브론즈 열한 표·거절·커버리지·기준 자료 둘·수요 예측 하나(ADR-0416), 조사 칸 열 없음', () => {
     const stmts = migrationStatements(fileURLToPath(new URL('../../../data/clickhouse/bronze', import.meta.url)), 'single');
     const tables = stmts.flatMap((s) => /CREATE TABLE IF NOT EXISTS ([a-z_.]+)/.exec(s)?.[1] ?? []);
-    expect(tables).toHaveLength(15);
-    expect(tables).toEqual(expect.arrayContaining(['bronze.brz_rejected', 'bronze.brz_offset', 'bronze.brz_ref_seat_map', 'bronze.brz_order_event', 'bronze.brz_hold_attempt']));
+    expect(tables).toHaveLength(16);
+    expect(tables).toEqual(expect.arrayContaining(['bronze.brz_rejected', 'bronze.brz_offset', 'bronze.brz_ref_seat_map', 'bronze.brz_order_event', 'bronze.brz_hold_attempt', 'bronze.brz_ops_forecast']));
     expect(stmts.join('\n')).not.toMatch(/journey_id|device_ref|contact_ref|payment_method_ref|card_bin|ON CLUSTER|Replicated/);
   });
 

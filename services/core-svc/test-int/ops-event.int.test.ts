@@ -1,6 +1,7 @@
-// 관제 수요 예측·규모 올리기 통합 시험(BUILD_ORDER BAT-620, LCH-090, ADR-0078 결정 1).
+// 관제 규모 올리기·수요 예측 입력 통합 시험(BUILD_ORDER BAT-620, LCH-090, ADR-0078 결정 1, ADR-0416).
 // 실제 PostgreSQL 18 컨테이너에서 event.scale 저장, pg_advisory_xact_lock 직렬화, LARGE 30분 간격,
-// 수요 예측 표본 경계(10개 미만/이상)와 10만·50만 경계를 운영과 같은 DB 역할(core_app·core_partner·core_ops)로 본다.
+// 수요 예측 입력(내부 demand-inputs의 구독 수·지금 규모)을 운영과 같은 DB 역할(core_app·core_partner·core_ops)로 본다.
+// 예측 식(표본 경계·10만·50만)은 계산 자리인 ops-svc 시험이 본다.
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { type Clock, createDatabase, createService, type Database, ensureOutboxPartitions, systemClock } from '@peaket/platform';
@@ -8,7 +9,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
-import { DrizzleSaleStore, type DemandForecastSource, type ForecastHistoryRow } from '../src/modules/catalog/index.js';
+import { DrizzleSaleStore, type DemandSubscriberSource } from '../src/modules/catalog/index.js';
 import { event, place, production, promoter } from '../src/modules/catalog/adapters/db/schema.js';
 import { FakeIdentity, quiet, testMedia } from '../test/support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
@@ -16,15 +17,11 @@ import { loginFor } from './roles.js';
 
 type Svc = Awaited<ReturnType<typeof createService>>;
 
-class TestForecastSource implements DemandForecastSource {
-  readonly data = new Map<string, { subscribers: number; history: readonly ForecastHistoryRow[] }>();
+class TestSubscriberSource implements DemandSubscriberSource {
+  readonly data = new Map<string, number>();
 
   async subscribers(eventId: string): Promise<number> {
-    return this.data.get(eventId)?.subscribers ?? 0;
-  }
-
-  async history(eventId: string): Promise<readonly ForecastHistoryRow[]> {
-    return this.data.get(eventId)?.history ?? [];
+    return this.data.get(eventId) ?? 0;
   }
 }
 
@@ -35,7 +32,7 @@ let partnerDb: Database;
 let opsDb: Database;
 let svc: Svc;
 const identity = new FakeIdentity();
-const source = new TestForecastSource();
+const source = new TestSubscriberSource();
 const now = Date.parse('2026-11-13T00:00:00Z');
 const clock: Clock = { now: () => now, monotonicMs: () => performance.now() };
 const A = randomUUID();
@@ -109,7 +106,7 @@ async function makeApproved(o: { openAt: Date; scale: 'LARGE' | 'MEDIUM' | 'SMAL
 
 const scaleChange = (eventId: string, role: 'operator' | 'commander', body: Record<string, unknown>) =>
   svc.http.inject({ method: 'POST', url: `/v1/ops/events/${eventId}/scale-changes`, headers: { ...identity.ops(role), 'content-type': 'application/json' }, payload: JSON.stringify(body) });
-const forecast = (eventId: string) => svc.http.inject({ method: 'GET', url: `/v1/ops/events/${eventId}/demand-forecast`, headers: identity.ops('viewer') });
+const inputs = (eventId: string) => svc.http.inject({ method: 'GET', url: `/internal/v1/events/${eventId}/demand-inputs` });
 const eventRow = async (id: string) => (await admin.db.select().from(event).where(eq(event.id, id)))[0]!;
 
 describe('규모 올리기(실제 DB, core_ops)', () => {
@@ -175,57 +172,19 @@ describe('규모 올리기(실제 DB, core_ops)', () => {
   });
 });
 
-describe('수요 예측(실제 DB, core_partner 읽기)', () => {
-  const history10 = (subscribers: number) => Array.from({ length: 10 }, (_, i) => ({ subscribers30m: subscribers, entrants: subscribers * (i + 1) }));
-
-  test('C-T43 판매 승인 전 회차도 예측을 읽는다', async () => {
+describe('수요 예측 입력(실제 DB, core_ops 읽기)', () => {
+  test('C-T43 ⑨ 판매 승인 전 회차도 입력을 주고 지금 규모는 event.scale이다', async () => {
     const m = await makeApproved({ openAt: new Date('2027-02-09T11:00:00.000Z'), scale: 'SMALL', saleReview: 'SUBMITTED' });
-    source.data.set(m.eventId, { subscribers: 0, history: [] });
-    const r = await forecast(m.eventId);
-    expect(r.statusCode).toBe(200);
-    expect(JSON.parse(r.payload)).toMatchObject({ eventId: m.eventId, currentScale: 'SMALL', defaultRatioUsed: true });
+    source.data.set(m.eventId, 34_000);
+    const r = await inputs(m.eventId);
+    expect(r.statusCode, r.payload).toBe(200);
+    expect(JSON.parse(r.payload)).toEqual({ eventId: m.eventId, subscribers: 34_000, currentScale: 'SMALL' });
   });
 
-  test('C-T43 표본 10개 미만은 기본 비율(2.0·3.0)을 쓰고 10만 경계를 넘으면 MEDIUM이다', async () => {
+  test('C-T43 ⑨ 규모를 올리면 입력의 지금 규모도 바뀌고, 없는 회차는 404다', async () => {
     const m = await makeApproved({ openAt: new Date('2027-02-10T11:00:00.000Z'), scale: 'SMALL' });
-    source.data.set(m.eventId, { subscribers: 34_000, history: history10(34_000).slice(0, 3) });
-    const r = await forecast(m.eventId);
-    expect(r.statusCode).toBe(200);
-    expect(JSON.parse(r.payload)).toMatchObject({
-      subscribers: 34_000,
-      ratioMedian: 2,
-      ratioUpper: 3,
-      sampleCount: 3,
-      defaultRatioUsed: true,
-      expectedMedian: 68_000,
-      expectedUpper: 102_000,
-      suggestedScale: 'MEDIUM',
-      currentScale: 'SMALL',
-      raiseSuggested: true,
-    });
-  });
-
-  test('C-T43 표본 10개 이상은 지난 회차 비율을 쓰고 10만·50만 경계에 정확히 걸린다', async () => {
-    const atMedium = await makeApproved({ openAt: new Date('2027-02-11T11:00:00.000Z'), scale: 'SMALL' });
-    source.data.set(atMedium.eventId, { subscribers: 12_500, history: history10(12_500) });
-    expect(JSON.parse((await forecast(atMedium.eventId)).payload)).toMatchObject({
-      ratioMedian: 5.5,
-      ratioUpper: 8,
-      sampleCount: 10,
-      defaultRatioUsed: false,
-      expectedMedian: 68_750,
-      expectedUpper: 100_000,
-      suggestedScale: 'MEDIUM',
-    });
-
-    const atLarge = await makeApproved({ openAt: new Date('2027-02-12T11:00:00.000Z'), scale: 'MEDIUM' });
-    source.data.set(atLarge.eventId, { subscribers: 62_500, history: history10(62_500) });
-    expect(JSON.parse((await forecast(atLarge.eventId)).payload)).toMatchObject({
-      expectedMedian: 343_750,
-      expectedUpper: 500_000,
-      suggestedScale: 'LARGE',
-      currentScale: 'MEDIUM',
-      raiseSuggested: true,
-    });
+    expect((await scaleChange(m.eventId, 'operator', { scale: 'MEDIUM', reason: '수요 예측 상단 상승' })).statusCode).toBe(200);
+    expect(JSON.parse((await inputs(m.eventId)).payload)).toEqual({ eventId: m.eventId, subscribers: 0, currentScale: 'MEDIUM' });
+    expect((await inputs(randomUUID())).statusCode).toBe(404);
   });
 });
