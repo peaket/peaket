@@ -12,6 +12,7 @@ import { DATABASE, type Database, type DbTransaction, ProblemError } from '@peak
 import { sql, type SQL } from 'drizzle-orm';
 import { appendAuditIn, auditHash, canonicalAuditRecord, type AuditChain, type AuditEntry, type AuditRecord } from './audit.js';
 import { ADMIN_DATA_ACCESS_RECORD_TYPE, adminDataAccessRowOfRaw, adminDataAccessRowSha256, type AdminDataAccessRawRow } from './data-access.js';
+import { ADMIN_DATA_ACCESS_PURGE_RECORD_TYPE } from './data-access-purge.js';
 import { verificationBundleOf, type AuditVerificationBundle } from './bundle.js';
 import { canonicalCheckpointJson, checkpointHashOf, parseCheckpointJson } from './checkpoint-json.js';
 import { CHECKPOINT_SIGNATURE_ALG, spkiPem, verifyCheckpointSignature } from './checkpoint-signer.js';
@@ -895,8 +896,15 @@ export class DrizzleAuditChain implements AuditChain, AuditChainReader {
                  action, target_kind, event_id::text as event_id, filter, occurred_at, reason, target_count, format,
                  host(source_ip) as source_ip, source_service, recorded_at, retain_until
           from admin_data_access where id = ${id}::uuid`)).rows as unknown as AdminDataAccessRawRow[];
-        if (!row) return false;
+        // 보존 끝 파기로 지운 행은 파기 기록(0056, 같은 트랜잭션에 남긴 행 해시)으로 대조한다. 파기 기록 없이 사라진 행은 변조다
+        if (!row) return exists(sql`select 1 from admin_data_access_purge where id = ${id}::uuid and row_sha256 = ${p.rowSha256}`);
         return adminDataAccessRowSha256(adminDataAccessRowOfRaw(row)) === p.rowSha256;
+      }
+      case ADMIN_DATA_ACCESS_PURGE_RECORD_TYPE: {
+        // 파기 증거: 같은 행 ID·행 해시·배치의 파기 기록이 있고, 원래 행은 더 없어야 한다
+        if (typeof p.rowSha256 !== 'string' || typeof p.purgeBatchId !== 'string') return false;
+        if (await exists(sql`select 1 from admin_data_access where id = ${id}::uuid`)) return false;
+        return exists(sql`select 1 from admin_data_access_purge where id = ${id}::uuid and row_sha256 = ${p.rowSha256} and batch_id = ${p.purgeBatchId}::uuid`);
       }
       case 'AUDIT_CHECKPOINT_CREATED': {
         const [row] = (await this.database.db.execute(sql`

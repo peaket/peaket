@@ -1,0 +1,106 @@
+# 접속기록 보존 끝 파기 CronJob(F-06-5 OPS-275 잔여, W8-audit2b 계획 §6 'T4 설계', ops 0056). 적용 경로·T4는 deploy/jobs/README.md 'access-log-purge'.
+# ops-svc 이미지의 일회 진입점 dist/jobs/access-log-purge.js를 하루 한 번 정비 시간(04:30 KST [가정])에 부른다.
+# 한 트랜잭션에서 체인 파기 증거(ADMIN_DATA_ACCESS_PURGED) → 파기 기록(admin_data_access_purge) → 행 지우기 순이고, 전용 역할 ops_audit_purge만 지울 수 있다.
+# 첫 배포는 드라이런(대상 수만 센다)이다. 실제로 지우려면 PEAKET_ACCESS_LOG_PURGE_DRY_RUN을 "false"로 바꾸는 커밋을 따로 낸다.
+---
+# DSN Secret. 로그인 역할은 ops_audit_purge_login(0056)이고, 작업이 트랜잭션마다 ops_audit_purge로 SET LOCAL ROLE한다. 로그인 역할에는 표 권한이 없다.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: ops-audit-purge-secrets
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: access-log-purge
+    app.kubernetes.io/part-of: peaket
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: peaket-secrets
+  target:
+    name: ops-audit-purge-secrets
+    creationPolicy: Owner
+  data:
+    - secretKey: PEAKET_AUDIT_PURGE_DATABASE_URL
+      remoteRef:
+        key: peaket/ops-audit-purge/database-url
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: access-log-purge
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: access-log-purge
+    app.kubernetes.io/part-of: peaket
+spec:
+  # 매일 19:30 UTC = 04:30 KST [가정](정비 시간). 보존 끝 뒤 5일 안 파기(internal-management-plan §5)를 하루 주기로 맞춘다
+  schedule: "30 19 * * *"
+  timeZone: "Etc/UTC"
+  # 두 실행이 같은 행을 다투지 않게 한다(SKIP LOCKED가 있어도 체인 머리 잠금을 오래 잡지 않게)
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  # T4 전에는 멈춰 둔다: 서명된 ops-svc 이미지 다이제스트, DSN 비밀 경로, platform → ops DB 네트워크 허용이 준비되면 푼다(README)
+  suspend: true
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 1800
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: access-log-purge
+            app.kubernetes.io/part-of: peaket
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          priorityClassName: peaket-control
+          nodeSelector:
+            peaket.io/pool: ops
+          tolerations:
+            - key: peaket.io/pool
+              operator: Equal
+              value: ops
+              effect: NoSchedule
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: access-log-purge
+              # T4에서 서명된 다이제스트로 고정한다(docs/devops.md §5.2, ADR-0288)
+              image: ghcr.io/peaket/ops-svc:0.1.0
+              imagePullPolicy: IfNotPresent
+              workingDir: /app
+              command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/jobs/access-log-purge.js"]
+              env:
+                - { name: PEAKET_ENV, value: prod }
+                - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
+                # 첫 배포는 드라이런이다(대상 수만 세고 지우지 않는다)
+                - { name: PEAKET_ACCESS_LOG_PURGE_DRY_RUN, value: "true" }
+                - name: PEAKET_AUDIT_PURGE_DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: ops-audit-purge-secrets
+                      key: PEAKET_AUDIT_PURGE_DATABASE_URL
+                      optional: false
+                - { name: HOME, value: /tmp }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { memory: 256Mi }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: tmp
+              emptyDir: {}

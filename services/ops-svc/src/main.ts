@@ -38,6 +38,7 @@ import { HttpPayoutPaymentClient, JwksApprovalVerifier } from './modules/payouts
 import { ApprovalLifecycle, HttpApprovalLifecyclePorts, LogApprovalAlerts, LogApprovalNotifier, TicketReclaimClient } from './modules/approvals/index.js';
 import { ApprovalTickJob } from './jobs/approval-tick.js';
 import { AccessReviewSweepJob } from './jobs/access-review.js';
+import { DrizzleAccessReviewStore, IdentityAccessReviewers, PromAccessReviewSignals, accessReviewPolicyFromEnv, accessReviewRunnerFromEnv } from './modules/access-review/index.js';
 import { RestrictionResendJob } from './jobs/restriction-resend.js';
 import { PromBotReviewSignals } from './modules/bot-review/index.js';
 import { botReviewLabelsFromEnv, botReviewSourceFromEnv } from './bot-review-wiring.js';
@@ -252,6 +253,9 @@ const coreGrpcUrl = process.env.PEAKET_CORE_GRPC_URL;
 // 팬 조회(SCR-066, F-06-5): 원천 여섯의 주소·토큰이 있는 것만 잇고, 없는 칸은 503으로 닫는다.
 // 지표는 서비스 레지스트리에 붙이고, 가림 열람 하루 상한은 모든 파드가 같은 세션·캐시 Redis로 센다.
 const fanLookupSignals = new PromFanLookupSignals();
+// 접속기록 점검 지표(observability §5, OPS-275): 긁힐 때 DB의 점검·이상 건·실행 기록을 읽는다
+const accessReviewStore = new DrizzleAccessReviewStore(database);
+const accessReviewSignals = new PromAccessReviewSignals(accessReviewStore, { onError: (err: unknown) => service.logger.warn({ err }, '접속기록 점검 지표를 읽지 못했다') });
 const fanLookup = fanLookupWiringFromEnv(process.env, { database, calendar: caseCalendar, now: () => Date.now() });
 const fraudLabels = trustGrpcUrl ? new GrpcFraudLabels({ address: trustGrpcUrl, ...(internalToken ? { token: internalToken } : {}) }) : new LoggingFraudLabels();
 const fraudCopies = coreGrpcUrl ? new GrpcFraudAppealCopies({ address: coreGrpcUrl, ...(internalToken ? { token: internalToken } : {}) }) : undefined;
@@ -425,6 +429,7 @@ commandSignals.register(service.metrics.registry);
 auditSignals.register(service.metrics.registry);
 caseSignals.register(service.metrics.registry);
 fanLookupSignals.register(service.metrics.registry);
+accessReviewSignals.register(service.metrics.registry);
 realtimeTable.signals.register(service.metrics.registry);
 realtimeTable.deps.board.setLog(service.logger);
 for (const warning of realtimeTable.warnings) service.logger.warn({}, warning);
@@ -519,14 +524,23 @@ const approvalLifecycle = service.app.get(ApprovalLifecycle);
 approvalLifecycle.configure({ notifier: new LogApprovalNotifier(service.logger), alerts: new LogApprovalAlerts(service.logger) });
 const approvalTick = new ApprovalTickJob(approvalLifecycle, service.logger);
 approvalTick.start();
-// 접속기록 하루 탐지(FR-064, OPS-275): 이번 달 access_review와 BULK·REPEAT_DOWNLOAD 이상 건. 배포 CronJob은 T4다
-const accessReviewSweep = new AccessReviewSweepJob({
-  access: new DrizzleAdminDataAccessStore(database),
-  records: new DrizzleComplianceRecords(database),
-  reviewerId: process.env.PEAKET_ACCESS_REVIEW_REVIEWER,
-  logger: service.logger,
-});
-accessReviewSweep.start();
+// 접속기록 하루 탐지(FR-064, OPS-275, ADR-0405 결정 5): 배포는 CronJob(deploy/jobs/access-review.yaml)이 돌리고
+// PEAKET_ACCESS_REVIEW_RUNNER=cronjob이면 앱 안 타이머를 켜지 않는다. local·ci는 앱 안 하루 1회 타이머다(겹쳐도 멱등).
+const accessReviewRunner = accessReviewRunnerFromEnv(process.env);
+const accessReviewSweep =
+  accessReviewRunner === 'IN_PROCESS'
+    ? new AccessReviewSweepJob({
+        access: new DrizzleAdminDataAccessStore(database),
+        records: new DrizzleComplianceRecords(database),
+        reviewers: new IdentityAccessReviewers(adminIdentity),
+        policy: accessReviewPolicyFromEnv(process.env),
+        evidence: accessReviewStore,
+        runs: accessReviewStore,
+        runner: 'IN_PROCESS',
+        logger: service.logger,
+      })
+    : undefined;
+accessReviewSweep?.start();
 
 let consumers: OpsConsumers | undefined;
 try {
@@ -563,7 +577,7 @@ process.once('SIGTERM', () => {
   snapshotVerifySweep.stop();
   fraudClusterSweep?.stop();
   approvalTick.stop();
-  accessReviewSweep.stop();
+  accessReviewSweep?.stop();
   void (async () => {
     try {
       await consumers?.stop();

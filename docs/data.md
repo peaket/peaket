@@ -2416,7 +2416,9 @@ erDiagram
     security_incident ||--o{ incident_filing : "의무별 신고·통지"
     access_review ||--o{ access_finding : ""
     admin_account ||--o{ access_finding : "점검 대상"
+    access_finding ||--o| access_finding_evidence : "근거(하루 탐지, ADR-0405)"
     admin_account ||--o{ admin_data_access : "열람·내려받기 기록(추천 적용 2026-10-30)"
+    admin_data_access ||--o| admin_data_access_purge : "보존 끝 파기 기록(행을 지운 뒤 남음, 0056)"
     verification_case }o--|| account : ""
     admin_account ||--o{ approval_request : "요청자·승인자"
     cs_case |o--o{ approval_request : "건에서 생성"
@@ -2733,6 +2735,30 @@ erDiagram
         timestamptz closed_at
         int version "종결의 비교·교환 판. 서버 칸"
     }
+    access_finding_evidence {
+        uuid finding_id PK "access_finding.id(외래키). 하루 탐지가 남긴 이상 건 근거, 이상 건마다 한 행(OPS-275, 추천 적용 2026-12-03, ADR-0405 결정 3). 사람이 올린 MANUAL_REVIEW에는 없다"
+        text rule "access_finding.rule과 같은 여덟"
+        int access_count "규칙에 걸린 admin_data_access 행 수(점검 구간 처음부터 누적). 하루 탐지는 이 값이 같거나 클 때만 바꾼다"
+        bigint target_count_total "그 행들의 target_count 합"
+        timestamptz first_occurred_at
+        timestamptz last_occurred_at
+        uuid_array access_ids "admin_data_access.id, 접근 시각 순 100개까지"
+        smallint_array kst_hours "OFF_HOURS만: 근무 일정 밖 접근의 KST 시(0~23)"
+        text_array source_networks "OUTSIDE_IP만: 가린 접속 대역(IPv4 /24, IPv6 /48, 20개까지). 접속지 원문·사유·대상 팬 계정은 넣지 않는다(ADR-0049)"
+        timestamptz updated_at
+    }
+    access_review_run {
+        uuid id PK "접속기록 하루 탐지 한 번의 실행 기록(OPS-275, 추천 적용 2026-12-03, ADR-0405 결정 5). 지우지 않는다"
+        text runner "CRONJOB|IN_PROCESS"
+        text result "SUCCESS|FAILURE|SKIPPED. SKIPPED는 살아 있는 ACCESS_REVIEWER 지정이 없어 점검 행을 만들지 않은 실행"
+        text reason "SUCCESS면 NULL, 그 밖은 NO_REVIEWER|CONFIG_INVALID|ERROR"
+        text period "YYYY-MM(점검 행을 쓴 실행만)"
+        int findings_created
+        int findings_skipped "같은 점검·규칙·대상 이상 건이 이미 있어 근거만 갱신한 수"
+        text_array rules_unconfigured "설정(근무 일정·허용 IP)이 없어 돌리지 않은 규칙: OFF_HOURS|OUTSIDE_IP"
+        timestamptz started_at
+        timestamptz finished_at "지표 access_review_sweep_last_success_timestamp_seconds의 원천"
+    }
     admin_data_access {
         uuid id PK "관리 계정의 개인정보 열람·내려받기 기록(ops-svc 감사 저장소, docs/features/control-tower.md §7). 이름은 [가정](추천 적용 2026-10-30, docs/security/internal-management-plan.md §4.5)"
         uuid admin_account_id "관리 계정(관리자 접속기록, 2년 이상)"
@@ -2750,6 +2776,22 @@ erDiagram
         text source_service "기록을 낸 서비스(사건으로 받은 행은 core-svc 등, ops 안에서 쓴 행은 ops-svc)"
         timestamptz recorded_at "ops-svc가 쓴 시각"
         timestamptz retain_until "occurred_at + 2년(UTC 달력, 2월 29일이면 3월 1일)"
+    }
+    admin_data_access_purge {
+        uuid id PK "보존 끝으로 지운 admin_data_access.id(ops 0056, 추천 적용 2026-12-03, W8-audit2b 계획 §6). 체인 원본 대조가 행 대신 이 행 해시로 맞춘다"
+        text row_sha256 "지운 행의 정규화 JSON SHA-256(체인 ADMIN_DATA_ACCESS_RECORDED payload와 같은 값)"
+        timestamptz retain_until
+        timestamptz purged_at
+        uuid batch_id "파기 실행 하나의 배치 ID(체인 ADMIN_DATA_ACCESS_PURGED payload purgeBatchId)"
+    }
+    admin_data_access_purge_run {
+        uuid id PK "파기 작업 한 번(드라이런 포함, ops 0056). 지표 admin_data_access_purge_*의 원천"
+        bool dry_run
+        text result "SUCCESS|FAILURE"
+        int candidates "시작할 때 보존 끝이 지난 행 수"
+        int purged "지운 행 수(드라이런은 0)"
+        timestamptz started_at
+        timestamptz finished_at
     }
     verification_case {
         uuid id PK "이의 ID(queue-svc가 접수 때 만든 UUID, CaseRequested.sourceId = cs_case.target_ref)"
@@ -3296,9 +3338,10 @@ erDiagram
 - 들어오는 길: 다른 서비스의 기록은 사건 `audit.data-accessed`로 받는다(지금은 core-svc의 파트너 명단 보기·내려받기). ops-svc 안에서 생기는 기록(가린 값 열기 등)은 그 트랜잭션에서 같은 함수로 쓴다. `id`는 사건의 `eventKey`라 같은 사건을 다시 받아도 한 행이다. 같은 `id`에 내용이 다른 사건이 오면 쓰지 않고 보류한다(docs/streaming.md §2.6 'ops-svc 소비자').
 - 같은 트랜잭션: 행 넣기와 감사 체인 기록(`audit_chain`, `record_type` `ADMIN_DATA_ACCESS_RECORDED`, `record_id` = 행 ID)을 한 트랜잭션에 쓴다. 체인 기록의 내용(`record_json`의 payload)은 행의 정규화 JSON SHA-256 하나뿐이고, 접속지·커서 원문을 체인에 복사하지 않는다. 체인 검증의 원본 대조가 지금 행으로 해시를 다시 계산해 고친 행을 찾는다(docs/features/control-tower.md §7).
 - 모양: `action`은 `LIST`·`DOWNLOAD`·`VIEW_UNMASKED`·`DATA_EXPORT`, `target_kind`는 `ATTENDEE_LIST`·`SHIPPING_LIST`·`FAN_PROFILE`·`DATA_REQUEST`다. `LIST`는 사유·형식이 NULL이고 `DOWNLOAD`는 둘 다 있다. `ATTENDEE_LIST`는 회차와 파트너가 있다. `source_ip`는 `inet`이고 NOT NULL이다. 이 넷과 건수(0 이상)·형식 목록을 CHECK로 강제한다. 색인은 `(occurred_at, id)`(점검 기간 읽기)와 `(admin_account_id, occurred_at)`(같은 계정의 반복 내려받기)이다.
-- 보존: `retain_until` = `occurred_at` + 2년(UTC 달력, 2월 29일이면 3월 1일. 730일로 세지 않는다)이다. 이 시각을 쓰는 파기 작업은 아직 없다.
+- 보존: `retain_until` = `occurred_at` + 2년(UTC 달력, 2월 29일이면 3월 1일. 730일로 세지 않는다)이다.
+- 파기(ops 0056, 추천 적용 2026-12-03, W8-audit2b 계획 §6): 하루 한 번 CronJob `access-log-purge`(`deploy/jobs/access-log-purge.yaml`)가 `retain_until`이 지금보다 앞선 행(같으면 남긴다)을 `retain_until`·`id` 순으로 1,000행씩 잠그고, 한 트랜잭션에서 ① 감사 체인에 `ADMIN_DATA_ACCESS_PURGED`(`record_id` = 행 ID, payload는 행 해시·배치 ID·파기 시각·보존 끝뿐)를 남기고 ② `admin_data_access_purge`에 행 ID·행 해시를 넣고 ③ 행을 지운다. 체인 검증의 원본 대조는 행이 없으면 이 파기 기록의 같은 행 해시로 맞추고, 파기 기록 없이 사라진 행은 변조로 본다. 지우는 권한은 전용 역할 `ops_audit_purge`(로그인 역할 `ops_audit_purge_login`이 트랜잭션마다 바꿔 쓴다)만 갖고, `ops_app`은 이 표를 넣고 읽기만 한다(고치기·지우기 없음). 첫 배포는 대상 수만 세는 드라이런이고, 실행마다 `admin_data_access_purge_run`에 남는다.
 - 점검이 읽는 면: FR-064 매일 이상 탐지와 월 정기 점검은 기간 [시작, 끝)의 행을 `occurred_at`·`id` 순으로 읽는다(빈틈 없는 대상 기간, docs/security/internal-management-plan.md §4.1).
-- DB 역할: ops 논리 DB는 아직 역할을 나누지 않는다. 표 주인이 행을 고칠 수 있는 것은 위 체인 검증이 찾는다. 역할 나누기와 체인의 키 건 해시(mac)는 BUILD_ORDER OPS-270이다.
+- DB 역할: `ops_app`은 넣기·읽기만 하고 파기는 `ops_audit_purge`만 한다(0056). 표 주인(마이그레이션 역할)이 행을 고칠 수 있는 것은 위 체인 검증이 찾는다. 체인의 키 건 해시(mac)는 BUILD_ORDER OPS-270이다.
 
 **부정 예매 사후 조사의 표(추천 적용 2026-10-31, ADR-0171 결정 2·4·5)**: 판매가 끝난 뒤 실제 기록으로 부정 예매(약관이 정하는 매크로·대기열 우회·보안문자 우회·명의 대여·매수 제한 회피, POL-046)를 묶어 찾고 사람이 소명·2인 승인을 거쳐 조치하는 데 쓰는 표다. 조사 갈래(실명 계정·주문·결제·접속)와 연구 갈래(분석 저장소의 회차 가명 사건)를 잇는 키, 한 화면에서 같이 보는 동선, 서로 옮기는 파일을 두지 않는다(결정 2).
 
@@ -3798,7 +3841,7 @@ erDiagram
 | 본인확인 연계정보 (CI) | 연계정보(본인확인 기관이 주는, 사람마다 하나인 연계 식별값)는 AWS KMS HMAC 키로 만든 HMAC-SHA256 해시값과 키 버전으로 저장한다(본인확인 때 보존 중인 모든 키 버전으로 중복 조회). pid는 별도 KMS HMAC 키로 본인확인 때 한 번 계산해 키 버전과 함께 저장한다. 발급하는 JWT(서명된 정보 묶음 형식의 토큰) 액세스 토큰에는 이 pid만 넣는다(ADR-0050) | 회원이 탈퇴하면 바로 영구 파기한다(재가입 자체를 막으려는 보관은 하지 않는다, POL-033). 예외는 부정 예매 소명 요청이나 이용 제한 중에 탈퇴한 사람의 CI HMAC 하나다. 이 값은 `restricted_ci_hold`에 남기고, 제한이 걸리면 제한 끝까지(1년 [가정]을 넘지 않는다), 걸리지 않으면 그 회차 공연일 + 30일 [가정]에 지운다(아래 '이용 제한(부정 예매) 중 탈퇴한 사람의 CI HMAC' 행, 2026-11-01 정합 점검, ADR-0171 결정 5). 단, 본인인증 수집 출처·일시·목적·대상자 메타데이터는 1년 이상 보존한다 |
 | 일반 개인정보 (성명, 전화번호, 이메일, 배송지 주소 등 P2 등급) | 스토리지 레벨 AWS KMS 암호화(EBS/RDS KMS 암호화)를 쓴다. 애플리케이션 로그를 남길 때는 pino redact로 마스킹을 강제한다 | 주문·결제 기록은 전자상거래법에 따라 5년, 소비자 불만 및 분쟁 해결 기록은 3년 보존한다. 회원이 탈퇴하면 그 기록의 개인 식별 칸을 서비스 DB마다 둔 보존 전용 스키마로 옮겨 분리해 보관하고(아래 '탈퇴 회원 거래 기록의 보존 전용 스키마', 표준 개인정보 보호지침 제11조의 '물리적 또는 기술적 방법'), 법정 시한이 되면 영구 파기한다 |
 | 시스템 접속기록 (접속 일시, 접속 IP 주소, 단말기 정보) | 전용 접속기록 저장소에 스토리지 암호화를 쓴다. 표 이름은 `access_log`다(소유자 결정 2026-11-11, open-items 101번). 하루 단위 해시 앵커(그날 접속기록 파일 목록과 SHA-256을 감사 앵커 버킷 S3 Object Lock에 남긴다)로 변조를 찾는다(추천 적용 2026-10-20, ADR-0073). 표는 ClickHouse ReplicatedMergeTree, `PARTITION BY toYYYYMMDD(ts)`(일 해시 앵커·3개월 보존과 맞아 파티션 약 92개), `ORDER BY (ts)`, 원문 IP 조회용 bloom filter 건너뛰기 색인 [가정, 4.1.4]이고, 쓰기는 에이전트 수집기의 clickhouse 내보내기이고, 원천은 게이트웨이 접근 로그와 identity-svc의 접속기록 줄(로그인·재인증·로그아웃·토큰 갱신) 둘이다(ADR-0076 결정 7, ADR-0077 결정 8, ADR-0089). 관리 계정의 줄은 ops-svc가 매일 감사 저장소로 옮겨 최소 2년 둔다. 이 읽기는 행 정책(행마다 보이는 조건을 거는 기능)으로 관리 계정 줄만 보이는 전용 사용자로 한다(docs/features/control-tower.md §7). 들어오는 길은 '잃지 않는 갈래'(읽은 위치 저장, 디스크 큐, 끝없는 재시도, 원천 건수 대조)이고, identity-svc 줄에는 파드별 일련번호 `seq`를 싣는다(docs/observability.md §7). 하루 파티션마다 Parquet 사본을 접속기록 사본 버킷(S3 Object Lock 준수 모드)에 내보내, 7일 백업이 덮지 못하는 3개월 안의 날짜를 되살린다(RB-38). 이 DB에는 넣는 사용자와 읽는 사용자만 두고, 지우기·표 바꾸기는 마이그레이션 역할만 한다(추천 적용 2026-10-28, 기술 검토 높음-21). 사용자는 넣는 `al_ingest`(INSERT만), 관리 계정 줄 읽기 `al_admin_reader`(행 정책), 수사 대응 읽기 `al_investigation`(개인 계정, POL-025)이다 [가정](docs/security/secrets-and-keys.md, 추천 적용 2026-10-29, ADR-0146 결정 6) | 최소 3개월 보존 (통신비밀보호법 시행령 §41②2호 준용, 전기통신사업자 간주 POL-025). 하루 사본은 그 날짜의 3개월 보존이 끝난 뒤 7일 [가정]까지 두고 수명 주기 규칙으로 지운다 |
-| 보안 사고·신고·통지 기록, 접속기록 점검 기록 (`security_incident`, `incident_filing`, `access_review`, `access_finding`) | ops-svc 감사 저장소, 스토리지 암호화와 WORM 사본 | 관리 계정 접속기록과 같이 2년 이상 보존한다 [가정, docs/security/internal-management-plan.md §4.5가 받아 쓴다]. 매일 이상 탐지 규칙과 시작값은 같은 계획 §4.2다(추천 적용 2026-10-30). 개인정보 원문은 넣지 않고 대상 수와 요약만 남긴다(ADR-0049) |
+| 보안 사고·신고·통지 기록, 접속기록 점검 기록 (`security_incident`, `incident_filing`, `access_review`, `access_finding`, `access_finding_evidence`, `access_review_run`) | ops-svc 감사 저장소, 스토리지 암호화와 WORM 사본 | 관리 계정 접속기록과 같이 2년 이상 보존한다 [가정, docs/security/internal-management-plan.md §4.5가 받아 쓴다]. 매일 이상 탐지 규칙과 시작값은 같은 계획 §4.2다(추천 적용 2026-10-30). 개인정보 원문은 넣지 않고 대상 수와 요약만 남긴다(ADR-0049) |
 | 사용자 행동 신호 원시 데이터 | ClickHouse 시계열 테이블에 TTL 적용 | 수집 후 30일이 지나면 자동 파기한다. S3 장기 보존 영역에는 식별자가 없는 비식별 집계 데이터만 옮긴다. 집계는 `close-runner`가 회차 마감 뒤 하루 1회 조회·홀드·구매 수와 구역·시간대만 세어 Parquet로 `s3://peaket-analytics/behavior-aggregate/dt=YYYY-MM-DD/`에 쓰고 1년 보존한다(소유자 결정 2026-11-11, open-items 96번) |
 | 봇 의심 판정 라벨 (허니팟 적중, 표본 검토, 사후 이상 탐지 라벨. ClickHouse 표 이름은 `bot_label`·`bot_sample_review`다(소유자 결정 2026-11-11, open-items 101번)) | ClickHouse 시계열 테이블에 TTL 적용 | 표본 검토 원장(세션 ID와 판정 플래그)은 30일이 지나면 세션 ID를 완전히 지우고, 봇 탐지 등급별 통계 집계치만 보존한다(FR-049). 같은 판정 사건의 사본인 관제 실시간 표 `rt.verdict`(판정 종류만 두고 세션 ID가 없다)와 분석 저장소의 실버 `slv_trust_label`(회차별 가명)은 90일이다(docs/features/bot-defense.md §14, docs/features/analytics.md §5.4, 2026-11-02 정합 점검). `bot_sample_review`는 **표본 후보 원장**이다(BUILD_ORDER BAT-197, 2026-11-21). 칸은 `event_id`·`session_ref`(가명 세션)·`verdict_event_key`·`pid`(신뢰 라벨을 부를 때만 읽고 ops DB에 저장하지 않는다)·`review_batch`(PASSED·SHADOW_CHALLENGED)·`applied_verdict`(ALLOW·CHALLENGE)·`risk_band`·`behavior_summary_band`·`timeline`(JSON)·`evidence_available`(Array(String))·`occurred_at`·`open_at`·`retain_until`이고, 읽기는 ops-svc 표본 검토 모듈의 `an_ops_reader` SELECT만이다. 보존은 `open_at` + 30일 [가정]이다. **적재(추천 적용 2026-12-03, ADR-0406)**: 표는 원문 식별값을 30일만 두는 `trust` 데이터베이스의 `trust.bot_sample_review`이고(`data/clickhouse/analytics/0004_bot_sample_review.sql`), ops-svc `bot-review` 모듈이 판정 사본 `trust.bot_sample_verdict`·대기 기록 사본 `trust.bot_sample_queue`(사건 시각 + 30일 [가정] TTL, 조사 칸 없음)를 싣고 회차마다 한 번 원장을 만든다. 쓰기 사용자는 `bot_sample_writer`(`trust`의 세 표만)다. 30일이 지나면 `TTL … GROUP BY`가 묶음 × 적용 판정마다 한 줄로 접어 세션 가명·pid·판정 키·타임라인·근거를 비우고 세션 수(`sessions`)만 남긴다(등급 = 묶음 × 적용 판정 [가정]) |
 | 분석 저장소 가명 사건 (브론즈·실버: 순번·입장·홀드·주문·결제·발권·봇 판정 사건) | ClickHouse 분석 DB 전용 TTL을 쓴다. 식별값은 적재 때 회차별 가명(HMAC, 분석 가명 키)으로 바꾸고, 이름·연락처·연계정보·IP·결제 토큰은 싣지 않는다. 가명 키는 KMS에 두고 원본 적재 작업만 쓴다(ADR-0052) | 가명정보 처리 기간 90일(개인정보 보호법 §28의4②)이 지나면 파기한다. 실버 TTL은 브론즈 `loaded_at`을 옮긴 `source_loaded_at` + 90일이고, 원본이 없으면 `open_date` + 90일이다(소유자 결정 2026-11-11, open-items 95번). 2년 보존하는 골드와 영구 보존하는 아카이브(회차별 Parquet 파일, ADR-0115)에는 사람 단위 행을 두지 않는다(ADR-0042·0052) |

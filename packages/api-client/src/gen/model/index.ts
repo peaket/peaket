@@ -10,6 +10,8 @@
  * OpenAPI spec version: 1.0.0-draft
  */
 
+export * from './accessFindingEvidence';
+export * from './accessFindingEvidenceRule';
 export * from './adminAccount';
 export * from './adminAccountDesignationsItem';
 export * from './adminAccountDetail';

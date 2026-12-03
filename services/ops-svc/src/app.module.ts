@@ -69,6 +69,7 @@ import { RealtimeTableModule, RtWidgetSource, type RealtimeTableModuleDeps } fro
 import { DrizzleFraudApprovalStore, DrizzleFraudRestrictions, EvidenceBundles, ExternalPosts, FraudActions, InvestigationsModule, MemoryFraudApprovalStore, type EvidenceBundlesDeps, type InvestigationsModuleDeps } from './modules/investigations/index.js';
 import { ResearchExportsModule, type ResearchExportsModuleDeps } from './modules/research-exports/index.js';
 import { DrizzleStatisticsLogStore, MemoryStatisticsLogStore, StatisticsLogModule, type StatisticsLogStore } from './modules/statistics-log/index.js';
+import { AccessReviewModule, DrizzleAccessReviewStore, MemoryAccessReviewStore, type AccessFindingEvidenceStore } from './modules/access-review/index.js';
 import {
   AuditFanAccessLog,
   FanLookupModule,
@@ -230,6 +231,8 @@ interface CommonWiring {
    * F-06-5 팬 조회(SCR-066). 원천 다섯과 열람 기록 저장소. 빈 칸은 503(원천 없음)으로 조립한다.
    * 지금 저장소에는 팬 계정 요약·주문 목록·대기 참여 목록을 주는 내부 계약이 없어 운영 어댑터는 후속이다(계획 F-06-5 §4).
    */
+  /** OPS-275 접속기록 이상 건 근거 저장소. 없으면 DB 조립은 Drizzle, 메모리 조립은 메모리 저장소다(시험은 넘겨 행을 본다) */
+  readonly accessReview?: { readonly evidence?: AccessFindingEvidenceStore };
   readonly fanLookup?: {
     readonly accounts?: FanAccountSource;
     readonly orders?: FanOrderSource;
@@ -495,6 +498,7 @@ export class AppModule {
           ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
           fanLookupModule(o, dataAccess),
           partnerReportsModule(o),
+          AccessReviewModule.register({ evidence: o.accessReview?.evidence ?? new DrizzleAccessReviewStore(o.database) }),
           EventCancellationsModule.register(
             eventCancellationDeps(
               o,
@@ -594,6 +598,7 @@ export class AppModule {
         ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
         fanLookupModule(o, dataAccess),
         partnerReportsModule(o),
+        AccessReviewModule.register({ evidence: o.accessReview?.evidence ?? new MemoryAccessReviewStore() }),
         EventCancellationsModule.register(eventCancellationDeps(o, cancellations, { suspension: new MemorySaleSuspensionLookup(store), cases: new CsCaseEventCancellationCases(cases.receive) }, chain)),
         ComplianceModule.register({
           storage: 'memory',

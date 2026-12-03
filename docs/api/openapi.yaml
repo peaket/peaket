@@ -4609,6 +4609,22 @@ components:
           items: { type: string, enum: [NAME, PHONE, EMAIL] }
         orderId: { type: string, description: "주면 그 주문의 예매자 성명·휴대폰 번호를 연다(EMAIL은 주문에 없어 422)" }
         reason: { type: string, minLength: 5, maxLength: 500, description: "열람 사유(접속기록에 남는다, 화면에 '열람 사유'로 되보인다). 개인정보를 적지 않는다" }
+    AccessFindingEvidence:
+      type: object
+      readOnly: true
+      description: "접속기록 이상 건의 근거(docs/data.md access_finding_evidence, ADR-0405 결정 3). 개인정보 원문 없이 대상 수와 요약만 둔다(ADR-0049)"
+      required: [findingId, rule, accessCount, targetCountTotal, firstOccurredAt, lastOccurredAt, accessIds, kstHours, sourceNetworks, updatedAt]
+      properties:
+        findingId: { type: string }
+        rule: { type: string, enum: [REPEAT_DOWNLOAD, BULK_DOWNLOAD, OFF_HOURS, OUTSIDE_IP, OUT_OF_SCOPE, INV_CASE_VOLUME, INV_EXPORT_VOLUME, MANUAL_REVIEW] }
+        accessCount: { type: integer, minimum: 1, description: "규칙에 걸린 접속기록 수(점검 구간 처음부터 누적)" }
+        targetCountTotal: { type: integer, minimum: 0, description: "그 접속기록들의 대상 건수 합" }
+        firstOccurredAt: { type: string, format: date-time }
+        lastOccurredAt: { type: string, format: date-time }
+        accessIds: { type: array, maxItems: 100, items: { type: string }, description: "admin_data_access 행 ID(접근 시각 순, 100개까지)" }
+        kstHours: { type: array, items: { type: integer, minimum: 0, maximum: 23 }, description: "근무 일정 밖 접근의 KST 시(OFF_HOURS만, 그 밖은 빈 목록)" }
+        sourceNetworks: { type: array, maxItems: 20, items: { type: string }, description: "허용 IP 밖 접속지의 가린 대역(IPv4 /24, IPv6 /48, OUTSIDE_IP만, 그 밖은 빈 목록)" }
+        updatedAt: { type: string, format: date-time }
     OpsFanUnmasking:
       type: object
       readOnly: true
@@ -6364,6 +6380,29 @@ paths:
     get: { operationId: listOpsComplianceAccessReviews, tags: [ops], x-peaket-roles: [commander], summary: "접속기록 정기 점검 목록(월별 점검과 자동 탐지된 이상 건)", description: "FR-064, ADR-0049. commander만", security: [{ opsCookie: [] }], parameters: [{ name: period, in: query, schema: { type: string } }, { $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }], responses: { '200': { description: "점검과 이상 건 한 페이지(items·nextCursor, guidelines §3)" }, '403': { $ref: '#/components/responses/Problem', description: "권한 없음" } } }
   /v1/ops/compliance/access-reviews/{reviewId}/completion:
     post: { operationId: createOpsComplianceAccessReviewCompletion, tags: [ops], x-peaket-roles: [commander], summary: "월 정기 점검 완료 기록", description: "FR-064", security: [{ opsCookie: [] }], parameters: [{ name: reviewId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: "완료" }, '403': { $ref: '#/components/responses/Problem', description: "권한 없음" } } }
+  /v1/ops/compliance/access-findings/{findingId}/evidence:
+    get:
+      operationId: getOpsComplianceAccessFindingEvidence
+      tags: [ops]
+      x-peaket-roles: [commander]
+      summary: "이상 건의 근거(건수·시각·시간대·가린 접속 대역·접속기록 ID)"
+      description: "FR-064, OPS-275, ADR-0405 결정 3. 하루 탐지가 남긴 누적 근거(docs/data.md access_finding_evidence)다. 접속지 원문·사유·대상 팬 계정은 싣지 않는다(원문은 접속기록 ID로 admin_data_access에서 본다). commander만. Cache-Control: no-store"
+      security:
+        - opsCookie: []
+      parameters:
+        - name: findingId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: "근거"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccessFindingEvidence' }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
+        '403': { $ref: '#/components/responses/Problem', description: "권한 없음(commander가 아님)" }
+        '404': { $ref: '#/components/responses/Problem', description: "근거가 없는 이상 건(사람이 올린 MANUAL_REVIEW 등)이거나 없는 이상 건(not-found)" }
   /v1/ops/compliance/access-findings/{findingId}/resolution:
     post: { operationId: createOpsComplianceAccessFindingResolution, tags: [ops], x-peaket-roles: [commander], summary: "이상 건의 사유 확인과 사후조치 기록(자기 기록은 다른 commander만 종결)", description: "FR-064. 점검 대상 본인의 종결은 403이다. 예외는 시연 데이터(데모 환경의 점검 기록)뿐이고, 그때는 본인 종결을 받아 '자기 점검(시연)'(access_finding.self_review_demo)으로 남긴다. 스테이징·운영에는 이 예외가 없다(소유자 결정 2026-10-30, open-items 69번, 세부는 추천 적용 2026-10-30, docs/features/control-tower.md §9, C-T24·C-T60)", security: [{ opsCookie: [] }], parameters: [{ name: findingId, in: path, required: true, schema: { type: string } }], requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [reason, action], properties: { reason: { type: string, minLength: 1, maxLength: 2000, description: "확인한 사유(소명). docs/data.md access_finding.reason" }, action: { type: string, enum: [NONE, REPORTED, RECALLED, DELETED, ACCESS_REVOKED, INCIDENT], description: "사후조치(docs/data.md access_finding.action, docs/security/internal-management-plan.md §4.4)" } } } } } }, responses: { '200': { description: "종결(시연 데이터의 본인 종결이면 selfReviewDemo true)" }, '403': { $ref: '#/components/responses/Problem', description: "점검 대상 본인(시연 데이터 밖)이거나 권한 없음" } } }
   /v1/ops/cases:

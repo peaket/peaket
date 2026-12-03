@@ -2677,6 +2677,39 @@ export const CreateOpsComplianceAccessReviewCompletionParams = zod.object({
 export const CreateOpsComplianceAccessReviewCompletionResponse = zod.unknown()
 
 /**
+ * FR-064, OPS-275, ADR-0405 결정 3. 하루 탐지가 남긴 누적 근거(docs/data.md access_finding_evidence)다. 접속지 원문·사유·대상 팬 계정은 싣지 않는다(원문은 접속기록 ID로 admin_data_access에서 본다). commander만. Cache-Control: no-store
+ * @summary 이상 건의 근거(건수·시각·시간대·가린 접속 대역·접속기록 ID)
+ */
+export const GetOpsComplianceAccessFindingEvidenceParams = zod.object({
+  "findingId": zod.string()
+})
+
+
+export const getOpsComplianceAccessFindingEvidenceResponseTargetCountTotalMin = 0;
+
+export const getOpsComplianceAccessFindingEvidenceResponseAccessIdsMax = 100;
+
+export const getOpsComplianceAccessFindingEvidenceResponseKstHoursItemMin = 0;
+export const getOpsComplianceAccessFindingEvidenceResponseKstHoursItemMax = 23;
+
+export const getOpsComplianceAccessFindingEvidenceResponseSourceNetworksMax = 20;
+
+
+
+export const GetOpsComplianceAccessFindingEvidenceResponse = zod.object({
+  "findingId": zod.string(),
+  "rule": zod.enum(['REPEAT_DOWNLOAD', 'BULK_DOWNLOAD', 'OFF_HOURS', 'OUTSIDE_IP', 'OUT_OF_SCOPE', 'INV_CASE_VOLUME', 'INV_EXPORT_VOLUME', 'MANUAL_REVIEW']),
+  "accessCount": zod.int().min(1).describe('규칙에 걸린 접속기록 수(점검 구간 처음부터 누적)'),
+  "targetCountTotal": zod.int().min(getOpsComplianceAccessFindingEvidenceResponseTargetCountTotalMin).describe('그 접속기록들의 대상 건수 합'),
+  "firstOccurredAt": zod.iso.datetime({"offset":true}),
+  "lastOccurredAt": zod.iso.datetime({"offset":true}),
+  "accessIds": zod.array(zod.string()).max(getOpsComplianceAccessFindingEvidenceResponseAccessIdsMax).describe('admin_data_access 행 ID(접근 시각 순, 100개까지)'),
+  "kstHours": zod.array(zod.int().min(getOpsComplianceAccessFindingEvidenceResponseKstHoursItemMin).max(getOpsComplianceAccessFindingEvidenceResponseKstHoursItemMax)).describe('근무 일정 밖 접근의 KST 시(OFF_HOURS만, 그 밖은 빈 목록)'),
+  "sourceNetworks": zod.array(zod.string()).max(getOpsComplianceAccessFindingEvidenceResponseSourceNetworksMax).describe('허용 IP 밖 접속지의 가린 대역(IPv4 /24, IPv6 /48, OUTSIDE_IP만, 그 밖은 빈 목록)'),
+  "updatedAt": zod.iso.datetime({"offset":true})
+}).describe('접속기록 이상 건의 근거(docs/data.md access_finding_evidence, ADR-0405 결정 3). 개인정보 원문 없이 대상 수와 요약만 둔다(ADR-0049)')
+
+/**
  * FR-064. 점검 대상 본인의 종결은 403이다. 예외는 시연 데이터(데모 환경의 점검 기록)뿐이고, 그때는 본인 종결을 받아 '자기 점검(시연)'(access_finding.self_review_demo)으로 남긴다. 스테이징·운영에는 이 예외가 없다(소유자 결정 2026-10-30, open-items 69번, 세부는 추천 적용 2026-10-30, docs/features/control-tower.md §9, C-T24·C-T60)
  * @summary 이상 건의 사유 확인과 사후조치 기록(자기 기록은 다른 commander만 종결)
  */

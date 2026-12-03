@@ -12,6 +12,8 @@
     "assign-bot-review": "node dist/bot-review-assign.js",
     "audit:verify": "node --import @peaket/platform/telemetry/register dist/jobs/verify-audit-chain.js",
     "audit:anchor": "node --import @peaket/platform/telemetry/register dist/jobs/audit-anchor.js",
+    "access-log:purge": "node --import @peaket/platform/telemetry/register dist/jobs/access-log-purge.js",
+    "access-review:sweep": "node --import @peaket/platform/telemetry/register dist/jobs/access-review-sweep.js",
     "waf:expire": "node --import @peaket/platform/telemetry/register dist/jobs/waf-block-expirer.js",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.mjs",
