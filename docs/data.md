@@ -55,7 +55,7 @@ PostgreSQL은 연결 하나마다 서버 프로세스 하나를 띄우고 그만
 
 ## 2. ERD (PostgreSQL 주요 엔티티)
 
-ERD는 한 그림에 담으면 mermaid의 그림 글자 수 한도(그림 하나에 50,000자)를 넘어 그려지지 않아서, 업무 묶음별로 일곱 그림으로 나눈다(2026-10-28, docs/planning/03 §5.5, ADR-0138). 표마다 컬럼은 한 그림에만 적는다. 다른 그림에서 컬럼을 적은 표는 이름만 있는 상자로 보인다. 관계선은 '여럿' 쪽 표가 있는 그림에 둔다. 표가 실제로 어느 DB에 있는지는 §1 저장소 지도가 정본이다. 두 표가 §1에서 다른 DB에 있으면 그 관계선은 외래키가 아니라 ID만 담는 연결이다. 선에 '외래키 없음'이 적혀 있지 않아도 같다(2026-11-02 정합 점검, §1 공유 클러스터 행). 관계선에만 나오고 어느 그림에도 칸을 적지 않았던 표 셋의 칸을 이제 아래 그림에 적는다: ④ `webhook_receipt`, ⑤ `ticket_addon`, ⑥ `product_stock`(2026-11-11 소유자 결정 "추천안대로", open-items 101번). ② `price_tier`는 칸을 적었고, `event_seat_price`는 지금 만들지 않아 그림에서 뺐다(추천 적용 2026-11-10, ADR-0260 결정 2). 그림에 없는 표와 보기도 있다: 대체 결제사 전환 상태 `pg_switch`와 회차 지정 사본 `event_pg_config`(payment DB, §1·§4의 3과 '결제사 선택 표', 추천 적용 2026-11-09, BUILD_ORDER PRF-190), 명령 상태 표와 만료 차단 정리 작업이 읽는 읽기 전용 보기 `waf_block_expiry_v`(ops DB, §4의 6, docs/features/control-tower.md §5·§7, ADR-0113·0162), Outbox 표(§4의 7), 멱등 기록 표 `idempotency_record`(아래 '서비스마다 둔 멱등 기록 표'), 예매 제한 보낼 사본 `booking_restriction_dispatch`와 소명 계정 링크 `appeal_account`(ops DB, 아래 '예매 제한 보낼 사본' 글, ADR-0415), 처리 못 한 사건의 보류 표 `held_event`(Kafka를 소비하는 서비스의 DB마다, §4의 15), 계정 병합 대응표 `merged_account`(§4의 9 ②의 기록을 가진 서비스의 DB마다)(2026-11-02 정합 점검).
+ERD는 한 그림에 담으면 mermaid의 그림 글자 수 한도(그림 하나에 50,000자)를 넘어 그려지지 않아서, 업무 묶음별로 여덟 그림으로 나눈다(2026-10-28, docs/planning/03 §5.5, ADR-0138. ⑦은 같은 한도에 닿아 2026-12-04에 ⑦-1·⑦-2로 나눴다, CIFIX-2026-12-04). 표마다 컬럼은 한 그림에만 적는다. 다른 그림에서 컬럼을 적은 표는 이름만 있는 상자로 보인다. 관계선은 '여럿' 쪽 표가 있는 그림에 둔다. 표가 실제로 어느 DB에 있는지는 §1 저장소 지도가 정본이다. 두 표가 §1에서 다른 DB에 있으면 그 관계선은 외래키가 아니라 ID만 담는 연결이다. 선에 '외래키 없음'이 적혀 있지 않아도 같다(2026-11-02 정합 점검, §1 공유 클러스터 행). 관계선에만 나오고 어느 그림에도 칸을 적지 않았던 표 셋의 칸을 이제 아래 그림에 적는다: ④ `webhook_receipt`, ⑤ `ticket_addon`, ⑥ `product_stock`(2026-11-11 소유자 결정 "추천안대로", open-items 101번). ② `price_tier`는 칸을 적었고, `event_seat_price`는 지금 만들지 않아 그림에서 뺐다(추천 적용 2026-11-10, ADR-0260 결정 2). 그림에 없는 표와 보기도 있다: 대체 결제사 전환 상태 `pg_switch`와 회차 지정 사본 `event_pg_config`(payment DB, §1·§4의 3과 '결제사 선택 표', 추천 적용 2026-11-09, BUILD_ORDER PRF-190), 명령 상태 표와 만료 차단 정리 작업이 읽는 읽기 전용 보기 `waf_block_expiry_v`(ops DB, §4의 6, docs/features/control-tower.md §5·§7, ADR-0113·0162), Outbox 표(§4의 7), 멱등 기록 표 `idempotency_record`(아래 '서비스마다 둔 멱등 기록 표'), 예매 제한 보낼 사본 `booking_restriction_dispatch`와 소명 계정 링크 `appeal_account`(ops DB, 아래 '예매 제한 보낼 사본' 글, ADR-0415), 처리 못 한 사건의 보류 표 `held_event`(Kafka를 소비하는 서비스의 DB마다, §4의 15), 계정 병합 대응표 `merged_account`(§4의 9 ②의 기록을 가진 서비스의 DB마다)(2026-11-02 정합 점검).
 
 **① 계정과 관리 계정**
 
@@ -2379,9 +2379,9 @@ erDiagram
 
 알림 템플릿 상세 응답의 검토 항목(`checks`)은 별도 칸을 두지 않는다. 내부 검토 승인은 C1~C10 열 개를 모두 확인해야 하므로(notify §4.12.2) 통과한 판은 열 개 전부, 그 전 판은 빈 목록으로 답한다. 활성·폐기한 사람은 `notification_template_event.actor_id`에 남는다.
 
-**⑦ 운영·CS·감사·법적 요청**
+**⑦-1 운영·관제·공지·감사·법적 요청**
 
-다른 그림에서 컬럼을 적은 표: `account`, `admin_account`, `event`, `review`.
+다른 그림에서 컬럼을 적은 표: `admin_account`, `cs_case`, `event`, `fraud_case`, `review`.
 
 ```mermaid
 erDiagram
@@ -2432,32 +2432,15 @@ erDiagram
     access_finding ||--o| access_finding_evidence : "근거(하루 탐지, ADR-0405)"
     admin_account ||--o{ admin_data_access : "열람·내려받기 기록(추천 적용 2026-10-30)"
     admin_data_access ||--o| admin_data_access_purge : "보존 끝 파기 기록(행을 지운 뒤 남음, 0056)"
-    verification_case }o--|| account : ""
     admin_account ||--o{ approval_request : "요청자·승인자"
     cs_case |o--o{ approval_request : "건에서 생성"
-    cs_case ||--o{ cs_case_request : "받은 건 요청(eventKey 한 번)"
-    cs_case ||--o| verification_case : "추가 검증 이의 건의 내용·결정(F-06-7)"
-    cs_case ||--o{ cs_case_dispatch : "보낼 호출(F-06-7)"
-    account ||--o{ booking_restriction : "예매 제한"
     event ||--o{ decision_record : "결정 기록(ADR-0052)"
     admin_account ||--o{ decision_record : "결정자"
     event ||--o{ pseudonymization_log : "가명정보 처리 기록"
     event ||--o{ demand_forecast : "수요 예측(ADR-0078)"
     approval_request ||--o{ approval_vote : "승인(ADR-0086)"
     approval_request ||--o{ approval_summary_view : "승인 자격자의 사건 요약 첫 열람(추천 적용 2026-10-31, ADR-0173)"
-    event ||--o{ fraud_snapshot : "기록 고정(추천 적용 2026-10-31, ADR-0171)"
-    event ||--o{ fraud_cluster_run : "후보 계산 실행"
-    fraud_cluster_run ||--o{ fraud_cluster : "그 실행의 묶음"
-    fraud_cluster ||--|{ fraud_cluster_member : ""
-    fraud_cluster ||--o| fraud_case : "사건(묶음마다 하나)"
-    fraud_case ||--o{ fraud_case_event : "사건 기록"
-    fraud_case ||--o{ fraud_graph_node : "연결 그래프 점의 무작위 ID 대응표(추천 적용 2026-10-31, ADR-0171)"
     fraud_case |o--o{ approval_request : "FRAUD_ACTION(target_ref)"
-    event ||--o{ external_post : "외부 게시물"
-    fraud_case ||--o{ evidence_bundle : "증거 묶음"
-    evidence_bundle ||--o{ evidence_custody_log : "관리 연속성"
-    evidence_bundle ||--o{ evidence_export : "내보내기"
-    admin_account ||--o{ fraud_case : "담당 조사관"
     command_event ||--o{ command_approval : "명령 승인(ADR-0086)"
     ops_command ||--o| command_post_review : "명령 3·11 사후 검토(ADR-0349)"
     audit_signing_key ||--o{ audit_checkpoint : "서명 키(ADR-0348)"
@@ -2806,23 +2789,6 @@ erDiagram
         timestamptz started_at
         timestamptz finished_at
     }
-    verification_case {
-        uuid id PK "이의 ID(queue-svc가 접수 때 만든 UUID, CaseRequested.sourceId = cs_case.target_ref)"
-        uuid case_id "그 VERIFICATION_APPEAL 건(cs_case, 같은 논리 DB, 외래키, UNIQUE). 건을 처음 열 때 같은 트랜잭션에 내용 없이 넣는다(추천 적용 2026-11-23, 기능 F-06-7, ADR-0364 결정 9, ops 0031)"
-        uuid event_id "이의를 낸 회차. 내용을 옮기기 전에는 NULL"
-        uuid account_id "이의를 낸 계정(identity SetAccountHold에 싣는다). 내용을 옮기기 전에는 NULL"
-        text pid "사람 식별값(trust ApplyLabel에 싣는다). queue-svc 보관(판매 종료 + 7일)이 끝난 뒤에도 라벨 반영을 다시 보내려고 둔다. API 응답·운영 로그·감사 기록에 싣지 않는다(로그는 pidRef, 추천 적용 2026-11-23, F-06-7)"
-        text appeal_text "이의 글(NFC 정규화 뒤 0~1,000자, 평문). 빈 글은 설명 요구만이다. 내용을 옮기기 전에는 NULL"
-        text reason_category "격리 때 이용자에게 보인 사유 범주(trust.proto ReasonCategory 이름에서 REASON_CATEGORY_를 뺀 값)"
-        timestamptz received_at "이의 접수 시각"
-        text status "PENDING|RUNNING|PASSED|FAILED|SKIPPED(소유자 결정 2026-11-11, open-items 101번). 읽는 법(추천 적용 2026-11-23, F-06-7): PENDING 결정 전, RUNNING 결정 뒤 보낼 호출이 남음, PASSED 보낼 호출이 모두 반영됨, FAILED 반영 실패가 하나라도 있음, SKIPPED 옮기기 전에 queue-svc 보관이 끝나 내용이 없음(결정 전에만)"
-        text appeal_result "NULL|ACCEPTED|REJECTED(결정 결과)"
-        uuid decided_by "결정한 관리 계정 ID(cs_agent·cs_lead)"
-        timestamptz decided_at "결정 시각"
-        text block_list_change "NULL|NONE|REMOVED|DEVICE_NOT_FOUND. 인정의 ApplyLabel 응답 block_list(Q-T48 ②). 기기 가명은 ops-svc에 오지 않아 두지 않는다"
-        timestamptz created_at
-        timestamptz updated_at
-    }
     approval_request {
         uuid id PK
         text kind "SYSTEM_FAULT_REFUND|DISCRETIONARY_WAIVER|TRANSFER_RECLAIM|BOOKING_RESTRICTION|PAYOUT_BATCH|SETTLEMENT_ADJUSTMENT|COMMANDER_ROLE_CHANGE|CONTRACT_TERMS_CHANGE|MINOR_CONTRACT_CANCEL|SALE_SUSPENSION|SALE_RESUMPTION|FRAUD_ACTION. FRAUD_ACTION은 부정 예매 조치이고 target_ref는 fraud_case ID, 만료(due_at)는 표 취소가 취소 마감 시각, 이용 제한 걸기·풀기가 POL-038 공통의 요청 뒤 5영업일 [가정]이다(POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 뒤의 둘은 공연 판매 중지·재개(대상 공연 ID, ADR-0123)"
@@ -2862,54 +2828,6 @@ erDiagram
         uuid approval_id PK "승인 업무(approval_request.id). 기본 키 (approval_id, admin_account_id). 승인자마다 사건 요약을 처음 연 시각을 따로 둔다(추천 적용 2026-10-31, ADR-0173)"
         uuid admin_account_id PK "상세(fraudCaseSummary가 붙은 GET)를 연 관리 계정"
         timestamptz first_viewed_at "처음 연 시각. 다시 열어도 바꾸지 않는다. FRAUD_ACTION 상세를 열 때 쓴다. 상세 응답의 summaryViewedAt은 부른 계정 자신의 이 값이고, 자기 행이 없는 승인자가 승인하면 409 fraud-summary-not-viewed다(openapi ApprovalRequest.summaryViewedAt, POL-038 ⑪, 자동화된 결정 안내서 pp.7–8의 개입 과정 기록, 추천 적용 2026-10-31, ADR-0173)"
-    }
-    cs_case {
-        uuid id PK
-        text kind "UNKNOWN_PAYMENT|REFUND_FAILED|FLAGGED|REFUND_ACCOUNT_PENDING|COMPENSATION_PENDING|ABUSE_FLAG|DISPUTE|JUDGEMENT_PENDING|STATEMENT_DISPUTE|SELLER_KYC_REQUIRED|PAYOUT_ERROR|PAYOUT_FAILED|PAYOUT_DELAYED|PORTONE_PAYOUT_EXECUTION|SCANNER_UNREPORTED|KOPIS_REPORT_FAILED|VERIFICATION_APPEAL|APPROVAL_EXECUTION_FAILED|RETURN_DELAYED|MINOR_CONTRACT_CANCEL|INQUIRY|CONTENT_REPORT|RIGHTS_REQUEST|TICKET_NOT_ISSUED|PORTONE_LEDGER_MISMATCH|PG_BALANCE_MISMATCH|APPEAL|FRAUD_OBJECTION_COMPENSATION|CHARGED_ON_CLOSED_ORDER. CHARGED_ON_CLOSED_ORDER는 닫힌 주문에 과금(대상 = 주문 ID, category = 과금 사건 종류, 확인 4시간 [가정], 시스템 잘못 환불로 닫는다, PRF-175, ADR-0400). FRAUD_OBJECTION_COMPENSATION은 부정 예매 이의 보상(이의가 인정된 표 취소에서 같은 좌석도 같은 등급 남은 좌석도 없어 우선 구매를 줄 수 없을 때 ops-svc가 만든다. 처리는 cs_lead, 3영업일 [가정], POL-046 ⑦, 추천 적용 2026-10-31, ADR-0171). APPEAL은 소명(예매 제한·양도 회수 대상 팬의 사정 설명. core-svc support 모듈이 받아 건을 요청한다, 추천 적용 2026-10-30). INQUIRY는 고객 문의, CONTENT_REPORT는 게시물 신고, RIGHTS_REQUEST는 권리 침해 삭제 요청(ADR-0066). TICKET_NOT_ISSUED는 결제 뒤 미발권(발권 기한 초과 또는 다시 보내도 같은 오류, ADR-0106). PORTONE_LEDGER_MISMATCH는 포트원 원장 불일치(지급과 이어지지 않거나 다른 출금, 콘솔에서 바뀐 파트너 정산 계좌, 이체 원장과 다른 잔액 입력, ADR-0108). PG_BALANCE_MISMATCH는 결제사·상점별 지급대행 잔액 대사 차이(docs/features/settlement.md §5.5, 기술 검토 중간-043)"
-        text target_ref "문의 건은 inquiry ID, 신고 건은 신고된 후기 ID, 소명 건은 appeal ID(core 논리 DB), 포트원 원장 불일치는 포트원 이체 ID·파트너 ID·지급 묶음 ID"
-        timestamptz progress_due_at "분쟁 진행 경과 3영업일, 미보고 스캐너 파트너 확인 요청 1영업일"
-        timestamptz result_due_at "분쟁 결과 10영업일, 환급 3영업일, 추가 검증 이의 결과 10영업일, 현장 건 3영업일, 배상 대기 10영업일(docs/design/d5 §7.6, 수치 [가정], ADR-0062). 문의 답변 3영업일, 게시물 신고 결과 3영업일, 권리 침해 삭제 요청과 불법 촬영물 사유 신고의 판단 1영업일(수치 [가정], ADR-0066)"
-        text status "OPEN|IN_PROGRESS|RESOLVED. 열린 건에서 (kind, target_ref)는 종류와 관계없이 하나다(ADR-0086, ADR-0108. 2026-11-23 모든 종류로 넓혔다, ADR-0364 결정 4). 해결은 끝이다(다시 고치면 409)"
-        timestamptz next_due_at "진행 경과 기한과 결과 기한 중 이른 것, STORED 생성 열. NOT NULL DEFAULT 'infinity'라 두 기한이 모두 없는 건도 목록에 든다(소유자 결정 2026-11-11, open-items 93번). 정렬은 처리함 목록 순서(ADR-0086)이고, 'infinity'인 건은 목록 끝에 온다(§5.1·§5.2 커서 정렬 칸 NOT NULL)"
-        uuid assignee
-        bigint version "건 상태의 판 번호. 상태·결과·배정이 바뀔 때마다 1 오른다(PATCH의 If-Match·ETag 값, ADR-0364 결정 5). identity.proto SetAccountHold의 source_version, queue.proto ResolveVerificationAppeal의 case_version, trust.proto ApplyLabel의 source_version(CS 처리함 건일 때)이 이 값이다(추천 적용 2026-10-30)"
-        text category "건 요청의 category(문의 유형, 신고 사유, 소명 대상 종류, DEDUCTION_GAP·ENTRY_AFTER_CANCEL 같은 세부, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364)"
-        text result_note "해결 메모(1~2,000자, 평문). 해결할 때 필수. 감사 체인에는 본문을 남기지 않는다(추천 적용 2026-11-23, ADR-0364 결정 5)"
-        timestamptz resolved_at "해결한 시각"
-        timestamptz due_soon_alerted_for "기한 1영업일 전 경보(CS_CASE_DUE_SOON)를 연 기한 값. next_due_at과 같으면 다시 열지 않는다(ADR-0364 결정 3)"
-        timestamptz overdue_alerted_for "기한 넘김 경보(CS_CASE_OVERDUE)를 연 기한 값"
-    }
-    cs_case_dispatch {
-        uuid case_id PK "보낼 호출의 건(cs_case, 외래키). 기본 키 (case_id, call)"
-        text call PK "APPEAL_COPY|ACCOUNT_HOLD_OPEN|QUEUE_RESOLVE|TRUST_LABEL|ACCOUNT_HOLD_CLOSE. 앞 둘은 VERIFICATION_APPEAL 건을 처음 열 때, 뒤 셋(기각은 TRUST_LABEL 없이 둘)은 결정할 때 건 갱신과 같은 트랜잭션에 넣는다(추천 적용 2026-11-23, 기능 F-06-7, ADR-0364 결정 9, docs/features/bot-defense.md §12 'CS 처리 첫 구현', ops 0031)"
-        bigint source_version "보낼 판 번호(cs_case.version). ACCOUNT_HOLD_OPEN·APPEAL_COPY는 연 때의 판, 결정 셋은 해결한 새 판. 다시 보내도 같은 값이다"
-        text state "PENDING|APPLIED|FAILED. FAILED도 다시 보낼 수 있는 실패면 배경 작업이 계속 보낸다"
-        int attempts "보낸 횟수(0 이상)"
-        timestamptz next_attempt_at "다음에 보낼 시각. APPLIED면 NULL"
-        timestamptz claimed_until "보내는 쪽이 잡아 둔 끝 시각(겹쳐 보내지 않게, 30초 [가정]). 지나면 다른 쪽이 다시 잡는다"
-        text last_error "마지막 실패의 gRPC 상태 이름이나 APPEAL_CONTENT_MISSING·NOT_CONFIGURED. 받은 값·오류 원문은 두지 않는다"
-        text result "반영했을 때의 답(QUEUE_RESOLVE: APPLIED|UNCHANGED|NOT_ISOLATED, TRUST_LABEL·ACCOUNT_HOLD_*: CHANGED|UNCHANGED, APPEAL_COPY: COPIED)"
-        timestamptz failed_alerted_at "반영 실패 경보 CS_CASE_DISPATCH_FAILED를 연 시각. 반영되면 경보를 풀고 지운다"
-        timestamptz created_at
-        timestamptz updated_at
-    }
-    cs_case_request {
-        text event_key PK "건 요청(support.cases-requested·내부 HTTP)의 eventKey(계약은 UUID, 내부 HTTP의 옛 호출자는 글). 한 번만 적어 해결된 건의 사건이 다시 와도 새 건을 열지 않는다(추천 적용 2026-11-23, ADR-0364 결정 4). VERIFICATION_APPEAL은 이의 ID마다 건 하나라, 같은 이의의 다른 eventKey도 그 건으로 적고 새 건을 열지 않는다(시험 리뷰 1 뒤 정함, F-06-7)"
-        uuid case_id "그 요청이 열거나 찾은 cs_case(같은 논리 DB, 외래키)"
-        text kind "요청 종류"
-        timestamptz received_at
-    }
-    booking_restriction {
-        uuid id PK
-        uuid account_id
-        text reason_code "사유 코드. FRAUD는 부정 예매 이용 제한이고 걸기·풀기가 모두 POL-038 ⑪의 2인 승인이다(POL-046 ⑥, 추천 적용 2026-10-31, ADR-0171)"
-        uuid fraud_case_id "reason_code FRAUD일 때 그 사건"
-        uuid confirmed_by "cs_lead. FRAUD면 승인한 commander"
-        timestamptz starts_at
-        timestamptz ends_at
-        timestamptz appeal_due_at "1일 이상"
-        text status "ACTIVE|LIFTED|EXPIRED"
-        bigint version "판 번호. 계정마다 늘어나기만 한다(새 제한의 판은 그 계정의 앞선 제한보다 크다). SetBookingRestriction·SetBookingRestrictionView가 싣고, 계정 단위 사본(q:rst·s:rst·sup:rst)이 이 값으로 늦게 온 것을 거른다(추천 적용 2026-10-30)"
     }
     decision_record {
         uuid id PK
@@ -3044,6 +2962,105 @@ erDiagram
         uuid requester_ref "가명 참조"
         smallint round "0은 명령의 승인·거부, 1 이상은 그 회차 되돌리기 요청의 승인·거부(추천 적용 2026-11-21, BAT-355, 마이그레이션 ops 0021)"
         timestamptz approved_at
+    }
+    command_actor {
+        uuid actor_ref PK
+        uuid command_id "UNIQUE (command_id, round, admin_account_id) WHERE side가 REQUESTER·APPROVER: 같은 사람 두 번·요청자 본인 승인 금지(ADR-0086의 검사를 옮김. 회차는 추천 적용 2026-11-21, ADR-0340 결정 8)"
+        smallint round "0은 명령, 되돌리기 요청마다 1씩 오른다(추천 적용 2026-11-21, ADR-0340 결정 8)"
+        text side "REQUESTER|APPROVER|ACTOR. ACTOR는 연장·재시도·되돌림 실행처럼 유일 제약이 없는 행위(ADR-0340 결정 8)"
+        uuid admin_account_id
+        timestamptz recorded_at "3년 [가정] 뒤 행을 지운다. 기록·체인은 고치지 않는다(ADR-0149)"
+        uuid delete_hold_ref "optional, 삭제 보류 근거 건 ID(수사 요청·진행 중 분쟁)"
+    }
+```
+
+**⑦-2 CS·부정 예매 조사·증거**
+
+다른 그림에서 컬럼을 적은 표: `account`, `admin_account`, `event`.
+
+```mermaid
+erDiagram
+    verification_case }o--|| account : ""
+    cs_case ||--o{ cs_case_request : "받은 건 요청(eventKey 한 번)"
+    cs_case ||--o| verification_case : "추가 검증 이의 건의 내용·결정(F-06-7)"
+    cs_case ||--o{ cs_case_dispatch : "보낼 호출(F-06-7)"
+    account ||--o{ booking_restriction : "예매 제한"
+    event ||--o{ fraud_snapshot : "기록 고정(추천 적용 2026-10-31, ADR-0171)"
+    event ||--o{ fraud_cluster_run : "후보 계산 실행"
+    fraud_cluster_run ||--o{ fraud_cluster : "그 실행의 묶음"
+    fraud_cluster ||--|{ fraud_cluster_member : ""
+    fraud_cluster ||--o| fraud_case : "사건(묶음마다 하나)"
+    fraud_case ||--o{ fraud_case_event : "사건 기록"
+    fraud_case ||--o{ fraud_graph_node : "연결 그래프 점의 무작위 ID 대응표(추천 적용 2026-10-31, ADR-0171)"
+    event ||--o{ external_post : "외부 게시물"
+    fraud_case ||--o{ evidence_bundle : "증거 묶음"
+    evidence_bundle ||--o{ evidence_custody_log : "관리 연속성"
+    evidence_bundle ||--o{ evidence_export : "내보내기"
+    admin_account ||--o{ fraud_case : "담당 조사관"
+    verification_case {
+        uuid id PK "이의 ID(queue-svc가 접수 때 만든 UUID, CaseRequested.sourceId = cs_case.target_ref)"
+        uuid case_id "그 VERIFICATION_APPEAL 건(cs_case, 같은 논리 DB, 외래키, UNIQUE). 건을 처음 열 때 같은 트랜잭션에 내용 없이 넣는다(추천 적용 2026-11-23, 기능 F-06-7, ADR-0364 결정 9, ops 0031)"
+        uuid event_id "이의를 낸 회차. 내용을 옮기기 전에는 NULL"
+        uuid account_id "이의를 낸 계정(identity SetAccountHold에 싣는다). 내용을 옮기기 전에는 NULL"
+        text pid "사람 식별값(trust ApplyLabel에 싣는다). queue-svc 보관(판매 종료 + 7일)이 끝난 뒤에도 라벨 반영을 다시 보내려고 둔다. API 응답·운영 로그·감사 기록에 싣지 않는다(로그는 pidRef, 추천 적용 2026-11-23, F-06-7)"
+        text appeal_text "이의 글(NFC 정규화 뒤 0~1,000자, 평문). 빈 글은 설명 요구만이다. 내용을 옮기기 전에는 NULL"
+        text reason_category "격리 때 이용자에게 보인 사유 범주(trust.proto ReasonCategory 이름에서 REASON_CATEGORY_를 뺀 값)"
+        timestamptz received_at "이의 접수 시각"
+        text status "PENDING|RUNNING|PASSED|FAILED|SKIPPED(소유자 결정 2026-11-11, open-items 101번). 읽는 법(추천 적용 2026-11-23, F-06-7): PENDING 결정 전, RUNNING 결정 뒤 보낼 호출이 남음, PASSED 보낼 호출이 모두 반영됨, FAILED 반영 실패가 하나라도 있음, SKIPPED 옮기기 전에 queue-svc 보관이 끝나 내용이 없음(결정 전에만)"
+        text appeal_result "NULL|ACCEPTED|REJECTED(결정 결과)"
+        uuid decided_by "결정한 관리 계정 ID(cs_agent·cs_lead)"
+        timestamptz decided_at "결정 시각"
+        text block_list_change "NULL|NONE|REMOVED|DEVICE_NOT_FOUND. 인정의 ApplyLabel 응답 block_list(Q-T48 ②). 기기 가명은 ops-svc에 오지 않아 두지 않는다"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    cs_case {
+        uuid id PK
+        text kind "UNKNOWN_PAYMENT|REFUND_FAILED|FLAGGED|REFUND_ACCOUNT_PENDING|COMPENSATION_PENDING|ABUSE_FLAG|DISPUTE|JUDGEMENT_PENDING|STATEMENT_DISPUTE|SELLER_KYC_REQUIRED|PAYOUT_ERROR|PAYOUT_FAILED|PAYOUT_DELAYED|PORTONE_PAYOUT_EXECUTION|SCANNER_UNREPORTED|KOPIS_REPORT_FAILED|VERIFICATION_APPEAL|APPROVAL_EXECUTION_FAILED|RETURN_DELAYED|MINOR_CONTRACT_CANCEL|INQUIRY|CONTENT_REPORT|RIGHTS_REQUEST|TICKET_NOT_ISSUED|PORTONE_LEDGER_MISMATCH|PG_BALANCE_MISMATCH|APPEAL|FRAUD_OBJECTION_COMPENSATION|CHARGED_ON_CLOSED_ORDER. CHARGED_ON_CLOSED_ORDER는 닫힌 주문에 과금(대상 = 주문 ID, category = 과금 사건 종류, 확인 4시간 [가정], 시스템 잘못 환불로 닫는다, PRF-175, ADR-0400). FRAUD_OBJECTION_COMPENSATION은 부정 예매 이의 보상(이의가 인정된 표 취소에서 같은 좌석도 같은 등급 남은 좌석도 없어 우선 구매를 줄 수 없을 때 ops-svc가 만든다. 처리는 cs_lead, 3영업일 [가정], POL-046 ⑦, 추천 적용 2026-10-31, ADR-0171). APPEAL은 소명(예매 제한·양도 회수 대상 팬의 사정 설명. core-svc support 모듈이 받아 건을 요청한다, 추천 적용 2026-10-30). INQUIRY는 고객 문의, CONTENT_REPORT는 게시물 신고, RIGHTS_REQUEST는 권리 침해 삭제 요청(ADR-0066). TICKET_NOT_ISSUED는 결제 뒤 미발권(발권 기한 초과 또는 다시 보내도 같은 오류, ADR-0106). PORTONE_LEDGER_MISMATCH는 포트원 원장 불일치(지급과 이어지지 않거나 다른 출금, 콘솔에서 바뀐 파트너 정산 계좌, 이체 원장과 다른 잔액 입력, ADR-0108). PG_BALANCE_MISMATCH는 결제사·상점별 지급대행 잔액 대사 차이(docs/features/settlement.md §5.5, 기술 검토 중간-043)"
+        text target_ref "문의 건은 inquiry ID, 신고 건은 신고된 후기 ID, 소명 건은 appeal ID(core 논리 DB), 포트원 원장 불일치는 포트원 이체 ID·파트너 ID·지급 묶음 ID"
+        timestamptz progress_due_at "분쟁 진행 경과 3영업일, 미보고 스캐너 파트너 확인 요청 1영업일"
+        timestamptz result_due_at "분쟁 결과 10영업일, 환급 3영업일, 추가 검증 이의 결과 10영업일, 현장 건 3영업일, 배상 대기 10영업일(docs/design/d5 §7.6, 수치 [가정], ADR-0062). 문의 답변 3영업일, 게시물 신고 결과 3영업일, 권리 침해 삭제 요청과 불법 촬영물 사유 신고의 판단 1영업일(수치 [가정], ADR-0066)"
+        text status "OPEN|IN_PROGRESS|RESOLVED. 열린 건에서 (kind, target_ref)는 종류와 관계없이 하나다(ADR-0086, ADR-0108. 2026-11-23 모든 종류로 넓혔다, ADR-0364 결정 4). 해결은 끝이다(다시 고치면 409)"
+        timestamptz next_due_at "진행 경과 기한과 결과 기한 중 이른 것, STORED 생성 열. NOT NULL DEFAULT 'infinity'라 두 기한이 모두 없는 건도 목록에 든다(소유자 결정 2026-11-11, open-items 93번). 정렬은 처리함 목록 순서(ADR-0086)이고, 'infinity'인 건은 목록 끝에 온다(§5.1·§5.2 커서 정렬 칸 NOT NULL)"
+        uuid assignee
+        bigint version "건 상태의 판 번호. 상태·결과·배정이 바뀔 때마다 1 오른다(PATCH의 If-Match·ETag 값, ADR-0364 결정 5). identity.proto SetAccountHold의 source_version, queue.proto ResolveVerificationAppeal의 case_version, trust.proto ApplyLabel의 source_version(CS 처리함 건일 때)이 이 값이다(추천 적용 2026-10-30)"
+        text category "건 요청의 category(문의 유형, 신고 사유, 소명 대상 종류, DEDUCTION_GAP·ENTRY_AFTER_CANCEL 같은 세부, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364)"
+        text result_note "해결 메모(1~2,000자, 평문). 해결할 때 필수. 감사 체인에는 본문을 남기지 않는다(추천 적용 2026-11-23, ADR-0364 결정 5)"
+        timestamptz resolved_at "해결한 시각"
+        timestamptz due_soon_alerted_for "기한 1영업일 전 경보(CS_CASE_DUE_SOON)를 연 기한 값. next_due_at과 같으면 다시 열지 않는다(ADR-0364 결정 3)"
+        timestamptz overdue_alerted_for "기한 넘김 경보(CS_CASE_OVERDUE)를 연 기한 값"
+    }
+    cs_case_dispatch {
+        uuid case_id PK "보낼 호출의 건(cs_case, 외래키). 기본 키 (case_id, call)"
+        text call PK "APPEAL_COPY|ACCOUNT_HOLD_OPEN|QUEUE_RESOLVE|TRUST_LABEL|ACCOUNT_HOLD_CLOSE. 앞 둘은 VERIFICATION_APPEAL 건을 처음 열 때, 뒤 셋(기각은 TRUST_LABEL 없이 둘)은 결정할 때 건 갱신과 같은 트랜잭션에 넣는다(추천 적용 2026-11-23, 기능 F-06-7, ADR-0364 결정 9, docs/features/bot-defense.md §12 'CS 처리 첫 구현', ops 0031)"
+        bigint source_version "보낼 판 번호(cs_case.version). ACCOUNT_HOLD_OPEN·APPEAL_COPY는 연 때의 판, 결정 셋은 해결한 새 판. 다시 보내도 같은 값이다"
+        text state "PENDING|APPLIED|FAILED. FAILED도 다시 보낼 수 있는 실패면 배경 작업이 계속 보낸다"
+        int attempts "보낸 횟수(0 이상)"
+        timestamptz next_attempt_at "다음에 보낼 시각. APPLIED면 NULL"
+        timestamptz claimed_until "보내는 쪽이 잡아 둔 끝 시각(겹쳐 보내지 않게, 30초 [가정]). 지나면 다른 쪽이 다시 잡는다"
+        text last_error "마지막 실패의 gRPC 상태 이름이나 APPEAL_CONTENT_MISSING·NOT_CONFIGURED. 받은 값·오류 원문은 두지 않는다"
+        text result "반영했을 때의 답(QUEUE_RESOLVE: APPLIED|UNCHANGED|NOT_ISOLATED, TRUST_LABEL·ACCOUNT_HOLD_*: CHANGED|UNCHANGED, APPEAL_COPY: COPIED)"
+        timestamptz failed_alerted_at "반영 실패 경보 CS_CASE_DISPATCH_FAILED를 연 시각. 반영되면 경보를 풀고 지운다"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    cs_case_request {
+        text event_key PK "건 요청(support.cases-requested·내부 HTTP)의 eventKey(계약은 UUID, 내부 HTTP의 옛 호출자는 글). 한 번만 적어 해결된 건의 사건이 다시 와도 새 건을 열지 않는다(추천 적용 2026-11-23, ADR-0364 결정 4). VERIFICATION_APPEAL은 이의 ID마다 건 하나라, 같은 이의의 다른 eventKey도 그 건으로 적고 새 건을 열지 않는다(시험 리뷰 1 뒤 정함, F-06-7)"
+        uuid case_id "그 요청이 열거나 찾은 cs_case(같은 논리 DB, 외래키)"
+        text kind "요청 종류"
+        timestamptz received_at
+    }
+    booking_restriction {
+        uuid id PK
+        uuid account_id
+        text reason_code "사유 코드. FRAUD는 부정 예매 이용 제한이고 걸기·풀기가 모두 POL-038 ⑪의 2인 승인이다(POL-046 ⑥, 추천 적용 2026-10-31, ADR-0171)"
+        uuid fraud_case_id "reason_code FRAUD일 때 그 사건"
+        uuid confirmed_by "cs_lead. FRAUD면 승인한 commander"
+        timestamptz starts_at
+        timestamptz ends_at
+        timestamptz appeal_due_at "1일 이상"
+        text status "ACTIVE|LIFTED|EXPIRED"
+        bigint version "판 번호. 계정마다 늘어나기만 한다(새 제한의 판은 그 계정의 앞선 제한보다 크다). SetBookingRestriction·SetBookingRestrictionView가 싣고, 계정 단위 사본(q:rst·s:rst·sup:rst)이 이 값으로 늦게 온 것을 거른다(추천 적용 2026-10-30)"
     }
     fraud_snapshot {
         uuid event_id PK "기록 고정(추천 적용 2026-10-31, ADR-0171 결정 6). 온세일 윈도우가 끝나면(T+60분) ops-svc 조사 모듈이 그 회차 조사 저장소 inv의 행을 정해진 순서로 읽어 해시를 남긴다"
@@ -3201,15 +3218,6 @@ erDiagram
         uuid actor_id
         timestamptz created_at
     }
-    command_actor {
-        uuid actor_ref PK
-        uuid command_id "UNIQUE (command_id, round, admin_account_id) WHERE side가 REQUESTER·APPROVER: 같은 사람 두 번·요청자 본인 승인 금지(ADR-0086의 검사를 옮김. 회차는 추천 적용 2026-11-21, ADR-0340 결정 8)"
-        smallint round "0은 명령, 되돌리기 요청마다 1씩 오른다(추천 적용 2026-11-21, ADR-0340 결정 8)"
-        text side "REQUESTER|APPROVER|ACTOR. ACTOR는 연장·재시도·되돌림 실행처럼 유일 제약이 없는 행위(ADR-0340 결정 8)"
-        uuid admin_account_id
-        timestamptz recorded_at "3년 [가정] 뒤 행을 지운다. 기록·체인은 고치지 않는다(ADR-0149)"
-        uuid delete_hold_ref "optional, 삭제 보류 근거 건 ID(수사 요청·진행 중 분쟁)"
-    }
 ```
 
 **법정 원본 표(`compliance_document`, F-07-11)**: 통보 공문·자료 요청서·법원 허가서와 승인 뒤 만든 제출 파일의 메타데이터만 둔다. 칸은 `kind`(OFFICIAL_LETTER·COURT_WARRANT·SUBMISSION_FILE·TAKEDOWN_REPORT. TAKEDOWN_REPORT는 차단·철회 뒤 서버가 만드는 통보 조치 결과서 CSV이고 `scan_status`는 CLEAN이다, ops 0053, LCH-160, ADR-0400), `media_type`(PDF·CSV·XLSX), `size_bytes`(20MB [가정]까지), `sha256`, `scan_status`(PENDING·CLEAN·THREAT. CLEAN일 때만 내려준다), `original_name`(정화한 파일 이름, 메타데이터로만), `object_key`(서버가 만든 키), `uploaded_by`, `uploaded_at`이다. 원본 바이트는 DB에 넣지 않고 격리 버킷(S3)에 둔다(ADR-0159 결정 9).
@@ -3348,7 +3356,7 @@ erDiagram
 - `attendee_export_audit`(0019, 0021): 2026-11-16 W7-audit A2-19에서 명단 보기·내려받기 접속기록으로 넓혔던 표다(칸은 두 마이그레이션 원문과 git 기록이 말한다). 소유자 결정 2026-11-16 OPEN[43](ADR-0278)으로 접속기록을 ops-svc 감사 저장소 `admin_data_access`로 옮겨, 이 표에는 더 쓰지 않는다. 표와 `core_partner` 권한(`SELECT`·`INSERT`)은 이전 판(N-1) 코드가 배포 창 동안 쓰도록 남기고, 다음 출시 마이그레이션이 표를 지운다. 그러면 0021의 `NOT VALID` CHECK를 `VALIDATE`하고 `source_ip` CHECK를 더할 일도 없어진다. 운영 전이라 옮길 행이 없다. 운영 뒤에 이런 이동을 하면 표를 지우기 전에 남은 행을 사건으로 다시 내는 일회 작업이 먼저다(추천 적용 2026-11-16, W8-audit2b).
 - 접속기록(소유자 결정 2026-11-16 OPEN[43], ADR-0278, 세부는 추천 적용 2026-11-16, W8-audit2b): 명단 보기 한 페이지와 내려받기 한 번마다 core-svc export 모듈이 사건 `DataAccessed`(docs/api/asyncapi.yaml `audit.data-accessed`)를 core Outbox에 쓴다. 보기는 Outbox 한 줄의 트랜잭션, 내려받기는 `attendee_export` 행과 Outbox 행을 한 트랜잭션에 넣는다(Outbox가 마지막 문장, ADR-0116 결정 3). 사건을 만들 칸(행위자·역할·회차·건수·접속지 등)이 빠지거나 계약에 맞지 않으면 트랜잭션을 열기 전에 실패하고, 어느 쪽이든 실패하면 명단·파일을 주지 않는다(docs/features/settlement.md §9). 보기 사건의 `eventKey`는 새 UUIDv7, 내려받기 사건은 `attendee_export.id`다. 행위자의 표시 이름은 사건에 싣지 않는다(식별자는 계정 ID). `core_partner`에는 `outbox` 넣기와 시퀀스 `outbox_seq` 사용만 더 준다(읽기·고치기·지우기 없음). ops-svc가 사건을 받아 아래 '관리 계정 개인정보 열람·내려받기 기록'에 쓴다.
 
-**관리 계정 개인정보 열람·내려받기 기록(`admin_data_access`, ops 논리 DB, 칸은 위 ⑦ 그림. 소유자 결정 2026-11-16 OPEN[43](ADR-0278)으로 처음 만들고 세부는 추천 적용 2026-11-16, W8-audit2b)**: 관리 계정(운영자·CS·파트너)의 개인정보 접속기록이다. 고시의 접속기록 항목(계정·접속일시·접속지 정보·처리한 정보주체 정보·수행업무, docs/security/internal-management-plan.md §4.5)을 `admin_account_id`, `occurred_at`, `source_ip`, 회차·`filter`·`target_count`, `action`과 `reason`으로 채운다.
+**관리 계정 개인정보 열람·내려받기 기록(`admin_data_access`, ops 논리 DB, 칸은 위 ⑦-1 그림. 소유자 결정 2026-11-16 OPEN[43](ADR-0278)으로 처음 만들고 세부는 추천 적용 2026-11-16, W8-audit2b)**: 관리 계정(운영자·CS·파트너)의 개인정보 접속기록이다. 고시의 접속기록 항목(계정·접속일시·접속지 정보·처리한 정보주체 정보·수행업무, docs/security/internal-management-plan.md §4.5)을 `admin_account_id`, `occurred_at`, `source_ip`, 회차·`filter`·`target_count`, `action`과 `reason`으로 채운다.
 
 - 들어오는 길: 다른 서비스의 기록은 사건 `audit.data-accessed`로 받는다(지금은 core-svc의 파트너 명단 보기·내려받기). ops-svc 안에서 생기는 기록(가린 값 열기 등)은 그 트랜잭션에서 같은 함수로 쓴다. `id`는 사건의 `eventKey`라 같은 사건을 다시 받아도 한 행이다. 같은 `id`에 내용이 다른 사건이 오면 쓰지 않고 보류한다(docs/streaming.md §2.6 'ops-svc 소비자').
 - 같은 트랜잭션: 행 넣기와 감사 체인 기록(`audit_chain`, `record_type` `ADMIN_DATA_ACCESS_RECORDED`, `record_id` = 행 ID)을 한 트랜잭션에 쓴다. 체인 기록의 내용(`record_json`의 payload)은 행의 정규화 JSON SHA-256 하나뿐이고, 접속지·커서 원문을 체인에 복사하지 않는다. 체인 검증의 원본 대조가 지금 행으로 해시를 다시 계산해 고친 행을 찾는다(docs/features/control-tower.md §7).
@@ -3360,7 +3368,7 @@ erDiagram
 
 **부정 예매 사후 조사의 표(추천 적용 2026-10-31, ADR-0171 결정 2·4·5)**: 판매가 끝난 뒤 실제 기록으로 부정 예매(약관이 정하는 매크로·대기열 우회·보안문자 우회·명의 대여·매수 제한 회피, POL-046)를 묶어 찾고 사람이 소명·2인 승인을 거쳐 조치하는 데 쓰는 표다. 조사 갈래(실명 계정·주문·결제·접속)와 연구 갈래(분석 저장소의 회차 가명 사건)를 잇는 키, 한 화면에서 같이 보는 동선, 서로 옮기는 파일을 두지 않는다(결정 2).
 
-- **ops DB(PostgreSQL)의 조사 모듈 표**: `fraud_snapshot`·`fraud_cluster_run`·`fraud_cluster`·`fraud_cluster_member`·`fraud_case`·`fraud_case_event`·`fraud_graph_node`·`external_post`·`evidence_bundle`·`evidence_custody_log`·`evidence_export`(칸은 위 ⑦ 그림). 사건 상태 모형·후보 규칙·해시 계산법은 docs/features/forensic-replay.md가, 조사 API는 openapi `/v1/ops/fraud-*`·`/v1/ops/external-posts`·`/v1/ops/evidence-bundles`가 정본이다. 외부 게시물 캡처와 증거 묶음 파일은 S3 증거 버킷에 둔다(버킷 설정은 docs/infra.md §9 '증거 버킷', 키는 docs/security/secrets-and-keys.md '증거 저장소 KMS 키', 항목별 보호는 docs/security/data-classification.md가 정본이다, 2026-10-31 FRN-040).
+- **ops DB(PostgreSQL)의 조사 모듈 표**: `fraud_snapshot`·`fraud_cluster_run`·`fraud_cluster`·`fraud_cluster_member`·`fraud_case`·`fraud_case_event`·`fraud_graph_node`·`external_post`·`evidence_bundle`·`evidence_custody_log`·`evidence_export`(칸은 위 ⑦-2 그림). 사건 상태 모형·후보 규칙·해시 계산법은 docs/features/forensic-replay.md가, 조사 API는 openapi `/v1/ops/fraud-*`·`/v1/ops/external-posts`·`/v1/ops/evidence-bundles`가 정본이다. 외부 게시물 캡처와 증거 묶음 파일은 S3 증거 버킷에 둔다(버킷 설정은 docs/infra.md §9 '증거 버킷', 키는 docs/security/secrets-and-keys.md '증거 저장소 KMS 키', 항목별 보호는 docs/security/data-classification.md가 정본이다, 2026-10-31 FRN-040).
 - **다른 서비스 DB에 더한 칸**: identity `device.device_ref`(기기 키 통일)·`account_contact_ref`·`identity_conflict_attempt`, ticket `ticket.fraud_lock_case_id`·`fraud_lock_version`·`fraud_transfer_lock`, purchase `seat_hold.held_at`·`order_cancellation.reason` FRAUD, payment `payment.payment_method_ref`·`card_bin`, ops `admin_designation.kind` FRAUD_INVESTIGATOR·`approval_request.kind` FRAUD_ACTION·`booking_restriction.reason_code` FRAUD, core `appeal.kind` FRAUD_CASE.
 - **조사 저장소(ClickHouse DB `inv`)**: 분석 저장소(`bronze`·`silver`·`gold`)·관제 실시간 표(`rt`)·법정 접속기록 DB와 따로 둔 데이터베이스다. 적재는 `inv-ingest`(docs/streaming.md §6.4)만 한다. 모든 표는 회차로 나누고(`PARTITION BY event_id`), 행마다 `retain_until`(그 회차 공연일 + 30일 [가정], 법률 확인 36번)을 싣는다. 판매일과 공연일이 멀어도 판매 때 행동과 공연 날 양도·입장을 잇게 하려는 기간이다(결정 5). 기준을 공연 전체의 종료일이 아니라 그 회차 공연일로 둔 것은 긴 공연에서 보존이 몇 달씩 늘어나지 않게 하려는 것이다(추천 적용 2026-10-31, ADR-0173). 지우기는 ops-svc 파기 작업 `inv-partition-purge`가 맡는다. 하루 한 번 [가정] `retain_until`이 지난 회차를 찾아 그 회차 파티션을 표마다 `DROP PARTITION`으로 지우고, 지운 회차·표·행 수·시각을 운영 사건 줄 `ops_event`(`INV_PARTITION_PURGE`, docs/observability.md §7)와 파기 감사 로그(FR-044, docs/security/data-classification.md)에 남긴다. 이 기록은 ops DB 사용자 `ops_purge_writer`(파기 감사 로그에 INSERT만. `ops_event`는 DB 표가 아니라 로그 줄로 남긴다)로 쓴다(추천 적용 2026-10-31, ADR-0173). 실패하면 다음 실행이 다시 지우고 경보를 낸다(docs/observability.md). `TTL retain_until DELETE`는 보조다. TTL은 백그라운드 병합 때 지워져 지우는 때가 보장되지 않기 때문이다(ADR-0173 결정 7(추천 적용 2026-10-31, ADR-0173)). 공연 날짜가 바뀌면 정비 잡이 그 파티션의 `retain_until`을 고친다. 한 번에 남는 파티션은 판매 중이거나 공연일 30일 안인 회차뿐이라 수백 개 [추정]다.
 
