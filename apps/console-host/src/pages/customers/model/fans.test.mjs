@@ -102,3 +102,8 @@ test('F-06-5 ③ 시각은 KST로 보이고 금액은 원 단위다', () => {
   assert.equal(m.statusLabel('ACTIVE'), '정상');
   assert.equal(m.caseKindLabel('STATEMENT_DISPUTE'), '정산 이의');
 });
+
+// PRF-175 잔여 2026-12-03(ADR-0400): 팬의 '문의·건' 표에도 닫힌 주문에 과금 건이 이름으로 나온다(d5 §7.6 건 종류 표의 이름, 영문 상수를 그리지 않는다)
+test('P-T39 ④ PRF-175 ⑧ 팬 조회 문의·건 표의 닫힌 주문에 과금 건 이름', () => {
+  assert.equal(m.caseKindLabel('CHARGED_ON_CLOSED_ORDER'), '닫힌 주문에 과금');
+});

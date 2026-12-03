@@ -220,7 +220,38 @@ export function validateFindingResolution(d: { reason?: string; action?: string 
   return null;
 }
 
-export const COMPLIANCE_ACTIONS = ['register', 'takedown', 'withdraw', 'extract', 'approve', 'reject', 'submit', 'determine', 'file', 'close', 'completeReview', 'resolveFinding', 'selfResolve'] as const;
+/** 법정 조치 문서 종류 이름(openapi ComplianceDocument.kind 설명, ADR-0400 결정 5). 모르는 종류는 '문서' */
+export const DOCUMENT_KIND_LABELS: Readonly<Record<string, string>> = {
+  OFFICIAL_LETTER: '공문 원본',
+  COURT_WARRANT: '법원 허가서',
+  SUBMISSION_FILE: '제출 파일',
+  TAKEDOWN_REPORT: '조치 결과서',
+};
+const SCAN_LABELS: Readonly<Record<string, string>> = { PENDING: '검사 중', CLEAN: '위협 없음', THREAT: '위협 발견' };
+
+export interface DocumentRow {
+  readonly documentId: string;
+  readonly kind: string;
+  readonly label: string;
+  readonly scan: string;
+  readonly uploadedAt: string;
+}
+
+/** 통보 상세 `documents`(FULL만) → 화면 줄. 해시·크기·형식은 옮기지 않고, ID 없는 줄은 내려받을 수 없어 버린다 */
+export function noticeDocumentRows(documents: unknown): DocumentRow[] {
+  if (!Array.isArray(documents)) return [];
+  return documents.flatMap((d): DocumentRow[] => {
+    if (typeof d !== 'object' || d === null) return [];
+    const v = d as Record<string, unknown>;
+    const documentId = str(v.documentId);
+    if (documentId === '') return [];
+    const kind = str(v.kind);
+    const scan = str(v.scanStatus);
+    return [{ documentId, kind, label: Object.hasOwn(DOCUMENT_KIND_LABELS, kind) ? DOCUMENT_KIND_LABELS[kind] : '문서', scan: Object.hasOwn(SCAN_LABELS, scan) ? SCAN_LABELS[scan] : scan, uploadedAt: str(v.uploadedAt) }];
+  });
+}
+
+export const COMPLIANCE_ACTIONS = ['register', 'takedown', 'withdraw', 'extract', 'approve', 'reject', 'submit', 'determine', 'file', 'close', 'completeReview', 'resolveFinding', 'selfResolve', 'regenerateReport', 'viewEvidence'] as const;
 export type ComplianceAction = (typeof COMPLIANCE_ACTIONS)[number];
 export interface Availability {
   enabled: boolean;
@@ -299,6 +330,13 @@ export function actionAvailability(o: {
         ? allowed
         : blocked(phone ? PHONE_WHY : self && !o.demo ? '본인 접속기록은 다른 commander가 점검하고 종결합니다.' : '이상 건 종결은 commander만 합니다'),
     selfResolve: o.demo && o.role === 'commander' && !phone && self ? allowed : blocked(self && !o.demo ? '본인 접속기록은 다른 commander가 점검하고 종결합니다.' : '데모 환경의 본인 이상 건에만 쓸 수 있습니다'),
+    // 조치 결과서 다시 만들기(openapi createOpsComplianceNoticeActionReport: operator·commander, OPEN 통보는 409, ADR-0400 결정 7). 이유 글은 [가정]
+    regenerateReport:
+      write && full && o.tab === 'requests' && (status === 'TAKEN_DOWN' || status === 'WITHDRAWN')
+        ? allowed
+        : blocked(phone ? PHONE_WHY : !writeRole ? '조치 결과서는 operator 이상이 다시 만듭니다' : !full ? '건 요약만 보이는 역할은 결과서를 만들 수 없습니다' : '노출을 차단한 뒤에 결과서를 만들 수 있습니다'),
+    // 이상 건 근거 읽기(openapi getOpsComplianceAccessFindingEvidence: commander만, ADR-0405 결정 3). 조회라 휴대폰도 연다. 이유 글은 [가정]
+    viewEvidence: o.role === 'commander' && o.tab === 'access-reviews' ? allowed : blocked('이상 건 근거는 commander만 봅니다'),
   };
   return out;
 }

@@ -332,3 +332,43 @@ test('B-T28 ⑦ appealPanelOf: 반영 실패 배너는 마지막 오류로 두 �
   }
   assert.deepEqual([failed('UNAVAILABLE').rows[1].badge.label, failed('UNAVAILABLE').rows[1].badge.tone], ['반영 실패', 'danger']);
 });
+
+// PRF-175 잔여 2026-12-03(ADR-0400): 닫힌 주문에 과금(CHARGED_ON_CLOSED_ORDER) 건도 미발권과 같은 '시스템 잘못 환불' 경로로 닫는다.
+// 정본: docs/design/d5-screen-blueprint.md §7.6 건 종류 표('닫힌 주문에 과금' 행: 시스템 잘못 환불 요청(cs_lead 1인 승인), 다시 발권 버튼은 없다),
+// openapi createOpsCaseSystemRefund(x-peaket-roles [cs_lead], 두 종류만), createOpsCaseTicketReissue(미발권만), docs/features/transfer-refund.md §7.1.
+// 안내 글은 계획 BAT-011 '잔여 — 콘솔 CS 상세'의 [가정]이다.
+test('P-T39 ④ PRF-175 ⑤ 닫힌 주문에 과금 건의 이름은 d5 §7.6 건 종류 표의 이름이고 미발권 이름은 그대로다', () => {
+  assert.equal(kindLabel('CHARGED_ON_CLOSED_ORDER'), '닫힌 주문에 과금');
+  assert.equal(kindLabel('TICKET_NOT_ISSUED'), '결제 뒤 미발권');
+});
+
+test('P-T39 ④ PRF-175 ⑥ systemRefundPanelOf: 두 종류의 해결 전 건만 패널이고, 환불은 cs_lead만, 다시 발권은 미발권에만 있다', () => {
+  const of = need('systemRefundPanelOf');
+  assert.deepEqual(of('CHARGED_ON_CLOSED_ORDER', 'cs_lead', 'OPEN'), {
+    heading: '닫힌 주문에 과금',
+    guide: '실패·만료·보상으로 끝난 주문에 결제가 늦게 들어왔습니다. 결제자에게 상황을 알리고 시스템 잘못 환불을 요청해 결제를 취소합니다. 이 건에는 다시 발권이 없습니다. 시스템 잘못 환불은 CS 책임자 1명이 승인합니다.',
+    canReissue: false,
+    canRefund: true,
+    leadOnlyNote: null,
+  });
+  assert.deepEqual(of('TICKET_NOT_ISSUED', 'cs_lead', 'IN_PROGRESS'), {
+    heading: '결제 뒤 미발권',
+    guide: '결제자는 환불을 받을 수 있습니다. 원인을 고쳐 발권할 수 있으면 [다시 발권]으로 발권 큐에 넣고, 환불을 원하거나 발권할 수 없으면 시스템 잘못 환불을 요청합니다. 시스템 잘못 환불은 CS 책임자 1명이 승인합니다.',
+    canReissue: true,
+    canRefund: true,
+    leadOnlyNote: null,
+  });
+  // cs_agent는 환불 단추 없이 cs_lead 안내를 본다(미발권은 다시 발권만 한다)
+  for (const kind of ['CHARGED_ON_CLOSED_ORDER', 'TICKET_NOT_ISSUED']) {
+    const agent = of(kind, 'cs_agent', 'OPEN');
+    assert.equal(agent.canRefund, false, kind);
+    assert.equal(agent.leadOnlyNote, '시스템 잘못 환불 요청은 CS 책임자(cs_lead)가 합니다.', kind);
+  }
+  assert.equal(of('CHARGED_ON_CLOSED_ORDER', 'cs_agent', 'OPEN').canReissue, false);
+  assert.equal(of('TICKET_NOT_ISSUED', 'cs_agent', 'OPEN').canReissue, true);
+  // 해결된 건, CS 담당자가 아닌 역할, 그 밖 종류는 패널이 없다
+  assert.equal(of('CHARGED_ON_CLOSED_ORDER', 'cs_lead', 'RESOLVED'), null);
+  assert.equal(of('TICKET_NOT_ISSUED', 'cs_agent', 'RESOLVED'), null);
+  for (const role of ['operator', 'commander', 'viewer']) assert.equal(of('CHARGED_ON_CLOSED_ORDER', role, 'OPEN'), null, role);
+  for (const kind of ['UNKNOWN_PAYMENT', 'REFUND_FAILED', 'DISPUTE']) assert.equal(of(kind, 'cs_lead', 'OPEN'), null, kind);
+});

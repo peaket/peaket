@@ -86,6 +86,7 @@ export const ifMatchOf = (version: number): string => `"${version}"`;
 const KIND_LABELS: Readonly<Record<string, string>> = {
   UNKNOWN_PAYMENT: '결제 상태 불명',
   TICKET_NOT_ISSUED: '결제 뒤 미발권',
+  CHARGED_ON_CLOSED_ORDER: '닫힌 주문에 과금',
   REFUND_FAILED: '환급 실패',
   FLAGGED: '이상 표시',
   REFUND_ACCOUNT_PENDING: '환불 대기',
@@ -163,6 +164,45 @@ export function canActOn(role: string, kind: string): boolean {
   if (role === 'cs_agent' || role === 'cs_lead') return both || !SETTLEMENT_OPS_KINDS.has(kind);
   if (role === 'operator' || role === 'commander') return both || SETTLEMENT_OPS_KINDS.has(kind);
   return false;
+}
+
+/**
+ * '시스템 잘못 환불'로 닫는 건의 처리 패널(d5 §7.6 건 종류 표의 결제 뒤 미발권·닫힌 주문에 과금 행, ADR-0106 결정 3, ADR-0400).
+ * 환불 요청(openapi createOpsCaseSystemRefund)은 cs_lead만, 다시 발권(createOpsCaseTicketReissue)은 미발권에만 있다
+ */
+export interface SystemRefundPanel {
+  readonly heading: string;
+  readonly guide: string;
+  readonly canReissue: boolean;
+  readonly canRefund: boolean;
+  /** cs_agent에게 보이는 '환불은 cs_lead가 한다' 안내. cs_lead면 null */
+  readonly leadOnlyNote: string | null;
+}
+
+// 안내 글: 미발권은 F-06-3 글 그대로, 닫힌 주문에 과금은 d5 처리 행동 칸을 옮긴 [가정](계획 BAT-011 '잔여 — 콘솔 CS 상세')
+const SYSTEM_REFUND_GUIDES: Readonly<Record<string, { guide: string; reissue: boolean }>> = {
+  TICKET_NOT_ISSUED: {
+    guide: '결제자는 환불을 받을 수 있습니다. 원인을 고쳐 발권할 수 있으면 [다시 발권]으로 발권 큐에 넣고, 환불을 원하거나 발권할 수 없으면 시스템 잘못 환불을 요청합니다. 시스템 잘못 환불은 CS 책임자 1명이 승인합니다.',
+    reissue: true,
+  },
+  CHARGED_ON_CLOSED_ORDER: {
+    guide: '실패·만료·보상으로 끝난 주문에 결제가 늦게 들어왔습니다. 결제자에게 상황을 알리고 시스템 잘못 환불을 요청해 결제를 취소합니다. 이 건에는 다시 발권이 없습니다. 시스템 잘못 환불은 CS 책임자 1명이 승인합니다.',
+    reissue: false,
+  },
+};
+
+/** 해결 전 미발권·닫힌 주문 과금 건을 CS 담당자(cs_agent·cs_lead)가 볼 때만 패널이다. 그 밖은 null */
+export function systemRefundPanelOf(kind: string, role: string, status: CaseStatus): SystemRefundPanel | null {
+  const g = Object.hasOwn(SYSTEM_REFUND_GUIDES, kind) ? SYSTEM_REFUND_GUIDES[kind] : undefined;
+  if (!g || status === 'RESOLVED' || (role !== 'cs_agent' && role !== 'cs_lead')) return null;
+  const lead = role === 'cs_lead';
+  return {
+    heading: kindLabel(kind),
+    guide: g.guide,
+    canReissue: g.reissue,
+    canRefund: lead,
+    leadOnlyNote: lead ? null : '시스템 잘못 환불 요청은 CS 책임자(cs_lead)가 합니다.',
+  };
 }
 
 /** 승인 업무 실행 실패 건의 category별 좁힘(그 밖 종류는 true) */

@@ -268,3 +268,52 @@ test('F-03-7 T14 ASVS-1.2.1-3 법정 조치 화면 파일에는 dangerouslySetIn
     assert.equal(readFileSync(new URL(rel, import.meta.url), 'utf8').includes('dangerouslySetInnerHTML'), false, rel);
   }
 });
+
+// LCH-160 잔여 2026-12-03(ADR-0400 결정 5~7): 조치 결과서(TAKEDOWN_REPORT) 다시 만들기의 막힘과 문서 종류 이름.
+// 정본: openapi createOpsComplianceNoticeActionReport(operator·commander, OPEN 통보는 409), ComplianceDocument.kind 설명(공문 원본·법원 허가서·제출 파일·조치 결과서),
+// d5 §7.5(휴대폰은 조회만). 막힘 이유 글은 계획 F-07-11 '잔여 — 콘솔 조치 결과서'의 [가정]이다.
+test('C-T16 ⑩ 결과서 다시 만들기는 operator·commander의 FULL 보기에서 차단·철회한 통보만 켜고, OPEN·휴대폰·조회 역할은 이유와 함께 막는다', async () => {
+  const { actionAvailability, COMPLIANCE_ACTIONS } = await load();
+  assert.ok(COMPLIANCE_ACTIONS.includes('regenerateReport'));
+  for (const role of ['operator', 'commander']) {
+    for (const status of ['TAKEN_DOWN', 'WITHDRAWN']) {
+      const a = actionAvailability({ role, tab: 'requests', layout: 'desktop', view: 'FULL', detail: notice({ status }) });
+      assert.deepEqual(a.regenerateReport, { enabled: true }, `${role} ${status}`);
+    }
+  }
+  const open = actionAvailability({ role: 'operator', tab: 'requests', layout: 'desktop', view: 'FULL', detail: notice({ status: 'OPEN' }) });
+  assert.deepEqual(open.regenerateReport, { enabled: false, reason: '노출을 차단한 뒤에 결과서를 만들 수 있습니다' });
+  const phone = actionAvailability({ role: 'commander', tab: 'requests', layout: 'phone', view: 'FULL', detail: notice({ status: 'TAKEN_DOWN' }) });
+  assert.deepEqual(phone.regenerateReport, { enabled: false, reason: '등록과 집행은 태블릿이나 데스크톱에서 합니다' });
+  const cs = actionAvailability({ role: 'cs_agent', tab: 'requests', layout: 'desktop', view: 'SUMMARY', detail: notice({ view: 'SUMMARY', status: 'TAKEN_DOWN' }) });
+  assert.deepEqual(cs.regenerateReport, { enabled: false, reason: '조치 결과서는 operator 이상이 다시 만듭니다' });
+});
+
+test('C-T16 ⑩ 통보 문서 줄은 종류 이름(공문 원본·조치 결과서)·검사 결과·만든 때를 옮기고 ID 없는 줄은 버린다', async () => {
+  const { noticeDocumentRows } = await load();
+  const rows = noticeDocumentRows([
+    { documentId: 'd-1', kind: 'OFFICIAL_LETTER', mediaType: 'application/pdf', sizeBytes: 10, sha256: 'a'.repeat(64), scanStatus: 'CLEAN', uploadedAt: AT },
+    { documentId: 'd-2', kind: 'TAKEDOWN_REPORT', mediaType: 'text/csv', sizeBytes: 20, sha256: 'b'.repeat(64), scanStatus: 'CLEAN', uploadedAt: '2026-11-23T12:00:00.000Z' },
+    { kind: 'TAKEDOWN_REPORT', scanStatus: 'CLEAN' },
+    { documentId: 'd-3', kind: 'SOMETHING_NEW', scanStatus: 'PENDING' },
+  ]);
+  assert.deepEqual(rows, [
+    { documentId: 'd-1', kind: 'OFFICIAL_LETTER', label: '공문 원본', scan: '위협 없음', uploadedAt: AT },
+    { documentId: 'd-2', kind: 'TAKEDOWN_REPORT', label: '조치 결과서', scan: '위협 없음', uploadedAt: '2026-11-23T12:00:00.000Z' },
+    { documentId: 'd-3', kind: 'SOMETHING_NEW', label: '문서', scan: '검사 중', uploadedAt: '' },
+  ]);
+  assert.deepEqual(noticeDocumentRows(undefined), []);
+});
+
+// F-06-5 OPS-275 잔여 2026-12-03(ADR-0405 결정 3): 이상 건 근거는 commander만 읽는다(openapi getOpsComplianceAccessFindingEvidence x-peaket-roles [commander]).
+// 조회라 휴대폰도 막지 않는다(d5 §7.5 휴대폰은 조회만). 이유 글은 계획 F-06-5 '잔여 — 콘솔 이상 건 근거'의 [가정]이다.
+test('OPS-275 ㉒ 이상 건 근거 보기는 commander만 켜고(휴대폰 포함) 그 밖 역할은 이유와 함께 막는다', async () => {
+  const { actionAvailability, COMPLIANCE_ACTIONS } = await load();
+  assert.ok(COMPLIANCE_ACTIONS.includes('viewEvidence'));
+  for (const layout of ['desktop', 'tablet', 'phone']) {
+    assert.deepEqual(actionAvailability({ role: 'commander', tab: 'access-reviews', layout, view: 'FULL', detail: {} }).viewEvidence, { enabled: true }, layout);
+  }
+  for (const role of ['operator', 'viewer', 'cs_agent', 'cs_lead']) {
+    assert.deepEqual(actionAvailability({ role, tab: 'access-reviews', layout: 'desktop', view: 'FULL', detail: {} }).viewEvidence, { enabled: false, reason: '이상 건 근거는 commander만 봅니다' }, role);
+  }
+});

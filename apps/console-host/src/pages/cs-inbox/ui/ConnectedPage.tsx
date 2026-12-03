@@ -30,6 +30,7 @@ import {
   reviewModerationPlan,
   reviewPanelFor,
   statusLabel,
+  systemRefundPanelOf,
   verificationAppealOf,
   versionOfEtag,
   type AppealPanel,
@@ -82,7 +83,7 @@ export function ConnectedPage() {
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   const [noteError, setNoteError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<DecisionDialog | null>(null);
-  /** 결제 뒤 미발권(TICKET_NOT_ISSUED)의 시스템 잘못 환불 요청(F-06-3). cs_lead만 연다 */
+  /** 결제 뒤 미발권(TICKET_NOT_ISSUED)·닫힌 주문에 과금(CHARGED_ON_CLOSED_ORDER)의 시스템 잘못 환불 요청(F-06-3, PRF-175). cs_lead만 연다 */
   const [refundOpen, setRefundOpen] = useState(false);
   const [refundReason, setRefundReason] = useState('');
   const [refundBusy, setRefundBusy] = useState(false);
@@ -249,7 +250,7 @@ export function ConnectedPage() {
     void patch(c, version, { status: 'RESOLVED', resultNote: note }, '해결로 닫았습니다');
   };
 
-  /** 결제 뒤 미발권의 [시스템 잘못 환불]: cs_lead 1인 승인 업무를 만들고 상세·목록을 다시 읽는다(F-06-3) */
+  /** 미발권·닫힌 주문 과금의 [시스템 잘못 환불]: cs_lead 1인 승인 업무를 만들고 상세·목록을 다시 읽는다(F-06-3, PRF-175) */
   const requestSystemRefund = async (c: CaseView) => {
     const reason = refundReason.trim();
     if (reason === '') {
@@ -661,6 +662,8 @@ function CaseDetail(p: CaseDetailProps) {
   // 추가 검증 이의 건은 이의 심사 패널이고 [해결로 닫기] 대신 [이의 인정]·[이의 기각]이다(CS 담당자만)
   const panel = c.kind === 'VERIFICATION_APPEAL' && p.appeal ? appealPanelOf(p.appeal, p.role, c.status) : null;
   const act = canActOn(p.role, c.kind) && c.status !== 'RESOLVED' && canActOnCategory(p.role, c.kind, c.category);
+  // 결제 뒤 미발권·닫힌 주문에 과금의 '시스템 잘못 환불' 패널(F-06-3, PRF-175). 종류·역할·상태 판정은 모델 한 곳이다
+  const refund = systemRefundPanelOf(c.kind, p.role, c.status);
   // 맡은 사람이 있는 건을 바꾸는 것은 cs_lead다(cs_agent는 아무도 맡지 않은 건만 자기에게 맡고 자기 배정만 푼다, ADR-0364 결정 5)
   const lead = p.role === 'cs_lead';
   const mine = c.assignee !== null && c.assignee.toLowerCase() === p.myId;
@@ -714,20 +717,25 @@ function CaseDetail(p: CaseDetailProps) {
 
       {panel ? <AppealReview panel={panel} /> : null}
 
-      {c.kind === 'TICKET_NOT_ISSUED' && (p.role === 'cs_lead' || p.role === 'cs_agent') && c.status !== 'RESOLVED' ? (
-        <section aria-labelledby="h-not-issued" className="col" style={{ gap: 8 }}>
-          <h3 className="t-sm fw-b" id="h-not-issued">
-            결제 뒤 미발권
+      {refund ? (
+        <section aria-labelledby="h-system-refund" className="col" style={{ gap: 8 }}>
+          <h3 className="t-sm fw-b" id="h-system-refund">
+            {refund.heading}
           </h3>
-          <p className="t-sm muted">
-            결제자는 환불을 받을 수 있습니다. 원인을 고쳐 발권할 수 있으면 [다시 발권]으로 발권 큐에 넣고, 환불을 원하거나 발권할 수 없으면 시스템 잘못 환불을 요청합니다. 시스템 잘못 환불은 CS 책임자 1명이 승인합니다.
-          </p>
-          {!p.refundOpen ? (
-            <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
-              <button className="btn btn-outline" type="button" disabled={p.reissueBusy} onClick={p.onReissue}>
-                다시 발권
-              </button>
-              {p.role === 'cs_lead' ? (
+          <p className="t-sm muted">{refund.guide}</p>
+          {refund.leadOnlyNote ? (
+            <p className="t-sm muted" role="note">
+              {refund.leadOnlyNote}
+            </p>
+          ) : null}
+          {!p.refundOpen || !refund.canRefund ? (
+            <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }} hidden={!refund.canReissue && !refund.canRefund}>
+              {refund.canReissue ? (
+                <button className="btn btn-outline" type="button" disabled={p.reissueBusy} onClick={p.onReissue}>
+                  다시 발권
+                </button>
+              ) : null}
+              {refund.canRefund ? (
                 <button className="btn btn-primary" type="button" disabled={p.refundBusy} onClick={() => p.onRefundOpen(true)}>
                   시스템 잘못 환불
                 </button>
