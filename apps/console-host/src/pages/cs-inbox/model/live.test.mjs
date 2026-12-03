@@ -374,3 +374,13 @@ test('P-T39 ④ PRF-175 ⑥ systemRefundPanelOf: 두 종류의 해결 전 건만
   for (const role of ['operator', 'commander', 'viewer']) assert.equal(of('CHARGED_ON_CLOSED_ORDER', role, 'OPEN'), null, role);
   for (const kind of ['UNKNOWN_PAYMENT', 'REFUND_FAILED', 'DISPUTE']) assert.equal(of(kind, 'cs_lead', 'OPEN'), null, kind);
 });
+
+// PRF-175 S-12(시험 담당 claude-wave-cs-test-prf175): 진행 중(IN_PROGRESS)인 닫힌 주문 과금 건도 해결 전이라 패널이 있다(transfer-refund §7.1 상태: 열림 → 진행 중 → 해결).
+// 담당자가 건을 맡아 진행 중으로 바꾼 뒤에도 cs_lead가 환불을 요청할 수 있어야 하고, 다시 발권은 여전히 없다(d5 §7.6 '닫힌 주문에 과금' 행)
+test('P-T39 ④ PRF-175 S-12 진행 중인 닫힌 주문 과금 건도 cs_lead에게 환불 패널이고 cs_agent에게는 cs_lead 안내다(다시 발권은 둘 다 없다)', () => {
+  const of = need('systemRefundPanelOf');
+  // 패널이 없으면(null) 그대로 null이 나와 아래 단언이 실패한다
+  const shape = (p) => p && [p.heading, p.canRefund, p.canReissue, p.leadOnlyNote];
+  assert.deepEqual(shape(of('CHARGED_ON_CLOSED_ORDER', 'cs_lead', 'IN_PROGRESS')), ['닫힌 주문에 과금', true, false, null]);
+  assert.deepEqual(shape(of('CHARGED_ON_CLOSED_ORDER', 'cs_agent', 'IN_PROGRESS')), ['닫힌 주문에 과금', false, false, '시스템 잘못 환불 요청은 CS 책임자(cs_lead)가 합니다.']);
+});

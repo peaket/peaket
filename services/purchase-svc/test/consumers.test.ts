@@ -18,15 +18,20 @@ import {
   type PurchaseConsumersOptions,
   startPurchaseConsumers,
 } from '../src/consumers.js';
-import { AccountMergedHandler, type DrizzleOrderStore, PaymentResultHandler, type PaymentResultReads, type PaymentResultWrites } from '../src/modules/booking/index.js';
+import { AccountMergedHandler, type ChargedClosedCaseOutbox, type DrizzleOrderStore, PaymentResultHandler, PaymentResultHeld, type PaymentResultReads, type PaymentResultWrites } from '../src/modules/booking/index.js';
 import { DrizzleSeatSales, type SeatHoldLedger, SeatHoldLedgerHandler } from '../src/modules/inventory/index.js';
-import { APPLY_NOW, ORDER_ID, paymentEvent, ResultFakes } from './payment-result-cases.js';
+import { APPLY_NOW, ORDER_ID, paymentEvent, ResultFakes, resultOrder } from './payment-result-cases.js';
 
 /** runKeyedConsumer 대역이 받은 인자와 멈춤 호출(그룹 이름 차례), 그룹마다 바꿔 끼우는 stop */
 const runs = vi.hoisted(() => ({
   calls: [] as { service: string; groupId: string; topics: string[]; clientId: string; handler: unknown }[],
   stops: [] as string[],
   stopImpl: new Map<string, () => Promise<void>>(),
+}));
+/** DrizzleChargedClosedCases 가짜가 넘겨받은 DB와 남긴 후보(PRF-175 S-04, 시험마다 비운다) */
+const closedCases = vi.hoisted(() => ({
+  databases: [] as unknown[],
+  marks: [] as { orderId: string; eventType: string; nowMs: number }[],
 }));
 /** DrizzlePaymentResults 가짜가 넘겨받은 생성자 인자와, 읽기·쓰기를 보낼 메모리 가짜(시험마다 바꾼다) */
 const results = vi.hoisted(() => ({
@@ -46,7 +51,19 @@ vi.mock('../src/modules/booking/index.js', async (importOriginal) => {
     holdIssue: PaymentResultWrites['holdIssue'] = (i) => results.fake!.writes.holdIssue(i);
     mark: PaymentResultWrites['mark'] = (i) => results.fake!.writes.mark(i);
   }
-  return { ...real, DrizzlePaymentResults: FakeDrizzlePaymentResults };
+  // 닫힌 주문 과금 후보 저장소(PRF-175 S-04): 포트를 구현한 메모리 짝. 운영 짝은 test-int/charged-closed-case.int.test.ts가 Drizzle로 본다
+  class FakeDrizzleChargedClosedCases implements ChargedClosedCaseOutbox {
+    constructor(database: unknown) {
+      closedCases.databases.push(database);
+    }
+    mark: ChargedClosedCaseOutbox['mark'] = async (q) => {
+      closedCases.marks.push({ orderId: q.orderId, eventType: q.eventType, nowMs: q.nowMs });
+      return true;
+    };
+    pending: ChargedClosedCaseOutbox['pending'] = async () => [];
+    markOpened: ChargedClosedCaseOutbox['markOpened'] = async () => false;
+  }
+  return { ...real, DrizzlePaymentResults: FakeDrizzlePaymentResults, DrizzleChargedClosedCases: FakeDrizzleChargedClosedCases };
 });
 vi.mock('@peaket/platform/stream-worker', () => ({
   runKeyedConsumer: (o: { service: string; groupId: string; topics: string[]; clientId: string; handler: unknown }) => {
@@ -158,6 +175,8 @@ describe('결제 결과 반영 조립(paymentResultApply, 리뷰 고침 변이 �
   beforeEach(() => {
     results.options.length = 0;
     results.fake = undefined;
+    closedCases.databases.length = 0;
+    closedCases.marks.length = 0;
   });
 
   test('PT2_리뷰 고침 변이 검토_넘긴 onOrderChanged를 쓰임새에 꽂는다: FAILED 반영(T11) 뒤 Saga 깨우기와 함께 그 주문 ID로 한 번 불린다. 결과 저장소는 넘긴 DB·주문 전이 함수·시계와 그 DB의 판매 저장소로 만든다', async () => {
@@ -204,6 +223,52 @@ describe('결제 결과 반영 조립(paymentResultApply, 리뷰 고침 변이 �
     // issueRunner는 같은 파드의 발권 실행기다
     expect(main).toMatch(/\bconst issueRunner = ticketRunner;/);
     expect(main).toMatch(/\bticketRunner = new TicketIssueRunner\(/);
+  });
+
+  // PRF-175 S-04: payment §2 '닫힌 주문에 과금'(보류할 때 charged_closed_order_case에 주문마다 후보를 한 번 남긴다), ADR-0400 결정 3
+  test('P-T39 ② PRF-175 S-04 조립: 닫힌 주문 과금으로 보류하면 넘긴 소비자 DB로 만든 후보 저장소에 그 주문·사건 종류·반영 시각을 남기고, 열린 주문의 정상 승인은 남기지 않는다', async () => {
+    const fx = new ResultFakes();
+    results.fake = fx;
+    // type-escape: 조립이 받은 DB를 그대로 넘기는지 보는 표지 값이라 진짜 DB 모양이 필요 없다(이 파일의 다른 조립 시험과 같은 꼴) PRF-175
+    const database = { tag: 'consumer-db' } as unknown as Database;
+    // type-escape: 위와 같은 까닭 PRF-175
+    const store = { tag: 'order-store' } as unknown as DrizzleOrderStore;
+    const apply = paymentResultApply({ database, store, sessions, saga: fx.saga, logger, clock: fakeClock({ now: APPLY_NOW }), onOrderChanged: () => {} });
+    expect(closedCases.databases).toHaveLength(1);
+    expect(closedCases.databases[0]).toBe(database);
+    fx.order = resultOrder({ status: 'EXPIRED' });
+    const held = await apply.execute(paymentEvent({ type: 'AWAITING_DEPOSIT' })).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(held).toBeInstanceOf(PaymentResultHeld);
+    expect(held).toMatchObject({ reason: 'CHARGED_ON_CLOSED_ORDER', orderId: ORDER_ID });
+    expect(closedCases.marks).toEqual([{ orderId: ORDER_ID, eventType: 'AWAITING_DEPOSIT', nowMs: APPLY_NOW }]);
+    fx.reset();
+    expect(await apply.execute(paymentEvent())).toEqual({ status: 'APPLIED', transition: 'T9', write: 'APPROVE' });
+    expect(closedCases.marks).toHaveLength(1);
+  });
+
+  test('P-T39 ② PRF-175 S-04 운영 start.ts는 ops 주소가 있을 때 발권 실행기에 닫힌 주문 과금 건 열기(실행기 풀의 후보 저장소·내부 토큰 어댑터·실패 지표)를 꽂는다(선택 인자라 빠뜨려도 형 오류가 없어 글로 본다)', () => {
+    // 줄 주석은 뺀다(주석으로 막은 줄이 통과하지 않게)
+    const start = readFileSync(new URL('../src/start.ts', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '');
+    expect(start).toMatch(/const ticketOpsUrl = env\.PEAKET_OPS_HTTP_URL;/);
+    expect(start).toMatch(/const ticketOpsClient = ticketOpsUrl \? createExternalHttpClient\(\{ provider: 'ops-svc', baseUrl: ticketOpsUrl,/);
+    expect(start).toMatch(/const ticketDb = createDatabase\(ticketIssueDatabaseOptions\(databaseUrl\)\);/);
+    const runner = /ticketRunner = new TicketIssueRunner\(\{([\s\S]*?)\n {4}\}\);/.exec(start)?.[1];
+    expect(runner, 'start.ts에 ticketRunner = new TicketIssueRunner({ … }) 호출이 있다').toBeDefined();
+    // ops 주소가 있을 때만 펼치는 묶음 안에 있다
+    const opsBranch = /\.\.\.\(ticketOpsClient\s*\?\s*\{([\s\S]*?)\n\s*:\s*\{\}\),/.exec(runner!)?.[1];
+    expect(opsBranch, 'TicketIssueRunner 인자에 ...(ticketOpsClient ? { … } : {})가 있다').toBeDefined();
+    const opts = /chargedClosedCases:\s*new ChargedClosedOrderCases\(\{([\s\S]*?)\n\s*\}\),/.exec(opsBranch!)?.[1];
+    expect(opts, 'ops 묶음에 chargedClosedCases: new ChargedClosedOrderCases({ … })가 있다').toBeDefined();
+    expect(opts).toMatch(/\boutbox:\s*new DrizzleChargedClosedCases\(ticketDb\)/);
+    expect(opts).toMatch(/\bnotice:\s*new HttpChargedClosedOrderNotice\(ticketOpsClient,\s*env\.PEAKET_INTERNAL_TOKEN\)/);
+    expect(opts).toMatch(/\bclock:\s*systemClock\b/);
+    expect(opts).toMatch(/\bfailures:\s*csCaseSignals\b/);
+    // 지표는 서비스 레지스트리에 붙은 것이다
+    expect(start).toMatch(/\bconst csCaseSignals = new PromCsCaseSignals\(\);/);
+    expect(start).toMatch(/\bcsCaseSignals\.register\(service\.metrics\.registry\);/);
   });
 
   test('PT2_리뷰 고침 변이 검토_onOrderChanged는 필수 인자다(빠뜨리면 형 오류, tsc --noEmit이 본다)', () => {
