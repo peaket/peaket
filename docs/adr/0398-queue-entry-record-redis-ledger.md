@@ -14,8 +14,8 @@
 ## 결정
 
 1. **회차별 원장 세 키.** `q:{event:E}:entryidx`(ZSET, score=번호, member=queueEntryId), `q:{event:E}:entrymeta`(HASH, field=queueEntryId, 값은 pid·journeyId·번호·진입 방식·진입 시각·대기표 해시·추가 검증 여부의 파이프 글), `q:{event:E}:entrydue`(ZSET, score=차례 시각+15분, member=queueEntryId)를 둔다. 수명은 `q:dup`과 같게 판매 종료+1일이다.
-2. **진입 Lua 안에서 쓴다.** `RECORD_LUA`·`BATCH_RECORD_LUA`·`CONVERT_LUA`·`RECORD_LOBBY_LUA`가 기록과 같은 Lua에서 `HSET`·`ZADD`를 한다. 별도 Redis 왕복을 만들지 않는다. 원장 쓰기가 실패해도 진입 자체는 실패시키지 않고 실패 지표·로그만 남긴다.
-3. **queueEntryId와 eventKey.** `SHA-256('QueueEntryRecord:' + eventId + ':' + pid + ':' + number + ':' + gen + ':' + tokenHash)`의 앞 16바이트를 UUIDv8로 맞춘 값을 둘 다에 쓴다. 같은 대기표는 늘 같은 값이라 재전송이 중복으로 지워진다.
+2. **진입 기록 뒤 별도 Lua로 쓴다.** `q:dup`·`q:adm`은 pid 해시 태그, 원장 키는 event 해시 태그라 Redis Cluster에서 한 스크립트의 키가 같은 슬롯이어야 한다는 규칙을 어긴다(실제 클러스터 시험에서 `CROSSSLOT`). 그래서 `RECORD_LUA`·`BATCH_RECORD_LUA`·`CONVERT_LUA`·`RECORD_LOBBY_LUA`는 그대로 두고, 성공 뒤 `ENTER_LEDGER_LUA`·`PROMOTE_LEDGER_LUA`를 한 번 더 부른다. 왕복 1회가 늘지만 클러스터에서 진입이 깨지지 않는다. 원장 쓰기가 실패해도 진입 자체는 실패시키지 않고 `queue_entry_record_ledger_failures_total`만 올린다.
+3. **queueEntryId와 eventKey.** `SHA-256('QueueEntryRecord:' + eventId + ':' + pid + ':' + requestId)`의 앞 16바이트를 UUIDv8로 맞춘 값을 둘 다에 쓴다. 진입 요청 ID는 로비→묶음→번호 변환에도 그대로라 같은 대기표는 늘 같은 값이고, 재전송이 중복으로 지워진다.
 4. **종료는 한 번.** 인덱스에서 지우는 쪽이 사건을 낸다. 입장 확정·대기 취소·로비 취소·1인 1순번 거절·차단·15분 만료·매진·판매 종료가 각각 한 경로다. 같은 대기표의 늦은 경로는 인덱스에 없어 사건을 내지 않는다.
 5. **배경 종료는 60초 스위퍼.** 회차마다 `SET NX PX` 잠금을 잡은 파드 하나가 `entryidx`의 번호가 serving 이하인 대기를 보고 `entrydue`에 넣거나 `NO_CONFIRM`으로 끝낸다. 판매 종료 시각이 지난 회차는 `SALE_END`, 매진 판의 `soldOutLastSeq` 이하는 `SOLD_OUT`으로 끝낸다. 스위퍼가 중간에 죽으면 잠금 만료 뒤 다른 파드가 이어서 하고, 이미 보낸 사건은 eventKey로 지운다.
 6. **전송.** `QueueEntryRecord`를 `telemetry.queue`에 기존 `TelemetrySink`로 내고, 파드마다 초당 2,000건으로 나눈다. 넘치면 `telemetry_dropped_total{record="QueueEntryRecord"}`를 올린다. Kafka 키는 pid, eventKey는 queueEntryId다.
@@ -34,6 +34,6 @@
 
 ## 결과
 
-- **얻는 것**: 계약의 일곱 종료 사유를 모두 채워 분석·조사가 대기 흐름을 빠짐없이 본다. 진입 Lua는 한 번의 호출 안에서 원장을 써 왕복이 늘지 않는다.
-- **대가**: 회차마다 ZSET·HASH·ZSET 세 키가 늘고, 대기 중인 사람 수만큼 메타데이터가 든다(100,000명이면 대략 20MB [가정, 측정으로 확인]). 60초 스위퍼가 회차마다 Redis를 읽는다.
+- **얻는 것**: 계약의 일곱 종료 사유를 모두 채워 분석·조사가 대기 흐름을 빠짐없이 본다. 진입 기록과 원장 쓰기를 분리해 Redis Cluster에서도 `CROSSSLOT` 없이 동작한다.
+- **대가**: 회차마다 ZSET·HASH·ZSET 세 키가 늘고, 대기 중인 사람 수만큼 메타데이터가 든다(100,000명이면 대략 20MB [가정, 측정으로 확인]). 진입마다 Redis 왕복이 하나 늘고, 60초 스위퍼가 회차마다 Redis를 읽는다.
 - **되돌릴 조건**: 진입 Lua p99가 원장을 켜기 전보다 5% [가정] 넘게 나빠지거나, 100,000명 회차에서 원장 메모리가 50MB [가정]를 넘으면 메타데이터를 압축하거나 별도 저장소로 옮기는 안을 다시 본다.

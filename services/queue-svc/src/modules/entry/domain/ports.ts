@@ -319,7 +319,7 @@ export interface EntryStore {
   confirmRb05(i: { eventId: string }): Promise<Rb05Confirm>;
   /** ③ enterRecord: q:adm이 있으면 ADMITTED. 값이 내 PENDING이거나 비었으면 {번호}:{세대}:{요청 ID}:{jny}:{vr}:{대기표 해시}로 기록(수명 = 판매 종료). 같은 요청의 다른 기록이면 SAME(먼저 기록된 값),
    * 같은 요청의 묶음 기록이면 BATCH(그 토큰 해시), 그 밖은 TAKEN. ticketHash는 대기 취소가 soon·verify의 칸을 찾는 값이다(ADR-0233) */
-  record(i: { pid: string; eventId: string; requestId: string; seq: number; gen: number; jny: string; vr?: ReasonCategory; expireAtMs: number; ticketHash?: string }): Promise<RecordResult>;
+  record(i: { pid: string; eventId: string; requestId: string; seq: number; gen: number; jny: string; vr?: ReasonCategory; expireAtMs: number; ticketHash?: string; enteredAtMs?: number }): Promise<RecordResult>;
   /** ③ enterBatchRecord(OPEN[14]): q:adm이 있으면 ADMITTED. 값이 내 PENDING이거나 비었으면 BATCH:1:{토큰 해시}:{요청 ID}:{jny}:{vr}(수명 = 판매 종료).
    * 같은 요청의 묶음 기록이 이미 있으면 그대로 둔다. 둘 다 BATCHED와 기록된 토큰 해시. 같은 요청의 번호 기록이 먼저 있으면 SAME(그 기록), 그 밖은 TAKEN */
   batchRecord(i: {
@@ -330,6 +330,7 @@ export interface EntryStore {
     jny: string;
     vr?: ReasonCategory;
     expireAtMs: number;
+    enteredAtMs?: number;
   }): Promise<{ kind: 'BATCHED'; tokenHash: string } | ({ kind: 'SAME' } & RecordedEntry) | { kind: 'ADMITTED' } | { kind: 'TAKEN' }>;
   /** 묶음 결과: q:batch:{토큰 해시}가 있으면 그 번호(게시는 결과를 다 쓴 뒤 pub:1을 쓰고, 입력이 같으면 같은 결과다). 없으면 회차 슬롯에서 pub:1과 참가자 목록을 본다.
    * 참가자인데 결과가 없으면 결과 키를 장애 전환으로 잃은 것이라 batch_done의 repair:1(처음 청한 시각)을 쓴다 */
@@ -362,7 +363,7 @@ export interface EntryStore {
   /** 로비 참가 되돌리기: 참가자와 verify 기록을 뺀다. 로비 표시가 선 뒤에는 목록을 바꾸지 않고 verify에 ORPHAN을 적어 게시 때 빠진 번호가 되게 한다(수명 = 판매 종료) */
   removeLobbyMember(i: { eventId: string; tokenHash: string; expireAtMs: number }): Promise<void>;
   /** 로비 참가 ④: q:dup이 내 PENDING이거나 비었으면 LOBBY:{토큰 해시}:{요청 ID}로 바꾸고 수명을 판매 종료로. 다른 요청의 값이면 TAKEN, q:adm이 있으면 ADMITTED */
-  recordLobby(i: { pid: string; eventId: string; requestId: string; tokenHash: string; expireAtMs: number }): Promise<'RECORDED' | 'ADMITTED' | 'TAKEN'>;
+  recordLobby(i: { pid: string; eventId: string; requestId: string; tokenHash: string; jny: string; vr?: ReasonCategory; expireAtMs: number; enteredAtMs?: number }): Promise<'RECORDED' | 'ADMITTED' | 'TAKEN'>;
   /** 값이 이 요청의 LOBBY 기록일 때만 지운다(두 키 처리의 되돌리기) */
   dropLobbyRecord(i: { pid: string; eventId: string; requestId: string; tokenHash: string }): Promise<void>;
   /** 대기 취소가 읽는 사람 키의 기록. 비었거나 선점 값·취소 끝 표지면 null. 취소 중 표지면 원래 기록을 준다 */

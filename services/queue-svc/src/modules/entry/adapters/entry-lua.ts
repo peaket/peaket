@@ -404,7 +404,8 @@ return cfg
 `;
 
 // ③ enterRecord: 입장 키가 있으면 거절(FND-130이 넘긴 것). 값이 내 PENDING이거나 비었을 때만 {번호}:{세대}:{요청 ID}:{jny}:{vr}로 기록, 수명은 판매 종료.
-// 같은 요청의 다른 기록이 있으면(같은 요청이 동시에 두 번) 먼저 기록된 값을, 같은 요청이 구간 안에서 먼저 묶음에 들었으면 그 토큰 해시를 돌려준다
+// 같은 요청의 다른 기록이 있으면(같은 요청이 동시에 두 번) 먼저 기록된 값을, 같은 요청이 구간 안에서 먼저 묶음에 들었으면 그 토큰 해시를 돌려준다.
+// OPS-190 원장은 q:dup(pid 해시 태그)와 슬롯이 달라 이 Lua에 넣지 않는다. RedisCluster는 한 스크립트의 키가 같은 슬롯이어야 하므로 별도 원장 Lua가 쓴다(ADR-0398)
 export const RECORD_LUA = `
 if redis.call('EXISTS', KEYS[2]) == 1 then return {'ADMITTED'} end
 local v = redis.call('GET', KEYS[1])${OTHER_LEFT_IS_EMPTY('ARGV[1]')}
@@ -423,7 +424,7 @@ return {'RECORDED'}
 
 // ③ enterBatchRecord(OPEN[14]): 선점 값을 판매 종료까지 남는 묶음 기록으로 바꾼다. 입장 키도 본다. 기록된 토큰 해시를 돌려준다
 // (같은 요청이 다른 토큰으로 먼저 기록했으면 그 해시라, 202의 결과 파일 경로가 사람 슬롯의 기록과 같다). 같은 요청이 구간 끝을 걸쳐
-// 와서 먼저 번호를 기록했으면 그 기록을 돌려준다(SAME)
+// 와서 먼저 번호를 기록했으면 그 기록을 돌려준다(SAME). OPS-190 원장은 pid 해시 태그와 슬롯이 달라 별도 원장 Lua가 쓴다(ADR-0398).
 export const BATCH_RECORD_LUA = `
 if redis.call('EXISTS', KEYS[2]) == 1 then return {'ADMITTED'} end
 local v = redis.call('GET', KEYS[1])${OTHER_LEFT_IS_EMPTY('ARGV[1]')}
@@ -452,7 +453,8 @@ redis.call('HSETNX', KEYS[1], 'repair:1', tonumber(t[1]) * 1000 + math.floor(ton
 return 1
 `;
 
-// 게시 뒤 같은 요청의 묶음 기록을 번호 기록으로 바꾼다. 이미 바뀌었으면(같은 요청의 동시 재시도) 그 기록을 돌려준다
+// 게시 뒤 같은 요청의 묶음 기록을 번호 기록으로 바꾼다. 이미 바뀌었으면(같은 요청의 동시 재시도) 그 기록을 돌려준다.
+// OPS-190 원장의 번호 승격은 별도 원장 Lua가 한다(pid 해시 태그와 슬롯이 다르다, ADR-0398).
 export const CONVERT_LUA = `
 local v = redis.call('GET', KEYS[1])
 if not v then return {'GONE'} end
@@ -581,7 +583,8 @@ redis.call('SREM', KEYS[2], ARGV[1])
 redis.call('HDEL', KEYS[3], ARGV[1])
 return 1
 `;
-// 로비 참가 ④: q:dup이 내 PENDING이거나 비었을 때만 LOBBY 기록으로 바꾼다. KEYS: 1 q:dup, 2 q:adm. ARGV: 1 새 값, 2 요청 ID, 3 수명(판매 종료)
+// 로비 참가 ④: q:dup이 내 PENDING이거나 비었을 때만 LOBBY 기록으로 바꾼다. OPS-190 원장은 별도 원장 Lua가 쓴다(ADR-0398).
+// KEYS: 1 q:dup, 2 q:adm. ARGV: 1 새 값, 2 요청 ID, 3 수명(판매 종료)
 export const RECORD_LOBBY_LUA = `
 if redis.call('EXISTS', KEYS[2]) == 1 then return 'ADMITTED' end
 local v = redis.call('GET', KEYS[1])${OTHER_LEFT_IS_EMPTY('ARGV[2]')}
@@ -592,6 +595,31 @@ return 'RECORDED'
 export const DROP_LOBBY_LUA = `
 if redis.call('GET', KEYS[1]) == ARGV[1] then redis.call('DEL', KEYS[1]) return 1 end
 return 0
+`;
+
+// OPS-190 사람별 대기 원장 쓰기(ADR-0398). q:dup(pid 해시 태그)와 슬롯이 달라 진입 Lua와 분리한다.
+// KEYS: 1 entryidx, 2 entrymeta. ARGV: 1 queueEntryId, 2 entrymeta 값, 3 인덱스 점수(번호, 로비는 0), 4 만료
+export const ENTER_LEDGER_LUA = `
+redis.call('HSET', KEYS[2], ARGV[1], ARGV[2])
+redis.call('ZADD', KEYS[1], ARGV[3], ARGV[1])
+redis.call('PEXPIREAT', KEYS[1], ARGV[4])
+redis.call('PEXPIREAT', KEYS[2], ARGV[4])
+return 1
+`;
+
+// 묶음→번호 승격. KEYS: 1 entryidx, 2 entrymeta. ARGV: 1 queueEntryId, 2 번호, 3 만료
+export const PROMOTE_LEDGER_LUA = `
+local m = redis.call('HGET', KEYS[2], ARGV[1])
+if m then
+  local a, b, c, d, e, f, g = string.match(m, '^([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)$')
+  if a then
+    redis.call('HSET', KEYS[2], ARGV[1], a .. '|' .. b .. '|' .. ARGV[2] .. '|' .. d .. '|' .. e .. '|' .. f .. '|' .. g)
+    redis.call('ZADD', KEYS[1], ARGV[2], ARGV[1])
+    redis.call('PEXPIREAT', KEYS[1], ARGV[3])
+    redis.call('PEXPIREAT', KEYS[2], ARGV[3])
+  end
+end
+return 1
 `;
 // 대기 취소의 번호 돌리기(명세 leave, ADR-0233): 빠진 번호 비트 켜기와 곧 입장 대기열에서 빼기가 한 Lua다. 입장 Lua는 비트를 먼저 보므로 이 뒤에는 곧 입장에 다시 들지 않는다.
 // VERIFYING·PASSED를 지워 취소한 대기표가 입장 확정에서 추가 검증 중이나 통과로 읽히지 않게 한다(BLOCKED·ORPHAN은 둔다).

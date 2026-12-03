@@ -304,7 +304,7 @@ export class MemoryEntryStore implements EntryStore {
     return (await this.numberBatch({ ...common, items: [{ eligible, tokenHash, ...(accountId ? { accountId } : {}) }] }))[0]!;
   }
 
-  async record(i: { pid: string; eventId: string; requestId: string; seq: number; gen: number; jny: string; vr?: ReasonCategory; expireAtMs: number; ticketHash?: string }): Promise<RecordResult> {
+  async record(i: { pid: string; eventId: string; requestId: string; seq: number; gen: number; jny: string; vr?: ReasonCategory; expireAtMs: number; ticketHash?: string; enteredAtMs?: number }): Promise<RecordResult> {
     const k = `${i.pid}|${i.eventId}`;
     if (this.#adm.has(k)) return { kind: 'ADMITTED' };
     const v = this.#recordable(k, i.requestId);
@@ -326,6 +326,7 @@ export class MemoryEntryStore implements EntryStore {
     jny: string;
     vr?: ReasonCategory;
     expireAtMs: number;
+    enteredAtMs?: number;
   }): Promise<{ kind: 'BATCHED'; tokenHash: string } | ({ kind: 'SAME' } & RecordedEntry) | { kind: 'ADMITTED' } | { kind: 'TAKEN' }> {
     const k = `${i.pid}|${i.eventId}`;
     if (this.#adm.has(k)) return { kind: 'ADMITTED' };
@@ -458,7 +459,7 @@ export class MemoryEntryStore implements EntryStore {
     this.#verify.get(i.eventId)?.delete(i.tokenHash);
   }
 
-  async recordLobby(i: { pid: string; eventId: string; requestId: string; tokenHash: string; expireAtMs: number }): Promise<'RECORDED' | 'ADMITTED' | 'TAKEN'> {
+  async recordLobby(i: { pid: string; eventId: string; requestId: string; tokenHash: string; jny: string; vr?: ReasonCategory; expireAtMs: number; enteredAtMs?: number }): Promise<'RECORDED' | 'ADMITTED' | 'TAKEN'> {
     const k = `${i.pid}|${i.eventId}`;
     if (this.#adm.has(k)) return 'ADMITTED';
     const v = this.#recordable(k, i.requestId);

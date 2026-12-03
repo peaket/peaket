@@ -3,6 +3,7 @@
 // UPCOMING은 ON_SALE로 쓰고(오픈 전에는 오픈 시각이 진입과 전진을 이미 막는다), 수명은 회차 키와 같게(판매 종료 + 1일), 일정 사본이 없으면 지금 + 2일 [가정]이다.
 // 엣지: 매진 판이면 notice보다 먼저 켜고(POL-015의 차례), notice를 쓴 뒤 Lua가 돌려준 지금 판으로 맞춘다(EdgeFlagSync). 엣지 쓰기가 실패해도 던지지 않는다.
 import type { Clock, Registry } from '@peaket/platform';
+import type { QueueEntryRecorder } from '../../entry-record/index.js';
 import { type EventSchedule, keepUntilOf, saleEndOf } from '../../entry/index.js';
 import type { EdgeFlagSignals, EdgeSaleFlags } from '../domain/edge.js';
 import {
@@ -31,11 +32,14 @@ export interface ApplySaleChangeOptions {
   registry?: Registry;
   /** 엣지 차단기 값 바꾸기(시험용) */
   breaker?: EdgeFlagSyncOptions['breaker'];
+  /** OPS-190 사람별 대기 기록. 매진·판매 종료 때 남은 대기를 끝낸다 */
+  entryRecord?: QueueEntryRecorder;
 }
 
 export class ApplySaleChange {
   /** 엣지 맞추기(엣지 저장소가 있을 때만). 시작 조립이 start·stop으로 파드 안 다시 맞추기를 돌린다 */
   readonly edgeSync: EdgeFlagSync | undefined;
+  readonly #entryRecord: QueueEntryRecorder | undefined;
 
   constructor(
     private readonly states: SaleStates,
@@ -43,6 +47,7 @@ export class ApplySaleChange {
     private readonly clock: Clock,
     o: ApplySaleChangeOptions = {},
   ) {
+    this.#entryRecord = o.entryRecord;
     this.edgeSync = o.edge
       ? new EdgeFlagSync(o.edge, states, clock, {
           ...(o.logger ? { logger: o.logger } : {}),
@@ -79,8 +84,20 @@ export class ApplySaleChange {
       ...(counts ? { counts } : {}),
     });
     const { current, ...result } = out;
+    if (out.kind === 'APPLIED') void this.#endEntries(state, e.eventId, now, out.soldOutLastSeq);
     if (current.state !== '' && Number.isFinite(current.version)) await this.edgeSync?.current(e.eventId, { soldOut: current.state === 'SOLD_OUT', version: current.version, expireAtMs: edgeUntilMs });
     return result;
+  }
+
+  /** 매진·판매 종료로 남은 대기를 끝낸다. 판매 상태 응답을 기다리지 않고, 실패는 다음 스위퍼가 이어서 한다 */
+  async #endEntries(state: QueueSaleState, eventId: string, nowMs: number, soldOutLastSeq?: number): Promise<void> {
+    if (!this.#entryRecord) return;
+    try {
+      if (state === 'SOLD_OUT') await this.#entryRecord.endMany({ eventId, reason: 'SOLD_OUT', atMs: nowMs, maxNumber: soldOutLastSeq ?? null });
+      else if (state === 'ENDED') await this.#entryRecord.endMany({ eventId, reason: 'SALE_END', atMs: nowMs, maxNumber: null });
+    } catch {
+      // 스위퍼가 다음 60초에 이어서 한다
+    }
   }
 }
 

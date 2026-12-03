@@ -1,6 +1,7 @@
 // 모듈 조립 파일: 진입 포트에 어댑터를 묶는다.
 import { type DynamicModule, Module } from '@nestjs/common';
 import { CLOCK, type Clock, type ExternalHttpClient, HOT_PATH_METRICS, type HotPathMetrics, type HotRedis, PLATFORM_LOGGER, type PlatformLogger } from '@peaket/platform';
+import { QUEUE_ENTRY_LEDGER, QUEUE_ENTRY_RECORDER, type QueueEntryLedger, type QueueEntryRecorder } from '../entry-record/index.js';
 import { MemoryEntryStore, MemoryEventSchedules, MemoryShuffleCommits } from './adapters/memory-entry-store.js';
 import { QUEUE_REDIS, QUEUE_WAIT_REDIS, RedisEntryStore, RedisShuffleCommits } from './adapters/redis-entry-store.js';
 import { RedisEventSchedules } from './adapters/redis-event-schedules.js';
@@ -41,6 +42,8 @@ export type EntryModuleOptions = ({ storage: 'redis'; redis: HotRedis; waitRedis
   hotPath?: HotPathMetrics;
   /** 셔플 커밋 공시를 ops 감사 체인에 보낼 ops-svc 내부 HTTP(BAT-355, ADR-0341 결정 7). 없으면 지금의 정규 로그 줄만 남긴다 */
   opsAudit?: { ops: Pick<ExternalHttpClient, 'request'>; internalToken?: string };
+  /** OPS-190 사람별 대기 원장·기록기. 없으면 대기 기록을 내지 않는다(시험 기본값) */
+  entryRecord?: { ledger: QueueEntryLedger; recorder: QueueEntryRecorder };
 };
 
 @Module({})
@@ -97,6 +100,12 @@ export class EntryModule {
                 useFactory: (logger?: PlatformLogger) => new OpsAuditShuffleDisclosures({ ...o.opsAudit!, ...(logger ? { logger } : {}) }),
                 inject: [{ token: PLATFORM_LOGGER, optional: true }],
               },
+            ]
+          : []),
+        ...(o.entryRecord
+          ? [
+              { provide: QUEUE_ENTRY_LEDGER, useValue: o.entryRecord.ledger },
+              { provide: QUEUE_ENTRY_RECORDER, useValue: o.entryRecord.recorder },
             ]
           : []),
       ],

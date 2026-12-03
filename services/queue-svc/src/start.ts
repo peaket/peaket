@@ -10,6 +10,9 @@ import { startServiceControlSync } from '@peaket/platform/stream-worker';
 import { AppModule } from './app.module.js';
 import { kafkaConsumersFromEnv } from './consumers/index.js';
 import { queueAggregateWiring } from './queue-aggregate-wiring.js';
+import { QueueEntryRecorder, RedisQueueEntryLedger } from './modules/entry-record/index.js';
+import { entryLedgerFailureSignal } from './queue-entry-record.js';
+import { QueueEntrySweeper } from './queue-entry-sweeper.js';
 import { type QueueConsumers, startQueueConsumers } from './consumers/start.js';
 import { startGrpcServer } from './grpc-server.js';
 import { startQueueControlServer } from './control/control-server.js';
@@ -125,7 +128,16 @@ export async function start(o: StartOptions): Promise<StartedService> {
     ? { ops: createExternalHttpClient({ provider: 'ops-svc', baseUrl: opsHttpUrl, timeoutCapMs: 2_000 }), ...(env.PEAKET_INTERNAL_TOKEN ? { internalToken: env.PEAKET_INTERNAL_TOKEN } : {}) }
     : undefined;
   // 관제 1초 대기 집계(F-04-20): 세기 객체는 앱 모듈 전에, Kafka 버퍼는 서비스가 생긴 뒤 붙인다
-  const queueAggregate = queueAggregateWiring(SERVICE, env, (env.PEAKET_POD ?? env.HOSTNAME ?? 'local').slice(0, 64));
+  const podName = (env.PEAKET_POD ?? env.HOSTNAME ?? 'local').slice(0, 64);
+  const queueAggregate = queueAggregateWiring(SERVICE, env, podName);
+  // OPS-190 사람별 대기 원장·기록기(ADR-0398). Kafka 버퍼는 queueAggregate.attach가 연 뒤에 쓴다
+  const entryLedger = new RedisQueueEntryLedger(redis, podName);
+  const entryRecorder = new QueueEntryRecorder({
+    ledger: entryLedger,
+    sink: queueAggregate.entryRecord,
+    clock: systemClock,
+    onDropped: queueAggregate.entryDropped,
+  });
   const service = await createService({
     name: SERVICE,
     env,
@@ -152,9 +164,28 @@ export async function start(o: StartOptions): Promise<StartedService> {
       verification: { ...(reverification ? { reverification } : {}), ...(trustRisk ? { risk: trustRisk } : {}), ...(cases ? { cases } : {}), signals: verificationSignals },
       ...(opsAudit ? { opsAudit } : {}),
       queueCounts: queueAggregate.counts,
+      entryRecord: { ledger: entryLedger, recorder: entryRecorder },
     }),
   });
   await queueAggregate.attach(service);
+  const entryLedgerFailures = new Counter({
+    name: 'queue_entry_record_ledger_failures_total',
+    help: '진입 기록 뒤 사람별 대기 원장 쓰기가 실패한 수(진입은 성공한다)',
+    labelNames: ['service'],
+    registers: [service.metrics.registry],
+  });
+  entryLedgerFailureSignal.onFailure = () => entryLedgerFailures.inc({ service: SERVICE });
+  entryRecorder.start();
+  const entrySweeper = new QueueEntrySweeper({
+    ledger: entryLedger,
+    recorder: entryRecorder,
+    events: new RedisWithdrawnKeys(redis),
+    schedules: new RedisEventSchedules(redis, systemClock),
+    sales: new RedisSaleStates(redis),
+    clock: systemClock,
+    logger: service.logger,
+  });
+  entrySweeper.start();
   arrivalSignals.register(service.metrics.registry);
   hotPath.register(service.metrics.registry);
   firstVisitSignals.register(service.metrics.registry);
@@ -294,6 +325,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     const applySale = new ApplySaleChange(new RedisSaleStates(redis), new RedisEventSchedules(redis, systemClock), systemClock, {
       logger: service.logger,
       signals: edgeSignals,
+      entryRecord: entryRecorder,
       paused: () => edgeSyncOff,
       registry: service.metrics.registry,
     });
@@ -333,6 +365,10 @@ export async function start(o: StartOptions): Promise<StartedService> {
         .then(() => consumers?.stop())
         .then(() => edgeSync?.stop())
         .catch((err: unknown) => service.logger.error({ err: errorSummary(err) }, 'Kafka 소비자 멈추기 실패(나머지는 그대로 끝낸다)'))
+        .then(() => {
+          entrySweeper.stop();
+          entryRecorder.stop();
+        })
         .then(() => service.close())
         .then(() => queueAggregate.close())
         .catch((err: unknown) => service.logger.error({ err }, 'queue-svc 종료 실패'))

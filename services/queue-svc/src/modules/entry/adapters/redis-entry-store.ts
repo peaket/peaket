@@ -4,6 +4,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { type HotRedis, isRedisUnavailable, type RedisScript, redisScript } from '@peaket/platform';
 import { ALGORITHM, DRAND_CHAIN, type ShuffleGroup } from '@peaket/shuffle';
+import { encodeQueueEntryMeta, noteEntryLedgerFailure, queueEntryIdOf } from '../../../queue-entry-record.js';
 import type { BatchedEntry, BatchOutcome, CommitRecord, EntryStore, LobbyWindow, NumberBatchInput, NumberInput, NumberResult, Rb05Confirm, Rb05Input, Rb05Result, PreemptResult, RecordedEntry, RecordResult, ShuffleCommitStore } from '../domain/ports.js';
 import { ARRIVAL_SLOT_INITIAL, BATCH_NO, type HeldRecord, parseHeld, QueueStoreUnavailable, RB05_CONFIRM_WAIT_MS, type ReasonCategory, REASONS } from '../domain/queue.js';
 import {
@@ -19,6 +20,8 @@ import {
   BATCH_STATE_LUA,
   CLAIM_ARRIVAL_LUA,
   CONVERT_LUA,
+  ENTER_LEDGER_LUA,
+  PROMOTE_LEDGER_LUA,
   DROP_BATCH_LUA,
   DROP_OWN_LUA,
   MARK_REMOVED_LUA,
@@ -47,6 +50,9 @@ export const keys = {
   skipped: (e: string) => `q:{event:${e}}:skipped`,
   removed: (e: string) => `q:{event:${e}}:removed`,
   verify: (e: string) => `q:{event:${e}}:verify`,
+  /** OPS-190 사람별 대기 원장(ADR-0398) */
+  entryIdx: (e: string) => `q:{event:${e}}:entryidx`,
+  entryMeta: (e: string) => `q:{event:${e}}:entrymeta`,
   cfg: (e: string) => `q:{event:${e}}:cfg`,
   /** 세대 키: 이 회차 키를 쓴 주 노드 ID(ADR-0181) */
   epoch: (e: string) => `q:{event:${e}}:epoch`,
@@ -106,6 +112,8 @@ const LOBBY_WINDOW = redisScript(LOBBY_WINDOW_LUA);
 const REMOVE_LOBBY_MEMBER = redisScript(REMOVE_LOBBY_MEMBER_LUA);
 const RECORD_LOBBY = redisScript(RECORD_LOBBY_LUA);
 const DROP_LOBBY = redisScript(DROP_LOBBY_LUA);
+const ENTER_LEDGER = redisScript(ENTER_LEDGER_LUA);
+const PROMOTE_LEDGER = redisScript(PROMOTE_LEDGER_LUA);
 const WRITE_COMMIT = redisScript(WRITE_COMMIT_LUA);
 const LEAVE_NUMBER = redisScript(LEAVE_NUMBER_LUA);
 const LEAVE_MEMBER = redisScript(LEAVE_MEMBER_LUA);
@@ -273,13 +281,29 @@ export class RedisEntryStore implements EntryStore {
     return (await this.numberBatch({ ...common, items: [{ eligible, tokenHash, ...(accountId ? { accountId } : {}) }] }))[0]!;
   }
 
-  async record(i: { pid: string; eventId: string; requestId: string; seq: number; gen: number; jny: string; vr?: ReasonCategory; expireAtMs: number; ticketHash?: string }): Promise<RecordResult> {
+  async record(i: { pid: string; eventId: string; requestId: string; seq: number; gen: number; jny: string; vr?: ReasonCategory; expireAtMs: number; ticketHash?: string; enteredAtMs?: number }): Promise<RecordResult> {
+    const queueEntryId = queueEntryIdOf({ eventId: i.eventId, pid: i.pid, requestId: i.requestId });
+    const entryMeta = encodeQueueEntryMeta({
+      eventId: i.eventId,
+      queueEntryId,
+      pid: i.pid,
+      journeyId: i.jny,
+      number: i.seq,
+      entryMode: 'AFTER_OPEN',
+      enteredAtMs: i.enteredAtMs ?? Date.now(),
+      tokenHash: i.ticketHash ?? '',
+      verificationRequired: i.vr !== undefined,
+    });
     const args = [i.requestId, String(i.seq), String(i.gen), String(i.expireAtMs), i.jny, i.vr ?? '', i.ticketHash ?? ''];
     const r = (await guard(this.redis.evalScript(RECORD, [keys.dup(i.pid, i.eventId), keys.adm(i.pid, i.eventId)], args))) as unknown[];
     const kind = str(r[0]);
     if (kind === 'SAME') return { kind, ...entry(r) };
     if (kind === 'BATCH') return { kind, tokenHash: str(r[1]) };
-    if (kind === 'RECORDED' || kind === 'ADMITTED' || kind === 'TAKEN') return { kind };
+    if (kind === 'RECORDED') {
+      await this.#enterLedger(i.eventId, queueEntryId, entryMeta, String(i.seq), i.expireAtMs);
+      return { kind };
+    }
+    if (kind === 'ADMITTED' || kind === 'TAKEN') return { kind };
     throw new Error(`기록 Lua가 모르는 값을 돌려줬다: ${kind}`);
   }
 
@@ -291,11 +315,27 @@ export class RedisEntryStore implements EntryStore {
     jny: string;
     vr?: ReasonCategory;
     expireAtMs: number;
+    enteredAtMs?: number;
   }): Promise<{ kind: 'BATCHED'; tokenHash: string } | ({ kind: 'SAME' } & RecordedEntry) | { kind: 'ADMITTED' } | { kind: 'TAKEN' }> {
+    const queueEntryId = queueEntryIdOf({ eventId: i.eventId, pid: i.pid, requestId: i.requestId });
+    const entryMeta = encodeQueueEntryMeta({
+      eventId: i.eventId,
+      queueEntryId,
+      pid: i.pid,
+      journeyId: i.jny,
+      number: null,
+      entryMode: 'LOBBY',
+      enteredAtMs: i.enteredAtMs ?? Date.now(),
+      tokenHash: i.tokenHash,
+      verificationRequired: i.vr !== undefined,
+    });
     const args = [i.requestId, i.tokenHash, i.jny, i.vr ?? '', String(i.expireAtMs)];
     const r = (await guard(this.redis.evalScript(BATCH_RECORD, [keys.dup(i.pid, i.eventId), keys.adm(i.pid, i.eventId)], args))) as unknown[];
     const kind = str(r[0]);
-    if (kind === 'BATCHED') return { kind, tokenHash: str(r[1]) };
+    if (kind === 'BATCHED') {
+      await this.#enterLedger(i.eventId, queueEntryId, entryMeta, '0', i.expireAtMs);
+      return { kind, tokenHash: str(r[1]) };
+    }
     if (kind === 'SAME') return { kind, ...entry(r) };
     if (kind === 'ADMITTED' || kind === 'TAKEN') return { kind };
     throw new Error(`묶음 기록 Lua가 모르는 값을 돌려줬다: ${kind}`);
@@ -326,9 +366,12 @@ export class RedisEntryStore implements EntryStore {
   }
 
   async convertBatch(i: { pid: string; eventId: string; requestId: string; tokenHash: string; seq: number; gen: number; expireAtMs: number; ticketHash?: string }): Promise<({ kind: 'RECORDED' } & RecordedEntry) | { kind: 'GONE' }> {
+    const queueEntryId = queueEntryIdOf({ eventId: i.eventId, pid: i.pid, requestId: i.requestId });
     const args = [i.requestId, i.tokenHash, String(i.seq), String(i.gen), String(i.expireAtMs), i.ticketHash ?? ''];
     const r = (await guard(this.redis.evalScript(CONVERT, [keys.dup(i.pid, i.eventId)], args))) as unknown[];
-    return str(r[0]) === 'RECORDED' ? { kind: 'RECORDED', ...entry(r) } : { kind: 'GONE' };
+    if (str(r[0]) !== 'RECORDED') return { kind: 'GONE' };
+    await this.#promoteLedger(i.eventId, queueEntryId, String(i.seq), i.expireAtMs);
+    return { kind: 'RECORDED', ...entry(r) };
   }
 
   async dropBatch(i: { pid: string; eventId: string; requestId: string; tokenHash: string }): Promise<void> {
@@ -381,8 +424,21 @@ export class RedisEntryStore implements EntryStore {
     await guard(this.redis.evalScript(REMOVE_LOBBY_MEMBER, [keys.batchDone(i.eventId), keys.lobbyMembers(i.eventId), keys.verify(i.eventId)], [i.tokenHash, String(i.expireAtMs)]));
   }
 
-  async recordLobby(i: { pid: string; eventId: string; requestId: string; tokenHash: string; expireAtMs: number }): Promise<'RECORDED' | 'ADMITTED' | 'TAKEN'> {
+  async recordLobby(i: { pid: string; eventId: string; requestId: string; tokenHash: string; jny?: string; vr?: ReasonCategory; expireAtMs: number; enteredAtMs?: number }): Promise<'RECORDED' | 'ADMITTED' | 'TAKEN'> {
+    const queueEntryId = queueEntryIdOf({ eventId: i.eventId, pid: i.pid, requestId: i.requestId });
+    const entryMeta = encodeQueueEntryMeta({
+      eventId: i.eventId,
+      queueEntryId,
+      pid: i.pid,
+      journeyId: i.jny ?? '',
+      number: null,
+      entryMode: 'LOBBY',
+      enteredAtMs: i.enteredAtMs ?? Date.now(),
+      tokenHash: i.tokenHash,
+      verificationRequired: i.vr !== undefined,
+    });
     const r = str(await guard(this.redis.evalScript(RECORD_LOBBY, [keys.dup(i.pid, i.eventId), keys.adm(i.pid, i.eventId)], [`LOBBY:${i.tokenHash}:${i.requestId}`, i.requestId, String(i.expireAtMs)])));
+    if (r === 'RECORDED') await this.#enterLedger(i.eventId, queueEntryId, entryMeta, '0', i.expireAtMs);
     return r === 'RECORDED' || r === 'ADMITTED' ? r : 'TAKEN';
   }
 
@@ -420,6 +476,24 @@ export class RedisEntryStore implements EntryStore {
 
   async swapHeld(i: { pid: string; eventId: string; from: string; to: string }): Promise<boolean> {
     return Number(await guard(this.redis.evalScript(SWAP_HELD, [keys.dup(i.pid, i.eventId)], [i.from, i.to]))) === 1;
+  }
+
+  /** OPS-190 원장 쓰기. q:dup와 슬롯이 달라 별도 Lua다. 실패해도 진입은 성공하고 실패 신호만 남긴다 */
+  async #enterLedger(eventId: string, queueEntryId: string, entryMeta: string, score: string, expireAtMs: number): Promise<void> {
+    try {
+      await guard(this.redis.evalScript(ENTER_LEDGER, [keys.entryIdx(eventId), keys.entryMeta(eventId)], [queueEntryId, entryMeta, score, String(expireAtMs)]));
+    } catch {
+      noteEntryLedgerFailure(eventId);
+    }
+  }
+
+  /** OPS-190 묶음→번호 승격. 원장에 그 대기가 없으면(이미 끝났으면) 아무것도 바꾸지 않는다 */
+  async #promoteLedger(eventId: string, queueEntryId: string, seq: string, expireAtMs: number): Promise<void> {
+    try {
+      await guard(this.redis.evalScript(PROMOTE_LEDGER, [keys.entryIdx(eventId), keys.entryMeta(eventId)], [queueEntryId, seq, String(expireAtMs)]));
+    } catch {
+      noteEntryLedgerFailure(eventId);
+    }
   }
 }
 

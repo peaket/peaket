@@ -8,6 +8,7 @@ export { PromArrivalSignals } from './adapters/prom-arrival-signals.js';
 export type { ArrivalCookies, ArrivalSignals, EligibilityCheck, EligibilitySignals, FirstVisitCookies, FirstVisitSignals, LobbyWindow } from './domain/ports.js';
 export { MemoryEventSchedules } from './adapters/memory-entry-store.js';
 export { guard, keys, QUEUE_REDIS } from './adapters/redis-entry-store.js';
+export type { WithdrawnKeys } from './domain/ports.js';
 export { QUEUE_PREVIEW_KEYS, PreviewWaiting, type QueuePreviewCount, type QueuePreviewUnavailable, type QueueWaitingReader } from './application/preview-waiting.js';
 export { RedisQueueWaitingReader } from './adapters/redis-preview-waiting.js';
 export { RedisEventSchedules } from './adapters/redis-event-schedules.js';

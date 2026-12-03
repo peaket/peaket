@@ -3,6 +3,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { type DynamicModule, Module } from '@nestjs/common';
 import { CLOCK, type Clock, type HotRedis, INTERNAL_TOKEN, InternalTokenGuard } from '@peaket/platform';
 import { type EventSchedules, MemoryEventSchedules, QUEUE_REDIS, type QueueTokens, RedisEventSchedules } from '../entry/index.js';
+import { QUEUE_ENTRY_LEDGER, QUEUE_ENTRY_RECORDER, type QueueEntryLedger, type QueueEntryRecorder } from '../entry-record/index.js';
 import { Es256AdmissionTokens } from './adapters/es256-admission-tokens.js';
 import { MemoryAdmissionStore } from './adapters/memory-admission-store.js';
 import { MemoryBookingRestrictions } from './adapters/memory-booking-restrictions.js';
@@ -37,6 +38,8 @@ export type AdmissionModuleOptions = (
   counts?: AdmissionCounts;
   /** 입장 확정 규칙 값(유예 등). 넘기지 않으면 정본의 기본값이다 */
   policy?: AdmissionPolicy;
+  /** OPS-190 사람별 대기 원장·기록기. 없으면 입장 확정 때 대기 기록을 내지 않는다 */
+  entryRecord?: { ledger: QueueEntryLedger; recorder: QueueEntryRecorder };
 };
 
 /** 메모리(시험) 조립에서 서명기를 넘기지 않았을 때 쓰는 일회용 키 */
@@ -76,6 +79,12 @@ export class AdmissionModule {
         { provide: ADMISSION_SIGNALS, useValue: o.signals ?? noSignals },
         ...(o.counts ? [{ provide: ADMISSION_COUNTS, useValue: o.counts }] : []),
         { provide: ADMISSION_POLICY, useValue: o.policy ?? {} },
+        ...(o.entryRecord
+          ? [
+              { provide: QUEUE_ENTRY_LEDGER, useValue: o.entryRecord.ledger },
+              { provide: QUEUE_ENTRY_RECORDER, useValue: o.entryRecord.recorder },
+            ]
+          : []),
         { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN },
         InternalTokenGuard,
       ],

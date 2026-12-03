@@ -5,14 +5,23 @@
 import { avroSchemas } from '@peaket/contracts/avro';
 import { type PlatformService, type KafkaTelemetrySender, kafkaTelemetrySend, systemClock, telemetryDroppedCounter, telemetryKafkaFromEnv, TelemetrySink } from '@peaket/platform';
 import { createAvroEncoder, readSchemaIdsFile } from '@peaket/platform/avro';
+import { QUEUE_ENTRY_RECORD, type QueueEntryRecord } from './modules/entry-record/domain/queue-entry-record.js';
 import { QUEUE_AGGREGATE_RECORD, QueueAggregator, TELEMETRY_QUEUE_TOPIC } from './queue-aggregate.js';
 
 const DROPPED_RECORD = 'QueueAggregate';
 /** 종료 때 남은 칸을 보내는 상한 [가정](purchase-svc 텔레메트리 닫기와 같다) */
 const CLOSE_MS = 2_000;
 
+/** OPS-190 사람별 대기 기록의 출구. false면 Kafka가 꺼졌거나 인코딩·버퍼가 실패한 것이다 */
+export interface QueueEntryRecordSink {
+  offer(record: QueueEntryRecord): boolean;
+}
+
 export interface QueueAggregateWiring {
   readonly counts: QueueAggregator;
+  readonly entryRecord: QueueEntryRecordSink;
+  /** QueueEntryRecord를 버린 수를 세는 지표 연결(attach 전에는 아무것도 하지 않는다) */
+  readonly entryDropped: (count: number) => void;
   attach(service: Pick<PlatformService, 'logger' | 'metrics'>): Promise<void>;
   close(): Promise<void>;
 }
@@ -25,29 +34,58 @@ export function queueAggregateWiring(serviceName: string, env: Record<string, st
   };
   let sink: TelemetrySink | undefined;
   let sender: KafkaTelemetrySender | undefined;
+  let encodeEntry: ((r: QueueEntryRecord) => Buffer) | undefined;
+  let entryOffer: ((topic: string, m: { key: string; value: Buffer }) => void) | undefined;
+  let entryDrop: (n: number) => void = () => undefined;
+  const entryDropped = (n: number): void => {
+    entryDrop(n);
+  };
+  const entryRecord: QueueEntryRecordSink = {
+    offer(record) {
+      if (!encodeEntry || !entryOffer) return false;
+      try {
+        entryOffer(TELEMETRY_QUEUE_TOPIC, { key: record.pid, value: encodeEntry(record) });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
   const counts = new QueueAggregator({ pod, now: () => systemClock.now(), encode: (m) => encode(m), offer: (t, m) => offer(t, m), dropped: (n) => dropped(n) });
   return {
     counts,
+    entryRecord,
+    entryDropped,
     async attach(service) {
       const count = telemetryDroppedCounter(service.metrics.registry);
       dropped = (n) => count(DROPPED_RECORD, n);
+      entryDrop = (n) => count(QUEUE_ENTRY_RECORD, n);
       const kafka = telemetryKafkaFromEnv(serviceName, env);
       counts.start();
       if (!kafka.enabled) {
-        service.logger.warn({ dep: 'telemetry-kafka' }, `${kafka.warning}(관제 1초 대기 집계도 내지 않고 버린 수로 센다)`);
+        service.logger.warn({ dep: 'telemetry-kafka' }, `${kafka.warning}(관제 1초 대기 집계·사람별 대기 기록도 내지 않고 버린 수로 센다)`);
         return;
       }
       try {
-        const encoder = createAvroEncoder({ schemaIds: readSchemaIdsFile(env), schemas: avroSchemas, produces: [{ topic: TELEMETRY_QUEUE_TOPIC, record: QUEUE_AGGREGATE_RECORD }] });
+        const encoder = createAvroEncoder({
+          schemaIds: readSchemaIdsFile(env),
+          schemas: avroSchemas,
+          produces: [
+            { topic: TELEMETRY_QUEUE_TOPIC, record: QUEUE_AGGREGATE_RECORD },
+            { topic: TELEMETRY_QUEUE_TOPIC, record: QUEUE_ENTRY_RECORD },
+          ],
+        });
         const { createKafkaProducer } = await import('@peaket/platform/stream-worker');
         const { brokers, auth, env: kafkaEnv } = kafka;
         sender = kafkaTelemetrySend(() => createKafkaProducer({ kind: 'default', brokers, clientId: `${serviceName}-${kafkaEnv}-${pod}`, auth }));
         const s = new TelemetrySink({ send: sender, onDropped: count });
         sink = s;
         encode = (m) => encoder.encode(TELEMETRY_QUEUE_TOPIC, QUEUE_AGGREGATE_RECORD, m);
+        encodeEntry = (r) => encoder.encode(TELEMETRY_QUEUE_TOPIC, QUEUE_ENTRY_RECORD, r as unknown as Record<string, unknown>);
         offer = (topic, m) => s.offer(DROPPED_RECORD, topic, m);
+        entryOffer = (topic, m) => s.offer(QUEUE_ENTRY_RECORD, topic, m);
       } catch (err) {
-        service.logger.warn({ dep: 'telemetry-kafka', err: err instanceof Error ? err.message : String(err) }, '관제 1초 대기 집계를 내지 못해 버린 수로 센다');
+        service.logger.warn({ dep: 'telemetry-kafka', err: err instanceof Error ? err.message : String(err) }, '관제 1초 대기 집계·사람별 대기 기록을 내지 못해 버린 수로 센다');
       }
     },
     async close() {

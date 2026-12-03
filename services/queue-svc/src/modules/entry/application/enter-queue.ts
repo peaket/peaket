@@ -314,7 +314,7 @@ export class EnterQueue {
       throw new EntryError('BATCHING', '오픈 직후 묶음 구간이다', num.retryAfterSeconds);
     }
     if (num.kind === 'BATCHING') {
-      const br = await timeHotPath(this.hotPath, 'queue.entry.batch_record', () => this.store.batchRecord({ pid: c.pid, eventId: i.eventId, requestId, tokenHash, jny, ...(vr ? { vr } : {}), expireAtMs: saleEnd }));
+      const br = await timeHotPath(this.hotPath, 'queue.entry.batch_record', () => this.store.batchRecord({ pid: c.pid, eventId: i.eventId, requestId, tokenHash, jny, ...(vr ? { vr } : {}), expireAtMs: saleEnd, enteredAtMs: this.clock.now() }));
       // 같은 요청이 다른 토큰으로 먼저 기록했으면 그 토큰의 결과 파일을 알려 준다(이 토큰의 자리는 아무도 갖지 않는 번호가 된다)
       if (br.kind === 'BATCHED') return this.#batching(c, br.tokenHash);
       // 같은 요청이 구간 끝을 걸쳐 둘로 와서 뒤 요청이 먼저 번호를 기록했다: 그 대기표를 준다(이 토큰의 묶음 자리는 아무도 갖지 않는 번호가 된다)
@@ -327,7 +327,7 @@ export class EnterQueue {
     const { seq, gen } = num;
     // 대기 취소에는 대기표가 없어, 대기표 해시를 사람 키의 번호 기록에 둔다(ADR-0233)
     const rec = await timeHotPath(this.hotPath, 'queue.entry.record', () =>
-      this.store.record({ pid: c.pid, eventId: i.eventId, requestId, seq, gen, jny, ...(vr ? { vr } : {}), expireAtMs: saleEnd, ticketHash: this.tokens.hash(this.#ticket(c, seq, gen, jny, vr)) }),
+      this.store.record({ pid: c.pid, eventId: i.eventId, requestId, seq, gen, jny, ...(vr ? { vr } : {}), expireAtMs: saleEnd, ticketHash: this.tokens.hash(this.#ticket(c, seq, gen, jny, vr)), enteredAtMs: this.clock.now() }),
     );
     if (rec.kind === 'RECORDED') return this.#counted(c, await this.#issue(c, seq, gen, jny, vr));
     // 기록하지 못한 번호는 아무도 갖지 않으므로 빠진 번호로 돌린다

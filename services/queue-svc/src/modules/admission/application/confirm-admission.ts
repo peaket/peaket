@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock } from '@peaket/platform';
 import { candidateEligibilityLists, type EventSchedules, keepUntilOf, type QueueTokens, QueueStoreUnavailable, REASONS, saleEndOf, seatmapLayoutPathOf } from '../../entry/index.js';
+import { QUEUE_ENTRY_RECORDER, type QueueEntryRecorder, queueEntryIdOf } from '../../entry-record/index.js';
 import { ETA_MAX_AGE_MS, ETA_MAX_SEC, LOBBY_PENDING_RETRY_MS, TURN_GRACE_MS } from '../domain/admission.js';
 import { priorityGrantUsable } from '../domain/priority-grant.js';
 import { ADMISSION_COUNTS, ADMISSION_POLICY, ADMISSION_SIGNALS, ADMISSION_STORE, ADMISSION_TOKENS, BOOKING_RESTRICTIONS, noAdmissionCounts, PRIORITY_GRANTS, type AdmissionCounts, type AdmissionPolicy, type AdmissionSignals, type AdmissionStore, type AdmissionTokens, type BookingRestrictions, type PriorityGrantStore } from '../domain/ports.js';
@@ -56,6 +57,8 @@ export class ConfirmAdmission {
     @Optional() @Inject(BOOKING_RESTRICTIONS) private readonly restrictions?: BookingRestrictions,
     /** 관제 1초 대기 집계(F-04-20). 결과가 정해진 뒤 세기만 한다(동기, 던지지 않음). 없으면 세지 않는다 */
     @Optional() @Inject(ADMISSION_COUNTS) private readonly counts: AdmissionCounts = noAdmissionCounts,
+    /** OPS-190 사람별 대기 기록. 없으면 사건을 내지 않는다(시험 기본값) */
+    @Optional() @Inject(QUEUE_ENTRY_RECORDER) private readonly entryRecord?: QueueEntryRecorder,
   ) {
     const g = policy?.turnGraceMs ?? TURN_GRACE_MS;
     if (!Number.isInteger(g) || g <= 0) throw new Error(`입장 확정 유예는 양의 정수(ms)여야 한다: ${g}`);
@@ -79,6 +82,10 @@ export class ConfirmAdmission {
     if (b.queueTicket ? !ticket || ticket.e !== i.eventId || ticket.a !== i.accountId : !lobby || lobby.e !== i.eventId || lobby.a !== i.accountId) {
       throw new AdmissionError('TICKET_INVALID', '대기표·참가 토큰의 MAC·회차·계정이 맞지 않는다');
     }
+    // OPS-190 원장의 queueEntryId. 대기표는 진입 요청 ID(rq), 참가 토큰은 로비 참가 요청 ID(rq)로 만든다.
+    // 옛 참가 토큰(rq 없음)은 원장을 찾을 수 없어 기록을 내지 않는다(배포 전환 중에만 생긴다).
+    const entryRequestId = ticket?.rq ?? lobby?.rq;
+    const queueEntryId = entryRequestId ? queueEntryIdOf({ eventId: i.eventId, pid: i.pid, requestId: entryRequestId }) : undefined;
     const schedule = await this.schedules.get(i.eventId);
     if (!schedule) throw new AdmissionError('NOT_FOUND', '회차 일정 사본이 없다');
     const saleEnd = saleEndOf(schedule);
@@ -102,10 +109,13 @@ export class ConfirmAdmission {
     const pre = await this.store.precheck({ eventId: i.eventId, seq: t.s, gen: t.g, ticketHash: hash, graceMs: this.#graceMs });
     switch (pre.kind) {
       case 'SOLD_OUT':
+        await this.#end(i.eventId, queueEntryId, { atMs: now, reason: 'SOLD_OUT' });
         throw new AdmissionError('SOLD_OUT', '매진으로 끝난 대기');
       case 'ENDED':
+        await this.#end(i.eventId, queueEntryId, { atMs: now, reason: 'SALE_END' });
         throw new AdmissionError('SALE_ENDED', '판매 상태가 ENDED다');
       case 'REMOVED':
+        if (pre.removeReason === 'BLOCKED') await this.#end(i.eventId, queueEntryId, { atMs: now, reason: 'BLOCKED' });
         throw new AdmissionError('REMOVED', pre.removeReason ? '이의 기각으로 끝난 대기 참여' : '빠진 번호', undefined, pre.removeReason);
       case 'VERIFYING': {
         const reason = REASONS.find((r) => r === pre.reason) ?? null;
@@ -116,6 +126,7 @@ export class ConfirmAdmission {
       case 'EXPIRED': {
         let admittedBefore = false;
         for (const pid of persons) admittedBefore = (await this.store.expire({ pid, eventId: i.eventId, seq: t.s, gen: t.g, ...(t.dupPrefix ? { dupPrefix: t.dupPrefix } : {}) })).admittedBefore || admittedBefore;
+        await this.#end(i.eventId, queueEntryId, { atMs: now, reason: 'NO_CONFIRM', turnAtMs: pre.turnAtMs });
         this.signals.turnEntryFailed('user');
         throw new AdmissionError('EXPIRED', '차례 뒤 15분이 지났다', !admittedBefore && now < saleEnd);
       }
@@ -135,6 +146,7 @@ export class ConfirmAdmission {
           claimed = [];
           // 거절하는 이 대기표의 번호를 빠진 번호로 켜고 verify 칸(통과·추가 검증 중)을 지운다. 여기서 끊기면 503이고, 다시 오면 사람 슬롯이 또 DUP을 정한다
           await this.store.markRemoved({ eventId: i.eventId, seq: t.s, ticketHash: hash, expireAtMs: keepUntil });
+          await this.#end(i.eventId, queueEntryId, { atMs: now, reason: 'DUPLICATE' });
           this.counts.removed(i.eventId);
           throw new AdmissionError('DUPLICATE_ADMISSION', '같은 사람이 다른 대기표로 이미 입장했다');
         }
@@ -164,7 +176,17 @@ export class ConfirmAdmission {
         if (r.soonWaitMs !== undefined) this.signals.soonWait(r.soonWaitMs / 1000);
         if (r.firstSlot) this.#eta(b, pre.turnAtMs, now);
         // 같은 대기표의 살아 있는 자리를 다시 준 것(again)은 세지 않는다(저장소의 입장 수와 같은 규칙)
-        if (!r.again) this.counts.admitted(i.eventId);
+        if (!r.again) {
+          this.counts.admitted(i.eventId);
+          const firstEtaSec = this.#firstEtaSec(b);
+          await this.#end(i.eventId, queueEntryId, {
+            atMs: now,
+            reason: null,
+            admissionJti: r.jti,
+            ...(firstEtaSec !== undefined ? { firstEtaSec } : {}),
+            ...(pre.turnAtMs !== undefined ? { turnAtMs: pre.turnAtMs } : {}),
+          });
+        }
         const { token, expiresAtMs } = this.signer.sign({ jti: r.jti, accountId: i.accountId, sessionId: i.sessionId, eventId: i.eventId, jny: t.jny, nowMs: now, ...(r.issuedAtMs !== undefined ? { firstIssuedAtMs: r.issuedAtMs } : {}), ...(r.lists && r.lists.length > 0 ? { lists: r.lists } : {}) });
         const ecdh = this.signer.serverEcdhPublicKey();
         // 입장 토큰의 exp(구매 세션이 끝나는 가장 늦은 때)를 화면이 토큰을 읽지 않고 알게 싣는다(BAS-042, ADR-0214 결정 8)
@@ -182,10 +204,14 @@ export class ConfirmAdmission {
         // 같은 자리를 다시 줄 수 있지만 첫 발급 + 최대 체류가 지났다: exp < iat 토큰을 내지 않고 만료로 답한다(만료 410과 같은 꼴, HOT-010 리뷰)
         let admittedBefore = false;
         for (const pid of persons) admittedBefore = (await this.store.expire({ pid, eventId: i.eventId, seq: t.s, gen: t.g, ...(t.dupPrefix ? { dupPrefix: t.dupPrefix } : {}) })).admittedBefore || admittedBefore;
+        await this.#end(i.eventId, queueEntryId, { atMs: now, reason: 'NO_CONFIRM', ...(pre.turnAtMs !== undefined ? { turnAtMs: pre.turnAtMs } : {}) });
         throw new AdmissionError('EXPIRED', '첫 발급 뒤 최대 체류가 지났다', !admittedBefore && now < saleEnd);
       }
       // 확인과 입장 사이에 빠진 번호가 됐거나(대기 취소·1인 1순번 위반이 통과 칸을 지움) serving이 모자라다(장애 전환으로 serving이 되돌아감)
-      if (r.kind === 'REMOVED') throw new AdmissionError('REMOVED', '확인 뒤 빠진 번호가 됐다', undefined, r.removeReason);
+      if (r.kind === 'REMOVED') {
+        if (r.removeReason === 'BLOCKED') await this.#end(i.eventId, queueEntryId, { atMs: now, reason: 'BLOCKED', ...(pre.turnAtMs !== undefined ? { turnAtMs: pre.turnAtMs } : {}) });
+        throw new AdmissionError('REMOVED', '확인 뒤 빠진 번호가 됐다', undefined, r.removeReason);
+      }
       return { status: 'NOT_YET', retryAfterMs: 1_000, serverTimeMs: now, verificationReason: null };
     } catch (e) {
       if (e instanceof QueueStoreUnavailable) {
@@ -229,6 +255,23 @@ export class ConfirmAdmission {
       verificationReason: null,
       ...(seatmapLayoutPath ? { seatmapLayoutPath } : {}),
     };
+  }
+
+  /** OPS-190: 대기 기록을 한 번 낸다. 원장·텔레메트리 실패는 입장·거절 응답을 막지 않는다 */
+  async #end(eventId: string, queueEntryId: string | undefined, end: { atMs: number; reason: 'NO_CONFIRM' | 'BLOCKED' | 'DUPLICATE' | 'SALE_END' | 'SOLD_OUT' | null; admissionJti?: string; firstEtaSec?: number; turnAtMs?: number }): Promise<void> {
+    if (!queueEntryId || !this.entryRecord) return;
+    try {
+      await this.entryRecord.endOne(eventId, queueEntryId, end);
+    } catch {
+      // 관측은 업무 경로를 막지 않는다
+    }
+  }
+
+  /** 입장 확정 요청의 firstEtaSec. 모양이 틀리면 버린다(관측용, 입장을 막지 않는다) */
+  #firstEtaSec(b: ConfirmInput['body']): number | undefined {
+    const sec = b.firstEtaSec;
+    if (typeof sec !== 'number' || !Number.isFinite(sec) || sec <= 0 || sec > ETA_MAX_SEC) return undefined;
+    return Math.round(sec);
   }
 
   /** 이 요청이 새로 채운 q:adm만 지운다(값이 이 요청이 채운 그대로일 때만) */

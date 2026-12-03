@@ -21,7 +21,7 @@ const ms = z.number().int().nonnegative();
 const PreverifySchema = z
   .object({ e: id, a: id, d: z.string().max(128), i0: ms, iat: ms, exp: ms, jny: z.uuid(), vr: z.enum(REASONS).optional(), hd: z.literal(true).optional() })
   .strict();
-const LobbySchema = z.object({ e: id, a: id, d: z.string().max(128), iat: ms, jny: z.uuid(), vr: z.enum(REASONS).optional(), hd: z.literal(true).optional() }).strict();
+const LobbySchema = z.object({ e: id, a: id, d: z.string().max(128), iat: ms, jny: z.uuid(), rq: z.string().min(1).max(64).optional(), vr: z.enum(REASONS).optional(), hd: z.literal(true).optional() }).strict();
 const TicketSchema = z
   .object({ e: id, a: id, d: z.string().max(128), s: z.number().int().positive(), g: z.number().int().positive(), seg: z.number().int().nonnegative(), rq: z.string().min(1).max(64), jny: z.uuid(), vr: z.enum(REASONS).optional() })
   .strict();

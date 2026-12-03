@@ -100,7 +100,7 @@ export class JoinLobby {
         throw new EntryError('DEGRADED_LIMITED', '축소 운영의 요청 한도를 넘었다', DEGRADED_RETRY_AFTER_SECONDS);
       }
       const reason = verdict.kind === 'VERIFY' ? verdict.reason : null;
-      const token = this.tokens.lobby({ e: i.eventId, a: i.accountId, d: device, iat: now, jny, ...(reason ? { vr: reason } : {}), ...(verdict.kind === 'UNAVAILABLE' || verdict.kind === 'HELD' ? { hd: true as const } : {}) });
+      const token = this.tokens.lobby({ e: i.eventId, a: i.accountId, d: device, iat: now, jny, rq: requestId, ...(reason ? { vr: reason } : {}), ...(verdict.kind === 'UNAVAILABLE' || verdict.kind === 'HELD' ? { hd: true as const } : {}) });
       const tokenHash = this.tokens.hash(token);
       const saleEnd = saleEndOf(schedule);
       const added = await this.store.addLobbyMember({
@@ -115,7 +115,7 @@ export class JoinLobby {
       for (const pid of persons) {
         let r: 'RECORDED' | 'ADMITTED' | 'TAKEN';
         try {
-          r = await this.store.recordLobby({ pid, eventId: i.eventId, requestId, tokenHash, expireAtMs: saleEnd });
+          r = await this.store.recordLobby({ pid, eventId: i.eventId, requestId, tokenHash, jny, ...(reason ? { vr: reason } : {}), expireAtMs: saleEnd, enteredAtMs: now });
         } catch (e) {
           // 저장소 오류: 넣은 참가자와 모든 키의 값을 되돌려(최선 노력) 같은 사람이 다시 보내면 지나가게 한다. 응답만 잃고 실제로는 기록됐을 수 있어 예외가 난 키도 지운다
           await this.#undo(i.eventId, persons, requestId, tokenHash, saleEnd).catch(() => undefined);

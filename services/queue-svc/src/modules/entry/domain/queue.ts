@@ -183,6 +183,8 @@ export interface LobbyClaims {
   d: string;
   iat: number;
   jny: string;
+  /** OPS-190 사람별 대기 원장의 queueEntryId를 입장 확정 때 다시 만드는 값. 참가 요청 하나의 ID다 */
+  rq?: string;
   vr?: ReasonCategory;
   hd?: true;
 }
