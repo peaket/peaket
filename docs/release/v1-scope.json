@@ -347,7 +347,7 @@
     },
     "F-08-7": {
       "class": "release",
-      "reason": "계획 docs/review/plans/F-08-7.md. 2026-11-25 산출물: docs/onboarding.md, F-08-7-demo-script.md(대본·장면표·숫자 카드), RFC 3건 정본 대조, 블로그 10편 목차. 촬영본·S1/S7 실기 확인은 소유자 보류로 v1 위험 수용(결정 8 범위 줄이기)."
+      "reason": "계획 docs/review/plans/F-08-7.md. 2026-11-25 산출물: docs/onboarding.md, F-08-7-demo-script.md(대본·장면표·숫자 카드), RFC 3건 정본 대조, 블로그 10편 목차. 2026-12-02 최종 재생 `all --scenarios S1,S7 --video` 2/2 통과(S1 4/4·S7 3/3 확인), A1~A3 통과(docs/review/measurements/F-08-7-demo.md). A4 3~8분 편집본·게시는 소유자 몫(ADR-0418)."
     },
     "F-08-8": {
       "class": "release",
@@ -431,7 +431,7 @@
     },
     "F-11-1": {
       "class": "frozen-local",
-      "reason": "v1 제외(외부 계정): 봇 시뮬레이터를 만들지 않고 K6는 T4 미실행으로 닫았다(소유자 결정 2026-12-03, OPEN[23] (다))."
+      "reason": "v1 제외(외부 계정): 봇 시뮬레이터를 만들지 않고 K6는 소유자 결정으로 하지 않는다(2026-12-03 OPEN[23] (다), 결정 문구는 'T4 미실행으로 닫는다')."
     },
     "F-11-2": {
       "class": "frozen-local",
