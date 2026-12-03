@@ -209,6 +209,15 @@ export interface MailSendResult {
   providerMessageId?: string;
 }
 
+/**
+ * T4 시험용 수신 허용 목록. 설정되면 이 목록 밖 주소로는 실제 전송기가 보내지 않는다.
+ * 전화번호는 숫자만 남긴 국내 표기, 메일은 소문자로 견준다.
+ */
+export interface TestRecipientAllowlist {
+  readonly phones: ReadonlySet<string>;
+  readonly emails: ReadonlySet<string>;
+}
+
 export interface MailTransport {
   send(input: MailMessage): Promise<MailSendResult>;
 }

@@ -4,7 +4,7 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { domesticPhoneOf, smsChannelOf } from '../domain/fan-notify.js';
 import { SmsTransportError } from '../domain/fan-notify-ports.js';
-import type { SmsMessage, SmsSendResult, SmsTransport } from '../domain/fan-notify-ports.js';
+import type { SmsMessage, SmsSendResult, SmsTransport, TestRecipientAllowlist } from '../domain/fan-notify-ports.js';
 import { redactProviderText } from './redact.js';
 import { RefillingRateLimiter } from './rate-limit.js';
 
@@ -32,6 +32,8 @@ interface SolapiOptions {
   clock?: () => number;
   fetch: SolapiFetch;
   alimtalk?: SolapiAlimtalkOptions;
+  /** T4 시험용 수신 허용 목록. 있으면 목록 밖 번호는 보내지 않는다 */
+  testAllowlist?: TestRecipientAllowlist;
   /** 시험은 지역 HTTP 서버를 가리킨다. 운영 기본값은 Solapi 공식 주소다 */
   endpoint?: string;
   log?: (line: Record<string, unknown>) => void;
@@ -136,6 +138,9 @@ export class SolapiSmsTransport implements SmsTransport {
     }
     const to = domesticPhoneOf(input.to);
     if (!to) throw new SmsTransportError('PERMANENT', 'foreign-or-invalid-phone', 400);
+    if (this.o.testAllowlist && !this.o.testAllowlist.phones.has(to)) {
+      throw new SmsTransportError('PERMANENT', 'test-recipient-not-allowed', 400);
+    }
     const message: SolapiMessage = {
       to,
       from: this.o.senderNumber,

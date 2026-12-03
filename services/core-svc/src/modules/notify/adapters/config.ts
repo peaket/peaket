@@ -2,7 +2,8 @@
 // staging·prod는 필수 값이 없거나 틀리면 시작 전에 던진다(fail-closed). 파일·가짜 대역은 local·ci·demo만.
 import { createECDH, createHash, createPrivateKey, createPublicKey } from 'node:crypto';
 import { createExternalHttpClient, isProductionLikeEnv } from '@peaket/platform';
-import type { MailTransport, SmsTransport, VapidConfig } from '../domain/fan-notify-ports.js';
+import { domesticPhoneOf } from '../domain/fan-notify.js';
+import type { MailTransport, SmsTransport, TestRecipientAllowlist, VapidConfig } from '../domain/fan-notify-ports.js';
 import { FakeMailTransport, FakeSmsTransport } from './fake-transports.js';
 import { FileMailTransport, NOTIFY_MAIL_DIR_ENV } from './file-mail-transport.js';
 import { FileSmsTransport, NOTIFY_SMS_DIR_ENV } from './file-sms-transport.js';
@@ -39,6 +40,8 @@ export const SOLAPI_CHANNEL_ID_ENV = 'PEAKET_SOLAPI_CHANNEL_ID';
 export const ALIMTALK_TEMPLATES_ENV = 'PEAKET_NOTIFY_ALIMTALK_TEMPLATES';
 export const SOLAPI_TEMPLATE_IDS_ENV = 'PEAKET_SOLAPI_TEMPLATE_IDS';
 export const SOLAPI_BASE_URL_ENV = 'PEAKET_SOLAPI_BASE_URL';
+/** T4 시험에서 실제 문자·메일을 받을 주소만 남긴다. 비우면 제한하지 않는다(운영 기본값) */
+export const NOTIFY_TEST_ALLOWLIST_ENV = 'PEAKET_NOTIFY_TEST_ALLOWLIST';
 
 const LOCAL_ENVS = new Set(['local', 'ci', 'demo', 'test']);
 const isLocal = (env: Record<string, string | undefined>): boolean => !isProductionLikeEnv(env) && (env.PEAKET_ENV === undefined || LOCAL_ENVS.has(env.PEAKET_ENV));
@@ -54,6 +57,30 @@ const rateOf = (env: Record<string, string | undefined>, key: string): number =>
   if (!Number.isInteger(n) || n <= 0) throw new Error(`${key}는 1 이상 정수여야 합니다`);
   return n;
 };
+
+/**
+ * T4 수신 허용 목록을 읽는다. 쉼표로 전화번호·메일을 섞어 쓸 수 있고, 빈 값이면 undefined다.
+ * 전화번호는 전송기와 같은 국내 표기(숫자만)로 맞춘다. 잘못된 값은 시작 전에 거부한다.
+ */
+export function testRecipientAllowlistFromEnv(env: Record<string, string | undefined>): TestRecipientAllowlist | undefined {
+  const raw = text(env, NOTIFY_TEST_ALLOWLIST_ENV);
+  if (!raw) return undefined;
+  const phones = new Set<string>();
+  const emails = new Set<string>();
+  for (const part of raw.split(',')) {
+    const value = part.trim();
+    if (!value) continue;
+    if (value.includes('@')) {
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value)) throw new Error(`${NOTIFY_TEST_ALLOWLIST_ENV}의 메일이 올바르지 않다: ${value}`);
+      emails.add(value.toLowerCase());
+      continue;
+    }
+    const phone = domesticPhoneOf(value);
+    if (!phone) throw new Error(`${NOTIFY_TEST_ALLOWLIST_ENV}의 전화번호가 국내 번호가 아니다: ${value}`);
+    phones.add(phone);
+  }
+  return phones.size === 0 && emails.size === 0 ? undefined : { phones, emails };
+}
 
 export interface SesMailConfig {
   kind: 'ses';
@@ -199,6 +226,7 @@ export function mailTransportFromEnv(
   if (c.kind === 'unset') return null;
   if (c.kind === 'file') return new FileMailTransport(c.dir);
   if (c.kind === 'fake') return new FakeMailTransport();
+  const allowlist = testRecipientAllowlistFromEnv(env);
   return new SesMailTransport({
     region: c.region,
     snsTopicArn: c.snsTopicArn,
@@ -207,6 +235,7 @@ export function mailTransportFromEnv(
     configurationSet: c.configurationSet,
     ratePerSec: c.ratePerSec,
     ...(c.replyTo ? { replyTo: c.replyTo } : {}),
+    ...(allowlist ? { testAllowlist: allowlist } : {}),
     ...(deps.clock ? { clock: deps.clock } : {}),
   });
 }
@@ -226,12 +255,14 @@ export function smsTransportFromEnv(
   if (c.kind === 'unset' || c.kind === 'off') return null;
   if (c.kind === 'file') return new FileSmsTransport(c.dir);
   if (c.kind === 'fake') return new FakeSmsTransport();
+  const allowlist = testRecipientAllowlistFromEnv(env);
   return new SolapiSmsTransport({
     apiKey: c.apiKey,
     apiSecret: c.apiSecret,
     senderNumber: c.senderNumber,
     ratePerSec: c.ratePerSec,
     fetch: solapiFetch,
+    ...(allowlist ? { testAllowlist: allowlist } : {}),
     ...(c.alimtalk ? { alimtalk: c.alimtalk } : {}),
     // 시험은 지역 HTTP 서버만 가리킨다. 운영에서는 무시해 다른 주소로 보내지 않는다
     ...(!isProductionLikeEnv(env) && text(env, SOLAPI_BASE_URL_ENV) !== '' ? { endpoint: text(env, SOLAPI_BASE_URL_ENV) } : {}),

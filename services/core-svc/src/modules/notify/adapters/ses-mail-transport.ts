@@ -2,7 +2,7 @@
 // SDK 자체 재시도는 끄고(maxAttempts: 1) 원장 재시도 하나만 쓴다. 실제 발송은 운영 키가 없어 미실행이다.
 // 정본: docs/features/notify.md §4.4·§10, docs/review/plans/F-06-6.md §3.2.
 import { createHash } from 'node:crypto';
-import { MailTransportError, type MailMessage, type MailSendResult, type MailTransport } from '../domain/fan-notify-ports.js';
+import { MailTransportError, type MailMessage, type MailSendResult, type MailTransport, type TestRecipientAllowlist } from '../domain/fan-notify-ports.js';
 import { redactProviderText } from './redact.js';
 import { RefillingRateLimiter } from './rate-limit.js';
 
@@ -33,6 +33,8 @@ interface SesOptions {
   configurationSet: string;
   replyTo?: string;
   ratePerSec?: number;
+  /** T4 시험용 수신 허용 목록. 있으면 목록 밖 주소는 보내지 않는다 */
+  testAllowlist?: TestRecipientAllowlist;
   clock?: () => number;
   log?: (line: Record<string, unknown>) => void;
 }
@@ -81,6 +83,9 @@ export class SesMailTransport implements MailTransport {
   }
 
   async send(input: MailMessage): Promise<MailSendResult> {
+    if (this.o.testAllowlist && !this.o.testAllowlist.emails.has(input.to.trim().toLowerCase())) {
+      throw new MailTransportError('PERMANENT', 'test-recipient-not-allowed', 400);
+    }
     if (this.#limiter && !this.#limiter.take()) throw new MailTransportError('RETRYABLE', 'rate-limited', 429);
     const headers: { Name: string; Value: string }[] = [];
     for (const [key, value] of Object.entries(input.headers)) {
