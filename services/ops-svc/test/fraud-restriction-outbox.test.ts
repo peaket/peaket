@@ -144,11 +144,12 @@ describe('R-T34 승인 실행은 제한 행과 보낼 사본을 함께 쓰고 �
     expect(h.identity.calls).toEqual([`RESTRICT:${A1}:1`]);
   });
 
-  test('R-T34 ⑤ ④ 바로 보내기에서 purchase가 실패하면 승인은 FAILED지만 보낼 사본은 PENDING으로 남고, 작업 워커 한 바퀴가 같은 판으로 반영한다', async () => {
+  // ADR-0422 결정 1로 기대가 바뀌었다: 바로 보내기에서 두 곳 반영을 못 하면 승인은 FAILED가 아니라 EXECUTING으로 작업 워커의 반영을 기다린다
+  test('R-T34 ⑤ ④ 바로 보내기에서 purchase가 실패하면 승인은 EXECUTING으로 기다리고 보낼 사본은 PENDING으로 남으며, 작업 워커 한 바퀴가 같은 판으로 반영한다', async () => {
     const h = await harness();
     h.purchase.fail = [14];
     const out = await h.approve(await h.request({ fraudAction: 'RESTRICT', accountIds: [A1], reason: '봇', restrictionEndsAt: iso(NOW + 30 * DAY) }));
-    expect(out.status).toBe('FAILED');
+    expect([out.status, out.closeReason]).toEqual(['EXECUTING', null]);
     expect((await h.rows.dispatchRowsOf(A1)).find((r) => r.target === 'PURCHASE')).toMatchObject({ state: 'PENDING', attempts: 1, lastError: 'UNAVAILABLE', version: 1 });
     expect(h.purchase.copies.has(A1)).toBe(false);
     // 같은 프로세스가 아니어도(작업 워커) DB에 남은 사본으로 보낸다

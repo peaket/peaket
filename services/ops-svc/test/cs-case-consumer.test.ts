@@ -8,7 +8,7 @@ import { CS_CASES_REQUESTED_TOPIC, CaseRequestsHandler, OpsCommandEventsHandler,
 import { ReceiveCaseRequested } from '../src/modules/cases/index.js';
 import { MemoryAuditChain } from '../src/modules/audit/index.js';
 import { CreateCommand, HandleCommandEvent, MemoryCommandStore } from '../src/modules/commands/index.js';
-import { BD10, BD3, caseRequest, csHarness, type CsHarness } from './cs-support.js';
+import { BD1, BD10, BD3, caseRequest, csHarness, type CsHarness } from './cs-support.js';
 
 let h: CsHarness;
 let offset = 0n;
@@ -87,13 +87,27 @@ describe('R-T48 ④ support.cases-requested 소비자', () => {
 
   test('R-T48 ④ 받지 않는 종류와 계약 모양이 아닌 메시지는 던지지 않고(보류 없이) 넘기며 ignored로 센다', async () => {
     const handler = topicsHandler();
-    const values: unknown[] = [caseRequest('UNKNOWN_PAYMENT'), caseRequest('ABUSE_FLAG'), '{not json', null, [1, 2], { ...caseRequest('DISPUTE'), extra: 'x' }];
+    // ABUSE_FLAG는 ADR-0422 결정 4로 받는 종류가 되어 이 목록에서 뺐다(아래 R-T13 ① 시험)
+    const values: unknown[] = [caseRequest('UNKNOWN_PAYMENT'), '{not json', null, [1, 2], { ...caseRequest('DISPUTE'), extra: 'x' }];
     for (const v of values) await expect(consume(handler, message(v))).resolves.toBeDefined();
-    expect([await h.requests('UNKNOWN_PAYMENT', 'ignored'), await h.requests('ABUSE_FLAG', 'ignored'), await h.requests('UNKNOWN', 'ignored'), await h.requests('DISPUTE', 'ignored')]).toEqual([1, 1, 3, 1]);
+    expect([await h.requests('UNKNOWN_PAYMENT', 'ignored'), await h.requests('UNKNOWN', 'ignored'), await h.requests('DISPUTE', 'ignored')]).toEqual([1, 3, 1]);
     // 넘긴 메시지마다 업무 키가 달라 한 줄에 막히지 않는다
     const keys = await Promise.all(values.map(async (v) => handler.keyOf(await handler.decode(message(v)))));
     expect(new Set(keys).size).toBe(values.length);
     for (const role of ['cs_lead', 'operator'] as const) expect((await h.list(h.as(role), 'limit=100')).body.items, role).toEqual([]);
+  });
+
+  // ADR-0422 결정 4로 기대가 바뀌었다: 남용 표시(ABUSE_FLAG)는 ignored가 아니라 받는 종류다(transfer-refund §7.1 '남용 표시' 행, 확인 1영업일)
+  test('R-T13 ① 남용 표시(ABUSE_FLAG, 대상 = 계정, category CANCEL_COUNT)를 Kafka로 받으면 건 하나(결과 기한 1영업일)가 열리고 opened로 센다. 같은 사건 재수신은 duplicate다', async () => {
+    const body = caseRequest('ABUSE_FLAG', { category: 'CANCEL_COUNT' });
+    const handler = topicsHandler();
+    await consume(handler, message(body));
+    await consume(handler, message(body));
+    expect([await h.requests('ABUSE_FLAG', 'opened'), await h.requests('ABUSE_FLAG', 'duplicate'), await h.requests('ABUSE_FLAG', 'ignored')]).toEqual([1, 1, 0]);
+    const items = (await h.list(h.as('cs_lead'), 'kind=ABUSE_FLAG')).body.items as Array<Record<string, unknown>>;
+    expect(items.map((i) => ({ kind: i.kind, targetRef: i.targetRef, category: i.category, status: i.status, resultDueAt: i.resultDueAt }))).toEqual([
+      { kind: 'ABUSE_FLAG', targetRef: body.sourceId, category: 'CANCEL_COUNT', status: 'OPEN', resultDueAt: BD1 },
+    ]);
   });
 
   test('R-T48 ④ 관제 명령 토픽(ops.command-events)의 메시지는 CS 처리기로 가지 않는다', async () => {
