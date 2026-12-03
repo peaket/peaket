@@ -66,7 +66,7 @@ import { PayoutsModule, UnavailableApprovalVerifier, type ApprovalReauthVerifier
 import { ApprovalsModule, type ApprovalsModuleDeps } from './modules/approvals/index.js';
 import { BotReviewModule, type BotReviewSignals, type BotReviewSource, type TrustLabels } from './modules/bot-review/index.js';
 import { RealtimeTableModule, RtWidgetSource, type RealtimeTableModuleDeps } from './modules/realtime-table/index.js';
-import { DrizzleFraudApprovalStore, DrizzleFraudRestrictions, EvidenceBundles, ExternalPosts, FraudActions, InvestigationsModule, MemoryFraudApprovalStore, type EvidenceBundlesDeps, type InvestigationsModuleDeps } from './modules/investigations/index.js';
+import { DrizzleFraudApprovalStore, DrizzleFraudRestrictions, EvidenceBundles, ExternalPosts, FraudActions, InvestigationsModule, MemoryFraudApprovalStore, RestrictionDispatch, type EvidenceBundlesDeps, type InvestigationsModuleDeps } from './modules/investigations/index.js';
 import { ResearchExportsModule, type ResearchExportsModuleDeps } from './modules/research-exports/index.js';
 import { DrizzleStatisticsLogStore, MemoryStatisticsLogStore, StatisticsLogModule, type StatisticsLogStore } from './modules/statistics-log/index.js';
 import { AccessReviewModule, DrizzleAccessReviewStore, MemoryAccessReviewStore, type AccessFindingEvidenceStore } from './modules/access-review/index.js';
@@ -360,9 +360,27 @@ function liveExtrasOf(o: { readonly realtimeTable?: RealtimeTableModuleDeps }): 
   return o.realtimeTable ? { widgetSources: [...widgetSourcesFromEnv(process.env), new RtWidgetSource(o.realtimeTable.board)] } : {};
 }
 
-function fraudActionsOf(o: CommonWiring, approvals: import('./modules/investigations/index.js').FraudApprovalStore, restrictionRows?: DrizzleFraudRestrictions, evidenceServices?: { evidence: EvidenceBundles; posts: ExternalPosts }): FraudActions | undefined {
+/**
+ * 부정 예매 조치(F-04-13). DB 조립은 예매 제한 행 저장소가 보낼 사본(ops 0057)도 함께 쓰므로, queue·purchase 사본 경로가 있으면
+ * RestrictionDispatch로 바로 보내고 작업 워커가 다시 보낸다(ADR-0415). 소명 계정 링크(ops 0058)는 CS 처리함 저장소에 적는다
+ */
+function fraudActionsOf(
+  o: CommonWiring,
+  approvals: import('./modules/investigations/index.js').FraudApprovalStore,
+  restrictionRows?: DrizzleFraudRestrictions,
+  evidenceServices?: { evidence: EvidenceBundles; posts: ExternalPosts },
+  appealAccounts?: import('./modules/investigations/index.js').FraudAppealAccounts,
+): FraudActions | undefined {
   const inv = o.investigations as (InvestigationsModuleDeps & Record<string, any>) | undefined;
   if (!inv) return undefined;
+  const restrictionDispatch =
+    restrictionRows && inv.fraudRestrictions
+      ? new RestrictionDispatch({
+          store: restrictionRows,
+          copies: { queue: inv.fraudRestrictions.queue, purchase: inv.fraudRestrictions.purchase },
+          ...(inv.restrictionDispatchSignals ? { signals: inv.restrictionDispatchSignals } : {}),
+        })
+      : undefined;
   return new FraudActions({
     store: inv.store,
     approvals,
@@ -371,6 +389,8 @@ function fraudActionsOf(o: CommonWiring, approvals: import('./modules/investigat
     ...(inv.fraudCancellations ? { cancellations: inv.fraudCancellations } : {}),
     ...(inv.fraudRestrictions ? { restrictions: inv.fraudRestrictions } : {}),
     ...(restrictionRows ? { restrictionRows } : {}),
+    ...(restrictionDispatch ? { restrictionDispatch } : {}),
+    ...(appealAccounts ? { appealAccounts } : {}),
     locks: inv.locks,
     labels: inv.labels,
     notifier: (inv.fraudNotifier ?? inv.notifier) as any,
@@ -442,7 +462,7 @@ export class AppModule {
       const alerts = new DrizzleOpsAlertStore(o.database);
       const cases = caseKitOf(o, new DrizzleCsCaseStore(o.database), alerts, chain);
       const evidenceServices = evidenceServicesOf(o, chain);
-      const fraudActions = fraudActionsOf(o, new DrizzleFraudApprovalStore(o.database), new DrizzleFraudRestrictions(o.database), evidenceServices);
+      const fraudActions = fraudActionsOf(o, new DrizzleFraudApprovalStore(o.database), new DrizzleFraudRestrictions(o.database), evidenceServices, cases.store);
       const background = o.background === false ? undefined : (o.background ?? {});
       return {
         module: AppModule,
@@ -560,7 +580,7 @@ export class AppModule {
     const memoryAlerts = new MemoryOpsAlertStore();
     const cases = caseKitOf(o, new MemoryCsCaseStore(chain), memoryAlerts, chain);
     const evidenceServices = evidenceServicesOf(o, chain);
-    const fraudActions = fraudActionsOf(o, new MemoryFraudApprovalStore(o.investigations?.store), undefined, evidenceServices);
+    const fraudActions = fraudActionsOf(o, new MemoryFraudApprovalStore(o.investigations?.store), undefined, evidenceServices, cases.store);
     return {
       module: AppModule,
       imports: [

@@ -7,9 +7,16 @@
 // - 실패: 다시 보내지 않는 상태 다섯은 바로 반영 실패. 그 밖(주소 없음 NOT_CONFIGURED 포함)은 n번째 실패 시각 + min(10초 × 2^(n−1), 10분) 뒤에 다시 보내고,
 //   8번째 실패에서 반영 실패가 된다(그 뒤에도 10분마다 다시 보낸다). 반영 실패가 되면 SEV3 CS_CASE_DISPATCH_FAILED를 건·호출마다 한 번 열고, 반영되면 푼다.
 // - 시계는 부르는 쪽 시각(앱 시계)이고 DB now()를 쓰지 않는다. pid·계정 ID·이의 글은 로그·경보에 싣지 않는다.
+// 소명(APPEAL) 건(F-06-4 잔여 2026-12-03, ADR-0415, transfer-refund §7.1 '소명이 들어오는 길'): 열 때 ACCOUNT_HOLD_OPEN, 해결할 때 ACCOUNT_HOLD_CLOSE만 있고
+// SetAccountHold(kind APPEAL)로 보낸다. 계정은 소명 ID → 계정 링크(appeal_account, ops 0058)에서 읽고, 링크가 없으면 시도 수를 그대로 두고 10분 [가정] 뒤로 미룬다
+// (링크가 오면 저장소가 다음 시각을 지금으로 당긴다). 다시 보내기·반영 실패·경보는 이의 건과 같다.
 import type { CsCaseAlertSink } from './cs-case-deadline-tick.js';
 import {
+  ACCOUNT_HOLD_CALLS,
+  APPEAL_ACCOUNT_MISSING,
+  APPEAL_ACCOUNT_WAIT_MS,
   APPEAL_CONTENT_MISSING,
+  APPEAL_KIND,
   CS_CASE_DISPATCH_FAILED_ALERT,
   CsDispatchCallError,
   DETAIL_CALL_DEADLINE_MS,
@@ -96,6 +103,13 @@ export class CsCaseDispatch {
   async #sendCase(caseId: string, claimed: readonly CsCaseDispatchRow[], nowMs: number, tally: DispatchTally): Promise<void> {
     const rows = [...claimed].sort((a, b) => order(a) - order(b));
     let appeal = await this.d.store.appealOf(caseId);
+    if (!appeal) {
+      const hold = await this.d.store.appealHoldOf(caseId);
+      if (hold) {
+        await this.#sendAppealHolds(rows, hold.accountId, nowMs, tally);
+        return;
+      }
+    }
     for (const row of rows) {
       try {
         if (!appeal) {
@@ -129,6 +143,41 @@ export class CsCaseDispatch {
     await this.#refreshStatus(caseId, nowMs);
   }
 
+  /** 소명(APPEAL) 건의 병합 막기 OPEN·CLOSE(ADR-0415). 다른 호출은 이 건 종류에 없다 */
+  async #sendAppealHolds(rows: readonly CsCaseDispatchRow[], accountId: string | null, nowMs: number, tally: DispatchTally): Promise<void> {
+    for (const row of rows) {
+      try {
+        if (!ACCOUNT_HOLD_CALLS.has(row.call)) {
+          await this.d.store.saveDispatch(row);
+          continue;
+        }
+        if (accountId === null) {
+          // 계정 링크를 기다린다: 시도 수는 그대로, 다음 시각만 미룬다(같은 행이 바퀴마다 잡혀 다른 행을 밀어내지 않게)
+          await this.d.store.saveDispatch({ ...row, nextAttemptAtMs: nowMs + APPEAL_ACCOUNT_WAIT_MS, lastError: APPEAL_ACCOUNT_MISSING, updatedAtMs: nowMs });
+          continue;
+        }
+        const out = await this.#sendHold(row, accountId, 'APPEAL');
+        if (out.ok) await this.#applied(row, out.result, nowMs, tally);
+        else await this.#failed(row, out.code, out.counted, nowMs, tally, APPEAL_KIND);
+      } catch (err) {
+        this.d.log?.warn({ event: 'cs-case-dispatch-failed', caseId: row.caseId, call: row.call, err: err instanceof Error ? err.name : 'unknown' }, '보낼 호출 하나를 처리하지 못했다(다음 바퀴에 다시)');
+      }
+    }
+  }
+
+  async #sendHold(row: CsCaseDispatchRow, accountId: string, kind: 'VERIFICATION_APPEAL' | 'APPEAL'): Promise<Outcome> {
+    try {
+      if (!this.d.ports.holds) throw new CsDispatchCallError(NOT_CONFIGURED);
+      const r = await this.d.ports.holds.set(
+        { accountId, caseId: row.caseId, state: row.call === 'ACCOUNT_HOLD_OPEN' ? 'OPEN' : 'CLOSED', version: row.sourceVersion, ...(kind === 'APPEAL' ? { kind } : {}) },
+        { deadlineMs: DISPATCH_CALL_DEADLINE_MS },
+      );
+      return { ok: true, result: r.changed ? 'CHANGED' : 'UNCHANGED' };
+    } catch (err) {
+      return { ok: false, code: err instanceof CsDispatchCallError ? err.code : 'INTERNAL', counted: true };
+    }
+  }
+
   /** 한 호출을 보낸다. 받는 쪽 실패는 gRPC 상태 이름으로 돌려준다 */
   async #send(row: CsCaseDispatchRow, a: VerificationCase, nowMs: number): Promise<Outcome> {
     const p = this.d.ports;
@@ -142,11 +191,8 @@ export class CsCaseDispatch {
           return { ok: true, result: 'COPIED' };
         }
         case 'ACCOUNT_HOLD_OPEN':
-        case 'ACCOUNT_HOLD_CLOSE': {
-          if (!p.holds) throw new CsDispatchCallError(NOT_CONFIGURED);
-          const r = await p.holds.set({ accountId: a.accountId ?? '', caseId: a.caseId, state: row.call === 'ACCOUNT_HOLD_OPEN' ? 'OPEN' : 'CLOSED', version: row.sourceVersion }, o);
-          return { ok: true, result: r.changed ? 'CHANGED' : 'UNCHANGED' };
-        }
+        case 'ACCOUNT_HOLD_CLOSE':
+          return await this.#sendHold(row, a.accountId ?? '', 'VERIFICATION_APPEAL');
         case 'QUEUE_RESOLVE': {
           if (!p.appeals) throw new CsDispatchCallError(NOT_CONFIGURED);
           if (a.appealResult === null) return { ok: false, code: 'FAILED_PRECONDITION', counted: false };
@@ -179,7 +225,7 @@ export class CsCaseDispatch {
     }
   }
 
-  async #failed(row: CsCaseDispatchRow, code: string, counted: boolean, nowMs: number, tally: DispatchTally): Promise<void> {
+  async #failed(row: CsCaseDispatchRow, code: string, counted: boolean, nowMs: number, tally: DispatchTally, caseKind: string = VERIFICATION_APPEAL_KIND): Promise<void> {
     const attempts = row.attempts + (counted ? 1 : 0);
     const final = NO_RETRY_CODES.has(code) || code === APPEAL_CONTENT_MISSING || !counted;
     const state = final || attempts >= DISPATCH_FAIL_AFTER || row.state === 'FAILED' ? 'FAILED' : 'PENDING';
@@ -199,7 +245,7 @@ export class CsCaseDispatch {
           source: 'ops-svc',
           reason: 'CS 처리함 건의 결과 반영 호출이 반영되지 않았습니다',
           // 건 ID·건 종류·호출·gRPC 상태 이름만 싣는다(pid·계정 ID 없음)
-          detail: { caseId: row.caseId, caseKind: VERIFICATION_APPEAL_KIND, call: row.call, grpcStatus: code },
+          detail: { caseId: row.caseId, caseKind, call: row.call, grpcStatus: code },
           createdAt: iso(nowMs),
         });
       } catch (err) {

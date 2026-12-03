@@ -40,6 +40,7 @@ import { ApprovalTickJob } from './jobs/approval-tick.js';
 import { AccessReviewSweepJob } from './jobs/access-review.js';
 import { DrizzleAccessReviewStore, IdentityAccessReviewers, PromAccessReviewSignals, accessReviewPolicyFromEnv, accessReviewRunnerFromEnv } from './modules/access-review/index.js';
 import { RestrictionResendJob } from './jobs/restriction-resend.js';
+import { RestrictionDispatchJob } from './jobs/restriction-dispatch.js';
 import { PromBotReviewSignals } from './modules/bot-review/index.js';
 import { botReviewLabelsFromEnv, botReviewSourceFromEnv } from './bot-review-wiring.js';
 import { realtimeTableFromEnv } from './rt-wiring.js';
@@ -65,6 +66,7 @@ import {
   GrpcFraudCancellations,
   GrpcFraudLabels,
   GrpcFraudRestrictions,
+  PromRestrictionDispatchSignals,
   GrpcFraudAppealCopies,
   AuditFraudApproverIdentity,
   AdminFraudApproverDirectory,
@@ -262,6 +264,8 @@ const fraudCopies = coreGrpcUrl ? new GrpcFraudAppealCopies({ address: coreGrpcU
 const fraudRestrictions = identityUrl && queueGrpcUrl && purchaseGrpcAddr
   ? new GrpcFraudRestrictions({ identityAddress: identityUrl, queueAddress: queueGrpcUrl, purchaseAddress: purchaseGrpcAddr, ...(coreGrpcUrl ? { coreAddress: coreGrpcUrl } : {}), ...(internalToken ? { token: internalToken } : {}), rows: new DrizzleFraudRestrictions(database) })
   : undefined;
+// 예매 제한 보낼 사본 지표(ops_booking_restriction_dispatch_*, ADR-0415)
+const restrictionDispatchSignals = new PromRestrictionDispatchSignals();
 const fraudApproverIdentity = adminIdentity ? new AuditFraudApproverIdentity({ identity: adminIdentity, database }) : undefined;
 const fraudApproverDirectory = adminIdentity ? new AdminFraudApproverDirectory(adminIdentity) : undefined;
 const fraudPriority = priority
@@ -323,6 +327,7 @@ const investigations = {
   ...(fraudTickets ? { fraudTickets } : {}),
   ...(fraudCancellations ? { fraudCancellations } : {}),
   ...(fraudRestrictions ? { fraudRestrictions } : {}),
+  restrictionDispatchSignals,
   ...(fraudApproverIdentity ? { fraudApproverIdentity } : {}),
   ...(fraudApproverDirectory ? { fraudApproverDirectory } : {}),
   ...(fraudCopies ? { fraudCopies } : {}),
@@ -435,6 +440,7 @@ realtimeTable.deps.board.setLog(service.logger);
 for (const warning of realtimeTable.warnings) service.logger.warn({}, warning);
 for (const warning of fanLookup.warnings) service.logger.warn({}, warning);
 csDispatchSignals.register(service.metrics.registry);
+restrictionDispatchSignals.register(service.metrics.registry);
 notificationTemplateSignals.register(service.metrics.registry);
 if (csAppealPorts.missing.length > 0) {
   service.logger.warn({ missing: csAppealPorts.missing }, '추가 검증 이의 처리 주소가 없어 그 보낼 호출을 NOT_CONFIGURED로 쌓아 둔다(local·ci·demo만 허락한다)');
@@ -481,6 +487,9 @@ const fraudActionSweep = service.app ? startFraudActionSweep({ actions: service.
 // 예매 제한 집행 사본 다시 보내기(10분 [가정], Q-T59 ⑤): 장애 전환으로 q:rst·s:rst가 사라져도 ACTIVE 제한을 다시 세운다
 const restrictionResend = service.app ? new RestrictionResendJob(service.app.get(FraudActions), service.logger) : undefined;
 restrictionResend?.start();
+// 예매 제한 보낼 사본 작업 워커(10초 [가정], ADR-0415): 승인 실행이 바로 보내지 못한 queue·purchase 사본을 DB에 남은 행대로 다시 보낸다
+const restrictionDispatchJob = service.app ? new RestrictionDispatchJob(service.app.get(FraudActions), service.logger) : undefined;
+restrictionDispatchJob?.start();
 const evidenceSweep = evidence
   ? startEvidenceSweep({
       evidence: service.app.get(EvidenceBundles),
@@ -572,6 +581,7 @@ process.once('SIGTERM', () => {
   if (coreApplyTimer) clearInterval(coreApplyTimer);
   fraudActionSweep?.stop();
   restrictionResend?.stop();
+  restrictionDispatchJob?.stop();
   notificationTemplateReconcile?.stop();
   researchSweep?.stop();
   snapshotVerifySweep.stop();

@@ -41,6 +41,14 @@ export const CS_CASE_DISPATCH_FAILED_ALERT = 'CS_CASE_DISPATCH_FAILED';
 export const APPEAL_CONTENT_MISSING = 'APPEAL_CONTENT_MISSING';
 /** 그 받는 쪽 주소 설정이 없음(local·ci·demo) */
 export const NOT_CONFIGURED = 'NOT_CONFIGURED';
+/** 소명(APPEAL) 건의 계정 링크(appeal_account, ops 0058)가 아직 없어 병합 막기를 보내지 않고 기다림(ADR-0415) */
+export const APPEAL_ACCOUNT_MISSING = 'APPEAL_ACCOUNT_MISSING';
+/** 소명 건 계정 링크를 기다리는 간격 10분 [가정]. 링크가 오면 그때 바로 당긴다 */
+export const APPEAL_ACCOUNT_WAIT_MS = 600_000;
+/** 소명 건 종류(SetAccountHold kind APPEAL, transfer-refund §7.1 '소명이 들어오는 길') */
+export const APPEAL_KIND = 'APPEAL' as const;
+/** 병합 막기 호출 둘 */
+export const ACCOUNT_HOLD_CALLS: ReadonlySet<DispatchCall> = new Set<DispatchCall>(['ACCOUNT_HOLD_OPEN', 'ACCOUNT_HOLD_CLOSE']);
 
 /** 다시 보내도 같은 답이라 다시 보내지 않는 gRPC 상태(bot-defense §12 '다시 보내기') */
 export const NO_RETRY_CODES: ReadonlySet<string> = new Set(['INVALID_ARGUMENT', 'ALREADY_EXISTS', 'NOT_FOUND', 'FAILED_PRECONDITION', 'PERMISSION_DENIED']);
@@ -105,9 +113,9 @@ export interface VerdictEvidence {
   get(i: { eventId: string; pid: string }, o?: CallOptions): Promise<VerdictEvidenceAnswer>;
 }
 
-/** identity-svc AccountHoldService.SetAccountHold(VERIFICATION_APPEAL) */
+/** identity-svc AccountHoldService.SetAccountHold. kind가 없으면 VERIFICATION_APPEAL, 소명 건은 APPEAL(ADR-0415) */
 export interface AccountHolds {
-  set(i: { accountId: string; caseId: string; state: 'OPEN' | 'CLOSED'; version: number }, o?: CallOptions): Promise<{ changed: boolean }>;
+  set(i: { accountId: string; caseId: string; state: 'OPEN' | 'CLOSED'; version: number; kind?: 'VERIFICATION_APPEAL' | 'APPEAL' }, o?: CallOptions): Promise<{ changed: boolean }>;
 }
 
 /** 받는 쪽 호출의 실패. code는 gRPC 상태 이름(UNAVAILABLE 등)이고, 주소 설정이 없으면 NOT_CONFIGURED다 */
@@ -235,4 +243,11 @@ export interface CsAppealStore {
   claimCase(caseId: string, nowMs: number, claimMs: number): Promise<CsCaseDispatchRow[]>;
   /** 한 호출의 결과를 적고 잡음을 푼다 */
   saveDispatch(row: CsCaseDispatchRow): Promise<void>;
+  /**
+   * 소명(APPEAL) 건의 병합 막기 대상 계정(ops 0058 appeal_account, ADR-0415). APPEAL 건이 아니면 undefined,
+   * 소명 ID → 계정 링크가 아직 없으면 accountId null이다
+   */
+  appealHoldOf(caseId: string): Promise<{ readonly accountId: string | null } | undefined>;
+  /** 소명 ID → 계정 링크를 적는다(이미 있으면 그대로). 그 소명의 APPEAL 건에서 링크를 기다리던 병합 막기 호출을 지금으로 당긴다 */
+  linkAppealAccount(i: { appealId: string; accountId: string; nowMs: number }): Promise<void>;
 }

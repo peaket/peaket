@@ -157,8 +157,58 @@ export interface FraudIdentityHold {
   lift(i: { accountId: string; caseId: string; version: number }): Promise<void>;
 }
 
+/** queue-svc·purchase-svc SetBookingRestriction. caseId는 받는 쪽에 싣지 않는다(보낼 사본 행에는 없다) */
 export interface FraudRestrictionCopies {
-  set(i: { accountId: string; caseId: string; restrictionId: string; state: 'ACTIVE' | 'LIFTED'; version: number; untilMs: number }): Promise<void>;
+  set(i: { accountId: string; caseId?: string; restrictionId: string; state: 'ACTIVE' | 'LIFTED'; version: number; untilMs: number }): Promise<void>;
+}
+
+/** 예매 제한 집행 사본을 받는 곳(docs/data.md booking_restriction_dispatch.target, ops 0057, ADR-0415) */
+export type RestrictionCopyTarget = 'QUEUE' | 'PURCHASE';
+/** 보낼 사본을 보내는 차례(queue 먼저, 입장 확정이 먼저 막히게) */
+export const RESTRICTION_COPY_TARGETS: readonly RestrictionCopyTarget[] = ['QUEUE', 'PURCHASE'];
+export type RestrictionDispatchState = 'PENDING' | 'APPLIED' | 'FAILED';
+
+/**
+ * docs/data.md booking_restriction_dispatch(ops 0057, ADR-0415). 계정·받는 곳마다 한 행이고 보낼 사본의 값(제한 ID·상태·끝 시각·판)을 그대로 담는다.
+ * 받는 쪽 사본(q:rst·s:rst)이 계정 단위라 행도 계정 단위다. 판이 같거나 클 때만 바꿔 넣는다.
+ */
+export interface RestrictionDispatchRow {
+  readonly accountId: string;
+  readonly target: RestrictionCopyTarget;
+  readonly restrictionId: string;
+  readonly restrictionState: 'ACTIVE' | 'LIFTED';
+  readonly endsAtMs: number;
+  readonly version: number;
+  readonly state: RestrictionDispatchState;
+  readonly attempts: number;
+  /** 다음에 보낼 시각. APPLIED와 다시 보내지 않는 실패면 null */
+  readonly nextAttemptAtMs: number | null;
+  readonly claimedUntilMs: number | null;
+  /** 마지막 실패의 gRPC 상태 이름. 받은 값·오류 원문은 두지 않는다 */
+  readonly lastError: string | null;
+  readonly result: string | null;
+  readonly updatedAtMs: number;
+}
+
+/** 지표 ops_booking_restriction_dispatch_total{target,result}·ops_booking_restriction_dispatch_backlog{state}(ADR-0415) */
+export interface RestrictionDispatchSignals {
+  dispatch(target: RestrictionCopyTarget, result: 'applied' | 'retry' | 'failed' | 'stale'): void;
+  backlog?(b: { readonly pending: number; readonly failed: number }): void;
+}
+
+/** 예매 제한 보낼 사본 저장소(ops 0057). restrict·lift가 제한 행과 같은 트랜잭션에 넣고, 작업 워커가 잡아 보낸다 */
+export interface FraudRestrictionOutbox {
+  /** 보낼 때가 된 행을 잡는다(next_attempt_at ≤ now, 잡음이 없거나 지남). next_attempt_at·계정·받는 곳 차례 */
+  claimDue(nowMs: number, limit: number, claimMs: number): Promise<RestrictionDispatchRow[]>;
+  /** 그 계정의 반영되지 않은(다시 보내지 않는 실패가 아닌) 행을 다음 시각과 상관없이 잡는다(승인 직후 보내기) */
+  claimAccount(accountId: string, nowMs: number, claimMs: number): Promise<RestrictionDispatchRow[]>;
+  /** 보낸 결과를 적고 잡음을 푼다. 그 사이 다른 판이 들어왔으면 바꾸지 않고 false다 */
+  saveDispatch(row: RestrictionDispatchRow): Promise<boolean>;
+  dispatchRowsOf(accountId: string): Promise<RestrictionDispatchRow[]>;
+  /** 10분 다시 세우기: 끝나지 않은 ACTIVE 제한(계정마다 가장 큰 판)을 같은 판으로 다시 넣는다. 더 큰 판의 행은 그대로. 넣은 행 수 */
+  rearmActive(nowMs: number): Promise<number>;
+  /** 아직 반영되지 않은 행 수(지표) */
+  backlog(): Promise<{ readonly pending: number; readonly failed: number }>;
 }
 
 /**
@@ -192,8 +242,9 @@ export interface FraudRestrictionState {
 export const FRAUD_RESTRICTION_REASON_CODE = 'FRAUD';
 
 export interface FraudRestrictionRows {
-  restrict(i: { accountId: string; caseId: string; restrictionId: string; version: number; untilMs: number; actedBy: string }): Promise<FraudRestrictionState>;
-  lift(i: { accountId: string; caseId: string; restrictionId: string; version: number; actedBy: string }): Promise<FraudRestrictionState>;
+  /** nowMs: 보낼 사본(ops 0057)을 함께 쓰는 저장소가 다음 시각에 쓰는 앱 시계(없으면 지금) */
+  restrict(i: { accountId: string; caseId: string; restrictionId: string; version: number; untilMs: number; actedBy: string; nowMs?: number }): Promise<FraudRestrictionState>;
+  lift(i: { accountId: string; caseId: string; restrictionId: string; version: number; actedBy: string; nowMs?: number }): Promise<FraudRestrictionState>;
   activeForCase(caseId: string): Promise<readonly ({ accountId: string; caseId: string; restrictionId: string; untilMs: number } & FraudRestrictionState)[]>;
   /**
    * 아직 끝나지 않은 ACTIVE 제한 전부(10분 [가정]마다 집행 사본을 다시 보내는 작업용, docs/data.md `q:rst`·`Q-T59 ⑤`).
@@ -202,6 +253,15 @@ export interface FraudRestrictionRows {
   listActive?(nowMs: number): Promise<readonly ({ accountId: string; caseId: string; restrictionId: string; untilMs: number } & FraudRestrictionState)[]>;
   /** 사유가 FRAUD인 예매 제한 ID가 어느 사건·계정의 것인가(R-T32 ⑥, 소명 RESTRICTION을 사건에 잇는 데 쓴다) */
   caseOfRestriction?(restrictionId: string): Promise<{ caseId: string; accountId: string } | undefined>;
+}
+
+/**
+ * 소명 ID → 소명한 계정 링크(ops 0058 appeal_account, ADR-0415). 원본과 대조해 받은 소명의 계정을 먼저 적어,
+ * 뒤이어 열리는 CS 처리함 APPEAL 건(target_ref = 소명 ID)의 SetAccountHold(kind APPEAL)가 그 계정을 싣게 한다.
+ * CS 처리함 저장소(cases 모듈)가 구현한다.
+ */
+export interface FraudAppealAccounts {
+  linkAppealAccount(i: { appealId: string; accountId: string; nowMs: number }): Promise<void>;
 }
 
 export interface FraudCaseNotifier {

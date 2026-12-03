@@ -23,6 +23,7 @@ import type {
   InvestigationAccessLog,
   InvestigationReplaySource,
   InvestigationStore,
+  RestrictionDispatchSignals,
   SnapshotVerifier,
   TransferLocks,
 } from './domain/ports.js';
@@ -56,6 +57,8 @@ export interface InvestigationsModuleDeps {
   readonly evidenceServices?: { readonly evidence: EvidenceBundles; readonly posts: ExternalPosts };
   /** F-04-16 조사 원천 리플레이 파일. 실제 ClickHouse inv 연결 전에는 없고, 없으면 닫힌 대역(410)을 쓴다 */
   readonly replay?: InvestigationReplaySource;
+  /** F-06-4 예매 제한 보낼 사본 지표(ops_booking_restriction_dispatch_*, ADR-0415). AppModule이 RestrictionDispatch에 넘긴다 */
+  readonly restrictionDispatchSignals?: RestrictionDispatchSignals;
 }
 
 @Module({})

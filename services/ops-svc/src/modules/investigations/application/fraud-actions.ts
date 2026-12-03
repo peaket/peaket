@@ -24,6 +24,7 @@ import { addBusinessDays, weekendOnlyCalendar, type BusinessCalendar } from '../
 import { FRAUD_RESTRICTION_REASON_CODE, FraudApprovalConflictError, FraudCaseConflictError } from '../domain/ports.js';
 import type {
   CaseAuditRecord,
+  FraudAppealAccounts,
   FraudAppealCopies,
   FraudApprovalRecord,
   FraudApprovalStore,
@@ -42,6 +43,7 @@ import type {
   TransferLocks,
 } from '../domain/ports.js';
 import type { SaleScheduleSource } from '../../readiness/index.js';
+import type { RestrictionDispatch, RestrictionDispatchTally } from './restriction-dispatch.js';
 
 /** 사건 기록의 마지막 조치 실행 결과(취소된 표·실패). 사본의 actionResult를 다시 만들 때 쓴다. */
 function lastActionResultRows(c: FraudCaseRecord): { ticketId: string; outcome: string }[] {
@@ -91,6 +93,13 @@ export interface FraudActionsDeps {
     activeForCase(caseId: string): Promise<readonly { accountId: string; caseId?: string; restrictionId: string; untilMs: number; version: number; reasonCode?: string; startsAtMs?: number; endsAtMs?: number; appealDueAtMs?: number }[]>;
   };
   readonly restrictionRows?: FraudRestrictionRows;
+  /**
+   * 예매 제한 보낼 사본(ops 0057, ADR-0415). 있으면 queue·purchase 사본을 직접 부르지 않고, restrictionRows가 제한 행과 같은 트랜잭션에 넣은 사본을
+   * 바로 한 번 보내 보며 못 보낸 것은 작업 워커가 다시 보낸다. 없으면(메모리 조립) 지금처럼 직접 부른다
+   */
+  readonly restrictionDispatch?: Pick<RestrictionDispatch, 'run' | 'sendAccount' | 'rearm'>;
+  /** 소명 ID → 계정 링크(ops 0058). 소명 CS 건의 SetAccountHold(kind APPEAL)가 그 계정을 싣는다. 없으면 적지 않는다 */
+  readonly appealAccounts?: FraudAppealAccounts;
   readonly locks: TransferLocks;
   readonly labels: FraudLabels;
   readonly notifier: FraudCaseNotifier;
@@ -438,12 +447,12 @@ export class FraudActions {
           const version = prior?.version ?? 1;
           const untilMs = r.restrictionEndsAtMs ?? nowMs + RESTRICTION_MAX_MS;
           restrictions.set(a, { restrictionId, version });
-          const applied = await this.d.restrictionRows?.restrict({ accountId: a, caseId: r.caseId, restrictionId, version, untilMs, actedBy: actor.accountId });
+          // 보낼 사본이 조립되면 제한 행과 queue·purchase 보낼 사본 둘이 한 트랜잭션에 남는다(ADR-0415)
+          const applied = await this.d.restrictionRows?.restrict({ accountId: a, caseId: r.caseId, restrictionId, version, untilMs, actedBy: actor.accountId, nowMs });
           const v = applied?.version ?? version;
           restrictions.set(a, { restrictionId, version: v });
           await this.d.restrictions.identity.restrict({ accountId: a, caseId: r.caseId, version: v, untilMs });
-          await this.d.restrictions.queue.set({ accountId: a, caseId: r.caseId, restrictionId, state: 'ACTIVE', version: v, untilMs });
-          await this.d.restrictions.purchase.set({ accountId: a, caseId: r.caseId, restrictionId, state: 'ACTIVE', version: v, untilMs });
+          await this.#deliverCopies({ accountId: a, caseId: r.caseId, restrictionId, state: 'ACTIVE', version: v, untilMs }, nowMs);
           // 집행 사본이 모두 끝난 뒤 화면용 사본을 best-effort로 보낸다(실패해도 실행은 끝난다).
           await this.#sendRestrictionView({ accountId: a, restrictionId, state: 'ACTIVE', version: v, untilMs, nowMs, row: applied });
         }
@@ -468,9 +477,16 @@ export class FraudActions {
           const restrictionId = row?.restrictionId ?? prior?.restrictionId ?? randomUUID();
           const version = row?.version ?? prior?.version ?? 1;
           await this.d.restrictions.identity.lift({ accountId: a, caseId: r.caseId, version });
-          await this.d.restrictions.queue.set({ accountId: a, caseId: r.caseId, restrictionId, state: 'LIFTED', version: version + 1, untilMs: nowMs });
-          await this.d.restrictions.purchase.set({ accountId: a, caseId: r.caseId, restrictionId, state: 'LIFTED', version: version + 1, untilMs: nowMs });
-          const lifted = await this.d.restrictionRows?.lift({ accountId: a, caseId: r.caseId, restrictionId, version: version + 1, actedBy: actor.accountId });
+          let lifted: Awaited<ReturnType<FraudRestrictionRows['lift']>> | undefined;
+          if (this.d.restrictionDispatch && this.d.restrictionRows) {
+            // 행을 LIFTED(판 +1)로 바꾸는 트랜잭션에 LIFTED 보낼 사본 둘을 넣고, 바로 한 번 보낸다(ADR-0415)
+            lifted = await this.d.restrictionRows.lift({ accountId: a, caseId: r.caseId, restrictionId, version: version + 1, actedBy: actor.accountId, nowMs });
+            await this.#deliverCopies({ accountId: a, caseId: r.caseId, restrictionId, state: 'LIFTED', version: lifted.version, untilMs: nowMs }, nowMs);
+          } else {
+            await this.d.restrictions.queue.set({ accountId: a, caseId: r.caseId, restrictionId, state: 'LIFTED', version: version + 1, untilMs: nowMs });
+            await this.d.restrictions.purchase.set({ accountId: a, caseId: r.caseId, restrictionId, state: 'LIFTED', version: version + 1, untilMs: nowMs });
+            lifted = await this.d.restrictionRows?.lift({ accountId: a, caseId: r.caseId, restrictionId, version: version + 1, actedBy: actor.accountId, nowMs });
+          }
           restrictions.set(a, { restrictionId, version: lifted?.version ?? version + 1 });
           // 화면용 사본도 풀린 판을 보낸다(실패해도 실행은 끝난다).
           await this.#sendRestrictionView({ accountId: a, restrictionId, state: 'LIFTED', version: lifted?.version ?? version + 1, untilMs: nowMs, nowMs, row: lifted ?? row });
@@ -649,6 +665,7 @@ export class FraudActions {
     if (!Number.isFinite(nowMs)) throw bareProblem('invalid-time', 400, '접수 시각이 올바르지 않습니다');
     const c = await this.d.store.getCase(caseId);
     if (!c) throw bareProblem('not-found', 404, '사건을 찾을 수 없습니다');
+    await this.#linkAppealAccount(body.appealId, body.accountId);
     // core support가 CS 처리함 APPEAL 건에 조사관(assignee)을 싣는다(R-T32 ④). 사건과 함께 돌려준다
     const target = { caseId: c.caseId, assigneeId: c.assigneeId };
     if (body.party === 'HOLDER') {
@@ -869,6 +886,13 @@ export class FraudActions {
    * identity 보관과 ops 행은 그대로이므로 여기서는 queue·purchase 두 사본만 쓴다. 하나가 실패해도 나머지를 계속한다.
    */
   async resendRestrictions(nowMs = this.d.now()): Promise<{ resent: number; failed: number }> {
+    const dispatch = this.d.restrictionDispatch;
+    if (dispatch) {
+      // 보낼 사본이 있으면 직접 부르지 않고 같은 판으로 다시 넣은 뒤 한 바퀴 보낸다(ADR-0415). 못 보낸 것은 작업 워커가 잇는다
+      await dispatch.rearm(nowMs);
+      const t = await dispatch.run(nowMs);
+      return { resent: t.applied, failed: t.retried + t.failed };
+    }
     if (!this.d.restrictionRows?.listActive) return { resent: 0, failed: 0 };
     const rows = await this.d.restrictionRows.listActive(nowMs);
     let resent = 0;
@@ -884,6 +908,36 @@ export class FraudActions {
       }
     }
     return { resent, failed };
+  }
+
+  /** 예매 제한 보낼 사본 작업 워커 한 바퀴(10초 [가정], ADR-0415). 보낼 사본이 조립되지 않았으면 아무것도 하지 않는다 */
+  async dispatchRestrictions(nowMs = this.d.now()): Promise<RestrictionDispatchTally> {
+    return this.d.restrictionDispatch ? this.d.restrictionDispatch.run(nowMs) : { applied: 0, retried: 0, failed: 0, stale: 0 };
+  }
+
+  /**
+   * 집행 사본 두 곳(queue·purchase). 보낼 사본이 조립되면 저장소가 이미 넣은 그 계정의 사본을 바로 한 번 보내 보고,
+   * 두 곳이 그 판 이상으로 반영되지 않았으면 실패로 돌려 승인 실행을 FAILED로 둔다(사본은 작업 워커가 계속 보낸다).
+   * 없으면(메모리 조립) 지금처럼 직접 부른다.
+   */
+  async #deliverCopies(copy: { accountId: string; caseId: string; restrictionId: string; state: 'ACTIVE' | 'LIFTED'; version: number; untilMs: number }, nowMs: number): Promise<void> {
+    const dispatch = this.d.restrictionDispatch;
+    if (dispatch && this.d.restrictionRows) {
+      if (!(await dispatch.sendAccount(copy.accountId, copy.version, nowMs))) throw new Error('예매 제한 집행 사본이 아직 두 곳에 반영되지 않았습니다(작업 워커가 다시 보냅니다)');
+      return;
+    }
+    await this.d.restrictions!.queue.set(copy);
+    await this.d.restrictions!.purchase.set(copy);
+  }
+
+  /** 소명 ID → 계정 링크를 접수보다 먼저 적는다(ops 0058, ADR-0415). 적지 못하면 접수하지 않고 503이다(부르는 쪽이 다시 낸다) */
+  async #linkAppealAccount(appealId: string, accountId: string): Promise<void> {
+    if (!this.d.appealAccounts) return;
+    try {
+      await this.d.appealAccounts.linkAppealAccount({ appealId, accountId, nowMs: this.d.now() });
+    } catch {
+      throw bareProblem('dependency-unavailable', 503, '소명 계정 기록을 남기지 못했습니다');
+    }
   }
 
   async #expireApproval(r: FraudApprovalRecord, c: FraudCaseRecord, nowMs: number): Promise<boolean> {
