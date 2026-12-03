@@ -398,9 +398,14 @@ test('trivy-config는 다이제스트 고정 이미지를 네트워크 없이 �
       ['services', [], ['dockerfile']],
       ['packages/platform/template', [], ['dockerfile']],
       ['deploy/charts', [], null],
+      ['deploy/charts', [], null],
     ],
   );
-  assert.deepEqual(IAC_TARGETS.find((t) => t.path === 'deploy/charts').helmValues, ['tools/ci/trivy-chart-values.yaml']);
+  // 공용 차트는 CI 값 파일 하나로, 그리고 HPA·KEDA처럼 함께 켜지 못하는 템플릿을 위해 덧씌운 값 파일로 한 번 더 그린다(뒤 파일이 이긴다)
+  assert.deepEqual(IAC_TARGETS.filter((t) => t.path === 'deploy/charts').map((t) => [t.name, t.helmValues]), [
+    ['chart-ci', ['tools/ci/trivy-chart-values.yaml']],
+    ['chart-ci-keda', ['tools/ci/trivy-chart-values.yaml', 'tools/ci/trivy-chart-values-keda.yaml']],
+  ]);
   assert.equal(IAC_TARGETS.some((t) => /^(tools|loadtest)(\/|$)/.test(t.path) || t.path === '.' || t.path === 'packages/platform'), false);
   assert.deepEqual(new Set(IAC_TARGETS.map((t) => t.name)).size, IAC_TARGETS.length, '대상 이름(결과 파일 이름)이 겹치지 않는다');
   const repo = tempDir('trivy-repo-');
@@ -424,7 +429,8 @@ test('trivy-config는 다이제스트 고정 이미지를 네트워크 없이 �
   assert.deepEqual(missingIacTargets(join(HERE, '..', '..')), []);
   const empty = tempDir('trivy-empty-');
   const missing = missingIacTargets(empty);
-  assert.equal(missing.length, IAC_TARGETS.length + 2, JSON.stringify(missing));
+  // 대상 폴더마다 하나, 값 파일 칸마다 하나(v0 배포 값, chart-ci 하나, chart-ci-keda 둘)
+  assert.equal(missing.length, IAC_TARGETS.length + 4, JSON.stringify(missing));
   assert.ok(missing.some((m) => m.includes('deploy/envs/local/v0-monolith.yaml')));
   assert.ok(missing.every((m) => !m.includes('비었다')));
   // 빈 폴더 분기: 대상 폴더는 있는데 비면 막는다(M24 뒤 독립 검사가 짚은 분기)
@@ -692,31 +698,57 @@ function templateCondition(text, values) {
     const a = /^\{\{-?\s*(\$\w+)\s*:=\s*(.+?)\s*-?\}\}/.exec(l);
     if (a && /^include\s+"peaket\.leaderLeases"\s+\.\s*\|\s*fromJsonArray$/.test(a[2])) vars[a[1].slice(1)] = leaderLeases(values);
     else if (a && !/\|/.test(a[2])) vars[a[1].slice(1)] = evalExpr(a[2]);
+    // 한 줄 안에서 fail로 끝나는 if(잘못된 값 조합을 막는 지킴 줄, 예: rollout.yaml 첫 줄)는 켜는 조건이 아니다. 그 조건은 fail 검사 표가 본다
+    if (/^\{\{-?\s*if\s+.+?-?\}\}\s*\{\{-?\s*fail\b/.test(l)) continue;
     const m = /^\{\{-?\s*if\s+(.+?)\s*-?\}\}/.exec(l);
     if (m) return truthy(evalExpr(m[1]));
   }
   return null;
 }
 
+/** helm처럼 값을 덧씌운다(뒤 값이 이긴다, 사전은 키마다 내려가며 합친다) */
+function chartMerge(a, b) {
+  if (b === undefined) return a;
+  if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) return Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].map((k) => [k, chartMerge(a[k], b[k])]));
+  return b;
+}
+
+/** Trivy가 공용 차트를 그리는 CI 값 묶음: deploy/charts 대상(chart-ci·chart-ci-keda)마다 차트 기본값 위에 그 대상의 값 파일을 차례로 덧씌운다 */
+function ciChartValueSets() {
+  const ROOT = join(HERE, '..', '..');
+  const defaults = YAML.parse(readFileSync(join(ROOT, 'deploy', 'charts', 'peaket-service', 'values.yaml'), 'utf8'));
+  return IAC_TARGETS.filter((t) => t.path === 'deploy/charts').map((t) => [t.name, t.helmValues.reduce((v, f) => chartMerge(v, YAML.parse(readFileSync(join(ROOT, f), 'utf8'))), defaults)]);
+}
+
 test('공용 차트는 모든 템플릿 맨 위 if 조건을 켜는 CI 값 파일로도 그린다(템플릿마다 켜진다)', { skip: !YAML && 'yaml 패키지가 없다(pnpm install 전)' }, () => {
   const ROOT = join(HERE, '..', '..');
   const chart = join(ROOT, 'deploy', 'charts', 'peaket-service');
-  const merge = (a, b) => {
-    if (b === undefined) return a;
-    if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) return Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].map((k) => [k, merge(a[k], b[k])]));
-    return b;
-  };
+  const merge = chartMerge;
   const defaults = YAML.parse(readFileSync(join(chart, 'values.yaml'), 'utf8'));
-  const ci = YAML.parse(readFileSync(join(ROOT, 'tools', 'ci', 'trivy-chart-values.yaml'), 'utf8'));
-  const values = merge(defaults, ci);
+  const sets = ciChartValueSets();
+  // 첫 묶음은 CI 값 파일 하나, 둘째는 HPA와 함께 켤 수 없는 KEDA를 켠 덧씌운 묶음이다(OPS-430)
+  assert.deepEqual(sets.map(([n]) => n), ['chart-ci', 'chart-ci-keda']);
+  const values = sets[0][1];
   const templates = readdirSync(join(chart, 'templates')).filter((f) => f.endsWith('.yaml'));
   assert.ok(templates.length >= 5, templates.join(','));
   for (const f of templates) {
     const text = readFileSync(join(chart, 'templates', f), 'utf8');
-    assert.equal(templateCondition(text, values), true, `${f}: CI 값으로 켜지지 않는다`);
+    const on = sets.filter(([, v]) => templateCondition(text, v) === true).map(([n]) => n);
+    assert.ok(on.length > 0, `${f}: CI 값으로 켜지지 않는다(${sets.map(([n]) => n).join('·')} 어디서도)`);
     // 같은 계산이 기본값에서는 꺼지는 템플릿이 있다(계산이 늘 참은 아니다)
   }
   assert.ok(templates.some((f) => templateCondition(readFileSync(join(chart, 'templates', f), 'utf8'), defaults) === false), '기본값으로 꺼지는 템플릿이 하나도 없으면 계산을 의심한다');
+  // HPA와 KEDA는 한 묶음에서 함께 켜지 않는다(차트가 렌더를 멈춘다). 첫 묶음은 HPA, 둘째 묶음은 KEDA만 켠다
+  const hpa = readFileSync(join(chart, 'templates', 'hpa.yaml'), 'utf8');
+  const keda = readFileSync(join(chart, 'templates', 'keda.yaml'), 'utf8');
+  assert.deepEqual(sets.map(([, v]) => [templateCondition(hpa, v), templateCondition(keda, v)]), [[true, false], [false, true]]);
+  // 카나리의 지킴 줄(analysis를 켜고 rollout을 끔)은 켜는 조건이 아니다: rollout만 켜도 Rollout을 그린다
+  const rollout = readFileSync(join(chart, 'templates', 'rollout.yaml'), 'utf8');
+  assert.equal(templateCondition(rollout, defaults), false);
+  assert.equal(templateCondition(rollout, merge(defaults, { service: { rollout: { enabled: true } } })), true);
+  // 카나리 분석 갈래(첫 묶음)와 카나리를 끈 Deployment의 롤링 업데이트 갈래(둘째 묶음)도 그린다
+  assert.equal(values.service.rollout.enabled && values.service.rollout.analysis.enabled, true, 'chart-ci가 카나리 분석 갈래를 그리지 않는다');
+  assert.equal(!sets[1][1].service.rollout.enabled && sets[1][1].service.rollingUpdate.enabled, true, 'chart-ci-keda가 롤링 업데이트 갈래를 그리지 않는다');
   // Lease 템플릿은 service.leaderLease(글이나 목록)에서 온 $leases로 켜진다: 기본값(빈 글)이면 꺼지고 글·목록이면 켜진다
   const lease = readFileSync(join(chart, 'templates', 'leader-lease.yaml'), 'utf8');
   assert.equal(templateCondition(lease, defaults), false);
@@ -734,9 +766,11 @@ test('공용 차트는 모든 템플릿 맨 위 if 조건을 켜는 CI 값 파�
     assert.ok(Array.isArray(v) && v.length > 0, `${what}를 CI 값이 채우지 않는다`);
   }
   // 차트가 필수로 묻는 값(이름·이미지 다이제스트·환경)을 채운다
-  assert.match(values.image.digest, /^sha256:[0-9a-f]{64}$/);
-  assert.equal(typeof values.name, 'string');
-  assert.ok(values.name.length > 0);
+  for (const [n, v] of sets) {
+    assert.match(v.image.digest, /^sha256:[0-9a-f]{64}$/, n);
+    assert.equal(typeof v.name, 'string', n);
+    assert.ok(v.name.length > 0, n);
+  }
 });
 
 test('RV-21 trivy 차트 값 파일은 externalSecret.environment를 채운다(차트가 required로 묻는다)', { skip: !YAML && 'yaml 패키지가 없다(pnpm install 전)' }, () => {
@@ -748,40 +782,41 @@ test('RV-21 trivy 차트 값 파일은 externalSecret.environment를 채운다(�
   assert.notEqual(ci.externalSecret.environment.trim(), '', 'trivy-chart-values.yaml의 externalSecret.environment가 비었다');
 });
 
-test('공용 차트의 CI 값 파일은 템플릿의 required 값을 모두 채우고 fail 조건에 걸리지 않는다(다시 보기 1)', { skip: !YAML && 'yaml 패키지가 없다(pnpm install 전)' }, () => {
-  const ROOT = join(HERE, '..', '..');
-  const chart = join(ROOT, 'deploy', 'charts', 'peaket-service');
-  const merge = (a, b) => {
-    if (b === undefined) return a;
-    if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) return Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].map((k) => [k, merge(a[k], b[k])]));
-    return b;
-  };
-  const values = merge(YAML.parse(readFileSync(join(chart, 'values.yaml'), 'utf8')), YAML.parse(readFileSync(join(ROOT, 'tools', 'ci', 'trivy-chart-values.yaml'), 'utf8')));
-  const files = readdirSync(join(chart, 'templates')).map((f) => [f, readFileSync(join(chart, 'templates', f), 'utf8')]);
-  // required: 모든 required "…" <경로>가 CI 값으로 채워진다($변수는 같은 파일의 := 정의로 푼다)
-  let required = 0;
-  for (const [f, text] of files) {
-    const vars = Object.fromEntries([...text.matchAll(/\$(\w+)\s*:=\s*(\.Values[\w.]*)/g)].map((m) => [m[1], m[2]]));
-    for (const m of text.matchAll(/required\s+"[^"]*"\s+(\.Values[\w.]+|\$\w+[\w.]*)/g)) {
-      required++;
-      const path = m[1].startsWith('$') ? m[1].replace(/^\$(\w+)/, (_, v) => vars[v] ?? `$${v}`) : m[1];
-      assert.ok(path.startsWith('.Values.'), `${f}: ${m[1]}를 풀지 못했다`);
-      const v = path.slice('.Values.'.length).split('.').reduce((o, k) => o?.[k], values);
-      assert.ok(v !== undefined && v !== null && v !== '', `${f}: required ${path}를 CI 값이 채우지 않는다`);
-    }
-  }
-  assert.ok(required >= 3, `required ${required}개`);
-  // fail: 차트의 fail 조건마다 CI 값이 걸리지 않는지 본다. 새 fail이 생기면 이 목록도 고친다(센 수가 다르면 실패)
-  const failCount = files.reduce((n, [, t]) => n + (t.match(/\bfail\s+(?:"|\(printf)/g) ?? []).length, 0);
-  const a = values.service.autoscaling;
-  const np = values.service.networkPolicy;
+/** KEDA trigger 종류마다 metadata에 있어야 하는 키(keda.yaml의 $required와 같다) */
+const KEDA_TRIGGER_KEYS = Object.freeze({
+  cron: ['start', 'end', 'desiredReplicas', 'timezone'],
+  prometheus: ['serverAddress', 'query', 'threshold'],
+  kafka: ['bootstrapServers', 'consumerGroup', 'topic', 'lagThreshold'],
+  redis: ['listName', 'listLength'],
+});
+
+/** 공용 차트의 fail 조건을 값으로 계산한 표(참이면 그 fail에 걸리지 않는다). 템플릿이 켜질 때만 도는 fail은 꺼져 있으면 참이다 */
+function chartFailChecks(values) {
+  const isMap = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+  const s = values.service;
+  const a = s.autoscaling;
+  const np = s.networkPolicy;
   const internal = np.egress?.internal ?? [];
-  const checks = {
+  const k = s.keda ?? {};
+  const kOn = Boolean(s.enabled && k.enabled);
+  const triggers = Array.isArray(k.triggers) ? k.triggers : [];
+  const r = s.rollout ?? {};
+  const rOn = Boolean(s.enabled && r.enabled);
+  const steps = Array.isArray(r.steps) ? r.steps : [];
+  const ru = s.rollingUpdate ?? {};
+  const ruOn = Boolean(s.enabled && !r.enabled && ru.enabled);
+  const p = s.pdb ?? {};
+  const pOn = Boolean(s.enabled && p.enabled);
+  const has = (o, key) => isMap(o) && Object.hasOwn(o, key);
+  const seq = Boolean(s.legalAccessSeq?.enabled);
+  const ev = values.evidence ?? {};
+  const evSet = [ev.bucket, ev.kmsKeyId, ev.quarantineBucket].filter((x) => x !== undefined && x !== null && String(x) !== '').length;
+  return {
     'image.digest 꼴': /^sha256:[0-9a-f]{64}$/.test(values.image.digest),
     'autoscaling.minReplicas >= 1': a.minReplicas >= 1,
     'autoscaling.maxReplicas >= minReplicas': a.maxReplicas >= a.minReplicas,
     'autoscaling.targetCPUUtilizationPercentage 1~100': a.targetCPUUtilizationPercentage >= 1 && a.targetCPUUtilizationPercentage <= 100,
-    'autoscaling은 requests.cpu가 있다': Boolean(values.service.resources?.requests?.cpu),
+    'autoscaling은 requests.cpu가 있다': Boolean(s.resources?.requests?.cpu),
     'egress.internal 칸마다 ports': internal.every((x) => Array.isArray(x.ports) && x.ports.length > 0),
     'egress.internal 칸마다 대상': internal.every((x) => x.cidrs || x.allowLinkLocalCidrs || x.namespaces || x.podLabels),
     'cidrs와 namespaces·podLabels를 섞지 않음': internal.every((x) => !(x.cidrs && (x.namespaces || x.podLabels))),
@@ -790,39 +825,108 @@ test('공용 차트의 CI 값 파일은 템플릿의 required 값을 모두 채�
     'PEAKET_ENV가 있다(태그 이미지가 아니면 쓰지 않지만 채운다)': Boolean(values.env.PEAKET_ENV),
     'PEAKET_ENV는 local·ci(태그 갈래의 fail)': ['local', 'ci'].includes(values.env.PEAKET_ENV),
     // peaket.leaderLeases: 글이나 목록, 이름마다 DNS-1123, 겹치지 않음
-    'leaderLease는 글이나 글 목록': typeof values.service.leaderLease === 'string' || (Array.isArray(values.service.leaderLease) && values.service.leaderLease.every((x) => typeof x === 'string')),
+    'leaderLease는 글이나 글 목록': typeof s.leaderLease === 'string' || (Array.isArray(s.leaderLease) && s.leaderLease.every((x) => typeof x === 'string')),
     'leaderLease 이름은 DNS-1123': leaderLeases(values).every((x) => /^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/.test(x)),
     'leaderLease 이름이 겹치지 않음': new Set(leaderLeases(values)).size === leaderLeases(values).length,
-    // peaket.volumes(service·outboxRelay): 칸마다 name과 종류 하나, 종류는 secret·configMap·emptyDir(hostPath는 local·ci만)
-    '볼륨 칸마다 name과 종류 하나(받는 종류)': [...(values.service.volumes ?? []), ...(values.outboxRelay.volumes ?? [])].every((v) => {
-      const kinds = Object.keys(v ?? {}).filter((k) => k !== 'name');
-      return v && typeof v === 'object' && v.name && kinds.length === 1 && (['secret', 'configMap', 'emptyDir'].includes(kinds[0]) || (kinds[0] === 'hostPath' && ['local', 'ci'].includes(values.env.PEAKET_ENV)));
+    // peaket.volumes(service·outboxRelay): 칸마다 name과 종류 하나, 종류는 secret·configMap·emptyDir·persistentVolumeClaim(hostPath는 local·ci만)
+    '볼륨 칸마다 name과 종류 하나(받는 종류)': [...(s.volumes ?? []), ...(values.outboxRelay.volumes ?? [])].every((v) => {
+      const kinds = Object.keys(v ?? {}).filter((x) => x !== 'name');
+      return v && typeof v === 'object' && v.name && kinds.length === 1 && (['secret', 'configMap', 'emptyDir', 'persistentVolumeClaim'].includes(kinds[0]) || (kinds[0] === 'hostPath' && ['local', 'ci'].includes(values.env.PEAKET_ENV)));
     }),
     // peaket.extraPorts: name은 소문자·숫자·- 15자 안, port 1~65535, 앱·관리 포트·서로와 겹치지 않음
-    '추가 포트 name 꼴': (values.service.extraPorts ?? []).every((p) => /^[a-z]([-a-z0-9]{0,13}[a-z0-9])?$/.test(String(p.name))),
-    '추가 포트 port 1~65535': (values.service.extraPorts ?? []).every((p) => Number(p.port) >= 1 && Number(p.port) <= 65535),
+    '추가 포트 name 꼴': (s.extraPorts ?? []).every((x) => /^[a-z]([-a-z0-9]{0,13}[a-z0-9])?$/.test(String(x.name))),
+    '추가 포트 port 1~65535': (s.extraPorts ?? []).every((x) => Number(x.port) >= 1 && Number(x.port) <= 65535),
     '추가 포트가 앱·관리 포트·서로와 겹치지 않음': (() => {
-      const ports = [values.service.port, values.managementPort, ...(values.service.extraPorts ?? []).map((p) => p.port)].map(Number);
-      const names = ['http', 'management', ...(values.service.extraPorts ?? []).map((p) => String(p.name))];
+      const ports = [s.port, values.managementPort, ...(s.extraPorts ?? []).map((x) => x.port)].map(Number);
+      const names = ['http', 'management', ...(s.extraPorts ?? []).map((x) => String(x.name))];
       return new Set(ports).size === ports.length && new Set(names).size === names.length;
     })(),
     // 진단 수집(BAT-075, ADR-0303 결정 3): 메모리 한도 꼴, 힙 상한 백분율, local·ci 밖의 흉내 S3 주소·AWS 주소 환경 값, 안전 옵션을 끄는 NODE_OPTIONS
-    '메모리 한도는 <정수>Mi·<정수>Gi(서비스·릴레이)': [values.service.resources?.limits?.memory, values.outboxRelay.resources?.limits?.memory].every((m) => /^[1-9][0-9]*(Mi|Gi)$/.test(String(m))),
+    '메모리 한도는 <정수>Mi·<정수>Gi(서비스·릴레이)': [s.resources?.limits?.memory, values.outboxRelay.resources?.limits?.memory].every((m) => /^[1-9][0-9]*(Mi|Gi)$/.test(String(m))),
     'diagnose.heapPercent 10~90': values.diagnose.heapPercent >= 10 && values.diagnose.heapPercent <= 90,
     'diagnose.s3Endpoint는 local·ci만': !values.diagnose.s3Endpoint || ['local', 'ci'].includes(values.env.PEAKET_ENV),
-    'AWS_ENDPOINT_URL*·AWS_CONFIG_FILE은 local·ci만': ['local', 'ci'].includes(values.env.PEAKET_ENV) || [values.env, values.service.env, values.outboxRelay.env].every((e) => Object.keys(e ?? {}).every((k) => !k.startsWith('AWS_ENDPOINT_URL') && k !== 'AWS_CONFIG_FILE')),
-    'NODE_OPTIONS에 안전 옵션을 끄는 값이 없다': [values.env, values.service.env, values.outboxRelay.env].every((e) => !/(^|\s)--(no-disable-sigusr1|no-report-exclude-env|no-report-exclude-network|no-report-on-fatalerror|inspect)(=|-|\s|$)/.test(String(e?.NODE_OPTIONS ?? '').replaceAll('_', '-'))),
+    'AWS_ENDPOINT_URL*·AWS_CONFIG_FILE은 local·ci만': ['local', 'ci'].includes(values.env.PEAKET_ENV) || [values.env, s.env, values.outboxRelay.env].every((e) => Object.keys(e ?? {}).every((x) => !x.startsWith('AWS_ENDPOINT_URL') && x !== 'AWS_CONFIG_FILE')),
+    'NODE_OPTIONS에 안전 옵션을 끄는 값이 없다': [values.env, s.env, values.outboxRelay.env].every((e) => !/(^|\s)--(no-disable-sigusr1|no-report-exclude-env|no-report-exclude-network|no-report-on-fatalerror|inspect)(=|-|\s|$)/.test(String(e?.NODE_OPTIONS ?? '').replaceAll('_', '-'))),
     // peaket.workerChecks(BAT-220, docs/streaming.md §2.2·§2.3): 작업자 모드면 추가 포트·앱 포트 라벨·Lease가 없고 자동 확장·KEDA·카나리가 꺼져 있다
     '작업자 모드는 끔이거나, 앱 포트에 기대는 값·Lease·자동 확장·카나리가 없다': !values.worker?.enabled || (
-      (values.service.extraPorts ?? []).length === 0
+      (s.extraPorts ?? []).length === 0
       && !(np.appFromPodLabels && Object.keys(np.appFromPodLabels).length > 0)
       && leaderLeases(values).length === 0
-      && !a.enabled && !values.service.keda?.enabled && !values.service.rollout?.enabled
+      && !a.enabled && !k.enabled && !r.enabled
     ),
+    // 법정 seq 단일 writer(F-01-8 IR-13, peaket.servicePodTemplate): 자동 확장·카나리와 함께 켜지 않고 영속 볼륨이 있어야 한다
+    'legalAccessSeq는 autoscaling과 함께 켜지 않음': !seq || !a.enabled,
+    'legalAccessSeq는 rollout과 함께 켜지 않음': !seq || !r.enabled,
+    'legalAccessSeq는 persistence가 있어야 함': !seq || Boolean(s.persistence?.enabled),
+    // 증거 저장소(F-04-14, peaket.evidenceEnv): 버킷·KMS 키·격리 버킷은 셋을 함께 적거나 모두 비우고, 흉내 S3 주소는 local·ci만
+    'evidence 버킷·KMS 키·격리 버킷은 셋 다 있거나 셋 다 없음': evSet === 0 || evSet === 3,
+    'evidence.s3Endpoint는 local·ci만': !ev.s3Endpoint || ['local', 'ci'].includes(values.env.PEAKET_ENV),
+    // 롤링 업데이트(F-09-11, deployment.yaml, 카나리를 끈 Deployment에서만): 둘 다 0 이상이고 둘 다 0은 아니다
+    'rollingUpdate maxUnavailable·maxSurge >= 0': !ruOn || (Number(ru.maxUnavailable) >= 0 && Number(ru.maxSurge) >= 0),
+    'rollingUpdate maxUnavailable·maxSurge가 둘 다 0이 아님': !ruOn || !(Number(ru.maxUnavailable) === 0 && Number(ru.maxSurge) === 0),
+    // KEDA(OPS-430, keda.yaml): HPA와 함께 켜지 않고, 복제 수·주기·트리거 꼴을 지킨다
+    'KEDA와 HPA를 함께 켜지 않음': !kOn || !a.enabled,
+    'KEDA minReplicaCount >= 1': !kOn || Number(k.minReplicaCount) >= 1,
+    'KEDA maxReplicaCount >= minReplicaCount': !kOn || Number(k.maxReplicaCount) >= Number(k.minReplicaCount),
+    'KEDA pollingInterval >= 1': !kOn || Number(k.pollingInterval) >= 1,
+    'KEDA cooldownPeriod >= 1': !kOn || Number(k.cooldownPeriod) >= 1,
+    'KEDA triggers가 비지 않음': !kOn || triggers.length > 0,
+    'KEDA trigger는 map': !kOn || triggers.every(isMap),
+    'KEDA trigger type은 cron·prometheus·kafka·redis': !kOn || triggers.every((t) => Object.hasOwn(KEDA_TRIGGER_KEYS, String(t?.type))),
+    'KEDA trigger metadata는 map': !kOn || triggers.every((t) => t?.metadata === undefined || t?.metadata === null || isMap(t.metadata)),
+    'KEDA trigger 종류마다 metadata 필수 키': !kOn || triggers.every((t) => (KEDA_TRIGGER_KEYS[String(t?.type)] ?? []).every((key) => has(t.metadata, key))),
+    'KEDA redis trigger는 address나 addressFrom': !kOn || triggers.filter((t) => t?.type === 'redis').every((t) => has(t.metadata, 'address') || has(t.metadata, 'addressFrom')),
+    // PodDisruptionBudget(F-09-11, pdb.yaml): 둘 가운데 하나만, 1 이상, minAvailable은 복제 수보다 작게(자동 확장을 끄면)
+    'pdb minAvailable·maxUnavailable 가운데 하나만': !pOn || p.minAvailable == null || p.maxUnavailable == null,
+    'pdb minAvailable >= 1': !pOn || p.minAvailable == null || Number(p.minAvailable) >= 1,
+    'pdb minAvailable < replicas(자동 확장을 끄면)': !pOn || p.minAvailable == null || a.enabled || Number(p.minAvailable) < Number(s.replicas),
+    'pdb maxUnavailable >= 1': !pOn || p.minAvailable != null || p.maxUnavailable == null || Number(p.maxUnavailable) >= 1,
+    // Argo Rollouts 카나리(F-09-11, rollout.yaml): 분석은 카나리를 켤 때만, 단계는 map·weight 1~100 오름차순·마지막 100에 pause 없음·pause 1초 이상
+    'rollout.analysis는 rollout을 켤 때만': !r.analysis?.enabled || Boolean(r.enabled),
+    'rollout.steps가 비지 않음': !rOn || steps.length > 0,
+    'rollout.steps 칸은 map': !rOn || steps.every(isMap),
+    'rollout weight 1~100': !rOn || steps.every((x) => Number(x?.weight) >= 1 && Number(x?.weight) <= 100),
+    'rollout weight는 단계마다 커진다': !rOn || steps.every((x, i) => Number(x?.weight) > (i === 0 ? 0 : Number(steps[i - 1]?.weight))),
+    'rollout 마지막 단계에는 pauseSeconds가 없다': !rOn || !has(steps.at(-1), 'pauseSeconds'),
+    'rollout pauseSeconds >= 1': !rOn || steps.every((x) => !has(x, 'pauseSeconds') || Number(x.pauseSeconds) >= 1),
+    'rollout 마지막 weight는 100': !rOn || Number(steps.at(-1)?.weight) === 100,
   };
-  for (const [what, ok] of Object.entries(checks)) assert.equal(ok, true, what);
-  // 지금 차트의 fail 수(값 꼴·태그 환경·HPA 넷·이그레스 칸, 갈래 1 PRF-215가 더한 Lease 이름·볼륨·추가 포트 검사, BAT-075 진단 수집 다섯, BAT-220 작업자 모드 넷). 늘면 위 목록에 그 조건을 더한다
-  assert.equal(failCount, 39, `fail ${failCount}개`);
+}
+
+test('공용 차트의 CI 값 파일은 템플릿의 required 값을 모두 채우고 fail 조건에 걸리지 않는다(다시 보기 1)', { skip: !YAML && 'yaml 패키지가 없다(pnpm install 전)' }, () => {
+  const ROOT = join(HERE, '..', '..');
+  const chart = join(ROOT, 'deploy', 'charts', 'peaket-service');
+  const files = readdirSync(join(chart, 'templates')).map((f) => [f, readFileSync(join(chart, 'templates', f), 'utf8')]);
+  const sets = ciChartValueSets();
+  assert.equal(sets.length, 2, sets.map(([n]) => n).join(','));
+  for (const [set, values] of sets) {
+    // required: 모든 required "…" <경로>가 CI 값으로 채워진다($변수는 같은 파일의 := 정의로 푼다)
+    let required = 0;
+    for (const [f, text] of files) {
+      const vars = Object.fromEntries([...text.matchAll(/\$(\w+)\s*:=\s*(\.Values[\w.]*)/g)].map((m) => [m[1], m[2]]));
+      for (const m of text.matchAll(/required\s+"[^"]*"\s+(\.Values[\w.]+|\$\w+[\w.]*)/g)) {
+        required++;
+        const path = m[1].startsWith('$') ? m[1].replace(/^\$(\w+)/, (_, v) => vars[v] ?? `$${v}`) : m[1];
+        assert.ok(path.startsWith('.Values.'), `${f}: ${m[1]}를 풀지 못했다`);
+        const v = path.slice('.Values.'.length).split('.').reduce((o, k) => o?.[k], values);
+        assert.ok(v !== undefined && v !== null && v !== '', `${set} ${f}: required ${path}를 CI 값이 채우지 않는다`);
+      }
+    }
+    assert.ok(required >= 3, `required ${required}개`);
+    // fail: 차트의 fail 조건마다 CI 값이 걸리지 않는지 본다
+    for (const [what, ok] of Object.entries(chartFailChecks(values))) assert.equal(ok, true, `${set}: ${what}`);
+  }
+  // 새 fail이 생기면 chartFailChecks 표도 고친다(센 수가 다르면 실패). 지금 차트의 fail 수: 값 꼴·태그 환경·HPA 넷·이그레스 칸, 갈래 1 PRF-215가 더한
+  // Lease 이름·볼륨·추가 포트 검사, BAT-075 진단 수집 다섯, BAT-220 작업자 모드 넷(여기까지 39), F-01-8 법정 seq 셋, F-04-14 증거 저장소 둘,
+  // F-09-11 롤링 업데이트 둘·PDB 넷·카나리 여덟, OPS-430 KEDA 열하나(30 더해 69)
+  const failCount = files.reduce((n, [, t]) => n + (t.match(/\bfail\s+(?:"|\(printf)/g) ?? []).length, 0);
+  assert.equal(failCount, 69, `fail ${failCount}개`);
+  // 표가 정말 값을 본다: 잘못된 조합은 걸린다
+  const [, base] = sets[0];
+  const broken = (patch) => Object.entries(chartFailChecks(chartMerge(base, patch))).filter(([, ok]) => !ok).map(([w]) => w);
+  assert.deepEqual(broken({ service: { keda: { enabled: true, minReplicaCount: 1, maxReplicaCount: 2, triggers: [{ type: 'cpu', metadata: {} }] } } }), ['KEDA와 HPA를 함께 켜지 않음', 'KEDA trigger type은 cron·prometheus·kafka·redis']);
+  assert.deepEqual(broken({ service: { rollout: { steps: [{ weight: 50, pauseSeconds: 60 }, { weight: 25 }] } } }), ['rollout weight는 단계마다 커진다', 'rollout 마지막 weight는 100']);
+  assert.deepEqual(broken({ service: { legalAccessSeq: { enabled: true } } }), ['legalAccessSeq는 autoscaling과 함께 켜지 않음', 'legalAccessSeq는 rollout과 함께 켜지 않음']);
 });
 
 // ===================== ZAP 기준선(DAST, BAT-045 BOT-161, ADR-0323) =====================

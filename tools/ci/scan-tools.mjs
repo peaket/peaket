@@ -74,7 +74,8 @@ export const SRC_MOUNT = '/src';
  * Trivy 설정 검사의 대상(ADR-0263 결정 7, devops §4.4 '외부 보안 검사 게이트'): infra/, deploy/(로컬 kind 전용 deploy/local 뺌),
  * 운영 이미지의 Dockerfile(services/, packages/platform/template). 도구·부하 시험용 Dockerfile(tools/·loadtest/)은 운영으로 가지 않아 뺀다.
  * 공용 차트는 값이 없으면 그리지 못해 건너뛰므로(서비스 이름·이미지가 필수) 이미 있는 v0 배포 값으로 그려 보고, 모든 템플릿의 켜는 조건을 켠 CI 값
- * 파일(tools/ci/trivy-chart-values.yaml)로도 그린다(ADR-0263 결정 13 ④).
+ * 파일(tools/ci/trivy-chart-values.yaml)로도 그린다(ADR-0263 결정 13 ④). 차트가 함께 켜지 못하게 막는 템플릿(HPA·KEDA, OPS-430)은
+ * 그 위에 tools/ci/trivy-chart-values-keda.yaml을 덧씌운 chart-ci-keda로 한 번 더 그린다(helm처럼 뒤 값 파일이 이긴다).
  */
 export const IAC_TARGETS = Object.freeze([
   Object.freeze({ name: 'infra', path: 'infra' }),
@@ -82,6 +83,7 @@ export const IAC_TARGETS = Object.freeze([
   Object.freeze({ name: 'services-dockerfile', path: 'services', scanners: Object.freeze(['dockerfile']) }),
   Object.freeze({ name: 'template-dockerfile', path: 'packages/platform/template', scanners: Object.freeze(['dockerfile']) }),
   Object.freeze({ name: 'chart-ci', path: 'deploy/charts', helmValues: Object.freeze(['tools/ci/trivy-chart-values.yaml']) }),
+  Object.freeze({ name: 'chart-ci-keda', path: 'deploy/charts', helmValues: Object.freeze(['tools/ci/trivy-chart-values.yaml', 'tools/ci/trivy-chart-values-keda.yaml']) }),
 ]);
 
 export const sha256 = (b) => createHash('sha256').update(b).digest('hex');

@@ -25,7 +25,10 @@ permissions:
 jobs:
   node:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # 45분이던 한도를 60분으로 늘린다(2026-12-04): develop의 범위 실행 두 번(45358097255·45717805614)이 28~29분이었고 그 가운데 통합 시험 단계가 약 27분이다.
+    # 조사 저장소 통합 시험 둘(Kafka·ClickHouse를 띄운다, 같은 꼴의 analytics-ingest 약 2분·ops-rt 약 4분)을 더하고, 캐시가 없는 전체 실행의 Turborepo 단계는
+    # 재지 못해 여유를 둔다 [가정]
+    timeout-minutes: 60
     steps:
       # --affected는 기준과 머리 사이 이력이 모두 있어야 한다(얕으면 모두 바뀐 것으로 본다, Turborepo 문서 2026-11-01 확인)
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -161,6 +164,18 @@ jobs:
       # 레지스트리 없이 고정 스키마 ID로 내고 읽는다(local·ci 무대, ADR-0357 결정 4). 의존 패키지 dist를 먼저 빌드한다
       - run: pnpm exec turbo run build --filter=@peaket/analytics-ingest^...
       - run: pnpm --filter @peaket/analytics-ingest test:integration
+        env:
+          PEAKET_TEST_REPORT: test-report-int.json
+      # 조사 저장소 inv 적재 작업자(F-04-10)를 실제 Kafka·ClickHouse 24.12로 본다: 표 DDL·보존 파기(ST-T24 ⑤), 한 여정 적재와 다시 보낸 묶음(ST-T21 ⑩).
+      # test:integration이 있는 작업 공간은 모두 이 잡에서 돈다(F-06-2 리뷰 RV-05). 의존 패키지 dist를 먼저 빌드한다
+      - run: pnpm exec turbo run build --filter=@peaket/inv-ingest^...
+      - run: pnpm --filter @peaket/inv-ingest test:integration
+        env:
+          PEAKET_TEST_REPORT: test-report-int.json
+      # 조사 저장소 inv의 기록 고정·해시 사슬과 부정 예매 후보(F-04-11, FX-T11·FX-T14)를 실제 ClickHouse 24.12로 본다.
+      # 표 DDL은 inv-ingest 원본(src/migrate.ts)을, 시드는 apps/forensics 생성기를 상대 경로로 읽는다(의존 선언 밖). 의존 패키지 dist를 먼저 빌드한다
+      - run: pnpm exec turbo run build --filter=@peaket/inv-forensics^... --filter=@peaket/inv-ingest^...
+      - run: pnpm --filter @peaket/inv-forensics test:integration
         env:
           PEAKET_TEST_REPORT: test-report-int.json
       # ticket-svc의 발권·스캐너 기기 원장을 실제 PostgreSQL 18로 본다(F-06-2 리뷰 RV-05, 위와 같은 까닭). 의존 패키지 dist를 먼저 빌드한다

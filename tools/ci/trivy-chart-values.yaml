@@ -1,7 +1,9 @@
 # Trivy 설정 검사가 공용 차트(deploy/charts/peaket-service)를 모든 템플릿을 켠 채로 그려 보는 CI 값 파일(docs/devops.md §4.4 '리뷰 뒤 더한 규칙' ④,
 # ADR-0263 결정 13, BUILD_ORDER BAS-011 ②). 배포에는 쓰지 않는다. tools/ci/scan-tools.mjs의 대상 chart-ci가 --helm-values로 주고,
-# tools/ci/scan-tools.test.mjs가 템플릿마다 맨 위 if 조건(service.enabled, autoscaling, leaderLease, networkPolicy, outboxRelay)이 켜지는지,
-# required를 채우고 fail 조건(볼륨 종류, 추가 포트, Lease 이름 등)에 걸리지 않는지 본다. 값으로 켜는 갈래(추가 포트·볼륨·붙일 자리)도 작은 예를 둬 그린다.
+# tools/ci/scan-tools.test.mjs가 템플릿마다 맨 위 if 조건(service.enabled, autoscaling, leaderLease, networkPolicy, outboxRelay, persistence, migration 등)이 켜지는지,
+# required를 채우고 fail 조건(볼륨 종류, 추가 포트, Lease 이름, 카나리 단계 등)에 걸리지 않는지 본다. 값으로 켜는 갈래(추가 포트·볼륨·붙일 자리)도 작은 예를 둬 그린다.
+# 차트가 함께 켜지 못하게 막는 템플릿(HPA와 KEDA, OPS-430)과 카나리를 끈 Deployment 갈래는 이 파일 위에 trivy-chart-values-keda.yaml을 덧씌운
+# 두 번째 대상 chart-ci-keda가 그린다. 이 파일은 KEDA를 끈 채(차트 기본값)로 둔다.
 # 운영 환경처럼 이미지를 다이제스트로 고정하고, 차트가 필수로 묻는 값(이름·이미지·환경)만 채운다. 비밀 값은 없다(Secret 이름만).
 name: trivy-ci
 
@@ -19,6 +21,9 @@ secretEnvFrom: trivy-ci
 service:
   enabled: true
   leaderLease: trivy-ci-leader
+  # 영속 볼륨(IR-13, persistence.yaml)도 그린다. 법정 seq(legalAccessSeq)는 HPA·카나리와 함께 켤 수 없어 끈 채로 둔다
+  persistence:
+    enabled: true
   extraPorts:
     - name: grpc
       port: 9090
@@ -34,13 +39,11 @@ service:
     enabled: true
   rollout:
     enabled: true
+    # 카나리 단계 뒤 인라인 분석(F-09-11) 갈래까지 그린다. 단계는 차트 기본값(5·25·50·100%)을 쓴다
+    analysis:
+      enabled: true
   pdb:
     enabled: true
-  keda:
-    enabled: true
-    triggers:
-      - type: cpu
-        metadata: { type: Utilization, value: "70" }
   networkPolicy:
     enabled: true
     appFromPodLabels: { app.kubernetes.io/name: trivy-ci-gateway }
@@ -81,3 +84,9 @@ externalSecret:
   data:
     - secretKey: TRIVY_CI_KEY
       remoteRef: { key: trivy/ci/key }
+
+# DB 마이그레이션 Job(F-09-2, migration-job.yaml, docs/devops.md §7.2)도 CI에서 켜서 그린다.
+# required(migration.secretName)를 채운다. Secret 이름만 두고 값(ddl-url·maintenance-url)은 두지 않는다.
+migration:
+  enabled: true
+  secretName: trivy-ci-migration
