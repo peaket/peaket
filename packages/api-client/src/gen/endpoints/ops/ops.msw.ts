@@ -166,6 +166,7 @@ import type {
   ListOpsPlaces200,
   ListOpsReceivables200,
   ListOpsScannerDevices200,
+  ListOpsSearchZeroResultQueries200,
   NoticeTemplate,
   NoticeTemplateCreate,
   NoticeTemplatePage,
@@ -465,6 +466,8 @@ export const getCreateOpsArtistResponseMock = (overrideResponse: Partial<Extract
 export const getListOpsPlacesResponseMock = (overrideResponse: Partial<Extract<ListOpsPlaces200, object>> = {}): ListOpsPlaces200 => ({items: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({placeId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), version: faker.helpers.arrayElement([faker.number.int(), undefined]), address: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), region: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['ACTIVE','CLOSED'] as const), undefined]), aliases: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), undefined])})), undefined]), nextCursor: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), ...overrideResponse})
 
 export const getCreateOpsPlaceResponseMock = (overrideResponse: Partial<Extract<CreateOpsPlace201, object>> = {}): CreateOpsPlace201 => ({placeId: faker.string.uuid(), ...overrideResponse})
+
+export const getListOpsSearchZeroResultQueriesResponseMock = (overrideResponse: Partial<Extract<ListOpsSearchZeroResultQueries200, object>> = {}): ListOpsSearchZeroResultQueries200 => ({weekStart: faker.date.past().toISOString().slice(0, 10), minCount: faker.number.int(), items: Array.from({ length: faker.number.int({min: 1, max: 50}) }, (_, i) => i + 1).map(() => ({query: faker.string.alpha({length: {min: 10, max: 20}}), count: faker.number.int({min: 1})})), ...overrideResponse})
 
 export const getGetOpsEventDemandForecastResponseMock = (overrideResponse: Partial<Extract<DemandForecast, object>> = {}): DemandForecast => ({eventId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), computedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), trigger: faker.helpers.arrayElement([faker.helpers.arrayElement(['SALE_REVIEW','DAILY','T_MINUS_30'] as const), undefined]), subscribers: faker.helpers.arrayElement([faker.number.int(), undefined]), ratioMedian: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}), undefined]), ratioUpper: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}), undefined]), sampleCount: faker.helpers.arrayElement([faker.number.int(), undefined]), defaultRatioUsed: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), expectedMedian: faker.helpers.arrayElement([faker.number.int(), undefined]), expectedUpper: faker.helpers.arrayElement([faker.number.int(), undefined]), suggestedScale: faker.helpers.arrayElement([faker.helpers.arrayElement(['LARGE','MEDIUM','SMALL'] as const), undefined]), currentScale: faker.helpers.arrayElement([faker.helpers.arrayElement(['LARGE','MEDIUM','SMALL'] as const), null]), raiseSuggested: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), ...overrideResponse})
 
@@ -1773,6 +1776,18 @@ export const getPutOpsProductionAliasesMockHandler = (overrideResponse?: void | 
   }, options)
 }
 
+export const getListOpsSearchZeroResultQueriesMockHandler = (overrideResponse?: ListOpsSearchZeroResultQueries200 | ((info: Parameters<HttpResponseResolver>[0]) => Promise<ListOpsSearchZeroResultQueries200> | ListOpsSearchZeroResultQueries200), options?: RequestHandlerOptions) => {
+  return http.get('*/v1/ops/search/zero-result-queries', async (info: Parameters<HttpResponseResolver>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getListOpsSearchZeroResultQueriesResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
 export const getGetOpsEventDemandForecastMockHandler = (overrideResponse?: DemandForecast | ((info: Parameters<HttpResponseResolver<{ eventId: string }>>[0]) => Promise<DemandForecast> | DemandForecast), options?: RequestHandlerOptions) => {
   return http.get<{ eventId: string }>('*/v1/ops/events/:eventId/demand-forecast', async (info: Parameters<HttpResponseResolver<{ eventId: string }>>[0]) => {
 
@@ -2831,6 +2846,7 @@ export const getOpsMock = () => [
   getUpdateOpsPlaceMockHandler(),
   getPutOpsPlaceAliasesMockHandler(),
   getPutOpsProductionAliasesMockHandler(),
+  getListOpsSearchZeroResultQueriesMockHandler(),
   getGetOpsEventDemandForecastMockHandler(),
   getCreateOpsEventScaleChangeMockHandler(),
   getListOpsSettlementsMockHandler(),

@@ -4518,6 +4518,28 @@ export const PutOpsProductionAliasesBody = zod.object({
 export const PutOpsProductionAliasesResponse = zod.unknown()
 
 /**
+ * docs/features/search.md §11 '0건 검색어 목록', 추천 적용 2026-12-03, ADR-0414. 그 주(KST 월요일 0시부터 7일)에 서로 다른 검색 요청으로 5번 [가정] 이상 결과가 0건이었던 검색어를 많은 차례로 50개 준다. 같은 횟수는 검색어 글자 차례다. 검색어는 search_query 줄과 같은 값(정규화하고 이메일·전화·5자리 이상 숫자를 가린 50자 이하)이고 계정·IP와 잇지 않는다. CDN이 받아 준 검색은 세지 않으므로 횟수는 대략이다. 운영자는 이 목록을 보고 다른 이름을 더한다. 주가 끝나고 30일이 지나면 그 주 목록은 지워진다
+ * @summary 결과 0건 검색어 주간 목록(viewer 이상)
+ */
+export const ListOpsSearchZeroResultQueriesQueryParams = zod.object({
+  "weekStart": zod.iso.date().optional().describe('그 주 월요일(KST 날짜). 없으면 지난주다. 월요일이 아니면 400')
+})
+
+
+export const listOpsSearchZeroResultQueriesResponseItemsMax = 50;
+
+
+
+export const ListOpsSearchZeroResultQueriesResponse = zod.object({
+  "weekStart": zod.iso.date().describe('그 주 월요일(KST 날짜)'),
+  "minCount": zod.int().describe('목록에 오르는 최소 횟수(5 [가정])'),
+  "items": zod.array(zod.object({
+  "query": zod.string().describe('가린 정규화 검색어(코드 포인트 50자 이하)'),
+  "count": zod.int().min(1).describe('그 주에 결과 0건이었던 검색 요청 수(대략)')
+})).max(listOpsSearchZeroResultQueriesResponseItemsMax)
+})
+
+/**
  * POL-030, 추천 적용 2026-10-21, ADR-0078 결정 1. 예상 진입 인원 = 오픈 알림 구독 수 × 구독 대비 진입 비율이다. 비율은 구독 수가 이 회차의 0.5~2배 [가정]인 지난 회차(골드, 최근 2년)의 '실제 진입 ÷ 오픈 30분 전 구독 수' 중앙값과 75번째 백분위이고, 그런 회차가 10개 미만이면 기본 비율(중앙 2.0·상단 3.0 [가정])을 쓴다. 판매 승인 화면을 열 때, 승인 뒤 매일 09:00 [가정], T-30분 점검 때 계산하며 가장 최근 값을 준다. 머신러닝이 아니다. 회차 경로다(판매 승인은 공연 단위, ADR-0093)
  * @summary 수요 예측 조회(viewer 이상)
  */

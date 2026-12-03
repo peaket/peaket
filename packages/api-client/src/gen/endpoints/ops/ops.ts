@@ -198,6 +198,8 @@ import type {
   ListOpsSaleReviewsParams,
   ListOpsScannerDevices200,
   ListOpsScannerDevicesParams,
+  ListOpsSearchZeroResultQueries200,
+  ListOpsSearchZeroResultQueriesParams,
   ListOpsSettlementsParams,
   NoticeTemplate,
   NoticeTemplateCreate,
@@ -11878,7 +11880,132 @@ export const usePutOpsProductionAliases = <TError = ErrorType<ProblemResponse>,
       > => {
       return useMutation(getPutOpsProductionAliasesMutationOptions(options), queryClient);
     }
-    export type getOpsEventDemandForecastResponse200 = {
+    export type listOpsSearchZeroResultQueriesResponse200 = {
+  data: ListOpsSearchZeroResultQueries200
+  status: 200
+}
+
+export type listOpsSearchZeroResultQueriesResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type listOpsSearchZeroResultQueriesResponseSuccess = (listOpsSearchZeroResultQueriesResponse200) & {
+  headers: Headers;
+};
+export type listOpsSearchZeroResultQueriesResponseError = (listOpsSearchZeroResultQueriesResponse400) & {
+  headers: Headers;
+};
+
+export const getListOpsSearchZeroResultQueriesUrl = (params?: ListOpsSearchZeroResultQueriesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/ops/search/zero-result-queries?${stringifiedParams}` : `/v1/ops/search/zero-result-queries`
+}
+
+/**
+ * docs/features/search.md §11 '0건 검색어 목록', 추천 적용 2026-12-03, ADR-0414. 그 주(KST 월요일 0시부터 7일)에 서로 다른 검색 요청으로 5번 [가정] 이상 결과가 0건이었던 검색어를 많은 차례로 50개 준다. 같은 횟수는 검색어 글자 차례다. 검색어는 search_query 줄과 같은 값(정규화하고 이메일·전화·5자리 이상 숫자를 가린 50자 이하)이고 계정·IP와 잇지 않는다. CDN이 받아 준 검색은 세지 않으므로 횟수는 대략이다. 운영자는 이 목록을 보고 다른 이름을 더한다. 주가 끝나고 30일이 지나면 그 주 목록은 지워진다
+ * @summary 결과 0건 검색어 주간 목록(viewer 이상)
+ */
+export const listOpsSearchZeroResultQueries = async (params?: ListOpsSearchZeroResultQueriesParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsSearchZeroResultQueriesResponseSuccess> => {
+
+  return orvalFetch<listOpsSearchZeroResultQueriesResponseSuccess>(getListOpsSearchZeroResultQueriesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListOpsSearchZeroResultQueriesQueryKey = (params?: ListOpsSearchZeroResultQueriesParams,) => {
+    return [
+    `/v1/ops/search/zero-result-queries`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListOpsSearchZeroResultQueriesQueryOptions = <TData = Awaited<ReturnType<typeof listOpsSearchZeroResultQueries>>, TError = ErrorType<ProblemResponse>>(params?: ListOpsSearchZeroResultQueriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsSearchZeroResultQueries>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListOpsSearchZeroResultQueriesQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listOpsSearchZeroResultQueries>>> = ({ signal }) => listOpsSearchZeroResultQueries(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listOpsSearchZeroResultQueries>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListOpsSearchZeroResultQueriesQueryResult = NonNullable<Awaited<ReturnType<typeof listOpsSearchZeroResultQueries>>>
+export type ListOpsSearchZeroResultQueriesQueryError = ErrorType<ProblemResponse>
+
+
+export function useListOpsSearchZeroResultQueries<TData = Awaited<ReturnType<typeof listOpsSearchZeroResultQueries>>, TError = ErrorType<ProblemResponse>>(
+ params: undefined |  ListOpsSearchZeroResultQueriesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsSearchZeroResultQueries>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listOpsSearchZeroResultQueries>>,
+          TError,
+          Awaited<ReturnType<typeof listOpsSearchZeroResultQueries>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListOpsSearchZeroResultQueries<TData = Awaited<ReturnType<typeof listOpsSearchZeroResultQueries>>, TError = ErrorType<ProblemResponse>>(
+ params?: ListOpsSearchZeroResultQueriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsSearchZeroResultQueries>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listOpsSearchZeroResultQueries>>,
+          TError,
+          Awaited<ReturnType<typeof listOpsSearchZeroResultQueries>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListOpsSearchZeroResultQueries<TData = Awaited<ReturnType<typeof listOpsSearchZeroResultQueries>>, TError = ErrorType<ProblemResponse>>(
+ params?: ListOpsSearchZeroResultQueriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsSearchZeroResultQueries>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary 결과 0건 검색어 주간 목록(viewer 이상)
+ */
+
+export function useListOpsSearchZeroResultQueries<TData = Awaited<ReturnType<typeof listOpsSearchZeroResultQueries>>, TError = ErrorType<ProblemResponse>>(
+ params?: ListOpsSearchZeroResultQueriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsSearchZeroResultQueries>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListOpsSearchZeroResultQueriesQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type getOpsEventDemandForecastResponse200 = {
   data: DemandForecast
   status: 200
 }

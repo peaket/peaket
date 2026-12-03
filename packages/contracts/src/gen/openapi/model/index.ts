@@ -555,6 +555,8 @@ export * from './listOpsReceivablesParams.zod.js';
 export * from './listOpsSaleReviewsParams.zod.js';
 export * from './listOpsScannerDevices200.zod.js';
 export * from './listOpsScannerDevicesParams.zod.js';
+export * from './listOpsSearchZeroResultQueries200.zod.js';
+export * from './listOpsSearchZeroResultQueriesParams.zod.js';
 export * from './listOpsSettlementsParams.zod.js';
 export * from './listOrdersParams.zod.js';
 export * from './listPartnerArtists200.zod.js';

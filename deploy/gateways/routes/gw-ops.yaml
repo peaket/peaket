@@ -260,6 +260,9 @@ spec:
         - path:
             type: PathPrefix
             value: /v1/ops/sale-reviews
+        - path:
+            type: PathPrefix
+            value: /v1/ops/search
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
