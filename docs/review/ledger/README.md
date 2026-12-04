@@ -4,20 +4,20 @@
 
 ## 완성 판정
 
-- 항목 4354개: 시험 시나리오(세부 단위) 2313, 시나리오가 가리키지 않는 요구사항·정책 14, ASVS 추적 표의 행 2027
-- 빈칸 370, ID만 960: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
+- 항목 4359개: 시험 시나리오(세부 단위) 2318, 시나리오가 가리키지 않는 요구사항·정책 14, ASVS 추적 표의 행 2027
+- 빈칸 369, ID만 960: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
 - ID만의 뜻: 시나리오는 이름에 ID만 있고 그 세부 번호가 없는 시험만 있다. ASVS는 다른 곳 시험만 있는 경우도 ID만이다(같은 ID의 태그가 그 행의 코드 영역 밖 시험 파일에만 있다)
 - 미검증 15(모두 사유가 있다): 완료로 세지 않고 따로 센다
-- 다시 볼 notes 17: notes는 다른 단계·미검증인데 이름을 단 시험이 이미 있다
+- 다시 볼 notes 16: notes는 다른 단계·미검증인데 이름을 단 시험이 이미 있다
 
 ## 등급별 상태
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 768 | 86 | 23 | 2 | 11 | 17 | 1 | 0 | 29 | 937 |
+| A | 776 | 86 | 23 | 2 | 11 | 15 | 1 | 0 | 28 | 942 |
 | B | 1854 | 874 | 30 | 3 | 4 | 64 | 1 | 245 | 340 | 3415 |
 | C | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 | 2 |
-| 합계 | 2622 | 960 | 53 | 6 | 15 | 81 | 2 | 245 | 370 | 4354 |
+| 합계 | 2630 | 960 | 53 | 6 | 15 | 79 | 2 | 245 | 369 | 4359 |
 
 ## 분야별 상태
 
@@ -35,7 +35,7 @@
 | identity | B | 332 | 44 | 0 | 0 | 0 | 6 | 0 | 7 | 54 | 443 |
 | notify | B | 38 | 124 | 0 | 0 | 0 | 0 | 0 | 21 | 33 | 216 |
 | offline-gate | B | 150 | 96 | 2 | 0 | 0 | 1 | 0 | 19 | 34 | 302 |
-| payment | A | 172 | 24 | 5 | 0 | 3 | 10 | 0 | 0 | 0 | 214 |
+| payment | A | 174 | 24 | 5 | 0 | 3 | 8 | 0 | 0 | 0 | 214 |
 | payment | B | 60 | 0 | 0 | 0 | 0 | 29 | 0 | 0 | 0 | 89 |
 | queue-admission | A | 125 | 43 | 7 | 0 | 4 | 1 | 0 | 0 | 16 | 196 |
 | queue-admission | B | 37 | 15 | 0 | 0 | 0 | 3 | 0 | 2 | 2 | 59 |
@@ -50,13 +50,13 @@
 | settlement | B | 80 | 40 | 0 | 0 | 0 | 0 | 0 | 23 | 10 | 153 |
 | streaming | B | 16 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 10 | 27 |
 | support | B | 0 | 76 | 0 | 0 | 0 | 0 | 0 | 22 | 3 | 101 |
-| transfer-refund | A | 177 | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 12 | 196 |
+| transfer-refund | A | 183 | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 11 | 201 |
 | transfer-refund | B | 83 | 24 | 0 | 0 | 0 | 0 | 0 | 20 | 2 | 129 |
 | v0-baseline | B | 28 | 2 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 31 |
 | verification | A | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
 | verification | B | 107 | 4 | 12 | 1 | 2 | 1 | 0 | 0 | 31 | 158 |
 | verification-tools | B | 9 | 7 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 18 |
-| 합계 |  | 2622 | 960 | 53 | 6 | 15 | 81 | 2 | 245 | 370 | 4354 |
+| 합계 |  | 2630 | 960 | 53 | 6 | 15 | 79 | 2 | 245 | 369 | 4359 |
 
 ## 다시 볼 notes
 
@@ -66,9 +66,8 @@
 | A-T26 ④ | 다른 단계 | services/queue-svc/test/queue-aggregate.test.ts, tools/local/v1-stage.test.mjs |
 | C-T43 | 다른 단계 | services/close-runner/test/close-runner.test.ts, services/core-svc/test-int/ops-event.int.test.ts… |
 | I-T43 ② | 다른 단계 | services/identity-svc/test/recipient-f0511.test.ts, services/ticket-svc/test/transfer-f0511.test.ts |
+| P-T19 ② | 다른 단계 | services/ops-svc/test/prf175fix-cancellation-decision.test.ts |
 | P-T39 ① | 다른 단계 | services/purchase-svc/test-int/ticket-issue.int.test.ts, services/purchase-svc/test/apply-payment-result.test.ts… |
-| P-T39 ② | 다른 단계 | services/purchase-svc/test-int/charged-closed-case.int.test.ts, services/purchase-svc/test-int/ticket-issue.int.test.ts… |
-| P-T39 ④ | 다른 단계 | apps/console-host/src/pages/cs-inbox/model/live.test.mjs, apps/console-host/src/pages/cs-inbox/ui/wiring.test.mjs… |
 | S-T10 | 미검증 | loadtest/e2e/before090.e2e.mjs, loadtest/e2e/v0-rehearsal.e2e.mjs, loadtest/test/args090.test.mjs… |
 | S-T11 | 미검증 | services/purchase-svc/test-int/seat-sales.int.test.ts |
 | delivery:v5.0.0-16.1.1 | 다른 단계 | tools/ci/access-log-retention.test.mjs, tools/ci/analytics-access.test.mjs |
@@ -159,8 +158,8 @@
 
 - docs/features/identity.md:794: I-T51 시나리오 칸의 ①⑥이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/identity.md:816: I-T73 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
-- docs/features/payment.md:957: P-T73 시나리오 칸의 ⑥이 판정 칸에 없어 세부로 세지 않는다
-- docs/features/payment.md:958: P-T74 시나리오 칸의 ⑦이 판정 칸에 없어 세부로 세지 않는다
+- docs/features/payment.md:958: P-T73 시나리오 칸의 ⑥이 판정 칸에 없어 세부로 세지 않는다
+- docs/features/payment.md:959: P-T74 시나리오 칸의 ⑦이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/queue-admission.md:718: Q-T64 시나리오 칸의 ⑤이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/seat-hold.md:598: S-T30 시나리오 칸의 ①②③④이 판정 칸에 없어 세부로 세지 않는다
 - docs/frontend.md:1672: FE-T29 시나리오 칸의 ①②④이 판정 칸에 없어 세부로 세지 않는다

@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 177 | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 12 | 196 |
+| A | 183 | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 11 | 201 |
 | B | 83 | 24 | 0 | 0 | 0 | 0 | 0 | 20 | 2 | 129 |
-| 합계 | 260 | 30 | 1 | 0 | 0 | 0 | 0 | 20 | 14 | 325 |
+| 합계 | 266 | 30 | 1 | 0 | 0 | 0 | 0 | 20 | 13 | 330 |
 
 ## docs/features/transfer-refund.md
 
@@ -45,7 +45,12 @@
 | R-T10 | — | 주최 측 귀책 판정, 할인 판매 표 포함 | 배상액이 실제 결제 금액의 10%이고(33,333원 결제는 원 미만 올림으로 3,334원, 기술 검토 낮음-095), PEAKET이 먼저 송금한 뒤 그 금액의… | 빈칸 | A | — |
 | R-T11 | — | 배상 계좌 입력 | DB·로그에 계좌번호가 없다(끝 4자리만) | 빈칸 | A | — |
 | R-T12 | — | 분쟁 접수 후 영업일 경과 | 3영업일·10영업일 기한 배지와 1영업일 전 알림 | 자동 시험 | A | 시험: services/ops-svc/test/cs-case-deadline-tick.test.ts, services/ops-svc/test/cs-case-deadlines.test.ts |
-| R-T13 | — | 남용 기준 해당 계정 | 시스템은 표시만 한다. `cs_lead`가 확인하기 전에는 예매할 수 있다. `cs_lead`가 제한을 걸면 예매가 막히고 1일 이상의 소명 기한이 안내된다… | 빈칸 | A | — |
+| R-T13 | ① | 남용 기준 해당 계정(세부 번호는 추천 적용 2026-12-04… | ① 49장에서는 표시가 없고, 50장째에 남용 표시 건 하나와 확인 대기 승인 업무 하나가 생기며 예매는 그대로다 | 자동 시험 | A | 시험: services/ops-svc/test/abuse-restriction.test.ts, services/ops-svc/test/cs-case-consumer.test.ts 외 2곳 |
+| R-T13 | ② | 남용 기준 해당 계정(세부 번호는 추천 적용 2026-12-04… | ② 두 곳 반영 뒤 Done이고, 입장 확정·주문 생성이 403 `booking-restricted`이며 화면 사본에 소명 기한이 있다 | 자동 시험 | A | 시험: services/ops-svc/test-int/abuse-restriction.int.test.ts, services/ops-svc/test-int/restriction-reason-overlap.int.te… |
+| R-T13 | ③ | 남용 기준 해당 계정(세부 번호는 추천 적용 2026-12-04… | ③ 제한이 없고 건이 해결된다 | 자동 시험 | A | 시험: services/ops-svc/test/abuse-restriction.test.ts |
+| R-T13 | ④ | 남용 기준 해당 계정(세부 번호는 추천 적용 2026-12-04… | ④ 403 | 자동 시험 | A | 시험: services/ops-svc/test/abuse-restriction.test.ts |
+| R-T13 | ⑤ | 남용 기준 해당 계정(세부 번호는 추천 적용 2026-12-04… | ⑤ 두 곳에서 풀린 뒤 Done이고 소명 건이 해결된다 | 자동 시험 | A | 시험: services/ops-svc/test-int/abuse-restriction.int.test.ts, services/ops-svc/test-int/restriction-reason-overlap.int.te… |
+| R-T13 | ⑥ | 남용 기준 해당 계정(세부 번호는 추천 적용 2026-12-04… | ⑥ '기한 경과'이고 풀기 승인 업무가 없다 | 자동 시험 | A | 시험: services/ops-svc/test/abuse-restriction.test.ts |
 | R-T14 | — | 판매 승인 전 공연 URL 직접 접근 | 404 또는 비공개 안내가 나오고, 대기열에 들어갈 수 없다 | 빈칸 | A | — |
 | R-T15 | — | 결제 직전 화면 | 판매자 이름과 중개자 고지 문장이 보이고, 글씨 크기 규칙을 통과한다 | 자동 시험 | A | 시험: apps/web/src/_pages/checkout/model/checkout-seller-notice.test.mjs |
 | R-T16 | — | 공연예술통합전산망 시뮬레이터 하루 장애 | 다음 날 누락분을 포함해 보내고, 원장 해시가 일치한다 | 빈칸 | A | — |
@@ -74,7 +79,7 @@
 | R-T28 | ④ | 후기 신고와 처리(추천 적용 2026-10-28, 기술 검토… | ④ 31일은 거부되고, 30일은 후기 자리에 임시조치 공시와 신청인·글쓴이 알림이 생긴다(글쓴이 알림에 신고한 사람이 없다). | 빈칸 | A | — |
 | R-T28 | ⑤ | 후기 신고와 처리(추천 적용 2026-10-28, 기술 검토… | ⑤ 접수하자마자 후기와 사진이 가려진다. | 빈칸 | A | — |
 | R-T28 | ⑥ | 후기 신고와 처리(추천 적용 2026-10-28, 기술 검토… | ⑥ 409와 429 | 빈칸 | A | — |
-| R-T30 | ① | 소명이 들어오는 길(추천 적용 2026-10-30, §7.1 '소명이… | ①은 core DB `appeal`에 한 행, `support.cases-requested`(kind `APPEAL`) 한 건, 그 예매 제한에 이어진 CS… | 자동 시험 | A | 시험: services/ops-svc/test-int/restriction-outbox.int.test.ts, services/ops-svc/test/appeal-account-hold.test.ts |
+| R-T30 | ① | 소명이 들어오는 길(추천 적용 2026-10-30, §7.1 '소명이… | ①은 core DB `appeal`에 한 행, `support.cases-requested`(kind `APPEAL`) 한 건, 그 예매 제한에 이어진 CS… | 자동 시험 | A | 시험: services/ops-svc/test-int/appeal-account-purge.int.test.ts, services/ops-svc/test-int/restriction-outbox.int.test.ts… |
 | R-T30 | ② | 소명이 들어오는 길(추천 적용 2026-10-30, §7.1 '소명이… | ②는 support의 화면용 사본으로 409다. | 자동 시험 | A | 시험: services/ops-svc/test/appeal-account-hold.test.ts |
 | R-T30 | ③ | 소명이 들어오는 길(추천 적용 2026-10-30, §7.1 '소명이… | ③은 접수되지만 ops-svc가 '대상 아님'으로 닫고 팬에게 알린다. | 자동 시험 | A | 시험: services/ops-svc/test/appeal-account-hold.test.ts |
 | R-T30 | ④ | 소명이 들어오는 길(추천 적용 2026-10-30, §7.1 '소명이… | ④는 그 승인 업무(SCR-046)에 '받은 분 소명 <제출됨>'으로 붙는다. | 자동 시험 | A | 시험: services/ops-svc/test/appeal-account-hold.test.ts |
@@ -113,8 +118,8 @@
 | R-T34 | ② | 부정 예매 이용 제한(추천 적용 2026-10-31, ADR-0171… | ② 403 | 자동 시험 | A | 시험: services/ops-svc/test-int/booking-restriction-e2e.int.test.ts, services/ops-svc/test-int/restriction-outbox.int.test… |
 | R-T34 | ③ | 부정 예매 이용 제한(추천 적용 2026-10-31, ADR-0171… | ③ 제한이 그대로라 막힌다 | 자동 시험 | A | 시험: services/ops-svc/test-int/booking-restriction-e2e.int.test.ts, services/ops-svc/test/restriction-dispatch.test.ts |
 | R-T34 | ④ | 부정 예매 이용 제한(추천 적용 2026-10-31, ADR-0171… | ④ 두 곳에서 풀린 뒤 Done | 자동 시험 | A | 시험: services/ops-svc/test-int/booking-restriction-e2e.int.test.ts, services/ops-svc/test-int/restriction-outbox.int.test… |
-| R-T34 | ⑤ | 부정 예매 이용 제한(추천 적용 2026-10-31, ADR-0171… | ⑤ ops-svc가 다시 보내 Done이 되고, 처리 기한 안에 끝나지 않으면 '승인 업무 실행 실패'다 | 자동 시험 | A | 시험: services/ops-svc/test-int/booking-restriction.int.test.ts, services/ops-svc/test-int/restriction-outbox.int.test.ts… |
-| R-T34 | ⑥ | 부정 예매 이용 제한(추천 적용 2026-10-31, ADR-0171… | ⑥ 넘는 요청은 422 `restriction-too-long`이고 승인 업무가 생기지 않는다. 늘리는 요청은 2인 승인 뒤 Done이 되고… | 자동 시험 | A | 시험: services/ops-svc/test/fraud-appeal-r32.test.ts |
+| R-T34 | ⑤ | 부정 예매 이용 제한(추천 적용 2026-10-31, ADR-0171… | ⑤ ops-svc가 다시 보내 Done이 되고, 처리 기한 안에 끝나지 않으면 '승인 업무 실행 실패'다 | 자동 시험 | A | 시험: services/ops-svc/test-int/abuse-restriction.int.test.ts, services/ops-svc/test-int/booking-restriction.int.test.ts… |
+| R-T34 | ⑥ | 부정 예매 이용 제한(추천 적용 2026-10-31, ADR-0171… | ⑥ 넘는 요청은 422 `restriction-too-long`이고 승인 업무가 생기지 않는다. 늘리는 요청은 2인 승인 뒤 Done이 되고… | 자동 시험 | A | 시험: services/ops-svc/test-int/fraud-restriction-ends.int.test.ts, services/ops-svc/test/fraud-appeal-r32.test.ts |
 | R-T35 | — | 이의 인정 뒤 우선 구매(추천 적용 2026-10-31… | A는 같은 좌석, B는 같은 등급 좌석의 우선 구매 권리(48시간 [가정], 원래 가격·수수료 없음)가 생기고 팬의 GET… | 자동 시험 | A | 시험: services/ops-svc/test/fraud-evidence-domain.test.ts, services/ops-svc/test/fraud-evidence-http.test.ts |
 | R-T36 | ① | 파트너의 회차 취소·연기 요청과 상태(추천 적용 2026-11-16… | ① 202 REQUESTED이고 요청 경로 PARTNER·테넌트·귀책 의견·증빙 참조·바뀐 일시가 저장되며, 감사 체인 기록과 CS 처리함 '판정 대기' 건이… | 자동 시험 | A | 시험: services/ops-svc/test-int/event-cancellations.int.test.ts, services/ops-svc/test/partner-event-cancellation-http.tes… |
 | R-T36 | ② | 파트너의 회차 취소·연기 요청과 상태(추천 적용 2026-11-16… | ② 요청은 403, 상태 보기는 200 | 자동 시험 | A | 시험: services/ops-svc/test/partner-event-cancellation-http.test.ts |
@@ -250,7 +255,7 @@
 | v5.0.0-2.2.2 | — | L1 | 입력 검증을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 검증에 의존하지 않는다. | 자동 시험 | B | 시험: services/purchase-svc/test/auto-assign.test.ts, services/purchase-svc/test/hold-seats.test.ts 외 2곳 |
 | v5.0.0-2.2.3 | — | L2 | 관련 데이터 항목의 조합이 미리 정한 규칙에 맞는지 확인한다. | 자동 시험 | B | 시험: services/core-svc/test-int/catalog.int.test.ts, services/core-svc/test-int/production-image.int.test.ts 외 51곳 |
 | v5.0.0-2.3.1 | — | L1 | 같은 사용자의 업무 흐름을 정해진 순서대로만 처리하고 단계를 건너뛰지 못하게 한다. | 자동 시험 | B | 시험: services/core-svc/test/shop-order.http.test.ts, services/ops-svc/test/command-lifecycle-http.test.ts 외 34곳 |
-| v5.0.0-2.3.2 | — | L2 | 문서화된 업무 로직 한도를 구현해 악용을 막는다. | 자동 시험 | B | 시험: services/ops-svc/test-int/command-lifecycle.int.test.ts, services/ops-svc/test/command-lifecycle-http.test.ts |
+| v5.0.0-2.3.2 | — | L2 | 문서화된 업무 로직 한도를 구현해 악용을 막는다. | 자동 시험 | B | 시험: services/ops-svc/test-int/command-lifecycle.int.test.ts, services/ops-svc/test/command-lifecycle-http.test.ts 외 18곳 |
 | v5.0.0-2.3.3 | — | L2 | 업무 로직 수준의 트랜잭션으로 작업이 전부 성공하거나 이전의 올바른 상태로 되돌아가게 한다. | 자동 시험 | B | 시험: services/core-svc/test-int/promoter-contract.int.test.ts, services/core-svc/test-int/shop-expiry.int.test.ts 외 40곳 |
 | v5.0.0-2.3.4 | — | L2 | 한정 수량 자원이 로직 조작으로 이중 예약되지 않도록 업무 수준 잠금을 쓴다. | 자동 시험 | B | 시험: services/core-svc/test-int/promoter-contract.int.test.ts, services/core-svc/test-int/shop-expiry.int.test.ts 외 66곳 |
 | v5.0.0-2.4.1 | — | L2 | 데이터 유출, 쓰레기 데이터, 할당량 소진, 레이트 리밋 위반, 서비스 거부, 비싼 자원 남용으로 이어지는 과도한 호출을 막는 자동화 방지 통제를 둔다. | 자동 시험 | B | 시험: services/core-svc/test-int/search-read-model.int.test.ts, services/core-svc/test/review-images.http.test.ts 외 22곳 |
@@ -276,7 +281,7 @@
 | v5.0.0-8.1.1 | — | L1 | 인가 문서에 호출자 권한과 자원 속성에 따라 기능 수준·데이터 수준 접근을 제한하는 규칙을 정한다. | 자동 시험 | B | 시험: services/core-svc/test-int/search-read-model.int.test.ts, services/core-svc/test-int/search-zero-queries.int.test.ts… |
 | v5.0.0-8.1.2 | — | L2 | 인가 문서에 호출자 권한과 자원 속성(상태 등)에 따라 필드 수준 읽기·쓰기 접근을 제한하는 규칙을 정한다. | 자동 시험 | B | 시험: services/ops-svc/test/fraud-action-http.test.ts, services/ops-svc/test/fraud-evidence-http.test.ts |
 | v5.0.0-8.2.1 | — | L1 | 기능 접근을 명시적 권한이 있는 호출자로 제한한다. | 자동 시험 | B | 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/core-svc/test-int/sale-policy.int.test.ts 외 6곳 |
-| v5.0.0-8.2.2 | — | L1 | 데이터 접근을 그 데이터 항목에 명시적 권한이 있는 호출자로 제한해 IDOR·BOLA를 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/idempotency-rls.int.test.ts, services/core-svc/test-int/partner-home.int.test.ts 외 62곳 |
+| v5.0.0-8.2.2 | — | L1 | 데이터 접근을 그 데이터 항목에 명시적 권한이 있는 호출자로 제한해 IDOR·BOLA를 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/idempotency-rls.int.test.ts, services/core-svc/test-int/partner-home.int.test.ts 외 63곳 |
 | v5.0.0-8.2.3 | — | L2 | 필드 수준 접근을 그 필드에 명시적 권한이 있는 호출자로 제한해 BOPLA를 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/f073-seller-alias.int.test.ts, services/core-svc/test-int/notify-role.int.test.ts 외 15곳 |
 | v5.0.0-8.3.1 | — | L1 | 인가 규칙을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 쪽 제어에 기대지 않는다. | 자동 시험 | B | 시험: services/ops-svc/test-int/compliance-notice.int.test.ts, services/ops-svc/test/approval-expiry-payout.test.ts 외 3곳 |
 | v5.0.0-8.4.1 | — | L2 | 다중 테넌트 애플리케이션은 테넌트 사이 통제로 호출자의 작업이 상호작용 권한이 없는 테넌트에 영향을 주지 않게 한다. | 자동 시험 | B | 시험: services/core-svc/test-int/idempotency-migration.int.test.ts, services/core-svc/test-int/idempotency-rls.int.test.ts… |
@@ -330,7 +335,7 @@
 | v5.0.0-16.2.4 | — | L2 | 쓰고 있는 로그 처리기가 로그를 읽고 서로 연관 지을 수 있게 하고, 되도록 공통 로그 형식을 쓴다. | 자동 시험 | B | 시험: services/ops-svc/test/ops-event-log.test.ts |
 | v5.0.0-16.2.5 | — | L2 | 민감 데이터는 보호 등급에 따라 로그에 남긴다(자격 증명·결제 정보는 남기지 않고, 일부는 해시·마스킹). | 자동 시험 | B | 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/core-svc/test-int/shop-refund-account.int.test.ts… |
 | v5.0.0-16.3.1 | — | L2 | 성공·실패를 포함한 모든 인증 작업을 기록하고, 인증 방식이나 쓴 인증 요소 같은 메타데이터도 남긴다. | 자동 시험 | B | 시험: services/ops-svc/test/audit-intake-payout-account.test.ts, services/payment-svc/test-int/payment-webhook.int.test.ts… |
-| v5.0.0-16.3.2 | — | L2 | 실패한 인가 시도를 기록하고, L3는 민감 데이터 접근을 포함한 모든 인가 결정을 그 데이터는 빼고 기록한다. | 자동 시험 | B | 시험: services/core-svc/test-int/production-image.int.test.ts, services/core-svc/test-int/sale-eligibility.int.test.ts 외… |
+| v5.0.0-16.3.2 | — | L2 | 실패한 인가 시도를 기록하고, L3는 민감 데이터 접근을 포함한 모든 인가 결정을 그 데이터는 빼고 기록한다. | 자동 시험 | B | 시험: services/ops-svc/test-int/fan-lookup.int.test.ts, services/ops-svc/test/approval-lifecycle-http.test.ts 외 5곳 |
 | v5.0.0-16.3.3 | — | L2 | 문서화한 보안 이벤트와 보안 통제를 우회하려는 시도를 기록한다. | 자동 시험 | B | 시험: services/core-svc/test-int/production-image.int.test.ts, services/core-svc/test-int/sale-eligibility.int.test.ts 외… |
 | v5.0.0-16.3.4 | — | L2 | 예상하지 못한 오류와 보안 통제 실패를 기록한다. | 자동 시험 | B | 시험: services/ops-svc/test/bot-review-judgement.test.ts, services/ops-svc/test/fraud-evidence-http.test.ts 외 43곳 |
 | v5.0.0-16.4.1 | — | L2 | 모든 로그 구성요소가 로그 주입을 막도록 데이터를 인코딩한다. | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/seatmap-recheck.test.ts |

@@ -359,6 +359,11 @@ op = `services/ops-svc/src/modules`, pu = `services/purchase-svc/src/modules`.
    - **반영(구현 담당, 2026-12-04)**: `tools/ci/squawk-exceptions.json`에 `services/purchase-svc/migrations/0048_compensation_failure_case.sql` 한 항목(규칙 `require-concurrent-index-creation`, 까닭은 감독 결정의 셋, 만료 2027-06-30 [가정])을 더했다. 표는 비어 있었다(0044 항목은 없음, 0044는 이미 develop에 있어 `--base` 차이에 들지 않는다). 확인은 위 '시험 결과' 줄.
 14. **(구현 담당, 기록, 낮음) F-06-3 받는 층 단위 시험의 대역**: op `test/ops-cases-review-fix.test.ts`는 `OpsCasesController`에 `get`·`resolveAsSystem`만 있는 CS 대역과 `find`가 없는 승인 수명주기 대역을 `as never`로 넘긴다. 이 묶음 구현은 고정 ID 승인 조회와 주입 시계를 써야 해서, 구현을 대역에 맞췄다(`lifecycle.find?.()`, `resolveAsSystem`의 시각 기본값). 운영 조립과 AppModule 시험은 늘 `find`가 있어 동작이 같다. 시험 담당이 그 대역에 `find`(undefined를 답함)를 더하면 구현의 선택 호출을 걷어 낼 수 있다(구현 리뷰가 볼 곳).
 
+## 검증
+
+- 검증 역할 커밋은 두지 않았다(전체 감독 지시 2026-12-04: develop의 옛 roles-check 때문에 검증 한 바퀴를 더 돌리지 않는다. 합치기 전 ADR-0372 판 roles-check(6fd483aa1)로 확인한다). A등급이라 구현 리뷰(ADR-0381)는 했다(위 '구현 리뷰', 통과). 고친 뒤 kind 확인(계획 PRF-175 §7 9)은 기록으로 올렸다(`docs/review/browser-check/PRF-175/charged-closed-refund-recheck.md`).
+- 감독 게이트는 기록 커밋(R-869) 본문에 적는다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |

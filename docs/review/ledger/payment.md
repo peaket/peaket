@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 172 | 24 | 5 | 0 | 3 | 10 | 0 | 0 | 0 | 214 |
+| A | 174 | 24 | 5 | 0 | 3 | 8 | 0 | 0 | 0 | 214 |
 | B | 60 | 0 | 0 | 0 | 0 | 29 | 0 | 0 | 0 | 89 |
-| 합계 | 232 | 24 | 5 | 0 | 3 | 39 | 0 | 0 | 0 | 303 |
+| 합계 | 234 | 24 | 5 | 0 | 3 | 37 | 0 | 0 | 0 | 303 |
 
 ## docs/features/payment.md
 
@@ -59,9 +59,9 @@
 | P-T37 | ③ | 판매 종료 전후 주문 | ③ 410 `sale-ended`, 주문·과금 0건 | 자동 시험 | A | 시험: services/purchase-svc/test-int/orders-e2e.int.test.ts, services/purchase-svc/test/create-order.test.ts |
 | P-T38 | — | 결제창에서 돌아온 첫 요청 | 복귀 화면의 첫 요청에는 팬 쿠키가 실리지 않고, 응답은 정적 셸이다(서버는 결제 값을 읽거나 로그에 남기지 않는다). 쿠키가 필요한 결제 접수는 페이지… | 미검증 | A | 실제 결제창 · 실제 결제창(토스 이동 방식, 포트원 리디렉션 방식)에서 돌아온 첫 요청은 결제사 계정이 있어야 본다. 브라우저 확인은 시뮬레이터로만 했다 |
 | P-T39 | ① | 승인 뒤 발권 재시도와 발권 기한 | ① 결제 취소 0건, 재시도로 발권, 화면은 '결제 완료, 티켓 발급 중'이고 60초 넘으면 알림(`ISSUE_DELAYED`)과 SEV2 | 다른 단계 | A | PRF-170 · 발권 재시도·기한은 purchase-svc 실행기 몫이다(끝난 단계). (이름을 단 시험도 있다) |
-| P-T39 | ② | 승인 뒤 발권 재시도와 발권 기한 | ② SEV1과 CS 처리함 `TICKET_NOT_ISSUED` 건, 재시도는 이어 간다 | 다른 단계 | A | PRF-175 · CS 처리함 `TICKET_NOT_ISSUED` 건은 GAT-280의 CS 건 요청 계약 뒤에 연다(PRF-175). (이름을 단 시험도 있다) |
-| P-T39 | ③ | 승인 뒤 발권 재시도와 발권 기한 | ③ 일괄 환불 작업이 발권을 멈추고 결제를 취소해 COMPENSATED, 좌석 반환 | 자동 시험 | A | 시험: services/purchase-svc/test-int/compensation.int.test.ts, services/purchase-svc/test/compensation-domain.test.ts 외 5곳 |
-| P-T39 | ④ | 승인 뒤 발권 재시도와 발권 기한 | ④ 자동 재시도를 멈추고 SEV2와 `TICKET_NOT_ISSUED` 건, 결제 취소 0건 | 다른 단계 | A | PRF-175 · 자동 재시도를 멈춘 `TICKET_NOT_ISSUED` 건은 GAT-280의 CS 건 요청 계약 뒤에 연다(PRF-175). (이름을 단 시험도 있다) |
+| P-T39 | ② | 승인 뒤 발권 재시도와 발권 기한 | ② SEV1과 CS 처리함 `TICKET_NOT_ISSUED` 건, 재시도는 이어 간다 | 자동 시험 | A | 시험: services/ops-svc/test/prf175fix-case-system-refund.test.ts, services/purchase-svc/test-int/charged-closed-case.int.t… |
+| P-T39 | ③ | 승인 뒤 발권 재시도와 발권 기한 | ③ 일괄 환불 작업이 발권을 멈추고 결제를 취소해 COMPENSATED, 좌석 반환 | 자동 시험 | A | 시험: services/ops-svc/test/prf175fix-compensation-failure-case.test.ts, services/purchase-svc/test-int/compensation.int.t… |
+| P-T39 | ④ | 승인 뒤 발권 재시도와 발권 기한 | ④ 자동 재시도를 멈추고 SEV2와 `TICKET_NOT_ISSUED` 건, 결제 취소 0건 | 자동 시험 | A | 시험: apps/console-host/src/pages/cs-inbox/model/live-system-refund.test.mjs… |
 | P-T39 | ⑤ | 승인 뒤 발권 재시도와 발권 기한 | ⑤ 불변식 SEV1(P3 시작 시각 뒤 60초 안에 발권도 큐 등록도 안 된 결제). 모든 경우에 이중 발권 0건 | 다른 단계 | A | PRF-170 · 승인 사건과 당기기를 함께 막는 불변식 SEV1은 PRF-170·PRF-171 몫이다(끝난 단계). |
 | P-T40 | ① | 결제사 지연과 읽기 시간 초과 | ① 끊지 않고 결과를 받아 확정, 다시 보낸 호출 0건, 1분 창 p99 2초 초과로 SEV2 | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-call-guard.int.test.ts |
 | P-T40 | ② | 결제사 지연과 읽기 시간 초과 | ② 60초 [가정]에서 끊고 결과를 가정하지 않고 `UNKNOWN`으로 쓴 뒤 단독 조회로 확정한다(같은 멱등키로 다시 보내지 않는다, 명세 `timeout`… | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-call-guard.int.test.ts |
