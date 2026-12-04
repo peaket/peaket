@@ -1,4 +1,4 @@
-// 디자인 캔버스 보드 SCR-069-t.dc.html를 옮긴 것(dc2tsx 생성 뒤 손질). 재생·정지·배속·시나리오 단추만 controls.tsx로 잇는다
+// 디자인 캔버스 보드 SCR-069-t.dc.html를 옮긴 것(dc2tsx 생성 뒤 손질). 재생·정지·배속·시나리오 단추와 시드 칸·두 파일 단추를 controls.tsx로 잇는다
 /* eslint-disable */
 import { Fragment, type FormEvent } from 'react';
 
@@ -55,8 +55,9 @@ export function valsT(state: string, source: Source = 'synthetic') {
       fullScatter: !fallback,
       isCant: cant,
       isDrop: drop,
-      showMain: !cant && sv.hasData,
-      showFoot: sv.hasData,
+      // 파일 거절은 머리와 띠만 남기고 아무것도 그리지 않는다(정본 §2.2 '파일 거절', F-04-17 D2)
+      showMain: !cant && !reject && sv.hasData,
+      showFoot: !reject && sv.hasData,
       showMap: !reject,
       showStats: !reject,
       playing: st === '재생' || copy || fallback || gen || drop || pick || sport,
@@ -139,7 +140,7 @@ export function BarT({ v, close }: { v: V; close?: () => void }) {
         {' '}
         <label className="row" style={{ gap: "6px" }} htmlFor="fx-seed">
           <span className="t-xs muted">시드</span>
-          <input className="input input-sm mono" id="fx-seed" defaultValue="20261021" style={{ width: "110px" }} />
+          <input ref={ctl.seedRef} className="input input-sm mono" id="fx-seed" value={ctl.seed} onChange={(e) => ctl.setSeed(e.currentTarget.value)} aria-invalid={ctl.seedInvalid ? true : undefined} style={{ width: "110px" }} />
         </label>
         {' '}
         <button className="btn btn-outline btn-sm" type="button" onClick={ctl.regenerate}>
@@ -149,12 +150,12 @@ export function BarT({ v, close }: { v: V; close?: () => void }) {
         {' '}
         <span className="sep" aria-hidden="true" />
         {' '}
-        <button className="btn btn-ghost btn-sm" type="button">
+        <button className="btn btn-ghost btn-sm" type="button" onClick={ctl.openFile} disabled={ctl.busy !== null} aria-busy={ctl.busy === 'load' ? true : undefined}>
           <i className="ic ic-upload" aria-hidden="true" />
           파일 불러오기
         </button>
         {' '}
-        <button className="btn btn-ghost btn-sm" type="button">
+        <button className="btn btn-ghost btn-sm" type="button" onClick={ctl.downloadScenario} disabled={ctl.busy !== null} aria-busy={ctl.busy === 'download' ? true : undefined}>
           <i className="ic ic-download" aria-hidden="true" />
           이 시나리오 내려받기
         </button>
@@ -615,16 +616,6 @@ export function OverlaysT({ v, close }: { v: V; close?: () => void }) {
                       </svg>
                     </>
                   ) : null}
-                </>
-              ) : null}
-              {' '}
-              {v.isReject ? (
-                <>
-                  <div className="card-flat col" style={{ minHeight: "360px", alignItems: "center", justifyContent: "center", gap: "8px", textAlign: "center" }}>
-                    <i className="ic ic-map ic-32 muted" aria-hidden="true" />
-                    <p className="t-md fw-b">그릴 사건이 없습니다</p>
-                    <p className="t-sm muted">{v.spec.rejectHint}</p>
-                  </div>
                 </>
               ) : null}
               <div className="row between wrap" style={{ gap: "8px" }}>

@@ -20,6 +20,5 @@ export const researchSpec: SourceSpec = {
   expired: '이 회차의 가명 기록은 보존 기간(90일)이 지났습니다',
   pickedArea: '분포 구간(10ms~100ms)',
   rejectReason: '받은 파일의 원천이 이 탭을 연 길(연구 메뉴 · 연구 원천)과 다릅니다. 아무것도 그리지 않았습니다',
-  rejectHint: '연구 메뉴에서 리플레이를 다시 열어 주세요',
   copyNote: COPY_OPERATING,
 };

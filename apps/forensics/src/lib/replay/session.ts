@@ -20,7 +20,8 @@ export interface ReplayBounds {
 }
 
 export interface ReplaySession {
-  target: OpenTarget;
+  /** 연 길(운영 빌드의 사건 작업대·연구 메뉴). 시험·시연 빌드의 [파일 불러오기]는 연 길이 없어 null이다(정본 §3.2) */
+  target: OpenTarget | null;
   envelope: ReplayEnvelope;
   meta: ForensicMeta;
   schema: readonly SchemaColumn[];
@@ -42,7 +43,7 @@ export function replayBounds(meta: ForensicMeta): ReplayBounds {
   };
 }
 
-export function prepareReplay(file: ReplayFileInput, accepted: Accepted, target: OpenTarget): ReplaySession {
+export function prepareReplay(file: ReplayFileInput, accepted: Accepted, target: OpenTarget | null): ReplaySession {
   const columns = compactColumns(file.columns, accepted.keep);
   const bounds = replayBounds(file.meta);
   return {

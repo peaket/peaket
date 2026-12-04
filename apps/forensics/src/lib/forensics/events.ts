@@ -261,13 +261,20 @@ export function columnsFromRows(rows: readonly EventRow[]): EventColumns {
   return columns;
 }
 
-export function validateEnvelope(envelope: Envelope): { ok: true } | Reject {
-  if (!envelope.fileName.toLowerCase().endsWith('.arrow')) {
+/** 바이트를 읽기 전에 볼 수 있는 규칙: 확장자·크기(정본 §4.2 검증 표 첫 행 '읽기 전에 거절', ASVS 5.2.1) */
+export function validateBeforeRead(fileName: string, byteLength: number): { ok: true } | Reject {
+  if (!fileName.toLowerCase().endsWith('.arrow')) {
     return reject('extension', '확장자가 .arrow가 아닙니다');
   }
-  if (!Number.isInteger(envelope.byteLength) || envelope.byteLength < 0 || envelope.byteLength > MAX_FILE_BYTES) {
+  if (!Number.isInteger(byteLength) || byteLength < 0 || byteLength > MAX_FILE_BYTES) {
     return reject('size', '파일 크기가 200MB를 넘습니다');
   }
+  return { ok: true };
+}
+
+export function validateEnvelope(envelope: Envelope): { ok: true } | Reject {
+  const beforeRead = validateBeforeRead(envelope.fileName, envelope.byteLength);
+  if (!beforeRead.ok) return beforeRead;
   if (envelope.magicHead !== 'ARROW1' || envelope.magicTail !== 'ARROW1') {
     return reject('magic', '앞뒤 매직 ARROW1이 없습니다');
   }

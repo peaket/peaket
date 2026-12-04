@@ -44,41 +44,48 @@ export function useCandidateWorker(
   source: ForensicSource,
 ): CandidateModel {
   const fallback = useMemo(() => candidateModel(columns, keep, source), [columns, keep, source]);
+  const workerRef = useRef<Worker | null>(null);
   const versionRef = useRef(0);
   const [remote, setRemote] = useState<{ version: number; model: CandidateModel } | null>(null);
 
+  // Worker는 화면이 붙을 때 하나만 만들고 떠날 때만 끝낸다. 조건이 바뀔 때마다 모듈을 읽는 중인 Worker를 끝내고 새로 띄우면
+  // WebKit이 그 모듈 읽기를 'access control checks' 페이지 오류로 낸다(F-04-17 D6). 만들지 못하면 메인 스레드 계산을 쓴다.
   useEffect(() => {
-    const version = versionRef.current + 1;
-    versionRef.current = version;
-    setRemote(null);
-    let worker: Worker | null = null;
+    let worker: Worker;
     try {
       worker = new Worker(new URL('../workers/candidate.worker.ts', import.meta.url), { type: 'module' });
     } catch {
       return;
     }
-
     const onMessage = (event: MessageEvent): void => {
       const message = decodeWorkerMessage(event.data);
       if (message === null || message.kind !== 'candidate-done') return;
-      if (message.version !== version) return;
-      setRemote({ version, model: modelFromDone(message) });
+      // 지난 판(조건이 바뀌기 전 요청)의 응답은 버린다
+      if (message.version !== versionRef.current) return;
+      setRemote({ version: message.version, model: modelFromDone(message) });
     };
     worker.addEventListener('message', onMessage);
+    workerRef.current = worker;
+    return () => {
+      worker.removeEventListener('message', onMessage);
+      worker.terminate();
+      workerRef.current = null;
+    };
+  }, []);
 
+  // 조건(columns·keep·source)이 바뀌면 같은 Worker에 판 번호를 올린 새 요청만 보낸다. 응답이 오기 전에는 메인 스레드 계산을 보인다
+  useEffect(() => {
+    const worker = workerRef.current;
+    if (worker === null) return;
+    const version = versionRef.current + 1;
+    versionRef.current = version;
+    setRemote(null);
     const { message, transfer } = candidateRequest(version, source, columns, keep);
     try {
       worker.postMessage(message, transfer);
     } catch {
-      worker.terminate();
-      worker = null;
-      return;
+      // 보내지 못한 판은 메인 스레드 계산(fallback)으로 보인다
     }
-
-    return () => {
-      worker?.removeEventListener('message', onMessage);
-      worker?.terminate();
-    };
   }, [columns, keep, source]);
 
   return remote !== null && remote.version === versionRef.current ? remote.model : fallback;

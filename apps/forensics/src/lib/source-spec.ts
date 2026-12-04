@@ -43,8 +43,6 @@ export interface SourceSpec {
   pickedArea: string;
   /** 파일 거절 띠의 이유 한 줄 */
   rejectReason: string;
-  /** 파일 거절 때 좌석맵 자리 안내 */
-  rejectHint: string;
   /** 복사 방식 띠 */
   copyNote: string;
 }

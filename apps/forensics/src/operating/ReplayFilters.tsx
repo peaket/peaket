@@ -1,9 +1,11 @@
 // F-04-17 교차 필터·요약·기준선. F-04-18에서 필터 상태를 ReplayMain으로 올려 후보 패널과 같은 조건을 쓴다.
 // 정본: docs/features/forensic-replay.md §2.1·§3.5, d5 §7.17.
+// 교차 필터 차원은 정본 §2.1대로 구역·결과·사건 종류·봇 등급·네트워크 유형(합성만)·묶음(조사만)이다. 기기 묶음은 후보 패널의 '기기 묶음 목록'이라
+// 여기서 체크 상자로 그리지 않는다(F-04-17 D5: 파일마다 수만 개라 화면이 멈췄다). 비트마스크의 기기 묶음 차원(crossfilter.ts)은 그대로다.
 import { useMemo } from 'react';
 import { EVENT_KIND, RESULT, type EventColumns, type ForensicSource } from '../lib/forensics/events.ts';
 import { summarize, type ReplayFilter, type ReplaySummary } from '../lib/replay/crossfilter.ts';
-import { baselineRows, stageBands, summaryRows, type BaselineRow, type StageBand, type TableRow } from '../lib/replay/table.ts';
+import { baselineRows, stageBands, summaryRows, type BaselineRow, type TableRow } from '../lib/replay/table.ts';
 import { ReplayTable } from './ReplayTable';
 
 const RESULT_LABEL: Record<number, string> = {
@@ -80,20 +82,22 @@ export function ReplayFilters({
   const kinds = filter.kinds ?? [];
   const botTiers = filter.botTiers ?? [];
   const netTypes = filter.netTypes ?? [];
-  const deviceGroups = filter.deviceGroups ?? [];
   const member = filter.member;
+  // 단계별 시간 대 정상 기준선과 그 고정 문구(POL-046)는 조사 원천의 칸이다(정본 §2.1 후보 패널·고정 문구, F-04-17 D3)
+  const investigation = source === 'INVESTIGATION';
 
   const summary: ReplaySummary = useMemo(() => summarize(columns, keep, filter), [columns, keep, filter]);
   const summaryTable: TableRow[] = useMemo(() => summaryRows(summary, source), [summary, source]);
-  const bands: StageBand[] = useMemo(() => stageBands(columns, keep, 0), [columns, keep]);
-  const baseline: BaselineRow[] = useMemo(() => baselineRows(bands), [bands]);
+  const baseline: BaselineRow[] = useMemo(
+    () => (investigation ? baselineRows(stageBands(columns, keep, 0)) : []),
+    [investigation, columns, keep],
+  );
 
   const sectionValues = useMemo(() => unique(columns.section, keep), [columns, keep]);
   const resultValues = useMemo(() => unique(columns.result, keep), [columns, keep]);
   const kindValues = useMemo(() => unique(columns.kind, keep), [columns, keep]);
   const botValues = useMemo(() => unique(columns.bot_tier, keep), [columns, keep]);
   const netValues = useMemo(() => unique(columns.net_type, keep), [columns, keep]);
-  const deviceValues = useMemo(() => unique(columns.device_group, keep), [columns, keep]);
 
   const update = (patch: Partial<ReplayFilter>): void => onFilterChange({ ...filter, ...patch });
   const clearMember = (): void => {
@@ -118,12 +122,9 @@ export function ReplayFilters({
             <CheckGroup title="봇 등급" values={botValues} selected={botTiers} label={(v) => `등급 ${v}`} onToggle={(v) => update({ botTiers: toggled(botTiers, v) })} />
           ) : null}
           {source === 'SYNTHETIC' ? (
-            <>
-              <CheckGroup title="네트워크 유형" values={netValues} selected={netTypes} label={(v) => `유형 ${v}`} onToggle={(v) => update({ netTypes: toggled(netTypes, v) })} />
-              <CheckGroup title="기기 묶음" values={deviceValues} selected={deviceGroups} label={(v) => `기기 ${v}`} onToggle={(v) => update({ deviceGroups: toggled(deviceGroups, v) })} />
-            </>
+            <CheckGroup title="네트워크 유형" values={netValues} selected={netTypes} label={(v) => `유형 ${v}`} onToggle={(v) => update({ netTypes: toggled(netTypes, v) })} />
           ) : null}
-          {source === 'INVESTIGATION' ? (
+          {investigation ? (
             <fieldset className="col" style={{ gap: 4, border: 0, padding: 0, margin: 0 }}>
               <legend className="t-xs muted">묶음</legend>
               {[0, 1].map((value) => (
@@ -158,27 +159,29 @@ export function ReplayFilters({
         </div>
       </section>
 
-      <section className="widget" aria-labelledby="fx-baseline-h">
-        <div className="widget-head">
-          <h2 className="t-sm fw-b" id="fx-baseline-h">
-            단계별 시간 대 정상 기준선
-          </h2>
-        </div>
-        <div className="widget-body col" style={{ gap: 8 }}>
-          <p className="t-xs muted">후보 찾기용입니다. 조치는 사건 작업대에서 소명과 승인을 거쳐 합니다(POL-046).</p>
-          <ReplayTable
-            caption="단계별 시간 대 정상 기준선(표로 보기)"
-            columns={[
-              { key: 'stage', label: '단계', value: (row: BaselineRow) => row.stage },
-              { key: 'p1', label: '1%', value: (row: BaselineRow) => row.p1 },
-              { key: 'p50', label: '50%', value: (row: BaselineRow) => row.p50 },
-              { key: 'p99', label: '99%', value: (row: BaselineRow) => row.p99 },
-              { key: 'n', label: '여정', value: (row: BaselineRow) => row.n },
-            ]}
-            rows={baseline}
-          />
-        </div>
-      </section>
+      {investigation ? (
+        <section className="widget" aria-labelledby="fx-baseline-h">
+          <div className="widget-head">
+            <h2 className="t-sm fw-b" id="fx-baseline-h">
+              단계별 시간 대 정상 기준선
+            </h2>
+          </div>
+          <div className="widget-body col" style={{ gap: 8 }}>
+            <p className="t-xs muted">후보 찾기용입니다. 조치는 사건 작업대에서 소명과 승인을 거쳐 합니다(POL-046).</p>
+            <ReplayTable
+              caption="단계별 시간 대 정상 기준선(표로 보기)"
+              columns={[
+                { key: 'stage', label: '단계', value: (row: BaselineRow) => row.stage },
+                { key: 'p1', label: '1%', value: (row: BaselineRow) => row.p1 },
+                { key: 'p50', label: '50%', value: (row: BaselineRow) => row.p50 },
+                { key: 'p99', label: '99%', value: (row: BaselineRow) => row.p99 },
+                { key: 'n', label: '여정', value: (row: BaselineRow) => row.n },
+              ]}
+              rows={baseline}
+            />
+          </div>
+        </section>
+      ) : null}
     </aside>
   );
 }
