@@ -666,6 +666,8 @@ const PHONE_CARD = {
 };
 // 정본 §2.1 후보 패널 산점도 축(가로 10ms~10s 로그, 세로 0~1). 그림 상자 안 1px에서 반대쪽 1px까지 끌면 축 끝 값으로 잘린다(계획 §17.3 ⑰)
 const SCATTER_AREA = { x0: 10, x1: 10_000, y0: 0, y1: 1 };
+// 작은 합성 파일의 시간창 T−10:00~T+02:00(FX-T8 ⑤가 보는 aria-valuemin·max와 같다, 정본 §4.3 로비 10분 + 시간창 2분)
+const B_SMALL = { fromMs: -600_000, toMs: 120_000 };
 const RANGE_TEXT = /구간 (T[+−]\d{2,}:\d{2})~(T[+−]\d{2,}:\d{2})$/;
 
 const linkingJob = (testInfo, queries, dir = 'linking') => nodeJob({ kind: 'linking', dir: testInfo.outputPath(dir), small: SMALL, queries });
@@ -854,16 +856,40 @@ test('LCH-220 ⑯ 타임라인을 끌면 구간을 고르고 누르기만 하면
   const slider = await pause(page);
   const timeline = page.getByRole('region', { name: '타임라인' });
   const summaryTable = page.getByRole('table', { name: '고른 범위 요약(표로 보기)' });
+  const candidateTable = page.getByRole('table', { name: '후보 요약(표로 보기)' });
   const box = await boxOf(page, '재생 위치 슬라이더', slider);
+  // 상자 안 가로 비율 자리의 시각(ms). 화소 단위로 문턱을 볼 때 쓴다
+  const msAt = (x) => B_SMALL.fromMs + ((x - box.x) / box.width) * (B_SMALL.toMs - B_SMALL.fromMs);
 
-  // 25% → 50%: 시간창 720,000ms의 25%·50% = T−07:00·T−04:00(정본 §2.3 끌기, 화소 반올림으로 1초 안)
-  await drag(page, across(box, 0.25), across(box, 0.5));
+  // 25% → 50% 근처(시간창 720,000ms의 T−07:00·T−04:00 근처). 두 끝은 그 시각의 1초 안 나머지가 0.6~0.8초인 정수 화소로 고른다(시험 리뷰 TR4-02).
+  // 바르게 맞추면 가장 가까운 초(0에서 먼 쪽)이고, 초로 맞추지 않거나 버리면 '재생 위치' 글(0 쪽으로 자른 초)과 숫자 입력이 0 쪽 초가 되어 둘이 갈린다
+  const midSecondX = (ratio) => {
+    const from = Math.round(across(box, ratio).x);
+    const x = Array.from({ length: 20 }, (_, i) => from + i).find((candidate) => {
+      const rest = Math.abs(msAt(candidate)) % 1_000;
+      return rest >= 600 && rest <= 800;
+    });
+    expect(x, `${ratio * 100}% 근처에 초 사이 화소가 없다`).toEqual(expect.any(Number));
+    return x;
+  };
+  const roundSecond = (ms) => Math.round(ms / 1_000) * 1_000;
+  const startX = midSecondX(0.25);
+  const endX = midSecondX(0.5);
+  const y = Math.round(across(box, 0.5).y);
+  const nearest = { fromMs: roundSecond(msAt(startX)), toMs: roundSecond(msAt(endX)) };
+  const unrounded = { fromMs: msAt(startX), toMs: msAt(endX) };
+  // 둘이 갈리는 입력인지 Node에서 먼저 본다: 초로 맞춘 구간과 화소 그대로의 구간은 요약이 다르다
+  const [dragged, raw] = linkingJob(testInfo, [{ range: nearest }, { range: unrounded }], 'linking-drag').queries;
+  expect(raw.summary, '초로 맞춘 구간과 화소 그대로의 구간의 요약이 같으면 비교가 뜻이 없다').not.toEqual(dragged.summary);
+
+  await drag(page, { x: startX, y }, { x: endX, y });
   const first = await readRange(slider);
-  expectNear(first.fromMs, -420_000, '25% → 50% 시작');
-  expectNear(first.toMs, -240_000, '25% → 50% 끝');
-  // 화면의 요약은 글에서 읽은 구간으로 Node에서 낸 요약과 같다(초 단위로 맞추지 않은 구간이면 갈린다)
-  const [dragged] = linkingJob(testInfo, [{ range: { fromMs: first.fromMs, toMs: first.toMs } }], 'linking-drag').queries;
+  // 정본 §2.3: 두 끝은 초 단위로 맞춘다. 끈 화소의 시각에서 가장 가까운 초다
+  expect([first.fromMs, first.toMs], '끈 구간의 두 끝 = 가장 가까운 초').toEqual([nearest.fromMs, nearest.toMs]);
   await expect.poll(() => cellsOf(summaryTable), { message: '끈 구간의 요약 = Node 그 구간 값' }).toEqual(dragged.summary);
+  await expect.poll(() => cellsOf(candidateTable), { message: '끈 구간의 후보 요약 = Node 그 구간 값' }).toEqual(dragged.candidate);
+  // 끈 구간의 화면 값을 적어 두고 끝에서 같은 초를 숫자로 넣은 구간과 견준다
+  const draggedTables = { summary: await cellsOf(summaryTable), candidate: await cellsOf(candidateTable) };
 
   // 거꾸로 75% → 60%: 작은 끝부터 놓는다
   await drag(page, across(box, 0.75), across(box, 0.6));
@@ -888,9 +914,27 @@ test('LCH-220 ⑯ 타임라인을 끌면 구간을 고르고 누르기만 하면
   await expect(slider).toHaveAttribute('aria-valuetext', rangeSuffix(clipped.from, clipped.to));
   await expect(timeline.getByRole('button', { name: '재생', exact: true }), '누르기는 일시정지를 풀지 않는다').toBeVisible();
 
-  // 끌어서 고른 구간 = 같은 초를 숫자로 넣은 구간(정본 §2.3)
+  // 정본 §2.3 '움직임 4px 안쪽은 누름' 문턱의 양쪽(시험 리뷰 TR4-04). 화소 환산 오차가 없게 정수 좌표에서 마우스 좌표 그대로 3px·5px 움직인다
+  const press = { x: Math.round(across(box, 0.6).x), y: Math.round(across(box, 0.6).y) };
+  const beforeShort = await slider.getAttribute('aria-valuenow');
+  await drag(page, press, { x: press.x + 3, y: press.y });
+  await expect(slider, '3px 움직임은 누름: 재생 위치가 옮겨진다').not.toHaveAttribute('aria-valuenow', beforeShort);
+  const shortMove = Number(await slider.getAttribute('aria-valuenow'));
+  // 누른 자리와 뗀 자리 가운데 어느 쪽 시각이든 1초 안(정본은 '그 시각'만 정한다)
+  expect(Math.min(Math.abs(shortMove - msAt(press.x)), Math.abs(shortMove - msAt(press.x + 3))), `3px: 재생 위치 ${shortMove}`).toBeLessThanOrEqual(1_000);
+  await expect(slider, '3px 움직임은 구간을 바꾸지 않는다').toHaveAttribute('aria-valuetext', rangeSuffix(clipped.from, clipped.to));
+  const start = { x: Math.round(across(box, 0.7).x), y: Math.round(across(box, 0.7).y) };
+  await drag(page, start, { x: start.x + 5, y: start.y });
+  await expect(slider, '5px 움직임은 끌기: 구간이 바뀐다').not.toHaveAttribute('aria-valuetext', rangeSuffix(clipped.from, clipped.to));
+  const fiveRange = await readRange(slider);
+  expectNear(fiveRange.fromMs, msAt(start.x), '5px 끌기 시작');
+  expectNear(fiveRange.toMs, msAt(start.x + 5), '5px 끌기 끝');
+
+  // 끌어서 고른 구간 = 같은 초를 숫자로 넣은 구간(정본 §2.3): 글과 요약·후보 요약 표가 끌었을 때와 같다(시험 리뷰 TR4-02)
   await applyRange(page, first.from, first.to);
   await expect(slider).toHaveAttribute('aria-valuetext', rangeSuffix(first.from, first.to));
+  await expect.poll(() => cellsOf(summaryTable), { message: '숫자로 넣은 구간의 요약 = 끌었을 때의 요약' }).toEqual(draggedTables.summary);
+  await expect.poll(() => cellsOf(candidateTable), { message: '숫자로 넣은 구간의 후보 요약 = 끌었을 때의 후보 요약' }).toEqual(draggedTables.candidate);
 });
 
 test('LCH-220 ⑰ 산점도 영역을 고르면 좌석맵 점등·요약·타임라인이 고른 세션으로 다시 그려지고 구간·필터를 바꾸면 같은 영역을 새 조건으로 다시 센다', async ({ page }, testInfo) => {
@@ -928,7 +972,8 @@ test('LCH-220 ⑰ 산점도 영역을 고르면 좌석맵 점등·요약·타임
   await expectReplayScreen(page);
   const slider = await pause(page);
   await page.getByRole('region', { name: '타임라인' }).getByText('표로 보기', { exact: true }).click();
-  const timelineTable = page.getByRole('table', { name: '초당 대기열 진입·홀드 시도·경합·판매' });
+  // 크기를 바꾼 뒤 타임라인이 다시 그려지면 [표로 보기]가 닫힐 수 있어, 닫혀 있어도 표 값을 읽는다(includeHidden)
+  const timelineTable = page.getByRole('table', { name: '초당 대기열 진입·홀드 시도·경합·판매', includeHidden: true });
   const summaryTable = page.getByRole('table', { name: '고른 범위 요약(표로 보기)' });
   const candidateTable = page.getByRole('table', { name: '후보 요약(표로 보기)' });
   // 정본 §2.3: 좌석맵 [표로 보기]에 지금 점등한 좌석 수('고른 영역 좌석')를 둔다(D9)
@@ -959,6 +1004,24 @@ test('LCH-220 ⑰ 산점도 영역을 고르면 좌석맵 점등·요약·타임
 
   await page.getByRole('region', { name: '봇 후보' }).getByRole('button', { name: '고르기 지우기', exact: true }).click();
   await soft.poll(linked, { message: '후보 [고르기 지우기] 뒤: 점등 0, 요약은 구간·구역 조건만' }).toEqual(expected(cleared));
+
+  // 정본 §2.1 '크기가 바뀌어도': 후보 패널이 없는 크기(휴대폰)로 바뀌면 후보 고르기와 그 점등을 지운다(시험 리뷰 TR4-01).
+  // 같은 영역을 다시 고른 채 375로 바꾸면 점등 0, 요약은 구간·구역 조건만, 막대는 세션 조건 없이 구역 조건만이다. 1440으로 돌아와도 고르기는 지워져 있다
+  await dragScatterCorners(page);
+  await soft.poll(linked, { message: 'S3 다시: 같은 영역을 다시 고른다' }).toEqual(expected(s3));
+  await page.setViewportSize(PHONE);
+  await expect(page.getByText(PHONE_CARD.synthetic, { exact: true }), '375: 휴대폰 배치(안내 카드)').toBeVisible();
+  const phoneLinked = async () => ({
+    seats: await highlightedSeats(page),
+    summary: await cellsOf(summaryTable),
+    timeline: digest(await cellsOf(timelineTable)),
+  });
+  await soft
+    .poll(phoneLinked, { message: '375: 후보 고르기와 점등을 지운다(요약 = 구간·구역 조건만, 막대 = 세션 조건 없음)' })
+    .toEqual({ seats: 0, summary: cleared.summary, timeline: digest(cleared.timeline) });
+  await page.setViewportSize(DESKTOP);
+  // 돌아온 후보 패널은 고르기가 없다: 후보 요약에 고른 세션·정밀도·재현율 줄이 없고([고르기 지우기] 뒤와 같다) 점등은 0이다
+  await soft.poll(linked, { message: '1440으로 돌아와도 후보 고르기가 지워져 있다' }).toEqual(expected(cleared));
 });
 
 test('LCH-220 ⑱ 시험·시연 빌드의 불러온 재생 화면은 데스크톱 나란히·태블릿 쌓기·휴대폰 안내 카드로 그리고 크기 경계는 768·1280이다', async ({ page }, testInfo) => {
@@ -1123,8 +1186,10 @@ test('LCH-220 ⑳ 재생 화면을 쓰는 동안 React 렌더 중 상태 갱신 
     pickCandidate: async () => {
       const plot = page.getByRole('img', { name: /^입장 확정에서 첫 홀드 시도까지의 분포/ });
       const box = await boxOf(page, '후보 분포 그림', plot);
-      // 3~10초 쪽 칸(가로 92%)을 누른다. 그 칸에 세션이 있게 파일을 만들었다
+      // 3~10초 쪽 칸(가로 92%, 5.6~7.5초 칸)을 누른다. 그때 조건(끈 구간 T−05:00~T+00:00·구역 1)에서도 그 칸에 세션이 있게 파일을 만들었다
       await plot.click({ position: { x: box.width * 0.92, y: box.height / 2 } });
+      // 칸 누름이 실제로 세션을 골라 점등까지 갔는지 본다(시험 리뷰 TR4-05). 그래야 분포 → 점등·세션 조건 효과가 경고 지킴 아래에서 지나간다
+      await expect.poll(() => highlightedSeats(page), { message: '분포 칸을 누르면 고른 영역 좌석이 0보다 크다' }).toBeGreaterThan(0);
     },
   });
   expect(renderWarnings, 'React 렌더 중 상태 갱신 경고(W1)').toEqual([]);

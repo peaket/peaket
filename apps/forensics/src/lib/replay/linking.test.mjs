@@ -296,6 +296,12 @@ test('FX-T8 ⑨ 타임라인을 끈 구간과 누른 재생 위치는 초 단위
   assert.equal(rangeFromDrag(0.25, 0.2500001, B), null);
   assert.equal(rangeFromDrag(Number.NaN, 0.5, B), null);
   assert.equal(rangeFromDrag(0.5, Number.NaN, B), null);
+  // 무한대도 유한하지 않은 비율이다(계획 §17.4, 시험 리뷰 TR4-03). 잘라서 시간창 끝으로 만들지 않는다
+  assert.equal(rangeFromDrag(Number.POSITIVE_INFINITY, 0.5, B), null);
+  assert.equal(rangeFromDrag(0.5, Number.NEGATIVE_INFINITY, B), null);
+  // 두 비율이 시간창 밖 같은 쪽이면 잘려 같은 끝이 되므로 구간이 없다
+  assert.equal(rangeFromDrag(1.1, 1.2, B), null);
+  assert.equal(rangeFromDrag(-0.5, -0.2, B), null);
 
   // 누르기만 하면 재생 위치: 같은 반올림·자르기
   assert.equal(playheadFromRatio(0.5, B), -240_000);
@@ -306,8 +312,10 @@ test('FX-T8 ⑨ 타임라인을 끈 구간과 누른 재생 위치는 초 단위
   const zero = playheadFromRatio(599_600 / 720_000, B);
   assert.equal(zero, 0);
   assert.equal(Object.is(zero, -0), false, '−0을 냈다');
-  // 유한하지 않은 비율은 시간창 시작(계획 §17.4)
+  // 유한하지 않은 비율은 시간창 시작(계획 §17.4). 무한대도 끝으로 자르지 않는다(시험 리뷰 TR4-03)
   assert.equal(playheadFromRatio(Number.NaN, B), -600_000);
+  assert.equal(playheadFromRatio(Number.POSITIVE_INFINITY, B), -600_000);
+  assert.equal(playheadFromRatio(Number.NEGATIVE_INFINITY, B), -600_000);
 
   const results = [
     rangeFromDrag(0.25, 0.5, B),
