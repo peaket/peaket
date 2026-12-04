@@ -336,12 +336,14 @@ describe('마이그레이션과 표 모양', () => {
     ]);
   });
 
-  test('인덱스는 기본 키와 활성 상태 유일 부분 인덱스, 0012가 더한 결제 중 부분 인덱스뿐이고(seat_rebuild는 기본 키만), 활성 인덱스는 유일하며 WHERE 조건이 있다 [ASVS v5.0.0-2.3.4]', async () => {
+  test('인덱스는 기본 키와 활성 상태 유일 부분 인덱스, 0012가 더한 결제 중 부분 인덱스, 0049가 더한 원장 계정 인덱스뿐이고(seat_rebuild는 기본 키만), 활성 인덱스는 유일하며 WHERE 조건이 있다 [ASVS v5.0.0-2.3.4]', async () => {
     const r = await q<{ tablename: string; indexname: string; indexdef: string }>(
       `select tablename, indexname, indexdef from pg_indexes where schemaname = 'public' and tablename in ('seat_sale', 'purchase_quota', 'seat_hold', 'seat_rebuild') order by tablename, indexname`,
     );
     expect(r.rows.map((x) => `${x.tablename}.${x.indexname}`)).toEqual([
       'purchase_quota.purchase_quota_pkey',
+      // F-05-11-merge-purchase(감독 결정 D-2 (가)): 계정 병합 확인이 계정으로 원장을 찾는 인덱스 (account_id, held_at)
+      'seat_hold.seat_hold_account_held_idx',
       'seat_hold.seat_hold_active_key',
       'seat_hold.seat_hold_pkey',
       'seat_rebuild.seat_rebuild_pkey',
@@ -352,6 +354,7 @@ describe('마이그레이션과 표 모양', () => {
     const def = (name: string) => r.rows.find((x) => x.indexname === name)!.indexdef;
     expect(def('seat_sale_active_key')).toMatch(/^CREATE UNIQUE INDEX seat_sale_active_key ON public\.seat_sale USING btree \(event_id, seat_id\) WHERE /);
     expect(def('seat_hold_active_key')).toMatch(/^CREATE UNIQUE INDEX seat_hold_active_key ON (ONLY )?public\.seat_hold USING btree \(event_id, seat_id\) WHERE /);
+    expect(def('seat_hold_account_held_idx')).toMatch(/^CREATE INDEX seat_hold_account_held_idx ON (ONLY )?public\.seat_hold USING btree \(account_id, held_at\)$/);
   });
 
   test('check 제약 이름이 schema.ts와 같게 DB에 있다 [ASVS v5.0.0-2.3.2]', async () => {

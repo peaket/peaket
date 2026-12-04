@@ -399,6 +399,13 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 
 (구현 담당이 §8 게이트 결과를 채운다.)
 
+### 시험 이의(구현 담당이 냄, 2026-12-05)
+
+1. **(시험 이의 1) `services/purchase-svc/test/purchase-schema.test.ts`의 seat_hold 인덱스 단정 셋**: 감독 결정 D-2 (가)와 이 묶음의 고정 시험 T12-③(`schema.ts`에 `index('seat_hold_account_held_idx').on(t.accountId, t.heldAt)`)을 따르면, 옛 시험 ① 259행 `hold.indexes`가 `seat_hold_active_key` 하나와 같다, ② 266행 `hold.indexes` 이름이 `['seat_hold_active_key']`뿐이다(ADR0122 '주문 ID만으로 찾는 인덱스를 더 두지 않는다'), ③ 386행 'schema.ts의 인덱스가 같은 이름으로 SQL에 있다'(찾는 문장 `seatStatements`가 0000·0002·0012뿐이라 0049를 보지 않는다)가 함께 통과할 수 없다. 고칠 방향(시험 담당 `Fix-By: test`, PRF-175-FIX 시험 이의 12의 0032·0048 꼴): ①② 기대에 `seat_hold_account_held_idx`(일반 인덱스, 칸 `account_id, held_at`, 조건 없음)를 더하거나 0049 앞 시점으로 단정을 옮기고, ③ `seatStatements`에 0049 문장을 더한다(그 문장은 `CREATE INDEX IF NOT EXISTS … USING btree ("account_id","held_at")`라 `canon` 비교가 `if not exists`를 견딜지 함께 본다). 테스트 이름의 '쓰기가 많은 표는 인덱스를 아낀다'는 data.md §5.1 예외 한 구절(이번에 적음)과 맞춘다.
+2. **(시험 이의 2) `services/purchase-svc/test-int/purchase-migration.int.test.ts` 338~350행**: 실제 PostgreSQL의 `pg_indexes` 목록을 좌석 표 넷의 인덱스 일곱과 정확히 견줘, 0049 뒤에는 `seat_hold.seat_hold_account_held_idx`가 더해져 실패한다(87/88). 고칠 방향: 기대 목록에 `'seat_hold.seat_hold_account_held_idx'`를 넣고(정렬 차례상 `seat_hold_active_key` 앞), 원하면 그 `indexdef`가 `USING btree (account_id, held_at)`인지 함께 본다(T9-⑨와 겹치므로 이름만이어도 된다).
+- 두 이의 모두 이 묶음의 고정 시험(T1~T12)은 건드리지 않는다. 구현은 두 시험이 고쳐지면 그대로 통과할 것으로 본다(바뀐 것은 기대 목록뿐). 고친 뒤 구현 담당이 게이트 2·3(`purchase-migration`)을 다시 돌리고 커밋 ①②③을 만든다.
+- 시험 담당 반영(claude-purchase-merge-test, 2026-12-05, 감독 판단 '둘 다 옳다'): 이의 1은 `test/purchase-schema.test.ts`의 seat_hold 인덱스 기대 둘에 `seat_hold_account_held_idx`(일반, `account_id, held_at`, 조건 없음)를 더하고 시험 이름을 0049 예외에 맞췄으며, `seatStatements`에 0049 문장을 더하고 인덱스 문장 찾기·`canon` 비교가 `IF NOT EXISTS`를 견디게 했다(조건 없는 인덱스는 `where`가 없음을 본다). 지금 작업 트리에서 `pnpm --filter @peaket/purchase-svc test test/purchase-schema.test.ts` 99/99 통과. 이의 2는 `test-int/purchase-migration.int.test.ts`의 `pg_indexes` 기대 목록에 `'seat_hold.seat_hold_account_held_idx'`(`seat_hold_active_key` 앞)와 그 `indexdef`(`USING btree (account_id, held_at)`) 단언을 더했다(통합은 구현 담당이 다시 돌린다).
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |

@@ -256,14 +256,18 @@ describe('표 정의(schema.ts)', () => {
     expect(indexesAt('0011', 'seat_sale')).toEqual(['seat_sale_active_key']);
   });
 
-  test('활성 홀드 유일 부분 인덱스: seat_hold_active_key는 (event_id, seat_id) WHERE status = HELD다 [ASVS v5.0.0-2.3.4]', () => {
-    expect(hold.indexes).toEqual([{ name: 'seat_hold_active_key', unique: true, columns: ['event_id', 'seat_id'], where: canon("status = 'HELD'") }]);
+  test('활성 홀드 유일 부분 인덱스: seat_hold_active_key는 (event_id, seat_id) WHERE status = HELD다. 0049의 계정 인덱스 seat_hold_account_held_idx (account_id, held_at)는 부분·유일이 아니다 [ASVS v5.0.0-2.3.4]', () => {
+    expect(hold.indexes).toEqual([
+      { name: 'seat_hold_active_key', unique: true, columns: ['event_id', 'seat_id'], where: canon("status = 'HELD'") },
+      // F-05-11-merge-purchase(감독 결정 D-2 (가)): 계정 병합 확인이 계정으로 원장을 찾는 인덱스(data.md §5.1 '인덱스를 아끼는 표'의 예외, 0028과 같은 까닭)
+      { name: 'seat_hold_account_held_idx', unique: false, columns: ['account_id', 'held_at'], where: undefined },
+    ]);
   });
 
-  test('인덱스는 활성 유일 둘과 0012의 결제 중 셈 인덱스뿐이다: 주문 ID만으로 찾는 인덱스 같은 것을 더 두지 않는다(쓰기가 많은 표는 인덱스를 아낀다. 원장의 hold_id·seat_rebuild에도 두지 않는다) (ADR0122) [ASVS v5.0.0-2.3.4]', () => {
+  test('인덱스는 활성 유일 둘과 0012의 결제 중 셈 인덱스, 0049의 원장 계정 인덱스뿐이다: 주문 ID만으로 찾는 인덱스 같은 것을 더 두지 않는다(쓰기가 많은 표는 인덱스를 아낀다. 원장의 hold_id·seat_rebuild에도 두지 않는다) (ADR0122) [ASVS v5.0.0-2.3.4]', () => {
     expect(sale.indexes.map((i) => i.name)).toEqual(['seat_sale_active_key', PENDING_INDEX]);
     expect(quota.indexes).toEqual([]);
-    expect(hold.indexes.map((i) => i.name)).toEqual(['seat_hold_active_key']);
+    expect(hold.indexes.map((i) => i.name)).toEqual(['seat_hold_active_key', 'seat_hold_account_held_idx']);
     expect(rebuild.indexes).toEqual([]);
   });
 
@@ -318,8 +322,10 @@ const eventSaleBody = eventSaleFile
   .filter((l) => !/^\s*--(?!>)/.test(l))
   .join('\n');
 const eventSaleStatements = statementsOf(eventSaleFile);
-/** schema.ts의 표를 만들고 바꾸는 문 모두(0000 → 0002 → 0012 차례. 0001은 보류·통계 표다) */
-const seatStatements = [...statements, ...rebuildStatements, ...eventSaleStatements];
+/** 원장 계정 인덱스(F-05-11-merge-purchase 감독 결정 D-2 (가), 0049) */
+const accountHeldStatements = statementsOf(readFileSync(join(MIGRATIONS, '0049_seat_hold_account_held_idx.sql'), 'utf8'));
+/** schema.ts의 표를 만들고 바꾸는 문 모두(0000 → 0002 → 0012 → 0049 차례. 0001은 보류·통계 표다) */
+const seatStatements = [...statements, ...rebuildStatements, ...eventSaleStatements, ...accountHeldStatements];
 const createTable = (name: string): string => {
   const s = seatStatements.find((x) => new RegExp(`^CREATE TABLE "${name}" `).test(x));
   expect(s, `${name}을 만드는 문이 있어야 한다`).toBeDefined();
@@ -386,11 +392,13 @@ describe('마이그레이션 SQL 파일(0000_purchase_seat_tables.sql)', () => {
   test('schema.ts의 인덱스가 같은 이름·같은 표·같은 열·같은 WHERE 조건으로 SQL에 있다(유일 인덱스는 UNIQUE로, 0012의 seat_sale_pending_idx는 일반 인덱스로) [ASVS v5.0.0-2.3.4]', () => {
     for (const s of SHAPES) {
       for (const i of s.indexes) {
-        const stmt = seatStatements.find((x) => x.includes(`INDEX "${i.name}"`));
+        const stmt = seatStatements.find((x) => x.includes(`INDEX "${i.name}"`) || x.includes(`INDEX IF NOT EXISTS "${i.name}"`));
         expect(stmt, `인덱스 ${i.name}`).toBeDefined();
-        const c = canon(stmt!);
+        // 0049는 다시 돌려도 되게 IF NOT EXISTS를 쓴다(F-05-11-merge-purchase). 이름·표·열·조건 비교에는 영향이 없어 떼고 견준다
+        const c = canon(stmt!).replace(/^create (unique )?index if not exists /, 'create $1index ');
         expect(c.startsWith(`create ${i.unique ? 'unique ' : ''}index ${i.name} on ${s.name} using btree(${i.columns.join(',')})`), `${i.name}: ${c}`).toBe(true);
-        expect(c.replace(/;$/, '').endsWith(`where ${i.where}`), `${i.name} WHERE: ${c}`).toBe(true);
+        if (i.where === undefined) expect(c, `${i.name}는 부분 인덱스가 아니다: ${c}`).not.toMatch(/ where /);
+        else expect(c.replace(/;$/, '').endsWith(`where ${i.where}`), `${i.name} WHERE: ${c}`).toBe(true);
       }
     }
   });
