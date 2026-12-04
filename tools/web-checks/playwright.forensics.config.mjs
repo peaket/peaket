@@ -1,5 +1,5 @@
 // F-04-17·F-04-18 실제 브라우저 확인(동결 로컬, LCH-220·LCH-230).
-// 실제 Chromium으로 운영 재생 화면을 열고 Arrow IPC(ZSTD) → Worker → Canvas/WebGL2 → axe를 본다.
+// 실제 Chromium으로 운영 재생 화면을 열고 무압축 Arrow IPC → Worker → Canvas/WebGL2 → axe를 본다.
 // 기준 기기 성능(FX-T5)은 이 PC의 headless Chromium 수치일 뿐이므로 판정으로 쓰지 않고 참고로만 남긴다.
 import { defineConfig, devices } from '@playwright/test';
 
