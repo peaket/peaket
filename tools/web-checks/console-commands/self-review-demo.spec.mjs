@@ -37,8 +37,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const list = (page) => page.locator('section[aria-labelledby="comp-list-h"]');
 const detail = (page) => page.locator('section[aria-labelledby="comp-detail-h"]');
-/** 상태 배지(글이 정확히 그 말인 span). 같은 글로 시작하는 단추('자기 점검(시연)으로 종결', '이상 건 종결')와 가른다 */
-const badge = (scope, text) => scope.locator('span', { hasText: new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) });
+/**
+ * 상태 배지(배지 요소 `span.badge` 가운데 글이 정확히 그 말인 것). 같은 글로 시작하는 단추('자기 점검(시연)으로 종결', '이상 건 종결')와 가른다.
+ * 배지들을 묶는 `<span class="row">`는 잡지 않는다 — 남이 대상인 열린 건은 묶음 글도 '열림' 하나라 엄격 모드 위반이 났다(TI-01, AccessReviewPanel 이상 건 줄)
+ */
+const badge = (scope, text) => scope.locator('span.badge', { hasText: new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) });
 
 function track(page) {
   const errors = [];

@@ -270,6 +270,20 @@
   - (가)의 ST-T14 ④는 `kafkaAuthFromEnv('…', { PEAKET_ENV: 'demo', PEAKET_KAFKA_AUTH: 'plaintext' })`가 'PEAKET_KAFKA_AUTH는 msk-iam만 받는다'로 던져 실패한다(`msk-iam.ts:70`).
   - 구현 중 확인 지점: 무대 플래그만 넣고 플랫폼을 고치지 않으면 데모 ops-svc가 'PEAKET_ENV=demo에서는 PEAKET_KAFKA_AUTH(msk-iam)가 있어야 한다'로 시작에서 멈추고 무대가 '무대를 세우지 못했다'로 끝난다(`stage.mjs:1092-1096`).
 
+**시험 2차(실패 증명)** — 시험 담당(claude-console-F-03-7-demo-test), 기준 트리 `bef0c9853`(감독 결정 D-5까지), 2026-12-05 00:24~00:32.
+
+- **바꾼 시험 파일**: `tools/web-checks/console-commands/self-review-demo.spec.mjs`(TI-01, `badge` 도우미 한 줄), `deploy/policies/test/kyverno-policies.test.mjs`(KV-05 ⑤ (가)~(라) 넷 더함, 기존 'KV-05 데모 전용 이미지' 시험의 전체 검사 수 단언을 데모 이미지 검사 수 단언으로 바꿈), `tools/local/e2e/kyverno.e2e.mjs`(kind 사례 KV-05 ⑤ 하나 더함).
+- **TI-01 고침**: `badge(scope, text)`가 `span` 전체에서 글이 정확히 그 말인 것을 찾아 배지 묶음 `<span class="row">`(`AccessReviewPanel.tsx` 123~128행)까지 잡았다. 이상 건 줄의 배지는 모두 `span.badge`(같은 파일 94·124~127행 '데모 환경'·'종결/열림'·사후조치·'본인'·'자기 점검(시연)')이므로 `scope.locator('span.badge', { hasText })`로 좁혔다. 단언은 하나도 바꾸지 않았다. 없음 단언(`toHaveCount(0)`)도 같은 배지 요소를 보므로, 제품이 배지를 배지 요소가 아닌 글로 바꾸면 있음 단언(①② '종결'·'자기 점검(시연)')이 먼저 실패한다. **무대 실행은 못 했다**: Docker 엔진이 500 오류를 내서(`docker info` → `request returned 500 Internal Server Error … dockerDesktopLinuxEngine`, 감독 지시로 Docker Desktop을 다시 시작하지 않음) `pnpm run console-demo`를 돌리지 않았다. 구현 담당의 일회용 덧확인(같은 한 줄을 바꾼 사본으로 Chromium 3/3·Firefox 3/3)이 있으나 이 시험 파일로 ③ 통과는 아직 보지 않았다 — Docker가 살아나면 감독·다음 담당이 돌린다.
+- **KV-05 ⑤ 정적 시험(실행함)**: `node --test deploy/policies/test/kyverno-policies.test.mjs` → 16개 가운데 통과 12, **실패 4(새 KV-05 ⑤ (가)~(라)만)**. 기존 12개(KV-01·04~07·V-01, 고친 'KV-05 데모 전용 이미지' 포함)는 통과. 실패 까닭은 모두 '생성된 `peaket-pod-baseline`에 `PEAKET_KAFKA_AUTH`를 보는 검사가 없다'(정확히 하나를 기대, 0개).
+  - (가) staging·prod: `PEAKET_KAFKA_AUTH` 검사가 정확히 하나, 이름은 `e.name ==`/`!= 'PEAKET_KAFKA_AUTH'`로 정확 비교, 값은 `e.value ==`/`!= 'plaintext'` 또는 `'msk-iam'`(둘 다 plaintext를 거부하는 꼴), 거부 문구에 `PEAKET_KAFKA_AUTH`와 `ADR-0425`, 정책 Deny/Fail, 전체 검사 수 9(기존 8 + 1).
+  - (나) 세 환경 모두 검사가 `variables.allContainers.`로 시작하고 `object.spec.containers`만 따로 보지 않는다. **초기 컨테이너도 거부하기로 정한 근거**: ADR-0425 '결과와 위험'의 막는 길이 '모든 컨테이너(초기·임시 포함)의 env'를 적었고, `docs/devops.md` §4.3 '그 밖의 정책' 구현 글이 `peaket-pod-baseline`은 '초기·임시 컨테이너도 본다'고 적었으며, 같은 정책의 다른 검사(자원·PSS·태그·Node 플래그)도 `allContainers`를 쓴다. `PEAKET_ENV` 검사만 본 컨테이너를 보는 것은 환경 표시가 본 컨테이너의 몫이라서이고, 평문 연결은 초기 컨테이너(마이그레이션 등)에서도 날 수 있다.
+  - (다) 세 환경 모두 `!has(c.env) ||` 또는 `has(c.env) &&`로 env 칸 없는 컨테이너를 먼저 가른다(없으면 CEL 평가 오류 → failurePolicy Fail이라 정상 파드까지 거부), `envFrom`을 보지 않는다.
+  - (라) demo: 같은 검사가 하나 있고(스테이징·운영과 식이 같다), 정책은 Audit/Ignore, 전체 검사 수 8(기존 7 + 1). 근거: D-5 'demo Audit'와 ADR-0425 막는 길 '(staging·prod 거부, demo 감사)'.
+  - 기존 시험 고침: 'KV-05 데모 전용 이미지…'가 전체 검사 수(demo 7·staging/prod 8)를 단언해 검사를 하나 더하면 실패하므로, '데모 이미지 목록 전체를 담은 검사 수'(demo 0·staging/prod 1)로 바꾸고 전체 수 단언은 KV-05 ⑤ (가)(라)로 옮겼다. 강도는 같다.
+  - **민감도 덧확인(실행함, 저장소 밖)**: 생성 파일을 읽어 검사 하나를 더한 변형 정책 다섯을 scratch에 만들고, 정책 폴더만 그쪽을 읽게 바꾼 시험 사본을 `--test-name-pattern=KV-05`로 돌렸다. ① 맞는 꼴 둘(`… e.value == 'msk-iam'` 허용 목록, `!c.env.exists(… == 'plaintext')` 거부 목록) → (가)~(라) 모두 통과, 기존 KV-05 둘도 통과. ② `object.spec.containers`만 봄 → (나) 실패. ③ `has(c.env)` 가름 없음 → (다) 실패. ④ 데모 정책에 검사 없음 → (나)(다)(라) 실패. 생성 파일·원천은 건드리지 않았다.
+- **KV-05 ⑤ kind 입장 시험(쓰기만, 실행 못 함)**: 스테이징 파드 기준 사본(Deny)을 걸고 (가) 본 컨테이너 `plaintext` → 거부(까닭에 `PEAKET_KAFKA_AUTH`), (나) 초기 컨테이너에만 `plaintext` → 거부, (다) `msk-iam`·변수 없음·env 칸 없는 초기 컨테이너 → 통과, 사본을 지운 뒤 (라) 클러스터의 데모 정책(감사)은 demo 파드의 `plaintext`를 통과. 비-Node 명령(`sh -c sleep`)이라 D-T18 ② 검사와 엮이지 않는다. Docker 500 오류라 kind를 띄우지 않았다(`node --check` 문법만 통과, `node tools/ci/check-docker-timeouts.mjs` 통과). 기준 트리 예상: (가)에서 '입장했다'로 실패. (라)는 기준 트리에서도 통과(회귀 지킴)다.
+- **정본 정합 필요(구현 담당)**: `KV-05`는 정본 시험 ID가 아니다(BAT-085 계획 표의 ID일 뿐, 장부는 `X-T숫자`만 센다). `docs/devops.md` §4.3 '그 밖의 정책' 구현 글과 `deploy/policies/kyverno/README.md` 정책 표의 `peaket-pod-baseline` 칸에 'PEAKET_KAFKA_AUTH는 msk-iam만(평문 명시 거부, 데모는 감사)'이 없고, ADR-0425 '비는 곳'은 아직 '정책 없음'이다. 정본에 판정 ID를 둘지(예 devops의 D-T 줄이나 streaming ST-T14 아래 세부)는 구현 담당·감독이 정하고, 정하면 시험 이름에 그 ID를 더한다.
+
 ## 리뷰
 
 ### 시험 리뷰(claude-console-F-03-7-demo-test-review, 기준 `49104d673`, 2026-12-04 23:26~23:28)
@@ -313,3 +327,4 @@
 | test | claude-console-F-03-7-demo-test | claude-opus-5-5 | 2026-12-04T23:02+09:00 | 2026-12-04T23:25+09:00 |
 | review | claude-console-F-03-7-demo-test-review | claude-sonnet-5-5 | 2026-12-04T23:26+09:00 | 2026-12-04T23:28+09:00 |
 | impl | claude-console-F-03-7-demo-impl | claude-opus-5-5 | 2026-12-04T23:29+09:00 | 2026-12-05T00:20+09:00 |
+| test | claude-console-F-03-7-demo-test | claude-opus-5-5 | 2026-12-05T00:24+09:00 | 2026-12-05T00:32+09:00 |
