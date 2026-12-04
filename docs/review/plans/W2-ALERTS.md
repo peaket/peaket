@@ -112,6 +112,18 @@
 
 **판정: 고칠 것 있음** (TR-01은 반영 권장, TR-02~04는 가볍게 반영하거나 남김으로 돌려도 된다).
 
+#### 다시 보기
+
+(claude-w2alerts-testreview-5a20, 반영 커밋 a1645a1aa의 diff만 봤다. promtool은 돌리지 않고 정적 검토와 정적 시험 8개 재실행만 했다: 통과 4·실패 4, 실패는 구현 전 기대대로 ⑪ 정적 넷이고 yaml·mjs 문법은 통과한다. 시간 계산으로는 새 기대가 규칙의 `for: 5m`·rate 창과 맞는다.)
+
+- **TR-01 닫힘.** ⑫-3b(trust-svc `contact` NO_KEY 증가: 2·5분 조용, 8분 SEV3 서비스별만)와 ⑫-3c(payment-svc `contact` NO_KEY 증가에 `pay` NO_KEY 0 시계열을 곁들임: SEV2 조용, SEV3 5분 지속 뒤 payment-svc)가 `label` 조건 누락과 SEV3의 payment-svc 통째 제외를 가린다. 참고: `label="pay"`를 둔 채 `service` 조건만 빼는 변이는 아직 못 잡지만(trust-svc·`label="pay"` 사례 없음) 뜻이 거의 같아 닫는다.
+- **TR-02 닫힘.** ④의 `pay` NO_KEY가 `0x4 0+1x60`으로 계속 늘고 8분에도 payment-svc 경보가 없음을 본다. SEV3가 pay NO_KEY를 받으면 6분 30초쯤 울려 잡힌다.
+- **TR-03 닫힘.** `label="pay"` 조각을 뺐고, 머리 주석은 정규식 `local[·,\s]+ci[·,\s]+demo[^
+]*싣지`로 바꿨다. 주의: 'local·ci·demo'와 '싣지'가 한 줄에 있어야 맞는다. 구현 담당이 그 문장을 줄 바꿈으로 나누지 않게 한다(어긋나면 시험 쪽을 느슨히 한다).
+- **TR-04 닫힘.** ⑫-1·⑬-2 '한 번 튐'에 4분 30초·4분 45초 비움을 더했고(`for`를 줄이는 변이를 그 묶음 혼자 잡는다), 계속 늘어나는 묶음에 5분 30초 firing을 더해 `for` 경계가 5분 안으로 좁혀졌다.
+
+**판정: 고정해도 된다**
+
 ## 감독에게
 
 1. BUILD_ORDER 기능 행 시험 칸에 더한다: F-01-10 `V-T52 ⑫`(판정 칸 ①~⑫), F-04-10 `V-T52 ⑬`, F-08-12 `V-T55 ①, V-T55 ②, V-T55 ③, V-T55 ④`. 그 뒤 `node tools/ci/ledger.mjs --scope "V-T52 ⑪, V-T52 ⑫, V-T52 ⑬, V-T55"`. `docs/release/v1-scope.md`·`.json`은 세 행 모두 frozen-local 그대로라 고칠 것이 없다. 단계 줄 OPS-100·LCH-240·OPS-460의 T1 몫과 PROGRESS를 기록 때 고친다.
