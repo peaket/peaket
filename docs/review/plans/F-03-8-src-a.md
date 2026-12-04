@@ -320,6 +320,10 @@
 - TR-03(참고): identity 정의 밖 항목 번호(1·4) 시험이 '정의 밖 번호는 글자 값과 견준다'를 보장한다.
 - 참고: §3.6 데드라인(57014 → DEADLINE_EXCEEDED, 그 밖 INTERNAL)은 시험이 없어 구현 확인과 `-stage`가 받는다.
 
+### 시험 리뷰 다시 보기(claude-console-F-03-8-src-a-test-review, 기준 `a85894b4d`)
+
+**판정: 통과 — 시험 고정. TR-01 해소.** identity ③에 셈·뽑기 시작 > 끝(INVALID_ARGUMENT, 저장소 호출 0)과 양성 짝(시작 = 끝·시작만·끝만은 기간 없을 때와 결과가 같고, 가입 시각과 겹치지 않는 기간이라 '기간으로 거르는' 구현도 잡음)이 들어가 감독 바로잡음(§3.3)과 맞는다. 기준 트리에서 여전히 '없는 모듈'로 실패.
+
 ## 시험 결과
 
 (구현 담당이 채운다)
@@ -335,3 +339,4 @@
 | plan | claude-console-F-03-8-src-plan | claude-opus-5-5 | 2026-12-05T04:49+09:00 | 2026-12-05T05:11+09:00 |
 | test | claude-console-F-03-8-src-a-test | claude-opus-5-5 | 2026-12-05T05:12+09:00 | 2026-12-05T05:36+09:00 |
 | review | claude-console-F-03-8-src-a-test-review | claude-sonnet-5-5 | 2026-12-05T05:32+09:00 | 2026-12-05T05:33+09:00 |
+| review | claude-console-F-03-8-src-a-test-review | claude-sonnet-5-5 | 2026-12-05T05:35+09:00 | 2026-12-05T05:36+09:00 |
