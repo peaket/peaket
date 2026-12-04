@@ -329,6 +329,14 @@
 - **TR-08(낮음, Fix-By: test)**: kind (라)가 사본 정책을 지운 직후라 웹훅 반영 전이면 흔들릴 수 있다 → (라)를 사본 적용 전(맨 앞)으로. 정리·대기·자원 위험은 작다.
 - **TR-09(참고)**: `KV-05`는 장부가 못 찾는 계획 ID다 → `docs/devops.md` 시험 표에 새 줄 `D-T54`(① 정적, ② kind 입장, 연결 ADR-0425·ST-T14 ④)를 두고 시험 이름을 `D-T54 ①(가)~(라)`·`D-T54 ②`로(뒤에 `KV-05 ⑤` 곁들임 가능). **감독 결정: 받는다** — 정본 줄은 구현 담당이, 이름은 시험 담당이 바꾼다(D-T 번호는 합치기 직전 develop에서 다시 본다).
 
+### 시험 리뷰 3차(claude-console-F-03-7-demo-test-review, 기준 `af0b3d168`, 2026-12-05 00:57~01:06)
+
+**판정: 고칠 것(시험 담당, 작게) 뒤 고정.** 시험 리뷰 2차 TR-05·06·08·09는 반영됐다. `node --test deploy/policies/test/kyverno-policies.test.mjs` 16개 중 12 통과·새 D-T54 ① (가)~(라) 넷만 실패. 시험 3차 실행 결과(console-demo 6/6, kind D-T54 ② 기준 트리에서 (가) '입장했다' 실패·데모 정책 단언과 (라) 통과)는 고정 조건을 채운다(구현 뒤 kind 통과는 구현 담당이 확인).
+
+- 확인: (가)는 공백·따옴표 정규화 뒤 글자 그대로 집합 비교라 주석·다른 변수 이름(정확 일치)으로 새는 구멍이 없고, 주석을 끼운 식은 막는 쪽으로만 틀린다. (나)(다)는 TR-05 방식대로 완화됐고 가름이 읽기 뒤면 실패한다. kind (라)는 사본 정책 전에 있고 데모 정책 단언이 빈 통과를 막으며 폴링뿐이다.
+- **TR-10(중간, Fix-By: test)**: `KAFKA_AUTH_FORMS`가 정본 뜻(ADR-0425 '결과와 위험', devops §4.3)과 같은 방향의 자연스러운 꼴을 막는다 — 거부 목록 `c.env.all(e, e.name != 'PEAKET_KAFKA_AUTH' || e.value != 'plaintext')`, `c.env.all(e, !(e.name == 'PEAKET_KAFKA_AUTH' && e.value == 'plaintext'))`(`has(e.value)` 가름 붙임 포함), 비교 순서를 바꾼 꼴. 목록에 더하고, 거꾸로 식(`e.value != 'msk-iam'` 허용 꼴 등)은 계속 실패하는지 변형으로 다시 본다.
+- TR-11(낮음, 참고): kind (가) 이후 사례가 중간 실패하면 사본 정책 `peaket-pod-baseline-e2e`가 남아 뒤 시험에 번진다(D-T18 ②·D-T33과 같은 기존 꼴). 이번에 고치지 않는다.
+
 ## 시험 결과
 
 **구현 결과** — 구현 담당(claude-console-F-03-7-demo-impl), 기준 `fbf9cadf7`, 2026-12-04 23:29 ~ 2026-12-05. 결과 문서 `docs/review/browser-check/F-03-7/actual-server-demo.md`.
@@ -354,6 +362,7 @@
 | test | claude-console-F-03-7-demo-test | claude-opus-5-5 | 2026-12-04T23:02+09:00 | 2026-12-04T23:25+09:00 |
 | review | claude-console-F-03-7-demo-test-review | claude-sonnet-5-5 | 2026-12-04T23:26+09:00 | 2026-12-04T23:28+09:00 |
 | review | claude-console-F-03-7-demo-test-review | claude-sonnet-5-5 | 2026-12-05T00:33+09:00 | 2026-12-05T00:36+09:00 |
+| review | claude-console-F-03-7-demo-test-review | claude-sonnet-5-5 | 2026-12-05T00:57+09:00 | 2026-12-05T00:58+09:00 |
 | impl | claude-console-F-03-7-demo-impl | claude-opus-5-5 | 2026-12-04T23:29+09:00 | 2026-12-05T00:20+09:00 |
 | test | claude-console-F-03-7-demo-test | claude-opus-5-5 | 2026-12-05T00:24+09:00 | 2026-12-05T00:32+09:00 |
 | test | claude-console-F-03-7-demo-test | claude-opus-5-5 | 2026-12-05T00:37+09:00 | 2026-12-05T00:46+09:00 |
