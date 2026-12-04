@@ -100,9 +100,9 @@ erDiagram
         uuid merged_into_account_id "MERGED일 때 대표 계정"
         text nickname
         text nickname_key "UNIQUE(비어 있으면 제외), 닉네임의 전각·반각처럼 모양만 다른 글자를 한 모양으로 맞추고(유니코드 NFKC 정규화) 대소문자를 없앤 키. 중복 판정에만 쓴다. 닉네임을 지울 때 함께 지운다(추천 적용 2026-11-09, ADR-0203 결정 2, ADR-0235)"
-        text email
+        text email "식 색인 account_email_lower_idx (lower(email)) WHERE email IS NOT NULL로 수사기관 자료 요청의 대상자 이메일을 상태와 상관없이 찾는다(추천 적용 2026-12-05, F-03-8, ADR-0430, identity 0044)"
         bool email_verified "계정을 만들 때 제공자가 준 이메일 검증 여부(네이버는 false). 가입 때 연결 제안의 대상은 true인 계정뿐이다(추천 적용 2026-11-04, BUILD_ORDER BOT-040)"
-        text phone "optional"
+        text phone "optional. 숫자만 남긴 식 색인이 둘이다: ACTIVE 계정만 담는 account_phone_digits_active_idx(양도 받는 사람 찾기, identity 0040)와 상태 조건 없는 account_phone_digits_idx(수사기관 자료 요청의 대상자 찾기, 추천 적용 2026-12-05, F-03-8, ADR-0430, identity 0044)"
         text member_code "UNIQUE, 계정마다 매기는 회원 코드(SCR-017 ⑦, 판매 자격 명단·양도 받는 사람 찾기)"
         text saved_booker_name "optional, 저장된 예매자 성명(SCR-017 ⑦)"
         text saved_booker_phone "optional, 저장된 예매자 휴대폰 번호(SCR-017 ⑦)"

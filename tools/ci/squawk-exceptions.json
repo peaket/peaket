@@ -13,5 +13,12 @@
     ],
     "reason": "PRF-175-FIX D14 보상 실패 CS 건 후보의 부분 색인(ADR-0423 결정 9, 계획 docs/review/plans/PRF-175-FIX.md 시험 이의 13 감독 결정 (가)). order_compensation은 발권 전 보상 주문만 담는 작은 표라 트랜잭션 안 색인의 쓰기 잠금이 짧고, 0044 ticket_issue_job 부분 색인과 같은 꼴이며, 스키마 시험(FX-14 세부 7)이 칸 추가와 색인을 한 트랜잭션 파일로 고정한다",
     "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0044_authority_subject_lookup.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "F-03-8 수사기관 자료 원천의 대상자 찾기 식 색인 둘(ADR-0430, 계획 docs/review/plans/F-03-8-src-a.md 감독 결정 S-3 (가)). identity는 운영 전이라 0040 전화 식 색인과 같이 트랜잭션 안에서 만들고, 운영 뒤에 이 꼴을 다시 쓰면 CONCURRENTLY 파일로 나눈다(파일 머리 주석, docs/devops.md §7.2)",
+    "expiresAt": "2027-06-30"
   }
 }

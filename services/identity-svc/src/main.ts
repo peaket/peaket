@@ -9,6 +9,7 @@ import { AppModule } from './app.module.js';
 import { KMSClient } from '@aws-sdk/client-kms';
 import { adminAccountHandlers, adminAuthConfigFromEnv, adminDesignationHandlers, adminAuthzHandlers, adminMailerFromEnv, adminPepperFromEnv, adminSessionHandlers, CheckPasswordOnlyLogins, DispatchAdminNotices, GetAdminAuthz, hibpBreachListFromEnv, JoseAdminReauthVerifier, ManageAdminAccounts, JoseAdminTokenSigner, kmsPepperClient, loadPolicyLists, PromAdminLoginSignals, RedisLoginCounters, RedisPasskeyChallenges, relyingPartiesOf, TerminateAdminSessions, totpSeedCipherFromEnv, TURNSTILE_BREAKER, turnstileFromEnv } from './modules/admin/index.js';
 import { DrizzleFanAccounts, fanAccountHandlers } from './modules/fan-read/index.js';
+import { AuthorityDataReads, authorityDataHandlers, DrizzleAuthorityAccounts, identityAuthorityPackage } from './modules/authority-data/index.js';
 import { startGrpcServer } from './grpc-server.js';
 import {
   AddProvider,
@@ -397,6 +398,16 @@ const grpc = await startGrpcServer({
       handlers: fanAccountHandlers({ accounts: fanAccounts }, (method, err) => service.logger.error({ err, method }, 'FanAccountService 처리 실패'), {
         ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}),
       }),
+    },
+    // 수사기관 자료 원천(ops-svc만, F-03-8, ADR-0430 결정 4): 대상자 잇기·통신이용자정보 셈·뽑기.
+    // 처리기가 호출자·토큰을 늘 보고 틀리면 PERMISSION_DENIED다(감독 결정 S-2 (가)). 그래서 아래 internal.services 가로채기 목록에 올리지 않는다
+    // (올리면 토큰이 틀린 호출을 가로채기가 먼저 UNAUTHENTICATED로 끊는다)
+    {
+      definition: identityAuthorityPackage().AuthorityDataService.service,
+      handlers: authorityDataHandlers(
+        { reads: new AuthorityDataReads(new DrizzleAuthorityAccounts(database)) },
+        { log: service.logger, ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
+      ),
     },
   ],
   internal: { ...(internalGrpcToken ? { token: internalGrpcToken } : {}), services: ['peaket.identity.v1.AdminAuthzService', 'peaket.identity.v1.FanAccountService'] },

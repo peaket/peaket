@@ -309,6 +309,13 @@
       "when": 1795694400000,
       "tag": "0043_admin_invitation_accepted_at",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1795698000000,
+      "tag": "0044_authority_subject_lookup",
+      "breakpoints": true
     }
   ]
 }
