@@ -9,6 +9,17 @@ import type { FraudCaseEventRecord, FraudCaseRecord } from '../../domain/investi
 
 const ms = (v: Date | string | null | undefined): number | null => (v === null || v === undefined ? null : v instanceof Date ? v.getTime() : Date.parse(v));
 
+/**
+ * 조치 요청 사건(ACTION_REQUESTED) detail의 제한 끝. 요청은 ISO 글 `restrictionEndsAt`으로 남긴다(FraudActions.request).
+ * 옛 꼴 `restrictionEndsAtMs`(숫자)도 읽는다. 없거나 읽지 못하면 null(실행이 요청 + 1년 상한을 쓴다)
+ */
+function restrictionEndsOf(detail: { restrictionEndsAt?: unknown; restrictionEndsAtMs?: unknown }): number | null {
+  if (typeof detail.restrictionEndsAtMs === 'number' && Number.isFinite(detail.restrictionEndsAtMs)) return detail.restrictionEndsAtMs;
+  if (typeof detail.restrictionEndsAt !== 'string') return null;
+  const at = Date.parse(detail.restrictionEndsAt);
+  return Number.isFinite(at) ? at : null;
+}
+
 const recordOf = (r: any, scope: any, approvals: readonly string[], approvedAtMs: number | null): FraudApprovalRecord => ({
   approvalId: r.id,
   caseId: r.target_ref,
@@ -101,7 +112,7 @@ export class DrizzleFraudApprovalStore implements FraudApprovalStore {
         eventId: detail.eventId ?? '',
         accountIds: Array.isArray(detail.accountIds) ? detail.accountIds : [],
         targets: Array.isArray(detail.targets) ? detail.targets : [],
-        restrictionEndsAtMs: detail.restrictionEndsAtMs ?? null,
+        restrictionEndsAtMs: restrictionEndsOf(detail),
       },
       votes.rows.map((v: any) => v.approver_id),
       votes.rows[0]?.approved_at ? ms(votes.rows[0].approved_at) : null,
