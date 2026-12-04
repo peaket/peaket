@@ -86,6 +86,8 @@ op = `services/ops-svc/src/modules`, pu = `services/purchase-svc/src/modules`.
 
 ## 사람 결정
 
+- **감독 결정(2026-12-04, `claude-wave-cs-supervisor`)**: ① ADR-0423을 채택(추천 적용)한다. 결정 2(COMPENSATED 남은 환급액 0원)·결정 5(화면 글 [가정])·결정 6(지표 뜻)은 소유자 확인 권장으로 보고한다. ② D8(FLAGGED `cancellation-decision`)을 이 묶음에 넣는다. ③ §7의 '미발권 주문을 환급한 뒤에도 발권 재시도가 이어지는가'를 시험 FX-12로 더한다(환급된 주문의 발권 큐 행이 다시 발권하지 않음을 단언, 정본 위치는 시험 담당이 payment.md·ADR-0400에서 찾는다). 실패하면 이 묶음에서 고친다. ④ purchase 어댑터가 payment-svc 거절을 '결과 모름'으로 읽는 문제는 이 묶음 밖으로 두고 갈래 끝 보고의 후속으로 올린다. ⑤ 구현은 F-06-4 구현이 끝난 뒤에 한다(§8 겹치는 파일). 시험은 함께 써도 된다.
+
 1. ADR-0423 채택(특히 결정 2 COMPENSATED 0원, 결정 5 화면 글 [가정], 결정 6 지표 뜻).
 2. D8(FLAGGED)을 이 묶음에 넣을지(기본: 넣음, 같은 파일·같은 고침. 빼면 정리 목록으로).
 

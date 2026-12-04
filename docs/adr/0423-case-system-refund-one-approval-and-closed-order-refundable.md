@@ -1,6 +1,6 @@
 # ADR-0423: 건에서 만든 시스템 잘못 환불은 건마다 승인 하나이고, 닫힌 주문의 남은 환급액은 티켓 없는 환급과 보상 취소를 뺀다(2026-12-04)
 
-- **상태**: 초안(2026-12-04, 묶음 `PRF-175-FIX` 계획 담당이 썼다. 감독이 채택을 정한다). 값과 화면 글은 정본에 없어 정한 [가정]이다.
+- **상태**: 채택(2026-12-04, 추천 적용, wave-cs 갈래 감독 결정. 묶음 `PRF-175-FIX` 계획 담당이 썼다). 값과 화면 글은 정본에 없어 정한 [가정]이다.
 - **관련**: [ADR-0400](0400-charged-closed-order-case-and-takedown-report.md) 결정 3·4, [ADR-0355](0355-prf-173-split-compensation-fence.md) 결정 3·4, ADR-0106 결정 3, [docs/features/payment.md](../features/payment.md) §2 '닫힌 주문에 과금'·'`TICKET_NOT_ISSUED` 건 생산'·보상 ③(compCancel), [docs/features/transfer-refund.md](../features/transfer-refund.md) §3.2·§7.1·§7.2, [docs/data.md](../data.md) `order_cancellation`, docs/api/openapi.yaml `createOpsCaseSystemRefund`·`createOpsCaseCancellationDecision`, docs/design/d5-screen-blueprint.md §7.6, 계획 [docs/review/plans/PRF-175-FIX.md](../review/plans/PRF-175-FIX.md), 원천 [docs/review/plans/PRF-175.md](../review/plans/PRF-175.md) '넘길 결함'
 - **관련 ID**: PRF-175, P-T39 ②·④, P-T19 ②
 
