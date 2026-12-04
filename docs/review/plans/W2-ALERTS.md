@@ -100,7 +100,15 @@
 
 ### 시험 리뷰
 
-(리뷰 담당이 채운다)
+(시험 리뷰 담당 claude-w2alerts-testreview-5a20, 시험 커밋 2000428c9. 정적 시험 12개를 직접 돌려 통과 4·실패 8(V-T55 넷, V-T52 ⑪ 넷)을 확인했다. 계획 '실패 확인'의 새 15개 실패(⑫⑬ 일곱 + ⑪ 넷 + V-T55 넷)·기존 14개 통과·합계 29개는 시험 코드 개수와 맞다. 합성 시계열 시험의 경계(for 5분 직전·직후, 300초 `>`, 0.69·0.71, `or` 가림 함정, 라벨 정확 일치, `namespace`·`pod` 누출, 토픽 둘 중 하나·둘 다)는 올바른 까닭으로 잡는다. 고정 대기·아무것도 안 보는 시험은 없고, 정본 글 고침은 정본과 어긋나지 않으며 값을 옮겨 적지 않는다(정의 자리는 observability.md 한 곳, 나머지는 위치만 가리킴). 시험 이름에는 ID·세부 번호가 모두 있다. 아래는 보강할 점이다.)
+
+- **TR-01 (중간)** `ops-100-deployed.test.yaml` ⑫-3. SEV2 `payment_method_ref_no_key`가 `service="payment-svc"`·`label="pay"`에만 걸리는지는 합성 시계열로 가리지 않는다(정적 ⑪의 문자열 조각 확인뿐). 시험에 payment-svc만 있어, 식이 `service` 조건이나 `label` 조건을 빼도 통과한다. 반대로 SEV3가 payment-svc의 다른 라벨(예 `label="contact"`) NO_KEY 증가를 받는지도 시험이 없어, SEV3에서 payment-svc의 NO_KEY를 통째로 빼는 변이가 통과한다. 고칠 방향: 새 묶음에 (a) trust-svc `contact` NO_KEY 증가면 SEV2는 조용하고 SEV3 trust-svc만 운다, (b) payment-svc `label="contact"` NO_KEY 증가면 SEV2는 조용하고 SEV3 payment-svc가 5분 지속 뒤 운다를 더한다.
+- **TR-02 (낮음)** `local-alerts.test.mjs` ④. 기대 문구는 'pay NO_KEY는 로컬에서 아무 경보도 없다'인데 입력이 `0x4 1x60`(0에서 1로 한 번만 튐)이라 6분 시점에는 SEV3가 pay NO_KEY를 잘못 받아도 아직 울리지 않는다. 지금 잡는 것은 로컬에 SEV2(`for: 0m`)가 실린 경우뿐이다(원천 일치 ②와 ⑫-3이 따로 맡긴 하다). 고칠 방향: `pay` NO_KEY를 `0+1x60`처럼 계속 늘리고 8분에서도 payment-svc 경보가 없음을 본다.
+- **TR-03 (낮음)** `alert-rules.test.mjs` ⑪. (a) `OPS_ALERTS`의 `inv_ref_missing_rising` 조각 `label="pay"`는 계획이 허용한 '두 합을 더한다' 꼴(`label!="pay"`·`service!="payment-svc"`)을 구현이 고르면 거짓으로 실패한다. 동작은 ⑫-2·⑫-3이 이미 가리므로 조각에서 빼거나 정규식으로 느슨하게 한다. (b) 머리 주석 검사의 `'ci'`는 두 글자 조각이라 거의 아무 글에나 맞는다(`specific` 등). `local·ci·demo`를 한 덩이로 찾거나 '싣지 않는다'와 함께 찾는다.
+- **TR-04 (낮음)** `ops-100.test.yaml` ⑫-1 '한 번 튐'·⑬-2 '한 번만 늘고 멈춤'은 1분·5분·5분30초·6분·10분에서만 본다. 값이 보이는 동안(promtool v3.14는 창이 왼쪽 열림이라 4분 45초까지)의 4분 30초·4분 45초 평가가 없어 '`for`를 4분으로 줄이는' 변이는 이 묶음 혼자서는 못 잡는다(계속 늘어나는 묶음이 5분에서 잡으므로 합쳐서는 막힌다). 두 시각을 더하면 '한 번 튐' 의도가 직접 선다. 또 ⑫-1·⑬-2의 직후 경계가 6분이라 거칠다(발화는 5분 30초). 5분 30초에 firing 값을 하나 더 두면 `for` 경계가 반 분 안으로 좁혀진다.
+- **참고(Docker)** 리뷰 중 V-T55 ④를 한 번 돌려 봤다(promtool 컨테이너 한 번, 약 3초). 시작 전에 `D:/ticketpass-locks/docker`가 없음을 보았으나 잠금을 잡지 않았다. ④의 실패 까닭은 계획 '실패 확인'과 같다(`inv_ref_missing_rising` 기대 시계열이 없음).
+
+**판정: 고칠 것 있음** (TR-01은 반영 권장, TR-02~04는 가볍게 반영하거나 남김으로 돌려도 된다).
 
 ## 감독에게
 
@@ -126,3 +134,4 @@
 | --- | --- | --- | --- | --- |
 | plan | claude-w2alerts-plan-7c1e | claude-opus-5-5 | 2026-12-05T05:12+09:00 | 2026-12-05T05:45+09:00 |
 | test | claude-w2alerts-test-3b9d | claude-sonnet-5-5 | 2026-12-05T05:50+09:00 | 2026-12-05T06:25+09:00 |
+| review | claude-w2alerts-testreview-5a20 | claude-sonnet-5-5 | 2026-12-05T06:30+09:00 | 2026-12-05T06:55+09:00 |
