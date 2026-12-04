@@ -306,6 +306,24 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 - 기준 트리 다시 확인(제품 코드 없음, 단위만): `pnpm --filter @peaket/ticket-svc test test/account-merge-check-grpc.test.ts test/account-merge-reads.test.ts test/account-merge-start-wiring.test.ts test/migration-0025.test.ts` → 파일 4개 실패, 실행된 2개 중 2 실패. T9 ①·T10 ①은 전과 같은 단언 실패, T1~T6은 모듈 없음. 통합 파일은 고치지 않았으므로 통합 기준 실패 확인은 다시 돌리지 않았다. `tsc --noEmit`에서 새 오류는 없다(모듈 없음과 거기서 번진 암시적 any뿐).
 - RV-01·RV-02로 더하거나 고친 시험은 기준 트리에서 모듈 없음으로 돌지 않는다. 시험 담당은 구현을 쓰지 않으므로 틀린 구현(합계 상한·계정 ID 정렬)에서의 실패는 직접 보이지 못했다. 대신 각 시험의 기대 목록이 그 틀린 구현의 출력과 다름을 위 줄에 적었다(합계 상한은 101번째 입장 창 블록이 빠지고, 계정 ID 정렬은 `windowBlock(absorbedSmall, E1)`이 대표 계정 블록보다 앞에 온다). 구현 리뷰나 다시 보기에서 확인해 달라.
 
+### 시험 리뷰 다시 보기(claude-ticket-merge-test-review, 기준 `458160769`, 2026-12-05T03:12+09:00)
+
+고친 곳(`test/account-merge-check-grpc.test.ts`·`test/account-merge-start-wiring.test.ts`)만 읽었다. 시험은 돌리지 않았다(구현이 없다). 정규식은 node로 직접 돌려 확인했다.
+
+| 지적 | 결과 | 확인한 것 |
+| --- | --- | --- |
+| RV-01 | 해결 | T1-⑤ 둘째: 흡수 계정 표 정확히 100장(공연이 7일 뒤라 입장 창 밖, 결제자 제3 계정) + 대표 계정 입장 창 회차 1개 → 101개 블록 전체를 `toEqual`로 단언한다. 두 사유 합계로 100에서 자르면 마지막 입장 창 블록이 빠져 실패하고, 100장 경계도 겸한다. T1-⑤ 셋째: 대표 계정 입장 창 회차 101개(무작위 UUID, 심은 차례와 다름) → 회차 ID 오름차순 앞 100개만. 입장 창에 상한이 없거나 정렬 없이 자르는 구현은 실패한다. 둘 다 정본 값 100·101을 숫자로 적었다. |
+| RV-02 | 해결 | T3-②만 계정 ID를 `…b1ff`(대표)·`…b100`(흡수)로 뒤집었다. 입장 창 블록을 (계정 ID, 회차 ID)로 정렬하는 구현은 `windowBlock(absorbedSmall, E1)`이 대표 블록보다 앞에 와 실패한다. 회차 ID만 정렬하는 구현도 E1이 가장 작아 계속 실패한다. 두 계정 ID와 E1~E3 모두 올바른 UUID 모양이다. 다른 T3 시험은 기존 상수를 써서 영향 없다. |
+| RV-03 | 해결 | T4-① 표에 공백만(`'   '`)과 T4-② 표에 공백 붙은 같은 값(`` ` ${PRIMARY}	` ``)이 들어가 INVALID_ARGUMENT와 읽기 호출 0을 그대로 단언한다. 정규화 앞에서 견주는 구현은 읽기를 부르고 빈 목록을 주므로 실패한다. |
+| RV-04 | 해결(낮음 부작용 하나, RV-06) | 새 정규식 `/\berr\s*(?::(?!\s*errorSummary\()|[,}])/`: `{ err }`·`{ err: err }`·`{ e: err }`·`{ error: err }`는 걸리고, `{ method, err: errorSummary(err) }`(한 줄·여러 줄)·`(method, err) =>`는 걸리지 않음을 확인했다. `errorSummary` 속 `err`(`\berr` 뒤가 `o`)도 오탐하지 않는다. 제안 꼴과 다르게 '키 err의 값이 errorSummary( 호출이 아님'을 직접 막는 꼴이라 더 짧고 정확하다. 판단에 동의한다. |
+| RV-05 | 해결 | T3-④ 곁에 흡수 계정 보유 입장 창 안 REFUNDED 표 → `ABSORBED_HAS_TICKETS`만. 끝난 상태 제외가 흡수 계정에도 적용되는지 가른다. |
+
+**새로 본 지적**
+- RV-06 (낮음, 막지 않음) `test/account-merge-start-wiring.test.ts` 새 정규식: 처리기 콜백 인자에 타입을 적으면(`(method: string, err: unknown) =>`) `err:` 뒤가 `errorSummary(`가 아니라서 오탐으로 실패한다(node로 확인). 계약 타입(`onError`)에서 추론되므로 타입을 적을 필요가 없고 계획 §4 예시도 타입이 없다. 구현 담당이 인자 타입을 적지 않으면 되고, 시험 담당이 원하면 `(?!\s*(?:errorSummary\(|unknown\b))`로 좁혀도 된다. 시험 고정을 막지 않는다. 구현 지시문에 '콜백 인자에 타입을 적지 않는다' 한 줄을 넣으면 충분하다.
+- 새 빈틈은 더 없다. 더한 시험들은 모두 기준 트리에서 모듈 없음으로 돈다(시험 담당이 적은 대로이며 단언 실패 증명은 T8·T9·T10이 이미 한다). 틀린 구현(합계 상한·계정 ID 정렬)에서의 실패는 기대 목록과 그 구현의 출력이 다름을 위에서 손으로 대조해 확인했다.
+
+**판정**: 통과, 시험 고정. (RV-06은 고정 뒤 구현 지시문으로 처리하는 낮음 한 건.)
+
 ### 구현 리뷰
 
 (구현 리뷰 담당, 새 세션, ADR-0381)
@@ -320,4 +338,4 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 | --- | --- | --- | --- | --- |
 | plan | claude-ticket-merge-plan | claude-opus-5-5 | 2026-12-05T02:25+09:00 | 2026-12-05T02:39+09:00 |
 | test | claude-ticket-merge-test | claude-opus-5-5 | 2026-12-05T02:41+09:00 | 2026-12-05T03:03+09:00 |
-| review | claude-ticket-merge-test-review | claude-sonnet-5-5 | 2026-12-05T02:56+09:00 | 2026-12-05T03:02+09:00 |
+| review | claude-ticket-merge-test-review | claude-sonnet-5-5 | 2026-12-05T02:56+09:00 | 2026-12-05T03:12+09:00 |
