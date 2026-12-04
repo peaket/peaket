@@ -58,6 +58,8 @@
 - 결과 신호: `DataRequestsDeps`에 선택 포트 `extractSignals?: { extracted(result: 'ok' | 'source-error' | 'out-of-scope' | 'over-limit' | 'storage-error'): void }`. `#extract`가 승인 안 뽑기·다시 뽑기 모두에서 한 번 부른다 — 원천 실패는 `AuthorityExtractionFailed.result`, 원천이 `undefined`(배선 없음)는 `source-error`, 파일 저장소·문서 기록(판 비교 false 포함) 실패는 `storage-error`. 판 비교에서 진 것은 실패가 아니라 다른 파드가 이긴 것이라 `ok`도 세지 않는다 [가정].
 - 감사: EXTRACTED 감사 사건은 지금처럼 판 비교에 이긴 쪽만 한 번. 선점 저장은 감사 사건을 만들지 않는다(상태가 바뀌지 않는다).
 
+- 감독 덧붙임(2026-12-05, 시험 리뷰 TR-01): `retryExtractions`가 돌려주는 `picked`는 선점에 이긴 건 수다. 추출기가 배선되지 않아 `undefined`면 그 건은 `failed`로 세고 결과 값은 `source-error`다.
+
 #### 3.2 정비 작업과 조립
 
 - `src/jobs/data-request-extract-retry.ts`: `DataRequestExtractRetryJob(dataRequests, logger, { intervalMs = 5 * 60_000 })`, `start()`·`stop()`·`runOnce()`(시험이 부른다). 한 바퀴가 겹치지 않게(앞 바퀴가 안 끝났으면 건너뜀). 실패는 `warn` 한 줄(`event`·오류 이름만).
