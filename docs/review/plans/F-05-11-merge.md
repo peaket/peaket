@@ -368,6 +368,27 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 - **IR-03**: Docker 잠금 창 안 일회용 PostgreSQL 18(마이그레이션 뒤 합성 20만 장)에서 두 질의의 `EXPLAIN (ANALYZE, BUFFERS)`와 `EXPLAIN (GENERIC_PLAN)`을 떴다. 두 칸 인덱스로도 결제자 쪽은 `Bitmap Index Scan on ticket_payer_account_idx`(`Index Cond`는 첫 칸), 일반 계획도 같은 모양이다. data.md §5.1 두 줄에 적었다.
 - **IR-04**: identity.md ticket 줄과 asvs/auth.md 받는 쪽 줄이 계획 파일을 가리키던 곳을 계약 `ticket.proto`·`domain/account-merge.ts`·data.md §5.1·identity 클라이언트 코드로 바꾸고, 남은 틈(입장 시작 기준)은 정본 줄에 직접 적었다. data.md §5.1 줄의 상한 자리도 계획 대신 `MERGE_BLOCKS_PER_REASON_MAX`를 가리킨다.
 
+#### 다시 보기(구현 리뷰 담당, 2026-12-05T03:40+09:00)
+
+고친 곳만 봤다: `git diff 758fc93e9..9a5af6704`(시험 `9e6089e9e`, 구현 `9a5af6704`), 위 두 '지적 반영' 절과 '시험 결과'. 돌린 것: `test/migration-0025.test.ts`(3개 통과), `node tools/ci/migration-check.mjs check`(통과). Docker는 쓰지 않았다.
+
+| 지적 | 결과 | 확인한 것 |
+| --- | --- | --- |
+| IR-01 | 해결(남은 몫 하나는 정리 목록) | 실행기 `statementsOf`(`packages/platform/src/migrations.ts` 114~121행)는 표시 줄을 떼고 `--> statement-breakpoint`로 나눠, 실행 고리(352~380행)가 문장마다 따로 `client.query`를 보낸다(문장마다 `lock_timeout` 재시도). 앞 문장은 주석 + `DROP INDEX CONCURRENTLY IF EXISTS` 한 문장이라 암묵 트랜잭션이 생기지 않는다. 처음 실행은 인덱스가 없어 DROP이 알림만 내고 CREATE가 만든다. 실행기는 파일의 모든 문장이 성공한 뒤에만 기록하므로 끊긴 뒤 다시 돌 때만 DROP이 INVALID 인덱스를 지운다. CREATE 성공 뒤 기록 전에 죽은 드문 경우도 쓸 수 있는 인덱스를 지우고 다시 만들 뿐이라 안전하다. `migration-check.mjs`는 DROP·CREATE CONCURRENTLY 모두 첫 줄 표시 파일이라 받는다. IR-01 ①(실행기가 읽은 문장 목록)·②(`indisvalid` 흉내 뒤 다시 적용)가 이 꼴을 직접 잡는다. **남은 몫**: 실행기의 문장 시간 상한(기본 30초)은 그대로라 운영 규모에서 CREATE가 매번 끊기면 이제 조용히 지나가지 않고 잡이 실패한다(바른 쪽). 운영 환산 실행 시간(devops §7.3)은 3,500만 장 측정 때 함께 재고, 넘으면 정비 시간 지정이나 `statementTimeoutMs` 조정. 정리 목록 |
+| IR-02 | 해결 | SQL·`schema.ts`가 `(payer_account_id, event_id)`로 같다. data.md §5.1 결제자 줄의 증거는 `Bitmap Index Scan on ticket_payer_account_idx`이고 `Index Cond`가 첫 칸뿐이라 두 칸 인덱스를 첫 칸 범위로 쓴다. 결제자 한 사람의 표는 적어 둘째 칸이 붙어도 읽는 페이지가 거의 늘지 않는다. '후기 자격' 줄은 같은 인덱스를 가리킨다. 계획 증거는 Docker 실행 결과라 이 리뷰가 다시 뜨지 않았다 |
+| IR-03 | 해결 | 두 줄에 `EXPLAIN (GENERIC_PLAN)`이 `ANALYZE`와 같은 모양이라고 적었다. 3,500만 장 측정이 아직인 것은 그대로 적혀 있다 |
+| IR-04 | 해결 | identity.md 132행은 계약·`domain/account-merge.ts`·data.md §5.1을 가리키고, 남은 틈(입장 시작을 `event_starts_at`으로 봄, ADR-0051 결정 10과 다름)과 purchase-svc 미구현을 정본 줄에 직접 적었다. asvs/auth.md 268행은 identity 클라이언트 코드를 가리킨다. data.md 줄은 상한 값을 옮겨 적지 않고 코드 상수 자리를 가리킨다. 계획 파일을 규칙 자리로 가리키는 곳이 남지 않았다 |
+| IR-05 | 넘김 | 감독 결정대로 정리 목록 |
+
+**T8-① 한 번 실패(세 파일 함께 돈 첫 실행, 488ms)에 대한 판단**
+- 시작 순서·포트·실제 시계 쪽은 까닭으로 보기 어렵다. `start()`는 gRPC 서버를 연 뒤에 돌아오고(`await startGrpcServer`), 시험은 그 뒤에 부른다. 포트는 gRPC 0번(운영체제가 고름)이다. 표의 시작은 1시간 전·7일 뒤라 실제 시계가 조금 흔들려도 경계에 닿지 않는다. 시험의 기한은 5초라 488ms 실패는 기한 초과가 아니다. 입장 기록 마감 반복은 `PEAKET_CORE_HTTP_URL`이 없어 켜지지 않아 회차를 먼저 닫을 수 없다. 통합 파일은 각자 컨테이너를 띄우므로 IR-01 ②의 인덱스 조작이 T8 DB에 닿지 않는다.
+- **가장 그럴듯한 까닭(추정, Docker 없이 확인 못 함)**: ticket-svc DB 풀은 `profile: 'hot'`(`start.ts` 125행)이라 새 연결 대기 한도가 100ms다(`packages/platform/src/database.ts` 18행). T8-①은 그 서버의 첫 병합 확인이고, 유스케이스가 두 질의를 `Promise.all`로 함께 보내 쉬는 연결이 없으면 새 연결 둘을 맺는다. 세 파일이 함께 돌아 PostgreSQL 컨테이너 셋과 마이그레이션이 CPU를 다툴 때 연결 맺기가 100ms를 넘으면 'timeout exceeded when trying to connect'로 저장소가 던지고 처리기가 `INTERNAL`을 준다. 실패 로그는 시험이 모아 두는 `logs` 배열에만 남아 출력이 없었던 것과도 맞는다. 뒤 시험(②~④)은 풀에 쉬는 연결이 남아 통과한다(쉬는 한도 10초).
+- 판정: 제품 결함은 아니다. 연결을 못 받으면 막는 쪽(`INTERNAL` → identity 503)으로 가고, 운영에서는 다른 요청이 풀을 데워 둔다. 시험 쪽 흔들림이다. **IR-06(낮음, 그 밖, 정리 목록)**: T8(`test-int/account-merge-start.int.test.ts`)이 실패 때 원인을 보이지 않는다. ① 단언 실패 메시지에 `logs`의 'AccountMergeCheckService 처리 실패' 줄을 함께 싣거나 ② `beforeAll`에서 한 번 예열 호출을 한다(①이 원인을 남겨 더 낫다). 시험 담당 몫이고, 고정 시험이라 이 묶음을 막지 않는다.
+
+**처리 절차 메모(감독)**: ADR-0381 결정 6의 '시험 리뷰 담당이 재현 시험만 짧게 본다' 단계(`Role: review`, `Review-Of: test`)가 이 계획 파일에 기록되어 있지 않다. 이 다시 보기에서 IR-01 ①②·IR-02 ①·T7-⑧·T10-①의 단언이 고친 꼴을 가르는지(지금 구현 앞에서 3개·2개 단언 실패를 적었다) 읽어 확인했지만, 역할이 다르므로 합치기 전 손 확인에서 볼 것.
+
+**판정**: 합쳐도 된다. IR-01~04 모두 해결, 새 높음·보안·통과 기준 지적 없음(새 지적은 IR-06 낮음 하나, IR-01 남은 몫과 함께 정리 목록).
+
 ## 시험 결과
 
 구현 담당 `claude-ticket-merge-impl`(claude-opus-5-5), 2026-12-05. 시험 파일은 고치지 않았다(고정 커밋 `7450d852e`, 리뷰 반영 시험 `9e6089e9e` 그대로). 시험 이의 없음. 아래는 구현 리뷰 반영(IR-01~04) 뒤 다시 돌린 값이다.
@@ -394,4 +415,4 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 | test | claude-ticket-merge-test | claude-opus-5-5 | 2026-12-05T02:41+09:00 | 2026-12-05T03:27+09:00 |
 | review | claude-ticket-merge-test-review | claude-sonnet-5-5 | 2026-12-05T02:56+09:00 | 2026-12-05T03:12+09:00 |
 | impl | claude-ticket-merge-impl | claude-opus-5-5 | 2026-12-05T03:04+09:00 | 2026-12-05T03:36+09:00 |
-| review | claude-ticket-merge-impl-review | claude-opus-5-5 | 2026-12-05T03:14+09:00 | 2026-12-05T03:21+09:00 |
+| review | claude-ticket-merge-impl-review | claude-opus-5-5 | 2026-12-05T03:14+09:00 | 2026-12-05T03:39+09:00 |
