@@ -1,2 +1,9 @@
 {
+  "services/purchase-svc/migrations/0048_compensation_failure_case.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "PRF-175-FIX D14 보상 실패 CS 건 후보의 부분 색인(ADR-0423 결정 9, 계획 docs/review/plans/PRF-175-FIX.md 시험 이의 13 감독 결정 (가)). order_compensation은 발권 전 보상 주문만 담는 작은 표라 트랜잭션 안 색인의 쓰기 잠금이 짧고, 0044 ticket_issue_job 부분 색인과 같은 꼴이며, 스키마 시험(FX-14 세부 7)이 칸 추가와 색인을 한 트랜잭션 파일로 고정한다",
+    "expiresAt": "2027-06-30"
+  }
 }
