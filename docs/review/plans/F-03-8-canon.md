@@ -291,7 +291,17 @@ GRANT SELECT(ts, client_ip, user_agent, account_id) ON access_log.access_log TO 
 
 ## 시험 결과
 
-(구현 담당이 채운다)
+- 구현(claude-console-F-03-8-canon-impl, 2026-12-05, 시험 파일 넷은 고치지 않음): proto 넷(§4.1 표대로, `service AuthorityDataService` 바로 위 `// 부르는 쪽: ops-svc만(…)` — TR-01), 계약 생성물, proto README §1·§2·§3·변경 기록, 메시 원천 네 줄과 `--write`(바뀐 생성물은 `policies.yaml` 하나, `meshless-networkpolicies.yaml`은 ops-svc가 이미 네 포트에 들어 그대로), `002_users.sql` 두 줄과 머리 주석, 접속기록 README, 검사 도구(만들기 줄 하나와 '그 사용자의 GRANT 줄 목록이 정확히 네 칸 그 한 줄'을 한 번에 보아 막음 줄 하나), ADR-0430, 정본(control-tower §9 세 행·§13·§14 C-T77·C-T78·§15·§16, asvs control-tower 8.2.2·13.1.1·13.2.2·14.2.4·16.2.5, data.md 사용자 목록·§6 예외, observability §9, secrets-and-keys, architecture §3.2, guidelines §8.1), 장부 다시 만들기.
+- 계약: `contracts gen` → `gen:check` '생성물이 계약과 같다', `contracts test` 13파일 51개 통과(①②③ 포함), `typecheck`·`build` 오류 0. `api-client gen` 뒤 `git status` 차이 없음, `gen:check` 같음, `api-client test` 10파일 119개 통과.
+- 계약을 읽는 서비스: `turbo run typecheck` ops-svc·identity-svc·purchase-svc·payment-svc·core-svc(다섯 모두 캐시 없이 실행) 17작업 성공.
+- 메시: `mesh-policies.mjs --check` 0, `node --test "deploy/platform/mesh/test/*.test.mjs"` 29개 통과(④·MS-03·MS-08·MS-09 포함), `tools/ci/mesh-policies.test.mjs` 15개 통과.
+- 접속기록·문서: `access-log-config.mjs` 0(통과), `node --test tools/ci/access-log-config.test.mjs tools/ci/f038-canon-docs.test.mjs` 14개 통과(⑤⑥⑦ 포함). `eslint tools/ci/access-log-config.mjs`·`node --check` 통과, `pnpm lint` 0.
+- `node --test "tools/ci/*.test.mjs"`: 1311개 중 통과 1299·실패 7. 실패는 `claude-hooks.test.mjs` 여섯(CH-02 ②·CH-04 ①②·CH-05 ①·CH-12 ①②)과 `gateway-routes.test.mjs` D-T42 ①②로, 계획 게이트 6이 적은 이미 있던 실패와 같고 이 묶음 파일을 읽지 않는다.
+- 장부: 다시 만들기 전후 `docs/review/ledger/README.md`는 항목 4362 → 4370, 빈칸 369 → 377(control-tower B 54 → 62)만 바뀌었다. 늘어난 여덟은 C-T77 ①~④·C-T78 ①~④이고 다른 상태 수는 그대로다(보안 추적 표에는 경로·자료 주인 서비스 이름을 넣지 않고 말로 적었다). `ledger.mjs --check` '장부가 맞다(항목 4370개, 빈칸 377, ID만 959, 미검증 15)'.
+- 문서·기록: `python -I -X utf8 tools/doc-check/check_all.py` 오류 0·경고 14(이 묶음 파일의 경고 0), `records.mjs --check` '기록 표가 맞다'.
+- 계약 깨짐: `contract-breaking.mjs --target origin/develop`은 openapi·Avro만 마지막 출시 태그 v0.2.0과 견주고 proto는 보지 않는다(해당 없음). openapi는 이 묶음이 바꾸지 않았고 그 검사의 openapi 실패(v0.2.0 대비)는 develop에 이미 있는 것이다.
+- ADR 번호: 2026-12-05 04:4x에 `git fetch origin develop`(7a7589335) 뒤 `docs/adr/` 끝은 0429, 0430 없음. 같은 develop에서 이 묶음 파일과 겹치는 것은 `docs/data.md` 하나다(합칠 때 두 곳만 다시 붙인다, §7).
+- 남은 것: `services/ops-svc/test-int/access-log-retention.int.test.ts`는 새 비밀번호 자리를 바꾸지 않아 `${PEAKET_AL_AUTHORITY_READER_PASSWORD}` 글자가 그대로 비밀번호가 된다. 칸 단위 GRANT와 행 정책 아래 읽기는 Docker로 확인하지 않았다(§8 3, `-ops` 몫).
 
 ## 검증
 
@@ -304,3 +314,4 @@ GRANT SELECT(ts, client_ip, user_agent, account_id) ON access_log.access_log TO 
 | plan | claude-console-F-03-8-canon-plan | claude-opus-5-5 | 2026-12-05T03:26+09:00 | 2026-12-05T03:44+09:00 |
 | test | claude-console-F-03-8-canon-test | claude-opus-5-5 | 2026-12-05T03:45+09:00 | 2026-12-05T03:58+09:00 |
 | review | claude-console-F-03-8-canon-test-review | claude-sonnet-5-5 | 2026-12-05T03:58+09:00 | 2026-12-05T03:59+09:00 |
+| impl | claude-console-F-03-8-canon-impl | claude-opus-5-5 | 2026-12-05T04:00+09:00 | 2026-12-05T04:47+09:00 |

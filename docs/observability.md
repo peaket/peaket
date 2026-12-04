@@ -695,6 +695,7 @@ flowchart LR
   | `al_ingest` | `access_log_otel`에 `INSERT`만 | 에이전트 수집기의 ClickHouse exporter |
   | `al_admin_reader` | `access_log`의 `SELECT` 중 `is_admin = 1` 줄만(행 정책 `admin_rows_only`) | ops-svc의 관리 계정 2년 사본 |
   | `al_investigation` | `access_log`의 `SELECT`만 | 적법한 영장을 확인한 수사 대응(POL-025) |
+  | `al_authority_reader` | `access_log`의 네 칸(`ts`·`client_ip`·`user_agent`·`account_id`) `SELECT`만. 다른 칸·`access_log_otel`·다른 DB 권한은 없다 | 승인된 수사기관 자료 요청의 시스템 추출(ops-svc 추출 어댑터, [ADR-0430](adr/0430-authority-data-extraction-sources.md)) |
   | `al_purger` | `access_log`·`access_log_otel`의 `ALTER TABLE`만(파티션 `DROP PARTITION` 포함)과 `system.parts`의 `SELECT`만. 접속기록 행 `SELECT`·다른 DB 권한은 없다 | 보존 만료 파기 작업(`tools/local/access-log-jobs.mjs --purge`) |
   | `al_migrator` | `ALTER`·`DROP`·`CREATE TABLE` | 표·TTL을 바꾸는 마이그레이션 |
   - **ClickHouse 24.12의 한계(2026-11-25 확인)**: `DROP PARTITION`만 허용하는 세부 권한이 없고 `ALTER`가 `ALTER DELETE`(임의 행 삭제)·`ALTER TTL`(보존 연장)·칼럼 변경을 함께 포함한다. 그래서 `al_purger`의 `ALTER`는 파티션보다 넓다. 이 자격은 파기 작업에만 주고 `al_admin_reader`·`al_ingest`와 분리하며, 파기 작업의 실행 기록(누가·언제·어느 파티션)을 감사에 남겨 오용을 찾는다. 더 좁은 권한이 생기면 그때 바꾼다.
