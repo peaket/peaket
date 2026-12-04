@@ -5,13 +5,13 @@ import { SesMailTransport } from '../src/modules/notify/adapters/ses-mail-transp
 import { SolapiSmsTransport } from '../src/modules/notify/adapters/solapi-sms-transport.js';
 
 const ALLOW = testRecipientAllowlistFromEnv({
-  PEAKET_NOTIFY_TEST_ALLOWLIST: '010 3276 6448, GHWND6448@GMAIL.COM',
+  PEAKET_NOTIFY_TEST_ALLOWLIST: '010 0000 0001, ALLOWED.FAN@PEAKET.TEST',
 })!;
 
 describe('PEAKET_NOTIFY_TEST_ALLOWLIST', () => {
   test('전화번호는 숫자만, 메일은 소문자로 정규화하고 빈 값은 제한 없음이다', () => {
-    expect([...ALLOW.phones]).toEqual(['01032766448']);
-    expect([...ALLOW.emails]).toEqual(['ghwnd6448@gmail.com']);
+    expect([...ALLOW.phones]).toEqual(['01000000001']);
+    expect([...ALLOW.emails]).toEqual(['allowed.fan@peaket.test']);
     expect(testRecipientAllowlistFromEnv({})).toBeUndefined();
     expect(testRecipientAllowlistFromEnv({ PEAKET_NOTIFY_TEST_ALLOWLIST: ' , ' })).toBeUndefined();
     expect(() => testRecipientAllowlistFromEnv({ PEAKET_NOTIFY_TEST_ALLOWLIST: 'not-an-email@' })).toThrow(/메일/);
@@ -35,7 +35,7 @@ describe('PEAKET_NOTIFY_TEST_ALLOWLIST', () => {
         },
       },
     });
-    await transport.send({ to: 'GHWND6448@gmail.com', subject: 's', body: 'b', headers: {}, messageKey: 'k-1' });
+    await transport.send({ to: 'ALLOWED.FAN@peaket.test', subject: 's', body: 'b', headers: {}, messageKey: 'k-1' });
     expect(sent).toHaveLength(1);
     await expect(
       transport.send({ to: 'other@example.com', subject: 's', body: 'b', headers: {}, messageKey: 'k-2' }),
@@ -60,7 +60,7 @@ describe('PEAKET_NOTIFY_TEST_ALLOWLIST', () => {
         };
       },
     });
-    await transport.send({ to: '010-3276-6448', body: 'b', messageKey: 'k-1' });
+    await transport.send({ to: '010-0000-0001', body: 'b', messageKey: 'k-1' });
     expect(sent).toHaveLength(1);
     await expect(transport.send({ to: '010-0000-0000', body: 'b', messageKey: 'k-2' })).rejects.toMatchObject({
       kind: 'PERMANENT',
