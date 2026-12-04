@@ -345,3 +345,284 @@ test('LCH-220 ㉔ 좌석맵 몸짓은 움직임 4px 안쪽이 누르기이고 �
   assert.equal(IDLE.pointers.size, 0, 'IDLE_GESTURE의 포인터가 바뀌었다');
   assert.equal(IDLE.start, null, 'IDLE_GESTURE의 시작점이 바뀌었다');
 });
+
+// ─── 3차-나(LCH-220 ㉕·㉖): 레이어 [상태]의 경합 표시와 [경합]·[이탈]의 값·단계 ───
+// 정본: docs/features/forensic-replay.md §3.4 '레이어 값'(경합 표시 앞뒤 1초 양 끝 포함, [경합] 재생 시각까지 CONFLICT 홀드 시도 수,
+// [이탈] 체크포인트와 같은 좌석 상태 바꾸기로 센 끝난 홀드 기준 비율, 단계와 이름). 계획 §18.3 ㉕·㉖·§18.4 레이어 함수 모양.
+// 기대값은 이 시험 안의 전 행 셈이다. 사건 종류 값은 정본 §4.1 표(HOLD_TRY 2·HOLD_END 3·PAY_TRY 4·SALE 5·PAY_FAIL 6)에서 쓴다.
+const EV = { HOLD_TRY: 2, HOLD_END: 3, PAY_TRY: 4, SALE: 5, PAY_FAIL: 6 };
+// 정본 §3.4 '레이어 값'의 단계 이름
+const CONFLICT_LABELS = ['경합 없음', '경합 1회', '경합 2~3회', '경합 4회 이상'];
+const ABANDON_LABELS = ['끝난 홀드 없음', '이탈 50% 미만', '이탈 50% 이상 90% 미만', '이탈 90% 이상'];
+// 작은 합성 파일에서 견줄 재생 시각 다섯 곳(계획 §18.3 ㉕·㉖): 로비 처음·판매 시작 1ms 앞·판매 시작·가운데·시간창 끝
+const PLAYHEADS = [-600_000, -1, 0, 60_000, 120_000];
+
+/** 시험 행을 시각 차례로 놓고 keep을 같은 차례로 맞춘다(행마다 keep 값을 함께 적는다) */
+function layerColumns(rows) {
+  const sorted = rows.map((row, i) => ({ row, i })).sort((a, b) => a.row.t_ms - b.row.t_ms || a.i - b.i);
+  return {
+    columns: columnsFromRows(sorted.map(({ row }) => {
+      const { keep: _keep, ...rest } = row;
+      return rest;
+    })),
+    keep: Uint8Array.from(sorted.map(({ row }) => (row.keep === 0 ? 0 : 1))),
+  };
+}
+
+const isConflict = (columns, keep, i, seatCount) =>
+  keep[i] === 1 && columns.kind[i] === EV.HOLD_TRY && columns.result[i] === RESULT.CONFLICT && columns.seat[i] !== NO_SEAT && columns.seat[i] < seatCount;
+
+/** 시험 안의 셈: 재생 시각 앞뒤 1초(양 끝 포함) 안에 CONFLICT 홀드 시도가 있는 좌석 1 */
+function marksOf(columns, keep, seatCount, playhead) {
+  const out = new Array(seatCount).fill(0);
+  for (let i = 0; i < columns.t_ms.length; i += 1) {
+    if (isConflict(columns, keep, i, seatCount) && Math.abs(columns.t_ms[i] - playhead) <= 1_000) out[columns.seat[i]] = 1;
+  }
+  return out;
+}
+
+/** 시험 안의 셈: 재생 시각까지(포함) CONFLICT 홀드 시도 수 */
+function conflictsOf(columns, keep, seatCount, playhead) {
+  const out = new Array(seatCount).fill(0);
+  for (let i = 0; i < columns.t_ms.length; i += 1) {
+    if (isConflict(columns, keep, i, seatCount) && columns.t_ms[i] <= playhead) out[columns.seat[i]] += 1;
+  }
+  return out;
+}
+
+/**
+ * 시험 안의 셈(정본 §3.4 [이탈]): 재생 시각까지 keep 1 행에 체크포인트와 같은 좌석 상태 바꾸기를 처음부터 적용한다.
+ * 빈 좌석 → 홀드 수, 결제 중 → 판매 수를 세고, 재생 시각에 홀드·결제 중이면 홀드 수에서 1을 뺀다. 끝난 홀드가 없으면 NaN
+ */
+function abandonOf(columns, keep, seatCount, playhead) {
+  const EMPTY = 0;
+  const HELD = 1;
+  const PAYING = 2;
+  const SOLD = 3;
+  const state = new Array(seatCount).fill(EMPTY);
+  const holds = new Array(seatCount).fill(0);
+  const sales = new Array(seatCount).fill(0);
+  for (let i = 0; i < columns.t_ms.length && columns.t_ms[i] <= playhead; i += 1) {
+    const seat = columns.seat[i];
+    if (keep[i] !== 1 || seat === NO_SEAT || seat >= seatCount) continue;
+    const kind = columns.kind[i];
+    if (kind === EV.HOLD_TRY && columns.result[i] === RESULT.HELD) {
+      if (state[seat] === EMPTY) {
+        state[seat] = HELD;
+        holds[seat] += 1;
+      }
+    } else if (kind === EV.HOLD_END) {
+      if (state[seat] === HELD) state[seat] = EMPTY;
+    } else if (kind === EV.PAY_TRY) {
+      if (state[seat] !== SOLD) state[seat] = PAYING;
+    } else if (kind === EV.SALE) {
+      if (state[seat] === PAYING) {
+        state[seat] = SOLD;
+        sales[seat] += 1;
+      }
+    } else if (kind === EV.PAY_FAIL) {
+      if (state[seat] === PAYING) state[seat] = EMPTY;
+    }
+  }
+  return holds.map((count, seat) => {
+    const ended = count - (state[seat] === HELD || state[seat] === PAYING ? 1 : 0);
+    return ended <= 0 ? Number.NaN : Math.max(0, ended - sales[seat]) / ended;
+  });
+}
+
+const conflictStep = (count) => (count === 0 ? 0 : count === 1 ? 1 : count <= 3 ? 2 : 3);
+const abandonStep = (ratio) => (Number.isNaN(ratio) ? 0 : ratio < 0.5 ? 1 : ratio < 0.9 ? 2 : 3);
+const stepRows = (values, step, labels) => labels.map((label, bucket) => ({ bucket, label, count: values.filter((v) => step(v) === bucket).length }));
+
+/** 비율 배열 견주기: NaN은 NaN끼리, 수는 1e−9 안 */
+function nearRatios(actual, expected, label) {
+  assert.equal(actual.length, expected.length, `${label} 길이`);
+  for (let seat = 0; seat < expected.length; seat += 1) {
+    if (Number.isNaN(expected[seat])) assert.ok(Number.isNaN(actual[seat]), `${label} 좌석 ${seat}: 값이 없어야(NaN) 하는데 ${actual[seat]}`);
+    else near(actual[seat], expected[seat], `${label} 좌석 ${seat}`);
+  }
+}
+
+const smallScenario = () => generateScenario({ ...defaultParams('concert', 'fx-220-small'), ...SMALL });
+
+test('LCH-220 ㉕ 경합 표시는 재생 시각 앞뒤 1초 양 끝을 넣고 [경합]은 재생 시각까지의 CONFLICT 홀드 시도 수를 네 단계로 센다', () => {
+  const T = 10_000;
+  const conflict = (t_ms, seat, extra = {}) => ({ t_ms, kind: EV.HOLD_TRY, seat, section: 0, result: RESULT.CONFLICT, session: 1, ...extra });
+  // 좌석 0은 t − 1,000, 좌석 4는 t + 1,000(끝 양쪽을 따로 둔다), 좌석 1은 t − 1,001, 좌석 5는 t + 1,001.
+  // 좌석 2는 결과 HELD, 좌석 3은 keep 0, 좌석 6은 결과 LIMIT, 좌석 7은 HOLD_TRY가 아닌 결과 CONFLICT, 좌석 없음·좌석 수 밖 행도 둔다
+  const { columns, keep } = layerColumns([
+    conflict(T - 1_000, 0),
+    conflict(T + 1_000, 4),
+    conflict(T - 1_001, 1),
+    conflict(T + 1_001, 5),
+    conflict(T, 2, { result: RESULT.HELD }),
+    conflict(T, 3, { keep: 0 }),
+    conflict(T, 6, { result: RESULT.LIMIT }),
+    conflict(T, 7, { kind: EV.PAY_TRY }),
+    conflict(T, NO_SEAT),
+    conflict(T, 99),
+  ]);
+  const seats = 8;
+  // 시험 안의 셈을 먼저 본다(빈 결과가 통과로 새지 않게)
+  assert.deepEqual(marksOf(columns, keep, seats, T), [1, 0, 0, 0, 1, 0, 0, 0], '시험 안의 셈: 재생 시각 t');
+  assert.deepEqual(marksOf(columns, keep, seats, T - 1), [1, 1, 0, 0, 0, 0, 0, 0], '시험 안의 셈: t − 1ms');
+  assert.deepEqual(marksOf(columns, keep, seats, T + 1), [0, 0, 0, 0, 1, 1, 0, 0], '시험 안의 셈: t + 1ms');
+
+  const contentionMarks = need('contentionMarks');
+  const conflictCounts = need('conflictCounts');
+  const conflictBucket = need('conflictBucket');
+  const layerRows = need('layerRows');
+
+  const keepBefore = Array.from(keep);
+  const marks = contentionMarks(columns, keep, seats, T);
+  assert.ok(marks instanceof Uint8Array, 'contentionMarks는 Uint8Array를 낸다');
+  // 앞뒤 1초 양 끝(t ± 1,000)은 들고 1ms 밖(t ± 1,001)은 빠진다. 결과 HELD·LIMIT, keep 0, HOLD_TRY 아닌 행은 세지 않는다
+  assert.deepEqual(Array.from(marks), [1, 0, 0, 0, 1, 0, 0, 0], '재생 시각 t');
+  // 재생 시각을 1ms 옮기면 양 끝이 한 칸씩 밀린다(재생 시각 뒤 1초도 넣는다)
+  assert.deepEqual(Array.from(contentionMarks(columns, keep, seats, T - 1)), [1, 1, 0, 0, 0, 0, 0, 0], 't − 1ms');
+  assert.deepEqual(Array.from(contentionMarks(columns, keep, seats, T + 1)), [0, 0, 0, 0, 1, 1, 0, 0], 't + 1ms');
+  assert.deepEqual(Array.from(keep), keepBefore, '받은 keep을 바꾸지 않는다');
+
+  // [경합]: 재생 시각까지(그 시각 포함). t + 1,000의 좌석 4는 재생 시각이 t + 1,000이면 들고 t + 999면 빠진다
+  const counts = conflictCounts(columns, keep, seats, T + 1_000);
+  assert.ok(counts instanceof Uint32Array, 'conflictCounts는 Uint32Array를 낸다');
+  assert.deepEqual(Array.from(counts), [1, 1, 0, 0, 1, 0, 0, 0], '재생 시각 t + 1,000');
+  assert.deepEqual(Array.from(conflictCounts(columns, keep, seats, T + 999)), [1, 1, 0, 0, 0, 0, 0, 0], '재생 시각 t + 999');
+  assert.deepEqual(Array.from(conflictCounts(columns, keep, seats, T + 1_001)), [1, 1, 0, 0, 1, 1, 0, 0], '재생 시각 t + 1,001');
+  // 한 좌석의 여러 번은 더한다
+  const many = layerColumns([0, 1, 2, 3, 4].map((t) => conflict(t, 0)));
+  assert.deepEqual(Array.from(conflictCounts(many.columns, many.keep, 2, 2)), [3, 0]);
+  assert.deepEqual(Array.from(conflictCounts(many.columns, many.keep, 2, 4)), [5, 0]);
+
+  // 단계: 없음(0)·1회·2~3회·4회 이상(정본 §3.4 [가정])
+  assert.deepEqual([0, 1, 2, 3, 4, 100].map((n) => conflictBucket(n)), [0, 1, 2, 2, 3, 3]);
+
+  // 작은 합성 파일: 재생 시각 다섯 곳에서 두 배열이 시험 안의 전 행 셈과 같다
+  const scenario = smallScenario();
+  const all = new Uint8Array(scenario.columns.t_ms.length).fill(1);
+  // 시간창 끝의 단계 분포는 계획 §18 머리에 잰 값(0회 368·1회 342·2~3회 258·4회 이상 32)과 같다(시험 안의 셈 확인)
+  assert.deepEqual(
+    stepRows(conflictsOf(scenario.columns, all, SMALL.seats, 120_000), conflictStep, CONFLICT_LABELS).map((row) => row.count),
+    [368, 342, 258, 32],
+    '시험 안의 셈: 시간창 끝 단계 분포',
+  );
+  assert.ok(marksOf(scenario.columns, all, SMALL.seats, 60_000).some((v) => v === 1), '시험 안의 셈: T+01:00에 경합 표시 좌석이 있다');
+  assert.notDeepEqual(conflictsOf(scenario.columns, all, SMALL.seats, 60_000), conflictsOf(scenario.columns, all, SMALL.seats, 120_000), '시험 안의 셈: 재생 시각이 다르면 값이 다르다');
+  for (const playhead of PLAYHEADS) {
+    assert.deepEqual(Array.from(contentionMarks(scenario.columns, all, SMALL.seats, playhead)), marksOf(scenario.columns, all, SMALL.seats, playhead), `경합 표시 ${playhead}`);
+    assert.deepEqual(Array.from(conflictCounts(scenario.columns, all, SMALL.seats, playhead)), conflictsOf(scenario.columns, all, SMALL.seats, playhead), `[경합] ${playhead}`);
+  }
+  // keep 0인 행은 세지 않는다(다섯 행마다 하나를 버린 keep)
+  const sparse = Uint8Array.from({ length: scenario.columns.t_ms.length }, (_, i) => (i % 5 === 0 ? 0 : 1));
+  assert.notDeepEqual(conflictsOf(scenario.columns, sparse, SMALL.seats, 120_000), conflictsOf(scenario.columns, all, SMALL.seats, 120_000), '시험 안의 셈: keep이 값을 바꾼다');
+  assert.deepEqual(Array.from(conflictCounts(scenario.columns, sparse, SMALL.seats, 120_000)), conflictsOf(scenario.columns, sparse, SMALL.seats, 120_000), '[경합] 버린 행 빼고');
+  assert.deepEqual(Array.from(contentionMarks(scenario.columns, sparse, SMALL.seats, 60_000)), marksOf(scenario.columns, sparse, SMALL.seats, 60_000), '경합 표시 버린 행 빼고');
+
+  // 단계별 좌석 수 표(이름은 정본 §3.4, 합은 좌석 수)
+  const finalCounts = conflictCounts(scenario.columns, all, SMALL.seats, 120_000);
+  const rows = layerRows('conflict', finalCounts);
+  assert.deepEqual(rows, stepRows(conflictsOf(scenario.columns, all, SMALL.seats, 120_000), conflictStep, CONFLICT_LABELS));
+  assert.equal(rows.reduce((sum, row) => sum + row.count, 0), SMALL.seats);
+});
+
+test('LCH-220 ㉖ 이탈 비율은 끝난 홀드 가운데 판매로 끝나지 않은 비율이고 진행 중인 홀드와 홀드 없는 판매는 값이 없다', () => {
+  const hold = (t_ms, seat) => ({ t_ms, kind: EV.HOLD_TRY, seat, result: RESULT.HELD, session: seat + 1 });
+  const ev = (t_ms, seat, kind, extra = {}) => ({ t_ms, kind, seat, session: seat + 1, ...extra });
+  // 좌석마다 사건 시각 0~9의 이력(계획 §18.3 ㉖), 재생 시각 20
+  const { columns, keep } = layerColumns([
+    // 좌석 0: 홀드 → 홀드 끝 = 1(홀드 끝이 시각 6이라 재생 시각 5에서는 홀드 중 → 값 없음)
+    hold(0, 0),
+    ev(6, 0, EV.HOLD_END),
+    // 좌석 1: 홀드 → 결제 시도 → 판매 = 0(결제 중인 시각 7에서는 값 없음)
+    hold(1, 1),
+    ev(3, 1, EV.PAY_TRY),
+    ev(8, 1, EV.SALE),
+    // 좌석 2: 홀드 → 결제 시도 → 결제 실패 = 1
+    hold(1, 2),
+    ev(2, 2, EV.PAY_TRY),
+    ev(4, 2, EV.PAY_FAIL),
+    // 좌석 3: 홀드 → 홀드 끝 → 다른 세션 홀드 → 결제 시도 → 판매 = 0.5
+    hold(0, 3),
+    ev(1, 3, EV.HOLD_END),
+    { ...hold(2, 3), session: 40 },
+    ev(3, 3, EV.PAY_TRY),
+    ev(4, 3, EV.SALE),
+    // 좌석 4: 홀드 → 홀드 끝 → 결제 시도 → 판매(결제로 넘어가며 홀드 끝을 싣는 원천) = 0
+    hold(0, 4),
+    ev(1, 4, EV.HOLD_END),
+    ev(2, 4, EV.PAY_TRY),
+    ev(3, 4, EV.SALE),
+    // 좌석 5: 결제 시도 → 판매(홀드 없음) = 값 없음
+    ev(0, 5, EV.PAY_TRY),
+    ev(1, 5, EV.SALE),
+    // 좌석 6: CONFLICT만 = 값 없음
+    { ...hold(0, 6), result: RESULT.CONFLICT },
+    { ...hold(1, 6), result: RESULT.CONFLICT },
+    // 좌석 7: (홀드 → 홀드 끝) 두 번 + (홀드 → 결제 시도 → 판매) = 2/3
+    hold(0, 7),
+    ev(1, 7, EV.HOLD_END),
+    hold(2, 7),
+    ev(3, 7, EV.HOLD_END),
+    hold(4, 7),
+    ev(5, 7, EV.PAY_TRY),
+    ev(6, 7, EV.SALE),
+    // 좌석 8: keep 0인 홀드 끝은 없는 것으로 본다(홀드 중이라 값 없음)
+    hold(0, 8),
+    ev(2, 8, EV.HOLD_END, { keep: 0 }),
+    // 좌석 9: 홀드 중 다른 세션의 HELD 사건은 상태를 바꾸지 않아 홀드 수가 아니다 → 홀드 1·판매 1 = 0
+    hold(0, 9),
+    { ...hold(1, 9), session: 50 },
+    ev(2, 9, EV.PAY_TRY),
+    ev(3, 9, EV.SALE),
+    // 좌석 10: 사건 없음 = 값 없음
+  ]);
+  const seats = 11;
+  const at20 = [1, 0, 1, 0.5, 0, Number.NaN, Number.NaN, 2 / 3, Number.NaN, 0, Number.NaN];
+  // 시험 안의 셈을 먼저 본다
+  nearRatios(abandonOf(columns, keep, seats, 20), at20, '시험 안의 셈: 재생 시각 20');
+  assert.ok(Number.isNaN(abandonOf(columns, keep, seats, 5)[0]), '시험 안의 셈: 시각 5의 좌석 0은 홀드 중');
+  assert.equal(abandonOf(columns, keep, seats, 6)[0], 1, '시험 안의 셈: 시각 6(홀드 끝 시각 포함)의 좌석 0');
+  assert.ok(Number.isNaN(abandonOf(columns, keep, seats, 7)[1]), '시험 안의 셈: 시각 7의 좌석 1은 결제 중');
+
+  const abandonRatios = need('abandonRatios');
+  const abandonBucket = need('abandonBucket');
+  const layerRows = need('layerRows');
+
+  const ratios = abandonRatios(columns, keep, seats, 20);
+  assert.ok(ratios instanceof Float64Array, 'abandonRatios는 Float64Array를 낸다');
+  nearRatios(Array.from(ratios), at20, '재생 시각 20');
+  // 재생 시각까지(포함): 좌석 0은 시각 5에 홀드 중(값 없음), 홀드 끝 시각 6부터 1이다. 좌석 1은 결제 중인 7에 값 없음, 판매 시각 8부터 0이다
+  const at5 = abandonRatios(columns, keep, seats, 5);
+  const at6 = abandonRatios(columns, keep, seats, 6);
+  const at7 = abandonRatios(columns, keep, seats, 7);
+  const at8 = abandonRatios(columns, keep, seats, 8);
+  assert.ok(Number.isNaN(at5[0]), `시각 5의 좌석 0(홀드 중)은 값이 없어야 하는데 ${at5[0]}`);
+  near(at6[0], 1, '시각 6의 좌석 0');
+  assert.ok(Number.isNaN(at7[1]), `시각 7의 좌석 1(결제 중)은 값이 없어야 하는데 ${at7[1]}`);
+  near(at8[1], 0, '시각 8의 좌석 1');
+  // 재생 시각 앞의 사건만 본다: 좌석 7은 시각 3(홀드 끝 둘)에 1, 시각 5(셋째 홀드 뒤 결제 중)에 1(끝난 홀드 둘·판매 0)
+  near(abandonRatios(columns, keep, seats, 3)[7], 1, '시각 3의 좌석 7');
+  near(at5[7], 1, '시각 5의 좌석 7');
+
+  // 단계: 값 없음·50% 미만·50% 이상 90% 미만·90% 이상(정본 §3.4 [가정])
+  assert.deepEqual([Number.NaN, 0, 0.4999, 0.5, 0.8999, 0.9, 1].map((r) => abandonBucket(r)), [0, 1, 1, 2, 2, 3, 3]);
+
+  // 작은 합성 파일: 재생 시각 다섯 곳에서 시험 안의 셈과 같다
+  const scenario = smallScenario();
+  const all = new Uint8Array(scenario.columns.t_ms.length).fill(1);
+  const mid = abandonOf(scenario.columns, all, SMALL.seats, 60_000);
+  assert.ok(mid.some((r) => r > 0 && r < 1), '시험 안의 셈: T+01:00에 0과 1 사이 비율이 있다');
+  assert.ok(mid.some((r) => Number.isNaN(r)) && mid.some((r) => r === 0), '시험 안의 셈: 값 없음과 0이 함께 있다');
+  for (const playhead of PLAYHEADS) {
+    nearRatios(Array.from(abandonRatios(scenario.columns, all, SMALL.seats, playhead)), abandonOf(scenario.columns, all, SMALL.seats, playhead), `[이탈] ${playhead}`);
+  }
+  const sparse = Uint8Array.from({ length: scenario.columns.t_ms.length }, (_, i) => (i % 5 === 0 ? 0 : 1));
+  nearRatios(Array.from(abandonRatios(scenario.columns, sparse, SMALL.seats, 120_000)), abandonOf(scenario.columns, sparse, SMALL.seats, 120_000), '[이탈] 버린 행 빼고');
+
+  // 단계별 좌석 수 표(이름은 정본 §3.4, 합은 좌석 수)
+  const expectedRows = stepRows(abandonOf(scenario.columns, all, SMALL.seats, 120_000), abandonStep, ABANDON_LABELS);
+  assert.ok(expectedRows.every((row) => row.count > 0), '시험 안의 셈: 시간창 끝에 네 단계가 모두 있다');
+  const rows = layerRows('abandon', abandonRatios(scenario.columns, all, SMALL.seats, 120_000));
+  assert.deepEqual(rows, expectedRows);
+  assert.equal(rows.reduce((sum, row) => sum + row.count, 0), SMALL.seats);
+});

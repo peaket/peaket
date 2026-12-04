@@ -7,6 +7,7 @@
 // WebGL2가 없는 엔진은 후보 패널이 2D 대체로 돈다. 시험은 WebGL2 유무를 단언하지 않고 제목·문구·표만 본다.
 // 2차(계획 §17.3, LCH-220 ⑮~⑳·FX-T8 ⑩·⑪)는 파일 끝에 있다: 고르기 연결(구간·끌기·후보 영역)·세 크기·본문 바로가기 대상·렌더 중 상태 갱신 경고.
 // 3차-가(계획 §18.3, LCH-220 ㉗~㉙·㉛·FX-T8 ⑫)는 그 뒤에 있다: 좌석맵 구역 상자·흐림·확대·축소·옮기기·세 크기.
+// 3차-나(계획 §18.3, LCH-220 ㉚·FX-T8 ⑬과 ㉙의 '레이어가 남는다')는 파일 끝에 있다: 레이어 [상태][경합][이탈]·범례·표.
 // 모든 시험(1차 포함)은 자동 픽스처로 페이지 오류와 렌더 중 상태 갱신 경고가 0건인지 끝에 본다.
 import { test as base, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
@@ -246,6 +247,95 @@ function nodeJob(job) {
           result.candidate = cd.candidateTableRows(model).map((r) => [r.label, String(r.value)]);
         }
         return result;
+      });
+    }
+    if (job.kind === 'layers') {
+      // 3차-나(LCH-220 ㉚, FX-T8 ⑬): 재생 시각마다 좌석맵 레이어 값과 단계별 좌석 수.
+      // 새 seat-view.ts의 레이어 함수를 가져오지 않고 정본 §3.4 '레이어 값'의 짧은 식으로 낸다(계획 §18.3):
+      // 경합 표시 = 재생 시각 앞뒤 1초(양 끝 포함) 안의 CONFLICT 홀드 시도, [경합] = 재생 시각까지(포함) 그 수,
+      // [이탈] = 재생 시각까지의 사건에 체크포인트와 같은 좌석 상태 바꾸기를 처음부터 적용해 센 (끝난 홀드 − 판매) ÷ 끝난 홀드.
+      // 사건 종류 값은 정본 §4.1 표(HOLD_TRY 2·HOLD_END 3·PAY_TRY 4·SALE 5·PAY_FAIL 6)다. job.scan이면 경합 표시 좌석이 가장 많은 초 P와 P + 10초를 고른다
+      let bytes;
+      if (job.small) {
+        mkdirSync(job.dir, { recursive: true });
+        bytes = rf.encodeScenarioFile(sc.generateScenario({ ...sc.defaultParams('concert', 'fx-220-small'), ...job.small }));
+        out.small = join(job.dir, 'small.arrow');
+        writeFileSync(out.small, bytes);
+      } else {
+        const { readFileSync } = await import('node:fs');
+        bytes = new Uint8Array(readFileSync(job.path));
+      }
+      const source = job.source ?? 'SYNTHETIC';
+      const { session, keep } = open(bytes, source);
+      const columns = session.columns;
+      const bounds = session.bounds;
+      const n = columns.t_ms.length;
+      const seatCount = session.meta.seatCount;
+      const valid = (i) => keep[i] === 1 && columns.seat[i] !== ev.NO_SEAT && columns.seat[i] < seatCount;
+      const conflicts = [];
+      for (let i = 0; i < n; i += 1) if (valid(i) && columns.kind[i] === 2 && columns.result[i] === ev.RESULT.CONFLICT) conflicts.push(i);
+      const marksAt = (p) => {
+        const mark = new Array(seatCount).fill(0);
+        for (const i of conflicts) if (Math.abs(columns.t_ms[i] - p) <= 1000) mark[columns.seat[i]] = 1;
+        return mark;
+      };
+      const countsAt = (p) => {
+        const count = new Array(seatCount).fill(0);
+        for (const i of conflicts) if (columns.t_ms[i] <= p) count[columns.seat[i]] += 1;
+        return count;
+      };
+      const ratiosAt = (p) => {
+        const state = new Array(seatCount).fill(0);
+        const holds = new Array(seatCount).fill(0);
+        const sales = new Array(seatCount).fill(0);
+        for (let i = 0; i < n && columns.t_ms[i] <= p; i += 1) {
+          if (!valid(i)) continue;
+          const seat = columns.seat[i];
+          const kind = columns.kind[i];
+          if (kind === 2 && columns.result[i] === ev.RESULT.HELD) { if (state[seat] === 0) { state[seat] = 1; holds[seat] += 1; } }
+          else if (kind === 3) { if (state[seat] === 1) state[seat] = 0; }
+          else if (kind === 4) { if (state[seat] !== 3) state[seat] = 2; }
+          else if (kind === 5) { if (state[seat] === 2) { state[seat] = 3; sales[seat] += 1; } }
+          else if (kind === 6) { if (state[seat] === 2) state[seat] = 0; }
+        }
+        return holds.map((count, seat) => {
+          const ended = count - (state[seat] === 1 || state[seat] === 2 ? 1 : 0);
+          return ended <= 0 ? NaN : Math.max(0, ended - sales[seat]) / ended;
+        });
+      };
+      const conflictStep = (c) => (c === 0 ? 0 : c === 1 ? 1 : c <= 3 ? 2 : 3);
+      const abandonStep = (r) => (Number.isNaN(r) ? 0 : r < 0.5 ? 1 : r < 0.9 ? 2 : 3);
+      const stepRows = (steps, labels) => labels.map((label, bucket) => [label, steps.filter((step) => step === bucket).length]);
+      let playheads = job.playheads ?? [];
+      if (job.scan) {
+        let best = -1;
+        let busiest = bounds.fromMs;
+        for (let p = bounds.fromMs; p <= bounds.toMs - 10000; p += 1000) {
+          const count = marksAt(p).reduce((sum, v) => sum + v, 0);
+          if (count > best) { best = count; busiest = p; }
+        }
+        playheads = [busiest, busiest + 10000];
+      }
+      const sections = new Array(seatCount).fill(-1);
+      for (let i = 0; i < n; i += 1) if (valid(i) && sections[columns.seat[i]] === -1) sections[columns.seat[i]] = columns.section[i];
+      out.seatCount = seatCount;
+      out.bounds = bounds;
+      out.sections = sections;
+      out.at = playheads.map((p) => {
+        const mark = marksAt(p);
+        const conflictSteps = countsAt(p).map(conflictStep);
+        const abandonSteps = ratiosAt(p).map(abandonStep);
+        const state = cp.reconstructAt(session.checkpoints, columns, p);
+        return {
+          playhead: p,
+          marks: mark.reduce((sum, v) => sum + v, 0),
+          conflict: stepRows(conflictSteps, ['경합 없음', '경합 1회', '경합 2~3회', '경합 4회 이상']),
+          abandon: stepRows(abandonSteps, ['끝난 홀드 없음', '이탈 50% 미만', '이탈 50% 이상 90% 미만', '이탈 90% 이상']),
+          empty: Array.from(state, (v) => v === ev.SEAT_STATE.EMPTY),
+          mark,
+          conflictSteps,
+          abandonSteps,
+        };
       });
     }
     process.stdout.write(JSON.stringify(out));
@@ -1433,10 +1523,14 @@ async function checkedSections(page) {
     );
 }
 
-/** 좌석 상태 표의 줄 값(천 단위 쉼표를 뺀다). 그 이름의 줄이 하나가 아니면 null */
+/**
+ * 좌석맵 표의 줄 값(천 단위 쉼표를 뺀다). 그 이름의 줄이 하나가 아니면 null.
+ * 좌석맵 표는 고른 레이어의 표 하나다([상태] '좌석 상태 요약', [경합] '경합 수별 좌석 수', [이탈] '이탈 비율별 좌석 수', 계획 §18.4).
+ * 3차-나에서 세 이름을 받게 넓혔다. [상태]만 있는 화면에서는 3차-가와 같은 표를 읽는다('### 시험 이의' 3차-나 2)
+ */
 async function seatTableValue(page, label) {
   const rows = await page
-    .getByRole('table', { name: '좌석 상태 요약(표로 보기)' })
+    .getByRole('table', { name: /^(좌석 상태 요약|경합 수별 좌석 수|이탈 비율별 좌석 수)\(표로 보기\)$/ })
     .getByRole('row')
     .filter({ hasText: label })
     .evaluateAll((list) => list.map((row) => Array.from(row.cells, (cell) => (cell.textContent ?? '').trim())));
@@ -1674,7 +1768,7 @@ test('LCH-220 ㉘ 확대·축소·옮기기는 소비자 웹 좌석맵과 같은
   await expect.poll(() => checkedSections(page), { message: '휠 아래 뒤 상자 W(전체 보기)' }).toEqual([0]);
 });
 
-test('LCH-220 ㉙ 세 크기에서 좌석맵 머리 조작이 넘치지 않고 휴대폰은 끌기가 옮기기이며 크기가 바뀌어도 구역 조건·배율이 남는다', async ({ page }, testInfo) => {
+test('LCH-220 ㉙ 세 크기에서 좌석맵 머리 조작이 넘치지 않고 휴대폰은 끌기가 옮기기이며 크기가 바뀌어도 구역 조건·배율·레이어가 남는다', async ({ page }, testInfo) => {
   const { small, sections, seatCount, queries } = seatmapJob(testInfo, [{}, { sections: [0, 1] }]);
   const [all, picked] = queries;
   const grid = seatGridOf(seatCount);
@@ -1704,12 +1798,18 @@ test('LCH-220 ㉙ 세 크기에서 좌석맵 머리 조작이 넘치지 않고 �
   await expect.poll(() => checkedSections(page), { message: '1440: 상자로 구역 [0, 1](D13)' }).toEqual(S);
   await mapButton(page, '확대').click();
   await expect(mapButton(page, '축소')).toBeEnabled();
+  // 3차-나: 레이어 [경합]도 고른다(로비라 모든 좌석이 경합 없음 = 빈 좌석 색이어서 아래 화소 단언은 그대로다, 계획 §18.3 ㉙)
+  await expect(layerButton(page, '경합'), "1440: 묶음 '레이어'에 '경합' 단추가 있다(D15)").toBeVisible();
+  await layerButton(page, '경합').click();
+  await expectLayer(page, '경합', '1440');
   const summaryTable = page.getByRole('table', { name: '고른 범위 요약(표로 보기)' });
 
   // 크기는 setViewportSize로만 바꾼다(다시 읽지 않는다)
   for (const size of [{ ...TABLET, label: '1024' }, { ...PHONE, label: '375' }]) {
     await page.setViewportSize({ width: size.width, height: size.height });
     await expectMapControls(page, size.label);
+    await expectLayerControls(page, size.label);
+    await expectLayer(page, '경합', size.label);
     await expectNoHorizontalScroll(page, size.label);
     await expect(conditionText(page), `${size.label}: 구역 조건이 남는다`).toHaveText('구역 조건: 구역 0, 구역 1');
     await expect.poll(() => seatTableValue(page, '구역 조건 밖 좌석'), { message: `${size.label}: 구역 조건 밖 좌석` }).toBe(333);
@@ -1784,6 +1884,8 @@ test('LCH-220 ㉙ 세 크기에서 좌석맵 머리 조작이 넘치지 않고 �
   // 1440으로 돌아와도 지운 조건과 배율이 남는다
   await page.setViewportSize(DESKTOP);
   await expectMapControls(page, '1440');
+  await expectLayerControls(page, '1440');
+  await expectLayer(page, '경합', '1440(돌아옴)');
   await expectNoHorizontalScroll(page, '1440');
   await expect(mapButton(page, '축소'), '1440: 배율이 남는다').toBeEnabled();
   await expect.poll(() => checkedSections(page), { message: '1440: 구역 체크 상자가 모두 풀려 있다' }).toEqual([]);
@@ -1948,5 +2050,238 @@ test('FX-T8 ⑫ 좌석맵 확대·축소와 구역 고르기는 키보드로 되
     await expect(conditionText(page), `${label}: 구역 조건 글`).toHaveText('구역 조건: 구역 1');
     await expect(zoomOut, `${label}: 확대한 채다`).toBeEnabled();
     expect(await axeViolations(page), `${label}: axe`).toEqual([]);
+  }
+});
+
+// ─── 3차-나(계획 docs/review/plans/F-04-17.md §18.3·§18.11): 좌석맵 레이어 [상태][경합][이탈]·경합 표시·범례·표 ───
+// 정본: docs/features/forensic-replay.md §2.1 '좌석맵 replay 변형'의 레이어, §2.3 좌석맵 표, §3.4 '레이어 값'.
+// 기대값은 nodeJob 'layers'(기존 모듈과 정본 §3.4의 짧은 식)로 낸다. 새 seat-view.ts의 레이어 함수를 가져오지 않아 기준 트리에서도 화면 쪽 단언으로 실패한다.
+// 표 이름과 범례 글 '경합 표시(앞뒤 1초)'는 계획 §18.4, 단계 이름은 정본 §3.4다.
+
+const LAYERS = ['상태', '경합', '이탈'];
+const LAYER_TABLE = { 상태: '좌석 상태 요약(표로 보기)', 경합: '경합 수별 좌석 수(표로 보기)', 이탈: '이탈 비율별 좌석 수(표로 보기)' };
+const CONFLICT_STEPS = ['경합 없음', '경합 1회', '경합 2~3회', '경합 4회 이상'];
+const ABANDON_STEPS = ['끝난 홀드 없음', '이탈 50% 미만', '이탈 50% 이상 90% 미만', '이탈 90% 이상'];
+const CONTENTION_LEGEND = '경합 표시(앞뒤 1초)';
+
+const layersJob = (testInfo, extra) => nodeJob({ kind: 'layers', dir: testInfo.outputPath('layers'), small: SMALL, ...extra });
+const layerGroup = (page) => seatRegion(page).getByRole('group', { name: '레이어', exact: true });
+const layerButton = (page, name) => layerGroup(page).getByRole('button', { name, exact: true });
+
+/** 레이어 묶음 단추마다 [이름, aria-pressed] */
+async function pressedLayers(page) {
+  return layerGroup(page)
+    .getByRole('button')
+    .evaluateAll((buttons) => buttons.map((button) => [button.getAttribute('aria-label') ?? (button.textContent ?? '').trim(), button.getAttribute('aria-pressed')]));
+}
+
+/** 고른 레이어 하나만 눌려 있고 그 레이어의 표가 좌석맵 표다 */
+async function expectLayer(page, name, label) {
+  await expect.poll(() => pressedLayers(page), { message: `${label}: '${name}'만 눌려 있다` }).toEqual(LAYERS.map((layer) => [layer, layer === name ? 'true' : 'false']));
+  await expect(page.getByRole('table', { name: LAYER_TABLE[name] }), `${label}: '${LAYER_TABLE[name]}' 표`).toBeVisible();
+  for (const other of LAYERS.filter((layer) => layer !== name)) {
+    await expect(page.getByRole('table', { name: LAYER_TABLE[other] }), `${label}: '${other}' 표는 없다`).toHaveCount(0);
+  }
+}
+
+/** 레이어 단추가 좌석 리플레이 영역 안에 보이고 24×24 이상이다(WCAG 2.5.8) */
+async function expectLayerControls(page, label) {
+  const area = await seatRegion(page).boundingBox();
+  for (const name of LAYERS) {
+    const button = layerButton(page, name);
+    await expect(button, `${label}: 레이어 '${name}' 단추`).toBeVisible();
+    const box = await button.boundingBox();
+    expect(box.width, `${label}: '${name}' 너비`).toBeGreaterThanOrEqual(24);
+    expect(box.height, `${label}: '${name}' 높이`).toBeGreaterThanOrEqual(24);
+    const inside = box.x >= area.x - 0.5 && box.y >= area.y - 0.5 && box.x + box.width <= area.x + area.width + 0.5 && box.y + box.height <= area.y + area.height + 0.5;
+    expect(inside, `${label}: '${name}'이 좌석 리플레이 영역 안이다`).toBe(true);
+  }
+}
+
+/** 표의 몸통 [이름, 좌석 수](천 단위 쉼표를 뺀다) */
+const layerRowsOf = async (page, name) => (await cellsOf(page.getByRole('table', { name }))).map(([label, count]) => [label, Number(String(count).replaceAll(',', ''))]);
+
+/** 좌석 리플레이 영역에서 표·단추·제목·캔버스 밖 요소가 직접 담은 글(범례 글을 읽는다) */
+async function legendTexts(page) {
+  return seatRegion(page).evaluate((region) => {
+    const out = new Set();
+    for (const element of region.querySelectorAll('*')) {
+      if (element.closest('table, button, h2, canvas')) continue;
+      const own = Array.from(element.childNodes)
+        .filter((node) => node.nodeType === Node.TEXT_NODE)
+        .map((node) => node.textContent)
+        .join('')
+        .trim();
+      if (own) out.add(own);
+    }
+    return [...out];
+  });
+}
+
+/** 재생 위치 슬라이더에서 키를 눌러 그 값이 될 때까지 본다 */
+async function stepPlayhead(page, key, now) {
+  const slider = page.getByRole('slider', { name: '재생 위치' });
+  await slider.focus();
+  await page.keyboard.press(key);
+  await expect(slider, `${key} 뒤 재생 위치`).toHaveAttribute('aria-valuenow', String(now));
+}
+
+/** 그림 좌표 seat 칸 가운데의 화소 */
+const seatPixel = (page, grid, seat) => pixelAt(page, seatCenter(grid, seat));
+
+test('LCH-220 ㉚ 레이어 [상태][경합][이탈]을 고르면 범례와 표가 그 레이어의 정본 집계로 바뀌고 조건은 레이어 값을 바꾸지 않는다', async ({ page }, testInfo) => {
+  const { small, seatCount, sections, bounds, at } = layersJob(testInfo, { scan: true });
+  const [atP, atQ] = at;
+  const P = atP.playhead;
+  const Q = atQ.playhead;
+  const grid = seatGridOf(seatCount);
+  // Node: P는 경합 표시 좌석이 가장 많은 초(키보드 1초 칸), Q = P + 10초. 빈 결과가 통과로 새지 않게 값이 있는지·두 시각이 다른지 먼저 본다
+  expect(Q - P).toBe(10_000);
+  expect((P - bounds.fromMs) % 1_000, 'P는 키보드로 가는 1초 칸이다').toBe(0);
+  expect(atP.marks, 'P에 경합 표시 좌석이 있다').toBeGreaterThan(0);
+  for (const { conflict, abandon } of at) {
+    expect(conflict.map(([label]) => label)).toEqual(CONFLICT_STEPS);
+    expect(abandon.map(([label]) => label)).toEqual(ABANDON_STEPS);
+    expect(conflict.reduce((sum, [, count]) => sum + count, 0)).toBe(seatCount);
+    expect(abandon.reduce((sum, [, count]) => sum + count, 0)).toBe(seatCount);
+  }
+  expect(atQ.conflict, '재생 시각까지 누적이라 P와 Q의 [경합] 표가 다르다').not.toEqual(atP.conflict);
+  expect(atQ.abandon, 'P와 Q의 [이탈] 표가 다르다').not.toEqual(atP.abandon);
+  expect(atP.conflict.filter(([, count]) => count > 0).length, 'P의 [경합]에 단계가 둘 이상').toBeGreaterThan(1);
+  expect(atP.abandon.filter(([, count]) => count > 0).length, 'P의 [이탈]에 단계가 둘 이상').toBeGreaterThan(1);
+  // 상자로 고를 구역 [0, 1]과 그 밖 좌석 수(3차-가 ㉗과 같은 상자)
+  const S = boxSections(grid, FIT_VIEW, ROWS_8_9, sections);
+  expect(S).toEqual([0, 1]);
+  expect(outsideOf(sections, S)).toBe(333);
+  // 그림 화소 자리(P, 전체 보기): 모두 빈 좌석이고 경합 표시가 없는 좌석 셋.
+  // zero는 [경합]·[이탈] 모두 단계 0(빈 좌석 색), hotC는 [경합] 단계 1 이상, hotA는 [이탈] 단계 1 이상이다
+  const plain = (seat) => atP.empty[seat] && atP.mark[seat] === 0;
+  const zero = atP.empty.findIndex((_, seat) => plain(seat) && atP.conflictSteps[seat] === 0 && atP.abandonSteps[seat] === 0);
+  const hotC = atP.empty.findIndex((_, seat) => plain(seat) && atP.conflictSteps[seat] >= 1);
+  const hotA = atP.empty.findIndex((_, seat) => plain(seat) && atP.abandonSteps[seat] >= 1);
+  expect([zero, hotC, hotA].every((seat) => seat >= 0), `화소를 볼 좌석이 있다(${zero}, ${hotC}, ${hotA})`).toBe(true);
+
+  await page.goto('/');
+  await choose(page, small);
+  await expectReplayScreen(page);
+  await pause(page);
+  // P로 간다(End에서 Shift+←·←, 정본 §2.3 키보드)
+  await stepPlayhead(page, 'End', bounds.toMs);
+  let now = bounds.toMs;
+  while (now - 10_000 >= P) {
+    now -= 10_000;
+    await stepPlayhead(page, 'Shift+ArrowLeft', now);
+  }
+  while (now > P) {
+    now -= 1_000;
+    await stepPlayhead(page, 'ArrowLeft', now);
+  }
+
+  // [상태](처음 값): 표 바닥 '경합 표시 좌석' = Node(앞뒤 1초 양 끝 포함), 범례에 '경합 표시(앞뒤 1초)'
+  await expectLayer(page, '상태', 'P 처음');
+  await expect.poll(() => seatTableValue(page, '경합 표시 좌석'), { message: "[상태] 표 바닥 '경합 표시 좌석'(D16)" }).toBe(atP.marks);
+  expect(await legendTexts(page), '[상태] 범례').toEqual(expect.arrayContaining([CONTENTION_LEGEND]));
+  await nextFrames(page);
+  const zeroState = await seatPixel(page, grid, zero);
+  expect([await seatPixel(page, grid, hotC), await seatPixel(page, grid, hotA)], '[상태]에서 빈 좌석 셋은 같은 색이다').toEqual([zeroState, zeroState]);
+
+  // [경합]: 표·범례가 경합 단계로 바뀌고 그림도 단계 색이다(단계 0은 빈 좌석 색)
+  await layerButton(page, '경합').click();
+  await expectLayer(page, '경합', '[경합] P');
+  await expect.poll(() => layerRowsOf(page, LAYER_TABLE.경합), { message: '[경합] 표 = Node P(D17)' }).toEqual(atP.conflict);
+  expect(await seatTableValue(page, '경합 표시 좌석'), "[경합] 표 바닥에는 '경합 표시 좌석'이 없다").toBeNull();
+  const conflictLegend = await legendTexts(page);
+  expect(conflictLegend, '[경합] 범례 = 단계 이름 넷').toEqual(expect.arrayContaining(CONFLICT_STEPS));
+  for (const label of ABANDON_STEPS) expect(conflictLegend, `[경합] 범례에 [이탈] 단계 '${label}'이 없다`).not.toContain(label);
+  await expect.poll(() => seatPixel(page, grid, hotC), { message: '[경합] 단계 1 이상 좌석은 빈 좌석 색이 아니다(D17)' }).not.toEqual(zeroState);
+  expect(await seatPixel(page, grid, zero), '[경합] 단계 0(경합 없음)은 빈 좌석 색이다').toEqual(zeroState);
+
+  // [이탈](P)
+  await layerButton(page, '이탈').click();
+  await expectLayer(page, '이탈', '[이탈] P');
+  await expect.poll(() => layerRowsOf(page, LAYER_TABLE.이탈), { message: '[이탈] 표 = Node P(D17)' }).toEqual(atP.abandon);
+  const abandonLegend = await legendTexts(page);
+  expect(abandonLegend, '[이탈] 범례 = 단계 이름 넷').toEqual(expect.arrayContaining(ABANDON_STEPS));
+  for (const label of CONFLICT_STEPS) expect(abandonLegend, `[이탈] 범례에 [경합] 단계 '${label}'이 없다`).not.toContain(label);
+  await expect.poll(() => seatPixel(page, grid, hotA), { message: '[이탈] 단계 1 이상 좌석은 빈 좌석 색이 아니다(D17)' }).not.toEqual(zeroState);
+  expect(await seatPixel(page, grid, zero), '[이탈] 단계 0(끝난 홀드 없음)은 빈 좌석 색이다').toEqual(zeroState);
+
+  // [경합]에서 Shift+→로 Q = P + 10초: 표가 그 시각까지 누적한 값으로 바뀐다
+  await layerButton(page, '경합').click();
+  await expectLayer(page, '경합', '[경합] Q');
+  await stepPlayhead(page, 'Shift+ArrowRight', Q);
+  await expect.poll(() => layerRowsOf(page, LAYER_TABLE.경합), { message: '[경합] 표 = Node Q(재생 시각까지 누적)' }).toEqual(atQ.conflict);
+
+  // [이탈](Q). 이어 상자로 구역 [0, 1]을 골라도 [이탈] 표는 그대로이고 바닥 '구역 조건 밖 좌석'만 바뀐다(레이어 값은 조건과 상관없다)
+  await layerButton(page, '이탈').click();
+  await expectLayer(page, '이탈', '[이탈] Q');
+  await expect.poll(() => layerRowsOf(page, LAYER_TABLE.이탈), { message: '[이탈] 표 = Node Q' }).toEqual(atQ.abandon);
+  await expect.poll(() => seatTableValue(page, '구역 조건 밖 좌석')).toBe(0);
+  await dragMap(page, { x: ROWS_8_9.x0, y: ROWS_8_9.y0 }, { x: ROWS_8_9.x1, y: ROWS_8_9.y1 });
+  await expect.poll(() => checkedSections(page), { message: '[이탈]에서도 상자가 구역 조건이 된다' }).toEqual(S);
+  await expect.poll(() => seatTableValue(page, '구역 조건 밖 좌석'), { message: "[이탈] 표 바닥 '구역 조건 밖 좌석'" }).toBe(333);
+  expect(await layerRowsOf(page, LAYER_TABLE.이탈), '구역 조건은 [이탈] 값을 바꾸지 않는다').toEqual(atQ.abandon);
+  // [경합]도 조건과 상관없다
+  await layerButton(page, '경합').click();
+  await expectLayer(page, '경합', '[경합] 구역 조건');
+  await expect.poll(() => layerRowsOf(page, LAYER_TABLE.경합), { message: '구역 조건은 [경합] 값을 바꾸지 않는다' }).toEqual(atQ.conflict);
+
+  // '상태'로 돌아오면 좌석 상태 표가 다시 보이고 바닥 '경합 표시 좌석' = Node Q
+  await layerButton(page, '상태').click();
+  await expectLayer(page, '상태', '[상태]로 돌아옴');
+  await expect.poll(() => seatTableValue(page, '경합 표시 좌석'), { message: "[상태] Q의 '경합 표시 좌석'" }).toBe(atQ.marks);
+  await expect.poll(() => seatTableValue(page, '구역 조건 밖 좌석')).toBe(333);
+
+  // 운영 빌드 연구 원천(1차 대역, 좌석 s의 구역 1 + (s mod 3))도 [이탈] 표 = Node(시간창 끝)
+  const research = nodeJob({ kind: 'operating', source: 'RESEARCH', dir: testInfo.outputPath('research'), eventId: EVENT_ID, stages: STAGES });
+  const researchLayers = nodeJob({ kind: 'layers', path: research.path, source: 'RESEARCH', playheads: [600_000] });
+  const [researchEnd] = researchLayers.at;
+  expect(researchLayers.bounds.toMs).toBe(600_000);
+  expect(researchEnd.abandon.filter(([, count]) => count > 0).length, '연구 원천 [이탈]에 단계가 둘 이상').toBeGreaterThan(1);
+  const body = readFileSync(research.path);
+  await page.route('**/v1/ops/research-exports/*', (route) =>
+    route.fulfill({ status: 200, headers: { 'content-type': 'application/vnd.apache.arrow.file', 'cache-control': 'no-store' }, body }),
+  );
+  await page.goto(`/operating.html?event=${EVENT_ID}&export=${EXPORT_ID}`);
+  await expect(page.locator('main#main').getByRole('slider', { name: '재생 위치' })).toBeVisible({ timeout: 60_000 });
+  await pause(page);
+  await stepPlayhead(page, 'End', 600_000);
+  await layerButton(page, '이탈').click();
+  await expectLayer(page, '이탈', '운영 연구 원천');
+  await expect.poll(() => layerRowsOf(page, LAYER_TABLE.이탈), { message: '운영 연구 원천 [이탈] 표 = Node' }).toEqual(researchEnd.abandon);
+});
+
+test('FX-T8 ⑬ 레이어 단추는 눌림 상태로 고른 레이어를 알리고 키보드로 바뀌며 [경합]·[이탈]에서도 세 크기 axe 위반이 0이다', async ({ page }, testInfo) => {
+  const files = smallFiles(testInfo);
+  await page.goto('/');
+  await choose(page, files.small);
+  await expectReplayScreen(page);
+  await pause(page);
+
+  // 좌석맵 영역 안 묶음 '레이어'에 단추 셋, 처음에는 '상태'만 눌려 있다(D15)
+  for (const name of LAYERS) await expect(layerButton(page, name), `묶음 '레이어'에 '${name}' 단추가 있다(D15)`).toBeVisible();
+  await expectLayer(page, '상태', '처음');
+
+  // '경합'에 초점을 두고 Space → '경합'만 눌리고 표 이름이 바뀐다
+  await layerButton(page, '경합').focus();
+  await page.keyboard.press('Space');
+  await expectLayer(page, '경합', 'Space');
+  // '이탈'에 초점을 두고 Enter
+  await layerButton(page, '이탈').focus();
+  await page.keyboard.press('Enter');
+  await expectLayer(page, '이탈', 'Enter');
+
+  // 세 크기에서 [경합]·[이탈]을 고른 화면의 axe(1차와 같은 태그·제외)
+  for (const [label, viewport] of [
+    ['1440', DESKTOP],
+    ['1024', TABLET],
+    ['375', PHONE],
+  ]) {
+    await page.setViewportSize(viewport);
+    for (const name of ['경합', '이탈']) {
+      await layerButton(page, name).click();
+      await expectLayer(page, name, `${label} ${name}`);
+      expect(await axeViolations(page), `${label} [${name}]: axe`).toEqual([]);
+    }
   }
 });
