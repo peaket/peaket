@@ -1,4 +1,4 @@
-// F-06-8 RECLASS 남은 몫 T1(계획 docs/review/plans/F-06-8.md §15.3 ①~③·§15.4·§15.8): core 알림 소비자가 trade.orders를 Avro로 읽는다.
+// F-06-8 RECLASS 남은 몫 T1(계획 docs/review/plans/F-06-8.md §15.3 ①~③·§15.4·§15.8, 시험 리뷰 RV-K8-01~03 반영): core 알림 소비자가 trade.orders를 Avro로 읽는다.
 // 정본: docs/streaming.md §2.6 'core-svc 소비자', ADR-0357 결정 1·4(생산자 Avro 인코더, 레지스트리 없는 무대의 고정 스키마 번호),
 // docs/api/avro/README.md §3, 계약 docs/api/avro/peaket/trade/OrderEvent.avsc·asyncapi OrderEvent, docs/features/notify.md §4.8·§4.9.1.
 // - 값은 purchase-svc 운영 조립(start.ts)과 같은 공용 인코더(@peaket/platform/avro createAvroEncoder)·계약 판 스키마(@peaket/contracts/avro)·
@@ -7,17 +7,27 @@
 //   purchase notice-view·catalog·held_event·지표는 기존 F-06-8 시험 재료(booking-confirmed-support.ts)의 경계 가짜를 쓴다.
 // - 읽개 모듈(src/consumers/order-event-reader.ts)과 처리기의 새 인자는 구현 전에는 없다. core-svc tsc를 깨지 않게 실행 때 찾는다
 //   (동적 import·Reflect.get·Reflect.construct). 없으면 그 까닭을 적은 단언으로 실패한다.
-import { existsSync } from 'node:fs';
+// - N-T25 ⑦은 Kafka를 켠 조립(consumers/start.ts startCoreConsumers)이 만든 trade.orders 처리기를 꺼내 본다. Kafka 실행기(runKeyedConsumer,
+//   네이티브 모듈)만 바꿔 끼워 넘긴 값을 받고, 나머지 stream-worker 내보내기(Avro 읽기·레지스트리 조회)는 진짜를 쓴다(core-consumers.test.ts와 같은 경계).
+import { existsSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { OrderEvent, TicketEvent } from '@peaket/contracts/asyncapi';
 import { avroSchemas, localSchemaIds } from '@peaket/contracts/avro';
-import { isTransientError, type ConsumedMessage } from '@peaket/platform';
+import { isTransientError, type ConsumedMessage, type Database, type KeyedHandler } from '@peaket/platform';
 import { createAvroEncoder, encodeConfluent, readSchemaIdsFile, type SchemaSource } from '@peaket/platform/avro';
+import { runKeyedConsumer } from '@peaket/platform/stream-worker';
 import { BookingConfirmedHandler } from '../src/consumers/booking-confirmed.js';
+import { startCoreConsumers, type CoreConsumersOptions } from '../src/consumers/start.js';
 import { NotifyEventHandler } from '../src/modules/notify/index.js';
 import { DAY, EVENT, NOW, setupBooking, type Setup } from './booking-confirmed-support.js';
+
+// Kafka 연결 없이 startCoreConsumers가 runKeyedConsumer에 넘기는 처리기만 꺼낸다. 그 밖의 내보내기는 진짜 그대로다(통과)
+vi.mock(import('@peaket/platform/stream-worker'), async (importOriginal) => {
+  const real = await importOriginal();
+  return { ...real, runKeyedConsumer: vi.fn<typeof real.runKeyedConsumer>(() => ({ started: Promise.resolve(), stop: async () => undefined })) };
+});
 
 /** 계획 §15.4의 새 파일. 구현 전에는 없다 */
 const READER_FILE = new URL('../src/consumers/order-event-reader.ts', import.meta.url);
@@ -51,8 +61,11 @@ interface DecodingHandler {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
+
+const REGISTRY_URL = 'https://schema-registry.peaket.example';
 
 /** 계획 §15.4의 읽개 모듈. 파일이나 이름이 없으면 그 까닭으로 실패한다 */
 async function readerModule(): Promise<ReaderModule> {
@@ -103,6 +116,21 @@ const consumed = (value: Buffer | null, topic = TRADE_ORDERS): ConsumedMessage =
 
 /** 보류로 가는 실패: 던지되 다시 시도할 장애(TransientError)가 아니다(platform keyed-consumer #prepare) */
 const holdsNotRetries = (e: unknown): boolean => e instanceof Error && !isTransientError(e);
+/** 다시 시도할 장애: 레지스트리에 닿지 못하면 보류하지 않고 그 파티션을 멈춰 다시 받는다(docs/streaming.md §2.6, platform keyed-consumer #prepare) */
+const retriesNotHolds = (e: unknown): boolean => e instanceof Error && isTransientError(e);
+
+/** 원문의 open 자리 여는 괄호와 짝인 닫는 괄호 자리(main.ts 조립 원문 대조, core-consumers.test.ts와 같은 법) */
+function matchingClose(text: string, open: number, pair: [string, string]): number {
+  let depth = 0;
+  for (let i = open; i < text.length; i += 1) {
+    if (text[i] === pair[0]) depth += 1;
+    else if (text[i] === pair[1]) {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
 
 function handlers(t: Setup, reader: OrderEventReaderLike): { booking: DecodingHandler; notify: DecodingHandler } {
   // type-escape: 지금 BookingConfirmedHandler 생성자는 인자 하나라 둘째 인자(reader, 계획 §15.4)를 정적으로 쓰면 tsc가 깨진다. 실행 때 넘긴다
@@ -112,7 +140,7 @@ function handlers(t: Setup, reader: OrderEventReaderLike): { booking: DecodingHa
   return { booking, notify };
 }
 
-describe('F-06-8 trade.orders Avro 읽기(N-T25 ③~⑥)', () => {
+describe('F-06-8 trade.orders Avro 읽기(N-T25 ③~⑦)', () => {
   test('N-T25 ③ purchase와 같은 Avro 인코더로 만든 CONFIRMED 값을 BookingConfirmedHandler가 풀어 bookingConfirmed를 한 번 부르고 occurredAtMs·eventKey·items를 옮긴다', async () => {
     const mod = await readerModule();
     const t = setupBooking({ subscriptions: 2 });
@@ -223,13 +251,12 @@ describe('F-06-8 trade.orders Avro 읽기(N-T25 ③~⑥)', () => {
     const t = setupBooking();
     const value = encodeOrder(orderMessage(t, 'CONFIRMED'));
 
-    // 주소 없음: local·ci는 고정 번호 표로 읽고 레지스트리를 부르지 않는다.
-    // 데모 무대는 PEAKET_ENV=local(deploy/envs/local/demo)이고 이미지가 NODE_ENV=production(services/core-svc/Dockerfile)이라 그 조합도 읽어야 한다
+    // 주소 없음: local·ci는 고정 번호 표로 읽고 레지스트리를 부르지 않는다(판정은 ADR-0357 결정 5처럼 PEAKET_ENV로 본다)
     const noNetwork = vi.fn<typeof fetch>(async () => {
       throw new Error('고정 번호 표로 읽어야 하는데 레지스트리를 불렀다');
     });
     vi.stubGlobal('fetch', noNetwork);
-    for (const env of [{ PEAKET_ENV: 'local' }, { PEAKET_ENV: 'ci' }, { PEAKET_ENV: 'local', NODE_ENV: 'production' }]) {
+    for (const env of [{ PEAKET_ENV: 'local' }, { PEAKET_ENV: 'ci' }]) {
       const out = await mod.orderEventReaderFromEnv(env).read(value);
       // asyncapi OrderEvent 모양(계약 Zod를 지난다): occurredAt은 같은 순간의 ISO 글, eventKey·items 그대로
       expect(OrderEvent.parse(out), JSON.stringify(env)).toMatchObject({ type: 'CONFIRMED', orderId: t.orderId, accountId: t.accountId, eventId: EVENT, eventKey: t.eventKey, amount: 308_000 });
@@ -245,9 +272,95 @@ describe('F-06-8 trade.orders Avro 읽기(N-T25 ③~⑥)', () => {
     // 주소 있음: 머리의 스키마 ID로 레지스트리에서 쓴 쪽 스키마를 받는다(응답은 Confluent 레지스트리 꼴, 스키마는 계약 판)
     const registry = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ schema: JSON.stringify(avroSchemas[ORDER_EVENT]) }), { status: 200, headers: { 'content-type': 'application/vnd.schemaregistry.v1+json' } }));
     vi.stubGlobal('fetch', registry);
-    const out = await mod.orderEventReaderFromEnv({ PEAKET_ENV: 'prod', PEAKET_SCHEMA_REGISTRY_URL: 'https://schema-registry.peaket.example' }).read(value);
+    const out = await mod.orderEventReaderFromEnv({ PEAKET_ENV: 'prod', PEAKET_SCHEMA_REGISTRY_URL: REGISTRY_URL }).read(value);
     expect(out).toMatchObject({ type: 'CONFIRMED', orderId: t.orderId, eventKey: t.eventKey });
     expect(registry).toHaveBeenCalledTimes(1);
-    expect(String(registry.mock.calls[0]![0])).toBe(`https://schema-registry.peaket.example/schemas/ids/${localSchemaIds[`${TRADE_ORDERS}-${ORDER_EVENT}`]}`);
+    expect(String(registry.mock.calls[0]![0])).toBe(`${REGISTRY_URL}/schemas/ids/${localSchemaIds[`${TRADE_ORDERS}-${ORDER_EVENT}`]}`);
+
+    // 레지스트리에 닿지 못함(503·연결 거부)은 다시 시도할 장애로 던져 보류하지 않는다. 레지스트리가 모른다고 답한 ID(404)만 보류로 간다(docs/streaming.md §2.6)
+    const failing = (respond: () => Promise<Response>) => {
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>(respond));
+      const reader = mod.orderEventReaderFromEnv({ PEAKET_ENV: 'prod', PEAKET_SCHEMA_REGISTRY_URL: REGISTRY_URL });
+      const { booking, notify } = handlers(t, reader);
+      const tries: [string, () => Promise<unknown>][] = [
+        ['읽개', () => reader.read(value)],
+        ['BookingConfirmedHandler', () => Promise.resolve().then(() => booking.decode(consumed(value)))],
+        ['NotifyEventHandler', () => Promise.resolve().then(() => notify.decode(consumed(value)))],
+      ];
+      return tries;
+    };
+    const unreachable: [string, () => Promise<Response>][] = [
+      ['503', async () => new Response('unavailable', { status: 503 })],
+      [
+        '연결 거부',
+        async () => {
+          throw new TypeError('fetch failed', { cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }) });
+        },
+      ],
+    ];
+    for (const [why, respond] of unreachable) {
+      for (const [who, run] of failing(respond)) await expect(run(), `${who}: 레지스트리 ${why}`).rejects.toSatisfy(retriesNotHolds);
+    }
+    for (const [who, run] of failing(async () => new Response(JSON.stringify({ error_code: 40403, message: 'Schema not found' }), { status: 404 }))) {
+      await expect(run(), `${who}: 레지스트리 404`).rejects.toSatisfy(holdsNotRetries);
+    }
+  });
+
+  test('N-T25 ⑦ Kafka를 켠 조립이 만든 trade.orders 처리기는 purchase Avro 값을 풀어 bookingConfirmed를 부르고, 운영 판정 환경에서 레지스트리 주소가 없으면 시작하지 않는다', async () => {
+    await readerModule();
+    const t = setupBooking({ subscriptions: 1 });
+    const confirmed = vi.spyOn(t.intake, 'bookingConfirmed');
+    // 조립에 넘기는 대역: core 토픽 처리기(이 시험에서는 오지 않는다)·다시 정리 반복의 유스케이스
+    const core: KeyedHandler<unknown> = {
+      decode: () => {
+        throw new Error('core 토픽 사건은 이 시험에서 오지 않는다');
+      },
+      keyOf: () => '',
+      handle: async () => undefined,
+    };
+    const recheck: CoreConsumersOptions['recheck'] = { runWithdrawalRechecks: async () => ({ accounts: 0, purged: 0 }), oldestOverdueRecheckMs: async () => 0 };
+    // type-escape: 조립은 보류 저장소를 만들기만 하고 이 시험에서 DB를 부르지 않는다(Kafka 실행기를 바꿔 끼움). core-consumers.test.ts와 같은 대역
+    const database = { db: { execute: async () => ({ rows: [] }) } } as unknown as Database;
+    const options = (env: string): CoreConsumersOptions => ({ env, brokers: ['127.0.0.1:9092'], clientId: `core-svc-${env}-f068`, database, handler: core, booking: { intake: t.intake }, recheck, recheckEveryMs: 60_000 });
+
+    // local(데모 무대 값 PEAKET_ENV=local, 레지스트리 없음): 알림 그룹(notify §4.9.1 peaket.core-svc-notify.<환경>)의 trade.orders 처리기가 Avro를 읽는다
+    vi.stubEnv('PEAKET_ENV', 'local');
+    vi.stubEnv('PEAKET_SCHEMA_REGISTRY_URL', undefined);
+    vi.mocked(runKeyedConsumer).mockClear();
+    const run = startCoreConsumers(options('local'));
+    const runs = vi.mocked(runKeyedConsumer).mock.calls.map(([o]) => o);
+    const bookingRun = runs.find((o) => o.groupId === 'peaket.core-svc-notify.local');
+    expect(runs.map((o) => o.groupId), '알림 그룹 소비자가 없다').toContain('peaket.core-svc-notify.local');
+    expect(bookingRun!.topics).toEqual([TRADE_ORDERS]);
+    const m = consumed(encodeOrder(orderMessage(t, 'CONFIRMED')));
+    const e = await bookingRun!.handler.decode(m);
+    await bookingRun!.handler.handle(e, m);
+    await run.stop();
+    expect(confirmed).toHaveBeenCalledTimes(1);
+    expect(confirmed.mock.calls[0]![0]).toMatchObject({ type: 'CONFIRMED', orderId: t.orderId, eventKey: t.eventKey, occurredAtMs: OCCURRED_MS, partition: 2, kafkaOffset: 41 });
+
+    // 운영 판정 환경 + 레지스트리 주소 없음: 고정 번호로 조용히 읽지 않고 시작을 막는다(던지거나 started가 거부된다)
+    vi.stubEnv('PEAKET_ENV', 'prod');
+    const outcome = await Promise.resolve()
+      .then(() => startCoreConsumers(options('prod')))
+      .then(
+        async (r) => {
+          const started = await r.started.then(
+            () => 'started',
+            (err: unknown) => err,
+          );
+          await r.stop();
+          return started;
+        },
+        (err: unknown) => err,
+      );
+    expect(outcome, '운영 판정 환경에서 레지스트리 주소 없이 trade.orders 소비자가 떴다').toBeInstanceOf(Error);
+
+    // main.ts가 core 그룹의 NotifyEventHandler에도 읽개를 준다(시작 파일 원문 대조: 약한 검사, core-consumers.test.ts COV2-06과 같은 법)
+    const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
+    const at = main.indexOf('new NotifyEventHandler(');
+    expect(at, 'main.ts에 new NotifyEventHandler( 가 없다').toBeGreaterThanOrEqual(0);
+    const open = main.indexOf('(', at);
+    expect(main.slice(open, matchingClose(main, open, ['(', ')']) + 1), 'main.ts의 NotifyEventHandler 인자에 orderReader가 없다(계획 §15.4)').toMatch(/\borderReader\b/);
   });
 });

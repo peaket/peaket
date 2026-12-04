@@ -32,7 +32,7 @@ import {
   verifyVapid,
   waitFor,
 } from './notify-stage.mjs';
-import { databaseNow, demoFanSession, heldOrderEvents, orderItems, orderOutboxEvents, s1ConfirmedOrder } from './notify-booking-order.mjs';
+import { databaseNow, demoFanSession, heldOrderEvents, orderItems, orderOutboxEvents, orderSeatLabels, s1ConfirmedOrder } from './notify-booking-order.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 /** 사건이 메일·봉투로 나오기까지 기다리는 한도(notify §4.8 '발송 밀림 허용은 확정 뒤 5분 [가정]') */
@@ -121,6 +121,58 @@ async function seedProductionOf(order) {
   return { production, promoter, startsAt: rows[0].starts_at };
 }
 
+/** 한국 시각 'HH:mm'(회차 일시 표기의 꼴과 상관없이 KST 시각이 보이는지 본다, notify §4.9.2 '회차 일시는 KST') */
+const kstHourMinute = (iso) => new Date(Date.parse(iso) + 9 * 60 * 60 * 1000).toISOString().slice(11, 16);
+
+/** 전화번호 원문·국내 숫자·국내 붙임표·E.164 네 꼴(어느 꼴로 새어도 잡는다) */
+function phoneForms(raw) {
+  const digits = String(raw).replace(/\D/g, '');
+  const national = digits.startsWith('82') ? `0${digits.slice(2)}` : digits;
+  const dashed = national.replace(/^(\d{3})(\d{3,4})(\d{4})$/, '$1-$2-$3');
+  return [...new Set([String(raw), national, dashed, `+82${national.slice(1)}`])];
+}
+
+/** 정본 seatSummary(notify §4.9.1): 등급별 'catalog 등급 이름 n매'. 등급 이름을 하나라도 못 찾으면 '좌석 {n}매'. 차례는 정본이 정하지 않아 정렬해 견준다 */
+async function expectedSeatEntries(order, items) {
+  const names = new Map((await demoSqlJson('core', `select pt.tier_id, pt.name from event e join price_tier pt on pt.venue_id = e.venue_id where e.id = '${uuid(order.event_id)}'`)).map((r) => [r.tier_id, r.name]));
+  const counts = new Map();
+  for (const i of items) counts.set(i.tier, (counts.get(i.tier) ?? 0) + 1);
+  if (![...counts.keys()].every((t) => names.has(t))) return [`좌석 ${items.length}매`];
+  return [...counts].map(([t, n]) => `${names.get(t)} ${n}매`).sort();
+}
+
+/**
+ * 어느 채널에도 싣지 않는 값(notify §4.8 '이름·전화번호·이메일 주소·계좌번호·예매번호 전체·좌석 번호', §12).
+ * 값이 비어 검사가 조용히 빠지지 않게 원천 값이 모두 글자로 있는지 먼저 단언한다(시연 S1은 예매자 '데모 지민'·'010-0000-0000'을 넣는다).
+ */
+function forbiddenValues({ order, items, seats, jimin }) {
+  for (const [what, v] of [
+    ['예매번호', order.booking_no],
+    ['예매자 이름', order.buyer_name],
+    ['예매자 전화번호', order.buyer_phone],
+    ['계정 이름(시드 nickname)', jimin.nickname],
+    ['계정 주소(시드 email)', jimin.email],
+  ]) {
+    assert.ok(typeof v === 'string' && v.trim() !== '', `금지 값 원천 ${what}이(가) 비었다: ${JSON.stringify(v)}`);
+  }
+  assert.ok(items.length > 0 && seats.length === items.length, `주문 좌석 ${items.length}개 가운데 표시 이름을 찾은 것 ${seats.length}개`);
+  return [
+    ['예매번호 전체', order.booking_no],
+    ['예매자 이름', order.buyer_name],
+    ...phoneForms(order.buyer_phone).map((v) => ['예매자 전화번호', v]),
+    ['계정 이름', jimin.nickname],
+    ['계정 주소', jimin.email],
+    ...seats.flatMap((s) => [
+      ['좌석 ID', s.seatId],
+      ['좌석 표시 이름', s.label],
+    ]),
+  ];
+}
+
+const assertNoPersonal = (where, text, forbidden) => {
+  for (const [what, value] of forbidden) assert.ok(!String(text).includes(value), `${where}에 ${what}(${value === '' ? '빈 값' : '값'})이(가) 있다`);
+};
+
 // ─── 흐름(파일 안 시험이 함께 쓴다. 먼저 부른 시험이 한 번 돌리고 다음 시험은 그 결과를 쓴다) ───
 
 let flow;
@@ -140,12 +192,17 @@ function bookingFlow() {
     await waitFor(async () => (await envelopesFor(subscription, 'BOOKING_CONFIRMED')).length > 0, { what: '시험 구독의 예매 확정 웹 푸시 봉투', timeoutMs: WAIT_MS, diagnose });
     // 남은 이메일·웹 푸시 작업이 없어질 때까지(그 뒤에 줄 수를 세면 '둘째 줄 없음'을 시간이 아니라 조건으로 본다)
     await waitFor(async () => (await pendingJobs(order.id)).length === 0, { what: '그 주문의 이메일·웹 푸시 작업이 모두 끝남', timeoutMs: WAIT_MS, diagnose });
+    const items = await orderItems(order.id);
+    const seats = orderSeatLabels(order, items);
     return {
       jimin,
       order,
       ranS1,
       mailKey,
-      items: await orderItems(order.id),
+      items,
+      seats,
+      seatEntries: await expectedSeatEntries(order, items),
+      forbidden: forbiddenValues({ order, items, seats, jimin }),
       seed: await seedProductionOf(order),
       mails: (await stage.mailLines()).filter((l) => l.messageKey === mailKey),
       envelopes: await envelopesFor(subscription, 'BOOKING_CONFIRMED'),
@@ -187,32 +244,31 @@ test('N-T25 ① kind: S1로 확정한 주문의 trade.orders는 Confluent Avro�
   for (const r of sent) assert.ok(Number(r.lag_seconds) <= 300, `${r.dedup_key}: 확정 사건을 받은 뒤 ${r.lag_seconds}초에 보냈다(5분 [가정] 초과)`);
 });
 
-test('N-T25 ② kind: 예매 확정 웹 푸시 봉투는 데모 VAPID 키로 서명되고 풀면 좌석 번호·예매번호 전체·이름·전화번호가 없으며 Chromium 푸시 워커가 그 제목으로 알림을 띄운다', async () => {
-  const { jimin, order, items, seed, envelopes } = await bookingFlow();
+test('N-T25 ② kind: 예매 확정 웹 푸시 봉투는 데모 VAPID 키로 서명되고 풀면 좌석 번호·예매번호 전체·이름·전화번호가 없으며(메일 제목·본문도) Chromium 푸시 워커가 그 제목으로 알림을 띄운다', async () => {
+  const { seed, seatEntries, forbidden, envelopes, mails } = await bookingFlow();
   assert.equal(envelopes.length, 1);
   const { line, plaintext, payload } = envelopes[0];
   verifyVapid(line.headers.authorization, { publicKey: stage.vapid.publicKey, audience: FCM_ORIGIN, subject: stage.vapid.subject, nowMs: Date.parse(line.at) });
   assert.equal(line.headers['content-encoding'], 'aes128gcm');
+  // notify §4.4 '본문': 평문은 {v, kind, title, body, url, tag} JSON이고 2,048바이트 [가정] 아래, tag는 Topic과 같은 소문자 16진 32자
+  assert.deepEqual(Object.keys(payload).sort(), ['body', 'kind', 'tag', 'title', 'url', 'v']);
+  assert.equal(payload.v, 1);
+  assert.match(payload.tag, /^[0-9a-f]{32}$/);
+  assert.ok(Buffer.byteLength(plaintext, 'utf8') < 2048, `푸시 평문 ${Buffer.byteLength(plaintext, 'utf8')}바이트`);
   // notify §4.8 웹 푸시 문안: 제목 "{공연명} 예매가 확정되었습니다", 본문 "{회차 일시} · {좌석 등급} {n}매 · 티켓을 확인하세요", 누르면 /my/tickets
   assert.equal(payload.kind, 'BOOKING_CONFIRMED');
   assert.equal(payload.title, `${seed.production.title} 예매가 확정되었습니다`);
   assert.match(payload.body, / · 티켓을 확인하세요$/);
-  assert.equal([...payload.body.matchAll(/(\d+)매/g)].reduce((n, m) => n + Number(m[1]), 0), items.length, `본문의 매수 합이 주문 좌석 수(${items.length})와 다르다: ${payload.body}`);
+  assert.ok(payload.body.includes(kstHourMinute(seed.startsAt)), `푸시 본문에 회차 일시(KST ${kstHourMinute(seed.startsAt)})가 없다: ${payload.body}`);
+  for (const entry of seatEntries) assert.ok(payload.body.includes(entry), `푸시 본문에 좌석 등급·매수 '${entry}'가 없다: ${payload.body}`);
   assert.equal(payload.url, '/my/tickets');
-  // 좌석 번호·예매번호 전체·이름·전화번호·이메일 주소는 어느 채널에도 싣지 않는다(notify §4.8·§12)
-  const forbidden = [
-    ['예매번호 전체', order.booking_no],
-    ...items.map((i) => ['좌석 ID', i.seat_id]),
-    ['예매자 이름', order.buyer_name],
-    ['예매자 전화번호', order.buyer_phone],
-    ['예매자 전화번호(숫자)', order.buyer_phone ? String(order.buyer_phone).replace(/\D/g, '').slice(-8) : null],
-    ['계정 이름', jimin.nickname],
-    ['계정 주소', jimin.email],
-  ].filter(([, v]) => typeof v === 'string' && v !== '');
-  for (const [what, value] of forbidden) assert.ok(!plaintext.includes(value), `웹 푸시 본문에 ${what}이(가) 있다`);
-  // 꼴 검사는 사람이 읽는 칸만 본다(tag는 무작위 base64url 해시라 우연히 꼴이 겹칠 수 있다)
+  // 좌석 번호·예매번호 전체·이름·전화번호·이메일 주소는 어느 채널에도 싣지 않는다(notify §4.8·§12). tag는 무작위 해시라 빼고 본다
+  assertNoPersonal('웹 푸시 평문', plaintext.replace(payload.tag, ''), forbidden);
+  assert.equal(mails.length, 1);
+  for (const part of ['subject', 'body', 'html']) assertNoPersonal(`메일 ${part}`, mails[0][part], forbidden);
+  // 꼴 검사는 푸시의 사람이 읽는 칸만 본다. 좌석 표시 꼴은 시드 좌석 ID <구역>-<줄>-<번>(demo-seed.mjs expandSeatMap), 전화번호는 휴대폰 꼴
   const shownText = [payload.title, payload.body, payload.url].join('\n');
-  assert.doesNotMatch(shownText, /[A-Z]\d+-\d+-\d+/, '웹 푸시 문안에 좌석 표시(구역-열-번호)가 있다');
+  assert.doesNotMatch(shownText, /[A-Z]\d+-\d+-\d+/, '웹 푸시 문안에 좌석 표시(구역-줄-번)가 있다');
   assert.doesNotMatch(shownText, /(?:\+82|\b01[016789])[-\s]?\d{3,4}[-\s]?\d{4}/, '웹 푸시 문안에 전화번호 꼴이 있다');
   // Chromium 웹 앱 푸시 워커(/push/sw.js)가 그 제목·본문의 알림 하나를 띄운다
   const shown = await deliverToChromium({ origin: readContract().origins.www, plaintext });
@@ -222,7 +278,7 @@ test('N-T25 ② kind: 예매 확정 웹 푸시 봉투는 데모 VAPID 키로 서
 });
 
 test('N-T27 ③ kind: 예매 확정 작업 vars는 일곱 키이고 bookingNoLast4가 purchase 예매번호 끝 넷과 같다', async () => {
-  const { order, items, seed } = await bookingFlow();
+  const { order, items, seed, seatEntries } = await bookingFlow();
   // 예매번호: 한국 시각 날짜 8자리 + 5자리 일련번호(00000 아님), 날짜는 주문을 만든 날(notify §4.9.1)
   assert.match(order.booking_no, /^[0-9]{13}$/);
   assert.notEqual(order.booking_no.slice(8), '00000');
@@ -239,9 +295,9 @@ test('N-T27 ③ kind: 예매 확정 작업 vars는 일곱 키이고 bookingNoLas
   assert.equal(vars.productionName, seed.production.title);
   assert.equal(vars.venueName, seed.production.placeName);
   assert.equal(Date.parse(vars.eventStartsAt), Date.parse(seed.startsAt), `회차 일시 ${vars.eventStartsAt} ≠ core ${seed.startsAt}`);
-  // seatSummary는 등급별 매수(좌석 번호 없음): 매수 합이 주문 좌석 수와 같다
-  assert.equal([...String(vars.seatSummary).matchAll(/(\d+)매/g)].reduce((n, m) => n + Number(m[1]), 0), items.length, `seatSummary: ${vars.seatSummary}`);
-  assert.doesNotMatch(String(vars.seatSummary), /[A-Z]\d+-\d+-\d+/);
+  // seatSummary는 catalog 등급 이름과 매수(notify §4.9.1, 예 'R석 2매'). 등급 이름이 없으면 '좌석 {n}매'. 좌석 번호는 없다
+  assert.deepEqual(String(vars.seatSummary).split(', ').sort(), seatEntries, `seatSummary: ${vars.seatSummary}`);
+  assert.equal(seatEntries.reduce((n, e) => n + Number(/(\d+)매$/.exec(e)?.[1] ?? 0), 0), items.length, `기대 좌석 요약 ${JSON.stringify(seatEntries)}의 매수 합이 주문 좌석 수와 다르다`);
   const jobs = await demoSqlJson('core', `select channel, vars from notification_job where kind = 'BOOKING_CONFIRMED' and target_id = '${uuid(order.id)}'`);
   for (const j of jobs) assert.deepEqual(j.vars, vars, `${j.channel} 작업 vars가 알림함 vars와 다르다`);
 });
@@ -257,6 +313,17 @@ test('N-T28 ① kind: 파일 대역 예매 확정 메일의 html·text에 판매
   const entities = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
   const text = squash(mail.body);
   const htmlText = squash(entities(mail.html.replace(/<[^>]*>/g, ' ')));
+  // notify §4.8 '이메일 본문(안)' 첫 줄들: 공연명·회차 일시(KST)·장소, 결제 금액 ₩·예매번호 끝 4자리(금액의 자릿수 쉼표는 정본이 정하지 않아 둘 다 받는다)
+  const amount = new RegExp(`₩\\s?${Number(order.amount).toLocaleString('en-US').replace(/,/g, ',?')}(?![0-9])`);
+  for (const [what, ok] of [
+    ['공연명', text.includes(seed.production.title)],
+    ['장소', text.includes(seed.production.placeName)],
+    [`회차 일시(KST ${kstHourMinute(seed.startsAt)})`, text.includes(kstHourMinute(seed.startsAt))],
+    [`결제 금액 ₩${order.amount}`, amount.test(text)],
+    [`예매번호 끝 4자리 ${order.booking_no.slice(-4)}`, text.includes('예매번호 끝 4자리') && text.includes(order.booking_no.slice(-4))],
+  ]) {
+    assert.ok(ok, `text 본문에 ${what}이(가) 없다`);
+  }
   // 판매자 정보 7항목(상호·대표자·주소·전화·전자우편·사업자등록번호·통신판매업 신고번호)과 세 고지(notify §4.8 '문안', §4.9.2 '법정 고지 블록')
   const p = seed.promoter;
   const required = [

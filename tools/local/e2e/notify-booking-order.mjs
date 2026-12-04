@@ -9,6 +9,7 @@
 //       // since 뒤에 확정된 그 계정의 주문이 있으면 그대로 쓰고(S1을 다시 돌리지 않는다), 없으면 시연 S1을 한 번 돌려 확정 주문을 찾는다
 //       // order: { id, account_id, event_id, status, amount, booking_no, buyer_name, buyer_phone, created_at }
 //   const items = await orderItems(order.id);                           // [{ seat_id, tier }]
+//   const seats = orderSeatLabels(order, items);                        // 주문 좌석의 화면 표시 이름(시드 좌석 ID) [{ seatId, label, row, number }]
 //   const events = await orderOutboxEvents(order.id);                   // purchase Outbox의 trade.orders 값 풀이 [{ format: 'avro'|'json'|'unknown', schemaId, event, sentAt, msgKey }]
 //   const held = await heldOrderEvents(order.id);                       // core held_event 가운데 trade.orders 값에 그 주문 ID가 든 행
 // S1이 실패하면 runner의 결과 파일(.cache/peaket-tools/demo-artifacts/<실행>/result.json)의 실패 단계·까닭으로 던진다(F-06-1 계획 §12.12 위험 R4)
@@ -16,7 +17,8 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { demoAuth, readContract } from '../demo-auth.mjs';
+import { demoAuth, demoUuid, readContract, readSeed } from '../demo-auth.mjs';
+import { expandSeatMap } from '../demo-seed.mjs';
 import { DEFAULT_ROOT } from '../tools.mjs';
 import { demoSqlJson, waitFor } from './notify-stage.mjs';
 
@@ -92,6 +94,29 @@ export async function s1ConfirmedOrder({ accountId, since }) {
 
 /** 주문 좌석 줄(좌석 ID·등급) */
 export const orderItems = (orderId) => demoSqlJson('purchase', `select seat_id, tier from order_item where order_id = '${uuid(orderId)}' order by line_no`);
+
+/**
+ * 주문 좌석의 화면 표시 이름(시드 좌석맵의 좌석 ID, 예 R1-1-9). 시연은 시드 좌석 ID를 화면 label로 두고 주문 좌석 ID는 demoUuid(`seat:<회차>:<좌석 ID>`)로 만든다
+ * (tools/local/demo/runner.mjs writeSeatMap·demoSeatId, 좌석 ID 꼴은 demo-seed.mjs expandSeatMap의 <구역>-<줄>-<번>).
+ * 좌석 하나라도 찾지 못하면 던진다(금지 값이 빈 채로 검사가 지나가지 않게).
+ * @returns {{ seatId: string, label: string, row: string, number: number }[]}
+ */
+export function orderSeatLabels(order, items) {
+  const seed = readSeed();
+  const wanted = new Set(items.map((i) => String(i.seat_id)));
+  const found = new Map();
+  for (const map of seed.seatMaps ?? []) {
+    for (const sec of expandSeatMap(seed, map).sections) {
+      for (const seat of sec.seats) {
+        const id = demoUuid(`seat:${uuid(order.event_id)}:${seat.seatId}`);
+        if (wanted.has(id) && !found.has(id)) found.set(id, { seatId: id, label: seat.seatId, row: seat.row, number: seat.number });
+      }
+    }
+  }
+  const missing = [...wanted].filter((id) => !found.has(id));
+  if (missing.length > 0) throw new Error(`주문 좌석 ${missing.join(', ')}의 표시 이름을 시드 좌석맵에서 찾지 못했다(시연이 시드 좌석 ID로 만든 좌석이 아니다)`);
+  return items.map((i) => found.get(String(i.seat_id)));
+}
 
 let orderEventType;
 /** 계약 docs/api/avro/peaket/trade/OrderEvent.avsc로 Avro 본문을 푸는 형(platform이 쓰는 avsc 판을 빌린다, 새 패키지 없음) */
