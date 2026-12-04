@@ -343,6 +343,10 @@
 - **TR-10(중간, Fix-By: test)**: `KAFKA_AUTH_FORMS`가 정본 뜻(ADR-0425 '결과와 위험', devops §4.3)과 같은 방향의 자연스러운 꼴을 막는다 — 거부 목록 `c.env.all(e, e.name != 'PEAKET_KAFKA_AUTH' || e.value != 'plaintext')`, `c.env.all(e, !(e.name == 'PEAKET_KAFKA_AUTH' && e.value == 'plaintext'))`(`has(e.value)` 가름 붙임 포함), 비교 순서를 바꾼 꼴. 목록에 더하고, 거꾸로 식(`e.value != 'msk-iam'` 허용 꼴 등)은 계속 실패하는지 변형으로 다시 본다.
 - TR-11(낮음, 참고): kind (가) 이후 사례가 중간 실패하면 사본 정책 `peaket-pod-baseline-e2e`가 남아 뒤 시험에 번진다(D-T18 ②·D-T33과 같은 기존 꼴). 이번에 고치지 않는다.
 
+### 시험 리뷰 4차(claude-console-F-03-7-demo-test-review, 기준 `045670556`, 2026-12-05 01:00~01:02)
+
+**판정: 통과 — 시험 고정.** TR-10 반영을 diff로 확인했다. `KAFKA_AUTH_FORMS`가 거부 목록 `all`의 `!=`·`||` 꼴, `!(… && …)` 꼴, 비교 양쪽 순서, `has(e.value)` 가름 붙임을 받고, 허용 꼴은 `msk-iam` 같음뿐이며 `e.value != 'msk-iam'` 같은 거꾸로 식은 목록에서 만들어지지 않는다. `node --test deploy/policies/test/kyverno-policies.test.mjs` 16개 중 12 통과, 실패는 새 D-T54 ① (가)~(라) 넷뿐. 새 지적 없음(TR-11 참고 그대로). 3차 판정(고칠 것)은 이것으로 닫는다.
+
 ## 시험 결과
 
 **구현 결과** — 구현 담당(claude-console-F-03-7-demo-impl), 기준 `fbf9cadf7`, 2026-12-04 23:29 ~ 2026-12-05. 결과 문서 `docs/review/browser-check/F-03-7/actual-server-demo.md`.
@@ -373,3 +377,4 @@
 | test | claude-console-F-03-7-demo-test | claude-opus-5-5 | 2026-12-05T00:24+09:00 | 2026-12-05T00:32+09:00 |
 | test | claude-console-F-03-7-demo-test | claude-opus-5-5 | 2026-12-05T00:37+09:00 | 2026-12-05T00:46+09:00 |
 | test | claude-console-F-03-7-demo-test | claude-opus-5-5 | 2026-12-05T00:58+09:00 | 2026-12-05T01:01+09:00 |
+| review | claude-console-F-03-7-demo-test-review | claude-sonnet-5-5 | 2026-12-05T01:00+09:00 | 2026-12-05T01:01+09:00 |
