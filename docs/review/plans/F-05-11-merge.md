@@ -330,7 +330,22 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 
 ## 시험 결과
 
-(구현 담당이 채운다)
+구현 담당 `claude-ticket-merge-impl`(claude-opus-5-5), 2026-12-05. 시험 파일은 고치지 않았다(고정 커밋 `7450d852e` 그대로). 시험 이의 없음.
+
+| 게이트 | 명령(저장소 뿌리) | 결과 |
+| --- | --- | --- |
+| 타입 | `pnpm exec turbo run typecheck --filter=@peaket/ticket-svc`(그리고 `pnpm --filter @peaket/ticket-svc exec tsc --noEmit -p .`) | 통과(작업 7개 성공), 오류 0 |
+| 단위(이 묶음) | `pnpm --filter @peaket/ticket-svc test test/account-merge-check-grpc.test.ts test/account-merge-reads.test.ts test/account-merge-start-wiring.test.ts test/migration-0025.test.ts` | 파일 4개, 시험 61개 통과 |
+| 단위(전체) | `pnpm --filter @peaket/ticket-svc test` | 파일 70개, 시험 594개 통과, 실패 0 |
+| 통합(Docker 잠금 `ticket-merge-impl` 안) | `pnpm exec turbo run build --filter=@peaket/ticket-svc^...` 뒤 `pnpm --filter @peaket/ticket-svc test:integration test-int/account-merge-reads.int.test.ts test-int/account-merge-start.int.test.ts test-int/ticket.int.test.ts` | 파일 3개, 시험 45개 통과(T7 8개·T8 5개·회귀 `ticket.int` 32개). 잠금은 끝나자 놓았고 남은 시험 컨테이너 없음 |
+| lint | `pnpm lint` | 통과(오류 0) |
+| 문서 | `python -I -X utf8 tools/doc-check/check_all.py` | 오류 0(경고 14는 이 묶음 밖) |
+| 마이그레이션 | `node tools/ci/migration-check.mjs check`, `node tools/ci/migration-check.mjs n1 --files services/ticket-svc/migrations/0025_ticket_payer_account_idx.sql` | 둘 다 통과. Squawk는 로컬에 없어 돌리지 않았다(CI 몫) |
+| 장부 | `node tools/ci/ledger.mjs --batch F-05-11 --require` | 통과(자동 시험 13). 장부 범위에 I-T31 더하기는 감독 기록 몫(§10 6) |
+
+- 마이그레이션 0025의 만들기 방식(감독 결정 D-1이 구현에 맡김): `ticket`은 쓰기가 많은 큰 표라 첫 줄 `-- peaket:no-transaction` + `CREATE INDEX CONCURRENTLY IF NOT EXISTS`로 썼다. 다른 서비스의 '운영 전이라 트랜잭션 안' 파일(purchase 0028 등)과 다르지만, 트랜잭션 안 `CREATE INDEX`는 Squawk `require-concurrent-index-creation`에 걸려 예외 등록(ops 0060·purchase 0048처럼)이 필요하고 동시 생성은 그것이 없다. 구현 리뷰가 본다.
+- 실행 계획(계획 §4 'EXPLAIN 결과를 data.md §5.1에'): 같은 Docker 잠금 안에서 일회용 PostgreSQL 18에 마이그레이션 뒤 합성 20만 장(계정 2만·회차 500·마감 행 250)을 넣고 `EXPLAIN (ANALYZE, BUFFERS)`를 떴다. 흡수 계정 찾기는 `ticket_wallet_idx`·`ticket_payer_account_idx` 두 `Bitmap Index Scan`의 `Append → Sort → Unique → Limit`(버퍼 26), 입장 중 회차는 `ticket_wallet_idx` `Bitmap Index Scan` + `entry_close` 해시 조인(버퍼 19)이다. data.md §5.1 두 줄에 적었고 3,500만 장 측정은 아직이다.
+- 정본에 적은 것: `docs/features/identity.md` '계정 병합의 첫 구현'의 ticket-svc 줄, `docs/data.md` §5.1 두 줄과 `ticket.payer_account_id` 인덱스 설명, `docs/security/asvs/auth.md` 계정 병합 메모의 받는 쪽 한 줄.
 
 ## 담당 표
 
@@ -339,3 +354,4 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 | plan | claude-ticket-merge-plan | claude-opus-5-5 | 2026-12-05T02:25+09:00 | 2026-12-05T02:39+09:00 |
 | test | claude-ticket-merge-test | claude-opus-5-5 | 2026-12-05T02:41+09:00 | 2026-12-05T03:03+09:00 |
 | review | claude-ticket-merge-test-review | claude-sonnet-5-5 | 2026-12-05T02:56+09:00 | 2026-12-05T03:12+09:00 |
+| impl | claude-ticket-merge-impl | claude-opus-5-5 | 2026-12-05T03:04+09:00 | 2026-12-05T03:15+09:00 |
