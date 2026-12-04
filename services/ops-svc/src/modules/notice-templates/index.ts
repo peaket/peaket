@@ -14,6 +14,8 @@ export { OpsAlertNotificationTemplates } from './adapters/ops-alert-notification
 export { PromNotificationTemplateSignals } from './adapters/prom-notification-template-signals.js';
 export { MemoryNotificationTemplateIdempotency } from './adapters/memory-notification-template-idempotency.js';
 export { NoopNoticeTemplateAudit, UnavailableNoticeReauth } from './adapters/defaults.js';
+export { StoreLobbyBannerTemplates } from './adapters/lobby-banner-templates.js';
+export { CommandLedgerNoticeUsage } from './adapters/command-ledger-usage.js';
 export * from './domain/notice-template.js';
 export * from './domain/notification-template.js';
 export * from './domain/ports.js';

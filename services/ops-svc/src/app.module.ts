@@ -28,9 +28,11 @@ import { CasesModule, DrizzleCsCaseStore, IdentityCsAssigneeDirectory, MemoryCsC
 import { AuditCompliance, ComplianceModule, type AuthorityDataCounter, type AuthorityExtractor, type ComplianceAudit, type ComplianceCore, type ComplianceDocumentBlobs, type ComplianceDocumentScanner, type ComplianceNoticeStore, type ComplianceRecordsStore, type ComplianceReauth } from './modules/compliance/index.js';
 import {
   AuditNoticeTemplates,
+  CommandLedgerNoticeUsage,
   DrizzleNoticeTemplateStore,
   MemoryNoticeTemplateStore,
   NoticeTemplatesModule,
+  StoreLobbyBannerTemplates,
   notificationTemplateProviderFromEnv,
   type NoticeTemplateAudit,
   type NoticeTemplateReauth,
@@ -176,7 +178,10 @@ interface CommonWiring {
     readonly authorityExtractor?: AuthorityExtractor;
     readonly demoMode?: boolean;
   };
-  /** 대기실 공지 템플릿(F-03-5 OPS-410): 시험 저장소·감사·재인증·현재 사용 여부. 없으면 메모리·감사 체인·닫힌 재인증 */
+  /**
+   * 대기실 공지 템플릿(F-03-5 OPS-410): 시험 저장소·감사·재인증·현재 사용 여부. 없으면 메모리·감사 체인·닫힌 재인증·명령 원장 판정(CommandLedgerNoticeUsage).
+   * 메모리 조립은 넘긴(또는 새로 만든) 저장소 하나를 명령 7 승인 템플릿 찾기와 함께 쓴다(ADR-0424)
+   */
   readonly noticeTemplates?: {
     readonly store?: NoticeTemplateStore;
     readonly audit?: NoticeTemplateAudit;
@@ -470,6 +475,8 @@ export class AppModule {
       const evidenceServices = evidenceServicesOf(o, chain);
       const fraudActions = fraudActionsOf(o, new DrizzleFraudApprovalStore(o.database), new DrizzleFraudRestrictions(o.database), evidenceServices, cases.store);
       const background = o.background === false ? undefined : (o.background ?? {});
+      // 명령 7은 공지 템플릿 저장소에서 승인된 판을 찾는다(F-03-5 OPS-410, ADR-0424 결정 5). 같은 DB의 notice_template를 읽는다
+      const bannerTemplates = new StoreLobbyBannerTemplates(new DrizzleNoticeTemplateStore(o.database));
       return {
         module: AppModule,
         imports: [
@@ -478,6 +485,7 @@ export class AppModule {
             ...(o.commandExtras ?? {}),
             postReviews: postReviewWiring(o, alerts),
             maintenance: { enabled: background !== undefined, ...(background?.maintenanceMs !== undefined ? { intervalMs: background.maintenanceMs } : {}) },
+            bannerTemplates,
           }),
           AuditModule.register(checkpoints, {
             intake: new DrizzleAuditIntakeStore(o.database),
@@ -562,7 +570,8 @@ export class AppModule {
             provider: notificationTemplateProviderFromEnv(process.env, o.noticeTemplates ?? {}),
             alerts,
             ...(o.noticeTemplates?.signals ? { signals: o.noticeTemplates.signals } : {}),
-            ...(o.noticeTemplates?.usage ? { usage: o.noticeTemplates.usage } : {}),
+            // 지금 명령 7로 걸린 템플릿 고치기는 409다(ADR-0424 결정 4). 넘긴 판정이 먼저다
+            usage: o.noticeTemplates?.usage ?? new CommandLedgerNoticeUsage(store),
           }),
           PartnerNoticesModule.register({
             storage: 'database',
@@ -588,12 +597,15 @@ export class AppModule {
     const cases = caseKitOf(o, new MemoryCsCaseStore(chain), memoryAlerts, chain);
     const evidenceServices = evidenceServicesOf(o, chain);
     const fraudActions = fraudActionsOf(o, new MemoryFraudApprovalStore(o.investigations?.store), undefined, evidenceServices, cases.store);
+    // 공지 템플릿 저장소 하나를 템플릿 모듈과 명령 7 승인 템플릿 찾기가 함께 쓴다(F-03-5 OPS-410, ADR-0424 결정 5)
+    const noticeTemplateStore = o.noticeTemplates?.store ?? new MemoryNoticeTemplateStore();
     return {
       module: AppModule,
       imports: [
         CommandsModule.register(store, o.executor, checkpoints, o.onCommandEvent, new StoreCancelledEventGuard(cancellations), o.adminAccounts?.reauth ?? o.approvals?.reauth ?? o.payouts?.reauth, {
           ...(o.commandExtras ?? {}),
           postReviews: postReviewWiring(o, memoryAlerts),
+          bannerTemplates: new StoreLobbyBannerTemplates(noticeTemplateStore),
         }),
         AuditModule.register(checkpoints, { intake: new MemoryAuditIntakeStore(chain), ...(o.auditSignals ? { signals: o.auditSignals } : {}) }),
         LiveModule.register(new OpsLiveFeed({ commands: store, checkpoints }), liveExtrasOf(o)),
@@ -645,13 +657,13 @@ export class AppModule {
         }),
         NoticeTemplatesModule.register({
           storage: 'memory',
-          ...(o.noticeTemplates?.store ? { store: o.noticeTemplates.store } : {}),
+          store: noticeTemplateStore,
           audit: o.noticeTemplates?.audit ?? new AuditNoticeTemplates(chain),
           reauth: o.noticeTemplates?.reauth ?? o.approvals?.reauth ?? o.payouts?.reauth ?? new UnavailableApprovalVerifier(),
           ...(o.noticeTemplates?.provider ? { provider: o.noticeTemplates.provider } : {}),
           alerts: memoryAlerts,
           ...(o.noticeTemplates?.signals ? { signals: o.noticeTemplates.signals } : {}),
-          ...(o.noticeTemplates?.usage ? { usage: o.noticeTemplates.usage } : {}),
+          usage: o.noticeTemplates?.usage ?? new CommandLedgerNoticeUsage(store),
         }),
         PartnerNoticesModule.register({
           storage: 'memory',

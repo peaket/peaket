@@ -13,8 +13,14 @@ T13~T16: 관제 콘솔이 **실제 ops-svc·identity-svc·받는 쪽 넷**에 �
 - `/v1/ops`는 ops-svc로, `/v1/ops/auth/*`는 identity-svc로 넘긴다(`apps/console-host/scripts/ops-proxy.mjs`의 identity 갈래)
 - T16은 `POST /stage/ops/restart`로 ops-svc의 받는 곳 목록에 닿지 않는 주소를 더했다 뺀다
 
-**Docker 자리**: `docker`가 아니라 **docker-2**만 쓴다. `D:/ticketpass-locks/docker-2/owner.txt`의 첫 줄이 `gate-F-03-4`인지 시작할 때 확인한다.
-`lock.sh`의 `single` 파일이 켜져 있으면 `take docker`가 docker-2를 주지 않으므로, 이 gate는 docker-2 자리를 직접 만들고 쓴다(다른 자리는 건드리지 않는다).
+**Docker 자리**: 갈래 공용 잠금으로 잡은 자리를 쓴다. 먼저 `bash D:/ticketpass-locks/lock.sh take docker <태그>`로 잡고, 무대에는 환경 값 둘로 알린다(F-03-5-close §4.5).
+
+| 환경 값 | 기본 | 뜻 |
+| --- | --- | --- |
+| `PEAKET_STAGE_DOCKER_SLOT` | `docker` | 잡은 자리 이름(`lock.sh`가 `잡음: docker (<태그>) <자리>`로 알린 자리, `docker`·`docker-2`) |
+| `PEAKET_STAGE_DOCKER_OWNER` | 없음(필수) | 잡은 잠금 태그. `D:/ticketpass-locks/<자리>/owner.txt` 첫 줄이 이 값으로 시작해야 무대가 선다 |
+
+자리를 잡지 않았거나 주인이 다르면 컨테이너를 띄우기 전에 멈춘다. 시험이 끝나면 무대가 컨테이너·볼륨을 지우고, 잠금은 잡은 사람이 `lock.sh drop docker <태그>`로 놓는다.
 
 ## 실행
 
@@ -25,8 +31,8 @@ T13~T16: 관제 콘솔이 **실제 ops-svc·identity-svc·받는 쪽 넷**에 �
 pnpm build
 PEAKET_OPS_API_ORIGIN=http://localhost:4280 pnpm --filter @peaket/console-host build
 
-# tools/web-checks
-pnpm run console-commands
+# tools/web-checks (잡은 잠금 태그를 알린다)
+PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=<태그> pnpm run console-commands
 ```
 
 `playwright.console-commands.config.mjs`의 `webServer`가 무대를 띄운다. 로컬에서 무대를 손으로 띄워 두고 반복할 때는 그 무대를 재사용한다(`CI`가 있으면 늘 새로 띄운다).
@@ -43,6 +49,38 @@ pnpm run console-audit
 무대 PostgreSQL의 `access_review`·`access_finding`(생성 REST 없음, `psql`로 마이그레이션 스키마대로) 픽스처를 넣고,
 Chromium·Firefox에서 목록·상세·판단·접속기록 종결을 누른다. 무대 계정에 viewer를 더해 역할 막힘도 본다.
 `stage.mjs`의 `/stage/status`가 이 시험 도구에만 postgres 컨테이너 ID를 알려 준다(호스트 DB URL은 싣지 않는다).
+
+## core 켜기와 공지·홈 구성 실제 서버 확인(F-03-5-close T17)
+
+`PEAKET_CONSOLE_STAGE_CORE=1`이면 무대가 core-svc도 띄운다. 켜지 않으면 지금 무대와 같다(`console-commands`·`console-audit`은 그대로).
+
+- 같은 PostgreSQL에 `core` DB를 만들고 core 마이그레이션 뒤 역할 로그인 다섯(`core_app`·`core_partner`·`core_ops`·`core_search`·`core_notify`)을 만든다. core-svc는 슈퍼유저 연결로는 시작하지 않는다(ADR-0241 결정 7).
+- core-svc(`services/core-svc/dist/main.js`)는 identity gRPC를 쓰고, 이미지·좌석맵 작업자는 닿지 않는 주소다(이 무대는 배너 올리기·좌석맵을 부르지 않는다).
+- ops-svc에 `PEAKET_CORE_GRPC_URL`·`PEAKET_CORE_HTTP_URL`과 무대 내부 토큰(`PEAKET_INTERNAL_TOKEN`, core-svc와 같은 값)을 준다. 홈 구성 저장이 core 게시(`PublishHomeLayout`)까지 간다.
+- 미리보기 서버에 `PEAKET_CORE_PROXY_TARGET`을 주어 gw-ops가 core-svc로 보내는 관제 경로(판매 승인 목록 등)를 core-svc로 넘긴다(`apps/console-host/scripts/ops-proxy.mjs`의 `isCoreOpsPath`).
+- core-svc의 웹 홈 캐시 무효화(`POST /internal/v1/home-cache`)는 무대 기록기가 받는다. 실제 웹 처리기처럼 토큰이 맞으면 204, 다르면 401이고 요청을 기록한다(토큰 값은 남기지 않는다). 실제 Next 캐시 재검증은 `apps/web`의 HOT-305 시험이 본다.
+
+core를 켰을 때만 여는 무대 끝점(끄면 404):
+
+| 끝점 | 돌려주는 것 |
+| --- | --- |
+| `GET /stage/status`의 `core` | `{ enabled, ready }`(끄면 `{ enabled: false, ready: false }`) |
+| `POST /stage/core/seed` | `{ approvedProductionId, unapprovedProductionId, imageId }`. 판매 승인된 공연(오픈 전 회차·검색 문서 포함)·승인 전 공연·홈 배너 이미지 작업(HOME_BANNER·DONE·ACCEPTED)을 core DB에 SQL로 넣는다. 두 번 불러도 같은 값 |
+| `GET /stage/home` | core-svc `GET /v1/home` 그대로 `{ status, cacheControl, body }` |
+| `GET /stage/web-cache`, `POST /stage/web-cache/reset` | 기록기가 받은 요청 `{ calls: [{ atMs, method, path, tokenOk }] }`, reset은 기록을 비운다 |
+
+```bash
+# 저장소 뿌리
+pnpm build
+PEAKET_OPS_API_ORIGIN=http://localhost:4280 pnpm --filter @peaket/console-host build
+
+# tools/web-checks (설정이 PEAKET_CONSOLE_STAGE_CORE=1을 얹는다)
+PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=<태그> pnpm run console-notices-actual
+```
+
+- 포트(4280·4281)는 `console-commands`와 같다. core 없는 무대가 떠 있으면 시험이 `status.core`에서 멈추므로 그 무대를 내리고 다시 띄운다.
+- Firefox가 뜨지 않는 PC는 `PEAKET_FIREFOX=system`을 더한다(`lib/firefox.mjs`).
+- 한계: 공연·이미지 작업 픽스처는 판매 승인·이미지 검사 흐름을 거치지 않고 SQL로 넣는다. 실제 CDN·Next ISR 무효화와 운영 배포는 이 무대 밖이다(미실행 T4).
 
 ## HTTPS 무대(WebKit 확인, F-03-7 T4)
 

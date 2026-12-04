@@ -74,6 +74,24 @@ export const isDispatchedControl = (type: CommandType, params?: unknown): boolea
 const LOWER_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** 명령 7 문구 템플릿 ID(openapi NoticeTemplateCreate.templateId와 같은 꼴) */
 export const LOBBY_BANNER_TEMPLATE_ID = /^[a-z][a-z0-9-]{2,39}$/;
+
+/** 명령 7 공지 글 상한: 받는 쪽(queue-svc)이 받는 코드 포인트 수(ADR-0365 결정 2 표 7행 '1~500자 [가정]') */
+export const LOBBY_BANNER_MAX_CODE_POINTS = 500;
+const BANNER_BREAKS = /[\t\n\r]+/g;
+const BANNER_CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+const BANNER_BIDI = /[‪-‮⁦-⁩]/;
+
+/**
+ * 승인된 템플릿 ko 문구를 대기 화면 공지 칸에 실을 글로 바꾼다(ADR-0424 결정 2). 공지는 한 줄이고 받는 쪽은 제어 문자를 받지 않으므로
+ * 탭·줄바꿈·CR 묶음을 공백 하나로 바꾸고 앞뒤 공백을 지운 뒤 NFC로 맞춘다. 비었거나 500 코드 포인트를 넘거나 다른 제어·양방향 제어 문자가 남으면 undefined
+ * (받는 쪽이 거절할 글을 접수에서 막는다)
+ */
+export function lobbyBannerTextOf(text: string): string | undefined {
+  const banner = text.replace(BANNER_BREAKS, ' ').trim().normalize('NFC');
+  const codePoints = [...banner].length;
+  if (codePoints === 0 || codePoints > LOBBY_BANNER_MAX_CODE_POINTS || BANNER_CONTROL.test(banner) || BANNER_BIDI.test(banner)) return undefined;
+  return banner;
+}
 const invalid = (why: string): never => {
   throw new CommandInputRejected('INVALID', why);
 };
@@ -134,7 +152,7 @@ export interface ControlDeliveryTimes {
  * - 1: admission-ctrl 리더. APPLY {"target", "untilMs": 보낸 시각 + 15분}, REVERT {"target": null, "resumeAtMs": 보낸 시각}
  * - 2: admission-ctrl 리더. APPLY {"paused": true, "expiresAtMs": 보낸 시각 + 10분}, EXTEND {"paused": true, "expiresAtMs": 새 만료}, REVERT·EXPIRE {"paused": false, "expiresAtMs": null}
  * - 3: purchase-svc·admission-ctrl·queue-svc 범위마다 {"paused": 참거짓}
- * - 7: 승인 템플릿 글을 싣는 길은 F-03-5(OPS-410)가 정한다. 그때까지 적용은 거절하고(템플릿 ID를 banner 글로 싣지 않는다, RV-01), 되돌림만 {"banner": null}이다
+ * - 7: queue-svc 범위 하나. APPLY {"banner": 접수 때 고정한 승인 템플릿 ko 문구(params.banner)}, REVERT·EXPIRE {"banner": null}(ADR-0424 결정 1·2)
  * - 11: admission-ctrl 리더 PLATFORM {"stopped": 참거짓}
  * - 6 대체 결제사 전환: APPLY는 times.pgRoutes로 범위마다 payment-svc·admission-ctrl(domain/pg-switch.ts), REVERT는 끄기만(해제 둘은 부르는 쪽이 새 판으로 따로 보낸다)
  * - 6 해제: APPLY만 payment-svc PLATFORM {"pg", "actor": times.actorAccountId}. 되돌리지 않는다
@@ -164,8 +182,11 @@ export function controlDeliveriesOf(c: Pick<Command, 'type' | 'params'>, phase: 
     }
     case 'LOBBY_BANNER': {
       if (undo) return [{ service: 'queue-svc', scope: scopes[0]!, kind, desiredStateJson: json({ banner: null }) }];
-      // 승인 템플릿의 글을 싣는 꼴은 아직 없다(ADR-0365 결정 2 바꿈, F-03-5). 템플릿 ID를 공지 글로 보내지 않는다
-      return invalid('templateId');
+      // 접수 때 고정한 글(params.banner)만 싣는다(ADR-0424 결정 2). 보낼 때 템플릿을 다시 읽지 않아 재시도도 같은 글이다.
+      // 고정한 글이 없거나 꼴이 틀리면 템플릿 ID를 공지 글로 보내지 않고 거절한다(RV-01)
+      const fixed = c.params.banner;
+      if (typeof fixed !== 'string' || lobbyBannerTextOf(fixed) !== fixed) return invalid('banner');
+      return [{ service: 'queue-svc', scope: scopes[0]!, kind, desiredStateJson: json({ banner: fixed }) }];
     }
     case 'AUTOMATION_STOP':
       return [{ service: 'admission-ctrl', scope: CONTROL_SCOPE_PLATFORM, kind, desiredStateJson: json({ stopped: !undo }) }];

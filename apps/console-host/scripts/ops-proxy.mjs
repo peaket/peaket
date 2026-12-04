@@ -8,6 +8,8 @@
 //   Authorization: Bearer의 관리 액세스 토큰(typ at+jwt, ES256)을 identity-svc 공개키 묶음(/internal/jwks/admin.json)으로 확인하고,
 //   iss(PEAKET_IDENTITY_ISSUER, 기본 https://identity.peaket.example)·aud ops·exp를 본 뒤 sub·sid·aud·scope·exp를 X-User-Id·X-Session-Id·
 //   X-User-Aud·X-User-Scope·X-User-Token-Exp로 싣는다. 토큰 경로에 맞는 토큰이 없으면 gw-ops처럼 401이다(공개 경로는 신원 머리 없이 넘긴다)
+// - PEAKET_CORE_PROXY_TARGET(예: http://127.0.0.1:3100)을 주면 gw-ops 라우트처럼 core-svc가 처리하는 관제 경로(isCoreOpsPath)를 core-svc로 보내고
+//   ops-svc와 같은 신원 머리를 싣는다(F-03-5-close §4.4). 없으면 그 경로도 지금처럼 ops-svc로 간다
 // - PEAKET_OPS_DEV_IDENTITY=<관리 계정 ID>:<세션 ID>를 주면 토큰이 없는 요청에 그 신원 머리를 싣는다(로그인 없이 붙여 보는 옛 길, ops-svc가 identity에 역할을 묻는다)
 // 운영의 인증·CORS·Origin 확인은 gw-ops가 한다(deploy/gateways/gw-ops.yaml). 이 대역은 그 가운데 경로 나누기와 JWT 머리 바꾸기만 흉내 낸다.
 import { request as httpRequest } from 'node:http';
@@ -40,6 +42,26 @@ const PUBLIC_PREFIX = [
   '/v1/ops/audit-anchors',
 ];
 
+/**
+ * core-svc가 처리하는 관제 경로(deploy/gateways/routes/gw-ops.yaml에서 backendRefs가 core-svc인 규칙의 PathPrefix 전부, F-03-5-close §4.4).
+ * {eventId} 같은 틀 마디는 아무 한 마디와 맞는다. 라우트 원천이 바뀌면 이 목록도 바꾼다(T22 ② scripts/ops-proxy.test.mjs가 원천과 견준다)
+ */
+const CORE_PREFIX = [
+  '/v1/ops/artists',
+  '/v1/ops/places',
+  '/v1/ops/productions',
+  '/v1/ops/events/{eventId}/reports',
+  '/v1/ops/events/{eventId}/scale-changes',
+  '/v1/ops/reviews',
+  '/v1/ops/sale-reviews',
+  '/v1/ops/search',
+  '/v1/ops/promoters',
+];
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** 경로 접두사(틀 마디 포함)를 '그 경로와 그 아래'에 맞는 식으로 바꾼다 */
+const prefixRe = (prefix) => new RegExp(`^${prefix.split(/\{[^}]+\}/).map(escapeRe).join('[^/]+')}(?:/|$)`);
+const CORE_RE = CORE_PREFIX.map(prefixRe);
+
 const under = (path, prefix) => path === prefix || path.startsWith(`${prefix}/`);
 
 /** 토큰 없이 넘기는 경로인가 */
@@ -51,6 +73,11 @@ export function isPublicOpsPath(path) {
 export function isIdentityOpsPath(method, path) {
   if (!under(path, '/v1/ops/auth')) return false;
   return !(path === '/v1/ops/auth/sessions/me' && (method === 'GET' || method === 'HEAD'));
+}
+
+/** core-svc가 처리하는 관제 경로인가(gw-ops 라우트의 core-svc 규칙, 경로 마디 경계로 맞춘다) */
+export function isCoreOpsPath(path) {
+  return CORE_RE.some((re) => re.test(path));
 }
 
 function loopbackBase(target, name) {
@@ -156,6 +183,8 @@ export function opsProxyMiddleware(env) {
   const opsBase = loopbackBase(target, 'PEAKET_OPS_PROXY_TARGET');
   const identityTarget = env.PEAKET_IDENTITY_PROXY_TARGET?.trim();
   const identityBase = identityTarget ? loopbackBase(identityTarget, 'PEAKET_IDENTITY_PROXY_TARGET') : undefined;
+  const coreTarget = env.PEAKET_CORE_PROXY_TARGET?.trim();
+  const coreBase = coreTarget ? loopbackBase(coreTarget, 'PEAKET_CORE_PROXY_TARGET') : undefined;
   const issuer = env.PEAKET_IDENTITY_ISSUER?.trim() || 'https://identity.peaket.example';
   const keyOf = identityBase ? jwksReader(identityBase) : undefined;
   let devIdentity;
@@ -188,7 +217,7 @@ export function opsProxyMiddleware(env) {
     }
     const path = url.split('?')[0];
     const method = (req.method ?? 'GET').toUpperCase();
-    const base = identityBase && isIdentityOpsPath(method, path) ? identityBase : opsBase;
+    const base = identityBase && isIdentityOpsPath(method, path) ? identityBase : coreBase && isCoreOpsPath(path) ? coreBase : opsBase;
     // 본문은 신원 확인(비동기)이 끝날 때까지 멈춰 둔다
     req.pause();
     void identityFor(req, path).then((identity) => {

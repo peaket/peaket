@@ -279,6 +279,17 @@ roles-check는 구현 커밋이 시험 파일(`*.test.*`·`*.spec.*`·`test/`·`
 
 **리뷰 반영(TR-01, 2026-12-04 `claude-console-F-03-5-test`)**: 앞 차례 시험 다섯 곳이 따옴표 없는 If-Match를 정답으로 못 박았던 것을, 계약 openapi `IfMatch`와 서버 `parseIfMatch`대로 큰따옴표로 감싼 강한 ETag를 기대하게 고쳤다. 고친 곳은 `apps/console-host/src/pages/notices/model/home-layout.test.mjs`(`ifMatchOf(7)` → `'"7"'`), `notice-actions.test.mjs`(승인·고치기 `'"3"'`, 게시 `'"7"'`), `tools/web-checks/console-notices/notices.spec.mjs`(`'"7"'`)이고 시험 이름은 그대로다. 기준 트리(`b732ba064`)의 `apps/console-host`에서 `node --test src/pages/notices/model/home-layout.test.mjs src/pages/notices/model/notice-actions.test.mjs`를 돌리면 17개 가운데 4개가 실패하고 13개는 통과한다. 실패 넷(T2 상태·If-Match, T7 승인, T8 저장, T2 게시)은 모두 `actual: '7'`·`'3'`, `expected: '"7"'`·`'"3"'`로, 구현 전 화면이 따옴표 없는 값을 보내기 때문이다. `console-notices`(가짜 API Playwright)는 `node --check`만 통과를 확인했고 돌리지 않았다.
 
+## 구현 메모
+
+(구현 담당 `claude-console-F-03-5-impl`, 2026-12-04)
+
+1. **ops-svc**: §4.2 이름 그대로다. `LobbyBannerTemplates.approvedBanner`(옛 `approved()`는 지웠다), `control-kinds.ts`의 `LOBBY_BANNER_MAX_CODE_POINTS`·`lobbyBannerTextOf`(탭·줄바꿈·CR 묶음 → 공백 하나, 앞뒤 공백 지움, NFC, 1~500 코드 포인트, 다른 제어·양방향 제어 문자가 남으면 `undefined` — 받는 쪽 `queue-notice.ts`가 거절할 글을 접수에서 막는다). 적용(APPLY)은 `params.banner`가 `lobbyBannerTextOf`를 지난 그대로일 때만 `{"banner": 글}`이고, 없거나 꼴이 틀리면 `invalid('banner')`다(RV-01 ② 그대로 통과). 접수(`create-command.ts`의 `#fixLobbyBanner`)는 `banner` 키 검사 → 템플릿 ID 꼴 → 승인 판 찾기 → 글 바꾸기 차례다. 어댑터 둘은 `notice-templates/adapters`에 두고 명령 모듈은 `import type`으로만 가져온다(실행 때 모듈 순환 없음). DB 마이그레이션은 없다.
+2. **콘솔**(템플릿 표 고침은 6 ①): `isCoreOpsPath`의 목록은 gw-ops 라우트 원천의 core-svc 규칙 아홉(`/v1/ops/promoters` 포함, TR-04)을 `ops-proxy.mjs`에 적었다(기존 공개 경로 목록과 같은 방식. 원천과 어긋나면 T22 ②가 실패한다). `{eventId}`는 한 마디와 맞는다. `ifMatchOf`만 큰따옴표로 감쌌다. `notice-actions.ts`의 세 호출(승인·고치기·게시)은 모두 이 함수를 부르므로 따로 고치지 않았다. `preview-server.mjs`는 환경 값을 통째로 넘겨 고칠 것이 없었다.
+3. **무대(`stage.mjs`)**: Docker 자리 기본은 감독 결정 7대로 `docker`다(계획 §4.5의 '기본 docker-2·gate-F-03-4'와 다르다). `PEAKET_STAGE_DOCKER_OWNER`는 기본이 없고 없으면 멈춘다. core 켜기는 core DB·마이그레이션·역할 로그인 다섯(슈퍼유저 연결이면 core-svc가 시작하지 않는다)·웹 캐시 기록기(실제 처리기처럼 405·401·204)·core-svc 순서이고, ops-svc에는 core와 같은 `PEAKET_INTERNAL_TOKEN`을 준다(F-03-7-close §4.2가 기대하는 값, ops 재시작 때도 같다). `/stage/core/seed`는 공연장·판매 승인 공연(오픈 전 회차 하나)·승인 전 공연·HOME_BANNER 이미지 작업을 슈퍼유저 SQL로 넣고, 검색 문서는 원천 함수(`search_document_source_at`)로 계산해 `search_version`을 올린 판으로 넣는다(앱 동기화와 같은 꼴. 넣은 뒤 행이 없으면 던진다).
+4. **문서**: C-T29 문구(감독 결정 3), ADR-0424(결정·대안·남는 한계 셋과 `lastUsedAt`), `docs/data.md` `q:{event:E}:notice` 한 구절, ADR-0365 상태 줄 가리킴. `docs/adr/`에는 색인 파일이 없어 더하지 않았다.
+5. **고치지 않은 시험 쪽 파일의 낡은 글**: `tools/web-checks/playwright.console-commands.config.mjs` 3행 주석과 `console-commands/audit-compliance.spec.mjs` 4행 주석이 아직 'docker-2'를 말한다(시험 담당 파일이라 두었다).
+6. **T17이 드러낸 것**(결과 문서 `docs/review/browser-check/F-03-5/actual-server.md`·`phone-tablet.md`): ① 화면 결함 하나를 고쳤다 — 360px 템플릿 탭에서 표 머리글의 `.sr-only` '작업'이 표 틀 밖에 놓여 문서 폭 413(`TemplateTable.tsx` 표 틀에 `position: relative`). ② 제품 계약 결함 하나는 범위 밖이라 두었다 — 내부 proto `peaket.core.v1.HomeBanner`(PublishHomeLayout)에 `title`·`subtitle`이 없어 홈 배너 제목·부제가 core에 가지 않는다(T17 ⑤ 실패). ③ 시험 이의 셋: T17 ② `getByLabel('명령', { exact: true })`(라벨이 select를 감싸 못 찾음), T17 ③ 화면 단계(화면이 승인 전 공연을 보내기 전에 막아 PUT 없음), T17 ⑥ Firefox 360 홈 탭 CSP `style-src-elem` 1건(갈무리 때만, Chromium 0).
+
 ## 리뷰
 
 ### 시험 리뷰(2026-12-04, claude-console-F-03-5-test-review)
@@ -315,3 +326,4 @@ roles-check는 구현 커밋이 시험 파일(`*.test.*`·`*.spec.*`·`test/`·`
 | plan | claude-console-F-03-5-plan | claude-opus-5-5 | 2026-12-04T07:42+09:00 | 2026-12-04T08:11+09:00 |
 | test | claude-console-F-03-5-test | claude-opus-5-5 | 2026-12-04T08:11+09:00 | 2026-12-04T09:06+09:00 |
 | review | claude-console-F-03-5-test-review | claude-sonnet-5-5 | 2026-12-04T09:06+09:00 | 2026-12-04T09:14+09:00 |
+| impl | claude-console-F-03-5-impl | claude-opus-5-5 | 2026-12-04T09:15+09:00 | 2026-12-04T11:12+09:00 |

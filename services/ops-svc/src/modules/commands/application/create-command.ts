@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { ProblemError } from '@peaket/platform';
 import { blockApprovalOfParams, COMMAND_TYPES, requesterRolesOf, type ApprovalMode, type Command, type CommandExecutionActor, type CommandIdempotency, type CommandType } from '../domain/command.js';
 import { checkCommandParams, CommandInputRejected, isPgFallbackParams, normalizeReason, pgAssignParamsOf } from '../domain/command-params.js';
-import { LOBBY_BANNER_TEMPLATE_ID } from '../domain/control-kinds.js';
+import { LOBBY_BANNER_TEMPLATE_ID, lobbyBannerTextOf } from '../domain/control-kinds.js';
 import type { CommandDryRun, DryRunCountResult } from '../domain/dry-run.js';
 import { noApprovedLobbyBannerTemplates, noCommandSecurityEvents, type CancelledEventGuard, type CommandSecurityEvents, type CommandStore, type LobbyBannerTemplates } from '../domain/ports.js';
 import type { ProtectedRangeHit } from '../domain/block-ranges.js';
@@ -66,7 +66,7 @@ export interface CreateCommandDeps {
   readonly security?: CommandSecurityEvents;
   /** 명령 12 온세일 윈도우·하위 결제사 판정과 명령 12·6 결제 갈래 dry-run 넣는 값(ADR-0349). 없으면 원천 없는 문(명령 12는 503)이다 */
   readonly pgGate?: PgAssignmentGate;
-  /** 명령 7의 승인 템플릿 찾기(RV-01). 없으면 늘 '없음'(noApprovedLobbyBannerTemplates)이라 명령 7은 422다 */
+  /** 명령 7의 승인 템플릿 찾기(RV-01, ADR-0424). 없으면 늘 '없음'(noApprovedLobbyBannerTemplates)이라 명령 7은 422다 */
   readonly bannerTemplates?: LobbyBannerTemplates;
   /** 실행기를 설정형 명령·명령 12만 쓰는 조립인가(실행기가 없던 조립의 그 밖 명령은 APPROVED로 둔다) */
   readonly settingsOnly?: boolean;
@@ -74,8 +74,10 @@ export interface CreateCommandDeps {
   readonly simulatorPg?: boolean;
 }
 
-/** 명령 7 템플릿이 승인되지 않았거나 꼴이 틀림(422 invalid-command, detail templateId, RV-01) */
+/** 명령 7 템플릿이 승인되지 않았거나 꼴이 틀리거나 실을 수 없는 글(422 invalid-command, detail templateId, RV-01·ADR-0424) */
 const templateRejected = (): ProblemError => new ProblemError({ type: 'invalid-command', status: 422, title: '명령 값이 올바르지 않습니다', detail: 'templateId' });
+/** 명령 7 요청이 서버가 채우는 공지 글 칸(params.banner)을 보냄(422 invalid-command, detail banner, ADR-0424 결정 3) */
+const bannerRejected = (): ProblemError => new ProblemError({ type: 'invalid-command', status: 422, title: '명령 값이 올바르지 않습니다', detail: 'banner' });
 
 export class CreateCommand {
   readonly dryRun: ComputeDryRun;
@@ -119,11 +121,8 @@ export class CreateCommand {
     }
     const eventId = eventIdOf(params);
     if (eventId !== undefined && !UUID.test(eventId)) throw invalidCommand();
-    // 명령 7은 승인된 템플릿만 받는다(ADR-0365 결정 2 바꿈, RV-01). 저장하기 전에 본다(미리보기도 같다)
-    if (input.type === 'LOBBY_BANNER') {
-      const templateId = params.templateId;
-      if (typeof templateId !== 'string' || !LOBBY_BANNER_TEMPLATE_ID.test(templateId) || !(await this.#bannerTemplates.approved(templateId))) throw templateRejected();
-    }
+    // 명령 7은 승인된 템플릿만 받고, 그 순간 승인된 판의 ko 문구를 params.banner에 고정한다(ADR-0365 결정 2 바꿈, RV-01, ADR-0424). 저장하기 전에 본다(미리보기도 같다)
+    if (input.type === 'LOBBY_BANNER') params = await this.#fixLobbyBanner(params);
     // 회차 취소가 확정된 회차는 판매를 다시 열지 않는다(환급 중·끝난 회차를 다시 팔지 않게, ADR-0280 결정 2). 실행 때도 다시 본다
     if (input.type === 'SALE_RESUME' && eventId !== undefined && this.guard && (await this.guard.isCancelled(eventId))) {
       // 제목은 openapi x-peaket-problem-types 목록 그대로(같은 이름은 어느 서비스나 같은 제목, PRF192), 이 경우의 설명은 detail에 싣는다
@@ -141,6 +140,21 @@ export class CreateCommand {
     const dryRun = await this.dryRun.compute({ type: input.type, params, ...(eventId !== undefined ? { eventId } : {}) }, input.nowMs, extra);
     const hits = input.type === 'BLOCK_ASN_IP' ? blockApprovalOfParams(params, this.dryRun.protectedRanges).hits : [];
     return { type: input.type, reason, params, ...(eventId !== undefined ? { eventId } : {}), approvalMode: dryRun.approvalMode, reauthRequired: dryRun.reauthRequired, dryRun, protectedRangeHits: hits };
+  }
+
+  /**
+   * 명령 7 params에 공지 글을 고정한다(ADR-0424 결정 2·3). banner는 서버가 채우는 칸이라 요청에 있으면 값과 상관없이 거절하고(템플릿 찾기보다 먼저),
+   * 승인된 판의 ko 문구를 실을 글로 바꿔 넣는다. 재시도·다시 보내기는 이 글을 그대로 보낸다(보낼 때 템플릿을 다시 읽지 않는다)
+   * @throws ProblemError 422 invalid-command detail banner(요청에 banner), detail templateId(승인 템플릿 없음·실을 수 없는 글)
+   */
+  async #fixLobbyBanner(params: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (Object.hasOwn(params, 'banner')) throw bannerRejected();
+    const templateId = params.templateId;
+    if (typeof templateId !== 'string' || !LOBBY_BANNER_TEMPLATE_ID.test(templateId)) throw templateRejected();
+    const approved = await this.#bannerTemplates.approvedBanner(templateId);
+    const banner = approved === undefined ? undefined : lobbyBannerTextOf(approved.text);
+    if (banner === undefined) throw templateRejected();
+    return { ...params, banner };
   }
 
   /** 같은 멱등 키의 처음 명령(같은 지문). 다른 지문이면 422 idempotency-key-reused를 던진다 */

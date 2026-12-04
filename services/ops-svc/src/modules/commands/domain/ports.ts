@@ -140,15 +140,23 @@ export interface ControlDeliveries {
   summary(commandId: string, version: number): Promise<CommandDeliveryView | undefined>;
 }
 
+/** 명령 7이 접수 때 고정할 승인된 템플릿 판(F-03-5 OPS-410, ADR-0424 결정 1·2) */
+export interface ApprovedLobbyBanner {
+  readonly templateId: string;
+  readonly version: number;
+  /** 승인된 판의 ko 문구 원문(줄바꿈·탭이 남아 있을 수 있다. 싣는 글은 control-kinds.ts lobbyBannerTextOf가 만든다) */
+  readonly text: string;
+}
+
 /**
- * 명령 7의 승인된 문구 템플릿 찾기(F-02-1 리뷰 반영 RV-01, ADR-0365 결정 2 바꿈). 승인 템플릿 저장소와 banner에 싣는 글은 F-03-5(OPS-410)가 정한다.
- * 그때까지 기본 구현은 늘 '없음'이라 명령 7은 만들어지지 않는다(422 invalid-command, detail templateId)
+ * 명령 7의 승인된 문구 템플릿 찾기(F-02-1 리뷰 반영 RV-01, ADR-0365 결정 2 바꿈, ADR-0424). 구현은 공지 템플릿 모듈의 어댑터(StoreLobbyBannerTemplates)이고 AppModule이 잇는다.
+ * 기본 구현은 늘 '없음'이라 잇지 않은 조립의 명령 7은 만들어지지 않는다(422 invalid-command, detail templateId)
  */
 export interface LobbyBannerTemplates {
-  /** 그 템플릿이 승인돼 지금 쓸 수 있는가. 읽지 못하면 던진다 */
-  approved(templateId: string): Promise<boolean>;
+  /** 그 템플릿이 승인돼 네 언어가 모두 있으면 승인된 판, 아니면 undefined. 읽지 못하면 던진다(접수는 저장 전에 멈춘다) */
+  approvedBanner(templateId: string): Promise<ApprovedLobbyBanner | undefined>;
 }
-export const noApprovedLobbyBannerTemplates: LobbyBannerTemplates = { approved: async () => false };
+export const noApprovedLobbyBannerTemplates: LobbyBannerTemplates = { approvedBanner: async () => undefined };
 
 /** 받는 쪽 서비스마다 부를 주소(ADR-0365 결정 3). 운영은 헤드리스 DNS를 부를 때마다 다시 풀고, local·ci는 주소 목록이다. 실패하면 던진다 */
 export interface ControlTargets {

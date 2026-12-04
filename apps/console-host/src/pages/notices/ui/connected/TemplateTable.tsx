@@ -51,7 +51,8 @@ export function TemplateTable({
         템플릿은 법무·운영 검토를 거쳐 commander가 승인합니다. operator는 작성하고 승인을 요청합니다.
       </div>
       <div className="widget-body" style={{ padding: 12 }}>
-        <div className="table-wrap">
+        {/* 휴대폰 폭에서 표는 이 틀 안에서 가로로 밀린다. 화면 낭독기 전용 머리글(sr-only, absolute)이 틀 밖 문서 폭을 늘리지 않게 틀을 기준 상자로 둔다(F-03-5-close T17 ⑥) */}
+        <div className="table-wrap" style={{ position: 'relative' }}>
           <table className="table dense">
             <caption className="sr-only">대기실 공지 템플릿 {items.length}개</caption>
             <thead>

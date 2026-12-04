@@ -179,8 +179,9 @@ export function homeLayoutInputOf(view: HomeLayoutView, { reason }: { reason: st
   };
 }
 
+/** If-Match 값: 큰따옴표로 감싼 강한 ETag(openapi IfMatch, 서버 parseIfMatch는 "7"·W/"7"만 받는다. F-03-5-close TR-01) */
 export function ifMatchOf(version: number): string {
-  return String(version);
+  return `"${version}"`;
 }
 
 /** 배너 파일 검사(openapi banner-images: JPEG·PNG·WebP, 한 장 10MB, ADR-0062 결정 38). 서버가 다시 검사한다 */

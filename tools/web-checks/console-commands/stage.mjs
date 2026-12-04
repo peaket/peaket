@@ -2,13 +2,17 @@
 // 한 프로세스에 받는 쪽 넷(bundle의 startBundle: payment-svc·purchase-svc·admission-ctrl·queue-svc)을 띄우고,
 // identity-svc(실제 프로세스, 관리 계정 commander·operator, 비밀번호·TOTP·패스키)와 ops-svc(실제 프로세스, PostgreSQL)를 띄운다.
 // 콘솔은 운영 빌드(apps/console-host/dist)를 preview-server로 내고, /v1/ops는 ops-svc로, /v1/ops/auth/*는 identity-svc로 넘긴다(ops-proxy.mjs).
-// - Docker는 docker-2 자리만 쓴다(gate-F-03-4 owner.txt 확인). 컨테이너는 시작할 때와 끝날 때 `docker rm -f -v`로 지운다.
+// - Docker 자리는 환경 값으로 정한다(F-03-5-close §4.5): PEAKET_STAGE_DOCKER_SLOT(기본 docker)의 owner.txt 첫 줄이
+//   PEAKET_STAGE_DOCKER_OWNER(잡은 잠금 태그)로 시작해야 띄운다. 컨테이너는 시작할 때와 끝날 때 `docker rm -f -v`로 지운다.
+// - core 켜기(PEAKET_CONSOLE_STAGE_CORE=1, F-03-5-close §4.5): 같은 PostgreSQL에 core DB·역할 로그인을 만들고 core-svc를 띄운다.
+//   ops-svc에는 core 주소(gRPC·HTTP)와 무대 내부 토큰을, 미리보기에는 core 넘김(PEAKET_CORE_PROXY_TARGET)을 준다. core-svc의 웹 홈 캐시
+//   무효화(POST /internal/v1/home-cache)는 무대 기록기가 받는다. 켜지 않으면 지금 무대와 같다(console-commands·console-audit).
 // - 이 파일은 시험 도구다. 비밀번호·TOTP 시드·패스키 개인키는 임시 폴더와 이 프로세스 메모리에만 두고 로그·저장소에 남기지 않는다.
 // - HTTPS 무대(PEAKET_CONSOLE_COMMANDS_HTTPS=1): 미리보기와 이 제어 서버를 같은 localhost PFX로 띄운다.
 //   그래야 WebKit이 `__Host-`·Secure 쿠키를 HTTPS에서 저장한다(HTTP 무대에서 WebKit이 로그인하지 못한 한계, F-03-7 T4).
 //   기본은 HTTP다. PFX·암호는 PEAKET_PREVIEW_TLS_PFX·PEAKET_PREVIEW_TLS_PFX_PASSPHRASE(없으면 .cache/peaket-tools/peaket-localhost.pfx·peaket-local).
 //   이 프로세스의 HTTPS 확인 요청은 검증을 끄지 않고 그 인증서(PEM, PEAKET_PREVIEW_TLS_CA, 없으면 .cache/peaket-tools/peaket-localhost.crt)를 믿는다.
-// - 단계별 준비: PostgreSQL·Valkey → 마이그레이션 → 관리 계정 시드 → bundle 넷 → identity → ops → 미리보기.
+// - 단계별 준비: PostgreSQL·Valkey → 마이그레이션 → 관리 계정 시드 → bundle 넷 → identity → (core) → ops → 미리보기.
 //   실행: node console-commands/stage.mjs (tools/web-checks에서). Playwright webServer가 이 명령을 띄운다.
 // - T16은 ops-svc의 받는 곳 목록에 닿지 않는 주소를 더해야 하므로 POST /stage/ops/restart로 ops-svc만 다시 띄운다.
 import { execFileSync, spawn } from 'node:child_process';
@@ -34,9 +38,12 @@ const TLS_PFX = process.env.PEAKET_PREVIEW_TLS_PFX?.trim() || (HTTPS_MODE ? join
 const TLS_PASSPHRASE = process.env.PEAKET_PREVIEW_TLS_PFX_PASSPHRASE || (HTTPS_MODE ? 'peaket-local' : undefined);
 const TLS_CA = process.env.PEAKET_PREVIEW_TLS_CA?.trim() || (HTTPS_MODE ? join(REPO, '.cache', 'peaket-tools', 'peaket-localhost.crt') : undefined);
 const LOCK_ROOT = process.env.PEAKET_LOCK_ROOT ?? 'D:/ticketpass-locks';
-const DOCKER_SLOT = 'docker-2';
-const OWNER = 'gate-F-03-4';
+/** 잡은 Docker 자리(lock.sh가 준 자리 이름)와 그 잠금 태그(owner.txt 첫 줄). 갈래 공용 잠금은 `lock.sh take docker <태그>`다 */
+const DOCKER_SLOT = process.env.PEAKET_STAGE_DOCKER_SLOT?.trim() || 'docker';
+const DOCKER_OWNER = process.env.PEAKET_STAGE_DOCKER_OWNER?.trim() ?? '';
 const CONTAINER_PREFIX = 'gate-f034-';
+/** core-svc를 함께 띄우나(F-03-5-close T17). 끄면 /stage/core/*·/stage/home·/stage/web-cache는 404다 */
+const CORE_ENABLED = process.env.PEAKET_CONSOLE_STAGE_CORE === '1';
 const ISSUER = 'https://identity.peaket.local';
 const ID_PORTS = { app: 0, management: 0, grpc: 0 };
 const bundlePorts = {};
@@ -50,6 +57,15 @@ let bundle;
 let ops;
 let opsState;
 let identity;
+let core;
+/** core-svc 포트(app·management·grpc). core를 켜지 않으면 undefined */
+let corePorts;
+let coreReady = false;
+let webCache;
+/** core-svc가 웹 내부 끝점으로 보낸 요청 기록(무대 기록기) */
+let webCacheCalls = [];
+/** POST /stage/core/seed가 넣은 값(두 번째부터 같은 값을 돌려준다) */
+let coreSeed;
 let preview;
 let postgres;
 let valkey;
@@ -144,11 +160,14 @@ function assertTls() {
   tlsCa();
 }
 
+/** 잡은 Docker 자리인지 본다: PEAKET_STAGE_DOCKER_SLOT 자리의 owner.txt 첫 줄이 PEAKET_STAGE_DOCKER_OWNER로 시작해야 한다 */
 function assertDockerSlot() {
+  if (!/^docker(?:-\d+)?$/.test(DOCKER_SLOT)) throw new Error(`PEAKET_STAGE_DOCKER_SLOT은 lock.sh의 Docker 자리 이름(docker, docker-2 등)이다: ${DOCKER_SLOT}`);
   const file = join(LOCK_ROOT, DOCKER_SLOT, 'owner.txt');
-  if (!existsSync(file)) throw new Error(`Docker ${DOCKER_SLOT} 자리를 잡지 않았다. 먼저 D:/ticketpass-locks/lock.sh로 ${DOCKER_SLOT} 자리를 잡아라(이 시험은 docker 자리를 쓰지 않는다)`);
+  if (!existsSync(file)) throw new Error(`Docker ${DOCKER_SLOT} 자리를 잡지 않았다. 먼저 bash ${LOCK_ROOT}/lock.sh take docker <태그>로 잡고 PEAKET_STAGE_DOCKER_OWNER=<태그>로 알린다`);
+  if (!DOCKER_OWNER) throw new Error(`PEAKET_STAGE_DOCKER_OWNER가 없다. ${DOCKER_SLOT} 자리를 잡은 잠금 태그를 준다`);
   const owner = readFileSync(file, 'utf8').split(/\r?\n/)[0].trim();
-  if (owner !== OWNER) throw new Error(`Docker ${DOCKER_SLOT} 자리의 주인이 ${owner}다. ${OWNER} 차례가 아니다`);
+  if (!owner.startsWith(DOCKER_OWNER)) throw new Error(`Docker ${DOCKER_SLOT} 자리의 주인이 ${owner}다. ${DOCKER_OWNER} 차례가 아니다`);
 }
 
 function removeStaleContainers() {
@@ -362,6 +381,18 @@ let identityKeys;
 const pepperKey = randomBytes(32).toString('base64');
 const totpKey = randomBytes(32).toString('base64');
 const internalGrpcToken = randomBytes(24).toString('base64url');
+/** core를 켰을 때 core-svc·ops-svc·웹 기록기가 함께 쓰는 내부 토큰(PEAKET_INTERNAL_TOKEN, x-peaket-internal-token) */
+const internalToken = randomBytes(24).toString('base64url');
+/** core 역할 로그인 암호(이 무대 컨테이너 안에서만 쓴다) */
+const coreLoginPassword = randomBytes(18).toString('base64url');
+/** core 역할 로그인(그룹 역할에 넣는다, services/core-svc/test-int/roles.ts·tools/local/demo-objects.mjs demoCoreRolesSql과 같은 꼴) */
+const CORE_LOGINS = Object.freeze({
+  app: ['core_app_login', 'core_app'],
+  partner: ['core_partner_login', 'core_partner'],
+  ops: ['core_ops_login', 'core_ops'],
+  search: ['core_search_login', 'core_search'],
+  notify: ['core_notify_login', 'core_notify'],
+});
 
 function identityEnv(databaseUrl, ports) {
   return {
@@ -408,6 +439,10 @@ function opsEnvOf(opts = {}) {
     PEAKET_LOG_LEVEL: 'info',
     PEAKET_LOG_PSEUDONYM_KEY: randomBytes(32).toString('base64'),
     PEAKET_INTERNAL_GRPC_TOKEN: internalGrpcToken,
+    // core 켜기: 홈 구성 게시(gRPC PublishHomeLayout)·배너 올리기와 core 내부 HTTP. core-svc와 같은 내부 토큰을 싣는다(다시 띄울 때도 같다)
+    ...(corePorts
+      ? { PEAKET_CORE_GRPC_URL: `127.0.0.1:${corePorts.grpc}`, PEAKET_CORE_HTTP_URL: `http://127.0.0.1:${corePorts.app}`, PEAKET_INTERNAL_TOKEN: internalToken }
+      : {}),
   };
 }
 
@@ -417,6 +452,8 @@ function previewEnv(opsPort, identityPort) {
     PEAKET_OPS_API_ORIGIN: PREVIEW_ORIGIN,
     PEAKET_OPS_PROXY_TARGET: `http://127.0.0.1:${opsPort}`,
     PEAKET_IDENTITY_PROXY_TARGET: `http://127.0.0.1:${identityPort}`,
+    // core 켜기: gw-ops가 core-svc로 보내는 관제 경로(판매 승인 목록 등)를 core-svc로 넘긴다(ops-proxy.mjs isCoreOpsPath)
+    ...(corePorts ? { PEAKET_CORE_PROXY_TARGET: `http://127.0.0.1:${corePorts.app}` } : {}),
     PEAKET_IDENTITY_ISSUER: ISSUER,
     ...(HTTPS_MODE ? { PEAKET_PREVIEW_TLS_PFX: TLS_PFX, PEAKET_PREVIEW_TLS_PFX_PASSPHRASE: TLS_PASSPHRASE } : {}),
   };
@@ -428,6 +465,7 @@ function assertBuild() {
     join(REPO, 'services', 'ops-svc', 'dist', 'main.js'),
     join(REPO, 'services', 'bundle', 'dist', 'bundle.js'),
     join(REPO, 'apps', 'console-host', 'dist', 'index.html'),
+    ...(CORE_ENABLED ? [join(REPO, 'services', 'core-svc', 'dist', 'main.js')] : []),
   ];
   for (const f of need) if (!existsSync(f)) throw new Error(`빌드 산출물이 없다: ${f}(먼저 pnpm build, 그리고 PEAKET_OPS_API_ORIGIN=${PREVIEW_ORIGIN} pnpm --filter @peaket/console-host build)`);
   const assets = join(REPO, 'apps', 'console-host', 'dist', 'assets');
@@ -495,10 +533,21 @@ function migrateAll(urls) {
     ['purchase-svc', 'purchase', urls.purchase],
     ['payment-svc', 'payment', urls.payment],
   ];
+  if (urls.core) jobs.push(['core-svc', 'core', urls.core]);
   for (const [svc, label, url] of jobs) {
     log(`${label} 마이그레이션`);
     runNode(join(REPO, 'services', svc), 'scripts/migrate.mjs', { PEAKET_ENV: 'local', PEAKET_DATABASE_URL: url, PEAKET_MIGRATION_DATABASE_URL: url }, `${label} 마이그레이션`);
   }
+}
+
+/** core 마이그레이션 뒤 역할 로그인을 만든다(core-svc는 슈퍼유저·표 소유자 연결로는 시작하지 않는다, ADR-0241 결정 7). 그 주소들을 돌려준다 */
+function createCoreLogins() {
+  const statements = Object.values(CORE_LOGINS)
+    .map(([user, role]) => `CREATE USER ${user} PASSWORD '${coreLoginPassword}' NOBYPASSRLS NOSUPERUSER; GRANT ${role} TO ${user};`)
+    .join('\n');
+  docker(['exec', postgres.id, 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'core', '-c', statements]);
+  const urlOf = (user) => `postgres://${user}:${coreLoginPassword}@127.0.0.1:${postgres.port}/core`;
+  return Object.fromEntries(Object.entries(CORE_LOGINS).map(([k, [user]]) => [k, urlOf(user)]));
 }
 
 function seedAccounts(identityUrl) {
@@ -602,6 +651,148 @@ async function startIdentity(urls) {
   log(`identity-svc 준비(app ${ID_PORTS.app}, gRPC ${ID_PORTS.grpc})`);
 }
 
+/**
+ * 웹 홈 캐시 무효화 끝점(apps/web POST /internal/v1/home-cache) 자리의 기록기. 실제 처리기(createHomeCacheHandler)처럼
+ * POST가 아니면 405, 토큰이 다르면 401, 맞으면 204로 답하고 모든 요청을 기록한다(토큰 값은 기록하지 않고 맞았는지만 남긴다)
+ */
+async function startWebCacheRecorder() {
+  const server = createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      const path = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
+      const tokenOk = req.headers['x-peaket-internal-token'] === internalToken;
+      webCacheCalls.push({ atMs: Date.now(), method: req.method ?? '', path, tokenOk });
+      if (webCacheCalls.length > 500) webCacheCalls.shift();
+      res.writeHead(req.method !== 'POST' ? 405 : tokenOk ? 204 : 401, { 'cache-control': 'no-store' });
+      res.end();
+    });
+  });
+  await new Promise((resolveP, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolveP);
+  });
+  const address = server.address();
+  return { server, port: typeof address === 'object' && address ? address.port : 0 };
+}
+
+/** core-svc 환경 값. DB 연결 다섯은 역할 로그인이고, 이미지·좌석맵 작업자는 닿지 않는 주소다(이 무대는 부르지 않는다) */
+function coreEnvOf(logins, ports) {
+  return {
+    PEAKET_ENV: 'local',
+    PORT: String(ports.app),
+    PEAKET_MANAGEMENT_PORT: String(ports.management),
+    PEAKET_GRPC_HOST: '127.0.0.1',
+    PEAKET_GRPC_PORT: String(ports.grpc),
+    PEAKET_DATABASE_URL: logins.app,
+    PEAKET_PARTNER_DATABASE_URL: logins.partner,
+    PEAKET_OPS_DATABASE_URL: logins.ops,
+    PEAKET_SEARCH_DATABASE_URL: logins.search,
+    PEAKET_NOTIFY_DATABASE_URL: logins.notify,
+    PEAKET_IDENTITY_GRPC_URL: `127.0.0.1:${ID_PORTS.grpc}`,
+    PEAKET_IDENTITY_JWKS_URL: `http://127.0.0.1:${ID_PORTS.app}/internal/jwks/admin.json`,
+    PEAKET_IDENTITY_ISSUER: ISSUER,
+    PEAKET_IMAGE_GRPC_URL: '127.0.0.1:1',
+    PEAKET_SEATMAP_GRPC_URL: '127.0.0.1:1',
+    PEAKET_IMAGE_BASE_URL: 'https://img.peaket.example',
+    PEAKET_IMAGE_STORE_DIR: join(work, 'core-images'),
+    PEAKET_PUBLIC_FILE_DIR: join(work, 'core-public-files'),
+    // 홈 캐시 무효화는 무대 기록기로 간다(웹 처리기 자리). 토큰은 ops-svc·기록기와 같다
+    PEAKET_WEB_INTERNAL_URL: `http://127.0.0.1:${webCache.port}`,
+    PEAKET_INTERNAL_TOKEN: internalToken,
+    PEAKET_INTERNAL_GRPC_TOKEN: internalGrpcToken,
+    // 이 무대가 보지 않는 배경 발송기는 끈다
+    PEAKET_WEBHOOK_WORKER: 'off',
+    PEAKET_NOTIFY_WORKER: 'off',
+    PEAKET_INQUIRY_AUTO_CLOSE: 'off',
+    PEAKET_LOG_LEVEL: 'warn',
+    PEAKET_LOG_PSEUDONYM_KEY: randomBytes(32).toString('base64'),
+  };
+}
+
+/** core DB·역할 로그인·core-svc를 띄운다(core 켜기). 준비되면 coreReady가 참이다 */
+async function startCore() {
+  const logins = createCoreLogins();
+  webCache = await startWebCacheRecorder();
+  corePorts = { app: await freePort(), management: await freePort(), grpc: await freePort() };
+  mkdirSync(join(work, 'core-images'), { recursive: true });
+  mkdirSync(join(work, 'core-public-files'), { recursive: true });
+  core = spawnChild('core-svc', join(REPO, 'services', 'core-svc'), ['--import', '@peaket/platform/telemetry/register', 'dist/main.js'], coreEnvOf(logins, corePorts));
+  await waitFor(
+    'core-svc 준비',
+    async () => {
+      if (core.exited) throw new Error(`core-svc가 시작하다 끝났다(code=${core.exited.code}): ${core.output().slice(-1500)}`);
+      return (await readyOf(corePorts.management)) === 200;
+    },
+    180_000,
+    300,
+  );
+  coreReady = true;
+  log(`core-svc 준비(app ${corePorts.app}, gRPC ${corePorts.grpc}, 웹 캐시 기록기 ${webCache.port})`);
+}
+
+const sqlText = (s) => `'${String(s).replaceAll("'", "''")}'`;
+
+/**
+ * 홈 구성 시험 픽스처를 core DB에 넣는다(core 켜기, POST /stage/core/seed). 생성 REST가 없는 행(공연장·이미지 작업 원장)과
+ * 판매 승인 흐름을 거치지 않은 공연을 마이그레이션 스키마대로 직접 넣는다(슈퍼유저, 이 무대 컨테이너만).
+ * - 판매 승인된 공연: 오픈 전 회차 하나(검색 문서 UPCOMING)와 검색 읽기 모델 행(원천 함수로 계산, 앱 동기화와 같은 판 올리기)
+ * - 판매 승인 전 공연(DRAFT)
+ * - 홈 배너 이미지 작업: HOME_BANNER·DONE·ACCEPTED(파생본 키는 준비 위치 꼴)
+ * 두 번 불러도 같은 값이다(처음 값을 기억하고, 행은 on conflict do nothing).
+ */
+function seedCore() {
+  if (coreSeed) return coreSeed;
+  const ids = {
+    promoter: randomUUID(),
+    place: randomUUID(),
+    approved: randomUUID(),
+    unapproved: randomUUID(),
+    event: randomUUID(),
+    image: randomUUID(),
+    actor: randomUUID(),
+  };
+  const sql = `
+begin;
+insert into promoter (id, legal_name) values (${sqlText(ids.promoter)}, 'F-03-5 무대 기획사') on conflict do nothing;
+insert into place (id, name, address, region, created_by) values (${sqlText(ids.place)}, '피켓 아레나', '서울특별시 송파구 올림픽로 1', '서울', ${sqlText(ids.actor)}) on conflict do nothing;
+insert into production (id, promoter_id, place_id, title, genre, sale_review, sale_approved_at)
+  values (${sqlText(ids.approved)}, ${sqlText(ids.promoter)}, ${sqlText(ids.place)}, 'F-03-5 무대 승인 공연', '콘서트', 'APPROVED', now()) on conflict do nothing;
+insert into production (id, promoter_id, place_id, title, genre, sale_review)
+  values (${sqlText(ids.unapproved)}, ${sqlText(ids.promoter)}, ${sqlText(ids.place)}, 'F-03-5 무대 승인 전 공연', '뮤지컬', 'DRAFT') on conflict do nothing;
+insert into event (id, production_id, promoter_id, open_at, starts_at, ends_at)
+  values (${sqlText(ids.event)}, ${sqlText(ids.approved)}, ${sqlText(ids.promoter)}, now() + interval '7 days', now() + interval '30 days', now() + interval '30 days 2 hours') on conflict do nothing;
+with v as (update search_version set version = version + 1, updated_at = now() where id = 1 returning version)
+insert into search_document (production_id, representative_event_id, title, genre, place_id, place_name, artist_ids, artists, aliases,
+  period_start, period_end, next_open_at, next_open_event_id, sale_status, sale_ends_at, min_price, interest, poster_image_id, poster_alt, updated_version)
+select s.production_id, s.representative_event_id, s.title, s.genre, s.place_id, s.place_name, s.artist_ids, s.artists, s.aliases,
+  s.period_start, s.period_end, s.next_open_at, s.next_open_event_id, s.sale_status, s.sale_ends_at, s.min_price, s.interest, s.poster_image_id, s.poster_alt, v.version
+  from search_document_source_at(now(), array[${sqlText(ids.approved)}]::uuid[]) s, v
+on conflict (production_id) do nothing;
+insert into image_job (id, source_key, kind, status, result_status, width, height, derivative_keys, created_at, updated_at)
+  values (${sqlText(ids.image)}, ${sqlText(`quarantine/banner/${ids.image}/original`)}, 'HOME_BANNER', 'DONE', 'ACCEPTED', 1600, 600,
+    ${sqlText(JSON.stringify([`staging/banner/${ids.image}/800.webp`, `staging/banner/${ids.image}/1600.webp`]))}::jsonb, now(), now()) on conflict do nothing;
+commit;`;
+  docker(['exec', postgres.id, 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'core', '-c', sql]);
+  const docs = docker(['exec', postgres.id, 'psql', '-U', 'postgres', '-d', 'core', '-tAc', `select count(*) from search_document where production_id = ${sqlText(ids.approved)}`]).trim();
+  if (docs !== '1') throw new Error(`승인 공연의 검색 문서가 생기지 않았다(${docs}). 원천 함수·search_version을 본다`);
+  coreSeed = { approvedProductionId: ids.approved, unapprovedProductionId: ids.unapproved, imageId: ids.image };
+  log(`core 픽스처를 넣었다(승인 공연 ${ids.approved}, 승인 전 공연 ${ids.unapproved}, 배너 이미지 ${ids.image})`);
+  return coreSeed;
+}
+
+/** core-svc GET /v1/home 그대로(상태·Cache-Control·본문) */
+async function coreHome() {
+  const r = await fetch(`http://127.0.0.1:${corePorts.app}/v1/home`, { headers: { accept: 'application/json' } });
+  const text = await r.text();
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = text;
+  }
+  return { status: r.status, cacheControl: r.headers.get('cache-control'), body };
+}
+
 async function startOps(urls, opts = {}) {
   const port = opts.port ?? (await freePort());
   const managementPort = opts.managementPort ?? (await freePort());
@@ -698,8 +889,10 @@ function statusView() {
     stageUrl: STAGE_ORIGIN,
     https: HTTPS_MODE,
     accounts: accountView(),
-    ports: { identity: ID_PORTS, ops: opsState, bundle: bundlePorts },
-    // 접속기록 점검 픽스처는 생성 API가 없어 시험 도구가 psql로 넣는다(docker-2의 이 무대 컨테이너만).
+    ports: { identity: ID_PORTS, ops: opsState, bundle: bundlePorts, ...(corePorts ? { core: corePorts } : {}) },
+    // core 켜기(F-03-5-close §4.5). 시험은 enabled·ready가 모두 참인지 보고 시작한다
+    core: { enabled: CORE_ENABLED, ready: CORE_ENABLED && coreReady && !core?.exited },
+    // 접속기록 점검 픽스처는 생성 API가 없어 시험 도구가 psql로 넣는다(잡은 Docker 자리의 이 무대 컨테이너만).
     postgres: postgres ? { containerId: postgres.id, port: postgres.port } : null,
     logs: logs.slice(-50),
   };
@@ -714,6 +907,12 @@ async function shutdown() {
   } catch {}
   try {
     if (ops) await stopChild('ops-svc', ops.child);
+  } catch {}
+  try {
+    if (core) await stopChild('core-svc', core.child);
+  } catch {}
+  try {
+    webCache?.server.close();
   } catch {}
   try {
     if (identity) await stopChild('identity-svc', identity.child);
@@ -777,6 +976,16 @@ async function startController(urls) {
         eventId = String(body.eventId).toLowerCase();
         return sendJson(res, 200, { eventId });
       }
+      // core 켜기 끝점(F-03-5-close §4.5). core를 켜지 않은 무대는 404다
+      if (CORE_ENABLED && coreReady) {
+        if (req.method === 'POST' && url.pathname === '/stage/core/seed') return sendJson(res, 200, seedCore());
+        if (req.method === 'GET' && url.pathname === '/stage/home') return sendJson(res, 200, await coreHome());
+        if (req.method === 'GET' && url.pathname === '/stage/web-cache') return sendJson(res, 200, { calls: webCacheCalls });
+        if (req.method === 'POST' && url.pathname === '/stage/web-cache/reset') {
+          webCacheCalls = [];
+          return sendJson(res, 200, { calls: webCacheCalls });
+        }
+      }
       return sendJson(res, 404, { error: '없는 경로' });
     } catch (e) {
       log(`stage 요청 실패: ${e instanceof Error ? e.message : String(e)}`);
@@ -801,12 +1010,13 @@ async function main() {
 
   log('PostgreSQL·Valkey 컨테이너를 띄운다');
   [postgres, valkey] = await Promise.all([startPostgres(), startValkey()]);
-  createDatabases(['identity', 'ops', 'purchase', 'payment']);
+  createDatabases(['identity', 'ops', 'purchase', 'payment', ...(CORE_ENABLED ? ['core'] : [])]);
   const urls = {
     identity: postgres.urlOf('identity'),
     ops: postgres.urlOf('ops'),
     purchase: postgres.urlOf('purchase'),
     payment: postgres.urlOf('payment'),
+    ...(CORE_ENABLED ? { core: postgres.urlOf('core') } : {}),
   };
 
   migrateAll(urls);
@@ -814,6 +1024,11 @@ async function main() {
 
   log('받는 쪽 넷(bundle)과 identity-svc를 띄운다');
   await Promise.all([startBundleReceivers(urls, join(work, 'bundle-env')), startIdentity(urls)]);
+  if (CORE_ENABLED) {
+    // core-svc는 identity gRPC(관리 계정 권한 확인)를 쓰므로 identity 뒤에, ops-svc는 core 주소를 받으므로 core 뒤에 띄운다
+    log('core-svc를 띄운다(PEAKET_CONSOLE_STAGE_CORE=1)');
+    await startCore();
+  }
 
   log('ops-svc를 띄운다');
   await startOps(urls);
