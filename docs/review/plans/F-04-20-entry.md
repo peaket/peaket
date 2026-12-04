@@ -89,7 +89,17 @@ node tools/ci/roles-check.mjs                                            # 시�
 
 ## 검증
 
-(검증 담당이 적는다)
+### 2026-12-05 검증
+
+HEAD b93fb8233에서 직접 돌렸다.
+
+- `pnpm --filter @peaket/queue-svc test test/queue-entry-record.test.ts test/queue-aggregate.test.ts`: 파일 2개 통과, 14/14 통과(실패 0).
+- `pnpm exec turbo run typecheck --filter=@peaket/queue-svc`: 7/7 작업 성공(전부 캐시 적중, 입력 변화 없음).
+- `node tools/ci/ledger.mjs --batch F-04-20 --require`: 'A-T26 ④' 항목 1개, 자동 시험 1, 미검증 0, 다른 단계 0, 등급 B 1. 장부 확인 통과.
+- `node tools/ci/ledger.mjs --check`: 종료 코드 0. 다만 notes 절을 지운 상태라 생성물 `docs/review/ledger/README.md`와 `docs/review/ledger/analytics.md`가 '다시 쓴다'로 나온다(생성물이 지금 장부와 다름). 다시 쓰기는 기록 담당 몫이라 여기서는 쓰지 않았다. 그 밖에 authz-matrix·verification의 기존 경고만 있다.
+- 리뷰 절 RV-01~03(낮음)은 감독 결정으로 이번에 고치지 않고 남긴다(RV-01은 CLAUDE.md 목록 문제라 감독이 보고한다).
+
+판정: 통과
 
 ## 담당 표
 
@@ -98,3 +108,4 @@ node tools/ci/roles-check.mjs                                            # 시�
 | plan | claude-w2ledger-plan | claude-sonnet-5-5 | 2026-12-05T06:35+09:00 | 2026-12-05T06:50+09:00 |
 | test | claude-w2ledger-test | claude-sonnet-5-5 | 2026-12-05T06:40+09:00 | 2026-12-05T06:48+09:00 |
 | review | claude-w2ledger-review | claude-sonnet-5-5 | 2026-12-05T06:47+09:00 | 2026-12-05T06:48+09:00 |
+| verify | claude-w2ledger-verify | claude-sonnet-5-5 | 2026-12-05T06:48+09:00 | 2026-12-05T06:50+09:00 |
