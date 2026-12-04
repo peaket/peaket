@@ -1,5 +1,6 @@
 // F-03-5-close T17 실제 서버 공지·홈 구성 확인(OPS-410·OPS-420·C-T29, 계획 docs/review/plans/F-03-5-close.md §4.5·§5 T17).
-// 정본: docs/features/control-tower.md §3 명령 7·§14 C-T29(대체 텍스트 없음은 400 invalid-body, 감독 결정 3), d5 §3.9(휴대폰 1열·태블릿 2/3열·범위 밖 안내 카드)·
+// 정본: docs/features/control-tower.md §3 명령 7·§14 C-T29(대체 텍스트 없음은 400, 감독 결정 3 고침: 빈 값은 요청 검사 about:blank, 공백뿐은 invalid-body,
+// docs/api/guidelines.md '요청 검사 실패'), d5 §3.9(휴대폰 1열·태블릿 2/3열·범위 밖 안내 카드)·
 // §7.16(SCR-068), openapi putOpsHomeLayout(If-Match·reason, 422·412·403)·getHome(Cache-Control max-age 30 [가정])·createOpsPartnerNotice(202)·
 // IfMatch(따옴표로 감싼 판)·x-peaket-problem-types, docs/frontend.md §4.1(서버 title·detail을 화면에 그대로 보이지 않는다).
 // 무대: console-commands/stage.mjs를 core 켜기(PEAKET_CONSOLE_STAGE_CORE=1)로 띄운다 — 실제 PostgreSQL·Valkey·identity-svc·ops-svc·core-svc·받는 쪽 넷(bundle),
@@ -267,13 +268,18 @@ test('F-03-5 T17 ③ C-T29 판매 승인 전 공연은 422, 대체 텍스트 없
   expect(screenPuts, '화면이 막아야 할 승인 전 공연 저장 요청이 나갔다').toEqual([]);
   expect(await homeVersion(operatorPage)).toBe(v);
 
-  // 대체 텍스트 없음: 화면은 게시를 막고, 직접 보내면 400 invalid-body(감독 결정 3), 판은 그대로
+  // 대체 텍스트 없음: 화면은 게시를 막는다. 직접 보내면 400이고 판은 그대로다(감독 결정 3 고침).
+  // 빈 값은 계약 alt 최소 1자를 플랫폼 요청 검사가 먼저 거절해 about:blank(guidelines '요청 검사 실패'),
+  // 계약은 지나는 공백뿐인 값은 도메인이 다듬은 뒤 거절해 invalid-body다
   await openHome(operatorPage);
   await operatorPage.getByLabel('대체 텍스트 (필수)').fill('');
   await operatorPage.getByLabel('게시 사유 (필수)').fill('T17 ③ 대체 텍스트 없음');
   await expect(operatorPage.getByRole('button', { name: '홈에 게시하기', exact: true })).toHaveAttribute('aria-disabled', 'true');
   const noAlt = await put(operatorPage, [{ ...good.banner, alt: '' }], 'T17 ③ 대체 텍스트 없음', v);
-  expect([noAlt.status, problemType(noAlt.body)], JSON.stringify(noAlt.body)).toEqual([400, 'invalid-body']);
+  expect([noAlt.status, problemType(noAlt.body)], JSON.stringify(noAlt.body)).toEqual([400, 'about:blank']);
+  expect(await homeVersion(operatorPage)).toBe(v);
+  const blankAlt = await put(operatorPage, [{ ...good.banner, alt: '   ' }], 'T17 ③ 대체 텍스트 공백뿐', v);
+  expect([blankAlt.status, problemType(blankAlt.body)], JSON.stringify(blankAlt.body)).toEqual([400, 'invalid-body']);
   expect(await homeVersion(operatorPage)).toBe(v);
 
   // viewer: 게시 단추가 없고, 직접 보내면 403, 판은 그대로
