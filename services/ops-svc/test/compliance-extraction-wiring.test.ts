@@ -46,6 +46,7 @@ const FULL: Record<string, string> = {
 const quietLog: AuthorityExtractionLog = { info: () => undefined, warn: () => undefined };
 const deps = () => ({ clock: fakeClock({ now: NOW }), log: quietLog });
 
+/** FULL에서 name을 뺀 설정. peaketEnv가 undefined면 PEAKET_ENV 자체가 없다(운영으로 본다, 계획 §3.7 감독 바로잡음 TR-01) */
 const without = (name: string, peaketEnv?: string): NodeJS.ProcessEnv => {
   const env: NodeJS.ProcessEnv = { ...FULL, ...(peaketEnv !== undefined ? { PEAKET_ENV: peaketEnv } : {}) };
   delete env[name];
@@ -88,8 +89,8 @@ const thrownBy = (f: () => unknown): unknown => {
 
 describe('C-T59 ⑤ 조립: complianceExtractionFromEnv', () => {
   test('C-T59 ⑤ 조립 ⓐ local·ci에서 원천·저장소 설정이 비면 missing에 그 이름이 있고 던지지 않으며, 그때 셈·뽑기는 source-error다(값을 지어내지 않는다)', async () => {
-    for (const peaketEnv of ['ci', 'local', undefined]) {
-      const x = complianceExtractionFromEnv(peaketEnv === undefined ? {} : { PEAKET_ENV: peaketEnv }, deps());
+    for (const peaketEnv of ['ci', 'local']) {
+      const x = complianceExtractionFromEnv({ PEAKET_ENV: peaketEnv }, deps());
       try {
         expect({ peaketEnv, missing: [...x.missing].sort() }).toEqual({ peaketEnv, missing: expect.arrayContaining([...REQUIRED].sort()) });
         expect(x.documentBlobs).toBeUndefined();
@@ -119,7 +120,7 @@ describe('C-T59 ⑤ 조립: complianceExtractionFromEnv', () => {
     }
   });
 
-  test.each(['staging', 'prod', 'demo'])('C-T59 ⑤ 조립 ⓐ PEAKET_ENV=%s에서 원천·저장소 설정이 하나라도 비면 던지고, 글에 그 설정 이름이 있고 값·비밀은 없다', (peaketEnv) => {
+  test.each(['staging', 'prod', 'demo', undefined])('C-T59 ⑤ 조립 ⓐ PEAKET_ENV=%s(undefined는 설정 없음 = 운영)에서 원천·저장소 설정이 하나라도 비면 던지고, 글에 그 설정 이름이 있고 값·비밀은 없다', (peaketEnv) => {
     for (const name of REQUIRED) {
       const e = thrownBy(() => complianceExtractionFromEnv(without(name, peaketEnv), deps()));
       expect(e).toBeInstanceOf(Error);
@@ -128,7 +129,7 @@ describe('C-T59 ⑤ 조립: complianceExtractionFromEnv', () => {
       for (const value of [SECRET, GRPC_TOKEN, HTTP_TOKEN]) expect({ name, value, leaked: message.includes(value) }).toEqual({ name, value, leaked: false });
     }
     // 양성 짝: 다 있으면 던지지 않고 missing이 비며 제출 파일 저장소가 S3다
-    const x = complianceExtractionFromEnv({ ...FULL, PEAKET_ENV: peaketEnv }, deps());
+    const x = complianceExtractionFromEnv({ ...FULL, ...(peaketEnv !== undefined ? { PEAKET_ENV: peaketEnv } : {}) }, deps());
     try {
       expect(x.missing).toEqual([]);
       expect(x.documentBlobs).toBeInstanceOf(S3ComplianceDocumentBlobs);

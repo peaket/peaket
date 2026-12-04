@@ -475,6 +475,20 @@ describe('C-T78 ④ 자료 주인이 범위 밖 행을 섞으면 뽑기 실패(�
   };
   const w = world();
   const byId = (id: string) => w.orders.find((o) => o.orderId === id)!;
+  const subscriberRow = (accountId: string): AuthorityRow => ({ kind: 'SUBSCRIBER_INFO', accountId, phone: '01099998888', email: 'x@example.com', joinedAtMs: at('2026-01-01T00:00:00.000Z'), savedBookerName: '' });
+  const postRow = (reviewId: string, accountId: string, createdAtMs: number): AuthorityRow => ({ kind: 'POSTS', accountId, reviewId, eventId: 'evt-1', body: '섞인 후기', status: 'VISIBLE', createdAtMs });
+  const accessRow = (accountId: string, atMs: number): AuthorityRow => ({ kind: 'ACCESS_LOGS', accountId, atMs, clientIp: '203.0.113.200', userAgent: 'UA-mixed' });
+  /** 정직한 원천의 항목별 파일 행 수(양성 짝) */
+  const honest: Record<string, [string, number][]> = {
+    BOOKINGS: [['예매 내역', 3]],
+    BUYER_INFO: [
+      ['구매자 정보 — 예매자', 3],
+      ['구매자 정보 — 결제', 2],
+    ],
+    SUBSCRIBER_INFO: [['통신이용자정보', 6]],
+    POSTS: [['관련 게시물', 1]],
+    ACCESS_LOGS: [['접속기록', 1]],
+  };
 
   test.each<{ label: string; items: DataItemKind[]; t: OwnerTweaks }>([
     { label: 'ⓐ 남의 계정 예매 행', items: ['BOOKINGS'], t: tamper('orders', 'BOOKINGS', [bookingRow(byId('o-x-in'))]) },
@@ -484,6 +498,14 @@ describe('C-T78 ④ 자료 주인이 범위 밖 행을 섞으면 뽑기 실패(�
     { label: 'ⓓ 보내지 않은 주문 ID의 결제 메타', items: ['BUYER_INFO'], t: tamper('payments', undefined, [paymentRow({ orderId: 'o-x-in', method: 'CARD', approvedAtMs: at('2026-11-12T00:05:00.000Z') })]) },
     { label: 'ⓔ 기간을 줬는데 승인 시각이 없는 결제 메타', items: ['BUYER_INFO'], t: tamper('payments', undefined, [paymentRow({ orderId: 'o-m1-in', method: 'VIRTUAL_ACCOUNT', approvedAtMs: null })]) },
     { label: 'ⓕ BOOKINGS를 물었는데 BUYER 꼬리표 행', items: ['BOOKINGS'], t: tamper('orders', 'BOOKINGS', [buyerRow(byId('o-m1-in'))]) },
+    // 항목마다 같은 한 번 더 보기(시험 리뷰 TR-02): 통신이용자정보·관련 게시물·접속기록
+    { label: 'ⓐ 남의 계정 통신이용자정보 행', items: ['SUBSCRIBER_INFO'], t: tamper('accounts', 'SUBSCRIBER_INFO', [subscriberRow(X)]) },
+    { label: 'ⓐ 남의 계정 게시물 행', items: ['POSTS'], t: tamper('posts', 'POSTS', [postRow('rev-x-in', X, at('2026-11-15T00:00:00.000Z'))]) },
+    { label: 'ⓑ 기간 시작 앞의 게시물 행', items: ['POSTS'], t: tamper('posts', 'POSTS', [postRow('rev-t1-early', T1, P_FROM - 1)]) },
+    { label: 'ⓑ 기간 끝 경계와 같은 시각의 게시물 행', items: ['POSTS'], t: tamper('posts', 'POSTS', [postRow('rev-t1-edge', T1, P_TO)]) },
+    { label: 'ⓐ 남의 계정 접속기록 행', items: ['ACCESS_LOGS'], t: tamper('accessLogs', 'ACCESS_LOGS', [accessRow(X, at('2026-11-16T00:00:00.000Z'))]) },
+    { label: 'ⓑ 기간 시작 앞의 접속기록 행', items: ['ACCESS_LOGS'], t: tamper('accessLogs', 'ACCESS_LOGS', [accessRow(T1, P_FROM - 1)]) },
+    { label: 'ⓑ 기간 끝 경계와 같은 시각의 접속기록 행', items: ['ACCESS_LOGS'], t: tamper('accessLogs', 'ACCESS_LOGS', [accessRow(T1, P_TO)]) },
   ])('C-T78 ④ $label → out-of-scope이고 결과(파일)가 없다', async (c) => {
     const bad = harness(world(), c.t);
     const err = await failureOf(bad.uc.extract(input(c.items)));
@@ -493,8 +515,7 @@ describe('C-T78 ④ 자료 주인이 범위 밖 행을 섞으면 뽑기 실패(�
     // 양성 짝: 같은 원천이 범위 안 행만 주면 성공하고 행 수가 맞다
     const good = harness(world());
     const s = await extractOk(good.uc, input(c.items));
-    if (c.items[0] === 'BOOKINGS') expect(sectionOf(s, '예매 내역').declaredRows).toBe(3);
-    else expect([sectionOf(s, '구매자 정보 — 예매자').declaredRows, sectionOf(s, '구매자 정보 — 결제').declaredRows]).toEqual([3, 2]);
+    expect(s.sections.map((x) => [x.name, x.declaredRows])).toEqual(honest[c.items[0]!]);
   });
 });
 
