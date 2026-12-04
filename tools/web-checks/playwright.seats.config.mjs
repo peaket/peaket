@@ -9,6 +9,8 @@ const PORT = 4130;
 export default defineConfig({
   testDir: './seats',
   testMatch: /\.spec\.mjs$/,
+  // 좌석맵 랩(lab.spec.mjs)은 seatmap-lab 설정이 돈다(포트 4131, 20회, 로컬). 이 설정은 4130만 띄우므로 집지 않는다(CIFIX-3)
+  testIgnore: /lab\.spec\.mjs$/,
   timeout: 120_000,
   // 시나리오가 서버 기록을 공유하므로 한 번에 하나만 돈다(각 시험이 /__seats/reset으로 시작한다)
   workers: 1,
