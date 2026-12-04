@@ -4,13 +4,14 @@
 //   D 대사 완료 → D+1 하루 동안 대역 서버 멈춤(깨어남 여러 번, D+2 00:00 KST 하루 넘김 경보 행마다 한 번) → D+2 복구 → D·D+1 모두 SENT.
 //   대역 서버가 받은 본문의 원장 숫자로 다시 센 해시 = kopis_report.payload_hash = 원장에서 센 해시(시험이 따로 센 independentLedgerHash).
 //   원장은 메모리 대역(실제 원장 어댑터는 남긴 몫 G-1), 공연 쪽 항목·CS 처리함·온세일 일정은 경계 대역이다.
+// - ⑫ 공연 쪽 항목 DB 어댑터(공연·회차·공연장·아티스트·기획사·가격 등급 표 → KopisEventFacts, 칸 대응은 계획 §3.5, 시험 리뷰 RV-02). ⑩도 이 어댑터로 읽는다.
 // - ⑪ 0076: 기본 키 (report_date, event_id) 중복 거부, status CHECK 세 값, payload_hash 64자 소문자 16진 CHECK, attempts >= 0, 정비 역할만 쓰기(core_app 거부).
-// 인터페이스 빈칸(계획 §3.1에 저장소 어댑터 이름이 없어 이 시험이 고름): new DrizzleKopisReportStore(database: Database). 계획 '실패 확인' 절에 적었다.
+// 인터페이스 빈칸(계획 §3.1에 어댑터 이름이 없어 이 시험이 고름): new DrizzleKopisReportStore(database: Database), new DrizzleKopisCatalogFacts(database: Database). 계획 '실패 확인' 절에 적었다.
 import { createDatabase, fakeClock, MaintenanceRunner, type Database } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
-import { DrizzleKopisReportStore, HttpKopisGateway, KopisSignals, kopisReportTasks, MemoryReconciledLedger } from '../src/modules/kopis/index.js';
-import { EVENT_A, EVENT_B, facts, FixedCatalogFacts, kst, RecordingCases, RecordingLog, type ReporterDeps, ScriptedOnsale, totals } from '../test/kopis-doubles.js';
+import { DrizzleKopisCatalogFacts, DrizzleKopisReportStore, HttpKopisGateway, type KopisEventFacts, KopisSignals, kopisReportTasks, MemoryReconciledLedger } from '../src/modules/kopis/index.js';
+import { EVENT_A, EVENT_B, EVENT_C, kst, RecordingCases, RecordingLog, type ReporterDeps, ScriptedOnsale, totals } from '../test/kopis-doubles.js';
 import { independentLedgerHash, type KopisSimulator, startKopisSimulator } from '../test/kopis-simulator.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { loginFor } from './roles.js';
@@ -18,6 +19,11 @@ import { loginFor } from './roles.js';
 const PROMOTER = '0193a5f0-0000-7000-8000-0000000000a1';
 const PLACE = '0193a5f0-0000-7000-8000-0000000000a2';
 const PRODUCTION = '0193a5f0-0000-7000-8000-0000000000a3';
+const PRODUCTION_2 = '0193a5f0-0000-7000-8000-0000000000a4';
+const VENUE = '0193a5f0-0000-7000-8000-0000000000a5';
+const CANCELLED_EVENT = '0193a5f0-0000-7000-8000-0000000000a6';
+const ARTIST_1 = '0193a5f0-0000-7000-8000-0000000000b1';
+const ARTIST_2 = '0193a5f0-0000-7000-8000-0000000000b2';
 const D = '2026-12-01';
 const D1 = '2026-12-02';
 const HASH = 'a'.repeat(64);
@@ -38,20 +44,34 @@ beforeAll(async () => {
   const q = (text: string, params: unknown[]) => admin.pool.query(text, params);
   await q('insert into promoter (id, legal_name, commission_rate_bp) values ($1, $2, $3)', [PROMOTER, '(주)스텔라엔터테인먼트', 1000]);
   await q('insert into place (id, name, address, region, created_by) values ($1, $2, $3, $4, $5)', [PLACE, '피켓홀', '서울 어딘가 1', '서울', PROMOTER]);
-  await q("insert into production (id, promoter_id, place_id, title, genre, sale_review) values ($1, $2, $3, '피켓 겨울 콘서트', '콘서트', 'DRAFT')", [PRODUCTION, PROMOTER, PLACE]);
-  for (const [id, day] of [
-    [EVENT_A, '2026-12-01'],
-    [EVENT_B, '2026-12-02'],
-  ] as const) {
-    await q('insert into event (id, production_id, promoter_id, open_at, starts_at, ends_at, version) values ($1, $2, $3, $4, $5, $6, 1)', [
+  // 공연 P: 관람 연령·전산망 칸(제작사·안내 사항)·아티스트 둘(보이는 순서를 넣은 차례와 거꾸로)·배치본의 가격 등급 둘(보이는 순서와 거꾸로)
+  await q(
+    `insert into production (id, promoter_id, place_id, title, genre, age_rating, kopis_fields, sale_review)
+     values ($1, $2, $3, '피켓 겨울 콘서트', '콘서트', '만 7세 이상', $4::jsonb, 'DRAFT')`,
+    [PRODUCTION, PROMOTER, PLACE, JSON.stringify({ producer: '(주)피켓프로덕션', notice: '공연 시작 뒤 입장이 제한됩니다.' })],
+  );
+  await q('insert into artist (id, name, created_by) values ($1, $2, $3), ($4, $5, $3)', [ARTIST_1, '이연주', PROMOTER, ARTIST_2, '김가수']);
+  await q('insert into production_artist (production_id, artist_id, sort_order) values ($1, $2, 1), ($1, $3, 0)', [PRODUCTION, ARTIST_1, ARTIST_2]);
+  await q("insert into venue (id, kind, promoter_id) values ($1, 'LAYOUT', $2)", [VENUE, PROMOTER]);
+  await q("insert into price_tier (venue_id, tier_id, promoter_id, name, price, display_order) values ($1, 'R', $2, 'R석', 132000, 1), ($1, 'VIP', $2, 'VIP석', 154000, 0)", [VENUE, PROMOTER]);
+  // 공연 P2: 선택 칸이 모두 비었다(관람 연령·전산망 칸·아티스트·배치본 없음)
+  await q("insert into production (id, promoter_id, place_id, title, genre, sale_review) values ($1, $2, $3, '피켓 소극장', '연극', 'DRAFT')", [PRODUCTION_2, PROMOTER, PLACE]);
+  const event = (id: string, production: string, venue: string | null, startsLocal: string, status = 'SCHEDULED') =>
+    q('insert into event (id, production_id, promoter_id, venue_id, open_at, starts_at, ends_at, status, version) values ($1, $2, $3, $4, $5, $6, $7, $8, 1)', [
       id,
-      PRODUCTION,
+      production,
       PROMOTER,
-      new Date(`2026-11-01T11:00:00+09:00`),
-      new Date(`${day}T19:00:00+09:00`),
-      new Date(`${day}T21:00:00+09:00`),
+      venue,
+      new Date('2026-11-01T11:00:00+09:00'),
+      new Date(`${startsLocal}+09:00`),
+      new Date(new Date(`${startsLocal}+09:00`).getTime() + 2 * 3_600_000),
+      status,
     ]);
-  }
+  await event(EVENT_A, PRODUCTION, VENUE, '2026-12-01T19:00');
+  await event(EVENT_B, PRODUCTION, VENUE, '2026-12-02T19:00');
+  // 취소한 회차는 공연 기간에 들지 않는다
+  await event(CANCELLED_EVENT, PRODUCTION, VENUE, '2026-12-20T19:00', 'CANCELLED');
+  await event(EVENT_C, PRODUCTION_2, null, '2026-12-05T15:00');
   sim = await startKopisSimulator();
 }, 180_000);
 
@@ -101,7 +121,7 @@ describe('R-T16 ⑩ 대역 서버 하루 장애 뒤 다음 날 누락분을 함�
     const onsale = new ScriptedOnsale();
     const deps: ReporterDeps = {
       ledger,
-      catalog: new FixedCatalogFacts([facts(EVENT_A), facts(EVENT_B)]),
+      catalog: new DrizzleKopisCatalogFacts(maintenance),
       gateway: new HttpKopisGateway({ baseUrl: sim.url, timeoutMs: 2_000 }),
       store: new DrizzleKopisReportStore(maintenance),
       cases,
@@ -137,6 +157,8 @@ describe('R-T16 ⑩ 대역 서버 하루 장애 뒤 다음 날 누락분을 함�
     ]);
     expect(log.of('kopis-report-overdue').map((l) => l.obj.eventId).sort()).toEqual([EVENT_A, EVENT_B]);
     expect(cases.raised.map((c) => `${c.reportDate}/${c.eventId}`).sort()).toEqual([`${D}/${EVENT_A}`, `${D}/${EVENT_B}`]);
+    // 같은 날 두 회차가 넘겼으니 연속 실패 일수는 1(시험 리뷰 RV-03)
+    expect((await signals.failedDays.get()).values[0]?.value ?? 0).toBe(1);
 
     // D+2 아침: D+1 대사가 끝나고 대역 서버가 살아난다 → D·D+1을 함께, 오래된 날부터 보낸다
     await ledger.reconcile(D1, ledgerD1);
@@ -153,6 +175,8 @@ describe('R-T16 ⑩ 대역 서버 하루 장애 뒤 다음 날 누락분을 함�
     expect(stored.map((r) => r.sent_at?.toISOString())).toEqual(Array(4).fill('2026-12-03T00:00:00.000Z'));
     expect(stored.slice(2).map((r) => r.overdue_raised_at)).toEqual([null, null]);
     expect(sim.accepted.map((a) => a.reportDate)).toEqual([D, D, D1, D1]);
+    // 본문의 공연 쪽 항목은 DB에서 읽었다
+    expect(sim.accepted[0]!.body.items).toMatchObject({ title: '피켓 겨울 콘서트', cast: ['김가수', '이연주'], producer: '(주)피켓프로덕션', ticketSeller: 'PEAKET' });
 
     // 해시 세 곳: 대역 서버가 받은 본문의 원장 숫자로 다시 센 값 = kopis_report.payload_hash = 원장 합으로 따로 센 값
     const fromLedger = new Map<string, string>([...ledgerD.map((t) => [`${D}/${t.eventId}`, independentLedgerHash(D, t.eventId, t)] as const), ...ledgerD1.map((t) => [`${D1}/${t.eventId}`, independentLedgerHash(D1, t.eventId, t)] as const)]);
@@ -165,6 +189,61 @@ describe('R-T16 ⑩ 대역 서버 하루 장애 뒤 다음 날 누락분을 함�
     }
     expect(log.of('kopis-report-overdue')).toHaveLength(2);
     expect((await signals.failedDays.get()).values[0]?.value ?? 0).toBe(0);
+  });
+});
+
+describe('R-T16 ⑫ 공연 쪽 항목 DB 어댑터(정비 역할로 읽기)', () => {
+  test('R-T16 ⑫ 공연·회차·공연장·아티스트·기획사·가격 등급 표에서 10개 항목의 공연 쪽 칸을 읽는다', async () => {
+    const got = await new DrizzleKopisCatalogFacts(maintenance).facts([EVENT_A, EVENT_B]);
+    const common = {
+      // 1 명칭·종류 ← production.title·genre
+      title: '피켓 겨울 콘서트',
+      genre: '콘서트',
+      // 2 기간 ← 취소하지 않은 회차 시작의 KST 날짜 최소~최대, 장소 ← place.name
+      periodStart: '2026-12-01',
+      periodEnd: '2026-12-02',
+      placeName: '피켓홀',
+      // 6 관람 가능 연령 ← production.age_rating
+      ageRating: '만 7세 이상',
+      // 7 출연진 ← artist.name(production_artist.sort_order 차례), 제작사 ← kopis_fields.producer, 기획사 ← promoter.legal_name
+      cast: ['김가수', '이연주'],
+      producer: '(주)피켓프로덕션',
+      promoterName: '(주)스텔라엔터테인먼트',
+      // 8 좌석 등급·요금 ← 회차 배치본의 price_tier(display_order 차례)
+      tiers: [
+        { name: 'VIP석', price: 154_000 },
+        { name: 'R석', price: 132_000 },
+      ],
+      // 10 안내 사항 ← kopis_fields.notice
+      notice: '공연 시작 뒤 입장이 제한됩니다.',
+    };
+    // 3 시간 ← event.starts_at(ISO, UTC)
+    expect(got.get(EVENT_A)).toEqual({ eventId: EVENT_A, ...common, startsAt: '2026-12-01T10:00:00.000Z' } satisfies KopisEventFacts);
+    expect(got.get(EVENT_B)).toEqual({ eventId: EVENT_B, ...common, startsAt: '2026-12-02T10:00:00.000Z' } satisfies KopisEventFacts);
+    expect([...got.keys()].sort()).toEqual([EVENT_A, EVENT_B]);
+  });
+
+  test('R-T16 ⑫ 선택 칸이 빈 공연은 null·빈 목록이고, 모르는 회차는 돌려주지 않는다', async () => {
+    const unknown = '0193a5f0-0000-7000-8000-0000000000ff';
+    const got = await new DrizzleKopisCatalogFacts(maintenance).facts([EVENT_C, unknown]);
+    expect(got.get(EVENT_C)).toEqual({
+      eventId: EVENT_C,
+      title: '피켓 소극장',
+      genre: '연극',
+      periodStart: '2026-12-05',
+      periodEnd: '2026-12-05',
+      placeName: '피켓홀',
+      startsAt: '2026-12-05T06:00:00.000Z',
+      ageRating: null,
+      cast: [],
+      producer: null,
+      promoterName: '(주)스텔라엔터테인먼트',
+      tiers: [],
+      notice: null,
+    } satisfies KopisEventFacts);
+    expect(got.has(unknown)).toBe(false);
+    expect(got.size).toBe(1);
+    expect((await new DrizzleKopisCatalogFacts(maintenance).facts([])).size).toBe(0);
   });
 });
 

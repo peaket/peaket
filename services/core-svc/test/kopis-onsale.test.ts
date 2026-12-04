@@ -53,6 +53,22 @@ describe('R-T16 ⑦ 온세일 윈도우 순수 함수(purchase-svc onsale-deferr
     expect(kopisDeferralOf(prev, window, O + 60 * MIN)).toEqual({ defer: false, capped: true });
     expect(kopisDeferralOf(undefined, undefined, O)).toEqual({ defer: false, capped: false });
   });
+
+  test('R-T16 ⑦ 70분은 창 시작이 아니라 첫 미룸 시작부터 센다(창 한가운데에서 시작하면 그 시각 + 70분)', () => {
+    const window = { startMs: O - 10 * MIN, endMs: O + 110 * MIN };
+    const first = kopisDeferralOf(undefined, window, O + 20 * MIN);
+    expect(first).toEqual({ defer: true, deferral: { sinceMs: O + 20 * MIN, untilMs: O + 90 * MIN } });
+    const prev = { sinceMs: O + 20 * MIN, untilMs: O + 90 * MIN };
+    expect(kopisDeferralOf(prev, window, O + 90 * MIN - 1)).toEqual({ defer: true, deferral: prev });
+    expect(kopisDeferralOf(prev, window, O + 90 * MIN)).toEqual({ defer: false, capped: true });
+  });
+
+  test('R-T16 ⑦ 지난 미룸이 새 창에 이어지지 않으면(다음 날 창) 시작을 새로 잡는다', () => {
+    const DAY_MS = 24 * 60 * MIN;
+    const prev = { sinceMs: O - 10 * MIN, untilMs: O + 60 * MIN };
+    const nextWindow = { startMs: O + DAY_MS - 10 * MIN, endMs: O + DAY_MS + 60 * MIN };
+    expect(kopisDeferralOf(prev, nextWindow, O + DAY_MS - 5 * MIN)).toEqual({ defer: true, deferral: { sinceMs: O + DAY_MS - 5 * MIN, untilMs: O + DAY_MS + 60 * MIN } });
+  });
 });
 
 describe('R-T16 ⑦ 재전송의 온세일 미루기', () => {
@@ -129,6 +145,47 @@ describe('R-T16 ⑦ 재전송의 온세일 미루기', () => {
     expect(await h.runAt('2026-12-02T21:00')).toMatchObject({ sent: 1, failed: 0 });
     expect(h.gateway.keys()).toEqual([`${D}/${EVENT_A}`]);
     expect(await rowA(h)).toMatchObject({ status: 'SENT', sentAt: new Date(kst('2026-12-02T21:00')) });
+  });
+
+  test('R-T16 ⑦ 창 한가운데에서 처음 미루면 그 시각 + 70분까지만 미룬다(시험 리뷰 RV-04)', async () => {
+    const h = harness();
+    await retrying(h);
+    // 겹친 두 창 → [19:50, 21:50). 첫 미룸 20:20 → 21:30까지
+    h.onsale.opens = [
+      { eventId: ONSALE_EVENT, opensAtMs: O, scale: 'LARGE' },
+      { eventId: ONSALE_EVENT_2, opensAtMs: O + 50 * MIN, scale: 'LARGE' },
+    ];
+    expect(await h.runAt('2026-12-02T20:20')).toMatchObject({ deferred: true, sent: 0 });
+    expect(await rowA(h)).toMatchObject({ onsaleDeferredSince: new Date(kst('2026-12-02T20:20')) });
+    // 창 시작 + 70분(21:00)은 아직 미룬다
+    expect(await h.runAt('2026-12-02T21:00')).toMatchObject({ deferred: true, sent: 0 });
+    expect(await h.runAt('2026-12-02T21:29:59.999')).toMatchObject({ deferred: true, sent: 0 });
+    expect(h.gateway.sent).toEqual([]);
+    expect(await h.runAt('2026-12-02T21:30')).toMatchObject({ sent: 1 });
+    expect(await rowA(h)).toMatchObject({ status: 'SENT', sentAt: new Date(kst('2026-12-02T21:30')) });
+  });
+
+  test('R-T16 ⑦ 상한에 닿아 보낸 뒤에도 실패로 남은 날은 다음 날 새 창에서 다시 미룬다(시작을 새로 잡는다)', async () => {
+    const h = harness();
+    await retrying(h);
+    h.gateway.fail.set(EVENT_A, 'UNAVAILABLE');
+    const O2 = kst('2026-12-03T20:00');
+    h.onsale.opens = [
+      { eventId: ONSALE_EVENT, opensAtMs: O, scale: 'LARGE' },
+      { eventId: ONSALE_EVENT_2, opensAtMs: O2, scale: 'LARGE' },
+    ];
+    await h.runAt('2026-12-02T19:50');
+    expect(h.gateway.sent).toEqual([]);
+    // 21:00 상한 → 보내지만 실패
+    await h.runAt('2026-12-02T21:00');
+    expect(h.gateway.keys()).toEqual([`${D}/${EVENT_A}`]);
+    expect(await rowA(h)).toMatchObject({ status: 'RETRYING', attempts: 2 });
+    // 다음 날 새 창(12-03 19:50~21:00) 안: 다시 미루고 시작은 새 시각
+    h.gateway.sent.length = 0;
+    expect(await h.runAt('2026-12-03T19:55')).toMatchObject({ deferred: true, sent: 0 });
+    expect(h.gateway.sent).toEqual([]);
+    // (12-03 00:00에 하루 넘김이 지나 상태는 FAILED일 수 있다. 여기서는 미룸만 본다)
+    expect(await rowA(h)).toMatchObject({ attempts: 2, onsaleDeferredSince: new Date(kst('2026-12-03T19:55')) });
   });
 
   test('R-T16 ⑦ 창이 열리기 전에 시작한 묶음(날짜 하나)은 끝내고, 창이 열린 뒤의 다음 날짜 묶음은 시작하지 않는다', async () => {

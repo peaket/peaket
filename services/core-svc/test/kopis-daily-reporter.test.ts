@@ -88,7 +88,9 @@ describe('R-T16 ④ 실패하면 다음 깨어남에 다시 보낸다', () => {
     expect((await runner.tick()).ran).toEqual(['kopis-report']);
     const rows = byEvent(await h.store.rows());
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toMatchObject({ reportDate: D, eventId: EVENT_A, status: 'SENT', sentAt: new Date(t2), firstFailedAt: new Date(t0), payloadHash: hashA, overdueRaisedAt: null });
+    // 성공한 시도도 시도 수에 든다(실패 2 + 성공 1 = 3, 시험 리뷰 RV-06)
+    expect(rows[0]).toMatchObject({ reportDate: D, eventId: EVENT_A, status: 'SENT', attempts: 3, sentAt: new Date(t2), firstFailedAt: new Date(t0), payloadHash: hashA, overdueRaisedAt: null });
+    expect(rows[1]).toMatchObject({ eventId: EVENT_B, status: 'SENT', attempts: 1, firstFailedAt: null });
     expect(h.gateway.sent.filter((r) => r.eventId === EVENT_A).map((r) => r.ledgerHash)).toEqual([hashA, hashA, hashA]);
 
     // 그날 끝냈으니 넷째 깨어남은 보내지 않는다
@@ -104,6 +106,72 @@ describe('R-T16 ④ 실패하면 다음 깨어남에 다시 보낸다', () => {
     h.gateway.fail.set(EVENT_A, 'TIMEOUT');
     expect(await h.runAt('2026-12-02T10:00')).toEqual({ deferred: true, sent: 1, failed: 1 });
     expect(byEvent(await h.store.rows())[0]).toMatchObject({ eventId: EVENT_A, status: 'RETRYING', attempts: 1, lastError: 'TIMEOUT' });
+  });
+});
+
+describe('R-T16 ④ 게이트웨이 실패 코드는 모두 다시 할 실패로 기록한다(시험 리뷰 RV-05)', () => {
+  test('R-T16 ④ REDIRECT·BAD_RESPONSE·REJECTED를 받은 회차는 SENT가 아니라 RETRYING이고 last_error에 그 코드가 남으며 다음 깨어남에 다시 보낸다', async () => {
+    const h = harness();
+    await h.ledger.reconcile(D, [totals(EVENT_A), totals(EVENT_B), totals(EVENT_C)]);
+    h.gateway.fail.set(EVENT_A, 'REDIRECT');
+    h.gateway.fail.set(EVENT_B, 'BAD_RESPONSE');
+    h.gateway.fail.set(EVENT_C, 'REJECTED');
+    expect(await h.runAt('2026-12-02T10:00')).toEqual({ deferred: true, sent: 0, failed: 3 });
+    expect(byEvent(await h.store.rows()).map((r) => ({ e: r.eventId, s: r.status, a: r.attempts, err: r.lastError, sentAt: r.sentAt }))).toEqual([
+      { e: EVENT_A, s: 'RETRYING', a: 1, err: 'REDIRECT', sentAt: null },
+      { e: EVENT_B, s: 'RETRYING', a: 1, err: 'BAD_RESPONSE', sentAt: null },
+      { e: EVENT_C, s: 'RETRYING', a: 1, err: 'REJECTED', sentAt: null },
+    ]);
+    h.gateway.fail.clear();
+    h.gateway.sent.length = 0;
+    expect(await h.runAt('2026-12-02T10:10')).toEqual({ sent: 3, failed: 0 });
+    expect(h.gateway.keys().sort()).toEqual([`${D}/${EVENT_A}`, `${D}/${EVENT_B}`, `${D}/${EVENT_C}`]);
+    expect((await h.store.rows()).map((r) => r.status)).toEqual(['SENT', 'SENT', 'SENT']);
+  });
+});
+
+describe('R-T16 ③ 미룸(deferred) 규칙(시험 리뷰 RV-01)', () => {
+  // 규칙: 이번 실행이 끝난 뒤 (가) 전날(N−1)의 대사가 아직이거나 (나) N−7~N−1 안에 SENT가 아닌 기록(RETRYING·FAILED, 온세일 미룸 포함)이 남으면 deferred다.
+  // N−2 이전의 대사 아직인 날은 미룸으로 세지 않는다(그날 일은 끝나고, 다음 날 일이 범위 안이면 다시 본다)
+  test('R-T16 ③ 더 오래된 날(N−2)만 대사가 아직이면 미룸이 아니고, 전날(N−1)이 아직이면 미룸이다', async () => {
+    const h = harness();
+    // 오늘 N = 12-03. 12-01(N−2)은 대사 아직, 12-02(N−1)는 끝남
+    await h.ledger.reconcile(D1, [totals(EVENT_B)]);
+    const r1 = await h.runAt('2026-12-03T10:00');
+    expect(r1).toEqual({ sent: 1, failed: 0 });
+    expect(h.gateway.keys()).toEqual([`${D1}/${EVENT_B}`]);
+
+    // 다른 harness: N−1이 아직이면(더 오래된 날이 다 보냈어도) 미룸
+    const g = harness();
+    await g.ledger.reconcile(D, [totals(EVENT_A)]);
+    expect(await g.runAt('2026-12-03T10:00')).toEqual({ deferred: true, sent: 1, failed: 0 });
+    expect(g.gateway.keys()).toEqual([`${D}/${EVENT_A}`]);
+  });
+
+  test('R-T16 ③ 범위 안에 RETRYING이 남으면 N−1을 다 보냈어도 미룸이다', async () => {
+    const h = harness();
+    await h.ledger.reconcile(D, [totals(EVENT_A)]);
+    await h.ledger.reconcile(D1, [totals(EVENT_B)]);
+    h.gateway.fail.set(`${D}/${EVENT_A}`, 'UNAVAILABLE');
+    expect(await h.runAt('2026-12-03T10:00')).toEqual({ deferred: true, sent: 1, failed: 1 });
+  });
+
+  test('R-T16 ③ 늦게 대사가 끝난 오래된 날은 그날 일이 끝난 뒤라도 다음 날 일이 범위 안에서 보낸다', async () => {
+    const h = harness();
+    await h.ledger.reconcile(D1, [totals(EVENT_B)]);
+    const runner = new MaintenanceRunner({ service: 'core-svc', clock: h.clock, leader: { isLeader: () => true }, tasks: kopisReportTasks(h.deps), leaderPollMs: 60 * MIN });
+    h.clock.advance(kst('2026-12-03T10:00') - h.clock.now());
+    expect((await runner.tick()).ran).toEqual(['kopis-report']);
+    // 12-01 대사가 12-03 낮에 끝났다. 그날 일은 이미 끝나 다시 돌지 않는다
+    await h.ledger.reconcile(D, [totals(EVENT_A)]);
+    h.clock.advance(kst('2026-12-03T12:00') - h.clock.now());
+    expect((await runner.tick()).ran).toEqual([]);
+    expect(h.gateway.keys()).toEqual([`${D1}/${EVENT_B}`]);
+    // 다음 날(12-04) 일이 12-01(N−3)을 보낸다. 12-03(N−1)은 판매가 없던 날로 대사가 끝났다
+    await h.ledger.reconcile('2026-12-03', []);
+    h.clock.advance(kst('2026-12-04T00:10') - h.clock.now());
+    expect((await runner.tick()).ran).toEqual(['kopis-report']);
+    expect(h.gateway.keys()).toEqual([`${D1}/${EVENT_B}`, `${D}/${EVENT_A}`]);
   });
 });
 
@@ -149,6 +217,85 @@ describe('R-T16 ⑤ 하루 넘김(D+2 00:00 KST)', () => {
   });
 });
 
+describe('R-T16 ⑤ 하루 넘김의 가장자리(시험 리뷰 RV-03·RV-06)', () => {
+  test('R-T16 ⑤ 첫 시도가 경계 뒤에 실패한 행도 그 실행에서 FAILED·경보·CS 건이 한 번이고, 첫 시도가 경계 뒤에 성공하면 경보가 없다', async () => {
+    const h = harness();
+    // D의 대사가 D+2 아침에야 끝났다
+    await h.runAt('2026-12-02T10:00');
+    expect(await h.store.rows()).toEqual([]);
+    await h.ledger.reconcile(D, [totals(EVENT_A), totals(EVENT_B)]);
+    h.gateway.fail.set(EVENT_A, 'UNAVAILABLE');
+    const t = kst('2026-12-03T09:00');
+    await h.runAt('2026-12-03T09:00');
+    const rows = byEvent(await h.store.rows());
+    expect(rows[0]).toMatchObject({ eventId: EVENT_A, status: 'FAILED', attempts: 1, firstFailedAt: new Date(t), overdueRaisedAt: new Date(t) });
+    expect(rows[1]).toMatchObject({ eventId: EVENT_B, status: 'SENT', overdueRaisedAt: null });
+    expect(h.log.of('kopis-report-overdue').map((l) => l.obj.eventId)).toEqual([EVENT_A]);
+    expect(h.cases.raised).toEqual([{ reportDate: D, eventId: EVENT_A }]);
+    await h.runAt('2026-12-03T09:10');
+    expect(h.log.of('kopis-report-overdue')).toHaveLength(1);
+    expect(h.cases.raised).toHaveLength(1);
+  });
+
+  test('R-T16 ⑤ CS 처리함 부름이 실패하면 하루 넘김 표시를 남기지 않고 다음 깨어남에 다시 하며, 표시·경보·CS 건은 결국 한 번이다', async () => {
+    const h = harness();
+    await h.ledger.reconcile(D, [totals(EVENT_A)]);
+    h.gateway.down = true;
+    await h.runAt('2026-12-02T10:00');
+    h.cases.failNext = 1;
+    await h.runAt('2026-12-03T00:00');
+    expect(byEvent(await h.store.rows())[0]).toMatchObject({ status: 'RETRYING', overdueRaisedAt: null });
+    expect(h.log.of('kopis-report-overdue')).toEqual([]);
+    expect(h.log.of('kopis-report-case-failed')).toEqual([expect.objectContaining({ level: 'error', obj: expect.objectContaining({ reportDate: D, eventId: EVENT_A }) })]);
+    expect(h.cases.raised).toEqual([]);
+
+    await h.runAt('2026-12-03T00:10');
+    expect(byEvent(await h.store.rows())[0]).toMatchObject({ status: 'FAILED', overdueRaisedAt: new Date(kst('2026-12-03T00:10')) });
+    expect(h.log.of('kopis-report-overdue')).toHaveLength(1);
+    expect(h.cases.raised).toEqual([{ reportDate: D, eventId: EVENT_A }]);
+    expect(h.cases.calls).toBe(2);
+    await h.runAt('2026-12-03T00:20');
+    expect(h.cases.calls).toBe(2);
+    expect(h.log.of('kopis-report-overdue')).toHaveLength(1);
+  });
+
+  test('R-T16 ⑤ kopis_report_failed_days는 연속 실패 일수다: 같은 날 두 회차는 1, 이어진 두 날은 2, 복구하면 0', async () => {
+    const h = harness();
+    // 12-01에 A·B, 12-02에 C. 모두 실패한다
+    await h.ledger.reconcile(D, [totals(EVENT_A), totals(EVENT_B)]);
+    h.gateway.down = true;
+    await h.runAt('2026-12-02T10:00');
+    await h.ledger.reconcile(D1, [totals(EVENT_C)]);
+    await h.runAt('2026-12-03T00:00');
+    // 하루 넘김: 12-01의 두 회차(같은 날) → 1일
+    expect((await h.store.rows()).filter((r) => r.status === 'FAILED')).toHaveLength(2);
+    expect(await h.failedDays()).toBe(1);
+    // 12-04 00:00: 12-02도 하루 넘김 → 이어진 두 날 → 2
+    await h.runAt('2026-12-04T00:00');
+    expect(await h.failedDays()).toBe(2);
+    h.gateway.down = false;
+    await h.runAt('2026-12-04T00:10');
+    expect(await h.failedDays()).toBe(0);
+  });
+
+  test('R-T16 ⑤ 연속 실패 일수는 가장 최근 하루 넘김 날에서 거꾸로 이어진 날만 센다(사이에 보낸 날이 있으면 끊긴다)', async () => {
+    const h = harness();
+    // 12-01 A(실패), 12-02 B(성공), 12-03 C(실패)
+    await h.ledger.reconcile(D, [totals(EVENT_A)]);
+    h.gateway.fail.set(EVENT_A, 'UNAVAILABLE');
+    h.gateway.fail.set(EVENT_C, 'UNAVAILABLE');
+    await h.runAt('2026-12-02T10:00');
+    await h.ledger.reconcile(D1, [totals(EVENT_B)]);
+    await h.runAt('2026-12-03T10:00');
+    expect(await h.failedDays()).toBe(1);
+    await h.ledger.reconcile('2026-12-03', [totals(EVENT_C)]);
+    await h.runAt('2026-12-04T10:00');
+    await h.runAt('2026-12-05T00:00');
+    expect((await h.store.rows()).filter((r) => r.status === 'FAILED').map((r) => r.reportDate).sort()).toEqual([D, '2026-12-03']);
+    expect(await h.failedDays()).toBe(1);
+  });
+});
+
 describe('R-T16 ⑥ 다음 날 누락분을 함께 보낸다', () => {
   test('R-T16 ⑥ 전날 실패한 날짜를 다음 날 일이 함께 보내고, 오래된 날부터 보낸다', async () => {
     const h = harness();
@@ -183,7 +330,8 @@ describe('R-T16 ⑥ 다음 날 누락분을 함께 보낸다', () => {
     await h.ledger.reconcile('2026-12-02', [totals(EVENT_A)]);
     await h.ledger.reconcile('2026-12-03', [totals(EVENT_B)]);
     await h.ledger.reconcile('2026-12-09', [totals(EVENT_C)]);
-    await h.runAt('2026-12-10T10:00');
+    // 범위 밖(N−8)으로 밀려난 날은 미룸으로 세지 않는다(RV-01 규칙)
+    expect(await h.runAt('2026-12-10T10:00')).toEqual({ sent: 2, failed: 0 });
     expect(h.gateway.keys()).toEqual([`2026-12-03/${EVENT_B}`, `2026-12-09/${EVENT_C}`]);
     expect(byEvent(await h.store.rows()).map((r) => r.reportDate)).toEqual(['2026-12-03', '2026-12-09']);
   });

@@ -72,22 +72,25 @@ export class FixedCatalogFacts implements KopisCatalogFacts {
 }
 
 /**
- * 전산망 보내기 대역(진짜 짝은 HttpKopisGateway ↔ kopis-simulator, R-T16 ⑧). 받은 보고를 차례대로 남긴다.
- * fail에 회차 ID를 넣으면 그 회차는 code로 실패한다. down이면 모두 UNAVAILABLE이다. onSend는 보낼 때마다 부른다(시계를 밀 때)
+ * 전산망 보내기 대역(진짜 짝은 HttpKopisGateway ↔ kopis-simulator, 같은 계약 묶음 test/kopis-gateway-contract.ts, R-T16 ⑧). 받은 보고를 차례대로 남긴다.
+ * failAll이 있으면 모두 그 code로 실패한다. down은 failAll = 'UNAVAILABLE'과 같다. fail에 회차 ID 또는 '날짜/회차 ID'를 넣으면 그것만 code로 실패한다.
+ * onSend는 보낼 때마다 부른다(시계를 밀 때). 같은 보고(날짜·회차·해시)는 같은 receiptId다
  */
 export class ScriptedGateway implements KopisGateway {
   readonly sent: KopisDailyReport[] = [];
   down = false;
-  readonly fail = new Map<string, Exclude<KopisSendResult, { ok: true }>['code']>();
+  failAll: FailCode | undefined;
+  readonly fail = new Map<string, FailCode>();
   onSend: ((r: KopisDailyReport) => void) | undefined;
 
   async send(report: KopisDailyReport): Promise<KopisSendResult> {
     this.sent.push(report);
     this.onSend?.(report);
     if (this.down) return { ok: false, code: 'UNAVAILABLE' };
-    const code = this.fail.get(report.eventId);
+    if (this.failAll) return { ok: false, code: this.failAll };
+    const code = this.fail.get(`${report.reportDate}/${report.eventId}`) ?? this.fail.get(report.eventId);
     if (code) return { ok: false, code };
-    return { ok: true, receiptId: `r-${report.reportDate}-${report.eventId}` };
+    return { ok: true, receiptId: `r-${report.reportDate}-${report.eventId}-${report.ledgerHash.slice(0, 8)}` };
   }
 
   /** 보낸 (날짜, 회차) 차례 */
@@ -96,10 +99,19 @@ export class ScriptedGateway implements KopisGateway {
   }
 }
 
-/** CS 처리함 건 대역(첫 구현은 로그 어댑터, 남긴 몫 G-2). 부른 차례를 남긴다 */
+export type FailCode = Exclude<KopisSendResult, { ok: true }>['code'];
+
+/** CS 처리함 건 대역(첫 구현은 로그 어댑터, 남긴 몫 G-2). 성공한 건을 차례대로 남긴다. failNext만큼 앞으로의 부름을 실패시킨다 */
 export class RecordingCases implements KopisOverdueCases {
   readonly raised: { reportDate: string; eventId: string }[] = [];
+  calls = 0;
+  failNext = 0;
   async raise(o: { reportDate: string; eventId: string }): Promise<void> {
+    this.calls++;
+    if (this.failNext > 0) {
+      this.failNext--;
+      throw new Error('cs case intake unavailable');
+    }
     this.raised.push({ reportDate: o.reportDate, eventId: o.eventId });
   }
 }
