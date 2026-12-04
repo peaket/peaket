@@ -56,7 +56,14 @@ node tools/ci/roles-check.mjs                                            # 시�
 
 ## 실패 확인
 
-(시험 담당이 적는다)
+### 2026-12-05 웨이브 2 시험 담당
+
+- 기준 트리(제품 코드 그대로): `pnpm --filter @peaket/queue-svc test test/queue-entry-record.test.ts` 9/9 통과(기존 5 + 새 4). queue-svc typecheck 통과, queue-svc 단위 전체 55개 파일 747/747 통과, `node tools/ci/ledger.mjs --batch F-04-20 --require` 통과(자동 시험 1, 미검증 0, 다른 단계 0). 진짜 결함은 나오지 않았다(제품 코드 변경 없음).
+- eslint: 뿌리 설정이 `services/*/test`를 대상으로 두지 않아 'File ignored' 경고만 나온다(오류 0).
+- 임시 결함(제품 코드 `queue-entry-record.ts`를 바꿔 돌리고 `git checkout --`로 되돌림, 커밋 없음, `git status`로 시험 파일 말고는 깨끗함 확인):
+  - ① `removeReason`에 계약에 없는 `WINDOW_END`(SALE_END일 때): 새 시험 넷 모두 실패(인코더가 계약 열거 밖 값을 거부한다). 기존 ④⑤도 실패.
+  - ② 레코드에 계약 밖 칸 `tokenHash` 얹기: 새 '푼 값이 계약 판과 같다'(OPS-190 ⑦)가 실패. 인코더가 계약 밖 칸을 바이트에 싣지 않으므로 '계약에 없는 칸의 값이 없다' 시험은 통과한다. 그 시험이 인코더 방어를 직접 보여 주는 쪽이다(입력에 계약 밖 칸을 얹어도 바이트에 0번).
+  - ③ `eventKey`를 사유마다 다르게: '같은 대기표 … eventKey와 바이트가 같다'와 '푼 값이 계약 판과 같다'가 실패.
 
 ## 리뷰
 
@@ -71,3 +78,4 @@ node tools/ci/roles-check.mjs                                            # 시�
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-w2ledger-plan | claude-sonnet-5-5 | 2026-12-05T06:35+09:00 | 2026-12-05T06:50+09:00 |
+| test | claude-w2ledger-test | claude-sonnet-5-5 | 2026-12-05T06:40+09:00 | 2026-12-05T06:48+09:00 |
