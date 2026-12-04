@@ -275,6 +275,23 @@
 
 시작 2026-12-04T11:53+09:00, 끝 2026-12-04T11:57+09:00.
 
+### 시험 이의 반영 리뷰(2026-12-04, claude-console-F-03-7-test-review)
+
+**판정: 통과.** 대상은 `keyboard.spec.mjs` 이동 감쌈(이의 반영 커밋). 고칠 높음·보안·통과 기준 결함이 없다. 코드와 diff만 읽었다(무대 실행 없음).
+
+- 고정 대기·경합: 고정 대기가 없다. `waitForEvent('requestfinished', { predicate: isAlertsList })`를 이동 전에 걸어 이동 중에 끝난 요청도 놓치지 않는다. 이 파일의 모든 이동이 도우미를 거쳐 다음 이동 때 앞 문서의 경보 요청은 늘 끝나 있다. 요청이 안 나가면 30초 뒤 시끄럽게 실패한다. 이동 자체가 실패하면 남은 기다림을 삼켜 처리 안 된 거부가 새지 않는다.
+- 단언 강도: 바뀐 것은 이동 줄뿐이다. 콘솔 오류 0 단언, `?` 동작·초점·저장·Space 단언, WebKit CSP 보고를 정확한 글로 따로 세는 기존 방식이 그대로다.
+- 진짜 오류 가림: 오류를 거르지 않고 이동 쪽에서 기다리므로 진짜 CORS·CSP 오류는 그대로 보인다.
+- Chromium·Firefox 부작용: 없다. HTTPS 자동 로그인도 `waitForURL` 뒤에 /dashboard 셸의 경보 요청을 기다려 순서가 맞다.
+
+| ID | 심각도 | 자리 | 지적 | Fix-By |
+| --- | --- | --- | --- | --- |
+| TR-07 | 낮음 | `keyboard.spec.mjs` ⑥ `/audit`→`/me`, ② `/me`→`/audit` 이동 | 경보 목록 말고 그 화면의 다른 데이터 요청은 기다리지 않는다. 관측된 실패가 경보 목록뿐이라 지금은 통과 기준이 아니다. 같은 WebKit 오류가 다른 요청에서 재발하면 그 응답을 더 기다린다 | 없음(재발 시 test) |
+| TR-08 | 참고 | `navigateSettled` | `requestfinished`만 기다려 경보 요청이 `requestfailed`면 30초 타임아웃으로 실패한다. 의도한 시끄러운 실패다 | 없음 |
+| TR-09 | 참고 | 계획 '계획과 다른 점' 10 | 기록이 정확하다 | 없음 |
+
+시작 2026-12-04T16:45+09:00, 끝 2026-12-04T16:47+09:00.
+
 ## 시험 결과
 
 구현 2026-12-04, `claude-console-F-03-7-impl`. 결과 문서는 `docs/review/browser-check/F-03-7/actual-server-close.md`다.
@@ -300,5 +317,5 @@
 | --- | --- | --- | --- | --- |
 | plan | claude-console-F-03-7-plan | claude-opus-5-5 | 2026-12-04T07:42+09:00 | 2026-12-04T08:16+09:00 |
 | test | claude-console-F-03-7-test | claude-opus-5-5 | 2026-12-04T11:20+09:00 | 2026-12-04T11:52+09:00 |
-| review | claude-console-F-03-7-test-review | claude-sonnet-5-5 | 2026-12-04T11:53+09:00 | 2026-12-04T11:57+09:00 |
+| review | claude-console-F-03-7-test-review | claude-sonnet-5-5 | 2026-12-04T11:53+09:00 | 2026-12-04T16:47+09:00 |
 | impl | claude-console-F-03-7-impl | claude-opus-5-5 | 2026-12-04T15:24+09:00 | 2026-12-04T16:42+09:00 |
