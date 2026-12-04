@@ -77,6 +77,11 @@ export interface FanNotifyStore {
   markProviderEventApplied(provider: 'ses' | 'solapi', providerEventId: string, appliedAt: Date): Promise<void>;
   /** 더 새로운 사건일 때만 원장의 provider_* 칸을 바꾼다. 바꿨으면 true */
   applyProviderResult(o: { dedupKey: string; sentAt: Date; providerStatus: ProviderStatus; providerResultCode: string | null; providerEventId: string; occurredAt: Date }): Promise<boolean>;
+  /**
+   * 결과 보고가 알림톡이 문자로 대체됐다고 알리면 그 배송의 channel을 SMS로 고친다(notify §4.9.3). requested_channel은 ALIMTALK 그대로다.
+   * channel·requested_channel이 둘 다 ALIMTALK인 행만 바꾸고 되돌리지 않는다. 이 호출이 바꿨을 때만 true(대체를 한 번만 센다)
+   */
+  applySmsFallbackChannel(o: { dedupKey: string; sentAt: Date }): Promise<boolean>;
 
   // CS 다시 보내기 상한(notify §4.10.1)
   countResendsForDelivery(deliveryId: string): Promise<number>;

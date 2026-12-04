@@ -136,6 +136,8 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
     store: senderStore,
     ...(o.wiring?.csCases ? { csCases: o.wiring.csCases } : {}),
     signals: providerEventsMetrics,
+    // 결과 보고로 확정된 알림톡 → 문자 대체도 워커와 같은 notify_sms_fallback_total에 센다(F-06-9 N-T29 ⑥)
+    ...(o.wiring?.notifySignals ? { notifySignals: o.wiring.notifySignals } : {}),
     clock: () => Date.now(),
     log: (line) => console.log(JSON.stringify(line)),
   });

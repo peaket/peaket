@@ -227,6 +227,13 @@ export class MemoryFanNotifyStore implements FanNotifyStore {
     d.providerUpdatedAt = o.occurredAt;
     return true;
   }
+  async applySmsFallbackChannel(o: { dedupKey: string; sentAt: Date }): Promise<boolean> {
+    // 진짜 어댑터의 조건부 UPDATE와 같다: channel·requested_channel이 둘 다 ALIMTALK인 행만 SMS로 바꾸고 바꿨을 때만 true
+    const d = this.deliveries.find((x) => x.dedupKey === o.dedupKey && x.sentAt.getTime() === o.sentAt.getTime());
+    if (!d || d.channel !== 'ALIMTALK' || d.requestedChannel !== 'ALIMTALK') return false;
+    d.channel = 'SMS';
+    return true;
+  }
   async countResendsForDelivery(deliveryId: string): Promise<number> {
     const jobs = [...this.jobs.values()].filter((j) => j.resendOf === deliveryId).length;
     const deliveries = this.deliveries.filter((d) => d.resendOf === deliveryId).length;

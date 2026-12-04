@@ -477,6 +477,13 @@
       "when": 1796000000020,
       "tag": "0074_production_artist_partner_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1796000000021,
+      "tag": "0075_notification_delivery_fallback_channel",
+      "breakpoints": true
     }
   ]
 }

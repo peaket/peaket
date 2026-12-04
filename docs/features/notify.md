@@ -452,6 +452,7 @@ docs/design/d5 §9.1의 '예매 확인서(발권)' 줄을 보내는 길이다. �
 - `notification_provider_event(provider, provider_event_id, provider_message_id, event_type, result_code, occurred_at, received_at, applied_at)`에 멱등하게 적는다. `(provider, provider_event_id)`가 유일이고, 본문·이메일·전화번호·본문 해시는 넣지 않는다. 90일 [가정] 보존한다.
 - `notification_delivery`에 `requested_channel`·`provider_status`(`ACCEPTED|DELIVERED|BOUNCED|COMPLAINED|REJECTED|DELAYED|UNKNOWN`)·`provider_result_code`·`provider_event_id`·`provider_updated_at`·`template_version`을 더한다. `status`는 우리 발송 상태, `provider_status`는 제공자 결과다.
 - 알림톡이 문자로 대체되면 `channel`은 실제 `SMS`, `requested_channel`과 `dedup_key`의 채널 자리는 `ALIMTALK` 그대로다.
+- 대체를 보낼 때의 응답이 아니라 Solapi 결과 보고(`type`이 `SMS`·`LMS`)로 나중에 알면, 그 보고를 받을 때 `channel`을 `ALIMTALK`에서 `SMS`로 한 번 고치고 `notify_sms_fallback_total`을 한 번 센다. 보낼 때 이미 문자로 적은 대체(그때 셌다)와 같은 보고의 재수신은 다시 세지 않는다(F-06-9, N-T29 ⑥). 실제 Solapi가 대체를 어느 쪽으로 알리는지는 [가정]이고 실제 계정으로 확인한다.
 - 매핑: SES `Delivery` → `DELIVERED`, `Bounce`(영구) → `BOUNCED`, `Complaint` → `COMPLAINED`, `Reject` → `REJECTED`, `DeliveryDelay` → `DELAYED`. Solapi `4000` → `DELIVERED`, `3xxx` → `FAILED`(결과 코드), `1xxx`·`2xxx` → `REJECTED`. 같은 메시지의 늦은 사건은 `occurred_at`이 `provider_updated_at`보다 새로울 때만 반영한다.
 - 같은 사건이 다시 오면 200만 돌려주고 아무것도 바꾸지 않는다. `notification_delivery`에 맞는 행이 없는 늦은 사건은 이벤트 표에만 적고 `notify_provider_event_orphan_total`을 올린다.
 - 반송·스팸 신고는 CS 건으로 열고, Solapi의 끝난 실패는 `FAILED`/`DEAD`로 남긴다. 어느 경우에도 예매·결제·발권을 되돌리지 않는다.

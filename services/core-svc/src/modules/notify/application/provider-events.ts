@@ -16,7 +16,8 @@ import {
   verifySnsNotification,
   type ProviderResultEvent,
 } from '../domain/provider-webhook.js';
-import { NotifyCsCaseUnavailable, type FanNotifyStore, type NotifyCsCaseSink } from '../domain/fan-notify-ports.js';
+import { NotifyCsCaseUnavailable, type FanNotifyStore, type NotifyCsCaseSink, type NotifySignals } from '../domain/fan-notify-ports.js';
+import type { NotificationDeliveryRecord } from '../domain/fan-notify-records.js';
 import type { NotificationWorkerSignals } from './fan-notification-worker.js';
 
 export interface ProviderEventsWiring {
@@ -47,7 +48,7 @@ const headerOf = (headers: Record<string, HeaderValue>, name: string): string | 
   return undefined;
 };
 
-type ProviderStore = Pick<FanNotifyStore, 'insertProviderEvent' | 'markProviderEventApplied' | 'findDeliveryByProviderMessageId' | 'applyProviderResult'>;
+type ProviderStore = Pick<FanNotifyStore, 'insertProviderEvent' | 'markProviderEventApplied' | 'findDeliveryByProviderMessageId' | 'applyProviderResult' | 'applySmsFallbackChannel'>;
 
 export class ProviderEvents {
   constructor(
@@ -56,6 +57,8 @@ export class ProviderEvents {
       store?: ProviderStore;
       csCases?: NotifyCsCaseSink;
       signals?: ProviderEventSignals;
+      /** 결과 보고로 확정된 알림톡 → 문자 대체를 notify_sms_fallback_total에 센다(워커의 동기 대체와 같은 지표, notify §11) */
+      notifySignals?: Pick<NotifySignals, 'smsFallback'>;
       clock?: () => number;
       log?: (line: Record<string, unknown>) => void;
     } = {},
@@ -178,6 +181,7 @@ export class ProviderEvents {
       });
       if (applied) await this.o.store.markProviderEventApplied(event.provider, event.providerEventId, receivedAt);
     }
+    await this.#confirmSmsFallback(event, delivery);
     // 영구 반송·스팸 신고는 CS 건을 연다(notify §4.10.1). 같은 주소로 자동 재발송하지 않는다.
     // 같은 사건이 다시 오거나(중복) 앞선 요청이 CS 건 sink에서 503을 받았으면 원장이 이미 BOUNCED·COMPLAINED이므로 여기서 다시 보장한다.
     // 늦게 온 옛 사건(원장이 DELIVERED)은 건을 열지 않는다.
@@ -196,6 +200,20 @@ export class ProviderEvents {
       }
     }
     return created ? 'accepted' : 'duplicate';
+  }
+
+  /**
+   * Solapi 결과 보고의 실제 채널이 문자(SMS·LMS)이고 원장이 아직 알림톡이면 channel을 SMS로 고치고 대체를 한 번 센다(notify §4.4 결과 조회·§4.9.3, N-T29 ⑥).
+   * 저장소의 조건부 갱신이 ALIMTALK → SMS를 바꾼 때만 세므로, 같은 보고를 다시 받거나 워커가 동기 응답에서 이미 SMS로 적은(그때 센) 대체는 다시 세지 않는다.
+   * 사건이 새것이 아니어도(앞 요청이 원장 반영 전에 실패해 제공자가 다시 보낸 경우) 바꾸지 않은 대체는 여기서 마저 붙는다. 비용·알림톡 응답 수는 바꾸지 않는다
+   */
+  async #confirmSmsFallback(event: ProviderResultEvent, delivery: NotificationDeliveryRecord): Promise<void> {
+    if (!this.o.store || event.provider !== 'solapi') return;
+    if (event.actualChannel !== 'SMS' && event.actualChannel !== 'LMS') return;
+    if (delivery.channel !== 'ALIMTALK' || (delivery.requestedChannel ?? delivery.channel) !== 'ALIMTALK') return;
+    if (!(await this.o.store.applySmsFallbackChannel({ dedupKey: delivery.dedupKey, sentAt: delivery.sentAt }))) return;
+    this.o.notifySignals?.smsFallback?.();
+    this.o.log?.({ kind: 'notify-alimtalk-sms-fallback-confirmed', provider: event.provider, messageId: event.providerMessageId });
   }
 
   #now(): number {
