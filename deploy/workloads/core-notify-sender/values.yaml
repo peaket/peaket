@@ -1,0 +1,64 @@
+# core-notify-sender 배포 단위 기본 값(F-06-6 T3, ADR-0420 결정 6, docs/devops.md §5.2). 환경 값은 deploy/envs/<환경>/core-notify-sender.yaml에 둔다.
+# 같은 core-svc 이미지로 알림 발송 워커를 따로 띄우는 단위다. 앱 포트·Service가 없는 작업자 모드다(선례 admission-ctrl-shadow).
+# 서비스 계정 이름 = 이 배포 이름 = Terraform infra/modules/notify-ses의 sender_service_account(core/core-notify-sender)다.
+# SES 발송 권한은 그 서비스 계정에 EKS Pod Identity로만 붙는다(정적 키·SMTP 자격 증명 없음, ADR-0387 결정 2).
+# 메시 허용(identity-svc BatchGetRecipients)도 이 신원만 받는다(deploy/platform/mesh/port-allow.yaml의 core-notify-sender).
+#
+# 환경 값이 더할 것(계정·도메인이 드는 값, Terraform 출력 notify_env에서 옮긴다):
+#   PEAKET_SES_SNS_TOPIC_ARN, 그리고 환경별 발신 주소 PEAKET_NOTIFY_MAIL_FROM·PEAKET_NOTIFY_MAIL_FROM_DOMAIN(아래 기본값을 덮는다).
+#   발송 IAM 정책의 ses:FromAddress 조건이 Terraform의 mail_from_address 하나만 허락하므로 두 값이 같아야 한다.
+# 문자를 켤 때 더할 것(지금은 끔):
+#   env PEAKET_NOTIFY_SMS_PROVIDER: solapi, PEAKET_SOLAPI_SENDER_NUMBER, PEAKET_NOTIFY_SMS_RATE_PER_SEC
+#   externalSecret.data 세 행: PEAKET_SOLAPI_API_KEY ← notify/solapi-api-key, PEAKET_SOLAPI_API_SECRET ← notify/solapi-api-secret,
+#   PEAKET_NOTIFY_SMS_WEBHOOK_SECRET ← notify/solapi-webhook-secret
+# 데모 D만 더할 것: externalSecret.data 한 행 PEAKET_NOTIFY_TEST_ALLOWLIST ← notify/test-allowlist(허용 목록, 개인정보라 저장소에 두지 않는다).
+#   운영(staging·prod)은 허용 목록을 두지 않는다. 두면 목록 밖 고객 알림이 모두 영구 거절된다.
+# VAPID 키 교체: 개인키·공개키와 sub(PEAKET_VAPID_SUBJECT)를 함께 바꾸고, 바꾸면 모든 브라우저 구독을 다시 받는다(노출 때만, secrets-and-keys).
+# 차례는 docs/runbooks/F-06-6-notify-providers.md다.
+#
+# 실서비스 배포 전 남는 것(ADR-0420 남는 것 ①): 지금 dist/main.js는 API와 발송 워커를 함께 띄운다. 발송 전용 시작점과
+# DB 주소(core_notify 역할)·내부 토큰 같은 core-svc 공통 비밀의 배선이 생겨야 이 값 파일만으로 파드가 뜬다(F-09-2 몫).
+name: core-notify-sender
+
+secretEnvFrom: core-notify-sender-secrets
+
+managementPort: 9464
+
+worker:
+  enabled: true
+
+service:
+  # 한 파드만 둔다. 초당 발송 한도를 파드마다 따로 세므로 둘이면 SES 샌드박스 초당 1통을 넘는다(가용성보다 한도를 지킨다)
+  replicas: 1
+  command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/main.js"]
+  env:
+    PEAKET_NOTIFY_MAIL_PROVIDER: ses
+    # 서울 리전만(docs/features/notify.md §4.4)
+    PEAKET_SES_REGION: ap-northeast-2
+    # 기본 발신 주소·도메인. 환경 값이 Terraform 출력 notify_env의 환경별 값으로 덮는다
+    PEAKET_NOTIFY_MAIL_FROM: no-reply@notify.peaket.example
+    PEAKET_NOTIFY_MAIL_FROM_DOMAIN: notify.peaket.example
+    PEAKET_SES_CONFIGURATION_SET: peaket-notify
+    # SES 샌드박스 초당 1통(notify §4.4). production access 뒤 계약 한도로 올린다 [가정]
+    PEAKET_NOTIFY_MAIL_RATE_PER_SEC: "1"
+    # 문자·알림톡은 끔(켜는 차례는 위 머리 주석과 런북 §5)
+    PEAKET_NOTIFY_SMS_PROVIDER: "off"
+    PEAKET_NOTIFY_ALIMTALK_PROVIDER: "off"
+    # 받는 사람 조회(identity-svc 업무 gRPC, ADR-0285 결정 6)
+    PEAKET_IDENTITY_GRPC_URL: identity-svc-grpc:50051
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+
+# 비밀은 env에 두지 않고 ExternalSecret이 Secrets Manager peaket/<환경>/notify/<이름>에서 가져온다(차트가 환경을 붙인다).
+# remoteRef는 경로만 가리킨다. 값(키·PEM)은 저장소에 두지 않는다.
+externalSecret:
+  enabled: true
+  secretStoreRef: { name: peaket-secrets, kind: ClusterSecretStore }
+  target: { name: core-notify-sender-secrets }
+  data:
+    - { secretKey: PEAKET_VAPID_PRIVATE_KEY, remoteRef: { key: notify/vapid-private-key } }
+    - { secretKey: PEAKET_VAPID_PUBLIC_KEY, remoteRef: { key: notify/vapid-public-key } }
+    - { secretKey: PEAKET_VAPID_SUBJECT, remoteRef: { key: notify/vapid-subject } }
+    - { secretKey: PEAKET_NOTIFY_OPTOUT_KEY, remoteRef: { key: notify/optout-key } }
+    - { secretKey: PEAKET_NOTIFY_TOPIC_KEY, remoteRef: { key: notify/topic-key } }
