@@ -29,6 +29,8 @@ import {
   type UnmaskField,
 } from '../model/fans';
 import { loadCases, loadFan, loadOrders, loadQueueEntries, loadTickets, loadTransfers, revealFan, searchFan } from '../model/fans-api';
+import { revealStateOf } from '../model/reveal';
+import { AccountRevealButton, RetentionNotice } from './AccountReveal';
 
 const TITLE = '팬 조회';
 const ops = () => import('@peaket/api-client/endpoints/ops');
@@ -87,6 +89,8 @@ export function ConnectedPage() {
   const [orderRevealed, setOrderRevealed] = useState<Record<string, Revealed>>({});
   const [dialog, setDialog] = useState<RevealDialog | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // 이 계정의 열람이 410(보존 끝)을 받았다. 요약 응답이 살아 보여도 [열람]을 막는다(화면 메모리에만 둔다)
+  const [revealGone, setRevealGone] = useState(false);
 
   useEffect(() => {
     if (!ensureConsoleApi()) {
@@ -116,6 +120,7 @@ export function ConnectedPage() {
     setDetail({ kind: 'loading' });
     setRevealed(null);
     setOrderRevealed({});
+    setRevealGone(false);
     setNotice(null);
     setOrders({ kind: 'idle' });
     setTickets({ kind: 'idle' });
@@ -250,6 +255,8 @@ export function ConnectedPage() {
       setConfig(false);
       return;
     }
+    // 보존 끝(410 retention-ended): 대화상자에 그 글을 보이고 요약 [열람]도 막는다. 주문 줄 [열람]은 그대로다
+    if (r.status === 410) setRevealGone(true);
     setDialog({ ...dialog, busy: false, error: r.message });
   };
 
@@ -366,6 +373,7 @@ export function ConnectedPage() {
           queue={queue}
           cases={cases}
           revealed={revealed}
+          revealGone={revealGone}
           orderRevealed={orderRevealed}
           onRevealAccount={openAccountReveal}
           onRevealOrder={(orderId) => setDialog({ target: { kind: 'order', orderId }, fields: ['NAME', 'PHONE'], reason: '', error: null, busy: false })}
@@ -447,6 +455,7 @@ function DetailBody(p: {
   queue: ListState<FanQueueEntry>;
   cases: ListState<FanCase>;
   revealed: Revealed | null;
+  revealGone: boolean;
   orderRevealed: Record<string, Revealed>;
   onRevealAccount: () => void;
   onRevealOrder: (orderId: string) => void;
@@ -455,7 +464,7 @@ function DetailBody(p: {
 }) {
   const { d } = p;
   const tabs = tabsFor(d, p.role);
-  const hasMasked = Boolean(d.nameMasked || d.phoneMasked || d.emailMasked);
+  const revealState = revealStateOf(d, p.revealGone);
   return (
     <div className="col" style={{ gap: 16 }}>
       {p.revealed ? (
@@ -481,6 +490,8 @@ function DetailBody(p: {
         </section>
       ) : null}
 
+      <RetentionNotice state={revealState} />
+
       {d.bookingRestriction ? (
         <div className="banner banner-warning" role="status">
           <div className="banner-body">
@@ -495,9 +506,7 @@ function DetailBody(p: {
           <h2 className="t-sm fw-b" id="h-acct">
             계정 요약
           </h2>
-          <button className="btn btn-outline btn-sm" type="button" onClick={p.onRevealAccount} disabled={!hasMasked}>
-            <i className="ic ic-eye" aria-hidden="true" /> 열람
-          </button>
+          <AccountRevealButton state={revealState} onReveal={p.onRevealAccount} />
         </div>
         <div className="widget-body" style={{ padding: 16 }}>
           <dl className="grid-12" style={{ rowGap: 16, alignItems: 'start' }}>
