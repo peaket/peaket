@@ -59,7 +59,9 @@ describe('F-06-4 예매 제한 PostgreSQL', () => {
     expect(await rows.caseOfRestriction(randomUUID())).toBeUndefined();
   });
 
-  test('Q-T59 ⑥ 사유 코드는 FRAUD만 받고, 끝 시각이 지난 제한은 다시 보내기 목록에 없다', async () => {
+  // F-06-4 구현 시험 이의 13: ops 0060(ADR-0422 결정 6)이 사람 확인 남용 제한(ABUSE)을 더해 사유 코드는 FRAUD·ABUSE다.
+  // 거절은 받지 않는 값(SPAM)으로 본다. ABUSE 넣기가 받아들여지는 것은 restriction-execution.int R-T34 ⑤ 세부 18이 본다
+  test('Q-T59 ⑥ 사유 코드는 FRAUD·ABUSE만 받고, 끝 시각이 지난 제한은 다시 보내기 목록에 없다', async () => {
     const accountId = randomUUID();
     const caseId = randomUUID();
     const restrictionId = randomUUID();
@@ -68,7 +70,7 @@ describe('F-06-4 예매 제한 PostgreSQL', () => {
     expect((await rows.listActive(NOW + 2 * DAY)).some((r) => r.accountId === accountId)).toBe(false);
 
     await expect(
-      raw.query("insert into booking_restriction (id, account_id, reason_code, fraud_case_id, confirmed_by, starts_at, ends_at, appeal_due_at, status, version) values ($1,$2,'ABUSE',$3,$4,now(),now()+interval '1 day',now()+interval '2 day','ACTIVE',2)", [
+      raw.query("insert into booking_restriction (id, account_id, reason_code, fraud_case_id, confirmed_by, starts_at, ends_at, appeal_due_at, status, version) values ($1,$2,'SPAM',$3,$4,now(),now()+interval '1 day',now()+interval '2 day','ACTIVE',2)", [
         randomUUID(),
         accountId,
         caseId,

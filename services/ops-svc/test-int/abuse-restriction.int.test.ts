@@ -251,6 +251,8 @@ describe('R-T13 남용 표시 → cs_lead 확인 → 두 곳 반영 → 소명 �
     await purchaseStore.apply({ accountId: acc, restrictionId: old, state: 'LIFTED', version: 9 });
 
     const ops = await boot();
+    let opsClosed = false;
+    let recovered: Awaited<ReturnType<typeof boot>> | undefined;
     try {
       setClock(FLAGGED);
       const flagged = await ops.flag(acc);
@@ -284,15 +286,22 @@ describe('R-T13 남용 표시 → cs_lead 확인 → 두 곳 반영 → 소명 �
       expect(await caseStatus('ABUSE_FLAG', acc)).toEqual(['OPEN']);
       expect(ciHoldCalls).toBe(0);
 
+      // 구현 시험 이의 12: 연결에 실패한 gRPC 채널은 실제 시간 약 1초 다시 붙기를 기다려 그동안 UNAVAILABLE이다. 정본은 작업 워커가 다시 보내 잇는 것만 정하므로
+      // (ADR-0415, ADR-0422 결정 1) restriction-execution.int 세부 15처럼 purchase를 다시 띄운 뒤의 바퀴는 새 프로세스(새 채널)가 DB에 남은 행으로 돈다
       await startPurchase();
+      await ops.close();
+      opsClosed = true;
+      recovered = await boot();
       setClock(CONFIRMED + 10 * SEC);
-      await ops.job.runOnce();
+      await recovered.job.runOnce();
       expect(purchaseStore.rows.get(acc)).toMatchObject({ st: 'ACTIVE', rid: row!.id, ver: 10 });
-      expect(await ops.approvalStatus(String(pending!.approvalId))).toBe('DONE');
+      expect(await recovered.approvalStatus(String(pending!.approvalId))).toBe('DONE');
       expect(await caseStatus('ABUSE_FLAG', acc)).toEqual(['RESOLVED']);
       expect(ciHoldCalls).toBe(0);
     } finally {
-      await ops.close();
+      if (!opsClosed) await ops.close();
+      await recovered?.close();
+      if (!purchaseServer) await startPurchase();
     }
   });
 

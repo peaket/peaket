@@ -274,6 +274,8 @@ describe('R-T34 ⑤ 예매 제한 승인은 실제 DB에서 두 곳 반영을 �
   test('R-T34 ⑤ 세부 16 purchase를 끈 채 8번째 실패에 ops_alert 경보 한 행, 기한 − 1ms 바퀴는 EXECUTING·실행 실패 건 0, 앱 시계가 기한 정각에 닿으면 FAILED·실행 실패 건 한 행이고, purchase가 돌아와 반영되면 경보가 풀린다(승인은 FAILED 그대로)', async () => {
     const accountId = randomUUID();
     const ops = await boot();
+    let opsClosed = false;
+    let recovered: Awaited<ReturnType<typeof boot>> | undefined;
     try {
       const { approvalId } = await requestRestrict(ops, accountId);
       await stopPurchase();
@@ -302,11 +304,16 @@ describe('R-T34 ⑤ 예매 제한 승인은 실제 DB에서 두 곳 반영을 �
       expect(await failureCases(approvalId)).toEqual([{ category: 'FRAUD_ACTION', status: 'OPEN', result_due_at: new Date(FAILURE_CASE_DUE) }]);
       expect(await alerts(key)).toHaveLength(1);
 
-      // purchase가 돌아온다: 다음 시각 바퀴에 반영되고 경보가 풀린다. T15 뒤라 승인은 그대로다
+      // purchase가 돌아온다: 다음 시각 바퀴에 반영되고 경보가 풀린다. T15 뒤라 승인은 그대로다.
+      // 구현 시험 이의 12: 연결에 실패한 gRPC 채널은 실제 시간 약 1초 다시 붙기를 기다려 그동안 UNAVAILABLE이다. 정본은 작업 워커가 다시 보내 잇는 것만 정하므로
+      // (ADR-0415, ADR-0422 결정 1) 세부 15·restriction-outbox ④처럼 다시 띄운 뒤의 바퀴는 새 프로세스(새 채널)가 DB에 남은 행으로 돈다
       await startPurchase();
+      await ops.close();
+      opsClosed = true;
+      recovered = await boot();
       const pending = (await dispatchRows(accountId)).find((r) => r.target === 'PURCHASE')!;
       setClock(Math.max(pending.next_attempt_at!.getTime(), DUE + SEC));
-      await ops.job.runOnce();
+      await recovered.job.runOnce();
       expect((await dispatchRows(accountId)).find((r) => r.target === 'PURCHASE')).toMatchObject({ state: 'APPLIED', failed_alert_key: null });
       const resolved = await alerts(key);
       expect(resolved).toHaveLength(1);
@@ -315,7 +322,9 @@ describe('R-T34 ⑤ 예매 제한 승인은 실제 DB에서 두 곳 반영을 �
       expect(await approvalRow(approvalId)).toMatchObject({ status: 'FAILED', close_reason: 'EXECUTION_DEADLINE' });
       expect((await failureCases(approvalId)).map((c) => c.status)).toEqual(['OPEN']);
     } finally {
-      await ops.close();
+      if (!opsClosed) await ops.close();
+      await recovered?.close();
+      if (!purchaseServer) await startPurchase();
     }
   });
 
@@ -349,9 +358,10 @@ describe('R-T34 ⑤ 두 파드가 같은 DB에서 마무리를 겹쳐도 한 번
       await stopPurchase();
       expect((await approve(a, approvalId)).status).toBe('EXECUTING');
       await startPurchase();
-      // 보낼 사본은 한쪽이 반영해 둔다. 그다음 두 서비스가 같은 시각에 마무리를 함께 돈다
+      // 보낼 사본은 한쪽이 반영해 둔다. 그다음 두 서비스가 같은 시각에 마무리를 함께 돈다.
+      // 구현 시험 이의 12: a의 purchase 채널은 방금 연결에 실패해 실제 시간 약 1초 다시 붙기를 기다리므로, purchase를 아직 부르지 않은 b가 반영한다
       setClock(EXEC + 10 * SEC);
-      await a.actions.dispatchRestrictions(EXEC + 10 * SEC);
+      await b.actions.dispatchRestrictions(EXEC + 10 * SEC);
       expect(purchaseStore.rows.get(accountId)).toMatchObject({ st: 'ACTIVE', ver: 1 });
       const before = actionNotices.length;
       await Promise.all([a.job.runOnce(), b.job.runOnce()]);

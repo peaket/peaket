@@ -397,28 +397,36 @@ describe('IR-02 같은 계정에 사유 ABUSE·FRAUD 제한이 겹쳐도 실제 
   test('R-T13 ⑤ 세부 6 IR-02 ② purchase가 꺼져 FRAUD 승인(판 2)이 EXECUTING인 사이 남용 제한 소명을 받아들여도(풀기 판 3), purchase가 돌아온 뒤 작업 워커·10분 다시 세우기를 지나면 두 사본은 FRAUD ACTIVE(끝 그대로)·판 3이다', async () => {
     const acc = randomUUID();
     const ops = await boot();
+    let opsClosed = false;
+    let recovered: Awaited<ReturnType<typeof boot>> | undefined;
     try {
       const abuseId = await ops.confirmAbuse(acc);
       await stopPurchase();
       const fraud = await ops.fraudRestrict(acc);
       expect(fraud.status).toBe('EXECUTING');
       expect(await copiesOf(acc)).toEqual({ queue: { st: 'ACTIVE', rid: fraud.restrictionId, untilMs: FRAUD_ENDS, ver: 2 }, purchase: { st: 'ACTIVE', rid: abuseId, untilMs: ABUSE_ENDS, ver: 1 } });
+      // 구현 시험 이의 12: 연결에 실패한 gRPC 채널은 실제 시간 약 1초 다시 붙기를 기다려 그동안 UNAVAILABLE이다. purchase를 다시 띄운 뒤의 소명 인정·바퀴는
+      // 새 프로세스(새 채널)가 한다(restriction-execution.int 세부 15와 같은 꼴). 그래야 남용 풀기의 바로 보내기가 실제로 purchase에 닿는 순간을 본다
       await startPurchase();
+      await ops.close();
+      opsClosed = true;
+      recovered = await boot();
 
-      await ops.acceptAppeal(acc, abuseId);
+      await recovered.acceptAppeal(acc, abuseId);
       // 계정에는 FRAUD 제한이 ACTIVE로 남아 있으므로 purchase 사본이 풀리면(LIFTED) 안 된다
       expect((await copiesOf(acc)).purchase?.st).toBe('ACTIVE');
-      await ops.runJob(APPEAL_ACCEPTED + TICK);
+      await recovered.runJob(APPEAL_ACCEPTED + TICK);
       expect(await activeRows(acc)).toEqual([[fraud.restrictionId, 'FRAUD', new Date(FRAUD_ENDS)]]);
       expect(await rowOf(abuseId)).toEqual({ status: 'LIFTED', version: '3' });
       expect(await copiesOf(acc)).toEqual(both('ACTIVE', fraud.restrictionId, FRAUD_ENDS, 3));
 
-      await ops.rearm(APPEAL_ACCEPTED + REARM);
+      await recovered.rearm(APPEAL_ACCEPTED + REARM);
       expect(await copiesOf(acc)).toEqual(both('ACTIVE', fraud.restrictionId, FRAUD_ENDS, 3));
       expect(await sameVersionRows([acc])).toEqual([]);
     } finally {
       if (!purchaseServer) await startPurchase();
-      await ops.close();
+      if (!opsClosed) await ops.close();
+      await recovered?.close();
     }
   });
 
