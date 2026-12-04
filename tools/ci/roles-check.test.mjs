@@ -97,6 +97,9 @@ function defaultTrailers(s) {
   return [
     ...(s.batch === undefined ? [] : [`Batch: ${s.batch}`]),
     `Role: ${s.role}`,
+    // ADR-0381 결정 4: Batch-Grade·Review-Of는 Role 바로 뒤에 둔다(그 밖의 사양에는 없다)
+    ...(s.grade ? [`Batch-Grade: ${s.grade}`] : []),
+    ...(s.reviewOf ? [`Review-Of: ${s.reviewOf}`] : []),
     ...(s.fixBy ? [`Fix-By: ${s.fixBy}`] : []),
     ...(s.findings ?? []).map((f) => `Finding: ${f}`),
     ...(s.kind ? [`Batch-Kind: ${s.kind}`] : []),
@@ -200,7 +203,7 @@ function write(files) {
 
 // review·verify 커밋은 그 묶음 계획 파일의 자기 절('리뷰'·'검증')을 바꿔야 센다(계획 W7-L1-roles-testonly 8).
 // 사건의 review·verify 커밋은 기본으로 자기 절 끝에 줄 하나를 더한다. touch: false면 손대지 않고,
-// touch: '<절>' 또는 { section, batch, mode }로 다른 절·다른 묶음·다른 꼴(blank·trail·edit·sub·same)을 고른다
+// touch: '<절>' 또는 { section, batch, mode, text }로 다른 절·다른 묶음·다른 꼴(blank·trail·edit·sub·same)·더할 줄(line 꼴)을 고른다
 function sectionRange(lines, name) {
   let fence = false;
   for (let i = 0; i < lines.length; i++) {
@@ -237,7 +240,7 @@ function touchPlan(s) {
   while (j - 1 > i && lines[j - 1].trim() === '') j--;
   const first = lines.findIndex((l, n) => n > i && n < j && l.trim() !== '');
   const mode = t.mode ?? 'line';
-  if (mode === 'line') lines.splice(j, 0, `- ${s.label} 커밋이 적었다.`);
+  if (mode === 'line') lines.splice(j, 0, t.text ?? `- ${s.label} 커밋이 적었다.`);
   else if (mode === 'sub') lines.splice(j, 0, '', '### 둘째 바퀴', '', `- ${s.label} 커밋이 다시 잡았다.`);
   else if (mode === 'blank') lines.splice(j, 0, '', '');
   else if (mode === 'trail') lines[first] = `${lines[first]}   `;
@@ -255,8 +258,16 @@ function makeCommit(s) {
     git(dir, 'mv', from, to);
   }
   git(dir, 'add', '-A');
-  git(dir, 'commit', '-q', '--allow-empty', '--cleanup=verbatim', '-m', message(s));
+  const args = ['commit', '-q', '--allow-empty', '--cleanup=verbatim', '-m', message(s)];
+  // date를 준 사양은 작성 시각(%aI)과 커밋 시각을 그 시각으로 둔다(ADR-0381 시험, 지금 시각에 기대지 않는다)
+  if (s.date) gitAt(dir, s.date, ...args);
+  else git(dir, ...args);
   return git(dir, 'rev-parse', 'HEAD');
+}
+
+function gitAt(cwd, date, ...args) {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
 }
 
 function make(s) {
@@ -2025,4 +2036,375 @@ test('RC-105 ③ ADR-0372 T9(§3의 17) Batch-Order를 단 마지막 plan 커밋
   const { r } = check(pick([...bat971({ order: 'test-first' }), plan2], ['plan', 'plan2', 'impl', 'test']));
   expectPass(r, 'RC-105 plan(test-first) → plan(impl-first) → impl → test', 1, 4);
   assert.equal(batchLine(r, F971), summary(F971, FWD, 4, [2, 1, 1, 0, 0, 0, 0, 0]), r.all);
+});
+
+// ---- A등급 구현 리뷰(ADR-0381 결정 1·3·4·6·7·8, 계획 docs/review/plans/FIX-roles-agrade.md §2 A0~A11·§3의 1~21, 2026-11-23) ----
+// 단언 값(끝 코드, 검사 이름·묶음·해시, 까닭 글, 묶음 줄 종류)은 계획 §2 표의 '실패 꼴' 칸과 ADR-0381에서 가져왔다.
+// roles-check.mjs 코드는 단언 값을 정하는 데 쓰지 않았다. 계획이 해시를 정하지 않은 줄 가운데 '없음' 줄(A3·A7·A11)은
+// 지금 [구성]·[계획 파일]의 '없음' 줄처럼 '-'로 보고, A9 둘째 꼴과 A10은 해시를 보지 않는다.
+// 적용 시각 줄은 기준 커밋(--base)의 docs/lanes/coord.md에 두고(계획 §2 세부 1), 새 시험의 커밋은 모두 작성 시각을 정해 둔다.
+// 시험 이름은 'RC-<번호> <검사 번호> ADR-0381 A<규칙 번호>(계획 §3의 <시험 목록 번호>)'다
+
+const AG = 'BAT-980';
+const AF = 'BAT-981';
+const COORD = 'docs/lanes/coord.md';
+const APPLY = '2026-11-23T16:20+09:00';
+const AFTER = '2026-11-24T09:00+09:00';
+const ISESS = 's-ireview';
+const SRC980 = 'services/g/src/x.ts';
+const TST980 = 'services/g/test/x.test.ts';
+const SRC981 = 'services/h/src/x.ts';
+const TST981 = 'services/h/test/x.test.ts';
+
+// 적용 시각 줄(실제 docs/lanes/coord.md 줄처럼 시각 뒤에 괄호 글이 붙는다)과 coord.md 글
+const applyLine = (t = APPLY) => `- ADR-0381 적용 시각: ${t}(감독이 develop에 합칠 때 적음, ADR-0381 결정 7). 그 앞에 시작한 기능은 그대로다.`;
+const coordText = (...ls) => ['# 감독 갈래', '', '## 번호', '', '- 감독 ADR은 0382부터다.', ...ls, '', '## 바퀴 기록', '', '- 첫 바퀴.', ''].join('\n');
+const COORD_ON = coordText(applyLine());
+
+// 기준 커밋: start 위에 coord.md만 바꾼 커밋(범위 밖이라 꼬리말이 없다). coord가 null이면 start 그대로
+function coordBase(coord, start = base) {
+  if (coord === null) return start;
+  return build([{ label: 'coordBase', message: 'coord.md 적용 시각\n', files: { [COORD]: coord }, date: '2026-11-23T16:30+09:00' }], start).head;
+}
+// 사양마다 작성 시각을 단다: 첫 사양은 first(글자 그대로), 그 뒤는 1분씩. date를 이미 단 사양은 그 시각에서 다시 센다
+const isoZ = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+function dated(seq, first = AFTER) {
+  let at = Date.parse(first) - 60000;
+  return seq.map((s, i) => {
+    if (s.date) {
+      at = Date.parse(s.date);
+      return s;
+    }
+    at += 60000;
+    return { ...s, date: i === 0 ? first : isoZ(at) };
+  });
+}
+function onA(seq, { coord = COORD_ON, start = base, first = AFTER } = {}) {
+  const b = coordBase(coord, start);
+  return check(dated(seq, first), { start: b, base: b });
+}
+
+// A 묶음 계획 파일: '리뷰' 절 아래 '시험 리뷰'·'구현 리뷰' 하위 절(###). 값은 null(없음)·'empty'(제목만)·'filled'·줄 목록
+const A_ROWS = () => [row('plan', S.plan), row('test', S.test), row('review', S.review), row('review', ISESS), row('impl', S.impl)];
+function aPlan(id, { test = 'empty', impl = 'empty', rows = A_ROWS(), extra = [] } = {}) {
+  const fill = { '시험 리뷰': ['- 시험 리뷰 담당이 적었다(시험 고정).'], '구현 리뷰': ['- 판정: 합쳐도 된다.'] };
+  const sub = (name, v) => (v === null ? [] : [`### ${name}`, '', ...(v === 'empty' ? [] : [...(v === 'filled' ? fill[name] : v), ''])]);
+  return [
+    `# 작업 계획: ${id}`, '', '## 계획', '', '시험 목록을 정한다.', '',
+    '## 실패 확인', '', '`node --test` 시험 3개 가운데 3개가 실패했다(아직 없음).', '',
+    '## 시험 이의', '',
+    '## 리뷰', '',
+    ...sub('시험 리뷰', test),
+    ...sub('구현 리뷰', impl),
+    ...extra,
+    '## 담당 표', '', HEADER, SEP, ...rows, '',
+  ].join('\n');
+}
+const xA = (label, role, session, files, more = {}) => spec(label, role, AG, session, files, more);
+const planA = (more = { grade: 'A' }, text = aPlan(AG)) => xA('plan', 'plan', S.plan, { [planPathOf(AG)]: text }, more);
+const testA = () => xA('test', 'test', S.test, { [SRC980]: SKELETON, [TST980]: '시험 1\n' });
+const implA = (more = {}) => xA('impl', 'impl', S.impl, { [SRC980]: 'export const x = () => 1;\n' }, more);
+// 시험 리뷰: Review-Of: test, '시험 리뷰' 하위 절에 줄 하나
+const rTA = (label = 'rT', more = {}) => xA(label, 'review', S.review, { [`docs/review/notes/${AG}-${label}.md`]: '시험 리뷰 높음 0\n' }, { reviewOf: 'test', touch: '시험 리뷰', ...more });
+// 구현 리뷰: Review-Of: impl, '구현 리뷰' 하위 절에 '판정'이 든 줄 하나
+const rIA = (label = 'rI', more = {}, text = `- ${label} 판정: 합쳐도 된다.`) =>
+  xA(label, 'review', ISESS, { [`docs/review/notes/${AG}-${label}.md`]: '구현 리뷰 높음 0\n' }, { reviewOf: 'impl', touch: { section: '구현 리뷰', text }, ...more });
+const rfTA = () => xA('rfT', 'review-fix', S.test, { [TST980]: '시험 1\n재현 시험 IR-01\n' }, { fixBy: 'test', findings: ['IR-01'] });
+const rfIA = () => xA('rfI', 'review-fix', S.impl, { [SRC980]: 'export const x = () => 2;\n' }, { fixBy: 'impl', findings: ['IR-01'] });
+const recA = () => xA('record', 'record', S.record, { 'docs/PROGRESS.md': `${AG} 끝\n` });
+const impl2A = (more = {}) => xA('impl2', 'impl', S.impl, { [SRC980]: 'export const x = () => 3;\n' }, more);
+
+// 지적 없는 A 묶음(계획 §3의 7): plan(A) → test → review(test) → impl → review(impl)
+const aGood = () => [planA(), testA(), rTA(), implA(), rIA()];
+// 지적 있는 A 묶음(계획 §3의 6): … → review(impl) → review-fix(test, IR-01) → review(test) → review-fix(impl, IR-01) → review(impl) → record
+const aFix = () => [planA(), testA(), rTA(), implA(), rIA(), rfTA(), rTA('rT2'), rfIA(), rIA('rI2', {}, '- rI2 다시 보기: IR-01 고친 곳을 봤다, 판정 그대로.'), recA()];
+// 구현 리뷰가 없는 A 묶음: plan(A) → test → review(test) → impl
+const noImplReview = () => [planA(), testA(), rTA(), implA()];
+
+const KIND_A = '코드(A)';
+const KIND_FA = '코드(정방향·A)';
+const sumA = (kind, n, c) => summary(AG, kind, n, c);
+const A7 = (kind) => `${kind} 묶음에 Review-Of: impl review 커밋이 없다(구현 리뷰, ADR-0381 결정 8: 완성 기간에도 막는다)`;
+const A8A = '첫 Review-Of: impl review 커밋이 첫 impl 커밋보다 먼저 왔다';
+const A8B = '마지막 코드 고침 커밋 뒤에 Review-Of: impl review 커밋이 없다(고친 곳 다시 보기, ADR-0381 결정 1)';
+const A8C = '시험 파일을 고친 마지막 시험 쪽 커밋 뒤에 Review-Of: test review 커밋이 없다(ADR-0381 결정 6)';
+const A9A = "구현 리뷰 뒤의 impl 커밋에 'IR-NN 시험 없음: <까닭>' 줄이 없다(지적은 Fix-By: test 먼저, ADR-0381 결정 6)";
+const A6 = (sub) => `review 커밋이 계획 파일 '${sub}' 하위 절을 바꾸지 않았다(${planPathOf(AG)}, 첫 부모와 견줌)`;
+const COORD_ERR = "오류: docs/lanes/coord.md의 'ADR-0381 적용 시각' 줄";
+
+// 해시를 보지 않고, 그 검사의 줄이 꼭 하나이며 묶음·까닭이 글자 그대로 같은지 본다(계획이 해시를 정하지 않은 줄)
+function expectOnly(r, label, name, batch, reason) {
+  assert.equal(r.code, 1, `${label}: 끝 코드가 1이 아니다\n${r.all}`);
+  const got = failures(r.out).filter((f) => f.check === name);
+  assert.equal(got.length, 1, `${label}: [${name}] 줄이 하나가 아니다\n${r.all}`);
+  assert.equal(got[0].batch, batch, `${label}: 묶음이 다르다\n${r.all}`);
+  assert.equal(got[0].reason, reason, `${label}: 까닭이 계획 §2의 꼴과 다르다\n${r.all}`);
+  assert.doesNotMatch(r.out, /^통과:/m, `${label}: 실패했는데 통과 줄이 있다\n${r.all}`);
+}
+const onlyLine = (r, label) => assert.equal(failures(r.out).length, 1, `${label}: 실패 줄이 하나가 아니다\n${r.all}`);
+// 다른 실패 줄이 함께 나와도 되는 사건에서, 검사·묶음·해시가 맞고 까닭이 계획 §2의 꼴과 글자 그대로 같은 줄이 있는지 본다
+function expectLine(r, label, name, batch, sha, reason) {
+  expectFail(r, label, name, batch, sha, [reason]);
+  const hit = failures(r.out).some((f) => !f.bad && f.check === name && f.batch === batch && hashOk(f.hash, sha) && f.reason === reason);
+  assert.ok(hit, `${label}: 까닭이 계획 §2의 꼴과 글자 그대로 같은 '[${name}] ${show(batch, sha)}' 줄이 없다(${reason})\n${r.all}`);
+}
+
+test('RC-106 ①④ ADR-0381 A0(§3의 1) 적용 시각 줄이 없으면 A 규칙을 하나도 보지 않는다(지금 동작 그대로)', () => {
+  // 등급 A·구현 리뷰 없음·impl 커밋의 Batch-Grade·review 커밋의 Review-Of: bogus. 줄이 있으면 A 규칙에 걸릴 사건이다
+  const seq = () => [planA(), testA(), rTA('rT', { reviewOf: 'bogus' }), implA({ grade: 'A' })];
+  const want = sumA('코드', 4, [1, 1, 1, 1, 0, 0, 0, 0]);
+  const one = onA(seq(), { coord: null });
+  expectPass(one.r, 'RC-106 기준에 coord.md 없음', 1, 4);
+  assert.equal(batchLine(one.r, AG), want, one.r.all);
+  const two = onA(seq(), { coord: coordText('- 다른 기록: 2026-11-23T16:20+09:00') });
+  expectPass(two.r, "RC-106 coord.md는 있으나 'ADR-0381 적용 시각' 줄 없음", 1, 4);
+  assert.equal(batchLine(two.r, AG), want, two.r.all);
+  // 줄이 범위 안 커밋(머리)에만 있고 기준에 없다(계획 §2 세부 1: --base에서 읽는다)
+  const three = onA(set(seq(), 'plan', { files: { [planPathOf(AG)]: aPlan(AG), [COORD]: COORD_ON } }), { coord: null });
+  expectPass(three.r, 'RC-106 적용 시각 줄이 머리에만 있음', 1, 4);
+  assert.equal(batchLine(three.r, AG), want, three.r.all);
+  // 대조: 같은 사건이 줄이 있는 기준 위에서는 실패한다(사건이 A 규칙에 걸리는 것임을 확인)
+  const on = onA(seq());
+  assert.equal(on.r.code, 1, `RC-106 대조: 줄이 있는 기준에서는 실패해야 한다\n${on.r.all}`);
+});
+
+test('RC-107 ①③④ ADR-0381 A1(§3의 2) 적용 시각 앞에 첫 plan을 쓴 진행 중 기능은 지금처럼 통과한다', () => {
+  // 등급 A·잘못된 Review-Of 값·구현 리뷰 없음이어도 진행 중이면 보지 않는다
+  const seq = [planA(), testA(), rTA('rT', { reviewOf: 'bogus' }), implA()];
+  const one = onA(seq, { first: '2026-11-23T16:19:59+09:00' });
+  expectPass(one.r, 'RC-107 첫 plan 16:19:59+09:00, Batch-Grade: A, Review-Of: bogus, 구현 리뷰 없음', 1, 4);
+  assert.equal(batchLine(one.r, AG), sumA('코드', 4, [1, 1, 1, 1, 0, 0, 0, 0]), one.r.all);
+  // 꼬리말 없는 옛 차례 묶음(plan → test → review → impl)
+  const two = onA(bat970(), { first: '2026-11-23T10:00+09:00' });
+  expectPass(two.r, 'RC-107 꼬리말 없는 plan → test → review → impl(진행 중)', 1, 4);
+  assert.equal(batchLine(two.r, TDD), summary(TDD, '코드', 4, [1, 1, 1, 1, 0, 0, 0, 0]), two.r.all);
+  // 꼬리말 없는 새 묶음(적용 시각 뒤)도 A가 아니므로 지금처럼 통과한다
+  const three = onA(bat970());
+  expectPass(three.r, 'RC-107 꼬리말 없는 plan → test → review → impl(새 묶음)', 1, 4);
+  assert.equal(batchLine(three.r, TDD), summary(TDD, '코드', 4, [1, 1, 1, 1, 0, 0, 0, 0]), three.r.all);
+  // 계획 §2 A1·세부 2: 범위에 plan 커밋이 없으면 새 묶음이 아니다. 범위 밖(기준 앞)의 plan(적용 시각 뒤, Batch-Grade: A)은 찾지 않는다.
+  // plan 없는 코드 묶음이라 지금 규칙의 [구성]은 서지만, A 규칙 줄(A4 Review-Of: bogus, A7 구현 리뷰 없음)과 A 종류 이름은 없어야 한다
+  const pre = build(dated([planA()], '2026-11-24T08:00+09:00')).head;
+  const four = onA([testA(), rTA('rT', { reviewOf: 'bogus' }), implA()], { start: pre });
+  assert.equal(four.r.code, 1, `RC-107 범위에 plan 없음: 끝 코드가 1이 아니다(지금 규칙의 [구성])\n${four.r.all}`);
+  assert.equal(count(four.r, '꼬리말'), 0, `RC-107 범위에 plan 없음: A 규칙 [꼬리말] 줄이 섰다\n${four.r.all}`);
+  assert.deepEqual(failures(four.r.out).filter((f) => /Review-Of|Batch-Grade/.test(f.line)), [], `RC-107 범위에 plan 없음: A 규칙 줄이 섰다\n${four.r.all}`);
+  assert.equal(batchLine(four.r, AG), sumA('코드', 3, [0, 1, 1, 1, 0, 0, 0, 0]), four.r.all);
+});
+
+test('RC-108 ④ ADR-0381 A1(§3의 3) 적용 시각과 같으면 새 묶음이고, 시각은 오프셋을 바꿔 UTC 순간으로 견준다', () => {
+  for (const t of ['2026-11-23T16:20:00+09:00', '2026-11-23T07:20:00Z']) {
+    const { r } = onA(noImplReview(), { first: t });
+    expectOne(r, `RC-108 첫 plan ${t}`, '구성', AG, null, A7(KIND_A));
+    assert.equal(batchLine(r, AG), sumA(KIND_A, 4, [1, 1, 1, 1, 0, 0, 0, 0]), r.all);
+  }
+  // 08:19:59+01:00 = 07:19:59Z(적용 시각 1초 앞인데 글자로는 '뒤'처럼 보인다)
+  const { r } = onA(noImplReview(), { first: '2026-11-23T08:19:59+01:00' });
+  expectPass(r, 'RC-108 첫 plan 2026-11-23T08:19:59+01:00', 1, 4);
+  assert.equal(batchLine(r, AG), sumA('코드', 4, [1, 1, 1, 1, 0, 0, 0, 0]), r.all);
+});
+
+test('RC-109 ④ ADR-0381 A1(§3의 4) 가르기는 첫 plan 커밋의 작성 시각으로 한다(둘째 plan이 뒤여도 진행 중)', () => {
+  const plan2 = xA('plan2', 'plan', S.plan, { [planPathOf(AG)]: `${aPlan(AG)}\n등급을 밝힌다.\n` }, { grade: 'A', date: '2026-11-23T17:00+09:00' });
+  const { r } = onA([planA({}), plan2, testA(), rTA(), implA()], { first: '2026-11-23T16:00+09:00' });
+  expectPass(r, 'RC-109 plan(16:00, 등급 없음) → plan(17:00, Batch-Grade: A) → test → review → impl', 1, 5);
+  assert.equal(batchLine(r, AG), sumA('코드', 5, [2, 1, 1, 1, 0, 0, 0, 0]), r.all);
+});
+
+test('RC-110 ② ADR-0381 A0(§3의 5) 적용 시각을 읽지 못하거나 줄이 둘이면 끝 코드 2, 펜스 안의 줄은 없는 것이다', () => {
+  for (const [name, coord] of [
+    ['날짜와 시각 사이가 공백', coordText(applyLine('2026-11-23 16:20'))],
+    ['오프셋 없음', coordText(applyLine('2026-11-23T16:20'))],
+    ['같은 줄 둘', coordText(applyLine(), applyLine())],
+  ]) {
+    expectError(onA(aGood(), { coord }).r, `RC-110 ${name}`, COORD_ERR);
+  }
+  // 펜스 안에만 있으면 줄 없음(RC-106과 같다): 줄이 있으면 A7에 걸릴 사건도 통과한다
+  const { r } = onA(noImplReview(), { coord: coordText('```', applyLine(), '```') });
+  expectPass(r, 'RC-110 펜스 안의 적용 시각 줄', 1, 4);
+  assert.equal(batchLine(r, AG), sumA('코드', 4, [1, 1, 1, 1, 0, 0, 0, 0]), r.all);
+});
+
+test('RC-111 ⑩ ADR-0381 A7·A8(§3의 6) 지적이 있는 A 묶음은 시험 먼저 고침 → 구현 고침 → 다시 구현 리뷰면 통과한다', () => {
+  const { r } = onA(aFix());
+  expectPass(r, 'RC-111 plan(A) → test → review(test) → impl → review(impl) → Fix-By: test → review(test) → Fix-By: impl → review(impl) → record', 1, 10);
+  assert.equal(batchLine(r, AG), sumA(KIND_A, 10, [1, 1, 1, 4, 2, 0, 1, 0]), r.all);
+});
+
+test('RC-112 ⑩ ADR-0381 A7(§3의 7) 지적이 없는 A 묶음은 plan(A) → test → review(test) → impl → review(impl)이면 통과한다', () => {
+  const { r } = onA(aGood());
+  expectPass(r, 'RC-112', 1, 5);
+  assert.equal(batchLine(r, AG), sumA(KIND_A, 5, [1, 1, 1, 2, 0, 0, 0, 0]), r.all);
+});
+
+test('RC-113 ① ADR-0381 A2(§3의 8) Batch-Grade는 plan 커밋에만, 하나, 값 A 그대로다. 어기면 [꼬리말]이고 A 묶음이 아니다', () => {
+  // 바탕은 구현 리뷰가 없는 사건이라, A 묶음으로 잘못 보면 A7 [구성] 줄이 선다
+  const notA = (r, label) => {
+    assert.equal(count(r, '구성'), 0, `${label}: A 묶음으로 보았다([구성] 줄)\n${r.all}`);
+    assert.equal(batchLine(r, AG), sumA('코드', 4, [1, 1, 1, 1, 0, 0, 0, 0]), `${label}\n${r.all}`);
+  };
+  const one = onA(set(set(noImplReview(), 'plan', { grade: undefined }), 'test', { grade: 'A' }));
+  expectFail(one.r, 'RC-113 test 커밋에 Batch-Grade: A', '꼬리말', AG, one.sha.test, ['Batch-Grade는 plan 커밋에만 단다']);
+  onlyLine(one.r, 'RC-113 test 커밋에 Batch-Grade: A');
+  notA(one.r, 'RC-113 test 커밋에 Batch-Grade: A');
+  const two = onA(retrail(noImplReview(), 'plan', (t) => [...t.slice(0, 2), 'Batch-Grade: A', ...t.slice(2)]));
+  expectOne(two.r, 'RC-113 plan 커밋에 Batch-Grade 두 줄', '꼬리말', AG, two.sha.plan, '꼬리말 Batch-Grade가 2개다');
+  onlyLine(two.r, 'RC-113 plan 커밋에 Batch-Grade 두 줄');
+  notA(two.r, 'RC-113 plan 커밋에 Batch-Grade 두 줄');
+  for (const v of ['a', 'B']) {
+    const { r, sha } = onA(set(noImplReview(), 'plan', { grade: v }));
+    expectOne(r, `RC-113 Batch-Grade: ${v}`, '꼬리말', AG, sha.plan, `Batch-Grade 값 '${v}'은 A가 아니다`);
+    onlyLine(r, `RC-113 Batch-Grade: ${v}`);
+    notA(r, `RC-113 Batch-Grade: ${v}`);
+  }
+});
+
+test('RC-114 ④ ADR-0381 A3(§3의 9) 시험만·문서 묶음에 Batch-Grade를 달면 [구성]이다', () => {
+  const one = onA(set(bat950(), 'plan', { grade: 'A' }), { start: preStart() });
+  expectOne(one.r, 'RC-114 시험만 묶음 plan 커밋에 Batch-Grade: A', '구성', 'BAT-950', null, '시험만 묶음에는 Batch-Grade를 달지 않는다');
+  assert.equal(count(one.r, '꼬리말'), 0, `RC-114 시험만 묶음: [꼬리말] 줄이 있다\n${one.r.all}`);
+  assert.equal(batchLine(one.r, 'BAT-950'), summary('BAT-950', '시험만', 5, [1, 1, 0, 1, 0, 1, 1, 0]), one.r.all);
+  // 값과 상관없다
+  const b = onA(set(bat950(), 'plan', { grade: 'B' }), { start: preStart() });
+  expectLine(b.r, 'RC-114 시험만 묶음 plan 커밋에 Batch-Grade: B', '구성', 'BAT-950', null, '시험만 묶음에는 Batch-Grade를 달지 않는다');
+  const two = onA(set(docBatch(), 'plan', { grade: 'A' }));
+  expectOne(two.r, 'RC-114 문서 묶음 plan 커밋에 Batch-Grade: A', '구성', 'BAT-902', null, '문서 묶음에는 Batch-Grade를 달지 않는다');
+  assert.equal(count(two.r, '꼬리말'), 0, `RC-114 문서 묶음: [꼬리말] 줄이 있다\n${two.r.all}`);
+  assert.equal(batchLine(two.r, 'BAT-902'), summary('BAT-902', '문서', 4, [1, 0, 0, 1, 0, 0, 1, 1]), two.r.all);
+});
+
+test('RC-115 ① ADR-0381 A4(§3의 10) Review-Of는 review 커밋에만, 하나, 값 test·impl 그대로다', () => {
+  const one = onA(set(aGood(), 'impl', { reviewOf: 'impl' }));
+  expectFail(one.r, 'RC-115 impl 커밋에 Review-Of: impl', '꼬리말', AG, one.sha.impl, ['Review-Of는 review 커밋에만 단다']);
+  assert.equal(count(one.r, '꼬리말'), 1, `RC-115 impl 커밋에 Review-Of: [꼬리말] 줄이 하나가 아니다\n${one.r.all}`);
+  const two = onA(set(aGood(), 'rI', { reviewOf: 'Impl' }));
+  expectLine(two.r, 'RC-115 Review-Of: Impl', '꼬리말', AG, two.sha.rI, "Review-Of 값 'Impl'은 test·impl이 아니다");
+  const three = onA(retrail(aGood(), 'rI', (t) => [...t.slice(0, 3), 'Review-Of: impl', ...t.slice(3)]));
+  expectLine(three.r, 'RC-115 Review-Of 두 줄', '꼬리말', AG, three.sha.rI, '꼬리말 Review-Of가 2개다');
+  // A 아닌 새 묶음에 바르게 단 Review-Of는 막지 않는다(FIX-roles-tdd의 review 커밋 꼴)
+  const four = onA([planA({}), testA(), rTA(), implA()]);
+  expectPass(four.r, 'RC-115 A 아닌 새 묶음의 Review-Of: test', 1, 4);
+  assert.equal(batchLine(four.r, AG), sumA('코드', 4, [1, 1, 1, 1, 0, 0, 0, 0]), four.r.all);
+  const five = onA(set(aGood(), 'plan', { grade: undefined }));
+  expectPass(five.r, 'RC-115 A 아닌 새 묶음의 Review-Of: test·impl', 1, 5);
+  assert.equal(batchLine(five.r, AG), sumA('코드', 5, [1, 1, 1, 2, 0, 0, 0, 0]), five.r.all);
+});
+
+test('RC-116 ① ADR-0381 A5(§3의 11) gradeAt 뒤 review에 Review-Of가 없으면 [꼬리말]이고, 늦게 단 등급 앞의 review는 시험 리뷰다', () => {
+  const one = onA(set(aGood(), 'rT', { reviewOf: undefined }));
+  expectLine(one.r, 'RC-116 plan(A) 뒤 Review-Of 없는 review', '꼬리말', AG, one.sha.rT, 'Batch-Grade: A 묶음의 review 커밋에 Review-Of가 없다');
+  // 늦은 등급(결정 7): plan → test → review(꼬리말 없음) → impl → plan(A) → review(impl)
+  const late = xA('planA', 'plan', S.plan, { [planPathOf(AG)]: `${aPlan(AG, { test: 'filled' })}\n등급을 늦게 밝힌다.\n` }, { grade: 'A' });
+  const two = onA([planA({}), testA(), rTA('rT', { reviewOf: undefined }), implA(), late, rIA()]);
+  expectPass(two.r, 'RC-116 plan → test → review(Review-Of 없음) → impl → plan(A) → review(impl)', 1, 6);
+  assert.equal(batchLine(two.r, AG), sumA(KIND_A, 6, [2, 1, 1, 2, 0, 0, 0, 0]), two.r.all);
+});
+
+test("RC-117 ④ ADR-0381 A6(§3의 12) Review-Of 커밋은 자기 하위 절('구현 리뷰'·'시험 리뷰')을 바꿔야 센다", () => {
+  const one = onA(set(aGood(), 'rI', { touch: '시험 리뷰' }));
+  expectLine(one.r, "RC-117 Review-Of: impl이 '시험 리뷰'만 고침", '구성', AG, one.sha.rI, A6('구현 리뷰'));
+  // 세지 않으므로 구현 리뷰가 없는 것이다(A7)
+  expectLine(one.r, "RC-117 Review-Of: impl이 '시험 리뷰'만 고침: 구현 리뷰 없음", '구성', AG, null, A7(KIND_A));
+  const two = onA(set(aGood(), 'rT', { touch: '구현 리뷰' }));
+  expectLine(two.r, "RC-117 Review-Of: test가 '구현 리뷰'만 고침", '구성', AG, two.sha.rT, A6('시험 리뷰'));
+});
+
+test('RC-118 ④ ADR-0381 A7(§3의 13) A 묶음에 구현 리뷰가 없으면 [구성] 한 줄이다', () => {
+  const { r } = onA(noImplReview());
+  expectOne(r, 'RC-118 plan(A) → test → review(test) → impl', '구성', AG, null, A7(KIND_A));
+  assert.equal(batchLine(r, AG), sumA(KIND_A, 4, [1, 1, 1, 1, 0, 0, 0, 0]), r.all);
+});
+
+test('RC-119 ③ ADR-0381 A8ⓐ(§3의 14) 첫 구현 리뷰가 첫 impl보다 먼저면 [차례]다', () => {
+  const { r, sha } = onA([planA(), testA(), rTA(), rIA('rI0'), implA(), rIA()]);
+  // impl이 첫 구현 리뷰(rI0) 뒤라 A9 [차례] 줄도 함께 설 수 있다. 그래서 [차례] 줄 수는 보지 않는다
+  expectLine(r, 'RC-119 plan(A) → test → review(test) → review(impl) → impl → review(impl)', '차례', AG, sha.rI0, A8A);
+});
+
+test('RC-120 ③ ADR-0381 A8ⓑ(§3의 15) 마지막 코드 고침 뒤에 구현 리뷰가 없으면 [차례]이고, .md만 바꾼 고침은 코드 고침이 아니다', () => {
+  const one = onA(drop(aFix(), 'rI2'));
+  expectOne(one.r, 'RC-120 … → Fix-By: impl → record(다시 구현 리뷰 없음)', '차례', AG, one.sha.rfI, A8B);
+  const md = { files: { [`docs/review/notes/${AG}-rfI.md`]: 'IR-01 로그 문구 설명을 고쳤다\n' } };
+  const two = onA(set(drop(aFix(), 'rI2'), 'rfI', md));
+  expectPass(two.r, 'RC-120 … → Fix-By: impl(.md만) → record', 1, 9);
+  assert.equal(batchLine(two.r, AG), sumA(KIND_A, 9, [1, 1, 1, 3, 2, 0, 1, 0]), two.r.all);
+});
+
+test('RC-121 ③ ADR-0381 A8ⓒ(§3의 16) A 묶음의 시험 고정은 시험 리뷰(Review-Of: test)로만 채우고 T3 줄 대신 이 줄 하나를 낸다', () => {
+  const seq = () => [planA(), testA(), rTA(), implA(), rIA(), rfTA(), rIA('rI2'), rfIA(), rIA('rI3')];
+  const { r, sha } = onA(seq());
+  expectOne(r, 'RC-121 … → Fix-By: test → review(impl) → Fix-By: impl → review(impl)', '차례', AG, sha.rfT, A8C);
+  assert.ok(!failures(r.out).some((f) => f.reason === FROZEN), `RC-121: T3 시험 고정 줄이 함께 나왔다\n${r.all}`);
+  // 같은 차례의 A 아닌 새 묶음은 T3대로(구현 리뷰도 review다) 통과한다
+  const two = onA(set(seq(), 'plan', { grade: undefined }));
+  expectPass(two.r, 'RC-121 같은 차례, Batch-Grade 없음', 1, 9);
+  assert.equal(batchLine(two.r, AG), sumA('코드', 9, [1, 1, 1, 4, 2, 0, 0, 0]), two.r.all);
+});
+
+test("RC-122 ③ ADR-0381 A9(§3의 17) 구현 리뷰 뒤의 impl 커밋은 'IR-NN 시험 없음: <까닭>' 줄과 계획 파일의 같은 줄이 있어야 한다", () => {
+  const one = onA([...aGood(), impl2A(), rIA('rI2')]);
+  expectOne(one.r, "RC-122 review(impl) 뒤 impl('시험 없음' 줄 없음) → review(impl)", '차례', AG, one.sha.impl2, A9A);
+  const body = 'IR-02 시험 없음: 로그 문구만 바꾸고 동작은 같다.';
+  const withIr = '- rI 판정: 고칠 것 있음. IR-02(낮음) 로그 문구, 시험 없음(동작이 같다).';
+  const two = onA([planA(), testA(), rTA(), implA(), rIA('rI', {}, withIr), impl2A({ body }), rIA('rI2')]);
+  expectPass(two.r, "RC-122 'IR-02 시험 없음' 줄과 계획 파일 '구현 리뷰'의 IR-02 줄", 1, 7);
+  assert.equal(batchLine(two.r, AG), sumA(KIND_A, 7, [1, 1, 2, 3, 0, 0, 0, 0]), two.r.all);
+  const three = onA([...aGood(), impl2A({ body }), rIA('rI2')]);
+  expectOnly(three.r, "RC-122 'IR-02 시험 없음' 줄은 있으나 계획 파일 '구현 리뷰'에 IR-02 줄 없음", '차례', AG, "IR-02의 '시험 없음'이 계획 파일 '구현 리뷰' 하위 절에 없다");
+  // .md만 바꾼 impl 커밋과 첫 구현 리뷰 앞의 impl 커밋은 보지 않는다
+  const four = onA([...aGood(), xA('implMd', 'impl', S.impl, { [`docs/review/notes/${AG}-impl.md`]: '구현 설명을 고쳤다\n' })]);
+  expectPass(four.r, 'RC-122 review(impl) 뒤 .md만 바꾼 impl', 1, 6);
+  const five = onA([planA(), testA(), rTA(), implA(), impl2A(), rIA()]);
+  expectPass(five.r, 'RC-122 구현 리뷰 앞의 impl 둘', 1, 6);
+});
+
+test('RC-123 ⑦ ADR-0381 A10(§3의 18) 한 세션이 시험 리뷰와 구현 리뷰를 함께 맡으면 [세션]이다', () => {
+  const rows = [row('plan', S.plan), row('test', S.test), row('review', S.review), row('impl', S.impl)];
+  const { r } = onA([planA({ grade: 'A' }, aPlan(AG, { rows })), testA(), rTA(), implA(), rIA('rI', { session: S.review })]);
+  expectOnly(r, 'RC-123 review(test)·review(impl) 모두 s-review', '세션', AG, `세션 ${S.review}가 묶음 ${AG}에서 시험 리뷰와 구현 리뷰를 함께 맡았다(ADR-0381 결정 2)`);
+  onlyLine(r, 'RC-123');
+});
+
+test("RC-124 ⑧ ADR-0381 A11(§3의 19) A 묶음 머리 계획 파일의 '리뷰' 절 아래 '구현 리뷰'·'시험 리뷰' 하위 절", () => {
+  const P = planPathOf(AG);
+  const at = (text) => onA([...aGood(), planFixOf(AG, text)]);
+  expectPass(at(aPlan(AG, { test: 'filled', impl: 'filled' })).r, 'RC-124 대조: 두 하위 절이 차 있고 판정 줄', 1, 6);
+  const one = at(aPlan(AG, { test: 'filled', impl: null }));
+  expectOne(one.r, "RC-124 '구현 리뷰' 없음", '계획 파일', AG, null, `${P}의 '리뷰' 절 아래에 '구현 리뷰' 하위 절(###)이 없다`);
+  const two = at(aPlan(AG, { test: 'filled', impl: 'empty' }));
+  expectFail(two.r, "RC-124 '구현 리뷰' 빔", '계획 파일', AG, null, [P, "'구현 리뷰' 하위 절이 비었다"]);
+  const three = at(aPlan(AG, { test: 'filled', impl: ['- 지적 없음. 확인했으나 문제 없음: 경계·오류 처리.'] }));
+  expectFail(three.r, "RC-124 '구현 리뷰'에 '판정' 줄 없음", '계획 파일', AG, null, [P, "'구현 리뷰' 하위 절에 '판정' 줄이 없다"]);
+  const four = at(aPlan(AG, { test: 'filled', impl: null, extra: ['## 구현 리뷰', '', '- 판정: 합쳐도 된다.', ''] }));
+  expectFail(four.r, 'RC-124 ## 구현 리뷰', '계획 파일', AG, null, [P, "'구현 리뷰'는 ## 절이 아니라 '리뷰' 아래 ###로 둔다"]);
+  const five = at(aPlan(AG, { test: null, impl: 'filled' }));
+  expectFail(five.r, "RC-124 시험 먼저 A 묶음에 '시험 리뷰' 없음", '계획 파일', AG, null, [P, "'시험 리뷰' 하위 절(###)이 없다"]);
+});
+
+test('RC-125 ④ ADR-0381 A2·A7(§3의 20) 정방향 A 묶음은 종류가 코드(정방향·A)이고 구현 리뷰를 본다', () => {
+  const rows = [row('plan', S.plan), row('impl', S.impl), row('test', S.test), row('review', ISESS)];
+  const plan = spec('plan', 'plan', AF, S.plan, { [planPathOf(AF)]: aPlan(AF, { test: null, rows }) }, { order: 'impl-first', grade: 'A' });
+  const impl = spec('impl', 'impl', AF, S.impl, { [SRC981]: 'export const x = () => 1;\n' });
+  const tst = spec('test', 'test', AF, S.test, { [TST981]: '시험 1\n' });
+  const rI = spec('rI', 'review', AF, ISESS, { [`docs/review/notes/${AF}-rI.md`]: '구현 리뷰 높음 0\n' }, { reviewOf: 'impl', touch: { section: '구현 리뷰', text: '- rI 판정: 합쳐도 된다.' } });
+  const one = onA([plan, impl, tst, rI]);
+  expectPass(one.r, 'RC-125 plan(impl-first, A) → impl → test → review(impl)', 1, 4);
+  assert.equal(batchLine(one.r, AF), summary(AF, KIND_FA, 4, [1, 1, 1, 1, 0, 0, 0, 0]), one.r.all);
+  const two = onA([plan, impl, tst]);
+  expectOne(two.r, 'RC-125 plan(impl-first, A) → impl → test', '구성', AF, null, A7(KIND_FA));
+  assert.equal(batchLine(two.r, AF), summary(AF, KIND_FA, 3, [1, 1, 1, 0, 0, 0, 0, 0]), two.r.all);
+});
+
+test('RC-126 ⑩ ADR-0381 A1(§3의 21) 적용 시각 줄이 있어도 등급을 밝히지 않은 새 묶음은 지금 사건 그대로 통과한다', () => {
+  // 기존 RC-01~RC-105는 기준에 coord.md가 없어 고치지 않고 그대로 돈다. 여기서는 같은 좋은 묶음을 줄이 있는 기준 위, 적용 시각 뒤에 쌓는다
+  const one = onA(codeBatch());
+  expectPass(one.r, 'RC-126 좋은 코드 묶음', 1, CODE_N);
+  assert.equal(batchLine(one.r, 'BAT-901'), summary('BAT-901', '코드', CODE_N, CODE_COUNT), one.r.all);
+  const two = onA(docBatch());
+  expectPass(two.r, 'RC-126 좋은 문서 묶음', 1, 4);
+  const three = onA(bat971());
+  expectPass(three.r, 'RC-126 정방향 묶음', 1, 3);
+  assert.equal(batchLine(three.r, F971), summary(F971, FWD, 3, [1, 1, 1, 0, 0, 0, 0, 0]), three.r.all);
+  const four = onA(bat950(), { start: preStart() });
+  expectPass(four.r, 'RC-126 시험만 묶음', 1, 5);
 });
