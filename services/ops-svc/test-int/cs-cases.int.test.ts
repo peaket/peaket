@@ -190,6 +190,23 @@ describe('실제 DB 위 건 받기 [R-T48 ①②]', () => {
     expect(r.caseId).toBeTruthy();
     expect((await q<{ n: string }>("select count(*)::text as n from cs_case where kind = 'TICKET_NOT_ISSUED' and target_ref = $1", [body.sourceId]))[0]!.n).toBe('1');
   });
+
+  // PRF-175 S-05(시험 담당 claude-wave-cs-test-prf175): purchase-svc가 보내는 닫힌 주문 과금 건(ADR-0400 결정 1·2, transfer-refund §7.1 '닫힌 주문에 과금' 행).
+  // 확인 기한은 벽시계 4시간 [가정]이다: 금요일 23:30 KST에 열면 토요일 03:30 KST(영업일 달력과 무관)
+  test('P-T39 ④ PRF-175 S-05 CHARGED_ON_CLOSED_ORDER 건이 실제 DB에 한 행(대상 = 주문 ID, category = 과금 사건 종류, 진행 기한 없음, 결과 기한 = createdAt + 4시간)으로 남고 같은 eventKey 두 번은 한 행이다', async () => {
+    const orderId = randomUUID();
+    const body = { eventKey: randomUUID(), kind: 'CHARGED_ON_CLOSED_ORDER', sourceId: orderId, category: 'AWAITING_DEPOSIT', createdAt: BASE_ISO };
+    const a = await intake(body);
+    expect(a).toEqual({ accepted: true, caseId: expect.any(String) });
+    expect(await intake(body)).toEqual({ accepted: true, caseId: a.caseId });
+    const due = new Date(Date.parse(BASE_ISO) + 4 * 60 * 60 * 1000).toISOString();
+    const rows = await q<Record<string, unknown>>('select id, kind, status, target_ref, category, progress_due_at, result_due_at, next_due_at from cs_case where target_ref = $1', [orderId]);
+    expect(rows.map((r) => ({ ...r, progress_due_at: iso(r.progress_due_at), result_due_at: iso(r.result_due_at), next_due_at: iso(r.next_due_at) }))).toEqual([
+      { id: a.caseId, kind: 'CHARGED_ON_CLOSED_ORDER', status: 'OPEN', target_ref: orderId, category: 'AWAITING_DEPOSIT', progress_due_at: null, result_due_at: due, next_due_at: due },
+    ]);
+    expect(due).toBe('2026-11-20T18:30:00.000Z');
+    expect(await q('select case_id, kind from cs_case_request where event_key = $1', [body.eventKey])).toEqual([{ case_id: a.caseId, kind: 'CHARGED_ON_CLOSED_ORDER' }]);
+  });
 });
 
 describe('실제 DB 위 갱신 [R-T49 ③④⑥]', () => {

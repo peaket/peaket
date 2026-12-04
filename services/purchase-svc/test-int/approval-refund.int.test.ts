@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { createDatabase, ensureOutboxPartitions, fakeClock, type Database } from '@peaket/platform';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { ApprovalBasisOrders } from '../src/modules/booking/application/approval-basis.js';
 import { DrizzleOrderStore } from '../src/modules/booking/index.js';
 import { MemorySeatMap } from '../src/modules/inventory/index.js';
 import {
@@ -113,6 +114,40 @@ async function world(o: { prices?: number[]; entryOpensAtMs?: number; eventStart
     client.release();
   }
   return { eventId, orderId, accountId, ticketId: seats[0]!.ticketId, seats, eventStartsAtMs, ...(o.entryOpensAtMs !== undefined ? { entryOpensAtMs: o.entryOpensAtMs } : {}) };
+}
+
+/**
+ * 닫힌 주문(FAILED·EXPIRED) 한 건(PRF-175 S-11): 결제 결과가 늦게 와 보류된 주문이라 티켓이 없다(order_item.ticket_id NULL).
+ * 회차 설정은 있다(계획 §7 1). 상태 이력 지연 제약 때문에 한 트랜잭션에 쓴다
+ */
+async function closedWorld(status: 'FAILED' | 'EXPIRED', price: number): Promise<{ eventId: string; orderId: string; accountId: string }> {
+  const eventId = randomUUID();
+  const orderId = randomUUID();
+  const accountId = randomUUID();
+  const seatId = randomUUID();
+  const eventStartsAtMs = NOW + 7 * DAY;
+  seatMap.put({ eventId, layoutVersion: 'v1', seatCount: 10, perAccountLimit: 4, saleEndsAtMs: eventStartsAtMs - DAY, tierPrices: { R: price } }, [
+    { seatId, index: 0, sectionId: 'A', sectionIndex: 0, seatOffset: 0, tierId: 'R' },
+  ]);
+  const createdAt = new Date(NOW - 2 * HOUR);
+  const client = await admin.pool.connect();
+  try {
+    await client.query('begin');
+    await client.query(
+      `insert into purchase_order (id, account_id, event_id, status, amount, event_seq, idempotency_key, consent_version, seat_assignment, created_at, hold_id, purchase_session_id)
+       values ($1, $2, $3, $4, $5, 1, $6, 'v1', 'PICK', $7, $8, 'ps-prf175')`,
+      [orderId, accountId, eventId, status, price, randomUUID(), createdAt, randomUUID()],
+    );
+    await client.query(`insert into order_event (order_id, seq, from_status, to_status, cause, actor, occurred_at) values ($1, 1, null, $2, 'T8', 'test', $3)`, [orderId, status, createdAt]);
+    await client.query(`insert into order_item (order_id, line_no, seat_id, tier, section_id, unit_price, ticket_id) values ($1, 1, $2, 'R', 'A', $3, null)`, [orderId, seatId, price]);
+    await client.query('commit');
+  } catch (err) {
+    await client.query('rollback').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  return { eventId, orderId, accountId };
 }
 
 async function seedCancellation(w: World, o: { ticketId?: string; refundAmount: number; status: string; reason?: string }): Promise<string> {
@@ -257,4 +292,34 @@ describe('F-06-3 T1 승인된 예외 환불 실행', () => {
     expect(await receiptOf(approvalId)).toMatchObject({ order_id: w.orderId, kind: 'SYSTEM_FAULT_REFUND', status: 'REFUNDED', cancellation_id: cancellationId });
     expect(Number((await receiptOf(approvalId))!.refund_amount)).toBe(PRICE);
   });
+});
+
+// PRF-175 S-11(시험 담당 claude-wave-cs-test-prf175): 닫힌 주문 과금(CHARGED_ON_CLOSED_ORDER)의 '시스템 잘못 환불'은 티켓이 없는 닫힌 주문을 실행한다.
+// 정본: ADR-0400 결정 4(그 주문의 남은 환급액 = 주문 항목 합계 − 이미 환급한 몫, 실행은 승인 뒤 ApprovalRefunds), transfer-refund §7.2 '실행'(승인 ID가 멱등키,
+// 시스템 잘못 환불은 EXCEPTION·공제 0원 전액), payment §2 '닫힌 주문에 과금'. COMPENSATED 주문은 계획 '사람 결정' 2(남은 환급액) 뒤라 여기서 다루지 않는다.
+describe('PRF-175 S-11 닫힌 주문(티켓 없음)의 시스템 잘못 환불 실행', () => {
+  test.each(['FAILED', 'EXPIRED'] as const)(
+    'P-T39 ④ PRF-175 S-11 %s 주문(티켓 없음, 10,000원)의 승인 근거는 남은 환급액 10,000이고, 실행은 티켓 취소 0·결제 취소 한 번(EXCEPTION)·REFUNDED이며 같은 승인 ID로 다시 해도 결제 취소는 한 번이다',
+    async (status) => {
+      const w = await closedWorld(status, 10_000);
+      const h = harness();
+      expect(await new ApprovalBasisOrders(h.orders).basis(w.orderId)).toMatchObject({ orderId: w.orderId, payerAccountId: w.accountId, orderStatus: status, refundableAmount: 10_000, ticketIds: [], entryRecorded: false });
+
+      const approvalId = randomUUID();
+      const first = await h.refunds.execute(approvalId, { kind: 'SYSTEM_FAULT_REFUND', orderId: w.orderId, amount: 10_000 });
+      expect(first).toEqual({ status: 'REFUNDED', cancellationId: approvalId, refundAmount: 10_000 });
+      expect(h.ticketCalls).toEqual([]);
+      expect(h.paymentCalls).toEqual([{ amount: 10_000, cancellationId: approvalId, orderId: w.orderId, reason: 'EXCEPTION' }]);
+      const rows = await admin.pool.query('select id, reason, deduction_amount, refund_amount, status, approval_kind from order_cancellation where order_id = $1', [w.orderId]);
+      expect(rows.rows).toEqual([{ id: approvalId, reason: 'EXCEPTION', deduction_amount: 0, refund_amount: 10_000, status: 'REFUNDED', approval_kind: 'SYSTEM_FAULT_REFUND' }]);
+      expect(await receiptOf(approvalId)).toMatchObject({ order_id: w.orderId, kind: 'SYSTEM_FAULT_REFUND', status: 'REFUNDED', cancellation_id: approvalId });
+      expect(Number((await receiptOf(approvalId))!.refund_amount)).toBe(10_000);
+
+      // 같은 승인 ID·같은 본문(ops 실행기가 다시 부름): 처음 답, 결제사·새 행 0
+      expect(await h.refunds.execute(approvalId, { kind: 'SYSTEM_FAULT_REFUND', orderId: w.orderId, amount: 10_000 })).toEqual(first);
+      expect(h.ticketCalls).toEqual([]);
+      expect(h.paymentCalls).toHaveLength(1);
+      expect((await admin.pool.query('select count(*)::int as n from order_cancellation where order_id = $1', [w.orderId])).rows[0]).toEqual({ n: 1 });
+    },
+  );
 });
