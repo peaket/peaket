@@ -88,6 +88,75 @@ test('F025-CARD ④-4 C-T54 되돌림 카드는 되돌림 글과 함께 그 단�
   assert.ok(text.includes('trust-svc-2'));
 });
 
+// ---------- C-T54 ④-4 설정형 명령 카드의 되돌리기 단추(F-02-5-close, 실서버 무대 F025-STAGE ④-4가 찾은 회귀, 버그 규칙대로 시험 먼저) ----------
+// 어느 상태에서 보이나: openapi createOpsCommandReversion "ACKED인 명령만 되돌린다"(허용 역할 operator·commander, 명령 3·11 밖은 1인 되돌리기)이고,
+// ADR-0365 결정 10 "ACKED인 설정형 명령의 delivery는 kind: APPLY_CHECK"라 적용 확인 다섯 값(전파 대기 포함)은 모두 ACKED 위의 관측이다.
+// 정본은 적용 확인 값으로 되돌리기를 막지 않으므로 다섯 값 모두에서 단추를 보인다(적용 확인 갈래를 나누기 전 'acked' 갈래도 ACKED면 단추를 그렸다).
+// 되돌리기의 뜻은 d5 §7.3 명령 표 '되돌리기·만료'(명령 9 다시 켜기, 명령 12 직전 지정)와 ADR-0365 결정 13, 단추 글은 d5 §7.3 그림의 [ 되돌리기 ].
+// 누가: viewer는 목록만 본다(d5 §7.3 '쓰는 사람'), 휴대폰은 명령 요청·실행 범위 밖이다(d5 '휴대폰에서는 아래 표의 일만 한다', ADR-0061 결정 4). 태블릿은 데스크톱과 기능이 같다.
+const APPLY_STATUSES = ['OUTBOX_WAITING', 'CHECKING', 'CONFIRMED', 'UNCONFIRMED', 'UNKNOWN'];
+/** 명령 9(후기 끄기, 받는 쪽 core-svc)와 명령 12(결제사 지정, 받는 쪽 payment-svc) */
+const settingCommands = (state, delivery) => [
+  commandState({ type: 'FEATURE_OFF', state, params: { flag: 'reviews' }, delivery, dryRun: undefined }),
+  commandState({ type: 'PG_ASSIGN', state, params: { eventId: E, primaryPg: 'TOSS' }, delivery, dryRun: undefined }),
+];
+const deliveryOf = (status) => applyCheck(status, status === 'CONFIRMED' ? { ackedCount: 1, targetCount: 1 } : { ackedCount: 0, targetCount: 1, unackedTargets: ['pod-0:-'] });
+
+async function cardAs(detail, { role, layout }) {
+  const { commandCardState } = await import('../../model/card-state.ts');
+  const { CommandCard } = await import('./CommandCard.tsx');
+  const state = commandCardState(detail, { nowMs: SEEN + 60_000, dispatchSeenAtMs: SEEN });
+  return renderToString(
+    createElement(MemoryRouter, { initialEntries: [`/commands?event=${E}`] }, createElement(CommandCard, { detail, state, role, layout, onApprove: noop, onReject: noop, onRetry: noop, onRevert: noop })),
+  );
+}
+/** 보이는 글이 정확히 '되돌리기'인 <button>들(속성과 함께) */
+const revertButtons = (html) =>
+  [...html.matchAll(/<button(\s[^>]*)?>([\s\S]*?)<\/button>/g)]
+    .map((m) => ({ attrs: m[1] ?? '', text: textOf(m[2]) }))
+    .filter((b) => b.text === '되돌리기');
+
+test('F025-CARD ⑥ C-T54 ④-4 ① ACKED 설정형 명령(명령 9 후기 끄기·명령 12 결제사 지정) 카드는 적용 확인 다섯 값 모두에서 operator·commander(데스크톱·태블릿)에게 눌리는 되돌리기 단추 하나를 보인다', async () => {
+  const wrong = [];
+  for (const status of APPLY_STATUSES) {
+    for (const detail of settingCommands('ACKED', deliveryOf(status))) {
+      for (const role of ['operator', 'commander']) {
+        for (const layout of ['desktop', 'tablet']) {
+          const found = revertButtons(await cardAs(detail, { role, layout }));
+          const live = found.filter((b) => !/\sdisabled(?:=|\s|$)/.test(b.attrs) && !/aria-disabled="true"/.test(b.attrs));
+          if (found.length !== 1 || live.length !== 1) wrong.push(`${detail.type}·${status}·${role}·${layout}: 되돌리기 단추 ${found.length}개(눌리는 것 ${live.length}개)`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(wrong, [], `되돌리기 단추가 하나가 아닌 경우 ${wrong.length}/40`);
+});
+
+test('F025-CARD ⑥ C-T54 ④-4 ② 같은 카드라도 viewer·휴대폰 배치와 ACKED가 아닌(REVERTED) 명령에는 되돌리기 단추가 없다', async () => {
+  const wrong = [];
+  // 카드가 그려졌는데 단추만 없는지 본다(아무것도 그리지 않아 통과하지 않게)
+  const check = (html, label) => {
+    if (!/<article[^>]*aria-label="명령 /.test(html)) wrong.push(`${label}: 카드가 그려지지 않았다`);
+    const n = revertButtons(html).length;
+    if (n !== 0) wrong.push(`${label}: 되돌리기 단추 ${n}개`);
+  };
+  for (const status of APPLY_STATUSES) {
+    for (const detail of settingCommands('ACKED', deliveryOf(status))) {
+      for (const [role, layout] of [
+        ['viewer', 'desktop'],
+        ['operator', 'phone'],
+        ['commander', 'phone'],
+      ]) {
+        check(await cardAs(detail, { role, layout }), `${detail.type}·${status}·${role}·${layout}`);
+      }
+    }
+    for (const detail of settingCommands('REVERTED', deliveryOf(status))) {
+      check(await cardAs(detail, { role: 'commander', layout: 'desktop' }), `${detail.type}·REVERTED·${status}·commander·desktop`);
+    }
+  }
+  assert.deepEqual(wrong, []);
+});
+
 test('F025-CARD ⑤ C-T54 [ASVS v5.0.0-1.2.1] 못 미친 파드 이름의 HTML은 글자로 그려지고 요소가 생기지 않는다', async () => {
   const IMG = '<img src=x onerror=alert(1)>';
   const html = await card(logLevel('ACKED', applyCheck('UNCONFIRMED', { ackedCount: 0, targetCount: 1, unackedTargets: [`${IMG}:-`] })));
