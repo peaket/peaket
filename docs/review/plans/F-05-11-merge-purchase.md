@@ -293,6 +293,32 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
   - **T12 ①~③**: 파일이 없다는 단언 실패.
 - 그 밖에 적을 것: 바꾼 시험 파일, 돌린 명령, 시험 수·실패 수·까닭 한 줄(출력 붙여 넣기 금지), 시험이 §4와 다르게 정한 모양.
 
+### 결과(시험 담당 claude-purchase-merge-test, claude-opus-5-5, 2026-12-05)
+
+기준 트리는 계획 커밋 `901f70bd1`(제품 코드 없음). 이 worktree에는 `node_modules`가 없어 `pnpm install --frozen-lockfile`을 먼저 돌렸고, `pnpm`(pnpm-native)은 막히지 않아 `corepack` 없이 그대로 썼다. 의존 dist는 `pnpm exec turbo run build --filter=@peaket/purchase-svc^...`(4개, 캐시)로 만들었다. 통합 시험은 Docker 잠금(`lock.sh take docker purchase-merge-test`) 안에서 한 파일씩 돌렸고, 시험이 띄운 컨테이너는 남지 않았다(`docker ps -a`로 확인, 지운 것 없음).
+
+| 파일 | 시험 수 | 명령 | 기준 트리 결과 |
+| --- | --- | --- | --- |
+| `services/purchase-svc/test/account-merge-check-grpc.test.ts`(T1~T7) | 73 | `pnpm --filter @peaket/purchase-svc test test/account-merge-check-grpc.test.ts` | 모듈 없음: `Cannot find module '../src/modules/booking/adapters/memory-account-merge-reads.js'`, 시험 0개 실행(§8.6 7에 따라 실패 증명으로 세지 않음) |
+| `services/purchase-svc/test/account-merge-reads.test.ts`(T8, 계약 `test/account-merge-reads-contract.ts`) | 9 | `… test test/account-merge-reads.test.ts` | 모듈 없음: 같은 메모리 어댑터, 시험 0개 실행 |
+| `services/purchase-svc/test-int/account-merge-reads.int.test.ts`(T9 ①~⑪) | 12 | `pnpm --filter @peaket/purchase-svc test:integration test-int/account-merge-reads.int.test.ts` | 모듈 없음: `Cannot find module '../src/modules/booking/adapters/db/drizzle-account-merge-reads.js'`, 시험 0개 실행. 인덱스 단언(⑨⑩)도 같은 파일이라 돌지 못했다 |
+| `services/purchase-svc/test-int/account-merge-start.int.test.ts`(T10 ①~⑥) | 7 | `… test:integration test-int/account-merge-start.int.test.ts` | **7개 모두 단언 실패**. 심기(원장 행·좌석 Redis 세션 열기·주문·`merged_account`)는 모두 통과했고, 실제 `start()`의 gRPC 포트가 모든 호출에 `UNIMPLEMENTED`로 답했다(대표 글 `expected { code: 'UNIMPLEMENTED', … } to deeply equal { code: 'OK', value: { … } }`). ③은 `UNAUTHENTICATED` 대신 `UNIMPLEMENTED`, ⑤는 `INTERNAL` 대신 `UNIMPLEMENTED`. ②는 identity 클라이언트를 부르기 전 같은 상태의 날 응답 확인(연결 데우기)에서 `UNIMPLEMENTED`로 먼저 실패했다(구현 뒤에는 그다음 단언이 identity `GrpcMergeChecker`·`mapBlocks`를 본다). ⑥도 기준 단언(세션이 살아 있어 막음)에서 먼저 실패 |
+| `services/purchase-svc/test/account-merge-start-wiring.test.ts`(T11 ①) | 1 | `… test test/account-merge-start-wiring.test.ts` | **1개 단언 실패**: `accountMergeCheckPackage().AccountMergeCheckService.service: expected -1 to be greater than -1`. 앞의 도구 확인(탈퇴 참여자는 `if (database)` 안, 예매 제한은 밖)은 통과했다 |
+| `services/purchase-svc/test/migration-0049.test.ts`(T12 ①~③) | 3 | `… test test/migration-0049.test.ts` | **3개 모두 단언 실패**: ① `migrations/0049_seat_hold_account_held_idx.sql: expected false to be true` ② journal 태그 목록에 `0049_seat_hold_account_held_idx` 없음 ③ `schema.ts`가 `index('seat_hold_account_held_idx').on(t.accountId, t.heldAt)`와 맞지 않음 |
+| `services/purchase-svc/test/account-merge-grpc.ts` | (도우미) | — | 계약 `purchaseV1Account`에서 만든 서비스 정의·한 번 부르기·사유 글자 |
+
+- 합계 105개(단위 86, 통합 19). 실패 증명은 T10 7개·T11 1개·T12 3개, 나머지는 모듈 없음.
+- `pnpm lint` 통과, `python -I -X utf8 tools/doc-check/check_all.py` 오류 0(경고 14, 이 묶음과 무관). 타입 검사(`tsc --noEmit`)의 오류는 새 모듈이 없어서 생기는 TS2307과 그 때문에 처리기 인자 형을 모르는 TS7006뿐이다.
+- 계획 밖으로 더한 시험(같은 판정의 반대쪽): T1-⑥ 둘째(같은 회차 산 행 셋), T4-③에 대표 계정에 앞서 합쳐진 계정 Y, T4-④ 둘째(흡수 계정에 앞서 합쳐진 X의 결제 대기 주문은 수에는 들지만 블록은 아님, §3 4 [가정]), T7-① 기준(실패를 넣지 않은 같은 상태는 OK와 세 사유).
+- §4 공개 인터페이스는 그대로 썼다(파일 경로로 가져옴). 시험 쪽에서 정한 모양:
+  1. 계정 묶음 포트(`MergedAccounts`)의 메모리 짝이 src에 없어, 단위 시험 파일 안에 포트를 `implements`한 `MemoryMergedAccounts`(최종 대표 + 그 대표에 흡수된 계정 오름차순, `DrizzleMergedAccounts` 계약대로)를 두었다(본보기 `test/order-history-http.test.ts`의 `FakeMergedAccounts`). 진짜 `DrizzleMergedAccounts` 경로는 T10 ①②가 `merged_account` 행으로 본다. 이 짝의 계약 시험은 따로 두지 않았다(시험 리뷰가 볼 것).
+  2. T1~T7은 ticket 본보기처럼 루프백 빈 포트에 실제 grpc-js 서버를 띄운다(`// real-time:` 예외 표기). 세션 저장소는 inventory `MemoryPurchaseSessionStore`를 그대로 쓰고, 지금보다 30분 앞의 가짜 시계로 세션을 연 뒤 부르기 직전에 지금으로 옮긴다(최대 체류 = 지금인 세션도 키는 남아 있어 M7을 가른다).
+  3. T9의 주문 심기는 `order-fixtures.ts`의 전이 함수가 아니라 `withdrawal-participant.int.test.ts`의 `order()`와 같은 꼴(주문 행 + 첫 이력 행을 한 트랜잭션에)로 했다. 원장 행은 SQL `insert into seat_hold`, 회차 ID는 이번 달 파티션에 드는 UUIDv7.
+  4. T9-⑩은 새 달 파티션(가짜 시계로 약 1년 뒤)에 더해, 인덱스를 지우고 이 마이그레이션 파일의 문장(실행기 `readMigrationFiles`가 읽은 그대로)을 파티션이 이미 있는 표에 다시 돌린 뒤에도 파티션마다 이어지는지 본다. 새 DB에서는 `afterMigrate`가 마이그레이션 뒤에 파티션을 만들어 '이미 있던 파티션'(운영 DB의 모양)을 따로 만들어야 M18을 잡기 때문이다. 파일은 이름 끝(`_seat_hold_account_held_idx.sql`)으로 찾아 번호가 바뀌어도 된다.
+  5. T9-⑪은 `pg_sleep` 없이 다른 연결의 열린 트랜잭션이 `seat_hold`·`purchase_order`를 `access exclusive`로 잠근 동안 `statementTimeoutMs: 1` 어댑터의 네 읽기가 각각 오류 원인 사슬에 `57014`(문장 시간 초과)를 갖고 던지는지 본다. 빠른 인덱스 질의는 잠금 없이 1ms 안에 끝날 수 있어 잠금이 없으면 결정적으로 실패하지 않는다. 한도가 없는 구현은 잠금을 기다리다 시험 시간 한도(30초)로 실패한다.
+  6. T12-①의 문장 모양은 `CREATE INDEX IF NOT EXISTS "seat_hold_account_held_idx" ON "seat_hold" [USING btree ]("account_id",[ ]"held_at")` 하나로 고정했다(drizzle-kit 꼴). 번호가 0049가 아니게 되면(D-2 '번호는 구현 직전 다시 확인') 시험 담당이 `Fix-By: test`로 이 시험의 `STEM`과 파일 이름을 바꾼다.
+- 시험 이의: 없음(§4와 다르게 쓴 이름·모양 없음).
+
 ## 리뷰
 
 ### 시험 리뷰
@@ -312,3 +338,4 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-purchase-merge-plan | claude-opus-5-5 | 2026-12-05T04:55+09:00 | 2026-12-05T05:27+09:00 |
+| test | claude-purchase-merge-test | claude-opus-5-5 | 2026-12-05T05:35+09:00 | 2026-12-05T06:10+09:00 |
