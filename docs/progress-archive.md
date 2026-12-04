@@ -862,6 +862,7 @@
 
 ## 7. 갈래 5 진행 로그의 지난 줄(2026-11-23 옮김)
 
+- 2026-12-05 R-884: **F-04-5 — OPS-230 남은 몫: 실시간 대비 대조·장부 파이썬 시험 읽기**(갈래 wave2-ledger, B). 마감 실행기가 R0~R3마다 `rt.v_cumulative`와 골드를 견줘 판매 좌석·금액 차이 0, 퍼널 0.1% 밖이면 그 지표를 `quality_failed`로 넘겨 판정 보류(R3은 정산 대조 뒤에 이어 붙임, 읽기 실패·0줄은 대상 지표 모두 보류). `ledger.mjs`가 `test_*.py` 독스트링 첫 줄을 시험 이름으로 읽는다. F-04-5 장부 범위를 다섯 항목으로 좁혀 `--require` 통과, OPS-230 체크. 단위 34/34·도구 38/38·통합 6/6.
 - 2026-12-05 R-883: **F-03-8-src-a — 자료 원천 서버 identity·purchase**(갈래 wave-console, B). 두 서비스에 `AuthorityDataService`(부르는 쪽 ops-svc만·PERMISSION_DENIED, 범위·상한·금지 칸·로그 규칙, 쪽 넘김), identity 찾기 색인 0044. 단위·Docker 통합 시험 통과. 남은 F-03-8: -src-b(payment·core)·-ops·-stage.
 - 2026-12-05 R-882: **FIX-roles-agrade·FIX-roles-docs — roles-check가 ADR-0381 A등급 구현 리뷰를 본다**(감독 갈래, B등급). `--base` coord.md 적용 시각 뒤에 첫 plan을 쓴 묶음의 `Batch-Grade`·`Review-Of` 꼴과, `Batch-Grade: A` 묶음의 구현 리뷰 구성·차례·`IR-NN 시험 없음`·세션·하위 절(A0~A11)을 도구가 막는다. 시험 126/126. §8.6 세부 줄·손 확인을 맞추고, 나눠 합치는 기능의 뒤 범위도 plan으로 시작해 한 바퀴를 갖추며 하위 절 제목은 `### 시험 리뷰`·`### 구현 리뷰` 글자 그대로라고 적었다. 이미 합친 F-06-4·PRF-175·F-02-5-close·F-03-7-demo·F-05-11-merge는 새 규칙에 걸리지만 고치지 않는다.
 - 2026-12-05 R-881: **F-03-8-canon — 자료 추출 원천 계약·정본**(갈래 wave-console). 자료 주인 넷(identity·purchase·payment·core)의 내부 gRPC `AuthorityDataService`(부르는 쪽 ops-svc만, 메시 허용), 접속기록 추출 전용 자격 `al_authority_reader`(네 칸 SELECT), ADR-0430·C-T77·C-T78·운영 확인 줄. 서버·조립·무대는 다음 묶음.

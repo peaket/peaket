@@ -459,6 +459,13 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 - **해소(2026-12-05)**: 시험 담당 반영 `13227341d`, 시험 리뷰 다시 보기·재고정 `d533255f0`. 그 위에서 구현을 바꾸지 않고 단위 전체 4,782/4,782, `purchase-migration` 통합 88/88로 통과했다.
 - 시험 담당 반영(claude-purchase-merge-test, 2026-12-05, 감독 판단 '둘 다 옳다'): 이의 1은 `test/purchase-schema.test.ts`의 seat_hold 인덱스 기대 둘에 `seat_hold_account_held_idx`(일반, `account_id, held_at`, 조건 없음)를 더하고 시험 이름을 0049 예외에 맞췄으며, `seatStatements`에 0049 문장을 더하고 인덱스 문장 찾기·`canon` 비교가 `IF NOT EXISTS`를 견디게 했다(조건 없는 인덱스는 `where`가 없음을 본다). 지금 작업 트리에서 `pnpm --filter @peaket/purchase-svc test test/purchase-schema.test.ts` 99/99 통과. 이의 2는 `test-int/purchase-migration.int.test.ts`의 `pg_indexes` 기대 목록에 `'seat_hold.seat_hold_account_held_idx'`(`seat_hold_active_key` 앞)와 그 `indexdef`(`USING btree (account_id, held_at)`) 단언을 더했다(통합은 구현 담당이 다시 돌린다).
 
+## kind 확인과 기록(감독 claude-purchase-merge-supervisor, 2026-12-05)
+
+- 구현 리뷰 낮음 IR-01(세션 후보 상한 없음)·IR-02(gRPC 기한을 보지 않음)는 이 묶음에서 고치지 않고 감독 정리 목록으로 넘긴다(감독 결정: 판정은 '합쳐도 됨'이고 평소 영향이 없으며, 전체 감독의 할당량 지시로 반영 한 바퀴를 아낀다). 시험 리뷰 RV-03(T10이 identity-svc 원본을 상대 경로로 가져옴)은 이 기록 커밋이 CLAUDE.md '의존 선언 밖 상대 경로' 줄에 purchase-svc 통합 시험 → identity-svc를 더해 닫는다.
+- kind `lane4-demo`(게이트웨이 19441, Docker 잠금 `purchase-merge-kind`): 이 트리로 `peaket/bundle:demo`를 다시 빌드해 노드에 싣고(`ctr images import`) bundle을 다시 띄운 뒤, 새 파드 안에서 purchase 마이그레이션을 돌려 0049를 적용했다(1개 적용). 재시작으로 사라지는 좌석맵 판 파일 7개(`/tmp/seatmaps`)는 미리 떠 두었다가 같은 크기로 되돌렸다.
+- identity 파드 안에서 identity `mergeCheckersFromEnv`의 세 확인기를 무작위 두 계정으로 직접 불렀다: purchase `{"blocks":[],"counts":{"orders":0}}`(앞서는 UNIMPLEMENTED), ticket `{"blocks":[],"counts":{}}`, core 정상.
+- `PEAKET_DEMO_GATEWAY_BASE_PORT=19441 node --test --test-concurrency=1 --test-timeout=1800000 tools/local/e2e/notify-f061.e2e.mjs`: **5/5 통과**(I-T34 ①, N-T21 ④, **N-T23 ⑥**, **POL-034 ①**, I-T34 ④, 157초). 덧씌우기는 파일 끝에서 되돌렸다(`PEAKET_NOTIFY_STAGE_KEEP` 없음). F-06-1 kind 병합 막힘은 풀렸다. 다만 F-06-1 행·GAT-250 줄에는 T1 `WALLET_OPEN_REMINDER` 예약 생산자가 남아 닫지 않는다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -466,3 +473,5 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 | plan | claude-purchase-merge-plan | claude-opus-5-5 | 2026-12-05T04:55+09:00 | 2026-12-05T05:27+09:00 |
 | test | claude-purchase-merge-test | claude-opus-5-5 | 2026-12-05T05:35+09:00 | 2026-12-05T06:10+09:00 |
 | impl | claude-purchase-merge-impl | claude-opus-5-5 | 2026-12-05T06:12+09:00 | 2026-12-05T06:50+09:00 |
+| review | claude-purchase-merge-test-review | claude-sonnet-5-5 | 2026-12-05T06:03+09:00 | 2026-12-05T06:37+09:00 |
+| review | claude-purchase-merge-impl-review | claude-sonnet-5-5 | 2026-12-05T06:42+09:00 | 2026-12-05T06:45+09:00 |
