@@ -53,10 +53,13 @@ export interface KafkaMskIamAuth {
 }
 export type KafkaAuth = KafkaMskIamAuth;
 
+/** 평문 Kafka를 명시해 받을 수 있는 환경(ADR-0425). 값 없는 평문은 그 가운데 local·ci만이다 */
+const EXPLICIT_PLAINTEXT_ENVS = new Set(['local', 'ci', 'demo']);
+
 /**
- * 환경 값으로 Kafka 인증을 고른다. `PEAKET_KAFKA_AUTH`가 없으면 평문(로컬·CI 브로커), `msk-iam`이면 `PEAKET_KAFKA_MSK_ROLE_ARN`
- * 역할을 세션 이름 `<작업자>-<PEAKET_ENV>`로 맡는다. 서비스의 작업자 이름은 서비스 이름, Outbox 릴레이는 `<서비스>-outbox-relay`다
- * (docs/streaming.md §2.6)
+ * 환경 값으로 Kafka 인증을 고른다. `PEAKET_KAFKA_AUTH`가 없으면 평문(로컬·CI 브로커), `plaintext`면 local·ci·demo에서만 평문
+ * (데모 무대의 평문 로컬 브로커, ADR-0425), `msk-iam`이면 `PEAKET_KAFKA_MSK_ROLE_ARN` 역할을 세션 이름 `<작업자>-<PEAKET_ENV>`로
+ * 맡는다. 서비스의 작업자 이름은 서비스 이름, Outbox 릴레이는 `<서비스>-outbox-relay`다(docs/streaming.md §2.6)
  */
 export function kafkaAuthFromEnv(worker: string, env: Record<string, string | undefined> = process.env): KafkaAuth | undefined {
   const kind = env.PEAKET_KAFKA_AUTH;
@@ -65,9 +68,15 @@ export function kafkaAuthFromEnv(worker: string, env: Record<string, string | un
     // docs/architecture.md §8, 코드 리뷰 2026-11-01)
     if (!env.PEAKET_ENV) throw new Error('PEAKET_ENV가 없어 Kafka 인증을 고를 수 없다');
     if (env.PEAKET_ENV === 'local' || env.PEAKET_ENV === 'ci') return undefined;
-    throw new Error(`PEAKET_ENV=${env.PEAKET_ENV}에서는 PEAKET_KAFKA_AUTH(msk-iam)가 있어야 한다`);
+    const allowed = EXPLICIT_PLAINTEXT_ENVS.has(env.PEAKET_ENV) ? 'msk-iam, 또는 평문 브로커면 plaintext' : 'msk-iam';
+    throw new Error(`PEAKET_ENV=${env.PEAKET_ENV}에서는 PEAKET_KAFKA_AUTH(${allowed})가 있어야 한다`);
   }
-  if (kind !== 'msk-iam') throw new Error(`PEAKET_KAFKA_AUTH는 msk-iam만 받는다: ${kind}`);
+  if (kind === 'plaintext') {
+    // 명시한 평문도 스테이징·운영 등 다른 환경에서는 받지 않는다(전송 구간 암호화 강제, docs/architecture.md §8.3, ADR-0425)
+    if (env.PEAKET_ENV && EXPLICIT_PLAINTEXT_ENVS.has(env.PEAKET_ENV)) return undefined;
+    throw new Error(`PEAKET_KAFKA_AUTH=plaintext는 PEAKET_ENV가 local·ci·demo일 때만 쓴다: PEAKET_ENV=${env.PEAKET_ENV ?? '(없음)'}`);
+  }
+  if (kind !== 'msk-iam') throw new Error(`PEAKET_KAFKA_AUTH는 msk-iam·plaintext만 받는다: ${kind}`);
   const missing = ['PEAKET_KAFKA_MSK_ROLE_ARN', 'AWS_REGION', 'PEAKET_ENV'].filter((k) => !env[k]);
   if (missing.length) throw new Error(`MSK IAM 설정이 비었다: ${missing.join(', ')}`);
   const sessionName = mskSessionName(worker, env.PEAKET_ENV!);
