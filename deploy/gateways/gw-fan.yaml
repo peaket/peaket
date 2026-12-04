@@ -2,7 +2,7 @@
 # docs/features/identity.md §3 '발급자와 검증 규칙', docs/security/authz-matrix.md §5.1, docs/observability.md §6 '신뢰 경계의 추적 문맥'.
 # Envoy Gateway v1.10.0의 API(gateway.envoyproxy.io/v1alpha1)와 Gateway API v1로 쓴다. 값은 정본 값 그대로이고 바꾸면 정본을 먼저 고친다.
 # API 호스트의 HTTPRoute는 생성 파일 gw-fan.routes.yaml에 있다(원천 routes/gw-fan.yaml, node tools/ci/gateway-routes.mjs --write, BUILD_ORDER HOT-410). 여기 남은 HTTPRoute는
-# openapi 밖 경로(앱 서버·queue-files·남은 경로 404·앱 서버 호스트의 TRACE)이고, 정책은 생성 라우트를 이름으로 고른다(상한으로 나뉜 <이름>-2 …도 모두, --check가 본다).
+# openapi 밖 경로(앱 서버·queue-files·남은 경로 404·앱 서버 호스트의 TRACE·좌석 델타 WebSocket gw-fan-seats-stream)이고, 정책은 생성 라우트를 이름으로 고른다(상한으로 나뉜 <이름>-2 …도 모두, --check가 본다).
 # 정적 시험: node --test "deploy/gateways/test/*.test.mjs"
 ---
 # gw-fan: 듣는 호스트(docs/infra.md §4.1 '호스트와 내부 경로'). 리스너마다 호스트 하나, HTTPS만. 인증서 Secret은 운영에서 cert-manager가, 로컬은 cluster.mjs가 만든다
@@ -1110,3 +1110,156 @@ spec:
         checkTyp: true
         tokenCookie: __Secure-peaket_at
         tokenScheme: Bearer
+---
+# gw-fan api: 좌석 델타 WebSocket(docs/infra.md §4.1 '입장 토큰 확인'의 '좌석 델타 WebSocket', ADR-0429 결정 1, BUILD_ORDER HOT-415, 시험 S-T44).
+# openapi 밖 경로(WebSocket 계약은 docs/frontend.md §4.4.1)라 생성기가 아니라 여기에 손으로 둔다. 업그레이드 요청 GET 하나만 realtime-gw로 넘긴다.
+# - 요청 시간 상한을 끈다(오래 여는 연결, docs/infra.md §4.1 '경로별 시간 상한'). 되보내기(retry)는 두지 않는다.
+# - 들어올 때 머리 고치기는 다른 API 라우트와 같다. 하위 프로토콜(입장 토큰)·Origin·Upgrade 머리는 바꾸지 않고 넘긴다(realtime-gw가 다시 확인한다, 결정 6).
+# - 백엔드 Service는 purchase 네임스페이스라 00-common.yaml의 ReferenceGrant peaket-gateways(purchase)가 덮는다.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: gw-fan-seats-stream
+  namespace: envoy-gateway-system
+  labels:
+    peaket.io/auth: token-buy
+spec:
+  parentRefs:
+    - name: gw-fan
+      sectionName: api
+  hostnames:
+    - api.peaket.example
+  rules:
+    - name: seats-stream
+      matches:
+        - path:
+            type: RegularExpression
+            value: /v1/events/[^/]+/seats/stream
+          method: GET
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: x-peaket-app
+                value: web
+              - name: x-forwarded-for
+                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+            remove:
+              - x-peaket-browser-traceparent
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: realtime-gw
+          namespace: purchase
+          port: 8080
+      timeouts:
+        request: 0s
+---
+# gw-fan-seats-stream: 팬 토큰 확인·인가(ticket:buy). 팬 토큰 제공자는 구매 경로(gw-fan-buy-security)와 같은 값이다(ADR-0429 결정 2, docs/security/authz-matrix.md '구매 경로').
+# 교차 출처(cors)·출처 확인(csrf)은 걸지 않는다: WebSocket 핸드셰이크는 GET이고 교차 출처 규칙을 받지 않는다. Origin은 공통 Lua(wsOrigin)가 글자 그대로 본다.
+# 라우트 정책이 게이트웨이 정책을 통째로 덮으므로 이 라우트의 확인은 이 정책이 모두 정한다.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: gw-fan-seats-stream-security
+  namespace: envoy-gateway-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: gw-fan-seats-stream
+  jwt:
+    providers:
+      - name: fan-fan
+        issuer: https://identity.peaket.example
+        audiences:
+          - fan
+        remoteJWKS:
+          uri: http://identity-svc.core.svc.cluster.local:8080/internal/jwks/fan.json
+          backendRefs:
+            - group: ""
+              kind: Service
+              name: identity-svc
+              namespace: core
+              port: 8080
+          cacheDuration: 300s
+        extractFrom:
+          headers:
+            - name: Authorization
+              valuePrefix: "Bearer "
+          cookies:
+            - __Secure-peaket_at
+        claimToHeaders:
+          - header: X-User-Id
+            claim: sub
+          - header: X-Session-Id
+            claim: sid
+          - header: X-User-Aud
+            claim: aud
+          - header: X-User-Scope
+            claim: scope
+          - header: X-User-Pid
+            claim: pid
+          - header: X-User-Pid-Prev
+            claim: pid_prev
+  authorization:
+    defaultAction: Deny
+    rules:
+      - name: ticket-buy
+        action: Allow
+        principal:
+          jwt:
+            provider: fan-fan
+            scopes:
+              - ticket:buy
+---
+# gw-fan-seats-stream: 공통 Lua(docs/infra.md §4.1 '입장 토큰 확인'의 '좌석 델타 WebSocket', ADR-0429 결정 3·4). 차례는 원본 확인·끝단 머리 지우기 →
+# ⓐ Origin(wsOrigin과 글자 그대로, 아니면 403) → ⓑ 팬 토큰 typ(checkTyp) → ⓒ Sec-WebSocket-Protocol의 peaket.auth. 값 하나로 입장 토큰 ①~⑧(admissionFrom: subprotocol,
+# 아니면 401 admission-token-invalid)이고 ⑨(주소의 회차)는 하지 않는다. 그 뒤 위 정책의 팬 토큰 확인(401)·인가(403)다.
+# - 라우트 정책이 게이트웨이 정책(gw-fan-edge)을 통째로 덮으므로 originVerify·tokenCookie·tokenScheme도 함께 싣는다. corsOrigin은 없다(교차 출처를 걸지 않는다).
+# - admissionIssuer: gw-fan-buy-edge와 같은 값(ADR-0288 결정 8). wsOrigin: 소비자 웹 화면 출처(docs/security/asvs/seat-hold.md 4.4.2).
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyExtensionPolicy
+metadata:
+  name: gw-fan-seats-stream-edge
+  namespace: envoy-gateway-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: gw-fan-seats-stream
+  lua:
+    - type: ValueRef
+      valueRef:
+        group: ""
+        kind: ConfigMap
+        name: peaket-gateway-edge-lua
+      filterContext:
+        originVerify: true
+        checkTyp: true
+        tokenCookie: __Secure-peaket_at
+        tokenScheme: Bearer
+        admission: true
+        admissionIssuer: https://queue.peaket.example
+        admissionFrom: subprotocol
+        wsOrigin: https://www.peaket.example
+---
+# gw-fan-seats-stream: 길게 쥐는 라우트의 차단 상한(docs/infra.md §4.1 '게이트웨이 차단 상한'의 '길게 쥐는 라우트', ADR-0429 결정 5).
+# 연결을 쥐는 시간이 동시 연결 수를 정해 게이트웨이 값의 식이 맞지 않으므로 세 칸을 65,536 [가정]으로 올려 사실상 끈다(관제 SSE의 gw-ops-long-hold와 같은 값).
+# 연결 수 덜어 내기는 realtime-gw의 파드 연결 상한(503, ADR-0297 결정 3)이 맡는다. 상한만 올리고 다른 칸은 두지 않아,
+# mergeType: StrategicMerge로 게이트웨이 정책 gw-fan-responses의 응답 고치기(503 Problem·Retry-After 2 등)가 그대로 닿는다.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: gw-fan-long-hold
+  namespace: envoy-gateway-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: gw-fan-seats-stream
+  mergeType: StrategicMerge
+  circuitBreaker:
+    maxConnections: 65536
+    maxParallelRequests: 65536
+    maxPendingRequests: 65536

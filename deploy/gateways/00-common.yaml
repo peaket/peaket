@@ -236,14 +236,23 @@ data:
     --    요청마다 X-Admission-Token을 JWT 확인보다 앞에서 차례 ①~⑨로 본다. ①~⑧에 걸리면 401 admission-token-invalid, ⑨(주소의 회차)는 403이다.
     --    키 목록은 프록시 환경 값 PEAKET_ADMISSION_JWKS(ConfigMap peaket-admission-jwks)다. 없거나 읽지 못하거나 쓸 키가 없거나 확인 중 오류가 나면
     --    모두 거절한다(닫힌 쪽. Envoy는 Lua 오류를 만나면 요청을 그대로 넘기므로 확인 전체를 pcall로 감싼다).
+    --    좌석 델타 WebSocket(admissionFrom이 subprotocol인 라우트 gw-fan-seats-stream, ADR-0429 결정 3·4): X-Admission-Token 대신 Sec-WebSocket-Protocol
+    --    값(머리가 여럿이면 모두)을 쉼표로 나누고 앞뒤 빈칸·탭을 뗀 목록에서 peaket.auth.로 시작하는 값이 정확히 하나여야 하고, 그 뒤의 글로 ①~⑧을 본다.
+    --    ⑨는 하지 않는다(회차가 다른 토큰은 realtime-gw가 맺은 뒤 4403으로 닫는다). 하위 프로토콜 머리는 바꾸지 않고 넘긴다.
+    --    admissionFrom이 subprotocol 밖의 값이면 확인 중 오류처럼 거절한다(401, 닫힌 쪽).
     -- 5. 거절 응답의 교차 출처 머리(ADR-0288 결정 6): corsOrigin을 받은 라우트에서 요청 Origin이 그 값 하나와 같으면 Lua가 낸 401·403에 교차 출처 머리 셋
     --    (Allow-Origin·Allow-Credentials·Expose-Headers)을 단다. Vary: Origin은 달지 않는다: 401에는 gw-fan lateResponseHeaders가 덧붙이고(Lua도 달면 겹친다),
     --    403은 응답 고치기가 머리를 새로 쓰므로 gw-fan-responses의 www 출처 403 고치기가 넷을 고정 값으로 다시 단다(BAT-057 리뷰 반영 R057-1·R057-5).
+    -- 6. 좌석 델타 WebSocket 출처(docs/infra.md §4.1 '입장 토큰 확인'의 '좌석 델타 WebSocket', ADR-0429 결정 3): wsOrigin을 받은 라우트는 1.5(CSRF) 다음,
+    --    2(토큰 유형) 앞에서 Origin 값이 정확히 하나이고 그 출처와 글자 그대로 같은지 본다. 없음·여럿·끝 슬래시·다른 출처는 403이고 백엔드에 닿지 않는다.
+    --    설정 값이 빈 글이거나 확인 중 Lua 오류가 나면 403이다(닫힌 쪽).
     -- 설정(filterContext): originVerify(참이면 1의 견주기를 한다), requireOriginVerify(참이면 1의 견주기가 틀릴 때 403),
     -- checkTyp(참이면 2를 한다, 토큰을 요구하는 라우트), tokenCookie(액세스 쿠키 이름, 없으면 ""), tokenScheme(Authorization 앞말),
     -- opsAllowedIpsEnv(gw-ops 허용 IP 환경 값 이름, 없으면 검사하지 않는다), refreshCookie(지울 리프레시 쿠키 이름, 없으면 ""),
     -- refreshPath(그 쿠키를 넘기는 유일한 갱신 경로), csrfOrigin(CSRF를 볼 화면 출처, 없으면 보지 않는다),
-    -- admission(참이면 4를 한다), admissionIssuer(입장 토큰 발급자 iss), corsOrigin(5의 화면 출처)
+    -- admission(참이면 4를 한다), admissionIssuer(입장 토큰 발급자 iss), corsOrigin(5의 화면 출처),
+    -- admissionFrom(입장 토큰 자리: 없으면 X-Admission-Token, subprotocol이면 Sec-WebSocket-Protocol의 peaket.auth. 값이고 ⑨를 하지 않는다),
+    -- wsOrigin(6의 화면 출처, 좌석 델타 WebSocket 라우트만)
 
     local ORIGIN_VERIFY = "x-peaket-origin-verify"
     local EDGE_PREFIXES = { "cloudfront-viewer-", "x-amzn-waf-" }
@@ -593,6 +602,15 @@ data:
       return origins[1] ~= allowed
     end
 
+    -- 6. 좌석 델타 WebSocket 출처(ADR-0429 결정 3): wsOrigin을 받은 라우트에서 Origin 값이 정확히 하나이고 그 출처와 글자 그대로 같지 않으면 참(403).
+    --    CSRF 확인과 달리 Origin이 없어도 거절한다(브라우저 WebSocket은 늘 Origin을 싣는다). 설정 값이 빈 글이거나 글이 아니면 거절한다(닫힌 쪽)
+    local function ws_origin_denied(headers, ctx)
+      local allowed = setting(ctx, "wsOrigin")
+      if type(allowed) ~= "string" or allowed == "" then return true end
+      local origins = values_of(headers, "origin")
+      return #origins ~= 1 or origins[1] ~= allowed
+    end
+
     local function reject(handle, headers, ctx)
       local extra = cors_headers(headers, ctx)
       extra["www-authenticate"] = 'Bearer error="invalid_token"'
@@ -608,6 +626,9 @@ data:
     local ADMISSION_INVALID = '{"type":"https://peaket.example/problems/admission-token-invalid","title":"입장 확인이 끝났습니다","status":401}'
     local FORBIDDEN = '{"type":"about:blank","title":"Forbidden","status":403}'
     local EVENTS_PREFIX = "/v1/events/"
+    -- 좌석 델타 WebSocket의 입장 토큰 자리(docs/frontend.md §4.4.1: 하위 프로토콜 peaket.seats.v1, peaket.auth.<토큰>, ADR-0429 결정 3)
+    local SUBPROTOCOL_HEADER = "sec-websocket-protocol"
+    local SUBPROTOCOL_AUTH = "peaket.auth."
     -- P-256 공개키의 SubjectPublicKeyInfo DER 앞부분(SEQUENCE{ SEQUENCE{ id-ecPublicKey, prime256v1 }, BIT STRING 04 ‖ x ‖ y })
     local P256_SPKI = string.char(0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01, 0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00, 0x04)
 
@@ -871,10 +892,30 @@ data:
       return string.char(0x30, #r + #s) .. r .. s
     end
 
+    -- 입장 토큰 자리의 값들. admissionFrom이 없으면 X-Admission-Token 머리 값들이다. subprotocol이면 Sec-WebSocket-Protocol 값(머리가 여럿이면 모두)을
+    -- 쉼표로 나누고 앞뒤 빈칸·탭을 뗀 목록에서 peaket.auth.로 시작하는 값마다 그 뒤의 글이다(평문 찾기만 쓴다, 되짚기 없음). 그 밖의 설정 값은 오류(거절)
+    local function admission_values(headers, ctx)
+      local from = setting(ctx, "admissionFrom")
+      if from == nil then return values_of(headers, ADMISSION_HEADER) end
+      if from ~= "subprotocol" then error("unknown admissionFrom") end
+      local out = {}
+      for _, header in ipairs(values_of(headers, SUBPROTOCOL_HEADER)) do
+        local pos = 1
+        while pos <= #header + 1 do
+          local comma = string.find(header, ",", pos, true)
+          local item = trim(string.sub(header, pos, (comma or (#header + 1)) - 1))
+          if string.sub(item, 1, #SUBPROTOCOL_AUTH) == SUBPROTOCOL_AUTH then out[#out + 1] = string.sub(item, #SUBPROTOCOL_AUTH + 1) end
+          if comma == nil then break end
+          pos = comma + 1
+        end
+      end
+      return out
+    end
+
     -- 차례 ①~⑨. 통과면 nil, 아니면 401 또는 403
     local function admission_check(handle, headers, ctx)
-      -- ① 값이 정확히 하나이고 2,048자 이하의 JWT 꼴
-      local values = values_of(headers, ADMISSION_HEADER)
+      -- ① 값이 정확히 하나이고 2,048자 이하의 JWT 꼴(자리는 admissionFrom이 정한다: X-Admission-Token 또는 하위 프로토콜의 peaket.auth. 값)
+      local values = admission_values(headers, ctx)
       if #values ~= 1 then return 401 end
       local jwt = values[1]
       if #jwt > ADMISSION_MAX or string.find(jwt, JWT_FORM) == nil then return 401 end
@@ -915,6 +956,8 @@ data:
       -- ⑧ 정수 exp와 지금(초) < exp
       local exp = int_of(body.exp)
       if exp == nil or not (now_s < exp) then return 401 end
+      -- 하위 프로토콜 자리(좌석 델타 WebSocket)는 ⑨를 하지 않는다: 회차가 다른 토큰은 realtime-gw가 맺은 뒤 4403 bad event로 닫는다(ADR-0429 결정 4)
+      if setting(ctx, "admissionFrom") == "subprotocol" then return nil end
       -- ⑨ 주소가 /v1/events/{eventId}/로 시작하면 eventId = event(글자 그대로)
       local path = string.match(headers:get(":path") or "", "^[^?#]*") or ""
       if string.sub(path, 1, #EVENTS_PREFIX) == EVENTS_PREFIX then
@@ -971,6 +1014,11 @@ data:
       -- CSRF 출처는 글자 그대로 견준다(Envoy csrf 필터가 끝 슬래시를 떼는 것을 덮는다, BAT-045 리뷰 W-02)
       if csrf_origin_denied(handle, headers, ctx) then
         return handle:respond(direct_headers("403"), FORBIDDEN)
+      end
+      -- 좌석 델타 WebSocket의 출처는 토큰 확인보다 먼저 글자 그대로 견준다(ADR-0429 결정 3). 확인 중 Lua 오류도 거절로 바꾼다
+      if setting(ctx, "wsOrigin") ~= nil then
+        local ok, denied = pcall(ws_origin_denied, headers, ctx)
+        if not ok or denied then return handle:respond(direct_headers("403"), FORBIDDEN) end
       end
       -- 리프레시 쿠키는 갱신 경로 밖으로 넘기지 않는다(깊은 방어, I-T46 ⑤)
       rewrite_cookies(headers, ctx)
