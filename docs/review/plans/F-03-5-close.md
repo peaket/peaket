@@ -334,6 +334,20 @@ roles-check는 구현 커밋이 시험 파일(`*.test.*`·`*.spec.*`·`test/`·`
 
 시작 2026-12-04T11:18+09:00, 끝 2026-12-04T11:19+09:00.
 
+### 시험 고침 리뷰(결정 3 고침, 2026-12-04, claude-console-F-03-5-test-review)
+
+**판정: 통과 → 시험 고정.** 대상은 `84d08a5ff`의 T17 ③ 대체 텍스트 대목 하나다. Docker가 필요한 시험이라 돌리지 않고 코드와 정본만 대조했다.
+
+- 정본 일치: 빈 값 `alt: ''` → `[400, 'about:blank']`(`docs/api/guidelines.md` '요청 검사 실패', 계약 `alt` 최소 1자를 플랫폼 요청 검사가 먼저 거절, 실제 서버 관찰과 같음). 공백뿐 `alt: '   '` → `[400, 'invalid-body']`(`home-layout/domain/home-layout.ts` `text()`가 다듬은 뒤 길이 1 미만을 `INVALID_BODY`로 던짐). `problemType()`은 문제 종류 주소 앞머리만 지워 `about:blank`가 그대로 비교된다.
+- 틀린 구현을 잡는다: 공백 값을 받아 저장하면 200이라 실패하고 판 단언도 실패한다. 두 값이 같은 type을 내거나 빈 값이 요청 검사를 건너뛰어 `invalid-body`가 되어도 실패한다. 화면 단추 `aria-disabled` 단언은 그대로다.
+- 판 그대로 확인이 두 PUT 각각 바로 뒤에 있고, 뒤따르는 viewer·동시 저장 대목의 기준도 `v`로 유지된다. 파일 머리 정본 주석도 고침에 맞다.
+
+| ID | 심각도 | 자리 | 지적 | Fix-By |
+| --- | --- | --- | --- | --- |
+| TR-08 | 참고 | `notices-actual.spec.mjs` ③ 대체 텍스트 대목 | 빈 값의 `about:blank`는 플랫폼 요청 검사 응답이라 구현 쪽 변경은 필요 없다. 정본 C-T29 문구가 두 경우를 모두 적는지만 구현이 확인한다 | 없음(참고) |
+
+시작 2026-12-04T13:14+09:00, 끝 2026-12-04T13:15+09:00.
+
 ## 검증
 
 (검증 담당이 채운다)
@@ -344,5 +358,5 @@ roles-check는 구현 커밋이 시험 파일(`*.test.*`·`*.spec.*`·`test/`·`
 | --- | --- | --- | --- | --- |
 | plan | claude-console-F-03-5-plan | claude-opus-5-5 | 2026-12-04T07:42+09:00 | 2026-12-04T08:11+09:00 |
 | test | claude-console-F-03-5-test | claude-opus-5-5 | 2026-12-04T08:11+09:00 | 2026-12-04T09:06+09:00 |
-| review | claude-console-F-03-5-test-review | claude-sonnet-5-5 | 2026-12-04T09:06+09:00 | 2026-12-04T11:19+09:00 |
+| review | claude-console-F-03-5-test-review | claude-sonnet-5-5 | 2026-12-04T09:06+09:00 | 2026-12-04T13:15+09:00 |
 | impl | claude-console-F-03-5-impl | claude-opus-5-5 | 2026-12-04T09:15+09:00 | 2026-12-04T13:12+09:00 |
