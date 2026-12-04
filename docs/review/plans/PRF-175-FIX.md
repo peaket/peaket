@@ -113,7 +113,7 @@ op = `services/ops-svc/src/modules`, pu = `services/purchase-svc/src/modules`.
 - 돌린 명령(결과 수): `pnpm --filter @peaket/ops-svc test test/prf175fix-case-system-refund.test.ts test/prf175fix-cancellation-decision.test.ts test/approval-basis-http-ports.test.ts` 16개 가운데 실패 14·통과 2(FX-03 세부 2, FX-06 세부 2). `pnpm --filter @peaket/console-host exec node --test src/pages/cs-inbox/model/live-system-refund.test.mjs` 3개 가운데 실패 2·통과 1. `pnpm --filter @peaket/purchase-svc test test/prf175-charged-closed-case.test.ts` 53 통과(새 6, 옛 메모리 짝으로는 FX-10 세부 4·5 실패 2를 먼저 봄). 타입 검사 `pnpm --filter @peaket/ops-svc exec tsc --noEmit`·`@peaket/purchase-svc`는 이 묶음 파일 오류 0(남은 오류는 F-06-4 시험 파일 `appeal-account-purge`·`restriction-*`·`abuse-flag`뿐), console의 `.mjs`는 타입 검사 범위 밖이다.
 - 장애 주입: FX-03은 `vi.spyOn(MemoryCsCaseStore.prototype, 'update')`·`vi.spyOn(MemoryApprovalLifecycleStore.prototype, 'insert')`를 `mockRejectedValueOnce`(pg 57P01 모양)로 한 번만 던지게 하고 `afterEach(vi.restoreAllMocks)`로 되돌린다. 업무 로직(받는 층·`CsCases`·`ApprovalLifecycle`)은 진짜다.
 - 로컬 포트: FX-05·06의 ops 단위 시험은 `HttpApprovalLifecyclePorts`가 주소만 받아 127.0.0.1 로컬 HTTP 서버를 연다(`// real-time:` 예외 표기, `fan-lookup-cases.test.ts`와 같은 꼴).
-- **통합 실패 확인 대기**(FX-02 세부 4, FX-04, FX-05 세부 1, FX-06 세부 1, FX-10 Drizzle 짝, FX-12): 단위 시험 커밋 뒤 Docker 잠금(`bash D:/ticketpass-locks/lock.sh take docker wave-cs-prf175fix-test`)을 한 번 부른다. 돌릴 명령은 `pnpm exec turbo run build --filter=@peaket/purchase-svc^... --filter=@peaket/ops-svc^...` 뒤 `pnpm --filter @peaket/purchase-svc test:integration test-int/prf175fix-approval-refund.int.test.ts test-int/charged-closed-case.int.test.ts`, `pnpm --filter @peaket/ops-svc test:integration test-int/case-system-refund.int.test.ts`다. 세 파일의 타입 검사 오류는 0이다.
+- **통합 실패 확인 대기**(FX-02 세부 4, FX-04, FX-05 세부 1, FX-06 세부 1, FX-10 Drizzle 짝, FX-12): 단위 시험 커밋(bf4e2dac1) 뒤 10:04에 Docker 잠금(`bash D:/ticketpass-locks/lock.sh take docker wave-cs-prf175fix-test`)을 한 번 불렀으나 줄 5번째(자리 주인 `wave-cs-kindcheck`)라 바로 `drop`으로 줄에서 빠졌다. 감독이 부르면 돌릴 명령은 `pnpm exec turbo run build --filter=@peaket/purchase-svc^... --filter=@peaket/ops-svc^...` 뒤 `pnpm --filter @peaket/purchase-svc test:integration test-int/prf175fix-approval-refund.int.test.ts test-int/charged-closed-case.int.test.ts`, `pnpm --filter @peaket/ops-svc test:integration test-int/case-system-refund.int.test.ts`다. 세 파일의 타입 검사 오류는 0이다.
 
 ## 시험 결과
 
@@ -146,4 +146,4 @@ op = `services/ops-svc/src/modules`, pu = `services/purchase-svc/src/modules`.
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-wave-cs-plan-prf175fix | claude-opus-5-5 | 2026-12-04T09:09+09:00 | 2026-12-04T09:30+09:00 |
-| test | claude-wave-cs-test-prf175fix | claude-opus-5-5 | 2026-12-04T09:33+09:00 | 2026-12-04T10:03+09:00 |
+| test | claude-wave-cs-test-prf175fix | claude-opus-5-5 | 2026-12-04T09:33+09:00 | 2026-12-04T10:05+09:00 |
