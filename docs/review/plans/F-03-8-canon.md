@@ -281,7 +281,13 @@ GRANT SELECT(ts, client_ip, user_agent, account_id) ON access_log.access_log TO 
 
 ## 리뷰
 
-(시험 리뷰 담당이 채운다)
+### 시험 리뷰(claude-console-F-03-8-canon-test-review, 2026-12-05 03:58~)
+
+**판정: 통과 — 시험 고정.** 기준 트리 다시 실행: contracts 새 시험 3/3 실패, 메시 29개 중 통과 25·실패 4(④·MS-03·MS-08·MS-09, T3M-01 통과), 접속기록·문서 14개 중 통과 11·실패 3(⑤⑥⑦). ①~⑦이 계획 §5와 정본 자리를 모두 덮고 M1~M8·M10을 잡는다(M9는 `gen:check` 게이트). 시험 담당이 넓힌 셋(⑤ⓓ 표 전체 SELECT 막기, ⑦ 정본 자리 글, ② 맨 위 이름 정확 일치)은 C-3·C-4·C-2와 §4.1 '메시지 표가 파일의 전부'에 근거가 있다. ⑤ⓒ 막음 줄 하나는 기존 `expectBlocked` 공통 규칙, ⑥ `service` 바로 위 주석은 §4.1과 기존 proto(`fraud_cancellation.proto:11`) 꼴. 메시 옛 시험이 함께 실패하는 것은 시험 정본 `GRPC` 표가 proto와 짝이라 뜻한 결과.
+
+- TR-01(낮음, 구현 안내로 충분): ⑥ 주석은 `// 부르는 쪽: ops-svc만(…)` 꼴로 쓴다 — 쉼표로 이어 쓰면 다른 부르는 쪽으로 보고 실패한다.
+- TR-02(참고): ⑦은 data.md 예외 문단의 글자만 본다 — 뜻은 검증·구현이 읽어 확인.
+- TR-03(참고): ②와 ④가 proto 메서드 차례를 함께 잠근다(의도한 이중 잠금).
 
 ## 시험 결과
 
@@ -297,3 +303,4 @@ GRANT SELECT(ts, client_ip, user_agent, account_id) ON access_log.access_log TO 
 | --- | --- | --- | --- | --- |
 | plan | claude-console-F-03-8-canon-plan | claude-opus-5-5 | 2026-12-05T03:26+09:00 | 2026-12-05T03:44+09:00 |
 | test | claude-console-F-03-8-canon-test | claude-opus-5-5 | 2026-12-05T03:45+09:00 | 2026-12-05T03:58+09:00 |
+| review | claude-console-F-03-8-canon-test-review | claude-sonnet-5-5 | 2026-12-05T03:58+09:00 | 2026-12-05T03:59+09:00 |
