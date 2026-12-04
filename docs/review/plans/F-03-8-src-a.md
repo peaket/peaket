@@ -326,7 +326,12 @@
 
 ## 시험 결과
 
-(구현 담당이 채운다)
+구현 담당(`claude-console-F-03-8-src-a-impl`, 2026-12-05, 기준 `d6e113d19`). 고정 시험 파일은 고치지 않았다. 두 서비스에 `src/modules/authority-data/`(도메인 → 유스케이스 → 받는 층, DB·메모리 저장소, `index.ts`)를 두고 identity `main.ts`·purchase `start.ts`(`if (database)` 안)에 서비스 묶음 하나씩 더했다(가로채기 목록 `internal.services`는 그대로, S-2 (가)). identity 마이그레이션 `0044_authority_subject_lookup.sql`(식 색인 둘, 저널 등록, 2026-12-05 develop 마지막 번호 0043 확인)과 Squawk 예외(`tools/ci/squawk-exceptions.json`, 0040·ops 0060과 같은 트랜잭션 안 색인 까닭)를 더했다.
+
+1. **게이트 결과**: 의존 dist build 4/4(캐시). typecheck identity·purchase·ops-svc 13/13 통과. 단위 identity 78파일 849/849(첫 전체 실행은 몰림으로 `terminated-session-consume` 하나가 5초 시간 초과 — 이 묶음과 무관, 혼자 1/1·다시 전체 849/849), purchase 189파일 4692/4692. 새 단위 시험 identity 9/9·purchase 8/8. 통합(Docker 잠금): identity `authority-data` 7/7, purchase `authority-data` 4/4, identity `n1-compat` 4/4. ESLint 바뀐 경로·`pnpm lint` 0. `migration-check` check·roles·n1(0044) 0, squawk(2.74.0 이미지, 0044) 0 — 날 결과는 `require-concurrent-index-creation` 둘뿐이고 예외로 통과. 장부: 보안 표 구절 전후 상태 수가 같고, 바뀐 것은 C-T77 ①~④ 빈칸 → 자동 시험(control-tower 빈칸 62 → 58)뿐, `--check` 0. 문서 점검 오류 1·경고 14(오류는 이 파일 3행의 `F-03-8-src-b.md` 없는 경로로 기준 트리부터 있던 것), `records.mjs --check`·`mesh-policies --check`·`contracts gen:check` 0. `node --test` migration-check·ledger 49/49.
+2. **데드라인(§3.6, 고정 시험 없음)**: 일회용 통합 시험(작업 폴더 안에 두고 돌린 뒤 지움)으로 확인했다. 다른 연결이 `account`에 ACCESS EXCLUSIVE 잠금을 쥔 채 ① 저장소를 `statementTimeoutMs: 300`으로 직접 부르면 `AuthorityReadTimeout`, ② 처리기를 실제 포트에 올려 클라이언트 데드라인 10초로 셈을 부르면 약 5초(상한 5,000ms) 뒤 `DEADLINE_EXCEEDED`이고 오류 줄 `code`는 `STATEMENT_TIMEOUT`(1/1 통과). 그 밖 저장소 오류 → `INTERNAL`은 고정 단위 시험 ④ 로그가 본다. 남은 시간이 없으면 저장소를 부르지 않고 `DEADLINE_EXCEEDED`다.
+3. **계획과 다르게 한 것·정한 세부**: ⓐ 커서 시각 `t`는 밀리초가 아니라 **마이크로초**다(DB `created_at` 정밀도 그대로라 같은 시각 묶음이 쪽 경계에서 겹치거나 빠지지 않는다). 기간·응답 시각도 마이크로초로 다룬다(요청 Timestamp의 나노초 아래 셋은 버림). ⓑ `docs/security/asvs/auth.md`에는 13.2.2·16.2.5 행이 없어 8.2.2 행 하나에만 '서버 구현' 구절(로그 규칙 포함)을 넣었다(새 행을 만들지 않았다). 구절에는 장부 코드 영역이 바뀌지 않게 서비스 이름·경로를 넣지 않았다. ⓒ 예매자 칸(BUYER_INFO)의 '이름이나 전화가 있다'는 빈 글도 없음으로 본다. ⓓ DB 뽑기는 항목에 필요한 칸만 읽는다(예매 내역은 예매자 칸을, 예매자 칸은 회차·상태·금액을 읽지 않는다). ⓔ 잇기의 병합 묶음은 `account_merge` 한 단계(대표와 그 흡수 계정)다. ⓕ `services/README.md` 선택 줄은 다른 갈래와 겹쳐 넣지 않았다.
+4. **시험 이의**: 없다.
 
 ## 검증
 
@@ -340,3 +345,4 @@
 | test | claude-console-F-03-8-src-a-test | claude-opus-5-5 | 2026-12-05T05:12+09:00 | 2026-12-05T05:36+09:00 |
 | review | claude-console-F-03-8-src-a-test-review | claude-sonnet-5-5 | 2026-12-05T05:32+09:00 | 2026-12-05T05:33+09:00 |
 | review | claude-console-F-03-8-src-a-test-review | claude-sonnet-5-5 | 2026-12-05T05:35+09:00 | 2026-12-05T05:36+09:00 |
+| impl | claude-console-F-03-8-src-a-impl | claude-opus-5-5 | 2026-12-05T05:36+09:00 | 2026-12-05T06:05+09:00 |
