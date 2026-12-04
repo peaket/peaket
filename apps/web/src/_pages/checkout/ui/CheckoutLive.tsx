@@ -5,11 +5,14 @@ import type { PurchaseSigner } from '@peaket/api-client/purchase';
 import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { PaymentReturnCard, sendPaymentAttempt } from '@/entities/payment';
 import { formatWon } from '@/entities/production';
+import { checkoutLockWarning } from '@/entities/appeal';
+import { ORIGINS } from '@/shared/config/origins';
 import { holdClock } from '@/shared/lib/hold-clock';
 import { AppShell } from '@/widgets/app-shell';
 import { buyerErrors, gradeLines, orderIdempotencyKey, orderOutcome, ORDER_CONSENT_VERSION, readCheckoutRefs, roundText, type OrderOutcome, type StoredAdmissionRef } from '../model/order';
 import type { PayMethod } from '../model/payment-attempt';
 import type { AttemptFlow, AttemptProblem, AttemptView } from '../model/attempt-flow';
+import { loadCheckoutFraudLock, lockExpiresText } from '../model/fraud-lock';
 import { sendOrder } from '../model/order-send';
 import type { PayMode } from '../model/view';
 import { CheckoutConsentProvider, PayAction, useCheckoutConsent } from './CheckoutClient';
@@ -332,6 +335,19 @@ function Ready({ eventId, hold, event, seatsHref, expired, setExpired, setPhase,
   const nameRef = useRef<HTMLInputElement>(null);
   const phoneRef = useRef<HTMLInputElement>(null);
 
+  // 이 회차 양도 잠금 안내: 늦게 와도 안내만 더할 뿐 결제를 막지 않는다. 실패하면 안내 없이 둔다(d5 §5.11)
+  const [found, setFound] = useState<{ lockExpiresAt: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void loadCheckoutFraudLock((input, init) => fetch(`${ORIGINS.api}${String(input)}`, { ...init, credentials: 'include' }), eventId).then((r) => {
+      if (live && r) setFound(r);
+    });
+    return () => {
+      live = false;
+    };
+  }, [eventId]);
+  const lockWarningText = found ? checkoutLockWarning(lockExpiresText(found.lockExpiresAt)) : null;
+
   const seats = useMemo(() => hold.seats ?? [], [hold.seats]);
   const total = hold.totalAmount ?? seats.reduce((n, s) => n + s.price, 0);
   const totalText = formatWon(total);
@@ -646,6 +662,14 @@ function Ready({ eventId, hold, event, seatsHref, expired, setExpired, setPhase,
                 ) : null}
               </div>
             </>
+          }
+          lockNote={
+            lockWarningText ? (
+              <div className="banner banner-warning" role="note">
+                <i className="ic ic-lock" aria-hidden="true" />
+                <div className="banner-body">{lockWarningText}</div>
+              </div>
+            ) : null
           }
           payment={
             <section className="col" style={{ gap: 12 }} aria-labelledby="co-pay-h">
