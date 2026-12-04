@@ -73,10 +73,10 @@
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 |---|---|---|---|---|
-| plan | claude-wave3-small-ops080-plan | claude-sonnet-5-5 | 2026-12-05 | 2026-12-05 |
-| test | claude-wave3-small-ops080-test | claude-opus-5-5 | 2026-12-05 | 2026-12-05 |
-| review | claude-wave3-small-ops080-review | claude-sonnet-5-5 | 2026-12-05 | 2026-12-05 |
-| impl | claude-wave3-small-ops080-impl | claude-opus-5-5 | 2026-12-05 | 2026-12-05 |
+| plan | claude-wave3-small-ops080-plan | claude-sonnet-5-5 | 2026-12-05T08:02:30+09:00 | 2026-12-05T08:06:58+09:00 |
+| test | claude-wave3-small-ops080-test | claude-opus-5-5 | 2026-12-05T08:07:20+09:00 | 2026-12-05T08:14:48+09:00 |
+| review | claude-wave3-small-ops080-review | claude-sonnet-5-5 | 2026-12-05T08:10:30+09:00 | 2026-12-05T08:15:20+09:00 |
+| impl | claude-wave3-small-ops080-impl | claude-opus-5-5 | 2026-12-05T08:15:40+09:00 | 2026-12-05T08:19:31+09:00 |
 
 ## 리뷰
 
