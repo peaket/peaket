@@ -365,6 +365,35 @@
 | `python -X utf8 tools/doc-check/check_all.py` | 오류 0, 경고 14(이 묶음 밖·kind 예정 문서) |
 | kind F025-KIND | 미실행(메모리) |
 
+### 구현 리뷰(2026-12-04, claude-console-F-02-5-impl-review)
+
+**판정: 통과** — 고칠 결함 없음, 참고·낮음 지적 셋. 리뷰 대상은 구현 커밋 78dc51467(무대 덧붙임)·1d25c6b4b(질의 `up{app}`·ADR-0365 결정 10·15·결과 기록). Docker를 쓰는 시험은 돌리지 않은 정적 검토다.
+
+- RV-01(참고): TE-02는 제품 결함이 아니다. Kafka를 45초 넘게 멈추면 소비자가 세션 한도로 그룹에서 빠졌다 다시 들어오는 것은 소비자 그룹의 정상 동작이고, 30초 창은 '적용 확인 안 됨'으로 끝나도 결정 14의 1분 다시 보기가 '적용 확인됨'으로 바꾼다(값이 틀리지 않고 일시적으로 '안 됨'이 보일 뿐). 처방은 시험 쪽이다. 운영에서 볼 것은 '재가입이 늦어도 1분 다시 보기가 반드시 돈다'뿐이고 `f025-apply-check` 통합 시험(12/12)이 덮는다.
+- RV-02(참고): TE-01은 제품이 정본대로 동작한 것이다(명령 12는 F-07-4부터 core가 모르는 회차에 404). 시험이 core에 있는 회차를 써야 한다.
+- RV-03(낮음, Fix-By: impl 선택): `stage-apply.mjs` `close()`(514~528행)가 `catch {}`로 오류를 삼킨다. 컨테이너 정리는 끝의 `removeContainersSync`가 하므로 새는 것은 없지만, 릴레이·trust 종료 실패가 로그에 남지 않는다(`log()` 한 줄이면 됨).
+- 확인 1(D-2·TR-01): `observability()`(278~293행)가 `deploy/local/observability.yaml`의 ConfigMap `prometheus-config`·Deployment `prometheus`를 YAML로 읽어 `pods` 작업 `relabel_configs`·`kubernetes_sd_configs`(`role: pod`)와 이미지·태그·다이제스트를 그대로 쓴다(사본 없음, 꼴이 다르면 던짐). 정적 대상 라벨은 `__meta_kubernetes_*`뿐이고 `service` 대상 라벨은 없다(296~305행).
+- 확인 2(플래그·정리): `APPLY_CHECK_ENABLED`가 거짓이면 `createApplyStage`를 싣지 않고, `stage.mjs`의 바뀐 곳(`commander2`, `opsEnvOf`, `assertBuild`, bundle·core Kafka 주소, 제어 경로, `statusView`, 컨테이너 기동, `shutdown`)은 모두 건너뛴다. 정리는 `shutdown`의 `apply.close()`와 `exit` 처리기의 `removeContainersSync()`가 `docker rm -f -v`로 하고(멈춘 컨테이너는 먼저 unpause), 강제 종료 뒤에는 다음 시작의 `removeStaleContainers`가 접두사로 지운다.
+- 확인 3(프로브·ADR): 고침은 한 줄(`up{service}` → `up{app}`)과 주석이고 라벨 검사(`#labelError`, 허용 목록·`PROM_LABEL_VALUE`)는 질의 글 전에 그대로다. `up{app}`은 `deploy/local/observability.yaml` `pods` 작업과 `deploy/platform/observability/prometheus/scrape-slo-fast.yaml`(28행, `app.kubernetes.io/name` → `app`), `docs/observability.md` 374행과 맞는다. 남은 `up{service}` 글은 ADR 까닭 설명·시험 주석·옛 계획 이력뿐이다.
+- 확인 4(보안): 비밀 값은 디스크에 쓰지 않고(가명 키는 메모리, 규칙 파일 `0o600`, Prometheus 설정 임시 폴더는 `finally`에서 지움), Kafka·Prometheus는 `127.0.0.1`에만 연다. 셸 조립 없이 `execFile`·`spawn` 배열 인자만 쓰고, 제어 경로는 불리언만 받는다.
+- 확인 5(기록): 결과 기록·'구현 결과' 문단은 커밋 내용과 맞고 일부 통과·시험 이의 둘·kind 미실행을 그대로 적었다.
+- 확인 6(의존·린트): eslint 세 파일 오류 0, `node --check stage-apply.mjs` 통과, `f025-prometheus-probe.test.ts` 36/36. 무대 도구가 ops-svc·platform `dist`를 읽는 것은 CLAUDE.md의 상대 경로 가져오기 관행 안이다.
+
+시작 2026-12-04T18:21+09:00, 끝 2026-12-04T18:27+09:00.
+
+### 구현 리뷰 2차(2026-12-04, claude-console-F-02-5-impl-review)
+
+**판정: 통과** — 높음·중간 결함 없음, 낮음 하나·참고 둘. 리뷰 대상은 구현 cf30adaaa(되돌리기 단추 회귀 고침)·542419d8e(결과 기록·카드 갈무리·구현 결과 2차). Docker 시험은 돌리지 않았다.
+
+- RV-04(낮음, Fix-By: impl 선택): `revertButton`은 적용 확인 다섯 갈래 전부에 달리고 `revertAvailability`(command-actions.ts 45~54행)는 역할·배치·유형만 본다. 그 갈래는 `detail.state`가 APPROVED·DISPATCHED·ACKED이고 `delivery.kind`가 APPLY_CHECK일 때 골라지므로(card-state.ts 147행) 정본(openapi `createOpsCommandReversion` 'ACKED인 명령만')으로는 APPROVED·DISPATCHED에서 단추가 보일 이론상의 틈이 있다. 서버는 ACKED와 같은 트랜잭션에서 `command_apply_check`를 쓰고(ADR-0365 결정 10) 무대에서도 모두 ACKED 뒤에 보여 실제로 새는 경로는 확인하지 못했다. 막으려면 조건에 `detail.state === 'ACKED'`를 더한다.
+- RV-05(참고): 768px 그림 `f025-apply-unconfirmed-768-chromium.png`(카드 요소 222×533px)의 배지는 넘침 결함이 아니다. 머리 줄 `row between`(gap 8)에서 ds Badge는 `white-space: nowrap`이고 제목 `h3`가 줄바꿈으로 줄어든다. '적용 확인 안 됨' 글자가 모두 보이고 테두리가 그림 가장자리에 붙었을 뿐이다. 768px 카드 열 폭 222px이 d5 §7.3 태블릿 배치 의도와 맞는지는 화면 전체 브라우저 확인에서 본다.
+- RV-06(참고): 결과 기록·'구현 결과 2차'는 실제 결과(console-apply 4/4 8.7분, 회귀 5/5·7/7, 통합 12/12, trace-check C-T54 13개)와 맞고 과장이 없다. 다시 돌려 본 것은 콘솔 단위 7/7뿐이다. (감독: `console-notices-actual`이 다시 찍은 F-03-5 그림 여덟 장은 커밋 전에 되돌려 이 묶음 커밋에 없다.)
+- 확인 1: cf30adaaa는 최소이고 맞다 — 단추를 상수 하나로 빼 `acked`와 적용 확인 다섯 갈래가 같이 쓰고, 승인 대기·되돌림·자동 만료 갈래에는 단추가 새로 생기지 않았다. viewer·휴대폰·REVERTED는 F025-CARD ⑥ ②가 지키고 `apply-status-ui.test.mjs` 7/7. SCR-030 권한(operator·commander, viewer 불가)과 맞는다.
+- 확인 2: ③-3(`UNCONFIRMED@풂+30ms → CONFIRMED@풂+59768ms`)·④-3(`UNCONFIRMED@+35.9s → CONFIRMED@+96.1s`)이 결정 14의 두 번째 길로 일관되게 적혀 있고, kind 미실행·사람 눈 확인 일부만임을 숨기지 않았다.
+- 확인 3: 1차 RV-01(TE-02는 제품 결함 아님)은 시험 리뷰 세 번째(정본 값 없음 → 시험 고침)와 같다.
+
+시작 2026-12-04T19:28+09:00, 끝 2026-12-04T19:29+09:00.
+
 ## 검증
 
 (검증 담당이 채운다. 검증 커밋이 없으면 이 절은 이 줄로 둔다)
@@ -379,4 +408,6 @@
 | impl | claude-console-F-02-5-impl | claude-opus-5-5 | 2026-12-04T17:04+09:00 | 2026-12-04T18:20+09:00 |
 | test | claude-console-F-02-5-test | claude-opus-5-5 | 2026-12-04T18:21+09:00 | 2026-12-04T18:53+09:00 |
 | review | claude-console-F-02-5-test-review | claude-sonnet-5-5 | 2026-12-04T18:53+09:00 | 2026-12-04T18:54+09:00 |
-| impl(2차) | claude-console-F-02-5-impl | claude-opus-5-5 | 2026-12-04T18:55+09:00 | 2026-12-04T19:27+09:00 |
+| impl | claude-console-F-02-5-impl | claude-opus-5-5 | 2026-12-04T18:55+09:00 | 2026-12-04T19:27+09:00 |
+| review | claude-console-F-02-5-impl-review | claude-sonnet-5-5 | 2026-12-04T18:21+09:00 | 2026-12-04T18:27+09:00 |
+| review | claude-console-F-02-5-impl-review | claude-sonnet-5-5 | 2026-12-04T19:28+09:00 | 2026-12-04T19:29+09:00 |
