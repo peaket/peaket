@@ -82,6 +82,9 @@ export const ACCEPTED_KINDS: ReadonlySet<CsCaseKind> = new Set<CsCaseKind>([
   'CONTENT_REPORT',
   // 권리 침해 삭제 요청(F-07-10·F-07-11, POL-044, 정보통신망법 §44의2②). 대상 = 후기 ID, '지체 없이'=1영업일 [가정]
   'RIGHTS_REQUEST',
+  // 고객 취소 남용 표시(F-06-4 남은 몫, ADR-0422 결정 4, transfer-refund §7.1 '남용 표시'). purchase-svc 릴레이가 보낸다. 대상 = 계정 ID,
+  // category CANCEL_COUNT, 확인 1영업일. 건을 처음 열면 남용 제한 쪽이 cs_lead 확인 승인 업무(BOOKING_RESTRICTION)를 만든다(받은 뒤 처리기)
+  'ABUSE_FLAG',
 ]);
 
 /**

@@ -1,0 +1,381 @@
+// 취소 남용 표시의 사람 확인 예매 제한·소명 풀기(F-06-4 남은 몫 2026-12-04, GAT-310, R-T13 ①~⑥, ADR-0422 결정 1·4, FR-061, POL-038 ⑤).
+// 정본: docs/features/transfer-refund.md §3.2 '예매 제한(남용)' 행, §7.1 '남용 표시' 행·'소명이 들어오는 길', §7.2 T14~T16, ADR-0422 결정 4.
+// - 표시: CS 처리함이 남용 표시 건(ABUSE_FLAG, 대상 = 계정)을 열면 flagReceived가 확인 승인 업무 BOOKING_RESTRICTION(reason_code ABUSE_FLAG, 대상 = 건 ID,
+//   요청자 시스템, 승인 cs_lead 1인, 만료 요청 + 5영업일 [가정])을 하나 만든다. 그 계정에 끝나지 않은 ACTIVE 제한(사유 무관)이 이미 있으면 건만 열고 시스템이 바로 해결한다.
+// - 확인(걸기): cs_lead가 재인증해 승인하면 사유 ABUSE 제한(끝 실행 + 30일·소명 기한 실행 + 3일 [가정], confirmed_by 승인자)을 두 곳에 걸고(identity CI 보관은 사유 FRAUD만이라
+//   부르지 않는다) 두 곳 반영 뒤 Done이다. 반영을 기다리면 EXECUTING이고 FraudActions.settleRestrictionExecutions가 같은 마무리를 부른다(ADR-0422 결정 1).
+//   실행 때 그새 생긴 ACTIVE 제한이 있으면 새 제한 없이 DONE이고 건을 같은 메모로 해결한다. 반려도 cs_lead만 하고 제한 없이 건을 해결한다.
+// - 소명(풀기): 사유 ABUSE 제한의 소명을 계정 → 끝남 → 기한 차례로 대조해 SUBMITTED면 풀기 승인 업무(reason_code APPEAL, 대상 = 소명 ID)를 하나 만든다.
+//   cs_lead가 승인하면 LIFTED(판 + 1)로 두 곳에서 풀린 뒤 Done이고 소명 건을 해결한다. 반려하면 제한을 두고 소명 건을 해결한다.
+// - Done의 차례: 건 해결(이미 해결됐으면 그대로) → 승인 DONE(비교 뒤 바꾸기, 한 번만) → 커밋 뒤 화면용 사본·실행 실패 건 닫기(한 번만, 실패는 경고만).
+//   건 해결이 실패하면 승인은 EXECUTING에 남아 다음 마무리가 다시 한다.
+import { randomUUID } from 'node:crypto';
+import type { ApprovalReauthVerifier, OpsActor } from '../../payouts/index.js';
+import { addBusinessDays, weekendOnlyCalendar, type ApprovalFailureCases, type BusinessCalendar } from '../../cases/index.js';
+import { bareProblem } from './bare-problem.js';
+import {
+  ABUSE_APPEAL_DAYS,
+  ABUSE_APPROVAL_BUSINESS_DAYS,
+  ABUSE_RESTRICTION_DAYS,
+  ABUSE_RESTRICTION_REASON_CODE,
+  ALREADY_RESTRICTED_NOTE,
+  SYSTEM_REQUESTER,
+  bookingRestrictionApprovalId,
+  type AbuseCasePort,
+  type AbuseRestrictionRows,
+  type BookingRestrictionApproval,
+  type BookingRestrictionApprovalStore,
+  type BookingRestrictionReason,
+} from '../domain/abuse-restriction.js';
+import type {
+  FraudAppealAccounts,
+  FraudBookingRestrictionView,
+  FraudRestrictionCopies,
+  FraudRestrictionRows,
+  RestrictionExecutionSignals,
+  RestrictionRowOfApproval,
+} from '../domain/ports.js';
+import type { RestrictionDispatch } from './restriction-dispatch.js';
+
+const DAY = 86_400_000;
+/** 예매 제한 승인의 처리 기한 1영업일(transfer-refund §7.1, ADR-0422 결정 1) */
+const EXECUTION_BUSINESS_DAYS = 1;
+const EXECUTION_DEADLINE = 'EXECUTION_DEADLINE';
+const iso = (ms: number): string => new Date(ms).toISOString();
+const APPROVER_ROLE = 'cs_lead';
+const NOTES: Record<BookingRestrictionReason, { done: string; rejected: string }> = {
+  ABUSE_FLAG: { done: '남용 기준을 확인해 예매 제한을 걸었음(시스템이 닫음)', rejected: '남용 표시 확인을 반려해 예매 제한을 걸지 않음(시스템이 닫음)' },
+  APPEAL: { done: '소명을 받아들여 예매 제한을 풀었음(시스템이 닫음)', rejected: '소명을 받아들이지 않아 예매 제한을 유지함(시스템이 닫음)' },
+};
+
+export interface AbuseRestrictionsDeps {
+  readonly approvals: BookingRestrictionApprovalStore;
+  readonly rows: FraudRestrictionRows & AbuseRestrictionRows;
+  /** 보낼 사본(ops 0057). 없으면(메모리 조립) 직접 부르고 실패하면 FAILED다 */
+  readonly restrictionDispatch?: Pick<RestrictionDispatch, 'sendAccount' | 'applied'>;
+  readonly copies: { readonly queue: FraudRestrictionCopies; readonly purchase: FraudRestrictionCopies; readonly view?: FraudBookingRestrictionView };
+  readonly cases: AbuseCasePort;
+  readonly appealAccounts?: FraudAppealAccounts;
+  readonly reauth?: ApprovalReauthVerifier;
+  readonly failureCases?: Pick<ApprovalFailureCases, 'failed' | 'succeeded'>;
+  readonly executionSignals?: RestrictionExecutionSignals;
+  readonly calendar?: BusinessCalendar;
+  readonly now: () => number;
+  readonly log?: { warn(obj: object, msg: string): void };
+}
+
+type Outcome = 'done' | 'waiting' | 'failed';
+
+export class AbuseRestrictions {
+  constructor(private readonly d: AbuseRestrictionsDeps) {}
+
+  get #calendar(): BusinessCalendar {
+    return this.d.calendar ?? weekendOnlyCalendar;
+  }
+
+  /** 남용 표시 건을 받은 뒤(처음 연 건·열린 건): 확인 승인 업무를 하나 만들거나, 이미 제한 중이면 건을 바로 해결한다 */
+  async flagReceived(c: { readonly caseId: string; readonly targetRef: string; readonly status: string }, nowMs: number): Promise<void> {
+    if (c.status === 'RESOLVED') return;
+    const approvalId = bookingRestrictionApprovalId('ABUSE_FLAG', c.caseId);
+    if (await this.d.approvals.get(approvalId)) return;
+    if ((await this.d.rows.activeOfAccount(c.targetRef, nowMs)).length > 0) {
+      // 계정 단위 사본은 판이 큰 하나만 따르므로 짧은 ABUSE가 긴 FRAUD 제한을 덮지 않게 한다(ADR-0422 결정 4)
+      await this.d.cases.resolveAsSystem(c.caseId, ALREADY_RESTRICTED_NOTE, nowMs);
+      return;
+    }
+    await this.#request('ABUSE_FLAG', c.caseId, c.targetRef, '취소 남용 기준(지난 30일 고객 취소 50장) 확인', nowMs);
+  }
+
+  /** 그 제한 ID가 사유 ABUSE 제한이면 그 행(소명 경로가 이쪽으로 넘길지 본다). 아니면 undefined */
+  async abuseRestrictionOf(restrictionId: string): Promise<RestrictionRowOfApproval | undefined> {
+    const row = await this.d.rows.restrictionOf(restrictionId);
+    return row?.reasonCode === ABUSE_RESTRICTION_REASON_CODE ? row : undefined;
+  }
+
+  /** 사유 ABUSE 제한의 소명(core support → ops 내부). 계정 → 끝남 → 기한 차례로 대조하고, 기한 안이면 풀기 승인 업무를 하나 만든다 */
+  async receiveAppeal(row: RestrictionRowOfApproval, body: { appealId: string; accountId: string; submittedAt: string }): Promise<{ result: string }> {
+    if (row.accountId !== body.accountId) throw bareProblem('not-found', 404, '소명 대상을 찾을 수 없습니다');
+    const at = Date.parse(body.submittedAt);
+    if (!Number.isFinite(at)) throw bareProblem('invalid-time', 400, '접수 시각이 올바르지 않습니다');
+    // 소명 건의 병합 막기가 이 계정을 싣는다(ADR-0415 결정 2). 적지 못하면 접수하지 않는다
+    if (this.d.appealAccounts) {
+      try {
+        await this.d.appealAccounts.linkAppealAccount({ appealId: body.appealId, accountId: body.accountId, nowMs: this.d.now() });
+      } catch {
+        throw bareProblem('dependency-unavailable', 503, '소명 계정 기록을 남기지 못했습니다');
+      }
+    }
+    if (row.status !== 'ACTIVE' || row.untilMs <= at) return { result: 'INVALID' };
+    if (row.appealDueAtMs === undefined || at >= row.appealDueAtMs) return { result: 'EXPIRED' };
+    await this.#request('APPEAL', body.appealId, body.accountId, '예매 제한 소명 확인', this.d.now());
+    return { result: 'SUBMITTED' };
+  }
+
+  async #request(reason: BookingRestrictionReason, targetRef: string, accountId: string, text: string, nowMs: number): Promise<void> {
+    await this.d.approvals.insert({
+      approvalId: bookingRestrictionApprovalId(reason, targetRef),
+      reasonCode: reason,
+      targetRef,
+      targetAccountId: accountId,
+      reasonText: text,
+      requestedBy: SYSTEM_REQUESTER,
+      status: 'PENDING_APPROVAL',
+      dueAtMs: addBusinessDays(this.#calendar, nowMs, ABUSE_APPROVAL_BUSINESS_DAYS),
+      executionDueAtMs: null,
+      approverId: null,
+      closeReason: null,
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+      version: 1,
+    });
+  }
+
+  async exists(approvalId: string): Promise<boolean> {
+    return (await this.d.approvals.get(approvalId)) !== null;
+  }
+
+  async list(filter: { status?: readonly string[] | undefined; awaitingMyApproval?: boolean | undefined; requestedByMe?: boolean | undefined; limit: number }, actor: OpsActor): Promise<{ items: Record<string, unknown>[] }> {
+    if (filter.requestedByMe) return { items: [] };
+    const rows = await this.d.approvals.list({ ...(filter.status ? { status: filter.status } : {}), limit: filter.limit });
+    return { items: rows.filter((r) => !filter.awaitingMyApproval || this.#canApprove(r, actor)).map((r) => this.view(r, actor)) };
+  }
+
+  async get(approvalId: string, actor: OpsActor): Promise<Record<string, unknown>> {
+    const r = await this.d.approvals.get(approvalId);
+    if (!r) throw bareProblem('not-found', 404, '승인 업무를 찾을 수 없습니다');
+    return this.view(r, actor);
+  }
+
+  /** openapi ApprovalRequest 모양. 계정 ID는 싣지 않는다 */
+  view(r: BookingRestrictionApproval, actor: OpsActor): Record<string, unknown> {
+    return {
+      approvalId: r.approvalId,
+      kind: 'BOOKING_RESTRICTION',
+      targetRef: r.targetRef,
+      amount: 0,
+      reasonCode: r.reasonCode,
+      reasonText: r.reasonText,
+      requiredApprovals: 1,
+      approvals: r.approverId ? [r.approverId] : [],
+      status: r.status,
+      requestedBy: { adminAccountId: r.requestedBy, displayName: null, role: 'system' },
+      requestedAt: iso(r.createdAtMs),
+      canApprove: this.#canApprove(r, actor),
+      dueAt: iso(r.dueAtMs),
+      closeReason: r.closeReason,
+      version: r.version,
+    };
+  }
+
+  #canApprove(r: BookingRestrictionApproval, actor: OpsActor): boolean {
+    return (r.status === 'PENDING_APPROVAL' || r.status === 'FAILED') && actor.role === APPROVER_ROLE;
+  }
+
+  /** 만료 시각이 지났으면 EXPIRED로 닫고 409(건은 열린 채 둔다, ADR-0422 결정 4) */
+  async #assertOpen(r: BookingRestrictionApproval, ifMatch: string | undefined, nowMs: number): Promise<void> {
+    if (ifMatch !== undefined) {
+      const raw = ifMatch.replace(/^W\//, '').replaceAll('"', '').trim();
+      if (raw !== String(r.version)) throw bareProblem('precondition-failed', 412, '다른 사람이 먼저 바꿨습니다');
+    }
+    if ((r.status === 'PENDING_APPROVAL' || r.status === 'FAILED') && nowMs >= r.dueAtMs) {
+      await this.d.approvals.setStatus({ approvalId: r.approvalId, status: 'EXPIRED', from: ['PENDING_APPROVAL', 'FAILED'], closeReason: 'DEADLINE_PASSED', nowMs });
+      throw bareProblem('approval-not-pending', 409, '승인 기한이 지났습니다');
+    }
+    if (r.status !== 'PENDING_APPROVAL' && r.status !== 'FAILED') throw bareProblem('approval-not-pending', 409, '승인 대기 중인 업무가 아닙니다');
+  }
+
+  async approve(approvalId: string, actor: OpsActor, reauthToken: string | undefined, reason: string | undefined, ifMatch: string | undefined): Promise<Record<string, unknown>> {
+    const nowMs = this.d.now();
+    const r = await this.d.approvals.get(approvalId);
+    if (!r) throw bareProblem('not-found', 404, '승인 업무를 찾을 수 없습니다');
+    await this.#assertOpen(r, ifMatch, nowMs);
+    if (actor.role !== APPROVER_ROLE) throw bareProblem('approval-role-required', 403, 'cs_lead만 예매 제한을 확인할 수 있습니다');
+    if (!this.d.reauth || !reauthToken) throw bareProblem('reauth-required', 403, '재인증이 필요합니다');
+    let verified: { accountId: string };
+    try {
+      verified = await this.d.reauth.verify(reauthToken, { sessionId: actor.sessionId ?? '', act: 'APPROVAL' });
+    } catch {
+      throw bareProblem('reauth-required', 403, '재인증이 필요합니다');
+    }
+    if (verified.accountId !== actor.accountId) throw bareProblem('reauth-required', 403, '재인증이 필요합니다');
+    const claimed = await this.d.approvals.setStatus({
+      approvalId,
+      status: 'EXECUTING',
+      from: ['PENDING_APPROVAL', 'FAILED'],
+      executionDueAtMs: addBusinessDays(this.#calendar, nowMs, EXECUTION_BUSINESS_DAYS),
+      nowMs,
+    });
+    if (!claimed) throw bareProblem('approval-not-pending', 409, '승인 대기 중인 업무가 아닙니다');
+    const decision = reason?.trim() || null;
+    const outcome = await this.#execute(r, actor.accountId, nowMs);
+    if (outcome.kind === 'noop') {
+      await this.#finish(r, { approverId: actor.accountId, reason: decision, nowMs, applied: undefined, note: outcome.note });
+    } else if (outcome.kind === 'done') {
+      await this.#finish(r, { approverId: actor.accountId, reason: decision, nowMs, applied: outcome.row });
+    } else if (outcome.kind === 'waiting') {
+      // 승인 사실(승인자·사유)만 남기고 EXECUTING으로 기다린다. 마무리가 Done으로 끝낸다
+      if (await this.d.approvals.setStatus({ approvalId, status: 'EXECUTING', from: ['EXECUTING'], approverId: actor.accountId, reason: decision, nowMs })) this.d.executionSignals?.execution('BOOKING_RESTRICTION', 'waiting');
+    } else {
+      if (await this.d.approvals.setStatus({ approvalId, status: 'FAILED', from: ['EXECUTING'], approverId: actor.accountId, reason: decision, closeReason: 'FAILED', nowMs })) await this.#executionFailed(approvalId, nowMs);
+    }
+    return this.view((await this.d.approvals.get(approvalId))!, actor);
+  }
+
+  async reject(approvalId: string, actor: OpsActor, reason: string, ifMatch: string | undefined): Promise<Record<string, unknown>> {
+    const nowMs = this.d.now();
+    const r = await this.d.approvals.get(approvalId);
+    if (!r) throw bareProblem('not-found', 404, '승인 업무를 찾을 수 없습니다');
+    await this.#assertOpen(r, ifMatch, nowMs);
+    // 반려도 승인 역할(cs_lead)만 한다. openapi 반려 경로는 commander도 받지만 이 종류의 승인 역할이 아니다(ADR-0422 결정 4)
+    if (actor.role !== APPROVER_ROLE) throw bareProblem('approval-role-required', 403, 'cs_lead만 예매 제한 확인을 반려할 수 있습니다');
+    // openapi createOpsApprovalRequestRejection: 앞뒤 공백을 빼면 비는 사유는 400 invalid-body
+    const text = reason.trim();
+    if (text === '') throw bareProblem('invalid-body', 400, '반려 사유를 적어 주세요');
+    if (!(await this.d.approvals.setStatus({ approvalId, status: 'REJECTED', from: ['PENDING_APPROVAL', 'FAILED'], approverId: actor.accountId, closeReason: text, nowMs }))) {
+      throw bareProblem('approval-not-pending', 409, '승인 대기 중인 업무가 아닙니다');
+    }
+    try {
+      await this.#resolveCase(r, NOTES[r.reasonCode].rejected, nowMs);
+    } catch (err) {
+      this.d.log?.warn({ event: 'abuse-restriction-case-resolve-failed', err: err instanceof Error ? err.name : 'unknown' }, '반려한 남용 제한 승인 업무의 건을 닫지 못했다');
+    }
+    return this.view((await this.d.approvals.get(approvalId))!, actor);
+  }
+
+  /** 승인 실행. 그 승인이 쓴 행이 있으면(다시 실행 T16) 같은 제한 ID·판으로 다시 보낸다 */
+  async #execute(r: BookingRestrictionApproval, approverId: string, nowMs: number): Promise<{ kind: 'noop'; note: string } | { kind: Outcome; row: RestrictionRowOfApproval | undefined }> {
+    let row: RestrictionRowOfApproval | undefined;
+    try {
+      const [prior] = (await this.d.rows.rowsOfApproval?.(r.approvalId)) ?? [];
+      if (prior) {
+        // 다시 실행(T16): 판을 올리지 않고 같은 판으로 보낼 사본을 다시 넣는다
+        if (this.d.restrictionDispatch) await this.d.rows.requeue?.(prior.restrictionId, nowMs);
+        row = prior;
+      } else if (r.reasonCode === 'ABUSE_FLAG') {
+        // 실행 때 다시 본다: 그새 생긴 ACTIVE 제한이 있으면 새 제한을 쓰지 않는다(ADR-0422 결정 4, 시험 리뷰 TR-09 ③)
+        if ((await this.d.rows.activeOfAccount(r.targetAccountId, nowMs)).length > 0) return { kind: 'noop', note: ALREADY_RESTRICTED_NOTE };
+        row = await this.d.rows.restrictAbuse({
+          accountId: r.targetAccountId,
+          restrictionId: randomUUID(),
+          startsAtMs: nowMs,
+          endsAtMs: nowMs + ABUSE_RESTRICTION_DAYS * DAY,
+          appealDueAtMs: nowMs + ABUSE_APPEAL_DAYS * DAY,
+          confirmedBy: approverId,
+          approvalId: r.approvalId,
+          nowMs,
+        });
+      } else {
+        const active = (await this.d.rows.activeOfAccount(r.targetAccountId, nowMs)).find((x) => x.reasonCode === ABUSE_RESTRICTION_REASON_CODE);
+        // 풀 남용 제한이 없다(끝났거나 이미 풀림): 소명 건만 닫는다
+        if (!active) return { kind: 'noop', note: NOTES.APPEAL.done };
+        row = await this.d.rows.liftRestriction({ restrictionId: active.restrictionId, approvalId: r.approvalId, nowMs });
+        if (!row) return { kind: 'noop', note: NOTES.APPEAL.done };
+      }
+    } catch (err) {
+      this.d.log?.warn({ event: 'abuse-restriction-execute-failed', err: err instanceof Error ? err.name : 'unknown' }, '남용 제한 승인 실행이 실패했다');
+      return { kind: 'failed', row };
+    }
+    return { kind: await this.#deliver(row, nowMs), row };
+  }
+
+  async #deliver(row: RestrictionRowOfApproval, nowMs: number): Promise<Outcome> {
+    const state = row.status === 'ACTIVE' ? 'ACTIVE' : 'LIFTED';
+    if (this.d.restrictionDispatch) {
+      try {
+        return (await this.d.restrictionDispatch.sendAccount(row.accountId, row.version, nowMs)) ? 'done' : 'waiting';
+      } catch {
+        // 행과 보낼 사본은 커밋됐다. 작업 워커가 이어 보낸다
+        return 'waiting';
+      }
+    }
+    try {
+      const copy = { accountId: row.accountId, restrictionId: row.restrictionId, state, version: row.version, untilMs: state === 'ACTIVE' ? row.untilMs : nowMs } as const;
+      await this.d.copies.queue.set(copy);
+      await this.d.copies.purchase.set(copy);
+      return 'done';
+    } catch {
+      return 'failed';
+    }
+  }
+
+  /**
+   * Done: 건 해결(이미 해결됐으면 그대로) → 승인 DONE(EXECUTING일 때만) → 커밋 뒤 화면용 사본·실행 실패 건 닫기(한 번만).
+   * 건 해결이 실패하면 승인은 EXECUTING에 남아 다음 마무리가 다시 한다
+   */
+  async #finish(r: BookingRestrictionApproval, o: { approverId: string; reason: string | null; nowMs: number; applied: RestrictionRowOfApproval | undefined; note?: string }): Promise<boolean> {
+    try {
+      await this.#resolveCase(r, o.note ?? NOTES[r.reasonCode].done, o.nowMs);
+    } catch (err) {
+      this.d.log?.warn({ event: 'abuse-restriction-case-resolve-failed', err: err instanceof Error ? err.name : 'unknown' }, '남용 제한 승인의 건을 닫지 못했다(다음 마무리가 다시 한다)');
+      return false;
+    }
+    if (!(await this.d.approvals.setStatus({ approvalId: r.approvalId, status: 'DONE', from: ['EXECUTING'], approverId: o.approverId, reason: o.reason, closeReason: null, nowMs: o.nowMs }))) return false;
+    if (o.applied) await this.#sendView(o.applied, o.nowMs);
+    try {
+      await this.d.failureCases?.succeeded(r.approvalId, o.nowMs);
+    } catch {
+      // 닫기 실패는 Done을 바꾸지 않는다
+    }
+    this.d.executionSignals?.execution('BOOKING_RESTRICTION', 'done');
+    return true;
+  }
+
+  async #resolveCase(r: BookingRestrictionApproval, note: string, nowMs: number): Promise<void> {
+    if (r.reasonCode === 'ABUSE_FLAG') {
+      await this.d.cases.resolveAsSystem(r.targetRef, note, nowMs);
+      return;
+    }
+    const open = await this.d.cases.findOpen('APPEAL', r.targetRef);
+    if (open) await this.d.cases.resolveAsSystem(open.caseId, note, nowMs);
+  }
+
+  /** 화면용 사본(core sup:rst, SCR-002·017·042의 '예매 제한 중'·소명 기한). 실패해도 Done은 그대로다 */
+  async #sendView(row: RestrictionRowOfApproval, nowMs: number): Promise<void> {
+    const view = this.d.copies.view;
+    if (!view) return;
+    try {
+      await view.set({
+        accountId: row.accountId,
+        restrictionId: row.restrictionId,
+        reasonCode: row.reasonCode ?? ABUSE_RESTRICTION_REASON_CODE,
+        state: row.status === 'ACTIVE' ? 'ACTIVE' : 'LIFTED',
+        startsAtMs: row.startsAtMs ?? nowMs,
+        endsAtMs: row.endsAtMs ?? row.untilMs,
+        appealDueAtMs: row.appealDueAtMs ?? nowMs + ABUSE_APPEAL_DAYS * DAY,
+        version: row.version,
+      });
+    } catch (err) {
+      this.d.log?.warn({ event: 'abuse-restriction-view-failed', err: err instanceof Error ? err.name : 'unknown' }, '남용 제한 화면용 사본을 보내지 못했다');
+    }
+  }
+
+  async #executionFailed(approvalId: string, nowMs: number): Promise<void> {
+    this.d.executionSignals?.execution('BOOKING_RESTRICTION', 'failed');
+    try {
+      // 실행 실패 건(category BOOKING_RESTRICTION, CS 건, 결과 기한 = 연 때 + 1영업일, ADR-0422 결정 1)
+      await this.d.failureCases?.failed({ approvalId, kind: 'BOOKING_RESTRICTION', dueAtMs: addBusinessDays(this.#calendar, nowMs, EXECUTION_BUSINESS_DAYS) }, nowMs);
+    } catch {
+      // 건 열기 실패는 FAILED를 바꾸지 않는다
+    }
+  }
+
+  /** 두 곳 반영을 기다리는 BOOKING_RESTRICTION 승인(처리 기한 차례) */
+  async waitingExecutions(limit: number): Promise<BookingRestrictionApproval[]> {
+    return this.d.approvals.waitingExecutions(limit);
+  }
+
+  /** 마무리 하나(FraudActions.settleRestrictionExecutions가 부른다, ADR-0422 결정 1) */
+  async settleExecution(r: BookingRestrictionApproval, nowMs: number): Promise<'done' | 'waiting' | 'failed' | 'skip'> {
+    const rows = (await this.d.rows.rowsOfApproval?.(r.approvalId)) ?? [];
+    let done = rows.length > 0 && this.d.restrictionDispatch !== undefined;
+    for (const row of rows) {
+      if (!done) break;
+      done = await this.d.restrictionDispatch!.applied(row.accountId, row.version);
+    }
+    if (done) return (await this.#finish(r, { approverId: r.approverId ?? SYSTEM_REQUESTER, reason: null, nowMs, applied: rows[0] })) ? 'done' : 'skip';
+    if (r.executionDueAtMs === null || nowMs < r.executionDueAtMs) return 'waiting';
+    if (!(await this.d.approvals.setStatus({ approvalId: r.approvalId, status: 'FAILED', from: ['EXECUTING'], closeReason: EXECUTION_DEADLINE, nowMs }))) return 'skip';
+    await this.#executionFailed(r.approvalId, nowMs);
+    return 'failed';
+  }
+}

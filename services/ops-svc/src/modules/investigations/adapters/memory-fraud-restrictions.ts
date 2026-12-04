@@ -13,6 +13,7 @@ import {
   type RestrictionDispatchRow,
   type RestrictionRowOfApproval,
 } from '../domain/ports.js';
+import { ABUSE_RESTRICTION_REASON_CODE, type AbuseRestrictionRows } from '../domain/abuse-restriction.js';
 
 const DAY = 86_400_000;
 
@@ -37,7 +38,7 @@ const ofApproval = (r: RestrictionRow): RestrictionRowOfApproval => ({ accountId
 const keyOf = (accountId: string, target: RestrictionCopyTarget): string => `${accountId}|${target}`;
 const targetOrder = (t: RestrictionCopyTarget): number => RESTRICTION_COPY_TARGETS.indexOf(t);
 
-export class MemoryFraudRestrictions implements FraudRestrictionRows, FraudRestrictionOutbox {
+export class MemoryFraudRestrictions implements FraudRestrictionRows, FraudRestrictionOutbox, AbuseRestrictionRows {
   /** booking_restriction: 제한 ID → 행 */
   readonly rows = new Map<string, RestrictionRow>();
   /** booking_restriction_dispatch: `${계정}|${받는 곳}` → 행 */
@@ -135,6 +136,45 @@ export class MemoryFraudRestrictions implements FraudRestrictionRows, FraudRestr
   async caseOfRestriction(restrictionId: string): Promise<{ caseId: string; accountId: string } | undefined> {
     const r = this.rows.get(restrictionId);
     return r && r.caseId !== null && r.reasonCode === FRAUD_RESTRICTION_REASON_CODE ? { caseId: r.caseId, accountId: r.accountId } : undefined;
+  }
+
+  // ---- 사람 확인 남용 제한(사유 ABUSE, ops 0060, ADR-0422 결정 4) ----
+
+  async restrictAbuse(i: { accountId: string; restrictionId: string; startsAtMs: number; endsAtMs: number; appealDueAtMs: number; confirmedBy: string; approvalId: string; nowMs: number }): Promise<RestrictionRowOfApproval> {
+    const row: RestrictionRow = {
+      id: i.restrictionId,
+      accountId: i.accountId,
+      caseId: null,
+      reasonCode: ABUSE_RESTRICTION_REASON_CODE,
+      startsAtMs: i.startsAtMs,
+      endsAtMs: i.endsAtMs,
+      appealDueAtMs: i.appealDueAtMs,
+      status: 'ACTIVE',
+      version: this.#maxVersion(i.accountId) + 1,
+      approvalId: i.approvalId,
+      confirmedBy: i.confirmedBy,
+    };
+    this.rows.set(row.id, row);
+    this.#enqueue({ accountId: row.accountId, restrictionId: row.id, restrictionState: 'ACTIVE', endsAtMs: row.endsAtMs, version: row.version }, i.nowMs);
+    return ofApproval(row);
+  }
+
+  async liftRestriction(i: { restrictionId: string; approvalId: string; nowMs: number }): Promise<RestrictionRowOfApproval | undefined> {
+    const cur = this.rows.get(i.restrictionId);
+    if (!cur || cur.status !== 'ACTIVE') return undefined;
+    const row: RestrictionRow = { ...cur, status: 'LIFTED', version: cur.version + 1, approvalId: i.approvalId };
+    this.rows.set(row.id, row);
+    this.#enqueue({ accountId: row.accountId, restrictionId: row.id, restrictionState: 'LIFTED', endsAtMs: i.nowMs, version: row.version }, i.nowMs);
+    return ofApproval(row);
+  }
+
+  async restrictionOf(restrictionId: string): Promise<RestrictionRowOfApproval | undefined> {
+    const r = this.rows.get(restrictionId);
+    return r ? ofApproval(r) : undefined;
+  }
+
+  async activeOfAccount(accountId: string, nowMs: number): Promise<readonly RestrictionRowOfApproval[]> {
+    return [...this.rows.values()].filter((r) => r.accountId === accountId && r.status === 'ACTIVE' && r.endsAtMs > nowMs).sort((a, b) => a.version - b.version).map(ofApproval);
   }
 
   // ---- 보낼 사본(ops 0057) ----

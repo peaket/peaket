@@ -45,6 +45,8 @@ export interface CsCaseKit {
   readonly approvalFailures: CsApprovalFailureCases;
   readonly appealPorts: CsAppealPorts;
   readonly dispatch: CsCaseDispatch;
+  /** 시스템이 건을 해결로 닫는다(다른 모듈의 자동 해결, 예: 남용 제한 Done·반려, ADR-0422 결정 4) */
+  readonly system: Pick<CsCases, 'resolveAsSystem'>;
   readonly audit?: AuditChain & Partial<Pick<AuditChainReader, 'entriesOfRecord'>>;
 }
 
@@ -58,7 +60,7 @@ export function csCaseKit(o: CsCaseKitOptions): CsCaseKit {
   const appealPorts = o.appeals ?? {};
   // 반영 실패 경보 시각은 부르는 쪽 시각(앱 시계)으로 적는다
   const dispatch = new CsCaseDispatch({ store: o.store, ports: appealPorts, alerts: new RecordOpsAlert(o.alerts, () => Date.now()) });
-  return { store: o.store, calendar, receive, tick, approvalFailures: new CsApprovalFailureCases(receive, o.store, systemCases), appealPorts, dispatch, ...(o.audit ? { audit: o.audit } : {}) };
+  return { store: o.store, calendar, receive, tick, approvalFailures: new CsApprovalFailureCases(receive, o.store, systemCases), appealPorts, dispatch, system: systemCases, ...(o.audit ? { audit: o.audit } : {}) };
 }
 
 export interface CasesModuleOptions {

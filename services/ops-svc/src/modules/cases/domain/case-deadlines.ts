@@ -32,6 +32,9 @@ function ruleOf(kind: CsCaseKind, category: string): Rule | undefined {
     // d5 §7.6 '판정 대기'(1영업일), transfer-refund §7.1 '판정 대기' 행
     case 'JUDGEMENT_PENDING':
       return { result: bd(1) };
+    // transfer-refund §7.1 '남용 표시' 행(확인 1영업일, ADR-0422 결정 4)
+    case 'ABUSE_FLAG':
+      return { result: bd(1) };
     // d5 §7.6 '환불 대기'(기한 표시: 첫 요청 뒤 3영업일), transfer-refund §7.1 '환불 대기' 행
     case 'REFUND_ACCOUNT_PENDING':
       return { result: bd(3) };

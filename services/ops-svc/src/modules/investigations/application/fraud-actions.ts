@@ -47,6 +47,7 @@ import type {
 } from '../domain/ports.js';
 import type { SaleScheduleSource } from '../../readiness/index.js';
 import type { RestrictionDispatch, RestrictionDispatchTally } from './restriction-dispatch.js';
+import type { AbuseRestrictions } from './abuse-restrictions.js';
 
 /** 사건 기록의 마지막 조치 실행 결과(취소된 표·실패). 사본의 actionResult를 다시 만들 때 쓴다. */
 function lastActionResultRows(c: FraudCaseRecord): { ticketId: string; outcome: string }[] {
@@ -121,6 +122,11 @@ export interface FraudActionsDeps {
   readonly failureCases?: Pick<ApprovalFailureCases, 'failed' | 'succeeded'>;
   /** 지표 ops_restriction_executions_total{kind,result}(ADR-0422 결정 1) */
   readonly executionSignals?: RestrictionExecutionSignals;
+  /**
+   * 사람 확인 남용 제한(BOOKING_RESTRICTION, ADR-0422 결정 4). 같은 마무리(settleRestrictionExecutions)가 그 승인도 끝내고,
+   * 사유 ABUSE 제한의 소명(by-restriction)을 이쪽으로 넘긴다. 없으면 FRAUD 제한만 다룬다
+   */
+  readonly abuse?: Pick<AbuseRestrictions, 'waitingExecutions' | 'settleExecution' | 'abuseRestrictionOf' | 'receiveAppeal'>;
   readonly now: () => number;
   readonly audit?: { append(r: CaseAuditRecord): Promise<void> };
 }
@@ -572,8 +578,8 @@ export class FraudActions {
   }
 
   /**
-   * 걸기: 그 승인의 행이 있는 계정은 같은 제한 ID·판으로 보낼 사본만 다시 넣고(T16), 없는 계정은 identity SetRestrictedCiHold를 모두 먼저 마친 뒤에
-   * 제한 행과 보낼 사본을 쓴다(transfer-refund §7.4, ADR-0422 결정 1). identity·행 쓰기가 실패하면 failed(그 뒤 행은 쓰지 않는다)
+   * 걸기: identity SetRestrictedCiHold를 모든 계정에 먼저 마친 뒤에, 그 승인의 행이 있는 계정은 같은 제한 ID·판으로 보낼 사본만 다시 넣고(T16),
+   * 없는 계정은 제한 행과 보낼 사본을 쓴다(transfer-refund §7.4, ADR-0422 결정 1). identity·행 쓰기가 실패하면 failed(그 뒤 행은 쓰지 않는다)
    */
   async #executeRestrict(r: FraudApprovalRecord, targetAccounts: readonly string[], actedBy: string, nowMs: number): Promise<RestrictionExecution> {
     const restrictions = this.executions.get(r.approvalId)?.restrictions ?? new Map<string, { restrictionId: string; version: number }>();
@@ -594,8 +600,8 @@ export class FraudActions {
         const version = (await this.d.restrictionRows?.previewVersion?.({ accountId: a, caseId: r.caseId, restrictionId, version: prior?.version ?? 1 })) ?? prior?.version ?? 1;
         plans.push({ accountId: a, reuse: undefined, restrictionId, version, untilMs: r.restrictionEndsAtMs ?? nowMs + RESTRICTION_MAX_MS });
       }
-      // identity 먼저(계정 여럿이면 모두 마친 뒤에 어느 계정의 행이든 쓴다, 시험 리뷰 TR-07)
-      for (const p of plans) if (!p.reuse) await this.d.restrictions.identity.restrict({ accountId: p.accountId, caseId: r.caseId, version: p.version, untilMs: p.untilMs });
+      // identity 먼저(계정 여럿이면 모두 마친 뒤에 어느 계정의 행이든 쓴다, 시험 리뷰 TR-07). 다시 실행도 같은 판으로 다시 걸어 둔다(같은 판이면 identity는 그대로 둔다)
+      for (const p of plans) await this.d.restrictions.identity.restrict({ accountId: p.accountId, caseId: r.caseId, version: p.version, untilMs: p.untilMs });
       for (const p of plans) {
         let state: FraudRestrictionState;
         if (p.reuse) {
@@ -854,10 +860,13 @@ export class FraudActions {
    */
   async settleRestrictionExecutions(nowMs = this.d.now()): Promise<{ done: number; waiting: number; failed: number }> {
     const tally = { done: 0, waiting: 0, failed: 0 };
-    const waiting = await this.d.approvals.waitingExecutions(RESTRICTION_SETTLE_BATCH);
-    for (const r of waiting.slice(0, RESTRICTION_SETTLE_BATCH)) {
+    // 두 종류(FRAUD_ACTION·BOOKING_RESTRICTION)를 처리 기한 차례로 합쳐 한 바퀴에 50개 [가정]
+    const fraud = (await this.d.approvals.waitingExecutions(RESTRICTION_SETTLE_BATCH)).map((r) => ({ dueMs: r.executionDueAtMs ?? 0, id: r.approvalId, run: () => this.#settleOne(structuredClone(r), nowMs) }));
+    const abuse = ((await this.d.abuse?.waitingExecutions(RESTRICTION_SETTLE_BATCH)) ?? []).map((r) => ({ dueMs: r.executionDueAtMs ?? 0, id: r.approvalId, run: () => this.d.abuse!.settleExecution(r, nowMs) }));
+    const batch = [...fraud, ...abuse].sort((a, b) => a.dueMs - b.dueMs || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).slice(0, RESTRICTION_SETTLE_BATCH);
+    for (const w of batch) {
       try {
-        const out = await this.#settleOne(structuredClone(r), nowMs);
+        const out = await w.run();
         if (out !== 'skip') tally[out] += 1;
       } catch {
         // 한 승인의 오류는 다음 바퀴에 다시 본다
@@ -1032,8 +1041,13 @@ export class FraudActions {
     }
   }
 
-  /** 사유 FRAUD 예매 제한에 낸 소명(RESTRICTION)을 그 제한의 사건에 잇는다(R-T32 ⑥). 대상 계정이 다르면 없는 것과 같이 404다 */
-  async receiveRestrictionAppeal(restrictionId: string, body: { appealId: string; accountId: string; submittedAt: string }): Promise<{ result: string; caseId: string; assigneeId: string }> {
+  /**
+   * 사유 FRAUD 예매 제한에 낸 소명(RESTRICTION)을 그 제한의 사건에 잇는다(R-T32 ⑥). 대상 계정이 다르면 없는 것과 같이 404다.
+   * 사유 ABUSE 제한은 사건이 없어 남용 제한 쪽이 받고 결과만 준다(처리자·사건 ID 없음, ADR-0422 결정 4)
+   */
+  async receiveRestrictionAppeal(restrictionId: string, body: { appealId: string; accountId: string; submittedAt: string }): Promise<{ result: string; caseId?: string; assigneeId?: string }> {
+    const abuse = await this.d.abuse?.abuseRestrictionOf(restrictionId);
+    if (abuse) return this.d.abuse!.receiveAppeal(abuse, body);
     const target = await this.d.restrictionRows?.caseOfRestriction?.(restrictionId);
     if (!target || target.accountId !== body.accountId) throw bareProblem('not-found', 404, '소명 대상을 찾을 수 없습니다');
     return this.receiveObjection(target.caseId, { ...body, party: 'PAYER' });

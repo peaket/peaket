@@ -68,7 +68,22 @@ import { PayoutsModule, UnavailableApprovalVerifier, type ApprovalReauthVerifier
 import { ApprovalsModule, type ApprovalsModuleDeps } from './modules/approvals/index.js';
 import { BotReviewModule, type BotReviewSignals, type BotReviewSource, type TrustLabels } from './modules/bot-review/index.js';
 import { RealtimeTableModule, RtWidgetSource, type RealtimeTableModuleDeps } from './modules/realtime-table/index.js';
-import { DrizzleFraudApprovalStore, DrizzleFraudRestrictions, EvidenceBundles, ExternalPosts, FraudActions, InvestigationsModule, MemoryFraudApprovalStore, RestrictionDispatch, type EvidenceBundlesDeps, type InvestigationsModuleDeps } from './modules/investigations/index.js';
+import {
+  AbuseRestrictions,
+  DrizzleBookingRestrictionApprovals,
+  DrizzleFraudApprovalStore,
+  DrizzleFraudRestrictions,
+  EvidenceBundles,
+  ExternalPosts,
+  FraudActions,
+  InvestigationsModule,
+  MemoryBookingRestrictionApprovals,
+  MemoryFraudApprovalStore,
+  MemoryFraudRestrictions,
+  RestrictionDispatch,
+  type EvidenceBundlesDeps,
+  type InvestigationsModuleDeps,
+} from './modules/investigations/index.js';
 import { ResearchExportsModule, type ResearchExportsModuleDeps } from './modules/research-exports/index.js';
 import { DrizzleStatisticsLogStore, MemoryStatisticsLogStore, StatisticsLogModule, type StatisticsLogStore } from './modules/statistics-log/index.js';
 import { AccessReviewModule, DrizzleAccessReviewStore, MemoryAccessReviewStore, type AccessFindingEvidenceStore } from './modules/access-review/index.js';
@@ -371,34 +386,87 @@ function liveExtrasOf(o: { readonly realtimeTable?: RealtimeTableModuleDeps }): 
   return o.realtimeTable ? { widgetSources: [...widgetSourcesFromEnv(process.env), new RtWidgetSource(o.realtimeTable.board)] } : {};
 }
 
+type RestrictionRowsStore = import('./modules/investigations/index.js').FraudRestrictionRows &
+  import('./modules/investigations/index.js').FraudRestrictionOutbox &
+  import('./modules/investigations/index.js').AbuseRestrictionRows;
+
+/** 예매 제한 집행 부품 한 벌(부정 예매 조치와 남용 제한이 같은 행 저장소·보낼 사본·지표를 쓴다) */
+interface RestrictionWiring {
+  readonly rows?: RestrictionRowsStore;
+  readonly restrictionDispatch?: RestrictionDispatch;
+  readonly executionSignals?: import('./modules/investigations/index.js').RestrictionExecutionSignals;
+  readonly abuse?: AbuseRestrictions;
+}
+
 /**
- * 부정 예매 조치(F-04-13). DB 조립은 예매 제한 행 저장소가 보낼 사본(ops 0057)도 함께 쓰므로, queue·purchase 사본 경로가 있으면
- * RestrictionDispatch로 바로 보내고 작업 워커가 다시 보낸다(ADR-0415). 소명 계정 링크(ops 0058)는 CS 처리함 저장소에 적는다.
- * F-06-4 남은 몫(ADR-0422): 보낼 사본 반영 실패 경보는 운영 경보 원장(ops_alert)에 열고, 예매 제한 승인의 실행 실패는 CS 처리함 건으로 연다
+ * 예매 제한 집행 조립(F-06-4, ADR-0415·0422). DB 조립은 예매 제한 행 저장소가 보낼 사본(ops 0057)도 함께 쓰므로, queue·purchase 사본 경로가 있으면
+ * RestrictionDispatch로 바로 보내고 작업 워커가 다시 보낸다. 보낼 사본 반영 실패 경보는 운영 경보 원장(ops_alert)에 연다(ADR-0422 결정 2).
+ * 메모리 조립은 행 저장소만 두고 직접 부른다. 사람 확인 남용 제한(BOOKING_RESTRICTION, ADR-0422 결정 4)은 같은 행 저장소·보낼 사본으로 걸고 풀며,
+ * 남용 표시 건을 받으면 확인 승인 업무를 만들도록 CS 처리함 건 요청 처리기에 꽂는다
  */
-function fraudActionsOf(
+function restrictionWiringOf(
   o: CommonWiring,
-  approvals: import('./modules/investigations/index.js').FraudApprovalStore,
-  restrictionRows?: DrizzleFraudRestrictions,
-  evidenceServices?: { evidence: EvidenceBundles; posts: ExternalPosts },
-  appealAccounts?: import('./modules/investigations/index.js').FraudAppealAccounts,
-  extras: { failureCases?: import('./modules/cases/index.js').ApprovalFailureCases; alerts?: OpsAlertStore } = {},
-): FraudActions | undefined {
+  cases: CsCaseKit,
+  stores: { rows?: RestrictionRowsStore; dispatch: boolean; abuseApprovals: import('./modules/investigations/index.js').BookingRestrictionApprovalStore; alerts: OpsAlertStore },
+): RestrictionWiring {
   const inv = o.investigations as (InvestigationsModuleDeps & Record<string, any>) | undefined;
-  if (!inv) return undefined;
+  if (!inv) return {};
+  const rows = stores.rows;
   const restrictionDispatch =
-    restrictionRows && inv.fraudRestrictions
+    rows && inv.fraudRestrictions && stores.dispatch
       ? new RestrictionDispatch({
-          store: restrictionRows,
+          store: rows,
           copies: { queue: inv.fraudRestrictions.queue, purchase: inv.fraudRestrictions.purchase },
           ...(inv.restrictionDispatchSignals ? { signals: inv.restrictionDispatchSignals } : {}),
           // 경보 시각은 부르는 쪽 시각(작업 워커의 앱 시계)으로 적는다
-          ...(extras.alerts ? { alerts: new RecordOpsAlert(extras.alerts, () => Date.now()) } : {}),
+          alerts: new RecordOpsAlert(stores.alerts, () => Date.now()),
         })
       : undefined;
   // 보낼 사본 지표(PromRestrictionDispatchSignals)가 실행 지표 ops_restriction_executions_total도 낸다(ADR-0422 결정 1)
   const signals = inv.restrictionDispatchSignals as Partial<import('./modules/investigations/index.js').RestrictionExecutionSignals> | undefined;
   const executionSignals = typeof signals?.execution === 'function' ? (signals as import('./modules/investigations/index.js').RestrictionExecutionSignals) : undefined;
+  const reauth = o.approvals?.reauth ?? o.payouts?.reauth;
+  const calendar = inv.calendar ?? o.calendar;
+  const abuse =
+    rows && inv.fraudRestrictions
+      ? new AbuseRestrictions({
+        approvals: stores.abuseApprovals,
+        rows,
+        ...(restrictionDispatch ? { restrictionDispatch } : {}),
+        copies: inv.fraudRestrictions,
+        cases: {
+          find: (caseId) => cases.store.find(caseId),
+          findOpen: (kind, targetRef) => cases.store.findOpen(kind, targetRef),
+          resolveAsSystem: (caseId, note, nowMs) => cases.system.resolveAsSystem(caseId, note, nowMs),
+        },
+        appealAccounts: cases.store,
+        ...(reauth ? { reauth } : {}),
+        failureCases: cases.approvalFailures,
+        ...(executionSignals ? { executionSignals } : {}),
+        ...(calendar ? { calendar } : {}),
+        now: typeof inv.now === 'function' ? inv.now : () => o.nowMs ?? Date.now(),
+      })
+    : undefined;
+  // 남용 표시 건(ABUSE_FLAG)을 받으면 확인 승인 업무를 만들거나, 이미 제한 중이면 건을 바로 해결한다
+  if (abuse) cases.receive.onReceived('ABUSE_FLAG', (c, nowMs) => abuse.flagReceived(c, nowMs));
+  return { ...(rows ? { rows } : {}), ...(restrictionDispatch ? { restrictionDispatch } : {}), ...(executionSignals ? { executionSignals } : {}), ...(abuse ? { abuse } : {}) };
+}
+
+/**
+ * 부정 예매 조치(F-04-13). 예매 제한 집행 부품은 restrictionWiringOf가 만든다(ADR-0415·0422). 소명 계정 링크(ops 0058)는 CS 처리함 저장소에 적고,
+ * 예매 제한 승인의 실행 실패는 CS 처리함 건으로 연다
+ */
+function fraudActionsOf(
+  o: CommonWiring,
+  approvals: import('./modules/investigations/index.js').FraudApprovalStore,
+  restriction: RestrictionWiring,
+  evidenceServices?: { evidence: EvidenceBundles; posts: ExternalPosts },
+  appealAccounts?: import('./modules/investigations/index.js').FraudAppealAccounts,
+  extras: { failureCases?: import('./modules/cases/index.js').ApprovalFailureCases } = {},
+): FraudActions | undefined {
+  const inv = o.investigations as (InvestigationsModuleDeps & Record<string, any>) | undefined;
+  if (!inv) return undefined;
+  const { rows: restrictionRows, restrictionDispatch, executionSignals, abuse } = restriction;
   return new FraudActions({
     store: inv.store,
     approvals,
@@ -422,6 +490,7 @@ function fraudActionsOf(
     ...(inv.calendar ? { calendar: inv.calendar } : {}),
     ...(extras.failureCases ? { failureCases: extras.failureCases } : {}),
     ...(executionSignals ? { executionSignals } : {}),
+    ...(abuse ? { abuse } : {}),
     now: typeof inv.now === 'function' ? inv.now : () => o.nowMs ?? Date.now(),
     ...(o.auditChain ? { audit: o.auditChain } : {}),
   });
@@ -482,7 +551,8 @@ export class AppModule {
       const alerts = new DrizzleOpsAlertStore(o.database);
       const cases = caseKitOf(o, new DrizzleCsCaseStore(o.database), alerts, chain);
       const evidenceServices = evidenceServicesOf(o, chain);
-      const fraudActions = fraudActionsOf(o, new DrizzleFraudApprovalStore(o.database), new DrizzleFraudRestrictions(o.database), evidenceServices, cases.store, { failureCases: cases.approvalFailures, alerts });
+      const restriction = restrictionWiringOf(o, cases, { rows: new DrizzleFraudRestrictions(o.database), dispatch: true, abuseApprovals: new DrizzleBookingRestrictionApprovals(o.database), alerts });
+      const fraudActions = fraudActionsOf(o, new DrizzleFraudApprovalStore(o.database), restriction, evidenceServices, cases.store, { failureCases: cases.approvalFailures });
       const background = o.background === false ? undefined : (o.background ?? {});
       // 명령 7은 공지 템플릿 저장소에서 승인된 판을 찾는다(F-03-5 OPS-410, ADR-0424 결정 5). 같은 DB의 notice_template를 읽는다
       const bannerTemplates = new StoreLobbyBannerTemplates(new DrizzleNoticeTemplateStore(o.database));
@@ -534,6 +604,7 @@ export class AppModule {
             reauth: o.approvals?.reauth ?? o.payouts?.reauth ?? new UnavailableApprovalVerifier(),
             failureCases: cases.approvalFailures,
             ...(fraudActions ? { fraud: fraudActions } : {}),
+            ...(restriction.abuse ? { abuse: restriction.abuse } : {}),
           }),
           BotReviewModule.register({ database: o.database, ...(o.botReview ?? {}) }),
           ...(o.investigations && o.adminAccounts ? [InvestigationsModule.register({ ...o.investigations, identity: o.adminAccounts.identity, audit: chain, ...(fraudActions ? { fraudActions } : {}), ...(evidenceServices ? { evidenceServices } : {}) })] : []),
@@ -605,7 +676,11 @@ export class AppModule {
     const memoryAlerts = new MemoryOpsAlertStore();
     const cases = caseKitOf(o, new MemoryCsCaseStore(chain), memoryAlerts, chain);
     const evidenceServices = evidenceServicesOf(o, chain);
-    const fraudActions = fraudActionsOf(o, new MemoryFraudApprovalStore(o.investigations?.store), undefined, evidenceServices, cases.store, { failureCases: cases.approvalFailures, alerts: memoryAlerts });
+    // 메모리 조립은 보낼 사본 작업 워커 없이 행 저장소만 두고 직접 부른다(ADR-0422 결정 1)
+    const memoryNow = (o.investigations as { now?: () => number } | undefined)?.now ?? (() => o.nowMs ?? Date.now());
+    const memoryRows = (o.investigations as { fraudRestrictions?: unknown } | undefined)?.fraudRestrictions ? new MemoryFraudRestrictions(() => memoryNow()) : undefined;
+    const restriction = restrictionWiringOf(o, cases, { ...(memoryRows ? { rows: memoryRows } : {}), dispatch: false, abuseApprovals: new MemoryBookingRestrictionApprovals(), alerts: memoryAlerts });
+    const fraudActions = fraudActionsOf(o, new MemoryFraudApprovalStore(o.investigations?.store), restriction, evidenceServices, cases.store, { failureCases: cases.approvalFailures });
     // 공지 템플릿 저장소 하나를 템플릿 모듈과 명령 7 승인 템플릿 찾기가 함께 쓴다(F-03-5 OPS-410, ADR-0424 결정 5)
     const noticeTemplateStore = o.noticeTemplates?.store ?? new MemoryNoticeTemplateStore();
     return {
@@ -638,6 +713,7 @@ export class AppModule {
             reauth: o.approvals?.reauth ?? o.payouts?.reauth ?? new UnavailableApprovalVerifier(),
             failureCases: cases.approvalFailures,
             ...(fraudActions ? { fraud: fraudActions } : {}),
+            ...(restriction.abuse ? { abuse: restriction.abuse } : {}),
           },
         }),
         BotReviewModule.register({ ...(o.botReview ?? {}) }),

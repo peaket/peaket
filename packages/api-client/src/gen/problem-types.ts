@@ -594,7 +594,7 @@ export const PROBLEM_TYPES = {
   'approval-reason-required': { status: 422, title: "승인 사유를 적어 주세요" },
   'approval-refund-amount-mismatch': { status: 422, title: "승인 금액과 환급 금액이 다릅니다" },
   'approval-refund-conflict': { status: 409, title: "같은 승인 ID에 다른 환급 요청이 왔습니다" },
-  'approval-role-required': { status: 403, title: "commander만 승인할 수 있습니다" },
+  'approval-role-required': { status: 403, title: "이 승인 업무를 승인할 역할이 아닙니다" },
   'approval-scope-invalid': { status: 422, title: "요청 범위 밖의 대상입니다" },
   'approval-self-not-allowed': { status: 403, title: "요청자는 승인할 수 없습니다" },
   'approval-target-changed': { status: 409, title: "대상이 바뀌어 승인할 수 없습니다" },

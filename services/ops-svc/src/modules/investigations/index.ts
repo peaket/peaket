@@ -147,6 +147,22 @@ export type {
   FraudApprovalStore,
 } from './domain/ports.js';
 export { FraudActions, type FraudActionsDeps, type FraudActionActor } from './application/fraud-actions.js';
+export { AbuseRestrictions, type AbuseRestrictionsDeps } from './application/abuse-restrictions.js';
+export {
+  ABUSE_APPEAL_DAYS,
+  ABUSE_APPROVAL_BUSINESS_DAYS,
+  ABUSE_RESTRICTION_DAYS,
+  ABUSE_RESTRICTION_REASON_CODE,
+  ALREADY_RESTRICTED_NOTE,
+  bookingRestrictionApprovalId,
+  type AbuseCasePort,
+  type AbuseRestrictionRows,
+  type BookingRestrictionApproval,
+  type BookingRestrictionApprovalStore,
+  type BookingRestrictionReason,
+} from './domain/abuse-restriction.js';
+export { MemoryBookingRestrictionApprovals } from './adapters/memory-booking-restriction-approvals.js';
+export { DrizzleBookingRestrictionApprovals } from './adapters/db/drizzle-booking-restriction-approvals.js';
 export { BareProblemError, bareProblem } from './application/bare-problem.js';
 export {
   ACTION_APPROVAL_BUSINESS_DAYS,

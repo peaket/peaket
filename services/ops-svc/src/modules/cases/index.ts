@@ -33,7 +33,7 @@ export {
 } from './domain/business-calendar.js';
 export { deadlinesOf, dueSoonAtOf, dueStateOf, type CsDueState } from './domain/case-deadlines.js';
 export { TICKET_ISSUE_REQUEUE, type TicketIssueRequeue, type TicketIssueRequeueResult } from './domain/ticket-reissue.js';
-export { ReceiveCaseRequested, type CaseRequestResult } from './application/receive-case-requested.js';
+export { ReceiveCaseRequested, type CaseReceivedHook, type CaseRequestResult } from './application/receive-case-requested.js';
 export { CsCases, type CsCaseView, type CsCaseUpdateBody } from './application/cs-cases.js';
 export { CASE_REPLY_MAX, CaseReplies, graphemeLength, isInquiryCase, normalizeReplyBody, type CaseReplyAuditPayload } from './application/case-replies.js';
 export { CS_CASE_DEADLINE_TICK_MS, CS_CASE_DUE_SOON_ALERT, CS_CASE_OVERDUE_ALERT, CsCaseDeadlineTick, csCaseAlertKey } from './application/cs-case-deadline-tick.js';

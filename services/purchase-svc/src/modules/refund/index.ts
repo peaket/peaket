@@ -245,6 +245,23 @@ export { DrizzleCsCaseOutbox } from './adapters/db/drizzle-cs-case-outbox.js';
 export { PromCsCaseSignals } from './adapters/prom-cs-case-signals.js';
 export { PromRefundAccountSignals } from './adapters/prom-refund-signals.js';
 export { CS_CASE_REOPEN_BUDGET_MS, CS_CASE_REOPEN_MAX_UNREACHABLE, CsCaseReopenBudget } from './application/cs-case-reopen.js';
+// 고객 취소 남용 표시(F-06-4 남은 몫 2026-12-04, R-T13 ①, ADR-0422 결정 4)
+export {
+  ABUSE_FLAG_LOOKBACK_MS,
+  ABUSE_FLAG_SETTLE_MS,
+  ABUSE_FLAG_SWEEP_BATCH,
+  ABUSE_FLAG_SWEEP_EVERY_MS,
+  ABUSE_FLAG_THRESHOLD,
+  ABUSE_FLAG_WINDOW_MS,
+  AbuseFlagSweepLoop,
+  CancelAbuseFlags,
+  type AbuseFlagSweepLoopDeps,
+  type AbuseFlagSweepTally,
+  type CancelAbuseFlagsDeps,
+} from './application/cancel-abuse-flags.js';
+export type { AbuseFlagCrossing, AbuseFlagNotice, AbuseFlagSignals, UserCancellationCounts } from './domain/ports.js';
+export { HttpAbuseFlagNotice } from './adapters/http-abuse-flag-notice.js';
+export { DrizzleUserCancellationCounts } from './adapters/db/drizzle-user-cancellation-counts.js';
 export { CsCaseRejected } from './adapters/cs-case-response.js';
 export { HttpDeductionGapNotice } from './adapters/http-deduction-gap-notice.js';
 export type { EventRefundGrpcOptions } from './inbound/event-refund.grpc.js';

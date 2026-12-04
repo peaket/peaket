@@ -403,6 +403,36 @@ export interface RefundDeps {
   readonly paymentMethods?: PaymentMethodLookup;
 }
 
+// ---- 고객 취소 남용 표시(F-06-4 남은 몫 2026-12-04, R-T13 ①, ADR-0422 결정 4) ----
+
+/** 넘음 하나(고객 취소 하나): 결제자·취소 ID·취소 시각(order_cancellation.created_at) */
+export interface AbuseFlagCrossing {
+  readonly accountId: string;
+  readonly cancellationId: string;
+  readonly atMs: number;
+}
+
+/**
+ * ops-svc CS 처리함에 남용 표시 건(ABUSE_FLAG, category CANCEL_COUNT)을 연다. 같은 취소는 같은 eventKey라 여러 번 보내도 ops가 한 건으로 모은다.
+ * 2xx·accepted 참이 아니면 CsCaseRejected, 시간 초과·연결 실패는 그 오류를 그대로 던진다
+ */
+export interface AbuseFlagNotice {
+  flag(i: AbuseFlagCrossing): Promise<void>;
+}
+
+/** 결제자의 고객 취소(reason USER, VOIDED 아님) 수와 훑기 목록(order_cancellation, 기존 색인만 쓴다) */
+export interface UserCancellationCounts {
+  /** 창 (afterMs, uptoMs]의 그 결제자 고객 취소 수 */
+  countSince(i: { payerAccountId: string; afterMs: number; uptoMs: number }): Promise<number>;
+  /** 커서 (created_at, id)보다 뒤이고 created_at ≤ uptoMs인 고객 취소를 오래된 차례로 limit개(결제자 포함) */
+  listSince(i: { after: { atMs: number; cancellationId: string } | null; uptoMs: number; limit: number }): Promise<AbuseFlagCrossing[]>;
+}
+
+/** 지표 purchase_abuse_flag_total{result}(sent·rejected·unreachable·dropped, ADR-0422 결정 4) */
+export interface AbuseFlagSignals {
+  flag(result: 'sent' | 'rejected' | 'unreachable' | 'dropped'): void;
+}
+
 // ---- 부정 예매 운영자 취소(BAT-415 몫 F, fraud_cancellation.proto, docs/features/transfer-refund.md §7.4) ----
 
 /** ticket-svc OperatorCancelTickets의 표 하나 결과 */

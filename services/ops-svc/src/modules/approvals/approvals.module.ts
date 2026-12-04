@@ -30,7 +30,7 @@ import { ApprovalsController } from './inbound/approvals.controller.js';
 import { SettlementAdjustmentsController } from './inbound/settlement-adjustments.controller.js';
 import { MemoryCoreContract, UnavailableCoreContract } from '../../adapters/http-core-contract.js';
 import type { ApprovalFailureCases } from '../cases/index.js';
-import type { FraudActions } from '../investigations/index.js';
+import type { AbuseRestrictions, FraudActions } from '../investigations/index.js';
 
 export interface ApprovalsModuleDeps {
   readonly store?: ContractApprovalStore;
@@ -52,6 +52,8 @@ export interface ApprovalsModuleDeps {
   readonly failureCases?: ApprovalFailureCases;
   /** F-04-13 부정 예매 조치 승인. 없으면 FRAUD_ACTION 경로를 열지 않는다 */
   readonly fraud?: FraudActions;
+  /** 남용 제한 확인·소명 풀기 승인(BOOKING_RESTRICTION, F-06-4, ADR-0422 결정 4). 없으면 그 종류를 다루지 않는다 */
+  readonly abuse?: AbuseRestrictions;
 }
 
 @Global()
@@ -111,7 +113,7 @@ export class ApprovalsModule {
       },
       {
         provide: ApprovalRouter,
-        useFactory: (payouts: PayoutApprovals, contracts: ContractApprovals, roleChanges: RoleChangeApprovals, adjustments: SettlementAdjustmentApprovals, lifecycle: ApprovalLifecycle) => new ApprovalRouter(payouts, contracts, roleChanges, adjustments, deps.fraud, lifecycle),
+        useFactory: (payouts: PayoutApprovals, contracts: ContractApprovals, roleChanges: RoleChangeApprovals, adjustments: SettlementAdjustmentApprovals, lifecycle: ApprovalLifecycle) => new ApprovalRouter(payouts, contracts, roleChanges, adjustments, deps.fraud, lifecycle, deps.abuse),
         inject: [PayoutApprovals, ContractApprovals, RoleChangeApprovals, SettlementAdjustmentApprovals, ApprovalLifecycle],
       },
       {

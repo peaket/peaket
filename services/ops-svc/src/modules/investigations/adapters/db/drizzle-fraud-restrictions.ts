@@ -17,6 +17,7 @@ import {
   type RestrictionDispatchState,
   type RestrictionRowOfApproval,
 } from '../../domain/ports.js';
+import { ABUSE_RESTRICTION_REASON_CODE, type AbuseRestrictionRows } from '../../domain/abuse-restriction.js';
 
 /** booking_restriction 행 → 사본에 실을 값. 시각 칸은 timestamptz라 Date로 온다. */
 const stateOf = (r: any): FraudRestrictionState => ({
@@ -87,7 +88,10 @@ async function enqueueCopies(ex: Executor, v: { accountId: string; restrictionId
     where d.version <= excluded.version`);
 }
 
-export class DrizzleFraudRestrictions implements FraudRestrictionRows, FraudRestrictionOutbox {
+const ofApproval = (r: any): RestrictionRowOfApproval => ({ accountId: r.account_id, caseId: r.fraud_case_id ?? null, restrictionId: r.id, status: r.status, untilMs: new Date(r.ends_at).getTime(), ...stateOf(r) });
+const ROW_COLUMNS = sql`id, account_id, fraud_case_id, reason_code, starts_at, ends_at, appeal_due_at, status, version`;
+
+export class DrizzleFraudRestrictions implements FraudRestrictionRows, FraudRestrictionOutbox, AbuseRestrictionRows {
   constructor(private readonly database: Database) {}
 
   /** restrict가 줄 판(쓰지 않는다). identity를 행보다 먼저 부를 때 같은 판을 싣는다(ADR-0422 결정 1) */
@@ -197,7 +201,60 @@ export class DrizzleFraudRestrictions implements FraudRestrictionRows, FraudRest
         select id, account_id, fraud_case_id, reason_code, starts_at, ends_at, appeal_due_at, status, version
           from booking_restriction where approval_id = ${approvalId}::uuid order by account_id`),
     );
-    return rows.map((r: any) => ({ accountId: r.account_id, caseId: r.fraud_case_id ?? null, restrictionId: r.id, status: r.status, untilMs: new Date(r.ends_at).getTime(), ...stateOf(r) }));
+    return rows.map(ofApproval);
+  }
+
+  // ---- 사람 확인 남용 제한(사유 ABUSE, ops 0060, ADR-0422 결정 4) ----
+
+  /** 사유 ABUSE 행(판 = 계정의 가장 큰 판 + 1, 시각은 앱 시계)과 보낼 사본 둘을 한 트랜잭션에 쓴다. 사건이 없어 fraud_case_id는 비운다 */
+  async restrictAbuse(i: { accountId: string; restrictionId: string; startsAtMs: number; endsAtMs: number; appealDueAtMs: number; confirmedBy: string; approvalId: string; nowMs: number }): Promise<RestrictionRowOfApproval> {
+    return this.database.transaction(async (tx) => {
+      // 같은 계정의 판이 겹치지 않게 계정 행들을 잡고 판을 정한다
+      await tx.execute(sql`select id from booking_restriction where account_id = ${i.accountId}::uuid for update`);
+      const max = rowsOf(await tx.execute(sql`select coalesce(max(version), 0) as version from booking_restriction where account_id = ${i.accountId}::uuid`))[0];
+      const inserted = rowsOf(
+        await tx.execute(sql`
+          insert into booking_restriction (id, account_id, reason_code, fraud_case_id, confirmed_by, starts_at, ends_at, appeal_due_at, status, version, approval_id)
+          values (${i.restrictionId}::uuid, ${i.accountId}::uuid, ${ABUSE_RESTRICTION_REASON_CODE}, null, ${i.confirmedBy}::uuid, ${new Date(i.startsAtMs)}::timestamptz,
+                  ${new Date(i.endsAtMs)}::timestamptz, ${new Date(i.appealDueAtMs)}::timestamptz, 'ACTIVE', ${Number(max?.version ?? 0) + 1}, ${i.approvalId}::uuid)
+          returning ${ROW_COLUMNS}`),
+      )[0];
+      await enqueueCopies(tx, { accountId: i.accountId, restrictionId: inserted.id, state: 'ACTIVE', endsAt: new Date(inserted.ends_at), version: Number(inserted.version), nowMs: i.nowMs });
+      return ofApproval(inserted);
+    });
+  }
+
+  /** ACTIVE 행을 LIFTED(판 +1)로 바꾸고 LIFTED 보낼 사본 둘(끝 시각 = 푼 시각)을 넣는다. ACTIVE가 아니면 undefined */
+  async liftRestriction(i: { restrictionId: string; approvalId: string; nowMs: number }): Promise<RestrictionRowOfApproval | undefined> {
+    if (!UUID.test(i.restrictionId)) return undefined;
+    return this.database.transaction(async (tx) => {
+      const row = rowsOf(
+        await tx.execute(sql`
+          update booking_restriction set status = 'LIFTED', version = version + 1, approval_id = ${i.approvalId}::uuid
+           where id = ${i.restrictionId}::uuid and status = 'ACTIVE'
+          returning ${ROW_COLUMNS}`),
+      )[0];
+      if (!row) return undefined;
+      await enqueueCopies(tx, { accountId: row.account_id, restrictionId: row.id, state: 'LIFTED', endsAt: new Date(i.nowMs), version: Number(row.version), nowMs: i.nowMs });
+      return ofApproval(row);
+    });
+  }
+
+  async restrictionOf(restrictionId: string): Promise<RestrictionRowOfApproval | undefined> {
+    if (!UUID.test(restrictionId)) return undefined;
+    const row = rowsOf(await this.database.db.execute(sql`select ${ROW_COLUMNS} from booking_restriction where id = ${restrictionId}::uuid`))[0];
+    return row ? ofApproval(row) : undefined;
+  }
+
+  /** 그 계정의 끝나지 않은 ACTIVE 제한(사유 무관, booking_restriction_account_status_idx) */
+  async activeOfAccount(accountId: string, nowMs: number): Promise<readonly RestrictionRowOfApproval[]> {
+    if (!UUID.test(accountId)) return [];
+    const rows = rowsOf(
+      await this.database.db.execute(sql`
+        select ${ROW_COLUMNS} from booking_restriction
+         where account_id = ${accountId}::uuid and status = 'ACTIVE' and ends_at > ${new Date(nowMs)}::timestamptz order by version`),
+    );
+    return rows.map(ofApproval);
   }
 
   /** 그 행의 지금 상태·판으로 보낼 사본 둘을 다시 넣는다(다시 실행 T16, ADR-0422 결정 1). 판은 올리지 않는다 */

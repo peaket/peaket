@@ -7,9 +7,15 @@
 import { randomUUID } from 'node:crypto';
 import { weekendOnlyCalendar, type BusinessCalendar } from '../domain/business-calendar.js';
 import { deadlinesOf } from '../domain/case-deadlines.js';
-import { ACCEPTED_KINDS, type CaseRequested, type CsCase, type CsCaseSignals, type CsCaseStore } from '../domain/cs-case.js';
+import { ACCEPTED_KINDS, type CaseRequested, type CsCase, type CsCaseKind, type CsCaseSignals, type CsCaseStore } from '../domain/cs-case.js';
 
 export type CaseRequestResult = 'opened' | 'existing' | 'duplicate' | 'ignored';
+
+/**
+ * 건을 받은 뒤(opened·existing·duplicate) 그 종류를 다룰 기능이 이어 할 일(같은 처리 안, 던지면 건 요청도 실패해 생산자가 같은 eventKey로 다시 보낸다).
+ * 남용 표시(ABUSE_FLAG)는 처음 연 건에 cs_lead 확인 승인 업무를 만든다(ADR-0422 결정 4). 이미 만들었으면 그대로 둔다(멱등)
+ */
+export type CaseReceivedHook = (c: CsCase, nowMs: number) => Promise<void>;
 
 export interface ReceiveCaseRequestedOptions {
   readonly calendar?: BusinessCalendar;
@@ -19,6 +25,7 @@ export interface ReceiveCaseRequestedOptions {
 export class ReceiveCaseRequested {
   readonly #calendar: BusinessCalendar;
   readonly #signals: CsCaseSignals | undefined;
+  readonly #hooks = new Map<CsCaseKind, CaseReceivedHook>();
 
   constructor(
     private readonly store: CsCaseStore,
@@ -26,6 +33,11 @@ export class ReceiveCaseRequested {
   ) {
     this.#calendar = o.calendar ?? weekendOnlyCalendar;
     this.#signals = o.signals;
+  }
+
+  /** 그 종류의 건을 받은 뒤 할 일을 꽂는다(시작 조립이 다른 모듈의 처리기를 늦게 꽂는다). 종류마다 하나 */
+  onReceived(kind: CsCaseKind, hook: CaseReceivedHook): void {
+    this.#hooks.set(kind, hook);
   }
 
   /** 받지 않은 요청을 지표에 센다(본문 모양이 틀려 handle까지 오지 못한 것) */
@@ -58,6 +70,8 @@ export class ReceiveCaseRequested {
       ...(payload.assignee !== undefined ? { assignee: payload.assignee } : {}),
     });
     this.#signals?.request(payload.kind, r.result);
+    const hook = this.#hooks.get(payload.kind);
+    if (hook) await hook(r.case, nowMs);
     return { accepted: true, result: r.result, case: r.case };
   }
 }

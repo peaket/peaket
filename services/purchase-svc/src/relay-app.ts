@@ -87,6 +87,10 @@ import {
   PgTokenBuckets,
   CachedOnsaleCalendar,
   CORE_ONSALE_OPENS_TIMEOUT_MS,
+  AbuseFlagSweepLoop,
+  CancelAbuseFlags,
+  DrizzleUserCancellationCounts,
+  HttpAbuseFlagNotice,
   HttpCoreOnsaleOpens,
   RefreshCompensationTransfers,
   unsentSettlementRecalculation,
@@ -290,6 +294,23 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
     : undefined;
   // F-07-8 I-06(R-T47 ③): 틱 끝의 배상 송금 결과 확정. payment-svc 배상 송금 gRPC(GetCompensationTransfer)가 있을 때만 만든다
   const compensationLookup = paymentCancelAddress ? new GrpcCompensationTransfer({ address: paymentCancelAddress }) : undefined;
+  // 고객 취소 남용 표시 훑기(F-06-4 남은 몫, ADR-0422 결정 4, R-T13 ①): 리더 반복이 10분 [가정]마다 지난 고객 취소를 훑어 30일 50장을 넘은 결제자를
+  // ops-svc CS 처리함 ABUSE_FLAG로 보낸다. 고객 취소 경로(CancelTicket)는 부르지 않는다. ops-svc 주소가 없으면 켜지 않는다.
+  // 지표 purchase_abuse_flag_total{result}는 leaderLoops에서 프로세스 레지스트리에 붙인다
+  const abuseFlagCounter = new Counter({
+    name: 'purchase_abuse_flag_total',
+    help: '고객 취소 남용 표시 보내기 결과 수(result: sent·rejected·unreachable·dropped, ADR-0422 결정 4)',
+    labelNames: ['result'],
+    registers: [],
+  });
+  const abuseFlags = opsClient
+    ? new CancelAbuseFlags({
+        counts: new DrizzleUserCancellationCounts(o.serviceDatabase),
+        notice: new HttpAbuseFlagNotice(opsClient, o.env?.PEAKET_INTERNAL_TOKEN),
+        now: () => clock.now(),
+        signals: { flag: (result) => abuseFlagCounter.inc({ result }) },
+      })
+    : undefined;
   // 입장 기록이 나온 취소의 CS '이상 표시'. ops-svc 주소가 없으면 로그 대역이다
   const entryFlagNotice = opsClient
     ? new HttpEntryFlagNotice(opsClient, o.env?.PEAKET_INTERNAL_TOKEN)
@@ -433,6 +454,8 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
       csCaseSignals.register(ctx.registry);
       refundSignals.register(ctx.registry);
       compensationSignals.register(ctx.registry);
+      ctx.registry.registerMetric(abuseFlagCounter);
+      for (const result of ['sent', 'rejected', 'unreachable', 'dropped'] as const) abuseFlagCounter.inc({ result }, 0);
       if (pgCircuits) void pgCircuits.refresh();
       // 보상 실행기는 프로세스 로거가 생긴 뒤(리더 반복 안)에 만든다. 발권 막기·결제 취소 클라이언트가 둘 다 있을 때만 돈다
       const compensationLoop =
@@ -551,6 +574,8 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
           : []),
         ...(compensationLoop ? [compensationLoop] : []),
         ...(entryCloseDue ? [entryCloseDue] : []),
+        // 남용 표시 훑기: 리더 반복 한 바퀴마다 flags.sweep({ nowMs })를 부른다(AbuseFlagSweepLoop.tick)
+        ...(abuseFlags ? [new AbuseFlagSweepLoop({ flags: { sweep: (q) => abuseFlags.sweep(q) }, leader: ctx.leader, clock: ctx.clock, logger: ctx.logger })] : []),
         new SeatEpochWatch({
           store,
           leader: ctx.leader,

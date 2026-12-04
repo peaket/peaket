@@ -70,7 +70,7 @@ x-peaket-problem-types:
     reclaim-appeal-window: { status: 409, title: "받은 분의 소명 기한이 지나지 않았습니다" }
     approval-reason-required: { status: 422, title: "승인 사유를 적어 주세요" }
     approval-scope-invalid: { status: 422, title: "요청 범위 밖의 대상입니다" }
-    approval-role-required: { status: 403, title: "commander만 승인할 수 있습니다" }
+    approval-role-required: { status: 403, title: "이 승인 업무를 승인할 역할이 아닙니다" }
     approval-self-not-allowed: { status: 403, title: "요청자는 승인할 수 없습니다" }
     artist-exists: { status: 409, title: "같은 이름의 아티스트가 있습니다" }
     authz-unavailable: { status: 503, title: "권한을 확인하지 못했습니다" }
