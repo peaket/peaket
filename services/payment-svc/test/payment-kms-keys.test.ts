@@ -350,6 +350,19 @@ describe('P-T78 ⑥ 시작 설정: 라벨 키 pay', () => {
     expect(ring.ref(VALUE)).not.toBe(refOf(valueKey, 1, VALUE));
   });
 
+  // 시험 리뷰 RV-04(감독 결정 반영): payment.md §2.1 'KMS 키 설정이 있으면 값 설정보다 먼저', P-T78 ⑥ '함께 있으면 KMS를 쓴다'(환경을 가르지 않는다),
+  // 공용 invRefSourcesFromEnv도 KMS 키가 있으면 값 설정을 읽지 않는다. 값 설정을 시작 실패로 막는 쪽은 정본이 정하지 않았다
+  test.each(['staging', 'prod'] as const)('P-T78 ⑥ PEAKET_ENV %s: KMS 키와 값 설정이 함께 있으면 KMS를 쓰고 값 설정은 읽지 않는다(경고 없음)', async (env) => {
+    const kms = macKms();
+    const valueKey = randomBytes(32);
+    const { ring, warnings } = PayRefKeyRing.fromEnv(envOf(env, { PEAKET_INV_REF_PAY_KMS_KEY: KEY_ARN, PEAKET_INV_REF_PAY_KEY: valueKey.toString('base64') }), { clock, macClient: kms.factory });
+    expect(warnings).toEqual([]);
+    await started(ring);
+    expect(kms.calls).toEqual([`${KEY_ARN}|PEAKET-inv-ref-v1|pay`]);
+    expect(ring.ref(VALUE)).toBe(refOf(labelKeyOf(kms.root), 1, VALUE));
+    expect(ring.ref(VALUE)).not.toBe(refOf(valueKey, 1, VALUE));
+  });
+
   test.each(ENDPOINT_ENVS)('P-T78 ⑥ PEAKET_ENV %s: KMS 흉내 서버 주소를 받아 클라이언트 공장에 넘긴다', async (env) => {
     const kms = macKms();
     const { ring } = PayRefKeyRing.fromEnv(envOf(env, { PEAKET_INV_REF_PAY_KMS_KEY: KEY_ARN, PEAKET_KMS_ENDPOINT: ENDPOINT }), { clock, macClient: kms.factory });
@@ -460,6 +473,17 @@ describe('P-T78 ⑥ 시작 설정: 가상계좌 번호 필드 키', () => {
     const sealed = await cipher.seal(PAYMENT, ACCOUNT);
     expect(kms.issued).toHaveLength(1);
     // 값 설정의 키로는 열리지 않는다(KMS 데이터 키로 봉했다)
+    await failureOf(new LocalVirtualAccountCipher(Buffer.from(b64, 'base64')).open(PAYMENT, sealed));
+  });
+
+  // 시험 리뷰 RV-04(감독 결정 반영): payment.md §6 'KMS 키 설정이 값 설정보다 먼저', P-T78 ⑥ '함께 있으면 KMS를 쓴다'(환경을 가르지 않는다)
+  test.each(['staging', 'prod'] as const)('P-T78 ⑥ PEAKET_ENV %s: KMS 키와 값 설정이 함께 있으면 KMS를 쓰고 값 설정은 읽지 않는다(경고 없음)', async (env) => {
+    const kms = dataKeyKms();
+    const { cipher, warnings } = virtualAccountCipherFromEnv(envOf(env, { PEAKET_PAYMENT_VA_FIELD_KMS_KEY: KEY_ID, PEAKET_PAYMENT_VA_FIELD_KEY: b64 }), { dataKeyClient: kms.factory });
+    expect(warnings).toEqual([]);
+    expect(cipher).toBeInstanceOf(KmsVirtualAccountCipher);
+    const sealed = await cipher.seal(PAYMENT, ACCOUNT);
+    expect(kms.issued.map((i) => i.keyId)).toEqual([KEY_ID]);
     await failureOf(new LocalVirtualAccountCipher(Buffer.from(b64, 'base64')).open(PAYMENT, sealed));
   });
 

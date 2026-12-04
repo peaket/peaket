@@ -67,6 +67,7 @@ let vaKeyId: string;
 let otherVaKeyId: string;
 let silent: Server | undefined;
 let silentEndpoint: string;
+let silentConnections = 0;
 
 let pgc: PostgresContainer | undefined;
 let admin: Database;
@@ -85,6 +86,10 @@ const dataKeysAt = (ep: string) => kmsDataKeyClient({ region, credentials: creds
 
 beforeAll(async () => {
   silent = createServer(() => {});
+  // 연결만 받고 답하지 않는 서버가 받은 연결 수(KMS 요청 시도 수를 센다, RV-01)
+  silent.on('connection', () => {
+    silentConnections += 1;
+  });
   await new Promise<void>((r) => silent!.listen(0, '127.0.0.1', () => r()));
   silentEndpoint = `http://127.0.0.1:${(silent.address() as { port: number }).port}`;
 
@@ -288,6 +293,34 @@ describe('P-T78 ① 라벨 키 pay를 KMS(moto)에서 받는다', () => {
     for (const form of ['hex', 'base64', 'base64url'] as const) expect(text).not.toContain(labelKey.toString(form));
     expect(text).not.toContain(expected);
   });
+});
+
+describe('P-T78 ② 라벨 키 pay를 받는 KMS가 답하지 않을 때(RV-01)', () => {
+  // docs/api/guidelines.md §8.1 '결제 KMS 키': 라벨 키 GenerateMac도 무응답은 연결 1초·요청 2초 [가정], 두 번까지다.
+  // docs/security/secrets-and-keys.md '조사용 가명 키 셋': KMS가 느려도 시작을 막지 않고, 받지 못하면 연결값을 비우고 KMS_ERROR로 센다
+  test('P-T78 ② 연결만 받고 답하지 않는 KMS면 첫 받기가 요청 시간 한도(2초 × 2번) 안에 실패로 끝나고, 두 번까지만 부르며, 값이 비고 까닭이 KMS_ERROR다', async () => {
+    const { ring, warnings } = PayRefKeyRing.fromEnv({ PEAKET_ENV: 'ci', PEAKET_KMS_ENDPOINT: silentEndpoint, PEAKET_INV_REF_PAY_KMS_KEY: hmacArn, PEAKET_INV_REF_PAY_KEY_VERSION: '3' }, { macClient: macFor });
+    expect(warnings).toEqual([]);
+    const refreshErrors: string[] = [];
+    ring.onRefreshError((reason) => refreshErrors.push(reason));
+    const before = silentConnections;
+    const started = Date.now();
+    // waitMs를 길게 둬서, ready가 풀린 것이 기다림 끝이 아니라 첫 받기의 실패 때문인지 본다
+    const s = ring.start({ waitMs: 20_000 });
+    try {
+      await s.ready;
+      const elapsed = Date.now() - started;
+      expect(elapsed).toBeLessThan(8_000);
+      expect(refreshErrors).toEqual(['KMS_ERROR']);
+      const attempts = silentConnections - before;
+      expect(attempts).toBeGreaterThanOrEqual(1);
+      expect(attempts).toBeLessThanOrEqual(2);
+      expect(ring.ref(CARD_VALUE)).toBeUndefined();
+      expect(ring.missingReason()).toBe('KMS_ERROR');
+    } finally {
+      s.stop();
+    }
+  }, 40_000);
 });
 
 describe('P-T78 ④ 가상계좌 번호를 KMS 데이터 키로 봉한다', () => {

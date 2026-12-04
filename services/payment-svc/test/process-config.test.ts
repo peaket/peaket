@@ -286,13 +286,12 @@ describe('운영 조립: 승인 실행기(글 검사)', () => {
 
   test('P-T78 ① main.ts는 라벨 키 지문을 inv_ref_key_info(payment-svc)와 시작 로그에, 다시 받기 실패를 경고 로그 kind payment-method-ref-key에 잇고, 받기를 켜며 내릴 때 멈춘다 [ASVS v5.0.0-16.2.5]', () => {
     const m = main();
+    // 지문·다시 받기 실패 알림의 배선이 있는지만 본다(쓰는 모양·차례는 묶지 않는다, 시험 리뷰 RV-02). 지문이 로그·/metrics에 실제로 나오는지는 test-int/payment-process.int.test.ts P-T78 ①이 본다
     expect(m).toMatch(/invRefKeyInfoGauge\(\s*service\.metrics\.registry\s*,\s*['"]payment-svc['"]\s*\)/);
-    const fp = m.indexOf('.onFingerprint(');
-    expect(fp, 'onFingerprint').toBeGreaterThan(-1);
-    expect(m.slice(fp, fp + 400)).toMatch(/service\.logger\.(info|warn)\(/);
-    const re = m.indexOf('.onRefreshError(');
-    expect(re, 'onRefreshError').toBeGreaterThan(-1);
-    expect(m.slice(re, re + 400)).toMatch(/service\.logger\.warn\([\s\S]*?['"]payment-method-ref-key['"]/);
+    expect(m).toContain('.onFingerprint(');
+    expect(m).toContain('.onRefreshError(');
+    expect(m).toMatch(/service\.logger\.warn\(/);
+    expect(m).toMatch(/['"]payment-method-ref-key['"]/);
     // 링 이름: const { ring: X } = PayRefKeyRing.fromEnv(…) 또는 const X = PayRefKeyRing.fromEnv(…)의 X.ring
     const a = /\{\s*ring:\s*(\w+)[^}]*\}\s*=\s*PayRefKeyRing\.fromEnv\(/.exec(m);
     const b = /(?:const|let)\s+(\w+)\s*=\s*PayRefKeyRing\.fromEnv\(/.exec(m);
@@ -305,8 +304,6 @@ describe('운영 조립: 승인 실행기(글 검사)', () => {
     const s = shutdown();
     if (handle) expect(s).toMatch(new RegExp(`\\b${handle}\\??\\.stop\\(\\)`));
     else expect(s).toMatch(new RegExp(`\\b${stopName!}\\(\\)`));
-    // 켜기는 지문·실패 알림을 단 뒤다(첫 받기의 지문을 놓치지 않는다)
-    expect(m.search(new RegExp(`${esc}\\.start\\(`)), 'start 위치').toBeGreaterThan(Math.max(fp, re));
   });
 
   test('PRF182_main.ts는 UNKNOWN 조회 실행기에 승인 실행기의 저장소(전용 풀)와 포트 전부를 넘기고 지표·로그를 잇는다', () => {
