@@ -359,6 +359,12 @@ export function demoNotifyEnv(notify) {
   put('PEAKET_NOTIFY_OPTOUT_KEY', notify.optoutKey);
   put('PEAKET_NOTIFY_TOPIC_KEY', notify.topicKey);
   put('PEAKET_PUBLIC_ORIGIN', notify.publicOrigin);
+  // 실제 문자·메일을 받아도 되는 번호·주소(글자 또는 배열). 운영 밖 실제 제공자는 이것이 채널을 덮어야 시작한다(ADR-0420 결정 1).
+  // 없거나 비면 넣지 않는다(core-svc가 시작 전에 PEAKET_NOTIFY_TEST_ALLOWLIST를 가리키며 멈춘다)
+  const allowlist = Array.isArray(notify.testAllowlist)
+    ? notify.testAllowlist.filter((v) => typeof v === 'string').map((v) => v.trim()).filter((v) => v !== '').join(',')
+    : notify.testAllowlist;
+  put('PEAKET_NOTIFY_TEST_ALLOWLIST', allowlist);
   return env;
 }
 

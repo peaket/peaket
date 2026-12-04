@@ -538,12 +538,12 @@ async function main() {
     }
     if (o.cmd === 'cloud-plan') {
       const r = loadCloudPlan(join(REPO, 'deploy', 'demo', 'cloud-plan.yaml'));
-      jsonOut(o, { ok: r.ok, problems: r.problems, hourlyUsd: r.hourlyUsd, hourlyKrw: r.hourlyKrw, estimatedKrw: r.estimatedKrw, ttlHours: r.ttlHours, budgetKrw: r.budgetKrw });
+      jsonOut(o, { ok: r.ok, problems: r.problems, hourlyUsd: r.hourlyUsd, hourlyKrw: r.hourlyKrw, infraKrw: r.infraKrw, notifyKrw: r.notifyKrw, estimatedKrw: r.estimatedKrw, ttlHours: r.ttlHours, budgetKrw: r.budgetKrw });
       if (!r.ok) {
         if (!o.json) console.error(r.problems.join('\n'));
         return 1;
       }
-      if (!o.json) console.log(`클라우드 계획이 맞다: 시간당 ${r.hourlyUsd.toFixed(4)}달러 × ${r.ttlHours}시간 = ${r.estimatedKrw}원(예산 ${r.budgetKrw}원)`);
+      if (!o.json) console.log(`클라우드 계획이 맞다: 시간당 ${r.hourlyUsd.toFixed(4)}달러 × ${r.ttlHours}시간 = ${r.infraKrw}원 + 알림 상한 ${r.notifyKrw}원 = ${r.estimatedKrw}원(예산 ${r.budgetKrw}원)`);
       return 0;
     }
     if (o.cmd === 'compat') {

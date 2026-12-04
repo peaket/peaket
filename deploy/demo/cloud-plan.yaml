@@ -17,7 +17,7 @@ image:
   pullSecrets: false # 공개 패키지라 kind·클라우드 모두 끌어오기 비밀이 없다(D-T33 ③)
   tagPolicy: digest-only # 태그 금지(docs/devops.md §5.2 승격 값)
 components:
-  # 시간당 추정(달러, 서울 리전 정가 [가정]). 시간당 합계 × TTL × 환율이 예산 이하여야 한다
+  # 시간당 추정(달러, 서울 리전 정가 [가정]). 시간당 합계 × TTL × 환율에 아래 알림 상한 비용을 더한 값이 예산 이하여야 한다
   - { key: eks-control-plane, label: EKS 제어 평면, hourlyUsd: 0.1 }
   - { key: nodes, label: 워커 노드 c7g.large 2대, hourlyUsd: 0.3264 }
   - { key: nlb, label: NLB 1대, hourlyUsd: 0.0225 }
@@ -25,6 +25,21 @@ components:
   - { key: public-ipv4, label: 공인 IPv4 3개, hourlyUsd: 0.015 }
   - { key: aurora, label: Aurora PostgreSQL 최소 1대, hourlyUsd: 0.29 }
   - { key: storage, label: "볼륨·로그 저장 [가정]", hourlyUsd: 0.05 }
+notify:
+  # 데모(D) 알림(ADR-0420 결정 1·8, ADR-0410 결정 4). 기본 꺼짐이고, 켜도 허용 목록 수신자에게만 보낸다.
+  # 허용 목록은 개인정보라 저장소에 두지 않고 Secrets Manager peaket/demo/notify/test-allowlist에 둔다(ExternalSecret이 환경을 붙인다).
+  # 실제 제공자(ses·solapi)를 쓰는데 목록이 채널을 덮지 않으면 core-svc가 시작하지 않는다.
+  # 켠 채널의 상한 건수 × 단가는 켜든 끄든 예산 산술에 들어간다. 건수·단가는 [가정]이고 단가 출처는 docs/features/notify.md §4.10.4다.
+  enabled: false
+  recipients: allowlist-only
+  allowlistEnv: PEAKET_NOTIFY_TEST_ALLOWLIST
+  allowlistSecretRef: notify/test-allowlist
+  maxRecipients: 3 # [가정] 허용 목록에 넣을 사람 수 상한
+  channels:
+    - { key: email, provider: ses, enabled: true, maxMessages: 100, unitUsd: 0.00016 } # SES Essentials 1,000통당 0.16달러(notify §4.10.4), 건수 [가정]
+    - { key: web-push, provider: vapid, enabled: true, maxMessages: 100, unitKrw: 0 } # 건당 요금 없음(데모 전용 VAPID 키쌍)
+    - { key: sms, provider: solapi, enabled: false, maxMessages: 20, unitKrw: 18 } # [가정] 켜면 허용 목록 번호에만
+    - { key: alimtalk, provider: solapi, enabled: false, maxMessages: 0, unitKrw: 13 } # 템플릿 심사 전(T4)이라 켤 수 없다
 cleanup:
   # 정리 차례. 하나라도 빠지면 cloud-plan --check가 exit 1이다
   - { key: cluster, label: EKS 클러스터(kubectl로 워크로드 먼저 지운다) }
@@ -33,6 +48,7 @@ cleanup:
   - { key: secrets, label: Secrets Manager 데모 네임스페이스 비밀 }
   - { key: volumes, label: EBS·스냅숏·Aurora(삭제 보호 확인) }
   - { key: logs, label: CloudWatch 로그 그룹 }
+  - { key: notify, label: 데모 발송 키 폐기와 허용 목록 비우기 }
 steps:
   # 절차(사람이 따라 한다). 실제 실행은 이 묶음 밖이다
   - { id: precheck, label: 'cloud-plan --check와 가격표·환율 다시 읽기' }
