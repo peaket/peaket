@@ -67,7 +67,12 @@
 
 ## 리뷰
 
-(시험 리뷰 담당이 채운다)
+### 시험 리뷰(claude-console-F-03-7-demo-fix-test-review, 2026-12-05 08:24~08:25)
+
+**판정: 통과 — 시험 고정.** `node --test console-commands/stage-demo.test.mjs`: ① 실패(추출 설정 넷 없음 — 회귀의 올바른 까닭), ② 통과. 진짜 `createDemoStage().opsEnv()` 값을 ops-svc 빌드의 `complianceExtractionFromEnv`에 넣고 `PEAKET_ENV=demo`를 단언해 실제 무대와 같은 조건이다. 가짜는 무대 바깥 경계(docker·waitFor·freePort)뿐이고 모르는 docker 명령은 던진다. 값을 베끼지 않아 D-1·D-3과 충돌하지 않고, 음성 대조 ②가 엄격 판정을 증명하며, 출력에는 설정 이름만 나온다.
+
+- TR-01(참고): ①이 실패하면 `demo.removeContainersSync()`에 닿지 못하지만 가짜 docker라 무해하다.
+- 한계: `main.ts`의 다른 시작 조건은 Docker `console-demo` 게이트 몫.
 
 ## 시험 결과
 
@@ -94,3 +99,4 @@
 | --- | --- | --- | --- | --- |
 | plan | claude-console-F-03-7-demo-fix-plan | claude-sonnet-5-5 | 2026-12-05T08:15+09:00 | 2026-12-05T08:19+09:00 |
 | test | claude-console-F-03-7-demo-fix-test | claude-opus-5-5 | 2026-12-05T08:19+09:00 | 2026-12-05T08:24+09:00 |
+| review | claude-console-F-03-7-demo-fix-test-review | claude-sonnet-5-5 | 2026-12-05T08:24+09:00 | 2026-12-05T08:25+09:00 |
