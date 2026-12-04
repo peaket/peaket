@@ -300,6 +300,10 @@ roles-check는 구현 커밋이 시험 파일(`*.test.*`·`*.spec.*`·`test/`·`
 
 시작 2026-12-04T09:06+09:00, 끝 2026-12-04T09:13+09:00.
 
+### 시험 리뷰 다시 보기(2026-12-04, claude-console-F-03-5-test-review)
+
+**판정: 통과 → 시험 고정.** TR-01 반영 커밋 `0a174bad5`를 확인했다. 다섯 단언이 `'"7"'`·`'"3"'`를 기대하고(`home-layout.test.mjs`의 `ifMatchOf(7)`, `notice-actions.test.mjs`의 승인·고치기 `'"3"'`·게시 `'"7"'`, `tools/web-checks/console-notices/notices.spec.mjs`), 바뀐 것은 그 다섯 줄과 설명 주석뿐이다. 실패 확인 절의 '리뷰 반영(TR-01)' 단락은 실제와 같다(`apps/console-host` 두 파일 17개 가운데 13 통과·4 실패, 실패 넷은 구현 전 `ifMatchOf`가 따옴표 없는 값을 내서 정상). 앞 리뷰의 TR-02~06·HL-06 판정은 그대로다. 시작 2026-12-04T09:14+09:00, 끝 2026-12-04T09:14+09:00.
+
 ## 검증
 
 (검증 담당이 채운다)
@@ -310,4 +314,4 @@ roles-check는 구현 커밋이 시험 파일(`*.test.*`·`*.spec.*`·`test/`·`
 | --- | --- | --- | --- | --- |
 | plan | claude-console-F-03-5-plan | claude-opus-5-5 | 2026-12-04T07:42+09:00 | 2026-12-04T08:11+09:00 |
 | test | claude-console-F-03-5-test | claude-opus-5-5 | 2026-12-04T08:11+09:00 | 2026-12-04T09:06+09:00 |
-| review | claude-console-F-03-5-test-review | claude-sonnet-5-5 | 2026-12-04T09:06+09:00 | 2026-12-04T09:13+09:00 |
+| review | claude-console-F-03-5-test-review | claude-sonnet-5-5 | 2026-12-04T09:06+09:00 | 2026-12-04T09:14+09:00 |
