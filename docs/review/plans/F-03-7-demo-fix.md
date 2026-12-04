@@ -89,6 +89,12 @@
 - **장부**: 시험 이름은 `F-03-7-fix T2-15 ①·②`다. `T2-15`는 장부 ID 꼴(`X-T숫자`)이 아니어서 장부가 세지 않는다. `node tools/ci/ledger.mjs --batch F-03-7 --require`는 그대로 통과(범위 C-T7 ③·C-T8·C-T31 ③, 자동 시험 3).
 - 기준 트리 실패 뒤 시험 파일은 고치지 않았다.
 
+### 구현 결과
+
+- **바꿈**: `stage-demo.mjs`의 `opsEnv()`에 추출 흉내 값 여섯을 얹었다(감독 결정 D-1·D-3): `PEAKET_PURCHASE_GRPC_ADDR=127.0.0.1:1`, `PEAKET_ACCESS_LOG_CLICKHOUSE_URL`·`PEAKET_COMPLIANCE_S3_ENDPOINT`=`http://127.0.0.1:1`(듣지 않는 루프백), `PEAKET_AL_AUTHORITY_READER_PASSWORD`(`createDemoStage` 안에서 실행마다 `randomBytes(18)`, 상태·로그에 싣지 않음), `PEAKET_COMPLIANCE_BUCKET=gate-demo-compliance`·`PEAKET_COMPLIANCE_KMS_KEY_ID=alias/gate-demo`[가정]. 필수 일곱 가운데 identity·payment·core 주소는 무대가 이미 준다. 머리 주석과 README '데모 무대' 절 '**ops-svc에 더하는 값**' 줄에 값 이름만 더했다. 시험 파일·`services/**`·`stage.mjs`는 고치지 않았다.
+- **게이트**(2026-12-05, `tools/web-checks`): `node --test console-commands/stage-demo.test.mjs` 2/2 통과, 그 폴더 `pnpm test` 165/165 통과. 회귀: 서비스 빌드(turbo 14개 성공)·데모 콘솔 빌드 뒤 Docker `docker` 잠금 안에서 `pnpm run console-demo` **6/6 통과**(Chromium·Firefox(Playwright 판) 각 ①②③, 1.8분). 무대 로그에 'ops-svc 준비(PEAKET_ENV=demo)'가 찍혔고, 위 일곱 말고 새 시작 조건은 나오지 않았다. 로그에 읽기 비밀 이름·추출 경고는 0줄. 끝난 뒤 남은 `gate-f034-` 컨테이너 넷을 `docker rm -f -v`로 지우고 콘솔을 운영 빌드로 되돌리고 잠금을 놓았다. `pnpm exec eslint tools/web-checks/console-commands` 오류 0, `python -I -X utf8 tools/doc-check/check_all.py` 오류 0(경고 14, 이 묶음 밖), `node tools/ci/ledger.mjs --batch F-03-7 --require` 통과(자동 시험 3).
+- **알림**: `console-demo`가 앞 묶음 그림 `docs/review/browser-check/F-03-7/scr032-access-self-demo-*.png` 넷을 다시 찍었다(감독이 되돌림).
+
 ## 검증
 
 (검증 담당이 채운다. 검증 커밋이 없으면 이 절은 이 줄로 둔다)
@@ -100,3 +106,4 @@
 | plan | claude-console-F-03-7-demo-fix-plan | claude-sonnet-5-5 | 2026-12-05T08:15+09:00 | 2026-12-05T08:19+09:00 |
 | test | claude-console-F-03-7-demo-fix-test | claude-opus-5-5 | 2026-12-05T08:19+09:00 | 2026-12-05T08:24+09:00 |
 | review | claude-console-F-03-7-demo-fix-test-review | claude-sonnet-5-5 | 2026-12-05T08:24+09:00 | 2026-12-05T08:25+09:00 |
+| impl | claude-console-F-03-7-demo-fix-impl | claude-opus-5-5 | 2026-12-05T08:25+09:00 | 2026-12-05T08:34+09:00 |

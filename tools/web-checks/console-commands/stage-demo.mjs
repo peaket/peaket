@@ -11,7 +11,10 @@
 // - 컨테이너 이름은 stage.mjs의 접두사(gate-f034-)를 쓴다. 시작할 때 남은 것을 지우는 removeStaleContainers가 함께 지우고,
 //   끝날 때(shutdown·exit) removeContainersSync가 docker rm -f -v로 지운다. Windows에서 Playwright가 무대를 강제로 끝내면 끝날 때의
 //   정리가 돌지 못해 남는다(README '데모 무대' 컨테이너 줄). 그때는 다음 시작이나 손으로 지운다.
-// - Kafka 주소·로그인 비밀번호는 /stage/status·로그에 싣지 않는다.
+// - 수사기관 자료 추출 설정(F-03-8-ops): demo는 local·ci가 아니라 ops-svc가 추출 설정 없이는 시작을 멈춘다(complianceExtractionFromEnv).
+//   이 흐름은 추출을 부르지 않으므로 무대 밖으로 나가지 않는 흉내 값만 준다(계획 docs/review/plans/F-03-7-demo-fix.md, 감독 결정 D-1·D-3).
+//   주소는 듣지 않는 루프백 127.0.0.1:1, 접속기록 읽기 비밀은 실행마다 만든다.
+// - Kafka 주소·로그인 비밀번호·접속기록 읽기 비밀은 /stage/status·로그에 싣지 않는다.
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -34,6 +37,11 @@ const PARTNER_LOGIN = 'ops_partner_login';
 const PARTNER_GROUP = 'ops_partner';
 /** 데모 ops-svc의 파드 이름(소비자 그룹·클라이언트 이름) [가정] */
 const OPS_POD = 'gate-f037-ops-demo';
+/** 추출 흉내 주소 [가정]: 아무도 듣지 않는 루프백 포트 1. gRPC·HTTP 클라이언트는 처음 부를 때 접속하므로 시작은 통과한다 */
+const UNUSED_LOOPBACK = '127.0.0.1:1';
+/** 추출 흉내 제출 파일 버킷·암호 키 이름 [가정](무대에 S3·KMS는 없다) */
+const DEMO_COMPLIANCE_BUCKET = 'gate-demo-compliance';
+const DEMO_COMPLIANCE_KMS_KEY_ID = 'alias/gate-demo';
 
 /**
  * 플래그 조합을 본다. 컨테이너를 띄우기 전에 부른다.
@@ -63,6 +71,8 @@ export function createDemoStage(deps) {
   /** 파트너 로그인 주소(비밀번호가 들어 있다. 상태·로그에 싣지 않는다) */
   let partnerUrl;
   const partnerPassword = randomBytes(18).toString('base64url');
+  /** 접속기록 읽기 비밀 흉내(실행마다 만든다. 상태·로그에 싣지 않는다) */
+  const accessLogReaderPassword = randomBytes(18).toString('base64url');
 
   const brokers = () => `127.0.0.1:${kafka.port}`;
   const platformUrl = (file) => pathToFileURL(join(repo, 'packages', 'platform', 'dist', file)).href;
@@ -175,7 +185,8 @@ export function createDemoStage(deps) {
 
   /**
    * ops-svc에 얹을 데모 값(계획 §3). stage.mjs opsEnvOf의 맨 뒤에 얹어 다시 띄울 때도 같다.
-   * PEAKET_CORE_HTTP_URL·PEAKET_INTERNAL_TOKEN은 core 켜기가 준다(그래서 core 켜기를 요구한다)
+   * PEAKET_CORE_HTTP_URL·PEAKET_INTERNAL_TOKEN은 core 켜기가 준다(그래서 core 켜기를 요구한다).
+   * 수사기관 자료 추출 원천 가운데 identity·payment·core 주소는 무대가 이미 준다. 나머지(purchase gRPC·접속기록·제출 파일 저장소)는 흉내 값이다
    */
   function opsEnv() {
     if (!kafka.ready || !redis.id || !partnerUrl) throw new Error('데모 덧붙임이 아직 준비되지 않았다(Kafka·Valkey·파트너 로그인)');
@@ -191,6 +202,12 @@ export function createDemoStage(deps) {
       PEAKET_PARTNER_DATABASE_URL: partnerUrl,
       PEAKET_POD: OPS_POD,
       HOSTNAME: OPS_POD,
+      PEAKET_PURCHASE_GRPC_ADDR: UNUSED_LOOPBACK,
+      PEAKET_ACCESS_LOG_CLICKHOUSE_URL: `http://${UNUSED_LOOPBACK}`,
+      PEAKET_AL_AUTHORITY_READER_PASSWORD: accessLogReaderPassword,
+      PEAKET_COMPLIANCE_BUCKET: DEMO_COMPLIANCE_BUCKET,
+      PEAKET_COMPLIANCE_KMS_KEY_ID: DEMO_COMPLIANCE_KMS_KEY_ID,
+      PEAKET_COMPLIANCE_S3_ENDPOINT: `http://${UNUSED_LOOPBACK}`,
     };
   }
 
