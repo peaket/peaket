@@ -21,6 +21,7 @@ import {
   ASVS_DEFAULT_AREA,
   gradeOf,
 } from './ledger.mjs';
+import * as ledger from './ledger.mjs';
 import { tempDir } from './git-fixture.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'ledger.mjs');
@@ -531,4 +532,86 @@ test('끝 코드 2: notes 오류(사유 없는 미검증), 모르는 범위 토�
 test('원천 문서의 기본 등급(ADR-0256 결정 10): 돈·좌석·대기 순번 문서만 A, 권한·개인정보·입장·보안 통제는 B', () => {
   for (const d of ['docs/features/payment.md', 'docs/features/seat-hold.md', 'docs/features/queue-admission.md', 'docs/features/settlement.md', 'docs/features/transfer-refund.md']) assert.equal(gradeOf(d), 'A', d);
   for (const d of ['docs/features/identity.md', 'docs/features/bot-defense.md', 'docs/features/offline-gate.md', 'docs/security/asvs/payment.md', 'docs/security/authz-matrix.md', 'docs/frontend.md', 'docs/planning/02-requirements.md']) assert.equal(gradeOf(d), 'B', d);
+});
+
+// ---------- 파이썬 시험 읽기(F-04-5 OPS-230 남은 몫, 계획 '2. 장부 도구가 파이썬 시험을 읽게 하기') ----------
+// 아직 없는 내보내기는 실행 때 찾는다: 없으면 그 시험만 실패하고 파일의 다른 시험은 그대로 돈다
+const pyTitles = (src) => {
+  assert.equal(typeof ledger.pythonTestTitles, 'function', 'ledger.mjs가 pythonTestTitles를 내보내야 한다');
+  return ledger.pythonTestTitles(src);
+};
+
+test('파이썬 시험 이름: 클래스 안 test_ 메서드의 독스트링 첫 줄만, 도우미·주석·몸통 문자열은 아니다', () => {
+  const src = [
+    'class T(unittest.TestCase):',
+    '    def test_1(self):',
+    '        """A-T11 ① 입장 900명 → 판정 보류"""',
+    '        pass',
+    '    def seed(self):',
+    '        """S-T99 도우미 독스트링"""',
+    '    def test_2(self):',
+    '        # A-T25: 주석',
+    '        x = "A-T9"',
+    '    def test_3(self):',
+    '        y = 1',
+    '        """A-T8 몸통 중간의 문자열"""',
+    '',
+  ].join('\n');
+  assert.deepEqual(pyTitles(src), ['A-T11 ① 입장 900명 → 판정 보류']);
+});
+
+test("파이썬 시험 이름: 여러 줄 독스트링은 첫 줄만, 홑따옴표·async def·클래스 밖 함수도 읽고, 모듈·클래스 독스트링은 이름이 아니다", () => {
+  const src = [
+    '"""A-T1 모듈 독스트링은 이름이 아니다"""',
+    'class T(unittest.TestCase):',
+    "    '''A-T2 클래스 독스트링도 아니다'''",
+    '    def test_a(self):',
+    '        """A-T20 ③ 여러 줄 독스트링은 첫 줄만',
+    '        두 번째 줄 A-T9',
+    '        """',
+    '    def test_b(self):',
+    "        '''A-T25 홑따옴표 독스트링",
+    "        둘째 줄 A-T7'''",
+    '    async def test_c(self):',
+    '        """A-T8 ④ async 메서드"""',
+    '    def test_d_no_docstring(self):',
+    '        self.assertTrue(True)',
+    'def test_free_function():',
+    '    """A-T16 클래스 밖 함수"""',
+    '',
+  ].join('\n');
+  assert.deepEqual(pyTitles(src), ['A-T20 ③ 여러 줄 독스트링은 첫 줄만', 'A-T25 홑따옴표 독스트링', 'A-T8 ④ async 메서드', 'A-T16 클래스 밖 함수']);
+});
+
+test('파이썬 시험 파일 판정: test_*.py·*_test.py만 시험 파일이고 conftest·모델·도구 스크립트는 아니다', () => {
+  assert.equal(isTestFile('data/tests_int/test_metrics_rules.py'), true);
+  assert.equal(isTestFile('x/foo_test.py'), true);
+  assert.equal(isTestFile('data/models/foo.py'), false);
+  assert.equal(isTestFile('x/conftest.py'), false);
+  assert.equal(isTestFile('tools/doc-check/check_all.py'), false);
+  assert.equal(isTestFile('services/payment-svc/test/a.test.ts'), true); // 기존 판정은 그대로
+});
+
+test('파이썬 독스트링 이름이 장부 판정까지 이어진다: 임시 저장소의 파이썬 시험이 A-T20 ③을 자동 시험으로 세고 주석 속 A-T11은 빈칸이다', () => {
+  const ANALYTICS = [
+    '# 분석',
+    '',
+    '## 14. 시험',
+    '',
+    '| ID | 시나리오 | 통과 기준 | 연결 |',
+    '| --- | --- | --- | --- |',
+    '| A-T20 | 데모 시계로 ① 윈도우가 끝난다 ② 영업일이 된다 ③ 품질 검사를 실패시킨다 | ① 잠정 리포트 ② 판정이 보인다 ③ 판정 보류다 | FR-068 |',
+    '| A-T11 | 입장 900명 회차 | 판정 보류 | §6.4 |',
+    '',
+  ].join('\n');
+  const dir = fixtureRepo({
+    'docs/features/analytics.md': ANALYTICS,
+    'data/tests_int/test_a.py': 'class T(unittest.TestCase):\n    def test_a(self):\n        """A-T20 ③ 품질 실패면 그 규칙은 판정 보류"""\n        pass\n    def test_b(self):\n        # A-T11: 주석 속 ID는 세지 않는다\n        pass\n',
+    'docs/BUILD_ORDER.md': `${BUILD_ORDER}| BAT-040 | 1 | 2 | B | OPS-230 | 1 | A-T20 ③, A-T11 | |\n`,
+  });
+  const titles = ledger.scanTests(dir).filter((t) => t.file === 'data/tests_int/test_a.py');
+  assert.deepEqual(titles.map((t) => t.title), ['A-T20 ③ 품질 실패면 그 규칙은 판정 보류']);
+  const r = run(dir, '--batch', 'BAT-040');
+  assert.match(r.stdout, /자동 시험 1/, r.stdout + r.stderr);
+  assert.match(r.stdout, /빈칸 1/);
 });
