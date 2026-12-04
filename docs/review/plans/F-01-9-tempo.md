@@ -94,3 +94,37 @@
 **지운 옛 1.61.3 시험이 지키던 성질**: 잃은 것은 없다. 수신 OTLP 둘·S3 백엔드·버킷·리전·보존 336h·stream_over_http·원격 쓰기·처리기·priorityClass·expand-env·부품별 관측 풀이 모두 새 키로 옮겨졌고 usage_report·메트릭 생성기 경로·부품 toleration·부품 켬 여부가 더해졌다. 옛 `compactor.replicas 1`은 새 구조에 대응이 없다(TR-03). Application 공통 단언(project·destination·자동 동기화·values ref)은 `application()` 헬퍼로 그대로다.
 
 **작성자 '리뷰가 볼 점' 셋**: ① 보존 이중 기재(worker 쪽 structuredConfig와 scheduler 쪽)는 차트가 worker 보존을 scheduler 값에서 만들므로(`configmap-tempo.yaml` 2247줄) 지금 단언(둘 다 336h, worker 미기재면 scheduler 값)이 맞고 허용한다. ② 환경 변수는 global·부품 양쪽 허용이 맞으나 `defaults.extraEnv`가 빠졌다(TR-01), 부품 범위는 TR-05. ③ 복제 수 미단언은 TR-03으로 관계 단언을 권한다.
+
+#### 지적 반영
+
+test 담당(claude-wave3-small-ops080-test)이 2026-12-05에 반영했다. 여섯 가지 모두 받았다. 고친 파일은 `tools/ci/f01-9-t3.test.mjs` 하나이고 구현(`deploy/…`)은 그대로다.
+
+- **TR-01 받음**: `podOf(values, part)` 헬퍼를 만들었다. 4.4.0 `templates/_pod.tpl`(37·115·145·240·245줄)을 다시 읽고 그 규칙을 그대로 옮겼다.
+  - nodeSelector·tolerations는 coalesce(부품, defaults)로 고른다.
+  - priorityClassName은 coalesce(부품, defaults, global)로 고른다. 빈 맵·빈 목록은 건너뛴다.
+  - extraEnv·extraArgs는 global + defaults + 부품을 잇는다.
+  - 부품 여덟마다 이 헬퍼로 관측 풀·toleration·우선순위 `peaket-addon`·`-config.expand-env=true`·Kafka 환경 변수를 본다.
+- **TR-02 받음**: `values.ingest.kafka.address`가 정본 값과 같은지 차트 키를 직접 단언한다. structuredConfig가 다른 값으로 덮지 않는지는 `effective()`로 따로 본다. topic은 지금 방식을 유지한다.
+- **TR-03 받음**: 실제 파티션 수와 `blockBuilder`·`liveStore` 실제 복제 수가 같은지 관계를 단언한다.
+  - 실제 파티션 수는 structuredConfig 또는 차트 키 `ingest.kafka.auto_create_topic_default_partitions`에서 읽고, 없으면 차트 기본 3이다.
+  - 실제 복제 수는 `replicas`이고, 없으면 기본 3이다.
+- **TR-04 받음(좁힘)**: `/deprecated/i` 전면 금지를 두 문장 꼴 금지로 바꿨다.
+  - `(이|지금|현재) 차트 … deprecated`(지금 쓰는 차트가 deprecated라는 안내)
+  - 'T4에서 교체 여부'(차트 교체를 T4로 미루는 문장)
+  - 옛 저장소 주소·`1.61.3` 금지는 그대로다. 이력 주석('옛 grafana 차트는 deprecated여서 바꿨다')은 막지 않음을 확인했다.
+- **TR-05 받음**: Kafka 환경 변수 단언에서 querier·queryFrontend·backendScheduler·backendWorker를 뺀 까닭을 주석으로 남겼다.
+  - 조회는 live-store와 객체 저장소를, 압축·보존은 객체 저장소만 읽는다.
+  - 차트 values.yaml은 Kafka 소비를 live-store·block-builder·metrics-generator(247줄)에만 적는다.
+  - 그 부품들에서 주소가 빈 문자열로 펼쳐져도 문제가 없다는 것은 [가정]으로 표시했고, ⑥④와 T4에서 확인한다.
+- **TR-06 받음(RB-09만)**: ⑥②에 `docs/runbooks/RB-09.md`의 `peaket-tempo` 줄 검사를 넣었다. 그 줄에 `1.61.3`이 없고 `grafana-community`·`4.4.0`이 있어야 한다. RB-09를 고치는 것은 impl 몫이다.
+  - `F-01-9.md`는 넣지 않았다. 지난 묶음의 검토 기록이라 그때 판을 적은 것이 맞고, 지금 감독의 미커밋 변경도 있다. 그 215·218줄 갱신은 계획 범위 4대로 impl 점검 항목에 남긴다.
+
+**다시 돌린 결과**:
+- 구현 전 트리에서 `node --test --test-reporter=tap tools/ci/f01-9-t3.test.mjs`를 다시 돌렸다. 7개 중 통과 4(Loki 둘·Grafana·보존)·실패 3이고, 실패는 각각 새 단언 때문이다.
+  - ⑥①: 차트 저장소
+  - ⑥②: 옛 저장소 주소가 남음
+  - ⑥③: 옛 ingester 키가 남음
+- 맞는 구현이 통과하는지 scratchpad 사본에서 따로 확인했다. 저장소에는 넣지 않았다.
+  - 사본은 새 저장소·4.4.0·RB-09 갱신에, 공통값을 `defaults`에 한 번만 적은 values를 넣었다.
+  - 이 사본은 7개 모두 통과했다.
+  - 같은 사본에서 셋을 하나씩 바꿔 보았다. liveStore 복제 수 2, 차트 키 주소 지움, querier 우선순위 덮어쓰기다. 각각 TR-03·TR-02·TR-01 단언에서 실패했다.

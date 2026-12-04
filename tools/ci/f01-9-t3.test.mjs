@@ -88,6 +88,24 @@ function effective(values, configPath, chartPath) {
   return structured !== undefined ? structured : pick(values, chartPath);
 }
 const POOL = { 'peaket.io/pool': 'observability' };
+// 부품 공통값(TR-01): 4.4.0 templates/_pod.tpl은 nodeSelector·tolerations를 coalesce(부품, defaults),
+// priorityClassName을 coalesce(부품, defaults, global)로 고르고(빈 맵·빈 목록은 건너뜀),
+// extraEnv·extraArgs는 global + defaults + 부품을 잇는다. 부품마다 실제로 파드에 실리는 값을 그 규칙으로 만든다.
+const isEmpty = (v) => v == null || v === '' || (Array.isArray(v) ? v.length === 0 : typeof v === 'object' && Object.keys(v).length === 0);
+const coalesce = (...vs) => vs.find((v) => !isEmpty(v));
+function podOf(values, part) {
+  const c = values[part] ?? {};
+  const d = values.defaults ?? {};
+  const g = values.global ?? {};
+  return {
+    nodeSelector: coalesce(c.nodeSelector, d.nodeSelector),
+    tolerations: coalesce(c.tolerations, d.tolerations) ?? [],
+    priorityClassName: coalesce(c.priorityClassName, d.priorityClassName, g.priorityClassName),
+    extraEnv: [...(g.extraEnv ?? []), ...(d.extraEnv ?? []), ...(c.extraEnv ?? [])],
+    extraArgs: [...(g.extraArgs ?? []), ...(d.extraArgs ?? []), ...(c.extraArgs ?? [])],
+  };
+}
+const TEMPO_PARTS = ['distributor', 'liveStore', 'blockBuilder', 'querier', 'queryFrontend', 'backendScheduler', 'backendWorker', 'metricsGenerator'];
 
 test('OPS-080 T3 ⑥① Tempo Application은 grafana-community 저장소의 tempo-distributed 새 판을 고정한다', () => {
   application(TEMPO_APP, { chart: 'tempo-distributed', version: '4.4.0', values: TEMPO_VALUES, repoURL: COMMUNITY_REPO });
@@ -101,7 +119,16 @@ test('OPS-080 T3 ⑥② 운영 Tempo 파일에 deprecated 저장소·옛 판이 
     const text = read(rel);
     assert.ok(!text.includes('grafana.github.io/helm-charts'), `${rel}: 옛 저장소 주소가 남았다`);
     assert.ok(!text.includes('1.61.3'), `${rel}: 옛 차트 판 1.61.3이 남았다`);
-    assert.doesNotMatch(text, /deprecated/i, `${rel}: deprecated 안내문이 남았다`);
+    // TR-04: '옛 차트는 deprecated여서 바꿨다' 같은 이력 주석은 막지 않는다. 지금 쓰는 차트가 deprecated라는 안내·T4 미룸 문장만 막는다.
+    assert.doesNotMatch(text, /(이|지금|현재)\s*차트[^\n]*deprecated/i, `${rel}: 지금 차트가 deprecated라는 안내문이 남았다`);
+    assert.ok(!text.includes('T4에서 교체 여부'), `${rel}: 차트 교체를 T4로 미루는 문장이 남았다`);
+  }
+  // TR-06: 운영 절차서 RB-09의 차트 표도 새 차트·판을 가리킨다(계획 범위 4, 고치는 것은 impl).
+  const rbTempo = read('docs/runbooks/RB-09.md').split('\n').filter((l) => l.includes('peaket-tempo'));
+  assert.ok(rbTempo.length > 0, 'RB-09에 peaket-tempo 줄이 없다');
+  for (const line of rbTempo) {
+    assert.ok(!line.includes('1.61.3'), `RB-09: 옛 차트 판 1.61.3이 남았다: ${line}`);
+    assert.ok(line.includes('grafana-community') && line.includes('4.4.0'), `RB-09: 새 차트(grafana-community, 4.4.0)를 적지 않았다: ${line}`);
   }
   // Loki·Grafana는 이 묶음 밖(D-3)이라 옛 저장소를 그대로 써도 된다.
   assert.equal(yaml('deploy/platform/observability/loki/application.yaml').spec.sources[0].repoURL, OLD_REPO);
@@ -119,14 +146,22 @@ test('OPS-080 T3 ⑥③ Tempo 값은 새 차트 스키마 키로 정본 config.y
   assert.equal(values.tempo?.structuredConfig?.ingester, undefined, 'structuredConfig에 옛 ingester가 남았다');
 
   // 쓰기 큐: 관측 전용 Kafka(정본 ingest.kafka). 주소는 환경 변수로 받아 -config.expand-env=true로 펼친다.
-  assert.equal(effective(values, 'ingest.kafka.address', 'ingest.kafka.address'), config.ingest.kafka.address);
+  // TR-02: 차트는 ingest 블록을 `with .Values.ingest.kafka.address`로만 그리고 liveStore·blockBuilder도 그 키를 요구한다.
+  // 그래서 주소는 structuredConfig가 아니라 차트 키에 있어야 한다.
+  assert.equal(values.ingest?.kafka?.address, config.ingest.kafka.address, '차트 키 ingest.kafka.address');
+  assert.equal(effective(values, 'ingest.kafka.address', 'ingest.kafka.address'), config.ingest.kafka.address, 'structuredConfig가 주소를 다른 값으로 덮지 않는다');
   assert.equal(effective(values, 'ingest.kafka.topic', 'ingest.kafka.topic'), config.ingest.kafka.topic);
-  assert.ok(values.global.extraArgs.includes('-config.expand-env=true'), 'Kafka 주소 환경 변수 펼치기');
+  for (const part of TEMPO_PARTS) {
+    assert.ok(podOf(values, part).extraArgs.includes('-config.expand-env=true'), `${part}: Kafka 주소 환경 변수 펼치기`);
+  }
   const envNames = [...config.ingest.kafka.address.matchAll(/\$\{([A-Z0-9_]+)\}/g)].map((m) => m[1]);
   assert.ok(envNames.length > 0, '정본 Kafka 주소는 환경 변수로 받는다');
   // Kafka를 읽고 쓰는 부품(distributor 쓰기, block-builder·live-store·metrics-generator 소비)마다 그 변수가 있어야 한다.
+  // TR-05: querier·queryFrontend·backendScheduler·backendWorker는 Kafka에 닿지 않아 넣지 않았다. 조회는 live-store와 객체 저장소를,
+  // 압축·보존은 객체 저장소만 읽는다(4.4.0 values.yaml은 Kafka 소비를 live-store·block-builder·metrics-generator에만 적는다).
+  // 그 부품에서 주소가 빈 문자열로 펼쳐져도 쓰이지 않는다고 본다 [가정, ⑥④ helm·실제 기동(T4)에서 확인].
   for (const part of ['distributor', 'blockBuilder', 'liveStore', 'metricsGenerator']) {
-    const env = [...(values.global.extraEnv ?? []), ...(values[part]?.extraEnv ?? [])];
+    const env = podOf(values, part).extraEnv;
     for (const name of envNames) {
       const entry = env.find((e) => e.name === name);
       assert.ok(entry && (entry.value || entry.valueFrom), `${part}: 환경 변수 ${name}이 없다`);
@@ -134,6 +169,12 @@ test('OPS-080 T3 ⑥③ Tempo 값은 새 차트 스키마 키로 정본 config.y
   }
   for (const part of ['liveStore', 'blockBuilder', 'backendScheduler', 'backendWorker']) {
     assert.notEqual(values[part]?.enabled, false, `${part}: 꺼져 있으면 안 된다`);
+  }
+  // TR-03: 차트 주석 'replica count must equal ingest.kafka.auto_create_topic_default_partitions'(기본 둘 다 3).
+  // 정본에 값이 없어 숫자 대신 관계를 본다: 파티션보다 적으면 소비되지 않는 파티션, 많으면 노는 복제가 생긴다.
+  const partitions = effective(values, 'ingest.kafka.auto_create_topic_default_partitions', 'ingest.kafka.auto_create_topic_default_partitions') ?? 3;
+  for (const part of ['blockBuilder', 'liveStore']) {
+    assert.equal(values[part]?.replicas ?? 3, partitions, `${part}: 복제 수는 Kafka 파티션 수(${partitions})와 같아야 한다`);
   }
 
   // 수신·저장소·보존·지표 생성기
@@ -157,10 +198,11 @@ test('OPS-080 T3 ⑥③ Tempo 값은 새 차트 스키마 키로 정본 config.y
   assert.deepEqual(effective(values, 'overrides.defaults.metrics_generator.processors', 'overrides.defaults.metrics_generator.processors'), config.overrides.defaults.metrics_generator.processors);
 
   // 배치: 애드온 우선순위, 관측 풀
-  assert.equal(values.global.priorityClassName, 'peaket-addon');
-  for (const part of ['distributor', 'liveStore', 'blockBuilder', 'querier', 'queryFrontend', 'backendScheduler', 'backendWorker', 'metricsGenerator']) {
-    assert.deepEqual(values[part]?.nodeSelector, POOL, `${part}: 관측 풀`);
-    assert.ok((values[part]?.tolerations ?? []).some((t) => t.key === 'peaket.io/pool' && t.value === 'observability' && t.effect === 'NoSchedule'), `${part}: toleration`);
+  for (const part of TEMPO_PARTS) {
+    const pod = podOf(values, part);
+    assert.equal(pod.priorityClassName, 'peaket-addon', `${part}: 우선순위`);
+    assert.deepEqual(pod.nodeSelector, POOL, `${part}: 관측 풀`);
+    assert.ok(pod.tolerations.some((t) => t.key === 'peaket.io/pool' && t.value === 'observability' && t.effect === 'NoSchedule'), `${part}: toleration`);
   }
 });
 
