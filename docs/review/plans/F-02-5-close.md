@@ -263,7 +263,25 @@
 
 ## 리뷰
 
-(시험 리뷰와 구현 리뷰 둘이 채운다: 시험 리뷰는 시험 고정 전에, 구현 리뷰는 구현 뒤에(ADR-0381). 구현 결과 문단(게이트 결과·D-2 대체 여부)도 이 절에 붙인다)
+### 시험 리뷰(2026-12-04, claude-console-F-02-5-test-review)
+
+**판정: 통과 → 시험 고정(TR-01은 고정 전에 시험 담당이 반영, 감독 결정).** 고칠 것은 TR-01(중간)·TR-02(낮음, 게이트에서 확인)뿐이고 구현 막힘이 아니다.
+
+- 정본과 맞는다: 질의 글은 `up{app="<서비스>"} == 1`(`docs/observability.md` 373행, `deploy/local/observability.yaml` `pods` 규칙, D-1), 판 지표 질의 `control_settings_applied_version{service,key}`는 그대로다. 시간 값(30초는 나간 시각부터 ADR-0365 결정 14, Outbox 5초 ADR-0143 결정 4, 압축 설정 셋 결정 20)은 정본에서 시험 안에 적었고 코드 상수를 가져오지 않는다.
+- 틀린 구현을 잡는다: F025-PROM ⑫⑬은 저장소 `pods` 긁기 규칙을 YAML 글 그대로 읽은 실제 Prometheus와 실제 프로브의 짝이다. 파드 A(그 키의 판)·B(다른 키의 판만)·C(다른 서비스)가 `service`로 고르지 않는 질의와 키로 고르지 않는 질의를 가르고, ⑫ 앞 단언이 `up`에 `service` 라벨이 없음을 직접 본다. 통합 가짜 Prometheus는 `app` 하나로만 파드 목록을, `service`·`key` 둘로만 판 지표를 받고 그 밖은 400 `bad_data`이며, real 시험이 그 짝이다. 무대 시험은 화면 글과 서버 REST(`delivery`, 경보)를 함께 단언하고, 0.5초 간격 표본·최소 15개·마지막 표본 시각 검사로 '표본 0개 통과'를 막는다. 처음부터 통과하는 시험은 없다.
+- 안티패턴 없음: 내부 업무 로직 모킹·`page.route` 가로채기·`waitForTimeout`이 없다.
+- 검사: `node --check` 세 파일 통과, `pnpm --filter @peaket/ops-svc exec tsc --noEmit` 오류 없음, 단위 시험 36개 중 2개 실패(기준 코드에서 정상), `node tools/ci/ledger.mjs --batch F-02-5 --require` 항목 7개·자동 시험 7·빈칸 0 통과. 통합·무대 결과는 시험 담당 기록을 믿었다(Docker 돌리지 않음).
+- 시험 담당이 올린 위험(②-1 '적용 확인 중 · 적용 판에 닿은 파드 1/2')은 시험 잘못이 아니다: 서버 `apply-check.ts` `finish()`가 창 안에서 못 미친 파드가 있으면 `CHECKING`에 `pods`·`targetCount`·`ackedCount`를 싣고 `applyCheckViewOf`가 `delivery`로 낸다(ADR-0365 결정 14, openapi `CommandState.delivery`의 두 칸). 콘솔 `card-state.ts` `applyStatusView`와 `CommandCard.tsx` `ApplyLine`이 `target > 0`이면 숫자를 그린다. 기준 무대에 숫자가 없던 것은 Prometheus가 연결되지 않아 `targetCount`가 0이었기 때문이다. d5 §7.3·control-tower §5 본문은 CHECKING의 파드 수를 직접 요구하지 않으나 결정 14와 구현에서 나오는 값이라 시험 고침은 필요 없다. 첫 5초의 counts 없는 구간은 `toContainText` 다시 읽기로 지난다.
+
+| ID | 심각도 | 자리(파일:줄) | 지적 | Fix-By |
+| --- | --- | --- | --- | --- |
+| TR-01 | 중간 | `tools/web-checks/console-commands/apply-status.spec.mjs:86-99`(`requireApplyStage`)·`:102-107`(`upOf`) | 무대 Prometheus 설정이 `service` 대상 라벨을 더해 결함을 덮는 틀린 구현(M2)을 무대 시험이 직접 보지 않는다. `requireApplyStage`에서 `up{pod=<파드>}` 결과의 `metric` 키에 `app`·`pod`·`namespace`가 있고 `service`가 없음을 단언한다. 구현 리뷰에서도 `stage-apply.mjs`가 `observability.yaml` `pods` 작업 `relabel_configs`를 읽는지 본다 | test |
+| TR-02 | 낮음 | `tools/local/e2e/f025-control-settings-topic.e2e.mjs`(② `/without key/i`), 계획 실패 확인 6 | kind 시험은 기준 트리에서 처음부터 통과할 시험이라 실패를 증명하지 못했다(까닭은 타당). ②의 거절 글은 [가정]이다. 구현 게이트의 kind 실행(D-6)에서 `--config` 없이 만든 틀린 토픽으로 ①②를 실패시켜 증명하고, 올바른 토픽에서 ②가 글 때문에 실패하면 시험 이의로 올린다 | 없음(게이트에서 확인) |
+| TR-03 | 참고 | `apply-status.spec.mjs` ②-3·②-4, `settingsAlertsSince` | 경보를 `sourceKind`로 고르고 `kind`를 보지 않는다. 계획 '감독에게' 5와 맞춘 의도적 선택이고, 경보 목록이 풀린 지 60분 안의 경보를 포함해 ②-4 `resolved` 단언이 성립한다 | 없음 |
+
+구현 뒤 다시 볼 것: 실패 확인 5의 순서대로 구현 첫 커밋(무대 덧붙임만) 트리에서 `console-apply`를 돌려 ①②④가 `no-targets`로 실패하고 ③-1·③-2만 통과하는지, 구현 커밋 뒤 F025-PROM ⑫⑬과 C-T54 ①~④가 통과로 바뀌는지, 무대 4/4와 `trace-check`.
+
+시작 2026-12-04T16:48+09:00, 끝 2026-12-04T16:50+09:00.
 
 ## 검증
 
@@ -275,3 +293,4 @@
 | --- | --- | --- | --- | --- |
 | plan | claude-console-F-02-5-plan | claude-opus-5-5 | 2026-12-04T07:42+09:00 | 2026-12-04T08:22+09:00 |
 | test | claude-console-F-02-5-test | claude-opus-5-5 | 2026-12-04T15:25+09:00 | 2026-12-04T16:48+09:00 |
+| review | claude-console-F-02-5-test-review | claude-sonnet-5-5 | 2026-12-04T16:48+09:00 | 2026-12-04T16:50+09:00 |
