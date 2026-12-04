@@ -1,6 +1,7 @@
 # 나머지 경보 규칙(OPS-100, 기능 F-01-10, 시험 V-T52).
 # 정본: docs/observability.md §3·§5('OPS-100 규칙과 이름이 없던 지표' 포함), §4 '긁기·평가·알림 간격', §8 허용 라벨.
-# 동결 로컬 범위다(ADR-0373 결정 2, ADR-0386). v1 배포에 넣지 않고 `freeze/lane1-F-01-10` 가지에만 둔다.
+# 동결 로컬 범위다(ADR-0373 결정 2, ADR-0386). 로컬 Prometheus는 이 파일의 경보 일부를 deploy/local/observability.yaml에 옮겨 싣는다(V-T55).
+# 운영·스테이징에만 싣는 경보 하나는 ops-100-deployed.yaml에 따로 둔다.
 # 평가 간격 30초(§4 '그 밖의 규칙 평가 간격'). 규칙 시험: deploy/platform/observability/test/ops-100.test.yaml, 정적 시험: tools/ci/alert-rules.test.mjs.
 # 이름이 없던 지표(scanner_*·security_incident_duty_*·backup_*·certificate_*)의 모양은 docs/observability.md §5에 적었다.
 # MSK 지표 이름은 YACE가 CloudWatch 지표를 snake_case로 내는 꼴이다 [가정, INF-020이 YACE를 세울 때 대조].
@@ -476,3 +477,61 @@ spec:
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/infra.md#rb-34
             dashboard_url: /d/peaket-observability-pipeline
             description: '판정 전에 버린 trace에는 오류 trace도 든다(ADR-0125). num_traces·decision_wait·메모리와 초당 trace 수를 견주어 크기를 다시 잡는다.'
+    - name: ops-100-investigation
+      interval: 30s
+      rules:
+        - alert: inv_ref_missing_rising
+          # 조사용 가명(참조값) 계산 실패가 5분 넘게 늘면 SEV3. KMS_ERROR·THROTTLED는 모든 서비스, NO_KEY는 payment-svc의 pay만 빼고 센다(pay NO_KEY는 ops-100-deployed.yaml의 SEV2가 맡는다). CARD_SHAPE는 세지 않는다.
+          expr: |
+            sum by (service) (
+              rate(inv_ref_missing_total{reason=~"KMS_ERROR|THROTTLED|NO_KEY"}[5m])
+              unless
+              inv_ref_missing_total{service="payment-svc",label="pay",reason="NO_KEY"}
+            ) > 0
+          for: 5m
+          labels:
+            severity: sev3
+            kind: cause
+            dependency: kms
+          annotations:
+            summary: '{{ $labels.service }}의 조사용 가명 계산 실패가 5분 넘게 늘고 있다'
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/security/secrets-and-keys.md
+            dashboard_url: /d/peaket-observability-pipeline
+            description: '조사용 가명 계산 실패(KMS 오류·요청 한도·열쇠 없음)가 5분 동안 늘었다. 원인(reason)과 대상(label)은 조사 패널에서 본다. 5분 [가정]은 같은 갈래 신호의 관례다.'
+        - alert: kms_request_quota_utilization_high
+          # KMS 대칭·HMAC 요청 한도 사용률이 70%를 넘은 채 5분이면 SEV3
+          expr: max(kms_request_quota_utilization_ratio) > 0.7
+          for: 5m
+          labels:
+            severity: sev3
+            kind: cause
+            dependency: kms
+          annotations:
+            summary: KMS 요청 한도 사용률이 70%를 넘었다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/security/secrets-and-keys.md
+            dashboard_url: /d/peaket-observability-pipeline
+            description: 'KMS 대칭·HMAC 요청 한도 대비 사용률이 5분 [가정] 동안 70% [가정]를 넘었다. 한도에 닿으면 조사용 가명 계산이 밀린다. 한도 값은 secrets-and-keys.md를 본다.'
+        - alert: inv_ingest_lag_high
+          # 온세일 윈도우(admission_target이 있는 회차) 안에서 조사 적재 지연이 300초를 넘으면 SEV3
+          expr: max(inv_ingest_lag_seconds) > 300 and on() (count(admission_target) > 0)
+          for: 0m
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: 조사 저장소 적재가 5분 넘게 밀렸다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/forensic-replay.md
+            dashboard_url: /d/peaket-observability-pipeline
+            description: '진행 중인 회차가 있는 동안 어느 토픽이든 적재 지연이 300초를 넘었다. 토픽별 값은 조사 패널 적재에서 본다.'
+        - alert: inv_event_date_missing_rising
+          # 거래 이벤트의 날짜 칸 없음이 5분 넘게 늘면 SEV3
+          expr: sum(rate(inv_event_date_missing_total[5m])) > 0
+          for: 5m
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: 조사 저장소로 가는 이벤트에 날짜 칸이 없는 건이 늘고 있다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/forensic-replay.md
+            dashboard_url: /d/peaket-observability-pipeline
+            description: '날짜 칸이 없는 이벤트가 5분 [가정] 넘게 늘었다. 보낸 서비스의 이벤트 모양을 본다(ADR-0397).'

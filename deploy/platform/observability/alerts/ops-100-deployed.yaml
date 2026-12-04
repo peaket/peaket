@@ -1,0 +1,29 @@
+# 운영·스테이징 Prometheus에만 싣는 OPS-100 경보(기능 F-01-10, 시험 V-T52 ⑫-3·⑪). local·ci·demo에는 싣지 않는다.
+# 까닭: 지표에 환경 라벨이 없어 'local·ci·demo 밖' 조건을 식으로 가를 수 없다(docs/observability.md §5 '부정 예매 조사 수집 신호').
+# 로컬 부분집합(deploy/local/observability.yaml)은 이 파일을 옮기지 않는다(V-T55 ③). demo·운영 배포에서 이 파일을 고르는 일은 INF-020 몫이다.
+# 규칙 시험: deploy/platform/observability/test/ops-100-deployed.test.yaml, 정적 시험: tools/ci/alert-rules.test.mjs.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: ops-100-deployed
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    - name: ops-100-deployed
+      interval: 30s
+      rules:
+        - alert: payment_method_ref_no_key
+          # 결제수단 조사용 가명(pay)에서 쓸 열쇠가 없다는 계산 실패가 한 건이라도 늘면 SEV2
+          expr: sum by (service) (increase(inv_ref_missing_total{service="payment-svc",label="pay",reason="NO_KEY"}[5m])) > 0
+          for: 0m
+          labels:
+            severity: sev2
+            kind: cause
+            dependency: kms
+          annotations:
+            summary: 결제수단 조사용 가명 계산에서 열쇠가 없다는 실패가 났다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/security/secrets-and-keys.md
+            dashboard_url: /d/peaket-svc-payment-svc
+            description: 'payment-svc가 pay 가명을 만들 열쇠를 찾지 못했다. 운영·스테이징에서는 열쇠 배포 누락이므로 바로 확인한다.'

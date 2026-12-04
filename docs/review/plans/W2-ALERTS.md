@@ -149,3 +149,9 @@
 | plan | claude-w2alerts-plan-7c1e | claude-opus-5-5 | 2026-12-05T05:12+09:00 | 2026-12-05T05:45+09:00 |
 | test | claude-w2alerts-test-3b9d | claude-sonnet-5-5 | 2026-12-05T05:50+09:00 | 2026-12-05T06:25+09:00 |
 | review | claude-w2alerts-testreview-5a20 | claude-sonnet-5-5 | 2026-12-05T06:30+09:00 | 2026-12-05T06:55+09:00 |
+| impl | claude-w2alerts-impl-8e41 | claude-sonnet-5-5 | 2026-12-05T07:00+09:00 | 2026-12-05T07:40+09:00 |
+
+## 구현 결과
+
+- 새 시험 셋(`ops-100.test.mjs`·`local-alerts.test.mjs`·`alert-rules.test.mjs`) 29개 모두 통과(구현 전 14 통과·15 실패). `ops-100.yaml`에 묶음 `ops-100-investigation`(경보 넷, `inv_ref_missing_rising`은 `unless`로 pay NO_KEY를 뺌)과 머리 주석 바로잡기, 새 `alerts/ops-100-deployed.yaml`(pay NO_KEY SEV2), 로컬 `deploy/local/observability.yaml` `rules.yaml`에 `peaket-local-alerts`(원천에서 글자 그대로 옮긴 열 경보), `README.md` 한 줄.
+- 게이트: 새 시험 셋 29/29, `deploy/platform/observability/test/*.test.mjs` 전체 45/45, `prom-rules check` 14개·`prom-rules test` 9개 파일 통과, `alert-check` 경보 88개 통과, `observability-config --check` 통과, `alert-check`·`prom-rules`·`f09-8-t3`·`tools/local/observability` 기존 시험 38/38, doc-check 오류 0(경고 14, 기존), eslint 새 시험 셋 오류 없음.

@@ -126,6 +126,132 @@ data:
                 or vector(0)
               )
               and on() (max(up{app="purchase-svc"}) == 1)
+      # OPS-460 T1: 아래 peaket-local-alerts는 deploy/platform/observability/alerts/ops-100.yaml 경보의 부분집합이다.
+      # 로컬 무대 서비스가 실제로 내는 지표를 읽는 경보만 글자까지 같게 옮겼다(V-T55 ②). 운영·스테이징 전용 ops-100-deployed.yaml은 싣지 않는다.
+      - name: peaket-local-alerts
+        interval: 30s
+        rules:
+          - alert: payment_pg_throttled_first
+            expr: sum by (pg) (increase(pg_throttled_total{first="true"}[1m])) > 0
+            for: 0m
+            labels:
+              severity: sev2
+              kind: cause
+              dependency: payment-gateway
+            annotations:
+              summary: 결제사 {{ $labels.pg }}가 첫 승인 호출을 429로 거절했다
+              runbook_url: https://github.com/peaket/peaket/blob/develop/docs/infra.md#rb-07
+              dashboard_url: /d/peaket-svc-payment-svc
+              description: 결제사 한도 초과 응답을 첫 승인 호출에서 받았다. 채널 상한을 낮추는 판단은 첫 호출의 429로만 하고(기술 검토 높음-16), ADR-0036의 추정 상한을 다시 본다.
+          - alert: queue_admit_before_turn
+            expr: sum(increase(queue_admit_before_turn_total[5m])) > 0
+            for: 0m
+            labels:
+              severity: sev1
+              kind: invariant
+            annotations:
+              summary: 차례 전 입장이 발생했다
+              runbook_url: https://github.com/peaket/peaket/blob/develop/docs/infra.md#rb-36
+              dashboard_url: /d/peaket-svc-admission-ctrl
+              description: 입장 Lua가 이미 막으므로 늘 0이어야 하는 값이다. 리더 펜싱 실패나 입장 토큰 위조처럼 많은 사람에게 번질 수 있는 결함의 신호다(POL-029, RB-36).
+          - alert: admission_budget_reduction_executed
+            expr: sum(increase(admission_target_decrease_total{reason="budget_50"}[5m])) > 0
+            for: 0m
+            labels:
+              severity: sev2
+              kind: control
+            annotations:
+              summary: 예산 50% 감축이 실행됐다
+              runbook_url: https://github.com/peaket/peaket/blob/develop/docs/infra.md#rb-09
+              dashboard_url: /d/peaket-svc-admission-ctrl
+              description: 연동 여정의 예산이 50% 소진선에 닿아 동시 입장 목표를 줄였다(ADR-0077). 사용자 용량을 줄이는 자동 보호 조치라 SEV2다. 인시던트 선언 기준(온세일 예산 50% 이상 사용)과 함께 본다.
+          - alert: payment_result_pull_used
+            expr: sum(increase(payment_result_pulled_total[1m])) > 0
+            for: 0m
+            labels:
+              severity: sev3
+              kind: cause
+              dependency: kafka-trade
+            annotations:
+              summary: 결제 결과를 당기기로 반영했다
+              runbook_url: https://github.com/peaket/peaket/blob/develop/docs/infra.md#rb-39
+              dashboard_url: /d/peaket-svc-payment-svc
+              description: 결과 사건이 5초 [가정] 안에 오지 않아 purchase-svc가 payment-svc에 직접 물었다(ADR-0140). 평소에는 1초 안에 오므로 당기기는 거의 돌지 않는다. 사건 길은 RB-39·RB-11로 고친다.
+          - alert: payment_result_pull_failed
+            expr: sum(increase(payment_result_pull_failures_total[1m])) > 0
+            for: 1m
+            labels:
+              severity: sev2
+              kind: cause
+              dependency: payment-svc
+            annotations:
+              summary: 결제 결과 조회 BatchGetPayments가 1분 넘게 실패한다
+              runbook_url: https://github.com/peaket/peaket/blob/develop/docs/infra.md#rb-11
+              dashboard_url: /d/peaket-svc-payment-svc
+              description: 당기기 조회가 차단기 열림·마감 초과·gRPC 오류·모양 어긋남으로 실패한 채 1분 이어졌다. 결제 확정이 늦어진다.
+          - alert: consumer_held_events_trade
+            expr: max by (service) (consumer_held_events{topic=~"trade\\.payments|trade\\.orders"}) > 0
+            for: 1m
+            labels:
+              severity: sev2
+              kind: cause
+              dependency: kafka-trade
+            annotations:
+              summary: "{{ $labels.service }}의 결제·주문 토픽에 보류 사건이 있다"
+              runbook_url: https://github.com/peaket/peaket/blob/develop/docs/infra.md#rb-11
+              dashboard_url: /d/peaket-observability-pipeline
+              description: 처리하지 못해 서비스 DB의 보류 표로 옮긴 사건이 1건 이상이다(ADR-0142). 같은 업무 키의 뒤 사건도 함께 보류된다. RB-11로 다시 처리한다.
+          - alert: consumer_held_events_other
+            expr: max by (service) (consumer_held_events{topic!~"trade\\.payments|trade\\.orders"}) > 0
+            for: 1m
+            labels:
+              severity: sev3
+              kind: cause
+              dependency: kafka-telemetry
+            annotations:
+              summary: "{{ $labels.service }}의 토픽에 보류 사건이 있다"
+              runbook_url: https://github.com/peaket/peaket/blob/develop/docs/infra.md#rb-11
+              dashboard_url: /d/peaket-observability-pipeline
+              description: 결제·주문 밖의 토픽에서 처리하지 못한 사건이 1건 이상이다(ADR-0142). 보류가 온세일 한 번에 10건 [가정]을 넘으면 재시도 횟수와 실패 분류를 다시 본다.
+          - alert: rt_degraded
+            expr: rt_degraded == 1
+            for: 0m
+            labels:
+              severity: sev3
+              kind: hygiene
+            annotations:
+              summary: 관제 실시간 표가 Degraded다
+              runbook_url: https://github.com/peaket/peaket/blob/develop/docs/infra.md#rb-34
+              dashboard_url: /d/peaket-observability-pipeline
+              description: 신선도 1분 p95가 5초를 넘는 상태가 3분 넘게 이어져 패널이 Prometheus 대체 표시로 바뀌었다(ADR-0071). 작업자는 늦은 사건과 실패한 묶음을 버리지 않으므로 막힘은 신선도로 드러난다.
+          - alert: rt_trade_gap_events
+            expr: rt_trade_gap_events > 0
+            for: 0m
+            labels:
+              severity: sev3
+              kind: hygiene
+            annotations:
+              summary: 관제 실시간 표에서 거래 사건이 60초 넘게 끊긴 회차가 있다
+              runbook_url: https://github.com/peaket/peaket/blob/develop/docs/infra.md#rb-34
+              dashboard_url: /d/peaket-observability-pipeline
+              description: 판매 중인 회차의 거래 사건이 60초 넘게 비었다(C-T37). 심장 박동은 텔레메트리 쪽이라 이 끊김을 보지 못한다. 작업자 복구는 RB-34를 따른다.
+          - alert: inv_ref_missing_rising
+            expr: |
+              sum by (service) (
+                rate(inv_ref_missing_total{reason=~"KMS_ERROR|THROTTLED|NO_KEY"}[5m])
+                unless
+                inv_ref_missing_total{service="payment-svc",label="pay",reason="NO_KEY"}
+              ) > 0
+            for: 5m
+            labels:
+              severity: sev3
+              kind: cause
+              dependency: kms
+            annotations:
+              summary: "{{ $labels.service }}의 조사용 가명 계산 실패가 5분 넘게 늘고 있다"
+              runbook_url: https://github.com/peaket/peaket/blob/develop/docs/security/secrets-and-keys.md
+              dashboard_url: /d/peaket-observability-pipeline
+              description: 조사용 가명 계산 실패(KMS 오류·요청 한도·열쇠 없음)가 5분 동안 늘었다. 원인(reason)과 대상(label)은 조사 패널에서 본다. 5분 [가정]은 같은 갈래 신호의 관례다.
 ---
 apiVersion: apps/v1
 kind: Deployment
