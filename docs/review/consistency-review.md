@@ -936,6 +936,7 @@
 | R-885 | 조사 수집 신호 경보 셋·조사 적재 경보 둘이 규칙·시험 없이 비어 있었고 로컬 Prometheus는 기록 규칙만 실었다 | deploy/platform/observability/alerts, deploy/local/observability.yaml, docs/verification.md, docs/BUILD_ORDER.md | 계획·시험·시험 리뷰·구현을 다른 담당이 맡고 합성 시계열(promtool)로 경계·제외 라벨을 확인 | 통과 |
 | R-886 | 분석·포렌식 두 갈래 권한 분리를 한 ClickHouse에서 교차로 확인하는 시험이 없어 ST-T22 교차 몫(OPS-205)이 남아 있었다 | services/inv-ingest/test-int/st-t22-cross-access.int.test.ts, docs/review/plans/F-04-10-st22.md, docs/BUILD_ORDER.md(OPS-205 줄·F-04-10 행), docs/PROGRESS.md | 시험만 기능으로 교차 거절 통합 시험을 더함 | 통과 |
 | R-887 | F-04-20이 완료인데 QueueEntryRecord 계약 판 시험이 첫 바이트·길이만 보고 notes의 A-T26 ④ '다른 단계'가 남아 ledger --require가 실패했다 | services/queue-svc/test/queue-entry-record.test.ts, docs/review/ledger-notes.md, docs/review/ledger/, docs/review/plans/F-04-20-entry.md, docs/BUILD_ORDER.md(OPS-190 줄·F-04-20 행), docs/PROGRESS.md | 시험만 기능으로 일곱 사유 계약 판 시험을 더하고 notes 절을 지움 | 통과 |
+| R-888 | purchase-svc에 계약 AccountMergeCheckService.CheckAccountMerge 구현이 없어 identity가 계정 병합 제안을 만들지 못했고 F-06-1 kind 병합 시험 둘이 막혔다(데모·운영) | services/purchase-svc(booking domain·application·inbound·adapters, start.ts, migrations/0049·meta, schema.ts), tools/ci/squawk-exceptions.json, docs/features/identity.md, docs/data.md, docs/features/seat-hold.md, docs/security/asvs/auth.md, docs/BUILD_ORDER.md(F-05-11·F-06-1·GAT-250), CLAUDE.md | 시험 먼저 A등급(시험 리뷰·구현 리뷰) 뒤 purchase 단위·통합과 kind 무대의 직접 호출·notify-f061 5/5로 확인했다 | 통과 |
 
 ## 4. 숫자 일치표
 
