@@ -21,3 +21,12 @@ web_acl_arns         = {}
 # Karpenter 노드 IAM·discovery 태그(T4). EKS 클러스터와 노드 보안 그룹이 생긴 뒤 켠다.
 enable_karpenter                  = false
 karpenter_node_security_group_id  = ""
+
+# F-06-6 알림 메일 발송(SES·SNS·발송 IAM, T3). 결과 토픽 KMS 키 월 비용 때문에 기본 false다. 실제 apply는 T4다.
+# 켜기·SNS 구독 확인 차례: docs/runbooks/F-06-6-notify-providers.md. 샌드박스 시험 수신 주소는 이 예시가 아니라 terraform.tfvars에만 적는다.
+enable_notify                   = false
+enable_notify_pod_identity      = false
+notify_mail_from_domain         = "notify.staging.peaket.example"
+notify_mail_from_address        = "no-reply@notify.staging.peaket.example"
+notify_webhook_endpoint         = "https://partner-api.staging.peaket.example/v1/notify-webhooks/ses"
+notify_sandbox_recipient_emails = []

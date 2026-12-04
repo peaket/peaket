@@ -82,3 +82,18 @@ output "observability_kms_key_arn" {
   description = "관측 저장소·하루 사본 버킷의 KMS 키 ARN(var.enable_observability_storage=false면 null)"
   value       = one(aws_kms_key.observability[*].arn)
 }
+
+output "notify_ses_topic_arn" {
+  description = "알림 SES 결과 SNS 토픽 ARN(var.enable_notify=false면 null)"
+  value       = one(module.notify_ses[*].sns_topic_arn)
+}
+
+output "notify_sender_role_arn" {
+  description = "core-notify-sender가 Pod Identity로 맡는 발송 역할 ARN(var.enable_notify=false면 null)"
+  value       = one(module.notify_ses[*].sender_role_arn)
+}
+
+output "notify_env" {
+  description = "core-notify-sender 환경 값 파일에 옮길 PEAKET_NOTIFY_*·PEAKET_SES_* 여섯(var.enable_notify=false면 빈 map)"
+  value       = try(module.notify_ses[0].notify_env, {})
+}

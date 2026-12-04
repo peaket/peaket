@@ -110,3 +110,39 @@ variable "tempo_bucket_name" {
   type        = string
   default     = "peaket-obs-tempo-traces"
 }
+
+variable "enable_notify" {
+  description = "F-06-6 알림 메일 발송(SES identity·DKIM·configuration set, KMS 암호화 SNS 결과 토픽·웹훅 구독, 발송 IAM)을 만들지. 결과 토픽의 고객 관리 KMS 키가 월 비용을 내므로 기본 false다(T4, ADR-0420)"
+  type        = bool
+  default     = false
+}
+
+variable "enable_notify_pod_identity" {
+  description = "발송 역할을 EKS Pod Identity로 core/core-notify-sender에 붙일지. EKS 클러스터가 생긴 뒤 켠다(기본 false)"
+  type        = bool
+  default     = false
+}
+
+variable "notify_mail_from_domain" {
+  description = "스테이징 알림 발신 도메인(SES identity·DKIM·MAIL FROM·DMARC). 호스팅 영역 peaket.example 아래다 [가정]"
+  type        = string
+  default     = "notify.staging.peaket.example"
+}
+
+variable "notify_mail_from_address" {
+  description = "스테이징 알림 발신 주소. 발송 IAM 정책의 ses:FromAddress 조건이 이 주소 하나만 허락한다 [가정]"
+  type        = string
+  default     = "no-reply@notify.staging.peaket.example"
+}
+
+variable "notify_webhook_endpoint" {
+  description = "SES 결과를 받는 gw-partner 입구(/v1/notify-webhooks/ses, docs/features/notify.md §4.9.3) [가정]"
+  type        = string
+  default     = "https://partner-api.staging.peaket.example/v1/notify-webhooks/ses"
+}
+
+variable "notify_sandbox_recipient_emails" {
+  description = "SES 샌드박스에서 검증할 시험 수신 주소. 개인정보라 값은 커밋하지 않는 terraform.tfvars에만 둔다"
+  type        = list(string)
+  default     = []
+}

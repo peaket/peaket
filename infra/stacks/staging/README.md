@@ -20,7 +20,8 @@
 | `dns.tf` | us-east-1 ACM 인증서(DNS 검증), 검증 레코드, CloudFront 별칭 레코드 |
 | `cert-manager.tf` | Route 53 호스팅 영역 하나의 레코드만 바꾸는 IAM 역할, Pod Identity, Helm 릴리스 |
 | `karpenter.tf` | Karpenter 노드 IAM 역할·인스턴스 프로파일·EKS 접근 항목, 사설 서브넷·노드 보안 그룹의 `karpenter.sh/discovery` 태그(`var.enable_karpenter` 기본 false) |
-| `outputs.tf` | TTL 만료 시각, CloudFront 도메인, NLB 셋, MSK ARN, cert-manager 역할, Karpenter 노드 역할·discovery 태그 |
+| `notify.tf` | F-06-6 알림 메일 발송 모듈 `infra/modules/notify-ses` 호출(SES identity·DKIM·MAIL FROM·DMARC, configuration set `peaket-notify`, KMS 암호화 SNS 결과 토픽·웹훅 구독, 발송 IAM·Pod Identity). `var.enable_notify` 기본 false(KMS 키 월 비용), 켜기는 [런북](../../../docs/runbooks/F-06-6-notify-providers.md) |
+| `outputs.tf` | TTL 만료 시각, CloudFront 도메인, NLB 셋, MSK ARN, cert-manager 역할, Karpenter 노드 역할·discovery 태그, 알림 결과 토픽·발송 역할·`notify_env` |
 | `lock-policy.json` | 제공자 잠금 정책(테라폼 판·허용 호스트·대상 플랫폼·제공자 판) |
 | `.terraform.lock.hcl` | 잠금 파일. 아래 '잠금 파일' 참고 |
 | `scripts/teardown.mjs` | TTL 정리 스크립트(기본 드라이런, `--yes`와 `PEAKET_STAGING_CONFIRM=destroy` 둘 다 필요) |
@@ -34,6 +35,9 @@ terraform -chdir=infra/stacks/staging init -backend=false
 terraform -chdir=infra/stacks/staging validate
 node tools/ci/staging-infra.mjs --check
 node --test tools/ci/staging-infra.test.mjs
+terraform -chdir=infra/modules/notify-ses init -backend=false
+terraform -chdir=infra/modules/notify-ses validate
+node --test tools/ci/f06-6-t3.test.mjs
 ```
 
 `node tools/ci/staging-infra.mjs`(정적 검사기)가 HCL을 읽어 D-T16(`ttl`·정리), D-T46 ①~④(MSK 설정), ASVS 13.2.3(MSK 기본 자격 증명 금지)·13.2.4(NLB 허용 목록)와 나머지 구조 규칙을 본다. Terraform을 부르지 않으므로 CI 밖에서도 돈다.
@@ -54,7 +58,7 @@ node --test tools/ci/staging-infra.test.mjs
 4. `terraform apply`. 적용 시각 + `var.ttl_hours`(기본 6시간)가 모든 자원의 `ttl` 태그가 된다.
 5. 끝나면 `node infra/stacks/staging/scripts/teardown.mjs`로 드라이런을 보고, `--yes`와 `PEAKET_STAGING_CONFIRM=destroy`로 정리한다. 남은 `peaket-portfolio` 태그 자원이 있으면 끝 코드 1이다.
 
-`var.enable_msk`는 기본 `false`다(비용). 측정 창에서만 켠다. `var.enable_cert_manager`도 기본 `false`이고, EKS 클러스터(F-09-8)가 생긴 뒤 `KUBECONFIG`를 둔 자리에서 켠다. `var.web_acl_arns`는 F-09-4가 만든 WAF 웹 ACL ARN을 받는 자리다(이 스택은 규칙표를 만들지 않는다).
+`var.enable_msk`는 기본 `false`다(비용). 측정 창에서만 켠다. `var.enable_cert_manager`도 기본 `false`이고, EKS 클러스터(F-09-8)가 생긴 뒤 `KUBECONFIG`를 둔 자리에서 켠다. `var.web_acl_arns`는 F-09-4가 만든 WAF 웹 ACL ARN을 받는 자리다(이 스택은 규칙표를 만들지 않는다). `var.enable_notify`도 기본 `false`다(결과 토픽 KMS 키 월 비용). 켜면 SNS 웹훅 구독이 '확인 대기'로 남으므로 런북 §3대로 운영자가 확인한다. `var.enable_notify_pod_identity`는 EKS 클러스터가 생긴 뒤 켠다.
 
 ## 경계
 
