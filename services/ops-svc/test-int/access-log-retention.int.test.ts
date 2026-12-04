@@ -14,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { migrateOps } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
 import { FakeIdentity, quiet } from '../test/support.js';
+import { accessLogSqlWithPasswords } from './access-log-users.js';
 import { type ClickHouseContainer, startClickHouse } from './clickhouse.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 
@@ -65,11 +66,14 @@ beforeAll(async () => {
   // 이 시험은 파기 잡이 TTL과 독립으로 만료 파티션만 지우는지 본다. 실제 시계의 TTL이 경계 파티션을 먼저 지우지 않게 TTL을 뗀다.
   await ch.exec('ALTER TABLE access_log.access_log REMOVE TTL');
   await ch.exec('ALTER TABLE access_log.access_log_otel REMOVE TTL');
-  const users = readFileSync(join(ROOT, 'data/clickhouse/access-log/002_users.sql'), 'utf8')
-    .replace('${PEAKET_AL_INGEST_PASSWORD}', 'ingest-test')
-    .replace('${PEAKET_AL_ADMIN_READER_PASSWORD}', ADMIN_READER_PASSWORD)
-    .replace('${PEAKET_AL_INVESTIGATION_PASSWORD}', 'investigation-test')
-    .replace('${PEAKET_AL_MIGRATOR_PASSWORD}', 'migrator-test');
+  // 사용자 SQL의 비밀번호 자리를 모두 바꾼다(남은 자리가 있으면 도우미가 던진다, F-03-8-ops 계획 감독에게 11)
+  const users = accessLogSqlWithPasswords('002_users.sql', {
+    PEAKET_AL_INGEST_PASSWORD: 'ingest-test',
+    PEAKET_AL_ADMIN_READER_PASSWORD: ADMIN_READER_PASSWORD,
+    PEAKET_AL_INVESTIGATION_PASSWORD: 'investigation-test',
+    PEAKET_AL_MIGRATOR_PASSWORD: 'migrator-test',
+    PEAKET_AL_AUTHORITY_READER_PASSWORD: 'authority-reader-test',
+  });
   await apply(users);
   const purgeUsers = readFileSync(join(ROOT, 'data/clickhouse/access-log/003_purge.sql'), 'utf8').replace('${PEAKET_AL_PURGER_PASSWORD}', PURGER_PASSWORD);
   await apply(purgeUsers);
