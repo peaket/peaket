@@ -259,14 +259,15 @@ function makeCommit(s) {
   }
   git(dir, 'add', '-A');
   const args = ['commit', '-q', '--allow-empty', '--cleanup=verbatim', '-m', message(s)];
-  // date를 준 사양은 작성 시각(%aI)과 커밋 시각을 그 시각으로 둔다(ADR-0381 시험, 지금 시각에 기대지 않는다)
-  if (s.date) gitAt(dir, s.date, ...args);
+  // date를 준 사양은 작성 시각(%aI)과 커밋 시각(%cI)을 그 시각으로 둔다(ADR-0381 시험, 지금 시각에 기대지 않는다).
+  // committerDate를 함께 주면 커밋 시각만 그 값으로 따로 둔다(다시 쌓기·체리픽 흉내, 시험 리뷰 RV-01)
+  if (s.date) gitAt(dir, s.date, s.committerDate ?? s.date, ...args);
   else git(dir, ...args);
   return git(dir, 'rev-parse', 'HEAD');
 }
 
-function gitAt(cwd, date, ...args) {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } });
+function gitAt(cwd, date, committerDate, ...args) {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: committerDate } });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
 }
 
@@ -2202,6 +2203,13 @@ test('RC-108 ④ ADR-0381 A1(§3의 3) 적용 시각과 같으면 새 묶음이�
   const { r } = onA(noImplReview(), { first: '2026-11-23T08:19:59+01:00' });
   expectPass(r, 'RC-108 첫 plan 2026-11-23T08:19:59+01:00', 1, 4);
   assert.equal(batchLine(r, AG), sumA('코드', 4, [1, 1, 1, 1, 0, 0, 0, 0]), r.all);
+  // 가르기는 작성 시각(author, %aI)으로 한다. 커밋 시각(%cI, 다시 쌓으면 바뀐다)은 보지 않는다(계획 §2 A1, ADR-0381 결정 7, 시험 리뷰 RV-01)
+  const early = onA(set(noImplReview(), 'plan', { committerDate: '2026-11-24T09:00+09:00' }), { first: '2026-11-23T16:19:59+09:00' });
+  expectPass(early.r, 'RC-108 첫 plan 작성 16:19:59+09:00·커밋 2026-11-24T09:00+09:00(진행 중)', 1, 4);
+  assert.equal(batchLine(early.r, AG), sumA('코드', 4, [1, 1, 1, 1, 0, 0, 0, 0]), early.r.all);
+  const late = onA(set(noImplReview(), 'plan', { committerDate: '2026-11-23T16:00+09:00' }), { first: '2026-11-24T09:00+09:00' });
+  expectOne(late.r, 'RC-108 첫 plan 작성 2026-11-24T09:00+09:00·커밋 2026-11-23T16:00+09:00(새 묶음)', '구성', AG, null, A7(KIND_A));
+  assert.equal(batchLine(late.r, AG), sumA(KIND_A, 4, [1, 1, 1, 1, 0, 0, 0, 0]), late.r.all);
 });
 
 test('RC-109 ④ ADR-0381 A1(§3의 4) 가르기는 첫 plan 커밋의 작성 시각으로 한다(둘째 plan이 뒤여도 진행 중)', () => {
@@ -2313,12 +2321,19 @@ test('RC-118 ④ ADR-0381 A7(§3의 13) A 묶음에 구현 리뷰가 없으면 [
   const { r } = onA(noImplReview());
   expectOne(r, 'RC-118 plan(A) → test → review(test) → impl', '구성', AG, null, A7(KIND_A));
   assert.equal(batchLine(r, AG), sumA(KIND_A, 4, [1, 1, 1, 1, 0, 0, 0, 0]), r.all);
+  // A8ⓑ는 A7이 실패하면 보지 않는다. 이 사건에서 ⓐ·ⓒ·A9가 설 까닭도 없으므로 [차례] 줄은 없다(시험 리뷰 RV-02)
+  assert.equal(count(r, '차례'), 0, `RC-118: A7과 함께 [차례] 줄이 섰다\n${r.all}`);
 });
 
 test('RC-119 ③ ADR-0381 A8ⓐ(§3의 14) 첫 구현 리뷰가 첫 impl보다 먼저면 [차례]다', () => {
   const { r, sha } = onA([planA(), testA(), rTA(), rIA('rI0'), implA(), rIA()]);
   // impl이 첫 구현 리뷰(rI0) 뒤라 A9 [차례] 줄도 함께 설 수 있다. 그래서 [차례] 줄 수는 보지 않는다
   expectLine(r, 'RC-119 plan(A) → test → review(test) → review(impl) → impl → review(impl)', '차례', AG, sha.rI0, A8A);
+  // A8ⓐ는 impl 커밋이 없으면 보지 않는다(계획 §2 A8ⓐ, 시험 리뷰 RV-04). impl 없는 코드 묶음이라 지금 규칙의 [구성]은 선다
+  const none = onA([planA(), testA(), rTA(), rIA()]);
+  assert.equal(none.r.code, 1, `RC-119 impl 없음: 끝 코드가 1이 아니다(지금 규칙의 [구성])\n${none.r.all}`);
+  assert.equal(failures(none.r.out).filter((f) => f.reason === A8A).length, 0, `RC-119 impl 없음: A8ⓐ 줄이 섰다\n${none.r.all}`);
+  assert.equal(batchLine(none.r, AG), sumA(KIND_A, 4, [1, 1, 0, 2, 0, 0, 0, 0]), none.r.all);
 });
 
 test('RC-120 ③ ADR-0381 A8ⓑ(§3의 15) 마지막 코드 고침 뒤에 구현 리뷰가 없으면 [차례]이고, .md만 바꾼 고침은 코드 고침이 아니다', () => {
@@ -2356,6 +2371,12 @@ test("RC-122 ③ ADR-0381 A9(§3의 17) 구현 리뷰 뒤의 impl 커밋은 'IR-
   expectPass(four.r, 'RC-122 review(impl) 뒤 .md만 바꾼 impl', 1, 6);
   const five = onA([planA(), testA(), rTA(), implA(), impl2A(), rIA()]);
   expectPass(five.r, 'RC-122 구현 리뷰 앞의 impl 둘', 1, 6);
+  // '첫 센 Review-Of: impl 뒤'만 본다(시험 리뷰 RV-04): '구현 리뷰' 하위 절을 바꾸지 않아 세지 않은 구현 리뷰(rI0) 뒤의 impl은 보지 않는다.
+  // rI0은 A6 [구성]에 걸리지만 A9 [차례] 줄은 없어야 한다
+  const six = onA([planA(), testA(), rTA(), implA(), rIA('rI0', { touch: '시험 리뷰' }), impl2A(), rIA()]);
+  expectLine(six.r, 'RC-122 세지 않은 구현 리뷰 뒤 impl: rI0은 A6', '구성', AG, six.sha.rI0, A6('구현 리뷰'));
+  assert.equal(failures(six.r.out).filter((f) => f.reason === A9A).length, 0, `RC-122 세지 않은 구현 리뷰 뒤 impl: A9 줄이 섰다\n${six.r.all}`);
+  assert.equal(count(six.r, '차례'), 0, `RC-122 세지 않은 구현 리뷰 뒤 impl: [차례] 줄이 섰다\n${six.r.all}`);
 });
 
 test('RC-123 ⑦ ADR-0381 A10(§3의 18) 한 세션이 시험 리뷰와 구현 리뷰를 함께 맡으면 [세션]이다', () => {
@@ -2363,6 +2384,15 @@ test('RC-123 ⑦ ADR-0381 A10(§3의 18) 한 세션이 시험 리뷰와 구현 �
   const { r } = onA([planA({ grade: 'A' }, aPlan(AG, { rows })), testA(), rTA(), implA(), rIA('rI', { session: S.review })]);
   expectOnly(r, 'RC-123 review(test)·review(impl) 모두 s-review', '세션', AG, `세션 ${S.review}가 묶음 ${AG}에서 시험 리뷰와 구현 리뷰를 함께 맡았다(ADR-0381 결정 2)`);
   onlyLine(r, 'RC-123');
+  // 세지 않은 커밋도 그 종류로 센다(계획 §2 A10, 시험 리뷰 RV-04): s-review가 '구현 리뷰' 하위 절을 바꾸지 않은 Review-Of: impl(rI0, A6 [구성])을 맡아도
+  // 시험 리뷰와 구현 리뷰를 함께 맡은 것이다. 센 구현 리뷰는 s-ireview가 따로 맡는다
+  const two = onA([planA(), testA(), rTA(), implA(), rIA('rI0', { session: S.review, touch: '시험 리뷰' }), rIA()]);
+  const want = `세션 ${S.review}가 묶음 ${AG}에서 시험 리뷰와 구현 리뷰를 함께 맡았다(ADR-0381 결정 2)`;
+  assert.equal(two.r.code, 1, `RC-123 세지 않은 구현 리뷰: 끝 코드가 1이 아니다\n${two.r.all}`);
+  const got = failures(two.r.out).filter((f) => f.check === '세션');
+  assert.equal(got.length, 1, `RC-123 세지 않은 구현 리뷰: [세션] 줄이 하나가 아니다\n${two.r.all}`);
+  assert.equal(got[0].batch, AG, `RC-123 세지 않은 구현 리뷰: 묶음이 다르다\n${two.r.all}`);
+  assert.equal(got[0].reason, want, `RC-123 세지 않은 구현 리뷰: 까닭이 계획 §2의 꼴과 다르다\n${two.r.all}`);
 });
 
 test("RC-124 ⑧ ADR-0381 A11(§3의 19) A 묶음 머리 계획 파일의 '리뷰' 절 아래 '구현 리뷰'·'시험 리뷰' 하위 절", () => {
@@ -2379,6 +2409,9 @@ test("RC-124 ⑧ ADR-0381 A11(§3의 19) A 묶음 머리 계획 파일의 '리�
   expectFail(four.r, 'RC-124 ## 구현 리뷰', '계획 파일', AG, null, [P, "'구현 리뷰'는 ## 절이 아니라 '리뷰' 아래 ###로 둔다"]);
   const five = at(aPlan(AG, { test: null, impl: 'filled' }));
   expectFail(five.r, "RC-124 시험 먼저 A 묶음에 '시험 리뷰' 없음", '계획 파일', AG, null, [P, "'시험 리뷰' 하위 절(###)이 없다"]);
+  // 수준 2 '시험 리뷰' 제목도 실패다(계획 §2 A11, 시험 리뷰 RV-03). 실패 꼴은 '구현 리뷰' 꼴에서 이름만 바꾼 앞부분이 드는지만 본다
+  const six = at(aPlan(AG, { test: null, impl: 'filled', extra: ['## 시험 리뷰', '', '- 시험 리뷰 담당이 적었다(시험 고정).', ''] }));
+  expectFail(six.r, 'RC-124 ## 시험 리뷰', '계획 파일', AG, null, [P, "'시험 리뷰'는 ## 절이 아니라"]);
 });
 
 test('RC-125 ④ ADR-0381 A2·A7(§3의 20) 정방향 A 묶음은 종류가 코드(정방향·A)이고 구현 리뷰를 본다', () => {
