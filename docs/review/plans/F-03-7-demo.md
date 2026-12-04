@@ -1,0 +1,273 @@
+# 작업 계획: F-03-7-demo — 데모 모드 ops-svc 무대에서 접속기록 자기 점검(시연) 성공 흐름 보기
+
+- **무엇**: `docs/BUILD_ORDER.md` 단계 줄 OPS-400(721행) 꼬리 '목표 안 남은 것(ADR-0418)'의 **T2 — 데모 무대에서 자기 점검 성공 흐름 보기** 하나만 끝내는 작업 목록이다. 검토 기록이고 규범이 아니다. 정본과 다르면 정본이 이긴다. 정본 값은 옮겨 적지 않고 자리만 가리킨다. 정본에 없는 값은 [가정]으로 적는다.
+- **쉬운 말**: 관제 콘솔에는 '접속기록 점검'이 있다. 관리자들이 개인정보를 어떻게 보고 내려받았는지 매달 훑어 이상한 건(이상 건)을 찾아 닫는 일이다. 자기 기록에서 나온 이상 건은 다른 commander(관제 최고 권한자)가 닫아야 한다. 다만 commander가 한 명뿐인 시연(데모) 환경에서만은 본인이 닫을 수 있고, 그 기록에 '자기 점검(시연)' 표시가 남는다(소유자 결정, ADR-0162 결정 2). 운영 설정에서 막히는 쪽은 앞 묶음 F-03-7-close가 실제 무대로 보았다(T2-13). 남은 것은 **데모 모드로 띄운 관제 서버(ops-svc)에서 본인 종결이 실제로 받아들여지고, 화면과 기록에 '자기 점검(시연)'이 보이는 것**을 실제 서버와 실제 브라우저로 보는 일이다. 무대(시험용으로 진짜 서버들을 띄운 자리)는 kind(내 PC 안의 작은 쿠버네티스)가 아니라 Docker 무대 `tools/web-checks/console-commands/stage.mjs`에 켜기 값 하나를 더해 쓴다.
+- **한 줄 결론(먼저 읽을 것)**: 코드를 읽어 보니 **지금 코드로는 데모 모드 ops-svc를 로컬 어디에서도 띄울 수 없다.** 데모 모드 ops-svc는 Kafka(서비스 사이에 사건을 나르는 우편함)가 꼭 있어야 하는데, 공용 뼈대 `kafkaAuthFromEnv`가 `PEAKET_ENV=demo`에서는 AWS MSK IAM 인증만 받고 평문(암호화·인증 없는) Kafka를 거절한다. 로컬 Docker 무대의 Kafka도, kind의 Kafka(Strimzi `tls: false`)도 평문이다. 그래서 감독 결정(아래 '감독에게' 1)이 있어야 시험 담당이 시작할 수 있다. 이 계획은 추천안 (가)(공용 뼈대가 데모에서만 '명시한 평문'을 받게 하는 작은 고침과 ADR)를 전제로 나머지를 적었다.
+- **바탕**: 작업 폴더 `D:/ticketpass/.claude/worktrees/wave-console-f45696`(가지 `claude/wave-console-f45696`), 출발 develop `61b2d136b`. 같은 갈래의 F-03-7-close(R-871)·F-02-5-close(R-873)가 합쳐진 트리다. 콘솔 데모 빌드 값(`PEAKET_CONSOLE_DEMO=1` → 빌드 정의 `__CONSOLE_DEMO__`)은 F-03-7-close가 이미 이었다(`apps/console-host/webpack.config.mjs:172-173`, `apps/console-host/src/shared/lib/demo-build.ts`).
+- **묶음 ID와 차례**: 묶음 ID `F-03-7-demo`. F-03-7 기능 행은 B등급이다(ADR-0372: 계획 → 시험(기준 트리에서 실패) → 시험 리뷰·고정 → 구현 → 기록. 구현 뒤 리뷰 없음, `Batch-Order` 꼬리말 없음).
+- **정본**: `docs/features/control-tower.md` §9 '접속기록 점검(FR-064)'(264행)·C-T60(551행)·C-T24, ADR-0162 결정 2, `docs/devops.md` §4.3 '그 밖의 정책'(데모 환경 표시와 같은 설정값), `docs/security/internal-management-plan.md` §2 제1호·§4.3 1·§4.5, `docs/design/d5-screen-blueprint.md` 3340행(SCR-032 '접속기록 점검 · 데모 환경'), openapi `createOpsComplianceAccessFindingResolution`(6425행), ADR-0418 결정 3(T2·D·T4 판별), `docs/streaming.md` §2.6 MSK IAM 인증(132행), `docs/architecture.md` §8.3 '전송 구간 암호화 강제'(1064행).
+
+## 감독에게
+
+1. **[막힘 — 감독 결정 필요] 데모 모드 ops-svc는 평문 Kafka로 뜨지 않는다**
+   - 사실(코드): ops-svc는 시작할 때 제어 토픽 소비(`startServiceControlSync`, `services/ops-svc/src/main.ts:472`)와 명령 사건 소비자(`kafkaConsumersFromEnv`, `main.ts:562`)를 켠다. 둘 다 `PEAKET_KAFKA_BROKERS`가 없으면 local·ci만 꺼진 채 뜨고, demo는 시작 실패다(`packages/platform/src/stream-worker.ts:1044-1061`, `services/ops-svc/src/consumers/config.ts:7·14-18`). 브로커 주소가 있으면 둘 다 `kafkaAuthFromEnv`를 부르는데(`stream-worker.ts:1069`, `consumers/config.ts:26`), 이 함수는 `PEAKET_KAFKA_AUTH`가 없을 때 local·ci만 평문을 주고 그 밖(demo 포함)은 던진다(`packages/platform/src/msk-iam.ts:61-70`). `msk-iam`을 주면 AWS 역할을 맡아(STS) 토큰을 만들고 TLS·OAUTHBEARER로 붙는다(`docs/streaming.md` 132행). 이 규칙은 시험으로 고정돼 있다(`packages/platform/test/msk-iam.test.ts:143-147`, "local·ci가 아닌 환경에서 인증 값이 빠지면 평문으로 붙지 않는다(코드 리뷰 2026-11-01, 전송 구간 암호화 강제)").
+   - 그래서: Docker 무대의 Kafka(`apache/kafka:3.9.2`, `stage-apply.mjs:109-139` 모두 PLAINTEXT)든 kind의 Kafka(`deploy/local/kafka.yaml:34-37` `tls: false`)든 데모 모드 ops-svc는 `PEAKET_ENV=demo에서는 PEAKET_KAFKA_AUTH(msk-iam)가 있어야 한다`로 시작에서 멈춘다. F-03-7-close '감독에게' 2의 판단("로컬 kind에는 Kafka·Redis가 있어 `PEAKET_ENV=demo` 무대도 T2로 할 수 있다")은 이 규칙을 놓쳤다.
+   - 길 넷:
+     - **(가) 추천 — 데모에서만 '명시한 평문'을 받는다**: `kafkaAuthFromEnv`가 `PEAKET_KAFKA_AUTH=plaintext`[이름 제안]를 `PEAKET_ENV`가 local·ci·demo일 때만 받아 평문을 고른다. 값이 비면 demo는 지금처럼 시작 실패(기존 시험 `msk-iam.test.ts:143-147` 그대로 통과), staging·prod의 `plaintext`는 시작 실패다. 고칠 곳은 `packages/platform/src/msk-iam.ts` 몇 줄과 플랫폼 단위 시험 하나, `docs/streaming.md` §2.6 132행의 "값이 없으면 평문이다(로컬·CI)" 한 구절, 새 ADR 하나다. 까닭: ① 조용한 평문 폴백은 여전히 막힌다(값을 일부러 적어야 한다). ② 스테이징·운영 네임스페이스는 배포 정책이 `PEAKET_ENV` 일치를 보고 데모 표시 ops-svc를 거부한다(`docs/devops.md` §4.3 '그 밖의 정책', `peaket-pod-baseline`). ③ 정본은 이미 로컬·CI·데모 실행의 클러스터 안 통신을 평문으로 적었다(`docs/architecture.md` 1064행 "포트폴리오의 로컬·CI·데모 실행은 메시 없이 돌아 클러스터 안이 평문이다"). ④ 면접 데모 D도 ADR-0410 결정 3에서 'Kafka 호환 단일 노드 등 [가정]'의 작은 대체물을 열어 두어, 그때도 같은 고침이 필요할 수 있다. 비용: `packages/platform`을 바꾸므로 플랫폼 빌드·단위 시험이 필요하다(함수 모양은 그대로라 서비스 코드는 바뀌지 않는다). 보안 규칙(전송 구간 암호화)을 데모에서 느슨하게 하는 결정이라 **새 ADR을 감독이 승인하고, 소유자 확인을 권한다.**
+     - (나) 이 T2를 '막힘'으로 적고 면접 데모 D(클라우드, `deploy/envs/demo`, `PEAKET_ENV=demo`)로 넘긴다: 코드는 바꾸지 않는다. 대신 D 작업이 MSK(또는 TLS·인증을 갖춘 대체물)를 띄워야 하고 면접 기간에만·예산 5만 원 안이다(메모 '데모 면접 기간만'). OPS-400 꼬리는 `D — 데모 무대 자기 점검 성공 흐름(맡을 행 F-…)` 또는 `막힘(ADR-0418): …(대기: 데모 Kafka 인증 결정)`이 된다.
+     - (다) 비추천 — ops-svc 시작 조립을 무대 안에서 흉내 낸다: `AppModule.register({ compliance: { demoMode: true } })`(`services/ops-svc/src/app.module.ts:311-313`의 명시 값)를 쓰는 무대 전용 시작 파일로 `PEAKET_ENV=local` ops-svc를 띄운다. 서버의 데모 판정(`PEAKET_ENV=demo`)과 감사 기록의 데모 표시(`modules/audit/audit.ts:35-37`)를 실제로 거치지 않아 C-T60 '같은 설정값'을 보지 못하는 가짜다. 서비스 시작 파일(`main.ts`, 640행)을 따로 베껴 두게 되어 둘이 갈라진다.
+     - (라) 불가 — 로컬 Kafka에 TLS·OAUTHBEARER를 켜고 흉내 STS로 MSK IAM 토큰을 받게 한다: 토큰은 MSK가 검증하는 AWS 서명 주소라 일반 Kafka 브로커가 검증할 길이 없다(브로커에 따로 만든 자바 검증기가 필요). 하지 않는다.
+   - (가)를 고르면 시험 담당은 기준 트리에서 시작할 수 있다(새 시험은 무대 플래그가 없어 실패한다, '실패 확인' 예상). (나)를 고르면 이 계획은 닫고 감독이 OPS-400 꼬리를 고친다. (가)의 ADR 번호는 구현 담당이 커밋 직전 `docs/adr`의 마지막 번호(지금 `0429`, 다른 갈래가 더할 수 있음)를 보고 정한다.
+
+2. **[확인] 이 무대가 ADR-0418 결정 3의 T2로 인정되는가 — 인정된다(조건 하나)**
+   - 근거: ADR-0418 결정 3은 T2를 "이 PC의 kind·Docker·브라우저(세 엔진)·흉내 서버로 하는 확인"으로 적고, 예로 "실제 서버를 띄운 무대의 화면"을 든다. 이 묶음은 이 PC의 Docker 무대에서 실제 ops-svc(데모 모드)·identity-svc·core-svc·받는 쪽 넷과 운영 빌드 콘솔(데모 빌드 값만 켬)을 띄우고 Playwright로 누른다. 클라우드 실서비스·실기기·유료 부하가 없으니 T4가 아니고, '같은 차트로 면접 기간에만 띄우는 데모'(D)도 아니다.
+   - '데모 환경'의 정의: 정본은 "데모 환경(데모 오버레이로 띄운 환경, 감사 로그의 데모 환경 표시와 같은 값)"(control-tower 264행)이고, devops §4.3은 "이 표시는 감사 로그의 데모 환경 표시와 같은 설정값이고, 켜져 있으면 ops-svc가 … 본인 종결을 받는다"라고 적는다. 판정은 설정값(`PEAKET_ENV=demo`, `app.module.ts:311-313`)으로 갈린다. 무대는 그 값을 ops-svc에 그대로 주고, 시험은 서버가 그 값으로 남기는 감사 기록의 데모 표시(`payload.demo: true`)까지 읽어 '같은 설정값'임을 확인한다(§6 T2-15 ②).
+   - 조건(감독 확인): '데모 오버레이로 띄운 환경'의 글자대로는 이 무대가 오버레이가 아니다. 그런데 로컬 kind 데모 오버레이는 ops-svc를 `PEAKET_ENV: local`로 띄우고(`deploy/envs/local/demo/ops-svc.yaml:1·13`, BAT-087 결정: demo로 두면 bundle·identity·웹이 막힘), 클라우드 데모 오버레이(`deploy/envs/demo`)는 아직 값이 없다(`deploy/envs/demo/README.md:3`). 그래서 지금 `PEAKET_ENV=demo` ops-svc가 뜰 수 있는 로컬 자리는 이 무대뿐이다. 이 무대의 다른 서비스(identity·core·bundle)는 `local` 그대로 둔다(BAT-087이 적은 막힘 셋을 건드리지 않는다). 감독이 이 해석을 받으면 T2로 기록한다.
+   - 참고(정본 어긋남, 이 묶음에서 고치지 않음): 로컬 kind 데모(면접 때 띄우는 로컬 경로)는 ops-svc가 local이라 SCR-032 '자기 점검(시연)'을 보일 수 없다. 화면은 데모 빌드 값으로 그 자리를 열지만 서버가 403으로 막는다. 로컬 데모에서 이 흐름을 보이려면 오버레이의 `PEAKET_ENV`를 바꾸는 결정(BAT-087 결정 되돌림)이 필요하다. 감독 정리 목록 후보다.
+
+3. **[판단 남음] '점검 보고 요약'은 제품에 없다**: C-T60 통과 기준은 "SCR-032 이상 건 줄과 점검 보고 요약에 그 표시가 보인다"이다. 그런데 점검 보고 요약(점검자가 점검을 마친 날 책임자에게 보내는 요약, internal-management-plan §4.5 180행)을 만들거나 보여 주는 서버 경로·화면이 없다(`grep -rn "보고 요약\|selfReviewDemo"` 결과: 서버는 이상 건 보기·종결 응답·감사 기록 세 곳뿐이고, 콘솔은 이상 건 줄의 배지와 안내 글뿐이다 — `services/ops-svc/src/modules/compliance/application/compliance-views.ts:214·227`, `access-reviews.ts:69·82·84`, `apps/console-host/src/pages/compliance/ui/connected/AccessReviewPanel.tsx:127·132`). 이 묶음은 **SCR-032 이상 건 줄·종결 기록(DB)·종결 응답·감사 기록**까지 보고, '점검 보고 요약'은 OPS-400 꼬리에 남긴다(T1, 맡을 행 없음 — 감독 정리 목록 후보). 감독이 다르게 정하면(예: 월 점검 완료 뒤 점검 상세 머리를 요약으로 본다) 시험 리뷰 전에 이 계획을 고친다.
+
+4. **엔진은 Chromium·Firefox(추천)**: 이 흐름에는 재인증·패스키가 없다(종결 경로는 `@Roles(['commander'])`뿐, `services/ops-svc/src/modules/compliance/inbound/compliance-access-review.controller.ts:62-64`). 그래서 Chromium만 되는 패스키 가상 인증기가 필요 없고 Firefox도 끝까지 돈다. 짝인 T2-13(운영 설정 막힘)과 같은 두 엔진이라 '같은 데이터를 둔 운영 설정과 데모 환경'(C-T60 판정 글)을 같은 엔진으로 견줄 수 있다. WebKit은 빼다: HTTP 무대에서는 `__Host-` 쿠키를 저장하지 못해 HTTPS 무대와 HTTPS 콘솔 빌드가 따로 필요하고(F-03-7 T4), 이 흐름엔 엔진마다 다른 브라우저 기능(키보드 단축키·WebAuthn 등)이 없다. C-T60·d5 SCR-032 행은 엔진 수를 정하지 않는다.
+
+5. **같은 갈래 파일과 겹침**: 이 묶음은 무대 덧붙임을 새 파일 `console-commands/stage-demo.mjs`에 모으고, `stage.mjs`에는 플래그를 읽어 그 파일을 부르는 몇 줄과 ops 환경 값 덧붙임만 더한다(F-02-5-close의 `stage-apply.mjs`와 같은 꼴). `stage-apply.mjs`는 고치지 않는다(Kafka 띄우기 40줄 남짓을 `stage-demo.mjs`에 따로 둔다, §7 2). 그래서 적용 확인 무대(`console-apply`, 한 번에 15~20분)를 회귀로 다시 돌리지 않는다.
+
+6. **하지 않음**: 운영 묶음에 데모 빌드 값이 섞이지 않게 막는 검사(FE-T21)와 데모 막대(C-T47 ②)는 BAT-375 몫이다. 데모 표시 ops-svc를 스테이징·운영 정책이 거부하는지(C-T60 셋째 몫)는 BAT-085 정책 시험(KV-05)이 맡는다. 로컬 kind 데모 오버레이의 `PEAKET_ENV`(2의 참고), 점검 보고 요약 만들기(3), ops-svc DB 마이그레이션, 계약(`docs/api/**`)·생성물, 성능 측정.
+
+7. **Docker와 메모리**: kind는 쓰지 않는다(감독 지시: 이 PC 여유 메모리 약 4GB, 다른 갈래 kind가 떠 있음). 무대는 PostgreSQL·Valkey·Kafka 컨테이너 셋과 Node 프로세스(bundle·identity·core·ops·미리보기)다. Kafka 브로커 힙은 `stage-apply.mjs:42`와 같은 상한 [가정]으로 둔다. 메모리 어림 2.5~3GiB [가정]. 시험 담당·구현 담당은 공통 규칙대로 `docker` 잠금 안에서 한 번에 하나만 돌리고, 끝나면 컨테이너·볼륨을 지운다.
+
+8. **'검증' 절**: '(검증 담당이 채운다. 검증 커밋이 없으면 이 절은 이 줄로 둔다)' 한 줄로 둔다(roles-check 빈 절 실패를 막는다, F-03-7-close와 같다).
+
+### 감독 결정 자리(감독이 채운다)
+
+| # | 정할 것 | 계획의 추천 | 결정 |
+| --- | --- | --- | --- |
+| D-1 | 데모 모드 ops-svc의 Kafka 인증(감독에게 1) | (가) `PEAKET_KAFKA_AUTH=plaintext`[이름 제안]를 local·ci·demo에서만 받는다. 새 ADR, 소유자 확인 권함 | |
+| D-2 | 이 Docker 무대를 C-T60 데모 쪽 T2로 인정(감독에게 2) | 인정. 판정은 설정값 `PEAKET_ENV=demo`와 감사 기록 데모 표시로 본다 | |
+| D-3 | '점검 보고 요약'(감독에게 3) | 이 묶음에서 보지 않고 OPS-400 꼬리에 T1(맡을 행 없음)로 남긴다 | |
+| D-4 | 엔진(감독에게 4) | Chromium·Firefox | |
+
+## 계획
+
+### 1. 범위와 비목표
+
+**한다(T2는 이 PC의 Docker 무대와 Playwright)**
+
+1. **무대 덧붙임 '데모 모드 ops-svc'**: 플래그 `PEAKET_CONSOLE_STAGE_DEMO=1`[이름 제안, core 켜기 `PEAKET_CONSOLE_STAGE_CORE=1`과 같은 꼴]을 켜면 무대가 Kafka 컨테이너 하나와 ops-svc가 읽는 토픽을 만들고, ops-svc를 `PEAKET_ENV=demo`와 데모가 요구하는 값(§3)으로 띄운다. 다른 서비스는 그대로 local이다. 끄면 지금 무대와 같다.
+2. **성공 흐름 시험(T2-15)**: 데모 빌드 콘솔(`PEAKET_CONSOLE_DEMO=1`)과 데모 모드 ops-svc 무대에서, commander가 자기 계정이 대상인 접속기록 이상 건을 SCR-032에서 [자기 점검(시연)으로 종결]하면 서버가 200이고, 종결 기록(DB `access_finding.self_review_demo`)·SCR-032 이상 건 줄·감사 기록에 '자기 점검(시연)'이 남는지 Chromium·Firefox로 본다. 같은 점검의 남이 대상인 이상 건은 보통 종결이고 '자기 점검(시연)'이 아닌 것을 대조로 본다.
+3. **(가)를 고른 경우 공용 뼈대 고침**: `kafkaAuthFromEnv`가 local·ci·demo에서 `PEAKET_KAFKA_AUTH=plaintext`를 받는다(감독에게 1). 단위 시험 하나를 시험 담당이 먼저 쓴다(ST-T14 ④, §6).
+4. 실제 무대로 드러나는 제품 결함은 고친다(지금 코드로 찾은 결함은 1의 Kafka 인증 하나다).
+
+**하지 않는다**
+
+- 점검 보고 요약(감독에게 3), FE-T21·데모 막대(BAT-375), Kyverno 정책 시험(BAT-085), 로컬 kind 데모 오버레이(감독에게 2 참고), 서비스 DB 마이그레이션, 계약·생성물, `stage-apply.mjs`, 기존 spec(`compliance-actions.spec.mjs` 등) 고치기, WebKit, 성능 측정.
+- 서비스 코드에 시험용 분기를 넣지 않는다. 데모 판정은 지금처럼 `PEAKET_ENV=demo` 하나다(따로 켜는 값을 만들지 않는다, devops §4.3 '같은 설정값', F-03-7-close §6 4).
+
+### 2. 현재 상태(2026-12-04, `61b2d136b`에서 직접 확인)
+
+| 무엇 | 지금 | 자리 |
+| --- | --- | --- |
+| 서버 본인 종결 판정 | 대상이 본인이고 데모 모드가 아니면 403 `access-finding-self-resolution`. 데모 모드면 받아 `selfReviewDemo: true`로 저장하고, 감사 사건 `ACCESS_FINDING_RESOLVED`의 detail에 `selfReviewDemo`를 싣고, 응답에 `selfReviewDemo`를 준다 | `services/ops-svc/src/modules/compliance/application/access-reviews.ts:56-84` |
+| 데모 모드 원천 | 명시 값이 없으면 `PEAKET_ENV`가 정확히 `demo`일 때만 켠다(두 조립 모두) | `services/ops-svc/src/app.module.ts:311-313·643·741` |
+| 감사 기록 데모 표시 | `PEAKET_ENV=demo`면 감사 체인 기록 payload에 `demo: true`를 더한다 | `services/ops-svc/src/modules/audit/audit.ts:31-37·65·116`, 표 `audit_chain.record_json`(마이그레이션 0012) |
+| 감사 기록 모양 | `recordType`=사건 이름, `recordId`=이상 건 ID, `payload`=`{ recordId, actorId, role, rule, action, selfReviewDemo }` | `services/ops-svc/src/modules/compliance/adapters/audit-compliance.ts:21-28` |
+| 종결 경로 | `POST /v1/ops/compliance/access-findings/{findingId}/resolution`, commander만, 재인증 없음 | `inbound/compliance-access-review.controller.ts:62-64`, openapi 6425행 |
+| 콘솔 데모 판정 | `ConnectedPage`가 `isDemoBuild()`(빌드 정의 `__CONSOLE_DEMO__`)를 접속기록 패널의 `demo`로 넘긴다 | `apps/console-host/src/pages/compliance/ui/ConnectedPage.tsx`, `src/shared/lib/demo-build.ts`, `webpack.config.mjs:172-173` |
+| 콘솔 데모 그림 | 머리 배지 '데모 환경', 본인 이상 건 안내 글(d5 3340행 글), 단추 '자기 점검(시연)으로 종결', 종결된 줄의 배지 '자기 점검(시연)' | `pages/compliance/ui/connected/AccessReviewPanel.tsx:94·113·127·131-133·148-150` |
+| 무대 ops 환경 | `PEAKET_ENV: 'local'` 고정. Kafka·재인증 Redis·테넌트 Redis·파트너 DB 주소 없음. 내부 토큰·core 주소는 core를 켰을 때만 | `tools/web-checks/console-commands/stage.mjs:431-458` |
+| 무대 Kafka | 적용 확인 덧붙임(`PEAKET_CONSOLE_COMMANDS_APPLY_CHECK=1`)만 띄운다. 그 ops-svc에는 Kafka 주소를 주지 않는다(릴레이만 무대 안에서 돈다) | `stage-apply.mjs:109-161·438`, `stage.mjs:1031-1034·1040` |
+| 무대 Docker 자리·접두사 | 환경 값 `PEAKET_STAGE_DOCKER_SLOT`·`PEAKET_STAGE_DOCKER_OWNER`, 컨테이너 이름 접두사 `gate-f034-`(시작할 때 남은 것을 지움) | `stage.mjs:45-47·171-183` |
+| 운영 설정 짝 시험 | T2-13이 같은 꼴의 픽스처로 운영 설정 막힘(403·`self_review_demo=false`·'자기 점검(시연)' 0개)을 본다 | `tools/web-checks/console-commands/compliance-actions.spec.mjs:432-524` |
+| 점검 보고 요약 | 없음 | 감독에게 3 |
+| Kafka 인증 | demo는 `msk-iam`만, 평문은 local·ci만 | `packages/platform/src/msk-iam.ts:61-70`, 감독에게 1 |
+
+### 3. 데모 모드 ops-svc가 요구하는 환경 값(코드로 확인한 목록)
+
+`PEAKET_ENV=demo`는 운영으로 보는 값(`prod`·`staging`, `packages/platform/src/config.ts:8`)이 아니지만, 많은 조립이 'local·ci만 없이 뜬다'라서 demo에서는 값을 요구한다. 지금 무대가 local ops-svc에 주는 값(`stage.mjs:431-458`) 위에 아래를 더한다. 값 자체(비밀)는 무대가 실행마다 만들고 로그·`/stage/status`에 싣지 않는다.
+
+| 값 | 왜 필요한가(없으면) | 자리 | 무대가 줄 값 |
+| --- | --- | --- | --- |
+| `PEAKET_ENV=demo` | 데모 판정(이 묶음의 목적) | `app.module.ts:311-313` | `demo` |
+| `NODE_ENV`가 `production`이 아님 | `production`이면 운영으로 본다 | `config.ts:73-75` | 무대 프로세스에서 물려받는 값을 쓰지 않고 `development`[가정]로 덮는다 |
+| `PEAKET_KAFKA_BROKERS` | 제어 토픽 소비·명령 사건 소비자가 demo에서 필수(없으면 시작 실패) | `stream-worker.ts:1044-1061`, `consumers/config.ts:14-18` | 무대 Kafka `127.0.0.1:<빈 포트>` |
+| `PEAKET_KAFKA_AUTH` | demo에서 값이 없으면 시작 실패. `msk-iam`은 로컬에서 불가 | `msk-iam.ts:61-70` | (가)를 고르면 `plaintext`[이름 제안]. **감독에게 1이 정해야 한다** |
+| `PEAKET_REAUTH_REDIS_URL` | 재인증 jti Redis. demo에서 JWKS와 함께 필수 | `services/ops-svc/src/reauth-wiring.ts:5-13`, `main.ts:193-194` | 무대 Valkey 주소 |
+| `PEAKET_TENANT_REDIS_URL` | 테넌트 한도 Redis. staging·prod·demo에서 필수 | `packages/platform/src/tenant-rate-limit.ts:35-41`, `main.ts:197` | 무대 Valkey 주소 |
+| `PEAKET_INTERNAL_TOKEN` | 내부 HTTP 공유 토큰. local·ci 밖에서 없으면 모듈 시작 실패 | `packages/platform/src/auth.ts:111-115`, `service.ts:191` | 무대 내부 토큰(core-svc와 같은 값) |
+| `PEAKET_INTERNAL_GRPC_TOKEN` | 내부 gRPC 토큰. local·ci 밖에서 필수 | `packages/platform/src/internal-grpc.ts:21-27`, `main.ts:100` | 지금 값 그대로(`stage.mjs:450`) |
+| `PEAKET_LOG_PSEUDONYM_KEY` | 로그 가명 키(32바이트 base64). local·ci 밖에서 필수 | `packages/platform/src/pseudonym.ts:47-62` | 지금 값 그대로(`stage.mjs:449`) |
+| `PEAKET_PARTNER_DATABASE_URL` | 파트너 경로 DB 풀. local·ci 밖에서 필수이고, 있으면 시작 때 그 접속 사용자가 `ops_partner` 구성원이고 `ops_app`·특권·표 소유자가 아닌지 본다 | `services/ops-svc/src/event-cancellation-wiring.ts:34-55`, `adapters/db/database-role.ts:20-33`, `main.ts:116-120` | 무대가 ops DB에 로그인 사용자 하나를 만들어(`CREATE USER … NOSUPERUSER NOBYPASSRLS; GRANT ops_partner TO …`, core 로그인 `stage.mjs:556-563`과 같은 꼴, 그룹 역할은 ops 마이그레이션 0015가 만든다) 그 주소를 준다 |
+| `PEAKET_CORE_HTTP_URL` | core 회차 상태 반영 주소. local·ci 밖에서 필수 | `event-cancellation-wiring.ts:77-90`, `main.ts:224` | core 켜기(`PEAKET_CONSOLE_STAGE_CORE=1`)의 core 주소. 그래서 데모 플래그는 core 켜기를 요구한다(§5.1) |
+| 제어 gRPC 받는 쪽 넷 주소 | local·ci 밖에서 하나라도 없으면 시작 실패 | `services/ops-svc/src/adapters/control-targets.ts:18·58-82` | 지금 값 그대로(`stage.mjs:439-442`) |
+| `PEAKET_IDENTITY_JWKS_URL` | 재인증 검증 JWKS. demo에서 필수 | `reauth-wiring.ts:5` | 지금 값 그대로(`stage.mjs:437`) |
+| `PEAKET_POD` | 소비자 클라이언트 이름(없으면 HOSTNAME) | `main.ts:566`, `stream-worker.ts:1070` | `gate-f037-ops-demo`[가정] |
+
+- 토픽: 자동 토픽 만들기를 끈 Kafka에 ops-svc가 읽는 토픽 다섯을 미리 만든다. 제어 토픽 둘(`control.settings`, `control.sessions-terminated`)은 둘 다 끝까지 읽어야 `/ready`가 200이다(`stream-worker.ts:1087-1089`). 소비자 토픽 셋은 `ops.command-events`·`support.cases-requested`·`audit.data-accessed`다(`services/ops-svc/src/consumers/start.ts:53·68`). 이름은 코드에서 읽는다(ops-svc 빌드의 `dist/consumers/index.js`가 내보내는 `OPS_COMMAND_EVENTS_TOPIC`·`CS_CASES_REQUESTED_TOPIC`·`DATA_ACCESSED_TOPIC`, 제어 토픽은 `tools/local/v1-objects.mjs`의 목록). 만드는 인자는 `kafkaTopicArgs`로 만들 수 있으면 그것을 쓰고(압축 설정이 붙는 `control.settings` 포함), 목록 밖 토픽은 파티션 1 [가정]로 만든다.
+- 필요 없음(코드로 확인): 공휴일 달력 파일(staging·prod만, `modules/cases/domain/business-calendar.ts:12·123`), 추가 검증 이의 queue·trust gRPC(staging·prod만, `cs-appeal-wiring.ts:18`), 문의 답변 core gRPC(staging·prod만, `modules/cases/wiring.ts:7`), 적용 확인 Prometheus 주소(운영으로 보는 환경만, `prometheus-settings-probe.ts:128`), 관제 흐름 원천(demo는 열린 환경, `modules/live/live-wiring.ts:18·47`), 감사 체인 KMS·앵커 버킷(demo는 열린 환경, `modules/audit/config.ts:26·71·95`).
+- 위 목록 밖에서 시작이 요구하는 값이 더 나오면 구현 담당이 시작 실패 글을 보고 더하고, 더한 것을 README에 적는다[확인 필요: 실제 시작은 시험·구현 담당이 Docker로 확인].
+- 데모에서 꺼지는 것(이 흐름과 상관없음): 명령 4·6의 가짜 엣지 포트(local·ci만, `main.ts:179-181`), 결제사 흉내 판정(`main.ts:412` `simulatorPg`).
+
+### 4. 바뀔 파일
+
+| 파일 | 바꿈 | 역할 |
+| --- | --- | --- |
+| `tools/web-checks/console-commands/self-review-demo.spec.mjs`(새) | T2-15 ①~③(§6) | 시험 |
+| `tools/web-checks/playwright.console-demo.config.mjs`(새) | 새 spec만, Chromium·Firefox, 무대 플래그를 켜는 `webServer.env`(§5.3) | 시험 |
+| `tools/web-checks/package.json` | scripts에 `console-demo` 한 줄(의존성·잠금 파일은 바꾸지 않는다) | 시험 |
+| `packages/platform/test/msk-iam.test.ts` | (가)일 때만: ST-T14 ④ 한 시험 더하기(기존 시험은 고치지 않는다) | 시험 |
+| `tools/web-checks/console-commands/stage-demo.mjs`(새) | 데모 덧붙임 전부: Kafka 컨테이너·토픽, 파트너 DB 로그인, ops 데모 환경 값, 상태 칸, 정리 | 구현 |
+| `tools/web-checks/console-commands/stage.mjs` | 플래그 읽기·조합 검사, `stage-demo.mjs` 싣기, `opsEnvOf`에 데모 값 얹기(다시 띄울 때도), `statusView`의 `demo` 칸, `shutdown`·`exit` 정리, `removeStaleContainers`가 같은 접두사로 지우는지 | 구현 |
+| `tools/web-checks/console-commands/README.md` | 새 절 '데모 모드 ops-svc 무대(F-03-7-demo)': 빌드(데모 콘솔)·실행·잠금·운영 빌드로 되돌리기·한계 | 구현 |
+| `packages/platform/src/msk-iam.ts` | (가)일 때만: `PEAKET_KAFKA_AUTH=plaintext`를 local·ci·demo에서 받음 | 구현 |
+| `docs/streaming.md` | (가)일 때만: §2.6 132행 "값이 없으면 평문이다(로컬·CI)" 구절에 데모의 명시 평문을 한 구절 더함 | 구현(플랫폼 고침과 같은 커밋) |
+| `docs/adr/NNNN-<요약>.md`(새) | (가)일 때만: 데모 Kafka 명시 평문 결정. 번호는 커밋 직전 정한다 | 구현(같은 커밋) |
+| `docs/review/browser-check/F-03-7/actual-server-demo.md`(새, 예정)와 갈무리 | 결과 기록(§9) | 구현(게이트를 돈 뒤) |
+| 이 계획 파일 | '실패 확인'(시험), '리뷰'(시험 리뷰), '시험 결과'(구현), 담당 표 자기 줄 | 각 역할 |
+| **고치지 않음** | `services/**`(ops-svc 포함), `apps/**`(콘솔은 F-03-7-close가 끝냄), `stage-apply.mjs`, 기존 spec·설정, `docs/api/**`·생성물, 마이그레이션, `deploy/**` | — |
+
+- 시험·구현 경계: roles-check는 구현 커밋이 시험 파일(이름이 `*.test.*`·`*.spec.*`이거나 `test/`·`test-int/`·`e2e/` 폴더 아래)을 바꾸면 실패한다. Playwright 설정·`package.json` scripts는 시험 파일 꼴이 아니지만 '어떤 시험을 어느 엔진으로 돌리나'를 정하는 장치라 시험 담당이 만든다(F-03-7-close §3 끝과 같다). 구현 담당은 그 둘을 고칠 일이 생기면 '시험 이의'로 올린다.
+- 콘솔 코드(`apps/console-host`)는 바꾸지 않는다. 시험이 화면 결함을 드러내면 구현 담당이 까닭과 함께 '시험 결과'에 적고 감독에게 알린다(범위가 바뀐다).
+
+### 5. 공개 인터페이스(시험이 기댈 이름)
+
+#### 5.1 무대가 시험에 주는 것(`node console-commands/stage.mjs`)
+
+- 포트는 그대로다: 미리보기 4280, 무대 제어 4281.
+- 플래그(이름 제안): **`PEAKET_CONSOLE_STAGE_DEMO=1`**. 정확히 `'1'`일 때만 켠다. 켜면:
+  - `PEAKET_CONSOLE_STAGE_CORE=1`이 아니면 무대가 컨테이너를 띄우기 전에 멈춘다(글 'PEAKET_CONSOLE_STAGE_DEMO=1은 PEAKET_CONSOLE_STAGE_CORE=1과 함께 쓴다(데모 ops-svc는 core 주소가 필수다)').
+  - `PEAKET_CONSOLE_COMMANDS_APPLY_CHECK=1`과 함께면 멈춘다(Kafka가 둘이 되고, 적용 확인의 `commander2`가 'commander 한 명'인 데모 전제(C-T60)를 깬다).
+  - HTTPS 무대(`PEAKET_CONSOLE_COMMANDS_HTTPS=1`)와 함께 쓰는 것은 막지 않지만 이 묶음은 쓰지 않는다.
+- `GET /stage/status`에 더해지는 칸: **`demo: { enabled: boolean, ready: boolean, opsEnv: 'demo' | 'local' }`**. 플래그가 꺼져도 `{ enabled: false, ready: false, opsEnv: 'local' }`로 늘 있다(core 칸과 같은 꼴). `ready`는 Kafka 준비·토픽 만들기·데모 ops-svc `/ready` 200이 모두 끝났을 때 참이다. `opsEnv`는 무대가 ops-svc에 준 `PEAKET_ENV` 값이다. Kafka 주소·로그인 비밀번호·토큰은 싣지 않는다.
+- 계정은 지금 셋 그대로다(`commander`·`operator`·`viewer`, `status.accounts.<key>.id`). commander는 한 명이다.
+- PostgreSQL 컨테이너(`status.postgres.containerId`, 슈퍼유저 `postgres`)의 `ops` DB를 시험이 psql로 읽고 쓴다(T2-13과 같다).
+- `POST /stage/ops/restart`로 다시 띄워도 데모 값이 그대로다(`opsEnvOf` 한 곳에서 만든다).
+- 새 `/stage/*` 경로는 만들지 않는다.
+- 컨테이너 이름은 기존 접두사 `gate-f034-`를 쓴다(예 `gate-f034-kafka-demo-<pid>`[가정]). 시작할 때 남은 것을 지우는 `removeStaleContainers`가 함께 지운다.
+
+#### 5.2 무대 고침(구현 안내)
+
+- 차례: PostgreSQL·Valkey와 함께 Kafka 컨테이너를 띄우고(토픽은 Kafka 준비 뒤 §3 다섯) → DB 만들기·마이그레이션(지금 그대로) → ops 파트너 로그인 만들기(마이그레이션 뒤) → bundle·identity → core → ops-svc(데모 값) → 미리보기. 데모 ops-svc의 준비는 지금처럼 관리 포트 `/ready` 200으로 본다(`stage.mjs:817`). 제어 토픽 둘을 다 읽어야 200이다.
+- Kafka 컨테이너 설정은 `stage-apply.mjs:109-139`와 같은 꼴(KRaft 한 대, 자동 토픽 만들기 끔, 컨테이너 안 도구 `localhost:9092`, 호스트 프로세스 `127.0.0.1:<빈 포트>`, 작은 힙)로 `stage-demo.mjs` 안에 둔다. 이미지는 저장소가 이미 쓰는 `apache/kafka:3.9.2`다(새 이미지·패키지 없음).
+- 무대가 ops-svc에 주는 데모 값은 §3 표 그대로다. 재인증·테넌트 Redis는 무대 Valkey를 같이 쓴다. 이 흐름은 재인증을 부르지 않는다(`stage.mjs:444-445`가 적은 '같은 Valkey를 쓰면 재인증 확인이 흔들린다'는 재인증 흐름의 일이다). 흔들림이 보이면 구현 담당이 Valkey 컨테이너를 하나 더 두고 까닭을 README에 적는다.
+- `assertBuild`에 더할 산출물: `services/ops-svc/dist/consumers/index.js`(토픽 이름을 읽는다)와 `packages/platform/dist/stream-worker.js`(Kafka 준비 확인, `stage-apply.mjs:128`과 같다).
+- 정리: `shutdown`과 `process.once('exit')`에서 Kafka 컨테이너를 `docker rm -f -v`로 지운다. 남의 컨테이너는 건드리지 않는다.
+- (가)의 플랫폼 고침: `kafkaAuthFromEnv`에서 `kind === 'plaintext'`[이름 제안]이면 `PEAKET_ENV`가 local·ci·demo일 때 `undefined`(평문), 그 밖이면 `PEAKET_KAFKA_AUTH=plaintext는 local·ci·demo에서만 쓴다` 글로 던진다. 값이 없을 때의 지금 규칙(local·ci 평문, 그 밖 실패)과 `msk-iam` 갈래는 그대로다. Outbox 릴레이 등 같은 함수를 쓰는 곳도 같은 규칙을 받는다(`docs/streaming.md` 132행 '서비스와 Outbox 릴레이는 … `kafkaAuthFromEnv`로 고르고').
+
+#### 5.3 Playwright 설정과 명령(시험 담당이 만든다)
+
+- `tools/web-checks/playwright.console-demo.config.mjs`: `testDir: './console-commands'`, `testMatch: /self-review-demo\.spec\.mjs$/`, 프로젝트 `chromium`(`devices['Desktop Chrome']`)·`firefox`(`lib/firefox.mjs`의 `firefoxUse()`), `workers: 1`, `fullyParallel: false`, `webServer`는 `node console-commands/stage.mjs`에 `env: { PEAKET_CONSOLE_STAGE_CORE: '1', PEAKET_CONSOLE_STAGE_DEMO: '1' }`(Docker 자리 값은 부르는 셸에서 물려받는다), `url: http://127.0.0.1:4281/health`, **`reuseExistingServer: false`**(플래그 없는 무대를 잘못 다시 쓰지 않게, `console-apply`와 같다), 준비 한도 600초 [가정, core 무대 준비 약 75초 + Kafka·토픽], 시험 한도 120초 [가정, 재인증이 없다], 보고 `reports/console-demo.junit.xml`.
+- `tools/web-checks/package.json` scripts: `"console-demo": "playwright test -c playwright.console-demo.config.mjs"`.
+- 실행: 뿌리에서 서비스 빌드와 **데모 콘솔 빌드**(`PEAKET_CONSOLE_DEMO=1 PEAKET_OPS_API_ORIGIN=http://localhost:4280 pnpm --filter @peaket/console-host build`) 뒤, `tools/web-checks`에서 `PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=<잠금 태그> pnpm run console-demo`. 끝나면 운영 빌드(`PEAKET_CONSOLE_DEMO` 없이)로 되돌린다. 무대는 `apps/console-host/dist` 하나를 내므로, 데모 빌드가 남은 채 `console-close`를 돌리면 T2-13이 '자기 점검(시연)' 0개 단언에서 실패한다(설정 머리 주석과 README에 적는다).
+
+#### 5.4 시험이 기대는 화면 이름(지금 제품에 있는 것, 이 묶음이 바꾸지 않는다)
+
+- 공용 도우미: `console-commands/accounts.mjs`의 `signIn`, `stage-client.mjs`의 `stageStatus`. 화면 API 부르기·콘솔 오류 세기·psql 도우미는 `compliance-actions.spec.mjs`와 같은 꼴로 이 spec 안에 둔다(시험 파일끼리 가져오지 않는다).
+- 법정 조치 `/compliance?tab=access-reviews`: 목록 `section[aria-labelledby="comp-list-h"]`의 점검 줄(단추, 글에 기간 `YYYY-MM`), 상세 `section[aria-labelledby="comp-detail-h"]`의 머리 '접속기록 정기 점검 <기간>'.
+- 데모 빌드에서만 보이는 것: 상세 머리 배지 **'데모 환경'**(`AccessReviewPanel.tsx:94`), 본인 이상 건 카드의 안내 글 **"데모 환경에서만 본인 기록을 종결할 수 있습니다. 종결 기록과 점검 보고 요약에 '자기 점검(시연)'이 남습니다. 운영 환경에서는 다른 commander가 점검하고 종결합니다."**(d5 3340행, `:132`), 단추 **'자기 점검(시연)으로 종결'**(`:148-150`).
+- 이상 건 카드(`div.card-flat`, 대상 계정 ID와 규칙 이름으로 좁힌다 — T2-13과 같다): 배지 '본인', 글 상자 '확인한 사유(소명)', 사후조치 선택, 단추 '이상 건 종결'(남이 대상일 때), 종결 뒤 배지 '종결'과 **'자기 점검(시연)'**(`:127`).
+- 이상 건 규칙 화면 이름은 T2-13의 엔진별 표(`compliance-actions.spec.mjs:34`)와 같은 규칙을 쓴다(Chromium `MANUAL_REVIEW`·'수동 검토', Firefox `OUT_OF_SCOPE`·'권한 밖 조회').
+
+#### 5.5 픽스처(시험 쪽, T2-13이 쓴 방법)
+
+- 본인이 대상인 이상 건은 생성 REST가 없다(하루 탐지 작업이 만든다). 그래서 T2-13처럼(`compliance-actions.spec.mjs:432-458`) 무대 PostgreSQL `ops` DB에 슈퍼유저 psql로 넣는다: 이번 달 `access_review`(없으면 만들고 `on conflict (period)`면 있는 것), 같은 점검의 `access_finding` 둘 — 대상 `status.accounts.commander.id`(본인)와 새 UUID(남, 대조용). 규칙은 엔진마다 다르게(유일 색인 `(review_id, rule, subject_account_id)`).
+- 효과는 psql로 읽는다: `access_finding`의 `closed_at`·`self_review_demo`·`closed_by`, `audit_chain.record_json`에서 `recordType = 'ACCESS_FINDING_RESOLVED'`이고 `recordId`가 그 이상 건인 행의 `payload.selfReviewDemo`·`payload.demo`.
+- 서비스 코드에 시험용 분기를 넣지 않는다. 서버 API를 `page.route`로 가로채지 않는다.
+
+### 6. 판정 항목별 시험
+
+- 시험 이름은 `F-03-7 T2-15 C-T60 <세부 번호> …`(앞 묶음의 T2-8~T2-14 뒤 번호)와 플랫폼 단위 시험 `ST-T14 ④ …`다. 장부(`tools/ci/ledger.mjs`)가 이름으로 찾는다.
+- 고정 대기 금지(`.claude/skills/peaket-test-antipatterns/SKILL.md`). 음성 단언은 같은 시나리오의 양성 대조와 짝을 짓는다.
+- 모든 무대 시험은 콘솔 오류 0을 본다(이 흐름은 일부러 내는 4xx가 없다).
+- T2-15 ①~③은 `describe.serial`로 묶는다(②③이 ①의 종결 뒤 상태를 읽는다).
+- '처음 기대'는 기준 트리에서 시험 담당이 볼 결과의 예상이다. 실제 결과는 '실패 확인'에 적는다.
+
+| 시험 이름 머리 | 판정(정본) | 파일 | 엔진 | Docker | 처음 기대 |
+| --- | --- | --- | --- | --- | --- |
+| `F-03-7 T2-15 C-T60 ① 데모 환경 본인 이상 건 종결 200` | 전제: `status.demo`가 `{ enabled: true, ready: true, opsEnv: 'demo' }`이고 `status.core.enabled·ready`가 참이며, 아니면 까닭 글('데모 모드 ops-svc 무대가 아니다 — PEAKET_CONSOLE_STAGE_DEMO=1')로 실패한다. 세션 `adminAccountId`가 무대 commander ID와 같다. 화면: 상세 머리 '데모 환경' 배지(없으면 '데모 빌드 콘솔이 아니다 — PEAKET_CONSOLE_DEMO=1로 다시 빌드'), 본인 카드의 '본인' 배지와 d5 데모 안내 글, '자기 점검(시연)으로 종결'이 켜져 있다. 사유를 적고 누르면 `POST …/access-findings/{본인 이상 건}/resolution`이 정확히 한 번 나가고 200이며 응답 `selfReviewDemo: true`. DB `access_finding`이 `closed_at` 있음·`self_review_demo = true`·`closed_by` = commander | `self-review-demo.spec.mjs` | Chromium·Firefox | 필요 | 실패(무대 플래그가 없어 `status.demo` 없음) |
+| `F-03-7 T2-15 C-T60 ② 종결 기록·이상 건 줄·감사 기록에 자기 점검(시연)` | 같은 화면에서 본인 카드에 '종결'과 '자기 점검(시연)' 배지가 보이고, 문서를 새로 읽어 다시 열어도 그대로다. 감사 체인의 그 이상 건 `ACCESS_FINDING_RESOLVED` 기록이 정확히 하나이고 `payload.selfReviewDemo = true`, `payload.demo = true`(서버가 같은 설정값 `PEAKET_ENV=demo`로 남긴 데모 환경 표시, devops §4.3) | 같은 파일 | Chromium·Firefox | 필요 | 실패(① 실패로 건너뜀) |
+| `F-03-7 T2-15 C-T60 ③ 대조: 남이 대상인 이상 건은 자기 점검(시연)이 아니다` | 같은 점검의 남이 대상인 이상 건에는 '본인' 배지와 '자기 점검(시연)으로 종결'이 없고 '이상 건 종결'이 켜져 있다. 종결하면 200이고 응답 `selfReviewDemo: false`, DB `self_review_demo = false`, 그 카드에 '자기 점검(시연)' 배지가 없고, 감사 기록 `payload.selfReviewDemo = false`(데모 표시 `payload.demo = true`는 있다) | 같은 파일 | Chromium·Firefox | 필요 | 실패(① 실패로 건너뜀) |
+| `ST-T14 ④ demo는 PEAKET_KAFKA_AUTH=plaintext를 적어야만 평문이고 staging·prod의 plaintext는 시작 실패` | (가)일 때만. `kafkaAuthFromEnv('ops-svc', { PEAKET_ENV: 'demo', PEAKET_KAFKA_AUTH: 'plaintext' })`가 `undefined`(평문), local·ci도 같고, staging·prod·환경 없음에 `plaintext`면 던진다(글에 `PEAKET_KAFKA_AUTH`). 값이 없는 demo는 지금처럼 던진다(기존 시험과 겹쳐도 이 시험 안에서 다시 본다) | `packages/platform/test/msk-iam.test.ts` | — | 불필요 | 실패(demo의 `plaintext`도 '`msk-iam`만 받는다'로 던짐) |
+
+- 틀린 구현 표본(시험 리뷰가 시험이 잡는지 읽어 본다):
+
+| # | 결함 | 잡아야 할 시험 |
+| --- | --- | --- |
+| M1 | 무대가 플래그를 받고도 ops-svc를 local로 띄운다(상태 칸만 거짓으로 채움) | ①(서버 403 `access-finding-self-resolution`), ②(감사 `payload.demo` 없음) |
+| M2 | 무대가 데모 값을 따로 켜는 새 환경 값(예 compliance 데모 표시)으로 흉내 낸다 | ②(`payload.demo`는 `PEAKET_ENV=demo`일 때만 붙는다) |
+| M3 | 콘솔을 운영 빌드로 둔 채 시험이 서버만 부른다 | ①(데모 배지·데모 단추 없음) |
+| M4 | 서버가 본인 여부와 상관없이 `selfReviewDemo: true`를 남긴다 | ③ |
+| M5 | 화면이 종결 응답만 보고 배지를 그리고 서버에 남지 않는다 | ②(다시 읽기·DB·감사 기록) |
+| M6 | 플랫폼 고침이 값 없는 demo를 평문으로 받는다(조용한 폴백) | ST-T14 ④와 기존 `msk-iam.test.ts:143-147` |
+| M7 | 플랫폼 고침이 staging·prod에서도 `plaintext`를 받는다 | ST-T14 ④ |
+
+- 장부: F-03-7 장부 범위(C-T7 ③, C-T8, C-T31 ③)는 바뀌지 않는다. 새 시험 이름의 C-T60은 그 판정의 증거를 더할 뿐이다. ST-T14는 `docs/streaming.md`의 판정이라 F-03-7 장부와 상관없다.
+
+### 7. 정할 것과 추천
+
+1. **Kafka 인증(감독 결정 D-1)**: 추천 (가). '감독에게' 1.
+2. **Kafka 띄우기 코드를 `stage-apply.mjs`와 나눠 쓰나(추천: 나누지 않음)**: 공용 파일로 빼면 F-02-5-close 무대를 고쳐 `console-apply`(15~20분)를 회귀로 돌려야 한다. 40줄 남짓을 `stage-demo.mjs`에 따로 두고, 토픽 인자는 같은 원천(`tools/local/v1-objects.mjs`의 `kafkaTopicArgs`)을 쓴다. 다음에 세 번째 쓰임이 생기면 그때 뺀다.
+3. **데모 플래그는 core 켜기를 요구(추천)**: 데모 ops-svc는 core 주소가 필수다(§3). 닿지 않는 주소를 주어 넘기는 대신 실제 core-svc를 쓴다(이미 있는 켜기 값).
+4. **엔진(D-4)**: Chromium·Firefox. '감독에게' 4.
+5. **점검 보고 요약(D-3)**: 이 묶음 밖. '감독에게' 3.
+6. **시험 하나에 몰지 않고 셋(①②③)으로**: 전제·종결(①), 남는 기록(②), 대조(③)가 따로 실패해 까닭이 보이게 한다. ②③은 serial로 ① 뒤에만 돈다.
+7. **갈무리**: 시험이 `docs/review/browser-check/F-03-7/`에 남긴다(기존 spec과 같은 `SHOT_DIR`). 이름 `scr032-access-self-demo-<엔진>.png`(종결 뒤 본인 줄), `scr032-access-self-demo-before-<엔진>.png`(종결 전 데모 안내와 단추)[가정].
+
+### 8. 게이트(구현 담당이 돌린다, 저장소 뿌리 기준)
+
+1. 빌드: `pnpm exec turbo run build --filter=@peaket/core-svc --filter=@peaket/ops-svc --filter=@peaket/identity-svc --filter=@peaket/bundle`(플랫폼은 의존이라 함께 빌드된다. 막히면 패키지별 `tsc -b`, 공통 규칙 'Docker'), 데모 콘솔 `PEAKET_CONSOLE_DEMO=1 PEAKET_OPS_API_ORIGIN=http://localhost:4280 pnpm --filter @peaket/console-host build`.
+2. (가)일 때 플랫폼: `pnpm --filter @peaket/platform typecheck`, `pnpm --filter @peaket/platform test`(ST-T14 ④ 포함 실패 0), `pnpm exec eslint packages/platform/src/msk-iam.ts`. 함수 모양이 같아 서비스 typecheck는 돌리지 않는다. 바뀌면 까닭을 적고 `pnpm exec turbo run typecheck --filter=...@peaket/platform`을 더한다.
+3. 무대 코드: `node --check tools/web-checks/console-commands/stage.mjs tools/web-checks/console-commands/stage-demo.mjs`, `pnpm exec eslint tools/web-checks/console-commands/stage.mjs tools/web-checks/console-commands/stage-demo.mjs`.
+4. 무대 시험(`tools/web-checks`, Docker 잠금 안에서 한 번에 하나, 끝나면 컨테이너·볼륨을 지우고 잠금을 푼다):
+   - 새 시험: 데모 콘솔 빌드로 `pnpm run console-demo` → Chromium 3/3·Firefox 3/3.
+   - 회귀(무대 코드를 바꿨으므로): 콘솔을 운영 빌드로 다시 만든 뒤 `pnpm run console-commands`(5/5, 플래그 없는 무대가 그대로인지)와 `pnpm run console-close -- --grep "T2-13"`(Chromium·Firefox 2/2, core를 켠 운영 설정 무대에 데모 값이 섞이지 않는지).
+   - 모든 무대 명령은 `PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=<잠금 태그>`로 돈다. 앞 명령의 무대가 떠 있으면 내리고 다음 명령을 부른다(`console-close`는 `reuseExistingServer`가 참이다).
+5. 문서·장부: `python -I -X utf8 tools/doc-check/check_all.py`(오류 0, (가)면 새 ADR 포함), `node tools/ci/ledger.mjs --batch F-03-7 --require`(통과 그대로).
+6. 계약·서비스 코드를 바꾸지 않으므로 `gen:check`·서비스 통합 시험은 돌리지 않는다.
+
+### 9. 브라우저 확인과 결과 문서
+
+- 결과 문서: `docs/review/browser-check/F-03-7/actual-server-demo.md`(새, 예정). 꼴은 같은 폴더 `actual-server-close.md`를 따른다: 1 무대 실행(빌드 두 판·명령·Docker 자리·준비 시간·메모리), 2 데모 ops-svc 시작 값(§3 표에서 실제로 준 이름만, 값은 적지 않음), 3 픽스처 방법, 4 누른 흐름과 엔진별 결과, 5 남은 것(점검 보고 요약, 로컬 kind 데모 오버레이, FE-T21 — 실패·미확인을 통과로 적지 않는다), 갈무리, 시험·검사.
+- 사람이 연결된 Chrome으로 다시 눌러 보는 확인(`peaket-browser-check`)은 이 묶음의 게이트가 아니다. 감독이 원하면 무대 자동 로그인(`/stage/login?account=commander&next=/compliance?tab=access-reviews`)으로 한다(비밀번호·TOTP를 대화에 옮기지 않는다).
+
+### 10. 차례
+
+1. 감독: D-1~D-4를 정해 '감독 결정 자리'에 적는다. D-1이 (나)면 이 계획을 닫는다.
+2. 시험 담당: §6 시험과 §5.3 설정·scripts를 쓴다. 기준 트리에서 (가)면 ST-T14 ④를 돌리고, `console-demo`를 Docker 잠금 안에서 한 번 돌려 '실패 확인'을 채운다.
+3. 시험 리뷰(새 세션) → 지적이 있으면 시험 담당이 `Fix-By: test`로 고치고 리뷰가 확인 → 시험 고정.
+4. 구현 담당: (가)의 플랫폼 고침·문서·ADR → §5.2 무대 → §8 게이트 → §9 결과 문서 → '시험 결과' 절.
+5. 감독: 기록 커밋(OPS-400 꼬리에서 T2 '데모 무대 자기 점검 성공 흐름'을 지우고, D-3대로 '점검 보고 요약'을 남김. F-03-7 행 비고 한 구절).
+
+### 11. 남은 몫과 남은 위험(이 묶음이 하지 않는 것)
+
+1. **점검 보고 요약(T1, 맡을 행 없음 — 감독 정리 목록 후보)**: 만들거나 보여 주는 길이 없다('감독에게' 3).
+2. **로컬 kind 데모 오버레이의 `PEAKET_ENV`(판단 남음)**: 로컬 데모 경로에서는 '자기 점검(시연)'을 보일 수 없다('감독에게' 2 참고). 바꾸려면 BAT-087 결정을 되돌리고 bundle·identity·웹의 막힘 셋을 함께 풀어야 한다.
+3. **BAT-375·FE-T21**: 운영 묶음에 데모 빌드 값이 섞이지 않게 막는 검사.
+4. **(가)의 남은 위험**: 데모에서 평문 Kafka를 명시하면 전송 구간 암호화가 없다. 스테이징·운영은 배포 정책이 데모 표시 ops-svc를 거부하고 함수가 `plaintext`를 던지는 두 겹으로 막는다. 클라우드 데모 D가 실제 MSK를 쓰면 `msk-iam`을 그대로 쓴다.
+5. **무대 모양이 운영과 다름**: 데모 모드는 ops-svc 하나뿐이고 나머지는 local이다. 데모 표시가 다른 서비스의 감사 기록에도 붙는지는 이 묶음에서 보지 않는다.
+
+## 실패 확인
+
+(시험 담당이 채운다.)
+
+- **예상(코드 읽기, 실제 결과가 아니다)**:
+  - 기준 트리의 `stage.mjs`는 `PEAKET_CONSOLE_STAGE_DEMO`를 읽지 않는다. 설정의 `webServer`는 core를 켠 지금 무대(ops-svc `PEAKET_ENV=local`)를 띄우고, `/stage/status`에 `demo` 칸이 없다. 그래서 T2-15 ①은 첫 단언 '데모 모드 ops-svc 무대가 아니다 — PEAKET_CONSOLE_STAGE_DEMO=1'에서 Chromium·Firefox 모두 실패하고, ②③은 serial이라 건너뛴다. 시험 담당은 데모 콘솔 빌드로 돌린다(그래도 서버 쪽 전제에서 먼저 멈춘다).
+  - 민감도 덧확인(시험 담당 선택): 전제 단언만 잠시 빼고 같은 무대에서 돌리면, 화면은 데모 빌드라 '자기 점검(시연)으로 종결'이 켜지지만 서버가 403 `access-finding-self-resolution`을 주어 ①의 200 단언에서 실패해야 한다(운영 설정 서버가 막는 쪽이 이긴다, `demo-build.ts` 머리 주석). 덧확인은 저장소에 남기지 않는다.
+  - (가)의 ST-T14 ④는 `kafkaAuthFromEnv('…', { PEAKET_ENV: 'demo', PEAKET_KAFKA_AUTH: 'plaintext' })`가 'PEAKET_KAFKA_AUTH는 msk-iam만 받는다'로 던져 실패한다(`msk-iam.ts:70`).
+  - 구현 중 확인 지점: 무대 플래그만 넣고 플랫폼을 고치지 않으면 데모 ops-svc가 'PEAKET_ENV=demo에서는 PEAKET_KAFKA_AUTH(msk-iam)가 있어야 한다'로 시작에서 멈추고 무대가 '무대를 세우지 못했다'로 끝난다(`stage.mjs:1092-1096`).
+
+## 리뷰
+
+(시험 리뷰 담당이 채운다.)
+
+## 시험 결과
+
+(구현 담당이 채운다.)
+
+## 검증
+
+(검증 담당이 채운다. 검증 커밋이 없으면 이 절은 이 줄로 둔다)
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | claude-console-F-03-7-demo-plan | claude-opus-5-5 | 2026-12-04T22:30+09:00 | 2026-12-04T23:01+09:00 |
