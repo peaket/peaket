@@ -300,6 +300,12 @@
   - **T2-15(무대)**: 서비스 빌드(turbo, 14 작업 성공) → 데모 콘솔 빌드(`PEAKET_CONSOLE_DEMO=1`) → `pnpm run console-demo` → **6 통과(Chromium ①②③·Firefox ①②③), 실패 0**, 2.7분. TI-01을 고친 `span.badge` 선택자로 ③이 두 엔진에서 통과했다. 끝나고 남은 `gate-f034-*` 컨테이너 넷(pg·redis·kafka-demo·redis-demo)을 `docker rm -f -v`로 지웠고, 콘솔을 운영 빌드로 되돌렸다(끝 코드 0). 무대가 이 묶음 그림 넷(`docs/review/browser-check/F-03-7/scr032-access-self-demo-{before-,}{chromium,firefox}.png`, 구현 결과 1차 `11aaaf4a1`이 처음 둔 것)을 다시 찍었다. 앞 묶음 그림은 바뀌지 않았다.
   - **D-T54 ②(kind)**: 여유 메모리 약 6.3GB. 전용 클러스터 `wc-kyv`를 `deploy/local/kind.yaml`로 만들고(Strimzi 등을 올리는 `up` 대신 클러스터만), `PEAKET_CLUSTER=wc-kyv node tools/local/cluster.mjs kyverno --env demo`(데모 정책 넷 Audit). 그다음 `node --test --test-timeout=900000 --test-name-pattern=D-T54 tools/local/e2e/kyverno.e2e.mjs` → **1개 실패: `입장했다: kyverno-kv05-kafka-main-…`**, 예상대로 (가) 본 컨테이너 평문 사례에서 실패했다. 그 앞의 데모 정책 단언과 (라) 데모 파드 입장은 통과했다. 클러스터를 지웠고(`kind delete cluster --name wc-kyv`), 레지스트리 시험 컨테이너는 남지 않았다. `lane4-demo`는 건드리지 않았다.
 
+**시험 4차(TR-10)** — 시험 담당(claude-console-F-03-7-demo-test), 기준 트리 `6b40b83c3`, 2026-12-05 00:58~01:01.
+
+- `deploy/policies/test/kyverno-policies.test.mjs`의 `KAFKA_AUTH_FORMS`를 만드는 법을 바꿨다. 비교는 양쪽 순서를 모두 받고(`'plaintext' == e.value`, `'PEAKET_KAFKA_AUTH' == e.name` 등), 평문 명시 항목은 `&&` 앞뒤 순서를 모두 받는다. 항목별 허용 꼴로 `!(평문 명시 항목)`과 `e.name != 'PEAKET_KAFKA_AUTH' || e.value != 'plaintext'`를 더했고, 둘 다 `has(e.value)` 가름을 붙인 꼴도 받는다. 단언과 kind 파일은 바꾸지 않았다.
+- 실행 결과: `node --test deploy/policies/test/kyverno-policies.test.mjs`는 16개 중 실패 4(D-T54 ① (가)~(라)만)이고, 나머지는 통과했다. eslint도 통과했다.
+- 일회용 변형 열셋으로 덧확인했다(사본·변형은 지움). 맞는 꼴 일곱은 D-T54 ①과 KV-05가 모두 통과했다: 리뷰의 두 꼴, 그 `has(e.value)` 가름 꼴 둘, 순서를 바꾼 거부·허용 꼴 둘, 옛 거부 목록 꼴. 거꾸로 식 여섯은 모두 (가)만 실패했다: `e.value != 'msk-iam'` 허용 꼴, 평문 통과 `e.value == 'plaintext'`(순서 바꾼 꼴 포함), 이름 비교를 뒤집은 꼴, `!` 없는 `exists`, `!(… e.value == 'msk-iam')`.
+
 ## 리뷰
 
 ### 시험 리뷰(claude-console-F-03-7-demo-test-review, 기준 `49104d673`, 2026-12-04 23:26~23:28)
@@ -366,3 +372,4 @@
 | impl | claude-console-F-03-7-demo-impl | claude-opus-5-5 | 2026-12-04T23:29+09:00 | 2026-12-05T00:20+09:00 |
 | test | claude-console-F-03-7-demo-test | claude-opus-5-5 | 2026-12-05T00:24+09:00 | 2026-12-05T00:32+09:00 |
 | test | claude-console-F-03-7-demo-test | claude-opus-5-5 | 2026-12-05T00:37+09:00 | 2026-12-05T00:46+09:00 |
+| test | claude-console-F-03-7-demo-test | claude-opus-5-5 | 2026-12-05T00:58+09:00 | 2026-12-05T01:01+09:00 |

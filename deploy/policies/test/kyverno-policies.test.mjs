@@ -220,20 +220,32 @@ test('KV-05 데모 전용 이미지는 스테이징·운영에서만 거부하�
 /** 공백을 지우고 큰따옴표를 작은따옴표로 바꾼다(같은 식을 줄바꿈·띄어쓰기만 다르게 써도 같은 글이 되게) */
 const normalizeCel = (expression) => String(expression).replace(/\s+/g, '').replace(/"/g, "'");
 /**
- * 평문 Kafka 검사로 받는 식(공백 정규화 뒤 글자 그대로). 방향이 맞는 알려진 꼴만 받는다(시험 리뷰 2차 TR-06):
- * - 거부 목록: 컨테이너 env에 `PEAKET_KAFKA_AUTH == 'plaintext'`가 하나도 없다(`has(e.value) &&` 가름 허용)
+ * 평문 Kafka 검사로 받는 식(공백 정규화 뒤 글자 그대로). 방향이 맞는 알려진 꼴만 받는다(시험 리뷰 2차 TR-06, 3차 TR-10):
+ * - 거부 목록: 컨테이너 env에 `PEAKET_KAFKA_AUTH == 'plaintext'`가 하나도 없다(`!c.env.exists(…)`, `c.env.all(e, !(…))`,
+ *   `c.env.all(e, e.name != 'PEAKET_KAFKA_AUTH' || e.value != 'plaintext')`. `has(e.value)` 가름 허용)
  * - 허용 목록: 컨테이너 env의 `PEAKET_KAFKA_AUTH`는 모두 `'msk-iam'`이다(`has(e.value)` 가름 허용)
+ * - 비교는 양쪽 순서 모두(`e.value == 'plaintext'`·`'plaintext' == e.value`), 거부 목록의 두 비교는 `&&` 앞뒤 순서 모두
  * - env 칸 없는 컨테이너 가름: `!has(c.env) || …`, `!(has(c.env) && …)`, `(has(c.env) ? c.env : [])`
  * - 모든 컨테이너: `variables.allContainers.all(c, …)` 또는 `!variables.allContainers.exists(c, …)`
  * 이 밖의 같은 뜻 꼴을 쓰려면 이 목록에 더한다. 목록에 없는 방향 오류는 kind 시험 D-T54 ②가 잡는다.
  */
 const KAFKA_AUTH_FORMS = (() => {
-  const bad = ["e.name=='PEAKET_KAFKA_AUTH'&&e.value=='plaintext'", "e.name=='PEAKET_KAFKA_AUTH'&&has(e.value)&&e.value=='plaintext'"];
+  const both = (a, op, b) => [`${a}${op}${b}`, `${b}${op}${a}`];
+  const NAME = "'PEAKET_KAFKA_AUTH'";
+  const HAS = 'has(e.value)';
+  const nameEq = both('e.name', '==', NAME);
+  const nameNe = both('e.name', '!=', NAME);
+  const plainEq = both('e.value', '==', "'plaintext'");
+  const plainNe = both('e.value', '!=', "'plaintext'");
+  const mskEq = both('e.value', '==', "'msk-iam'");
+  // env 항목 하나가 평문 명시다(거부할 항목)
+  const bad = nameEq.flatMap((n) => plainEq.flatMap((v) => [`${n}&&${v}`, `${v}&&${n}`, `${n}&&${HAS}&&${v}`, `${HAS}&&${v}&&${n}`]));
+  // env 항목 하나가 괜찮다(평문 명시가 아니다, 또는 msk-iam이다)
   const good = [
-    "e.name!='PEAKET_KAFKA_AUTH'||e.value=='msk-iam'",
-    "e.name!='PEAKET_KAFKA_AUTH'||(has(e.value)&&e.value=='msk-iam')",
-    "e.name!='PEAKET_KAFKA_AUTH'||has(e.value)&&e.value=='msk-iam'",
-    "e.name!='PEAKET_KAFKA_AUTH'||!has(e.value)||e.value=='msk-iam'",
+    ...bad.map((b) => `!(${b})`),
+    ...nameNe.flatMap((n) =>
+      [...plainNe, ...mskEq].flatMap((v) => [`${n}||${v}`, `${n}||(${HAS}&&${v})`, `${n}||${HAS}&&${v}`, `${n}||!${HAS}||${v}`]),
+    ),
   ];
   const safeList = '(has(c.env)?c.env:[])';
   // 컨테이너 하나가 통과하는 조건
