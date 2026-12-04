@@ -359,23 +359,31 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
   - 단위 `pnpm --filter @peaket/ticket-svc test test/migration-0025.test.ts`: 3개 중 3 실패(단언). T10-① 정규식 불일치, IR-01 ① 문장 목록이 `CREATE … (payer_account_id);` 하나뿐이라 `{ dropAt: false, createAt: false }`, IR-02 ① schema.ts 정규식 불일치.
   - 통합(Docker 잠금 `take docker ticket-merge-test` → 이 파일만 → `drop`) `pnpm --filter @peaket/ticket-svc test:integration test-int/account-merge-reads.int.test.ts`: 9개 중 2 실패·7 통과. T7-⑧은 `indexdef`가 한 칸이라 불일치, IR-01 ②는 전제 단언(INVALID·기록 없음)은 통과한 뒤 다시 적용해도 `IF NOT EXISTS`가 건너뛰어 `[{ valid: false, … }]`. 나머지 T7 계약 7개는 통과. 남은 시험 컨테이너 없음.
 
+#### 구현 리뷰 지적 반영 — 구현(구현 담당, 2026-12-05T03:35+09:00)
+
+감독 결정대로 IR-01~04를 고쳤다(IR-05는 정리 목록, 고치지 않음). 시험 파일은 읽기만 했다(시험 커밋 `9e6089e9e` 그대로).
+
+- **IR-01**: `0025_ticket_payer_account_idx.sql`을 `-- peaket:no-transaction` 그대로 두고 `DROP INDEX CONCURRENTLY IF EXISTS ticket_payer_account_idx;` → `--> statement-breakpoint` → `CREATE INDEX CONCURRENTLY IF NOT EXISTS …`로 나눴다. 단위 IR-01 ①, 통합 IR-01 ②(INVALID 흉내 뒤 다시 적용하면 쓸 수 있는 인덱스) 통과.
+- **IR-02**: 인덱스를 두 칸 `ticket (payer_account_id, event_id)`로(이름 그대로), `adapters/db/schema.ts` 선언도 `.on(t.payerAccountId, t.eventId)`. data.md `ticket.payer_account_id` 설명·§5.1 계정 병합 줄·'후기 자격(ticket)' 줄에 같은 인덱스를 함께 쓴다고 적었다. T10-①·IR-02 ①·T7-⑧ 통과.
+- **IR-03**: Docker 잠금 창 안 일회용 PostgreSQL 18(마이그레이션 뒤 합성 20만 장)에서 두 질의의 `EXPLAIN (ANALYZE, BUFFERS)`와 `EXPLAIN (GENERIC_PLAN)`을 떴다. 두 칸 인덱스로도 결제자 쪽은 `Bitmap Index Scan on ticket_payer_account_idx`(`Index Cond`는 첫 칸), 일반 계획도 같은 모양이다. data.md §5.1 두 줄에 적었다.
+- **IR-04**: identity.md ticket 줄과 asvs/auth.md 받는 쪽 줄이 계획 파일을 가리키던 곳을 계약 `ticket.proto`·`domain/account-merge.ts`·data.md §5.1·identity 클라이언트 코드로 바꾸고, 남은 틈(입장 시작 기준)은 정본 줄에 직접 적었다. data.md §5.1 줄의 상한 자리도 계획 대신 `MERGE_BLOCKS_PER_REASON_MAX`를 가리킨다.
+
 ## 시험 결과
 
-구현 담당 `claude-ticket-merge-impl`(claude-opus-5-5), 2026-12-05. 시험 파일은 고치지 않았다(고정 커밋 `7450d852e` 그대로). 시험 이의 없음.
+구현 담당 `claude-ticket-merge-impl`(claude-opus-5-5), 2026-12-05. 시험 파일은 고치지 않았다(고정 커밋 `7450d852e`, 리뷰 반영 시험 `9e6089e9e` 그대로). 시험 이의 없음. 아래는 구현 리뷰 반영(IR-01~04) 뒤 다시 돌린 값이다.
 
 | 게이트 | 명령(저장소 뿌리) | 결과 |
 | --- | --- | --- |
 | 타입 | `pnpm exec turbo run typecheck --filter=@peaket/ticket-svc`(그리고 `pnpm --filter @peaket/ticket-svc exec tsc --noEmit -p .`) | 통과(작업 7개 성공), 오류 0 |
-| 단위(이 묶음) | `pnpm --filter @peaket/ticket-svc test test/account-merge-check-grpc.test.ts test/account-merge-reads.test.ts test/account-merge-start-wiring.test.ts test/migration-0025.test.ts` | 파일 4개, 시험 61개 통과 |
-| 단위(전체) | `pnpm --filter @peaket/ticket-svc test` | 파일 70개, 시험 594개 통과, 실패 0 |
-| 통합(Docker 잠금 `ticket-merge-impl` 안) | `pnpm exec turbo run build --filter=@peaket/ticket-svc^...` 뒤 `pnpm --filter @peaket/ticket-svc test:integration test-int/account-merge-reads.int.test.ts test-int/account-merge-start.int.test.ts test-int/ticket.int.test.ts` | 파일 3개, 시험 45개 통과(T7 8개·T8 5개·회귀 `ticket.int` 32개). 잠금은 끝나자 놓았고 남은 시험 컨테이너 없음 |
+| 단위(전체) | `pnpm --filter @peaket/ticket-svc test` | 파일 70개, 시험 596개 통과(리뷰 반영 시험 IR-01 ①·IR-02 ① 포함). 첫 실행에서 `tenant-rate-limit-wiring.test.ts` D-T50 ⑦ 하나가 7.8초 걸려 실패했고(이 묶음 밖, 시간 초과 흔들림) 그 파일 단독·전체 다시 실행 모두 통과 |
+| 통합(Docker 잠금 `ticket-merge-impl` 안) | `pnpm exec turbo run build --filter=@peaket/ticket-svc^...` 뒤 `pnpm --filter @peaket/ticket-svc test:integration test-int/account-merge-reads.int.test.ts test-int/account-merge-start.int.test.ts test-int/ticket.int.test.ts` | 파일 3개, 시험 46개 통과(T7 8개·IR-01 ② 1개·T8 5개·회귀 `ticket.int` 32개). 첫 실행에서 T8-① 하나가 488ms에 실패했고(세 파일 동시, 출력을 남기지 못함) 바로 두 번 다시 돌린 세 파일 실행과 T8 파일 단독 실행은 모두 통과했다. 구현 리뷰가 흔들림으로 볼지 판단해 달라. 잠금은 끝나자 놓았고(03:30~03:33) 남은 시험 컨테이너 없음 |
 | lint | `pnpm lint` | 통과(오류 0) |
 | 문서 | `python -I -X utf8 tools/doc-check/check_all.py` | 오류 0(경고 14는 이 묶음 밖) |
 | 마이그레이션 | `node tools/ci/migration-check.mjs check`, `node tools/ci/migration-check.mjs n1 --files services/ticket-svc/migrations/0025_ticket_payer_account_idx.sql` | 둘 다 통과. Squawk는 로컬에 없어 돌리지 않았다(CI 몫) |
 | 장부 | `node tools/ci/ledger.mjs --batch F-05-11 --require` | 통과(자동 시험 13). 장부 범위에 I-T31 더하기는 감독 기록 몫(§10 6) |
 
-- 마이그레이션 0025의 만들기 방식(감독 결정 D-1이 구현에 맡김): `ticket`은 쓰기가 많은 큰 표라 첫 줄 `-- peaket:no-transaction` + `CREATE INDEX CONCURRENTLY IF NOT EXISTS`로 썼다. 다른 서비스의 '운영 전이라 트랜잭션 안' 파일(purchase 0028 등)과 다르지만, 트랜잭션 안 `CREATE INDEX`는 Squawk `require-concurrent-index-creation`에 걸려 예외 등록(ops 0060·purchase 0048처럼)이 필요하고 동시 생성은 그것이 없다. 구현 리뷰가 본다.
-- 실행 계획(계획 §4 'EXPLAIN 결과를 data.md §5.1에'): 같은 Docker 잠금 안에서 일회용 PostgreSQL 18에 마이그레이션 뒤 합성 20만 장(계정 2만·회차 500·마감 행 250)을 넣고 `EXPLAIN (ANALYZE, BUFFERS)`를 떴다. 흡수 계정 찾기는 `ticket_wallet_idx`·`ticket_payer_account_idx` 두 `Bitmap Index Scan`의 `Append → Sort → Unique → Limit`(버퍼 26), 입장 중 회차는 `ticket_wallet_idx` `Bitmap Index Scan` + `entry_close` 해시 조인(버퍼 19)이다. data.md §5.1 두 줄에 적었고 3,500만 장 측정은 아직이다.
+- 마이그레이션 0025의 만들기 방식(감독 결정 D-1이 구현에 맡김): `ticket`은 쓰기가 많은 큰 표라 첫 줄 `-- peaket:no-transaction` + `CREATE INDEX CONCURRENTLY IF NOT EXISTS`로 썼다. 다른 서비스의 '운영 전이라 트랜잭션 안' 파일(purchase 0028 등)과 다르지만, 트랜잭션 안 `CREATE INDEX`는 Squawk `require-concurrent-index-creation`에 걸려 예외 등록(ops 0060·purchase 0048처럼)이 필요하고 동시 생성은 그것이 없다. 구현 리뷰 반영 뒤에는 끊긴 동시 생성을 다시 돌 수 있게 DROP을 먼저 따로 된 문장으로 두고, 인덱스는 두 칸 `(payer_account_id, event_id)`다(IR-01·IR-02).
+- 실행 계획(계획 §4 'EXPLAIN 결과를 data.md §5.1에'): 같은 Docker 잠금 안에서 일회용 PostgreSQL 18에 마이그레이션 뒤 합성 20만 장(계정 2만·회차 500·마감 행 250)을 넣고 `EXPLAIN (ANALYZE, BUFFERS)`를 떴다. 리뷰 반영 뒤 두 칸 인덱스로 다시 떴고 `EXPLAIN (GENERIC_PLAN)`도 같은 모양이다(IR-03). 흡수 계정 찾기는 `ticket_wallet_idx`·`ticket_payer_account_idx` 두 `Bitmap Index Scan`의 `Append → Sort → Unique → Limit`(버퍼 26), 입장 중 회차는 `ticket_wallet_idx` `Bitmap Index Scan` + `entry_close` 해시 조인(버퍼 19)이다. data.md §5.1 두 줄에 적었고 3,500만 장 측정은 아직이다.
 - 정본에 적은 것: `docs/features/identity.md` '계정 병합의 첫 구현'의 ticket-svc 줄, `docs/data.md` §5.1 두 줄과 `ticket.payer_account_id` 인덱스 설명, `docs/security/asvs/auth.md` 계정 병합 메모의 받는 쪽 한 줄.
 
 ## 담당 표
@@ -385,5 +393,5 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 | plan | claude-ticket-merge-plan | claude-opus-5-5 | 2026-12-05T02:25+09:00 | 2026-12-05T02:39+09:00 |
 | test | claude-ticket-merge-test | claude-opus-5-5 | 2026-12-05T02:41+09:00 | 2026-12-05T03:27+09:00 |
 | review | claude-ticket-merge-test-review | claude-sonnet-5-5 | 2026-12-05T02:56+09:00 | 2026-12-05T03:12+09:00 |
-| impl | claude-ticket-merge-impl | claude-opus-5-5 | 2026-12-05T03:04+09:00 | 2026-12-05T03:15+09:00 |
+| impl | claude-ticket-merge-impl | claude-opus-5-5 | 2026-12-05T03:04+09:00 | 2026-12-05T03:36+09:00 |
 | review | claude-ticket-merge-impl-review | claude-opus-5-5 | 2026-12-05T03:14+09:00 | 2026-12-05T03:21+09:00 |
