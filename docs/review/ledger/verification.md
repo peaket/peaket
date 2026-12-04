@@ -5,8 +5,8 @@
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | A | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| B | 107 | 4 | 12 | 1 | 2 | 1 | 0 | 0 | 31 | 158 |
-| 합계 | 110 | 4 | 12 | 1 | 2 | 1 | 0 | 0 | 31 | 161 |
+| B | 113 | 4 | 12 | 1 | 2 | 1 | 0 | 0 | 31 | 164 |
+| 합계 | 116 | 4 | 12 | 1 | 2 | 1 | 0 | 0 | 31 | 167 |
 
 ## docs/verification.md
 
@@ -53,13 +53,19 @@
 | V-T52 | ⑧ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ⑧ 한 시간 2회·10분 5회부터 울린다 | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
 | V-T52 | ⑨ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ⑨ 값이 1·0보다 클 때만 울린다 | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
 | V-T52 | ⑩ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ⑩ 보내기 실패·받기 거절·판정 전 버림이 5분 넘게 0보다 크거나 큐가 80%를 넘거나 수집량이 5분 동안 0일 때 울린다 | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
-| V-T52 | ⑪ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ⑪ 실제 저장소가 통과하고, 이름·라벨·주석·임계를 하나 바꾼 사본은 `alert-check`와 정적 시험이 막는다 | 자동 시험 | B | 시험: tools/ci/alert-rules.test.mjs |
+| V-T52 | ⑪ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ⑪ 실제 저장소가 통과하고, 이름·라벨·주석·임계를 하나 바꾼 사본은 `alert-check`와 정적 시험이 막는다(새 묶음·경보 개수와 새 파일도 본다) | 자동 시험 | B | 시험: tools/ci/alert-rules.test.mjs |
+| V-T52 | ⑫ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ⑫ 5분 지속 뒤에만 서비스별 SEV3이고 한 번 튄 값은 울리지 않으며, 같은 서비스의 0 시계열이 `NO_KEY` 증가를 가리지 않는다. `pay`… | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
+| V-T52 | ⑬ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ⑬ 지연이 300초를 넘고 진행 중인 회차(`admission_target`)가 있을 때만 토픽 라벨 없이 SEV3 하나이고, 날짜 없음은 5분 지속 증가에서만… | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
 | V-T54 | ① | 경보 규칙 검사와 Alertmanager 묶기·억제(추천 적용… | ① 실제 저장소는 통과하고 나머지는 모두 막으며, 막은 파일과 경보 이름을 찍는다 | 자동 시험 | B | 시험: tools/ci/alert-check.test.mjs |
 | V-T54 | ② | 경보 규칙 검사와 Alertmanager 묶기·억제(추천 적용… | ② `pod`·`event_id`만 읽는 판은 통과하고 나머지는 막는다 | 자동 시험 | B | 시험: tools/ci/alert-check.test.mjs |
 | V-T54 | ③ | 경보 규칙 검사와 Alertmanager 묶기·억제(추천 적용… | ③ 같은 회차·여정의 둘은 운영 채널에 한 알림(몸 하나에 경보 둘)으로, 다른 회차는 따로, 회차 라벨 없는 둘은 한 알림으로 온다. 묶음 값을 바꾼 설정은… | 자동 시험 | B | 시험: packages/platform/test-int/alertmanager-grouping.int.test.ts |
 | V-T54 | ④ | 경보 규칙 검사와 Alertmanager 묶기·억제(추천 적용… | ④ 같은 회차·여정의 SEV2만 눌려 운영 채널에 오지 않고, 경보 목록 API에서 그 SEV2의 `inhibitedBy`가 SEV1이며 목록에서 지워지지… | 자동 시험 | B | 시험: packages/platform/test-int/alertmanager-grouping.int.test.ts |
 | V-T54 | ⑤ | 경보 규칙 검사와 Alertmanager 묶기·억제(추천 적용… | ⑤ 둘 다 운영 채널에 오고, 주석이 빈 쪽의 문구에만 '런북 없음'이 있다 | 자동 시험 | B | 시험: packages/platform/test-int/alertmanager-grouping.int.test.ts |
 | V-T54 | ⑥ | 경보 규칙 검사와 Alertmanager 묶기·억제(추천 적용… | ⑥ 온콜 호출 받는 곳에만 가고 운영 채널·티켓·증거 수집기에는 가지 않는다 | 자동 시험 | B | 시험: packages/platform/test-int/alertmanager-grouping.int.test.ts |
+| V-T55 | ① | 로컬 Prometheus 경보 싣기(W2-ALERTS, OPS-460… | ① 묶음이 있고 경보 이름이 목록과 같다 | 자동 시험 | B | 시험: deploy/platform/observability/test/local-alerts.test.mjs |
+| V-T55 | ② | 로컬 Prometheus 경보 싣기(W2-ALERTS, OPS-460… | ② 다섯 칸이 모두 같다 | 자동 시험 | B | 시험: deploy/platform/observability/test/local-alerts.test.mjs |
+| V-T55 | ③ | 로컬 Prometheus 경보 싣기(W2-ALERTS, OPS-460… | ③ 운영 전용 경보가 없고 `rule_files`가 `/etc/prometheus/rules.yaml` 하나다 | 자동 시험 | B | 시험: deploy/platform/observability/test/local-alerts.test.mjs |
+| V-T55 | ④ | 로컬 Prometheus 경보 싣기(W2-ALERTS, OPS-460… | ④ 검사를 통과하고 조사 수집 경보만 울리며 `pay` `NO_KEY`는 로컬에서 아무 경보도 없다 | 자동 시험 | B | 시험: deploy/platform/observability/test/local-alerts.test.mjs |
 | V-T25 | ① | K6 사람 오탐의 사람 단위 확인(ADR-0112, 원천은 추천 적용… | ①은 판정하고 manifest `k6_plan`·`k6_eval`에 원천, 자료 이름·판·해시, 출처 표시 문구, 조정용·판정용을 나눈 씨앗값… | 자동 시험 | B | 시험: tools/perf-ledger/human-data.test.mjs |
 | V-T25 | ② | K6 사람 오탐의 사람 단위 확인(ADR-0112, 원천은 추천 적용… | ②은 판정하지 않고 실행을 거부한다(측정 폴더 없음, 종료 코드 1). | 자동 시험 | B | 시험: tools/perf-ledger/human-data.test.mjs |
 | V-T25 | ③ | K6 사람 오탐의 사람 단위 확인(ADR-0112, 원천은 추천 적용… | ③은 판정하지 않고 실행을 거부한다(측정 폴더 없음, 종료 코드 1). | 자동 시험 | B | 시험: tools/perf-ledger/human-data.test.mjs |
