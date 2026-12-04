@@ -123,6 +123,18 @@ export function hasNotifyStage(template) {
   return (template?.spec?.containers ?? []).some((c) => (c.env ?? []).some((e) => e.valueFrom?.secretKeyRef?.name === NOTIFY_STAGE.secret));
 }
 
+/**
+ * 되돌리기 차례 판단(시험 리뷰 RV-K1-07). 남긴 원래 명세(ConfigMap)가 있으면 지금 명세가 그것과 다를 때 'replace', 같으면 'clean'.
+ * 원래 명세가 없는데 지금 명세에 덧씌우기 흔적이 있으면 'refuse'다: 시험 Secret을 지우면 새 파드가 없는 Secret을 참조해 멈추므로
+ * 아무것도 지우지 않고 멈춘다(데모 차트로 core-svc를 다시 깔아 되돌린다). 흔적도 없으면 'clean'(남은 시험 객체만 지운다).
+ * @returns {'replace'|'clean'|'refuse'}
+ */
+export function restoreStep(savedConfigMap, currentTemplate) {
+  if (savedConfigMap) return sameJson(currentTemplate, originalTemplateOf(savedConfigMap)) ? 'clean' : 'replace';
+  return hasNotifyStage(currentTemplate) ? 'refuse' : 'clean';
+}
+const REFUSE_RESTORE = `core-svc 명세에 알림 덧씌우기 흔적이 있는데 원래 명세(ConfigMap ${NOTIFY_STAGE.original})가 없다. 시험 Secret은 지우지 않았다. 데모 차트로 core-svc를 다시 깔아(helm upgrade) 되돌린 뒤 다시 돌린다`;
+
 /** 켜기 전 명세를 남기는 ConfigMap. state는 'applying'(덮는 중) → 'ready'(새 파드가 떴다) */
 export function originalConfigMap(template, o = {}) {
   return {
@@ -289,9 +301,8 @@ export async function applyNotifyStage(o = {}) {
   const saved = await getOptional([...ns, 'get', 'configmap', NOTIFY_STAGE.original]);
   let original;
   if (saved) original = originalTemplateOf(saved);
-  else if (hasNotifyStage(deploy.spec.template)) {
-    throw new Error(`core-svc 명세에 알림 덧씌우기 흔적이 있는데 원래 명세(ConfigMap ${NOTIFY_STAGE.original})가 없다. 데모 차트로 core-svc를 다시 깔아(helm upgrade) 되돌린 뒤 다시 돌린다`);
-  } else original = deploy.spec.template;
+  else if (restoreStep(undefined, deploy.spec.template) === 'refuse') throw new Error(REFUSE_RESTORE);
+  else original = deploy.spec.template;
   const desired = withNotifyStage(original, { sms });
 
   if (saved?.data?.state === 'ready' && saved.data.sms === sms && sameJson(deploy.spec.template, desired) && saved.data.vapidPublicKey) {
@@ -301,7 +312,9 @@ export async function applyNotifyStage(o = {}) {
   const vapid = newVapidKeys();
   // 원래 명세를 덮기 전에 남긴다(끊기면 다음 실행·restore가 이것으로 되돌린다)
   await kubectl(['apply', '-f', '-'], { input: JSON.stringify(originalConfigMap(original, { sms, vapid, state: 'applying' })) });
-  await kubectl(['apply', '-f', '-'], { input: JSON.stringify(notifyStageSecret(vapid, mode.secretData?.() ?? {})) });
+  // Secret은 apply로 넣지 않는다: client-side apply는 last-applied 주석에 stringData(데모 VAPID 개인키)를 한 번 더 남긴다(시험 리뷰 RV-K1-09)
+  await kubectl([...ns, 'delete', 'secret', NOTIFY_STAGE.secret, '--ignore-not-found']);
+  await kubectl(['create', '-f', '-'], { input: JSON.stringify(notifyStageSecret(vapid, mode.secretData?.() ?? {})) });
   for (const obj of mode.objects?.() ?? []) await kubectl(['apply', '-f', '-'], { input: JSON.stringify(obj) });
   if (sameJson(deploy.spec.template, desired)) {
     // 명세는 같고 Secret만 새로 썼다. 떠 있는 파드는 옛 값을 쓰므로 다시 띄운다
@@ -314,17 +327,19 @@ export async function applyNotifyStage(o = {}) {
   return handle(sms, vapid);
 }
 
-/** 덧씌우기를 되돌린다: core-svc 명세를 켜기 전 것으로, 시험 Secret·ConfigMap·모드 객체를 지운다. 무대 자체는 남긴다. 두 번 불러도 같다 */
+/**
+ * 덧씌우기를 되돌린다: core-svc 명세를 켜기 전 것으로, 시험 Secret·ConfigMap·모드 객체를 지운다. 무대 자체는 남긴다. 두 번 불러도 같다.
+ * 차례는 명세 되돌리기 → rollout → 모드 객체·Secret 지우기 → ConfigMap 맨 끝. 원래 명세 없이 흔적만 있으면 아무것도 지우지 않고 던진다(restoreStep)
+ */
 export async function restoreNotifyStage() {
   if (!existsSync(notifyStageKubeconfig())) throw new Error(`데모 무대 kubeconfig가 없다(${notifyStageKubeconfig()})`);
   const saved = await getOptional([...ns, 'get', 'configmap', NOTIFY_STAGE.original]);
-  if (saved) {
-    const original = originalTemplateOf(saved);
-    const deploy = await getJson([...ns, 'get', 'deployment', NOTIFY_STAGE.deployment]);
-    if (!sameJson(deploy.spec.template, original)) {
-      await replaceTemplate(deploy, original);
-      await rolloutStatus();
-    }
+  const deploy = await getJson([...ns, 'get', 'deployment', NOTIFY_STAGE.deployment]);
+  const step = restoreStep(saved, deploy.spec.template);
+  if (step === 'refuse') throw new Error(REFUSE_RESTORE);
+  if (step === 'replace') {
+    await replaceTemplate(deploy, originalTemplateOf(saved));
+    await rolloutStatus();
   }
   for (const mode of Object.values(SMS_STAGE_MODES)) {
     for (const obj of mode.objects?.() ?? []) {

@@ -1,9 +1,11 @@
 // F-06-1 RECLASS 남은 몫 N-T19 ⑫~⑰: 웹 푸시가 주 채널인 거래·안전 알림의 문자 대체(작은 T1, 감독 결정 2026-12-04).
 // 정본: docs/features/notify.md §8('웹 푸시를 쓸 수 없음'은 보내는 순간 살아 있는 구독이 없거나 모든 구독이 404·410으로 끝난 경우,
 //       대체 발송은 같은 사건의 중복 키에 채널만 다른 새 작업이고 원래 채널의 결과가 나온 뒤에 만든다)·§4.6·§10,
-//       docs/design/d5 §9.1(4190 `[피켓]` 머리, 4217 대체), 계획 docs/review/plans/F-06-1.md §12.3 ⑤·§12.5·§12.7 AC-8·§12.8.
+//       docs/design/d5 §9.1 알림 표(채널: 양도 도착·수락·거절·철회·만료·돌려주기는 '웹 푸시·이메일')·§9.1.1 '발신 이름'(문자 본문 맨 앞 `[피켓]`),
+//       계획 docs/review/plans/F-06-1.md §12.3 ⑤·§12.5·§12.7 AC-8·§12.8·§12.13(시험 리뷰 RV-K1-01 감독 결정: 정본대로 양도도 대체 대상).
 // 가짜는 경계에만 둔다: 시계(fakeClock), 메일·푸시 전송기(외부 사업자, 제품의 짝 가짜), 문자 전송기(제품 FakeSmsTransport 또는 진짜 SolapiSmsTransport에 fetch만),
-// identity 받는 사람 조회(다른 서비스 포트). 저장소는 진짜 메모리 어댑터를 상속해 진짜 어댑터(drizzle)의 saveJob 의미와 장애 주입만 더한다.
+// identity 받는 사람 조회(다른 서비스 포트). 저장소는 진짜 메모리 어댑터를 상속해 장애 주입과 넣은 작업 기록만 더한다.
+// 메모리·drizzle 어댑터의 saveJob 의미(지운 작업을 되살리지 않음)는 계약 시험 N-T19 ⑲(fan-notify-store-contract.ts)이 둘 다에 본다.
 // 인테이크·워커·중복 키는 진짜다. 시간은 주입한 시계로만 흐른다(고정 대기 없음).
 import { fakeClock } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
@@ -36,21 +38,23 @@ const PHONE = '01098765432';
 const HOUR = 60 * 60 * 1000;
 
 /**
- * 시험 저장소: 진짜 메모리 어댑터(FanNotifyStore를 implements)를 그대로 쓰고 셋만 더한다.
- * ① saveJob은 진짜 어댑터(drizzle-fan-notify-store.ts의 UPDATE … WHERE dedup_key)처럼 지워진 행을 되살리지 않는다.
- * ② failFallbackEnqueue 번만큼 `:SMS:fallback` 작업 넣기를 저장소 오류로 실패시킨다(장애 주입, N-T19 ⑰). 실패하면 아무것도 쓰지 않는다(트랜잭션).
- * ③ 새로 들어간 작업을 enqueued에 남긴다(통과 감시. 넣기 결과는 진짜 어댑터가 정한다).
+ * 시험 저장소: 진짜 메모리 어댑터(FanNotifyStore를 implements)를 그대로 쓰고 둘만 더한다(시험 리뷰 RV-K1-02).
+ * ① 장애 주입: failSmsEnqueue 번만큼 SMS 작업 넣기를, failWebPushDeliveryInsert 번만큼 WEB_PUSH 발송 기록 넣기를 저장소 오류로 실패시킨다
+ *    (N-T19 ⑰). 조건은 중복 키 꼴이 아니라 채널로 고른다. 실패하면 아무것도 쓰지 않는다(트랜잭션).
+ * ② 새로 들어간 작업을 enqueued에 남긴다(통과 감시. 넣기 결과는 진짜 어댑터가 정한다).
+ * saveJob은 덮지 않는다. 지운 작업을 되살리지 않는 것은 메모리·drizzle 두 어댑터의 계약(N-T19 ⑲)이다.
  */
 class LedgerStore extends MemoryFanNotifyStore {
   readonly enqueued: NotificationJob[] = [];
-  failFallbackEnqueue = 0;
-  fallbackEnqueueAttempts = 0;
+  failSmsEnqueue = 0;
+  smsEnqueueAttempts = 0;
+  failWebPushDeliveryInsert = 0;
 
   override async enqueue(record: NotificationJob, now: Date): ReturnType<MemoryFanNotifyStore['enqueue']> {
-    if (record.dedupKey.endsWith(FALLBACK)) {
-      this.fallbackEnqueueAttempts += 1;
-      if (this.failFallbackEnqueue > 0) {
-        this.failFallbackEnqueue -= 1;
+    if (record.channel === 'SMS') {
+      this.smsEnqueueAttempts += 1;
+      if (this.failSmsEnqueue > 0) {
+        this.failSmsEnqueue -= 1;
         throw new Error('Connection terminated unexpectedly');
       }
     }
@@ -59,9 +63,12 @@ class LedgerStore extends MemoryFanNotifyStore {
     return r;
   }
 
-  override async saveJob(record: NotificationJob): Promise<void> {
-    if (!this.jobs.has(record.dedupKey)) return;
-    await super.saveJob(record);
+  override async insertDelivery(record: NotificationDeliveryRecord): Promise<void> {
+    if (record.channel === 'WEB_PUSH' && this.failWebPushDeliveryInsert > 0) {
+      this.failWebPushDeliveryInsert -= 1;
+      throw new Error('Connection terminated unexpectedly');
+    }
+    await super.insertDelivery(record);
   }
 }
 
@@ -156,7 +163,7 @@ async function drain(t: Harness, maxRounds = 30): Promise<void> {
 const fallbackJobs = (t: Harness) => t.store.enqueued.filter((j) => j.dedupKey.endsWith(FALLBACK));
 const sentSms = (t: Harness) => t.fakeSms.sent ?? [];
 const deliveryOf = (t: Harness, dedupKey: string): NotificationDeliveryRecord | undefined => t.store.deliveries.find((d) => d.dedupKey === dedupKey);
-/** 같은 사건의 문자 본문: `[피켓] ` + 제목 + 줄바꿈 + 본문(d5 4190). 제목·본문은 같은 사건으로 간 메일의 것과 같다 */
+/** 같은 사건의 문자 본문: `[피켓] ` + 제목 + 줄바꿈 + 본문(d5 §9.1.1 '발신 이름', 계획 §3.3). 제목·본문은 같은 사건으로 간 메일의 것과 같다 */
 const smsTextOf = (mail: { subject: string; body: string }) => `[피켓] ${mail.subject}\n${mail.body}`;
 
 describe('N-T19 웹 푸시 주 채널 알림의 문자 대체(F-06-1 RECLASS 남은 몫, 계획 §12.5)', () => {
@@ -254,7 +261,7 @@ describe('N-T19 웹 푸시 주 채널 알림의 문자 대체(F-06-1 RECLASS 남
     expect(deliveryOf(t, key)).toMatchObject({ channel: 'SMS', status: 'SENT' });
   });
 
-  test('N-T19 ⑮ 구독 하나라도 보내졌거나 웹 푸시 주 채널이 아닌 알림(신청 알림·흡수 계정 통지·예매 확정)의 웹 푸시가 실패하면 문자 대체를 만들지 않는다', async () => {
+  test('N-T19 ⑮ 구독 하나라도 보내졌거나 웹 푸시 주 채널이 아닌 알림(신청 알림·흡수 계정 통지·예매 확정·입장 키)의 웹 푸시가 실패하면 문자 대체를 만들지 않는다', async () => {
     // 구독 둘 가운데 하나만 410이고 하나는 보내졌다. 같은 사건의 이메일이 400으로 DEAD여도 대체는 웹 푸시 결과로만 정한다
     const partly = harness();
     const a = account(partly);
@@ -315,14 +322,28 @@ describe('N-T19 웹 푸시 주 채널 알림의 문자 대체(F-06-1 RECLASS 남
     await drain(booking);
     expect(deliveryOf(booking, bookingKey)).toMatchObject({ status: 'FAILED' });
 
-    // 웹 푸시가 주 채널이 아닌 거래 알림(문의 답변)은 구독이 없어도 대체하지 않는다
-    const inquiry = harness();
-    const e = account(inquiry);
-    await inquiry.intake.inquiryReplied({ inquiryId: randomUUID(), accountId: e.accountId, number: 'Q-2611-0001', replyKind: 'ANSWER', requestId: randomUUID() });
-    await drain(inquiry);
-    expect(inquiry.mail.sent).toHaveLength(1);
+    // 입장 키 재발급: d5 §9.1에서 이메일이 주 채널이다. 구독별 웹 푸시가 410으로 FAILED여도 대체하지 않는다
+    const deviceKey = harness();
+    const e = account(deviceKey);
+    subscribe(deviceKey, e.accountId);
+    deviceKey.push.responses.push(410);
+    const ticketId = randomUUID();
+    await deviceKey.intake.ticketKeyNotice({ noticeId: randomUUID(), type: 'DEVICE_KEY_REISSUED', accountId: e.accountId, ticketId, registeredAtMs: NOW_MS - 60_000 });
+    await drain(deviceKey);
+    expect(deviceKey.store.deliveries.filter((d) => d.channel === 'WEB_PUSH').map((d) => d.status)).toEqual(['FAILED']);
 
-    for (const t of [partly, alert, absorbed, booking, inquiry]) {
+    // 양도(웹 푸시 주 채널, RV-K1-01)라도 구독 하나가 보내졌으면 대체하지 않는다
+    const transfer = harness();
+    const f = account(transfer);
+    subscribe(transfer, f.accountId, NOW_MS - 2_000);
+    subscribe(transfer, f.accountId, NOW_MS - 1_000);
+    transfer.push.responses.push(410, 201);
+    const offerId = randomUUID();
+    await transfer.intake.transferEvent({ noticeId: randomUUID(), type: 'TRANSFER_ACCEPTED', party: 'SENDER', offerId, ticketId: randomUUID(), eventId: randomUUID(), accountId: f.accountId, occurredAtMs: NOW_MS });
+    await drain(transfer);
+    expect(deliveryOf(transfer, `TRANSFER_ACCEPTED:${offerId}:${f.accountId}:WEB_PUSH`)).toMatchObject({ status: 'SENT' });
+
+    for (const t of [partly, alert, absorbed, booking, deviceKey, transfer]) {
       expect(fallbackJobs(t)).toEqual([]);
       expect(sentSms(t)).toEqual([]);
       expect(t.store.enqueued.filter((j) => j.channel === 'SMS')).toEqual([]);
@@ -362,8 +383,9 @@ describe('N-T19 웹 푸시 주 채널 알림의 문자 대체(F-06-1 RECLASS 남
   });
 
   test('N-T19 ⑰ 대체 작업을 쓰다 저장소가 실패해도 웹 푸시 결과가 대체를 잃지 않고 다음 바퀴에 한 번 생긴다', async () => {
+    // 대체 작업 넣기가 실패한다
     const t = harness();
-    t.store.failFallbackEnqueue = 1;
+    t.store.failSmsEnqueue = 1;
     const { accountId } = account(t);
     subscribe(t, accountId);
     t.push.responses.push(410);
@@ -373,10 +395,70 @@ describe('N-T19 웹 푸시 주 채널 알림의 문자 대체(F-06-1 RECLASS 남
     await drain(t);
 
     // 첫 넣기는 저장소 오류였고, 뒤 바퀴에서 한 번 생겨 한 번 나갔다. 410 구독은 지워져 웹 푸시를 다시 보내지 않았다
-    expect(t.store.fallbackEnqueueAttempts).toBeGreaterThanOrEqual(2);
+    expect(t.store.smsEnqueueAttempts).toBeGreaterThanOrEqual(2);
     const key = `LOGIN_METHOD_LINKED:${eventKey}:${accountId}${FALLBACK}`;
     expect(fallbackJobs(t).map((j) => [j.dedupKey, j.vars])).toEqual([[key, { provider: 'naver' }]]);
     expect(sentSms(t)).toEqual([{ to: PHONE, body: smsTextOf(t.mail.sent[0]!), messageKey: key }]);
     expect(t.push.sent).toHaveLength(1);
+
+    // 대체는 만들었는데 웹 푸시 결과 기록이 실패해 같은 작업이 다시 돈다(시험 리뷰 RV-K1-03): 문자는 한 번, 웹 푸시 기록은 많아야 하나다
+    const r = harness();
+    r.store.failWebPushDeliveryInsert = 1;
+    const other = account(r);
+    subscribe(r, other.accountId);
+    r.push.responses.push(410);
+    const otherKey = randomUUID();
+    await r.intake.loginMethodChanged({ eventKey: otherKey, accountId: other.accountId, change: 'UNLINKED', provider: 'kakao' });
+
+    await drain(r);
+
+    const rKey = `LOGIN_METHOD_UNLINKED:${otherKey}:${other.accountId}${FALLBACK}`;
+    expect(fallbackJobs(r).map((j) => j.dedupKey)).toEqual([rKey]);
+    expect(sentSms(r)).toEqual([{ to: PHONE, body: smsTextOf(r.mail.sent[0]!), messageKey: rKey }]);
+    expect(r.store.deliveries.filter((d) => d.dedupKey === rKey)).toHaveLength(1);
+    expect(r.store.deliveries.filter((d) => d.channel === 'WEB_PUSH').length).toBeLessThanOrEqual(1);
+    expect(r.push.sent).toHaveLength(1);
+  });
+
+  test('N-T19 ⑱ 양도 알림(d5 §9.1 웹 푸시·이메일: 도착·수락·거절·철회·만료·돌려주기)의 웹 푸시를 쓸 수 없거나 실패하면 원래 vars로 문자 대체가 하나씩 생긴다', async () => {
+    // 받는 분의 양도 도착 알림: 구독이 410으로 FAILED
+    const t = harness();
+    const { accountId } = account(t);
+    subscribe(t, accountId);
+    t.push.responses.push(410);
+    const offered = randomUUID();
+    await t.intake.transferEvent({ noticeId: randomUUID(), type: 'TRANSFER_OFFERED', party: 'RECIPIENT', offerId: offered, ticketId: randomUUID(), eventId: randomUUID(), accountId, occurredAtMs: NOW_MS });
+    await drain(t);
+    expect(deliveryOf(t, `TRANSFER_OFFERED:${offered}:${accountId}:WEB_PUSH`)).toMatchObject({ status: 'FAILED' });
+    const offeredKey = `TRANSFER_OFFERED:${offered}:${accountId}${FALLBACK}`;
+    const original = t.store.enqueued.find((j) => j.dedupKey === `TRANSFER_OFFERED:${offered}:${accountId}:WEB_PUSH`);
+    expect(fallbackJobs(t).map((j) => [j.dedupKey, j.channel, j.vars])).toEqual([[offeredKey, 'SMS', original?.vars]]);
+    expect(sentSms(t)).toEqual([{ to: PHONE, body: smsTextOf(t.mail.sent[0]!), messageKey: offeredKey }]);
+
+    // 나머지 다섯(수락·거절·철회·만료·돌려주기): 그 계정에 살아 있는 구독이 없다
+    const u = harness();
+    const holder = account(u);
+    const events = [
+      { type: 'TRANSFER_ACCEPTED', party: 'SENDER' },
+      { type: 'TRANSFER_REJECTED', party: 'SENDER' },
+      { type: 'TRANSFER_WITHDRAWN', party: 'RECIPIENT', reason: 'SENDER' },
+      { type: 'TRANSFER_EXPIRED', party: 'SENDER' },
+      { type: 'TICKET_RETURNED', party: 'PAYER' },
+    ] as const;
+    const keys: string[] = [];
+    for (const e of events) {
+      const offerId = randomUUID();
+      keys.push(`${e.type}:${offerId}:${holder.accountId}${FALLBACK}`);
+      await u.intake.transferEvent({ noticeId: randomUUID(), ...e, offerId, ticketId: randomUUID(), eventId: randomUUID(), accountId: holder.accountId, occurredAtMs: NOW_MS });
+    }
+    await drain(u);
+    expect(u.push.sent).toEqual([]);
+    expect(fallbackJobs(u).map((j) => j.dedupKey).sort()).toEqual([...keys].sort());
+    // 문자는 종류마다 한 번, 같은 사건 메일과 같은 제목·본문이다
+    expect(sentSms(u)).toHaveLength(keys.length);
+    for (const key of keys) {
+      const mail = u.mail.sent.find((m) => m.messageKey === key.replace(FALLBACK, ':EMAIL'));
+      expect(sentSms(u).filter((m) => m.messageKey === key)).toEqual([{ to: PHONE, body: smsTextOf(mail!), messageKey: key }]);
+    }
   });
 });

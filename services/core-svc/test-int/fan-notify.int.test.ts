@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
 import { DrizzleFanNotifyStore } from '../src/modules/notify/index.js';
 import type { NotificationJob } from '../src/modules/notify/domain/fan-notify-records.js';
+import { contractJob, saveJobDoesNotResurrectDeletedJob } from '../test/fan-notify-store-contract.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { loginFor } from './roles.js';
 
@@ -133,5 +134,10 @@ describe('BAT-455 팬 알림 원장(0045)', () => {
     await expect(notify.pool.query('update notification_subscription set event_id = gen_random_uuid() where event_id = $1', [EVENT])).rejects.toThrow(/42501|permission denied/);
     await expect(notify.pool.query('select 1 from wish limit 1')).rejects.toThrow(/42501|permission denied/);
     await expect(notify.pool.query('update notification_delivery set status = $1', ['FAILED'])).rejects.toThrow(/42501|permission denied/);
+  });
+
+  // F-06-1 RECLASS 남은 몫(시험 리뷰 RV-K1-02): 단위 시험의 메모리 어댑터와 같은 계약 몸통을 진짜 어댑터(발송기 역할 core_notify)에 돌린다
+  test('N-T19 ⑲ 발송 원장 저장소 계약: 지운 작업에 saveJob을 불러도 되살아나지 않는다(drizzle 어댑터, 실제 PostgreSQL)', async () => {
+    await saveJobDoesNotResurrectDeletedJob(new DrizzleFanNotifyStore(notify), contractJob(ACCOUNT, NOW));
   });
 });

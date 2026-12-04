@@ -15,6 +15,7 @@ import {
   notifyStageSecret,
   originalConfigMap,
   originalTemplateOf,
+  restoreStep,
   verifyVapid,
   withNotifyStage,
 } from './e2e/notify-stage.mjs';
@@ -223,6 +224,12 @@ test('N-T19 ⑪ 알림 덧씌우기 명세는 core-svc에 파일 대역 값·Sec
   assert.deepEqual(originalTemplateOf(JSON.parse(JSON.stringify(cm))), original);
   assert.equal(cm.data.state, 'applying');
   assert.throws(() => originalTemplateOf({ data: {} }), /template\.json/);
+  // 되돌리기 차례(시험 리뷰 RV-K1-07): 원래 명세가 있으면 다를 때만 바꾸고, 원래 명세 없이 흔적만 남았으면 아무것도 지우지 않고 멈춘다
+  assert.equal(restoreStep(cm, on), 'replace');
+  assert.equal(restoreStep(cm, original), 'clean');
+  assert.equal(restoreStep(undefined, on), 'refuse');
+  assert.equal(restoreStep(undefined, withNotifyStage(original, { sms: 'off' })), 'refuse');
+  assert.equal(restoreStep(undefined, original), 'clean');
 
   // 시험 Secret: VAPID 세 값만, 공개키는 개인키의 짝(core-svc vapidFromEnv가 견주는 것과 같다)
   const vapid = newVapidKeys();

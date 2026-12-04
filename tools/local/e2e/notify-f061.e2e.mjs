@@ -30,6 +30,7 @@ import {
   managementMetrics,
   newPushSubscription,
   registerPushSubscription,
+  restoreNotifyStage,
   stageDiagnostics,
   verifyVapid,
   waitFor,
@@ -45,11 +46,14 @@ const FCM_ORIGIN = 'https://fcm.googleapis.com';
 
 let stage;
 let sessionClient;
+/** 덧씌우기를 켜기 시작했는가. 켜다가 던져도(명세 교체 뒤 rollout 시간 초과 등) after가 되돌린다(시험 리뷰 RV-K1-08) */
+let applying = false;
 
 before(
   async () => {
     // 무대 접속 정보·kubeconfig·Playwright가 없으면 여기서 그 목록으로 멈춘다(무대 없는 실패 확인의 정상 멈춤)
     assertNotifyStageReady({ browser: true });
+    applying = true;
     stage = await applyNotifyStage({ sms: 'file' });
   },
   { timeout: 15 * 60 * 1000 },
@@ -57,7 +61,8 @@ before(
 
 after(async () => {
   sessionClient?.close();
-  if (stage && !keepNotifyStage()) await stage.restore();
+  // 원래 명세 없이 흔적만 남은 경우 restore는 아무것도 지우지 않고 던진다(그 글이 실패로 보인다)
+  if (applying && !keepNotifyStage()) await restoreNotifyStage();
 });
 
 // ─── identity gRPC(이 PC 19051 → NodePort, demo-auth.mjs와 같은 길) ───────────────
@@ -290,7 +295,7 @@ test('I-T34 ④ kind에서 구독 없는 계정이 로그인 수단을 이으면
   const texts = (await stage.smsLines()).filter((l) => smsKey.test(l.messageKey));
   assert.equal(mails.length, 1, `계정 C의 메일 줄 수: ${mails.length}`);
   assert.equal(texts.length, 1, `계정 C의 문자 대체 줄 수: ${texts.length}`);
-  // 그 계정 번호로, 같은 사건 메일과 같은 제목·본문에 [피켓] 머리(d5 4190). 알림톡 종류 없이 문자로 나갔다
+  // 그 계정 번호로, 같은 사건 메일과 같은 제목·본문에 [피켓] 머리(d5 §9.1.1 '발신 이름'). 알림톡 종류 없이 문자로 나갔다
   assert.equal(digits(texts[0].to), phone);
   assert.equal(texts[0].body, `[피켓] ${mails[0].subject}\n${mails[0].body}`);
   assert.equal(texts[0].kind, undefined, `문자 대체에 알림톡 종류가 실렸다: ${texts[0].kind}`);
