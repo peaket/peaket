@@ -149,6 +149,14 @@ spec:
       to:
         - operation:
             paths:
+              - /peaket.core.v1.AuthorityDataService/*
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/ops-svc
+      to:
+        - operation:
+            paths:
               - /peaket.core.v1.BookingRestrictionViewService/*
     - from:
         - source:
@@ -354,6 +362,14 @@ spec:
         - operation:
             paths:
               - /peaket.identity.v1.AdminSessionService/*
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/ops-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.identity.v1.AuthorityDataService/*
     - from:
         - source:
             principals:
@@ -728,6 +744,14 @@ spec:
     - from:
         - source:
             principals:
+              - cluster.local/ns/core/sa/ops-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.payment.v1.AuthorityDataService/*
+    - from:
+        - source:
+            principals:
               - cluster.local/ns/purchase/sa/purchase-svc
       to:
         - operation:
@@ -927,6 +951,14 @@ spec:
         - operation:
             paths:
               - /peaket.purchase.v1.AccountMergeCheckService/*
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/ops-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.purchase.v1.AuthorityDataService/*
     - from:
         - source:
             principals:

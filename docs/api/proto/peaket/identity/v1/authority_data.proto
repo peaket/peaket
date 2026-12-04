@@ -1,0 +1,116 @@
+// identity-svc가 제공하는 수사기관 자료 추출 원천 계약(대상자 → 계정 잇기, 통신이용자정보). 추천 적용 2026-12-05, 안내는 docs/api/proto/README.md.
+// 정본: docs/features/control-tower.md §9 '자료 추출·제출 승인'(P3 셈·P7 뽑기, 대상자 잇기·기간·성명 규칙), POL-025(제공 항목의 뜻), ADR-0430(이 계약과 부르는 쪽).
+// 영장 없이 내지 않는 칸(연계정보·위험 점수·봇 라벨·TLS 지문·연결 그래프·조사관 의견)과 비밀번호는 어느 메시지에도 두지 않는다(ADR-0173 결정 6).
+// 공통 규칙(네 자료 주인 파일이 같다):
+// - 부르는 쪽 밖이면 PERMISSION_DENIED다(메시 신원, 내부 토큰과 호출자 머리 값 x-peaket-internal-grpc-caller).
+// - 기간은 [period_from, period_to)이고 둘 다 비면 기간으로 거르지 않는다. SUBSCRIBER_INFO는 대상자당 한 줄이라 기간을 보지 않는다.
+// - period_from > period_to, 이 서비스가 맡지 않는 항목·대상자 종류, 빈 ID 목록, 상한 넘김(대상자 100, 계정 ID 500 [가정]), 틀린 커서는 INVALID_ARGUMENT다.
+// - 한 쪽은 최대 1,000행 [가정]이고, 같은 입력이면 셈과 뽑기의 행 수가 같다. 데드라인은 호출 한 번 5초 [가정]이다.
+// - 읽기라 멱등 키가 없다. data_request_id는 감사 상관용이고, 받는 쪽 로그에는 요청 ID와 건수만 남기며 대상자 값·행 내용은 남기지 않는다.
+syntax = "proto3";
+
+package peaket.identity.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// 부르는 쪽: ops-svc만(승인된 수사기관 자료 요청의 셈·뽑기, docs/features/control-tower.md §9 P3·P7, ADR-0430).
+service AuthorityDataService {
+  // 공문의 대상자(계정 ID·전화·이메일)를 계정 ID 묶음으로 잇는다. ACCOUNT_ID·PHONE·EMAIL만 받는다(ORDER_NUMBER는 purchase-svc).
+  // 전화·이메일은 계정의 저장값과 같을 때만 그 계정으로 잇고, 병합된 계정은 대표·흡수 계정을 함께 준다. 못 찾으면 빈 목록이다.
+  rpc ResolveAuthoritySubjects(ResolveAuthoritySubjectsRequest) returns (ResolveAuthoritySubjectsResponse);
+
+  // 계정 ID 묶음의 통신이용자정보 행 수(뽑기와 같은 입력이면 같은 수).
+  rpc CountAuthorityRows(CountAuthorityRowsRequest) returns (CountAuthorityRowsResponse);
+
+  // 계정 ID 묶음의 통신이용자정보 행(한 쪽 1,000행 [가정], 다음 쪽 커서).
+  rpc ExtractAuthorityRows(ExtractAuthorityRowsRequest) returns (ExtractAuthorityRowsResponse);
+}
+
+// 제공 항목. 번호는 ops-svc 자료 요청 항목 차례와 같고, 이 파일은 맡는 값만 둔다(접속기록 3은 ops-svc가 접속기록 DB에서 직접 읽는다)
+enum AuthorityDataItem {
+  AUTHORITY_DATA_ITEM_UNSPECIFIED = 0;
+  // 통신이용자정보(성명·전화·ID·가입일, POL-025)
+  AUTHORITY_DATA_ITEM_SUBSCRIBER_INFO = 5;
+}
+
+// 공문의 대상자 종류(ops-svc 자료 요청 대상자 종류와 같다)
+enum AuthoritySubjectKind {
+  AUTHORITY_SUBJECT_KIND_UNSPECIFIED = 0;
+  AUTHORITY_SUBJECT_KIND_ACCOUNT_ID = 1;
+  AUTHORITY_SUBJECT_KIND_ORDER_NUMBER = 2;
+  AUTHORITY_SUBJECT_KIND_PHONE = 3;
+  AUTHORITY_SUBJECT_KIND_EMAIL = 4;
+}
+
+message ResolveAuthoritySubjectsRequest {
+  // 자료 요청 ID(감사 상관용)
+  string data_request_id = 1;
+  // 대상자(1~100, 정본)
+  repeated AuthoritySubject subjects = 2;
+}
+
+message AuthoritySubject {
+  AuthoritySubjectKind kind = 1;
+  string value = 2;
+}
+
+message ResolveAuthoritySubjectsResponse {
+  repeated ResolvedAuthoritySubject subjects = 1;
+}
+
+message ResolvedAuthoritySubject {
+  // 요청 subjects의 자리(0부터)
+  int32 subject_index = 1;
+  // 이은 계정 ID(병합된 계정은 대표·흡수 함께). 못 찾으면 빔
+  repeated string account_ids = 2;
+}
+
+message CountAuthorityRowsRequest {
+  // 자료 요청 ID(감사 상관용)
+  string data_request_id = 1;
+  // 계정 ID 묶음(1~500 [가정])
+  repeated string account_ids = 2;
+  // 이 파일은 SUBSCRIBER_INFO만 받는다
+  AuthorityDataItem item = 3;
+  // 통신이용자정보는 기간을 보지 않는다(받기는 하되 거르지 않는다)
+  google.protobuf.Timestamp period_from = 4;
+  google.protobuf.Timestamp period_to = 5;
+}
+
+message CountAuthorityRowsResponse {
+  int64 row_count = 1;
+}
+
+message ExtractAuthorityRowsRequest {
+  string data_request_id = 1;
+  repeated string account_ids = 2;
+  AuthorityDataItem item = 3;
+  google.protobuf.Timestamp period_from = 4;
+  google.protobuf.Timestamp period_to = 5;
+  // 첫 쪽은 빈 글. 앞 응답의 next_cursor를 그대로 보낸다
+  string cursor = 6;
+}
+
+message ExtractAuthorityRowsResponse {
+  repeated AuthorityRow rows = 1;
+  // 끝이면 빔
+  string next_cursor = 2;
+}
+
+// 행 하나. 칸 번호는 항목 번호와 같다
+message AuthorityRow {
+  oneof row {
+    SubscriberInfoRow subscriber_info = 5;
+  }
+}
+
+// 통신이용자정보 한 줄(계정당 하나)
+message SubscriberInfoRow {
+  string account_id = 1;
+  string phone = 2;
+  string email = 3;
+  // 가입 시각
+  google.protobuf.Timestamp joined_at = 4;
+  // 계정에 저장된 예매자 성명. 계정에는 실명 칸이 없어 이것만 낸다. 저장하지 않았으면 빈 글(제출 파일에 '저장하지 않음')
+  string saved_booker_name = 5;
+}

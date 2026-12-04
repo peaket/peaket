@@ -106,6 +106,8 @@ workloads:
         port: 50051
         services:
           peaket.core.v1.AccountMergeCheckService: [identity-svc]
+          # 수사기관 자료 추출 원천(ADR-0430, docs/api/proto/README.md §3, F-03-8 2026-12-05)
+          peaket.core.v1.AuthorityDataService: [ops-svc]
           peaket.core.v1.BookingRestrictionViewService: [ops-svc]
           peaket.core.v1.CatalogAdminService: [ops-svc]
           peaket.core.v1.FraudAppealViewService: [ops-svc]
@@ -132,6 +134,8 @@ workloads:
           peaket.identity.v1.AdminAuthzService: [admission-ctrl, core-svc, identity-svc, ops-svc, payment-svc, purchase-svc, queue-svc, ticket-svc, trust-svc]
           peaket.identity.v1.AdminDesignationService: [ops-svc]
           peaket.identity.v1.AdminSessionService: [ops-svc]
+          # 수사기관 자료 추출 원천(ADR-0430, docs/api/proto/README.md §3, F-03-8 2026-12-05)
+          peaket.identity.v1.AuthorityDataService: [ops-svc]
           peaket.identity.v1.ContactRefService: [purchase-svc]
           # 팬 조회(SCR-066, F-06-5. identity.proto 머리 주석 '부르는 쪽: ops-svc만', 2026-12-03)
           peaket.identity.v1.FanAccountService: [ops-svc]
@@ -194,6 +198,8 @@ workloads:
       grpc:
         port: 50051
         services:
+          # 수사기관 자료 추출 원천(ADR-0430, docs/api/proto/README.md §3, F-03-8 2026-12-05)
+          peaket.payment.v1.AuthorityDataService: [ops-svc]
           # 배상 송금 요청은 purchase-svc만 compensation_id 멱등으로 부른다(ADR-0317 결정 1, docs/api/proto/README.md §3).
           # 송금 조회는 부르는 쪽이 없다(W12-mesh)
           peaket.payment.v1.CompensationTransferService:
@@ -226,6 +232,8 @@ workloads:
         port: 50051
         services:
           peaket.purchase.v1.AccountMergeCheckService: [identity-svc]
+          # 수사기관 자료 추출 원천(ADR-0430, docs/api/proto/README.md §3, F-03-8 2026-12-05)
+          peaket.purchase.v1.AuthorityDataService: [ops-svc]
           peaket.purchase.v1.BookingRestrictionService: [ops-svc]
           peaket.purchase.v1.EventRefundService: [ops-svc]
           peaket.purchase.v1.FraudCancellationService: [ops-svc]

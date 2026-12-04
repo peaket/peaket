@@ -1,0 +1,82 @@
+// payment-svc가 제공하는 수사기관 자료 추출 원천 계약(구매자 정보 가운데 결제 메타). 추천 적용 2026-12-05, 안내는 docs/api/proto/README.md.
+// 정본: docs/features/control-tower.md §9 '자료 추출·제출 승인'(P3 셈·P7 뽑기), POL-025(구매자 정보, 카드 번호 미저장), ADR-0430(이 계약과 부르는 쪽).
+// payment DB의 결제 표에는 계정 ID 칸이 없어 주문 ID로 묻는다. ops-svc가 purchase-svc에서 받은 주문 ID를 보낸다.
+// 카드 번호·BIN·가상계좌 번호·결제사 결제 키·토큰은 어느 메시지에도 두지 않는다.
+// 공통 규칙(네 자료 주인 파일이 같다):
+// - 부르는 쪽 밖이면 PERMISSION_DENIED다(메시 신원, 내부 토큰과 호출자 머리 값 x-peaket-internal-grpc-caller).
+// - 기간은 [period_from, period_to)이고 승인 시각에 건다. 둘 다 비면 기간으로 거르지 않는다.
+// - period_from > period_to, 이 서비스가 맡지 않는 항목, 빈 ID 목록, 상한 넘김(주문 ID 1,000 [가정]), 틀린 커서는 INVALID_ARGUMENT다.
+// - 한 쪽은 최대 1,000행 [가정]이고, 같은 입력이면 셈과 뽑기의 행 수가 같다. 데드라인은 호출 한 번 5초 [가정]이다.
+// - 읽기라 멱등 키가 없다. data_request_id는 감사 상관용이고, 받는 쪽 로그에는 요청 ID와 건수만 남기며 대상자 값·행 내용은 남기지 않는다.
+syntax = "proto3";
+
+package peaket.payment.v1;
+
+import "google/protobuf/timestamp.proto";
+import "peaket/common/v1/common.proto";
+
+// 부르는 쪽: ops-svc만(승인된 수사기관 자료 요청의 셈·뽑기, docs/features/control-tower.md §9 P3·P7, ADR-0430).
+service AuthorityDataService {
+  // 주문 ID 묶음의 결제 메타 행 수(뽑기와 같은 입력이면 같은 수).
+  rpc CountAuthorityRows(CountAuthorityRowsRequest) returns (CountAuthorityRowsResponse);
+
+  // 주문 ID 묶음의 결제 메타 행(한 쪽 1,000행 [가정], 다음 쪽 커서).
+  rpc ExtractAuthorityRows(ExtractAuthorityRowsRequest) returns (ExtractAuthorityRowsResponse);
+}
+
+// 제공 항목. 번호는 ops-svc 자료 요청 항목 차례와 같고, 이 파일은 맡는 값만 둔다(접속기록 3은 ops-svc가 접속기록 DB에서 직접 읽는다)
+enum AuthorityDataItem {
+  AUTHORITY_DATA_ITEM_UNSPECIFIED = 0;
+  // 구매자 정보 가운데 결제 메타(예매자 칸은 purchase-svc)
+  AUTHORITY_DATA_ITEM_BUYER_INFO = 2;
+}
+
+message CountAuthorityRowsRequest {
+  // 자료 요청 ID(감사 상관용)
+  string data_request_id = 1;
+  // 주문 ID 묶음(1~1,000 [가정])
+  repeated string order_ids = 2;
+  // BUYER_INFO만 받는다
+  AuthorityDataItem item = 3;
+  // 승인 시각에 거는 기간 [period_from, period_to)
+  google.protobuf.Timestamp period_from = 4;
+  google.protobuf.Timestamp period_to = 5;
+}
+
+message CountAuthorityRowsResponse {
+  int64 row_count = 1;
+}
+
+message ExtractAuthorityRowsRequest {
+  string data_request_id = 1;
+  repeated string order_ids = 2;
+  AuthorityDataItem item = 3;
+  google.protobuf.Timestamp period_from = 4;
+  google.protobuf.Timestamp period_to = 5;
+  // 첫 쪽은 빈 글. 앞 응답의 next_cursor를 그대로 보낸다
+  string cursor = 6;
+}
+
+message ExtractAuthorityRowsResponse {
+  repeated AuthorityRow rows = 1;
+  // 끝이면 빔
+  string next_cursor = 2;
+}
+
+// 행 하나. 칸 번호는 항목 번호와 같다
+message AuthorityRow {
+  oneof row {
+    PaymentMetaRow payment_meta = 2;
+  }
+}
+
+// 결제 메타 한 줄(결제 하나)
+message PaymentMetaRow {
+  string order_id = 1;
+  // 결제 수단 종류 코드 [가정: 값은 payment 저장값에서 정한다]
+  string method = 2;
+  peaket.common.v1.Money amount = 3;
+  // 결제 상태(payment 저장값)
+  string status = 4;
+  google.protobuf.Timestamp approved_at = 5;
+}
