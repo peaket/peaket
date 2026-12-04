@@ -20,7 +20,7 @@ export const ROWS = {
 };
 
 /**
- * 화면 경로 → §5.8 행. 한 경로도 빠뜨리지 않는다(원천의 화면 경로 45개, 2026-11-25).
+ * 화면 경로 → §5.8 행. 한 경로도 빠뜨리지 않는다(원천의 화면 경로 47개, 2026-12-04).
  * 판단 규칙: 굿즈·공연 상세·홈은 ISR, 좌석 화면은 좌석, 결제·결제 결과·굿즈 결제는 결제, 월렛 셸(티켓 상세 포함)은 월렛, 나머지는 그 밖.
  */
 const TABLE = {
@@ -55,6 +55,7 @@ const TABLE = {
   '/my/appeals/[id]': ROWS.OTHER,
   '/my/compensations/[id]': ROWS.OTHER,
   '/my/likes': ROWS.OTHER,
+  '/my/notifications': ROWS.OTHER,
   '/my/orders': ROWS.OTHER,
   '/my/orders/[orderId]': ROWS.OTHER,
   '/my/refunds/[refundId]/account': ROWS.OTHER,
@@ -67,6 +68,7 @@ const TABLE = {
   '/queue/[eventId]/verify': ROWS.OTHER,
   '/shop/cart': ROWS.OTHER,
   '/shop/checkout': ROWS.CHECKOUT,
+  '/shop/checkout/return': ROWS.CHECKOUT,
   '/signup/consent': ROWS.OTHER,
   '/staff': ROWS.OTHER,
 };
