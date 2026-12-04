@@ -71,17 +71,70 @@ tests:
       - expr: 'ALERTS{alertname=~"notify_solapi_balance_.+"}'
         eval_time: 24h30m
         exp_samples: []
-      # 잔액 2,999 < 3,000이 된 지 6분: SEV3 하나
+      # 지속 시간은 정본이 정하지 않아 계획 A-2 값(3일치 미만 5분, 잔액 0 1분)을 고정한다(시험 리뷰 RV-A-03).
+      # 잔액 2,999 < 3,000이 된 지 4분 30초: 아직 발생이 아니다
+      - expr: 'ALERTS{alertname=~"notify_solapi_balance_.+",alertstate="firing"}'
+        eval_time: 25h4m30s
+        exp_samples: []
+      # 5분 30초: SEV3
+      - expr: 'ALERTS{alertname=~"notify_solapi_balance_.+",alertstate="firing"}'
+        eval_time: 25h5m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="notify_solapi_balance_low",alertstate="firing",dependency="solapi",kind="cause",severity="sev3"}'
+            value: 1
+      # 6분: SEV3 하나뿐(잔액 0 경보는 대기조차 없다)
       - expr: 'ALERTS{alertname=~"notify_solapi_balance_.+"}'
         eval_time: 25h6m
         exp_samples:
           - labels: 'ALERTS{alertname="notify_solapi_balance_low",alertstate="firing",dependency="solapi",kind="cause",severity="sev3"}'
+            value: 1
+      # 잔액 0이 된 지 30초: 아직 발생이 아니다(3일치 미만 SEV3은 0에서 내려간다)
+      - expr: 'ALERTS{alertname=~"notify_solapi_balance_.+",alertstate="firing"}'
+        eval_time: 25h30m30s
+        exp_samples: []
+      # 1분 30초: SEV2
+      - expr: 'ALERTS{alertname=~"notify_solapi_balance_.+",alertstate="firing"}'
+        eval_time: 25h31m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="notify_solapi_balance_empty",alertstate="firing",dependency="solapi",kind="cause",severity="sev2"}'
             value: 1
       # 잔액 0이 된 지 2분: SEV2 하나(3일치 미만 SEV3은 함께 울리지 않는다)
       - expr: 'ALERTS{alertname=~"notify_solapi_balance_.+"}'
         eval_time: 25h32m
         exp_samples:
           - labels: 'ALERTS{alertname="notify_solapi_balance_empty",alertstate="firing",dependency="solapi",kind="cause",severity="sev2"}'
+            value: 1
+
+  # N-T32 ② '지난 하루'만 센다(시험 리뷰 RV-A-02): 첫날(0~24시간) 하루 5,000건(accepted 3,000 + fallback 2,000), 둘째 날(24시간부터) 하루 1,000건
+  # (accepted 600 + fallback 400)을 50시간 넣는다. 하루보다 긴 창이나 전날 창이면 첫날 사용량이 섞여 49시간의 잔액 3,001에서도 울린다.
+  # 첫날에는 하루 5,000건이라 같은 잔액 3,001이 3일치 미만이다(문턱이 하루 보낸 수를 따라간다). 잔액: 0~49시간 30분 3,001, 49시간 30분부터 2,999.
+  - name: 'N-T32 ② Solapi 3일치는 지난 하루 보낸 수만 세고 그 전날 많이 보낸 것은 섞지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'notify_solapi_balance_messages{namespace="core",pod="core-svc-a"}'
+        values: '3001x11879 2999x119'
+      - series: 'notify_solapi_balance_messages{namespace="core",pod="core-svc-b"}'
+        values: '3001x11879 2999x119'
+      - series: 'notify_alimtalk_responses_total{namespace="core",pod="core-svc-a",provider="solapi",result="accepted"}'
+        values: '0+0.5208333333333334x5759 3000+0.10416666666666667x6239'
+      - series: 'notify_alimtalk_responses_total{namespace="core",pod="core-svc-b",provider="solapi",result="fallback"}'
+        values: '0+0.3472222222222222x5759 2000+0.06944444444444445x6239'
+    promql_expr_test:
+      # 첫날 23시간: 하루 약 4,800건이라 잔액 3,001은 3일치 미만, SEV3
+      - expr: 'ALERTS{alertname=~"notify_solapi_balance_.+"}'
+        eval_time: 23h
+        exp_samples:
+          - labels: 'ALERTS{alertname="notify_solapi_balance_low",alertstate="firing",dependency="solapi",kind="cause",severity="sev3"}'
+            value: 1
+      # 49시간: 지난 하루(25~49시간)는 1,000건이라 잔액 3,001 ≥ 3,000, 대기조차 없다
+      - expr: 'ALERTS{alertname=~"notify_solapi_balance_.+"}'
+        eval_time: 49h
+        exp_samples: []
+      # 잔액 2,999가 된 지 6분: SEV3 하나
+      - expr: 'ALERTS{alertname=~"notify_solapi_balance_.+"}'
+        eval_time: 49h36m
+        exp_samples:
+          - labels: 'ALERTS{alertname="notify_solapi_balance_low",alertstate="firing",dependency="solapi",kind="cause",severity="sev3"}'
             value: 1
 
   # N-T32 ② 하루 보낸 것이 없으면(카운터가 있으나 늘지 않음) 잔액이 적어도 3일치 경보는 울리지 않고, 잔액 0은 그래도 SEV2다.
@@ -136,6 +189,18 @@ tests:
             value: 1
           - labels: 'ALERTS{alertname="notify_solapi_ip_denied",alertstate="firing",dependency="solapi",kind="cause",severity="sev3"}'
             value: 1
+      # 반려·거절이 는 지 4분 30초: 5분 창 안이라 아직 SEV3(시험 리뷰 RV-A-01)
+      - expr: 'ALERTS{alertname=~"notify_solapi_(template_rejected|ip_denied)",alertstate="firing"}'
+        eval_time: 14m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="notify_solapi_template_rejected",alertstate="firing",dependency="solapi",kind="hygiene",severity="sev3"}'
+            value: 1
+          - labels: 'ALERTS{alertname="notify_solapi_ip_denied",alertstate="firing",dependency="solapi",kind="cause",severity="sev3"}'
+            value: 1
+      # 5분 30초: 5분 창 밖이라 내려간다(더 늘지 않았다)
+      - expr: 'ALERTS{alertname=~"notify_solapi_(template_rejected|ip_denied)"}'
+        eval_time: 15m30s
+        exp_samples: []
       # 한도 81%가 된 지 4분 30초: 아직 아니다
       - expr: 'ALERTS{alertname="notify_solapi_daily_quota_high",alertstate="firing"}'
         eval_time: 14m30s
