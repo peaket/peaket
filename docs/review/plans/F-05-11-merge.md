@@ -241,6 +241,28 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
   - **T10 ①**(D-1 (가)): 파일이 없다는 단언 실패.
 - 그 밖에 적을 것: 바꾼 시험 파일, 돌린 명령, 시험 수·실패 수·까닭 한 줄(출력 붙여 넣기 금지), 시험이 §4와 다르게 정한 모양.
 
+### 결과(시험 담당 `claude-ticket-merge-test`, 2026-12-05, 기준 트리 = 계획 커밋 `5c062dce2`, 제품 코드 없음)
+
+준비: `corepack pnpm install --frozen-lockfile`, `pnpm exec turbo run build --filter=@peaket/ticket-svc^...`(통과). 통합 시험은 Docker 잠금(`lock.sh take docker ticket-merge-test`) 안에서 이 묶음 두 파일만 돌리고 바로 놓았다. 남은 시험 컨테이너 없음(`docker ps -a --filter ancestor=postgres:18-alpine` 빈 목록).
+
+| 시험 | 파일 | 명령 | 결과 | 까닭 |
+| --- | --- | --- | --- | --- |
+| T1~T5 | `services/ticket-svc/test/account-merge-check-grpc.test.ts` | `pnpm --filter @peaket/ticket-svc test test/account-merge-check-grpc.test.ts …`(아래 넷을 한 번에) | 파일 실패, 시험 0개 실행 | 모듈 없음(`adapters/memory-account-merge-reads.js`). §8.6 7에 따라 실패 증명으로 세지 않는다 |
+| T6 | `test/account-merge-reads.test.ts`(계약 `test/account-merge-reads-contract.ts`) | 같은 명령 | 파일 실패, 0개 | 모듈 없음(같은 메모리 짝) |
+| T9 ① | `test/account-merge-start-wiring.test.ts` | 같은 명령 | 1개 중 1 실패(**단언**) | `ticketPackage().AccountMergeCheckService.service: expected false to be true` — 시작 파일에 정의가 없다 |
+| T10 ① | `test/migration-0025.test.ts` | 같은 명령 | 1개 중 1 실패(**단언**) | `migrations/0025_ticket_payer_account_idx.sql: expected false to be true` — 파일 없음(`existsSync` 단언) |
+| T8 ①~④ | `test-int/account-merge-start.int.test.ts` | `pnpm --filter @peaket/ticket-svc test:integration test-int/account-merge-start.int.test.ts test-int/account-merge-reads.int.test.ts` | 5개 중 5 실패(**단언**) | ① `expected { code: 'UNIMPLEMENTED', … } to deeply equal { code: 'OK', … }` — kind 2차 창 결함과 같은 모양 ② 토큰 없음·틀린 토큰 둘 다 `UNIMPLEMENTED`(기대 `UNAUTHENTICATED`) ③ `UNIMPLEMENTED`(기대 빈 목록) ④ `UNIMPLEMENTED`(기대 `INTERNAL`) |
+| T7 ①~⑧ | `test-int/account-merge-reads.int.test.ts` | 위와 같은 실행 | 파일 실패, 0개 | 모듈 없음(`adapters/db/drizzle-account-merge-reads.js`) |
+
+- 단위 실행 합계: 시험 파일 4개 실패, 실행된 시험 2개 중 2 실패(T9 ①·T10 ①). 통합 실행 합계: 파일 2개 실패, 실행된 시험 5개 중 5 실패(T8).
+- 시험 담당이 따로 확인한 것: 공용 도우미 `test/account-merge-grpc.ts`(계약에서 서비스 정의를 바로 만들고 `makeUnaryRequest`로 부름, 타입 탈출 없음)는 일회용 시험(커밋하지 않고 지움)으로 응답 모양(`{ blocks: [{ reason, account_id, ref_id }] }`·빈 목록 `{ blocks: [] }`·실패 `{ code, details }`)을 확인했다. `tsc --noEmit`에서 새 시험 파일의 오류는 모듈 없음과 그에서 번진 암시적 any뿐이다(T8 파일·도우미는 오류 없음).
+- §4·§5와 다르게(또는 더) 정한 모양:
+  - 시험은 받는 층 패키지 타입(`TicketPackage`) 대신 계약 설명(`@peaket/contracts/proto`의 `ticketV1Ticket`)에서 서비스 정의를 만든다(identity 클라이언트와 같은 원천). 시작 파일이 `ticketPackage().AccountMergeCheckService`를 쓰는지는 T9가 본다.
+  - 단위 시험은 처리기에 `{ check: (i) => check.check(i) }`를 넘긴다(`AccountMergeCheckUseCases` 모양).
+  - T3 ①에 '두 계정이 같은 회차를 들면 계정마다 하나'(§3 2, M7 뒷부분)를, T4 ③에 '올바른 입력이면 세기 감싸기가 실제로 센다'(호출 0 단언이 늘 0인 감싸기로 거짓 통과하지 않게)를, T6·T7 ②에 개수 +1을, T6·T7 ⑦에 '묻지 않은 계정은 싣지 않는다'를 더했다.
+  - T10은 감독 결정 D-1이 만들기 방식을 구현 리뷰에 맡겼으므로 `CREATE INDEX (CONCURRENTLY )?IF NOT EXISTS`를 둘 다 받는다.
+  - T8은 `start()`가 실제 시계를 쓰므로 표의 공연 시작을 실제 지금에서 1시간 전·7일 뒤로 잡았다(`// real-time:` 표기). 클라이언트 기한은 5초(기한은 이 시험의 판정이 아님). '토큰 없음'은 `createGrpcClient`가 `process.env.PEAKET_INTERNAL_GRPC_TOKEN`으로 물러나지 않게 `vi.stubEnv`로 비우고 되돌린다.
+
 ## 리뷰
 
 ### 시험 리뷰
@@ -260,3 +282,4 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-ticket-merge-plan | claude-opus-5-5 | 2026-12-05T02:25+09:00 | 2026-12-05T02:39+09:00 |
+| test | claude-ticket-merge-test | claude-opus-5-5 | 2026-12-05T02:41+09:00 | 2026-12-05T02:55+09:00 |
