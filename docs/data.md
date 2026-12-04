@@ -1022,9 +1022,9 @@ erDiagram
         timestamptz pull_next_at "결과 당기기의 다음 점검 시각. 고를 때 지금 + 5초 [가정]를 쓴다. 널 허용(추천 적용 2026-11-06, BUILD_ORDER PRF-171)"
     }
     order_compensation {
-        uuid order_id PK "회차 취소가 확정됐는데 발권이 아직 끝나지 않은(APPROVED) 주문 하나(추천 적용 2026-11-22, BUILD_ORDER BAT-011, PRF-173, ADR-0355 결정 3). 주문 상태에 COMPENSATING을 더하지 않고 이 표가 보상 중을 든다"
+        uuid order_id PK "회차 취소가 확정됐거나 CS가 확인한 시스템 잘못 환불이 실행됐는데(ADR-0423 결정 7) 발권이 아직 끝나지 않은(APPROVED) 주문 하나(추천 적용 2026-11-22, BUILD_ORDER BAT-011, PRF-173, ADR-0355 결정 3). 주문 상태에 COMPENSATING을 더하지 않고 이 표가 보상 중을 든다"
         text status "STARTED|FENCED|COMPENSATED|FAILED. STARTED·FENCED가 보상 중(명세 COMPENSATING)이고, 결제 취소가 끝나 주문 T20을 쓰는 같은 트랜잭션에서 COMPENSATED가 된다. FAILED는 사람이 확인한다(SEV2)"
-        text reason "막는 사유(order_cancellation.reason과 같은 글). 회차 취소는 EVENT_CANCELLED이고 ticket-svc BlockTicketIssuance에 그대로 싣는다"
+        text reason "막는 사유(order_cancellation.reason과 같은 글). 회차 취소는 EVENT_CANCELLED, CS가 확인한 발권 전 주문의 시스템 잘못 환불은 EXCEPTION(추천 적용 2026-12-04, ADR-0423 결정 7)이고 ticket-svc BlockTicketIssuance·결제 취소에 그대로 싣는다"
         text payment_id "그 주문의 마지막 APPROVED 결제 원장 ID(ADR-0355 결정 4). start가 알고 있으면 그 값, 모르면 payment-svc GetPayment로 찾아 채운다"
         timestamptz started_at "STARTED를 만든 시각"
         timestamptz fenced_at "ticket-svc가 그 주문의 발권을 막고 이미 만든 티켓을 무효로 한 시각"
@@ -1033,12 +1033,13 @@ erDiagram
         timestamptz next_attempt_at "다음 시도 시각(다시 보내는 실패). 다시 보내지 않으면 비운다"
         timestamptz lease_until "실행기가 잡은 동안의 임대 끝(30초 [가정]). 널 허용"
         text last_error "마지막 실패 코드(gRPC 상태 이름·CIRCUIT_OPEN·NO_PAYMENT 등). 사유·결제 참조·계좌는 싣지 않는다"
-        timestamptz updated_at "마지막 변경 시각"
+        timestamptz updated_at "마지막 변경 시각. FAILED 행에서는 FAILED가 된 시각이다(보상 실패 건의 createdAt)"
+        timestamptz failure_case_opened_at "보상 실패 CS 건('환급 실패' REFUND_FAILED·category COMPENSATION)을 ops-svc가 2xx로 받은 시각. 비면 아직 열지 않았다. 부분 색인 (updated_at, order_id) WHERE status = 'FAILED' AND failure_case_opened_at IS NULL(purchase 0048, 추천 적용 2026-12-04, PRF-175-FIX, ADR-0423 결정 9)"
     }
     order_cancellation {
         uuid id PK
         uuid order_id FK "기본 키는 id. 주문 표를 나누지 않아 부모 ID를 기본 키에 담지 않는다(ADR-0114)"
-        uuid ticket_id "(order_id, ticket_id) 진행 중 취소 1건 유일(VOIDED 제외, ADR-0086)"
+        uuid ticket_id "(order_id, ticket_id) 진행 중 취소 1건 유일(VOIDED 제외, ADR-0086). 티켓이 없는 주문 항목(닫힌 주문)의 승인 환급 행은 항목 열쇠(주문 ID와 줄 번호로 정한 UUID 버전 8, ADR-0423 결정 2)를, 재량 면제 행은 기록용 UUID를 쓴다(추천 적용 2026-12-04, PRF-175-FIX)"
         uuid event_cancellation_request_id "회차 취소 일괄 환불이면 그 요청, 아니면 NULL(ADR-0086)"
         uuid fraud_case_id "reason FRAUD일 때 그 부정 예매 사건(ops 논리 DB라 외래키 없음, 추천 적용 2026-10-31, ADR-0171)"
         text reason "USER|EVENT_CANCELLED|EVENT_POSTPONED|ACCOUNT_WITHDRAWAL|EXCEPTION|MINOR_CONTRACT_CANCEL(공제 없이 전액, POL-038 ⑧)|FRAUD(승인된 부정 예매 취소, 운영자 취소. 취소 수수료 공제는 법률 확인 33번이 정할 때까지 하지 않는다, POL-046 ⑤, 추천 적용 2026-10-31, ADR-0171)"
