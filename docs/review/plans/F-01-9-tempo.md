@@ -1,0 +1,64 @@
+# 기능 계획: F-01-9-tempo (OPS-080 목표 안 남은 것 T3 — deprecated Tempo 차트 교체, 정적 검사까지)
+
+- **무엇**: 묶음 `F-01-9-tempo`. F-01-9(계획 `docs/review/plans/F-01-9.md` 215·218줄의 'deprecated 표시')의 T3 꼬리 하나다. 검토 기록이고 규범이 아니다.
+- **등급과 차례**: 행 F-01-9가 B라 `Batch-Grade`는 달지 않는다. 차례는 plan → test → review(시험 리뷰) → (반영) → 시험 고정 → impl(`docs/architecture.md` §8.6, 시험 먼저).
+- **별도**: T1(Docker 통합 2개 다시 돌리기)은 감독이 verify 담당에게 따로 맡긴다. T2(kind 브라우저)·T4(운영 무대·실제 Helm 릴리스·Argo 동기화)는 이 묶음이 하지 않는다. 손대지 않는 곳: `services/ops-svc`·`core-svc`·`ticket-svc`·identity, `docs/api/proto/`, `apps/partner`.
+- **ADR**: 새 ADR 없음. 정말 필요해지면(아래 열린 질문 1) 번호는 0435만 쓴다.
+
+## 지금 값과 교체 근거
+
+- 지금: `deploy/platform/observability/tempo/application.yaml`이 `repoURL https://grafana.github.io/helm-charts`·`chart tempo-distributed`·`targetRevision 1.61.3`을 쓴다. 값은 `tempo/values.yaml`(이미지 태그 3.1.1을 덮어쓰고, 차트가 3.1 `ingest` 부품을 못 그려 distributor가 Kafka를 받는 모양으로 우회)이고, 주석(application.yaml 3줄)이 "deprecated, T4에서 교체 여부 결정"이라 적는다.
+- 근거(2026-12-05 확인, 공개 출처): `https://github.com/grafana/helm-charts/tree/main/charts/tempo-distributed` README 'Chart Migration' — "이 차트는 grafana-community/helm-charts로 옮겨지는 중이고, 2026-01-30 뒤 갱신·지원은 새 저장소에서 한다"(deprecated 표시와 같은 뜻).
+- 대체: 저장소 `https://grafana-community.github.io/helm-charts`(`helm repo add grafana-community ...`), OCI 판 `oci://ghcr.io/grafana-community/helm-charts/<차트>`도 있다(`https://github.com/grafana-community/helm-charts` README). 차트 이름은 `tempo-distributed`로 보이나, 새 차트가 가진 **정확한 판 번호는 이번 조사로 확인하지 못했다**(index.yaml은 용량이 커서 일부만 읽혔다). 지어내지 않고 impl이 `helm search repo grafana-community/tempo-distributed --versions`(또는 `https://github.com/grafana-community/helm-charts/blob/main/charts/tempo-distributed/Chart.yaml`)로 확인해 적는다.
+- 중요한 차이(`https://github.com/grafana-community/helm-charts/tree/main/charts/tempo-distributed` README): 새 차트는 Tempo 3.0 쓰기 경로(distributor → Kafka → block-builder·live-store, `ingest.kafka` 설정)를 그린다. 옛 `ingester` 부품이 없을 수 있고, 업그레이드 절에 '3.0.0: ingester 쓰기 경로 교체·MinIO 하위 차트 제거', '4.0.0: 파드 `runAsNonRoot`·seccomp RuntimeDefault'가 있다. 곧 repoURL·판만 바꾸는 일이 아니라 **값 키(ingester·traces.kafka·overrides 자리)가 바뀔 수 있다**. 1.61.3에서 옮기는 안내는 README에 없었다(`UPGRADE.md`는 읽지 못함).
+
+## 범위와 바꿀 파일
+
+1. `tempo/application.yaml`: `sources[0].repoURL`을 `https://grafana-community.github.io/helm-charts`로, `chart`·`targetRevision`을 확인한 새 판으로 고정. 머리 주석의 'deprecated…T4에서 결정'을 '2026-12 grafana-community로 이전한 차트를 쓴다'로 바꾼다.
+2. `tempo/values.yaml`: 새 차트 스키마에 맞게 키를 옮긴다(ingester → live-store·block-builder, Kafka 수신을 차트가 그리는 `ingest` 쪽으로, 이미지 태그 덮어쓰기 주석 정리). 값의 뜻(Kafka 주제·S3 버킷·보존 336h·Mimir `raw` 원격 쓰기·processors·관측 풀 배치·priorityClass)은 `config.yaml` 정본 그대로다. 정본 `config.yaml`은 바꾸지 않는다.
+3. `tools/ci/f01-9-t3.test.mjs`: Tempo 시험 단언 갱신(아래 시험). Loki·Grafana 단언은 건드리지 않는다.
+4. 문서: `docs/review/plans/F-01-9.md` 215·218줄·`docs/runbooks/RB-09.md`의 Tempo 차트 판 언급이 있으면 새 값으로(impl이 grep, 정본 문서 `docs/observability.md`·ADR은 판을 적지 않으면 그대로). Grafana 차트(`grafana/grafana` 10.5.15)의 deprecated는 이 묶음 밖이다(열린 질문 3).
+
+## 시험(node --test, `tools/ci/f01-9-t3.test.mjs`, 이름 규칙 `OPS-080 T3 …`에 세부 번호)
+
+| 번호 | 이름(안) | 단언 |
+|---|---|---|
+| T3-⑥① | `OPS-080 T3 ⑥① Tempo Application은 grafana-community 저장소의 tempo-distributed 새 판을 고정한다` | `repoURL === 'https://grafana-community.github.io/helm-charts'`, `chart === 'tempo-distributed'`, `targetRevision`은 `X.Y.Z` 정확한 판(범위·latest 금지)이고 1.x가 아니다(옛 판 1.61.3 아님). 나머지 Application 공통 단언(project·destination·자동 동기화·values ref)은 기존 `application()` 헬퍼를 쓴다 |
+| T3-⑥② | `OPS-080 T3 ⑥② 운영 Tempo 파일에 deprecated 저장소·옛 판이 남지 않는다` | `tempo/application.yaml`·`values.yaml` 문자열에 `grafana.github.io/helm-charts`·`1.61.3`·'deprecated' 안내문이 없다. Loki·Grafana Application은 옛 저장소를 그대로 쓰는 것을 허용(범위 밖) |
+| T3-⑥③ | `OPS-080 T3 ⑥③ Tempo 값은 새 차트 스키마 키로 정본 config.yaml과 같다` | 기존 Tempo 단언(Kafka 주제·S3·보존 336h·remote_write·processors·compactor 1·priorityClass·관측 풀)을 새 키 자리로 다시 쓴다. 옛 `ingester`·옛 키가 남으면 실패. 새 차트 `values.yaml`을 정적으로 읽을 수 있으면(저장소에 차트 사본을 넣지 않으므로 불가) 키 존재 대조는 ⑥④로 미룬다 |
+| T3-⑥④ | `OPS-080 T3 ⑥④ helm lint·template이 0이고 새 차트 스키마 검증을 지난다` | 수단은 아래. helm이 없으면 이 시험은 `skip`이 아니라 환경 변수 `PEAKET_HELM_BIN` 없을 때 건너뜀 표시 대신 **실패 대신 정적 ⑥①~③만 필수**로 하고, ⑥④는 impl이 한 번 돌려 '시험 결과'에 인용한다(시험 파일에 외부 내려받기를 넣지 않는다 — 시험은 다운로드 없이 파일만 읽는다는 T3 원칙) |
+
+## 정적 검사 수단
+
+- 로컬에 `helm`이 없다. 2026-12-02에는 `helm lint`/`helm template`을 내려받은 차트에 `values.yaml`로 돌렸다고만 적혀 있고(`F-01-9.md` 214~215줄) **어떤 helm 바이너리·이미지를 썼는지는 기록이 없다**.
+- 안: 공식 이미지 `alpine/helm`(또는 helm 공식 릴리스 바이너리)로 `helm repo add grafana-community https://grafana-community.github.io/helm-charts` → `helm pull`/`helm lint`/`helm template -f deploy/platform/observability/tempo/values.yaml`. 새 이미지·바이너리 받기는 **감독 확인 필요**(열린 질문 2). Docker로 돌리면 먼저 `bash D:/ticketpass-locks/lock.sh take docker wave3-small-F-01-9-tempo`, 끝나면 drop. 이 plan 단계는 Docker를 쓰지 않았다.
+- 시험(⑥①~③)은 helm 없이 파일만 읽는 정적 검사라 CI에서도 돈다.
+
+## 완료 정의
+
+- ⑥①~③이 새 값에서 통과, 기존 Loki·Grafana 시험(5개 중 나머지)도 그대로 통과(`node --test tools/ci/f01-9-t3.test.mjs`).
+- helm lint/template 0을 한 번 돌려 판·명령·결과를 '시험 결과'에 적었거나, 못 돌린 까닭과 감독 결정을 적었다.
+- `node tools/ci/ledger.mjs --batch F-01-9 --require` 빈칸 0(V-T50 ⑧⑨ 자동 시험 그대로), `python tools/doc-check/check_all.py` 통과.
+- 문서·주석에 'deprecated 차트' 문장이 Tempo에 대해 남지 않는다.
+
+## 실패 확인
+
+시험을 쓴 뒤 구현 전 트리에서 ⑥①(저장소·판이 옛 값), ⑥②(옛 저장소·1.61.3·deprecated 문장 있음), ⑥③(옛 `ingester` 키가 있음)이 **각각 새 단언 때문에** 실패해야 한다. 기존 Loki·Grafana 시험은 통과해야 한다. 다른 이유(문법·파일 없음)로 실패하면 시험이 틀린 것이다.
+
+## 감독에게(열린 질문)
+
+1. 새 차트 판이 아직 미확인이다. 새 차트가 Tempo 3 쓰기 경로로 바뀌어 값 키가 크게 다르면(ingester 제거 등), 이 묶음이 값 재작성까지 포함해 크다. 판 선택(3.x냐 4.x냐)·지금 정본 `config.yaml`(distributor Kafka 수신) 유지가 가능한지 impl 전에 확인해야 한다. 정본(`docs/observability.md`)을 바꿔야 하면 ADR-0435를 쓴다.
+2. 새 외부 받기(helm 바이너리 또는 `alpine/helm` 이미지, grafana-community 차트)를 허락하는가? 없으면 정적 시험 ⑥①~③까지만 하고 ⑥④는 미실행으로 남긴다.
+3. `grafana/grafana` 10.5.15도 같은 이전 대상일 가능성이 높다(이 묶음은 Tempo만). 별도 묶음으로 할지.
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+|---|---|---|---|---|
+| plan | claude-wave3-small-ops080-plan | claude-sonnet-5-5 | 2026-12-05 | 2026-12-05 |
+| test | 예정 | 예정 | | |
+| review | 예정 | 예정 | | |
+| impl | 예정 | 예정 | | |
+
+## 리뷰
+
