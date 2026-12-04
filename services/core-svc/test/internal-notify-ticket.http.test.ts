@@ -3,37 +3,24 @@
 // 변수에 이메일·공개키·keyId가 없고, 정의 밖 칸은 422인지 본다. 문안(제목·본문·링크)은 정본 글에서 적고 워커가 실제로 보낸 메일·푸시를 풀어 본다.
 // 바꿔 끼우는 것은 메일·푸시 대행사(Fake*Transport, 짝 가짜)·수신자 찾기(MemoryRecipientDirectory)·알림 저장소(MemoryFanNotifyStore, Drizzle의 짝 가짜)·시계다.
 import 'reflect-metadata';
-import { createDecipheriv, hkdfSync, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { createService, fakeClock } from '@peaket/platform';
 import { afterEach, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { FakeMailTransport, FakePushTransport, FanNotificationWorker, MemoryFanNotifyStore, MemoryRecipientDirectory, type FanNotifyWiring } from '../src/modules/notify/index.js';
 import { FakeIdentity, quiet } from './support.js';
-import { OPTOUT_KEY, pushKeyPair, vapidKeys } from './fan-notify-support.js';
+import { OPTOUT_KEY, pushKeyPair, rfc8291Decrypt, vapidKeys } from './fan-notify-support.js';
 
 /** 등록 시각: 2026-11-23 23:47 KST(밤, 거래·안전 알림은 밤에도 보낸다 §7.2) */
 const REGISTERED_AT = Date.parse('2026-11-23T14:47:31.000Z');
 const INTERNAL_TOKEN = 'f051-core-internal-9b2e';
 const TITLE = '티켓 입장 키를 새 휴대폰에 등록했습니다';
 
-/** RFC 8291 aes128gcm 본문을 구독 개인키로 푼다(push-crypto.test.ts와 같은 방법) */
-function decrypt(body: Buffer, ua: ReturnType<typeof pushKeyPair>): string {
-  const salt = body.subarray(0, 16);
-  const idlen = body.readUInt8(20);
-  const asPublic = body.subarray(21, 21 + idlen);
-  const ciphertext = body.subarray(21 + idlen);
-  const shared = ua.privateKey.computeSecret(asPublic);
-  const uaPublic = Buffer.from(ua.p256dh, 'base64url');
-  const authInfo = Buffer.concat([Buffer.from('WebPush: info\0'), uaPublic, asPublic]);
-  const ikm = Buffer.from(hkdfSync('sha256', shared, Buffer.from(ua.auth, 'base64url'), authInfo, 32));
-  const prk = Buffer.from(hkdfSync('sha256', ikm, salt, Buffer.alloc(0), 32));
-  const cek = Buffer.from(hkdfSync('sha256', prk, Buffer.alloc(0), Buffer.from('Content-Encoding: aes128gcm\0'), 16));
-  const nonce = Buffer.from(hkdfSync('sha256', prk, Buffer.alloc(0), Buffer.from('Content-Encoding: nonce\0'), 12));
-  const decipher = createDecipheriv('aes-128-gcm', cek, nonce);
-  decipher.setAuthTag(ciphertext.subarray(-16));
-  const plain = Buffer.concat([decipher.update(ciphertext.subarray(0, -16)), decipher.final()]);
-  return plain.subarray(0, plain.length - 1).toString('utf8');
-}
+/**
+ * RFC 8291 aes128gcm 본문을 구독 개인키로 푼다. 제품과 같은 유도를 따라 쓰던 것을 RFC 8188 §2.2 유도(시험 쪽 기준 rfc8291Decrypt,
+ * RFC 8291 부록 A로 확인됨)로 바꿨다(kind 2차 창 결함 A, 2026-12-04). 제품 유도가 틀리면 여기서 인증 태그 오류로 실패한다
+ */
+const decrypt = (body: Buffer, ua: ReturnType<typeof pushKeyPair>): string => rfc8291Decrypt(body, ua);
 
 const opened: Awaited<ReturnType<typeof createService>>[] = [];
 afterEach(async () => {
