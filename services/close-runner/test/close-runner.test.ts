@@ -254,3 +254,77 @@ describe('회차 기준 자료 파일 싣기(analytics §3.2)', () => {
     expect(insert.settings).toMatchObject({ input_format_skip_unknown_fields: 0, input_format_allow_errors_num: 0 });
   });
 });
+
+// A-T8(F-04-5 OPS-230 남은 몫): 마감마다 실시간 표(rt.v_cumulative)와 골드를 견줘 어긋난 퍼널 지표를 판정 보류로 넘긴다(analytics §4.4).
+// src/realtime-diff.ts는 구현 담당이 만든다. 아직 없으면 이 describe의 시험만 실패하도록 실행 때 불러온다(타입 검사는 모듈 없이도 통과한다).
+// 계획이 정한 모양: compareRealtime(rt, gold, tolerance = 0.001) → { failed, detail }. rt·gold는 rt.v_cumulative의 지표 이름(sold_seats·sales_amount·funnel_admitted …)을 키로 한 Map이다.
+interface RealtimeDiffModule {
+  compareRealtime(rt: ReadonlyMap<string, number>, gold: ReadonlyMap<string, number>, tolerance?: number): { failed: string[]; detail: string };
+}
+async function loadRealtimeDiff(): Promise<RealtimeDiffModule> {
+  const path = '../src/realtime-diff.js';
+  return (await import(path)) as RealtimeDiffModule;
+}
+const counts = (o: Record<string, number>) => new Map(Object.entries(o));
+
+describe('실시간 대비 대조(analytics §4.4, A-T8)', () => {
+  const same = { sold_seats: 2, sales_amount: 200_000, funnel_admitted: 100_000, funnel_first_hold: 90_000, funnel_payment_accepted: 81_000, funnel_approved: 80_000, funnel_issued: 80_000 };
+
+  it('A-T8 ① 실시간 표의 입장이 골드보다 0.2% 적으면 그 퍼널 지표가 판정 보류 목록에 오르고, 0.1% 이내면 비어 있다', async () => {
+    const { compareRealtime } = await loadRealtimeDiff();
+    const miss = compareRealtime(counts({ ...same, funnel_admitted: 99_800 }), counts(same));
+    expect(miss.failed).toEqual(['admission_to_purchase_rate']);
+    expect(miss.detail).toContain('99800');
+    expect(miss.detail).toContain('100000');
+    expect(compareRealtime(counts({ ...same, funnel_admitted: 99_950 }), counts(same)).failed).toEqual([]);
+    expect(compareRealtime(counts(same), counts(same))).toMatchObject({ failed: [] });
+  });
+
+  it('A-T8 ② 판매 좌석·판매 금액은 차이 0일 때만 통과한다(퍼널 허용 오차가 적용되지 않는다)', async () => {
+    const { compareRealtime } = await loadRealtimeDiff();
+    expect(compareRealtime(counts(same), counts(same)).failed).toEqual([]);
+    expect(compareRealtime(counts({ ...same, sold_seats: 1 }), counts(same)).failed).toEqual(['sold_seats']);
+    // 0.0001% 차이도 판매 금액은 통과하지 못한다
+    expect(compareRealtime(counts({ ...same, sales_amount: 100_000_000 }), counts({ ...same, sales_amount: 100_000_001 })).failed).toEqual(['sales_amount']);
+    // 판매 좌석은 같고 입장만 0.2% 적으면 판매 좌석은 목록에 없다(A-T8: 판매 좌석 차이는 0)
+    expect(compareRealtime(counts({ ...same, funnel_admitted: 99_800 }), counts(same)).failed).not.toContain('sold_seats');
+  });
+
+  describe('마감 단계마다 대조해 dbt에 넘긴다', () => {
+    const task = (stage: 'R0' | 'R1' | 'R2') => ({ eventId: E, stage, kind: 'STAGE' as const, due: new Date() });
+    // rt.v_cumulative 질의에는 지표 줄을, 그 밖(골드 읽기)에는 한 줄짜리 합계를 준다. 골드 쪽 열 이름은 fct_event_summary·fct_funnel_cohort의 열이다
+    const answer = (rt: Record<string, number>) => (sql: string): unknown[] => {
+      if (sql.includes('rt.v_cumulative')) return Object.entries(rt).map(([metric, value]) => ({ metric, dim: '', value: String(value) }));
+      return [{ sold_seats: '2', sales_amount: '200000', admitted: '100000', first_hold: '90000', payment_accepted: '81000', approved: '80000', issued: '80000' }];
+    };
+    const run = async (stage: 'R0' | 'R1' | 'R2', rt: Record<string, number>) => {
+      const { ch, inserts } = fakeCh(answer(rt));
+      const calls: string[][] = [];
+      const dbt: DbtExec = async (args) => {
+        calls.push([...args]);
+        return { code: 0, tail: '', timedOut: false };
+      };
+      const out = await runTask({ ch, dbt, now: () => new Date('2026-07-06T01:05:00Z'), newRunId: () => R, holidays: new Set(), log: () => {} }, task(stage), null, null);
+      return { out, calls, inserts };
+    };
+
+    it('A-T8 ③ R0·R1·R2마다 퍼널이 0.2% 누락이면 그 지표 코드를 이어 붙여 지표 빌드의 quality_failed로 넘기고 차이를 detail·실행 기록에 남긴다', async () => {
+      for (const stage of ['R0', 'R1', 'R2'] as const) {
+        const { out, calls, inserts } = await run(stage, { ...same, funnel_admitted: 99_800 });
+        expect(calls.map((c) => c[0]), stage).toEqual(['build', 'build', 'run-operation']);
+        expect(JSON.parse(calls[1]!.at(-1)!).quality_failed, stage).toEqual(['admission_to_purchase_rate']);
+        expect(out, stage).toMatchObject({ result: 'DONE', qualityFailed: ['admission_to_purchase_rate'] });
+        expect(out.detail, stage).toContain('99800');
+        expect(out.detail, stage).toContain('100000');
+        expect(JSON.parse(inserts.find((i) => i.table === 'gold.close_run_log')!.body)).toMatchObject({ quality_failed: ['admission_to_purchase_rate'] });
+      }
+    });
+
+    it('A-T8 ③ 실시간 표와 골드가 같으면 quality_failed는 비어 있고 판은 바뀐다', async () => {
+      const { out, calls } = await run('R1', same);
+      expect(JSON.parse(calls[1]!.at(-1)!).quality_failed ?? []).toEqual([]);
+      expect(out).toMatchObject({ result: 'DONE', qualityFailed: [] });
+      expect(calls.at(-1)![0]).toBe('run-operation');
+    });
+  });
+});

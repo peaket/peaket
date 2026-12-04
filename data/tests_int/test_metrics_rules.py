@@ -22,7 +22,7 @@ OPEN = datetime(2026, 8, 1, 11, 0, tzinfo=timezone.utc)
 E1, E2, E3, L1 = (str(uuid.uuid4()) for _ in range(4))
 MEDIUM_OTHERS = [str(uuid.uuid4()) for _ in range(9)]
 SMALL = [str(uuid.uuid4()) for _ in range(4)]
-RUN1, RUN2, RUN3, RUN4 = (str(uuid.uuid4()) for _ in range(4))
+RUN1, RUN2, RUN3, RUN4, RUN5 = (str(uuid.uuid4()) for _ in range(5))
 COLS = ['event_id', 'event_key', 'record', 'occurred_at', 'key_version', 'schema_id', 'payload', 'kafka_topic', 'kafka_partition', 'kafka_offset', 'kafka_ts']
 
 
@@ -52,6 +52,12 @@ class MetricsRules(unittest.TestCase):
             for s in statements(f.read_text(encoding='utf-8')):
                 cls.ch.command(s)
         cls.seed()
+        # 판 둘(RUN1·RUN2)을 한 번만 만들어 시험들이 나눠 읽는다(시험마다 다시 만들면 1분 30초가 몇 배로 는다)
+        cls.dbt('seed', run_id=RUN1)
+        cls.dbt('build', run_id=RUN1)
+        cls.swap_all(RUN1)
+        cls.dbt('build', run_id=RUN2)
+        cls.swap_all(RUN2)
 
     @classmethod
     def tearDownClass(cls):
@@ -139,8 +145,9 @@ class MetricsRules(unittest.TestCase):
         cls.event(L1, 'LARGE', {'S': 10})
         cls.sessions(L1, 10, 9)
 
-    def dbt(self, *args: str, run_id: str, stage: str = 'R1', event_id: str | None = None, quality_failed: list[str] | None = None):
-        env = {**os.environ, 'PYTHONUTF8': '1', 'PEAKET_ANALYTICS_CLICKHOUSE_HOST': '127.0.0.1', 'PEAKET_ANALYTICS_CLICKHOUSE_PORT': str(self.port),
+    @classmethod
+    def dbt(cls, *args: str, run_id: str, stage: str = 'R1', event_id: str | None = None, quality_failed: list[str] | None = None):
+        env = {**os.environ, 'PYTHONUTF8': '1', 'PEAKET_ANALYTICS_CLICKHOUSE_HOST': '127.0.0.1', 'PEAKET_ANALYTICS_CLICKHOUSE_PORT': str(cls.port),
                'PEAKET_ANALYTICS_CLICKHOUSE_USER': USER, 'PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD': PASSWORD}
         v = json.dumps({'event_id': event_id, 'run_id': run_id, 'stage': stage, 'quality_failed': quality_failed or []})
         r = subprocess.run([DBT, *args, '--profiles-dir', '.', '--vars', v], cwd=DATA, env=env, capture_output=True, text=True, encoding='utf-8')
@@ -148,10 +155,11 @@ class MetricsRules(unittest.TestCase):
             raise AssertionError(f'dbt {" ".join(args)} 실패\n{r.stdout[-6000:]}\n{r.stderr[-2000:]}')
         return r
 
-    def swap_all(self, run_id: str):
+    @classmethod
+    def swap_all(cls, run_id: str):
         # 회차 17개의 현재 판을 한 번에 바꾼다(swap_current_run 매크로와 같은 줄을 넣는다. 매크로 자체는 test_dbt_models가 본다)
         now = datetime.now(timezone.utc)
-        self.ch.insert('gold.current_run', [[e, run_id, now] for e in [E1, E2, E3, L1, *MEDIUM_OTHERS, *SMALL]], column_names=['event_id', 'run_id', 'switched_at'])
+        cls.ch.insert('gold.current_run', [[e, run_id, now] for e in [E1, E2, E3, L1, *MEDIUM_OTHERS, *SMALL]], column_names=['event_id', 'run_id', 'switched_at'])
 
     def q(self, sql: str):
         return self.ch.query(sql).result_rows
@@ -162,13 +170,8 @@ class MetricsRules(unittest.TestCase):
         self.assertEqual(len(rows), 1, (e, run, rule_id))
         return dict(zip(cols, rows[0]))
 
-    def test_1_rules_baseline_quality_views(self):
-        self.dbt('seed', run_id=RUN1)
-        self.dbt('build', run_id=RUN1)
-        self.swap_all(RUN1)
-        self.dbt('build', run_id=RUN2)
-        self.swap_all(RUN2)
-
+    def test_1_rules_baseline_a_t11(self):
+        """A-T11 입장 900명 회차의 전환율 규칙은 판정 보류(표본 부족)이고, 같은 규모 기준선·매진 소요·등급별 매진 시각 규칙이 판정된다"""
         # 규칙 18개가 회차마다 한 줄씩
         rules = yaml.safe_load((DATA / 'models' / 'metrics' / 'rules.yml').read_text(encoding='utf-8'))['models'][0]['config']['meta']['rules']
         self.assertEqual(len(rules), 18)
@@ -198,13 +201,18 @@ class MetricsRules(unittest.TestCase):
         self.assertEqual(self.rule(E1, RUN2, 'cs_count')['hold_reason'], 'NOT_FINAL')
         self.assertEqual(self.rule(E1, RUN2, 'hold_conflict_rate')['hold_reason'], 'SAMPLE_SHORT')
 
-        # A-T25: 실버에서 두 시도의 seatIds가 같고 진 시도에도 좌석 번호가 남는다. F4 패배율(직접 선택) = 1/2, 좌석 단위로 셀 수 있다
+    def test_2_race_seat_ids_a_t25(self):
+        """A-T25 같은 좌석을 두 세션이 거의 같은 때 직접 선택하면 실버에서 두 시도의 seatIds가 같고 진 시도에도 좌석 번호가 남는다"""
+        # 실버에서 두 시도의 seatIds가 같고 진 시도에도 좌석 번호가 남는다. F4 패배율(직접 선택) = 1/2, 좌석 단위로 셀 수 있다
         race = self.q(f"SELECT result, seat_ids FROM silver.slv_hold_attempt WHERE event_id = '{E1}' AND purchase_session_ref IN ('race-a', 'race-b') ORDER BY result")
         self.assertEqual(race, [('CONFLICT', ['S-3']), ('HELD', ['S-3'])])
         self.assertEqual(self.q(f"SELECT count() FROM silver.slv_hold_attempt ARRAY JOIN seat_ids AS seat WHERE event_id = '{E1}' AND seat = 'S-3'")[0][0], 2)
         pick = self.q(f"SELECT value, numerator, denominator FROM gold.mtr_event_metric WHERE event_id = '{E1}' AND metric = 'hold_conflict_rate' AND dim = 'PICK'")
         self.assertEqual(pick, [(0.5, 1.0, 2.0)])
 
+    def test_3_quality_dictionary_views(self):
+        # 품질 검사·지표 사전·수요 예측 오차·현재 판 지표 뷰(F-04-5 빠른 길). 장부 ID를 단 시험이 아니라 이름(독스트링)을 두지 않는다
+        c = self.rule(E1, RUN2, 'admission_to_purchase_rate')
         # 품질: E3의 시각 순서 위반 세션 1개는 격리(F3 입장 49), 검사는 WARN이고 판정을 막지 않는다
         self.assertEqual(self.q(f"SELECT status, failed_count FROM gold.mtr_data_quality WHERE event_id = '{E3}' AND check_name = 'time_order'"), [('WARN', 1)])
         self.assertEqual(self.q(f"SELECT denominator FROM gold.mtr_event_metric WHERE event_id = '{E3}' AND metric = 'admission_to_purchase_rate'"), [(49.0,)])
@@ -239,8 +247,9 @@ class MetricsRules(unittest.TestCase):
               f"입장 900 → HOLD(SAMPLE_SHORT); 소형 n=3 RANGE·WEAK, 대형 n=0 NONE; 매진 25분 → HIT; 등급 차이 1.0 → HIT; "
               f"지표 {len(names)}개(번호 1~31) 모두 있음, 원천 없음 {len(none)}개")
 
-    def test_2_quality_failure_and_not_final(self):
-        # A-T20 ③: 마감 실행기가 전환율의 바깥 품질 검사 실패를 넘기면 그 규칙은 판정 보류(데이터 품질 실패)
+    def test_4_quality_failure_and_not_final_a_t20(self):
+        """A-T20 ③ 품질 검사가 실패한 지표의 규칙은 판정 보류(데이터 품질 실패)이고 같은 판의 다른 규칙은 그대로 판정된다"""
+        # 마감 실행기가 전환율의 바깥 품질 검사 실패를 넘기면 그 규칙은 판정 보류(데이터 품질 실패)
         self.dbt('build', '--select', '+fct_rule_check', run_id=RUN3, event_id=E1, quality_failed=['admission_to_purchase_rate'])
         c = self.rule(E1, RUN3, 'admission_to_purchase_rate')
         self.assertEqual((c['verdict'], c['hold_reason']), ('HOLD', 'QUALITY_FAILED'))
@@ -255,6 +264,23 @@ class MetricsRules(unittest.TestCase):
         # 현재 판은 RUN2 그대로라 지표 뷰는 바뀌지 않는다(판 바꾸기 전, analytics §4.1)
         self.assertEqual(self.q(f"SELECT DISTINCT run_id FROM gold.mtr_rule_check WHERE event_id = '{E1}'"), [(RUN2,)])
         print('[F-04-5] 바깥 품질 실패 → 전환율 HOLD(QUALITY_FAILED), 매진 소요는 HIT 그대로; R0 → 전환율 HOLD(NOT_FINAL), 매진 소요 HIT(잠정)')
+
+    def test_5_funnel_miss_holds_that_rule_and_seats_stay_a_t8(self):
+        """A-T8 ④ 퍼널 0.2% 누락 주입 → 그 지표 규칙은 판정 보류, 판매 좌석 차이는 0"""
+        # 마감 실행기는 실시간 표와 골드의 퍼널 차이가 0.1%를 넘으면(0.2% 누락) 그 퍼널 지표(입장 → 구매 전환율) 코드를 quality_failed로 넘긴다.
+        # 판매 좌석은 차이가 0이라 목록에 없다. 여기서는 그렇게 넘어온 R1 빌드가 DB에서 어떻게 보이는지만 증명한다(대조 자체는 close-runner 단위 시험 A-T8 ①~③)
+        self.dbt('build', '--select', '+fct_rule_check', run_id=RUN5, event_id=E1, quality_failed=['admission_to_purchase_rate'])
+        c = self.rule(E1, RUN5, 'admission_to_purchase_rate')
+        self.assertEqual((c['verdict'], c['hold_reason']), ('HOLD', 'QUALITY_FAILED'))
+        ext = self.q(f"SELECT status, affects FROM gold.quality_check WHERE event_id = '{E1}' AND run_id = '{RUN5}' AND check_name = 'external'")
+        self.assertEqual(ext, [('FAIL', ['admission_to_purchase_rate'])])
+        # 판매 좌석은 목록에 없다: 어느 검사도 sold_seats에 영향을 주지 않고, 판매 좌석 값은 현재 판(RUN2)과 같다(차이 0)
+        self.assertEqual(self.q(f"SELECT count() FROM gold.quality_check ARRAY JOIN affects AS a WHERE event_id = '{E1}' AND run_id = '{RUN5}' AND a = 'sold_seats' AND status = 'FAIL'")[0][0], 0)
+        sold = lambda run: self.q(f"SELECT sold_seats FROM gold.fct_event_summary WHERE event_id = '{E1}' AND run_id = '{run}'")
+        self.assertEqual(sold(RUN5), sold(RUN2))
+        self.assertEqual(len(sold(RUN5)), 1)
+        # 다른 지표 규칙은 그대로 판정된다
+        self.assertEqual(self.rule(E1, RUN5, 'sold_out_minutes')['verdict'], 'HIT')
 
 
 if __name__ == '__main__':
