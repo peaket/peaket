@@ -20,6 +20,7 @@ import {
   codeArea,
   ASVS_DEFAULT_AREA,
   gradeOf,
+  isTestFile,
 } from './ledger.mjs';
 import * as ledger from './ledger.mjs';
 import { tempDir } from './git-fixture.mjs';

@@ -7,6 +7,7 @@ import { reconcile } from '../src/accuracy.js';
 import { ClickHouseError, type ClickHouse } from '../src/clickhouse.js';
 import { checkVars, type DbtExec, factsArgs, metricsArgs, swapArgs } from '../src/dbt.js';
 import { loadIntakeDir, REF_MAX_BYTES } from '../src/intake.js';
+import { compareRealtime } from '../src/realtime-diff.js';
 import { runTask } from '../src/runner.js';
 import { nextBusinessDay10Kst, parseHolidayCalendar, planTasks, stageTimes } from '../src/schedule.js';
 import { statisticsFromEnv, type CloseStatistics } from '../src/statistics.js';
@@ -116,6 +117,20 @@ describe('한 회차 처리(analytics §4.1·§4.2)', () => {
       if (sql.includes('FROM gold.fct_sales_daily')) return [{ pg: 'TOSS', amount: '300001' }];
       if (sql.includes('FROM gold.fct_refund_daily')) return [{ amount: '0' }];
       if (sql.includes('stg_settlement_event')) return [{ pg: 'TOSS', sales: '300000', refund: '0' }];
+      // 이 시험은 정산 대조(A-T9)를 본다. 실시간 대조(A-T8)가 끼지 않게 실시간 표와 골드가 같은 값을 돌려준다(빈 답은 fail-closed로 보류 코드를 더한다)
+      if (sql.includes('rt.v_cumulative')) {
+        return [
+          { metric: 'sold_seats', dim: '', value: '2' },
+          { metric: 'sales_amount', dim: '', value: '200000' },
+          { metric: 'funnel_admitted', dim: '', value: '100000' },
+          { metric: 'funnel_first_hold', dim: '', value: '90000' },
+          { metric: 'funnel_payment_accepted', dim: '', value: '81000' },
+          { metric: 'funnel_approved', dim: '', value: '80000' },
+          { metric: 'funnel_issued', dim: '', value: '80000' },
+        ];
+      }
+      if (/FROM\s+gold\.fct_event_summary/.test(sql)) return [{ sold_seats: '2', sales_amount: '200000' }];
+      if (/FROM\s+gold\.fct_funnel_cohort/.test(sql)) return [{ admitted: '100000', first_hold: '90000', payment_accepted: '81000', approved: '80000', issued: '80000' }];
       return [];
     });
     const calls: string[][] = [];
@@ -256,23 +271,14 @@ describe('회차 기준 자료 파일 싣기(analytics §3.2)', () => {
 });
 
 // A-T8(F-04-5 OPS-230 남은 몫): 마감마다 실시간 표(rt.v_cumulative)와 골드를 견줘 어긋난 퍼널 지표를 판정 보류로 넘긴다(analytics §4.4).
-// src/realtime-diff.ts는 구현 담당이 만든다. 아직 없으면 이 describe의 시험만 실패하도록 실행 때 불러온다(타입 검사는 모듈 없이도 통과한다).
 // 계획이 정한 모양: compareRealtime(rt, gold, tolerance = 0.001) → { failed, detail }. rt·gold는 rt.v_cumulative의 지표 이름(sold_seats·sales_amount·funnel_admitted …)을 키로 한 Map이다.
-interface RealtimeDiffModule {
-  compareRealtime(rt: ReadonlyMap<string, number>, gold: ReadonlyMap<string, number>, tolerance?: number): { failed: string[]; detail: string };
-}
-async function loadRealtimeDiff(): Promise<RealtimeDiffModule> {
-  const path = '../src/realtime-diff.js';
-  return (await import(path)) as RealtimeDiffModule;
-}
 const counts = (o: Record<string, number>) => new Map(Object.entries(o));
 
 describe('실시간 대비 대조(analytics §4.4, A-T8)', () => {
   const same = { sold_seats: 2, sales_amount: 200_000, funnel_admitted: 100_000, funnel_first_hold: 90_000, funnel_payment_accepted: 81_000, funnel_approved: 80_000, funnel_issued: 80_000 };
 
   it('A-T8 ① 실시간 표의 입장이 골드보다 0.2% 적으면 그 퍼널 지표가 판정 보류 목록에 오르고, 0.1% 이내면 비어 있다', async () => {
-    const { compareRealtime } = await loadRealtimeDiff();
-    const miss = compareRealtime(counts({ ...same, funnel_admitted: 99_800 }), counts(same));
+        const miss = compareRealtime(counts({ ...same, funnel_admitted: 99_800 }), counts(same));
     expect(miss.failed).toEqual(['admission_to_purchase_rate']);
     expect(miss.detail).toContain('99800');
     expect(miss.detail).toContain('100000');
@@ -292,8 +298,7 @@ describe('실시간 대비 대조(analytics §4.4, A-T8)', () => {
     ['실시간 0 · 골드 5', 0, 5, ['admission_to_purchase_rate']],
     ['실시간 5 · 골드 0', 5, 0, ['admission_to_purchase_rate']],
   ] as const)('A-T8 ① 퍼널 경계: %s', async (_name, rtValue, goldValue, expected) => {
-    const { compareRealtime } = await loadRealtimeDiff();
-    const withValue = (base: Record<string, number>, v: number | undefined) => {
+        const withValue = (base: Record<string, number>, v: number | undefined) => {
       const { funnel_admitted: _drop, ...rest } = base;
       return counts(v === undefined ? rest : { ...rest, funnel_admitted: v });
     };
@@ -301,16 +306,14 @@ describe('실시간 대비 대조(analytics §4.4, A-T8)', () => {
   });
 
   it('A-T8 ① 허용 오차 인자를 주면 그 값으로 가르고, 퍼널 칸 둘이 함께 어긋나도 같은 지표 코드는 한 번만 오른다', async () => {
-    const { compareRealtime } = await loadRealtimeDiff();
-    expect(compareRealtime(counts({ ...same, funnel_admitted: 99_500 }), counts(same)).failed).toEqual(['admission_to_purchase_rate']);
+        expect(compareRealtime(counts({ ...same, funnel_admitted: 99_500 }), counts(same)).failed).toEqual(['admission_to_purchase_rate']);
     expect(compareRealtime(counts({ ...same, funnel_admitted: 99_500 }), counts(same), 0.01).failed).toEqual([]);
     // 승인 칸과 입장 칸이 모두 0.2% 어긋나도 전환율 지표 코드는 하나
     expect(compareRealtime(counts({ ...same, funnel_admitted: 99_800, funnel_approved: 79_840 }), counts(same)).failed).toEqual(['admission_to_purchase_rate']);
   });
 
   it('A-T8 ② 판매 좌석·판매 금액은 차이 0일 때만 통과한다(퍼널 허용 오차가 적용되지 않는다)', async () => {
-    const { compareRealtime } = await loadRealtimeDiff();
-    expect(compareRealtime(counts(same), counts(same)).failed).toEqual([]);
+        expect(compareRealtime(counts(same), counts(same)).failed).toEqual([]);
     expect(compareRealtime(counts({ ...same, sold_seats: 1 }), counts(same)).failed).toEqual(['sold_seats']);
     // 0.0001% 차이도 판매 금액은 통과하지 못한다
     expect(compareRealtime(counts({ ...same, sales_amount: 100_000_000 }), counts({ ...same, sales_amount: 100_000_001 })).failed).toEqual(['sales_amount']);
@@ -318,6 +321,14 @@ describe('실시간 대비 대조(analytics §4.4, A-T8)', () => {
     expect(compareRealtime(counts(same), counts({ ...same, sales_amount: 200_001 })).failed).toEqual(['sales_amount']);
     // 판매 좌석은 같고 입장만 0.2% 적으면 판매 좌석은 목록에 없다(A-T8: 판매 좌석 차이는 0)
     expect(compareRealtime(counts({ ...same, funnel_admitted: 99_800 }), counts(same)).failed).not.toContain('sold_seats');
+  });
+
+  // 정본 metrics.yml 4번 stage_conversion(dims first_hold·payment_accepted·approved·issued)은 단계별 전환이라 첫 홀드·결제 접수·발권 칸이 어긋나면 그 코드가 판정 보류에 오른다
+  it.each(['funnel_first_hold', 'funnel_payment_accepted', 'funnel_issued'] as const)('A-T8 ① %s가 골드보다 0.2% 적으면 단계별 전환 지표(stage_conversion)가 판정 보류에 오른다', (key) => {
+    const rt = counts({ ...same, [key]: same[key] * 0.998 });
+    const out = compareRealtime(rt, counts(same));
+    expect(out.failed).toEqual(['stage_conversion']);
+    expect(out.detail).toContain(key);
   });
 
   describe('마감 단계마다 대조해 dbt에 넘긴다', () => {
