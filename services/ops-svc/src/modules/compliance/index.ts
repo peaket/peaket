@@ -14,6 +14,26 @@ export { AuditCompliance } from './adapters/audit-compliance.js';
 export { UnavailableComplianceCore } from './adapters/unavailable-compliance-core.js';
 export { MemoryComplianceDocumentBlobs, PendingComplianceScanner } from './adapters/defaults.js';
 export { S3ComplianceDocumentBlobs } from './adapters/s3-compliance-document-blobs.js';
+export { AuthorityExtraction, type AuthorityExtractionDeps } from './application/authority-extraction.js';
+export { GrpcAuthorityIdentity } from './adapters/grpc-authority-identity.js';
+export { GrpcAuthorityPurchase } from './adapters/grpc-authority-purchase.js';
+export { GrpcAuthorityPayment } from './adapters/grpc-authority-payment.js';
+export { GrpcAuthorityCore } from './adapters/grpc-authority-core.js';
+export { AL_AUTHORITY_READER, ClickHouseAuthorityAccessLogs } from './adapters/clickhouse-authority-access-logs.js';
+export { complianceExtractionFromEnv, type ComplianceExtractionWiring } from './authority-extraction-wiring.js';
+export {
+  AUTHORITY_ROW_LIMIT,
+  AuthorityExtractionFailed,
+  type AuthorityExtractionLog,
+  type AuthorityExtractionResult,
+  type AuthorityPage,
+  type AuthorityQuery,
+  type AuthorityRow,
+  type AuthorityRowSource,
+  type AuthoritySources,
+  type AuthoritySubjectSource,
+} from './domain/authority-extract.js';
+export { AUTHORITY_SUBMISSION_SECTIONS, AUTHORITY_USE_LIMIT_NOTICE, buildAuthoritySubmissionCsv, type AuthoritySubmissionInput } from './domain/authority-submission.js';
 export * from './domain/compliance-notice.js';
 export * from './domain/data-request.js';
 export * from './domain/incident.js';

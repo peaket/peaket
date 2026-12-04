@@ -55,6 +55,13 @@ service:
     PEAKET_BOT_REVIEW_SOURCE: clickhouse
     PEAKET_ANALYTICS_CLICKHOUSE_URL: http://clickhouse.analytics.svc.cluster.local:8123
     PEAKET_ANALYTICS_CLICKHOUSE_USER: an_ops_reader
+    # 수사기관 자료 추출(F-03-8-ops, control-tower §9, 계획 docs/review/plans/F-03-8-ops.md §3.7 감독 결정 O-8): ops-svc가 자료 주인 넷과
+    # 접속기록 DB에서 승인된 범위를 모아 제출 파일(CSV)을 감사 버킷에 둔다. staging·prod·demo는 아래 설정이 하나라도 없으면 시작하지 않는다
+    # (local·ci는 경고하고 그 항목 셈·뽑기를 실패로 닫는다). 차트에 compliance 덩어리를 env로 옮기는 틀이 아직 없어 이름만 적는다(정리 목록).
+    #   PEAKET_IDENTITY_GRPC_URL·PEAKET_CORE_GRPC_URL(위), PEAKET_PURCHASE_GRPC_ADDR·PEAKET_PAYMENT_GRPC_ADDR(<워크로드>-grpc:50051, 환경 값이 넣는다)
+    #   PEAKET_ACCESS_LOG_CLICKHOUSE_URL: 접속기록 ClickHouse HTTP 주소(사용자는 코드 상수 al_authority_reader, 비밀 PEAKET_AL_AUTHORITY_READER_PASSWORD는 Secret)
+    #   PEAKET_COMPLIANCE_BUCKET·PEAKET_COMPLIANCE_KMS_KEY_ID: 제출 파일·법정 원본 버킷과 KMS 키(정본 docs/infra.md에 아직 없다, 값은 비움)
+    #   PEAKET_COMPLIANCE_S3_ENDPOINT: 흉내 S3 주소(local·ci만)
     # 내부 HTTP 공유 토큰 PEAKET_INTERNAL_TOKEN은 Secret에서 넣는다(비우면 로컬·CI처럼 검사를 끈다)
   resources:
     requests: { cpu: 100m, memory: 256Mi }

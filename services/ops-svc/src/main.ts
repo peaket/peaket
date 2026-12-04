@@ -9,7 +9,7 @@
 // staging·prod는 PEAKET_QUEUE_GRPC_URL·PEAKET_TRUST_GRPC_URL이 없으면 서비스를 만들기 전에 시작하지 않는다.
 import 'reflect-metadata';
 import { readFileSync } from 'node:fs';
-import { assertInternalGrpcToken, createDatabase, createExternalHttpClient, createHotRedis, createService, internalGrpcTokenFromEnv, loadLogPseudonymizer, reauthJtiStoreFromEnv, tenantRateLimitRedisUrlFromEnv } from '@peaket/platform';
+import { assertInternalGrpcToken, createDatabase, createExternalHttpClient, createHotRedis, createService, internalGrpcTokenFromEnv, loadLogPseudonymizer, reauthJtiStoreFromEnv, systemClock, tenantRateLimitRedisUrlFromEnv } from '@peaket/platform';
 import { startServiceControlSync } from '@peaket/platform/stream-worker';
 import { AppModule } from './app.module.js';
 import { GrpcControlTransport } from './adapters/grpc-control-sender.js';
@@ -33,7 +33,7 @@ import { NotificationTemplates, PromNotificationTemplateSignals } from './module
 import { NotificationTemplateReconcileJob } from './jobs/notification-template-reconcile.js';
 import { GrpcPurchasePriorityGrants, HttpPurchasePriorityGrants, HttpQueuePriorityGrantCopies } from './modules/priority/index.js';
 import { GrpcTicketScannerDevices } from './modules/scanner-devices/index.js';
-import { DrizzleComplianceRecords, HttpCoreCompliance } from './modules/compliance/index.js';
+import { complianceExtractionFromEnv, DrizzleComplianceRecords, HttpCoreCompliance } from './modules/compliance/index.js';
 import { HttpPayoutPaymentClient, JwksApprovalVerifier } from './modules/payouts/index.js';
 import { ApprovalLifecycle, HttpApprovalLifecyclePorts, LogApprovalAlerts, LogApprovalNotifier, TicketReclaimClient } from './modules/approvals/index.js';
 import { ApprovalTickJob } from './jobs/approval-tick.js';
@@ -366,6 +366,11 @@ const research = researchWiring.enabled
 const commandSignals = new PromCommandSignals();
 const auditSignals = new AuditSignals();
 const notificationTemplateSignals = new PromNotificationTemplateSignals();
+// 수사기관 자료 추출(F-03-8-ops): 자료 주인 넷 gRPC·접속기록 ClickHouse·제출 파일 S3. local·ci 밖에서 설정이 하나라도 없으면 여기서 시작하지 않는다
+const complianceExtraction = complianceExtractionFromEnv(process.env, {
+  clock: systemClock,
+  log: { info: (obj, msg) => service.logger.info(obj, msg), warn: (obj, msg) => service.logger.warn(obj, msg) },
+});
 const service = await createService({
   name: SERVICE,
   adminAuthz,
@@ -381,13 +386,12 @@ const service = await createService({
     approvals,
     adminAccounts: { identity: adminIdentity, ...(reauth ? { reauth } : {}), promoters: promoterDirectory },
     eventCancellations,
-    ...(coreUrl
-      ? {
-          compliance: {
-            core: new HttpCoreCompliance(createExternalHttpClient({ provider: 'core-svc', baseUrl: coreUrl, timeoutCapMs: 5_000 }), internalToken),
-          },
-        }
-      : {}),
+    compliance: {
+      ...(coreUrl ? { core: new HttpCoreCompliance(createExternalHttpClient({ provider: 'core-svc', baseUrl: coreUrl, timeoutCapMs: 5_000 }), internalToken) } : {}),
+      authorityData: complianceExtraction.counter,
+      authorityExtractor: complianceExtraction.extractor,
+      ...(complianceExtraction.documentBlobs ? { documentBlobs: complianceExtraction.documentBlobs } : {}),
+    },
     realtimeTable: realtimeTable.deps,
     fanLookup: {
       accounts: fanLookup.accounts,
@@ -455,6 +459,7 @@ if (!purchaseGrpcAddr) service.logger.warn({}, 'PEAKET_PURCHASE_GRPC_ADDR이 없
 if (!purchaseUrl && !purchaseGrpcAddr) service.logger.warn({}, 'PEAKET_PURCHASE_HTTP_URL·PEAKET_PURCHASE_GRPC_ADDR이 없어 EVENT_CANCEL 실행을 하지 않는다');
 if (!coreUrl) service.logger.warn({}, 'PEAKET_CORE_HTTP_URL이 없어 SCALE_CHANGE 실행을 하지 않는다');
 if (!coreGrpcUrl) service.logger.warn({}, 'PEAKET_CORE_GRPC_URL이 없어 core 화면용 사본(sup:rst·sup:far)을 보내지 않는다');
+if (complianceExtraction.missing.length > 0) service.logger.warn({ missing: complianceExtraction.missing }, '수사기관 자료 추출 원천·제출 파일 저장소 설정이 없어 그 항목의 셈·뽑기가 실패하고 승인은 APPROVED에 남는다(local·ci만 허락한다)');
 if (!wafIpSets) service.logger.warn({}, 'PEAKET_WAF_IPSET_V4·PEAKET_WAF_IPSET_V6이 없어 만료가 지난 명령 4를 AUTO_EXPIRED로 적지 않는다(ACKED 그대로)');
 if (!edgePorts) service.logger.warn({}, 'local·ci가 아니라서 명령 4 WAF 전송과 명령 6 엣지 저장소·CloudFront 설정 포트를 잇지 않았다(실제 어댑터는 F-09-4 미실행, 실행은 target-not-wired)');
 if (!coreUrl || !pgAssignmentCheck) service.logger.warn({}, 'PEAKET_CORE_HTTP_URL·PEAKET_PAYMENT_GRPC_ADDR이 없어 명령 12(PG_ASSIGN) 미리보기·접수·실행이 503이다');
@@ -626,6 +631,7 @@ process.once('SIGTERM', () => {
       pgAssignmentCheck?.close();
       pgSwitchResolver?.close();
       botReviewLabels?.close();
+      complianceExtraction.close();
       csAppealPorts.close();
       adminIdentity.close();
       adminAuthz.close();

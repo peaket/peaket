@@ -5,6 +5,7 @@
 // (openapi getOpsComplianceDocument 설명, docs/security/asvs/settlement.md 1.2.10과 같은 규칙).
 import { createHash } from 'node:crypto';
 import type { ComplianceAction } from './compliance-notice.js';
+import { csvCell } from './csv-cell.js';
 
 export const TAKEDOWN_REPORT_HEADER = ['구분', '통보 ID', '조치 ID', '조치 종류', '대상 게시물 ID', '조치 시각', '복원 시각', '처리자', '내용 지문'] as const;
 /** 같은 내용 자동 숨김처럼 사람이 아닌 시스템이 한 조치의 처리자 */
@@ -18,15 +19,8 @@ export interface TakedownReportInput {
   readonly reviews: readonly { readonly reviewId: string; readonly reason: 'NOTICE' | 'SAME_CONTENT'; readonly fingerprint: string; readonly hiddenAt: string; readonly restoredAt: string | null }[];
 }
 
-const FORMULA_LEAD = /^[=+\-@\t\r\0]/;
 /** 글자 차례(코드 단위). 지역 규칙을 타지 않아 같은 입력이면 같은 차례다 */
 const byCode = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
-/** 칸 하나: 수식으로 읽힐 첫 글자에 작은따옴표를 붙이고, 큰따옴표를 두 번 쓴 뒤 큰따옴표로 감싼다 */
-function cell(raw: string): string {
-  const guarded = FORMULA_LEAD.test(raw) ? `'${raw}` : raw;
-  return `"${guarded.replace(/"/g, '""')}"`;
-}
 
 /** 조치 결과서 CSV 바이트. 같은 입력이면 같은 바이트다(파일 SHA-256이 결과서의 해시가 된다) */
 export function buildTakedownReportCsv(input: TakedownReportInput): Uint8Array {
@@ -44,7 +38,7 @@ export function buildTakedownReportCsv(input: TakedownReportInput): Uint8Array {
   for (const r of reviews) {
     rows.push(['게시물 조치', noticeId, '', r.reason, r.reviewId, r.hiddenAt, r.restoredAt ?? '', r.reason === 'NOTICE' ? takedownActor : TAKEDOWN_REPORT_SYSTEM_ACTOR, r.fingerprint]);
   }
-  return new TextEncoder().encode(`${rows.map((r) => r.map(cell).join(',')).join('\r\n')}\r\n`);
+  return new TextEncoder().encode(`${rows.map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`);
 }
 
 /**
