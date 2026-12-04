@@ -260,6 +260,7 @@
 4. F025-STAGE: 무대 제어 경로(`/stage/apply/*`)·Prometheus 질의 도우미를 `stage-client.mjs`에 더하지 않고 spec 안에 뒀다(`stage-client.mjs`는 F-03-7-close 구현 몫이라 겹치지 않게). 더한 단언: dry-run `approvalMode`(명령 5 `TWO`, 8·9·12 `ONE`, control-tower §3)와 화면 미리보기 글, 명령 5 요청에 재인증을 물었는지, 보낸 본문의 `type`·`reason`, ②~④ 시작에서 `kafkaPaused`·`prometheusPaused`·`trustLagRunning`이 모두 거짓(앞 시험 정리 확인)과 `applyCheck.pods`·`prometheusUrl` 꼴, ④ 시작에서 core 후기 경로가 아직 503이 아님. ③-2·④-2 표본은 0.5초 간격이고 표본 15개 이상·마지막 표본이 끝 시각 − 1초 이상이어야 한다(0개 표본으로 통과하지 않게). 입력 칸은 `getByLabel(/^회차/)`·`/^서비스/`·`/^기능 플래그/`, 선택 칸은 `getByRole('combobox', { name, exact: true })`(command7·notices-actual과 같은 꼴).
 5. F025-KIND: 시험 레코드 값을 설정 사건 꼴(asyncapi SettingChanged, 모르는 종류 `F025_KIND_PROBE`, 이미 지난 만료)로 했다. 뒤에 같은 클러스터에서 설정을 읽는 서비스가 떠도 '읽지 못한 레코드'(SEV3)로 세지 않게 하려는 것이다. 브로커 exec 앞머리와 도구 힙 값은 `kafkaTopicArgs`가 만든 인자에서 가져온다. 설정은 `--describe --all`(기본값까지)로 읽어 틀린 토픽에서 `delete`가 보이게 했다.
 6. kind는 지시대로 돌리지 않았다(위 표).
+7. 시험 리뷰 TR-01 반영(감독 결정, 시험 고정 전): F025-STAGE ②~④의 시작 단언 `requireApplyStage`가 무대 Prometheus에서 `up{pod="<파드>"}`(purchase-svc·payment-svc·trust-svc 파드, core를 켰으면 core-svc 파드)를 읽어 대상 라벨에 `app`(=서비스 이름)·`pod`·`namespace`가 있고 `service`가 없음을 본다(새 도우미 `upSeriesOf`, 틀린 구현 표본 M2). 시험 이름은 그대로이고, 이 몫은 구현 뒤 무대에서 돈다(`node --check`·`--list` 4개만 확인).
 
 ## 리뷰
 

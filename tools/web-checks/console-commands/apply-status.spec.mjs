@@ -89,6 +89,22 @@ async function requireApplyStage({ core = false } = {}) {
   if (core) expect(s.core, CORE_REQUIRED).toEqual({ enabled: true, ready: true });
   expect(s.applyCheck.pods).toEqual(PODS);
   expect(s.applyCheck.prometheusUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+  // 무대 Prometheus의 up은 운영 긁기 규칙(deploy/local/observability.yaml pods 작업)이 붙이는 대상 라벨만 갖는다:
+  // app(서비스 이름)·pod·namespace는 있고 service는 없다(틀린 구현 표본 M2: service 대상 라벨을 더해 up{service} 결함을 덮지 않는다, TR-01)
+  const scraped = [
+    ['purchase-svc', PODS['purchase-svc']],
+    ['payment-svc', PODS['payment-svc']],
+    ['trust-svc', PODS['trust-svc']],
+    ...(s.core?.enabled ? [['core-svc', PODS['core-svc']]] : []),
+  ];
+  for (const [service, pod] of scraped) {
+    await expect.poll(async () => (await upSeriesOf(s.applyCheck.prometheusUrl, pod))?.length ?? 0, { message: `무대 Prometheus에 ${pod}의 up 시계열이 하나가 아니다`, timeout: 15_000 }).toBe(1);
+    const [{ metric }] = await upSeriesOf(s.applyCheck.prometheusUrl, pod);
+    expect(
+      { app: metric.app, pod: metric.pod, namespace: typeof metric.namespace === 'string' && metric.namespace !== '', service: 'service' in metric },
+      `무대 Prometheus의 ${pod} up 대상 라벨이 운영 긁기 규칙과 다르다(app=서비스·pod·namespace가 있고 service가 없어야 한다. service 대상 라벨은 up{service} 질의 결함을 덮는다, M2): ${JSON.stringify(metric)}`,
+    ).toEqual({ app: service, pod, namespace: true, service: false });
+  }
   // 앞 시험이 남긴 상태가 없다(시험마다 finally에서 되돌린다)
   expect({ kafkaPaused: s.applyCheck.kafkaPaused, prometheusPaused: s.applyCheck.prometheusPaused, trustLagRunning: s.applyCheck.trustLagRunning }).toEqual({
     kafkaPaused: false,
@@ -98,12 +114,17 @@ async function requireApplyStage({ core = false } = {}) {
   return s;
 }
 
-/** 무대 Prometheus에서 그 파드의 up 값들(성공 응답이 아니면 null) */
-async function upOf(prometheusUrl, pod) {
+/** 무대 Prometheus에서 그 파드의 up 시계열(라벨과 값). 성공 응답이 아니면 null */
+async function upSeriesOf(prometheusUrl, pod) {
   const r = await fetch(`${prometheusUrl}/api/v1/query?query=${encodeURIComponent(`up{pod="${pod}"}`)}`);
   const body = await r.json().catch(() => null);
   if (r.status !== 200 || body?.status !== 'success') return null;
-  return body.data.result.map((x) => x.value[1]);
+  return body.data.result.map((x) => ({ metric: x.metric, value: x.value[1] }));
+}
+
+/** 무대 Prometheus에서 그 파드의 up 값들(성공 응답이 아니면 null) */
+async function upOf(prometheusUrl, pod) {
+  return (await upSeriesOf(prometheusUrl, pod))?.map((x) => x.value) ?? null;
 }
 
 // ── 콘솔(실제 서버) ─────────────────────────────────────────────────────────────
