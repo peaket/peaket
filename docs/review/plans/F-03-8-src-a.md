@@ -289,7 +289,24 @@
 
 ## 실패 확인
 
-(시험 담당이 채운다)
+시험 담당(`claude-console-F-03-8-src-a-test`, 2026-12-05, 기준 트리 `a2384336c`). 새 시험 파일 여섯(§7 시험 줄 그대로): identity·purchase 각각 `test/authority-data-grpc.test.ts`(단위)·`test/authority-store-contract.ts`(짝 시험 묶음, 혼자 돌지 않음)·`test-int/authority-data.int.test.ts`(통합). 시험 이름은 모두 `C-T77 <번호> <서비스> …`다.
+
+1. **기준 트리에서 실패(까닭은 '아직 없음'뿐)**: `pnpm --filter @peaket/identity-svc test test/authority-data-grpc.test.ts`, purchase 같음 → 두 파일 모두 `Cannot find module '../src/modules/authority-data/index.js'`로 가져오기 단계에서 실패(시험 0개 실행, 끝 코드 1). 통합 시험은 `pnpm exec turbo run build --filter=@peaket/identity-svc^... --filter=@peaket/purchase-svc^...`(4개 캐시) 뒤 `docker` 잠금을 잡고 `test:integration test-int/authority-data.int.test.ts`를 두 서비스에서 돌림 → 같은 '없는 모듈' 까닭으로 실패. 문법·경로 오류는 없다(아래 2의 사본에서 같은 파일이 그대로 돈다). 컨테이너는 남지 않았고 잠금은 풀었다.
+2. **바른 구현 표본(작업 폴더 밖 일회용 사본)으로 단언 확인**: 스크래치 폴더에 두 서비스의 `src/grpc-server.ts`·설정을 복사하고 `node_modules`·`packages`는 연결(읽기만)해, 계획 §3·§4·§5대로 짠 표본 `src/modules/authority-data/index.ts`(메모리·DB 저장소, 유스케이스, 처리기)를 두고 이 시험 파일들을 그대로 돌렸다. 단위: identity 9/9, purchase 8/8 통과. 통합(실제 PostgreSQL 18): purchase 4/4 통과. identity는 표본에 마이그레이션과 `main.ts` 조립이 없을 때 색인 시험(`{ phone: 0, email: 0 }`)과 시작 파일 시험(`UNIMPLEMENTED`) 둘만 실패했고, 사본에 식 색인 둘(0044·저널 등록)과 `main.ts` 묶음을 더하자 7/7 통과.
+3. **틀린 구현 흉내(표본을 환경 값으로 바꿔 돌림)** — 모두 빨강:
+   - W1(토큰 없는 조립에서 확인 빠짐) → ① 토큰 없는 조립 시험. W2(머리 값만 봄) → ① 토큰 조립(틀린 토큰). W3(저장소 호출 뒤 확인) → ① 두 시험(감시 저장소에 호출이 남음). 두 서비스 같음.
+   - W4(`account_ids[0]`만) → ②·④(두 서비스). W5(끝 `<=`) → purchase ②. W6(BUYER_INFO에 booking·buyer 둘 다 채움)·항목 무시(BUYER_INFO를 BOOKINGS로) → purchase ②·④ 수·④ 금지 칸. W7(셈만 상태 거르기) → identity ②, purchase ②·④. W8(커서가 시각만 봄, 같은 시각 묶음이 쪽 경계에 걸림) → purchase ④. W9(상한 무시)·W10(맡지 않는 항목에 빈 답) → ③(두 서비스). W11(예매자 전화로 잇기) → purchase ② 잇기. W12(병합 묶음 빠짐+ACCOUNT_ID를 행이 있을 때만) → identity ② 잇기. W13(아는 칸에 다른 칸 값) → identity ②(행 전체 일치); DB에만 있는 칸은 통합 ④ 금지 칸이 카나리아로 본다. W14(오류 객체를 로그에)·W15(성공 로그에 계정 ID·대상자)·W16(저장소 오류에 빈 답) → ④ 로그(두 서비스).
+   - W17: identity 사본 `main.ts`에서 토큰을 넘기지 않음 → 시작 파일 시험 빨강('ops-svc+틀린 토큰'이 OK). 가로채기 목록(`internal.services`)에 올림 → 같은 시험 빨강(`UNAUTHENTICATED`). 서비스를 싣지 않음 → `UNIMPLEMENTED`(위 2).
+4. **계획과 다르게 쓴 것·해석(시험 리뷰가 볼 것)**:
+   - 짝 시험 묶음은 '저장소 포트 수준'이 아니라 **저장소 → 공개 `AuthorityDataReads` → `authorityDataHandlers` → 실제 gRPC 포트**로 본다. 저장소 포트 메서드 이름이 §5 공개 표면에 없어서다(구현이 이름을 정해도 시험이 바뀌지 않는다). 묶음 함수는 `describeAuthorityStoreContract(name, makeStore)`, `makeStore(seed)`는 §5 메모리 씨앗 모양을 받아 저장소를 돌려준다(DB 쪽은 SQL로 씨앗을 넣는다).
+   - '저장소를 부르지 않는다'는 메모리 저장소를 감싸 메서드 호출을 적는 감시(Proxy)로 본다. 저장소 오류 흉내도 같은 감시가 모든 메서드를 거부시킨다(메서드 이름에 기대지 않는다). 유스케이스·처리기는 가짜로 바꾸지 않았다.
+   - identity ④ 수: 계정 ID 상한 500 < 한 쪽 1,000이라 identity 뽑기는 늘 한 쪽이다. 그래서 500개 → 셈 500 = 한 쪽 500행·id 차례·빈 커서로 본다. 여러 쪽 넘김·쪽 경계(W8)는 purchase(2,001행, 1,000·1,000·1)가 본다.
+   - identity ③에서 '시작 > 끝'은 넣지 않았다. §3.3 마지막 줄 '통신이용자정보의 기간은 보지 않는다(오류도 아니다)'와 proto 공통 규칙이 부딪혀서다(purchase ③에는 있다). identity가 이 경우 무엇을 답해야 하는지 시험 리뷰가 정하면 더한다.
+   - 잇기 응답은 대상자마다 한 칸(못 찾으면 빈 `account_ids`)이 있다고 보고 `subject_index` 차례로 펴서 전부 견준다(proto `ResolvedAuthoritySubject` 주석 '못 찾으면 빔').
+   - 로그 칸 이름은 §3.7 그대로 기댄다: 성공 `dataRequestId`·`rowCount`(셈·뽑기)·`subjectCount`(잇기), 실패 `error` 줄의 `dataRequestId`. 오류 객체는 `JSON.stringify`로 `{}`가 되므로 이름·글·쌓임·원인까지 펼쳐 값이 없는지 본다.
+   - ① 거절 오류 글은 모든 거절 경우에 같은지(하나)만 보고 글자는 단언하지 않는다. 틀린 커서는 '풀 수 없는 글'과 '모양이 틀린 JSON(`{"x":1}`의 base64url)' 둘이다.
+   - **넣지 않은 것**: 데드라인(57014 → `DEADLINE_EXCEEDED`)은 업무 SQL을 바꾸지 않고 결정적으로 재현할 길을 찾지 못해 뺐다(§3.6은 구현 읽기로 확인). purchase 시작 파일(`start.ts`) 조립(W17)은 Valkey·좌석맵·키가 필요한 무거운 시작이고 다른 갈래가 고치는 파일이라 `-stage`로 넘긴다(§10 1).
+5. **새 시험이 손대지 않은 것**: 운영 코드·`start.ts`·`main.ts`·다른 시험 파일. 단위 시험은 루프백 gRPC 포트를 연다(`// real-time:` 표기, core-svc `account-merge-check-grpc.test.ts`와 같은 꼴). 사본에서 `tsc --noEmit`(표본을 둔 상태)으로 새 시험 파일 타입 오류 0을 봤다. 시험 파일은 뿌리 ESLint 범위 밖이다.
 
 ## 리뷰
 
@@ -308,3 +325,4 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-console-F-03-8-src-plan | claude-opus-5-5 | 2026-12-05T04:49+09:00 | 2026-12-05T05:11+09:00 |
+| test | claude-console-F-03-8-src-a-test | claude-opus-5-5 | 2026-12-05T05:12+09:00 | 2026-12-05T05:33+09:00 |
