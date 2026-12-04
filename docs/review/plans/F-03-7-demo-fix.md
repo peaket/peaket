@@ -73,6 +73,17 @@
 
 (시험 담당이 '실패 확인', 구현 담당이 '구현 결과'를 채운다)
 
+### 실패 확인
+
+- **방식**: 감독 결정 D-2대로 진짜 `createDemoStage(...)`에 가짜 `docker`(받는 명령 `run`·`port`·`exec`만, 모르는 명령은 던짐)·`waitFor`(조건을 부르지 않고 바로 끝남)·`freePort`를 넣고 `startContainers()`·`createPartnerLogin()` 뒤 실제 `opsEnv()`를 부른다. 그 값을 `stage.mjs` `opsEnvOf`와 같은 차례로 시험용 기본 값(`PEAKET_ENV=local`, identity·payment·core gRPC 주소, 내부 토큰 둘) 위에 얹어 ops-svc 빌드의 `complianceExtractionFromEnv`에 넣는다. 대안(순수 보조 함수)으로 내려가지 않았다(시험 이의 없음). `opsTopics()`가 ops-svc 빌드를 읽으므로 먼저 `pnpm exec turbo run build --filter=@peaket/ops-svc`(6개 성공)로 빌드했다. 빌드가 없으면 시험이 그 명령을 말하며 실패한다.
+- **기준 트리**(develop `94b9bd245`, `stage-demo.mjs` 그대로): `tools/web-checks`에서 `node --test console-commands/stage-demo.test.mjs` → 2개 가운데 1 통과·1 실패.
+  - ① 실패: `Got unwanted exception … 수사기관 자료 추출 설정이 없다(local·ci 밖에서는 꼭 필요하다): PEAKET_PURCHASE_GRPC_ADDR, PEAKET_ACCESS_LOG_CLICKHOUSE_URL, PEAKET_AL_AUTHORITY_READER_PASSWORD, PEAKET_COMPLIANCE_BUCKET`. 예상한 까닭 그대로이고, 무대 기본 값이 주는 identity·payment·core 주소와 토큰은 빠짐 목록에 없다(무대에 새로 줄 값이 그 넷과 선택 둘(KMS 키·S3 끝점)임을 보인다).
+  - ② 통과: 버킷을 지운 환경에서 같은 글로 던지고 `PEAKET_COMPLIANCE_BUCKET`을 담는다(①이 실패하는 까닭이 '설정 없음'임을 증명).
+- **바른 값이면 통과하는지(덧붙인 확인)**: 작업 폴더 밖 임시 스크립트로 감독에게 1의 흉내 값을 더한 `PEAKET_ENV=demo` 환경을 같은 빌드 함수에 넣으니 `missing`이 `[]`, 제출 파일 저장소가 있고 `close()`가 됐으며, 거기서 버킷만 지우면 `PEAKET_COMPLIANCE_BUCKET` 하나만 담아 던졌다. 시험이 바른 구현을 막지 않는다.
+- `tools/web-checks/package.json` `scripts.test`에 `"console-commands/*.test.mjs"`를 더했다(이 폴더의 `*.test.mjs`는 이 파일 하나). 구현 전에는 그 폴더 `pnpm test`가 ①로 실패한다.
+- **장부**: 시험 이름은 `F-03-7-fix T2-15 ①·②`다. `T2-15`는 장부 ID 꼴(`X-T숫자`)이 아니어서 장부가 세지 않는다. `node tools/ci/ledger.mjs --batch F-03-7 --require`는 그대로 통과(범위 C-T7 ③·C-T8·C-T31 ③, 자동 시험 3).
+- 기준 트리 실패 뒤 시험 파일은 고치지 않았다.
+
 ## 검증
 
 (검증 담당이 채운다. 검증 커밋이 없으면 이 절은 이 줄로 둔다)
@@ -82,3 +93,4 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-console-F-03-7-demo-fix-plan | claude-sonnet-5-5 | 2026-12-05T08:15+09:00 | 2026-12-05T08:19+09:00 |
+| test | claude-console-F-03-7-demo-fix-test | claude-opus-5-5 | 2026-12-05T08:19+09:00 | 2026-12-05T08:24+09:00 |
