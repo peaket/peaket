@@ -946,6 +946,7 @@
 
 ### 6.17 진행 로그(2026-12-03 옮김, 기록 상한 40KB, ADR-0283 결정 1)
 
+- 2026-12-04 R-867: **F-09-9 HOT-146·HOT-415 — 결제 KMS 키 받기·좌석 델타 WebSocket 게이트웨이**(갈래 wave-payment-edge). payment-svc 라벨 키 pay(KMS GenerateMac)·가상계좌 번호 키(KMS 데이터 키 봉투)를 받고, gw-fan `gw-fan-seats-stream`이 하위 프로토콜 입장 토큰·Origin을 본다(ADR-0428·0429). moto 통합·kind 7/7·회귀 셋 통과. F-09-9 `일부 완료`, 남은 것 HOT-012(소유자 몫).
 - 2026-12-04 R-866: **F-04-17 남은 몫 1차 — SCR-069 파일 단추 결함 고침·세 엔진 확인**(갈래 wave-forensics). [파일 불러오기]·[이 시나리오 내려받기]를 잇고 거절 때 띠만 보인다(D1~D6, 교차 필터 기기 묶음 목록 뺌·후보 Worker 하나 포함). forensics 149/149, 세 엔진 각 10/10, ledger 5/5. LCH-220은 타임라인 구간 → 교차 필터 연결·태블릿 쌓기가 남아 체크 안 함, WebKit 32만 건 느림은 LCH-230으로.
 - 2026-12-04 R-865: **CIFIX-3-2026-12-04 node·web 잡 남은 빨강 고침**. D-T34 PgBouncer 다리망·ci-node 통합 단계 가림 없앰·찜 배지 `event_id`·낡은 시험 둘·경로 예산 47개·seats 랩 제외. PR #80 CI platform 36/36·purchase 82·ops 61 통과, visual·seats 초록. 새로 보인 실패와 OPEN[62]는 CIFIX-4.
 - 2026-12-03 R-849(감독): **F-08-10 300 TPS 2회 무효**. 새 `lane4-f10` bundle 3복제·발생기 3대에서 결제 300 TPS를 2회 시도했다(r1 접수 62·dropped 3,263·오류 4,427, r2 접수 23·dropped 2,184·오류 5,958). 계획 §6.5의 무효 2회 연속 규칙에 따라 3번째는 실행하지 않았고 V-T18은 부분(미측정) 유지다. `v1-objects.mjs`의 `PEAKET_MIGRATION_DATABASE_URL` 누락을 고쳐 v1 무대가 서지 않던 결함을 없앴다. v1-stage 30/30·cluster down·lock drop 완료.
