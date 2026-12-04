@@ -26,9 +26,9 @@
 
 ### 감독 결정 자리(감독이 채운다)
 
-- D-1(흡수 계정 판정 칸): 
-- D-2(호출자 확인): 
-- 1(purchase 다음 묶음)·2(입장 시작 기준 정렬)의 처리: 
+- D-1(흡수 계정 판정 칸): (가) 보유자·결제자 둘 다 본다. 마이그레이션은 `0025_ticket_payer_account_idx.sql`(origin/develop 2f68c0374의 ticket 마지막 번호 0024 다음, 2026-12-05 확인). 인덱스 만들기 방식(트랜잭션 안 `CREATE INDEX`인지 `CONCURRENTLY`인지)은 ticket-svc 기존 마이그레이션과 `tools/ci/migration-check` 규칙을 따른다(구현 리뷰가 본다).
+- D-2(호출자 확인): 추천대로 `internal.services`에 넣어 토큰만 본다. identity 클라이언트에 caller를 더하는 것은 이 묶음 밖(남은 몫 4).
+- 1(purchase 다음 묶음)·2(입장 시작 기준 정렬)의 처리: 1은 코드로 다시 확인했다(purchase-svc·bundle `src`에 `CheckAccountMerge` 없음, 데모 identity `PEAKET_PURCHASE_GRPC_URL=bundle…:50053`). 이 묶음은 ticket만 닫고, purchase 몫은 이 세션을 띄운 전체 감독에게 새 묶음 후보로 넘긴다. 그래서 끝난 뒤 kind `N-T23 ⑥`·`POL-034 ①` 다시 돌리기는 '닫기'가 아니라 'ticket이 더는 거절하지 않는지(이제 purchase가 막는지)' 확인이다. 2는 추천 (가)대로 `ownershipFrozen` 재사용, `entry_opens_at` 정렬은 정리 목록 후보로 넘긴다.
 
 ## 계획
 
