@@ -10,6 +10,10 @@
 //   (서비스 템플릿 Problem의 traceId와 같은 규칙, docs/api/guidelines.md §2). 경로는 가리지 않는다
 // - GET /internal/jwks/{fan|admin|staff|admission}.json: 환경 값 PEAKET_E2E_JWKS(JSON { 이름: 공개키 묶음 })의 그 묶음(identity 공개키 배포의 대역)
 // 게이트웨이의 라우트는 /internal/을 내지 않으므로 이 경로는 프록시의 공개키 묶음 읽기만 닿는다.
+// - WebSocket 업그레이드(F-09-9 계획 §4.2, 좌석 델타 S-T44): Upgrade: websocket 요청에 HTTP/1.1 101과 Sec-WebSocket-Accept(RFC 6455 §4.2.2)로 답한다.
+//   요청 하위 프로토콜 목록에 peaket.seats.v1이 있으면 Sec-WebSocket-Protocol: peaket.seats.v1을 달고, 받은 요청을 { method, path, headers }(위와 같은 꼴) JSON의
+//   base64url로 x-e2e-echo 머리에 싣는다. 틀은 읽고 버리며, 소켓은 손님이 닫을 때까지 두되 30초에 닫는다. websocket이 아닌 업그레이드는 400으로 닫는다
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 
 const PORT = Number(process.env.PORT || 8080);
@@ -26,7 +30,7 @@ function headersOf(req) {
   return out;
 }
 
-createServer((req, res) => {
+const server = createServer((req, res) => {
   const chunks = [];
   req.on('data', (d) => chunks.push(d));
   req.on('end', () => {
@@ -34,7 +38,39 @@ createServer((req, res) => {
     if (Number.isInteger(delay) && delay > 0 && delay <= 60000) setTimeout(() => answer(req, res, chunks), delay);
     else answer(req, res, chunks);
   });
-}).listen(PORT, '0.0.0.0', () => console.log(JSON.stringify({ msg: 'gateway-echo listening', port: PORT })));
+});
+server.on('upgrade', upgrade);
+server.listen(PORT, '0.0.0.0', () => console.log(JSON.stringify({ msg: 'gateway-echo listening', port: PORT })));
+
+/** RFC 6455 §1.3의 고정 GUID(Sec-WebSocket-Accept 계산) */
+const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+/** 좌석 델타 하위 프로토콜(docs/frontend.md §4.4.1) */
+const SEATS_PROTOCOL = 'peaket.seats.v1';
+/** 소켓을 두는 가장 긴 시간(밀리초) */
+const UPGRADE_HOLD_MS = 30_000;
+
+/** WebSocket 업그레이드에 101로 답한다(위 머리 주석의 약속) */
+function upgrade(req, socket) {
+  socket.on('error', () => {});
+  if (String(req.headers.upgrade ?? '').toLowerCase() !== 'websocket') {
+    socket.end('HTTP/1.1 400 Bad Request\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
+    return;
+  }
+  const headers = headersOf(req);
+  const accept = createHash('sha1')
+    .update(`${req.headers['sec-websocket-key'] ?? ''}${WS_GUID}`)
+    .digest('base64');
+  const offered = String(headers['sec-websocket-protocol'] ?? '')
+    .split(',')
+    .map((v) => v.trim());
+  const lines = ['HTTP/1.1 101 Switching Protocols', 'upgrade: websocket', 'connection: Upgrade', `sec-websocket-accept: ${accept}`];
+  if (offered.includes(SEATS_PROTOCOL)) lines.push(`sec-websocket-protocol: ${SEATS_PROTOCOL}`);
+  lines.push(`x-e2e-echo: ${Buffer.from(JSON.stringify({ method: req.method, path: req.url, headers })).toString('base64url')}`);
+  socket.write(`${lines.join('\r\n')}\r\n\r\n`);
+  socket.on('data', () => {});
+  const timer = setTimeout(() => socket.destroy(), UPGRADE_HOLD_MS);
+  socket.on('close', () => clearTimeout(timer));
+}
 
 /** 받은 요청에 답한다(위 응답 고르기) */
 function answer(req, res, chunks) {

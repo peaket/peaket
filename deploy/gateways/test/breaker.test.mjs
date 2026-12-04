@@ -51,6 +51,9 @@ const SSE_REQUESTS = [
   ['GET', '/v1/ops/live'],
 ];
 const SSE_RULE_NAMES = ['ops-event-live', 'ops-live'];
+/** 손으로 둔 좌석 델타 WebSocket 라우트(요청 시간 상한 끔, 그 라우트를 겨눈 gw-fan-long-hold가 세 칸 65,536, docs/infra.md §4.1 '길게 쥐는 라우트', ADR-0429 결정 5).
+ * 그 값은 seats-stream.test.mjs의 S-T44 ⑥이 본다. 여기서는 '그 밖의 모든 규칙' 대상에서만 뺀다(F-09-9, HOT-415) */
+const WS_ROUTE = 'gw-fan-seats-stream';
 const PAYMENT_STATUS = ['GET', '/v1/orders/o-breaker/payment-status'];
 /** gw-fan-api를 겨눈 계정당 전역 한도 정책(D-T50 ①, 세 라우트 한 버킷) */
 const FAN_ACCOUNT_LIMIT = 'gw-fan-account-rate-limit';
@@ -230,7 +233,7 @@ test('V-T43 ① HOT-405 S2 다섯 게이트웨이 정책의 circuitBreaker가 �
 
 // ===================== S3 =====================
 
-test('V-T43 ① HOT-405 S3 관제 SSE 두 규칙만 상한을 65,536으로 올리고 결제 결과 롱 폴링 규칙은 게이트웨이 값(gw-fan 6,084·6,084·761)이며 503 응답 고치기는 그대로 닿는다', () => {
+test('V-T43 ① HOT-405 S3 관제 SSE 두 규칙(과 손으로 둔 좌석 델타 WebSocket 라우트)만 상한을 65,536으로 올리고 결제 결과 롱 폴링 규칙은 게이트웨이 값(gw-fan 6,084·6,084·761)이며 503 응답 고치기는 그대로 닿는다', () => {
   requireDefinitions();
   // 관제 SSE 두 규칙(계약 경로로 고름): 세 칸 65,536, 503 고치기는 S1과 같다
   const sse = SSE_REQUESTS.map(([m, p]) => ({ m, p, ...ruleFor('gw-ops', m, p) }));
@@ -259,7 +262,7 @@ test('V-T43 ① HOT-405 S3 관제 SSE 두 규칙만 상한을 65,536으로 올�
   for (const gw of GATEWAYS)
     for (const r of routesOf(gw))
       for (const [i, rule] of (r.spec?.rules ?? []).entries()) {
-        if (sse.some((s) => s.rule === rule)) continue;
+        if (sse.some((s) => s.rule === rule) || r.metadata?.name === WS_ROUTE) continue;
         assert.deepEqual(breakerTriple(breakerOf(effectiveForRule(r, rule))), LIMITS[gw], `${gw}/${r.metadata?.name}/rule/${i}${rule.name ? `(${rule.name})` : ''}: 차단 상한이 게이트웨이 값이 아니다`);
         others++;
       }

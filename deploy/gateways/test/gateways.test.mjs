@@ -564,9 +564,13 @@ test('Q-T41 ⑦ queue-files 라우트의 CORS는 www 하나, Expose-Headers Retr
   }
 });
 
-test('HOT-400 gw-fan api의 CORS는 Allow-Credentials와 Date·X-Trace-Id·ETag 노출, 사전 요청 Max-Age 7200초다', () => {
+/** 손으로 둔 좌석 델타 WebSocket 라우트(ADR-0429 결정 1~4). 교차 출처를 걸지 않고(결정 2) 입장 토큰을 하위 프로토콜에서 본다(결정 3).
+ * 그 정의는 seats-stream.test.mjs(S-T44)가 본다. 아래 두 시험은 이 이름만 대상에서 빼고 다른 라우트는 그대로 막는다(F-09-9, HOT-415) */
+const WS_ROUTE = 'gw-fan-seats-stream';
+
+test('HOT-400 gw-fan api의 CORS는 Allow-Credentials와 Date·X-Trace-Id·ETag 노출, 사전 요청 Max-Age 7200초다(교차 출처를 걸지 않는 좌석 델타 WebSocket 라우트는 뺀다)', () => {
   requireDefinitions();
-  const routes = routesOnHost('gw-fan', 'api.peaket.example');
+  const routes = routesOnHost('gw-fan', 'api.peaket.example').filter((r) => r.metadata?.name !== WS_ROUTE);
   assert.ok(routes.length > 0, 'api 호스트 라우트가 없다');
   for (const r of routes) {
     const cs = corsFor(r);
@@ -1214,19 +1218,21 @@ test('S-T28 ① [ASVS v5.0.0-9.2.3] gw-fan-buy(나뉜 라우트 포함)에 붙�
   }
 });
 
-test('S-T28 ① [ASVS v5.0.0-9.2.3] admission 설정은 gw-fan-buy 밖(다른 gw-fan 라우트, gw-queue 등 다른 게이트웨이, 게이트웨이에 건 정책)에 없다', () => {
+test('S-T28 ① [ASVS v5.0.0-9.2.3] admission 설정은 gw-fan-buy와 좌석 델타 WebSocket 라우트 밖(다른 gw-fan 라우트, gw-queue 등 다른 게이트웨이, 게이트웨이에 건 정책)에 없다', () => {
   requireDefinitions();
   const buy = new Set(buyRoutes().map((r) => r.metadata?.name));
+  // 좌석 델타 WebSocket 라우트도 입장 토큰을 본다(ADR-0429 결정 3, 그 설정은 seats-stream.test.mjs S-T44 ②③이 본다)
+  const allowed = new Set([...buy, WS_ROUTE]);
   const withAdmission = commonLuaUses().filter(({ ctx }) => 'admission' in ctx || 'admissionIssuer' in ctx);
   assert.ok(withAdmission.length > 0, 'admission 설정이 어디에도 없다');
   for (const { p, ctx } of withAdmission) {
     const targets = targetsOf(p);
-    assert.ok(targets.length > 0 && targets.every((t) => t.kind === 'HTTPRoute' && buy.has(t.name)), `${p.metadata?.name}: gw-fan-buy 밖을 겨눈다 ${JSON.stringify(targets)}`);
+    assert.ok(targets.length > 0 && targets.every((t) => t.kind === 'HTTPRoute' && allowed.has(t.name)), `${p.metadata?.name}: gw-fan-buy·${WS_ROUTE} 밖을 겨눈다 ${JSON.stringify(targets)}`);
     assert.equal(ctx.admission, true, `${p.metadata?.name}: admission이 참이 아닌 채 남았다`);
   }
-  // 게이트웨이 다섯 각각: 그 게이트웨이의 라우트 가운데 gw-fan-buy가 아닌 것에 닿는 공통 Lua에는 admission이 없다
+  // 게이트웨이 다섯 각각: 그 게이트웨이의 라우트 가운데 gw-fan-buy·좌석 델타 WebSocket 라우트가 아닌 것에 닿는 공통 Lua에는 admission이 없다
   for (const gw of GATEWAYS) {
-    for (const r of routesOf(gw).filter((x) => !buy.has(x.metadata?.name))) {
+    for (const r of routesOf(gw).filter((x) => !allowed.has(x.metadata?.name))) {
       for (const x of commonLuaContexts(effective('EnvoyExtensionPolicy', r))) assert.equal(x.admission, undefined, `${gw}/${r.metadata?.name}: admission이 붙었다`);
     }
     for (const x of commonLuaContexts(gatewayPolicies('EnvoyExtensionPolicy', gw))) assert.equal(x.admission, undefined, `${gw}: 게이트웨이에 건 Lua에 admission`);

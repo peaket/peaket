@@ -27,8 +27,9 @@
 //    응답을 고르는 법(시험만 쓴다): 요청 머리 `x-e2e-status`(상태), `x-e2e-response-headers`(JSON 객체, 값은 글이나 글 배열), `x-e2e-body`(본문 글).
 //    `x-e2e-body-b64`(UTF-8 본문을 base64로. 머리에 실을 수 없는 한글 본문용이고, 있으면 `x-e2e-body`보다 먼저 쓴다).
 //    머리를 달 수 없는 브라우저 요청(사전 요청 없는 형식)은 같은 뜻의 쿼리 `e2e-status`·`e2e-header=이름:값`(여럿)을 쓴다.
+//    WebSocket 업그레이드(`Upgrade: websocket`)에는 101로 답하고 받은 요청을 같은 꼴 JSON의 base64url로 `x-e2e-echo` 머리에 싣는다(F-09-9, gateway-echo.mjs 머리 주석).
 // 3. 접근 로그: Envoy 프록시 컨테이너 표준 출력의 JSON 한 줄(docs/infra.md §4.1 '접근 로그'). 시험은 토큰 `sub`나 보낸 고유 값이 든 줄을 찾는다.
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import https from 'node:https';
 import { join } from 'node:path';
@@ -93,6 +94,52 @@ export function send(c, hostKey, { method = 'GET', path = '/', headers = {}, bod
     if (body !== undefined) req.write(body);
     req.end();
   });
+}
+
+/**
+ * 게이트웨이에 WebSocket 업그레이드 요청 하나(HTTP/1.1 GET, Upgrade: websocket, 새 Sec-WebSocket-Key, 판 13. F-09-9 S-T44).
+ * 101이면 소켓을 바로 닫고(접근 로그 줄은 연결이 끝날 때 남는다) 응답 머리를, 아니면 상태·머리·본문을 돌려준다. key는 보낸 Sec-WebSocket-Key다.
+ * headers의 값이 배열이면 같은 이름 머리를 여러 줄로 보낸다(Origin 둘·하위 프로토콜 두 줄 시험). 값이 undefined인 머리는 보내지 않는다
+ * @returns {Promise<{ status: number, headers: Record<string, string | string[] | undefined>, text: string, key: string }>}
+ */
+export function upgrade(c, hostKey, { path = '/', headers = {}, timeoutMs = 15_000 } = {}) {
+  const gw = GATEWAY_OF_HOST[hostKey];
+  const host = c.hosts[hostKey];
+  const key = randomBytes(16).toString('base64');
+  const given = Object.fromEntries(Object.entries(headers).filter(([, v]) => v !== undefined));
+  return new Promise((resolve, reject) => {
+    const req = https.request({
+      host: '127.0.0.1',
+      port: c.ports[gw],
+      servername: host,
+      method: 'GET',
+      path,
+      headers: { host, connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': key, ...given },
+      ...(c.caPem ? { ca: c.caPem } : { rejectUnauthorized: false }),
+      agent: false,
+      timeout: timeoutMs,
+    });
+    req.on('upgrade', (res, socket) => {
+      socket.destroy();
+      resolve({ status: res.statusCode ?? 0, headers: res.headers, text: '', key });
+    });
+    req.on('response', (res) => {
+      const chunks = [];
+      res.on('data', (d) => chunks.push(d));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, text: Buffer.concat(chunks).toString('utf8'), key }));
+    });
+    req.on('timeout', () => req.destroy(new Error(`${gw} 업그레이드 ${path}: 시간 넘김`)));
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+/** 대역 백엔드가 101에 실은 x-e2e-echo(받은 요청 { method, path, headers }). 없으면(백엔드가 맺지 않았으면) 던진다 */
+export function upgradeEchoed(res) {
+  const raw = res.headers['x-e2e-echo'];
+  if (res.status !== 101 || typeof raw !== 'string') throw new Error(`대역 백엔드가 맺은 업그레이드가 아니다(${res.status}): ${res.text.slice(0, 200)}`);
+  const o = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
+  return { method: o.method, path: o.path, headers: Object.fromEntries(Object.entries(o.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)])) };
 }
 
 /** 대역 백엔드가 돌려준 머리(소문자). 백엔드에 닿지 않았으면 던진다 */

@@ -444,7 +444,10 @@ test('W7-COR-04 저장소 openapi: 구매 경로(모든 갈래에 admissionToken
 /** 작업 하나만 담은 규칙인가(OPTIONS는 뺌) */
 const onlyThat = (rule, o) => (rule.matches ?? []).filter((m) => m.method !== 'OPTIONS').every((m) => pathScore(m, o.method, fill(o.path)) >= 0 && m.method === o.method);
 
-test("W7-CON-02 infra §4.1 '경로별 시간 상한' GET /v1/orders/{orderId}/payment-status 생성 규칙의 timeouts.request가 27s이고 getOpsLive·getOpsEventLive 규칙은 0s이며 그 밖의 규칙은 시간 상한을 바꾸지 않는다", () => {
+/** openapi 밖이라 손으로 둔 좌석 델타 WebSocket 라우트(요청 시간 상한 0s, docs/infra.md §4.1 '경로별 시간 상한', ADR-0429 결정 1). 그 값은 seats-stream.test.mjs S-T44 ⑥이 본다(F-09-9, HOT-415) */
+const WS_ROUTE = 'gw-fan-seats-stream';
+
+test("W7-CON-02 infra §4.1 '경로별 시간 상한' GET /v1/orders/{orderId}/payment-status 생성 규칙의 timeouts.request가 27s이고 getOpsLive·getOpsEventLive 규칙은 0s이며 그 밖의 규칙(손으로 둔 좌석 델타 WebSocket 라우트는 빼고)은 시간 상한을 바꾸지 않는다", () => {
   const cases = [
     [opByKey('GET /v1/orders/{orderId}/payment-status'), '27s'],
     ...OPS.filter((o) => ['getOpsLive', 'getOpsEventLive'].includes(o.op.operationId)).map((o) => [o, '0s']),
@@ -459,7 +462,7 @@ test("W7-CON-02 infra §4.1 '경로별 시간 상한' GET /v1/orders/{orderId}/p
     special.add(hit.rule);
   }
   for (const gw of GATEWAYS)
-    for (const r of routesOf(gw)) for (const rule of r.spec?.rules ?? []) if (!special.has(rule)) assert.equal(rule.timeouts?.request, undefined, `${r.metadata?.name}: 다른 규칙에 시간 상한 ${rule.timeouts?.request}`);
+    for (const r of routesOf(gw).filter((x) => x.metadata?.name !== WS_ROUTE)) for (const rule of r.spec?.rules ?? []) if (!special.has(rule)) assert.equal(rule.timeouts?.request, undefined, `${r.metadata?.name}: 다른 규칙에 시간 상한 ${rule.timeouts?.request}`);
 });
 
 // ===================== 게이트웨이 오류 403·405(W7-WIR-08 · W7-SEC-04) =====================
