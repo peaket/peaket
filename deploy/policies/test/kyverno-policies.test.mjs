@@ -1,4 +1,4 @@
-// Kyverno CEL 정책의 정적 시험(KV-01·KV-04~07·KV-05 ⑤·V-01, D-T11 ①·D-T18 ②·D-T28·D-T33, ADR-0318, BAT-085).
+// Kyverno CEL 정책의 정적 시험(KV-01·KV-04~07·KV-05 ⑤·V-01, D-T11 ①·D-T18 ②·D-T28·D-T33·D-T54 ①, ADR-0318, BAT-085).
 // 생성 파일(deploy/policies/kyverno/envs/<환경>/policies.yaml)과 설치 값(deploy/platform/kyverno/values.yaml)을 읽고,
 // 정본(docs/devops.md §4.2·§4.3, 계획 BAT-085 §6·§12)의 값과 견준다. 원천(policy-values.yaml)에서 기대값을 만들지 않는다.
 // 차트 렌더는 Helm을 쓴다(tools/local/tools.mjs가 고정 판을 받는다). 실행: node --test "deploy/policies/test/*.test.mjs"
@@ -211,21 +211,59 @@ test('KV-05 데모 전용 이미지는 스테이징·운영에서만 거부하�
   }
 });
 
-// ----- KV-05 ⑤: 평문 Kafka 값(PEAKET_KAFKA_AUTH=plaintext) 거부(ADR-0425, 계획 F-03-7-demo 감독 결정 D-5) -----
+// ----- D-T54 ①(KV-05 ⑤): 평문 Kafka 값(PEAKET_KAFKA_AUTH=plaintext) 거부(ADR-0425, 계획 F-03-7-demo 감독 결정 D-5) -----
 // 평문 Kafka 명시 값은 local·ci·demo에서만 받는다(ADR-0425 결정 1). 함수가 스테이징·운영에서 던지는 것과 별개로,
 // 스테이징·운영 정책은 그런 파드를 입장에서 거부하고(Deny), 데모 정책은 감사로 기록만 한다(ADR-0425 '비는 곳'의 막는 길, D-5).
-// 정책이 실제로 거부하는지(본 컨테이너·초기 컨테이너·정상 파드 통과)는 kind 시험 KV-05 ⑤(tools/local/e2e/kyverno.e2e.mjs)가 본다.
-// 여기서는 생성 파일의 검사 자리·범위·누락 칸 처리·모드를 본다.
-test('KV-05 ⑤ (가) 스테이징·운영 파드 기준이 PEAKET_KAFKA_AUTH=plaintext를 거부하는 검사를 하나 두고, 그 정책은 Deny/Fail이다', () => {
+// 정책이 실제로 거부하는지(본 컨테이너·초기 컨테이너·정상 파드 통과)는 kind 시험 D-T54 ②(tools/local/e2e/kyverno.e2e.mjs)가 본다.
+// 여기서는 생성 파일의 검사 자리·범위·누락 칸 처리·모드를 본다. 시험 ID D-T54는 docs/devops.md 시험 표의 줄이다(시험 리뷰 2차 TR-09).
+
+/** 공백을 지우고 큰따옴표를 작은따옴표로 바꾼다(같은 식을 줄바꿈·띄어쓰기만 다르게 써도 같은 글이 되게) */
+const normalizeCel = (expression) => String(expression).replace(/\s+/g, '').replace(/"/g, "'");
+/**
+ * 평문 Kafka 검사로 받는 식(공백 정규화 뒤 글자 그대로). 방향이 맞는 알려진 꼴만 받는다(시험 리뷰 2차 TR-06):
+ * - 거부 목록: 컨테이너 env에 `PEAKET_KAFKA_AUTH == 'plaintext'`가 하나도 없다(`has(e.value) &&` 가름 허용)
+ * - 허용 목록: 컨테이너 env의 `PEAKET_KAFKA_AUTH`는 모두 `'msk-iam'`이다(`has(e.value)` 가름 허용)
+ * - env 칸 없는 컨테이너 가름: `!has(c.env) || …`, `!(has(c.env) && …)`, `(has(c.env) ? c.env : [])`
+ * - 모든 컨테이너: `variables.allContainers.all(c, …)` 또는 `!variables.allContainers.exists(c, …)`
+ * 이 밖의 같은 뜻 꼴을 쓰려면 이 목록에 더한다. 목록에 없는 방향 오류는 kind 시험 D-T54 ②가 잡는다.
+ */
+const KAFKA_AUTH_FORMS = (() => {
+  const bad = ["e.name=='PEAKET_KAFKA_AUTH'&&e.value=='plaintext'", "e.name=='PEAKET_KAFKA_AUTH'&&has(e.value)&&e.value=='plaintext'"];
+  const good = [
+    "e.name!='PEAKET_KAFKA_AUTH'||e.value=='msk-iam'",
+    "e.name!='PEAKET_KAFKA_AUTH'||(has(e.value)&&e.value=='msk-iam')",
+    "e.name!='PEAKET_KAFKA_AUTH'||has(e.value)&&e.value=='msk-iam'",
+    "e.name!='PEAKET_KAFKA_AUTH'||!has(e.value)||e.value=='msk-iam'",
+  ];
+  const safeList = '(has(c.env)?c.env:[])';
+  // 컨테이너 하나가 통과하는 조건
+  const containerOk = [];
+  for (const b of bad) {
+    const core = `!c.env.exists(e,${b})`;
+    containerOk.push(`!has(c.env)||${core}`, `!has(c.env)||(${core})`, `!(has(c.env)&&c.env.exists(e,${b}))`, `!${safeList}.exists(e,${b})`);
+  }
+  for (const g of good) {
+    const core = `c.env.all(e,${g})`;
+    containerOk.push(`!has(c.env)||${core}`, `!has(c.env)||(${core})`, `${safeList}.all(e,${g})`);
+  }
+  // 컨테이너 하나가 걸리는 조건(부정 꼴 !allContainers.exists에 쓴다)
+  const containerBad = bad.flatMap((b) => [`has(c.env)&&c.env.exists(e,${b})`, `${safeList}.exists(e,${b})`]);
+  const forms = [...containerOk.map((q) => `variables.allContainers.all(c,${q})`), ...containerBad.map((q) => `!variables.allContainers.exists(c,${q})`)];
+  return new Set(forms.flatMap((f) => [f, `(${f})`]));
+})();
+
+test('D-T54 ① (가) KV-05 ⑤ 스테이징·운영 파드 기준이 PEAKET_KAFKA_AUTH=plaintext를 거부하는 검사를 알려진 방향 맞는 꼴로 하나 두고, 그 정책은 Deny/Fail이다', () => {
   for (const env of ['staging', 'prod']) {
     const p = byName(load(env), POLICY_NAMES.pod);
     const found = kafkaAuthValidations(p.spec);
     assert.equal(found.length, 1, `${env}: PEAKET_KAFKA_AUTH를 보는 검사가 정확히 하나가 아니다(${found.length})`);
     const [v] = found;
-    // 이름은 정확히 같은 글자로 본다(PEAKET_KAFKA_AUTH_X 같은 다른 이름에 걸리지 않게)
-    assert.match(v.expression, /e\.name == 'PEAKET_KAFKA_AUTH'|e\.name != 'PEAKET_KAFKA_AUTH'/, `${env}: 환경 변수 이름 비교`);
-    // 값은 평문 명시('plaintext')를 거부하거나 MSK IAM('msk-iam')만 받는 꼴이어야 한다(둘 다 plaintext를 거부한다)
-    assert.match(v.expression, /e\.value (?:!=|==) '(?:plaintext|msk-iam)'/, `${env}: 값 비교`);
+    // 이름은 정확히 같은 글자, 값은 평문을 거부하는 방향(거부 목록 'plaintext' 또는 허용 목록 'msk-iam')이어야 한다.
+    // 방향이 거꾸로인 식(평문을 통과시키는 식)은 같은 낱말을 써도 이 목록에 없어 실패한다(시험 리뷰 2차 TR-06)
+    assert.ok(
+      KAFKA_AUTH_FORMS.has(normalizeCel(v.expression)),
+      `${env}: 평문 Kafka 검사 식이 방향이 맞는 알려진 꼴이 아니다(공백 정규화 뒤 비교): ${v.expression}\n받는 꼴 예: variables.allContainers.all(c, !has(c.env) || !c.env.exists(e, e.name == 'PEAKET_KAFKA_AUTH' && e.value == 'plaintext'))`,
+    );
     // 거부 문구는 운영자가 고칠 값을 알게 한다
     assert.ok(String(v.message).includes('PEAKET_KAFKA_AUTH'), `${env}: 거부 문구에 PEAKET_KAFKA_AUTH가 없다: ${v.message}`);
     assert.ok(String(v.message).includes('ADR-0425'), `${env}: 거부 문구에 근거 ADR-0425가 없다: ${v.message}`);
@@ -236,33 +274,40 @@ test('KV-05 ⑤ (가) 스테이징·운영 파드 기준이 PEAKET_KAFKA_AUTH=pl
   }
 });
 
-test('KV-05 ⑤ (나) 평문 Kafka 검사는 본 컨테이너만이 아니라 초기·임시 컨테이너까지 모두 본다(allContainers)', () => {
+test('D-T54 ① (나) KV-05 ⑤ 평문 Kafka 검사는 본 컨테이너만이 아니라 초기·임시 컨테이너까지 모두 본다(allContainers)', () => {
   // 근거: ADR-0425 '비는 곳'의 막는 길은 '모든 컨테이너(초기·임시 포함)의 env'를 적었고, docs/devops.md §4.3 '그 밖의 정책'은
   // peaket-pod-baseline이 초기·임시 컨테이너도 본다고 적었다. 초기 컨테이너(마이그레이션 등)도 같은 이미지·같은 env로 Kafka에 붙을 수 있다
   for (const env of ENVS) {
     const p = byName(load(env), POLICY_NAMES.pod);
     const [v] = kafkaAuthValidations(p.spec);
     assert.ok(v, `${env}: PEAKET_KAFKA_AUTH 검사가 없다`);
-    assert.match(v.expression, /^\s*!?\s*variables\.allContainers\./, `${env}: 검사가 variables.allContainers로 시작하지 않는다: ${v.expression}`);
+    // 식 앞머리 꼴은 묻지 않는다(괄호·부정이 붙어도 된다). 모든 컨테이너 목록을 쓰는지와 본 컨테이너 목록을 따로 보지 않는지만 본다(시험 리뷰 2차 TR-05)
+    assert.ok(normalizeCel(v.expression).includes('variables.allContainers'), `${env}: 검사가 variables.allContainers를 보지 않는다: ${v.expression}`);
     assert.doesNotMatch(v.expression, /object\.spec\.containers/, `${env}: 본 컨테이너 목록만 따로 보면 초기 컨테이너가 빠진다`);
     const all = p.spec.variables?.find((x) => x.name === 'allContainers')?.expression ?? '';
     for (const part of ['object.spec.containers', 'object.spec.initContainers', 'object.spec.ephemeralContainers']) assert.ok(all.includes(part), `${env}: allContainers ${part}`);
   }
 });
 
-test('KV-05 ⑤ (다) env가 없는 컨테이너·PEAKET_KAFKA_AUTH가 없는 컨테이너는 이 검사로 거부되지 않는다(정상 파드 회귀)', () => {
+test('D-T54 ① (다) KV-05 ⑤ env가 없는 컨테이너·PEAKET_KAFKA_AUTH가 없는 컨테이너는 이 검사로 거부되지 않는다(정상 파드 회귀)', () => {
   // env 칸이 없는 컨테이너(초기 컨테이너에 흔하다)에서 c.env를 바로 읽으면 CEL 평가 오류가 나고, failurePolicy Fail이라 정상 파드까지 거부된다.
-  // 그래서 has(c.env)로 먼저 갈라야 한다. 값이 msk-iam이거나 변수가 없는 파드가 통과하는지는 kind 시험 KV-05 ⑤가 실제로 본다
+  // 그래서 has(c.env) 가름이 c.env를 처음 읽는 자리보다 앞에 있어야 한다(||·&&·삼항 꼴 모두 된다, 시험 리뷰 2차 TR-05).
+  // 값이 msk-iam이거나 변수가 없는 파드가 통과하는지는 kind 시험 D-T54 ②가 실제로 본다
   for (const env of ENVS) {
     const [v] = kafkaAuthValidations(byName(load(env), POLICY_NAMES.pod).spec);
     assert.ok(v, `${env}: PEAKET_KAFKA_AUTH 검사가 없다`);
-    assert.match(v.expression, /!has\(c\.env\) \|\||has\(c\.env\) &&/, `${env}: env 칸 없는 컨테이너를 먼저 가르지 않는다: ${v.expression}`);
+    const e = normalizeCel(v.expression);
+    const guard = e.indexOf('has(c.env)');
+    // has(c.env) 안의 c.env는 읽기가 아니라 가름이다. c.envFrom은 다른 칸이라 세지 않는다
+    const firstRead = [...e.matchAll(/c\.env\b/g)].map((m) => m.index).find((i) => !e.slice(0, i).endsWith('has('));
+    assert.ok(guard >= 0, `${env}: env 칸 없는 컨테이너를 가르는 has(c.env)가 없다: ${v.expression}`);
+    assert.ok(firstRead === undefined || guard < firstRead, `${env}: c.env를 has(c.env) 가름보다 먼저 읽는다: ${v.expression}`);
     // 정책은 env에 직접 둔 값만 본다(PEAKET_ENV와 같은 규칙). envFrom을 보는 것처럼 읽히면 안 된다
     assert.doesNotMatch(v.expression, /envFrom/, env);
   }
 });
 
-test('KV-05 ⑤ (라) 데모 정책에도 같은 검사가 있으나 감사(Audit)·Ignore라 파드를 막지 않는다', () => {
+test('D-T54 ① (라) KV-05 ⑤ 데모 정책에도 같은 검사가 있으나 감사(Audit)·Ignore라 파드를 막지 않는다', () => {
   // ADR-0425 결정 1: demo는 plaintext를 받는다. 클라우드 데모가 실수로 평문을 쓰면 기록으로 드러나게만 한다(D-5 'demo Audit')
   const p = byName(load('demo'), POLICY_NAMES.pod);
   const found = kafkaAuthValidations(p.spec);

@@ -284,6 +284,19 @@
 - **KV-05 ⑤ kind 입장 시험(쓰기만, 실행 못 함)**: 스테이징 파드 기준 사본(Deny)을 걸고 (가) 본 컨테이너 `plaintext` → 거부(까닭에 `PEAKET_KAFKA_AUTH`), (나) 초기 컨테이너에만 `plaintext` → 거부, (다) `msk-iam`·변수 없음·env 칸 없는 초기 컨테이너 → 통과, 사본을 지운 뒤 (라) 클러스터의 데모 정책(감사)은 demo 파드의 `plaintext`를 통과. 비-Node 명령(`sh -c sleep`)이라 D-T18 ② 검사와 엮이지 않는다. Docker 500 오류라 kind를 띄우지 않았다(`node --check` 문법만 통과, `node tools/ci/check-docker-timeouts.mjs` 통과). 기준 트리 예상: (가)에서 '입장했다'로 실패. (라)는 기준 트리에서도 통과(회귀 지킴)다.
 - **정본 정합 필요(구현 담당)**: `KV-05`는 정본 시험 ID가 아니다(BAT-085 계획 표의 ID일 뿐, 장부는 `X-T숫자`만 센다). `docs/devops.md` §4.3 '그 밖의 정책' 구현 글과 `deploy/policies/kyverno/README.md` 정책 표의 `peaket-pod-baseline` 칸에 'PEAKET_KAFKA_AUTH는 msk-iam만(평문 명시 거부, 데모는 감사)'이 없고, ADR-0425 '비는 곳'은 아직 '정책 없음'이다. 정본에 판정 ID를 둘지(예 devops의 D-T 줄이나 streaming ST-T14 아래 세부)는 구현 담당·감독이 정하고, 정하면 시험 이름에 그 ID를 더한다.
 
+**시험 3차(실패 증명)** — 시험 담당(claude-console-F-03-7-demo-test), 기준 트리 `6dde5ff7f`(시험 리뷰 2차까지), 2026-12-05 00:37~00:46. 시험 리뷰 2차 TR-05·TR-06·TR-08·TR-09를 반영했다(TR-07은 구현 담당 몫이라 건드리지 않음).
+
+- **바꾼 시험 파일**: `deploy/policies/test/kyverno-policies.test.mjs`(정적 넷 고침·이름 바꿈), `tools/local/e2e/kyverno.e2e.mjs`(kind 사례 차례·이름 바꿈). 정본 `docs/devops.md` D-T54 줄은 쓰지 않았다(구현 담당 몫).
+- **TR-09 이름**: 정적 넷은 `D-T54 ① (가)~(라) KV-05 ⑤ …`, kind 하나는 `D-T54 ② KV-05 ⑤ …`. 두 파일 머리 주석의 ID 목록에도 더했다.
+- **TR-06 (가)**: 검사 식을 공백 정규화(공백 지움, 큰따옴표 → 작은따옴표) 뒤 알려진 방향 맞는 꼴 목록과 글자 그대로 견준다. 받는 꼴: 거부 목록 `!c.env.exists(e, e.name == 'PEAKET_KAFKA_AUTH' && e.value == 'plaintext')`(`has(e.value) &&` 붙임 포함), 허용 목록 `c.env.all(e, e.name != 'PEAKET_KAFKA_AUTH' || e.value == 'msk-iam')`(`(has(e.value) && …)`·`!has(e.value) || …` 포함), env 칸 가름 `!has(c.env) || …`·`!(has(c.env) && …)`·`(has(c.env) ? c.env : [])`, 바깥은 `variables.allContainers.all(c, …)` 또는 `!variables.allContainers.exists(c, has(c.env) && …)`(전체 괄호 허용). 목록 밖의 같은 뜻 꼴을 쓰려면 목록에 더한다(시험 안 주석). 거부 문구·Deny/Fail·검사 수 9 단언은 그대로다.
+- **TR-05 (나)(다)**: (나)는 식에 `variables.allContainers`가 들어 있고 `object.spec.containers`를 따로 보지 않는지만 본다(앞머리 고정 뺌). (다)는 `has(c.env)`가 있고 그 자리가 `c.env`를 처음 읽는 자리(`has(` 안의 것과 `c.envFrom`은 세지 않음)보다 앞인지만 본다(||·&&·삼항 꼴 모두 됨). `envFrom` 없음 단언은 그대로.
+- **TR-08 kind**: (라)를 사본 정책 적용 전, 사례 맨 앞으로 옮겼다. 그 앞에 클러스터의 `peaket-pod-baseline`이 데모 정책(라벨 `peaket.io/environment=demo`, `validationActions` `[Audit]`)인지 단언 한 줄을 더해 데모 정책이 없을 때의 빈 통과를 막았다. 남은 흔들림: 바로 앞 시험 D-T18 ②가 같은 사본 이름(`peaket-pod-baseline-e2e`)을 지우고 끝나므로, 웹훅 반영이 늦으면 데모 파드가 그 사본의 `PEAKET_ENV == 'staging'` 검사에 걸릴 틈은 여전히 있다(D-T33 ①도 같은 꼴, 지금까지 드러난 적 없음 — 기록만).
+- **정적 시험(실행함)**: `node --test deploy/policies/test/kyverno-policies.test.mjs` → 16개 가운데 통과 12, **실패 4(D-T54 ① (가)~(라)만)**, 기존 12개 통과. 실패 까닭은 모두 생성된 `peaket-pod-baseline`에 `PEAKET_KAFKA_AUTH`를 보는 검사가 없다는 것((가)(라) '정확히 하나가 아니다(0)', (나)(다) 'demo: 검사가 없다').
+- **민감도 덧확인(실행함, 사본은 지움)**: 생성 파일을 읽어 `peaket-pod-baseline`에 검사 하나를 더한 변형 정책 열둘을 scratch에 만들고, 정책 폴더만 그쪽을 읽게 바꾼 일회용 시험 사본을 `--test-name-pattern='D-T54|KV-05'`로 돌렸다(사본·변형은 끝나고 지움, 생성 파일·원천은 건드리지 않음). 맞는 꼴 넷(거부 목록, 허용 목록, 삼항 `(has(c.env) ? c.env : []).all(…)`, 줄바꿈·큰따옴표·`has(e.value)`를 섞은 `!variables.allContainers.exists(c, has(c.env) && …)`) → D-T54 ① 넷과 기존 KV-05 둘 모두 통과. 틀린 꼴: 거꾸로 거부(`!`를 뺀 `c.env.exists(… 'plaintext')`)·거꾸로 허용(`e.value != 'msk-iam'`)·바깥 부정(`!variables.allContainers.all(…)`)·`has(c.env) && !c.env.exists(…)`(env 칸 없는 컨테이너 거부) → (가)만 실패. `object.spec.containers`만 봄 → (가)(나) 실패. 가름 없음·가름이 읽기 뒤(`… || !has(c.env)`) → (가)(다) 실패. 데모 정책에 검사 없음 → (나)(다)(라) 실패.
+- **kind 시험 D-T54 ②(실행 못 함)**: Docker 엔진이 여전히 500 오류다(00:43 `docker info` → `request returned 500 Internal Server Error … dockerDesktopLinuxEngine/v1.56/info`, 그 전 한 번은 60초 무응답). 감독 지시대로 Docker Desktop을 다시 시작하지 않고 kind·잠금을 건너뛰었다(여유 메모리도 약 7.9GB로 8GB 밑). `node --check` 통과, `node tools/ci/check-docker-timeouts.mjs` 통과. 기준 트리 예상: 맨 앞 (라)는 통과(데모 정책 감사·검사 없음), 다음 (가)에서 '입장했다: kyverno-kv05-kafka-main-…'로 실패.
+- **T2-15 ③ 무대(실행 못 함)**: 같은 까닭으로 `pnpm run console-demo`를 돌리지 않았다. TI-01 고친 선택자로 ③ 통과는 아직 아무도 이 시험 파일로 보지 않았다 — Docker가 살아나면 감독·다음 담당이 kind D-T54 ②와 한 차례에 돈다.
+- **그 밖**: 바뀐 두 파일 `pnpm exec eslint` 통과. 장부: 기준 트리(`6dde5ff7f`)에서도 `node tools/ci/ledger.mjs --check`가 이미 1(`docs/review/ledger/README.md`·`control-tower.md` 다시 씀)이다. 이 고침을 더한 트리 사본으로 장부를 다시 쓰면 README '정본에 없는 ID·세부 번호를 단 시험 이름'에 `D-T54`(두 시험 파일) 한 줄이 더 생긴다 — 실패가 아니라 목록이며, 구현 담당이 `docs/devops.md`에 D-T54 줄을 두면 사라진다. `--batch F-03-7 --require`는 통과(범위 밖).
+
 ## 리뷰
 
 ### 시험 리뷰(claude-console-F-03-7-demo-test-review, 기준 `49104d673`, 2026-12-04 23:26~23:28)
@@ -340,3 +353,4 @@
 | review | claude-console-F-03-7-demo-test-review | claude-sonnet-5-5 | 2026-12-05T00:33+09:00 | 2026-12-05T00:36+09:00 |
 | impl | claude-console-F-03-7-demo-impl | claude-opus-5-5 | 2026-12-04T23:29+09:00 | 2026-12-05T00:20+09:00 |
 | test | claude-console-F-03-7-demo-test | claude-opus-5-5 | 2026-12-05T00:24+09:00 | 2026-12-05T00:32+09:00 |
+| test | claude-console-F-03-7-demo-test | claude-opus-5-5 | 2026-12-05T00:37+09:00 | 2026-12-05T00:46+09:00 |

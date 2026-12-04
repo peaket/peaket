@@ -1,10 +1,11 @@
-// Kyverno CEL 입장 정책의 kind 시험(D-T11 ②·D-T18 ②·D-T33 ①·②와 오프라인 검증 PoC, BUILD_ORDER BAS-150·BAT-085, ADR-0318).
+// Kyverno CEL 입장 정책의 kind 시험(D-T11 ②·D-T18 ②·D-T54 ②·D-T33 ①·②와 오프라인 검증 PoC, BUILD_ORDER BAS-150·BAT-085, ADR-0318).
 // 차례: `node tools/local/cluster.mjs kyverno --env demo`가 Kyverno 3.10.0(appVersion v1.20.0)과 데모 정책(감사)을 올린 뒤
 //       `node --test --test-timeout=900000 tools/local/e2e/kyverno.e2e.mjs`를 돈다.
 // - D-T11 ②: 로컬 레지스트리(HTTP)에 시험 이미지를 밀고 테스트 키로 서명한다. 서명한 이미지만 입장하고,
 //   서명 없음·다른 키·초기 컨테이너 서명 없음은 거부된다(까닭이 admission 오류에 남는다).
 // - D-T18 ②: 스테이징 파드 기준(Deny) 사본을 임시 이름으로 걸고 Node 플래그 유무·`sh -c "node …"`·비-Node를 본다.
-// - KV-05 ⑤: 스테이징 파드 기준(Deny) 사본이 본·초기 컨테이너의 PEAKET_KAFKA_AUTH=plaintext를 거부하고 msk-iam·값 없음은 통과시킨다(ADR-0425).
+// - D-T54 ②(KV-05 ⑤): 데모 정책(감사)은 평문 명시를 막지 않고(사본을 걸기 전에 본다), 스테이징 파드 기준(Deny) 사본은
+//   본·초기 컨테이너의 PEAKET_KAFKA_AUTH=plaintext를 거부하고 msk-iam·값 없음은 통과시킨다(ADR-0425).
 // - D-T33 ①: 데모 정책(감사)이 허용 GHCR 이미지를 막지 않는다.
 // - D-T33 ②: 운영 레지스트리 정책(Deny) 사본이 GHCR·다른 계정 ECR을 거부하고 PEAKET ECR은 통과시킨다.
 // - 오프라인 PoC: Kyverno admission의 egress를 로컬 레지스트리·DNS만 남기고 막은 뒤 같은 다이제스트와 새 다이제스트를 다시 띄워
@@ -350,7 +351,7 @@ test('D-T18 ② Node 파드는 command/args 또는 NODE_OPTIONS에 --disable-sig
   await deletePolicy('validatingpolicies', E2E_BASELINE);
 });
 
-// ===================== KV-05 ⑤: 평문 Kafka 값 거부(ADR-0425, F-03-7-demo 감독 결정 D-5) =====================
+// ===================== D-T54 ②(KV-05 ⑤): 평문 Kafka 값 거부(ADR-0425, F-03-7-demo 감독 결정 D-5) =====================
 
 /** 파드 기준(자원·PSS Restricted)을 채운 초기 컨테이너. env만 사례마다 바꾼다(Node가 아니라 플래그 검사 대상이 아니다) */
 const initContainer = (env) => ({
@@ -362,12 +363,18 @@ const initContainer = (env) => ({
   securityContext: { runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ['ALL'] }, seccompProfile: { type: 'RuntimeDefault' } },
 });
 
-test('KV-05 ⑤ 스테이징 파드 기준(Deny)은 본·초기 컨테이너의 PEAKET_KAFKA_AUTH=plaintext를 거부하고, msk-iam·값 없음·env 없는 초기 컨테이너는 통과시키며, 데모 정책(감사)은 막지 않는다', async () => {
-  await applyDoc(copyPolicy('staging', 'peaket-pod-baseline', E2E_BASELINE));
-  await waitPolicy('validatingpolicies', E2E_BASELINE);
+test('D-T54 ② KV-05 ⑤ 데모 정책(감사)은 막지 않고, 스테이징 파드 기준(Deny)은 본·초기 컨테이너의 PEAKET_KAFKA_AUTH=plaintext를 거부하며, msk-iam·값 없음·env 없는 초기 컨테이너는 통과시킨다', async () => {
   // 비-Node 파드라 --disable-sigusr1 검사와 엮이지 않는다(D-T18 ②의 nonnode 사례와 같은 꼴)
   const base = { image: POD_IMAGE, env: 'staging', command: ['/bin/sh', '-c', 'sleep 1'] };
   const name = (s) => `kyverno-kv05-kafka-${s}-${RUN}`;
+  // (라) 먼저 본다: 사본 정책을 걸기 전이라 웹훅에 Deny 사본이 남아 있을 틈이 없다(시험 리뷰 2차 TR-08).
+  // cluster.mjs kyverno --env demo가 올린 데모 정책(감사)이 클러스터에 있어야 이 사례가 뜻이 있다(없으면 빈 통과다)
+  const demoPolicy = JSON.parse(await kc(['get', 'validatingpolicies', 'peaket-pod-baseline', '-o', 'json']));
+  assert.deepEqual([demoPolicy.metadata?.labels?.['peaket.io/environment'], demoPolicy.spec?.validationActions], ['demo', ['Audit']], '클러스터의 peaket-pod-baseline이 데모 정책(감사)이 아니다');
+  // 데모 정책(감사)은 데모 파드의 평문 명시를 막지 않는다(ADR-0425 결정 1)
+  await admitted(pod(name('demo'), { ...base, env: 'demo', envs: [{ name: 'PEAKET_KAFKA_AUTH', value: 'plaintext' }] }));
+  await applyDoc(copyPolicy('staging', 'peaket-pod-baseline', E2E_BASELINE));
+  await waitPolicy('validatingpolicies', E2E_BASELINE);
   // (가) 본 컨테이너에 평문 명시 → 거부(까닭에 변수 이름이 남는다)
   await denied(pod(name('main'), { ...base, envs: [{ name: 'PEAKET_KAFKA_AUTH', value: 'plaintext' }] }), /PEAKET_KAFKA_AUTH/);
   // (나) 초기 컨테이너에만 평문 명시 → 거부(ADR-0425 '모든 컨테이너(초기·임시 포함)', devops §4.3 '초기·임시 컨테이너도 본다')
@@ -377,8 +384,6 @@ test('KV-05 ⑤ 스테이징 파드 기준(Deny)은 본·초기 컨테이너의 
   await admitted(pod(name('absent'), base));
   await admitted(pod(name('initnoenv'), { ...base, initContainers: [initContainer()] }));
   await deletePolicy('validatingpolicies', E2E_BASELINE);
-  // (라) cluster.mjs kyverno --env demo가 올린 데모 정책(감사)은 데모 파드의 평문 명시를 막지 않는다(ADR-0425 결정 1)
-  await admitted(pod(name('demo'), { ...base, env: 'demo', envs: [{ name: 'PEAKET_KAFKA_AUTH', value: 'plaintext' }] }));
 });
 
 // ===================== D-T33 ①·②: 환경별 허용 레지스트리 =====================
