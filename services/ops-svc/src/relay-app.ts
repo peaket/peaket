@@ -1,7 +1,20 @@
 // ops-svc 릴레이 프로세스의 조립(BAT-360 OPS-290, ADR-0349 결정 5, ADR-0143 결정 3, payment-svc relay-app.ts와 같은 꼴).
 // `ops-svc-outbox-relay` 배포(복제 2, 배포는 구간 5)의 Lease 리더 하나가 ops DB Outbox(설정 사건 control.settings)를 보내고 일 파티션 정비를 돈다.
 // 연결(DB 둘·Kafka 생산자·Lease API)은 relay.ts가 만들어 넘기고 끝낸 뒤 닫는다. 시험(test-int)이 실제 의존성으로 그대로 부른다.
-import { type Clock, type Database, type LeaseApi, type OutboxPublisher, type OutboxRelayProcess, type OutboxRelayProcessOptions, platformMaintenanceTasks, startOutboxRelayProcess, systemClock } from '@peaket/platform';
+// F-06-4 남은 몫(ADR-0422 결정 5): 같은 정비 리더가 하루 한 번 소명 계정 링크(appeal_account)를 처리를 마치고 3년 뒤 지운다(appeal-account-purge).
+import {
+  type Clock,
+  type Database,
+  type LeaseApi,
+  type MaintenanceTask,
+  type OutboxPublisher,
+  type OutboxRelayProcess,
+  type OutboxRelayProcessOptions,
+  platformMaintenanceTasks,
+  startOutboxRelayProcess,
+  systemClock,
+} from '@peaket/platform';
+import { DrizzleCsCaseStore } from './modules/cases/index.js';
 
 export const OPS_RELAY_SERVICE = 'ops-svc';
 
@@ -25,8 +38,36 @@ export interface OpsRelayOptions {
   logDestination?: NodeJS.WritableStream;
 }
 
+/** 소명 계정 링크를 한 번에 지우는 수 1만 건 [가정](ADR-0422 결정 5) */
+export const APPEAL_ACCOUNT_PURGE_BATCH = 10_000;
+
 /**
- * 릴레이 프로세스를 띄운다: startOutboxRelayProcess({ service: 'ops-svc', 정비는 Outbox 일 파티션 일만 }).
+ * 릴레이 정비 리더의 일 목록: 플랫폼 공용 일 가운데 Outbox 일 파티션 일과 소명 계정 링크 파기(하루 한 번, 1만 건씩 나눠 지운다).
+ * 멱등 기록·보류 사건 지우기는 서비스 프로세스 몫이라 넣지 않는다. 지표는 정비 일 공통(maintenance_task_last_success_timestamp_seconds{task} 등)이다
+ */
+export function opsMaintenanceTasks(maintenanceDatabase: Database, clock: Clock): MaintenanceTask[] {
+  const cases = new DrizzleCsCaseStore(maintenanceDatabase);
+  return [
+    ...platformMaintenanceTasks(maintenanceDatabase, clock).filter((task) => task.name.startsWith('outbox-partitions-')),
+    {
+      name: 'appeal-account-purge',
+      when: 'daily',
+      run: async (signal) => {
+        let purged = 0;
+        for (;;) {
+          const n = await cases.purgeAppealAccounts({ nowMs: clock.now(), limit: APPEAL_ACCOUNT_PURGE_BATCH });
+          purged += n;
+          // 한 묶음이 덜 차면 끝났다. 멈추라는 신호는 묶음 사이에 본다
+          if (n < APPEAL_ACCOUNT_PURGE_BATCH || signal?.aborted) break;
+        }
+        return { purged };
+      },
+    },
+  ];
+}
+
+/**
+ * 릴레이 프로세스를 띄운다: startOutboxRelayProcess({ service: 'ops-svc', 정비는 Outbox 일 파티션 일과 소명 계정 링크 파기 }).
  * 멱등 기록·보류 사건 지우기는 서비스 프로세스 몫이라 여기서 돌리지 않는다(ops DB 정비 역할 권한 밖). 리더 반복은 없다. 연결은 닫지 않는다(relay.ts의 몫).
  * @throws PlatformConfigError 릴레이 설정이 빠짐
  */
@@ -43,6 +84,6 @@ export async function startOpsRelay(o: OpsRelayOptions): Promise<OutboxRelayProc
     lease: o.lease,
     stopTimeoutMs: o.stopTimeoutMs,
     logDestination: o.logDestination,
-    maintenanceTasks: platformMaintenanceTasks(o.maintenanceDatabase, clock).filter((task) => task.name.startsWith('outbox-partitions-')),
+    maintenanceTasks: opsMaintenanceTasks(o.maintenanceDatabase, clock),
   });
 }

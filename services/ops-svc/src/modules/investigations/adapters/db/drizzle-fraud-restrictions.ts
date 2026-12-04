@@ -3,6 +3,8 @@
 // F-04-15 화면용 사본(core-svc `sup:rst`)에 실을 사유 코드·시작·끝·소명 기한도 행에서 돌려준다.
 // F-06-4 잔여(ADR-0415, ops 0057): 제한을 걸고 풀 때 같은 트랜잭션에 queue·purchase 보낼 사본 둘(booking_restriction_dispatch)을 넣는다.
 // 계정·받는 곳마다 한 행이고 판이 같거나 클 때만 바꿔 넣는다. 잡기는 앱 시계($now)로 FOR UPDATE SKIP LOCKED, 결과 적기는 판이 그대로일 때만 한다.
+// F-06-4 남은 몫(ADR-0422, ops 0060): 행에 쓴 승인(approval_id)을 적어 마무리·다시 실행이 그 승인의 행을 찾는다.
+// 보낼 사본 행의 반영 실패 경보 열쇠(failed_alert_key)는 결과 적기만 바꾸고, 새 판을 넣어도 그대로 둔다.
 import { sql, type SQL } from 'drizzle-orm';
 import type { Database, DbTransaction } from '@peaket/platform';
 import {
@@ -13,6 +15,7 @@ import {
   type RestrictionCopyTarget,
   type RestrictionDispatchRow,
   type RestrictionDispatchState,
+  type RestrictionRowOfApproval,
 } from '../../domain/ports.js';
 
 /** booking_restriction 행 → 사본에 실을 값. 시각 칸은 timestamptz라 Date로 온다. */
@@ -42,6 +45,7 @@ interface DispatchDbRow {
   last_error: string | null;
   result: string | null;
   updated_at: Date | string;
+  failed_alert_key: string | null;
 }
 
 const msOf = (v: Date | string | null): number | null => (v === null ? null : new Date(v).getTime());
@@ -60,6 +64,7 @@ const toDispatch = (r: DispatchDbRow): RestrictionDispatchRow => ({
   lastError: r.last_error,
   result: r.result,
   updatedAtMs: new Date(r.updated_at).getTime(),
+  failedAlertKey: r.failed_alert_key ?? null,
 });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** 한 계정 안의 받는 곳 차례(queue 먼저) */
@@ -85,7 +90,20 @@ async function enqueueCopies(ex: Executor, v: { accountId: string; restrictionId
 export class DrizzleFraudRestrictions implements FraudRestrictionRows, FraudRestrictionOutbox {
   constructor(private readonly database: Database) {}
 
-  async restrict(i: { accountId: string; caseId: string; restrictionId: string; version: number; untilMs: number; actedBy: string; nowMs?: number }): Promise<FraudRestrictionState> {
+  /** restrict가 줄 판(쓰지 않는다). identity를 행보다 먼저 부를 때 같은 판을 싣는다(ADR-0422 결정 1) */
+  async previewVersion(i: { accountId: string; caseId: string; restrictionId: string; version: number }): Promise<number> {
+    const existing = rowsOf(
+      await this.database.db.execute(sql`
+        select id, version, status from booking_restriction
+         where account_id = ${i.accountId}::uuid and fraud_case_id = ${i.caseId}::uuid
+         order by version desc limit 1`),
+    )[0] as { id: string; version: string | number; status: string } | undefined;
+    if (existing?.status === 'ACTIVE') return existing.id === i.restrictionId ? Number(existing.version) : Number(existing.version) + 1;
+    const max = rowsOf(await this.database.db.execute(sql`select coalesce(max(version), 0) as version from booking_restriction where account_id = ${i.accountId}::uuid`))[0];
+    return Math.max(Number(max?.version ?? 0) + 1, i.version);
+  }
+
+  async restrict(i: { accountId: string; caseId: string; restrictionId: string; version: number; untilMs: number; actedBy: string; nowMs?: number; approvalId?: string }): Promise<FraudRestrictionState> {
     const nowMs = i.nowMs ?? Date.now();
     return this.database.transaction(async (tx) => {
       const row = await this.#restrictIn(tx, i);
@@ -95,7 +113,8 @@ export class DrizzleFraudRestrictions implements FraudRestrictionRows, FraudRest
     });
   }
 
-  async #restrictIn(tx: Executor, i: { accountId: string; caseId: string; restrictionId: string; version: number; untilMs: number; actedBy: string }): Promise<any> {
+  async #restrictIn(tx: Executor, i: { accountId: string; caseId: string; restrictionId: string; version: number; untilMs: number; actedBy: string; approvalId?: string }): Promise<any> {
+    const approval = i.approvalId === undefined ? null : i.approvalId;
     const existing = await tx.execute(sql`
       select id, version, status
       from booking_restriction
@@ -106,7 +125,8 @@ export class DrizzleFraudRestrictions implements FraudRestrictionRows, FraudRest
     if (row?.status === 'ACTIVE') {
       if (row.id === i.restrictionId) {
         const updated = await tx.execute(sql`
-          update booking_restriction set ends_at = ${new Date(i.untilMs)}, appeal_due_at = greatest(appeal_due_at, ${new Date(i.untilMs)}::timestamptz + interval '1 day')
+          update booking_restriction set ends_at = ${new Date(i.untilMs)}, appeal_due_at = greatest(appeal_due_at, ${new Date(i.untilMs)}::timestamptz + interval '1 day'),
+            approval_id = coalesce(${approval}::uuid, approval_id)
           where id = ${row.id}::uuid
           ${RETURNING}
         `);
@@ -115,7 +135,8 @@ export class DrizzleFraudRestrictions implements FraudRestrictionRows, FraudRest
       const next = Number(row.version) + 1;
       const updated = await tx.execute(sql`
         update booking_restriction set id = ${i.restrictionId}::uuid, ends_at = ${new Date(i.untilMs)},
-          appeal_due_at = ${new Date(i.untilMs)}::timestamptz + interval '1 day', version = ${next}, confirmed_by = ${i.actedBy}::uuid
+          appeal_due_at = ${new Date(i.untilMs)}::timestamptz + interval '1 day', version = ${next}, confirmed_by = ${i.actedBy}::uuid,
+          approval_id = coalesce(${approval}::uuid, approval_id)
         where id = ${row.id}::uuid
         ${RETURNING}
       `);
@@ -124,20 +145,21 @@ export class DrizzleFraudRestrictions implements FraudRestrictionRows, FraudRest
     const max = await tx.execute(sql`select coalesce(max(version), 0) as version from booking_restriction where account_id = ${i.accountId}::uuid`);
     const version = Math.max(Number(rowsOf(max)[0]?.version ?? 0) + 1, i.version);
     const inserted = await tx.execute(sql`
-      insert into booking_restriction (id, account_id, reason_code, fraud_case_id, confirmed_by, starts_at, ends_at, appeal_due_at, status, version)
-      values (${i.restrictionId}::uuid, ${i.accountId}::uuid, ${FRAUD_RESTRICTION_REASON_CODE}, ${i.caseId}::uuid, ${i.actedBy}::uuid, now(), ${new Date(i.untilMs)}, now() + interval '1 day', 'ACTIVE', ${version})
-      on conflict (id) do update set ends_at = excluded.ends_at, appeal_due_at = excluded.appeal_due_at, status = 'ACTIVE', version = excluded.version
+      insert into booking_restriction (id, account_id, reason_code, fraud_case_id, confirmed_by, starts_at, ends_at, appeal_due_at, status, version, approval_id)
+      values (${i.restrictionId}::uuid, ${i.accountId}::uuid, ${FRAUD_RESTRICTION_REASON_CODE}, ${i.caseId}::uuid, ${i.actedBy}::uuid, now(), ${new Date(i.untilMs)}, now() + interval '1 day', 'ACTIVE', ${version}, ${approval}::uuid)
+      on conflict (id) do update set ends_at = excluded.ends_at, appeal_due_at = excluded.appeal_due_at, status = 'ACTIVE', version = excluded.version,
+        approval_id = coalesce(excluded.approval_id, booking_restriction.approval_id)
       ${RETURNING}
     `);
     return rowsOf(inserted)[0];
   }
 
-  async lift(i: { accountId: string; caseId: string; restrictionId: string; version: number; actedBy: string; nowMs?: number }): Promise<FraudRestrictionState> {
+  async lift(i: { accountId: string; caseId: string; restrictionId: string; version: number; actedBy: string; nowMs?: number; approvalId?: string }): Promise<FraudRestrictionState> {
     const nowMs = i.nowMs ?? Date.now();
     return this.database.transaction(async (tx) => {
       const rows = rowsOf(
         await tx.execute(sql`
-          update booking_restriction set status = 'LIFTED', version = version + 1
+          update booking_restriction set status = 'LIFTED', version = version + 1, approval_id = coalesce(${i.approvalId ?? null}::uuid, approval_id)
           where id = ${i.restrictionId}::uuid and account_id = ${i.accountId}::uuid and fraud_case_id = ${i.caseId}::uuid and status = 'ACTIVE'
           ${RETURNING}
         `),
@@ -165,6 +187,32 @@ export class DrizzleFraudRestrictions implements FraudRestrictionRows, FraudRest
       [new Date(nowMs)],
     );
     return rows.rows.map((r: any) => ({ accountId: r.account_id, caseId: r.fraud_case_id, restrictionId: r.id, untilMs: new Date(r.ends_at).getTime(), ...stateOf(r) }));
+  }
+
+  /** 승인 하나가 쓴 제한 행(ops 0060 approval_id, booking_restriction_approval_idx) */
+  async rowsOfApproval(approvalId: string): Promise<readonly RestrictionRowOfApproval[]> {
+    if (!UUID.test(approvalId)) return [];
+    const rows = rowsOf(
+      await this.database.db.execute(sql`
+        select id, account_id, fraud_case_id, reason_code, starts_at, ends_at, appeal_due_at, status, version
+          from booking_restriction where approval_id = ${approvalId}::uuid order by account_id`),
+    );
+    return rows.map((r: any) => ({ accountId: r.account_id, caseId: r.fraud_case_id ?? null, restrictionId: r.id, status: r.status, untilMs: new Date(r.ends_at).getTime(), ...stateOf(r) }));
+  }
+
+  /** 그 행의 지금 상태·판으로 보낼 사본 둘을 다시 넣는다(다시 실행 T16, ADR-0422 결정 1). 판은 올리지 않는다 */
+  async requeue(restrictionId: string, nowMs: number): Promise<FraudRestrictionState | undefined> {
+    if (!UUID.test(restrictionId)) return undefined;
+    return this.database.transaction(async (tx) => {
+      const row = rowsOf(
+        await tx.execute(sql`select id, account_id, version, status, reason_code, starts_at, ends_at, appeal_due_at from booking_restriction where id = ${restrictionId}::uuid for update`),
+      )[0];
+      if (!row) return undefined;
+      const active = row.status === 'ACTIVE';
+      // 풀린 행의 끝 시각은 푼 때와 같이 지금이다(lift와 같다)
+      await enqueueCopies(tx, { accountId: row.account_id, restrictionId: row.id, state: active ? 'ACTIVE' : 'LIFTED', endsAt: active ? new Date(row.ends_at) : new Date(nowMs), version: Number(row.version), nowMs });
+      return stateOf(row);
+    });
   }
 
   /** 소명 대상 제한 ID의 사건·계정(R-T32 ⑥). 없는 ID와 다른 사건의 ID는 구분하지 않는다 */
@@ -210,7 +258,8 @@ export class DrizzleFraudRestrictions implements FraudRestrictionRows, FraudRest
         claimed_until = null,
         last_error = ${row.lastError},
         result = ${row.result},
-        updated_at = ${new Date(row.updatedAtMs)}::timestamptz
+        updated_at = ${new Date(row.updatedAtMs)}::timestamptz,
+        failed_alert_key = ${row.failedAlertKey}
       where account_id = ${row.accountId}::uuid and target = ${row.target} and version = ${row.version} and restriction_state = ${row.restrictionState}
       returning account_id`);
     return rowsOf(updated).length > 0;

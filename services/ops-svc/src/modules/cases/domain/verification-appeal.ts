@@ -250,4 +250,6 @@ export interface CsAppealStore {
   appealHoldOf(caseId: string): Promise<{ readonly accountId: string | null } | undefined>;
   /** 소명 ID → 계정 링크를 적는다(이미 있으면 그대로). 그 소명의 APPEAL 건에서 링크를 기다리던 병합 막기 호출을 지금으로 당긴다 */
   linkAppealAccount(i: { appealId: string; accountId: string; nowMs: number }): Promise<void>;
+  /** 처리를 마치고 3년이 지난 소명 계정 링크를 limit개까지 지운다(ADR-0422 결정 5). 지운 수 */
+  purgeAppealAccounts(i: { nowMs: number; limit: number }): Promise<number>;
 }

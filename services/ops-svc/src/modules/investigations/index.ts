@@ -135,6 +135,9 @@ export type {
   RestrictionDispatchRow,
   RestrictionDispatchState,
   RestrictionDispatchSignals,
+  RestrictionDispatchAlertSink,
+  RestrictionExecutionSignals,
+  RestrictionRowOfApproval,
   FraudBookingRestrictionView,
   FraudCaseNotifier,
   FraudApproverIdentity,
@@ -170,12 +173,14 @@ export { DrizzleFraudRestrictions } from './adapters/db/drizzle-fraud-restrictio
 export { MemoryFraudRestrictions } from './adapters/memory-fraud-restrictions.js';
 export { RESTRICTION_COPY_TARGETS } from './domain/ports.js';
 export {
+  BOOKING_RESTRICTION_DISPATCH_FAILED_ALERT,
   RESTRICTION_DISPATCH_BATCH,
   RESTRICTION_DISPATCH_CLAIM_MS,
   RESTRICTION_DISPATCH_FAIL_AFTER,
   RESTRICTION_DISPATCH_TICK_MS,
   RestrictionDispatch,
   grpcCodeOf,
+  restrictionDispatchAlertKey,
   restrictionRetryWaitMs,
   type RestrictionDispatchDeps,
   type RestrictionDispatchTally,

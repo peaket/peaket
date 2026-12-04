@@ -27,6 +27,7 @@ const recordOf = (r: any, scope: any, approvals: readonly string[], approvedAtMs
   approvedAtMs,
   closeReason: r.close_reason ?? null,
   approvals,
+  executionDueAtMs: ms(r.execution_due_at),
 });
 
 export class DrizzleFraudApprovalStore implements FraudApprovalStore {
@@ -133,19 +134,24 @@ export class DrizzleFraudApprovalStore implements FraudApprovalStore {
     closeReason?: string | null;
     nowMs: number;
     from?: readonly FraudApprovalRecord['status'][];
+    executionDueAtMs?: number | null;
     case?: { next: FraudCaseRecord; expectedVersion: number; events: readonly FraudCaseEventRecord[]; audit?: CaseAuditRecord };
   }): Promise<{ ok: boolean }> {
     try {
       await this.database.transaction(async (tx) => {
         const fromClause = i.from === undefined ? sql`true` : sql`status in (${sql.join(i.from.map((s) => sql`${s}`), sql`, `)})`;
+        // 처리 기한(ops 0060)은 넘긴 때만 바꾼다(비교 뒤 바꾸기 한 문장, ADR-0422 결정 1)
+        const executionDue =
+          i.executionDueAtMs === undefined ? sql`` : sql`, execution_due_at = ${i.executionDueAtMs === null ? null : new Date(i.executionDueAtMs)}::timestamptz`;
         const changed = await tx.execute(sql`
           update approval_request set status = ${i.status}, close_reason = coalesce(${i.closeReason ?? null}, close_reason),
-            approver_id = coalesce(${i.approverId ?? null}::uuid, approver_id), updated_at = ${new Date(i.nowMs)}, version = version + 1
+            approver_id = coalesce(${i.approverId ?? null}::uuid, approver_id), updated_at = ${new Date(i.nowMs)}, version = version + 1${executionDue}
           where id = ${i.approvalId}::uuid and ${fromClause}
           returning id
         `);
         if ((changed as any).rows.length === 0) throw new FraudCaseConflictError();
-        if (i.status === 'DONE' && i.approverId && i.reason) {
+        // 승인 표: 바로 끝나면 DONE, 두 곳 반영을 기다리면 EXECUTING에서 남긴다(ADR-0422 결정 1)
+        if ((i.status === 'DONE' || i.status === 'EXECUTING') && i.approverId && i.reason) {
           await tx.execute(sql`
             insert into approval_vote (request_id, approver_id, requester_id, approved_at, reason)
             select ${i.approvalId}::uuid, ${i.approverId}::uuid, requested_by, ${new Date(i.nowMs)}, ${i.reason} from approval_request
@@ -160,6 +166,20 @@ export class DrizzleFraudApprovalStore implements FraudApprovalStore {
       if (e instanceof FraudCaseConflictError) return { ok: false };
       throw e;
     }
+  }
+
+  async waitingExecutions(limit: number): Promise<FraudApprovalRecord[]> {
+    // 부분 인덱스 approval_request_execution_due_idx(WHERE status = 'EXECUTING', ops 0060)를 탄다
+    const rows = await this.database.pool.query(
+      "select id from approval_request where kind = 'FRAUD_ACTION' and status = 'EXECUTING' and execution_due_at is not null order by execution_due_at, id limit $1",
+      [limit],
+    );
+    const out: FraudApprovalRecord[] = [];
+    for (const r of rows.rows) {
+      const found = await this.get(r.id);
+      if (found) out.push(found);
+    }
+    return out;
   }
 
   async #writeCase(

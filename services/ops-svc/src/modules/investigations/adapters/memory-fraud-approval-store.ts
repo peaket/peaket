@@ -54,6 +54,7 @@ export class MemoryFraudApprovalStore implements FraudApprovalStore {
     closeReason?: string | null;
     nowMs: number;
     from?: readonly FraudApprovalRecord['status'][];
+    executionDueAtMs?: number | null;
     case?: { next: import('../domain/investigation.js').FraudCaseRecord; expectedVersion: number; events: readonly any[]; audit?: import('../domain/ports.js').CaseAuditRecord };
   }): Promise<{ ok: boolean }> {
     const r = this.records.get(i.approvalId);
@@ -63,12 +64,23 @@ export class MemoryFraudApprovalStore implements FraudApprovalStore {
       const out = await this.caseWriter.updateCase(i.case.next, i.case.expectedVersion, i.case.events as any, i.case.audit ? { audit: i.case.audit } : {});
       if (!out.ok) return { ok: false };
     }
+    // 사건 쓰기(await) 사이에 다른 호출이 상태를 바꿨으면 바꾸지 않는다(DB의 조건부 UPDATE와 같다)
+    if (i.from !== undefined && !i.from.includes(r.status)) return { ok: false };
     r.status = i.status;
     if (i.approverId !== undefined) r.approverId = i.approverId;
     if (i.approverId) r.approvals = [...new Set([...r.approvals, i.approverId])];
-    if (i.approverId && i.reason && i.status === 'DONE') r.approvedAtMs = i.nowMs;
+    // 승인 결정 시각: 바로 끝나면 DONE, 두 곳 반영을 기다리면 EXECUTING에서 적는다(ADR-0422 결정 1)
+    if (i.approverId && i.reason && (i.status === 'DONE' || i.status === 'EXECUTING')) r.approvedAtMs = i.nowMs;
     if (i.closeReason !== undefined) r.closeReason = i.closeReason;
+    if (i.executionDueAtMs !== undefined) r.executionDueAtMs = i.executionDueAtMs;
     return { ok: true };
+  }
+
+  async waitingExecutions(limit: number): Promise<FraudApprovalRecord[]> {
+    return [...this.records.values()]
+      .filter((r) => r.status === 'EXECUTING' && r.executionDueAtMs !== undefined && r.executionDueAtMs !== null)
+      .sort((a, b) => a.executionDueAtMs! - b.executionDueAtMs! || (a.approvalId < b.approvalId ? -1 : a.approvalId > b.approvalId ? 1 : 0))
+      .slice(0, limit);
   }
   async recordSummaryView(i: { approvalId: string; adminAccountId: string; nowMs: number }): Promise<number> {
     const k = this.#key(i.approvalId, i.adminAccountId);

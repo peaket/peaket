@@ -20,7 +20,7 @@ import {
 } from '../domain/fraud-action.js';
 import type { FraudCaseEventRecord, FraudCaseRecord, FraudClusterMemberRecord, FraudSnapshotRecord } from '../domain/investigation.js';
 import { bareProblem, asBareProblem } from './bare-problem.js';
-import { addBusinessDays, weekendOnlyCalendar, type BusinessCalendar } from '../../cases/index.js';
+import { addBusinessDays, weekendOnlyCalendar, type ApprovalFailureCases, type BusinessCalendar } from '../../cases/index.js';
 import { FRAUD_RESTRICTION_REASON_CODE, FraudApprovalConflictError, FraudCaseConflictError } from '../domain/ports.js';
 import type {
   CaseAuditRecord,
@@ -37,9 +37,12 @@ import type {
   FraudLabels,
   FraudRestrictionCopies,
   FraudRestrictionRows,
+  FraudRestrictionState,
   FraudTicketDirectory,
   IdempotentWrite,
   InvestigationStore,
+  RestrictionExecutionSignals,
+  RestrictionRowOfApproval,
   TransferLocks,
 } from '../domain/ports.js';
 import type { SaleScheduleSource } from '../../readiness/index.js';
@@ -97,7 +100,7 @@ export interface FraudActionsDeps {
    * 예매 제한 보낼 사본(ops 0057, ADR-0415). 있으면 queue·purchase 사본을 직접 부르지 않고, restrictionRows가 제한 행과 같은 트랜잭션에 넣은 사본을
    * 바로 한 번 보내 보며 못 보낸 것은 작업 워커가 다시 보낸다. 없으면(메모리 조립) 지금처럼 직접 부른다
    */
-  readonly restrictionDispatch?: Pick<RestrictionDispatch, 'run' | 'sendAccount' | 'rearm'>;
+  readonly restrictionDispatch?: Pick<RestrictionDispatch, 'run' | 'sendAccount' | 'rearm' | 'applied'>;
   /** 소명 ID → 계정 링크(ops 0058). 소명 CS 건의 SetAccountHold(kind APPEAL)가 그 계정을 싣는다. 없으면 적지 않는다 */
   readonly appealAccounts?: FraudAppealAccounts;
   readonly locks: TransferLocks;
@@ -111,12 +114,39 @@ export interface FraudActionsDeps {
   readonly approverDirectory?: FraudApproverDirectory;
   readonly reauth?: ApprovalReauthVerifier;
   readonly calendar?: BusinessCalendar;
+  /**
+   * 승인 업무 실행 실패 건(CS 처리함 APPROVAL_EXECUTION_FAILED, ADR-0364 결정 6, ADR-0422 결정 1). 이용 제한 걸기·풀기가 FAILED가 되면 열고
+   * (category FRAUD_ACTION, 결과 기한 = 연 때 + 1영업일), Done이 되면 시스템이 닫는다. 없으면 열지 않는다
+   */
+  readonly failureCases?: Pick<ApprovalFailureCases, 'failed' | 'succeeded'>;
+  /** 지표 ops_restriction_executions_total{kind,result}(ADR-0422 결정 1) */
+  readonly executionSignals?: RestrictionExecutionSignals;
   readonly now: () => number;
   readonly audit?: { append(r: CaseAuditRecord): Promise<void> };
 }
 
 const DAY = 86_400_000;
+/** 예매 제한 승인의 처리 기한: 실행 시작 + 1영업일(transfer-refund §7.1 '예매 제한·해제는 1영업일', ADR-0422 결정 1) */
+export const RESTRICTION_EXECUTION_BUSINESS_DAYS = 1;
+/** 마무리 한 바퀴에 보는 기다리는 승인 수 50개 [가정](ADR-0422 결정 1) */
+export const RESTRICTION_SETTLE_BATCH = 50;
+/** 처리 기한을 넘겨 실행 실패가 된 승인의 close_reason(ADR-0422 결정 1) */
+export const EXECUTION_DEADLINE = 'EXECUTION_DEADLINE';
 const clone = <T>(v: T): T => structuredClone(v);
+
+/** 계정 하나에 걸거나 푼 제한(제한 ID·판·끝 시각과 화면용 사본에 실을 행 값) */
+interface AppliedRestriction {
+  readonly restrictionId: string;
+  readonly version: number;
+  readonly untilMs: number;
+  readonly state: FraudRestrictionState;
+}
+
+/** 이용 제한 실행 결과: done 두 곳 반영, waiting 작업 워커를 기다림, failed 곧바로 실행 실패 */
+interface RestrictionExecution {
+  readonly outcome: 'done' | 'waiting' | 'failed';
+  readonly applied: ReadonlyMap<string, AppliedRestriction>;
+}
 const active = (c: FraudCaseRecord): FraudClusterMemberRecord[] => c.members.filter((m) => m.removedAtMs === null);
 const openStatuses: readonly FraudApprovalStatus[] = ['PENDING_APPROVAL', 'EXECUTING', 'FAILED'];
 const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString());
@@ -357,7 +387,15 @@ export class FraudActions {
       ...(body.excludeAccountIds ? { excludeAccountIds: body.excludeAccountIds } : {}),
       ...(body.excludeTicketIds ? { excludeTicketIds: body.excludeTicketIds } : {}),
     }));
-    const claim = await this.d.approvals.setStatus({ approvalId, status: 'EXECUTING', from: ['PENDING_APPROVAL', 'FAILED'], nowMs });
+    // 이용 제한 걸기·풀기는 실행 시작(다시 실행이면 다시 실행한 때) + 1영업일이 처리 기한이다(ADR-0422 결정 1, ADR-0364 결정 1의 달력)
+    const restriction = r.action === 'RESTRICT' || r.action === 'LIFT_RESTRICTION';
+    const claim = await this.d.approvals.setStatus({
+      approvalId,
+      status: 'EXECUTING',
+      from: ['PENDING_APPROVAL', 'FAILED'],
+      nowMs,
+      ...(restriction ? { executionDueAtMs: addBusinessDays(this.#calendar, nowMs, RESTRICTION_EXECUTION_BUSINESS_DAYS) } : {}),
+    });
     if (!claim.ok) {
       throw bareProblem('approval-not-pending', 409, '승인 대기 중인 업무가 아닙니다');
     }
@@ -369,11 +407,10 @@ export class FraudActions {
     let next = clone(c);
     let events: FraudCaseEventRecord[] = [];
     let failed = false;
-    let label: 'BOT' | 'HUMAN' | null = null;
+    let label: 'BOT' | null = null;
     let labelAccounts: string[] = [];
     let noticeAccounts: string[] = [];
     let holderNotices: { accountId: string; ticketIds: string[]; result: 'CANCELED' | 'EXCLUDED' }[] = [];
-    let priorityGrants: Record<string, unknown>[] = [];
 
     if (r.action === 'CANCEL_TICKETS') {
       const failedBefore = priorResults.some((x) => x.outcome === 'FAILED');
@@ -437,106 +474,10 @@ export class FraudActions {
           await this.#writeActionCopies({ c: next, version: next.version, accounts: acceptedAccounts, targets: r.targets, results });
         }
       }
-    } else if (r.action === 'RESTRICT') {
-      this.executions.set(approvalId, { results: priorResults, restrictions });
-      try {
-        if (!this.d.restrictions) throw new Error('이용 제한 경로가 없습니다');
-        for (const a of targetAccounts) {
-          const prior = restrictions.get(a);
-          const restrictionId = prior?.restrictionId ?? randomUUID();
-          const version = prior?.version ?? 1;
-          const untilMs = r.restrictionEndsAtMs ?? nowMs + RESTRICTION_MAX_MS;
-          restrictions.set(a, { restrictionId, version });
-          // 보낼 사본이 조립되면 제한 행과 queue·purchase 보낼 사본 둘이 한 트랜잭션에 남는다(ADR-0415)
-          const applied = await this.d.restrictionRows?.restrict({ accountId: a, caseId: r.caseId, restrictionId, version, untilMs, actedBy: actor.accountId, nowMs });
-          const v = applied?.version ?? version;
-          restrictions.set(a, { restrictionId, version: v });
-          await this.d.restrictions.identity.restrict({ accountId: a, caseId: r.caseId, version: v, untilMs });
-          await this.#deliverCopies({ accountId: a, caseId: r.caseId, restrictionId, state: 'ACTIVE', version: v, untilMs }, nowMs);
-          // 집행 사본이 모두 끝난 뒤 화면용 사본을 best-effort로 보낸다(실패해도 실행은 끝난다).
-          await this.#sendRestrictionView({ accountId: a, restrictionId, state: 'ACTIVE', version: v, untilMs, nowMs, row: applied });
-        }
-        this.executions.set(approvalId, { results: priorResults, restrictions });
-        const a = this.#actionedCase(c, targetAccounts, { approvalId, action: r.action }, nowMs, actor.accountId);
-        next = a.next;
-        events = a.events;
-        await this.#writeActionCopies({ c: next, version: next.version, accounts: targetAccounts, targets: r.targets, results: priorResults, restrictedUntilMs: r.restrictionEndsAtMs ?? null });
-        label = 'BOT';
-        labelAccounts = targetAccounts;
-        noticeAccounts = targetAccounts;
-      } catch {
-        failed = true;
-      }
     } else {
-      try {
-        if (!this.d.restrictions) throw new Error('이용 제한 경로가 없습니다');
-        const activeRows = await this.d.restrictions.activeForCase(r.caseId);
-        for (const a of targetAccounts) {
-          const prior = restrictions.get(a);
-          const row = activeRows.find((x) => x.accountId === a);
-          const restrictionId = row?.restrictionId ?? prior?.restrictionId ?? randomUUID();
-          const version = row?.version ?? prior?.version ?? 1;
-          await this.d.restrictions.identity.lift({ accountId: a, caseId: r.caseId, version });
-          let lifted: Awaited<ReturnType<FraudRestrictionRows['lift']>> | undefined;
-          if (this.d.restrictionDispatch && this.d.restrictionRows) {
-            // 행을 LIFTED(판 +1)로 바꾸는 트랜잭션에 LIFTED 보낼 사본 둘을 넣고, 바로 한 번 보낸다(ADR-0415)
-            lifted = await this.d.restrictionRows.lift({ accountId: a, caseId: r.caseId, restrictionId, version: version + 1, actedBy: actor.accountId, nowMs });
-            await this.#deliverCopies({ accountId: a, caseId: r.caseId, restrictionId, state: 'LIFTED', version: lifted.version, untilMs: nowMs }, nowMs);
-          } else {
-            await this.d.restrictions.queue.set({ accountId: a, caseId: r.caseId, restrictionId, state: 'LIFTED', version: version + 1, untilMs: nowMs });
-            await this.d.restrictions.purchase.set({ accountId: a, caseId: r.caseId, restrictionId, state: 'LIFTED', version: version + 1, untilMs: nowMs });
-            lifted = await this.d.restrictionRows?.lift({ accountId: a, caseId: r.caseId, restrictionId, version: version + 1, actedBy: actor.accountId, nowMs });
-          }
-          restrictions.set(a, { restrictionId, version: lifted?.version ?? version + 1 });
-          // 화면용 사본도 풀린 판을 보낸다(실패해도 실행은 끝난다).
-          await this.#sendRestrictionView({ accountId: a, restrictionId, state: 'LIFTED', version: lifted?.version ?? version + 1, untilMs: nowMs, nowMs, row: lifted ?? row });
-        }
-        this.executions.set(approvalId, { results: priorResults, restrictions });
-        const accepted = targetAccounts.filter((a) => c.members.find((m) => m.accountId === a)?.objectionResult === 'ACCEPTED');
-        const allAccepted = active(c).filter((m) => m.actionNotifiedAtMs !== undefined && m.actionNotifiedAtMs !== null).every((m) => m.objectionResult === 'ACCEPTED');
-        const isReversed = allAccepted && accepted.length > 0;
-        next = clone(c);
-        next.version = c.version + 1;
-        next.status = isReversed ? 'REVERSED' : 'ACTIONED';
-        if (isReversed) {
-          next.outcomeLabel = 'HUMAN';
-          next.closedAtMs = nowMs;
-        }
-        const ev: FraudCaseEventRecord = { seq: (c.events.at(-1)?.seq ?? 0) + 1, kind: isReversed ? 'REVERSED' : 'ACTIONED', actorId: actor.accountId, note: null, detail: { reason: isReversed ? 'ALL_OBJECTIONS_ACCEPTED' : 'OBJECTIONS_DECIDED' }, occurredAtMs: nowMs };
-        next.events = [...c.events, ev];
-        events = [ev];
-        priorityGrants = await this.#reversalPriority(c, r, accepted, actor.accountId);
-        if (priorityGrants.length > 0) {
-          ev.detail = { ...(ev.detail ?? {}), grants: priorityGrants };
-          const grantEvent: FraudCaseEventRecord = {
-            seq: (next.events.at(-1)?.seq ?? 0) + 1,
-            kind: 'PRIORITY_GRANTED',
-            actorId: actor.accountId,
-            note: null,
-            detail: { grants: priorityGrants },
-            occurredAtMs: nowMs,
-          };
-          next.events = [...next.events, grantEvent];
-          events = [...events, grantEvent];
-          await this.#openCompensations(c, priorityGrants, actor.accountId);
-        }
-        await this.#writeActionCopies({
-          c: next,
-          version: next.version,
-          accounts: accepted,
-          targets: lastActionTargets(next),
-          results: lastActionResultRows(next),
-          priority: priorityGrants,
-          objection: { state: 'ACCEPTED', note: r.reason ?? null },
-        });
-        label = accepted.length > 0 ? 'HUMAN' : null;
-        labelAccounts = accepted;
-        noticeAccounts = accepted;
-      } catch {
-        failed = true;
-      }
+      // 이용 제한 걸기·풀기: identity 먼저, 두 곳 반영을 기다려 Done, 처리 기한 뒤 실행 실패(ADR-0422 결정 1)
+      return this.#approveRestriction(r, c, actor, body.reason ?? null, { viewedAt, excludedAccounts, excludedTickets, targetAccounts, nowMs });
     }
-
     if (failed) {
       const ev: FraudCaseEventRecord = { seq: (c.events.at(-1)?.seq ?? 0) + 1, kind: 'ACTION_FAILED', actorId: actor.accountId, note: null, detail: { approvalId, action: r.action }, occurredAtMs: nowMs };
       next = { ...clone(c), version: c.version + 1, events: [...c.events, ev] };
@@ -570,7 +511,7 @@ export class FraudActions {
     if (!failed) {
       try {
         for (const h of holderNotices) await this.d.notifier.holderResult({ eventId: c.eventId, caseId: c.caseId, accountId: h.accountId, ticketIds: h.ticketIds, result: h.result });
-        if (label) await this.d.labels.apply({ eventId: c.eventId, caseId: c.caseId, accountIds: labelAccounts, label, source: label === 'HUMAN' ? 'FRAUD_APPEAL_ACCEPTED' : 'FRAUD_ACTIONED', version: next.version, actedBy: actor.accountId });
+        if (label) await this.d.labels.apply({ eventId: c.eventId, caseId: c.caseId, accountIds: labelAccounts, label, source: 'FRAUD_ACTIONED', version: next.version, actedBy: actor.accountId });
         for (const a of noticeAccounts) {
           if (next.status === 'REVERSED') await this.d.notifier.restrictionLifted({ eventId: c.eventId, caseId: c.caseId, accountId: a });
           else await this.d.notifier.actionNotice({ eventId: c.eventId, caseId: c.caseId, accountId: a, action: r.action, ticketIds: r.targets.filter((t) => t.payerAccountId === a).map((t) => t.ticketId), restrictionEndsAtMs: r.restrictionEndsAtMs });
@@ -587,6 +528,386 @@ export class FraudActions {
       }
     }
     return this.#approvalView((await this.d.approvals.get(approvalId))!, (await this.d.store.getCase(r.caseId)) ?? next);
+  }
+
+  /** 영업일 달력(없으면 주말만 뺀다) */
+  get #calendar(): BusinessCalendar {
+    return this.d.calendar ?? weekendOnlyCalendar;
+  }
+
+  /**
+   * 이용 제한 걸기·풀기 승인의 실행(ADR-0422 결정 1). 실행 → 두 곳이 그 판 이상 반영됐으면 Done(미룬 일까지), 아니면 EXECUTING으로 기다린다
+   * (처리 기한은 claim 때 적었다). identity·행 쓰기·메모리 조립의 직접 보내기가 실패하면 곧바로 FAILED이고 실행 실패 건을 연다
+   */
+  async #approveRestriction(
+    r: FraudApprovalRecord,
+    c: FraudCaseRecord,
+    actor: FraudActionActor & { accountId: string },
+    reason: string | null,
+    o: { viewedAt: number | null; excludedAccounts: ReadonlySet<string>; excludedTickets: ReadonlySet<string>; targetAccounts: readonly string[]; nowMs: number },
+  ): Promise<Record<string, unknown>> {
+    const decision = { approvalId: r.approvalId, action: r.action, excludedAccounts: [...o.excludedAccounts], excludedTickets: [...o.excludedTickets], summaryViewedAt: iso(o.viewedAt) };
+    const audit: CaseAuditRecord = {
+      recordType: 'ADMIN_DATA_ACCESS',
+      recordId: r.caseId,
+      payload: { action: 'FRAUD_ACTION_APPROVED', approvalId: r.approvalId, fraudAction: r.action, approverId: actor.accountId, excludedAccounts: decision.excludedAccounts, excludedTickets: decision.excludedTickets },
+      nowMs: o.nowMs,
+    };
+    const exec = r.action === 'RESTRICT' ? await this.#executeRestrict(r, o.targetAccounts, actor.accountId, o.nowMs) : await this.#executeLift(r, o.targetAccounts, actor.accountId, o.nowMs);
+    if (exec.outcome === 'done') {
+      const fin = await this.#finishRestriction({ r, approverId: actor.accountId, reason, nowMs: o.nowMs, applied: exec.applied, approval: { note: reason, detail: { ...decision, approved: true } }, audit });
+      if (fin === 'conflict') await this.#afterFinishConflict(r, o.nowMs);
+    } else if (exec.outcome === 'waiting') {
+      await this.#markWaiting(r, actor.accountId, reason, decision, audit, o.nowMs);
+    } else {
+      await this.#failNow(r, c, actor.accountId, reason, decision, audit, o.nowMs);
+    }
+    return this.#approvalView((await this.d.approvals.get(r.approvalId))!, (await this.d.store.getCase(r.caseId)) ?? c);
+  }
+
+  /** 승인이 쓴 제한 행(ops 0060 approval_id). 저장소가 읽지 못하면 비어 있다 */
+  async #rowsOfApproval(approvalId: string): Promise<Map<string, RestrictionRowOfApproval>> {
+    const rows = (await this.d.restrictionRows?.rowsOfApproval?.(approvalId)) ?? [];
+    return new Map(rows.map((x) => [x.accountId, x]));
+  }
+
+  /**
+   * 걸기: 그 승인의 행이 있는 계정은 같은 제한 ID·판으로 보낼 사본만 다시 넣고(T16), 없는 계정은 identity SetRestrictedCiHold를 모두 먼저 마친 뒤에
+   * 제한 행과 보낼 사본을 쓴다(transfer-refund §7.4, ADR-0422 결정 1). identity·행 쓰기가 실패하면 failed(그 뒤 행은 쓰지 않는다)
+   */
+  async #executeRestrict(r: FraudApprovalRecord, targetAccounts: readonly string[], actedBy: string, nowMs: number): Promise<RestrictionExecution> {
+    const restrictions = this.executions.get(r.approvalId)?.restrictions ?? new Map<string, { restrictionId: string; version: number }>();
+    const priorResults = this.executions.get(r.approvalId)?.results ?? [];
+    const applied = new Map<string, AppliedRestriction>();
+    try {
+      if (!this.d.restrictions) throw new Error('이용 제한 경로가 없습니다');
+      const existing = await this.#rowsOfApproval(r.approvalId);
+      const plans: { accountId: string; reuse: RestrictionRowOfApproval | undefined; restrictionId: string; version: number; untilMs: number }[] = [];
+      for (const a of targetAccounts) {
+        const row = existing.get(a);
+        if (row) {
+          plans.push({ accountId: a, reuse: row, restrictionId: row.restrictionId, version: row.version, untilMs: row.untilMs });
+          continue;
+        }
+        const prior = restrictions.get(a);
+        const restrictionId = prior?.restrictionId ?? randomUUID();
+        const version = (await this.d.restrictionRows?.previewVersion?.({ accountId: a, caseId: r.caseId, restrictionId, version: prior?.version ?? 1 })) ?? prior?.version ?? 1;
+        plans.push({ accountId: a, reuse: undefined, restrictionId, version, untilMs: r.restrictionEndsAtMs ?? nowMs + RESTRICTION_MAX_MS });
+      }
+      // identity 먼저(계정 여럿이면 모두 마친 뒤에 어느 계정의 행이든 쓴다, 시험 리뷰 TR-07)
+      for (const p of plans) if (!p.reuse) await this.d.restrictions.identity.restrict({ accountId: p.accountId, caseId: r.caseId, version: p.version, untilMs: p.untilMs });
+      for (const p of plans) {
+        let state: FraudRestrictionState;
+        if (p.reuse) {
+          // 다시 실행(T16): 판을 올리지 않고 같은 판으로 보낼 사본을 다시 넣는다
+          state = (this.d.restrictionDispatch ? await this.d.restrictionRows?.requeue?.(p.restrictionId, nowMs) : undefined) ?? p.reuse;
+        } else {
+          // 보낼 사본이 조립되면 제한 행과 queue·purchase 보낼 사본 둘이 한 트랜잭션에 남는다(ADR-0415)
+          state = (await this.d.restrictionRows?.restrict({ accountId: p.accountId, caseId: r.caseId, restrictionId: p.restrictionId, version: p.version, untilMs: p.untilMs, actedBy, nowMs, approvalId: r.approvalId })) ?? { version: p.version };
+        }
+        restrictions.set(p.accountId, { restrictionId: p.restrictionId, version: state.version });
+        applied.set(p.accountId, { restrictionId: p.restrictionId, version: state.version, untilMs: p.untilMs, state });
+      }
+      this.executions.set(r.approvalId, { results: priorResults, restrictions });
+    } catch {
+      return { outcome: 'failed', applied };
+    }
+    return { outcome: await this.#deliverAll(r.caseId, 'ACTIVE', applied, nowMs), applied };
+  }
+
+  /**
+   * 풀기: 그 승인의 행이 있는 계정은 같은 판으로 다시 넣고(T16), 없는 계정은 identity 풀기 → LIFTED 행(판 +1)·보낼 사본 차례 그대로다(ADR-0422 결정 1)
+   */
+  async #executeLift(r: FraudApprovalRecord, targetAccounts: readonly string[], actedBy: string, nowMs: number): Promise<RestrictionExecution> {
+    const restrictions = this.executions.get(r.approvalId)?.restrictions ?? new Map<string, { restrictionId: string; version: number }>();
+    const priorResults = this.executions.get(r.approvalId)?.results ?? [];
+    const applied = new Map<string, AppliedRestriction>();
+    try {
+      if (!this.d.restrictions) throw new Error('이용 제한 경로가 없습니다');
+      const existing = await this.#rowsOfApproval(r.approvalId);
+      const activeRows = await this.d.restrictions.activeForCase(r.caseId);
+      for (const a of targetAccounts) {
+        const done = existing.get(a);
+        if (done) {
+          const state = (this.d.restrictionDispatch ? await this.d.restrictionRows?.requeue?.(done.restrictionId, nowMs) : undefined) ?? done;
+          applied.set(a, { restrictionId: done.restrictionId, version: state.version, untilMs: nowMs, state });
+          continue;
+        }
+        const prior = restrictions.get(a);
+        const row = activeRows.find((x) => x.accountId === a);
+        const restrictionId = row?.restrictionId ?? prior?.restrictionId ?? randomUUID();
+        const version = row?.version ?? prior?.version ?? 1;
+        await this.d.restrictions.identity.lift({ accountId: a, caseId: r.caseId, version });
+        // 행을 LIFTED(판 +1)로 바꾸는 트랜잭션에 LIFTED 보낼 사본 둘을 넣는다(ADR-0415)
+        const lifted = await this.d.restrictionRows?.lift({ accountId: a, caseId: r.caseId, restrictionId, version: version + 1, actedBy, nowMs, approvalId: r.approvalId });
+        const v = lifted?.version ?? version + 1;
+        restrictions.set(a, { restrictionId, version: v });
+        applied.set(a, { restrictionId, version: v, untilMs: nowMs, state: lifted ?? row ?? { version: v } });
+      }
+      this.executions.set(r.approvalId, { results: priorResults, restrictions });
+    } catch {
+      return { outcome: 'failed', applied };
+    }
+    return { outcome: await this.#deliverAll(r.caseId, 'LIFTED', applied, nowMs), applied };
+  }
+
+  /**
+   * 집행 사본 두 곳(queue·purchase). 보낼 사본이 조립되면 저장소가 이미 넣은 계정의 사본을 바로 한 번 보내 보고, 두 곳이 그 판 이상 반영되지 않은 계정이
+   * 있으면 waiting(작업 워커가 계속 보내고 마무리가 Done으로 바꾼다). 없으면(메모리 조립) 지금처럼 직접 부르고 실패하면 failed다
+   */
+  async #deliverAll(caseId: string, state: 'ACTIVE' | 'LIFTED', applied: ReadonlyMap<string, AppliedRestriction>, nowMs: number): Promise<'done' | 'waiting' | 'failed'> {
+    const dispatch = this.d.restrictionDispatch;
+    if (dispatch && this.d.restrictionRows) {
+      let all = true;
+      for (const [accountId, a] of applied) {
+        try {
+          if (!(await dispatch.sendAccount(accountId, a.version, nowMs))) all = false;
+        } catch {
+          // 행과 보낼 사본은 커밋됐다. 작업 워커가 이어 보낸다
+          all = false;
+        }
+      }
+      return all ? 'done' : 'waiting';
+    }
+    try {
+      for (const [accountId, a] of applied) {
+        const copy = { accountId, caseId, restrictionId: a.restrictionId, state, version: a.version, untilMs: a.untilMs };
+        await this.d.restrictions!.queue.set(copy);
+        await this.d.restrictions!.purchase.set(copy);
+      }
+      return 'done';
+    } catch {
+      return 'failed';
+    }
+  }
+
+  /**
+   * 미룬 일까지 끝낸다(Done): 승인 DONE과 사건 상태(ACTIONED·REVERSED)를 한 트랜잭션에 쓰고, 커밋 뒤에 화면용 사본·소명 사본·라벨·팬 알림·증거 묶음을
+   * 한 번만 해 본다. 실패한 것은 사건 기록 메모만 남기고 다시 하지 않는다(ADR-0422 결정 1, 시험 리뷰 TR-03). 상태는 EXECUTING일 때만 바꾼다(겹쳐도 한 번)
+   */
+  async #finishRestriction(o: {
+    r: FraudApprovalRecord;
+    approverId: string;
+    reason: string | null;
+    nowMs: number;
+    applied: ReadonlyMap<string, AppliedRestriction>;
+    /** 승인 경로에서 바로 끝날 때 함께 남길 ACTION_APPROVED(마무리 경로는 기다릴 때 이미 남겼다) */
+    approval?: { note: string | null; detail: Record<string, unknown> };
+    audit?: CaseAuditRecord;
+  }): Promise<'done' | 'conflict'> {
+    const { r, approverId, nowMs } = o;
+    const c = await this.d.store.getCase(r.caseId);
+    if (!c) return 'conflict';
+    const accounts = [...o.applied.keys()];
+    let next: FraudCaseRecord;
+    let events: FraudCaseEventRecord[];
+    let label: 'BOT' | 'HUMAN' | null;
+    let noticeAccounts: string[];
+    let priorityGrants: Record<string, unknown>[] = [];
+    if (r.action === 'RESTRICT') {
+      const a = this.#actionedCase(c, accounts, { approvalId: r.approvalId, action: r.action }, nowMs, approverId);
+      next = a.next;
+      events = a.events;
+      label = 'BOT';
+      noticeAccounts = accounts;
+    } else {
+      const accepted = accounts.filter((a) => c.members.find((m) => m.accountId === a)?.objectionResult === 'ACCEPTED');
+      const allAccepted = active(c).filter((m) => m.actionNotifiedAtMs !== undefined && m.actionNotifiedAtMs !== null).every((m) => m.objectionResult === 'ACCEPTED');
+      const isReversed = allAccepted && accepted.length > 0;
+      next = clone(c);
+      next.version = c.version + 1;
+      next.status = isReversed ? 'REVERSED' : 'ACTIONED';
+      if (isReversed) {
+        next.outcomeLabel = 'HUMAN';
+        next.closedAtMs = nowMs;
+      }
+      const ev: FraudCaseEventRecord = { seq: (c.events.at(-1)?.seq ?? 0) + 1, kind: isReversed ? 'REVERSED' : 'ACTIONED', actorId: approverId, note: null, detail: { approvalId: r.approvalId, reason: isReversed ? 'ALL_OBJECTIONS_ACCEPTED' : 'OBJECTIONS_DECIDED' }, occurredAtMs: nowMs };
+      next.events = [...c.events, ev];
+      events = [ev];
+      priorityGrants = await this.#reversalPriority(c, r, accepted, approverId);
+      if (priorityGrants.length > 0) {
+        ev.detail = { ...(ev.detail ?? {}), grants: priorityGrants };
+        const grantEvent: FraudCaseEventRecord = { seq: ev.seq + 1, kind: 'PRIORITY_GRANTED', actorId: approverId, note: null, detail: { approvalId: r.approvalId, grants: priorityGrants }, occurredAtMs: nowMs };
+        next.events = [...next.events, grantEvent];
+        events = [...events, grantEvent];
+        await this.#openCompensations(c, priorityGrants, approverId);
+      }
+      label = accepted.length > 0 ? 'HUMAN' : null;
+      noticeAccounts = accepted;
+    }
+    if (o.approval) {
+      const approvalEvent: FraudCaseEventRecord = { seq: (next.events.at(-1)?.seq ?? 0) + 1, kind: 'ACTION_APPROVED', actorId: approverId, note: o.approval.note, detail: o.approval.detail, occurredAtMs: nowMs };
+      next = { ...next, events: [...next.events, approvalEvent] };
+      events = [...events, approvalEvent];
+    }
+    const out = await this.d.approvals.setStatus({
+      approvalId: r.approvalId,
+      status: 'DONE',
+      from: ['EXECUTING'],
+      approverId,
+      reason: o.reason,
+      closeReason: null,
+      nowMs,
+      case: { next, expectedVersion: c.version, events, ...(o.audit ? { audit: o.audit } : {}) },
+    });
+    if (!out.ok) return 'conflict';
+    // 여기부터 커밋 뒤에 한 번만 한다(다시 하지 않는다)
+    for (const [accountId, a] of o.applied) {
+      await this.#sendRestrictionView({ accountId, restrictionId: a.restrictionId, state: r.action === 'RESTRICT' ? 'ACTIVE' : 'LIFTED', version: a.version, untilMs: a.untilMs, nowMs, row: a.state });
+    }
+    if (r.action === 'RESTRICT') {
+      await this.#writeActionCopies({ c: next, version: next.version, accounts, targets: r.targets, results: this.executions.get(r.approvalId)?.results ?? [], restrictedUntilMs: r.restrictionEndsAtMs ?? null });
+    } else {
+      await this.#writeActionCopies({
+        c: next,
+        version: next.version,
+        accounts: noticeAccounts,
+        targets: lastActionTargets(next),
+        results: lastActionResultRows(next),
+        priority: priorityGrants,
+        objection: { state: 'ACCEPTED', note: r.reason ?? null },
+      });
+    }
+    try {
+      if (label) await this.d.labels.apply({ eventId: c.eventId, caseId: c.caseId, accountIds: noticeAccounts, label, source: label === 'HUMAN' ? 'FRAUD_APPEAL_ACCEPTED' : 'FRAUD_ACTIONED', version: next.version, actedBy: approverId });
+      for (const a of noticeAccounts) {
+        if (next.status === 'REVERSED') await this.d.notifier.restrictionLifted({ eventId: c.eventId, caseId: c.caseId, accountId: a });
+        else await this.d.notifier.actionNotice({ eventId: c.eventId, caseId: c.caseId, accountId: a, action: r.action, ticketIds: r.targets.filter((t) => t.payerAccountId === a).map((t) => t.ticketId), restrictionEndsAtMs: r.restrictionEndsAtMs });
+      }
+    } catch {
+      await this.#note(c.caseId, 'NOTICE_FAILED');
+    }
+    if (next.status === 'ACTIONED') {
+      try {
+        await this.#evidence?.autoCreate({ caseId: r.caseId, actorId: approverId });
+      } catch {
+        await this.#note(c.caseId, 'EVIDENCE_CREATE_FAILED');
+      }
+    }
+    try {
+      // 다시 실행이 성공하면 열린 실행 실패 건을 시스템이 닫는다(ADR-0364 결정 6)
+      await this.d.failureCases?.succeeded(r.approvalId, nowMs);
+    } catch {
+      // 닫기 실패는 Done을 바꾸지 않는다
+    }
+    this.d.executionSignals?.execution('FRAUD_ACTION', 'done');
+    return 'done';
+  }
+
+  /** 마무리 쓰기가 겨뤘다: 그새 작업 워커가 Done으로 끝냈으면 그대로 두고, 아니면 지금처럼 FAILED(CONFLICT)·412다 */
+  async #afterFinishConflict(r: FraudApprovalRecord, nowMs: number): Promise<void> {
+    const now = await this.d.approvals.get(r.approvalId);
+    if (now?.status === 'DONE') return;
+    const failed = await this.d.approvals.setStatus({ approvalId: r.approvalId, status: 'FAILED', from: ['EXECUTING'], closeReason: 'CONFLICT', nowMs });
+    if (failed.ok) await this.#executionFailed(r, nowMs);
+    throw bareProblem('precondition-failed', 412, '다른 곳에서 먼저 고쳤습니다');
+  }
+
+  /**
+   * 두 곳 반영을 기다린다: 승인은 EXECUTING 그대로 두고 사건 기록에 ACTION_APPROVED(approved·waiting)만 남긴다(사건 상태·알림·라벨은 Done 때).
+   * 이 기록이 있어야 마무리가 그 승인을 끝낸다(실행 도중인 승인을 먼저 끝내지 않게). 사건 판이 겨루면 한 번 다시 읽어 쓴다
+   */
+  async #markWaiting(r: FraudApprovalRecord, approverId: string, reason: string | null, decision: Record<string, unknown>, audit: CaseAuditRecord, nowMs: number): Promise<void> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const cur = await this.d.store.getCase(r.caseId);
+      if (!cur) return;
+      const ev: FraudCaseEventRecord = { seq: (cur.events.at(-1)?.seq ?? 0) + 1, kind: 'ACTION_APPROVED', actorId: approverId, note: reason, detail: { ...decision, approved: true, waiting: true }, occurredAtMs: nowMs };
+      const next: FraudCaseRecord = { ...clone(cur), version: cur.version + 1, events: [...cur.events, ev] };
+      const out = await this.d.approvals.setStatus({ approvalId: r.approvalId, status: 'EXECUTING', from: ['EXECUTING'], approverId, reason, nowMs, case: { next, expectedVersion: cur.version, events: [ev], audit } });
+      if (out.ok) {
+        this.d.executionSignals?.execution('FRAUD_ACTION', 'waiting');
+        return;
+      }
+      const now = await this.d.approvals.get(r.approvalId);
+      if (!now || now.status !== 'EXECUTING') return;
+    }
+  }
+
+  /** 곧바로 실행 실패(identity·행 쓰기·직접 보내기): 사건 기록 ACTION_FAILED와 ACTION_APPROVED(approved 거짓), 승인 FAILED, 실행 실패 건(§7.2 T15) */
+  async #failNow(r: FraudApprovalRecord, c: FraudCaseRecord, approverId: string, reason: string | null, decision: Record<string, unknown>, audit: CaseAuditRecord, nowMs: number): Promise<void> {
+    const failedEvent: FraudCaseEventRecord = { seq: (c.events.at(-1)?.seq ?? 0) + 1, kind: 'ACTION_FAILED', actorId: approverId, note: null, detail: { approvalId: r.approvalId, action: r.action }, occurredAtMs: nowMs };
+    const approvalEvent: FraudCaseEventRecord = { seq: failedEvent.seq + 1, kind: 'ACTION_APPROVED', actorId: approverId, note: reason, detail: { ...decision, approved: false }, occurredAtMs: nowMs };
+    const next: FraudCaseRecord = { ...clone(c), version: c.version + 1, events: [...c.events, failedEvent, approvalEvent] };
+    const out = await this.d.approvals.setStatus({ approvalId: r.approvalId, status: 'FAILED', from: ['EXECUTING'], approverId, reason, closeReason: 'FAILED', nowMs, case: { next, expectedVersion: c.version, events: [failedEvent, approvalEvent], audit } });
+    if (!out.ok) {
+      await this.d.approvals.setStatus({ approvalId: r.approvalId, status: 'FAILED', from: ['EXECUTING'], closeReason: 'CONFLICT', nowMs });
+      await this.#executionFailed(r, nowMs);
+      throw bareProblem('precondition-failed', 412, '다른 곳에서 먼저 고쳤습니다');
+    }
+    await this.#executionFailed(r, nowMs);
+  }
+
+  /** 승인 업무 실행 실패 건(category FRAUD_ACTION, 결과 기한 = 연 때 + 1영업일, ADR-0422 결정 1). 건 열기 실패는 FAILED를 바꾸지 않는다 */
+  async #executionFailed(r: FraudApprovalRecord, nowMs: number): Promise<void> {
+    this.d.executionSignals?.execution('FRAUD_ACTION', 'failed');
+    try {
+      await this.d.failureCases?.failed({ approvalId: r.approvalId, kind: 'FRAUD_ACTION', dueAtMs: addBusinessDays(this.#calendar, nowMs, RESTRICTION_EXECUTION_BUSINESS_DAYS) }, nowMs);
+    } catch {
+      // 건 열기 실패는 승인 상태를 되돌리지 않는다
+    }
+  }
+
+  /**
+   * 두 곳 반영을 기다리는 예매 제한 승인을 마무리한다(작업 워커가 dispatchRestrictions 뒤에 부른다, ADR-0422 결정 1).
+   * 처리 기한 차례로 50개 [가정]를 보고, 그 승인이 쓴 행마다 두 받는 곳이 그 판 이상 APPLIED이면 Done(미룬 일), 아니고 지금이 처리 기한 이상이면
+   * FAILED(EXECUTION_DEADLINE)와 실행 실패 건이다. 상태는 EXECUTING일 때만 바꾼다(두 바퀴·두 파드가 겹쳐도 한 번)
+   */
+  async settleRestrictionExecutions(nowMs = this.d.now()): Promise<{ done: number; waiting: number; failed: number }> {
+    const tally = { done: 0, waiting: 0, failed: 0 };
+    const waiting = await this.d.approvals.waitingExecutions(RESTRICTION_SETTLE_BATCH);
+    for (const r of waiting.slice(0, RESTRICTION_SETTLE_BATCH)) {
+      try {
+        const out = await this.#settleOne(structuredClone(r), nowMs);
+        if (out !== 'skip') tally[out] += 1;
+      } catch {
+        // 한 승인의 오류는 다음 바퀴에 다시 본다
+      }
+    }
+    return tally;
+  }
+
+  async #settleOne(r: FraudApprovalRecord, nowMs: number): Promise<'done' | 'waiting' | 'failed' | 'skip'> {
+    const c = await this.d.store.getCase(r.caseId);
+    if (c && this.#waitingMarked(c, r.approvalId)) {
+      const rows = [...(await this.#rowsOfApproval(r.approvalId)).values()];
+      let done = rows.length > 0 && this.d.restrictionDispatch !== undefined;
+      for (const row of rows) {
+        if (!done) break;
+        done = await this.d.restrictionDispatch!.applied(row.accountId, row.version);
+      }
+      if (done) {
+        const applied = new Map<string, AppliedRestriction>(rows.map((row) => [row.accountId, { restrictionId: row.restrictionId, version: row.version, untilMs: r.action === 'RESTRICT' ? row.untilMs : nowMs, state: row }]));
+        return (await this.#finishRestriction({ r, approverId: r.approverId ?? r.requestedBy, reason: null, nowMs, applied })) === 'done' ? 'done' : 'skip';
+      }
+    }
+    if (r.executionDueAtMs === undefined || r.executionDueAtMs === null || nowMs < r.executionDueAtMs) return 'waiting';
+    const failedEvent: FraudCaseEventRecord | undefined = c
+      ? { seq: (c.events.at(-1)?.seq ?? 0) + 1, kind: 'ACTION_FAILED', actorId: null, note: null, detail: { approvalId: r.approvalId, action: r.action, reason: EXECUTION_DEADLINE }, occurredAtMs: nowMs }
+      : undefined;
+    const out = await this.d.approvals.setStatus({
+      approvalId: r.approvalId,
+      status: 'FAILED',
+      from: ['EXECUTING'],
+      closeReason: EXECUTION_DEADLINE,
+      nowMs,
+      ...(c && failedEvent ? { case: { next: { ...clone(c), version: c.version + 1, events: [...c.events, failedEvent] }, expectedVersion: c.version, events: [failedEvent] } } : {}),
+    });
+    if (!out.ok) return 'skip';
+    await this.#executionFailed(r, nowMs);
+    return 'failed';
+  }
+
+  /**
+   * 그 승인의 마지막 실행 기록이 '기다림'인가(ACTION_APPROVED waiting 참). 실행 도중(기다림을 아직 적지 않음)이거나 FAILED 뒤 다시 실행 중이면 거짓이다
+   */
+  #waitingMarked(c: FraudCaseRecord, approvalId: string): boolean {
+    for (let i = c.events.length - 1; i >= 0; i--) {
+      const e = c.events[i]!;
+      if (e.detail?.approvalId !== approvalId) continue;
+      if (e.kind === 'ACTION_APPROVED') return e.detail?.waiting === true;
+      if (e.kind === 'ACTION_FAILED') return false;
+    }
+    return false;
   }
 
   async reject(approvalId: string, actor: FraudActionActor & { accountId: string }, reason: string): Promise<Record<string, unknown>> {
@@ -913,21 +1234,6 @@ export class FraudActions {
   /** 예매 제한 보낼 사본 작업 워커 한 바퀴(10초 [가정], ADR-0415). 보낼 사본이 조립되지 않았으면 아무것도 하지 않는다 */
   async dispatchRestrictions(nowMs = this.d.now()): Promise<RestrictionDispatchTally> {
     return this.d.restrictionDispatch ? this.d.restrictionDispatch.run(nowMs) : { applied: 0, retried: 0, failed: 0, stale: 0 };
-  }
-
-  /**
-   * 집행 사본 두 곳(queue·purchase). 보낼 사본이 조립되면 저장소가 이미 넣은 그 계정의 사본을 바로 한 번 보내 보고,
-   * 두 곳이 그 판 이상으로 반영되지 않았으면 실패로 돌려 승인 실행을 FAILED로 둔다(사본은 작업 워커가 계속 보낸다).
-   * 없으면(메모리 조립) 지금처럼 직접 부른다.
-   */
-  async #deliverCopies(copy: { accountId: string; caseId: string; restrictionId: string; state: 'ACTIVE' | 'LIFTED'; version: number; untilMs: number }, nowMs: number): Promise<void> {
-    const dispatch = this.d.restrictionDispatch;
-    if (dispatch && this.d.restrictionRows) {
-      if (!(await dispatch.sendAccount(copy.accountId, copy.version, nowMs))) throw new Error('예매 제한 집행 사본이 아직 두 곳에 반영되지 않았습니다(작업 워커가 다시 보냅니다)');
-      return;
-    }
-    await this.d.restrictions!.queue.set(copy);
-    await this.d.restrictions!.purchase.set(copy);
   }
 
   /** 소명 ID → 계정 링크를 접수보다 먼저 적는다(ops 0058, ADR-0415). 적지 못하면 접수하지 않고 503이다(부르는 쪽이 다시 낸다) */

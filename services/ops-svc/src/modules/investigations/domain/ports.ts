@@ -188,12 +188,39 @@ export interface RestrictionDispatchRow {
   readonly lastError: string | null;
   readonly result: string | null;
   readonly updatedAtMs: number;
+  /**
+   * 열어 둔 반영 실패 경보의 열쇠(ops 0060 failed_alert_key, ADR-0422 결정 2). FAILED가 되는 때 한 번 적고, 반영되면 그 열쇠로 풀고 비운다.
+   * 더 큰 판으로 바꿔 넣어도 그대로 둔다(옛 열쇠의 경보를 새 판이 반영될 때 푼다)
+   */
+  readonly failedAlertKey: string | null;
 }
 
 /** 지표 ops_booking_restriction_dispatch_total{target,result}·ops_booking_restriction_dispatch_backlog{state}(ADR-0415) */
 export interface RestrictionDispatchSignals {
   dispatch(target: RestrictionCopyTarget, result: 'applied' | 'retry' | 'failed' | 'stale'): void;
   backlog?(b: { readonly pending: number; readonly failed: number }): void;
+}
+
+/** 예매 제한 승인 실행 지표 ops_restriction_executions_total{kind,result}(ADR-0422 결정 1) */
+export interface RestrictionExecutionSignals {
+  execution(kind: 'FRAUD_ACTION' | 'BOOKING_RESTRICTION', result: 'done' | 'waiting' | 'failed'): void;
+}
+
+/**
+ * 반영 실패 경보 BOOKING_RESTRICTION_DISPATCH_FAILED(SEV3, ADR-0422 결정 2)를 여닫는 경보 원장(ops RecordOpsAlert의 handle·resolve와 같은 모양).
+ * 같은 열쇠의 열린 경보는 다시 열지 않고, 풀린 뒤 다시 열면 같은 열쇠의 경보가 다시 열린다
+ */
+export interface RestrictionDispatchAlertSink {
+  handle(i: {
+    readonly eventKey: string;
+    readonly kind: string;
+    readonly severity: 'SEV1' | 'SEV2' | 'SEV3';
+    readonly source: string;
+    readonly reason: string;
+    readonly detail?: Record<string, unknown>;
+    readonly createdAt?: string;
+  }): Promise<unknown>;
+  resolve(i: { eventKey: string; kind: string; reason: string; resolvedAt?: string }): Promise<unknown>;
 }
 
 /** 예매 제한 보낼 사본 저장소(ops 0057). restrict·lift가 제한 행과 같은 트랜잭션에 넣고, 작업 워커가 잡아 보낸다 */
@@ -238,14 +265,39 @@ export interface FraudRestrictionState {
   readonly appealDueAtMs?: number;
 }
 
-/** 부정 예매 이용 제한의 사유 코드(booking_restriction.reason_code). 지금은 FRAUD 하나다(docs/data.md §3) */
+/** 부정 예매 이용 제한의 사유 코드(booking_restriction.reason_code, docs/data.md §3) */
 export const FRAUD_RESTRICTION_REASON_CODE = 'FRAUD';
 
+/** 승인 하나가 쓴 예매 제한 행(ops 0060 booking_restriction.approval_id, ADR-0422 결정 1). 마무리·다시 실행이 DB에서 읽는다 */
+export interface RestrictionRowOfApproval extends FraudRestrictionState {
+  readonly accountId: string;
+  /** 사유 FRAUD의 사건 ID. 사유 ABUSE는 사건이 없어 null */
+  readonly caseId: string | null;
+  readonly restrictionId: string;
+  readonly status: 'ACTIVE' | 'LIFTED' | 'EXPIRED';
+  readonly untilMs: number;
+}
+
 export interface FraudRestrictionRows {
-  /** nowMs: 보낼 사본(ops 0057)을 함께 쓰는 저장소가 다음 시각에 쓰는 앱 시계(없으면 지금) */
-  restrict(i: { accountId: string; caseId: string; restrictionId: string; version: number; untilMs: number; actedBy: string; nowMs?: number }): Promise<FraudRestrictionState>;
-  lift(i: { accountId: string; caseId: string; restrictionId: string; version: number; actedBy: string; nowMs?: number }): Promise<FraudRestrictionState>;
+  /**
+   * nowMs: 보낼 사본(ops 0057)을 함께 쓰는 저장소가 다음 시각에 쓰는 앱 시계(없으면 지금).
+   * approvalId: 이 행을 쓴 승인(ops 0060). 마무리가 그 승인의 행을 찾고, 다시 실행이 같은 제한 ID·판을 쓴다(ADR-0422 결정 1)
+   */
+  restrict(i: { accountId: string; caseId: string; restrictionId: string; version: number; untilMs: number; actedBy: string; nowMs?: number; approvalId?: string }): Promise<FraudRestrictionState>;
+  lift(i: { accountId: string; caseId: string; restrictionId: string; version: number; actedBy: string; nowMs?: number; approvalId?: string }): Promise<FraudRestrictionState>;
   activeForCase(caseId: string): Promise<readonly ({ accountId: string; caseId: string; restrictionId: string; untilMs: number } & FraudRestrictionState)[]>;
+  /**
+   * restrict가 그 계정·사건에 줄 판(쓰지 않고 읽기만 한다). identity SetRestrictedCiHold를 행보다 먼저 부를 때 같은 판을 싣는다(transfer-refund §7.4, ADR-0422 결정 1).
+   * 없는 저장소(시험 대역)는 부르는 쪽이 넘긴 판을 쓴다
+   */
+  previewVersion?(i: { accountId: string; caseId: string; restrictionId: string; version: number }): Promise<number>;
+  /** 승인 하나가 쓴 제한 행(ops 0060 approval_id). 계정 차례 */
+  rowsOfApproval?(approvalId: string): Promise<readonly RestrictionRowOfApproval[]>;
+  /**
+   * 그 제한 행의 지금 상태·판으로 보낼 사본 둘을 다시 넣는다(다시 실행 T16, ADR-0422 결정 1). 판은 올리지 않는다. 더 큰 판의 행은 건드리지 않는다.
+   * 행이 없으면 undefined
+   */
+  requeue?(restrictionId: string, nowMs: number): Promise<FraudRestrictionState | undefined>;
   /**
    * 아직 끝나지 않은 ACTIVE 제한 전부(10분 [가정]마다 집행 사본을 다시 보내는 작업용, docs/data.md `q:rst`·`Q-T59 ⑤`).
    * 사본이 장애 전환으로 사라져도 이 목록에서 다시 세운다.
@@ -326,6 +378,8 @@ export interface FraudApprovalRecord {
   requestedAtMs?: number;
   /** 저장소가 요청 시각을 requestedAtMs 대신 받는 이름(통합 시험 계약). */
   nowMs?: number;
+  /** 예매 제한 승인의 처리 기한(실행 시작 + 1영업일, ops 0060 execution_due_at, ADR-0422 결정 1). 다른 조치는 null */
+  executionDueAtMs?: number | null;
   approverId: string | null;
   approvedAtMs: number | null;
   closeReason: string | null;
@@ -362,6 +416,8 @@ export interface FraudApprovalStore {
     nowMs: number;
     /** 이 상태에서만 바꾼다(조건부 전이, IR-11). */
     from?: readonly import('./fraud-action.js').FraudApprovalStatus[];
+    /** 예매 제한 승인의 처리 기한(ops 0060). 없으면(undefined) 그대로 둔다 */
+    executionDueAtMs?: number | null;
     /** 사건 상태·판·회원 변경·기록·감사를 같은 트랜잭션에 쓴다(IR-07). */
     case?: {
       next: FraudCaseRecord;
@@ -372,6 +428,8 @@ export interface FraudApprovalStore {
   }): Promise<{ ok: boolean }>;
   recordSummaryView(i: { approvalId: string; adminAccountId: string; nowMs: number }): Promise<number>;
   summaryViewedAt(i: { approvalId: string; adminAccountId: string }): Promise<number | null>;
+  /** 두 곳 반영을 기다리는 예매 제한 승인(EXECUTING·처리 기한 있음)을 처리 기한·ID 차례로 limit개(ADR-0422 결정 1) */
+  waitingExecutions(limit: number): Promise<FraudApprovalRecord[]>;
 }
 
 export interface FraudAlerts {

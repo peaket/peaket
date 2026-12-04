@@ -463,4 +463,20 @@ export class DrizzleCsCaseStore implements CsCaseStore, CsAppealStore {
         updated_at = ${new Date(row.updatedAtMs)}::timestamptz
       where case_id = ${row.caseId}::uuid and call = ${row.call}`);
   }
+
+  /**
+   * 소명 계정 링크 파기(ADR-0422 결정 5, docs/data.md §6 '소명 본문'): 그 소명 ID의 소명 건(APPEAL)이 모두 해결됐으면 가장 늦은 resolved_at + interval '3 years',
+   * 건이 없으면 created_at + interval '3 years'가 지난 링크를 limit개까지 지운다. 열린 소명 건의 링크는 지우지 않는다. 시각은 앱 시계다. 지운 수
+   */
+  async purgeAppealAccounts(i: { nowMs: number; limit: number }): Promise<number> {
+    const out = await this.database.db.execute(sql`
+      with doomed as (
+        select a.appeal_id from appeal_account a
+         where not exists (select 1 from cs_case c where c.kind = ${APPEAL_KIND} and c.target_ref = a.appeal_id::text and c.status <> 'RESOLVED')
+           and coalesce((select max(c.resolved_at) from cs_case c where c.kind = ${APPEAL_KIND} and c.target_ref = a.appeal_id::text), a.created_at) + interval '3 years'
+               <= ${new Date(i.nowMs)}::timestamptz
+         limit ${i.limit})
+      delete from appeal_account a using doomed d where a.appeal_id = d.appeal_id`);
+    return Number((out as { rowCount?: number | null }).rowCount ?? 0);
+  }
 }

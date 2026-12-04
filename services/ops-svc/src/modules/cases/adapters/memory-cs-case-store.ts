@@ -30,6 +30,15 @@ const callOrder = (c: DispatchCall): number => DISPATCH_CALLS.indexOf(c);
 const hexOf = (b: Uint8Array): string => Buffer.from(b).toString('hex');
 const idemKeyOf = (i: AppealDecisionWrite['idem']): string => `${i.accountRef}|${i.operation}|${i.key}`;
 
+/** 소명 계정 링크를 두는 해(처리를 마치고 3년, docs/data.md §6 '소명 본문', ADR-0422 결정 5) */
+const APPEAL_ACCOUNT_KEEP_YEARS = 3;
+/** PostgreSQL `+ interval 'N years'`와 같은 달력 해 더하기(UTC) */
+const plusYears = (ms: number, years: number): number => {
+  const d = new Date(ms);
+  d.setUTCFullYear(d.getUTCFullYear() + years);
+  return d.getTime();
+};
+
 export class MemoryCsCaseStore implements CsCaseStore, CsAppealStore {
   readonly cases = new Map<string, CsCase>();
   /** cs_case_request: eventKey → caseId */
@@ -40,6 +49,8 @@ export class MemoryCsCaseStore implements CsCaseStore, CsAppealStore {
   readonly dispatch = new Map<string, Map<DispatchCall, CsCaseDispatchRow>>();
   /** appeal_account: 소명 ID → 소명한 계정(ops 0058) */
   readonly appealAccounts = new Map<string, string>();
+  /** appeal_account.created_at: 소명 ID → 링크를 적은 시각(파기 기준, ADR-0422 결정 5) */
+  readonly #appealAccountCreatedAt = new Map<string, number>();
   /** 결정 멱등 기록(caseId null은 처리 중) */
   readonly #decisions = new Map<string, { hash: string; requestHash: Uint8Array; caseId: string | null }>();
 
@@ -273,7 +284,10 @@ export class MemoryCsCaseStore implements CsCaseStore, CsAppealStore {
   }
 
   async linkAppealAccount(i: { appealId: string; accountId: string; nowMs: number }): Promise<void> {
-    if (!this.appealAccounts.has(i.appealId)) this.appealAccounts.set(i.appealId, i.accountId);
+    if (!this.appealAccounts.has(i.appealId)) {
+      this.appealAccounts.set(i.appealId, i.accountId);
+      this.#appealAccountCreatedAt.set(i.appealId, i.nowMs);
+    }
     for (const c of this.cases.values()) {
       if (c.kind !== APPEAL_KIND || c.targetRef !== i.appealId) continue;
       const m = this.dispatch.get(c.caseId);
@@ -281,5 +295,24 @@ export class MemoryCsCaseStore implements CsCaseStore, CsAppealStore {
         if (ACCOUNT_HOLD_CALLS.has(call) && r.state !== 'APPLIED' && r.lastError === APPEAL_ACCOUNT_MISSING && r.nextAttemptAtMs !== null && r.nextAttemptAtMs > i.nowMs) m!.set(call, { ...r, nextAttemptAtMs: i.nowMs });
       }
     }
+  }
+
+  /**
+   * 소명 계정 링크 파기(ADR-0422 결정 5, docs/data.md §6 '소명 본문'): 그 소명 ID의 소명 건(APPEAL)이 모두 해결됐으면 가장 늦은 resolved_at + 3년(달력 해),
+   * 건이 없으면 created_at + 3년이 지난 링크를 limit개까지 지운다. 열린 소명 건의 링크는 지우지 않는다. 지운 수
+   */
+  async purgeAppealAccounts(i: { nowMs: number; limit: number }): Promise<number> {
+    let n = 0;
+    for (const [appealId] of [...this.appealAccounts]) {
+      if (n >= i.limit) break;
+      const cases = [...this.cases.values()].filter((c) => c.kind === APPEAL_KIND && c.targetRef === appealId);
+      if (cases.some((c) => c.status !== 'RESOLVED')) continue;
+      const base = cases.length > 0 ? Math.max(...cases.map((c) => c.resolvedAtMs ?? c.updatedAtMs)) : (this.#appealAccountCreatedAt.get(appealId) ?? 0);
+      if (i.nowMs < plusYears(base, APPEAL_ACCOUNT_KEEP_YEARS)) continue;
+      this.appealAccounts.delete(appealId);
+      this.#appealAccountCreatedAt.delete(appealId);
+      n += 1;
+    }
+    return n;
   }
 }

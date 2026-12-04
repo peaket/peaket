@@ -59,7 +59,7 @@ import {
   type HomeLayoutPublisher,
   type HomeLayoutStore,
 } from './modules/home-layout/index.js';
-import { AlertsModule, DrizzleOpsAlertStore, MemoryOpsAlertStore, type OpsAlertStore } from './modules/alerts/index.js';
+import { AlertsModule, DrizzleOpsAlertStore, MemoryOpsAlertStore, RecordOpsAlert, type OpsAlertStore } from './modules/alerts/index.js';
 import { CsUndeliveredCases, NotificationDeliveriesModule, type NotificationDeliveryCore, type NotificationUndeliveredCases } from './modules/notification-deliveries/index.js';
 import { LiveModule, OpsLiveFeed, widgetSourcesFromEnv, type LiveModuleExtras } from './modules/live/index.js';
 import { PriorityModule, type PriorityModuleDeps } from './modules/priority/index.js';
@@ -373,7 +373,8 @@ function liveExtrasOf(o: { readonly realtimeTable?: RealtimeTableModuleDeps }): 
 
 /**
  * 부정 예매 조치(F-04-13). DB 조립은 예매 제한 행 저장소가 보낼 사본(ops 0057)도 함께 쓰므로, queue·purchase 사본 경로가 있으면
- * RestrictionDispatch로 바로 보내고 작업 워커가 다시 보낸다(ADR-0415). 소명 계정 링크(ops 0058)는 CS 처리함 저장소에 적는다
+ * RestrictionDispatch로 바로 보내고 작업 워커가 다시 보낸다(ADR-0415). 소명 계정 링크(ops 0058)는 CS 처리함 저장소에 적는다.
+ * F-06-4 남은 몫(ADR-0422): 보낼 사본 반영 실패 경보는 운영 경보 원장(ops_alert)에 열고, 예매 제한 승인의 실행 실패는 CS 처리함 건으로 연다
  */
 function fraudActionsOf(
   o: CommonWiring,
@@ -381,6 +382,7 @@ function fraudActionsOf(
   restrictionRows?: DrizzleFraudRestrictions,
   evidenceServices?: { evidence: EvidenceBundles; posts: ExternalPosts },
   appealAccounts?: import('./modules/investigations/index.js').FraudAppealAccounts,
+  extras: { failureCases?: import('./modules/cases/index.js').ApprovalFailureCases; alerts?: OpsAlertStore } = {},
 ): FraudActions | undefined {
   const inv = o.investigations as (InvestigationsModuleDeps & Record<string, any>) | undefined;
   if (!inv) return undefined;
@@ -390,8 +392,13 @@ function fraudActionsOf(
           store: restrictionRows,
           copies: { queue: inv.fraudRestrictions.queue, purchase: inv.fraudRestrictions.purchase },
           ...(inv.restrictionDispatchSignals ? { signals: inv.restrictionDispatchSignals } : {}),
+          // 경보 시각은 부르는 쪽 시각(작업 워커의 앱 시계)으로 적는다
+          ...(extras.alerts ? { alerts: new RecordOpsAlert(extras.alerts, () => Date.now()) } : {}),
         })
       : undefined;
+  // 보낼 사본 지표(PromRestrictionDispatchSignals)가 실행 지표 ops_restriction_executions_total도 낸다(ADR-0422 결정 1)
+  const signals = inv.restrictionDispatchSignals as Partial<import('./modules/investigations/index.js').RestrictionExecutionSignals> | undefined;
+  const executionSignals = typeof signals?.execution === 'function' ? (signals as import('./modules/investigations/index.js').RestrictionExecutionSignals) : undefined;
   return new FraudActions({
     store: inv.store,
     approvals,
@@ -413,6 +420,8 @@ function fraudActionsOf(
     ...(inv.fraudApproverDirectory ? { approverDirectory: inv.fraudApproverDirectory } : {}),
     ...(o.approvals?.reauth ?? o.payouts?.reauth ? { reauth: o.approvals?.reauth ?? o.payouts?.reauth } : {}),
     ...(inv.calendar ? { calendar: inv.calendar } : {}),
+    ...(extras.failureCases ? { failureCases: extras.failureCases } : {}),
+    ...(executionSignals ? { executionSignals } : {}),
     now: typeof inv.now === 'function' ? inv.now : () => o.nowMs ?? Date.now(),
     ...(o.auditChain ? { audit: o.auditChain } : {}),
   });
@@ -473,7 +482,7 @@ export class AppModule {
       const alerts = new DrizzleOpsAlertStore(o.database);
       const cases = caseKitOf(o, new DrizzleCsCaseStore(o.database), alerts, chain);
       const evidenceServices = evidenceServicesOf(o, chain);
-      const fraudActions = fraudActionsOf(o, new DrizzleFraudApprovalStore(o.database), new DrizzleFraudRestrictions(o.database), evidenceServices, cases.store);
+      const fraudActions = fraudActionsOf(o, new DrizzleFraudApprovalStore(o.database), new DrizzleFraudRestrictions(o.database), evidenceServices, cases.store, { failureCases: cases.approvalFailures, alerts });
       const background = o.background === false ? undefined : (o.background ?? {});
       // 명령 7은 공지 템플릿 저장소에서 승인된 판을 찾는다(F-03-5 OPS-410, ADR-0424 결정 5). 같은 DB의 notice_template를 읽는다
       const bannerTemplates = new StoreLobbyBannerTemplates(new DrizzleNoticeTemplateStore(o.database));
@@ -596,7 +605,7 @@ export class AppModule {
     const memoryAlerts = new MemoryOpsAlertStore();
     const cases = caseKitOf(o, new MemoryCsCaseStore(chain), memoryAlerts, chain);
     const evidenceServices = evidenceServicesOf(o, chain);
-    const fraudActions = fraudActionsOf(o, new MemoryFraudApprovalStore(o.investigations?.store), undefined, evidenceServices, cases.store);
+    const fraudActions = fraudActionsOf(o, new MemoryFraudApprovalStore(o.investigations?.store), undefined, evidenceServices, cases.store, { failureCases: cases.approvalFailures, alerts: memoryAlerts });
     // 공지 템플릿 저장소 하나를 템플릿 모듈과 명령 7 승인 템플릿 찾기가 함께 쓴다(F-03-5 OPS-410, ADR-0424 결정 5)
     const noticeTemplateStore = o.noticeTemplates?.store ?? new MemoryNoticeTemplateStore();
     return {

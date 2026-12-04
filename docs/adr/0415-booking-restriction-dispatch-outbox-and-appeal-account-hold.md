@@ -22,6 +22,7 @@
 - 10분 다시 세우기는 직접 부르지 않고, 끝나지 않은 ACTIVE 제한(계정마다 가장 큰 판)을 같은 판으로 다시 넣는다. 반영된 행은 다시 `PENDING`이 되고, 다시 보내는 중인 같은 판의 행은 미룬 시각을 그대로 둔다. 더 큰 판(LIFTED)이 있는 계정은 넣지 않는다.
 - 지표: `ops_booking_restriction_dispatch_total{target,result}`(applied·retry·failed·stale), `ops_booking_restriction_dispatch_backlog{state}`(PENDING·FAILED 행 수, 바퀴마다). 반영 실패 경보는 두지 않고 로그(계정·제한 ID 없음)로 남긴다.
 - 메모리 조립(local 일부·단위 시험)은 보낼 사본이 없어 지금처럼 직접 부른다. identity `SetRestrictedCiHold`와 화면용 사본 `SetBookingRestrictionView`는 이 표에 넣지 않는다(지금처럼 승인 안에서 직접 부른다).
+- [ADR-0422](0422-restriction-execution-wait-dispatch-alert-abuse-flag.md)가 바꿈(2026-12-04): 바로 보내기가 못 한 승인은 `FAILED`가 아니라 `EXECUTING`으로 기다려 마무리가 Done으로 끝내고(결정 1), 반영 실패 경보 `BOOKING_RESTRICTION_DISPATCH_FAILED`(SEV3)를 둔다(결정 2).
 
 ### 2. 소명 건의 `SetAccountHold`(kind APPEAL)는 `cs_case_dispatch`로 보낸다
 
@@ -34,6 +35,7 @@
 - 승인 업무가 작업 워커의 반영을 기다렸다가 스스로 Done이 되고, 처리 기한(1영업일) 안에 끝나지 않으면 `APPROVAL_EXECUTION_FAILED`가 되는 흐름(R-T34 ⑤ 뒷부분)은 이번에 하지 않는다. 지금은 바로 보내기가 실패하면 승인이 `FAILED`이고 다시 승인하면 Done이다. 사본은 그 사이 작업 워커가 반영한다.
 - support 모듈의 소명 읽기 API(정본 '소명이 들어오는 길')가 생기면 링크 대신 그 API로 계정을 읽을 수 있다. 그때 `appeal_account`를 거둘지 정한다.
 - `appeal_account`의 파기는 소명 건 보존(3년, data.md §6 '소명 본문')과 함께 정비 작업이 한다(후속).
+- [ADR-0422](0422-restriction-execution-wait-dispatch-alert-abuse-flag.md)가 바꿈(2026-12-04): 위 첫째(기다림·처리 기한 뒤 실행 실패)는 결정 1, 셋째(`appeal_account` 파기)는 결정 5로 한다.
 
 ## 결과
 
