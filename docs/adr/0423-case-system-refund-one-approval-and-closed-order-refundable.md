@@ -1,7 +1,7 @@
 # ADR-0423: 건에서 만든 시스템 잘못 환불은 건마다 승인 하나이고, 닫힌 주문의 남은 환급액은 티켓 없는 환급과 보상 취소를 뺀다(2026-12-04)
 
-- **상태**: 채택(2026-12-04, 추천 적용, wave-cs 갈래 감독 결정. 묶음 `PRF-175-FIX` 계획 담당이 썼다). 값과 화면 글은 정본에 없어 정한 [가정]이다.
-- **관련**: [ADR-0400](0400-charged-closed-order-case-and-takedown-report.md) 결정 3·4, [ADR-0355](0355-prf-173-split-compensation-fence.md) 결정 3·4, ADR-0106 결정 3, [docs/features/payment.md](../features/payment.md) §2 '닫힌 주문에 과금'·'`TICKET_NOT_ISSUED` 건 생산'·보상 ③(compCancel), [docs/features/transfer-refund.md](../features/transfer-refund.md) §3.2·§7.1·§7.2, [docs/data.md](../data.md) `order_cancellation`, docs/api/openapi.yaml `createOpsCaseSystemRefund`·`createOpsCaseCancellationDecision`, docs/design/d5-screen-blueprint.md §7.6, 계획 [docs/review/plans/PRF-175-FIX.md](../review/plans/PRF-175-FIX.md), 원천 [docs/review/plans/PRF-175.md](../review/plans/PRF-175.md) '넘길 결함'
+- **상태**: 채택(2026-12-04, 추천 적용, wave-cs 갈래 감독 결정. 묶음 `PRF-175-FIX` 계획 담당이 썼다). 값과 화면 글은 정본에 없어 정한 [가정]이다. 결정 7·8은 같은 날 시험 담당의 '시험 이의' 1·2 뒤 계획 담당이 더했다(감독 지시, 채택은 감독 확인).
+- **관련**: [ADR-0400](0400-charged-closed-order-case-and-takedown-report.md) 결정 3·4, [ADR-0355](0355-prf-173-split-compensation-fence.md) 결정 3·4, ADR-0106 결정 3, [docs/features/payment.md](../features/payment.md) §2 '닫힌 주문에 과금'·'`TICKET_NOT_ISSUED` 건 생산'·보상 ③(compCancel), [docs/features/transfer-refund.md](../features/transfer-refund.md) §3.2·§7.1·§7.2, [docs/data.md](../data.md) `order_cancellation`, docs/api/openapi.yaml `createOpsCaseSystemRefund`·`createOpsCaseCancellationDecision`, docs/design/d5-screen-blueprint.md §7.6, `specs/payment.qnt`(`csConfirm`·`compStart`·`compFence`·`compCancel`), 계획 [docs/review/plans/PRF-175-FIX.md](../review/plans/PRF-175-FIX.md), 원천 [docs/review/plans/PRF-175.md](../review/plans/PRF-175.md) '넘길 결함'
 - **관련 ID**: PRF-175, P-T39 ②·④, P-T19 ②
 
 ## 맥락
@@ -24,7 +24,7 @@
 
 ### 2. 닫힌 주문의 남은 환급액
 
-- 티켓이 없는 주문 항목의 승인 환급 행은 `ticket_id`에 항목 열쇠(UUID 버전 8(SHA-256(`order-item-refund:` + 주문 ID + `:` + 줄 번호)))를 쓴다. 남은 환급액과 실행 쪽 보호(끝나지 않은 취소 이어 받기, 같은 항목 중복 환급 막기)는 티켓 ID 대신 이 열쇠로 항목을 맞춘다. 같은 항목의 두 번째 진행 중·환급 행은 기존 유일 색인(`order_cancellation_active_key`)이 막는다. 마이그레이션은 없다.
+- 티켓이 없는 주문 항목의 승인 환급 행은 `ticket_id`에 항목 열쇠(UUID 버전 8(SHA-256(`order-item-refund:` + 주문 ID + `:` + 줄 번호)))를 쓴다. 남은 환급액과 실행 쪽 보호(끝나지 않은 취소 이어 받기, 같은 항목 중복 환급 막기)는 티켓 ID 대신 이 열쇠로 항목을 맞춘다. 같은 항목의 두 번째 진행 중·환급 행은 기존 유일 색인(`order_cancellation_active_key`)이 막는다. 마이그레이션은 없다. 결정 7로 발권 전(APPROVED) 주문은 환급 행을 만들지 않으므로, 이 열쇠를 쓰는 것은 닫힌 FAILED·EXPIRED 주문이다.
 - 보상으로 끝난 주문(COMPENSATED)의 남은 환급액은 0원이다. 보상 취소는 그 주문의 결제를 전액 취소한 것이라 '이미 환급한 몫'이다. 늦게 온 과금 건은 `case-nothing-to-refund`로 남고, CS는 결제사 기록을 확인해 결과 메모로 닫는다.
 
 ### 3. EXPIRED는 대상 바뀜이 아니다
@@ -47,14 +47,30 @@ SCR-045 시스템 잘못 환불·취소 결정 패널의 오류 글이다(지금
 | 404 `approval-target-not-found` | 대상 주문을 찾지 못해 환불을 요청할 수 없습니다. 건의 대상 주문을 확인해 주세요 |
 | 403 | 시스템 잘못 환불 요청은 CS 책임자(cs_lead)가 합니다 |
 
+- 오류 요약 글은 지금 `errorOf` 글('없는 건입니다' 등)처럼 끝 마침표를 붙이지 않는다. 패널의 안내 문장(cs_agent에게 보이는 '…합니다.')은 지금 그대로 둔다. d5 §7.6에는 위 칸을 그대로 옮긴다.
+
 ### 6. 건 열기 실패 지표의 뜻
 
 - `purchase_cs_case_open_failures_total{kind}`(`TICKET_NOT_ISSUED`·`CHARGED_ON_CLOSED_ORDER`)는 그 틱에 연 시각을 적지 못해 다음 틱에 다시 보낼 행의 수다(ops 거절·연결 실패·연 시각 쓰기 실패). 지금 코드의 동작이고, payment §2의 'ops-svc에 2xx를 주지 못한 수'를 이 뜻으로 고친다.
 
+### 7. 발권 전(APPROVED) 주문의 시스템 잘못 환불은 보상 세 걸음으로 한다
+
+- 근거: payment §2 '승인 뒤 발권'과 T20은 `TICKET_NOT_ISSUED` 건을 CS가 확인한 결제 취소를 회차 취소와 같은 보상(T20 → COMPENSATED)으로 두고, `specs/payment.qnt`는 `csConfirm` 뒤 `compStart` → `compFence` → `compCancel`이다. 보상은 이미 보낸 발권 호출이 결제 취소 뒤 티켓을 남기는 틈을 막으려고 만든 길이다(OPEN[17], ADR-0355). 지금 purchase `ApprovalRefunds`는 APPROVED 주문의 결제를 바로 취소하고 발권 큐 행(`ticket_issue_job`)을 그대로 두어, 재시도 중인 주문은 다시 발권되고 멈춘 주문은 CS 다시 발권이 받아들인다.
+- 실행: `SYSTEM_FAULT_REFUND` 실행이 APPROVED 주문을 만나면 결제사 취소·티켓 취소·환급 행을 직접 하지 않고, 그 주문의 보상을 사유 `EXCEPTION`으로 시작한다(booking 모듈의 기존 보상 저장소 `start`: 발권 큐 행을 잠그고 지운 뒤 APPROVED일 때만 `order_compensation` STARTED). 나머지는 기존 보상 실행기가 한다: ticket-svc `BlockTicketIssuance`(사유 `EXCEPTION`) → 그 답을 받은 뒤 payment-svc `CancelPayment`(취소 ID `compensation:{주문 ID}`의 UUID 버전 8, 사유 `EXCEPTION`) → 주문 T20·행 COMPENSATED.
+- 답: 보상 행이 STARTED·FENCED면 `REFUND_PENDING`, COMPENSATED면 `REFUNDED`이고 `cancellationId`는 보상 취소 ID다. 보상 행이 FAILED면 2xx가 아닌 409 `approval-refund-conflict`라 ops는 승인을 FAILED와 실행 실패 건으로 남긴다.
+- 겹침: 주문마다 보상 행이 하나라(기본 키 `order_id`) 같은 승인 ID의 다시 실행과 같은 주문의 다른 승인 모두 그 보상 하나의 상태로 답하고, 결제 취소는 한 번이다. 이미 있는 보상 행의 사유가 `EXCEPTION`이 아니면(회차 취소 보상) 409다(결정 2와 같다). 시작이 `NOT_APPROVED`(그사이 발권돼 CONFIRMED)면 409이고, 승인자가 다시 승인하면 같은 승인 ID로 발권된 주문의 길(티켓 취소·환급)을 탄다.
+- 이미 날아간 발권 호출과의 겨룸: 보상 시작은 발권 성공 반영과 같은 '큐 행 → 주문 행' 잠금 차례로 큐 행을 지우므로, 늦게 온 발권 답은 큐 행이 없어 CONFIRMED를 쓰지 않는다. ticket-svc가 이미 만든 티켓은 발권 막기가 VOIDED·키 폐기하고, 막은 뒤의 발권은 `FAILED_PRECONDITION`이다. 결제 취소는 막기의 답 뒤에만 한다. ticket-svc는 바꾸지 않는다(HOT-161의 `BlockTicketIssuance`, 사유는 200자 안의 아무 글).
+- APPROVED 주문의 재량 면제·미성년자 계약 취소 실행은 결제를 건드리지 않고 409다 [가정](발권이 끝난 뒤 한다). 보상 연결이 조립되지 않았을 때도 APPROVED 주문은 409다.
+
+### 8. 재량 면제로 환급한 몫도 '이미 환급한 몫'이다
+
+- ADR-0400 결정 4의 '이미 환급한 몫'에는 재량 면제(transfer-refund §3.2·§7.2, 티켓을 취소하지 않고 면제분만 부분 취소로 더 환급)도 든다. 남은 환급액은 티켓별 취소 행을 뺀 뒤, 그 주문의 VOIDED가 아닌 재량 면제 행(`approval_kind` `DISCRETIONARY_WAIVER`) 합을 줄 번호 차례로 항목에서 0원까지 깎는다. 재량 면제 행의 `ticket_id`는 지금처럼 기록용 UUID다(진짜 티켓 ID를 쓰면 그 표의 뒤 취소가 막힌다).
+- 그래서 면제 뒤의 두 번째 면제·시스템 잘못 환불이 결제액을 넘는 금액으로 승인되지 않는다.
+
 ## 결과
 
-- 정본 반영(구현 커밋 묶음에서): openapi `createOpsCaseSystemRefund` 409 설명에 `case-already-resolved`와 COMPENSATED 0원, `createOpsCaseCancellationDecision` 409에 `case-already-resolved`(contracts·api-client gen을 함께), transfer-refund §7.1 '닫힌 주문에 과금' 행과 §7.2 첫 구현(건마다 승인 하나, 건 경로의 요청 역할), payment §2 153행(COMPENSATED 0원, 티켓 없는 항목 열쇠)·175행(결정 6), data.md `order_cancellation.ticket_id`(항목 열쇠), d5 §7.6 상태 표에 결정 5의 행.
-- 남는 한계: 승인 업무가 반려·기한 만료되면 건은 요청 때 이미 해결이라 다시 요청할 길이 없다(알림만 간다). 다른 건(다른 발권 세대의 미발권, FLAGGED)이 같은 주문에 승인 업무를 하나 더 만들 수 있고, 둘이 동시에 실행되면 돈은 payment-svc 원장이 막지만 실행 결과는 어긋날 수 있다. payment-svc 거절을 '결과 모름'으로 읽는 purchase 어댑터는 그대로다.
+- 정본 반영(구현 커밋 묶음에서): openapi `createOpsCaseSystemRefund` 409 설명에 `case-already-resolved`와 COMPENSATED 0원, `createOpsCaseCancellationDecision` 409에 `case-already-resolved`(contracts·api-client gen을 함께), transfer-refund §7.1 '닫힌 주문에 과금' 행과 §7.2 첫 구현(건마다 승인 하나, 건 경로의 요청 역할), payment §2 153행(COMPENSATED 0원, 티켓 없는 항목 열쇠)·175행(결정 6), data.md `order_cancellation.ticket_id`(항목 열쇠)·`order_compensation.reason`(`EXCEPTION`), d5 §7.6 상태 표에 결정 5의 행. 결정 7·8: payment §2 '승인 뒤 발권'과 '보상 세 걸음의 첫 구현'의 '들어오는 길'에 CS 확인(사유 `EXCEPTION`) 한 줄, transfer-refund §7.2 '실행' 줄에 발권 전 주문은 보상으로 한다는 것과 재량 면제 몫을 뺀다는 것.
+- 남는 한계: 보상이 FAILED로 끝나면(가상계좌의 환불 계좌 없음 등) 승인은 이미 DONE(`REFUND_PENDING`)이고 SEV2와 게이지만 남는다. 보상 FAILED의 CS 처리함 건은 payment §2가 PRF-175 몫으로 적었으나 아직 없다. 승인 업무가 반려·기한 만료되면 건은 요청 때 이미 해결이라 다시 요청할 길이 없다(알림만 간다). 다른 건(다른 발권 세대의 미발권, FLAGGED)이 같은 주문에 승인 업무를 하나 더 만들 수 있고, 둘이 동시에 실행되면 돈은 payment-svc 원장이 막지만 실행 결과는 어긋날 수 있다. payment-svc 거절을 '결과 모름'으로 읽는 purchase 어댑터는 그대로다.
 
 ## 대안
 
@@ -62,3 +78,5 @@ SCR-045 시스템 잘못 환불·취소 결정 패널의 오류 글이다(지금
 - **승인 업무에 원천 건 칸과 부분 유일 색인(ops 마이그레이션)**: 효과가 같고 마이그레이션이 는다. 채택하지 않는다.
 - **티켓 없는 행의 `ticket_id`를 비움**: 칸이 NOT NULL이고 진행 중 유일 색인이 그 칸에 걸려 purchase 마이그레이션이 필요하다. 채택하지 않는다.
 - **COMPENSATED 늦은 과금을 그대로 환불 대상으로**: 원장이 이미 전액 취소돼 실행이 거짓 성공으로 끝난다. 채택하지 않는다.
+- **(결정 7) 환급 실행 안에서 큐 행 지움·발권 막기·결제 취소를 직접**: 보상 실행기와 같은 일을 두 곳에 두게 되고, 막기 일시 실패의 다시 보내기·임대를 또 만들어야 한다. 채택하지 않는다.
+- **(결정 7) 보상 행에 승인 ID 칸(purchase 마이그레이션)**: 같은 승인의 다시 실행과 다른 승인을 가를 수 있으나, 주문마다 보상이 하나이고 결제 취소 ID가 주문에 묶여 돈의 결과가 같다. 채택하지 않는다.
