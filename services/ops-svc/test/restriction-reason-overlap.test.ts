@@ -11,6 +11,9 @@
 // 시각: 남용 표시 금 2026-12-04 10:00 KST, cs_lead 확인 11:00(남용 제한 끝 = + 30일 [가정], 소명 기한 = + 3일 [가정]). 시험 달력은 월 2026-12-07을 공휴일로 둔다.
 // 사유 FRAUD 제한은 끝을 요청 + 60일로 둬 남용 제한(30일)보다 길다(세부 9·25는 끝이 이른 FRAUD, 세부 10은 끝이 같은 FRAUD).
 // 판: 새 계정이라 남용 제한 1 → FRAUD 2 → 풀기 3이다(풀기도 계정 최대 판 + 1).
+// 시험 리뷰 TR-14~17 뒤 보탬(ADR-0422 결정 7 '잠금 열쇠'·끝 경계, 계획 12719db66): 세부 13은 메모리 저장소의 계정 잠금(holdAccountLock)을 쥔 채 그 계정 쓰기가
+// 끝나지 않음을 본다(고정 대기 없음: 다른 계정 쓰기가 끝난 것과 매크로 작업 한 번을 조건으로 삼는다). 세부 15·16은 끝 − 1ms·정각, 세부 17은 끝난 ACTIVE 행 위의 걸기,
+// 세부 9의 identity 판(TR-16), 세부 2·19의 남용 소명 인정 경로 화면용 사본(TR-17).
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
@@ -92,9 +95,15 @@ class CopyReceiver implements FraudRestrictionCopies {
   }
 }
 
+/** identity-svc SetRestrictedCiHold 대역: 받은 계정·판을 남긴다(identity는 판 비교로 늦게 온 호출을 거른다) */
 class IdentityHold implements FraudIdentityHold {
-  async restrict(): Promise<void> {}
-  async lift(): Promise<void> {}
+  readonly calls: string[] = [];
+  async restrict(i: { accountId: string; version: number }): Promise<void> {
+    this.calls.push(`RESTRICT:${i.accountId}:${i.version}`);
+  }
+  async lift(i: { accountId: string; version: number }): Promise<void> {
+    this.calls.push(`LIFT:${i.accountId}:${i.version}`);
+  }
 }
 
 type ViewSent = Parameters<FraudBookingRestrictionView['set']>[0];
@@ -198,10 +207,10 @@ const harness = () => {
 
   const restrictionApprovals = async (targetRef: string) =>
     (await abuse.list({ limit: 100 }, LEAD)).items.filter((i) => i.targetRef === targetRef).map((i) => ({ approvalId: String(i.approvalId), reasonCode: i.reasonCode, status: i.status }));
-  /** purchase-svc가 보내는 남용 표시 건(FLAGGED) → 확인 승인 업무 하나. 건 ID와 그 승인 ID */
-  const flag = async (accountId: string) => {
-    clock.set(FLAGGED);
-    const r = await cases.receive.handle(caseRequest('ABUSE_FLAG', { sourceId: accountId, category: 'CANCEL_COUNT', createdAt: iso(FLAGGED) }), FLAGGED);
+  /** purchase-svc가 보내는 남용 표시 건(at, 기본 FLAGGED) → 확인 승인 업무 하나. 건 ID와 그 승인 ID */
+  const flag = async (accountId: string, at = FLAGGED) => {
+    clock.set(at);
+    const r = await cases.receive.handle(caseRequest('ABUSE_FLAG', { sourceId: accountId, category: 'CANCEL_COUNT', createdAt: iso(at) }), at);
     expect(r.accepted).toBe(true);
     const caseId = r.case!.caseId;
     const pending = await restrictionApprovals(caseId);
@@ -248,12 +257,13 @@ const harness = () => {
     expect(row).toMatchObject({ accountId, untilMs: endsAt });
     return { caseId, approvalId, status: out.status, restrictionId: row!.restrictionId };
   };
-  /** 사유 FRAUD 제한을 이의 인정으로 푼다(사건을 OBJECTED·인정으로 옮긴 뒤 LIFT_RESTRICTION 요청·승인, LIFT_EXEC) */
-  const fraudLift = async (accountId: string, caseId: string) => {
-    clock.set(LIFT_REQ);
+  /** 사유 FRAUD 제한을 이의 인정으로 푼다(사건을 OBJECTED·인정으로 옮긴 뒤 LIFT_RESTRICTION을 liftAt − 1시간에 요청·liftAt에 승인, 기본 LIFT_EXEC) */
+  const fraudLift = async (accountId: string, caseId: string, liftAt = LIFT_EXEC) => {
+    const liftReq = liftAt - HOUR;
+    clock.set(liftReq);
     const c = (await store.getCase(caseId))!;
     await store.updateCase(
-      { ...c, status: 'OBJECTED', version: c.version + 1, members: c.members.map((m) => ({ ...m, actionNotifiedAtMs: LIFT_REQ - 10 * DAY, objectionResult: 'ACCEPTED' as const, objectionDecidedAtMs: LIFT_REQ - HOUR })) },
+      { ...c, status: 'OBJECTED', version: c.version + 1, members: c.members.map((m) => ({ ...m, actionNotifiedAtMs: liftReq - 10 * DAY, objectionResult: 'ACCEPTED' as const, objectionDecidedAtMs: liftReq - HOUR })) },
       c.version,
       [],
       {},
@@ -263,7 +273,7 @@ const harness = () => {
       accountIds: [accountId],
       reason: '이의 인정',
     });
-    clock.set(LIFT_EXEC);
+    clock.set(liftAt);
     await approveFraud(String(out.approvalId));
     return String(out.approvalId);
   };
@@ -301,6 +311,7 @@ const harness = () => {
     rows,
     queue,
     purchase,
+    identity,
     views,
     fraudApprovals,
     abuse,
@@ -361,6 +372,9 @@ describe('IR-02 같은 계정에 사유 ABUSE·FRAUD 제한이 겹쳐도 집행 
     const abuseId = await h.confirmAbuse(acc);
     const fraud = await h.fraudRestrict(acc);
     expect(fraud.status).toBe('DONE');
+    // FRAUD를 건 뒤의 화면용 사본(FRAUD 행의 값·판 2)
+    const fraudView = h.views.sent.at(-1)!;
+    expect(fraudView).toMatchObject({ accountId: acc, restrictionId: fraud.restrictionId, reasonCode: 'FRAUD', state: 'ACTIVE', endsAtMs: FRAUD_ENDS, version: 2 });
 
     const liftId = await h.acceptAppeal(acc, abuseId);
     await h.tick(APPEAL_ACCEPTED + TICK);
@@ -373,6 +387,8 @@ describe('IR-02 같은 계정에 사유 ABUSE·FRAUD 제한이 겹쳐도 집행 
     ]);
     expect(h.queue.copies.get(acc)).toEqual({ accountId: acc, restrictionId: fraud.restrictionId, state: 'ACTIVE', untilMs: FRAUD_ENDS, version: 3 });
     expect(h.purchase.copies.get(acc)).toEqual(h.queue.copies.get(acc));
+    // TR-17: 남용 소명 인정(AbuseRestrictions의 풀기) 경로의 화면용 사본도 효력 제한(남은 FRAUD, 그 행의 값)·판 3이다(ADR-0422 결정 7 '화면용 사본')
+    expect(h.views.sent.at(-1)).toEqual({ ...fraudView, version: 3 });
 
     await h.rearm(APPEAL_ACCEPTED + REARM);
     expect(h.queue.copies.get(acc)).toEqual({ accountId: acc, restrictionId: fraud.restrictionId, state: 'ACTIVE', untilMs: FRAUD_ENDS, version: 3 });
@@ -441,6 +457,8 @@ describe('IR-02 같은 계정에 사유 ABUSE·FRAUD 제한이 겹쳐도 집행 
       { status: 'ACTIVE', version: 1 },
       { status: 'ACTIVE', version: 2 },
     ]);
+    // TR-16: identity에 미리 실은 판(previewVersion)이 실제로 쓴 FRAUD 행의 판(2 = 계정 최대 + 1)과 같다(남용 제한 확인은 identity를 부르지 않는다)
+    expect(h.identity.calls).toEqual([`RESTRICT:${acc}:2`]);
     // 효력 제한 = 끝이 가장 늦은 남용 제한. 판은 방금 쓴 FRAUD 행의 판(2)이라 받는 쪽이 바꾼다
     expect(h.queue.copies.get(acc)).toEqual({ accountId: acc, restrictionId: abuseId, state: 'ACTIVE', untilMs: ABUSE_ENDS, version: 2 });
     expect(h.purchase.copies.get(acc)).toEqual(h.queue.copies.get(acc));
@@ -482,6 +500,91 @@ describe('IR-02 같은 계정에 사유 ABUSE·FRAUD 제한이 겹쳐도 집행 
     // 화면과 입장 확정이 서로 다른 제한을 말하지 않는다: 화면용 사본도 남은 남용 제한이고 판은 집행 사본과 같은 3이다
     expect(h.views.sent.at(-1)).toEqual({ accountId: acc, restrictionId: abuseId, reasonCode: 'ABUSE', state: 'ACTIVE', startsAtMs: CONFIRMED, endsAtMs: ABUSE_ENDS, appealDueAtMs: APPEAL_DUE, version: 3 });
     expect([enforced.restrictionId, enforced.state, enforced.untilMs, enforced.version]).toEqual([abuseId, 'ACTIVE', ABUSE_ENDS, 3]);
+  });
+});
+
+describe('IR-02 시험 리뷰 TR-14·15·17: 계정 잠금·끝 경계·남은 제한 없는 화면용 사본(ADR-0422 결정 7)', () => {
+  test('R-T13 ② 세부 13 IR-02 TR-14 그 계정 잠금(holdAccountLock)을 쥔 동안 그 계정의 FRAUD 걸기·남용 풀기·restrictAbuse는 끝나지 않고 다른 계정의 쓰기는 끝나며, 놓으면 셋 다 끝나고 계정 판이 겹치지 않는다', async () => {
+    const h = harness();
+    const acc = randomUUID();
+    const other = randomUUID();
+    const abuseId = await h.confirmAbuse(acc);
+    h.clock.set(FRAUD_EXEC);
+    // ADR-0422 결정 7 '잠금 열쇠': 메모리 저장소도 계정마다 쓰기를 차례대로 하고, 시험용으로 그 계정 잠금을 잡는 holdAccountLock(놓기 함수를 돌려줌)을 연다
+    const release = await h.rows.holdAccountLock(acc);
+    const fraudId = randomUUID();
+    const newAbuseId = randomUUID();
+    const settled: string[] = [];
+    const track = <T>(name: string, p: Promise<T>) =>
+      p.then(
+        (v) => (settled.push(name), v),
+        (e: unknown) => (settled.push(name), Promise.reject(e)),
+      );
+    const writes = Promise.allSettled([
+      track('restrict', h.rows.restrict({ accountId: acc, caseId: randomUUID(), restrictionId: fraudId, version: 1, untilMs: FRAUD_ENDS, actedBy: APPROVER, nowMs: FRAUD_EXEC })),
+      track('liftRestriction', h.rows.liftRestriction({ restrictionId: abuseId, approvalId: randomUUID(), nowMs: FRAUD_EXEC })),
+      track('restrictAbuse', h.rows.restrictAbuse({ accountId: acc, restrictionId: newAbuseId, startsAtMs: FRAUD_EXEC, endsAtMs: FRAUD_EXEC + 30 * DAY, appealDueAtMs: FRAUD_EXEC + 3 * DAY, confirmedBy: CS_LEAD, approvalId: randomUUID(), nowMs: FRAUD_EXEC })),
+    ]);
+    // 다른 계정은 막히지 않는다: 그 쓰기가 끝난 것이 이벤트 루프가 진행했다는 조건이다
+    await h.rows.restrictAbuse({ accountId: other, restrictionId: randomUUID(), startsAtMs: FRAUD_EXEC, endsAtMs: FRAUD_EXEC + 30 * DAY, appealDueAtMs: FRAUD_EXEC + 3 * DAY, confirmedBy: CS_LEAD, approvalId: randomUUID(), nowMs: FRAUD_EXEC });
+    expect((await h.rows.activeOfAccount(other, FRAUD_EXEC)).map((r) => r.reasonCode)).toEqual(['ABUSE']);
+    await new Promise<void>((r) => setImmediate(r));
+    expect(settled).toEqual([]);
+    expect(await h.rowOf(abuseId)).toEqual({ status: 'ACTIVE', version: 1 });
+
+    await release();
+    const results = await writes;
+    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled', expect.stringMatching(/^(fulfilled|rejected)$/)]);
+    expect([...settled].sort()).toEqual(['liftRestriction', 'restrict', 'restrictAbuse']);
+    // 판은 계정 안에서 한 줄: 쓰인 행들의 판이 서로 다르다
+    const versions = (await Promise.all([abuseId, fraudId, newAbuseId].map((id) => h.rowOf(id)))).filter((r) => r !== undefined).map((r) => r!.version);
+    expect(new Set(versions).size).toBe(versions.length);
+  });
+
+  test('R-T13 ② 세부 15 IR-02 TR-15 남용 제한 끝 − 1ms에 FRAUD를 풀면 남용 제한은 아직 끝나지 않아 두 사본이 남용 제한 ACTIVE(끝 그대로)·판 3이다', async () => {
+    const h = harness();
+    const acc = randomUUID();
+    const abuseId = await h.confirmAbuse(acc);
+    const fraud = await h.fraudRestrict(acc);
+    await h.fraudLift(acc, fraud.caseId, ABUSE_ENDS - 1);
+    expect(h.queue.copies.get(acc)).toEqual({ accountId: acc, restrictionId: abuseId, state: 'ACTIVE', untilMs: ABUSE_ENDS, version: 3 });
+    expect(h.purchase.copies.get(acc)).toEqual(h.queue.copies.get(acc));
+  });
+
+  test('R-T13 ② 세부 16 IR-02 TR-15 남용 제한 끝 정각에 FRAUD를 풀면 남은 효력 제한이 없어(끝 = 지금은 끝난 것) 두 사본은 방금 푼 FRAUD의 LIFTED(끝 = 지금)·판 3(계정 최대 + 1)이다', async () => {
+    const h = harness();
+    const acc = randomUUID();
+    await h.confirmAbuse(acc);
+    const fraud = await h.fraudRestrict(acc);
+    await h.fraudLift(acc, fraud.caseId, ABUSE_ENDS);
+    expect(await h.rowOf(fraud.restrictionId)).toEqual({ status: 'LIFTED', version: 3 });
+    expect(h.queue.copies.get(acc)).toEqual({ accountId: acc, restrictionId: fraud.restrictionId, state: 'LIFTED', untilMs: ABUSE_ENDS, version: 3 });
+    expect(h.purchase.copies.get(acc)).toEqual(h.queue.copies.get(acc));
+  });
+
+  test('R-T13 ② 세부 17 IR-02 TR-15 끝이 지난(끝 = 지금) ACTIVE 남용 행은 새 남용 표시·확인을 막지 않는다: 끝 정각의 표시는 확인 승인 업무를 만들고 정각의 확인은 새 남용 제한(판 2)을 써서 두 사본에 건다', async () => {
+    const h = harness();
+    const acc = randomUUID();
+    const oldId = await h.confirmAbuse(acc);
+    const { approvalId } = await h.flag(acc, ABUSE_ENDS);
+    h.clock.set(ABUSE_ENDS);
+    expect((await h.abuse.approve(approvalId, LEAD, 'reauth-token', '남용 기준 확인', undefined)).status).toBe('DONE');
+    const [fresh] = (await h.rows.activeOfAccount(acc, ABUSE_ENDS)).filter((r) => r.reasonCode === 'ABUSE');
+    expect(fresh).toMatchObject({ status: 'ACTIVE', untilMs: ABUSE_ENDS + 30 * DAY, version: 2 });
+    expect(fresh!.restrictionId).not.toBe(oldId);
+    expect(h.queue.copies.get(acc)).toEqual({ accountId: acc, restrictionId: fresh!.restrictionId, state: 'ACTIVE', untilMs: ABUSE_ENDS + 30 * DAY, version: 2 });
+    expect(h.purchase.copies.get(acc)).toEqual(h.queue.copies.get(acc));
+  });
+
+  test('R-T13 ⑤ 세부 19 IR-02 TR-17 남은 제한이 없는 남용 소명 인정은 두 사본과 화면용 사본 모두 방금 푼 남용 행의 LIFTED·판 2다', async () => {
+    const h = harness();
+    const acc = randomUUID();
+    const abuseId = await h.confirmAbuse(acc);
+    await h.acceptAppeal(acc, abuseId);
+    expect(await h.rowOf(abuseId)).toEqual({ status: 'LIFTED', version: 2 });
+    expect(h.queue.copies.get(acc)).toMatchObject({ accountId: acc, restrictionId: abuseId, state: 'LIFTED', version: 2 });
+    expect(h.purchase.copies.get(acc)).toEqual(h.queue.copies.get(acc));
+    expect(h.views.sent.at(-1)).toMatchObject({ accountId: acc, restrictionId: abuseId, reasonCode: 'ABUSE', state: 'LIFTED', version: 2 });
   });
 });
 

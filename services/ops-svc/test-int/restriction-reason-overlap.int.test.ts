@@ -10,7 +10,10 @@
 // 계획 '### IR-02 계정 사본 규칙'. 같은 흐름의 메모리 판은 test/restriction-reason-overlap.test.ts다. 판: 새 계정이라 남용 1 → FRAUD 2 → 풀기 3이다.
 // 시험마다 끝에 그 계정들에 같은 판의 행이 둘 없는지 SQL로 본다(결정 7 '마이그레이션').
 // 세부 7은 확인 실행이 활성 검사를 끝낸 뒤 FRAUD가 커밋된 순간을 저장소 포트로 그대로 만든다(활성 검사와 쓰기가 한 잠금 안이어야 한다).
-// 세부 8·12는 계정 여럿에서 FRAUD 승인과 남용 제한 쓰기를 동시에 돌린다. 어떤 차례로 끝나도 맞아야 하는 것만 단언한다(올바른 구현에서는 늘 통과하고, 잠금 없는 결함은 차례에 따라 걸린다).
+// 세부 8·12는 계정 여럿에서 FRAUD 승인과 남용 제한 쓰기를 동시에 돌리는 연기 시험(smoke)이다. 어떤 차례로 끝나도 맞아야 하는 것만 단언하며, 계정 잠금을 보증하지 않는다
+// (FRAUD 승인은 identity gRPC를 먼저 불러 restrictAbuse가 거의 늘 먼저 끝난다, 시험 리뷰 TR-14). 잠금 보증은 세부 14다: 다른 연결이 bookingRestrictionLockKey(acc) 열쇠로
+// pg_advisory_xact_lock을 쥔 채 그 계정 쓰기 셋이 advisory 잠금을 기다리는 것을 pg_locks·pg_stat_activity 조건(vi.waitFor, 고정 대기 없음)으로 본다.
+// 세부 18은 끝 정각 경계(시험 리뷰 TR-15, 끝 = 지금인 행은 끝난 것)를 실제 SQL로 한 번 본다.
 import 'reflect-metadata';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
@@ -18,7 +21,7 @@ import { randomUUID } from 'node:crypto';
 import { createDatabase, createService, fakeClock, ProblemError, startGrpcServer, type Database, type FakeClock, type StartedGrpcServer } from '@peaket/platform';
 import { identityV1Identity } from '@peaket/contracts/proto';
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { migrateOps } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
 import { RestrictionDispatchJob } from '../src/jobs/restriction-dispatch.js';
@@ -29,6 +32,7 @@ import {
   DrizzleInvestigationStore,
   FraudActions,
   GrpcFraudRestrictions,
+  bookingRestrictionLockKey,
   type FraudCaseRecord,
   type InvestigationsModuleDeps,
 } from '../src/modules/investigations/index.js';
@@ -197,12 +201,14 @@ const boot = async () => {
     expect(row).toMatchObject({ status: 'ACTIVE', ends_at: new Date(FRAUD_ENDS) });
     return { caseId, approvalId, status: String(out.status), restrictionId: row!.id };
   };
-  const fraudLift = async (accountId: string, caseId: string) => {
-    setClock(LIFT_REQ);
+  /** 사유 FRAUD 제한을 이의 인정으로 푼다(liftAt − 1시간에 요청, liftAt에 승인, 기본 LIFT_EXEC) */
+  const fraudLift = async (accountId: string, caseId: string, liftAt = LIFT_EXEC) => {
+    const liftReq = liftAt - HOUR;
+    setClock(liftReq);
     const store = new DrizzleInvestigationStore(opsDb);
     const c = (await store.getCase(caseId))!;
     await store.updateCase(
-      { ...c, status: 'OBJECTED', version: c.version + 1, members: c.members.map((m) => ({ ...m, actionNotifiedAtMs: LIFT_REQ - 10 * DAY, objectionResult: 'ACCEPTED' as const, objectionDecidedAtMs: LIFT_REQ - HOUR })) },
+      { ...c, status: 'OBJECTED', version: c.version + 1, members: c.members.map((m) => ({ ...m, actionNotifiedAtMs: liftReq - 10 * DAY, objectionResult: 'ACCEPTED' as const, objectionDecidedAtMs: liftReq - HOUR })) },
       c.version,
       [],
       {},
@@ -212,7 +218,7 @@ const boot = async () => {
       accountIds: [accountId],
       reason: '이의 인정',
     });
-    setClock(LIFT_EXEC);
+    setClock(liftAt);
     await approveFraud(String(out.approvalId));
     return String(out.approvalId);
   };
@@ -297,6 +303,22 @@ const copiesOf = async (accountId: string) => {
   const p = purchaseStore.rows.get(accountId);
   return { queue: q && { st: q.st, rid: q.rid, untilMs: q.untilMs, ver: q.ver }, purchase: p && { st: p.st, rid: p.rid, untilMs: p.untilMs, ver: p.ver } };
 };
+/**
+ * 그 열쇠 글(ADR-0422 결정 7: hashtextextended(<열쇠 글>, 0)의 bigint 열쇠 하나)의 advisory 잠금을 기다리는 연결 수.
+ * bigint 열쇠는 pg_locks에서 classid = 위 32비트, objid = 아래 32비트로 나뉜다
+ */
+const advisoryWaiters = async (lockText: string) =>
+  (
+    await admin.query<{ n: number }>(
+      `select count(*)::int as n
+         from pg_locks l join pg_stat_activity a on a.pid = l.pid
+        where l.locktype = 'advisory' and not l.granted
+          and a.wait_event_type = 'Lock' and a.wait_event = 'advisory'
+          and l.classid = ((hashtextextended($1, 0) >> 32) & 4294967295)::oid
+          and l.objid = (hashtextextended($1, 0) & 4294967295)::oid`,
+      [lockText],
+    )
+  ).rows[0]!.n;
 /** 두 받는 곳이 같은 사본을 가진 기대값 */
 const both = (st: 'ACTIVE' | 'LIFTED', rid: string, untilMs: number, ver: number) => ({ queue: { st, rid, untilMs, ver }, purchase: { st, rid, untilMs, ver } });
 
@@ -497,6 +519,73 @@ describe('IR-02 같은 계정에 사유 ABUSE·FRAUD 제한이 겹쳐도 실제 
         const maxVersion = Math.max(...rows.map((x) => Number(x.version)));
         expect([r.acc, await copiesOf(r.acc)]).toEqual([r.acc, both('ACTIVE', effective.id, effective.ends_at.getTime(), maxVersion)]);
       }
+    } finally {
+      await ops.close();
+    }
+  });
+
+  test('R-T13 ② 세부 14 IR-02 TR-14 다른 연결이 bookingRestrictionLockKey(계정) 열쇠로 pg_advisory_xact_lock을 쥔 동안 그 계정의 FRAUD 걸기·남용 풀기·restrictAbuse는 advisory 잠금을 기다리고 다른 계정의 쓰기는 끝나며, 잠금 트랜잭션을 끝내면 셋 다 끝나고 같은 판의 행이 둘 없다', async () => {
+    const acc = randomUUID();
+    const other = randomUUID();
+    const rows = new DrizzleFraudRestrictions(opsDb);
+    setClock(CONFIRMED);
+    // 풀 대상: 그 계정의 남용 제한 하나(판 1)
+    const abuseId = randomUUID();
+    await rows.restrictAbuse({ accountId: acc, restrictionId: abuseId, startsAtMs: CONFIRMED, endsAtMs: ABUSE_ENDS, appealDueAtMs: CONFIRMED + 3 * DAY, confirmedBy: randomUUID(), approvalId: randomUUID(), nowMs: CONFIRMED });
+    expect(await rowOf(abuseId)).toEqual({ status: 'ACTIVE', version: '1' });
+    setClock(FRAUD_EXEC);
+    // ADR-0422 결정 7 '잠금 열쇠': 열쇠 글 ops.booking-restriction:{계정 ID 소문자}, 잠금은 pg_advisory_xact_lock(hashtextextended(<열쇠 글>, 0))
+    const lockText = bookingRestrictionLockKey(acc);
+    expect(lockText).toBe(`ops.booking-restriction:${acc.toLowerCase()}`);
+    const holder = new pg.Client({ connectionString: container!.url });
+    await holder.connect();
+    try {
+      await holder.query('begin');
+      await holder.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [lockText]);
+      const settled: string[] = [];
+      const track = <T>(name: string, p: Promise<T>) =>
+        p.then(
+          (v) => (settled.push(name), v),
+          (e: unknown) => (settled.push(name), Promise.reject(e)),
+        );
+      const writes = Promise.allSettled([
+        track('restrict', rows.restrict({ accountId: acc, caseId: randomUUID(), restrictionId: randomUUID(), version: 1, untilMs: FRAUD_ENDS, actedBy: APPROVER, nowMs: FRAUD_EXEC })),
+        track('liftRestriction', rows.liftRestriction({ restrictionId: abuseId, approvalId: randomUUID(), nowMs: FRAUD_EXEC })),
+        track('restrictAbuse', rows.restrictAbuse({ accountId: acc, restrictionId: randomUUID(), startsAtMs: FRAUD_EXEC, endsAtMs: FRAUD_EXEC + 30 * DAY, appealDueAtMs: FRAUD_EXEC + 3 * DAY, confirmedBy: randomUUID(), approvalId: randomUUID(), nowMs: FRAUD_EXEC })),
+      ]);
+      // 고정 대기 없이 조건으로 기다린다: 세 쓰기가 모두 그 열쇠의 advisory 잠금을 기다리는 상태가 된다
+      await vi.waitFor(async () => expect(await advisoryWaiters(lockText)).toBe(3), { timeout: 10_000, interval: 25 });
+      // 다른 계정의 쓰기는 막히지 않는다
+      await rows.restrictAbuse({ accountId: other, restrictionId: randomUUID(), startsAtMs: FRAUD_EXEC, endsAtMs: FRAUD_EXEC + 30 * DAY, appealDueAtMs: FRAUD_EXEC + 3 * DAY, confirmedBy: randomUUID(), approvalId: randomUUID(), nowMs: FRAUD_EXEC });
+      expect((await activeRows(other)).map((r) => r[1])).toEqual(['ABUSE']);
+      expect(settled).toEqual([]);
+      expect(await rowOf(abuseId)).toEqual({ status: 'ACTIVE', version: '1' });
+
+      await holder.query('commit');
+      const results = await writes;
+      expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled', expect.stringMatching(/^(fulfilled|rejected)$/)]);
+      expect([...settled].sort()).toEqual(['liftRestriction', 'restrict', 'restrictAbuse']);
+      expect(await advisoryWaiters(lockText)).toBe(0);
+      expect(await sameVersionRows([acc, other])).toEqual([]);
+    } finally {
+      await holder.query('rollback').catch(() => undefined);
+      await holder.end();
+    }
+  });
+
+  test('R-T13 ② 세부 18 IR-02 TR-15 남용 제한 끝 정각에 FRAUD를 풀면 끝 = 지금인 남용 행은 끝난 것이라 두 사본은 방금 푼 FRAUD의 LIFTED·판 3(계정 최대 + 1)이다', async () => {
+    const acc = randomUUID();
+    const ops = await boot();
+    try {
+      await ops.confirmAbuse(acc);
+      const fraud = await ops.fraudRestrict(acc);
+      expect(fraud.status).toBe('DONE');
+      await ops.fraudLift(acc, fraud.caseId, ABUSE_ENDS);
+      expect(await rowOf(fraud.restrictionId)).toEqual({ status: 'LIFTED', version: '3' });
+      const copies = await copiesOf(acc);
+      expect(copies.queue).toMatchObject({ st: 'LIFTED', rid: fraud.restrictionId, ver: 3 });
+      expect(copies.purchase).toMatchObject({ st: 'LIFTED', rid: fraud.restrictionId, ver: 3 });
+      expect(await sameVersionRows([acc])).toEqual([]);
     } finally {
       await ops.close();
     }
