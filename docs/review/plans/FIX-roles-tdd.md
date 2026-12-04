@@ -129,6 +129,8 @@
 - `python tools/doc-check/check_all.py`: 오류 0, 경고 9 → 통과.
 - `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`: impl 커밋 전에는 `실패: [구성] FIX-roles-tdd - 코드 묶음에 impl 커밋이 없다`(끝 코드 1, 묶음 줄 `코드 커밋 5개(plan 1·test 1·impl 0·review 2·review-fix 1·…)`). impl 커밋을 넣은 트리에서는 `묶음 FIX-roles-tdd: 코드 커밋 6개(plan 1·test 1·impl 1·review 2·review-fix 1·verify 0·record 0·doc 0)`, `통과: 묶음 1개, 커밋 6개`(끝 코드 0).
 
+- 기록(2026-12-05, 감독 `claude-coord-roles-supervisor`, R-878): 여섯 커밋을 develop `2f68c0374` 위로 옮겼다(충돌 없음, develop은 11-23 뒤 `roles-check.mjs`·`roles-check.test.mjs`·`records.mjs`·`entry.mjs`를 바꾸지 않았다). 옮긴 트리에서 `node --test tools/ci/roles-check.test.mjs` 105/105 통과(34분), 자기 범위 `통과: 묶음 1개, 커밋 6개`. 최근 합친 범위 18개(R-860~R-877, 정합 점검 표 커밋 사이)를 새 판으로 돌려 모두 끝 코드 0, 옛 develop 판은 R-862를 빼고 모두 `[차례]`·`[구성]`만 실패했다.
+
 ## 8. 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
