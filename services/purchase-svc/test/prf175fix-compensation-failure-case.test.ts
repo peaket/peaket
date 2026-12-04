@@ -8,12 +8,14 @@
 // 운영 짝(DrizzleCompensation)으로 test-int/prf175fix-approval-refund.int.test.ts FX-14 세부 5가 본다. ops는 내부 HTTP 경계라 응답을 정한 대역이다(답의 모양은 ops 받는 층 202 { accepted, caseId }).
 // 시험이 정한 공개 면(계획 §3에 이름이 없던 것): booking `HttpCompensationFailureNotice(client, internalToken)`의 `open({ orderId, failedAtMs, nowMs })`,
 // `CompensationJobs.pendingFailureCases(limit)`의 답 `{ orderId, failedAtMs }[]`, `CompensationRunnerDeps.failureNotice`·`failures`(inc('COMPENSATION_FAILED')).
+// 시험 리뷰 반영(review-fix): TR-08 메모리 짝을 계약 시험표(compensation-failure-contract.ts, 세부 8)로 운영 짝과 묶음, TR-09 한 행 실패가 같은 틱의 다른 행을 막지 않음·accepted false·연결 실패.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { PlatformMetrics, type ExternalRequest } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
 import { PromCsCaseSignals } from '../src/modules/refund/index.js';
+import { compensationFailureContract } from './compensation-failure-contract.js';
 import {
   CompensationRunner,
   HttpCompensationFailureNotice,
@@ -114,8 +116,10 @@ class MemoryCompensationJobs implements CompensationJobs {
   }
 }
 
+/** ops 답 하나: 상태·본문 글, 또는 요청 함수가 던지는 연결 실패 */
+type OpsAnswer = { status: number; text: string } | { throws: Error };
 /** ops 내부 HTTP 대역: 받은 요청을 그대로 적고, 답을 차례로 준다(다 쓰면 마지막 답) */
-function opsDouble(...answers: { status: number; text: string }[]) {
+function opsDouble(...answers: OpsAnswer[]) {
   const sent: ExternalRequest[] = [];
   let i = 0;
   const client = {
@@ -123,6 +127,7 @@ function opsDouble(...answers: { status: number; text: string }[]) {
       sent.push(r);
       const a = answers[Math.min(i, answers.length - 1)]!;
       i += 1;
+      if ('throws' in a) throw a.throws;
       return new Response(a.text, { status: a.status });
     },
   };
@@ -216,6 +221,8 @@ describe('PRF-175-FIX FX-14 보상 실패 CS 건 요청', () => {
     ['내부 토큰 거절 401', { status: 401, text: '{"accepted":true}' }],
     ['2xx인데 JSON 아님', { status: 202, text: 'not-json' }],
     ['2xx인데 accepted 칸 없음', { status: 202, text: `{"caseId":"${randomUUID()}"}` }],
+    ['2xx인데 accepted: false', { status: 202, text: '{"accepted":false}' }],
+    ['연결 실패(요청 함수가 던짐)', { throws: Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:443'), { code: 'ECONNREFUSED' }) }],
   ] as const)('P-T39 ③ PRF-175-FIX FX-14 세부 3 ops 답이 %s이면 연 시각을 비워 두고 지표 COMPENSATION_FAILED가 0 → 1이며, 다음 틱에 같은 eventKey로 다시 보내 2xx를 받으면 연다', async (_name, answer) => {
     const jobs = new MemoryCompensationJobs();
     const c = FIXTURE.cases[1]!;
@@ -266,4 +273,32 @@ describe('PRF-175-FIX FX-14 보상 실패 CS 건 요청', () => {
     await runner.tick();
     expect(ops.bodies()).toEqual([c.body]);
   });
+});
+
+// 시험 리뷰 TR-09: 계획 §3 '한 행 실패는 그 행만 다음 틱'. 첫 행에서 던져 틱 끝 열기를 멈추면 뒤 행이 굶는다
+describe('PRF-175-FIX FX-14 한 행 실패와 다른 행', () => {
+  test('P-T39 ③ PRF-175-FIX FX-14 세부 3 후보 둘에 ops 답이 [503, 202 accepted]면 같은 틱에 요청 둘을 보내 첫 행만 연 시각이 비고 둘째는 열리며, 다음 틱에는 첫 행만 같은 eventKey로 다시 보낸다', async () => {
+    const jobs = new MemoryCompensationJobs();
+    seedFixture(jobs);
+    const [first, second] = FIXTURE.cases;
+    const ops = opsDouble({ status: 503, text: '{}' }, ACCEPTED);
+    const { runner } = runnerOf(jobs, ops.client);
+    await runner.tick();
+    expect(ops.bodies()).toEqual([first!.body, second!.body]);
+    expect([jobs.rows.get(first!.input.orderId)!.failureCaseOpenedAtMs, jobs.rows.get(second!.input.orderId)!.failureCaseOpenedAtMs]).toEqual([undefined, NOW]);
+    await runner.tick();
+    expect(ops.bodies()).toEqual([first!.body, second!.body, first!.body]);
+    expect(jobs.rows.get(first!.input.orderId)!.failureCaseOpenedAtMs).toBe(NOW);
+  });
+});
+
+// 시험 리뷰 TR-08: 운영 짝(DrizzleCompensation)과 같은 계약 시험표를 메모리 짝에 돌린다
+let contractJobs = new MemoryCompensationJobs();
+compensationFailureContract('메모리 짝', {
+  store: () => (contractJobs = new MemoryCompensationJobs()),
+  seed: async (status, atMs) => {
+    const orderId = randomUUID();
+    contractJobs.add({ orderId, status, reason: 'EXCEPTION', updatedAtMs: atMs });
+    return orderId;
+  },
 });

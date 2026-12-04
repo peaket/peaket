@@ -1630,7 +1630,8 @@ describe('마이그레이션 SQL 파일(0048, PRF-175-FIX D14 보상 실패 CS �
     const raw = readFileSync(join(MIGRATIONS, `${entry48!.tag}.sql`), 'utf8').replace(/\r\n/g, '\n');
     const statements = statementsOf(raw);
     expect(statements).toHaveLength(2);
-    expect(canon(statements[0]!).replace(/;$/, '')).toBe('alter table order_compensation add column failure_case_opened_at timestamp with time zone');
+    // 손으로 쓴 마이그레이션의 `ADD COLUMN IF NOT EXISTS`(0042 꼴)도 받는다(시험 리뷰 TR-14)
+    expect(canon(statements[0]!).replace(/;$/, '')).toMatch(/^alter table order_compensation add column (if not exists )?failure_case_opened_at timestamp with time zone$/);
     expect(statements[1]).toMatch(/^CREATE INDEX (IF NOT EXISTS )?"[a-z0-9_]+" ON "order_compensation"/);
     const index = canon(statements[1]!);
     expect(index).toContain(' where ');

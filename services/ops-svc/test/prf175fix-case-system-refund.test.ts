@@ -5,12 +5,13 @@
 // ADR-0400 결정 4, ADR-0423 결정 1·4, openapi createOpsCaseSystemRefund(201·403·404·409). FX-01·FX-02의 첫 시험은 PRF-175 '넘길 결함' 1·2의 재현 본문이다.
 // 조립: 실제 AppModule(메모리)에 승인 수명주기를 꽂고 purchase 주문 근거(targets)·실행(executors)만 포트를 satisfies한 기록 대역으로 바꾼다(cs-charged-closed-case.test.ts와 같은 꼴).
 // 장애 주입은 저장소 어댑터 경계에서만 한다: MemoryCsCaseStore.prototype.update·MemoryApprovalLifecycleStore.prototype.insert가 한 번 DB 연결 오류를 던진다(업무 로직은 진짜).
+// 시험 리뷰 반영(review-fix): TR-04 승인 저장 충돌(23505·approval_request_pkey) 가드를 따로 가르는 결정적 시험(FX-02 세부 5~7), TR-05 확인 차례 표(FX-01 세부 5).
 import 'reflect-metadata';
 import { createHash, randomUUID } from 'node:crypto';
 import { createService, fakeClock } from '@peaket/platform';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import type { ApprovalLifecycleDeps } from '../src/modules/approvals/index.js';
+import { ApprovalLifecycle, type ApprovalLifecycleDeps } from '../src/modules/approvals/index.js';
 import { MemoryApprovalLifecycleStore } from '../src/modules/approvals/adapters/memory-lifecycle-store.js';
 import { MemoryCsCaseStore } from '../src/modules/cases/index.js';
 import type { ApprovalReauthVerifier, ReauthAct } from '../src/modules/payouts/index.js';
@@ -272,5 +273,133 @@ describe('PRF-175-FIX FX-07 건 경로의 요청 역할', () => {
     expect(ok.statusCode, ok.payload).toBe(200);
     expect(json(ok)).toMatchObject({ approvalId, status: 'DONE', approvals: [other['x-user-id']] });
     expect(refundsOf(orderId)).toEqual([{ approvalId, kind: 'SYSTEM_FAULT_REFUND', targetRef: orderId, targetAccountId: PAYER, amount: 10_000, reasonText: '닫힌 주문에 늦은 승인' }]);
+  });
+});
+
+/** 같은 승인 ID의 저장 충돌(PostgreSQL 기본 키 위반과 같은 모양, ADR-0423 결정 1) */
+const pkeyConflict = (constraint = 'approval_request_pkey'): Error =>
+  Object.assign(new Error(`duplicate key value violates unique constraint "${constraint}"`), { code: '23505', constraint });
+
+// 시험 리뷰 TR-04: '이 건의 승인이 이미 있으면 마저 해결'(미리 보기)과 '저장 충돌 → 409'는 따로 있어야 한다(ADR-0423 결정 1·계획 §9-9).
+// 동시 시험은 어느 가드가 막았는지 가르지 못하므로, 건 OPEN·승인 없음에서 저장만 충돌하게 해 충돌 변환 가드 하나만 본다
+describe('PRF-175-FIX FX-02 저장 충돌 가드(결정적)', () => {
+  test('P-T39 ④ PRF-175-FIX FX-02 세부 5 건 OPEN·승인 없음에서 승인 저장이 23505·approval_request_pkey로 부딪히면 5xx가 아니라 409 case-already-resolved이고 건은 OPEN·승인 0·실행 0이며(이긴 요청이 해결한다), 그 뒤 다시 누르면 201이다', async () => {
+    const { orderId, caseId } = await openCase('CHARGED_ON_CLOSED_ORDER');
+    vi.spyOn(MemoryApprovalLifecycleStore.prototype, 'insert').mockRejectedValueOnce(pkeyConflict());
+    const r = await systemRefund(caseId, identity.ops('cs_lead'), '겨룬 요청');
+    expect([r.statusCode, json(r).type], r.payload).toEqual([409, expect.stringContaining('case-already-resolved')]);
+    expect(await caseOf(caseId)).toMatchObject({ status: 'OPEN', resultNote: null });
+    expect(await approvalsOf(orderId)).toEqual([]);
+    expect(refundsOf(orderId)).toEqual([]);
+    const again = await systemRefund(caseId, identity.ops('cs_lead'), '다시 누른 요청');
+    expect(again.statusCode, again.payload).toBe(201);
+    expect((await approvalsOf(orderId)).map((a) => a.approvalId)).toEqual([caseApprovalId(caseId)]);
+  });
+
+  test('P-T39 ④ PRF-175-FIX FX-02 세부 6 23505라도 제약이 approval_request_pkey가 아니면 409로 바꾸지 않고 5xx이며 건은 OPEN·승인 0이다(ADR-0423 결정 1)', async () => {
+    const { orderId, caseId } = await openCase('TICKET_NOT_ISSUED');
+    vi.spyOn(MemoryApprovalLifecycleStore.prototype, 'insert').mockRejectedValueOnce(pkeyConflict('approval_vote_pkey'));
+    const r = await systemRefund(caseId, identity.ops('cs_lead'), '다른 제약');
+    expect(Math.trunc(r.statusCode / 100), r.payload).toBe(5);
+    expect(await caseOf(caseId)).toMatchObject({ status: 'OPEN' });
+    expect(await approvalsOf(orderId)).toEqual([]);
+  });
+
+  test('P-T39 ④ PRF-175-FIX FX-02 세부 7 메모리 승인 저장소에 같은 승인 ID를 두 번 넣으면 Drizzle 기본 키와 같은 모양(code 23505·constraint approval_request_pkey)으로 던지고 처음 행이 남는다(ADR-0423 결정 1)', async () => {
+    const store = new MemoryApprovalLifecycleStore();
+    const orderId = randomUUID();
+    bases.set(orderId, 10_000);
+    const lifecycle = new ApprovalLifecycle({ store, reauth: new TestReauth(), clock: fakeClock({ now: NOW }), targets });
+    const view = await lifecycle.request({ kind: 'SYSTEM_FAULT_REFUND', targetRef: orderId, amount: 10_000, reasonCode: 'CHARGED_ON_CLOSED_ORDER', reasonText: '첫 저장' }, { accountId: randomUUID(), role: 'cs_agent', sessionId: 'prf175fix' });
+    const record = store.rows.get(view.approvalId)!;
+    await expect(store.insert({ ...record, reasonText: '두 번째 저장' })).rejects.toMatchObject({ code: '23505', constraint: 'approval_request_pkey' });
+    expect([store.rows.size, store.rows.get(view.approvalId)!.reasonText]).toEqual([1, '첫 저장']);
+  });
+});
+
+/** 처리함 갱신으로 건을 해결한다(cs_lead, 결과 메모, 지금 판의 If-Match) */
+const resolveByPatch = async (caseId: string): Promise<void> => {
+  const lead = identity.ops('cs_lead');
+  const current = await get(`/v1/ops/cases/${caseId}`, lead);
+  const r = await svc.http.inject({
+    method: 'PATCH',
+    url: `/v1/ops/cases/${caseId}`,
+    headers: { ...lead, 'content-type': 'application/json', 'if-match': String(current.headers.etag) },
+    payload: JSON.stringify({ status: 'RESOLVED', resultNote: '결제사 기록 확인 뒤 닫음' }),
+  });
+  expect(r.statusCode, r.payload).toBe(200);
+};
+
+// 시험 리뷰 TR-05: ADR-0423 결정 1의 확인 차례(본문 400 → 없는 건 404 → 종류 409 case-not-refundable → 이미 해결한 건 409 case-already-resolved → … → 근거 404 → 남은 환급액 0원 409).
+// 화면 글이 type마다 갈리므로(결정 5) 두 조건이 겹칠 때 앞 차례의 type이 나와야 한다. cancellation-decision은 종류(case-not-flagged) 뒤 해결 확인이다(계획 §3)
+describe('PRF-175-FIX FX-01 확인 차례', () => {
+  const rows: readonly (readonly [string, () => Promise<{ url: string; payload: unknown; orderId?: string }>, string])[] = [
+    [
+      '해결된 닫힌 주문 과금 건 + 남은 환급액 0원(실행이 끝난 뒤 두 번째 누름) → case-already-resolved',
+      async () => {
+        const { orderId, caseId } = await openCase('CHARGED_ON_CLOSED_ORDER');
+        expect((await systemRefund(caseId, identity.ops('cs_lead'), '첫 요청')).statusCode).toBe(201);
+        bases.set(orderId, 0);
+        return { url: `/v1/ops/cases/${caseId}/system-refund`, payload: { reason: '두 번째' }, orderId };
+      },
+      'case-already-resolved',
+    ],
+    [
+      '해결된 미발권 건 + 주문 근거 없음 → case-already-resolved',
+      async () => {
+        const { orderId, caseId } = await openCase('TICKET_NOT_ISSUED');
+        expect((await systemRefund(caseId, identity.ops('cs_lead'), '첫 요청')).statusCode).toBe(201);
+        bases.delete(orderId);
+        return { url: `/v1/ops/cases/${caseId}/system-refund`, payload: { reason: '두 번째' }, orderId };
+      },
+      'case-already-resolved',
+    ],
+    [
+      '처리함 갱신으로 해결된(승인 없는) 닫힌 주문 과금 건 + 남은 환급액 있음 → case-already-resolved(근거를 읽지 않음)',
+      async () => {
+        const { orderId, caseId } = await openCase('CHARGED_ON_CLOSED_ORDER');
+        await resolveByPatch(caseId);
+        return { url: `/v1/ops/cases/${caseId}/system-refund`, payload: { reason: '해결 뒤 요청' }, orderId };
+      },
+      'case-already-resolved',
+    ],
+    [
+      '처리함 갱신으로 해결된 FLAGGED 건에 시스템 잘못 환불 → 종류가 먼저라 case-not-refundable',
+      async () => {
+        const ref = randomUUID();
+        bases.set(ref, 10_000);
+        const o = await svc.http.inject({
+          method: 'POST',
+          url: '/internal/v1/cs-cases',
+          headers: { 'content-type': 'application/json' },
+          payload: JSON.stringify({ eventKey: randomUUID(), kind: 'FLAGGED', sourceId: ref, category: 'ENTRY_AFTER_CANCEL', createdAt: new Date(NOW).toISOString() }),
+        });
+        const caseId = json(o).caseId as string;
+        await resolveByPatch(caseId);
+        return { url: `/v1/ops/cases/${caseId}/system-refund`, payload: { reason: '환불' }, orderId: ref };
+      },
+      'case-not-refundable',
+    ],
+    [
+      '해결된 미발권 건에 취소 결정 → 종류가 먼저라 case-not-flagged',
+      async () => {
+        const { orderId, caseId } = await openCase('TICKET_NOT_ISSUED');
+        expect((await systemRefund(caseId, identity.ops('cs_lead'), '첫 요청')).statusCode).toBe(201);
+        return { url: `/v1/ops/cases/${caseId}/cancellation-decision`, payload: { decision: 'REFUND', reason: '환급' }, orderId };
+      },
+      'case-not-flagged',
+    ],
+  ];
+
+  test.each(rows)('P-T39 ④ PRF-175-FIX FX-01 세부 5 확인 차례: %s(ADR-0423 결정 1)', async (_name, setup, type) => {
+    const { url, payload, orderId } = await setup();
+    const before = orderId === undefined ? [] : await approvalsOf(orderId);
+    const basisBefore = orderId === undefined ? 0 : basisCallsOf(orderId);
+    const r = await post(url, identity.ops('cs_lead'), payload);
+    expect([r.statusCode, json(r).type], r.payload).toEqual([409, expect.stringContaining(type)]);
+    if (orderId !== undefined) {
+      expect((await approvalsOf(orderId)).map((a) => a.approvalId)).toEqual(before.map((a) => a.approvalId));
+      expect(basisCallsOf(orderId)).toBe(basisBefore);
+    }
   });
 });

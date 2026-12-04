@@ -4,13 +4,18 @@
 // ADR-0423 결정 1(cancellation-decision도 이미 해결한 건이면 ticket-svc·purchase를 부르기 전에 409 case-already-resolved,
 // 승인 ID = UUID 버전 8(SHA-256('ApprovalRequest:case-cancellation-refund:' + 건 ID) 앞 16바이트)), openapi createOpsCaseCancellationDecision.
 // 조립: 실제 AppModule(메모리)에 승인 수명주기를 꽂고 purchase 승인 근거·취소 행 무효(targets)와 ticket-svc 무효·실행(executors)만 포트를 satisfies한 기록 대역으로 바꾼다.
-// FLAGGED 건의 대상은 취소 ID이고 purchase 근거가 주문 ID로 풀어 준다(IR-11). 근거 값 모양은 purchase ApprovalBasisOrders.basis의 칸이다.
+// FLAGGED 건의 대상은 취소 ID이고 purchase 근거가 주문 ID로 풀어 준다(IR-11). 근거 값 모양은 purchase ApprovalBasisOrders.basis의 칸이고,
+// 취소 행을 무효로 끝낸 뒤의 근거는 cancellationState VOIDED다(purchase 근거가 그 취소 행 상태를 싣는다).
+// 시험 리뷰 반영(review-fix): TR-04 저장 충돌 가드(FX-08 세부 4·5), TR-10 다시 누름(FX-03 세부 3·4), TR-11 VOID 뒤 VOID(FX-08 세부 6).
+// 장애 주입은 저장소 어댑터 경계(MemoryCsCaseStore.prototype.update·MemoryApprovalLifecycleStore.prototype.insert 한 번)에서만 하고 afterEach가 되돌린다.
 import 'reflect-metadata';
 import { createHash, randomUUID } from 'node:crypto';
 import { createService, fakeClock } from '@peaket/platform';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import type { ApprovalLifecycleDeps } from '../src/modules/approvals/index.js';
+import { MemoryApprovalLifecycleStore } from '../src/modules/approvals/adapters/memory-lifecycle-store.js';
+import { MemoryCsCaseStore } from '../src/modules/cases/index.js';
 import type { ApprovalReauthVerifier, ReauthAct } from '../src/modules/payouts/index.js';
 import { FakeIdentity, quiet } from './support.js';
 
@@ -29,7 +34,8 @@ const targets = {
     basisCalls.push(targetRef);
     const f = flagged.get(targetRef);
     if (!f) return undefined;
-    return { targetAccountId: PAYER, orderId: f.orderId, refundableAmount: 33_333, entryRecorded: true, issueGeneration: 1, eventId: f.eventId, ticketIds: [f.ticketId], cancellationState: 'REQUESTED' };
+    const cancellationState = cancellationVoids.includes(targetRef) ? 'VOIDED' : 'REQUESTED';
+    return { targetAccountId: PAYER, orderId: f.orderId, refundableAmount: 33_333, entryRecorded: true, issueGeneration: 1, eventId: f.eventId, ticketIds: [f.ticketId], cancellationState };
   },
   async changed() {
     return 'OK' as const;
@@ -76,6 +82,9 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await svc?.close();
+});
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 const get = (url: string, who: Record<string, string>) => svc.http.inject({ method: 'GET', url, headers: who });
@@ -162,5 +171,80 @@ describe('PRF-175-FIX FX-08 FLAGGED 취소 결정의 해결된 건과 동시 두
     expect(approvals[0]).toMatchObject({ kind: 'SYSTEM_FAULT_REFUND', targetRef: f.cancellationId, amount: 33_333, reasonCode: 'FLAGGED_REFUND' });
     expect(approvals[0]!.approvalId).toBe(cancellationRefundApprovalId(f.caseId));
     expect((await caseOf(f.caseId)).status).toBe('RESOLVED');
+  });
+});
+
+/** 같은 승인 ID의 저장 충돌(PostgreSQL 기본 키 위반과 같은 모양, ADR-0423 결정 1) */
+const pkeyConflict = (constraint = 'approval_request_pkey'): Error =>
+  Object.assign(new Error(`duplicate key value violates unique constraint "${constraint}"`), { code: '23505', constraint });
+/** 저장소가 던지는 DB 연결 오류(pg 57P01과 같은 모양) */
+const dbDown = (): Error => Object.assign(new Error('connection terminated unexpectedly'), { code: '57P01' });
+
+describe('PRF-175-FIX FX-08 저장 충돌 가드와 VOID 뒤 VOID', () => {
+  test('P-T19 ② PRF-175-FIX FX-08 세부 4 FLAGGED 건 OPEN·승인 없음에서 REFUND의 승인 저장이 23505·approval_request_pkey로 부딪히면 5xx가 아니라 409 case-already-resolved이고 건은 OPEN·승인 0이다(시험 리뷰 TR-04, ADR-0423 결정 1)', async () => {
+    const f = await openFlagged();
+    vi.spyOn(MemoryApprovalLifecycleStore.prototype, 'insert').mockRejectedValueOnce(pkeyConflict());
+    const r = await decide(f.caseId, 'REFUND', '겨룬 결정');
+    expect([r.statusCode, json(r).type], r.payload).toEqual([409, expect.stringContaining('case-already-resolved')]);
+    expect(await caseOf(f.caseId)).toMatchObject({ status: 'OPEN', resultNote: null });
+    expect(await approvalsOf(f.cancellationId)).toEqual([]);
+  });
+
+  test('P-T19 ② PRF-175-FIX FX-08 세부 5 23505라도 제약이 approval_request_pkey가 아니면 5xx이고 건은 OPEN·승인 0이다(ADR-0423 결정 1)', async () => {
+    const f = await openFlagged();
+    vi.spyOn(MemoryApprovalLifecycleStore.prototype, 'insert').mockRejectedValueOnce(pkeyConflict('approval_vote_pkey'));
+    const r = await decide(f.caseId, 'REFUND', '다른 제약');
+    expect(Math.trunc(r.statusCode / 100), r.payload).toBe(5);
+    expect(await caseOf(f.caseId)).toMatchObject({ status: 'OPEN' });
+    expect(await approvalsOf(f.cancellationId)).toEqual([]);
+  });
+
+  test('P-T19 ② PRF-175-FIX FX-08 세부 6 VOID로 해결된 FLAGGED 건에 VOID를 다시 보내면 409 case-already-resolved이고 ticket-svc 무효·취소 행 무효·근거 호출이 늘지 않는다(시험 리뷰 TR-11의 차례 쪽, ADR-0423 결정 1)', async () => {
+    const f = await openFlagged();
+    const first = await decide(f.caseId, 'VOID', '입장 기록 확인');
+    expect(first.statusCode, first.payload).toBe(200);
+    const before = callsOf(f);
+    expect(before.slice(1)).toEqual([1, 1]);
+    const again = await decide(f.caseId, 'VOID', '다시 무효');
+    expect([again.statusCode, json(again).type], again.payload).toEqual([409, expect.stringContaining('case-already-resolved')]);
+    expect(callsOf(f)).toEqual(before);
+    expect(await caseOf(f.caseId)).toMatchObject({ status: 'RESOLVED', resultNote: 'cancellation-decision:VOID:입장 기록 확인' });
+  });
+});
+
+// 시험 리뷰 TR-10(계획 §9-11, ADR-0423 결정 1 'cancellation-decision의 다시 누름'): 건 해결 쓰기가 한 번 실패한 뒤 다시 누르면
+// REFUND는 system-refund와 같이 마저 해결하고 409, VOID는 근거의 취소 상태가 이미 VOIDED이고 건이 열려 있으면 ticket-svc를 부르지 않고 이번 사유로 마저 해결하고 409다
+describe('PRF-175-FIX FX-03 취소 결정의 건 해결 쓰기 실패와 다시 누름', () => {
+  test('P-T19 ② PRF-175-FIX FX-03 세부 3 FLAGGED REFUND의 건 해결 쓰기가 한 번 실패하면 5xx·승인 1·건 OPEN이고, 다시 누르면 purchase 근거를 읽지 않고 건을 마저 해결해 409 case-already-resolved·승인 그대로 1(같은 ID)·결과 메모는 첫 사유다', async () => {
+    const f = await openFlagged();
+    vi.spyOn(MemoryCsCaseStore.prototype, 'update').mockRejectedValueOnce(dbDown());
+    const first = await decide(f.caseId, 'REFUND', '첫 사유');
+    expect(Math.trunc(first.statusCode / 100), first.payload).toBe(5);
+    const after = await approvalsOf(f.cancellationId);
+    expect(after.map((a) => [a.status, a.reasonText])).toEqual([['PENDING_APPROVAL', '첫 사유']]);
+    expect(await caseOf(f.caseId)).toMatchObject({ status: 'OPEN', resultNote: null });
+
+    const basisBefore = callsOf(f)[0];
+    const again = await decide(f.caseId, 'REFUND', '다시 누른 사유');
+    expect([again.statusCode, json(again).type], again.payload).toEqual([409, expect.stringContaining('case-already-resolved')]);
+    expect((await approvalsOf(f.cancellationId)).map((a) => [a.approvalId, a.reasonText])).toEqual([[after[0]!.approvalId, '첫 사유']]);
+    expect(callsOf(f)[0]).toBe(basisBefore);
+    expect(await caseOf(f.caseId)).toMatchObject({ status: 'RESOLVED', resultNote: 'cancellation-decision:REFUND:첫 사유' });
+    expect(after[0]!.approvalId).toBe(cancellationRefundApprovalId(f.caseId));
+  });
+
+  test('P-T19 ② PRF-175-FIX FX-03 세부 4 FLAGGED VOID의 건 해결 쓰기가 한 번 실패하면 5xx·건 OPEN이고(무효는 끝남), 다시 누르면 ticket-svc를 다시 부르지 않고 이번 사유로 건을 마저 해결해 409 case-already-resolved다', async () => {
+    const f = await openFlagged();
+    vi.spyOn(MemoryCsCaseStore.prototype, 'update').mockRejectedValueOnce(dbDown());
+    const first = await decide(f.caseId, 'VOID', '입장 기록 확인');
+    expect(Math.trunc(first.statusCode / 100), first.payload).toBe(5);
+    expect(callsOf(f).slice(1)).toEqual([1, 1]);
+    expect(await caseOf(f.caseId)).toMatchObject({ status: 'OPEN', resultNote: null });
+
+    const again = await decide(f.caseId, 'VOID', '다시 누른 무효');
+    expect([again.statusCode, json(again).type], again.payload).toEqual([409, expect.stringContaining('case-already-resolved')]);
+    expect(callsOf(f).slice(1)).toEqual([1, 1]);
+    expect(await caseOf(f.caseId)).toMatchObject({ status: 'RESOLVED', resultNote: 'cancellation-decision:VOID:다시 누른 무효' });
+    expect(await approvalsOf(f.cancellationId)).toEqual([]);
   });
 });

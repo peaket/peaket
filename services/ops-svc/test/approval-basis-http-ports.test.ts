@@ -3,7 +3,7 @@
 // (purchase test/fixtures/closed-order-approval-basis.json, purchase test-int/prf175fix-approval-refund.int.test.ts가 실제 답과 같은지 본다)를 답하는
 // 로컬 HTTP 서버로 실제 HttpApprovalLifecyclePorts(주문 근거·대상 바뀜)를 돌려 본다(PRF-175 넘길 결함 8, 시험 리뷰 TR-01).
 // 정본: payment §2 '닫힌 주문에 과금'(닫힌 셋), transfer-refund §7.2 '대상이 실제로 바뀐 경우', ADR-0400 결정 4, ADR-0423 결정 2(COMPENSATED 0원)·결정 3(대상 바뀜은 REFUNDED·CANCELED·CANCELLED만).
-// 세부 3은 그 포트를 꽂은 실제 AppModule(메모리)이고 실행(executors)만 포트를 satisfies한 기록 대역이다.
+// 세부 3은 그 포트를 꽂은 실제 AppModule(메모리)이고 실행(executors)만 포트를 satisfies한 기록 대역이다. 세부 4는 시험 리뷰 TR-07의 대상 바뀜 목록 표다.
 import 'reflect-metadata';
 import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -183,6 +183,30 @@ describe('PRF-175-FIX FX-05 닫힌 주문 승인 근거 짝 표와 대상 바뀜
     expect(ok.statusCode, ok.payload).toBe(200);
     expect(json(ok)).toMatchObject({ approvalId, status: 'DONE' });
     expect(refundCalls.filter((c) => c.targetRef === orderId)).toEqual([{ approvalId, kind: 'SYSTEM_FAULT_REFUND', targetRef: orderId, targetAccountId: payer, amount: 10_000, reasonText: '만료 주문에 늦은 승인' }]);
+  });
+});
+
+// 시험 리뷰 TR-07: 대상 바뀜의 거부·허용 목록을 목록 밖의 값까지 양쪽으로 본다(ADR-0423 결정 3: REFUNDED·CANCELED·CANCELLED만 바뀜, architecture §8.6 '허용·거부 목록은 목록 밖의 값마다').
+// 답 본문은 짝 표 EXPIRED 주문의 orderStatus만 바꾼 것이고, 주문 근거가 없는 답(404)은 짝 표에 올리지 않은 주문이다
+describe('PRF-175-FIX FX-05 대상 바뀜 목록 표', () => {
+  test.each([
+    ['REFUNDED', 'TARGET_CHANGED'],
+    ['CANCELED', 'TARGET_CHANGED'],
+    ['CANCELLED', 'TARGET_CHANGED'],
+    ['FAILED', 'OK'],
+    ['EXPIRED', 'OK'],
+    ['COMPENSATED', 'OK'],
+    ['APPROVED', 'OK'],
+    ['CONFIRMED', 'OK'],
+  ] as const)('P-T39 ④ PRF-175-FIX FX-05 세부 4 주문 근거 orderStatus %s의 대상 바뀜은 %s다(ADR-0423 결정 3)', async (orderStatus, expected) => {
+    const { orderId } = serve(byStatus('EXPIRED'), { orderStatus });
+    expect(await targetsPort.changed('SYSTEM_FAULT_REFUND', orderId, NOW)).toBe(expected);
+  });
+
+  test('P-T39 ④ PRF-175-FIX FX-05 세부 4 주문 근거가 없는 답(purchase 404)의 대상 바뀜은 OK다(바뀜을 증명하지 못하면 막지 않는다, ADR-0423 결정 3)', async () => {
+    const orderId = randomUUID();
+    expect(await targetsPort.changed('SYSTEM_FAULT_REFUND', orderId, NOW)).toBe('OK');
+    expect(requests.filter((r) => r.path === `/internal/v1/orders/${orderId}/approval-basis`)).toHaveLength(1);
   });
 });
 
