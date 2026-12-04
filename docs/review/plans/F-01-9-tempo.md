@@ -128,3 +128,14 @@ test 담당(claude-wave3-small-ops080-test)이 2026-12-05에 반영했다. 여�
   - 사본은 새 저장소·4.4.0·RB-09 갱신에, 공통값을 `defaults`에 한 번만 적은 values를 넣었다.
   - 이 사본은 7개 모두 통과했다.
   - 같은 사본에서 셋을 하나씩 바꿔 보았다. liveStore 복제 수 2, 차트 키 주소 지움, querier 우선순위 덮어쓰기다. 각각 TR-03·TR-02·TR-01 단언에서 실패했다.
+
+#### 다시 보기
+
+**판정: 통과 — 시험 고정**(새 지적 없음). `git show 6e386b444`로 TR-01~06 반영을 다시 읽었고 `node --test tools/ci/f01-9-t3.test.mjs`를 돌렸다: 7개 중 통과 4(Loki 둘·Grafana·보존)·실패 3(⑥①~③, 구현 전 트리라 각자 새 단언 때문).
+
+- TR-01 해결: `podOf`가 `_pod.tpl` 규칙(nodeSelector·tolerations는 부품 > defaults, priorityClass는 부품 > defaults > global, env·args는 global+defaults+부품 이음)과 일치한다. 부품 여덟 모두에 적용됐다.
+- TR-02 해결: 차트 키 `ingest.kafka.address`를 직접 단언하고 structuredConfig 덮어쓰기도 따로 본다.
+- TR-03 해결: 파티션 수(기본 3)와 `blockBuilder`·`liveStore` 복제 수(기본 3)의 관계를 단언한다.
+- TR-04 해결: 이력 주석은 허용하고 '지금 차트가 deprecated'·'T4에서 교체 여부' 문장만 막는다. 현재 `application.yaml` 3줄이 정확히 이 문장이라 ⑥②가 계속 실패한다.
+- TR-05 해결: 제외 부품의 근거를 주석으로 남겼다([가정]·T4 확인 표시 포함).
+- TR-06 해결: ⑥②가 RB-09의 `peaket-tempo` 줄(1.61.3 없음, grafana-community·4.4.0 포함)을 본다.
