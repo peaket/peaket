@@ -10,6 +10,9 @@
 // - 적용 확인 덧붙임(PEAKET_CONSOLE_COMMANDS_APPLY_CHECK=1, F-02-5-close 감독 결정 D-3): stage-apply.mjs를 실어 실제 Kafka·ops Outbox 릴레이·
 //   실제 Prometheus·trust-svc 둘을 더하고, bundle·core에 Kafka를, ops-svc에 Prometheus 주소를 주며, 무대 계정 commander2(D-4)를 더한다.
 //   제어 경로는 /stage/apply/*, 상태 칸은 /stage/status의 applyCheck다. 켜지 않으면 지금 무대와 같다(그 경로는 404, 칸은 없다).
+// - 데모 켜기(PEAKET_CONSOLE_STAGE_DEMO=1, F-03-7-demo §5.1, ADR-0425): stage-demo.mjs를 실어 Kafka·ops가 읽는 토픽·데모 전용 Valkey·ops 파트너 DB 로그인을
+//   더하고, ops-svc만 PEAKET_ENV=demo(명시 평문 PEAKET_KAFKA_AUTH=plaintext)로 띄운다. core 켜기와 함께만 쓰고, 적용 확인 덧붙임과 함께면 멈춘다.
+//   상태 칸은 /stage/status의 demo({ enabled, ready, opsEnv })이고 꺼져도 늘 있다. 켜지 않으면 지금 무대와 같다.
 // - 이 파일은 시험 도구다. 비밀번호·TOTP 시드·패스키 개인키는 임시 폴더와 이 프로세스 메모리에만 두고 로그·저장소에 남기지 않는다.
 // - HTTPS 무대(PEAKET_CONSOLE_COMMANDS_HTTPS=1): 미리보기와 이 제어 서버를 같은 localhost PFX로 띄운다.
 //   그래야 WebKit이 `__Host-`·Secure 쿠키를 HTTPS에서 저장한다(HTTP 무대에서 WebKit이 로그인하지 못한 한계, F-03-7 T4).
@@ -49,6 +52,8 @@ const CONTAINER_PREFIX = 'gate-f034-';
 const CORE_ENABLED = process.env.PEAKET_CONSOLE_STAGE_CORE === '1';
 /** 적용 확인 덧붙임을 켜나(F-02-5-close, 기본 꺼짐). 끄면 /stage/apply/*는 404이고 /stage/status에 applyCheck가 없다 */
 const APPLY_CHECK_ENABLED = process.env.PEAKET_CONSOLE_COMMANDS_APPLY_CHECK === '1';
+/** 데모 모드 ops-svc를 켜나(F-03-7-demo, 기본 꺼짐). 꺼도 /stage/status의 demo 칸은 { enabled: false, ready: false, opsEnv: 'local' }이다 */
+const DEMO_ENABLED = process.env.PEAKET_CONSOLE_STAGE_DEMO === '1';
 const ISSUER = 'https://identity.peaket.local';
 const ID_PORTS = { app: 0, management: 0, grpc: 0 };
 const bundlePorts = {};
@@ -76,6 +81,10 @@ let postgres;
 let valkey;
 /** 적용 확인 덧붙임(stage-apply.mjs의 createApplyStage). 켜지 않으면 undefined */
 let apply;
+/** 데모 덧붙임(stage-demo.mjs의 createDemoStage). 켜지 않으면 undefined */
+let demo;
+/** 마지막으로 띄운 ops-svc에 준 PEAKET_ENV(/stage/status demo.opsEnv) */
+let opsEnvName = 'local';
 let ready = false;
 let closing = false;
 let eventId = randomUUID().toLowerCase();
@@ -454,6 +463,8 @@ function opsEnvOf(opts = {}) {
       : {}),
     // 적용 확인 덧붙임: 적용 확인 질의 주소(PEAKET_PROMETHEUS_URL, 무대 Prometheus). 다시 띄울 때도 같다
     ...(apply ? apply.opsEnv() : {}),
+    // 데모 켜기: PEAKET_ENV=demo와 데모가 요구하는 값(Kafka·명시 평문·Redis·파트너 DB). 맨 뒤에 얹어 다시 띄울 때도 같다
+    ...(demo ? demo.opsEnv() : {}),
   };
 }
 
@@ -478,6 +489,7 @@ function assertBuild() {
     join(REPO, 'apps', 'console-host', 'dist', 'index.html'),
     ...(CORE_ENABLED ? [join(REPO, 'services', 'core-svc', 'dist', 'main.js')] : []),
     ...(apply ? apply.requiredBuild() : []),
+    ...(demo ? demo.requiredBuild() : []),
   ];
   for (const f of need) if (!existsSync(f)) throw new Error(`빌드 산출물이 없다: ${f}(먼저 pnpm build, 그리고 PEAKET_OPS_API_ORIGIN=${PREVIEW_ORIGIN} pnpm --filter @peaket/console-host build)`);
   const assets = join(REPO, 'apps', 'console-host', 'dist', 'assets');
@@ -814,9 +826,20 @@ async function startOps(urls, opts = {}) {
   const managementPort = opts.managementPort ?? (await freePort());
   const env = opsEnvOf({ databaseUrl: urls.ops, port, managementPort, ...opts });
   ops = spawnChild('ops-svc', join(REPO, 'services', 'ops-svc'), ['--import', '@peaket/platform/telemetry/register', 'dist/main.js'], env);
-  await waitFor('ops-svc 준비', async () => (await readyOf(managementPort)) === 200, 180_000, 300);
+  opsEnvName = env.PEAKET_ENV;
+  const started = ops;
+  await waitFor(
+    'ops-svc 준비',
+    async () => {
+      // 시작 실패(데모 값 빠짐 등)는 준비 한도까지 기다리지 않고 그 글로 멈춘다
+      if (started.exited) throw new Error(`ops-svc가 시작하다 끝났다(code=${started.exited.code}): ${started.output().slice(-1500)}`);
+      return (await readyOf(managementPort)) === 200;
+    },
+    180_000,
+    300,
+  );
   opsState = { port, managementPort };
-  log(`ops-svc 준비(app ${port})`);
+  log(`ops-svc 준비(app ${port}, PEAKET_ENV=${opsEnvName})`);
   return opsState;
 }
 
@@ -910,6 +933,12 @@ function statusView() {
     core: { enabled: CORE_ENABLED, ready: CORE_ENABLED && coreReady && !core?.exited },
     // 적용 확인 덧붙임(F-02-5-close). 켜지 않으면 이 칸이 없다
     ...(apply ? { applyCheck: apply.statusView() } : {}),
+    // 데모 켜기(F-03-7-demo §5.1). 꺼져도 늘 있다. ready는 Kafka·토픽과 데모 값으로 띄운 ops-svc /ready가 모두 끝났을 때 참이다
+    demo: {
+      enabled: DEMO_ENABLED,
+      ready: Boolean(demo?.kafkaReady() && opsState && ops && !ops.exited && opsEnvName === 'demo'),
+      opsEnv: opsEnvName,
+    },
     // 접속기록 점검 픽스처는 생성 API가 없어 시험 도구가 psql로 넣는다(잡은 Docker 자리의 이 무대 컨테이너만).
     postgres: postgres ? { containerId: postgres.id, port: postgres.port } : null,
     logs: logs.slice(-50),
@@ -932,6 +961,10 @@ async function shutdown() {
   try {
     // 적용 확인 덧붙임: ops 릴레이·trust-svc 둘을 멈추고 Kafka·Prometheus 컨테이너를 지운다(docker rm -f -v)
     await apply?.close();
+  } catch {}
+  try {
+    // 데모 켜기: Kafka·데모 Valkey 컨테이너를 지운다(docker rm -f -v)
+    demo?.removeContainersSync();
   } catch {}
   try {
     webCache?.server.close();
@@ -1025,6 +1058,12 @@ async function startController(urls) {
 }
 
 async function main() {
+  if (DEMO_ENABLED) {
+    // 플래그 조합은 Docker 자리·컨테이너보다 먼저 본다
+    const { assertDemoFlags, createDemoStage } = await import('./stage-demo.mjs');
+    assertDemoFlags({ coreEnabled: CORE_ENABLED, applyCheckEnabled: APPLY_CHECK_ENABLED });
+    demo = createDemoStage({ repo: REPO, containerPrefix: CONTAINER_PREFIX, docker, log, freePort, waitFor });
+  }
   assertDockerSlot();
   assertTls();
   if (APPLY_CHECK_ENABLED) {
@@ -1036,8 +1075,8 @@ async function main() {
   accounts = buildAccounts();
   identityKeys = { fan: ecJwk('gate-f034-fan'), admin: ecJwk('gate-f034-admin'), staff: ecJwk('gate-f034-staff') };
 
-  log(apply ? 'PostgreSQL·Valkey·Kafka 컨테이너를 띄운다(적용 확인 덧붙임)' : 'PostgreSQL·Valkey 컨테이너를 띄운다');
-  [postgres, valkey] = await Promise.all([startPostgres(), startValkey(), apply?.startKafka()]);
+  log(apply ? 'PostgreSQL·Valkey·Kafka 컨테이너를 띄운다(적용 확인 덧붙임)' : demo ? 'PostgreSQL·Valkey·Kafka·데모 Valkey 컨테이너를 띄운다(데모 켜기)' : 'PostgreSQL·Valkey 컨테이너를 띄운다');
+  [postgres, valkey] = await Promise.all([startPostgres(), startValkey(), apply?.startKafka(), demo?.startContainers()]);
   createDatabases(['identity', 'ops', 'purchase', 'payment', ...(CORE_ENABLED ? ['core'] : [])]);
   const urls = {
     identity: postgres.urlOf('identity'),
@@ -1048,6 +1087,8 @@ async function main() {
   };
 
   migrateAll(urls);
+  // 데모 켜기: 파트너 경로 로그인은 그룹 역할 ops_partner를 만드는 ops 마이그레이션 뒤에 만든다
+  demo?.createPartnerLogin(postgres);
   seedAccounts(urls.identity);
 
   log('받는 쪽 넷(bundle)과 identity-svc를 띄운다');
@@ -1063,7 +1104,7 @@ async function main() {
     await apply.startProbeSide({ bundlePorts, corePorts, valkeyUrl: valkey.url, internalGrpcToken, opsDatabaseUrl: urls.ops });
   }
 
-  log('ops-svc를 띄운다');
+  log(demo ? 'ops-svc를 데모 모드(PEAKET_ENV=demo)로 띄운다(PEAKET_CONSOLE_STAGE_DEMO=1)' : 'ops-svc를 띄운다');
   await startOps(urls);
   await startPreview(opsState.port);
 
@@ -1086,6 +1127,7 @@ async function main() {
     rmContainer(postgres?.id);
     rmContainer(valkey?.id);
     apply?.removeContainersSync();
+    demo?.removeContainersSync();
   });
 }
 

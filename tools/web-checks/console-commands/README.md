@@ -158,6 +158,36 @@ PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=<태그> pnpm run cons
 - Playwright가 무대 프로세스를 강제로 끝내면(Windows) 끝날 때의 정리가 돌지 못한다. 다음 무대 시작이 `gate-f034-*`를 지우거나, 손으로 `docker rm -f -v $(docker ps -aq --filter name=gate-f034-)`.
 - 한계: 무대 파드 모양(bundle 넷을 관리 포트마다 파드 하나로 봄)과 1초 긁기는 운영과 다르다. 운영의 실제 지연(5·15초 긁기)은 재지 않는다(미실행 T4). 실제 Prometheus가 호스트 포트를 긁지 못하면(방화벽 등) 무대는 가짜로 바꾸지 않고 시작에서 멈춘다(감독 결정 D-2: 그때 감독에게 알린다).
 
+## 데모 무대(데모 모드 ops-svc, F-03-7-demo)
+
+접속기록 점검에서 commander가 한 명뿐인 데모 환경만 본인 이상 건을 '자기 점검(시연)'으로 닫을 수 있다(ADR-0162 결정 2). 서버는 설정값 `PEAKET_ENV=demo` 하나로 데모 환경인지 정한다.
+`PEAKET_CONSOLE_STAGE_DEMO=1`이면 무대가 ops-svc 하나만 그 값으로 띄운다(`stage-demo.mjs`). identity-svc·core-svc·받는 쪽 넷은 `local` 그대로다. 켜지 않으면 지금 무대와 같다. 계획은 `docs/review/plans/F-03-7-demo.md`, 결과는 `docs/review/browser-check/F-03-7/actual-server-demo.md`다.
+
+- **플래그 조합**: core 켜기(`PEAKET_CONSOLE_STAGE_CORE=1`)와 함께만 쓴다(데모 ops-svc는 core 주소가 필수다). 적용 확인 덧붙임(`PEAKET_CONSOLE_COMMANDS_APPLY_CHECK=1`)과 함께면 컨테이너를 띄우기 전에 멈춘다(Kafka가 둘이 되고 `commander2`가 'commander 한 명' 전제를 깬다).
+- **무대 Kafka**: `apache/kafka:3.9.2` 한 대(KRaft, 자동 토픽 만들기 끔, 브로커 힙 512MiB). ops-svc가 읽는 토픽 다섯을 미리 만든다: 제어 토픽 둘(`control.settings`·`control.sessions-terminated`, 둘 다 끝까지 읽어야 ops-svc `/ready`가 200)은 `kafkaTopicArgs`의 명령 그대로, 소비자 토픽 셋은 ops-svc 빌드(`dist/consumers/index.js`)에서 이름을 읽어 파티션 1 [가정]로 만든다. 인증은 명시 평문 `PEAKET_KAFKA_AUTH=plaintext`다(local·ci·demo에서만 받는다, ADR-0425).
+- **데모 전용 Valkey**: 재인증 jti·테넌트 한도 Redis(demo에서 필수)는 받는 쪽 넷의 Valkey를 나눠 쓰지 않고 컨테이너 하나를 따로 둔다(나눠 쓰면 재인증 확인이 흔들린 일이 있다).
+- **파트너 DB 로그인**: ops 마이그레이션 뒤 ops DB에 로그인 사용자 `ops_partner_login`을 만들어 그룹 역할 `ops_partner`에 넣고 `PEAKET_PARTNER_DATABASE_URL`로 준다. ops-svc가 시작할 때 그 사용자가 특권·표 소유자가 아닌지 본다.
+- **ops-svc에 더하는 값**: `PEAKET_ENV=demo`, `NODE_ENV=development`, `PEAKET_KAFKA_BROKERS`, `PEAKET_KAFKA_AUTH=plaintext`, `PEAKET_REAUTH_REDIS_URL`·`PEAKET_TENANT_REDIS_URL`(데모 Valkey), `PEAKET_PARTNER_DATABASE_URL`, `PEAKET_POD`. 내부 토큰·core 주소는 core 켜기가 준다. `POST /stage/ops/restart`로 다시 띄워도 같다.
+- **상태 칸**: `GET /stage/status`의 `demo: { enabled, ready, opsEnv }`는 꺼져도 늘 있다(`{ enabled: false, ready: false, opsEnv: 'local' }`). `ready`는 Kafka·토픽과 데모 값으로 띄운 ops-svc `/ready`가 모두 끝났을 때 참이고, `opsEnv`는 무대가 ops-svc에 준 `PEAKET_ENV`다. Kafka 주소·로그인 비밀번호는 싣지 않는다.
+- **컨테이너**: `gate-f034-kafka-demo-<pid>`·`gate-f034-redis-demo-<pid>`. 무대가 끝날 때와 다음 시작 때 `docker rm -f -v`로 지운다.
+
+```bash
+# 저장소 뿌리: 서비스 빌드와 **데모 콘솔** 빌드
+pnpm exec turbo run build --filter=@peaket/core-svc --filter=@peaket/ops-svc --filter=@peaket/identity-svc --filter=@peaket/bundle
+PEAKET_CONSOLE_DEMO=1 PEAKET_OPS_API_ORIGIN=http://localhost:4280 pnpm --filter @peaket/console-host build
+
+# tools/web-checks (설정이 PEAKET_CONSOLE_STAGE_CORE=1·PEAKET_CONSOLE_STAGE_DEMO=1을 얹는다)
+PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=<태그> pnpm run console-demo
+
+# 끝나면 저장소 뿌리에서 운영 빌드로 되돌린다
+PEAKET_OPS_API_ORIGIN=http://localhost:4280 pnpm --filter @peaket/console-host build
+```
+
+- 무대는 `apps/console-host/dist` 하나를 낸다. 데모 빌드가 남은 채 `console-close`를 돌리면 T2-13이 '자기 점검(시연)' 0개 단언에서 실패하므로 꼭 운영 빌드로 되돌린다.
+- 설정이 `reuseExistingServer: false`라 데모를 켜지 않은 무대가 떠 있으면 포트 충돌로 시작하지 못한다. 그 무대를 먼저 내린다.
+- 엔진은 Chromium·Firefox다(이 흐름에는 재인증·패스키가 없다). Firefox가 뜨지 않는 PC는 `PEAKET_FIREFOX=system`을 더한다.
+- 한계: 데모 모드는 ops-svc 하나뿐이라 다른 서비스 감사 기록의 데모 표시는 보지 않는다. 로컬 kind 데모 오버레이는 ops-svc를 `local`로 띄워(BAT-087) 이 흐름을 보일 수 없다.
+
 ## HTTPS 무대(WebKit 확인, F-03-7 T4)
 
 HTTP 무대에서는 콘솔 로그인 쿠키(`__Host-peaket_ops_at`·`__Host-peaket_ops_rt`, Secure)를 WebKit이 저장하지 못해 `/stage/login` 뒤 `/login`으로 돌아간다.
