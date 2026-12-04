@@ -18,6 +18,7 @@ import { startGrpcServer } from './grpc-server.js';
 import { paymentControlPlane } from './control/payment-control.js';
 import { SimulatorPaymentGateway } from './modules/payment/adapters/pg/simulator-gateway.js';
 import { CompensationRefreshLoop, CompensationTransfers, DrizzleCompensationTransfers, FakeCompensationTransfer, compensationTransferHandlers, compensationTransferPackage } from './modules/compensation/index.js';
+import { AuthorityDataReads, authorityDataHandlers, DrizzleAuthorityPayments, paymentAuthorityPackage } from './modules/authority-data/index.js';
 import {
   AcceptPaymentCommand,
   AssignEventPg,
@@ -508,6 +509,12 @@ let circuitsRef: PgCircuits | undefined;
       {
         definition: compensationTransferPackage().CompensationTransferService.service,
         handlers: compensationTransferHandlers(compensationTransfers),
+      },
+      {
+        // 수사기관 자료 원천(F-03-8, ADR-0430 결정 4·5): ops-svc만 부르는 결제 메타 셈·뽑기(일반 풀). 부르는 쪽은 처리기가 늘 보고 PERMISSION_DENIED로 답하므로
+        // 아래 internal.services 가로채기 목록에 올리지 않는다(올리면 틀린 토큰이 UNAUTHENTICATED로 먼저 끊긴다, F-03-8-src-a 감독 결정 S-2 (가))
+        definition: paymentAuthorityPackage().AuthorityDataService.service,
+        handlers: authorityDataHandlers({ reads: new AuthorityDataReads(new DrizzleAuthorityPayments(batchDatabase)) }, { log: service.logger, ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) }),
       },
     ],
     internal: { ...(internalGrpcToken ? { token: internalGrpcToken } : {}), services: ['peaket.payment.v1.CompensationTransferService'] },
