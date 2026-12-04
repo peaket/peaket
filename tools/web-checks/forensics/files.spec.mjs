@@ -1537,6 +1537,21 @@ test('LCH-220 ㉗ 좌석맵을 끌어 구역 상자를 고르면 교차 필터 �
   await expect.poll(() => seatTableValue(page, '구역 조건 밖 좌석'), { message: "'구역 2'만: 구역 조건 밖 좌석" }).toBe(667);
   await expect.poll(() => cellsOf(summaryTable)).toEqual(third.summary);
   await expect.poll(() => pixelAt(page, kept), { message: "'구역 2'만: 구역 0 좌석이 흐려진다" }).not.toEqual(keptBefore);
+
+  // 체크 상자를 모두 끈 조건(어느 구역도 아님)이면 모든 좌석이 흐리다(정본 §2.1 흐림, 계획 §18.4 글, 시험 리뷰 TR5-05)
+  await page.getByRole('checkbox', { name: '구역 2', exact: true }).uncheck();
+  await expect.poll(() => seatTableValue(page, '구역 조건 밖 좌석'), { message: '모두 끈 조건: 구역 조건 밖 좌석 = 좌석 전부' }).toBe(seatCount);
+  await expect(conditionText(page), '모두 끈 조건의 좌석맵 머리 글').toHaveText('구역 조건: 고른 구역 없음');
+  await expect.poll(() => pixelAt(page, far), { message: '모두 끈 조건: 좌석 900도 흐리다' }).not.toEqual(farBefore);
+  expect(await pixelAt(page, kept), '모두 끈 조건: 좌석 5도 흐리다').not.toEqual(keptBefore);
+
+  // 캔버스 밖에서 떼어도 상자가 올라온다(포인터 잡기, 계획 §18.4, 시험 리뷰 TR5-07): 그림 (500, 410)에서 캔버스 오른쪽 아래 밖 20px까지 끈다
+  const canvas = await canvasBox(page);
+  const outerBox = { x0: 500, y0: 410, x1: MAP.width + (20 * MAP.width) / canvas.width, y1: MAP.height + (20 * MAP.height) / canvas.height };
+  const outer = boxSections(grid, FIT_VIEW, outerBox, sections);
+  expect(outer, '캔버스 밖까지 끈 상자 안 좌석의 구역').toEqual([2]);
+  await drag(page, toPage(canvas, { x: outerBox.x0, y: outerBox.y0 }), { x: Math.round(canvas.x + canvas.width + 20), y: Math.round(canvas.y + canvas.height + 20) });
+  await expect.poll(() => checkedSections(page), { message: '캔버스 밖에서 뗀 상자도 구역 조건이 된다(TR5-07)' }).toEqual(outer);
 });
 
 test('LCH-220 ㉘ 확대·축소·옮기기는 소비자 웹 좌석맵과 같은 한계로 움직이고 같은 화면 상자가 확대한 만큼 좁은 좌석을 고른다', async ({ page }, testInfo) => {
@@ -1562,6 +1577,15 @@ test('LCH-220 ㉘ 확대·축소·옮기기는 소비자 웹 좌석맵과 같은
   expect(boxSections(grid, { scale: 1, tx: 0, ty: PAN_RATIO * MAP.height }, A, sections)).not.toEqual(results[0]);
   // [+] 세 번이면 1.5³ = 3.375가 좌석 64px 한계(64 ÷ 20 = 3.2)를 넘는다
   expect(zoomAt(grid, zoomAt(grid, zoomed, ZOOM, 440, 260), ZOOM, 440, 260).scale).toBe(MAX_SEAT_PX / grid.cell);
+  // 휠은 포인터 자리를 기준으로 확대·축소한다(정본 §2.1, 시험 리뷰 TR5-03). 한 번의 배율은 min(2, max(0.5, e^(−0.002 × deltaY)))(소비자 웹 좌석 화면과 같은 식)이고
+  // Playwright mouse.wheel(0, ∓100)은 세 엔진 모두 deltaY ∓100·deltaMode 0으로 온다('### 시험 이의'). 그림 (700, 400)에서 휠 위 한 번, 이어 휠 아래 한 번
+  const wheelAt = { x: 700, y: 400 };
+  const W = { x0: 120, y0: 148, x1: 144, y1: 172 };
+  const wheelUp = zoomAt(grid, FIT_VIEW, Math.exp(0.2), wheelAt.x, wheelAt.y);
+  const wheelBack = zoomAt(grid, wheelUp, Math.exp(-0.2), wheelAt.x, wheelAt.y);
+  // 포인터 기준 확대의 상자 W는 가운데 기준 확대·전체 보기와 다르고, 휠 아래로 돌아오면 전체 보기와 같다
+  expect([wheelUp, zoomAt(grid, FIT_VIEW, Math.exp(0.2), MAP.width / 2, MAP.height / 2), wheelBack, FIT_VIEW].map((view) => boxSections(grid, view, W, sections))).toEqual([[1], [0], [0], [0]]);
+  expect(Math.abs(wheelBack.scale - 1)).toBeLessThan(1e-9);
 
   await page.goto('/');
   await choose(page, small);
@@ -1631,10 +1655,23 @@ test('LCH-220 ㉘ 확대·축소·옮기기는 소비자 웹 좌석맵과 같은
   await expect.poll(scrollTop, { message: '전체 보기에서 휠 아래는 페이지를 스크롤한다' }).toBeGreaterThan(before);
   await expect(zoomOut).toBeDisabled();
   await expect(fit).toBeDisabled();
-  const again = center(await canvasBox(page));
-  await page.mouse.move(again.x, again.y);
+  // 휠 위: 포인터 자리(그림 (700, 400))를 기준으로 확대한다(TR5-03). 앞 조건은 [전체 보기]에서 고른 상자 A의 [1, 2]다
+  const wheelUpAt = toPage(await canvasBox(page), wheelAt);
+  await page.mouse.move(wheelUpAt.x, wheelUpAt.y);
   await page.mouse.wheel(0, -100);
   await expect(zoomOut, '휠 위는 확대한다').toBeEnabled();
+  await dragMap(page, { x: W.x0, y: W.y0 }, { x: W.x1, y: W.y1 });
+  await expect.poll(() => checkedSections(page), { message: '그림 (700, 400)에서 휠 위 뒤 상자 W(포인터 기준 확대)' }).toEqual([1]);
+  // 확대한 상태의 휠 아래는 문서를 스크롤하지 않고 같은 자리 기준으로 축소한다(여기서는 전체 보기로 돌아온다)
+  const wheelDownAt = toPage(await canvasBox(page), wheelAt);
+  await page.mouse.move(wheelDownAt.x, wheelDownAt.y);
+  const zoomedScroll = await scrollTop();
+  await page.mouse.wheel(0, 100);
+  await expect(zoomOut, '확대한 상태의 휠 아래는 축소한다').toBeDisabled();
+  await nextFrames(page);
+  expect(await scrollTop(), '확대한 상태의 휠 아래는 문서를 스크롤하지 않는다').toBe(zoomedScroll);
+  await dragMap(page, { x: W.x0, y: W.y0 }, { x: W.x1, y: W.y1 });
+  await expect.poll(() => checkedSections(page), { message: '휠 아래 뒤 상자 W(전체 보기)' }).toEqual([0]);
 });
 
 test('LCH-220 ㉙ 세 크기에서 좌석맵 머리 조작이 넘치지 않고 휴대폰은 끌기가 옮기기이며 크기가 바뀌어도 구역 조건·배율이 남는다', async ({ page }, testInfo) => {
@@ -1649,6 +1686,14 @@ test('LCH-220 ㉙ 세 크기에서 좌석맵 머리 조작이 넘치지 않고 �
   const P = { x: 635, y: 380 };
   expect(seatAt(grid, zoomed, P)).toBe(666);
   expect(S).toContain(sections[666]);
+  // 흐린 기준 자리: 1.5배에서 좌석 700(행 17·열 20, 구역 2)의 칸 가운데 그림 (455, 410)
+  const DIM_SPOT = { x: 455, y: 410 };
+  expect(seatAt(grid, zoomed, DIM_SPOT)).toBe(700);
+  expect(S).not.toContain(sections[700]);
+  // 1024(태블릿)는 끌기가 상자다(시험 리뷰 TR5-06): 1.5배에서 상자 T(행 7~9)는 [0, 1]이고, 같은 끌기를 옮기기로 잘못 세면 DIM_SPOT 아래가 조건 안 좌석이 되어 드러난다
+  const T = { x0: 320, y0: 100, x1: 410, y1: 180 };
+  expect(boxSections(grid, zoomed, T, sections)).toEqual(S);
+  expect(S, '상자 T를 옮기기로 세면 DIM_SPOT 아래가 조건 안 좌석').toContain(sections[seatAt(grid, panBy(grid, zoomed, T.x1 - T.x0, T.y1 - T.y0), DIM_SPOT)]);
 
   await page.setViewportSize(DESKTOP);
   await page.goto('/');
@@ -1670,21 +1715,63 @@ test('LCH-220 ㉙ 세 크기에서 좌석맵 머리 조작이 넘치지 않고 �
     await expect.poll(() => seatTableValue(page, '구역 조건 밖 좌석'), { message: `${size.label}: 구역 조건 밖 좌석` }).toBe(333);
     await expect(mapButton(page, '축소'), `${size.label}: 배율이 남는다`).toBeEnabled();
     await expect.poll(() => cellsOf(summaryTable), { message: `${size.label}: 요약 = 구역 [0, 1] 값` }).toEqual(picked.summary);
+    if (size.label === '1024') {
+      // 태블릿은 끌기가 상자다(정본 §2.1: 휴대폰만 끌기가 옮기기, 시험 리뷰 TR5-06). 지우고 상자 T로 다시 고르면 [0, 1]이 체크 상자에 올라오고 그림은 옮겨지지 않는다
+      const dimBefore = await pixelAt(page, DIM_SPOT);
+      await seatRegion(page).getByRole('button', { name: '고르기 지우기', exact: true }).click();
+      await expect.poll(() => checkedSections(page), { message: '1024: [고르기 지우기] 뒤' }).toEqual([]);
+      await dragMap(page, { x: T.x0, y: T.y0 }, { x: T.x1, y: T.y1 });
+      await expect.poll(() => checkedSections(page), { message: '1024: 끌기는 상자(구역 [0, 1])' }).toEqual(S);
+      await expect.poll(() => pixelAt(page, DIM_SPOT), { message: '1024: 끌어도 그림은 옮겨지지 않는다' }).toEqual(dimBefore);
+    }
   }
 
-  // 375: 끌기는 상자가 아니라 옮기기다. P에서 왼쪽 위로 끌면 P 아래가 구역 2 좌석(흐림)이 되고 구역 조건은 그대로다
+  // 375: 끌기는 상자가 아니라 옮기기다. P에서 왼쪽 120px·위 20px로 끌면 P 아래가 구역 2 좌석(흐림)이 되고 구역 조건은 그대로다
   const box = await canvasBox(page);
   const ratio = MAP.width / box.width;
   const start = toPage(box, P);
-  const end = { x: start.x - 120, y: start.y - 40 };
-  const moved = panBy(grid, zoomed, (end.x - start.x) * ratio, (end.y - start.y) * ratio);
+  const end = { x: start.x - 120, y: start.y - 20 };
+  const dx = (end.x - start.x) * ratio;
+  const dy = (end.y - start.y) * ratio;
+  const moved = panBy(grid, zoomed, dx, dy);
   expect(S, '옮긴 뒤 P 아래 좌석은 구역 조건 밖이다').not.toContain(sections[seatAt(grid, moved, P)]);
+  // 옮긴 길이·묶기(시험 리뷰 TR5-02): 옮긴 카메라에서 구역 경계 좌석들의 칸 가운데 여러 점이 밝은지·흐린지가 시험 안 셈과 모두 같다.
+  // 화면 화소 그대로(그림 좌표로 바꾸지 않음)·2배·묶지 않고 옮긴 카메라는 같은 점들에서 기대가 갈린다
+  const probes = [332, 333, 334, 626, 627, 666, 667, 700]
+    .map((seat) => {
+      const center = seatCenter(grid, seat);
+      return { x: center.x * moved.scale + moved.tx, y: center.y * moved.scale + moved.ty };
+    })
+    .filter(({ x, y }) => x >= 2 && x <= MAP.width - 2 && y >= 2 && y <= MAP.height - 2);
+  expect(probes.length, '옮긴 그림 안의 경계 좌석 점').toBeGreaterThanOrEqual(5);
+  const lit = (view) => probes.map((point) => (S.includes(sections[seatAt(grid, view, point)]) ? '밝음' : '흐림'));
+  const expectedLit = lit(moved);
+  expect(new Set(expectedLit).size, '밝은 점과 흐린 점이 함께 있다').toBe(2);
+  for (const [label, view] of [
+    ['화면 화소 그대로', panBy(grid, zoomed, end.x - start.x, end.y - start.y)],
+    ['2배', panBy(grid, zoomed, 2 * dx, 2 * dy)],
+    ['묶지 않음', { scale: zoomed.scale, tx: zoomed.tx + dx, ty: zoomed.ty + dy }],
+  ]) {
+    expect(lit(view), `${label}로 옮긴 카메라와 기대가 갈린다`).not.toEqual(expectedLit);
+  }
+  const brightPixel = await pixelAt(page, P);
+  const dimPixel = await pixelAt(page, DIM_SPOT);
+  expect(brightPixel, '밝은 좌석과 흐린 좌석의 화소가 다르다').not.toEqual(dimPixel);
+  const shade = async () => {
+    const out = [];
+    for (const point of probes) {
+      const value = JSON.stringify(await pixelAt(page, point));
+      out.push(value === JSON.stringify(brightPixel) ? '밝음' : value === JSON.stringify(dimPixel) ? '흐림' : `다른 화소 ${value}`);
+    }
+    return out;
+  };
   // 상자로 잘못 세면 고를 구역은 [0, 1]과 달라 드러난다
   const asBox = { x0: P.x + (end.x - start.x) * ratio, y0: P.y + (end.y - start.y) * ratio, x1: P.x, y1: P.y };
   expect(boxSections(grid, zoomed, asBox, sections)).not.toEqual(S);
   const before = await pixelAt(page, P);
   await drag(page, start, end);
   await expect.poll(() => pixelAt(page, P), { message: '375: 끌면 그림이 옮겨진다' }).not.toEqual(before);
+  await expect.poll(shade, { message: '375: 옮긴 길이·묶기 = 시험 안 카메라(경계 좌석 점의 밝기)' }).toEqual(expectedLit);
   await expect(conditionText(page), '375: 끌어도 구역 조건은 그대로다').toHaveText('구역 조건: 구역 0, 구역 1');
   await expect.poll(() => cellsOf(summaryTable), { message: '375: 끈 뒤 요약 = 구역 [0, 1] 값' }).toEqual(picked.summary);
 
@@ -1762,6 +1849,19 @@ test('FX-T8 ⑫ 좌석맵 확대·축소와 구역 고르기는 키보드로 되
   expect(right(FIT_VIEW), '전체 보기에서 →는 묶여 그대로다').toEqual(FIT_VIEW);
   // 전체 보기에서 (묶지 않고) 옮기면 그 자리 아래가 구역 1이 되어 드러난다
   expect(sections[seatAt(grid, { scale: 1, tx: -PAN_RATIO * MAP.width, ty: 0 }, fitSpot)]).toBe(1);
+  // 초점 자리(시험 리뷰 TR5-01): → 한 번 뒤 그림 (157, 140)은 좌석 333(흐림)이고, 한 번 더 옮겨지면(가로 이동 −380에서 묶임) 좌석 335(구역 1, 흐리지 않음)다
+  const focusSpot = { x: 157, y: 140 };
+  const twice = right(right(zoomed));
+  expect(twice.tx).toBe(-380);
+  expect([seatAt(grid, right(zoomed), focusSpot), seatAt(grid, twice, focusSpot)]).toEqual([333, 335]);
+  expect(sections[335]).toBe(1);
+  // ←·↑ 부호(시험 리뷰 TR5-04): ←는 →를 되돌리고, ↑(세로 +52)는 그림 (455, 170) 아래를 좌석 380(행 9, 구역 1)에서 좌석 300(행 7, 구역 0, 흐림)으로 바꾼다.
+  // ←를 →와 같은 부호로 하면 zoomSpot 아래가 구역 1이 되고, ↑를 ↓와 같은 부호로 하면 그 자리 아래가 구역 1 그대로다
+  const upSpot = { x: 455, y: 170 };
+  expect(panBy(grid, right(zoomed), PAN_RATIO * MAP.width, 0)).toEqual(zoomed);
+  expect(sections[seatAt(grid, twice, zoomSpot)]).toBe(1);
+  expect([seatAt(grid, zoomed, upSpot), seatAt(grid, panBy(grid, zoomed, 0, PAN_RATIO * MAP.height), upSpot)]).toEqual([380, 300]);
+  expect([sections[380], sections[300], sections[seatAt(grid, panBy(grid, zoomed, 0, -PAN_RATIO * MAP.height), upSpot)]]).toEqual([1, 0, 1]);
 
   await page.goto('/');
   await choose(page, small);
@@ -1806,6 +1906,29 @@ test('FX-T8 ⑫ 좌석맵 확대·축소와 구역 고르기는 키보드로 되
   const zoomBefore = await pixelAt(page, zoomSpot);
   await page.keyboard.press('ArrowRight');
   await expect.poll(() => pixelAt(page, zoomSpot), { message: '확대한 뒤 →는 그림을 옮긴다' }).not.toEqual(zoomBefore);
+
+  // 다른 곳에 초점이 있으면 화살표는 그림을 옮기지 않는다(정본 §2.1 '좌석맵에 초점이 있으면', 시험 리뷰 TR5-01)
+  const focusBefore = await pixelAt(page, focusSpot);
+  await section1.focus();
+  await page.keyboard.press('ArrowRight');
+  await nextFrames(page);
+  await expect(section1).toBeChecked();
+  expect(await pixelAt(page, focusSpot), "'구역 1' 체크 상자에 초점이 있을 때 →는 그림을 옮기지 않는다").toEqual(focusBefore);
+  const slider = page.getByRole('slider', { name: '재생 위치' });
+  const playhead = await slider.getAttribute('aria-valuenow');
+  await slider.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(slider, '재생 위치 슬라이더의 →는 재생 위치를 옮긴다').not.toHaveAttribute('aria-valuenow', playhead);
+  await nextFrames(page);
+  expect(await pixelAt(page, focusSpot), '재생 위치에 초점이 있을 때 →는 그림을 옮기지 않는다').toEqual(focusBefore);
+
+  // ←·↑ 부호(시험 리뷰 TR5-04)
+  await map.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => pixelAt(page, zoomSpot), { message: '←는 →를 되돌린다(확대 직후 화소)' }).toEqual(zoomBefore);
+  const upBefore = await pixelAt(page, upSpot);
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(() => pixelAt(page, upSpot), { message: '↑는 위쪽 행을 보이게 옮긴다(좌석 300, 흐림)' }).not.toEqual(upBefore);
 
   // '전체 보기'에 초점을 두고 Space
   await fit.focus();
