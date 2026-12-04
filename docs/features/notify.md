@@ -1037,6 +1037,7 @@ docs/verification.md의 V-T36(알림 규칙)을 여기 N-T1~N-T5로 옮겼다. �
 - POL-034 흡수 계정 이메일은 identity가 병합 트랜잭션 안에서 core.proto `MergeNoticeService.SendAbsorbedNotice` 요청에만 실어 한 번 넘긴다. identity는 주소를 저장하지 않고, notify는 프로세스 메모리 inbox에 둔 주소로 `ACCOUNT_MERGED_ABSORBED`를 보낸다. gRPC를 받은 파드와 워커 파드가 다르거나 프로세스가 다시 뜨면 주소가 없어 `FAILED`다(운영 전 대책은 F-06-6·소유자).
 - 신청 알림의 대량 발송 조각 원장(§4.2)은 이 묶음 밖이다. Kafka 소비자 그룹은 `identity.accounts-withdrawn`·`identity.accounts-merged`·`identity.login-methods-changed`·`trade.orders`를 읽고, local·ci는 내부 입구 `POST /internal/v1/notify/identity-events`·`POST /internal/v1/notify/trade-events`도 남긴다.
 - 수치(창, 비율, 조각 크기, 체크포인트, 한도, 경보 기준)는 재지 않은 가정이다.
+- F-06-6 T3(2026-12-04, [ADR-0420](../adr/0420-notify-demo-allowlist-and-ses-terraform-design.md))은 운영 밖 실발송의 허용 목록 필수화, SES·SNS·발송 IAM Terraform(`infra/modules/notify-ses`, 스테이징 `var.enable_notify` 기본 꺼짐), `core-notify-sender` 배포 값·ExternalSecret, 켜기·키 교체 런북([F-06-6-notify-providers.md](../runbooks/F-06-6-notify-providers.md)), 데모 알림 비용 칸까지 했고 실제 `apply`·발송·구독 확인은 미실행(T4, OPEN[58])이다. 실서비스 배포 전에 넘길 일: ① `core-notify-sender`만 발송하고 core-svc API 파드는 발송 설정 없이 웹훅만 받게 하는 발송 전용 시작점·설정 범위(지금 `dist/main.js`는 API와 워커를 함께 띄운다) ② 흡수 계정 주소 inbox가 프로세스 메모리라 파드가 나뉘면 POL-034 통지가 실패하는 문제(소유자 결정) ③ 수신 거부 토큰 키의 옛 키 확인(교체하면 옛 메일의 수신 거부 링크가 끊긴다) ④ `ses:GetSendQuota`와 쿼터 지표(§4.10.3) ⑤ 데모 D가 EKS가 아니면 SES 자격을 어떻게 줄지와 D 이미지의 `NODE_ENV=production` 때문에 메일이 `ses`로 강제되는 문제(F-09-12).
 
 **다른 문서·통합 담당이 고칠 것**(이 문서가 고치지 않은 파일. 처음 적은 목록이며, 대부분 2026-10-30 2차 반영 등으로 이미 고쳐졌다. 끝난 것은 이 목록 끝 줄에 적었다)
 
