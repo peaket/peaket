@@ -7,6 +7,9 @@
 // - core 켜기(PEAKET_CONSOLE_STAGE_CORE=1, F-03-5-close §4.5): 같은 PostgreSQL에 core DB·역할 로그인을 만들고 core-svc를 띄운다.
 //   ops-svc에는 core 주소(gRPC·HTTP)와 무대 내부 토큰을, 미리보기에는 core 넘김(PEAKET_CORE_PROXY_TARGET)을 준다. core-svc의 웹 홈 캐시
 //   무효화(POST /internal/v1/home-cache)는 무대 기록기가 받는다. 켜지 않으면 지금 무대와 같다(console-commands·console-audit).
+// - 적용 확인 덧붙임(PEAKET_CONSOLE_COMMANDS_APPLY_CHECK=1, F-02-5-close 감독 결정 D-3): stage-apply.mjs를 실어 실제 Kafka·ops Outbox 릴레이·
+//   실제 Prometheus·trust-svc 둘을 더하고, bundle·core에 Kafka를, ops-svc에 Prometheus 주소를 주며, 무대 계정 commander2(D-4)를 더한다.
+//   제어 경로는 /stage/apply/*, 상태 칸은 /stage/status의 applyCheck다. 켜지 않으면 지금 무대와 같다(그 경로는 404, 칸은 없다).
 // - 이 파일은 시험 도구다. 비밀번호·TOTP 시드·패스키 개인키는 임시 폴더와 이 프로세스 메모리에만 두고 로그·저장소에 남기지 않는다.
 // - HTTPS 무대(PEAKET_CONSOLE_COMMANDS_HTTPS=1): 미리보기와 이 제어 서버를 같은 localhost PFX로 띄운다.
 //   그래야 WebKit이 `__Host-`·Secure 쿠키를 HTTPS에서 저장한다(HTTP 무대에서 WebKit이 로그인하지 못한 한계, F-03-7 T4).
@@ -44,6 +47,8 @@ const DOCKER_OWNER = process.env.PEAKET_STAGE_DOCKER_OWNER?.trim() ?? '';
 const CONTAINER_PREFIX = 'gate-f034-';
 /** core-svc를 함께 띄우나(F-03-5-close T17). 끄면 /stage/core/*·/stage/home·/stage/web-cache는 404다 */
 const CORE_ENABLED = process.env.PEAKET_CONSOLE_STAGE_CORE === '1';
+/** 적용 확인 덧붙임을 켜나(F-02-5-close, 기본 꺼짐). 끄면 /stage/apply/*는 404이고 /stage/status에 applyCheck가 없다 */
+const APPLY_CHECK_ENABLED = process.env.PEAKET_CONSOLE_COMMANDS_APPLY_CHECK === '1';
 const ISSUER = 'https://identity.peaket.local';
 const ID_PORTS = { app: 0, management: 0, grpc: 0 };
 const bundlePorts = {};
@@ -69,6 +74,8 @@ let coreSeed;
 let preview;
 let postgres;
 let valkey;
+/** 적용 확인 덧붙임(stage-apply.mjs의 createApplyStage). 켜지 않으면 undefined */
+let apply;
 let ready = false;
 let closing = false;
 let eventId = randomUUID().toLowerCase();
@@ -344,6 +351,8 @@ function buildAccounts() {
     { key: 'operator', email: 'gate-f034-operator@peaket.test', displayName: 'F-03-4 operator', role: 'operator' },
     // F-03-7 T2 역할 막힘 확인용. viewer는 통보·자료 요청 목록을 부르지 않고 보안 사고 요약만 본다.
     { key: 'viewer', email: 'gate-f034-viewer@peaket.test', displayName: 'F-03-4 viewer', role: 'viewer' },
+    // F-02-5-close 명령 5 두 번째 승인(감독 결정 D-4). 적용 확인 덧붙임을 켤 때만 더한다
+    ...(APPLY_CHECK_ENABLED ? [{ key: 'commander2', email: 'gate-f034-commander2@peaket.test', displayName: 'F-03-4 commander2', role: 'commander' }] : []),
   ];
   const out = {};
   for (const d of defs) {
@@ -443,6 +452,8 @@ function opsEnvOf(opts = {}) {
     ...(corePorts
       ? { PEAKET_CORE_GRPC_URL: `127.0.0.1:${corePorts.grpc}`, PEAKET_CORE_HTTP_URL: `http://127.0.0.1:${corePorts.app}`, PEAKET_INTERNAL_TOKEN: internalToken }
       : {}),
+    // 적용 확인 덧붙임: 적용 확인 질의 주소(PEAKET_PROMETHEUS_URL, 무대 Prometheus). 다시 띄울 때도 같다
+    ...(apply ? apply.opsEnv() : {}),
   };
 }
 
@@ -466,6 +477,7 @@ function assertBuild() {
     join(REPO, 'services', 'bundle', 'dist', 'bundle.js'),
     join(REPO, 'apps', 'console-host', 'dist', 'index.html'),
     ...(CORE_ENABLED ? [join(REPO, 'services', 'core-svc', 'dist', 'main.js')] : []),
+    ...(apply ? apply.requiredBuild() : []),
   ];
   for (const f of need) if (!existsSync(f)) throw new Error(`빌드 산출물이 없다: ${f}(먼저 pnpm build, 그리고 PEAKET_OPS_API_ORIGIN=${PREVIEW_ORIGIN} pnpm --filter @peaket/console-host build)`);
   const assets = join(REPO, 'apps', 'console-host', 'dist', 'assets');
@@ -594,6 +606,8 @@ async function startBundleReceivers(urls, envDir) {
     pgSimUrl,
     ports: bundlePorts,
     logLevel: 'info',
+    // 적용 확인 덧붙임: 넷 모두 PEAKET_KAFKA_BROKERS를 받아 설정 토픽(control.settings)을 읽는다
+    ...(apply ? { kafkaBrokers: apply.kafkaBrokers() } : {}),
   });
   // 받는 쪽 제어 포트(F-02-1·F-02-2). 결제사 흉내 서버 주소는 시작 검사만 지나면 되고 이 시험은 결제 승인을 부르지 않는다
   files['purchase-svc'] = { ...files['purchase-svc'], PEAKET_CONTROL_GRPC_HOST: '127.0.0.1', PEAKET_PURCHASE_CONTROL_GRPC_PORT: String(bundlePorts.purchaseControl) };
@@ -706,6 +720,8 @@ function coreEnvOf(logins, ports) {
     PEAKET_INQUIRY_AUTO_CLOSE: 'off',
     PEAKET_LOG_LEVEL: 'warn',
     PEAKET_LOG_PSEUDONYM_KEY: randomBytes(32).toString('base64'),
+    // 적용 확인 덧붙임: Kafka(설정 토픽 소비, 명령 9 후기 끄기의 받는 쪽)와 파드 이름
+    ...(apply ? apply.coreEnv() : {}),
   };
 }
 
@@ -892,6 +908,8 @@ function statusView() {
     ports: { identity: ID_PORTS, ops: opsState, bundle: bundlePorts, ...(corePorts ? { core: corePorts } : {}) },
     // core 켜기(F-03-5-close §4.5). 시험은 enabled·ready가 모두 참인지 보고 시작한다
     core: { enabled: CORE_ENABLED, ready: CORE_ENABLED && coreReady && !core?.exited },
+    // 적용 확인 덧붙임(F-02-5-close). 켜지 않으면 이 칸이 없다
+    ...(apply ? { applyCheck: apply.statusView() } : {}),
     // 접속기록 점검 픽스처는 생성 API가 없어 시험 도구가 psql로 넣는다(잡은 Docker 자리의 이 무대 컨테이너만).
     postgres: postgres ? { containerId: postgres.id, port: postgres.port } : null,
     logs: logs.slice(-50),
@@ -910,6 +928,10 @@ async function shutdown() {
   } catch {}
   try {
     if (core) await stopChild('core-svc', core.child);
+  } catch {}
+  try {
+    // 적용 확인 덧붙임: ops 릴레이·trust-svc 둘을 멈추고 Kafka·Prometheus 컨테이너를 지운다(docker rm -f -v)
+    await apply?.close();
   } catch {}
   try {
     webCache?.server.close();
@@ -976,6 +998,8 @@ async function startController(urls) {
         eventId = String(body.eventId).toLowerCase();
         return sendJson(res, 200, { eventId });
       }
+      // 적용 확인 덧붙임 끝점(/stage/apply/*, F-02-5-close). 켜지 않은 무대는 404다
+      if (apply && (await apply.handle(req, res, url, { sendJson, readJson }))) return;
       // core 켜기 끝점(F-03-5-close §4.5). core를 켜지 않은 무대는 404다
       if (CORE_ENABLED && coreReady) {
         if (req.method === 'POST' && url.pathname === '/stage/core/seed') return sendJson(res, 200, seedCore());
@@ -1003,13 +1027,17 @@ async function startController(urls) {
 async function main() {
   assertDockerSlot();
   assertTls();
+  if (APPLY_CHECK_ENABLED) {
+    const { createApplyStage } = await import('./stage-apply.mjs');
+    apply = createApplyStage({ repo: REPO, work, logDir, containerPrefix: CONTAINER_PREFIX, docker, log, freePort, waitFor, statusOf, stopChild });
+  }
   assertBuild();
   removeStaleContainers();
   accounts = buildAccounts();
   identityKeys = { fan: ecJwk('gate-f034-fan'), admin: ecJwk('gate-f034-admin'), staff: ecJwk('gate-f034-staff') };
 
-  log('PostgreSQL·Valkey 컨테이너를 띄운다');
-  [postgres, valkey] = await Promise.all([startPostgres(), startValkey()]);
+  log(apply ? 'PostgreSQL·Valkey·Kafka 컨테이너를 띄운다(적용 확인 덧붙임)' : 'PostgreSQL·Valkey 컨테이너를 띄운다');
+  [postgres, valkey] = await Promise.all([startPostgres(), startValkey(), apply?.startKafka()]);
   createDatabases(['identity', 'ops', 'purchase', 'payment', ...(CORE_ENABLED ? ['core'] : [])]);
   const urls = {
     identity: postgres.urlOf('identity'),
@@ -1028,6 +1056,11 @@ async function main() {
     // core-svc는 identity gRPC(관리 계정 권한 확인)를 쓰므로 identity 뒤에, ops-svc는 core 주소를 받으므로 core 뒤에 띄운다
     log('core-svc를 띄운다(PEAKET_CONSOLE_STAGE_CORE=1)');
     await startCore();
+  }
+  if (apply) {
+    // ops-svc가 적용 확인 질의 주소(PEAKET_PROMETHEUS_URL)를 받으므로 그 앞에: trust-svc 둘의 자리, 실제 Prometheus(받는 파드 모두), ops Outbox 릴레이
+    log('적용 확인 덧붙임: trust-svc·Prometheus·ops 릴레이를 띄운다(PEAKET_CONSOLE_COMMANDS_APPLY_CHECK=1)');
+    await apply.startProbeSide({ bundlePorts, corePorts, valkeyUrl: valkey.url, internalGrpcToken, opsDatabaseUrl: urls.ops });
   }
 
   log('ops-svc를 띄운다');
@@ -1052,6 +1085,7 @@ async function main() {
     // 비동기 정리가 못 돈 경우에도 우리 컨테이너만 지운다(남의 컨테이너는 건드리지 않는다)
     rmContainer(postgres?.id);
     rmContainer(valkey?.id);
+    apply?.removeContainersSync();
   });
 }
 

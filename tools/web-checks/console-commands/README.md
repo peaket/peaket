@@ -110,6 +110,54 @@ PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=<태그> pnpm run cons
 - Firefox가 뜨지 않는 PC는 `PEAKET_FIREFOX=system`을 더한다.
 - 콘솔 데모 빌드(`PEAKET_CONSOLE_DEMO=1`)는 이 무대에서 쓰지 않는다. 무대는 운영 빌드라 T2-13이 '자기 점검(시연)'이 없는 것을 본다.
 
+## 적용 확인 무대(F-02-5-close, F025-STAGE ①~④)
+
+설정형 명령 5(봇 판정 강도)·8(로그 레벨)·9(후기 끄기)·12(결제사 지정)는 Kafka(서비스 사이에 사건을 나르는 우편함)의 압축 토픽 `control.settings`로 퍼지고,
+ops-svc가 Prometheus(지표 저장소)에 "받는 파드가 모두 그 판을 적용했나"를 물어 명령 카드에 다섯 상태(보냄 · 전파 대기, 적용 확인 중, 적용 확인됨, 적용 확인 안 됨, 확인할 수 없음)를 보인다.
+`PEAKET_CONSOLE_COMMANDS_APPLY_CHECK=1`이면 무대가 그 길을 가짜 없이 잇는다(`stage-apply.mjs`). 켜지 않으면 지금 무대와 같다(아래 경로는 404, 상태 칸은 없다). 계획은 `docs/review/plans/F-02-5-close.md`, 결과는 `docs/review/browser-check/F-02-5/actual-server-apply-status.md`다.
+
+- **실제 Kafka**: `apache/kafka:3.9.2` 한 대(KRaft, 자동 토픽 만들기 끔, 브로커 힙 512MiB). 토픽은 `tools/local/v1-objects.mjs`의 `kafkaTopicArgs`가 만드는 명령을 컨테이너 안 `kafka-topics.sh`로 그대로 돌려 만든다(v1 무대 토픽 + 데모 무대만 더 만드는 토픽, `control.settings`는 정본 압축 설정 셋을 함께). 컨테이너 안 도구는 `localhost:9092`, 호스트 프로세스는 `127.0.0.1:<빈 포트>`로 붙는다.
+- **실제 ops Outbox 릴레이**: ops-svc 빌드의 `dist/relay-app.js` `startOpsRelay`를 무대 프로세스 안에서 부른다. 파드 밖이라 Lease는 `memoryLeaseApi`다(통합 시험 `f025-apply-check`와 같은 조립). 무대는 SQL로 `sent_at`을 고치지 않는다.
+- **받는 쪽이 설정을 읽는다**: bundle 넷의 환경 파일에 `kafkaBrokers`, core-svc에 `PEAKET_KAFKA_BROKERS`, trust-svc 둘(`services/trust-svc/dist/main.js`, Valkey·합성 규칙 `DEMO_TRUST_RULES`, 판정 텔레메트리 Kafka는 끔).
+- **늦는 파드**: 두 번째 trust-svc(`gate-f025-trust-lag`)는 아무도 듣지 않는 포트를 브로커로 받아 설정을 받지 못한다. 관리 포트 `/metrics`는 답하므로 긁히면 `up` 1이고, 내리면 `up` 0이다. 처음부터 Prometheus 대상에 있다.
+- **실제 Prometheus**: `deploy/local/observability.yaml`의 이미지(태그·다이제스트 그대로)와 `pods` 작업의 `relabel_configs`를 YAML로 읽어 그대로 쓴다. 쿠버네티스 파드 탐색 대신 정적 대상 `host.docker.internal:<관리 포트>`(`--add-host=host.docker.internal:host-gateway`)에 파드 탐색이 주는 메타 라벨(`__meta_kubernetes_pod_*`·`__meta_kubernetes_namespace`)을 붙인다. 그래서 `up`은 운영처럼 `namespace`·`pod`·`app`·`component`만 갖고 `service`는 갖지 않는다. 긁기 간격은 1초 [가정, 무대 값. 운영 5·15초]다.
+- **파드 이름**(이름공간 `gate-f025`): bundle은 서비스마다 관리 포트가 따로라 서비스마다 파드 하나로 본다. `gate-f025-purchase-svc-0`·`gate-f025-payment-svc-0`·`gate-f025-queue-svc-0`·`gate-f025-admission-ctrl-0`, `gate-f025-core-svc-0`(core를 켰을 때), `gate-f025-trust-svc-0`, `gate-f025-trust-lag`.
+- ops-svc에는 `PEAKET_PROMETHEUS_URL`(무대 Prometheus)을 준다. 무대 계정에 `commander2`(역할 commander)를 더한다. 명령 5의 두 번째 승인은 이 계정이 한다(감독 결정 D-4).
+- 컨테이너 이름은 `gate-f034-kafka-*`·`gate-f034-prom-*`다. 무대가 끝날 때와 다음 시작 때 `docker rm -f -v`로 지운다(멈춘 컨테이너는 먼저 푼다).
+
+덧붙임을 켰을 때만 여는 무대 끝점(끄면 404):
+
+| 끝점 | 하는 일 |
+| --- | --- |
+| `GET /stage/status`의 `applyCheck` | `{ enabled: true, prometheusUrl, coreUrl(core를 켰을 때, 아니면 null), kafkaPaused, prometheusPaused, trustLagRunning, pods }`와 `accounts.commander2` |
+| `POST /stage/apply/kafka` `{ "paused": boolean }` | 무대 Kafka 컨테이너만 `docker pause`·`unpause`하고 `docker inspect`로 바뀐 것을 본 뒤 `{ paused }` |
+| `POST /stage/apply/prometheus` `{ "paused": boolean }` | 무대 Prometheus 컨테이너만, 같은 꼴 |
+| `POST /stage/apply/trust-lag` `{ "running": boolean }` | 늦는 trust-svc를 띄우면 관리 포트 `/metrics`가 200일 때까지, 내리면 끝날 때까지 기다린 뒤 `{ running, pod: "gate-f025-trust-lag" }` |
+| `GET /stage/apply/control-settings` | `{ configs, partitions, keys }`: `control.settings`의 동적 설정(`kafka-configs.sh --describe`), 파티션 수, 처음부터 읽은 레코드 키(중복 없이). Kafka가 멈춰 있으면 503 |
+
+| 상태 | 무대에서 만드는 법 | 시험 |
+| --- | --- | --- |
+| 적용 확인 중 | 늦는 파드를 띄운 채 명령 5를 내면 나간 뒤 30초 동안 파드 1/2 | F025-STAGE ② |
+| 적용 확인 안 됨 | 같은 명령이 나간 지 30초에 늦는 파드가 판에 못 미침(SEV3 하나) | F025-STAGE ② |
+| 적용 확인됨 | 받는 파드가 모두 판 이상(명령 5는 늦는 파드를 내린 뒤 1분 다시 보기에서) | F025-STAGE ①~④ |
+| 확인할 수 없음 | Prometheus 컨테이너를 멈춤(질의 2초 시간 초과) | F025-STAGE ③ |
+| 보냄 · 전파 대기 | Kafka 컨테이너를 멈춤(릴레이가 보내지 못하고 쓴 지 5초가 지남) | F025-STAGE ④ |
+
+```bash
+# 저장소 뿌리(trust-svc·core-svc·ops-svc dist 포함)
+pnpm build
+PEAKET_OPS_API_ORIGIN=http://localhost:4280 pnpm --filter @peaket/console-host build
+
+# tools/web-checks (설정이 PEAKET_CONSOLE_STAGE_CORE=1·PEAKET_CONSOLE_COMMANDS_APPLY_CHECK=1을 얹는다)
+PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=<태그> pnpm run console-apply
+```
+
+- 걸리는 시간: 무대 시작 2~8분, 시험 넷 약 10분(재인증 TOTP 30초 칸, 30초 창·1분 다시 보기를 실제 시간으로 지난다). Docker 잠금을 한 번에 15~20분 쥔다.
+- 메모리: 기존 무대에 Kafka 브로커(힙 512MiB)·Prometheus·trust-svc 둘이 더해진다. 컨테이너 안 Kafka 도구는 힙 96MiB로 돌리고 토픽 만들기는 넷씩 나눠 돈다.
+- 포트(4280·4281)는 `console-commands`와 같다. 설정이 `reuseExistingServer: false`라 덧붙임 없는 무대가 떠 있으면 포트 충돌로 시작하지 못한다. 그 무대를 먼저 내린다.
+- Playwright가 무대 프로세스를 강제로 끝내면(Windows) 끝날 때의 정리가 돌지 못한다. 다음 무대 시작이 `gate-f034-*`를 지우거나, 손으로 `docker rm -f -v $(docker ps -aq --filter name=gate-f034-)`.
+- 한계: 무대 파드 모양(bundle 넷을 관리 포트마다 파드 하나로 봄)과 1초 긁기는 운영과 다르다. 운영의 실제 지연(5·15초 긁기)은 재지 않는다(미실행 T4). 실제 Prometheus가 호스트 포트를 긁지 못하면(방화벽 등) 무대는 가짜로 바꾸지 않고 시작에서 멈춘다(감독 결정 D-2: 그때 감독에게 알린다).
+
 ## HTTPS 무대(WebKit 확인, F-03-7 T4)
 
 HTTP 무대에서는 콘솔 로그인 쿠키(`__Host-peaket_ops_at`·`__Host-peaket_ops_rt`, Secure)를 WebKit이 저장하지 못해 `/stage/login` 뒤 `/login`으로 돌아간다.
