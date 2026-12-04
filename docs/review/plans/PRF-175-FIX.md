@@ -1,7 +1,7 @@
 # 묶음 계획: PRF-175-FIX — 시스템 잘못 환불 이중 승인·티켓 없는 주문의 남은 환급액·EXPIRED 승인 막힘 고침
 
 - 등급 A(돈), 코드 묶음. 시험 먼저(ADR-0372) → 시험 리뷰 → 고정 → 구현 → 구현 리뷰(ADR-0381). 원천은 [PRF-175](PRF-175.md) '넘길 결함' 1~11과 '시험 리뷰' TR-01·TR-02·TR-04다(재현 본문은 그 파일). 정본이 비어 정한 것은 [ADR-0423](../../adr/0423-case-system-refund-one-approval-and-closed-order-refundable.md)(초안, 이 커밋)에 있다. 값은 이 파일에 옮기지 않는다.
-- 마이그레이션: ops·purchase 모두 없다(ADR-0423 '대안'). 새 지표·경보 없음.
+- 마이그레이션: ops는 없다. purchase는 D14(보상 실패 CS 건)의 `order_compensation.failure_case_opened_at` 하나(번호 0048 예정, **감독 확인 필요**). 새 경보 없음, 지표는 기존 `purchase_cs_case_open_failures_total`에 종류 값 `COMPENSATION_FAILED` 하나.
 
 ## 1. 결함별 판정과 고칠 방향
 
@@ -23,11 +23,13 @@ op = `services/ops-svc/src/modules`, pu = `services/purchase-svc/src/modules`.
 | - | 사유 길이 단위(넘길 5) | 결함 아님(PRF-175 S-08이 양쪽 경계를 지킴) | openapi 코드 포인트 | 할 일 없음 |
 | D12 | 미발권(APPROVED) 주문을 환급해도 발권 큐 행이 남아 다시 발권되고 CS 다시 발권이 받아들임(감독 결정 ③, 시험 이의 2, FX-12) | 결함(돈·좌석, 코드 판독) | payment §2 '승인 뒤 발권'·T20, `specs/payment.qnt` `csConfirm` → `compStart`·`compFence`·`compCancel`, ADR-0355, ADR-0106 결정 3 | 시스템 잘못 환불 실행이 사유 `EXCEPTION` 보상을 시작하고 기존 보상 실행기가 발권 막기 → 결제 취소 → T20(ADR-0423 결정 7). ticket-svc 몫 없음 |
 | D13 | 재량 면제 행이 남은 환급액을 깎지 않음(시험 이의 1) | 결함: 면제 뒤 두 번째 면제·시스템 잘못 환불이 결제액을 넘게 승인된다(돈은 원장이 막고 장부가 어긋남) | ADR-0400 결정 4, transfer-refund §3.2·§7.2 '재량 면제는 면제분만 부분 취소' | 면제 행 합을 줄 번호 차례로 항목에서 깎는다(ADR-0423 결정 8) |
+| D14 | 보상이 FAILED로 끝나도 CS 처리함 건이 없음(감독 결정 ③-2, 계획 §7이 남긴 위험) | 빠짐(정본이 PRF-175 몫으로 적음). D12로 미발권 환급도 보상을 타서 더 무겁다 | payment §2 '보상 세 걸음의 첫 구현' 상태 줄 '(CS 처리함 건은 PRF-175)', transfer-refund §7.1 '환급 실패'·'일괄 환불 실패', d5 §7.6 3396·3419행, RB-19 | 보상 실행기 틱 끝이 FAILED 보상(두 사유 모두)마다 `REFUND_FAILED`·category `COMPENSATION`·대상 주문 건을 고정 eventKey로 연다. 결과 3영업일, CS 담당자, 결제사에서 확인·처리 뒤 메모로 해결(ADR-0423 결정 9) |
 
 ## 2. 손댈 파일(구현 담당)
 
 - **ops**: `op/cases/inbound/ops-cases.controller.ts`(`systemRefund`·`cancellationDecision` 차례와 고정 승인 ID, 실제 역할), 새 `op/cases/domain/case-action-approval.ts`(고정 승인 ID 함수, `compliance/domain/takedown-report.ts`의 UUIDv8 꼴), `op/approvals/application/approval-lifecycle.ts`(`request` 선택 인자, 같은 ID 저장 충돌 → 409 `approval-conflict`), `op/approvals/domain/approval-lifecycle.ts`(건 경로 요청 역할), `op/approvals/adapters/memory-lifecycle-store.ts`(같은 ID `insert`를 던짐, Drizzle 기본 키와 같게), `op/approvals/adapters/service-ports.ts`(`changed`에서 EXPIRED 뺌). 컨트롤러 두 경로의 건 해결 시각은 `Date.now()` 대신 주입 시계(`CsCases`의 시계를 쓰는 길)로 한다(시험 이의 7).
 - **purchase**: `pu/refund/domain/cancellation.ts`(항목 열쇠 함수, `CancellationOrderView.lineNo`), `pu/refund/adapters/db/drizzle-cancellation.ts`(`byOrder`가 줄 번호를 읽고 열쇠로 맞춤, COMPENSATED 0원, 재량 면제 행 깎기), `pu/refund/application/approval-refund.ts`(`#createAll`·`allTickets`·`remainingByTicket`이 열쇠를 씀, APPROVED·COMPENSATED 주문 갈래), `pu/refund/domain/ports.ts`(보상 포트), `pu/refund/refund.module.ts`·`src/start.ts`·`src/relay-app.ts`(그 포트에 booking `DrizzleCompensation`을 꽂음, 승인 환급을 조립하는 곳만). booking 보상 코드와 ticket-svc는 바꾸지 않는다.
+- **purchase D14(보상 실패 CS 건)**: 새 마이그레이션(0048 예정, 감독 확인 필요: `order_compensation.failure_case_opened_at`·부분 색인)과 `migrations/meta` 스냅샷(drizzle 생성기로), `pu/booking/adapters/db/schema.ts`, `pu/booking/domain/compensation.ts`(`CompensationJobs`에 `pendingFailureCases(limit)`·`markFailureCaseOpened(orderId, nowMs)`, 건 요청 포트 `CompensationFailureNotice`, eventKey 함수), `pu/booking/adapters/db/drizzle-compensation.ts`, 새 `pu/booking/adapters/http-compensation-failure-notice.ts`(`http-charged-closed-order-notice.ts`와 같은 꼴), `pu/booking/application/compensation.ts`(`CompensationRunner` 틱 끝 열기), `pu/refund/adapters/prom-cs-case-signals.ts`(종류 값 `COMPENSATION_FAILED`), `src/start.ts`·`src/relay-app.ts`(ops 주소가 있으면 알림 어댑터를 꽂음). 시험 대역이 `CompensationJobs`를 구현하므로 두 새 메서드는 선택 칸으로 둔다(없으면 열지 않음). ops 코드는 바꾸지 않는다(받는 종류·기한 규칙 그대로).
 - **화면**: `apps/console-host/src/pages/cs-inbox/model/live.ts`(`errorOf`에 맥락 인자), 그 패널 배선(`cs-inbox/ui/`)이 맥락을 넘김.
 - **계약·정본**: ADR-0423 '결과'의 목록(openapi 두 경로 409 설명 → `pnpm --filter @peaket/contracts gen`·`@peaket/api-client gen` 생성물 함께, transfer-refund §7.1·§7.2, payment §2 153·175행, data.md `order_cancellation.ticket_id`, d5 §7.6).
 - ASVS 추적 표 `docs/security/asvs/transfer-refund.md` v5.0.0-2.3.3·2.3.4(업무 트랜잭션·잠금)·16.2.1(감사 메타데이터)에 걸리고 새 행은 없다. 구현 리뷰가 그 행을 본다.
@@ -39,6 +41,7 @@ op = `services/ops-svc/src/modules`, pu = `services/purchase-svc/src/modules`.
 - ops `HttpApprovalLifecyclePorts.changed`: 주문 근거 `orderStatus`가 `REFUNDED`·`CANCELED`·`CANCELLED`일 때만 `TARGET_CHANGED`.
 - purchase `DrizzleCancellationOrders.byOrder`: 티켓 없는 항목의 `refundableAmount`는 단가 − 그 항목 열쇠의 VOIDED 아닌 행 합, 주문 COMPENSATED면 모든 항목 0. 그다음 VOIDED 아닌 재량 면제 행 합을 줄 번호 차례로 항목에서 0원까지 깎는다(티켓 있는 항목 포함, ADR-0423 결정 8).
 - purchase `ApprovalRefundDeps.compensations?: { start(i: { orderId; reason; nowMs }): Promise<StartCompensationWriteResult>; get(orderId): Promise<{ status; reason } | undefined> }`(booking `CompensationJobs`의 `start`·`get` 모양이라 `DrizzleCompensation`이 그대로 맞는다. 선택 칸이라 기존 시험의 조립은 그대로 컴파일된다). `execute`는 `#approvalRows` 다음, 남은 환급액 검사 전에 주문 상태를 본다: APPROVED는 결정 7(사유 `EXCEPTION`, 답 `REFUND_PENDING`·`REFUNDED`·409), COMPENSATED는 보상 행 사유가 `EXCEPTION`이면 `REFUNDED`·아니면 409. 포트가 없거나 종류가 시스템 잘못 환불이 아니면 APPROVED는 409, 결제·티켓 호출 0.
+- purchase D14: `CompensationRunnerDeps.failureNotice?: CompensationFailureNotice`(`open({ orderId, failedAtMs, nowMs }): Promise<void>`, 2xx·`accepted: true`가 아니면 던짐)와 `failures?`(지표). 틱 끝에 `pendingFailureCases(100)` → 행마다 `open` → `markFailureCaseOpened`. 한 행 실패는 그 행만 다음 틱, 후보 읽기 실패는 던지지 않음. 본문·eventKey는 ADR-0423 결정 9.
 - 화면 `errorOf(e, context?: 'system-refund' | 'cancellation-decision')`. 맥락이 없으면 지금 글 그대로.
 
 ## 4. 시험 목록(시험 담당)
@@ -60,35 +63,38 @@ op = `services/ops-svc/src/modules`, pu = `services/purchase-svc/src/modules`.
 | FX-11 | pu prf175 | ops 2xx 뒤 연 시각 쓰기 실패 → 열기 실패 지표 `CHARGED_ON_CLOSED_ORDER` +1·다음 틱 다시 보냄(ADR-0423 결정 6) | 통과(이미 있는 동작) |
 | FX-12 | pu `test-int/prf175fix-approval-refund.int.test.ts`(시험 담당이 고칠 몫) | 세부 1·2는 그대로 둔다. `harness()`의 `ApprovalRefunds`에 `compensations`(운영 `DrizzleCompensation`)를 꽂는다. 더할 것(ADR-0423 결정 7): 세부 3 APPROVED 주문 실행 → 답 `REFUND_PENDING`, `order_compensation` STARTED·사유 `EXCEPTION`, 큐 행 0, 실행이 부른 결제·티켓 취소 0, 환급 행 0. 세부 4 이어서 실제 `CompensationRunner` 틱(발권 막기·보상 결제 취소는 포트 기록 대역) → 막기 한 번(사유 `EXCEPTION`)이 결제 취소보다 먼저, 결제 취소 ID = UUIDv8(`compensation:` + 주문 ID)·사유 `EXCEPTION`·금액 10,000, 주문 COMPENSATED. 같은 승인 ID 다시·다른 승인 ID 모두 `REFUNDED`이고 새 호출 0. 세부 5 겨룸: 발권 실행기가 잡은(임대) 큐 행에 실행 → 그 뒤 발권 성공 반영은 `LEASE_LOST`이고 주문은 CONFIRMED가 아님. 세부 6 회차 취소 보상(사유 `EVENT_CANCELLED`) STARTED인 주문 → 409·새 행 0. 세부 7 APPROVED 주문의 재량 면제·미성년자 계약 취소 → 409·호출 0, `compensations` 없이 조립한 실행의 APPROVED → 409. 세부 8 보상 행 FAILED(사유 `EXCEPTION`) → 409 | 세부 1·2 실패(통합 대기), 3~8 실패 |
 | FX-13 | pu 같은 파일(시험 담당이 더할 몫) | ADR-0423 결정 8: 티켓 둘(각 100,000)인 CONFIRMED 주문에 재량 면제 10,000 실행 뒤 근거 190,000. 그 뒤 두 번째 면제 190,001은 422 `approval-refund-amount-mismatch`·결제 호출 그대로. 따로 차린 같은 주문에서 면제 뒤 시스템 잘못 환불은 금액 190,000이고 결제 취소 190,000·환급 행 합 190,000. VOIDED 면제 행은 깎지 않음 | 실패 |
+| FX-14 | 새 pu `test/prf175fix-compensation-failure-case.test.ts`, 새 pu `test/fixtures/compensation-failed-case-body.json`, op `test/prf175fix-case-system-refund.test.ts`(또는 새 op 파일), pu int `prf175fix-approval-refund.int.test.ts`, pu `test/purchase-schema.test.ts`(시험 담당이 더할 몫) | ADR-0423 결정 9. 세부 1 FAILED 보상 둘(사유 `EVENT_CANCELLED`·`EXCEPTION`) → 보상 실행기 틱 한 번에 건 요청 둘, 본문 = fixture(eventKey는 시험 밖에서 센 UUIDv8, kind `REFUND_FAILED`, category `COMPENSATION`, sourceId 주문 ID, createdAt = FAILED 시각, 금액·사유 글 없음), 2xx면 연 시각 기록·다음 틱 0. 세부 2 경계: STARTED·FENCED·COMPENSATED 행은 0, 후보 101 → 100·1. 세부 3 장애 주입·멱등: ops 503·401·JSON 아님·`accepted` 없음이면 연 시각 비고 지표 `COMPENSATION_FAILED` 0 → 1, 다음 틱에 같은 eventKey로 다시. 연 시각 쓰기 실패도 다음 틱에 같은 eventKey. 후보 읽기 실패는 던지지 않고 보상 걸음은 그대로 돈다. 세부 4 ops: fixture 본문을 실제 `POST /internal/v1/cs-cases`로 → 202·건 `REFUND_FAILED`·대상 주문·category `COMPENSATION`·`resultDueAt` = createdAt + 3영업일(공휴일 파일 하나 넘김), cs_agent 목록에 있음, 같은 본문 두 번·해결 뒤 재전송 모두 건 하나. 세부 5 통합: 실제 PostgreSQL에서 새 칸·부분 색인, 칸이 비어 있던 옛 FAILED 행도 후보, 연 시각은 한 번만 적힘. 세부 6 통합: FX-12 흐름에서 보상 결제 취소가 `REJECTED` → 보상 FAILED → 다음 틱에 건 요청 한 번. 세부 7 새 마이그레이션 SQL·스냅샷 검사(0032 검사와 같은 꼴) | 실패(세부 4는 ops가 이미 받는 종류라 통과 예상, 이미 있는 동작) |
 
-- A 경계·되돌림·장애·동시: 경계 FX-04 ③(합계 → 0)·FX-05 ②(바뀜 상태 경계)·FX-13(190,000·190,001), 되돌림·장애 FX-03·FX-12 세부 8, 동시 FX-02·FX-08 ②·FX-12 세부 5(이미 날아간 발권과의 겨룸).
+- A 경계·되돌림·장애·동시: 경계 FX-04 ③(합계 → 0)·FX-05 ②(바뀜 상태 경계)·FX-13(190,000·190,001), 되돌림·장애 FX-03·FX-12 세부 8·FX-14 세부 3, 동시 FX-02·FX-08 ②·FX-12 세부 5(이미 날아간 발권과의 겨룸), 경계 FX-14 세부 2(상태·100건), 멱등 FX-14 세부 3·4.
 - 시험 담당이 더할 한 줄(시험 이의 7): FX-03 세부 1 끝에 해결된 건의 `resolvedAt`이 가짜 시계 시각임을 단언한다.
 - 시험 자리는 '시험 이의' 6대로 바뀐 새 파일이 이 표의 '넣을 곳'을 갈음한다.
 - 돌리기: 바뀐 파일만 `pnpm --filter @peaket/<svc> test test/<파일>`, 화면 `pnpm --filter @peaket/console-host exec node --test src/pages/cs-inbox/model/live.test.mjs`. 통합(FX-02 ③·04·05 ①·06 ①·10)은 감독 허락 뒤 Docker 잠금과 `pnpm exec turbo run build --filter=@peaket/<svc>^...`. ops 시험이 purchase fixture·console 모델을 읽으므로 셋을 함께 타입 검사한다.
 
 ## 5. 차례
 
-1. 계획(이 커밋). 2. 시험 담당: FX-01~11, '실패 확인'. 2-1. 시험 이의 뒤 계획 고침(FX-12 세부 3~8·FX-13·FX-03 한 줄을 시험 담당이 더함). 3. 시험 리뷰(새 세션), 반영(`Fix-By: test`). 4. 감독이 시험 고정. 5. 구현: purchase 항목 열쇠·COMPENSATED·재량 면제 깎기(FX-04·05 ①·06·13) → 발권 전 주문의 보상 갈래와 조립(FX-12) → ops `changed`(FX-05) → 승인 `request` 선택 인자·메모리 저장소(FX-02·07) → 컨트롤러 두 경로(FX-01·03·08) → 화면 글(FX-09) → openapi와 gen → 정본 반영(ADR-0423 '결과') → '시험 결과'. 6. 구현 리뷰(새 세션, ADR-0381). 7. 게이트·기록(감독).
+1. 계획(이 커밋). 2. 시험 담당: FX-01~11, '실패 확인'. 2-1. 시험 이의 뒤 계획 고침(FX-12 세부 3~8·FX-13·FX-03 한 줄을 시험 담당이 더함). 2-2. D14 계획 고침(FX-14를 시험 담당이 더함, purchase 마이그레이션 번호는 감독 확인 뒤). 3. 시험 리뷰(새 세션), 반영(`Fix-By: test`). 4. 감독이 시험 고정. 5. 구현: purchase 항목 열쇠·COMPENSATED·재량 면제 깎기(FX-04·05 ①·06·13) → 발권 전 주문의 보상 갈래와 조립(FX-12) → purchase 마이그레이션과 보상 실패 건 열기(FX-14) → ops `changed`(FX-05) → 승인 `request` 선택 인자·메모리 저장소(FX-02·07) → 컨트롤러 두 경로(FX-01·03·08) → 화면 글(FX-09) → openapi와 gen → 정본 반영(ADR-0423 '결과') → '시험 결과'. 6. 구현 리뷰(새 세션, ADR-0381). 7. 게이트·기록(감독).
 
 ## 6. 완료의 정의
 
-- FX-01~13이 커밋돼 통과하고, PRF-175·F-06-3 기존 시험(`cs-charged-closed-case`·`approval-assembly-review-fix`·`approval-lifecycle-http`·purchase `approval-refund*`·`prf175`)과 보상 시험(BAT-011의 purchase `compensation*` 단위·통합, `ticket-not-issued.int`)이 통과한다. 통합은 Docker로 실제 돌린 결과가 '시험 결과'에 있다.
+- FX-01~14가 커밋돼 통과하고, PRF-175·F-06-3 기존 시험(`cs-charged-closed-case`·`approval-assembly-review-fix`·`approval-lifecycle-http`·purchase `approval-refund*`·`prf175`)과 보상 시험(BAT-011의 purchase `compensation*` 단위·통합, `ticket-not-issued.int`)이 통과한다. 통합은 Docker로 실제 돌린 결과가 '시험 결과'에 있다.
 - `pnpm --filter @peaket/ops-svc typecheck`·`@peaket/purchase-svc`·`@peaket/console-host` 이 묶음 파일 오류 0, `pnpm lint` 이 묶음 파일 0, `pnpm --filter @peaket/contracts gen:check`·`pnpm --filter @peaket/api-client test` 통과, `python -X utf8 tools/doc-check/check_all.py` 오류 0.
 - ADR-0423 채택과 '결과'의 정본 반영. 구현 리뷰에 열린 높음·보안·통과 기준 지적 없음.
+- D14: 감독이 purchase 마이그레이션 번호를 확인했고, 새 마이그레이션이 통합 시험(FX-14 세부 5)과 스냅샷 검사(세부 7)를 통과한다. 보상 FAILED 행마다 ops에 `REFUND_FAILED`·`COMPENSATION` 건이 하나다.
 
 ## 7. 남는 위험
 
 - 승인이 반려·기한 만료되면 건은 이미 해결이라 다시 요청할 길이 없다(ADR-0423 '결과'). 승인 DONE 때 닫으려면 openapi를 바꿔야 한다.
 - 같은 주문의 다른 건(다른 세대의 미발권, FLAGGED)이 승인을 하나 더 만들 수 있다. 앞 실행이 끝났으면 D4로 409이고, 동시 실행이면 돈은 원장이 막지만 purchase 어댑터가 payment-svc 거절(`NO_BALANCE`)을 '결과 모름'으로 읽어 `REFUND_PENDING`이 남는다(어댑터는 환불 흐름 전체에 걸려 이 묶음 밖).
 - 옛 코드의 임의 UUID 행(데모 DB)은 항목 열쇠와 맞지 않는다. 운영 전이라 옮기지 않는다.
-- 미발권 주문 환급은 보상으로 넘기므로 승인은 `REFUND_PENDING`에서 DONE이 된다. 보상이 FAILED로 끝나면(가상계좌 환불 계좌 없음, 막기 영구 실패 등) SEV2·게이지만 남고, 보상 FAILED의 CS 건은 payment §2가 PRF-175 몫으로 적었으나 아직 없다(감독 후속 판단).
+- 미발권 주문 환급은 보상으로 넘기므로 승인은 `REFUND_PENDING`에서 DONE이 된다. 보상이 FAILED로 끝나면(가상계좌 환불 계좌 없음, 막기 영구 실패 등) D14의 '환급 실패' 건이 사람에게 알리지만, 보상을 같은 취소 ID로 다시 돌리는 길은 없어 결제사에서 손으로 처리하고 메모로 닫는다.
+- 회차 취소 보상 실패 건의 기한은 d5 3419행의 '회차 취소 확정 뒤 3영업일'이 아니라 건 요청 시각부터 3영업일이다(기존 일괄 환불 실패 건 생산자도 `dueBaseAt`을 보내지 않는다).
 - 발권 막기의 `already_entered` > 0(막기 전에 입장)은 지금 보상처럼 SEV1이다. 미발권 주문은 티켓이 없어 생기지 않을 것으로 본다.
 
 ## 8. F-06-4와 겹치는 파일(차례는 감독이)
 
 - `op/approvals/adapters/memory-lifecycle-store.ts`(F-06-4 `execution_due_at`) — 여기는 `insert`.
 - `op/approvals/application/approval-lifecycle.ts`(F-06-4 실패 건 기한, `#runExecution` 근처) — 여기는 `request`.
-- purchase refund 모듈 `drizzle-cancellation.ts`·`domain/ports.ts`·`index.ts`, `refund.module.ts`, `src/start.ts`(F-06-4 30일 취소 수 읽기·남용 표시 조립이 들어가면).
+- purchase refund 모듈 `drizzle-cancellation.ts`·`domain/ports.ts`·`index.ts`, `refund.module.ts`, `src/start.ts`·`src/relay-app.ts`(F-06-4 30일 취소 수 읽기·남용 표시 조립·릴레이 리더 훑기가 들어가면). D14의 `prom-cs-case-signals.ts` 종류 목록도 F-06-4 남용 표시가 값을 더하면 같은 줄이다. F-06-4는 purchase 마이그레이션이 없어 번호는 겹치지 않는다.
 - 생성물 `packages/contracts/src/gen/`·`packages/api-client/src/gen/`(F-06-4 asyncapi, 여기 openapi). 뒤에 합치는 쪽이 gen을 다시 돌린다.
 - `docs/features/transfer-refund.md` §7.1·§7.2(F-06-4 ADR-0422 '결과', 다른 줄).
 
@@ -105,6 +111,7 @@ op = `services/ops-svc/src/modules`, pu = `services/purchase-svc/src/modules`.
 ## 사람 결정
 
 - **감독 결정(2026-12-04, `claude-wave-cs-supervisor`)**: ① ADR-0423을 채택(추천 적용)한다. 결정 2(COMPENSATED 남은 환급액 0원)·결정 5(화면 글 [가정])·결정 6(지표 뜻)은 소유자 확인 권장으로 보고한다. ② D8(FLAGGED `cancellation-decision`)을 이 묶음에 넣는다. ③ §7의 '미발권 주문을 환급한 뒤에도 발권 재시도가 이어지는가'를 시험 FX-12로 더한다(환급된 주문의 발권 큐 행이 다시 발권하지 않음을 단언, 정본 위치는 시험 담당이 payment.md·ADR-0400에서 찾는다). 실패하면 이 묶음에서 고친다. ④ purchase 어댑터가 payment-svc 거절을 '결과 모름'으로 읽는 문제는 이 묶음 밖으로 두고 갈래 끝 보고의 후속으로 올린다. ⑤ 구현은 F-06-4 구현이 끝난 뒤에 한다(§8 겹치는 파일). 시험은 함께 써도 된다.
+- **감독 결정 ③-2(2026-12-04, 계획 담당이 옮겨 적음)**: 보상 FAILED의 CS 처리함 건(payment §2 보상 상태 줄 '(CS 처리함 건은 PRF-175)')을 이 묶음에 넣는다. 감독은 D12로 불렀으나 D12·D13이 이미 있어 **D14**, 시험은 FX-14다. 길은 ADR-0423 결정 9(기존 `REFUND_FAILED`·category `COMPENSATION`, 새 종류·asyncapi 변경 없음). 남은 사람 결정: purchase 마이그레이션 하나(`order_compensation.failure_case_opened_at`, 번호 0048 예정)를 허락할지. 막으면 ADR-0423 '대안'의 `next_attempt_at` 다시 쓰기 안으로 간다.
 
 1. ADR-0423 채택(특히 결정 2 COMPENSATED 0원, 결정 5 화면 글 [가정], 결정 6 지표 뜻).
 2. D8(FLAGGED)을 이 묶음에 넣을지(기본: 넣음, 같은 파일·같은 고침. 빼면 정리 목록으로).
@@ -166,3 +173,4 @@ op = `services/ops-svc/src/modules`, pu = `services/purchase-svc/src/modules`.
 | plan | claude-wave-cs-plan-prf175fix | claude-opus-5-5 | 2026-12-04T09:09+09:00 | 2026-12-04T09:30+09:00 |
 | test | claude-wave-cs-test-prf175fix | claude-opus-5-5 | 2026-12-04T09:33+09:00 | 2026-12-04T10:05+09:00 |
 | plan | claude-wave-cs-plan-prf175fix | claude-opus-5-5 | 2026-12-04T10:06+09:00 | 2026-12-04T10:14+09:00 |
+| plan | claude-wave-cs-plan-prf175fix | claude-opus-5-5 | 2026-12-04T10:16+09:00 | 2026-12-04T10:21+09:00 |
