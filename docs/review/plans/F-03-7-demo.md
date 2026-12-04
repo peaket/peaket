@@ -289,7 +289,16 @@
 
 ## 시험 결과
 
-(구현 담당이 채운다.)
+**구현 결과** — 구현 담당(claude-console-F-03-7-demo-impl), 기준 `fbf9cadf7`, 2026-12-04 23:29 ~ 2026-12-05. 결과 문서 `docs/review/browser-check/F-03-7/actual-server-demo.md`.
+
+- **구현**: (가) 플랫폼 `kafkaAuthFromEnv`가 `PEAKET_KAFKA_AUTH=plaintext`를 local·ci·demo에서만 받는다(그 밖 환경·환경 없음은 던짐, 값 빈 demo는 지금처럼 실패, 다른 철자는 거절). 새 ADR-0425(번호는 감독 배정), `docs/streaming.md` §2.6 한 구절·§10 ST-T14 행 ④와 ③이 비는 까닭(TR-02), `docs/architecture.md` §8.3 전송 구간 암호화 행에 예외 한 구절. 무대는 새 `stage-demo.mjs`(Kafka·토픽 다섯·데모 전용 Valkey·ops 파트너 DB 로그인·ops 데모 값)와 `stage.mjs`의 플래그 `PEAKET_CONSOLE_STAGE_DEMO=1`(core 켜기 요구, 적용 확인 덧붙임과 함께면 멈춤), `/stage/status`의 `demo` 칸, 정리(`docker rm -f -v`)와 시작 지우기(같은 접두사). `stage-apply.mjs`·서비스·콘솔 코드는 고치지 않았다.
+- **계획과 다른 점**: ① 재인증·테넌트 Redis는 받는 쪽 넷의 Valkey를 나눠 쓰지 않고 데모 전용 Valkey 컨테이너를 하나 더 두었다(계획 §5.2가 '흔들리면' 하라던 것을 처음부터, 까닭은 README). ② `startOps`가 ops-svc 프로세스가 시작하다 끝나면 준비 한도(180초)를 기다리지 않고 그 출력으로 바로 멈춘다(성공 흐름은 그대로, 플래그와 상관없음). ③ 토픽 이름은 ops-svc 빌드(`dist/consumers/index.js`)에서 읽고, 목록 밖 소비자 토픽 셋은 파티션 1 [가정]로 만든다.
+- **플랫폼**: `pnpm --filter @peaket/platform test` 77 파일·895 통과(ST-T14 ④ 포함), typecheck·build 통과.
+- **무대 시험**: 데모 콘솔 빌드로 `pnpm run console-demo` → **4 통과·2 실패**. T2-15 ①② Chromium·Firefox 통과, ③ 두 엔진 실패(시험 이의 TI-01). 회귀: 운영 빌드로 되돌린 뒤 `console-commands` 5/5, `console-close`(`--grep`이 닿지 않아 전체) 24 통과·4 건너뜀(T2-13 두 엔진 통과).
+- **시험 이의 TI-01(중간, Fix-By: test)**: `self-review-demo.spec.mjs` 41행 `badge(scope, text)`가 `scope.locator('span', { hasText: /^text$/ })`라 이상 건 줄의 배지 묶음 `<span class="row">`(`AccessReviewPanel.tsx` 123~128행)까지 잡는다. 남이 대상인 열린 건은 묶음 안에 '열림' 배지 하나뿐이라 묶음 글도 '열림'이 되어 ③의 `badge(otherCard, '열림')`이 엄격 모드 위반으로 실패한다(본인 카드는 묶음 글이 '열림본인'이라 ①은 통과). 종결 뒤 '종결'도 사후조치 배지가 없으면 같은 꼴이다. 고칠 길: `badge`를 `span.badge`로 좁힌다. 덧확인으로 그 한 줄과 갈무리 자리만 바꾼 일회용 사본을 같은 무대에서 돌려 Chromium 3/3·Firefox 3/3 통과를 보았다(저장소에 남기지 않음, 통과로 세지 않음). 제품 코드는 고치지 않았다.
+- **서비스 확인(감독 추가 조건 3)**: platform build 뒤 `pnpm exec turbo run typecheck test --filter="./services/*"`(동시 3) — typecheck는 서비스 전부 통과. 시험은 이 PC 자원이 모자라 일곱 서비스에서 `spawn UNKNOWN`·모듈 열기 실패·시간 초과로 파일 단위 실패가 났고(코드 실패가 아님), 그 일곱을 하나씩 다시 돌려 모두 통과했다: ops-svc 223 파일·1821, trust-svc 20·234, identity-svc 77·840, ticket-svc 66·533, payment-svc 93·3695, purchase-svc 188·4684, core-svc 216·1401. turbo 실행에서 처음부터 통과한 것: queue-svc 55·743, admission-ctrl 27·438, realtime-gw 8·89, bundle 4·86, v0-monolith 12·222, pg-simulator 6·109, invariant-checker 2·25, freeze-calendar 3·26, ops-rt 1·10, close-runner 1·14, evidence-collector 1·4, inv-forensics 4·38, rt-pulse 1·3, inv-ingest 5·20, alert-issue-relay 1·8, analytics-ingest 1·12(실패 0). 앞서 ops-svc를 혼자 돌린 첫 판은 223 파일 가운데 1 파일 실패(어느 파일인지 출력을 잘라 보지 못함), 다시 돌린 판은 전부 통과다.
+- **그 밖**: 바뀐 경로 eslint 통과, `pnpm lint` 통과, `python -I -X utf8 tools/doc-check/check_all.py` 오류 0, `node tools/ci/ledger.mjs --batch F-03-7 --require` 통과.
+- **감독 정리 목록 후보**: TI-01 고친 뒤 ③ 다시 돌리기, `PEAKET_KAFKA_AUTH`를 보는 배포 정책(ADR-0425 '비는 곳'), 점검 보고 요약(D-3), 로컬 kind 데모 오버레이의 `PEAKET_ENV`(D-2), 시험 리뷰 TR-01.
 
 ## 검증
 
@@ -302,3 +311,4 @@
 | plan | claude-console-F-03-7-demo-plan | claude-opus-5-5 | 2026-12-04T22:30+09:00 | 2026-12-04T23:01+09:00 |
 | test | claude-console-F-03-7-demo-test | claude-opus-5-5 | 2026-12-04T23:02+09:00 | 2026-12-04T23:25+09:00 |
 | review | claude-console-F-03-7-demo-test-review | claude-sonnet-5-5 | 2026-12-04T23:26+09:00 | 2026-12-04T23:28+09:00 |
+| impl | claude-console-F-03-7-demo-impl | claude-opus-5-5 | 2026-12-04T23:29+09:00 | 2026-12-05T00:20+09:00 |
