@@ -927,6 +927,7 @@
 | R-876 | 포렌식 Arrow 파일의 압축 몸통을 정본은 거절, 코드는 풀어 읽어 어긋났다(OPEN[59]) | apps/forensics/src/lib/replay/arrow-ipc.ts·package.json·pnpm-lock.yaml, docs/adr/0426, docs/features/forensic-replay.md §4.2, docs/security/asvs/forensic-replay.md, docs/review/plans/F-04-17.md §19 | 소유자 결정(거절)을 ADR로 적고 계획·재현 시험·시험 리뷰·구현 역할로 고침, LCH-210·LCH-220 체크 | 통과 |
 | R-877 | 데모 모드 ops-svc가 평문 로컬 Kafka에 붙지 못해 접속기록 자기 점검(시연) 성공 흐름을 이 PC에서 볼 수 없었다 | packages/platform(msk-iam), deploy/policies(kyverno 생성기·정책·시험), tools/web-checks(console-commands stage·stage-demo·self-review-demo), tools/local/e2e(kyverno), docs/adr/0425, docs/architecture.md §8.3, docs/streaming.md, docs/devops.md | 소유자 결정으로 plaintext 명시 값을 local·ci·demo에만 열고 운영·스테이징은 공용 뼈대와 Kyverno 두 겹으로 막은 뒤 데모 무대 Playwright 6/6·kind 입장 시험으로 확인 | 통과 |
 | R-878 | develop의 roles-check.mjs가 ADR-0372 이전 차례라 시험 먼저 기능이 모두 [차례]·[구성 verify]로 실패해, 갈래마다 고친 판(6fd483aa1)을 꺼내 돌리는 우회를 썼다 | tools/ci/roles-check.mjs, tools/ci/roles-check.test.mjs, tools/ci/README.md, docs/review/plans/FIX-roles-tdd.md | 시험 리뷰를 통과한 FIX-roles-tdd 여섯 커밋을 develop 위로 옮기고 최근 범위 18개를 새 판으로 다시 돌려 확인 | 통과 |
+| R-879 | OPS-400 꼬리의 자료 추출 원천 T1을 맡은 기능 행이 없어 영영 닫히지 않을 상태였다 | docs/BUILD_ORDER.md(F-03-8 행·OPS-400 꼬리), docs/release/v1-scope.md·json, tools/ci/release-scope.mjs·시험, docs/review/plans/F-03-8-extract.md | 소유자 결정으로 새 행 F-03-8(B)을 시험 먼저 넣고 기능 수 검사 115로 확인, 구현 범위·묶음 다섯을 계획에 정함 | 통과 |
 
 ## 4. 숫자 일치표
 
