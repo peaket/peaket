@@ -406,7 +406,28 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 
 ### 구현 리뷰
 
-(구현 리뷰 담당이 채운다. 지적 표, '확인했으나 문제 없음' 목록, '판정' 줄. 회차·반영·다시 보기는 이 아래 `####` 제목으로 적는다.)
+#### 1회차(claude-purchase-merge-impl-review, 2026-12-05)
+
+기준: 구현 `4b10f76bb`, 정본 `449b5b61b`, 기록 `5ba6c0c22`(작업 가지 끝). 코드·시험은 고치지 않았다. 단위 시험 `test/account-merge-check-grpc.test.ts` 77/77을 직접 돌려 통과를 확인했다(Docker 통합은 돌리지 않았고, 구현 담당 기록 12/12·7/7을 믿는다).
+
+**판정: 합쳐도 됨.** 높음·중간 지적 없음. 낮음 둘(IR-01·IR-02)은 반영 여부를 감독이 정한다(합친 뒤 따로 처리해도 안전하다).
+
+**중점별 확인 결과**
+
+1. 판정 규칙: 정본·감독 결정과 맞다. `SEAT_HOLD`는 창 안 HELD·FAN 행을 (계정, 회차)로 묶어 `최신 만료 + HOLD_EXTENSION_MS(3분, inventory 상수 재사용) > 지금`(`domain/account-merge.ts` mergeBlocksOf). `PURCHASE_SESSION`은 세션이 있고 계정이 같고 `maxStayUntilMs > 지금`(mergeSessionAlive, 유휴는 안 봄). 창 2시간은 최대 체류 45분보다 넉넉하다. `PAYMENT_PENDING_ORDER`는 여섯 상태(APPROVED 뺌). `absorbed_orders`는 `accountIdsOf(흡수)` 묶음의 `historyVisible` 주문 수, 상한 없음. 순서(사유 → 대표 먼저 → ID 오름차순)·사유마다 100 상한·PRIORITY 제외 모두 계획 §3 5·6과 같다. 연장 후 `markOrdered`로 홀드 만료가 더 길어진 경우는 같은 회차의 결제 대기 주문·세션 사유가 막으므로 틈이 아니다.
+2. 실패와 누설: 읽기 다섯과 세션 읽기 어느 것이 던져도 유스케이스가 삼키지 않고 받는 층이 INTERNAL로 바꾼다(`inbound/account-merge-check.grpc.ts`). 세션 저장소 `read`는 `SeatStoreUnavailable`을 던지고 빈 값(undefined)은 '세션 없음'일 때만이다(`redis-purchase-sessions.ts` 112행). 입력 검사가 읽기 앞이라 잘못된 입력은 읽기를 부르지 않는다. 응답 details는 고정 문구, 로그는 `errorSummary`라 Drizzle 오류의 `params:`(계정 ID)가 빠진다(`keyed-consumer.ts` 124행에서 직접 확인).
+3. 인증: `start.ts`의 `internal.services`에 `AccountMergeCheckService`가 들어갔다. 조립은 `if (database)` 안인데 같은 블록의 `WithdrawalParticipantService`와 같은 조건이고, bundle(`services/bundle/src/bundle.ts`)은 purchase-svc의 같은 `start`를 불러 DB가 있는 데모(`deploy/envs/local/demo/identity-svc.yaml` 50053)에서 빠지지 않는다. DB가 없는 프로세스만 UNIMPLEMENTED이고 identity는 이를 '답 없음'으로 막는 쪽이다.
+4. 트랜잭션 나눔: 읽기마다 짧은 읽기 전용 트랜잭션, 유스케이스가 직렬로 불러 한 호출이 잡는 연결은 한 번에 하나다. IR-06(연결 여럿이 풀 대기)의 뜻을 지켰다. 읽기 사이 일관성은 점 시각 하나(`nowMs`)로 판정하고 identity가 확정 직전에 다시 부르므로(ADR-0148 결정 6) 문제없다. 문장 한도 400ms는 탈퇴 참여자와 같은 꼴이다. 총 시간은 IR-02.
+5. 마이그레이션 0049: 파티션 부모에 일반 `CREATE INDEX IF NOT EXISTS`는 있는 파티션마다 만들어지고, 새 파티션은 `ensureMonthlyPartitions`(`packages/platform/src/partitions.ts` 106~107행 `create table (like …)` 뒤 `attach partition`)가 붙일 때 부모 인덱스가 따라 만들어져 맞다. 트랜잭션 파일이고 Squawk 예외는 0028·0048과 같은 꼴에 `expiresAt` 2027-06-30이 있다. journal(idx 49, when 단조 증가), 스냅샷(id/prevId 사슬 0048 → 0049), `schema.ts` 선언(`index('seat_hold_account_held_idx').on(accountId, heldAt)`)이 서로 맞다. 쓰기 비용(홀드 Lua 안 건드림, 적재 소비자의 인덱스 항목만 늘어남)과 '인덱스를 아낀다' 예외 구절도 옳다.
+6. 정본: identity.md·seat-hold.md·data.md·asvs/auth.md 모두 코드·계약·마이그레이션 자리를 가리키고 계획 파일을 가리키지 않는다(`review/plans` 없음 확인). EXPLAIN 기록은 구현 담당 시험 결과 표와 숫자(0.21/0.14/0.07/0.06ms, 버퍼 12)가 같고, '창 안 행 0이라 rows=0'과 '빈 미래 달만 Seq Scan'을 숨기지 않았다. 남은 틈(빈 구매 세션, 적재 지연·정지, Redis 색인 미도입 까닭)이 정본에 적혔다.
+7. 층·경계·보안·성능: domain → application → inbound/adapters 방향이 맞고 포트(`AccountMergeReads`·`MergeSessionReads`)는 domain에 있다. inventory 세션 저장소·상수는 `start.ts`(조립)와 inventory `index.ts`로만 닿는다. 입력은 UUID 정규식·소문자화·동일 계정 거절, 응답에는 회차·주문 ID와 수만 있다. 질의는 모두 매개변수 묶음이고 인덱스를 탄다. N+1은 세션 읽기 후보 수만큼 HMGET 하나씩이고 상한이 없다(IR-01).
+
+**지적**
+
+- IR-01 (낮음) `services/purchase-svc/src/modules/booking/adapters/db/drizzle-account-merge-reads.ts` 51~55행(`sessionCandidates`)·`application/account-merge-check.ts` 62~66행(`aliveOf`): 구매 세션 후보에 행 수 상한이 없고(`select distinct … where held_at > …`에 `limit` 없음), 세션 읽기는 후보 수만큼 `Promise.all`로 한꺼번에 좌석 Redis에 보낸다. 정상 계정은 2시간에 세션이 몇 개뿐이고 흡수 계정은 세션을 못 가지므로 지금은 위험이 작지만, 봇이 된 계정이나 원장 이상이면 한 호출이 Redis 명령을 무제한으로 쏜다. 응답 블록은 100개로 자르면서 읽기 수는 자르지 않는 불균형이다. 고칠 방향: 후보 SQL에 `order by held_at desc limit N`(예: 사유 상한의 두세 배)을 두거나 읽기 수를 상한으로 자르고, 상한을 넘으면 모르는 쪽을 막는 쪽으로 판정해 INTERNAL 대신 알려진 사유로 답하든지 정본에 상한을 적는다. 재현 시험 가능(메모리 읽기 짝에 후보 N+1개를 넣고 `sessions.read` 호출 수가 상한을 넘지 않는지).
+- IR-02 (낮음) `inbound/account-merge-check.grpc.ts` 처리기 전체·`application/account-merge-check.ts` 40~55행: 호출 한 번이 직렬 DB 읽기 다섯(각 최대 400ms [가정])과 세션 읽기를 하는데 identity 쪽 기한은 1초다(`grpc-merge-checkers.ts`, `MERGE_CHECK_DEADLINE_MS`). 최악에는 합이 1초를 넘고, 처리기가 gRPC 기한(`call.getDeadline()`)을 보지 않아 identity가 포기한 뒤에도 서버가 끝까지 읽는다. 같은 서비스의 `withdrawal-participant.grpc.ts` 68행은 `getDeadline`을 본다. 평소(합쳐 수 ms)에는 영향이 없다. 고칠 방향: 처리기에서 남은 시간을 읽어 읽기마다 `statementTimeoutMs`를 남은 시간 이하로 줄이거나, 기한이 지나면 다음 읽기를 부르지 않고 INTERNAL로 끝낸다. 재현 시험 가능(기한이 짧은 호출에서 읽기 포트 호출이 중단되는지, 메모리 짝에 지연을 주입).
+
+**확인했으나 문제 없음**: 두 계정을 같은 규칙으로 센다·응답 순서·사유 상한 100(합계 아님)·PRIORITY 제외, 읽기 실패 INTERNAL·빈 목록 없음, 계정 ID 로그·응답 누설 없음, 인증 목록 등재와 데모 경로, 0049 파티션 동작과 Squawk 예외·journal·스냅샷, `held_at` null 행은 끝 사건 먼저 온 비HELD 행이라 HELD 판정에 영향이 없음, 정본이 코드 자리를 가리킴.
 
 ## 시험 결과
 
