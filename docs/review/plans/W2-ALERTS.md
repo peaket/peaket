@@ -91,6 +91,8 @@
 3. `pnpm exec eslint`로 새·고친 시험 셋(`local-alerts.test.mjs`·`ops-100.test.mjs`·`alert-rules.test.mjs`)을 돌려 오류 없음. `python -X utf8 tools/doc-check/check_all.py`: 오류 0·경고 14(기존 openapi 경고, 이 묶음과 무관).
 4. 시험이 구현이 있으면 통과함을 확인하려고, 저장소 밖 임시 폴더에 참조 구현(경보 다섯 규칙)을 만들어 `node tools/ci/prom-rules.mjs test --root <임시 폴더>`로 돌렸다. 합성 시계열 시험 파일 아홉 개가 모두 통과했고(ops-100 묶음 21개, ops-100-deployed 묶음 3개), 변이(`inv_ref_missing_rising`에서 pay NO_KEY를 빼지 않기, 적재 지연에서 `admission_target` 조건 빼기·`>=`로 바꾸기)를 넣으면 ⑫-3·⑬-1a·⑬-1d가 실패했다. 참조 구현은 저장소에 넣지 않았다(구현 담당 몫). V-T55 ④와 ⑪ 정적 시험은 참조 구현으로 돌리지 못했다(구현 뒤 구현 담당이 게이트로 확인).
 
+
+시험 리뷰 TR-01~04 반영 뒤(Fix-By: test) 같은 세 파일을 다시 돌렸다: 29개 중 통과 14·실패 15, 까닭은 위와 같다(새 경보·묶음·`ops-100-deployed.yaml`·로컬 `peaket-local-alerts`가 없음). 시험 수가 그대로인 것은 ⑫-3b·⑫-3c를 같은 시험 함수(`V-T52 ⑫-3`) 안의 묶음으로 더했기 때문이다(`ops-100-deployed.test.yaml` 묶음 3개 → 5개). 참조 구현(저장소 밖)으로 합성 시계열 아홉 파일이 통과했고 변이 `for: 4m`은 한 번 튐 묶음이 혼자서도 잡았으며(⑫-1·⑬-2 네 묶음 실패), 변이 'SEV2에서 `label="pay"` 빼기'는 ⑫-3c가 잡았다. 반영: TR-01 ⑫-3b(trust-svc NO_KEY)·⑫-3c(payment-svc `label="contact"` NO_KEY), TR-02 V-T55 ④ pay NO_KEY를 계속 늘려 8분에서 확인, TR-03 ⑪에서 `label="pay"` 조각 삭제·머리 주석 검사를 `local·ci·demo … 싣지` 정규식으로, TR-04 한 번 튐 묶음에 4분 30초·4분 45초 평가와 계속 늘어나는 묶음에 5분 30초 firing 평가 추가.
 계획과 달라진 점(시험 담당):
 - ⑫-3·⑫-4는 `ops-100.test.yaml`이 아니라 새 `test/ops-100-deployed.test.yaml`에 둔다(두 규칙 파일을 함께 올림). `ops-100.test.yaml`의 `rule_files`에 아직 없는 파일을 더하면 기존 ①~⑩이 구현 전에 함께 깨지기 때문이다. `ops-100.test.mjs`가 두 파일을 다 읽는다.
 - ⑫-1·⑬-2의 '4분만 늘고 멈춤'은 '한 번만 튀고 멈춤'으로 바꿨다. 카운터가 4분 늘고 멈춰도 `rate(…[5m])`가 9분까지 0보다 커서 `for: 5m`이 채워져 울리기 때문이다(한 번 튐은 활성 구간이 4분 30초라 울리지 않는다). ⑫-3은 SEV3가 NO_KEY를 정말 빼는지 보려고 pay NO_KEY가 8분까지 계속 늘게 했다.

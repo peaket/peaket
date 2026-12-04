@@ -125,7 +125,7 @@ test('V-T55 ④ 로컬 rules.yaml을 꺼내 promtool check rules를 통과하고
         interval: '15s',
         input_series: [
           series('identity-svc', 'contact', 'KMS_ERROR', '0+1x60'),
-          series('payment-svc', 'pay', 'NO_KEY', '0x4 1x60'),
+          series('payment-svc', 'pay', 'NO_KEY', '0x4 0+1x60'),
           series('payment-svc', 'pay', 'KMS_ERROR', '0x64'),
         ],
         promql_expr_test: [
@@ -139,6 +139,8 @@ test('V-T55 ④ 로컬 rules.yaml을 꺼내 promtool check rules를 통과하고
           { expr: 'count(ALERTS{alertstate="firing"}) or vector(0)', eval_time: '6m', exp_samples: [{ labels: '{}', value: 1 }] },
           { expr: 'ALERTS{alertstate="firing",service="payment-svc"}', eval_time: '2m', exp_samples: [] },
           { expr: 'ALERTS{alertstate="firing",service="payment-svc"}', eval_time: '6m', exp_samples: [] },
+          // pay NO_KEY가 계속 늘어 SEV3 5분 지속이 채워질 시간(8분)에도 payment-svc 경보가 없다: SEV2는 로컬에 없고 SEV3는 pay NO_KEY를 빼므로
+          { expr: 'ALERTS{alertstate="firing",service="payment-svc"}', eval_time: '8m', exp_samples: [] },
         ],
       },
     ],

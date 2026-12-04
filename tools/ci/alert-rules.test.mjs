@@ -160,7 +160,7 @@ const OPS_ALERTS = [
   ['otelcol_receiver_refused', 'sev3', 'hygiene', '5m', ['otelcol_receiver_refused_', '> 0']],
   ['otelcol_intake_zero', 'sev3', 'hygiene', '5m', ['tempo_distributor_bytes_received_total', 'loki_distributor_bytes_received_total', '== 0']],
   ['otelcol_tail_sampling_dropped_early', 'sev3', 'hygiene', '5m', ['otelcol_processor_tail_sampling_sampling_trace_dropped_too_early', '> 0']],
-  ['inv_ref_missing_rising', 'sev3', 'cause', '5m', ['sum by (service)', 'inv_ref_missing_total', 'KMS_ERROR', 'THROTTLED', 'NO_KEY', 'label="pay"', '> 0']],
+  ['inv_ref_missing_rising', 'sev3', 'cause', '5m', ['sum by (service)', 'inv_ref_missing_total', 'KMS_ERROR', 'THROTTLED', 'NO_KEY', '> 0']],
   ['kms_request_quota_utilization_high', 'sev3', 'cause', '5m', ['max(kms_request_quota_utilization_ratio)', '> 0.7']],
   ['inv_ingest_lag_high', 'sev3', 'hygiene', '0m', ['max(inv_ingest_lag_seconds)', '> 300', 'admission_target']],
   ['inv_event_date_missing_rising', 'sev3', 'hygiene', '5m', ['sum(rate(inv_event_date_missing_total[5m]))', '> 0']],
@@ -347,7 +347,8 @@ test('V-T52 ⑪ ops-100-deployed.yaml은 묶음 하나·평가 30초·경보 하
   assert.equal(r.annotations.dashboard_url, '/d/peaket-svc-payment-svc');
   // 머리 주석(첫 PrometheusRule 줄 앞)이 운영·스테이징만 싣는다는 것과 local·ci·demo에 싣지 않는다는 것을 적는다
   const head = text.split('apiVersion:')[0];
-  for (const want of ['운영', '스테이징', 'local', 'ci', 'demo']) assert.ok(head.includes(want), `머리 주석에 '${want}'가 없다`);
+  for (const want of ['운영', '스테이징']) assert.ok(head.includes(want), `머리 주석에 '${want}'가 없다`);
+  assert.match(head, /local[·,\s]+ci[·,\s]+demo[^\n]*싣지/, '머리 주석이 local·ci·demo에는 싣지 않는다고 적지 않는다');
   // 다른 규칙 파일과 경보 이름이 겹치지 않는다
   const dup = opsGroups().flatMap((g) => g.rules ?? []).some((x) => x.alert === 'payment_method_ref_no_key');
   assert.ok(!dup, 'payment_method_ref_no_key가 ops-100.yaml에도 있다(운영 전용 파일에만 둔다)');

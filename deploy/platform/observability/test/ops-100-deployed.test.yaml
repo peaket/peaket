@@ -73,3 +73,43 @@ tests:
       - expr: 'ALERTS{alertname=~"inv_ref_missing_rising|payment_method_ref_no_key",alertstate="firing"}'
         eval_time: 10m
         exp_samples: []
+
+  - name: 'V-T52 ⑫-3b 다른 서비스(trust-svc)의 NO_KEY 증가에는 SEV2가 조용하고 SEV3만 5분 지속 뒤 서비스별로 운다'
+    interval: 15s
+    input_series:
+      - series: 'inv_ref_missing_total{service="trust-svc",label="contact",reason="NO_KEY",namespace="peaket",pod="trust-0"}'
+        values: '0x4 0+1x60'
+      - series: 'inv_ref_missing_total{service="trust-svc",label="contact",reason="KMS_ERROR",namespace="peaket",pod="trust-0"}'
+        values: '0x64'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising|payment_method_ref_no_key",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising|payment_method_ref_no_key",alertstate="firing"}'
+        eval_time: 5m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising|payment_method_ref_no_key",alertstate="firing"}'
+        eval_time: 8m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_ref_missing_rising",alertstate="firing",dependency="kms",kind="cause",service="trust-svc",severity="sev3"}'
+            value: 1
+
+  - name: 'V-T52 ⑫-3c payment-svc라도 pay가 아닌 라벨(contact)의 NO_KEY 증가에는 SEV2가 조용하고 SEV3가 5분 지속 뒤 운다'
+    interval: 15s
+    input_series:
+      - series: 'inv_ref_missing_total{service="payment-svc",label="contact",reason="NO_KEY",namespace="peaket",pod="pay-0"}'
+        values: '0x4 0+1x60'
+      - series: 'inv_ref_missing_total{service="payment-svc",label="pay",reason="NO_KEY",namespace="peaket",pod="pay-0"}'
+        values: '0x64'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising|payment_method_ref_no_key",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising|payment_method_ref_no_key",alertstate="firing"}'
+        eval_time: 5m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising|payment_method_ref_no_key",alertstate="firing"}'
+        eval_time: 8m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_ref_missing_rising",alertstate="firing",dependency="kms",kind="cause",service="payment-svc",severity="sev3"}'
+            value: 1

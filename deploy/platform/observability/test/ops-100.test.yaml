@@ -412,6 +412,11 @@ tests:
         eval_time: 5m
         exp_samples: []
       - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 5m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_ref_missing_rising",alertstate="firing",dependency="kms",kind="cause",service="identity-svc",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
         eval_time: 6m
         exp_samples:
           - labels: 'ALERTS{alertname="inv_ref_missing_rising",alertstate="firing",dependency="kms",kind="cause",service="identity-svc",severity="sev3"}'
@@ -437,6 +442,12 @@ tests:
     promql_expr_test:
       - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
         eval_time: 1m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 4m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 4m45s
         exp_samples: []
       - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
         eval_time: 5m
@@ -565,6 +576,11 @@ tests:
         eval_time: 5m
         exp_samples: []
       - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 5m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_event_date_missing_rising",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
         eval_time: 6m
         exp_samples:
           - labels: 'ALERTS{alertname="inv_event_date_missing_rising",alertstate="firing",kind="hygiene",severity="sev3"}'
@@ -578,6 +594,12 @@ tests:
     promql_expr_test:
       - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
         eval_time: 1m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 4m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 4m45s
         exp_samples: []
       - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
         eval_time: 5m30s
