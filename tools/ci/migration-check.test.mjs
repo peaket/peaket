@@ -317,3 +317,91 @@ test('마이그레이션 검사 워크플로가 ci.yml에 연결돼 있다', () 
   const ci = readFileSync(join(REPO, '.github', 'workflows', 'ci.yml'), 'utf8');
   assert.match(ci, /migration-check/);
 });
+
+// ---- D-T8 ⑪~⑮ (F-09-2-t1): develop 푸시에서 검사가 파일 0개를 보는 결함 ----
+
+function migrationWorkflowSteps() {
+  const doc = parse(readFileSync(join(REPO, '.github', 'workflows', 'migration-check.yml'), 'utf8'));
+  return { doc, steps: doc.jobs.migration.steps };
+}
+
+function stepRunning(steps, command) {
+  const found = steps.find((step) => typeof step.run === 'string' && step.run.includes(command));
+  assert.ok(found, `${command}를 부르는 단계가 없다`);
+  return found;
+}
+
+test('D-T8 ⑪ migration-check.yml은 workflow_call inputs.base(문자열)를 받는다', () => {
+  const { doc } = migrationWorkflowSteps();
+  const base = doc.on?.workflow_call?.inputs?.base;
+  assert.ok(base, 'on.workflow_call.inputs.base가 없다');
+  assert.equal(base.type, 'string');
+  assert.notEqual(base.required, true, 'base는 필수가 아니어야 PR 옛 경로가 산다');
+});
+
+test('D-T8 ⑫ n1·squawk 단계는 입력 기준을 env로 받아 비면 origin/develop로 물러선다', () => {
+  const { steps } = migrationWorkflowSteps();
+  for (const command of ['migration-check.mjs n1', 'migration-check.mjs squawk']) {
+    const step = stepRunning(steps, command);
+    const envNames = Object.entries(step.env ?? {})
+      .filter(([, value]) => String(value).includes('inputs.base'))
+      .map(([name]) => name);
+    assert.ok(envNames.length > 0, `${command} 단계가 env로 inputs.base를 받지 않는다`);
+    assert.ok(!step.run.includes('${{'), `${command} 단계 run에 식을 직접 끼웠다(주입 위험)`);
+    const baseArg = step.run.match(/--base\s+("[^"]*"|\S+)/);
+    assert.ok(baseArg, `${command}에 --base가 없다`);
+    assert.ok(
+      envNames.some((name) => baseArg[1].includes(`\${${name}`) || baseArg[1].includes(`$${name}`)),
+      `${command}의 --base가 입력 기준을 쓰지 않는다: ${baseArg[1]}`,
+    );
+    assert.match(baseArg[1], /origin\/develop/, '기준이 비면 origin/develop로 물러서야 한다');
+  }
+});
+
+test('D-T8 ⑬ ci.yml의 migration-check 잡은 node 잡과 같은 식을 with.base로 넘긴다', () => {
+  const ci = parse(readFileSync(join(REPO, '.github', 'workflows', 'ci.yml'), 'utf8'));
+  const job = ci.jobs['migration-check'];
+  assert.equal(job.uses, './.github/workflows/migration-check.yml');
+  assert.equal(job.with?.base, ci.jobs.node.with?.base, 'with.base가 node 잡의 base와 다르다');
+  assert.match(String(job.with?.base), /github\.event\.pull_request\.base\.sha \|\| github\.event\.before/);
+});
+
+function gitRepo() {
+  const root = temp({
+    'services/core-svc/migrations/0000_a.sql': 'ALTER TABLE t ADD COLUMN a int;\n',
+    'services/core-svc/migrations/0001_b.sql': 'ALTER TABLE t DROP COLUMN old_one;\n',
+  });
+  const git = (...args) => {
+    const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'first');
+  const first = git('rev-parse', 'HEAD');
+  writeFileSync(join(root, 'services/core-svc/migrations/0002_c.sql'), 'ALTER TABLE t RENAME COLUMN x TO y;\n', 'utf8');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'second');
+  return { root, first, head: git('rev-parse', 'HEAD') };
+}
+
+test('D-T8 ⑭ [보호] 기준과 HEAD 사이에 바뀐 SQL만 N-1로 본다, 같은 커밋이면 0개다', () => {
+  const { root, first, head } = gitRepo();
+  const changed = run(['n1', '--root', root, '--base', first]);
+  assert.equal(changed.status, 1, changed.stdout + changed.stderr);
+  assert.match(changed.stderr, /0002_c\.sql/);
+  assert.doesNotMatch(changed.stderr, /0001_b\.sql/, '바뀌지 않은 파일은 보지 않는다');
+  const same = run(['n1', '--root', root, '--base', head]);
+  assert.equal(same.status, 0, same.stdout + same.stderr);
+});
+
+test('D-T8 ⑮ [보호] 기준이 0 채움이거나 없는 SHA면 N-1이 전체 SQL로 물러선다', () => {
+  const { root } = gitRepo();
+  for (const base of ['0'.repeat(40), 'f'.repeat(40)]) {
+    const result = run(['n1', '--root', root, '--base', base]);
+    assert.equal(result.status, 1, `${base}: ${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, /0001_b\.sql/, '전체로 물러서서 옛 파일도 봐야 한다');
+    assert.match(result.stderr, /0002_c\.sql/);
+  }
+});
