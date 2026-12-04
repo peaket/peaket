@@ -320,6 +320,25 @@
 | ops-svc 통합 F025(Docker) | 12/12 |
 | kind F025-KIND | 미실행(메모리) |
 
+### 시험 리뷰 세 번째(시험 이의 TE-01·TE-02·④-4 회귀 시험, 2026-12-04, claude-console-F-02-5-test-review)
+
+**판정: 통과 → 시험 고정.** 시험을 느슨하게 한 곳은 없고, 고칠 것은 낮음 두 건(TR-04·TR-05)뿐이며 구현을 막지 않는다. 본 커밋은 864001dd5(무대 ③·④)·98be343b5(콘솔 단위 ④-4).
+
+- TE-01(③ 명령 12의 회차) — 받아들임 — 정본 값 있음(회차는 core에 있고 온세일 창 밖이어야 한다) — `docs/features/control-tower.md` 93행(명령 12 'core-svc(회차에 저장)'·'온세일 윈도우(T-10분~T+60분) 밖에서만'), 108행(ADR-0349: 창은 core 판매 설정의 판매 시작으로 잰다). 시험은 `POST /stage/core/seed`의 `approvedProductionId`를 `GET /v1/ops/sale-reviews/{id}`(operator 읽기)로 읽어 회차 하나·`openAt - now > 10분`을 먼저 단언한다. 공개 경로만 쓰고 DB 직접 넣기가 없다(`stageCoreSeed`는 `notices-actual.spec.mjs`도 쓰는 무대 끝점). 계획 글 '새 회차(판매 승인 전)'와 다르지만 정본에 맞다.
+- TE-02(④-3 '풂 뒤 90초') — 받아들임 — 정본에 '풂 뒤 N초' 값 없음, 90초는 계획의 [가정] — C-T54(`control-tower.md` 545행 'Kafka를 풀면 Outbox가 이어 보내 적용 확인됨')·ADR-0143 결정 3·5에 값이 없다. 상태 전이의 정본은 ADR-0365 결정 14다. 새 단언은 이를 약하게 하지 않는다: (a) 받는 경로를 `(OUTBOX_WAITING→)(CHECKING→)CONFIRMED`와 `(OUTBOX_WAITING→)CHECKING→UNCONFIRMED→CONFIRMED`로 고정해 UNKNOWN을 받지 않는다 (b) CHECKING이 창 + 5초 + 1초를 넘으면 실패(창 끝을 기다리지 않는 구현) (c) UNCONFIRMED가 풂 + 30초(−1초)보다 이르면 실패(명령 시각부터 세는 구현, M5) (d) UNCONFIRMED를 처음 볼 때 카드 알림 줄·`판 없음` 파드·열린 SEV3 정확히 하나·`delivery` (e) 끝에서 그 경보 `resolved`·하나뿐 (f) 고정 대기 없음, 0.5초마다 서버를 읽음. 한도 116초 = 10(`docs/architecture.md` 846행 릴레이 보내기 상한) + 5(다시 시도 [가정]) + 30 + 5 + 60 + 5 + 1, 관측 97.5초에 여유 18초. 소비자 세션 45초(`docs/streaming.md` 152행)는 주석 근거.
+- ③-3(풂 뒤 20초) — 받아들임 — 정본 값 없음, 20초는 계획의 [가정] — ADR-0365 결정 15(질의 2초·다음 바퀴 5초)·결정 14(1분 다시 보기). 한도 73초 = 5 + 2 + 60 + 5 + 1. 경로 `^(UNKNOWN → )?(UNCONFIRMED → )?CONFIRMED$`(나간 지 30초가 지나 CHECKING 없음)이고 UNCONFIRMED를 거치면 ④와 같은 경보·파드 단언을 탄다. 최종이 CONFIRMED가 아니거나 UNKNOWN에 머무르는 구현을 잡는다.
+- 콘솔 단위 시험(F025-CARD ⑥ C-T54 ④-4 ①·②) — 통과 — openapi `createOpsCommandReversion` 'ACKED인 명령만 되돌린다'(operator·commander), ADR-0365 결정 10·14(적용 확인 다섯 값은 ACKED 위 관측, `delivery.kind: APPLY_CHECK`), d5 §7.3 [ 되돌리기 ]·SCR-030 권한 표(`d5-screen-blueprint.md` 586행, viewer는 되돌리기 못 함). `OUTBOX_WAITING`에서도 단추를 요구하는 것은 정본에 맞다(적용 확인 값으로 되돌리기를 막는 정본 문장이 없다). ②는 `<article aria-label="명령 …">`로 카드가 그려졌는지 먼저 보고 viewer·휴대폰·REVERTED의 단추 0개를 잡아 지나치게 넓힌 고침을 막는다. 지금 HEAD에서 ①은 올바른 까닭으로 실패(40/40 단추 0개, `CommandCard.tsx`는 `case 'acked'`에만 단추)하고 ②·기존 5개는 통과.
+- 판정 ID: C-T54 ③·④·④-4와 F025-CARD ⑥이 `node tools/ci/ledger.mjs --batch F-02-5 --require` 통과(7개 항목 모두 자동 시험).
+
+| ID | 심각도 | 위치 | 내용 | Fix-By |
+| --- | --- | --- | --- | --- |
+| TR-04 | 낮음 | `apply-status.spec.mjs` `expectAlertsOfPath`(`RECHECK_MS + TICK_MS + CLOCK_SLACK_MS`)·④ 한도 116초 | 결정 14는 나간 시각 + 10분 30초까지 1분마다 다시 보는데 시험은 '첫 다시 보기에서 CONFIRMED'를 요구한다(정본보다 엄격). 위반을 놓치지는 않으나 무대가 느려 두 번째 다시 보기까지 가면 거짓 실패한다. 주석이 밝혔고 여유 18초라 지금은 받아들인다. 흔들리면 한도를 두 번째 다시 보기까지 늘린다 | test(흔들릴 때만) |
+| TR-05 | 낮음 | `followUntilConfirmed` | UNCONFIRMED를 처음 볼 때 카드·경보 단언(최대 약 25초) 동안 표본이 멎어 UNCONFIRMED→CONFIRMED 시간이 길게 재질 수 있다(거짓 실패 쪽). 여유가 있어 지금은 문제없다 | test(참고) |
+
+- 구현 담당에게: ④-4(무대)와 F025-CARD ⑥ ①은 같은 회귀를 가리킨다. `CommandCard.tsx`의 `outbox-waiting`·`apply-checking`·`apply-confirmed`·`apply-unconfirmed`·`apply-unknown` 갈래에도 `case 'acked'`와 같은 `revert.canRequest` 단추를 그린다. 되돌림 카드·viewer·휴대폰은 단추가 없어야 하고 ②가 지킨다.
+
+시작 2026-12-04T18:53+09:00, 끝 2026-12-04T18:54+09:00.
+
 ## 검증
 
 (검증 담당이 채운다. 검증 커밋이 없으면 이 절은 이 줄로 둔다)
@@ -332,3 +351,5 @@
 | test | claude-console-F-02-5-test | claude-opus-5-5 | 2026-12-04T15:25+09:00 | 2026-12-04T16:48+09:00 |
 | review | claude-console-F-02-5-test-review | claude-sonnet-5-5 | 2026-12-04T16:48+09:00 | 2026-12-04T16:53+09:00 |
 | impl | claude-console-F-02-5-impl | claude-opus-5-5 | 2026-12-04T17:04+09:00 | 2026-12-04T18:20+09:00 |
+| test | claude-console-F-02-5-test | claude-opus-5-5 | 2026-12-04T18:21+09:00 | 2026-12-04T18:53+09:00 |
+| review | claude-console-F-02-5-test-review | claude-sonnet-5-5 | 2026-12-04T18:53+09:00 | 2026-12-04T18:54+09:00 |
