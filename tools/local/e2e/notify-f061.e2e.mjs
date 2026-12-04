@@ -125,7 +125,8 @@ async function envelopesFor(sub, kind) {
 /** identity merge_notice_failed_total 합(지표가 등록돼 있지 않으면 실패: 0을 잘못 통과로 세지 않는다) */
 async function mergeNoticeFailed() {
   const text = await managementMetrics({ namespace: 'core', deployment: 'identity-svc', container: 'app', port: 9464 });
-  assert.match(text, /^# HELP merge_notice_failed_total /m, 'identity 지표에 merge_notice_failed_total이 없다');
+  // identity /metrics는 OpenMetrics라 카운터 묶음 이름에 _total이 없다(# TYPE merge_notice_failed counter, kind 1차 창 TO-K4). 표본 줄은 _total을 단다
+  assert.match(text, /^# TYPE merge_notice_failed(?:_total)? counter$/m, 'identity 지표에 merge_notice_failed 카운터가 없다');
   return [...text.matchAll(/^merge_notice_failed_total(?:\{[^}]*\})? ([0-9.e+]+)$/gm)].reduce((n, m) => n + Number(m[1]), 0);
 }
 

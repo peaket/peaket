@@ -357,6 +357,51 @@ async function replaceTemplate(deploy, template) {
 
 const rolloutStatus = () => kubectl([...ns, 'rollout', 'status', `deploy/${NOTIFY_STAGE.deployment}`, '--timeout=300s'], { timeout: 330_000 });
 
+/**
+ * rollout이 끝났는지가 아니라 옛 파드가 모두 사라졌는지(kind 1차 창 TO-K3). rollout status는 새 파드가 준비되면 끝나지만
+ * 옛 파드는 preStop·종료 처리 동안 살아 같은 DB의 알림 작업을 덮기 전(또는 덮은) 전송기로 집는다.
+ * 셀렉터의 파드가 하나 이상이고, 모두 지금 판(Deployment revision과 같은 판을 가진 자기 ReplicaSet)의 pod-template-hash이며,
+ * 종료 중(deletionTimestamp)인 파드가 없을 때만 settled다.
+ * @returns {{ settled: true, hash: string } | { settled: false, reason: string }}
+ */
+export function rolloutSettled(deployment, replicaSets, pods) {
+  const revision = deployment?.metadata?.annotations?.['deployment.kubernetes.io/revision'];
+  const uid = deployment?.metadata?.uid;
+  const current = (replicaSets ?? []).find(
+    (rs) => revision !== undefined && rs?.metadata?.annotations?.['deployment.kubernetes.io/revision'] === revision && (rs.metadata.ownerReferences ?? []).some((o) => o.uid === uid),
+  );
+  const hash = current?.metadata?.labels?.['pod-template-hash'];
+  if (!hash) return { settled: false, reason: `지금 판(revision ${revision ?? '없음'})의 ReplicaSet을 찾지 못했다` };
+  const list = pods ?? [];
+  const names = (xs) => xs.map((p) => p.metadata?.name).join('·');
+  const terminating = list.filter((p) => p?.metadata?.deletionTimestamp);
+  if (terminating.length > 0) return { settled: false, reason: `종료 중인 파드가 있다: ${names(terminating)}` };
+  const old = list.filter((p) => p?.metadata?.labels?.['pod-template-hash'] !== hash);
+  if (old.length > 0) return { settled: false, reason: `옛 ReplicaSet 파드가 남았다: ${names(old)}` };
+  if (list.length === 0) return { settled: false, reason: '셀렉터에 맞는 파드가 없다' };
+  return { settled: true, hash };
+}
+
+/** 옛 파드가 끝날 때까지의 한도(preStop 5초 + 차트 terminationGracePeriodSeconds 30초에 여유, 90초 [가정]) */
+export const ROLLOUT_SETTLE_MS = 90_000;
+
+/** 셀렉터의 파드가 모두 새 ReplicaSet이고 종료 중인 파드가 없을 때까지 다시 묻는다(고정 대기 없음, 한도 있음) */
+async function waitRolloutSettled() {
+  let last = '아직 묻지 않았다';
+  return waitFor(
+    async () => {
+      const deploy = await getJson([...ns, 'get', 'deployment', NOTIFY_STAGE.deployment]);
+      const selector = Object.entries(deploy.spec.selector.matchLabels).map(([k, v]) => `${k}=${v}`).join(',');
+      const replicaSets = (await getJson([...ns, 'get', 'replicasets', '-l', selector])).items;
+      const pods = (await getJson([...ns, 'get', 'pods', '-l', selector])).items;
+      const r = rolloutSettled(deploy, replicaSets, pods);
+      if (!r.settled) last = r.reason;
+      return r.settled ? r : undefined;
+    },
+    { what: '옛 core-svc 파드가 모두 끝남(새 ReplicaSet 파드만 남음, TO-K3)', timeoutMs: ROLLOUT_SETTLE_MS, everyMs: 2_000, diagnose: () => `마지막 상태: ${last}` },
+  );
+}
+
 /** 덧씌운 명세로 떠 있는 core-svc 파드 이름(지워지는 중인 옛 파드는 고르지 않는다) */
 async function stagePod() {
   const deploy = await getJson([...ns, 'get', 'deployment', NOTIFY_STAGE.deployment]);
@@ -431,6 +476,8 @@ export async function applyNotifyStage(o = {}) {
     await replaceTemplate(deploy, desired);
   }
   await rolloutStatus();
+  // 덮기 전 명세의 옛 파드가 같은 작업을 다른 전송기로 집지 않게, 옛 파드가 다 끝난 뒤에 돌려준다(TO-K3)
+  await waitRolloutSettled();
   await kubectl(['apply', '-f', '-'], { input: JSON.stringify(originalConfigMap(original, { sms, vapid, state: 'ready' })) });
   return handle(sms, vapid);
 }
@@ -448,6 +495,8 @@ export async function restoreNotifyStage() {
   if (step === 'replace') {
     await replaceTemplate(deploy, originalTemplateOf(saved));
     await rolloutStatus();
+    // 덧씌운 옛 파드가 끝난 뒤에 시험 Secret을 지운다(되돌린 뒤 다른 시험이 옛 파드의 파일 대역 발송을 보지 않게, TO-K3)
+    await waitRolloutSettled();
   }
   for (const mode of Object.values(SMS_STAGE_MODES)) {
     for (const obj of mode.objects?.() ?? []) {

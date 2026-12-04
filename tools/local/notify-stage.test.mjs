@@ -2,9 +2,11 @@
 // - N-T21 ⑤: 푸시 봉투 풀기는 RFC 8291 부록 A 예시를 평문 그대로 푼다(제품 암호화 코드 domain/push-crypto.ts를 쓰지 않는다)
 // - N-T21 ⑥: VAPID 확인은 aud·exp·sub·서명·k가 틀린 머리를 거절한다(정본 notify N-T21 'JWT는 ES256·12시간', RFC 8292)
 // - N-T19 ⑪: 알림 덧씌우기 명세는 core-svc에 파일 대역 값·Secret 참조 VAPID·빈 폴더만 더하고 되돌리기는 원래 명세와 같다(계획 §12.4, ADR-0421 결정 2·3)
+// - N-T19 ⑪-2: 켜기·끄기는 옛 ReplicaSet 파드가 모두 끝난 뒤에만 끝난다(kind 1차 창 TO-K3: 옛 파드가 같은 작업을 다른 전송기로 집었다)
 // 실행(저장소 뿌리): node --test tools/local/notify-stage.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createCipheriv, createECDH, createHash, createPrivateKey, createPublicKey, generateKeyPairSync, hkdfSync, randomBytes, sign } from 'node:crypto';
 import {
   NOTIFY_STAGE,
@@ -16,6 +18,7 @@ import {
   originalConfigMap,
   originalTemplateOf,
   restoreStep,
+  rolloutSettled,
   verifyVapid,
   withNotifyStage,
 } from './e2e/notify-stage.mjs';
@@ -241,4 +244,46 @@ test('N-T19 ⑪ 알림 덧씌우기 명세는 core-svc에 파일 대역 값·Sec
   assert.equal(secret.stringData.PEAKET_VAPID_PUBLIC_KEY, point);
   assert.match(secret.stringData.PEAKET_VAPID_SUBJECT, /^mailto:[^@\s]+@[^@\s]+$/);
   assert.notEqual(newVapidKeys().publicKey, vapid.publicKey, '실행마다 새 키를 만들어야 한다');
+});
+
+/** Deployment·ReplicaSet·Pod의 판단에 쓰는 칸만 담은 객체(kubectl get -o json의 모양) */
+const DEPLOY_UID = 'd-uid-1';
+const deployAt = (revision) => ({ metadata: { name: 'core-svc', uid: DEPLOY_UID, annotations: { 'deployment.kubernetes.io/revision': String(revision) } } });
+const rsOf = (revision, hash, ownerUid = DEPLOY_UID) => ({
+  metadata: { name: `core-svc-${hash}`, labels: { 'pod-template-hash': hash }, annotations: { 'deployment.kubernetes.io/revision': String(revision) }, ownerReferences: [{ kind: 'Deployment', uid: ownerUid }] },
+});
+const podOf = (name, hash, o = {}) => ({ metadata: { name, labels: { 'pod-template-hash': hash }, ...(o.deleting ? { deletionTimestamp: '2026-12-04T04:46:11Z' } : {}) } });
+
+test('N-T19 ⑪-2 덧씌우기 켜기·끄기는 셀렉터의 파드가 모두 새 ReplicaSet이고 종료 중인 파드가 없을 때만 끝난다', () => {
+  const deploy = deployAt(3);
+  const sets = [rsOf(2, 'oldhash59f'), rsOf(3, 'newhash7c1')];
+  // 새 파드만 있다
+  assert.deepEqual(rolloutSettled(deploy, sets, [podOf('core-svc-newhash7c1-a', 'newhash7c1')]), { settled: true, hash: 'newhash7c1' });
+  // rollout status는 끝났지만 옛 판 파드가 preStop·종료 처리 중이다(1차 창에서 본 꼴)
+  const stopping = rolloutSettled(deploy, sets, [podOf('core-svc-newhash7c1-a', 'newhash7c1'), podOf('core-svc-oldhash59f-z', 'oldhash59f', { deleting: true })]);
+  assert.equal(stopping.settled, false);
+  assert.match(stopping.reason, /종료 중.*core-svc-oldhash59f-z/);
+  // 옛 판 파드가 아직 지워지기 전이다
+  const old = rolloutSettled(deploy, sets, [podOf('core-svc-newhash7c1-a', 'newhash7c1'), podOf('core-svc-oldhash59f-z', 'oldhash59f')]);
+  assert.equal(old.settled, false);
+  assert.match(old.reason, /옛 ReplicaSet.*core-svc-oldhash59f-z/);
+  // 새 판 파드라도 종료 중이면 끝나지 않았다
+  assert.equal(rolloutSettled(deploy, sets, [podOf('core-svc-newhash7c1-a', 'newhash7c1', { deleting: true })]).settled, false);
+  // 파드가 없거나, 지금 판의 ReplicaSet을 못 찾거나(다른 소유자, 판 번호 없음) 끝난 것으로 보지 않는다(0건 통과 막기)
+  assert.equal(rolloutSettled(deploy, sets, []).settled, false);
+  assert.equal(rolloutSettled(deploy, [rsOf(2, 'oldhash59f'), rsOf(3, 'newhash7c1', 'other-uid')], [podOf('p', 'newhash7c1')]).settled, false);
+  assert.equal(rolloutSettled({ metadata: { uid: DEPLOY_UID, annotations: {} } }, sets, [podOf('p', 'newhash7c1')]).settled, false);
+  // 끄기(원래 명세로 되돌림)도 판이 하나 오른 새 ReplicaSet만 남아야 끝난다
+  assert.deepEqual(rolloutSettled(deployAt(4), [...sets, rsOf(4, 'backhash2d0')], [podOf('core-svc-backhash2d0-b', 'backhash2d0')]), { settled: true, hash: 'backhash2d0' });
+  assert.equal(rolloutSettled(deployAt(4), [...sets, rsOf(4, 'backhash2d0')], [podOf('core-svc-backhash2d0-b', 'backhash2d0'), podOf('core-svc-newhash7c1-a', 'newhash7c1', { deleting: true })]).settled, false);
+
+  // 켜기(applyNotifyStage)·끄기(restoreNotifyStage)의 rollout 기다림 뒤에는 늘 옛 파드 기다림이 바로 붙는다(소스 경계, 주석 줄은 뺀다)
+  const code = readFileSync(new URL('./e2e/notify-stage.mjs', import.meta.url), 'utf8')
+    .split(/\r?\n/)
+    .filter((l) => !l.trimStart().startsWith('//'))
+    .join('\n');
+  const rollouts = code.match(/await rolloutStatus\(\);/g) ?? [];
+  const settled = code.match(/await rolloutStatus\(\);\s*await waitRolloutSettled\(\);/g) ?? [];
+  assert.ok(rollouts.length >= 2, `켜기·끄기의 rollout 기다림이 ${rollouts.length}곳이다`);
+  assert.equal(settled.length, rollouts.length, '옛 파드 기다림 없이 끝나는 rollout 기다림이 있다');
 });
