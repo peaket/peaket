@@ -49,6 +49,7 @@
 | --- | --- | --- | --- | --- |
 | plan | claude-wave3-ticket-F-05-11-jwks-plan | claude-sonnet-5-5 | 2026-12-05T08:16+09:00 | 2026-12-05T08:16+09:00 |
 | test | claude-wave3-ticket-F-05-11-jwks-test | claude-sonnet-5-5 | 2026-12-05T08:17+09:00 | 2026-12-05T08:17+09:00 |
+| review | claude-wave3-ticket-F-05-11-jwks-test-review | claude-sonnet-5-5 | 2026-12-05T08:17+09:00 | 2026-12-05T08:18+09:00 |
 
 ## 확인 명령
 
@@ -60,5 +61,13 @@ corepack pnpm exec turbo run typecheck --filter=@peaket/ticket-svc
 ## 리뷰
 
 ### 시험 리뷰
+
+판정: **통과, 시험 고정**. 지금 판에서 `test/config.test.ts`를 직접 돌려 11개 중 4 실패(①②: prod·staging JWKS 없음, 빈 값·공백)·7 통과를 확인했다. 실패 까닭은 '던져야 하는데 읽힘'이라 올바른 이유다. 시험 환경 판정(없음·local·ci·demo)은 `config.ts` `isTestEnv`와 같다. 운영 시험은 PROD_BASE에 다른 필수 값을 모두 채워 JWKS 때문에만 던지는지 가른다. ①의 둘째 줄(ISSUER만 있고 JWKS 없음)은 기존 ISSUER 문구에도 `PEAKET_IDENTITY_FAN_JWKS_URL`이 들어 있어서 생기는 우연 통과를 막는다. 공백 자르기는 ④에서 앞뒤 공백 값으로 확인하고, PEAKET_ENV 없음을 운영으로 오인하면 ③이 잡는다. 안티패턴 스킬 파일은 이 작업 폴더에 없어 읽지 못했고, 모킹·고정 대기·빈 단언은 없음을 직접 확인했다.
+
+| ID | 심각도 | 위치 | 내용·제안 |
+| --- | --- | --- | --- |
+| TR-01 | 낮음(고정 막지 않음) | ① 첫 줄 | JWKS·ISSUER 둘 다 없을 때 던지는 문구가 `/PEAKET_IDENTITY_FAN_JWKS_URL/`이라 기존 ISSUER 문구('…FAN_JWKS_URL은 있는데…')와 구별되지 않는다. 계획의 '검사 차례는 JWKS 먼저'는 `/없다/`나 `^PEAKET_IDENTITY_FAN_JWKS_URL이 없다/`로 못 박으면 확정된다. 구현이 틀려도 둘째 줄이 막으므로 기록만 한다. |
+| TR-02 | 낮음 | ③ | 닫힌 대역 보호는 `identityFanJwksUrl` 부재만 본다. `identityIssuer`도 없어야 하는지는 보지 않는다(ISSUER만 있을 때 local이 싣는 값). 범위 밖이라 기록만 한다. |
+| TR-03 | 정보 | 전체 | PEAKET_ENV 오타(`production`·`PROD`)를 운영으로 본다는 계획 4절 내용은 시험이 없다. `isTestEnv`를 안 바꾸므로 이번 묶음 범위 밖이다. |
 
 ### 구현 리뷰
