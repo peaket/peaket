@@ -50,6 +50,11 @@
 | plan | claude-wave3-ticket-F-05-11-jwks-plan | claude-sonnet-5-5 | 2026-12-05T08:16+09:00 | 2026-12-05T08:16+09:00 |
 | test | claude-wave3-ticket-F-05-11-jwks-test | claude-sonnet-5-5 | 2026-12-05T08:17+09:00 | 2026-12-05T08:17+09:00 |
 | review | claude-wave3-ticket-F-05-11-jwks-test-review | claude-sonnet-5-5 | 2026-12-05T08:17+09:00 | 2026-12-05T08:18+09:00 |
+| impl | claude-wave3-ticket-F-05-11-jwks-impl | claude-sonnet-5-5 | 2026-12-05T08:18+09:00 | 2026-12-05T08:22+09:00 |
+
+## 시험 결과
+
+구현 뒤 ticket-svc 단위 전체 70파일·605시험 통과(config.test.ts 11개 포함), typecheck·eslint 통과. 첫 실행에서 부하로 무관한 6개가 흔들렸으나 재실행은 전부 통과.
 
 ## 확인 명령
 

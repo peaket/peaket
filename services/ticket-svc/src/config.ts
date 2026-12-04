@@ -51,6 +51,8 @@ export function loadTicketServiceConfig(env: Record<string, string | undefined>)
   const hasJwks = identityFanJwksUrl !== undefined && identityFanJwksUrl.trim() !== '';
   const identityIssuer = env.PEAKET_IDENTITY_ISSUER;
   const hasIssuer = identityIssuer !== undefined && identityIssuer.trim() !== '';
+  // 팬 JWKS 주소가 없으면 운영에서 모든 양도가 403이다. 시작을 막는다(GAT-055, BAT-410 RV-05)
+  if (!test && !hasJwks) throw new Error('PEAKET_IDENTITY_FAN_JWKS_URL이 없다(양도·돌려주기 재인증 토큰을 확인할 팬 공개키 묶음 주소다. 없으면 모든 양도가 403이다)');
   if (!test && hasJwks && !hasIssuer) throw new Error('PEAKET_IDENTITY_FAN_JWKS_URL은 있는데 PEAKET_IDENTITY_ISSUER가 없다(기본값 발급자로 뜨면 양도가 늘 403일 수 있다)');
   return {
     databaseUrl,
