@@ -276,7 +276,8 @@ export function ConnectedPage() {
       await loadDetail(c.caseId);
       await loadList(filter);
     } catch (e) {
-      const mapped = errorOf(e as never);
+      // 거절 글은 시스템 잘못 환불 맥락의 글이다(ADR-0423 결정 5: 해결된 건·남은 금액 없음·종류 아님·대상 주문 없음·cs_lead 전용)
+      const mapped = errorOf(e as never, 'system-refund');
       setNotice({ tone: 'bad', text: mapped.text });
     } finally {
       setRefundBusy(false);

@@ -284,7 +284,30 @@ export interface ProblemLike {
 
 const typeOf = (v: unknown): string => (typeof v === 'string' ? (v.split('/').pop() ?? '') : '');
 
-export function errorOf(e: ProblemLike | null | undefined): CaseError {
+/**
+ * 오류 글의 맥락. 'system-refund'는 SCR-045 미발권·닫힌 주문 과금 건의 [시스템 잘못 환불] 패널이다(ADR-0423 결정 5, d5 §7.6 '시스템 잘못 환불 거절').
+ * 맥락은 글만 바꾸고 종류(kind)는 맥락 없는 답과 같다. FLAGGED 취소 결정 패널은 맥락 없이 부른다(결정 5, 글을 정하지 않음)
+ */
+export type CaseErrorContext = 'system-refund';
+
+/** 시스템 잘못 환불 패널의 오류 요약 글(ADR-0423 결정 5 표 그대로, 끝 마침표 없음). 표 밖의 답은 맥락 없는 글이다 */
+function systemRefundTextOf(status: number, type: string): string | undefined {
+  if (status === 409 && type === 'case-already-resolved') return '이미 해결한 건입니다. 이 건의 환불 승인 업무는 승인 업무 화면에서 확인해 주세요';
+  if (status === 409 && type === 'case-nothing-to-refund') return '환급할 남은 금액이 없습니다. 이미 환급했거나 보상으로 결제를 취소한 주문입니다. 결제사 기록을 확인한 뒤 결과 메모를 적어 건을 닫아 주세요';
+  if (status === 409 && type === 'case-not-refundable') return '이 건 종류에는 시스템 잘못 환불이 없습니다';
+  if (status === 404 && type === 'approval-target-not-found') return '대상 주문을 찾지 못해 환불을 요청할 수 없습니다. 건의 대상 주문을 확인해 주세요';
+  if (status === 403) return '시스템 잘못 환불 요청은 CS 책임자(cs_lead)가 합니다';
+  return undefined;
+}
+
+export function errorOf(e: ProblemLike | null | undefined, context?: CaseErrorContext): CaseError {
+  const base = baseErrorOf(e);
+  if (context !== 'system-refund') return base;
+  const text = systemRefundTextOf(typeof e?.status === 'number' ? e.status : 0, typeOf(e?.type));
+  return text === undefined ? base : { kind: base.kind, text };
+}
+
+function baseErrorOf(e: ProblemLike | null | undefined): CaseError {
   const status = typeof e?.status === 'number' ? e.status : 0;
   const type = typeOf(e?.type);
   if (status === 400) return { kind: 'invalid-query', text: '조건이 올바르지 않습니다. 걸러 보기를 다시 골라 주세요' };
