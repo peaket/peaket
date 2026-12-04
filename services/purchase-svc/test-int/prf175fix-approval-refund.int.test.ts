@@ -704,7 +704,14 @@ describe('PRF-175-FIX FX-12 보상 갈래의 금액·겹침·겨룸', () => {
     expect(await cancellationRows(w.orderId)).toEqual([]);
   });
 
-  test('P-T39 ② PRF-175-FIX FX-12 세부 12 보상이 STARTED·FENCED로 진행 중일 때 같은 승인 ID 다시·다른 승인 ID 실행은 모두 REFUND_PENDING·같은 보상 취소 ID이고 보상 행은 하나(상태 그대로)이며 결제·티켓 호출 0·큐 행 0이다(TR-02, ADR-0423 결정 7 겹침)', async () => {
+  /** 한 줄 10,000 주문의 어긋난 금액 둘(9,999·10,001)은 새 승인 ID로 보내도 422 approval-refund-amount-mismatch다(ADR-0423 결정 7 금액) */
+  const expectAmountMismatch = async (h: ReturnType<typeof harness>, orderId: string): Promise<void> => {
+    for (const amount of [9_999, 10_001]) {
+      await expect(h.refunds.execute(randomUUID(), { kind: 'SYSTEM_FAULT_REFUND', orderId, amount }), String(amount)).rejects.toMatchObject({ status: 422, type: expect.stringContaining('approval-refund-amount-mismatch') });
+    }
+  };
+
+  test('P-T39 ② PRF-175-FIX FX-12 세부 12 보상이 STARTED·FENCED로 진행 중일 때 같은 승인 ID 다시·다른 승인 ID 실행은 모두 REFUND_PENDING·같은 보상 취소 ID이고, 어긋난 금액(9,999·10,001)은 두 상태 모두 422이며, 보상 행은 하나(상태 그대로)이고 결제·티켓 호출 0·큐 행 0이다(TR-02·TR-16, ADR-0423 결정 7 겹침·금액)', async () => {
     const w = await seedOrder('APPROVED', [10_000], { issueJob: 'DUE' });
     const h = harness();
     const input = { kind: 'SYSTEM_FAULT_REFUND' as const, orderId: w.orderId, amount: 10_000 };
@@ -713,11 +720,14 @@ describe('PRF-175-FIX FX-12 보상 갈래의 금액·겹침·겨룸', () => {
     expect(await h.refunds.execute(approvalId, input)).toEqual(pending);
     expect(await h.refunds.execute(approvalId, input)).toEqual(pending);
     expect(await h.refunds.execute(randomUUID(), input)).toEqual(pending);
+    // 이미 있는 보상 행에 답할 때도 같은 금액 검사(전액 취소라 항목 합계 10,000과 같아야 한다, 시험 리뷰 TR-16)
+    await expectAmountMismatch(h, w.orderId);
     expect(await compensationOf(w.orderId)).toEqual([{ status: 'STARTED', reason: 'EXCEPTION' }]);
 
     expect(await h.compensations.fenced({ orderId: w.orderId, nowMs: NOW })).toBe(true);
     expect(await h.refunds.execute(approvalId, input)).toEqual(pending);
     expect(await h.refunds.execute(randomUUID(), input)).toEqual(pending);
+    await expectAmountMismatch(h, w.orderId);
     expect(await compensationOf(w.orderId)).toEqual([{ status: 'FENCED', reason: 'EXCEPTION' }]);
     expect([h.paymentCalls, h.ticketCalls]).toEqual([[], []]);
     expect(await issueJobsOf(w.orderId)).toBe(0);
