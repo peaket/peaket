@@ -325,6 +325,56 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 
 (시험 리뷰 담당이 채운다. 회차·지적 반영·다시 보기·재현 시험 리뷰는 이 아래 `####` 제목으로 적는다.)
 
+#### 1회차(claude-purchase-merge-test-review, 기준 `12287e2d9`, 2026-12-05)
+
+읽은 것: 계획 전체(§3·§4·§5·§9, 감독 결정 D-1~D-5, '실패 확인'), 시험 커밋 `12287e2d9`의 시험 파일 9개 전체(`account-merge-check-grpc.test.ts`·`account-merge-grpc.ts`·`account-merge-reads-contract.ts`·`account-merge-reads.test.ts`·`account-merge-start-wiring.test.ts`·`migration-0049.test.ts`·`account-merge-reads.int.test.ts`·`account-merge-start.int.test.ts`), 정본(계약 `account.proto` 11~51행, `identity.md` 107~108·129~134행, identity `grpc-merge-checkers.ts`·`domain/merge.ts`), 기존 코드(`MemoryPurchaseSessionStore`·`RedisPurchaseSessionStore.read`, `DrizzleMergedAccounts`, `ensureMonthlyPartitions`, `readMigrationFiles`). 돌린 것: `pnpm --filter @peaket/purchase-svc test test/migration-0049.test.ts test/account-merge-start-wiring.test.ts`(4개 모두 단언 실패, 기대한 까닭), `node tools/ci/ledger.mjs --batch F-05-11 --require`(통과, 미검증 0·다른 단계 0). Docker 통합 시험은 돌리지 않았다.
+
+**판정: 고쳐야 함**(중간 1, 낮음 3). RV-01을 시험 담당이 `Fix-By: test`로 고치고 리뷰가 확인한 뒤 고정한다. 낮음 셋은 권장이다.
+
+| 번호 | 등급 | 자리 | 내용 | 정본 근거 | 고칠 방향 |
+| --- | --- | --- | --- | --- | --- |
+| RV-01 | 중간 | `test/account-merge-check-grpc.test.ts` 477~508행(T5-②·③) | **상한이 '사유마다 합계 100'인지 계정마다 100인지 시험이 가르지 못한다.** T5-③은 대표 계정 한 쪽만 101을 만들고, T5-②는 사유 사이(결제 대기 100 + 좌석 홀드 1)만 본다. 그래서 `pendingOrders`를 계정마다 `limit: 100`으로 부르고 대표 100 + 흡수 100 = 200블록을 그대로 돌려주는 구현(합계로 자르지 않는 구현)이 모든 시험을 통과한다. 좌석 홀드(회차)·구매 세션 사유도 같다. 계획 §3 6은 '사유마다 100개까지, 넘으면 §3 5 순서의 앞 100개'(두 계정 합)다. 같은 틈이 ticket 묶음 RV-01이었다. | 계획 §3 5·6(감독 결정 5·6 추천대로), §9 '0·100·101' | T5에 두 계정 걸친 시험을 더한다. 예: 대표 계정 결제 대기 주문 60 + 흡수 계정 60이면 응답의 결제 대기 블록은 정확히 100개이고 앞 60은 대표(주문 ID 오름차순), 뒤 40은 흡수 계정의 앞 40(주문 ID 오름차순)이며 흡수 계정의 나머지 20은 없다. 좌석 홀드도 대표 회차 100 + 흡수 계정 회차 1이면 흡수 블록이 빠지는지 같은 꼴로 본다(대표 먼저라 마지막 하나가 잘림). `absorbed_orders`는 상한과 상관없이 흡수 계정의 실제 수다(60)임도 함께 단언. |
+| RV-02 | 낮음 | 같은 파일 233~294행(T1)·357~373행(T2-⑧), 계획 §3 1 | **원장 창이 `SEAT_HOLD` 조회에는 시험되지 않는다.** 창 경계(= T − 2시간 제외, + 1ms 포함)는 세션 후보(T2-⑧)와 포트 계약(T8·T9 ②)만 본다. 유스케이스가 `heldHolds`를 부를 때 `sinceMs`를 따로 계산해 틀리게(0, 1시간, 3시간) 넘겨도 T1은 모두 `held_at = T − 5분`이라 통과한다. 창이 후보를 줄이는 값이라 현실 피해는 작지만 계획 §9가 경계 양쪽을 요구하고 M3이 '창'을 든다. | 계획 §3 1·2, M3 | T1에 ⑨ 둘을 더한다. HELD·FAN 행 `held_at = T − 2시간`, 원장 만료 = 지금 + 4분 → 0블록, `held_at = T − 2시간 + 1ms` → 블록 하나. `MemoryAccountMergeReads`가 `since`를 주는 대로 거르는 계약(T8 ②)이라 유스케이스가 넘긴 값이 그대로 드러난다. |
+| RV-03 | 낮음 | `test-int/account-merge-start.int.test.ts` 18~22행(가져오기), 계획 §5 T10 | **T10이 identity-svc 원본 셋(`grpc-merge-checkers.ts`·`domain/merge.ts`·`domain/ports.ts`)을 상대 경로로 가져온다.** CLAUDE.md '의존 선언 밖 상대 경로' 목록에는 purchase-svc → identity-svc가 없다(기존 `withdrawal-participant.int.test.ts`가 이미 `grpc-withdrawal-participants.js`를 같은 꼴로 가져오는데 그것도 목록에 없다). identity의 이 셋을 고치면 purchase 통합 시험이 깨지는데 `--affected`는 이를 못 잡는다. 시험 쪽 결함은 아니고(계획이 정한 꼴, '부르는 쪽이 결과를 쓰는지'를 보는 가치가 있다) 기록 몫이다. | CLAUDE.md '큰 그림' 마지막 줄, 계획 §5 T10 | 시험은 그대로 둔다. 기록 때 감독이 CLAUDE.md의 그 줄에 'purchase-svc 통합 시험은 identity-svc의 회원 탈퇴 참여자·병합 확인 클라이언트 원본(`session/adapters`·`domain/merge.ts`·`domain/ports.ts`)을 읽는다, 그쪽을 고치면 purchase-svc 통합 시험도 돈다'를 더한다. 구현 게이트(§8)에 identity-svc 변경이 없음을 확인하는 줄을 넣어도 된다. |
+| RV-04 | 낮음 | `test/account-merge-check-grpc.test.ts` 64~75행(`MemoryMergedAccounts`) | **짝 가짜의 계약 시험이 따로 없다(시험 담당이 스스로 밝힘).** 이 가짜가 `DrizzleMergedAccounts`와 어긋나도 T4-③④(사슬 묶음)는 가짜 위에서만 초록이다. 현실 위험은 낮다. 진짜 경로는 T10 ①②(`merged_account` 행)가 같은 판정(흡수 계정에 합쳐진 계정 X의 주문을 센다)으로 보고, `DrizzleMergedAccounts` 자체는 `test-int/merged-account.int.test.ts`가 `[대표, ...흡수 오름차순]`·이력 없으면 `[그 계정]`·사슬 접기를 본다. 가짜의 모양(대표 + 흡수 오름차순)이 그 시험의 기대와 같음을 읽어 확인했다. | peaket-test-antipatterns 짝 없는 가짜 | 선택. 가짜 위에 '실제 `DrizzleMergedAccounts`는 `test-int/merged-account.int.test.ts` 145~147행이 같은 모양을 본다'는 주석이 이미 63행에 있으므로 그대로 두어도 된다. 굳이 고치려면 `order-history-http.test.ts`의 `FakeMergedAccounts`와 공용 계약으로 묶는다(이 묶음 밖이라 권장하지 않음). |
+
+**틀린 구현 표본 M1~M19 대조**(시험 본문을 읽어, 그 틀린 구현이 어느 단언에서 실제로 실패하는지 확인)
+
+| # | 잡는 시험(실제로 읽은 것) | 판단 |
+| --- | --- | --- |
+| M1 연장을 놓침 | T1-②(원장 만료 = T − 3분 + 1ms → 블록 하나). 원장 만료 > 지금만 보면 이 행이 빠져 실패 | 잡음 |
+| M2 연장 여유를 SQL에도 둠 | T8 ⑧·T9 ⑧(만료가 하루 전·3분 전인 HELD·FAN 행도 만료와 함께 냄). SQL이 만료로 거르면 두 어댑터 모두 실패 | 잡음(실제 PostgreSQL은 통합 시험) |
+| M3 경계 `<`·`<=` | 홀드 T1-②③(−3분 + 1ms·−3분), 세션 T2-①②(최대 체류 T + 1ms·T), 창 T2-⑧ 둘·T8 ②·④(= since 제외, + 1ms 포함). 세 경계 모두 양쪽 단언. 홀드 창은 RV-02(낮음) | 잡음(홀드 창만 틈) |
+| M4 PRIORITY를 셈 | T1-⑤(HELD PRIORITY, 두 계정), T2-⑤(세션 ID 있는 PRIORITY 둘 + 세션 읽기 0회), T8 ①④ | 잡음 |
+| M5 세션을 HELD 행에서만 찾음 | T2-①(후보 행이 RELEASED) | 잡음 |
+| M6 세션 계정 안 견줌 | T2-④(세션 계정이 THIRD) | 잡음 |
+| M7 키만 있으면 산다고 봄 | T2-②(최대 체류 = 지금, 메모리 짝은 `expiresAtMs + 60초` 뒤까지 키를 남겨 키는 읽힌다 — `memory-purchase-session-store.ts` 59행으로 확인) | 잡음 |
+| M8 결제 대기 상태 오류 | T3-① 여섯·T3-② 일곱 각각(`test.each`), T8 ⑤(포트), T4-①(CREATED도 수에 듦) | 잡음 |
+| M9 `absorbed_orders` 오류 | T4-①(3), ②(EXPIRED 뺌, FAILED는 셈 → 1), ③(대표·대표에 합쳐진 Y 제외), ④(흡수 계정에 합쳐진 X 포함), ⑤(0) | 잡음 |
+| M10 계정 ID 순 정렬 | T3-③·T1-⑧·T5-①이 흡수 계정 ID(…c100·…c1ff 짝)·주문 ID가 글자 순으로 앞서게 짰다. ID 전체 정렬이든 계정 ID 정렬이든 대표 블록이 뒤로 가 실패 | 잡음 |
+| M11 상한을 사유 합계로 | T5-②(결제 대기 100 + 좌석 홀드 1 → 101). 다만 '계정마다 100'은 RV-01 | 반쪽(RV-01) |
+| M12 읽기 실패를 삼킴 | T7-① 여섯 지점(읽기 넷·세션 읽기·계정 묶음 읽기) 각각 + 실패 없는 기준 T7-①, T10 ⑤(테이블 이름 바꿈)·⑥(WRONGTYPE) 끊김과 되돌림 | 잡음 |
+| M13 `caller` 요구 | T10 ①②(caller 머리 없는 `createGrpcClient`와 실제 `GrpcMergeChecker`) | 잡음(Docker) |
+| M14 `internal.services` 누락 | T10 ③(토큰 없음·틀린 토큰 → `UNAUTHENTICATED`), T11 ④ | 잡음 |
+| M15 `err` 그대로 로그 | T10 ⑤(실제 Drizzle 오류가 쿼리 매개변수를 싣는다. 응답·전체 로그에 두 계정 ID 없음), T11 ⑤(`errorSummary(`, `err` 칸 정규식), T7-②(응답 `details`) | 잡음 |
+| M16 사유 글자·`absorbed_orders` 누락 | T5-④(세 글자 정확히·빈 응답 칸), 모든 `okResponse`가 `absorbed_orders`를 `toEqual`로 본다, T10 ②(identity `toCheckResult`가 모르는 사유면 던지므로 실제 클라이언트까지) | 잡음 |
+| M17 `Promise.all` 연결 흩뿌림 | 계획이 시험 밖으로 둠(구현 리뷰) | 해당 없음(계획대로) |
+| M18 부모에 `ON ONLY`만 | T9 ⑩(인덱스를 지우고 이 파일 문장을 파티션이 있는 표에 다시 돌려 파티션마다 이어졌는지, 새 달 파티션도), T12-①(`ON ONLY`·`CONCURRENTLY` 금지) | 잡음(⑩은 Docker, 한 번도 안 돌았다 — 아래 확인 참고) |
+| M19 등록 위치 | T11(`if (database)` 안 판정 도구를 탈퇴 참여자·예매 제한으로 먼저 검증해 거짓 통과 방지, 정의·유스케이스 둘 다 블록 안, 정의가 `grpcServices.push` 안) | 잡음 |
+
+**확인했으나 문제 없음**
+- 단언 값 출처: 연장 3분은 seat-hold §5 값으로 시험 안에 `3 * MINUTE`, 창 2시간·상한 100·사유 글자는 계획 [가정]/계약 글자를 숫자·문자열로 적었고 코드 상수를 가져오지 않았다(`holdExtensionMs: EXTENSION_MS`로 유스케이스에 넣는 것도 시험이 정한 값이다). `ref_id`(회차 ID·주문 ID)·`account_id`(사유가 걸린 계정)가 계약 35~44행과 맞다. 시계는 플랫폼 `fakeClock`, 정본 예와 다른 시각이다.
+- 단언 방식: 모든 응답을 목록 전체·순서·칸 셋·`absorbed_orders`까지 `toEqual`로 본다. 빈 목록(경계 0)·T5-③ 101→100(잘린 것이 응답 문자열에 없음까지)·T5-② 100 + 1. 정렬은 무작위 UUID라 삽입 순서와 다르다. T1-⑥은 가장 늦은 만료 행을 가운데 둬 첫·마지막 행만 보는 구현을 막는다.
+- 입력: 빈 값·공백만·칸 없음·UUID 아님·뒤 글자 붙음(대표·흡수 각각), 같은 값·대소문자만 다름·공백만 다름이 `INVALID_ARGUMENT`이고 세 포트 호출 0이며, 올바른 입력에서는 호출 수 감싸기가 실제로 센다는 T6-③이 있어 늘 0인 감싸기로 거짓 통과하지 않는다. 대문자·공백 입력이 소문자와 같은 답(T6-④).
+- 장애 주입: 여섯 지점 각각 `INTERNAL`·`OK` 아님, 응답에 두 계정 ID가 소문자·대문자 어느 쪽으로도 없음(`toLowerCase` 비교), `onError`는 `CheckAccountMerge`로 한 번에 던진 오류 그대로. T7-③이 후보가 없으면 세션 저장소가 던지게 해도 `OK`라서 불필요한 호출을 막는다. 통합 ⑤⑥은 끊김과 되돌림(이름 복구, 키 삭제 뒤 `OK` 재확인)을 둘 다 단언하고, ⑤는 `finally`로 테이블 이름을 되돌린다.
+- 짝 가짜: `MemoryAccountMergeReads`는 T8(메모리)과 T9(PostgreSQL)가 같은 `accountMergeReadsContract`를 돈다(이름의 번호만 다름). 세션 저장소는 inventory의 `MemoryPurchaseSessionStore`(Redis 짝은 `purchase-session-cases.ts` 계약), 읽기 감싸기들은 포트를 `implements`한 얇은 감싸기라 진짜 메모리 짝을 그대로 부른다. 업무 로직(도메인·유스케이스·받는 층)은 진짜, 실제 grpc-js 포트(`// real-time:` 표기, 루프백 빈 포트). 고정 대기·`skip`·`.only`·`as any` 없음, `as Parameters<…>` 한 곳은 계약 JSON 형 맞춤(identity 클라이언트와 같은 꼴).
+- 기준 트리 실패 확인(§8.6 7): T1~T9는 모듈 없음이라 실패 증명으로 세지 않고, 실패 증명을 T10 ①~⑦(실제 `start()`가 모든 호출에 `UNIMPLEMENTED`, 심기는 통과)·T11(`indexOf` -1 단언)·T12(`existsSync` 거짓 등)로 했다. 내가 T11·T12를 돌려 4개 모두 단언 실패임을 확인했다. T10 ②·⑥은 구현 전에는 기준 단언(날 응답)에서 먼저 실패해 identity 클라이언트·WRONGTYPE 분기는 구현 뒤에야 처음 돈다 — 시험 담당이 스스로 밝혔고 계획대로라 문제 삼지 않는다.
+- 정본 대조: 마이그레이션 이름·journal·Squawk 예외(`expiresAt`)·`schema.ts` `index(...).on(t.accountId, t.heldAt)`가 D-2 (가)와 맞고, 번호가 바뀌면 `STEM`과 파일 이름을 함께 고친다고 밝혔다. 통합 시험이 쓰는 도구(`readMigrationFiles`의 `name`·`statements`·`noTransaction`, `ensureMonthlyPartitions(database, clock, spec)`, `ensureSeatHoldPartitions`·`pgCodesOf` 내보내기)는 모두 실제 시그니처와 맞다. T9는 구현이 없어 아직 한 번도 돌지 않았다(심기 SQL은 T10이 같은 꼴로 실제 DB에서 통과시켰다). 구현 담당이 처음 돌릴 때 시험이 틀렸다고 판단되면 '시험 이의'로 올리고 시험 파일을 고치지 않는다.
+- 이름·장부: 52개 시험 줄이 모두 `F-05-11-merge-purchase T<n>-<원문자> I-T31`이고 I-T31 바로 뒤에 원문자가 붙지 않는다(계약 짝은 `id()`로 T8·T9 번호). 같은 원문자를 쓴 같은 판정의 둘째 시험(T1-⑥·T2-⑧·T4-④·T5-③·T7-①)은 이름 문구가 달라 겹치지 않는다. `node tools/ci/ledger.mjs --batch F-05-11 --require` 통과.
+- T11은 소스 문자열 검사지만 T10(실제 `start()`)과 짝이고, 도구 확인(`insideDatabaseBlock`을 이미 아는 두 등록으로 검증)과 `err` 칸 정규식이 ticket 묶음 RV-04 교훈을 반영했다.
+
+**판정**: 고칠 것 1(중간 RV-01) + 권장 낮음 RV-02, 기록 몫 RV-03, RV-04는 선택. RV-01(과 권장하면 RV-02)을 시험 담당이 `Fix-By: test`로 고치고, 고친 시험이 기준 트리에서 모듈 없음 말고 쓸모 있는 단언을 하는지(기대 목록이 틀린 구현 — 계정마다 100, `since` 0 — 에서 실패하는지) 리뷰가 확인한 뒤 고정한다. 그 밖의 M1~M19는 모두 잡힌다.
+
 ### 구현 리뷰
 
 (구현 리뷰 담당이 채운다. 지적 표, '확인했으나 문제 없음' 목록, '판정' 줄. 회차·반영·다시 보기는 이 아래 `####` 제목으로 적는다.)
