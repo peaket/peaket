@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
@@ -31,8 +31,10 @@ import {
   demoPortEnvOverrides,
   demoPostgresObjects,
   demoSecrets,
+  demoTopics,
   demoValkeyObjects,
 } from './demo-objects.mjs';
+import { V1_KAFKA_TOPICS, kafkaTopicArgs } from './v1-objects.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const GATEWAY_DIR = join(REPO, 'deploy', 'gateways');
@@ -438,4 +440,80 @@ test('W12S-03 ④ 예전 데모 상수 값이 오버레이 폴더·데모 이미
   const unpadded = OLD_DEMO_KEY.replace(/=+$/, '');
   const hits = files.filter((f) => readFileSync(join(REPO, f), 'utf8').includes(unpadded));
   assert.deepEqual(hits, [], `예전 데모 상수 값이 남은 파일: ${hits.join(', ')}`);
+});
+
+// ─── F-06-1 RECLASS 남은 몫(계획 docs/review/plans/F-06-1.md §12.3 ①~③·§12.5, ADR-0421 결정 4) ───
+// 알림 kind 한 줄기(identity 사건 → Kafka → core 알림, 병합 통지 gRPC)가 데모 무대에서 늘 갖춰야 하는 값을 무대 없이 본다.
+// 차트 값은 demo 명령(cluster.mjs demo)과 같은 차례로 겹친다: 차트 기본 → deploy/workloads/<이름>/values.yaml → 데모 오버레이.
+
+/** Helm 값 겹치기: 맵은 칸마다 깊게 합치고, 목록·글·수는 뒤 값이 이긴다. null은 그 칸을 지운다 */
+function helmMerge(base, over) {
+  if (over === undefined) return base;
+  if (!isMap(base) || !isMap(over)) return over;
+  const out = { ...base };
+  for (const [k, v] of Object.entries(over)) {
+    if (v === null) delete out[k];
+    else out[k] = helmMerge(base[k], v);
+  }
+  return out;
+}
+const isMap = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+/** demo가 워크로드 하나에 넘기는 최종 차트 값 */
+function demoChartValues(workload) {
+  const layers = [join(REPO, 'deploy', 'charts', 'peaket-service', 'values.yaml'), join(REPO, 'deploy', 'workloads', workload, 'values.yaml'), join(REPO, DEMO_OVERLAY_DIR, `${workload}.yaml`)];
+  return layers.filter((f) => existsSync(f)).reduce((acc, f) => helmMerge(acc, parseYaml(readFileSync(f, 'utf8')) ?? {}), {});
+}
+
+test('I-T34 ② 데모 Kafka 토픽에 identity.login-methods-changed·identity.accounts-merged가 있고 v1 무대 목록은 그대로다', () => {
+  const topics = demoTopics();
+  for (const topic of ['identity.login-methods-changed', 'identity.accounts-merged']) {
+    assert.ok(topics.includes(topic), `데모 토픽에 ${topic}가 없다(로컬 Kafka는 토픽 자동 생성을 끈다, 계획 §12.3 ②)`);
+    assert.ok(!V1_KAFKA_TOPICS.includes(topic), `v1 무대 목록(V1_KAFKA_TOPICS)에 ${topic}를 더했다(데모 목록에만 더한다)`);
+  }
+  for (const topic of V1_KAFKA_TOPICS) assert.ok(topics.includes(topic), `데모 토픽에서 v1 무대 토픽 ${topic}가 빠졌다`);
+  assert.equal(new Set(topics).size, topics.length, '데모 토픽이 겹친다');
+  // demo는 토픽마다 kafkaTopicArgs로 만들기 인자를 짓는다(cluster.mjs demoKafka). 데모 토픽 모두에 인자가 나와야 무대에 실제로 생긴다
+  for (const topic of topics) {
+    const args = kafkaTopicArgs(topic);
+    assert.equal(args[args.indexOf('--topic') + 1], topic, `${topic}의 만들기 인자`);
+    assert.ok(args.includes('--if-not-exists'), `${topic}를 두 번 만들 때 실패한다`);
+  }
+});
+
+test('N-T23 ⑦ 데모 core-svc 워크로드는 gRPC 50051을 서비스 포트로 연다', () => {
+  // demo-status·안내가 보는 데모 워크로드 표: gRPC를 여는 다른 서비스(identity·ticket·trust)와 같은 꼴로 적는다
+  const core = DEMO_WORKLOADS.find((w) => w.name === 'core-svc');
+  assert.ok(core, 'DEMO_WORKLOADS에 core-svc가 없다');
+  assert.deepEqual((core.extraPorts ?? []).filter((p) => p.name === 'grpc'), [{ name: 'grpc', port: 50051 }], 'DEMO_WORKLOADS core-svc 줄에 grpc 50051이 없다(계획 §12.5)');
+  // demo가 차트에 넘기는 값도 같은 포트를 Service·컨테이너 포트로 연다(차트 peaket.extraPorts)
+  const values = demoChartValues('core-svc');
+  assert.ok((values.service?.extraPorts ?? []).some((p) => p.name === 'grpc' && Number(p.port) === 50051), `core-svc 차트 값의 service.extraPorts에 grpc 50051이 없다: ${JSON.stringify(values.service?.extraPorts)}`);
+  // core가 듣는 업무 gRPC 포트(PEAKET_GRPC_PORT, 없으면 공용 설정 기본 50051)와 identity가 병합 확인·병합 통지에 부르는 주소의 포트가 같다
+  const listen = values.env?.PEAKET_GRPC_PORT ?? values.service?.env?.PEAKET_GRPC_PORT ?? '50051';
+  assert.equal(String(listen), '50051');
+  assert.equal(demoChartValues('identity-svc').env?.PEAKET_CORE_GRPC_URL, 'core-svc.core.svc.cluster.local:50051');
+});
+
+test('I-T34 ③ 데모 identity 값은 Outbox 릴레이를 켠다', () => {
+  const values = demoChartValues('identity-svc');
+  const relay = values.outboxRelay ?? {};
+  assert.equal(relay.enabled, true, '데모 identity 값의 outboxRelay.enabled가 참이 아니다(identity 사건이 Kafka로 나가지 않는다, 계획 §12.3 ①)');
+  assert.equal(relay.replicas, 1, '데모 릴레이 복제 수(계획 §12.3 ①: 복제 1)');
+  assert.ok((relay.command ?? []).some((a) => String(a).endsWith('dist/relay.js')), `릴레이 명령이 dist/relay.js가 아니다: ${JSON.stringify(relay.command)}`);
+  // 릴레이 파드가 envFrom으로 받는 Secret은 데모가 core 네임스페이스에 만드는 것뿐이다(운영 이름 identity-svc-relay-secrets는 데모에 없다)
+  const coreSecrets = demoSecretsOf().filter((s) => s.metadata.namespace === 'core');
+  const refs = [values.secretEnvFrom, relay.secretEnvFrom].filter((r) => typeof r === 'string' && r !== '');
+  for (const ref of refs) assert.ok(coreSecrets.some((s) => s.metadata.name === ref), `릴레이가 받는 Secret ${ref}를 데모가 만들지 않는다`);
+  // 릴레이가 시작에 요구하는 주소 셋(packages/platform relay-process loadOutboxRelayProcessConfig)이 값이나 그 Secret에 있다. PEAKET_POD는 차트가 준다
+  const provided = new Map([
+    ...Object.entries(values.env ?? {}),
+    ...Object.entries(relay.env ?? {}),
+    ...refs.flatMap((ref) => Object.entries(coreSecrets.find((s) => s.metadata.name === ref)?.stringData ?? {})),
+  ]);
+  for (const name of ['PEAKET_OUTBOX_DATABASE_URL', 'PEAKET_MAINTENANCE_DATABASE_URL', 'PEAKET_KAFKA_BROKERS']) {
+    const v = provided.get(name);
+    assert.ok(typeof v === 'string' && v.trim() !== '', `데모 identity 릴레이에 ${name}가 없다`);
+  }
+  assert.match(provided.get('PEAKET_KAFKA_BROKERS'), /^[a-z0-9.-]+:\d+(,[a-z0-9.-]+:\d+)*$/, 'PEAKET_KAFKA_BROKERS는 호스트:포트 목록이다');
+  assert.match(provided.get('PEAKET_OUTBOX_DATABASE_URL'), /\/peaket_demo_identity(\?|$)/, '릴레이 Outbox 주소가 데모 identity DB가 아니다');
 });
