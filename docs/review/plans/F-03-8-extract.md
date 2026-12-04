@@ -265,7 +265,13 @@
 
 ## 시험 결과
 
-(구현 담당이 채운다)
+**구현(claude-console-F-03-8-rows-impl, 2026-12-05)**: §2.1·§2.2·§2.3 [1]~[3]을 글자 그대로 넣었다. 바꾼 파일은 `tools/ci/release-scope.mjs`(`FEATURE_COUNT` 115), `docs/BUILD_ORDER.md`(F-03-7 뒤 F-03-8 행, 상태 `대기`, OPS-400 꼬리 '맡을 행: F-03-8(…)', F-03-7 비고 '(F-03-8)'), `docs/release/v1-scope.md`(F-03-7 뒤 한 줄, 3·5·19·22줄 개수, §6 법정 목록, §7 115개), `docs/release/v1-scope.json`(`features`의 F-03-8, `frozen` 배열)다. 19줄의 상태 넷은 그날 §2 표(BUILD_ORDER와 같음)로 다시 세었다: 앞 문장의 `동결` 17·`일부 완료` 24·`완료` 28·`대기` 6은 이미 낡아 있었고(넣기 전 15·23·32·5), 넣은 뒤 `동결` 15·`일부 완료` 23·`완료` 32·`대기` 6, 합 76이다. 그 밖에 기능 수 114를 적은 정본·문서는 없었다(`docs/planning`·`docs/release`·`docs/00-summary.md`·`docs/architecture.md`·`docs/BUILD_ORDER.md`·`docs/PROGRESS.md`·`tools/ci/*.mjs`를 찾음).
+
+- `node --test tools/ci/release-scope.test.mjs` → 23개 모두 통과. `node tools/ci/release-scope.mjs --check` → `기능 115개(release 39, gate 0, frozen-local 76), gates 0개, frozen 76개`.
+- `node --test "tools/ci/*.test.mjs"` → 1287개 가운데 통과 1275, 실패 7, 건너뜀 5. 실패는 이 묶음 탓이 아니다: `claude-hooks.test.mjs`의 CH-02 ②·CH-04 ①②·CH-05 ①·CH-12 ①② 여섯(훅 판정이 기대와 다름, 이 묶음 파일을 읽지 않음)과 `gateway-routes.test.mjs`의 D-T42 ①②(저장소 게이트웨이 라우트 생성물의 계약 sha256이 지금 openapi와 다름, `node tools/ci/gateway-routes.mjs --check`도 같은 까닭으로 실패 — develop에서 openapi를 고친 앞 커밋 몫, 이 묶음은 openapi·`deploy/gateways`를 건드리지 않음).
+- `python -I -X utf8 tools/doc-check/check_all.py` → 오류 0, 경고 14(이 묶음 파일에 걸린 경고 없음). `node tools/ci/ledger.mjs --check` → 장부가 맞다(항목 4362개). `node tools/ci/records.mjs --check` → 맞다. `node tools/ci/ledger.mjs --batch F-03-8` → 항목 0개. `node tools/ci/brief.mjs --batch F-03-8 --out <작업 폴더 밖>` → 끝 코드 0.
+- 린트(RECLASS-ROWS §6 8의 명령)를 `tools/ci/release-scope.mjs`에 → 오류 0. `trace-check.mjs`는 `--report`가 필요해 검증 담당 몫으로 둔다.
+- 계획과 다르게 한 곳: 없다(시험 파일은 고치지 않았다).
 
 ## 검증
 
@@ -278,3 +284,4 @@
 | plan | claude-console-F-03-x-extract-plan | claude-opus-5-5 | 2026-12-05T02:05+09:00 | 2026-12-05T02:26+09:00 |
 | test | claude-console-F-03-8-rows-test | claude-opus-5-5 | 2026-12-05T02:40+09:00 | 2026-12-05T02:46+09:00 |
 | review | claude-console-F-03-8-rows-test-review | claude-sonnet-5-5 | 2026-12-05T02:46+09:00 | 2026-12-05T02:47+09:00 |
+| impl | claude-console-F-03-8-rows-impl | claude-opus-5-5 | 2026-12-05T02:47+09:00 | 2026-12-05T03:22+09:00 |
