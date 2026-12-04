@@ -108,7 +108,8 @@ test('F-03-5 T16 1440 데스크톱은 홈 구성을 3열로 그리고 사유를 
   await page.locator('textarea[name="home-reason"], input[name="home-reason"]').fill('겨울 시즌 배너로 바꿉니다');
   await page.getByRole('button', { name: /홈에 게시하기/ }).click();
   await expect.poll(() => puts.length).toBe(1);
-  expect(puts[0].headers['if-match']).toBe('7');
+  // If-Match는 큰따옴표로 감싼 강한 ETag다(openapi IfMatch, 서버 parseIfMatch. TR-01)
+  expect(puts[0].headers['if-match']).toBe('"7"');
   expect(puts[0].body.version).toBe(7);
   expect(puts[0].body.reason).toBe('겨울 시즌 배너로 바꿉니다');
   expect('updatedBy' in puts[0].body).toBe(false);

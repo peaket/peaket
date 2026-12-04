@@ -277,6 +277,8 @@ roles-check는 구현 커밋이 시험 파일(`*.test.*`·`*.spec.*`·`test/`·`
 
 **참고(T17이 드러낼 것으로 보이는 어긋남)**: 콘솔이 If-Match를 따옴표 없이 보낸다(`ifMatchOf` → `7`). 계약 IfMatch와 ops-svc `parseIfMatch`는 따옴표로 감싼 판(`"7"`)만 받아 실제 서버에서 템플릿 승인·고치기·홈 구성 게시가 428일 것이다(T17 ①·③·④·⑤). `apps/console-host/src/**` 고침 몫이다(§3).
 
+**리뷰 반영(TR-01, 2026-12-04 `claude-console-F-03-5-test`)**: 앞 차례 시험 다섯 곳이 따옴표 없는 If-Match를 정답으로 못 박았던 것을, 계약 openapi `IfMatch`와 서버 `parseIfMatch`대로 큰따옴표로 감싼 강한 ETag를 기대하게 고쳤다. 고친 곳은 `apps/console-host/src/pages/notices/model/home-layout.test.mjs`(`ifMatchOf(7)` → `'"7"'`), `notice-actions.test.mjs`(승인·고치기 `'"3"'`, 게시 `'"7"'`), `tools/web-checks/console-notices/notices.spec.mjs`(`'"7"'`)이고 시험 이름은 그대로다. 기준 트리(`b732ba064`)의 `apps/console-host`에서 `node --test src/pages/notices/model/home-layout.test.mjs src/pages/notices/model/notice-actions.test.mjs`를 돌리면 17개 가운데 4개가 실패하고 13개는 통과한다. 실패 넷(T2 상태·If-Match, T7 승인, T8 저장, T2 게시)은 모두 `actual: '7'`·`'3'`, `expected: '"7"'`·`'"3"'`로, 구현 전 화면이 따옴표 없는 값을 보내기 때문이다. `console-notices`(가짜 API Playwright)는 `node --check`만 통과를 확인했고 돌리지 않았다.
+
 ## 리뷰
 
 ### 시험 리뷰(2026-12-04, claude-console-F-03-5-test-review)

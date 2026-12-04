@@ -112,7 +112,8 @@ test('F-03-5 T2 C-T29 홈 구성 상태는 게시 중·예정·끝남·노출 �
     view.themes.map((t) => t.status),
     ['게시 중', '예정'],
   );
-  assert.equal(ifMatchOf(7), '7');
+  // If-Match는 큰따옴표로 감싼 강한 ETag다(openapi IfMatch, 서버 parseIfMatch. TR-01)
+  assert.equal(ifMatchOf(7), '"7"');
 });
 
 test('F-03-5 T11 [ASVS v5.0.0-8.1.2] updatedBy·updatedAt은 보기에는 있고 저장 본문에는 없다', async () => {

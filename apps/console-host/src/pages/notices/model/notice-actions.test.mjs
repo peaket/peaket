@@ -74,7 +74,8 @@ test('F-03-5 T7 [ASVS v5.0.0-3.5.1] 템플릿 승인은 commander가 APPROVAL로
   assert.deepEqual(acts, ['APPROVAL']);
   const posts = api.sent('POST', `/v1/ops/notice-templates/${TEMPLATE.templateId}/approvals`);
   assert.equal(posts.length, 1);
-  assert.equal(posts[0].headers['if-match'], '3');
+  // If-Match는 큰따옴표로 감싼 강한 ETag다(openapi IfMatch, 서버 parseIfMatch. TR-01)
+  assert.equal(posts[0].headers['if-match'], '"3"');
   assert.equal(posts[0].headers['x-reauth-token'], 'tok-approve');
   assert.equal(posts[0].body, undefined, '승인은 본문 없이 머리만 보낸다');
 });
@@ -138,7 +139,7 @@ test('F-03-5 T8 [ASVS v5.0.0-3.5.3] 템플릿 저장은 POST·PATCH에 If-Match�
   assert.equal(updated.kind, 'done');
   const patches = api.sent('PATCH', `/v1/ops/notice-templates/${TEMPLATE.templateId}`);
   assert.equal(patches.length, 1);
-  assert.equal(patches[0].headers['if-match'], '3');
+  assert.equal(patches[0].headers['if-match'], '"3"');
   assert.deepEqual(Object.keys(patches[0].body).sort(), ['texts', 'title']);
 });
 
@@ -175,7 +176,7 @@ test('F-03-5 T2 C-T29 홈 구성 게시는 PUT에 If-Match·버전·사유를 �
   assert.equal(out.kind, 'done');
   const puts = api.sent('PUT', '/v1/ops/home-layout');
   assert.equal(puts.length, 1);
-  assert.equal(puts[0].headers['if-match'], '7');
+  assert.equal(puts[0].headers['if-match'], '"7"');
   assert.equal(puts[0].body.version, 7);
   assert.equal(puts[0].body.reason, '겨울 시즌 배너로 바꿉니다');
   assert.equal('updatedBy' in puts[0].body, false);
