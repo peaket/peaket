@@ -7,7 +7,7 @@
 // - 비밀 값은 여기서 만들지 않는다. cluster.mjs가 이 PC에서 만들어 Secret으로만 넣고 `.cache/peaket-tools/demo-secrets/`에 둔다
 import { createHash } from 'node:crypto';
 import { V1_PORTS, v1EnvFiles } from './v1-stage.mjs';
-import { V1_KAFKA_TOPICS, V1_POSTGRES_TAG, V1_VALKEY_TAG } from './v1-objects.mjs';
+import { DEMO_EXTRA_KAFKA_TOPICS, V1_KAFKA_TOPICS, V1_POSTGRES_TAG, V1_VALKEY_TAG } from './v1-objects.mjs';
 import { demoOriginSecurityPatch, GATEWAY_PROXY_IMAGE, LOCAL_PROXY_CPU_REQUEST } from './gateway-objects.mjs';
 
 export const DEMO_ENV = 'local';
@@ -117,7 +117,8 @@ export const DEMO_IMAGES = Object.freeze({
  */
 export const DEMO_WORKLOADS = Object.freeze([
   { name: 'identity-svc', namespace: 'core', port: 8080, extraPorts: [{ name: 'grpc', port: 50051 }], replicas: 1 },
-  { name: 'core-svc', namespace: 'core', port: 8080, replicas: 1 },
+  // core gRPC는 identity가 병합 확인·흡수 계정 통지(MergeNoticeService)에 부른다(ADR-0421 결정 4). 차트 값(deploy/workloads/core-svc)이 같은 포트를 연다
+  { name: 'core-svc', namespace: 'core', port: 8080, extraPorts: [{ name: 'grpc', port: 50051 }], replicas: 1 },
   { name: 'ops-svc', namespace: 'core', port: 8080, replicas: 1, reused: true },
   { name: 'ticket-svc', namespace: 'ticket', port: 8080, extraPorts: [{ name: 'grpc', port: 50051 }], replicas: 1 },
   { name: 'trust-svc', namespace: 'trust', port: 8080, extraPorts: [{ name: 'grpc', port: 50051 }], replicas: 1 },
@@ -264,9 +265,12 @@ export function demoValkeyObjects() {
   ];
 }
 
-/** 데모의 Kafka 토픽(v1 무대와 같은 목록). 로컬 Kafka는 자동 생성을 끄므로 미리 만든다 */
+/**
+ * 데모의 Kafka 토픽: v1 무대 목록에 identity 알림 사건 둘(로그인 수단 변경·계정 병합)을 더한다(F-06-1, ADR-0421 결정 4).
+ * 데모 identity Outbox 릴레이가 보내고 core 알림 소비자가 읽는다. 로컬 Kafka는 자동 생성을 끄므로 미리 만든다
+ */
 export function demoTopics() {
-  return [...V1_KAFKA_TOPICS];
+  return [...new Set([...V1_KAFKA_TOPICS, ...DEMO_EXTRA_KAFKA_TOPICS])];
 }
 
 /**
@@ -464,6 +468,10 @@ export function demoSecrets(o) {
       // 연계정보·pid HMAC 키(local 전용 설정값 키, 운영은 KMS)
       PEAKET_PID_HMAC_KEY: k.pidHmacKey,
       PEAKET_CI_HMAC_KEY: k.ciHmacKey,
+      // Outbox 릴레이(identity-svc-outbox-relay, 데모 값 outboxRelay)가 받는 Outbox·정비 주소. 데모는 표 소유자인 identity_app 하나로 둘 다 쓴다
+      // (합본의 purchase-relay와 같은 꼴). 운영은 릴레이·정비 역할을 따로 받는다(docs/data.md §4의 7번). 브로커 주소는 값 파일의 outboxRelay.env다
+      PEAKET_OUTBOX_DATABASE_URL: urls.identity,
+      PEAKET_MAINTENANCE_DATABASE_URL: urls.identity,
     }),
     secret('demo-core', 'core', {
       PEAKET_DATABASE_URL: urls.core,

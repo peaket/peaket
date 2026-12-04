@@ -44,11 +44,18 @@ service:
     requests: { cpu: 200m, memory: 384Mi }
     limits: { memory: 768Mi }
 
-# 로컬 데모는 External Secrets·Outbox 릴레이를 쓰지 않는다(서비스 파드 하나로 본다)
+# 로컬 데모는 External Secrets를 쓰지 않는다
 externalSecret:
   enabled: false
+# Outbox 릴레이는 켠다(F-06-1, ADR-0421 결정 4): 로그인 수단 변경·계정 병합·탈퇴 사건이 Kafka를 거쳐 core 알림 소비자에 닿게 한다.
+# 같은 이미지의 dist/relay.js(차트 기본 명령)를 복제 1로 띄운다. Outbox·정비 주소는 demo-identity Secret(서비스 파드와 같은 envFrom)에 있고,
+# 운영 Secret 이름(identity-svc-relay-secrets)은 데모에 없으므로 비운다. 브로커 주소만 릴레이 값으로 준다(서비스 파드에는 주지 않는다)
 outboxRelay:
-  enabled: false
+  enabled: true
+  replicas: 1
+  secretEnvFrom: ""
+  env:
+    PEAKET_KAFKA_BROKERS: peaket-kafka-bootstrap.kafka.svc.cluster.local:9092
 # 데모는 cluster.mjs가 같은 이미지로 마이그레이션을 먼저 돌린다. 차트 Job은 DDL Secret을 요구해 로컬에서 뜨지 않으므로 끈다
 migration:
   enabled: false

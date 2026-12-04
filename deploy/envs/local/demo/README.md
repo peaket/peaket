@@ -37,6 +37,7 @@ bash D:/ticketpass-locks/lock.sh drop docker lane4-BAT-087
 | 로그인 | OIDC | 데모 인증 도우미 | `tools/local/demo-auth.mjs`가 팬 gRPC·관리 공개 API로 쿠키를 만든다 |
 | 첫 관리자·promoter | 초대·승인 | 부트스트랩 예외 | 공개 API가 없다. **감사 기록이 남지 않는다(한계)** |
 | 시드 | 운영 데이터 | `deploy/envs/demo/seed/base.yaml` | 가상 이름·`example.test` 이메일만 쓴다 |
+| identity Outbox 릴레이 | 복제 2, 릴레이·정비 역할 주소를 따로 받는 Secret | 복제 1, `demo-identity`의 `identity_app` 주소 하나로 Outbox·정비를 함께 쓴다 | 로그인 수단 변경·병합·탈퇴 사건이 Kafka를 거쳐 core 알림에 닿아야 한다(F-06-1, ADR-0421 결정 4). 데모는 표 소유자가 앱 사용자다 |
 
 ### 데모 전용 예외(BAT-087 고침, 2026-11-20)
 

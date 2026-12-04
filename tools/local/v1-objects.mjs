@@ -29,6 +29,11 @@ export const V1_HOST_DIRS = Object.freeze({ seatmaps: '/var/local/peaket-v1/seat
  * telemetry.queue는 queue-svc의 관제 1초 대기 집계(F-04-20, FIX-queue-agg-values)를 받는다
  */
 export const V1_KAFKA_TOPICS = Object.freeze(['trade.seats', 'trade.payments', 'trade.settlements', 'trade.orders', 'trade.purchase-sessions', 'identity.accounts-withdrawn', 'telemetry.behavior', 'telemetry.queue', 'control.settings']);
+/**
+ * v1 무대 목록 밖에서 로컬 데모 무대(BAT-087)만 더 만드는 토픽(F-06-1 알림 kind 한 줄기, ADR-0421 결정 4). identity Outbox 릴레이가 보내고
+ * core 알림 소비자가 읽는다(docs/streaming.md §2.6 'core-svc 소비자'). v1 무대 목록(V1_KAFKA_TOPICS)에는 넣지 않는다
+ */
+export const DEMO_EXTRA_KAFKA_TOPICS = Object.freeze(['identity.login-methods-changed', 'identity.accounts-merged']);
 
 /**
  * 토픽별 만드는 설정(F-02-5, ADR-0365 결정 20): control.settings는 키마다 마지막 글만 남기는 압축 토픽이고
@@ -421,10 +426,11 @@ export function v1MigrationJob(service) {
 
 /**
  * Kafka 토픽 하나를 없을 때만 만드는 kubectl 인자(Strimzi 브로커 파드 안의 kafka-topics.sh, 파티션 3·복제 1 [가정])
+ * v1 무대 토픽과 데모 무대만 더 만드는 토픽(DEMO_EXTRA_KAFKA_TOPICS)만 받는다
  * @param {string} topic
  */
 export function kafkaTopicArgs(topic) {
-  if (!V1_KAFKA_TOPICS.includes(topic)) throw new RangeError(`무대 토픽이 아니다: ${topic}`);
+  if (!V1_KAFKA_TOPICS.includes(topic) && !DEMO_EXTRA_KAFKA_TOPICS.includes(topic)) throw new RangeError(`무대 토픽이 아니다: ${topic}`);
   // 도구 JVM은 브로커 컨테이너의 메모리 한도(1Gi)를 함께 쓴다. 기본 힙(256MiB 이상)이면 브로커째 OOMKilled될 수 있어 작게 준다(2026-11-10 v1 무대 올리기에서 겪음)
   const args = ['-n', 'kafka', 'exec', 'peaket-dual-0', '-c', 'kafka', '--', 'env', 'KAFKA_HEAP_OPTS=-Xms32m -Xmx96m', 'bin/kafka-topics.sh', '--bootstrap-server', 'localhost:9092', '--create', '--if-not-exists', '--topic', topic, '--partitions', '3', '--replication-factor', '1'];
   const configs = KAFKA_TOPIC_CONFIGS[topic];
