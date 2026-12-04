@@ -583,6 +583,8 @@ test('LCH-220 ㉖ 이탈 비율은 끝난 홀드 가운데 판매로 끝나지 �
   assert.ok(Number.isNaN(abandonOf(columns, keep, seats, 5)[0]), '시험 안의 셈: 시각 5의 좌석 0은 홀드 중');
   assert.equal(abandonOf(columns, keep, seats, 6)[0], 1, '시험 안의 셈: 시각 6(홀드 끝 시각 포함)의 좌석 0');
   assert.ok(Number.isNaN(abandonOf(columns, keep, seats, 7)[1]), '시험 안의 셈: 시각 7의 좌석 1은 결제 중');
+  // 홀드 없이 결제 중(좌석 5의 시각 0: 결제 시도만 반영, 홀드 수 0)도 끝난 홀드가 없다(시험 리뷰 TR6-04)
+  assert.ok(Number.isNaN(abandonOf(columns, keep, seats, 0)[5]), '시험 안의 셈: 시각 0의 좌석 5는 홀드 없이 결제 중');
 
   const abandonRatios = need('abandonRatios');
   const abandonBucket = need('abandonBucket');
@@ -600,6 +602,9 @@ test('LCH-220 ㉖ 이탈 비율은 끝난 홀드 가운데 판매로 끝나지 �
   near(at6[0], 1, '시각 6의 좌석 0');
   assert.ok(Number.isNaN(at7[1]), `시각 7의 좌석 1(결제 중)은 값이 없어야 하는데 ${at7[1]}`);
   near(at8[1], 0, '시각 8의 좌석 1');
+  // 홀드 없이 결제 중인 좌석은 끝난 홀드 수가 0보다 작아도 값이 없다(끝난 홀드 수 = 0일 때만 값 없음으로 두는 판을 가른다, TR6-04)
+  const at0 = abandonRatios(columns, keep, seats, 0);
+  assert.ok(Number.isNaN(at0[5]), `시각 0의 좌석 5(홀드 없이 결제 중)는 값이 없어야 하는데 ${at0[5]}`);
   // 재생 시각 앞의 사건만 본다: 좌석 7은 시각 3(홀드 끝 둘)에 1, 시각 5(셋째 홀드 뒤 결제 중)에 1(끝난 홀드 둘·판매 0)
   near(abandonRatios(columns, keep, seats, 3)[7], 1, '시각 3의 좌석 7');
   near(at5[7], 1, '시각 5의 좌석 7');

@@ -332,6 +332,7 @@ function nodeJob(job) {
           conflict: stepRows(conflictSteps, ['경합 없음', '경합 1회', '경합 2~3회', '경합 4회 이상']),
           abandon: stepRows(abandonSteps, ['끝난 홀드 없음', '이탈 50% 미만', '이탈 50% 이상 90% 미만', '이탈 90% 이상']),
           empty: Array.from(state, (v) => v === ev.SEAT_STATE.EMPTY),
+          state: Array.from(state),
           mark,
           conflictSteps,
           abandonSteps,
@@ -2129,6 +2130,51 @@ async function stepPlayhead(page, key, now) {
 /** 그림 좌표 seat 칸 가운데의 화소 */
 const seatPixel = (page, grid, seat) => pixelAt(page, seatCenter(grid, seat));
 
+/** 전체 보기에서 seat 칸 상자 전체의 화소(RGBA를 이은 글). 덧그림이 칸 안 어디에 있든 칸이 다르면 글이 다르다(시험 리뷰 TR6-02) */
+async function cellPixels(page, grid, seat) {
+  const box = { x: grid.originX + (seat % grid.columns) * grid.cell, y: grid.originY + Math.floor(seat / grid.columns) * grid.cell, size: grid.cell };
+  return seatCanvas(page).evaluate(
+    (canvas, { x, y, size, width, height }) => {
+      const sx = canvas.width / width;
+      const sy = canvas.height / height;
+      return Array.from(canvas.getContext('2d').getImageData(Math.round(x * sx), Math.round(y * sy), Math.round(size * sx), Math.round(size * sy)).data).join(',');
+    },
+    { ...box, ...MAP },
+  );
+}
+
+// 정본 docs/design/tokens.json의 데이터 시각화 순서 단계 heat.1~3(밝은 화면·어두운 화면). 정본 §2.1: [경합]·[이탈]은 단계마다 heat.1~3을 진하기 차례로 칠한다
+const HEAT = (() => {
+  const tokens = JSON.parse(readFileSync(new URL('../../../docs/design/tokens.json', import.meta.url), 'utf8'));
+  const rgba = (hex) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)).concat(255);
+  return {
+    light: [1, 2, 3].map((k) => rgba(tokens.color.primitive.heat[k].$value)),
+    dark: [1, 2, 3].map((k) => rgba(tokens.color['primitive-dark'].heat[k].$value)),
+  };
+})();
+const luminance = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+/**
+ * 레이어 단계마다 칠할 좌석 하나(P, 경합 표시 없음). 단계 0은 다른 레이어에서 단계 1 이상인 좌석, 단계 1~3은 되도록 다른 레이어에서 단계 0인 좌석이라
+ * 그림이 다른 레이어 색으로 남아 있으면 드러난다(시험 리뷰 TR6-03)
+ */
+function stepSeats(at, steps, other) {
+  return [0, 1, 2, 3].map((step) => {
+    const fits = (seat) => steps[seat] === step && at.mark[seat] === 0 && (step === 0 ? other[seat] >= 1 : true);
+    const preferred = steps.findIndex((_, seat) => fits(seat) && (step === 0 || other[seat] === 0));
+    return preferred >= 0 ? preferred : steps.findIndex((_, seat) => fits(seat));
+  });
+}
+
+/** 그 레이어의 단계 색: 단계 0은 빈 좌석 색, 단계 1~3은 tokens.json heat.1~3(밝은 화면이나 어두운 화면 한 벌)이다 */
+async function expectStepColors(page, grid, seats, emptyColor, label) {
+  await expect.poll(() => seatPixel(page, grid, seats[1]), { message: `${label}: 단계 1 좌석이 다시 칠해진다` }).not.toEqual(emptyColor);
+  const colors = [];
+  for (const seat of seats) colors.push(await seatPixel(page, grid, seat));
+  expect(colors[0], `${label}: 단계 0은 빈 좌석 색이다`).toEqual(emptyColor);
+  expect([HEAT.light, HEAT.dark], `${label}: 단계 1~3 = heat.1~3(진하기 차례) ${JSON.stringify(colors.slice(1))}`).toContainEqual(colors.slice(1));
+}
+
 test('LCH-220 ㉚ 레이어 [상태][경합][이탈]을 고르면 범례와 표가 그 레이어의 정본 집계로 바뀌고 조건은 레이어 값을 바꾸지 않는다', async ({ page }, testInfo) => {
   const { small, seatCount, sections, bounds, at } = layersJob(testInfo, { scan: true });
   const [atP, atQ] = at;
@@ -2153,13 +2199,25 @@ test('LCH-220 ㉚ 레이어 [상태][경합][이탈]을 고르면 범례와 표�
   const S = boxSections(grid, FIT_VIEW, ROWS_8_9, sections);
   expect(S).toEqual([0, 1]);
   expect(outsideOf(sections, S)).toBe(333);
-  // 그림 화소 자리(P, 전체 보기): 모두 빈 좌석이고 경합 표시가 없는 좌석 셋.
-  // zero는 [경합]·[이탈] 모두 단계 0(빈 좌석 색), hotC는 [경합] 단계 1 이상, hotA는 [이탈] 단계 1 이상이다
-  const plain = (seat) => atP.empty[seat] && atP.mark[seat] === 0;
-  const zero = atP.empty.findIndex((_, seat) => plain(seat) && atP.conflictSteps[seat] === 0 && atP.abandonSteps[seat] === 0);
-  const hotC = atP.empty.findIndex((_, seat) => plain(seat) && atP.conflictSteps[seat] >= 1);
-  const hotA = atP.empty.findIndex((_, seat) => plain(seat) && atP.abandonSteps[seat] >= 1);
-  expect([zero, hotC, hotA].every((seat) => seat >= 0), `화소를 볼 좌석이 있다(${zero}, ${hotC}, ${hotA})`).toBe(true);
+  // tokens.json의 heat.1~3은 두 벌 모두 밝기가 단계 차례로 단조다(밝은 화면은 어두워지고 어두운 화면은 밝아진다)
+  expect(HEAT.light.map(luminance).every((v, k, a) => k === 0 || v < a[k - 1]), 'tokens.json 밝은 화면 heat.1~3').toBe(true);
+  expect(HEAT.dark.map(luminance).every((v, k, a) => k === 0 || v > a[k - 1]), 'tokens.json 어두운 화면 heat.1~3').toBe(true);
+  // 빈 좌석 색 기준: P에서 빈 좌석이고 경합 표시가 없으며 두 레이어 모두 단계 0인 좌석
+  const zero = atP.empty.findIndex((empty, seat) => empty && atP.mark[seat] === 0 && atP.conflictSteps[seat] === 0 && atP.abandonSteps[seat] === 0);
+  expect(zero, '빈 좌석 색 기준 좌석이 있다').toBeGreaterThanOrEqual(0);
+  // 단계마다 좌석 하나(시험 리뷰 TR6-03): [경합]의 단계 0 좌석은 [이탈] 단계 1 이상, [이탈]의 단계 0 좌석은 [경합] 단계 1 이상
+  const conflictSeats = stepSeats(atP, atP.conflictSteps, atP.abandonSteps);
+  const abandonSeats = stepSeats(atP, atP.abandonSteps, atP.conflictSteps);
+  expect([...conflictSeats, ...abandonSeats].every((seat) => seat >= 0), `단계마다 칠할 좌석이 있다(${conflictSeats} / ${abandonSeats})`).toBe(true);
+  expect(atP.abandonSteps[conflictSeats[0]]).toBeGreaterThanOrEqual(1);
+  expect(atP.conflictSteps[abandonSeats[0]]).toBeGreaterThanOrEqual(1);
+  // 경합 표시 그림(시험 리뷰 TR6-02): P에서 표시가 있고 Q에서 없는 좌석 m과, P·Q 모두 표시가 없는 좌석 c.
+  // 둘은 P·Q에서 같은 상태이고 [경합] 단계도 같으며 구역 조건 [0, 1] 안이라 끝까지 흐려지지 않는다. 덧그린 자리는 정하지 않고 칸 상자 전체로 견준다
+  const inside = (seat) => S.includes(sections[seat]);
+  const stable = (seat) => atP.state[seat] === atQ.state[seat] && inside(seat);
+  const m = atP.mark.findIndex((mark, seat) => mark === 1 && atQ.mark[seat] === 0 && stable(seat));
+  const c = m < 0 ? -1 : atP.mark.findIndex((mark, seat) => seat !== m && mark === 0 && atQ.mark[seat] === 0 && stable(seat) && atP.state[seat] === atP.state[m] && atP.conflictSteps[seat] === atP.conflictSteps[m]);
+  expect([m, c].every((seat) => seat >= 0), `경합 표시 그림을 볼 좌석이 있다(${m}, ${c})`).toBe(true);
 
   await page.goto('/');
   await choose(page, small);
@@ -2180,31 +2238,36 @@ test('LCH-220 ㉚ 레이어 [상태][경합][이탈]을 고르면 범례와 표�
   // [상태](처음 값): 표 바닥 '경합 표시 좌석' = Node(앞뒤 1초 양 끝 포함), 범례에 '경합 표시(앞뒤 1초)'
   await expectLayer(page, '상태', 'P 처음');
   await expect.poll(() => seatTableValue(page, '경합 표시 좌석'), { message: "[상태] 표 바닥 '경합 표시 좌석'(D16)" }).toBe(atP.marks);
-  expect(await legendTexts(page), '[상태] 범례').toEqual(expect.arrayContaining([CONTENTION_LEGEND]));
+  expect(await legendTexts(page), '[상태] 범례').toEqual(expect.arrayContaining([CONTENTION_LEGEND, '고른 영역']));
   await nextFrames(page);
-  const zeroState = await seatPixel(page, grid, zero);
-  expect([await seatPixel(page, grid, hotC), await seatPixel(page, grid, hotA)], '[상태]에서 빈 좌석 셋은 같은 색이다').toEqual([zeroState, zeroState]);
+  const emptyColor = await seatPixel(page, grid, zero);
+  // 경합 표시는 그림에도 있다: 같은 상태·같은 단계인 m(표시)과 c(표시 없음)의 칸이 다르다(D16, TR6-02)
+  const markedAtP = await cellPixels(page, grid, m);
+  const plainAtP = await cellPixels(page, grid, c);
+  expect(markedAtP, `[상태] P: 경합 표시 좌석 ${m}의 칸은 표시 없는 좌석 ${c}의 칸과 다르다(D16)`).not.toEqual(plainAtP);
 
-  // [경합]: 표·범례가 경합 단계로 바뀌고 그림도 단계 색이다(단계 0은 빈 좌석 색)
+  // [경합]: 표·범례가 경합 단계로 바뀌고 그림도 단계 색이다(단계 0은 빈 좌석 색, 단계 1~3은 heat.1~3)
   await layerButton(page, '경합').click();
   await expectLayer(page, '경합', '[경합] P');
   await expect.poll(() => layerRowsOf(page, LAYER_TABLE.경합), { message: '[경합] 표 = Node P(D17)' }).toEqual(atP.conflict);
   expect(await seatTableValue(page, '경합 표시 좌석'), "[경합] 표 바닥에는 '경합 표시 좌석'이 없다").toBeNull();
   const conflictLegend = await legendTexts(page);
-  expect(conflictLegend, '[경합] 범례 = 단계 이름 넷').toEqual(expect.arrayContaining(CONFLICT_STEPS));
+  expect(conflictLegend, '[경합] 범례 = 단계 이름 넷과 고른 영역').toEqual(expect.arrayContaining([...CONFLICT_STEPS, '고른 영역']));
   for (const label of ABANDON_STEPS) expect(conflictLegend, `[경합] 범례에 [이탈] 단계 '${label}'이 없다`).not.toContain(label);
-  await expect.poll(() => seatPixel(page, grid, hotC), { message: '[경합] 단계 1 이상 좌석은 빈 좌석 색이 아니다(D17)' }).not.toEqual(zeroState);
-  expect(await seatPixel(page, grid, zero), '[경합] 단계 0(경합 없음)은 빈 좌석 색이다').toEqual(zeroState);
+  await expectStepColors(page, grid, conflictSeats, emptyColor, '[경합] P');
+  // 경합 표시는 [상태]에만 덧그린다: [경합]에서 m과 c의 칸은 같다
+  expect(await cellPixels(page, grid, m), `[경합] P: 좌석 ${m}·${c}의 칸이 같다(경합 표시는 [상태]에만)`).toEqual(await cellPixels(page, grid, c));
 
   // [이탈](P)
   await layerButton(page, '이탈').click();
   await expectLayer(page, '이탈', '[이탈] P');
   await expect.poll(() => layerRowsOf(page, LAYER_TABLE.이탈), { message: '[이탈] 표 = Node P(D17)' }).toEqual(atP.abandon);
   const abandonLegend = await legendTexts(page);
-  expect(abandonLegend, '[이탈] 범례 = 단계 이름 넷').toEqual(expect.arrayContaining(ABANDON_STEPS));
+  expect(abandonLegend, '[이탈] 범례 = 단계 이름 넷과 고른 영역').toEqual(expect.arrayContaining([...ABANDON_STEPS, '고른 영역']));
   for (const label of CONFLICT_STEPS) expect(abandonLegend, `[이탈] 범례에 [경합] 단계 '${label}'이 없다`).not.toContain(label);
-  await expect.poll(() => seatPixel(page, grid, hotA), { message: '[이탈] 단계 1 이상 좌석은 빈 좌석 색이 아니다(D17)' }).not.toEqual(zeroState);
-  expect(await seatPixel(page, grid, zero), '[이탈] 단계 0(끝난 홀드 없음)은 빈 좌석 색이다').toEqual(zeroState);
+  await expectStepColors(page, grid, abandonSeats, emptyColor, '[이탈] P');
+  // [경합]의 단계 0 좌석은 [이탈]에서 단계 1 이상이라 다시 칠해졌다(TR6-03)
+  expect(await seatPixel(page, grid, conflictSeats[0]), '[이탈]은 [경합] 색을 쓰지 않는다').not.toEqual(emptyColor);
 
   // [경합]에서 Shift+→로 Q = P + 10초: 표가 그 시각까지 누적한 값으로 바뀐다
   await layerButton(page, '경합').click();
@@ -2217,38 +2280,39 @@ test('LCH-220 ㉚ 레이어 [상태][경합][이탈]을 고르면 범례와 표�
   await expectLayer(page, '이탈', '[이탈] Q');
   await expect.poll(() => layerRowsOf(page, LAYER_TABLE.이탈), { message: '[이탈] 표 = Node Q' }).toEqual(atQ.abandon);
   await expect.poll(() => seatTableValue(page, '구역 조건 밖 좌석')).toBe(0);
+  expect(await legendTexts(page), '구역 조건이 없으면 범례에 흐림이 없다').not.toContain('구역 조건 밖(흐림)');
   await dragMap(page, { x: ROWS_8_9.x0, y: ROWS_8_9.y0 }, { x: ROWS_8_9.x1, y: ROWS_8_9.y1 });
   await expect.poll(() => checkedSections(page), { message: '[이탈]에서도 상자가 구역 조건이 된다' }).toEqual(S);
   await expect.poll(() => seatTableValue(page, '구역 조건 밖 좌석'), { message: "[이탈] 표 바닥 '구역 조건 밖 좌석'" }).toBe(333);
   expect(await layerRowsOf(page, LAYER_TABLE.이탈), '구역 조건은 [이탈] 값을 바꾸지 않는다').toEqual(atQ.abandon);
+  // 구역 조건이 있으면 범례에 '구역 조건 밖(흐림)'(계획 §18.4, 시험 리뷰 TR6-05)
+  expect(await legendTexts(page), "[이탈] 구역 조건: 범례에 '구역 조건 밖(흐림)'").toEqual(expect.arrayContaining(['구역 조건 밖(흐림)', '고른 영역']));
+
+  // 교차 필터의 다른 조건(결과 'HELD')도 레이어 값을 바꾸지 않는다(정본 §2.1, 시험 리뷰 TR6-01). 조건이 실제로 걸렸는지는 요약이 바뀌는지로 먼저 본다
+  const summaryTable = page.getByRole('table', { name: '고른 범위 요약(표로 보기)' });
+  const summaryBefore = await cellsOf(summaryTable);
+  await page.getByRole('region', { name: '교차 필터' }).getByRole('group', { name: '결과', exact: true }).getByRole('checkbox', { name: 'HELD', exact: true }).check();
+  await expect.poll(() => cellsOf(summaryTable), { message: "결과 'HELD' 조건이 요약을 바꾼다" }).not.toEqual(summaryBefore);
+  expect(await layerRowsOf(page, LAYER_TABLE.이탈), "결과 'HELD' 조건은 [이탈] 값을 바꾸지 않는다").toEqual(atQ.abandon);
   // [경합]도 조건과 상관없다
   await layerButton(page, '경합').click();
-  await expectLayer(page, '경합', '[경합] 구역 조건');
-  await expect.poll(() => layerRowsOf(page, LAYER_TABLE.경합), { message: '구역 조건은 [경합] 값을 바꾸지 않는다' }).toEqual(atQ.conflict);
+  await expectLayer(page, '경합', '[경합] 구역·결과 조건');
+  await expect.poll(() => layerRowsOf(page, LAYER_TABLE.경합), { message: '구역·결과 조건은 [경합] 값을 바꾸지 않는다' }).toEqual(atQ.conflict);
 
   // '상태'로 돌아오면 좌석 상태 표가 다시 보이고 바닥 '경합 표시 좌석' = Node Q
   await layerButton(page, '상태').click();
   await expectLayer(page, '상태', '[상태]로 돌아옴');
   await expect.poll(() => seatTableValue(page, '경합 표시 좌석'), { message: "[상태] Q의 '경합 표시 좌석'" }).toBe(atQ.marks);
   await expect.poll(() => seatTableValue(page, '구역 조건 밖 좌석')).toBe(333);
+  // Q에서는 m의 경합 표시가 없다: m의 칸이 P와 다르고 c의 칸과 같으며, c의 칸은 P와 같다(TR6-02)
+  await expect.poll(() => cellPixels(page, grid, m), { message: `[상태] Q: 좌석 ${m}의 경합 표시가 사라진다` }).not.toEqual(markedAtP);
+  expect(await cellPixels(page, grid, c), `[상태] Q: 좌석 ${c}의 칸은 P와 같다`).toEqual(plainAtP);
+  expect(await cellPixels(page, grid, m), `[상태] Q: 좌석 ${m}·${c}의 칸이 같다`).toEqual(plainAtP);
 
-  // 운영 빌드 연구 원천(1차 대역, 좌석 s의 구역 1 + (s mod 3))도 [이탈] 표 = Node(시간창 끝)
-  const research = nodeJob({ kind: 'operating', source: 'RESEARCH', dir: testInfo.outputPath('research'), eventId: EVENT_ID, stages: STAGES });
-  const researchLayers = nodeJob({ kind: 'layers', path: research.path, source: 'RESEARCH', playheads: [600_000] });
-  const [researchEnd] = researchLayers.at;
-  expect(researchLayers.bounds.toMs).toBe(600_000);
-  expect(researchEnd.abandon.filter(([, count]) => count > 0).length, '연구 원천 [이탈]에 단계가 둘 이상').toBeGreaterThan(1);
-  const body = readFileSync(research.path);
-  await page.route('**/v1/ops/research-exports/*', (route) =>
-    route.fulfill({ status: 200, headers: { 'content-type': 'application/vnd.apache.arrow.file', 'cache-control': 'no-store' }, body }),
-  );
-  await page.goto(`/operating.html?event=${EVENT_ID}&export=${EXPORT_ID}`);
-  await expect(page.locator('main#main').getByRole('slider', { name: '재생 위치' })).toBeVisible({ timeout: 60_000 });
-  await pause(page);
-  await stepPlayhead(page, 'End', 600_000);
-  await layerButton(page, '이탈').click();
-  await expectLayer(page, '이탈', '운영 연구 원천');
-  await expect.poll(() => layerRowsOf(page, LAYER_TABLE.이탈), { message: '운영 연구 원천 [이탈] 표 = Node' }).toEqual(researchEnd.abandon);
+  // 좌석맵 [고르기 지우기]로 구역 조건을 지우면 범례의 '구역 조건 밖(흐림)'이 없어진다(TR6-05)
+  await seatRegion(page).getByRole('button', { name: '고르기 지우기', exact: true }).click();
+  await expect.poll(() => checkedSections(page)).toEqual([]);
+  expect(await legendTexts(page), "구역 조건을 지우면 범례에 '구역 조건 밖(흐림)'이 없다").not.toContain('구역 조건 밖(흐림)');
 });
 
 test('FX-T8 ⑬ 레이어 단추는 눌림 상태로 고른 레이어를 알리고 키보드로 바뀌며 [경합]·[이탈]에서도 세 크기 axe 위반이 0이다', async ({ page }, testInfo) => {
@@ -2284,4 +2348,23 @@ test('FX-T8 ⑬ 레이어 단추는 눌림 상태로 고른 레이어를 알리�
       expect(await axeViolations(page), `${label} [${name}]: axe`).toEqual([]);
     }
   }
+
+  // 운영 빌드 연구 원천(1차 대역, 좌석 s의 구역 1 + (s mod 3))도 [이탈] 표 = Node(시간창 끝). WebKit 시간 때문에 ㉚에서 옮겼다(감독 결정, 시험 리뷰 TR6-06)
+  await page.setViewportSize(DESKTOP);
+  const research = nodeJob({ kind: 'operating', source: 'RESEARCH', dir: testInfo.outputPath('research'), eventId: EVENT_ID, stages: STAGES });
+  const researchLayers = nodeJob({ kind: 'layers', path: research.path, source: 'RESEARCH', playheads: [600_000] });
+  const [researchEnd] = researchLayers.at;
+  expect(researchLayers.bounds.toMs).toBe(600_000);
+  expect(researchEnd.abandon.filter(([, count]) => count > 0).length, '연구 원천 [이탈]에 단계가 둘 이상').toBeGreaterThan(1);
+  const body = readFileSync(research.path);
+  await page.route('**/v1/ops/research-exports/*', (route) =>
+    route.fulfill({ status: 200, headers: { 'content-type': 'application/vnd.apache.arrow.file', 'cache-control': 'no-store' }, body }),
+  );
+  await page.goto(`/operating.html?event=${EVENT_ID}&export=${EXPORT_ID}`);
+  await expect(page.locator('main#main').getByRole('slider', { name: '재생 위치' })).toBeVisible({ timeout: 60_000 });
+  await pause(page);
+  await stepPlayhead(page, 'End', 600_000);
+  await layerButton(page, '이탈').click();
+  await expectLayer(page, '이탈', '운영 연구 원천');
+  await expect.poll(() => layerRowsOf(page, LAYER_TABLE.이탈), { message: '운영 연구 원천 [이탈] 표 = Node' }).toEqual(researchEnd.abandon);
 });
