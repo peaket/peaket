@@ -51,6 +51,12 @@
 2. 새 외부 받기(helm 바이너리 또는 `alpine/helm` 이미지, grafana-community 차트)를 허락하는가? 없으면 정적 시험 ⑥①~③까지만 하고 ⑥④는 미실행으로 남긴다.
 3. `grafana/grafana` 10.5.15도 같은 이전 대상일 가능성이 높다(이 묶음은 Tempo만). 별도 묶음으로 할지.
 
+## 감독 결정(2026-12-05)
+
+- **D-1 판**: `grafana-community/helm-charts`의 `tempo-distributed` **4.4.0**(GitHub 릴리스 태그 `tempo-distributed-4.4.0`, 2026-12-04 게시, 감독이 `gh release list -R grafana-community/helm-charts`로 2026-12-05 확인). repoURL `https://grafana-community.github.io/helm-charts`. 위 '대체'의 '판 번호 미확인'은 이 결정으로 닫는다. 시험 ⑥①의 `targetRevision`은 `4.4.0`이다. 값 키는 test·impl이 `gh api "repos/grafana-community/helm-charts/contents/charts/tempo-distributed/values.yaml?ref=tempo-distributed-4.4.0" -H "Accept: application/vnd.github.raw"`(읽기만, 저장하지 않거나 scratchpad에만)로 그 판의 values.yaml을 읽어 맞춘다. 새 차트가 정본이 바라는 Tempo 3.1 Kafka 쓰기 경로를 그리면 정본은 바꾸지 않는다(그때 ADR 없음). 정본과 어긋나 정본을 바꿔야 하면 impl은 멈추고 감독에게 알린다(열린 질문 1의 답).
+- **D-2 ⑥④ helm lint/template**: 로컬에 helm 바이너리·이미지가 없고 새 외부 받기는 이번 갈래에서 하지 않는다. **미실행**으로 남기고 소유자 몫으로 적는다. 정적 검사는 ⑥①~③(node --test)까지다. 완료 정의의 helm 항목은 '미실행 명시'로 갈음한다(열린 질문 2의 답).
+- **D-3**: `grafana/grafana` 10.5.15 차트 이전은 이 묶음 범위 밖이다(감독이 소유자 결정 목록에 올림, 열린 질문 3의 답).
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
