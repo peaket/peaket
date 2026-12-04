@@ -934,6 +934,7 @@
 | R-883 | 수사기관 자료 추출의 자료 주인 identity·purchase에 추출 원천 서버가 없었다 | services/identity-svc·purchase-svc(authority-data 모듈·조립), identity 마이그레이션 0044, tools/ci/squawk-exceptions.json, docs/security/asvs/auth·payment, docs/data.md | 감독 결정대로 시험 먼저(C-T77 ①~④, 단위·짝·통합) 고정한 뒤 구현하고 Docker 통합 시험으로 범위 거르기를 확인 | 통과 |
 | R-884 | F-04-5가 완료인데 장부 범위가 analytics.md 통째라 --require가 실패하고, A-T8 실시간 대조 코드와 장부의 파이썬 시험 읽기가 없었다 | docs/BUILD_ORDER.md(F-04-5 행·OPS-230 줄), services/close-runner/src/realtime-diff.ts·runner.ts, tools/ci/ledger.mjs, data/tests_int/test_metrics_rules.py, docs/review/plans/F-04-5.md, docs/PROGRESS.md | 범위를 자기 항목으로 좁히고 시험 먼저로 대조·도구를 넣음 | 통과 |
 | R-885 | 조사 수집 신호 경보 셋·조사 적재 경보 둘이 규칙·시험 없이 비어 있었고 로컬 Prometheus는 기록 규칙만 실었다 | deploy/platform/observability/alerts, deploy/local/observability.yaml, docs/verification.md, docs/BUILD_ORDER.md | 계획·시험·시험 리뷰·구현을 다른 담당이 맡고 합성 시계열(promtool)로 경계·제외 라벨을 확인 | 통과 |
+| R-886 | 분석·포렌식 두 갈래 권한 분리를 한 ClickHouse에서 교차로 확인하는 시험이 없어 ST-T22 교차 몫(OPS-205)이 남아 있었다 | services/inv-ingest/test-int/st-t22-cross-access.int.test.ts, docs/review/plans/F-04-10-st22.md, docs/BUILD_ORDER.md(OPS-205 줄·F-04-10 행), docs/PROGRESS.md | 시험만 기능으로 교차 거절 통합 시험을 더함 | 통과 |
 
 ## 4. 숫자 일치표
 
