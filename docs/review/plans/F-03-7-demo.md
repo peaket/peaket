@@ -302,6 +302,17 @@
 - TR-03(참고): ST-T14 ④가 한 시험에 단언 다섯 묶음 — 실패 글에 환경이 붙어 허용.
 - TR-04(참고): 정본과 어긋난 단언·[가정] 없음. 설정의 [가정] 두 값(120초·600초)은 한도일 뿐 단언이 아니다.
 
+### 시험 리뷰 2차(claude-console-F-03-7-demo-test-review, 기준 `8d0f75c11`, 2026-12-05 00:33~00:36)
+
+**판정: 고칠 것(시험 담당) 뒤 고정.** `node --test deploy/policies/test/kyverno-policies.test.mjs` 16개 중 새 KV-05 ⑤ (가)~(라) 넷만 실패를 다시 확인했다. kind 사례는 Docker 500 오류로 아무도 돌리지 못했다 — 고정 전에 한 번 돌린다(TR-06의 방향 오류는 kind만 잡는다).
+
+- 확인함: TI-01 `span.badge` 고침은 단언을 약하게 하지 않는다(`AccessReviewPanel.tsx` 배지 모두 `span.badge`). 기존 KV-05 검사 수 단언 이동은 강도가 같다. (나)·(다)·(라)·(가)의 틀린 구현을 잡고, `valueFrom`·`envFrom`·다른 철자를 D-5 범위 밖에 둔 판단이 맞다(철자는 ST-T14 ④가 잡음).
+- **TR-05(중간, Fix-By: test)**: (다) `has(c.env)` 가름 정규식이 `(has(c.env) ? c.env : [])` 같은 같은 뜻의 꼴을 막고, (나) 앞머리 고정도 좁다 → (다)는 가름이 첫 `c.env` 사용보다 앞에 있는지만, (나)는 `variables.allContainers`가 있고 `object.spec.containers`가 따로 없는지로.
+- **TR-06(중간, Fix-By: test)**: (가)가 거부·허용 방향을 보지 않아 평문을 통과시키는 거꾸로 식도 정규식을 통과한다 → 알려진 동치 꼴(거부 목록 `!c.env.exists(e, e.name == 'PEAKET_KAFKA_AUTH' && e.value == 'plaintext')`, 허용 목록 `c.env.all(e, e.name != 'PEAKET_KAFKA_AUTH' || e.value == 'msk-iam')`, `has(c.env)`·`has(e.value)` 가름 앞붙임)로 한정한다. 나머지 방향 오류는 kind 시험이 잡는다.
+- **TR-07(낮음, Fix-By: impl 정본)**: 정책이 못 보는 `valueFrom` 값과, `value` 없는 항목의 `e.value` 평가 오류(스테이징·운영 Fail은 거부, 데모 Ignore는 통과로 갈림)를 `has(e.value)` 가름이나 의도로 정하고 `docs/devops.md` §4.3·`deploy/policies/kyverno/README.md`·ADR-0425 '비는 곳'에 한계로 적는다.
+- **TR-08(낮음, Fix-By: test)**: kind (라)가 사본 정책을 지운 직후라 웹훅 반영 전이면 흔들릴 수 있다 → (라)를 사본 적용 전(맨 앞)으로. 정리·대기·자원 위험은 작다.
+- **TR-09(참고)**: `KV-05`는 장부가 못 찾는 계획 ID다 → `docs/devops.md` 시험 표에 새 줄 `D-T54`(① 정적, ② kind 입장, 연결 ADR-0425·ST-T14 ④)를 두고 시험 이름을 `D-T54 ①(가)~(라)`·`D-T54 ②`로(뒤에 `KV-05 ⑤` 곁들임 가능). **감독 결정: 받는다** — 정본 줄은 구현 담당이, 이름은 시험 담당이 바꾼다(D-T 번호는 합치기 직전 develop에서 다시 본다).
+
 ## 시험 결과
 
 **구현 결과** — 구현 담당(claude-console-F-03-7-demo-impl), 기준 `fbf9cadf7`, 2026-12-04 23:29 ~ 2026-12-05. 결과 문서 `docs/review/browser-check/F-03-7/actual-server-demo.md`.
@@ -326,5 +337,6 @@
 | plan | claude-console-F-03-7-demo-plan | claude-opus-5-5 | 2026-12-04T22:30+09:00 | 2026-12-04T23:01+09:00 |
 | test | claude-console-F-03-7-demo-test | claude-opus-5-5 | 2026-12-04T23:02+09:00 | 2026-12-04T23:25+09:00 |
 | review | claude-console-F-03-7-demo-test-review | claude-sonnet-5-5 | 2026-12-04T23:26+09:00 | 2026-12-04T23:28+09:00 |
+| review | claude-console-F-03-7-demo-test-review | claude-sonnet-5-5 | 2026-12-05T00:33+09:00 | 2026-12-05T00:36+09:00 |
 | impl | claude-console-F-03-7-demo-impl | claude-opus-5-5 | 2026-12-04T23:29+09:00 | 2026-12-05T00:20+09:00 |
 | test | claude-console-F-03-7-demo-test | claude-opus-5-5 | 2026-12-05T00:24+09:00 | 2026-12-05T00:32+09:00 |
