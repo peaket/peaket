@@ -3,16 +3,24 @@
 // 표에는 상태별 좌석 수와 함께 지금 점등한 좌석 수('고른 영역 좌석')를 둔다(정본 §2.3, F-04-17 2차). 상태 행과 종류가 달라 표 바닥(tfoot)에 둔다.
 // F-04-17 3차-가: 끌어서 구역 상자를 고르면 교차 필터 '구역' 조건이 되고(휴대폰은 끌기가 옮기기), 조건 밖 좌석은 흐리게 그린다.
 // 확대·축소·옮기기는 소비자 웹 좌석맵과 같은 규칙이다(docs/frontend.md §5.2). 계산은 src/lib/replay/seat-view.ts에 있다.
+// F-04-17 3차-나: 레이어 [상태][경합][이탈]. [상태]는 경합 표시(앞뒤 1초)를 덧그리고, [경합]·[이탈]은 단계마다 heat.1~3을 칠한다.
+// 범례와 표(표로 보기)는 고른 레이어의 것 하나다. 레이어 값은 재생 시각이 바뀔 때만 다시 센다(정본 §3.4 '레이어 값').
+import { color as dsColor } from '@peaket/ds/tokens';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { SEAT_STATE, type EventColumns } from '../lib/forensics/events.ts';
 import { useLayout } from '../lib/layout.ts';
 import { formatOffset } from '../lib/replay/playback.ts';
 import {
+  abandonRatios,
   cameraLimits,
   centerCamera,
+  conflictCounts,
+  contentionMarks,
   dimmedSeats,
   FIT_CAMERA,
   IDLE_GESTURE,
+  layerBuckets,
+  layerRows,
   PAN_STEP_RATIO,
   panCamera,
   seatGesture,
@@ -27,8 +35,9 @@ import {
   type SeatGestureCommand,
   type SeatGestureInput,
   type SeatGrid,
+  type SeatLayer,
 } from '../lib/replay/seat-view.ts';
-import { seatLegend } from '../lib/replay/table.ts';
+import { seatLegend, type SeatLegendItem } from '../lib/replay/table.ts';
 import { ReplayTable } from './ReplayTable';
 
 // 그림 크기. 기기 화소 배율로 늘리지 않는다(그림 좌표가 곧 캔버스 화소다)
@@ -44,6 +53,23 @@ const COLOR: Record<number, string> = {
 // 조건 밖 좌석은 바탕색을 반투명하게 덮는다. 칸 전체를 덮어 칸 가운데 화소도 바뀌고, 바탕색과 같아지지는 않는다
 const DIM_FILL = 'rgba(23, 26, 33, 0.65)';
 const HIGHLIGHT_STROKE = '#f4f4f5';
+// 경합 표시: 칸 오른쪽 위 삼각형(고른 영역의 굵은 테두리와 모양이 다르다). 크기는 칸 한 변에 대한 비율이다
+const CONTENTION_FILL = '#f4f4f5';
+const CONTENTION_SIZE_RATIO = 0.45;
+// [경합]·[이탈] 단계 색: 단계 0(값 없음)은 빈 좌석 색, 단계 1~3은 데이터 시각화 heat.1~3(그림 바탕이 어두워 다크 화면 값, docs/design/tokens.json)
+const STEP_COLOR: readonly string[] = [COLOR[SEAT_STATE.EMPTY], dsColor.dark['heat-1'], dsColor.dark['heat-2'], dsColor.dark['heat-3']];
+// 좌석맵 표는 고른 레이어의 집계 하나다(정본 §2.3). 표 이름과 첫 열 이름
+const LAYER_TABLE: Record<SeatLayer, { caption: string; header: string; name: string }> = {
+  state: { caption: '좌석 상태 요약(표로 보기)', header: '상태', name: '좌석 상태' },
+  conflict: { caption: '경합 수별 좌석 수(표로 보기)', header: '단계', name: '경합 수' },
+  abandon: { caption: '이탈 비율별 좌석 수(표로 보기)', header: '단계', name: '이탈 비율' },
+};
+const CONTENTION_LEGEND = '경합 표시(앞뒤 1초)';
+const LAYER_BUTTONS: readonly { layer: SeatLayer; label: string }[] = [
+  { layer: 'state', label: '상태' },
+  { layer: 'conflict', label: '경합' },
+  { layer: 'abandon', label: '이탈' },
+];
 const BOX_STROKE = '#7aa7ff';
 const BOX_FILL = 'rgba(122, 167, 255, 0.15)';
 const ARROW_PAN: Record<string, { dx: number; dy: number }> = {
@@ -79,6 +105,49 @@ function drawPattern(ctx: CanvasRenderingContext2D, pattern: string, x: number, 
     ctx.stroke();
   }
   ctx.restore();
+}
+
+/** 경합 표시를 칸 상자 안 오른쪽 위에 덧그린다 */
+function drawContentionMark(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
+  const size = Math.max(1, Math.round(Math.min(w, h) * CONTENTION_SIZE_RATIO));
+  ctx.fillStyle = CONTENTION_FILL;
+  ctx.beginPath();
+  ctx.moveTo(x + w - size, y);
+  ctx.lineTo(x + w, y);
+  ctx.lineTo(x + w, y + size);
+  ctx.closePath();
+  ctx.fill();
+}
+
+type StepRow = { label: string; count: number };
+/** 고른 레이어의 그림 값. [상태]는 경합 표시 좌석, [경합]·[이탈]은 좌석마다 단계와 단계별 좌석 수다 */
+type LayerView =
+  | { layer: 'state'; marks: Uint8Array; markCount: number }
+  | { layer: 'conflict' | 'abandon'; buckets: Uint8Array; rows: StepRow[] };
+
+/**
+ * 고른 레이어의 값을 재생 시각이 바뀔 때만 센다(정본 §3.4 '레이어 값'). 레이어 값은 조건과 상관없이 버리지 않은 사건 전체(keep)로 센다.
+ * [상태]에서 매 재생 시각 드는 일은 앞뒤 1초 행만 보는 경합 표시뿐이고, [경합]·[이탈]의 전 행 셈은 그 레이어를 골랐을 때만 한다
+ */
+function useLayerView(layer: SeatLayer, columns: EventColumns, keep: Uint8Array, seatCount: number, playheadMs: number): LayerView {
+  return useMemo(() => {
+    if (layer === 'state') {
+      const marks = contentionMarks(columns, keep, seatCount, playheadMs);
+      return { layer, marks, markCount: marks.reduce((sum, mark) => sum + mark, 0) };
+    }
+    const values = layer === 'conflict' ? conflictCounts(columns, keep, seatCount, playheadMs) : abandonRatios(columns, keep, seatCount, playheadMs);
+    return { layer, buckets: layerBuckets(layer, values), rows: layerRows(layer, values) };
+  }, [layer, columns, keep, seatCount, playheadMs]);
+}
+
+type LegendItem = { label: string; background: string; pattern?: string };
+/** 고른 레이어의 범례(글자로 적는다, 정본 §2.1). [상태]는 네 상태와 경합 표시, [경합]·[이탈]은 단계 넷이다 */
+function layerLegend(view: LayerView, states: readonly SeatLegendItem[]): LegendItem[] {
+  if (view.layer !== 'state') return view.rows.map((row, bucket) => ({ label: row.label, background: STEP_COLOR[bucket] }));
+  const items: LegendItem[] = states.map((item) => ({ label: item.label, background: COLOR[item.state] ?? COLOR[SEAT_STATE.EMPTY], pattern: item.pattern }));
+  // 경합 표시 견본: 빈 좌석 칸 오른쪽 위 삼각형
+  items.push({ label: CONTENTION_LEGEND, background: `linear-gradient(225deg, ${CONTENTION_FILL} 40%, ${COLOR[SEAT_STATE.EMPTY]} 40%)` });
+  return items;
 }
 
 /** 화면 좌표를 그림 좌표로 바꾼다(캔버스 테두리 상자 비율) */
@@ -130,6 +199,8 @@ export function SeatReplay({
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const gesture = useRef(IDLE_GESTURE);
   const [preview, setPreview] = useState<SeatBox | null>(null);
+  const [layer, setLayer] = useState<SeatLayer>('state');
+  const layerView = useLayerView(layer, columns, keep, seatCount, playheadMs);
   const legend = useMemo(() => seatLegend(), []);
   const highlighted = useMemo(() => new Set(highlight), [highlight]);
   const grid = useMemo(() => seatGrid(seatCount, WIDTH, HEIGHT), [seatCount]);
@@ -171,14 +242,21 @@ export function SeatReplay({
       const y = Math.round(top);
       const w = Math.round(left + size) - x;
       const h = Math.round(top + size) - y;
-      const value = state[seat] ?? SEAT_STATE.EMPTY;
-      ctx.fillStyle = COLOR[value] ?? COLOR[SEAT_STATE.EMPTY];
-      ctx.fillRect(x, y, w, h);
-      drawPattern(ctx, patternOf.get(value) ?? 'solid', x, y, Math.min(w, h));
+      // 그리기 차례: 레이어 색 → [상태]의 무늬 → 흐림 → [상태]의 경합 표시 → 고른 영역 테두리(계획 §18.4)
+      if (layerView.layer === 'state') {
+        const value = state[seat] ?? SEAT_STATE.EMPTY;
+        ctx.fillStyle = COLOR[value] ?? COLOR[SEAT_STATE.EMPTY];
+        ctx.fillRect(x, y, w, h);
+        drawPattern(ctx, patternOf.get(value) ?? 'solid', x, y, Math.min(w, h));
+      } else {
+        ctx.fillStyle = STEP_COLOR[layerView.buckets[seat]];
+        ctx.fillRect(x, y, w, h);
+      }
       if (dimmed[seat] === 1) {
         ctx.fillStyle = DIM_FILL;
         ctx.fillRect(x, y, w, h);
       }
+      if (layerView.layer === 'state' && layerView.marks[seat] === 1) drawContentionMark(ctx, x, y, w, h);
       if (highlighted.has(seat) && w >= 2) {
         ctx.strokeStyle = HIGHLIGHT_STROKE;
         ctx.lineWidth = 2;
@@ -199,7 +277,7 @@ export function SeatReplay({
       ctx.strokeRect(x, y, w, h);
       ctx.restore();
     }
-  }, [state, seatCount, legend, highlighted, grid, camera, dimmed, preview]);
+  }, [state, seatCount, legend, highlighted, grid, camera, dimmed, preview, layerView]);
 
   // 휠은 포인터 자리를 기준으로 확대·축소한다. 전체 보기에서 축소 쪽이면 막지 않아 페이지가 스크롤된다(React onWheel로는 막지 못한다)
   useEffect(() => {
@@ -251,6 +329,15 @@ export function SeatReplay({
     updateCamera((current) => panCamera(current, step.dx, step.dy, grid));
   };
 
+  // 표 몸통은 고른 레이어의 집계, 바닥은 어느 레이어든 '고른 영역 좌석'·'구역 조건 밖 좌석'이고 [상태]에만 '경합 표시 좌석'을 더한다(계획 §18.4)
+  const tableRows: StepRow[] =
+    layerView.layer === 'state' ? legend.map((item) => ({ label: item.label, count: counts[item.state] ?? 0 })) : layerView.rows;
+  const tableFoot: StepRow[] = [
+    { label: '고른 영역 좌석', count: highlighted.size },
+    { label: '구역 조건 밖 좌석', count: dimCount },
+  ];
+  if (layerView.layer === 'state') tableFoot.push({ label: '경합 표시 좌석', count: layerView.markCount });
+
   const help =
     layout === 'phone'
       ? '끌어서 옮깁니다. 누르면 그 자리를 가운데로 옮깁니다'
@@ -263,6 +350,19 @@ export function SeatReplay({
           좌석 리플레이
         </h2>
         <span className="mono t-sm">{formatOffset(playheadMs)}</span>
+        <div className="seg" role="group" aria-label="레이어">
+          {LAYER_BUTTONS.map((item) => (
+            <button
+              key={item.layer}
+              className="seg-item"
+              type="button"
+              aria-pressed={layer === item.layer}
+              onClick={() => setLayer(item.layer)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
         <div className="actions" role="group" aria-label="좌석맵 확대·축소">
           <button
             className="icon-btn icon-btn-sm"
@@ -302,7 +402,7 @@ export function SeatReplay({
             width={WIDTH}
             height={HEIGHT}
             role="img"
-            aria-label={`좌석 리플레이. ${formatOffset(playheadMs)}의 좌석 상태입니다. 빈 좌석 ${counts[SEAT_STATE.EMPTY]}석, 홀드 ${counts[SEAT_STATE.HELD]}석, 결제 중 ${counts[SEAT_STATE.PAYING]}석, 판매 ${counts[SEAT_STATE.SOLD]}석.`}
+            aria-label={`좌석 리플레이. ${formatOffset(playheadMs)}의 ${LAYER_TABLE[layer].name}입니다. ${tableRows.map((row) => `${row.label} ${row.count}석`).join(', ')}.`}
             style={{ display: 'block', width: '100%', height: 'auto', borderRadius: 6, touchAction: 'none' }}
             onPointerDown={onPointer('down')}
             onPointerMove={onPointer('move')}
@@ -314,18 +414,12 @@ export function SeatReplay({
           {help}
         </p>
         <div className="row wrap" style={{ gap: 12 }}>
-          {legend.map((item) => (
-            <span key={item.state} className="row t-xs muted" style={{ gap: 5 }}>
+          {layerLegend(layerView, legend).map((item) => (
+            <span key={item.label} className="row t-xs muted" style={{ gap: 5 }}>
               <span
                 aria-hidden="true"
                 data-pattern={item.pattern}
-                style={{
-                  width: 12,
-                  height: 12,
-                  borderRadius: 2,
-                  border: '1px solid var(--border)',
-                  background: COLOR[item.state] ?? COLOR[SEAT_STATE.EMPTY],
-                }}
+                style={{ width: 12, height: 12, borderRadius: 2, border: '1px solid var(--border)', background: item.background }}
               />
               {item.label}
             </span>
@@ -348,16 +442,13 @@ export function SeatReplay({
           ) : null}
         </div>
         <ReplayTable
-          caption="좌석 상태 요약(표로 보기)"
+          caption={LAYER_TABLE[layer].caption}
           columns={[
-            { key: 'label', label: '상태', value: (row: { label: string }) => row.label },
-            { key: 'count', label: '좌석 수', value: (row: { count: number }) => row.count.toLocaleString('ko-KR') },
+            { key: 'label', label: LAYER_TABLE[layer].header, value: (row: StepRow) => row.label },
+            { key: 'count', label: '좌석 수', value: (row: StepRow) => row.count.toLocaleString('ko-KR') },
           ]}
-          rows={legend.map((item) => ({ label: item.label, count: counts[item.state] ?? 0 }))}
-          foot={[
-            { label: '고른 영역 좌석', count: highlighted.size },
-            { label: '구역 조건 밖 좌석', count: dimCount },
-          ]}
+          rows={tableRows}
+          foot={tableFoot}
         />
       </div>
     </section>

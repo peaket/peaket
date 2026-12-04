@@ -35,7 +35,8 @@ export function checkpointIntervalMs(windowMs: number, seatCount: number, budget
   return Math.max(1_000, ceilPositive(raw) * 1_000);
 }
 
-function applyEvent(state: Uint8Array, columns: EventColumns, index: number): void {
+/** 사건 하나의 좌석 상태 바꾸기. 좌석맵 [이탈] 셈(src/lib/replay/seat-view.ts)도 같은 규칙을 쓴다(정본 §3.4 '레이어 값') */
+export function applyEvent(state: Uint8Array, columns: EventColumns, index: number): void {
   const seat = columns.seat[index];
   if (seat === NO_SEAT || seat >= state.length) return;
   const kind = columns.kind[index];

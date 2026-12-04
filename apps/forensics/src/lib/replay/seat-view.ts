@@ -1,8 +1,9 @@
 // F-04-17 좌석맵 replay 변형의 보기 계산(격자·카메라·구역 상자·흐림·몸짓). 정본: docs/features/forensic-replay.md §2.1 '좌석맵 replay 변형'·§2.3 끌기·누르기,
 // 확대 값은 docs/frontend.md §5.2 '두 단계 그리기'. 공개 인터페이스는 계획 docs/review/plans/F-04-17.md §18.4다.
 // 좌표는 모두 그림 좌표(그림 크기 880×520)이고, 화면 점 = 그림 점 × 배율 + 이동이다. DOM·React를 쓰지 않아 두 빌드가 함께 쓴다.
-// 레이어([상태][경합][이탈]) 값은 3차-나 몫이라 아직 없다.
-import type { EventColumns } from '../forensics/events.ts';
+// 레이어([상태][경합][이탈]) 값은 정본 §3.4 '레이어 값'이다(F-04-17 3차-나).
+import { applyEvent } from '../forensics/checkpoint.ts';
+import { EVENT_KIND, RESULT, SEAT_STATE, type EventColumns } from '../forensics/events.ts';
 
 const NO_SEAT = 0xffffffff;
 const EPS = 1e-9;
@@ -262,4 +263,128 @@ export function seatGesture(state: SeatGestureState, input: SeatGestureInput, mo
   if (!state.moved) return { state: next, commands: [{ type: 'press', x: state.start.x, y: state.start.y }] };
   if (mode === 'box') return { state: next, commands: [{ type: 'box', box: { x0: state.start.x, y0: state.start.y, x1: input.x, y1: input.y } }] };
   return { state: next, commands: [] };
+}
+
+// ─── 레이어(정본 §3.4 '레이어 값'). 레이어 값은 교차 필터·구간·후보 고르기와 상관없이 버리지 않은 사건 전체(keep)로 센다 ───
+
+export type SeatLayer = 'state' | 'conflict' | 'abandon';
+export type LayerBucket = 0 | 1 | 2 | 3;
+
+/** 경합 표시의 앞뒤 폭(정본 §3.4 [가정], 양 끝 포함) */
+const CONTENTION_WINDOW_MS = 1_000;
+
+/** 좌석이 있고 버리지 않은 행 가운데 결과가 CONFLICT인 HOLD_TRY인가 */
+function isConflictTry(columns: EventColumns, keep: Uint8Array, index: number, seatCount: number): boolean {
+  const seat = columns.seat[index];
+  return (
+    keep[index] === 1 &&
+    columns.kind[index] === EVENT_KIND.HOLD_TRY &&
+    columns.result[index] === RESULT.CONFLICT &&
+    seat !== NO_SEAT &&
+    seat < seatCount
+  );
+}
+
+/** 시각이 target 이상인 첫 행(사건 시각은 비내림차순이다) */
+function firstAtOrAfter(times: Int32Array, target: number): number {
+  let low = 0;
+  let high = times.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (times[mid] < target) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+/** 재생 시각 앞뒤 1초(양 끝 포함) 안에 경합이 난 좌석이 1이다. 시각으로 찾은 뒤 그 2초 행만 본다 */
+export function contentionMarks(columns: EventColumns, keep: Uint8Array, seatCount: number, playheadMs: number): Uint8Array {
+  const out = new Uint8Array(seatCount);
+  const until = playheadMs + CONTENTION_WINDOW_MS;
+  const times = columns.t_ms;
+  for (let i = firstAtOrAfter(times, playheadMs - CONTENTION_WINDOW_MS); i < times.length && times[i] <= until; i += 1) {
+    if (isConflictTry(columns, keep, i, seatCount)) out[columns.seat[i]] = 1;
+  }
+  return out;
+}
+
+/** [경합]: 재생 시각까지(그 시각 포함) 좌석마다 결과가 CONFLICT인 HOLD_TRY 수 */
+export function conflictCounts(columns: EventColumns, keep: Uint8Array, seatCount: number, playheadMs: number): Uint32Array {
+  const out = new Uint32Array(seatCount);
+  const times = columns.t_ms;
+  for (let i = 0; i < times.length && times[i] <= playheadMs; i += 1) {
+    if (isConflictTry(columns, keep, i, seatCount)) out[columns.seat[i]] += 1;
+  }
+  return out;
+}
+
+/**
+ * [이탈]: 재생 시각까지 체크포인트와 같은 좌석 상태 바꾸기를 처음부터 적용해 빈 좌석 → 홀드(홀드 수)와 결제 중 → 판매(판매 수)를 센다.
+ * 재생 시각에 홀드·결제 중인 좌석은 그 홀드가 끝나지 않아 1을 뺀다. 비율 = max(0, 끝난 홀드 − 판매) ÷ 끝난 홀드이고, 끝난 홀드가 없으면 NaN이다
+ */
+export function abandonRatios(columns: EventColumns, keep: Uint8Array, seatCount: number, playheadMs: number): Float64Array {
+  const state = new Uint8Array(seatCount);
+  const holds = new Uint32Array(seatCount);
+  const sales = new Uint32Array(seatCount);
+  const times = columns.t_ms;
+  for (let i = 0; i < times.length && times[i] <= playheadMs; i += 1) {
+    const seat = columns.seat[i];
+    if (keep[i] !== 1 || seat === NO_SEAT || seat >= seatCount) continue;
+    const before = state[seat];
+    applyEvent(state, columns, i);
+    const after = state[seat];
+    if (before === SEAT_STATE.EMPTY && after === SEAT_STATE.HELD) holds[seat] += 1;
+    else if (before === SEAT_STATE.PAYING && after === SEAT_STATE.SOLD) sales[seat] += 1;
+  }
+  const out = new Float64Array(seatCount);
+  for (let seat = 0; seat < seatCount; seat += 1) {
+    const holdOpen = state[seat] === SEAT_STATE.HELD || state[seat] === SEAT_STATE.PAYING;
+    const ended = holds[seat] - (holdOpen ? 1 : 0);
+    out[seat] = ended <= 0 ? Number.NaN : Math.max(0, ended - sales[seat]) / ended;
+  }
+  return out;
+}
+
+/** [경합] 단계: 없음(0회)·1회·2~3회·4회 이상(정본 §3.4 [가정]) */
+const CONFLICT_ONCE = 1;
+const CONFLICT_FEW_MAX = 3;
+export function conflictBucket(count: number): LayerBucket {
+  if (count < CONFLICT_ONCE) return 0;
+  if (count === CONFLICT_ONCE) return 1;
+  if (count <= CONFLICT_FEW_MAX) return 2;
+  return 3;
+}
+
+/** [이탈] 단계: 값 없음·50% 미만·50% 이상 90% 미만·90% 이상(정본 §3.4 [가정], d5 §7.17 판매 비율 구역 면 색과 같은 경계) */
+const ABANDON_MID = 0.5;
+const ABANDON_HIGH = 0.9;
+export function abandonBucket(ratio: number): LayerBucket {
+  if (Number.isNaN(ratio)) return 0;
+  if (ratio < ABANDON_MID) return 1;
+  if (ratio < ABANDON_HIGH) return 2;
+  return 3;
+}
+
+/** 범례·표의 단계 이름(정본 §3.4 '레이어 값') */
+const LAYER_LABELS: Record<'conflict' | 'abandon', readonly [string, string, string, string]> = {
+  conflict: ['경합 없음', '경합 1회', '경합 2~3회', '경합 4회 이상'],
+  abandon: ['끝난 홀드 없음', '이탈 50% 미만', '이탈 50% 이상 90% 미만', '이탈 90% 이상'],
+};
+
+/** 좌석마다 그 레이어의 단계(그리기에 쓴다) */
+export function layerBuckets(layer: 'conflict' | 'abandon', values: Uint32Array | Float64Array): Uint8Array {
+  const bucketOf = layer === 'conflict' ? conflictBucket : abandonBucket;
+  const out = new Uint8Array(values.length);
+  for (let seat = 0; seat < values.length; seat += 1) out[seat] = bucketOf(values[seat]);
+  return out;
+}
+
+/** 단계 0~3 차례로 이름과 좌석 수(범례·표로 보기) */
+export function layerRows(
+  layer: 'conflict' | 'abandon',
+  values: Uint32Array | Float64Array,
+): { bucket: LayerBucket; label: string; count: number }[] {
+  const counts = [0, 0, 0, 0];
+  for (const bucket of layerBuckets(layer, values)) counts[bucket] += 1;
+  return LAYER_LABELS[layer].map((label, bucket) => ({ bucket: bucket as LayerBucket, label, count: counts[bucket] }));
 }
