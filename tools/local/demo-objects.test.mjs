@@ -36,8 +36,8 @@ import {
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const GATEWAY_DIR = join(REPO, 'deploy', 'gateways');
-/** backendRef로 설 수 있는 워크로드 이름(계획 §6 DS-03) */
-const ALLOWED_BACKENDS = new Set(['identity-svc', 'core-svc', 'ticket-svc', 'purchase-svc', 'payment-svc', 'queue-svc', 'ops-svc', 'web', 'partner', 'console-host', 'scanner', 'queue-room']);
+/** backendRef로 설 수 있는 워크로드 이름(계획 §6 DS-03). realtime-gw는 gw-fan 좌석 델타 WebSocket 라우트의 백엔드다(ADR-0429 결정 1, F-09-9 시험 이의 TO-01) */
+const ALLOWED_BACKENDS = new Set(['identity-svc', 'core-svc', 'ticket-svc', 'purchase-svc', 'payment-svc', 'queue-svc', 'ops-svc', 'realtime-gw', 'web', 'partner', 'console-host', 'scanner', 'queue-room']);
 /** 게이트웨이 다섯 + console·scanner 앱 호스트(포트는 게이트웨이별) */
 const HOST_KEYS = ['www', 'api', 'queue', 'queue-files', 'partner', 'partner-api', 'ops-api', 'console', 'scanner-api', 'scanner'];
 /** 대기실 정규식 셋(계획 §5 B5·DS-04) */
@@ -103,6 +103,10 @@ test('DS-03 게이트웨이 객체는 실제 서비스 backendRef만 쓰고 gate
     assert.ok(hits.length > 0, `${name} backendRef가 없다`);
     for (const ref of hits) assert.equal(ref.namespace, 'purchase', `${name} backendRef 네임스페이스`);
   }
+  // 좌석 델타 WebSocket은 데모의 realtime-gw 파드(purchase 네임스페이스, docs/devops.md §5.2)로 간다(F-09-9 시험 이의 TO-01)
+  const realtime = refs.filter((r) => r.name === 'realtime-gw');
+  assert.ok(realtime.length > 0, 'realtime-gw backendRef가 없다');
+  for (const ref of realtime) assert.equal(ref.namespace, 'purchase', 'realtime-gw backendRef 네임스페이스');
   assert.doesNotMatch(stringify(defs), /gateway-echo/, '객체 어딘가에 gateway-echo가 남아 있다');
 });
 

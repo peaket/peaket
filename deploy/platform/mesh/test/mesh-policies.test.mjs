@@ -39,6 +39,8 @@ const NAMESPACE_OF = {
   'admission-ctrl': 'queue',
   'queue-svc': 'queue',
   'purchase-svc': 'purchase',
+  // realtime-gw: 좌석 델타 WebSocket(docs/devops.md §5.2 purchase 행, F-09-9 시험 이의 TO-01)
+  'realtime-gw': 'purchase',
   'payment-svc': 'purchase',
   'ticket-svc': 'ticket',
   'trust-svc': 'trust',
@@ -54,14 +56,16 @@ const NAMESPACE_OF = {
   prometheus: 'observability',
   'ops-breakglass': 'ops-breakglass',
 };
-/** 이 묶음의 워크로드(docs/architecture.md:743 업무 gRPC 아홉 + :744 게이트웨이 뒤의 서비스 + :745 제어 넷, 계획 4.1의 1) */
-const WORKLOADS = ['admission-ctrl', 'core-svc', 'identity-svc', 'image-worker', 'ops-svc', 'partner', 'payment-svc', 'purchase-svc', 'queue-svc', 'seatmap-worker', 'ticket-svc', 'trust-svc', 'web'];
+/** 이 묶음의 워크로드(docs/architecture.md:743 업무 gRPC 아홉 + :744 게이트웨이 뒤의 서비스 + :745 제어 넷, 계획 4.1의 1).
+ * realtime-gw는 ADR-0285 결정 4('표 밖 워크로드는 그 배포가 생기는 단계에서 원천에 더한다')대로 gw-fan 좌석 델타 라우트가 생긴 F-09-9에 더했다(ADR-0429, 시험 이의 TO-01) */
+const WORKLOADS = ['admission-ctrl', 'core-svc', 'identity-svc', 'image-worker', 'ops-svc', 'partner', 'payment-svc', 'purchase-svc', 'queue-svc', 'realtime-gw', 'seatmap-worker', 'ticket-svc', 'trust-svc', 'web'];
 /** 업무 gRPC를 받는 아홉(docs/architecture.md:743) */
 const GRPC_RECEIVERS = ['core-svc', 'identity-svc', 'image-worker', 'payment-svc', 'purchase-svc', 'queue-svc', 'seatmap-worker', 'ticket-svc', 'trust-svc'];
 /** 제어 gRPC를 받는 넷(docs/architecture.md:745) */
 const CONTROL_RECEIVERS = ['admission-ctrl', 'payment-svc', 'purchase-svc', 'queue-svc'];
-/** 게이트웨이 뒤의 서비스(라우트 backendRefs가 가리키는 것, docs/architecture.md:744). trust-svc는 저장소에 라우트가 없는 gw-fan 허니팟 경로(ADR-0285 결정 9 끝) */
-const REST_RECEIVERS = ['core-svc', 'identity-svc', 'ops-svc', 'partner', 'payment-svc', 'purchase-svc', 'queue-svc', 'ticket-svc', 'trust-svc', 'web'];
+/** 게이트웨이 뒤의 서비스(라우트 backendRefs가 가리키는 것, docs/architecture.md:744). trust-svc는 저장소에 라우트가 없는 gw-fan 허니팟 경로(ADR-0285 결정 9 끝).
+ * realtime-gw는 gw-fan 좌석 델타 WebSocket 라우트 gw-fan-seats-stream의 백엔드다(REST 포트 8080, ADR-0429 결정 1, 시험 이의 TO-01) */
+const REST_RECEIVERS = ['core-svc', 'identity-svc', 'ops-svc', 'partner', 'payment-svc', 'purchase-svc', 'queue-svc', 'realtime-gw', 'ticket-svc', 'trust-svc', 'web'];
 /** 지표 포트(docs/architecture.md:746 '모든 서비스와 작업자'). 화면 앱 서버(web·partner)는 관리 포트를 열지 않아 없어도 된다(계획 '구현 메모' 5). 있으면 Prometheus만 */
 const METRICS_RECEIVERS = WORKLOADS.filter((w) => w !== 'web' && w !== 'partner');
 const OPTIONAL_METRICS = ['web', 'partner'];
@@ -266,7 +270,7 @@ const OUTSIDERS = (() => {
     out.push({ who: `라벨 없는 파드(${ns})`, namespace: ns, podLabels: {} });
   }
   // 워크로드가 아닌 부르는 쪽(core-notify-sender·inv-ingest)도 같은 이름 라벨의 릴레이·작업 파드가 있을 수 있다(검증 V09)
-  for (const n of ['admission-ctrl', 'core-svc', 'identity-svc', 'ops-svc', 'payment-svc', 'purchase-svc', 'queue-svc', 'ticket-svc', 'trust-svc', 'web', 'core-notify-sender', 'inv-ingest']) {
+  for (const n of ['admission-ctrl', 'core-svc', 'identity-svc', 'ops-svc', 'payment-svc', 'purchase-svc', 'queue-svc', 'realtime-gw', 'ticket-svc', 'trust-svc', 'web', 'core-notify-sender', 'inv-ingest']) {
     const ns = NAMESPACE_OF[n];
     out.push({ who: `${n} 릴레이 파드`, namespace: ns, podLabels: { 'app.kubernetes.io/name': n, 'app.kubernetes.io/component': 'outbox-relay' } });
     out.push({ who: `${n} 이름 라벨만`, namespace: ns, podLabels: { 'app.kubernetes.io/name': n } });
@@ -815,7 +819,7 @@ test('MS-09 부르는 쪽 표 대조: proto 메서드마다 웨이포인트가 �
 
 // ===================== MS-10 기본 거부 =====================
 
-test('MS-10 기본 거부: 워크로드 열셋마다 <워크로드>-ports가 두 파일에 하나씩 있고, 모든 규칙에 출처와 포트가 있으며(메시 출처는 principals뿐), 받는 포트·신원이 정본 표와 정확히 같다', () => {
+test('MS-10 기본 거부: 워크로드 열넷마다 <워크로드>-ports가 두 파일에 하나씩 있고, 모든 규칙에 출처와 포트가 있으며(메시 출처는 principals뿐), 받는 포트·신원이 정본 표와 정확히 같다', () => {
   const mesh = meshObjects();
   const meshless = meshlessObjects();
   const nodeNames = mesh.filter((o) => o.kind === 'AuthorizationPolicy' && !o.spec?.targetRefs).map((o) => o.metadata?.name);
