@@ -175,26 +175,38 @@ const orderLog: OrderLog = {
 
 let opener: OpenPurchaseSession;
 
-/** 데우기 한 번의 넉넉한 데드라인(ms). 정본 데드라인(가명 50ms·재확인 150ms [가정])이 아니라 첫 연결을 맺을 시간이다 */
-const WARM_DEADLINE_MS = 5_000;
-/** 데우기 시도 한도. 넘으면 가짜 identity에 닿지 못한 것이라 던진다 */
-const WARM_TRIES = 10;
+/** 데우기 전체 한도(ms). 넘으면 가짜 identity에 닿지 못한 것이라 던진다 */
+const WARM_LIMIT_MS = 10_000;
+/** 데우기 시도 사이 쉼(ms). 빠른 실패(UNAVAILABLE)가 한도를 한순간에 다 쓰지 않게 한다(조건 폴링의 간격이다) */
+const WARM_POLL_MS = 50;
+/** 데우기용 번호(시험 번호와 다르다) */
+const WARM_PHONE = '+821099990000';
 
 /**
- * 앱에 넘길 바로 그 두 클라이언트로 가짜 identity에 한 번씩 답을 받아 gRPC 연결을 미리 맺는다(CIFIX-3 계획 2.5).
+ * 앱에 넘길 바로 그 두 클라이언트로 가짜 identity의 답을 받을 때까지 되풀이해 gRPC 연결을 미리 맺는다(CIFIX-3 계획 2.5, 시험 리뷰 TRC3-01).
  * 플랫폼 채널이 grpc.use_local_subchannel_pool: 1이라 클라이언트마다 연결을 따로 맺고, 첫 주문의 가명 호출(데드라인 50ms [가정])이
- * 연결 맺기에 걸려 refMissing 참이 되는 것을 막는다. 차단기를 넘기지 않은 클라이언트라 셈이 바뀌지 않고,
- * 남은 호출 기록·대체 판정 기록은 beforeEach가 시험마다 비운다(PT35·PT52의 '부르지 않음' 단언은 데우기를 세지 않는다).
+ * 연결 맺기에 걸려 refMissing 참이 되는 것을 막는다. 호출마다의 데드라인은 클라이언트 가로채기가 상한(가명 50ms·재확인 150ms [가정])으로
+ * 줄이므로 한 번에 넉넉히 주지 못한다. 그래서 횟수가 아니라 답(정본 값)이 올 때까지 WARM_LIMIT_MS 안에서 되풀이한다.
+ * 차단기를 넘기지 않은 클라이언트라 셈이 바뀌지 않고, 남은 호출 기록·대체 판정 기록은 아래에서 비우고
+ * beforeEach도 시험마다 비운다(PT35·PT52의 '부르지 않음' 단언은 데우기를 세지 않는다).
  */
 async function warmIdentityClients(r: GrpcIdentityRecheck, c: GrpcContactRefs): Promise<void> {
+  const until = Date.now() + WARM_LIMIT_MS;
+  const pause = () => new Promise((res) => setTimeout(res, WARM_POLL_MS));
   let ref: string | undefined;
-  for (let k = 0; k < WARM_TRIES && ref === undefined; k += 1) ref = await c.compute('+821099990000', WARM_DEADLINE_MS);
-  if (ref !== contactRefOf('+821099990000')) throw new Error(`가명 클라이언트 데우기 실패: ${WARM_TRIES}번 안에 가짜 identity 답(contact_ref)을 받지 못했다(받은 값 ${String(ref)})`);
-  let status: string | undefined;
-  for (let k = 0; k < WARM_TRIES && status !== 'VERIFIED'; k += 1) {
-    status = (await r.check({ accountId: randomUUID(), sessionId: randomUUID(), deadlineMs: WARM_DEADLINE_MS })).status;
+  for (;;) {
+    ref = await c.compute(WARM_PHONE, 50);
+    if (ref === contactRefOf(WARM_PHONE)) break;
+    if (Date.now() > until) throw new Error(`가명 클라이언트 데우기 실패: ${WARM_LIMIT_MS}ms 안에 가짜 identity 답(contact_ref)을 받지 못했다(받은 값 ${String(ref)})`);
+    await pause();
   }
-  if (status !== 'VERIFIED') throw new Error(`재확인 클라이언트 데우기 실패: ${WARM_TRIES}번 안에 VERIFIED를 받지 못했다(마지막 ${String(status)})`);
+  let status: string | undefined;
+  for (;;) {
+    status = (await r.check({ accountId: randomUUID(), sessionId: randomUUID(), deadlineMs: 150 })).status;
+    if (status === 'VERIFIED') break;
+    if (Date.now() > until) throw new Error(`재확인 클라이언트 데우기 실패: ${WARM_LIMIT_MS}ms 안에 VERIFIED를 받지 못했다(마지막 ${String(status)})`);
+    await pause();
+  }
   recheckCalls.length = 0;
   contactCalls.length = 0;
   fallbacks.length = 0;

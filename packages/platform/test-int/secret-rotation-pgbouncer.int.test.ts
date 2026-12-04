@@ -87,8 +87,6 @@ async function tryConnect(user: string, password: string, database = 'peaket'): 
     return { ok: true, client };
   } catch (error) {
     console.error(`PgBouncer connect failed: user=${user} db=${database}`, error);
-    // CI(Linux)에서만 나는 실패를 이 PC 없이 읽도록 PgBouncer 로그 끝을 남긴다(CIFIX-3 계획 2.1)
-    console.error(`PgBouncer logs (tail 50):\n${pgbouncerLogs()}`);
     await client.end().catch(() => {});
     return { ok: false, error };
   }
@@ -221,7 +219,12 @@ describe('D-T34 PgBouncer RELOAD 경로', () => {
     await setDbPassword(USERS[1], PASSWORDS.cloneFirst);
   }, 180_000);
 
-  beforeEach(async () => {
+  beforeEach(async ({ onTestFailed }) => {
+    // CI(Linux)에서만 나는 실패를 이 PC 없이 읽도록, 시험이 실패했을 때만 PgBouncer 로그 끝을 남긴다
+    // (CIFIX-3 계획 2.1, 시험 리뷰 TRC3-02: 기대한 거절 접속마다 찍지 않는다). 컨테이너는 다음 beforeEach·afterAll이 멈춘다
+    onTestFailed(() => {
+      if (pgbouncer) console.error(`PgBouncer logs (tail 50):\n${pgbouncerLogs()}`);
+    });
     pgbouncer?.stop();
     await setDbPassword(USERS[0], PASSWORDS.first);
     await setDbPassword(USERS[1], PASSWORDS.cloneFirst);
