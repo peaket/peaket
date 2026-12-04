@@ -1,6 +1,8 @@
 // F-06-1 notify Kafka 처리기: identity 두 사건과 trade.orders 가운데 팬 알림 네 종류만 NotificationIntake로 넘긴다.
 // 업무 키는 주문 orderId, 병합 mergeId, 로그인 수단 accountId다(docs/streaming.md §2.6).
 // 계약에 맞지 않는 값은 던져 플랫폼이 5회 뒤 held_event에 보류하게 한다. 나머지 OrderEvent.type은 인테이크를 부르지 않는다.
+// trade.orders는 purchase-svc가 Confluent 꼴 Avro로 낸다. Kafka 조립(main.ts)은 주문 읽개(orderReader, consumers/order-event-reader.ts)를 주고
+// 이 처리기는 trade.orders만 그 읽개로 푼다(F-06-8 §15.3 ①·§15.4). 읽개가 없으면 JSON으로 읽는다(시험 조립 전용). identity 두 사건은 그대로 JSON이다.
 import { AccountMerged, LoginMethodChanged, OrderEvent, type AccountMergedOutput, type LoginMethodChangedOutput, type OrderEventOutput } from '@peaket/contracts/asyncapi';
 import type { ConsumedMessage, KeyedHandler } from '@peaket/platform';
 import type { NotificationIntake } from '../application/notification-intake.js';
@@ -14,12 +16,21 @@ const NOTICE_TYPES: ReadonlySet<OrderEventOutput['type']> = new Set(['EVENT_CANC
 
 type Intake = Pick<NotificationIntake, 'tradeEvent' | 'loginMethodChanged' | 'accountMerged'>;
 
-export class NotifyEventHandler implements KeyedHandler<NotifyKafkaEvent> {
-  constructor(private readonly d: { intake: Intake; logger?: { warn(o: object, msg?: string): void } }) {}
+/** trade.orders 값 하나를 asyncapi OrderEvent 모양으로 푸는 읽개(consumers/order-event-reader.ts의 OrderEventReader와 같은 모양) */
+export interface NotifyOrderReader {
+  read(value: Buffer): Promise<Record<string, unknown>>;
+}
 
-  /** Kafka 값 바이트를 계약 Zod로 해독한다. null·JSON 아님·계약 위반은 던져 보류로 간다 */
-  decode(m: ConsumedMessage): NotifyKafkaEvent {
+export class NotifyEventHandler implements KeyedHandler<NotifyKafkaEvent> {
+  constructor(private readonly d: { intake: Intake; logger?: { warn(o: object, msg?: string): void }; orderReader?: NotifyOrderReader }) {}
+
+  /**
+   * Kafka 값 바이트를 계약 Zod로 해독한다. null·JSON 아님·Avro로 읽지 못함·계약 위반은 던져 보류로 간다.
+   * 읽개가 있으면 trade.orders는 비동기로 푼다(레지스트리에 닿지 못하면 다시 시도할 장애를 그대로 던진다)
+   */
+  decode(m: ConsumedMessage): NotifyKafkaEvent | Promise<NotifyKafkaEvent> {
     if (m.value === null) throw new Error('알림 사건의 값이 없다');
+    if (m.topic === 'trade.orders' && this.d.orderReader) return this.#decodeOrder(this.d.orderReader, m.value);
     let raw: unknown;
     try {
       raw = JSON.parse(m.value.toString('utf8'));
@@ -36,6 +47,10 @@ export class NotifyEventHandler implements KeyedHandler<NotifyKafkaEvent> {
       default:
         throw new Error(`알림 처리기가 모르는 주제다: ${m.topic}`);
     }
+  }
+
+  async #decodeOrder(reader: NotifyOrderReader, value: Buffer): Promise<NotifyKafkaEvent> {
+    return { topic: 'trade.orders', order: OrderEvent.parse(await reader.read(value)) };
   }
 
   keyOf(e: NotifyKafkaEvent): string {

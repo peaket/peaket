@@ -3,11 +3,13 @@
 // 계정 병합은 core(찜 병합)와 notify(알림)가 함께 맡고, 주문 사건은 notify가 알림 네 종류만 처리한다. 보류는 core DB held_event(pid를 뺀 값)다.
 // 소비자와 함께 탈퇴 후기 다시 정리 반복(review-recheck.ts, 소유자 결정 2026-11-16 OPEN[44], ADR-0278)을 켜고, 멈출 때는 반복을 먼저 멈춘다.
 // 커밋이 없을 때는 가장 이른 곳부터 읽는다(플랫폼 기본, docs/streaming.md §2.6). 서비스 이름 core-svc로 소비자 지표(consumer_*)를 낸다.
-// 이 파일만 Kafka 클라이언트(네이티브 모듈, @peaket/platform/stream-worker)를 싣는다.
+// 이 파일만 Kafka 클라이언트(네이티브 모듈, @peaket/platform/stream-worker)를 싣는다(trade.orders Avro 읽개 order-event-reader.ts도 그 하위 내보내기를 쓴다).
+// trade.orders는 purchase-svc가 Avro로 내므로 F-06-8 알림 그룹 처리기에 읽개를 준다. 운영 판정 환경에서 레지스트리 주소가 없으면 소비자를 켜기 전에 던진다(F-06-8 §15.4).
 import { type Clock, type ConsumedMessage, type Database, drizzleHeldEventStore, heldEventCounts, type KafkaAuth, type KeyedHandler, type Registry, systemClock } from '@peaket/platform';
 import { runKeyedConsumer } from '@peaket/platform/stream-worker';
 import type { NotificationIntake, NotifyEventHandler, NotifyKafkaEvent } from '../modules/notify/index.js';
 import { BookingConfirmedHandler } from './booking-confirmed.js';
+import { orderEventReaderFromEnv, type OrderEventReader } from './order-event-reader.js';
 import { CATALOG_ACCOUNTS_MERGED_TOPIC, CORE_ALL_TOPICS, CORE_GROUP, CORE_NOTIFY_GROUP, CORE_NOTIFY_TOPICS, CORE_TOPICS, pidFreeHeldEventStore } from './index.js';
 import { type ReviewRecheckLoopOptions, startReviewRecheckLoop } from './review-recheck.js';
 
@@ -31,8 +33,11 @@ export interface CoreConsumersOptions {
   commitEveryMs?: number;
   /** 보류 수 재는 주기(기본 30초, 시험이 줄인다) */
   measureHeldEveryMs?: number;
-  /** F-06-8 trade.orders CONFIRMED 알림 intake. 있으면 별도 그룹 소비자를 함께 켠다 */
-  booking?: { intake: NotificationIntake };
+  /**
+   * F-06-8 trade.orders CONFIRMED 알림 intake. 있으면 별도 그룹 소비자를 함께 켠다.
+   * reader는 trade.orders Avro 읽개(core 그룹의 NotifyEventHandler와 같은 것을 준다). 없으면 process.env로 orderEventReaderFromEnv를 부른다
+   */
+  booking?: { intake: NotificationIntake; reader?: OrderEventReader };
   /** 탈퇴 후기 다시 정리 반복이 쓰는 유스케이스(처리기와 같은 소비자 전용 풀의 Reviews, docs/streaming.md §2.6). 소비자를 켜면 반복도 늘 켠다 */
   recheck: ReviewRecheckLoopOptions['reviews'];
   /** 다시 정리 반복 간격(기본 60초 [가정], 시험이 줄인다) */
@@ -102,7 +107,12 @@ class CoreEventRouter implements KeyedHandler<RoutedEvent> {
   }
 }
 
+/**
+ * @throws PlatformConfigError booking을 켰는데 읽개를 주지 않았고, 레지스트리 주소(PEAKET_SCHEMA_REGISTRY_URL) 없이 PEAKET_ENV가 local·ci가 아님.
+ *   어떤 소비자·반복도 켜기 전에 던진다(고정 번호로 조용히 읽지 않는다, ADR-0357 결정 5)
+ */
 export function startCoreConsumers(o: CoreConsumersOptions): CoreConsumers {
+  const orderReader = o.booking ? (o.booking.reader ?? orderEventReaderFromEnv(process.env)) : undefined;
   const handler: KeyedHandler<unknown> = o.notify ? new CoreEventRouter(o.handler, o.notify) : o.handler;
   const run = runKeyedConsumer({
     service: 'core-svc',
@@ -140,7 +150,7 @@ export function startCoreConsumers(o: CoreConsumersOptions): CoreConsumers {
         auth: o.auth,
         groupId: CORE_NOTIFY_GROUP(o.env),
         topics: [...CORE_NOTIFY_TOPICS],
-        handler: new BookingConfirmedHandler(o.booking.intake) as never,
+        handler: new BookingConfirmedHandler(o.booking.intake, orderReader),
         held: drizzleHeldEventStore(o.database, o.clock ?? systemClock),
         registry: o.registry,
         ...(o.registry ? { heldCounts: () => heldEventCounts(o.database) } : {}),
