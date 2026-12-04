@@ -37,13 +37,18 @@
 
 ## 실패 확인
 
-(시험 담당이 구현 전 트리에서 실패한 시험과 까닭을 적는다.)
+구현 전 트리에서 `test/config.test.ts` 11개 중 4개 실패·7개 통과(기존 2 + ③ 4 + ④ 1).
+
+- 실패 4: GAT-055 ① prod·staging(JWKS 없는데 던지지 않고 읽힘), GAT-055 ② 빈 값·공백(같은 까닭). 지금 판은 `hasJwks`가 거짓이면 아무 검사도 없다.
+- 통과 3묶음: GAT-055 ③(local·ci·demo·없음은 닫힌 대역 보호)과 ④(JWKS만 있고 ISSUER 없음 → 던짐은 기존 규칙, 둘 다 있으면 공백 자름)는 현행을 지키는 보호 시험이다.
+- 기존 GAT-170 시험의 운영 성공 기대는 JWKS·ISSUER를 함께 넣도록 고쳤다. 같은 패키지의 다른 시험·통합 시험은 `loadTicketServiceConfig`를 운영 환경으로 부르지 않아 고칠 것이 없다(`tenant-rate-limit-wiring.test.ts`의 prod는 `createService` 경로).
 
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-wave3-ticket-F-05-11-jwks-plan | claude-sonnet-5-5 | 2026-12-05T08:16+09:00 | 2026-12-05T08:16+09:00 |
+| test | claude-wave3-ticket-F-05-11-jwks-test | claude-sonnet-5-5 | 2026-12-05T08:17+09:00 | 2026-12-05T08:17+09:00 |
 
 ## 확인 명령
 
