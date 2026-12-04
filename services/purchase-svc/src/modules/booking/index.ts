@@ -486,6 +486,25 @@ export {
 } from './application/process-account-withdrawal.js';
 export { QuoteAccountWithdrawal, type QuoteAccountWithdrawalDeps } from './application/quote-account-withdrawal.js';
 export { DrizzleWithdrawalOrders } from './adapters/db/drizzle-withdrawal-orders.js';
+export {
+  type AccountMergeReads,
+  MERGE_BLOCKS_PER_REASON_MAX,
+  MERGE_LEDGER_WINDOW_MS,
+  MERGE_PAYMENT_PENDING_STATUSES,
+  type MergeBlock,
+  type MergeBlockReason,
+  mergeBlocksOf,
+  type MergeHeldHold,
+  type MergePendingOrder,
+  type MergeSessionCandidate,
+  mergeSessionAlive,
+  type MergeSessionReads,
+  type MergeSessionState,
+} from './domain/account-merge.js';
+export { AccountMergeCheck, type AccountMergeCheckDeps, type AccountMergeCheckResult } from './application/account-merge-check.js';
+export { accountMergeCheckHandlers, accountMergeCheckPackage, type AccountMergeCheckPackage, type AccountMergeCheckUseCases } from './inbound/account-merge-check.grpc.js';
+export { MemoryAccountMergeReads } from './adapters/memory-account-merge-reads.js';
+export { DrizzleAccountMergeReads, type DrizzleAccountMergeReadsOptions } from './adapters/db/drizzle-account-merge-reads.js';
 export { PromWithdrawalParticipantSignals } from './adapters/prom-withdrawal-participant-signals.js';
 export { WITHDRAWAL_PARTICIPANT_CALLER, withdrawalParticipantHandlers, withdrawalParticipantPackage, type WithdrawalParticipantHandlerOptions, type WithdrawalParticipantPackage } from './inbound/withdrawal-participant.grpc.js';
 export {

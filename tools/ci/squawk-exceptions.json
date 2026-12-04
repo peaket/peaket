@@ -14,6 +14,13 @@
     "reason": "PRF-175-FIX D14 보상 실패 CS 건 후보의 부분 색인(ADR-0423 결정 9, 계획 docs/review/plans/PRF-175-FIX.md 시험 이의 13 감독 결정 (가)). order_compensation은 발권 전 보상 주문만 담는 작은 표라 트랜잭션 안 색인의 쓰기 잠금이 짧고, 0044 ticket_issue_job 부분 색인과 같은 꼴이며, 스키마 시험(FX-14 세부 7)이 칸 추가와 색인을 한 트랜잭션 파일로 고정한다",
     "expiresAt": "2027-06-30"
   },
+  "services/purchase-svc/migrations/0049_seat_hold_account_held_idx.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "F-05-11-merge-purchase 계정 병합 확인이 계정으로 홀드 원장을 찾는 (account_id, held_at) 인덱스(계획 docs/review/plans/F-05-11-merge-purchase.md 감독 결정 D-2 (가)). seat_hold는 회차 ID 범위 월 파티션 표라 부모에 CONCURRENTLY를 쓸 수 없고 파티션 이름이 날짜로 정해져 정적 파일이 파티션마다 동시 생성을 적을 수 없다. purchase는 운영 전이라 0028·0048과 같이 트랜잭션 안에서 만들고(원장 적재는 비동기라 잠깐 기다릴 뿐이다), 운영 뒤에 같은 일이면 docs/devops.md §7.2 정식 꼴(파티션마다 CONCURRENTLY + 부모 ON ONLY + ATTACH PARTITION)로 한다",
+    "expiresAt": "2027-06-30"
+  },
   "services/identity-svc/migrations/0044_authority_subject_lookup.sql": {
     "rules": [
       "require-concurrent-index-creation"

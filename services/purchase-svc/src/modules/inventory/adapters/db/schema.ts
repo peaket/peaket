@@ -77,6 +77,8 @@ export const seatHold = pgTable(
     uniqueIndex('seat_hold_active_key')
       .on(t.eventId, t.seatId)
       .where(sql`${t.status} = 'HELD'`),
+    // 계정 병합 확인이 계정으로 원장을 찾는 인덱스(0049, docs/data.md §5.1 '계정 병합 확인'). 부모에 걸어 파티션마다 만들어진다
+    index('seat_hold_account_held_idx').on(t.accountId, t.heldAt),
     check('seat_hold_status_check', sql`${t.status} in ('HELD', 'RELEASED', 'EXPIRED')`),
     check('seat_hold_kind_check', sql`${t.kind} in ('FAN', 'PRIORITY')`),
     check('seat_hold_hold_limit_check', sql`${t.holdLimit} is null or ${t.holdLimit} >= 1`),

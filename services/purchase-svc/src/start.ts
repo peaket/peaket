@@ -191,6 +191,10 @@ import {
   bookingRestrictionHandlers,
   bookingRestrictionPackage,
   DrizzleWithdrawalOrders,
+  AccountMergeCheck,
+  accountMergeCheckHandlers,
+  accountMergeCheckPackage,
+  DrizzleAccountMergeReads,
   ProcessAccountWithdrawal,
   PromWithdrawalParticipantSignals,
   QuoteAccountWithdrawal,
@@ -265,6 +269,7 @@ import {
   SeatBehaviorReporter,
   type BehaviorSignals,
   admissionKeysFromEnv,
+  HOLD_EXTENSION_MS,
   podIdFrom,
 } from './modules/inventory/index.js';
 
@@ -1208,6 +1213,20 @@ export async function start(o: StartOptions): Promise<StartedService> {
         onError: (method, err) => service.logger.error({ err: errorSummary(err), method }, 'WithdrawalParticipantService 처리 실패'),
       }),
     });
+    // 계정 병합 확인(identity-svc만 부른다, docs/features/identity.md §2.1 '계정 병합의 첫 구현', I-T31). 좌석 홀드·구매 세션·결제 대기 주문과 흡수 계정 주문 수를 답한다.
+    // 홀드 원장(계정 인덱스 0049)·좌석 Redis 세션·주문을 읽는다. 내부 토큰은 아래 internal.services 가로채기가 본다(identity 클라이언트는 호출자 머리를 싣지 않는다).
+    // purchase DB가 없는 프로세스(합본의 홀드 전용 프로세스 등)는 열지 않아 UNIMPLEMENTED다(모르면 막는 쪽)
+    const accountMerge = new AccountMergeCheck({
+      reads: new DrizzleAccountMergeReads({ database }),
+      sessions: sessionStore,
+      accounts: new DrizzleMergedAccounts({ database }),
+      clock: systemClock,
+      holdExtensionMs: HOLD_EXTENSION_MS,
+    });
+    grpcServices.push({
+      definition: accountMergeCheckPackage().AccountMergeCheckService.service,
+      handlers: accountMergeCheckHandlers({ check: (i) => accountMerge.check(i) }, (method, err) => service.logger.error({ err: errorSummary(err), method }, 'AccountMergeCheckService 처리 실패')),
+    });
     // 수사기관 자료 원천(ops-svc만, F-03-8, ADR-0430 결정 4): 예매번호 잇기·예매 내역·예매자 칸 셈·뽑기.
     // 처리기가 호출자·토큰을 늘 보고 틀리면 PERMISSION_DENIED다(감독 결정 S-2 (가)). 그래서 아래 internal.services 가로채기 목록에 올리지 않는다
     // (올리면 토큰이 틀린 호출을 가로채기가 먼저 UNAUTHENTICATED로 끊는다)
@@ -1235,7 +1254,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       profile: service.config.grpcLbProfile,
       metrics: service.metrics,
       services: grpcServices,
-      internal: { ...(internalGrpcToken ? { token: internalGrpcToken } : {}), services: ['peaket.purchase.v1.EventRefundService', 'peaket.purchase.v1.FraudCancellationService', 'peaket.purchase.v1.WithdrawalParticipantService'] },
+      internal: { ...(internalGrpcToken ? { token: internalGrpcToken } : {}), services: ['peaket.purchase.v1.EventRefundService', 'peaket.purchase.v1.FraudCancellationService', 'peaket.purchase.v1.WithdrawalParticipantService', 'peaket.purchase.v1.AccountMergeCheckService'] },
     });
     service.logger.info({ port: refundGrpc.port }, 'purchase-svc gRPC 포트를 열었다');
   } else if (grpcServices.length > 0) {
