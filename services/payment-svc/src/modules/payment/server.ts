@@ -63,7 +63,8 @@ export { BatchGetPaymentStates, type BatchGetPaymentStatesDeps } from './applica
 export { GetPaymentDetail, type GetPaymentDetailDeps } from './application/get-payment-detail.js';
 export { depositWriteOf, type DepositWriteDeps } from './application/deposit-write.js';
 export * from './domain/virtual-account.js';
-export { LocalVirtualAccountCipher, NoKeyVirtualAccountCipher, virtualAccountCipherFromEnv } from './adapters/virtual-account-cipher.js';
+export { KmsVirtualAccountCipher, LocalVirtualAccountCipher, NoKeyVirtualAccountCipher, virtualAccountCipherFromEnv } from './adapters/virtual-account-cipher.js';
+export { type DataKeyClient, type KmsClientOptions, kmsDataKeyClient, kmsMacClient } from './adapters/kms-clients.js';
 export { paymentDepositLog } from './adapters/payment-deposit-log.js';
 export { PromPaymentDepositSignals } from './adapters/prom-payment-deposit-signals.js';
 export { portoneVirtualAccountOf, tossVirtualAccountOf } from './adapters/pg/virtual-account-fields.js';

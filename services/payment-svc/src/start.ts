@@ -11,7 +11,7 @@ import 'reflect-metadata';
 import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import type { Writable } from 'node:stream';
-import { type Clock, createDatabase, createHotRedis, createService, HotPathMetrics, inClusterLeaseApi, internalGrpcTokenFromEnv, type LeaseApi, LeaseElector, memoryLeaseApi, type PlatformLogger, reauthJtiStoreFromEnv, systemClock, tenantRateLimitRedisUrlFromEnv } from '@peaket/platform';
+import { type Clock, createDatabase, createHotRedis, createService, HotPathMetrics, inClusterLeaseApi, internalGrpcTokenFromEnv, invRefKeyInfoGauge, type LeaseApi, LeaseElector, memoryLeaseApi, type PlatformLogger, reauthJtiStoreFromEnv, systemClock, tenantRateLimitRedisUrlFromEnv } from '@peaket/platform';
 import { AppModule } from './app.module.js';
 import { assertPgAdapters, checkoutAdapterWarnings, loadCheckoutConfig, loadEntryPausePrometheusUrl, loadPaymentServiceConfig, loadPgApprovalTps, loadPgCallGuardConfig, loadPortoneChannelMap, loadPortoneGatewayConfig, loadSimulatorGatewayConfig, loadTossGatewayConfig, PAYMENT_BATCH_POOL_MAX, PAYMENT_HOT_POOL_MAX, webhookAcceptsSimulator } from './config.js';
 import { startGrpcServer } from './grpc-server.js';
@@ -48,6 +48,8 @@ import {
   EntryPauseReleaseWatcher,
   GetNewPaymentPause,
   GetPaymentDetail,
+  kmsDataKeyClient,
+  kmsMacClient,
   paymentCheckoutLog,
   type PaymentCommandLog,
   paymentCommandLog,
@@ -262,10 +264,13 @@ export async function start(o: StartOptions): Promise<StartedService> {
   const settlementHolidays = env.PEAKET_HOLIDAY_CALENDAR_FILE ? parseHolidayCalendar(readFileSync(env.PEAKET_HOLIDAY_CALENDAR_FILE, 'utf8')) : new Set<string>();
   // 정지 판정자의 입력을 읽을 클러스터 Prometheus 주소. local·ci 밖에서 없으면 듣기 전에 시작 실패다(BUILD_ORDER PRF-202 코드 리뷰)
   const promUrl = loadEntryPausePrometheusUrl(env);
-  // 결제 수단 연결값의 라벨 키 pay. 없으면 경고만 하고 칸을 비운다(결제는 막지 않는다, BUILD_ORDER HOT-145). 잘못된 설정은 듣기 전에 시작 실패다
-  const { ring: methodRefs, warnings: methodRefWarnings } = PayRefKeyRing.fromEnv(env);
-  // 가상계좌 번호 필드 암호화 키(local·ci·demo는 환경 값, 운영 KMS는 HOT-146). 없으면 경고만 하고 번호를 저장하지 않는다(결제는 막지 않는다, BUILD_ORDER HOT-151). 잘못된 설정은 듣기 전에 시작 실패다
-  const { cipher: virtualAccountCipher, warnings: virtualAccountWarnings } = virtualAccountCipherFromEnv(env);
+  // 결제 KMS 키(ADR-0428): 라벨 키 pay는 KMS GenerateMac, 가상계좌 번호 필드 키는 KMS GenerateDataKey·Decrypt다. KMS 키 설정이 먼저이고 local·ci·demo는 값 설정도 받는다.
+  // 리전은 AWS_REGION(없으면 서울), 흉내 서버 주소는 PEAKET_KMS_ENDPOINT(local·ci만)이고 자격 증명은 SDK 기본 사슬(파드 신원)이다
+  const kmsRegion = env.AWS_REGION ?? 'ap-northeast-2';
+  // 결제 수단 연결값의 라벨 키 pay. 없으면 경고만 하고 칸을 비운다(결제는 막지 않는다, BUILD_ORDER HOT-145). 받기는 로거가 선 뒤에 켠다. 잘못된 설정은 듣기 전에 시작 실패다
+  const { ring: methodRefs, warnings: methodRefWarnings } = PayRefKeyRing.fromEnv(env, { macClient: (endpoint) => kmsMacClient({ region: kmsRegion, ...(endpoint ? { endpoint } : {}) }) });
+  // 가상계좌 번호 필드 암호화 키. 없으면 경고만 하고 번호를 저장하지 않는다(결제는 막지 않는다, BUILD_ORDER HOT-151). 잘못된 설정은 듣기 전에 시작 실패다
+  const { cipher: virtualAccountCipher, warnings: virtualAccountWarnings } = virtualAccountCipherFromEnv(env, { dataKeyClient: (endpoint) => kmsDataKeyClient({ region: kmsRegion, ...(endpoint ? { endpoint } : {}) }) });
   // 어댑터마다 승인 묶음(연결 수 = 처음의 파드당 벌크헤드)과 조회 전용 묶음(연결 수 = 파드의 동시 조회 수) 둘. 승인 호출이 연결을 다 쥐어도 조회가 막히지 않는다. 연결 시간 초과 3초 [가정]. v0 모놀리스는 이 옵션을 쓰지 않는다(BUILD_ORDER PRF-183)
   const pgHttp = simulator ? createPgHttp({ connections: perPodBulkhead(PG_CHANNEL_BULKHEAD.SIMULATOR, guardConfig.podCount) }) : undefined;
   const pgQueryHttp = simulator ? createPgHttp({ connections: UNKNOWN_QUERY_CONCURRENCY }) : undefined;
@@ -429,6 +434,17 @@ let circuitsRef: PgCircuits | undefined;
   // 단계 지표는 모든 파드가 캐시한 행에서 낸다(BUILD_ORDER PRF-202)
   const entryPauseSignals = new PromEntryPauseSignals().register(service.metrics.registry, entryPauses);
   for (const warning of methodRefWarnings) service.logger.warn({ kind: 'payment-method-ref-key' }, warning);
+  // 라벨 키 pay의 지문(키 값이 아니다)은 시작 로그와 inv_ref_key_info에, 다시 받기 실패는 경고 로그에 까닭만 싣는다(docs/observability.md §3 '결제 KMS 키')
+  const invRefKeyInfo = invRefKeyInfoGauge(service.metrics.registry, 'payment-svc');
+  methodRefs
+    .onFingerprint((version, fingerprint) => {
+      invRefKeyInfo('pay', version, fingerprint);
+      service.logger.info({ kind: 'payment-method-ref-key', label: 'pay', version, fingerprint }, '라벨 키 pay 지문');
+    })
+    .onRefreshError((reason) => service.logger.warn({ kind: 'payment-method-ref-key', label: 'pay', reason }, '라벨 키 pay를 받지 못했다(받아 둔 키는 수명까지 쓰고, 그 뒤 연결값을 비운다)'));
+  // 뜰 때 2초 [가정]까지 먼저 받아 본다. 받지 못해도 시작은 막지 않는다(연결값이 비고 KMS_ERROR로 드러난다, secrets-and-keys '조사용 가명 키 셋')
+  const methodRefKeys = methodRefs.start();
+  await methodRefKeys.ready;
   for (const warning of virtualAccountWarnings) service.logger.warn({ kind: 'payment-virtual-account-key' }, warning);
   for (const warning of checkoutWarnings) service.logger.warn({ kind: 'payment-checkout-adapter' }, warning);
   const depositLog = paymentDepositLog(service.logger);
@@ -580,6 +596,8 @@ let circuitsRef: PgCircuits | undefined;
   let closing: Promise<void> | undefined;
   const shutdown = (): Promise<void> => {
     service.readiness.register('shutting-down');
+    // 라벨 키 다시 받기를 멈춘다. 받아 둔 키는 수명까지 그대로라 마무리 중의 승인 반영도 연결값을 싣는다
+    methodRefKeys.stop();
     // gRPC 포트를 닫아 새 호출을 받지 않으면서 두 실행기를 멈춘다(돌던 호출과 그 뒤 쓰기를 기다린다). 그 뒤에 표 맞추기와 관측기를 멈추고(마무리 중의 낮춤도 표에 쓴다, BUILD_ORDER PRF-203 코드 리뷰 F5),
     // 모두 끝나면 서비스와 DB 풀을 닫는다. 앞 단계가 실패해도 뒤 단계를 한다
     return shutdownInOrder({

@@ -2,6 +2,7 @@
 // 플랫폼 보안 설정 정적 검사(기능 F-09-4, 계획 docs/review/plans/F-09-4.md §3.5·§5).
 // 정본: docs/infra.md §4.1·§9, docs/devops.md §8.3·§9.4·D-T30·D-T37, docs/security/secrets-and-keys.md,
 // docs/security/asvs/delivery.md 3.4.1·3.4.3·3.4.4·3.4.6·13.3.4, docs/features/search.md SR-T11 ②.
+// 결제 KMS 키(가상계좌 키·라벨 키 pay의 주체와 purpose)는 docs/features/payment.md P-T78 ⑦·§6 '필드 암호화', ADR-0428 결정 7(F-09-9 HOT-146).
 // 실제 AWS·Terraform을 부르지 않는다. 계획 JSON·HCL·CI 워크플로와 저장소 코드만 읽는다.
 // 끝 코드: 0 통과, 1 위반, 2 인자·계획·정본 읽기 오류.
 import { readFileSync } from 'node:fs';
@@ -55,6 +56,56 @@ const KMS_KEYS = {
   'shuffle-seed': { spec: 'SYMMETRIC_DEFAULT', usage: 'ENCRYPT_DECRYPT', multi: false, rotation: null, manual: null },
 };
 
+/** 키 계획의 권한 이름(infra/modules/kms/main.tf action_names와 같다). generateDataKey는 봉투 암호화(가상계좌 키, ADR-0428 결정 7) */
+const PRINCIPAL_KINDS = ['encrypt', 'decrypt', 'generateMac', 'verifyMac', 'generateDataKey'];
+const PAYMENT_DOC = 'docs/features/payment.md';
+
+/** docs/features/payment.md §6 '필드 암호화'의 가상계좌 암호화 컨텍스트 purpose. 읽지 못하면 null */
+function canonVaPurpose() {
+  let doc;
+  try {
+    doc = readText(PAYMENT_DOC);
+  } catch {
+    return null;
+  }
+  const line = doc.split('\n').find((l) => l.includes('**필드 암호화**'));
+  return (line && /\{paymentId, purpose: ([a-z0-9-]+)\}/.exec(line)?.[1]) ?? null;
+}
+
+const sameList = (actual, expected) => JSON.stringify(actual ?? []) === JSON.stringify(expected);
+
+/**
+ * 결제 KMS 키(P-T78 ⑦, ADR-0428 결정 7, docs/security/asvs/payment.md 13.3.2). 가상계좌 키는 payment-svc만 GenerateDataKey·Decrypt하고(봉투 암호화라 Encrypt 주체 없음)
+ * 키 정책 조건의 purpose가 payment.md 값이다. 라벨 키 pay는 payment-svc만 GenerateMac한다. 정본을 읽지 못하면 대조할 수 없으므로 막는다
+ */
+function checkPaymentKmsKeys(planPath, byName) {
+  const va = byName.get('virtual-account');
+  if (va) {
+    if (!sameList(va.principals?.generateDataKey, ['payment-svc'])) fail(planPath, 'P-T78 ⑦', 'virtual-account GenerateDataKey 주체가 payment-svc 하나가 아니다');
+    if (!sameList(va.principals?.decrypt, ['payment-svc'])) fail(planPath, 'P-T78 ⑦', 'virtual-account Decrypt 주체가 payment-svc 하나가 아니다');
+    for (const kind of ['encrypt', 'generateMac', 'verifyMac']) {
+      if ((va.principals?.[kind] ?? []).length > 0) fail(planPath, 'P-T78 ⑦', `virtual-account에 ${kind} 주체가 있다(봉투 암호화는 GenerateDataKey·Decrypt만)`);
+    }
+    const purpose = canonVaPurpose();
+    if (purpose === null) fail(PAYMENT_DOC, 'P-T78 ⑦', "'필드 암호화'의 {paymentId, purpose: …}를 읽지 못해 virtual-account 키 정책의 purpose를 대조하지 못했다");
+    else if (va.encryptionContext !== purpose) fail(planPath, 'P-T78 ⑦', `virtual-account 키 정책의 purpose가 ${PAYMENT_DOC} §6 값이 아니다`);
+  }
+  // payment-svc는 다른 키로 데이터 키를 만들거나 풀지 않는다
+  for (const [name, key] of byName) {
+    if (name === 'virtual-account') continue;
+    for (const kind of ['generateDataKey', 'decrypt']) {
+      if ((key.principals?.[kind] ?? []).includes('payment-svc')) fail(planPath, 'P-T78 ⑦', `payment-svc가 ${name} 키의 ${kind} 주체다`);
+    }
+  }
+  const pay = byName.get('inv-ref-key-pay');
+  if (pay) {
+    if (!sameList(pay.principals?.generateMac, ['payment-svc'])) fail(planPath, 'P-T78 ⑦', 'inv-ref-key-pay GenerateMac 주체가 payment-svc 하나가 아니다');
+    for (const kind of ['encrypt', 'decrypt', 'verifyMac', 'generateDataKey']) {
+      if ((pay.principals?.[kind] ?? []).length > 0) fail(planPath, 'P-T78 ⑦', `inv-ref-key-pay에 ${kind} 주체가 있다`);
+    }
+  }
+}
+
 export function checkKms(root = ROOT) {
   const before = errors.length;
   const planPath = 'infra/modules/kms/key-plan.json';
@@ -82,8 +133,11 @@ export function checkKms(root = ROOT) {
     if (/"\*"|arn:aws:iam::\d+:root|kms:\*/.test(principals)) fail(planPath, 'KMS', `${name} 키 정책에 와일드카드·계정 루트 주체가 있다`);
     const verifyMac = key.principals?.verifyMac ?? [];
     if (verifyMac.length > 0 && name !== 'admin-password-pepper') fail(planPath, 'KMS', `${name}에 VerifyMac 권한이 있다`);
-    if (['admin-totp', 'shuffle-seed'].includes(name) && !key.encryptionContext) fail(planPath, 'KMS', `${name}에 암호화 컨텍스트가 없다`);
+    if (['admin-totp', 'virtual-account', 'shuffle-seed'].includes(name) && !key.encryptionContext) fail(planPath, 'KMS', `${name}에 암호화 컨텍스트가 없다`);
+    const unknownKinds = Object.keys(key.principals ?? {}).filter((kind) => !PRINCIPAL_KINDS.includes(kind));
+    if (unknownKinds.length > 0) fail(planPath, 'KMS', `${name}에 모르는 권한 이름이 있다: ${unknownKinds.join(', ')}`);
   }
+  checkPaymentKmsKeys(planPath, byName);
   const shuffle = byName.get('shuffle-seed');
   if (shuffle) {
     if (JSON.stringify(shuffle.principals?.encrypt ?? []) !== JSON.stringify(['queue-svc'])) {

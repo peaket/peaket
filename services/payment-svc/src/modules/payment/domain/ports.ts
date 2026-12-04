@@ -331,10 +331,15 @@ export interface PaymentResolutionSignals {
   resolutionSeconds(pg: PgName, path: ConfirmPath, seconds: number): void;
 }
 
-/** 결제 수단 연결값의 invRef 계산(라벨 키 pay, BUILD_ORDER HOT-145). 값은 로그에 싣지 않는다. 던지지 않는다 */
+/** 라벨 키 pay가 없어 연결값을 비운 까닭(ADR-0428 결정 2): 설정 없음 NO_KEY, KMS에서 받지 못함 KMS_ERROR, KMS 한도 초과 THROTTLED */
+export type PayLabelKeyMissing = 'NO_KEY' | 'KMS_ERROR' | 'THROTTLED';
+
+/** 결제 수단 연결값의 invRef 계산(라벨 키 pay, BUILD_ORDER HOT-145·HOT-146). 값은 로그에 싣지 않는다. 던지지 않는다 */
 export interface PaymentMethodRefs {
-  /** invRef("pay", 값). 라벨 키가 없으면 undefined */
+  /** invRef("pay", 값). 라벨 키가 없거나 수명이 지났으면 undefined */
   ref(value: string): string | undefined;
+  /** ref가 undefined를 돌려준 바로 뒤에 부른다. 없으면 부르는 쪽이 NO_KEY로 센다 */
+  missingReason?(): PayLabelKeyMissing;
 }
 
 /** 결제 수단 연결값 지표(inv_ref_missing_total{service, label, reason}). 던지지 않는다 */
