@@ -939,6 +939,7 @@
 | R-888 | purchase-svc에 계약 AccountMergeCheckService.CheckAccountMerge 구현이 없어 identity가 계정 병합 제안을 만들지 못했고 F-06-1 kind 병합 시험 둘이 막혔다(데모·운영) | services/purchase-svc(booking domain·application·inbound·adapters, start.ts, migrations/0049·meta, schema.ts), tools/ci/squawk-exceptions.json, docs/features/identity.md, docs/data.md, docs/features/seat-hold.md, docs/security/asvs/auth.md, docs/BUILD_ORDER.md(F-05-11·F-06-1·GAT-250), CLAUDE.md | 시험 먼저 A등급(시험 리뷰·구현 리뷰) 뒤 purchase 단위·통합과 kind 무대의 직접 호출·notify-f061 5/5로 확인했다 | 통과 |
 | R-889 | 수사기관 자료 추출의 자료 주인 payment·core에 추출 원천 서버가 없었다 | services/payment-svc·core-svc(authority-data 모듈·조립·업무 목록), docs/security/asvs/payment·catalog-review, docs/review/ledger | 감독 결정대로 -a 꼴의 시험을 먼저 고정한 뒤 구현하고 Docker 통합 시험과 데드라인 일회용 시험으로 확인 | 통과 |
 | R-890 | 자료 주인 서버가 있어도 ops-svc가 부르지 않아 승인된 수사기관 자료 요청이 APPROVED에 머물고 제출 파일이 만들어지지 않았다 | services/ops-svc(compliance 원천·모으기·CSV·조립·main.ts), test-int 도우미, deploy/workloads/ops-svc/values.yaml, docs/features/control-tower.md, CLAUDE.md 한 줄 | 감독·소유자 결정대로 시험 먼저(C-T17·C-T59 ⑤⑥·C-T74 ⑤·C-T78 ①④) 고정한 뒤 구현하고 자료 주인 넷 실제 처리기·ClickHouse·S3 대체 통합 시험으로 확인 | 통과 |
+| R-891 | develop 푸시의 마이그레이션 검사가 SQL 0개를 보고 초록이었고 BAS-060 T1(N-1 실제 앱 묶음)이 미실행이었다 | .github/workflows/migration-check.yml, .github/workflows/ci.yml, tools/ci/migration-check.test.mjs, docs/review/plans/F-09-2-t1.md, docs/review/plans/F-09-2-n1.md, docs/BUILD_ORDER.md(BAS-060 줄·F-09-2 행), docs/PROGRESS.md, docs/wbs/ | 재현 시험 먼저 뒤 푸시 직전 커밋 기준으로 고치고 N-1 앱 묶음을 실제로 돌림 | 통과 |
 
 ## 4. 숫자 일치표
 
