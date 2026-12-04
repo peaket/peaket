@@ -22,7 +22,8 @@ process.env.PEAKET_CONSOLE_COMMANDS_STAGE = STAGE_ORIGIN;
 
 export default defineConfig({
   testDir: './console-commands',
-  testMatch: /webkit-https\.spec\.mjs$/,
+  // F-03-7-close: FE-T18 2.1.4 한 글자 단축키(keyboard.spec.mjs)도 같은 HTTPS 무대에서 WebKit으로 돈다(core는 쓰지 않는다)
+  testMatch: /(webkit-https|keyboard)\.spec\.mjs$/,
   timeout: 300_000,
   expect: { timeout: 20_000 },
   workers: 1,

@@ -223,7 +223,33 @@
 
 ## 실패 확인
 
-- (시험 담당이 채운다: 기준 트리 커밋(F-03-5-close를 합친 develop), 돌린 명령과 엔진, 시험마다 결과와 실패 까닭, 처음부터 통과한 시험과 그 시험이 무엇을 실제로 읽는지, Docker 잠금 잡은·푼 시각.)
+- **기준 트리**: `ffa89981d`(가지 `claude/wave-console-f45696`, F-03-5-close 시험 고정까지). F-03-5-close 구현 2차는 같은 폴더에서 아직 진행 중이고 develop에 합쳐지기 전이다. 이 트리의 무대는 이미 core 켜기(`PEAKET_CONSOLE_STAGE_CORE=1`)와 Docker 자리 환경 값을 갖고, core를 켜면 ops-svc에 `PEAKET_CORE_HTTP_URL`과 core-svc와 같은 `PEAKET_INTERNAL_TOKEN`을 준다(`tools/web-checks/console-commands/stage.mjs:444`).
+- **단위 시험(B 등급 필수, 실행함)**: `apps/console-host`에서 `node --test src/pages/compliance/model/compliance-close.test.mjs src/shared/lib/demo-build.test.mjs` → 6개 가운데 실패 5, 통과 1.
+  - `F-03-7 T28 C-T59 ② ①` 실패(계획의 까닭): 본인 승인 403이 일반 글로 바뀐다. `+ '이 작업을 할 권한이 없습니다'` / `- '요청한 분은 승인할 수 없습니다. 다른 commander가 승인합니다'`.
+  - `F-03-7 T28 C-T59 ② ②` 처음부터 통과: 다른 403·재인증 만료 403·503이 본인 승인 글이 아니고 서버 detail을 싣지 않으며 각자 뜻(권한·다시 인증·다시 시도)을 지키는지 보는 회귀 지킴이다. 함수가 실제로 낸 글을 읽는다. 구현이 403 전체를 새 글로 바꾸면 실패한다.
+  - `F-03-7 T29 ①`·`②` 실패(계획의 까닭, 없는 모듈): `ERR_MODULE_NOT_FOUND … src/shared/lib/demo-build.ts`.
+  - `F-03-7 T29 ③` 실패(계획의 까닭, 정의 없음): webpack 운영 설정을 실제로 불러 호스트 DefinePlugin을 읽었고 `PEAKET_CONSOLE_DEMO="1"에서 __CONSOLE_DEMO__ 정의가 없다`.
+  - `F-03-7 T29 ④` 실패(계획의 까닭, 고정 값): `데모 값을 고정했다(const demo = false)`.
+  - 민감도 덧확인: T29 ①②를 이 폴더 밖 임시 폴더에서 맞는 구현(`=== true`)과 틀린 구현(`Boolean(값)`)에 돌렸다. 맞는 구현은 둘 다 통과하고, 틀린 구현은 ①이 실패했다(글자 `'1'`을 데모로 읽음). 저장소에는 아무것도 남기지 않았다.
+- **무대 시험(T2-8~T2-14, FE-T18): 미실행(Docker 멈춤)**. Docker 잠금은 잡지 못했다: 11:35 `lock.sh take docker wave-console-F-03-7-test` 줄 5번째, 11:39 다시 take 줄 5번째. 그 뒤 감독 알림(Docker 엔진 응답 없음, 무대 실패 확인 하지 않음)으로 11:41 줄에서 빠졌다. `drop`은 '남의 잠금'으로 답했고(잡은 적이 없어 줄에만 있었음), `lock.sh who docker`의 줄 목록에 이 태그가 없는 것을 확인했다. 띄운 컨테이너·볼륨은 없다. WebKit(HTTPS 무대)은 계획대로 돌리지 않았다.
+- **문법·목록(실행함)**: `node --check`로 새 spec 셋·`playwright.console-close.config.mjs`·`playwright.console-webkit.config.mjs` 모두 통과, `package.json` 읽기 통과. `tools/web-checks`에서 `playwright test -c playwright.console-close.config.mjs --list` → 28개(Chromium 14·Firefox 14, 세 파일), `-c playwright.console-webkit.config.mjs --list` → 9개(keyboard 7 + 기존 webkit-https 2). 기존 설정 목록 수는 그대로다(`console-commands` 5, `console-audit` 10, `console-notices-actual` 7, `console-browser-check` 5).
+- **무대 시험의 예상(실행 전 코드 읽기, 실제 결과가 아니다)**: T2-12는 실패할 것이다. 까닭은 T28 ①과 같다. 화면 문제 글이 '이 작업을 할 권한이 없습니다'라서 '요청한 분은 승인할 수 없습니다'를 찾지 못한다. T2-8·T2-9는 무대가 이미 내부 토큰을 넘기므로 처음부터 통과할 수 있다. 그렇다면 계획 §5대로 core를 끈 무대의 민감도를 보여야 한다. 다만 이 spec은 core가 꺼진 무대에서 첫 줄 `status.core` 단언에서 멈춘다(503 화면까지 가지 않는다). 구현 게이트가 무대를 돌릴 때 '처음부터 통과'인지와 민감도를 어떻게 보였는지 적어야 한다. T2-10·T2-11·T2-13·T2-14·FE-T18 ①~⑦은 첫 실제 확인이라 통과할 수 있다. 각 시험이 실제로 읽는 것은 다음과 같다.
+  - T2-8·T2-9: 차단·철회 응답 상태, 다시 읽은 통보 `status`, core DB `review.status`, `takedown_action(reason, restored_at)`, 상세 상태 배지, 문제 글(`role=alert`) 0.
+  - T2-10: 추출 요청 202, X-Reauth-Token이 실린 요청 목록(그 요청 하나), 서버 상세 `status`·`extraction.dataItems`·`requesterRole`·`reason`, `rowCounts` 없음, 화면 '승인 대기 남은 시간', operator의 [승인] 막힘.
+  - T2-11: 승인 200과 토큰 요청 목록, 서버 `APPROVED`·`decisions`(commander 한 줄), [제출 기록] 막힘·까닭(title).
+  - T2-13: '본인' 배지·이유 글·[이상 건 종결] 막힘. 같은 점검의 남이 대상인 이상 건 단추는 켜져 있다(양성 대조). 그 화면의 `/resolution` 요청 0. 직접 보낸 403의 문제 종류, DB `closed_at`·`self_review_demo`.
+  - T2-14: dry-run 200, 보낸 본문(`LOBBY_BANNER`·회차·템플릿), 응답 `version 1`·`approvalMode ONE`, 미리보기 글, 문제 글 0, 명령 접수 POST 0.
+  - FE-T18: 키를 누른 뒤 대화상자 수(두 번 그린 뒤 0). 같은 화면의 본문 초점 양성 대조(열림·'지금 켜져 있습니다'). 입력 값의 `?`. 저장 키 유무와 새로 읽은 뒤 스위치 상태. Esc 뒤 초점 자리. 리플레이 단추 글과 위치 글(경과 < 전체, 본문 Space 뒤 같은 위치).
+- **계획과 다른 점**
+  1. 차례: 파일 전체를 serial로 묶지 않았다. 같은 통보·같은 요청을 이어 쓰는 T2-8 → T2-9와 T2-10 → T2-11만 `describe.serial`이다. T2-12·T2-13은 따로 돈다. 계획대로 T2-12가 실패해도 다른 시험의 결과가 남게 하려는 것이다.
+  2. Firefox 프로젝트는 `devices['Desktop Firefox']` 대신 `lib/firefox.mjs`의 `firefoxUse()`를 쓴다. 기본 값은 같고, 이 PC처럼 Playwright Firefox가 뜨지 않으면 `PEAKET_FIREFOX=system`을 쓸 수 있다. 시험 시간 한도는 360초, `webServer.timeout`은 600초다(재인증을 두세 번 거치는 시험이 있고, core 무대는 `console-notices-actual`과 같은 상한을 쓴다).
+  3. T2-11의 제출 기록 막힘 까닭은 단추의 `title`(툴팁)으로 본다. 화면에 따로 글 줄이 없다.
+  4. T2-13은 엔진마다 다른 규칙(`MANUAL_REVIEW`·`OUT_OF_SCOPE`)으로 넣는다. 유일 색인 `(review_id, rule, subject_account_id)`가 두 엔진의 본인 건과 부딪히지 않게 하려는 것이다. 카드는 기존 T2-4처럼 `div.card-flat` 틀로 찾고 대상 계정·규칙 이름으로 좁힌다. 같은 점검에 남이 대상인 이상 건을 하나 더 넣어 양성 대조로 쓴다. '종결 단추로 요청 0'은 단추가 `disabled`라 누를 수 없어, '막힘 + 그 화면에서 `/resolution` 요청 0'으로 본다. 세션 `adminAccountId`가 무대 계정 ID와 같은지도 먼저 본다.
+  5. T2-12는 서버 `title`과 `detail`(있으면) 모두 화면에 없는지 본다. 콘솔 오류 0에서는 시험이 일부러 낸 403(T2-12 승인, T2-13 종결)과 재인증 다시 하기(`/v1/ops/auth/reauthentications` 401·429)가 남기는 'Failed to load resource' 보고만 경로·상태로 뺀다. 시험마다 시작할 때 그 페이지의 보고를 비운다(로그인 화면 보고는 제외). 갈무리는 오류를 센 뒤에 찍는다.
+  6. keyboard는 commander 계정으로 돈다. ⑦의 명령 1·체크포인트 픽스처를 commander가 만들기 때문이다. 로그인은 HTTP면 `signIn`, HTTPS(WebKit)면 `/stage/login`이다. `ui.mjs`의 `openCommands`는 주소가 HTTP로 고정이라 쓰지 않고, `status.previewUrl`로 같은 확인(카탈로그·목록 보임)을 한다.
+  7. ①의 '새 문맥'은 로그인 쿠키만 옮긴 새 문맥(`storageState.origins: []`)이다. 시작에서 `peaket.console.ui` 값이 없는 것을 단언한다. ②의 '저장된다'는 저장 값 형식(정본 아님)을 읽지 않는다. 대신 키가 생겼는지와 문서를 새로 읽어도 스위치가 켜져 있는지로 본다. '원래 자리로 돌아온다'는 문서 본문(body)으로는 가를 수 없다. 그래서 본문 초점의 열림·닫힘을 본 뒤, 입력 칸이 아닌 조작 요소(계정 메뉴 단추)에서 연 대화상자를 Esc로 닫으면 그 단추로 초점이 돌아오는지 본다. ③~⑥은 각자 /me 스위치로 출발 상태를 만든다(시험 순서에 기대지 않음).
+  8. ⑦은 명령 1을 beforeAll에서, 체크포인트를 ⑦에서 만들어 사건 사이를 벌린다. '처음으로' 뒤 Space로 재생하고 다시 Space로 멈춘다. 자연 끝과 가르려고 위치 글이 '경과 < 전체'인지 본다(사건 간격 1초 이상을 전제로 단언). 본문 초점의 Space 뒤에도 단추 글과 위치가 같은지 본다.
+  9. T28은 서버 `title`도 넣어 싣지 않는지 본다. ②는 기존 글을 코드 상수 그대로 옮기지 않고 뜻(권한·다시 인증·다시 시도)과 '본인 승인 글이 아님'으로 본다. T29 ③은 webpack 설정을 실제로 부른다. 원격 판 값은 `PEAKET_REMOTE_SHA`로 고정해 git을 부르지 않고, 환경 값은 되돌린다. 꺼짐일 때도 `__CONSOLE_DEMO__` 정의가 있어야 한다(거짓). `'1'` 밖에 빈 값·`yes`도 꺼짐으로 본다.
 
 ## 리뷰
 
@@ -242,3 +268,4 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-console-F-03-7-plan | claude-opus-5-5 | 2026-12-04T07:42+09:00 | 2026-12-04T08:16+09:00 |
+| test | claude-console-F-03-7-test | claude-opus-5-5 | 2026-12-04T11:20+09:00 | 2026-12-04T11:52+09:00 |
