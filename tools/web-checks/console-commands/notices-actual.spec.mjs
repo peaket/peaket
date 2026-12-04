@@ -192,7 +192,8 @@ test('F-03-5 T17 ② OPS-410 콘솔에서 낸 명령 7이 대기 공지 칸에 �
 
   await openCommands(operatorPage, eventId);
   const more = operatorPage.locator('section[aria-labelledby="more-h"]');
-  await more.getByLabel('명령', { exact: true }).selectOption('LOBBY_BANNER');
+  // 화면은 <label><span>명령</span><select>…</select></label> 꼴이라 getByLabel은 선택지 글까지 견준다. 접근성 이름(정확히 '명령')으로 찾는다
+  await more.getByRole('combobox', { name: '명령', exact: true }).selectOption('LOBBY_BANNER');
   await more.getByLabel(/^회차/).fill(eventId);
   await more.getByLabel('실행 사유(필수)').fill(reason);
   // 템플릿을 고르면 미리보기(dry-run)가 돈다. 200이어야 1인 실행으로 보낼 수 있다
@@ -236,22 +237,35 @@ test('F-03-5 T17 ③ C-T29 판매 승인 전 공연은 422, 대체 텍스트 없
   const unapproved = await put(operatorPage, [{ ...base.banner, productionId: seed.unapprovedProductionId }], 'T17 ③ 승인 전 공연', base.version);
   expect([unapproved.status, problemType(unapproved.body)], JSON.stringify(unapproved.body)).toEqual([422, 'home-layout-production-not-approved']);
   expect(await feedProductions()).not.toContain(seed.unapprovedProductionId);
-  // 화면으로 같은 일을 하면 우리 글로 보인다(서버 title·detail을 그대로 보이지 않는다, frontend §4.1)
-  await openHome(operatorPage);
-  await operatorPage.getByLabel('공연 ID', { exact: true }).fill(seed.unapprovedProductionId);
-  await operatorPage.getByLabel('게시 사유 (필수)').fill('T17 ③ 화면에서 승인 전 공연');
-  const screen422 = operatorPage.waitForResponse(isHomePut, { timeout: 60_000 });
-  await operatorPage.getByRole('button', { name: '홈에 게시하기', exact: true }).click();
-  expect((await screen422).status()).toBe(422);
-  const alert = operatorPage.getByRole('alert').filter({ hasText: '게시하지 못했습니다' });
-  await expect(alert).toBeVisible();
-  await expect(alert).not.toContainText(unapproved.body.title);
-  await expect(alert).not.toContainText(seed.unapprovedProductionId);
-  expect(await feedProductions()).not.toContain(seed.unapprovedProductionId);
-
   // core가 거절한 저장도 ops 판을 올린다(기존 HL-06 '로컬 저장은 게시보다 먼저'). 그래서 여기서 승인된 구성으로 다시 세우고 그 판을 기준으로 삼는다
   const good = await baseLayout(`③ 다시 ${tag()}`);
   const v = good.version;
+
+  // 화면은 판매 승인된 공연만 고르게 하고(d5 §7.16 '공연을 고르는 목록에는 판매 승인된 공연만 보인다'), 승인 전 공연은 <노출 안 됨>으로
+  // 보내기 전에 막는다. 422는 위 API 단계가 본다. 화면 단계는 막힘 표시·게시 단추 비활성·PUT 0을 본다.
+  // 승인된 구성으로 다시 세운 뒤에 고친다: core가 거절한 구성이 ops에 남아 있으면(HL-06) 불러온 값 때문에 막혀 화면 자신의 막기를 보지 못한다
+  const screenPuts = [];
+  const countPut = (req) => {
+    if (req.url().endsWith('/v1/ops/home-layout') && req.method() === 'PUT') screenPuts.push(req.url());
+  };
+  await openHome(operatorPage);
+  operatorPage.on('request', countPut);
+  try {
+    await operatorPage.getByLabel('공연 ID', { exact: true }).fill(seed.unapprovedProductionId);
+    await operatorPage.getByLabel('게시 사유 (필수)').fill('T17 ③ 화면에서 승인 전 공연');
+    await expect(operatorPage.locator('section[aria-labelledby="h-hb"]')).toContainText('노출 안 됨');
+    const publish = operatorPage.getByRole('button', { name: '홈에 게시하기', exact: true });
+    await expect(publish).toHaveAttribute('aria-disabled', 'true');
+    // 막힌 단추도 초점은 받는다(aria-disabled). 사용자가 할 수 있는 동작(초점 → Enter)으로 눌러 본다
+    await publish.focus();
+    await operatorPage.keyboard.press('Enter');
+    // 누름이 요청을 냈다면 그 요청은 누름 처리 안에서 바로 나간다. 아래 원본 피드 왕복이 끝난 뒤에 센다
+    expect(await feedProductions()).not.toContain(seed.unapprovedProductionId);
+  } finally {
+    operatorPage.off('request', countPut);
+  }
+  expect(screenPuts, '화면이 막아야 할 승인 전 공연 저장 요청이 나갔다').toEqual([]);
+  expect(await homeVersion(operatorPage)).toBe(v);
 
   // 대체 텍스트 없음: 화면은 게시를 막고, 직접 보내면 400 invalid-body(감독 결정 3), 판은 그대로
   await openHome(operatorPage);
@@ -364,7 +378,6 @@ test('F-03-5 T17 ⑥ OPS-420 실제 자료로 공지 화면이 360·768·1024·1
           await expect(page.locator('[data-home-grid]')).toBeVisible();
           const count = await page.locator('[data-home-grid]').evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').filter(Boolean).length);
           expect(count, `${engine} ${width}px 홈 구성 열 수`).toBe(columns);
-          await page.screenshot({ path: join(SHOT_DIR, `t17-6-${engine}-${width}.png`) });
         }
         if (width === 360) {
           await expect(page.locator('[data-phone-scope]'), `${engine} ${tab} 안내 카드`).toHaveCount(1);
@@ -375,6 +388,10 @@ test('F-03-5 T17 ⑥ OPS-420 실제 자료로 공지 화면이 360·768·1024·1
         expect(scroll.width, `${engine} ${width}px ${tab} 문서 너비 ${scroll.width} > 창 ${scroll.inner}`).toBeLessThanOrEqual(scroll.inner);
         const got = await read();
         expect(got.violations, `${engine} ${width}px ${tab} CSP·Trusted Types 위반`).toEqual([]);
+        // 갈무리는 위반을 센 뒤에 찍는다. Playwright는 WebDriver BiDi(정식 Firefox)·WebKit에서 갈무리 전에 애니메이션을 맞추려고
+        // 페이지 head에 <style>body {}</style>을 잠깐 넣는다(screenshotter의 shouldToggleStyleSheetToSyncAnimations, Chromium은 넣지 않고 끌 옵션도 없다).
+        // 그 요소가 화면의 CSP(style-src-elem)에 막혀 화면 것이 아닌 위반으로 잡혔다. 다음 탭으로 옮기면 모은 위반은 새로 시작한다
+        if (tab === 'home') await page.screenshot({ path: join(SHOT_DIR, `t17-6-${engine}-${width}.png`) });
       }
     }
   }
