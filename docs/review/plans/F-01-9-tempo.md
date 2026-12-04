@@ -45,6 +45,18 @@
 
 시험을 쓴 뒤 구현 전 트리에서 ⑥①(저장소·판이 옛 값), ⑥②(옛 저장소·1.61.3·deprecated 문장 있음), ⑥③(옛 `ingester` 키가 있음)이 **각각 새 단언 때문에** 실패해야 한다. 기존 Loki·Grafana 시험은 통과해야 한다. 다른 이유(문법·파일 없음)로 실패하면 시험이 틀린 것이다.
 
+**결과(test, 2026-12-05, 구현 전 트리 448685655 위)**: `node --test --test-reporter=tap tools/ci/f01-9-t3.test.mjs` → 7개 중 통과 4·실패 3.
+
+- 실패 ⑥①: `application.yaml: 차트 저장소` — 실제 `https://grafana.github.io/helm-charts`, 기대 `https://grafana-community.github.io/helm-charts`.
+- 실패 ⑥②: `application.yaml: 옛 저장소 주소가 남았다`.
+- 실패 ⑥③: `옛 ingester 키가 남았다(새 차트는 live-store·block-builder)` — 실제 `{ replicas: 3, persistence: … }`.
+- 통과: Loki 둘, Grafana, 보존(정본 표) — 넷 다 그대로.
+- 옛 Tempo 시험(`Tempo Application은 차트 판을 고정하고 Kafka 큐·S3·보존 336시간을 싣는다`, 1.61.3·`ingester`·`traces.kafka`를 박음)은 ⑥①·⑥③으로 바꿔 지웠다. 공통 헬퍼 `application()`은 `repoURL` 인자(기본 옛 저장소)를 받게 했다. ⑥④는 D-2로 넣지 않았다.
+
+**새 키 자리 근거**: `gh api …/charts/tempo-distributed/values.yaml?ref=tempo-distributed-4.4.0`(scratchpad에만 둠, Chart.yaml `appVersion 3.1.1`). 차트는 `ingest.kafka.address·topic`(기본 `tempo-traces`), `liveStore`·`blockBuilder`·`backendScheduler`·`backendWorker`, `streamOverHTTPEnabled`(기본 false)·`reportingEnabled`(기본 true), `backendScheduler.config.provider.compaction.compaction.block_retention`(기본 48h, worker가 물려받음), `metricsGenerator.config.storage.path`(기본 `/var/tempo/wal`)를 그리고 `tempo.structuredConfig`를 그 위에 덮는다. ⑥③은 'structuredConfig에 있으면 그 값, 없으면 차트 키'를 실제 값으로 보고 정본 `config.yaml`과 견주므로, impl은 어느 쪽에 적어도 되지만 차트 기본값(48h·`tempo-traces`·false·true·`/var/tempo/wal`)이 남으면 실패한다.
+
+**리뷰가 볼 점**: ① 기존 보존 시험은 `tempo.structuredConfig.backend_worker.compaction.block_retention`을 그대로 읽으므로 impl은 그 자리를 남겨야 한다(⑥③의 scheduler 보존과 같은 값이면 겹쳐도 무해). ② Kafka 주소 환경 변수(`PEAKET_OBS_KAFKA_BROKERS`)를 distributor·blockBuilder·liveStore·metricsGenerator가 모두 받아야 한다고 단언했다(설정 파일 하나를 모든 부품이 펼치므로, `global.extraEnv` 하나로도 통과). ③ 새 부품의 복제 수는 정본에 값이 없어 단언하지 않았다(옛 `compactor 1`은 키가 없어졌는지만 본다).
+
 ## 감독에게(열린 질문)
 
 1. 새 차트 판이 아직 미확인이다. 새 차트가 Tempo 3 쓰기 경로로 바뀌어 값 키가 크게 다르면(ingester 제거 등), 이 묶음이 값 재작성까지 포함해 크다. 판 선택(3.x냐 4.x냐)·지금 정본 `config.yaml`(distributor Kafka 수신) 유지가 가능한지 impl 전에 확인해야 한다. 정본(`docs/observability.md`)을 바꿔야 하면 ADR-0435를 쓴다.
@@ -62,7 +74,7 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 |---|---|---|---|---|
 | plan | claude-wave3-small-ops080-plan | claude-sonnet-5-5 | 2026-12-05 | 2026-12-05 |
-| test | 예정 | 예정 | | |
+| test | claude-wave3-small-ops080-test | claude-opus-5-5 | 2026-12-05 | 2026-12-05 |
 | review | 예정 | 예정 | | |
 | impl | 예정 | 예정 | | |
 
