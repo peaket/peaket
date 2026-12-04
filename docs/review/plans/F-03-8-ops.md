@@ -37,7 +37,7 @@
 | O-7 | 셈(감독에게 7) | 모두 아니면 없음, BUYER_INFO는 두 원천 합, 상한 넘은 수도 그대로 | 추천대로(감독 결정 2026-12-05) |
 | O-8 | 설정 이름·없을 때(감독에게 8) | 새 이름 다섯, local·ci는 경고·닫힌 기본값, 그 밖은 시작 실패, 버킷 정본은 정리 목록 | 추천대로(감독 결정 2026-12-05) |
 | O-9 | 승인 안 바로 뽑기(감독에게 9) | 그대로, 요청 밖 전체 예산 60초 [가정] | 추천대로(감독 결정 2026-12-05) |
-| ★O-10 | 영영 성공하지 못하는 뽑기에서 빠져나갈 길(§10 1) | 이 두 묶음은 정본 P7대로 '실패면 APPROVED에 남김'만 하고, 상한 초과·범위 밖처럼 다시 해도 같은 실패는 경보로 사람에게 알린다. APPROVED → RECEIVED(범위 다시 고르기) 같은 새 전이는 소유자 결정 뒤 정본·openapi 묶음으로 | 추천대로 이번 두 묶음은 정본 P7(APPROVED에 남기고 경보) — 새 전이(APPROVED → 범위 다시 고르기)는 소유자 결정 대기(감독 정리 목록) |
+| ★O-10 | 영영 성공하지 못하는 뽑기에서 빠져나갈 길(§10 1) | 이 두 묶음은 정본 P7대로 '실패면 APPROVED에 남김'만 하고, 상한 초과·범위 밖처럼 다시 해도 같은 실패는 경보로 사람에게 알린다. APPROVED → RECEIVED(범위 다시 고르기) 같은 새 전이는 소유자 결정 뒤 정본·openapi 묶음으로 | 정본 P7(APPROVED에 남기고 경보로 사람을 부른다)까지만 — **소유자 결정 2026-12-05: 새 전이(범위 다시 고르기 등)는 지금은 하지 않는다** |
 
 ## 계획
 
@@ -171,7 +171,7 @@
 - `complianceExtractionFromEnv(env, o)`가 돌려주는 것: `{ counter, extractor, documentBlobs?, missing: string[], close() }`.
   - 원천 넷은 주소가 있을 때만 만든다(토큰은 O-8). 접속기록은 `PEAKET_ACCESS_LOG_CLICKHOUSE_URL`과 비밀이 둘 다 있을 때만, 사용자 이름은 상수 `al_authority_reader`(설정으로 바꾸지 않는다 — 다른 자격으로 바꿔 끼우는 결함을 막는다).
   - 파일 저장소는 `PEAKET_COMPLIANCE_BUCKET`이 있을 때 `S3ComplianceDocumentBlobs({ bucket, kmsKeyId?, endpoint? })`.
-  - `missing`은 없는 원천·저장소의 이름 목록. `PEAKET_ENV`가 `local`·`ci`(또는 없음)가 아니고 `missing`이 비지 않으면 던진다(시작 실패, 글에 설정 이름만).
+  - `missing`은 없는 원천·저장소의 이름 목록. `PEAKET_ENV`가 `local`·`ci`가 아니고(없음은 운영으로 본다 — 감독 바로잡음 2026-12-05, 시험 리뷰 TR-01) `missing`이 비지 않으면 던진다(시작 실패, 글에 설정 이름만).
 - `main.ts`: 서비스를 만들기 전에 위를 부르고, `compliance`를 늘 넘긴다 — `{ ...(coreUrl ? { core } : {}), authorityData: counter, authorityExtractor: extractor, ...(documentBlobs ? { documentBlobs } : {}) }`. `missing`이 있으면 경고 한 줄(이름만). 종료 때 `close()`.
 - 배포 값: `deploy/workloads/ops-svc/values.yaml`에 `PEAKET_PURCHASE_GRPC_ADDR`·`PEAKET_PAYMENT_GRPC_ADDR`가 없으면 그 환경 값 파일이 넣는 자리를 확인하고, 새 이름은 증거 저장소처럼 `compliance:` 덩어리(값 빈 칸)와 주석. 비밀(`PEAKET_AL_AUTHORITY_READER_PASSWORD`)은 Secret으로(주석만). 차트 템플릿이 그 덩어리를 env로 옮기는지 구현이 확인하고, 옮기지 않으면 env 칸에 주석으로만 두고 정리 목록에 올린다(차트 고침은 이 묶음 밖).
 
