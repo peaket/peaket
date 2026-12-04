@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 14 | 126 | 0 | 0 | 0 | 1 | 1 | 29 | 22 | 193 |
-| 합계 | 14 | 126 | 0 | 0 | 0 | 1 | 1 | 29 | 22 | 193 |
+| B | 15 | 126 | 0 | 0 | 0 | 0 | 1 | 29 | 22 | 193 |
+| 합계 | 15 | 126 | 0 | 0 | 0 | 0 | 1 | 29 | 22 | 193 |
 
 ## docs/features/analytics.md
 
@@ -41,7 +41,7 @@
 | A-T26 | ① | 발행 계약(생산자 단위 시험, asyncapi info '필수 여부'… | ① 공통 판정을 만족하고, CREATED는 `journeyId`·`contactRef`가 있거나 `refMissing`이 참이며, `eventKey`가 지금… | 자동 시험 | B | 시험: services/purchase-svc/test-int/order-events-avro.int.test.ts, services/purchase-svc/test/order-events-avro.test.ts |
 | A-T26 | ② | 발행 계약(생산자 단위 시험, asyncapi info '필수 여부'… | ② 공통 판정을 만족하고, `heldAt`이 같은 홀드의 `SeatEvent` HELD `occurredAt`과 같으며, `retryNo`가 그 구매 세션의… | 자동 시험 | B | 시험: services/purchase-svc/test-int/purchase-session.int.test.ts, services/purchase-svc/test/hold-attempts-avro.test.ts |
 | A-T26 | ③ | 발행 계약(생산자 단위 시험, asyncapi info '필수 여부'… | ③ 공통 판정을 만족한다(실시간 PASS·CHALLENGED의 `journeyId`, 기기 식별값이 있었던 판정의 `deviceRef` 포함) | 자동 시험 | B | 시험: services/purchase-svc/test/seat-behavior.test.ts, services/trust-svc/test/telemetry-avro.test.ts |
-| A-T26 | ④ | 발행 계약(생산자 단위 시험, asyncapi info '필수 여부'… | ④ 공통 판정을 만족하고, 같은 대기표의 끝 기록을 다시 만들면 `eventKey`가 같다 | 다른 단계 | B | 미정 · queue-svc의 사람별 대기 기록 `QueueEntryRecord`·1초 집계 `QueueAggregate` 발행(BUILD_ORDER OPS-190 줄의 PRF-080·HOT-060이 넘긴 것)은… |
+| A-T26 | ④ | 발행 계약(생산자 단위 시험, asyncapi info '필수 여부'… | ④ 공통 판정을 만족하고, 같은 대기표의 끝 기록을 다시 만들면 `eventKey`가 같다 | 자동 시험 | B | 시험: services/queue-svc/test/queue-aggregate.test.ts, services/queue-svc/test/queue-entry-record.test.ts 외 1곳 |
 | A-T26 | ⑤ | 발행 계약(생산자 단위 시험, asyncapi info '필수 여부'… | ⑤ 텔레메트리는 그 기록을 버리고 `telemetry_dropped_total{record}`가 1 오르며 경고 로그에 레코드와 칸 이름만 있다(값 없음)… | 자동 시험 | B | 시험: packages/platform/test/avro-encoder.test.ts, services/purchase-svc/test-int/order-events-avro.int.test.ts 외 4곳 |
 
 ## docs/security/asvs/analytics.md

@@ -8,22 +8,22 @@
 - 빈칸 367, ID만 961: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
 - ID만의 뜻: 시나리오는 이름에 ID만 있고 그 세부 번호가 없는 시험만 있다. ASVS는 다른 곳 시험만 있는 경우도 ID만이다(같은 ID의 태그가 그 행의 코드 영역 밖 시험 파일에만 있다)
 - 미검증 15(모두 사유가 있다): 완료로 세지 않고 따로 센다
-- 다시 볼 notes 16: notes는 다른 단계·미검증인데 이름을 단 시험이 이미 있다
+- 다시 볼 notes 15: notes는 다른 단계·미검증인데 이름을 단 시험이 이미 있다
 
 ## 등급별 상태
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | A | 776 | 86 | 23 | 2 | 11 | 15 | 1 | 0 | 28 | 942 |
-| B | 1872 | 875 | 30 | 3 | 4 | 64 | 1 | 245 | 338 | 3432 |
+| B | 1873 | 875 | 30 | 3 | 4 | 63 | 1 | 245 | 338 | 3432 |
 | C | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 | 2 |
-| 합계 | 2648 | 961 | 53 | 6 | 15 | 79 | 2 | 245 | 367 | 4376 |
+| 합계 | 2649 | 961 | 53 | 6 | 15 | 78 | 2 | 245 | 367 | 4376 |
 
 ## 분야별 상태
 
 | 분야 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| analytics | B | 14 | 126 | 0 | 0 | 0 | 1 | 1 | 29 | 22 | 193 |
+| analytics | B | 15 | 126 | 0 | 0 | 0 | 0 | 1 | 29 | 22 | 193 |
 | bot-defense | B | 130 | 22 | 0 | 0 | 0 | 5 | 0 | 0 | 2 | 159 |
 | catalog-review | B | 79 | 18 | 0 | 0 | 0 | 0 | 0 | 16 | 3 | 116 |
 | control-tower | B | 154 | 102 | 0 | 0 | 0 | 7 | 0 | 24 | 58 | 345 |
@@ -56,14 +56,13 @@
 | verification | A | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
 | verification | B | 113 | 4 | 12 | 1 | 2 | 1 | 0 | 0 | 31 | 164 |
 | verification-tools | B | 9 | 7 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 18 |
-| 합계 |  | 2648 | 961 | 53 | 6 | 15 | 79 | 2 | 245 | 367 | 4376 |
+| 합계 |  | 2649 | 961 | 53 | 6 | 15 | 78 | 2 | 245 | 367 | 4376 |
 
 ## 다시 볼 notes
 
 | 항목 | notes 상태 | 이름을 단 시험 |
 | --- | --- | --- |
 | D-T18 ② | 다른 단계 | tools/local/e2e/kyverno.e2e.mjs |
-| A-T26 ④ | 다른 단계 | services/queue-svc/test/queue-aggregate.test.ts, tools/local/v1-stage.test.mjs |
 | C-T43 | 다른 단계 | services/close-runner/test/close-runner.test.ts, services/core-svc/test-int/ops-event.int.test.ts… |
 | I-T43 ② | 다른 단계 | services/identity-svc/test/recipient-f0511.test.ts, services/ticket-svc/test/transfer-f0511.test.ts |
 | P-T19 ② | 다른 단계 | services/ops-svc/test/prf175fix-cancellation-decision.test.ts |
