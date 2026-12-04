@@ -270,7 +270,14 @@ GRANT SELECT(ts, client_ip, user_agent, account_id) ON access_log.access_log TO 
 
 ## 실패 확인
 
-(시험 담당이 채운다)
+- 기준 트리(`53c34a8be` 위에 시험 파일 넷만 더한 작업 트리, 2026-12-05)에서 돌렸다. 새 시험은 모두 '없음' 까닭으로만 실패하고 문법·경로 오류는 없다.
+  - `pnpm --filter @peaket/contracts test test/authority-data-proto.test.ts`: 3개 중 실패 3. ①은 `peaket/identity/v1/authority_data.proto`의 내보내는 이름이 없음, ②③은 `loadRoot`가 설명자 목록에서 그 파일을 찾지 못함(③의 금지 꼴 견주기 자기 확인 두 줄은 그 앞에서 통과). contracts `tsc --noEmit` 오류 0.
+  - `node --test "deploy/platform/mesh/test/*.test.mjs"`: 29개 중 통과 25·실패 4. ④는 'proto에 `peaket.identity.v1.AuthorityDataService`가 없다'. 시험 정본 `GRPC` 표에 넷을 더한 탓에 `methodTable()`이 '정본 표의 `peaket.core.v1.AuthorityDataService`가 proto에 없다'로 멈춰 MS-03·MS-08·MS-09가 함께 실패한다(뜻한 것, 감독에게 8). 계획이 예상한 T3M-01은 `GRPC` 표를 거치지 않아 통과한다. MS-02·MS-10은 업무 gRPC 포트의 부르는 쪽 합이 그대로라(넷 모두 이미 ops-svc를 받는다) 통과한다.
+  - `node --test tools/ci/access-log-config.test.mjs tools/ci/f038-canon-docs.test.mjs`: 14개 중 통과 11·실패 3. ⑤는 '`002_users.sql`에 `al_authority_reader` 만들기 줄이 없다', ⑥은 §1 경로 넷·§2 문장·§3 메서드 줄 셋·proto 파일 넷이 없음(12건), ⑦은 §16 줄·§14 C-T77·C-T78·§9 행의 두 이름·asvs 13.2.2의 두 이름·observability·data.md·data.md 보존 스키마 예외·ADR(11건)이 없음. 옛 시험 11개는 통과.
+- 바른 구현 표본으로 덧확인(일회용 사본, 끝나고 지움): 계획 §4.1 표대로 쓴 proto 넷을 작업 트리에 잠시 두면 ②③ 통과(①은 생성물이 없어 실패, 같은 표본을 `writeProtoModules`로 사본 폴더에 생성하면 `index.ts` 줄이 ①의 기대 글과 같다). 사본 저장소에 proto 넷·`port-allow.yaml` 네 줄을 넣고 `mesh-policies.mjs --write --root`로 만든 뒤 메시 시험 29개 모두 통과. 사본에 §4.3 두 줄과 표본 검사(만들기 줄, 그 사용자 GRANT 줄이 칸 넷 그 한 줄인지 한 번에 보고 한 줄로 막음)를 넣으면 접속기록 시험 12개 모두 통과. 사본 문서에 §4.4 자리마다 한 구절과 ADR 하나를 넣으면 ⑥⑦ 통과.
+- 틀린 구현 표본(정적으로 흉내 낸 것): M1(core 원천 `[ops-svc, purchase-svc]`) → ④(+MS-02·MS-09·MS-10), M2(원천 core 줄을 빼고 생성 정책은 그대로) → ④ 원천 단언·`--check` 끝 코드 1, M3(payment `account_ids`) → ②, M4(`PaymentMetaRow.card_bin`) → ②③, 여분 메시지 `virtual_account_no` → ②(맨 위 이름)·③, M5(표 전체 SELECT) → ⑤ ⓓ, M6(`access_log_otel` 권한 더함) → ⑤ ⓐ, M7(§3 부르는 쪽 'ops-svc·core-svc') → ⑥, proto 주석 '부르는 쪽: ops-svc·core-svc' → ⑥, M8(core `POSTS`=1) → ②, 메서드 차례 바꿈 → ②, M10(§16 줄 없음)·경보 칸 빔·ADR 없음 → ⑦. M9(생성물 손 편집)는 `gen:check` 게이트 몫이고 ①②는 원천을 읽는다.
+- 계획과 다른 점: ⑤에 ⓓ(M5, 칸 목록 없는 표 전체 SELECT)를 더했다. ⑦에 감독 지시대로 §14 C-T77(`AuthorityDataService`·`PERMISSION_DENIED`)·C-T78(`APPROVED`·`EXTRACTED`) 줄, §9 '자료 추출·제출 승인' 행의 `AuthorityDataService`·`al_authority_reader`, data.md 보존 전용 스키마 문단(머리 줄에서 뒤따르는 표·목록까지)의 '자료 추출' 또는 `AuthorityDataService`를 더했다. ②는 패키지 맨 위 이름이 계획 표의 메시지·enum·서비스와 정확히 같기를 본다(표 밖 메시지를 더하면 실패).
+- 구현 담당에게: ⑤ ⓒ(GRANT 줄을 지움)는 막음 줄이 정확히 하나여야 한다(`expectBlocked`). '정확한 GRANT 줄 없음'과 'GRANT 줄 수가 1이 아님'을 따로 찍으면 두 줄이 되어 실패하니, 그 사용자의 GRANT 줄 목록이 정확히 그 한 줄인지를 한 번에 보고 한 줄로 막는다. ⑥은 proto의 `service AuthorityDataService` 바로 위 줄(빈 줄 없이)이 `// 부르는 쪽: ops-svc…`여야 한다.
 
 ## 리뷰
 
@@ -289,3 +296,4 @@ GRANT SELECT(ts, client_ip, user_agent, account_id) ON access_log.access_log TO 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-console-F-03-8-canon-plan | claude-opus-5-5 | 2026-12-05T03:26+09:00 | 2026-12-05T03:44+09:00 |
+| test | claude-console-F-03-8-canon-test | claude-opus-5-5 | 2026-12-05T03:45+09:00 | 2026-12-05T03:58+09:00 |

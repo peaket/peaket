@@ -180,3 +180,23 @@ test('16.3.1·16.3.2·16.3.3 identity 접속기록 줄은 결과·요소·실패
   expectBlocked((r) => set(r, id, "'password'", "'password', 'token'"), 'token');
   expectBlocked((r) => set(r, id, "factors: [...input.factors]", 'factors: [],'), 'factors');
 });
+
+// F-03-8-canon ⑤ 수사기관 자료 추출 읽기 자격(계획 docs/review/plans/F-03-8-canon.md §4.3·§5 ⑤, 감독 결정 C-3): access_log 네 칸 SELECT 하나만
+const AUTHORITY_CREATE = "CREATE USER IF NOT EXISTS al_authority_reader IDENTIFIED WITH sha256_password BY '${PEAKET_AL_AUTHORITY_READER_PASSWORD}';";
+const AUTHORITY_GRANT = 'GRANT SELECT(ts, client_ip, user_agent, account_id) ON access_log.access_log TO al_authority_reader;';
+
+test('F-03-8-canon ⑤ al_authority_reader는 access_log 네 칸 SELECT 하나만 받는다', () => {
+  const users = 'data/clickhouse/access-log/002_users.sql';
+  // 저장소: 만들기 줄과 칸 넷 GRANT 줄이 있고, 그 사용자에게 가는 GRANT 줄은 그 하나뿐이다
+  const lines = readFileSync(join(ROOT, users), 'utf8').split('\n').map((l) => l.trim());
+  assert.ok(lines.includes(AUTHORITY_CREATE), `${users}에 al_authority_reader 만들기 줄이 없다`);
+  assert.deepEqual(lines.filter((l) => /^GRANT .* TO al_authority_reader;$/i.test(l)), [AUTHORITY_GRANT]);
+  // ⓐ 다른 표 권한(원천 표 쓰기)을 더하면 막는다
+  expectBlocked((r) => set(r, users, AUTHORITY_GRANT, `${AUTHORITY_GRANT}\nGRANT INSERT ON access_log.access_log_otel TO al_authority_reader;`), 'al_authority_reader');
+  // ⓑ 칸 목록에 넷 밖의 칸(path)을 더하면 막는다
+  expectBlocked((r) => set(r, users, AUTHORITY_GRANT, 'GRANT SELECT(ts, client_ip, user_agent, account_id, path) ON access_log.access_log TO al_authority_reader;'), 'al_authority_reader');
+  // ⓒ 그 GRANT 줄을 지우면 막는다
+  expectBlocked((r) => set(r, users, `${AUTHORITY_GRANT}\n`, ''), 'al_authority_reader');
+  // ⓓ 칸 목록 없이 표 전체 SELECT를 주면 막는다(틀린 구현 표본 M5)
+  expectBlocked((r) => set(r, users, AUTHORITY_GRANT, 'GRANT SELECT ON access_log.access_log TO al_authority_reader;'), 'al_authority_reader');
+});

@@ -117,6 +117,8 @@ const INTERNAL_HTTP = [
 const GRPC = {
   'core-svc': {
     'peaket.core.v1.AccountMergeCheckService': ['identity-svc'],
+    // 수사기관 자료 추출 원천: ops-svc만(F-03-8, 계획 docs/review/plans/F-03-8-canon.md §4.2, authority_data.proto 머리 주석·docs/api/proto/README.md §3)
+    'peaket.core.v1.AuthorityDataService': ['ops-svc'],
     'peaket.core.v1.BookingRestrictionViewService': ['ops-svc'],
     'peaket.core.v1.CatalogAdminService': ['ops-svc'],
     'peaket.core.v1.FraudAppealViewService': ['ops-svc'],
@@ -134,6 +136,8 @@ const GRPC = {
     'peaket.identity.v1.AdminAuthzService': [...ADMIN_EIGHT, 'admission-ctrl'],
     'peaket.identity.v1.AdminDesignationService': ['ops-svc'],
     'peaket.identity.v1.AdminSessionService': ['ops-svc'],
+    // 수사기관 자료 추출 원천: ops-svc만(F-03-8, 계획 docs/review/plans/F-03-8-canon.md §4.2, authority_data.proto 머리 주석·docs/api/proto/README.md §3)
+    'peaket.identity.v1.AuthorityDataService': ['ops-svc'],
     'peaket.identity.v1.ContactRefService': ['purchase-svc'],
     // 팬 조회(SCR-066, F-06-5): ops-svc만(identity.proto 머리 주석)
     'peaket.identity.v1.FanAccountService': ['ops-svc'],
@@ -152,6 +156,8 @@ const GRPC = {
   },
   'image-worker': { 'peaket.image.v1.ImageService': ['core-svc'] },
   'payment-svc': {
+    // 수사기관 자료 추출 원천: ops-svc만(F-03-8, 계획 docs/review/plans/F-03-8-canon.md §4.2, authority_data.proto 머리 주석·docs/api/proto/README.md §3)
+    'peaket.payment.v1.AuthorityDataService': ['ops-svc'],
     'peaket.payment.v1.CompensationTransferService': { RequestCompensationTransfer: ['purchase-svc'], GetCompensationTransfer: [] },
     'peaket.payment.v1.PaymentService': {
       PrepareCheckout: ['purchase-svc', 'core-svc'],
@@ -170,6 +176,8 @@ const GRPC = {
   },
   'purchase-svc': {
     'peaket.purchase.v1.AccountMergeCheckService': ['identity-svc'],
+    // 수사기관 자료 추출 원천: ops-svc만(F-03-8, 계획 docs/review/plans/F-03-8-canon.md §4.2, authority_data.proto 머리 주석·docs/api/proto/README.md §3)
+    'peaket.purchase.v1.AuthorityDataService': ['ops-svc'],
     'peaket.purchase.v1.BookingRestrictionService': ['ops-svc'],
     'peaket.purchase.v1.EventRefundService': ['ops-svc'],
     'peaket.purchase.v1.FraudCancellationService': ['ops-svc'],
@@ -1292,4 +1300,39 @@ test('D-T36 T3M-01 ① 새로 연 업무 gRPC 경로는 정확히 정본의 부�
   // 휴대폰으로 계정을 찾는 길은 후기(core-svc)에 열지 않고, 추가 검증 재통과는 ticket-svc에 열지 않는다(ADR-0402 결정 2, identity.proto)
   assert.ok(!waypointAllowed(mesh, 'identity-svc', '/peaket.identity.v1.RecipientQueryService/ResolvePhone').has(principalOf('core-svc')), 'ResolvePhone에 core-svc');
   assert.ok(!waypointAllowed(mesh, 'identity-svc', '/peaket.identity.v1.ReverificationCheckService/CheckReverification').has(principalOf('ticket-svc')), 'CheckReverification에 ticket-svc');
+});
+
+// ===================== F-03-8-canon ④ 수사기관 자료 추출 원천(계획 docs/review/plans/F-03-8-canon.md §4.2·§5 ④) =====================
+
+/** 받는 워크로드 → AuthorityDataService 전체 이름 → 메서드(계획 §4.1 '메서드' 표, 이 차례). 부르는 쪽은 넷 모두 ops-svc 하나다 */
+const AUTHORITY_DATA = [
+  ['identity-svc', 'peaket.identity.v1.AuthorityDataService', ['ResolveAuthoritySubjects', 'CountAuthorityRows', 'ExtractAuthorityRows']],
+  ['purchase-svc', 'peaket.purchase.v1.AuthorityDataService', ['ResolveAuthoritySubjects', 'CountAuthorityRows', 'ExtractAuthorityRows']],
+  ['payment-svc', 'peaket.payment.v1.AuthorityDataService', ['CountAuthorityRows', 'ExtractAuthorityRows']],
+  ['core-svc', 'peaket.core.v1.AuthorityDataService', ['CountAuthorityRows', 'ExtractAuthorityRows']],
+];
+
+test('F-03-8-canon ④ 생성 메시 정책이 AuthorityDataService 넷을 ops-svc에게만 연다', () => {
+  const mesh = meshObjects();
+  const source = parse(readFileSync(join(MESH, 'port-allow.yaml'), 'utf8'));
+  let checked = 0;
+  for (const [w, svc, methods] of AUTHORITY_DATA) {
+    // 시험 정본 표와 proto 원천(메서드 차례까지)
+    assert.deepEqual(GRPC[w]?.[svc], ['ops-svc'], `시험 정본 표의 ${w} ${svc}`);
+    const p = protos().get(svc);
+    assert.ok(p, `proto에 ${svc}가 없다`);
+    assert.deepEqual(p.methods, methods, `${svc}의 proto 메서드`);
+    // 원천: 서비스 단위 한 줄이고 부르는 쪽은 ops-svc 하나(메서드로 나누거나 다른 부르는 쪽을 섞지 않는다)
+    assert.deepEqual(source?.workloads?.[w]?.ports?.grpc?.services?.[svc], ['ops-svc'], `port-allow.yaml ${w}의 ${svc}`);
+    // 생성 정책: 그 워크로드 웨이포인트가 메서드마다 ops-svc 주체 하나만 받고, 웹·파트너·게이트웨이·다른 받는 쪽 웨이포인트는 그 경로를 받지 않는다
+    for (const m of methods) {
+      const path = `/${svc}/${m}`;
+      const got = waypointAllowed(mesh, w, path);
+      assert.deepEqual(sorted(got), [principalOf('ops-svc')], `${w} ${path}의 주체`);
+      for (const n of ['web', 'partner', ...GATEWAYS]) assert.ok(!got.has(principalOf(n)) && !got.has(ALL), `${path}에 ${n}`);
+      for (const other of GRPC_RECEIVERS.filter((x) => x !== w)) assert.equal(waypointAllowed(mesh, other, path).size, 0, `${other} 웨이포인트가 ${path}를 받는다`);
+      checked++;
+    }
+  }
+  assert.equal(checked, 10, `본 경로 수 ${checked}`);
 });
