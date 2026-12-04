@@ -4,11 +4,13 @@
 //   남용 표시·확인·소명은 내부·관제 HTTP를 실제 Fastify 경로로 부르고, 사유 FRAUD 조치는 같은 조립의 FraudActions로 요청·승인한다.
 // - queue-svc·purchase-svc: 원본 SetBookingRestriction 처리기(판이 지금 값보다 클 때만 쓰는 메모리 사본)를 실제 gRPC 서버로 띄운다. purchase 장애는 서버를 닫았다 같은 포트로 다시 띄운다.
 // - identity-svc: RestrictedCiHoldService 처리기.
-// 정본: docs/features/queue-admission.md §6 '상태를 두는 곳'(ops DB booking_restriction이 정본, 받는 쪽 사본은 계정 단위·판이 클 때만 씀),
-// ADR-0415 결정 1(보낼 사본·10분 다시 세우기)·'남는 한계', ADR-0422 결정 4(짧은 ABUSE가 긴 FRAUD를 덮어 줄이지 않게, 실행 때도 다시 검사), transfer-refund §11 R-T13 ②⑤.
-// 정본에 문장이 없는 기대(남은 ACTIVE 제한이 사본에 다시 서는 것)는 계획 '시험 이의' 10에 적었다. 같은 흐름의 메모리 판은 test/restriction-reason-overlap.test.ts다.
-// 세부 7은 확인 실행이 활성 검사를 끝낸 뒤 FRAUD가 커밋된 순간을 저장소 포트로 그대로 만든다(활성 검사와 쓰기가 한 트랜잭션이어야 한다).
-// 세부 8은 계정 여럿에서 FRAUD 승인과 남용 제한 쓰기를 동시에 돌린다. 어떤 차례로 끝나도 사본은 FRAUD여야 한다(올바른 구현에서는 늘 통과한다).
+// 정본: ADR-0422 결정 7(판은 계정 안에서 한 줄, 풀기도 계정 최대 판 + 1, 계정 트랜잭션 잠금, 사본은 끝나지 않은 ACTIVE 가운데 끝이 가장 늦은 하나를 방금 쓴 행의 판으로,
+// 다시 세우기는 계정 최대 판 그대로, restrictAbuse는 같은 잠금 안에서 ACTIVE 행이 있으면 쓰지 않음, 같은 계정·같은 판의 행은 둘 생기지 않음),
+// ADR-0422 결정 4, queue-admission §6 '상태를 두는 곳'(ops DB booking_restriction이 정본, 받는 쪽 사본은 계정 단위·판이 클 때만 씀), transfer-refund §11 R-T13 ②⑤,
+// 계획 '### IR-02 계정 사본 규칙'. 같은 흐름의 메모리 판은 test/restriction-reason-overlap.test.ts다. 판: 새 계정이라 남용 1 → FRAUD 2 → 풀기 3이다.
+// 시험마다 끝에 그 계정들에 같은 판의 행이 둘 없는지 SQL로 본다(결정 7 '마이그레이션').
+// 세부 7은 확인 실행이 활성 검사를 끝낸 뒤 FRAUD가 커밋된 순간을 저장소 포트로 그대로 만든다(활성 검사와 쓰기가 한 잠금 안이어야 한다).
+// 세부 8·12는 계정 여럿에서 FRAUD 승인과 남용 제한 쓰기를 동시에 돌린다. 어떤 차례로 끝나도 맞아야 하는 것만 단언한다(올바른 구현에서는 늘 통과하고, 잠금 없는 결함은 차례에 따라 걸린다).
 import 'reflect-metadata';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
@@ -170,8 +172,8 @@ const boot = async () => {
     expect(row).toMatchObject({ status: 'ACTIVE', ends_at: new Date(ABUSE_ENDS) });
     return row!.id;
   };
-  /** 사유 FRAUD 사건을 DB에 넣고 RESTRICT(끝 FRAUD_ENDS)를 요청한다 */
-  const requestFraudRestrict = async (accountId: string, at = FRAUD_REQ) => {
+  /** 사유 FRAUD 사건을 DB에 넣고 RESTRICT(끝 endsAt)를 요청한다 */
+  const requestFraudRestrict = async (accountId: string, at = FRAUD_REQ, endsAt = FRAUD_ENDS) => {
     const caseId = randomUUID();
     await new DrizzleInvestigationStore(opsDb).putCase(fraudCaseOf(caseId, accountId, at));
     setClock(at);
@@ -179,7 +181,7 @@ const boot = async () => {
       fraudAction: 'RESTRICT',
       accountIds: [accountId],
       reason: '봇',
-      restrictionEndsAt: iso(FRAUD_ENDS),
+      restrictionEndsAt: iso(endsAt),
     });
     return { caseId, approvalId: String(out.approvalId) };
   };
@@ -278,12 +280,25 @@ const restrictionRows = async (accountId: string) =>
     )
   ).rows;
 const activeRows = async (accountId: string) => (await restrictionRows(accountId)).filter((r) => r.status === 'ACTIVE').map((r) => [r.id, r.reason_code, r.ends_at]);
-/** 두 받는 곳 사본(queue q:rst·purchase s:rst 원본 메모리 판)의 상태·제한 ID·끝 시각 */
+/** 제한 행 하나의 상태·판(ops DB 정본) */
+const rowOf = async (restrictionId: string) =>
+  (await admin.query<{ status: string; version: string }>('select status, version::text as version from booking_restriction where id = $1', [restrictionId])).rows[0];
+/** 같은 계정·같은 판의 행이 둘 이상인 (계정, 판). 결정 7 뒤로는 늘 비어야 한다 */
+const sameVersionRows = async (accountIds: readonly string[]) =>
+  (
+    await admin.query<{ account_id: string; version: string }>(
+      'select account_id, version::text as version from booking_restriction where account_id = any($1::uuid[]) group by account_id, version having count(*) > 1',
+      [accountIds],
+    )
+  ).rows;
+/** 두 받는 곳 사본(queue q:rst·purchase s:rst 원본 메모리 판)의 상태·제한 ID·끝 시각·판 */
 const copiesOf = async (accountId: string) => {
   const q = await queueStore.read(accountId);
   const p = purchaseStore.rows.get(accountId);
-  return { queue: q && { st: q.st, rid: q.rid, untilMs: q.untilMs }, purchase: p && { st: p.st, rid: p.rid, untilMs: p.untilMs } };
+  return { queue: q && { st: q.st, rid: q.rid, untilMs: q.untilMs, ver: q.ver }, purchase: p && { st: p.st, rid: p.rid, untilMs: p.untilMs, ver: p.ver } };
 };
+/** 두 받는 곳이 같은 사본을 가진 기대값 */
+const both = (st: 'ACTIVE' | 'LIFTED', rid: string, untilMs: number, ver: number) => ({ queue: { st, rid, untilMs, ver }, purchase: { st, rid, untilMs, ver } });
 
 beforeAll(async () => {
   container = await startPostgres({ name: `peaket-f064-overlap-${process.pid}` });
@@ -328,30 +343,36 @@ afterAll(async () => {
   container?.stop();
 });
 
-describe('IR-02 같은 계정에 사유 ABUSE·FRAUD 제한이 겹쳐도 실제 DB·실제 받는 쪽 사본이 약해지지 않는다(ADR-0422 결정 4, queue-admission §6)', () => {
-  test('R-T13 ② 세부 5 Q-T59 ⑤ IR-02 ① 남용 제한 위에 FRAUD 제한을 걸었다 풀면 작업 워커 뒤 queue·purchase 사본은 남은 남용 제한 ACTIVE(끝 = 확인 + 30일)이고 10분 다시 세우기 뒤에도 그대로다', async () => {
+describe('IR-02 같은 계정에 사유 ABUSE·FRAUD 제한이 겹쳐도 실제 DB·실제 받는 쪽 사본이 약해지지 않는다(ADR-0422 결정 4·7, queue-admission §6)', () => {
+  test('R-T13 ② 세부 5 Q-T59 ⑤ IR-02 ① 남용 제한(판 1) 위에 FRAUD 제한(판 2)을 걸었다 풀면(판 3 = 계정 최대 + 1) 작업 워커 뒤 queue·purchase 사본은 남은 남용 제한 ACTIVE(끝 = 확인 + 30일)·판 3이고 10분 다시 세우기 뒤에도 판 3 그대로다', async () => {
     const acc = randomUUID();
     const ops = await boot();
     try {
       const abuseId = await ops.confirmAbuse(acc);
       const fraud = await ops.fraudRestrict(acc);
       expect(fraud.status).toBe('DONE');
-      expect(await copiesOf(acc)).toEqual({ queue: { st: 'ACTIVE', rid: fraud.restrictionId, untilMs: FRAUD_ENDS }, purchase: { st: 'ACTIVE', rid: fraud.restrictionId, untilMs: FRAUD_ENDS } });
+      expect(await copiesOf(acc)).toEqual(both('ACTIVE', fraud.restrictionId, FRAUD_ENDS, 2));
 
       const liftId = await ops.fraudLift(acc, fraud.caseId);
       await ops.runJob(LIFT_EXEC + TICK);
       expect(await activeRows(acc)).toEqual([[abuseId, 'ABUSE', new Date(ABUSE_ENDS)]]);
+      expect([await rowOf(fraud.restrictionId), await rowOf(abuseId)]).toEqual([
+        { status: 'LIFTED', version: '3' },
+        { status: 'ACTIVE', version: '1' },
+      ]);
       expect((await admin.query<{ status: string }>('select status from approval_request where id = $1', [liftId])).rows).toEqual([{ status: 'DONE' }]);
-      expect(await copiesOf(acc)).toEqual({ queue: { st: 'ACTIVE', rid: abuseId, untilMs: ABUSE_ENDS }, purchase: { st: 'ACTIVE', rid: abuseId, untilMs: ABUSE_ENDS } });
+      // 사본 판 = 방금 푼 행의 판(3, 계정 최대) > 남은 남용 행의 판(1)
+      expect(await copiesOf(acc)).toEqual(both('ACTIVE', abuseId, ABUSE_ENDS, 3));
 
       await ops.rearm(LIFT_EXEC + REARM);
-      expect(await copiesOf(acc)).toEqual({ queue: { st: 'ACTIVE', rid: abuseId, untilMs: ABUSE_ENDS }, purchase: { st: 'ACTIVE', rid: abuseId, untilMs: ABUSE_ENDS } });
+      expect(await copiesOf(acc)).toEqual(both('ACTIVE', abuseId, ABUSE_ENDS, 3));
+      expect(await sameVersionRows([acc])).toEqual([]);
     } finally {
       await ops.close();
     }
   });
 
-  test('R-T13 ⑤ 세부 6 IR-02 ② purchase가 꺼져 FRAUD 승인이 EXECUTING인 사이 남용 제한 소명을 받아들여도, purchase가 돌아온 뒤 작업 워커·10분 다시 세우기를 지나면 두 사본은 FRAUD ACTIVE(끝 그대로)다', async () => {
+  test('R-T13 ⑤ 세부 6 IR-02 ② purchase가 꺼져 FRAUD 승인(판 2)이 EXECUTING인 사이 남용 제한 소명을 받아들여도(풀기 판 3), purchase가 돌아온 뒤 작업 워커·10분 다시 세우기를 지나면 두 사본은 FRAUD ACTIVE(끝 그대로)·판 3이다', async () => {
     const acc = randomUUID();
     const ops = await boot();
     try {
@@ -359,7 +380,7 @@ describe('IR-02 같은 계정에 사유 ABUSE·FRAUD 제한이 겹쳐도 실제 
       await stopPurchase();
       const fraud = await ops.fraudRestrict(acc);
       expect(fraud.status).toBe('EXECUTING');
-      expect(await copiesOf(acc)).toEqual({ queue: { st: 'ACTIVE', rid: fraud.restrictionId, untilMs: FRAUD_ENDS }, purchase: { st: 'ACTIVE', rid: abuseId, untilMs: ABUSE_ENDS } });
+      expect(await copiesOf(acc)).toEqual({ queue: { st: 'ACTIVE', rid: fraud.restrictionId, untilMs: FRAUD_ENDS, ver: 2 }, purchase: { st: 'ACTIVE', rid: abuseId, untilMs: ABUSE_ENDS, ver: 1 } });
       await startPurchase();
 
       await ops.acceptAppeal(acc, abuseId);
@@ -367,17 +388,19 @@ describe('IR-02 같은 계정에 사유 ABUSE·FRAUD 제한이 겹쳐도 실제 
       expect((await copiesOf(acc)).purchase?.st).toBe('ACTIVE');
       await ops.runJob(APPEAL_ACCEPTED + TICK);
       expect(await activeRows(acc)).toEqual([[fraud.restrictionId, 'FRAUD', new Date(FRAUD_ENDS)]]);
-      expect(await copiesOf(acc)).toEqual({ queue: { st: 'ACTIVE', rid: fraud.restrictionId, untilMs: FRAUD_ENDS }, purchase: { st: 'ACTIVE', rid: fraud.restrictionId, untilMs: FRAUD_ENDS } });
+      expect(await rowOf(abuseId)).toEqual({ status: 'LIFTED', version: '3' });
+      expect(await copiesOf(acc)).toEqual(both('ACTIVE', fraud.restrictionId, FRAUD_ENDS, 3));
 
       await ops.rearm(APPEAL_ACCEPTED + REARM);
-      expect(await copiesOf(acc)).toEqual({ queue: { st: 'ACTIVE', rid: fraud.restrictionId, untilMs: FRAUD_ENDS }, purchase: { st: 'ACTIVE', rid: fraud.restrictionId, untilMs: FRAUD_ENDS } });
+      expect(await copiesOf(acc)).toEqual(both('ACTIVE', fraud.restrictionId, FRAUD_ENDS, 3));
+      expect(await sameVersionRows([acc])).toEqual([]);
     } finally {
       if (!purchaseServer) await startPurchase();
       await ops.close();
     }
   });
 
-  test('R-T13 ② 세부 7 IR-02 ③ FRAUD 제한이 커밋된 뒤에 남용 제한 쓰기(restrictAbuse)가 오면 같은 트랜잭션의 활성 검사로 쓰지 않는다: ACTIVE 행은 FRAUD 하나, 보낼 사본·두 받는 곳 사본은 FRAUD(끝 그대로)다', async () => {
+  test('R-T13 ② 세부 7 IR-02 ③ FRAUD 제한(판 1)이 커밋된 뒤에 남용 제한 쓰기(restrictAbuse)가 오면 같은 잠금 안의 활성 검사로 쓰지 않는다: ACTIVE 행은 FRAUD 하나, 보낼 사본·두 받는 곳 사본은 FRAUD(끝 그대로)·판 1이다', async () => {
     const acc = randomUUID();
     const ops = await boot();
     try {
@@ -389,18 +412,19 @@ describe('IR-02 같은 계정에 사유 ABUSE·FRAUD 제한이 겹쳐도 실제 
         .restrictAbuse({ accountId: acc, restrictionId: randomUUID(), startsAtMs: fc.now(), endsAtMs: fc.now() + 30 * DAY, appealDueAtMs: fc.now() + 3 * DAY, confirmedBy: randomUUID(), approvalId: randomUUID(), nowMs: fc.now() })
         .catch(() => undefined);
       expect(await activeRows(acc)).toEqual([[fraud.restrictionId, 'FRAUD', new Date(FRAUD_ENDS)]]);
-      expect((await admin.query<{ restriction_id: string }>('select restriction_id from booking_restriction_dispatch where account_id = $1 order by target', [acc])).rows).toEqual([
-        { restriction_id: fraud.restrictionId },
-        { restriction_id: fraud.restrictionId },
+      expect((await admin.query<{ restriction_id: string; version: string }>('select restriction_id, version::text as version from booking_restriction_dispatch where account_id = $1 order by target', [acc])).rows).toEqual([
+        { restriction_id: fraud.restrictionId, version: '1' },
+        { restriction_id: fraud.restrictionId, version: '1' },
       ]);
       await ops.runJob(FRAUD_EXEC + TICK);
-      expect(await copiesOf(acc)).toEqual({ queue: { st: 'ACTIVE', rid: fraud.restrictionId, untilMs: FRAUD_ENDS }, purchase: { st: 'ACTIVE', rid: fraud.restrictionId, untilMs: FRAUD_ENDS } });
+      expect(await copiesOf(acc)).toEqual(both('ACTIVE', fraud.restrictionId, FRAUD_ENDS, 1));
+      expect(await sameVersionRows([acc])).toEqual([]);
     } finally {
       await ops.close();
     }
   });
 
-  test('R-T13 ② 세부 8 IR-02 ③ 계정 여덟에서 FRAUD 승인과 남용 제한 쓰기를 동시에 돌려도, 작업 워커·10분 다시 세우기 뒤 모든 계정의 두 받는 곳 사본은 FRAUD ACTIVE(끝 그대로)다', async () => {
+  test('R-T13 ② 세부 8 IR-02 ③ 계정 여덟에서 FRAUD 승인과 남용 제한 쓰기를 동시에 돌려도, 작업 워커·10분 다시 세우기 뒤 모든 계정의 두 받는 곳 사본은 FRAUD ACTIVE(끝 그대로)·그 계정의 가장 큰 판이고 같은 판의 행이 둘 없다', async () => {
     const ops = await boot();
     try {
       const accounts = Array.from({ length: 8 }, () => randomUUID());
@@ -421,10 +445,57 @@ describe('IR-02 같은 계정에 사유 ABUSE·FRAUD 제한이 겹쳐도 실제 
       );
       await ops.runJob(FRAUD_EXEC + TICK);
       await ops.rearm(FRAUD_EXEC + REARM);
+      expect(await sameVersionRows(accounts)).toEqual([]);
       for (const r of requested) {
-        const [fraudRow] = (await restrictionRows(r.acc)).filter((x) => x.reason_code === 'FRAUD');
+        const rows = await restrictionRows(r.acc);
+        const [fraudRow] = rows.filter((x) => x.reason_code === 'FRAUD');
+        const maxVersion = Math.max(...rows.map((x) => Number(x.version)));
         expect([r.acc, fraudRow?.status]).toEqual([r.acc, 'ACTIVE']);
-        expect([r.acc, await copiesOf(r.acc)]).toEqual([r.acc, { queue: { st: 'ACTIVE', rid: fraudRow!.id, untilMs: FRAUD_ENDS }, purchase: { st: 'ACTIVE', rid: fraudRow!.id, untilMs: FRAUD_ENDS } }]);
+        expect([r.acc, await copiesOf(r.acc)]).toEqual([r.acc, both('ACTIVE', fraudRow!.id, FRAUD_ENDS, maxVersion)]);
+      }
+    } finally {
+      await ops.close();
+    }
+  });
+
+  test('R-T13 ② 세부 12 IR-02 ③ 행이 없는 계정 여덟에 끝이 이른 FRAUD 걸기와 restrictAbuse를 동시에 돌려도 같은 계정·같은 판의 행이 둘 없고, 남용 제한은 FRAUD 뒤에 쓰이지 않으며, 사본은 DB의 효력 제한(끝이 가장 늦은 ACTIVE, 같으면 FRAUD)·계정 최대 판이다', async () => {
+    const ops = await boot();
+    try {
+      const shortEnds = FRAUD_REQ + 10 * DAY;
+      const abuseEnds = FRAUD_EXEC + 30 * DAY;
+      const accounts = Array.from({ length: 8 }, () => randomUUID());
+      const requested: { acc: string; caseId: string; approvalId: string }[] = [];
+      for (const acc of accounts) requested.push({ acc, ...(await ops.requestFraudRestrict(acc, FRAUD_REQ, shortEnds)) });
+      setClock(FRAUD_EXEC);
+      const abuseRows = new DrizzleFraudRestrictions(opsDb);
+      await Promise.all(
+        requested.map((r) =>
+          Promise.all([
+            ops.approveFraud(r.approvalId),
+            // 돌려주는 값·오류 모양은 구현이 정한다(세부 7과 같다)
+            abuseRows
+              .restrictAbuse({ accountId: r.acc, restrictionId: randomUUID(), startsAtMs: FRAUD_EXEC, endsAtMs: abuseEnds, appealDueAtMs: FRAUD_EXEC + 3 * DAY, confirmedBy: randomUUID(), approvalId: randomUUID(), nowMs: FRAUD_EXEC })
+              .catch(() => undefined),
+          ]),
+        ),
+      );
+      await ops.runJob(FRAUD_EXEC + TICK);
+      await ops.rearm(FRAUD_EXEC + REARM);
+      // 판은 계정 안에서 한 줄이다: 행이 아직 없던 계정의 첫 쓰기 둘이 겹쳐도 같은 판이 둘 생기지 않는다
+      expect(await sameVersionRows(accounts)).toEqual([]);
+      for (const r of requested) {
+        const rows = await restrictionRows(r.acc);
+        const fraudRow = rows.find((x) => x.reason_code === 'FRAUD')!;
+        const abuseRow = rows.find((x) => x.reason_code === 'ABUSE');
+        expect([r.acc, fraudRow.status, fraudRow.ends_at]).toEqual([r.acc, 'ACTIVE', new Date(shortEnds)]);
+        // 남용 제한은 FRAUD가 있으면 쓰지 않는다: 쓰였다면 FRAUD보다 먼저(더 작은 판)다
+        if (abuseRow) expect([r.acc, Number(abuseRow.version) < Number(fraudRow.version)]).toEqual([r.acc, true]);
+        // 효력 제한(ADR-0422 결정 7): ACTIVE이고 끝나지 않은 행 가운데 끝이 가장 늦은 것, 같으면 FRAUD, 그다음 판이 큰 것
+        const effective = rows
+          .filter((x) => x.status === 'ACTIVE' && x.ends_at.getTime() > fc.now())
+          .sort((a, b) => b.ends_at.getTime() - a.ends_at.getTime() || (a.reason_code === 'FRAUD' ? -1 : 0) - (b.reason_code === 'FRAUD' ? -1 : 0) || Number(b.version) - Number(a.version))[0]!;
+        const maxVersion = Math.max(...rows.map((x) => Number(x.version)));
+        expect([r.acc, await copiesOf(r.acc)]).toEqual([r.acc, both('ACTIVE', effective.id, effective.ends_at.getTime(), maxVersion)]);
       }
     } finally {
       await ops.close();
