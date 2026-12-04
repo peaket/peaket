@@ -5,6 +5,8 @@
 // FX-T8 ⑧만 운영 화면(/operating.html)이고, 실제 ops-svc·S3 대신 page.route로 응답 머리와 바이트만 준다(replay.spec.mjs와 같은 대역. 실제 공개 위치·S3는 T4).
 // 그 파일은 몸통을 압축하지 않은 조사 원천 파일을 여기서 만든다(압축 몸통을 받을지는 OPEN[59] 결정 대기라 그 처리에 기대지 않는다).
 // WebGL2가 없는 엔진은 후보 패널이 2D 대체로 돈다. 시험은 WebGL2 유무를 단언하지 않고 제목·문구·표만 본다.
+// 2차(계획 §17.3, LCH-220 ⑮~⑳·FX-T8 ⑩·⑪)는 파일 끝에 있다: 고르기 연결(구간·끌기·후보 영역)·세 크기·본문 바로가기 대상·렌더 중 상태 갱신 경고.
+// 모든 시험(1차 포함)은 자동 픽스처로 페이지 오류와 렌더 중 상태 갱신 경고가 0건인지 끝에 본다.
 import { test as base, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { execFileSync } from 'node:child_process';
@@ -137,12 +139,14 @@ function nodeJob(job) {
         const pay = hold + (member ? 500 + (s % 50) : 20000 + ((s * 1299709) % 40000));
         const sale = pay + (member ? 300 + (s % 30) : 1000 + ((s * 15485863) % 5000));
         const seat = { seat: s, section: 1 + (s % 3) };
+        // 2차(LCH-220 ⑲·⑳): job.firstHold면 연구 분포 칸이 비지 않게 '입장 확정 → 첫 홀드'(first_hold_ms)를 싣는다. 없으면 1차 파일 그대로다
+        const fh = job.firstHold ? { first_hold_ms: hold - admit } : {};
         if (member === 0) spans.push([queue, admit - queue, hold - admit, pay - hold, sale - pay]);
-        rows.push({ t_ms: queue, kind: 7, session: s, member });
-        rows.push({ t_ms: admit, kind: 1, session: s, member });
-        rows.push({ t_ms: hold, kind: 2, ...seat, result: ev.RESULT.HELD, session: s, member });
-        rows.push({ t_ms: pay, kind: 4, ...seat, session: s, member });
-        rows.push({ t_ms: sale, kind: 5, ...seat, result: ev.RESULT.PAID, session: s, member });
+        rows.push({ t_ms: queue, kind: 7, session: s, member, ...fh });
+        rows.push({ t_ms: admit, kind: 1, session: s, member, ...fh });
+        rows.push({ t_ms: hold, kind: 2, ...seat, result: ev.RESULT.HELD, session: s, member, ...fh });
+        rows.push({ t_ms: pay, kind: 4, ...seat, session: s, member, ...fh });
+        rows.push({ t_ms: sale, kind: 5, ...seat, result: ev.RESULT.PAID, session: s, member, ...fh });
       }
       rows.sort((a, b) => a.t_ms - b.t_ms);
       const meta = { schema: 'peaket-forensics-v2', source: job.source, seatCount: 1000, sectionCount: 4,
@@ -161,6 +165,40 @@ function nodeJob(job) {
         return [label, nearest(values, 1), nearest(values, 50), nearest(values, 99), values.length].map(String);
       });
     }
+    if (job.kind === 'linking') {
+      // 2차(LCH-220 ⑮~⑱): 작은 합성 파일과, 조건(교차 필터 + 구간 + 후보 영역)마다 화면이 보여야 할 값.
+      // 새 linking.ts를 가져오지 않고 기존 모듈과 정본 §2.1 '연결의 뜻'의 짧은 식으로 낸다(계획 §17.3):
+      // 조건 = { ...필터, fromMs, toMs }(구간이 없으면 시간창 전체), 후보 패널 = 조건으로 거른 keep의 후보 모델,
+      // 고른 세션 = 그 모델의 점 가운데 영역 안 세션, 요약 = keep∧고른 세션을 조건으로, 막대 = keep∧고른 세션을 필터만(시간창 전체)으로
+      const cd = await mod('lib/replay/candidate.ts');
+      mkdirSync(job.dir, { recursive: true });
+      const small = rf.encodeScenarioFile(sc.generateScenario({ ...sc.defaultParams('concert', 'fx-220-small'), ...job.small }));
+      out.small = join(job.dir, 'small.arrow');
+      writeFileSync(out.small, small);
+      const { session, keep } = open(small, 'SYNTHETIC');
+      const columns = session.columns;
+      const bounds = session.bounds;
+      const n = columns.t_ms.length;
+      out.bounds = bounds;
+      out.queries = job.queries.map((q) => {
+        const filter = q.filter ?? {};
+        const condition = { ...filter, fromMs: q.range ? q.range.fromMs : bounds.fromMs, toMs: q.range ? q.range.toMs : bounds.toMs };
+        const candidateKeep = cd.maskToKeep(xf.selectionMask(columns, keep, condition), n);
+        const model = cd.candidateModel(columns, candidateKeep, 'SYNTHETIC');
+        const chosen = q.area ? new Set(cd.selectPoints(model.points, q.area).map((point) => point.session)) : null;
+        const stats = q.area ? cd.selectionStats(model.points, q.area, model.totalBots) : undefined;
+        const summaryKeep = chosen === null ? keep : keep.map((k, i) => (k === 1 && chosen.has(columns.session[i]) ? 1 : 0));
+        const timelineFilter = { ...filter, fromMs: bounds.fromMs, toMs: bounds.toMs };
+        return {
+          sessions: chosen === null ? null : [...chosen].sort((a, b) => a - b),
+          seats: chosen === null ? 0 : cd.seatsOfSessions(columns, candidateKeep, chosen).length,
+          candidate: cd.candidateTableRows(model, stats).map((r) => [r.label, String(r.value)]),
+          summary: tb.summaryRows(xf.summarize(columns, summaryKeep, condition), 'SYNTHETIC').map((r) => [r.label, String(r.value)]),
+          timeline: tb.timelineRows(xf.timelineSeries(columns, summaryKeep, bounds, timelineFilter))
+            .map((r) => [r.second, r.queueEnter, r.holdTry, r.conflict, r.sale].map(String)),
+        };
+      });
+    }
     process.stdout.write(JSON.stringify(out));
   `;
   const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
@@ -176,6 +214,10 @@ function nodeJob(job) {
 const SMALL = { seats: 1_000, sectionCount: 3, queueSize: 2_500, windowMs: 120_000, botRatio: 0.3 };
 const smallFiles = (testInfo) => nodeJob({ kind: 'files', dir: testInfo.outputPath('files'), small: SMALL });
 
+// React 개발판이 렌더 중 상태 갱신에 내는 경고(계획 §17.2 W1). 앞은 다른 컴포넌트를 그리는 동안, 뒤는 그리는 도중의 상태 바꾸기다
+const RENDER_WARNING = /Cannot update a component|Cannot update during an existing state transition/;
+const RENDER_STACK = 'fx-render-warning-stack';
+
 // 모든 시험은 페이지 오류(pageerror)를 모아 끝에 0건을 단언한다(계획 §16.4)
 const test = base.extend({
   pageErrors: [
@@ -184,6 +226,34 @@ const test = base.extend({
       page.on('pageerror', (error) => errors.push(String(error)));
       await use(errors);
       expect(errors, '페이지 오류가 없어야 한다').toEqual([]);
+    },
+    { auto: true },
+  ],
+  // 자동 지킴(계획 §17.3): 모든 시험(1차 포함)이 렌더 중 상태 갱신 경고를 모아 끝에 0건을 단언한다(LCH-220 ⑳과 같은 모음).
+  // 진단용으로 console.error를 감싸 그 경고가 날 때의 호출 스택을 console.debug로 넘기고, 경고가 있으면 시험 결과에 붙인다
+  renderWarnings: [
+    async ({ page }, use, testInfo) => {
+      const warnings = [];
+      const stacks = [];
+      page.on('console', (message) => {
+        const text = message.text();
+        if (message.type() === 'debug' && text.startsWith(RENDER_STACK)) stacks.push(text);
+        else if ((message.type() === 'error' || message.type() === 'warning') && RENDER_WARNING.test(text)) warnings.push(`${message.type()}: ${text}`);
+      });
+      await page.addInitScript(
+        ({ source, tag }) => {
+          const pattern = new RegExp(source);
+          const original = console.error;
+          console.error = function (...args) {
+            if (pattern.test(args.map(String).join(' '))) console.debug(`${tag}\n${new Error('render warning').stack}`);
+            return original.apply(this, args);
+          };
+        },
+        { source: RENDER_WARNING.source, tag: RENDER_STACK },
+      );
+      await use(warnings);
+      if (warnings.length > 0) await testInfo.attach('render-warning-stacks.txt', { body: stacks.join('\n\n'), contentType: 'text/plain' });
+      expect(warnings, 'React 렌더 중 상태 갱신 경고가 없어야 한다(W1)').toEqual([]);
     },
     { auto: true },
   ],
@@ -578,4 +648,544 @@ test('FX-T8 ⑧ 운영 화면의 조사 원천 기준선 표가 같은 파일을
   await expect(page.locator('main#main')).toBeVisible({ timeout: 60_000 });
   const table = page.getByRole('table', { name: '단계별 시간 대 정상 기준선(표로 보기)' });
   await expect.poll(() => cellsOf(table)).toEqual(inv.independent);
+});
+
+// ─── 2차(계획 docs/review/plans/F-04-17.md §17.3): 고르기 연결·세 크기·본문 바로가기 대상·렌더 중 갱신 ───
+// 정본: docs/features/forensic-replay.md §2.1 '연결의 뜻'·'배치'·집계 정의, §2.3 끌기·누르기·'고른 영역 좌석'·본문 바로가기.
+// 기대값은 기존 모듈과 정본의 짧은 식으로 낸다(nodeJob 'linking'). 새 linking.ts를 가져오지 않아 기준 트리에서도 화면 쪽 단언으로 실패한다.
+
+// 정본 §2.1 '배치': 크기 경계는 d5 §3.9 중단점(휴대폰 768 미만, 태블릿 768~1279, 데스크톱 1280 이상). 경계 양쪽을 본다
+const DESKTOP_WIDTHS = [1440, 1280];
+const TABLET_WIDTHS = [1279, 1024, 768];
+const PHONE_WIDTHS = [767, 375];
+// 정본 §2.1 '배치' 안내 카드 글(퍼블리싱 보드 SCR-069-m과 같다)
+const PHONE_CARD = {
+  synthetic: '교차 필터와 봇 후보는 태블릿이나 데스크톱에서 봅니다',
+  operating: '교차 필터와 후보 패널은 태블릿이나 데스크톱에서 봅니다',
+  note: '휴대폰에서는 좌석 리플레이·타임라인·요약만 보입니다',
+};
+// 정본 §2.1 후보 패널 산점도 축(가로 10ms~10s 로그, 세로 0~1). 그림 상자 안 1px에서 반대쪽 1px까지 끌면 축 끝 값으로 잘린다(계획 §17.3 ⑰)
+const SCATTER_AREA = { x0: 10, x1: 10_000, y0: 0, y1: 1 };
+const RANGE_TEXT = /구간 (T[+−]\d{2,}:\d{2})~(T[+−]\d{2,}:\d{2})$/;
+
+const linkingJob = (testInfo, queries, dir = 'linking') => nodeJob({ kind: 'linking', dir: testInfo.outputPath(dir), small: SMALL, queries });
+const digest = (rows) => createHash('sha256').update(JSON.stringify(rows)).digest('hex');
+const rangeSuffix = (from, to) => new RegExp(`· 구간 ${escape(from)}~${escape(to)}$`);
+
+/** 판매 시작 기준 시각 글(T+MM:SS·T−MM:SS, 정본 §2.3)을 ms로 읽는다 */
+function offsetMs(text) {
+  expect(text).toMatch(/^T[+−]\d{2,}:\d{2}$/);
+  const [, sign, minutes, seconds] = /^T([+−])(\d{2,}):(\d{2})$/.exec(text);
+  const value = (Number(minutes) * 60 + Number(seconds)) * 1_000;
+  return sign === MINUS ? -value : value;
+}
+
+/** '재생 위치' 글(aria-valuetext)에서 고른 구간을 읽는다 */
+async function readRange(slider) {
+  await expect(slider).toHaveAttribute('aria-valuetext', RANGE_TEXT);
+  const [, from, to] = RANGE_TEXT.exec(await slider.getAttribute('aria-valuetext'));
+  return { from, to, fromMs: offsetMs(from), toMs: offsetMs(to) };
+}
+
+/** 끈 값이 기대값에서 1초 안(화소 반올림, 계획 §17.3 ⑯) */
+function expectNear(actual, expected, label) {
+  expect(Math.abs(actual - expected), `${label}: ${actual}가 ${expected}에서 1초 안이어야 한다`).toBeLessThanOrEqual(1_000);
+}
+
+/** 타임라인 숫자 입력(시작·끝)과 [구간 적용] */
+async function applyRange(page, from, to) {
+  const timeline = page.getByRole('region', { name: '타임라인' });
+  await timeline.getByLabel('시작', { exact: true }).fill(from);
+  await timeline.getByLabel('끝', { exact: true }).fill(to);
+  await timeline.getByRole('button', { name: '구간 적용', exact: true }).click();
+}
+
+/** 마우스로 누르고 여러 걸음 움직인 뒤 뗀다 */
+async function drag(page, from, to) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 10 });
+  await page.mouse.up();
+}
+
+/** 테두리 상자의 가로 비율 자리(세로는 가운데) */
+const across = (box, ratio) => ({ x: box.x + box.width * ratio, y: box.y + box.height / 2 });
+
+async function boxOf(page, label, locator) {
+  await locator.scrollIntoViewIfNeeded();
+  const box = await locator.boundingBox();
+  expect(box, `${label}의 상자`).toEqual(expect.objectContaining({ width: expect.any(Number), height: expect.any(Number) }));
+  return box;
+}
+
+/** 산점도 그림 상자 안 왼쪽 위 1px에서 오른쪽 아래 1px까지 끈다(계획 §17.3 ⑰) */
+async function dragScatterCorners(page) {
+  const box = await boxOf(page, '봇 후보 산점도', page.getByRole('img', { name: /^봇 후보 산점도/ }));
+  await drag(page, { x: box.x + 1, y: box.y + 1 }, { x: box.x + box.width - 1, y: box.y + box.height - 1 });
+}
+
+/** 좌석 상태 표의 '고른 영역 좌석' 값(천 단위 쉼표를 뺀다). 행이 하나가 아니면 null */
+async function highlightedSeats(page) {
+  const rows = await page
+    .getByRole('table', { name: '좌석 상태 요약(표로 보기)' })
+    .getByRole('row')
+    .filter({ hasText: '고른 영역 좌석' })
+    .evaluateAll((list) => list.map((row) => Array.from(row.cells, (cell) => (cell.textContent ?? '').trim())));
+  return rows.length === 1 ? Number(rows[0][rows[0].length - 1].replaceAll(',', '')) : null;
+}
+
+/**
+ * 이름 있는 영역(region) 전부의 이름과 상자를 한 번에 읽는다. 이름은 aria-labelledby가 가리키는 제목 글(없으면 aria-label)이다.
+ * 같은 이름이 하나가 아니거나 크기가 0이면 그 이름은 빠진다. WebKit 운영 화면에서 역할 찾기가 한 번에 약 2초 걸려
+ * 이름마다 따로 찾으면 다섯 상자를 한 번 재는 데 기다림 한도(30초)를 넘었다(기준 트리 실행)
+ */
+async function regionBoxes(page) {
+  const list = await page.getByRole('region').evaluateAll((regions) =>
+    regions.map((region) => {
+      const ids = (region.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean);
+      const name = (ids.length > 0 ? ids.map((id) => document.getElementById(id)?.textContent ?? '').join(' ') : region.getAttribute('aria-label') ?? '').trim();
+      const rect = region.getBoundingClientRect();
+      return { name, x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+    }),
+  );
+  const counts = new Map();
+  for (const { name } of list) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return new Map(list.filter((box) => counts.get(box.name) === 1 && box.width > 0 && box.height > 0).map((box) => [box.name, box]));
+}
+
+/** 위에서 아래로 차례인지(앞 상자 아래 ≤ 다음 상자 위). entries는 [이름, 상자 또는 null]. 어긋난 곳을 글로 돌려준다 */
+function stackProblems(entries) {
+  const problems = entries.filter(([, box]) => box === null).map(([label]) => `'${label}'이 하나가 아니거나 보이지 않는다`);
+  if (problems.length > 0) return problems;
+  for (let i = 1; i < entries.length; i += 1) {
+    const [aboveLabel, above] = entries[i - 1];
+    const [belowLabel, below] = entries[i];
+    if (above.y + above.height > below.y + 0.5) problems.push(`'${belowLabel}' 위(${Math.round(below.y)})가 '${aboveLabel}' 아래(${Math.round(above.y + above.height)})보다 위다`);
+  }
+  return problems;
+}
+
+/** 이름 차례대로 쌓였는지 영역 상자를 한 번에 읽어 본다 */
+async function regionStackProblems(page, names) {
+  const boxes = await regionBoxes(page);
+  return stackProblems(names.map((name) => [name, boxes.get(name) ?? null]));
+}
+
+/** 데스크톱: 왼쪽(좌석 리플레이·타임라인) 오른쪽 끝 ≤ 오른쪽(교차 필터·요약·후보 패널) 왼쪽 끝 */
+async function sideBySideProblems(page, left, right) {
+  const boxes = await regionBoxes(page);
+  const missing = [...left, ...right].filter((name) => !boxes.has(name)).map((name) => `'${name}'이 하나가 아니거나 보이지 않는다`);
+  if (missing.length > 0) return missing;
+  const problems = [];
+  for (const name of right) {
+    for (const leftName of left) {
+      const box = boxes.get(name);
+      const leftBox = boxes.get(leftName);
+      if (box.x + 0.5 < leftBox.x + leftBox.width) problems.push(`'${name}' 왼쪽(${Math.round(box.x)})이 '${leftName}' 오른쪽(${Math.round(leftBox.x + leftBox.width)})보다 왼쪽이다`);
+    }
+  }
+  return problems;
+}
+
+async function expectNoHorizontalScroll(page, label) {
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), { message: `${label}: 가로 스크롤이 없어야 한다` })
+    .toBeLessThanOrEqual(0);
+}
+
+test('LCH-220 ⑮ 타임라인 구간을 고르면 교차 필터 요약과 후보 패널이 그 구간으로, 타임라인 막대는 시간창 전체로 다시 그려진다', async ({ page }, testInfo) => {
+  // 키보드 구간 T+00:00~T+00:30과 숫자 구간 T+00:30~T+01:30(작은 파일 시간창 T−10:00~T+02:00 안)
+  const { small, queries } = linkingJob(testInfo, [{}, { range: { fromMs: 0, toMs: 30_000 } }, { range: { fromMs: 30_000, toMs: 90_000 } }]);
+  const [all, byKey, byTyped] = queries;
+  // 정본 §2.1 집계 정의: 시간창을 1초 칸으로 = 720칸
+  expect(all.timeline.length).toBe(720);
+  // 빈 결과가 통과로 새지 않게: 두 구간의 요약·후보 값이 전체 값과 달라야 비교가 뜻이 있다
+  for (const [label, q] of [['키보드 구간', byKey], ['숫자 구간', byTyped]]) {
+    expect(q.summary, `${label}: 요약이 전체 값과 같다`).not.toEqual(all.summary);
+    expect(q.candidate, `${label}: 후보 값이 전체 값과 같다`).not.toEqual(all.candidate);
+    // 막대는 자기 구간으로 거르지 않는다(정본 §2.1 연결의 뜻)
+    expect(q.timeline).toEqual(all.timeline);
+  }
+  expect(byKey.summary).not.toEqual(byTyped.summary);
+
+  await page.goto('/');
+  await choose(page, small);
+  await expectReplayScreen(page);
+  const slider = await pause(page);
+  const timeline = page.getByRole('region', { name: '타임라인' });
+  await timeline.getByText('표로 보기', { exact: true }).click();
+  const timelineTable = page.getByRole('table', { name: '초당 대기열 진입·홀드 시도·경합·판매' });
+  const summaryTable = page.getByRole('table', { name: '고른 범위 요약(표로 보기)' });
+  const candidateTable = page.getByRole('table', { name: '후보 요약(표로 보기)' });
+  const expectTables = async (q, label) => {
+    await expect.poll(() => cellsOf(summaryTable), { message: `${label}: 고른 범위 요약` }).toEqual(q.summary);
+    await expect.poll(() => cellsOf(candidateTable), { message: `${label}: 후보 요약` }).toEqual(q.candidate);
+    await expect.poll(() => cellsOf(timelineTable), { message: `${label}: 타임라인 막대는 시간창 전체` }).toEqual(all.timeline);
+  };
+  await expectTables(all, '고르기 전');
+
+  // 키보드(정본 §2.3): End → Shift+← 아홉 번(T+00:30) → [ → Shift+← 세 번(T+00:00) → [
+  await slider.focus();
+  await page.keyboard.press('End');
+  for (let i = 0; i < 9; i += 1) await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.press('[');
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.press('[');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'T+00:00 · 구간 T+00:00~T+00:30');
+  await expectTables(byKey, '키보드 구간');
+  await page.keyboard.press('Escape');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'T+00:00');
+  await expectTables(all, 'Esc 뒤');
+
+  // 숫자 입력(정본 §2.3 WCAG 2.5.7)과 타임라인 [고르기 지우기]
+  await applyRange(page, 'T+00:30', 'T+01:30');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'T+00:00 · 구간 T+00:30~T+01:30');
+  await expectTables(byTyped, '숫자 구간');
+  await timeline.getByRole('button', { name: '고르기 지우기', exact: true }).click();
+  await expect(slider).toHaveAttribute('aria-valuetext', 'T+00:00');
+  await expectTables(all, '타임라인 [고르기 지우기] 뒤');
+});
+
+test('LCH-220 ⑯ 타임라인을 끌면 구간을 고르고 누르기만 하면 재생 위치를 옮긴다', async ({ page }, testInfo) => {
+  const { small } = linkingJob(testInfo, []);
+  await page.goto('/');
+  await choose(page, small);
+  await expectReplayScreen(page);
+  const slider = await pause(page);
+  const timeline = page.getByRole('region', { name: '타임라인' });
+  const summaryTable = page.getByRole('table', { name: '고른 범위 요약(표로 보기)' });
+  const box = await boxOf(page, '재생 위치 슬라이더', slider);
+
+  // 25% → 50%: 시간창 720,000ms의 25%·50% = T−07:00·T−04:00(정본 §2.3 끌기, 화소 반올림으로 1초 안)
+  await drag(page, across(box, 0.25), across(box, 0.5));
+  const first = await readRange(slider);
+  expectNear(first.fromMs, -420_000, '25% → 50% 시작');
+  expectNear(first.toMs, -240_000, '25% → 50% 끝');
+  // 화면의 요약은 글에서 읽은 구간으로 Node에서 낸 요약과 같다(초 단위로 맞추지 않은 구간이면 갈린다)
+  const [dragged] = linkingJob(testInfo, [{ range: { fromMs: first.fromMs, toMs: first.toMs } }], 'linking-drag').queries;
+  await expect.poll(() => cellsOf(summaryTable), { message: '끈 구간의 요약 = Node 그 구간 값' }).toEqual(dragged.summary);
+
+  // 거꾸로 75% → 60%: 작은 끝부터 놓는다
+  await drag(page, across(box, 0.75), across(box, 0.6));
+  const reversed = await readRange(slider);
+  expect(reversed.fromMs, '거꾸로 끈 구간도 시작 < 끝').toBeLessThan(reversed.toMs);
+  expectNear(reversed.fromMs, -168_000, '75% → 60% 시작');
+  expectNear(reversed.toMs, -60_000, '75% → 60% 끝');
+
+  // 90%에서 상자 오른쪽 밖 50px까지: 시간창 끝 T+02:00에서 자른다
+  await drag(page, across(box, 0.9), { x: box.x + box.width + 50, y: box.y + box.height / 2 });
+  const clipped = await readRange(slider);
+  expect(clipped.to, '시간창 밖으로 끈 끝').toBe('T+02:00');
+  expectNear(clipped.fromMs, 48_000, '90% → 밖 시작');
+
+  // 50%를 누르기만(움직임 없음): 재생 위치만 옮긴다. 구간과 일시정지는 그대로다(계획 §17.6 4)
+  const before = await slider.getAttribute('aria-valuenow');
+  await page.mouse.click(across(box, 0.5).x, across(box, 0.5).y);
+  await expect(slider, '누르면 재생 위치가 옮겨진다').not.toHaveAttribute('aria-valuenow', before);
+  const now = Number(await slider.getAttribute('aria-valuenow'));
+  expectNear(now, -240_000, '50% 누름');
+  expect(Number.isInteger(now / 1_000), `재생 위치 ${now}는 초 단위여야 한다`).toBe(true);
+  await expect(slider).toHaveAttribute('aria-valuetext', rangeSuffix(clipped.from, clipped.to));
+  await expect(timeline.getByRole('button', { name: '재생', exact: true }), '누르기는 일시정지를 풀지 않는다').toBeVisible();
+
+  // 끌어서 고른 구간 = 같은 초를 숫자로 넣은 구간(정본 §2.3)
+  await applyRange(page, first.from, first.to);
+  await expect(slider).toHaveAttribute('aria-valuetext', rangeSuffix(first.from, first.to));
+});
+
+test('LCH-220 ⑰ 산점도 영역을 고르면 좌석맵 점등·요약·타임라인이 고른 세션으로 다시 그려지고 구간·필터를 바꾸면 같은 영역을 새 조건으로 다시 센다', async ({ page }, testInfo) => {
+  // 구간 T+00:00~T+00:30에서 고른 세션 S2가 S1과 다르고 비지 않는다(계획 §17.3 ⑰, '### 시험 이의')
+  const range = { fromMs: 0, toMs: 30_000 };
+  const { small, queries } = linkingJob(testInfo, [
+    {},
+    { area: SCATTER_AREA },
+    { area: SCATTER_AREA, range },
+    { area: SCATTER_AREA, range, filter: { sections: [1] } },
+    { range, filter: { sections: [1] } },
+  ]);
+  const [all, s1, s2, s3, cleared] = queries;
+  // 빈 결과가 통과로 새지 않게: 전체·S1·S2·S3(·지운 뒤)의 값이 서로 달라야 다시 셌는지 가를 수 있다
+  for (const [label, q] of [['S1', s1], ['S2', s2], ['S3', s3]]) {
+    expect(q.sessions.length, `${label}: 고른 세션이 비었다`).toBeGreaterThan(0);
+    expect(q.seats, `${label}: 점등 좌석이 0이다`).toBeGreaterThan(0);
+  }
+  const named = [['전체', all], ['S1', s1], ['S2', s2], ['S3', s3], ['지운 뒤', cleared]];
+  for (let i = 0; i < named.length; i += 1) {
+    for (let j = i + 1; j < named.length; j += 1) {
+      const [a, qa] = named[i];
+      const [b, qb] = named[j];
+      expect(qa.summary, `${a}·${b} 요약이 같다`).not.toEqual(qb.summary);
+      expect(qa.timeline, `${a}·${b} 타임라인이 같다`).not.toEqual(qb.timeline);
+      if (qa.sessions !== null && qb.sessions !== null) {
+        expect(qa.sessions, `${a}·${b} 고른 세션이 같다`).not.toEqual(qb.sessions);
+        expect(qa.seats, `${a}·${b} 점등 좌석 수가 같다`).not.toBe(qb.seats);
+      }
+    }
+  }
+
+  await page.goto('/');
+  await choose(page, small);
+  await expectReplayScreen(page);
+  const slider = await pause(page);
+  await page.getByRole('region', { name: '타임라인' }).getByText('표로 보기', { exact: true }).click();
+  const timelineTable = page.getByRole('table', { name: '초당 대기열 진입·홀드 시도·경합·판매' });
+  const summaryTable = page.getByRole('table', { name: '고른 범위 요약(표로 보기)' });
+  const candidateTable = page.getByRole('table', { name: '후보 요약(표로 보기)' });
+  // 정본 §2.3: 좌석맵 [표로 보기]에 지금 점등한 좌석 수('고른 영역 좌석')를 둔다(D9)
+  const highlightRow = page.getByRole('table', { name: '좌석 상태 요약(표로 보기)' }).getByRole('row').filter({ hasText: '고른 영역 좌석' });
+  await expect(highlightRow, "좌석 상태 표에 '고른 영역 좌석' 행이 없다(D9)").toHaveCount(1);
+  await expect.poll(() => highlightedSeats(page), { message: '고르기 전 점등 좌석' }).toBe(0);
+
+  // 다섯 값: 점등 좌석 수, 후보 요약(고른 세션·정밀도·재현율 포함), 고른 범위 요약, 타임라인 표(720행, 지문으로 견준다)
+  const linked = async () => ({
+    seats: await highlightedSeats(page),
+    candidate: await cellsOf(candidateTable),
+    summary: await cellsOf(summaryTable),
+    timeline: digest(await cellsOf(timelineTable)),
+  });
+  const expected = (q) => ({ seats: q.seats, candidate: q.candidate, summary: q.summary, timeline: digest(q.timeline) });
+  // 단계마다 다섯 값을 묶어 soft로 본다. 한 단계가 틀려도 다음 단계(조건 바꿈)까지 가서 D9(점등이 옛 값)·D10(요약·막대가 세션을 안 받음)을 한 번에 보인다
+  const soft = expect.configure({ soft: true });
+
+  await dragScatterCorners(page);
+  await soft.poll(linked, { message: 'S1: 영역을 고르면 점등·요약·타임라인이 고른 세션으로' }).toEqual(expected(s1));
+
+  await applyRange(page, 'T+00:00', 'T+00:30');
+  await expect(slider).toHaveAttribute('aria-valuetext', rangeSuffix('T+00:00', 'T+00:30'));
+  await soft.poll(linked, { message: 'S2: 구간을 바꾸면 같은 영역을 새 조건으로 다시 센다' }).toEqual(expected(s2));
+
+  await page.getByRole('checkbox', { name: '구역 1', exact: true }).check();
+  await soft.poll(linked, { message: "S3: '구역 1'을 고르면 같은 영역을 새 조건으로 다시 센다" }).toEqual(expected(s3));
+
+  await page.getByRole('region', { name: '봇 후보' }).getByRole('button', { name: '고르기 지우기', exact: true }).click();
+  await soft.poll(linked, { message: '후보 [고르기 지우기] 뒤: 점등 0, 요약은 구간·구역 조건만' }).toEqual(expected(cleared));
+});
+
+test('LCH-220 ⑱ 시험·시연 빌드의 불러온 재생 화면은 데스크톱 나란히·태블릿 쌓기·휴대폰 안내 카드로 그리고 크기 경계는 768·1280이다', async ({ page }, testInfo) => {
+  const { small, queries } = linkingJob(testInfo, [{}, { range: { fromMs: 0, toMs: 30_000 } }]);
+  const [all, ranged] = queries;
+  expect(ranged.summary, '구간 요약이 전체 값과 같으면 조건이 남는지 가를 수 없다').not.toEqual(all.summary);
+
+  await page.setViewportSize(DESKTOP);
+  await page.goto('/');
+  await choose(page, small);
+  await expectReplayScreen(page);
+  await pause(page);
+  await applyRange(page, 'T+00:00', 'T+00:30');
+  const kept = rangeSuffix('T+00:00', 'T+00:30');
+  const summaryTable = page.getByRole('table', { name: '고른 범위 요약(표로 보기)' });
+
+  const steps = [
+    ...DESKTOP_WIDTHS.map((width) => ({ width, height: 900, layout: 'desktop' })),
+    ...TABLET_WIDTHS.map((width) => ({ width, height: 900, layout: 'tablet' })),
+    ...PHONE_WIDTHS.map((width) => ({ width, height: 812, layout: 'phone' })),
+    // 휴대폰에서 데스크톱으로 돌아와도 조건이 남는다
+    { width: 1440, height: 900, layout: 'desktop' },
+  ];
+  for (const size of steps) {
+    const label = `${size.width}px(${size.layout})`;
+    // 크기는 setViewportSize로만 바꾼다(다시 읽지 않는다)
+    await page.setViewportSize({ width: size.width, height: size.height });
+    if (size.layout === 'desktop') {
+      await expect
+        .poll(() => sideBySideProblems(page, ['좌석 리플레이', '타임라인'], ['교차 필터', '고른 범위 요약', '봇 후보']), { message: `${label}: 오른쪽 패널이 나란히` })
+        .toEqual([]);
+    } else if (size.layout === 'tablet') {
+      await expect
+        .poll(() => regionStackProblems(page, ['좌석 리플레이', '타임라인', '교차 필터', '고른 범위 요약', '봇 후보']), { message: `${label}: 한 줄로 쌓기` })
+        .toEqual([]);
+      const widths = async () => {
+        const boxes = await regionBoxes(page);
+        const filters = boxes.get('교차 필터');
+        const seats = boxes.get('좌석 리플레이');
+        return filters === undefined || seats === undefined ? null : Math.abs(filters.width - seats.width);
+      };
+      await expect.poll(widths, { message: `${label}: 교차 필터 너비가 좌석 리플레이 너비와 2px 안` }).toBeLessThanOrEqual(2);
+    } else {
+      await expect(page.getByText(PHONE_CARD.synthetic, { exact: true }), `${label}: 안내 카드`).toBeVisible();
+      await expect(page.getByText(PHONE_CARD.note, { exact: true }), `${label}: 안내 카드 둘째 줄`).toBeVisible();
+      for (const name of ['교차 필터', '봇 후보']) {
+        await expect(page.getByRole('heading', { name, exact: true }), `${label}: '${name}'를 그리지 않는다`).toHaveCount(0);
+      }
+      const card = page.getByText(PHONE_CARD.synthetic, { exact: true });
+      await expect
+        .poll(
+          async () => {
+            const boxes = await regionBoxes(page);
+            const cardBox = (await card.count()) === 1 ? await card.boundingBox() : null;
+            return stackProblems([...['좌석 리플레이', '고른 범위 요약', '타임라인'].map((name) => [name, boxes.get(name) ?? null]), ['안내 카드', cardBox]]);
+          },
+          { message: `${label}: 좌석 리플레이 → 고른 범위 요약 → 타임라인 → 안내 카드` },
+        )
+        .toEqual([]);
+    }
+    await expect(page.getByRole('slider', { name: '재생 위치' }), `${label}: 구간이 남는다`).toHaveAttribute('aria-valuetext', kept);
+    await expect.poll(() => cellsOf(summaryTable), { message: `${label}: 요약 = 그 구간 값` }).toEqual(ranged.summary);
+    await expectNoHorizontalScroll(page, label);
+  }
+});
+
+test('LCH-220 ⑲ 운영 빌드 재생 화면도 태블릿은 쌓고 휴대폰은 교차 필터·후보 패널 대신 안내 카드를 둔다', async ({ page }, testInfo) => {
+  const research = nodeJob({ kind: 'operating', source: 'RESEARCH', dir: testInfo.outputPath('research'), eventId: EVENT_ID, stages: STAGES });
+  const body = readFileSync(research.path);
+  await page.route('**/v1/ops/research-exports/*', (route) =>
+    route.fulfill({ status: 200, headers: { 'content-type': 'application/vnd.apache.arrow.file', 'cache-control': 'no-store' }, body }),
+  );
+  await page.setViewportSize(TABLET);
+  await page.goto(`/operating.html?event=${EVENT_ID}&export=${EXPORT_ID}`);
+  const slider = page.locator('main#main').getByRole('slider', { name: '재생 위치' });
+  await expect(slider).toBeVisible({ timeout: 60_000 });
+  // 움직이는 화면을 재지 않게 멈추고 잰다
+  await pause(page);
+  await expect
+    .poll(() => regionStackProblems(page, ['좌석 리플레이', '타임라인', '교차 필터', '고른 범위 요약', '후보 분포']), { message: '1024px: 한 줄로 쌓기' })
+    .toEqual([]);
+  await expectNoHorizontalScroll(page, '1024px');
+
+  await applyRange(page, `T${MINUS}05:00`, `T${MINUS}04:00`);
+  const kept = rangeSuffix(`T${MINUS}05:00`, `T${MINUS}04:00`);
+  await expect(slider).toHaveAttribute('aria-valuetext', kept);
+
+  await page.setViewportSize(PHONE);
+  await expect(page.getByText(PHONE_CARD.operating, { exact: true }), '375px: 안내 카드').toBeVisible();
+  await expect(page.getByText(PHONE_CARD.note, { exact: true }), '375px: 안내 카드 둘째 줄').toBeVisible();
+  for (const name of ['교차 필터', '후보 분포']) {
+    await expect(page.getByRole('heading', { name, exact: true }), `375px: '${name}'를 그리지 않는다`).toHaveCount(0);
+  }
+  await expect(slider, '375px: 구간이 남는다').toHaveAttribute('aria-valuetext', kept);
+  await expectNoHorizontalScroll(page, '375px');
+});
+
+/** LCH-220 ⑳: 재생 화면 하나를 끝까지 써 본다(재생·키보드·숫자 구간·끌기·교차 필터·후보 고르기·지우기·크기 바꿈) */
+async function exerciseReplay(page, { endMs, candidateTitle, pickCandidate }) {
+  const slider = page.getByRole('slider', { name: '재생 위치' });
+  const timeline = page.getByRole('region', { name: '타임라인' });
+  await slider.focus();
+  await page.keyboard.press('Space');
+  await expect(timeline.getByRole('button', { name: '재생', exact: true })).toBeVisible();
+  await page.keyboard.press('Home');
+  await timeline.getByRole('button', { name: '×60', exact: true }).click();
+  await slider.focus();
+  await page.keyboard.press('Space');
+  await expect(timeline.getByRole('button', { name: '일시정지', exact: true })).toBeVisible();
+  // 끝까지 재생하면 멈춘다(정본 §2.2 일시정지). ×60이면 시간창 12분은 12초, 20분은 20초 걸린다
+  await expect(timeline.getByRole('button', { name: '재생', exact: true }), '끝까지 재생하면 재생 단추로 돌아온다').toBeVisible({ timeout: 90_000 });
+  await expect(slider).toHaveAttribute('aria-valuenow', String(endMs));
+  // 키보드 구간
+  await slider.focus();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('[');
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('[');
+  await expect(slider).toHaveAttribute('aria-valuetext', RANGE_TEXT);
+  // 숫자 구간
+  await applyRange(page, `T${MINUS}05:00`, `T${MINUS}04:00`);
+  await expect(slider).toHaveAttribute('aria-valuetext', rangeSuffix(`T${MINUS}05:00`, `T${MINUS}04:00`));
+  // 타임라인 끌기(구간이 생기는지는 ⑯이 본다)
+  const box = await boxOf(page, '재생 위치 슬라이더', slider);
+  await drag(page, across(box, 0.25), across(box, 0.5));
+  // 교차 필터와 후보 고르기·지우기
+  await page.getByRole('checkbox', { name: '구역 1', exact: true }).check();
+  await expect(page.getByRole('checkbox', { name: '구역 1', exact: true })).toBeChecked();
+  await pickCandidate();
+  await page.getByRole('region', { name: candidateTitle }).getByRole('button', { name: '고르기 지우기', exact: true }).click();
+  // 크기 바꿈(태블릿 → 휴대폰 → 데스크톱). 배치가 맞는지는 ⑱·⑲가 보므로 여기서는 재생 화면이 붙어 있는지만 기다린다
+  for (const viewport of [TABLET, PHONE, DESKTOP]) {
+    await page.setViewportSize(viewport);
+    await expect(page.getByRole('slider', { name: '재생 위치' }), `${viewport.width}px: 재생 화면`).toHaveCount(1);
+  }
+}
+
+// 시험·시연과 운영 두 화면을 한 시험에 두면 WebKit에서 시험 한도(300초)를 넘어(기준 트리 실행) 화면마다 나눈다. 이름은 같은 ⑳이다
+test('LCH-220 ⑳ 재생 화면을 쓰는 동안 React 렌더 중 상태 갱신 경고가 없다(시험·시연 불러온 파일)', async ({ page, renderWarnings }, testInfo) => {
+  const { small } = linkingJob(testInfo, []);
+  // 작은 파일(시간창 T−10:00~T+02:00), 후보 고르기는 산점도 끌기
+  await page.goto('/');
+  await choose(page, small);
+  await expectReplayScreen(page);
+  await exerciseReplay(page, { endMs: 120_000, candidateTitle: '봇 후보', pickCandidate: () => dragScatterCorners(page) });
+  // 모은 경고(자동 지킴과 같은 모음)
+  expect(renderWarnings, 'React 렌더 중 상태 갱신 경고(W1)').toEqual([]);
+});
+
+test('LCH-220 ⑳ 재생 화면을 쓰는 동안 React 렌더 중 상태 갱신 경고가 없다(운영 연구 원천)', async ({ page, renderWarnings }, testInfo) => {
+  // 연구 원천(시간창 T−10:00~T+10:00)은 분포 칸이 비지 않게 첫 홀드 값을 싣는다(firstHold). 후보 고르기는 분포 칸 누름
+  const research = nodeJob({ kind: 'operating', source: 'RESEARCH', dir: testInfo.outputPath('research'), eventId: EVENT_ID, stages: STAGES, firstHold: true });
+  const body = readFileSync(research.path);
+  await page.route('**/v1/ops/research-exports/*', (route) =>
+    route.fulfill({ status: 200, headers: { 'content-type': 'application/vnd.apache.arrow.file', 'cache-control': 'no-store' }, body }),
+  );
+  await page.goto(`/operating.html?event=${EVENT_ID}&export=${EXPORT_ID}`);
+  await expect(page.locator('main#main').getByRole('slider', { name: '재생 위치' })).toBeVisible({ timeout: 60_000 });
+  await exerciseReplay(page, {
+    endMs: 600_000,
+    candidateTitle: '후보 분포',
+    pickCandidate: async () => {
+      const plot = page.getByRole('img', { name: /^입장 확정에서 첫 홀드 시도까지의 분포/ });
+      const box = await boxOf(page, '후보 분포 그림', plot);
+      // 3~10초 쪽 칸(가로 92%)을 누른다. 그 칸에 세션이 있게 파일을 만들었다
+      await plot.click({ position: { x: box.width * 0.92, y: box.height / 2 } });
+    },
+  });
+  expect(renderWarnings, 'React 렌더 중 상태 갱신 경고(W1)').toEqual([]);
+});
+
+/** 본문 바로가기가 갈 본문이 하나이고 거절 띠가 그 안에 있다(정본 §2.3, WCAG 2.4.1) */
+async function expectSkipTarget(page, label) {
+  await expect(page.getByRole('alert').filter({ hasText: REJECT_TITLE }), `${label}: 띠`).toBeVisible();
+  await expect(page.getByRole('main'), `${label}: 본문(main)이 하나`).toHaveCount(1);
+  await expect(page.locator('main#main'), `${label}: 바로가기 대상 main#main이 하나`).toHaveCount(1);
+  await expect(page.locator('main#main').getByRole('alert').filter({ hasText: REJECT_TITLE }), `${label}: 띠가 본문 안`).toHaveCount(1);
+  const skip = page.getByRole('link', { name: '본문 바로가기', exact: true });
+  await expect(skip, `${label}: 본문 바로가기 링크가 하나`).toHaveCount(1);
+  await expect(skip).toHaveAttribute('href', '#main');
+  // 키보드로 따라가면 주소가 #main으로 끝나고 띠는 남는다(검색 값이 바뀌지 않는다, 계획 §17.6 10)
+  await skip.focus();
+  await page.keyboard.press('Enter');
+  await expect(page, `${label}: 바로가기를 따라간 주소`).toHaveURL(/#main$/);
+  await expect(page.locator('main#main').getByRole('alert').filter({ hasText: REJECT_TITLE }), `${label}: 바로가기 뒤에도 띠가 남는다`).toHaveCount(1);
+  expect(await axeViolations(page), `${label}: axe`).toEqual([]);
+}
+
+test('FX-T8 ⑩ 정적 보드와 불러온 파일의 파일 거절 화면에 본문 바로가기가 갈 본문이 하나 있다', async ({ page }, testInfo) => {
+  const files = smallFiles(testInfo);
+  // 불러온 파일의 거절 화면(지금도 띠가 본문 안이다, 계획 §17.2 D12)을 먼저 본다
+  await page.setViewportSize(DESKTOP);
+  await page.goto('/');
+  await choose(page, files.broken);
+  await expectSkipTarget(page, '데스크톱 불러온 파일 거절');
+
+  // 정적 보드의 '파일 거절'(휴대폰은 조사·연구 원천에만 있다, LCH-220 ⑩과 같은 경우)
+  const cases = [
+    { label: '데스크톱 합성', viewport: DESKTOP, query: { state: '파일 거절' } },
+    { label: '태블릿 합성', viewport: TABLET, query: { state: '파일 거절' } },
+    { label: '휴대폰 조사', viewport: PHONE, query: { state: '파일 거절', source: '조사' } },
+    { label: '데스크톱 연구', viewport: DESKTOP, query: { state: '파일 거절', source: '연구' } },
+  ];
+  for (const c of cases) {
+    await page.setViewportSize(c.viewport);
+    await page.goto(at(c.query));
+    await expectSkipTarget(page, c.label);
+  }
+});
+
+test('FX-T8 ⑪ 태블릿·휴대폰 배치의 불러온 재생 화면은 axe WCAG 2.2 AA 위반이 0이다', async ({ page }, testInfo) => {
+  const files = smallFiles(testInfo);
+  await page.setViewportSize(DESKTOP);
+  await page.goto('/');
+  await choose(page, files.small);
+  await expectReplayScreen(page);
+  await pause(page);
+
+  // 태블릿: 그 배치가 그려진 것(봇 후보 제목·후보 요약 표)을 먼저 확인한다
+  await page.setViewportSize(TABLET);
+  await expect(page.getByRole('heading', { name: '봇 후보', exact: true })).toBeVisible();
+  await expect(page.getByRole('table', { name: '후보 요약(표로 보기)' })).toBeVisible();
+  expect(await axeViolations(page), '태블릿 재생 화면').toEqual([]);
+
+  // 휴대폰: 안내 카드가 그려진 것을 먼저 확인한다
+  await page.setViewportSize(PHONE);
+  await expect(page.getByText(PHONE_CARD.synthetic, { exact: true })).toBeVisible();
+  await expect(page.getByText(PHONE_CARD.note, { exact: true })).toBeVisible();
+  expect(await axeViolations(page), '휴대폰 재생 화면').toEqual([]);
 });
