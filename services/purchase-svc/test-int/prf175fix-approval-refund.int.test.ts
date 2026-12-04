@@ -1,11 +1,14 @@
-// PRF-175-FIX FX-04·FX-05 세부 1·FX-06 세부 1·FX-12의 실제 PostgreSQL 18 시험(시험 담당 claude-wave-cs-test-prf175fix, 계획 docs/review/plans/PRF-175-FIX.md §1 D4·D6·§4).
+// PRF-175-FIX FX-04·FX-05 세부 1·FX-06 세부 1·FX-12·FX-13의 실제 PostgreSQL 18 시험(시험 담당 claude-wave-cs-test-prf175fix, 계획 docs/review/plans/PRF-175-FIX.md §1 D4·D6·D12·D13·§4).
 // 닫힌 주문(티켓 없음)의 남은 환급액은 환급 뒤 0이고, 티켓 없는 항목의 환급 행은 항목 열쇠를 ticket_id로 써서 같은 항목의 두 번째 환급을 기존 유일 색인이 막는다.
 // 보상으로 끝난 주문(COMPENSATED)은 보상 취소가 이미 환급한 몫이라 0원이다. 미발권(APPROVED) 주문을 환급하면 발권 재시도가 이어지지 않는다.
 // 정본: ADR-0400 결정 4(남은 환급액 = 주문 항목 합계 − 이미 환급한 몫), ADR-0423 결정 2(항목 열쇠 = UUID 버전 8(SHA-256('order-item-refund:' + 주문 ID + ':' + 줄 번호)),
 // COMPENSATED 0원), transfer-refund §7.2 '실행'(승인 ID가 멱등키, 시스템 잘못 환불은 EXCEPTION·공제 0원 전액), docs/data.md order_cancellation(진행 중 유일 order_cancellation_active_key),
 // payment §2 '닫힌 주문에 과금'·보상 ③·T20(APPROVED → COMPENSATED: TICKET_NOT_ISSUED 건을 CS가 확인 → 결제 취소)·§2 '승인 뒤 발권'(보상은 큐 행을 지우고 발권을 막은 뒤 결제사 취소),
-// ADR-0106 결정 3(미발권 결제 취소는 CS 확인 뒤 시스템 잘못 환불로만), payment §11 P-T39('모든 경우에 이중 발권 0건').
-// ticket-svc·payment-svc·ops-svc는 포트를 satisfies한 기록 대역이다(approval-refund.int.test.ts의 harness와 같은 꼴). 발권 실행기·다시 발권 큐 당기기는 운영 어댑터(Drizzle)다.
+// ADR-0106 결정 3(미발권 결제 취소는 CS 확인 뒤 시스템 잘못 환불로만), payment §11 P-T39('모든 경우에 이중 발권 0건'),
+// ADR-0423 결정 7(발권 전 주문의 시스템 잘못 환불은 사유 EXCEPTION 보상 세 걸음: 큐 행 지움·STARTED → 발권 막기 → 결제 취소 → T20, 답 REFUND_PENDING·REFUNDED·409)·
+// 결정 8(재량 면제 몫도 '이미 환급한 몫'이라 줄 번호 차례로 깎는다), specs/payment.qnt csConfirm → compStart·compFence·compCancel.
+// ticket-svc·payment-svc·ops-svc는 포트를 satisfies한 기록 대역이다(approval-refund.int.test.ts의 harness와 같은 꼴). 발권 실행기·다시 발권 큐 당기기·보상 저장소(DrizzleCompensation)·
+// 보상 실행기(CompensationRunner·FenceCompensation·CancelCompensation)는 운영 코드이고, 보상의 발권 막기(BlockTicketIssuance)·결제 취소(CancelPayment)만 포트 기록 대역이다.
 // FX-04 세부 1·2는 PRF-175 '넘길 결함' 7의 재현 본문이다.
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -14,10 +17,18 @@ import { createDatabase, fakeClock, type Database } from '@peaket/platform';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { ApprovalBasisOrders } from '../src/modules/booking/application/approval-basis.js';
 import {
+  CancelCompensation,
+  CompensationRunner,
+  DrizzleCompensation,
   DrizzleOrderStore,
   DrizzleTicketIssue,
   DrizzleTicketIssueRequeue,
+  FenceCompensation,
+  noopCompensationLog,
+  noopCompensationSignals,
   TicketIssueRunner,
+  type PaymentCompensator,
+  type TicketFencer,
   type TicketIssueCommand,
   type TicketIssueLog,
   type TicketIssuer,
@@ -124,7 +135,42 @@ async function seedOrder(status: 'FAILED' | 'EXPIRED' | 'COMPENSATED' | 'APPROVE
 /** PRF-175 넘길 결함 7 본문의 꼴: 닫힌 주문 한 줄 */
 const closedWorld = (status: 'FAILED' | 'EXPIRED', price: number) => seedOrder(status, [price]);
 
-function harness() {
+/** 발권이 끝난(CONFIRMED) 주문: 줄마다 티켓 하나(order_item.ticket_id). 상태 이력 지연 제약 때문에 한 트랜잭션에 쓴다 */
+async function ticketedOrder(prices: readonly number[]): Promise<{ orderId: string; seats: { seatId: string; ticketId: string; price: number }[] }> {
+  const eventId = randomUUID();
+  const orderId = randomUUID();
+  const seats = prices.map((price) => ({ seatId: randomUUID(), ticketId: randomUUID(), price }));
+  seatMap.put(
+    { eventId, layoutVersion: 'v1', seatCount: 10, perAccountLimit: 4, saleEndsAtMs: NOW + 6 * DAY, tierPrices: { R: Math.max(...prices) } },
+    seats.map((s, index) => ({ seatId: s.seatId, index, sectionId: 'A', sectionIndex: 0, seatOffset: index, tierId: 'R' })),
+  );
+  const client = await admin.pool.connect();
+  try {
+    await client.query('begin');
+    await client.query(
+      `insert into purchase_order (id, account_id, event_id, status, amount, event_seq, idempotency_key, consent_version, seat_assignment, created_at, hold_id, purchase_session_id)
+       values ($1, $2, $3, 'CONFIRMED', $4, 1, $5, 'v1', 'PICK', $6, $7, 'ps-prf175fix')`,
+      [orderId, randomUUID(), eventId, prices.reduce((sum, p) => sum + p, 0), randomUUID(), new Date(NOW - 12 * DAY), randomUUID()],
+    );
+    await client.query(`insert into order_event (order_id, seq, from_status, to_status, cause, actor, occurred_at) values ($1, 1, null, 'CONFIRMED', 'T18', 'test', $2)`, [orderId, new Date(NOW - 12 * DAY)]);
+    for (const [i, seat] of seats.entries()) {
+      await client.query(`insert into order_item (order_id, line_no, seat_id, tier, section_id, unit_price, ticket_id) values ($1, $2, $3, 'R', 'A', $4, $5)`, [orderId, i + 1, seat.seatId, seat.price, seat.ticketId]);
+    }
+    await client.query('commit');
+  } catch (err) {
+    await client.query('rollback').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  return { orderId, seats };
+}
+
+/**
+ * 승인 환급 실행 조립. 기본은 운영 보상 저장소(DrizzleCompensation)를 compensations로 꽂는다(계획 §3, 운영 조립과 같다).
+ * { compensations: false }는 보상 연결이 조립되지 않은 실행이다(ADR-0423 결정 7 마지막 줄)
+ */
+function harness(o: { compensations?: boolean } = {}) {
   const orders = new DrizzleCancellationOrders(database, seatMap);
   const writes = new DrizzleCancellationWrites(database, new DrizzleOrderStore({ clock }));
   const ticketCalls: unknown[] = [];
@@ -141,8 +187,9 @@ function harness() {
       return 'CANCELLED';
     },
   };
-  const refunds = new ApprovalRefunds({ orders, writes, tickets, payments, clock });
-  return { orders, writes, refunds, ticketCalls, paymentCalls };
+  const compensations = new DrizzleCompensation({ database, store: new DrizzleOrderStore({ clock }), clock });
+  const refunds = new ApprovalRefunds({ orders, writes, tickets, payments, clock, ...(o.compensations === false ? {} : { compensations }) });
+  return { orders, writes, refunds, compensations, ticketCalls, paymentCalls };
 }
 
 /** RFC 9562 §5.8 UUID 버전 8: SHA-256(씨앗)의 앞 16바이트에 버전·변형 비트를 맞춘 값 */
@@ -158,6 +205,11 @@ const itemKey = (orderId: string, lineNo: number): string => uuidV8(`order-item-
 
 const cancellationRows = async (orderId: string) =>
   (await admin.pool.query<{ ticket_id: string; refund_amount: number; status: string; approval_id: string | null }>('select ticket_id::text, refund_amount, status, approval_id::text from order_cancellation where order_id = $1 order by refund_amount desc', [orderId])).rows;
+const compensationOf = async (orderId: string) => (await admin.pool.query<{ status: string; reason: string }>('select status, reason from order_compensation where order_id = $1', [orderId])).rows;
+const issueJobsOf = async (orderId: string): Promise<number> => (await admin.pool.query<{ n: number }>('select count(*)::int as n from ticket_issue_job where order_id = $1', [orderId])).rows[0]!.n;
+const orderStatusOf = async (orderId: string): Promise<string | undefined> => (await admin.pool.query<{ status: string }>('select status from purchase_order where id = $1', [orderId])).rows[0]?.status;
+/** ADR-0423 결정 7의 보상 결제 취소 ID: UUID 버전 8(SHA-256('compensation:' + 주문 ID)) */
+const compensationCancellationIdOf = (orderId: string): string => uuidV8(`compensation:${orderId}`);
 
 describe('PRF-175-FIX FX-04 티켓 없는 닫힌 주문의 남은 환급액과 항목 열쇠', () => {
   // PRF-175 '넘길 결함' 7의 재현 본문(이름 앞머리만 바꿈)
@@ -237,29 +289,7 @@ describe('PRF-175-FIX FX-04 티켓 없는 닫힌 주문의 남은 환급액과 �
 
   // 회귀(통과): 티켓 있는 항목의 남은 환급액은 그 티켓 ID의 VOIDED 아닌 행만 뺀다(지금 동작, 계획 §3). 항목 열쇠는 티켓 없는 항목에만 쓴다
   test('P-T39 ④ PRF-175-FIX FX-04 세부 5 티켓 있는 CONFIRMED 주문의 남은 환급액은 환급한 티켓을 뺀 나머지 티켓 값이고 항목 열쇠 행이 생기지 않는다', async () => {
-    const eventId = randomUUID();
-    const orderId = randomUUID();
-    const seats = [10_000, 12_000].map((price) => ({ seatId: randomUUID(), ticketId: randomUUID(), price }));
-    seatMap.put(
-      { eventId, layoutVersion: 'v1', seatCount: 10, perAccountLimit: 4, saleEndsAtMs: NOW + 6 * DAY, tierPrices: { R: 12_000 } },
-      seats.map((s, index) => ({ seatId: s.seatId, index, sectionId: 'A', sectionIndex: 0, seatOffset: index, tierId: 'R' })),
-    );
-    const client = await admin.pool.connect();
-    try {
-      await client.query('begin');
-      await client.query(
-        `insert into purchase_order (id, account_id, event_id, status, amount, event_seq, idempotency_key, consent_version, seat_assignment, created_at, hold_id, purchase_session_id)
-         values ($1, $2, $3, 'CONFIRMED', 22000, 1, $4, 'v1', 'PICK', $5, $6, 'ps-prf175fix')`,
-        [orderId, randomUUID(), eventId, randomUUID(), new Date(NOW - 12 * DAY), randomUUID()],
-      );
-      await client.query(`insert into order_event (order_id, seq, from_status, to_status, cause, actor, occurred_at) values ($1, 1, null, 'CONFIRMED', 'T18', 'test', $2)`, [orderId, new Date(NOW - 12 * DAY)]);
-      for (const [i, s] of seats.entries()) {
-        await client.query(`insert into order_item (order_id, line_no, seat_id, tier, section_id, unit_price, ticket_id) values ($1, $2, $3, 'R', 'A', $4, $5)`, [orderId, i + 1, s.seatId, s.price, s.ticketId]);
-      }
-      await client.query('commit');
-    } finally {
-      client.release();
-    }
+    const { orderId, seats } = await ticketedOrder([10_000, 12_000]);
     await admin.pool.query(
       `insert into order_cancellation (id, order_id, ticket_id, reason, days_before, within_24h, deduction_bp, deduction_amount, refund_amount, status, created_at, status_changed_at)
        values ($1, $2, $3, 'USER', 0, false, 0, 0, 10000, 'REFUNDED', now(), now())`,
@@ -354,5 +384,160 @@ describe('PRF-175-FIX FX-12 미발권 주문 환급 뒤 발권 재시도', () =>
     await t.runner.runOne(refunded.orderId);
     await t.runner.runOne(control.orderId);
     expect(t.issueCalls).toEqual([control.orderId]);
+  });
+
+  // 세부 3~8(ADR-0423 결정 7, 계획 §4 FX-12): 발권 전 주문의 시스템 잘못 환불은 사유 EXCEPTION 보상 세 걸음이다
+  test('P-T39 ② PRF-175-FIX FX-12 세부 3 발권 전(APPROVED) 주문의 시스템 잘못 환불 실행은 사유 EXCEPTION 보상을 시작한다: 답 REFUND_PENDING·취소 ID는 보상 취소 ID, order_compensation STARTED·EXCEPTION, 발권 큐 행 0, 실행이 부른 결제·티켓 취소 0, 환급 행 0이고 주문은 아직 APPROVED다(ADR-0423 결정 7)', async () => {
+    const w = await seedOrder('APPROVED', [10_000], { issueJob: 'DUE' });
+    const h = harness();
+    expect(await h.refunds.execute(randomUUID(), { kind: 'SYSTEM_FAULT_REFUND', orderId: w.orderId, amount: 10_000 })).toEqual({
+      status: 'REFUND_PENDING',
+      cancellationId: compensationCancellationIdOf(w.orderId),
+      refundAmount: 10_000,
+    });
+    expect(await compensationOf(w.orderId)).toEqual([{ status: 'STARTED', reason: 'EXCEPTION' }]);
+    expect(await issueJobsOf(w.orderId)).toBe(0);
+    expect([h.paymentCalls, h.ticketCalls]).toEqual([[], []]);
+    expect(await cancellationRows(w.orderId)).toEqual([]);
+    expect(await orderStatusOf(w.orderId)).toBe('APPROVED');
+  });
+
+  test('P-T39 ② PRF-175-FIX FX-12 세부 4 이어서 실제 보상 실행기 한 틱: 발권 막기(사유 EXCEPTION) 한 번이 결제 취소보다 먼저이고, 결제 취소는 보상 취소 ID(UUIDv8(compensation: + 주문 ID))·사유 EXCEPTION 한 번이며 주문은 T20으로 COMPENSATED다. 같은 승인 ID 다시·다른 승인 ID 모두 REFUNDED(10,000)이고 새 호출은 0이다', async () => {
+    const w = await seedOrder('APPROVED', [10_000], { issueJob: 'DUE' });
+    const h = harness();
+    const approvalId = randomUUID();
+    const input = { kind: 'SYSTEM_FAULT_REFUND' as const, orderId: w.orderId, amount: 10_000 };
+    await h.refunds.execute(approvalId, input);
+
+    const steps: string[] = [];
+    const fence = {
+      async block(i: Parameters<TicketFencer['block']>[0]) {
+        steps.push(`fence:${i.orderId}:${i.reason}`);
+        return { blocked: true as const, alreadyEntered: 0 };
+      },
+    } satisfies TicketFencer;
+    const compensator = {
+      async cancel(i: Parameters<PaymentCompensator['cancel']>[0]) {
+        steps.push(`cancel:${i.orderId}:${i.cancellationId}:${i.reason}`);
+        return { kind: 'CANCELED' as const, paymentId: `pay-${i.orderId}` };
+      },
+    } satisfies PaymentCompensator;
+    const runner = new CompensationRunner({
+      jobs: h.compensations,
+      fence: new FenceCompensation({ store: h.compensations, fence, clock }),
+      cancel: new CancelCompensation({ store: h.compensations, payments: compensator, clock }),
+      log: noopCompensationLog,
+      signals: noopCompensationSignals,
+      clock,
+    });
+    expect(await runner.tick()).toMatchObject({ claimed: 1, compensated: 1, failed: 0 });
+    expect(steps).toEqual([`fence:${w.orderId}:EXCEPTION`, `cancel:${w.orderId}:${compensationCancellationIdOf(w.orderId)}:EXCEPTION`]);
+    expect(await orderStatusOf(w.orderId)).toBe('COMPENSATED');
+    expect(await compensationOf(w.orderId)).toEqual([{ status: 'COMPENSATED', reason: 'EXCEPTION' }]);
+
+    const done = { status: 'REFUNDED', cancellationId: compensationCancellationIdOf(w.orderId), refundAmount: 10_000 };
+    expect(await h.refunds.execute(approvalId, input)).toEqual(done);
+    expect(await h.refunds.execute(randomUUID(), input)).toEqual(done);
+    expect(steps).toHaveLength(2);
+    expect([h.paymentCalls, h.ticketCalls]).toEqual([[], []]);
+    expect(await cancellationRows(w.orderId)).toEqual([]);
+  });
+
+  test('P-T39 ② PRF-175-FIX FX-12 세부 5 겨룸: 발권 실행기가 이미 잡은(임대 중) 큐 행의 주문을 환급하면 보상 시작이 큐 행을 지워, 그 뒤 온 발권 성공 반영은 LEASE_LOST이고 주문은 CONFIRMED가 아니며 티켓 ID도 적히지 않는다(ADR-0423 결정 7 이미 날아간 발권 호출과의 겨룸)', async () => {
+    const w = await seedOrder('APPROVED', [10_000], { issueJob: 'DUE' });
+    const jobs = new DrizzleTicketIssue({ database, store: new DrizzleOrderStore({ clock }), clock: fakeClock({ now: NOW }) });
+    const job = await jobs.claim(w.orderId, 30_000);
+    expect(job?.orderId).toBe(w.orderId);
+    const h = harness();
+    await h.refunds.execute(randomUUID(), { kind: 'SYSTEM_FAULT_REFUND', orderId: w.orderId, amount: 10_000 });
+
+    // ticket-svc가 답을 늦게 준 발권: 임대를 쥔 실행기가 성공을 반영하려 한다
+    const late = await jobs.complete({ orderId: w.orderId, tickets: [{ seatId: w.lines[0]!.seatId, ticketId: randomUUID() }], actor: 'system:ticket-issue', leaseUntilMs: job?.leaseUntilMs ?? 0 });
+    expect(late).toEqual({ status: 'LEASE_LOST' });
+    expect(await orderStatusOf(w.orderId)).toBe('APPROVED');
+    expect((await admin.pool.query('select ticket_id from order_item where order_id = $1', [w.orderId])).rows).toEqual([{ ticket_id: null }]);
+    expect(await compensationOf(w.orderId)).toEqual([{ status: 'STARTED', reason: 'EXCEPTION' }]);
+  });
+
+  test('P-T39 ③ PRF-175-FIX FX-12 세부 6 회차 취소 보상(사유 EVENT_CANCELLED)이 STARTED인 발권 전 주문에 시스템 잘못 환불을 실행하면 409 approval-refund-conflict이고 보상 행·결제·티켓 호출·환급 행이 그대로다(ADR-0423 결정 7 겹침)', async () => {
+    const w = await seedOrder('APPROVED', [10_000], { issueJob: 'DUE' });
+    const h = harness();
+    expect(await h.compensations.start({ orderId: w.orderId, reason: 'EVENT_CANCELLED', nowMs: NOW })).toEqual({ status: 'CREATED' });
+    await expect(h.refunds.execute(randomUUID(), { kind: 'SYSTEM_FAULT_REFUND', orderId: w.orderId, amount: 10_000 })).rejects.toMatchObject({ status: 409, type: expect.stringContaining('approval-refund-conflict') });
+    expect(await compensationOf(w.orderId)).toEqual([{ status: 'STARTED', reason: 'EVENT_CANCELLED' }]);
+    expect([h.paymentCalls, h.ticketCalls]).toEqual([[], []]);
+    expect(await cancellationRows(w.orderId)).toEqual([]);
+  });
+
+  test('P-T39 ② PRF-175-FIX FX-12 세부 7 발권 전 주문의 재량 면제·미성년자 계약 취소 실행과 보상 연결 없이 조립한 시스템 잘못 환불 실행은 409이고, 결제·티켓 호출·보상 행·환급 행이 0이며 발권 큐 행은 그대로다(ADR-0423 결정 7 마지막 줄)', async () => {
+    const w = await seedOrder('APPROVED', [10_000], { issueJob: 'DUE' });
+    const h = harness();
+    await expect(h.refunds.execute(randomUUID(), { kind: 'DISCRETIONARY_WAIVER', orderId: w.orderId, amount: 5_000 })).rejects.toMatchObject({ status: 409 });
+    await expect(h.refunds.execute(randomUUID(), { kind: 'MINOR_CONTRACT_CANCEL', orderId: w.orderId, amount: 10_000 })).rejects.toMatchObject({ status: 409 });
+    const bare = harness({ compensations: false });
+    await expect(bare.refunds.execute(randomUUID(), { kind: 'SYSTEM_FAULT_REFUND', orderId: w.orderId, amount: 10_000 })).rejects.toMatchObject({ status: 409 });
+    expect([h.paymentCalls, h.ticketCalls, bare.paymentCalls, bare.ticketCalls]).toEqual([[], [], [], []]);
+    expect(await compensationOf(w.orderId)).toEqual([]);
+    expect(await cancellationRows(w.orderId)).toEqual([]);
+    expect(await issueJobsOf(w.orderId)).toBe(1);
+  });
+
+  test('P-T39 ② PRF-175-FIX FX-12 세부 8 사유 EXCEPTION 보상이 FAILED로 끝난 주문의 시스템 잘못 환불 실행은 2xx가 아닌 409 approval-refund-conflict이고 결제·티켓 호출·환급 행이 0이며 보상 행은 FAILED 그대로다(ADR-0423 결정 7 답: ops가 승인을 FAILED와 실행 실패 건으로 남긴다)', async () => {
+    const w = await seedOrder('APPROVED', [10_000], { issueJob: 'DUE' });
+    const h = harness();
+    expect(await h.compensations.start({ orderId: w.orderId, reason: 'EXCEPTION', nowMs: NOW })).toEqual({ status: 'CREATED' });
+    expect(await h.compensations.failed({ orderId: w.orderId, code: 'REFUND_ACCOUNT_REQUIRED', nowMs: NOW })).toBe(true);
+    await expect(h.refunds.execute(randomUUID(), { kind: 'SYSTEM_FAULT_REFUND', orderId: w.orderId, amount: 10_000 })).rejects.toMatchObject({ status: 409, type: expect.stringContaining('approval-refund-conflict') });
+    expect([h.paymentCalls, h.ticketCalls]).toEqual([[], []]);
+    expect(await cancellationRows(w.orderId)).toEqual([]);
+    expect(await compensationOf(w.orderId)).toEqual([{ status: 'FAILED', reason: 'EXCEPTION' }]);
+  });
+});
+
+// FX-13(ADR-0423 결정 8): 재량 면제(티켓을 취소하지 않고 면제분만 부분 취소, transfer-refund §3.2·§7.2)로 환급한 몫도 ADR-0400 결정 4의 '이미 환급한 몫'이다.
+// 남은 환급액은 티켓별 취소 행을 뺀 뒤 VOIDED가 아닌 재량 면제 행 합을 줄 번호 차례로 항목에서 0원까지 깎는다. 경계는 190,000(안쪽)·190,001(바깥)이다
+describe('PRF-175-FIX FX-13 재량 면제 몫과 남은 환급액', () => {
+  test('R-T26 ② PRF-175-FIX FX-13 세부 1 티켓 둘(각 100,000)인 CONFIRMED 주문에 재량 면제 10,000을 실행하면 남은 환급액은 190,000이고, 두 번째 면제 190,001은 422 approval-refund-amount-mismatch이며 결제 호출·행은 그대로다(ADR-0423 결정 8, ADR-0400 결정 4)', async () => {
+    const { orderId } = await ticketedOrder([100_000, 100_000]);
+    const h = harness();
+    const basis = new ApprovalBasisOrders(h.orders);
+    expect((await basis.basis(orderId))?.refundableAmount).toBe(200_000);
+    const waiverId = randomUUID();
+    expect(await h.refunds.execute(waiverId, { kind: 'DISCRETIONARY_WAIVER', orderId, amount: 10_000 })).toEqual({ status: 'REFUNDED', cancellationId: waiverId, refundAmount: 10_000 });
+    expect((await basis.basis(orderId))?.refundableAmount).toBe(190_000);
+    await expect(h.refunds.execute(randomUUID(), { kind: 'DISCRETIONARY_WAIVER', orderId, amount: 190_001 })).rejects.toMatchObject({ status: 422, type: expect.stringContaining('approval-refund-amount-mismatch') });
+    expect(h.paymentCalls.map((c) => c.amount)).toEqual([10_000]);
+    expect(await cancellationRows(orderId)).toHaveLength(1);
+  });
+
+  test('R-T26 ② PRF-175-FIX FX-13 세부 2 재량 면제 10,000 뒤 시스템 잘못 환불은 남은 환급액 190,000으로 실행돼 결제 취소 190,000이고, 환급 행은 줄 번호 차례로 면제 몫을 깎은 1번 티켓 90,000·2번 티켓 100,000(합 190,000)이다(ADR-0423 결정 8)', async () => {
+    const { orderId, seats } = await ticketedOrder([100_000, 100_000]);
+    const h = harness();
+    await h.refunds.execute(randomUUID(), { kind: 'DISCRETIONARY_WAIVER', orderId, amount: 10_000 });
+    const approvalId = randomUUID();
+    expect(await h.refunds.execute(approvalId, { kind: 'SYSTEM_FAULT_REFUND', orderId, amount: 190_000 })).toEqual({ status: 'REFUNDED', cancellationId: approvalId, refundAmount: 190_000 });
+    expect(h.paymentCalls.map((c) => c.amount)).toEqual([10_000, 190_000]);
+    const rows = (await admin.pool.query<{ ticket_id: string; refund_amount: number }>('select ticket_id::text, refund_amount from order_cancellation where approval_id = $1 order by refund_amount', [approvalId])).rows;
+    expect(rows).toEqual([
+      { ticket_id: seats[0]!.ticketId, refund_amount: 90_000 },
+      { ticket_id: seats[1]!.ticketId, refund_amount: 100_000 },
+    ]);
+    expect((await new ApprovalBasisOrders(h.orders).basis(orderId))?.refundableAmount).toBe(0);
+  });
+
+  test('R-T26 ② PRF-175-FIX FX-13 세부 3 VOIDED로 끝난 재량 면제 행은 깎지 않고 VOIDED가 아닌 면제 행만 깎는다(면제 VOIDED 10,000·REFUNDED 5,000 → 남은 환급액 195,000)', async () => {
+    const { orderId } = await ticketedOrder([100_000, 100_000]);
+    for (const [status, amount] of [
+      ['VOIDED', 10_000],
+      ['REFUNDED', 5_000],
+    ] as const) {
+      const id = randomUUID();
+      await admin.pool.query(
+        `insert into order_cancellation (id, order_id, ticket_id, reason, days_before, within_24h, deduction_bp, deduction_amount, refund_amount, status, created_at, status_changed_at, approval_id, approval_kind)
+         values ($1, $2, $3, 'EXCEPTION', 0, false, 0, 0, $4, $5, now(), now(), $1, 'DISCRETIONARY_WAIVER')`,
+        [id, orderId, randomUUID(), amount, status],
+      );
+    }
+    expect((await new ApprovalBasisOrders(harness().orders).basis(orderId))?.refundableAmount).toBe(195_000);
   });
 });

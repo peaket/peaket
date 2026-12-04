@@ -230,6 +230,8 @@ describe('PRF-175-FIX FX-03 승인 저장·건 해결 쓰기 실패와 다시 �
     expect(refundsOf(orderId)).toEqual([]);
     // 남은 하나는 건의 고정 승인 ID다(ADR-0423 결정 1)
     expect(after[0]!.approvalId).toBe(caseApprovalId(caseId));
+    // 건 해결 시각은 주입한 시계의 지금이다(계획 §9 시험 이의 7, 벽시계 Date.now()가 아니다)
+    expect((await caseOf(caseId)).resolvedAt).toBe(new Date(NOW).toISOString());
   });
 
   test('P-T39 ② PRF-175-FIX FX-03 세부 2 승인 저장이 한 번 실패하면 5xx·승인 0·건 OPEN이고, 다시 누르면 201·승인 1(건의 고정 ID)·건 해결이다', async () => {
