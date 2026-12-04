@@ -5,7 +5,7 @@
 //
 // 쓰는 법(시험 파일)
 //   const missing = notifyStageMissing({ browser: true });       // 무대 접속 정보·kubeconfig·Playwright가 없으면 그 목록(준비 단계에서 멈춘다)
-//   const stage = await applyNotifyStage({ sms: 'file' });        // core-svc에 알림 덧씌우기를 켠다. sms: 'off'·'file'(F-06-1)·'solapi-sim'(F-06-9 B가 SMS_STAGE_MODES에 더한다)
+//   const stage = await applyNotifyStage({ sms: 'file' });        // core-svc에 알림 덧씌우기를 켠다. sms: 'off'·'file'(F-06-1)·'solapi-sim'(F-06-8·F-06-9 B, Solapi 흉내 서버 solapi-sim.mjs를 함께 띄운다)
 //   stage.vapid                                                   // { publicKey, subject } 데모 VAPID 공개 값. 개인키는 무대 Secret notify-e2e에만 있다
 //   await stage.mailLines() / stage.pushLines() / stage.smsLines() // 파일 대역 줄(JSON 객체 배열). 이번 실행의 계정 ID·주소·구독 해시로 걸러 쓴다
 //   if (!keepNotifyStage()) await stage.restore();               // 파일 끝(after). PEAKET_NOTIFY_STAGE_KEEP=1이면 끄지 않는다(세 파일을 이어 돌릴 때)
@@ -23,12 +23,12 @@
 // - 켜기 전 pod 명세를 ConfigMap notify-e2e-original에 남기고, 끄기는 그것으로 되돌린다. 지난 실행이 끊겨 남은 ConfigMap이 있으면 그것을 원래 명세로 쓴다.
 import { execFileSync } from 'node:child_process';
 import { createDecipheriv, createECDH, createHash, createPublicKey, generateKeyPairSync, hkdfSync, randomBytes, verify as verifySignature } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DEMO_CONTRACT_FILE, httpsJson, readContract } from '../demo-auth.mjs';
-import { DEMO_CLUSTER, DEMO_DATABASES } from '../demo-objects.mjs';
+import { DEMO_CLUSTER, DEMO_DATABASES, DEMO_IMAGES } from '../demo-objects.mjs';
 import { DEFAULT_ROOT, ensureTool } from '../tools.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -63,21 +63,129 @@ export const notifyStageKubeconfig = () => process.env.PEAKET_KUBECONFIG || join
 export const keepNotifyStage = () => process.env.PEAKET_NOTIFY_STAGE_KEEP === '1';
 
 const plain = (name, value) => ({ name, value });
+const fromStageSecret = (name, key = name) => ({ name, valueFrom: { secretKeyRef: { name: NOTIFY_STAGE.secret, key } } });
+
+/**
+ * Solapi 흉내 서버 무대 값(F-06-9 계획 갈래 B-1·B-2, ADR-0421 결정 6). 흉내는 core 네임스페이스의 Deployment·Service이고
+ * 이미지는 데모 core 이미지를 다시 쓴다(무대에 이미 실려 있다, imagePullPolicy Never: 새 이미지 받기 없음). 스크립트는 ConfigMap으로 붙인다.
+ * 발신번호 1544-0000 [가정](notify §4.10.2)의 시험 값, 템플릿 ID는 흉내 전용, 허용 목록은 시연 S1 주문의 합성 예매자 번호 010-0000-0000이다.
+ */
+export const SOLAPI_SIM = Object.freeze({
+  name: 'solapi-sim',
+  namespace: NOTIFY_STAGE.namespace,
+  container: 'sim',
+  port: 8080,
+  image: DEMO_IMAGES['core-svc'],
+  scriptFile: 'solapi-sim.mjs',
+  mode: 'fallback-sms',
+  reportDelayMs: 3_000,
+  senderNumber: '0215440000',
+  ratePerSec: '5',
+  templateId: 'SIMTPL1',
+  templates: 'BOOKING_CONFIRMED:ko:v1=SIMTPL1',
+  allowlist: '01000000000',
+  /** core-svc 전송기가 보내는 곳(PEAKET_SOLAPI_BASE_URL은 local·ci·demo에서만 읽힌다) */
+  sendUrl: 'http://solapi-sim.core.svc.cluster.local:8080/messages/v4/send-many/detail',
+  /** 흉내가 결과 보고를 보내는 core-svc 공개 웹훅 입구(서비스 포트 8080, gw-partner를 거치지 않는다) */
+  reportUrl: 'http://core-svc.core.svc.cluster.local:8080/v1/notify-webhooks/solapi',
+});
+const SOLAPI_SIM_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), SOLAPI_SIM.scriptFile);
+/** core-svc와 흉내가 같은 값을 읽는 Secret notify-e2e의 키(실행마다 새로 만든다) */
+const SOLAPI_SECRET_KEYS = Object.freeze(['PEAKET_SOLAPI_API_KEY', 'PEAKET_SOLAPI_API_SECRET', 'PEAKET_NOTIFY_SMS_WEBHOOK_SECRET', 'PEAKET_SOLAPI_ALIMTALK_PF_ID']);
+
+/** 'solapi-sim' 모드가 Secret notify-e2e에 더하는 무작위 값(API 키·비밀, 웹훅 비밀 base64url 32바이트, 카카오 채널 ID) */
+export function solapiSimSecretData() {
+  return {
+    PEAKET_SOLAPI_API_KEY: `NCSSIM${randomBytes(6).toString('hex').toUpperCase()}`,
+    PEAKET_SOLAPI_API_SECRET: randomBytes(24).toString('hex'),
+    PEAKET_NOTIFY_SMS_WEBHOOK_SECRET: randomBytes(32).toString('base64url'),
+    PEAKET_SOLAPI_ALIMTALK_PF_ID: `KA01PFSIM${randomBytes(6).toString('hex')}`,
+  };
+}
+
+/**
+ * 흉내 서버 객체(ConfigMap 스크립트·Deployment·Service). 비밀은 Secret notify-e2e 참조뿐이다.
+ * 켤 때마다 파드 주석 값이 바뀌어 흉내 파드가 다시 떠 새 Secret 값을 읽는다(같은 명세면 apply가 파드를 다시 띄우지 않는다).
+ * @param {{ script?: string, nonce?: string }} o
+ */
+export function solapiSimObjects(o = {}) {
+  const labels = { 'app.kubernetes.io/name': SOLAPI_SIM.name, ...LABELS };
+  const meta = (name) => ({ name, namespace: SOLAPI_SIM.namespace, labels: { ...labels } });
+  return [
+    { apiVersion: 'v1', kind: 'ConfigMap', metadata: meta(`${SOLAPI_SIM.name}-script`), data: { [SOLAPI_SIM.scriptFile]: o.script ?? readFileSync(SOLAPI_SIM_SCRIPT, 'utf8') } },
+    {
+      apiVersion: 'apps/v1',
+      kind: 'Deployment',
+      metadata: meta(SOLAPI_SIM.name),
+      spec: {
+        replicas: 1,
+        selector: { matchLabels: { ...labels } },
+        template: {
+          metadata: { labels: { ...labels }, annotations: { 'peaket.dev/notify-e2e-apply': o.nonce ?? randomBytes(8).toString('hex') } },
+          spec: {
+            automountServiceAccountToken: false,
+            containers: [
+              {
+                name: SOLAPI_SIM.container,
+                image: SOLAPI_SIM.image,
+                imagePullPolicy: 'Never',
+                command: ['node', `/sim/${SOLAPI_SIM.scriptFile}`],
+                env: [
+                  plain('PORT', String(SOLAPI_SIM.port)),
+                  plain('SOLAPI_SIM_MODE', SOLAPI_SIM.mode),
+                  plain('SOLAPI_SIM_REPORT_DELAY_MS', String(SOLAPI_SIM.reportDelayMs)),
+                  plain('SOLAPI_SIM_REPORT_URL', SOLAPI_SIM.reportUrl),
+                  fromStageSecret('SOLAPI_SIM_API_KEY', 'PEAKET_SOLAPI_API_KEY'),
+                  fromStageSecret('SOLAPI_SIM_API_SECRET', 'PEAKET_SOLAPI_API_SECRET'),
+                  fromStageSecret('SOLAPI_SIM_WEBHOOK_SECRET', 'PEAKET_NOTIFY_SMS_WEBHOOK_SECRET'),
+                ],
+                ports: [{ containerPort: SOLAPI_SIM.port, name: 'http' }],
+                readinessProbe: { httpGet: { path: '/__sim/health', port: SOLAPI_SIM.port }, periodSeconds: 2 },
+                resources: { requests: { cpu: '20m', memory: '48Mi' }, limits: { memory: '128Mi' } },
+                securityContext: { runAsNonRoot: true, runAsUser: 1000, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ['ALL'] } },
+                volumeMounts: [{ name: 'script', mountPath: '/sim', readOnly: true }],
+              },
+            ],
+            volumes: [{ name: 'script', configMap: { name: `${SOLAPI_SIM.name}-script` } }],
+          },
+        },
+      },
+    },
+    { apiVersion: 'v1', kind: 'Service', metadata: meta(SOLAPI_SIM.name), spec: { selector: { ...labels }, ports: [{ name: 'http', port: SOLAPI_SIM.port, targetPort: SOLAPI_SIM.port }] } },
+  ];
+}
 
 /**
  * 문자 덧씌우기 모드. 모드마다 env()는 core-svc 컨테이너에 덮는 값, secretData()는 Secret notify-e2e에 더할 비밀(실행 때 만든다),
  * objects()는 무대에 함께 올렸다가 끌 때 지우는 객체(이름이 고정된 것만)다.
- * F-06-9 갈래 B 시험 담당이 'solapi-sim'(흉내 서버 객체·Solapi 값)을 여기에 더한다.
- * 알림톡은 두 모드 모두 끈다(데모 Secret에 실제 알림톡 값이 있어도 이 시험 창에서는 나가지 않게).
+ * 'off'·'file'은 알림톡을 끈다(데모 Secret에 실제 알림톡 값이 있어도 이 시험 창에서는 나가지 않게).
+ * 'solapi-sim'(F-06-9 갈래 B)은 실제 Solapi 전송기·결과 웹훅을 켜되 보내는 곳을 무대 안 흉내 서버로 돌리고, 무작위 키·비밀은 Secret 참조로만 넣는다.
+ * 운영 밖 실제 제공자는 허용 목록이 필수라(ADR-0420 결정 1) S1 예매자 번호 하나를 넣는다.
  */
 export const SMS_STAGE_MODES = {
   off: { env: () => [plain('PEAKET_NOTIFY_SMS_PROVIDER', 'off'), plain('PEAKET_NOTIFY_ALIMTALK_PROVIDER', 'off')] },
   file: { env: () => [plain('PEAKET_NOTIFY_SMS_PROVIDER', 'file'), plain('PEAKET_NOTIFY_SMS_DIR', NOTIFY_STAGE.dir), plain('PEAKET_NOTIFY_ALIMTALK_PROVIDER', 'off')] },
+  'solapi-sim': {
+    env: () => [
+      plain('PEAKET_NOTIFY_SMS_PROVIDER', 'solapi'),
+      plain('PEAKET_NOTIFY_ALIMTALK_PROVIDER', 'solapi'),
+      plain('PEAKET_SOLAPI_SENDER_NUMBER', SOLAPI_SIM.senderNumber),
+      plain('PEAKET_NOTIFY_SMS_RATE_PER_SEC', SOLAPI_SIM.ratePerSec),
+      plain('PEAKET_NOTIFY_ALIMTALK_TEMPLATES', SOLAPI_SIM.templates),
+      // 데모 Secret에 다른 템플릿 표가 있어도 흉내 템플릿만 쓰게 같은 값으로 덮는다(설정은 두 표를 합치고 뒤의 것이 이긴다)
+      plain('PEAKET_SOLAPI_TEMPLATE_IDS', SOLAPI_SIM.templates),
+      plain('PEAKET_SOLAPI_BASE_URL', SOLAPI_SIM.sendUrl),
+      plain('PEAKET_NOTIFY_TEST_ALLOWLIST', SOLAPI_SIM.allowlist),
+      ...SOLAPI_SECRET_KEYS.map((key) => fromStageSecret(key)),
+    ],
+    secretData: () => solapiSimSecretData(),
+    objects: () => solapiSimObjects(),
+  },
 };
 
 function smsMode(name) {
   const mode = SMS_STAGE_MODES[name];
-  if (!mode) throw new Error(`알 수 없는 문자 덧씌우기 '${name}'(있는 것: ${Object.keys(SMS_STAGE_MODES).join('·')}). 'solapi-sim'은 F-06-9 갈래 B 시험 담당이 SMS_STAGE_MODES에 더한다`);
+  if (!mode) throw new Error(`알 수 없는 문자 덧씌우기 '${name}'(있는 것: ${Object.keys(SMS_STAGE_MODES).join('·')})`);
   return mode;
 }
 
