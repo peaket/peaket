@@ -8,6 +8,7 @@
 //   - ASVS: docs/security/asvs/*.md 추적 표의 행. 항목 이름은 '<문서 이름>:v5.0.0-x.y.z'(예 payment:v5.0.0-1.2.4)
 // 상태(항목마다 하나):
 //   자동 시험  시험 파일(.test.·.spec. 또는 test/·test-int/·test-sim/·e2e/ 아래 js·ts·mjs)의 시험 이름에 ID와 그 세부 번호가 함께 있다.
+//              파이썬 시험 파일(test_*.py·*_test.py)은 `def test_*`의 독스트링 첫 줄이 시험 이름이다(pythonTestTitles).
 //              세부 번호는 ID 바로 뒤에 붙은 묶음만 센다('S-T23 ①', 'S-T23 ①③', 'S-T23 ①~③', 'ST23_②'). ASVS는 이름의 '[ASVS v5.0.0-x.y.z]' 태그이고,
 //              그 행의 코드 영역(codeArea: 구현 위치 칸이 가리키는 경로의 앞 두 마디·서비스·앱 이름, 없으면 ASVS_DEFAULT_AREA) 안 시험 파일의 것만 센다
 //   ID만       세부 번호가 있는 항목인데 이름에 ID만 있고 그 번호가 없다(어느 세부를 검사하는지 모른다). ASVS는 같은 ID의 태그가 코드 영역 밖에만 있다.
@@ -72,6 +73,8 @@ const DEFAULT_GRADE = 'B';
 const ASVS_AREA = { auth: 'identity' };
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', 'coverage', 'out', 'test-results', 'playwright-report', '_apalache-out', 'docs']);
 const TEST_EXT = /\.(m?[jt]sx?|c[jt]s)$/;
+/** 파이썬 시험 파일 이름(unittest·pytest 관례): test_*.py, *_test.py */
+const PY_TEST_FILE = /(^|\/)(test_[^/]*|[^/]*_test)\.py$/;
 /** 이 표시가 첫 줄에 있는 tools/ci 아래 파일은 읽지 않는다(도구 자신의 시험 자료. asvs-report.mjs와 같은 표시) */
 export const IGNORE = /^\/\/ asvs-report: ignore/;
 
@@ -522,7 +525,44 @@ export function marksIn(title) {
   return scanMarks(title).map(({ id, subs }) => ({ id, subs }));
 }
 
+/**
+ * 파이썬 시험 원본에서 시험 이름: `def test_*`·`async def test_*`의 바로 첫 문장이 문자열(독스트링)일 때 그 첫 줄.
+ * 첫 줄이 비었거나 독스트링이 비면 이름이 없다(ID는 첫 줄에 단다). r·u·b 접두사, 한 줄 def, 여러 줄 서명, 데코레이터를 읽는다.
+ */
+export function pythonTestTitles(source) {
+  const src = source.replaceAll('\r\n', '\n');
+  const out = [];
+  const DEF = /^[ \t]*(?:async[ \t]+)?def[ \t]+test_\w*[ \t]*\(/gm;
+  for (const m of src.matchAll(DEF)) {
+    let i = m.index + m[0].length;
+    for (let depth = 1; i < src.length && depth > 0; i++) {
+      if (src[i] === '(') depth++;
+      else if (src[i] === ')') depth--;
+    }
+    const colon = src.indexOf(':', i);
+    if (colon < 0) continue;
+    i = colon + 1;
+    for (;;) {
+      while (i < src.length && /\s/.test(src[i])) i++;
+      if (src[i] !== '#') break;
+      const nl = src.indexOf('\n', i);
+      if (nl < 0) break;
+      i = nl + 1;
+    }
+    const lit = /^[rRuUbB]?("""|'''|"|')/.exec(src.slice(i, i + 5));
+    if (!lit) continue;
+    const q = lit[1];
+    const start = i + lit[0].length;
+    const end = src.indexOf(q, start);
+    if (end < 0) continue;
+    const first = src.slice(start, end).split('\n')[0].trim();
+    if (first) out.push(first);
+  }
+  return out;
+}
+
 export function isTestFile(rel) {
+  if (PY_TEST_FILE.test(rel)) return true;
   return TEST_EXT.test(rel) && (/\.(test|spec)\.[^/]+$/.test(rel) || /(^|\/)(test|test-int|test-sim|e2e)\//.test(rel));
 }
 
@@ -542,7 +582,7 @@ export function scanTests(root) {
   for (const file of [...walk(root)].filter(isTestFile).sort()) {
     const text = readFileSync(join(root, file), 'utf8');
     if (file.startsWith('tools/ci/') && IGNORE.test(text)) continue;
-    for (const title of testTitles(text)) out.push({ file, title });
+    for (const title of file.endsWith('.py') ? pythonTestTitles(text) : testTitles(text)) out.push({ file, title });
   }
   return out;
 }

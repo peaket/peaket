@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 10 | 124 | 0 | 0 | 0 | 1 | 1 | 29 | 28 | 193 |
-| 합계 | 10 | 124 | 0 | 0 | 0 | 1 | 1 | 29 | 28 | 193 |
+| B | 14 | 126 | 0 | 0 | 0 | 1 | 1 | 29 | 22 | 193 |
+| 합계 | 14 | 126 | 0 | 0 | 0 | 1 | 1 | 29 | 22 | 193 |
 
 ## docs/features/analytics.md
 
@@ -18,10 +18,10 @@
 | A-T5 | — | 같은 계정이 두 회차에 참여 | 두 회차의 가명이 다르다 | 빈칸 | B | — |
 | A-T6 | — | 같은 회차 R1 마감을 두 번 실행 | 행 수와 합계가 같다(멱등) | 빈칸 | B | — |
 | A-T7 | — | dbt 모델 하나의 실패 주입 | 마감 상태는 바뀌지 않고 '마감 지연'이 표시된다. 직전 판 리포트는 그대로 남고, 골드 지표 뷰도 직전 판 숫자를 보인다 | 자동 시험 | B | 시험: services/close-runner/test/close-runner.test.ts |
-| A-T8 | — | 실시간 표에 0.2% 누락 주입 | 해당 퍼널 지표는 '판정 보류'가 되고, 판매 좌석 차이는 0이다 | 빈칸 | B | — |
+| A-T8 | — | 실시간 표에 0.2% 누락 주입 | 해당 퍼널 지표는 '판정 보류'가 되고, 판매 좌석 차이는 0이다 | 자동 시험 | B | 시험: data/tests_int/test_metrics_rules.py, services/close-runner/test/close-runner.test.ts |
 | A-T9 | — | 정산서와 골드 판매 금액 1원 차이 주입 | R3 데이터 품질 실패가 표시되고 조사 건이 생긴다 | 자동 시험 | B | 시험: services/close-runner/test/close-runner.test.ts |
 | A-T10 | — | k6 합성 온세일에 계획한 전환과 봇 라벨을 넣고 R2 리포트와 비교 | 판매 좌석·주문 수가 정답과 같고, 봇 하한은 주입한 봇 수 이하다 | 빈칸 | B | — |
-| A-T11 | — | 입장 900명 회차 | 전환율 규칙은 '판정 보류(표본 부족)'가 된다 | 빈칸 | B | — |
+| A-T11 | — | 입장 900명 회차 | 전환율 규칙은 '판정 보류(표본 부족)'가 된다 | 자동 시험 | B | 시험: data/tests_int/test_metrics_rules.py |
 | A-T12 | — | 파트너 판매 요약 조회(판매 3건인 칸, 다른 테넌트 회차) | 작은 칸은 합쳐지고 봇 범주·가명이 없다. 다른 테넌트 회차는 403으로 거부된다 | 빈칸 | B | — |
 | A-T13 | — | 지정되지 않은 operator·commander가 실버 조회 | 거부되고 기록된다. 지정된 가명정보 취급자의 조회는 접속기록에 남는다 | 빈칸 | B | — |
 | A-T14 | — | 다른 회차 온세일 중 R1 마감 실행 | 관제 지표 반영 p95 5초를 지킨다(NFR-009) | 빈칸 | B | — |
@@ -30,14 +30,14 @@
 | A-T17 | — | 적재 작업자가 중간 묶음 하나를 넣지 않고 커밋하게 하고(오류 주입)… | 커버리지 대조가 그 파티션의 빈 오프셋 구간을 찾아 마감을 보류한 뒤 다시 적재해 채운다. 끝 오프셋이 같아도 통과하지 않는다 | 빈칸 | B | — |
 | A-T18 | — | 데모 시계로 판매 기간 120일인 비매진 회차: 오픈 첫날과 R2(오픈… | F15가 날마다 쌓여 R3의 판매 대금이 회차 정산서와 0원 차이이고, 지표 7의 공연 전날 판매율이 정답(합성 데이터의 SOLD 좌석 수)과 같다. 동결된… | 빈칸 | B | — |
 | A-T19 | — | 로컬 S3(AWS 흉내 서버 moto)에서 회차 셋을 동결해 아카이브를… | 파일의 행 수와 SHA-256이 manifest와 같고, 뷰 `archive.<표>`로 읽은 값이 동결 전 골드 값과 같다. 다시 돌린 동결은 파일을 다시 쓰지… | 빈칸 | B | — |
-| A-T20 | ① | 데모 시계로 ① 온세일 윈도우가 끝나고 30분 [가정]이 지난다 ②… | ① R0 잠정 리포트가 생기고 결제·봇 지표에 '잠정'이 붙는다. | 빈칸 | B | — |
-| A-T20 | ② | 데모 시계로 ① 온세일 윈도우가 끝나고 30분 [가정]이 지난다 ②… | ② R1 리포트의 판매 좌석·판매 금액이 실시간 집계와 차이 0이고 결정 규칙 판정이 보인다. | 빈칸 | B | — |
-| A-T20 | ③ | 데모 시계로 ① 온세일 윈도우가 끝나고 30분 [가정]이 지난다 ②… | ③ 그 지표의 규칙은 '판정 보류'이고, 그 지표를 계기로 한 결정 기록은 저장되지 않는다 | 빈칸 | B | — |
+| A-T20 | ① | 데모 시계로 ① 온세일 윈도우가 끝나고 30분 [가정]이 지난다 ②… | ① R0 잠정 리포트가 생기고 결제·봇 지표에 '잠정'이 붙는다. | ID만 | B | 시험: data/tests_int/test_metrics_rules.py |
+| A-T20 | ② | 데모 시계로 ① 온세일 윈도우가 끝나고 30분 [가정]이 지난다 ②… | ② R1 리포트의 판매 좌석·판매 금액이 실시간 집계와 차이 0이고 결정 규칙 판정이 보인다. | ID만 | B | 시험: data/tests_int/test_metrics_rules.py |
+| A-T20 | ③ | 데모 시계로 ① 온세일 윈도우가 끝나고 30분 [가정]이 지난다 ②… | ③ 그 지표의 규칙은 '판정 보류'이고, 그 지표를 계기로 한 결정 기록은 저장되지 않는다 | 자동 시험 | B | 시험: data/tests_int/test_metrics_rules.py |
 | A-T21 | — | 조사 칸이 모두 채워진 `QueueEntryRecord`·Purchas… | 브론즈·실버에 `journeyId`·`deviceRef`·`contactRef`·`paymentMethodRef`·`cardBin` 값이 0건이고 스키마 위반… | 자동 시험 | B | 시험: services/analytics-ingest/test-int/analytics-ingest.int.test.ts, services/analytics-ingest/test/ingest.test.ts |
 | A-T22 | — | `analytics-ingest`의 소비자 그룹으로… | 토픽 읽기는 ACL로 거절된다. `inv` 조회와 실버 조회는 모두 권한 거절이고 보안 이벤트로 기록된다. 적재 설정에 그 토픽이 없다 | 자동 시험 | B | 시험: services/analytics-ingest/test/ingest.test.ts |
 | A-T23 | — | 가명정보 취급자 지정이 있는 commander가 POST… | 지정이 있는 계정만 받고, 파일에 조사 칸과 원문 IP가 없다. 다른 둘은 403 `pseudonym-handler-required`이고 감사 기록과 가명정보… | 자동 시험 | B | 시험: apps/forensics/src/lib/operating.test.mjs, apps/forensics/src/lib/replay-export.test.mjs 외 2곳 |
 | A-T24 | — | 한 회차에서 부정 예매 사건 셋을 만들어 하나는 조치(취소), 하나는… | 실버 `slv_trust_label`에 그 세 출처의 라벨 행이 0건이다. `brz_ops_fraud_summary`에는 회차 × 사유 범주의 수만 있고 계정… | 자동 시험 | B | 시험: apps/forensics/src/lib/operating.test.mjs, services/ops-svc/test/fraud-summary.test.ts |
-| A-T25 | — | 같은 좌석을 두 세션이 거의 같은 때 직접 선택으로 잡게 한다(하나는… | 실버에서 두 시도의 `seatIds`가 같고, 진 시도에도 좌석 번호가 남는다. F4 경합 패배율은 바뀌지 않고, 좌석 단위 경합을 좌석 번호로 셀 수 있다 | 빈칸 | B | — |
+| A-T25 | — | 같은 좌석을 두 세션이 거의 같은 때 직접 선택으로 잡게 한다(하나는… | 실버에서 두 시도의 `seatIds`가 같고, 진 시도에도 좌석 번호가 남는다. F4 경합 패배율은 바뀌지 않고, 좌석 단위 경합을 좌석 번호로 셀 수 있다 | 자동 시험 | B | 시험: data/tests_int/test_metrics_rules.py |
 | A-T26 | ① | 발행 계약(생산자 단위 시험, asyncapi info '필수 여부'… | ① 공통 판정을 만족하고, CREATED는 `journeyId`·`contactRef`가 있거나 `refMissing`이 참이며, `eventKey`가 지금… | 자동 시험 | B | 시험: services/purchase-svc/test-int/order-events-avro.int.test.ts, services/purchase-svc/test/order-events-avro.test.ts |
 | A-T26 | ② | 발행 계약(생산자 단위 시험, asyncapi info '필수 여부'… | ② 공통 판정을 만족하고, `heldAt`이 같은 홀드의 `SeatEvent` HELD `occurredAt`과 같으며, `retryNo`가 그 구매 세션의… | 자동 시험 | B | 시험: services/purchase-svc/test-int/purchase-session.int.test.ts, services/purchase-svc/test/hold-attempts-avro.test.ts |
 | A-T26 | ③ | 발행 계약(생산자 단위 시험, asyncapi info '필수 여부'… | ③ 공통 판정을 만족한다(실시간 PASS·CHALLENGED의 `journeyId`, 기기 식별값이 있었던 판정의 `deviceRef` 포함) | 자동 시험 | B | 시험: services/purchase-svc/test/seat-behavior.test.ts, services/trust-svc/test/telemetry-avro.test.ts |
