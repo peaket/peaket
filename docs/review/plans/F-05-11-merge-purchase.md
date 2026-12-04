@@ -410,13 +410,32 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 
 ## 시험 결과
 
-(구현 담당이 §8 게이트 결과를 채운다.)
+### 구현 담당(claude-purchase-merge-impl, claude-opus-5-5, 2026-12-05)
+
+기준: origin/develop `4fa904367` 위 `e0baabe64`(F-03-8-src-a의 `AuthorityDataService`가 든 `start.ts` 위)에서 구현하고, 아래 시험 이의 1·2가 시험 담당 `13227341d`·다시 보기 `d533255f0`으로 풀린 뒤 그 위에서 게이트 2·3(`purchase-migration`)을 다시 돌려 커밋했다(PRF-175-FIX 구현 시험 이의 11·12와 같은 차례: 시험 담당 고침 → 구현 커밋).
+
+- 바꾼 파일(§6대로): `booking/domain/account-merge.ts`·`application/account-merge-check.ts`·`inbound/account-merge-check.grpc.ts`·`adapters/memory-account-merge-reads.ts`·`adapters/db/drizzle-account-merge-reads.ts`(새), `booking/index.ts`(내보내기), `inventory/adapters/db/schema.ts`(인덱스 선언), `migrations/0049_seat_hold_account_held_idx.sql`·`meta/0049_snapshot.json`(0048 스냅샷에 인덱스 하나를 더해 손으로 맞춤)·`meta/_journal.json`, `tools/ci/squawk-exceptions.json`(0049 한 줄, `expiresAt` 2027-06-30), `start.ts`(`if (database)` 안 조립·`grpcServices.push`·`internal.services`·`errorSummary`), 정본 넷(`docs/features/identity.md` purchase-svc 줄과 ticket 줄 끝 지움, `docs/data.md` `seat_hold.account_id`·§5.1 네 줄·'인덱스를 아낀다' 예외 한 구절, `docs/features/seat-hold.md` §6 원장 한 줄, `docs/security/asvs/auth.md` 계정 병합 메모 한 줄). `inventory/index.ts`는 이미 `export * from './domain/hold-lifecycle.js'`로 `HOLD_EXTENSION_MS`를 내보내 고치지 않았다.
+- 계획과 다르게 한 것: §3 11 '질의 넷을 읽기 전용 트랜잭션 하나에서'는 포트가 메서드 넷(§4, 시험이 고정)이라 **읽기마다 짧은 읽기 전용 트랜잭션 하나**(문장 한도 400ms [가정])로 하고, 유스케이스가 차례로(`Promise.all` 없이) 불러 한 호출이 잡는 연결은 한 번에 하나다(IR-06의 뜻은 지킨다. 결제 대기 주문은 계정마다 한 번이라 트랜잭션 다섯). 세션 읽기만 후보 세션 ID마다 한 번 함께 보낸다.
+
+| 게이트(§8) | 명령 | 결과 |
+| --- | --- | --- |
+| 1 타입 검사 | `pnpm exec turbo run typecheck --filter=@peaket/purchase-svc --filter=@peaket/bundle --filter=@peaket/identity-svc`(pnpm-native 막히지 않음) | 통과(20개 작업) |
+| 2 단위 전체 | `pnpm --filter @peaket/purchase-svc test` | **4,782/4,782 통과**(파일 193, `d533255f0` 위 다시 돌림). 이 묶음 시험 5파일 94개 포함. 첫 실행(이의 해소 전)은 실패 5였다: 셋은 시험 이의 1, 둘(`admission-jwks-http` Q-T69 ④ 5초 시간 초과, `cancellation-detail` SCR060 49초)은 전체 실행의 부하 흔들림이라 따로 돌려 6/6 통과했고, 다시 돌린 전체 실행에서는 나지 않았다 |
+| 3 통합(Docker 잠금 `purchase-merge-impl`, 한 번에 하나) | `test:integration test-int/account-merge-reads.int.test.ts` / `account-merge-start.int.test.ts` | **12/12**(T9 ①~⑪, 인덱스 ⑨⑩ 포함) / **7/7**(T10 ①~⑥, identity 실제 `GrpcMergeChecker`·`mapBlocks`까지) |
+| 3 회귀 | `purchase-migration` / `seat-hold-ledger` / `seat-rebuild` / `withdrawal-participant` | **88/88**(이의 해소 뒤 잠금 안에서 다시 돌림. 처음은 87/88, 시험 이의 2) / 25/25 / 32/32 / 28/28. 시험이 띄운 컨테이너는 남지 않았다(`docker ps`) |
+| 4 lint | `pnpm lint` | 통과 |
+| 5 마이그레이션 | `node tools/ci/migration-check.mjs check`, `… n1 --files services/purchase-svc/migrations/0049_seat_hold_account_held_idx.sql` | 둘 다 통과. Squawk는 이 PC에 없어 CI 몫 |
+| 6 문서 | `python -I -X utf8 tools/doc-check/check_all.py` | 오류 0(경고 15, 이 묶음과 무관) |
+| 7 장부 | `node tools/ci/ledger.mjs --batch F-05-11 --require` | 통과(미검증 0·다른 단계 0) |
+
+- EXPLAIN(로컬 PostgreSQL 18, 원장 20만 행·파티션 넷·계정 2만, 주문 20만 행, 일회용 컨테이너, 잠금 안): 원장 두 질의는 `Append` 아래 파티션마다 `Index Scan using seat_hold_pYYYYMM_account_id_held_at_idx`(`Index Cond: account_id = ANY AND held_at > …`, `Filter: status·kind`) — `ANALYZE, BUFFERS` 실행 0.21ms·0.14ms, 버퍼 12, `GENERIC_PLAN`은 같은 인덱스의 `Bitmap Index Scan`. 빈 미래 달 파티션만 `Seq Scan`. 주문 두 질의는 `purchase_order_account_idx`(`ANALYZE`는 `Bitmap Index Scan`, `GENERIC_PLAN`의 결제 대기는 정렬 없는 `Limit → Index Scan`), 0.07ms·0.06ms. data.md §5.1 네 줄에 적었다. 측정한 두 계정은 창(2시간) 안 원장 행이 0이라 `rows=0`이고, 인덱스의 둘째 칸이 창 밖 행을 건너뛰는 모양이다.
 
 ### 시험 이의(구현 담당이 냄, 2026-12-05)
 
 1. **(시험 이의 1) `services/purchase-svc/test/purchase-schema.test.ts`의 seat_hold 인덱스 단정 셋**: 감독 결정 D-2 (가)와 이 묶음의 고정 시험 T12-③(`schema.ts`에 `index('seat_hold_account_held_idx').on(t.accountId, t.heldAt)`)을 따르면, 옛 시험 ① 259행 `hold.indexes`가 `seat_hold_active_key` 하나와 같다, ② 266행 `hold.indexes` 이름이 `['seat_hold_active_key']`뿐이다(ADR0122 '주문 ID만으로 찾는 인덱스를 더 두지 않는다'), ③ 386행 'schema.ts의 인덱스가 같은 이름으로 SQL에 있다'(찾는 문장 `seatStatements`가 0000·0002·0012뿐이라 0049를 보지 않는다)가 함께 통과할 수 없다. 고칠 방향(시험 담당 `Fix-By: test`, PRF-175-FIX 시험 이의 12의 0032·0048 꼴): ①② 기대에 `seat_hold_account_held_idx`(일반 인덱스, 칸 `account_id, held_at`, 조건 없음)를 더하거나 0049 앞 시점으로 단정을 옮기고, ③ `seatStatements`에 0049 문장을 더한다(그 문장은 `CREATE INDEX IF NOT EXISTS … USING btree ("account_id","held_at")`라 `canon` 비교가 `if not exists`를 견딜지 함께 본다). 테스트 이름의 '쓰기가 많은 표는 인덱스를 아낀다'는 data.md §5.1 예외 한 구절(이번에 적음)과 맞춘다.
 2. **(시험 이의 2) `services/purchase-svc/test-int/purchase-migration.int.test.ts` 338~350행**: 실제 PostgreSQL의 `pg_indexes` 목록을 좌석 표 넷의 인덱스 일곱과 정확히 견줘, 0049 뒤에는 `seat_hold.seat_hold_account_held_idx`가 더해져 실패한다(87/88). 고칠 방향: 기대 목록에 `'seat_hold.seat_hold_account_held_idx'`를 넣고(정렬 차례상 `seat_hold_active_key` 앞), 원하면 그 `indexdef`가 `USING btree (account_id, held_at)`인지 함께 본다(T9-⑨와 겹치므로 이름만이어도 된다).
 - 두 이의 모두 이 묶음의 고정 시험(T1~T12)은 건드리지 않는다. 구현은 두 시험이 고쳐지면 그대로 통과할 것으로 본다(바뀐 것은 기대 목록뿐). 고친 뒤 구현 담당이 게이트 2·3(`purchase-migration`)을 다시 돌리고 커밋 ①②③을 만든다.
+- **해소(2026-12-05)**: 시험 담당 반영 `13227341d`, 시험 리뷰 다시 보기·재고정 `d533255f0`. 그 위에서 구현을 바꾸지 않고 단위 전체 4,782/4,782, `purchase-migration` 통합 88/88로 통과했다.
 - 시험 담당 반영(claude-purchase-merge-test, 2026-12-05, 감독 판단 '둘 다 옳다'): 이의 1은 `test/purchase-schema.test.ts`의 seat_hold 인덱스 기대 둘에 `seat_hold_account_held_idx`(일반, `account_id, held_at`, 조건 없음)를 더하고 시험 이름을 0049 예외에 맞췄으며, `seatStatements`에 0049 문장을 더하고 인덱스 문장 찾기·`canon` 비교가 `IF NOT EXISTS`를 견디게 했다(조건 없는 인덱스는 `where`가 없음을 본다). 지금 작업 트리에서 `pnpm --filter @peaket/purchase-svc test test/purchase-schema.test.ts` 99/99 통과. 이의 2는 `test-int/purchase-migration.int.test.ts`의 `pg_indexes` 기대 목록에 `'seat_hold.seat_hold_account_held_idx'`(`seat_hold_active_key` 앞)와 그 `indexdef`(`USING btree (account_id, held_at)`) 단언을 더했다(통합은 구현 담당이 다시 돌린다).
 
 ## 담당 표
@@ -425,3 +444,4 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 | --- | --- | --- | --- | --- |
 | plan | claude-purchase-merge-plan | claude-opus-5-5 | 2026-12-05T04:55+09:00 | 2026-12-05T05:27+09:00 |
 | test | claude-purchase-merge-test | claude-opus-5-5 | 2026-12-05T05:35+09:00 | 2026-12-05T06:10+09:00 |
+| impl | claude-purchase-merge-impl | claude-opus-5-5 | 2026-12-05T06:12+09:00 | 2026-12-05T06:50+09:00 |
