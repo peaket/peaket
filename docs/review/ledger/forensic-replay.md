@@ -18,7 +18,7 @@
 | FX-T5 | — | 성능 | §7.1 표(기준 기기) | 측정 | B | F-04-18 · 리플레이 화면 §7.1 성능(필터 p95 50ms·프레임 p95 20ms·INP·힙·첫 JS/Worker 번들)은 기준 기기 측정이 필요하다. 2026-11-27 동결 로컬 시험은 판정… |
 | FX-T6 | — | 복사 방식의 성능(기술 검토 낮음-049) | 교차 출처 격리가 없는 문서에서 FX-T4 일부가 같은 결과를 내고, 필터 반영·프레임 시간을 기록한다. FX-T5와 함께 §7.1 목표를 못 맞추면 §3.3의… | 빈칸 | B | — |
 | FX-T7 | — | 그래픽 대체 | WebGL2를 끄면 2D 표본 산점도와 안내가 나온다 | 빈칸 | B | — |
-| FX-T8 | — | 접근성 | 키보드로 재생·되감기·구간 고르기가 된다. 표 보기 내용 = 그림 집계(조사 원천의 기준선 포함), axe 위반 0 | 자동 시험 | B | 시험: apps/forensics/src/lib/replay/operating-wiring.test.mjs, apps/forensics/src/lib/replay/playback.test.mjs 외 2곳 |
+| FX-T8 | — | 접근성 | 키보드로 재생·되감기·구간 고르기가 된다. 표 보기 내용 = 그림 집계(조사 원천의 기준선 포함), axe 위반 0 | 자동 시험 | B | 시험: apps/forensics/src/lib/replay/linking.test.mjs, apps/forensics/src/lib/replay/operating-wiring.test.mjs 외 3곳 |
 | FX-T9 | — | 후보 패널 | 원천에 맞는 고정 문구(조사: POL-046 문구, 연구·합성: POL-006 문구)와 합성 원천의 정밀도·재현율 문구가 늘 보이고, 합성 정답 기준의… | 자동 시험 | B | 시험: apps/forensics/src/lib/replay/candidate-panel.test.mjs, apps/forensics/src/lib/replay/candidate.test.mjs 외 2곳 |
 | FX-T10 | — | 연구 갈래 권한·기록 | `PSEUDONYM_HANDLER` 지정이 없으면 403(조사관 지정만 있는 commander 포함, 두 지정이 겹친 경우 포함), 사유가 없거나 500자를… | 자동 시험 | B | 시험: apps/forensics/src/lib/replay-export.test.mjs, services/ops-svc/test-int/research-export-purge.int.test.ts 외 2곳 |
 | FX-T11 | — | 후보 묶음(ADR-0171) | 시험 시드(§5.5)에서 1인 한도 4장인 회차의 결제 수단 연결값 하나를 쓴 계정 9개(27장)가 한 묶음으로 나오고 '구매 27 / 한도 4', 공유… | 자동 시험 | B | 시험: services/inv-forensics/test-int/inv-forensics.int.test.ts, services/inv-forensics/test/clickhouse.test.ts 외 1곳 |
