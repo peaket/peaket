@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 133 | 13 | 10 | 2 | 4 | 6 | 1 | 0 | 0 | 169 |
+| A | 139 | 13 | 10 | 2 | 4 | 6 | 1 | 0 | 0 | 175 |
 | B | 111 | 22 | 0 | 0 | 0 | 3 | 0 | 15 | 5 | 156 |
-| 합계 | 244 | 35 | 10 | 2 | 4 | 9 | 1 | 15 | 5 | 325 |
+| 합계 | 250 | 35 | 10 | 2 | 4 | 9 | 1 | 15 | 5 | 331 |
 
 ## docs/features/seat-hold.md
 
@@ -189,6 +189,12 @@
 | S-T42 | ⑱ | realtime-gw 묶음 전파의 첫 구현(추천 적용… | ⑱은 PING 5초 + 답 2초 뒤 박자 안에 `realtime_gw_redis_up`이 0이 되고 망을 되살리면 델타가 다시 온다 | 자동 시험 | A | 시험: services/realtime-gw/test-int/stream.int.test.ts |
 | S-T42 | ⑲ | realtime-gw 묶음 전파의 첫 구현(추천 적용… | ⑲는 10초 안에 프로세스가 끝난다 | 자동 시험 | A | 시험: services/realtime-gw/test-int/main.int.test.ts, services/realtime-gw/test/hub.test.ts |
 | S-T42 | ⑳ | realtime-gw 묶음 전파의 첫 구현(추천 적용… | ⑳은 §2 '운영 좌석맵 판'의 '읽는 때'대로(없음 1초 기억, 1,024개, 동시 읽기 한 번, 30초 다시 읽기, 실패 때 이전 판) 핸드셰이크가… | 자동 시험 | A | 시험: services/realtime-gw/test/layout-sections.test.ts |
+| S-T44 | ① | 게이트웨이의 좌석 델타 WebSocket 핸드셰이크 확인(추천 적용… | ① 101이고 대역 백엔드가 받은 `Sec-WebSocket-Protocol`이 보낸 값 그대로이며, 그 접근 로그 줄에 입장 토큰 글이 없다 | 자동 시험 | A | 시험: tools/local/e2e/gateway-seats-stream.e2e.mjs |
+| S-T44 | ② | 게이트웨이의 좌석 델타 WebSocket 핸드셰이크 확인(추천 적용… | ② 모두 403이고 대역에 닿지 않는다 | 자동 시험 | A | 시험: deploy/gateways/test/seats-stream.test.mjs, tools/local/e2e/gateway-seats-stream.e2e.mjs |
+| S-T44 | ③ | 게이트웨이의 좌석 델타 WebSocket 핸드셰이크 확인(추천 적용… | ③ `exp` 다음 초만 101이고 나머지는 모두 401 Problem `admission-token-invalid`(WWW-Authenticate:… | 자동 시험 | A | 시험: deploy/gateways/test/seats-stream.test.mjs, tools/local/e2e/gateway-seats-stream.e2e.mjs |
+| S-T44 | ④ | 게이트웨이의 좌석 델타 WebSocket 핸드셰이크 확인(추천 적용… | ④ 팬 토큰 없음은 401, `ticket:buy`가 없으면 403이고 대역에 닿지 않는다 | 자동 시험 | A | 시험: deploy/gateways/test/seats-stream.test.mjs, tools/local/e2e/gateway-seats-stream.e2e.mjs |
+| S-T44 | ⑤ | 게이트웨이의 좌석 델타 WebSocket 핸드셰이크 확인(추천 적용… | ⑤ 게이트웨이는 막지 않고 101로 넘긴다(회차 대조는 realtime-gw가 맺은 뒤 4403 `bad event`로 한다) | 자동 시험 | A | 시험: deploy/gateways/test/seats-stream.test.mjs, tools/local/e2e/gateway-seats-stream.e2e.mjs |
+| S-T44 | ⑥ | 게이트웨이의 좌석 델타 WebSocket 핸드셰이크 확인(추천 적용… | ⑥ 요청 시간 상한이 꺼져 있고(`0s`) 차단 상한 셋이 65,536이며 503 응답 고치기는 그대로 닿고, 접근 로그 형식과 추적 설정에… | 자동 시험 | A | 시험: deploy/gateways/test/seats-stream.test.mjs |
 
 ## docs/security/asvs/seat-hold.md
 
@@ -258,8 +264,8 @@
 | v5.0.0-4.3.1 | — | L2 | 허용 쿼리 목록, 깊이·개수 제한, 쿼리 비용 분석 가운데 하나 이상으로 비싼 중첩 쿼리에 의한 GraphQL·데이터 계층 표현식 서비스 거부를 막는다. | 해당 없음 | B | 해당 없음(좌석 API는 REST와 WebSocket이고 GraphQL을 쓰지 않는다) |
 | v5.0.0-4.3.2 | — | L2 | GraphQL을 외부에 공개하는 경우가 아니면 운영 환경에서 인트로스펙션을 끈다. | 해당 없음 | B | 해당 없음(위와 같다) |
 | v5.0.0-4.4.1 | — | L1 | 모든 WebSocket 연결에 WSS를 쓴다. | ID만 | B | 다른 곳 시험: packages/seatmap/test/connection.test.ts, packages/seatmap/test/s-t13-gap.test.ts 외 2곳 (영역:… |
-| v5.0.0-4.4.2 | — | L2 | WebSocket 첫 HTTP 핸드셰이크에서 `Origin`을 허용 출처 목록과 대조한다. | 자동 시험 | B | 시험: services/realtime-gw/test-int/stream.int.test.ts |
-| v5.0.0-4.4.3 | — | L2 | 표준 세션 관리를 쓸 수 없으면 세션 관리 요구사항을 따르는 전용 토큰을 쓴다. | 자동 시험 | B | 시험: services/realtime-gw/test-int/stream.int.test.ts |
+| v5.0.0-4.4.2 | — | L2 | WebSocket 첫 HTTP 핸드셰이크에서 `Origin`을 허용 출처 목록과 대조한다. | 자동 시험 | B | 시험: deploy/gateways/test/seats-stream.test.mjs, services/realtime-gw/test-int/stream.int.test.ts |
+| v5.0.0-4.4.3 | — | L2 | 표준 세션 관리를 쓸 수 없으면 세션 관리 요구사항을 따르는 전용 토큰을 쓴다. | 자동 시험 | B | 시험: deploy/gateways/test/seats-stream.test.mjs, services/realtime-gw/test-int/stream.int.test.ts |
 | v5.0.0-4.4.4 | — | L2 | 전용 WebSocket 세션 토큰은 인증된 HTTPS 세션으로 처음 받거나 검증한다. | 자동 시험 | B | 시험: services/realtime-gw/test-int/stream.int.test.ts |
 | v5.0.0-5.1.1 | — | L2 | 업로드 기능마다 허용 파일 형식·확장자·최대 크기(풀린 크기 포함)와, 최종 사용자가 내려받아 처리해도 안전하게 만드는 방법(악성 파일을 찾았을 때의 동작… | 자동 시험 | B | 시험: services/core-svc/test-int/image-worker.int.test.ts, services/core-svc/test-int/production-image.int.test.ts 외 4곳 |
 | v5.0.0-5.2.1 | — | L1 | 성능 저하나 서비스 거부 없이 처리할 수 있는 크기의 파일만 받는다. | 자동 시험 | B | 시험: services/core-svc/test-int/image-worker.int.test.ts, services/core-svc/test-int/production-image.int.test.ts 외 3곳 |
@@ -292,7 +298,7 @@
 | v5.0.0-13.2.3 | — | L2 | 서비스 인증에 기본 자격 증명을 쓰지 않는다. | 자동 시험 | B | 시험: services/realtime-gw/test-int/main.int.test.ts, services/realtime-gw/test/config.test.ts |
 | v5.0.0-13.2.4 | — | L2 | 애플리케이션이 통신할 수 있는 외부 자원의 허용 목록을 정의한다. | 자동 시험 | B | 시험: services/payment-svc/test/portone-config.test.ts, services/payment-svc/test/toss-config.test.ts |
 | v5.0.0-13.2.5 | — | L2 | 서버가 요청을 보내거나 자원을 불러올 수 있는 대상의 허용 목록을 설정한다. | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts |
-| v5.0.0-13.3.1 | — | L2 | 키 보관소 같은 비밀 관리 도구로 백엔드 비밀을 안전하게 만들고 저장·접근 통제·폐기하며, 소스 코드와 빌드 산출물에 비밀을 넣지 않고, L3는 HSM 같은… | ID만 | B | 다른 곳 시험: loadtest/e2e/v0-rehearsal.e2e.mjs, loadtest/test/runner.test.mjs 외 13곳 (영역: apps/partner, apps/web… |
+| v5.0.0-13.3.1 | — | L2 | 키 보관소 같은 비밀 관리 도구로 백엔드 비밀을 안전하게 만들고 저장·접근 통제·폐기하며, 소스 코드와 빌드 산출물에 비밀을 넣지 않고, L3는 HSM 같은… | ID만 | B | 다른 곳 시험: loadtest/e2e/v0-rehearsal.e2e.mjs, loadtest/test/runner.test.mjs 외 17곳 (영역: apps/partner, apps/web… |
 | v5.0.0-13.3.2 | — | L2 | 비밀 자산 접근은 최소 권한 원칙을 따른다. | 자동 시험 | B | 시험: services/realtime-gw/test-int/stream.int.test.ts |
 | v5.0.0-13.4.1 | — | L1 | 배포물에 `.git`·`.svn` 같은 소스 관리 메타데이터가 없거나, 있어도 외부와 애플리케이션 모두 접근할 수 없다. | 자동 시험 | B | 시험: apps/web/server/standalone.test.mjs, apps/web/test-int/standalone-scm.build.test.mjs |
 | v5.0.0-13.4.2 | — | L2 | 운영 환경의 모든 구성요소에서 디버그 모드를 끈다. | ID만 | B | 다른 곳 시험: packages/platform/test/problem.test.ts, services/pg-simulator/test/simulator.test.ts (영역: apps/partner… |
