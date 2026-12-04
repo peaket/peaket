@@ -613,5 +613,74 @@ test('파이썬 독스트링 이름이 장부 판정까지 이어진다: 임시 
   assert.deepEqual(titles.map((t) => t.title), ['A-T20 ③ 품질 실패면 그 규칙은 판정 보류']);
   const r = run(dir, '--batch', 'BAT-040');
   assert.match(r.stdout, /자동 시험 1/, r.stdout + r.stderr);
-  assert.match(r.stdout, /빈칸 1/);
+  assert.match(r.stdout, /빈칸 1(\D|$)/);
+});
+
+// RV-05: 경계. 모호한 곳의 결정(계획 웨이브 2 절 2의 '시험 리뷰 반영으로 정한 것')은 시험으로 고정한다
+test('파이썬 시험 이름 경계: CRLF 줄바꿈·접두사(r·u)·한 줄 def·여러 줄 서명·데코레이터를 읽는다', () => {
+  const src = [
+    'class T(unittest.TestCase):',
+    '    @unittest.skipIf(False, "x")',
+    '    def test_deco(self):',
+    '        """A-T1 ① 데코레이터가 붙어도 읽는다"""',
+    '    def test_raw(self):',
+    '        r"""A-T2 ② 접두사 r"""',
+    '    def test_uni(self):',
+    "        u'''A-T3 ③ 접두사 u'''",
+    '    def test_oneline(self): """A-T4 ④ 한 줄 def"""',
+    '    def test_multi(',
+    '        self,',
+    '    ):',
+    '        """A-T5 ⑤ 서명이 여러 줄"""',
+    '',
+  ].join('\r\n');
+  assert.deepEqual(pyTitles(src), ['A-T1 ① 데코레이터가 붙어도 읽는다', 'A-T2 ② 접두사 r', 'A-T3 ③ 접두사 u', 'A-T4 ④ 한 줄 def', 'A-T5 ⑤ 서명이 여러 줄']);
+});
+
+test('파이썬 시험 이름 경계: 첫 줄이 빈 독스트링·빈 독스트링은 이름이 아니고, 시험 안 중첩 함수·test_ 변수·중첩 클래스 독스트링도 아니다', () => {
+  const src = [
+    'class T(unittest.TestCase):',
+    '    def test_blank_first(self):',
+    '        """',
+    '        A-T6 첫 줄이 비어 있으면 이름이 없다(ID는 첫 줄에 단다)',
+    '        """',
+    '    def test_empty(self):',
+    '        """"""',
+    '    def test_outer(self):',
+    '        """A-T7 바깥 시험만 이름이다"""',
+    '        def inner():',
+    '            """A-T8 중첩 함수의 독스트링"""',
+    '    test_value = """A-T9 test_로 시작하는 변수"""',
+    '    class Inner:',
+    '        """A-T10 중첩 클래스 독스트링"""',
+    '',
+  ].join('\n');
+  assert.deepEqual(pyTitles(src), ['A-T7 바깥 시험만 이름이다']);
+});
+
+test('파이썬 시험 파일 스캔 경계: 점으로 시작하는 폴더(.venv)와 node_modules·build 아래 test_*.py는 읽지 않고, 일반 폴더의 것은 읽는다', () => {
+  const body = (id) => `class T(unittest.TestCase):\n    def test_a(self):\n        """${id} ① 이름"""\n`;
+  const dir = fixtureRepo({
+    'data/tests_int/test_ok.py': body('A-T20'),
+    'data/.venv/Lib/site-packages/pkg/test_venv.py': body('A-T91'),
+    'services/x/node_modules/pkg/test_nm.py': body('A-T92'),
+    'tools/build/test_built.py': body('A-T93'),
+  });
+  assert.deepEqual(ledger.scanTests(dir).filter((t) => t.file.endsWith('.py')).map((t) => t.file), ['data/tests_int/test_ok.py']);
+});
+
+// RV-06: 알 수 없는 ID·세부 번호는 오류 끝 코드가 아니라 장부 README의 '정본에 없는 ID·세부 번호를 단 시험 이름' 절에 오른다(--check는 그 문서가 같은지만 본다)
+test('파이썬 시험 이름의 정본에 없는 ID·세부 번호가 장부 README의 알 수 없는 ID 절에 파일 이름과 함께 오른다', () => {
+  const ANALYTICS = ['# 분석', '', '## 14. 시험', '', '| ID | 시나리오 | 통과 기준 | 연결 |', '| --- | --- | --- | --- |', '| A-T20 | ① 윈도우가 끝난다 ② 영업일이 된다 | ① 잠정 리포트 ② 판정이 보인다 | FR-068 |', ''].join('\n');
+  const dir = fixtureRepo({
+    'docs/features/analytics.md': ANALYTICS,
+    'data/tests_int/test_a.py': 'class T(unittest.TestCase):\n    def test_a(self):\n        """A-T99 ① 정본에 없는 ID"""\n    def test_b(self):\n        """A-T20 ⑨ 정본에 없는 세부 번호"""\n    def test_c(self):\n        """A-T20 ① 맞는 이름"""\n',
+  });
+  assert.equal(run(dir).status, 0);
+  const readme = readFileSync(join(dir, 'docs/review/ledger/README.md'), 'utf8');
+  const section = readme.slice(readme.indexOf('## 정본에 없는 ID·세부 번호를 단 시험 이름'), readme.indexOf('## 표 읽기 경고'));
+  assert.match(section, /- A-T99: data\/tests_int\/test_a\.py/);
+  assert.match(section, /- A-T20 ⑨: data\/tests_int\/test_a\.py/);
+  assert.ok(!section.includes('A-T20 ①'), section);
+  assert.equal(run(dir, '--check').status, 0);
 });

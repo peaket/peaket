@@ -203,6 +203,7 @@ class MetricsRules(unittest.TestCase):
 
     def test_2_race_seat_ids_a_t25(self):
         """A-T25 같은 좌석을 두 세션이 거의 같은 때 직접 선택하면 실버에서 두 시도의 seatIds가 같고 진 시도에도 좌석 번호가 남는다"""
+        # 정본 줄의 'F4 경합 패배율은 바뀌지 않는다'의 근거는 아래 PICK 0.5(진 시도 1회·전체 2회)뿐이다. 진 시도가 분모·분자에 한 번씩만 세어짐을 본다(좌석 단위 2회 셈 단언과 함께)
         # 실버에서 두 시도의 seatIds가 같고 진 시도에도 좌석 번호가 남는다. F4 패배율(직접 선택) = 1/2, 좌석 단위로 셀 수 있다
         race = self.q(f"SELECT result, seat_ids FROM silver.slv_hold_attempt WHERE event_id = '{E1}' AND purchase_session_ref IN ('race-a', 'race-b') ORDER BY result")
         self.assertEqual(race, [('CONFLICT', ['S-3']), ('HELD', ['S-3'])])
@@ -249,6 +250,7 @@ class MetricsRules(unittest.TestCase):
 
     def test_4_quality_failure_and_not_final_a_t20(self):
         """A-T20 ③ 품질 검사가 실패한 지표의 규칙은 판정 보류(데이터 품질 실패)이고 같은 판의 다른 규칙은 그대로 판정된다"""
+        # 정본 줄의 '그 지표를 계기로 한 결정 기록은 저장되지 않는다'는 단언하지 않는다: 결정 기록(decision_record_id)은 F-04-7 몫이라 지금은 항상 NULL이다. 이 시험이 증명하는 범위는 판정 보류와 다른 규칙 유지까지다
         # 마감 실행기가 전환율의 바깥 품질 검사 실패를 넘기면 그 규칙은 판정 보류(데이터 품질 실패)
         self.dbt('build', '--select', '+fct_rule_check', run_id=RUN3, event_id=E1, quality_failed=['admission_to_purchase_rate'])
         c = self.rule(E1, RUN3, 'admission_to_purchase_rate')
@@ -265,22 +267,36 @@ class MetricsRules(unittest.TestCase):
         self.assertEqual(self.q(f"SELECT DISTINCT run_id FROM gold.mtr_rule_check WHERE event_id = '{E1}'"), [(RUN2,)])
         print('[F-04-5] 바깥 품질 실패 → 전환율 HOLD(QUALITY_FAILED), 매진 소요는 HIT 그대로; R0 → 전환율 HOLD(NOT_FINAL), 매진 소요 HIT(잠정)')
 
-    def test_5_funnel_miss_holds_that_rule_and_seats_stay_a_t8(self):
-        """A-T8 ④ 퍼널 0.2% 누락 주입 → 그 지표 규칙은 판정 보류, 판매 좌석 차이는 0"""
-        # 마감 실행기는 실시간 표와 골드의 퍼널 차이가 0.1%를 넘으면(0.2% 누락) 그 퍼널 지표(입장 → 구매 전환율) 코드를 quality_failed로 넘긴다.
-        # 판매 좌석은 차이가 0이라 목록에 없다. 여기서는 그렇게 넘어온 R1 빌드가 DB에서 어떻게 보이는지만 증명한다(대조 자체는 close-runner 단위 시험 A-T8 ①~③)
+    def test_5_quality_failed_codes_hold_only_those_rules_a_t8(self):
+        """A-T8 ④ 대조가 퍼널 지표만 넘기면 그 규칙만 판정 보류이고 판매 좌석 검사는 FAIL이 없다"""
+        # 실시간 대비 대조(0.2% 누락 잡기·판매 좌석 차이 0)의 증명은 close-runner 단위 시험 A-T8 ①②③이 맡는다. 여기서는 그렇게 넘어온 quality_failed(퍼널 지표 코드 하나)가
+        # DB에서 어떻게 보이는지만 본다: 그 규칙만 HOLD(QUALITY_FAILED)이고, FAIL인 품질 검사가 영향을 주는 지표는 정확히 그 코드뿐이다(판매 좌석·다른 지표로 번지지 않음)
         self.dbt('build', '--select', '+fct_rule_check', run_id=RUN5, event_id=E1, quality_failed=['admission_to_purchase_rate'])
         c = self.rule(E1, RUN5, 'admission_to_purchase_rate')
         self.assertEqual((c['verdict'], c['hold_reason']), ('HOLD', 'QUALITY_FAILED'))
         ext = self.q(f"SELECT status, affects FROM gold.quality_check WHERE event_id = '{E1}' AND run_id = '{RUN5}' AND check_name = 'external'")
         self.assertEqual(ext, [('FAIL', ['admission_to_purchase_rate'])])
-        # 판매 좌석은 목록에 없다: 어느 검사도 sold_seats에 영향을 주지 않고, 판매 좌석 값은 현재 판(RUN2)과 같다(차이 0)
-        self.assertEqual(self.q(f"SELECT count() FROM gold.quality_check ARRAY JOIN affects AS a WHERE event_id = '{E1}' AND run_id = '{RUN5}' AND a = 'sold_seats' AND status = 'FAIL'")[0][0], 0)
-        sold = lambda run: self.q(f"SELECT sold_seats FROM gold.fct_event_summary WHERE event_id = '{E1}' AND run_id = '{run}'")
-        self.assertEqual(sold(RUN5), sold(RUN2))
-        self.assertEqual(len(sold(RUN5)), 1)
+        failed = self.q(f"SELECT DISTINCT a FROM gold.quality_check ARRAY JOIN affects AS a WHERE event_id = '{E1}' AND run_id = '{RUN5}' AND status = 'FAIL' ORDER BY a")
+        self.assertEqual(failed, [('admission_to_purchase_rate',)])
         # 다른 지표 규칙은 그대로 판정된다
         self.assertEqual(self.rule(E1, RUN5, 'sold_out_minutes')['verdict'], 'HIT')
+
+    def test_6_fake_columns_exist_in_real_tables(self):
+        # close-runner 단위 시험의 가짜 ClickHouse가 돌려주는 열 이름이 진짜 표에 있다는 짝 단언(리뷰 RV-04). 가짜가 지어낸 열 이름으로 초록이 되지 않게 한다.
+        # 장부 ID를 단 시험이 아니라 이름(독스트링)을 두지 않는다. 가짜가 쓰는 열은 services/close-runner/test/close-runner.test.ts 의 answer()와 같아야 한다
+        fake = {
+            'fct_event_summary': ['sold_seats', 'sales_amount'],
+            'fct_funnel_cohort': ['admitted', 'first_hold', 'payment_accepted', 'approved', 'issued'],
+        }
+        for table, columns in fake.items():
+            have = {r[0] for r in self.q(f"SELECT name FROM system.columns WHERE database = 'gold' AND table = '{table}'")}
+            self.assertEqual(set(columns) - have, set(), table)
+        # rt.v_cumulative는 이 컨테이너에 만들지 않으므로(브론즈만 적용) 뷰 정의 파일에서 가짜의 줄 모양({metric, dim, value})과 지표 이름을 맞춘다
+        view = (DATA / 'clickhouse' / 'rt' / '0002_rt_views.sql').read_text(encoding='utf-8')
+        for word in ('AS metric', 'AS dim', 'AS value'):
+            self.assertIn(word, view)
+        for metric in ('sold_seats', 'sales_amount', 'funnel_admitted', 'funnel_first_hold', 'funnel_payment_accepted', 'funnel_approved', 'funnel_issued'):
+            self.assertIn(f"'{metric}'", view, metric)
 
 
 if __name__ == '__main__':

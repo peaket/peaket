@@ -280,25 +280,67 @@ describe('실시간 대비 대조(analytics §4.4, A-T8)', () => {
     expect(compareRealtime(counts(same), counts(same))).toMatchObject({ failed: [] });
   });
 
+  // RV-02: 경계. 정본은 '0.1% 이내'라 정확히 0.1%는 통과, 넘으면 실패. 나누는 쪽(실시간·골드)에 기대지 않게 두 방향 모두에서 같은 답이 나오는 값만 쓴다
+  it.each([
+    ['정확히 0.1% 적다(rt 100,000 · 골드 100,100)', 100_000, 100_100, []],
+    ['정확히 0.1% 많다(rt 100,100 · 골드 100,000)', 100_100, 100_000, []],
+    ['0.1%를 조금 넘게 적다(rt 100,000 · 골드 100,150)', 100_000, 100_150, ['admission_to_purchase_rate']],
+    ['실시간이 골드보다 0.2% 많다(rt 100,200 · 골드 100,000)', 100_200, 100_000, ['admission_to_purchase_rate']],
+    ['실시간 키가 없다(골드 100,000)', undefined, 100_000, ['admission_to_purchase_rate']],
+    ['골드 키가 없다(실시간 100,000)', 100_000, undefined, ['admission_to_purchase_rate']],
+    ['둘 다 0이다', 0, 0, []],
+    ['실시간 0 · 골드 5', 0, 5, ['admission_to_purchase_rate']],
+    ['실시간 5 · 골드 0', 5, 0, ['admission_to_purchase_rate']],
+  ] as const)('A-T8 ① 퍼널 경계: %s', async (_name, rtValue, goldValue, expected) => {
+    const { compareRealtime } = await loadRealtimeDiff();
+    const withValue = (base: Record<string, number>, v: number | undefined) => {
+      const { funnel_admitted: _drop, ...rest } = base;
+      return counts(v === undefined ? rest : { ...rest, funnel_admitted: v });
+    };
+    expect(compareRealtime(withValue(same, rtValue), withValue(same, goldValue)).failed).toEqual(expected);
+  });
+
+  it('A-T8 ① 허용 오차 인자를 주면 그 값으로 가르고, 퍼널 칸 둘이 함께 어긋나도 같은 지표 코드는 한 번만 오른다', async () => {
+    const { compareRealtime } = await loadRealtimeDiff();
+    expect(compareRealtime(counts({ ...same, funnel_admitted: 99_500 }), counts(same)).failed).toEqual(['admission_to_purchase_rate']);
+    expect(compareRealtime(counts({ ...same, funnel_admitted: 99_500 }), counts(same), 0.01).failed).toEqual([]);
+    // 승인 칸과 입장 칸이 모두 0.2% 어긋나도 전환율 지표 코드는 하나
+    expect(compareRealtime(counts({ ...same, funnel_admitted: 99_800, funnel_approved: 79_840 }), counts(same)).failed).toEqual(['admission_to_purchase_rate']);
+  });
+
   it('A-T8 ② 판매 좌석·판매 금액은 차이 0일 때만 통과한다(퍼널 허용 오차가 적용되지 않는다)', async () => {
     const { compareRealtime } = await loadRealtimeDiff();
     expect(compareRealtime(counts(same), counts(same)).failed).toEqual([]);
     expect(compareRealtime(counts({ ...same, sold_seats: 1 }), counts(same)).failed).toEqual(['sold_seats']);
     // 0.0001% 차이도 판매 금액은 통과하지 못한다
     expect(compareRealtime(counts({ ...same, sales_amount: 100_000_000 }), counts({ ...same, sales_amount: 100_000_001 })).failed).toEqual(['sales_amount']);
+    // 1원 차이(금액이 작아도 0.1%와 무관하게 실패)
+    expect(compareRealtime(counts(same), counts({ ...same, sales_amount: 200_001 })).failed).toEqual(['sales_amount']);
     // 판매 좌석은 같고 입장만 0.2% 적으면 판매 좌석은 목록에 없다(A-T8: 판매 좌석 차이는 0)
     expect(compareRealtime(counts({ ...same, funnel_admitted: 99_800 }), counts(same)).failed).not.toContain('sold_seats');
   });
 
   describe('마감 단계마다 대조해 dbt에 넘긴다', () => {
-    const task = (stage: 'R0' | 'R1' | 'R2') => ({ eventId: E, stage, kind: 'STAGE' as const, due: new Date() });
-    // rt.v_cumulative 질의에는 지표 줄을, 그 밖(골드 읽기)에는 한 줄짜리 합계를 준다. 골드 쪽 열 이름은 fct_event_summary·fct_funnel_cohort의 열이다
-    const answer = (rt: Record<string, number>) => (sql: string): unknown[] => {
-      if (sql.includes('rt.v_cumulative')) return Object.entries(rt).map(([metric, value]) => ({ metric, dim: '', value: String(value) }));
-      return [{ sold_seats: '2', sales_amount: '200000', admitted: '100000', first_hold: '90000', payment_accepted: '81000', approved: '80000', issued: '80000' }];
+    const task = (stage: 'R0' | 'R1' | 'R2' | 'R3') => ({ eventId: E, stage, kind: 'STAGE' as const, due: new Date() });
+    const goldCounts = { sold_seats: '2', sales_amount: '200000', admitted: '100000', first_hold: '90000', payment_accepted: '81000', approved: '80000', issued: '80000' };
+    type RtMode = Record<string, number> | 'throws' | 'empty';
+    // RV-04: 질의에 든 표 이름으로 갈라 준다. rt.v_cumulative는 { metric, dim, value }(뷰의 열), gold.fct_event_summary는 판매 좌석·금액, gold.fct_funnel_cohort는 퍼널 칸 합계(열 이름은
+    // data/tests_int/test_metrics_rules.py의 system.columns 짝 단언이 진짜 표와 맞춘다). R3 정산 대조 질의도 표 이름으로 받고, 모르는 질의는 던진다(새 질의가 조용히 한 줄을 받지 않게)
+    const answer = (rt: RtMode, settle: { sales: string; statement: string } = { sales: '300000', statement: '300000' }) => (sql: string): unknown[] => {
+      if (sql.includes('rt.v_cumulative')) {
+        if (rt === 'throws') throw new ClickHouseError(500, 159, 'Code: 159. DB::Exception: Timeout exceeded');
+        if (rt === 'empty') return [];
+        return Object.entries(rt).map(([metric, value]) => ({ metric, dim: '', value: String(value) }));
+      }
+      if (/FROM\s+gold\.fct_event_summary/.test(sql)) return [{ sold_seats: goldCounts.sold_seats, sales_amount: goldCounts.sales_amount }];
+      if (/FROM\s+gold\.fct_funnel_cohort/.test(sql)) return [{ admitted: goldCounts.admitted, first_hold: goldCounts.first_hold, payment_accepted: goldCounts.payment_accepted, approved: goldCounts.approved, issued: goldCounts.issued }];
+      if (sql.includes('FROM gold.fct_sales_daily')) return [{ pg: 'TOSS', amount: settle.sales }];
+      if (sql.includes('FROM gold.fct_refund_daily')) return [{ amount: '0' }];
+      if (sql.includes('stg_settlement_event')) return [{ pg: 'TOSS', sales: settle.statement, refund: '0' }];
+      throw new Error(`가짜 ClickHouse가 모르는 질의: ${sql.slice(0, 80)}`);
     };
-    const run = async (stage: 'R0' | 'R1' | 'R2', rt: Record<string, number>) => {
-      const { ch, inserts } = fakeCh(answer(rt));
+    const run = async (stage: 'R0' | 'R1' | 'R2' | 'R3', rt: RtMode, settle?: { sales: string; statement: string }) => {
+      const { ch, inserts } = fakeCh(answer(rt, settle));
       const calls: string[][] = [];
       const dbt: DbtExec = async (args) => {
         calls.push([...args]);
@@ -307,6 +349,7 @@ describe('실시간 대비 대조(analytics §4.4, A-T8)', () => {
       const out = await runTask({ ch, dbt, now: () => new Date('2026-07-06T01:05:00Z'), newRunId: () => R, holidays: new Set(), log: () => {} }, task(stage), null, null);
       return { out, calls, inserts };
     };
+    const qualityFailedOf = (calls: string[][]) => JSON.parse(calls[1]!.at(-1)!).quality_failed ?? [];
 
     it('A-T8 ③ R0·R1·R2마다 퍼널이 0.2% 누락이면 그 지표 코드를 이어 붙여 지표 빌드의 quality_failed로 넘기고 차이를 detail·실행 기록에 남긴다', async () => {
       for (const stage of ['R0', 'R1', 'R2'] as const) {
@@ -325,6 +368,41 @@ describe('실시간 대비 대조(analytics §4.4, A-T8)', () => {
       expect(JSON.parse(calls[1]!.at(-1)!).quality_failed ?? []).toEqual([]);
       expect(out).toMatchObject({ result: 'DONE', qualityFailed: [] });
       expect(calls.at(-1)![0]).toBe('run-operation');
+    });
+
+    // RV-03 정본 빈칸(감독이 정함, 계획 웨이브 2 절 '### 3'의 '시험 리뷰 반영으로 정한 것')
+    it('A-T8 ③ R3에서는 정산 대조의 실패 코드와 실시간 대조의 실패 코드를 이어 붙여(중복 없이) quality_failed로 넘긴다', async () => {
+      // 정산서 대조: 판매 대금 300,001 대 300,000 → sales_amount. 실시간 대조: 입장 0.2% 누락 → admission_to_purchase_rate
+      const concat = await run('R3', { ...same, funnel_admitted: 99_800 }, { sales: '300001', statement: '300000' });
+      expect(concat.calls.map((c) => c[0])).toEqual(['build', 'build', 'run-operation']);
+      expect(qualityFailedOf(concat.calls)).toEqual(['sales_amount', 'admission_to_purchase_rate']);
+      expect(concat.out).toMatchObject({ result: 'DONE', qualityFailed: ['sales_amount', 'admission_to_purchase_rate'] });
+      // 같은 코드가 양쪽에서 나와도 한 번(정산 sales_amount + 실시간 판매 금액 1원 차이 + 입장 누락)
+      const dup = await run('R3', { ...same, sales_amount: 200_001, funnel_admitted: 99_800 }, { sales: '300001', statement: '300000' });
+      expect(qualityFailedOf(dup.calls)).toEqual(['sales_amount', 'admission_to_purchase_rate']);
+      // 정산서는 맞고 실시간만 어긋나면 실시간 몫만(정산 대조가 실시간 결과를 덮어쓰지도, 실시간이 정산 결과를 덮어쓰지도 않는다)
+      const onlyRt = await run('R3', { ...same, funnel_admitted: 99_800 });
+      expect(qualityFailedOf(onlyRt.calls)).toEqual(['admission_to_purchase_rate']);
+      const onlySettle = await run('R3', same, { sales: '300001', statement: '300000' });
+      expect(qualityFailedOf(onlySettle.calls)).toEqual(['sales_amount']);
+    });
+
+    it.each([
+      ['읽기 실패', 'throws' as const, '읽기 실패'],
+      ['0줄', 'empty' as const, '0줄'],
+    ])('A-T8 ③ rt.v_cumulative %s이면 마감 실행은 멈추지 않고 대조 대상 지표 코드 전부를 판정 보류로 보내며 detail에 까닭을 남긴다(fail-closed)', async (_name, rt, reason) => {
+      for (const stage of ['R1', 'R3'] as const) {
+        const { out, calls, inserts } = await run(stage, rt);
+        expect(out.result, stage).toBe('DONE');
+        expect(calls.map((c) => c[0]), stage).toEqual(['build', 'build', 'run-operation']);
+        for (const code of ['sold_seats', 'sales_amount', 'admission_to_purchase_rate']) {
+          expect(qualityFailedOf(calls), `${stage} ${code}`).toContain(code);
+          expect(out.qualityFailed, `${stage} ${code}`).toContain(code);
+        }
+        expect(new Set(out.qualityFailed).size, stage).toBe(out.qualityFailed.length);
+        expect(out.detail, stage).toContain(reason);
+        expect(JSON.parse(inserts.find((i) => i.table === 'gold.close_run_log')!.body)).toMatchObject({ result: 'DONE', detail: expect.stringContaining(reason) });
+      }
     });
   });
 });
