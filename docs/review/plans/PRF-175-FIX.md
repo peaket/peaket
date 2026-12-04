@@ -268,6 +268,8 @@ op = `services/ops-svc/src/modules`, pu = `services/purchase-svc/src/modules`.
 
 **판정**: 지적 TR-01~15는 모두 닫혔다. 새 지적 TR-16·17은 낮음이고 시험 고정을 막지 않는다(TR-16은 시험 담당이 다음 시험 손질 때 함께). 계획 담당의 값 결정은 정본(payment §2 보상 ③·`ticket.proto` `VoidTickets`·POL-038 ②)과 맞다. 시험은 고정해도 된다. 고정 조건: 통합 실패 확인(FX-02 세부 4·FX-04·FX-05 세부 1·FX-06 세부 1·FX-10 운영 짝·FX-12 세부 1~13·FX-13 세부 1~7·FX-14 세부 5·6·8)은 Docker 차례에 돌려 '실패 확인' 표의 예상과 대조해야 하고, 그때까지 이 줄은 열려 있다.
 
+**TR-16 반영 확인**(`d9ec20b8b`, 이 커밋만 봄): 닫힘. FX-12 세부 12가 STARTED와 FENCED 각 단계에서 새 승인 ID로 9,999·10,001을 보내 422 `approval-refund-amount-mismatch`를 단언하고(`expectAmountMismatch`), 바로 뒤 보상 행 상태(STARTED·FENCED, 사유 EXCEPTION)가 그대로임을 확인한다. 결정 7의 금액 문장과 맞고 앞 단언(`REFUND_PENDING`·같은 보상 취소 ID)은 안 바뀌었다. 통합 실패 확인은 여전히 Docker 대기다. (이 확인 줄은 공유 색인 탓에 e7dd7bcd2(F-06-5 커밋)에 섞여 들어갔고, 이 커밋이 리뷰 역할로 다시 남긴다)
+
 ### 구현 리뷰
 
 구현 리뷰 담당이 채운다.
@@ -299,7 +301,7 @@ op = `services/ops-svc/src/modules`, pu = `services/purchase-svc/src/modules`.
 | plan | claude-wave-cs-plan-prf175fix | claude-opus-5-5 | 2026-12-04T11:13+09:00 | 2026-12-04T11:14+09:00 |
 | test | claude-wave-cs-test-prf175fix | claude-opus-5-5 | 2026-12-04T10:16+09:00 | 2026-12-04T10:23+09:00 |
 | test | claude-wave-cs-test-prf175fix | claude-opus-5-5 | 2026-12-04T10:25+09:00 | 2026-12-04T10:33+09:00 |
-| review | claude-wave-cs-review-prf175fix | claude-sonnet-5-5 | 2026-12-04T10:36+09:00 | 2026-12-04T11:42+09:00 |
+| review | claude-wave-cs-review-prf175fix | claude-sonnet-5-5 | 2026-12-04T10:36+09:00 | 2026-12-04T11:41+09:00 |
 | test | claude-wave-cs-test-prf175fix | claude-opus-5-5 | 2026-12-04T10:59+09:00 | 2026-12-04T11:10+09:00 |
 | test | claude-wave-cs-test-prf175fix | claude-opus-5-5 | 2026-12-04T11:15+09:00 | 2026-12-04T11:36+09:00 |
 | test | claude-wave-cs-test-prf175fix | claude-opus-5-5 | 2026-12-04T11:38+09:00 | 2026-12-04T11:44+09:00 |
