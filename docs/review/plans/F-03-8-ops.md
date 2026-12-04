@@ -340,7 +340,15 @@
 
 ## 리뷰
 
-(시험 리뷰 담당이 채운다)
+### 시험 리뷰(claude-console-F-03-8-ops-test-review, 기준 `d39ba5331`, 2026-12-05 07:40~07:41)
+
+**판정: 통과 — 시험 고칠 것 둘(TR-01·TR-02) 뒤 고정.** 기준 트리에서 단위 28개가 '아직 없음'으로 실패하는 것을 다시 확인했다(통합은 읽기만). C-T17 ⓐ~ⓕ·C-T59 ⑤⑥·C-T74 ⑤·C-T78 ①④를 단위 셋·통합 하나로 나눠 양성 짝과 함께 보고, 가짜는 원천 포트(gRPC·ClickHouse 경계)뿐, 고정 대기 없음(moto 준비 재시도 루프 60초 상한뿐). 해석 ①섹션 차례 ②`item` 단언 ③로그 이름 ④IPv4 표기는 계획 §3.4~§3.8대로 맞다.
+
+- **TR-01(중간, Fix-By: test)**: `PEAKET_ENV`가 없으면 local처럼 던지지 않는다는 기대는 틀렸다 — platform `internalGrpcTokenFromEnv`와 `main.ts`는 없음을 운영으로 본다. 없음은 prod처럼 시작 실패(설정 이름만 글에)로 옮긴다. 계획 §3.7의 '(또는 없음)'은 감독이 지운다.
+- **TR-02(중간, Fix-By: test)**: 한 번 더 보기 범위 밖 흉내가 BOOKINGS·BUYER·PAYMENT_META에만 있다 — SUBSCRIBER_INFO(남 계정), POSTS·ACCESS_LOGS(남 계정·기간 밖·끝 경계)를 `test.each`에 더한다.
+- TR-03(낮음, 참고): ClickHouse 어댑터의 IPv4 변환·`LIMIT 상한+1`·네 칸 선택은 통합으로만 닿는다.
+- TR-04(낮음, 참고): 카나리아 일부·C-T17 ⓕ 흉내·P1~P22 흉내 미실행은 고정해도 되는 수준(계약에 칸 없음, 통합 ⓔⓕ가 잡음, 대응표 대조).
+- 기존 `access-log-retention.int.test.ts` 고침은 더 엄격해졌을 뿐 단언을 약하게 하지 않는다.
 
 ## 시험 결과
 
@@ -356,3 +364,4 @@
 | --- | --- | --- | --- | --- |
 | plan | claude-console-F-03-8-ops-plan | claude-opus-5-5 | 2026-12-05T06:59+09:00 | 2026-12-05T07:18+09:00 |
 | test | claude-console-F-03-8-ops-test | claude-opus-5-5 | 2026-12-05T07:19+09:00 | 2026-12-05T07:40+09:00 |
+| review | claude-console-F-03-8-ops-test-review | claude-sonnet-5-5 | 2026-12-05T07:40+09:00 | 2026-12-05T07:41+09:00 |
