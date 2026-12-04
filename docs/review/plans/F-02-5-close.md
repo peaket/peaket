@@ -284,6 +284,16 @@
 
 시작 2026-12-04T16:48+09:00, 끝 2026-12-04T16:50+09:00.
 
+### 시험 리뷰 다시 보기(TR-01 반영, 2026-12-04, claude-console-F-02-5-test-review)
+
+**판정: 통과 → 시험 고정.** TR-01은 해소됐고 시험을 더 고칠 것은 없다.
+
+- M2를 잡는다: `requireApplyStage`가 purchase·payment·trust 파드마다(core를 켰으면 core-svc도) 무대 Prometheus의 `up{pod=…}` 시계열이 정확히 하나인지, 그 `metric`이 `app=서비스`·`pod`·비어 있지 않은 `namespace`를 갖고 `service` 키가 없는지 `toEqual`로 단언한다. 무대 설정이 `service` 대상 라벨을 더하면 ①~④가 시작 단계에서 실패하고, 실패 글에 M2의 까닭이 있다.
+- 약해진 단언·고정 대기·잘못된 기대가 없다: `upOf`는 값 반환을 유지하고 기존 ②의 `up == ['1']` poll은 그대로다. 15초 `expect.poll`뿐이다. core-svc는 `s.core?.enabled`일 때만 보고, 파드 이름은 계획 파드 표의 `PODS`다. 긁기가 실패한 `up=0` 시계열도 하나로 남아 틀리지 않는다.
+- `node --check` 통과. 남은 지적 없음(TR-02·TR-03은 앞 리뷰 그대로). 구현 리뷰에서 `stage-apply.mjs`가 `observability.yaml` `pods` 규칙을 읽는지 본다.
+
+시작 2026-12-04T16:52+09:00, 끝 2026-12-04T16:53+09:00.
+
 ## 검증
 
 (검증 담당이 채운다. 검증 커밋이 없으면 이 절은 이 줄로 둔다)
@@ -294,4 +304,4 @@
 | --- | --- | --- | --- | --- |
 | plan | claude-console-F-02-5-plan | claude-opus-5-5 | 2026-12-04T07:42+09:00 | 2026-12-04T08:22+09:00 |
 | test | claude-console-F-02-5-test | claude-opus-5-5 | 2026-12-04T15:25+09:00 | 2026-12-04T16:48+09:00 |
-| review | claude-console-F-02-5-test-review | claude-sonnet-5-5 | 2026-12-04T16:48+09:00 | 2026-12-04T16:50+09:00 |
+| review | claude-console-F-02-5-test-review | claude-sonnet-5-5 | 2026-12-04T16:48+09:00 | 2026-12-04T16:53+09:00 |
