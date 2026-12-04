@@ -419,7 +419,10 @@ export function demoSecrets(o) {
   // 시뮬레이터 키 접두사(sim_sk_)는 시험 환경에서만 허용되고, 주소도 공식 주소가 아니어야 한다(config.ts loadPortoneGatewayConfig)
   files['payment-svc'].PEAKET_PG_PORTONE_URL = L.pgSimUrl;
   files['payment-svc'].PEAKET_PG_PORTONE_SECRET = k.pgSim.secretKey;
-  files['payment-svc'].PEAKET_PG_PORTONE_STORE_ID = 'store-demo';
+  // 상점 ID는 pg-simulator의 PORTONE_STORE_ID(services/pg-simulator/src/portone-shape.ts)와 같아야 한다. 시뮬레이터는 다른 상점의 승인·조회를
+  // 404 PAYMENT_NOT_FOUND로 답하고 포트원 어댑터는 그것을 UNKNOWN으로 읽어, 회차 결제사 사본이 PORTONE인 S1 결제가 확정되지 않는다(2026-12-04 kind 1차 창).
+  // 이 파일은 원본(TS)을 읽지 않는 순수 모듈이라 글자로 맞춘다. 시뮬레이터 값을 바꾸면 여기도 바꾼다. 웹 결제창 storeId도 payment-svc가 이 값으로 준다
+  files['payment-svc'].PEAKET_PG_PORTONE_STORE_ID = 'store-sim';
   files['payment-svc'].PEAKET_PG_PORTONE_CHANNEL_KEY = 'channel-demo';
   files['payment-svc'].PEAKET_PG_PORTONE_WEBHOOK_SECRET = `whsec_${createHash('sha256').update(`peaket-demo-portone-webhook:${k.pgSim.secretKey}`).digest().subarray(0, 24).toString('base64')}`;
   // 판매 승인 게이트(core)와 결제 경로가 같은 결제사를 보게, 데모의 기본 결제사를 시뮬레이터가 대신하는 포트원으로 맞춘다.
