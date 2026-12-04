@@ -76,7 +76,8 @@ describe('CS 처리함 건 접수', () => {
   // 받게 해(J-T41 ②·J-T20 ②, cs-case-portone-kinds.test.ts) 받는 종류는 열일곱이다
   // F-06-4: 소명(APPEAL)을 받아 받는 종류는 스물하나다(대상 = 예매 제한 ID 또는 사건 ID, 결과 3영업일)
   // PRF-175(ADR-0400): 닫힌 주문에 과금(CHARGED_ON_CLOSED_ORDER)을 받아 받는 종류는 스물다섯이다
-  test('GAT-090 A4 J-T35 ③ R-T48 ③ J-T38 ⑥ J-T41 ② IR-11 F-06-5 P-T39 ④ 받는 종류 스물다섯 밖은 종류마다 건을 만들지 않는다', async () => {
+  // F-06-4(ADR-0422 결정 4, transfer-refund §7.1 '남용 표시', R-T13 ①): 남용 표시(ABUSE_FLAG)를 받아 받는 종류는 스물여섯이다
+  test('GAT-090 A4 J-T35 ③ R-T48 ③ J-T38 ⑥ J-T41 ② IR-11 F-06-5 P-T39 ④ 받는 종류 스물여섯 밖은 종류마다 건을 만들지 않는다', async () => {
     const accepted = new Set([
       'REFUND_FAILED',
       'FLAGGED',
@@ -103,9 +104,10 @@ describe('CS 처리함 건 접수', () => {
       'RIGHTS_REQUEST',
       'NOTIFICATION_UNDELIVERED',
       'CHARGED_ON_CLOSED_ORDER',
+      'ABUSE_FLAG',
     ]);
     const others = CS_CASE_KINDS.filter((k) => !accepted.has(k));
-    expect(others.length).toBe(CS_CASE_KINDS.length - 25);
+    expect(others.length).toBe(CS_CASE_KINDS.length - 26);
     expect(others).toEqual(expect.arrayContaining(['UNKNOWN_PAYMENT']));
     expect(others).not.toContain('TICKET_NOT_ISSUED');
     // 포트원 실행·원장 불일치는 이제 받는 쪽이다

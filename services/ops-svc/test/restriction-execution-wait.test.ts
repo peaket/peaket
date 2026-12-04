@@ -253,8 +253,9 @@ const harness = async (o: { priorVersion?: boolean; accounts?: readonly string[]
     await by.dispatchRestrictions(t);
     return by.settleRestrictionExecutions(t);
   };
+  // 구현 시험 이의 8: 세부 22는 두 바퀴에 걸친 51건을 세므로 시험이 읽는 한도는 그보다 커야 한다(51번째를 못 보면 시험 결함)
   const failureCases = async () =>
-    (await cases.store.list({ statuses: ['OPEN', 'IN_PROGRESS', 'RESOLVED'], kinds: ['APPROVAL_EXECUTION_FAILED'], limit: 50 })).map((c) => ({
+    (await cases.store.list({ statuses: ['OPEN', 'IN_PROGRESS', 'RESOLVED'], kinds: ['APPROVAL_EXECUTION_FAILED'], limit: 100 })).map((c) => ({
       targetRef: c.targetRef,
       category: c.category,
       status: c.status,
