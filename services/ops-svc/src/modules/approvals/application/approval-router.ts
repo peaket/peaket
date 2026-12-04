@@ -99,7 +99,7 @@ export class ApprovalRouter {
 
   async withdraw(approvalId: string, actor: OpsActor, reason: string, ifMatch?: string): Promise<Record<string, unknown>> {
     // 시스템이 요청한 남용 제한 승인 업무는 철회할 요청자가 없다
-    if (this.abuse && (await this.abuse.exists(approvalId))) throw new ProblemError({ type: 'approval-self-not-allowed', status: 403, title: '요청자만 철회할 수 있습니다' });
+    if (this.abuse && (await this.abuse.exists(approvalId))) throw new ProblemError({ type: 'approval-self-not-allowed', status: 403, title: '요청자는 승인할 수 없습니다', detail: '요청자만 철회할 수 있습니다' });
     if (this.lifecycle && (await this.lifecycle.find(approvalId))) return (await this.lifecycle.withdraw(approvalId, actor, reason, ifMatch)) as unknown as Record<string, unknown>;
     if (await this.contracts.exists(approvalId)) return (await this.contracts.withdraw(approvalId, actor, reason)) as unknown as Record<string, unknown>;
     if (this.fraud && (await this.fraud.getApprovalOrNull(approvalId))) return await this.fraud.withdraw(approvalId, actor, reason);

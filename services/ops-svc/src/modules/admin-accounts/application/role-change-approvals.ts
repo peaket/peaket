@@ -79,7 +79,7 @@ export class RoleChangeApprovals {
     // FAILED는 identity 일시 장애 뒤 재시도할 수 있다(openapi 승인 설명, RV-06)
     if (r.status !== 'PENDING_APPROVAL' && r.status !== 'FAILED') throw conflict('지금 판정할 수 있는 승인 업무가 아닙니다');
     if (r.requestedBy === actor.accountId) throw new ProblemError({ type: 'approval-self-not-allowed', status: 403, title: '요청자는 승인할 수 없습니다' });
-    if (actor.role !== 'commander') throw new ProblemError({ type: 'approval-role-required', status: 403, title: 'commander만 승인할 수 있습니다' });
+    if (actor.role !== 'commander') throw new ProblemError({ type: 'approval-role-required', status: 403, title: '이 승인 업무를 승인할 역할이 아닙니다', detail: 'commander만 승인할 수 있습니다' });
     const now = this.d.clock.now();
     if (now > r.dueAtMs) {
       await this.d.store.save({ ...r, status: 'EXPIRED', closeReason: 'DEADLINE_PASSED', updatedAtMs: now }, r.updatedAtMs);
@@ -140,7 +140,7 @@ export class RoleChangeApprovals {
     if (!r) throw notFound();
     if (r.status !== 'PENDING_APPROVAL') throw conflict('지금 판정할 수 있는 승인 업무가 아닙니다');
     if (r.requestedBy === actor.accountId) throw new ProblemError({ type: 'approval-self-not-allowed', status: 403, title: '요청자는 승인할 수 없습니다', detail: '요청자는 반려할 수 없습니다' });
-    if (actor.role !== 'commander') throw new ProblemError({ type: 'approval-role-required', status: 403, title: 'commander만 승인할 수 있습니다', detail: 'commander만 반려할 수 있습니다' });
+    if (actor.role !== 'commander') throw new ProblemError({ type: 'approval-role-required', status: 403, title: '이 승인 업무를 승인할 역할이 아닙니다', detail: 'commander만 반려할 수 있습니다' });
     const text = reason.trim();
     if (text === '') throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다', detail: '반려 사유가 필요합니다' });
     const now = this.d.clock.now();
