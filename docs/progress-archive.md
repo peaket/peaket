@@ -862,6 +862,7 @@
 
 ## 7. 갈래 5 진행 로그의 지난 줄(2026-11-23 옮김)
 
+- 2026-12-05 R-888: **F-05-11-merge-purchase — purchase-svc 계정 병합 확인 gRPC**(감독 곁 세션, A·구현 리뷰). `CheckAccountMerge`: 좌석 홀드(원장 `seat_hold` + 계정 인덱스 0049)·구매 세션(세션 키 확인)·결제 대기 주문 여섯·`absorbed_orders`('내 주문' 기준), 내부 토큰. 단위 4,782/4,782. kind lane4-demo: notify-f061 5/5로 F-06-1 병합 두 시험(N-T23 ⑥·POL-034 ①) 풀림. IR-01·IR-02(낮음)는 정리 목록.
 - 2026-12-05 R-887: **F-04-20-entry — OPS-190 QueueEntryRecord A-T26 ④ 계약 판 시험**(갈래 wave2-ledger, B, 시험만). 일곱 종료 사유마다 설정의 스키마 ID·계약 판 풀기·계약 밖 값 없음·같은 eventKey('OPS-190 ⑦'), notes의 A-T26 ④ '다른 단계' 절을 지워 F-04-20 `ledger --require` 통과. queue-svc 단위 747/747. OPS-190 줄은 판단 남음(ADR-0418 결정 7)이라 체크하지 않고 T1만 지움.
 - 2026-12-05 R-886: **F-04-10-st22 — OPS-205 ST-T22 교차 권한 거절 시험**(갈래 wave2-ledger, B, 시험만). 한 ClickHouse에 inv·분석 SQL을 정본대로 올려 `an_forensic_reader`→inv 읽기, `inv_ingest`→분석 표 쓰기·DDL, 두 갈래 나머지 사용자의 교차 접근이 권한 오류임을 통합 3/3으로 확인. GRANT는 이미 맞았다. OPS-205 체크.
 - 2026-12-05 R-884: **F-04-5 — OPS-230 남은 몫: 실시간 대비 대조·장부 파이썬 시험 읽기**(갈래 wave2-ledger, B). 마감 실행기가 R0~R3마다 `rt.v_cumulative`와 골드를 견줘 판매 좌석·금액 차이 0, 퍼널 0.1% 밖이면 그 지표를 `quality_failed`로 넘겨 판정 보류(R3은 정산 대조 뒤에 이어 붙임, 읽기 실패·0줄은 대상 지표 모두 보류). `ledger.mjs`가 `test_*.py` 독스트링 첫 줄을 시험 이름으로 읽는다. F-04-5 장부 범위를 다섯 항목으로 좁혀 `--require` 통과, OPS-230 체크. 단위 34/34·도구 38/38·통합 6/6.
