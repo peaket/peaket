@@ -81,24 +81,102 @@ function stripComments(src) {
   return out;
 }
 
-/** 여는 중괄호 위치에서 짝이 맞는 닫는 중괄호까지(문자열 안의 중괄호는 세지 않는다) */
+/** 문자열 끝 위치(여는 따옴표 위치를 받아 닫는 따옴표 위치를 돌려준다) */
+function stringEnd(code, at) {
+  let j = at + 1;
+  while (j < code.length && code[j] !== '"') j += code[j] === '\\' ? 2 : 1;
+  return j;
+}
+
+/** 여는 괄호({ 또는 [) 위치에서 짝이 맞는 닫는 괄호까지(문자열 안의 괄호는 세지 않는다) */
 function balancedFrom(code, open) {
+  const close = { '{': '}', '[': ']' }[code[open]];
+  if (!close) throw new Error(`여는 괄호가 아니다(위치 ${open}: ${code[open]})`);
   let depth = 0;
   for (let i = open; i < code.length; i += 1) {
     const c = code[i];
     if (c === '"') {
-      let j = i + 1;
-      while (j < code.length && code[j] !== '"') j += code[j] === '\\' ? 2 : 1;
-      i = j;
+      i = stringEnd(code, i);
       continue;
     }
-    if (c === '{') depth += 1;
-    if (c === '}') {
+    if (c === code[open]) depth += 1;
+    if (c === close) {
       depth -= 1;
       if (depth === 0) return code.slice(open, i + 1);
     }
   }
-  throw new Error(`중괄호 짝이 맞지 않는다(위치 ${open})`);
+  throw new Error(`괄호 짝이 맞지 않는다(위치 ${open})`);
+}
+
+// ---- 정책 문(statement) 읽기: jsonencode·JSON의 Statement 배열과 aws_iam_policy_document의 statement 블록 두 꼴 ----
+
+/** 주체 글의 문자열 값들. local.X는 locals 정의의 문자열로 푼다. JSON 꼴의 주체 종류 키(AWS·Service …)는 값이 아니다 */
+function principalTokens(text, locals) {
+  const literals = (t) => listValues(t).filter((v) => !['AWS', 'Service', 'Federated', 'CanonicalUser'].includes(v));
+  const out = literals(text);
+  for (const m of text.matchAll(/local\.([A-Za-z0-9_]+)/g)) {
+    const def = new RegExp(`^\\s*${m[1]}\\s*=\\s*(.+)$`, 'm').exec(locals);
+    if (def) out.push(...literals(def[1]));
+  }
+  return out;
+}
+/** jsonencode·JSON 꼴의 문 하나 */
+function jsonStatement(obj, locals) {
+  const effect = /\bEffect"?\s*[=:]\s*"(Allow|Deny)"/.exec(obj)?.[1];
+  const pm = /\bPrincipal"?\s*[=:]\s*/.exec(obj);
+  let principalText = '';
+  if (pm) {
+    const at = pm.index + pm[0].length;
+    principalText = obj[at] === '{' ? balancedFrom(obj, at) : (/^("[^"]*"|[^\s,}]+)/.exec(obj.slice(at))?.[0] ?? '');
+  }
+  return { effect, principals: principalTokens(principalText, locals), notPrincipal: /\bNotPrincipal\b/.test(obj), body: obj };
+}
+/** aws_iam_policy_document 꼴의 문 하나(effect를 안 쓰면 Allow) */
+function docStatement(block, locals) {
+  const effect = /^\s*effect\s*=\s*"(Allow|Deny)"/m.exec(block)?.[1] ?? 'Allow';
+  const principals = [];
+  for (const m of block.matchAll(/(?:^|\n)\s*principals\s*\{/g)) {
+    const p = balancedFrom(block, m.index + m[0].length - 1);
+    const ids = /identifiers\s*=\s*(\[[^\]]*\]|[^\n]+)/.exec(p);
+    if (ids) principals.push(...principalTokens(ids[1], locals));
+  }
+  return { effect, principals, notPrincipal: /\bnot_principals\s*\{/.test(block), body: block };
+}
+/** 정책 글(자원 본문 + 가리키는 정책 문서)의 문 목록 */
+function statementsIn(text, locals) {
+  const out = [];
+  for (const m of text.matchAll(/\bStatement"?\s*[=:]\s*/g)) {
+    const at = m.index + m[0].length;
+    if (text[at] === '{') {
+      out.push(jsonStatement(balancedFrom(text, at), locals));
+    } else if (text[at] === '[') {
+      const arr = balancedFrom(text, at);
+      for (let i = 1; i < arr.length - 1; i += 1) {
+        if (arr[i] === '"') {
+          i = stringEnd(arr, i);
+        } else if (arr[i] === '{') {
+          const obj = balancedFrom(arr, i);
+          out.push(jsonStatement(obj, locals));
+          i += obj.length - 1;
+        }
+      }
+    }
+  }
+  for (const m of text.matchAll(/(?:^|\n)\s*statement\s*\{/g)) out.push(docStatement(balancedFrom(text, m.index + m[0].length - 1), locals));
+  return out;
+}
+/** "*" 주체는 TLS 아닌 요청을 막는 Deny 문에만 있어야 한다(조건 없는 Allow+"*"는 누구에게나 연다) */
+function assertStarOnlyInTlsDeny(statements, label) {
+  for (const s of statements) {
+    assert.equal(s.notPrincipal, false, `${label}: NotPrincipal 문이 있다`);
+    assert.ok(s.effect === 'Allow' || s.effect === 'Deny', `${label}: Effect를 읽을 수 없는 문이 있다`);
+    assert.ok(s.principals.length > 0, `${label}: 주체를 읽을 수 없는 문이 있다(문자열 주체를 쓴다)`);
+    if (s.principals.includes('*')) {
+      assert.equal(s.effect, 'Deny', `${label}: "*" 주체가 Allow 문에 있다`);
+      assert.match(s.body, /aws:SecureTransport/i, `${label}: "*" 주체 Deny 문이 TLS 조건이 아니다`);
+      assert.match(s.body, /"false"/, `${label}: "*" 주체 Deny 문이 aws:SecureTransport false가 아니다`);
+    }
+  }
 }
 
 /** 맨 위 블록들: { kind, labels, body } */
@@ -261,6 +339,19 @@ test('GAT-250 F-06-6 ⑭ 결과 토픽은 교체되는 고객 관리 키로 암�
   assert.match(keyPolicy, /kms:GenerateDataKey\*/);
   assert.match(keyPolicy, /kms:Decrypt/);
   assert.match(keyPolicy, /aws:SourceAccount/i);
+  // 문 단위: Allow 주체는 SES(조건 aws:SourceAccount)와 계정 루트 관리 문 하나뿐, "*" 주체는 TLS Deny 문에만(RV-R-01)
+  const locals = blocks.filter((b) => b.kind === 'locals').map((b) => b.body).join('\n');
+  const keyStatements = statementsIn(keyPolicy, locals);
+  assert.ok(keyStatements.length >= 2, `KMS 키 정책 문을 ${keyStatements.length}개만 읽었다(계정 루트 관리 문과 SES 문)`);
+  assertStarOnlyInTlsDeny(keyStatements, 'KMS 키 정책');
+  const isRoot = (p) => /^arn:[^:]+:iam::[^:]*:root$/.test(p);
+  const keyAllows = keyStatements.filter((s) => s.effect === 'Allow');
+  for (const s of keyAllows) {
+    assert.ok(s.principals.every((p) => p === 'ses.amazonaws.com' || isRoot(p)), `KMS 키 정책 Allow 문의 주체가 SES·계정 루트 밖이다: ${s.principals.join(', ')}`);
+    if (s.principals.includes('ses.amazonaws.com')) assert.match(s.body, /aws:SourceAccount/i, 'KMS 키 정책의 SES 문에 aws:SourceAccount 조건이 없다');
+  }
+  assert.ok(keyAllows.some((s) => s.principals.includes('ses.amazonaws.com') && /kms:Decrypt/.test(s.body)), 'SES가 키를 쓰는 Allow 문이 없다');
+  assert.ok(keyAllows.filter((s) => s.principals.some(isRoot)).length <= 1, '계정 루트 관리 문이 둘 이상이다');
   assert.match(resource(blocks, 'aws_kms_alias', 'events'), /name\s*=\s*"alias\/\$\{var\.name_prefix\}-notify-ses-events"/);
 
   // AWS 관리 키(alias/aws/sns)는 SES가 쓸 수 없다: 그 키로 암호화하면 결과가 오지 않는다
@@ -279,6 +370,20 @@ test('GAT-250 F-06-6 ⑭ 결과 토픽은 교체되는 고객 관리 키로 암�
   assert.match(topicPolicy, /Deny/);
   assert.match(topicPolicy, /aws:SecureTransport/i);
   assert.match(topicPolicy, /"false"/);
+  // 문 단위: Allow 문의 주체는 ses.amazonaws.com 하나이고 계정·configuration set 조건을 함께 단다. "*" 주체는 TLS Deny 문에만(RV-R-01)
+  const topicStatements = statementsIn(topicPolicy, locals);
+  assert.ok(topicStatements.length >= 2, `토픽 정책 문을 ${topicStatements.length}개만 읽었다(SES 게시 Allow와 TLS Deny)`);
+  assertStarOnlyInTlsDeny(topicStatements, '토픽 정책');
+  const topicAllows = topicStatements.filter((s) => s.effect === 'Allow');
+  assert.ok(topicAllows.length >= 1, '토픽 정책에 Allow 문이 없다');
+  for (const s of topicAllows) {
+    assert.deepEqual([...new Set(s.principals)], ['ses.amazonaws.com'], `토픽 정책 Allow 문의 주체가 SES 하나가 아니다: ${s.principals.join(', ')}`);
+    assert.match(s.body, /AWS:SourceAccount/i, '토픽 정책의 SES Allow 문에 AWS:SourceAccount 조건이 없다');
+    assert.match(s.body, /AWS:SourceArn/i, '토픽 정책의 SES Allow 문에 AWS:SourceArn 조건이 없다');
+    assert.match(s.body, /aws_sesv2_configuration_set\.notify\.arn/, '토픽 정책의 SES Allow 문 SourceArn이 이 configuration set이 아니다');
+  }
+  assert.ok(topicAllows.some((s) => /SNS:Publish/i.test(s.body)), 'SES 게시(SNS:Publish) Allow 문이 없다');
+  assert.ok(topicStatements.some((s) => s.effect === 'Deny' && /aws:SecureTransport/i.test(s.body)), 'TLS 아닌 게시를 막는 Deny 문이 없다');
 
   // 결과 웹훅 구독: HTTPS, 원문 전달 끔(켜면 서명 봉투가 사라져 모든 결과가 서명 거절), 자동 확인 없음
   const sub = resource(blocks, 'aws_sns_topic_subscription', 'webhook');
@@ -312,6 +417,13 @@ test('GAT-250 F-06-6 ⑮ 발송 IAM은 ses:SendEmail·ses:SendRawEmail 둘만, �
   assert.deepEqual(actions, SEND_ACTIONS, `발송 정책 동작: ${actions.join(', ')}`);
   assert.match(policy, /aws_sesv2_email_identity\.domain\.arn/, '자원에 발신 도메인 identity가 없다');
   assert.match(policy, /aws_sesv2_configuration_set\.notify\.arn/, '자원에 configuration set이 없다');
+  // 샌드박스에서 검증한 시험 수신 identity도 자원에 넣는다(빈 목록이어도 되는 for·splat 꼴, ADR-0420 결정 4, RV-R-03)
+  const sendAllow = statementsIn(policy, '').filter((s) => s.effect === 'Allow' && /ses:SendEmail/.test(s.body));
+  assert.ok(sendAllow.length >= 1, '발송 Allow 문을 읽을 수 없다');
+  assert.ok(
+    sendAllow.some((s) => /aws_sesv2_email_identity\.sandbox_recipient\b/.test(s.body)),
+    '발송 정책 자원에 샌드박스 수신 identity(aws_sesv2_email_identity.sandbox_recipient)가 없다',
+  );
   assert.match(policy, /ses:FromAddress/);
   assert.match(policy, /StringEquals/);
   assert.match(policy, /var\.mail_from_address/);

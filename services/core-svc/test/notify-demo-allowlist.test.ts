@@ -224,6 +224,26 @@ describe('GAT-250 F-06-6 데모 허용 목록 필수화(ADR-0420 결정 1)', () 
       message: 'test-recipient-not-allowed',
     });
 
+    // 실운영(staging·prod)도 목록이 있으면 지금처럼 목록 밖 수신자를 대행사 호출 전에 거절한다(계획 §12.4.1 표, RV-R-02)
+    for (const [label, op] of [
+      ['prod', { PEAKET_ENV: 'prod' }],
+      ['staging+NODE_ENV=production', { PEAKET_ENV: 'staging', NODE_ENV: 'production' }],
+    ] as const) {
+      const opEnv: Env = { ...op, ...SES, ...SOLAPI, ...allow(`${ALLOWED_PHONE}, ${ALLOWED_MAIL}`) };
+      const opMail = mailTransportFromEnv(opEnv);
+      expect(opMail, label).toBeInstanceOf(SesMailTransport);
+      await expect(opMail?.send({ to: OTHER_MAIL, subject: 's', body: 'b', headers: {}, messageKey: `k-${label}-1` }), label).rejects.toMatchObject({
+        kind: 'PERMANENT',
+        message: 'test-recipient-not-allowed',
+      });
+      const opSms = smsTransportFromEnv(opEnv);
+      expect(opSms, label).toBeInstanceOf(SolapiSmsTransport);
+      await expect(opSms?.send({ to: OTHER_PHONE, body: 'b', messageKey: `k-${label}-2` }), label).rejects.toMatchObject({
+        kind: 'PERMANENT',
+        message: 'test-recipient-not-allowed',
+      });
+    }
+
     expect(sesSend).not.toHaveBeenCalled();
     expect(solapiFetch).not.toHaveBeenCalled();
   });
