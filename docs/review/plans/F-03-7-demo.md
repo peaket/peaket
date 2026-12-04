@@ -45,6 +45,7 @@
 | D-2 | 이 Docker 무대를 C-T60 데모 쪽 T2로 인정(감독에게 2) | 인정. 판정은 설정값 `PEAKET_ENV=demo`와 감사 기록 데모 표시로 본다 | 인정(감독 결정 2026-12-04). 로컬 kind 데모가 ops-svc를 `local`로 띄우는 어긋남은 감독 정리 목록 후보로 기록에 적는다 |
 | D-3 | '점검 보고 요약'(감독에게 3) | 이 묶음에서 보지 않고 OPS-400 꼬리에 T1(맡을 행 없음)로 남긴다 | 추천대로(감독 결정 2026-12-04) |
 | D-4 | 엔진(감독에게 4) | Chromium·Firefox | 추천대로(감독 결정 2026-12-04) |
+| D-5 | 배포에서 평문 값 막기(전체 감독 조건 2026-12-04) | — | **이 묶음에 더한다**(전체 감독 결정): 운영·스테이징(데모 밖) 파드 컨테이너 env에 `PEAKET_KAFKA_AUTH=plaintext`가 있으면 Kyverno `peaket-pod-baseline`이 거절(staging·prod Deny, demo Audit). 원천 `deploy/policies/kyverno/policy-values.yaml`·생성기 `tools/ci/kyverno-policies.mjs`, 시험 먼저: 정책 정적 시험(`deploy/policies/test/kyverno-policies.test.mjs` KV-05 사례)과 kind 입장 시험(`tools/local/e2e/kyverno.e2e.mjs`, Docker 차례·메모리 날 때). 초기 컨테이너도 보는지 함께 본다(구현 담당 확인: 지금 규칙은 `spec.containers`만 본다) |
 
 ## 계획
 
