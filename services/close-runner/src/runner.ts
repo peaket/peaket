@@ -1,12 +1,13 @@
 // 마감 실행기 한 바퀴(docs/features/analytics.md §4.1~§4.3, OPS-240, F-04-6). CronJob이 10분마다 [가정] `run-once`로 부른다.
 // 할 일(단계 마감·매일 쌓기)을 오래된 예정부터 한 회차씩 처리한다:
 //   ① 사실·차원 빌드(R2 뒤에는 온세일 사실을 R2 판에서, 오래된 날의 F15·F8과 사라진 기준 자료 차원은 앞 현재 판에서 옮긴다)
-//   ② R3이면 정산 대조 → 어긋난 지표 코드를 quality_failed로 ③ 지표·판정 빌드 ④ 모두 통과하면 현재 판 바꾸기.
+//   ② 실시간 표 대비 대조(모든 단계)와 R3이면 정산 대조 → 어긋난 지표 코드를 이어 붙여 quality_failed로 ③ 지표·판정 빌드 ④ 모두 통과하면 현재 판 바꾸기.
 // 어느 단계든 실패하면 판을 바꾸지 않는다(직전 판 리포트가 그대로, '마감 지연'). 실행마다 gold.close_run_log에 한 줄을 남긴다.
 import { reconcileRun } from './accuracy.js';
 import { ClickHouseError, type ClickHouse } from './clickhouse.js';
 import { type DbtExec, type DbtVars, factsArgs, metricsArgs, swapArgs } from './dbt.js';
 import { type EventRef, type EventState, kstDateKey, planTasks, type Stage, STAGES, type Task } from './schedule.js';
+import { realtimeRun } from './realtime-diff.js';
 import type { CloseStatistics } from './statistics.js';
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
@@ -169,12 +170,19 @@ export async function runTask(deps: RunnerDeps, task: Task, carryRun: string | n
   };
   const facts = await dbt(factsArgs(base), left());
   if (facts.code !== 0) return finish(facts.timedOut ? 'TIMEOUT' : 'FAILED', `사실·차원 빌드 실패: ${lastLine(facts.tail)}`);
-  let reconciled = '';
+  // 실시간 대비 대조(A-T8)는 모든 단계에서, 정산 대조는 R3에서만. 실패 코드는 정산 → 실시간 순으로 중복 없이 이어 붙인다(한쪽이 다른 쪽을 덮어쓰지 않는다)
+  const notes: string[] = [];
+  const failedCodes: string[] = [];
   if (task.stage === 'R3') {
     const r = await reconcileRun(ch, task.eventId, runId);
-    qualityFailed = r.failed;
-    reconciled = r.detail;
+    failedCodes.push(...r.failed);
+    notes.push(r.detail);
   }
+  const rt = await realtimeRun(ch, task.eventId, runId);
+  failedCodes.push(...rt.failed);
+  notes.push(rt.detail);
+  qualityFailed = [...new Set(failedCodes)];
+  const reconciled = notes.join('; ');
   const metrics = await dbt(metricsArgs({ ...base, quality_failed: qualityFailed }), left());
   if (metrics.code !== 0) return finish(metrics.timedOut ? 'TIMEOUT' : 'FAILED', `지표·판정 빌드 실패: ${lastLine(metrics.tail)}`);
   // 가명정보 처리 기록은 단계 마감(STAGE)에서만 남긴다. 매일 쌓기(DAILY)는 같은 단계를 다시 만드는 일이라
