@@ -41,4 +41,4 @@
 
 - 정본: data.md `booking_restriction_dispatch`·`appeal_account` 칸과 `cs_case_dispatch.call`·`last_error`의 뜻, §5.1 '예매 제한 보낼 사본' 행. queue-admission §6 '예매 제한 확인'의 첫 구현 줄, transfer-refund §7.1 '소명이 들어오는 길'의 첫 구현 줄.
 - 마이그레이션은 ops-svc 0057(`booking_restriction_dispatch`)과 0058(`appeal_account`)이다. 받는 쪽(queue·purchase `SetBookingRestriction`, identity `SetAccountHold`)은 바꾸지 않는다.
-- 남는 한계: 바로 보내기가 실패한 승인은 사본이 작업 워커로 반영돼도 `FAILED`로 남아 사람이 다시 승인해야 Done이다. 같은 계정에 사건이 다른 제한이 둘 있으면 사본은 판이 큰 하나만 따른다(계정 단위 사본의 성질, 첫 구현과 같다).
+- 남는 한계: 바로 보내기가 실패한 승인은 사본이 작업 워커로 반영돼도 `FAILED`로 남아 사람이 다시 승인해야 Done이다. 같은 계정에 사건이 다른 제한이 둘 있으면 사본은 판이 큰 하나만 따른다(계정 단위 사본의 성질, 첫 구현과 같다). → [ADR-0422](0422-restriction-execution-wait-dispatch-alert-abuse-flag.md) 결정 7이 바꿈(2026-12-04): 판은 계정 안에서 한 줄로 올리고(풀기도 계정 최대 판 + 1), 사본은 늘 그 계정의 끝나지 않은 ACTIVE 제한 가운데 끝이 가장 늦은 하나를 싣는다.
