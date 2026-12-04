@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 149 | 103 | 0 | 0 | 0 | 7 | 0 | 24 | 54 | 337 |
-| 합계 | 149 | 103 | 0 | 0 | 0 | 7 | 0 | 24 | 54 | 337 |
+| B | 150 | 102 | 0 | 0 | 0 | 7 | 0 | 24 | 54 | 337 |
+| 합계 | 150 | 102 | 0 | 0 | 0 | 7 | 0 | 24 | 54 | 337 |
 
 ## docs/features/control-tower.md
 
@@ -42,7 +42,7 @@
 | C-T19 | ⑤ | 관리자 개인정보 접속기록 보존 | ⑤ 점검 읽기(FR-064)가 기간 [시작, 끝)의 파트너 명단 보기·내려받기 기록을 계정·회차·종류·건수·시각·접속지와 함께 읽는다 | 자동 시험 | B | 시험: services/ops-svc/test/data-access.test.ts |
 | C-T20 | — | 파트너 판매 현황 조회의 복구력(2026-10-28 SSE에서 바꿈… | 네트워크를 3분 끊었다 되살리면 다음 조회가 지금의 전체 상태(누적 판매 수가 관제 누적 뷰와 같음)를 받고, 끊긴 동안 연결 표시등이 경고였다가 돌아온다. 탭… | 자동 시험 | B | 시험: apps/console-host/src/pages/dashboard/model/rt-sales-value.test.mjs, apps/console-host/src/pages/dashboard/ui/live-s… |
 | C-T21 | — | 비인가 IP 대역 접근 통제 | 허용 IP 대역 밖에서 관제 콘솔·`ops-api`에 접속하려 하면 관제 배포의 웹 ACL에서 막힌다. 원본 확인 머리가 없거나 시청자… | 빈칸 | B | — |
-| C-T22 | — | 같은 내용 게시물 자동 차단 | 명령 10으로 차단한 게시물과 공백·문장부호·전각 차이만 있는 본문으로 새 관람 후기를 저장하면 즉시 숨김 상태가 되고, 조치 결과서에 '같은 내용 차단'으로… | 자동 시험 | B | 시험: services/core-svc/test/review-notice.http.test.ts, services/core-svc/test/review.http.test.ts 외 1곳 |
+| C-T22 | — | 같은 내용 게시물 자동 차단 | 명령 10으로 차단한 게시물과 공백·문장부호·전각 차이만 있는 본문으로 새 관람 후기를 저장하면 즉시 숨김 상태가 되고, 조치 결과서에 '같은 내용 차단'으로… | 자동 시험 | B | 시험: services/core-svc/test/review-notice.http.test.ts, services/core-svc/test/review.http.test.ts 외 2곳 |
 | C-T23 | — | 보안 사고 신고·통지 기한 | 인지 시각 10:00으로 침해사고를 등록하면 SEV1이 뜨고 다음 날 10:00 신고 기한이 생긴다. 22시간이 지난 때(다음 날 08:00) SEV2가 다시… | 빈칸 | B | — |
 | C-T24 | — | 접속기록 점검 | 파트너 계정이 같은 명단을 24시간에 3회 내려받으면 다음 날 점검 목록에 '반복 다운로드'로 올라오고, 사유 확인과 사후조치를 기록할 때까지 미조치로 남는다… | 자동 시험 | B | 시험: services/ops-svc/test-int/compliance-records.int.test.ts, services/ops-svc/test/compliance-access-reviews.http.test… |
 | C-T25 | ① | Go/No-Go 필수 항목 실패 | ① 노드 시계 오프셋을 30ms로 만든 상태로 T-30분 점검을 하면 No-Go가 되고, 판정과 사유가 감사 로그에 남는다 … 은 점검·판정과 기록, | 자동 시험 | B | 시험: apps/console-host/src/pages/dashboard/ui/live/live-widgets.test.mjs, services/ops-svc/test-int/ops-readiness.int.tes… |
@@ -124,14 +124,14 @@
 | C-T58 | ④ | ops-svc AWS 권한 범위(운영 설계만, 추천 적용… | ④은 거부다. 정책에 와일드카드 자원(`*`)이 없다. 결과는 '설계 검사'로 적는다(docs/architecture.md §8.2 4). 포트폴리오 로컬에는… | 빈칸 | B | — |
 | C-T58 | ⑤ | ops-svc AWS 권한 범위(운영 설계만, 추천 적용… | ⑤은 거부다. 정책에 와일드카드 자원(`*`)이 없다. 결과는 '설계 검사'로 적는다(docs/architecture.md §8.2 4). 포트폴리오 로컬에는… | 빈칸 | B | — |
 | C-T58 | ⑥ | ops-svc AWS 권한 범위(운영 설계만, 추천 적용… | ⑥은 거부다. 정책에 와일드카드 자원(`*`)이 없다. 결과는 '설계 검사'로 적는다(docs/architecture.md §8.2 4). 포트폴리오 로컬에는… | 빈칸 | B | — |
-| C-T59 | ① | 수사기관 제공 자료의 commander 승인(추천 적용… | ①은 409이고 승인 전 상세에는 제출 파일이 없다 | 자동 시험 | B | 시험: services/ops-svc/test-int/compliance-records.int.test.ts, services/ops-svc/test/compliance-data-requests.http.test.t… |
-| C-T59 | ② | 수사기관 제공 자료의 commander 승인(추천 적용… | ②는 403(요청자 본인) | 자동 시험 | B | 시험: services/ops-svc/test/compliance-data-requests.http.test.ts |
+| C-T59 | ① | 수사기관 제공 자료의 commander 승인(추천 적용… | ①은 409이고 승인 전 상세에는 제출 파일이 없다 | 자동 시험 | B | 시험: apps/console-host/src/pages/compliance/model/compliance-close.test.mjs… |
+| C-T59 | ② | 수사기관 제공 자료의 commander 승인(추천 적용… | ②는 403(요청자 본인) | 자동 시험 | B | 시험: apps/console-host/src/pages/compliance/model/compliance-close.test.mjs… |
 | C-T59 | ③ | 수사기관 제공 자료의 commander 승인(추천 적용… | ③은 403(commander 아님) | 자동 시험 | B | 시험: services/ops-svc/test/compliance-data-requests.http.test.ts |
 | C-T59 | ④ | 수사기관 제공 자료의 commander 승인(추천 적용… | ④는 403 `reauth-required` | 자동 시험 | B | 시험: services/ops-svc/test/compliance-data-requests.http.test.ts |
-| C-T59 | ⑤ | 수사기관 제공 자료의 commander 승인(추천 적용… | ⑤는 RECEIVED → PENDING_APPROVAL → RECEIVED → PENDING_APPROVAL → APPROVED → EXTRACTED이고, 제출… | ID만 | B | 시험: services/ops-svc/test-int/compliance-records.int.test.ts, services/ops-svc/test/compliance-data-requests.http.test.t… |
-| C-T59 | ⑥ | 수사기관 제공 자료의 commander 승인(추천 적용… | ⑥은 422이고 대장에 행이 생기지 않는다 | ID만 | B | 시험: services/ops-svc/test-int/compliance-records.int.test.ts, services/ops-svc/test/compliance-data-requests.http.test.t… |
-| C-T59 | ⑦ | 수사기관 제공 자료의 commander 승인(추천 적용… | ⑦은 RECEIVED로 돌아가고 행위자 SYSTEM의 만료 기록이 남는다. 승인·거부·만료는 모두 감사 로그와 `data_request_approval`에 남는다 | ID만 | B | 시험: services/ops-svc/test-int/compliance-records.int.test.ts, services/ops-svc/test/compliance-data-requests.http.test.t… |
-| C-T60 | — | 접속기록 자기 점검(시연)(추천 적용 2026-10-30, §9… | 데모 환경은 200이고 종결 기록에 '자기 점검(시연)'이 남으며, SCR-032 이상 건 줄과 점검 보고 요약에 그 표시가 보인다. 운영 설정은… | 자동 시험 | B | 시험: services/ops-svc/test-int/compliance-records.int.test.ts, services/ops-svc/test/compliance-access-reviews.http.test… |
+| C-T59 | ⑤ | 수사기관 제공 자료의 commander 승인(추천 적용… | ⑤는 RECEIVED → PENDING_APPROVAL → RECEIVED → PENDING_APPROVAL → APPROVED → EXTRACTED이고, 제출… | 자동 시험 | B | 시험: tools/web-checks/console-commands/compliance-actions.spec.mjs |
+| C-T59 | ⑥ | 수사기관 제공 자료의 commander 승인(추천 적용… | ⑥은 422이고 대장에 행이 생기지 않는다 | ID만 | B | 시험: apps/console-host/src/pages/compliance/model/compliance-close.test.mjs… |
+| C-T59 | ⑦ | 수사기관 제공 자료의 commander 승인(추천 적용… | ⑦은 RECEIVED로 돌아가고 행위자 SYSTEM의 만료 기록이 남는다. 승인·거부·만료는 모두 감사 로그와 `data_request_approval`에 남는다 | ID만 | B | 시험: apps/console-host/src/pages/compliance/model/compliance-close.test.mjs… |
+| C-T60 | — | 접속기록 자기 점검(시연)(추천 적용 2026-10-30, §9… | 데모 환경은 200이고 종결 기록에 '자기 점검(시연)'이 남으며, SCR-032 이상 건 줄과 점검 보고 요약에 그 표시가 보인다. 운영 설정은… | 자동 시험 | B | 시험: apps/console-host/src/shared/lib/demo-build.test.mjs, services/ops-svc/test-int/compliance-records.int.test.ts 외 2곳 |
 | C-T61 | ① | 만료된 WAF 차단 거두기(추천 적용 2026-10-30, §5… | ①만 빠지고 | 자동 시험 | B | 시험: services/ops-svc/test-int/waf-block-expirer.int.test.ts, services/ops-svc/test/waf-block-expiry.test.ts |
 | C-T61 | ② | 만료된 WAF 차단 거두기(추천 적용 2026-10-30, §5… | ②는 남는다. | 자동 시험 | B | 시험: services/ops-svc/test-int/waf-block-expirer.int.test.ts, services/ops-svc/test/waf-block-expiry.test.ts |
 | C-T61 | ③ | 만료된 WAF 차단 거두기(추천 적용 2026-10-30, §5… | ③는 남는다. | 자동 시험 | B | 시험: services/ops-svc/test-int/waf-block-expirer.int.test.ts, services/ops-svc/test/waf-block-expiry.test.ts |

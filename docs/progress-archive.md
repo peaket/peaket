@@ -946,6 +946,7 @@
 
 ### 6.17 진행 로그(2026-12-03 옮김, 기록 상한 40KB, ADR-0283 결정 1)
 
+- 2026-12-04 R-869: **F-06-3·F-06-4·F-06-5·PRF-175 목표 안 남은 것 — 예매 제한 반영 기다림·남용 표시, 시스템 잘못 환불 건마다 승인 하나, 팬 조회·문의 고침**(갈래 wave-cs). ADR-0422(ops 0060)·0423(purchase 0048), 제한 끝 결함은 재현 시험 먼저. kind [다시 발권]·SCR-066·문의 기록·PRF-175 §7 통과. GAT-320·330·PRF-175 체크, F-06-5 완료. GAT-290·300은 정산 넘김 셋, GAT-310은 남용 표시 콘솔 화면·Q-T59 ⑦이 남는다.
 - 2026-12-04 R-870(갈래 wave-notify): **알림 GAT-250·251·252 남은 몫 — 데모 허용 목록 필수화·SES Terraform·kind 알림 한 줄기**. F-06-6 완료(허용 목록 fail-closed·SNS 구독 서명·`notify-ses` 모듈·core-notify-sender 값·런북, ADR-0420), F-06-8 완료(trade.orders Avro 읽기 결함 고침·kind 예매 확정 메일·웹 푸시), F-06-9 N-T32 경보 규칙·kind 알림톡→문자 대체, F-06-1 kind 10/12(웹 푸시 HKDF·identity 받는 사람 주입 결함 고침; 병합 통지 둘은 ticket CheckAccountMerge 미구현으로 막힘). GAT-251 체크, ADR-0420·0421, core 0075.
 - 2026-12-04 R-867: **F-09-9 HOT-146·HOT-415 — 결제 KMS 키 받기·좌석 델타 WebSocket 게이트웨이**(갈래 wave-payment-edge). payment-svc 라벨 키 pay(KMS GenerateMac)·가상계좌 번호 키(KMS 데이터 키 봉투)를 받고, gw-fan `gw-fan-seats-stream`이 하위 프로토콜 입장 토큰·Origin을 본다(ADR-0428·0429). moto 통합·kind 7/7·회귀 셋 통과. F-09-9 `일부 완료`, 남은 것 HOT-012(소유자 몫).
 - 2026-12-04 R-866: **F-04-17 남은 몫 1차 — SCR-069 파일 단추 결함 고침·세 엔진 확인**(갈래 wave-forensics). [파일 불러오기]·[이 시나리오 내려받기]를 잇고 거절 때 띠만 보인다(D1~D6, 교차 필터 기기 묶음 목록 뺌·후보 Worker 하나 포함). forensics 149/149, 세 엔진 각 10/10, ledger 5/5. LCH-220은 타임라인 구간 → 교차 필터 연결·태블릿 쌓기가 남아 체크 안 함, WebKit 32만 건 느림은 LCH-230으로.
