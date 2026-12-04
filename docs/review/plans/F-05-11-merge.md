@@ -346,6 +346,19 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 
 **판정**: 합쳐도 된다. 높음·보안·통과 기준 지적이 없다. IR-01·IR-02(중간·낮음)는 운영 전이라 이 묶음을 막지 않지만, 0025가 아직 어느 환경에도 적용되지 않은 지금 고치는 편이 가장 싸다(갈래 정리 목록으로 넘길지는 감독이 정한다). IR-03~05는 정리 목록.
 
+#### 구현 리뷰 지적 반영 — 시험(시험 담당, 2026-12-05T03:25+09:00)
+
+감독 결정: IR-01·IR-02를 이 묶음에서 고친다. 시험 먼저라 시험 담당은 시험 파일과 이 절만 바꿨다(구현·마이그레이션 파일은 구현 담당 몫).
+
+- **IR-02 (인덱스 꼴)**: 결제자 인덱스는 data.md §5.1 '후기 자격(ticket)' 줄이 정한 두 칸 `ticket (payer_account_id, event_id)` 하나로 한다. **이름은 `ticket_payer_account_idx` 그대로 둔다**(data.md 1700·3808행과 시험이 이미 이 이름을 쓰고, 후기 자격 줄에는 이름이 없다). 시험: `test/migration-0025.test.ts` T10-①을 `ON ticket (payer_account_id, event_id)`로 좁혔고, `IR-02 ①`(schema.ts 선언이 `.on(t.payerAccountId, t.eventId)`)을 더했다. `test-int/account-merge-reads.int.test.ts` T7-⑧은 `indexdef`가 `(payer_account_id, event_id)`로 끝나야 한다. 구현이 고칠 것: 0025 SQL, `adapters/db/schema.ts` 76행, data.md 1700·3808행 설명.
+- **IR-01 (끊긴 동시 생성)**: 0025는 같은 파일에서 `DROP INDEX CONCURRENTLY IF EXISTS ticket_payer_account_idx`를 먼저, `--> statement-breakpoint`로 나눈 따로 된 문장으로 두고 그 뒤 `CREATE INDEX CONCURRENTLY IF NOT EXISTS …`를 둔다. 실행기는 성공한 파일만 적용 기록에 남기므로 DROP은 끊긴 뒤 다시 돌 때만 무언가를 지운다(처음 돌 때는 인덱스가 없다).
+  - 실행기 사실(`packages/platform/src/migrations.ts` 114~121행 `statementsOf`, 352~380행): `-- peaket:no-transaction` 첫 줄인 파일은 그 줄을 떼고 `--> statement-breakpoint`로 나눠 **문장마다 따로 `client.query`로 보낸다**(문장마다 `lock_timeout` 재시도). 나누지 않으면 한 문자열이 한 번에 가서 PostgreSQL이 여러 문장을 암묵 트랜잭션으로 묶으므로 `CONCURRENTLY`가 '트랜잭션 블록 안에서 돌 수 없다'로 실패한다. 트랜잭션 안 파일은 나누지 않고 파일 전체를 한 번에 보낸다.
+  - `IR-01 ①`(단위, `test/migration-0025.test.ts`): 실행기의 `readMigrationFiles`로 읽은 0025가 트랜잭션 밖 파일이고, 그 문장 목록에서 홀로 한 문장인 DROP이 홀로 한 문장인 두 칸 CREATE보다 앞선다. 나누지 않으면 둘 다 못 찾는다. 올바른 꼴의 파일로는 찾힘(0, 1)을 일회용 복사 폴더로 따로 확인했다.
+  - `IR-01 ②`(통합, `test-int/account-merge-reads.int.test.ts`): 시험 컨테이너의 슈퍼유저로 `update pg_index set indisvalid = false`와 적용 기록(`peaket_migration`)의 0025 줄 지우기로 끊긴 뒤 상태를 흉내 낸 뒤(두 전제를 단언한다), `migrateTicket`를 다시 부르면 `indisvalid = true`이고 칸이 `[payer_account_id, event_id]`인 인덱스 하나와 적용 기록 한 줄이 남는다. 0025가 마지막 파일이라 지운 줄만 다시 돈다(뒤에 0026이 생기면 이 흉내는 순서 오류가 나므로 그때 고친다).
+- **지금 구현(`4489b571a`의 한 칸·DROP 없음)에서 실패 확인**:
+  - 단위 `pnpm --filter @peaket/ticket-svc test test/migration-0025.test.ts`: 3개 중 3 실패(단언). T10-① 정규식 불일치, IR-01 ① 문장 목록이 `CREATE … (payer_account_id);` 하나뿐이라 `{ dropAt: false, createAt: false }`, IR-02 ① schema.ts 정규식 불일치.
+  - 통합(Docker 잠금 `take docker ticket-merge-test` → 이 파일만 → `drop`) `pnpm --filter @peaket/ticket-svc test:integration test-int/account-merge-reads.int.test.ts`: 9개 중 2 실패·7 통과. T7-⑧은 `indexdef`가 한 칸이라 불일치, IR-01 ②는 전제 단언(INVALID·기록 없음)은 통과한 뒤 다시 적용해도 `IF NOT EXISTS`가 건너뛰어 `[{ valid: false, … }]`. 나머지 T7 계약 7개는 통과. 남은 시험 컨테이너 없음.
+
 ## 시험 결과
 
 구현 담당 `claude-ticket-merge-impl`(claude-opus-5-5), 2026-12-05. 시험 파일은 고치지 않았다(고정 커밋 `7450d852e` 그대로). 시험 이의 없음.
@@ -370,7 +383,7 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-ticket-merge-plan | claude-opus-5-5 | 2026-12-05T02:25+09:00 | 2026-12-05T02:39+09:00 |
-| test | claude-ticket-merge-test | claude-opus-5-5 | 2026-12-05T02:41+09:00 | 2026-12-05T03:03+09:00 |
+| test | claude-ticket-merge-test | claude-opus-5-5 | 2026-12-05T02:41+09:00 | 2026-12-05T03:27+09:00 |
 | review | claude-ticket-merge-test-review | claude-sonnet-5-5 | 2026-12-05T02:56+09:00 | 2026-12-05T03:12+09:00 |
 | impl | claude-ticket-merge-impl | claude-opus-5-5 | 2026-12-05T03:04+09:00 | 2026-12-05T03:15+09:00 |
 | review | claude-ticket-merge-impl-review | claude-opus-5-5 | 2026-12-05T03:14+09:00 | 2026-12-05T03:21+09:00 |
