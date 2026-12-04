@@ -946,6 +946,7 @@
 
 ### 6.17 진행 로그(2026-12-03 옮김, 기록 상한 40KB, ADR-0283 결정 1)
 
+- 2026-12-04 R-865: **CIFIX-3-2026-12-04 node·web 잡 남은 빨강 고침**. D-T34 PgBouncer 다리망·ci-node 통합 단계 가림 없앰·찜 배지 `event_id`·낡은 시험 둘·경로 예산 47개·seats 랩 제외. PR #80 CI platform 36/36·purchase 82·ops 61 통과, visual·seats 초록. 새로 보인 실패와 OPEN[62]는 CIFIX-4.
 - 2026-12-03 R-849(감독): **F-08-10 300 TPS 2회 무효**. 새 `lane4-f10` bundle 3복제·발생기 3대에서 결제 300 TPS를 2회 시도했다(r1 접수 62·dropped 3,263·오류 4,427, r2 접수 23·dropped 2,184·오류 5,958). 계획 §6.5의 무효 2회 연속 규칙에 따라 3번째는 실행하지 않았고 V-T18은 부분(미측정) 유지다. `v1-objects.mjs`의 `PEAKET_MIGRATION_DATABASE_URL` 누락을 고쳐 v1 무대가 서지 않던 결함을 없앴다. v1-stage 30/30·cluster down·lock drop 완료.
 - 2026-12-03 R-848(감독): **F-03-7 T4 WebKit HTTPS 무대**. 콘솔 미리보기·무대 제어에 localhost PFX HTTPS를 더하고(`PEAKET_CONSOLE_COMMANDS_HTTPS=1`), WebKit 27.2로 `/stage/login → /audit`과 `/compliance?tab=requests`를 **2/2** 확인했다. `__Host-peaket_ops_at`·`__Host-peaket_ops_rt`가 Secure·Path=/·Domain 없음으로 저장됐고 실제 ops 응답이 인증됐다. WebKit 고유 CSP `style-src-attr` 보고 7·3건은 차단 0(스타일 25개 모두 적용)으로 분리했고, 실제 CloudFront HTTPS는 T4다.
 - 2026-12-03 R-847(감독): **F-02-6 kind 제어 왕복·F-10-1 전체 스택 p95**. `lane4-demo`의 bundle·ops-svc를 현재 코드로 재빌드해 `ControlFanout→queue-svc-control→ApplyControl→notice→pollHintMs`를 **4/4** 확인했다(켜기 1,000ms·끄기 0·멱등·낮은 판 무시). 같은 무대에서 홈 50/s p95 **19.34ms**(6,001/6,001 200), 검색 10/10 p95 **18.29ms**(4,695/4,695 200, 503 0)을 쟀다. 검색 50/s는 한 IP 429로 무효였다. 데모 `search_document` 4건이라 정본 규모가 아니며 CDN/Next ISR/Aurora/유료 부하는 T4다.
