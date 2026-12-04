@@ -1,5 +1,5 @@
 ﻿// F-04-17·F-04-18 실제 Chromium 확인(동결 로컬, LCH-220·LCH-230, FX-T5·FX-T9·ASVS v5.0.0-1.1.2·1.4.1·3.7.1).
-// Vite 개발 서버의 운영 화면(/operating.html)에 실제 Arrow IPC(ZSTD)를 API 대역으로 주고,
+// Vite 개발 서버의 운영 화면(/operating.html)에 실제 무압축 Arrow IPC를 API 대역으로 주고(압축 몸통은 거절, ADR-0426),
 // Worker·Canvas 2D·WebGL2·axe를 본다. FX-T5 기준 기기 측정은 아니다(이 PC headless Chromium 참고값).
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const CASE_ID = '11111111-1111-7111-8111-111111111111';
 const EVENT_ID = 'evt-lumen-1';
-const IPC = readFileSync(fileURLToPath(new URL('../../../apps/forensics/src/lib/replay/fixtures/replay-investigation-zstd.ipc', import.meta.url)));
+const IPC = readFileSync(fileURLToPath(new URL('../../../apps/forensics/src/lib/replay/fixtures/replay-investigation.ipc', import.meta.url)));
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 test.beforeEach(async ({ page }) => {
@@ -25,7 +25,7 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
-test('FX-T5 ② [ASVS v5.0.0-1.1.2] 실제 Arrow IPC(ZSTD)를 받아 Worker·Canvas 2D로 후보 화면을 그린다', async ({ page }) => {
+test('FX-T5 ② [ASVS v5.0.0-1.1.2] 실제 무압축 Arrow IPC를 받아 Worker·Canvas 2D로 후보 화면을 그린다', async ({ page }) => {
   const workers = [];
   page.on('worker', (worker) => workers.push(worker));
   const started = Date.now();

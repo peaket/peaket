@@ -2,9 +2,11 @@
 // docs/security/asvs/forensic-replay.md v5.0.0-1.5.2·5.2.2. 계획 docs/review/plans/F-04-9.md §17.4.
 // 단언 값(매직·스키마 이름·열 16개의 이름·형·차례·메타 키·창·좌석 범위)은 정본에서 옮겨 적고 구현 상수를 가져오지 않는다.
 // FX-T2 ⑪의 거절 파일은 쓰기 함수와 따로 apache-arrow로 직접 만든다(쓰기 함수가 틀려도 거절 시험이 서게).
+// FX-T2 ⑫의 압축 몸통 파일은 쓰기 함수와 따로 pyarrow 26.0.1로 만든 실물 시험 파일(src/lib/replay/fixtures/)이다(ADR-0426, 계획 F-04-17 §19.3).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import {
   Dictionary,
   Field,
@@ -27,6 +29,7 @@ import { encodeReplayFile, encodeScenarioFile } from './replay-file.ts';
 import { defaultParams, generateScenario } from './scenario.ts';
 import { NET_TYPE, RESULT, validateFile } from './events.ts';
 import { decodeArrowIpc } from '../replay/arrow-ipc.ts';
+import { loadScenarioFile } from './scenario-file-io.ts';
 
 // 정본 §4.2 열 표(이름·형·차례)
 const CANON_COLUMNS = [
@@ -351,5 +354,36 @@ test('FX-T2 ⑪ [ASVS v5.0.0-1.5.2·5.2.2] 실물 .arrow의 사전 열·모르�
     const { result } = openFile(bytes, 'SYNTHETIC');
     assert.equal(result.ok, false, `${label}: 거절해야 한다`);
     assert.ok(codes.includes(result.code), `${label}: 거절 코드 ${result.code}가 ${codes.join('·')}가 아니다`);
+  }
+});
+
+// ── FX-T2 ⑫: 몸통을 압축한 실물 .arrow ──
+
+const REPLAY_FIXTURES = new URL('../replay/fixtures/', import.meta.url);
+
+/** 시험 파일 바이트를 브라우저 File 모양으로 감싼다. 이름은 .arrow로 붙여 확장자 검사를 지나게 한다 */
+function pickedFixture(name) {
+  const bytes = readFileSync(new URL(name, REPLAY_FIXTURES));
+  return {
+    name: name.replace(/\.ipc$/, '.arrow'),
+    size: bytes.byteLength,
+    arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+  };
+}
+
+test('FX-T2 ⑫ [ASVS v5.0.0-5.2.3] 몸통을 압축한 실물 .arrow 파일은 파일 거절이고 아무것도 그리지 않는다', async () => {
+  // 대조군: 같은 행을 무압축으로 담은 실물 파일은 같은 길로 열린다(거절이 압축 밖의 까닭에서 오는 거짓 통과를 막는다)
+  const control = await loadScenarioFile(pickedFixture('replay-synthetic.ipc'));
+  assert.equal(control.ok, true, control.ok ? '' : `대조군: ${control.code} ${control.reason}`);
+  assert.equal(control.session.rowCount, 6);
+
+  // LZ4_FRAME·ZSTD 몸통. 조사 원천 파일은 원천 대조(⑤)보다 해독(④)에서 먼저 닫혀야 한다(정본 §4.2 차례)
+  for (const name of ['replay-synthetic-lz4.ipc', 'replay-synthetic-zstd.ipc', 'replay-investigation-zstd.ipc']) {
+    const loaded = await loadScenarioFile(pickedFixture(name));
+    assert.equal(loaded.ok, false, `${name}: 압축 몸통 파일이 열렸다`);
+    assert.equal(loaded.code, 'arrow-ipc', `${name}: 거절 코드 ${loaded.code}`);
+    assert.match(loaded.reason, /압축/, `${name}: 거절 이유가 압축 때문임을 알리지 않는다(${loaded.reason})`);
+    assert.match(loaded.reason, /아무것도 그리지 않았습니다$/, name);
+    assert.equal('session' in loaded, false, `${name}: 거절인데 재생 세션을 냈다`);
   }
 });
