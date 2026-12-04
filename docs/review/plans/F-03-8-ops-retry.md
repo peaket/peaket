@@ -166,7 +166,14 @@
 
 ## 실패 확인
 
-(시험 담당이 채운다)
+시험 담당(2026-12-05, 바탕 HEAD 7219d64e4, 운영 코드 손대지 않음). 새 파일: `services/ops-svc/test/data-request-retry-support.ts`(공용 무대: 문(Gate)으로 붙잡는 identity 원천 가짜·파일 저장소 스위치·재인증 가짜, `DataRequests`·`AuthorityExtraction`·메모리 저장소·감사 체인은 진짜), `test/data-request-extract-retry.test.ts`(11), `test/data-request-signals.test.ts`(4), `test/compliance-documents-export.test.ts`(4), `test-int/authority-extract-retry.int.test.ts`(3), `deploy/platform/observability/test/data-request.test.yaml`(묶음 5)·`data-request.test.mjs`(4). 시험이 기대는 이름은 §4 그대로이고, 계획에 없던 기댐 셋을 적는다: ① `PromDataRequestSignals(store, { now, onError })` — `PromAccessReviewSignals`처럼 시계 `now`를 받는다 ② `retryExtractions()`의 `picked`는 선점에 이긴 건 수, 배선 없는 추출기(`undefined`)도 `failed`·`source-error`로 센다 ③ C-T19 ① ⓐ ⓑ는 `createService` + `ComplianceModule.register({ storage: 'memory', …, dataAccess })`만으로 HTTP를 부른다(앱 조립 없이). `filter`의 기간 값은 ISO 글자·밀리초 어느 쪽이든 같은 시각이면 통과, `promoterId`·`eventId`는 `null`, `targetCount`는 대상자 수(2), `occurredAt`은 시계, `retainUntil`은 `accessLogRetainUntil`.
+
+- **단위**(`pnpm --filter @peaket/ops-svc exec vitest run test/data-request-extract-retry.test.ts test/data-request-signals.test.ts test/compliance-documents-export.test.ts`): 3파일 모두 실패, 까닭이 '아직 없음'이다. `data-request-extract-retry`는 `Cannot find module '../src/jobs/data-request-extract-retry.js'`(파일 단위 실패, 시험 11개 수집 전), `data-request-signals` 4개는 `PromDataRequestSignals is not a constructor`·`retryExtractions is not a function`, `compliance-documents-export` 4개는 열람 기록 행 0(ⓐ 둘)과 200·CSV 바이트를 돌려줌(ⓑ 둘, 503이어야 함). 무대 자체는 새 이름 없이 돌린 임시 탐침(지움)으로 확인했다: 원천 죽음 → APPROVED, 살아 있음 → EXTRACTED·파일 하나, 범위 밖·상한·부분 실패·파일 저장소 실패·문서 기록 판 비교 실패 → APPROVED, 거부·제출 흐름, 문 붙잡기.
+- **타입 검사**(`tsc --noEmit`, 새 파일만 걸러 봄): 오류는 모두 새 이름(`retryExtractions`·`extractSignals`·`DATA_REQUEST_EXTRACT_CLAIM_MS`·`PromDataRequestSignals`·`dataAccess`·`approvedExtractionBacklog` override·작업 모듈) 없음 하나뿐이다.
+- **promtool**(Docker 잠금 `wave-console-F-03-8-ops-retry-test`, `node --test deploy/platform/observability/test/data-request.test.mjs`): 4개 모두 실패 — 경보 파일 없음(`alerts/data-request.yaml이 없다`, `막음: … rule_files … 파일이 없다`). 규칙 시험 자체는 임시 저장소(실행기와 같은 꼴, 스크래치 폴더, 지움)에 계획 §3.4대로 쓴 참고 규칙을 넣어 통과(묶음 5개)를 보고, 틀린 규칙 다섯이 잡히는 것을 봤다: 머문 시간 문턱 3,000·지속 3분, 기한 문턱 7시간·등급 sev3, 파드별(max 없이) 경보 → 모두 '시험 묶음 n개 실패'. 문턱 `>=`(3,600 같음)는 3,599·3,601 짝으로 가르지 못한다(정본 '넘으면'과 1초 차이라 남김).
+- **통합**(같은 잠금, `pnpm --filter @peaket/ops-svc test:integration test-int/authority-extract-retry.int.test.ts`): `Cannot find module '../src/jobs/data-request-extract-retry.js'`로 실패(컨테이너 띄우기 전). 무대(PostgreSQL·moto·identity·UNAVAILABLE 스위치 core·ops 둘)는 작업 모듈 없이 같은 무대를 쓴 임시 탐침(지움)으로 통과를 봤다: core 멈춤 승인 → APPROVED·객체 0, 살아난 뒤 승인 → EXTRACTED·객체 하나·SHA-256 같음, 내려받기 200, `admin_data_access` 0행(구현 전). 끝난 뒤 띄운 컨테이너 없음 확인, 잠금 놓음.
+- **틀린 구현 R1~R11 대응**: R1 ③ ⓐ(B 원천 호출 0·파일 하나), R2 ② ⓑ(승인 안 뽑기가 원천을 기다리는 동안·1분 59초 건너뜀), R3 ② ⓐ·③ ⓐ(선점 중 상태 APPROVED·감사 사건 종류별 수 정확히), R4 ② ⓒ(다섯 상태 원천 호출 0, 이미 뽑은 건 파일·감사 하나), R5 ② ⓓ, R6 ③ ⓑ 신호(부분 실패·배선 없음 source-error, 파일 저장소·문서 판 비교 storage-error, 양성 짝 ok), R7 신호 시험(선점으로 `updatedAt`이 지금이 돼도 oldest 5400), R8 규칙 시험(위 다섯), R9 C-T19 ① ⓐ(행 칸·`sourceIp`·`filter` 다섯 키·filter·체인·로그에 대상자 값 없음)·ⓒ(DB), R10 ① ⓑ(던짐·conflict 둘 다 503, 바이트 없음, PDF는 200), R11 ② ⓗ(main.ts 생성·start·SIGTERM stop). 정비 작업 주기는 ② ⓖ(5분 − 1ms 안 돎·5분에 돎·stop 뒤 안 돎, 가짜 시계)와 실패 바퀴 경고 한 줄(오류 글·대상자 값 없음)로 본다.
+- **하지 않은 것**: 로컬 관측 묶음(`deploy/local/observability.yaml`)의 경보 목록은 `local-alerts.test.mjs` V-T55 ①이 ops-100 부분집합 열 개로 고정해 두어 더하지 않는다(더하면 V-T55가 깨진다, 구현도 건드리지 않는다). 시험 이름 C-T19 ①의 정본 시나리오 한 구절은 감독 몫이다.
 
 ## 리뷰
 
@@ -185,3 +192,4 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-console-F-03-8-ops-plan | claude-opus-5-5 | 2026-12-05T06:59+09:00 | 2026-12-05T07:18+09:00 |
+| test | claude-console-F-03-8-ops-retry-test | claude-opus-5-5 | 2026-12-05T08:13+09:00 | 2026-12-05T08:30+09:00 |

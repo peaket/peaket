@@ -1,0 +1,79 @@
+# 법정 자료 추출 경보의 합성 시계열 시험(C-T78 ② ⓕ, 계획 docs/review/plans/F-03-8-ops-retry.md §3.4·§5, 감독 결정 R-4).
+# 정본: docs/features/control-tower.md §16 '자료 추출' 줄(경보 둘), docs/verification.md §2.7(경보 규칙 시험), docs/observability.md §4(평가 30초).
+# 경보: data_request_approved_stuck = max(ops_data_request_approved_oldest_seconds) > 3600, 5분 지속, sev3·legal
+#       data_request_due_soon_unextracted = min(ops_data_request_approved_due_in_seconds) < 6 * 3600, 5분 지속, sev2·legal
+# 입력 간격 15초, 평가 30초. 문턱 바로 위·아래(양성·음성 짝)와 for 지속(4분 30초 pending, 6분 firing)을 넣는다. 파드 둘이 같은 값을 낸다(묶은 경보 하나).
+# rule_files는 저장소 뿌리 기준이다. 실행: node --test deploy/platform/observability/test/data-request.test.mjs
+rule_files:
+  - deploy/platform/observability/alerts/data-request.yaml
+evaluation_interval: 30s
+tests:
+  - name: 'C-T78 ② ⓕ ① 승인 뒤 3,601초 머문 건이 5분 이어지면 SEV3 legal 하나로 울린다'
+    interval: 15s
+    input_series:
+      - series: 'ops_data_request_approved_oldest_seconds{instance="ops-svc-a"}'
+        values: '3601x60'
+      - series: 'ops_data_request_approved_oldest_seconds{instance="ops-svc-b"}'
+        values: '3601x60'
+    promql_expr_test:
+      # 4분 30초: 문턱을 넘은 지 5분이 안 돼 아직 pending이다
+      - expr: 'ALERTS{alertname="data_request_approved_stuck",alertstate="firing"}'
+        eval_time: 4m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="data_request_approved_stuck",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples:
+          - labels: 'ALERTS{alertname="data_request_approved_stuck",alertstate="firing",kind="legal",severity="sev3"}'
+            value: 1
+
+  - name: 'C-T78 ② ⓕ ① 3,599초(1시간 안)는 15분이 지나도 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'ops_data_request_approved_oldest_seconds{instance="ops-svc-a"}'
+        values: '3599x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="data_request_approved_stuck"}'
+        eval_time: 14m
+        exp_samples: []
+
+  - name: 'C-T78 ② ⓕ ② 제출 기한까지 21,599초(6시간 안)인 APPROVED 건이 5분 이어지면 SEV2 legal 하나로 울린다'
+    interval: 15s
+    input_series:
+      - series: 'ops_data_request_approved_due_in_seconds{instance="ops-svc-a"}'
+        values: '21599x60'
+      - series: 'ops_data_request_approved_due_in_seconds{instance="ops-svc-b"}'
+        values: '21599x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="data_request_due_soon_unextracted",alertstate="firing"}'
+        eval_time: 4m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="data_request_due_soon_unextracted",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples:
+          - labels: 'ALERTS{alertname="data_request_due_soon_unextracted",alertstate="firing",kind="legal",severity="sev2"}'
+            value: 1
+
+  - name: 'C-T78 ② ⓕ ② 21,601초(6시간 밖)는 울리지 않고, 머문 건이 없어 oldest가 0이면 머문 시간 경보도 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'ops_data_request_approved_due_in_seconds{instance="ops-svc-a"}'
+        values: '21601x60'
+      - series: 'ops_data_request_approved_oldest_seconds{instance="ops-svc-b"}'
+        values: '0x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="data_request_due_soon_unextracted"}'
+        eval_time: 14m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="data_request_approved_stuck"}'
+        eval_time: 14m
+        exp_samples: []
+
+  - name: 'C-T78 ② ⓕ ③ APPROVED 건이 없어 due_in 시계열이 없으면 기한 경보는 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'ops_data_request_approved_waiting{instance="ops-svc-a"}'
+        values: '0x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="data_request_due_soon_unextracted"}'
+        eval_time: 14m
+        exp_samples: []
