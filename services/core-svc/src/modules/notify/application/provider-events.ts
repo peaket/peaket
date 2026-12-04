@@ -90,6 +90,11 @@ export class ProviderEvents {
         throw e;
       }
       const reason = e instanceof ProviderWebhookError ? e.code : e instanceof Error ? e.name : 'unknown';
+      // 검증된 구독 확인만 운영자가 `aws sns confirm-subscription`에 쓸 토픽·토큰을 한 줄 남긴다(ADR-0420 결정 5).
+      // subscription은 토픽·인증서·시각·서명이 모두 맞았을 때만 있다. SubscribeURL은 부르지 않는다
+      if (e instanceof ProviderWebhookError && e.code === 'SUBSCRIPTION_CONFIRMATION' && e.subscription) {
+        this.o.log?.({ level: 'warn', kind: 'notify-sns-subscription-pending', topicArn: e.subscription.topicArn, token: e.subscription.token });
+      }
       this.o.signals?.rejected('ses', reason);
       throw e;
     }

@@ -16,10 +16,18 @@ export type ProviderWebhookCode =
   | 'MALFORMED'
   | 'TOO_LARGE'
   | 'SUBSCRIPTION_CONFIRMATION';
+/** 서명까지 맞은 SNS 구독 확인의 토픽·확인 토큰. 운영자가 `aws sns confirm-subscription`에 쓴다(ADR-0420 결정 5) */
+export interface SnsSubscriptionPending {
+  readonly topicArn: string;
+  readonly token: string;
+}
 export class ProviderWebhookError extends Error {
-  constructor(readonly code: ProviderWebhookCode, message: string) {
+  /** 토픽·인증서 주소·시각·서명이 모두 맞은 SubscriptionConfirmation이고 Token이 빈 글자가 아닐 때만 있다 */
+  readonly subscription?: SnsSubscriptionPending;
+  constructor(readonly code: ProviderWebhookCode, message: string, subscription?: SnsSubscriptionPending) {
     super(message);
     this.name = 'ProviderWebhookError';
+    if (subscription) this.subscription = subscription;
   }
 }
 
@@ -56,21 +64,34 @@ interface SnsShape {
   SigningCertURL?: unknown;
   Signature?: unknown;
   SubscribeURL?: unknown;
+  Token?: unknown;
 }
 
 const bad = (code: ProviderWebhookCode, message: string): never => {
   throw new ProviderWebhookError(code, message);
 };
 
+/**
+ * SNS 서명 문자열(AWS 규격). 구독 확인은 Message·MessageId·SubscribeURL·Timestamp·Token·TopicArn·Type 차례이고,
+ * Token이 글자로 없으면 그 줄을 빼고 만든다(ADR-0420 결정 5). Notification은 Subject가 있으면 넣는다.
+ */
 const canonical = (m: SnsShape, type: string): string => {
   const parts: string[] = ['Message', String(m.Message), 'MessageId', String(m.MessageId)];
-  if (type === 'SubscriptionConfirmation') parts.push('SubscribeURL', String(m.SubscribeURL));
-  else if (m.Subject !== undefined) parts.push('Subject', String(m.Subject));
-  parts.push('Timestamp', String(m.Timestamp), 'TopicArn', String(m.TopicArn), 'Type', type);
+  if (type === 'SubscriptionConfirmation') {
+    parts.push('SubscribeURL', String(m.SubscribeURL), 'Timestamp', String(m.Timestamp));
+    if (typeof m.Token === 'string') parts.push('Token', m.Token);
+  } else {
+    if (m.Subject !== undefined) parts.push('Subject', String(m.Subject));
+    parts.push('Timestamp', String(m.Timestamp));
+  }
+  parts.push('TopicArn', String(m.TopicArn), 'Type', type);
   return `${parts.join('\n')}\n`;
 };
 
-/** SNS Notification 서명을 인증서까지 기다려 확인한다. SubscriptionConfirmation은 서명 확인 뒤에도 자동 승인하지 않는다 */
+/**
+ * SNS Notification 서명을 인증서까지 기다려 확인한다. SubscriptionConfirmation은 서명 확인 뒤에도 자동 승인하지 않고
+ * (SubscribeURL을 부르지 않는다), 평문 Message를 풀기 전에 SUBSCRIPTION_CONFIRMATION으로 거절하며 토픽·토큰을 오류에 싣는다.
+ */
 export async function verifySnsNotification(rawBody: string, o: SnsVerifyOptions): Promise<{ topicArn: string; message: unknown }> {
   if (Buffer.byteLength(rawBody, 'utf8') > (o.maxBytes ?? SNS_WEBHOOK_MAX_BYTES)) return bad('TOO_LARGE', 'SNS 본문이 너무 큽니다');
   let parsed: unknown;
@@ -120,6 +141,11 @@ export async function verifySnsNotification(rawBody: string, o: SnsVerifyOptions
     ok = false;
   }
   if (!ok) return bad('SIGNATURE', 'SNS 서명이 맞지 않습니다');
+  // 구독 확인의 Message는 평문이다. JSON으로 풀기 전에 가르고, 운영자 확인에 쓸 토큰은 여기까지 검증된 것만 싣는다
+  if (type === 'SubscriptionConfirmation') {
+    const token = typeof m.Token === 'string' && m.Token !== '' ? m.Token : undefined;
+    throw new ProviderWebhookError('SUBSCRIPTION_CONFIRMATION', 'SNS 구독 확인은 자동 승인하지 않습니다', token ? { topicArn: m.TopicArn, token } : undefined);
+  }
   if (typeof m.Message !== 'string') return bad('MALFORMED', 'SNS Message가 없습니다');
   let message: unknown;
   try {
@@ -127,7 +153,6 @@ export async function verifySnsNotification(rawBody: string, o: SnsVerifyOptions
   } catch {
     return bad('MALFORMED', 'SNS Message가 JSON이 아닙니다');
   }
-  if (type === 'SubscriptionConfirmation') return bad('SUBSCRIPTION_CONFIRMATION', 'SNS 구독 확인은 자동 승인하지 않습니다');
   if (type !== 'Notification') return bad('MALFORMED', '지원하지 않는 SNS 메시지 종류입니다');
   return { topicArn: m.TopicArn, message };
 }
