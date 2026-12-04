@@ -318,6 +318,7 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
   5. T9-⑪은 `pg_sleep` 없이 다른 연결의 열린 트랜잭션이 `seat_hold`·`purchase_order`를 `access exclusive`로 잠근 동안 `statementTimeoutMs: 1` 어댑터의 네 읽기가 각각 오류 원인 사슬에 `57014`(문장 시간 초과)를 갖고 던지는지 본다. 빠른 인덱스 질의는 잠금 없이 1ms 안에 끝날 수 있어 잠금이 없으면 결정적으로 실패하지 않는다. 한도가 없는 구현은 잠금을 기다리다 시험 시간 한도(30초)로 실패한다.
   6. T12-①의 문장 모양은 `CREATE INDEX IF NOT EXISTS "seat_hold_account_held_idx" ON "seat_hold" [USING btree ]("account_id",[ ]"held_at")` 하나로 고정했다(drizzle-kit 꼴). 번호가 0049가 아니게 되면(D-2 '번호는 구현 직전 다시 확인') 시험 담당이 `Fix-By: test`로 이 시험의 `STEM`과 파일 이름을 바꾼다.
 - 시험 이의: 없음(§4와 다르게 쓴 이름·모양 없음).
+- 시험 리뷰 1회차 반영(`Fix-By: test`, 2026-12-05): `test/account-merge-check-grpc.test.ts`에 RV-01 둘(`T5-③` 결제 대기 대표 60·흡수 60 → 합쳐 100블록·absorbed_orders 60, `T5-③` 좌석 홀드 대표 100·흡수 1 → 흡수 블록 잘림)과 RV-02 둘(`T1-⑨` held_at = 지금 − 2시간 → 0블록, + 1ms → 블록 하나)을 더해 이 파일은 77개(합계 109개). 기준 트리에서 `pnpm --filter @peaket/purchase-svc test test/account-merge-check-grpc.test.ts`는 그대로 모듈 없음(`memory-account-merge-reads.js`, 0개 실행)이다. RV-03(기록 몫)·RV-04(고치지 않음)는 감독 지시대로 두었다.
 
 ## 리뷰
 

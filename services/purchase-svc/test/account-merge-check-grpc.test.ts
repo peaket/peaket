@@ -291,6 +291,19 @@ describe('F-05-11-merge-purchase T1 좌석 홀드(SEAT_HOLD) [I-T31]', () => {
     s.hold({ accountId: PRIMARY_BIG, eventId: E1 });
     expect(await s.call(PRIMARY_BIG, ABSORBED_SMALL)).toEqual(okResponse([block(SEAT_HOLD, PRIMARY_BIG, E1), block(SEAT_HOLD, ABSORBED_SMALL, E1)], 0));
   });
+
+  // 시험 리뷰 RV-02: 원장 창 경계를 SEAT_HOLD 조회에서도 본다(유스케이스가 heldHolds에 넘기는 since = 지금 − 2시간, 계획 §3 1·M3)
+  test('F-05-11-merge-purchase T1-⑨ I-T31 원장에 잡힌 때 = 지금 − 2시간인 HELD·FAN 행은 만료가 지금 + 4분이어도 창 밖이라 막지 않는다', async () => {
+    const s = await serve();
+    s.hold({ accountId: PRIMARY, eventId: E1, heldAtMs: T - WINDOW_MS, expiresAtMs: ALIVE });
+    expect(await s.call(PRIMARY, ABSORBED)).toEqual(okResponse([], 0));
+  });
+
+  test('F-05-11-merge-purchase T1-⑨ I-T31 원장에 잡힌 때 = 지금 − 2시간 + 1ms인 HELD·FAN 행은 창 안이라 그 회차로 막는다', async () => {
+    const s = await serve();
+    s.hold({ accountId: PRIMARY, eventId: E1, heldAtMs: T - WINDOW_MS + 1, expiresAtMs: ALIVE });
+    expect(await s.call(PRIMARY, ABSORBED)).toEqual(okResponse([block(SEAT_HOLD, PRIMARY, E1)], 0));
+  });
 });
 
 describe('F-05-11-merge-purchase T2 구매 세션(PURCHASE_SESSION) [I-T31]', () => {
@@ -491,6 +504,43 @@ describe('F-05-11-merge-purchase T5 순서·상한·글자 [I-T31]', () => {
     const r = await s.call(PRIMARY, ABSORBED);
     expect(r).toEqual(okResponse(sorted.slice(0, 100).map((o) => block(PAYMENT_PENDING_ORDER, PRIMARY, o)), 0));
     expect(JSON.stringify(r)).not.toContain(sorted[100]!);
+  });
+
+  // 시험 리뷰 RV-01: 상한 100은 두 계정 합계다(계획 §3 6 '사유마다 100개, 넘으면 §3 5 순서의 앞 100개'). 계정마다 100으로 자르면 아래 둘이 실패한다
+  test('F-05-11-merge-purchase T5-③ I-T31 결제 대기 주문이 대표 60·흡수 60이면 블록은 두 계정 합쳐 정확히 100개(대표 60 다음 흡수 앞 40)이고 absorbed_orders는 상한과 무관한 60이다', async () => {
+    const s = await serve();
+    const primaryOrders: string[] = [];
+    const absorbedOrders: string[] = [];
+    // 두 계정 주문을 번갈아 심는다(심는 차례가 답의 차례와 다르게)
+    for (let n = 0; n < 60; n++) {
+      absorbedOrders.push(s.order(ABSORBED, PENDING[n % PENDING.length]!));
+      primaryOrders.push(s.order(PRIMARY, PENDING[(n + 3) % PENDING.length]!));
+    }
+    const absorbedSorted = [...absorbedOrders].sort();
+    const r = await s.call(PRIMARY, ABSORBED);
+    expect(r).toEqual(
+      okResponse(
+        [...[...primaryOrders].sort().map((o) => block(PAYMENT_PENDING_ORDER, PRIMARY, o)), ...absorbedSorted.slice(0, 40).map((o) => block(PAYMENT_PENDING_ORDER, ABSORBED, o))],
+        60,
+      ),
+    );
+    // 흡수 계정의 뒤 20(주문 ID 오름차순 41~60번째)은 없다
+    for (const o of absorbedSorted.slice(40)) expect(JSON.stringify(r)).not.toContain(o);
+  });
+
+  test('F-05-11-merge-purchase T5-③ I-T31 좌석 홀드 회차가 대표 100·흡수 1이면 블록은 대표 100개뿐이고 흡수 계정 블록이 잘린다', async () => {
+    const s = await serve();
+    const events: string[] = [];
+    for (let n = 0; n < 100; n++) {
+      const eventId = randomUUID();
+      events.push(eventId);
+      s.hold({ accountId: PRIMARY, eventId });
+    }
+    const absorbedEvent = randomUUID();
+    s.hold({ accountId: ABSORBED, eventId: absorbedEvent });
+    const r = await s.call(PRIMARY, ABSORBED);
+    expect(r).toEqual(okResponse([...events].sort().map((e) => block(SEAT_HOLD, PRIMARY, e)), 0));
+    expect(JSON.stringify(r)).not.toContain(absorbedEvent);
   });
 
   test('F-05-11-merge-purchase T5-③ I-T31 대표 계정 좌석 홀드 회차가 101이면 회차 ID 오름차순 앞 100개만 준다', async () => {
