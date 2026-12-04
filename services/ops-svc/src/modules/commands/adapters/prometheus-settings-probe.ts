@@ -81,9 +81,11 @@ export class PrometheusSettingsProbe implements SettingsApplyProbe {
     const bad = this.#labelError(q.service, q.messageKey);
     if (bad !== undefined) return { ok: false, reason: bad };
     try {
-      // 두 질의를 함께 보낸다(한 시간 한도 안에 둘 다 끝나야 한다)
+      // 두 질의를 함께 보낸다(한 시간 한도 안에 둘 다 끝나야 한다).
+      // up은 Prometheus가 긁기 대상마다 만드는 시계열이라 대상 라벨만 갖는다. 우리 긁기 규칙은 서비스 이름을 app 라벨로 붙이고
+      // service는 지표 자체 라벨로만 둔다(deploy/local/observability.yaml pods 작업, docs/observability.md의 up{app="<서비스>"}, ADR-0365 결정 15)
       const [up, versions] = await Promise.all([
-        this.#query(`up{service="${q.service}"} == 1`),
+        this.#query(`up{app="${q.service}"} == 1`),
         this.#query(`control_settings_applied_version{service="${q.service}",key="${q.messageKey}"}`),
       ]);
       const pods = up

@@ -294,6 +294,32 @@
 
 시작 2026-12-04T16:52+09:00, 끝 2026-12-04T16:53+09:00.
 
+### 구현 결과(2026-12-04, claude-console-F-02-5-impl)
+
+**판정: 일부 통과 — 무대 덧붙임·프로브 고침은 끝났고 F025-STAGE ①②·F025-PROM ⑫⑬·C-T54 ①~④는 통과, ③④는 시험 이의 둘(TE-01·TE-02)로 실패, kind는 미실행.** 결과 기록은 `docs/review/browser-check/F-02-5/actual-server-apply-status.md`.
+
+- 구현(커밋 둘로 나눔, 실패 확인 5): ① 무대 덧붙임 `tools/web-checks/console-commands/stage-apply.mjs`(새)·`stage.mjs`(플래그 `PEAKET_CONSOLE_COMMANDS_APPLY_CHECK=1`일 때만 싣고, `commander2`, bundle·core Kafka, ops `PEAKET_PROMETHEUS_URL`, 끝낼 때 `docker rm -f -v`)·README '적용 확인 무대' 절. ② `prometheus-settings-probe.ts` 파드 목록 질의 `up{app="<서비스>"} == 1`, ADR-0365 결정 10·15 질의 글과 까닭 한 구절. 시험 파일은 바꾸지 않았다.
+- D-2: 실제 Prometheus가 섰다(이미지·태그·다이제스트와 `pods` 작업 `relabel_configs`를 `deploy/local/observability.yaml`에서 YAML로 읽음, 정적 대상에 파드 탐색 메타 라벨). 가짜 대체는 쓰지 않았다. 무대 `up`에 `service` 라벨이 없음을 손으로 보고 TR-01 단언(②에서)도 통과했다.
+- 실패 증명(덧붙임만, 질의 `up{service}`): `console-apply` 4개 중 4 실패. ①②④는 '확인할 수 없음'(`no-targets`)으로 동작 단언 실패, ④-1·④-2는 통과. ③은 계획이 기대한 ③-1·③-2 통과가 아니라 명령 12 `FAILED`(`core-svc pg assignment 404`)에서 먼저 멈췄다(TE-01).
+- 구현 뒤: `console-apply` 2 통과(①②)·2 실패(③ TE-01, ④-3 TE-02). `console-commands`(플래그 끔) 5/5 통과(4.1분). ops-svc 통합 `f025-prometheus-real`·`f025-apply-check` 12/12 통과(36.9초). `node --test tools/local/v1-stage.test.mjs` 30/30. ops-svc 단위·typecheck·eslint·문서 점검·장부는 아래 게이트. `trace-check`는 무대가 2/4라 돌리지 않았다(TE-01·TE-02 반영 뒤 감독 게이트).
+- 시험 이의 TE-01(③, 높음): 명령 12는 F-07-4부터 core `PUT /internal/v1/events/{eventId}/pg-assignment`가 회차 정본을 고치고 모르는 회차는 404라 `FAILED`다. ③은 무작위 새 회차라 core에 없다. 시험이 core DB에 판매 승인 전 회차를 넣고(`/stage/status`의 `postgres.containerId`) 그 회차로 내야 한다(Fix-By: test). 제품은 정본대로다.
+- 시험 이의 TE-02(④-3, 중간): Kafka를 50초 넘게 멈추면 받는 쪽 소비자가 그룹 세션 한도(45초)로 빠졌다 들어와 15~46초 뒤에 받는다. 릴레이가 먼저 보내면 30초 창이 끝나 '적용 확인 안 됨'이 되고 '적용 확인됨'은 1분 다시 보기에서 나와, 풂 뒤 90초 [가정]에 못 닿는다(④만 다시 돌려 core 적용이 풂 뒤 46초임을 봄). 한도를 늘리거나 '적용 확인 안 됨'을 거치는 길을 받게 한다(Fix-By: test). 제품·무대 결함은 아니다.
+- kind(D-6): 미실행. 실행 직전 이 PC 여유 메모리 3.73GB(전체 31.71GB), Docker 안 다른 갈래의 kind 클러스터 `lane4-demo`가 7.9GiB를 쓰고 있어 계획 어림 3~4GiB를 더하면 여유가 없다. 억지로 돌리지 않았다. 여유 메모리가 8GB 안팎일 때(또는 `lane4-demo`가 내려간 뒤) '게이트' kind 줄과 실패 확인 6(TR-02)을 돌린다.
+- 무대 비용: 시작 약 75초, `console-apply` 7분, Docker 잠금 17:16:34~18:04:49(실패 증명·구현 뒤·회귀·통합·④ 다시·재현).
+
+| 게이트 | 결과 |
+| --- | --- |
+| `pnpm --filter @peaket/ops-svc typecheck` | 통과 |
+| `pnpm --filter @peaket/ops-svc exec vitest run --maxWorkers=2` | 223 파일·1821 시험 통과(11.8분) |
+| `pnpm exec eslint`(프로브·`stage.mjs`·`stage-apply.mjs`) | 통과(문제 0) |
+| `node --check stage.mjs stage-apply.mjs` | 통과 |
+| `python -X utf8 tools/doc-check/check_all.py` | 오류 0, 경고 16(이 묶음 밖) |
+| `node tools/ci/ledger.mjs --batch F-02-5 --require` | 항목 7·자동 시험 7·빈칸 0 통과 |
+| `console-apply`(Docker) | 2/4(TE-01·TE-02) |
+| `console-commands` 회귀(Docker, 플래그 끔) | 5/5 |
+| ops-svc 통합 F025(Docker) | 12/12 |
+| kind F025-KIND | 미실행(메모리) |
+
 ## 검증
 
 (검증 담당이 채운다. 검증 커밋이 없으면 이 절은 이 줄로 둔다)
@@ -305,3 +331,4 @@
 | plan | claude-console-F-02-5-plan | claude-opus-5-5 | 2026-12-04T07:42+09:00 | 2026-12-04T08:22+09:00 |
 | test | claude-console-F-02-5-test | claude-opus-5-5 | 2026-12-04T15:25+09:00 | 2026-12-04T16:48+09:00 |
 | review | claude-console-F-02-5-test-review | claude-sonnet-5-5 | 2026-12-04T16:48+09:00 | 2026-12-04T16:53+09:00 |
+| impl | claude-console-F-02-5-impl | claude-opus-5-5 | 2026-12-04T17:04+09:00 | 2026-12-04T18:20+09:00 |
