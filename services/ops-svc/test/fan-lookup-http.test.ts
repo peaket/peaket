@@ -30,6 +30,8 @@ import {
   type FanTransferSource,
   type UnmaskDailyCounter,
 } from '../src/modules/fan-lookup/index.js';
+// ⑪ 세부 6: 원천이 이미 낸 팬 조회 문제(FanLookupProblem)를 만드는 도메인 함수(index는 내보내지 않는다)
+import { problem } from '../src/modules/fan-lookup/domain/fan-lookup.js';
 import { FakeAdminIdentity } from './admin-support.js';
 import { FakeIdentity } from './support.js';
 
@@ -481,7 +483,10 @@ function downList(kind: ListKind): ListSources {
   return { cases: { page: async () => Promise.reject(new Error('core-svc fan inquiries 503')) } satisfies FanCaseSource };
 }
 
-const unavailableWarnings = (x: Harness) => x.logs.lines().filter((l) => l.event === 'fan-lookup' && l.result === 'unavailable');
+/** 팬 조회 원천 장애 경고 줄(찾기·요약의 기존 줄과 같은 event·result·lookupKind 칸, 시험 리뷰 TR-05) */
+const unavailableLines = (x: Harness) => x.logs.lines().filter((l) => l.event === 'fan-lookup' && l.result === 'unavailable');
+/** 그 가운데 목록 다섯의 줄(lookupKind = 경로 끝 이름) */
+const listUnavailableLines = (x: Harness) => unavailableLines(x).filter((l) => (LIST_KINDS as readonly unknown[]).includes(l.lookupKind));
 
 describe('F-06-5 ⑪ 원천 하나가 끊기면 그 탭만 503', () => {
   test('F-06-5 ⑪ 세부 1 계정 원천은 살고 티켓 원천만 gRPC UNAVAILABLE이면 [티켓]은 503 fan-lookup-unavailable·Retry-After 1·no-store이고 요약과 다른 목록은 200이며, 경고에는 계정 ID·찾는 값이 없다', async () => {
@@ -497,9 +502,10 @@ describe('F-06-5 ⑪ 원천 하나가 끊기면 그 탭만 503', () => {
       expect((await x.detail(me, A)).status).toBe(200);
       for (const kind of ['orders', 'transfers', 'queue-entries', 'cases'] as const) expect((await x.list(me, kind, A, queryOf(kind))).status, kind).toBe(200);
 
-      const warns = unavailableWarnings(x);
+      // 원천 장애 경고는 이 한 줄뿐이고 칸 이름은 찾기·요약 경고와 같다(lookupKind)
+      const warns = unavailableLines(x);
       expect(warns).toHaveLength(1);
-      expect(warns[0]).toMatchObject({ level: 'warn', event: 'fan-lookup', result: 'unavailable', actorRole: 'cs_agent', resource: 'tickets' });
+      expect(warns[0]).toMatchObject({ level: 'warn', event: 'fan-lookup', result: 'unavailable', actorRole: 'cs_agent', lookupKind: 'tickets' });
       const text = JSON.stringify(warns[0]);
       for (const hidden of [A, B, 'PK7-42Q9', '2026120200001']) expect(text).not.toContain(hidden);
     } finally {
@@ -507,7 +513,7 @@ describe('F-06-5 ⑪ 원천 하나가 끊기면 그 탭만 503', () => {
     }
   });
 
-  test('F-06-5 ⑪ 세부 2 주문·티켓·양도·대기 참여·문의·건 원천을 하나씩 끊으면 그 경로만 503·Retry-After 1이고 나머지 넷은 200이며, 경고의 resource가 그 경로 이름이다', async () => {
+  test('F-06-5 ⑪ 세부 2 주문·티켓·양도·대기 참여·문의·건 원천을 하나씩 끊으면 그 경로만 503·Retry-After 1이고 나머지 넷은 200이며, 경고의 lookupKind가 그 경로 이름이다', async () => {
     for (const down of LIST_KINDS) {
       const x = await harness({ lists: downList(down) });
       try {
@@ -516,14 +522,15 @@ describe('F-06-5 ⑪ 원천 하나가 끊기면 그 탭만 503', () => {
         for (const kind of LIST_KINDS) got[kind] = await x.list(me, kind, A, queryOf(kind));
         expect(Object.fromEntries(LIST_KINDS.map((k) => [k, got[k]!.status])), `${down} 끊김`).toEqual(Object.fromEntries(LIST_KINDS.map((k) => [k, k === down ? 503 : 200])));
         expect([typeOf(got[down]!.body), got[down]!.headers['retry-after']], `${down} 끊김`).toEqual(['fan-lookup-unavailable', '1']);
-        expect(unavailableWarnings(x).map((l) => l.resource), `${down} 끊김`).toEqual([down]);
+        expect(listUnavailableLines(x).map((l) => l.lookupKind), `${down} 끊김`).toEqual([down]);
+        expect(unavailableLines(x), `${down} 끊김`).toHaveLength(1);
       } finally {
         await x.close();
       }
     }
   });
 
-  test('F-06-5 ⑪ 세부 4 팬 조회가 내는 이름 붙은 오류는 계약 목록(x-peaket-problem-types)에 있고 상태·제목이 같으며(보존 끝 retention-ended 포함), 목록 다섯은 503 fan-lookup-unavailable을 선언한다', async () => {
+  test('F-06-5 ⑪ 세부 4 팬 조회가 내는 이름 붙은 오류는 계약 목록(x-peaket-problem-types)에 있고 상태·제목이 같으며(보존 끝 retention-ended 포함), 목록 다섯·요약·찾기는 503 fan-lookup-unavailable을, 열람 503은 두 오류 이름을 선언한다', async () => {
     const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
     type Responses = Record<string, { $ref?: string; description?: string }>;
     type ContractDoc = {
@@ -627,6 +634,61 @@ describe('F-06-5 ⑪ 원천 하나가 끊기면 그 탭만 503', () => {
       expect.soft(r503?.$ref, kind).toBe('#/components/responses/ServiceUnavailable');
       expect.soft(String(r503?.description ?? ''), kind).toContain('fan-lookup-unavailable');
     }
+    // 요약·찾기도 원천 장애 503을 내므로 선언하고, 열람 503은 내는 이름 둘을 설명에 적는다(guidelines §2, 시험 이의 1 감독 결정, 시험 리뷰 TR-02)
+    for (const [path, method] of [['/v1/ops/fans/{accountId}', 'get'], ['/v1/ops/fan-lookups', 'post']] as const) {
+      const r503 = doc.paths[path]?.[method]?.responses?.['503'];
+      expect.soft(r503?.$ref, path).toBe('#/components/responses/ServiceUnavailable');
+      expect.soft(String(r503?.description ?? ''), path).toContain('fan-lookup-unavailable');
+    }
+    const unmask503 = doc.paths['/v1/ops/fans/{accountId}/unmaskings']?.post?.responses?.['503'];
+    expect.soft(unmask503?.$ref, 'unmaskings').toBe('#/components/responses/ServiceUnavailable');
+    for (const name of ['fan-access-log-unavailable', 'fan-lookup-unavailable']) expect.soft(String(unmask503?.description ?? ''), `unmaskings ${name}`).toContain(name);
+  });
+
+  test('F-06-5 ⑪ 세부 5 원천 실패가 gRPC 시간 초과(DEADLINE_EXCEEDED)·HTTP 시간 초과(TimeoutError)·HTTP 연결 거절(fetch failed)이어도 그 경로만 503 fan-lookup-unavailable·Retry-After 1이다', async () => {
+    // 실제 어댑터가 받는 실패 모양: gRPC 마감(ticket·queue 어댑터 2초), 플랫폼 HTTP 클라이언트의 AbortSignal.timeout, 대역 서버가 없을 때의 undici 연결 거절
+    const deadline: grpc.ServiceError = Object.assign(new Error('4 DEADLINE_EXCEEDED: Deadline exceeded'), { code: grpc.status.DEADLINE_EXCEEDED, details: 'Deadline exceeded', metadata: new grpc.Metadata() });
+    const timeout = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    const refused = new TypeError('fetch failed', { cause: Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:1'), { code: 'ECONNREFUSED' }) });
+    const x = await harness({
+      lists: {
+        tickets: { page: async () => Promise.reject(deadline) } satisfies FanTicketSource,
+        orders: { page: async () => Promise.reject(timeout) } satisfies FanOrderSource,
+        cases: { page: async () => Promise.reject(refused) } satisfies FanCaseSource,
+      },
+    });
+    try {
+      const me = x.as('cs_agent');
+      const got: Record<string, Awaited<ReturnType<Harness['list']>>> = {};
+      for (const kind of LIST_KINDS) got[kind] = await x.list(me, kind, A, queryOf(kind));
+      expect(Object.fromEntries(LIST_KINDS.map((k) => [k, got[k]!.status]))).toEqual({ orders: 503, tickets: 503, transfers: 200, 'queue-entries': 200, cases: 503 });
+      for (const kind of ['orders', 'tickets', 'cases'] as const) {
+        expect([typeOf(got[kind]!.body), got[kind]!.headers['retry-after']], kind).toEqual(['fan-lookup-unavailable', '1']);
+        for (const raw of ['DEADLINE_EXCEEDED', 'aborted due to timeout', 'ECONNREFUSED', 'fetch failed']) expect(JSON.stringify(got[kind]!.body), kind).not.toContain(raw);
+      }
+      expect(listUnavailableLines(x).map((l) => l.lookupKind).sort()).toEqual(['cases', 'orders', 'tickets']);
+    } finally {
+      await x.close();
+    }
+  });
+
+  test('F-06-5 ⑪ 세부 6 원천이 이미 낸 팬 조회 문제(not-found 404·invalid-cursor 400)는 503으로 덮지 않고 그 상태·이름 그대로 나가며 장애 경고를 남기지 않는다', async () => {
+    const x = await harness({
+      lists: {
+        orders: { page: async () => Promise.reject(problem('not-found', 404, '찾을 수 없습니다')) } satisfies FanOrderSource,
+        tickets: { page: async () => Promise.reject(problem('invalid-cursor', 400, '커서가 올바르지 않습니다')) } satisfies FanTicketSource,
+      },
+    });
+    try {
+      const me = x.as('cs_agent');
+      const orders = await x.list(me, 'orders', A);
+      const tickets = await x.list(me, 'tickets', A);
+      expect([orders.status, typeOf(orders.body)]).toEqual([404, 'not-found']);
+      expect([tickets.status, typeOf(tickets.body)]).toEqual([400, 'invalid-cursor']);
+      expect(unavailableLines(x)).toHaveLength(0);
+    } finally {
+      await x.close();
+    }
   });
 });
 
@@ -665,20 +727,25 @@ describe('F-06-5 ⑬ 열람 접속기록의 접속지는 입구가 정한 손님
     }
   });
 
-  test('F-06-5 ⑬ 세부 2 쉼표로 이은 값·머리 둘·IP 모양이 아닌 값·포트를 붙인 값·빈 값·다른 앞단 머리는 믿지 않고 연결 상대 주소를 남기며, IPv6 한 값은 그대로 남긴다 [ASVS v5.0.0-16.3.2]', async () => {
+  test('F-06-5 ⑬ 세부 2 쉼표로 이은 값·머리 둘·IP 모양이 아닌 값·포트를 붙인 값·빈 값·공백뿐·IPv6 영역 표시·다른 앞단 머리는 믿지 않고 연결 상대 주소를 남기며, IPv6·IPv4 대응 IPv6 한 값은 그대로 남긴다 [ASVS v5.0.0-16.3.2]', async () => {
     const { x, store } = await rowHarness();
     try {
       const me = x.as('cs_lead');
       const cases: Array<{ name: string; net: { remoteAddress: string; xff?: string | string[]; extra?: Record<string, string> }; want: string }> = [
         // 바깥이 앞에 꾸민 값을 붙인 목록(입구가 다시 쓰지 않은 요청)
         { name: '쉼표 목록', net: { remoteAddress: GATEWAY_POD, xff: '198.51.100.9, 203.0.113.7' }, want: GATEWAY_POD },
+        // 배열은 주입 요청 전용 모양이다. 실제 Node HTTP는 같은 머리 둘을 쉼표 목록 하나로 합친다(위 줄이 그 모양)
         { name: '머리 둘', net: { remoteAddress: GATEWAY_POD, xff: ['198.51.100.9', '203.0.113.7'] }, want: GATEWAY_POD },
         { name: 'IP 아님', net: { remoteAddress: GATEWAY_POD, xff: 'not-an-ip' }, want: GATEWAY_POD },
         { name: '포트 붙음', net: { remoteAddress: GATEWAY_POD, xff: '203.0.113.7:443' }, want: GATEWAY_POD },
         { name: '빈 값', net: { remoteAddress: GATEWAY_POD, xff: '' }, want: GATEWAY_POD },
+        { name: '공백뿐', net: { remoteAddress: GATEWAY_POD, xff: '   ' }, want: GATEWAY_POD },
+        // 입구는 영역 표시 없는 줄인 꼴만 쓴다(infra §4.1). 영역 표시가 붙은 값은 입구가 쓴 값이 아니고 inet 칸도 받지 않는다
+        { name: 'IPv6 영역 표시', net: { remoteAddress: GATEWAY_POD, xff: 'fe80::1%eth0' }, want: GATEWAY_POD },
         { name: '다른 앞단 머리', net: { remoteAddress: GATEWAY_POD, extra: { 'x-real-ip': '203.0.113.7', forwarded: 'for=203.0.113.7' } }, want: GATEWAY_POD },
         { name: '머리 없음', net: { remoteAddress: GATEWAY_POD }, want: GATEWAY_POD },
         { name: 'IPv6 한 값', net: { remoteAddress: GATEWAY_POD, xff: '2001:db8::7' }, want: '2001:db8::7' },
+        { name: 'IPv4 대응 IPv6 한 값', net: { remoteAddress: GATEWAY_POD, xff: '::ffff:203.0.113.7' }, want: '::ffff:203.0.113.7' },
       ];
       for (const c of cases) expect(await unmaskFrom(x, me, c.net), c.name).toBe(200);
       expect(store.rows.map((r) => r.sourceIp)).toEqual(cases.map((c) => c.want));

@@ -136,10 +136,13 @@ describe('F-06-5 ⑭ 문의 건 상세의 문의 기록', () => {
     expect(recordCalls()).toHaveLength(4);
   });
 
-  test('F-06-5 ⑭ 세부 5 core가 UNAVAILABLE·NOT_FOUND면 상세는 200이고 messages 칸이 없으며, 경고 cs-case-inquiry-record-unavailable 한 줄에 본문·계정 ID가 없다', async () => {
+  test('F-06-5 ⑭ 세부 5 core가 UNAVAILABLE·NOT_FOUND·DEADLINE_EXCEEDED·UNAUTHENTICATED·INTERNAL이면 상세는 200이고 messages 칸이 없으며, 실패마다 경고 cs-case-inquiry-record-unavailable 한 줄에 본문·계정 ID가 없다', async () => {
     const caseId = await openInquiry();
     const me = s.h.as('cs_lead');
-    for (const [code, expectedLines] of [[grpc.status.UNAVAILABLE, 1], [grpc.status.NOT_FOUND, 2]] as const) {
+    // 멈춤·없는 문의·느린 core(마감 넘김)·내부 토큰 불일치·core 내부 오류(시험 리뷰 TR-04)
+    const codes = [grpc.status.UNAVAILABLE, grpc.status.NOT_FOUND, grpc.status.DEADLINE_EXCEEDED, grpc.status.UNAUTHENTICATED, grpc.status.INTERNAL] as const;
+    for (const [i, code] of codes.entries()) {
+      const expectedLines = i + 1;
       s.stub.set('GetInquiryRecord', { code });
       const r = await s.h.get(me, caseId);
       expect(r.status, String(code)).toBe(200);
@@ -147,7 +150,7 @@ describe('F-06-5 ⑭ 문의 건 상세의 문의 기록', () => {
       expect(Object.keys(r.body), String(code)).not.toContain('messages');
       expect(unavailableLines(), String(code)).toHaveLength(expectedLines);
     }
-    expect(recordCalls()).toHaveLength(2);
+    expect(recordCalls()).toHaveLength(codes.length);
     for (const line of unavailableLines()) {
       expect(line).toMatchObject({ level: 'warn', event: 'cs-case-inquiry-record-unavailable' });
       const text = JSON.stringify(line);
@@ -158,5 +161,38 @@ describe('F-06-5 ⑭ 문의 건 상세의 문의 기록', () => {
     s.stub.restore('GetInquiryRecord');
     const back = await s.h.get(me, caseId);
     expect((back.body.messages as unknown[] | undefined)?.length).toBe(4);
+  });
+  test('F-06-5 ⑭ 세부 9 core 기록 줄의 열거가 UNSPECIFIED·모르는 값이거나 시각이 없어도 상세는 200이고, 실린 줄은 모두 계약 열거(authorKind·kind)와 그에 맞는 authorDisplay·시각 글자를 갖는다', async () => {
+    // 줄을 버릴지 정한 값으로 바꿀지는 정본에 없어 시험 이의 2로 올렸다. 이 시험은 어느 쪽이든 계약(openapi InquiryMessage 열거) 밖 값이 나가지 않는 것만 본다
+    s.stub.set('GetInquiryRecord', {
+      value: {
+        ...RECORD,
+        messages: [
+          { message_id: 'msg-ok', author_kind: 'INQUIRY_AUTHOR_KIND_FAN', kind: 'INQUIRY_MESSAGE_KIND_MESSAGE', body: '배송 예정일이 궁금합니다.', created_at: tsOf(AT[0]) },
+          { message_id: 'msg-u1', author_kind: 'INQUIRY_AUTHOR_KIND_UNSPECIFIED', kind: 'INQUIRY_MESSAGE_KIND_ANSWER', body: '작성자 없음', created_at: tsOf(AT[1]) },
+          { message_id: 'msg-u2', author_kind: 'INQUIRY_AUTHOR_KIND_AGENT', kind: 'INQUIRY_MESSAGE_KIND_UNSPECIFIED', body: '종류 없음', created_at: tsOf(AT[2]) },
+          { message_id: 'msg-u3', author_kind: 7, kind: 9, body: '모르는 값', created_at: tsOf(AT[3]) },
+          { message_id: 'msg-u4', author_kind: 'INQUIRY_AUTHOR_KIND_FAN', kind: 'INQUIRY_MESSAGE_KIND_MESSAGE', body: '시각 없음' },
+        ],
+      },
+    });
+    const caseId = await openInquiry();
+    const r = await s.h.svc.http.inject({ method: 'GET', url: `/v1/ops/cases/${caseId}`, headers: s.h.as('cs_agent') });
+    expect(r.statusCode).toBe(200);
+    const body = JSON.parse(r.payload) as { messages?: Array<Record<string, unknown>> };
+    expect(Array.isArray(body.messages)).toBe(true);
+    const lines = body.messages ?? [];
+    expect(lines.find((m) => m.messageId === 'msg-ok')).toEqual({ messageId: 'msg-ok', authorKind: 'FAN', authorDisplay: '팬', kind: 'MESSAGE', body: '배송 예정일이 궁금합니다.', createdAt: AT[0] });
+    const display: Record<string, string> = { FAN: '팬', AGENT: '피켓 고객센터', SYSTEM: '피켓' };
+    for (const m of lines) {
+      const where = String(m.messageId);
+      expect(Object.keys(m).sort(), where).toEqual(['authorDisplay', 'authorKind', 'body', 'createdAt', 'kind', 'messageId']);
+      expect(['FAN', 'AGENT', 'SYSTEM'], where).toContain(m.authorKind);
+      expect(['MESSAGE', 'PROGRESS', 'ANSWER'], where).toContain(m.kind);
+      expect(m.authorDisplay, where).toBe(display[String(m.authorKind)]);
+      expect(typeof m.messageId === 'string' && m.messageId.length > 0, where).toBe(true);
+      expect(typeof m.createdAt === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/.test(m.createdAt), where).toBe(true);
+    }
+    expect(r.payload).not.toContain('UNSPECIFIED');
   });
 });

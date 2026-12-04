@@ -19,6 +19,7 @@ import {
   GrpcIdentityFans,
   GrpcQueueFan,
   GrpcTicketFan,
+  HttpCoreFanInquiries,
   HttpEventTitles,
   HttpPurchaseFanOrders,
   type FanRestrictionReader,
@@ -91,6 +92,56 @@ let ticketServer: FakeGrpc;
 let queueServer: FakeGrpc;
 let purchaseHttp: Awaited<ReturnType<typeof startFakeHttp>>;
 let coreHttp: Awaited<ReturnType<typeof startFakeHttp>>;
+// DB 대신 cs_case 한 줄을 돌려주는 가짜 풀. 실제 DrizzleOpsFanCases가 SQL 매개변수·dueState·정렬을 맡는다
+const fakeCasesDb = {
+  pool: {
+    query: async (sql: string) =>
+      sql.includes('from cs_case')
+        ? {
+            rows: [
+              {
+                id: SELF_CASE,
+                kind: 'INQUIRY',
+                target_ref: 'inquiry-1',
+                status: 'OPEN',
+                category: 'ACCOUNT',
+                progress_due_at: null,
+                result_due_at: null,
+                assignee: null,
+                version: 1,
+                created_at: '2026-12-01T00:00:00.000Z',
+                resolved_at: null,
+                result_note: null,
+              },
+            ],
+          }
+        : { rows: [] },
+  },
+};
+
+/** purchase-svc 내부 팬 경로 대역(주문번호로 계정·주문 목록·주문 원문). ⑪ 세부 3이 같은 답을 내는 두 번째 서버를 세운다 */
+const purchaseHandler: Parameters<typeof startFakeHttp>[0] = (req, body) => {
+  const url = new URL(req.url ?? '/', 'http://x');
+  if (url.pathname.startsWith('/internal/v1/fans/by-number/')) {
+    return url.pathname.endsWith('2026120200001') ? { status: 200, body: { accountId: A } } : { status: 404, body: {} };
+  }
+  if (url.pathname === '/internal/v1/fans/orders') {
+    return {
+      status: 200,
+      body: {
+        items: [{ orderId: 'order-1', orderNo: '2026120200001', reservationNo: '2026120200001', kind: 'TICKET', eventId: 'event-1', status: 'CONFIRMED', amount: 120_000, orderedAt: '2026-12-01T10:00:00.000Z', buyerNameMasked: '김**트', buyerPhoneMasked: '****5678' }],
+        nextCursor: null,
+      },
+    };
+  }
+  if (url.pathname === '/internal/v1/fans/orders/unmask') {
+    const parsed = JSON.parse(body || '{}') as { orderId?: unknown };
+    if (parsed.orderId !== 'order-1') return { status: 404, body: {} };
+    return { status: 200, body: { name: '김테스트', phone: '+821000005678' } };
+  }
+  return { status: 404, body: {} };
+};
+
 let svc: Awaited<ReturnType<typeof createService>>;
 let identityGuard: FakeIdentity;
 let admins: FakeAdminIdentity;
@@ -100,6 +151,8 @@ let wiredAccounts: FanLookupModuleDeps['accounts'];
 let wiredOrders: FanLookupModuleDeps['orders'];
 let wiredCases: FanLookupModuleDeps['cases'];
 let wiredQueue: FanLookupModuleDeps['queue'];
+let wiredTickets: FanLookupModuleDeps['tickets'];
+let wiredTransfers: FanLookupModuleDeps['transfers'];
 
 type Unary = grpc.handleUnaryCall<Record<string, unknown>, Record<string, unknown>>;
 const ticketHandlers: { ListFanTickets: Unary; ListFanTransfers: Unary } = {
@@ -134,27 +187,7 @@ beforeAll(async () => {
       next_cursor: '',
     }),
   });
-  purchaseHttp = await startFakeHttp((req, body) => {
-    const url = new URL(req.url ?? '/', 'http://x');
-    if (url.pathname.startsWith('/internal/v1/fans/by-number/')) {
-      return url.pathname.endsWith('2026120200001') ? { status: 200, body: { accountId: A } } : { status: 404, body: {} };
-    }
-    if (url.pathname === '/internal/v1/fans/orders') {
-      return {
-        status: 200,
-        body: {
-          items: [{ orderId: 'order-1', orderNo: '2026120200001', reservationNo: '2026120200001', kind: 'TICKET', eventId: 'event-1', status: 'CONFIRMED', amount: 120_000, orderedAt: '2026-12-01T10:00:00.000Z', buyerNameMasked: '김**트', buyerPhoneMasked: '****5678' }],
-          nextCursor: null,
-        },
-      };
-    }
-    if (url.pathname === '/internal/v1/fans/orders/unmask') {
-      const parsed = JSON.parse(body || '{}') as { orderId?: unknown };
-      if (parsed.orderId !== 'order-1') return { status: 404, body: {} };
-      return { status: 200, body: { name: '김테스트', phone: '+821000005678' } };
-    }
-    return { status: 404, body: {} };
-  });
+  purchaseHttp = await startFakeHttp(purchaseHandler);
   coreHttp = await startFakeHttp((req) => {
     const url = new URL(req.url ?? '/', 'http://x');
     if (url.pathname.endsWith('/sale-config')) return { status: 200, body: { title: '가짜 공연 1' } };
@@ -170,32 +203,6 @@ beforeAll(async () => {
   const ticketFan = new GrpcTicketFan({ address: ticketServer.address, internalToken: TOKEN, titles });
   const queueFan = new GrpcQueueFan({ address: queueServer.address, internalToken: TOKEN, titles });
   const restrictions: FanRestrictionReader = { activeOf: async () => ({ reasonCode: 'FRAUD', startsAt: '2026-11-01T00:00:00.000Z', endsAt: '2027-11-01T00:00:00.000Z', appealDueAt: '2026-11-30T00:00:00.000Z' }) };
-  // DB 대신 cs_case 한 줄을 돌려주는 가짜 풀. 실제 DrizzleOpsFanCases가 SQL 매개변수·dueState·정렬을 맡는다
-  const fakeCasesDb = {
-    pool: {
-      query: async (sql: string) =>
-        sql.includes('from cs_case')
-          ? {
-              rows: [
-                {
-                  id: SELF_CASE,
-                  kind: 'INQUIRY',
-                  target_ref: 'inquiry-1',
-                  status: 'OPEN',
-                  category: 'ACCOUNT',
-                  progress_due_at: null,
-                  result_due_at: null,
-                  assignee: null,
-                  version: 1,
-                  created_at: '2026-12-01T00:00:00.000Z',
-                  resolved_at: null,
-                  result_note: null,
-                },
-              ],
-            }
-          : { rows: [] },
-    },
-  };
   const cases = new DrizzleOpsFanCases({
     database: fakeCasesDb as never,
     now: () => NOW,
@@ -206,6 +213,8 @@ beforeAll(async () => {
   wiredOrders = orders;
   wiredCases = cases;
   wiredQueue = { page: (ids, c, q) => queueFan.page(ids, c, q) };
+  wiredTickets = { page: (ids, q) => ticketFan.tickets.page(ids, q) };
+  wiredTransfers = { page: (ids, q) => ticketFan.transfers.page(ids, q) };
   svc = await createService({
     name: 'ops-svc',
     module: AppModule.register({ memory: true, adminAccounts: { identity: admins }, fanLookup: { accounts, orders, tickets: { page: (ids, q) => ticketFan.tickets.page(ids, q) }, transfers: { page: (ids, q) => ticketFan.transfers.page(ids, q) }, queue: { page: (ids, c, q) => queueFan.page(ids, c, q) }, cases } }),
@@ -286,47 +295,106 @@ describe('F-06-5 실제 원천 배선(가짜 gRPC·HTTP)', () => {
   });
 });
 
+/** 목록 원천 일부만 바꾼 두 번째 조립(나머지는 위 실제 어댑터 그대로) */
+async function wiredService(over: Partial<Pick<FanLookupModuleDeps, 'orders' | 'tickets' | 'transfers' | 'queue' | 'cases'>>) {
+  const guard = new FakeIdentity();
+  const one = await createService({
+    name: 'ops-svc',
+    module: AppModule.register({
+      memory: true,
+      adminAccounts: { identity: admins },
+      fanLookup: { accounts: wiredAccounts, orders: wiredOrders, tickets: wiredTickets, transfers: wiredTransfers, queue: wiredQueue, cases: wiredCases, ...over },
+    }),
+    env: { PEAKET_ENV: 'ci' },
+    clock: fakeClock({ now: NOW }),
+    adminAuthz: guard,
+  });
+  const me = guard.ops('cs_agent');
+  const read = async (path: string) => {
+    const r = await one.http.inject({ method: 'GET', url: `/v1/ops/fans/${A}/${path}`, headers: me });
+    return { status: r.statusCode, body: parse(r.payload), headers: r.headers };
+  };
+  return { one, read };
+}
+
+const LISTS = ['orders', 'tickets', 'transfers', `queue-entries?caseId=${SELF_CASE}`, 'cases'] as const;
+const nameOf = (body: Record<string, unknown>) => String(body.type ?? '').split('/').pop();
+
 describe('F-06-5 ⑪ 원천 하나가 끊긴 실제 배선', () => {
   test('F-06-5 ⑪ 세부 3 ticket-svc 대역 서버를 닫으면 실제 gRPC 어댑터를 거친 [티켓]만 503 fan-lookup-unavailable·Retry-After 1이고 [주문]은 200이다', async () => {
     const lone = await startFakeGrpc(ticketV1Ticket, 'peaket.ticket.v1', 'FanTicketQueryService', ticketHandlers);
     let loneOpen = true;
     const ticketFan = new GrpcTicketFan({ address: lone.address, internalToken: TOKEN, titles });
-    const guard = new FakeIdentity();
-    const one = await createService({
-      name: 'ops-svc',
-      module: AppModule.register({
-        memory: true,
-        adminAccounts: { identity: admins },
-        fanLookup: {
-          accounts: wiredAccounts,
-          orders: wiredOrders,
-          tickets: { page: (ids, q) => ticketFan.tickets.page(ids, q) },
-          transfers: { page: (ids, q) => ticketFan.transfers.page(ids, q) },
-          queue: wiredQueue,
-          cases: wiredCases,
-        },
-      }),
-      env: { PEAKET_ENV: 'ci' },
-      clock: fakeClock({ now: NOW }),
-      adminAuthz: guard,
-    });
+    const { one, read } = await wiredService({ tickets: { page: (ids, q) => ticketFan.tickets.page(ids, q) }, transfers: { page: (ids, q) => ticketFan.transfers.page(ids, q) } });
     try {
-      const me = guard.ops('cs_agent');
-      const read = async (path: string) => {
-        const r = await one.http.inject({ method: 'GET', url: `/v1/ops/fans/${A}/${path}`, headers: me });
-        return { status: r.statusCode, body: parse(r.payload), headers: r.headers };
-      };
       // 서버가 살아 있을 때는 같은 배선으로 200이다(아래 503이 배선 잘못이 아니다)
       expect((await read('tickets')).status).toBe(200);
 
       await lone.close();
       loneOpen = false;
       const down = await read('tickets');
-      expect([down.status, String(down.body.type ?? '').split('/').pop(), down.headers['retry-after']]).toEqual([503, 'fan-lookup-unavailable', '1']);
+      expect([down.status, nameOf(down.body), down.headers['retry-after']]).toEqual([503, 'fan-lookup-unavailable', '1']);
       expect(String(down.headers['cache-control'])).toContain('no-store');
       const orders = await read('orders');
       expect(orders.status).toBe(200);
       expect((orders.body.items as Record<string, unknown>[])[0]).toMatchObject({ orderId: 'order-1' });
+    } finally {
+      await one.close();
+      if (loneOpen) await lone.close();
+    }
+  });
+
+  test('F-06-5 ⑪ 세부 3 purchase-svc 대역 HTTP 서버를 닫으면 실제 HTTP 어댑터를 거친 [주문]만 503 fan-lookup-unavailable·Retry-After 1이고 다른 목록은 200이다', async () => {
+    const lone = await startFakeHttp(purchaseHandler);
+    let loneOpen = true;
+    const orders = new HttpPurchaseFanOrders(createExternalHttpClient({ provider: 'purchase-svc', baseUrl: lone.url, timeoutCapMs: 1_000 }), titles, TOKEN);
+    const { one, read } = await wiredService({ orders });
+    try {
+      expect((await read('orders')).status).toBe(200);
+
+      await lone.close();
+      loneOpen = false;
+      const statuses: Record<string, number> = {};
+      for (const path of LISTS) statuses[path] = (await read(path)).status;
+      expect(statuses).toEqual(Object.fromEntries(LISTS.map((p) => [p, p === 'orders' ? 503 : 200])));
+      const down = await read('orders');
+      expect([nameOf(down.body), down.headers['retry-after']]).toEqual(['fan-lookup-unavailable', '1']);
+    } finally {
+      await one.close();
+      if (loneOpen) await lone.close();
+    }
+  });
+
+  test('F-06-5 ⑪ 세부 3 core-svc 문의 대역 HTTP 서버를 닫으면 실제 HTTP 어댑터를 거친 [문의·건]만 503 fan-lookup-unavailable·Retry-After 1이고 다른 목록은 200이다', async () => {
+    // 계정 요약의 본인 확인 건(selfRequests)은 위 조립 그대로 두고 [문의·건] 목록의 문의 원천만 실제 HTTP 어댑터로 바꾼다.
+    // 운영 조립(wiring.ts)은 둘이 같은 core 원천을 쓰므로 core가 멈추면 요약부터 503이다(계획 '실패 확인' 덮지 않는 것)
+    const lone = await startFakeHttp((req) => {
+      const url = new URL(req.url ?? '/', 'http://x');
+      if (url.pathname === `/internal/v1/fans/${A}/inquiries` || url.pathname === `/internal/v1/fans/${B}/inquiries`) {
+        return { status: 200, body: { items: [{ inquiryId: 'inquiry-1', category: 'ACCOUNT', status: 'RECEIVED', caseId: SELF_CASE, createdAt: '2026-12-01T00:00:00.000Z' }] } };
+      }
+      return { status: 404, body: {} };
+    });
+    let loneOpen = true;
+    const cases = new DrizzleOpsFanCases({
+      // type-escape: 기존 가짜 풀(위 fakeCasesDb)을 그대로 쓴다. DrizzleOpsFanCases는 pool.query만 부른다 F-06-5
+      database: fakeCasesDb as never,
+      now: () => NOW,
+      inquiries: new HttpCoreFanInquiries(createExternalHttpClient({ provider: 'core-svc', baseUrl: lone.url, timeoutCapMs: 1_000 }), TOKEN),
+    });
+    const { one, read } = await wiredService({ cases });
+    try {
+      const before = await read('cases');
+      expect(before.status).toBe(200);
+      expect((before.body.items as Record<string, unknown>[])[0]).toMatchObject({ caseId: SELF_CASE });
+
+      await lone.close();
+      loneOpen = false;
+      const statuses: Record<string, number> = {};
+      for (const path of LISTS) statuses[path] = (await read(path)).status;
+      expect(statuses).toEqual(Object.fromEntries(LISTS.map((p) => [p, p === 'cases' ? 503 : 200])));
+      const down = await read('cases');
+      expect([nameOf(down.body), down.headers['retry-after']]).toEqual(['fan-lookup-unavailable', '1']);
     } finally {
       await one.close();
       if (loneOpen) await lone.close();

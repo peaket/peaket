@@ -50,3 +50,12 @@ test('F-06-5 ⑫ 세부 3 가린 값이 하나도 없는 살아 있는 계정은
     assert.deepEqual(revealStateOf(detail({ status, nameMasked: null, phoneMasked: null, emailMasked: null })), { enabled: false, reason: '열 수 있는 가린 값이 없습니다', retentionEnded: false }, status);
   }
 });
+
+// 시험 리뷰 TR-03: 열람이 410(retention-ended)을 받은 뒤에는 요약 응답이 살아 보여도 [열람]을 막는다. 두 번째 인자 gone = 서버가 410을 돌려줬다
+test('F-06-5 ⑫ 세부 5 열람이 410을 받은 뒤(gone = true)에는 가린 값이 있는 살아 있는 계정도 보존 끝 상태이고, gone = false면 첫 판단 그대로다', () => {
+  const ended = { enabled: false, reason: '탈퇴·보존 기간이 끝나 값을 지웠습니다', retentionEnded: true };
+  assert.deepEqual(revealStateOf(detail(), true), ended);
+  assert.deepEqual(revealStateOf(detail({ status: 'WITHDRAWAL_PENDING' }), true), ended);
+  assert.deepEqual(revealStateOf(detail({ nameMasked: null, phoneMasked: null, emailMasked: null }), true), ended);
+  assert.deepEqual(revealStateOf(detail(), false), { enabled: true, reason: null, retentionEnded: false });
+});

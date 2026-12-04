@@ -48,33 +48,32 @@ test('F-06-5 SCR066_ 깊은 주소(/customers/{accountId})가 라우터에 있�
 });
 
 // 2026-12-04 kind 확인 결함 K2(계획 F-06-5 '남은 몫 2026-12-04'): 보존 끝 계정의 [열람]이 까닭 없이 비활성이라 410 안내에 닿지 않았다.
-// 정본: d5 CMP-001 disabled-with-reason, 계획 F-06-5 §1 '화면'(410 안내). 켜짐·까닭 값은 model/reveal.test.mjs(⑫ 세부 1~3)가 본다.
-/** 계정 요약 [열람] 단추 하나의 JSX(onRevealAccount를 부르는 <button … </button>) */
-function accountRevealButton(src) {
-  const at = src.indexOf('onRevealAccount}');
-  assert.ok(at >= 0, '계정 요약 [열람] 단추(onClick={…onRevealAccount})가 없다');
-  const start = src.lastIndexOf('<button', at);
-  const end = src.indexOf('</button>', at);
-  assert.ok(start >= 0 && end > at, '계정 요약 [열람] 단추의 JSX를 찾지 못했다');
-  return src.slice(start, end);
-}
-
-test('F-06-5 ⑫ 세부 4 계정 요약 [열람]은 revealStateOf로 켜고, 막으면 aria-describedby·title로 까닭을 잇고, 보존 끝 안내(role=status)를 보이며, 열람이 410이면 요약 단추도 막는다', () => {
+// 정본: d5 CMP-001 disabled-with-reason, 계획 F-06-5 §1 '화면'(410 안내). 켜짐·까닭 값은 model/reveal.test.mjs(⑫ 세부 1~3·5)가,
+// 단추·안내의 접근성(aria-describedby가 가리키는 까닭 요소, role="status")은 account-reveal.test.mjs(⑫ 세부 6)가 그려서 본다.
+// 이 시험은 연결 화면이 그 부품과 값을 쓰는지만 본다(시험 리뷰 TR-03: 화면 안 다른 role="status"·어디든 있는 410 글자로 통과하지 않게 좁혔다).
+test('F-06-5 ⑫ 세부 4 계정 요약은 AccountReveal 부품 둘(단추·보존 끝 안내)에 revealStateOf 값을 넘기고, 열람이 410이면 켠 상태를 revealStateOf 둘째 인자로 넘겨 요약 단추를 막는다', () => {
   const connected = read('./ConnectedPage.tsx');
   assert.match(connected, /import \{[^}]*\brevealStateOf\b[^}]*\} from '\.\.\/model\/reveal'/);
-  assert.match(connected, /revealStateOf\(/);
-  // 가린 값 유무만 본 옛 조건은 남지 않는다(까닭 없는 비활성)
+  assert.match(connected, /import \{[^}]*\bAccountRevealButton\b[^}]*\} from '\.\/AccountReveal'/);
+  assert.match(connected, /import \{[^}]*\bRetentionNotice\b[^}]*\} from '\.\/AccountReveal'/);
+  const tagOf = (name) => {
+    const at = connected.indexOf(`<${name}`);
+    assert.ok(at >= 0, `<${name}>을 그리지 않는다`);
+    return connected.slice(at, connected.indexOf('/>', at));
+  };
+  assert.match(tagOf('AccountRevealButton'), /\bstate=\{/);
+  assert.match(tagOf('AccountRevealButton'), /\bonReveal=\{/);
+  assert.match(tagOf('RetentionNotice'), /\bstate=\{/);
+  // 가린 값 유무만 본 옛 조건(까닭 없는 비활성)은 남지 않는다
   assert.doesNotMatch(connected, /disabled=\{!hasMasked\}/);
-  const button = accountRevealButton(connected);
-  assert.match(button, /\bdisabled=\{/);
-  assert.match(button, /\baria-describedby=/);
-  assert.match(button, /\btitle=\{/);
-  // 보존 끝 안내: 요약 위의 상태 알림
-  const notice = connected.indexOf('retentionEnded');
-  assert.ok(notice >= 0, '보존 끝(retentionEnded) 안내가 없다');
-  assert.match(connected, /retentionEnded[\s\S]{0,600}role="status"/);
-  // 열람 응답이 410이면 대화상자에 그 글(role="alert", 기존 dialog.error)을 두고 요약 단추를 막는 상태를 남긴다
-  assert.match(connected, /status === 410/);
+  // 410: 열람 결과의 410 분기에서 켜는 상태 하나(useState)가 revealStateOf의 둘째 인자로 간다(부품 props로 넘기면 같은 이름)
+  const gone = /status === 410[\s\S]{0,300}?\bset([A-Z]\w*)\(true\)/.exec(connected);
+  assert.ok(gone, '열람 410 분기에서 켜는 상태가 없다');
+  const flag = gone[1][0].toLowerCase() + gone[1].slice(1);
+  assert.ok(connected.includes(`const [${flag}, set${gone[1]}] = useState`), `${flag} 상태(useState)가 없다`);
+  assert.match(connected, new RegExp(`revealStateOf\\([^()]*,\\s*(?:p\\.)?${flag}\\b`));
+  // 다른 계정을 열면 그 상태를 거둔다
+  assert.ok(connected.includes(`set${gone[1]}(false)`), `set${gone[1]}(false)가 없다`);
   // 410 상태는 화면 메모리에만 둔다
   assert.doesNotMatch(connected, /localStorage|sessionStorage|indexedDB/);
 });
