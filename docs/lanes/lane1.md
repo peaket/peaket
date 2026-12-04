@@ -5,6 +5,7 @@
 - **2026-11-18 갈래 다섯(ADR-0286)**: 배포 기반(BAT-075~085)·실시간 전파(BAT-052)·관측 나머지(BAT-245~275)는 갈래 4, 측정 창은 갈래 5, 구간 마무리(SEG)는 전체 감독으로 옮겼다. 갈래 1은 임계 경로(서비스 분리 → 관측 핵심 → 분석 → 사후 포렌식)만 한다. 진행 기록은 그대로 `docs/PROGRESS.md`다. 첫 바퀴 ADR 번호는 0287~0289(`docs/lanes/coord.md`).
 - **2026-11-26 F-11-2 동결 로컬(F-11-2)**: 표본 검토 마감 기록(`docs/review/measurements/F-11-2-bot-sample-review.md`)과 M3 블로그 초안(`docs/blog/m3-bot-evaluation.md`)을 썼다. 상태는 `절차 마감·판정 보류`이고, F-11-1 K6·F-11-3 시뮬레이터가 없어 수치를 주장하지 않는다. 원장 적재 주인·`PASSED_SAMPLE` 가림·중복 판정 재사용·BOT 근거 강제는 BOT-080 잔여와 소유자 결정으로 넘겼다. 새 시험 `tools/ci/f11-2-docs.test.mjs` 5/5, doc-check·lint·ledger·release-scope 통과. `freeze/lane1-F-11-2`에만 두고 develop·release에 합치지 않는다(ADR-0386).
 - 갈래 1의 정본 진행 기록은 `docs/PROGRESS.md`다(ADR-0190 결정 3). 이 파일은 마지막 상태만 짧게 남긴다.
+- **2026-12-04 CIFIX-3-2026-12-04(R-865)**: platform D-T34·ci-node 통합 단계 가림·찜 배지·web visual·seats 고침(가지 `feature/lane1-CIFIX-3-2026-12-04`, 초안 PR #80). OPEN[62] 대기, 남은 빨강은 CIFIX-4(`lane1-cleanup.md`).
 - **2026-12-04 CIFIX-2-2026-12-04(R-864)**: node 잡·tools-check 기존 빨강 고침(가지 `feature/lane1-CIFIX-2-2026-12-04`, 초안 PR #79). 남은 빨강은 CIFIX-3(`lane1-cleanup.md`).
 - **2026-12-04 CIFIX-2026-12-04(R-861)**: develop CI 빨강 일곱 갈래 고침(가지 `feature/lane1-CIFIX-2026-12-04`, 초안 PR #78). OPEN[60]·[61] 대기, 남은 빨강은 CIFIX-2(`lane1-cleanup.md`).
 - **2026-12-04 F-04-9 남은 몫(R-860, 일부 완료)**: 실물 Arrow 쓰기·세 엔진 시드 재현·5만 석 재구성·부하 시험 기록 변환·재구성 측정(가지 `feature/lane1-F-04-9`). FX-T2 ⑫ 압축 몸통은 OPEN[59] 대기. 다음 턴은 develop CI 고침, 그다음 F-01·F-04에서 T4 밖 남은 코드 몫(없으면 HALT). 넘긴 낮은 몫은 `lane1-cleanup.md`.
