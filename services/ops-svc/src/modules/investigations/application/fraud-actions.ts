@@ -23,6 +23,7 @@ import { bareProblem, asBareProblem } from './bare-problem.js';
 import { addBusinessDays, weekendOnlyCalendar, type ApprovalFailureCases, type BusinessCalendar } from '../../cases/index.js';
 import { FRAUD_RESTRICTION_REASON_CODE, FraudApprovalConflictError, FraudCaseConflictError } from '../domain/ports.js';
 import type {
+  AccountRestrictionCopy,
   CaseAuditRecord,
   FraudAppealAccounts,
   FraudAppealCopies,
@@ -605,7 +606,7 @@ export class FraudActions {
       for (const p of plans) {
         let state: FraudRestrictionState;
         if (p.reuse) {
-          // 다시 실행(T16): 판을 올리지 않고 같은 판으로 보낼 사본을 다시 넣는다
+          // 다시 실행(T16): 행을 다시 쓰지 않고 계정의 효력 제한을 계정의 가장 큰 판(올리지 않음)으로 다시 넣는다(ADR-0422 결정 1·7)
           state = (this.d.restrictionDispatch ? await this.d.restrictionRows?.requeue?.(p.restrictionId, nowMs) : undefined) ?? p.reuse;
         } else {
           // 보낼 사본이 조립되면 제한 행과 queue·purchase 보낼 사본 둘이 한 트랜잭션에 남는다(ADR-0415)
@@ -622,7 +623,8 @@ export class FraudActions {
   }
 
   /**
-   * 풀기: 그 승인의 행이 있는 계정은 같은 판으로 다시 넣고(T16), 없는 계정은 identity 풀기 → LIFTED 행(판 +1)·보낼 사본 차례 그대로다(ADR-0422 결정 1)
+   * 풀기: 그 승인의 행이 있는 계정은 판을 올리지 않고 다시 넣고(T16), 없는 계정은 identity 풀기 → LIFTED 행(판 = 계정의 가장 큰 판 + 1)·보낼 사본 차례 그대로다
+   * (ADR-0422 결정 1·7. 보낼 사본은 남은 효력 제한이 있으면 그 제한이다)
    */
   async #executeLift(r: FraudApprovalRecord, targetAccounts: readonly string[], actedBy: string, nowMs: number): Promise<RestrictionExecution> {
     const restrictions = this.executions.get(r.approvalId)?.restrictions ?? new Map<string, { restrictionId: string; version: number }>();
@@ -644,7 +646,7 @@ export class FraudActions {
         const restrictionId = row?.restrictionId ?? prior?.restrictionId ?? randomUUID();
         const version = row?.version ?? prior?.version ?? 1;
         await this.d.restrictions.identity.lift({ accountId: a, caseId: r.caseId, version });
-        // 행을 LIFTED(판 +1)로 바꾸는 트랜잭션에 LIFTED 보낼 사본 둘을 넣는다(ADR-0415)
+        // 행을 LIFTED로 바꾸는 트랜잭션에 계정 사본 둘을 넣는다(ADR-0415, ADR-0422 결정 7)
         const lifted = await this.d.restrictionRows?.lift({ accountId: a, caseId: r.caseId, restrictionId, version: version + 1, actedBy, nowMs, approvalId: r.approvalId });
         const v = lifted?.version ?? version + 1;
         restrictions.set(a, { restrictionId, version: v });
@@ -677,13 +679,29 @@ export class FraudActions {
     }
     try {
       for (const [accountId, a] of applied) {
-        const copy = { accountId, caseId, restrictionId: a.restrictionId, state, version: a.version, untilMs: a.untilMs };
+        // 행을 읽는 저장소면 계정 사본(효력 제한, 없으면 그 행의 LIFTED·계정의 가장 큰 판)을 싣는다(ADR-0422 결정 7)
+        const c = await this.#accountCopy(accountId, a.restrictionId, nowMs);
+        const copy = c
+          ? { accountId, caseId, restrictionId: c.restrictionId, state: c.state, version: c.version, untilMs: c.state === 'ACTIVE' ? c.endsAtMs : nowMs }
+          : { accountId, caseId, restrictionId: a.restrictionId, state, version: a.version, untilMs: a.untilMs };
         await this.d.restrictions!.queue.set(copy);
         await this.d.restrictions!.purchase.set(copy);
       }
       return 'done';
     } catch {
       return 'failed';
+    }
+  }
+
+  /**
+   * 그 계정의 지금 사본(ADR-0422 결정 7): 효력 제한, 없으면 restrictionId 행의 LIFTED. 판은 계정의 가장 큰 판.
+   * 행을 읽지 못하는 저장소이거나 읽기가 실패하면 undefined(부르는 쪽이 승인의 행 값을 쓴다)
+   */
+  async #accountCopy(accountId: string, restrictionId: string, nowMs: number): Promise<AccountRestrictionCopy | undefined> {
+    try {
+      return await this.d.restrictionRows?.accountCopyOf?.({ accountId, restrictionId, nowMs });
+    } catch {
+      return undefined;
     }
   }
 
@@ -759,7 +777,13 @@ export class FraudActions {
     if (!out.ok) return 'conflict';
     // 여기부터 커밋 뒤에 한 번만 한다(다시 하지 않는다)
     for (const [accountId, a] of o.applied) {
-      await this.#sendRestrictionView({ accountId, restrictionId: a.restrictionId, state: r.action === 'RESTRICT' ? 'ACTIVE' : 'LIFTED', version: a.version, untilMs: a.untilMs, nowMs, row: a.state });
+      // 화면용 사본은 집행 사본과 같은 효력 제한·같은 판이다(ADR-0422 결정 7 '화면용 사본')
+      const copy = await this.#accountCopy(accountId, a.restrictionId, nowMs);
+      await this.#sendRestrictionView(
+        copy
+          ? { accountId, restrictionId: copy.restrictionId, state: copy.state, version: copy.version, untilMs: copy.endsAtMs, nowMs, row: copy }
+          : { accountId, restrictionId: a.restrictionId, state: r.action === 'RESTRICT' ? 'ACTIVE' : 'LIFTED', version: a.version, untilMs: a.untilMs, nowMs, row: a.state },
+      );
     }
     if (r.action === 'RESTRICT') {
       await this.#writeActionCopies({ c: next, version: next.version, accounts, targets: r.targets, results: this.executions.get(r.approvalId)?.results ?? [], restrictedUntilMs: r.restrictionEndsAtMs ?? null });
@@ -1232,9 +1256,16 @@ export class FraudActions {
     const rows = await this.d.restrictionRows.listActive(nowMs);
     let resent = 0;
     let failed = 0;
+    // 행을 읽는 저장소면 계정마다 효력 제한 하나를 계정의 가장 큰 판(올리지 않음)으로 보낸다(ADR-0422 결정 7)
+    const seen = new Set<string>();
     for (const r of rows) {
+      if (seen.has(r.accountId)) continue;
       try {
-        const copy = { accountId: r.accountId, caseId: r.caseId, restrictionId: r.restrictionId, state: 'ACTIVE' as const, version: r.version, untilMs: r.untilMs };
+        const c = await this.#accountCopy(r.accountId, r.restrictionId, nowMs);
+        if (c) seen.add(r.accountId);
+        const copy = c
+          ? { accountId: r.accountId, caseId: r.caseId, restrictionId: c.restrictionId, state: c.state, version: c.version, untilMs: c.state === 'ACTIVE' ? c.endsAtMs : nowMs }
+          : { accountId: r.accountId, caseId: r.caseId, restrictionId: r.restrictionId, state: 'ACTIVE' as const, version: r.version, untilMs: r.untilMs };
         await this.d.restrictions!.queue.set(copy);
         await this.d.restrictions!.purchase.set(copy);
         resent += 1;

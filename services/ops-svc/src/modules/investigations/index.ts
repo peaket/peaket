@@ -188,6 +188,8 @@ export { DrizzleFraudApprovalStore } from './adapters/db/drizzle-fraud-approval-
 export { DrizzleFraudRestrictions } from './adapters/db/drizzle-fraud-restrictions.js';
 export { MemoryFraudRestrictions } from './adapters/memory-fraud-restrictions.js';
 export { RESTRICTION_COPY_TARGETS } from './domain/ports.js';
+// 겹친 제한의 계정 잠금 열쇠·효력 제한 고르기(ADR-0422 결정 7)
+export { BOOKING_RESTRICTION_LOCK_NAMESPACE, bookingRestrictionLockKey, effectiveRestriction, type AccountRestrictionCopy } from './domain/ports.js';
 export {
   BOOKING_RESTRICTION_DISPATCH_FAILED_ALERT,
   RESTRICTION_DISPATCH_BATCH,

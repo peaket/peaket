@@ -268,6 +268,47 @@ export interface FraudRestrictionState {
 /** 부정 예매 이용 제한의 사유 코드(booking_restriction.reason_code, docs/data.md §3) */
 export const FRAUD_RESTRICTION_REASON_CODE = 'FRAUD';
 
+/** 계정 제한 행을 쓰는 트랜잭션의 계정 잠금 이름공간(ADR-0422 결정 7 '잠금 열쇠', ops-svc `ops.<이름공간>:<ID>` 규칙) */
+export const BOOKING_RESTRICTION_LOCK_NAMESPACE = 'ops.booking-restriction';
+
+/** 계정 잠금 열쇠 글 `ops.booking-restriction:{계정 ID 소문자}`. DB 판은 이 글로 `pg_advisory_xact_lock(hashtextextended(<열쇠 글>, 0))`을 잡는다 */
+export function bookingRestrictionLockKey(accountId: string): string {
+  return `${BOOKING_RESTRICTION_LOCK_NAMESPACE}:${accountId.toLowerCase()}`;
+}
+
+/**
+ * 효력 제한 고르기(ADR-0422 결정 7 '사본에 싣는 것'): ACTIVE이고 끝 > 지금인 행 가운데 끝이 가장 늦은 것, 같으면 사유 FRAUD, 그다음 판이 큰 것.
+ * 끝이 지금과 같은 행은 끝난 것이다. 없으면 undefined
+ */
+export function effectiveRestriction<T extends { readonly status: string; readonly endsAtMs: number; readonly reasonCode: string; readonly version: number }>(rows: readonly T[], nowMs: number): T | undefined {
+  let best: T | undefined;
+  for (const r of rows) {
+    if (r.status !== 'ACTIVE' || r.endsAtMs <= nowMs) continue;
+    if (!best) {
+      best = r;
+      continue;
+    }
+    const byEnd = r.endsAtMs - best.endsAtMs;
+    const byReason = Number(r.reasonCode === FRAUD_RESTRICTION_REASON_CODE) - Number(best.reasonCode === FRAUD_RESTRICTION_REASON_CODE);
+    if (byEnd > 0 || (byEnd === 0 && (byReason > 0 || (byReason === 0 && r.version > best.version)))) best = r;
+  }
+  return best;
+}
+
+/**
+ * 계정 사본(집행 사본·화면용 사본)에 실을 것(ADR-0422 결정 7): 그 계정의 효력 제한(ACTIVE)이고, 없으면 기준 행(방금 쓴 행)의 LIFTED다.
+ * 제한 ID·사유·시작·끝·소명 기한은 그 행의 값, 판은 그 계정 모든 행의 가장 큰 판이다
+ */
+export interface AccountRestrictionCopy {
+  readonly restrictionId: string;
+  readonly reasonCode: string;
+  readonly state: 'ACTIVE' | 'LIFTED';
+  readonly startsAtMs: number;
+  readonly endsAtMs: number;
+  readonly appealDueAtMs: number;
+  readonly version: number;
+}
+
 /** 승인 하나가 쓴 예매 제한 행(ops 0060 booking_restriction.approval_id, ADR-0422 결정 1). 마무리·다시 실행이 DB에서 읽는다 */
 export interface RestrictionRowOfApproval extends FraudRestrictionState {
   readonly accountId: string;
@@ -282,6 +323,8 @@ export interface FraudRestrictionRows {
   /**
    * nowMs: 보낼 사본(ops 0057)을 함께 쓰는 저장소가 다음 시각에 쓰는 앱 시계(없으면 지금).
    * approvalId: 이 행을 쓴 승인(ops 0060). 마무리가 그 승인의 행을 찾고, 다시 실행이 같은 제한 ID·판을 쓴다(ADR-0422 결정 1)
+   * 걸기·풀기는 계정 잠금 안에서 판을 그 계정 모든 행의 가장 큰 판 + 1로 쓰고(걸기는 미리 본 판과 큰 쪽), 보낼 사본에는 계정 사본(효력 제한, 없으면 방금 쓴 행의 LIFTED)을
+   * 방금 쓴 행의 판으로 싣는다(ADR-0422 결정 7). 같은 제한 ID의 다시 쓰기(재시도)는 판을 그대로 둔다
    */
   restrict(i: { accountId: string; caseId: string; restrictionId: string; version: number; untilMs: number; actedBy: string; nowMs?: number; approvalId?: string }): Promise<FraudRestrictionState>;
   lift(i: { accountId: string; caseId: string; restrictionId: string; version: number; actedBy: string; nowMs?: number; approvalId?: string }): Promise<FraudRestrictionState>;
@@ -294,10 +337,12 @@ export interface FraudRestrictionRows {
   /** 승인 하나가 쓴 제한 행(ops 0060 approval_id). 계정 차례 */
   rowsOfApproval?(approvalId: string): Promise<readonly RestrictionRowOfApproval[]>;
   /**
-   * 그 제한 행의 지금 상태·판으로 보낼 사본 둘을 다시 넣는다(다시 실행 T16, ADR-0422 결정 1). 판은 올리지 않는다. 더 큰 판의 행은 건드리지 않는다.
-   * 행이 없으면 undefined
+   * 다시 실행(T16)의 다시 넣기(ADR-0422 결정 1·7): 그 행을 다시 쓰지 않고, 그 계정의 지금 효력 제한(없으면 그 행의 LIFTED)을 계정의 가장 큰 판으로
+   * 보낼 사본 둘에 다시 넣는다. 판은 올리지 않는다. 돌려주는 판은 그 사본의 판(계정의 가장 큰 판)이다. 행이 없으면 undefined
    */
   requeue?(restrictionId: string, nowMs: number): Promise<FraudRestrictionState | undefined>;
+  /** 그 계정의 지금 사본(효력 제한, 없으면 restrictionId 행의 LIFTED)과 계정의 가장 큰 판(ADR-0422 결정 7). 화면용 사본과 보낼 사본 없는 조립의 직접 보내기가 쓴다 */
+  accountCopyOf?(i: { accountId: string; restrictionId: string; nowMs: number }): Promise<AccountRestrictionCopy | undefined>;
   /**
    * 아직 끝나지 않은 ACTIVE 제한 전부(10분 [가정]마다 집행 사본을 다시 보내는 작업용, docs/data.md `q:rst`·`Q-T59 ⑤`).
    * 사본이 장애 전환으로 사라져도 이 목록에서 다시 세운다.

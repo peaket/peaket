@@ -6,7 +6,9 @@
 //   부르지 않는다) 두 곳 반영 뒤 Done이다. 반영을 기다리면 EXECUTING이고 FraudActions.settleRestrictionExecutions가 같은 마무리를 부른다(ADR-0422 결정 1).
 //   실행 때 그새 생긴 ACTIVE 제한이 있으면 새 제한 없이 DONE이고 건을 같은 메모로 해결한다. 반려도 cs_lead만 하고 제한 없이 건을 해결한다.
 // - 소명(풀기): 사유 ABUSE 제한의 소명을 계정 → 끝남 → 기한 차례로 대조해 SUBMITTED면 풀기 승인 업무(reason_code APPEAL, 대상 = 소명 ID)를 하나 만든다.
-//   cs_lead가 승인하면 LIFTED(판 + 1)로 두 곳에서 풀린 뒤 Done이고 소명 건을 해결한다. 반려하면 제한을 두고 소명 건을 해결한다.
+//   cs_lead가 승인하면 LIFTED(판 = 계정의 가장 큰 판 + 1)로 두 곳에서 풀린 뒤 Done이고 소명 건을 해결한다. 반려하면 제한을 두고 소명 건을 해결한다.
+// - 겹친 제한(ADR-0422 결정 7, 구현 리뷰 IR-02): 남용 제한 쓰기는 저장소가 계정 잠금 안에서 활성 검사와 함께 하고(그새 생긴 ACTIVE 제한이 있으면 쓰지 않는다),
+//   집행 사본·화면용 사본은 그 계정의 효력 제한(남은 FRAUD 제한 등)을 계정의 가장 큰 판으로 싣는다.
 // - Done의 차례: 건 해결(이미 해결됐으면 그대로) → 승인 DONE(비교 뒤 바꾸기, 한 번만) → 커밋 뒤 화면용 사본·실행 실패 건 닫기(한 번만, 실패는 경고만).
 //   건 해결이 실패하면 승인은 EXECUTING에 남아 다음 마무리가 다시 한다.
 import { randomUUID } from 'node:crypto';
@@ -28,6 +30,7 @@ import {
   type BookingRestrictionReason,
 } from '../domain/abuse-restriction.js';
 import type {
+  AccountRestrictionCopy,
   FraudAppealAccounts,
   FraudBookingRestrictionView,
   FraudRestrictionCopies,
@@ -264,6 +267,8 @@ export class AbuseRestrictions {
           approvalId: r.approvalId,
           nowMs,
         });
+        // 위 검사 뒤 쓰기 전에 다른 제한이 커밋됐다: 저장소가 같은 계정 잠금 안의 검사로 쓰지 않았다(ADR-0422 결정 7)
+        if (!row) return { kind: 'noop', note: ALREADY_RESTRICTED_NOTE };
       } else {
         const active = (await this.d.rows.activeOfAccount(r.targetAccountId, nowMs)).find((x) => x.reasonCode === ABUSE_RESTRICTION_REASON_CODE);
         // 풀 남용 제한이 없다(끝났거나 이미 풀림): 소명 건만 닫는다
@@ -279,7 +284,7 @@ export class AbuseRestrictions {
   }
 
   async #deliver(row: RestrictionRowOfApproval, nowMs: number): Promise<Outcome> {
-    const state = row.status === 'ACTIVE' ? 'ACTIVE' : 'LIFTED';
+    const state: 'ACTIVE' | 'LIFTED' = row.status === 'ACTIVE' ? 'ACTIVE' : 'LIFTED';
     if (this.d.restrictionDispatch) {
       try {
         return (await this.d.restrictionDispatch.sendAccount(row.accountId, row.version, nowMs)) ? 'done' : 'waiting';
@@ -289,7 +294,11 @@ export class AbuseRestrictions {
       }
     }
     try {
-      const copy = { accountId: row.accountId, restrictionId: row.restrictionId, state, version: row.version, untilMs: state === 'ACTIVE' ? row.untilMs : nowMs } as const;
+      // 행을 읽는 저장소면 계정 사본(효력 제한, 없으면 이 행의 LIFTED·계정의 가장 큰 판)을 싣는다(ADR-0422 결정 7)
+      const c = await this.#accountCopy(row, nowMs);
+      const copy = c
+        ? { accountId: row.accountId, restrictionId: c.restrictionId, state: c.state, version: c.version, untilMs: c.state === 'ACTIVE' ? c.endsAtMs : nowMs }
+        : { accountId: row.accountId, restrictionId: row.restrictionId, state, version: row.version, untilMs: state === 'ACTIVE' ? row.untilMs : nowMs };
       await this.d.copies.queue.set(copy);
       await this.d.copies.purchase.set(copy);
       return 'done';
@@ -329,21 +338,38 @@ export class AbuseRestrictions {
     if (open) await this.d.cases.resolveAsSystem(open.caseId, note, nowMs);
   }
 
-  /** 화면용 사본(core sup:rst, SCR-002·017·042의 '예매 제한 중'·소명 기한). 실패해도 Done은 그대로다 */
+  /** 그 계정의 지금 사본(효력 제한, 없으면 이 행의 LIFTED, 판은 계정의 가장 큰 판, ADR-0422 결정 7). 읽지 못하면 undefined */
+  async #accountCopy(row: RestrictionRowOfApproval, nowMs: number): Promise<AccountRestrictionCopy | undefined> {
+    try {
+      return await this.d.rows.accountCopyOf?.({ accountId: row.accountId, restrictionId: row.restrictionId, nowMs });
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * 화면용 사본(core sup:rst, SCR-002·017·042의 '예매 제한 중'·소명 기한). 집행 사본과 같은 효력 제한·같은 판이다(ADR-0422 결정 7 '화면용 사본').
+   * 실패해도 Done은 그대로다
+   */
   async #sendView(row: RestrictionRowOfApproval, nowMs: number): Promise<void> {
     const view = this.d.copies.view;
     if (!view) return;
     try {
-      await view.set({
-        accountId: row.accountId,
-        restrictionId: row.restrictionId,
-        reasonCode: row.reasonCode ?? ABUSE_RESTRICTION_REASON_CODE,
-        state: row.status === 'ACTIVE' ? 'ACTIVE' : 'LIFTED',
-        startsAtMs: row.startsAtMs ?? nowMs,
-        endsAtMs: row.endsAtMs ?? row.untilMs,
-        appealDueAtMs: row.appealDueAtMs ?? nowMs + ABUSE_APPEAL_DAYS * DAY,
-        version: row.version,
-      });
+      const c = await this.#accountCopy(row, nowMs);
+      await view.set(
+        c
+          ? { accountId: row.accountId, restrictionId: c.restrictionId, reasonCode: c.reasonCode, state: c.state, startsAtMs: c.startsAtMs, endsAtMs: c.endsAtMs, appealDueAtMs: c.appealDueAtMs, version: c.version }
+          : {
+              accountId: row.accountId,
+              restrictionId: row.restrictionId,
+              reasonCode: row.reasonCode ?? ABUSE_RESTRICTION_REASON_CODE,
+              state: row.status === 'ACTIVE' ? 'ACTIVE' : 'LIFTED',
+              startsAtMs: row.startsAtMs ?? nowMs,
+              endsAtMs: row.endsAtMs ?? row.untilMs,
+              appealDueAtMs: row.appealDueAtMs ?? nowMs + ABUSE_APPEAL_DAYS * DAY,
+              version: row.version,
+            },
+      );
     } catch (err) {
       this.d.log?.warn({ event: 'abuse-restriction-view-failed', err: err instanceof Error ? err.name : 'unknown' }, '남용 제한 화면용 사본을 보내지 못했다');
     }

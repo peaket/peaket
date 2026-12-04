@@ -5,10 +5,15 @@
 // 계정·받는 곳마다 한 행이고 판이 같거나 클 때만 바꿔 넣는다. 잡기는 앱 시계($now)로 FOR UPDATE SKIP LOCKED, 결과 적기는 판이 그대로일 때만 한다.
 // F-06-4 남은 몫(ADR-0422, ops 0060): 행에 쓴 승인(approval_id)을 적어 마무리·다시 실행이 그 승인의 행을 찾는다.
 // 보낼 사본 행의 반영 실패 경보 열쇠(failed_alert_key)는 결과 적기만 바꾸고, 새 판을 넣어도 그대로 둔다.
+// 겹친 제한(ADR-0422 결정 7, 구현 리뷰 IR-02): 계정 제한 행을 쓰는 트랜잭션은 첫 문장으로 계정 잠금(pg_advisory_xact_lock)을 잡고, 판은 그 계정 모든 행의 가장 큰 판 + 1(풀기 포함)이다.
+// 보낼 사본에는 쓰기 뒤의 효력 제한(끝나지 않은 ACTIVE 가운데 끝이 가장 늦은 것, 같으면 FRAUD, 그다음 판)을 방금 쓴 행의 판으로 싣고, 없으면 방금 쓴 행의 LIFTED다.
+// 다시 세우기·다시 넣기(requeue)는 효력 제한을 계정의 가장 큰 판으로(올리지 않고) 넣는다.
 import { sql, type SQL } from 'drizzle-orm';
 import type { Database, DbTransaction } from '@peaket/platform';
 import {
   FRAUD_RESTRICTION_REASON_CODE,
+  bookingRestrictionLockKey,
+  type AccountRestrictionCopy,
   type FraudRestrictionOutbox,
   type FraudRestrictionRows,
   type FraudRestrictionState,
@@ -90,6 +95,39 @@ async function enqueueCopies(ex: Executor, v: { accountId: string; restrictionId
 
 const ofApproval = (r: any): RestrictionRowOfApproval => ({ accountId: r.account_id, caseId: r.fraud_case_id ?? null, restrictionId: r.id, status: r.status, untilMs: new Date(r.ends_at).getTime(), ...stateOf(r) });
 const ROW_COLUMNS = sql`id, account_id, fraud_case_id, reason_code, starts_at, ends_at, appeal_due_at, status, version`;
+/** 효력 제한 차례: 끝이 가장 늦은 것, 같으면 사유 FRAUD, 그다음 판이 큰 것(ADR-0422 결정 7) */
+const EFFECTIVE_ORDER = sql`ends_at desc, (reason_code = ${FRAUD_RESTRICTION_REASON_CODE}) desc, version desc`;
+
+/** 그 계정의 제한 행 쓰기를 차례 세우는 트랜잭션 잠금. 트랜잭션의 첫 문장으로 잡는다(ADR-0422 결정 7 '잠금 열쇠') */
+async function lockAccount(tx: Executor, accountId: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${bookingRestrictionLockKey(accountId)}, 0))`);
+}
+
+/** 그 계정 모든 행(사유·상태 무관)의 가장 큰 판. 행이 없으면 0 */
+async function accountMaxVersion(ex: Executor, accountId: string): Promise<number> {
+  return Number(rowsOf(await ex.execute(sql`select coalesce(max(version), 0) as version from booking_restriction where account_id = ${accountId}::uuid`))[0]?.version ?? 0);
+}
+
+/** 그 계정의 효력 제한 행(끝 > 지금인 ACTIVE 가운데 EFFECTIVE_ORDER 첫째). 없으면 undefined */
+async function effectiveOf(ex: Executor, accountId: string, nowMs: number): Promise<any | undefined> {
+  return rowsOf(
+    await ex.execute(sql`
+      select ${ROW_COLUMNS} from booking_restriction
+       where account_id = ${accountId}::uuid and status = 'ACTIVE' and ends_at > ${new Date(nowMs)}::timestamptz
+       order by ${EFFECTIVE_ORDER} limit 1`),
+  )[0];
+}
+
+/** 쓰기 뒤의 계정 사본을 보낼 사본 둘에 넣는다: 효력 제한이 있으면 그 제한 ACTIVE·그 끝, 없으면 기준 행의 LIFTED·지금. 판은 version(ADR-0422 결정 7) */
+async function enqueueAccountCopy(ex: Executor, v: { accountId: string; restrictionId: string; version: number; nowMs: number }): Promise<void> {
+  const eff = await effectiveOf(ex, v.accountId, v.nowMs);
+  await enqueueCopies(
+    ex,
+    eff
+      ? { accountId: v.accountId, restrictionId: eff.id, state: 'ACTIVE', endsAt: new Date(eff.ends_at), version: v.version, nowMs: v.nowMs }
+      : { accountId: v.accountId, restrictionId: v.restrictionId, state: 'LIFTED', endsAt: new Date(v.nowMs), version: v.version, nowMs: v.nowMs },
+  );
+}
 
 export class DrizzleFraudRestrictions implements FraudRestrictionRows, FraudRestrictionOutbox, AbuseRestrictionRows {
   constructor(private readonly database: Database) {}
@@ -102,7 +140,8 @@ export class DrizzleFraudRestrictions implements FraudRestrictionRows, FraudRest
          where account_id = ${i.accountId}::uuid and fraud_case_id = ${i.caseId}::uuid
          order by version desc limit 1`),
     )[0] as { id: string; version: string | number; status: string } | undefined;
-    if (existing?.status === 'ACTIVE') return existing.id === i.restrictionId ? Number(existing.version) : Number(existing.version) + 1;
+    // 같은 제한 ID의 다시 쓰기(재시도)는 판을 그대로 둔다. 그 밖(새 걸기·다시 걸기)은 계정의 가장 큰 판 + 1(ADR-0422 결정 7)
+    if (existing?.status === 'ACTIVE' && existing.id === i.restrictionId) return Number(existing.version);
     const max = rowsOf(await this.database.db.execute(sql`select coalesce(max(version), 0) as version from booking_restriction where account_id = ${i.accountId}::uuid`))[0];
     return Math.max(Number(max?.version ?? 0) + 1, i.version);
   }
@@ -110,9 +149,10 @@ export class DrizzleFraudRestrictions implements FraudRestrictionRows, FraudRest
   async restrict(i: { accountId: string; caseId: string; restrictionId: string; version: number; untilMs: number; actedBy: string; nowMs?: number; approvalId?: string }): Promise<FraudRestrictionState> {
     const nowMs = i.nowMs ?? Date.now();
     return this.database.transaction(async (tx) => {
+      await lockAccount(tx, i.accountId);
       const row = await this.#restrictIn(tx, i);
-      // 제한 행과 같은 트랜잭션에 보낼 사본 둘(ADR-0415). 함께 커밋되거나 함께 없다
-      await enqueueCopies(tx, { accountId: row.account_id, restrictionId: row.id, state: 'ACTIVE', endsAt: new Date(row.ends_at), version: Number(row.version), nowMs });
+      // 제한 행과 같은 트랜잭션에 보낼 사본 둘(ADR-0415). 함께 커밋되거나 함께 없다. 싣는 것은 계정의 효력 제한(ADR-0422 결정 7)
+      await enqueueAccountCopy(tx, { accountId: row.account_id, restrictionId: row.id, version: Number(row.version), nowMs });
       return stateOf(row);
     });
   }
@@ -136,7 +176,8 @@ export class DrizzleFraudRestrictions implements FraudRestrictionRows, FraudRest
         `);
         return rowsOf(updated)[0];
       }
-      const next = Number(row.version) + 1;
+      // 다시 걸기: 계정의 가장 큰 판 + 1(미리 본 판과 큰 쪽, ADR-0422 결정 7)
+      const next = Math.max((await accountMaxVersion(tx, i.accountId)) + 1, i.version);
       const updated = await tx.execute(sql`
         update booking_restriction set id = ${i.restrictionId}::uuid, ends_at = ${new Date(i.untilMs)},
           appeal_due_at = ${new Date(i.untilMs)}::timestamptz + interval '1 day', version = ${next}, confirmed_by = ${i.actedBy}::uuid,
@@ -146,8 +187,7 @@ export class DrizzleFraudRestrictions implements FraudRestrictionRows, FraudRest
       `);
       return rowsOf(updated)[0];
     }
-    const max = await tx.execute(sql`select coalesce(max(version), 0) as version from booking_restriction where account_id = ${i.accountId}::uuid`);
-    const version = Math.max(Number(rowsOf(max)[0]?.version ?? 0) + 1, i.version);
+    const version = Math.max((await accountMaxVersion(tx, i.accountId)) + 1, i.version);
     const inserted = await tx.execute(sql`
       insert into booking_restriction (id, account_id, reason_code, fraud_case_id, confirmed_by, starts_at, ends_at, appeal_due_at, status, version, approval_id)
       values (${i.restrictionId}::uuid, ${i.accountId}::uuid, ${FRAUD_RESTRICTION_REASON_CODE}, ${i.caseId}::uuid, ${i.actedBy}::uuid, now(), ${new Date(i.untilMs)}, now() + interval '1 day', 'ACTIVE', ${version}, ${approval}::uuid)
@@ -161,17 +201,20 @@ export class DrizzleFraudRestrictions implements FraudRestrictionRows, FraudRest
   async lift(i: { accountId: string; caseId: string; restrictionId: string; version: number; actedBy: string; nowMs?: number; approvalId?: string }): Promise<FraudRestrictionState> {
     const nowMs = i.nowMs ?? Date.now();
     return this.database.transaction(async (tx) => {
+      await lockAccount(tx, i.accountId);
+      // 풀기도 계정의 가장 큰 판 + 1이다(행 판 + 1이 아니다, ADR-0422 결정 7)
+      const next = (await accountMaxVersion(tx, i.accountId)) + 1;
       const rows = rowsOf(
         await tx.execute(sql`
-          update booking_restriction set status = 'LIFTED', version = version + 1, approval_id = coalesce(${i.approvalId ?? null}::uuid, approval_id)
+          update booking_restriction set status = 'LIFTED', version = ${next}, approval_id = coalesce(${i.approvalId ?? null}::uuid, approval_id)
           where id = ${i.restrictionId}::uuid and account_id = ${i.accountId}::uuid and fraud_case_id = ${i.caseId}::uuid and status = 'ACTIVE'
           ${RETURNING}
         `),
       );
       // 이미 풀린 행이면(재시도) 실린 값이 없다. 판은 요청 값을 그대로 돌려주고 보낼 사본도 더하지 않는다(앞선 풀기가 넣었다)
       if (!rows[0]) return { version: i.version };
-      // 행을 LIFTED(판 +1)로 바꾸는 트랜잭션에 LIFTED 보낼 사본 둘(끝 시각 = 푼 시각, ADR-0415)
-      await enqueueCopies(tx, { accountId: rows[0].account_id, restrictionId: rows[0].id, state: 'LIFTED', endsAt: new Date(nowMs), version: Number(rows[0].version), nowMs });
+      // 같은 트랜잭션에 계정 사본 둘: 남은 효력 제한이 있으면 그 제한 ACTIVE, 없으면 이 행의 LIFTED(끝 시각 = 푼 시각). 판은 이 행의 판
+      await enqueueAccountCopy(tx, { accountId: rows[0].account_id, restrictionId: rows[0].id, version: next, nowMs });
       return stateOf(rows[0]);
     });
   }
@@ -206,38 +249,53 @@ export class DrizzleFraudRestrictions implements FraudRestrictionRows, FraudRest
 
   // ---- 사람 확인 남용 제한(사유 ABUSE, ops 0060, ADR-0422 결정 4) ----
 
-  /** 사유 ABUSE 행(판 = 계정의 가장 큰 판 + 1, 시각은 앱 시계)과 보낼 사본 둘을 한 트랜잭션에 쓴다. 사건이 없어 fraud_case_id는 비운다 */
-  async restrictAbuse(i: { accountId: string; restrictionId: string; startsAtMs: number; endsAtMs: number; appealDueAtMs: number; confirmedBy: string; approvalId: string; nowMs: number }): Promise<RestrictionRowOfApproval> {
+  /**
+   * 사유 ABUSE 행(판 = 계정의 가장 큰 판 + 1, 시각은 앱 시계)과 보낼 사본 둘을 계정 잠금 안 한 트랜잭션에 쓴다. 사건이 없어 fraud_case_id는 비운다.
+   * 같은 잠금 안에서 그 계정에 끝나지 않은 ACTIVE 행(사유 무관)이 있으면 쓰지 않고 undefined다(ADR-0422 결정 4·7)
+   */
+  async restrictAbuse(i: { accountId: string; restrictionId: string; startsAtMs: number; endsAtMs: number; appealDueAtMs: number; confirmedBy: string; approvalId: string; nowMs: number }): Promise<RestrictionRowOfApproval | undefined> {
     return this.database.transaction(async (tx) => {
-      // 같은 계정의 판이 겹치지 않게 계정 행들을 잡고 판을 정한다
-      await tx.execute(sql`select id from booking_restriction where account_id = ${i.accountId}::uuid for update`);
-      const max = rowsOf(await tx.execute(sql`select coalesce(max(version), 0) as version from booking_restriction where account_id = ${i.accountId}::uuid`))[0];
+      await lockAccount(tx, i.accountId);
+      if (await effectiveOf(tx, i.accountId, i.nowMs)) return undefined;
+      const version = (await accountMaxVersion(tx, i.accountId)) + 1;
       const inserted = rowsOf(
         await tx.execute(sql`
           insert into booking_restriction (id, account_id, reason_code, fraud_case_id, confirmed_by, starts_at, ends_at, appeal_due_at, status, version, approval_id)
           values (${i.restrictionId}::uuid, ${i.accountId}::uuid, ${ABUSE_RESTRICTION_REASON_CODE}, null, ${i.confirmedBy}::uuid, ${new Date(i.startsAtMs)}::timestamptz,
-                  ${new Date(i.endsAtMs)}::timestamptz, ${new Date(i.appealDueAtMs)}::timestamptz, 'ACTIVE', ${Number(max?.version ?? 0) + 1}, ${i.approvalId}::uuid)
+                  ${new Date(i.endsAtMs)}::timestamptz, ${new Date(i.appealDueAtMs)}::timestamptz, 'ACTIVE', ${version}, ${i.approvalId}::uuid)
           returning ${ROW_COLUMNS}`),
       )[0];
-      await enqueueCopies(tx, { accountId: i.accountId, restrictionId: inserted.id, state: 'ACTIVE', endsAt: new Date(inserted.ends_at), version: Number(inserted.version), nowMs: i.nowMs });
+      await enqueueAccountCopy(tx, { accountId: i.accountId, restrictionId: inserted.id, version, nowMs: i.nowMs });
       return ofApproval(inserted);
     });
   }
 
-  /** ACTIVE 행을 LIFTED(판 +1)로 바꾸고 LIFTED 보낼 사본 둘(끝 시각 = 푼 시각)을 넣는다. ACTIVE가 아니면 undefined */
+  /**
+   * 계정 잠금 안에서 ACTIVE 행을 LIFTED(판 = 계정의 가장 큰 판 + 1)로 바꾸고 계정 사본(남은 효력 제한, 없으면 이 행의 LIFTED·끝 = 푼 시각)을
+   * 보낼 사본 둘에 넣는다(ADR-0422 결정 7). ACTIVE가 아니면 undefined
+   */
   async liftRestriction(i: { restrictionId: string; approvalId: string; nowMs: number }): Promise<RestrictionRowOfApproval | undefined> {
-    if (!UUID.test(i.restrictionId)) return undefined;
+    const accountId = await this.#accountOf(i.restrictionId);
+    if (!accountId) return undefined;
     return this.database.transaction(async (tx) => {
+      await lockAccount(tx, accountId);
+      const next = (await accountMaxVersion(tx, accountId)) + 1;
       const row = rowsOf(
         await tx.execute(sql`
-          update booking_restriction set status = 'LIFTED', version = version + 1, approval_id = ${i.approvalId}::uuid
+          update booking_restriction set status = 'LIFTED', version = ${next}, approval_id = ${i.approvalId}::uuid
            where id = ${i.restrictionId}::uuid and status = 'ACTIVE'
           returning ${ROW_COLUMNS}`),
       )[0];
       if (!row) return undefined;
-      await enqueueCopies(tx, { accountId: row.account_id, restrictionId: row.id, state: 'LIFTED', endsAt: new Date(i.nowMs), version: Number(row.version), nowMs: i.nowMs });
+      await enqueueAccountCopy(tx, { accountId, restrictionId: row.id, version: next, nowMs: i.nowMs });
       return ofApproval(row);
     });
+  }
+
+  /** 제한 행의 계정(행의 계정은 바뀌지 않아 잠금 앞에서 읽는다). 없으면 undefined */
+  async #accountOf(restrictionId: string): Promise<string | undefined> {
+    if (!UUID.test(restrictionId)) return undefined;
+    return rowsOf(await this.database.db.execute(sql`select account_id from booking_restriction where id = ${restrictionId}::uuid`))[0]?.account_id;
   }
 
   async restrictionOf(restrictionId: string): Promise<RestrictionRowOfApproval | undefined> {
@@ -257,19 +315,40 @@ export class DrizzleFraudRestrictions implements FraudRestrictionRows, FraudRest
     return rows.map(ofApproval);
   }
 
-  /** 그 행의 지금 상태·판으로 보낼 사본 둘을 다시 넣는다(다시 실행 T16, ADR-0422 결정 1). 판은 올리지 않는다 */
+  /**
+   * 다시 실행(T16)의 다시 넣기(ADR-0422 결정 1·7): 그 행을 다시 쓰지 않고 계정 잠금 안에서 그 계정의 지금 효력 제한(없으면 그 행의 LIFTED·끝 = 지금)을
+   * 계정의 가장 큰 판(올리지 않음)으로 보낼 사본 둘에 넣는다. 돌려주는 판은 그 사본의 판이다
+   */
   async requeue(restrictionId: string, nowMs: number): Promise<FraudRestrictionState | undefined> {
-    if (!UUID.test(restrictionId)) return undefined;
+    const accountId = await this.#accountOf(restrictionId);
+    if (!accountId) return undefined;
     return this.database.transaction(async (tx) => {
-      const row = rowsOf(
-        await tx.execute(sql`select id, account_id, version, status, reason_code, starts_at, ends_at, appeal_due_at from booking_restriction where id = ${restrictionId}::uuid for update`),
-      )[0];
+      await lockAccount(tx, accountId);
+      const row = rowsOf(await tx.execute(sql`select ${ROW_COLUMNS} from booking_restriction where id = ${restrictionId}::uuid`))[0];
       if (!row) return undefined;
-      const active = row.status === 'ACTIVE';
-      // 풀린 행의 끝 시각은 푼 때와 같이 지금이다(lift와 같다)
-      await enqueueCopies(tx, { accountId: row.account_id, restrictionId: row.id, state: active ? 'ACTIVE' : 'LIFTED', endsAt: active ? new Date(row.ends_at) : new Date(nowMs), version: Number(row.version), nowMs });
-      return stateOf(row);
+      const version = await accountMaxVersion(tx, accountId);
+      await enqueueAccountCopy(tx, { accountId, restrictionId: row.id, version, nowMs });
+      return { ...stateOf(row), version };
     });
+  }
+
+  /** 그 계정의 지금 사본: 효력 제한(ACTIVE), 없으면 restrictionId 행의 LIFTED. 판은 계정의 가장 큰 판(ADR-0422 결정 7). 둘 다 없으면 undefined */
+  async accountCopyOf(i: { accountId: string; restrictionId: string; nowMs: number }): Promise<AccountRestrictionCopy | undefined> {
+    if (!UUID.test(i.accountId)) return undefined;
+    const db = this.database.db;
+    const eff = await effectiveOf(db, i.accountId, i.nowMs);
+    const row = eff ?? (UUID.test(i.restrictionId) ? rowsOf(await db.execute(sql`select ${ROW_COLUMNS} from booking_restriction where id = ${i.restrictionId}::uuid`))[0] : undefined);
+    if (!row) return undefined;
+    const s = stateOf(row);
+    return {
+      restrictionId: row.id,
+      reasonCode: s.reasonCode ?? FRAUD_RESTRICTION_REASON_CODE,
+      state: eff ? 'ACTIVE' : 'LIFTED',
+      startsAtMs: s.startsAtMs ?? i.nowMs,
+      endsAtMs: s.endsAtMs ?? i.nowMs,
+      appealDueAtMs: s.appealDueAtMs ?? i.nowMs,
+      version: await accountMaxVersion(db, i.accountId),
+    };
   }
 
   /** 소명 대상 제한 ID의 사건·계정(R-T32 ⑥). 없는 ID와 다른 사건의 ID는 구분하지 않는다 */
@@ -329,17 +408,22 @@ export class DrizzleFraudRestrictions implements FraudRestrictionRows, FraudRest
   }
 
   /**
-   * 10분 다시 세우기(Q-T59 ⑤): 끝나지 않은 ACTIVE 제한(계정마다 가장 큰 판)을 같은 판으로 다시 넣는다.
+   * 10분 다시 세우기(Q-T59 ⑤, ADR-0422 결정 7): 끝나지 않은 ACTIVE 제한이 있는 계정마다 효력 제한을 그 계정의 가장 큰 판(올리지 않음)으로 다시 넣는다.
    * 반영된 행과 판이 작은 행은 PENDING·시도 0·지금으로, 다시 보내는 중인 같은 판의 행은 시도 수·미룬 시각을 그대로 둔다. 더 큰 판의 행은 건드리지 않는다.
+   * 제한 행을 쓰지 않아 계정 잠금을 잡지 않는다(보낼 사본의 판 비교가 늦은 작은 판을 막는다)
    */
   async rearmActive(nowMs: number): Promise<number> {
     const at = new Date(nowMs);
     const out = await this.database.db.execute(sql`
-      with latest as (
-        select distinct on (account_id) id, account_id, ends_at, version
+      with effective as (
+        select distinct on (account_id) id, account_id, ends_at
           from booking_restriction
          where status = 'ACTIVE' and ends_at > ${at}::timestamptz
-         order by account_id, version desc)
+         order by account_id, ${EFFECTIVE_ORDER}),
+      latest as (
+        select e.id, e.account_id, e.ends_at, m.version
+          from effective e
+          join lateral (select max(b.version) as version from booking_restriction b where b.account_id = e.account_id) m on true)
       insert into booking_restriction_dispatch as d (account_id, target, restriction_id, restriction_state, ends_at, version, state, attempts, next_attempt_at, created_at, updated_at)
       select l.account_id, t.target, l.id, 'ACTIVE', l.ends_at, l.version, 'PENDING', 0, ${at}::timestamptz, ${at}::timestamptz, ${at}::timestamptz
         from latest l cross join (values ('QUEUE'), ('PURCHASE')) as t(target)

@@ -71,9 +71,12 @@ export interface AbuseCasePort {
 
 /** 남용 제한 행 저장소(booking_restriction, ops 0060 사유 ABUSE). FraudRestrictionRows를 구현한 저장소가 함께 구현한다 */
 export interface AbuseRestrictionRows {
-  /** 사유 ABUSE 행(판 = 계정의 가장 큰 판 + 1)과 보낼 사본 둘을 한 트랜잭션에 쓴다 */
-  restrictAbuse(i: { accountId: string; restrictionId: string; startsAtMs: number; endsAtMs: number; appealDueAtMs: number; confirmedBy: string; approvalId: string; nowMs: number }): Promise<RestrictionRowOfApproval>;
-  /** ACTIVE 행을 LIFTED(판 +1)로 바꾸고 LIFTED 보낼 사본 둘을 넣는다. ACTIVE가 아니면 undefined */
+  /**
+   * 사유 ABUSE 행(판 = 계정의 가장 큰 판 + 1)과 보낼 사본 둘을 계정 잠금 안 한 트랜잭션에 쓴다. 같은 잠금 안에서 그 계정에 끝나지 않은 ACTIVE 행(끝 > 지금, 사유 무관)이
+   * 있으면 쓰지 않고 undefined다(ADR-0422 결정 4·7)
+   */
+  restrictAbuse(i: { accountId: string; restrictionId: string; startsAtMs: number; endsAtMs: number; appealDueAtMs: number; confirmedBy: string; approvalId: string; nowMs: number }): Promise<RestrictionRowOfApproval | undefined>;
+  /** 계정 잠금 안에서 ACTIVE 행을 LIFTED(판 = 계정의 가장 큰 판 + 1)로 바꾸고 계정 사본(효력 제한, 없으면 이 행의 LIFTED)을 보낼 사본 둘에 넣는다. ACTIVE가 아니면 undefined */
   liftRestriction(i: { restrictionId: string; approvalId: string; nowMs: number }): Promise<RestrictionRowOfApproval | undefined>;
   restrictionOf(restrictionId: string): Promise<RestrictionRowOfApproval | undefined>;
   /** 그 계정의 끝나지 않은 ACTIVE 제한(사유 무관) */
