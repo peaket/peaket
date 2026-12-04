@@ -84,6 +84,12 @@ export function CommandCard({ detail, state, role, layout = 'desktop', busy = fa
 
   let line: ReactNode = null;
   let actions: ReactNode = null;
+  // ACKED 명령의 되돌리기 단추(역할·배치·유형은 revertAvailability가 고른다)
+  const revertButton: ReactNode = revert.canRequest ? (
+    <button className="btn btn-outline" type="button" disabled={busy} onClick={onRevert}>
+      {revertLabel(detail.type)}
+    </button>
+  ) : null;
   switch (state.kind) {
     case 'pending-approval':
       line = (
@@ -141,13 +147,7 @@ export function CommandCard({ detail, state, role, layout = 'desktop', busy = fa
       break;
     case 'acked':
       line = <p className="t-sm">적용 확인{progress ? ` · ${progress}` : ''}</p>;
-      if (revert.canRequest) {
-        actions = (
-          <button className="btn btn-outline" type="button" disabled={busy} onClick={onRevert}>
-            {revertLabel(detail.type)}
-          </button>
-        );
-      }
+      actions = revertButton;
       break;
     case 'revert-pending':
       line = (
@@ -192,6 +192,8 @@ export function CommandCard({ detail, state, role, layout = 'desktop', busy = fa
     case 'apply-unconfirmed':
     case 'apply-unknown':
       line = state.apply ? <ApplyLine apply={state.apply} /> : null;
+      // ACKED 설정형 명령의 적용 확인 다섯 값도 ACKED라 'acked'와 같은 되돌리기 단추를 단다(F-02-5-close ④-4)
+      actions = revertButton;
       break;
     case 'done':
       line = <p className="t-sm">{stateLabel((detail.state ?? 'DRAFTED') as CommandStateValue)}</p>;
