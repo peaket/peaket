@@ -2,8 +2,8 @@
 // 정본: docs/devops.md:689~693, docs/security/secrets-and-keys.md:10.
 // Docker 엔진이 필요하다. 이 시험은 PostgreSQL 18 컨테이너와 PgBouncer 1.26.1 컨테이너를 띄운다.
 // 기존 시험 고정(secret-rotation.int.test.ts)은 PostgreSQL 직접 인증만 보고, 이 파일이 RELOAD 경로를 본다.
-import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
@@ -26,6 +26,8 @@ const PASSWORDS = {
 let container: PostgresContainer;
 let admin: Client;
 let pgbouncer: { id: string; port: number; dir: string; stop(): void };
+/** 사용자 목록 파일에 마지막으로 매긴 수정 시각(초). 판마다 앞 판보다 뒤로 민다 */
+let userlistMtime = 0;
 
 const docker = (args: string[]) =>
   execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000 }).trim();
@@ -34,10 +36,25 @@ function verifier(password: string): string {
   return scramSha256Verifier(password, SALT, 4096);
 }
 
+/**
+ * 사용자 목록 파일을 새 판으로 갈아 끼운다(CIFIX-3 계획 2.1 ③).
+ * PgBouncer는 auth_file의 상태(수정 시각 초 단위·크기 등)가 바뀌었을 때만 다시 읽는 것으로 보인다. 판마다 검증 값 길이가 같아 크기가 같고,
+ * 같은 초 안에 제자리에 다시 쓰면 Linux bind mount에서 바뀐 줄 모른다. 그래서 같은 폴더의 임시 이름에 써서 이름을 바꿔 끼우고(새 inode),
+ * 수정 시각을 앞 판보다 2초 뒤로 민다.
+ */
+function replaceUserlistFile(dir: string, lines: string[]): string {
+  const path = join(dir, 'userlist.txt');
+  const next = join(dir, 'userlist.txt.next');
+  writeFileSync(next, `${lines.join('\n')}\n`, 'utf8');
+  chmodSync(next, 0o644);
+  userlistMtime = Math.max(Math.floor(Date.now() / 1000), userlistMtime) + 2;
+  utimesSync(next, userlistMtime, userlistMtime);
+  renameSync(next, path);
+  return path;
+}
+
 function writeUserlist(lines: string[]): void {
-  const path = join(pgbouncer.dir, 'userlist.txt');
-  writeFileSync(path, `${lines.join('\n')}\n`, 'utf8');
-  chmodSync(path, 0o644);
+  const path = replaceUserlistFile(pgbouncer.dir, lines);
   // Windows Docker Desktop의 bind mount 캐시를 피해 컨테이너 안 파일도 직접 바꾼다.
   docker(['cp', path, `${pgbouncer.id}:/etc/pgbouncer/userlist.txt`]);
 }
@@ -70,9 +87,27 @@ async function tryConnect(user: string, password: string, database = 'peaket'): 
     return { ok: true, client };
   } catch (error) {
     console.error(`PgBouncer connect failed: user=${user} db=${database}`, error);
+    // CI(Linux)에서만 나는 실패를 이 PC 없이 읽도록 PgBouncer 로그 끝을 남긴다(CIFIX-3 계획 2.1)
+    console.error(`PgBouncer logs (tail 50):\n${pgbouncerLogs()}`);
     await client.end().catch(() => {});
     return { ok: false, error };
   }
+}
+
+function pgbouncerLogs(): string {
+  const r = spawnSync('docker', ['logs', '--tail', '50', pgbouncer.id], { encoding: 'utf8', timeout: 30_000 });
+  return `${r.stdout ?? ''}${r.stderr ?? ''}`.trim() || `(로그 없음: ${String(r.error ?? r.status)})`;
+}
+
+/**
+ * PostgreSQL 컨테이너의 기본 다리망 주소. PgBouncer 컨테이너가 이 주소의 5432로 붙는다(CIFIX-3 계획 2.1 ①②).
+ * 시험 도우미는 PostgreSQL 포트를 호스트 루프백(127.0.0.1)에만 연다. Linux Docker Engine에서 host.docker.internal(host-gateway)은
+ * 다리 주소라 루프백에만 연 포트에 닿지 않으므로, 두 컨테이너가 함께 있는 기본 다리망에서 직접 붙는다(Docker Desktop도 같다).
+ */
+function postgresBridgeAddress(): string {
+  const ip = docker(['inspect', '-f', '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}', container.id]);
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) throw new Error(`PostgreSQL 컨테이너 ${container.id}의 다리망 주소를 읽지 못했다: ${JSON.stringify(ip)}`);
+  return ip;
 }
 
 async function close(result: { ok: true; client: Client }): Promise<void> {
@@ -107,7 +142,7 @@ async function startPgBouncer(): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'peaket-pgbouncer-'));
   const config = [
     '[databases]',
-    `* = host=host.docker.internal port=${container.port}`,
+    `* = host=${postgresBridgeAddress()} port=5432`,
     '[pgbouncer]',
     'listen_addr = 0.0.0.0',
     'listen_port = 6432',
@@ -125,15 +160,14 @@ async function startPgBouncer(): Promise<void> {
     '',
   ].join('\n');
   writeFileSync(join(dir, 'pgbouncer.ini'), config, 'utf8');
-  writeFileSync(join(dir, 'userlist.txt'), `${defaultUserlist().join('\n')}\n`, 'utf8');
+  userlistMtime = 0;
+  replaceUserlistFile(dir, defaultUserlist());
   chmodSync(dir, 0o755);
   chmodSync(join(dir, 'pgbouncer.ini'), 0o644);
-  chmodSync(join(dir, 'userlist.txt'), 0o644);
   const id = docker([
     'run',
     '-d',
     '--rm',
-    '--add-host=host.docker.internal:host-gateway',
     '-p',
     '127.0.0.1::6432',
     '-v',

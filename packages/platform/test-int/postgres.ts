@@ -6,6 +6,8 @@ import pg from 'pg';
 export const POSTGRES_IMAGE = 'postgres:18-alpine';
 
 export interface PostgresContainer {
+  /** 컨테이너 ID. 다른 컨테이너가 기본 다리망 주소로 붙을 때 docker inspect에 쓴다(D-T34 PgBouncer, CIFIX-3 2.1) */
+  id: string;
   /** 슈퍼유저 접속 주소 */
   url: string;
   host: string;
@@ -49,5 +51,5 @@ export async function startPostgres(): Promise<PostgresContainer> {
       await new Promise((r) => setTimeout(r, 300));
     }
   }
-  return { url, host, port, urlFor, stop };
+  return { id, url, host, port, urlFor, stop };
 }

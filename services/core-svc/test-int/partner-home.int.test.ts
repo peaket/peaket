@@ -322,6 +322,8 @@ describe('F-07-12 실제 PostgreSQL', () => {
       },
       verifiedAt: '2026-10-01T00:00:00.000Z',
       pendingChange: null,
+      // 정본 SellerProfile.pendingSellerChange: 검토 중인 변경 요청이 없으면 null(F-07-9, CIFIX-3 2.4)
+      pendingSellerChange: null,
     });
     // 정본 SellerInfo.exemptionBasis는 optional string(nullable 아님). null이면 ''가 아니라 칸을 뺀다.
     expect(a.seller).not.toHaveProperty('exemptionBasis');

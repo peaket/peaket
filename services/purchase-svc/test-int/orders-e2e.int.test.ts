@@ -175,6 +175,32 @@ const orderLog: OrderLog = {
 
 let opener: OpenPurchaseSession;
 
+/** 데우기 한 번의 넉넉한 데드라인(ms). 정본 데드라인(가명 50ms·재확인 150ms [가정])이 아니라 첫 연결을 맺을 시간이다 */
+const WARM_DEADLINE_MS = 5_000;
+/** 데우기 시도 한도. 넘으면 가짜 identity에 닿지 못한 것이라 던진다 */
+const WARM_TRIES = 10;
+
+/**
+ * 앱에 넘길 바로 그 두 클라이언트로 가짜 identity에 한 번씩 답을 받아 gRPC 연결을 미리 맺는다(CIFIX-3 계획 2.5).
+ * 플랫폼 채널이 grpc.use_local_subchannel_pool: 1이라 클라이언트마다 연결을 따로 맺고, 첫 주문의 가명 호출(데드라인 50ms [가정])이
+ * 연결 맺기에 걸려 refMissing 참이 되는 것을 막는다. 차단기를 넘기지 않은 클라이언트라 셈이 바뀌지 않고,
+ * 남은 호출 기록·대체 판정 기록은 beforeEach가 시험마다 비운다(PT35·PT52의 '부르지 않음' 단언은 데우기를 세지 않는다).
+ */
+async function warmIdentityClients(r: GrpcIdentityRecheck, c: GrpcContactRefs): Promise<void> {
+  let ref: string | undefined;
+  for (let k = 0; k < WARM_TRIES && ref === undefined; k += 1) ref = await c.compute('+821099990000', WARM_DEADLINE_MS);
+  if (ref !== contactRefOf('+821099990000')) throw new Error(`가명 클라이언트 데우기 실패: ${WARM_TRIES}번 안에 가짜 identity 답(contact_ref)을 받지 못했다(받은 값 ${String(ref)})`);
+  let status: string | undefined;
+  for (let k = 0; k < WARM_TRIES && status !== 'VERIFIED'; k += 1) {
+    status = (await r.check({ accountId: randomUUID(), sessionId: randomUUID(), deadlineMs: WARM_DEADLINE_MS })).status;
+  }
+  if (status !== 'VERIFIED') throw new Error(`재확인 클라이언트 데우기 실패: ${WARM_TRIES}번 안에 VERIFIED를 받지 못했다(마지막 ${String(status)})`);
+  recheckCalls.length = 0;
+  contactCalls.length = 0;
+  fallbacks.length = 0;
+  fallbackLines.length = 0;
+}
+
 beforeAll(async () => {
   const [p, v, i] = await Promise.allSettled([startPostgres(), startValkey(), startFakeIdentity()]);
   if (p.status === 'fulfilled') pgServer = p.value;
@@ -204,6 +230,7 @@ beforeAll(async () => {
   opener = new OpenPurchaseSession({ store: sessionStore, log: startedLog, keys, issuer: ISS, clock });
   recheck = new GrpcIdentityRecheck({ address: identity!.address });
   contactRefs = new GrpcContactRefs({ address: identity!.address });
+  await warmIdentityClients(recheck, contactRefs);
   const orderStore = new DrizzleOrderStore({ clock });
 
   svc = await createService({
