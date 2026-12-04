@@ -942,6 +942,7 @@
 | R-891 | develop 푸시의 마이그레이션 검사가 SQL 0개를 보고 초록이었고 BAS-060 T1(N-1 실제 앱 묶음)이 미실행이었다 | .github/workflows/migration-check.yml, .github/workflows/ci.yml, tools/ci/migration-check.test.mjs, docs/review/plans/F-09-2-t1.md, docs/review/plans/F-09-2-n1.md, docs/BUILD_ORDER.md(BAS-060 줄·F-09-2 행), docs/PROGRESS.md, docs/wbs/ | 재현 시험 먼저 뒤 푸시 직전 커밋 기준으로 고치고 N-1 앱 묶음을 실제로 돌림 | 통과 |
 | R-892 | 운영에서 팬 JWKS 주소 없이 ticket-svc가 시작해 모든 양도·돌려주기가 403이 될 수 있었다(GAT-055 T1) | services/ticket-svc/src/config.ts, services/ticket-svc/test/config.test.ts, docs/review/plans/F-05-11-jwks.md, docs/BUILD_ORDER.md(GAT-055 줄·F-05-11 행), docs/PROGRESS.md | 시험 먼저 뒤 운영 시작 검사를 더함 | 통과 |
 | R-893 | OPS-510 비용 표가 '미측정' 빈칸이었고, HOT-200·OPS-080 Docker 통합이 다시 돌지 않았으며, Tempo 차트가 deprecated grafana/tempo-distributed 1.61.3이었다 | docs/review/measurements/F-08-14.md, deploy/platform/observability/tempo/, tools/ci/f01-9-t3.test.mjs, docs/runbooks/RB-09.md, docs/review/plans/F-10-2.md·F-01-9.md·F-08-14-ops510.md·F-01-9-tempo.md, docs/BUILD_ORDER.md(OPS-510·HOT-200·OPS-080 줄, F-08-14·F-10-2·F-01-9 행), docs/release/v1-scope.md, docs/PROGRESS.md, docs/wbs/ | 역할별 하위 에이전트(문서 묶음·시험 먼저 코드 묶음·verify 다시 돌림)와 Docker 잠금 | 통과 |
+| R-894 | F-03-8-ops가 demo에서 추출 설정을 요구하게 되어 데모 무대 ops-svc가 시작하지 못했다 | tools/web-checks/console-commands(stage-demo.mjs·stage-demo.test.mjs·README), tools/web-checks/package.json | 재현 시험을 먼저 고정한 뒤 데모 무대에만 흉내 값을 넣고 console-demo 6/6으로 확인 | 통과 |
 
 ## 4. 숫자 일치표
 
