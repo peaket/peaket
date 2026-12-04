@@ -64,6 +64,8 @@ ecr:
 #   demo    감사(Audit): 위반을 기록하고 파드를 띄운다. 웹훅 failurePolicy는 Ignore(데모 가용성) [가정]
 #   staging 거부(Deny):  기동을 거부한다. failurePolicy는 Fail
 #   prod    거부(Deny):  기동을 거부한다. failurePolicy는 Fail
+# 파드 기준(peaket-pod-baseline)의 평문 Kafka 검사(PEAKET_KAFKA_AUTH=plaintext 거부, ADR-0425)는 세 환경 같은 식이고
+# 이 모드를 따른다(스테이징·운영 거부, 데모 감사). 값이 없어 따로 적을 칸은 없다.
 # 허용 접두사는 끝에 `/`를 둔다(ghcr.io/peaket-evil/을 받지 않게, D-T33 ②). 글롭(*)은 쓰지 않는다.
 environments:
   demo:

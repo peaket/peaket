@@ -157,7 +157,7 @@ const header = (env) => [
   `# 생성 파일이다. 손으로 고치지 않는다(원천 ${SOURCE_FILE}에서 node tools/ci/kyverno-policies.mjs --write가 만든다, ADR-0318).`,
   `# 환경: ${env}. 모드·허용 레지스트리·데모 이미지 목록은 원천이 정한다.`,
   '# 정책 넷: peaket-image-admission(서명·출처·다이제스트), peaket-registry-allowlist(환경별 허용 레지스트리),',
-  '#           peaket-pod-baseline(자원·PSS Restricted·latest·hostPath·데모 이미지·PEAKET_ENV·--disable-sigusr1),',
+  '#           peaket-pod-baseline(자원·PSS Restricted·latest·hostPath·데모 이미지·PEAKET_ENV·평문 Kafka 값·--disable-sigusr1),',
   '#           peaket-hotpath-placement(핫패스 온디맨드·ops-svc 관제 풀)',
   '',
 ].join('\n');
@@ -362,6 +362,14 @@ export function policiesFor(values, env) {
         {
           expression: `object.spec.containers.all(c, has(c.env) && c.env.exists(e, e.name == 'PEAKET_ENV' && e.value == '${env}'))`,
           message: `PEAKET_ENV를 env에 직접 두고 ${env}로 맞춘다(envFrom Secret으로 넣으면 정책이 값을 보지 못한다)`,
+        },
+        // 평문 Kafka 명시 값(PEAKET_KAFKA_AUTH=plaintext)은 local·ci·demo에서만 받는다(ADR-0425 결정 1).
+        // 세 환경 같은 식이고 모드만 다르다(스테이징·운영 거부, 데모 감사). 초기·임시 컨테이너도 본다.
+        // env 칸 없는 컨테이너는 has(c.env)로, value 없는 항목(valueFrom)은 has(e.value)로 먼저 갈라 평가 오류를 막는다.
+        // 그래서 valueFrom·envFrom으로 넣은 값은 이 검사가 보지 못한다(한계, docs/devops.md §4.3)
+        {
+          expression: "variables.allContainers.all(c, !has(c.env) || !c.env.exists(e, e.name == 'PEAKET_KAFKA_AUTH' && has(e.value) && e.value == 'plaintext'))",
+          message: '평문 Kafka 값 PEAKET_KAFKA_AUTH=plaintext는 local·ci·demo에서만 쓴다(ADR-0425). 스테이징·운영은 msk-iam으로 붙는다',
         },
         {
           expression: 'variables.nodeContainers.size() == variables.nodeContainersWithFlag.size()',

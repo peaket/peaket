@@ -19,7 +19,7 @@
 | --- | --- | --- |
 | `peaket-image-admission` | `ImageValidatingPolicy` | ① cosign 키 없는 서명의 신원(`build-image.yml@refs/heads/release/*`·`hotfix/*`, 발급자 `token.actions.githubusercontent.com`, Rekor) ② SLSA v1 출처 증명의 `buildType`·`workflow.repository`·`.path`·`.ref`·`runner_environment=github-hosted` ③ 다이제스트 검증(`verifyDigest`)·필수 검증(`required`). 초기·임시 컨테이너도 본다 |
 | `peaket-registry-allowlist` | `ValidatingPolicy` | 모든 컨테이너·초기·임시 컨테이너 이미지가 그 환경의 허용 레지스트리 접두사로 시작하는가. 데모는 `imagePullSecrets`도 거부한다 |
-| `peaket-pod-baseline` | `ValidatingPolicy` | 자원 requests·limits, PSS Restricted, `latest`/태그 없는 이미지, hostPath, (스테이징·운영) 데모 전용 이미지, `PEAKET_ENV` 일치, Node 컨테이너의 `--disable-sigusr1`(command/args **또는** `NODE_OPTIONS`)와 디버그 옵션 금지 |
+| `peaket-pod-baseline` | `ValidatingPolicy` | 자원 requests·limits, PSS Restricted, `latest`/태그 없는 이미지, hostPath, (스테이징·운영) 데모 전용 이미지, `PEAKET_ENV` 일치, 평문 Kafka 명시 값 `PEAKET_KAFKA_AUTH=plaintext` 거부(모든 컨테이너, 세 환경 같은 식이고 데모는 감사로 기록만, ADR-0425, D-T54. env에 직접 적은 값만 보고 `valueFrom`·`envFrom` 값은 보지 못한다), Node 컨테이너의 `--disable-sigusr1`(command/args **또는** `NODE_OPTIONS`)와 디버그 옵션 금지 |
 | `peaket-hotpath-placement` | `ValidatingPolicy` | 핫패스 워크로드의 `nodeSelector: {karpenter.sh/capacity-type: on-demand}` [가정], ops-svc의 관제 풀 toleration·`priorityClassName: peaket-control` |
 
 정책은 서비스 네임스페이스 이름 목록(queue·purchase·ticket·trust·core·web·platform·ops-breakglass)에만 건다. `kube-*` 같은 넓은 제외를 쓰지 않는다. 시스템·애드온 네임스페이스(kube-system·kyverno·kube-node-lease·kube-public)는 목록에 없다.

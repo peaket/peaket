@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 16 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 10 | 27 |
-| 합계 | 16 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 10 | 27 |
+| B | 17 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 10 | 28 |
+| 합계 | 17 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 10 | 28 |
 
 ## docs/streaming.md
 
@@ -26,6 +26,7 @@
 | ST-T13 | — | 재평가 문턱을 넘긴 메시지를 처리한 직후, 후보를 발행하기 전에… | 다시 뜬 뒤 그 메시지를 다시 읽어 문턱 때의 후보 전체를 다시 낸다. trust-svc는 같은 후보를 한 번만 처리한다 | 빈칸 | B | — |
 | ST-T14 | ① | MSK IAM 토큰 함수(기술 검토 높음-26). ① 로컬: 흉내 낸… | ① : 맡은 역할의 세션 이름이 늘 `<작업자>-<환경>`이다. 역할을 못 맡으면 기본 자격으로 넘어가지 않고 연결이 실패하며 소비 밀림 경보가 뜬다. | 자동 시험 | B | 시험: packages/platform/test/msk-iam.test.ts |
 | ST-T14 | ② | MSK IAM 토큰 함수(기술 검토 높음-26). ① 로컬: 흉내 낸… | ② : 재인증 실패('Cannot change principals during re-authentication')와 연결 끊김이 0건이고 소비 밀림이 늘지… | ID만 | B | 시험: packages/platform/test/msk-iam.test.ts |
+| ST-T14 | ④ | MSK IAM 토큰 함수(기술 검토 높음-26). ① 로컬: 흉내 낸… | ④ : `plaintext`는 local·ci·demo에서만 평문이고, 그 밖 환경·환경 없음·다른 철자·값 빈 demo는 시작 실패다. demo의… | 자동 시험 | B | 시험: packages/platform/test/msk-iam.test.ts |
 | ST-T15 | — | 모르는 열거 기호(기술 검토 중간-087): 작업자가 빌드된 계약 판에… | 레코드를 거절하지 않는다. `ops-rt`는 `UNRECOGNIZED`로 싣고 `stream_unrecognized_symbol_total`이 늘며 5분… | 자동 시험 | B | 시험: packages/platform/test-int/batch-worker.int.test.ts, packages/platform/test/avro-reader.test.ts 외 2곳 |
 | ST-T17 | — | 인기 회차 한 파티션(추천 적용 2026-10-28, 기술 검토… | 그 파티션을 맡은 `ops-rt`·`analytics-ingest` 파드의 소비 밀림이 5초 [가정] 안에 머물고 신선도 p95가 NFR-009 안이다. 파드… | 자동 시험 | B | 시험: loadtest/test/analytics.test.mjs |
 | ST-T16 | ① | 레지스트리 정지(기술 검토 중간-088): 컨테이너 레지스트리를 멈춘… | ① : 새 파드는 처음 보는 ID에서 그 파티션 소비를 멈추고 다시 시도한다. 거절은 0건이고, 되살린 뒤 빠짐 없이 이어 읽는다. | 자동 시험 | B | 시험: packages/platform/test-int/batch-worker.int.test.ts, packages/platform/test-int/schema-registry.int.test.ts 외 2곳 |
