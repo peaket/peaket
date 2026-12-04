@@ -1,0 +1,262 @@
+# 작업 계획: F-05-11-merge — ticket-svc 계정 병합 확인 gRPC(CheckAccountMerge)
+
+- **무엇**: ticket-svc에 계약 `docs/api/proto/peaket/ticket/v1/ticket.proto` 520~552행의 `AccountMergeCheckService.CheckAccountMerge`를 구현하는 작업 목록이다. 검토 기록이고 규범이 아니다. 정본과 다르면 정본이 이긴다. 정본 값은 옮겨 적지 않고 자리만 가리킨다. 정본에 없는 값은 [가정]으로 적는다.
+- **쉬운 말**: 한 사람이 피켓 계정을 둘 만들었다가 하나로 합치려 하면(계정 병합), 회원 서비스(identity-svc)는 합치기 전에 구매·티켓·카탈로그 세 서비스에 '합치면 안 되는 까닭이 있나'를 묻는다. 티켓 서비스(ticket-svc)가 답할 것은 둘이다. ① 없어져야 할 쪽 계정(흡수 계정)에 티켓이 있는가(있으면 데이터가 어딘가 잘못된 것이다) ② 어느 계정이든 지금 입장이 진행 중인 공연의 티켓을 들고 있는가(입장 중에는 티켓 주인과 입장 키를 바꾸지 않는다). 지금 ticket-svc는 이 질문을 받는 입구가 아예 없어 gRPC(서비스끼리 부르는 원격 함수 호출)가 '구현 안 됨(UNIMPLEMENTED)'으로 답하고, identity는 답을 못 받았으니 병합 제안을 만들지 않는다. 그래서 데모·운영 모두 계정 병합이 되지 않는다.
+- **한 줄 결론(먼저 읽을 것)**: ticket-svc 쪽은 작은 읽기 기능(질의 둘 + gRPC 입구 하나)이라 이 묶음으로 닫을 수 있다. 다만 **purchase-svc에도 같은 `AccountMergeCheckService`가 없다**(아래 '감독에게' 1). identity는 세 서비스를 `Promise.all`로 함께 부르므로, 이 묶음이 끝나도 데모 무대의 병합(N-T23 ⑥·POL-034 ①)은 purchase 쪽 UNIMPLEMENTED로 계속 막힐 것이 거의 확실하다.
+- **바탕**: 작업 폴더 `D:/ticketpass/.claude/worktrees/vibrant-goldberg-dd44ce`(가지 `claude/vibrant-goldberg-dd44ce`), 출발 develop `2f68c0374`. 2026-12-04 알림 갈래가 F-06-1 kind 2차 창에서 찾았다(`docs/review/plans/F-06-1.md` '2026-12-04 kind 2차 창 실패와 고침' 표 B행).
+- **묶음 ID와 차례**: 묶음 ID `F-05-11-merge`. 새 기능 행을 만들지 않고 BUILD_ORDER 기능 표의 F-05-11(현장 입장, **A등급**, ticket-svc 탈퇴 참여자가 든 행)에 붙인다(감독 결정). 그래서 `tools/ci/release-scope.mjs`의 `FEATURE_COUNT`와 v1 범위는 바꾸지 않는다. A등급 절차(ADR-0381): 계획 → 시험(기준 트리에서 실패) → **시험 리뷰(새 세션)** → 반영 → 고정 → 구현 → **구현 리뷰(새 세션)** → 반영 → 고친 곳 다시 보기 → 게이트 → 기록. 계획 커밋 꼬리말 `Batch-Grade: A`.
+- **정본(자리만)**: 계약 `ticket.proto` 517~552행(부르는 쪽·데드라인 1초 [가정]·`MergeBlockReason` 두 값·`ref_id` 뜻), `docs/features/identity.md` 108행(병합 차단 사유, ticket은 '티켓·입장 중 회차')·129~131행(계정 병합의 첫 구현: identity가 `TICKET_IN_ENTRY_WINDOW` → `ENTRY_STARTED`로 옮기고 흡수 계정 티켓은 불변식 위반 → BLOCKED + `identity_merge_invariant_violation_total` SEV3), `docs/planning/03-policies-glossary.md` 48행 POL-034('흡수 계정은 본인확인 전 계정이라 티켓·관람 후기가 없으므로 … 있으면 불변식 위반으로 병합을 막는다'), ADR-0148 결정 3·4·9, ADR-0051 결정 10(입장 중 소유권·키 동결), `docs/features/offline-gate.md` 123행(동결 구간과 그 끝), `docs/features/transfer-refund.md` 153행(동결의 끝: `entry_close.closed_at`, 모르면 공연 시작 + 50시간 [가정]), `docs/data.md` §5.1 쿼리-인덱스 표·`ticket` 표 `status`(1706행), 장부 `docs/review/ledger/identity.md` 108행 I-T31(세부 번호 없음).
+
+## 감독에게
+
+1. **[알림 — 다음 묶음 필요] purchase-svc도 `CheckAccountMerge`가 없다**
+   - 사실(코드): `docs/api/proto/peaket/purchase/v1/account.proto` 16행에 `AccountMergeCheckService`가 있지만 `services/purchase-svc/src`·`services/bundle/src` 어디에도 `CheckAccountMerge`·`AccountMergeCheck`가 없다. purchase-svc 업무 gRPC 목록(`services/purchase-svc/src/start.ts` 1153~1212행)은 EventRefund·FraudCancellation·PriorityPurchase·WithdrawalParticipant·BookingRestriction뿐이다. 데모 identity는 `PEAKET_PURCHASE_GRPC_URL=bundle.purchase.svc.cluster.local:50053`(`deploy/envs/local/demo/identity-svc.yaml` 31행)이라 대역이 아니라 실제 호출을 한다.
+   - identity는 세 확인기를 `Promise.all`로 부르고(`services/identity-svc/src/modules/session/application/plan-merge.ts` 74행) 처음 실패한 서비스 하나만 로그에 남긴다(90행). 2차 창 로그가 `service=ticket`만 보인 것은 ticket이 먼저 거절됐기 때문으로 보인다.
+   - 추천: 이 묶음은 ticket만 닫는다(감독 지시 범위). purchase 쪽(진행 중 홀드·구매 세션·결제 승인 대기 주문, 흡수 계정 주문 수 `absorbed_orders`)은 같은 모양의 다음 묶음으로 둔다. 그 전에는 kind `N-T23 ⑥`·`POL-034 ①`이 통과할 수 없다.
+2. **[정본과 코드가 다름 — 이 묶음은 코드 쪽 규칙을 따른다, 소유자 결정은 따로] 입장 시작 시각**
+   - 정본은 입장 시작을 core `event.entry_opens_at`으로 적는다(ADR-0051 결정 10, offline-gate 123행). ticket-svc의 양도·돌려주기·탈퇴 참여자는 모두 `ticket.event_starts_at`(공연 시작)을 입장 시작으로 쓴다(`domain/transfer.ts` 166~169행 `beforeEntryStart`, 252~257행 `ownershipFrozen`). 부스 재발급만 core 정책의 `entry_opens_at`을 읽고 못 읽으면 `event_starts_at`으로 물러난다(`application/booth.ts` 60·104행).
+   - 추천 (가): 병합 확인도 `ownershipFrozen`을 그대로 쓴다. 같은 티켓에 대해 '돌려주기는 막히는데 병합은 된다'(또는 그 반대) 같은 엇갈림이 없고, 1초 기한 안에 core HTTP 호출을 더하지 않는다. 남는 틈: 입장 시작(`entry_opens_at`) ~ 공연 시작 사이에는 병합이 막히지 않는다. 이 틈은 양도 수락·돌려주기에도 이미 있다. 맞추려면 ticket-svc 동결 규칙 전체를 한 번에 `entry_opens_at`으로 옮기는 별도 묶음이 필요하다(감독 정리 목록 후보).
+   - (나): 병합만 부스처럼 core 정책을 읽는다. 정본에 더 가깝지만 같은 서비스 안 규칙이 둘이 되고 core 장애가 병합 확인 실패로 번진다. 추천하지 않는다.
+3. **[감독 결정 D-1] 흡수 계정 판정에 결제자 칸도 볼까**
+   - 추천 (가): 보유자(`account_id`)나 결제자(`payer_account_id`)가 흡수 계정인 티켓을 모두 센다. 근거: 본인확인 전 계정은 티켓을 살 수도(POL-001) 양도로 받을 수도(POL-017) 없으므로 둘 다 불변식 위반이고, 결제자가 흡수 계정인 표를 두고 병합하면 그 표의 돌려주기·환급이 `MERGED`로 잠긴 계정을 가리킨다. 대가: `payer_account_id` 전용 인덱스가 없어(있는 것은 `ticket_fraud_lock_idx`의 부분 인덱스뿐, 0022) 1초 기한 안에서 표 전체를 훑지 않도록 마이그레이션 **`0025_ticket_payer_account_idx.sql`** 하나를 더한다(ticket 마지막은 `0024_transfer_reclaim.sql`, F-04-14 계획이 0025를 예약했으나 쓰지 않음).
+   - (나): 보유자만 본다. 마이그레이션이 없지만 결제자 쪽 위반을 놓친다.
+4. **[감독 결정 D-2, 추천대로면 묻지 않아도 됨] 호출자 확인 방식**
+   - 사실: identity의 병합 확인 클라이언트는 `createGrpcClient`로 만들어(`grpc-merge-checkers.ts` 74행) 내부 gRPC 토큰 머리는 싣지만 `caller` 머리는 싣지 않는다(탈퇴 참여자 클라이언트는 `caller`를 싣는다, `grpc-withdrawal-participants.ts` 122행). ticket-svc의 다른 처리기는 `verifyInternalGrpcActor(…, { caller })`로 호출자까지 본다(`inbound/transfer-withdrawal.grpc.ts`).
+   - 추천: `peaket.ticket.v1.AccountMergeCheckService`를 `start.ts`의 `internal.services`(서버 가로채기, 토큰만 확인)에 넣고 처리기에서는 호출자를 보지 않는다. identity를 고치지 않아도 되고, core의 같은 서비스는 토큰조차 보지 않는 것(`services/core-svc/src/grpc-services.ts` `CORE_INTERNAL_TOKEN_GRPC_SERVICES`에 없음)보다 한 단계 강하다. 읽기 전용이고 돌려주는 것은 티켓·회차 ID뿐이다. 처리기가 `caller: 'identity-svc'`를 요구하는 쪽은 identity 클라이언트에 `caller`를 더해야 하므로 이 묶음 밖이다(남은 몫 4).
+
+### 감독 결정 자리(감독이 채운다)
+
+- D-1(흡수 계정 판정 칸): 
+- D-2(호출자 확인): 
+- 1(purchase 다음 묶음)·2(입장 시작 기준 정렬)의 처리: 
+
+## 계획
+
+계획 담당 `claude-ticket-merge-plan`(claude-opus-5-5), 2026-12-05. 시험·제품 코드는 쓰지 않았다.
+
+### 1. 범위와 비목표
+
+- **끝내는 것**
+  1. ticket-svc 업무 gRPC 포트에 `peaket.ticket.v1.AccountMergeCheckService`를 싣고 `CheckAccountMerge`가 §3 규칙대로 막는 사유 목록을 돌려준다.
+  2. 판정 규칙(도메인 함수), 읽기 포트, 메모리·Drizzle 어댑터 둘, 유스케이스, 받는 층, 시작 파일 조립.
+  3. (D-1 (가)일 때) 마이그레이션 0025(결제자 인덱스).
+  4. 구현 커밋이 정본에 판정 규칙을 적는다: `docs/features/identity.md` 129~131행 '계정 병합의 첫 구현'의 ticket 줄(상태 범위·두 칸·입장 창 기준·응답 순서·상한), `docs/data.md` §5.1 쿼리-인덱스 표 두 줄(D-1 (가)면 인덱스도), `docs/security/asvs/auth.md` 계정 병합 통제 메모(267행 근처)에 'ticket-svc 받는 쪽은 내부 gRPC 토큰 가로채기, 계정 ID는 로그에 남기지 않음' 한 줄.
+- **비목표(하지 않는 것)**
+  - purchase-svc의 `CheckAccountMerge`('감독에게' 1). core-svc의 후기·한정 MD 사유(core 계획 §13 잔여).
+  - identity 쪽 변경(클라이언트 `caller` 머리, 사유 해석 `toCheckResult`, 지표). identity는 사유 이름 `ABSORBED_HAS_TICKETS`·`TICKET_IN_ENTRY_WINDOW`만 받고 ticket 응답의 개수 칸은 없다(계약 `CheckAccountMergeResponse`는 `blocks`만). 계약(proto)은 바꾸지 않으므로 `gen`을 돌리지 않는다.
+  - 입장 시작을 `entry_opens_at`으로 옮기기('감독에게' 2).
+  - 새 지표·경보. 위반은 identity가 `identity_merge_invariant_violation_total`(SEV3)로 세고, 호출 수·실패는 플랫폼 gRPC 서버 지표가 센다. ticket-svc는 처리 실패 로그 한 줄만 남긴다.
+  - 데모·배포 값(`deploy/`). 주소·포트·토큰·망 정책은 F-06-1이 맞다고 확인했다(F-06-1.md 984행 근처 B행).
+
+### 2. 지금 상태(2026-12-05, `2f68c0374`에서 직접 확인)
+
+| 무엇 | 자리 | 상태 |
+| --- | --- | --- |
+| 계약 | `ticket.proto` 520~552행, 생성물 `packages/contracts/src/gen/proto/peaket-ticket-v1-ticket.ts` | 있다. 생성물에 `AccountMergeCheckService`가 이미 들어 있다 |
+| ticket-svc 받는 층 | `src/start.ts` 603~689행 `startGrpcServer` | `AccountMergeCheckService` 없음. `internal.services`는 ScannerDevice·WithdrawalParticipant·FanTicketQuery 셋(687행) |
+| 패키지 타입 | `src/modules/ticket/inbound/ticket.grpc.ts` 12~21행 `TicketPackage` | `AccountMergeCheckService` 칸 없음 |
+| 입장 동결 규칙 | `domain/transfer.ts` 83행 `ENTRY_FREEZE_FALLBACK_MS`, 252~257행 `ownershipFrozen(startsAtMs, entryClosesAtMs, nowMs)` | 있다. 시작 전·시작 모름은 동결 아님, 마감을 모르면 시작 + 50시간 |
+| 끝난 상태 집합 | `domain/transfer.ts` 172행 `ENDED_STATUSES`(REFUNDED·VOIDED·CANCEL_REQUESTED·FLAGGED), `domain/ticket.ts` 295행 주석('이미 끝난 상태(환급·무효)') | 양도용과 회차 취소용이 다르다(§3 2) |
+| 마감 읽기 | `adapters/db/drizzle-transfer-store.ts` 889~894행 `#entryClose`(`select closed_at from entry_close where event_id = …`) | 있다(비공개 메서드, 이 묶음은 같은 표를 조인한다) |
+| 인덱스 | `migrations/0000_ticket.sql` 37행 `ticket_wallet_idx (account_id, created_at, id)`, 0020 `ticket_event_idx (event_id)`, 0022 `ticket_fraud_lock_idx (event_id, payer_account_id) WHERE …` | 보유자는 인덱스가 있고 결제자 전용은 없다 |
+| identity 클라이언트 | `services/identity-svc/src/modules/session/adapters/grpc-merge-checkers.ts` | 사유 접두 `MERGE_BLOCK_REASON_`을 떼고 모르는 사유면 '응답이 틀렸다'(MergeCheckUnavailable)로 본다. `caller` 머리 없음 |
+| 본보기 | core `src/modules/catalog/inbound/account-merge-check.grpc.ts`·`test/account-merge-check-grpc.test.ts`, ticket `inbound/transfer-withdrawal.grpc.ts`·`fan-ticket-query.grpc.ts` | 입력 검사·INTERNAL 처리·실제 포트 시험의 꼴 |
+| 시작 파일 시험 | `test-int/scanner-f055.int.test.ts`·`wallet-tickets.int.test.ts`(실제 `start()`의 gRPC 포트를 부른다), `test/booth-start-wiring.test.ts`(소스 경계) | 둘 다 쓸 수 있다(§5) |
+
+### 3. 판정 규칙(정본 근거와 추천)
+
+1. **`ABSORBED_HAS_TICKETS`(흡수 계정 불변식)**: 보유자나 결제자(D-1 (가))가 흡수 계정인 티켓을 **상태와 상관없이** 모두 센다. 근거: POL-034·identity 108행·계약 주석은 '흡수 계정에 티켓이 있다'를 존재 여부로 적고, 본인확인 전 계정은 어떤 상태의 표도 가질 수 없었다(환급·무효된 표라도 한때 사거나 받았다는 뜻이다). 블록은 티켓마다 하나: `account_id` = 흡수 계정, `ref_id` = 티켓 ID. 보유자이자 결제자인 표도 한 번만.
+2. **`TICKET_IN_ENTRY_WINDOW`(입장 중 회차)**: **보유자**(`account_id`)가 두 계정 가운데 하나이고, 상태가 **REFUNDED·VOIDED가 아니며**, `ownershipFrozen(event_starts_at, entry_close.closed_at, now)`가 참인 표. 블록은 (계정, 회차)마다 하나: `account_id` = 그 보유 계정, `ref_id` = 회차 ID. 같은 회차 여러 장은 블록 하나, 두 계정이 같은 회차를 들고 있으면 계정마다 하나씩.
+   - 보유자만 보는 까닭: 동결이 막는 것은 '지금 입장 키를 가진 사람의 소유권·키 변경'이다(ADR-0051 결정 10). 양도로 남에게 간 표의 결제자는 그 회차의 키를 갖지 않는다.
+   - REFUNDED·VOIDED만 빼는 까닭: 둘만 다시 바뀌지 않는 끝 상태다(`domain/ticket.ts` 295행 회차 취소의 '이미 끝난 상태'). CANCEL_REQUESTED는 입장 시작 뒤 취소가 입장 기록 대조를 기다리는 중이고(POL-032), FLAGGED는 대조에서 입장 기록이 나와 CS가 무효·환급을 정할 표다(`docs/data.md` 1070행). 스캐너도 FLAGGED를 막지 않는다(`src/modules/scanner/adapters/db/drizzle-scanner-gate-store.ts` 415행). 양도용 `ENDED_STATUSES`를 쓰면 이 둘을 놓친다. 많이 막는 쪽의 비용은 '마감 뒤 다시 시도'뿐이다.
+   - 입장 시작 기준은 '감독에게' 2의 (가): `ownershipFrozen` 재사용.
+3. **흡수 계정의 표가 입장 창 안이면** 두 사유가 함께 나온다(흡수 계정 블록 둘). identity는 어차피 BLOCKED다.
+4. **응답 순서(시험이 정확히 단언한다)**: `ABSORBED_HAS_TICKETS` 블록 전부(티켓 ID 오름차순) → `TICKET_IN_ENTRY_WINDOW` 블록(대표 계정 먼저, 그다음 흡수 계정, 계정 안에서는 회차 ID 오름차순). ID 비교는 소문자 UUID 글자 순(PostgreSQL `uuid` 정렬과 같다).
+5. **상한 [가정]**: 사유마다 블록 100개까지(`MERGE_BLOCKS_PER_REASON_MAX`). identity는 사유가 있는지만 쓰고, 불변식 위반이 수백 건이면 조사 대상이지 응답 크기를 키울 까닭이 아니다. 100개를 넘으면 앞의 100개(위 순서)만 준다.
+6. **블록이 없으면** `blocks: []`(빈 목록).
+7. **입력**: 두 칸 모두 UUID여야 한다(앞뒤 공백 제거, 대소문자 무시 → 소문자로 견줌). 빈 값·UUID 아님 → `INVALID_ARGUMENT`. 두 계정이 같으면 → `INVALID_ARGUMENT`(identity는 같은 계정으로 부르지 않는다, 오면 부르는 쪽 결함). 잘못된 입력에서는 저장소를 부르지 않는다.
+8. **실패**: 저장소·DB 실패 → `INTERNAL`('계정 병합 확인에 실패했다'), 빈 목록으로 답하지 않는다(모르면 막는 쪽으로, ADR-0148 결정 4). 오류 로그에는 메서드 이름과 플랫폼 `errorSummary(err)`(이름·글, 쿼리 매개변수 값 제외)만 싣고 계정 ID는 싣지 않는다. 응답 `details`에도 계정 ID를 싣지 않는다.
+9. **인증**: 서버 가로채기(`internal.services`)가 내부 gRPC 공유 토큰(`PEAKET_INTERNAL_GRPC_TOKEN`)만 본다. 토큰이 없거나 틀리면 `UNAUTHENTICATED`. 처리기는 `caller`를 보지 않는다('감독에게' 4). local·ci에서 토큰이 설정되지 않으면 검사가 없다(플랫폼 `internalGrpcTokenFromEnv`, 다른 서비스와 같다).
+10. **읽기 시각**: 유스케이스가 `Clock`에서 한 번 읽은 `nowMs`를 두 판정에 같이 쓴다. 두 질의는 트랜잭션 없이 따로 읽는다(확정 직전 다시 부르는 구조라 순간 일관이면 된다, ADR-0148 결정 6).
+
+### 4. 공개 인터페이스(시험이 기댈 이름. 다르면 '시험 이의')
+
+```ts
+// services/ticket-svc/src/modules/ticket/domain/account-merge.ts (새)
+import type { TicketStatus } from './ticket.js';
+export type MergeBlockReason = 'ABSORBED_HAS_TICKETS' | 'TICKET_IN_ENTRY_WINDOW';
+export interface MergeBlock { readonly reason: MergeBlockReason; readonly accountId: string; readonly refId: string }
+/** 입장 창 후보: 보유자·회차마다 한 줄. 시작은 ticket.event_starts_at, 마감은 entry_close.closed_at(없으면 생략) */
+export interface MergeEntryCandidate { readonly accountId: string; readonly eventId: string; readonly eventStartsAtMs: number; readonly entryClosesAtMs?: number }
+/** 입장 창에서 세지 않는 끝 상태 */
+export const MERGE_WINDOW_EXCLUDED_STATUSES: ReadonlySet<TicketStatus>; // REFUNDED·VOIDED
+export const MERGE_BLOCKS_PER_REASON_MAX: number; // 100 [가정]
+/** §3 1~6. 후보에 ownershipFrozen(domain/transfer.ts)을 적용하고, 겹침 제거·순서·상한을 맞춘다 */
+export function mergeBlocksOf(i: {
+  readonly primaryAccountId: string; readonly absorbedAccountId: string;
+  readonly absorbedTicketIds: readonly string[]; readonly entryCandidates: readonly MergeEntryCandidate[]; readonly nowMs: number;
+}): MergeBlock[];
+/** 읽기 포트(메모리·Drizzle 둘이 같은 계약을 통과한다) */
+export interface AccountMergeReads {
+  /** 보유자나 결제자(D-1 (나)면 보유자만)가 accountId인 티켓 ID. 상태 무관, 겹침 없이 오름차순, limit개까지 */
+  absorbedTicketIds(i: { readonly accountId: string; readonly limit: number }): Promise<readonly string[]>;
+  /**
+   * 보유자가 accountIds 가운데 하나, 상태가 REFUNDED·VOIDED 아님, event_starts_at이 있고 ≤ nowMs,
+   * entry_close 행이 없거나 closed_at > nowMs인 (보유자, 회차) 후보. 50시간 대체값은 여기서 적용하지 않는다(도메인 몫)
+   */
+  entryCandidates(i: { readonly accountIds: readonly string[]; readonly nowMs: number }): Promise<readonly MergeEntryCandidate[]>;
+}
+
+// services/ticket-svc/src/modules/ticket/application/account-merge-check.ts (새)
+export class AccountMergeCheck {
+  constructor(d: { readonly reads: AccountMergeReads; readonly clock: Clock }); // Clock: @peaket/platform
+  /** 입력은 받는 층이 검사·소문자화한 UUID. 두 읽기를 함께 부르고 mergeBlocksOf로 묶는다. 읽기 실패는 그대로 던진다 */
+  check(i: { readonly primaryAccountId: string; readonly absorbedAccountId: string }): Promise<readonly MergeBlock[]>;
+}
+
+// services/ticket-svc/src/modules/ticket/inbound/account-merge-check.grpc.ts (새)
+export interface AccountMergeCheckUseCases { readonly check: AccountMergeCheck['check'] }
+/** §3 7·8. 응답 { blocks: [{ reason: 'MERGE_BLOCK_REASON_<사유>', account_id, ref_id }] }. 토큰은 서버 가로채기가 본다 */
+export function accountMergeCheckHandlers(uc: AccountMergeCheckUseCases, onError: (method: string, err: unknown) => void): grpc.UntypedServiceImplementation;
+
+// services/ticket-svc/src/modules/ticket/adapters/memory-account-merge-reads.ts (새)
+export class MemoryAccountMergeReads implements AccountMergeReads {
+  putTicket(t: { ticketId: string; accountId: string; payerAccountId: string; eventId: string; status: TicketStatus; eventStartsAtMs?: number }): void;
+  putEntryClose(eventId: string, closedAtMs: number): void;
+}
+// services/ticket-svc/src/modules/ticket/adapters/db/drizzle-account-merge-reads.ts (새)
+export class DrizzleAccountMergeReads implements AccountMergeReads { constructor(database: Database) }
+```
+
+- `TicketPackage`(`inbound/ticket.grpc.ts`)에 `AccountMergeCheckService: grpc.ServiceClientConstructor`를 더한다.
+- `modules/ticket/index.ts`가 위 이름(도메인 형·상수·함수, `AccountMergeCheck`, `accountMergeCheckHandlers`, 두 어댑터)을 내보낸다. 시험은 `index.ts`나 파일 경로 어느 쪽으로 가져와도 된다(기존 시험과 같다).
+- `start.ts`: `new AccountMergeCheck({ reads: new DrizzleAccountMergeReads(database), clock: systemClock })`, `services`에 `{ definition: ticketPackage().AccountMergeCheckService.service, handlers: accountMergeCheckHandlers(…, (method, err) => logger.error({ method, err: errorSummary(err) }, 'AccountMergeCheckService 처리 실패')) }`, `internal.services`에 `'peaket.ticket.v1.AccountMergeCheckService'`.
+- Drizzle 질의 모양(추천, 구현이 정한다): `absorbedTicketIds`는 `select id from ticket where account_id = $1 union select id from ticket where payer_account_id = $1 order by id limit $2`(두 인덱스를 각각 탄다), `entryCandidates`는 `select distinct t.account_id, t.event_id, t.event_starts_at, c.closed_at from ticket t left join entry_close c on c.event_id = t.event_id where t.account_id = any($1::uuid[]) and t.status not in ('REFUNDED','VOIDED') and t.event_starts_at is not null and t.event_starts_at <= $2 and (c.closed_at is null or c.closed_at > $2)`. 50시간 대체값을 SQL에 두지 않아 규칙의 원천은 `ownershipFrozen` 하나다. `EXPLAIN` 결과를 data.md §5.1에 적는다.
+
+### 5. 판정 항목별 시험
+
+- 시험 이름 꼴: `F-05-11-merge T<n>-<원문자> I-T31 …`(예 `F-05-11-merge T2-③ I-T31 대표 계정이 든 표는 입장 마감 시각에 막지 않는다`). 장부(`tools/ci/ledger.mjs`)는 이름 속 `I-T31`을 찾고(I-T31은 세부 번호가 없는 항목이라 ID만 있으면 '자동 시험'이다), `T<n>-<원문자>`는 ID 뒤가 아니라 세부로 읽히지 않는다. I-T31 바로 뒤에 원문자를 붙이지 않는다(정본이 나중에 세부를 나누면 엉뚱한 세부로 잡힌다).
+- 단언 값은 정본(§3의 근거 자리)에서 가져오고 코드 상수를 가져오지 않는다: 50시간은 `50 * 3_600_000`으로 시험 안에 적고, 상한 100도 숫자로 적는다. 시계는 플랫폼 `fakeClock`. 시각은 정본 예와 다른 값(예 공연 시작 `2026-12-19T19:37:00+09:00`). 고정 대기 금지(`.claude/skills/peaket-test-antipatterns/SKILL.md`).
+- 응답은 목록 전체를 `toEqual`로 단언한다(순서·개수·칸 셋). '블록이 있다'만 보지 않는다.
+
+| 시험 | 판정(§3) | 파일 | Docker | 기준 트리 처음 기대 |
+| --- | --- | --- | --- | --- |
+| `T1-①~⑤` 흡수 계정 불변식 | ① 흡수 계정이 보유한 표 일곱 상태(ISSUED·ACTIVE·TRANSFER_PENDING·CANCEL_REQUESTED·REFUNDED·FLAGGED·VOIDED) 각각 → 그 티켓 ID 블록 ② 결제자만 흡수 계정(보유자는 제3 계정)인 표 → 블록(D-1 (가)) ③ 보유자·결제자 모두 흡수 계정인 표 → 블록 하나 ④ 대표 계정·제3 계정의 표는 이 사유 0 ⑤ 101장 → 앞 100개(티켓 ID 오름차순) | `test/account-merge-check-grpc.test.ts`(실제 gRPC 포트 + `MemoryAccountMergeReads` + `fakeClock`) | 불필요 | 모듈 없음(세지 않음, 아래 '실패 확인 방법') |
+| `T2-①~⑨` 입장 창 경계 | 대표 계정 보유 ACTIVE 표, 마감 행 없음: ① 시작 −1ms → 0 ② 시작 정각 → 회차 블록 ③ 시작 + 50h −1ms → 블록 ④ 시작 + 50h → 0. 마감 행 있음(시작 + 3h 17m): ⑤ 마감 −1ms → 블록 ⑥ 마감 정각 → 0 ⑦ 마감이 50h보다 늦으면(시작 + 61h) 시작 + 55h에 블록(대체값을 쓰지 않는다). ⑧ `event_starts_at` 없음 → 0 ⑨ 상태: ISSUED·ACTIVE·TRANSFER_PENDING·CANCEL_REQUESTED·FLAGGED → 블록, REFUNDED·VOIDED → 0 | 같은 파일 | 불필요 | 모듈 없음 |
+| `T3-①~⑤` 묶기·순서 | ① 같은 회차 3장 → 블록 하나 ② 대표 계정 두 회차 + 흡수 계정 한 회차 → 대표(회차 ID 오름차순) 다음 흡수 ③ 결제자만 대표 계정인 입장 창 표(보유자 제3 계정) → 0 ④ 흡수 계정 표가 입장 창 안 → `ABSORBED_HAS_TICKETS` 다음 `TICKET_IN_ENTRY_WINDOW`, 둘 다 흡수 계정 ⑤ 아무것도 없으면 `{ blocks: [] }`. 사유 글자는 정확히 `MERGE_BLOCK_REASON_ABSORBED_HAS_TICKETS`·`MERGE_BLOCK_REASON_TICKET_IN_ENTRY_WINDOW` | 같은 파일 | 불필요 | 모듈 없음 |
+| `T4-①~④` 입력 | ① 빈 값·칸 없음·UUID 아님(각 칸) → `INVALID_ARGUMENT` ② 두 계정이 같음(대소문자만 다른 것 포함) → `INVALID_ARGUMENT` ③ ①②에서 읽기 포트 호출 0(호출 수 세는 짝 감싸기) ④ 대문자·앞뒤 공백 UUID는 받아 소문자와 같은 결과 | 같은 파일 | 불필요 | 모듈 없음 |
+| `T5-①~②` 실패는 막는 쪽 | ① 읽기 둘 중 하나가 던지면(각각) `INTERNAL`이고 `OK`+빈 목록이 아니다 ② `details`에 두 계정 ID가 없고 `onError`가 메서드 이름 `CheckAccountMerge`로 한 번 불린다. 던진 오류의 글에 계정 ID를 넣어(드라이버 오류 흉내) 새지 않는지 본다 | 같은 파일 | 불필요 | 모듈 없음 |
+| `T6-①~⑦` 읽기 포트 계약(메모리) | 공용 계약 `test/account-merge-reads-contract.ts`를 `MemoryAccountMergeReads`로: ① `absorbedTicketIds` 보유자·결제자·둘 다·상태 무관·오름차순·겹침 없음 ② limit 경계(limit = 개수 −1·개수) ③ 다른 계정 0 ④ `entryCandidates` 시작 = now 포함, now −1ms 시작도 포함, now +1ms 시작 제외 ⑤ 마감 = now 제외, now +1ms 포함, 마감 행 없음 포함(60시간 전 시작이어도 포함, 대체값은 도메인 몫) ⑥ REFUNDED·VOIDED 제외·나머지 다섯 포함, 결제자만인 표 제외 ⑦ 같은 (보유자, 회차) 여러 장은 한 줄, 마감 시각이 실린다 | `test/account-merge-reads.test.ts` | 불필요 | 모듈 없음 |
+| `T7-①~⑧` 읽기 포트 계약(실제 PostgreSQL) | 같은 계약을 `DrizzleAccountMergeReads`로(심기는 SQL `insert into ticket`·`entry_close`). ⑧ (D-1 (가)) `pg_indexes`에 `ticket_payer_account_idx`(첫 칸 `payer_account_id`)가 있다. 실행 계획은 시험하지 않고 구현이 data.md §5.1에 적는다 | `test-int/account-merge-reads.int.test.ts` | 필요 | 모듈·인덱스 없음 |
+| `T8-①~④` 시작 파일(실제 서버) | `start()`를 실제 PostgreSQL·`PEAKET_ENV: 'ci'`·`PEAKET_INTERNAL_GRPC_TOKEN`·`PEAKET_GRPC_PORT`로 띄우고(본보기 `test-int/scanner-f055.int.test.ts`), 클라이언트는 identity와 같은 방법(플랫폼 `createGrpcClient`, `internalToken`만, `caller` 없음)으로 만든다. ① 심은 표대로 두 사유가 그 순서로 온다 ② 토큰 없음·틀린 토큰 → `UNAUTHENTICATED` ③ 흡수 계정 표 없음·입장 창 없음 → `{ blocks: [] }` ④ 장애 주입: 시험이 `alter table entry_close rename to entry_close_t8`로 질의를 깨면 `INTERNAL`이고, 로그 출력(`logDestination`)에 'AccountMergeCheckService 처리 실패' 한 줄이 있고 그 줄과 전체 로그에 두 계정 ID가 없다. 되돌린 뒤 같은 호출이 다시 `OK`(되돌림) | `test-int/account-merge-start.int.test.ts` | 필요 | **①② 실패**: 둘 다 `UNIMPLEMENTED`(지금 결함 그대로, ②는 기대 `UNAUTHENTICATED`) |
+| `T9-①` 시작 파일 소스 경계 | Docker 없는 CI 지킴이: `start.ts`(주석 뺀 코드)에 `ticketPackage().AccountMergeCheckService.service` 정의가 있고, `internal.services` 배열에 `'peaket.ticket.v1.AccountMergeCheckService'`가 있으며, 처리 실패 로그가 `errorSummary(`를 쓴다(본보기 `test/booth-start-wiring.test.ts`) | `test/account-merge-start-wiring.test.ts` | 불필요 | **실패**(정의·목록에 없음) |
+| `T10-①` 마이그레이션(D-1 (가)) | `0025_ticket_payer_account_idx.sql`에 `CREATE INDEX IF NOT EXISTS ticket_payer_account_idx`·`ON ticket (payer_account_id`(본보기 `test/migration-0022.test.ts`) | `test/migration-0025.test.ts` | 불필요 | **실패**(파일 없음, 읽기 오류가 아니라 단언 실패가 되게 `existsSync`로 먼저 단언) |
+
+- 틀린 구현 표본(시험 리뷰가 시험이 잡는지 읽어 본다):
+
+| # | 결함 | 잡아야 할 시험 |
+| --- | --- | --- |
+| M1 | 흡수 계정 판정을 끝나지 않은 표(또는 ACTIVE)만 센다 | T1 ①(REFUNDED·VOIDED·FLAGGED) |
+| M2 | 흡수 계정 판정이 보유자만 본다(D-1 (가)) | T1 ②, T6 ①·T7 ① |
+| M3 | 입장 창에 양도용 `ENDED_STATUSES`를 쓴다(CANCEL_REQUESTED·FLAGGED 빠짐) | T2 ⑨, T6 ⑥ |
+| M4 | 마감 대신 늘 50시간을 쓰거나, 마감이 있어도 50시간에서 끊는다 | T2 ⑥⑦ |
+| M5 | `<`·`<=`를 바꾼다(시작·마감·50시간) | T2 ①②③④⑤⑥, T6 ④⑤, T7 같은 칸 |
+| M6 | 결제자도 입장 창에 센다 | T3 ③, T6 ⑥ |
+| M7 | 회차·계정 겹침을 없애지 않거나 계정이 다른 같은 회차를 하나로 합친다 | T3 ①②, T6 ⑦ |
+| M8 | 읽기 실패를 빈 목록으로 삼킨다(조용히 병합 허용) | T5 ①, T8 ④ |
+| M9 | 처리기가 `caller: 'identity-svc'`를 요구한다(identity 클라이언트가 머리를 안 실어 늘 거절) | T8 ① |
+| M10 | `internal.services`에 넣지 않는다(토큰 없이도 답함) | T8 ②, T9 |
+| M11 | 오류 로그에 `err`를 그대로 실어 드라이버 매개변수(계정 ID)가 남는다 | T8 ④, T9 |
+| M12 | 사유 글자를 `ABSORBED_HAS_TICKETS`처럼 접두 없이 보낸다(identity가 모르는 사유로 503) | T3 글자 단언 |
+| M13 | 두 계정이 같아도 답한다 | T4 ② |
+| M14 | SQL이 50시간을 따로 적어 도메인과 어긋난다(대체값을 SQL·도메인 두 곳에서 지킴) | T6 ⑤ '60시간 전 시작이어도 포함'이 Drizzle에서도 같아야 한다(T7) |
+| M15 | 상한을 사유 합계로 걸거나 순서를 정하지 않은 채 자른다 | T1 ⑤ |
+
+- 장부: F-05-11 행 장부 범위에 `I-T31`을 더한 뒤 `node tools/ci/ledger.mjs --batch F-05-11 --require`가 그대로 통과해야 한다(I-T31은 이미 identity·web 시험으로 '자동 시험'이고 이 묶음이 ticket-svc 증거를 더한다). 범위 더하기는 BUILD_ORDER 기록 몫(§10 5).
+
+### 6. 바뀔 파일(구현 담당, 시험 파일 제외)
+
+| 파일 | 할 일 |
+| --- | --- |
+| `services/ticket-svc/src/modules/ticket/domain/account-merge.ts` | 새. §4 형·상수·`mergeBlocksOf`·포트 |
+| `services/ticket-svc/src/modules/ticket/application/account-merge-check.ts` | 새. `AccountMergeCheck` |
+| `services/ticket-svc/src/modules/ticket/inbound/account-merge-check.grpc.ts` | 새. `accountMergeCheckHandlers` |
+| `services/ticket-svc/src/modules/ticket/adapters/memory-account-merge-reads.ts` | 새 |
+| `services/ticket-svc/src/modules/ticket/adapters/db/drizzle-account-merge-reads.ts` | 새 |
+| `services/ticket-svc/src/modules/ticket/adapters/db/schema.ts` | (D-1 (가)) `ticket` 표 인덱스 선언에 `ticket_payer_account_idx` |
+| `services/ticket-svc/migrations/0025_ticket_payer_account_idx.sql` | (D-1 (가)) 새 |
+| `services/ticket-svc/src/modules/ticket/inbound/ticket.grpc.ts` | `TicketPackage`에 칸 하나, 머리 주석의 '채우는 RPC' 목록 |
+| `services/ticket-svc/src/modules/ticket/index.ts` | 내보내기 |
+| `services/ticket-svc/src/start.ts` | 조립·`services`·`internal.services`·`errorSummary` |
+| `docs/features/identity.md`(129~131행 근처) | §3 규칙을 ticket 줄로 적음('추천 적용 2026-12-05, F-05-11-merge') |
+| `docs/data.md` §5.1 | 두 질의 줄(인덱스·`EXPLAIN` 모양·볼 것). D-1 (가)면 `ticket` 인덱스 목록 |
+| `docs/security/asvs/auth.md` | 계정 병합 통제 메모 한 줄(§1 4) |
+| 이 계획 파일 '시험 결과'·담당 표 | 구현 담당 |
+
+### 7. 정할 것과 추천
+
+'감독에게' 3·4(D-1·D-2)와 §3의 추천이 전부다: 입장 시작은 `ownershipFrozen` 재사용, 입장 창 상태는 REFUNDED·VOIDED만 뺌, 상한 사유마다 100 [가정], 같은 계정 둘은 `INVALID_ARGUMENT`(빈 목록은 부르는 쪽 결함을 숨긴다), 50시간 대체값은 SQL에 두지 않음(M14), 새 지표 없음. 메모리 어댑터는 시험·계약 짝 전용이다(`start()`는 늘 Drizzle). 구현 커밋이 이 추천을 정본(§6의 identity.md 줄)에 '추천 적용 2026-12-05, F-05-11-merge'로 적는다.
+
+### 8. 게이트(구현 담당이 돌린다, 저장소 뿌리 기준)
+
+1. `pnpm exec turbo run typecheck --filter=@peaket/ticket-svc`(Windows에서 `pnpm-native.exe`가 막히면 `corepack pnpm --filter @peaket/ticket-svc exec tsc --noEmit`, 까닭을 적는다).
+2. ticket-svc 단위 전체: `pnpm --filter @peaket/ticket-svc test`(실패 0).
+3. 통합(Docker 잠금 안에서 한 번에 하나, 끝나면 시험이 띄운 컨테이너를 `docker rm -f -v`로 지운다): `pnpm exec turbo run build --filter=@peaket/ticket-svc^...` 뒤 `pnpm --filter @peaket/ticket-svc test:integration test-int/account-merge-reads.int.test.ts test-int/account-merge-start.int.test.ts`. 마이그레이션을 더했으면(D-1 (가)) 회귀로 `test-int/transfer.int.test.ts test-int/entry-close.int.test.ts`도 돌린다.
+4. `pnpm lint`(층 의존 방향 포함).
+5. `python -I -X utf8 tools/doc-check/check_all.py`(오류 0).
+6. `node tools/ci/ledger.mjs --batch F-05-11 --require`(장부 범위에 I-T31을 더한 뒤, 통과).
+7. 계약을 바꾸지 않으므로 `gen:check`는 돌리지 않는다. identity·core·purchase 코드는 바꾸지 않으므로 그쪽 시험은 돌리지 않는다.
+
+### 9. 자주 놓친 결함(§8.6 4, 시험·구현 지시문에 넣는다)
+
+이 묶음에 걸리는 것: 돌려준 목록 전체·순서 단언, 경계 양쪽(`<`·`<=`, 빈 목록, 100·101), 시간 경계는 −1ms와 경계를 가짜 시계로 재고 정본 값(50시간)을 적되 시험 마감은 50시간과 다르게(3시간 17분·61시간), 목록 밖 값마다 거부(상태 일곱, 토큰 없음·틀림), 세 상태의 가운데 값(마감 행 없음·시작 모름·읽기 실패), 판정 함수만이 아니라 바깥 경계(실제 gRPC 포트·실제 `start()`), 두 곳에 나뉜 규칙은 따로 잡기(SQL 후보 거르기는 T6·T7, 50시간은 T2, M14), 시작 파일 조립을 따로 띄우기(T8·T9), 장애 주입은 끊김과 되돌림을 둘 다 단언(T8 ④). 표본 M1~M15가 각 항목의 틀린 구현이다.
+
+### 10. 차례
+
+1. 감독: D-1·D-2를 '감독 결정 자리'에 적는다(추천대로면 그 뜻 한 줄).
+2. 시험 담당: §5 시험을 쓰고 기준 트리 실패를 '실패 확인'에 적는다.
+3. 시험 리뷰(새 세션) → 지적은 시험 담당이 `Fix-By: test`로 고치고 리뷰가 확인 → 시험 고정.
+4. 구현 담당: §6 → §8 게이트 → '시험 결과'.
+5. 구현 리뷰(새 세션, ADR-0381) → 반영 → 고친 곳 다시 보기.
+6. 감독(기록): BUILD_ORDER F-05-11 행 장부 범위에 `I-T31`을 더하고 비고에 'F-05-11-merge: ticket-svc CheckAccountMerge(흡수 계정 티켓·입장 중 회차)' 한 구절을 적는다. `FEATURE_COUNT`·v1 범위는 그대로.
+7. 감독: F-06-1의 막힌 kind 시험을 다시 돈다(남은 몫 1).
+
+### 11. 남은 몫과 남은 위험(이 묶음이 하지 않는 것)
+
+1. **F-06-1 kind 시험 다시 돌리기(감독)**: `tools/local/e2e/notify-f061.e2e.mjs`의 `N-T23 ⑥ kind에서 병합을 확정하면 …`·`POL-034 ① kind 병합 뒤 …` 두 건, 무대는 BAT-087 로컬 데모 클러스터 `lane4-demo`(F-06-1.md 306행). 게이트웨이 시작 포트를 19441로 옮겨 띄운 무대라면 `PEAKET_DEMO_GATEWAY_BASE_PORT=19441`(`tools/local/demo-objects.mjs` 63·82행)을 그대로 준다. 다시 빌드할 이미지는 `peaket/ticket-svc:demo`다. '감독에게' 1 때문에 purchase 쪽이 풀리기 전에는 여전히 실패할 것으로 본다. 그때 identity 로그의 `service=` 값이 `purchase`로 바뀌면 ticket 쪽은 닫힌 것이다.
+2. **purchase-svc `CheckAccountMerge`**: 다음 묶음('감독에게' 1).
+3. **입장 시작을 `entry_opens_at`으로 정렬**: ticket-svc 동결 규칙 전체('감독에게' 2).
+4. **identity 클라이언트 `caller` 머리**: 더하면 ticket·purchase·core가 호출자까지 볼 수 있다. 세 서비스 받는 층과 함께 바꿀 일이라 이 묶음 밖.
+5. **core의 같은 서비스는 토큰을 보지 않는다**(`CORE_INTERNAL_TOKEN_GRPC_SERVICES`에 없음): 감독 정리 목록 후보.
+6. **남은 위험**: 확인과 확정 사이 수백 ms에 대표 계정 표가 입장 창에 들어갈 수 있다(공연 시작 정각을 지나는 경우). identity는 확정 직전에 다시 부르므로 틈은 그 한 번의 왕복이다(ADR-0148 결정 6과 같은 성격).
+
+## 실패 확인
+
+(시험 담당이 채운다. 아래는 방법.)
+
+- 기준 트리: 시험 커밋 바로 앞(이 계획 커밋). 제품 코드는 `2f68c0374`와 같다.
+- §8.6 7에 따라 '모듈이 없어 실행조차 안 되는 실패'는 실패 증명으로 세지 않는다. 그래서 T1~T7의 '모듈 없음'은 까닭만 적고, 실패 증명은 다음 셋으로 한다.
+  - **T8 ①**(Docker): 실제 `start()`의 gRPC 포트가 `UNIMPLEMENTED`로 답해 단언이 실패한다. kind에서 본 결함과 같은 모양이라 가장 중요한 증거다. 명령: `pnpm exec turbo run build --filter=@peaket/ticket-svc^...` 뒤 `pnpm --filter @peaket/ticket-svc test:integration test-int/account-merge-start.int.test.ts`. T8 ②도 가로채기 목록에 없어 `UNIMPLEMENTED`로 끝나므로 `UNAUTHENTICATED` 단언이 실패한다.
+  - **T9 ①**: 소스에 정의·목록이 없어 단언 실패.
+  - **T10 ①**(D-1 (가)): 파일이 없다는 단언 실패.
+- 그 밖에 적을 것: 바꾼 시험 파일, 돌린 명령, 시험 수·실패 수·까닭 한 줄(출력 붙여 넣기 금지), 시험이 §4와 다르게 정한 모양.
+
+## 리뷰
+
+### 시험 리뷰
+
+(시험 리뷰 담당, 새 세션)
+
+### 구현 리뷰
+
+(구현 리뷰 담당, 새 세션, ADR-0381)
+
+## 시험 결과
+
+(구현 담당이 채운다)
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | claude-ticket-merge-plan | claude-opus-5-5 | 2026-12-05T02:25+09:00 | 2026-12-05T02:39+09:00 |
