@@ -162,7 +162,9 @@ export class MemoryFanNotifyStore implements FanNotifyStore {
       return { ...leased };
     });
   }
+  /** 살아 있는 작업만 고친다. 끝나 지운 작업은 되살리지 않는다(진짜 어댑터의 UPDATE … WHERE dedup_key와 같은 뜻, 계약 시험 N-T19 ⑲) */
   async saveJob(record: NotificationJob) {
+    if (!this.jobs.has(record.dedupKey)) return;
     this.jobs.set(record.dedupKey, { ...record });
   }
   async deleteJob(dedupKey: string) {

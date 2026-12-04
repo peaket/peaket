@@ -288,11 +288,11 @@ export class NotificationIntake {
   }
 
   /**
-   * 웹 푸시가 끝내 실패한 거래·안전 알림의 문자 대체 작업(d5 §9.1 4217).
-   * 신청 알림·광고·이메일 주 채널 알림에는 만들지 않는다. 작업 키에 `:SMS:fallback`을 붙여
-   * 워커가 대체 작업임을 안다.
+   * 웹 푸시를 쓸 수 없거나 실패로 끝난 거래·안전 알림의 문자 대체 작업(notify §8, d5 §9.1). 워커가 웹 푸시 결과를 기록하기 전에 부른다.
+   * 같은 사건의 중복 키에 채널만 다른 새 작업이고(`{kind}:{targetId}:{accountId}:SMS:fallback`), 원래 웹 푸시 작업의 vars를 그대로 싣는다
+   * (문자 본문이 같은 사건의 메일·푸시와 같은 문안이 되게). 신청 알림·광고·이메일 주 채널 알림에는 만들지 않는다
    */
-  async smsFallback(i: { kind: string; targetId: string; accountId: string }): Promise<'created' | 'duplicate' | 'not-applicable'> {
+  async smsFallback(i: { kind: string; targetId: string; accountId: string; vars?: Vars }): Promise<'created' | 'duplicate' | 'not-applicable'> {
     if (!WEB_PUSH_PRIMARY_KINDS.has(i.kind as FanNoticeKind)) return 'not-applicable';
     if (!isUuid(i.accountId) || !i.targetId) throw new FanNotifyProblem('INVALID', '문자 대체 알림 대상이 올바르지 않습니다');
     const r = await this.enqueue({
@@ -300,7 +300,7 @@ export class NotificationIntake {
       targetId: i.targetId,
       accountId: i.accountId,
       channel: 'SMS',
-      vars: {},
+      vars: i.vars ?? {},
       dedupKey: smsFallbackDedupKey({ kind: i.kind, targetId: i.targetId, accountId: i.accountId }),
     });
     return r === 'created' ? 'created' : 'duplicate';

@@ -15,7 +15,9 @@ import {
   messageOf,
   needsDubiousRetry,
   smsBodyOf,
+  smsFallbackDedupKey,
   SMS_MAX_CHARS,
+  WEB_PUSH_PRIMARY_KINDS,
   webPushTargetOf,
   NOTIFY_LEASE_MS,
   NOTIFY_MAX_ATTEMPTS,
@@ -47,6 +49,7 @@ import {
 import type { NotificationDeliveryRecord, NotificationJob, NotificationSubscription } from '../domain/fan-notify-records.js';
 import { encryptWebPush, pushTopic, pushTtlUrgency, vapidAuthorization } from '../domain/push-crypto.js';
 import { renderBookingConfirmed, resolveBookingLocale } from '../templates/booking-confirmed/index.js';
+import type { NotificationIntake } from './notification-intake.js';
 
 export interface FanNotificationWorkerDeps {
   readonly store: FanNotifyStore;
@@ -69,6 +72,11 @@ export interface FanNotificationWorkerDeps {
   readonly signals?: NotificationWorkerSignals;
   /** F-06-9 T2: 예매 확정 이메일이 DEAD·EXPIRED로 끝나면 CS 건(NOTIFICATION_UNDELIVERED)을 연다 */
   readonly csCases?: NotifyCsCaseSink;
+  /**
+   * F-06-1 웹 푸시 주 채널 알림의 문자 대체(notify §8). 웹 푸시를 쓸 수 없거나(보내는 순간 살아 있는 구독 없음) 실패로 끝나면
+   * (FAILED·DEAD·EXPIRED) 결과를 기록하기 전에 부른다. notify.module이 NotificationIntake를 넘긴다. 없으면 대체하지 않는다
+   */
+  readonly smsFallback?: Pick<NotificationIntake, 'smsFallback'>;
   readonly log?: (line: Record<string, unknown>) => void;
 }
 
@@ -137,7 +145,13 @@ export class FanNotificationWorker {
       } catch (e) {
         // 저장소·조립 오류는 다음 바퀴에 다시 집는다(임대가 끝난 뒤)
         this.d.log?.({ kind: 'notify-worker', error: e instanceof Error ? e.message : String(e), dedupKey: job.dedupKey });
-        await this.#retry(job, now, out, `internal:${e instanceof Error ? e.name : 'unknown'}`);
+        try {
+          await this.#retry(job, now, out, `internal:${e instanceof Error ? e.name : 'unknown'}`);
+        } catch (again) {
+          // 다시 시도를 적는 것도 실패하면(저장소 장애, 마지막 시도의 문자 대체 넣기 실패) 아무것도 지우지 않는다.
+          // 작업은 임대가 끝난 뒤 다음 바퀴에 다시 집히고, 같은 바퀴의 다른 작업은 그대로 돈다
+          this.d.log?.({ kind: 'notify-worker', error: again instanceof Error ? again.message : String(again), dedupKey: job.dedupKey });
+        }
       }
     }
     return out;
@@ -318,7 +332,9 @@ export class FanNotificationWorker {
     const all = await this.d.store.listPushSubscriptions(job.accountId);
     const subs = target ? all.filter((s) => s.endpointHash === target) : all;
     if (subs.length === 0) {
-      // 그 계정에 웹 푸시 구독이 없으면 보낼 곳이 없다(이메일 몫은 따로 간다). 실패로 세지 않는다
+      // 그 계정에 웹 푸시 구독이 없으면 보낼 곳이 없다(이메일 몫은 따로 간다). 실패로 세지 않는다.
+      // 웹 푸시가 주 채널인 알림은 '웹 푸시를 쓸 수 없음'이라 문자 대체를 먼저 만든다(notify §8). 넣기가 실패하면 작업을 지우지 않고 다음 바퀴에 다시 본다
+      await this.#webPushSmsFallback(job);
       await this.d.store.deleteJob(job.dedupKey);
       out.suppressed += 1;
       return;
@@ -512,6 +528,17 @@ export class FanNotificationWorker {
     if (r.created) this.d.log?.({ kind: 'notify-alimtalk-sms-fallback-job', dedupKey, from: job.dedupKey });
   }
 
+  /**
+   * 웹 푸시가 주 채널인 거래·안전 알림(WEB_PUSH_PRIMARY_KINDS)의 문자 대체 작업(notify §8, 계획 F-06-1 §12.5).
+   * 원래 웹 푸시 작업의 vars를 그대로 넘긴다. 문자 작업은 kind 없이 전송기에 넘겨 문자(SMS·LMS)로 나간다(#sms).
+   * 다른 채널·다른 종류·조립이 없으면 아무것도 하지 않는다. 넣기 실패는 던진다(부르는 쪽이 결과를 남기지 않게)
+   */
+  async #webPushSmsFallback(job: NotificationJob): Promise<void> {
+    if (job.channel !== 'WEB_PUSH' || !this.d.smsFallback || !WEB_PUSH_PRIMARY_KINDS.has(job.kind as FanNoticeKind)) return;
+    const r = await this.d.smsFallback.smsFallback({ kind: job.kind, targetId: job.targetId, accountId: job.accountId, vars: job.vars });
+    if (r === 'created') this.d.log?.({ kind: 'notify-web-push-sms-fallback-job', dedupKey: smsFallbackDedupKey(job), from: job.dedupKey });
+  }
+
   async #retry(job: NotificationJob, now: Date, out: WorkerResult, reason: string, retryAfterMs?: number): Promise<void> {
     const attempt = job.attempts + 1;
     if (attempt >= NOTIFY_MAX_ATTEMPTS) {
@@ -544,6 +571,9 @@ export class FanNotificationWorker {
     templateVersion?: string,
     actualChannel?: NotificationChannel,
   ): Promise<void> {
+    // 웹 푸시가 실패로 끝나면(FAILED·DEAD·EXPIRED) 결과를 적기 전에 문자 대체를 만든다. 넣기가 실패하면 여기서 던져 결과를 남기지 않으므로
+    // 작업이 남아 다음 바퀴에 다시 집히고, 결과 기록이 실패해 같은 작업이 다시 돌아도 중복 키가 둘째 대체를 막는다
+    if (status !== 'SENT') await this.#webPushSmsFallback(job);
     const deliveryId = uuidv7(this.d.clock);
     const delivery: NotificationDeliveryRecord = {
       dedupKey: job.dedupKey,

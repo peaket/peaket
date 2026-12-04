@@ -5,7 +5,8 @@
 import { fileURLToPath } from 'node:url';
 import { assertInternalGrpcToken, createDatabase, createExternalHttpClient, createHotRedis, createService, errorSummary, loadLogPseudonymizer, loadPlatformConfig, reauthJtiStoreFromEnv, type StartedGrpcServer, type SettingsStore, systemClock } from '@peaket/platform';
 import { AppModule } from './app.module.js';
-import { startGrpcServer } from './grpc-server.js';
+import { type GrpcServiceBinding, startGrpcServer } from './grpc-server.js';
+import { assertCoreGrpcServices, CORE_INTERNAL_TOKEN_GRPC_SERVICES, grpcServiceNameOf } from './grpc-services.js';
 import { CoreAccountEventHandler, CoreEventsHandler, kafkaConsumersFromEnv } from './consumers/index.js';
 import type { CoreConsumers } from './consumers/start.js';
 import {
@@ -423,74 +424,82 @@ const zeroQueries = service.app.get(ZeroQueryRecorder).register(service.metrics.
 // 그 밖은 여기서 시작에 실패한다. 이 도우미가 Kafka 클라이언트(네이티브 모듈)를 싣는다. 서비스를 닫은 뒤 끈다
 const { startServiceControlSync } = await import('@peaket/platform/stream-worker');
 const controlSync = startServiceControlSync(service, process.env);
+// 업무 gRPC 포트(PEAKET_GRPC_PORT, 기본 50051)에 싣는 서비스. identity는 같은 주소(PEAKET_CORE_GRPC_URL)로 병합 확인과 흡수 계정 통지를 부른다(ADR-0421 결정 4)
+const businessGrpcServices: GrpcServiceBinding[] = [
+  {
+    definition: corePackage().AccountMergeCheckService.service,
+    handlers: accountMergeCheckHandlers({ wishes: service.app.get(WishLifecycle) }, (method, err) => {
+      service.logger.error({ method, err }, 'AccountMergeCheckService 처리 실패');
+    }),
+  },
+  {
+    // ops-svc 홈 구성 게시(F-03-5). ops-svc만 부른다(내부 토큰·호출자 머리 확인은 처리기가 한다)
+    definition: corePackage().CatalogAdminService.service,
+    handlers: {
+      ...publishHomeLayoutHandlers({
+        publisher: service.app.get(PublishHomeLayout),
+        ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}),
+        onError: (method, err) => {
+          service.logger.error({ method, err }, 'CatalogAdminService 처리 실패');
+        },
+      }),
+      // 홈 배너 이미지 두 단계 올리기(SCR-068, ADR-0148 결정 7). ops-svc만 부른다
+      ...bannerUploadHandlers({
+        uploads: service.app.get(BannerUploads),
+        ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}),
+        onError: (method, err) => {
+          service.logger.error({ method, err }, 'CatalogAdminService 배너 올리기 실패');
+        },
+      }),
+    },
+  },
+  {
+    // ops-svc CS 처리함의 문의 답변·진행 경과·닫기(F-06-5). ops-svc만 부른다.
+    definition: supportCaseServiceDefinition(),
+    handlers: supportCaseServiceHandlers({
+      cases: service.app.get(SupportCases),
+      ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}),
+      onError: (method, err) => {
+        service.logger.error({ method, err }, 'SupportCaseService 처리 실패');
+      },
+    }),
+  },
+  {
+    // ops-svc 알림 템플릿 제공자 제출·상태 확인(F-06-11, ADR-0391 결정 5). ops-svc만 부른다(내부 토큰은 서버 가로채기가 본다).
+    definition: notificationTemplateServiceDefinition(),
+    handlers: notificationTemplateHandlers({
+      submissions: service.app.get(NotificationTemplateSubmissions),
+      onError: (method, err) => {
+        service.logger.error({ method, err }, 'NotificationTemplateService 처리 실패');
+      },
+    }),
+  },
+  {
+    // F-06-1 POL-034: identity가 병합 트랜잭션 안에서 흡수 계정 주소를 한 번 넘기는 병합 통지(내부 토큰은 서버 가로채기가 본다)
+    definition: mergeNoticeServiceDefinition(),
+    handlers: mergeNoticeHandlers(service.app.get(NotificationIntake), (method, err) => service.logger.error({ err, method }, 'MergeNoticeService 처리 실패')),
+  },
+];
+// 실제로 싣는 정의의 이름이 목록(src/grpc-services.ts)과 다르면 포트를 열기 전에 시작을 멈춘다
+assertCoreGrpcServices(businessGrpcServices.map((s) => grpcServiceNameOf(s.definition)));
 // 업무 gRPC 포트도 준비 표시에 건다(IR-04). 포트를 열기 전에는 /ready가 200이 아니다
 service.readiness.register('grpc');
 await service.listen();
-// core gRPC AccountMergeCheckService(identity만 부른다, IR-04). HTTP가 뜬 뒤에 열고, 닫을 때는 이 포트를 먼저 닫는다
+// HTTP가 뜬 뒤에 열고, 닫을 때는 이 포트를 먼저 닫는다
 grpc = await startGrpcServer({
   host: process.env.PEAKET_GRPC_HOST ?? '0.0.0.0',
   // 포트는 공용 설정(PEAKET_GRPC_PORT, 기본 50051)이다. 부하 분산 프로필·호출 지표는 공용 설정·지표 묶음을 쓴다(BAS-080)
   port: service.config.grpcPort,
   profile: service.config.grpcLbProfile,
   metrics: service.metrics,
-  // SupportCaseService만 내부 토큰을 서버 가로채기에서 먼저 검사한다(다른 서비스는 지금처럼 처리기가 본다).
-  ...(process.env.PEAKET_INTERNAL_TOKEN ? { internal: { token: process.env.PEAKET_INTERNAL_TOKEN, services: ['peaket.core.v1.SupportCaseService', 'peaket.core.v1.NotificationTemplateService'] } } : {}),
-  services: [
-    {
-      definition: corePackage().AccountMergeCheckService.service,
-      handlers: accountMergeCheckHandlers({ wishes: service.app.get(WishLifecycle) }, (method, err) => {
-        service.logger.error({ method, err }, 'AccountMergeCheckService 처리 실패');
-      }),
-    },
-    {
-      // ops-svc 홈 구성 게시(F-03-5). ops-svc만 부른다(내부 토큰·호출자 머리 확인은 처리기가 한다)
-      definition: corePackage().CatalogAdminService.service,
-      handlers: {
-        ...publishHomeLayoutHandlers({
-          publisher: service.app.get(PublishHomeLayout),
-          ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}),
-          onError: (method, err) => {
-            service.logger.error({ method, err }, 'CatalogAdminService 처리 실패');
-          },
-        }),
-        // 홈 배너 이미지 두 단계 올리기(SCR-068, ADR-0148 결정 7). ops-svc만 부른다
-        ...bannerUploadHandlers({
-          uploads: service.app.get(BannerUploads),
-          ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}),
-          onError: (method, err) => {
-            service.logger.error({ method, err }, 'CatalogAdminService 배너 올리기 실패');
-          },
-        }),
-      },
-    },
-    {
-      // ops-svc CS 처리함의 문의 답변·진행 경과·닫기(F-06-5). ops-svc만 부른다.
-      definition: supportCaseServiceDefinition(),
-      handlers: supportCaseServiceHandlers({
-        cases: service.app.get(SupportCases),
-        ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}),
-        onError: (method, err) => {
-          service.logger.error({ method, err }, 'SupportCaseService 처리 실패');
-        },
-      }),
-    },
-    {
-      // ops-svc 알림 템플릿 제공자 제출·상태 확인(F-06-11, ADR-0391 결정 5). ops-svc만 부른다(내부 토큰은 서버 가로채기가 본다).
-      definition: notificationTemplateServiceDefinition(),
-      handlers: notificationTemplateHandlers({
-        submissions: service.app.get(NotificationTemplateSubmissions),
-        onError: (method, err) => {
-          service.logger.error({ method, err }, 'NotificationTemplateService 처리 실패');
-        },
-      }),
-    },
-  ],
+  // 목록의 서비스(CS 처리함·알림 템플릿·병합 통지)만 내부 토큰을 서버 가로채기에서 먼저 검사한다(다른 서비스는 지금처럼 처리기가 본다)
+  ...(process.env.PEAKET_INTERNAL_TOKEN ? { internal: { token: process.env.PEAKET_INTERNAL_TOKEN, services: CORE_INTERNAL_TOKEN_GRPC_SERVICES } } : {}),
+  services: businessGrpcServices,
 });
 service.readiness.complete('grpc');
 service.logger.info({ port: grpc.port }, '업무 gRPC 포트를 열었다');
 
-// F-06-1 POL-034: identity가 병합 트랜잭션 안에서 부르는 내부 gRPC. 전용 포트(PEAKET_NOTIFY_GRPC_PORT)가 있을 때만 연다.
-// 파드 안에서 HTTP와 같은 프로세스가 열고, 주소는 PEAKET_CORE_GRPC_URL로 identity에 준다. 동결 로컬은 이 포트를 직접 띄운다.
+// 병합 통지는 위 업무 포트에 있다. 옛 동결 로컬 설정(전용 포트 PEAKET_NOTIFY_GRPC_PORT)이 있으면 그 포트에도 같은 서비스를 연다(ADR-0421 결정 4)
 let notifyGrpc: StartedGrpcServer | undefined;
 const notifyGrpcPort = process.env.PEAKET_NOTIFY_GRPC_PORT;
 if (notifyGrpcPort !== undefined && notifyGrpcPort !== '') {
@@ -509,9 +518,7 @@ if (notifyGrpcPort !== undefined && notifyGrpcPort !== '') {
       },
     ],
   });
-  service.logger.info({ port: notifyGrpc.port }, '알림 병합 통지 gRPC 포트를 열었다');
-} else {
-  service.logger.warn({ dep: 'notify-merge-notice' }, 'PEAKET_NOTIFY_GRPC_PORT가 없어 MergeNoticeService를 열지 않는다');
+  service.logger.info({ port: notifyGrpc.port }, '알림 병합 통지 전용 gRPC 포트도 열었다');
 }
 // 시작 따라잡기(ADR-0271 결정 12) → 사전 첫 읽기 → 주기 일. 둘 다 준비 확인에 넣지 않는다: 그동안 /ready는 200이고 검색은 표에 있는 줄로, 자동완성은 빈 후보·no-store로 답한다(결정 14)
 await searchTimers.start();

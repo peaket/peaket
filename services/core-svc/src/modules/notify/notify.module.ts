@@ -216,7 +216,7 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
     },
     {
       provide: FanNotificationWorker,
-      useFactory: (s: FanNotifyStore, m: MailTransport, p: PushTransport, r: RecipientDirectory, c: Clock, k: string, v?: VapidConfig) =>
+      useFactory: (s: FanNotifyStore, m: MailTransport, p: PushTransport, r: RecipientDirectory, c: Clock, k: string, intake: NotificationIntake, v?: VapidConfig) =>
         new FanNotificationWorker({
           store: s,
           mail: m,
@@ -226,6 +226,8 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
           clock: c,
           optOutKey: k,
           absorbedNotices,
+          // 웹 푸시 주 채널 알림의 문자 대체를 같은 입구가 만든다(notify §8, F-06-1 계획 §12.5)
+          smsFallback: intake,
           ...(v ? { vapid: v } : {}),
           ...(o.wiring?.bookingNotice ? { noticeReader: o.wiring.bookingNotice } : {}),
           ...(o.wiring?.bookingCatalog ? { catalog: o.wiring.bookingCatalog } : {}),
@@ -235,7 +237,7 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
           topicKey: o.wiring?.topicKey ?? topicKeyFromEnv(env, k),
           log: (line) => console.log(JSON.stringify(line)),
         }),
-      inject: [FAN_NOTIFY_SENDER_STORE, FAN_NOTIFY_MAIL, FAN_NOTIFY_PUSH, FAN_NOTIFY_RECIPIENTS, CLOCK, FAN_NOTIFY_OPTOUT_KEY, { token: FAN_NOTIFY_VAPID, optional: true }],
+      inject: [FAN_NOTIFY_SENDER_STORE, FAN_NOTIFY_MAIL, FAN_NOTIFY_PUSH, FAN_NOTIFY_RECIPIENTS, CLOCK, FAN_NOTIFY_OPTOUT_KEY, NotificationIntake, { token: FAN_NOTIFY_VAPID, optional: true }],
     },
   ];
   return { providers, store };

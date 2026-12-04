@@ -76,8 +76,22 @@ export const ALIMTALK_ALLOWED_KINDS: ReadonlySet<FanNoticeKind> = new Set([
   'REFUNDED',
   'REFUND_FAILED',
 ]);
-/** 웹 푸시가 주 채널인 거래·안전 알림. 웹 푸시가 끝내 실패하면 문자 대체를 허용한다(d5 §9.1 4217) */
-export const WEB_PUSH_PRIMARY_KINDS: ReadonlySet<FanNoticeKind> = new Set(['LOGIN_METHOD_LINKED', 'LOGIN_METHOD_UNLINKED', 'ACCOUNT_MERGED']);
+/**
+ * 웹 푸시가 주 채널인 거래·안전 알림(notify §8 '양도 상태 등', d5 §9.1 알림 표의 '웹 푸시·이메일'). 웹 푸시를 쓸 수 없거나
+ * 실패로 끝나면 워커가 같은 사건의 문자 대체 작업을 만든다(F-06-1 RECLASS 남은 몫, 계획 §12.13 RV-K1-01 감독 결정).
+ * 로그인 수단 연결·해제와 병합 통지, 양도 도착·수락·거절·철회·만료·돌려주기다. d5 표에 행이 없는 간편 재인증 양도(TRANSFER_WEAK_REAUTH)는 넣지 않는다
+ */
+export const WEB_PUSH_PRIMARY_KINDS: ReadonlySet<FanNoticeKind> = new Set([
+  'LOGIN_METHOD_LINKED',
+  'LOGIN_METHOD_UNLINKED',
+  'ACCOUNT_MERGED',
+  'TRANSFER_OFFERED',
+  'TRANSFER_ACCEPTED',
+  'TRANSFER_REJECTED',
+  'TRANSFER_WITHDRAWN',
+  'TRANSFER_EXPIRED',
+  'TICKET_RETURNED',
+]);
 export const SMS_MAX_CHARS = 2_000;
 /** 국내 SMS 한 건의 목표 바이트. 넘으면 LMS다(notify §4.8·§4.10.2) */
 export const SMS_TARGET_BYTES = 90;
