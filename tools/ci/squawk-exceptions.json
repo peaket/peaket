@@ -1,4 +1,12 @@
 {
+  "services/ops-svc/migrations/0060_restriction_execution_wait.sql": {
+    "rules": [
+      "require-concurrent-index-creation",
+      "ban-drop-constraint"
+    ],
+    "reason": "F-06-4 ops 0060 예매 제한 승인 반영 기다림(ADR-0422 결정 6, 계획 docs/review/plans/F-06-4.md 시험 이의 14 감독 결정 (가)). approval_request 부분 색인과 booking_restriction approval_id 색인은 작은 표의 트랜잭션 안 색인이라 0048·0044와 같은 꼴이고(ops는 운영 전), reason_code 검사 제약 바꾸기는 docs/devops.md §7.2 부분 인덱스 조건 바꾸기의 NOT VALID 꼴이며 0053과 같다",
+    "expiresAt": "2027-06-30"
+  },
   "services/purchase-svc/migrations/0048_compensation_failure_case.sql": {
     "rules": [
       "require-concurrent-index-creation"
