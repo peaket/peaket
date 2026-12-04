@@ -42,8 +42,8 @@ const harness = () => {
   return { store, link, openCase, resolve, linkedAccount, purge };
 };
 
-describe('R-T30 ① ⑥ 소명 계정 링크는 처리를 마치고 3년 뒤 지운다(ADR-0422 결정 5)', () => {
-  test('R-T30 ① ⑥ 해결된 소명 건의 링크는 resolved_at + 3년 − 1ms에 남고(1,095일·created_at + 3년에도 남는다) 정각에 지운다', async () => {
+describe('R-T30 ① 세부 6 소명 계정 링크는 처리를 마치고 3년 뒤 지운다(ADR-0422 결정 5)', () => {
+  test('R-T30 ① 세부 6 해결된 소명 건의 링크는 resolved_at + 3년 − 1ms에 남고(1,095일·created_at + 3년에도 남는다) 정각에 지운다', async () => {
     const h = harness();
     await h.link(1);
     const caseId = await h.openCase(1);
@@ -59,7 +59,7 @@ describe('R-T30 ① ⑥ 소명 계정 링크는 처리를 마치고 3년 뒤 지
     expect(await h.purge(RESOLVED_3Y + DAY)).toBe(0);
   });
 
-  test('R-T30 ① ⑥ 열린 소명 건의 링크는 5년이 지나도 남는다(진행 중인 건도 같다)', async () => {
+  test('R-T30 ① 세부 6 열린 소명 건의 링크는 5년이 지나도 남는다(진행 중인 건도 같다)', async () => {
     const h = harness();
     await h.link(2);
     const open = await h.openCase(2);
@@ -71,7 +71,7 @@ describe('R-T30 ① ⑥ 소명 계정 링크는 처리를 마치고 3년 뒤 지
     expect([await h.linkedAccount(open), await h.linkedAccount(inProgress)]).toEqual([accountOf(2), accountOf(3)]);
   });
 
-  test('R-T30 ① ⑥ 소명 건이 없는 링크는 created_at + 3년 − 1ms(와 1,095일)에 남고 정각에 지운다', async () => {
+  test('R-T30 ① 세부 6 소명 건이 없는 링크는 created_at + 3년 − 1ms(와 1,095일)에 남고 정각에 지운다', async () => {
     const h = harness();
     await h.link(4);
     expect(await h.purge(LINKED + 1_095 * DAY)).toBe(0);
@@ -82,7 +82,7 @@ describe('R-T30 ① ⑥ 소명 계정 링크는 처리를 마치고 3년 뒤 지
     expect(await h.linkedAccount(late)).toBeNull();
   });
 
-  test('R-T30 ① ⑥ 한 번에 지울 수만큼 나눠 지우고 지운 수를 돌려준다. 열린 건의 링크는 끝까지 남는다', async () => {
+  test('R-T30 ① 세부 6 한 번에 지울 수만큼 나눠 지우고 지운 수를 돌려준다. 열린 건의 링크는 끝까지 남는다', async () => {
     const h = harness();
     // 건 없는 링크 둘, 해결된 건의 링크 하나, 열린 건의 링크 하나
     await h.link(5);

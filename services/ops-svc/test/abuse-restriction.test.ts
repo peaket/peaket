@@ -7,6 +7,9 @@
 // 메모리 조립은 보낼 사본 작업 워커가 없어 바로 보내고(ADR-0422 결정 1), '한 곳 실패면 EXECUTING 뒤 마무리'와 제한 행의 confirmed_by·입장 확정 403은
 // test-int/abuse-restriction.int.test.ts(실제 PostgreSQL·실제 queue ConfirmAdmission)가 본다.
 // 시각: 표시는 금 2026-12-04 10:00 KST, 시험 달력은 월 2026-12-07을 공휴일로 둔다.
+// 시험 리뷰 뒤 보탬(ADR-0422 결정 4, 계획 3086bc44e): 이미 ACTIVE 제한(ABUSE·FRAUD)이 있는 계정의 표시는 건만 열고 시스템이 바로 해결(실행 때도 다시 검사),
+// 끝났거나 풀린 제한의 소명은 INVALID(계정 → 끝남 → 기한 차례), 풀기 승인 만료는 제한 유지·소명 건 열린 채, 반려도 cs_lead만(commander 403 approval-role-required),
+// 반려 사유 없음·빈 글·공백만은 400. 사유 FRAUD 제한은 실제 FraudActions(같은 조립)로 건다.
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { createService, fakeClock, ProblemError, type FakeClock } from '@peaket/platform';
@@ -15,8 +18,10 @@ import { AppModule } from '../src/app.module.js';
 import { MemoryAuditChain } from '../src/modules/audit/index.js';
 import { parseHolidayCalendar, type CsCaseKit } from '../src/modules/cases/index.js';
 import {
+  FraudActions,
   MemoryInvestigationStore,
   type FraudBookingRestrictionView,
+  type FraudCaseRecord,
   type FraudIdentityHold,
   type FraudRestrictionCopies,
   type InvestigationsModuleDeps,
@@ -42,6 +47,8 @@ const ENDS = CONFIRMED + 30 * DAY;
 /** 소명 기한: 실행 + 3일 [가정](정본 '1일 이상') */
 const APPEAL_DUE = CONFIRMED + 3 * DAY;
 const HOLIDAYS = ['2026-12-07'];
+/** 이미 제한 중인 계정의 표시를 시스템이 닫을 때의 결과 메모(ADR-0422 결정 4) */
+const ALREADY_RESTRICTED_NOTE = '이미 예매 제한 중이라 확인 요청을 만들지 않음';
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const json = (r: { payload: string }) => (r.payload === '' ? {} : (JSON.parse(r.payload) as Record<string, any>));
@@ -105,8 +112,9 @@ const harness = async () => {
   const purchase = new CopyReceiver();
   const ciHold = new IdentityHold();
   const views = new Views();
+  const invStore = new MemoryInvestigationStore((r) => audit.append(r));
   const investigations = {
-    store: new MemoryInvestigationStore((r) => audit.append(r)),
+    store: invStore,
     schedule: { get: async () => undefined },
     locks: { set: async () => ({ lockedTicketCount: 0, withdrawnOfferCount: 0, holders: [] }), release: async () => undefined },
     notifier: { holderNotice: async () => undefined },
@@ -118,6 +126,7 @@ const harness = async () => {
     now: () => clock.now(),
     // 예매 제한 집행 경로(queue·purchase·identity·화면용 사본). AppModule이 FraudActions와 남용 제한에 같은 포트를 넘긴다
     fraudRestrictions: { identity: ciHold, queue, purchase, view: views, activeForCase: async () => [] },
+    fraudApproverIdentity: { designations: async () => [], recentlyRevoked: async () => [] },
     calendar,
   };
   const deps: Omit<InvestigationsModuleDeps, 'identity' | 'audit'> = investigations;
@@ -169,6 +178,49 @@ const harness = async () => {
   };
   const casesOf = async (kind: 'ABUSE_FLAG' | 'APPEAL') =>
     (await kit.store.list({ statuses: ['OPEN', 'IN_PROGRESS', 'RESOLVED'], kinds: [kind], limit: 50 })).map((c) => ({ caseId: c.caseId, targetRef: c.targetRef, category: c.category, status: c.status, resultDueAtMs: c.resultDueAtMs }));
+  const notesOf = async (kind: 'ABUSE_FLAG' | 'APPEAL') => (await kit.store.list({ statuses: ['OPEN', 'IN_PROGRESS', 'RESOLVED'], kinds: [kind], limit: 50 })).map((c) => [c.status, c.resultNote]);
+  /**
+   * 사유 FRAUD 제한을 실제 FraudActions(같은 조립)로 건다: 사건을 넣고 조치를 요청한 뒤 commander가 요약을 열고 재인증해 승인한다.
+   * 돌려주는 것은 그 제한 ID(queue 사본에서 읽는다)
+   */
+  const fraudRestrict = async (accountId: string) => {
+    const actions = s.app.get(FraudActions);
+    const caseId = randomUUID();
+    const nowMs = clock.now();
+    const investigator = randomUUID();
+    const c: FraudCaseRecord = {
+      caseId,
+      eventId: randomUUID(),
+      clusterId: randomUUID(),
+      status: 'APPEAL_PENDING',
+      reasonCategory: 'MACRO_BOT',
+      assigneeId: investigator,
+      cancelDeadlineAtMs: nowMs + 20 * DAY,
+      appealDueAtMs: nowMs - HOUR,
+      approvalId: null,
+      investigatorOpinion: null,
+      outcomeLabel: null,
+      version: 1,
+      createdAtMs: nowMs - DAY,
+      closedAtMs: null,
+      members: [{ accountId, ticketCount: 1, signals: ['LINK_GRAPH'], addedBy: 'SYSTEM', removedAtMs: null, appealResult: 'REJECTED', appealDueAtMs: nowMs - HOUR, lockExpiresAtMs: null, objectionResult: 'NONE' }],
+      events: [{ seq: 1, kind: 'CREATED', actorId: investigator, note: null, detail: null, occurredAtMs: nowMs - DAY }],
+    };
+    await invStore.putCase(c);
+    const requested = await actions.request({ accountId: investigator, role: 'operator' }, caseId, { accountRef: investigator, operation: 'FRAUD_ACTION_REQUEST', key: randomUUID(), requestHash: new Uint8Array([1]) }, {
+      fraudAction: 'RESTRICT',
+      accountIds: [accountId],
+      reason: '봇',
+      restrictionEndsAt: iso(nowMs + 60 * DAY),
+    });
+    const approvalId = String(requested.approvalId);
+    const cmd = as('commander');
+    tokenAccount.set(cmd['x-session-id']!, cmd['x-user-id']!);
+    await actions.getApproval(approvalId, { accountId: cmd['x-user-id']!, role: 'commander' });
+    const out = await actions.approve(approvalId, { accountId: cmd['x-user-id']!, sessionId: cmd['x-session-id']!, role: 'commander' }, 'approval-token', { reason: '근거' });
+    expect(out.status).toBe('DONE');
+    return queue.copies.get(accountId)!;
+  };
   /** cs_lead가 보는 승인 업무 가운데 예매 제한(BOOKING_RESTRICTION) */
   const restrictionApprovals = async () => {
     const r = await s.http.inject({ method: 'GET', url: '/v1/ops/approval-requests?limit=100', headers: as('cs_lead') });
@@ -206,7 +258,7 @@ const harness = async () => {
     expect([r.status, r.body.status], JSON.stringify(r.body)).toEqual([200, 'DONE']);
     return queue.copies.get(accountId)!.restrictionId;
   };
-  return { clock, kit, as, withReauth, flag, appealCase, appeal, casesOf, restrictionApprovals, getApproval, approve, reject, confirmed, queue, purchase, ciHold, views };
+  return { clock, kit, as, withReauth, flag, appealCase, appeal, casesOf, notesOf, fraudRestrict, restrictionApprovals, getApproval, decide, approve, reject, confirmed, queue, purchase, ciHold, views };
 };
 
 describe('R-T13 취소 남용 표시는 표시만 하고 cs_lead 확인 뒤에 제한한다(ADR-0422 결정 4)', () => {
@@ -252,16 +304,18 @@ describe('R-T13 취소 남용 표시는 표시만 하고 cs_lead 확인 뒤에 �
     expect((await h.getApproval(String(pending!.approvalId))).body).toMatchObject({ status: 'DONE', kind: 'BOOKING_RESTRICTION' });
   });
 
-  test('R-T13 ③ cs_lead가 사유를 적어 반려하면 제한 없이 건을 시스템이 닫는다. 사유가 없거나 빈 글자면 400이고 아무것도 바뀌지 않는다', async () => {
+  test('R-T13 ③ cs_lead가 사유를 적어 반려하면 제한 없이 건을 시스템이 닫는다. 사유가 없거나 빈 글자·공백만이면 400이고 아무것도 바뀌지 않는다', async () => {
     const h = await harness();
     const acc = randomUUID();
     expect((await h.flag(acc)).body.accepted).toBe(true);
     const list = await h.restrictionApprovals();
     expect(list.map((a) => a.status)).toEqual(['PENDING_APPROVAL']);
     const id = String(list[0]!.approvalId);
-    // openapi createOpsApprovalRequestRejection: reason이 없거나 빈 글자면 400(승인 종류와 상관없다)
-    const blank = await h.reject(id, h.as('cs_lead'), '');
-    expect(blank.status).toBe(400);
+    // openapi createOpsApprovalRequestRejection: reason이 없거나 빈 글자면 about:blank, 앞뒤 공백을 빼면 비면 invalid-body로 400(승인 종류와 상관없다, 시험 리뷰 TR-11)
+    for (const body of [{}, { reason: '' }, { reason: '   ' }]) {
+      const blank = await h.decide('rejections', id, h.as('cs_lead'), body);
+      expect([JSON.stringify(body), blank.status]).toEqual([JSON.stringify(body), 400]);
+    }
     expect((await h.getApproval(id)).body.status).toBe('PENDING_APPROVAL');
     expect((await h.casesOf('ABUSE_FLAG')).map((c) => c.status)).toEqual(['OPEN']);
 
@@ -271,7 +325,7 @@ describe('R-T13 취소 남용 표시는 표시만 하고 cs_lead 확인 뒤에 �
     expect((await h.casesOf('ABUSE_FLAG')).map((c) => c.status)).toEqual(['RESOLVED']);
   });
 
-  test('R-T13 ④ cs_agent·operator·commander가 확인하려 하면 403이고, cs_lead도 재인증이 없으면 403이다. 제한은 걸리지 않는다', async () => {
+  test('R-T13 ④ cs_agent·operator·commander가 확인하려 하면 403(commander는 approval-role-required)이고, commander의 반려도 403 approval-role-required, cs_lead도 재인증이 없으면 403이다. 제한은 걸리지 않는다', async () => {
     const h = await harness();
     const acc = randomUUID();
     expect((await h.flag(acc)).body.accepted).toBe(true);
@@ -282,7 +336,11 @@ describe('R-T13 취소 남용 표시는 표시만 하고 cs_lead 확인 뒤에 �
     for (const role of ['cs_agent', 'operator', 'commander'] as const) {
       const r = await h.approve(id, h.withReauth(h.as(role)));
       expect([role, r.status]).toEqual([role, 403]);
+      if (role === 'commander') expect(typeOf(r.body)).toBe('approval-role-required');
     }
+    // 반려도 cs_lead만 한다(openapi 반려 경로는 commander도 받지만 BOOKING_RESTRICTION의 승인 역할이 cs_lead다, ADR-0422 결정 4)
+    const commanderReject = await h.reject(id, h.withReauth(h.as('commander')), '남용 아님');
+    expect([commanderReject.status, typeOf(commanderReject.body)]).toEqual([403, 'approval-role-required']);
     const noReauth = await h.approve(id, h.as('cs_lead'));
     expect([noReauth.status, typeOf(noReauth.body)]).toEqual([403, 'reauth-required']);
     expect((await h.getApproval(id)).body.status).toBe('PENDING_APPROVAL');
@@ -338,5 +396,129 @@ describe('R-T13 취소 남용 표시는 표시만 하고 cs_lead 확인 뒤에 �
     // 없는 제한 ID도 같은 404
     const missing = await h.appeal(randomUUID(), { appealId: randomUUID(), accountId: acc, submittedAt: APPEAL_DUE - MS });
     expect([missing.status, typeOf(missing.body)]).toEqual([404, 'not-found']);
+  });
+});
+
+describe('R-T13 시험 리뷰 뒤 보탬: 이미 제한 중인 계정·만료·소명 반려·끝난 제한(ADR-0422 결정 4)', () => {
+  test('R-T13 ① 이미 ACTIVE ABUSE 제한이 있는 계정의 새 표시는 건을 열고 시스템이 바로 해결하며(메모) 확인 승인 업무를 만들지 않는다', async () => {
+    const h = await harness();
+    const acc = randomUUID();
+    await h.confirmed(acc);
+    const before = h.queue.copies.get(acc);
+    h.clock.set(CONFIRMED + HOUR);
+    const again = await h.flag(acc);
+    expect([again.status, again.body.accepted]).toEqual([202, true]);
+    expect(await h.notesOf('ABUSE_FLAG')).toEqual([
+      ['RESOLVED', expect.any(String)],
+      ['RESOLVED', ALREADY_RESTRICTED_NOTE],
+    ]);
+    expect((await h.restrictionApprovals()).map((a) => a.reasonCode)).toEqual(['ABUSE_FLAG']);
+    expect(h.queue.copies.get(acc)).toEqual(before);
+  });
+
+  test('R-T13 ① 이미 ACTIVE FRAUD 제한이 있는 계정의 표시도 건만 열고 시스템이 바로 해결하며 확인 승인 업무가 없고 FRAUD 제한을 덮지 않는다', async () => {
+    const h = await harness();
+    const acc = randomUUID();
+    const fraud = await h.fraudRestrict(acc);
+    const flagged = await h.flag(acc);
+    expect([flagged.status, flagged.body.accepted]).toEqual([202, true]);
+    expect(await h.notesOf('ABUSE_FLAG')).toEqual([['RESOLVED', ALREADY_RESTRICTED_NOTE]]);
+    expect(await h.restrictionApprovals()).toEqual([]);
+    expect(h.queue.copies.get(acc)).toEqual(fraud);
+  });
+
+  test('R-T13 ① 확인 승인 업무가 만료(요청 + 5영업일)되면 cs_lead 승인은 409이고 승인은 EXPIRED, 제한은 없으며 남용 표시 건은 열린 채다', async () => {
+    const h = await harness();
+    const acc = randomUUID();
+    expect((await h.flag(acc)).body.accepted).toBe(true);
+    const [pending] = await h.restrictionApprovals();
+    h.clock.set(CONFIRM_APPROVAL_DUE);
+    const r = await h.approve(String(pending!.approvalId), h.withReauth(h.as('cs_lead')));
+    expect([r.status, typeOf(r.body)]).toEqual([409, 'approval-not-pending']);
+    expect((await h.getApproval(String(pending!.approvalId))).body.status).toBe('EXPIRED');
+    expect([h.queue.calls, h.purchase.calls, h.views.sent.length]).toEqual([0, 0, 0]);
+    expect((await h.casesOf('ABUSE_FLAG')).map((c) => c.status)).toEqual(['OPEN']);
+  });
+
+  test('R-T13 ② 확인 승인 전에 그 계정에 다른 ACTIVE 제한(FRAUD)이 생기면 cs_lead 승인은 새 제한 없이 DONE이고 건을 같은 메모로 해결한다', async () => {
+    const h = await harness();
+    const acc = randomUUID();
+    expect((await h.flag(acc)).body.accepted).toBe(true);
+    const [pending] = await h.restrictionApprovals();
+    const fraud = await h.fraudRestrict(acc);
+    h.clock.set(CONFIRMED);
+    const r = await h.approve(String(pending!.approvalId), h.withReauth(h.as('cs_lead')));
+    expect([r.status, r.body.status]).toEqual([200, 'DONE']);
+    expect(h.queue.copies.get(acc)).toEqual(fraud);
+    expect(h.purchase.copies.get(acc)).toEqual(fraud);
+    expect(h.views.sent.some((v) => v.reasonCode === 'ABUSE')).toBe(false);
+    expect(await h.notesOf('ABUSE_FLAG')).toEqual([['RESOLVED', ALREADY_RESTRICTED_NOTE]]);
+  });
+
+  test('R-T13 ⑤ 소명을 cs_lead가 반려하면(소명 불인정) 제한은 그대로이고 소명 건만 시스템이 닫는다', async () => {
+    const h = await harness();
+    const acc = randomUUID();
+    const restrictionId = await h.confirmed(acc);
+    const appealId = randomUUID();
+    h.clock.set(CONFIRMED + HOUR);
+    expect((await h.appeal(restrictionId, { appealId, accountId: acc, submittedAt: CONFIRMED + HOUR })).body).toEqual({ result: 'SUBMITTED' });
+    const appealCaseId = await h.appealCase(appealId);
+    const [lift] = (await h.restrictionApprovals()).filter((a) => a.targetRef === appealId);
+    const r = await h.reject(String(lift!.approvalId), h.as('cs_lead'), '소명 내용이 확인되지 않음');
+    expect([r.status, r.body.status]).toEqual([200, 'REJECTED']);
+    expect(h.queue.copies.get(acc)).toMatchObject({ restrictionId, state: 'ACTIVE', version: 1 });
+    expect(h.purchase.copies.get(acc)).toMatchObject({ restrictionId, state: 'ACTIVE', version: 1 });
+    expect((await h.casesOf('APPEAL')).map((c) => [c.caseId, c.status])).toEqual([[appealCaseId, 'RESOLVED']]);
+    expect(h.views.sent.map((v) => v.state)).toEqual(['ACTIVE']);
+  });
+
+  test('R-T13 ⑤ 풀기 승인 업무가 만료(소명 + 5영업일)되면 승인은 409·EXPIRED이고 제한은 그대로, 소명 건은 열린 채이며 새 풀기 승인 업무가 생기지 않는다', async () => {
+    const h = await harness();
+    const acc = randomUUID();
+    const restrictionId = await h.confirmed(acc);
+    const appealId = randomUUID();
+    const at = APPEAL_DUE - MS;
+    // 월 2026-12-07(공휴일) 10:59:59.999 KST + 5영업일 = 월 2026-12-14 같은 시각
+    const liftDue = kst('2026-12-14T10:59:59.999');
+    h.clock.set(at);
+    expect((await h.appeal(restrictionId, { appealId, accountId: acc, submittedAt: at })).body).toEqual({ result: 'SUBMITTED' });
+    await h.appealCase(appealId);
+    const [lift] = (await h.restrictionApprovals()).filter((a) => a.targetRef === appealId);
+    expect(lift).toMatchObject({ reasonCode: 'APPEAL', status: 'PENDING_APPROVAL', dueAt: iso(liftDue) });
+    h.clock.set(liftDue);
+    const r = await h.approve(String(lift!.approvalId), h.withReauth(h.as('cs_lead')));
+    expect([r.status, typeOf(r.body)]).toEqual([409, 'approval-not-pending']);
+    expect((await h.getApproval(String(lift!.approvalId))).body.status).toBe('EXPIRED');
+    expect(h.queue.copies.get(acc)).toMatchObject({ restrictionId, state: 'ACTIVE', version: 1 });
+    expect((await h.casesOf('APPEAL')).map((c) => c.status)).toEqual(['OPEN']);
+    expect((await h.restrictionApprovals()).filter((a) => a.targetRef === appealId)).toHaveLength(1);
+  });
+
+  test('R-T13 ⑥ 이미 풀린(LIFTED) 제한에 소명 기한 안에 낸 소명은 INVALID(대상 아님)이고 풀기 승인 업무가 생기지 않는다', async () => {
+    const h = await harness();
+    const acc = randomUUID();
+    const restrictionId = await h.confirmed(acc);
+    const first = randomUUID();
+    h.clock.set(CONFIRMED + HOUR);
+    expect((await h.appeal(restrictionId, { appealId: first, accountId: acc, submittedAt: CONFIRMED + HOUR })).body).toEqual({ result: 'SUBMITTED' });
+    await h.appealCase(first);
+    const [lift] = (await h.restrictionApprovals()).filter((a) => a.targetRef === first);
+    expect((await h.approve(String(lift!.approvalId), h.withReauth(h.as('cs_lead')))).body.status).toBe('DONE');
+    const second = randomUUID();
+    h.clock.set(CONFIRMED + 2 * HOUR);
+    const r = await h.appeal(restrictionId, { appealId: second, accountId: acc, submittedAt: CONFIRMED + 2 * HOUR });
+    expect([r.status, r.body]).toEqual([200, { result: 'INVALID' }]);
+    expect((await h.restrictionApprovals()).filter((a) => a.targetRef === second)).toEqual([]);
+  });
+
+  test('R-T13 ⑥ 끝 시각(실행 + 30일)이 지난 제한의 소명은 기한 경과보다 먼저 INVALID이고 풀기 승인 업무가 생기지 않는다', async () => {
+    const h = await harness();
+    const acc = randomUUID();
+    const restrictionId = await h.confirmed(acc);
+    const appealId = randomUUID();
+    h.clock.set(ENDS);
+    const r = await h.appeal(restrictionId, { appealId, accountId: acc, submittedAt: ENDS });
+    expect([r.status, r.body]).toEqual([200, { result: 'INVALID' }]);
+    expect((await h.restrictionApprovals()).filter((a) => a.targetRef === appealId)).toEqual([]);
   });
 });

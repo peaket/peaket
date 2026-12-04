@@ -50,8 +50,8 @@ afterAll(async () => {
   container?.stop();
 });
 
-describe('R-T30 ① ⑦ 실제 PostgreSQL에서 소명 계정 링크를 3년 뒤 지운다(ADR-0422 결정 5)', () => {
-  test('R-T30 ① ⑦ 해결된 건의 링크는 resolved_at + 3년 − 1ms·1,095일에 남고 정각에 지우며, 건 없는 링크는 created_at 기준 같은 양쪽, 열린 건의 링크는 남는다', async () => {
+describe('R-T30 ① 세부 7 실제 PostgreSQL에서 소명 계정 링크를 3년 뒤 지운다(ADR-0422 결정 5)', () => {
+  test('R-T30 ① 세부 7 해결된 건의 링크는 resolved_at + 3년 − 1ms·1,095일에 남고 정각에 지우며, 건 없는 링크는 created_at 기준 같은 양쪽, 열린 건의 링크는 남는다', async () => {
     const resolvedAppeal = randomUUID();
     const caselessAppeal = randomUUID();
     const openAppeal = randomUUID();
@@ -75,7 +75,7 @@ describe('R-T30 ① ⑦ 실제 PostgreSQL에서 소명 계정 링크를 3년 뒤
     expect(await links(all)).toEqual([openAppeal]);
   });
 
-  test('R-T30 ① ⑦ 릴레이의 정비 일 목록에 하루 한 번 appeal-account-purge가 있고(Outbox 파티션 일은 그대로), 돌리면 앱 시계로 3년이 지난 링크를 지운다', async () => {
+  test('R-T30 ① 세부 7 릴레이의 정비 일 목록에 하루 한 번 appeal-account-purge가 있고(Outbox 파티션 일은 그대로), 돌리면 앱 시계로 3년이 지난 링크를 지운다', async () => {
     const clock: FakeClock = fakeClock({ now: Date.parse('2026-12-10T00:00:00.000Z') });
     const tasks: MaintenanceTask[] = opsMaintenanceTasks(db, clock);
     const names = tasks.map((t) => t.name);

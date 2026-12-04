@@ -8,6 +8,7 @@
 // 정본: docs/features/transfer-refund.md §7.2 T14~T16·§7.1 '승인 업무 실행 실패'·§7.4 '이용 제한'(identity 먼저)·§11 R-T34 ⑤, ADR-0422 결정 1·2·6,
 // docs/data.md approval_request·booking_restriction·booking_restriction_dispatch·cs_case·ops_alert.
 // 시각: 실행은 금 2026-12-04 15:00 KST, 시험 달력은 월 2026-12-07을 공휴일로 둔다 → 처리 기한 화 2026-12-08 15:00 KST.
+// 이름 꼴(시험 리뷰 TR-02·10): ID + 정본 번호 하나 + 원 숫자가 아닌 '세부 N'. 세부 23(TR-04)은 같은 DB의 서비스 둘이 작업 워커를 함께 돌려 비교 뒤 바꾸기를 실제 SQL로 본다.
 import 'reflect-metadata';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
@@ -64,6 +65,8 @@ let purchaseServer: StartedGrpcServer | undefined;
 let identityServer: StartedGrpcServer | undefined;
 let purchasePort = 0;
 let identityFailNext = false;
+/** 조치 알림 기록(core notify 경계). 서비스 여럿이 같은 기록을 쓴다 */
+const actionNotices: string[] = [];
 const fc: FakeClock = fakeClock({ now: REQUESTED });
 const setClock = (t: number) => fc.advance(t - fc.now());
 
@@ -99,6 +102,15 @@ const boot = async () => {
     schedule: { get: async () => undefined },
     locks: { set: async () => ({ lockedTicketCount: 0, withdrawnOfferCount: 0, holders: [] }), release: async () => undefined },
     notifier: { holderNotice: async () => undefined },
+    fraudNotifier: {
+      holderNotice: async () => undefined,
+      actionNotice: async (i: { accountId: string; action: string }) => void actionNotices.push(`${i.action}:${i.accountId}`),
+      holderResult: async () => undefined,
+      objectionDecided: async () => undefined,
+      restrictionLifted: async () => undefined,
+      transferLockReleased: async () => undefined,
+      deadlineNotice: async () => undefined,
+    },
     labels: { apply: async () => undefined },
     alerts: { raise: async () => undefined },
     access: { record: async () => undefined },
@@ -199,6 +211,7 @@ beforeAll(async () => {
     services: [{ definition: queuePackage().BookingRestrictionService.service, handlers: bookingRestrictionHandlers({ apply: (i) => queueStore.apply(i) }, () => undefined, { internalToken: TOKEN }) }],
   });
   await startPurchase();
+  // type-escape: proto-loader가 계약 descriptor로 만든 패키지에는 서비스 생성자 타입이 없어 필요한 칸만 좁혀 쓴다(기존 booking-restriction-e2e와 같은 꼴) F-06-4
   const identityPkg = (grpc.loadPackageDefinition(protoLoader.fromJSON(identityV1Identity as Parameters<typeof protoLoader.fromJSON>[0], { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true })) as unknown as {
     peaket: { identity: { v1: { RestrictedCiHoldService: grpc.ServiceClientConstructor } } };
   }).peaket.identity.v1;
@@ -233,7 +246,7 @@ afterAll(async () => {
 });
 
 describe('R-T34 ⑤ 예매 제한 승인은 실제 DB에서 두 곳 반영을 기다리고, 처리 기한 뒤 실행 실패가 된다(ADR-0422 결정 1·2)', () => {
-  test('R-T34 ⑤ ⑮ purchase를 끈 채 승인하면 approval_request는 EXECUTING·execution_due_at = 실행 + 1영업일이고, 다시 띄운 프로세스의 작업 워커 한 바퀴가 반영한 뒤 DONE으로 끝낸다', async () => {
+  test('R-T34 ⑤ 세부 15 purchase를 끈 채 승인하면 approval_request는 EXECUTING·execution_due_at = 실행 + 1영업일이고, 다시 띄운 프로세스의 작업 워커 한 바퀴가 반영한 뒤 DONE으로 끝낸다', async () => {
     const accountId = randomUUID();
     const first = await boot();
     const { approvalId } = await requestRestrict(first, accountId);
@@ -258,7 +271,7 @@ describe('R-T34 ⑤ 예매 제한 승인은 실제 DB에서 두 곳 반영을 �
     }
   });
 
-  test('R-T34 ⑤ ⑯ purchase를 끈 채 8번째 실패에 ops_alert 경보 한 행, 앱 시계가 기한에 닿으면 FAILED·실행 실패 건 한 행이고, purchase가 돌아와 반영되면 경보가 풀린다(승인은 FAILED 그대로)', async () => {
+  test('R-T34 ⑤ 세부 16 purchase를 끈 채 8번째 실패에 ops_alert 경보 한 행, 기한 − 1ms 바퀴는 EXECUTING·실행 실패 건 0, 앱 시계가 기한 정각에 닿으면 FAILED·실행 실패 건 한 행이고, purchase가 돌아와 반영되면 경보가 풀린다(승인은 FAILED 그대로)', async () => {
     const accountId = randomUUID();
     const ops = await boot();
     try {
@@ -276,8 +289,12 @@ describe('R-T34 ⑤ 예매 제한 승인은 실제 DB에서 두 곳 반영을 �
       const key = `booking-restriction-dispatch:${failed.restriction_id}:PURCHASE`;
       expect([failed.state, failed.attempts, failed.failed_alert_key]).toEqual(['FAILED', 8, key]);
       expect(await alerts(key)).toEqual([{ severity: 'SEV3', source: 'ops-svc', detail: { target: 'PURCHASE', restrictionState: 'ACTIVE', grpcStatus: 'UNAVAILABLE', attempts: 8 }, resolved_at: null }]);
-      // 아직 기한 전: 기다림
+      // 아직 기한 전: 기다림. 기한 − 1ms 바퀴도 기다림이고 실행 실패 건이 없다(시험 리뷰 TR-04, 실제 SQL의 < 와 <=)
       expect((await approvalRow(approvalId))!.status).toBe('EXECUTING');
+      setClock(DUE - 1);
+      await ops.job.runOnce();
+      expect(await approvalRow(approvalId)).toMatchObject({ status: 'EXECUTING', close_reason: null });
+      expect(await failureCases(approvalId)).toEqual([]);
 
       setClock(DUE);
       await ops.job.runOnce();
@@ -302,7 +319,7 @@ describe('R-T34 ⑤ 예매 제한 승인은 실제 DB에서 두 곳 반영을 �
     }
   });
 
-  test('R-T34 ⑤ ⑰ 장애 주입: identity SetRestrictedCiHold가 실패하면 booking_restriction·보낼 사본 행이 0이고 작업 워커 바퀴 뒤에도 queue·purchase 사본이 없다', async () => {
+  test('R-T34 ⑤ 세부 17 장애 주입: identity SetRestrictedCiHold가 실패하면 booking_restriction·보낼 사본 행이 0이고 작업 워커 바퀴 뒤에도 queue·purchase 사본이 없다', async () => {
     const accountId = randomUUID();
     const ops = await boot();
     try {
@@ -322,8 +339,36 @@ describe('R-T34 ⑤ 예매 제한 승인은 실제 DB에서 두 곳 반영을 �
   });
 });
 
+describe('R-T34 ⑤ 두 파드가 같은 DB에서 마무리를 겹쳐도 한 번이다(ADR-0422 결정 1, 시험 리뷰 TR-04)', () => {
+  test('R-T34 ⑤ 세부 23 같은 DB의 서비스 둘이 반영된 기다림 승인을 작업 워커로 함께 마무리하면 approval_request DONE 한 번·조치 알림 한 번이다', async () => {
+    const accountId = randomUUID();
+    const a = await boot();
+    const b = await boot();
+    try {
+      const { approvalId } = await requestRestrict(a, accountId);
+      await stopPurchase();
+      expect((await approve(a, approvalId)).status).toBe('EXECUTING');
+      await startPurchase();
+      // 보낼 사본은 한쪽이 반영해 둔다. 그다음 두 서비스가 같은 시각에 마무리를 함께 돈다
+      setClock(EXEC + 10 * SEC);
+      await a.actions.dispatchRestrictions(EXEC + 10 * SEC);
+      expect(purchaseStore.rows.get(accountId)).toMatchObject({ st: 'ACTIVE', ver: 1 });
+      const before = actionNotices.length;
+      await Promise.all([a.job.runOnce(), b.job.runOnce()]);
+      expect(await approvalRow(approvalId)).toMatchObject({ status: 'DONE', close_reason: null });
+      expect(actionNotices.slice(before)).toEqual([`RESTRICT:${accountId}`]);
+      // 또 돌아도 그대로다
+      await Promise.all([a.job.runOnce(), b.job.runOnce()]);
+      expect(actionNotices.slice(before)).toEqual([`RESTRICT:${accountId}`]);
+    } finally {
+      await a.close();
+      await b.close();
+    }
+  });
+});
+
 describe('ADR-0422 결정 6 마이그레이션 0060의 칸', () => {
-  test('R-T34 ⑤ ⑮ R-T13 ② 0060: approval_request.execution_due_at·booking_restriction.approval_id·booking_restriction_dispatch.failed_alert_key가 있고, 사유는 FRAUD·ABUSE만 받는다', async () => {
+  test('R-T34 ⑤ 세부 18 0060: approval_request.execution_due_at·booking_restriction.approval_id·booking_restriction_dispatch.failed_alert_key가 있고, 사유는 FRAUD·ABUSE만 받는다', async () => {
     const cols = await admin.query<{ table_name: string; column_name: string }>(
       `select table_name, column_name from information_schema.columns
         where (table_name, column_name) in (('approval_request','execution_due_at'), ('booking_restriction','approval_id'), ('booking_restriction_dispatch','failed_alert_key'))

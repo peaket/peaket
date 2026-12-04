@@ -8,6 +8,7 @@
 // 정본: docs/features/transfer-refund.md §3.2 '예매 제한(남용)'·§7.1 '남용 표시'·'소명이 들어오는 길'·§7.2 T14·§11 R-T13, docs/features/queue-admission.md §6 '예매 제한 확인',
 // ADR-0422 결정 1(기다림)·4(사유 ABUSE·confirmed_by·끝 + 30일·소명 기한 + 3일)·6(0060), docs/data.md booking_restriction·appeal_account.
 // 판 번호: 계정의 옛 제한(판 9, 풀림)이 queue·purchase 사본에도 있는 계정이라, 새 남용 제한이 판 10이어야 받는 쪽이 반영한다(판은 계정마다 늘어나기만 한다).
+// 세부 24(시험 리뷰 TR-06): BOOKING_RESTRICTION도 처리 기한(실행 + 1영업일) 뒤 FAILED이고, 그 실행 실패 건은 CS 건이라 cs_lead에게 보인다(ADR-0422 결정 1).
 import 'reflect-metadata';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
@@ -151,8 +152,15 @@ const boot = async () => {
     return post(`/v1/ops/approval-requests/${approvalId}/approvals`, { reason: '남용 기준 확인' }, etag ? { ...h, 'if-match': etag } : h);
   };
   const approvalStatus = async (approvalId: string) => (await admin.query<{ status: string }>('select status from approval_request where id = $1', [approvalId])).rows[0]?.status;
+  /** 관제 CS 처리함 목록(그 역할로 보이는 건) */
+  const caseIds = async (role: 'cs_lead' | 'cs_agent', kind: string) => {
+    const r = await svc.http.inject({ method: 'GET', url: `/v1/ops/cases?kind=${kind}&limit=100`, headers: identity.ops(role) });
+    expect(r.statusCode, r.payload).toBe(200);
+    return (json(r).items as Array<{ caseId: string }>).map((i) => i.caseId);
+  };
   return {
     job,
+    caseIds,
     lead,
     flag,
     appealCase,
@@ -193,6 +201,7 @@ beforeAll(async () => {
     services: [{ definition: queuePackage().BookingRestrictionService.service, handlers: bookingRestrictionHandlers({ apply: (i) => queueStore.apply(i) }, () => undefined, { internalToken: TOKEN }) }],
   });
   await startPurchase();
+  // type-escape: proto-loader가 계약 descriptor로 만든 패키지에는 서비스 생성자 타입이 없어 필요한 칸만 좁혀 쓴다(기존 booking-restriction-e2e와 같은 꼴) F-06-4
   const identityPkg = (grpc.loadPackageDefinition(protoLoader.fromJSON(identityV1Identity as Parameters<typeof protoLoader.fromJSON>[0], { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true })) as unknown as {
     peaket: { identity: { v1: { RestrictedCiHoldService: grpc.ServiceClientConstructor } } };
   }).peaket.identity.v1;
@@ -318,6 +327,40 @@ describe('R-T13 남용 표시 → cs_lead 확인 → 두 곳 반영 → 소명 �
       expect(await caseStatus('APPEAL', appealId)).toEqual(['RESOLVED']);
       expect(ciHoldCalls).toBe(0);
     } finally {
+      await ops.close();
+    }
+  });
+
+  test('R-T34 ⑤ 세부 24 남용 확인(BOOKING_RESTRICTION)도 purchase가 처리 기한까지 반영하지 못하면 기한 − 1ms는 EXECUTING, 정각에 FAILED(EXECUTION_DEADLINE)이고 실행 실패 건(category BOOKING_RESTRICTION, 결과 기한 = 연 때 + 1영업일)은 CS 건이라 cs_lead 목록에 보인다', async () => {
+    const acc = randomUUID();
+    // 금 11:00 KST 실행 + 1영업일(토·일·월 공휴일) = 화 11:00, 실패 건 결과 기한 = 수 11:00
+    const due = kst('2026-12-08T11:00:00');
+    const ops = await boot();
+    try {
+      setClock(FLAGGED);
+      const flagged = await ops.flag(acc);
+      const [pending] = await ops.approvals(String(flagged.body.caseId));
+      const approvalId = String(pending!.approvalId);
+      setClock(CONFIRMED);
+      await stopPurchase();
+      expect((await ops.approve(approvalId, ops.lead())).body.status).toBe('EXECUTING');
+      expect((await admin.query('select execution_due_at from approval_request where id = $1', [approvalId])).rows).toEqual([{ execution_due_at: new Date(due) }]);
+
+      setClock(due - 1);
+      await ops.job.runOnce();
+      expect(await ops.approvalStatus(approvalId)).toBe('EXECUTING');
+      setClock(due);
+      await ops.job.runOnce();
+      expect((await admin.query('select status, close_reason from approval_request where id = $1', [approvalId])).rows).toEqual([{ status: 'FAILED', close_reason: 'EXECUTION_DEADLINE' }]);
+      const failed = (
+        await admin.query<{ id: string; category: string; status: string; result_due_at: Date }>("select id, category, status, result_due_at from cs_case where kind = 'APPROVAL_EXECUTION_FAILED' and target_ref = $1", [approvalId])
+      ).rows;
+      expect(failed.map((c) => [c.category, c.status, c.result_due_at])).toEqual([['BOOKING_RESTRICTION', 'OPEN', new Date(kst('2026-12-09T11:00:00'))]]);
+      expect(await ops.caseIds('cs_lead', 'APPROVAL_EXECUTION_FAILED')).toContain(failed[0]!.id);
+      // Done이 아니라 남용 표시 건은 열린 채다
+      expect(await caseStatus('ABUSE_FLAG', acc)).toEqual(['OPEN']);
+    } finally {
+      if (!purchaseServer) await startPurchase();
       await ops.close();
     }
   });

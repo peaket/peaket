@@ -4,7 +4,7 @@
 // 저장소는 포트를 구현한 메모리 판(MemoryFraudRestrictions)이고, 같은 규칙의 PostgreSQL 판은 test-int/restriction-outbox.int.test.ts가 본다.
 // queue·purchase 받는 쪽은 다른 서비스 경계라 같은 포트(FraudRestrictionCopies)를 구현한 대역으로 두고, 받은 판이 클 때만 바꾸는 규칙을 그대로 흉내 낸다.
 import { describe, expect, test } from 'vitest';
-import { MemoryOpsAlertStore, RecordOpsAlert, type OpsAlertInput } from '../src/modules/alerts/index.js';
+import { MemoryOpsAlertStore, RecordOpsAlert, type OpsAlert, type OpsAlertInput } from '../src/modules/alerts/index.js';
 import {
   MemoryFraudRestrictions,
   RestrictionDispatch,
@@ -205,14 +205,14 @@ describe('R-T34 ① 승인 직후 그 계정의 사본을 바로 보낸다', () 
 const ALERT_KIND = 'BOOKING_RESTRICTION_DISPATCH_FAILED';
 const alertKeyOf = (restrictionId: string, target: 'QUEUE' | 'PURCHASE') => `booking-restriction-dispatch:${restrictionId}:${target}`;
 
-/** 경보 저장이 끊긴 대역(ops_alert 쓰기 실패) */
-class BrokenAlerts {
+/** 경보 저장이 끊긴 대역(ops_alert 쓰기 실패). 진짜 경보 기록기(RecordOpsAlert)의 handle·resolve와 같은 모양으로 묶는다(시험 리뷰 TR-12 ①) */
+class BrokenAlerts implements Pick<RecordOpsAlert, 'handle' | 'resolve'> {
   handled = 0;
-  async handle(_i: OpsAlertInput): Promise<unknown> {
+  async handle(_i: OpsAlertInput): Promise<OpsAlert> {
     this.handled += 1;
     throw new Error('ops_alert 쓰기 실패');
   }
-  async resolve(): Promise<unknown> {
+  async resolve(_i: { eventKey: string; kind: string; reason: string; resolvedAt?: string }): Promise<OpsAlert | undefined> {
     throw new Error('ops_alert 쓰기 실패');
   }
 }
@@ -236,7 +236,7 @@ const alertHarness = (o: { broken?: boolean } = {}) => {
 };
 
 describe('R-T34 ⑤ 반영 실패 경보 BOOKING_RESTRICTION_DISPATCH_FAILED(ADR-0422 결정 2)', () => {
-  test('R-T34 ⑤ ⑫ 7번째 실패까지 경보 0, 8번째 실패(FAILED)에 SEV3 하나(열쇠·세부에 계정 ID 없음), 9번째 실패에도 다시 열지 않고, 반영되면 그 열쇠로 풀고 칸을 비운다', async () => {
+  test('R-T34 ⑤ 세부 12 7번째 실패까지 경보 0, 8번째 실패(FAILED)에 SEV3 하나(열쇠·세부에 계정 ID 없음), 9번째 실패에도 다시 열지 않고, 반영되면 그 열쇠로 풀고 칸을 비운다. 풀린 뒤 같은 열쇠의 새 FAILED는 경보를 다시 연다', async () => {
     const h = alertHarness();
     await h.rows.restrict({ accountId: acc(21), caseId: caseOf(21), restrictionId: rid(21), version: 1, untilMs: NOW + 30 * DAY, actedBy: ACTED_BY, nowMs: NOW });
     h.queue.fail = Array.from({ length: 9 }, () => 14);
@@ -270,9 +270,23 @@ describe('R-T34 ⑤ 반영 실패 경보 BOOKING_RESTRICTION_DISPATCH_FAILED(ADR
     expect(h.alertsOf().map((a) => [a.eventKey, a.resolvedAtMs])).toEqual([[alertKeyOf(rid(21), 'QUEUE'), at]]);
     // 다른 받는 곳(purchase)은 처음부터 반영돼 경보가 없었다
     expect((await h.rowOf(21, 'PURCHASE')).failedAlertKey).toBeNull();
+
+    // 풀린 뒤 같은 제한 ID·받는 곳(같은 열쇠)의 풀기(판 2)가 다시 8번 실패하면 경보를 다시 연다(행마다 한 번, 시험 리뷰 TR-12 ②)
+    await h.rows.lift({ accountId: acc(21), caseId: caseOf(21), restrictionId: rid(21), version: 2, actedBy: ACTED_BY, nowMs: at + SEC });
+    h.queue.fail = Array.from({ length: 8 }, () => 14);
+    at += SEC;
+    for (let n = 1; n <= 8; n++) {
+      await h.run(at);
+      at = (await h.rowOf(21, 'QUEUE')).nextAttemptAtMs ?? at;
+    }
+    const again = await h.rowOf(21, 'QUEUE');
+    expect([again.state, again.restrictionState, again.version, again.attempts, again.failedAlertKey]).toEqual(['FAILED', 'LIFTED', 2, 8, alertKeyOf(rid(21), 'QUEUE')]);
+    expect(h.alertsOf()).toHaveLength(1);
+    expect(h.alertsOf()[0]).toMatchObject({ eventKey: alertKeyOf(rid(21), 'QUEUE'), severity: 'SEV3', detail: { target: 'QUEUE', restrictionState: 'LIFTED', grpcStatus: 'UNAVAILABLE', attempts: 8 } });
+    expect(h.alertsOf()[0]!.resolvedAtMs).toBeUndefined();
   });
 
-  test('R-T34 ⑤ ⑬ INVALID_ARGUMENT는 첫 실패에 바로 경보 하나이고, 경보가 열린 뒤 더 큰 판(새 제한 ID)으로 바뀌어 반영되면 적어 둔 옛 열쇠로 푼다', async () => {
+  test('R-T34 ⑤ 세부 13 INVALID_ARGUMENT는 첫 실패에 바로 경보 하나이고, 경보가 열린 뒤 더 큰 판(새 제한 ID)으로 바뀌어 반영되면 적어 둔 옛 열쇠로 푼다', async () => {
     const h = alertHarness();
     await h.rows.restrict({ accountId: acc(22), caseId: caseOf(22), restrictionId: rid(22), version: 1, untilMs: NOW + 30 * DAY, actedBy: ACTED_BY, nowMs: NOW });
     h.purchase.fail = [3];
@@ -294,7 +308,7 @@ describe('R-T34 ⑤ 반영 실패 경보 BOOKING_RESTRICTION_DISPATCH_FAILED(ADR
     expect(h.alertsOf().some((a) => a.eventKey === alertKeyOf(newer, 'PURCHASE'))).toBe(false);
   });
 
-  test('R-T34 ⑤ ⑭ 장애 주입: 경보 저장이 실패해도 행 상태(FAILED·시도 수) 저장과 다음 바퀴의 다시 보내기는 그대로다', async () => {
+  test('R-T34 ⑤ 세부 14 장애 주입: 경보 저장이 실패해도 행 상태(FAILED·시도 수) 저장과 다음 바퀴의 다시 보내기는 그대로다', async () => {
     const h = alertHarness({ broken: true });
     await h.rows.restrict({ accountId: acc(23), caseId: caseOf(23), restrictionId: rid(23), version: 1, untilMs: NOW + 30 * DAY, actedBy: ACTED_BY, nowMs: NOW });
     h.purchase.fail = [3];
