@@ -247,6 +247,36 @@ roles-check는 구현 커밋이 시험 파일(`*.test.*`·`*.spec.*`·`test/`·`
 - **T17**: 기준 트리 무대는 `docker-2` 자리 검사에서 서지 않으므로 실행하지 않는다(감독에게 7). 시험 담당은 문법·가져오기 확인(`node --check`)과 `--list`로 시험 이름만 확인해 적는다.
 - **기존 시험**: RV-01 ①②·NOT-01~05·HL-01~09가 기준 트리에서 통과하는지 함께 적는다(구현 뒤에도 통과해야 하는 회귀).
 
+### 결과(2026-12-04, 시험 담당 `claude-console-F-03-5-test`)
+
+기준 트리 `38ede3934`(`886d14415` 위에 이 계획 커밋 둘만 있어 제품 코드는 같다)에 새 시험 파일만 더해 돌렸다.
+
+| 시험 | 명령 | 결과 | 대표 실패 까닭 |
+| --- | --- | --- | --- |
+| T19 ①~⑦, T21 ①② | `pnpm --filter @peaket/ops-svc test test/f035-lobby-banner.test.ts` | 9 실패 / 9 | ① 미리보기가 `422 invalid-command detail templateId`(200 기대). ②③⑤⑥⑦·T21 ①② 명령 7 만들기가 `422 invalid-command detail templateId`(201 기대). ④ detail이 `templateId`(기대 `banner`). 모두 템플릿 만들기 201·승인 200을 지난 뒤 결함 자리 ①(조립)에서 멈춘다 |
+| 타입 검사 | `pnpm --filter @peaket/ops-svc typecheck`(test·test-int 포함) | 통과 | 새 시험은 지금 있는 공개 이름만 쓴다 |
+| T22 ①~③ | `apps/console-host`에서 `node --test scripts/ops-proxy.test.mjs` | 3 실패 / 3 | ①② `TypeError: proxy.isCoreOpsPath is not a function`(②는 라우트 원천 읽기 전제 단언 — 규칙 12개, core-svc 규칙 둘 — 을 지난 뒤 멈춘다). ③ `Missing expected exception: http://10.0.0.5:3000을(를) 받으면 안 된다`. ③ 앞부분 'core 주소가 없으면 ops로'는 기준 트리에서 통과했다(지금 동작을 지키는 회귀 몫) |
+| T20 ①② | — | **미실행(잠금 대기)** | 08:29부터 `lock.sh take docker wave-console-F-03-5-test`로 3분마다 줄을 지켰으나 주인 `lane1-CIFIX-2-2026-12-04`(07:16부터)가 놓지 않아 30분 넘게 3~4번째였다(09:02 줄에서 빠짐, 컨테이너는 띄우지 않음). 타입 검사는 위에서 통과. 기대 실패 까닭은 T19와 같은 422이고, 구현 담당이 게이트 3에서 처음 돌린다 |
+| T17 ①~⑦ | `node --check`(spec·config·stage-client), `tools/web-checks`에서 `corepack pnpm exec playwright test -c playwright.console-notices-actual.config.mjs --list` | 문법 통과, 목록 7개(chromium) | 계획대로 무대를 세우지 않았다(감독에게 7) |
+| 기존 회귀 | `pnpm --filter @peaket/ops-svc test test/f021-review-repro.test.ts test/notice-templates.http.test.ts test/home-layout.http.test.ts` | 19 통과 / 19 | RV-01 ①②·RV-04 ②·RV-06 ①②·NOT-01~05·HL-01~09 |
+
+`pnpm exec eslint apps/console-host/scripts/ops-proxy.test.mjs`는 오류 0이다(ops-svc 시험 파일은 뿌리 린트 범위 밖).
+
+### 계획과 다른 점
+
+1. **T19 ⑦을 더했다**: §5 '자주 놓친 결함 ④'(재시도 때 템플릿을 다시 읽음)를 맡는 시험이 표에 없어 `F-03-5 T19 ⑦ OPS-410 실패한 명령 7을 다시 보내면 템플릿을 고쳐 다시 승인한 뒤에도 접수 때 고정한 글을 보낸다`를 썼다. 받는 쪽이 ack하지 않아 FAILED(`ack-timeout:queue-svc`) → 템플릿 고침(FAILED는 걸린 상태가 아니라 200, §4.1) → 다시 승인 → `POST /v1/ops/commands/{id}/retries` → 보낸 바라는 상태가 모두 처음 글이다.
+2. **T19 ⑥ 상한 경계는 저장소 포트로 넣는다**: REST 템플릿 문구는 계약 `NoticeTemplateTextsInput` maxLength 120(생성된 Zod가 UTF-16 길이로 센다)이라 500 코드 포인트를 넘는 승인 문구를 REST로 만들 수 없다. ⑥만 `noticeTemplates.store`로 `MemoryNoticeTemplateStore`를 넘기고(§4.2 '넘긴 저장소를 두 모듈이 함께 쓴다') 승인된 행 둘(정확히 500·501 코드 포인트, 글자 100·101자, NFC 불변)을 `insert`로 넣는다. 500은 201이고 글 그대로, 501은 접수·미리보기 모두 422 detail `templateId`. 앞부분(줄바꿈·탭 문구)은 REST로 만든다.
+3. **T19·T21에서 조금 더 본다**: ① 미리보기의 `approvalMode: ONE`·`reauthRequired: false`(control-tower §3 7행 1인), ② 받는 쪽이 queue-svc 하나뿐이고 되돌림 판이 적용 판보다 크다(같은 판은 받는 쪽이 같은 결과로 본다), ③ 고친 뒤에도 먼저 접수한 명령의 `params.banner`가 그대로다, T21 ② '다른 템플릿은 고칠 수 있다'를 공지가 걸려 있는 동안 본다.
+4. **T22 core 경로에 `/v1/ops/promoters`를 더했다**: gw-ops 라우트 원천의 `ops-promoters` 규칙(backendRefs core-svc)이 §4.4 목록 여덟에서 빠졌다. §4.4 정의('core-svc인 규칙의 PathPrefix 전부')를 따랐고 T22 ②가 원천과 견주므로 여덟만 넣으면 ②가 실패한다. T22 ①은 미들웨어로 core 경로는 core 상류로, 나머지는 ops 상류로 가고 둘 다 같은 신원 머리를 싣는지(바깥에서 온 신원 머리는 지움)도 가짜 상류 HTTP 서버 둘로 본다. 이 작업 공간에 YAML 패키지가 없어 라우트 원천을 고정 들여쓰기로 읽고, 읽은 것이 비면 전제 단언으로 멈춘다.
+5. **T17 Firefox는 시험 안에서 띄운다**: 설정 프로젝트는 Chromium 하나다. ⑥만 `lib/firefox.mjs`(`firefoxUse`) 설정으로 Firefox를 따로 띄워 operator로 실제 로그인해 본다. 프로젝트를 시험 이름 grep으로 나누면 0개 실행으로 통과하는 길이 생기기 때문이다(TA-P11). 이 PC에서는 `PEAKET_FIREFOX=system`이 필요할 수 있다.
+6. **T17 ③ '거절된 저장 뒤 판 그대로'는 400·403·412에만 단언한다**: 422는 core 게시가 거절하는데, 기존 HL-06이 "로컬 저장은 게시보다 먼저다. 판은 올라가지만 core에는 반영되지 않는다"를 고정해 §5 '기존 시험은 고치지 않는다'와 결함 ⑥이 어긋난다. 그래서 422 뒤에는 원본 홈 피드(`stageHome`)에 승인 전 공연이 서지 않는지를 보고, 승인된 구성으로 다시 저장한 판을 기준으로 이어 간다. 감독 결정이 필요하다(HL-06을 두면 core가 거절한 구성이 ops GET에 남는다).
+7. **T17 ⑦ 보낸 사람은 목록 API로 본다**: 발송 이력 표에는 보낸 사람 칸이 없다(말머리·제목·채널·보낸 시각·받는 파트너). 표 첫 줄은 `[발생]`·제목·`콘솔 팝업`·보낸 시각 꼴을, 보낸 사람은 `GET /v1/ops/partner-notices` 첫 항목의 `sentBy`(operator 계정 ID·역할)를 본다.
+8. **T17 ③ 422 화면의 '우리 글'**: 정본 frontend §4.1(서버 title·detail을 그대로 보이지 않음)로 읽어 경고에 '게시하지 못했습니다'가 있고 서버 title과 공연 ID(detail)가 없는지를 본다. 412 쪽은 '다른 운영자가 먼저 저장했습니다'와 [새로 읽기]다.
+9. **T17 ⑤**: 첫 구성의 무효화 요청이 닿은 뒤에 기록을 비운다(늦게 닿아 셈에 섞이지 않게). 게시 뒤 홈 피드는 `max-age`(≤30)초 안에 새 제목, 무효화 요청은 정확히 1건·`tokenOk` 참이다.
+10. **T17 ② 공지 내리기 단추**: 지금 화면 이름은 '되돌리기'(정본 control-tower §3 7행은 '공지 즉시 내리기')라 둘 다 받는다.
+
+**참고(T17이 드러낼 것으로 보이는 어긋남)**: 콘솔이 If-Match를 따옴표 없이 보낸다(`ifMatchOf` → `7`). 계약 IfMatch와 ops-svc `parseIfMatch`는 따옴표로 감싼 판(`"7"`)만 받아 실제 서버에서 템플릿 승인·고치기·홈 구성 게시가 428일 것이다(T17 ①·③·④·⑤). `apps/console-host/src/**` 고침 몫이다(§3).
+
 ## 리뷰
 
 (시험 리뷰가 채운다)
@@ -260,3 +290,4 @@ roles-check는 구현 커밋이 시험 파일(`*.test.*`·`*.spec.*`·`test/`·`
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-console-F-03-5-plan | claude-opus-5-5 | 2026-12-04T07:42+09:00 | 2026-12-04T08:11+09:00 |
+| test | claude-console-F-03-5-test | claude-opus-5-5 | 2026-12-04T08:11+09:00 | 2026-12-04T09:06+09:00 |

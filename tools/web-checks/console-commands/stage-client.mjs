@@ -71,3 +71,18 @@ export const stageStatus = () => json('/stage/status');
 export const stageLogs = () => json('/stage/logs');
 export const storesOf = (eventId, commandId) => json(`/stage/stores?event=${encodeURIComponent(eventId)}&commandId=${encodeURIComponent(commandId)}`);
 export const restartOps = (body) => json('/stage/ops/restart', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+// F-03-5-close 무대 core 켜기(PEAKET_CONSOLE_STAGE_CORE=1)의 끝점(계획 docs/review/plans/F-03-5-close.md §4.5). core를 끄면 무대가 404를 돌려 여기서 던진다.
+/** 판매 승인된 공연·승인 전 공연·홈 배너 이미지 작업을 core DB에 넣는다(두 번 불러도 같은 값) → { approvedProductionId, unapprovedProductionId, imageId } */
+export const stageCoreSeed = () => json('/stage/core/seed', { method: 'POST' });
+/** core-svc GET /v1/home 그대로 → { status, cacheControl, body } */
+export const stageHome = () => json('/stage/home');
+/**
+ * core-svc가 웹 내부 끝점(POST /internal/v1/home-cache)으로 보낸 요청 기록 → { calls: [{ atMs, method, path, tokenOk }] }.
+ * reset이면 먼저 기록을 비운다(비운 뒤의 기록을 돌려준다)
+ * @param {{ reset?: boolean }} [o]
+ */
+export async function stageWebCache({ reset = false } = {}) {
+  if (reset) await json('/stage/web-cache/reset', { method: 'POST' });
+  return json('/stage/web-cache');
+}
