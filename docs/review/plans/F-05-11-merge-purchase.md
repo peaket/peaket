@@ -1,0 +1,314 @@
+# 작업 계획: F-05-11-merge-purchase — purchase-svc 계정 병합 확인 gRPC(CheckAccountMerge)
+
+- **무엇**: purchase-svc에 계약 `docs/api/proto/peaket/purchase/v1/account.proto` 11~51행의 `AccountMergeCheckService.CheckAccountMerge`(응답 `blocks`·`absorbed_orders`)를 구현하는 작업 목록이다. 검토 기록이고 규범이 아니다. 정본과 다르면 정본이 이긴다. 정본 값은 옮겨 적지 않고 자리만 가리킨다. 정본에 없는 값은 [가정]으로 적는다.
+- **쉬운 말**: 한 사람이 피켓 계정을 둘 만들었다가 하나로 합치려 하면(계정 병합), 회원 서비스(identity-svc)는 합치기 전에 구매·티켓·카탈로그 세 서비스에 '합치면 안 되는 까닭이 있나'를 묻는다. 구매 서비스(purchase-svc)가 답할 것은 셋과 숫자 하나다. ① 두 계정 가운데 하나가 지금 좌석을 잡아 두었나(좌석 홀드: 결제하는 동안 다른 사람이 가져가지 못하게 좌석을 잠시 잡아 두는 것) ② 지금 예매 화면 안에 있나(구매 세션: 대기열을 지나 좌석을 고르고 결제하는 동안 열려 있는 예매 창구) ③ 결제가 끝나지 않은 주문이 있나 ④ 없어질 쪽 계정(흡수 계정)의 주문이 몇 건이라 합친 뒤 '내 주문'에 함께 보이나. 지금 purchase-svc는 이 질문을 받는 입구가 아예 없어 gRPC(서비스끼리 부르는 원격 함수 호출)가 '구현 안 됨(UNIMPLEMENTED)'으로 답하고, identity는 답을 못 받았으니 병합 제안을 만들지 않는다. 그래서 데모·운영 모두 계정 병합이 되지 않는다.
+- **한 줄 결론(먼저 읽을 것)**: 주문 쪽(③④)은 있는 인덱스로 바로 된다. 어려운 것은 ①②다. 좌석 홀드와 구매 세션은 좌석 Redis에 회차·세션 단위로만 있고 '이 계정의 홀드·세션'을 찾는 색인이 없다. 추천은 핫 경로(홀드 Lua·세션 열기)를 건드리지 않고, DB 홀드 원장 `seat_hold`에 계정 인덱스 하나를 더해 후보를 찾은 뒤 구매 세션만 좌석 Redis의 세션 키로 살아 있는지 확인하는 것이다('감독에게' 1·2). 마이그레이션 하나(`0049`)가 든다.
+- **바탕**: 작업 폴더 `D:/ticketpass/.claude/worktrees/hungry-ishizaka-1c95e0`(가지 `claude/hungry-ishizaka-1c95e0`), 출발 develop `0e13fa64a`(계획 쓰는 동안 origin/develop이 `3515e4255`로 갔다. 그 사이 커밋은 roles-check·§8.6 문서뿐이라 이 계획의 코드 사실은 그대로다). 바로 앞 묶음 `docs/review/plans/F-05-11-merge.md`('감독에게' 1, 남은 몫 2)가 이 일을 다음 묶음으로 넘겼다.
+- **묶음 ID와 차례**: 묶음 ID `F-05-11-merge-purchase`(추천, '감독에게' 7). 새 기능 행을 만들지 않고 BUILD_ORDER 기능 표의 F-05-11(**A등급**, 이미 판정에 '계정 병합 확인'과 `I-T31`이 있고 F-06-1 kind 병합 시험의 막힘을 맡은 행)에 붙인다. 그래서 `tools/ci/release-scope.mjs`의 `FEATURE_COUNT`와 v1 범위는 바꾸지 않는다. A등급 절차(ADR-0381, docs/architecture.md §8.6): 계획 → 시험(기준 트리에서 실패) → **시험 리뷰(새 세션)** → 반영 → 고정 → 구현 → **구현 리뷰(새 세션)** → 반영 → 고친 곳 다시 보기 → 게이트 → 기록. 계획 커밋 꼬리말 `Batch-Grade: A`. '리뷰' 절의 하위 절 제목은 글자 그대로 `### 시험 리뷰`·`### 구현 리뷰`이고 회차·반영·다시 보기는 그 아래 `####`로 적는다(§8.6 '계획 파일' 줄, 2026-12-05).
+- **정본(자리만)**: 계약 `account.proto` 11~51행(부르는 쪽·데드라인 1초 [가정]·`MergeBlockReason` 세 값·`ref_id` 뜻·`absorbed_orders` 뜻), `docs/features/identity.md` 108행(병합 차단 사유: '진행 중인 온세일 좌석 홀드·구매 세션·결제 승인 대기 주문', 흡수 계정은 본인확인 전이라 홀드·구매 세션을 가질 수 없음은 107행)·129~134행(계정 병합의 첫 구현: purchase 사유를 `ACTIVE_PURCHASE_SESSION`·`PENDING_PAYMENT`로 옮김 131행, ticket 줄 132행이 본보기, '옮길 항목 수'의 purchase 주문 수 133행), `docs/planning/03-policies-glossary.md` 48행 POL-034('사건·원장 기록은 계정 묶음으로 조회해 내 주문에 함께 보인다', 막는 사유)·23행 POL-009(구매 세션의 최대 체류), ADR-0148 결정 3·4·6, `docs/features/seat-hold.md` §5 '시간 연장 정책'(1회 연장)·§6 '홀드 원장 적재의 첫 구현'(344~350행), `docs/features/payment.md` §3 상태 전이·§4.1 '탈퇴 참여자의 첫 구현'(641~649행, 같은 모양의 선례), `docs/data.md` §2 `seat_hold`(900행)·`purchase_order`(849행)·§3 `s:session:{jti}`·§5.1 쿼리-인덱스 표('좌석 비트맵 다시 만들기' 3786행, '탈퇴 참여자의 계정 주문 찾기' 3830행, '쓰기가 많은 표는 인덱스를 아낀다' 3841행)·파티션 표 규칙(3254~3266행), `docs/devops.md` §7.2 '파티션 표의 인덱스'(624행)·§7.3 Squawk(632~633행), 장부 `docs/review/ledger/identity.md` 108행 I-T31(세부 번호 없음).
+
+## 감독에게
+
+1. **[감독 결정 D-1] 좌석 홀드·구매 세션을 무엇으로 볼까(데이터 출처)**
+   - 사실(코드·정본): 홀드는 좌석 Redis `s:{event:E}:hold:{seat}`(좌석 색인 키), 구매 세션은 `s:session:{jti}`(칸 `acct`·`event`·`max` 등, `services/purchase-svc/src/modules/inventory/adapters/purchase-session-lua.ts` 열기 Lua)와 회차별 정리 색인 `s:{event:E}:sessions`(멤버는 jti)에만 있다. 계정 → 홀드·세션 색인은 없다. 1인 한도 키 `s:{event:E}:quota:{account}`는 홀드와 묶인(팔린) 좌석을 함께 세어 '진행 중 홀드'를 가르지 못한다. DB 홀드 원장 `seat_hold`는 회차 ID 범위 월 파티션 표이고(마이그레이션 0000), 적재 소비자가 Stream → Kafka → DB로 비동기로 쓴다(`adapters/db/drizzle-seat-hold-ledger.ts`). 칸 `account_id`·`status`(HELD·RELEASED·EXPIRED)·`kind`(FAN·PRIORITY)·`held_at`·`expires_at`·`purchase_session_id`(0002)가 있지만 계정 인덱스는 없다(기본 키 `(event_id, seat_id, fencing_token)`과 `seat_hold_active_key`뿐).
+   - 원장의 한계 셋(코드로 확인): ① 연장 Lua(`hold-lifecycle-lua.ts` `HOLD_EXTENSION_MS`, 1회 연장)는 Stream 항목을 내지 않아 원장 `expires_at`이 처음 만료 그대로다. ② 묶여(pin) 팔린 좌석의 홀드는 끝 사건이 없어 원장에 HELD로 남는다(다시 만들기의 `saleHolds`가 이 행을 읽는다, `drizzle-seat-rebuild.ts` 9행). 그래서 다시 만들기(RB-06)도 '살아 있는 홀드'를 `status = 'HELD' and expires_at > now()`로 본다(같은 파일 86~94행). ③ 적재는 몇 초 늦다(릴레이 1초 틱 + Kafka + 소비자).
+   - 추천 (가) **원장 + 계정 인덱스 + 세션 키 확인**: 원장에 `(account_id, held_at)` 인덱스를 더하고('감독에게' 2), 최근 창 W([가정] 2시간, POL-009 최대 체류보다 넉넉하게) 안의 두 계정 행만 읽는다.
+     - `SEAT_HOLD`: 그 창의 HELD·FAN 행 가운데 '원장 만료 + 1회 연장 길이 > 지금'인 (계정, 회차). 연장을 놓치지 않고, 팔린 좌석의 HELD 행은 처음 만료 + 연장 길이 뒤에는 세지 않는다(그 전에는 막는 쪽으로 센다).
+     - `PURCHASE_SESSION`: 그 창의 FAN 행(상태 무관)에 적힌 구매 세션 ID마다 좌석 Redis `s:session:{jti}`를 있는 `RedisPurchaseSessionStore.read`로 읽어, 세션이 있고 계정이 같고 최대 체류 시각이 지금보다 뒤면 그 (계정, 회차). 핫 경로를 바꾸지 않고, 회차 색인을 훑지 않으며, 읽는 키 수는 후보 세션 수뿐이다.
+     - 못 보는 것(남는 틈): 좌석을 한 번도 잡지 않은 빈 구매 세션. 그 세션에는 병합이 바꿀 상태가 없다(대표 계정 ID는 그대로이고, 흡수 계정은 본인확인 전이라 정본상 세션을 가질 수 없으며 가졌다면 identity의 `control.sessions-terminated`로 끝난다). 이 해석을 구현 커밋이 identity.md purchase 줄에 '남은 틈'으로 적는다.
+     - PRIORITY(우선 구매 보류, 48시간 [가정])는 세지 않는다. 온세일 홀드가 아니고 구매 세션이 없으며(seat-hold §5 '우선 구매 보류'), 권리는 결제자(본인확인 계정 = 대표 쪽) 것이라 병합이 바꾸지 않는다. 막으면 대표 계정 병합이 최대 48시간 막힌다.
+   - (나) 원장만, `PURCHASE_SESSION`은 내지 않는다: 위 `SEAT_HOLD`와 주문만 본다. Redis 읽기가 없어 가장 작다. 대신 '좌석을 놓고 다시 고르는 중'인 세션을 못 본다. 정본 '구매 세션' 사유와 계약 값 하나가 쓰이지 않는다(정본 줄 해석 바꾸기가 필요).
+   - (다) 좌석 Redis에 계정 색인을 새로 둔다(세션 열기 뒤 `s:acct:{account}` 같은 키): 빈 세션까지 정확하지만 세션 열기(T=0에 몰리는 핫 경로)에 쓰기 하나와 그 실패 처리가 더해진다. 이 묶음 밖(감독 정리 목록 후보).
+   - (라) 회차 목록 `s:ctl:events` × 세션 색인을 훑거나, Redis 한도 키와 DB `purchase_quota.used`의 차이로 홀드를 추정: 온세일 중 세션 수만큼 Redis를 읽고(1초 기한 안 위험), 한도 키는 판매 종료 + 1일에 사라지고 환불·다시 만들기와 어긋나 틀린다. 추천하지 않는다.
+2. **[감독 결정 D-2] 원장 인덱스 마이그레이션의 방식**
+   - 사실: purchase 마지막 마이그레이션은 `0048_compensation_failure_case.sql`이라 새 파일은 **`0049_seat_hold_account_held_idx.sql`**(develop `3515e4255`에서 확인, 다른 세션(F-03-8 `AuthorityDataService`)이 purchase 번호를 먼저 쓰면 구현 직전 다음 번호로 옮긴다). purchase는 drizzle 스냅샷·journal을 쓰고(0047·0048은 손으로 맞춤), `tools/ci/migration-check.mjs`가 이름·번호·journal·첫 줄 `-- peaket:no-transaction`·Squawk(`tools/ci/squawk.toml`, 예외는 `tools/ci/squawk-exceptions.json`에 까닭·`expiresAt`)·N-1 축소를 본다. 파티션 표 부모에는 `CREATE INDEX CONCURRENTLY`를 쓸 수 없다(devops §7.2 624행: 파티션마다 동시 생성 + 부모 `ON ONLY` + `ATTACH PARTITION`). 새 파티션은 `ensureMonthlyPartitions`가 `create table (like …)` 뒤 `attach partition`으로 붙이므로(`packages/platform/src/partitions.ts` 106~107행) 부모 인덱스가 있으면 붙일 때 같은 인덱스가 만들어진다.
+   - 추천 (가) 트랜잭션 파일 하나에 `CREATE INDEX IF NOT EXISTS "seat_hold_account_held_idx" ON "seat_hold" USING btree ("account_id","held_at")`(부모에 걸면 있는 파티션마다 만들어진다) + Squawk 예외(`require-concurrent-index-creation`) 한 줄. 까닭: 운영 전이고(0028·0048·ops 0060과 같은 관례 'purchase는 운영 전이라 트랜잭션 안'), 파티션 이름이 날짜로 정해져 정적 파일이 파티션마다 `CONCURRENTLY`를 쓸 수 없다. 인덱스를 만드는 동안 원장 적재가 잠깐 기다릴 뿐이다(적재는 비동기). 운영 뒤 같은 일이 생기면 (나)로 한다.
+   - (나) devops §7.2 정식: `-- peaket:no-transaction` 파일에 부모 `ON ONLY` + `scripts/migrate.mjs` `afterMigrate`에서 있는 파티션마다 `CREATE INDEX CONCURRENTLY` + `ALTER INDEX … ATTACH PARTITION`을 도는 플랫폼 도우미를 새로 만든다. 정본 꼴이지만 플랫폼 코드와 그 시험이 더해져 묶음이 커진다(ticket 묶음 IR-01처럼 끊긴 동시 생성의 INVALID 인덱스 처리까지 필요).
+   - 쓰기 비용: `seat_hold`는 '인덱스를 아끼는 표'다(data.md §5.1 3841행). 이 인덱스로 홀드 한 번에 인덱스 항목이 둘 는다(HELD 넣기, 끝 사건의 상태 갱신. `status`가 부분 유일 인덱스 조건에 있어 갱신은 이미 HOT이 아니다). 쓰는 쪽은 홀드 Lua가 아니라 비동기 적재 소비자다. 0028(`purchase_order_account_idx`)과 같은 '계정으로 찾을 길이 달리 없다' 예외로 data.md에 적는다.
+3. **[감독 결정 D-3] `PAYMENT_PENDING_ORDER`의 주문 상태**
+   - 사실: 주문 상태는 열셋(data.md 854행, payment §3). 탈퇴 참여자는 한 문장으로 CREATED·AUTHENTICATED·ACCEPTED·RESERVED·UNKNOWN·AWAITING_DEPOSIT를 읽고(`drizzle-withdrawal-orders.ts` 11행 `WITHDRAWAL_OPEN`), 앞 다섯을 '결제 결과 대기'로 센다(`process-account-withdrawal.ts` 22행). APPROVED는 결제사 승인이 끝나고 발권만 남은 상태다.
+   - 추천 (가): 여섯(`WITHDRAWAL_OPEN`과 같음, AWAITING_DEPOSIT 포함, APPROVED 제외). 정본 말은 '결제 승인 대기 주문'(POL-034 `PENDING_PAYMENT`)이고 가상계좌 입금 대기도 돈이 아직 들어오지 않은 결제 대기다. 같은 서비스에서 '열린 주문'의 뜻이 하나로 남는다. 대가: 입금 기한까지 병합이 막힌다(막는 쪽).
+   - (나): 다섯(탈퇴의 '결제 결과 대기'와 같음). 입금 대기 주문은 탈퇴처럼 따로 처리할 길이 병합에는 없어 추천하지 않는다.
+   - `ref_id` = 주문 ID(계약 43~44행). 블록은 주문마다 하나.
+4. **[감독 결정 D-4] `absorbed_orders`에 무엇을 셀까**
+   - 사실: 계약 49행은 '흡수 계정의 주문 수(대표 계정의 내 주문에 함께 보일 것)'. '내 주문'(`application/list-orders.ts`, `adapters/db/drizzle-order-history.ts` 89행)은 계정 묶음(`DrizzleMergedAccounts.accountIdsOf`: 최종 대표 + 그 대표에 흡수된 계정들)의 주문 가운데 EXPIRED만 빼고 보인다(`domain/order-history.ts` `historyVisible`). identity는 이 값을 `counts.orders`로 받아 `MergeProposal.moved.orders`에 더한다(`grpc-merge-checkers.ts` 49행, `domain/merge.ts` 101행).
+   - 추천 (가): '내 주문'과 같은 기준. 흡수 계정의 계정 묶음(`accountIdsOf(흡수 계정)`, 앞서 흡수 계정에 합쳐진 계정 포함)의 주문 가운데 `historyVisible`인 것(EXPIRED만 뺌, 결제 대기 주문도 센다)을 센다. 규칙 함수를 다시 쓰므로 '내 주문'과 어긋나지 않는다. 상한은 두지 않는다(계정 묶음 하나의 주문 수, 인덱스 `purchase_order_account_idx`). 실제로는 흡수 계정이 본인확인 전이라 주문을 만들 수 없어(POL-001, I-T8) 거의 늘 0이다.
+   - (나): 흡수 계정 ID 하나만 센다. 단순하지만 사슬 병합(A→B 뒤 B→C)에서 '내 주문'에 실제로 옮겨 보일 수와 다르다.
+5. **[추천대로면 묻지 않아도 됨] 흡수 계정 사유·순서·상한·입력·실패**
+   - identity는 purchase 사유 셋을 계정과 상관없이 막는 사유로만 옮긴다(`domain/merge.ts` 88~89행, 불변식 위반으로 보지 않는다). 그래서 purchase는 두 계정을 같은 규칙으로 보고, 흡수 계정에서 나온 사유를 따로 표시하지 않는다(계약에 그런 값이 없다). 흡수 계정의 홀드·세션·결제 대기는 정본상 불변식 위반이지만 SEV3로 올릴지는 identity 몫이다(남은 몫 3).
+   - 응답 순서(§3 4), 사유마다 100개 [가정](ticket과 같은 꼴), 입력은 ticket과 같은 꼴(앞뒤 공백 제거·소문자로 맞춘 UUID, 같은 계정은 `INVALID_ARGUMENT`, 계약이 같은 모양이라 세 서비스가 같게 답한다. purchase 탈퇴 참여자는 대문자를 거절하지만 그 계약은 '소문자 UUID'를 적었고 이 계약은 적지 않았다), 실패는 모두 `INTERNAL`(빈 목록으로 답하지 않는다, ADR-0148 결정 4), 로그는 `errorSummary`만, 응답 `details`·로그에 계정 ID 없음.
+6. **[추천대로면 묻지 않아도 됨] 호출자 확인**: `peaket.purchase.v1.AccountMergeCheckService`를 `start.ts`의 `startPurchaseGrpcServer` `internal.services`(서버 가로채기, 토큰만)에 넣고 처리기는 `caller`를 보지 않는다. identity 클라이언트가 `caller` 머리를 싣지 않기 때문이다(`grpc-merge-checkers.ts` 93행, 탈퇴 참여자 클라이언트는 싣는다). ticket 묶음 D-2와 같다. 메시 허용은 이미 있다(`deploy/platform/mesh/port-allow.yaml` 234행 `peaket.purchase.v1.AccountMergeCheckService: [identity-svc]`).
+7. **[감독 결정 D-5] 어느 기능 행에 붙일까**
+   - 사실: purchase 탈퇴 참여자(PRF-169)는 기능 표 행이 아니라 BAT-010 묶음 줄이다. 기능 표에서 계정 병합 확인과 I-T31을 든 행은 F-05-11(A, ticket 묶음이 붙음, 비고에 'F-06-1 kind 병합 시험의 UNIMPLEMENTED 막힘을 이 행이 맡았다')뿐이다. F-06-1(GAT-250)은 B다.
+   - 추천 (가): F-05-11에 붙인다. 묶음 ID는 `F-05-11-merge`가 이미 쓰였으므로 **`F-05-11-merge-purchase`**. 장부 범위에 I-T31이 이미 있어 장부·`FEATURE_COUNT`·v1 범위를 바꾸지 않는다. 행 이름(현장 입장)과 어긋나는 것은 비고 한 구절로 밝힌다.
+   - (나) 새 행(예 F-06-12 '계정 병합 확인(purchase)', A): 분류는 맞지만 같은 커밋에서 `tools/ci/release-scope.mjs` `FEATURE_COUNT`, `docs/release/v1-scope.md`·`.json` 분류 표를 함께 바꿔야 한다. 묶음 ID는 그대로 둔다(계획 파일 이름이 바뀌면 roles-check가 못 찾는다).
+   - (다) F-06-1에 붙임: B행이라 A 절차·`Batch-Grade: A`와 맞지 않는다. 추천하지 않는다.
+   - 시험 이름 꼴: `F-05-11-merge-purchase T<n>-<원문자> I-T31 …`. I-T31 바로 뒤에 원문자를 붙이지 않는다(ticket 계획 §5와 같은 까닭).
+8. **[알림] bundle과 데모**: 합본(`services/bundle`)은 purchase를 `@peaket/purchase-svc/start`의 `start()`로 띄운다(`src/bundle.ts` 160행, 프로세스 나눔 모드는 `src/service-worker.ts` 45행). 데모 값은 `PEAKET_BUNDLE_MODE: split`이고 purchase 본체 프로세스가 50053을 연다(홀드 전용 프로세스는 `PEAKET_GRPC_PORT`를 지운다, service-worker 34~37행). 그래서 purchase `start.ts`만 고치면 합본에도 실린다. 다만 등록을 `if (database)` 안에 두므로 purchase DB 주소가 없는 프로세스에서는 계속 UNIMPLEMENTED다(막는 쪽). kind 다시 돌리기 전에 다시 빌드할 이미지는 `peaket/bundle:demo`다.
+9. **[알림] 같은 파일을 고치는 다른 묶음**: F-03-8(OPS-400)이 `AuthorityDataService`를 purchase에 열 차례라(메시 허용 236행은 이미 있음) `start.ts`의 gRPC 등록·`internal.services` 목록과 마이그레이션 번호가 겹칠 수 있다. 구현 담당은 커밋 직전 develop을 보고 다시 쌓는다.
+
+### 감독 결정 자리(감독이 채운다)
+
+- D-1(데이터 출처): (추천 (가) 원장 + 계정 인덱스 + 세션 키 확인, PRIORITY 뺌)
+- D-2(마이그레이션 방식): (추천 (가) `0049` 트랜잭션 파일 + Squawk 예외)
+- D-3(결제 대기 상태): (추천 (가) 여섯, `WITHDRAWAL_OPEN`과 같음)
+- D-4(`absorbed_orders`): (추천 (가) '내 주문' 기준, 계정 묶음·EXPIRED 뺌)
+- D-5(맡을 행): (추천 (가) F-05-11, 묶음 ID `F-05-11-merge-purchase`)
+- 5·6·8·9: 추천대로면 한 줄.
+
+## 계획
+
+계획 담당 `claude-purchase-merge-plan`(claude-opus-5-5), 2026-12-05. 시험·제품 코드는 쓰지 않았다.
+
+### 1. 범위와 비목표
+
+- **끝내는 것**
+  1. purchase-svc 업무 gRPC 포트에 `peaket.purchase.v1.AccountMergeCheckService`를 싣고 `CheckAccountMerge`가 §3 규칙대로 막는 사유 목록과 `absorbed_orders`를 돌려준다.
+  2. 판정 규칙(도메인 함수), 읽기 포트, 메모리·Drizzle 어댑터 둘, 유스케이스, 받는 층, 시작 파일 조립(booking 모듈).
+  3. (D-2 (가)) 마이그레이션 `0049`(원장 계정 인덱스)·스냅샷·journal·`schema.ts` 선언·Squawk 예외 한 줄.
+  4. 구현 커밋이 정본에 적는다: `docs/features/identity.md` 129~134행 '계정 병합의 첫 구현'에 purchase-svc 줄(사유 셋의 판정·창·연장 여유·PRIORITY 뺌·상태 여섯·`absorbed_orders` 기준·순서·상한·남은 틈)과 ticket 줄 끝 'purchase-svc 쪽은 아직 없다'를 지움, `docs/data.md` `seat_hold.account_id` 설명과 §5.1 쿼리-인덱스 표 줄(원장 두 질의·주문 두 질의, 인덱스·`EXPLAIN` 모양·볼 것, 3841행 예외 한 구절), `docs/features/seat-hold.md` §6 원장 줄에 '계정 병합 확인도 원장을 읽는다'는 한 구절, `docs/security/asvs/auth.md` 계정 병합 통제 메모(268행 근처)에 'purchase-svc 받는 쪽은 내부 gRPC 토큰 가로채기, 계정 ID는 로그에 남기지 않음' 한 줄.
+- **비목표(하지 않는 것)**
+  - identity 쪽 변경(클라이언트 `caller` 머리, 흡수 계정 purchase 사유를 SEV3로 올리기). 계약(proto)은 바꾸지 않으므로 `gen`을 돌리지 않는다.
+  - 좌석 Redis 계정 색인('감독에게' 1 (다)), 빈 구매 세션 찾기.
+  - 새 지표·경보. 호출 수·실패는 플랫폼 gRPC 서버 지표가 세고, purchase-svc는 처리 실패 로그 한 줄만 남긴다.
+  - 데모·배포 값(`deploy/`). 메시 허용은 이미 있고, 주소·포트·토큰은 F-06-1이 맞다고 확인했다.
+  - core-svc의 같은 서비스, ticket-svc(앞 묶음에서 끝).
+
+### 2. 지금 상태(2026-12-05, `0e13fa64a`에서 직접 확인)
+
+| 무엇 | 자리 | 상태 |
+| --- | --- | --- |
+| 계약 | `account.proto` 11~51행, 생성물 `packages/contracts/src/gen/proto/`(`purchaseV1Account`) | 있다. 생성물에 `AccountMergeCheckService`가 이미 들어 있다(identity 클라이언트가 같은 것을 읽는다) |
+| 받는 층 | `src/start.ts` 1144~1231행 업무 gRPC 목록 | `AccountMergeCheckService` 없음. `internal.services`는 EventRefund·FraudCancellation·WithdrawalParticipant 셋(1227행). 탈퇴 참여자는 `if (database)` 안(1178~1216행) |
+| 패키지 함수 | `modules/booking/inbound/withdrawal-participant.grpc.ts` 21행 `withdrawalParticipantPackage()`, `booking-restriction.grpc.ts` 14행 | 같은 꼴로 `accountMergeCheckPackage()`를 둔다 |
+| 홀드 원장 | `migrations/0000`(파티션 표, `seat_hold_active_key`), `0002`(`hold_id`·`purchase_session_id`), `0027`(`hold_limit`), 쓰기 `inventory/adapters/db/drizzle-seat-hold-ledger.ts`, 파티션 `scripts/migrate.mjs` `ensureMonthlyPartitions` | 계정 인덱스 없음. 연장은 원장에 없고 팔린 좌석 홀드는 HELD로 남는다('감독에게' 1) |
+| 다시 만들기의 '살아 있는 홀드' | `inventory/adapters/db/drizzle-seat-rebuild.ts` 86~94행 | `status = 'HELD' and expires_at > now()`(이 묶음 규칙의 바탕) |
+| 연장 길이 | `inventory/domain/hold-lifecycle.ts` 6행 `HOLD_EXTENSION_MS` | 있다. `inventory/index.ts`가 아직 내보내지 않는다 |
+| 세션 읽기 | `inventory/adapters/redis-purchase-sessions.ts` 112행 `RedisPurchaseSessionStore.read(jti)` → `StoredSession`(`accountId`·`eventId`·`maxStayUntilMs`), 메모리 짝 `MemoryPurchaseSessionStore`, 시작 파일 340행 `sessionStore` | 있다. 그대로 다시 쓴다 |
+| 주문 계정 인덱스 | `migrations/0028` `purchase_order_account_idx (account_id, id)` | 있다 |
+| 열린 주문 상태 | `booking/adapters/db/drizzle-withdrawal-orders.ts` 11행 `WITHDRAWAL_OPEN`, `application/process-account-withdrawal.ts` 22행 | 여섯·다섯 |
+| '내 주문' 기준 | `booking/domain/order-history.ts` 154행 `historyVisible`, `adapters/db/drizzle-merged-accounts.ts` `accountIdsOf`, 시작 파일 700행 | 있다 |
+| identity 클라이언트 | `services/identity-svc/src/modules/session/adapters/grpc-merge-checkers.ts` 33~51행 `toCheckResult`, `domain/merge.ts` 84~95행 `mapBlocks` | 사유 접두 `MERGE_BLOCK_REASON_`을 떼고 모르는 사유면 MergeCheckUnavailable, `absorbed_orders`를 `counts.orders`로. `caller` 머리 없음 |
+| 본보기 | ticket `src/modules/ticket/{domain/account-merge.ts,application/account-merge-check.ts,inbound/account-merge-check.grpc.ts,adapters/memory-account-merge-reads.ts,adapters/db/drizzle-account-merge-reads.ts}`, 시험 `services/ticket-svc/test/account-merge-*.test.ts`·`test-int/account-merge-*.int.test.ts` | 꼴·입력 검사·INTERNAL·실제 포트 시험 |
+| purchase 시험 본보기 | `test-int/withdrawal-participant.int.test.ts`(실제 PostgreSQL, identity 실제 클라이언트를 상대 경로로 가져옴), `test-int/start-control-sync.int.test.ts`·`f021-sale-pause-control.int.test.ts`(실제 `start()` + Valkey + `PEAKET_GRPC_PORT`), `test/start-fraud-grpc.test.ts`(시작 파일 소스 경계), `test-int/purchase-migration.int.test.ts` | 쓸 수 있다(§5) |
+| 합본 | `services/bundle/src/bundle.ts` 160행, `service-worker.ts` 34~45행, `deploy/envs/local/demo/bundle.yaml`(`split`, 50053) | purchase `start()`를 그대로 쓴다('감독에게' 8) |
+
+### 3. 판정 규칙(정본 근거와 추천)
+
+1. **창**: 유스케이스가 `Clock`에서 한 번 읽은 `nowMs`를 모든 판정에 쓴다. 원장은 `held_at > nowMs − MERGE_LEDGER_WINDOW_MS`([가정] 2시간, POL-009 최대 체류보다 길어야 한다)인 두 계정의 행만 본다. 창은 후보를 줄이는 값이고 판정 경계는 아니다(아래 2·3이 판정한다).
+2. **`SEAT_HOLD`**(D-1 (가)): 창 안 `status = 'HELD'`·`kind = 'FAN'` 행을 (계정, 회차)로 묶어 가장 늦은 원장 만료를 구하고, `그 만료 + HOLD_EXTENSION_MS > nowMs`이면 블록 하나(`account_id` = 그 계정, `ref_id` = 회차 ID). 같은 회차의 좌석·홀드 여럿은 블록 하나, 두 계정이 같은 회차를 잡았으면 계정마다 하나. RELEASED·EXPIRED·PRIORITY는 세지 않는다. 연장 길이는 inventory 상수를 다시 쓴다(값을 새로 적지 않는다). 연장 여유를 SQL에 두지 않는다(규칙의 원천은 도메인 함수 하나, ticket M14와 같은 까닭).
+3. **`PURCHASE_SESSION`**(D-1 (가)): 창 안 `kind = 'FAN'`이고 `purchase_session_id`가 있는 행(상태 무관)에서 겹침 없는 (계정, 회차, 세션 ID) 후보를 얻고, 세션 ID마다 세션 저장소 `read`로 읽어 '세션이 있고 `accountId`가 후보 계정과 같고 `maxStayUntilMs > nowMs`'면 살아 있다. 살아 있는 후보의 (계정, 회차)마다 블록 하나(`ref_id` = 회차 ID). 같은 회차 세션 여럿은 하나. 유휴 시한은 보지 않는다(정리 반복이 지우기 전의 짧은 틈은 막는 쪽으로 센다). 세션이 없거나(끝남·만료) 계정이 다르면 세지 않는다. `SEAT_HOLD`와 같은 (계정, 회차)여도 따로 낸다(겹침을 서로 지우지 않는다, identity가 같은 막는 사유로 합친다).
+4. **`PAYMENT_PENDING_ORDER`**(D-3 (가)): 두 계정의 주문 가운데 상태가 CREATED·AUTHENTICATED·ACCEPTED·RESERVED·UNKNOWN·AWAITING_DEPOSIT인 것마다 블록 하나(`ref_id` = 주문 ID). 다른 일곱 상태(APPROVED·CONFIRMED·FAILED·EXPIRED·COMPENSATED·PARTIALLY_REFUNDED·REFUNDED)는 세지 않는다. 두 계정 ID만 본다(대표 계정에 앞서 흡수된 계정의 주문은 보지 않는다 [가정]).
+5. **응답 순서(시험이 정확히 단언한다)**: `SEAT_HOLD` 전부 → `PURCHASE_SESSION` 전부 → `PAYMENT_PENDING_ORDER` 전부(계약의 enum 차례). 각 사유 안에서는 대표 계정 먼저, 그다음 흡수 계정, 계정 안에서는 `ref_id` 오름차순(소문자 UUID 글자 순 = PostgreSQL `uuid` 정렬).
+6. **상한 [가정]**: 사유마다 블록 100개까지(`MERGE_BLOCKS_PER_REASON_MAX`). 넘으면 위 순서의 앞 100개. 합계로 자르지 않는다.
+7. **`absorbed_orders`**(D-4 (가)): `accountIdsOf(흡수 계정)`의 주문 가운데 `historyVisible`(EXPIRED 아님)인 것의 수. 대표 계정의 주문은 세지 않는다. 블록 목록과 상관없이 늘 싣는다(없으면 0).
+8. **블록이 없으면** `{ blocks: [], absorbed_orders: <수> }`.
+9. **입력**: 두 칸 모두 UUID(앞뒤 공백 제거, 대소문자 무시 → 소문자로 견줌). 빈 값·공백만·UUID 아님 → `INVALID_ARGUMENT`. 정규화 뒤 두 계정이 같으면 `INVALID_ARGUMENT`. 잘못된 입력에서는 어떤 읽기도 부르지 않는다.
+10. **실패**: 원장·주문 읽기, 계정 묶음 읽기, 세션 저장소 읽기 가운데 하나라도 던지면 → `INTERNAL`('계정 병합 확인에 실패했다'), 빈 목록으로 답하지 않는다(ADR-0148 결정 4). 오류 로그에는 메서드 이름과 플랫폼 `errorSummary(err)`만 싣고 계정 ID는 싣지 않는다. 응답 `details`에도 계정 ID가 없다.
+11. **읽기 방식**: DB 질의 넷은 읽기 전용 트랜잭션 하나(연결 하나)에서 차례로 돈다. 문장 시간 한도 400ms [가정](탈퇴 참여자와 같은 꼴). 핫패스 풀(최대 16)을 쓰므로 연결을 여럿 잡지 않는다(ticket 묶음 IR-06: `Promise.all` 질의 둘이 새 연결 둘을 맺다 풀 대기 한도에 걸린 흔들림). 계정 묶음 읽기와 세션 읽기는 그 뒤에 한다. 세션 읽기는 후보 세션마다 한 번이고 함께 보내도 된다.
+12. **인증**: 서버 가로채기(`internal.services`)가 내부 gRPC 공유 토큰(`PEAKET_INTERNAL_GRPC_TOKEN`)만 본다. 토큰이 없거나 틀리면 `UNAUTHENTICATED`. 처리기는 `caller`를 보지 않는다. local·ci에서 토큰이 설정되지 않으면 검사가 없다(플랫폼 `internalGrpcTokenFromEnv`).
+13. **남은 틈(정본 줄에 적는다)**: 좌석을 잡지 않은 빈 구매 세션은 못 본다. 원장 적재 지연(보통 몇 초) 동안 새로 잡은 홀드는 못 본다(identity가 확정 직전에 다시 부르고, 병합 뒤 한도는 계정 묶음으로 센다, ADR-0148 결정 6). 팔린 좌석의 HELD 원장 행은 처음 만료 + 연장 길이까지 `SEAT_HOLD`로 센다(막는 쪽).
+
+### 4. 공개 인터페이스(시험이 기댈 이름. 다르면 '시험 이의')
+
+```ts
+// services/purchase-svc/src/modules/booking/domain/account-merge.ts (새)
+import type { OrderStatus } from './order.js';
+export type MergeBlockReason = 'SEAT_HOLD' | 'PURCHASE_SESSION' | 'PAYMENT_PENDING_ORDER';
+export interface MergeBlock { readonly reason: MergeBlockReason; readonly accountId: string; readonly refId: string }
+/** 결제 대기로 세는 주문 상태 여섯(D-3 (가)) */
+export const MERGE_PAYMENT_PENDING_STATUSES: readonly OrderStatus[];
+export const MERGE_BLOCKS_PER_REASON_MAX: number; // 100 [가정]
+export const MERGE_LEDGER_WINDOW_MS: number; // 2시간 [가정]
+/** 원장 HELD·FAN 행을 (계정, 회차)로 묶은 것. latestExpiresAtMs = 그 묶음의 가장 늦은 원장 만료 */
+export interface MergeHeldHold { readonly accountId: string; readonly eventId: string; readonly latestExpiresAtMs: number }
+/** 원장 FAN 행(상태 무관)의 겹침 없는 (계정, 회차, 세션) */
+export interface MergeSessionCandidate { readonly accountId: string; readonly eventId: string; readonly sessionId: string }
+export interface MergePendingOrder { readonly accountId: string; readonly orderId: string }
+/** §3 2~6. 세션 생존은 유스케이스가 판정해 aliveSessions로 넘긴다 */
+export function mergeBlocksOf(i: {
+  readonly primaryAccountId: string; readonly absorbedAccountId: string;
+  readonly heldHolds: readonly MergeHeldHold[]; readonly aliveSessions: readonly MergeSessionCandidate[];
+  readonly pendingOrders: readonly MergePendingOrder[]; readonly nowMs: number; readonly holdExtensionMs: number;
+}): MergeBlock[];
+/** §3 3의 생존 판정(세션 저장소가 읽은 값 → 참·거짓) */
+export function mergeSessionAlive(c: MergeSessionCandidate, s: MergeSessionState | undefined, nowMs: number): boolean;
+export interface MergeSessionState { readonly accountId: string; readonly eventId: string; readonly maxStayUntilMs: number }
+/** 세션 저장소에서 쓰는 것만(운영은 inventory RedisPurchaseSessionStore, 시험은 MemoryPurchaseSessionStore가 모양으로 맞는다) */
+export interface MergeSessionReads { read(sessionId: string): Promise<MergeSessionState | undefined> }
+/** 읽기 포트(메모리·Drizzle 둘이 같은 계약을 통과한다). 계정 ID는 소문자 UUID */
+export interface AccountMergeReads {
+  /** held_at > sinceMs이고 HELD·FAN인 행을 (계정, 회차)로 묶어 가장 늦은 expires_at. 계정·회차 오름차순 */
+  heldHolds(i: { readonly accountIds: readonly string[]; readonly sinceMs: number }): Promise<readonly MergeHeldHold[]>;
+  /** held_at > sinceMs이고 FAN이며 purchase_session_id가 있는 행의 겹침 없는 (계정, 회차, 세션). 상태 무관 */
+  sessionCandidates(i: { readonly accountIds: readonly string[]; readonly sinceMs: number }): Promise<readonly MergeSessionCandidate[]>;
+  /** 그 계정의 MERGE_PAYMENT_PENDING_STATUSES 주문을 주문 ID 오름차순으로 limit개까지 */
+  pendingOrders(i: { readonly accountId: string; readonly limit: number }): Promise<readonly MergePendingOrder[]>;
+  /** accountIds의 주문 가운데 historyVisible인 것의 수 */
+  visibleOrderCount(i: { readonly accountIds: readonly string[] }): Promise<number>;
+}
+
+// services/purchase-svc/src/modules/booking/application/account-merge-check.ts (새)
+export class AccountMergeCheck {
+  constructor(d: { readonly reads: AccountMergeReads; readonly sessions: MergeSessionReads; readonly accounts: MergedAccounts; readonly clock: Clock; readonly holdExtensionMs: number });
+  /** 입력은 받는 층이 검사·소문자화한 UUID. §3 11의 차례로 읽고 mergeBlocksOf로 묶는다. 읽기 실패는 그대로 던진다 */
+  check(i: { readonly primaryAccountId: string; readonly absorbedAccountId: string }): Promise<{ readonly blocks: readonly MergeBlock[]; readonly absorbedOrders: number }>;
+}
+
+// services/purchase-svc/src/modules/booking/inbound/account-merge-check.grpc.ts (새)
+export function accountMergeCheckPackage(): { AccountMergeCheckService: grpc.ServiceClientConstructor };
+export interface AccountMergeCheckUseCases { readonly check: AccountMergeCheck['check'] }
+/** §3 9·10. 응답 { blocks: [{ reason: 'MERGE_BLOCK_REASON_<사유>', account_id, ref_id }], absorbed_orders }. 토큰은 서버 가로채기가 본다 */
+export function accountMergeCheckHandlers(uc: AccountMergeCheckUseCases, onError: (method: string, err: unknown) => void): grpc.UntypedServiceImplementation;
+
+// services/purchase-svc/src/modules/booking/adapters/memory-account-merge-reads.ts (새)
+export class MemoryAccountMergeReads implements AccountMergeReads {
+  putHold(h: { accountId: string; eventId: string; status: 'HELD' | 'RELEASED' | 'EXPIRED'; kind: 'FAN' | 'PRIORITY'; heldAtMs: number | null; expiresAtMs: number; sessionId?: string }): void;
+  putOrder(o: { orderId: string; accountId: string; status: OrderStatus }): void;
+}
+// services/purchase-svc/src/modules/booking/adapters/db/drizzle-account-merge-reads.ts (새)
+export class DrizzleAccountMergeReads implements AccountMergeReads { constructor(o: { database: Database; statementTimeoutMs?: number }) }
+```
+
+- `inventory/index.ts`가 `HOLD_EXTENSION_MS`를 내보낸다. `booking/index.ts`가 위 이름을 내보낸다. 시험은 `index.ts`나 파일 경로 어느 쪽으로 가져와도 된다.
+- `start.ts`: `if (database)` 블록 안에서 `new AccountMergeCheck({ reads: new DrizzleAccountMergeReads({ database }), sessions: sessionStore, accounts: new DrizzleMergedAccounts({ database }), clock: systemClock, holdExtensionMs: HOLD_EXTENSION_MS })`, `grpcServices.push({ definition: accountMergeCheckPackage().AccountMergeCheckService.service, handlers: accountMergeCheckHandlers({ check: (i) => merge.check(i) }, (method, err) => service.logger.error({ err: errorSummary(err), method }, 'AccountMergeCheckService 처리 실패')) })`, `internal.services`에 `'peaket.purchase.v1.AccountMergeCheckService'`.
+- `inventory/adapters/db/schema.ts`의 `seat_hold` 선언에 `index('seat_hold_account_held_idx').on(t.accountId, t.heldAt)`.
+- Drizzle 질의 모양(추천, 구현이 정한다): `heldHolds` = `select account_id, event_id, max(expires_at) from seat_hold where account_id = any($1::uuid[]) and held_at > $2 and status = 'HELD' and kind = 'FAN' group by account_id, event_id order by account_id, event_id`, `sessionCandidates` = `select distinct account_id, event_id, purchase_session_id from seat_hold where account_id = any($1::uuid[]) and held_at > $2 and kind = 'FAN' and purchase_session_id is not null`, `pendingOrders` = `select id, account_id from purchase_order where account_id = $1 and status in (…여섯) order by id limit $2`, `visibleOrderCount` = `select count(*) from purchase_order where account_id = any($1::uuid[]) and status <> 'EXPIRED'`. 상태 목록은 도메인 상수에서 만든다(SQL에 따로 적지 않는다, 탈퇴 참여자의 글자 목록과 다르게).
+- 기대 실행 계획(측정 전 추정, 구현이 `EXPLAIN (GENERIC_PLAN)`과 합성 데이터 `EXPLAIN (ANALYZE, BUFFERS)`로 확인해 data.md §5.1에 적는다): 원장 두 질의는 회차 조건이 없어 파티션 가지치기가 없고 `Append` 아래 파티션마다 `Index Scan using seat_hold_<파티션>_account_id_held_at_idx`(`Index Cond: account_id = ANY($1) AND held_at > $2`, `Filter: status·kind`)다. 파티션은 회차 생성 달 단위이고 판매 종료 + 90일 [가정] 뒤 지우므로 수가 많지 않다(data.md 3262행). 계정 둘 × 파티션마다 몇 쪽이라 1초 기한보다 훨씬 작다. 주문 두 질의는 `Index Scan using purchase_order_account_idx`(`Filter: status`)이고 계정 하나의 주문 수만큼이다.
+
+### 5. 판정 항목별 시험
+
+- 시험 이름 꼴: `F-05-11-merge-purchase T<n>-<원문자> I-T31 …`(예 `F-05-11-merge-purchase T1-③ I-T31 원장 만료 + 연장 길이에 닿으면 좌석 홀드로 세지 않는다`). 장부(`tools/ci/ledger.mjs`)는 이름 속 `I-T31`을 찾는다.
+- 단언 값은 정본에서 가져오고 코드 상수를 가져오지 않는다: 연장 길이는 seat-hold §5 '시간 연장 정책'의 값을 시험 안에 숫자로 적고, 창 2시간·상한 100도 숫자로 적는다([가정] 값이라 계획 §3을 근거로 적는다). 시계는 플랫폼 `fakeClock`. 시각은 정본 예와 다른 값(예 `2026-12-19T19:43:00+09:00`). 고정 대기 금지(`.claude/skills/peaket-test-antipatterns/SKILL.md`).
+- 응답은 목록 전체와 `absorbed_orders`를 `toEqual`로 단언한다(순서·개수·칸). '블록이 있다'만 보지 않는다.
+- 계정 ID 크기 차례: 앞 묶음 RV-02 교훈대로 '대표 먼저'를 가르는 시험 하나는 흡수 계정 ID가 글자 순으로 앞서게 잡는다.
+
+| 시험 | 판정(§3) | 파일 | Docker | 기준 트리 처음 기대 |
+| --- | --- | --- | --- | --- |
+| `T1-①~⑧` 좌석 홀드 | 대표 계정 HELD·FAN 행, 지금 = T: ① 원장 만료 = T + 1ms → 회차 블록 ② 원장 만료 = T − 연장 길이 + 1ms(연장했으면 아직 살아 있음) → 블록 ③ 원장 만료 = T − 연장 길이 → 0 ④ RELEASED·EXPIRED(만료가 미래여도) → 0 ⑤ PRIORITY HELD → 0 ⑥ 같은 회차 좌석 셋·홀드 둘(만료가 다름) → 블록 하나, 늦은 만료로 판정(이른 것은 ③ 경계 밖, 늦은 것은 안) ⑦ 두 회차 → 회차 ID 오름차순 둘 ⑧ 두 계정이 같은 회차 → 계정마다 하나, 대표 먼저 | `test/account-merge-check-grpc.test.ts`(실제 gRPC 포트 + `MemoryAccountMergeReads` + 메모리 세션 저장소 + 메모리 계정 묶음 + `fakeClock`) | 불필요 | 모듈 없음(세지 않음) |
+| `T2-①~⑧` 구매 세션 | 대표 계정 FAN 행(RELEASED, 세션 S): ① S가 살아 있음(계정 같음, 최대 체류 = T + 1ms) → 회차 블록 ② 최대 체류 = T → 0 ③ S 없음 → 0 ④ S의 계정이 다름 → 0 ⑤ 행에 세션 ID 없음·PRIORITY → 후보 아님(세션 저장소 호출 0) ⑥ 같은 회차 세션 둘 다 살아 있음 → 블록 하나 ⑦ HELD 행이면서 세션도 살아 있음 → `SEAT_HOLD`와 `PURCHASE_SESSION` 둘 다 ⑧ 창 경계: held_at = T − 2h → 후보 아님, T − 2h + 1ms → 후보(세션 읽기 1회) | 같은 파일 | 불필요 | 모듈 없음 |
+| `T3-①~④` 결제 대기 주문 | ① 여섯 상태 각각 → 그 주문 ID 블록 ② 일곱 상태 각각 → 0 ③ 대표 둘·흡수 하나 → 대표(주문 ID 오름차순) 다음 흡수. 이 시험만 흡수 계정 ID가 글자 순으로 앞선다 ④ 제3 계정 주문 → 0 | 같은 파일 | 불필요 | 모듈 없음 |
+| `T4-①~⑤` 흡수 계정 주문 수 | ① 흡수 계정의 CONFIRMED·REFUNDED·CREATED 하나씩 → 3(결제 대기도 센다) ② EXPIRED → 세지 않음 ③ 대표 계정 주문 → 세지 않음 ④ 앞서 흡수 계정에 합쳐진 계정 X의 주문 → 센다(메모리 계정 묶음에 X → 흡수 계정) ⑤ 아무것도 없으면 `absorbed_orders: 0`이고 칸이 있다 | 같은 파일 | 불필요 | 모듈 없음 |
+| `T5-①~④` 순서·상한·글자 | ① 세 사유가 다 있으면 `SEAT_HOLD` → `PURCHASE_SESSION` → `PAYMENT_PENDING_ORDER` ② 결제 대기 주문 정확히 100 + 좌석 홀드 하나 → 블록 101(합계로 자르지 않음) ③ 대표 계정 결제 대기 주문 101 → 앞 100(주문 ID 오름차순), 좌석 홀드 회차 101 → 앞 100 ④ 사유 글자는 정확히 `MERGE_BLOCK_REASON_SEAT_HOLD`·`MERGE_BLOCK_REASON_PURCHASE_SESSION`·`MERGE_BLOCK_REASON_PAYMENT_PENDING_ORDER`, 아무것도 없으면 `{ blocks: [], absorbed_orders: 0 }` | 같은 파일 | 불필요 | 모듈 없음 |
+| `T6-①~④` 입력 | ① 빈 값·칸 없음·공백만·UUID 아님(각 칸) → `INVALID_ARGUMENT` ② 두 계정이 같음(대소문자·앞뒤 공백만 다른 것 포함) → `INVALID_ARGUMENT` ③ ①②에서 읽기 포트·세션 저장소·계정 묶음 호출 0(호출 수 세는 짝 감싸기, 올바른 입력이면 실제로 세는지도 함께 단언) ④ 대문자·앞뒤 공백 UUID는 받아 소문자와 같은 결과 | 같은 파일 | 불필요 | 모듈 없음 |
+| `T7-①~③` 실패는 막는 쪽 | ① 읽기 넷·세션 읽기·계정 묶음 읽기가 각각 던지면 `INTERNAL`이고 `OK`+빈 목록이 아니다 ② `details`에 두 계정 ID가 없고 `onError`가 메서드 이름 `CheckAccountMerge`로 한 번 불린다. 던진 오류 글에 계정 ID를 넣어(드라이버 오류 흉내) 새지 않는지 본다 ③ 세션 후보가 있을 때만 세션 읽기를 부른다(후보 0이면 세션 저장소가 던지게 해도 `OK`) | 같은 파일 | 불필요 | 모듈 없음 |
+| `T8-①~⑧` 읽기 포트 계약(메모리) | 공용 계약 `test/account-merge-reads-contract.ts`를 `MemoryAccountMergeReads`로: ① `heldHolds` HELD·FAN만, (계정, 회차)마다 한 줄, 가장 늦은 만료 ② `held_at` 창 경계(= since 제외, since + 1ms 포함), `held_at` 없는 행 제외 ③ 묻지 않은 계정 제외 ④ `sessionCandidates` 상태 무관·FAN만·세션 ID 없는 행 제외·겹침 없음·창 경계 ⑤ `pendingOrders` 여섯 포함·일곱 제외·주문 ID 오름차순·limit 경계(개수 −1·개수·+1) ⑥ 다른 계정 주문 제외 ⑦ `visibleOrderCount` EXPIRED만 제외·여러 계정 합·0 ⑧ 만료·창 판정을 포트가 하지 않는다(만료가 이미 지난 HELD 행도 낸다, 연장 여유는 도메인 몫) | `test/account-merge-reads.test.ts` | 불필요 | 모듈 없음 |
+| `T9-①~⑪` 읽기 포트 계약(실제 PostgreSQL)과 인덱스 | 같은 계약 ①~⑧을 `DrizzleAccountMergeReads`로(마이그레이션 `migratePurchase` + `ensureSeatHoldPartitions`, 심기는 SQL `insert into seat_hold`·주문은 `test-int/order-fixtures.ts`의 주문 전이 함수). ⑨ `pg_indexes`에 부모 `seat_hold_account_held_idx`(칸 `(account_id, held_at)`)가 있고 `pg_index.indisvalid` ⑩ 마이그레이션 뒤 새로 만든 달 파티션에도 같은 칸의 인덱스가 붙어 있다(`pg_inherits`로 부모 인덱스에 이어짐) ⑪ 문장 시간 한도: `statementTimeoutMs: 1`로 만든 어댑터가 `pg_sleep`이 든 잠금 대기 없이도 시간 초과를 던진다(빈 목록이 아니다) | `test-int/account-merge-reads.int.test.ts` | 필요 | 모듈·인덱스 없음 |
+| `T10-①~⑥` 시작 파일(실제 서버) | `start()`를 실제 PostgreSQL·Valkey·`PEAKET_ENV: 'ci'`·`PEAKET_INTERNAL_GRPC_TOKEN`·`PEAKET_GRPC_PORT`로 띄운다(본보기 `test-int/start-control-sync.int.test.ts`). 클라이언트 둘: ⓐ identity와 같은 방법(플랫폼 `createGrpcClient`, `internalToken`만, `caller` 없음)의 날 응답, ⓑ identity의 실제 `GrpcMergeChecker('purchase', 주소)`(상대 경로 가져오기, `withdrawal-participant.int.test.ts`와 같은 꼴). ① 원장 HELD 행(만료 = 지금 + 5분)·원장 RELEASED 행 + 같은 세션을 `RedisPurchaseSessionStore.open`으로 연 살아 있는 세션·CREATED 주문·흡수 계정 X 묶음의 CONFIRMED 주문을 심으면 ⓐ가 세 사유를 그 순서로, `absorbed_orders`를 정확히 준다 ② 같은 상태에서 ⓑ가 `{ blocks: [purchase SEAT_HOLD, PURCHASE_SESSION, PAYMENT_PENDING_ORDER], counts: { orders } }`이고 identity `mapBlocks`가 `ACTIVE_PURCHASE_SESSION`·`PENDING_PAYMENT`, 불변식 위반 거짓 ③ 토큰 없음·틀린 토큰 → `UNAUTHENTICATED` ④ 심은 것 없음 → `{ blocks: [], absorbed_orders: 0 }`이고 ⓑ가 MergeCheckUnavailable을 던지지 않는다 ⑤ 장애 주입: `alter table seat_hold rename to seat_hold_t10`이면 `INTERNAL`, 로그 출력(`logDestination`)에 'AccountMergeCheckService 처리 실패' 한 줄이 있고 전체 로그에 두 계정 ID가 없다. 되돌린 뒤 같은 호출이 다시 `OK` ⑥ 같은 꼴로 세션 저장소 장애: Valkey 컨테이너를 멈추지 않고, 그 세션 키를 해시가 아닌 형(`SET`)으로 덮어 읽기가 WRONGTYPE으로 던지게 하면 `INTERNAL`, 지우면 다시 `OK` | `test-int/account-merge-start.int.test.ts` | 필요 | **①②③④ 실패**: 모두 `UNIMPLEMENTED`(kind 2차 창의 purchase 결함과 같은 모양) |
+| `T11-①` 시작 파일 소스 경계 | Docker 없는 CI 지킴이(본보기 `test/start-fraud-grpc.test.ts`): `start.ts`(주석 뺀 코드)에서 `accountMergeCheckPackage().AccountMergeCheckService.service`를 `grpcServices.push` 안에서 올리고, 그 위치가 `if (database)` 블록 안이며, `internal.services` 배열에 `'peaket.purchase.v1.AccountMergeCheckService'`가 있고, 처리 실패 로그가 `err: errorSummary(`를 쓰고(`err` 키 값이 `errorSummary(` 호출이 아닌 꼴은 실패), 올린 뒤에 `services: grpcServices`로 서버를 연다 | `test/account-merge-start-wiring.test.ts` | 불필요 | **실패**(정의·목록에 없음) |
+| `T12-①~③` 마이그레이션(D-2 (가)) | ① `migrations/0049_seat_hold_account_held_idx.sql`이 있다(`existsSync`를 먼저 단언), 첫 줄이 `-- peaket:no-transaction`이 아니고, 실행기 `readMigrationFiles`가 읽은 문장에 `CREATE INDEX IF NOT EXISTS "seat_hold_account_held_idx" ON "seat_hold"`·칸 `("account_id","held_at")`이 있으며 `ON ONLY`·`CONCURRENTLY`가 없다 ② `meta/_journal.json`에 `0049_seat_hold_account_held_idx` 태그가 있다 ③ `inventory/adapters/db/schema.ts` 선언이 `.on(t.accountId, t.heldAt)`이고 `tools/ci/squawk-exceptions.json`에 이 파일의 `require-concurrent-index-creation` 예외와 `expiresAt`이 있다 | `test/migration-0049.test.ts` | 불필요 | **실패**(파일 없음) |
+
+- 틀린 구현 표본(시험 리뷰가 시험이 잡는지 읽어 본다):
+
+| # | 결함 | 잡아야 할 시험 |
+| --- | --- | --- |
+| M1 | 좌석 홀드를 원장 만료 > 지금으로만 본다(연장을 놓침) | T1 ② |
+| M2 | 연장 여유를 SQL과 도메인 두 곳에 두거나 SQL에서 만료로 거른다 | T8 ⑧, T9 같은 칸 |
+| M3 | `<`·`<=`를 바꾼다(만료 + 연장, 세션 최대 체류, 창) | T1 ②③, T2 ①②⑧, T8 ②④ |
+| M4 | PRIORITY 보류를 센다 | T1 ⑤, T2 ⑤, T8 ① |
+| M5 | 구매 세션을 원장 HELD 행에서만 찾는다(놓은 뒤 다시 고르는 세션을 놓침) | T2 ① |
+| M6 | 세션 생존에서 계정을 견주지 않는다 | T2 ④ |
+| M7 | 세션 키가 있기만 하면 산다고 본다(최대 체류를 보지 않음) | T2 ② |
+| M8 | 결제 대기를 다섯으로(AWAITING_DEPOSIT 빠짐) 하거나 APPROVED를 넣는다 | T3 ①②, T8 ⑤ |
+| M9 | `absorbed_orders`에 대표 계정을 더하거나 흡수 계정 하나만 세거나 EXPIRED를 센다 | T4 ②③④ |
+| M10 | 사유 안 정렬을 계정 ID 글자 순으로 한다(대표 먼저가 아님) | T3 ③ |
+| M11 | 상한을 사유 합계로 건다 | T5 ② |
+| M12 | 읽기 실패를 빈 목록으로 삼킨다 | T7 ①, T10 ⑤⑥ |
+| M13 | 처리기가 `caller: 'identity-svc'`를 요구한다 | T10 ①② |
+| M14 | `internal.services`에 넣지 않는다 | T10 ③, T11 |
+| M15 | 오류 로그에 `err`를 그대로 실어 드라이버 매개변수(계정 ID)가 남는다 | T10 ⑤, T11 |
+| M16 | 사유 글자를 접두 없이 보내거나 `absorbed_orders`를 빼먹는다(identity가 모르는 사유로 503, 주문 수 0) | T5 ④, T10 ② |
+| M17 | 질의를 `Promise.all`로 여러 연결에 흩는다 | 시험으로 단언하지 않는다(§3 11, 구현 리뷰가 본다) |
+| M18 | 부모에 `ON ONLY`만 걸고 있는 파티션에 붙이지 않는다 | T9 ⑨⑩, T12 ① |
+| M19 | 등록을 `if (database)` 밖에 두어 DB 없는 프로세스에서 늘 실패한다(또는 반대로 등록을 빠뜨린다) | T11 |
+
+- 장부: F-05-11 행 장부 범위에 I-T31이 이미 있으므로 `node tools/ci/ledger.mjs --batch F-05-11 --require`가 그대로 통과해야 한다(이 묶음이 purchase-svc 증거를 더한다).
+
+### 6. 바뀔 파일(구현 담당, 시험 파일 제외)
+
+| 파일 | 할 일 |
+| --- | --- |
+| `services/purchase-svc/src/modules/booking/domain/account-merge.ts` | 새. §4 형·상수·`mergeBlocksOf`·`mergeSessionAlive`·포트 |
+| `services/purchase-svc/src/modules/booking/application/account-merge-check.ts` | 새. `AccountMergeCheck` |
+| `services/purchase-svc/src/modules/booking/inbound/account-merge-check.grpc.ts` | 새. `accountMergeCheckPackage`·`accountMergeCheckHandlers` |
+| `services/purchase-svc/src/modules/booking/adapters/memory-account-merge-reads.ts` | 새 |
+| `services/purchase-svc/src/modules/booking/adapters/db/drizzle-account-merge-reads.ts` | 새 |
+| `services/purchase-svc/src/modules/booking/index.ts`, `src/modules/inventory/index.ts` | 내보내기(inventory는 `HOLD_EXTENSION_MS`) |
+| `services/purchase-svc/src/modules/inventory/adapters/db/schema.ts` | `seat_hold` 인덱스 선언 |
+| `services/purchase-svc/migrations/0049_seat_hold_account_held_idx.sql`, `meta/0049_snapshot.json`, `meta/_journal.json` | (D-2 (가)) 새·더함. 머리 주석에 0028과 같은 '계정으로 찾을 길이 달리 없다'·'운영 전이라 트랜잭션 안' 까닭 |
+| `tools/ci/squawk-exceptions.json` | 0049 예외 한 줄(까닭·`expiresAt`) |
+| `services/purchase-svc/src/start.ts` | 조립·`grpcServices`·`internal.services`·`errorSummary` |
+| `docs/features/identity.md`(129~134행 근처) | purchase 줄(§3 규칙과 남은 틈, '추천 적용 2026-12-05, F-05-11-merge-purchase'), ticket 줄의 'purchase-svc 쪽은 아직 없다' 지움 |
+| `docs/data.md` | `seat_hold.account_id` 설명, §5.1 네 줄(인덱스·`EXPLAIN` 모양·볼 것), 3841행 '인덱스를 아낀다'의 예외 한 구절 |
+| `docs/features/seat-hold.md` §6 원장 줄 | '계정 병합 확인이 계정 인덱스로 원장을 읽는다' 한 구절 |
+| `docs/security/asvs/auth.md` | 계정 병합 통제 메모 한 줄(§1 4) |
+| 이 계획 파일 '시험 결과'·담당 표 | 구현 담당 |
+
+### 7. 정할 것과 추천
+
+'감독에게' 1~7(D-1~D-5와 5·6)과 §3의 추천이 전부다: 원장 창 2시간 [가정], 연장 여유는 inventory 상수 재사용, PRIORITY 뺌, 세션 생존은 계정·최대 체류로, 결제 대기 여섯, `absorbed_orders`는 '내 주문' 기준, 상한 사유마다 100 [가정], 같은 계정 둘은 `INVALID_ARGUMENT`, 질의는 연결 하나·문장 한도 400ms [가정], 새 지표 없음. 메모리 어댑터는 시험·계약 짝 전용이다(`start()`는 늘 Drizzle과 Redis 세션 저장소). 구현 커밋이 이 추천을 정본(§6의 identity.md 줄)에 '추천 적용 2026-12-05, F-05-11-merge-purchase'로 적는다. ADR은 새로 쓰지 않는다(0028의 계정 인덱스 예외와 ticket 묶음처럼 정본 줄에 적는다. 감독이 원장 인덱스를 ADR로 남기라 하면 구현 커밋에 더한다).
+
+### 8. 게이트(구현 담당이 돌린다, 저장소 뿌리 기준)
+
+1. `pnpm exec turbo run typecheck --filter=@peaket/purchase-svc --filter=@peaket/bundle`(Windows에서 `pnpm-native.exe`가 막히면 패키지별 `corepack pnpm --filter <패키지> exec tsc --noEmit`, 까닭을 적는다). 시험이 identity-svc 원본을 상대 경로로 읽으므로 identity를 고치지 않아도 purchase 타입 검사가 그 파일을 함께 본다.
+2. purchase-svc 단위 전체: `pnpm --filter @peaket/purchase-svc test`(실패 0).
+3. 통합(Docker 잠금 안에서 한 번에 하나, 끝나면 시험이 띄운 컨테이너를 `docker rm -f -v`로 지운다): `pnpm exec turbo run build --filter=@peaket/purchase-svc^...` 뒤 `pnpm --filter @peaket/purchase-svc test:integration test-int/account-merge-reads.int.test.ts test-int/account-merge-start.int.test.ts`. 회귀로 `test-int/purchase-migration.int.test.ts test-int/seat-hold-ledger.int.test.ts test-int/seat-rebuild.int.test.ts test-int/withdrawal-participant.int.test.ts`.
+4. `pnpm lint`(층 의존 방향 포함, booking → inventory는 `index.ts`로만).
+5. `node tools/ci/migration-check.mjs check`, `node tools/ci/migration-check.mjs n1 --files services/purchase-svc/migrations/0049_seat_hold_account_held_idx.sql`(Squawk가 로컬에 없으면 CI 몫이라 적는다).
+6. `python -I -X utf8 tools/doc-check/check_all.py`(오류 0).
+7. `node tools/ci/ledger.mjs --batch F-05-11 --require`(통과).
+8. 계약을 바꾸지 않으므로 `gen:check`는 돌리지 않는다.
+
+### 9. 자주 놓친 결함(§8.6 4, 시험·구현 지시문에 넣는다)
+
+이 묶음에 걸리는 것: 돌려준 목록 전체·순서·`absorbed_orders` 단언, 경계 양쪽(`<`·`<=`, 0·100·101, 창 = since), 시간 경계는 −1ms와 경계를 가짜 시계로 재고 정본 값(연장 길이)을 적되 [가정] 값(창 2시간, 상한 100)은 계획을 근거로, 목록 밖 값마다 거부(주문 상태 열셋, 홀드 상태·종류, 토큰 없음·틀림), 세 상태의 가운데 값(세션 없음·최대 체류 지남·계정 다름), 판정 함수만이 아니라 바깥 경계(실제 gRPC 포트·실제 `start()`·identity 실제 클라이언트), 두 곳에 나뉜 규칙은 따로 잡기(원장 후보 거르기는 T8·T9, 연장 여유는 T1, M2), 시작 파일 조립을 따로 띄우기(T10·T11), 장애 주입은 끊김과 되돌림을 둘 다 단언(T10 ⑤⑥), 부르는 쪽이 결과를 쓰는지(T10 ②가 identity `toCheckResult`·`mapBlocks`까지 본다), 마이그레이션이 새 파티션에도 이어지는지(T9 ⑩). 표본 M1~M19가 각 항목의 틀린 구현이다.
+
+### 10. 차례
+
+1. 감독: D-1~D-5를 '감독 결정 자리'에 적는다(추천대로면 그 뜻 한 줄).
+2. 시험 담당: §5 시험을 쓰고 기준 트리 실패를 '실패 확인'에 적는다.
+3. 시험 리뷰(새 세션, `Review-Of: test`) → 지적은 시험 담당이 `Fix-By: test`로 고치고 리뷰가 확인 → 시험 고정.
+4. 구현 담당: §6 → §8 게이트 → '시험 결과'.
+5. 구현 리뷰(새 세션, 시험 리뷰와 다른 세션, `Review-Of: impl`, ADR-0381) → 반영 → 고친 곳 다시 보기.
+6. 감독(기록): BUILD_ORDER F-05-11 행 비고에 'F-05-11-merge-purchase: purchase-svc CheckAccountMerge(좌석 홀드·구매 세션·결제 대기 주문, 흡수 계정 주문 수, 마이그레이션 0049)' 한 구절. `FEATURE_COUNT`·v1 범위·장부 범위는 그대로(D-5 (가)).
+7. 감독: F-06-1의 막힌 kind 시험을 다시 돈다(남은 몫 1).
+
+### 11. 남은 몫과 남은 위험(이 묶음이 하지 않는 것)
+
+1. **F-06-1 kind 시험 다시 돌리기(감독)**: `tools/local/e2e/notify-f061.e2e.mjs`의 `N-T23 ⑥`·`POL-034 ①` 두 건, 무대는 BAT-087 로컬 데모 클러스터 `lane4-demo`(F-06-1.md 306행). 다시 빌드할 이미지는 `peaket/bundle:demo`다('감독에게' 8). 이 묶음과 F-05-11-merge가 모두 들어가면 세 서비스 가운데 core만 남는다. core는 같은 서비스가 이미 있다(`services/core-svc/src/grpc-services.ts`).
+2. **빈 구매 세션**: 좌석 Redis 계정 색인('감독에게' 1 (다)), 감독 정리 목록 후보.
+3. **흡수 계정의 purchase 사유를 불변식 위반(SEV3)으로**: identity `mapBlocks`가 `account_id == 흡수 계정`인 purchase 블록을 따로 볼지. identity 몫, 정리 목록 후보.
+4. **identity 클라이언트 `caller` 머리**: 더하면 세 서비스가 호출자까지 볼 수 있다(ticket 묶음 남은 몫 4와 같음).
+5. **운영 전 마이그레이션 관례**: D-2 (가)는 운영 전이라 된다. 운영 뒤 파티션 표 인덱스는 devops §7.2 정식 꼴과 `afterMigrate` 도우미가 필요하다(정리 목록 후보).
+6. **남은 위험**: 원장 적재가 멈추면(Kafka·소비자 장애) 그동안 잡은 홀드를 못 봐 병합이 열린다. 그 장애는 원장 적재 경보가 따로 잡고, 대표 계정의 홀드는 병합이 바꾸지 않으며(흡수 계정은 정본상 홀드가 없다), 병합 뒤 한도는 계정 묶음으로 센다(ADR-0148 결정 6). 원장 인덱스의 쓰기 비용(홀드마다 인덱스 항목 둘)은 측정 창(K1·K7)에서 원장 적재 지연으로 드러난다. 이 묶음은 재지 않는다.
+
+## 실패 확인
+
+(시험 담당이 채운다. 아래는 방법.)
+
+- 기준 트리: 시험 커밋 바로 앞(이 계획 커밋). 제품 코드는 `0e13fa64a`와 같다.
+- §8.6 7에 따라 '모듈이 없어 실행조차 안 되는 실패'는 실패 증명으로 세지 않는다. 그래서 T1~T9의 '모듈 없음'은 까닭만 적고, 실패 증명은 다음 셋으로 한다.
+  - **T10 ①~④**(Docker): 실제 `start()`의 gRPC 포트가 `UNIMPLEMENTED`로 답해 단언이 실패한다. kind에서 본 결함과 같은 모양이라 가장 중요한 증거다. 명령: `pnpm exec turbo run build --filter=@peaket/purchase-svc^...` 뒤 `pnpm --filter @peaket/purchase-svc test:integration test-int/account-merge-start.int.test.ts`. ③은 가로채기 목록에 없어 `UNIMPLEMENTED`로 끝나므로 `UNAUTHENTICATED` 단언이 실패한다. ②는 identity 클라이언트가 MergeCheckUnavailable을 던진다.
+  - **T11 ①**: 소스에 정의·목록이 없어 단언 실패.
+  - **T12 ①~③**: 파일이 없다는 단언 실패.
+- 그 밖에 적을 것: 바꾼 시험 파일, 돌린 명령, 시험 수·실패 수·까닭 한 줄(출력 붙여 넣기 금지), 시험이 §4와 다르게 정한 모양.
+
+## 리뷰
+
+### 시험 리뷰
+
+(시험 리뷰 담당이 채운다. 회차·지적 반영·다시 보기·재현 시험 리뷰는 이 아래 `####` 제목으로 적는다.)
+
+### 구현 리뷰
+
+(구현 리뷰 담당이 채운다. 지적 표, '확인했으나 문제 없음' 목록, '판정' 줄. 회차·반영·다시 보기는 이 아래 `####` 제목으로 적는다.)
+
+## 시험 결과
+
+(구현 담당이 §8 게이트 결과를 채운다.)
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | claude-purchase-merge-plan | claude-opus-5-5 | 2026-12-05T04:55+09:00 | 2026-12-05T05:27+09:00 |
