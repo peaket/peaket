@@ -2,13 +2,34 @@
 // 정본: docs/api/openapi.yaml /v1/ops/fan-lookups·/v1/ops/fans*, docs/design/d5-screen-blueprint.md §7.14,
 // docs/features/transfer-refund.md §7.3, docs/planning/03 §3 '팬 조회' 행, docs/security/asvs/support.md 8.1.1·8.2.1·8.2.2·8.2.3·16.3.2.
 // 실제 ops-svc 조립(AppModule.register, 메모리)의 Fastify 경로를 부른다. 값은 모두 가짜 계정이다.
+// ⑪·⑬(2026-12-04 kind 확인 결함 K1·K3, 계획 F-06-5 '남은 몫 2026-12-04'): 정본 docs/api/guidelines.md §2 '오류'(의존 서비스 장애는 503과 Retry-After,
+// 한 type은 같은 status·title, 이름 붙은 type은 openapi x-peaket-problem-types에 있다), docs/infra.md §4.1 '클라이언트 IP'(입구가 정한 주소 하나로
+// x-forwarded-for를 다시 쓴다), docs/features/identity.md §6 '출발지' ③(머리가 여럿이거나 쉼표로 이은 값은 IP가 아니므로 연결 상대 주소).
 import 'reflect-metadata';
 import { Writable } from 'node:stream';
+import { fileURLToPath } from 'node:url';
+import * as grpc from '@grpc/grpc-js';
 import { createService, fakeClock } from '@peaket/platform';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { MemoryAdminDataAccessStore, MemoryAuditChain } from '../src/modules/audit/index.js';
-import { AuditFanAccessLog, MemoryFanAccessLog, MemoryFanLookupSource, MemoryUnmaskDailyCounter, type FanAccessLog, type FanSeed, type UnmaskDailyCounter } from '../src/modules/fan-lookup/index.js';
+import {
+  AuditFanAccessLog,
+  FanLookup,
+  MemoryFanAccessLog,
+  MemoryFanLookupSource,
+  MemoryUnmaskDailyCounter,
+  kstDayOf,
+  type FanAccessLog,
+  type FanCaseSource,
+  type FanLookupModuleDeps,
+  type FanOrderSource,
+  type FanQueueSource,
+  type FanSeed,
+  type FanTicketSource,
+  type FanTransferSource,
+  type UnmaskDailyCounter,
+} from '../src/modules/fan-lookup/index.js';
 import { FakeAdminIdentity } from './admin-support.js';
 import { FakeIdentity } from './support.js';
 
@@ -106,12 +127,15 @@ interface Harness {
   as(role: Role): Record<string, string>;
   lookup(h: Record<string, string>, body: unknown): Promise<{ status: number; body: Record<string, unknown>; headers: Record<string, unknown> }>;
   detail(h: Record<string, string>, accountId: string): Promise<{ status: number; body: Record<string, unknown>; headers: Record<string, unknown> }>;
-  unmask(h: Record<string, string>, accountId: string, body: unknown): Promise<{ status: number; body: Record<string, unknown> }>;
+  unmask(h: Record<string, string>, accountId: string, body: unknown): Promise<{ status: number; body: Record<string, unknown>; headers: Record<string, unknown> }>;
   list(h: Record<string, string>, kind: 'orders' | 'tickets' | 'transfers' | 'queue-entries' | 'cases', accountId: string, query?: string): Promise<{ status: number; body: Record<string, unknown>; headers: Record<string, unknown> }>;
   close(): Promise<void>;
 }
 
-async function harness(o: { accessFails?: boolean; unavailable?: boolean; identity?: FakeIdentity; accessLog?: FanAccessLog; unmaskDaily?: UnmaskDailyCounter } = {}): Promise<Harness> {
+/** 목록 원천 다섯 가운데 바꿔 끼울 것(⑪: 원천 하나만 끊는다) */
+type ListSources = Partial<Pick<FanLookupModuleDeps, 'orders' | 'tickets' | 'transfers' | 'queue' | 'cases'>>;
+
+async function harness(o: { accessFails?: boolean; unavailable?: boolean; identity?: FakeIdentity; accessLog?: FanAccessLog; unmaskDaily?: UnmaskDailyCounter; lists?: ListSources } = {}): Promise<Harness> {
   const clock = fakeClock({ now: NOW });
   const identity = o.identity ?? new FakeIdentity();
   const admins = new FakeAdminIdentity();
@@ -125,11 +149,11 @@ async function harness(o: { accessFails?: boolean; unavailable?: boolean; identi
     : {
         fanLookup: {
           accounts: source,
-          orders: source.orders,
-          tickets: source.tickets,
-          transfers: source.transfers,
-          queue: source.queue,
-          cases: source.cases,
+          orders: o.lists?.orders ?? source.orders,
+          tickets: o.lists?.tickets ?? source.tickets,
+          transfers: o.lists?.transfers ?? source.transfers,
+          queue: o.lists?.queue ?? source.queue,
+          cases: o.lists?.cases ?? source.cases,
           accessLog: o.accessLog ?? access,
           ...(o.unmaskDaily ? { unmaskDaily: o.unmaskDaily } : {}),
         },
@@ -162,7 +186,7 @@ async function harness(o: { accessFails?: boolean; unavailable?: boolean; identi
     },
     async unmask(h, accountId, body) {
       const r = await svc.http.inject({ method: 'POST', url: `/v1/ops/fans/${accountId}/unmaskings`, headers: { ...h, 'content-type': 'application/json' }, payload: JSON.stringify(body) });
-      return { status: r.statusCode, body: parse(r.payload) };
+      return { status: r.statusCode, body: parse(r.payload), headers: r.headers };
     },
     async list(h, kind, accountId, query = '') {
       const r = await svc.http.inject({ method: 'GET', url: `/v1/ops/fans/${accountId}/${kind}${query ? `?${query}` : ''}`, headers: h });
@@ -432,5 +456,258 @@ describe('F-06-5 ⑨ 하루 상한 공용 카운터', () => {
       await a.close();
       await b.close();
     }
+  });
+});
+
+// ---------- ⑪ 원천 하나의 장애(K1)와 팬 조회 오류 계약 ----------
+
+/** ticket·queue gRPC 어댑터가 원천이 없을 때 받는 실패와 같은 모양(kind 확인 로그 `14 UNAVAILABLE: No connection established`) */
+const grpcUnavailable = (): grpc.ServiceError =>
+  Object.assign(new Error('14 UNAVAILABLE: No connection established'), { code: grpc.status.UNAVAILABLE, details: 'No connection established', metadata: new grpc.Metadata() });
+
+const LIST_KINDS = ['orders', 'tickets', 'transfers', 'queue-entries', 'cases'] as const;
+type ListKind = (typeof LIST_KINDS)[number];
+const queryOf = (kind: ListKind): string => (kind === 'queue-entries' ? `caseId=${SELF_CASE}` : '');
+
+/**
+ * 목록 원천 하나만 끊는다(장애 주입). 실패 모양은 그 자리의 실제 어댑터가 내는 것과 같다:
+ * purchase·core HTTP 어댑터는 `… 503` Error(http-purchase-fan-orders.ts·http-core-fan-inquiries.ts), ticket·queue gRPC 어댑터는 UNAVAILABLE ServiceError
+ */
+function downList(kind: ListKind): ListSources {
+  if (kind === 'orders') return { orders: { page: async () => Promise.reject(new Error('purchase-svc fan orders 503')) } satisfies FanOrderSource };
+  if (kind === 'tickets') return { tickets: { page: async () => Promise.reject(grpcUnavailable()) } satisfies FanTicketSource };
+  if (kind === 'transfers') return { transfers: { page: async () => Promise.reject(grpcUnavailable()) } satisfies FanTransferSource };
+  if (kind === 'queue-entries') return { queue: { page: async () => Promise.reject(grpcUnavailable()) } satisfies FanQueueSource };
+  return { cases: { page: async () => Promise.reject(new Error('core-svc fan inquiries 503')) } satisfies FanCaseSource };
+}
+
+const unavailableWarnings = (x: Harness) => x.logs.lines().filter((l) => l.event === 'fan-lookup' && l.result === 'unavailable');
+
+describe('F-06-5 ⑪ 원천 하나가 끊기면 그 탭만 503', () => {
+  test('F-06-5 ⑪ 세부 1 계정 원천은 살고 티켓 원천만 gRPC UNAVAILABLE이면 [티켓]은 503 fan-lookup-unavailable·Retry-After 1·no-store이고 요약과 다른 목록은 200이며, 경고에는 계정 ID·찾는 값이 없다', async () => {
+    const x = await harness({ lists: downList('tickets') });
+    try {
+      const me = x.as('cs_agent');
+      const t = await x.list(me, 'tickets', A);
+      expect([t.status, typeOf(t.body), t.headers['retry-after']]).toEqual([503, 'fan-lookup-unavailable', '1']);
+      expect(String(t.headers['cache-control'])).toContain('no-store');
+      // 원천 오류 원문(주소·gRPC 상태 글)은 응답에 실리지 않는다
+      expect(JSON.stringify(t.body)).not.toContain('No connection established');
+
+      expect((await x.detail(me, A)).status).toBe(200);
+      for (const kind of ['orders', 'transfers', 'queue-entries', 'cases'] as const) expect((await x.list(me, kind, A, queryOf(kind))).status, kind).toBe(200);
+
+      const warns = unavailableWarnings(x);
+      expect(warns).toHaveLength(1);
+      expect(warns[0]).toMatchObject({ level: 'warn', event: 'fan-lookup', result: 'unavailable', actorRole: 'cs_agent', resource: 'tickets' });
+      const text = JSON.stringify(warns[0]);
+      for (const hidden of [A, B, 'PK7-42Q9', '2026120200001']) expect(text).not.toContain(hidden);
+    } finally {
+      await x.close();
+    }
+  });
+
+  test('F-06-5 ⑪ 세부 2 주문·티켓·양도·대기 참여·문의·건 원천을 하나씩 끊으면 그 경로만 503·Retry-After 1이고 나머지 넷은 200이며, 경고의 resource가 그 경로 이름이다', async () => {
+    for (const down of LIST_KINDS) {
+      const x = await harness({ lists: downList(down) });
+      try {
+        const me = x.as('cs_agent');
+        const got: Record<string, Awaited<ReturnType<Harness['list']>>> = {};
+        for (const kind of LIST_KINDS) got[kind] = await x.list(me, kind, A, queryOf(kind));
+        expect(Object.fromEntries(LIST_KINDS.map((k) => [k, got[k]!.status])), `${down} 끊김`).toEqual(Object.fromEntries(LIST_KINDS.map((k) => [k, k === down ? 503 : 200])));
+        expect([typeOf(got[down]!.body), got[down]!.headers['retry-after']], `${down} 끊김`).toEqual(['fan-lookup-unavailable', '1']);
+        expect(unavailableWarnings(x).map((l) => l.resource), `${down} 끊김`).toEqual([down]);
+      } finally {
+        await x.close();
+      }
+    }
+  });
+
+  test('F-06-5 ⑪ 세부 4 팬 조회가 내는 이름 붙은 오류는 계약 목록(x-peaket-problem-types)에 있고 상태·제목이 같으며(보존 끝 retention-ended 포함), 목록 다섯은 503 fan-lookup-unavailable을 선언한다', async () => {
+    const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+    type Responses = Record<string, { $ref?: string; description?: string }>;
+    type ContractDoc = {
+      'x-peaket-problem-types'?: { base?: string; types?: Record<string, { status: number; title: string }> };
+      paths: Record<string, Record<string, { responses?: Responses }>>;
+    };
+    const { readContract } = (await import(`${ROOT.replace(/\\/g, '/')}tools/ci/service-openapi.mjs`)) as { readContract(root: string): ContractDoc };
+    const doc = readContract(ROOT);
+    const types = doc['x-peaket-problem-types']?.types ?? {};
+    const base = doc['x-peaket-problem-types']?.base ?? '';
+
+    interface Seen {
+      where: string;
+      type: string;
+      status: number;
+      title: string;
+      retryAfter: unknown;
+    }
+    const seen: Seen[] = [];
+    const note = (where: string, r: { status: number; body: Record<string, unknown>; headers: Record<string, unknown> }) =>
+      seen.push({ where, type: String(r.body.type ?? ''), status: r.status, title: String(r.body.title ?? ''), retryAfter: r.headers['retry-after'] });
+
+    // 기본 조립(메모리 원천)
+    const cs = h.as('cs_agent');
+    note('사유 없음', await h.unmask(cs, A, { fields: ['NAME'], reason: '' }));
+    note('사유 짧음', await h.unmask(cs, A, { fields: ['NAME'], reason: '네자' }));
+    note('사유 김', await h.unmask(cs, A, { fields: ['NAME'], reason: '가'.repeat(501) }));
+    note('주문의 이메일', await h.unmask(cs, A, { fields: ['EMAIL'], reason, orderId: 'order-1' }));
+    note('보존 끝', await h.unmask(cs, C, { fields: ['NAME'], reason }));
+    note('남의 건으로 대기 참여', await h.list(cs, 'queue-entries', A, `caseId=${OTHER_CASE}`));
+    note('잘못된 커서', await h.list(cs, 'orders', A, 'cursor=not-a-cursor'));
+    const op = h.as('operator');
+    for (let i = 0; i < 60; i++) expect((await h.lookup(op, { memberCode: 'PK7-42Q9' })).status).toBe(200);
+    note('찾기 분당 한도', await h.lookup(op, { memberCode: 'PK7-42Q9' }));
+
+    // 하루 열람 한도: 같은 공용 카운터에 그날 200회가 이미 찼다
+    const counter = new MemoryUnmaskDailyCounter();
+    const limited = await harness({ unmaskDaily: counter });
+    try {
+      const me = limited.as('cs_agent');
+      for (let i = 0; i < 200; i++) await counter.hit(me['x-user-id']!, A, kstDayOf(NOW));
+      note('하루 열람 한도', await limited.unmask(me, A, { fields: ['NAME'], reason }));
+    } finally {
+      await limited.close();
+    }
+    const failing = await harness({ accessFails: true });
+    try {
+      note('접속기록 실패', await failing.unmask(failing.as('cs_agent'), A, { fields: ['NAME'], reason }));
+    } finally {
+      await failing.close();
+    }
+    // 원천 없음: 찾기·요약·열람·목록이 모두 같은 이름·같은 제목이다(guidelines §2 '한 묶음')
+    const none = await harness({ unavailable: true });
+    try {
+      const me = none.as('cs_agent');
+      note('원천 없음 찾기', await none.lookup(me, { memberCode: 'PK7-42Q9' }));
+      note('원천 없음 요약', await none.detail(me, A));
+      note('원천 없음 열람', await none.unmask(me, A, { fields: ['NAME'], reason }));
+      note('원천 없음 주문', await none.list(me, 'orders', A));
+    } finally {
+      await none.close();
+    }
+    const ticketsDown = await harness({ lists: downList('tickets') });
+    try {
+      note('티켓 원천만 끊김', await ticketsDown.list(ticketsDown.as('cs_agent'), 'tickets', A));
+    } finally {
+      await ticketsDown.close();
+    }
+
+    // 받는 층 RolesGuard가 먼저 막아 HTTP로는 닿지 않는 403도 유스케이스가 낸다(두 번째 판정). 두 자리의 제목이 같아야 한다
+    const source = new MemoryFanLookupSource(seeds());
+    const fans = new FanLookup({ accounts: source, orders: source.orders, tickets: source.tickets, transfers: source.transfers, queue: source.queue, cases: source.cases, accessLog: new MemoryFanAccessLog(), clock: { now: () => NOW } });
+    const forbidden = [
+      { where: 'viewer 요약(유스케이스)', e: await fans.detail({ accountId: 'viewer-1', role: 'viewer' }, A).then(() => null, (e: unknown) => e) },
+      { where: 'operator 주문(유스케이스)', e: await fans.orders({ accountId: 'operator-1', role: 'operator' }, A, {}).then(() => null, (e: unknown) => e) },
+    ];
+    for (const f of forbidden) {
+      expect(f.e, f.where).toMatchObject({ type: 'fan-list-forbidden', status: 403 });
+      const p = f.e as { type: string; status: number; title: string };
+      seen.push({ where: f.where, type: `${base}${p.type}`, status: p.status, title: p.title, retryAfter: undefined });
+    }
+
+    const nameOf = (s: Seen) => s.type.split('/').pop() ?? '';
+    // 아래 단언은 하나가 틀려도 나머지를 모두 본다(어느 계약 칸이 빠졌는지 한 번에 보이게)
+    // 시험이 팬 조회의 오류 이름 열둘(공용 invalid-cursor·retention-ended 포함)을 모두 실제로 냈다
+    expect.soft([...new Set(seen.map(nameOf))].sort()).toEqual(
+      ['fan-access-log-unavailable', 'fan-list-forbidden', 'fan-lookup-limited', 'fan-lookup-unavailable', 'fan-queue-forbidden', 'fan-unmask-limited', 'field-not-on-order', 'invalid-cursor', 'reason-required', 'reason-too-long', 'reason-too-short', 'retention-ended'].sort(),
+    );
+    expect.soft(base).toBe('https://peaket.example/problems/');
+    const wrong = seen
+      .filter((s) => s.type !== `${base}${nameOf(s)}` || types[nameOf(s)]?.status !== s.status || types[nameOf(s)]?.title !== s.title)
+      .map((s) => `${s.where}: ${nameOf(s)} ${s.status} '${s.title}' (목록 ${JSON.stringify(types[nameOf(s)] ?? null)})`);
+    expect.soft(wrong).toEqual([]);
+    // 429·503은 Retry-After를 싣는다(guidelines §2, openapi 머리말)
+    const noRetry = seen.filter((s) => (s.status === 429 || s.status === 503) && !/^[1-9][0-9]*$/.test(String(s.retryAfter ?? ''))).map((s) => s.where);
+    expect.soft(noRetry).toEqual([]);
+
+    // 목록 다섯은 원천 장애 503을 계약에 선언한다(ServiceUnavailable 응답은 Retry-After 머리를 싣는다)
+    for (const kind of LIST_KINDS) {
+      const r503 = doc.paths[`/v1/ops/fans/{accountId}/${kind}`]?.get?.responses?.['503'];
+      expect.soft(r503?.$ref, kind).toBe('#/components/responses/ServiceUnavailable');
+      expect.soft(String(r503?.description ?? ''), kind).toContain('fan-lookup-unavailable');
+    }
+  });
+});
+
+// ---------- ⑬ 열람 접속기록의 접속지(K3) ----------
+
+/** gw-ops Envoy 파드 주소(데모 kind에서 admin_data_access.source_ip에 잘못 남던 값의 모양) */
+const GATEWAY_POD = '10.244.0.181';
+
+async function unmaskFrom(x: Harness, me: Record<string, string>, net: { remoteAddress: string; xff?: string | string[]; extra?: Record<string, string> }): Promise<number> {
+  const r = await x.svc.http.inject({
+    method: 'POST',
+    url: `/v1/ops/fans/${A}/unmaskings`,
+    remoteAddress: net.remoteAddress,
+    headers: { ...me, 'content-type': 'application/json', ...(net.xff !== undefined ? { 'x-forwarded-for': net.xff } : {}), ...(net.extra ?? {}) },
+    payload: JSON.stringify({ fields: ['NAME'], reason }),
+  });
+  return r.statusCode;
+}
+
+async function rowHarness() {
+  const store = new MemoryAdminDataAccessStore(new MemoryAuditChain());
+  const x = await harness({ accessLog: new AuditFanAccessLog(store) });
+  return { x, store };
+}
+
+describe('F-06-5 ⑬ 열람 접속기록의 접속지는 입구가 정한 손님 주소 [ASVS v5.0.0-16.3.2]', () => {
+  test('F-06-5 ⑬ 세부 1 입구가 다시 쓴 x-forwarded-for 한 값(203.0.113.7)이 게이트웨이 파드 주소 대신 admin_data_access 행의 sourceIp로 남고, 앞뒤 빈칸은 떼어 낸다 [ASVS v5.0.0-16.3.2]', async () => {
+    const { x, store } = await rowHarness();
+    try {
+      const me = x.as('commander');
+      expect(await unmaskFrom(x, me, { remoteAddress: GATEWAY_POD, xff: '203.0.113.7' })).toBe(200);
+      expect(await unmaskFrom(x, me, { remoteAddress: GATEWAY_POD, xff: ' 203.0.113.7 ' })).toBe(200);
+      expect(store.rows.map((r) => r.sourceIp)).toEqual(['203.0.113.7', '203.0.113.7']);
+    } finally {
+      await x.close();
+    }
+  });
+
+  test('F-06-5 ⑬ 세부 2 쉼표로 이은 값·머리 둘·IP 모양이 아닌 값·포트를 붙인 값·빈 값·다른 앞단 머리는 믿지 않고 연결 상대 주소를 남기며, IPv6 한 값은 그대로 남긴다 [ASVS v5.0.0-16.3.2]', async () => {
+    const { x, store } = await rowHarness();
+    try {
+      const me = x.as('cs_lead');
+      const cases: Array<{ name: string; net: { remoteAddress: string; xff?: string | string[]; extra?: Record<string, string> }; want: string }> = [
+        // 바깥이 앞에 꾸민 값을 붙인 목록(입구가 다시 쓰지 않은 요청)
+        { name: '쉼표 목록', net: { remoteAddress: GATEWAY_POD, xff: '198.51.100.9, 203.0.113.7' }, want: GATEWAY_POD },
+        { name: '머리 둘', net: { remoteAddress: GATEWAY_POD, xff: ['198.51.100.9', '203.0.113.7'] }, want: GATEWAY_POD },
+        { name: 'IP 아님', net: { remoteAddress: GATEWAY_POD, xff: 'not-an-ip' }, want: GATEWAY_POD },
+        { name: '포트 붙음', net: { remoteAddress: GATEWAY_POD, xff: '203.0.113.7:443' }, want: GATEWAY_POD },
+        { name: '빈 값', net: { remoteAddress: GATEWAY_POD, xff: '' }, want: GATEWAY_POD },
+        { name: '다른 앞단 머리', net: { remoteAddress: GATEWAY_POD, extra: { 'x-real-ip': '203.0.113.7', forwarded: 'for=203.0.113.7' } }, want: GATEWAY_POD },
+        { name: '머리 없음', net: { remoteAddress: GATEWAY_POD }, want: GATEWAY_POD },
+        { name: 'IPv6 한 값', net: { remoteAddress: GATEWAY_POD, xff: '2001:db8::7' }, want: '2001:db8::7' },
+      ];
+      for (const c of cases) expect(await unmaskFrom(x, me, c.net), c.name).toBe(200);
+      expect(store.rows.map((r) => r.sourceIp)).toEqual(cases.map((c) => c.want));
+    } finally {
+      await x.close();
+    }
+  });
+
+  test('F-06-5 ⑬ 세부 3 접속지가 비면 원천 열람을 부르기 전에 503 fan-access-log-unavailable이고 접속기록도 남기지 않는다 [ASVS v5.0.0-16.3.2]', async () => {
+    // 주입 요청은 연결 상대 주소를 비울 수 없어(light-my-request 기본 127.0.0.1) 유스케이스를 직접 부른다. 받는 층은 clientIpOf가 ''를 넘긴다(⑬ 세부 4)
+    class CountingSource extends MemoryFanLookupSource {
+      unmaskCalls = 0;
+      override async unmask(i: Parameters<MemoryFanLookupSource['unmask']>[0]) {
+        this.unmaskCalls += 1;
+        return super.unmask(i);
+      }
+    }
+    const source = new CountingSource(seeds());
+    const access = new MemoryFanAccessLog();
+    const fans = new FanLookup({ accounts: source, orders: source.orders, tickets: source.tickets, transfers: source.transfers, queue: source.queue, cases: source.cases, accessLog: access, clock: { now: () => NOW } });
+    const actor = { accountId: '0194f065-0000-7000-8000-0000000000ad', role: 'cs_agent' };
+
+    await expect(fans.unmask(actor, A, { fields: ['NAME', 'PHONE'], reason }, '')).rejects.toMatchObject({ type: 'fan-access-log-unavailable', status: 503 });
+    expect(source.unmaskCalls).toBe(0);
+    expect(access.entries).toHaveLength(0);
+
+    // 같은 조립에서 접속지가 있으면 열린다(위 거절이 다른 까닭이 아니다)
+    await expect(fans.unmask(actor, A, { fields: ['NAME'], reason }, '203.0.113.7')).resolves.toMatchObject({ name: '김테스트', reason });
+    expect(source.unmaskCalls).toBe(1);
+    expect(access.entries.map((e) => e.sourceIp)).toEqual(['203.0.113.7']);
   });
 });

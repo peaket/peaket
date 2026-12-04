@@ -1,6 +1,8 @@
 // F-06-5 팬 조회의 실제 원천 배선 시험: 가짜 identity·ticket·queue gRPC 서버와 purchase·core HTTP 서버를 세우고,
 // 실제 어댑터(GrpcIdentityFans·GrpcTicketFan·GrpcQueueFan·HttpPurchaseFanOrders·HttpEventTitles)를 거쳐
 // ops HTTP 일곱 경로가 응답하는지 본다. 값은 모두 가짜 계정이다.
+// ⑪ 세부 3(2026-12-04 kind 확인 결함 K1): ticket-svc 대역 서버를 닫으면 실제 gRPC 어댑터가 받은 끊김이 500이 아니라 503·Retry-After로 나간다
+// (docs/api/guidelines.md §2 '의존 서비스 장애는 503과 Retry-After', 계획 F-06-5 '남은 몫 2026-12-04').
 import 'reflect-metadata';
 import { createServer, type Server } from 'node:http';
 import * as grpc from '@grpc/grpc-js';
@@ -20,6 +22,7 @@ import {
   HttpEventTitles,
   HttpPurchaseFanOrders,
   type FanRestrictionReader,
+  type FanLookupModuleDeps,
 } from '../src/modules/fan-lookup/index.js';
 
 const NOW = Date.parse('2026-12-02T05:00:00.000Z');
@@ -90,6 +93,27 @@ let purchaseHttp: Awaited<ReturnType<typeof startFakeHttp>>;
 let coreHttp: Awaited<ReturnType<typeof startFakeHttp>>;
 let svc: Awaited<ReturnType<typeof createService>>;
 let identityGuard: FakeIdentity;
+let admins: FakeAdminIdentity;
+// ⑪ 세부 3이 티켓 원천만 바꾼 두 번째 조립을 세울 때 같은 원천 어댑터를 다시 쓴다
+let titles: HttpEventTitles;
+let wiredAccounts: FanLookupModuleDeps['accounts'];
+let wiredOrders: FanLookupModuleDeps['orders'];
+let wiredCases: FanLookupModuleDeps['cases'];
+let wiredQueue: FanLookupModuleDeps['queue'];
+
+type Unary = grpc.handleUnaryCall<Record<string, unknown>, Record<string, unknown>>;
+const ticketHandlers: { ListFanTickets: Unary; ListFanTransfers: Unary } = {
+  ListFanTickets: (_call, cb) =>
+    cb(null, {
+      tickets: [{ ticket_id: 'ticket-1', order_id: 'order-1', event_id: 'event-1', seat_label: 'R구역 1열 1번', status: 'ACTIVE', transfer_locked: true, holder_is_payer: false, issued_at_ms: Date.parse('2026-12-01T10:01:00.000Z') }],
+      next_cursor: '',
+    }),
+  ListFanTransfers: (_call, cb) =>
+    cb(null, {
+      transfers: [{ offer_id: 'offer-1', ticket_id: 'ticket-1', direction: 'SENT', counterpart_nickname_masked: '받***', status: 'OFFERED', created_at_ms: Date.parse('2026-12-01T11:00:00.000Z') }],
+      next_cursor: '',
+    }),
+};
 
 beforeAll(async () => {
   process.env.PEAKET_INTERNAL_GRPC_TOKEN = TOKEN;
@@ -103,16 +127,7 @@ beforeAll(async () => {
       return cb(null, { result: 'UNMASKED', ...(fields.includes('NAME') ? { name: '김테스트' } : {}), ...(fields.includes('PHONE') ? { phone: '+821000005678' } : {}) });
     },
   });
-  ticketServer = await startFakeGrpc(ticketV1Ticket, 'peaket.ticket.v1', 'FanTicketQueryService', {
-    ListFanTickets: (_call: grpc.ServerUnaryCall<Record<string, unknown>, Record<string, unknown>>, cb: grpc.sendUnaryData<Record<string, unknown>>) => cb(null, {
-      tickets: [{ ticket_id: 'ticket-1', order_id: 'order-1', event_id: 'event-1', seat_label: 'R구역 1열 1번', status: 'ACTIVE', transfer_locked: true, holder_is_payer: false, issued_at_ms: Date.parse('2026-12-01T10:01:00.000Z') }],
-      next_cursor: '',
-    }),
-    ListFanTransfers: (_call: grpc.ServerUnaryCall<Record<string, unknown>, Record<string, unknown>>, cb: grpc.sendUnaryData<Record<string, unknown>>) => cb(null, {
-      transfers: [{ offer_id: 'offer-1', ticket_id: 'ticket-1', direction: 'SENT', counterpart_nickname_masked: '받***', status: 'OFFERED', created_at_ms: Date.parse('2026-12-01T11:00:00.000Z') }],
-      next_cursor: '',
-    }),
-  });
+  ticketServer = await startFakeGrpc(ticketV1Ticket, 'peaket.ticket.v1', 'FanTicketQueryService', ticketHandlers);
   queueServer = await startFakeGrpc(queueV1Queue, 'peaket.queue.v1', 'FanQueueQueryService', {
     ListFanQueueEntries: (_call: grpc.ServerUnaryCall<Record<string, unknown>, Record<string, unknown>>, cb: grpc.sendUnaryData<Record<string, unknown>>) => cb(null, {
       entries: [{ event_id: 'event-1', status: 'WAITING', entered_at_ms: Date.parse('2026-12-01T09:00:00.000Z') }],
@@ -147,9 +162,9 @@ beforeAll(async () => {
   });
 
   const now = () => NOW;
-  const titles = new HttpEventTitles(createExternalHttpClient({ provider: 'core-svc', baseUrl: coreHttp.url, timeoutCapMs: 1_000 }), now, TOKEN);
+  titles = new HttpEventTitles(createExternalHttpClient({ provider: 'core-svc', baseUrl: coreHttp.url, timeoutCapMs: 1_000 }), now, TOKEN);
   identityGuard = new FakeIdentity();
-  const admins = new FakeAdminIdentity();
+  admins = new FakeAdminIdentity();
   const identity = new GrpcIdentityFans({ address: identityServer.address, internalToken: TOKEN });
   const orders = new HttpPurchaseFanOrders(createExternalHttpClient({ provider: 'purchase-svc', baseUrl: purchaseHttp.url, timeoutCapMs: 1_000 }), titles, TOKEN);
   const ticketFan = new GrpcTicketFan({ address: ticketServer.address, internalToken: TOKEN, titles });
@@ -187,6 +202,10 @@ beforeAll(async () => {
     inquiries: { list: async () => [{ inquiryId: 'inquiry-1', category: 'ACCOUNT', status: 'RECEIVED', caseId: SELF_CASE, createdAt: '2026-12-01T00:00:00.000Z' }] },
   });
   const accounts = new CompositeFanAccountSource({ identity, orders, restrictions, selfRequests: cases });
+  wiredAccounts = accounts;
+  wiredOrders = orders;
+  wiredCases = cases;
+  wiredQueue = { page: (ids, c, q) => queueFan.page(ids, c, q) };
   svc = await createService({
     name: 'ops-svc',
     module: AppModule.register({ memory: true, adminAccounts: { identity: admins }, fanLookup: { accounts, orders, tickets: { page: (ids, q) => ticketFan.tickets.page(ids, q) }, transfers: { page: (ids, q) => ticketFan.transfers.page(ids, q) }, queue: { page: (ids, c, q) => queueFan.page(ids, c, q) }, cases } }),
@@ -264,5 +283,53 @@ describe('F-06-5 실제 원천 배선(가짜 gRPC·HTTP)', () => {
     const deleted = '0194f065-0000-7000-8000-0000000000cc';
     const gone = await svc.http.inject({ method: 'POST', url: `/v1/ops/fans/${deleted}/unmaskings`, headers: { ...as('cs_lead'), 'content-type': 'application/json' }, payload: JSON.stringify({ fields: ['NAME'], reason }) });
     expect(gone.statusCode).toBe(410);
+  });
+});
+
+describe('F-06-5 ⑪ 원천 하나가 끊긴 실제 배선', () => {
+  test('F-06-5 ⑪ 세부 3 ticket-svc 대역 서버를 닫으면 실제 gRPC 어댑터를 거친 [티켓]만 503 fan-lookup-unavailable·Retry-After 1이고 [주문]은 200이다', async () => {
+    const lone = await startFakeGrpc(ticketV1Ticket, 'peaket.ticket.v1', 'FanTicketQueryService', ticketHandlers);
+    let loneOpen = true;
+    const ticketFan = new GrpcTicketFan({ address: lone.address, internalToken: TOKEN, titles });
+    const guard = new FakeIdentity();
+    const one = await createService({
+      name: 'ops-svc',
+      module: AppModule.register({
+        memory: true,
+        adminAccounts: { identity: admins },
+        fanLookup: {
+          accounts: wiredAccounts,
+          orders: wiredOrders,
+          tickets: { page: (ids, q) => ticketFan.tickets.page(ids, q) },
+          transfers: { page: (ids, q) => ticketFan.transfers.page(ids, q) },
+          queue: wiredQueue,
+          cases: wiredCases,
+        },
+      }),
+      env: { PEAKET_ENV: 'ci' },
+      clock: fakeClock({ now: NOW }),
+      adminAuthz: guard,
+    });
+    try {
+      const me = guard.ops('cs_agent');
+      const read = async (path: string) => {
+        const r = await one.http.inject({ method: 'GET', url: `/v1/ops/fans/${A}/${path}`, headers: me });
+        return { status: r.statusCode, body: parse(r.payload), headers: r.headers };
+      };
+      // 서버가 살아 있을 때는 같은 배선으로 200이다(아래 503이 배선 잘못이 아니다)
+      expect((await read('tickets')).status).toBe(200);
+
+      await lone.close();
+      loneOpen = false;
+      const down = await read('tickets');
+      expect([down.status, String(down.body.type ?? '').split('/').pop(), down.headers['retry-after']]).toEqual([503, 'fan-lookup-unavailable', '1']);
+      expect(String(down.headers['cache-control'])).toContain('no-store');
+      const orders = await read('orders');
+      expect(orders.status).toBe(200);
+      expect((orders.body.items as Record<string, unknown>[])[0]).toMatchObject({ orderId: 'order-1' });
+    } finally {
+      await one.close();
+      if (loneOpen) await lone.close();
+    }
   });
 });
