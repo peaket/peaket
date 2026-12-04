@@ -357,7 +357,12 @@
 
 ## 시험 결과
 
-(구현 담당이 채운다)
+구현 담당 `claude-console-F-03-8-ops-impl`, 기준 `6a6a05bd3`(시험 고정), 2026-12-05 07:45~08:09. 고정 시험 파일은 고치지 않았다(시험 이의 없음).
+
+- **구현**: compliance 모듈에 `domain/authority-extract.ts`(원천 포트·행 합 형·유효 기간 ∩·한 번 더 보기·행 열쇠·상수)·`domain/authority-submission.ts`(CSV·문구·구역)·`domain/csv-cell.ts`(수식 정화 칸, 조치 결과서와 함께 쓰도록 `takedown-report.ts`의 같은 규칙을 옮김)·`application/authority-extraction.ts`(`AuthorityExtraction`)·어댑터 여섯(`grpc-authority-channel.ts` 공용 통로 + identity·purchase·payment·core, `clickhouse-authority-access-logs.ts`)·조립 `authority-extraction-wiring.ts`, `index.ts` 내보내기, `src/main.ts`(조립 한 덩어리·`compliance` 배선을 `coreUrl` 조건 밖으로·`missing` 경고·종료 때 닫기). 계획 §3.1과 다른 점: 조립 파일을 `adapters/`가 아니라 모듈 뿌리에 두었다 — 어댑터가 유스케이스를 가져오면 `pnpm lint`(no-restricted-imports, architecture §3.1)가 막아서다(다른 모듈 `wiring.ts`와 같은 자리). 접속기록 셈은 `count()`(기준 트리 확인대로 칸 단위 권한 아래에서 된다).
+- **배포 값·정본**: `deploy/workloads/ops-svc/values.yaml` env 칸에 새 설정 이름을 주석으로만 적었다(차트 `peaket-service`에 compliance 덩어리를 env로 옮기는 틀이 없다 — 정리 목록). `docs/features/control-tower.md` §15 2026-12-05 줄에 이 묶음 [가정]의 자리 한 구절.
+- **게이트**: 타입 `tsc --noEmit`(ops-svc) 오류 0 / 단위 `pnpm --filter @peaket/ops-svc test` 226 파일 1,857개 통과(새 셋 36개 포함) / 통합(`docker` 잠금 07:56~07:58·08:08) `authority-extraction` 8/8, `access-log-retention` 3/3, `compliance-records`·`compliance-notice`·`compliance-takedown-report`·`access-review` 함께 12/12(다섯 파일 15/15), 남은 컨테이너 0 / 린트 `eslint services/ops-svc/src/modules/compliance services/ops-svc/src/main.ts` 0, `pnpm lint` 0 / 문서 `check_all.py` 오류 0·경고 15(이 묶음 몫 없음), `records.mjs --check` 맞음 / 장부 `ledger.mjs` 다시 씀: 빈칸 367→357, ID만 961→966, 자동 시험 2,649→2,654(control-tower만, 항목 수 4,376 그대로), `--check` 맞음 / 그대로: `access-log-config.mjs` 통과, `mesh-policies.mjs --check` 같음, `contracts gen:check` 같음 / 배포 값 시험 `deploy/workloads/test/workloads.test.mjs`·`evidence-store.test.mjs` 21/21.
+- **알림**: staging·prod·demo(`PEAKET_ENV` 없음 포함)는 이제 원천 다섯·버킷 설정이 하나라도 없으면 ops-svc가 시작하지 않는다(O-8). 지금 그 환경 값 파일이 없고 로컬 데모는 `PEAKET_ENV=local`이라 경고만 난다. 환경 값을 만들 때 purchase·payment gRPC 주소·접속기록 주소·비밀·버킷을 함께 넣어야 한다.
 
 ## 검증
 
@@ -372,3 +377,4 @@
 | review | claude-console-F-03-8-ops-test-review | claude-sonnet-5-5 | 2026-12-05T07:40+09:00 | 2026-12-05T07:41+09:00 |
 | test | claude-console-F-03-8-ops-test | claude-opus-5-5 | 2026-12-05T07:42+09:00 | 2026-12-05T07:44+09:00 |
 | review | claude-console-F-03-8-ops-test-review | claude-sonnet-5-5 | 2026-12-05T07:44+09:00 | 2026-12-05T07:44+09:00 |
+| impl | claude-console-F-03-8-ops-impl | claude-opus-5-5 | 2026-12-05T07:45+09:00 | 2026-12-05T08:09+09:00 |
