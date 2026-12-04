@@ -72,6 +72,8 @@ export const ticket = pgTable(
     index('ticket_order_idx').on(t.orderId, t.issueGeneration),
     /** 입장 기록 마감 후보의 exists 확인과 F-05-4 스캐너 패키지 질의(마이그레이션 0020, F-05-6 IR-03) */
     index('ticket_event_idx').on(t.eventId),
+    /** 계정 병합 확인의 흡수 계정이 결제자인 표 찾기(마이그레이션 0025, 동시 생성, F-05-11-merge) */
+    index('ticket_payer_account_idx').on(t.payerAccountId),
     check('ticket_status_check', sql`${t.status} IN ('ISSUED', 'ACTIVE', 'TRANSFER_PENDING', 'CANCEL_REQUESTED', 'REFUNDED', 'FLAGGED', 'VOIDED')`),
   ],
 );

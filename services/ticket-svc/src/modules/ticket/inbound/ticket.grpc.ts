@@ -1,5 +1,6 @@
 // 받는 쪽: gRPC TicketService(docs/api/proto/peaket/ticket/v1/ticket.proto)의 최소 처리기(BUILD_ORDER HOT-160).
 // IssueTickets·BlockTicketIssuance·CancelTickets·OperatorCancelTickets·EventCancelTickets·GetEntryRecords·CheckReviewEligibility·ListHeldTickets(ADR-0301 결정 1)·ListTickets를 채운다. 나머지 RPC는 grpc-js가 UNIMPLEMENTED로 답한다.
+// 같은 패키지의 AccountMergeCheckService(계정 병합 확인, I-T31) 처리기는 inbound/account-merge-check.grpc.ts에 있다.
 // 오류: TicketInputError → INVALID_ARGUMENT, TicketConflictError·TicketIssueBlockedError → FAILED_PRECONDITION, 그 밖 → INTERNAL.
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
@@ -18,6 +19,8 @@ export interface TicketPackage {
   WithdrawalParticipantService: grpc.ServiceClientConstructor;
   /** 팬 조회의 티켓·양도 목록(ops-svc만, SCR-066·F-06-5) */
   FanTicketQueryService: grpc.ServiceClientConstructor;
+  /** 계정 병합 확인(identity-svc만, I-T31). 처리기는 inbound/account-merge-check.grpc.ts */
+  AccountMergeCheckService: grpc.ServiceClientConstructor;
 }
 
 /** 이름은 proto 그대로, enum은 이름, int64는 숫자로 읽는다. */

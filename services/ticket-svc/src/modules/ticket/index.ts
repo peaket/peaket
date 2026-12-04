@@ -36,6 +36,19 @@ export {
   type FanTransferRow,
 } from './domain/fan-ticket-query.js';
 export { fanTicketQueryHandlers, type FanTicketQueryGrpcOptions } from './inbound/fan-ticket-query.grpc.js';
+export {
+  MERGE_BLOCKS_PER_REASON_MAX,
+  MERGE_WINDOW_EXCLUDED_STATUSES,
+  mergeBlocksOf,
+  type AccountMergeReads,
+  type MergeBlock,
+  type MergeBlockReason,
+  type MergeEntryCandidate,
+} from './domain/account-merge.js';
+export { AccountMergeCheck, type AccountMergeCheckDeps } from './application/account-merge-check.js';
+export { accountMergeCheckHandlers, type AccountMergeCheckUseCases } from './inbound/account-merge-check.grpc.js';
+export { MemoryAccountMergeReads } from './adapters/memory-account-merge-reads.js';
+export { DrizzleAccountMergeReads } from './adapters/db/drizzle-account-merge-reads.js';
 export { DrizzleTransferStore, type DrizzleTransferStoreOptions } from './adapters/db/drizzle-transfer-store.js';
 export { DrizzleDeviceKeyStore } from './adapters/db/drizzle-device-key-store.js';
 export { JwksFanReauthGate } from './adapters/jwks-fan-reauth-gate.js';

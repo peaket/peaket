@@ -3,7 +3,7 @@
 // 종료 세션 목록(ADR-0333 결정 2): 듣기 전에 제어 토픽(설정·종료 세션) 소비를 켜고, 서비스를 닫은 뒤 끈다.
 import 'reflect-metadata';
 import type { Writable } from 'node:stream';
-import { type AdminAuthzPort, type Clock, Counter, createDatabase, SCANNER_AUTH_REJECTIONS, type ScannerAuthRejection, createExternalHttpClient, createHotRedis, createService, Gauge, internalGrpcTokenFromEnv, loadPlatformConfig, MemoryDpopReplayStore, outboxHealth, reauthJtiStoreFromEnv, type ScannerSessionCheck, systemClock } from '@peaket/platform';
+import { type AdminAuthzPort, type Clock, Counter, createDatabase, SCANNER_AUTH_REJECTIONS, type ScannerAuthRejection, createExternalHttpClient, createHotRedis, createService, Gauge, errorSummary, internalGrpcTokenFromEnv, loadPlatformConfig, MemoryDpopReplayStore, outboxHealth, reauthJtiStoreFromEnv, type ScannerSessionCheck, systemClock } from '@peaket/platform';
 import { AppModule } from './app.module.js';
 import { GrpcAdminAuthz } from './adapters/identity-admin-authz.js';
 import { loadTicketServiceConfig, TICKET_DB_POOL_MAX } from './config.js';
@@ -18,7 +18,7 @@ import { DrizzleTicketStore } from './modules/ticket/adapters/db/drizzle-ticket-
 import { DrizzleTransferStore } from './modules/ticket/adapters/db/drizzle-transfer-store.js';
 import { GrpcMemberCodeDirectory } from './modules/ticket/adapters/identity-member-codes.js';
 import { DrizzleFanTicketReads } from './modules/ticket/adapters/db/drizzle-fan-ticket-reads.js';
-import { FanTicketQuery, fanTicketQueryHandlers } from './modules/ticket/index.js';
+import { AccountMergeCheck, accountMergeCheckHandlers, DrizzleAccountMergeReads, FanTicketQuery, fanTicketQueryHandlers } from './modules/ticket/index.js';
 import { JwksFanReauthGate } from './modules/ticket/adapters/jwks-fan-reauth-gate.js';
 import { Transfers, type TransferReauthGate } from './modules/ticket/application/transfers.js';
 import { TransferWithdrawal } from './modules/ticket/application/account-withdrawal.js';
@@ -188,6 +188,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
     const memberCodes = config.identityGrpcUrl ? new GrpcMemberCodeDirectory(config.identityGrpcUrl, lbProfile, { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) }) : undefined;
     // 팬 조회(SCR-066, F-06-5): ops-svc만 부르는 티켓·양도 읽기. 닉네임 가림은 identity 조회 결과로 한다
     const fanTickets = new FanTicketQuery({ reads: new DrizzleFanTicketReads(database), ...(memberCodes ? { directory: memberCodes } : {}) });
+    // 계정 병합 확인(identity-svc만, I-T31): 흡수 계정 티켓·입장 중 회차를 읽기만 한다
+    const accountMergeCheck = new AccountMergeCheck({ reads: new DrizzleAccountMergeReads(database), clock: systemClock });
     const transfers = new Transfers({
       store: transferStore,
       reauth,
@@ -681,10 +683,18 @@ export async function start(o: StartOptions): Promise<StartedService> {
             { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
           ),
         },
+        {
+          // 계정 병합 확인(identity-svc만, I-T31). 내부 토큰은 서버 가로채기(아래 internal.services)가 보고 호출자는 보지 않는다(계획 D-2).
+          // 드라이버 오류는 쿼리 매개변수(계정 ID)를 실을 수 있어 errorSummary로 줄여 싣는다
+          definition: ticketPackage().AccountMergeCheckService.service,
+          handlers: accountMergeCheckHandlers({ check: (i) => accountMergeCheck.check(i) }, (method, err) => {
+            service!.logger.error({ method, err: errorSummary(err) }, 'AccountMergeCheckService 처리 실패');
+          }),
+        },
       ],
       internal: {
         ...(internalGrpcToken ? { token: internalGrpcToken } : {}),
-        services: ['peaket.ticket.v1.ScannerDeviceService', 'peaket.ticket.v1.WithdrawalParticipantService', 'peaket.ticket.v1.FanTicketQueryService'],
+        services: ['peaket.ticket.v1.ScannerDeviceService', 'peaket.ticket.v1.WithdrawalParticipantService', 'peaket.ticket.v1.FanTicketQueryService', 'peaket.ticket.v1.AccountMergeCheckService'],
       },
     });
     service.readiness.complete('grpc');
