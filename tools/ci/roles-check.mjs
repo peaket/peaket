@@ -11,16 +11,19 @@
 // Batch-Order를 단 마지막 plan 커밋의 값이 차례다(T9). 정방향이나 시험 먼저로 바꾸는 plan 커밋은 첫 test·impl 커밋보다 앞서야 한다.
 // 시험만 묶음(T5)은 plan·test·review, 문서 묶음은 plan·doc·review다. 계획 파일은 '실패 확인'·'담당 표'를 늘, '리뷰'는 review 커밋이 있거나
 // 시험 먼저 코드·시험만 묶음이면, '검증'은 verify 커밋이 있으면 요구한다(T7, 문서 묶음은 '리뷰'·'담당 표').
+// A등급 구현 리뷰(ADR-0381, 계획 docs/review/plans/FIX-roles-agrade.md §2 A0~A11): --base의 docs/lanes/coord.md에 'ADR-0381 적용 시각' 줄이
+// 있을 때만 본다. 범위 안 첫 plan 커밋의 작성 시각이 그 시각과 같거나 뒤인 묶음(새 묶음)만 Batch-Grade·Review-Of 꼬리말을 읽고,
+// plan 커밋이 Batch-Grade: A를 밝힌 코드 묶음(A 묶음)은 '리뷰' 절 아래 하위 절('시험 리뷰'·'구현 리뷰')과 구현 리뷰의 구성·차례·세션을 본다.
 //
 // 공개 인터페이스(계획 §1, 내놓는 함수는 없다):
 //   node tools/ci/roles-check.mjs [--base <리비전>] [--head <리비전>] [--root <저장소>]
 //     --base  기본 origin/develop. 여기서 닿는 커밋은 보지 않는다
 //     --head  기본 HEAD. 합칠 작업 가지의 끝
 //     --root  기본 지금 폴더. git 저장소 뿌리
-//   끝 코드: 0 모든 검사 통과, 1 검사 하나라도 실패(실패를 모두 찍은 뒤), 2 실행할 수 없음(인자·리비전·git 오류, 빈 범위)
+//   끝 코드: 0 모든 검사 통과, 1 검사 하나라도 실패(실패를 모두 찍은 뒤), 2 실행할 수 없음(인자·리비전·git 오류, 빈 범위, 'ADR-0381 적용 시각' 줄이 둘 이상이거나 시각을 읽지 못함)
 //   표준 출력(한 줄에 하나):
 //     실패: [<검사 이름>] <묶음 ID 또는 -> <짧은 해시 또는 -> <까닭>
-//     묶음 <ID>: <코드|코드(정방향)|시험만|문서|기록만> 커밋 <k>개(plan a·test b·impl c·review d·review-fix e·verify f·record g·doc h)
+//     묶음 <ID>: <코드|코드(정방향)|코드(A)|코드(정방향·A)|시험만|문서|기록만> 커밋 <k>개(plan a·test b·impl c·review d·review-fix e·verify f·record g·doc h)
 //     통과: 묶음 <N>개, 커밋 <M>개
 //     오류: <까닭>
 //   GITHUB_ACTIONS=true이면 앞머리 대신 ::error::를 쓰고 값의 %·줄바꿈을 바꿔 쓴다.
@@ -67,6 +70,20 @@ const FROZEN = '시험 파일을 고친 마지막 시험 쪽 커밋 뒤에 revie
 const TABLE_HEADER = ['역할', '세션 ID', '모델', '시작', '끝'];
 const TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(Z|([+-])(\d{2}):(\d{2}))$/;
 const SHORT = 10;
+// A등급 구현 리뷰(ADR-0381 결정 1·3·4·6·7, 계획 FIX-roles-agrade §2). 적용 시각 줄은 펜스 밖에서 이 글로 시작하고, 시각은 콜론 뒤 공백 다음 토큰이다(A0)
+const COORD = 'docs/lanes/coord.md';
+const APPLY_LINE = '- ADR-0381 적용 시각:';
+const APPLY_TOKEN = /^ ([0-9T:+\-Z]+)/;
+const GRADE_A = 'A';
+const REVIEW_OF = ['test', 'impl'];
+// 리뷰 종류마다 '리뷰' 절 아래 하위 절(###) 이름(A6·A11)
+const SUB = { test: '시험 리뷰', impl: '구현 리뷰' };
+const A8A = '첫 Review-Of: impl review 커밋이 첫 impl 커밋보다 먼저 왔다';
+const A8B = '마지막 코드 고침 커밋 뒤에 Review-Of: impl review 커밋이 없다(고친 곳 다시 보기, ADR-0381 결정 1)';
+const A8C = '시험 파일을 고친 마지막 시험 쪽 커밋 뒤에 Review-Of: test review 커밋이 없다(ADR-0381 결정 6)';
+const A9A = "구현 리뷰 뒤의 impl 커밋에 'IR-NN 시험 없음: <까닭>' 줄이 없다(지적은 Fix-By: test 먼저, ADR-0381 결정 6)";
+// 구현 리뷰 뒤 impl 커밋 본문의 '시험 없음' 줄(A9, ADR-0381 결정 6)
+const IR_NO_TEST = /^(IR-\d{2,}) 시험 없음:[ \t]*\S/;
 
 const gh = process.env.GITHUB_ACTIONS === 'true';
 // 주석 명령의 값은 %·줄바꿈을 바꿔 쓴다(branch-policy.mjs와 같다). Actions 밖에서도 한 줄에 하나를 지킨다
@@ -130,7 +147,9 @@ function readCommits(run, shas) {
     const split = raw.indexOf('\n\n');
     const headers = split < 0 ? raw : raw.slice(0, split);
     const parents = headers.split('\n').filter((l) => l.startsWith('parent ')).map((l) => l.slice(7).trim());
-    out.push({ sha, parents, message: split < 0 ? '' : raw.slice(split + 2) });
+    // 작성 시각(author 줄의 초, %aI와 같은 순간, 밀리초 UTC). 다시 쌓기·체리픽에도 그대로 남는다(ADR-0381 결정 7)
+    const author = headers.split('\n').find((l) => l.startsWith('author '))?.match(/ (\d+) [+-]\d{4}$/);
+    out.push({ sha, parents, authorAt: author ? Number(author[1]) * 1000 : null, message: split < 0 ? '' : raw.slice(split + 2) });
   }
   return out;
 }
@@ -241,7 +260,26 @@ function readTrailers(c) {
   else order = orders.length === 1 ? orders[0] : null;
   // 세션·담당 표에서 세는 역할: 리뷰 반영은 Fix-By 쪽 역할이다(모르면 세지 않는다)
   const acting = role === 'review-fix' ? fixBy : role;
-  return { batch, role, session, fixBy, acting, findings, testOnly, hasOrder, order, problems };
+  // Batch-Grade·Review-Of(ADR-0381 결정 4)는 값만 모아 둔다. 꼴은 새 묶음에서만 본다(readGradeTrailers, 계획 FIX-roles-agrade §2 A2·A4)
+  const grades = values('Batch-Grade');
+  const reviewOfs = values('Review-Of');
+  return { batch, role, session, fixBy, acting, findings, testOnly, hasOrder, order, grades, reviewOfs, problems };
+}
+
+// plan·review 한 역할에만 하나, 값은 목록 그대로인 꼬리말(Batch-Order와 같은 방식). 바르게 단 값(없거나 틀리면 null)을 돌려주고 문제는 c.problems에 더한다.
+// allowedText는 까닭에 쓰는 '<값 목록><이|가>'다
+function oneOf(c, key, list, owner, allowed, allowedText) {
+  if (list.length && c.role !== owner) c.problems.push(`${key}는 ${owner} 커밋에만 단다(이 커밋은 ${c.role ?? '역할 모름'})`);
+  else if (list.length > 1) c.problems.push(`꼬리말 ${key}가 ${list.length}개다`);
+  else if (list.length === 1 && !allowed.includes(list[0])) c.problems.push(`${key} 값 '${list[0]}'은 ${allowedText} 아니다`);
+  else return list[0] ?? null;
+  return null;
+}
+
+// A2·A4: 새 묶음 커밋의 Batch-Grade(plan에만, 값 A)와 Review-Of(review에만, 값 test·impl). 어긴 꼬리말은 밝힌 것으로 세지 않는다
+function readGradeTrailers(c) {
+  c.grade = oneOf(c, 'Batch-Grade', c.grades, 'plan', [GRADE_A], 'A가');
+  c.reviewOf = oneOf(c, 'Review-Of', c.reviewOfs, 'review', REVIEW_OF, 'test·impl이');
 }
 
 // ---- 경로 ----
@@ -257,8 +295,8 @@ const isDocPath = (p) => p.startsWith('docs/') || (!isCodePath(p) && p.endsWith(
 
 // ---- 계획 파일 ----
 
-// 펜스 밖의 제목 줄: { line, level, name }(name은 앞 번호를 뺀 것)
-function headings(lines) {
+// 펜스(``` 또는 ~~~) 밖의 줄: { line, i }(펜스 줄 자체는 뺀다)
+function unfenced(lines) {
   const out = [];
   let fence = null;
   lines.forEach((line, i) => {
@@ -268,30 +306,49 @@ function headings(lines) {
       else if (f[1][0] === fence[0] && f[1].length >= fence.length && line.trim() === f[1]) fence = null;
       return;
     }
-    if (fence) return;
-    const h = line.match(/^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/);
-    if (!h) return;
-    const text = (h[2] ?? '').replace(/[ \t]+#+$/, '').trim();
-    out.push({ line: i, level: h[1].length, name: text.replace(/^\d+(?:\.\d+)*\.?[ \t]+/, '') });
+    if (!fence) out.push({ line, i });
   });
   return out;
 }
 
-// 절 이름에 맞는 제목(수준 2·3)마다 [시작 줄, 끝 줄) 범위
-function sections(lines, hs, name) {
+// 펜스 밖의 제목 줄: { line, level, name }(name은 앞 번호를 뺀 것)
+function headings(lines) {
+  const out = [];
+  for (const { line, i } of unfenced(lines)) {
+    const h = line.match(/^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/);
+    if (!h) continue;
+    const text = (h[2] ?? '').replace(/[ \t]+#+$/, '').trim();
+    out.push({ line: i, level: h[1].length, name: text.replace(/^\d+(?:\.\d+)*\.?[ \t]+/, '') });
+  }
+  return out;
+}
+
+// 조건에 맞는 제목마다 [시작 줄, 끝 줄) 범위(끝은 같거나 높은 수준의 다음 제목)
+function headingRanges(lines, hs, match) {
   return hs
     .map((h, k) => ({ h, k }))
-    .filter(({ h }) => (h.level === 2 || h.level === 3) && h.name === name)
+    .filter(({ h }) => match(h))
     .map(({ h, k }) => {
       const next = hs.slice(k + 1).find((x) => x.level <= h.level);
       return { from: h.line + 1, to: next ? next.line : lines.length };
     });
 }
 
-// 절 내용(같은 이름의 절 모두, 하위 제목과 그 아래 줄 포함). 빈 줄은 빼고 줄 끝 공백은 지운다. 절이 없으면 null
-function sectionText(text, name) {
+// 절 이름에 맞는 제목(수준 2·3)마다 범위
+const sections = (lines, hs, name) => headingRanges(lines, hs, (h) => (h.level === 2 || h.level === 3) && h.name === name);
+
+// 수준 2 '리뷰' 절 안의 수준 3 하위 절(ADR-0381 결정 3: '시험 리뷰'·'구현 리뷰')마다 범위
+function subsections(lines, hs, name) {
+  const parents = headingRanges(lines, hs, (h) => h.level === 2 && h.name === '리뷰');
+  return headingRanges(lines, hs, (h) => h.level === 3 && h.name === name && parents.some((p) => h.line >= p.from && h.line < p.to));
+}
+
+// 절 내용(같은 이름의 절 모두, 하위 제목과 그 아래 줄 포함). 빈 줄은 빼고 줄 끝 공백은 지운다. 절이 없으면 null.
+// sub면 '리뷰' 절 아래의 그 이름 하위 절(###)을 읽는다
+function sectionText(text, name, sub = false) {
   const lines = text.replace(/\r\n/g, '\n').split('\n');
-  const found = sections(lines, headings(lines), name);
+  const hs = headings(lines);
+  const found = sub ? subsections(lines, hs, name) : sections(lines, hs, name);
   if (found.length === 0) return null;
   return found.flatMap((r) => lines.slice(r.from, r.to)).map((l) => l.trimEnd()).filter((l) => l !== '').join('\n');
 }
@@ -358,6 +415,101 @@ function readTable(lines, range) {
   return { problems, pairs };
 }
 
+// ---- A등급 구현 리뷰(ADR-0381, 계획 FIX-roles-agrade §2) ----
+
+// A0: --base 커밋 docs/lanes/coord.md의 펜스 밖 적용 시각 줄(계획 §2 정한 세부 1). 파일이나 줄이 없으면 null(A 규칙을 모두 끈다)
+function readApplyAt(run, base) {
+  const r = run(['cat-file', 'blob', `${base}:${COORD}`]);
+  if (r.status !== 0) return null;
+  const found = unfenced(r.out.toString('utf8').replace(/\r\n/g, '\n').split('\n')).filter(({ line }) => line.startsWith(APPLY_LINE));
+  if (found.length === 0) return null;
+  const what = `${COORD}의 'ADR-0381 적용 시각' 줄`;
+  if (found.length > 1) throw new RunError(`${what}이 ${found.length}개다(${found.map((f) => f.i + 1).join('·')}번째 줄, 하나만 둔다)`);
+  const m = found[0].line.slice(APPLY_LINE.length).match(APPLY_TOKEN);
+  const at = m ? readTime(m[1]) : null;
+  if (at === null) throw new RunError(`${what}(${found[0].i + 1}번째)의 시각을 읽지 못했다(콜론 뒤 공백 다음에 오프셋이 붙은 ISO 8601 시각을 둔다)`);
+  return at;
+}
+
+// A1: 범위 안 첫 plan 커밋의 작성 시각이 적용 시각과 같거나 뒤인 묶음(새 묶음). 범위에 plan이 없으면 새 묶음이 아니다(정한 세부 2)
+function freshBatches(commits, applyAt) {
+  const fresh = new Set();
+  if (applyAt === null) return fresh;
+  const seen = new Set();
+  for (const c of commits) {
+    if (!c.batch || c.role !== 'plan' || seen.has(c.batch)) continue;
+    seen.add(c.batch);
+    if (c.authorAt !== null && c.authorAt >= applyAt) fresh.add(c.batch);
+  }
+  return fresh;
+}
+
+// A 묶음 review 커밋의 종류(c.reviewKind): Review-Of 값, 또는 gradeAt 앞의 Review-Of 없는 review는 test(결정 7), 그 밖은 모름(null).
+// c.reviewSub는 자기 하위 절을 바꿔야 세는 커밋(Review-Of를 바르게 단 것)의 하위 절 이름이다(A6).
+// gradeAt 뒤의 Review-Of 없는 review는 [꼬리말](A5)
+function readReviewKinds(list, gradeAt, id, fail) {
+  for (const c of list) {
+    if (c.role !== 'review') continue;
+    const bare = c.reviewOfs.length === 0;
+    c.reviewKind = c.reviewOf ?? (bare && c.index < gradeAt.index ? 'test' : null);
+    c.reviewSub = c.reviewOf ? SUB[c.reviewOf] : null;
+    if (bare && c.index > gradeAt.index) fail('꼬리말', id, c.sha, 'Batch-Grade: A 묶음의 review 커밋에 Review-Of가 없다');
+  }
+}
+
+// A7~A10: A 묶음의 구현 리뷰 구성·차례·세션. fixes는 코드 고침 커밋(.md만 바꾼 것을 뺀 구현 쪽 커밋), irText는 머리 계획 파일 '구현 리뷰' 하위 절
+function checkGradeA({ id, label, list, counted, first, fixes, irText, fail }) {
+  const implReviews = counted.filter((c) => c.reviewKind === 'impl');
+  if (implReviews.length === 0) {
+    fail('구성', id, null, `${label} 묶음에 Review-Of: impl review 커밋이 없다(구현 리뷰, ADR-0381 결정 8: 완성 기간에도 막는다)`);
+  } else {
+    const firstReview = implReviews[0];
+    const impl = first.get('impl');
+    if (impl && firstReview.index < impl.index) fail('차례', id, firstReview.sha, A8A);
+    const lastFix = fixes.at(-1);
+    if (lastFix && implReviews.at(-1).index < lastFix.index) fail('차례', id, lastFix.sha, A8B);
+    // A9: 첫 센 구현 리뷰 뒤의 impl 커밋은 'IR-NN 시험 없음: <까닭>' 줄을 달고, 그 IR-NN은 '구현 리뷰' 하위 절에 '시험 없음'과 함께 있다
+    const irLines = (irText ?? '').split('\n');
+    for (const c of fixes.filter((x) => x.role === 'impl' && x.index > firstReview.index)) {
+      const ids = [...new Set(c.message.split('\n').map((l) => l.match(IR_NO_TEST)?.[1]).filter(Boolean))];
+      if (ids.length === 0) fail('차례', id, c.sha, A9A);
+      for (const ir of ids) {
+        const named = new RegExp(`(?:^|[^A-Za-z0-9-])${ir}(?!\\d)`);
+        if (!irLines.some((l) => named.test(l) && l.includes('시험 없음'))) fail('차례', id, c.sha, `${ir}의 '시험 없음'이 계획 파일 '구현 리뷰' 하위 절에 없다`);
+      }
+    }
+  }
+  // A10: 시험 리뷰와 구현 리뷰의 세션이 겹치지 않는다(세지 않은 커밋도 그 종류로 센다)
+  const by = { test: new Set(), impl: new Set() };
+  const told = new Set();
+  for (const c of list) {
+    if (!c.reviewKind || !c.session) continue;
+    by[c.reviewKind].add(c.session);
+    if (by.test.has(c.session) && by.impl.has(c.session) && !told.has(c.session)) {
+      told.add(c.session);
+      fail('세션', id, c.sha, `세션 ${c.session}가 묶음 ${id}에서 시험 리뷰와 구현 리뷰를 함께 맡았다(ADR-0381 결정 2)`);
+    }
+  }
+}
+
+// A11: 머리 계획 파일의 '리뷰' 절 아래 하위 절. 시험 먼저 A 묶음은 '시험 리뷰'·'구현 리뷰', 정방향은 '구현 리뷰'만. 수준 2 제목은 실패(결정 3)
+function gradePlanProblems(lines, hs, path, testFirst) {
+  const out = [];
+  for (const name of testFirst ? [SUB.test, SUB.impl] : [SUB.impl]) {
+    const found = subsections(lines, hs, name);
+    if (found.length === 0) out.push(`${path}의 '리뷰' 절 아래에 '${name}' 하위 절(###)이 없다`);
+    else if (!found.some((r) => sectionFilled(lines, hs, r))) out.push(`${path}의 '${name}' 하위 절이 비었다`);
+    else if (name === SUB.impl && !found.some((r) => lines.slice(r.from, r.to).some((l) => l.includes('판정')))) out.push(`${path}의 '${name}' 하위 절에 '판정' 줄이 없다`);
+  }
+  for (const name of [SUB.test, SUB.impl]) {
+    if (hs.some((h) => h.level === 2 && h.name === name)) out.push(`${path}의 '${name}'는 ## 절이 아니라 '리뷰' 아래 ###로 둔다`);
+  }
+  return out;
+}
+
+// 코드 묶음의 코드 고침 커밋: 구현 쪽(impl, Fix-By: impl) 가운데 바꾼 파일이 모두 .md인 것을 뺀 것(ADR-0372 T6, ADR-0381 A8ⓑ·A9)
+const codeFixes = (list) => list.filter((c) => c.acting === 'impl' && !c.files.every((p) => p.endsWith('.md')));
+
 // ---- 본체 ----
 
 function check(opt) {
@@ -380,6 +532,9 @@ function check(opt) {
   commits.forEach((c, i) => {
     Object.assign(c, readTrailers(c), { index: i, files: files.get(c.sha) });
   });
+  // A0·A1: 적용 시각 줄이 없으면 새 묶음이 없고 Batch-Grade·Review-Of를 읽지 않는다(지금 동작 그대로)
+  const fresh = freshBatches(commits, readApplyAt(run, base));
+  for (const c of commits) if (fresh.has(c.batch)) readGradeTrailers(c);
 
   // 커밋 하나로 보는 검사: ① 꼬리말, ② 범위, ⑤ 시험 파일, ⑥ 코드 경로
   for (const c of commits) {
@@ -428,12 +583,18 @@ function check(opt) {
     // impl-first면 정방향(종류는 그대로 코드, 줄에만 '(정방향)')
     const ordered = kind === '코드' ? list.filter((c) => c.role === 'plan' && c.order) : [];
     const forward = ordered.length > 0 && ordered.at(-1).order === IMPL_FIRST;
-    const label = forward ? '코드(정방향)' : kind;
+    // A 묶음(A2): 새 코드 묶음에서 Batch-Grade: A를 바르게 단 첫 plan 커밋(gradeAt)이 있다. 늦게 단 것도 된다(결정 7)
+    const gradeAt = fresh.has(id) && kind === '코드' ? list.find((c) => c.role === 'plan' && c.grade === GRADE_A) : undefined;
+    const gradeA = gradeAt !== undefined;
+    const label = gradeA ? (forward ? '코드(정방향·A)' : '코드(A)') : forward ? '코드(정방향)' : kind;
     const count = (r) => list.filter((c) => c.role === r).length;
     summaries.push(`묶음 ${id}: ${label} 커밋 ${list.length}개(${ROLES.map((r) => `${r} ${count(r)}`).join('·')})`);
     if (kind === '기록만') continue;
 
+    if (gradeA) readReviewKinds(list, gradeAt, id, fail);
+
     // review·verify 커밋은 그 묶음 계획 파일의 자기 절('리뷰'·'검증')을 첫 부모보다 바꿔야 센다(계획 W7-L1-roles-testonly 8).
+    // A 묶음에서 Review-Of를 바르게 단 review는 '리뷰' 절 아래 자기 하위 절('시험 리뷰'·'구현 리뷰')을 바꿔야 센다(A6).
     // 세지 않는 커밋은 구성·차례에서 없는 것으로 보고, 세션·담당 표에서는 그 역할로 센다
     const planPath = `docs/review/plans/${id}.md`;
     const own = { review: '리뷰', verify: '검증' };
@@ -442,19 +603,20 @@ function check(opt) {
       return r.status === 0 ? r.out.toString('utf8') : null;
     };
     for (const c of list) {
-      const name = own[c.role];
+      const sub = gradeA ? c.reviewSub : null;
+      const name = sub ?? own[c.role];
       if (!name || (kind === '문서' && c.role !== 'review')) continue;
       let changed = false;
       if (c.files.includes(planPath)) {
         const now = blobAt(c.sha);
-        const mine = now === null ? null : sectionText(now, name);
+        const mine = now === null ? null : sectionText(now, name, Boolean(sub));
         const old = c.parents.length ? blobAt(c.parents[0]) : null;
-        const theirs = old === null ? null : sectionText(old, name);
+        const theirs = old === null ? null : sectionText(old, name, Boolean(sub));
         changed = mine !== null && (theirs === null ? mine !== '' : mine !== theirs);
       }
       if (!changed) {
         c.uncounted = true;
-        fail('구성', id, c.sha, `${c.role} 커밋이 계획 파일 '${name}' 절을 바꾸지 않았다(${planPath}, 첫 부모와 견줌)`);
+        fail('구성', id, c.sha, sub ? `review 커밋이 계획 파일 '${sub}' 하위 절을 바꾸지 않았다(${planPath}, 첫 부모와 견줌)` : `${c.role} 커밋이 계획 파일 '${name}' 절을 바꾸지 않았다(${planPath}, 첫 부모와 견줌)`);
       }
     }
     const counted = list.filter((c) => !c.uncounted);
@@ -483,17 +645,17 @@ function check(opt) {
         fail('차례', id, declared.sha, `Batch-Order를 단 plan 커밋이 첫 ${passed.join('·')} 커밋보다 늦다(일이 시작된 뒤에는 ${final === IMPL_FIRST ? '정방향' : '시험 먼저'}으로 바꾸지 못한다)`);
       }
     }
-    // 시험 고정(ADR-0372 T3): 시험 먼저 코드 묶음과 시험만 묶음은 시험 파일을 바꾼 마지막 시험 쪽 커밋 뒤에 센 review 커밋이 있다
+    // 시험 고정(ADR-0372 T3): 시험 먼저 코드 묶음과 시험만 묶음은 시험 파일을 바꾼 마지막 시험 쪽 커밋 뒤에 센 review 커밋이 있다.
+    // 시험 먼저 A 묶음은 센 시험 리뷰로만 채우고 T3 줄 대신 A8ⓒ 줄을 낸다
     if ((kind === '코드' && !forward) || kind === '시험만') {
       const lastTest = list.filter((c) => c.acting === 'test' && c.files.some(isTestPath)).at(-1);
-      if (lastTest && !counted.some((c) => c.role === 'review' && c.index > lastTest.index)) fail('차례', id, lastTest.sha, FROZEN);
+      const fixed = (c) => c.role === 'review' && (!gradeA || c.reviewKind === 'test') && c.index > lastTest.index;
+      if (lastTest && !counted.some(fixed)) fail('차례', id, lastTest.sha, gradeA ? A8C : FROZEN);
     }
     // 마지막 verify는 마지막 고침보다 뒤다(계획 W7-L1-roles-testonly 7의 1·2·5, ADR-0372 T6). 코드 묶음은 .md만 바꾸지 않은 구현 쪽 커밋,
     // 시험만 묶음은 시험 파일을 바꾼 시험 쪽 커밋이 고침이다. verify가 없으면 보지 않는다(verify는 없어도 된다)
     if (kind !== '문서') {
-      const fixes = kind === '코드'
-        ? list.filter((c) => c.acting === 'impl' && !c.files.every((p) => p.endsWith('.md')))
-        : list.filter((c) => c.acting === 'test' && c.files.some(isTestPath));
+      const fixes = kind === '코드' ? codeFixes(list) : list.filter((c) => c.acting === 'test' && c.files.some(isTestPath));
       const verifies = counted.filter((c) => c.role === 'verify');
       const lastFix = fixes.at(-1);
       if (lastFix && verifies.length && verifies.at(-1).index < lastFix.index) {
@@ -536,6 +698,10 @@ function check(opt) {
     if ((kind === '시험만' || kind === '문서') && list.some((c) => c.role === 'plan' && c.hasOrder)) {
       fail('구성', id, null, `${kind} 묶음에는 Batch-Order를 달지 않는다`);
     }
+    // A3: 새 시험만·문서 묶음의 plan 커밋에는 Batch-Grade를 달지 않는다(값 상관없이, ADR-0381 결정 1)
+    if (fresh.has(id) && (kind === '시험만' || kind === '문서') && list.some((c) => c.role === 'plan' && c.grades.length)) {
+      fail('구성', id, null, `${kind} 묶음에는 Batch-Grade를 달지 않는다`);
+    }
     // 정방향 묶음의 시험 쪽 커밋(test, Fix-By: test)은 시험 파일과 문서 경로만 바꾼다(빈 뼈대가 필요 없다, 계획 W8-L1-roles-implfirst 1의 5)
     if (forward) {
       for (const c of list.filter((x) => x.acting === 'test')) {
@@ -551,12 +717,17 @@ function check(opt) {
 
     // 계획 파일(머리 커밋의 것)
     const path = `docs/review/plans/${id}.md`;
-    const blob = run(['cat-file', 'blob', `${head}:${path}`]);
-    if (blob.status !== 0) {
+    const headPlan = blobAt(head);
+    // A 묶음의 구현 리뷰 구성·차례·세션(A7~A10)
+    if (gradeA) {
+      const irText = headPlan === null ? null : sectionText(headPlan, SUB.impl, true);
+      checkGradeA({ id, label, list, counted, first, fixes: codeFixes(list), irText, fail });
+    }
+    if (headPlan === null) {
       fail('계획 파일', id, null, `머리 커밋에 ${path}가 없다`);
       continue;
     }
-    const lines = blob.out.toString('utf8').replace(/\r\n/g, '\n').split('\n');
+    const lines = headPlan.replace(/\r\n/g, '\n').split('\n');
     const hs = headings(lines);
     // 절(ADR-0372 T7): '리뷰'는 review 커밋이 있거나 review가 꼭 있어야 하는 묶음(시험 먼저 코드, 시험만), '검증'은 verify 커밋이 있을 때
     const needReview = roles.includes('review') || !forward;
@@ -568,6 +739,7 @@ function check(opt) {
       else if (!found.some((r) => sectionFilled(lines, hs, r))) fail('계획 파일', id, null, `${path}의 '${name}' 절이 비었다`);
       if (name === '담당 표' && found.length) tableRange = found[0];
     }
+    if (gradeA) for (const p of gradePlanProblems(lines, hs, path, !forward)) fail('계획 파일', id, null, p);
 
     // 담당 표
     if (!tableRange) continue;

@@ -134,7 +134,22 @@
 
 ## 7. 시험 결과
 
-(구현 담당이 적는다: 돌린 게이트와 결과)
+구현 담당 `coord-rolesagrade-impl-1c8b89de`(2026-12-05). 바꾼 것: `tools/ci/roles-check.mjs`(A0~A11), `tools/ci/README.md` roles-check 행. 시험 파일은 고치지 않았고 시험 이의는 없다.
+
+구현 요지: 커밋 머리의 `author` 줄에서 작성 시각을 읽고(A1), `--base`의 `docs/lanes/coord.md`에서 펜스 밖 적용 시각 줄을 읽는다(A0, 펜스 판별은 제목 읽기와 같은 도우미 `unfenced`). 새 묶음의 커밋만 `Batch-Grade`·`Review-Of` 꼴을 보고(A2·A4, `Batch-Order`와 같은 꼴의 도우미 `oneOf`), A 묶음만 리뷰 종류(A5), 하위 절 견주기(A6, `sectionText`에 '리뷰' 아래 ### 하위 절 읽기를 더함), 시험 고정 줄 바꾸기(A8ⓒ), A7~A10(`checkGradeA`), A11(`gradePlanProblems`)을 본다. 적용 시각 줄이 없거나 새 묶음이 아니면 지나는 길이 지금과 같다.
+
+1. 새 시험: `node --test --test-name-pattern "RC-1(0[6-9]|1[0-9]|2[0-9]) " tools/ci/roles-check.test.mjs` — 21개 모두 통과(실패 0). 첫 실행에서 RC-115 하나가 까닭 글의 조사(`test·impl가` → `test·impl이`)로 실패해 고친 뒤 다시 돌렸다. 맨 끝 판(머리 주석의 끝 코드 2 줄만 더 고침)으로 한 번 더 돌린 결과는 아래 '맨 끝 판 다시 돌림'.
+2. 전체: `node --test tools/ci/roles-check.test.mjs` — 126개 모두 통과(실패 0, 건너뜀 0), 1996초(약 33분, 2026-12-05T04:11~04:45+09:00). 기존 RC-01~RC-105는 시험 파일을 고치지 않고 통과했다.
+3. `node --check tools/ci/roles-check.mjs` 통과. `python tools/doc-check/check_all.py` — 오류 0, 경고 14(모두 이 묶음 밖의 기존 경고).
+4. 실제 범위 회귀 18쌍(`node tools/ci/roles-check.mjs --base <b> --head <h>`). 기준 커밋마다 `docs/lanes/coord.md`에 적용 시각 줄(`2026-11-23T16:20+09:00`)이 있어 A 규칙이 켜진다. 15쌍은 끝 코드 0, 3쌍은 새로 1이다. 바꾸기 전 판(`HEAD:tools/ci/roles-check.mjs`의 임시 사본, 돌린 뒤 지움)과 출력을 견주면 15쌍은 묶음 줄 종류가 `코드(A)`로 바뀐 F-09-9(`e5d78f4c6..69ed5e79d`)·PRF-175-FIX(`dfb624bb4..4c43f4805`) 말고 글자까지 같고, 3쌍은 새 실패 줄·종류 이름·통과 줄 없음만 다르다. 진행 중 기능(첫 plan이 적용 시각 앞)은 새로 막힌 것이 없다. 새로 막힌 묶음은 모두 첫 plan이 2026-12-04이고 `Batch-Grade`를 단 묶음이다.
+   - `Batch-Grade` 꼬리말(`git log --grep='^Batch-Grade:' d1ed02263..2f68c0374`): F-09-9 `e2d3ecfa7`(A, 통과), F-06-4 `f3b202314`(A), PRF-175 `52e18a614`(A, 시험만 묶음), PRF-175-FIX `c51881a58`(A, 통과), F-02-5-close `22479e740`(A), F-03-7-demo `c900317ca`(B). 그 밖의 묶음은 꼬리말이 없어 지금처럼 본다.
+   - `dfb624bb4..4c43f4805` 끝 코드 1. F-06-4(첫 plan 2026-12-04T08:04+09:00): A6 `[구성]` 셋 — 구현 리뷰 다시 보기 커밋 `d4a74e411`·`ae34a1bbc`·`a39b9867e`가 `#### 다시 보기`를 '구현 리뷰'의 형제 절 `### 판정` 아래에 적어 '구현 리뷰' 하위 절이 바뀌지 않았다(ADR-0381 결정 3은 판정·다시 보기를 '구현 리뷰' 하위 절 안에 둔다). 그래서 A8ⓑ `[차례]`(마지막 코드 고침 `607f39822` 뒤에 센 구현 리뷰 없음). A8ⓐ `[차례]` `fd02d79bb` — 구현 커밋 `8c16a4796`·`212995805`는 작성 시각이 10:43·11:28로 구현 리뷰(11:43)보다 앞이지만 다시 쌓여(커밋 시각 16:30) 범위 차례로는 첫 구현 리뷰 뒤다(§2 A8은 범위 차례로 본다). A9 `[차례]` 다섯 — 첫 센 구현 리뷰 뒤의 impl 커밋(위 둘과 `e880e939b`·`7f0717177`·`607f39822`) 본문에 `IR-NN 시험 없음:` 줄이 없다. PRF-175(시험만 묶음): A3 `[구성]`(결정 1: 시험만 기능에는 `Batch-Grade`를 달지 않는다).
+   - `77cc34881..21ca2a7e1` 끝 코드 1. F-02-5-close(첫 plan 2026-12-04T17:03+09:00): review 커밋 넷(`e3203508a`·`33f7a97eb`·`91070e40a`·`9046b082b`)에 `Review-Of`가 없어 A5 `[꼬리말]` 넷, 그래서 센 시험 리뷰·구현 리뷰가 없어 A8ⓒ `[차례]`(`898843a77`)·A7 `[구성]`, 계획 파일에 `### 시험 리뷰`·`### 구현 리뷰`가 없어 A11 `[계획 파일]` 둘.
+   - `c0efcfdcc..2f68c0374` 끝 코드 1. F-03-7-demo plan `c900317ca`의 `Batch-Grade: B` — A2 `[꼬리말]` 한 줄(결정 4: B·C 값은 두지 않는다). 등급을 바르게 밝히지 않았으므로 A 묶음이 아니고 나머지는 지금처럼 통과한다.
+   - 판단: 세 범위 모두 §2 규칙대로면 막히는 것이 맞다(규칙을 느슨하게 하지 않았다). 도구가 생기기 전에 감독 손 확인으로 합친 묶음이라 감독에게 보고한다. 앞으로 같은 꼴(판정·다시 보기를 `### 구현 리뷰` 밖의 ### 절에 둠, 다시 쌓기로 구현 커밋이 구현 리뷰 뒤로 감, `Review-Of` 빠짐, `Batch-Grade: B`, 시험만 묶음의 `Batch-Grade`)은 막힌다.
+5. `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`(origin/develop `7a7589335`, 이 묶음 impl 커밋 전) — 끝 코드 1, 바꾸기 전 판과 출력이 글자까지 같다: `[구성] FIX-roles-agrade - 코드 묶음에 impl 커밋이 없다`, `[구성] FIX-roles-docs - 코드 묶음에 test·review·impl 커밋이 없다`, `[계획 파일] FIX-roles-docs - docs/review/plans/FIX-roles-docs.md에 '실패 확인' 절(## 또는 ###)이 없다`(FIX-roles-docs는 아직 doc 커밋이 없어 코드 묶음으로 갈린다). FIX-roles-agrade는 첫 plan `cf41d14db`가 2026-11-23T20:42+09:00이라 새 묶음이지만 `Batch-Grade`가 없어 A 묶음이 아니고, 리뷰 커밋의 `Review-Of: test`는 바른 꼴이라 A4 줄이 없다.
+
+맨 끝 판 다시 돌림: 전체 실행 뒤 머리 주석의 끝 코드 2 설명 한 줄(적용 시각 줄 오류)만 고쳤다(동작 같음). 그 판으로 `node --check` 통과, 게이트 1의 21개 모두 통과(205초, 2026-12-05T04:45~04:48+09:00).
 
 ## 8. 담당 표
 
@@ -143,6 +158,7 @@
 | plan | coord-rolesagrade-plan-63d1e260 | claude-opus-5-5 | 2026-11-23T20:30+09:00 | 2026-11-23T20:50+09:00 |
 | test | coord-rolesagrade-test-176210d1 | claude-opus-5-5 | 2026-12-05T02:29+09:00 | 2026-12-05T03:59+09:00 |
 | review | coord-rolesagrade-review-7e05897b | claude-opus-5-5 | 2026-12-05T03:14+09:00 | 2026-12-05T04:03+09:00 |
+| impl | coord-rolesagrade-impl-1c8b89de | claude-opus-5-5 | 2026-12-05T04:03+09:00 | 2026-12-05T04:50+09:00 |
 
 ## 9. 하지 않는 것과 다음 문서 고침
 
