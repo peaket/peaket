@@ -23,10 +23,6 @@ const PHONE = { width: 375, height: 812 };
 // 사건을 기다리는 한도. 기준 트리(처리기 없음)에서 실패가 오래 걸리지 않게 짧게 둔다(계획 §16.6 2)
 const DOWNLOAD_WAIT = 20_000;
 const CHOOSER_WAIT = 10_000;
-// 내려받은 전체 프리셋 파일(스포츠, 사건 약 32만 건)을 연 재생 화면은 뜨는 데 오래 걸린다. 이 PC Chromium에서 약 36초였고
-// 교차 필터의 기기 묶음 체크 상자가 약 7만 5천 개였다(2026-12-04, 임시 구현으로 잼). 걸린 시간은 판정하지 않는다(성능은 FX-T5, F-04-18).
-// 기능 확인(그 파일이 그 화면으로 열림)만 보려고 LCH-220 ⑧ 한 곳의 기다림만 늘린다
-const HEAVY_REPLAY_WAIT = 180_000;
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const CASE_ID = '11111111-1111-7111-8111-111111111111';
 const EXPORT_ID = '22222222-2222-7222-8222-222222222222';
@@ -120,6 +116,7 @@ function nodeJob(job) {
         summary: summary(range),
         summarySection1: summary({ ...range, sections: [1] }),
         seats: tb.seatLegend().map((item) => [item.label, state.filter((v) => v === item.state).length]),
+        deviceGroups: new Set(session.columns.device_group).size,
       };
     }
     if (job.kind === 'operating') {
@@ -222,13 +219,10 @@ async function expectFileInputCleared(page) {
 
 const cellsOf = (table) => table.locator('tbody tr').evaluateAll((rows) => rows.map((row) => Array.from(row.cells, (cell) => (cell.textContent ?? '').trim())));
 
-/**
- * 재생 화면이 열렸다. 정적 보드에도 같은 제목이 있으므로 정적 보드에 없는 재생 위치 슬라이더를 먼저 본다.
- * @param {{ timeout?: number }} [opts] 전체 프리셋 파일처럼 무거운 파일은 화면이 뜨는 데 오래 걸린다(아래 HEAVY_REPLAY_WAIT)
- */
-async function expectReplayScreen(page, { timeout } = {}) {
+/** 재생 화면이 열렸다. 정적 보드에도 같은 제목이 있으므로 정적 보드에 없는 재생 위치 슬라이더를 먼저 본다 */
+async function expectReplayScreen(page) {
   const main = page.locator('main#main');
-  await expect(main.getByRole('slider', { name: '재생 위치' })).toBeVisible({ timeout });
+  await expect(main.getByRole('slider', { name: '재생 위치' })).toBeVisible();
   for (const name of REPLAY_HEADINGS) await expect(main.getByRole('heading', { name, exact: true })).toBeVisible();
 }
 
@@ -249,11 +243,11 @@ async function expectRejected(page, reason) {
 }
 
 /** 재생 위치에 초점을 두고 Space로 멈춘다(처음은 재생 중, 계획 §16.4 FX-T8 ⑤) */
-async function pause(page, { timeout } = {}) {
+async function pause(page) {
   const slider = page.getByRole('slider', { name: '재생 위치' });
   await slider.focus();
   await page.keyboard.press('Space');
-  await expect(page.getByRole('region', { name: '타임라인' }).getByRole('button', { name: '재생', exact: true })).toBeVisible({ timeout });
+  await expect(page.getByRole('region', { name: '타임라인' }).getByRole('button', { name: '재생', exact: true })).toBeVisible();
   return slider;
 }
 
@@ -312,8 +306,6 @@ test('LCH-220 ⑦ 데스크톱·태블릿 배치에서 [이 시나리오 내려�
 });
 
 test('LCH-220 ⑧ 내려받은 파일을 [파일 불러오기]로 주면 그 파일을 재생 화면으로 열고 합성 원천 문구만 보인다', async ({ page }, testInfo) => {
-  // 전체 프리셋 파일을 연 재생 화면이 무거워(HEAVY_REPLAY_WAIT) 임시 구현의 WebKit 한 번이 4분이었다. 이 시험만 한도를 늘린다
-  test.setTimeout(600_000);
   await page.goto(at({ state: '스포츠 플레이오프 오픈' }));
   await page.getByLabel('시드', { exact: true }).fill('fx-220');
   const file = await download(page);
@@ -322,9 +314,10 @@ test('LCH-220 ⑧ 내려받은 파일을 [파일 불러오기]로 주면 그 파
   await file.saveAs(saved);
 
   await choose(page, saved);
-  await expectReplayScreen(page, { timeout: HEAVY_REPLAY_WAIT });
+  // 기다림은 다른 시험과 같다(설정의 expect 30초·시험 한도 300초, 계획 §16.12 2)
+  await expectReplayScreen(page);
   // 재생을 멈춰 프레임마다 다시 그리는 일을 멈춘 뒤 본다(재생 중인 전체 프리셋 화면은 조작 반응이 느리다)
-  await pause(page, { timeout: HEAVY_REPLAY_WAIT });
+  await pause(page);
   const main = page.locator('main#main');
   await expect(main.getByText(BOT_RULE_NOTICE, { exact: true })).toBeVisible();
   // 조사 원천 문구(POL-046)와 기준선 칸은 합성 화면에 없다(정본 §2.1)
@@ -399,6 +392,22 @@ test('LCH-220 ⑪ 운영 화면의 연구 원천 재생에는 조사 원천 기�
   // 조사 원천 문구(POL-046)와 기준선 칸은 연구 화면에 없다(정본 §2.1)
   await expect(page.getByText('POL-046')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '단계별 시간 대 정상 기준선' })).toHaveCount(0);
+});
+
+// D5 재현(계획 §16.12 1): 정본 §2.1 교차 필터 차원(구역·결과·사건 종류·봇 등급·네트워크 유형·묶음)에 기기 묶음은 없다.
+// 기기 묶음은 후보 패널의 '기기 묶음 목록'이다. 걸린 시간으로 판정하지 않는다
+test('LCH-220 ⑫ 재생 화면의 교차 필터에는 기기 묶음 체크 상자가 없다', async ({ page }, testInfo) => {
+  const files = smallFiles(testInfo);
+  expect(files.view.deviceGroups, '파일에 서로 다른 기기 묶음이 둘 이상 있어야 비교가 뜻이 있다').toBeGreaterThanOrEqual(2);
+  await page.goto('/');
+  await choose(page, files.small);
+  await expectReplayScreen(page);
+
+  const filters = page.getByRole('region', { name: '교차 필터' });
+  // 대조군: 합성 원천의 네트워크 유형 차원은 같은 칸에 있다
+  await expect(filters.getByRole('group', { name: '네트워크 유형' })).toBeVisible();
+  await expect(filters.getByText('기기 묶음', { exact: true }), "교차 필터에 범례 '기기 묶음'이 있다").toHaveCount(0);
+  await expect(filters.getByRole('checkbox', { name: /^기기 / }), "교차 필터에 '기기 …' 체크 상자가 있다").toHaveCount(0);
 });
 
 test('FX-T8 ⑤ 불러온 재생 화면의 타임라인은 키보드로 재생·일시정지·되감기·구간 고르기·지우기가 되고 값이 정확하다', async ({ page }, testInfo) => {
