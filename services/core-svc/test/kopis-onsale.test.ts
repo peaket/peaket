@@ -194,7 +194,10 @@ describe('R-T16 ⑦ 재전송의 온세일 미루기', () => {
     await h.ledger.reconcile(D, [totals(EVENT_C)]);
     h.gateway.down = true;
     await h.runAt('2026-12-02T10:00');
-    expect((await h.store.rows()).map((r) => r.status)).toEqual(['RETRYING', 'RETRYING', 'RETRYING']);
+    // 같은 날 다시 보낼 날짜가 둘이면 오래된 쪽(D0 = N−2)은 하루 넘김 경계(D0+2 00:00 KST = 12-02 00:00)가 이미 지나 FAILED다(⑤ 규칙, ADR-0433 결정 5).
+    // FAILED도 다시 보내는 '시도한 적 있는 날'이라 미루기 대상인 것은 같다(시험 이의, 구현 담당)
+    const statuses = async () => (await h.store.rows()).map((r) => `${r.reportDate}/${r.eventId}/${r.status}`).sort();
+    expect(await statuses()).toEqual([`${D0}/${EVENT_A}/FAILED`, `${D0}/${EVENT_B}/FAILED`, `${D}/${EVENT_C}/RETRYING`]);
     h.gateway.down = false;
     h.gateway.sent.length = 0;
     h.onsale.opens = [{ eventId: ONSALE_EVENT, opensAtMs: O, scale: 'LARGE' }];
@@ -211,6 +214,8 @@ describe('R-T16 ⑦ 재전송의 온세일 미루기', () => {
     expect(result).toMatchObject({ deferred: true, sent: 2, failed: 0 });
     const rows = await h.store.rows();
     expect(rows.find((r) => r.eventId === EVENT_C)).toMatchObject({ reportDate: D, status: 'RETRYING', onsaleDeferredSince: new Date(kst('2026-12-02T19:50')) });
+    // 시작한 D0 묶음은 두 회차 모두 끝냈고(FAILED → SENT), 다음 날짜 D 묶음은 시작하지 않았다
+    expect(await statuses()).toEqual([`${D0}/${EVENT_A}/SENT`, `${D0}/${EVENT_B}/SENT`, `${D}/${EVENT_C}/RETRYING`]);
   });
 
   test('R-T16 ⑦ 일정을 읽지 못하면 마지막으로 읽은 목록으로 미루고 SEV3 로그를 남긴다', async () => {
