@@ -162,37 +162,49 @@ describe('F-06-5 ⑭ 문의 건 상세의 문의 기록', () => {
     const back = await s.h.get(me, caseId);
     expect((back.body.messages as unknown[] | undefined)?.length).toBe(4);
   });
-  test('F-06-5 ⑭ 세부 9 core 기록 줄의 열거가 UNSPECIFIED·모르는 값이거나 시각이 없어도 상세는 200이고, 실린 줄은 모두 계약 열거(authorKind·kind)와 그에 맞는 authorDisplay·시각 글자를 갖는다', async () => {
-    // 줄을 버릴지 정한 값으로 바꿀지는 정본에 없어 시험 이의 2로 올렸다. 이 시험은 어느 쪽이든 계약(openapi InquiryMessage 열거) 밖 값이 나가지 않는 것만 본다
+  test('F-06-5 ⑭ 세부 9 core 기록 줄의 author_kind·kind가 UNSPECIFIED·모르는 값이거나 created_at·message_id가 빈 줄은 내보내지 않고 정상 줄만 차례대로 실으며, 내용·계정 없는 경고 한 줄을 남긴다', async () => {
+    // 시험 이의 2 감독 결정 ①(2026-12-04): 계약 열거(openapi InquiryMessage)로 나타낼 수 없는 원천의 계약 위반 줄은 버린다.
+    // 기본값으로 바꾸면 팬 글이 담당자·시스템 글로 보여 가림 판단이 틀어진다. 경고는 이벤트 이름과 건 ID·까닭 칸만이다
+    const DROPPED = ['작성자 없는 줄 본문', '종류 없는 줄 본문', '모르는 값 줄 본문', '시각 없는 줄 본문', '아이디 없는 줄 본문'];
     s.stub.set('GetInquiryRecord', {
       value: {
         ...RECORD,
         messages: [
-          { message_id: 'msg-ok', author_kind: 'INQUIRY_AUTHOR_KIND_FAN', kind: 'INQUIRY_MESSAGE_KIND_MESSAGE', body: '배송 예정일이 궁금합니다.', created_at: tsOf(AT[0]) },
-          { message_id: 'msg-u1', author_kind: 'INQUIRY_AUTHOR_KIND_UNSPECIFIED', kind: 'INQUIRY_MESSAGE_KIND_ANSWER', body: '작성자 없음', created_at: tsOf(AT[1]) },
-          { message_id: 'msg-u2', author_kind: 'INQUIRY_AUTHOR_KIND_AGENT', kind: 'INQUIRY_MESSAGE_KIND_UNSPECIFIED', body: '종류 없음', created_at: tsOf(AT[2]) },
-          { message_id: 'msg-u3', author_kind: 7, kind: 9, body: '모르는 값', created_at: tsOf(AT[3]) },
-          { message_id: 'msg-u4', author_kind: 'INQUIRY_AUTHOR_KIND_FAN', kind: 'INQUIRY_MESSAGE_KIND_MESSAGE', body: '시각 없음' },
+          { message_id: 'msg-ok1', author_kind: 'INQUIRY_AUTHOR_KIND_FAN', kind: 'INQUIRY_MESSAGE_KIND_MESSAGE', body: '배송 예정일이 궁금합니다.', created_at: tsOf(AT[0]) },
+          { message_id: 'msg-u1', author_kind: 'INQUIRY_AUTHOR_KIND_UNSPECIFIED', kind: 'INQUIRY_MESSAGE_KIND_ANSWER', body: DROPPED[0], created_at: tsOf(AT[0]) },
+          { message_id: 'msg-ok2', author_kind: 'INQUIRY_AUTHOR_KIND_AGENT', kind: 'INQUIRY_MESSAGE_KIND_PROGRESS', body: '판매자에게 확인 중입니다.', created_at: tsOf(AT[1]) },
+          { message_id: 'msg-u2', author_kind: 'INQUIRY_AUTHOR_KIND_AGENT', kind: 'INQUIRY_MESSAGE_KIND_UNSPECIFIED', body: DROPPED[1], created_at: tsOf(AT[1]) },
+          // 열거에 없는 번호(proto3 열린 열거라 그대로 실려 온다)
+          { message_id: 'msg-u3', author_kind: 7, kind: 9, body: DROPPED[2], created_at: tsOf(AT[2]) },
+          { message_id: 'msg-ok3', author_kind: 'INQUIRY_AUTHOR_KIND_SYSTEM', kind: 'INQUIRY_MESSAGE_KIND_PROGRESS', body: '답변 뒤 14일 동안 추가 문의가 없으면 닫습니다.', created_at: tsOf(AT[2]) },
+          { message_id: 'msg-u4', author_kind: 'INQUIRY_AUTHOR_KIND_FAN', kind: 'INQUIRY_MESSAGE_KIND_MESSAGE', body: DROPPED[3] },
+          { message_id: '', author_kind: 'INQUIRY_AUTHOR_KIND_FAN', kind: 'INQUIRY_MESSAGE_KIND_MESSAGE', body: DROPPED[4], created_at: tsOf(AT[3]) },
         ],
       },
     });
     const caseId = await openInquiry();
-    const r = await s.h.svc.http.inject({ method: 'GET', url: `/v1/ops/cases/${caseId}`, headers: s.h.as('cs_agent') });
+    const me = s.h.as('cs_agent');
+    const r = await s.h.svc.http.inject({ method: 'GET', url: `/v1/ops/cases/${caseId}`, headers: me });
     expect(r.statusCode).toBe(200);
-    const body = JSON.parse(r.payload) as { messages?: Array<Record<string, unknown>> };
-    expect(Array.isArray(body.messages)).toBe(true);
-    const lines = body.messages ?? [];
-    expect(lines.find((m) => m.messageId === 'msg-ok')).toEqual({ messageId: 'msg-ok', authorKind: 'FAN', authorDisplay: '팬', kind: 'MESSAGE', body: '배송 예정일이 궁금합니다.', createdAt: AT[0] });
-    const display: Record<string, string> = { FAN: '팬', AGENT: '피켓 고객센터', SYSTEM: '피켓' };
-    for (const m of lines) {
-      const where = String(m.messageId);
-      expect(Object.keys(m).sort(), where).toEqual(['authorDisplay', 'authorKind', 'body', 'createdAt', 'kind', 'messageId']);
-      expect(['FAN', 'AGENT', 'SYSTEM'], where).toContain(m.authorKind);
-      expect(['MESSAGE', 'PROGRESS', 'ANSWER'], where).toContain(m.kind);
-      expect(m.authorDisplay, where).toBe(display[String(m.authorKind)]);
-      expect(typeof m.messageId === 'string' && m.messageId.length > 0, where).toBe(true);
-      expect(typeof m.createdAt === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/.test(m.createdAt), where).toBe(true);
-    }
-    expect(r.payload).not.toContain('UNSPECIFIED');
+    const body = JSON.parse(r.payload) as { messages?: unknown };
+    // 정상 줄만, core가 준 차례 그대로
+    expect(body.messages).toEqual([
+      { messageId: 'msg-ok1', authorKind: 'FAN', authorDisplay: '팬', kind: 'MESSAGE', body: '배송 예정일이 궁금합니다.', createdAt: AT[0] },
+      { messageId: 'msg-ok2', authorKind: 'AGENT', authorDisplay: '피켓 고객센터', kind: 'PROGRESS', body: '판매자에게 확인 중입니다.', createdAt: AT[1] },
+      { messageId: 'msg-ok3', authorKind: 'SYSTEM', authorDisplay: '피켓', kind: 'PROGRESS', body: '답변 뒤 14일 동안 추가 문의가 없으면 닫습니다.', createdAt: AT[2] },
+    ]);
+    for (const hidden of [...DROPPED, 'msg-u1', 'msg-u2', 'msg-u3', 'msg-u4', 'UNSPECIFIED']) expect(r.payload).not.toContain(hidden);
+
+    // 경고: 이 읽기에서 그 건의 warn 줄은 하나이고(못 읽음 경고와 다른 이벤트), 칸은 event·caseId·까닭(reason)과 로그 공통 칸뿐이다
+    const warns = s.h.logs.lines().filter((l) => l.level === 'warn' && l.caseId === caseId);
+    expect(warns).toHaveLength(1);
+    const w = warns[0]!;
+    expect(typeof w.event === 'string' && w.event.length > 0 && w.event !== 'cs-case-inquiry-record-unavailable', String(w.event)).toBe(true);
+    expect(w).toHaveProperty('reason');
+    const COMMON = new Set(['level', 'ts', 'msg', 'service', 'env', 'version', 'az', 'pod', 'traceId', 'spanId']);
+    expect(Object.keys(w).filter((k) => !COMMON.has(k)).sort()).toEqual(['caseId', 'event', 'reason']);
+    const text = JSON.stringify(w);
+    for (const hidden of [...DROPPED, '배송 예정일', ACCOUNT_ID, me['x-user-id']!, INQUIRY_ID]) expect(text).not.toContain(hidden);
+    expect(unavailableLines()).toHaveLength(0);
   });
 });
