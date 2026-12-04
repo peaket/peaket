@@ -75,8 +75,22 @@
 |---|---|---|---|---|
 | plan | claude-wave3-small-ops080-plan | claude-sonnet-5-5 | 2026-12-05 | 2026-12-05 |
 | test | claude-wave3-small-ops080-test | claude-opus-5-5 | 2026-12-05 | 2026-12-05 |
-| review | 예정 | 예정 | | |
+| review | claude-wave3-small-ops080-review | claude-sonnet-5-5 | 2026-12-05 | 2026-12-05 |
 | impl | 예정 | 예정 | | |
 
 ## 리뷰
 
+### 시험 리뷰
+
+**판정: 고칠 것 있음**(높음 0, 중간 3, 낮음 3). 시험 ⑥①~③은 완료 정의의 정적 부분을 대체로 올바른 이유로 지킨다. 중간 셋(TR-01~03)을 시험 담당이 반영하면 시험 고정이다. `node --test tools/ci/f01-9-t3.test.mjs` 재실행: 7개 중 통과 4(Loki 둘·Grafana·보존)·실패 3(⑥①~③, 각자 새 단언 때문)으로 담당 기록과 같다. 새 키 자리는 `tempo-distributed-4.4.0` values.yaml과 `_pod.tpl`·`configmap-tempo.yaml`을 읽어 대조했다. `ingest.kafka.address·topic`, `liveStore`·`blockBuilder`·`backendScheduler.config.provider.compaction.compaction.block_retention`, `metricsGenerator.config.storage.path·remote_write`, `streamOverHTTPEnabled`, `reportingEnabled`, `overrides.defaults`는 모두 실제 자리와 맞고, 정본 `config.yaml`의 값(`tempo-ingest`·336h·`/var/tempo/generator/wal`·처리기 둘·`reporting_enabled false`)과 단언이 일치한다. 차트 기본값(`tempo-traces`·48h·`/var/tempo/wal`·false·true)이 남으면 실제로 실패한다.
+
+- **TR-01 (중간) `defaults.*` 자리를 못 받아 올바른 구현이 실패할 수 있다.** 4.4.0 차트는 `defaults.nodeSelector`·`defaults.tolerations`·`defaults.extraEnv`·`defaults.extraArgs`·`defaults.priorityClassName`을 부품 공통값으로 읽는다(`_pod.tpl` 37·115·145·240·245줄, 부품 값 > defaults > global 순). ⑥③은 `values[part].nodeSelector/tolerations`와 `global.extraEnv + 부품 extraEnv`, `global.priorityClassName`, `global.extraArgs`만 본다. 구현이 `defaults`에 한 번만 적으면(깔끔한 길) 거짓 실패한다. 반대로 부품이나 `defaults`가 priorityClass를 덮어 `peaket-addon`이 아니게 돼도 못 잡는다. 어떻게: 부품별 '실제 값'을 `coalesce(부품, defaults, global)` 규칙(env는 `global+defaults+부품` 이음, args는 `global+defaults+부품`, priorityClass는 `부품 > defaults > global`)으로 계산하는 작은 헬퍼로 바꾼다.
+- **TR-02 (중간) Kafka 주소를 `tempo.structuredConfig`에만 적어도 통과한다.** 차트는 `ingest:` 설정 블록을 `{{ with .Values.ingest.kafka.address }}`로만 그리고, `liveStore`·`blockBuilder` 주석도 'Requires ingest.kafka.address'다(`values.yaml` 1155·1254, `configmap-tempo.yaml` 2435줄). `effective()`가 structuredConfig 값을 우선하므로 차트 키가 비어도 단언이 통과한다. 어떻게: `ingest.kafka.address`는 차트 키 `values.ingest.kafka.address`를 직접 단언한다(topic은 지금 방식 유지).
+- **TR-03 (중간) 복제 수와 파티션 수의 일치를 안 본다.** 차트 주석: `blockBuilder`·`liveStore` 복제 수는 `ingest.kafka.auto_create_topic_default_partitions`(기본 3)와 같아야 한다. 정본에 값이 없어 단언하지 않은 것은 이해하나, 구현이 어느 한쪽만 바꾸면 소비되지 않는 파티션이나 놀고 있는 복제가 생겨도 초록이다. 어떻게: 정본 값 대신 '관계'를 단언한다. 실제 파티션 수(structuredConfig 또는 차트 키, 기본 3)와 두 부품의 실제 `replicas`(기본 3)가 같다.
+- **TR-04 (낮음) `deprecated` 전면 금지(⑥②)가 정당한 이력 주석도 막는다.** `/deprecated/i`는 '옛 차트는 deprecated여서 교체했다' 같은 이유 주석도 실패시킨다. 계획 완료 정의('deprecated 차트 문장이 남지 않는다')와는 맞으나 의도를 한 줄로 시험 메시지에 적거나, 막을 것을 '이 차트가 deprecated'라는 문장 꼴로 좁히면 구현이 덜 휘둘린다. 선택.
+- **TR-05 (낮음) Kafka 환경 변수 단언 범위.** distributor·blockBuilder·liveStore·metricsGenerator만 본다. 같은 설정 파일을 expand-env로 펼치는 querier·queryFrontend·backendScheduler·backendWorker는 빈 주소로 펼쳐져도 문제가 없다는 근거가 시험에 없다. 작성자 의도(소비·생산 부품만)는 합리적이므로 이유를 주석 한 줄로 남긴다.
+- **TR-06 (낮음) 문서 쪽 옛 판 언급은 시험이 지키지 않는다.** `docs/runbooks/RB-09.md` 23줄이 `grafana/tempo-distributed 1.61.3`을 적는다(계획 범위 4). ⑥②가 application·values 두 파일만 본다. 필요하면 RB-09와 `F-01-9.md`를 ⑥② 검사 대상에 넣거나, impl 점검 항목으로 남긴다.
+
+**지운 옛 1.61.3 시험이 지키던 성질**: 잃은 것은 없다. 수신 OTLP 둘·S3 백엔드·버킷·리전·보존 336h·stream_over_http·원격 쓰기·처리기·priorityClass·expand-env·부품별 관측 풀이 모두 새 키로 옮겨졌고 usage_report·메트릭 생성기 경로·부품 toleration·부품 켬 여부가 더해졌다. 옛 `compactor.replicas 1`은 새 구조에 대응이 없다(TR-03). Application 공통 단언(project·destination·자동 동기화·values ref)은 `application()` 헬퍼로 그대로다.
+
+**작성자 '리뷰가 볼 점' 셋**: ① 보존 이중 기재(worker 쪽 structuredConfig와 scheduler 쪽)는 차트가 worker 보존을 scheduler 값에서 만들므로(`configmap-tempo.yaml` 2247줄) 지금 단언(둘 다 336h, worker 미기재면 scheduler 값)이 맞고 허용한다. ② 환경 변수는 global·부품 양쪽 허용이 맞으나 `defaults.extraEnv`가 빠졌다(TR-01), 부품 범위는 TR-05. ③ 복제 수 미단언은 TR-03으로 관계 단언을 권한다.
