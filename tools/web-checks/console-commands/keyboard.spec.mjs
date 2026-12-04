@@ -47,6 +47,28 @@ const singleKeySwitch = (page) => page.getByRole('switch', { name: '한 글자 �
 /** 키 처리 뒤 화면이 두 번 그려질 때까지(고정 시간 대신) */
 const settle = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))));
 
+/** 콘솔 셸이 문서를 열 때마다 한 번 부르는 경보 목록 요청(ConsoleLayout → startLive → GET /v1/ops/alerts) */
+const isAlertsList = (req) => req.method() === 'GET' && new URL(req.url()).pathname === '/v1/ops/alerts';
+
+/**
+ * 화면을 옮기거나 새로 읽고(go), 새 문서의 경보 목록 요청이 끝날 때까지 기다린다(F-03-7-close 시험 이의, 2026-12-04).
+ * 그 요청이 끝나기 전에 시험이 다음 goto·reload로 옮기면 WebKit은 취소된 요청('Load request cancelled')을
+ * 'Fetch API cannot load … due to access control checks.' 오류로 남기고 Playwright가 pageerror로 넘긴다(콘솔은 그 실패를 삼키고 화면엔 아무것도 없다).
+ * 그 보고를 걸러 세면 진짜 CORS 오류까지 가릴 수 있어, 오류 기록은 그대로 두고 이동 쪽에서 요청이 끝나기를 기다린다(고정 시간 없이 requestfinished로).
+ * 기다림은 이동 전에 걸어 두어 이동 중에 끝난 요청도 놓치지 않는다. 이 파일의 모든 이동이 이 도우미를 지나므로 다음 이동 때 앞 문서의 요청은 늘 끝나 있다.
+ */
+async function navigateSettled(page, go) {
+  const alertsDone = page.waitForEvent('requestfinished', { predicate: isAlertsList, timeout: API_TIMEOUT });
+  try {
+    await go();
+  } catch (e) {
+    // 이동 자체가 실패하면 그 실패만 알린다(남은 기다림이 뒤늦게 처리 안 된 거부로 새지 않게)
+    alertsDone.catch(() => undefined);
+    throw e;
+  }
+  await alertsDone;
+}
+
 /** 초점을 조작 요소 밖(문서 본문)으로 둔다 */
 async function focusBody(page) {
   await page.evaluate(() => {
@@ -73,7 +95,7 @@ async function expectOpensFromBody(page) {
 
 /** /me의 스위치로 켜거나 끈다(사용자 동작) */
 async function setSingleKey(page, on) {
-  await page.goto(`${status.previewUrl}/me`);
+  await navigateSettled(page, () => page.goto(`${status.previewUrl}/me`));
   const sw = singleKeySwitch(page);
   await expect(sw).toBeVisible({ timeout: API_TIMEOUT });
   if (on) await sw.check();
@@ -82,7 +104,7 @@ async function setSingleKey(page, on) {
 }
 
 async function openCommandsScreen(page) {
-  await page.goto(`${status.previewUrl}/commands?event=${randomUUID()}`);
+  await navigateSettled(page, () => page.goto(`${status.previewUrl}/commands?event=${randomUUID()}`));
   await expect(catalog(page)).toBeVisible({ timeout: API_TIMEOUT });
   await expect(commandList(page)).toBeVisible();
 }
@@ -110,8 +132,11 @@ test.beforeAll(async ({ browser }) => {
   const page = await context.newPage();
   const errors = track(page);
   if (status.https) {
-    await page.goto(`${status.stageUrl}/stage/login?account=commander&next=/dashboard`);
-    await page.waitForURL(`${status.previewUrl}/dashboard`, { timeout: API_TIMEOUT });
+    // 자동 로그인 뒤 /dashboard(셸) 문서가 열리므로 그 경보 목록 요청이 끝날 때까지 기다린다
+    await navigateSettled(page, async () => {
+      await page.goto(`${status.stageUrl}/stage/login?account=commander&next=/dashboard`);
+      await page.waitForURL(`${status.previewUrl}/dashboard`, { timeout: API_TIMEOUT });
+    });
   } else {
     await signIn(page, status.accounts.commander, status.previewUrl);
   }
@@ -134,7 +159,7 @@ test('FE-T18 2.1.4 ① 처음 꺼짐: 브라우저 저장소가 빈 새 문맥�
   try {
     const page = await fresh.newPage();
     const errors = track(page);
-    await page.goto(`${status.previewUrl}/dashboard`);
+    await navigateSettled(page, () => page.goto(`${status.previewUrl}/dashboard`));
     await expect(page.locator('main h1')).toBeVisible({ timeout: API_TIMEOUT });
     expect(await page.evaluate((key) => window.localStorage.getItem(key), PREFS_KEY), '시험 전제: 화면 설정 저장 값이 없다').toBeNull();
 
@@ -162,11 +187,11 @@ test('FE-T18 2.1.4 ② /me 스위치로 켜면 저장되어 새로 읽어도 켜
   await setSingleKey(page, true);
   expect(await page.evaluate((key) => window.localStorage.getItem(key), PREFS_KEY), '켠 값이 브라우저 저장소에 없다').not.toBeNull();
   // 저장: 문서를 새로 읽어도(저장소에서 다시 읽음) 켜져 있다
-  await page.reload();
+  await navigateSettled(page, () => page.reload());
   await expect(singleKeySwitch(page)).toBeChecked({ timeout: API_TIMEOUT });
 
   // 다른 화면(새 문서)
-  await page.goto(`${status.previewUrl}/audit`);
+  await navigateSettled(page, () => page.goto(`${status.previewUrl}/audit`));
   await expect(page.locator('main h1')).toBeVisible({ timeout: API_TIMEOUT });
   await expectOpensFromBody(page);
 
@@ -261,12 +286,12 @@ test('FE-T18 2.1.4 ⑥ /me에서 다시 끄면 본문 초점의 ?가 안내를 �
   const { page, errors } = main;
   await setSingleKey(page, true);
   errors.splice(0);
-  await page.goto(`${status.previewUrl}/audit`);
+  await navigateSettled(page, () => page.goto(`${status.previewUrl}/audit`));
   await expect(page.locator('main h1')).toBeVisible({ timeout: API_TIMEOUT });
   await expectOpensFromBody(page);
 
   await setSingleKey(page, false);
-  await page.goto(`${status.previewUrl}/audit`);
+  await navigateSettled(page, () => page.goto(`${status.previewUrl}/audit`));
   await expect(page.locator('main h1')).toBeVisible({ timeout: API_TIMEOUT });
   await focusBody(page);
   await pressQuestion(page);
@@ -290,7 +315,7 @@ test('FE-T18 2.1.4 ⑦ 리플레이 Space는 스위치와 상관없이 플레이
 
   const commands = page.waitForResponse((r) => r.url().includes('/v1/ops/commands?') && r.request().method() === 'GET' && r.status() === 200, { timeout: API_TIMEOUT });
   const checkpoints = page.waitForResponse((r) => r.url().includes('/v1/ops/audit-checkpoints') && r.request().method() === 'GET' && r.status() === 200, { timeout: API_TIMEOUT });
-  await page.goto(`${status.previewUrl}/audit`);
+  await navigateSettled(page, () => page.goto(`${status.previewUrl}/audit`));
   await Promise.all([commands, checkpoints]);
   const replay = page.locator('section[aria-labelledby="replay-h"]');
   const play = replay.getByRole('button', { name: '재생', exact: true });
