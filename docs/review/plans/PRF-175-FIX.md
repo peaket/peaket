@@ -1,0 +1,118 @@
+# 묶음 계획: PRF-175-FIX — 시스템 잘못 환불 이중 승인·티켓 없는 주문의 남은 환급액·EXPIRED 승인 막힘 고침
+
+- 등급 A(돈), 코드 묶음. 시험 먼저(ADR-0372) → 시험 리뷰 → 고정 → 구현 → 구현 리뷰(ADR-0381). 원천은 [PRF-175](PRF-175.md) '넘길 결함' 1~11과 '시험 리뷰' TR-01·TR-02·TR-04다(재현 본문은 그 파일). 정본이 비어 정한 것은 [ADR-0423](../../adr/0423-case-system-refund-one-approval-and-closed-order-refundable.md)(초안, 이 커밋)에 있다. 값은 이 파일에 옮기지 않는다.
+- 마이그레이션: ops·purchase 모두 없다(ADR-0423 '대안'). 새 지표·경보 없음.
+
+## 1. 결함별 판정과 고칠 방향
+
+op = `services/ops-svc/src/modules`, pu = `services/purchase-svc/src/modules`.
+
+| # | 결함(원천) | 판정 | 정본 근거(위치) | 기대 동작 |
+| --- | --- | --- | --- | --- |
+| D1 | 해결된 건에 다시 요청하면 201·승인 둘(넘길 1, 9 (b)(c)) | 결함, 두 종류(`CHARGED_ON_CLOSED_ORDER`·`TICKET_NOT_ISSUED`) | transfer-refund §7.1 첫 구현 '해결된 건은 다시 고치지 못한다', openapi `createOpsCaseTicketReissue` 409 | 409 `case-already-resolved`, purchase 호출·승인 0(ADR-0423 결정 1) |
+| D2 | 동시 두 요청 둘 다 201(넘길 2) | 결함 | 같음, ADR-0400 결정 4 | 201 하나·409 `case-already-resolved` 하나·승인 하나. 승인 ID를 건에서 고정(결정 1) |
+| D3 | 승인 저장 뒤 건 해결 쓰기가 실패하면 다시 누름에 승인 둘(넘길 9 (a), TR-02) | 결함 | transfer-refund §7.2 '승인 ID가 멱등키' | 첫 호출 5xx·승인 1·건 OPEN, 다시 누르면 건을 마저 해결하고 409·승인 그대로 1 |
+| D4 | 티켓 없는 주문은 환급 뒤에도 남은 환급액 그대로(넘길 7) | 결함(코드로 확인). 돈은 payment-svc 원장이 막지만 purchase에 환급 둘·승인 거짓 DONE | ADR-0400 결정 4 '주문 항목 합계 − 이미 환급한 몫', data.md `order_cancellation` 진행 중 유일 | 항목 열쇠로 맞춰 0원, 다른 승인 ID 실행은 409 `approval-refund-conflict`·결제 호출 0(결정 2) |
+| D5 | EXPIRED 닫힌 주문 승인이 `TARGET_CHANGED`(넘길 8, TR-01) | 결함 | payment §2 '닫힌 주문에 과금'(닫힌 셋), transfer-refund §7.2 T10~T12 | `changed`가 FAILED·EXPIRED·COMPENSATED에 `OK`, REFUNDED는 그대로 바뀜(결정 3) |
+| D6 | COMPENSATED 늦은 과금의 남은 환급액(넘길 3) | **이중 출금은 아니다**(까닭은 ADR-0423 맥락 '판정'). 그러나 D4와 같은 거짓 DONE·환급 기록 둘이 생겨 막는다 | ADR-0400 결정 4, payment §2 보상 ③, ADR-0355 결정 3·4 | 남은 환급액 0원 → 건 경로 409 `case-nothing-to-refund`·건 그대로, 실행은 409·결제 호출 0(결정 2) |
+| D7 | cs_lead가 요청해도 `requestedBy.role`이 `cs_agent`(넘길 6) | 단순 버그(감사·보기에 실제와 다른 역할) | transfer-refund §3.2, openapi `createOpsCaseSystemRefund` x-peaket-roles | 건 경로는 실제 역할 `cs_lead`로 남고, 일반 경로의 cs_lead 요청은 그대로 403(결정 4) |
+| D8 | (계획이 찾음) `cancellation-decision`도 해결 상태를 안 보고 REFUND마다 승인을 만듦 | D1·D2와 같은 꼴(같은 파일) | transfer-refund §7.1, openapi `createOpsCaseCancellationDecision` | 해결된 건 409(ticket-svc·purchase 호출 0), REFUND 동시 둘이면 승인 하나 |
+| D9 | 환불 409·404·403 화면 글(넘길 4) | 결함(모든 409가 '이미 해결한 건') | d5 §7.6 SCR-045 상태 표(3428행 머리, '먼저 고친 건' 3436행)와 건 종류 표 3394·3395행에 글 없음 | [가정] 글은 ADR-0423 결정 5. 구현이 상태 표 '먼저 고친 건' 뒤에 '시스템 잘못 환불 거절' 행을 더한다 |
+| D10 | 후보 표 메모리 짝과 운영 짝의 계약(넘길 10, TR-04) | 시험 빈칸(제품 코드 그대로) | ADR-0400 결정 3, 안티패턴 TA-C09 | 같은 계약 시험표를 두 짝에 돌리고 메모리 짝이 운영 짝의 검증을 따른다 |
+| D11 | 연 시각 쓰기 실패 때 열기 실패 지표(넘길 11) | 정본 글과 코드가 갈림(두 종류 같은 동작) | payment §2 175행, ADR-0400 결정 3 | 코드 그대로, 정본 글을 고친다(결정 6). 지표 단언을 되살린다 |
+| - | 사유 길이 단위(넘길 5) | 결함 아님(PRF-175 S-08이 양쪽 경계를 지킴) | openapi 코드 포인트 | 할 일 없음 |
+
+## 2. 손댈 파일(구현 담당)
+
+- **ops**: `op/cases/inbound/ops-cases.controller.ts`(`systemRefund`·`cancellationDecision` 차례와 고정 승인 ID, 실제 역할), 새 `op/cases/domain/case-action-approval.ts`(고정 승인 ID 함수, `compliance/domain/takedown-report.ts`의 UUIDv8 꼴), `op/approvals/application/approval-lifecycle.ts`(`request` 선택 인자, 같은 ID 저장 충돌 → 409 `approval-conflict`), `op/approvals/domain/approval-lifecycle.ts`(건 경로 요청 역할), `op/approvals/adapters/memory-lifecycle-store.ts`(같은 ID `insert`를 던짐, Drizzle 기본 키와 같게), `op/approvals/adapters/service-ports.ts`(`changed`에서 EXPIRED 뺌).
+- **purchase**: `pu/refund/domain/cancellation.ts`(항목 열쇠 함수, `CancellationOrderView.lineNo`), `pu/refund/adapters/db/drizzle-cancellation.ts`(`byOrder`가 줄 번호를 읽고 열쇠로 맞춤, COMPENSATED 0원), `pu/refund/application/approval-refund.ts`(`#createAll`·`allTickets`·`remainingByTicket`이 열쇠를 씀).
+- **화면**: `apps/console-host/src/pages/cs-inbox/model/live.ts`(`errorOf`에 맥락 인자), 그 패널 배선(`cs-inbox/ui/`)이 맥락을 넘김.
+- **계약·정본**: ADR-0423 '결과'의 목록(openapi 두 경로 409 설명 → `pnpm --filter @peaket/contracts gen`·`@peaket/api-client gen` 생성물 함께, transfer-refund §7.1·§7.2, payment §2 153·175행, data.md `order_cancellation.ticket_id`, d5 §7.6).
+- ASVS 추적 표 `docs/security/asvs/transfer-refund.md` v5.0.0-2.3.3·2.3.4(업무 트랜잭션·잠금)·16.2.1(감사 메타데이터)에 걸리고 새 행은 없다. 구현 리뷰가 그 행을 본다.
+
+## 3. 공개 인터페이스
+
+- ops `ApprovalLifecycle.request(input, actor, options?: { approvalId?: string; origin?: 'CASE_ACTION' })`. `approvalId`는 소문자 UUID만, 같은 ID가 이미 있으면 `ProblemError` 409 `approval-conflict`. `origin: 'CASE_ACTION'`이면 `SYSTEM_FAULT_REFUND`의 요청 역할에 `cs_lead`를 더하고 `requesterRole`은 넘긴 역할 그대로.
+- ops HTTP: `POST /v1/ops/cases/{caseId}/system-refund`의 차례는 ADR-0423 결정 1. 마저 해결할 때 결과 메모 `system-refund:{있는 승인의 사유}`. `cancellation-decision`은 종류 검사 뒤 해결된 건 409 `case-already-resolved`, REFUND는 고정 승인 ID.
+- ops `HttpApprovalLifecyclePorts.changed`: 주문 근거 `orderStatus`가 `REFUNDED`·`CANCELED`·`CANCELLED`일 때만 `TARGET_CHANGED`.
+- purchase `DrizzleCancellationOrders.byOrder`: 티켓 없는 항목의 `refundableAmount`는 단가 − 그 항목 열쇠의 VOIDED 아닌 행 합, 주문 COMPENSATED면 모든 항목 0. 티켓 있는 항목은 지금 그대로(재량 면제의 기록용 UUID 행은 깎지 않음).
+- 화면 `errorOf(e, context?: 'system-refund' | 'cancellation-decision')`. 맥락이 없으면 지금 글 그대로.
+
+## 4. 시험 목록(시험 담당)
+
+이름은 `P-T39 ②`·`P-T39 ④`(FLAGGED는 `P-T19 ②`) 뒤에 `PRF-175-FIX FX-NN ①`. 단언 값은 정본·ADR-0423에서(코드 상수를 가져오지 않음). PRF-175 '넘길 결함' 1·2·7의 재현 본문은 그대로 가져오고 이름 앞머리만 바꾼다. 'peaket-test-antipatterns'와 architecture §8.6 '자주 놓친 결함'을 먼저 읽는다. 장애 주입은 저장소 어댑터 경계에서만 한다(`MemoryCsCaseStore.prototype.update`·`memory-lifecycle-store.ts`의 `MemoryApprovalLifecycleStore.prototype.insert`를 한 번 던지게, 업무 로직은 진짜).
+
+| ID | 넣을 곳 | 내용과 기대 | 기준 트리 |
+| --- | --- | --- | --- |
+| FX-01 | op `test/cs-charged-closed-case.test.ts` | ① 넘길 결함 1 본문 ② 같은 표를 `TICKET_NOT_ISSUED` 건으로. 둘 다 두 번째 409 type `case-already-resolved`, 승인 1, purchase 근거 호출이 첫 요청 뒤 늘지 않음 | 실패 |
+| FX-02 | 같은 파일, 새 op `test-int/case-system-refund.int.test.ts` | ① 넘길 결함 2 본문 ② `TICKET_NOT_ISSUED` ③ 실제 PostgreSQL(AppModule DB 조립, 근거·실행 포트만 대역)에서 동시 둘 → `[201, 409]`, `approval_request` 그 대상 1행, 건 해결 감사 1줄 | 실패, ③ Docker |
+| FX-03 | op 같은 파일 | ① 해결 쓰기 한 번 실패 → 첫 응답 5xx·승인 1·건 OPEN·실행 0 → 다시 → 409·승인 1(같은 ID)·건 RESOLVED·결과 메모는 첫 사유 ② 승인 저장 한 번 실패 → 5xx·승인 0·건 OPEN → 다시 → 201·승인 1 | ① 실패, ② 통과(이미 있는 동작, 승인 쓰기를 건 해결 뒤로 옮기면 빨개짐) |
+| FX-04 | pu `test-int/approval-refund.int.test.ts` | ①② 넘길 결함 7 본문 ③ 두 줄(10,000·5,000원) 티켓 없는 주문: 환급 전 15,000, 뒤 0, 행 둘의 `ticket_id`가 서로 다르고 같은 승인 ID 다시는 행 그대로 ④ 같은 항목에 다른 승인으로 행을 넣으면 `CONFLICT`(유일 색인) ⑤ 회귀: 티켓 있는 CONFIRMED 주문의 재량 면제 행은 남은 환급액을 깎지 않음 | ①~④ 실패, ⑤ 통과 |
+| FX-05 | 새 pu `test/fixtures/closed-order-approval-basis.json`, pu int 같은 파일, 새 op `test/approval-basis-http-ports.test.ts` | ① purchase: FAILED·EXPIRED·COMPENSATED 닫힌 주문(티켓 없음)의 `ApprovalBasisOrders.basis` JSON = fixture(주문·결제자·시각 자리표시) ② ops: 로컬 HTTP 서버가 fixture를 답하고 실제 `HttpApprovalLifecyclePorts`로 `basis` 남은 환급액 = fixture, `changed`는 셋 모두 `OK`, REFUNDED는 `TARGET_CHANGED` ③ 그 포트를 꽂은 AppModule(실행만 대역)에서 EXPIRED 주문 건 → 요청 → `tick()` 뒤에도 PENDING → 다른 cs_lead 승인 → DONE·실행 1번(10,000) | ① COMPENSATED만 실패 ② EXPIRED 실패 ③ 실패 |
+| FX-06 | pu int, op FX-05 파일 | ① 보상 완료(`order_compensation` COMPENSATED) 주문: 근거 0, 실행 409 `approval-refund-conflict`·결제 호출 0 ② ops: COMPENSATED fixture로 건 경로 409 `case-nothing-to-refund`·건 OPEN·승인 0 | ① 실패 ② 통과(ops는 0원을 이미 막음) |
+| FX-07 | op cs-charged-closed | cs_lead 건 요청의 `requestedBy`가 그 계정·`cs_lead`. 일반 경로 cs_lead `SYSTEM_FAULT_REFUND` 403 `approval-role-required`. 요청자 승인 403, 다른 cs_lead → DONE | 첫 단언 실패 |
+| FX-08 | op `test/approval-assembly-review-fix.test.ts` | ① 해결된 FLAGGED 건에 VOID·REFUND → 409 `case-already-resolved`, `voidOrder`·`voidCancellation`·근거 호출 0 ② REFUND 동시 둘 → 200 하나·409 하나·승인 1 | 실패 |
+| FX-09 | ch `cs-inbox/model/live.test.mjs` | 맥락 `system-refund`의 다섯 답 → ADR-0423 결정 5 글. 맥락 없는 409는 지금 글 그대로(회귀) | 실패 |
+| FX-10 | 새 pu `test/charged-closed-case-contract.ts`(시험 보조), unit prf175, int charged-closed-case | 같은 계약 표(주문당 한 행, 열지 않은 것만, 연 시각 한 번, 같은 시각 주문 ID 차례, `limit` 1·0 경계, UUID 아님·정수 아닌 시각 RangeError)를 메모리 짝과 Drizzle 짝에. 메모리 짝을 맞추고 '운영 짝만' 주석을 지움(FK 23503은 Drizzle만) | 시험만(제품 코드 그대로): 메모리 짝을 맞춘 시험 커밋에서 통과 |
+| FX-11 | pu prf175 | ops 2xx 뒤 연 시각 쓰기 실패 → 열기 실패 지표 `CHARGED_ON_CLOSED_ORDER` +1·다음 틱 다시 보냄(ADR-0423 결정 6) | 통과(이미 있는 동작) |
+
+- A 경계·되돌림·장애·동시: 경계 FX-04 ③(합계 → 0)·FX-05 ②(바뀜 상태 경계), 되돌림·장애 FX-03, 동시 FX-02·FX-08 ②.
+- 돌리기: 바뀐 파일만 `pnpm --filter @peaket/<svc> test test/<파일>`, 화면 `pnpm --filter @peaket/console-host exec node --test src/pages/cs-inbox/model/live.test.mjs`. 통합(FX-02 ③·04·05 ①·06 ①·10)은 감독 허락 뒤 Docker 잠금과 `pnpm exec turbo run build --filter=@peaket/<svc>^...`. ops 시험이 purchase fixture·console 모델을 읽으므로 셋을 함께 타입 검사한다.
+
+## 5. 차례
+
+1. 계획(이 커밋). 2. 시험 담당: FX-01~11, '실패 확인'. 3. 시험 리뷰(새 세션), 반영(`Fix-By: test`). 4. 감독이 시험 고정. 5. 구현: purchase 항목 열쇠·COMPENSATED(FX-04·05 ①·06) → ops `changed`(FX-05) → 승인 `request` 선택 인자·메모리 저장소(FX-02·07) → 컨트롤러 두 경로(FX-01·03·08) → 화면 글(FX-09) → openapi와 gen → 정본 반영(ADR-0423 '결과') → '시험 결과'. 6. 구현 리뷰(새 세션, ADR-0381). 7. 게이트·기록(감독).
+
+## 6. 완료의 정의
+
+- FX-01~11이 커밋돼 통과하고, PRF-175·F-06-3 기존 시험(`cs-charged-closed-case`·`approval-assembly-review-fix`·`approval-lifecycle-http`·purchase `approval-refund*`·`prf175`)이 통과한다. 통합은 Docker로 실제 돌린 결과가 '시험 결과'에 있다.
+- `pnpm --filter @peaket/ops-svc typecheck`·`@peaket/purchase-svc`·`@peaket/console-host` 이 묶음 파일 오류 0, `pnpm lint` 이 묶음 파일 0, `pnpm --filter @peaket/contracts gen:check`·`pnpm --filter @peaket/api-client test` 통과, `python -X utf8 tools/doc-check/check_all.py` 오류 0.
+- ADR-0423 채택과 '결과'의 정본 반영. 구현 리뷰에 열린 높음·보안·통과 기준 지적 없음.
+
+## 7. 남는 위험
+
+- 승인이 반려·기한 만료되면 건은 이미 해결이라 다시 요청할 길이 없다(ADR-0423 '결과'). 승인 DONE 때 닫으려면 openapi를 바꿔야 한다.
+- 같은 주문의 다른 건(다른 세대의 미발권, FLAGGED)이 승인을 하나 더 만들 수 있다. 앞 실행이 끝났으면 D4로 409이고, 동시 실행이면 돈은 원장이 막지만 purchase 어댑터가 payment-svc 거절(`NO_BALANCE`)을 '결과 모름'으로 읽어 `REFUND_PENDING`이 남는다(어댑터는 환불 흐름 전체에 걸려 이 묶음 밖).
+- 옛 코드의 임의 UUID 행(데모 DB)은 항목 열쇠와 맞지 않는다. 운영 전이라 옮기지 않는다.
+- 미발권(APPROVED) 주문을 환급한 뒤 발권 재시도가 이어지는지는 확인하지 않았다(F-06-3 `csConfirm` 몫, 감독 확인).
+
+## 8. F-06-4와 겹치는 파일(차례는 감독이)
+
+- `op/approvals/adapters/memory-lifecycle-store.ts`(F-06-4 `execution_due_at`) — 여기는 `insert`.
+- `op/approvals/application/approval-lifecycle.ts`(F-06-4 실패 건 기한, `#runExecution` 근처) — 여기는 `request`.
+- purchase refund 모듈 `drizzle-cancellation.ts`·`domain/ports.ts`·`index.ts`(F-06-4 30일 취소 수 읽기가 들어가면).
+- 생성물 `packages/contracts/src/gen/`·`packages/api-client/src/gen/`(F-06-4 asyncapi, 여기 openapi). 뒤에 합치는 쪽이 gen을 다시 돌린다.
+- `docs/features/transfer-refund.md` §7.1·§7.2(F-06-4 ADR-0422 '결과', 다른 줄).
+
+## 사람 결정
+
+1. ADR-0423 채택(특히 결정 2 COMPENSATED 0원, 결정 5 화면 글 [가정], 결정 6 지표 뜻).
+2. D8(FLAGGED)을 이 묶음에 넣을지(기본: 넣음, 같은 파일·같은 고침. 빼면 정리 목록으로).
+
+## 실패 확인
+
+시험 담당이 채운다.
+
+## 시험 결과
+
+구현 담당이 채운다.
+
+## 리뷰
+
+### 시험 리뷰
+
+시험 리뷰 담당이 채운다.
+
+### 구현 리뷰
+
+구현 리뷰 담당이 채운다.
+
+## 시험 이의
+
+없음
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | claude-wave-cs-plan-prf175fix | claude-opus-5-5 | 2026-12-04T09:09+09:00 | 2026-12-04T09:30+09:00 |
