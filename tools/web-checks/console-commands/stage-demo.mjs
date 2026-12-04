@@ -9,7 +9,8 @@
 // - 파트너 경로 DB 풀(demo에서 필수): 마이그레이션 뒤 ops DB에 로그인 사용자 하나를 만들어 그룹 역할 ops_partner(ops 마이그레이션 0015)에 넣는다.
 //   ops-svc가 시작할 때 그 사용자가 ops_partner이고 특권·표 소유자가 아닌지 본다(assertOpsPartnerRole).
 // - 컨테이너 이름은 stage.mjs의 접두사(gate-f034-)를 쓴다. 시작할 때 남은 것을 지우는 removeStaleContainers가 함께 지우고,
-//   끝날 때(shutdown·exit) removeContainersSync가 docker rm -f -v로 지운다.
+//   끝날 때(shutdown·exit) removeContainersSync가 docker rm -f -v로 지운다. Windows에서 Playwright가 무대를 강제로 끝내면 끝날 때의
+//   정리가 돌지 못해 남는다(README '데모 무대' 컨테이너 줄). 그때는 다음 시작이나 손으로 지운다.
 // - Kafka 주소·로그인 비밀번호는 /stage/status·로그에 싣지 않는다.
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';

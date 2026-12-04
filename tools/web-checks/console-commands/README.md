@@ -169,7 +169,7 @@ PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=<태그> pnpm run cons
 - **파트너 DB 로그인**: ops 마이그레이션 뒤 ops DB에 로그인 사용자 `ops_partner_login`을 만들어 그룹 역할 `ops_partner`에 넣고 `PEAKET_PARTNER_DATABASE_URL`로 준다. ops-svc가 시작할 때 그 사용자가 특권·표 소유자가 아닌지 본다.
 - **ops-svc에 더하는 값**: `PEAKET_ENV=demo`, `NODE_ENV=development`, `PEAKET_KAFKA_BROKERS`, `PEAKET_KAFKA_AUTH=plaintext`, `PEAKET_REAUTH_REDIS_URL`·`PEAKET_TENANT_REDIS_URL`(데모 Valkey), `PEAKET_PARTNER_DATABASE_URL`, `PEAKET_POD`. 내부 토큰·core 주소는 core 켜기가 준다. `POST /stage/ops/restart`로 다시 띄워도 같다.
 - **상태 칸**: `GET /stage/status`의 `demo: { enabled, ready, opsEnv }`는 꺼져도 늘 있다(`{ enabled: false, ready: false, opsEnv: 'local' }`). `ready`는 Kafka·토픽과 데모 값으로 띄운 ops-svc `/ready`가 모두 끝났을 때 참이고, `opsEnv`는 무대가 ops-svc에 준 `PEAKET_ENV`다. Kafka 주소·로그인 비밀번호는 싣지 않는다.
-- **컨테이너**: `gate-f034-kafka-demo-<pid>`·`gate-f034-redis-demo-<pid>`. 무대가 끝날 때와 다음 시작 때 `docker rm -f -v`로 지운다.
+- **컨테이너**: `gate-f034-kafka-demo-<pid>`·`gate-f034-redis-demo-<pid>`(받는 쪽 넷의 `gate-f034-pg-<pid>`·`gate-f034-redis-<pid>`와 함께 넷). 무대 프로세스가 신호를 받아 스스로 끝나면 끝날 때 `docker rm -f -v`로 지운다. **Windows에서 Playwright가 무대를 내리면 프로세스를 강제로 끝내 이 정리가 돌지 못하고 넷이 남는다**(시험 담당이 두 번 봄, 2026-12-05). 남은 것은 다음 무대 시작이 같은 접두사(`gate-f034-`)로 모두 지운다. 그 전에 Docker 잠금을 놓을 때는 손으로 지운다: `docker rm -f -v $(docker ps -aq --filter name=gate-f034-)`.
 
 ```bash
 # 저장소 뿌리: 서비스 빌드와 **데모 콘솔** 빌드
