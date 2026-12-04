@@ -1,10 +1,10 @@
 # 브라우저 확인: F-03-5-close OPS-420 공지 화면 휴대폰·태블릿 배치(실제 자료)
 
-- 날짜: 2026-12-04(KST). 1차 10~11시, 2차 12시 50분대
+- 날짜: 2026-12-04(KST). 1차 10~11시, 2차 12시 50분대, 3차 14시 38분
 - 무대·빌드·계정: [actual-server.md](actual-server.md)와 같다(core 켜기 무대, 2차는 `ffa89981d` 위 2차 구현 작업 트리, 콘솔 운영 빌드 `PEAKET_OPS_API_ORIGIN=http://localhost:4280`, Docker 자리 `docker`).
 - 시험: `tools/web-checks/console-commands/notices-actual.spec.mjs`의 `F-03-5 T17 ⑥`. 폭 360·768·1024·1440 × 탭 셋(대기실 공지 템플릿·파트너 긴급 공지·홈 구성)마다 홈 구성 격자 열 수, 360의 범위 밖 안내 카드(`[data-phone-scope]` 1개와 d5 §3.9 글)·편집 단추 0, 문서 너비 ≤ 창 너비, CSP·Trusted Types 위반 0을 본다. 위반을 센 뒤 홈 구성 탭에서 폭마다 갈무리를 남긴다(2차 시험).
 - 엔진: Chromium 156.0.8078.4(Playwright 1.64.1, operator 문맥), Firefox 160.0(이 PC에 설치한 정식 Firefox, `PEAKET_FIREFOX=system`, WebDriver BiDi로 조종, 시험 안에서 operator로 실제 로그인).
-- 결과(2차): **통과**(38.6s). 두 엔진 모두 네 폭 × 세 탭에서 기준을 지켰다. 1차에 찾은 360px 가로 넘침은 고쳤다(§2).
+- 결과(2차·3차): **통과**(2차 38.6s, 3차 25.3s). 두 엔진 모두 네 폭 × 세 탭에서 기준을 지켰다. 1차에 찾은 360px 가로 넘침은 고쳤다(§2).
 
 ## 1. 실행
 
@@ -33,7 +33,7 @@ PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=wave-console-F-03-5-im
 | Firefox 160.0 | 1024 | 3 | — | 맞음 | 0 |
 | Firefox 160.0 | 1440 | 3 | — | 맞음 | 0 |
 
-## 4. 갈무리(2차, 홈 구성 탭)
+## 4. 갈무리(3차, 홈 구성 탭)
 
 - `docs/review/browser-check/F-03-5/t17-6-chromium-360.png`(36KB)·`-768.png`(59KB)·`-1024.png`(77KB)·`-1440.png`(96KB)
 - `docs/review/browser-check/F-03-5/t17-6-firefox-360.png`(34KB)·`-768.png`(58KB)·`-1024.png`(75KB)·`-1440.png`(100KB)
