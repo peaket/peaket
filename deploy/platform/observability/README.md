@@ -12,7 +12,7 @@
 | `loki/config.yaml`, `loki/local.yaml` | Loki 운영 판과 로컬 판(복제·보존·한도·OTLP 색인 라벨) | `observability-stores.mjs` |
 | `loki/values.yaml`, `loki/application.yaml` | Loki 운영 무대 Helm 값(7.6.0)·Argo CD Application(T3) | `f01-9-t3.test.mjs` |
 | `tempo/config.yaml`, `tempo/local.yaml` | Tempo 운영 판과 로컬 판(쓰기 큐·보존·서비스 그래프·원격 쓰기) | `observability-stores.mjs` |
-| `tempo/values.yaml`, `tempo/application.yaml` | Tempo 운영 무대 Helm 값(1.61.3)·Argo CD Application(T3) | `f01-9-t3.test.mjs` |
+| `tempo/values.yaml`, `tempo/application.yaml` | Tempo 운영 무대 Helm 값(grafana-community `tempo-distributed` 4.4.0)·Argo CD Application(T3) | `f01-9-t3.test.mjs` |
 | `grafana/provisioning/datasources-platform.yaml` | Grafana 운영 데이터 소스와 신호 연결(정본) | 둘 다 |
 | `grafana/values.yaml`, `grafana/application.yaml` | Grafana 운영 무대 Helm 값(10.5.15)·Argo CD Application(T3, 데이터 소스 연결 포함) | `f01-9-t3.test.mjs` |
 | `access-log/jobs.yaml`, `access-log/retention.yaml` | 법정 접속기록 대조·앵커·사본·파기 작업 값 | `access-log-config.mjs`·`access-log-retention.mjs` |

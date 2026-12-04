@@ -76,7 +76,7 @@
 | plan | claude-wave3-small-ops080-plan | claude-sonnet-5-5 | 2026-12-05 | 2026-12-05 |
 | test | claude-wave3-small-ops080-test | claude-opus-5-5 | 2026-12-05 | 2026-12-05 |
 | review | claude-wave3-small-ops080-review | claude-sonnet-5-5 | 2026-12-05 | 2026-12-05 |
-| impl | 예정 | 예정 | | |
+| impl | claude-wave3-small-ops080-impl | claude-opus-5-5 | 2026-12-05 | 2026-12-05 |
 
 ## 리뷰
 
@@ -139,3 +139,20 @@ test 담당(claude-wave3-small-ops080-test)이 2026-12-05에 반영했다. 여�
 - TR-04 해결: 이력 주석은 허용하고 '지금 차트가 deprecated'·'T4에서 교체 여부' 문장만 막는다. 현재 `application.yaml` 3줄이 정확히 이 문장이라 ⑥②가 계속 실패한다.
 - TR-05 해결: 제외 부품의 근거를 주석으로 남겼다([가정]·T4 확인 표시 포함).
 - TR-06 해결: ⑥②가 RB-09의 `peaket-tempo` 줄(1.61.3 없음, grafana-community·4.4.0 포함)을 본다.
+
+## 시험 결과
+
+impl(claude-wave3-small-ops080-impl, 2026-12-05). 시험 파일은 고치지 않았다(고정).
+
+- **바꾼 것**: `tempo/application.yaml`(저장소 `https://grafana-community.github.io/helm-charts`, `tempo-distributed` 4.4.0, 머리 주석), `tempo/values.yaml`(4.4.0 키로 다시 씀), `docs/runbooks/RB-09.md` `peaket-tempo` 줄, `deploy/platform/observability/README.md` 표 줄. 정본 `tempo/config.yaml`·`docs/observability.md`는 그대로다(새 차트가 정본의 Tempo 3 Kafka 쓰기 경로를 그려 D-1의 '정본 바꿈'에 해당하지 않음).
+- **값 자리**(`tempo-distributed-4.4.0` values.yaml·`_pod.tpl`을 읽어 맞춤, 사본은 scratchpad에만):
+  - 배치·인자·환경 변수: `global.priorityClassName peaket-addon`·`global.extraArgs -config.expand-env=true`, `defaults.nodeSelector`·`defaults.tolerations`(관측 풀)·`defaults.extraEnv PEAKET_OBS_KAFKA_BROKERS`(모든 부품).
+  - 쓰기 큐: `ingest.kafka.address ${PEAKET_OBS_KAFKA_BROKERS}`·`topic tempo-ingest`·파티션 3, `liveStore`·`blockBuilder` 복제 3. 옛 `kafka`·`traces.kafka`·`ingester`·`compactor` 키와 이미지 태그 덮어쓰기(차트 appVersion이 3.1.1)를 지웠다.
+  - 보존 336h: `backendScheduler.config.provider.compaction.compaction.block_retention`과 `tempo.structuredConfig.backend_worker.compaction.block_retention` 둘 다.
+  - `streamOverHTTPEnabled true`·`reportingEnabled false`, `metricsGenerator.config.storage.path /var/tempo/generator/wal`·`remote_write`(Mimir `raw`), `overrides.defaults` 처리기 둘, `metaMonitoring.serviceMonitor.enabled true`(옛 `serviceMonitor` 자리).
+  - 판단으로 더한 것: `liveStore.persistence` 켬·20Gi(옛 ingester 크기, 다시 켤 때 Kafka 창 전체를 다시 읽지 않게).
+- **시험**: `node --test tools/ci/f01-9-t3.test.mjs` → 7개 중 통과 7·실패 0.
+- **같은 폴더를 읽는 다른 정적 검사**: `node --test` observability-config·observability-stores·observability-signals·gitops-check·platform-security·kyverno-policies·f0811-runbooks·alert-check·f01-10-t3·prom-rules `.test.mjs` → 118개 통과·실패 0. `--check`: observability-config·observability-stores·gitops-check·kyverno-policies 종료 0, `platform-security.mjs all` 종료 0.
+- **문서 점검**: `python -X utf8 tools/doc-check/check_all.py` → 오류 0·경고 14(이 묶음과 무관한 기존 경고).
+- **⑥④ helm lint/template: 미실행**(D-2, helm 바이너리·이미지 없음, 새 받기 안 함). 소유자 몫으로 남긴다. 함께 볼 것: 시험 TR-05의 [가정](주소가 빈 문자열로 펼쳐지는 부품, 지금은 `defaults.extraEnv`로 모든 부품이 변수를 받아 해당 없음), memcached 파드 배치(차트 `memcached`는 `defaults`를 읽지 않을 수 있음, 옛 값도 다루지 않음), AppProject `peaket-platform`의 `sourceRepos`·대상 네임스페이스에 차트 저장소·`observability`가 없는 것(이 묶음 전부터, T4).
+- **남긴 것**: `docs/BUILD_ORDER.md` F-01-9 줄의 '남은 것: … Tempo 차트 deprecated 교체(T4)'는 진행 기록이라 감독 몫으로 두었다. 지난 기록 `docs/review/plans/F-01-9.md` 215·218줄도 고치지 않았다(지시대로).
