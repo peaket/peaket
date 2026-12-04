@@ -103,7 +103,7 @@ function put(m: MemoryAccountMergeReads, t: { accountId: string; payerAccountId?
   return ticketId;
 }
 
-const absorbedBlock = (ticketId: string) => ({ reason: ABSORBED_HAS_TICKETS, account_id: ABSORBED, ref_id: ticketId });
+const absorbedBlock = (ticketId: string, accountId: string = ABSORBED) => ({ reason: ABSORBED_HAS_TICKETS, account_id: accountId, ref_id: ticketId });
 const windowBlock = (accountId: string, eventId: string) => ({ reason: TICKET_IN_ENTRY_WINDOW, account_id: accountId, ref_id: eventId });
 const ok = (blocks: unknown[]) => ({ code: 'OK', value: { blocks } });
 
@@ -141,8 +141,33 @@ describe('F-05-11-merge T1 흡수 계정 불변식(ABSORBED_HAS_TICKETS) [I-T31]
     for (let n = 0; n < 101; n++) ids.push(put(s.memory, { accountId: ABSORBED, payerAccountId: n % 2 === 0 ? ABSORBED : THIRD }));
     const sorted = [...ids].sort();
     const r = await s.call(PRIMARY, ABSORBED);
-    expect(r).toEqual(ok(sorted.slice(0, 100).map(absorbedBlock)));
+    expect(r).toEqual(ok(sorted.slice(0, 100).map((id) => absorbedBlock(id))));
     // 101번째(가장 큰 ID)는 빠진다
+    expect(JSON.stringify(r)).not.toContain(sorted[100]!);
+  });
+
+  test('F-05-11-merge T1-⑤ I-T31 상한은 사유마다다: 흡수 계정 표 정확히 100장과 대표 계정 입장 창 회차 하나면 블록 101개가 모두 온다', async () => {
+    const s = await serve({ nowMs: STARTS + HOUR });
+    const ids: string[] = [];
+    // 흡수 계정 표는 7일 뒤 공연(입장 창 밖)이라 ABSORBED_HAS_TICKETS만 낸다
+    for (let n = 0; n < 100; n++) ids.push(put(s.memory, { accountId: ABSORBED, payerAccountId: THIRD, eventStartsAtMs: STARTS + 7 * 24 * HOUR }));
+    const live = randomUUID();
+    put(s.memory, { accountId: PRIMARY, eventId: live });
+    // 두 사유 합계로 100에서 자르면 마지막 입장 창 블록이 빠진다(계획 §3 5, M15)
+    expect(await s.call(PRIMARY, ABSORBED)).toEqual(ok([...[...ids].sort().map((id) => absorbedBlock(id)), windowBlock(PRIMARY, live)]));
+  });
+
+  test('F-05-11-merge T1-⑤ I-T31 상한은 사유마다다: 대표 계정 입장 창 회차가 101개면 회차 ID 오름차순 앞 100개만 준다', async () => {
+    const s = await serve({ nowMs: STARTS + HOUR });
+    const events: string[] = [];
+    for (let n = 0; n < 101; n++) {
+      const eventId = randomUUID();
+      events.push(eventId);
+      put(s.memory, { accountId: PRIMARY, eventId });
+    }
+    const sorted = [...events].sort();
+    const r = await s.call(PRIMARY, ABSORBED);
+    expect(r).toEqual(ok(sorted.slice(0, 100).map((e) => windowBlock(PRIMARY, e))));
     expect(JSON.stringify(r)).not.toContain(sorted[100]!);
   });
 });
@@ -214,11 +239,16 @@ describe('F-05-11-merge T3 묶기·순서 [I-T31]', () => {
 
   test('F-05-11-merge T3-② I-T31 대표 계정 블록(회차 ID 오름차순)이 흡수 계정 블록보다 먼저다', async () => {
     const s = await serve({ nowMs: NOW });
+    // 계정 ID 순과 '대표 먼저'가 갈리게, 이 시험만 흡수 계정 ID가 글자 순으로 대표 계정보다 앞서게 골랐다(계정 ID로 줄 세우면 틀린다)
+    const primaryBig = '0190f3a1-7c2e-7a00-8000-00000005b1ff';
+    const absorbedSmall = '0190f3a1-7c2e-7a00-8000-00000005b100';
     // 심는 차례를 답의 차례와 다르게 두고, 흡수 계정의 회차 ID(E1)가 가장 작게 골랐다(회차 ID만으로 줄 세우면 틀린다)
-    put(s.memory, { accountId: PRIMARY, eventId: E3 });
-    const t = put(s.memory, { accountId: ABSORBED, eventId: E1 });
-    put(s.memory, { accountId: PRIMARY, eventId: E2 });
-    expect(await s.call(PRIMARY, ABSORBED)).toEqual(ok([absorbedBlock(t), windowBlock(PRIMARY, E2), windowBlock(PRIMARY, E3), windowBlock(ABSORBED, E1)]));
+    put(s.memory, { accountId: primaryBig, eventId: E3 });
+    const t = put(s.memory, { accountId: absorbedSmall, eventId: E1 });
+    put(s.memory, { accountId: primaryBig, eventId: E2 });
+    expect(await s.call(primaryBig, absorbedSmall)).toEqual(
+      ok([absorbedBlock(t, absorbedSmall), windowBlock(primaryBig, E2), windowBlock(primaryBig, E3), windowBlock(absorbedSmall, E1)]),
+    );
   });
 
   test('F-05-11-merge T3-③ I-T31 결제자만 대표 계정인 입장 창 표(보유자는 제3 계정)는 막지 않는다', async () => {
@@ -241,6 +271,12 @@ describe('F-05-11-merge T3 묶기·순서 [I-T31]', () => {
     });
   });
 
+  test('F-05-11-merge T3-④ I-T31 흡수 계정이 든 입장 창 안 REFUNDED 표는 ABSORBED_HAS_TICKETS만 내고 TICKET_IN_ENTRY_WINDOW는 내지 않는다', async () => {
+    const s = await serve({ nowMs: NOW });
+    const t = put(s.memory, { accountId: ABSORBED, eventId: E2, status: 'REFUNDED' });
+    expect(await s.call(PRIMARY, ABSORBED)).toEqual(ok([absorbedBlock(t)]));
+  });
+
   test('F-05-11-merge T3-⑤ I-T31 막을 것이 없으면 빈 목록이다', async () => {
     const s = await serve({ nowMs: NOW });
     expect(await s.call(PRIMARY, ABSORBED)).toEqual({ code: 'OK', value: { blocks: [] } });
@@ -250,6 +286,7 @@ describe('F-05-11-merge T3 묶기·순서 [I-T31]', () => {
 describe('F-05-11-merge T4 입력 [I-T31]', () => {
   const bad: readonly [string, unknown, unknown][] = [
     ['대표 빈 값', '', ABSORBED],
+    ['대표 공백만', '   ', ABSORBED],
     ['대표 칸 없음', undefined, ABSORBED],
     ['대표 UUID 아님', 'not-a-uuid', ABSORBED],
     ['대표 UUID 뒤 글자 붙음', `${PRIMARY}0`, ABSORBED],
@@ -269,6 +306,7 @@ describe('F-05-11-merge T4 입력 [I-T31]', () => {
   test.each([
     ['같은 값', PRIMARY, PRIMARY],
     ['대소문자만 다름', PRIMARY, PRIMARY.toUpperCase()],
+    ['공백만 다름', PRIMARY, ` ${PRIMARY}\t`],
   ])('F-05-11-merge T4-② I-T31 두 계정이 같으면(%s) INVALID_ARGUMENT이고 읽기 포트를 부르지 않는다(③)', async (_name, primary, absorbed) => {
     let counting: CountingReads | undefined;
     const s = await serve({ nowMs: BEFORE, wrap: (m) => (counting = new CountingReads(m)) });

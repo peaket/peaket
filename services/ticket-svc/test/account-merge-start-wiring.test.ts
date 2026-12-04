@@ -36,7 +36,8 @@ describe('ticket-svc 시작 파일의 계정 병합 확인 조립 [I-T31]', () =
     expect(messageAt, "'AccountMergeCheckService 처리 실패' 로그").toBeGreaterThan(handlersAt);
     const failureLog = START.slice(handlersAt, messageAt);
     expect(failureLog).toContain('errorSummary(');
-    // 드라이버 오류(DrizzleQueryError)를 그대로 실으면 쿼리 매개변수(계정 ID)가 로그에 남는다(계획 M11)
-    expect(/[{,]\s*err\s*[,}]/.test(failureLog), '{ err } 그대로 싣기').toBe(false);
+    // 드라이버 오류(DrizzleQueryError)를 그대로 실으면 쿼리 매개변수(계정 ID)가 로그에 남는다(계획 M11).
+    // `{ err }`·`{ err: err }`·`{ err: e }`처럼 err 칸의 값이 errorSummary( 호출이 아닌 꼴을 모두 막는다(시험 리뷰 RV-04)
+    expect(/\berr\s*(?::(?!\s*errorSummary\()|[,}])/.test(failureLog), 'err 칸에 errorSummary 아닌 값').toBe(false);
   });
 });

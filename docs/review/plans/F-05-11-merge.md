@@ -296,6 +296,16 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 
 **판정**: 고칠 것 2(중간 RV-01·RV-02, 낮음 RV-03~05는 권장) 뒤 다시 보기. RV-01·RV-02는 시험 담당이 `Fix-By: test`로 고치고, 고친 시험도 구현 전 트리에서 모듈 없음 말고 쓸모 있는 실패(또는 틀린 구현에서 실패)를 보인 뒤 리뷰가 확인한다.
 
+#### 지적 반영(시험 담당, 2026-12-05T03:00+09:00)
+
+- RV-01: `test/account-merge-check-grpc.test.ts` T1 묶음에 `T1-⑤` 둘을 더했다. ① 흡수 계정 표 정확히 100장(7일 뒤 공연이라 입장 창 밖) + 대표 계정 입장 창 회차 하나 → 블록 101개 전체(앞 100은 흡수 계정 사유 티켓 ID 오름차순, 마지막이 입장 창 사유), 합계로 자르면 실패하고 경계 100도 겸한다. ② 대표 계정 입장 창 회차 101개 → 회차 ID 오름차순 앞 100개만, 101번째 없음.
+- RV-02: T3-②만 계정 ID를 바꿔 흡수 계정(`…b100`)이 대표 계정(`…b1ff`)보다 글자 순으로 앞서게 했다(`absorbedBlock`이 계정 ID를 인자로 받음). 계정 ID 순 정렬 구현은 이제 이 단언에서 실패한다.
+- RV-03: T4-① 표에 '대표 공백만'(`'   '`), T4-② 표에 '공백만 다름'(`` ` ${PRIMARY}\t` `` 대 `PRIMARY`)을 더했다. 둘 다 INVALID_ARGUMENT와 읽기 호출 0을 그대로 단언한다.
+- RV-04: `test/account-merge-start-wiring.test.ts` T9-① 정규식을 `/\berr\s*(?::(?!\s*errorSummary\()|[,}])/`로 바꿨다. `{ err }`·`{ err: err }`·`{ err: e }`·`{ err:err }`는 걸리고 `{ method, err: errorSummary(err) }`와 처리기 인자 `(method, err) =>`는 걸리지 않는 것을 node로 따로 확인했다.
+- RV-05: T3-④ 곁에 '흡수 계정이 든 입장 창 안 REFUNDED 표는 `ABSORBED_HAS_TICKETS`만 내고 `TICKET_IN_ENTRY_WINDOW`는 내지 않는다' 한 건을 더했다.
+- 기준 트리 다시 확인(제품 코드 없음, 단위만): `pnpm --filter @peaket/ticket-svc test test/account-merge-check-grpc.test.ts test/account-merge-reads.test.ts test/account-merge-start-wiring.test.ts test/migration-0025.test.ts` → 파일 4개 실패, 실행된 2개 중 2 실패. T9 ①·T10 ①은 전과 같은 단언 실패, T1~T6은 모듈 없음. 통합 파일은 고치지 않았으므로 통합 기준 실패 확인은 다시 돌리지 않았다. `tsc --noEmit`에서 새 오류는 없다(모듈 없음과 거기서 번진 암시적 any뿐).
+- RV-01·RV-02로 더하거나 고친 시험은 기준 트리에서 모듈 없음으로 돌지 않는다. 시험 담당은 구현을 쓰지 않으므로 틀린 구현(합계 상한·계정 ID 정렬)에서의 실패는 직접 보이지 못했다. 대신 각 시험의 기대 목록이 그 틀린 구현의 출력과 다름을 위 줄에 적었다(합계 상한은 101번째 입장 창 블록이 빠지고, 계정 ID 정렬은 `windowBlock(absorbedSmall, E1)`이 대표 계정 블록보다 앞에 온다). 구현 리뷰나 다시 보기에서 확인해 달라.
+
 ### 구현 리뷰
 
 (구현 리뷰 담당, 새 세션, ADR-0381)
@@ -309,5 +319,5 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-ticket-merge-plan | claude-opus-5-5 | 2026-12-05T02:25+09:00 | 2026-12-05T02:39+09:00 |
-| test | claude-ticket-merge-test | claude-opus-5-5 | 2026-12-05T02:41+09:00 | 2026-12-05T02:55+09:00 |
+| test | claude-ticket-merge-test | claude-opus-5-5 | 2026-12-05T02:41+09:00 | 2026-12-05T03:03+09:00 |
 | review | claude-ticket-merge-test-review | claude-sonnet-5-5 | 2026-12-05T02:56+09:00 | 2026-12-05T03:02+09:00 |
