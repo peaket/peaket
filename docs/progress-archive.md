@@ -862,6 +862,7 @@
 
 ## 7. 갈래 5 진행 로그의 지난 줄(2026-11-23 옮김)
 
+- 2026-12-05 R-890: **F-03-8-ops — ops-svc 자료 추출기 조립**(갈래 wave-console, B). 자료 주인 넷 gRPC·접속기록 원천, 모으기(셈·기간 교집합·한 번 더 보기·부분 실패는 실패), 제출 CSV(머리 이용 제한 문구), 설정 조립·S3 저장소를 이어 승인 뒤 추출됨까지. 통합 8/8. 남은 F-03-8: -ops-retry·-stage.
 - 2026-12-05 R-888: **F-05-11-merge-purchase — purchase-svc 계정 병합 확인 gRPC**(감독 곁 세션, A·구현 리뷰). `CheckAccountMerge`: 좌석 홀드(원장 `seat_hold` + 계정 인덱스 0049)·구매 세션(세션 키 확인)·결제 대기 주문 여섯·`absorbed_orders`('내 주문' 기준), 내부 토큰. 단위 4,782/4,782. kind lane4-demo: notify-f061 5/5로 F-06-1 병합 두 시험(N-T23 ⑥·POL-034 ①) 풀림. IR-01·IR-02(낮음)는 정리 목록.
 - 2026-12-05 R-887: **F-04-20-entry — OPS-190 QueueEntryRecord A-T26 ④ 계약 판 시험**(갈래 wave2-ledger, B, 시험만). 일곱 종료 사유마다 설정의 스키마 ID·계약 판 풀기·계약 밖 값 없음·같은 eventKey('OPS-190 ⑦'), notes의 A-T26 ④ '다른 단계' 절을 지워 F-04-20 `ledger --require` 통과. queue-svc 단위 747/747. OPS-190 줄은 판단 남음(ADR-0418 결정 7)이라 체크하지 않고 T1만 지움.
 - 2026-12-05 R-886: **F-04-10-st22 — OPS-205 ST-T22 교차 권한 거절 시험**(갈래 wave2-ledger, B, 시험만). 한 ClickHouse에 inv·분석 SQL을 정본대로 올려 `an_forensic_reader`→inv 읽기, `inv_ingest`→분석 표 쓰기·DDL, 두 갈래 나머지 사용자의 교차 접근이 권한 오류임을 통합 3/3으로 확인. GRANT는 이미 맞았다. OPS-205 체크.

@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 183 | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 11 | 201 |
+| A | 184 | 2 | 1 | 0 | 0 | 3 | 0 | 0 | 11 | 201 |
 | B | 83 | 24 | 0 | 0 | 0 | 0 | 0 | 20 | 2 | 129 |
-| 합계 | 266 | 30 | 1 | 0 | 0 | 0 | 0 | 20 | 13 | 330 |
+| 합계 | 267 | 26 | 1 | 0 | 0 | 3 | 0 | 20 | 13 | 330 |
 
 ## docs/features/transfer-refund.md
 
@@ -85,18 +85,18 @@
 | R-T30 | ④ | 소명이 들어오는 길(추천 적용 2026-10-30, §7.1 '소명이… | ④는 그 승인 업무(SCR-046)에 '받은 분 소명 <제출됨>'으로 붙는다. | 자동 시험 | A | 시험: services/ops-svc/test/appeal-account-hold.test.ts |
 | R-T30 | ⑤ | 소명이 들어오는 길(추천 적용 2026-10-30, §7.1 '소명이… | ⑤는 Outbox에 남았다가 ops-svc가 돌아오면 건이 한 번만 생긴다. ops-svc로 바로 가는 팬 요청은 0건이다 | 자동 시험 | A | 시험: services/ops-svc/test-int/restriction-outbox.int.test.ts |
 | R-T31 | ① | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ① 양도 요청이 WITHDRAWN(사유 `FRAUD_LOCK`)이 되고 티켓은 보낸 사람에게 남는다. 세 티켓의 `fraud_lock_case_id`가 사건… | 자동 시험 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/ticket-svc/test-int/transfer.int.test.ts… |
-| R-T31 | ② | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ② 양도 요청은 409 `transfer-locked`이고 키·보유자가 그대로다. 받은 사람의 돌려주기는 성공하고, 돌아온 표는 결제자에게… | 자동 시험 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/ticket-svc/test/transfer-domain.test.ts… |
-| R-T31 | ③ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ③ 공제율대로 환급된다 | 자동 시험 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/ticket-svc/test/transfer-service.test.ts |
+| R-T31 | ② | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ② 양도 요청은 409 `transfer-locked`이고 키·보유자가 그대로다. 받은 사람의 돌려주기는 성공하고, 돌아온 표는 결제자에게… | 자동 시험 | A | 시험: apps/web/src/_pages/checkout/model/fraud-lock.test.mjs, apps/web/src/_pages/ticket-transfer/model/transfer-f0511.tes… |
+| R-T31 | ③ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ③ 공제율대로 환급된다 | 자동 시험 | A | 시험: apps/web/src/_pages/checkout/model/fraud-lock.test.mjs, apps/web/src/_pages/ticket-transfer/model/transfer-f0511.tes… |
 | R-T31 | ④ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ④ 한 번 보낸 것과 결과가 같고 옛 판은 무시된다 | 자동 시험 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/ticket-svc/test-int/transfer.int.test.ts… |
 | R-T31 | ⑤ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑤ 그 티켓은 바뀌지 않고 응답에 따로 나온다 | 자동 시험 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/ticket-svc/test/transfer-service.test.ts |
 | R-T31 | ⑥ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑥ `PERMISSION_DENIED` | 자동 시험 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/ticket-svc/test/transfer-lock-grpc.test… |
 | R-T31 | ⑦ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑦ 매번 하나만 먼저 되고, 잠긴 뒤 넘어간 표가 0장이다 | 자동 시험 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/ticket-svc/test-int/transfer.int.test.ts |
-| R-T31 | ⑧ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑧ 잠금이 풀리고 결제자에게 `FRAUD_TRANSFER_LOCK_RELEASED`가 한 번 간다 | ID만 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/purchase-svc/test/cancel-ticket.test.ts… |
+| R-T31 | ⑧ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑧ 잠금이 풀리고 결제자에게 `FRAUD_TRANSFER_LOCK_RELEASED`가 한 번 간다 | 다른 단계 | A | 미정 · ticket 몫(새 판 풀기·14일 기한 자체 풀림·풀기 없으면 남음)은 `services/ticket-svc/test-int/transfer.int.test.ts` R-T31 ⑧⑩⑫가… |
 | R-T31 | ⑨ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑨ ops-svc 호출 없이 `Ticket.transferLocked`가 거짓이 되고, 풀림 알림은 가지 않는다 | 자동 시험 | A | 시험: services/ticket-svc/test/transfer-service.test.ts |
-| R-T31 | ⑩ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑩ ops-svc 호출 없이 `Ticket.transferLocked`가 거짓이 되고, ops-svc가 다시 뜨면 사본의 잠금 상태를 풀림으로 보내 풀림 알림이… | ID만 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/purchase-svc/test/cancel-ticket.test.ts… |
+| R-T31 | ⑩ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑩ ops-svc 호출 없이 `Ticket.transferLocked`가 거짓이 되고, ops-svc가 다시 뜨면 사본의 잠금 상태를 풀림으로 보내 풀림 알림이… | 다른 단계 | A | 미정 · ticket 몫(새 판 풀기·14일 기한 자체 풀림·풀기 없으면 남음)은 `services/ticket-svc/test-int/transfer.int.test.ts` R-T31 ⑧⑩⑫가… |
 | R-T31 | ⑪ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑪ `lockExpiresAt`이 처음 값 그대로다 | 자동 시험 | A | 시험: services/ticket-svc/test-int/transfer.int.test.ts |
-| R-T31 | ⑫ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑫ 반려·만료는 잠금이 풀리고, 철회는 잠금이 남는다 | ID만 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/purchase-svc/test/cancel-ticket.test.ts… |
-| R-T31 | ⑬ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑬ "이 회차 표는 부정 예매 조사가 끝날 때까지 양도가 잠깁니다"가 보이고, 결제 뒤 발권한 표도 잠긴다 | ID만 | A | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-f0511.test.mjs, services/purchase-svc/test/cancel-ticket.test.ts… |
+| R-T31 | ⑫ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑫ 반려·만료는 잠금이 풀리고, 철회는 잠금이 남는다 | 다른 단계 | A | 미정 · ticket 몫(새 판 풀기·14일 기한 자체 풀림·풀기 없으면 남음)은 `services/ticket-svc/test-int/transfer.int.test.ts` R-T31 ⑧⑩⑫가… |
+| R-T31 | ⑬ | 부정 예매 양도 잠금(추천 적용 2026-10-31, ADR-0171… | ⑬ "이 회차 표는 부정 예매 조사가 끝날 때까지 양도가 잠깁니다"가 보이고, 결제 뒤 발권한 표도 잠긴다 | 자동 시험 | A | 시험: apps/web/src/_pages/checkout/model/fraud-lock.test.mjs, services/ticket-svc/test-int/transfer.int.test.ts |
 | R-T32 | ① | 부정 예매 사건 소명(추천 적용 2026-10-31, ADR-0171… | ① `support.cases-requested`(kind `APPEAL`, category `FRAUD_CASE`) 한 건, 그 사건에 이어진 CS… | 자동 시험 | A | 시험: services/ops-svc/test-int/fraud-appeal-restriction.int.test.ts, services/ops-svc/test/appeal-account-hold.test.ts 외… |
 | R-T32 | ② | 부정 예매 사건 소명(추천 적용 2026-10-31, ADR-0171… | ② '대상 아님'으로 닫고 알린다 | 자동 시험 | A | 시험: services/ops-svc/test/appeal-account-hold.test.ts, services/ops-svc/test/fraud-appeal-r32.test.ts |
 | R-T32 | ③ | 부정 예매 사건 소명(추천 적용 2026-10-31, ADR-0171… | ③ '기한 경과'로 닫고 알린다 | 자동 시험 | A | 시험: services/ops-svc/test-int/fraud-appeal-restriction.int.test.ts, services/ops-svc/test/fraud-appeal-r32.test.ts |

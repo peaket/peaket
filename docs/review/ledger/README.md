@@ -5,19 +5,19 @@
 ## 완성 판정
 
 - 항목 4376개: 시험 시나리오(세부 단위) 2335, 시나리오가 가리키지 않는 요구사항·정책 14, ASVS 추적 표의 행 2027
-- 빈칸 357, ID만 966: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
+- 빈칸 356, ID만 962: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
 - ID만의 뜻: 시나리오는 이름에 ID만 있고 그 세부 번호가 없는 시험만 있다. ASVS는 다른 곳 시험만 있는 경우도 ID만이다(같은 ID의 태그가 그 행의 코드 영역 밖 시험 파일에만 있다)
 - 미검증 15(모두 사유가 있다): 완료로 세지 않고 따로 센다
-- 다시 볼 notes 15: notes는 다른 단계·미검증인데 이름을 단 시험이 이미 있다
+- 다시 볼 notes 19: notes는 다른 단계·미검증인데 이름을 단 시험이 이미 있다
 
 ## 등급별 상태
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 776 | 86 | 23 | 2 | 11 | 15 | 1 | 0 | 28 | 942 |
-| B | 1878 | 880 | 30 | 3 | 4 | 63 | 1 | 245 | 328 | 3432 |
+| A | 777 | 82 | 23 | 2 | 11 | 18 | 1 | 0 | 28 | 942 |
+| B | 1878 | 880 | 30 | 3 | 4 | 64 | 1 | 245 | 327 | 3432 |
 | C | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 | 2 |
-| 합계 | 2654 | 966 | 53 | 6 | 15 | 78 | 2 | 245 | 357 | 4376 |
+| 합계 | 2655 | 962 | 53 | 6 | 15 | 82 | 2 | 245 | 356 | 4376 |
 
 ## 분야별 상태
 
@@ -34,7 +34,7 @@
 | identity | A | 10 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 10 |
 | identity | B | 332 | 44 | 0 | 0 | 0 | 6 | 0 | 7 | 54 | 443 |
 | notify | B | 38 | 124 | 0 | 0 | 0 | 0 | 0 | 21 | 33 | 216 |
-| offline-gate | B | 150 | 96 | 2 | 0 | 0 | 1 | 0 | 19 | 34 | 302 |
+| offline-gate | B | 150 | 96 | 2 | 0 | 0 | 2 | 0 | 19 | 33 | 302 |
 | payment | A | 174 | 24 | 5 | 0 | 3 | 8 | 0 | 0 | 0 | 214 |
 | payment | B | 60 | 0 | 0 | 0 | 0 | 29 | 0 | 0 | 0 | 89 |
 | queue-admission | A | 125 | 43 | 7 | 0 | 4 | 1 | 0 | 0 | 16 | 196 |
@@ -50,13 +50,13 @@
 | settlement | B | 80 | 40 | 0 | 0 | 0 | 0 | 0 | 23 | 10 | 153 |
 | streaming | B | 17 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 10 | 28 |
 | support | B | 0 | 76 | 0 | 0 | 0 | 0 | 0 | 22 | 3 | 101 |
-| transfer-refund | A | 183 | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 11 | 201 |
+| transfer-refund | A | 184 | 2 | 1 | 0 | 0 | 3 | 0 | 0 | 11 | 201 |
 | transfer-refund | B | 83 | 24 | 0 | 0 | 0 | 0 | 0 | 20 | 2 | 129 |
 | v0-baseline | B | 28 | 2 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 31 |
 | verification | A | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
 | verification | B | 113 | 4 | 12 | 1 | 2 | 1 | 0 | 0 | 31 | 164 |
 | verification-tools | B | 9 | 7 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 18 |
-| 합계 |  | 2654 | 966 | 53 | 6 | 15 | 78 | 2 | 245 | 357 | 4376 |
+| 합계 |  | 2655 | 962 | 53 | 6 | 15 | 82 | 2 | 245 | 356 | 4376 |
 
 ## 다시 볼 notes
 
@@ -65,10 +65,14 @@
 | D-T18 ② | 다른 단계 | tools/local/e2e/kyverno.e2e.mjs |
 | C-T43 | 다른 단계 | services/close-runner/test/close-runner.test.ts, services/core-svc/test-int/ops-event.int.test.ts… |
 | I-T43 ② | 다른 단계 | services/identity-svc/test/recipient-f0511.test.ts, services/ticket-svc/test/transfer-f0511.test.ts |
+| O-T43 | 다른 단계 | apps/scanner/test/fraud-lock.test.ts, services/ticket-svc/test-int/scanner-fraud-lock.int.test.ts |
 | P-T19 ② | 다른 단계 | services/ops-svc/test/prf175fix-cancellation-decision.test.ts |
 | P-T39 ① | 다른 단계 | services/purchase-svc/test-int/ticket-issue.int.test.ts, services/purchase-svc/test/apply-payment-result.test.ts… |
 | S-T10 | 미검증 | loadtest/e2e/before090.e2e.mjs, loadtest/e2e/v0-rehearsal.e2e.mjs, loadtest/test/args090.test.mjs… |
 | S-T11 | 미검증 | services/purchase-svc/test-int/seat-sales.int.test.ts |
+| R-T31 ⑧ | 다른 단계 | services/ticket-svc/test-int/transfer.int.test.ts |
+| R-T31 ⑩ | 다른 단계 | services/ticket-svc/test-int/transfer.int.test.ts |
+| R-T31 ⑫ | 다른 단계 | services/ticket-svc/test-int/transfer.int.test.ts |
 | delivery:v5.0.0-16.1.1 | 다른 단계 | tools/ci/access-log-retention.test.mjs, tools/ci/analytics-access.test.mjs |
 | payment:v5.0.0-2.1.3 | 다른 단계 | services/payment-svc/test/settlement-payout-account.http.test.ts, services/ticket-svc/test/list-fraud-tickets.test.ts |
 | payment:v5.0.0-3.3.2 | 다른 단계 | apps/web/src/_pages/transfer-offer/model/offer-flow.test.mjs, apps/web/src/_pages/transfer-offer/ui/live-wiring.test.mjs… |

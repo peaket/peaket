@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 150 | 96 | 2 | 0 | 0 | 1 | 0 | 19 | 34 | 302 |
-| 합계 | 150 | 96 | 2 | 0 | 0 | 1 | 0 | 19 | 34 | 302 |
+| B | 150 | 96 | 2 | 0 | 0 | 2 | 0 | 19 | 33 | 302 |
+| 합계 | 150 | 96 | 2 | 0 | 0 | 2 | 0 | 19 | 33 | 302 |
 
 ## docs/features/offline-gate.md
 
@@ -79,7 +79,7 @@
 | O-T42 | ④ | 기기 등록 시도 제한(추천 적용 2026-10-28, 기술 검토… | ④ 410 | 자동 시험 | B | 시험: services/ticket-svc/test/scanner-shift.test.ts |
 | O-T42 | ⑤ | 기기 등록 시도 제한(추천 적용 2026-10-28, 기술 검토… | ⑤ 첫 요청은 503(`scanner-auth-unavailable`)이고 실패로 세지 않는다. 다시 등록하면 201이다. 되살린 코드의 만료 시각은 처음 발급… | 자동 시험 | B | 시험: services/ticket-svc/test-int/scanner-f055.int.test.ts, services/ticket-svc/test/enrollment-code-store-contract.ts 외… |
 | O-T42 | ⑥ | 기기 등록 시도 제한(추천 적용 2026-10-28, 기술 검토… | ⑥ 하나는 201, 다른 하나는 410이고 기기에 묶인 키는 201을 받은 쪽 하나다. 진 쪽은 지금처럼 실패 1로 센다 | 자동 시험 | B | 시험: services/ticket-svc/test-int/scanner-f055.int.test.ts |
-| O-T43 | — | 잠금 걸린 티켓의 정상 입장(추천 적용 2026-10-31… | 세 티켓 모두 통과하고, 판정 사유와 지연이 잠금 없는 티켓과 같다. 회차 목록·변경분·스캐너 저장소에 잠금 칸·사건 ID가 0건이다. 입장 시작 뒤… | 빈칸 | B | — |
+| O-T43 | — | 잠금 걸린 티켓의 정상 입장(추천 적용 2026-10-31… | 세 티켓 모두 통과하고, 판정 사유와 지연이 잠금 없는 티켓과 같다. 회차 목록·변경분·스캐너 저장소에 잠금 칸·사건 ID가 0건이다. 입장 시작 뒤… | 다른 단계 | B | LCH-240·GAT-050 · ticket 목록·변경분·온라인 판정·`ENTRY_SCANNED`와 스캐너 앱 비행기 모드·저장소 몫은… |
 | O-T44 | ① | 월렛 기기 키 서버 등록과 실패 처리(추천 적용 2026-11-21… | ① 키가 '등록됨'(`REGISTERED`)으로 저장되고 QR이 나온다. 보낸 본문의 `reason`은 `ISSUE`이고, 공개키 JWK에는 계약(openapi… | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/register.test.mjs |
 | O-T44 | ② | 월렛 기기 키 서버 등록과 실패 처리(추천 적용 2026-11-21… | ② '등록됨'으로 바꾸지 않고 QR을 보이지 않는다 | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/register.test.mjs |
 | O-T44 | ③ | 월렛 기기 키 서버 등록과 실패 처리(추천 적용 2026-11-21… | ③ 키는 이 기기에 '확인 전'(`LOCAL`)으로 남고 QR을 보이지 않는다(docs/design/d5 §5.13 '등록 확인 전') | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/register.test.mjs |

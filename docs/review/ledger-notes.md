@@ -115,6 +115,8 @@ BAT-085(BAS-150)가 2026-11-20에 끝났다. 아래 항목의 상태·수는 바
 | D-T18 ② | 다른 단계 |  | BAS-150 | `--disable-sigusr1`이 없는 Node 파드를 거부하는 Kyverno 정책은 Kyverno CEL 정책 단계(BUILD_ORDER BAS-150, 묶음 BAT-085)가 만든다. ①(주석으로 진단 수집)은 BAT-075 시험이다(2026-11-19 계획). BAT-085의 시험 담당이 D-T18 ②를 이름에 단 시험을 더하는 커밋에서 이 줄을 지운다 |
 | delivery:v5.0.0-16.1.1 | 다른 단계 |  | INF-020 | 로그 목록은 docs/observability.md §9 보존 표와 docs/devops.md §10.4에 있다. 그 목록과 실제로 띄운 수집기 내보내기·Loki·Tempo 보존 설정이 맞는지는 그 설정을 만드는 구간 5 배포 묶음(ADR-0331 결정 9, ADR-0332)이 대조 시험으로 본다. 서비스 쪽 몫(정규 로그 줄)은 16.2.1·16.2.4가 본다(2026-11-22, BAT-215 계획) |
 | delivery:v5.0.0-16.2.3 | 다른 단계 |  | INF-020 | 목록 밖으로 내보내지 않게 막는 것은 OTel 수집기 셋의 내보내기 설정과 그 정책 시험이다. 수집기는 배포 쪽(Helm·kind)이라 구간 5 배포 묶음이 만든다(ADR-0331 결정 9, ADR-0332 결정 7). BAT-215는 서비스가 표준 출력과 OTLP 말고 로그를 내보내지 않는지만 본다(2026-11-22, BAT-215 계획) |
+| R-T31 ⑧⑩⑫ | 다른 단계 | A | 미정 | ticket 몫(새 판 풀기·14일 기한 자체 풀림·풀기 없으면 남음)은 `services/ticket-svc/test-int/transfer.int.test.ts` R-T31 ⑧⑩⑫가 닫는다(F-05-11-t1, R-895). 남은 것: 소명 인정·조치 요청 반려·만료·철회를 가려 풀기를 부르는 것, 풀림 알림 한 번(`FRAUD_TRANSFER_LOCK_RELEASED`), ops 복귀 뒤 사본 갱신은 ops-svc 몫이다. 코드는 LCH-270(F-04-13)에 있으나 이 세부 이름의 시험이 없고 그 줄이 체크돼 맡을 단계가 없다(감독 결정 대기). 월렛 목록 `transferLocked`는 ticket-svc 정비 한 바퀴(60초 [가정])까지 참으로 남는다(구현 리뷰 정리 목록) |
+| O-T43 | 다른 단계 | B | LCH-240·GAT-050 | ticket 목록·변경분·온라인 판정·`ENTRY_SCANNED`와 스캐너 앱 비행기 모드·저장소 몫은 `services/ticket-svc/test-int/scanner-fraud-lock.int.test.ts`·`apps/scanner/test/fraud-lock.test.ts`의 O-T43이 닫는다(F-05-11-t1, R-895). 남은 것: 조사 적재가 `ENTRY_SCAN`을 한 건씩 싣는지(inv-ingest, LCH-240)와 지연이 같은지(측정, GAT-050 T2 무대) |
 
 ## 사람 확인
 
