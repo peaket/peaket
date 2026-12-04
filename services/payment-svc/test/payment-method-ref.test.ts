@@ -2,7 +2,7 @@
 // 계산식, 함께 있거나 함께 빔, refMissing 조건, 대응표, 라벨 키 설정, 값이 결과·객체에 새지 않음을 본다.
 import { createHmac, randomBytes } from 'node:crypto';
 import { inspect } from 'node:util';
-import { PlatformMetrics } from '@peaket/platform';
+import { type LabelMacClient, PlatformMetrics } from '@peaket/platform';
 import { describe, expect, test, vi } from 'vitest';
 import { portoneCardOf, tossCardOf } from '../src/modules/payment/adapters/pg/card-fields.js';
 import { PayRefKeyRing } from '../src/modules/payment/adapters/pay-ref-key-ring.js';
@@ -253,11 +253,15 @@ describe('P-T50 라벨 키 pay', () => {
     expect(r.ref('a')).toBeUndefined();
   });
 
-  test('P-T50_KMS 키만 있으면 받는 길이 아직 없어 경고하고 값을 만들지 않는다(시작은 막지 않는다) [ASVS v5.0.0-16.5.2]', () => {
-    const { ring: r, warnings } = PayRefKeyRing.fromEnv({ PEAKET_ENV: 'staging', PEAKET_INV_REF_PAY_KMS_KEY: 'key-id' });
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toMatch(/KMS/);
+  // HOT-146 전에는 'KMS 키만 있으면 받는 길이 아직 없어 경고하고 값을 만들지 않는다'였다. 이제 KMS에서 받는다(P-T78 ⑥, 자세한 것은 test/payment-kms-keys.test.ts)
+  test('P-T78 ⑥ KMS 키만 있으면 KMS 클라이언트 공장이 있어야 시작하고, 있으면 경고 없이 KMS에서 받기 전까지 KMS_ERROR로 비운다 [ASVS v5.0.0-13.3.1]', () => {
+    const keyId = '1234abcd-12ab-34cd-56ef-1234567890ab';
+    expect(() => PayRefKeyRing.fromEnv({ PEAKET_ENV: 'staging', PEAKET_INV_REF_PAY_KMS_KEY: keyId })).toThrow();
+    const client: LabelMacClient = { mac: async (_keyId, message) => createHmac('sha256', KEY).update(message).digest() };
+    const { ring: r, warnings } = PayRefKeyRing.fromEnv({ PEAKET_ENV: 'staging', PEAKET_INV_REF_PAY_KMS_KEY: keyId }, { macClient: () => client });
+    expect(warnings).toEqual([]);
     expect(r.ref('a')).toBeUndefined();
+    expect(r.missingReason()).toBe('KMS_ERROR');
   });
 
   test('P-T50_객체를 로그로 찍거나 JSON으로 바꿔도 라벨 키가 실리지 않는다 [ASVS v5.0.0-16.2.5]', () => {

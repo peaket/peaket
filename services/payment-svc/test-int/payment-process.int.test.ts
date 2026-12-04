@@ -7,9 +7,10 @@
 // - 로그는 자식의 표준 출력·오류를 모은 글이다. 결제 키·토큰이 없는지 본다(드라이버 오류 글에 문장 값이 실리는 길을 포함해).
 import 'reflect-metadata';
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { CreateKeyCommand, GenerateMacCommand, KMSClient } from '@aws-sdk/client-kms';
 import * as grpc from '@grpc/grpc-js';
 import { buildSimulatorApp } from '@peaket/pg-simulator';
 import { createDatabase, type Database, ensureOutboxPartitions, systemClock } from '@peaket/platform';
@@ -320,6 +321,71 @@ describe('payment-svc 앱 프로세스', () => {
       10_000,
     );
   }, 60_000);
+});
+
+describe('P-T78 결제 KMS 키의 시작 파일 조립', () => {
+  // KMS 흉내 서버 moto 5.2.5(ADR-0239, 선례 services/admission-ctrl/test-int/kms-seed.int.test.ts). 이 시험만 쓰므로 시험 안에서 띄우고 지운다
+  const MOTO_IMAGE = 'motoserver/moto:5.2.5';
+  const docker = (args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000 }).trim();
+
+  test('P-T78 ① [ASVS v5.0.0-13.3.1] PEAKET_ENV=ci·moto 끝점·두 KMS 키로 시작 파일을 띄우면 시작 로그에 pay 지문이 나오고 /metrics에 inv_ref_key_info가 있으며 키 경고가 없다', async () => {
+    const motoId = docker(['run', '-d', '--rm', '-p', '127.0.0.1::5000', MOTO_IMAGE]);
+    let s: Service | undefined;
+    try {
+      const mapped = docker(['port', motoId, '5000/tcp']).split('\n')[0]!;
+      const endpoint = `http://127.0.0.1:${mapped.slice(mapped.lastIndexOf(':') + 1)}`;
+      const kms = new KMSClient({ endpoint, region: 'ap-northeast-2', credentials: { accessKeyId: 'test', secretAccessKey: 'test' } });
+      let hmacArn = '';
+      const deadline = Date.now() + 60_000;
+      for (;;) {
+        try {
+          hmacArn = (await kms.send(new CreateKeyCommand({ KeySpec: 'HMAC_256', KeyUsage: 'GENERATE_VERIFY_MAC' }))).KeyMetadata!.Arn!;
+          break;
+        } catch (e) {
+          if (Date.now() > deadline) throw e;
+          await new Promise((r) => setTimeout(r, 300));
+        }
+      }
+      const vaKeyId = (await kms.send(new CreateKeyCommand({}))).KeyMetadata!.KeyId!;
+      // 정본 식으로 따로 계산한 라벨 키와 지문(secrets-and-keys '조사용 가명 키 셋', ADR-0251: 고정 문구의 invRef 앞 8자)
+      const labelKey = Buffer.from((await kms.send(new GenerateMacCommand({ KeyId: hmacArn, MacAlgorithm: 'HMAC_SHA_256', Message: Buffer.from('PEAKET-inv-ref-v1|pay', 'utf8') }))).Mac!);
+      const fingerprint = `k4.${createHmac('sha256', labelKey).update('PEAKET-inv-ref-fingerprint-v1', 'utf8').digest('base64url')}`.slice(0, 8);
+
+      s = await startService({
+        PEAKET_ENV: 'ci',
+        PEAKET_KMS_ENDPOINT: endpoint,
+        AWS_REGION: 'ap-northeast-2',
+        AWS_ACCESS_KEY_ID: 'test',
+        AWS_SECRET_ACCESS_KEY: 'test',
+        PEAKET_INV_REF_PAY_KMS_KEY: hmacArn,
+        PEAKET_INV_REF_PAY_KEY_VERSION: '4',
+        PEAKET_PAYMENT_VA_FIELD_KMS_KEY: vaKeyId,
+      });
+      const running = s;
+      const infoLine = (text: string) =>
+        text.split('\n').find((l) => l.startsWith('inv_ref_key_info{') && l.includes('service="payment-svc"') && l.includes('label="pay"') && l.includes('version="4"') && l.includes(`fingerprint="${fingerprint}"`));
+      await until(async () => infoLine(await metricsOf(running)) !== undefined, 'inv_ref_key_info의 pay 지문', 15_000, 100);
+      expect(infoLine(await metricsOf(running))).toMatch(/ 1$/);
+      await until(() => running.output().includes(fingerprint), '시작 로그의 pay 지문', 5_000, 50);
+
+      const metrics = await metricsOf(running);
+      for (const reason of ['NO_KEY', 'KMS_ERROR', 'THROTTLED', 'CARD_SHAPE']) {
+        const line = metrics.split('\n').find((l) => l.startsWith('inv_ref_missing_total{') && l.includes('label="pay"') && l.includes(`reason="${reason}"`));
+        expect(line, reason).toMatch(/ 0$/);
+      }
+      const output = running.output();
+      const keyWarnings = output.split('\n').filter((l) => l.includes('"level":"warn"') && /PEAKET_INV_REF_PAY|PEAKET_PAYMENT_VA_FIELD|payment-method-ref-key|KMS/.test(l));
+      expect(keyWarnings).toEqual([]);
+      for (const form of ['hex', 'base64', 'base64url'] as const) {
+        expect(output).not.toContain(labelKey.toString(form));
+        expect(metrics).not.toContain(labelKey.toString(form));
+      }
+    } finally {
+      s?.client.close();
+      if (s && !s.exitedAt()) s.child.kill('SIGKILL');
+      docker(['rm', '-f', '-v', motoId]);
+    }
+  }, 180_000);
 });
 
 describe('프로세스 강제 종료 복구', () => {

@@ -262,7 +262,7 @@ describe('운영 조립: 승인 실행기(글 검사)', () => {
 
   test('P-T50_main.ts는 라벨 키와 연결값 지표를 두 실행기에 넘기고 라벨 키 경고를 로그로 남긴다 [ASVS v5.0.0-16.5.2]', () => {
     const m = main();
-    expect(m).toMatch(/PayRefKeyRing\.fromEnv\(env\)/);
+    expect(m).toMatch(/PayRefKeyRing\.fromEnv\(env,/);
     for (const name of ['PaymentConfirmRunner', 'PaymentUnknownResolver']) {
       const call = new RegExp(`new ${name}\\(\\{([\\s\\S]*?)\\}\\)`).exec(m)![1]!;
       expect(call, name).toMatch(/\bmethodRefs\b/);
@@ -270,6 +270,43 @@ describe('운영 조립: 승인 실행기(글 검사)', () => {
     }
     expect(m).toMatch(/methodRefSignals\.register\(service\.metrics\.registry\)/);
     expect(m).toMatch(/for \(const warning of methodRefWarnings\) service\.logger\.warn/);
+  });
+
+  test('P-T78 ① main.ts는 라벨 키·가상계좌 키 설정에 KMS 클라이언트 공장(kmsMacClient·kmsDataKeyClient, AWS_REGION 없으면 ap-northeast-2)을 넘긴다 [ASVS v5.0.0-13.3.1]', () => {
+    const m = main();
+    expect(m).toMatch(/PayRefKeyRing\.fromEnv\(env,/);
+    expect(m).toMatch(/virtualAccountCipherFromEnv\(env,/);
+    expect(m).toMatch(/\bmacClient\b/);
+    expect(m).toMatch(/\bdataKeyClient\b/);
+    expect(m).toMatch(/\bkmsMacClient\(/);
+    expect(m).toMatch(/\bkmsDataKeyClient\(/);
+    expect(m).toMatch(/\bAWS_REGION\b/);
+    expect(m).toMatch(/['"]ap-northeast-2['"]/);
+  });
+
+  test('P-T78 ① main.ts는 라벨 키 지문을 inv_ref_key_info(payment-svc)와 시작 로그에, 다시 받기 실패를 경고 로그 kind payment-method-ref-key에 잇고, 받기를 켜며 내릴 때 멈춘다 [ASVS v5.0.0-16.2.5]', () => {
+    const m = main();
+    expect(m).toMatch(/invRefKeyInfoGauge\(\s*service\.metrics\.registry\s*,\s*['"]payment-svc['"]\s*\)/);
+    const fp = m.indexOf('.onFingerprint(');
+    expect(fp, 'onFingerprint').toBeGreaterThan(-1);
+    expect(m.slice(fp, fp + 400)).toMatch(/service\.logger\.(info|warn)\(/);
+    const re = m.indexOf('.onRefreshError(');
+    expect(re, 'onRefreshError').toBeGreaterThan(-1);
+    expect(m.slice(re, re + 400)).toMatch(/service\.logger\.warn\([\s\S]*?['"]payment-method-ref-key['"]/);
+    // 링 이름: const { ring: X } = PayRefKeyRing.fromEnv(…) 또는 const X = PayRefKeyRing.fromEnv(…)의 X.ring
+    const a = /\{\s*ring:\s*(\w+)[^}]*\}\s*=\s*PayRefKeyRing\.fromEnv\(/.exec(m);
+    const b = /(?:const|let)\s+(\w+)\s*=\s*PayRefKeyRing\.fromEnv\(/.exec(m);
+    const ring = a ? a[1]! : b ? `${b[1]!}.ring` : '';
+    expect(ring, '라벨 키 링 이름').not.toBe('');
+    const esc = ring.replace('.', '\\.');
+    const handle = new RegExp(`(?:const|let)\\s+(\\w+)\\s*=\\s*${esc}\\.start\\(`).exec(m)?.[1];
+    const stopName = new RegExp(`(?:const|let)\\s*\\{[^}]*\\bstop:\\s*(\\w+)[^}]*\\}\\s*=\\s*${esc}\\.start\\(`).exec(m)?.[1];
+    expect(handle ?? stopName, '받기 켜기(start)의 손잡이').toBeDefined();
+    const s = shutdown();
+    if (handle) expect(s).toMatch(new RegExp(`\\b${handle}\\??\\.stop\\(\\)`));
+    else expect(s).toMatch(new RegExp(`\\b${stopName!}\\(\\)`));
+    // 켜기는 지문·실패 알림을 단 뒤다(첫 받기의 지문을 놓치지 않는다)
+    expect(m.search(new RegExp(`${esc}\\.start\\(`)), 'start 위치').toBeGreaterThan(Math.max(fp, re));
   });
 
   test('PRF182_main.ts는 UNKNOWN 조회 실행기에 승인 실행기의 저장소(전용 풀)와 포트 전부를 넘기고 지표·로그를 잇는다', () => {

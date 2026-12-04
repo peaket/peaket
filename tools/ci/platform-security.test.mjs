@@ -68,6 +68,25 @@ function realPlan(module, file) {
   return JSON.parse(readFileSync(join(REPO, 'infra', 'modules', module, file), 'utf8'));
 }
 
+/** docs/features/payment.md §6 '필드 암호화'의 가상계좌 암호화 컨텍스트 purpose(정본에서 읽는다, P-T78 ⑦) */
+function canonVaPurpose() {
+  const doc = readFileSync(join(REPO, 'docs', 'features', 'payment.md'), 'utf8');
+  const line = doc.split('\n').find((l) => l.includes('**필드 암호화**'));
+  assert.ok(line, "payment.md에 '필드 암호화' 줄이 없다");
+  const m = /\{paymentId, purpose: ([a-z0-9-]+)\}/.exec(line);
+  assert.ok(m, "payment.md '필드 암호화' 줄에 {paymentId, purpose: …}가 없다");
+  return m[1];
+}
+
+/** HCL locals 안의 한 항목(두 칸 들여 쓴 `이름 = …`부터 다음 두 칸 항목이나 locals 끝까지) */
+function hclLocal(text, name) {
+  const start = text.indexOf(`\n  ${name} = `);
+  assert.ok(start >= 0, `KMS HCL locals에 ${name}이 없다`);
+  const rest = text.slice(start + 1);
+  const end = rest.slice(1).search(/\n {2}[a-z_]+ = |\n\}/);
+  return end < 0 ? rest : rest.slice(0, end + 1);
+}
+
 function header(value) {
   return { value, override: true };
 }
@@ -338,7 +357,7 @@ function keyEntry(name, spec, usage, multiRegion, rotationDays, manualRotationDa
     rotationDays,
     manualRotationDays,
     deletionWindowDays: 30,
-    principals: { encrypt: [], decrypt: [], generateMac: [], verifyMac: [], ...principals },
+    principals: { encrypt: [], decrypt: [], generateMac: [], verifyMac: [], generateDataKey: [], ...principals },
     ...extra,
   };
 }
@@ -347,7 +366,8 @@ function validKeyPlan() {
   return {
     keys: [
       keyEntry('admin-totp', 'SYMMETRIC_DEFAULT', 'ENCRYPT_DECRYPT', true, 365, null, { encrypt: ['identity-svc'], decrypt: ['identity-svc'] }, { encryptionContext: 'peaket-admin-totp-v1' }),
-      keyEntry('virtual-account', 'SYMMETRIC_DEFAULT', 'ENCRYPT_DECRYPT', true, 365, null, { encrypt: ['payment-svc'], decrypt: ['payment-svc'] }, { encryptionContext: 'peaket-virtual-account-v1' }),
+      // 가상계좌 키: 봉투 암호화라 payment-svc가 GenerateDataKey·Decrypt만 한다(Encrypt 주체 없음), purpose는 payment.md §6 값(P-T78 ⑦, ADR-0428 결정 7)
+      keyEntry('virtual-account', 'SYMMETRIC_DEFAULT', 'ENCRYPT_DECRYPT', true, 365, null, { generateDataKey: ['payment-svc'], decrypt: ['payment-svc'] }, { encryptionContext: canonVaPurpose() }),
       keyEntry('admin-password-pepper', 'HMAC_256', 'GENERATE_VERIFY_MAC', true, null, 730, { generateMac: ['identity-svc'], verifyMac: ['identity-svc'] }),
       keyEntry('ci-hmac', 'HMAC_256', 'GENERATE_VERIFY_MAC', true, null, null, { generateMac: ['identity-svc'] }),
       keyEntry('pid-hmac', 'HMAC_256', 'GENERATE_VERIFY_MAC', true, null, null, { generateMac: ['identity-svc'] }),
@@ -666,6 +686,52 @@ test('F-09-4 조사용 라벨 키는 정해진 워크로드만 GenerateMac 하�
   assert.equal(readers.get('identity-svc').version, readers.get('trust-svc').version, 'identity와 trust의 기기 라벨 키 판이 다르다');
 });
 
+// ── 실제 저장소: 결제 KMS 키(P-T78 ⑦, F-09-9, ADR-0428 결정 7, docs/security/asvs/payment.md 13.3.2) ──
+// 정본: docs/features/payment.md P-T78 ⑦ '가상계좌 키는 payment-svc만 GenerateDataKey·Decrypt하고(Encrypt 주체 없음) 키 정책 조건의 purpose가 위 값과 같으며,
+// 라벨 키 pay는 payment-svc만 GenerateMac한다'. 실제 키 생성·정책 적용은 T4 미실행이다.
+
+test('P-T78 ⑦ [ASVS v5.0.0-13.3.2] 가상계좌 키는 payment-svc만 GenerateDataKey·Decrypt하고 Encrypt 주체가 없으며 키 정책 purpose가 payment.md 값이다', () => {
+  const plan = realPlan('kms', 'key-plan.json');
+  const va = plan.keys.find((k) => k.name === 'virtual-account');
+  assert.ok(va, '가상계좌 키가 계획에 없다');
+  assert.deepEqual(va.principals?.generateDataKey, ['payment-svc'], '가상계좌 GenerateDataKey 주체가 payment-svc 하나가 아니다');
+  assert.deepEqual(va.principals?.decrypt, ['payment-svc'], '가상계좌 Decrypt 주체가 payment-svc 하나가 아니다');
+  for (const kind of ['encrypt', 'generateMac', 'verifyMac']) assert.deepEqual(va.principals?.[kind] ?? [], [], `가상계좌 키에 ${kind} 주체가 있다`);
+  assert.equal(va.encryptionContext, canonVaPurpose(), '가상계좌 키 정책의 purpose가 payment.md §6 값이 아니다');
+  // payment-svc는 다른 키로 데이터 키를 만들거나 풀지 않는다
+  for (const key of plan.keys.filter((k) => k.name !== 'virtual-account')) {
+    for (const kind of ['generateDataKey', 'decrypt']) assert.ok(!(key.principals?.[kind] ?? []).includes('payment-svc'), `payment-svc가 ${key.name} 키의 ${kind} 주체다`);
+  }
+});
+
+test('P-T78 ⑦ [ASVS v5.0.0-13.3.2] 라벨 키 pay는 payment-svc만 GenerateMac하고 다른 권한이 없다', () => {
+  const plan = realPlan('kms', 'key-plan.json');
+  const pay = plan.keys.find((k) => k.name === 'inv-ref-key-pay');
+  assert.ok(pay, '라벨 키 pay가 계획에 없다');
+  assert.deepEqual(pay.principals?.generateMac, ['payment-svc']);
+  for (const kind of ['encrypt', 'decrypt', 'verifyMac', 'generateDataKey']) assert.deepEqual(pay.principals?.[kind] ?? [], [], `라벨 키 pay에 ${kind} 주체가 있다`);
+});
+
+test('P-T78 ⑦ [ASVS v5.0.0-13.3.2] KMS HCL의 권한 이름 generateDataKey는 kms:GenerateDataKey이고, 키 정책·워크로드 IAM 문서 둘 다 그 표로 동작을 만들며, purpose 조건은 동작을 가리지 않고 키의 모든 문장에 붙는다', () => {
+  const tf = readFileSync(join(REPO, 'infra', 'modules', 'kms', 'main.tf'), 'utf8')
+    .split('\n')
+    .filter((l) => !/^\s*#/.test(l))
+    .join('\n');
+  const names = Object.fromEntries([...hclLocal(tf, 'action_names').matchAll(/(\w+)\s*=\s*"(\w+)"/g)].map((m) => [m[1], m[2]]));
+  assert.equal(names.generateDataKey, 'GenerateDataKey', 'action_names에 generateDataKey = "GenerateDataKey"가 없다');
+  // 계획의 모든 주체 종류가 HCL 표에 있다(없으면 terraform plan이 실패한다)
+  const plan = realPlan('kms', 'key-plan.json');
+  for (const key of plan.keys) for (const kind of Object.keys(key.principals ?? {})) assert.ok(kind in names, `${key.name}의 주체 종류 ${kind}가 action_names에 없다`);
+  const policies = hclLocal(tf, 'key_policies');
+  const documents = hclLocal(tf, 'workload_policy_documents');
+  assert.match(policies, /kms:\$\{local\.action_names\[action\]\}/, '키 정책 문장이 action_names로 동작을 만들지 않는다');
+  assert.match(documents, /kms:\$\{local\.action_names\[action\]\}/, '워크로드 IAM 문서가 action_names로 동작을 만들지 않는다');
+  assert.match(policies, /"kms:EncryptionContext:purpose"\s*=\s*key\.encryptionContext/, '키 정책에 purpose 조건이 없다');
+  for (const line of policies.split('\n').filter((l) => /encryptionContext/.test(l))) {
+    assert.doesNotMatch(line, /\baction\b/, `purpose 조건이 동작에 따라 갈린다: ${line.trim()}`);
+  }
+});
+
 test('[ASVS v5.0.0-13.1.4] 전달 경로 비밀의 교체 일정이 정본 목록에 있다', () => {
   const keys = readFileSync(join(REPO, 'docs', 'security', 'secrets-and-keys.md'), 'utf8');
   for (const row of ['Renovate GitHub 앱 개인 키', '소스 맵 올리기 토큰', 'Turborepo 원격 캐시 토큰']) {
@@ -881,6 +947,32 @@ test('F-09-4 음성: 무효화 태그에 # 접두사가 없으면 막는다', ()
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.match(result.stdout, /막음: .*무효화/);
 });
+
+/** 결제 KMS 키 음성 시험의 저장소 사본(검사기가 정본 payment.md를 읽어도 되게 함께 둔다) */
+function paymentKmsFixture(kms) {
+  const root = fixture({ kms });
+  write(root, 'docs/features/payment.md', readFileSync(join(REPO, 'docs', 'features', 'payment.md'), 'utf8'));
+  return root;
+}
+
+test('P-T78 ⑦ 양성 대조: 정본대로 쓴 KMS 계획 사본은 검사기가 통과시킨다(아래 음성 시험의 실패가 바꾼 한 곳 때문임을 본다)', () => {
+  const result = run(['kms', '--root', paymentKmsFixture(validKeyPlan())]);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+for (const [name, change] of [
+  ['가상계좌 키에 Encrypt 주체(payment-svc)를 넣음', (va) => (va.principals.encrypt = ['payment-svc'])],
+  ['가상계좌 키의 purpose를 키 계획의 옛 값(peaket-virtual-account-v1)으로 바꿈', (va) => (va.encryptionContext = 'peaket-virtual-account-v1')],
+  ['가상계좌 키의 암호화 컨텍스트를 지움', (va) => delete va.encryptionContext],
+]) {
+  test(`P-T78 ⑦ [ASVS v5.0.0-13.3.2] 음성: ${name} 계획 사본을 검사기가 막는다`, () => {
+    const kms = validKeyPlan();
+    change(kms.keys.find((k) => k.name === 'virtual-account'));
+    const result = run(['kms', '--root', paymentKmsFixture(kms)]);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /막음: .*(virtual-account|가상계좌)/);
+  });
+}
 
 test('F-09-4 CLI는 없는 계획에 끝 코드 2다', () => {
   const root = temp({});

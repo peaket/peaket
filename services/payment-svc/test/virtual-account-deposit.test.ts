@@ -5,6 +5,7 @@ import { createPlatformLogger, type Database, fakeClock, PlatformMetrics } from 
 import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { describe, expect, it, test, vi } from 'vitest';
+import type { DataKeyClient } from '../src/modules/payment/adapters/kms-clients.js';
 import { PortoneGateway } from '../src/modules/payment/adapters/pg/portone-gateway.js';
 import { SimulatorPaymentGateway } from '../src/modules/payment/adapters/pg/simulator-gateway.js';
 import { TossPaymentGateway } from '../src/modules/payment/adapters/pg/toss-gateway.js';
@@ -27,6 +28,7 @@ import {
   DrizzleWebhookStore,
   GetPaymentDetail,
   getPaymentResponseOf,
+  KmsVirtualAccountCipher,
   LocalVirtualAccountCipher,
   NoKeyVirtualAccountCipher,
   orderPaymentStateOf,
@@ -573,10 +575,17 @@ describe('필드 암호화', () => {
     expect(r.warnings).toHaveLength(1);
   });
 
-  test('P-T36_KMS 키 이름만 있어도 받는 길이 없어 키 없는 암호기다(HOT-146)', () => {
-    const r = virtualAccountCipherFromEnv({ PEAKET_ENV: 'prod', PEAKET_PAYMENT_VA_FIELD_KMS_KEY: 'alias/x' });
-    expect(r.cipher.ready).toBe(false);
-    expect(r.warnings[0]).toContain('KMS');
+  // HOT-146 전에는 'KMS 키 이름만 있어도 받는 길이 없어 키 없는 암호기다'였다. 이제 KMS 암호기이고 별칭은 시작 실패다(P-T78 ⑥, 자세한 것은 test/payment-kms-keys.test.ts)
+  test('P-T78 ⑥ KMS 키 설정은 KMS 암호기이고(경고 없음), 별칭은 시작 실패다', () => {
+    const client: DataKeyClient = {
+      generateDataKey: async () => Promise.reject(new Error('이 시험은 부르지 않는다')),
+      decrypt: async () => Promise.reject(new Error('이 시험은 부르지 않는다')),
+    };
+    const r = virtualAccountCipherFromEnv({ PEAKET_ENV: 'prod', PEAKET_PAYMENT_VA_FIELD_KMS_KEY: '1234abcd-12ab-34cd-56ef-1234567890ab' }, { dataKeyClient: () => client });
+    expect(r.cipher).toBeInstanceOf(KmsVirtualAccountCipher);
+    expect(r.cipher.ready).toBe(true);
+    expect(r.warnings).toEqual([]);
+    expect(() => virtualAccountCipherFromEnv({ PEAKET_ENV: 'prod', PEAKET_PAYMENT_VA_FIELD_KMS_KEY: 'alias/x' }, { dataKeyClient: () => client })).toThrow(/PEAKET_PAYMENT_VA_FIELD_KMS_KEY/);
   });
 
   test('P-T36_키 없는 암호기를 부르면 던진다(부르는 쪽 결함)', async () => {
