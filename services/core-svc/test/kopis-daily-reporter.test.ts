@@ -248,8 +248,11 @@ describe('R-T16 ⑤ 하루 넘김의 가장자리(시험 리뷰 RV-03·RV-06)', 
     expect(h.log.of('kopis-report-overdue')).toEqual([]);
     expect(h.log.of('kopis-report-case-failed')).toEqual([expect.objectContaining({ level: 'error', obj: expect.objectContaining({ reportDate: D, eventId: EVENT_A }) })]);
     expect(h.cases.raised).toEqual([]);
+    // 게이지는 CS 부름 성패와 상관없이 기록 상태(D+2 00:00이 지났는데 SENT가 아님)로 센다(시험 리뷰 RV-07)
+    expect(await h.failedDays()).toBe(1);
 
     await h.runAt('2026-12-03T00:10');
+    expect(await h.failedDays()).toBe(1);
     expect(byEvent(await h.store.rows())[0]).toMatchObject({ status: 'FAILED', overdueRaisedAt: new Date(kst('2026-12-03T00:10')) });
     expect(h.log.of('kopis-report-overdue')).toHaveLength(1);
     expect(h.cases.raised).toEqual([{ reportDate: D, eventId: EVENT_A }]);
@@ -257,6 +260,21 @@ describe('R-T16 ⑤ 하루 넘김의 가장자리(시험 리뷰 RV-03·RV-06)', 
     await h.runAt('2026-12-03T00:20');
     expect(h.cases.calls).toBe(2);
     expect(h.log.of('kopis-report-overdue')).toHaveLength(1);
+    expect(await h.failedDays()).toBe(1);
+
+    // CS 부름이 계속 실패하는 동안에도 게이지는 1이다(RV-07)
+    const g = harness();
+    await g.ledger.reconcile(D, [totals(EVENT_A)]);
+    g.gateway.down = true;
+    await g.runAt('2026-12-02T10:00');
+    g.cases.failNext = 3;
+    for (const at of ['2026-12-03T00:00', '2026-12-03T00:10', '2026-12-03T00:20']) {
+      await g.runAt(at);
+      expect(await g.failedDays(), at).toBe(1);
+      expect(byEvent(await g.store.rows())[0], at).toMatchObject({ overdueRaisedAt: null });
+    }
+    expect(g.cases.raised).toEqual([]);
+    expect(g.log.of('kopis-report-case-failed')).toHaveLength(3);
   });
 
   test('R-T16 ⑤ kopis_report_failed_days는 연속 실패 일수다: 같은 날 두 회차는 1, 이어진 두 날은 2, 복구하면 0', async () => {
