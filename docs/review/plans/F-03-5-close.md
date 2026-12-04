@@ -279,7 +279,24 @@ roles-check는 구현 커밋이 시험 파일(`*.test.*`·`*.spec.*`·`test/`·`
 
 ## 리뷰
 
-(시험 리뷰가 채운다)
+### 시험 리뷰(2026-12-04, claude-console-F-03-5-test-review)
+
+**판정: 고칠 것 있음.** 높음 1건(Fix-By test). 나머지 단언은 정본과 맞고, 올바른 이유로 실패한다. 돌려 본 것: `pnpm --filter @peaket/ops-svc test test/f035-lobby-banner.test.ts` 9/9 실패(명령 7 만들기·미리보기 422 `invalid-command` detail `templateId`, T19 ④는 detail 기대 `banner`), `apps/console-host`의 `node --test scripts/ops-proxy.test.mjs` 3/3 실패(①② `isCoreOpsPath is not a function`, ③ 루프백 밖 core 주소를 던지지 않음). T20·T17은 Docker가 필요해 코드와 정본만 읽었다.
+
+| ID | 심각도 | 자리(파일:줄) | 지적 | Fix-By |
+| --- | --- | --- | --- | --- |
+| TR-01 | 높음(통과 기준) | `apps/console-host/src/pages/notices/model/home-layout.test.mjs:115`(`ifMatchOf(7)` 기대 `'7'`), `notice-actions.test.mjs:77`·`:141`(`'3'`)·`:178`(`'7'`), `tools/web-checks/console-notices/notices.spec.mjs:111`(`'7'`) | 콘솔 If-Match 따옴표 결함은 구현 몫이고 T17 ①·③~⑤가 제대로 잡는다. 서버 `parseIfMatch`는 `"7"`·`W/"7"`만 받고(`home-layout/domain/home-layout.ts:256`, `admin-account.ts:83`), openapi `IfMatch`(620행)도 큰따옴표로 감싼 강한 ETag를 요구한다. 그런데 앞 차례 시험 다섯 곳이 따옴표 없는 값을 정답으로 못 박아, 구현이 `ifMatchOf`·`notice-actions.ts` 세 호출을 고치면 깨진다. 시험 담당이 다섯 단언을 `'"7"'`·`'"3"'`로 고쳐 다시 고정한다(권고 (a)). 호출부에서만 감싸는 (b)는 틀린 값을 정답으로 남겨 권하지 않는다 | test |
+| TR-02 | 참고 | `services/ops-svc/test/f035-lobby-banner.test.ts:198` | `sent.map(s => s.service)`를 `['queue-svc']`로 못 박는 것은 명령 7의 purchase-svc 절반이 빠진 지금 상태다. 감독 결정 5(꼬리 밖 남음)와 맞다. purchase-svc 몫을 넣는 묶음이 이 줄을 고친다 | 해당 없음 |
+| TR-03 | 참고 | `tools/web-checks/console-commands/notices-actual.spec.mjs` T17 ⑤ `expect.poll(...).toBe(1)` | 무효화 호출이 정확히 한 번인지를 poll로 보므로 뒤늦은 두 번째 호출은 못 잡는다. 흔들림이 아니라 약점이다 | 참고 |
+| TR-04 | 참고 | 계획 §4.4·§5 T22 | `/v1/ops/promoters`가 core 목록에 드는 것은 gw-ops 라우트 원천과 맞다(`deploy/gateways/routes/gw-ops.yaml` 327~345행 `ops-promoters`, backendRefs `core-svc`). 계획의 "여덟"은 아홉으로 읽는다 | 참고 |
+| TR-05 | 참고 | T19 | 한 번도 승인되지 않은 초안만 따로 보는 시험은 없지만 ③이 '상태를 안 보고 읽기'를 잡는다 | 참고 |
+| TR-06 | 참고 | 계획 §5 '자주 놓친 결함 ⑥', T17 ③ | 시험은 맞다. ③은 '판 그대로'를 400·403·412에만 걸고 422(core 거절) 뒤에는 홈 피드에 승인 전 공연이 서지 않는지만 본다. 계획 문장이 시험보다 넓다 | 참고 |
+
+판정 항목별 점검: T19는 en 문구 싣기(②)·템플릿 ID 글 싣기·키 섞임(`toStrictEqual`)·승인 전 템플릿(③)·요청 `params.banner` 그대로 싣기(④)·재시도 때 다시 읽기(⑦)·상한 500/501과 제어 문자(⑥)를 잡고, 고정 대기·업무 로직 모킹이 없다(가짜는 제어 보내기·대상 찾기·재인증뿐, ⑥의 저장소 주입은 120자 REST 상한 때문이라 주석에 있다). T21은 409와 판 그대로, '공지 하나가 모든 템플릿을 막는' 틀린 구현도 잡는다. T20은 실제 queue-svc·Valkey의 `banner`·`bannerCmd`를 `until` 폴링으로 본다. T22는 core 경로 하나라도 빠지면 ①②에서 실패하고 경계(`productionsx`·`searches`·`events/E`)와 신원 머리 덮어쓰기도 본다. T17의 무대 끝점은 계획 §4.5대로 구현 몫이고, 감사 단언(④)은 `HOME_LAYOUT_PUBLISHED`·`payload.reason·before·after`와 맞는다.
+
+**HL-06 판정**: HL-06(`home-layout.http.test.ts:229`, "core가 거절해도 로컬 판은 올라간다")을 그대로 두고 T17 ③도 고치지 않는다. 정본은 로컬 저장·감사가 먼저이고 core 반영이 뒤다(`docs/features/control-tower.md` 454행, `docs/data.md` 3311행). openapi `putOpsHomeLayout`(6342행)과 C-T29(control-tower 520행)는 422 뒤 ops 판을 되돌리라고 하지 않는다. T17 ③은 이 결정에 중립이다. core가 거절한 구성이 ops `GET`·감사 기록에 남는 것은 꼬리 밖 열린 항목으로 남기고, 계획 결함 ⑥ 문장을 "400·403·412 뒤 판 그대로"로 좁히기를 권한다.
+
+시작 2026-12-04T09:06+09:00, 끝 2026-12-04T09:13+09:00.
 
 ## 검증
 
@@ -291,3 +308,4 @@ roles-check는 구현 커밋이 시험 파일(`*.test.*`·`*.spec.*`·`test/`·`
 | --- | --- | --- | --- | --- |
 | plan | claude-console-F-03-5-plan | claude-opus-5-5 | 2026-12-04T07:42+09:00 | 2026-12-04T08:11+09:00 |
 | test | claude-console-F-03-5-test | claude-opus-5-5 | 2026-12-04T08:11+09:00 | 2026-12-04T09:06+09:00 |
+| review | claude-console-F-03-5-test-review | claude-sonnet-5-5 | 2026-12-04T09:06+09:00 | 2026-12-04T09:13+09:00 |
