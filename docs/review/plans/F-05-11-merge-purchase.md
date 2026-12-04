@@ -49,12 +49,12 @@
 
 ### 감독 결정 자리(감독이 채운다)
 
-- D-1(데이터 출처): (추천 (가) 원장 + 계정 인덱스 + 세션 키 확인, PRIORITY 뺌)
-- D-2(마이그레이션 방식): (추천 (가) `0049` 트랜잭션 파일 + Squawk 예외)
-- D-3(결제 대기 상태): (추천 (가) 여섯, `WITHDRAWAL_OPEN`과 같음)
-- D-4(`absorbed_orders`): (추천 (가) '내 주문' 기준, 계정 묶음·EXPIRED 뺌)
-- D-5(맡을 행): (추천 (가) F-05-11, 묶음 ID `F-05-11-merge-purchase`)
-- 5·6·8·9: 추천대로면 한 줄.
+- D-1(데이터 출처): (가) 원장 + 계정 인덱스 + 세션 키 확인, PRIORITY 뺌, 창 2시간 [가정]. 빈 구매 세션을 못 보는 틈은 구현 커밋이 identity.md purchase 줄에 '남은 틈'으로 적고, 좌석 Redis 계정 색인((다))은 감독 정리 목록 후보로 넘긴다(감독 claude-purchase-merge-supervisor, 2026-12-05).
+- D-2(마이그레이션 방식): (가) `0049` 트랜잭션 파일 + Squawk 예외 한 줄(`expiresAt`는 다른 운영 전 예외와 같은 꼴). 번호는 구현 직전 develop의 purchase 마지막 번호 다음으로 다시 확인한다. 운영 뒤 같은 일이면 (나).
+- D-3(결제 대기 상태): (가) 여섯(`WITHDRAWAL_OPEN`과 같음, APPROVED 뺌).
+- D-4(`absorbed_orders`): (가) '내 주문' 기준(흡수 계정의 계정 묶음, `historyVisible`, 상한 없음).
+- D-5(맡을 행): (가) F-05-11, 묶음 ID `F-05-11-merge-purchase`, 새 행 없음(`FEATURE_COUNT`·v1 범위·장부 범위 그대로). 행 이름과 어긋남은 기록 때 비고 한 구절로 밝힌다.
+- 5·6·8·9: 추천대로(두 계정 같은 규칙, 순서·사유마다 100 [가정]·입력·INTERNAL·`errorSummary`, `internal.services` 토큰만, 데모는 `peaket/bundle:demo` 다시 빌드, F-03-8과 `start.ts`·번호 겹침은 구현 직전 develop 위로 다시 쌓기). 리뷰 역할은 sonnet(전체 감독 할당량 지시).
 
 ## 계획
 
