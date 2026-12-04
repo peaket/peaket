@@ -239,6 +239,9 @@ test('FX-T17 ① 운영 묶음에는 합성 시나리오·시드·정답·파일
     '/forensics/prng.ts',
     '/forensics/cdf.ts',
     '/forensics/inv-cdf-table.ts',
+    // 시험·시연 빌드의 [파일 불러오기]·[이 시나리오 내려받기] 코드(정본 §3.2, F-04-17 계획 §16.4)
+    '/forensics/replay-file.ts',
+    '/forensics/scenario-file-io.ts',
     '/screen/',
   ];
   for (const file of graph) {
@@ -272,9 +275,12 @@ test('FX-T17 ① 운영 묶음에는 합성 시나리오·시드·정답·파일
   assert.ok(demo.some((f) => f.endsWith('/App.tsx')), '시험·시연 진입점이 App.tsx를 가져오지 않는다');
   assert.ok(demo.some((f) => f.endsWith('/lib/source.ts')), '시험·시연 진입점이 source.ts를 가져오지 않는다');
   assert.ok(demo.some((f) => f.endsWith('/lib/source-specs/synthetic.ts')), '시험·시연 진입점이 합성 spec을 가져오지 않는다');
+  // 시험·시연 빌드는 운영 빌드와 같은 재생 화면 부품을 쓰되 운영 받기 화면(api-client로 받고 받는 중·오류를 보이는 부분)은 넣지 않는다
+  // (정본 §3.2 추천 적용 2026-12-04, F-04-17 계획 §16.2 1·§16.4)
+  const receiving = OPERATING_FILES.map((name) => `/src/operating/${name}`);
   for (const file of demo) {
     const src = readFileSync(file, 'utf8');
     assert.ok(!src.includes('@peaket/api-client'), `${file}이 시험·시연 묶음에서 api-client를 가져온다`);
-    assert.ok(!file.includes('/operating/'), `${file}이 시험·시연 묶음에 운영 모듈을 넣는다`);
+    for (const part of receiving) assert.ok(!file.endsWith(part), `${file}이 시험·시연 묶음에 운영 받기 화면을 넣는다`);
   }
 });
