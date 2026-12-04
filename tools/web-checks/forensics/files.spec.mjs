@@ -39,6 +39,8 @@ const REASON = {
 // 정본 §2.1 후보 패널 고정 문구(연구·합성 원천)
 const BOT_RULE_NOTICE = '후보 찾기용입니다. 봇 판정은 표본 검토(SCR-067)와 정해진 규칙(POL-006)으로 합니다.';
 const REPLAY_HEADINGS = ['좌석 리플레이', '타임라인', '교차 필터', '봇 후보'];
+// 정본 §2.1 조사 원천 기준선의 단계 차례(판매 시작 → 대기열 진입 → 입장 확정 → 첫 홀드 → 결제 시도 → 판매)
+const STAGES = ['판매 시작 → 대기열 진입', '대기열 진입 → 입장 확정', '입장 확정 → 첫 홀드', '첫 홀드 → 결제 시도', '결제 시도 → 판매'];
 const MINUS = '−';
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -125,6 +127,8 @@ function nodeJob(job) {
       // 두 무리의 단계 시간이 달라야 member를 바꾼 틀린 구현이 드러난다. 연구 원천은 묶음 칸이 없어 모두 0이다(정본 §4.2)
       const investigation = job.source === 'INVESTIGATION';
       const rows = [];
+      // 묶음 밖 여정의 단계별 걸린 시간을 만든 규칙에서 바로 모은다(화면·stageBands와 따로, 시험 리뷰 TR3-05)
+      const spans = [];
       for (let s = 0; s < 128; s += 1) {
         const member = investigation && s % 16 === 5 ? 1 : 0;
         const queue = -300000 + s * 2000;
@@ -133,6 +137,7 @@ function nodeJob(job) {
         const pay = hold + (member ? 500 + (s % 50) : 20000 + ((s * 1299709) % 40000));
         const sale = pay + (member ? 300 + (s % 30) : 1000 + ((s * 15485863) % 5000));
         const seat = { seat: s, section: 1 + (s % 3) };
+        if (member === 0) spans.push([queue, admit - queue, hold - admit, pay - hold, sale - pay]);
         rows.push({ t_ms: queue, kind: 7, session: s, member });
         rows.push({ t_ms: admit, kind: 1, session: s, member });
         rows.push({ t_ms: hold, kind: 2, ...seat, result: ev.RESULT.HELD, session: s, member });
@@ -149,6 +154,12 @@ function nodeJob(job) {
       const band = (member) => tb.baselineRows(tb.stageBands(session.columns, keep, member)).map((r) => [r.stage, r.p1, r.p50, r.p99, r.n].map(String));
       out.member0 = band(0);
       out.member1 = band(1);
+      // 정본 §2.1 집계 정의: 오름차순으로 정렬해 가장 가까운 순위 ceil(p/100 × n)(1부터)
+      const nearest = (values, p) => [...values].sort((a, b) => a - b)[Math.max(1, Math.ceil((p / 100) * values.length)) - 1];
+      out.independent = job.stages.map((label, k) => {
+        const values = spans.map((span) => span[k]);
+        return [label, nearest(values, 1), nearest(values, 50), nearest(values, 99), values.length].map(String);
+      });
     }
     process.stdout.write(JSON.stringify(out));
   `;
@@ -276,11 +287,23 @@ test('LCH-220 ⑦ 데스크톱·태블릿 배치에서 [이 시나리오 내려�
   // 데스크톱: 처음 화면(인기 콘서트, 시드 칸 20261021)
   await page.setViewportSize(DESKTOP);
   await page.goto('/');
-  const first = await download(page);
+  let desktopDownloads = 0;
+  page.on('download', () => {
+    desktopDownloads += 1;
+  });
+  // 만드는 동안에는 두 파일 단추를 누를 수 없다(정본 §2.1, 시험 리뷰 TR3-02): 연달아 두 번 눌러도 파일은 하나다
+  const [first] = await Promise.all([
+    page.waitForEvent('download', { timeout: DOWNLOAD_WAIT }),
+    page.getByRole('button', { name: '이 시나리오 내려받기', exact: true }).dblclick(),
+  ]);
   expect(first.suggestedFilename()).toBe('peaket-forensics-concert-20261021.arrow');
   const firstBytes = readFileSync(await first.path());
   expect(firstBytes.byteLength).toBe(concert.bytes);
   expect(sha256(firstBytes), '데스크톱 내려받기 SHA-256').toBe(concert.sha256);
+  // 내려받기 사건은 차례대로 온다. 한 번 더 눌러 받은 파일이 둘째여야 두 번째 누름이 파일을 내지 않은 것이다(고정 대기 없이)
+  const again = await download(page);
+  expect(again.suggestedFilename()).toBe('peaket-forensics-concert-20261021.arrow');
+  expect(desktopDownloads, '두 번 누른 내려받기는 파일 하나만 내야 한다').toBe(2);
 
   // 태블릿: 스포츠 프리셋 상태에서 시드를 바꾼다
   await page.setViewportSize(TABLET);
@@ -352,6 +375,10 @@ test('LCH-220 ⑨ 깨진 파일·확장자 다름·연구 원천 파일은 띠 �
   await expect(page.getByRole('alert').filter({ hasText: REJECT_TITLE })).toHaveCount(0);
   await expectReplayScreen(page);
   await expectFileInputCleared(page);
+
+  // [다시 만들기]도 불러온 파일을 지운다(정본 §2.1, 시험 리뷰 TR3-03)
+  await page.getByRole('button', { name: '다시 만들기', exact: true }).click();
+  await expect(page.getByRole('slider')).toHaveCount(0);
 });
 
 test("LCH-220 ⑩ 정적 보드의 '파일 거절' 상태도 띠만 보이고 아무것도 그리지 않는다", async ({ page }) => {
@@ -375,7 +402,7 @@ test("LCH-220 ⑩ 정적 보드의 '파일 거절' 상태도 띠만 보이고 �
 
 // 계획 §16.4 밖에 더한 시험(이 파일 '### 시험 이의'): 결함 D3은 운영 빌드의 연구 원천에도 있다(계획 §16.3). 기준 트리에서 D3 자체로 실패하는 시험이 없어 둔다
 test('LCH-220 ⑪ 운영 화면의 연구 원천 재생에는 조사 원천 기준선 칸과 POL-046 문구가 없다', async ({ page }, testInfo) => {
-  const research = nodeJob({ kind: 'operating', source: 'RESEARCH', dir: testInfo.outputPath('research'), eventId: EVENT_ID });
+  const research = nodeJob({ kind: 'operating', source: 'RESEARCH', dir: testInfo.outputPath('research'), eventId: EVENT_ID, stages: STAGES });
   const body = readFileSync(research.path);
   await page.route('**/v1/ops/research-exports/*', (route) =>
     route.fulfill({
@@ -456,9 +483,34 @@ test('FX-T8 ⑥ 타임라인·고른 범위 요약·좌석 상태의 [표로 보
   expect(view.timelineSection1, '구역 1로 거르면 막대가 달라져야 비교가 뜻이 있다').not.toEqual(view.timeline);
   expect(view.summarySection1).not.toEqual(view.summary);
 
+  // D6 재현(계획 §16.12, 시험 리뷰 TR3-06): 후보 Worker는 화면이 붙을 때 하나만 만들고 조건이 바뀌어도 새로 만들지 않는다.
+  // 브라우저의 Worker 생성자를 감싸 후보 Worker를 만든 수·끝낸 수를 센다(앱 상태가 아니라 브라우저 경계를 센다).
+  // 개발 빌드의 StrictMode는 처음 붙을 때 효과를 두 번 돌려 하나를 만들고 끝낼 수 있으므로 '만든 수 − 끝낸 수 = 1'과 '조건을 바꿔도 만든 수가 그대로'를 본다
+  await page.addInitScript(() => {
+    const Native = window.Worker;
+    const count = { created: 0, terminated: 0 };
+    Object.defineProperty(window, '__fxCandidateWorkers', { value: count });
+    window.Worker = class extends Native {
+      constructor(url, options) {
+        super(url, options);
+        this.fxCandidate = String(url).includes('candidate.worker');
+        if (this.fxCandidate) count.created += 1;
+      }
+      terminate() {
+        if (this.fxCandidate) count.terminated += 1;
+        super.terminate();
+      }
+    };
+  });
+  const candidateWorkers = () => page.evaluate(() => ({ ...window.__fxCandidateWorkers }));
+
   await page.goto('/');
   await choose(page, small);
   await expectReplayScreen(page);
+  await expect.poll(async () => {
+    const { created, terminated } = await candidateWorkers();
+    return created - terminated;
+  }, { message: '재생 화면에 떠 있는 후보 Worker가 하나여야 한다' }).toBe(1);
   const slider = await pause(page);
   await page.keyboard.press('End');
   await expect(slider).toHaveAttribute('aria-valuenow', '120000');
@@ -478,9 +530,15 @@ test('FX-T8 ⑥ 타임라인·고른 범위 요약·좌석 상태의 [표로 보
   await expect(slider.locator('div[aria-hidden="true"] > span')).toHaveCount(view.timeline.length);
 
   // 교차 필터 '구역 1'을 고르면 타임라인·요약이 같은 조건으로 다시 집계된다
+  const beforeFilter = await candidateWorkers();
   await page.getByRole('checkbox', { name: '구역 1', exact: true }).check();
   await expect.poll(() => cellsOf(timelineTable)).toEqual(view.timelineSection1);
   await expect.poll(() => cellsOf(summaryTable)).toEqual(view.summarySection1);
+  // React는 효과(useEffect)를 그린 뒤에 돌린다. 두 프레임을 넘겨 조건이 바뀐 뒤의 효과가 돈 다음에 센다
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const afterFilter = await candidateWorkers();
+  expect(afterFilter.created, "'구역 1'을 고르면 후보 Worker를 새로 만든다(D6)").toBe(beforeFilter.created);
+  expect(afterFilter.created - afterFilter.terminated, '떠 있는 후보 Worker가 하나여야 한다').toBe(1);
 });
 
 test('FX-T8 ⑦ 불러온 재생 화면과 파일 거절 화면은 axe WCAG 2.2 AA 위반이 0이다', async ({ page }, testInfo) => {
@@ -500,9 +558,13 @@ test('FX-T8 ⑦ 불러온 재생 화면과 파일 거절 화면은 axe WCAG 2.2 
 });
 
 test('FX-T8 ⑧ 운영 화면의 조사 원천 기준선 표가 같은 파일을 Node에서 낸 1·50·99 백분위와 같다', async ({ page }, testInfo) => {
-  const inv = nodeJob({ kind: 'operating', source: 'INVESTIGATION', dir: testInfo.outputPath('investigation'), eventId: EVENT_ID, caseId: CASE_ID });
-  // 단계 다섯이 모두 있고, 묶음 계정 여정의 값과 달라야 member를 바꾼 결함이 드러난다
-  expect(inv.member0.length).toBe(5);
+  const inv = nodeJob({ kind: 'operating', source: 'INVESTIGATION', dir: testInfo.outputPath('investigation'), eventId: EVENT_ID, caseId: CASE_ID, stages: STAGES });
+  // 시험 파일을 만든 규칙에서 따로 나오는 값(시험 리뷰 TR3-05): 단계 다섯(정본 §2.1 차례), 단계마다 묶음 밖 여정 128 − 8 = 120개.
+  // 백분위도 그 규칙의 걸린 시간을 정본 §2.1의 가장 가까운 순위로 따로 셌다. 화면과 같은 stageBands가 틀리면 여기서 갈린다
+  expect(inv.independent.map(([stage]) => stage)).toEqual(STAGES);
+  expect(inv.independent.map(([, , , , n]) => n)).toEqual(['120', '120', '120', '120', '120']);
+  expect(inv.member0, 'stageBands(…, 0)가 규칙에서 따로 센 기준선과 다르다').toEqual(inv.independent);
+  // 묶음 계정 여정의 값과 달라야 member를 바꾼 결함이 드러난다
   expect(inv.member1, '묶음 밖과 묶음 계정 기준선이 같으면 비교가 뜻이 없다').not.toEqual(inv.member0);
   const body = readFileSync(inv.path);
   await page.route('**/v1/ops/fraud-cases/*/replay-export*', (route) =>
@@ -515,5 +577,5 @@ test('FX-T8 ⑧ 운영 화면의 조사 원천 기준선 표가 같은 파일을
   await page.goto(`/operating.html?event=${EVENT_ID}&case=${CASE_ID}`);
   await expect(page.locator('main#main')).toBeVisible({ timeout: 60_000 });
   const table = page.getByRole('table', { name: '단계별 시간 대 정상 기준선(표로 보기)' });
-  await expect.poll(() => cellsOf(table)).toEqual(inv.member0);
+  await expect.poll(() => cellsOf(table)).toEqual(inv.independent);
 });

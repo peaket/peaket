@@ -378,16 +378,24 @@ test('LCH-220 ④ [ASVS v5.0.0-1.1.1] 통과한 합성 파일(시드·부하 시
   }
 });
 
+// 계획 §16.5: disabled={ctl.busy !== null}, 바쁜 쪽에만 aria-busy
+const BUSY_DISABLED = /disabled=\{\s*ctl\.busy\s*!==?\s*null\s*\}/;
+const busyMark = (kind) => new RegExp(`aria-busy=\\{[^}]*\\bctl\\.busy\\s*===?\\s*['"]${kind}['"][^}]*\\}`);
 const handler = (name) => new RegExp(`onClick=\\{\\s*(?:ctl\\.${name}|\\(\\)\\s*=>\\s*(?:void\\s+)?ctl\\.${name}\\(\\))\\s*\\}`);
 
 test('LCH-220 ⑤ 보드 d·t의 두 파일 단추가 처리기에 이어지고 숨긴 파일 입력은 .arrow 하나만 고르게 한다', () => {
   for (const board of ['board-d.tsx', 'board-t.tsx']) {
     const code = stripComments(source(SRC('screen', board)));
+    // 만들거나 읽는 동안에는 두 파일 단추를 누를 수 없고 바쁜 쪽에 aria-busy를 단다(정본 §2.1, 계획 §16.5, 시험 리뷰 TR3-02)
     for (const part of buttonsWithText(code, '파일 불러오기', board)) {
       assert.match(part, handler('openFile'), `${board}: [파일 불러오기]에 처리기(ctl.openFile)가 없다`);
+      assert.match(part, BUSY_DISABLED, `${board}: [파일 불러오기]가 만들거나 읽는 동안 막히지 않는다(disabled)`);
+      assert.match(part, busyMark('load'), `${board}: [파일 불러오기]가 읽는 동안 aria-busy를 달지 않는다`);
     }
     for (const part of buttonsWithText(code, '이 시나리오 내려받기', board)) {
       assert.match(part, handler('downloadScenario'), `${board}: [이 시나리오 내려받기]에 처리기(ctl.downloadScenario)가 없다`);
+      assert.match(part, BUSY_DISABLED, `${board}: [이 시나리오 내려받기]가 만들거나 읽는 동안 막히지 않는다(disabled)`);
+      assert.match(part, busyMark('download'), `${board}: [이 시나리오 내려받기]가 만드는 동안 aria-busy를 달지 않는다`);
     }
     // 시드 칸은 화면 상태(ctl.seed)를 쓴다. 고정 처음 값(defaultValue)으로 그리면 내려받기 입력과 보이는 값이 갈린다
     const inputs = [...code.matchAll(/<input\b[\s\S]*?\/>/g)].map((m) => m[0]);
@@ -419,6 +427,7 @@ test('LCH-220 ⑤ 보드 d·t의 두 파일 단추가 처리기에 이어지고 
   assert.ok(shape, 'controls.tsx에 ReplayControls가 없다');
   assert.match(shape[1], /\bopenFile\b/, 'ReplayControls에 openFile이 없다');
   assert.match(shape[1], /\bdownloadScenario\b/, 'ReplayControls에 downloadScenario가 없다');
+  assert.match(shape[1], /\bbusy\b/, 'ReplayControls에 busy(만드는 중·읽는 중)가 없다');
 });
 
 test('LCH-220 ⑥ [ASVS v5.0.0-14.3.3] 시험·시연의 파일 코드는 받은 파일을 브라우저 저장소·주소·로그에 쓰지 않는다', () => {
