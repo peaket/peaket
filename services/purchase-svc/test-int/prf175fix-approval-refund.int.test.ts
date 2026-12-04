@@ -11,11 +11,12 @@
 // 보상 실행기(CompensationRunner·FenceCompensation·CancelCompensation)는 운영 코드이고, 보상의 발권 막기(BlockTicketIssuance)·결제 취소(CancelPayment)만 포트 기록 대역이다.
 // FX-04 세부 1·2는 PRF-175 '넘길 결함' 7의 재현 본문이다.
 // 시험 리뷰 반영(review-fix): TR-01 보상 갈래의 금액 경계(FX-12 세부 9~11), TR-02 진행 중 보상의 다시 실행(세부 12), TR-03 시작 직전 발권 겨룸(세부 13),
-// TR-06 공제·면제 겹침(FX-13 세부 4~7, 계획 §9-10·ADR-0423 결정 8), TR-08 보상 실패 후보 계약 표의 운영 짝(FX-14 세부 8), TR-13·TR-15 단언·이름 조이기.
+// TR-06 공제·면제 겹침(FX-13 세부 4~7, 계획 §9-10·ADR-0423 결정 8), TR-08 보상 실패 후보 계약 표의 운영 짝(FX-14 세부 8), TR-13·TR-15 단언·이름 조이기,
+// 시험 이의 10 판단(ADR-0423 결정 8 '면제 뒤 주문 상태는 그대로이고 주문 사건도 내지 않는다'): FX-13 세부 1·5가 면제 뒤 주문 상태와 order_event 행 수를 본다.
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createDatabase, fakeClock, type Database } from '@peaket/platform';
+import { createDatabase, ensureOutboxPartitions, fakeClock, type Database } from '@peaket/platform';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { ApprovalBasisOrders } from '../src/modules/booking/application/approval-basis.js';
 import {
@@ -57,6 +58,9 @@ beforeAll(async () => {
   await migratePurchase(server.url);
   database = createDatabase({ url: server.url, profile: 'general', max: 8, applicationName: 'prf175fix-approval-refund' });
   admin = createDatabase({ url: server.url, profile: 'general', max: 4, applicationName: 'prf175fix-approval-refund-admin' });
+  // 주문 상태 옮기기·보상의 Outbox 행 ID(UUIDv7)는 주입한 시계(NOW)로 만든다. 마이그레이션은 실제 오늘부터 일 파티션을 만드므로
+  // 고정 시계 날짜의 파티션을 따로 만든다(cancellation.int와 같은 방법, PRF-175 '넘길 결함' 12의 날짜 의존을 막음)
+  await ensureOutboxPartitions(admin, fakeClock({ now: NOW }));
   seatMap = new MemorySeatMap();
 });
 
@@ -219,6 +223,9 @@ const cancellationRows = async (orderId: string) =>
 const compensationOf = async (orderId: string) => (await admin.pool.query<{ status: string; reason: string }>('select status, reason from order_compensation where order_id = $1', [orderId])).rows;
 const issueJobsOf = async (orderId: string): Promise<number> => (await admin.pool.query<{ n: number }>('select count(*)::int as n from ticket_issue_job where order_id = $1', [orderId])).rows[0]!.n;
 const orderStatusOf = async (orderId: string): Promise<string | undefined> => (await admin.pool.query<{ status: string }>('select status from purchase_order where id = $1', [orderId])).rows[0]?.status;
+/** 한 주문의 주문 사건(order_event) 행: 차례·옮긴 상태·까닭 */
+const orderEventsOf = async (orderId: string): Promise<{ seq: number; to_status: string; cause: string }[]> =>
+  (await admin.pool.query<{ seq: number; to_status: string; cause: string }>('select seq::int as seq, to_status, cause from order_event where order_id = $1 order by seq', [orderId])).rows;
 /** ADR-0423 결정 7의 보상 결제 취소 ID: UUID 버전 8(SHA-256('compensation:' + 주문 ID)) */
 const compensationCancellationIdOf = (orderId: string): string => uuidV8(`compensation:${orderId}`);
 
@@ -509,14 +516,19 @@ describe('PRF-175-FIX FX-12 미발권 주문 환급 뒤 발권 재시도', () =>
 // FX-13(ADR-0423 결정 8): 재량 면제(티켓을 취소하지 않고 면제분만 부분 취소, transfer-refund §3.2·§7.2)로 환급한 몫도 ADR-0400 결정 4의 '이미 환급한 몫'이다.
 // 남은 환급액은 티켓별 취소 행을 뺀 뒤 VOIDED가 아닌 재량 면제 행 합을 줄 번호 차례로 항목에서 0원까지 깎는다. 경계는 190,000(안쪽)·190,001(바깥)이다
 describe('PRF-175-FIX FX-13 재량 면제 몫과 남은 환급액', () => {
-  test('R-T26 ② PRF-175-FIX FX-13 세부 1 티켓 둘(각 100,000)인 CONFIRMED 주문에 재량 면제 10,000을 실행하면 남은 환급액은 190,000이고, 두 번째 면제 190,001은 422 approval-refund-amount-mismatch이며 결제 호출·행은 그대로다(ADR-0423 결정 8, ADR-0400 결정 4)', async () => {
+  test('R-T26 ② PRF-175-FIX FX-13 세부 1 티켓 둘(각 100,000)인 CONFIRMED 주문에 재량 면제 10,000을 실행하면 남은 환급액은 190,000이고 주문은 CONFIRMED 그대로·order_event 새 행 0이며, 두 번째 면제 190,001은 422 approval-refund-amount-mismatch이고 결제 호출·행은 그대로다(ADR-0423 결정 8, ADR-0400 결정 4)', async () => {
     const { orderId } = await ticketedOrder([100_000, 100_000]);
     const h = harness();
     const basis = new ApprovalBasisOrders(h.orders);
     expect((await basis.basis(orderId))?.refundableAmount).toBe(200_000);
+    const eventsBefore = await orderEventsOf(orderId);
+    expect(eventsBefore.map((e) => e.to_status)).toEqual(['CONFIRMED']);
     const waiverId = randomUUID();
     expect(await h.refunds.execute(waiverId, { kind: 'DISCRETIONARY_WAIVER', orderId, amount: 10_000 })).toEqual({ status: 'REFUNDED', cancellationId: waiverId, refundAmount: 10_000 });
     expect((await basis.basis(orderId))?.refundableAmount).toBe(190_000);
+    // 면제는 티켓을 취소하지 않으므로 주문 상태 옮기기(T22~T25) 셈에 들지 않는다: CONFIRMED 그대로이고 주문 사건을 내지 않는다(시험 이의 10)
+    expect(await orderStatusOf(orderId)).toBe('CONFIRMED');
+    expect(await orderEventsOf(orderId)).toEqual(eventsBefore);
     await expect(h.refunds.execute(randomUUID(), { kind: 'DISCRETIONARY_WAIVER', orderId, amount: 190_001 })).rejects.toMatchObject({ status: 422, type: expect.stringContaining('approval-refund-amount-mismatch') });
     expect(h.paymentCalls.map((c) => c.amount)).toEqual([10_000]);
     expect(await cancellationRows(orderId)).toHaveLength(1);
@@ -793,11 +805,15 @@ describe('PRF-175-FIX FX-13 공제·면제 겹침', () => {
     await expect(h.refunds.execute(randomUUID(), { kind: 'SYSTEM_FAULT_REFUND', orderId, amount: 110_000 })).rejects.toMatchObject({ status: 409, type: expect.stringContaining('approval-refund-conflict') });
     expect([h.paymentCalls, h.ticketCalls]).toEqual([[], []]);
 
+    const eventsBefore = await orderEventsOf(orderId);
+    expect(eventsBefore.map((e) => e.to_status)).toEqual(['CONFIRMED', 'PARTIALLY_REFUNDED']);
     const waiverId = randomUUID();
     expect(await h.refunds.execute(waiverId, { kind: 'DISCRETIONARY_WAIVER', orderId, amount: 10_000 })).toEqual({ status: 'REFUNDED', cancellationId: waiverId, refundAmount: 10_000 });
     expect((await basis.basis(orderId))?.refundableAmount).toBe(100_000);
-    // 면제는 티켓을 취소하지 않으므로 주문을 환급 끝(REFUNDED)으로 옮기지 않는다(transfer-refund §3.2 '티켓을 취소하지 않고 면제분만')
+    // 면제는 티켓을 취소하지 않으므로 주문을 환급 끝(REFUNDED)으로 옮기지 않고 주문 사건도 내지 않는다
+    // (transfer-refund §3.2 '티켓을 취소하지 않고 면제분만', 시험 이의 10·ADR-0423 결정 8)
     expect(await orderStatusOf(orderId)).toBe('PARTIALLY_REFUNDED');
+    expect(await orderEventsOf(orderId)).toEqual(eventsBefore);
 
     const approvalId = randomUUID();
     expect(await h.refunds.execute(approvalId, { kind: 'SYSTEM_FAULT_REFUND', orderId, amount: 100_000 })).toEqual({ status: 'REFUNDED', cancellationId: approvalId, refundAmount: 100_000 });

@@ -4,7 +4,9 @@
 // 정본: ADR-0423 결정 5 표(화면 글 [가정], 구현이 d5 §7.6 SCR-045 상태 표 '먼저 고친 건' 뒤에 '시스템 잘못 환불 거절' 행으로 옮긴다). 글은 표의 칸 그대로다.
 // 맥락을 주지 않은 errorOf는 지금 글 그대로다(d5 §7.6 '먼저 고친 건'·'없는 건'·'viewer', live.test.mjs가 본다).
 // 시험 리뷰 TR-12(review-fix): 맥락은 글만 바꾸고 종류(kind)의 HTTP 갈래는 그대로다(409 해결됨 resolved·404 not-found·403 forbidden, 결정 5 표가 kind를 새로 정하지 않음).
-// 결정 5 표 밖의 답(다른 409·422·503)은 맥락이 있어도 맥락 없는 답과 같다. 'cancellation-decision' 맥락의 글은 정본에 없어 계획 '시험 이의'로 넘겼다.
+// 결정 5 표 밖의 답(다른 409·422·503)은 맥락이 있어도 맥락 없는 답과 같다.
+// 시험 이의 9 판단(ADR-0423 결정 5 '이 표는 시스템 잘못 환불 패널의 글이다', 계획 §3 'errorOf(e, context?: 'system-refund')'·§9-13): 맥락은 'system-refund' 하나이고
+// 'cancellation-decision' 맥락은 두지 않는다. FLAGGED 취소 결정 패널의 오류 글은 정하지 않고 지금 글(맥락 없는 errorOf) 그대로다(세부 5 끝).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { errorOf } from './live.ts';
@@ -44,7 +46,7 @@ test('P-T39 ④ PRF-175-FIX FX-09 세부 4 맥락은 글만 바꾸고 종류는 
   assert.notEqual(errorOf({ status: 403, type: `${P}forbidden` }, 'system-refund').text, errorOf({ status: 403, type: `${P}forbidden` }).text);
 });
 
-test('P-T39 ④ PRF-175-FIX FX-09 세부 5 결정 5 표 밖의 답(다른 409·422·503·400)은 시스템 잘못 환불 맥락에서도 맥락 없는 답과 같다(회귀, 시험 리뷰 TR-12)', () => {
+test('P-T39 ④ PRF-175-FIX FX-09 세부 5 결정 5 표 밖의 답(다른 409·422·503·400)은 시스템 잘못 환불 맥락에서도 맥락 없는 답과 같고, FLAGGED 취소 결정 패널의 409는 맥락 없이 지금 글 그대로다(회귀, 시험 리뷰 TR-12·시험 이의 9)', () => {
   for (const problem of [
     { status: 409, type: `${P}idempotency-request-in-progress` },
     { status: 409, type: `${P}case-action-not-applicable` },
@@ -53,5 +55,12 @@ test('P-T39 ④ PRF-175-FIX FX-09 세부 5 결정 5 표 밖의 답(다른 409·4
     { status: 400, type: `${P}invalid-body` },
   ]) {
     assert.deepEqual(errorOf(problem, 'system-refund'), errorOf(problem), `${problem.status} ${problem.type}`);
+  }
+  // FLAGGED 취소 결정(POST /v1/ops/cases/{caseId}/cancellation-decision)의 409는 결정 5 표 밖이라 맥락이 있어도 같고,
+  // 그 패널은 맥락 없이 부르므로 지금 글('먼저 고친 건') 그대로다(ADR-0423 결정 5 '지금 글 그대로 둔다')
+  for (const type of ['case-already-resolved', 'case-not-flagged', 'case-cancellation-not-voidable', 'case-entry-record-missing', 'case-cancellation-void-failed']) {
+    const problem = { status: 409, type: `${P}${type}` };
+    assert.deepEqual(errorOf(problem), { kind: 'resolved', text: '이미 해결한 건입니다' }, type);
+    if (type !== 'case-already-resolved') assert.deepEqual(errorOf(problem, 'system-refund'), errorOf(problem), type);
   }
 });

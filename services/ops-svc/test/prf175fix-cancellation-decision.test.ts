@@ -6,7 +6,10 @@
 // 조립: 실제 AppModule(메모리)에 승인 수명주기를 꽂고 purchase 승인 근거·취소 행 무효(targets)와 ticket-svc 무효·실행(executors)만 포트를 satisfies한 기록 대역으로 바꾼다.
 // FLAGGED 건의 대상은 취소 ID이고 purchase 근거가 주문 ID로 풀어 준다(IR-11). 근거 값 모양은 purchase ApprovalBasisOrders.basis의 칸이고,
 // 취소 행을 무효로 끝낸 뒤의 근거는 cancellationState VOIDED다(purchase 근거가 그 취소 행 상태를 싣는다).
-// 시험 리뷰 반영(review-fix): TR-04 저장 충돌 가드(FX-08 세부 4·5), TR-10 다시 누름(FX-03 세부 3·4), TR-11 VOID 뒤 VOID(FX-08 세부 6).
+// 시험 리뷰 반영(review-fix): TR-04 저장 충돌 가드(FX-08 세부 4·5), TR-10 다시 누름(FX-03 세부 3·4), TR-11 VOID 뒤 VOID(FX-08 세부 6),
+// 시험 이의 8 판단(ADR-0423 결정 1 '동시 VOID 둘', 계획 §4 '시험 이의 8'): 동시 VOID 둘(FX-08 세부 7)과 취소 행 무효 거짓(FX-08 세부 8).
+// 대역은 진짜 계약을 따른다: purchase 취소 행 무효는 조건부 갱신이라 바꾼 행이 있을 때만 참(ADR-0423 결정 1),
+// ticket-svc VoidTickets는 (주문, 발권 세대)로 멱등이라 다시 부르면 voided 0·already_entered 같은 값(ticket.proto VoidTicketsResponse).
 // 장애 주입은 저장소 어댑터 경계(MemoryCsCaseStore.prototype.update·MemoryApprovalLifecycleStore.prototype.insert 한 번)에서만 하고 afterEach가 되돌린다.
 import 'reflect-metadata';
 import { createHash, randomUUID } from 'node:crypto';
@@ -15,6 +18,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vite
 import { AppModule } from '../src/app.module.js';
 import type { ApprovalLifecycleDeps } from '../src/modules/approvals/index.js';
 import { MemoryApprovalLifecycleStore } from '../src/modules/approvals/adapters/memory-lifecycle-store.js';
+import { MemoryAuditChain } from '../src/modules/audit/index.js';
 import { MemoryCsCaseStore } from '../src/modules/cases/index.js';
 import type { ApprovalReauthVerifier, ReauthAct } from '../src/modules/payouts/index.js';
 import { FakeIdentity, quiet } from './support.js';
@@ -26,15 +30,19 @@ const PAYER = randomUUID();
 const flagged = new Map<string, { orderId: string; eventId: string; ticketId: string }>();
 /** purchase 승인 근거를 읽은 대상(호출마다 하나) */
 const basisCalls: string[] = [];
-/** purchase 취소 행 무효(IR-30) 호출 */
+/** purchase 취소 행 무효(IR-30) 호출(답과 상관없이 호출마다 하나) */
 const cancellationVoids: string[] = [];
+/** 취소 행 무효가 참을 돌려준(행을 바꾼) 취소 ID. 근거의 cancellationState VOIDED는 이 목록에서 온다 */
+const voidedCancellations: string[] = [];
+/** 이 취소 ID는 취소 행 무효가 행을 바꾸지 못하고 거짓을 돌려준다(상태는 VOIDED가 아닌 채로 남는다) */
+const refusedCancellations = new Set<string>();
 
 const targets = {
   async basis(_kind: string, targetRef: string) {
     basisCalls.push(targetRef);
     const f = flagged.get(targetRef);
     if (!f) return undefined;
-    const cancellationState = cancellationVoids.includes(targetRef) ? 'VOIDED' : 'REQUESTED';
+    const cancellationState = voidedCancellations.includes(targetRef) ? 'VOIDED' : 'REQUESTED';
     return { targetAccountId: PAYER, orderId: f.orderId, refundableAmount: 33_333, entryRecorded: true, issueGeneration: 1, eventId: f.eventId, ticketIds: [f.ticketId], cancellationState };
   },
   async changed() {
@@ -42,6 +50,9 @@ const targets = {
   },
   async voidCancellation(cancellationId: string) {
     cancellationVoids.push(cancellationId);
+    // 조건부 갱신: 아직 무효가 아닌 행이 있을 때만 바꾸고 참(ADR-0423 결정 1)
+    if (refusedCancellations.has(cancellationId) || voidedCancellations.includes(cancellationId)) return false;
+    voidedCancellations.push(cancellationId);
     return true;
   },
 } satisfies NonNullable<ApprovalLifecycleDeps['targets']>;
@@ -49,14 +60,23 @@ const targets = {
 type Executors = NonNullable<ApprovalLifecycleDeps['executors']>;
 /** ticket-svc 티켓 무효(IR-30) 호출 */
 const voidOrders: NonNullable<Parameters<NonNullable<Executors['voidOrder']>>[0]>[] = [];
+/** ticket-svc 티켓 무효의 답(호출마다 하나): 이번 호출로 무효가 된 티켓 수 */
+const voidAnswers: { orderId: string; voided: number }[] = [];
+/** 이미 무효로 한 (주문, 발권 세대) */
+const voidedGenerations = new Set<string>();
 const executors = {
   async refund(i: Parameters<Executors['refund']>[0]) {
     return { status: 'REFUNDED' as const, cancellationId: i.approvalId, refundAmount: i.amount };
   },
   async voidOrder(i: Parameters<NonNullable<Executors['voidOrder']>>[0]) {
     voidOrders.push(i);
-    // ticket-svc VoidTickets는 입장 기록이 있는 티켓 수를 함께 답한다(service-ports.ts TicketReclaimClient.voidOrder)
-    return { voided: 1, alreadyEntered: 1 };
+    // ticket-svc VoidTickets는 입장 기록이 있는 티켓 수를 함께 답한다(service-ports.ts TicketReclaimClient.voidOrder).
+    // (주문, 발권 세대)로 멱등: 다시 부르면 voided 0, already_entered는 같은 값(ticket.proto VoidTicketsResponse)
+    const key = `${i.orderId}:${String(i.issueGeneration)}`;
+    const voided = voidedGenerations.has(key) ? 0 : 1;
+    voidedGenerations.add(key);
+    voidAnswers.push({ orderId: i.orderId, voided });
+    return { voided, alreadyEntered: 1 };
   },
   async reclaim(): ReturnType<Executors['reclaim']> {
     throw new Error('이 시험은 양도 회수를 부르지 않는다');
@@ -69,11 +89,12 @@ class TestReauth implements ApprovalReauthVerifier {
   }
 }
 
+const audit = new MemoryAuditChain();
 let svc: Awaited<ReturnType<typeof createService>>;
 beforeAll(async () => {
   svc = await createService({
     name: 'ops-svc-prf175fix-cancellation-decision',
-    module: AppModule.register({ memory: true, approvals: { reauth: new TestReauth(), lifecycle: { targets, executors } } }),
+    module: AppModule.register({ memory: true, auditChain: audit, approvals: { reauth: new TestReauth(), lifecycle: { targets, executors } } }),
     env: { PEAKET_ENV: 'ci' },
     clock: fakeClock({ now: NOW }),
     logDestination: quiet(),
@@ -209,6 +230,47 @@ describe('PRF-175-FIX FX-08 저장 충돌 가드와 VOID 뒤 VOID', () => {
     expect([again.statusCode, json(again).type], again.payload).toEqual([409, expect.stringContaining('case-already-resolved')]);
     expect(callsOf(f)).toEqual(before);
     expect(await caseOf(f.caseId)).toMatchObject({ status: 'RESOLVED', resultNote: 'cancellation-decision:VOID:입장 기록 확인' });
+  });
+});
+
+/** 한 건의 해결 감사 줄(CS_CASE_UPDATED 가운데 RESOLVED로 바뀐 줄) */
+const resolveAuditsOf = (caseId: string) => audit.entries.filter((e) => e.recordType === 'CS_CASE_UPDATED' && e.recordId === caseId && e.record.payload.toStatus === 'RESOLVED');
+
+// 시험 이의 8 판단(ADR-0423 결정 1 '동시 VOID 둘'): 잠금·고정 키를 더하지 않고 purchase 취소 행 무효의 조건부 갱신이 가른다.
+// 진 요청은 취소 행 무효가 거짓이면 근거의 취소 상태를 다시 읽어 VOIDED면 건을 마저 해결(이미 해결이면 그대로)하고 409 case-already-resolved,
+// 그 밖이면 409 case-cancellation-void-failed다
+describe('PRF-175-FIX FX-08 동시 VOID 둘과 취소 행 무효 거짓', () => {
+  test('P-T19 ② PRF-175-FIX FX-08 세부 7 같은 FLAGGED 건에 VOID 두 요청이 동시에 오면 200 하나·409 case-already-resolved 하나이고, 취소 행 무효는 한 번만 참이며 건 RESOLVED·해결 감사 한 줄, ticket-svc 무효는 한두 번이고 무효가 된 티켓 합은 한 번 몫이다(시험 이의 8)', async () => {
+    const f = await openFlagged();
+    const [a, b] = await Promise.all([decide(f.caseId, 'VOID', '요청 A'), decide(f.caseId, 'VOID', '요청 B')]);
+    expect([a.statusCode, b.statusCode].sort(), `${a.payload} | ${b.payload}`).toEqual([200, 409]);
+    const [won, lost] = a.statusCode === 200 ? [a, b] : [b, a];
+    expect(json(lost).type, lost.payload).toEqual(expect.stringContaining('case-already-resolved'));
+
+    // 취소 행 무효가 참을 돌려준(행을 바꾼) 횟수는 1
+    expect(voidedCancellations.filter((c) => c === f.cancellationId)).toHaveLength(1);
+    // 건은 이긴 요청의 사유로 한 번만 해결된다
+    const reasonOfWinner = json(won).resultNote;
+    expect(['cancellation-decision:VOID:요청 A', 'cancellation-decision:VOID:요청 B']).toContain(reasonOfWinner);
+    expect(await caseOf(f.caseId)).toMatchObject({ status: 'RESOLVED', resultNote: reasonOfWinner });
+    expect(resolveAuditsOf(f.caseId)).toHaveLength(1);
+    // ticket-svc 무효는 (주문, 세대)로 멱등이라 한두 번 불려도 무효가 된 티켓 합은 한 번 몫(1)이다
+    const calls = voidOrders.filter((v) => v.orderId === f.orderId).length;
+    expect(calls).toBeGreaterThanOrEqual(1);
+    expect(calls).toBeLessThanOrEqual(2);
+    expect(voidAnswers.filter((v) => v.orderId === f.orderId).reduce((n, v) => n + v.voided, 0)).toBe(1);
+    // VOID는 환불 승인 업무를 만들지 않는다
+    expect(await approvalsOf(f.cancellationId)).toEqual([]);
+  });
+
+  test('P-T19 ② PRF-175-FIX FX-08 세부 8 취소 행 무효가 거짓이고 근거의 취소 상태가 VOIDED가 아니면 409 case-cancellation-void-failed이고 건은 OPEN·해결 감사 0이다(시험 이의 8, 지금 동작 그대로)', async () => {
+    const f = await openFlagged();
+    refusedCancellations.add(f.cancellationId);
+    const r = await decide(f.caseId, 'VOID', '입장 기록 확인');
+    expect([r.statusCode, json(r).type], r.payload).toEqual([409, expect.stringContaining('case-cancellation-void-failed')]);
+    expect(voidedCancellations.filter((c) => c === f.cancellationId)).toEqual([]);
+    expect(await caseOf(f.caseId)).toMatchObject({ status: 'OPEN', resultNote: null });
+    expect(resolveAuditsOf(f.caseId)).toEqual([]);
   });
 });
 
