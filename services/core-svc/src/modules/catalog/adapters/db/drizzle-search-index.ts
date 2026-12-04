@@ -48,9 +48,9 @@ const CONNECT_TIMEOUTS = new Set(['timeout exceeded when trying to connect', 'Co
 const INVISIBLE = /[​-‍⁠﻿ᅟᅠㅤ]/g;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** 카드 배지 계산에 읽는 회차·공연 칸(대표 회차 하나) */
+/** 카드 배지 계산에 읽는 회차·공연 칸(대표 회차 하나). 칸 이름은 함수 search_card_badges의 RETURNS TABLE(0049)과 같다 */
 interface BadgeRow {
-  id: string;
+  event_id: string;
   lobby_shuffle: boolean;
   open_batch: boolean;
   seat_assignment: string;
@@ -199,10 +199,10 @@ export class DrizzleSearchIndex implements SearchIndex {
         for (const b of sources) {
           const rules = Array.isArray(b.sale_policy) ? (b.sale_policy as SalePolicyRule[]) : [];
           badges.set(
-            b.id,
+            b.event_id,
             productionBadges(
               queueOrder(b.lobby_shuffle, b.open_batch),
-              hasOpenPresale(rules, b.id, { openAt: at(b.open_at), startsAt: at(b.starts_at), perPersonLimit: Number(b.per_person_limit) }, nowMs),
+              hasOpenPresale(rules, b.event_id, { openAt: at(b.open_at), startsAt: at(b.starts_at), perPersonLimit: Number(b.per_person_limit) }, nowMs),
               b.seat_assignment === 'AUTO' ? 'AUTO' : 'PICK',
             ),
           );
