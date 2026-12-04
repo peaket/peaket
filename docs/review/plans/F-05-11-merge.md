@@ -267,7 +267,34 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 
 ### 시험 리뷰
 
-(시험 리뷰 담당, 새 세션)
+#### 시험 리뷰(claude-ticket-merge-test-review, 기준 `c3b30a654`, 2026-12-05T03:02+09:00)
+
+읽은 것: 계획 전체, 시험 8개(`account-merge-check-grpc.test.ts`·`account-merge-grpc.ts`·`account-merge-reads-contract.ts`·`account-merge-reads.test.ts`·`account-merge-start-wiring.test.ts`·`migration-0025.test.ts`·`account-merge-reads.int.test.ts`·`account-merge-start.int.test.ts`), 정본(ticket.proto 520~552행·identity.md 108행·POL-034·ADR-0051 결정 10), `domain/transfer.ts` `ownershipFrozen`, `start.ts` 685행 `internal` 블록. 시험은 돌리지 않았다(구현이 없어 모듈 없음으로 실패하는 것이 정상이고 시험 담당이 실패 확인을 적었다). `node tools/ci/ledger.mjs --batch F-05-11`은 I-T31 포함 전 항목 '자동 시험'(13) 그대로다.
+
+| 번호 | 등급 | 자리 | 내용 | 정본 근거 | 고칠 방향 |
+| --- | --- | --- | --- | --- | --- |
+| RV-01 | 중간 | `test/account-merge-check-grpc.test.ts` 138~147행(T1-⑤) | **상한이 사유별인지 시험이 가르지 못한다(M15 뒷부분).** 상한 시험은 `ABSORBED_HAS_TICKETS` 101장뿐이고 입장 창 블록은 0개다. 그래서 (a) 상한을 두 사유 합계 100으로 거는 구현(흡수 100 + 입장 창이 있으면 입장 창이 잘림), (b) `TICKET_IN_ENTRY_WINDOW`에는 상한을 안 거는 구현이 모두 통과한다. 둘 다 identity가 보는 '사유가 있는가'를 틀리게 만들 수 있다(흡수 표 100장이 입장 창 사유를 밀어내면 BLOCKED 이유가 하나 사라진다). | 계획 §3 5 '사유마다 블록 100개'(상한값은 [가정]이나 '사유마다'는 계획 규칙)·M15 | 시험 둘 추가: ① 흡수 계정 표 정확히 100장 + 대표 계정 입장 창 회차 1개 → 블록 101개(앞 100은 흡수 계정 사유, 마지막이 입장 창 사유, 합계로 자르면 실패) ② 대표 계정이 서로 다른 입장 창 회차 101개 → 앞 100개(회차 ID 오름차순)만. 100장 정확히 일 때 전부 오는 것(경계 100)도 ①이 겸한다. |
+| RV-02 | 중간 | 같은 파일 207~213행(T3-① 둘째)·215~222행(T3-②), 31~33행 상수 | **'대표 계정 블록이 흡수 계정 블록보다 먼저'가 '계정 ID 오름차순'과 구별되지 않는다.** `PRIMARY`(…b101)가 `ABSORBED`(…b102)보다 글자 순으로 앞이라, 입장 창 블록을 (계정 ID, 회차 ID) 순으로 정렬하는 구현도 T3-①·② 단언을 그대로 통과한다. T3-②가 회차 ID만의 정렬은 막았지만(흡수 회차 E1이 가장 작음) 계정 ID 정렬은 못 막는다. 응답 순서는 시험이 정확히 단언하겠다고 계획이 정한 항목이다. | 계획 §3 4 '대표 계정 먼저, 그다음 흡수 계정' | T3-② 한 건에서 두 계정 ID의 크기를 뒤집는다: 그 시험만 `primary`를 `…b1ff`, `absorbed`를 `…b100`처럼 흡수 쪽이 글자 순으로 앞서게 새로 정해 호출한다(`s.call(primaryBig, absorbedSmall)`, `put`·`absorbedBlock`·`windowBlock`은 계정 ID를 인자로). |
+| RV-03 | 낮음 | 같은 파일 251~259행(T4-① 표)·269~273행(T4-②) | 입력 경계 두 줄이 빠졌다. (a) 앞뒤 공백만 있는 값(`'  '`)은 빈 값으로 봐야 하는데, 공백만 제거하고 길이만 보는 구현이 통과할 틈이 있다. (b) 공백 붙은 같은 값(`` ` ${PRIMARY}` `` 대 `PRIMARY`)은 '같은 계정' 판정이 정규화 뒤여야 하는데 정규화 앞에서 견주면 읽기를 부른 채 빈 목록을 줄 수 있다(M13 변형). | 계획 §3 7 '앞뒤 공백 제거, 대소문자 무시 → 소문자로 견줌' | T4-① 표에 `['대표 공백만', '   ', ABSORBED]`를, T4-② 표에 `['공백만 다름', PRIMARY, ` ${PRIMARY}\t`]`를 더한다(읽기 호출 0 단언이 그대로 쓰인다). |
+| RV-04 | 낮음 | `test/account-merge-start-wiring.test.ts` 206행 | 정규식 `/[{,]\s*err\s*[,}]/`는 `{ method, err }`만 잡고 `{ method, err: err }`·`{ err: e }` 꼴은 지나간다. 이 틈은 Docker가 있는 T8-④(로그에 계정 ID 없음)가 막으므로 Docker 없는 CI 지킴이의 정밀도 문제일 뿐이다. | 계획 §3 8, M11 | 정규식을 `/\berr\s*(?::\s*(?!errorSummary\()|[,}])/`처럼 'err 키의 값이 errorSummary( 호출이 아님'을 막는 꼴로 바꾸거나, `errorSummary(err)` 대신 `err: errorSummary(` 한 덩어리가 있고 `err:` 뒤 값이 모두 errorSummary인지 본다. 안 고쳐도 T8-④가 잡는다. |
+| RV-05 | 낮음 | 같은 단위 시험 T2-⑨(187~192행) | 끝난 상태 제외(REFUNDED·VOIDED)와 동결 판정이 대표 계정 보유 표로만 시험되고, 흡수 계정 보유 표의 입장 창 제외는 읽지 않는다. 구현이 두 계정에 같은 함수를 쓸 것이라 현실 위험은 작다(계약 시험 T6-⑥은 계정 무관 제외를 보장한다). | 계획 §3 2 | 흡수 계정 보유 REFUNDED 표(입장 창 안)는 `ABSORBED_HAS_TICKETS`만 내고 `TICKET_IN_ENTRY_WINDOW`는 내지 않는다는 한 건을 T3-④ 곁에 더한다. 선택 사항. |
+
+**틀린 구현 표본 M1~M15 대조**: M1 T1-①(상태 일곱) 잡음, M2 T1-②·T6/T7-① 잡음, M3 T2-⑨·T6/T7-⑥ 잡음, M4 T2-⑥⑦ 잡음, M5 시작(①②)·50시간(③④)·마감(⑤⑥) 양쪽 경계와 T6/T7-④⑤가 잡음, M6 T3-③·T6/T7-⑥ 잡음, M7 T3-① 둘·T6/T7-⑦ 잡음, M8 T5-①·T8-④ 잡음, M9 T8-①(caller 없는 클라이언트) 잡음, M10 T8-②·T9 잡음, M11 T8-④·T9 잡음(T9는 RV-04 한계), M12 T3-④·T8 글자 단언 잡음(다만 선 위에서는 enum이 계약 이름으로만 직렬화되므로 이 표본은 사실상 계약 이름 일치를 본다), M13 T4-② 잡음(RV-03 보강), M14 T6/T7-⑤(60시간 전 시작 마감 행 없음 포함) 잡음, **M15는 순서 쪽(T1-⑤)만 잡고 사유별 상한은 못 잡음(RV-01)**.
+
+**확인했으나 문제 없음**
+- 계약의 두 사유 글자·`ref_id` 뜻(티켓 ID·회차 ID)·`account_id`(그 사유가 걸린 계정)를 T3-④·T8-①이 정확한 `toEqual`로 본다. 목록 전체·순서·칸 셋 단언이다.
+- 흡수 계정 불변식: 보유자·결제자·둘 다·상태 일곱 가지·대표/제3 계정 제외·101장 상한 순서(무작위 UUID라 삽입 순서와 다르다)를 본다. D-1 (가)와 맞다.
+- 입장 창 경계: 시작 −1ms·정각, 50시간 −1ms·정각, 마감 −1ms·정각, 마감이 50시간보다 늦은 경우(61시간), 시작 모름, 상태별. 50시간·시각을 정본 값으로 시험 안에 적었고 코드 상수를 가져오지 않았다. 시계는 플랫폼 `fakeClock`이다.
+- 읽기 포트 계약 짝: 메모리(T6)와 PostgreSQL(T7)이 같은 `accountMergeReadsContract`를 돈다. 이름 세부 번호도 같다. 마감 행 조인이 회차별인지(마감 있는 회차와 없는 회차를 한 계정에 섞음), `entryClosesAtMs`가 null이 아니라 빠진 칸이어야 `toEqual`이 통과하는 점, 둘째 계정을 묻지 않았을 때 싣지 않는 것까지 본다.
+- 입력: 빈 값·칸 없음·UUID 아님·뒤 글자·같은 계정·대소문자만 다름이 `INVALID_ARGUMENT`이고 읽기 포트 호출 0이며, 호출 수 감싸기가 올바른 입력에서는 실제로 센다는 대조(T4-③)가 있어 늘 0인 감싸기로 거짓 통과하지 않는다. 대문자·공백 입력이 소문자 결과와 같다(T4-④).
+- 실패: 읽기 둘 각각 → `INTERNAL`, `OK`·빈 목록이 아님, 응답과 `onError` 둘 다에서 계정 ID가 새는지(던진 글에 ID를 넣어 흉내) 대소문자 모두 확인, `onError`는 메서드 이름 `CheckAccountMerge`로 한 번. 로그의 개인정보는 T8-④가 실제 `start()`의 로그 출력으로 보고 끊김 뒤 되돌림까지 단언한다.
+- 내부 토큰: T8-②가 토큰 없음·틀린 토큰을 `UNAUTHENTICATED`로 보며, 환경 변수 대체를 막으려 `vi.stubEnv`로 비우고 `afterEach`에서 되돌린다. identity와 같은 `createGrpcClient`·caller 없음이다(M9 대비).
+- 시작 파일 조립: T8(실제 `start()`·실제 PostgreSQL)이 `UNIMPLEMENTED`로 실패하는 결함(kind 2차 창 결함)을 직접 잡고, T9가 Docker 없이 정의·`internal.services`·`errorSummary`를 본다. `start.ts` 685행 `internal: {` 블록 모양과 T9의 잘라내기가 맞는지 읽어 확인했다.
+- 마이그레이션: T10-①이 `existsSync`로 파일 없음을 단언 실패로 만들고 두 인덱스 만들기 방식을 받으며, T7-⑧이 실제 `pg_indexes`로 첫 칸 `payer_account_id`를 본다.
+- 안티패턴: 고정 대기·`skip`·`.only`·`as unknown as`·`as any` 없음. 가짜는 저장소 포트(메모리 짝, 계약 시험으로 짝지음)와 시계뿐이고 업무 로직(도메인·유스케이스·받는 층)은 진짜다. 호출 수·장애 주입 감싸기는 포트를 `implements`한다. 단위 시험의 실제 포트 열기(`startGrpcServer` port 0)는 기존 `held-tickets.grpc.test.ts` 등과 같은 이 저장소 관행이다. `protoLoader.fromJSON(... as Parameters<…>[0])`는 admission-ctrl·core-svc 본 코드와 같은 계약 설명 형 변환이라 짝 없는 가짜 끼우기가 아니다. 실제 시계 의존(T8)은 `// real-time:` 표기가 있고 경계는 T2가 가짜 시계로 본다. 통합 시험은 실행마다 새 UUID를 쓰고(TA-V09) CI ticket-svc 통합 잡(`ci-node.yml` 218행 `test:integration` 전체)에 자동으로 들어간다(TA-V15).
+- 이름: 모든 시험 이름에 `F-05-11-merge T<n>-<원문자> I-T31`이 있고 I-T31 바로 뒤에 원문자가 붙지 않는다(계획 §5 규칙). 계약 짝 이름은 `id()`로 T6·T7 번호가 붙는다. 장부 대조 통과.
+
+**판정**: 고칠 것 2(중간 RV-01·RV-02, 낮음 RV-03~05는 권장) 뒤 다시 보기. RV-01·RV-02는 시험 담당이 `Fix-By: test`로 고치고, 고친 시험도 구현 전 트리에서 모듈 없음 말고 쓸모 있는 실패(또는 틀린 구현에서 실패)를 보인 뒤 리뷰가 확인한다.
 
 ### 구현 리뷰
 
@@ -283,3 +310,4 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 | --- | --- | --- | --- | --- |
 | plan | claude-ticket-merge-plan | claude-opus-5-5 | 2026-12-05T02:25+09:00 | 2026-12-05T02:39+09:00 |
 | test | claude-ticket-merge-test | claude-opus-5-5 | 2026-12-05T02:41+09:00 | 2026-12-05T02:55+09:00 |
+| review | claude-ticket-merge-test-review | claude-sonnet-5-5 | 2026-12-05T02:56+09:00 | 2026-12-05T03:02+09:00 |
