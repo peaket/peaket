@@ -3,6 +3,12 @@ name: migration-check
 
 on:
   workflow_call:
+    inputs:
+      # develop 푸시에서는 origin/develop이 HEAD와 같아 바뀐 SQL이 0개였다(BAS-060). 호출 쪽이 푸시 직전 커밋을 넘긴다.
+      base:
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -26,7 +32,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: node tools/ci/migration-check.mjs check
       - run: node tools/ci/migration-check.mjs roles
-      - run: node tools/ci/migration-check.mjs n1 --base origin/develop
+      - name: N-1 호환 검사
+        env:
+          BASE: ${{ inputs.base }}
+        run: node tools/ci/migration-check.mjs n1 --base "${BASE:-origin/develop}"
       # Squawk는 고정 이미지에서 실행 파일만 꺼내 쓴다. 이미지를 못 받거나 결과를 읽지 못하면
       # migration-check가 끝 코드 2로 닫힌 실패한다(통과로 세지 않는다, F-09-2).
       - name: Squawk 준비
@@ -38,4 +47,7 @@ jobs:
           chmod +x "$RUNNER_TEMP/squawk"
           "$RUNNER_TEMP/squawk" --version
           echo "PEAKET_SQUAWK=$RUNNER_TEMP/squawk" >> "$GITHUB_ENV"
-      - run: node tools/ci/migration-check.mjs squawk --base origin/develop
+      - name: Squawk 실행
+        env:
+          BASE: ${{ inputs.base }}
+        run: node tools/ci/migration-check.mjs squawk --base "${BASE:-origin/develop}"

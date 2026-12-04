@@ -66,6 +66,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.js == 'true' || needs.changes.outputs.tools == 'true' || needs.changes.outputs.ci == 'true') }}
     uses: ./.github/workflows/migration-check.yml
+    with:
+      base: ${{ github.event.pull_request.base.sha || github.event.before }}
 
   # 부하 시험 점검(docs/devops.md §3.1): 시나리오 계산·실행 도구 시험과 k6 형식 검사
   loadtest-check:
