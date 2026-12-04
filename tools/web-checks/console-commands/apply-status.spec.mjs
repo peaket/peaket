@@ -14,7 +14,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { installPasskey, signIn, trackSecurity } from './accounts.mjs';
-import { STAGE_URL, stageStatus } from './stage-client.mjs';
+import { STAGE_URL, stageCoreSeed, stageStatus } from './stage-client.mjs';
 import { card, getJson, openCommands, reauthDialog, reauthenticate, selectCommand, waitServerState } from './ui.mjs';
 
 const APPLY_REQUIRED = '적용 확인 덧붙임을 켠 무대가 아니다 — PEAKET_CONSOLE_COMMANDS_APPLY_CHECK=1';
@@ -25,6 +25,33 @@ const WINDOW_MS = 30_000;
 const OUTBOX_WAIT_MS = 5_000;
 /** 화면 시계와 서버 시계를 같은 PC에서 재도 생기는 차(무대 [가정]) */
 const CLOCK_SLACK_MS = 1_000;
+/** 정본: 정비 바퀴가 5초 [가정]마다 본다(ADR-0365 결정 10) */
+const TICK_MS = 5_000;
+/** 정본: 적용 확인 안 됨 뒤 1분마다 다시 본다(ADR-0365 결정 14) */
+const RECHECK_MS = 60_000;
+/** 정본: Outbox 릴레이의 Kafka 보내기 상한 message.timeout.ms 10초(docs/architecture.md §5 'Kafka 클라이언트' 행, docs/streaming.md §2.6) */
+const RELAY_SEND_CAP_MS = 10_000;
+/** [가정] 보내기에 실패한 릴레이가 다시 읽기까지 기다리는 가장 긴 간격(무대 값. 정본은 평소 읽기 100ms만 적는다, ADR-0143 결정 3) */
+const RELAY_RETRY_MS = 5_000;
+/**
+ * ④-3 Kafka를 푼 때부터 서버가 CONFIRMED가 될 때까지의 한도 [가정, 정본 값에서 끌어냄, 시험 이의 TE-02]:
+ * 나간 시각 ≤ 풂 + 릴레이 보내기 상한 10초 + 다시 시도 5초, 그 뒤 ADR-0365 결정 14대로 30초 창 + 바퀴 5초에 UNCONFIRMED,
+ * 1분 다시 보기 + 바퀴 5초에 CONFIRMED, 시계 차 1초. 받는 쪽 소비자는 Kafka가 세션 시간 초과 45초(docs/architecture.md §5
+ * 'Kafka 클라이언트' 행, docs/streaming.md §2.6, D-T45)보다 오래 멈추면 그룹을 나갔다 다시 들어와 풂 뒤 45초 남짓에 받으므로,
+ * 늦어도 첫 다시 보기(나간 시각 + 30초 + 1분)에서는 맞는다. 두 번째 다시 보기까지 가야 맞으면 이 한도를 넘어 실패한다.
+ */
+const RESUME_LIMIT_MS = RELAY_SEND_CAP_MS + RELAY_RETRY_MS + WINDOW_MS + TICK_MS + RECHECK_MS + TICK_MS + CLOCK_SLACK_MS;
+/** 정본: Prometheus 질의 한도 2초 [가정](ADR-0365 결정 15) */
+const PROBE_TIMEOUT_MS = 2_000;
+/**
+ * ③-3 Prometheus를 푼 때부터 서버가 CONFIRMED가 될 때까지의 한도 [가정, 정본 값에서 끌어냄]: 다음 바퀴 5초 + 질의 2초(결정 15)에
+ * 다시 보고, 그 답이 못 미침이면 UNCONFIRMED → 1분 다시 보기 + 바퀴 5초(결정 14)에 CONFIRMED, 시계 차 1초.
+ */
+const PROM_RESUME_LIMIT_MS = TICK_MS + PROBE_TIMEOUT_MS + RECHECK_MS + TICK_MS + CLOCK_SLACK_MS;
+/** [가정] 서버 상태가 바뀐 뒤 카드가 따라 그리는 한도(카드 3초 다시 읽기 + 그리기) */
+const CARD_FOLLOW_MS = 10_000;
+/** 정본: 명령 12는 온세일 윈도우(T−10분~T+60분, T = 판매 시작) 밖에서만 실행한다(control-tower §3 명령 12 행) */
+const ONSALE_BEFORE_MS = 10 * 60_000;
 /** d5 §7.3 outbox-waiting 둘째 문장(추천 적용 2026-10-29) */
 const OUTBOX_NOTE = '카프카가 돌아오면 이어 보냅니다. 판매 일시정지와 대체 결제사 전환은 그대로 낼 수 있습니다';
 /** 확인할 수 없음의 안내 글(계획 F025-STAGE ③-1) */
@@ -200,6 +227,59 @@ async function settingsAlertsSince(page, since) {
   return (r.body.items ?? []).filter((a) => a.sourceKind === ALERT_KIND && Date.parse(a.startsAt) >= since - CLOCK_SLACK_MS);
 }
 
+/**
+ * 막은 것(Kafka·Prometheus)을 푼 뒤 서버 applyStatus를 0.5초마다 읽어 CONFIRMED가 되거나 한도가 지날 때까지 바뀐 때를 적는다.
+ * ADR-0365 결정 14의 두 길(창 안 CONFIRMED, 또는 UNCONFIRMED와 SEV3 경보 하나 → 1분 다시 보기에서 CONFIRMED·경보 닫힘) 가운데
+ * 어느 길인지는 서버가 정한다. UNCONFIRMED를 처음 볼 때 카드의 알림 줄·못 미친 파드(판 없음)와 열린 경보 하나를 그 자리에서 단언한다.
+ * → { seen: [{ status, at, delivery }], path: [status], pathText, openedAlert }
+ */
+async function followUntilConfirmed(page, commandId, { from, limitMs, testStart, pod }) {
+  const seen = [];
+  let openedAlert;
+  for (;;) {
+    const d = await commandOf(page, commandId);
+    const at = Date.now();
+    const st = d.delivery?.applyStatus;
+    if (seen.at(-1)?.status !== st) {
+      seen.push({ status: st, at, delivery: d.delivery });
+      if (st === 'UNCONFIRMED') {
+        const alertLine = card(page).getByRole('alert').filter({ hasText: '적용 확인 안 됨' });
+        await expect(alertLine).toContainText('판에 못 미친 파드 1개', { timeout: CARD_FOLLOW_MS });
+        await expect(alertLine).toContainText('적용 판에 닿은 파드 0/1');
+        await expect(card(page).getByRole('listitem').filter({ hasText: pod })).toHaveText(`${pod} · 판 없음(설정을 받지 못함)`);
+        await expect
+          .poll(async () => (await settingsAlertsSince(page, testStart)).filter((a) => a.status === 'firing').length, { message: '적용 확인 안 됨인데 열린 경보가 하나가 아니다', timeout: 15_000 })
+          .toBe(1);
+        [openedAlert] = (await settingsAlertsSince(page, testStart)).filter((a) => a.status === 'firing');
+        expect(openedAlert).toMatchObject({ severity: 'SEV3', sourceKind: ALERT_KIND, status: 'firing' });
+      }
+    }
+    if (st === 'CONFIRMED' || at - from > limitMs) break;
+    await nextSample();
+  }
+  const path = seen.map((x) => x.status);
+  const pathText = seen.map((x) => `${x.status}@풂+${x.at - from}ms`).join(' → ');
+  expect(path.at(-1), `풂 뒤 ${limitMs}ms 안에 CONFIRMED가 아니다: ${pathText}`).toBe('CONFIRMED');
+  expect(seen.at(-1).delivery).toEqual(confirmedDelivery);
+  await expect(card(page)).toContainText(confirmedLine, { timeout: CARD_FOLLOW_MS });
+  return { seen, path, pathText, openedAlert };
+}
+
+/** UNCONFIRMED를 거쳤을 때: 첫 다시 보기(1분 + 바퀴)에서 맞고, 열렸던 경보 하나만 있고 그것이 닫힌다(결정 14). 거치지 않았으면 경보가 없다 */
+async function expectAlertsOfPath(page, { seen, path, pathText, openedAlert }, { testStart, pod }) {
+  if (!path.includes('UNCONFIRMED')) {
+    expect(await settingsAlertsSince(page, testStart), `적용 확인 안 됨을 거치지 않았는데 경보가 있다: ${pathText}`).toEqual([]);
+    return;
+  }
+  const unconfirmed = seen[path.indexOf('UNCONFIRMED')];
+  expect(unconfirmed.delivery).toEqual({ kind: 'APPLY_CHECK', applyStatus: 'UNCONFIRMED', targetCount: 1, ackedCount: 0, unackedTargets: [`${pod}:-`] });
+  expect(seen.at(-1).at - unconfirmed.at, `다시 보기에서 맞기까지 ${seen.at(-1).at - unconfirmed.at}ms: ${pathText}`).toBeLessThanOrEqual(RECHECK_MS + TICK_MS + CLOCK_SLACK_MS);
+  await expect
+    .poll(async () => (await settingsAlertsSince(page, testStart)).find((a) => a.alertId === openedAlert.alertId)?.status, { timeout: 30_000 })
+    .toBe('resolved');
+  expect((await settingsAlertsSince(page, testStart)).map((a) => [a.alertId, a.status])).toEqual([[openedAlert.alertId, 'resolved']]);
+}
+
 const reasonOf = (label) => {
   const tag = randomUUID();
   return { tag, reason: `F-02-5-close ${label} ${tag}` };
@@ -337,19 +417,27 @@ test('F025-STAGE ② C-T54 ②-1 늦는 trust 파드를 띄운 채 명령 5(강�
   }
 });
 
-test('F025-STAGE ③ C-T54 ③-1 Prometheus를 멈춘 채 operator가 새 회차에 명령 12(기본 토스)를 내면 확인할 수 없음 ③-2 ACKED + 40초까지 매번 UNKNOWN이고 적용 확인 안 됨·경보가 없다 ③-3 풀면 20초 안에 적용 확인됨 1/1', async () => {
+test('F025-STAGE ③ C-T54 ③-1 Prometheus를 멈춘 채 operator가 새 회차에 명령 12(기본 토스)를 내면 확인할 수 없음 ③-2 ACKED + 40초까지 매번 UNKNOWN이고 적용 확인 안 됨·경보가 없다 ③-3 풀면 다시 보아 적용 확인됨 1/1', async () => {
   await requireApplyStage({ core: true });
   const op = who.operator;
   const { page } = op;
   const testStart = Date.now();
+  // 명령 12를 낼 회차(시험 이의 TE-01): 명령 12는 core-svc 회차에 결제사를 저장하므로(control-tower §3 명령 12 행 'core-svc(회차에 저장)')
+  // core에 있는 회차여야 한다(모르는 회차는 core가 404라 명령이 FAILED). 공개 경로로 마련한다: 무대 시드(POST /stage/core/seed)가 넣은
+  // 판매 승인 공연의 오픈 전 회차를 관제 판매 승인 상세(GET /v1/ops/sale-reviews/{productionId}, operator 읽기)에서 읽는다.
+  // 정본: 명령 12는 온세일 윈도우(T−10분~T+60분) 밖에서만 실행한다(control-tower §3 명령 12 행). 오픈이 10분보다 멀면 창 밖이다.
+  const seed = await stageCoreSeed();
+  const review = await getJson(page, `/v1/ops/sale-reviews/${seed.approvedProductionId}`);
+  expect(review.status, `판매 승인 상세 ${JSON.stringify(review.body)}`).toBe(200);
+  expect(review.body.events, '무대 시드 공연의 회차는 하나다').toHaveLength(1);
+  const [{ eventId, openAt }] = review.body.events;
+  expect(Date.parse(openAt) - Date.now(), `회차 ${eventId}의 오픈 ${openAt}: 지금이 온세일 윈도우(오픈 10분 전부터) 밖이어야 한다`).toBeGreaterThan(ONSALE_BEFORE_MS);
   let paused = false;
   try {
     await setPaused('prometheus', true);
     paused = true;
     expect((await stageStatus()).applyCheck.prometheusPaused).toBe(true);
 
-    // 판매 승인 전 새 회차: core 판매 설정이 없어 온세일 창 밖이다
-    const eventId = randomUUID().toLowerCase();
     const { tag, reason } = reasonOf('F025-STAGE ③ 명령 12');
     await openCommands(page, eventId);
     const { created, dry } = await sendMore(page, op.account, {
@@ -386,11 +474,17 @@ test('F025-STAGE ③ C-T54 ③-1 Prometheus를 멈춘 채 operator가 새 회차
     expect(samples, '표본 수').toBeGreaterThanOrEqual(15);
     expect(await settingsAlertsSince(page, testStart)).toEqual([]);
 
-    // ③-3 [가정] 20초: 카드가 UNKNOWN에서도 다시 읽고(M7) 서버가 다시 본다
+    // ③-3 풀면 서버가 다음 바퀴에 다시 보고(ADR-0365 결정 15), 카드도 UNKNOWN에서 다시 읽어 따라간다(M7).
+    //   나간 지 30초가 이미 지났으므로 결정 14대로 받는 파드가 판 이상이면 CONFIRMED, 아니면 UNCONFIRMED·SEV3 → 1분 다시 보기에서 CONFIRMED다.
+    //   무대는 Prometheus 컨테이너를 멈추므로 긁기도 함께 멈춘다. 풀 때 걸려 있던 질의는 다시 긁기 전 자료(판 지표 없음)로 답할 수 있어
+    //   두 길이 모두 나온다(TE-01을 고친 뒤 2026-12-04 실행에서 본 것). 창이 지났으므로 CHECKING은 없다
     await setPaused('prometheus', false);
     paused = false;
-    await expect(card(page)).toContainText(confirmedLine, { timeout: 20_000 });
-    expect((await commandOf(page, created.commandId)).delivery).toEqual(confirmedDelivery);
+    const resumedAt = Date.now();
+    const followed = await followUntilConfirmed(page, created.commandId, { from: resumedAt, limitMs: PROM_RESUME_LIMIT_MS, testStart, pod: PODS['payment-svc'] });
+    test.info().annotations.push({ type: 'F025-STAGE ③-3 상태 전이', description: followed.pathText });
+    expect(followed.path.join(' → '), followed.pathText).toMatch(/^(UNKNOWN → )?(UNCONFIRMED → )?CONFIRMED$/);
+    await expectAlertsOfPath(page, followed, { testStart, pod: PODS['payment-svc'] });
 
     await expectNoSecurityViolations(op);
   } finally {
@@ -400,6 +494,7 @@ test('F025-STAGE ③ C-T54 ③-1 Prometheus를 멈춘 채 operator가 새 회차
 
 test('F025-STAGE ④ C-T54 ④-1 Kafka를 멈춘 채 operator가 명령 9(reviews)를 내면 5초 뒤 보냄 · 전파 대기와 정본 문장 ④-2 ACKED + 35초까지 매번 OUTBOX_WAITING ④-3 풀면 적용 확인됨 1/1이고 core 후기 경로가 503 review-feature-off ④-4 되돌리면 REVERTED이고 core 후기 경로가 503이 아니다', async () => {
   const s = await requireApplyStage({ core: true });
+  const testStart = Date.now();
   expect(s.applyCheck.coreUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
   const reviews = `${s.applyCheck.coreUrl}/v1/events/${randomUUID()}/reviews`;
   // 장애 전: 후기 기능은 켜져 있다(뒤의 503이 이 명령 때문임을 본다)
@@ -447,17 +542,34 @@ test('F025-STAGE ④ C-T54 ④-1 Kafka를 멈춘 채 operator가 명령 9(review
     expect(lastAt - acked.at, '마지막 표본이 ACKED + 35초에 닿지 않았다').toBeGreaterThanOrEqual(35_000 - SAMPLE_MS * 2);
     expect(samples, '표본 수').toBeGreaterThanOrEqual(15);
 
-    // ④-3 [가정] 90초: Kafka 재연결과 릴레이 다시 시도. core-svc가 실제로 받아 후기 경로를 막는다
+    // ④-3 Kafka를 풀면 릴레이가 이어 보내고(ADR-0143 결정 3), 나간 뒤는 ADR-0365 결정 14의 상태 전이를 그대로 탄다(시험 이의 TE-02):
+    //   나간 시각 + 30초 안에 받는 파드가 모두 맞으면 CONFIRMED, 아니면 UNCONFIRMED와 SEV3 경보 하나가 열리고 1분 다시 보기에서 CONFIRMED·경보 닫힘.
+    //   ④-2가 Kafka를 소비자 세션 시간 초과(45초)보다 오래 멈추므로 받는 쪽이 그룹에 다시 들어오느라 30초 창을 넘길 수 있다. 두 길 모두 정본이라
+    //   어느 길인지는 서버가 정하고, 시험은 그 길이 결정 14의 순서·시간·경보를 지키는지 본다. 서버 상태를 0.5초마다 읽어 바뀐 때를 적는다.
     await setPaused('kafka', false);
     paused = false;
-    await expect(card(page)).toContainText(confirmedLine, { timeout: 90_000 });
-    expect((await commandOf(page, created.commandId)).delivery).toEqual(confirmedDelivery);
+    const resumedAt = Date.now();
+    const followed = await followUntilConfirmed(page, created.commandId, { from: resumedAt, limitMs: RESUME_LIMIT_MS, testStart, pod: PODS['core-svc'] });
+    const { seen, path, pathText } = followed;
+    test.info().annotations.push({ type: 'F025-STAGE ④-3 상태 전이', description: pathText });
+    // 결정 14의 두 길만 받는다: (OUTBOX_WAITING →) (CHECKING →) CONFIRMED, 또는 (OUTBOX_WAITING →) CHECKING → UNCONFIRMED → CONFIRMED. UNKNOWN은 없다(Prometheus는 정상)
+    const viaRecheck = path.includes('UNCONFIRMED');
+    expect(path.join(' → '), pathText).toMatch(viaRecheck ? /^(OUTBOX_WAITING → )?CHECKING → UNCONFIRMED → CONFIRMED$/ : /^(OUTBOX_WAITING → )?(CHECKING → )?CONFIRMED$/);
+    // 적용 확인 중은 나간 뒤 30초 창(+ 바퀴 5초)을 넘겨 이어지지 않는다: 창이 끝나면 CONFIRMED 아니면 UNCONFIRMED다(창 끝을 기다리지 않는 구현을 잡는다)
+    const iChecking = path.indexOf('CHECKING');
+    const checkingMs = iChecking < 0 ? 0 : seen[iChecking + 1].at - seen[iChecking].at;
+    expect(checkingMs, `적용 확인 중이 ${checkingMs}ms 이어졌다: ${pathText}`).toBeLessThanOrEqual(WINDOW_MS + TICK_MS + CLOCK_SLACK_MS);
+    // 30초는 나간 시각부터 센다. 나간 시각은 푼 뒤라(멈춘 동안 나가지 못한다) 적용 확인 안 됨은 풂 + 30초보다 이르지 않다
+    const unconfirmedAt = viaRecheck ? seen[path.indexOf('UNCONFIRMED')].at : Number.POSITIVE_INFINITY;
+    expect(unconfirmedAt - resumedAt, `적용 확인 안 됨이 풂 + ${unconfirmedAt - resumedAt}ms: ${pathText}`).toBeGreaterThanOrEqual(WINDOW_MS - CLOCK_SLACK_MS);
+    await expectAlertsOfPath(page, followed, { testStart, pod: PODS['core-svc'] });
     const off = await fetch(reviews);
     const problem = await off.json().catch(() => null);
     expect(off.status, JSON.stringify(problem)).toBe(503);
     expect(String(problem?.type)).toContain('review-feature-off');
 
-    // ④-4 카드에서 되돌린다(무대 정리 겸)
+    // ④-4 카드에서 되돌린다(무대 정리 겸). 정본: 명령 9의 되돌리기는 '다시 켜기'(d5 §7.3 명령 표, ADR-0365 결정 13 {enabled: true})
+    await expect(card(page).getByRole('button', { name: '되돌리기', exact: true }), '적용 확인됨인 명령 9 카드에 되돌리기 단추가 없다').toBeVisible();
     const reverted = page.waitForResponse((r) => r.url().endsWith(`/v1/ops/commands/${created.commandId}/reversions`) && r.request().method() === 'POST', { timeout: REAUTH_TIMEOUT });
     await card(page).getByRole('button', { name: '되돌리기', exact: true }).click();
     const dialog = page.locator('section[aria-labelledby="revert-h"]');
