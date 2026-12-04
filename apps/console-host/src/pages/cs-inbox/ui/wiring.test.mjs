@@ -124,7 +124,8 @@ test('R-T51 ①④⑤ 빈 화면·없는 건·viewer 안내는 d5 §7.6 글이�
 test('R-T51 ⑥ cs-inbox 폴더의 운영 소스에 브라우저 저장소·innerHTML이 0이고 서버 글은 글자 노드로만 그린다', () => {
   const dir = new URL('./', import.meta.url);
   const files = readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && !/^board-/.test(f));
-  assert.deepEqual(files.sort(), ['ConnectedPage.tsx', 'NotificationDeliveriesPanel.tsx', 'Page.tsx', 'ViewerNotice.tsx']);
+  // F-06-5 K4(구현 시험 이의 3): 문의 기록 패널(d5 §7.6 '[우·문의] 문의 기록')도 이 검사를 받는다
+  assert.deepEqual(files.sort(), ['ConnectedPage.tsx', 'InquiryRecordPanel.tsx', 'NotificationDeliveriesPanel.tsx', 'Page.tsx', 'ViewerNotice.tsx']);
   for (const [name, src] of [...files.map((f) => [f, read(`./${f}`)]), ['live.ts', model], ['deliveries.ts', deliveries]]) {
     assert.doesNotMatch(src, /localStorage|sessionStorage|indexedDB|document\.cookie/, name);
     assert.doesNotMatch(src, /dangerouslySetInnerHTML|innerHTML|outerHTML|insertAdjacentHTML/, name);
