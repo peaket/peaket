@@ -1,0 +1,166 @@
+// PRF-175-FIX FX-08(시험 담당 claude-wave-cs-test-prf175fix, 계획 docs/review/plans/PRF-175-FIX.md §1 D8·§4).
+// '취소 뒤 입장' 이상 표시(FLAGGED) 건의 취소 결정(VOID·REFUND)도 해결된 건을 다시 고치지 못하고, REFUND가 만드는 환불 승인 업무는 건마다 하나다(ADR-0423 결정 1).
+// 정본: docs/features/transfer-refund.md §7.1 첫 구현('해결된 건은 다시 고치지 못한다(409)'), payment §11 P-T19 ②(CS 확인으로 취소가 최종 무효 처리),
+// ADR-0423 결정 1(cancellation-decision도 이미 해결한 건이면 ticket-svc·purchase를 부르기 전에 409 case-already-resolved,
+// 승인 ID = UUID 버전 8(SHA-256('ApprovalRequest:case-cancellation-refund:' + 건 ID) 앞 16바이트)), openapi createOpsCaseCancellationDecision.
+// 조립: 실제 AppModule(메모리)에 승인 수명주기를 꽂고 purchase 승인 근거·취소 행 무효(targets)와 ticket-svc 무효·실행(executors)만 포트를 satisfies한 기록 대역으로 바꾼다.
+// FLAGGED 건의 대상은 취소 ID이고 purchase 근거가 주문 ID로 풀어 준다(IR-11). 근거 값 모양은 purchase ApprovalBasisOrders.basis의 칸이다.
+import 'reflect-metadata';
+import { createHash, randomUUID } from 'node:crypto';
+import { createService, fakeClock } from '@peaket/platform';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { AppModule } from '../src/app.module.js';
+import type { ApprovalLifecycleDeps } from '../src/modules/approvals/index.js';
+import type { ApprovalReauthVerifier, ReauthAct } from '../src/modules/payouts/index.js';
+import { FakeIdentity, quiet } from './support.js';
+
+const NOW = Date.parse('2026-12-04T01:00:00.000Z');
+const identity = new FakeIdentity();
+const PAYER = randomUUID();
+/** 취소 ID → 그 취소의 승인 근거(주문 ID로 푼 값) */
+const flagged = new Map<string, { orderId: string; eventId: string; ticketId: string }>();
+/** purchase 승인 근거를 읽은 대상(호출마다 하나) */
+const basisCalls: string[] = [];
+/** purchase 취소 행 무효(IR-30) 호출 */
+const cancellationVoids: string[] = [];
+
+const targets = {
+  async basis(_kind: string, targetRef: string) {
+    basisCalls.push(targetRef);
+    const f = flagged.get(targetRef);
+    if (!f) return undefined;
+    return { targetAccountId: PAYER, orderId: f.orderId, refundableAmount: 33_333, entryRecorded: true, issueGeneration: 1, eventId: f.eventId, ticketIds: [f.ticketId], cancellationState: 'REQUESTED' };
+  },
+  async changed() {
+    return 'OK' as const;
+  },
+  async voidCancellation(cancellationId: string) {
+    cancellationVoids.push(cancellationId);
+    return true;
+  },
+} satisfies NonNullable<ApprovalLifecycleDeps['targets']>;
+
+type Executors = NonNullable<ApprovalLifecycleDeps['executors']>;
+/** ticket-svc 티켓 무효(IR-30) 호출 */
+const voidOrders: NonNullable<Parameters<NonNullable<Executors['voidOrder']>>[0]>[] = [];
+const executors = {
+  async refund(i: Parameters<Executors['refund']>[0]) {
+    return { status: 'REFUNDED' as const, cancellationId: i.approvalId, refundAmount: i.amount };
+  },
+  async voidOrder(i: Parameters<NonNullable<Executors['voidOrder']>>[0]) {
+    voidOrders.push(i);
+    // ticket-svc VoidTickets는 입장 기록이 있는 티켓 수를 함께 답한다(service-ports.ts TicketReclaimClient.voidOrder)
+    return { voided: 1, alreadyEntered: 1 };
+  },
+  async reclaim(): ReturnType<Executors['reclaim']> {
+    throw new Error('이 시험은 양도 회수를 부르지 않는다');
+  },
+} satisfies Executors;
+
+class TestReauth implements ApprovalReauthVerifier {
+  async verify(_token: string | undefined, _o: { sessionId: string; act: ReauthAct }): Promise<{ accountId: string; factors: string[] }> {
+    throw Object.assign(new Error('reauth-required'), { type: 'reauth-required', status: 403 });
+  }
+}
+
+let svc: Awaited<ReturnType<typeof createService>>;
+beforeAll(async () => {
+  svc = await createService({
+    name: 'ops-svc-prf175fix-cancellation-decision',
+    module: AppModule.register({ memory: true, approvals: { reauth: new TestReauth(), lifecycle: { targets, executors } } }),
+    env: { PEAKET_ENV: 'ci' },
+    clock: fakeClock({ now: NOW }),
+    logDestination: quiet(),
+    adminAuthz: identity,
+  });
+});
+afterAll(async () => {
+  await svc?.close();
+});
+
+const get = (url: string, who: Record<string, string>) => svc.http.inject({ method: 'GET', url, headers: who });
+const json = (r: { payload: string }) => JSON.parse(r.payload) as Record<string, unknown>;
+const decide = (caseId: string, decision: 'VOID' | 'REFUND', reason: string) =>
+  svc.http.inject({ method: 'POST', url: `/v1/ops/cases/${caseId}/cancellation-decision`, headers: { ...identity.ops('cs_lead'), 'content-type': 'application/json' }, payload: JSON.stringify({ decision, reason }) });
+
+/** FLAGGED 건 하나를 연다(대상 = 취소 ID, category ENTRY_AFTER_CANCEL) */
+const openFlagged = async (): Promise<{ cancellationId: string; orderId: string; caseId: string }> => {
+  const cancellationId = randomUUID();
+  const orderId = randomUUID();
+  flagged.set(cancellationId, { orderId, eventId: randomUUID(), ticketId: randomUUID() });
+  const r = await svc.http.inject({
+    method: 'POST',
+    url: '/internal/v1/cs-cases',
+    headers: { 'content-type': 'application/json' },
+    payload: JSON.stringify({ eventKey: randomUUID(), kind: 'FLAGGED', sourceId: cancellationId, category: 'ENTRY_AFTER_CANCEL', createdAt: new Date(NOW).toISOString() }),
+  });
+  expect(r.statusCode, r.payload).toBe(202);
+  return { cancellationId, orderId, caseId: json(r).caseId as string };
+};
+const approvalsOf = async (targetRef: string): Promise<Record<string, unknown>[]> => {
+  const r = await get('/v1/ops/approval-requests?limit=100', identity.ops('cs_lead'));
+  expect(r.statusCode, r.payload).toBe(200);
+  return (json(r).items as Record<string, unknown>[]).filter((a) => a.targetRef === targetRef);
+};
+const caseOf = async (caseId: string): Promise<Record<string, unknown>> => json(await get(`/v1/ops/cases/${caseId}`, identity.ops('cs_lead')));
+/** 한 건의 바깥 호출 수: [purchase 근거, ticket-svc 무효, purchase 취소 행 무효] */
+const callsOf = (f: { cancellationId: string; orderId: string }): [number, number, number] => [
+  basisCalls.filter((r) => r === f.cancellationId).length,
+  voidOrders.filter((v) => v.orderId === f.orderId).length,
+  cancellationVoids.filter((c) => c === f.cancellationId).length,
+];
+/** ADR-0423 결정 1의 고정 승인 ID(RFC 9562 §5.8 UUID 버전 8, 씨앗은 결정 1의 글 그대로) */
+const cancellationRefundApprovalId = (caseId: string): string => {
+  const b = Buffer.from(createHash('sha256').update(`ApprovalRequest:case-cancellation-refund:${caseId}`).digest().subarray(0, 16));
+  b[6] = (b[6]! & 0x0f) | 0x80;
+  b[8] = (b[8]! & 0x3f) | 0x80;
+  const h = b.toString('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+};
+
+describe('PRF-175-FIX FX-08 FLAGGED 취소 결정의 해결된 건과 동시 두 요청', () => {
+  test('P-T19 ② PRF-175-FIX FX-08 세부 1 REFUND로 해결된 FLAGGED 건에 VOID·REFUND를 다시 보내면 둘 다 409 case-already-resolved이고 purchase 근거·ticket-svc 무효·취소 행 무효 호출이 늘지 않으며 승인 업무는 하나다', async () => {
+    const f = await openFlagged();
+    const first = await decide(f.caseId, 'REFUND', '기록 오류 확인');
+    expect(first.statusCode, first.payload).toBe(200);
+    expect(json(first)).toMatchObject({ caseId: f.caseId, status: 'RESOLVED', resultNote: 'cancellation-decision:REFUND:기록 오류 확인' });
+    const before = callsOf(f);
+
+    const voidAgain = await decide(f.caseId, 'VOID', '입장 기록 확인');
+    expect([voidAgain.statusCode, json(voidAgain).type], voidAgain.payload).toEqual([409, expect.stringContaining('case-already-resolved')]);
+    const refundAgain = await decide(f.caseId, 'REFUND', '다시 환급');
+    expect([refundAgain.statusCode, json(refundAgain).type], refundAgain.payload).toEqual([409, expect.stringContaining('case-already-resolved')]);
+
+    expect(callsOf(f)).toEqual(before);
+    expect(callsOf(f).slice(1)).toEqual([0, 0]);
+    expect((await approvalsOf(f.cancellationId)).map((a) => a.reasonText)).toEqual(['기록 오류 확인']);
+    expect(await caseOf(f.caseId)).toMatchObject({ status: 'RESOLVED', resultNote: 'cancellation-decision:REFUND:기록 오류 확인' });
+  });
+
+  test('P-T19 ② PRF-175-FIX FX-08 세부 2 VOID로 해결된(취소 최종 무효) FLAGGED 건에 REFUND를 보내면 409 case-already-resolved이고 환불 승인 업무는 0이며 purchase 근거를 다시 읽지 않는다', async () => {
+    const f = await openFlagged();
+    const first = await decide(f.caseId, 'VOID', '입장 기록 확인');
+    expect(first.statusCode, first.payload).toBe(200);
+    expect(callsOf(f).slice(1)).toEqual([1, 1]);
+    const basisAfterVoid = callsOf(f)[0];
+
+    const refund = await decide(f.caseId, 'REFUND', '환급으로 바꿈');
+    expect([refund.statusCode, json(refund).type], refund.payload).toEqual([409, expect.stringContaining('case-already-resolved')]);
+    expect(await approvalsOf(f.cancellationId)).toEqual([]);
+    expect(callsOf(f)).toEqual([basisAfterVoid, 1, 1]);
+    expect(await caseOf(f.caseId)).toMatchObject({ status: 'RESOLVED', resultNote: 'cancellation-decision:VOID:입장 기록 확인' });
+  });
+
+  test('P-T19 ② PRF-175-FIX FX-08 세부 3 같은 FLAGGED 건에 REFUND 두 요청이 동시에 오면 200 하나·409 case-already-resolved 하나이고, 승인 업무는 건의 고정 ID(case-cancellation-refund) 하나다', async () => {
+    const f = await openFlagged();
+    const [a, b] = await Promise.all([decide(f.caseId, 'REFUND', '요청 A'), decide(f.caseId, 'REFUND', '요청 B')]);
+    expect([a.statusCode, b.statusCode].sort(), `${a.payload} | ${b.payload}`).toEqual([200, 409]);
+    const lost = a.statusCode === 409 ? a : b;
+    expect(json(lost).type).toEqual(expect.stringContaining('case-already-resolved'));
+    const approvals = await approvalsOf(f.cancellationId);
+    expect(approvals).toHaveLength(1);
+    expect(approvals[0]).toMatchObject({ kind: 'SYSTEM_FAULT_REFUND', targetRef: f.cancellationId, amount: 33_333, reasonCode: 'FLAGGED_REFUND' });
+    expect(approvals[0]!.approvalId).toBe(cancellationRefundApprovalId(f.caseId));
+    expect((await caseOf(f.caseId)).status).toBe('RESOLVED');
+  });
+});

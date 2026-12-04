@@ -93,7 +93,27 @@ op = `services/ops-svc/src/modules`, pu = `services/purchase-svc/src/modules`.
 
 ## 실패 확인
 
-시험 담당이 채운다.
+시험 담당(`claude-wave-cs-test-prf175fix`)이 기준 트리(이 묶음 구현 없음. 돌린 때의 HEAD 07f57d06d는 계획 커밋 9a802cb93 뒤에 F-06-4 시험·문서 커밋만 더해져 `services/*/src`·`apps/*/src`·`packages`가 같다)에서 돌렸다. 새 동작의 시험은 실제 결함으로 실패하고, '통과'인 줄은 이미 있는 동작이라 까닭을 적는다. 이름은 감독 지시대로 정본 번호 하나(`P-T39 ②`·`P-T39 ④`·`P-T19 ②`) 뒤에 `PRF-175-FIX FX-NN 세부 N`이다(원 숫자는 정본 것 하나만). 시험 파일은 같은 폴더의 F-06-4 시험 담당과 겹치지 않게 새 파일에 두었다(자리 바뀜은 '시험 이의' 6).
+
+| ID | 파일(새 시험 수) | 기준 트리 | 실패 까닭(기준 트리) 또는 통과 까닭 |
+| --- | --- | --- | --- |
+| FX-01 | op `test/prf175fix-case-system-refund.test.ts` 세부 1~4(4) | 실패 4 | 세부 1(넘길 결함 1 본문): 두 번째 요청이 201(새 승인 `reasonText` '두 번째 요청'). 세부 2·3(닫힌 주문 과금·미발권): `[201, undefined]`가 `[409, case-already-resolved]`가 아님. 세부 4: 승인 ID가 UUIDv7(건 고정 v8 아님) |
+| FX-02 | 같은 파일 세부 1~3(3), op `test-int/case-system-refund.int.test.ts` 세부 4(1) | 단위 실패 3, 통합 대기 | 세부 1(넘길 결함 2 본문)·2·3: `[201, 201]`이 `[201, 409]`가 아님. 세부 4는 아래 '통합 실패 확인 대기' |
+| FX-03 | 같은 파일 세부 1·2(2) | 세부 1 실패, 세부 2 통과 | 세부 1: 건 해결 쓰기 한 번 실패(5xx 확인됨, 승인 1·건 OPEN·실행 0까지 통과) 뒤 다시 누름이 201(새 승인 '다시 누른 사유'). 세부 2 통과 까닭: 승인 저장이 실패하면 건 해결 전이라 다시 누름이 처음과 같다(이미 있는 동작. 승인 쓰기를 건 해결 뒤로 옮기면 빨개진다) |
+| FX-07 | 같은 파일(1) | 실패 | 건 경로 승인의 `requestedBy.role`이 `cs_agent`(기대 `cs_lead`) |
+| FX-08 | op `test/prf175fix-cancellation-decision.test.ts` 세부 1~3(3) | 실패 3 | 세부 1: 해결된 FLAGGED 건의 VOID가 200(ticket-svc 무효·근거 호출이 늘어남). 세부 2(계획에 없던 VOID 뒤 REFUND, 돈 길): VOID로 해결된 건의 REFUND가 200이고 환불 승인이 생김. 세부 3: 동시 REFUND 둘이 `[200, 200]` |
+| FX-05 | op `test/approval-basis-http-ports.test.ts` 세부 2·3(2), 새 pu `test/fixtures/closed-order-approval-basis.json`, pu `test-int/prf175fix-approval-refund.int.test.ts` 세부 1(1) | 단위 실패 2, 통합 대기 | 세부 2: 짝 표 EXPIRED의 `changed`가 `TARGET_CHANGED`(FAILED·COMPENSATED는 OK, REFUNDED는 TARGET_CHANGED로 통과). 세부 3: 요청 201 뒤 `tick()`이 승인을 `EXPIRED`·`closeReason` `TARGET_CHANGED`로 닫음(넘길 결함 8). 세부 1(purchase 짝 표 = 실제 답)은 통합 대기(예상: COMPENSATED만 실패, 남은 환급액 10,000) |
+| FX-06 | op 같은 파일 세부 2(1), pu int 같은 파일 세부 1(1) | 단위 통과, 통합 대기 | 세부 2 통과 까닭: ops는 남은 환급액 0을 이미 409 `case-nothing-to-refund`로 막는다(짝 표 COMPENSATED 0원이 들어오면). 세부 1(purchase 실행 409·결제 호출 0)은 통합 대기(예상 실패: 근거 10,000·실행 REFUNDED) |
+| FX-09 | 새 ch `src/pages/cs-inbox/model/live-system-refund.test.mjs` 세부 1~3(3) | 실패 2, 통과 1 | 세부 1·2: `errorOf(e, 'system-refund')`가 맥락을 읽지 않아 409가 모두 '이미 해결한 건입니다'. 세부 3 통과 까닭: 맥락 없는 글은 지금 그대로여야 하는 회귀 |
+| FX-10 | 새 pu `test/charged-closed-case-contract.ts`(계약 표 5), pu `test/prf175-charged-closed-case.test.ts`(메모리 짝 5), pu `test-int/charged-closed-case.int.test.ts`(Drizzle 짝 5) | 메모리 통과(짝을 맞춘 뒤), Drizzle 통합 대기 | 계약 표를 옛 메모리 짝(입력 검사 없음)에 먼저 돌려 세부 4(`pending(0)`이 `[]`)·세부 5(UUID 아닌 표시가 `true`)의 실패를 보고, 짝에 운영 짝과 같은 검사(UUID·정수 시각·limit ≥ 1·사건 종류, UUID 아닌 연 표시 false)와 글자 단위 주문 ID 차례를 넣어 통과시켰다. '운영 짝만' 주석은 지우고 외래 키(23503)만 운영 짝 몫으로 남겼다 |
+| FX-11 | pu `test/prf175-charged-closed-case.test.ts`(1) | 통과 | 이미 있는 동작(ADR-0423 결정 6이 지금 코드를 정본으로 올림): 연 시각 쓰기 실패에 실제 지표 `{kind="CHARGED_ON_CLOSED_ORDER"}` 0 → 1, 다음 틱에 다시 보내 열고 지표 그대로 |
+| FX-04 | pu int 같은 파일 세부 1~5(5) | 통합 대기 | 예상: 세부 1(넘길 결함 7 본문)·2·3·4 실패(환급 행 `ticket_id`가 임의 UUID라 남은 환급액이 줄지 않고 같은 항목에 두 번째 행이 들어감), 세부 5 통과(티켓 있는 항목은 지금 그대로) |
+| FX-12 | pu int 같은 파일 세부 1·2(2) | 통합 대기 | 예상 실패(코드 읽기): 시스템 잘못 환불 실행(`ApprovalRefunds`)이 APPROVED 주문의 `ticket_issue_job`을 건드리지 않아, 세부 1은 발권 실행기가 환급한 주문을 다시 부르고, 세부 2는 CS 다시 발권(`DrizzleTicketIssueRequeue`)이 `ok`로 당긴다. 대조 주문(환급 안 함)은 두 세부 모두 발권을 부른다(시험이 빈손으로 통과하지 않게) |
+
+- 돌린 명령(결과 수): `pnpm --filter @peaket/ops-svc test test/prf175fix-case-system-refund.test.ts test/prf175fix-cancellation-decision.test.ts test/approval-basis-http-ports.test.ts` 16개 가운데 실패 14·통과 2(FX-03 세부 2, FX-06 세부 2). `pnpm --filter @peaket/console-host exec node --test src/pages/cs-inbox/model/live-system-refund.test.mjs` 3개 가운데 실패 2·통과 1. `pnpm --filter @peaket/purchase-svc test test/prf175-charged-closed-case.test.ts` 53 통과(새 6, 옛 메모리 짝으로는 FX-10 세부 4·5 실패 2를 먼저 봄). 타입 검사 `pnpm --filter @peaket/ops-svc exec tsc --noEmit`·`@peaket/purchase-svc`는 이 묶음 파일 오류 0(남은 오류는 F-06-4 시험 파일 `appeal-account-purge`·`restriction-*`·`abuse-flag`뿐), console의 `.mjs`는 타입 검사 범위 밖이다.
+- 장애 주입: FX-03은 `vi.spyOn(MemoryCsCaseStore.prototype, 'update')`·`vi.spyOn(MemoryApprovalLifecycleStore.prototype, 'insert')`를 `mockRejectedValueOnce`(pg 57P01 모양)로 한 번만 던지게 하고 `afterEach(vi.restoreAllMocks)`로 되돌린다. 업무 로직(받는 층·`CsCases`·`ApprovalLifecycle`)은 진짜다.
+- 로컬 포트: FX-05·06의 ops 단위 시험은 `HttpApprovalLifecyclePorts`가 주소만 받아 127.0.0.1 로컬 HTTP 서버를 연다(`// real-time:` 예외 표기, `fan-lookup-cases.test.ts`와 같은 꼴).
+- **통합 실패 확인 대기**(FX-02 세부 4, FX-04, FX-05 세부 1, FX-06 세부 1, FX-10 Drizzle 짝, FX-12): 단위 시험 커밋 뒤 Docker 잠금(`bash D:/ticketpass-locks/lock.sh take docker wave-cs-prf175fix-test`)을 한 번 부른다. 돌릴 명령은 `pnpm exec turbo run build --filter=@peaket/purchase-svc^... --filter=@peaket/ops-svc^...` 뒤 `pnpm --filter @peaket/purchase-svc test:integration test-int/prf175fix-approval-refund.int.test.ts test-int/charged-closed-case.int.test.ts`, `pnpm --filter @peaket/ops-svc test:integration test-int/case-system-refund.int.test.ts`다. 세 파일의 타입 검사 오류는 0이다.
 
 ## 시험 결과
 
@@ -111,10 +131,19 @@ op = `services/ops-svc/src/modules`, pu = `services/purchase-svc/src/modules`.
 
 ## 시험 이의
 
-없음
+시험 담당(`claude-wave-cs-test-prf175fix`)이 적는다. 시험은 정본 값대로 썼고, 계획과 다르게 쓴 곳과 정본이 비어 결정이 필요한 곳이다.
+
+1. **FX-04 ⑤를 바꿈(결정 필요, 낮음)**: 계획은 '티켓 있는 CONFIRMED 주문의 재량 면제 행은 남은 환급액을 깎지 않음'을 회귀로 두었으나, ADR-0400 결정 4의 '이미 환급한 몫'은 재량 면제(부분 환급, transfer-refund §3.2)를 빼라고 말하지 않는다. 그 단언은 정본이 정하지 않은 지금 동작을 굳히고, 면제 뒤 시스템 잘못 환불이 결제액을 넘는 금액으로 승인될 수 있다(돈은 payment-svc 원장이 `OVER_REMAINING`으로 막지만 purchase 어댑터가 '결과 모름'으로 읽는다, §7 둘째 줄과 같은 꼴). 그래서 세부 5는 정본과 맞는 회귀(티켓 있는 주문의 부분 환불 뒤 남은 환급액 = 남은 티켓 값, 새 행은 그 티켓 ID)로 바꿨다. 재량 면제 행을 남은 환급액에서 뺄지는 계획 담당·감독이 정한다.
+2. **FX-12 정본 공백(결정 필요, A 돈·발권)**: payment §2 '승인 뒤 발권'·T20과 규칙 명세(`specs/payment.qnt` `csConfirm` → `compStart`)는 미발권 주문의 CS 확인 환불을 보상 길(큐 행 지움 → ticket-svc 주문 단위 발권 막기 → 결제사 취소 → COMPENSATED)로 그리지만, 지금 '시스템 잘못 환불' 실행(`ApprovalRefunds`)은 APPROVED 주문에 큐 행·발권 막기·T20을 하지 않고, ADR-0423·이 계획도 이 길을 정하지 않는다. 시험은 정본이 분명히 말하는 관측(환급 뒤 그 주문을 다시 발권하지 않음, CS 다시 발권 당기기를 받지 않음)만 단언하고 주문 상태(COMPENSATED 여부)·발권 막기 호출은 단언하지 않았다. 실행 길이 정해지면 ①환급 실행이 새 포트(발권 막기)를 받게 되면 FX-12 하네스(`ApprovalRefunds`의 지금 의존 다섯)가 바뀌어야 하고(시험 리뷰 반영 몫), ②이미 날아간 발권 호출이 환급 뒤 티켓을 만드는 틈(`complete`가 APPROVED 아닌 주문은 큐 행만 지움)은 ticket-svc 막기 없이는 남는다. 계획 담당의 ADR 초안이 필요하다.
+3. **FX-09 글의 끝 마침표(낮음)**: ADR-0423 결정 5 표의 글은 마침표가 없고, 지금 패널의 `leadOnlyNote`('시스템 잘못 환불 요청은 CS 책임자(cs_lead)가 합니다.')는 마침표가 있다. 시험은 결정 5의 칸 그대로(마침표 없음)를 단언한다. d5 §7.6에 행을 옮길 때 한쪽으로 맞춘다.
+4. **FX-05 세부 2의 REFUNDED(낮음)**: 짝 표는 닫힌 셋만 purchase 실제 답과 견준다. REFUNDED 대상 바뀜은 짝 표 EXPIRED 본문의 `orderStatus`만 `REFUNDED`로 바꾼 답으로 본다(닫힌 주문은 T23·T24가 없어 실제 purchase 답으로 만들 수 없다). 지금 동작의 회귀다.
+5. **FX-11의 TICKET_NOT_ISSUED 짝(빈칸, 낮음)**: ADR-0423 결정 6은 두 종류의 지표 뜻이지만 계획은 `CHARGED_ON_CLOSED_ORDER`만 시험으로 두었다. 미발권 쪽(`TicketIssueRunner.reopenNotIssuedCases`)은 실행기가 발권 큐 포트 전체를 요구해 형 탈출 없이 같은 시험을 쓰기 어려워 더하지 않았다(지금 코드는 연 시각 쓰기 실패도 센다).
+6. **시험 자리(계획과 다름)**: 감독 지시('같은 시험 파일을 고쳐야 하면 새 파일')대로 FX-01·02·03·07은 계획의 `cs-charged-closed-case.test.ts` 대신 새 op `test/prf175fix-case-system-refund.test.ts`, FX-08은 `approval-assembly-review-fix.test.ts`(소스 글 찾기 시험) 대신 새 op `test/prf175fix-cancellation-decision.test.ts`, FX-04·05 ①·06 ①·12는 `approval-refund.int.test.ts` 대신 새 pu `test-int/prf175fix-approval-refund.int.test.ts`, FX-09는 새 ch `live-system-refund.test.mjs`다. FX-10·11은 메모리 짝이 그 파일에 있어 `prf175-charged-closed-case.test.ts`·`charged-closed-case.int.test.ts`를 고쳤다. 구현 담당이 '시험 결과'를 적을 때 이 파일들을 돌린다.
+7. **(관찰, 제품 코드, 낮음)** `OpsCasesController.systemRefund`·`cancellationDecision`은 건 해결 시각에 주입한 시계 대신 `Date.now()`를 넘긴다(가짜 시계 시험에서 `resolvedAt`이 벽시계). 이 묶음 시험은 그 칸을 단언하지 않는다. 컨트롤러 두 경로를 고칠 때 함께 볼 만하다.
 
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-wave-cs-plan-prf175fix | claude-opus-5-5 | 2026-12-04T09:09+09:00 | 2026-12-04T09:30+09:00 |
+| test | claude-wave-cs-test-prf175fix | claude-opus-5-5 | 2026-12-04T09:33+09:00 | 2026-12-04T10:03+09:00 |

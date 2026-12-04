@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { createDatabase, type Database } from '@peaket/platform';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { DrizzleChargedClosedCases } from '../src/modules/booking/index.js';
+import { chargedClosedCaseContract } from '../test/charged-closed-case-contract.js';
 import { migratePurchase } from '../scripts/migrate.mjs';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 
@@ -86,7 +87,8 @@ describe('PRF-175 닫힌 주문 과금 후보 표(0046)', () => {
     await expect(admin.pool.query(`insert into charged_closed_order_case (order_id, event_type, detected_at) values ($1, 'FAILED', now())`, [other])).rejects.toMatchObject({ code: '23514' });
   });
 
-  // PRF-175 시험 리뷰 TR-04(시험 담당 claude-wave-cs-test-prf175): 운영 짝만 지키는 약속. 단위 시험의 메모리 짝은 이 셋을 검사하지 않는다(짝 주석에 적음)
+  // PRF-175 시험 리뷰 TR-04(시험 담당 claude-wave-cs-test-prf175): 운영 짝의 약속. 외래 키(23503)는 DB만의 약속이고, 나머지(차례·limit·입력 검사)는
+  // PRF-175-FIX FX-10이 같은 계약 시험표(test/charged-closed-case-contract.ts)로 메모리 짝에도 돌린다
   test('P-T39 ② PRF-175 TR-04 없는 주문의 후보 표시는 외래 키 오류(23503)를 그대로 던지고 행을 남기지 않는다(ADR-0400 결정 3 후보 표 쓰기 DB 오류는 그대로 던진다)', async () => {
     const store = new DrizzleChargedClosedCases(database);
     const missing = randomUUID();
@@ -127,6 +129,9 @@ describe('PRF-175 닫힌 주문 과금 후보 표(0046)', () => {
     expect(await store.pending(1)).toEqual([{ orderId: a, eventType: 'APPROVED' }]);
   });
 });
+
+// PRF-175-FIX FX-10(시험 담당 claude-wave-cs-test-prf175fix): 단위 시험의 메모리 짝과 같은 계약 시험표를 운영 짝에 돌린다(표는 시험마다 beforeEach가 비운다)
+chargedClosedCaseContract('운영 짝 Drizzle', { store: () => new DrizzleChargedClosedCases(database), order: closedOrder });
 
 /** pg 오류 코드(드라이버 오류 또는 그 cause에 실린 것) */
 function pgCode(e: unknown): unknown {

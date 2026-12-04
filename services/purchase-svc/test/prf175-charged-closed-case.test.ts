@@ -27,14 +27,19 @@ import {
   type TicketIssueJob,
   type TicketIssueJobs,
 } from '../src/modules/booking/index.js';
+import { chargedClosedCaseContract } from './charged-closed-case-contract.js';
 import { APPLY_NOW, ORDER_ID, paymentEvent, ResultFakes, resultOrder } from './payment-result-cases.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+/** 운영 짝(DrizzleChargedClosedCases)의 주문 ID 검사와 같은 모양(대소문자 무시) */
+const PAIR_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isEpochMs = (v: number): boolean => Number.isSafeInteger(v) && v >= 0;
+
 /**
  * 후보 표(charged_closed_order_case)의 메모리 짝: 주문 ID 기본 키, 같은 주문은 한 행, 열지 않은 것만 표시 시각·주문 ID 차례, 연 시각은 한 번만 적는다.
- * 입력 검사(UUID 아닌 주문 ID·정수 아닌 시각·limit < 1의 RangeError)와 주문 외래 키(23503)는 검증하지 않는다: 그 몫은 운영 짝(Drizzle)만이고
- * test-int/charged-closed-case.int.test.ts의 TR-04 시험이 본다(PRF-175 시험 리뷰 TR-04. 두 짝에 같은 계약 시험표를 돌리는 일은 계획 '넘길 결함')
+ * 입력 검사(UUID 아닌 주문 ID·정수 아닌 시각·limit < 1의 RangeError, UUID 아닌 연 표시는 false)도 운영 짝과 같다. 두 짝은 같은 계약 시험표
+ * (charged-closed-case-contract.ts, PRF-175-FIX FX-10)를 돈다. 주문 외래 키(없는 주문 23503)는 DB만의 약속이라 짝이 흉내 내지 않고 TR-04 통합 시험이 본다
  */
 class MemoryChargedClosedCases implements ChargedClosedCaseOutbox {
   readonly rows = new Map<string, { eventType: ChargedClosedCaseTarget['eventType']; detectedAtMs: number; openedAtMs?: number }>();
@@ -44,20 +49,27 @@ class MemoryChargedClosedCases implements ChargedClosedCaseOutbox {
   /** 장애 주입(PRF-175 S-02): 연 시각 쓰기를 이 횟수만큼 DB 오류로 */
   failMarkOpened = 0;
   async mark(q: { orderId: string; eventType: ChargedClosedCaseTarget['eventType']; nowMs: number }): Promise<boolean> {
+    if (!PAIR_UUID.test(q.orderId)) throw new RangeError('orderId는 UUID다');
+    if (q.eventType !== 'APPROVED' && q.eventType !== 'AWAITING_DEPOSIT') throw new RangeError(`eventType은 APPROVED·AWAITING_DEPOSIT이다: ${String(q.eventType)}`);
+    if (!isEpochMs(q.nowMs)) throw new RangeError(`nowMs는 epoch ms 정수다: ${String(q.nowMs)}`);
     if (this.failMark) throw this.failMark;
     if (this.rows.has(q.orderId)) return false;
     this.rows.set(q.orderId, { eventType: q.eventType, detectedAtMs: q.nowMs });
     return true;
   }
   async pending(limit: number): Promise<readonly ChargedClosedCaseTarget[]> {
+    if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError(`limit은 1 이상의 정수다: ${String(limit)}`);
     if (this.failPending) throw this.failPending;
+    // 같은 시각이면 주문 ID 차례(PostgreSQL uuid 비교와 같은 글자 단위 차례)
     return [...this.rows.entries()]
       .filter(([, r]) => r.openedAtMs === undefined)
-      .sort((a, b) => a[1].detectedAtMs - b[1].detectedAtMs || a[0].localeCompare(b[0]))
+      .sort((a, b) => a[1].detectedAtMs - b[1].detectedAtMs || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
       .slice(0, limit)
       .map(([orderId, r]) => ({ orderId, eventType: r.eventType }));
   }
   async markOpened(orderId: string, nowMs: number): Promise<boolean> {
+    if (!PAIR_UUID.test(orderId)) return false;
+    if (!isEpochMs(nowMs)) throw new RangeError(`nowMs는 epoch ms 정수다: ${String(nowMs)}`);
     if (this.failMarkOpened > 0) {
       this.failMarkOpened -= 1;
       throw Object.assign(new Error('connection terminated unexpectedly'), { code: '57P01' });
@@ -425,5 +437,34 @@ describe('PRF-175 S-03 닫힌 주문 과금 본문 짝 표', () => {
     );
     expect(err).toBeInstanceOf(ChargedClosedCaseRejected);
     expect(err).toMatchObject({ status });
+  });
+});
+
+// PRF-175-FIX FX-10(시험 담당 claude-wave-cs-test-prf175fix): 운영 짝(Drizzle, test-int/charged-closed-case.int.test.ts)과 같은 계약 시험표를 메모리 짝에 돌린다
+chargedClosedCaseContract('메모리 짝', { store: () => new MemoryChargedClosedCases(), order: async () => randomUUID() });
+
+// PRF-175-FIX FX-11(시험 담당 claude-wave-cs-test-prf175fix): ADR-0423 결정 6 — purchase_cs_case_open_failures_total{kind}는 그 틱에 연 시각을 적지 못해
+// 다음 틱에 다시 보낼 행의 수다(ops 거절·연결 실패·연 시각 쓰기 실패). PRF-175 시험 리뷰 TR-06이 정본과 구현이 갈려 빼 둔 지표 단언을 되살린다(넘길 결함 11)
+describe('PRF-175-FIX FX-11 연 시각 쓰기 실패와 열기 실패 지표', () => {
+  test('P-T39 ② PRF-175-FIX FX-11 ops가 2xx로 받았는데 연 시각 쓰기가 실패하면 실제 지표 purchase_cs_case_open_failures_total{kind="CHARGED_ON_CLOSED_ORDER"}가 1 오르고, 다음 틱에 같은 주문을 다시 보내 열며 지표는 그대로다(ADR-0423 결정 6)', async () => {
+    const metrics = new PlatformMetrics('purchase-svc');
+    const failures = new PromCsCaseSignals().register(metrics.registry);
+    const metric = async (): Promise<number> => {
+      const line = (await metrics.registry.metrics()).split('\n').find((l) => l.startsWith('purchase_cs_case_open_failures_total{kind="CHARGED_ON_CLOSED_ORDER"}'));
+      return Number(line?.split(' ').at(-1) ?? Number.NaN);
+    };
+    await outbox.mark({ orderId: ORDER_ID, eventType: 'APPROVED', nowMs: NOW - 1 });
+    outbox.failMarkOpened = 1;
+    const notice = new Notice();
+    const o = new ChargedClosedOrderCases({ outbox, notice, clock: fakeClock({ now: NOW }), failures });
+    expect(await metric()).toBe(0);
+    expect(await o.openPending()).toEqual({ opened: 0, failed: 1 });
+    expect(notice.calls).toEqual([{ orderId: ORDER_ID, eventType: 'APPROVED', nowMs: NOW }]);
+    expect(outbox.rows.get(ORDER_ID)!.openedAtMs).toBeUndefined();
+    expect(await metric()).toBe(1);
+    expect(await o.openPending()).toEqual({ opened: 1, failed: 0 });
+    expect(notice.calls.map((c) => c.orderId)).toEqual([ORDER_ID, ORDER_ID]);
+    expect(outbox.rows.get(ORDER_ID)!.openedAtMs).toBe(NOW);
+    expect(await metric()).toBe(1);
   });
 });
