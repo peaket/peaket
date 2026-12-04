@@ -562,6 +562,10 @@ message HomeBanner {
   google.protobuf.Timestamp display_from = 5;
   // 노출 끝은 시작 뒤여야 한다.
   google.protobuf.Timestamp display_until = 6;
+  // 배너의 핵심 문구(openapi `HomeLayoutInput.banners[].title`, 1~40자 [가정], ADR-0199 결정 5). 홈 피드 `getHome` 배너 `title`로 나간다. 비우면 없다.
+  string title = 7;
+  // 둘째 줄(openapi `HomeLayoutInput.banners[].subtitle`, 1~80자 [가정]). 홈 피드 배너 `subtitle`로 나간다. 비우면 없다.
+  string subtitle = 8;
 }
 
 // 홈 테마 하나(openapi `HomeLayout.themes`).

@@ -6,8 +6,10 @@ import {
   BANNER_MAX,
   THEME_MAX,
   THEME_PRODUCTIONS_MAX,
+  homeItemStatus,
   homeLayoutInputOf,
   type BannerView,
+  type HomeContext,
   type HomeLayoutView,
   type ThemeView,
 } from '../../model/home-layout';
@@ -76,11 +78,17 @@ export function HomeLayoutPanel({
   busy,
   error,
   problem,
+  approval,
 }: {
   role: NoticeRole;
   layout: NoticeLayout;
   columns: 1 | 2 | 3;
   view: HomeLayoutView;
+  /**
+   * 판매 승인 목록(불러올 때 읽은 값). 공연 ID를 고치면 이 목록으로 그 줄을 다시 판정해 승인 전이면 '노출 안 됨'으로 게시를 막는다(d5 §7.16, TR-07).
+   * 없으면 고칠 때 다시 판정하지 않는다
+   */
+  approval?: Pick<HomeContext, 'approvedProductionIds' | 'cancelledProductionIds'>;
   reason: string;
   onChange: (view: HomeLayoutView) => void;
   onReason: (reason: string) => void;
@@ -101,11 +109,18 @@ export function HomeLayoutPanel({
       : reason.trim()
         ? '표에 저장할 수 없는 값이 있습니다. 노출 안 됨 까닭을 확인해 주세요'
         : '게시 사유를 적어 주세요';
+  /** 공연 ID를 고친 줄의 상태를 승인 목록으로 다시 정한다(불러올 때와 같은 판정). 고친 공연이 없거나 목록이 없으면 그대로 둔다 */
+  const judged = <T extends BannerView | ThemeView>(item: T, productionIds: readonly string[] | undefined): T => {
+    if (productionIds === undefined || !approval) return item;
+    const { status, reason } = homeItemStatus(productionIds, { nowMs: Date.now(), ...approval }, item.displayFrom, item.displayUntil);
+    const { reason: _old, ...rest } = item;
+    return { ...rest, status, ...(reason ? { reason } : {}) } as T;
+  };
   const setBanner = (index: number, patch: Partial<BannerView>) => {
-    onChange({ ...view, banners: view.banners.map((b, i) => (i === index ? { ...b, ...patch } : b)) });
+    onChange({ ...view, banners: view.banners.map((b, i) => (i === index ? judged({ ...b, ...patch }, patch.productionId === undefined ? undefined : [patch.productionId]) : b)) });
   };
   const setTheme = (index: number, patch: Partial<ThemeView>) => {
-    onChange({ ...view, themes: view.themes.map((t, i) => (i === index ? { ...t, ...patch } : t)) });
+    onChange({ ...view, themes: view.themes.map((t, i) => (i === index ? judged({ ...t, ...patch }, patch.productionIds) : t)) });
   };
   const move = <T,>(items: T[], index: number, delta: number): T[] => {
     const next = [...items];

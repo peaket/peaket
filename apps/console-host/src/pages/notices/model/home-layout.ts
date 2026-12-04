@@ -53,6 +53,14 @@ export const THEME_NAME_MAX = 30;
 
 const at = (iso: string) => Date.parse(iso);
 
+/**
+ * 배너·테마 한 줄의 표시 상태(d5 §7.16). 판매 승인 목록에 없는 공연이 하나라도 있으면 '노출 안 됨'(판매 승인된 공연이 아님)이고 게시를 막는다.
+ * 불러올 때와 공연 ID를 고칠 때 같은 판정을 쓴다(F-03-5-close TR-07)
+ */
+export function homeItemStatus(productionIds: readonly string[], ctx: HomeContext, from: string, until: string): { status: HomeStatus; reason?: string } {
+  return statusOf(productionIds, ctx, from, until);
+}
+
 function statusOf(productionIds: readonly string[], { nowMs, approvedProductionIds, cancelledProductionIds = [] }: HomeContext, from: string, until: string): { status: HomeStatus; reason?: string } {
   if (productionIds.some((id) => cancelledProductionIds.includes(id))) return { status: '노출 안 됨', reason: '회차가 모두 취소됨' };
   if (productionIds.some((id) => !approvedProductionIds.includes(id))) return { status: '노출 안 됨', reason: '판매 승인된 공연이 아님' };

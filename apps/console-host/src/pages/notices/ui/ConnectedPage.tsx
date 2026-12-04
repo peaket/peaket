@@ -58,6 +58,8 @@ export function ConnectedPage() {
   const reauthResolve = useRef<((token: string | null) => void) | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const approvedRef = useRef<string[]>([]);
+  /** 판매 승인 목록(홈 구성 공연 ID를 고칠 때 다시 판정하는 데 쓴다, TR-07) */
+  const [approvedProductionIds, setApprovedProductionIds] = useState<string[]>([]);
 
   const notify = useCallback((text: string) => {
     clearTimeout(toastTimer.current);
@@ -103,6 +105,7 @@ export function ConnectedPage() {
     const [layoutRes, saleRes] = await Promise.all([ops.getOpsHomeLayout(), ops.listOpsSaleReviews({ status: ['APPROVED'], limit: 100 })]);
     const approved = ((saleRes.data as { items?: { productionId: string }[] }).items ?? []).map((i) => i.productionId);
     approvedRef.current = approved;
+    setApprovedProductionIds(approved);
     setHomeView(homeLayoutView(layoutRes.data, { nowMs: Date.now(), approvedProductionIds: approved }));
   }, []);
 
@@ -352,6 +355,7 @@ export function ConnectedPage() {
               layout={layout}
               columns={columns}
               view={homeView}
+              approval={{ approvedProductionIds }}
               reason={homeReason}
               onChange={setHomeView}
               onReason={setHomeReason}

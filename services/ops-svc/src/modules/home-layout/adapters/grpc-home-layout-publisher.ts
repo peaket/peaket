@@ -38,6 +38,9 @@ const bannerOf = (b: HomeBanner) => ({
   alt: b.alt,
   display_from: TS(at(b.displayFrom)),
   display_until: TS(at(b.displayUntil)),
+  // 배너 제목·부제(proto HomeBanner 7·8, F-03-5-close T17 ⑤). 비우면 core가 없음으로 본다
+  title: b.title ?? '',
+  subtitle: b.subtitle ?? '',
 });
 const themeOf = (t: HomeTheme) => ({
   theme_id: t.themeId ?? '',

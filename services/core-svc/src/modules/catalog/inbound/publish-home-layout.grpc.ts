@@ -53,6 +53,8 @@ const layoutOf = (o: Extract<HomeLayoutPublishOutcome, { result: 'APPLIED' }>): 
     alt: b.alt,
     display_from: timestampOf(b.displayFromMs),
     display_until: timestampOf(b.displayUntilMs),
+    title: b.title ?? '',
+    subtitle: b.subtitle ?? '',
   })),
   themes: o.layout.themes.map((t) => ({
     theme_id: t.themeId ?? '',

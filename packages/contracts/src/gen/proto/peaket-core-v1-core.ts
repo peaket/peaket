@@ -835,6 +835,14 @@ export const coreV1Core: Record<string, unknown> = {
                     "display_until": {
                       "type": "google.protobuf.Timestamp",
                       "id": 6
+                    },
+                    "title": {
+                      "type": "string",
+                      "id": 7
+                    },
+                    "subtitle": {
+                      "type": "string",
+                      "id": 8
                     }
                   }
                 },
