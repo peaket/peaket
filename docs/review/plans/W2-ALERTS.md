@@ -82,7 +82,19 @@
 
 ## 실패 확인
 
-(시험 담당이 채운다: 기준 트리에서 돌린 명령·시험 수·실패 수·까닭 한 줄)
+기준 트리(구현 전, 계획 커밋 9feb825fb 위에 시험·정본 글만 더한 상태)에서 돌렸다. Docker 잠금을 잡고 돌린 뒤 바로 풀었다.
+
+1. `node --test deploy/platform/observability/test/ops-100.test.mjs deploy/platform/observability/test/local-alerts.test.mjs tools/ci/alert-rules.test.mjs`: 시험 29개, 통과 14·실패 15.
+   - 통과 14: V-T52 ①~⑩(합성 시계열 열 개, 기존 그대로), RG-02 셋, 엣지 502·504 기록 규칙 하나. 기존 시험은 모두 통과한다.
+   - 실패 15(새 시험)의 까닭: V-T52 ⑫-1·⑫-2·⑫-5·⑬-1·⑬-2(다섯)는 `ops-100.yaml`에 새 경보가 없어 `ALERTS`가 비어 기대 시계열이 없다는 까닭이다. ⑫-3·⑫-4(둘)는 `alerts/ops-100-deployed.yaml` 파일이 없다는 까닭이다. V-T52 ⑪ 정적 4개(묶음 아홉·경보 38개, 경보마다 severity·kind·for·임계, `ops-100-deployed.yaml`, 원천 라벨·by 절·주석)는 새 묶음·경보 넷이 없고 새 파일이 없다는 까닭이다. V-T55 ①·②는 `rules.yaml`에 `peaket-local-alerts` 묶음이 없다는 까닭, ③은 `ops-100-deployed.yaml`이 없다는 까닭, ④는 로컬 경보가 없어 `inv_ref_missing_rising`이 울리지 않아 기대 시계열이 없다는 까닭이다.
+2. `node --test tools/ci/alert-check.test.mjs tools/ci/prom-rules.test.mjs tools/ci/f09-8-t3.test.mjs tools/local/observability.test.mjs`: 38개 통과·실패 0(기존 시험이 그대로 통과한다. 특히 `f09-8-t3` RULE ①②는 구현이 `rules.yaml` 키에 경보 묶음을 더해도 통과하도록 `rule_files`와 기록 규칙만 본다).
+3. `pnpm exec eslint`로 새·고친 시험 셋(`local-alerts.test.mjs`·`ops-100.test.mjs`·`alert-rules.test.mjs`)을 돌려 오류 없음. `python -X utf8 tools/doc-check/check_all.py`: 오류 0·경고 14(기존 openapi 경고, 이 묶음과 무관).
+4. 시험이 구현이 있으면 통과함을 확인하려고, 저장소 밖 임시 폴더에 참조 구현(경보 다섯 규칙)을 만들어 `node tools/ci/prom-rules.mjs test --root <임시 폴더>`로 돌렸다. 합성 시계열 시험 파일 아홉 개가 모두 통과했고(ops-100 묶음 21개, ops-100-deployed 묶음 3개), 변이(`inv_ref_missing_rising`에서 pay NO_KEY를 빼지 않기, 적재 지연에서 `admission_target` 조건 빼기·`>=`로 바꾸기)를 넣으면 ⑫-3·⑬-1a·⑬-1d가 실패했다. 참조 구현은 저장소에 넣지 않았다(구현 담당 몫). V-T55 ④와 ⑪ 정적 시험은 참조 구현으로 돌리지 못했다(구현 뒤 구현 담당이 게이트로 확인).
+
+계획과 달라진 점(시험 담당):
+- ⑫-3·⑫-4는 `ops-100.test.yaml`이 아니라 새 `test/ops-100-deployed.test.yaml`에 둔다(두 규칙 파일을 함께 올림). `ops-100.test.yaml`의 `rule_files`에 아직 없는 파일을 더하면 기존 ①~⑩이 구현 전에 함께 깨지기 때문이다. `ops-100.test.mjs`가 두 파일을 다 읽는다.
+- ⑫-1·⑬-2의 '4분만 늘고 멈춤'은 '한 번만 튀고 멈춤'으로 바꿨다. 카운터가 4분 늘고 멈춰도 `rate(…[5m])`가 9분까지 0보다 커서 `for: 5m`이 채워져 울리기 때문이다(한 번 튐은 활성 구간이 4분 30초라 울리지 않는다). ⑫-3은 SEV3가 NO_KEY를 정말 빼는지 보려고 pay NO_KEY가 8분까지 계속 늘게 했다.
+- ⑫-5는 한 시계열 하나(0.69 지속, 0.71 4분, 0.71 6분 45초)로, ⑬-1은 사례마다 묶음 하나(1a~1d)로 쪼갰다.
 
 ## 리뷰
 
@@ -96,6 +108,8 @@
 2. `docs/review/plans/F-08-12.md` 37·67줄의 감독 결정(2026-11-27 '로컬 경보 규칙을 만들지 않는다')은 ADR-0418 OPS-460 T1로 넘어섰다. 그 계획의 G-21·G-23·G-31 `stageReady`·`판정 못 함`은 이 묶음에서 바꾸지 않는다(T2 몫).
 3. kind를 `dependency`에서 `cause`+`dependency: kms`로 고치는 것(1의 6)과 `topic`을 허용 라벨에 넣지 않은 것(1의 4)은 정본 안 맞춤이라 ADR 없이 간다. `topic`을 허용 라벨에 넣어 토픽별 경보로 하려면 ADR-0433이 필요하다.
 4. `ops-100.yaml` 머리 주석의 'freeze/lane1-F-01-10 가지에만 둔다'는 develop에 있는 지금과 어긋난다. 구현 담당이 새 묶음을 더할 때 그 줄만 바로잡아도 된다.
+5. 감독 결정(2026-12-05): 적재 지연 경보는 계획대로 토픽 라벨 없이 max 하나로 운다(어느 토픽이든 넘으면 운다). 토픽을 경보 라벨로 올리는 것은 남김, ADR-0433은 쓰지 않는다.
+6. 감독 결정(2026-12-05): F-08-12 계획의 2026-11-27 감독 결정('로컬 경보 규칙을 만들지 않는다')은 ADR-0418 재분류(OPS-460 꼬리 T1, 소유자 승인)가 뒤에 바꿨다. G-21·G-23·G-31 판정은 이 묶음에서 바꾸지 않는다.
 
 ## 남김
 
@@ -111,3 +125,4 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-w2alerts-plan-7c1e | claude-opus-5-5 | 2026-12-05T05:12+09:00 | 2026-12-05T05:45+09:00 |
+| test | claude-w2alerts-test-3b9d | claude-sonnet-5-5 | 2026-12-05T05:50+09:00 | 2026-12-05T06:25+09:00 |

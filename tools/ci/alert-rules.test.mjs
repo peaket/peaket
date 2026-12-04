@@ -121,6 +121,8 @@ const OPS_GROUPS = [
   'ops-100-broker',
   'ops-100-payment-consumers',
   'ops-100-transferred',
+  // W2-ALERTS(OPS-100·LCH-240 꼬리): 조사 수집·적재 경보 넷. 맨 끝에 둔다
+  'ops-100-investigation',
 ];
 /** [이름, severity, kind, for, 식에 있어야 하는 조각] (for는 YAML 문자열 그대로) */
 const OPS_ALERTS = [
@@ -158,6 +160,10 @@ const OPS_ALERTS = [
   ['otelcol_receiver_refused', 'sev3', 'hygiene', '5m', ['otelcol_receiver_refused_', '> 0']],
   ['otelcol_intake_zero', 'sev3', 'hygiene', '5m', ['tempo_distributor_bytes_received_total', 'loki_distributor_bytes_received_total', '== 0']],
   ['otelcol_tail_sampling_dropped_early', 'sev3', 'hygiene', '5m', ['otelcol_processor_tail_sampling_sampling_trace_dropped_too_early', '> 0']],
+  ['inv_ref_missing_rising', 'sev3', 'cause', '5m', ['sum by (service)', 'inv_ref_missing_total', 'KMS_ERROR', 'THROTTLED', 'NO_KEY', 'label="pay"', '> 0']],
+  ['kms_request_quota_utilization_high', 'sev3', 'cause', '5m', ['max(kms_request_quota_utilization_ratio)', '> 0.7']],
+  ['inv_ingest_lag_high', 'sev3', 'hygiene', '0m', ['max(inv_ingest_lag_seconds)', '> 300', 'admission_target']],
+  ['inv_event_date_missing_rising', 'sev3', 'hygiene', '5m', ['sum(rate(inv_event_date_missing_total[5m]))', '> 0']],
 ];
 
 function opsGroups() {
@@ -174,7 +180,7 @@ function opsGroups() {
   return pr.spec.groups ?? [];
 }
 
-test('V-T52 ⑪ OPS-100 규칙은 묶음 여덟·평가 30초·경보 34개이고 이름이 다른 규칙 파일과 겹치지 않는다', () => {
+test('V-T52 ⑪ OPS-100 규칙은 묶음 아홉·평가 30초·경보 38개이고 이름이 다른 규칙 파일과 겹치지 않는다', () => {
   const groups = opsGroups();
   assert.deepEqual(groups.map((g) => g.name), OPS_GROUPS, '묶음 이름·차례');
   for (const g of groups) assert.equal(String(g.interval), '30s', `${g.name}: 평가 간격`);
@@ -297,4 +303,84 @@ test('V-T52 ⑪ 엣지 502·504 기록 규칙은 1분·5분 묶음과 여정 셋
     assert.ok(all.includes(want), `엣지 규칙 식에 '${want}'가 없다`);
   }
   assert.doesNotMatch(readFileSync(EDGE_FILE, 'utf8'), /(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*['"]?[A-Za-z0-9+/_=-]{8,}/i);
+});
+
+// ---------------------------------------------------------------------------
+// V-T52 ⑪ W2-ALERTS(OPS-100·LCH-240 꼬리): 조사 수집·적재 경보 다섯의 정적 시험.
+// 정본: docs/observability.md §5 '부정 예매 조사 수집 신호', docs/features/forensic-replay.md 운영 확인 표, docs/review/plans/W2-ALERTS.md §1·§2.
+// 합성 시계열 시험은 test/ops-100.test.yaml(V-T52 ⑫-1·⑫-2·⑫-5, ⑬)과 test/ops-100-deployed.test.yaml(⑫-3·⑫-4)이 맡는다.
+// ---------------------------------------------------------------------------
+const DEPLOYED_FILE = join(REPO, 'deploy', 'platform', 'observability', 'alerts', 'ops-100-deployed.yaml');
+const NEW_ALERTS = ['inv_ref_missing_rising', 'kms_request_quota_utilization_high', 'inv_ingest_lag_high', 'inv_event_date_missing_rising'];
+/** 경보 라벨에 새면 안 되는 원천 라벨(alert-check의 허용 라벨 밖) */
+const LEAKY = ['label', 'reason', 'topic', 'pod', 'namespace', 'instance', 'job'];
+
+function deployedRule() {
+  assert.ok(existsSync(DEPLOYED_FILE), '경보 규칙 파일이 없다: deploy/platform/observability/alerts/ops-100-deployed.yaml');
+  const text = readFileSync(DEPLOYED_FILE, 'utf8');
+  const docs = parseAllDocuments(text).map((d) => d.toJS()).filter(Boolean);
+  assert.equal(docs.length, 1, 'PrometheusRule 하나');
+  const pr = docs[0];
+  assert.equal(pr.kind, 'PrometheusRule');
+  assert.equal(pr.metadata.name, 'ops-100-deployed');
+  assert.equal(pr.metadata.namespace, 'observability');
+  return { text, groups: pr.spec.groups ?? [] };
+}
+
+test('V-T52 ⑪ ops-100-deployed.yaml은 묶음 하나·평가 30초·경보 하나(payment_method_ref_no_key SEV2)이고 머리 주석이 local·ci·demo에 싣지 않는다고 적는다', () => {
+  const { text, groups } = deployedRule();
+  assert.equal(groups.length, 1, '규칙 묶음 하나');
+  assert.equal(groups[0].name, 'ops-100-deployed');
+  assert.equal(String(groups[0].interval), '30s');
+  const rules = groups[0].rules ?? [];
+  assert.deepEqual(rules.map((r) => r.alert), ['payment_method_ref_no_key']);
+  const r = rules[0];
+  assert.equal(r.labels?.severity, 'sev2');
+  assert.equal(r.labels?.kind, 'cause');
+  assert.equal(r.labels?.dependency, 'kms');
+  assert.equal(String(r.for), '0m');
+  for (const piece of ['sum by (service)', 'increase(', 'inv_ref_missing_total', 'service="payment-svc"', 'label="pay"', 'reason="NO_KEY"', '> 0']) {
+    assert.ok(String(r.expr).includes(piece), `식에 '${piece}'가 없다: ${r.expr}`);
+  }
+  for (const key of ['summary', 'runbook_url', 'dashboard_url']) assert.ok(String(r.annotations?.[key] ?? '').trim() !== '', `주석 ${key}`);
+  assert.match(r.annotations.runbook_url, /^https:\/\/github\.com\/peaket\/peaket\/blob\/develop\/docs\//);
+  assert.equal(r.annotations.dashboard_url, '/d/peaket-svc-payment-svc');
+  // 머리 주석(첫 PrometheusRule 줄 앞)이 운영·스테이징만 싣는다는 것과 local·ci·demo에 싣지 않는다는 것을 적는다
+  const head = text.split('apiVersion:')[0];
+  for (const want of ['운영', '스테이징', 'local', 'ci', 'demo']) assert.ok(head.includes(want), `머리 주석에 '${want}'가 없다`);
+  // 다른 규칙 파일과 경보 이름이 겹치지 않는다
+  const dup = opsGroups().flatMap((g) => g.rules ?? []).some((x) => x.alert === 'payment_method_ref_no_key');
+  assert.ok(!dup, 'payment_method_ref_no_key가 ops-100.yaml에도 있다(운영 전용 파일에만 둔다)');
+  assert.doesNotMatch(text, /(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*['"]?[A-Za-z0-9+/_=-]{8,}/i);
+});
+
+test('V-T52 ⑪ 조사 수집·적재 경보 다섯은 원천 라벨(label·reason·topic·pod·namespace)을 경보 라벨로 올리지 않고 by 절에도 쓰지 않는다', () => {
+  const investigation = opsGroups().find((g) => g.name === 'ops-100-investigation');
+  assert.ok(investigation, '묶음 ops-100-investigation이 없다');
+  assert.deepEqual((investigation.rules ?? []).map((r) => r.alert), NEW_ALERTS, '묶음의 경보 이름·차례');
+  const rules = [...(investigation.rules ?? []), ...deployedRule().groups.flatMap((g) => g.rules ?? [])];
+  assert.equal(rules.length, 5);
+  for (const r of rules) {
+    // 라벨 키: severity·kind(+ KMS 의존이면 dependency)뿐
+    const keys = Object.keys(r.labels ?? {}).sort();
+    const want = r.alert === 'inv_ingest_lag_high' || r.alert === 'inv_event_date_missing_rising' ? ['kind', 'severity'] : ['dependency', 'kind', 'severity'];
+    assert.deepEqual(keys, want, `${r.alert}: 경보 라벨 키`);
+    for (const m of String(r.expr).matchAll(/\b(?:by|without)\s*\(([^)]*)\)/g)) {
+      for (const k of m[1].split(',').map((x) => x.trim()).filter(Boolean)) assert.ok(!LEAKY.includes(k), `${r.alert}: by/without에 허용 밖 라벨 ${k}`);
+    }
+  }
+  // 토픽별 경보가 아니다: 적재 지연은 토픽 라벨 없이 max 하나로 본다(감독 결정 2026-12-05)
+  const lag = rules.find((r) => r.alert === 'inv_ingest_lag_high');
+  assert.doesNotMatch(String(lag.expr), /\bby\s*\(/, '적재 지연 경보 식에 by 절이 있다');
+  // 주석: runbook은 정본 문서, 대시보드는 pay NO_KEY만 서비스 대시보드이고 나머지는 관측 파이프라인
+  for (const r of rules) {
+    for (const key of ['summary', 'runbook_url', 'dashboard_url']) assert.ok(String(r.annotations?.[key] ?? '').trim() !== '', `${r.alert}: 주석 ${key}`);
+    assert.match(r.annotations.runbook_url, /^https:\/\/github\.com\/peaket\/peaket\/blob\/develop\/docs\//, `${r.alert}: runbook_url`);
+    assert.equal(r.annotations.dashboard_url, r.alert === 'payment_method_ref_no_key' ? '/d/peaket-svc-payment-svc' : '/d/peaket-observability-pipeline', `${r.alert}: dashboard_url`);
+  }
+  // 임계는 정본이 정하지 않은 값(KMS 70%·지속, 날짜 없음 5분)이라 그 경보 주석에 [가정]을 단다
+  for (const name of ['kms_request_quota_utilization_high', 'inv_event_date_missing_rising']) {
+    const r = rules.find((x) => x.alert === name);
+    assert.ok(Object.values(r.annotations ?? {}).some((v) => String(v).includes('[가정]')), `${name}: 주석에 [가정] 표시가 없다`);
+  }
 });

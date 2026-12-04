@@ -1,4 +1,4 @@
-// 나머지 경보 규칙(OPS-100, F-01-10)의 합성 시계열 시험 실행기(시험 V-T52 ①~⑩).
+// 나머지 경보 규칙(OPS-100, F-01-10)의 합성 시계열 시험 실행기(시험 V-T52 ①~⑬).
 // 정본: docs/verification.md V-T52, docs/observability.md §5 'OPS-100 규칙과 이름이 없던 지표', docs/verification.md §2.7.
 // 같은 폴더의 ops-100.test.yaml에서 시험 ID로 시작하는 묶음만 골라 임시 저장소에서 실행기로 돌린다:
 //   node tools/ci/prom-rules.mjs test --root <임시 저장소>. promtool은 실행기가 고정 이미지로 부른다(Docker가 없으면 실행기가 2를 내고 이 시험은 실패한다).
@@ -18,6 +18,9 @@ const RUNNER = join(REPO, 'tools', 'ci', 'prom-rules.mjs');
 const OBS = 'deploy/platform/observability';
 const TEST_DIR = `${OBS}/test`;
 const FILE = 'ops-100.test.yaml';
+// 운영·스테이징 전용 경보 파일(alerts/ops-100-deployed.yaml)과 조사 수집 경보를 함께 올리는 시험(V-T52 ⑫-3·⑫-4)은 따로 둔다.
+// ops-100.test.yaml의 rule_files에 아직 없는 파일을 더하면 기존 ①~⑩이 함께 깨지기 때문이다
+const DEPLOYED_FILE = 'ops-100-deployed.test.yaml';
 const LOCAL_OBS = 'deploy/local/observability.yaml';
 
 const read = (root, rel) => {
@@ -44,21 +47,21 @@ function fixture() {
 }
 
 /** 시험 파일에서 이름이 prefix로 시작하는 묶음만 남긴 사본을 임시 저장소에 쓴다. 고른 묶음 수를 돌려준다 */
-function placeGroups(root, prefix) {
-  const spec = parse(read(REPO, `${TEST_DIR}/${FILE}`));
+function placeGroups(root, prefix, file) {
+  const spec = parse(read(REPO, `${TEST_DIR}/${file}`));
   const tests = (spec.tests ?? []).filter((t) => typeof t.name === 'string' && t.name.startsWith(prefix));
-  assert.ok(tests.length >= 1, `${FILE}에 '${prefix}'로 시작하는 시험 묶음이 없다(0개 실행을 통과로 내지 않는다)`);
-  writeFileSync(join(root, TEST_DIR, FILE), stringify({ ...spec, tests }, { lineWidth: 0 }));
+  assert.ok(tests.length >= 1, `${file}에 '${prefix}'로 시작하는 시험 묶음이 없다(0개 실행을 통과로 내지 않는다)`);
+  writeFileSync(join(root, TEST_DIR, file), stringify({ ...spec, tests }, { lineWidth: 0 }));
   return tests;
 }
 
 /** 시험 ID 하나의 합성 시계열 시험을 돌려 통과를 단언한다 */
-function runGroups(prefix) {
-  const spec = parse(read(REPO, `${TEST_DIR}/${FILE}`));
+function runGroups(prefix, file = FILE) {
+  const spec = parse(read(REPO, `${TEST_DIR}/${file}`));
   // 시험 입력 간격 = 운영 간격(docs/verification.md §2.7 '시험 입력의 간격', V-T20 ③)
-  assert.equal(spec.evaluation_interval, '30s', `${FILE}의 evaluation_interval`);
+  assert.equal(spec.evaluation_interval, '30s', `${file}의 evaluation_interval`);
   const root = fixture();
-  const tests = placeGroups(root, prefix);
+  const tests = placeGroups(root, prefix, file);
   tests.forEach((t) => assert.equal(t.interval, '15s', `${t.name}의 interval`));
   const r = runner('test', '--root', root);
   assert.equal(r.status, 0, r.out);
@@ -104,4 +107,32 @@ test('V-T52 ⑨ 관제 실시간 표 신호는 Degraded 1과 거래 사건 끊�
 
 test('V-T52 ⑩ 수집기 자체 신호는 보내기·받기·큐·수집량·판정 전 버림을 5분 지속으로 본다', () => {
   runGroups('V-T52 ⑩');
+});
+
+test('V-T52 ⑫-1 조사용 가명 계산 실패 수는 5분 지속 뒤에만 서비스별 SEV3이고 한 번 튄 것은 울리지 않는다', () => {
+  runGroups('V-T52 ⑫-1');
+});
+
+test('V-T52 ⑫-2 KMS_ERROR 0 시계열이 함께 있어도 NO_KEY 증가가 가려지지 않는다', () => {
+  runGroups('V-T52 ⑫-2');
+});
+
+test('V-T52 ⑫-3 pay NO_KEY는 운영·스테이징 전용 SEV2로 바로 울리고 조사 수집 SEV3는 울리지 않는다', () => {
+  runGroups('V-T52 ⑫-3', DEPLOYED_FILE);
+});
+
+test('V-T52 ⑫-4 pay의 KMS_ERROR·THROTTLED는 SEV3만, CARD_SHAPE만 늘면 아무것도 울리지 않는다', () => {
+  runGroups('V-T52 ⑫-4', DEPLOYED_FILE);
+});
+
+test('V-T52 ⑫-5 KMS 요청 한도 사용률은 70%를 넘고 5분 지속일 때만 SEV3이다', () => {
+  runGroups('V-T52 ⑫-5');
+});
+
+test('V-T52 ⑬-1 적재 지연은 300초를 넘고 진행 중인 회차가 있을 때만 토픽 라벨 없이 SEV3 하나다', () => {
+  runGroups('V-T52 ⑬-1');
+});
+
+test('V-T52 ⑬-2 날짜 없는 사건 수는 5분 지속 증가에서만 SEV3이다', () => {
+  runGroups('V-T52 ⑬-2');
 });

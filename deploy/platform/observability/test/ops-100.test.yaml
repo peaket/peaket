@@ -393,3 +393,214 @@ tests:
         exp_samples:
           - labels: 'ALERTS{alertname="otelcol_tail_sampling_dropped_early",alertstate="firing",kind="hygiene",severity="sev3"}'
             value: 1
+
+  # V-T52 ⑫ 조사 수집 신호(OPS-100 꼬리, W2-ALERTS): 조사용 가명 계산 실패 수 5분 지속 SEV3, KMS 요청 한도 70%.
+  # 원천 시계열에 namespace·pod를 달아, 경보 라벨에 그 값이 새면 exp_alerts가 어긋나 실패한다.
+  # 카운터 한 번 튐은 rate 창(5분) 때문에 활성 구간이 4분 30초라 울리지 않는다. 4분 늘고 멈춘 카운터는 창이 남아 9분까지 rate>0이라 울린다(그래서 '4분만 늘고 멈춤' 대신 한 번 튐으로 가른다).
+  - name: 'V-T52 ⑫-1 KMS 오류 증가는 5분 지속 뒤에만 서비스별 SEV3이고 늦게 시작한 증가는 그 시작부터 5분 뒤에 운다'
+    interval: 15s
+    input_series:
+      - series: 'inv_ref_missing_total{service="identity-svc",label="contact",reason="KMS_ERROR",namespace="peaket",pod="pod-0"}'
+        values: '0+1x60'
+      - series: 'inv_ref_missing_total{service="trust-svc",label="contact",reason="THROTTLED",namespace="peaket",pod="trust-0"}'
+        values: '0x8 0+1x52'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 4m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 5m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_ref_missing_rising",alertstate="firing",dependency="kms",kind="cause",service="identity-svc",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 7m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_ref_missing_rising",alertstate="firing",dependency="kms",kind="cause",service="identity-svc",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 8m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_ref_missing_rising",alertstate="firing",dependency="kms",kind="cause",service="identity-svc",severity="sev3"}'
+            value: 1
+          - labels: 'ALERTS{alertname="inv_ref_missing_rising",alertstate="firing",dependency="kms",kind="cause",service="trust-svc",severity="sev3"}'
+            value: 1
+
+  - name: 'V-T52 ⑫-1 카운터가 한 번만 튀고 멈추면 끝까지 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'inv_ref_missing_total{service="identity-svc",label="contact",reason="KMS_ERROR",namespace="peaket",pod="pod-0"}'
+        values: '0 1x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 5m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 5m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 10m
+        exp_samples: []
+
+  - name: 'V-T52 ⑫-2 한 서비스에 KMS_ERROR 0 시계열이 함께 있어도 NO_KEY 증가가 가려지지 않는다(trust-svc)'
+    interval: 15s
+    input_series:
+      - series: 'inv_ref_missing_total{service="trust-svc",label="contact",reason="KMS_ERROR",namespace="peaket",pod="pod-0"}'
+        values: '0x60'
+      - series: 'inv_ref_missing_total{service="trust-svc",label="contact",reason="THROTTLED",namespace="peaket",pod="pod-0"}'
+        values: '0x60'
+      - series: 'inv_ref_missing_total{service="trust-svc",label="contact",reason="NO_KEY",namespace="peaket",pod="pod-0"}'
+        values: '0+1x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 4m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_ref_missing_rising",alertstate="firing",dependency="kms",kind="cause",service="trust-svc",severity="sev3"}'
+            value: 1
+
+  - name: 'V-T52 ⑫-5 KMS 요청 한도 사용률은 70%를 넘고 5분 지속일 때만 SEV3이다(0.69 지속·0.71 4분은 울리지 않고 0.71 6분 45초는 운다)'
+    interval: 15s
+    input_series:
+      - series: 'kms_request_quota_utilization_ratio{namespace="peaket",pod="yace-0"}'
+        values: '0.69x20 0.71x16 0.69x8 0.71x28'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"kms_request_quota_utilization_high",alertstate="firing"}'
+        eval_time: 4m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"kms_request_quota_utilization_high",alertstate="firing"}'
+        eval_time: 9m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"kms_request_quota_utilization_high",alertstate="firing"}'
+        eval_time: 10m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"kms_request_quota_utilization_high",alertstate="firing"}'
+        eval_time: 15m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"kms_request_quota_utilization_high",alertstate="firing"}'
+        eval_time: 17m
+        exp_samples:
+          - labels: 'ALERTS{alertname="kms_request_quota_utilization_high",alertstate="firing",dependency="kms",kind="cause",severity="sev3"}'
+            value: 1
+
+  # V-T52 ⑬ 조사 적재 신호(LCH-240, W2-ALERTS): 적재 지연 300초 넘음 + 진행 중인 회차(admission_target) 있음일 때만 SEV3 하나(토픽 라벨 없이), 날짜 없음 5분 지속 SEV3.
+
+  - name: 'V-T52 ⑬-1a 지연이 299·300초이면 회차가 있어도 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'inv_ingest_lag_seconds{topic="trade.orders",namespace="peaket",pod="inv-ingest-0"}'
+        values: '299x40'
+      - series: 'inv_ingest_lag_seconds{topic="trade.payments",namespace="peaket",pod="inv-ingest-0"}'
+        values: '300x40'
+      - series: 'admission_target{event_id="E1",namespace="peaket",pod="admission-0"}'
+        values: '1000x40'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_ingest_lag_high",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples: []
+
+  - name: 'V-T52 ⑬-1b 토픽 둘 중 하나만 301초이면 회차가 있을 때 SEV3 하나가 운다'
+    interval: 15s
+    input_series:
+      - series: 'inv_ingest_lag_seconds{topic="trade.orders",namespace="peaket",pod="inv-ingest-0"}'
+        values: '299x40'
+      - series: 'inv_ingest_lag_seconds{topic="trade.payments",namespace="peaket",pod="inv-ingest-0"}'
+        values: '301x40'
+      - series: 'admission_target{event_id="E1",namespace="peaket",pod="admission-0"}'
+        values: '1000x40'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_ingest_lag_high",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_ingest_lag_high",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+
+  - name: 'V-T52 ⑬-1c 토픽 둘 다 301초여도 경보는 하나다(토픽 라벨 없음)'
+    interval: 15s
+    input_series:
+      - series: 'inv_ingest_lag_seconds{topic="trade.orders",namespace="peaket",pod="inv-ingest-0"}'
+        values: '301x40'
+      - series: 'inv_ingest_lag_seconds{topic="trade.payments",namespace="peaket",pod="inv-ingest-0"}'
+        values: '301x40'
+      - series: 'admission_target{event_id="E1",namespace="peaket",pod="admission-0"}'
+        values: '1000x40'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_ingest_lag_high",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_ingest_lag_high",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+
+  - name: 'V-T52 ⑬-1d 301초여도 진행 중인 회차(admission_target)가 없으면 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'inv_ingest_lag_seconds{topic="trade.orders",namespace="peaket",pod="inv-ingest-0"}'
+        values: '301x40'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_ingest_lag_high",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples: []
+
+  - name: 'V-T52 ⑬-2 날짜 없음이 계속 늘면 5분 지속 뒤에만 SEV3이다'
+    interval: 15s
+    input_series:
+      - series: 'inv_event_date_missing_total{namespace="peaket",pod="inv-ingest-0"}'
+        values: '0+1x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 4m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 5m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_event_date_missing_rising",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+
+  - name: 'V-T52 ⑬-2 날짜 없음이 한 번만 늘고 멈추면 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'inv_event_date_missing_total{namespace="peaket",pod="inv-ingest-0"}'
+        values: '0 1x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 5m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 10m
+        exp_samples: []
+
+  - name: 'V-T52 ⑬-2 날짜 없음이 늘지 않으면 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'inv_event_date_missing_total{namespace="peaket",pod="inv-ingest-0"}'
+        values: '5x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 10m
+        exp_samples: []
