@@ -304,6 +304,7 @@
   - TR-01 민감도: core 끈 무대에서 operator로 실제 로그인해 통보를 만들고 차단을 부르면 503 `compliance-core-unavailable`(일회용 탐침, 저장소에 남기지 않음). 같은 무대에서 T2-8은 첫 단언 'core를 켠 무대가 아니다 — PEAKET_CONSOLE_STAGE_CORE=1'로 실패했다.
   - 회귀(core 끔, HTTP): `console-commands` 5/5, `console-audit` 10/10(Chromium·Firefox).
   - `console-webkit`(HTTPS, core 끔) 두 번: 1차 8/9, 2차 7/9. `webkit-https` 둘과 FE-T18 ①③⑤⑥⑦은 두 번 모두 통과. **FE-T18 ②(두 번)·④(2차)가 실패**했고 모두 시험 끝의 콘솔 오류 0 단언(`keyboard.spec.mjs:184`·`:220`)이다. 단축키 동작 단언은 모두 지났다. 잡힌 것은 WebKit이 시험의 `reload`·`goto`로 취소된 경보 목록 요청(`GET /v1/ops/alerts`)을 'Fetch API cannot load … due to access control checks.'로 남긴 기록 하나(Playwright가 `pageerror`로 넘김)다. 콘솔은 그 실패를 `try/catch`로 삼키고 화면에 아무것도 보이지 않는다. **시험 이의**(Fix-By: test): WebKit의 '이동으로 취소된 요청' 보고를 `style-src-attr`처럼 따로 세거나, 옮기기 전에 첫 요청이 끝나기를 기다린다. 그래서 FE-T18의 WebKit 줄은 아직 통과로 적지 않는다.
+- **2차 실행(시험 이의 반영 뒤, 시험 `2c9c16155`, 잠금 `wave-console-F-03-7-impl` 16:49:27~16:55:59)**: `console-close`의 FE-T18만(`--grep FE-T18`, core 켠 HTTP 무대) Chromium 7/7·Firefox(Playwright 판 157) 7/7 **14/14 통과**(2.0분). HTTPS로 다시 빌드한 뒤 `console-webkit` **9/9 통과**(FE-T18 ①~⑦ 일곱, `webkit-https` 둘, 3.5분, 알려진 `style-src-attr` 보고 7·3건은 시험이 따로 셈). 실패 없음(제품 결함·시험 이의·환경 실패 모두 0). 끝난 뒤 무대 컨테이너를 `docker rm -f -v`로 지웠고 콘솔 dist는 HTTP 빌드로 되돌렸다. FE-T18의 WebKit 줄은 이제 통과다.
 - **드러난 제품 결함**: 새로 없다. 계획이 미리 찾은 둘(본인 승인 403 글, 데모 값 고정)을 고쳤다. 서비스 쪽 결함도 찾지 못했다.
 - **알릴 것**: 회귀 실행(`console-audit`·`webkit-https`)이 앞 묶음 결과 문서의 갈무리 10장(`scr031-audit-*`, `scr032-compliance-{requests,incidents,access-reviews}-*`)을 새로 찍어 바꿨다. 이 묶음의 결과가 아니므로 커밋에 넣지 않는 것을 권한다.
 
@@ -318,4 +319,4 @@
 | plan | claude-console-F-03-7-plan | claude-opus-5-5 | 2026-12-04T07:42+09:00 | 2026-12-04T08:16+09:00 |
 | test | claude-console-F-03-7-test | claude-opus-5-5 | 2026-12-04T11:20+09:00 | 2026-12-04T11:52+09:00 |
 | review | claude-console-F-03-7-test-review | claude-sonnet-5-5 | 2026-12-04T11:53+09:00 | 2026-12-04T16:47+09:00 |
-| impl | claude-console-F-03-7-impl | claude-opus-5-5 | 2026-12-04T15:24+09:00 | 2026-12-04T16:42+09:00 |
+| impl | claude-console-F-03-7-impl | claude-opus-5-5 | 2026-12-04T15:24+09:00 | 2026-12-04T17:00+09:00 |

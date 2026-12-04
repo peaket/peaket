@@ -6,7 +6,7 @@
 - 빌드: 저장소 뿌리에서 `pnpm exec turbo run build --filter=@peaket/core-svc --filter=@peaket/ops-svc --filter=@peaket/identity-svc --filter=@peaket/bundle`, 콘솔은 `PEAKET_OPS_API_ORIGIN=http://localhost:4280`(WebKit은 `https://localhost:4280`)으로 운영 빌드. `PEAKET_CONSOLE_DEMO`는 주지 않았다(운영 빌드, 데모 값 꺼짐).
 - 엔진: Chromium 156.0.8078.4, Firefox 157.0(Playwright 판), WebKit 27.2. Playwright 1.64.1.
 - 계정: 무대가 만든 `commander`·`operator`·`viewer`. 비밀번호·TOTP 시드·패스키 개인키는 이 문서에 싣지 않는다.
-- 결과: Chromium·Firefox는 **통과**(Chromium 14/14, Firefox 10 통과·4 건너뜀). WebKit은 **통과 아님**(두 번 돌려 1차 8/9, 2차 7/9. 실패는 모두 시험 끝의 콘솔 오류 0 단언에서 났고 단축키 동작 단언은 모두 지났다, 아래 §3 '시험 이의'). 실제 무대에서 처음 드러난 제품 결함은 없었다. 계획이 미리 찾은 결함 둘(본인 승인 403 글, 데모 값 고정)은 이번 구현으로 고쳤고 T2-12·T28·T29가 확인했다.
+- 결과: Chromium·Firefox는 **통과**(Chromium 14/14, Firefox 10 통과·4 건너뜀). WebKit은 시험 이의를 고친 시험(`2c9c16155`)으로 다시 돌려 **9/9 통과**(1·2차는 8/9·7/9, 실패는 모두 끝의 콘솔 오류 단언이었다, 아래 §3). 실제 무대에서 처음 드러난 제품 결함은 없었다. 계획이 미리 찾은 결함 둘(본인 승인 403 글, 데모 값 고정)은 이번 구현으로 고쳤고 T2-12·T28·T29가 확인했다.
 
 ## 1. 무대 실행
 
@@ -68,19 +68,20 @@ PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=wave-console-F-03-7-im
 
 `console-webkit`(HTTPS 무대, core 끔):
 
-| 시험 | 1차(16:28) | 2차(16:33) |
-| --- | --- | --- |
-| F-03-7 T4-1·T4-2 `webkit-https` | 통과·통과 | 통과·통과 |
-| FE-T18 2.1.4 ① 처음 꺼짐 | 통과 | 통과 |
-| FE-T18 2.1.4 ② `/me`로 켬·저장·Esc 초점 | **실패**(콘솔 오류 단언) | **실패**(같은 까닭) |
-| FE-T18 2.1.4 ③ 입력 칸 | 통과 | 통과 |
-| FE-T18 2.1.4 ④ 선택 상자 | 통과 | **실패**(같은 까닭) |
-| FE-T18 2.1.4 ⑤ 편집 영역 | 통과 | 통과 |
-| FE-T18 2.1.4 ⑥ 다시 끔 | 통과 | 통과 |
-| FE-T18 2.1.4 ⑦ 리플레이 Space | 통과 | 통과 |
+| 시험 | 1차(16:28) | 2차(16:33) | 3차(16:52, 시험 `2c9c16155`) |
+| --- | --- | --- | --- |
+| F-03-7 T4-1·T4-2 `webkit-https` | 통과·통과 | 통과·통과 | 통과·통과 |
+| FE-T18 2.1.4 ① 처음 꺼짐 | 통과 | 통과 | 통과 |
+| FE-T18 2.1.4 ② `/me`로 켬·저장·Esc 초점 | **실패**(콘솔 오류 단언) | **실패**(같은 까닭) | 통과 |
+| FE-T18 2.1.4 ③ 입력 칸 | 통과 | 통과 | 통과 |
+| FE-T18 2.1.4 ④ 선택 상자 | 통과 | **실패**(같은 까닭) | 통과 |
+| FE-T18 2.1.4 ⑤ 편집 영역 | 통과 | 통과 | 통과 |
+| FE-T18 2.1.4 ⑥ 다시 끔 | 통과 | 통과 | 통과 |
+| FE-T18 2.1.4 ⑦ 리플레이 Space | 통과 | 통과 | 통과 |
 
-- 합계: 1차 8/9, 2차 7/9(각 3.9분·3.6분, HTTPS 무대 core 끔). 알려진 `style-src-attr` 보고는 시험이 따로 셌다(7건·3건, 스타일은 적용됨).
-- **시험 이의(WebKit, 제품 결함 아님)**: 실패한 ②·④는 모두 시험 끝의 `expectNoConsoleErrors`(`keyboard.spec.mjs:184`·`:220`)에서 났고, 그 앞의 단축키 동작 단언(대화상자 수, 켜짐·꺼짐 글, 저장 뒤 스위치, Esc 뒤 초점)은 모두 지났다. 잡힌 오류는 하나뿐이다: `pageerror: … /v1/ops/alerts due to access control checks.`. 흔적(trace)으로 보면, 화면을 열 때마다 콘솔이 부르는 경보 목록 요청(`GET /v1/ops/alerts`, `shared/api/live/connection.ts` `resyncAlerts`)이 끝나기 전에 시험이 `page.reload()`·`page.goto()`로 옮기면 WebKit이 그 요청을 '취소'(`Load request cancelled`)하고 'Fetch API cannot load … due to access control checks.'를 오류로 남긴다. Playwright는 WebKit의 이 오류 기록을 `pageerror`로 넘긴다. 콘솔 코드는 그 실패를 `try/catch`로 받아 삼키고(화면에 아무것도 보이지 않는다), Chromium·Firefox는 같은 흐름에서 오류를 남기지 않는다. 그래서 시험 쪽에서 WebKit의 '시험이 옮겨 가며 취소한 요청' 보고를 `style-src-attr`처럼 따로 세거나, 옮기기 전에 그 화면의 첫 요청이 끝나기를 기다려야 한다(Fix-By: test). 시험 파일은 고치지 않았다.
+- 합계: 1차 8/9, 2차 7/9, **3차 9/9**(각 3.9분·3.6분·3.5분, HTTPS 무대 core 끔). 알려진 `style-src-attr` 보고는 시험이 따로 셌다(매번 7건·3건, 스타일은 적용됨).
+- 3차는 시험 담당이 아래 이의를 받아 고친 `keyboard.spec.mjs`(이동 전에 새 문서의 경보 목록 요청이 끝나기를 기다린다, 오류 거르기는 더하지 않음)로 돌렸다. 같은 잠금 안에서 바뀐 도우미가 쓰이는 Chromium·Firefox(Playwright 판 157)도 `console-close`의 FE-T18만 다시 돌려 **14/14 통과**(Chromium 7·Firefox 7, 2.0분, core 켠 HTTP 무대).
+- **시험 이의(WebKit, 제품 결함 아님)**: 실패한 ②·④는 모두 시험 끝의 `expectNoConsoleErrors`(`keyboard.spec.mjs:184`·`:220`)에서 났고, 그 앞의 단축키 동작 단언(대화상자 수, 켜짐·꺼짐 글, 저장 뒤 스위치, Esc 뒤 초점)은 모두 지났다. 잡힌 오류는 하나뿐이다: `pageerror: … /v1/ops/alerts due to access control checks.`. 흔적(trace)으로 보면, 화면을 열 때마다 콘솔이 부르는 경보 목록 요청(`GET /v1/ops/alerts`, `shared/api/live/connection.ts` `resyncAlerts`)이 끝나기 전에 시험이 `page.reload()`·`page.goto()`로 옮기면 WebKit이 그 요청을 '취소'(`Load request cancelled`)하고 'Fetch API cannot load … due to access control checks.'를 오류로 남긴다. Playwright는 WebKit의 이 오류 기록을 `pageerror`로 넘긴다. 콘솔 코드는 그 실패를 `try/catch`로 받아 삼키고(화면에 아무것도 보이지 않는다), Chromium·Firefox는 같은 흐름에서 오류를 남기지 않는다. 그래서 시험 쪽에서 WebKit의 '시험이 옮겨 가며 취소한 요청' 보고를 `style-src-attr`처럼 따로 세거나, 옮기기 전에 그 화면의 첫 요청이 끝나기를 기다려야 한다(Fix-By: test). 시험 파일은 고치지 않았다. → 시험 담당이 고쳤고(`2c9c16155`, 리뷰 고정) 3차에서 통과했다.
 
 회귀(core 끈 무대, HTTP):
 
@@ -110,7 +111,6 @@ PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=wave-console-F-03-7-im
 - **본인 승인 미리 막기의 계약 빈칸**(계획 §10 4): 자료 요청 상세에 요청자 본인 여부 칸이 없어 본인은 재인증까지 한 뒤 서버 403으로 막힌다. 이번에는 그 글만 바로잡았다.
 - **조치 결과서 문서**: 무대에 파일 저장소가 없어 차단·철회 뒤 결과서는 만들어지지 않는다(확인하지 않음).
 - **정식 Firefox(BiDi) 조종의 `fill`**: React 글 상자에 값을 넣지 못한다(위 §3). 이 PC에서 Playwright 판 Firefox가 다시 뜨므로 `PEAKET_FIREFOX=system`은 필요할 때만 쓰고, 그때는 글 입력 시험의 실패를 이 까닭으로 먼저 가른다.
-- **WebKit FE-T18 ②·④의 콘솔 오류 단언**: 위 '시험 이의'. 시험 담당이 고친 뒤 HTTPS 무대에서 다시 돌려야 WebKit 단축키 줄을 통과로 적을 수 있다.
 - 관제 CSP `style-src-attr` 보고(WebKit), `/me` 패스키 줄, 화면 낭독기(NVDA·VoiceOver, 사람 몫), CloudFront HTTPS(미실행 T4)는 이번 범위 밖이다.
 
 ## 스크린샷
@@ -125,7 +125,7 @@ PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=wave-console-F-03-7-im
 | `scr032-compliance-self-approval-chromium.png` | 본인 승인 403 글 |
 | `scr032-access-self-chromium.png`·`-firefox.png` | 본인 이상 건 막힘 |
 | `scr030-command7-dry-run-chromium.png` | 명령 7 dry-run 미리보기 |
-| `fe-t18-shortcuts-chromium.png`·`-firefox.png` | 단축키 안내(켜짐). WebKit 갈무리는 ②가 콘솔 오류 단언에서 멈춰 찍히지 않았다 |
+| `fe-t18-shortcuts-chromium.png`·`-firefox.png`·`-webkit.png` | 단축키 안내(켜짐). 3차 실행(시험 `2c9c16155`)이 찍었다 |
 
 ## 시험·검사
 
