@@ -541,3 +541,95 @@ describe('PRF-175-FIX FX-13 재량 면제 몫과 남은 환급액', () => {
     expect((await new ApprovalBasisOrders(harness().orders).basis(orderId))?.refundableAmount).toBe(195_000);
   });
 });
+
+// FX-14 세부 5·6(ADR-0423 결정 9, 계획 §1 D14): 보상이 FAILED로 끝나면 보상 실행기 틱 끝이 '환급 실패' 건을 한 번 연다.
+// 새 칸 order_compensation.failure_case_opened_at과 부분 색인은 purchase 마이그레이션 0048(전체 감독 승인)이 더한다. 시험이 정한 저장소 면은
+// DrizzleCompensation.pendingFailureCases(limit) → { orderId, failedAtMs }[](FAILED 시각 = 실패를 쓴 시각)·markFailureCaseOpened(orderId, nowMs) → boolean이다
+describe('PRF-175-FIX FX-14 보상 실패 CS 건(통합)', () => {
+  test('P-T39 ③ PRF-175-FIX FX-14 세부 5 실제 PostgreSQL: order_compensation에 failure_case_opened_at(timestamptz·빈 값 허용·기본값 없음)과 FAILED이면서 건을 열지 않은 행의 부분 색인이 있고, 칸이 빈 FAILED 행(두 사유)만 후보이며 STARTED·FENCED·COMPENSATED는 아니고, 연 시각은 한 번만 적힌다', async () => {
+    expect((await admin.pool.query("select data_type, is_nullable, column_default from information_schema.columns where table_name = 'order_compensation' and column_name = 'failure_case_opened_at'")).rows).toEqual([
+      { data_type: 'timestamp with time zone', is_nullable: 'YES', column_default: null },
+    ]);
+    const idx = (await admin.pool.query<{ indexdef: string }>("select indexdef from pg_indexes where tablename = 'order_compensation' and indexdef ilike '%failure_case_opened_at%'")).rows;
+    expect(idx).toHaveLength(1);
+    expect(idx[0]!.indexdef).toMatch(/ WHERE /);
+    expect(idx[0]!.indexdef).toMatch(/status = 'FAILED'/);
+    expect(idx[0]!.indexdef).toMatch(/failure_case_opened_at IS NULL/i);
+
+    const h = harness();
+    const store = h.compensations;
+    const [failedEvent, failedException, started, fenced, compensated] = await Promise.all(Array.from({ length: 5 }, () => seedOrder('APPROVED', [10_000], { issueJob: 'DUE' })));
+    for (const [w, reason] of [
+      [failedEvent!, 'EVENT_CANCELLED'],
+      [failedException!, 'EXCEPTION'],
+      [started!, 'EXCEPTION'],
+      [fenced!, 'EVENT_CANCELLED'],
+      [compensated!, 'EXCEPTION'],
+    ] as const) {
+      expect(await store.start({ orderId: w.orderId, reason, nowMs: NOW - 10 * 60_000 })).toEqual({ status: 'CREATED' });
+    }
+    expect(await store.failed({ orderId: failedEvent!.orderId, code: 'REJECTED', nowMs: NOW - 3 * 60_000 })).toBe(true);
+    expect(await store.failed({ orderId: failedException!.orderId, code: 'REFUND_ACCOUNT_REQUIRED', nowMs: NOW - 2 * 60_000 })).toBe(true);
+    expect(await store.fenced({ orderId: fenced!.orderId, nowMs: NOW - 5 * 60_000 })).toBe(true);
+    expect(await store.fenced({ orderId: compensated!.orderId, nowMs: NOW - 5 * 60_000 })).toBe(true);
+    expect(await store.compensated({ orderId: compensated!.orderId, nowMs: NOW - 4 * 60_000 })).toEqual({ status: 'COMPENSATED' });
+
+    const byOrder = (rows: readonly { orderId: string; failedAtMs: number }[]) => [...rows].sort((a, b) => (a.orderId < b.orderId ? -1 : 1));
+    expect(byOrder(await store.pendingFailureCases(10))).toEqual(
+      byOrder([
+        { orderId: failedEvent!.orderId, failedAtMs: NOW - 3 * 60_000 },
+        { orderId: failedException!.orderId, failedAtMs: NOW - 2 * 60_000 },
+      ]),
+    );
+    expect(await store.pendingFailureCases(1)).toHaveLength(1);
+
+    expect(await store.markFailureCaseOpened(failedEvent!.orderId, NOW)).toBe(true);
+    expect(await store.markFailureCaseOpened(failedEvent!.orderId, NOW + 1_000)).toBe(false);
+    expect(await store.markFailureCaseOpened(started!.orderId, NOW)).toBe(false);
+    expect(await store.markFailureCaseOpened(compensated!.orderId, NOW)).toBe(false);
+    const opened = (await admin.pool.query<{ order_id: string; opened: Date | null }>('select order_id::text, failure_case_opened_at as opened from order_compensation where failure_case_opened_at is not null')).rows;
+    expect(opened.map((r) => [r.order_id, r.opened?.getTime()])).toEqual([[failedEvent!.orderId, NOW]]);
+    expect(await store.pendingFailureCases(10)).toEqual([{ orderId: failedException!.orderId, failedAtMs: NOW - 2 * 60_000 }]);
+  });
+
+  test('P-T39 ② PRF-175-FIX FX-14 세부 6 미발권 주문 환급(FX-12 흐름)의 보상 결제 취소가 REJECTED면 보상은 FAILED이고, 보상 실행기가 그 주문의 건 요청을 한 번(FAILED 시각과 함께) 보내 연 시각을 적으며 다음 틱에는 다시 보내지 않는다(ADR-0423 결정 9)', async () => {
+    const w = await seedOrder('APPROVED', [10_000], { issueJob: 'DUE' });
+    const h = harness();
+    await h.refunds.execute(randomUUID(), { kind: 'SYSTEM_FAULT_REFUND', orderId: w.orderId, amount: 10_000 });
+    const fence = {
+      async block() {
+        return { blocked: true as const, alreadyEntered: 0 };
+      },
+    } satisfies TicketFencer;
+    const compensator = {
+      async cancel() {
+        return { kind: 'FAILED' as const, code: 'REJECTED' };
+      },
+    } satisfies PaymentCompensator;
+    const opens: { orderId: string; failedAtMs: number; nowMs: number }[] = [];
+    // 새 선택 칸(계획 §3 purchase D14 failureNotice)은 따로 만든 값으로 펼친다: 구현 전 조립에도 기존 칸은 그대로다
+    const failureWiring = {
+      failureNotice: {
+        async open(q: { orderId: string; failedAtMs: number; nowMs: number }) {
+          opens.push({ orderId: q.orderId, failedAtMs: q.failedAtMs, nowMs: q.nowMs });
+        },
+      },
+    };
+    const runner = new CompensationRunner({
+      jobs: h.compensations,
+      fence: new FenceCompensation({ store: h.compensations, fence, clock }),
+      cancel: new CancelCompensation({ store: h.compensations, payments: compensator, clock }),
+      log: noopCompensationLog,
+      signals: noopCompensationSignals,
+      clock,
+      ...failureWiring,
+    });
+    await runner.tick();
+    await runner.tick();
+    expect(await compensationOf(w.orderId)).toEqual([{ status: 'FAILED', reason: 'EXCEPTION' }]);
+    expect(opens).toEqual([{ orderId: w.orderId, failedAtMs: NOW, nowMs: NOW }]);
+    expect((await admin.pool.query<{ opened: Date | null }>('select failure_case_opened_at as opened from order_compensation where order_id = $1', [w.orderId])).rows[0]?.opened?.getTime()).toBe(NOW);
+    await runner.tick();
+    expect(opens).toHaveLength(1);
+  });
+});

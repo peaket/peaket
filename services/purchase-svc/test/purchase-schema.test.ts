@@ -1614,3 +1614,50 @@ describe('마이그레이션 SQL 파일(0012_event_sale.sql, PRF-144)', () => {
     expect(after['public.event_sale']!.indexes ?? {}).toEqual({});
   });
 });
+
+// PRF-175-FIX FX-14 세부 7(시험 담당 claude-wave-cs-test-prf175fix, 계획 docs/review/plans/PRF-175-FIX.md §1 D14·§2·§4 FX-14): 보상 실패 CS 건의 연 시각 칸.
+// 정본: ADR-0423 결정 9 '저장'(order_compensation에 칸 failure_case_opened_at과 부분 색인(status = 'FAILED' AND failure_case_opened_at IS NULL), purchase 마이그레이션 하나,
+// 번호 0048은 전체 감독 승인), docs/data.md §2 order_compensation(결정 9 '결과'로 반영), §5.1(작은 표의 부분 색인). 0032·0044 절과 같은 꼴로 SQL·schema.ts·스냅샷을 견준다.
+// 마이그레이션 이름(tag)과 색인 이름·색인 칸은 정본이 정하지 않아 보지 않는다
+describe('마이그레이션 SQL 파일(0048, PRF-175-FIX D14 보상 실패 CS 건)', () => {
+  type MetaSnapshot = { id: string; prevId: string; tables: Record<string, { columns: Record<string, { type: string; notNull: boolean; primaryKey: boolean; default?: unknown }>; indexes?: Record<string, unknown> }> };
+  const meta = (f: string) => JSON.parse(readFileSync(join(MIGRATIONS, 'meta', f), 'utf8')) as MetaSnapshot;
+  const entry48 = (JSON.parse(readFileSync(join(MIGRATIONS, 'meta', '_journal.json'), 'utf8')) as { entries: { idx: number; tag: string }[] }).entries.find((e) => e.idx === 48);
+  const compensationShape = shapeOf(orderCompensation);
+
+  test('P-T39 ③ PRF-175-FIX FX-14 세부 7 0048 SQL은 order_compensation에 failure_case_opened_at(timestamptz·빈 값 허용·기본값 없음) 한 칸과 FAILED이면서 건을 열지 않은 행의 부분 색인 하나만 더하고 다른 표·행을 바꾸지 않는다(ADR-0423 결정 9)', () => {
+    expect(entry48?.tag).toMatch(/^0048_[a-z0-9_]+$/);
+    const raw = readFileSync(join(MIGRATIONS, `${entry48!.tag}.sql`), 'utf8').replace(/\r\n/g, '\n');
+    const statements = statementsOf(raw);
+    expect(statements).toHaveLength(2);
+    expect(canon(statements[0]!).replace(/;$/, '')).toBe('alter table order_compensation add column failure_case_opened_at timestamp with time zone');
+    expect(statements[1]).toMatch(/^CREATE INDEX (IF NOT EXISTS )?"[a-z0-9_]+" ON "order_compensation"/);
+    const index = canon(statements[1]!);
+    expect(index).toContain(' where ');
+    expect(index).toContain("status = 'FAILED'");
+    expect(index).toContain('failure_case_opened_at is null');
+    const body = raw.split('\n').filter((l) => !/^\s*--(?!>)/.test(l)).join('\n');
+    expect(body).not.toMatch(/\b(DROP|TRUNCATE|DELETE|INSERT|UPDATE|RENAME)\b/i);
+    expect(body).not.toMatch(/NOT\s+NULL|\bDEFAULT\b|CREATE TABLE|ADD CONSTRAINT/i);
+  });
+
+  test('P-T39 ③ PRF-175-FIX FX-14 세부 7 schema.ts의 order_compensation에 같은 칸과 같은 조건의 부분 색인이 있고, 0048 스냅샷은 0047 뒤에서 그 칸 하나와 색인 하나만 늘린다', () => {
+    const c = compensationShape.columns.find((x) => x.name === 'failure_case_opened_at');
+    expect(c).toEqual({ name: 'failure_case_opened_at', type: TZ, notNull: false, hasDefault: false, primary: false });
+    const partial = compensationShape.indexes.filter((i) => (i.where ?? '').includes('failure_case_opened_at is null'));
+    expect(partial).toHaveLength(1);
+    expect(partial[0]!.unique).toBe(false);
+    expect(partial[0]!.where).toContain("status = 'FAILED'");
+
+    const before = meta('0047_snapshot.json');
+    const after = meta('0048_snapshot.json');
+    expect(after.prevId).toBe(before.id);
+    expect(Object.keys(after.tables).sort()).toEqual(Object.keys(before.tables).sort());
+    const b = before.tables['public.order_compensation']!;
+    const a = after.tables['public.order_compensation']!;
+    expect(Object.keys(a.columns).filter((n) => !(n in b.columns))).toEqual(['failure_case_opened_at']);
+    expect(a.columns.failure_case_opened_at).toMatchObject({ type: TZ, notNull: false, primaryKey: false });
+    expect(Object.keys(a.indexes ?? {}).filter((n) => !(n in (b.indexes ?? {})))).toHaveLength(1);
+    for (const t of Object.keys(before.tables).filter((x) => x !== 'public.order_compensation')) expect(after.tables[t], t).toEqual(before.tables[t]);
+  });
+});
