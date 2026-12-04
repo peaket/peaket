@@ -4,6 +4,10 @@
 // - 받는 쪽 파드: 공용 서버 패키지의 실제 설정 저장(SettingsStore)과 실제 지표(ControlSyncMetrics의 control_settings_applied_version)를 파드마다 하나씩 만들고,
 //   실제 Kafka에서 읽은 레코드를 운영 해독기(controlEventCodec.setting)로 읽어 적용한다. 가짜 Prometheus는 그 파드들의 지표 글(registry.metrics())을 읽어
 //   Prometheus 즉시 질의 응답 꼴({status:'success', data:{resultType:'vector', result:[{metric:{pod,…}, value:[초, "<값>"]}]}})로 돌려준다(계획 9절 ④, 14절 5).
+//   파드 목록 질의는 긁기 규칙(deploy/local/observability.yaml pods 작업)이 up에 붙이는 대상 라벨 app으로만 받는다: up{app="<서비스>"} == 1.
+//   up의 결과 줄은 대상 라벨(job·instance·namespace·pod·app·component)만 갖고 service가 없다. 그 밖의 질의(예: up{service=…})는
+//   Prometheus 오류 꼴 400 bad_data로 답해 틀린 질의가 조용히 지나가지 않게 한다(F-02-5-close 감독 결정 D-1, 계획 '바뀔 파일').
+//   이 가짜와 실제 Prometheus의 짝은 f025-prometheus-real.int.test.ts(F025-PROM ⑫⑬)가 같은 긁기 규칙으로 본다.
 // - 정본 값(시험 안에 적는다, 코드 상수를 가져오지 않는다): Outbox 지연 5,000ms(이하 CHECKING·5,001ms부터 OUTBOX_WAITING), 나간 시각 + 30,000ms 정각 UNCONFIRMED,
 //   그 뒤 1분마다 다시 보기, 경보 SEV3 `settings-apply-unconfirmed`(경보 사건 키 = 명령 ID), 명령 8 만료 30분, unackedTargets 글 '<파드>:<판>'(판 없으면 '<파드>:-')
 //   (ADR-0365 결정 10·13·14·15, ADR-0143 결정 4, control-tower §14 C-T54).
@@ -114,7 +118,10 @@ function labelsOf(s: string): Record<string, string> {
 
 // ── 가짜 Prometheus(즉시 질의 /api/v1/query 응답 꼴만) ─────────────────────────────────────────
 
-/** up{service="<s>"} == 1 → 그 서비스의 '준비된' 파드, control_settings_applied_version{service,key} → 그 파드들의 실제 지표 값 */
+/**
+ * up{app="<s>"} == 1 → 그 서비스의 '준비된' 파드(대상 라벨만, service 없음), control_settings_applied_version{service,key} → 그 파드들의 실제 지표 값.
+ * 그 밖의 질의는 400 bad_data(Prometheus HTTP API 오류 꼴)
+ */
 class FakePrometheus {
   /** 서비스 → up == 1인 파드들 */
   readonly up = new Map<string, ReceiverPod[]>();
@@ -156,16 +163,28 @@ class FakePrometheus {
     if (!m) return send(400, { status: 'error', errorType: 'bad_data', error: `parse error: ${query}` });
     const [, name, rawLabels, eqOne] = m;
     const labels = labelsOf(rawLabels!);
+    const names = Object.keys(labels).sort().join(',');
     const ts = clock.now() / 1000;
-    const pods = this.up.get(labels.service ?? '') ?? [];
-    if (name === 'up' && eqOne) {
-      return send(200, { status: 'success', data: { resultType: 'vector', result: pods.map((p) => ({ metric: { __name__: 'up', job: 'kubernetes-pods', namespace: 'peaket', service: p.service, pod: p.pod }, value: [ts, '1'] })) } });
+    // up은 대상 라벨만 갖는다: 파드 목록은 app 하나로만 고른다(service로 고르면 실제 Prometheus에서는 늘 빈 결과다)
+    if (name === 'up' && eqOne && names === 'app') {
+      const pods = this.up.get(labels.app!) ?? [];
+      return send(200, {
+        status: 'success',
+        data: {
+          resultType: 'vector',
+          result: pods.map((p) => ({ metric: { __name__: 'up', job: 'pods', instance: `${p.pod}:9464`, namespace: 'peaket', pod: p.pod, app: p.service, component: 'api' }, value: [ts, '1'] })),
+        },
+      });
     }
-    if (name === 'control_settings_applied_version' && !eqOne && labels.key !== undefined) {
+    // 판 지표는 지표 자체의 service·key 라벨로 고른다(ControlSyncMetrics의 control_settings_applied_version{service,key})
+    if (name === 'control_settings_applied_version' && !eqOne && names === 'key,service') {
+      const key = labels.key!;
+      const pods = this.up.get(labels.service!) ?? [];
       const result: unknown[] = [];
       for (const p of pods) {
-        const v = (await p.appliedVersions()).get(labels.key);
-        if (v !== undefined) result.push({ metric: { __name__: name, namespace: 'peaket', service: p.service, key: labels.key, pod: p.pod }, value: [ts, String(v)] });
+        const v = (await p.appliedVersions()).get(key);
+        // 결과 줄은 지표 라벨(service·key)에 긁기 대상 라벨(job·namespace·pod·app·component)이 더해진 꼴이다
+        if (v !== undefined) result.push({ metric: { __name__: name, job: 'pods', namespace: 'peaket', pod: p.pod, app: p.service, component: 'api', service: p.service, key }, value: [ts, String(v)] });
       }
       return send(200, { status: 'success', data: { resultType: 'vector', result } });
     }
@@ -412,7 +431,7 @@ describe('C-T54 설정형 명령의 적용 확인(실제 PostgreSQL·Kafka·릴�
     expect(view.state).toBe('ACKED');
     expect(view.delivery).toEqual({ kind: 'APPLY_CHECK', applyStatus: 'UNCONFIRMED', targetCount: 2, ackedCount: 1, unackedTargets: ['purchase-svc-7d9f-b:-'] });
     // 가짜 Prometheus가 받은 질의는 계약 꼴 둘뿐이고 라벨은 목록 값이다(ASVS 1.3.6은 단위 시험이 따로 본다)
-    expect(prometheus.queries).toEqual(expect.arrayContaining(['up{service="purchase-svc"} == 1']));
+    expect(prometheus.queries).toEqual(expect.arrayContaining(['up{app="purchase-svc"} == 1']));
     expect(prometheus.queries.some((q) => /^control_settings_applied_version\{service="purchase-svc",\s*key="PLATFORM:LOG_LEVEL:purchase-svc"\}$/.test(q))).toBe(true);
 
     // 같은 때 바퀴를 한 번 더 돌려도 경보를 다시 열지 않는다(명령마다 하나)

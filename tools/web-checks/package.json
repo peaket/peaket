@@ -35,6 +35,7 @@
     "console-remotes": "playwright test -c playwright.console-remotes.config.mjs",
     "console-baseline": "playwright test -c playwright.console-baseline.config.mjs",
     "console-close": "playwright test -c playwright.console-close.config.mjs",
+    "console-apply": "playwright test -c playwright.console-apply.config.mjs",
     "scanner-enroll": "playwright test -c playwright.scanner-enroll.config.mjs",
     "scanner-scan": "playwright test -c playwright.scanner-scan.config.mjs",
     "forensics": "playwright test -c playwright.forensics.config.mjs",

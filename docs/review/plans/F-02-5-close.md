@@ -240,6 +240,27 @@
 5. **구현 첫 커밋 뒤 다시 보기(구현 담당이 적는다)**: 구현은 첫 커밋으로 **무대 덧붙임만**(프로브 질의와 ADR-0365는 그대로) 낸다. 그 트리에서 `pnpm run console-apply`를 다시 돌려 F025-STAGE ①②④가 '확인할 수 없음'(`no-targets`) 때문에 **동작 단언으로** 실패하고 ③-1·③-2만 통과하는 것을 적는다. 이것이 ②~④의 실패 증명이다. 그다음 구현 커밋에서 프로브 질의와 ADR-0365 결정 10·15 문장을 함께 고친다. 두 커밋 모두 `Role: impl`이고 시험 파일을 바꾸지 않는다.
 6. **kind**(Docker 잠금, 위 '게이트' kind 줄의 `up` 뒤, 로컬 한 번): 시험 담당이 먼저 브로커 파드 안에서 `control.settings`를 `--config` 없이 만든 뒤(`kafka-topics.sh --create --topic control.settings --partitions 3 --replication-factor 1`) e2e를 돌려 F025-KIND ①이 `cleanup.policy`가 `delete`라서 실패하는 것을 본다. 그 토픽을 지우고(`kafka-topics.sh --delete --topic control.settings`) 다시 돌려 ①②가 통과하는 것을 본다. 이 몫은 제품 고침이 없어 기준 트리에서 통과하는 것이 맞고, 틀린 토픽으로 실패를 증명한다. 끝나면 `cluster.mjs down`과 잠금 풀기.
 
+### 시험 담당 결과(2026-12-04, claude-console-F-02-5-test)
+
+기준 트리: 작업 폴더 `claude/wave-console-f45696`(HEAD `1bf3fc3ad`→`2c9c16155`, F-03-5-close 합쳐짐, 그 사이 F-03-7-close 구현 커밋 둘은 콘솔·시험만 고쳤다)에 이 묶음 시험 파일·Playwright 설정·스크립트 줄만 더한 트리. 제품 코드(`prometheus-settings-probe.ts`·무대 `stage.mjs`)와 ADR-0365는 `1bf3fc3ad`와 같다. Docker 몫은 `docker` 잠금(2026-12-04 16:40~16:45) 안에서 한 번씩 돌렸고, 무대가 남긴 컨테이너 둘(`gate-f034-pg-*`·`gate-f034-redis-*`)은 `docker rm -f -v`로 지웠다.
+
+| 시험 | 명령 | 결과 | 까닭(기준 트리에서 본 것) |
+| --- | --- | --- | --- |
+| F025-PROM(고침) 단위 | `pnpm --filter @peaket/ops-svc exec vitest run test/f025-prometheus-probe.test.ts --maxWorkers=2` | 36개 중 **2 실패**·34 통과 | F025-PROM ①: 보낸 질의가 `up{service="purchase-svc"} == 1`이라 `up{app="purchase-svc"} == 1`과 다르다. [ASVS 1.3.6] ② 200자 키·trust-svc: 질의 목록에 `up{app="trust-svc"} == 1`이 없다. 동작 단언 실패 |
+| C-T54 ①~④·F025-APPLY ㉓(고침) 통합 | `pnpm --filter @peaket/ops-svc test:integration test-int/f025-apply-check.int.test.ts --maxWorkers=1` | 10개 중 **5 실패**·5 통과 | 가짜 Prometheus가 `up{service=…}`를 모르는 질의(400 bad_data)로 답해 바퀴마다 `UNKNOWN`: C-T54 ①(명령 8) `sent+30초−1ms`에 CHECKING 기대·UNKNOWN 받음, ①(판 낮은 파드) delivery `UNCONFIRMED·2/1` 기대·`UNKNOWN·targetCount 0` 받음, ② CONFIRMED·2/2 기대·UNKNOWN·0/0, ④ 나간 직후 CHECKING 기대·UNKNOWN, ㉓ 경보 1 기대·0. 통과 다섯(IR-02, ③ Prometheus 연결 거절은 원래 UNKNOWN, 2.3.3 ②③④)은 질의와 무관 |
+| F025-PROM ⑫⑬ 실제 Prometheus | `pnpm --filter @peaket/ops-svc test:integration test-int/f025-prometheus-real.int.test.ts` | 2개 중 **2 실패** | 준비(실제 `prom/prometheus:v3.14.0@sha256:e906cef9…`, 저장소 `pods` 긁기 규칙)는 섰다: 대상 셋 up 1, `up`의 대상 라벨에 `app`·`pod`·`namespace`가 있고 `service`가 없음(⑫ 앞 단언 통과). 그 뒤 ⑫ probe가 `{ ok: true, pods: [] }`(파드 0개)라 A(판)·B(판 없음) 기대와 다르고, ⑬도 A 하나 기대·`pods: []`. 동작 단언 실패 |
+| F025-STAGE ①~④ 무대 | `tools/web-checks`에서 `PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=wave-console-F-02-5-test npx playwright test -c playwright.console-apply.config.mjs`(이미 있던 `pnpm build`·콘솔 빌드 산출물, 무대 시작 약 1분, 전체 약 2분 30초) | 4개 중 **4 실패** | ①-1 **동작 단언 실패**: 명령 8은 서버 ACKED였고 카드가 '적용 확인 중'(줄 수 없음)을 거쳐 '보냄 · 전파 대기' + "카프카가 돌아오면 이어 보냅니다. 판매 일시정지와 대체 결제사 전환은 그대로 낼 수 있습니다"에 머물러 20초 안에 '적용 확인됨 · 적용 판에 닿은 파드 1/1'이 되지 않았다(기준 무대에는 릴레이·Kafka·Prometheus가 없다). ②③④는 시작 단언 '적용 확인 덧붙임을 켠 무대가 아니다 — PEAKET_CONSOLE_COMMANDS_APPLY_CHECK=1'(`status.applyCheck` 없음)에서 멈춤: 바탕이 없어 못 도는 실패라 증명으로 세지 않는다(위 5번의 구현 첫 커밋 뒤 다시 보기가 증명) |
+| F025-KIND ①② kind | 돌리지 않음 | 미실행(의도) | 코드 읽기: 기준 트리 `kafkaTopicArgs('control.settings')`가 이미 `--config cleanup.policy=compact --config delete.retention.ms=604800000 --config min.compaction.lag.ms=86400000`을 붙인다(`node`로 인자를 찍어 확인, 단위 F025-TOPIC 4/4). 이 묶음은 그쪽 제품 고침이 없어 새 클러스터에서는 처음부터 통과할 시험이다. 실패 증명은 위 6번 절차(`--config` 없이 먼저 만든 틀린 토픽: ①은 `cleanup.policy`가 `delete`, ②는 키 없는 레코드가 들어가 'without key' 글이 없고 읽힌다)로 구현 게이트의 kind 한 번(D-6)에서 본다. kind는 8~10분 잠금과 3~4GiB를 쓰므로 시험 단계에서 따로 띄우지 않았다 |
+
+계획과 다른 점
+
+1. 단위 시험의 up 결과 가짜(`upOf`)도 긁기 대상 라벨 꼴(`job`·`instance`·`namespace`·`pod`·`app`·`component`, `service` 없음)로 바꿨다(계획은 질의 글 단언 둘과 머리 주석만). 판정은 그대로다.
+2. 통합 시험 가짜 Prometheus: 파드 목록은 라벨이 정확히 `app` 하나일 때만, 판 지표는 정확히 `service`·`key` 둘일 때만 받고 그 밖은 400 bad_data다. 결과 줄에 긁기 대상 라벨을 더했다.
+3. F025-PROM ⑫⑬: 지표 서버를 셋으로 했다(계획은 둘). 다른 서비스의 파드 C(`payment-svc`, 같은 키 판 있음)와, 파드 B에 다른 키(`PLATFORM:FEATURE_FLAG:reviews`)의 판을 두어 서비스·키로 고르지 않는 질의도 잡는다. 정적 대상에 파드 탐색 메타 라벨(`__meta_kubernetes_*`)을 넣는 길이 실제로 섰다(계획의 [가정] 대체 길은 쓰지 않음). 이미지는 그 파일의 `image:` 줄을, 긁기 규칙은 ConfigMap `prometheus.yml`의 `pods` 작업 `relabel_configs`를 글 그대로 읽는다.
+4. F025-STAGE: 무대 제어 경로(`/stage/apply/*`)·Prometheus 질의 도우미를 `stage-client.mjs`에 더하지 않고 spec 안에 뒀다(`stage-client.mjs`는 F-03-7-close 구현 몫이라 겹치지 않게). 더한 단언: dry-run `approvalMode`(명령 5 `TWO`, 8·9·12 `ONE`, control-tower §3)와 화면 미리보기 글, 명령 5 요청에 재인증을 물었는지, 보낸 본문의 `type`·`reason`, ②~④ 시작에서 `kafkaPaused`·`prometheusPaused`·`trustLagRunning`이 모두 거짓(앞 시험 정리 확인)과 `applyCheck.pods`·`prometheusUrl` 꼴, ④ 시작에서 core 후기 경로가 아직 503이 아님. ③-2·④-2 표본은 0.5초 간격이고 표본 15개 이상·마지막 표본이 끝 시각 − 1초 이상이어야 한다(0개 표본으로 통과하지 않게). 입력 칸은 `getByLabel(/^회차/)`·`/^서비스/`·`/^기능 플래그/`, 선택 칸은 `getByRole('combobox', { name, exact: true })`(command7·notices-actual과 같은 꼴).
+5. F025-KIND: 시험 레코드 값을 설정 사건 꼴(asyncapi SettingChanged, 모르는 종류 `F025_KIND_PROBE`, 이미 지난 만료)로 했다. 뒤에 같은 클러스터에서 설정을 읽는 서비스가 떠도 '읽지 못한 레코드'(SEV3)로 세지 않게 하려는 것이다. 브로커 exec 앞머리와 도구 힙 값은 `kafkaTopicArgs`가 만든 인자에서 가져온다. 설정은 `--describe --all`(기본값까지)로 읽어 틀린 토픽에서 `delete`가 보이게 했다.
+6. kind는 지시대로 돌리지 않았다(위 표).
+
 ## 리뷰
 
 (시험 리뷰와 구현 리뷰 둘이 채운다: 시험 리뷰는 시험 고정 전에, 구현 리뷰는 구현 뒤에(ADR-0381). 구현 결과 문단(게이트 결과·D-2 대체 여부)도 이 절에 붙인다)
@@ -253,3 +274,4 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-console-F-02-5-plan | claude-opus-5-5 | 2026-12-04T07:42+09:00 | 2026-12-04T08:22+09:00 |
+| test | claude-console-F-02-5-test | claude-opus-5-5 | 2026-12-04T15:25+09:00 | 2026-12-04T16:48+09:00 |
