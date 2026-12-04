@@ -391,6 +391,19 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 
 **판정: 고정해도 됨. 시험 고정.** 구현 담당은 이 시험 파일(RV-01·RV-02 반영본, 이 파일 77개)을 고치지 않고 구현한다. 틀렸다고 보이면 '시험 이의'로 올린다.
 
+#### 시험 이의 반영 다시 보기(claude-purchase-merge-test-review, 반영 `13227341d`, 2026-12-05)
+
+구현 담당의 시험 이의 1·2(감독 판단: 둘 다 옳다)에 대한 시험 담당의 반영만 읽었다(`git show 13227341d`: `test/purchase-schema.test.ts`, `test-int/purchase-migration.int.test.ts`. 이 묶음의 고정 시험 T1~T12 파일은 바뀌지 않았다). 이의가 옳은 까닭은 확인했다. 옛 두 시험은 `seat_hold` 인덱스 목록을 정확히 맞춰 보는 시험이라, 감독 결정 D-2 (가)와 고정 시험 T12-③이 요구하는 새 인덱스와 반드시 부딪힌다.
+
+| 확인 | 결과 |
+| --- | --- |
+| 새 인덱스 모양을 올바르게 단언하는가 | 맞다. `purchase-schema.test.ts`는 `hold.indexes`를 `[seat_hold_active_key(유일, event_id·seat_id, WHERE status = HELD), seat_hold_account_held_idx(unique false, [account_id, held_at], where 없음)]` 전체로 `toEqual`로 견주고(목록 전체·순서), 이름 목록 단언도 두 이름으로 늘렸다. 통합 `purchase-migration.int.test.ts`는 `pg_indexes` 이름 목록에 `seat_hold.seat_hold_account_held_idx`를 정렬 위치(`seat_hold_active_key` 앞)에 더하고 `indexdef`가 `CREATE INDEX … ON (ONLY )?public.seat_hold USING btree (account_id, held_at)`로 끝까지(`$`) 맞는지 본다. 유일(`UNIQUE`)도 부분(`WHERE`)도 아니고 칸 차례가 `(account_id, held_at)`임을 정규식이 가른다. 파티션 부모의 `ON ONLY` 표시를 받는 것은 기존 `seat_hold_active_key` 줄과 같은 꼴이다. |
+| 기존 단언을 약하게 했는가 | 아니다. 마이그레이션 SQL 대조는 인덱스를 찾는 조건에 `INDEX IF NOT EXISTS "이름"`을 더하고 비교 전에 `if not exists`만 떼는데, 그 뒤에도 `create [unique ]index <이름> on <표> using btree(<열>)`로 시작해야 하므로 이름·표·열·유일 여부 비교는 그대로다. 기존 인덱스는 `where` 값이 있으면 이전과 같은 `endsWith("where …")` 단언을 그대로 한다. 새로 더한 분기는 `where`가 없는 인덱스가 SQL에 `where`를 갖지 않음을 `not.toMatch(/ where /)`로 가르는 더 엄격한 단언이다. 기대 목록은 새 인덱스 하나만 더했고 다른 인덱스 기대는 지우거나 풀지 않았다. `seatStatements`에 0049 문장을 더한 것도 같은 목적(새 인덱스가 SQL에 있다)이다. |
+| 고정 시험과의 일관성 | T12-①~③(0049 파일 모양·journal·`schema.ts` `.on(t.accountId, t.heldAt)`·Squawk 예외)과 같은 모양을 말한다. 두 곳의 단언이 서로 어긋나지 않는다. |
+| 한계(문제 아님) | 통합 시험은 구현 담당이 다시 돌린다고 적었고(Docker, 나는 돌리지 않았다), 단위 시험은 구현 담당의 작업 트리(0049 있음)에서 99/99라고 적었다. 구현 뒤 게이트에서 확인한다. |
+
+**판정: 고정해도 됨. 시험 고정.** 기대만 넓히고 새 인덱스의 모양(일반·`(account_id, held_at)`·조건 없음)을 정확히 단언하며, 기존 단언(유일성·WHERE·열 차례)은 약해지지 않았다. 두 파일은 구현 담당이 고치지 않는다.
+
 ### 구현 리뷰
 
 (구현 리뷰 담당이 채운다. 지적 표, '확인했으나 문제 없음' 목록, '판정' 줄. 회차·반영·다시 보기는 이 아래 `####` 제목으로 적는다.)
