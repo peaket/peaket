@@ -306,7 +306,8 @@
    - 로그 칸 이름은 §3.7 그대로 기댄다: 성공 `dataRequestId`·`rowCount`(셈·뽑기)·`subjectCount`(잇기), 실패 `error` 줄의 `dataRequestId`. 오류 객체는 `JSON.stringify`로 `{}`가 되므로 이름·글·쌓임·원인까지 펼쳐 값이 없는지 본다.
    - ① 거절 오류 글은 모든 거절 경우에 같은지(하나)만 보고 글자는 단언하지 않는다. 틀린 커서는 '풀 수 없는 글'과 '모양이 틀린 JSON(`{"x":1}`의 base64url)' 둘이다.
    - **넣지 않은 것**: 데드라인(57014 → `DEADLINE_EXCEEDED`)은 업무 SQL을 바꾸지 않고 결정적으로 재현할 길을 찾지 못해 뺐다(§3.6은 구현 읽기로 확인). purchase 시작 파일(`start.ts`) 조립(W17)은 Valkey·좌석맵·키가 필요한 무거운 시작이고 다른 갈래가 고치는 파일이라 `-stage`로 넘긴다(§10 1).
-5. **새 시험이 손대지 않은 것**: 운영 코드·`start.ts`·`main.ts`·다른 시험 파일. 단위 시험은 루프백 gRPC 포트를 연다(`// real-time:` 표기, core-svc `account-merge-check-grpc.test.ts`와 같은 꼴). 사본에서 `tsc --noEmit`(표본을 둔 상태)으로 새 시험 파일 타입 오류 0을 봤다. 시험 파일은 뿌리 ESLint 범위 밖이다.
+5. **TR-01 반영(2026-12-05 05:33~05:36)**: identity ③에 '셈·뽑기 시작 > 끝 → INVALID_ARGUMENT, 저장소 부르지 않음'을 더하고, 양성 짝으로 시작 = 끝·시작만·끝만 준 기간은 오류가 아니고 셈 1·뽑기 응답이 기간 없을 때와 같음을 더했다(§3.3 감독 바로잡음). 기준 트리에서는 여전히 '없는 모듈'로 실패한다. 사본 표본에 기간 검사를 두면 9/9 통과, 기간 검사를 통째로 뺀 흉내는 ③이 빨강(`셈 시작 > 끝`이 OK)이었다. 사본은 연결을 `cmd /c rmdir`로 끊은 뒤 지웠다.
+6. **새 시험이 손대지 않은 것**: 운영 코드·`start.ts`·`main.ts`·다른 시험 파일. 단위 시험은 루프백 gRPC 포트를 연다(`// real-time:` 표기, core-svc `account-merge-check-grpc.test.ts`와 같은 꼴). 사본에서 `tsc --noEmit`(표본을 둔 상태)으로 새 시험 파일 타입 오류 0을 봤다. 시험 파일은 뿌리 ESLint 범위 밖이다.
 
 ## 리뷰
 
@@ -332,5 +333,5 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-console-F-03-8-src-plan | claude-opus-5-5 | 2026-12-05T04:49+09:00 | 2026-12-05T05:11+09:00 |
-| test | claude-console-F-03-8-src-a-test | claude-opus-5-5 | 2026-12-05T05:12+09:00 | 2026-12-05T05:33+09:00 |
+| test | claude-console-F-03-8-src-a-test | claude-opus-5-5 | 2026-12-05T05:12+09:00 | 2026-12-05T05:36+09:00 |
 | review | claude-console-F-03-8-src-a-test-review | claude-sonnet-5-5 | 2026-12-05T05:32+09:00 | 2026-12-05T05:33+09:00 |

@@ -12,7 +12,9 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { MemoryAuthorityAccounts } from '../src/modules/authority-data/index.js';
 import {
   account,
+  BASE_MS,
   closeAllServed,
+  DAY,
   dashed,
   describeAuthorityStoreContract,
   dumpLogs,
@@ -26,6 +28,7 @@ import {
   SUBSCRIBER_FIELDS,
   SUBSCRIBER_INFO,
   serveAuthority,
+  ts,
   uniquePhoneDigits,
   watchStore,
 } from './authority-store-contract.js';
@@ -109,8 +112,12 @@ describe('C-T77 identity AuthorityDataService 처리기', () => {
     const ids501 = Array.from({ length: 501 }, () => randomUUID());
     const subjects101 = Array.from({ length: 101 }, () => ({ kind: KIND.ACCOUNT_ID, value: randomUUID() }));
     const badCursor = Buffer.from(JSON.stringify({ x: 1 })).toString('base64url');
+    // 통신이용자정보는 기간 값으로 거르지 않지만 시작 > 끝은 공통 규칙대로 오류다(계획 §3.3 감독 바로잡음, 시험 리뷰 TR-01)
+    const reversed = { period_from: ts(BASE_MS + DAY), period_to: ts(BASE_MS) };
 
     const cases: [string, [Method, Message]][] = [
+      ['셈 시작 > 끝', count(reversed)],
+      ['뽑기 시작 > 끝', extract(reversed)],
       ['셈 항목 BOOKINGS(1, 이 파일에 없는 번호)', count({ item: 1 })],
       ['셈 항목 POSTS(4)', count({ item: 4 })],
       ['셈 항목 UNSPECIFIED', count({ item: 'AUTHORITY_DATA_ITEM_UNSPECIFIED' })],
@@ -149,6 +156,18 @@ describe('C-T77 identity AuthorityDataService 처리기', () => {
     const subjects100 = [{ kind: KIND.ACCOUNT_ID, value: a.id }, ...Array.from({ length: 99 }, () => ({ kind: KIND.PHONE, value: uniquePhoneDigits() }))];
     const resolved = await s.call('ResolveAuthoritySubjects', { data_request_id: 'r'.repeat(64), subjects: subjects100 });
     expect((resolved.subjects as unknown[]).length).toBe(100);
+
+    // 기간 양성 짝: 시작 = 끝·한쪽만 준 기간은 오류가 아니고 행 수가 기간 없을 때와 같다(기간 값으로 거르지 않는다)
+    const noPeriod = await s.call('ExtractAuthorityRows', { data_request_id: requestId(), account_ids: ids, item: SUBSCRIBER_INFO, cursor: '' });
+    expect((noPeriod.rows as unknown[]).length).toBe(1);
+    for (const [label, p] of [
+      ['시작 = 끝', { period_from: ts(BASE_MS), period_to: ts(BASE_MS) }],
+      ['시작만', { period_from: ts(BASE_MS + 100 * DAY) }],
+      ['끝만', { period_to: ts(BASE_MS - 100 * DAY) }],
+    ] as const) {
+      expect({ label, count: await s.call('CountAuthorityRows', { data_request_id: requestId(), account_ids: ids, item: SUBSCRIBER_INFO, ...p }) }).toEqual({ label, count: { row_count: 1 } });
+      expect({ label, page: await s.call('ExtractAuthorityRows', { data_request_id: requestId(), account_ids: ids, item: SUBSCRIBER_INFO, cursor: '', ...p }) }).toEqual({ label, page: noPeriod });
+    }
   });
 
   test('C-T77 ④ identity 금지 칸: 묻지 않은 계정의 값(카나리아)은 응답 어디에도 없고 응답 행의 칸 이름은 계약 칸과 같다', async () => {
