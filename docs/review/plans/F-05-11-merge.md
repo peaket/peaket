@@ -389,6 +389,24 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 
 **판정**: 합쳐도 된다. IR-01~04 모두 해결, 새 높음·보안·통과 기준 지적 없음(새 지적은 IR-06 낮음 하나, IR-01 남은 몫과 함께 정리 목록).
 
+### 재현 시험 리뷰(claude-ticket-merge-test-review, 기준 `9e6089e9e`, 2026-12-05T03:46+09:00)
+
+`9e6089e9e`의 시험 두 파일(`test/migration-0025.test.ts`·`test-int/account-merge-reads.int.test.ts`)과 구현 쪽 `migrations/0025_…sql`·`schema.ts` 선언·실행기 `statementsOf`(`packages/platform/src/migrations.ts` 114~121행)를 읽었다. `pnpm --filter @peaket/ticket-svc test test/migration-0025.test.ts`: 3개 통과(Docker 안 씀). 통합은 돌리지 않았다(Docker 안 씀, 시험 담당이 지금 구현에서 2 실패를 적었고 구현 담당·구현 리뷰가 통과를 적었다).
+
+| 지적의 틀린 꼴 | 잡는 시험 | 판단 |
+| --- | --- | --- |
+| DROP 없음(INVALID 인덱스가 IF NOT EXISTS에 건너뛰어짐) | IR-01 ①(문장 목록에 홀로 된 DROP이 없으면 `dropAt: false`), IR-01 ②(INVALID 흉내 뒤 다시 적용해도 `valid: false`로 남음) | 잡는다. ①은 정적이고 ②는 실제 PostgreSQL에서 동작을 본다. ②의 전제(INVALID·적용 기록 0줄)도 단언해 흉내가 안 된 채 초록이 되지 않는다. |
+| DROP이 CREATE 뒤 | IR-01 ①의 `dropAt < createAt` | 잡는다. 둘이 같은 문장으로 합쳐져도 두 정규식이 각각 홀로 된 문장을 요구해 실패한다. |
+| breakpoint 없이 한 문자열 | IR-01 ①이 `readMigrationFiles`가 낸 `statements`를 본다 | 잡는다. 실행기가 나눈 그대로를 보므로(한 문자열이면 한 문장으로 읽혀 두 정규식 모두 불일치) 실제 실행 방식과 같은 기준이다. 첫 문장 앞 줄 주석은 `bare`가 빼서 오탐이 없다. |
+| 트랜잭션 파일로 바뀜(CONCURRENTLY 실패) | IR-01 ①의 `noTransaction` 단언, 정규식의 `CONCURRENTLY` 요구 | 잡는다. 계획보다 엄격하다(둘 다 `CONCURRENTLY`를 요구하는 것은 지금 결정과 맞다). |
+| 한 칸 인덱스 | T10-①(`ON (public.)?ticket (payer_account_id, event_id)`), IR-02 ①(schema.ts `.on(t.payerAccountId, t.eventId)`), T7-⑧(`indexdef`가 `(payer_account_id, event_id)`로 끝남, `$` 고정) | 잡는다. 정본 data.md §5.1 '후기 자격' 줄(두 칸)과 같다. 세 겹이라 파일·선언·실제 인덱스 어느 하나만 어긋나도 걸린다. |
+
+안티패턴: 고정 대기·skip·타입 탈출 없음. 가짜 부품 없이 실행기와 실제 PostgreSQL을 쓴다. 통합 시험은 같은 파일 안에서 T7 계약(인덱스를 건드리지 않음)·T7-⑧ 다음에 IR-01 ②가 돌고, ②는 끝에 쓸 수 있는 인덱스·적용 기록 1줄을 되돌려 놓으므로 순서 의존이 없다.
+
+낮음(막지 않음): (a) T10-① 앞 정규식 `CREATE INDEX (CONCURRENTLY )?IF NOT EXISTS …`는 파일 전체 텍스트에 걸려 주석 속 글에도 맞을 수 있다. 문장 단위로 보는 IR-01 ①과 실제 인덱스를 보는 T7-⑧·IR-01 ②가 막아 주므로 실질 위험은 없다. (b) IR-01 ②의 흉내는 0025가 마지막 파일이라는 가정에 기대며(0026이 생기면 순서 오류) 시험 담당이 이를 적어 두었다. (c) `update pg_index`는 시험 컨테이너 슈퍼유저 전용이라 실제 운영 DB에서는 못 쓰는 흉내이지만, 실제 끊김 뒤 상태(INVALID 인덱스·기록 없음)와 같은 상태를 만들고 시험은 일회용 컨테이너에서만 돈다.
+
+**판정**: 통과(IR-01·IR-02 재현 시험이 지적의 틀린 꼴을 실제로 가른다).
+
 ## 시험 결과
 
 구현 담당 `claude-ticket-merge-impl`(claude-opus-5-5), 2026-12-05. 시험 파일은 고치지 않았다(고정 커밋 `7450d852e`, 리뷰 반영 시험 `9e6089e9e` 그대로). 시험 이의 없음. 아래는 구현 리뷰 반영(IR-01~04) 뒤 다시 돌린 값이다.
@@ -413,6 +431,6 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 | --- | --- | --- | --- | --- |
 | plan | claude-ticket-merge-plan | claude-opus-5-5 | 2026-12-05T02:25+09:00 | 2026-12-05T02:39+09:00 |
 | test | claude-ticket-merge-test | claude-opus-5-5 | 2026-12-05T02:41+09:00 | 2026-12-05T03:27+09:00 |
-| review | claude-ticket-merge-test-review | claude-sonnet-5-5 | 2026-12-05T02:56+09:00 | 2026-12-05T03:12+09:00 |
+| review | claude-ticket-merge-test-review | claude-sonnet-5-5 | 2026-12-05T02:56+09:00 | 2026-12-05T03:46+09:00 |
 | impl | claude-ticket-merge-impl | claude-opus-5-5 | 2026-12-05T03:04+09:00 | 2026-12-05T03:36+09:00 |
 | review | claude-ticket-merge-impl-review | claude-opus-5-5 | 2026-12-05T03:14+09:00 | 2026-12-05T03:39+09:00 |
