@@ -1,0 +1,113 @@
+# 작업 계획: W2-ALERTS — 조사 수집·적재 경보 다섯과 로컬 Prometheus 경보 싣기
+
+- **무엇**: 기능 행 셋의 남은 T1(ADR-0418 재분류)을 한 묶음으로 닫는다. ① OPS-100(F-01-10, B): 조사 수집 신호 경보 남은 셋 ② LCH-240(F-04-10, B): 조사 적재 경보 둘 ③ OPS-460(F-08-12, B): 로컬 Prometheus에 경보 규칙 올리기.
+- **쉬운 말**: 부정 예매를 나중에 조사하려면 '조사용 가명'(실명 기록을 묶는 열쇠 값)이 빠짐없이 계산되고 조사 저장소에 늦지 않게 쌓여야 한다. 계산이 실패하거나 적재가 밀리면 울리는 경보를 규칙 파일에 더하고, 로컬 클러스터의 Prometheus(지표 모으는 서버)도 경보 일부를 싣게 한다.
+- **한 묶음인 까닭**: 셋 다 같은 경보 규칙 파일(`deploy/platform/observability/alerts/ops-100.yaml`)·같은 합성 시계열 시험(`test/ops-100.test.yaml`, 실행기 `tools/ci/prom-rules.mjs`)·같은 로컬 설정(`deploy/local/observability.yaml`)을 건드린다. 따로 하면 같은 파일을 세 번 엇갈려 고친다.
+- **차례**: B등급, 시험 먼저(ADR-0372): 계획 → 시험(기준 트리에서 실패) → 시험 리뷰(`Review-Of: test`) → 리뷰 반영(`Fix-By: test`) → 구현 → 기록(감독). `Batch-Order` 꼬리말은 달지 않는다.
+- **하지 않는 것**: 서비스·platform 코드와 새 지표(아래 '남김'), Envoy 통계 이름 실측, Mimir·Alertmanager·YACE 실제 배포, kind에서 실제로 싣고 `/api/v1/rules` 확인, Game Day 실행·측정, `investigation.requests` 모르는 JSON 칸 처리(소유자 결정 대기), 실제 MSK·S3·IAM, 파티션 단위 적재 지연 경보(선택이라 뺀다).
+
+## 1. 정할 것(판단)
+
+1. **`inv_ref_missing_total` SEV3에서 pay를 가르는 법**: 정본 `docs/observability.md` §5 '부정 예매 조사 수집 신호' 문단(494줄)대로 reason `KMS_ERROR`·`THROTTLED`는 모든 서비스, `NO_KEY`는 payment-svc `pay` 라벨만 빼고 받는다. `CARD_SHAPE`는 어느 쪽에도 넣지 않는다. 식은 `sum by (service)`로 모은다. `label`·`reason`은 §8 허용 라벨이 아니어서 `by`에 쓰면 `alert-check`가 막는다(그 값은 대시보드에서 본다). **함정**: 두 선택자를 `or`로 합치면 같은 service의 왼쪽 0 시계열이 오른쪽(늘어나는 NO_KEY)을 가린다. payment-svc는 reason 넷을 0으로 미리 만든다(`prom-payment-method-ref-signals.ts` 18줄). 그래서 `rate(…{reason=~"KMS_ERROR|THROTTLED|NO_KEY"}[5m]) unless inv_ref_missing_total{service="payment-svc",label="pay",reason="NO_KEY"}`처럼 빼기로 쓰거나 두 합을 더한다(꼴은 구현 몫, 시험 ⑫-2가 가린다).
+2. **NO_KEY SEV2의 'local·ci·demo 밖'**: 지표에 환경 라벨이 없다(서비스 지표의 허용 라벨은 §8, `PEAKET_ENV`는 로그 바탕 필드뿐이고, 저장소에 `env` 외부 라벨·대상 라벨 관례가 없다. 외부 라벨은 규칙 식에서 보이지 않는다). 그래서 **싣는 곳으로 가른다**: 이 경보만 새 파일 `alerts/ops-100-deployed.yaml`(PrometheusRule `ops-100-deployed`, 묶음 `ops-100-deployed`, 30초)에 두고, 파일 머리에 '운영·스테이징 Prometheus만 싣는다, local·ci·demo에는 싣지 않는다'를 적는다. 로컬 부분집합(3절)은 이 파일을 싣지 않고 시험이 그것을 본다. ci는 합성 시계열 시험만 돌려 경보를 보내지 않는다. demo·운영 배포에서 파일을 고르는 일은 INF-020 몫(남김).
+3. **KMS 요청 한도 70%의 원천**: `deploy/platform/observability/exporters/yace.yaml`은 CloudFront 두 작업뿐이고 KMS가 없다. YACE 설정은 §8 지표 출처 표와 대조하는 검사(`observability-stores.mjs --check`, V-T50 ⑥)가 있어 이 묶음에서 더하지 않는다. CloudFront 한도의 선례(`cdn_quota_utilization_ratio`, 원천 없이 이름만 정함)를 따라 이름 `kms_request_quota_utilization_ratio`(서울 리전 대칭·HMAC 공유 요청 한도 대비 초당 요청 비율 0~1, 계정·리전 하나의 값 [가정])를 정본에 적고 규칙은 그 이름을 읽는다. 식 `max(kms_request_quota_utilization_ratio) > 0.7`, `for: 5m` [가정](정본에 지속이 없어 CloudWatch 1분 값의 한 번 튐을 거른다). 한도 값은 `docs/security/secrets-and-keys.md` 146줄을 가리킨다.
+4. **'온세일 윈도우 안'**: 기존 규칙은 진행 중인 회차를 `admission_target`이 있는 회차로 본다(`rules/slo-onsale.yaml` 2층, ADR-0382 결정 2, `docs/observability.md` 386줄). 그래서 `max(inv_ingest_lag_seconds) > 300 and on() (count(admission_target) > 0)`, `for: 0m`(지표가 이미 밀린 시간이다). T−10분 앞부분은 `admission_target`이 생기기 전이면 빠진다(남김에 적는다). `topic`도 허용 라벨이 아니라 `by (topic)`을 쓰지 않는다. 토픽 하나라도 넘으면 울리고 토픽은 조사 패널 '적재'에서 본다.
+5. **`inv_event_date_missing_total` SEV3**: 정본에 임계가 없다(`docs/review/plans/F-04-10.md` §1.2 2 'SEV3 후보', ADR-0397 결정 6). 같은 조사 갈래 신호의 관례 '5분 [가정] 넘게 늘면'(494줄)과 기존 꼴(`otelcol_exporter_send_failed`: `rate(…[5m]) > 0`, `for: 5m`)을 따른다. 식 `sum(rate(inv_event_date_missing_total[5m])) > 0`, `for: 5m`.
+6. **kind**: 494줄의 '`kind` dependency'는 §5 kind 목록(432줄, `alert-check`가 읽음)에 없다. 외부 의존 선례(`payment_pg_throttled_first`)대로 `kind: cause` + 라벨 `dependency: kms`로 하고 494줄 글을 그렇게 고친다(시험 담당). 적재 경보 둘은 `kind: hygiene`(`InvCopyDropped` 선례).
+7. **지표 이름 대조(읽기만 함)**: `inv_ref_missing_total{service,label,reason}`은 identity-svc(`prom-session-signals.ts`, `relay.ts`)·trust-svc(`prom-trust-signals.ts`)·payment-svc(`prom-payment-method-ref-signals.ts`)에 있다. `inv_ingest_lag_seconds{topic}`·`inv_event_date_missing_total`은 `services/inv-ingest/src/main.ts` 72·75줄에 있다. `kms_request_quota_utilization_ratio`는 어디에도 없다(3).
+
+## 2. 경보(넣을 곳·근거)
+
+| 경보 | 식(요지) | for | severity·kind·그 밖 라벨 | 넣을 곳 | 근거 |
+| --- | --- | --- | --- | --- | --- |
+| `inv_ref_missing_rising` | 1의 식(`sum by (service)` rate 5분) `> 0` | 5m | sev3·cause·`dependency: kms` | `ops-100.yaml` 새 묶음 `ops-100-investigation` | observability §5 494줄 |
+| `payment_method_ref_no_key` | `sum by (service) (increase(inv_ref_missing_total{service="payment-svc",label="pay",reason="NO_KEY"}[5m])) > 0` | 0m | sev2·cause·`dependency: kms` | 새 파일 `ops-100-deployed.yaml` | 494줄, 268줄 표 행 |
+| `kms_request_quota_utilization_high` | `max(kms_request_quota_utilization_ratio) > 0.7` | 5m | sev3·cause·`dependency: kms` | `ops-100-investigation` | 494줄, secrets-and-keys 146줄 |
+| `inv_ingest_lag_high` | 4의 식 | 0m | sev3·hygiene | `ops-100-investigation` | forensic-replay 운영 확인 표 868줄 |
+| `inv_event_date_missing_rising` | 5의 식 | 5m | sev3·hygiene | `ops-100-investigation` | F-04-10 계획 §1.2 2, ADR-0397 |
+
+- 묶음 `ops-100-investigation`은 30초 평가, `ops-100.yaml` 끝에 둔다. 주석은 기존 꼴(summary·runbook_url·dashboard_url·description, 임계에 [가정]). 런북 전용 번호가 없어 `runbook_url`은 정본 문서(가명 둘은 `docs/security/secrets-and-keys.md`, 적재 둘은 `docs/features/forensic-replay.md`)를 가리킨다. 대시보드는 pay NO_KEY만 `/d/peaket-svc-payment-svc`, 나머지는 `/d/peaket-observability-pipeline`.
+- 경보 라벨에 원천의 `pod`·`namespace`·`label`·`reason`·`topic`이 새지 않는다(집계로 지운다).
+
+## 3. OPS-460 T1: 로컬 Prometheus 경보 싣기
+
+- **방식**: `deploy/local/observability.yaml`의 ConfigMap `prometheus-config` **같은 키 `rules.yaml`**에 묶음 `peaket-local-alerts`(interval 30s)를 더한다. `prometheus.yml`의 `rule_files`는 그대로다(`tools/ci/f09-8-t3.test.mjs` RULE ①이 `['/etc/prometheus/rules.yaml']`만 받고, RULE ②는 기록 규칙만 대조하므로 둘 다 그대로 통과). `tools/local/`은 고치지 않는다.
+- **싣는 경보(L 목록, 열)**: 로컬 무대 서비스가 원본에서 실제로 내는 지표만 읽는 `ops-100.yaml` 경보. `payment_pg_throttled_first`·`queue_admit_before_turn`·`admission_budget_reduction_executed`·`payment_result_pull_used`·`payment_result_pull_failed`·`consumer_held_events_trade`·`consumer_held_events_other`·`rt_degraded`·`rt_trade_gap_events`·`inv_ref_missing_rising`. 원천이 없는 경보(YACE·백업·인증서·스캐너 등)와 로컬에 없는 워크로드(inv-ingest·evidence-collector)의 경보, `ops-100-deployed.yaml`, 기록 규칙이 로컬에 없는 SLO 경보, 다른 경보 파일은 싣지 않는다.
+- **원천 일치**: 로컬 경보마다 `alert`·`expr`·`for`·`labels`·`annotations`가 원천과 글자까지 같아야 한다(RULE ②의 기록 규칙 대조와 같은 꼴). 정적 시험 + promtool `check rules`·합성 시계열 하나로 끝내고 kind에 실제로 싣지 않는다.
+
+## 4. 시험 ID와 시험 계획
+
+- ID: OPS-100 → **V-T52 ⑫**, LCH-240 → **V-T52 ⑬**(같은 규칙 파일), 정적 검사 → 기존 **V-T52 ⑪** 고침, OPS-460 → 새 ID **V-T55 ①~④**(저장소에 V-T55가 없음을 확인함). 시험 이름 앞머리에 ID·세부 번호를 단다.
+- 합성 시계열: 입력 15초·평가 30초(`docs/verification.md` §2.7), 원천에 `namespace`·`pod`를 달아 라벨이 새면 실패하게 한다. 경보는 `exp_alerts` 라벨을 정확히 맞춘다.
+
+| ID | 사례(경계) | 기대 |
+| --- | --- | --- |
+| V-T52 ⑫-1 | identity-svc `contact` KMS_ERROR가 15초마다 늘어 5분 직전·직후 평가, 4분만 늘고 멈춤 | 5분 지속 뒤에만 sev3 `inv_ref_missing_rising{service="identity-svc"}`, 4분만은 울리지 않음 |
+| V-T52 ⑫-2 | trust-svc KMS_ERROR 시계열은 0으로 있고 NO_KEY만 늘어남 | 울림(`or` 가림 함정) |
+| V-T52 ⑫-3 | payment-svc `pay` NO_KEY 한 번 늘어남 | sev2 `payment_method_ref_no_key{service="payment-svc"}`는 바로, sev3는 울리지 않음 |
+| V-T52 ⑫-4 | `pay` KMS_ERROR·THROTTLED 늘어남 / CARD_SHAPE만 늘어남 | 앞은 sev3만(sev2 아님), 뒤는 둘 다 울리지 않음 |
+| V-T52 ⑫-5 | KMS 비율 0.69 지속, 0.71 4분, 0.71 6분 | 0.71 6분만 sev3 |
+| V-T52 ⑬-1 | 지연 299·301초 × `admission_target` 있음·없음, 토픽 둘 중 하나만 301 | 301이고 회차가 있을 때만 sev3 하나 |
+| V-T52 ⑬-2 | 날짜 없음이 4분만 늘어남 / 6분 늘어남 / 늘지 않음 | 6분만 sev3 |
+| V-T52 ⑪ | 정적: 묶음 아홉(새 `ops-100-investigation`)·경보 38개, 새 파일 묶음 하나·경보 하나, 새 경보 다섯의 severity·kind·for·임계 조각 | 실제 파일 통과 |
+| V-T55 ① | `rules.yaml`에 `peaket-local-alerts`(30s)가 있고 경보가 L 목록과 같다 | 같음 |
+| V-T55 ② | 로컬 경보마다 원천과 대조 | 다섯 칸 모두 같음 |
+| V-T55 ③ | `ops-100-deployed.yaml`의 경보가 로컬에 없고 `rule_files`가 그대로다 | 없음·그대로 |
+| V-T55 ④ | 로컬 `rules.yaml`을 꺼내 promtool `check rules`, 합성 시계열로 identity KMS_ERROR 6분·pay NO_KEY | 검사 통과, `inv_ref_missing_rising`만 울리고 pay NO_KEY는 로컬에서 아무 경보도 없음 |
+
+- 파일: ⑫⑬은 `test/ops-100.test.yaml`(rule_files에 `ops-100-deployed.yaml`을 더함)과 `test/ops-100.test.mjs`(시험 둘), ⑪은 `tools/ci/alert-rules.test.mjs`, V-T55는 새 `deploy/platform/observability/test/local-alerts.test.mjs`(④의 시험 yaml은 임시 저장소에만 만든다. `test/`에 `.test.yaml`을 두면 실행기가 저장소 규칙으로 돌린다). 시험 먼저 `.claude/skills/peaket-test-antipatterns/SKILL.md`를 읽는다.
+- 실행: `node --test deploy/platform/observability/test/ops-100.test.mjs deploy/platform/observability/test/local-alerts.test.mjs tools/ci/alert-rules.test.mjs`(Docker 잠금 필요).
+- **정본 글(시험 담당이 시험 전에 고친다)**: `docs/verification.md` V-T52 행에 ⑫⑬, 새 V-T55 행(V-T54 뒤). `docs/observability.md` 494줄(kind·이름·KMS 비율 이름·운영 전용 파일), 560줄 'OPS-100 규칙'(새 묶음·파일·이름), §1 '관측 저장소 설정 원천과 로컬 확인'에 로컬 경보 부분집합 한 문장. `docs/features/forensic-replay.md` 868줄 행에 경보 이름·`admission_target`, 날짜 없음 행 하나. 정본 값은 옮기지 않고 위치를 가리킨다.
+
+## 5. 바뀔 파일
+
+| 파일 | 역할 | 내용 |
+| --- | --- | --- |
+| `docs/review/plans/W2-ALERTS.md` | plan(이후 각자 절) | 이 계획 |
+| `docs/verification.md`, `docs/observability.md`, `docs/features/forensic-replay.md` | test | 4절 정본 글 |
+| `deploy/platform/observability/test/ops-100.test.yaml`·`ops-100.test.mjs` | test | ⑫⑬ |
+| `tools/ci/alert-rules.test.mjs` | test | ⑪ 묶음·개수·새 행 |
+| `deploy/platform/observability/test/local-alerts.test.mjs`(새) | test | V-T55 |
+| `deploy/platform/observability/alerts/ops-100.yaml` | impl | `ops-100-investigation` 경보 넷 |
+| `deploy/platform/observability/alerts/ops-100-deployed.yaml`(새) | impl | pay NO_KEY SEV2 |
+| `deploy/local/observability.yaml` | impl | `rules.yaml` 키에 `peaket-local-alerts`, 주석 |
+
+## 6. 게이트(구현 담당, 저장소 뿌리)
+
+1. Docker 잠금 뒤 `node tools/ci/prom-rules.mjs check`, `node tools/ci/prom-rules.mjs test`, `node --test "deploy/platform/observability/test/*.test.mjs"`
+2. `node tools/ci/alert-check.mjs`, `node tools/ci/observability-config.mjs --check`
+3. `node --test tools/ci/alert-rules.test.mjs tools/ci/alert-check.test.mjs tools/ci/prom-rules.test.mjs tools/ci/f09-8-t3.test.mjs tools/local/observability.test.mjs`
+4. `python -X utf8 tools/doc-check/check_all.py`
+5. `pnpm exec eslint deploy/platform/observability/test/local-alerts.test.mjs deploy/platform/observability/test/ops-100.test.mjs tools/ci/alert-rules.test.mjs`(뿌리 ESLint가 그 경로를 안 보면 그 사실만 적는다)
+
+## 실패 확인
+
+(시험 담당이 채운다: 기준 트리에서 돌린 명령·시험 수·실패 수·까닭 한 줄)
+
+## 리뷰
+
+### 시험 리뷰
+
+(리뷰 담당이 채운다)
+
+## 감독에게
+
+1. BUILD_ORDER 기능 행 시험 칸에 더한다: F-01-10 `V-T52 ⑫`(판정 칸 ①~⑫), F-04-10 `V-T52 ⑬`, F-08-12 `V-T55 ①, V-T55 ②, V-T55 ③, V-T55 ④`. 그 뒤 `node tools/ci/ledger.mjs --scope "V-T52 ⑪, V-T52 ⑫, V-T52 ⑬, V-T55"`. `docs/release/v1-scope.md`·`.json`은 세 행 모두 frozen-local 그대로라 고칠 것이 없다. 단계 줄 OPS-100·LCH-240·OPS-460의 T1 몫과 PROGRESS를 기록 때 고친다.
+2. `docs/review/plans/F-08-12.md` 37·67줄의 감독 결정(2026-11-27 '로컬 경보 규칙을 만들지 않는다')은 ADR-0418 OPS-460 T1로 넘어섰다. 그 계획의 G-21·G-23·G-31 `stageReady`·`판정 못 함`은 이 묶음에서 바꾸지 않는다(T2 몫).
+3. kind를 `dependency`에서 `cause`+`dependency: kms`로 고치는 것(1의 6)과 `topic`을 허용 라벨에 넣지 않은 것(1의 4)은 정본 안 맞춤이라 ADR 없이 간다. `topic`을 허용 라벨에 넣어 토픽별 경보로 하려면 ADR-0433이 필요하다.
+4. `ops-100.yaml` 머리 주석의 'freeze/lane1-F-01-10 가지에만 둔다'는 develop에 있는 지금과 어긋난다. 구현 담당이 새 묶음을 더할 때 그 줄만 바로잡아도 된다.
+
+## 남김
+
+- KMS 비율의 실제 원천: YACE `AWS/Usage` `CallCount`(KMS 대칭·HMAC 작업) 수집 작업, 한도로 나누는 기록 규칙, §8 지표 출처 표 행과 `observability-stores` 검사(INF-020).
+- 494줄의 `CARD_SHAPE` 1% SEV3 경보(이번 셋 밖, 다음 OPS-100 꼬리 후보).
+- demo·스테이징·운영 Prometheus가 `ops-100-deployed.yaml`을 고르는 배포 연결(INF-020), 실제 Mimir·Alertmanager·YACE 배포, Envoy 통계 실측.
+- 파티션 단위 적재 지연 경보, inv-ingest가 멈춰 지표가 없어질 때의 경보(정본 없음), 온세일 T−10분 앞부분 덮기.
+- 로컬 kind에 실제로 싣고 `/api/v1/rules`·`ALERTS` 확인, Game Day 14종 실행(OPS-460 T2), 다른 경보 파일(notify·realtime-gw·access-log·access-review·argo-rollouts)과 SLO 경보의 로컬 싣기.
+- `investigation.requests` 모르는 JSON 칸 처리(소유자 결정 대기), 실제 MSK·S3·IAM.
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | claude-w2alerts-plan-7c1e | claude-opus-5-5 | 2026-12-05T05:12+09:00 | 2026-12-05T05:45+09:00 |
