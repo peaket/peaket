@@ -63,7 +63,8 @@ test('R-T31 ⑬ ② 같은 회차·PAYER·lockActive 참 항목이 있을 때만
   // 맞는 항목이 섞여 있으면 그 항목의 잠금 기한을 고른다(여럿이면 첫 항목)
   const hit = { items: [...noise, appeal({}), appeal({ caseId: 'c0ffee00-0000-7000-8000-000000000005', lockExpiresAt: '2026-12-23T00:00:00.000Z' })], nextCursor: null };
   assert.deepEqual(checkoutFraudLockFrom(hit, EVENT), { lockExpiresAt: EXPIRES });
-  assert.equal(checkoutFraudLockFrom(hit, OTHER_EVENT), undefined);
+  // 회차마다 그 회차 항목을 고른다(noise의 다른 회차 PAYER·lockActive 항목)
+  assert.deepEqual(checkoutFraudLockFrom(hit, OTHER_EVENT), { lockExpiresAt: '2026-12-21T00:00:00.000Z' });
   // 안내 글은 d5 §5.11 warning 상자 문장 그대로(날짜 자리만 바뀐다)
   assert.equal(
     checkoutLockWarning('12월 19일 10:00'),
