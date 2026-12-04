@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { CLUSTER } from '../cluster.mjs';
-import { accessToken, admissionToken, echoed, edge, loadContract, upgrade, upgradeEchoed, waitLogLine } from './gateway-client.mjs';
+import { accessLog, accessToken, admissionToken, echoed, edge, loadContract, upgrade, upgradeEchoed, waitLogLine } from './gateway-client.mjs';
 
 // ---- 정본 값 ----
 /** 팬 화면 출처(ADR-0429 결정 3 wsOrigin, ASVS seat-hold 4.4.2) */
@@ -120,6 +120,19 @@ const flipSignature = (t) => {
   const i = 10;
   return `${h}.${p}.${s.slice(0, i)}${s[i] === 'A' ? 'B' : 'A'}${s.slice(i + 1)}`;
 };
+/**
+ * 값 하나가 든 접근 로그 줄이 count개 이상 보일 때까지 기다려 모두 돌려준다(조건으로 기다린다. 줄은 연결이 끝날 때 몇 초 늦게 남으므로,
+ * 첫 줄에서 멈추면 늦은 줄이 검사를 빠져나간다, 리뷰 RV-08)
+ */
+async function waitLogLines(gw, marker, count, { timeoutMs = 30_000 } = {}) {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    const lines = (await accessLog(c, gw)).filter((l) => Object.values(l).some((v) => typeof v === 'string' && v.includes(marker)));
+    if (lines.length >= count) return lines;
+    if (Date.now() > until) throw new Error(`${gw}: ${marker}가 든 접근 로그 줄이 ${timeoutMs}ms 안에 ${count}개가 되지 않았다(${lines.length}개)`);
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}
 /** 접근 로그 줄에 그 토큰의 글(통째·서명 마디·본문 마디)과 하위 프로토콜 앞말이 없다 */
 function assertNoTokenInLine(line, token, label) {
   const text = JSON.stringify(line);
@@ -214,14 +227,27 @@ test('S-T44 ③ [ASVS v5.0.0-4.4.3] 입장 토큰 없음·하위 프로토콜 �
     [{ adm: admission(E, { key: 'expired' }) }, '끝 시각이 지난 옛 키'],
     [{ protocol: SEATS_PROTOCOL, extra: { 'x-admission-token': good } }, 'X-Admission-Token에만 맞는 토큰'],
   ];
-  for (const [o, label] of cases) assertInvalid((await connect(E, o)).res, label);
+  /** 이 시험이 실어 보낸 입장 토큰 전부(하위 프로토콜의 peaket.auth. 값과 X-Admission-Token) */
+  const sent = new Set();
+  for (const [o, label] of cases) {
+    const r = await connect(E, o);
+    for (const p of [r.proto].flat()) for (const m of String(p ?? '').matchAll(/peaket\.auth\.([^,\s]+)/g)) if (m[1].split('.').length === 3) sent.add(m[1]);
+    if (typeof o.extra?.['x-admission-token'] === 'string') sent.add(o.extra['x-admission-token']);
+    assertInvalid(r.res, label);
+  }
   // 대조군: 같은 회차·같은 손님 꼴의 맞는 토큰은 101(위 401이 토큰 탓이다)
   const ok = await connect(E, { adm: good });
   assertOpened(ok.res, { proto: ok.proto, event: E }, '대조군');
-  // 접근 로그: 401 줄이 있고 어느 줄에도 실어 보낸 토큰 글이 없다
-  const lines = await waitLogLine(c, 'gw-fan', streamPath(E));
-  assert.ok(lines.some((l) => String(l.status) === '401'), `접근 로그의 401 줄: ${JSON.stringify(lines.map((l) => l.status))}`);
-  for (const l of lines) for (const t of [good, flipSignature(good)]) assertNoTokenInLine(l, t, `${l.status} 줄`);
+  sent.add(good);
+  assert.ok(sent.size >= 7, `실어 보낸 토큰을 ${sent.size}개만 모았다`);
+  // 접근 로그: 연결마다 한 줄(401 열한 개 + 대조군 101 하나)이 모두 남을 때까지 기다린 뒤, 모든 줄에 실어 보낸 토큰 글이 없다(늦게 남는 줄이 검사를 빠져나가지 않게, 리뷰 RV-08)
+  const lines = await waitLogLines('gw-fan', streamPath(E), cases.length + 1);
+  assert.deepEqual(
+    lines.map((l) => String(l.status)).sort(),
+    [...Array(cases.length).fill('401'), '101'].sort(),
+    '접근 로그 줄의 상태(연결마다 한 줄)',
+  );
+  for (const l of lines) for (const t of sent) assertNoTokenInLine(l, t, `${l.status} 줄`);
 });
 
 /** kind 노드 시계 − 이 PC 시계(밀리초)와 그 불확실성. 프록시는 노드와 같은 시계를 쓴다(docker exec 왕복의 가운데로 잰다, 세 번 가운데 왕복이 가장 짧은 것) */

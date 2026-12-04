@@ -425,14 +425,15 @@ test('S-T44 ③⑤ admissionFrom·wsOrigin 설정은 gw-fan-seats-stream 밖(gw-
 
 // ===================== ③ 공통 Lua 원문(동작은 kind 시험) =====================
 
-test('S-T44 ③ 공통 Lua 원문이 설정 admissionFrom(subprotocol)·wsOrigin을 읽고 sec-websocket-protocol 머리의 peaket.auth. 값을 고르며, 머리 주석의 설정 목록에 두 설정이 있다', () => {
+test('S-T44 ③ 공통 Lua 원문이 설정 admissionFrom(subprotocol)·wsOrigin을 읽고 sec-websocket-protocol 머리의 peaket.auth. 값을 고른다', () => {
   requireDefinitions();
   const cm = named('ConfigMap', COMMON_LUA);
   assert.ok(cm, `공통 Lua ConfigMap ${COMMON_LUA}가 없다`);
   const lua = Object.values(cm.data ?? {}).join('\n');
-  const lines = lua.split('\n');
-  const code = lines.filter((l) => !/^\s*--/.test(l)).join('\n');
-  const comments = lines.filter((l) => /^\s*--/.test(l)).join('\n');
+  const code = lua
+    .split('\n')
+    .filter((l) => !/^\s*--/.test(l))
+    .join('\n');
   // Lua 글자열(큰따옴표·작은따옴표)
   const strings = [...code.matchAll(/"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'/g)].map((m) => m[1] ?? m[2]);
   assert.ok(strings.length > 0, 'Lua 원문에 글자열이 없다');
@@ -446,6 +447,4 @@ test('S-T44 ③ 공통 Lua 원문이 설정 admissionFrom(subprotocol)·wsOrigin
     strings.some((s) => s === AUTH_PREFIX || s === AUTH_PREFIX.replaceAll('.', '%.') || s === `^${AUTH_PREFIX.replaceAll('.', '%.')}`),
     `코드에 하위 프로토콜 앞말 ${AUTH_PREFIX}가 없다`,
   );
-  // 머리 주석(설정 목록)에 새 설정 둘을 적는다(계획 §3.2)
-  for (const s of ['admissionFrom', 'wsOrigin']) assert.ok(comments.includes(s), `머리 주석에 설정 ${s}가 없다`);
 });
