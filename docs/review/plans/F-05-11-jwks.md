@@ -51,6 +51,7 @@
 | test | claude-wave3-ticket-F-05-11-jwks-test | claude-sonnet-5-5 | 2026-12-05T08:17+09:00 | 2026-12-05T08:17+09:00 |
 | review | claude-wave3-ticket-F-05-11-jwks-test-review | claude-sonnet-5-5 | 2026-12-05T08:17+09:00 | 2026-12-05T08:18+09:00 |
 | impl | claude-wave3-ticket-F-05-11-jwks-impl | claude-sonnet-5-5 | 2026-12-05T08:18+09:00 | 2026-12-05T08:22+09:00 |
+| review | claude-wave3-ticket-F-05-11-jwks-impl-review | claude-sonnet-5-5 | 2026-12-05T08:22+09:00 | 2026-12-05T08:22+09:00 |
 
 ## 시험 결과
 
@@ -76,3 +77,15 @@ corepack pnpm exec turbo run typecheck --filter=@peaket/ticket-svc
 | TR-03 | 정보 | 전체 | PEAKET_ENV 오타(`production`·`PROD`)를 운영으로 본다는 계획 4절 내용은 시험이 없다. `isTestEnv`를 안 바꾸므로 이번 묶음 범위 밖이다. |
 
 ### 구현 리뷰
+
+판정: **합쳐도 됨**. 구현 커밋 e45a1804e는 config.ts 두 줄(주석 포함)뿐이고, `test/config.test.ts`를 직접 돌려 11개 모두 통과를 확인했다.
+
+- 수용 기준: ①② 운영(prod·staging)에서 JWKS가 없거나 공백이면 `!test && !hasJwks`로 던진다(hasJwks가 trim을 본다). ③ 시험 환경 판정은 기존 `isTestEnv`(없음·local·ci·demo) 그대로고 JWKS 없이 읽히며 반환에 주소가 빠진다. ④ 반환값은 `identityFanJwksUrl.trim()`·`identityIssuer.trim()`이라 공백 자른 값이 실리고, JWKS만 있고 ISSUER가 없으면 기존 문구로 던진다.
+- 검사 차례: JWKS 검사가 ISSUER 검사보다 앞이다(둘 다 없으면 JWKS 문구가 먼저). 시험 리뷰 TR-01의 우려는 구현이 맞아 해소됐다.
+- 시작 경로: `start.ts` 123행이 `loadTicketServiceConfig(env)`를 부르고 160~170행이 `config.identityFanJwksUrl`로 `JwksFanReauthGate`를 만든다. 주석대로 빈 대역은 시험 환경에서만 생긴다. purchase-svc는 `fanReauthGateFromEnv`가 같은 뜻으로 던지는 구조라 방향이 같다.
+- 다른 호출자·배포 값: 호출자는 start.ts와 `scanner-origin.test.ts`(ci 환경)뿐이라 영향이 없다. `deploy/envs/local/demo/ticket-svc.yaml`은 PEAKET_ENV가 local이라 시험 환경이고 깨지지 않는다. staging·prod 값 파일은 아직 없어 영향이 없다.
+- 오류 문구: 환경 변수 이름과 설명만 실리고 값은 실리지 않는다.
+
+| ID | 심각도 | 위치 | 내용·제안 |
+| --- | --- | --- | --- |
+| IR-01 | 정보(막지 않음) | 계획 담당 표·시험 결과 | 범위 밖. staging·prod 값 파일이 생기는 묶음에서 PEAKET_IDENTITY_FAN_JWKS_URL·PEAKET_IDENTITY_ISSUER 둘 다 넣도록 이어서 확인할 것. 시험 리뷰 TR-02·03도 그대로 범위 밖이다. |
