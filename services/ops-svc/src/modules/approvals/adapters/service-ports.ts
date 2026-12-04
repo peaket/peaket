@@ -8,6 +8,8 @@ import type { ApprovalLifecycleTargets, ApprovalLifecycleExecutors, ApprovalNoti
 import type { LifecycleKind } from '../domain/approval-lifecycle.js';
 
 const OPTIONS: protoLoader.Options = { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true };
+/** 주문 근거로 판정하는 승인 업무의 '대상 바뀜' 주문 상태(ADR-0423 결정 3, transfer-refund §7.2 '대상이 실제로 바뀐 경우') */
+const TARGET_CHANGED_ORDER_STATUSES: readonly string[] = ['REFUNDED', 'CANCELED', 'CANCELLED'];
 type Unary = (req: object, md: grpc.Metadata, opts: grpc.CallOptions, cb: (e: grpc.ServiceError | null, v?: Record<string, unknown>) => void) => grpc.ClientUnaryCall;
 const atOf = (v: unknown): number | undefined => {
   const r = (v ?? {}) as Record<string, unknown>;
@@ -117,7 +119,8 @@ export class HttpApprovalLifecyclePorts implements ApprovalLifecycleTargets, App
     }
     const body = await this.#get(`/internal/v1/orders/${targetRef}/approval-basis`);
     const status = typeof body?.orderStatus === 'string' ? body.orderStatus : '';
-    return ['REFUNDED', 'CANCELED', 'CANCELLED', 'EXPIRED'].includes(status) ? 'TARGET_CHANGED' : 'OK';
+    // 대상 바뀜은 환급·취소로 끝난 주문만이다. FAILED·EXPIRED·COMPENSATED는 요청 때와 같은 닫힌 상태라 바뀐 것이 아니다(ADR-0423 결정 3)
+    return TARGET_CHANGED_ORDER_STATUSES.includes(status) ? 'TARGET_CHANGED' : 'OK';
   }
 
   async refund(i: { approvalId: string; kind: string; targetRef: string; orderIds?: readonly string[]; amount: number; reasonText: string }) {

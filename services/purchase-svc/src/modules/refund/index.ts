@@ -24,6 +24,8 @@ export {
   RefundAccountRejected,
   RefundAccountRequiredAgain,
   ReauthRequired,
+  orderItemRefundKey,
+  refundKeyOf,
   refundRetryDelayMs,
   type CancellationOrderView,
   type CancellationReason,
@@ -39,6 +41,7 @@ export {
   type TicketCancelOutcome,
 } from './domain/cancellation.js';
 export type {
+  ApprovalCompensations,
   CancellationConfigs,
   CancellationOrders,
   CompensationCaseNotice,

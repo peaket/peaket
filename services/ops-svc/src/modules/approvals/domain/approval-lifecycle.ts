@@ -110,7 +110,19 @@ export const approverRolesOf = (kind: LifecycleKind, requiredApprovals: number):
   return base;
 };
 
-export const canRequestKind = (kind: LifecycleKind, actorRole: string): boolean => REQUESTER_ROLES[kind].includes(actorRole);
+/**
+ * 승인 업무를 만든 길. CASE_ACTION은 CS 처리함 건의 처리 행동(POST /v1/ops/cases/{caseId}/system-refund·cancellation-decision)이다.
+ * 그 경로는 cs_lead만 부르므로(openapi x-peaket-roles) 시스템 잘못 환불의 요청 역할에 cs_lead를 더하고 요청 역할은 실제 역할로 남긴다(ADR-0423 결정 4)
+ */
+export type LifecycleRequestOrigin = 'CASE_ACTION';
+
+/** 건 경로에서 시스템 잘못 환불을 요청할 수 있는 역할(일반 경로 §3.2 cs_agent에 더한다, ADR-0423 결정 4) */
+const CASE_ACTION_REQUESTER_ROLES: Partial<Record<LifecycleKind, readonly string[]>> = {
+  SYSTEM_FAULT_REFUND: ['cs_lead'],
+};
+
+export const canRequestKind = (kind: LifecycleKind, actorRole: string, origin?: LifecycleRequestOrigin): boolean =>
+  REQUESTER_ROLES[kind].includes(actorRole) || (origin === 'CASE_ACTION' && (CASE_ACTION_REQUESTER_ROLES[kind] ?? []).includes(actorRole));
 
 export const isLifecycleKind = (kind: string): kind is LifecycleKind => (LIFECYCLE_KINDS as readonly string[]).includes(kind);
 

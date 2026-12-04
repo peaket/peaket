@@ -34,6 +34,16 @@ export interface ApprovalEntryRecords {
   hasEntry(ticketId: string): Promise<boolean>;
 }
 
+/**
+ * 발권 전(APPROVED) 주문의 시스템 잘못 환불이 쓰는 보상 저장소(ADR-0423 결정 7, payment §2 '승인 뒤 발권'·T20).
+ * booking 보상 저장소(CompensationJobs)의 start·get과 같은 모양이라 운영은 DrizzleCompensation을 그대로 꽂는다.
+ * start는 발권 큐 행을 잠그고 지운 뒤 주문이 APPROVED일 때만 STARTED 행을 만들고(주문 ID로 멱등), get은 그 주문의 보상 행이다
+ */
+export interface ApprovalCompensations {
+  start(input: { readonly orderId: string; readonly reason: string; readonly nowMs: number }): Promise<{ readonly status: 'CREATED' | 'EXISTS' | 'NOT_APPROVED' }>;
+  get(orderId: string): Promise<{ readonly status: string; readonly reason: string } | undefined>;
+}
+
 /** ticket-svc TicketService.CancelTickets(티켓 행 잠금 안에서 결제자·보유자·양도·공연 시작을 본다) */
 export interface TicketCancellations {
   cancel(q: {

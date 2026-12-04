@@ -10,7 +10,7 @@ import { EventRefundService } from './application/event-refund-service.js';
 import { QuoteCancellation } from './application/quote-cancellation.js';
 import { RequestRefundAccount } from './application/request-refund-account.js';
 import { GetCancellationDetail } from './application/get-cancellation-detail.js';
-import { REAUTH_GATE, type CancellationOrders, type CancellationWrites, type CompensationCaseNotice, type CompensationStore, type CompensationTransfer, type ApprovalEntryRecords, type EventCancellationLookup, type PaymentCancellations, type PaymentMethodLookup, type ReauthGate, type RefundAccountWrites, type SeatReturns, type TicketCancellations } from './domain/ports.js';
+import { REAUTH_GATE, type ApprovalCompensations, type CancellationOrders, type CancellationWrites, type CompensationCaseNotice, type CompensationStore, type CompensationTransfer, type ApprovalEntryRecords, type EventCancellationLookup, type PaymentCancellations, type PaymentMethodLookup, type ReauthGate, type RefundAccountWrites, type SeatReturns, type TicketCancellations } from './domain/ports.js';
 import type { BusinessCalendar } from './domain/refund-policy.js';
 import { CancellationAccountController, CompensationController } from './inbound/compensation.controller.js';
 import { EventRefundController } from './inbound/event-refund.controller.js';
@@ -46,6 +46,11 @@ export interface RefundModuleDeps {
   compensationSignals?: { readonly inc: (result: 'account_pending' | 'requested' | 'paid' | 'failed' | 'unavailable') => void };
   /** 입장 기록 확인(F-06-3 미성년 계약 취소). 없으면 확인하지 않는다 */
   entryRecords?: ApprovalEntryRecords;
+  /**
+   * 발권 전(APPROVED) 주문의 시스템 잘못 환불이 시작하는 보상(ADR-0423 결정 7). 운영은 booking DrizzleCompensation이다.
+   * 없으면 그 주문의 승인 환급 실행은 409다
+   */
+  approvalCompensations?: ApprovalCompensations;
 }
 
 @Module({})
@@ -85,7 +90,15 @@ export class RefundModule {
       },
       {
         provide: ApprovalRefunds,
-        useFactory: (clock: Clock) => new ApprovalRefunds({ orders: deps.orders, writes: deps.writes, tickets: deps.tickets, payments: deps.payments, clock, ...(deps.entryRecords ? { entryRecords: deps.entryRecords } : {}) }),
+        useFactory: (clock: Clock) => new ApprovalRefunds({
+            orders: deps.orders,
+            writes: deps.writes,
+            tickets: deps.tickets,
+            payments: deps.payments,
+            clock,
+            ...(deps.entryRecords ? { entryRecords: deps.entryRecords } : {}),
+            ...(deps.approvalCompensations ? { compensations: deps.approvalCompensations } : {}),
+          }),
         inject: [CLOCK],
       },
       ...(deps.eventRefund ? [{ provide: EventRefundService, useValue: deps.eventRefund }] : []),

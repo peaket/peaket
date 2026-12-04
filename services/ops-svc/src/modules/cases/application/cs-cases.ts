@@ -220,10 +220,11 @@ export class CsCases {
   }
 
   /**
-   * 시스템이 건을 해결로 닫는다(실패한 승인 업무의 다시 실행 성공, ADR-0364 결정 6. F-06-7 이의 결정도 쓴다).
+   * 시스템이 건을 해결로 닫는다(실패한 승인 업무의 다시 실행 성공, ADR-0364 결정 6. F-06-7 이의 결정·건 처리 행동도 쓴다).
+   * 해결 시각을 주지 않으면 주입한 시계의 지금이다(건 처리 행동, PRF-175-FIX 시험 이의 7).
    * 이미 해결됐거나 없으면 undefined. 판이 겨루면 한 번 다시 읽어 시도한다
    */
-  async resolveAsSystem(caseId: string, resultNote: string, nowMs: number, actorRef = 'system'): Promise<CsCase | undefined> {
+  async resolveAsSystem(caseId: string, resultNote: string, nowMs: number = this.d.clock.now(), actorRef = 'system'): Promise<CsCase | undefined> {
     for (let attempt = 0; attempt < 2; attempt++) {
       const c = await this.d.store.find(caseId);
       if (!c || c.status === 'RESOLVED') return undefined;

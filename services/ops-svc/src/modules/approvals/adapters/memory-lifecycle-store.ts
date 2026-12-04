@@ -30,7 +30,14 @@ export class MemoryApprovalLifecycleStore implements ApprovalLifecycleStore {
     this.#lastNow = nowMs;
   }
 
+  /**
+   * 같은 승인 ID가 이미 있으면 운영 저장소(Drizzle, approval_request 기본 키)와 같은 모양으로 던지고 처음 행을 그대로 둔다
+   * (PostgreSQL 23505·제약 approval_request_pkey, ADR-0423 결정 1). 건에서 고정한 승인 ID의 겨룬 저장을 유스케이스가 409로 바꾼다
+   */
   async insert(record: ApprovalLifecycleRecord, audit?: AuditRecord): Promise<void> {
+    if (this.rows.has(record.approvalId)) {
+      throw Object.assign(new Error('duplicate key value violates unique constraint "approval_request_pkey"'), { code: '23505', constraint: 'approval_request_pkey' });
+    }
     this.rows.set(record.approvalId, { ...record, approvals: [...record.approvals] });
     if (audit) await this.audit?.append(audit);
   }

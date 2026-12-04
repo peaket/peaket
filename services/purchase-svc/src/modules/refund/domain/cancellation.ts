@@ -1,4 +1,5 @@
 // 예매 취소 Saga의 값·결과(docs/features/transfer-refund.md §3.1·§4·§5, docs/features/payment.md §4.1, POL-032·POL-038, BUILD_ORDER GAT-080).
+import { createHash } from 'node:crypto';
 
 /** order_cancellation.reason. GAT-080은 팬 취소(USER)와 부정 예매 취소(FRAUD)를 먼저 구현한다 */
 export const CANCELLATION_REASONS = [
@@ -142,6 +143,27 @@ export interface CancellationOrderView {
   readonly entryRecorded?: boolean;
   /** 발권 세대(무효화할 세대, purchase_order.payment_event_seq). 없으면 0(모든 세대) */
   readonly issueGeneration?: number;
+  /** 주문 항목 줄 번호(order_item.line_no, 1부터). 티켓 없는 항목의 환급 행 열쇠를 만든다(ADR-0423 결정 2). 옛 대역은 비어 있을 수 있다 */
+  readonly lineNo?: number;
+}
+
+/**
+ * 티켓이 없는 주문 항목(닫힌 주문·결제 뒤 미발권)의 승인 환급 행 열쇠(ADR-0423 결정 2):
+ * UUID 버전 8(SHA-256('order-item-refund:' + 주문 ID + ':' + 줄 번호)의 앞 16바이트, RFC 9562 §5.8).
+ * order_cancellation.ticket_id에 쓰고, 남은 환급액과 같은 항목 중복 환급 막기가 티켓 ID 대신 이 값으로 항목을 맞춘다
+ */
+export function orderItemRefundKey(orderId: string, lineNo: number): string {
+  const b = Buffer.from(createHash('sha256').update(`order-item-refund:${orderId}:${lineNo}`).digest().subarray(0, 16));
+  b[6] = (b[6]! & 0x0f) | 0x80;
+  b[8] = (b[8]! & 0x3f) | 0x80;
+  const h = b.toString('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+/** 주문 항목의 환급 행 열쇠: 티켓이 있으면 그 티켓 ID, 없으면 항목 열쇠. 줄 번호도 모르면 빈 글이다(옛 대역) */
+export function refundKeyOf(o: Pick<CancellationOrderView, 'orderId' | 'ticketId' | 'lineNo'>): string {
+  if (o.ticketId.length > 0) return o.ticketId;
+  return o.lineNo === undefined ? '' : orderItemRefundKey(o.orderId, o.lineNo);
 }
 
 /** 티켓 취소 포트 결과(ticket.proto CancelTicketResult와 같은 뜻) */

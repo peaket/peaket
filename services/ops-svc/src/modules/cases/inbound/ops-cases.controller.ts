@@ -14,6 +14,7 @@ import { CsCases } from '../application/cs-cases.js';
 import { CaseReplies } from '../application/case-replies.js';
 import { ApprovalLifecycle } from '../../approvals/index.js';
 import { DECIDE_VERIFICATION_APPEAL, VerificationAppealDecision } from '../application/verification-appeal-decision.js';
+import { caseActionApprovalId } from '../domain/case-action-approval.js';
 import { CS_CASE_STATUSES } from '../domain/cs-case.js';
 import { TICKET_ISSUE_REQUEUE, type TicketIssueRequeue, type TicketIssueRequeueResult } from '../domain/ticket-reissue.js';
 
@@ -50,6 +51,9 @@ const SystemRefundBody = z.object({ reason: z.string().min(1).max(2_000) }).stri
 const CaseReplyBody = z.object({ kind: z.enum(['ANSWER', 'PROGRESS']), body: z.string().max(8_000) }).strict();
 
 const etagOf = (version: number): string => `"${version}"`;
+const alreadyResolved = (): ProblemError => new ProblemError({ type: 'case-already-resolved', status: 409, title: '이미 해결한 건입니다' });
+/** 건에서 고정한 승인 ID의 저장이 이미 있는 같은 ID와 부딪혔다(승인 수명주기의 409 approval-conflict, ADR-0423 결정 1) */
+const isApprovalConflict = (e: unknown): boolean => e instanceof ProblemError && e.slug === 'approval-conflict';
 const actorOf = (me: Principal) => ({ accountId: me.accountId, role: me.role ?? 'viewer' });
 const one = (v: string | string[] | undefined): string | undefined => (typeof v === 'string' ? v : undefined);
 
@@ -142,7 +146,12 @@ export class OpsCasesController {
     void reply.header('etag', etagOf(out.version));
     return out.view;
   }
-  /** GAT-300 FLAGGED 취소 무효(VOID)/환급(REFUND) 결정(F-06-3 IR-11). cs_lead만. */
+  /**
+   * GAT-300 FLAGGED 취소 무효(VOID)/환급(REFUND) 결정(F-06-3 IR-11). cs_lead만.
+   * 확인 차례(ADR-0423 결정 1): 본문 400 → 없는 건 404 → 종류 409 case-not-flagged → 이미 해결한 건 409 case-already-resolved → 승인 연결 503
+   * → 이 건의 환불 승인 업무(고정 ID)가 이미 있으면 purchase를 부르지 않고 건을 마저 해결한 뒤 409 → 근거 404 → 결정별 처리 → 건 해결.
+   * REFUND는 건에서 고정한 승인 ID로 한 번만 저장되고(겨룬 저장은 409), VOID는 purchase 취소 행 무효의 조건부 갱신이 한 번만 가른다
+   */
   @Post(':caseId/cancellation-decision')
   @HttpCode(200)
   @Roles(['cs_lead'])
@@ -152,34 +161,74 @@ export class OpsCasesController {
     if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
     const before = await this.cases.get(actorOf(me), caseId);
     if (before.view.kind !== 'FLAGGED') throw new ProblemError({ type: 'case-not-flagged', status: 409, title: '이상 표시 건이 아닙니다' });
+    // 해결된 건은 다시 고치지 못한다(transfer-refund §7.1): ticket-svc·purchase를 부르기 전에 막는다
+    if (before.view.status === 'RESOLVED') throw alreadyResolved();
     if (!this.approvalLifecycle) throw new ProblemError({ type: 'approval-link-unavailable', status: 503, title: '승인 업무 연결을 사용할 수 없습니다' });
+    const lifecycle = this.approvalLifecycle;
+    const id = before.view.caseId;
+    const decision = parsed.data.decision;
+    const resolve = (note: string) => this.#resolveCase(id, note, me);
+    // 앞 REFUND가 승인 업무를 저장하고 건 해결만 실패했다(다시 누름): 그 승인 업무의 사유로 건을 마저 해결한다
+    const approvalId = caseActionApprovalId('case-cancellation-refund', id);
+    const existing = await this.#caseApproval(lifecycle, approvalId);
+    if (existing) {
+      await resolve(`cancellation-decision:REFUND:${existing.reasonText}`);
+      throw alreadyResolved();
+    }
     // FLAGGED 건의 대상은 취소 ID다. purchase basis가 주문 ID와 남은 환급액을 돌려준다(IR-11)
-    const basis = await this.approvalLifecycle.refundBasis(before.view.targetRef);
+    const basis = await lifecycle.refundBasis(before.view.targetRef);
     if (!basis) throw new ProblemError({ type: 'approval-target-not-found', status: 404, title: '승인 대상을 찾지 못했습니다' });
-    if (parsed.data.decision === 'VOID') {
-      // 취소 행이 이미 끝났으면 티켓을 건드리지 않는다(IR-30)
-      if (basis.cancellationState === 'REFUNDED' || basis.cancellationState === 'VOIDED') throw new ProblemError({ type: 'case-cancellation-not-voidable', status: 409, title: '이미 환급·무효로 끝난 취소입니다' });
+    if (decision === 'VOID') {
+      // 환급으로 끝난 취소는 무효로 돌리지 못한다(IR-30)
+      if (basis.cancellationState === 'REFUNDED') throw new ProblemError({ type: 'case-cancellation-not-voidable', status: 409, title: '이미 환급·무효로 끝난 취소입니다' });
+      // 앞 VOID가 무효까지 끝내고 건 해결만 실패했다(다시 누름): ticket-svc를 다시 부르지 않고 이번 사유로 마저 해결한다
+      if (basis.cancellationState === 'VOIDED') {
+        await resolve(`cancellation-decision:VOID:${parsed.data.reason}`);
+        throw alreadyResolved();
+      }
       // 취소 무효는 입장 기록이 있어야 한다(계획 §4.1). 없으면 ticket-svc를 부르지 않는다(IR-30)
       if (!basis.entryRecorded) throw new ProblemError({ type: 'case-entry-record-missing', status: 409, title: '입장 기록이 없어 취소를 무효로 할 수 없습니다' });
-      const out = await this.approvalLifecycle.voidOrder(basis.orderId, 'FLAGGED_VOID', { ...(basis.issueGeneration !== undefined ? { issueGeneration: basis.issueGeneration } : {}), ...(basis.eventId !== undefined ? { eventId: basis.eventId } : {}), ...(basis.ticketIds !== undefined ? { ticketIds: basis.ticketIds } : {}) });
+      // ticket-svc VoidTickets는 (주문, 발권 세대)로 멱등이라 겹친 두 요청이 함께 불러도 결과가 같다(ADR-0423 결정 1 '동시 VOID 둘')
+      const out = await lifecycle.voidOrder(basis.orderId, 'FLAGGED_VOID', { ...(basis.issueGeneration !== undefined ? { issueGeneration: basis.issueGeneration } : {}), ...(basis.eventId !== undefined ? { eventId: basis.eventId } : {}), ...(basis.ticketIds !== undefined ? { ticketIds: basis.ticketIds } : {}) });
       if (out.alreadyEntered === 0) throw new ProblemError({ type: 'case-entry-record-missing', status: 409, title: '입장 기록이 없어 취소를 무효로 할 수 없습니다' });
       if (basis.orderId !== before.view.targetRef) {
-        const voided = await this.approvalLifecycle.voidCancellation(before.view.targetRef);
-        if (!voided) throw new ProblemError({ type: 'case-cancellation-void-failed', status: 409, title: '취소 행을 무효로 끝내지 못했습니다' });
+        // 취소 행 무효는 조건부 갱신이라 한 요청만 참이다. 진 요청은 근거를 다시 읽어 이미 VOIDED면 건을 마저 해결하고 409다
+        const voided = await lifecycle.voidCancellation(before.view.targetRef);
+        if (!voided) {
+          const again = await lifecycle.refundBasis(before.view.targetRef);
+          if (again?.cancellationState === 'VOIDED') {
+            await resolve(`cancellation-decision:VOID:${parsed.data.reason}`);
+            throw alreadyResolved();
+          }
+          throw new ProblemError({ type: 'case-cancellation-void-failed', status: 409, title: '취소 행을 무효로 끝내지 못했습니다' });
+        }
       }
     }
-    if (parsed.data.decision === 'REFUND') {
+    if (decision === 'REFUND') {
       if (basis.refundableAmount <= 0) throw new ProblemError({ type: 'case-nothing-to-refund', status: 409, title: '환급할 남은 금액이 없습니다' });
-      await this.approvalLifecycle.request({ kind: 'SYSTEM_FAULT_REFUND', targetRef: before.view.targetRef, amount: basis.refundableAmount, reasonCode: 'FLAGGED_REFUND', reasonText: parsed.data.reason }, { ...actorOf(me), role: 'cs_agent', sessionId: 'case-action' });
+      try {
+        await lifecycle.request(
+          { kind: 'SYSTEM_FAULT_REFUND', targetRef: before.view.targetRef, amount: basis.refundableAmount, reasonCode: 'FLAGGED_REFUND', reasonText: parsed.data.reason },
+          { ...actorOf(me), sessionId: 'case-action' },
+          { approvalId, origin: 'CASE_ACTION' },
+        );
+      } catch (e) {
+        // 같은 건의 다른 요청이 먼저 저장했다(겨룸). 건 해결은 이긴 요청이 한다
+        if (isApprovalConflict(e)) throw alreadyResolved();
+        throw e;
+      }
     }
-    await this.cases.resolveAsSystem(caseId, `cancellation-decision:${parsed.data.decision}:${parsed.data.reason}`, Date.now(), me.accountId);
+    await resolve(`cancellation-decision:${decision}:${parsed.data.reason}`);
     const after = await this.cases.get(actorOf(me), caseId);
     return after.view;
   }
 
   /**
    * GAT-300 TICKET_NOT_ISSUED(F-06-3 IR-11)와 PRF-175 CHARGED_ON_CLOSED_ORDER의 시스템 잘못 환불 승인 업무. cs_lead만.
-   * 승인 사유 코드는 건 종류이고, 금액은 그 주문의 남은 환급액이다(ADR-0106 결정 3, ADR-0400)
+   * 승인 사유 코드는 건 종류이고, 금액은 그 주문의 남은 환급액이다(ADR-0106 결정 3, ADR-0400).
+   * 건마다 승인 업무는 하나다(ADR-0423 결정 1): 확인 차례는 본문 400 → 없는 건 404 → 종류 409 case-not-refundable → 이미 해결한 건 409
+   * → 승인 연결 503 → 이 건의 승인 업무가 이미 있으면 purchase를 부르지 않고 건을 마저 해결한 뒤 409 → 근거 404 → 남은 환급액 0원 409(건 그대로)
+   * → 승인 저장(건에서 고정한 ID, 겨루면 409) → 건 해결 → 201. 요청 역할은 실제 역할(cs_lead)로 남는다(결정 4)
    */
   @Post(':caseId/system-refund')
   @HttpCode(201)
@@ -191,12 +240,33 @@ export class OpsCasesController {
     const before = await this.cases.get(actorOf(me), caseId);
     const kind = before.view.kind;
     if (kind !== 'TICKET_NOT_ISSUED' && kind !== 'CHARGED_ON_CLOSED_ORDER') throw new ProblemError({ type: 'case-not-refundable', status: 409, title: '시스템 잘못 환불 대상 건이 아닙니다' });
+    if (before.view.status === 'RESOLVED') throw alreadyResolved();
     if (!this.approvalLifecycle) throw new ProblemError({ type: 'approval-link-unavailable', status: 503, title: '승인 업무 연결을 사용할 수 없습니다' });
-    const basis = await this.approvalLifecycle.refundBasis(before.view.targetRef);
+    const lifecycle = this.approvalLifecycle;
+    const id = before.view.caseId;
+    const approvalId = caseActionApprovalId('case-system-refund', id);
+    // 승인 업무를 저장하고 건 해결만 실패한 다시 누름: purchase를 부르지 않고 그 승인 업무의 사유로 건을 마저 해결한다
+    const existing = await this.#caseApproval(lifecycle, approvalId);
+    if (existing) {
+      await this.#resolveCase(id, `system-refund:${existing.reasonText}`, me);
+      throw alreadyResolved();
+    }
+    const basis = await lifecycle.refundBasis(before.view.targetRef);
     if (!basis) throw new ProblemError({ type: 'approval-target-not-found', status: 404, title: '승인 대상을 찾지 못했습니다' });
     if (basis.refundableAmount <= 0) throw new ProblemError({ type: 'case-nothing-to-refund', status: 409, title: '환급할 남은 금액이 없습니다' });
-    const approval = await this.approvalLifecycle.request({ kind: 'SYSTEM_FAULT_REFUND', targetRef: basis.orderId, amount: basis.refundableAmount, reasonCode: kind, reasonText: parsed.data.reason }, { ...actorOf(me), role: 'cs_agent', sessionId: 'case-action' });
-    await this.cases.resolveAsSystem(caseId, `system-refund:${parsed.data.reason}`, Date.now(), me.accountId);
+    let approval: Awaited<ReturnType<ApprovalLifecycle['request']>>;
+    try {
+      approval = await lifecycle.request(
+        { kind: 'SYSTEM_FAULT_REFUND', targetRef: basis.orderId, amount: basis.refundableAmount, reasonCode: kind, reasonText: parsed.data.reason },
+        { ...actorOf(me), sessionId: 'case-action' },
+        { approvalId, origin: 'CASE_ACTION' },
+      );
+    } catch (e) {
+      // 같은 건의 다른 요청이 먼저 저장했다(겨룸). 건 해결은 이긴 요청이 한다
+      if (isApprovalConflict(e)) throw alreadyResolved();
+      throw e;
+    }
+    await this.#resolveCase(id, `system-refund:${parsed.data.reason}`, me);
     return approval;
   }
 
@@ -225,4 +295,16 @@ export class OpsCasesController {
     return { status: 'REQUEUED' as const, orderId: before.view.targetRef };
   }
 
+  /** 건 처리 행동의 시스템 해결. 해결 시각은 CsCases에 주입한 시계의 지금이다(벽시계가 아니다, PRF-175-FIX 시험 이의 7) */
+  #resolveCase(caseId: string, note: string, me: Principal) {
+    return this.cases.resolveAsSystem(caseId, note, undefined, me.accountId);
+  }
+
+  /**
+   * 그 건의 고정 승인 ID로 이미 저장된 승인 업무(없으면 undefined, ADR-0423 결정 1).
+   * 승인 수명주기 연결에 조회 면이 없는 조립(F-06-3 받는 층 단위 시험의 대역)은 미리 보기 없이 저장 충돌 가드만 쓴다
+   */
+  async #caseApproval(lifecycle: ApprovalLifecycle, approvalId: string) {
+    return lifecycle.find?.(approvalId);
+  }
 }

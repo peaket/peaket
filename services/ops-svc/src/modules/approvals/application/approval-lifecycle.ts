@@ -14,6 +14,7 @@ import {
   type ApprovalLifecycleRecord,
   type ApprovalLifecycleView,
   type LifecycleKind,
+  type LifecycleRequestOrigin,
 } from '../domain/approval-lifecycle.js';
 import type {
   ApprovalEscalationAlerts,
@@ -49,6 +50,14 @@ export interface LifecycleRequestInput {
   relatedOrderIds?: string[];
 }
 
+/** request의 선택 인자(ADR-0423 결정 1·4) */
+export interface LifecycleRequestOptions {
+  /** 승인 ID를 부르는 쪽이 정한다(건에서 고정한 UUID 버전 8). 소문자 UUID만 받는다. 없으면 UUIDv7이다 */
+  readonly approvalId?: string;
+  /** 건 처리 행동에서 만든 승인 업무(요청 역할 규칙이 다르다) */
+  readonly origin?: LifecycleRequestOrigin;
+}
+
 const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
 const guard = async <T>(fn: () => Promise<T>): Promise<T> => {
   try {
@@ -63,6 +72,17 @@ const unavailable = async (): Promise<never> => {
 };
 const auditRecord = (recordType: string, recordId: string, payload: Record<string, unknown>, nowMs: number): AuditRecord => ({ recordType, recordId, payload, nowMs });
 const open = (r: ApprovalLifecycleRecord): boolean => r.status === 'PENDING_APPROVAL' || r.status === 'ESCALATED' || r.status === 'FAILED';
+const LOWER_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** PostgreSQL 오류 칸(드라이버 오류 또는 그것을 cause로 감싼 오류) */
+const pgField = (e: unknown, k: 'code' | 'constraint'): unknown => {
+  const any = e as Record<string, unknown> & { cause?: Record<string, unknown> } | undefined;
+  return any?.[k] ?? any?.cause?.[k];
+};
+/**
+ * 같은 승인 ID의 저장 충돌인가(ADR-0423 결정 1): PostgreSQL 23505이면서 제약이 approval_request_pkey인 오류만이다.
+ * 다른 제약의 23505와 그 밖 오류는 충돌로 보지 않는다(다른 오류를 숨기지 않는다). 메모리 저장소도 같은 모양으로 던진다
+ */
+const isApprovalIdConflict = (e: unknown): boolean => pgField(e, 'code') === '23505' && pgField(e, 'constraint') === 'approval_request_pkey';
 
 export class ApprovalLifecycle {
   constructor(private d: ApprovalLifecycleDeps) {}
@@ -72,13 +92,18 @@ export class ApprovalLifecycle {
     this.d = { ...this.d, ...ports };
   }
 
-  async request(input: LifecycleRequestInput, actor: OpsActor): Promise<ApprovalLifecycleView> {
+  /**
+   * 승인 업무를 만든다. options.approvalId가 있으면 그 ID로 저장하고, 같은 ID가 이미 저장돼 있으면(23505·approval_request_pkey)
+   * 409 approval-conflict다(ADR-0423 결정 1). options.origin CASE_ACTION은 건 처리 행동의 요청 역할 규칙을 쓴다(결정 4)
+   */
+  async request(input: LifecycleRequestInput, actor: OpsActor, options: LifecycleRequestOptions = {}): Promise<ApprovalLifecycleView> {
     return guard(async () => {
       this.d.store.resetForClock?.(this.d.clock.now());
+      if (options.approvalId !== undefined && !LOWER_UUID.test(options.approvalId)) throw new Error('승인 ID는 소문자 UUID여야 한다');
       if (!isLifecycleKind(input.kind)) throw new ApprovalLifecycleProblem('approval-kind-not-allowed', 422, '이 경로로 만들 수 없는 승인 종류입니다');
       const kind = input.kind as LifecycleKind;
       if (input.relatedOrderIds !== undefined && kind !== 'DISCRETIONARY_WAIVER') throw new ApprovalLifecycleProblem('invalid-body', 400, '여러 주문은 재량 면제에만 쓸 수 있습니다');
-      if (!canRequestKind(kind, actor.role)) throw new ApprovalLifecycleProblem('approval-role-required', 403, '이 종류를 요청할 역할이 아닙니다');
+      if (!canRequestKind(kind, actor.role, options.origin)) throw new ApprovalLifecycleProblem('approval-role-required', 403, '이 종류를 요청할 역할이 아닙니다');
       if (kind === 'MINOR_CONTRACT_CANCEL' && !isEvidenceChecked(input.evidenceChecked)) throw new ApprovalLifecycleProblem('approval-evidence-required', 422, '증빙 확인 사실이 필요합니다');
       const basis = this.d.targets ? await this.d.targets.basis(kind, input.targetRef, input.relatedOrderIds) : await unavailable();
       if (!basis) throw notFound();
@@ -97,7 +122,7 @@ export class ApprovalLifecycle {
       let dueMs = basis.dueAtMs ?? addBusinessDaysKst(nowMs, 5);
       if (kind === 'TRANSFER_RECLAIM' && basis.entryStartsAtMs !== undefined) dueMs = Math.min(dueMs, basis.entryStartsAtMs);
       const record: ApprovalLifecycleRecord = {
-        approvalId: uuidv7(this.d.clock),
+        approvalId: options.approvalId ?? uuidv7(this.d.clock),
         kind,
         targetRef: input.targetRef,
         relatedOrderIds,
@@ -123,7 +148,12 @@ export class ApprovalLifecycle {
         updatedAt: now,
         version: 1,
       };
-      await this.d.store.insert(record, auditRecord('APPROVAL_REQUESTED', record.approvalId, { kind, targetRef: record.targetRef, amount: record.amount, requiredApprovals, status: record.status }, nowMs));
+      try {
+        await this.d.store.insert(record, auditRecord('APPROVAL_REQUESTED', record.approvalId, { kind, targetRef: record.targetRef, amount: record.amount, requiredApprovals, status: record.status }, nowMs));
+      } catch (e) {
+        if (isApprovalIdConflict(e)) throw new ApprovalLifecycleProblem('approval-conflict', 409, '다른 사람이 먼저 처리했습니다');
+        throw e;
+      }
       return lifecycleView(record, actor);
     });
   }

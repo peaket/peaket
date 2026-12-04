@@ -5,12 +5,18 @@ import { DATABASE, type Database, type DbTransaction, IdempotencyStore } from '@
 import { and, eq, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import type { SeatMap, SeatSales } from '../../../inventory/index.js';
 import type { CancellationOrderView, CancellationReason, CancellationRecord, CancellationWriteOutcome, DueRefund, RefundAccountAnswer } from '../../domain/cancellation.js';
-import { REFUND_ACCOUNT_MAX_ATTEMPTS } from '../../domain/cancellation.js';
+import { orderItemRefundKey, REFUND_ACCOUNT_MAX_ATTEMPTS } from '../../domain/cancellation.js';
 import type { CancellationClaims, CancellationConfigs, CancellationOrders, CancellationWrites, EntryRecords, RefundAccountWrites, SeatReturnNotices, SeatReturns } from '../../domain/ports.js';
 import { DrizzleOrderStore, orderCancellation, orderEvent, orderItem, purchaseOrder } from '../../../booking/index.js';
 
 /** 같은 트랜잭션의 시도 올리기가 0행일 때 멱등 키 행까지 되돌리는 표지 */
 class BeginAttemptNotApplied extends Error {}
+
+/**
+ * 재량 면제(order_cancellation.approval_kind). 티켓을 취소하지 않고 면제분만 부분 환급하므로(transfer-refund §3.2)
+ * 항목 열쇠로 맞추지 않고 남은 환급액에서 따로 깎으며, 주문 상태 옮기기(T22~T25)의 셈에도 넣지 않는다(ADR-0423 결정 8)
+ */
+const WAIVER_KIND = 'DISCRETIONARY_WAIVER';
 
 /** 주문·항목·회차 설정을 읽는 어댑터. 티켓 ID로 주문 한 장을 찾는다 */
 @Injectable()
@@ -54,7 +60,14 @@ export class DrizzleCancellationOrders implements CancellationOrders {
     };
   }
 
-  /** 주문 ID의 항목 전부(F-06-3 승인 환불). 항목마다 회차 설정을 읽는다 */
+  /**
+   * 주문 ID의 항목 전부(F-06-3 승인 환불), 줄 번호 차례. 항목마다 회차 설정을 읽는다.
+   * 남은 환급액(ADR-0400 결정 4 '주문 항목 합계 − 이미 환급한 몫', ADR-0423 결정 2·8):
+   * ① 항목 = 단가 − 그 항목 열쇠(티켓 ID, 티켓이 없으면 항목 열쇠)의 VOIDED 아닌 취소 행 금액(재량 면제 행 빼고). 0원 아래로 내려가지 않는다
+   * ② 주문이 보상으로 끝났으면(COMPENSATED) 모든 항목 0원(보상 취소가 결제를 전액 취소한 몫)
+   * ③ VOIDED 아닌 재량 면제 행 합을 (가) 이미 취소된 항목의 남은 공제에, (나) 남으면 취소되지 않은 항목에 줄 번호 차례로 깎는다.
+   *    0원 항목은 건너뛰고 한 항목을 넘는 몫은 다음 항목으로 넘어간다
+   */
   async byOrder(orderId: string): Promise<CancellationOrderView[]> {
     const rows = await this.database.db
       .select({
@@ -64,13 +77,15 @@ export class DrizzleCancellationOrders implements CancellationOrders {
         status: purchaseOrder.status,
         createdAt: purchaseOrder.createdAt,
         paymentEventSeq: purchaseOrder.paymentEventSeq,
+        lineNo: orderItem.lineNo,
         ticketId: orderItem.ticketId,
         seatId: orderItem.seatId,
         unitPrice: orderItem.unitPrice,
       })
       .from(orderItem)
       .innerJoin(purchaseOrder, eq(orderItem.orderId, purchaseOrder.id))
-      .where(eq(orderItem.orderId, orderId));
+      .where(eq(orderItem.orderId, orderId))
+      .orderBy(orderItem.lineNo);
     if (rows.length === 0) return [];
     const paid = await this.database.db
       .select({ occurredAt: orderEvent.occurredAt })
@@ -79,12 +94,40 @@ export class DrizzleCancellationOrders implements CancellationOrders {
       .orderBy(sql`${orderEvent.seq} desc`)
       .limit(1);
     const cancelled = await this.database.db
-      .select({ ticketId: orderCancellation.ticketId, refundAmount: orderCancellation.refundAmount, status: orderCancellation.status, entryRecordedAt: orderCancellation.entryRecordedAt })
+      .select({
+        ticketId: orderCancellation.ticketId,
+        refundAmount: orderCancellation.refundAmount,
+        status: orderCancellation.status,
+        approvalKind: orderCancellation.approvalKind,
+        entryRecordedAt: orderCancellation.entryRecordedAt,
+      })
       .from(orderCancellation)
       .where(eq(orderCancellation.orderId, orderId));
     const active = cancelled.filter((c) => c.status !== 'VOIDED');
+    const waived = active.filter((c) => c.approvalKind === WAIVER_KIND).reduce((sum, c) => sum + c.refundAmount, 0);
+    const itemRows = active.filter((c) => c.approvalKind !== WAIVER_KIND);
+    const compensated = rows[0]!.status === 'COMPENSATED';
+    // 항목마다 열쇠·남은 값·취소 여부
+    const items = rows.map((row) => {
+      const key = row.ticketId ?? orderItemRefundKey(row.orderId, row.lineNo);
+      const matched = itemRows.filter((c) => c.ticketId === key);
+      const left = compensated ? 0 : Math.max(0, row.unitPrice - matched.reduce((sum, c) => sum + c.refundAmount, 0));
+      return { row, left, cancelled: matched.length > 0 };
+    });
+    if (!compensated) {
+      let waiver = waived;
+      for (const pass of [true, false]) {
+        for (const item of items) {
+          if (waiver <= 0) break;
+          if (item.cancelled !== pass || item.left <= 0) continue;
+          const take = Math.min(item.left, waiver);
+          item.left -= take;
+          waiver -= take;
+        }
+      }
+    }
     const out: CancellationOrderView[] = [];
-    for (const row of rows) {
+    for (const { row, left } of items) {
       const config = await this.configs.config(row.eventId);
       if (!config) continue;
       out.push({
@@ -101,7 +144,8 @@ export class DrizzleCancellationOrders implements CancellationOrders {
         orderStatus: row.status,
         issueGeneration: Number(row.paymentEventSeq),
         ...(paid[0]?.occurredAt ? { paidAtMs: paid[0].occurredAt.getTime() } : {}),
-        refundableAmount: Math.max(0, row.unitPrice - active.filter((c) => c.ticketId === row.ticketId).reduce((sum, c) => sum + c.refundAmount, 0)),
+        refundableAmount: left,
+        lineNo: row.lineNo,
         entryRecorded: row.ticketId === null ? false : (await this.entryRecords?.lookup([row.ticketId], Date.now() + 2_000).catch(() => undefined))?.get(row.ticketId)?.entered === true || active.some((c) => c.ticketId === row.ticketId && c.entryRecordedAt !== null),
       });
     }
@@ -217,12 +261,11 @@ export class DrizzleCancellationWrites implements CancellationWrites, Cancellati
             refund_amount = approval_refund.refund_amount + excluded.refund_amount,
             status = excluded.status`);
       }
+      // 재량 면제는 티켓을 취소하지 않으므로 주문 상태와 주문 사건을 그대로 둔다(ADR-0423 결정 8, 시험 이의 10)
+      if (q.kind === WAIVER_KIND) return { status: 'CREATED' } as const;
       // 부분 환불·전액 환불을 주문 상태(T22~T25)와 이력·Outbox에 남긴다. 아직 환급이 끝나지 않은 취소가 있으면
-      // 전액 취소라도 REFUNDED가 아니라 PARTIALLY_REFUNDED다(환급 성공 때 updateStatus가 T23/T24로 마무리한다)
-      const counts = await tx.execute(sql`
-        select (select count(*)::int from order_item where order_id = ${q.orderId}::uuid) as total,
-               (select count(*)::int from order_cancellation where order_id = ${q.orderId}::uuid and status <> 'VOIDED') as cancelled,
-               (select count(*)::int from order_cancellation where order_id = ${q.orderId}::uuid and status = 'REFUNDED') as refunded`);
+      // 전액 취소라도 REFUNDED가 아니라 PARTIALLY_REFUNDED다(환급 성공 때 updateStatus가 T23/T24로 마무리한다). 재량 면제 행은 셈에서 뺀다
+      const counts = await tx.execute(cancelCountsOf(q.orderId));
       const total = Number((counts.rows[0] as { total: number | string }).total);
       const cancelled = Number((counts.rows[0] as { cancelled: number | string }).cancelled);
       const refunded = Number((counts.rows[0] as { refunded: number | string }).refunded);
@@ -239,7 +282,7 @@ export class DrizzleCancellationWrites implements CancellationWrites, Cancellati
   async updateStatus(q: { readonly cancellationId: string; readonly status: 'REQUESTED' | 'REFUND_PENDING' | 'REFUNDED' | 'VOIDED'; readonly nowMs: number; readonly answer?: { readonly idempotencyKey: string; readonly answer: RefundAccountAnswer }; readonly refundDueAtMs?: number }): Promise<boolean> {
     return this.database.transaction(async (tx) => {
       const [row] = await tx
-        .select({ orderId: orderCancellation.orderId, refundAmount: orderCancellation.refundAmount })
+        .select({ orderId: orderCancellation.orderId, refundAmount: orderCancellation.refundAmount, approvalKind: orderCancellation.approvalKind })
         .from(orderCancellation)
         .where(eq(orderCancellation.id, q.cancellationId))
         .limit(1);
@@ -278,12 +321,10 @@ export class DrizzleCancellationWrites implements CancellationWrites, Cancellati
           when exists (select 1 from order_cancellation oc where oc.approval_id = ar.approval_id and oc.status = 'REQUESTED') then 'REQUESTED'
           else 'REFUND_PENDING' end
         where ar.approval_id = (select oc2.approval_id from order_cancellation oc2 where oc2.id = ${q.cancellationId}::uuid and oc2.approval_id is not null)`);
-      if (q.status !== 'REFUNDED') return true;
-      // 모든 항목의 취소가 환급으로 끝났으면 주문을 REFUNDED(T23·T24)로 마무리한다
-      const counts = await tx.execute(sql`
-        select (select count(*)::int from order_item where order_id = ${row.orderId}::uuid) as total,
-               (select count(*)::int from order_cancellation where order_id = ${row.orderId}::uuid and status <> 'VOIDED') as cancelled,
-               (select count(*)::int from order_cancellation where order_id = ${row.orderId}::uuid and status = 'REFUNDED') as refunded`);
+      // 재량 면제 행의 환급 완료는 주문 상태를 옮기지 않는다(티켓을 취소하지 않는다, ADR-0423 결정 8)
+      if (q.status !== 'REFUNDED' || row.approvalKind === WAIVER_KIND) return true;
+      // 모든 항목의 취소가 환급으로 끝났으면 주문을 REFUNDED(T23·T24)로 마무리한다(재량 면제 행은 셈에서 뺀다)
+      const counts = await tx.execute(cancelCountsOf(row.orderId));
       const total = Number((counts.rows[0] as { total: number | string }).total);
       const cancelled = Number((counts.rows[0] as { cancelled: number | string }).cancelled);
       const refunded = Number((counts.rows[0] as { refunded: number | string }).refunded);
@@ -702,6 +743,16 @@ function eventRefundRunning() {
   return sql`exists (
     select 1 from purchase_order ro join event_cancellation_request r on r.event_id = ro.event_id
      where ro.id = ${orderCancellation.orderId} and r.kind = 'CANCEL' and r.status in ('RUNNING', 'PAUSED'))`;
+}
+
+/**
+ * 주문 상태 옮기기 셈: 항목 수, VOIDED 아닌 취소 행 수, 환급으로 끝난 취소 행 수. 재량 면제 행은 티켓을 취소하지 않으므로 세지 않는다(ADR-0423 결정 8)
+ */
+function cancelCountsOf(orderId: string) {
+  return sql`
+    select (select count(*)::int from order_item where order_id = ${orderId}::uuid) as total,
+           (select count(*)::int from order_cancellation where order_id = ${orderId}::uuid and status <> 'VOIDED' and approval_kind is distinct from ${WAIVER_KIND}) as cancelled,
+           (select count(*)::int from order_cancellation where order_id = ${orderId}::uuid and status = 'REFUNDED' and approval_kind is distinct from ${WAIVER_KIND}) as refunded`;
 }
 
 /** 도착이 REFUNDED인 취소 뒤 전이(T23·T24) */
