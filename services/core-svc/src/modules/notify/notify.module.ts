@@ -35,7 +35,7 @@ import { pushTransportFromEnv } from './adapters/file-push-transport.js';
 import { MemoryAbsorbedNoticeInbox } from './application/absorbed-notices.js';
 import { HttpsPushTransport } from './adapters/https-push-transport.js';
 import { GrpcRecipientDirectory, unavailableRecipients } from './adapters/grpc-recipient-directory.js';
-import { mailProviderConfigFromEnv, mailTransportFromEnv, optOutKeyFromEnv, publicOriginFromEnv, smsProviderConfigFromEnv, smsTransportFromEnv, solapiTemplateTransportFromEnv, topicKeyFromEnv, vapidFromEnv } from './adapters/config.js';
+import { assertTestAllowlistForRealProviders, mailProviderConfigFromEnv, mailTransportFromEnv, optOutKeyFromEnv, publicOriginFromEnv, smsProviderConfigFromEnv, smsTransportFromEnv, solapiTemplateTransportFromEnv, topicKeyFromEnv, vapidFromEnv } from './adapters/config.js';
 import { NotifyWorkerMetrics, ProviderEvents, ProviderEventsMetrics, type ProviderEventsWiring } from './application/provider-events.js';
 import { ProviderEventsController } from './inbound/provider-events.controller.js';
 import { NotifyWebhookController } from './inbound/notify-webhook.controller.js';
@@ -106,6 +106,8 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
     smsProviderConfigFromEnv(env);
     vapidFromEnv(env);
   }
+  // 실운영 밖 실제 제공자는 허용 목록이 채널을 덮어야 한다. 전송기를 주입해도(wiring.mail·sms) 건너뛰지 않는다(ADR-0420 결정 1)
+  assertTestAllowlistForRealProviders(env);
   const store = o.storage === 'memory' ? (o.wiring?.store ?? new MemoryFanNotifyStore()) : new DrizzleFanNotifyStore(o.appDatabase!);
   const senderStore = o.storage === 'memory' ? store : new DrizzleFanNotifyStore(o.senderDatabase!);
   // 알림함 읽기·읽음은 팬 경로(core_app)다. 알림함 쓰기는 발송기(core_notify)가 중복 키·작업과 같은 트랜잭션에 한다.

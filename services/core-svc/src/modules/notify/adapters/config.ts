@@ -1,7 +1,8 @@
 // F-06-6 GAT-250 운영 대행 설정: SES·Solapi·알림톡·VAPID·웹훅 비밀. 운영 값은 Secrets Manager가 환경으로 넣는다.
 // staging·prod는 필수 값이 없거나 틀리면 시작 전에 던진다(fail-closed). 파일·가짜 대역은 local·ci·demo만.
+// 실운영 밖에서 실제 제공자(ses·solapi)를 쓰면 PEAKET_NOTIFY_TEST_ALLOWLIST가 그 채널을 덮어야 한다(ADR-0420 결정 1).
 import { createECDH, createHash, createPrivateKey, createPublicKey } from 'node:crypto';
-import { createExternalHttpClient, isProductionLikeEnv } from '@peaket/platform';
+import { PRODUCTION_PEAKET_ENVS, createExternalHttpClient, isProductionLikeEnv } from '@peaket/platform';
 import { domesticPhoneOf } from '../domain/fan-notify.js';
 import type { MailTransport, SmsTransport, TestRecipientAllowlist, VapidConfig } from '../domain/fan-notify-ports.js';
 import { FakeMailTransport, FakeSmsTransport } from './fake-transports.js';
@@ -40,7 +41,10 @@ export const SOLAPI_CHANNEL_ID_ENV = 'PEAKET_SOLAPI_CHANNEL_ID';
 export const ALIMTALK_TEMPLATES_ENV = 'PEAKET_NOTIFY_ALIMTALK_TEMPLATES';
 export const SOLAPI_TEMPLATE_IDS_ENV = 'PEAKET_SOLAPI_TEMPLATE_IDS';
 export const SOLAPI_BASE_URL_ENV = 'PEAKET_SOLAPI_BASE_URL';
-/** T4 시험에서 실제 문자·메일을 받을 주소만 남긴다. 비우면 제한하지 않는다(운영 기본값) */
+/**
+ * 실제 문자·메일을 받아도 되는 번호·주소 목록. 실운영(staging·prod)은 선택값이고 비우면 제한하지 않는다.
+ * 실운영 밖에서 실제 제공자(메일 ses·문자 solapi)를 쓰면 필수다(ADR-0420 결정 1, assertTestAllowlistForRealProviders)
+ */
 export const NOTIFY_TEST_ALLOWLIST_ENV = 'PEAKET_NOTIFY_TEST_ALLOWLIST';
 
 const LOCAL_ENVS = new Set(['local', 'ci', 'demo', 'test']);
@@ -80,6 +84,49 @@ export function testRecipientAllowlistFromEnv(env: Record<string, string | undef
     phones.add(phone);
   }
   return phones.size === 0 && emails.size === 0 ? undefined : { phones, emails };
+}
+
+/**
+ * 실운영인가(ADR-0420 결정 1): PEAKET_ENV가 플랫폼 운영 이름(staging·prod·production)이거나,
+ * PEAKET_ENV가 비었고 NODE_ENV=production일 때만 참이다. demo·local·ci·test는 NODE_ENV=production이어도(데모 D 이미지) 거짓이다.
+ */
+export function isOperationalNotifyEnv(env: Record<string, string | undefined>): boolean {
+  const peaketEnv = env.PEAKET_ENV ?? '';
+  if (peaketEnv === '') return env.NODE_ENV === 'production';
+  return (PRODUCTION_PEAKET_ENVS as readonly string[]).includes(peaketEnv);
+}
+
+type RealProviderChannel = 'mail' | 'sms';
+const CHANNEL_LABEL: Readonly<Record<RealProviderChannel, string>> = {
+  mail: `메일(${MAIL_PROVIDER_ENV}=ses, 메일 주소 하나 이상)`,
+  sms: `문자·알림톡(${SMS_PROVIDER_ENV}=solapi, 전화번호 하나 이상)`,
+};
+
+/** 실운영 밖에서 실제 제공자를 쓰는데 허용 목록이 덮지 않는 채널. 목록 해석은 testRecipientAllowlistFromEnv(틀린 값은 그 함수가 던진다) */
+function uncoveredRealChannels(env: Record<string, string | undefined>, channels: readonly RealProviderChannel[]): RealProviderChannel[] {
+  if (isOperationalNotifyEnv(env)) return [];
+  const real = channels.filter((c) => (c === 'mail' ? text(env, MAIL_PROVIDER_ENV) === 'ses' : text(env, SMS_PROVIDER_ENV) === 'solapi'));
+  if (real.length === 0) return [];
+  const allowlist = testRecipientAllowlistFromEnv(env);
+  return real.filter((c) => (c === 'mail' ? (allowlist?.emails.size ?? 0) === 0 : (allowlist?.phones.size ?? 0) === 0));
+}
+
+/** 오류 문구에는 목록 값(주소·번호)을 넣지 않는다. 변수 이름과 채널만 말한다 */
+function throwUncovered(missing: readonly RealProviderChannel[]): void {
+  if (missing.length === 0) return;
+  throw new Error(
+    `${NOTIFY_TEST_ALLOWLIST_ENV}가 ${missing.map((c) => CHANNEL_LABEL[c]).join('·')} 채널을 덮지 않는다. ` +
+      '실운영(staging·prod) 밖에서 실제 대행사로 보내려면 받아도 되는 수신자 목록이 필요하다(ADR-0420 결정 1, 런북 docs/runbooks/F-06-6-notify-providers.md §9)',
+  );
+}
+
+/**
+ * 실운영 밖에서 메일 provider가 ses거나 문자 provider가 solapi면 PEAKET_NOTIFY_TEST_ALLOWLIST가 그 채널을 덮어야 한다
+ * (ses → 메일 하나 이상, solapi → 전화번호 하나 이상). 어기면 던진다. 알림톡은 문자 solapi일 때만 켜지므로 문자 쪽 검사가 덮는다.
+ * 실운영과 file·fake·off·미설정은 지금 그대로 통과한다.
+ */
+export function assertTestAllowlistForRealProviders(env: Record<string, string | undefined>): void {
+  throwUncovered(uncoveredRealChannels(env, ['mail', 'sms']));
 }
 
 export interface SesMailConfig {
@@ -226,6 +273,8 @@ export function mailTransportFromEnv(
   if (c.kind === 'unset') return null;
   if (c.kind === 'file') return new FileMailTransport(c.dir);
   if (c.kind === 'fake') return new FakeMailTransport();
+  // 실운영 밖 실제 메일은 허용 목록이 메일을 덮어야 만든다(ADR-0420 결정 1)
+  throwUncovered(uncoveredRealChannels(env, ['mail']));
   const allowlist = testRecipientAllowlistFromEnv(env);
   return new SesMailTransport({
     region: c.region,
@@ -255,6 +304,8 @@ export function smsTransportFromEnv(
   if (c.kind === 'unset' || c.kind === 'off') return null;
   if (c.kind === 'file') return new FileSmsTransport(c.dir);
   if (c.kind === 'fake') return new FakeSmsTransport();
+  // 실운영 밖 실제 문자·알림톡은 허용 목록이 전화번호를 덮어야 만든다(ADR-0420 결정 1)
+  throwUncovered(uncoveredRealChannels(env, ['sms']));
   const allowlist = testRecipientAllowlistFromEnv(env);
   return new SolapiSmsTransport({
     apiKey: c.apiKey,
