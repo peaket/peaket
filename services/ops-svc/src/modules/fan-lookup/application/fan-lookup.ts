@@ -16,6 +16,7 @@ import {
   problem,
   reasonProblem,
   validAccountId,
+  FanLookupProblem,
   type FanActor,
   type FanCase,
   type FanDetail,
@@ -40,6 +41,17 @@ export interface FanLog {
 const VIEW_ROLES: ReadonlySet<string> = new Set(['operator', 'commander', 'cs_agent', 'cs_lead']);
 const CS_ROLES: ReadonlySet<string> = new Set(['cs_agent', 'cs_lead']);
 const DAY_MS = 86_400_000;
+/** 원천에 닿지 못했을 때의 제목. 찾기·요약·열람·목록 다섯이 같은 이름·같은 제목이다(guidelines §2 '한 묶음', openapi x-peaket-problem-types) */
+const UNAVAILABLE_TITLE = '팬 조회 원천을 잠시 쓸 수 없습니다';
+const unavailable = (): FanLookupProblem => problem('fan-lookup-unavailable', 503, UNAVAILABLE_TITLE, 1);
+
+/** 권한 밖(요약·목록·건 모두). 한 이름은 한 제목이다 */
+const FORBIDDEN_TITLE = '팬 조회를 볼 권한이 없습니다';
+const FIELD_NOT_ON_ORDER_TITLE = '주문에는 이메일이 없습니다. 계정의 이메일은 주문 없이 열어 주세요';
+const ACCESS_LOG_UNAVAILABLE_TITLE = '접속기록을 남기지 못해 원문을 주지 않습니다';
+
+/** 목록 다섯의 경로 끝 이름(원천 장애 경고의 lookupKind) */
+type ListKind = 'orders' | 'tickets' | 'transfers' | 'queue-entries' | 'cases';
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
 export interface FanLookupDeps {
@@ -98,7 +110,7 @@ export class FanLookup {
     const found = await this.#d.accounts.find({ [key]: value } satisfies FanLookupInput).catch((e: unknown) => {
       this.#log('warn', { event: 'fan-lookup', actorRole: actor.role, lookupKind: key, result: 'unavailable' }, '팬 찾기 원천에 닿지 못했다');
       this.#d.signals?.lookup(actor.role, key, 'unavailable');
-      throw problem('fan-lookup-unavailable', 503, '팬 계정을 확인하지 못했습니다', 1);
+      throw unavailable();
     });
     if (!found) {
       this.#log('info', { event: 'fan-lookup', actorRole: actor.role, lookupKind: key, result: 'not-found' }, '팬 찾기 0건');
@@ -115,6 +127,10 @@ export class FanLookup {
     return (await this.#recordOf(actor, accountId)).view;
   }
 
+  /**
+   * sourceIp는 받는 층이 입구 규칙으로 고른 손님 주소다(inbound/client-ip.ts). 비면 접속기록을 온전히 남길 수 없어
+   * 원천을 부르기 전에 503으로 거절한다(원문을 주기 전 접속기록은 필수, F-06-5 K3)
+   */
   async unmask(actor: FanActor, accountId: string, input: UnmaskInput, sourceIp: string): Promise<FanUnmasking> {
     this.#requireView(actor);
     if (!validAccountId(accountId)) throw problem('not-found', 404, '팬 계정을 찾을 수 없습니다');
@@ -125,21 +141,26 @@ export class FanLookup {
     const orderId = input.orderId === undefined || input.orderId === '' ? undefined : input.orderId;
     if (orderId !== undefined && orderId.length > 64) throw problem('invalid-body', 400, '주문 ID가 올바르지 않습니다');
     // 주문에는 이메일 칸이 없다(openapi: EMAIL에 orderId면 422)
-    if (orderId !== undefined && fields.includes('EMAIL')) throw problem('field-not-on-order', 422, '주문에는 이메일이 없습니다. 계정의 이메일은 주문 없이 열어 주세요');
+    if (orderId !== undefined && fields.includes('EMAIL')) throw problem('field-not-on-order', 422, FIELD_NOT_ON_ORDER_TITLE);
+    if (sourceIp.trim() === '') {
+      this.#log('error', { event: 'fan-unmask', actorRole: actor.role, result: 'source-ip-missing' }, '접속지를 알 수 없어 가림 열람을 하지 않았다');
+      this.#d.signals?.unmask(actor.role, 'failed');
+      throw problem('fan-access-log-unavailable', 503, ACCESS_LOG_UNAVAILABLE_TITLE, 1);
+    }
 
     await this.#countUnmask(actor, accountId);
     const out = await this.#d.accounts.unmask({ accountId, fields, ...(orderId !== undefined ? { orderId } : {}) }).catch((e: unknown) => {
       this.#log('warn', { event: 'fan-unmask', actorRole: actor.role, result: 'unavailable' }, '가림 열람 원천에 닿지 못했다');
       this.#d.signals?.unmask(actor.role, 'failed');
-      throw problem('fan-lookup-unavailable', 503, '가린 값을 열지 못했습니다', 1);
+      throw unavailable();
     });
     if (out.kind === 'not-found') throw problem('not-found', 404, '팬 계정을 찾을 수 없습니다');
     if (out.kind === 'order-not-found') throw problem('not-found', 404, '그 계정의 주문이 아닙니다');
-    if (out.kind === 'email-not-on-order') throw problem('field-not-on-order', 422, '주문에는 이메일이 없습니다');
+    if (out.kind === 'email-not-on-order') throw problem('field-not-on-order', 422, FIELD_NOT_ON_ORDER_TITLE);
     if (out.kind === 'retention-ended') {
       this.#log('info', { event: 'fan-unmask', actorRole: actor.role, result: 'retention-ended' }, '보존 기간이 끝나 가린 값을 열지 않았다');
       this.#d.signals?.unmask(actor.role, 'retention-ended');
-      throw problem('retention-ended', 410, '탈퇴·보존 기간이 끝나 값을 지웠습니다');
+      throw problem('retention-ended', 410, '보관 기간이 끝났습니다');
     }
 
     const nowMs = this.#d.clock.now();
@@ -158,7 +179,7 @@ export class FanLookup {
     } catch {
       this.#log('error', { event: 'fan-unmask', actorRole: actor.role, result: 'access-log-failed' }, '가림 열람 접속기록을 남기지 못해 원문을 주지 않았다');
       this.#d.signals?.unmask(actor.role, 'failed');
-      throw problem('fan-access-log-unavailable', 503, '접속기록을 남기지 못해 원문을 주지 않습니다', 1);
+      throw problem('fan-access-log-unavailable', 503, ACCESS_LOG_UNAVAILABLE_TITLE, 1);
     }
     this.#log('info', { event: 'fan-unmask', actorRole: actor.role, result: 'recorded', fieldCount: fields.length, order: orderId !== undefined }, '가린 값을 열고 사유를 남겼다');
     this.#d.signals?.unmask(actor.role, 'recorded');
@@ -174,19 +195,22 @@ export class FanLookup {
   async orders(actor: FanActor, accountId: string, q: PageInput): Promise<FanPage<FanOrder>> {
     this.#requireCs(actor);
     const { accountIds } = await this.#recordOf(actor, accountId);
-    return this.#d.orders.page(accountIds, this.#pageQuery(q));
+    const page = this.#pageQuery(q);
+    return this.#listed(actor, 'orders', () => this.#d.orders.page(accountIds, page));
   }
 
   async tickets(actor: FanActor, accountId: string, q: PageInput): Promise<FanPage<FanTicket>> {
     this.#requireCs(actor);
     const { accountIds } = await this.#recordOf(actor, accountId);
-    return this.#d.tickets.page(accountIds, this.#pageQuery(q));
+    const page = this.#pageQuery(q);
+    return this.#listed(actor, 'tickets', () => this.#d.tickets.page(accountIds, page));
   }
 
   async transfers(actor: FanActor, accountId: string, q: PageInput): Promise<FanPage<FanTransfer>> {
     this.#requireCs(actor);
     const { accountIds } = await this.#recordOf(actor, accountId);
-    return this.#d.transfers.page(accountIds, this.#pageQuery(q));
+    const page = this.#pageQuery(q);
+    return this.#listed(actor, 'transfers', () => this.#d.transfers.page(accountIds, page));
   }
 
   /** 본인 확인을 요청한 그 계정의 건이 있어야만 연다(없거나 남의 건이면 403, 거절은 보안 로그) */
@@ -199,20 +223,37 @@ export class FanLookup {
       this.#d.signals?.lookup(actor.role, 'memberCode', 'denied');
       throw problem('fan-queue-forbidden', 403, '본인 확인을 요청한 문의·건으로는 대기 참여를 볼 수 없습니다');
     }
-    return this.#d.queue.page(record.accountIds, caseId, this.#pageQuery(q));
+    const page = this.#pageQuery(q);
+    return this.#listed(actor, 'queue-entries', () => this.#d.queue.page(record.accountIds, caseId, page));
   }
 
   async cases(actor: FanActor, accountId: string, q: PageInput): Promise<FanPage<FanCase>> {
     this.#requireView(actor);
     const record = await this.#recordOf(actor, accountId);
-    return this.#d.cases.page(record.accountIds, actor, this.#pageQuery(q));
+    const page = this.#pageQuery(q);
+    return this.#listed(actor, 'cases', () => this.#d.cases.page(record.accountIds, actor, page));
+  }
+
+  /**
+   * 목록 원천 하나를 부른다. 원천이 이미 낸 팬 조회 문제(없는 계정 404·잘못된 커서 400 등)는 그대로 넘기고,
+   * 그 밖의 실패(gRPC UNAVAILABLE·DEADLINE_EXCEEDED, HTTP 시간 초과·연결 거절·5xx)는 그 경로만 503 fan-lookup-unavailable이다.
+   * 경고 줄은 찾기·요약과 같은 event·result·lookupKind 칸이고 계정 ID·원천 오류 글은 싣지 않는다(F-06-5 K1)
+   */
+  async #listed<T>(actor: FanActor, kind: ListKind, call: () => Promise<T>): Promise<T> {
+    try {
+      return await call();
+    } catch (e) {
+      if (e instanceof FanLookupProblem) throw e;
+      this.#log('warn', { event: 'fan-lookup', actorRole: actor.role, lookupKind: kind, result: 'unavailable' }, '팬 목록 원천에 닿지 못했다');
+      throw unavailable();
+    }
   }
 
   async #recordOf(actor: FanActor, accountId: string) {
     if (!validAccountId(accountId)) throw problem('not-found', 404, '팬 계정을 찾을 수 없습니다');
     const record = await this.#d.accounts.detail(accountId).catch((e: unknown) => {
       this.#log('warn', { event: 'fan-lookup', actorRole: actor.role, lookupKind: 'detail', result: 'unavailable' }, '팬 계정 요약 원천에 닿지 못했다');
-      throw problem('fan-lookup-unavailable', 503, '팬 계정을 확인하지 못했습니다', 1);
+      throw unavailable();
     });
     if (!record) throw problem('not-found', 404, '팬 계정을 찾을 수 없습니다');
     return record;
@@ -236,13 +277,13 @@ export class FanLookup {
   }
 
   #requireView(actor: FanActor): void {
-    if (!VIEW_ROLES.has(actor.role)) throw problem('fan-list-forbidden', 403, '팬 조회를 볼 권한이 없습니다');
+    if (!VIEW_ROLES.has(actor.role)) throw problem('fan-list-forbidden', 403, FORBIDDEN_TITLE);
   }
 
   #requireCs(actor: FanActor): void {
     if (!CS_ROLES.has(actor.role)) {
       this.#log('warn', { event: 'fan-lookup-denied', actorRole: actor.role, resource: 'cs-only-list' }, 'CS 담당자가 아니어서 팬의 상세 목록을 주지 않았다');
-      throw problem('fan-list-forbidden', 403, 'CS 담당자만 볼 수 있습니다');
+      throw problem('fan-list-forbidden', 403, FORBIDDEN_TITLE);
     }
   }
 

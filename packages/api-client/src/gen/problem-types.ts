@@ -165,6 +165,13 @@ export type ProblemType =
   | 'external-post-scan-pending'
   | 'external-post-source-invalid'
   | 'external-post-view-unavailable'
+  | 'fan-access-log-unavailable'
+  | 'fan-list-forbidden'
+  | 'fan-lookup-limited'
+  | 'fan-lookup-unavailable'
+  | 'fan-queue-forbidden'
+  | 'fan-unmask-limited'
+  | 'field-not-on-order'
   | 'first-partner-account-must-be-admin'
   | 'forbidden'
   | 'fraud-action-requires-case-request'
@@ -219,6 +226,7 @@ export type ProblemType =
   | 'invalid-body'
   | 'invalid-booth-token'
   | 'invalid-command'
+  | 'invalid-cursor'
   | 'invalid-device-key'
   | 'invalid-dpop-proof'
   | 'invalid-enrollment-code'
@@ -397,6 +405,9 @@ export type ProblemType =
   | 'queue-ticket-invalid'
   | 'queue-ticket-removed'
   | 'readiness-source-unavailable'
+  | 'reason-required'
+  | 'reason-too-long'
+  | 'reason-too-short'
   | 'reauth-code-invalid'
   | 'reauth-required'
   | 'reauth-step-invalid'
@@ -716,6 +727,13 @@ export const PROBLEM_TYPES = {
   'external-post-scan-pending': { status: 409, title: "악성 코드 검사가 아직 끝나지 않았습니다" },
   'external-post-source-invalid': { status: 422, title: "신고 출처가 올바르지 않습니다" },
   'external-post-view-unavailable': { status: 409, title: "보기용 사본을 만들 수 없는 게시물입니다" },
+  'fan-access-log-unavailable': { status: 503, title: "접속기록을 남기지 못해 원문을 주지 않습니다" },
+  'fan-list-forbidden': { status: 403, title: "팬 조회를 볼 권한이 없습니다" },
+  'fan-lookup-limited': { status: 429, title: "팬 찾기 요청이 너무 많습니다. 잠시 뒤 다시 시도해 주세요" },
+  'fan-lookup-unavailable': { status: 503, title: "팬 조회 원천을 잠시 쓸 수 없습니다" },
+  'fan-queue-forbidden': { status: 403, title: "본인 확인을 요청한 문의·건으로는 대기 참여를 볼 수 없습니다" },
+  'fan-unmask-limited': { status: 429, title: "가린 값 열람이 하루 한도를 넘었습니다" },
+  'field-not-on-order': { status: 422, title: "주문에는 이메일이 없습니다. 계정의 이메일은 주문 없이 열어 주세요" },
   'first-partner-account-must-be-admin': { status: 422, title: "파트너사의 첫 계정은 관리자여야 합니다" },
   'forbidden': { status: 403, title: "권한이 없습니다" },
   'fraud-action-requires-case-request': { status: 422, title: "FRAUD_ACTION은 사건 조치 요청 경로로만 만듭니다" },
@@ -770,6 +788,7 @@ export const PROBLEM_TYPES = {
   'invalid-body': { status: 400, title: "요청 본문이 올바르지 않습니다" },
   'invalid-booth-token': { status: 422, title: "부스 대조 토큰이 올바르지 않습니다" },
   'invalid-command': { status: 422, title: "명령 값이 올바르지 않습니다" },
+  'invalid-cursor': { status: 400, title: "커서가 올바르지 않습니다" },
   'invalid-device-key': { status: 422, title: "기기 공개키가 P-256 곡선 위의 점이 아닙니다" },
   'invalid-dpop-proof': { status: 400, title: "DPoP 증명이 올바르지 않습니다" },
   'invalid-enrollment-code': { status: 400, title: "등록 코드 형식이 올바르지 않습니다" },
@@ -948,6 +967,9 @@ export const PROBLEM_TYPES = {
   'queue-ticket-invalid': { status: 403, title: "대기표를 확인할 수 없습니다" },
   'queue-ticket-removed': { status: 410, title: "이 대기표는 더 쓸 수 없습니다" },
   'readiness-source-unavailable': { status: 503, title: "점검 원천을 읽지 못했습니다" },
+  'reason-required': { status: 422, title: "열람 사유를 적어 주세요" },
+  'reason-too-long': { status: 422, title: "열람 사유는 500자까지 적을 수 있습니다" },
+  'reason-too-short': { status: 422, title: "열람 사유는 5자 이상 적어 주세요" },
   'reauth-code-invalid': { status: 422, title: "인증 앱 코드가 맞지 않습니다" },
   'reauth-required': { status: 403, title: "다시 인증해 주세요" },
   'reauth-step-invalid': { status: 410, title: "처음부터 다시 인증해 주세요" },

@@ -17,6 +17,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { FanLookup, type PageInput } from '../application/fan-lookup.js';
 import { FanLookupProblem, type FanActor, type UnmaskField } from '../domain/fan-lookup.js';
+import { clientIpOf } from './client-ip.js';
 
 const VIEW_ROLES = ['operator', 'commander', 'cs_agent', 'cs_lead'] as const;
 const CS_ROLES = ['cs_agent', 'cs_lead'] as const;
@@ -108,7 +109,8 @@ export class OpsFansController {
       ...(parsed.data.orderId !== undefined ? { orderId: parsed.data.orderId } : {}),
     };
     try {
-      const out = await this.fans.unmask(actorOf(me), accountId, input, req.ip || 'unknown');
+      // 접속지는 입구가 다시 쓴 손님 주소(게이트웨이 파드 주소가 아니다). 비면 유스케이스가 503으로 거절한다
+      const out = await this.fans.unmask(actorOf(me), accountId, input, clientIpOf(req));
       // 원문이 실린 응답은 브라우저·중간 캐시에 남기지 않는다(화면은 메모리에만 둔다)
       void reply.header('pragma', 'no-cache');
       return out;

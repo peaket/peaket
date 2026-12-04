@@ -18,7 +18,7 @@ import type { InquiryMessageKind } from './inquiryMessageKind';
 export interface InquiryMessage {
   messageId?: string;
   authorKind?: InquiryMessageAuthorKind;
-  /** AGENT는 '피켓 고객센터'. 담당자 이름·계정 ID는 싣지 않는다 */
+  /** 작성자 표시. AGENT는 '피켓 고객센터', FAN은 '팬', SYSTEM은 '피켓'. 담당자 이름·계정 ID는 싣지 않는다 */
   authorDisplay?: string;
   /** MESSAGE 문의·추가 문의, PROGRESS 진행 경과, ANSWER 답변 */
   kind?: InquiryMessageKind;

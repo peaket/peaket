@@ -1,19 +1,23 @@
-// ops-svc → core-svc SupportCaseService.AddInquiryReply gRPC 클라이언트(F-06-5, core.proto).
+// ops-svc → core-svc SupportCaseService.AddInquiryReply·GetInquiryRecord gRPC 클라이언트(F-06-5, core.proto).
 // 주소는 PEAKET_CORE_GRPC_URL(host:port)이고, 부르는 쪽 ops-svc·내부 gRPC 토큰은 플랫폼 gRPC 가로채기가 싣는다.
 // 요청 request_id는 호출자의 Idempotency-Key다. core는 같은 request_id에 같은 기록을 돌려주고, 다른 내용이면 ALREADY_EXISTS다.
 // 문의 ID·본문·관리자 ID는 core에만 보내고 응답·운영 로그에 싣지 않는다.
+// GetInquiryRecord는 SCR-045 문의 기록을 읽는다. 계약 열거로 옮기지 못한 줄은 까닭만 남기고 뺀다(답변 경로의 기본값 messageOf는 쓰지 않는다).
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { coreV1Core } from '@peaket/contracts/proto';
 import { createGrpcClient, type GrpcLbProfile } from '@peaket/platform';
 import {
   SupportCaseCallError,
+  type InquiryRecordRowProblem,
   type InquiryReplyKind,
   type SupportCaseMessage,
   type SupportCaseMessageAuthor,
   type SupportCaseMessageKind,
   type SupportCaseReplyAnswer,
   type SupportCaseReplyPort,
+  type SupportInquiryRecord,
+  type SupportInquiryRecordPort,
 } from '../domain/support-case.js';
 
 const PROTO_LOAD_OPTIONS: protoLoader.Options = { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true };
@@ -79,13 +83,35 @@ const messageOf = (v: unknown): SupportCaseMessage => {
   };
 };
 
+const AUTHORS: ReadonlySet<string> = new Set<SupportCaseMessageAuthor>(['FAN', 'AGENT', 'SYSTEM']);
+const MESSAGE_KINDS: ReadonlySet<string> = new Set<SupportCaseMessageKind>(['MESSAGE', 'PROGRESS', 'ANSWER']);
+
+/** 기록 한 줄을 계약 열거로 옮긴다. 옮기지 못하면 까닭 하나(UNSPECIFIED·모르는 번호·빈 ID·시각 없음) */
+const recordLineOf = (v: unknown): SupportCaseMessage | InquiryRecordRowProblem => {
+  const m = (v ?? {}) as Record<string, unknown>;
+  if (typeof m.message_id !== 'string' || m.message_id === '') return 'message-id-missing';
+  const author = strip(m.author_kind, 'INQUIRY_AUTHOR_KIND_');
+  if (!AUTHORS.has(author)) return 'author-kind-unknown';
+  const kind = strip(m.kind, 'INQUIRY_MESSAGE_KIND_');
+  if (!MESSAGE_KINDS.has(kind)) return 'kind-unknown';
+  const createdAtMs = m.created_at === null || m.created_at === undefined ? 0 : tsMs(m.created_at);
+  if (createdAtMs <= 0) return 'created-at-missing';
+  return {
+    messageId: m.message_id,
+    authorKind: author as SupportCaseMessageAuthor,
+    kind: kind as SupportCaseMessageKind,
+    body: typeof m.body === 'string' ? m.body : '',
+    createdAtMs,
+  };
+};
+
 const KIND: Readonly<Record<InquiryReplyKind, string>> = {
   ANSWER: 'INQUIRY_REPLY_KIND_ANSWER',
   PROGRESS: 'INQUIRY_REPLY_KIND_PROGRESS',
 };
 
-/** core SupportCaseService.AddInquiryReply */
-export class GrpcSupportCases implements SupportCaseReplyPort {
+/** core SupportCaseService.AddInquiryReply·GetInquiryRecord */
+export class GrpcSupportCases implements SupportCaseReplyPort, SupportInquiryRecordPort {
   readonly #client: grpc.Client & Record<string, Unary>;
   readonly #deadlineMs: number;
 
@@ -106,29 +132,40 @@ export class GrpcSupportCases implements SupportCaseReplyPort {
   }
 
   async reply(i: { requestId: string; inquiryId: string; kind: InquiryReplyKind; body: string; actedBy: string }): Promise<SupportCaseReplyAnswer> {
-    const v = await new Promise<Reply>((resolve, reject) => {
+    const v = await this.#call('AddInquiryReply', { request_id: i.requestId, inquiry_id: i.inquiryId, kind: KIND[i.kind], body: i.body, acted_by: i.actedBy });
+    const result = String(v.result ?? '');
+    if (result.endsWith('_INQUIRY_CLOSED')) return { result: 'INQUIRY_CLOSED', status: strip(v.status, 'INQUIRY_STATUS_') };
+    return { result: 'RECORDED', status: strip(v.status, 'INQUIRY_STATUS_'), ...(v.message ? { message: messageOf(v.message) } : {}) };
+  }
+
+  async record(i: { inquiryId: string; actedBy: string }): Promise<SupportInquiryRecord> {
+    const v = await this.#call('GetInquiryRecord', { inquiry_id: i.inquiryId, acted_by: i.actedBy });
+    const messages: SupportCaseMessage[] = [];
+    const dropped: InquiryRecordRowProblem[] = [];
+    for (const raw of Array.isArray(v.messages) ? v.messages : []) {
+      const line = recordLineOf(raw);
+      if (typeof line === 'string') dropped.push(line);
+      else messages.push(line);
+    }
+    return { inquiryId: typeof v.inquiry_id === 'string' && v.inquiry_id !== '' ? v.inquiry_id : i.inquiryId, messages, dropped };
+  }
+
+  close(): void {
+    this.#client.close();
+  }
+
+  /** 단항 호출 하나. 실패는 모두 SupportCaseCallError(gRPC 상태 이름)다 */
+  #call(method: 'AddInquiryReply' | 'GetInquiryRecord', req: object): Promise<Reply> {
+    return new Promise<Reply>((resolve, reject) => {
       const deadline = new Date(Date.now() + this.#deadlineMs);
       const metadata = new grpc.Metadata();
       try {
-        this.#client.AddInquiryReply.call(
-          this.#client,
-          { request_id: i.requestId, inquiry_id: i.inquiryId, kind: KIND[i.kind], body: i.body, acted_by: i.actedBy },
-          metadata,
-          { deadline },
-          (e, reply) => (e ? reject(new SupportCaseCallError(codeName(e))) : resolve(reply ?? {})),
-        );
+        this.#client[method].call(this.#client, req, metadata, { deadline }, (e, reply) => (e ? reject(new SupportCaseCallError(codeName(e))) : resolve(reply ?? {})));
       } catch (err) {
         reject(new SupportCaseCallError(codeName(err)));
       }
     }).catch((err: unknown) => {
       throw err instanceof SupportCaseCallError ? err : new SupportCaseCallError(codeName(err));
     });
-    const result = String(v.result ?? '');
-    if (result.endsWith('_INQUIRY_CLOSED')) return { result: 'INQUIRY_CLOSED', status: strip(v.status, 'INQUIRY_STATUS_') };
-    return { result: 'RECORDED', status: strip(v.status, 'INQUIRY_STATUS_'), ...(v.message ? { message: messageOf(v.message) } : {}) };
-  }
-
-  close(): void {
-    this.#client.close();
   }
 }

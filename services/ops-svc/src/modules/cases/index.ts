@@ -61,7 +61,18 @@ export { DECIDE_VERIFICATION_APPEAL, VerificationAppealDecision } from './applic
 export { VerificationAppealDetail } from './application/verification-appeal-detail.js';
 export { GrpcAccountHolds, GrpcAppealLabels, GrpcVerdictEvidence, GrpcVerificationAppeals } from './adapters/grpc-appeal-ports.js';
 export { GrpcSupportCases, type GrpcSupportCasesOptions } from './adapters/grpc-support-cases.js';
-export { SupportCaseCallError, type InquiryReplyKind, type SupportCaseMessage, type SupportCaseReplyAnswer, type SupportCaseReplyPort } from './domain/support-case.js';
+export {
+  SupportCaseCallError,
+  type InquiryRecordRowProblem,
+  type InquiryReplyKind,
+  type SupportCaseMessage,
+  type SupportCaseReplyAnswer,
+  type SupportCaseReplyPort,
+  type SupportInquiryRecord,
+  type SupportInquiryRecordPort,
+} from './domain/support-case.js';
+export { findAccountNumbers, maskAccountNumbers, type AccountMatch } from './domain/inquiry-masking.js';
+export { InquiryRecordDetail, type InquiryRecordDetailDeps } from './application/inquiry-record-detail.js';
 export { HttpTicketIssueRequeue } from './adapters/http-ticket-issue-requeue.js';
 export { supportCaseWiringFromEnv } from './wiring.js';
 export { PromCsDispatchSignals } from './adapters/prom-cs-dispatch-signals.js';

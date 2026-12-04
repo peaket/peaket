@@ -17772,10 +17772,15 @@ export type createOpsFanLookupResponse429 = {
   status: 429
 }
 
+export type createOpsFanLookupResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type createOpsFanLookupResponseSuccess = (createOpsFanLookupResponse200) & {
   headers: Headers;
 };
-export type createOpsFanLookupResponseError = (createOpsFanLookupResponse400 | createOpsFanLookupResponse401 | createOpsFanLookupResponse403 | createOpsFanLookupResponse404 | createOpsFanLookupResponse429) & {
+export type createOpsFanLookupResponseError = (createOpsFanLookupResponse400 | createOpsFanLookupResponse401 | createOpsFanLookupResponse403 | createOpsFanLookupResponse404 | createOpsFanLookupResponse429 | createOpsFanLookupResponse503) & {
   headers: Headers;
 };
 
@@ -17822,7 +17827,7 @@ return orvalFetch<createOpsFanLookupResponseSuccess>(getCreateOpsFanLookupUrl(),
 
 export const getCreateOpsFanLookupMutationKey = () => ['createOpsFanLookup'] as const;
 
-export const getCreateOpsFanLookupMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | TooManyRequestsResponse>,
+export const getCreateOpsFanLookupMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsFanLookup>>, TError,CreateOpsFanLookupMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof createOpsFanLookup>>, TError,CreateOpsFanLookupMutationVariables, TContext> => {
 
@@ -17851,13 +17856,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CreateOpsFanLookupMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsFanLookup>>>
     export type CreateOpsFanLookupMutationBody = BodyType<OpsFanLookupCreate>
-    export type CreateOpsFanLookupMutationError = ErrorType<ProblemResponse | UnauthorizedResponse | TooManyRequestsResponse>
+    export type CreateOpsFanLookupMutationError = ErrorType<ProblemResponse | UnauthorizedResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
     export type CreateOpsFanLookupMutationVariables = {data: BodyType<OpsFanLookupCreate>}
 
     /**
  * @summary 팬 찾기(주문번호·예매번호·회원 코드 가운데 하나)
  */
-export const useCreateOpsFanLookup = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | TooManyRequestsResponse>,
+export const useCreateOpsFanLookup = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsFanLookup>>, TError,CreateOpsFanLookupMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof createOpsFanLookup>>,
@@ -17887,10 +17892,15 @@ export type getOpsFanResponse404 = {
   status: 404
 }
 
+export type getOpsFanResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type getOpsFanResponseSuccess = (getOpsFanResponse200) & {
   headers: Headers;
 };
-export type getOpsFanResponseError = (getOpsFanResponse401 | getOpsFanResponse403 | getOpsFanResponse404) & {
+export type getOpsFanResponseError = (getOpsFanResponse401 | getOpsFanResponse403 | getOpsFanResponse404 | getOpsFanResponse503) & {
   headers: Headers;
 };
 
@@ -17928,7 +17938,7 @@ export const getGetOpsFanQueryKey = (accountId: string,) => {
     }
 
 
-export const getGetOpsFanQueryOptions = <TData = Awaited<ReturnType<typeof getOpsFan>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(accountId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFan>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+export const getGetOpsFanQueryOptions = <TData = Awaited<ReturnType<typeof getOpsFan>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(accountId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFan>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -17947,10 +17957,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetOpsFanQueryResult = NonNullable<Awaited<ReturnType<typeof getOpsFan>>>
-export type GetOpsFanQueryError = ErrorType<UnauthorizedResponse | ProblemResponse>
+export type GetOpsFanQueryError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>
 
 
-export function useGetOpsFan<TData = Awaited<ReturnType<typeof getOpsFan>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
+export function useGetOpsFan<TData = Awaited<ReturnType<typeof getOpsFan>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(
  accountId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFan>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getOpsFan>>,
@@ -17960,7 +17970,7 @@ export function useGetOpsFan<TData = Awaited<ReturnType<typeof getOpsFan>>, TErr
       >, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetOpsFan<TData = Awaited<ReturnType<typeof getOpsFan>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
+export function useGetOpsFan<TData = Awaited<ReturnType<typeof getOpsFan>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(
  accountId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFan>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getOpsFan>>,
@@ -17970,7 +17980,7 @@ export function useGetOpsFan<TData = Awaited<ReturnType<typeof getOpsFan>>, TErr
       >, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetOpsFan<TData = Awaited<ReturnType<typeof getOpsFan>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
+export function useGetOpsFan<TData = Awaited<ReturnType<typeof getOpsFan>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(
  accountId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFan>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -17978,7 +17988,7 @@ export function useGetOpsFan<TData = Awaited<ReturnType<typeof getOpsFan>>, TErr
  * @summary 팬 계정 요약(가린 값, 본인확인 상태, 로그인 수단, 병합 이력, 예매 제한)
  */
 
-export function useGetOpsFan<TData = Awaited<ReturnType<typeof getOpsFan>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
+export function useGetOpsFan<TData = Awaited<ReturnType<typeof getOpsFan>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(
  accountId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFan>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -18161,10 +18171,15 @@ export type listOpsFanOrdersResponse404 = {
   status: 404
 }
 
+export type listOpsFanOrdersResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type listOpsFanOrdersResponseSuccess = (listOpsFanOrdersResponse200) & {
   headers: Headers;
 };
-export type listOpsFanOrdersResponseError = (listOpsFanOrdersResponse400 | listOpsFanOrdersResponse401 | listOpsFanOrdersResponse403 | listOpsFanOrdersResponse404) & {
+export type listOpsFanOrdersResponseError = (listOpsFanOrdersResponse400 | listOpsFanOrdersResponse401 | listOpsFanOrdersResponse403 | listOpsFanOrdersResponse404 | listOpsFanOrdersResponse503) & {
   headers: Headers;
 };
 
@@ -18212,7 +18227,7 @@ export const getListOpsFanOrdersQueryKey = (accountId: string,
     }
 
 
-export const getListOpsFanOrdersQueryOptions = <TData = Awaited<ReturnType<typeof listOpsFanOrders>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(accountId: string,
+export const getListOpsFanOrdersQueryOptions = <TData = Awaited<ReturnType<typeof listOpsFanOrders>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(accountId: string,
     params?: ListOpsFanOrdersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFanOrders>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
 ) => {
 
@@ -18232,10 +18247,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListOpsFanOrdersQueryResult = NonNullable<Awaited<ReturnType<typeof listOpsFanOrders>>>
-export type ListOpsFanOrdersQueryError = ErrorType<ProblemResponse | UnauthorizedResponse>
+export type ListOpsFanOrdersQueryError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>
 
 
-export function useListOpsFanOrders<TData = Awaited<ReturnType<typeof listOpsFanOrders>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+export function useListOpsFanOrders<TData = Awaited<ReturnType<typeof listOpsFanOrders>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
  accountId: string,
     params: undefined |  ListOpsFanOrdersParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFanOrders>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -18246,7 +18261,7 @@ export function useListOpsFanOrders<TData = Awaited<ReturnType<typeof listOpsFan
       >, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListOpsFanOrders<TData = Awaited<ReturnType<typeof listOpsFanOrders>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+export function useListOpsFanOrders<TData = Awaited<ReturnType<typeof listOpsFanOrders>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
  accountId: string,
     params?: ListOpsFanOrdersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFanOrders>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -18257,7 +18272,7 @@ export function useListOpsFanOrders<TData = Awaited<ReturnType<typeof listOpsFan
       >, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListOpsFanOrders<TData = Awaited<ReturnType<typeof listOpsFanOrders>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+export function useListOpsFanOrders<TData = Awaited<ReturnType<typeof listOpsFanOrders>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
  accountId: string,
     params?: ListOpsFanOrdersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFanOrders>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
@@ -18266,7 +18281,7 @@ export function useListOpsFanOrders<TData = Awaited<ReturnType<typeof listOpsFan
  * @summary 그 팬의 주문 원장(가린 값)
  */
 
-export function useListOpsFanOrders<TData = Awaited<ReturnType<typeof listOpsFanOrders>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+export function useListOpsFanOrders<TData = Awaited<ReturnType<typeof listOpsFanOrders>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
  accountId: string,
     params?: ListOpsFanOrdersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFanOrders>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
@@ -18309,10 +18324,15 @@ export type listOpsFanTicketsResponse404 = {
   status: 404
 }
 
+export type listOpsFanTicketsResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type listOpsFanTicketsResponseSuccess = (listOpsFanTicketsResponse200) & {
   headers: Headers;
 };
-export type listOpsFanTicketsResponseError = (listOpsFanTicketsResponse400 | listOpsFanTicketsResponse401 | listOpsFanTicketsResponse403 | listOpsFanTicketsResponse404) & {
+export type listOpsFanTicketsResponseError = (listOpsFanTicketsResponse400 | listOpsFanTicketsResponse401 | listOpsFanTicketsResponse403 | listOpsFanTicketsResponse404 | listOpsFanTicketsResponse503) & {
   headers: Headers;
 };
 
@@ -18360,7 +18380,7 @@ export const getListOpsFanTicketsQueryKey = (accountId: string,
     }
 
 
-export const getListOpsFanTicketsQueryOptions = <TData = Awaited<ReturnType<typeof listOpsFanTickets>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(accountId: string,
+export const getListOpsFanTicketsQueryOptions = <TData = Awaited<ReturnType<typeof listOpsFanTickets>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(accountId: string,
     params?: ListOpsFanTicketsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFanTickets>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
 ) => {
 
@@ -18380,10 +18400,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListOpsFanTicketsQueryResult = NonNullable<Awaited<ReturnType<typeof listOpsFanTickets>>>
-export type ListOpsFanTicketsQueryError = ErrorType<ProblemResponse | UnauthorizedResponse>
+export type ListOpsFanTicketsQueryError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>
 
 
-export function useListOpsFanTickets<TData = Awaited<ReturnType<typeof listOpsFanTickets>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+export function useListOpsFanTickets<TData = Awaited<ReturnType<typeof listOpsFanTickets>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
  accountId: string,
     params: undefined |  ListOpsFanTicketsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFanTickets>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -18394,7 +18414,7 @@ export function useListOpsFanTickets<TData = Awaited<ReturnType<typeof listOpsFa
       >, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListOpsFanTickets<TData = Awaited<ReturnType<typeof listOpsFanTickets>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+export function useListOpsFanTickets<TData = Awaited<ReturnType<typeof listOpsFanTickets>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
  accountId: string,
     params?: ListOpsFanTicketsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFanTickets>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -18405,7 +18425,7 @@ export function useListOpsFanTickets<TData = Awaited<ReturnType<typeof listOpsFa
       >, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListOpsFanTickets<TData = Awaited<ReturnType<typeof listOpsFanTickets>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+export function useListOpsFanTickets<TData = Awaited<ReturnType<typeof listOpsFanTickets>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
  accountId: string,
     params?: ListOpsFanTicketsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFanTickets>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
@@ -18414,7 +18434,7 @@ export function useListOpsFanTickets<TData = Awaited<ReturnType<typeof listOpsFa
  * @summary 그 팬의 티켓
  */
 
-export function useListOpsFanTickets<TData = Awaited<ReturnType<typeof listOpsFanTickets>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+export function useListOpsFanTickets<TData = Awaited<ReturnType<typeof listOpsFanTickets>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
  accountId: string,
     params?: ListOpsFanTicketsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFanTickets>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
@@ -18457,10 +18477,15 @@ export type listOpsFanTransfersResponse404 = {
   status: 404
 }
 
+export type listOpsFanTransfersResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type listOpsFanTransfersResponseSuccess = (listOpsFanTransfersResponse200) & {
   headers: Headers;
 };
-export type listOpsFanTransfersResponseError = (listOpsFanTransfersResponse400 | listOpsFanTransfersResponse401 | listOpsFanTransfersResponse403 | listOpsFanTransfersResponse404) & {
+export type listOpsFanTransfersResponseError = (listOpsFanTransfersResponse400 | listOpsFanTransfersResponse401 | listOpsFanTransfersResponse403 | listOpsFanTransfersResponse404 | listOpsFanTransfersResponse503) & {
   headers: Headers;
 };
 
@@ -18508,7 +18533,7 @@ export const getListOpsFanTransfersQueryKey = (accountId: string,
     }
 
 
-export const getListOpsFanTransfersQueryOptions = <TData = Awaited<ReturnType<typeof listOpsFanTransfers>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(accountId: string,
+export const getListOpsFanTransfersQueryOptions = <TData = Awaited<ReturnType<typeof listOpsFanTransfers>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(accountId: string,
     params?: ListOpsFanTransfersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFanTransfers>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
 ) => {
 
@@ -18528,10 +18553,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListOpsFanTransfersQueryResult = NonNullable<Awaited<ReturnType<typeof listOpsFanTransfers>>>
-export type ListOpsFanTransfersQueryError = ErrorType<ProblemResponse | UnauthorizedResponse>
+export type ListOpsFanTransfersQueryError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>
 
 
-export function useListOpsFanTransfers<TData = Awaited<ReturnType<typeof listOpsFanTransfers>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+export function useListOpsFanTransfers<TData = Awaited<ReturnType<typeof listOpsFanTransfers>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
  accountId: string,
     params: undefined |  ListOpsFanTransfersParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFanTransfers>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -18542,7 +18567,7 @@ export function useListOpsFanTransfers<TData = Awaited<ReturnType<typeof listOps
       >, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListOpsFanTransfers<TData = Awaited<ReturnType<typeof listOpsFanTransfers>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+export function useListOpsFanTransfers<TData = Awaited<ReturnType<typeof listOpsFanTransfers>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
  accountId: string,
     params?: ListOpsFanTransfersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFanTransfers>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -18553,7 +18578,7 @@ export function useListOpsFanTransfers<TData = Awaited<ReturnType<typeof listOps
       >, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListOpsFanTransfers<TData = Awaited<ReturnType<typeof listOpsFanTransfers>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+export function useListOpsFanTransfers<TData = Awaited<ReturnType<typeof listOpsFanTransfers>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
  accountId: string,
     params?: ListOpsFanTransfersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFanTransfers>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
@@ -18562,7 +18587,7 @@ export function useListOpsFanTransfers<TData = Awaited<ReturnType<typeof listOps
  * @summary 그 팬의 양도 요청(보낸 것·받은 것, 가린 값)
  */
 
-export function useListOpsFanTransfers<TData = Awaited<ReturnType<typeof listOpsFanTransfers>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+export function useListOpsFanTransfers<TData = Awaited<ReturnType<typeof listOpsFanTransfers>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
  accountId: string,
     params?: ListOpsFanTransfersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFanTransfers>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
@@ -18605,10 +18630,15 @@ export type listOpsFanQueueEntriesResponse404 = {
   status: 404
 }
 
+export type listOpsFanQueueEntriesResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type listOpsFanQueueEntriesResponseSuccess = (listOpsFanQueueEntriesResponse200) & {
   headers: Headers;
 };
-export type listOpsFanQueueEntriesResponseError = (listOpsFanQueueEntriesResponse400 | listOpsFanQueueEntriesResponse401 | listOpsFanQueueEntriesResponse403 | listOpsFanQueueEntriesResponse404) & {
+export type listOpsFanQueueEntriesResponseError = (listOpsFanQueueEntriesResponse400 | listOpsFanQueueEntriesResponse401 | listOpsFanQueueEntriesResponse403 | listOpsFanQueueEntriesResponse404 | listOpsFanQueueEntriesResponse503) & {
   headers: Headers;
 };
 
@@ -18656,7 +18686,7 @@ export const getListOpsFanQueueEntriesQueryKey = (accountId: string,
     }
 
 
-export const getListOpsFanQueueEntriesQueryOptions = <TData = Awaited<ReturnType<typeof listOpsFanQueueEntries>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(accountId: string,
+export const getListOpsFanQueueEntriesQueryOptions = <TData = Awaited<ReturnType<typeof listOpsFanQueueEntries>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(accountId: string,
     params: ListOpsFanQueueEntriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFanQueueEntries>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
 ) => {
 
@@ -18676,10 +18706,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListOpsFanQueueEntriesQueryResult = NonNullable<Awaited<ReturnType<typeof listOpsFanQueueEntries>>>
-export type ListOpsFanQueueEntriesQueryError = ErrorType<ProblemResponse | UnauthorizedResponse>
+export type ListOpsFanQueueEntriesQueryError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>
 
 
-export function useListOpsFanQueueEntries<TData = Awaited<ReturnType<typeof listOpsFanQueueEntries>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+export function useListOpsFanQueueEntries<TData = Awaited<ReturnType<typeof listOpsFanQueueEntries>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
  accountId: string,
     params: ListOpsFanQueueEntriesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFanQueueEntries>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -18690,7 +18720,7 @@ export function useListOpsFanQueueEntries<TData = Awaited<ReturnType<typeof list
       >, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListOpsFanQueueEntries<TData = Awaited<ReturnType<typeof listOpsFanQueueEntries>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+export function useListOpsFanQueueEntries<TData = Awaited<ReturnType<typeof listOpsFanQueueEntries>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
  accountId: string,
     params: ListOpsFanQueueEntriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFanQueueEntries>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -18701,7 +18731,7 @@ export function useListOpsFanQueueEntries<TData = Awaited<ReturnType<typeof list
       >, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListOpsFanQueueEntries<TData = Awaited<ReturnType<typeof listOpsFanQueueEntries>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+export function useListOpsFanQueueEntries<TData = Awaited<ReturnType<typeof listOpsFanQueueEntries>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
  accountId: string,
     params: ListOpsFanQueueEntriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFanQueueEntries>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
@@ -18710,7 +18740,7 @@ export function useListOpsFanQueueEntries<TData = Awaited<ReturnType<typeof list
  * @summary 그 팬의 대기 참여(본인 확인을 요청한 건이 있을 때만)
  */
 
-export function useListOpsFanQueueEntries<TData = Awaited<ReturnType<typeof listOpsFanQueueEntries>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+export function useListOpsFanQueueEntries<TData = Awaited<ReturnType<typeof listOpsFanQueueEntries>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
  accountId: string,
     params: ListOpsFanQueueEntriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFanQueueEntries>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
@@ -18753,10 +18783,15 @@ export type listOpsFanCasesResponse404 = {
   status: 404
 }
 
+export type listOpsFanCasesResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type listOpsFanCasesResponseSuccess = (listOpsFanCasesResponse200) & {
   headers: Headers;
 };
-export type listOpsFanCasesResponseError = (listOpsFanCasesResponse400 | listOpsFanCasesResponse401 | listOpsFanCasesResponse403 | listOpsFanCasesResponse404) & {
+export type listOpsFanCasesResponseError = (listOpsFanCasesResponse400 | listOpsFanCasesResponse401 | listOpsFanCasesResponse403 | listOpsFanCasesResponse404 | listOpsFanCasesResponse503) & {
   headers: Headers;
 };
 
@@ -18804,7 +18839,7 @@ export const getListOpsFanCasesQueryKey = (accountId: string,
     }
 
 
-export const getListOpsFanCasesQueryOptions = <TData = Awaited<ReturnType<typeof listOpsFanCases>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(accountId: string,
+export const getListOpsFanCasesQueryOptions = <TData = Awaited<ReturnType<typeof listOpsFanCases>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(accountId: string,
     params?: ListOpsFanCasesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFanCases>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
 ) => {
 
@@ -18824,10 +18859,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListOpsFanCasesQueryResult = NonNullable<Awaited<ReturnType<typeof listOpsFanCases>>>
-export type ListOpsFanCasesQueryError = ErrorType<ProblemResponse | UnauthorizedResponse>
+export type ListOpsFanCasesQueryError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>
 
 
-export function useListOpsFanCases<TData = Awaited<ReturnType<typeof listOpsFanCases>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+export function useListOpsFanCases<TData = Awaited<ReturnType<typeof listOpsFanCases>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
  accountId: string,
     params: undefined |  ListOpsFanCasesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFanCases>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -18838,7 +18873,7 @@ export function useListOpsFanCases<TData = Awaited<ReturnType<typeof listOpsFanC
       >, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListOpsFanCases<TData = Awaited<ReturnType<typeof listOpsFanCases>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+export function useListOpsFanCases<TData = Awaited<ReturnType<typeof listOpsFanCases>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
  accountId: string,
     params?: ListOpsFanCasesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFanCases>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -18849,7 +18884,7 @@ export function useListOpsFanCases<TData = Awaited<ReturnType<typeof listOpsFanC
       >, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListOpsFanCases<TData = Awaited<ReturnType<typeof listOpsFanCases>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+export function useListOpsFanCases<TData = Awaited<ReturnType<typeof listOpsFanCases>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
  accountId: string,
     params?: ListOpsFanCasesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFanCases>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
@@ -18858,7 +18893,7 @@ export function useListOpsFanCases<TData = Awaited<ReturnType<typeof listOpsFanC
  * @summary 그 팬의 문의·CS 처리함 건
  */
 
-export function useListOpsFanCases<TData = Awaited<ReturnType<typeof listOpsFanCases>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+export function useListOpsFanCases<TData = Awaited<ReturnType<typeof listOpsFanCases>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
  accountId: string,
     params?: ListOpsFanCasesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFanCases>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient

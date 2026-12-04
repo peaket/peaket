@@ -11,13 +11,14 @@ import { CaseReplies } from './application/case-replies.js';
 import { CS_CASE_DEADLINE_TICK_MS, CsCaseDeadlineTick } from './application/cs-case-deadline-tick.js';
 import { CsCaseDispatch } from './application/cs-case-dispatch.js';
 import { CsCases } from './application/cs-cases.js';
+import { InquiryRecordDetail } from './application/inquiry-record-detail.js';
 import { ReceiveCaseRequested } from './application/receive-case-requested.js';
 import { VerificationAppealDecision } from './application/verification-appeal-decision.js';
 import { VerificationAppealDetail } from './application/verification-appeal-detail.js';
 import { weekendOnlyCalendar, type BusinessCalendar } from './domain/business-calendar.js';
-import type { CsAssigneeDirectory, CsCaseDetailReader, CsCaseKind, CsCaseSignals, CsCaseStore } from './domain/cs-case.js';
+import { INQUIRY_LINKED_KINDS, type CsAssigneeDirectory, type CsCaseDetailReader, type CsCaseKind, type CsCaseSignals, type CsCaseStore } from './domain/cs-case.js';
 import { TICKET_ISSUE_REQUEUE, type TicketIssueRequeue } from './domain/ticket-reissue.js';
-import type { SupportCaseReplyPort } from './domain/support-case.js';
+import type { SupportCaseReplyPort, SupportInquiryRecordPort } from './domain/support-case.js';
 import { CS_CASE_DISPATCH_TICK_MS, type CsAppealPorts, type CsAppealStore } from './domain/verification-appeal.js';
 import { CasesController } from './inbound/cases.controller.js';
 import { OpsCasesController } from './inbound/ops-cases.controller.js';
@@ -72,7 +73,10 @@ export interface CasesModuleOptions {
   readonly detailReaders?: ReadonlyMap<CsCaseKind, CsCaseDetailReader>;
   /** 보낼 호출 배경 작업(F-06-7). 없거나 enabled false면 켜지 않는다 */
   readonly dispatchBackground?: { readonly enabled: boolean; readonly intervalMs?: number };
-  /** 문의 답변(F-06-5) core-svc SupportCaseService.AddInquiryReply. 없으면 답변 경로가 503이다 */
+  /**
+   * 문의 답변(F-06-5) core-svc SupportCaseService.AddInquiryReply. 없으면 답변 경로가 503이다.
+   * GetInquiryRecord(record)도 맡으면 문의가 이어진 세 종류의 상세에 문의 기록(messages)을 싣는다(SCR-045, F-06-5 K4)
+   */
   readonly supportCases?: SupportCaseReplyPort;
   /** CS '다시 발권'(F-06-3 T3) purchase 내부 HTTP. 없으면 그 경로가 503이다 */
   readonly ticketReissue?: TicketIssueRequeue;
@@ -81,6 +85,16 @@ export interface CasesModuleOptions {
 const CS_CASE_KIT = Symbol.for('peaket.ops.cs-case-kit');
 const CS_CASE_BACKGROUND = Symbol.for('peaket.ops.cs-case-background');
 const CS_CASE_DISPATCH_BACKGROUND = Symbol.for('peaket.ops.cs-case-dispatch-background');
+
+const hasInquiryRecord = (p: SupportCaseReplyPort | undefined): p is SupportCaseReplyPort & SupportInquiryRecordPort =>
+  typeof (p as Partial<SupportInquiryRecordPort> | undefined)?.record === 'function';
+
+/** 문의가 이어진 세 종류의 상세 칸(문의 기록). core 연결이 기록 읽기를 맡지 않으면 없다 */
+function inquiryRecordReaders(supportCases: SupportCaseReplyPort | undefined, logger?: PlatformLogger): Array<[CsCaseKind, CsCaseDetailReader]> {
+  if (!hasInquiryRecord(supportCases)) return [];
+  const reader = new InquiryRecordDetail({ records: supportCases, ...(logger ? { log: { warn: (obj: object, msg: string) => logger.warn(obj, msg) } } : {}) });
+  return [...INQUIRY_LINKED_KINDS].map((kind) => [kind, reader]);
+}
 
 /** 보낼 호출 배경 작업(10초 [가정]). 한 바퀴씩만 돌고(겹치지 않게) 실패해도 다음 바퀴에 다시 한다 */
 @Injectable()
@@ -178,6 +192,7 @@ export class CasesModule {
               alerts: kit.tick,
               ...(o.assignees ? { assignees: o.assignees } : {}),
               detailReaders: new Map<CsCaseKind, CsCaseDetailReader>([
+                ...inquiryRecordReaders(o.supportCases, logger),
                 ...(o.detailReaders ?? new Map<CsCaseKind, CsCaseDetailReader>()),
                 ['VERIFICATION_APPEAL', new VerificationAppealDetail({ store: kit.store, ports: kit.appealPorts, dispatch: kit.dispatch, clock })],
               ]),

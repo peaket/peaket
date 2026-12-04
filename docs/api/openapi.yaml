@@ -582,6 +582,17 @@ x-peaket-problem-types:
     payload-too-large: { status: 413, title: "송장 파일이 너무 큽니다" }
     security-incident-state-conflict: { status: 409, title: "지금 보안 사고 상태에서는 할 수 없습니다" }
     support-unavailable: { status: 503, title: "문의 연결을 사용할 수 없습니다" }
+    fan-access-log-unavailable: { status: 503, title: "접속기록을 남기지 못해 원문을 주지 않습니다" }
+    fan-list-forbidden: { status: 403, title: "팬 조회를 볼 권한이 없습니다" }
+    fan-lookup-limited: { status: 429, title: "팬 찾기 요청이 너무 많습니다. 잠시 뒤 다시 시도해 주세요" }
+    fan-lookup-unavailable: { status: 503, title: "팬 조회 원천을 잠시 쓸 수 없습니다" }
+    fan-queue-forbidden: { status: 403, title: "본인 확인을 요청한 문의·건으로는 대기 참여를 볼 수 없습니다" }
+    fan-unmask-limited: { status: 429, title: "가린 값 열람이 하루 한도를 넘었습니다" }
+    field-not-on-order: { status: 422, title: "주문에는 이메일이 없습니다. 계정의 이메일은 주문 없이 열어 주세요" }
+    invalid-cursor: { status: 400, title: "커서가 올바르지 않습니다" }
+    reason-required: { status: 422, title: "열람 사유를 적어 주세요" }
+    reason-too-long: { status: 422, title: "열람 사유는 500자까지 적을 수 있습니다" }
+    reason-too-short: { status: 422, title: "열람 사유는 5자 이상 적어 주세요" }
 tags:
   - { name: queue, description: 로비·대기열·입장 확정 (gw-queue) }
   - { name: seats, description: 좌석 스냅샷·홀드 (gw-fan) }
@@ -2737,7 +2748,7 @@ components:
         title: { type: string, maxLength: 200, description: "NFC 정규화 뒤 grapheme 5~50자 [가정]" }
         body: { type: string, maxLength: 8000, description: "NFC 정규화 뒤 grapheme 10~2,000자 [가정]. 건강 정보 같은 민감한 내용과 계좌번호는 적지 않아도 된다(화면 안내)" }
     InquiryCreated: { type: object, properties: { inquiryId: { type: string }, number: { type: string, description: "접수 번호 Q-YYMM-NNNN [가정](예 Q-2610-0042)" }, dueAt: { type: string, format: date-time, description: "결과 안내 기한(일반 문의 답변 3영업일 [가정], 분쟁 결과 10영업일)" } } }
-    InquiryMessage: { type: object, description: "문의 기록 한 줄(ADR-0066)", properties: { messageId: { type: string }, authorKind: { type: string, enum: [FAN, AGENT, SYSTEM] }, authorDisplay: { type: string, description: "AGENT는 '피켓 고객센터'. 담당자 이름·계정 ID는 싣지 않는다" }, kind: { type: string, enum: [MESSAGE, PROGRESS, ANSWER], description: "MESSAGE 문의·추가 문의, PROGRESS 진행 경과, ANSWER 답변" }, body: { type: string }, createdAt: { type: string, format: date-time } } }
+    InquiryMessage: { type: object, description: "문의 기록 한 줄(ADR-0066)", properties: { messageId: { type: string }, authorKind: { type: string, enum: [FAN, AGENT, SYSTEM] }, authorDisplay: { type: string, description: "작성자 표시. AGENT는 '피켓 고객센터', FAN은 '팬', SYSTEM은 '피켓'. 담당자 이름·계정 ID는 싣지 않는다" }, kind: { type: string, enum: [MESSAGE, PROGRESS, ANSWER], description: "MESSAGE 문의·추가 문의, PROGRESS 진행 경과, ANSWER 답변" }, body: { type: string }, createdAt: { type: string, format: date-time } } }
     Inquiry:
       type: object
       description: "고객 문의(FR-069, 추천 적용 2026-10-19, ADR-0066). 본인 것만. 목록에는 messages가 없고 상세에만 있다"
@@ -7991,6 +8002,7 @@ paths:
         '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님(viewer 포함)" }
         '404': { $ref: '#/components/responses/Problem', description: "찾는 계정이 없다(not-found)" }
         '429': { $ref: '#/components/responses/TooManyRequests', description: "조회 한도 초과" }
+        '503': { $ref: '#/components/responses/ServiceUnavailable', description: "fan-lookup-unavailable(팬 계정 원천에 닿지 못함)" }
   /v1/ops/fans/{accountId}:
     get:
       operationId: getOpsFan
@@ -8014,6 +8026,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
         '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
         '404': { $ref: '#/components/responses/Problem', description: "없는 계정(not-found)" }
+        '503': { $ref: '#/components/responses/ServiceUnavailable', description: "fan-lookup-unavailable(팬 계정 원천에 닿지 못함)" }
   /v1/ops/fans/{accountId}/unmaskings:
     post:
       operationId: createOpsFanUnmasking
@@ -8046,7 +8059,7 @@ paths:
         '410': { $ref: '#/components/responses/Problem', description: "retention-ended(탈퇴·보존 기간 끝으로 값을 지움)" }
         '422': { $ref: '#/components/responses/Problem', description: "사유 없음·너무 짧음, 주문에 없는 칸을 고름(EMAIL에 orderId)" }
         '429': { $ref: '#/components/responses/TooManyRequests', description: "하루 한도 초과" }
-        '503': { $ref: '#/components/responses/ServiceUnavailable', description: "접속기록을 남기지 못함. 원문을 주지 않는다" }
+        '503': { $ref: '#/components/responses/ServiceUnavailable', description: "fan-access-log-unavailable(접속기록을 남기지 못했거나 접속지를 알 수 없음. 원문을 주지 않는다), fan-lookup-unavailable(팬 계정·주문 원천에 닿지 못함)" }
   /v1/ops/fans/{accountId}/orders:
     get:
       operationId: listOpsFanOrders
@@ -8073,6 +8086,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
         '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
         '404': { $ref: '#/components/responses/Problem', description: "없는 계정(not-found)" }
+        '503': { $ref: '#/components/responses/ServiceUnavailable', description: "fan-lookup-unavailable(팬 계정 원천이나 이 목록의 원천에 닿지 못함. 다른 목록은 그대로 열린다)" }
   /v1/ops/fans/{accountId}/tickets:
     get:
       operationId: listOpsFanTickets
@@ -8099,6 +8113,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
         '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
         '404': { $ref: '#/components/responses/Problem', description: "없는 계정(not-found)" }
+        '503': { $ref: '#/components/responses/ServiceUnavailable', description: "fan-lookup-unavailable(팬 계정 원천이나 이 목록의 원천에 닿지 못함. 다른 목록은 그대로 열린다)" }
   /v1/ops/fans/{accountId}/transfers:
     get:
       operationId: listOpsFanTransfers
@@ -8125,6 +8140,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
         '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
         '404': { $ref: '#/components/responses/Problem', description: "없는 계정(not-found)" }
+        '503': { $ref: '#/components/responses/ServiceUnavailable', description: "fan-lookup-unavailable(팬 계정 원천이나 이 목록의 원천에 닿지 못함. 다른 목록은 그대로 열린다)" }
   /v1/ops/fans/{accountId}/queue-entries:
     get:
       operationId: listOpsFanQueueEntries
@@ -8156,6 +8172,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
         '403': { $ref: '#/components/responses/Problem', description: "CS 담당자가 아님, 본인 확인을 요청한 건이 아님" }
         '404': { $ref: '#/components/responses/Problem', description: "없는 계정(not-found)" }
+        '503': { $ref: '#/components/responses/ServiceUnavailable', description: "fan-lookup-unavailable(팬 계정 원천이나 이 목록의 원천에 닿지 못함. 다른 목록은 그대로 열린다)" }
   /v1/ops/fans/{accountId}/cases:
     get:
       operationId: listOpsFanCases
@@ -8182,6 +8199,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }
         '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
         '404': { $ref: '#/components/responses/Problem', description: "없는 계정(not-found)" }
+        '503': { $ref: '#/components/responses/ServiceUnavailable', description: "fan-lookup-unavailable(팬 계정 원천이나 이 목록의 원천에 닿지 못함. 다른 목록은 그대로 열린다)" }
   # ---------- 3-11. 봇 표본 검토 기록(SCR-067) ----------
   /v1/ops/events/{eventId}/bot-review:
     get:
