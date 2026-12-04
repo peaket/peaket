@@ -235,6 +235,38 @@ op = `services/ops-svc/src/modules`, pu = `services/purchase-svc/src/modules`.
 
 **판정**: 수정 요청. 높음 1(TR-01)·중간 9(TR-02~10 가운데 TR-06·TR-10은 계획 담당이 값을 정한 뒤)·낮음 5(TR-11~15). 시험 담당이 TR-01~05·07~09를 반영하고(`Fix-By: test`), 계획 담당이 TR-06·TR-10의 값을 '시험 이의 판단'에 정하면 시험 담당이 그 시험도 더한다. 그 뒤 리뷰 담당이 고친 곳만 다시 본다. 통합 실패 확인(FX-02 세부 4·FX-04·FX-05 세부 1·FX-06 세부 1·FX-10 Drizzle·FX-12·FX-13·FX-14 세부 5·6)은 Docker 차례 뒤에 돌려 '실패 확인' 표의 예상과 대조해야 시험 고정이 완료된다.
 
+#### 다시 보기(2026-12-04)
+
+시험 리뷰 담당(같은 세션)이 계획 담당의 값 결정(`ef59faf46`·`f42c3c8fb`, ADR-0423 결정 1·5·7·8)과 시험 담당의 반영(`c9d4a0625`·`7090d9fec`)만 다시 봤다(한 바퀴). 시험은 돌리지 않았다(통합은 Docker 대기).
+
+| 지적 | 상태 | 확인한 것 |
+| --- | --- | --- |
+| TR-01 | 닫힘 | FX-12 세부 9~11: 9,999·10,001·0 → 422·보상 행 0·큐 행 그대로·호출 0, 두 줄 주문의 한 줄 몫 422·합계 15,000은 `REFUND_PENDING`, COMPENSATED(사유 EXCEPTION)에도 9,999 422·10,000 `REFUNDED`. 결정 7의 금액 문장(전액 취소라 항목 합계와 같아야 하고 보상 시작 전에 검사)과 일치하고 payment §2 보상 ③(전액 취소)과 맞다. 남은 빈칸은 TR-16 |
+| TR-02 | 닫힘 | 세부 12: STARTED와 FENCED 각각에서 같은 ID·다른 ID가 모두 `REFUND_PENDING`·같은 보상 취소 ID·보상 행 하나·호출 0·큐 행 0 |
+| TR-03 | 닫힘 | 세부 13: 어댑터 경계(`start` 감싸기)에서 실제 발권 큐 `claim`·`complete`로 CONFIRMED를 만든 뒤 시작 → 409·보상·환급 행 0, 같은 승인 ID로 다시 → 티켓 취소 → 결제 취소 → 환급 행 `REFUNDED`. 주입이 닿았는지(`raced`)도 단언한다 |
+| TR-04 | 닫힘 | 계획 결정(두 가드를 따로 두고 `23505`+`approval_request_pkey`만 409)이 맞다: 다른 제약의 23505를 409로 삼키면 다른 오류가 숨는다. 시험: system-refund(FX-02 세부 5·6)와 FLAGGED REFUND(FX-08 세부 4·5)에서 충돌 모양 한 번 주입 → 409 `case-already-resolved`·건 OPEN·승인 0, 다른 제약은 5xx. 세부 7은 메모리 저장소가 같은 ID에 Drizzle과 같은 모양으로 던지는 것(짝)을 본다 |
+| TR-05 | 닫힘 | 확인 차례 표 다섯 행(해결됨+남은 환급액 0, 해결됨+근거 없음, 처리함 갱신으로 해결됨, 해결된 FLAGGED에 system-refund → `case-not-refundable`, 해결된 미발권에 cancellation-decision → `case-not-flagged`)과 승인·근거 호출이 늘지 않음. ADR 결정 1 차례와 같다 |
+| TR-06 | 닫힘 | 결정 8의 값(공제부터 → 취소 안 된 항목 줄 번호 차례, 0원 건너뜀, 넘친 몫은 다음 항목)은 POL-038 ②(재량 면제 = 공제 면제, 공제 뒤 기본 환불은 자동, 면제분만 추가 환불)와 맞다. 세부 4(150,000 → 1번 0·2번 50,000)·5(취소+공제 10,000: 남은 환급액 110,000, 시스템 잘못 환불 110,000은 409, 면제 10,000 뒤 100,000)·6(면제 15,000: 공제 10,000 먼저, 5,000은 1번 줄 → 95,000)·7(끝나지 않은 취소가 있으면 409)이 값을 그대로 단언한다. 이의 10(면제는 주문 상태·주문 사건을 바꾸지 않음)도 세부 1·5가 `order_event` 행으로 본다 |
+| TR-07 | 닫힘 | `changed` 표: REFUNDED·CANCELED·CANCELLED → TARGET_CHANGED, FAILED·EXPIRED·COMPENSATED·APPROVED·CONFIRMED → OK, 주문 근거 404 → OK |
+| TR-08 | 닫힘 | 새 `compensation-failure-contract.ts`를 메모리 짝(단위)과 `DrizzleCompensation`(통합)에 같은 표로 돌린다: 상태별 제외·FAILED 시각 차례·같은 시각이면 주문 ID 차례·limit 1·0 RangeError·연 시각 한 번·없는 주문 false |
+| TR-09 | 닫힘 | 후보 둘에 ops [503, 202]면 같은 틱에 요청 둘·첫 행만 미연·다음 틱 첫 행만 같은 eventKey. 거절 표에 `accepted: false`와 요청 함수 예외 추가 |
+| TR-10 | 닫힘 | FX-03 세부 3(FLAGGED REFUND 마저 해결 뒤 409)·세부 4(VOID: 근거 상태 VOIDED이고 건 OPEN이면 ticket-svc를 다시 부르지 않고 이번 사유로 해결 뒤 409). 결정 1과 일치하고 `case-cancellation-not-voidable`은 REFUNDED일 때만 남는다는 문장과도 모순이 없다 |
+| TR-11 | 닫힘(결정 방식 확인) | 이의 8의 방식(잠금·고정 키 없이 purchase 취소 행 무효의 조건부 갱신이 가르고, 진 요청은 근거를 다시 읽어 VOIDED면 마저 해결 뒤 409)이 정본과 맞다: `ticket.proto` `VoidTickets`가 (주문, 세대)로 멱등이고 다시 부르면 `voided` 0·`already_entered` 같은 값이라고 적혀 있어 ticket-svc를 두 번 불러도 무효 티켓 합은 한 번 몫이다. 시험: 세부 7(동시 → `[200, 409 case-already-resolved]`, 취소 행 무효 참 1번, 해결 감사 1줄, 무효 호출 1~2번·무효 티켓 합 1, 승인 0), 세부 8(취소 행 무효 거짓 → `case-cancellation-void-failed`·건 OPEN), 세부 6(VOID 뒤 VOID). 대역을 계약(조건부 갱신·멱등)대로 바꿨고 '호출 1~2번' 범위 단언은 '합 1'이 받쳐 주므로 느슨하지 않다 |
+| TR-12 | 닫힘 | kind 단언(resolved·not-found·forbidden), 표 밖 답 다섯이 맥락 있어도 지금과 같음, FLAGGED 결정 409 다섯이 맥락 없이 지금 글 그대로. 이의 9(맥락은 `system-refund` 하나, 결정 5 '이 표는 시스템 잘못 환불 패널의 글')와 일치 |
+| TR-13·14·15 | 닫힘 | `not-found` 고정, 스키마 ALTER가 `IF NOT EXISTS`를 받음, 계획 §4 FX-04 ⑤ 줄이 시험과 같아졌고 FX-14 세부 6 이름이 ③ |
+
+**Outbox 파티션 준비 고침**(`7090d9fec`, 두 통합 파일 `beforeAll`에 `ensureOutboxPartitions(admin, fakeClock({ now: NOW }))`): 준비 코드뿐이고 단언·시험 이름·기대값은 안 바뀌었다. 고정 시계 날짜의 UUIDv7 Outbox ID가 파티션 밖이면 23514로 실패하던 날짜 의존을 없애, 시험이 '실행 날짜'가 아닌 시험 뜻으로 실패하게 한다(`cancellation.int`와 같은 방법). 시험 뜻을 바꾸지 않았다.
+
+**새로 남긴 지적**
+
+| 번호 | 파일·시험 | 문제 | 정본 근거 | 고칠 것 | 심각도 |
+| --- | --- | --- | --- | --- | --- |
+| TR-16 | pu int FX-12 세부 9~12 | 결정 7이 '이미 있는 보상 행(STARTED·FENCED·COMPENSATED)에 답할 때도 같은 금액 검사'라 했는데, 어긋난 금액은 보상 전(세부 9·10)과 COMPENSATED(세부 11)만 본다. STARTED·FENCED 행에 9,999를 보내 `REFUND_PENDING`을 답하는 구현이 통과한다 | ADR-0423 결정 7 금액 | 세부 12에 STARTED·FENCED 각각 9,999·10,001 → 422·보상 행 그대로 한 줄씩 | 낮음 |
+| TR-17 | pu int FX-13 / 구현 리뷰로 넘김 | 결정 8은 시스템 잘못 환불이 '이미 취소된 항목에 남은 공제가 있으면 409'라 하는데, ops 건 경로는 `basis.refundableAmount`(공제 포함 110,000)로 승인을 만든다. 그러면 승인은 생기고 실행은 409가 되는 길이 있다(세부 5가 409까지만 본다). 시험 결함이 아니라 값 결정의 결과이므로 구현 리뷰가 근거 값(요청 때 공제 제외 여부)을 본다 | ADR-0423 결정 8, transfer-refund §7.2 | 구현 리뷰에서 확인(시험 추가 없음) | 낮음 |
+| 정리 | FX-13 세부 1·4 | 재량 면제를 취소 이력 없는 주문에 두어 정본(공제 면제) 모습과는 다르지만, 결정 8의 상한(남은 환급액 합) 경계를 재는 시험으로는 타당하다. 세부 5~7이 정본 모습을 본다 | POL-038 ② | 조치 없음 | 낮음 |
+
+**판정**: 지적 TR-01~15는 모두 닫혔다. 새 지적 TR-16·17은 낮음이고 시험 고정을 막지 않는다(TR-16은 시험 담당이 다음 시험 손질 때 함께). 계획 담당의 값 결정은 정본(payment §2 보상 ③·`ticket.proto` `VoidTickets`·POL-038 ②)과 맞다. 시험은 고정해도 된다. 고정 조건: 통합 실패 확인(FX-02 세부 4·FX-04·FX-05 세부 1·FX-06 세부 1·FX-10 운영 짝·FX-12 세부 1~13·FX-13 세부 1~7·FX-14 세부 5·6·8)은 Docker 차례에 돌려 '실패 확인' 표의 예상과 대조해야 하고, 그때까지 이 줄은 열려 있다.
+
 ### 구현 리뷰
 
 구현 리뷰 담당이 채운다.
@@ -266,6 +298,6 @@ op = `services/ops-svc/src/modules`, pu = `services/purchase-svc/src/modules`.
 | plan | claude-wave-cs-plan-prf175fix | claude-opus-5-5 | 2026-12-04T11:13+09:00 | 2026-12-04T11:14+09:00 |
 | test | claude-wave-cs-test-prf175fix | claude-opus-5-5 | 2026-12-04T10:16+09:00 | 2026-12-04T10:23+09:00 |
 | test | claude-wave-cs-test-prf175fix | claude-opus-5-5 | 2026-12-04T10:25+09:00 | 2026-12-04T10:33+09:00 |
-| review | claude-wave-cs-review-prf175fix | claude-sonnet-5-5 | 2026-12-04T10:36+09:00 | 2026-12-04T10:48+09:00 |
+| review | claude-wave-cs-review-prf175fix | claude-sonnet-5-5 | 2026-12-04T10:36+09:00 | 2026-12-04T11:42+09:00 |
 | test | claude-wave-cs-test-prf175fix | claude-opus-5-5 | 2026-12-04T10:59+09:00 | 2026-12-04T11:10+09:00 |
 | test | claude-wave-cs-test-prf175fix | claude-opus-5-5 | 2026-12-04T11:15+09:00 | 2026-12-04T11:36+09:00 |
