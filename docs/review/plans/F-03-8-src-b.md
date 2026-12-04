@@ -171,7 +171,13 @@
 
 ## 시험 결과
 
-(구현 담당이 채운다)
+구현 담당(`claude-console-F-03-8-src-b-impl`, 2026-12-05, 기준 `9e7936bbe`). 고정 시험 파일은 고치지 않았다. 두 서비스에 `src/modules/authority-data/`(도메인 → 유스케이스 → 받는 층, DB·메모리 저장소, `index.ts`)를 `-a` purchase 짜임 그대로 두었다(부르는 쪽 확인 S-2 (가)·마이크로초 기간·읽기 전용 트랜잭션·`statement_timeout`·57014 → `DEADLINE_EXCEEDED`·로그 규칙). payment `src/start.ts`는 업무 gRPC `services` 배열에 묶음 하나(일반 풀 `batchDatabase`, `internal.services`는 그대로), core는 `src/main.ts`의 `businessGrpcServices`에 묶음 하나(`core_app` 연결 `database`, 토큰은 `PEAKET_INTERNAL_TOKEN` — T-3)와 `src/grpc-services.ts`의 `CORE_BUSINESS_GRPC_SERVICES`에 한 줄(토큰 가로채기 목록에는 넣지 않음). 마이그레이션 없음.
+
+1. **게이트 결과**: 의존 dist build 5/5(캐시). typecheck payment·core·purchase·ops-svc 16/16 통과. 단위 payment 94파일 3702/3702, core 217파일 1410/1410과 `node --test` 24/24(새 시험 payment 7/7·core 7/7, core 조립 `core-grpc-services` 4/4). 통합(Docker 잠금): payment `authority-data` 3/3, core `authority-data` 3/3. ESLint 바뀐 경로·`pnpm lint` 0. 장부: 보안 표 구절 전후 상태 수가 같다(항목 4370·빈칸 373·ID만 959·미검증 15). 바뀐 것은 control-tower 장부의 C-T77 ①~④ 시험 파일 목록에 payment·core 시험이 더해진 것뿐(시험 커밋 뒤 다시 쓰지 않았던 몫), `--check` 0. 문서 점검 오류 0·경고 14, `records.mjs --check` 0.
+2. **데드라인(고정 시험 없음)**: 일회용 통합 시험(작업 폴더 안에 두고 돌린 뒤 지움)으로 두 서비스 모두 확인했다. 다른 연결이 `payment`·`review` 표에 ACCESS EXCLUSIVE 잠금을 쥔 채 ① 저장소를 `statementTimeoutMs: 300`으로 부르면 `AuthorityReadTimeout`, ② 처리기를 실제 포트에 올려 클라이언트 데드라인 10초로 셈을 부르면 4.5~8초 안(상한 5,000ms)에 `DEADLINE_EXCEEDED`이고 오류 줄 `code`는 `STATEMENT_TIMEOUT`(각 1/1). core는 `core_app` 로그인 연결로 봤다.
+3. **정한 세부**: ⓐ payment 커서는 시각 키가 없는 차례라 `{"v":1,"id":"<주문 uuid>"}`(칸 둘)이고, 뽑기는 늘 `limit 1001`로 읽는다(TR-01, 주문 ID 상한 때문에 지금은 늘 한 쪽). ⓑ 기간을 한쪽이라도 주면 SQL에 `approved_at is not null`을 함께 건다(메모리 판정과 같은 뜻). ⓒ 결제 수단은 SELECT에서 `virtual_account_no is not null or deposit_due_at is not null`·`payment_method_ref is not null`의 참거짓만 고르고 도메인 함수 하나(`paymentMethodOf`)가 세 값으로 바꾼다(메모리·DB 같은 함수). 승인 시각이 없으면 응답 `approved_at` 칸을 싣지 않는다. ⓓ payment 오류 표지는 이미 있는 `src/safe-error-code.ts`를 쓰고, core는 같은 규칙의 작은 함수를 받는 층 파일 안에 두었다. ⓔ 보안 추적 표는 `payment.md` 8.2.2·13.2.2·16.2.5, `catalog-review.md`(13.2.2 행이 없어) 8.2.2·14.2.4·16.2.5 행 끝에 구절을 더했고, 장부 코드 영역이 바뀌지 않게 서비스 이름·경로를 넣지 않았다. ⓕ `services/README.md` 선택 줄은 다른 갈래와 겹쳐 넣지 않았다.
+4. **알림**: 작업 폴더의 `packages/contracts/node_modules`·`packages/config/node_modules` 연결이 06:28(시험 담당의 사본 정리 무렵)에 비어 purchase 타입 검사가 `zod`를 못 찾았다. `corepack pnpm install --frozen-lockfile --offline`(잠금 파일 그대로)으로 되살린 뒤 위 게이트를 돌렸다.
+5. **시험 이의**: 없다.
 
 ## 검증
 
@@ -184,3 +190,4 @@
 | plan | claude-console-F-03-8-src-plan | claude-opus-5-5 | 2026-12-05T04:49+09:00 | 2026-12-05T05:11+09:00 |
 | test | claude-console-F-03-8-src-b-test | claude-opus-5-5 | 2026-12-05T06:07+09:00 | 2026-12-05T06:41+09:00 |
 | review | claude-console-F-03-8-src-b-test-review | claude-sonnet-5-5 | 2026-12-05T06:42+09:00 | 2026-12-05T06:43+09:00 |
+| impl | claude-console-F-03-8-src-b-impl | claude-opus-5-5 | 2026-12-05T06:43+09:00 | 2026-12-05T06:58+09:00 |

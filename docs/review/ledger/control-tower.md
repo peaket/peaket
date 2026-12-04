@@ -187,10 +187,10 @@
 | C-T76 | ① | 지표 라벨 규칙(추천 적용 2026-11-22, BUILD_ORDER… | ① 금지 라벨(계정 ID·연계정보·세션 토큰·대기 순번·좌석 ID·클라이언트 IP·User-Agent·주문 번호 꼴의 이름)이 하나도 없다 | 자동 시험 | B | 시험: packages/platform/test/metric-rules.test.ts |
 | C-T76 | ② | 지표 라벨 규칙(추천 적용 2026-11-22, BUILD_ORDER… | ②이름이 Prometheus 이름 규칙을 따르고 Counter는 `_total`로 끝난다 | 자동 시험 | B | 시험: packages/platform/test/metric-rules.test.ts |
 | C-T76 | ③ | 지표 라벨 규칙(추천 적용 2026-11-22, BUILD_ORDER… | ③ 그 서비스는 시작(`listen`)에서 실패하고 오류가 그 지표 이름과 라벨을 든다 | 자동 시험 | B | 시험: packages/platform/test/metric-rules.test.ts |
-| C-T77 | ① | 자료 주인 서버의 수사기관 자료 원천(추천 적용 2026-12-05… | ①은 `PERMISSION_DENIED` | 자동 시험 | B | 시험: services/identity-svc/test-int/authority-data.int.test.ts, services/identity-svc/test/authority-data-grpc.test.ts 외… |
-| C-T77 | ② | 자료 주인 서버의 수사기관 자료 원천(추천 적용 2026-12-05… | ②는 그 대상·기간·항목 안의 행만 오고, 다른 계정·기간 밖·맡지 않은 항목의 행은 0건이다 | 자동 시험 | B | 시험: services/identity-svc/test-int/authority-data.int.test.ts, services/identity-svc/test/authority-store-contract.ts 외… |
-| C-T77 | ③ | 자료 주인 서버의 수사기관 자료 원천(추천 적용 2026-12-05… | ③은 `INVALID_ARGUMENT` | 자동 시험 | B | 시험: services/identity-svc/test/authority-data-grpc.test.ts, services/purchase-svc/test/authority-data-grpc.test.ts |
-| C-T77 | ④ | 자료 주인 서버의 수사기관 자료 원천(추천 적용 2026-12-05… | ④는 센 수와 뽑은 행 수가 같다. 응답에 카드 번호·가상계좌 번호·결제 키·연계정보·위험 점수·봇 라벨·TLS 지문·조사관 의견 칸이 없고, 받는 쪽 로그에는… | 자동 시험 | B | 시험: services/identity-svc/test-int/authority-data.int.test.ts, services/identity-svc/test/authority-data-grpc.test.ts 외… |
+| C-T77 | ① | 자료 주인 서버의 수사기관 자료 원천(추천 적용 2026-12-05… | ①은 `PERMISSION_DENIED` | 자동 시험 | B | 시험: services/core-svc/test/authority-data-grpc.test.ts, services/core-svc/test/core-grpc-services.test.ts 외 4곳 |
+| C-T77 | ② | 자료 주인 서버의 수사기관 자료 원천(추천 적용 2026-12-05… | ②는 그 대상·기간·항목 안의 행만 오고, 다른 계정·기간 밖·맡지 않은 항목의 행은 0건이다 | 자동 시험 | B | 시험: services/core-svc/test/authority-store-contract.ts, services/identity-svc/test-int/authority-data.int.test.ts 외 3곳 |
+| C-T77 | ③ | 자료 주인 서버의 수사기관 자료 원천(추천 적용 2026-12-05… | ③은 `INVALID_ARGUMENT` | 자동 시험 | B | 시험: services/core-svc/test/authority-data-grpc.test.ts, services/identity-svc/test/authority-data-grpc.test.ts 외 2곳 |
+| C-T77 | ④ | 자료 주인 서버의 수사기관 자료 원천(추천 적용 2026-12-05… | ④는 센 수와 뽑은 행 수가 같다. 응답에 카드 번호·가상계좌 번호·결제 키·연계정보·위험 점수·봇 라벨·TLS 지문·조사관 의견 칸이 없고, 받는 쪽 로그에는… | 자동 시험 | B | 시험: services/core-svc/test-int/authority-data.int.test.ts, services/core-svc/test/authority-data-grpc.test.ts 외 10곳 |
 | C-T78 | ① | 뽑기 실패와 다시 뽑기(추천 적용 2026-12-05, §9 P7… | ①은 APPROVED에 남고 제출 파일이 없다 | 빈칸 | B | — |
 | C-T78 | ② | 뽑기 실패와 다시 뽑기(추천 적용 2026-12-05, §9 P7… | ②는 같은 승인으로 다시 뽑아 EXTRACTED가 되고 제출 파일과 SHA-256이 하나다 | 빈칸 | B | — |
 | C-T78 | ③ | 뽑기 실패와 다시 뽑기(추천 적용 2026-12-05, §9 P7… | ③은 EXTRACTED 전이와 추출 감사 사건이 한 번씩이다 | 빈칸 | B | — |

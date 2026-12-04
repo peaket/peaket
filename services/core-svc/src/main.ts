@@ -91,6 +91,7 @@ import {
   notificationTemplateHandlers,
   notificationTemplateServiceDefinition,
 } from './modules/notify/index.js';
+import { AuthorityDataReads, authorityDataHandlers, coreAuthorityPackage, DrizzleAuthorityPosts } from './modules/authority-data/index.js';
 import { GrpcHeldTickets, GrpcMerchPayments, RedisMerchStock, type ShopLogger, ShopSignals, closedShopReauthGate, shopReauthGateFromEnv, unavailableHeldTickets, unavailableMerchPayments, unavailableMerchStock } from './modules/shop/index.js';
 import {
   HttpAppealTargets,
@@ -481,6 +482,12 @@ const businessGrpcServices: GrpcServiceBinding[] = [
     // F-06-1 POL-034: identity가 병합 트랜잭션 안에서 흡수 계정 주소를 한 번 넘기는 병합 통지(내부 토큰은 서버 가로채기가 본다)
     definition: mergeNoticeServiceDefinition(),
     handlers: mergeNoticeHandlers(service.app.get(NotificationIntake), (method, err) => service.logger.error({ err, method }, 'MergeNoticeService 처리 실패')),
+  },
+  {
+    // 수사기관 자료 원천(F-03-8, ADR-0430 결정 4·5): ops-svc만 부르는 관련 게시물(관람 후기) 셈·뽑기, core_app 연결로 review를 읽기만 한다.
+    // 부르는 쪽은 처리기가 늘 보고 PERMISSION_DENIED로 답하므로 토큰 가로채기 목록(CORE_INTERNAL_TOKEN_GRPC_SERVICES)에 넣지 않는다(F-03-8-src-b 감독 결정 T-3)
+    definition: coreAuthorityPackage().AuthorityDataService.service,
+    handlers: authorityDataHandlers({ reads: new AuthorityDataReads(new DrizzleAuthorityPosts(database)) }, { log: service.logger, ...(process.env.PEAKET_INTERNAL_TOKEN ? { internalToken: process.env.PEAKET_INTERNAL_TOKEN } : {}) }),
   },
 ];
 // 실제로 싣는 정의의 이름이 목록(src/grpc-services.ts)과 다르면 포트를 열기 전에 시작을 멈춘다
