@@ -271,7 +271,21 @@
 
 ## 리뷰
 
-(시험 리뷰 담당이 채운다.)
+### 시험 리뷰(claude-console-F-03-7-demo-test-review, 기준 `49104d673`, 2026-12-04 23:26~23:28)
+
+**판정: 통과 — 시험 고정.** `pnpm --filter @peaket/platform test test/msk-iam.test.ts`를 기준 트리에서 다시 돌려 10개 중 ST-T14 ④만 실패(`msk-iam만 받는다: plaintext`)를 확인했다. Docker 무대는 띄우지 않았다(T2-15 실패 증명은 시험 담당 실행에 기댐, 코드 읽기로 `stage.mjs`가 데모 플래그를 읽지 않아 일관).
+
+- ST-T14 ④: local·ci·demo의 `plaintext`만 평문, staging·prod·production·qa·환경 값 없음은 던짐, 값 빈 demo는 던짐, `plain`·`PLAINTEXT`·`none`은 demo에서도 던짐, demo `msk-iam` 갈래 그대로. D-1과 architecture §8.3에 맞고 'staging·prod에서도 받음'·'값 빈 demo가 평문' 두 틀린 구현을 잡는다. 정확 일치는 기존 `msk-iam`과 같은 규칙.
+- T2-15 ①: 무대 데모·core·세션 commander 전제, 화면 배지·안내 글·단추, 200·`selfReviewDemo=true`·요청 한 번·DB `self_review_demo`·`closed_by`. 서버 데모 판정이 다른 값이면 403으로 실패(민감도 덧확인). API 가로채기·내부 로직 모킹 없음.
+- T2-15 ②: 다시 읽어도 '종결'·'자기 점검(시연)' 남음, 감사 `ACCESS_FINDING_RESOLVED` 정확히 1건에 `selfReviewDemo`·`demo` 참.
+- T2-15 ③: 남이 대상인 건은 본인 배지·시연 단추 없음, `selfReviewDemo=false`(DB·감사), 감사 `demo`는 참.
+- 엔진·설정: Chromium·Firefox, `reuseExistingServer:false`, 고정 대기 없음. 이름은 `F-03-7 T2-15 C-T60 ①②③`·`ST-T14 ④`.
+
+지적:
+- **TR-01(중간, 제품 결함 후보, 이 묶음 밖)**: `onReview`가 피한 현상 — 콘솔이 문서를 연 뒤 약 0.2초에 `/me`·점검 목록을 다시 불러 고른 점검 상세가 풀린다(SCR-032). 고르거나 사유를 적는 도중이면 선택과 글이 사라진다. 기준 트리에서도 드러나 데모와 무관하다. 이 시험이 단언할 필요는 없고(고친 뒤에도 그대로 통과), '선택·적은 사유 유지' 시험을 처음 실패하는 시험으로 쓰는 정리 묶음 몫이다 → 감독 정리 목록 후보. `toPass` 안에서 `fill`을 다시 하므로 '적은 글이 사라짐'은 이 시험이 보지 않는다.
+- **TR-02(낮음, Fix-By: impl)**: `docs/streaming.md` §10 ST-T14 행은 ①②만 적는다. 구현 담당이 §2.6에 `PEAKET_KAFKA_AUTH=plaintext`(local·ci·demo만)를 적고 ST-T14 행에 ④를 더하며, 새 ADR과 같은 커밋에 둔다. ③ 번호가 비는 까닭은 ADR이나 정본에 한 줄.
+- TR-03(참고): ST-T14 ④가 한 시험에 단언 다섯 묶음 — 실패 글에 환경이 붙어 허용.
+- TR-04(참고): 정본과 어긋난 단언·[가정] 없음. 설정의 [가정] 두 값(120초·600초)은 한도일 뿐 단언이 아니다.
 
 ## 시험 결과
 
@@ -287,3 +301,4 @@
 | --- | --- | --- | --- | --- |
 | plan | claude-console-F-03-7-demo-plan | claude-opus-5-5 | 2026-12-04T22:30+09:00 | 2026-12-04T23:01+09:00 |
 | test | claude-console-F-03-7-demo-test | claude-opus-5-5 | 2026-12-04T23:02+09:00 | 2026-12-04T23:25+09:00 |
+| review | claude-console-F-03-7-demo-test-review | claude-sonnet-5-5 | 2026-12-04T23:26+09:00 | 2026-12-04T23:28+09:00 |
