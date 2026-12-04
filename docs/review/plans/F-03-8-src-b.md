@@ -140,7 +140,24 @@
 
 ## 실패 확인
 
-(시험 담당이 채운다)
+시험 담당(`claude-console-F-03-8-src-b-test`, 2026-12-05, 기준 트리 `94fe22cfd`). 새 시험 파일 여섯과 고친 파일 하나(§6 시험 줄 그대로): payment·core 각각 `test/authority-data-grpc.test.ts`(단위)·`test/authority-store-contract.ts`(짝 시험 묶음, 혼자 돌지 않음)·`test-int/authority-data.int.test.ts`(통합), core `test/core-grpc-services.test.ts`(조립). 꼴은 develop의 `-a` purchase 파일을 그대로 본떴다. 시험 이름은 모두 `C-T77 <번호> <서비스> …`다.
+
+1. **기준 트리에서 실패(까닭은 '아직 없음'뿐)**: `pnpm --filter @peaket/payment-svc test test/authority-data-grpc.test.ts` → `Cannot find module '../src/modules/authority-data/index.js'`로 가져오기 단계에서 실패(시험 0개, 끝 코드 1). core는 `test` 스크립트가 `vitest run && node --test …`라 파일 인자가 vitest에 닿지 않아 `pnpm --filter @peaket/core-svc exec vitest run test/authority-data-grpc.test.ts test/core-grpc-services.test.ts`로 돌렸다 → 단위 파일은 같은 '없는 모듈'로 실패, 조립 파일은 4개 가운데 3개 실패(N-T23 ⑧ 첫 시험은 새 정의를 가져오는 곳에서 '없는 모듈', `C-T77 ①` 목록 시험은 `expected [ …(5) ] to include 'peaket.core.v1.AuthorityDataService'`, 시작 파일 시험은 `authorityDataHandlers` 호출 0개), N-T23 ⑧ 시작 파일 시험 1개는 그대로 통과. 통합은 `pnpm exec turbo run build --filter=@peaket/payment-svc^... --filter=@peaket/core-svc^...`(5개 캐시) 뒤 `docker` 잠금을 잡고 두 서비스 `test-int/authority-data.int.test.ts` → 같은 '없는 모듈'로 실패. 문법·경로 오류는 없다(아래 2의 사본에서 같은 파일이 그대로 돌고, 사본 `tsc --noEmit`에서 새 시험 파일 타입 오류 0).
+2. **바른 구현 표본(작업 폴더 밖 일회용 사본)으로 단언 확인**: 스크래치 폴더에 두 서비스의 `src`·`test`·`test-int`·`scripts`·`migrations`·설정만 복사하고 `node_modules`·`packages`·`pg-simulator`는 연결(junction)해, §4·`-a` §3대로 짠 표본 `src/modules/authority-data/index.ts`(메모리·DB 저장소, 유스케이스, 처리기)를 두고 이 시험 파일들을 그대로 돌렸다. core 사본은 `grpc-services.ts` 목록에 한 이름, `main.ts`의 `businessGrpcServices`에 한 묶음(`PEAKET_INTERNAL_TOKEN`을 `internalToken`으로)을 더했다. 단위: payment 7/7, core 7/7, core 조립 4/4. 통합(실제 PostgreSQL 18): payment 3/3, core 3/3(core DB 저장소는 `core_app` 로그인 연결).
+3. **틀린 구현 흉내(표본을 환경 값으로 바꿔 돌림)** — 모두 빨강:
+   - W1(토큰 없는 조립에서 확인 빠짐) → ① 토큰 없는 조립. W2(머리 값만 봄) → ① 토큰 조립. W3(저장소 호출 뒤 확인) → ① 두 시험·③(감시 저장소에 호출이 남음). 두 서비스 같음.
+   - W4(첫 ID만) → ②·④ 수(두 서비스), payment ④ 금지 칸(단위·통합). W5(끝 `<=`) → ②(단위·통합). W7(셈만 다른 조건: payment는 승인 시각 없는 결제를 셈에 넣음, core는 VISIBLE만 셈) → ②·④ 수. W8(core 커서가 시각만 봄) → core ④ 수(단위·통합). W9(상한 무시)·W10(맡지 않는 항목에 빈 답) → ③. W14·W15·W16 → ④ 로그(두 서비스).
+   - W18(payment `method`에 `CARD:<BIN>`) → ②·④ 수·④ 금지 칸(통합). W19(주문 조건 빠짐) → ②·④ 수·④ 금지 칸. W20(기간을 `created_at`에 걺, 통합 씨앗은 만든 시각을 1년 앞에 둠) → ②·④ 수(통합). 승인 시각 없는 결제에 0초 시각을 채움 → ②·④(단위·통합).
+   - W21(core 신고 내용을 `body`에 붙임) → core ④ 금지 칸(통합). T-2 어김(지운 후기 뺌) → core ②·④ 수(단위·통합).
+   - W22: 목록에서 빠짐 → N-T23 ⑧·`C-T77 ①` 목록 시험. 토큰 가로채기 목록에 넣음 → `C-T77 ①` 목록 시험. 시작 파일이 토큰을 넘기지 않음·`PEAKET_INTERNAL_GRPC_TOKEN`을 읽음 → `C-T77 ①` 시작 파일 시험.
+4. **계획과 다르게 쓴 것·해석(시험 리뷰가 볼 것)**:
+   - payment ④ 수: 주문 ID 상한 1,000과 주문마다 결제 하나(`payment_order_id_key`)라 한 요청의 행이 1,000을 넘지 못해 뽑기는 늘 한 쪽이다(계획 §5 표의 '2,001행'은 payment에 맞지 않는다). 그래서 주문 ID 1,000개 → 셈 1,000 = 한 쪽 1,000행·주문 ID 차례·빈 커서(`limit 1001` 규칙, `-a` §3.5)로 보고, 기간을 주면 승인 시각 안 결제만 같은 수로 나오는지 본다. 여러 쪽 넘김·쪽 경계(W8)는 core(2,001행)가 본다(identity ④와 같은 해석).
+   - payment 승인 시각이 없으면 응답 `approved_at`은 비운 칸이다(계약 직렬화가 `null`로 돌려준다). 0초 시각으로 채우면 빨강이다.
+   - payment 결제 수단(T-1)은 메모리 씨앗의 두 표시(`hasVirtualAccount`·`hasCardRef`)에서 기대 값을 끌어낸다(둘을 함께 켜지 않는다). 통합 씨앗은 가상계좌 표시를 '번호+입금 기한'·'입금 기한만'으로 번갈아 넣고, 금지 칸 시험에 '번호만'도 둔다(둘 가운데 하나라도 있으면 VIRTUAL_ACCOUNT). 결제 행 ID는 계약 칸이 아니라 응답에 없어야 한다고 본다.
+   - core ④ 금지 칸의 `notice`는 CHECK가 `RIGHTS_TEMP`·`POLICY`만 받아 카나리아 글을 못 넣는다. `RIGHTS_TEMP` 글자가 응답에 없음으로 본다(신고 분류 `ILLEGAL_FILMING`·조치 사유 `FILMING_HOLD`도 같은 방식).
+   - core 조립: `businessDefinitions`를 비동기로 바꿔 새 모듈의 정의를 더했다(N-T23 ⑧ 첫 시험이 목록 = 실은 정의를 계속 본다). 새 `C-T77 ①` 두 시험은 목록·가로채기 목록·정의 이름과 시작 파일 소스 경계(처리기 한 번·`internalToken` 넘김·`PEAKET_INTERNAL_TOKEN`만)를 본다. 시작 파일은 고치지 않았다.
+   - **넣지 않은 것**: 데드라인(57014 → `DEADLINE_EXCEEDED`)은 `-a`와 같은 까닭으로 뺐다(구현 확인 몫). payment 시작 파일(`start.ts`) 조립은 결제사·KMS·Kafka가 필요한 무거운 시작이고 다른 갈래가 고치는 파일이라 `-stage`로 넘긴다(§9 3).
+5. **새 시험이 손대지 않은 것**: 운영 코드·`start.ts`·`main.ts`·`grpc-services.ts`·다른 시험 파일(core-grpc-services 말고). 단위 시험은 루프백 gRPC 포트를 연다(`// real-time:` 표기). 컨테이너는 남지 않았고 잠금은 풀었다. 사본의 연결은 모두 `cmd /c rmdir`로 끊었다(스크래치 폴더 안 연결 0개 확인). 사본 파일 지우기는 재귀 지우기가 막혀 스크래치 폴더에 남았다(감독 정리 몫).
 
 ## 리뷰
 
@@ -159,3 +176,4 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-console-F-03-8-src-plan | claude-opus-5-5 | 2026-12-05T04:49+09:00 | 2026-12-05T05:11+09:00 |
+| test | claude-console-F-03-8-src-b-test | claude-opus-5-5 | 2026-12-05T06:07+09:00 | 2026-12-05T06:41+09:00 |
