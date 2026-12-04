@@ -8337,7 +8337,7 @@ export const getCreateOpsCaseCancellationDecisionUrl = (caseId: string,) => {
 }
 
 /**
- * GAT-300, F-06-3 IR-11. FLAGGED 건에서 VOID(취소 무효)와 REFUND(기록 오류 환급)를 가른다. 처리 결과는 CS 건 해결 메모에 남긴다
+ * GAT-300, F-06-3 IR-11, PRF-175-FIX. FLAGGED 건에서 VOID(취소 무효)와 REFUND(기록 오류 환급)를 가른다. 처리 결과는 CS 건 해결 메모에 남긴다. 이미 해결한 건은 ticket-svc·purchase를 부르기 전에 409 case-already-resolved다. REFUND의 승인 업무는 건마다 하나다(승인 ID를 건에서 고정, 같은 건의 겨룬 요청은 409 case-already-resolved). 승인 업무만 남고 건 해결이 실패한 다시 누름은 건을 마저 해결하고 409 case-already-resolved이고, VOID는 취소가 이미 무효로 끝났으면 ticket-svc를 다시 부르지 않고 건을 마저 해결한 뒤 409 case-already-resolved다(ADR-0423 결정 1)
  * @summary FLAGGED 취소 무효·환급 결정(CS 팀장)
  */
 export const createOpsCaseCancellationDecision = async (caseId: string,
@@ -8453,7 +8453,7 @@ export const getCreateOpsCaseSystemRefundUrl = (caseId: string,) => {
 }
 
 /**
- * GAT-300, F-06-3 IR-11, PRF-175. 결제 뒤 미발권(TICKET_NOT_ISSUED)이나 닫힌 주문에 과금(CHARGED_ON_CLOSED_ORDER) 건에서 그 주문의 남은 환급액으로 시스템 잘못 환불(SYSTEM_FAULT_REFUND, reasonCode는 건 종류) 승인 업무를 만들고 CS 건을 해결한다. 남은 환급액이 0이면 409 case-nothing-to-refund이고 건은 그대로다(ADR-0106 결정 3, ADR-0400)
+ * GAT-300, F-06-3 IR-11, PRF-175. 결제 뒤 미발권(TICKET_NOT_ISSUED)이나 닫힌 주문에 과금(CHARGED_ON_CLOSED_ORDER) 건에서 그 주문의 남은 환급액으로 시스템 잘못 환불(SYSTEM_FAULT_REFUND, reasonCode는 건 종류) 승인 업무를 만들고 CS 건을 해결한다. 남은 환급액이 0이면 409 case-nothing-to-refund이고 건은 그대로다(보상으로 결제를 전액 취소한 COMPENSATED 주문도 0이다). 승인 업무는 건마다 하나다: 승인 ID를 건에서 고정하고, 이미 해결한 건의 다시 요청과 같은 건의 겨룬 요청은 purchase를 부르지 않고 409 case-already-resolved다. 승인 업무만 남고 건 해결이 실패한 다시 누름은 건을 마저 해결하고 409 case-already-resolved다. 승인 업무의 요청 역할은 실제 역할(cs_lead)로 남는다(ADR-0106 결정 3, ADR-0400, ADR-0423 결정 1·2·4)
  * @summary TICKET_NOT_ISSUED·CHARGED_ON_CLOSED_ORDER 시스템 잘못 환불 승인 업무(CS 팀장)
  */
 export const createOpsCaseSystemRefund = async (caseId: string,
