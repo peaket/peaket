@@ -324,9 +324,27 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 
 **판정**: 통과, 시험 고정. (RV-06은 고정 뒤 구현 지시문으로 처리하는 낮음 한 건.)
 
-### 구현 리뷰
+### 구현 리뷰(claude-ticket-merge-impl-review, 기준 `4489b571a`, 2026-12-05T03:21+09:00)
 
-(구현 리뷰 담당, 새 세션, ADR-0381)
+읽은 것: `git diff 7450d852e..4489b571a`(제품 코드 10파일·정본 3파일·계획), 계획 전체, 장부(`ledger.mjs --batch F-05-11`, I-T31 '자동 시험'), 정본(ticket.proto 515~552행, identity.md 108·132행, POL-034, ADR-0051 결정 10, data.md §5.1, asvs/auth.md, devops.md §7.2·§7.3, architecture.md §8.6 4), 부르는 쪽 `grpc-merge-checkers.ts`·`domain/merge.ts` `mapBlocks`, 플랫폼 `internal-grpc.ts`·`grpc-channel.ts`·`migrations.ts`·`keyed-consumer.ts` `errorSummary`, `domain/transfer.ts` `ownershipFrozen`. 돌린 것: `pnpm --filter @peaket/ticket-svc test` 이 묶음 단위 4파일(61개 통과). Docker는 쓰지 않았다.
+
+| 번호 | 등급 | 종류 | 자리 | 내용 | 정본 근거 |
+| --- | --- | --- | --- | --- | --- |
+| IR-01 | 중간 | 그 밖 | `services/ticket-svc/migrations/0025_ticket_payer_account_idx.sql:7`, `packages/platform/src/migrations.ts:332·355` | **동시 생성이 중간에 끊기면 쓸 수 없는 인덱스가 조용히 남는다.** 실행기는 트랜잭션 밖 문장에도 `statement_timeout` 기본 30초를 건다. 운영 규모(data.md §5.1의 3,500만 장)의 `ticket` 전체 인덱스 만들기는 30초를 넘기 쉽고, `CREATE INDEX CONCURRENTLY`가 시간 초과·잠금 실패로 끊기면 PostgreSQL은 같은 이름의 INVALID(쓰이지 않는) 인덱스를 남긴다. 잡이 다시 돌면 `IF NOT EXISTS`가 그 이름을 보고 건너뛰고 실행기는 적용 기록을 남겨, 결제자 찾기는 표 전체 훑기가 되어 1초 기한을 넘긴다(identity는 MergeCheckUnavailable로 막는 쪽이라 불변식은 지키지만 병합이 멈춘다). 운영 환산 실행 시간도 재지 않았다(1/100 규모 측정 없음). 고칠 방향: 같은 파일에서 `DROP INDEX CONCURRENTLY IF EXISTS ticket_payer_account_idx` `--> statement-breakpoint` 뒤 지금 문장(실행기는 성공한 파일만 기록하므로 다시 돌 때만 지운다), 또는 실행기가 no-transaction 파일 뒤 `pg_index.indisvalid`를 확인(플랫폼 몫). 고정 시험 T10 정규식과 맞는다. 운영 전이라 정리 목록으로 넘겨도 된다 | devops.md §7.2 '무거운 변경은 정비 시간에'·§7.3 '실행 시간', F-09-2 계획 72행 '트랜잭션 밖 파일은 다시 돌려도 안전해야 한다' |
+| IR-02 | 낮음 | 그 밖 | `0025_ticket_payer_account_idx.sql:7`, `adapters/db/schema.ts:76` | **정본이 이미 정한 결제자 인덱스 꼴과 다르다.** data.md §5.1 '후기 자격(ticket)' 줄은 `ticket (payer_account_id, event_id)`를 새로 둘 인덱스로 적었고, 지금 코드에도 (회차, 결제자)로 거르는 질의가 있다(`drizzle-ticket-store.ts:620`, `drizzle-transfer-store.ts:860`). 한 칸 인덱스를 먼저 만들면 뒤에 같은 첫 칸의 두 칸 인덱스가 하나 더 생겨 쓰기 많은 `ticket` 표의 갱신 비용이 둘이 된다. 두 칸 인덱스 하나가 이 묶음의 `payer_account_id = $1`도 맡는다(첫 칸). 고정 시험 T7-⑧·T10은 `payer_account_id[,)]`라 두 칸 꼴도 받는다. 고치면 data.md 두 줄의 인덱스 설명도 맞춘다 | data.md §5.1 '후기 자격(ticket)' 줄 |
+| IR-03 | 낮음 | 그 밖 | `docs/data.md` §5.1 '계정 병합 확인' 두 줄(3808·3809행) | 실행 계획 증거가 `EXPLAIN (ANALYZE, BUFFERS)` 20만 장뿐이고 정본이 요구하는 `EXPLAIN (GENERIC_PLAN)`이 없다. 두 질의 모두 바인드 변수만 쓰고 부분 인덱스 조건이 없어 일반 계획도 같을 가능성이 크지만 확인하지 않았다(시험 없음: 쿼리 계획이라 단언하기 어렵다. 3,500만 장 측정 때 함께 뜬다) | devops.md §7.3 '실행 계획 검사', data.md §5.2 |
+| IR-04 | 낮음 | 그 밖 | `docs/features/identity.md` 132행 새 줄 끝, `docs/security/asvs/auth.md` 268행 | 정본 줄이 '세부 규칙'의 자리로 계획 파일(`docs/review/plans/F-05-11-merge.md` §3·§11 4)을 가리킨다. 계획 파일은 스스로 '검토 기록이고 규범이 아니다'라고 적었고, 규칙은 이미 identity.md 새 줄에 다 있다. '세부 규칙' 대신 '근거 기록'으로 부르거나, 남은 틈(입장 시작 기준, 호출자 머리)은 정리 목록·open-items 자리를 가리키게 한다 | CLAUDE.md '절대 규칙'(docs/ 정본, 계획은 정본 아님), 계획 머리 '무엇' |
+| IR-05 | 낮음 | 그 밖 | `domain/account-merge.ts:3`(판정 범위) | 흡수 계정이 **받는 사람**인 열린 양도 요청(`transfer_offer` 표 `to_account_id`, 상태 OFFERED)은 보지 않는다. 받는 사람은 본인확인 회원으로 한정되므로(POL-017) 결제자 칸과 같은 성격의 불변식 위반이고, 병합 뒤에는 요청이 MERGED 계정을 가리킨다. 계약 `MergeBlockReason`에 이 값이 없고 '티켓이 있다'만 정본이라 이 묶음의 결함은 아니다. 정본에 사유를 더할지 감독 정리 목록 후보 | POL-017, POL-034, ticket.proto `MergeBlockReason` |
+
+**확인했으나 문제 없음**
+1. 판정 기준 대조: 두 사유 글자(`MERGE_BLOCK_REASON_` 접두)·`account_id`·`ref_id`(티켓 ID·회차 ID)가 계약과 같다. 흡수 계정은 보유자·결제자 union·상태 무관·겹침 없음·`order by id limit $2`(묶기 전에 걸어도 union이 이미 겹침을 없애고 순서가 같아 앞 100개가 같다). 입장 창은 보유자만·REFUNDED·VOIDED만 제외·SQL `event_starts_at <= now`(NULL은 비교에서 빠짐)·`closed_at > now`가 `ownershipFrozen`의 `nowMs < startsAtMs`·`nowMs < closes`와 경계가 같다. 50시간 대체값은 도메인에만 있다(M14). `entry_close`는 회차가 기본 키라 마감 행이 여럿일 수 없고 `group by … c.closed_at`이 줄을 늘리지 않는다. 메모리 짝과 Drizzle 짝은 같은 (보유자, 회차)의 시작을 둘 다 '거른 뒤 최솟값'으로 낸다. 시각은 `timestamptz`(0000)와 JS `Date`라 시간대가 끼지 않는다. 상한은 사유마다(흡수 100 + 입장 창 100) 묶은 뒤 자른다. 입장 시작을 `event_starts_at`으로 보는 것은 감독 결정 2 (가)대로이고 정본 줄에 남은 틈으로 적었다.
+2. A 불변식: 읽기 실패는 `then`의 거절 처리기에서 `INTERNAL`이고 빈 목록으로 바뀌는 길이 없다. `Promise.all`이라 한쪽 실패도 전체 실패다. 모르는 상태는 제외 목록(둘) 밖이라 막는 쪽으로 센다. 입력은 소문자로 맞추고 PostgreSQL `uuid` 출력도 소문자라 계정 비교·정렬이 어긋나지 않는다. identity `toCheckResult`는 접두를 떼고 두 사유만 받으며(`REASONS.ticket`), `mapBlocks`가 `TICKET_IN_ENTRY_WINDOW` → `ENTRY_STARTED`, 나머지 → 불변식 위반으로 쓴다. 이 응답 모양과 맞다.
+3. 동시 실행·장애: 질의 둘을 함께 보내 왕복 하나, 둘 다 보유자 `ticket_wallet_idx`와 새 결제자 인덱스로 계정 범위만 읽는다. 저장소 실패 → `INTERNAL`, 로그 한 줄. 시작 조립은 기존 `database`·`systemClock`을 쓰고 새 자원(연결·타이머)이 없어 종료에 더할 것이 없다. 쓰기·트랜잭션·Outbox가 없다. 확인과 확정 사이의 틈은 계획 §11 6대로 identity가 확정 직전에 다시 부르는 구조가 맡는다.
+4. 멱등: 읽기 전용. 흡수 블록은 티켓 ID, 입장 창 블록은 역할 순(대표 → 흡수) 다음 회차 ID로 정렬해 같은 데이터·같은 시각이면 같은 응답이다(`Map`·`Set` 삽입 순서에 기대지 않는다).
+5. 시험이 덮지 않는 곳: `internal.services`의 `'peaket.ticket.v1.AccountMergeCheckService'`가 proto 패키지·서비스 이름과 같아 가로채기의 경로 앞머리(`/<이름>/`) 비교에 걸린다. 처리 실패 로그는 `errorSummary`(이름·글만, 드라이버 매개변수 없음)이고 응답 `details`에 계정 ID가 없다. 응답의 계정 ID는 부른 쪽이 보낸 값 그대로다. 마이그레이션 방식 판정: `-- peaket:no-transaction` + `CONCURRENTLY`가 정본에 맞다. devops §7.2는 큰 표 인덱스를 동시 생성으로, §7.3 Squawk는 동시 생성이 아닌 인덱스를 막는다. 다른 서비스의 '운영 전이라 트랜잭션 안'은 파일 주석의 관례이고 정본 규칙이 아니다. 실행기(`packages/platform/src/migrations.ts` `NO_TRANSACTION_MARKER`, 첫 줄만 인정, 문장 단위·`lock_timeout` 재시도)와 `tools/ci/migration-check.mjs`(첫 줄 표시·BEGIN 금지)가 이 꼴을 지원하고 D-T9 시험이 있다. 남는 문제는 IR-01. `schema.ts` 선언(`ticket_payer_account_idx` on `payerAccountId`)과 SQL이 같다. `payer_account_id`는 발권 뒤 바뀌지 않아 HOT 갱신을 막지 않는다.
+6. 자주 놓친 결함: 겹친 가드(SQL의 시작·마감 거르기와 도메인 `ownershipFrozen`)는 각각을 T6·T7(포트 계약)과 T2(도메인 50시간)가 따로 잡는다. 부르는 쪽이 결과를 쓰는지는 2에서 identity 코드로 확인했다. 시간 상수는 새로 두지 않고 `ENTRY_FREEZE_FALLBACK_MS`를 다시 쓴다. 시작 파일 조립은 T8(실제 `start()`)·T9(소스)가 따로 본다. 처리기 인자에 타입을 적지 않아 RV-06 오탐도 없다.
+
+**판정**: 합쳐도 된다. 높음·보안·통과 기준 지적이 없다. IR-01·IR-02(중간·낮음)는 운영 전이라 이 묶음을 막지 않지만, 0025가 아직 어느 환경에도 적용되지 않은 지금 고치는 편이 가장 싸다(갈래 정리 목록으로 넘길지는 감독이 정한다). IR-03~05는 정리 목록.
 
 ## 시험 결과
 
@@ -355,3 +373,4 @@ export class DrizzleAccountMergeReads implements AccountMergeReads { constructor
 | test | claude-ticket-merge-test | claude-opus-5-5 | 2026-12-05T02:41+09:00 | 2026-12-05T03:03+09:00 |
 | review | claude-ticket-merge-test-review | claude-sonnet-5-5 | 2026-12-05T02:56+09:00 | 2026-12-05T03:12+09:00 |
 | impl | claude-ticket-merge-impl | claude-opus-5-5 | 2026-12-05T03:04+09:00 | 2026-12-05T03:15+09:00 |
+| review | claude-ticket-merge-impl-review | claude-opus-5-5 | 2026-12-05T03:14+09:00 | 2026-12-05T03:21+09:00 |
