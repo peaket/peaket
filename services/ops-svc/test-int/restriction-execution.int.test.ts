@@ -162,12 +162,12 @@ const caseOf = (caseId: string, accountId: string): FraudCaseRecord => ({
   events: [{ seq: 1, kind: 'CREATED', actorId: REQUESTER, note: null, detail: null, occurredAtMs: REQUESTED - DAY }],
 });
 
-/** 사건을 DB에 넣고 RESTRICT를 요청한다(REQUESTED), 시계는 실행 시각(EXEC)으로 둔다 */
+/** 사건을 DB에 넣고 RESTRICT를 요청한다(REQUESTED), 시계는 실행 시각(EXEC)으로 둔다. 멱등 작업 이름은 DB 검사(idempotency_record_operation_check)가 받는 이름이다(fraud-action.int.test.ts와 같다) */
 const requestRestrict = async (ops: Awaited<ReturnType<typeof boot>>, accountId: string) => {
   const caseId = randomUUID();
   await new DrizzleInvestigationStore(opsDb).putCase(caseOf(caseId, accountId));
   setClock(REQUESTED);
-  const out = await ops.actions.request({ accountId: REQUESTER, role: 'cs_lead' }, caseId, { accountRef: REQUESTER, operation: 'FRAUD_ACTION_REQUEST', key: randomUUID(), requestHash: new Uint8Array([1]) }, {
+  const out = await ops.actions.request({ accountId: REQUESTER, role: 'cs_lead' }, caseId, { accountRef: REQUESTER, operation: 'CREATE_FRAUD_ACTION_REQUEST', key: randomUUID(), requestHash: new Uint8Array(32) }, {
     fraudAction: 'RESTRICT',
     accountIds: [accountId],
     reason: '봇',

@@ -302,7 +302,9 @@ describe('R-T13 남용 표시 → cs_lead 확인 → 두 곳 반영 → 소명 �
     try {
       setClock(FLAGGED);
       const flagged = await ops.flag(acc);
+      expect([flagged.status, flagged.body.accepted]).toEqual([202, true]);
       const [pending] = await ops.approvals(String(flagged.body.caseId));
+      expect(pending).toMatchObject({ reasonCode: 'ABUSE_FLAG', status: 'PENDING_APPROVAL' });
       setClock(CONFIRMED);
       expect((await ops.approve(String(pending!.approvalId), ops.lead())).body.status).toBe('DONE');
       const [row] = await restrictionRows(acc);
@@ -339,7 +341,9 @@ describe('R-T13 남용 표시 → cs_lead 확인 → 두 곳 반영 → 소명 �
     try {
       setClock(FLAGGED);
       const flagged = await ops.flag(acc);
+      expect([flagged.status, flagged.body.accepted]).toEqual([202, true]);
       const [pending] = await ops.approvals(String(flagged.body.caseId));
+      expect(pending).toMatchObject({ reasonCode: 'ABUSE_FLAG', status: 'PENDING_APPROVAL' });
       const approvalId = String(pending!.approvalId);
       setClock(CONFIRMED);
       await stopPurchase();

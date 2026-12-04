@@ -28,14 +28,26 @@ const eventKeyOf = (cancellationId: string) => {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
 };
 
-/** 결제자 하나의 확정 주문(취소 행의 외래키 대상) */
+/** 결제자 하나의 확정 주문(취소 행의 외래키 대상). 주문 행과 이력 행(order_event)을 한 트랜잭션에 넣는다(주문 이력 검사, approval-refund.int.test.ts와 같다) */
 async function orderOf(accountId: string): Promise<string> {
   const orderId = randomUUID();
-  await admin.pool.query(
-    `insert into purchase_order (id, account_id, event_id, status, amount, event_seq, idempotency_key, consent_version, seat_assignment, created_at, hold_id, purchase_session_id)
-     values ($1, $2, $3, 'CONFIRMED', 3333300, 1, $4, 'v1', 'PICK', $5, $6, 'ps-f064')`,
-    [orderId, accountId, randomUUID(), randomUUID(), new Date(NOW - 40 * DAY), randomUUID()],
-  );
+  const createdAt = new Date(NOW - 40 * DAY);
+  const client = await admin.pool.connect();
+  try {
+    await client.query('begin');
+    await client.query(
+      `insert into purchase_order (id, account_id, event_id, status, amount, event_seq, idempotency_key, consent_version, seat_assignment, created_at, hold_id, purchase_session_id)
+       values ($1, $2, $3, 'CONFIRMED', 3333300, 1, $4, 'v1', 'PICK', $5, $6, 'ps-f064')`,
+      [orderId, accountId, randomUUID(), randomUUID(), createdAt, randomUUID()],
+    );
+    await client.query(`insert into order_event (order_id, seq, from_status, to_status, cause, actor, occurred_at) values ($1, 1, null, 'CONFIRMED', 'T1', 'test', $2)`, [orderId, createdAt]);
+    await client.query('commit');
+  } catch (e) {
+    await client.query('rollback').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
   return orderId;
 }
 
@@ -65,6 +77,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await admin.pool.query('delete from order_cancellation');
+  await admin.pool.query('delete from order_event');
   await admin.pool.query('delete from purchase_order');
   ops.state.requests.length = 0;
   ops.state.mode = 202;
