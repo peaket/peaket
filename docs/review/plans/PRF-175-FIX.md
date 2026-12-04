@@ -36,11 +36,11 @@ op = `services/ops-svc/src/modules`, pu = `services/purchase-svc/src/modules`.
 
 ## 3. 공개 인터페이스
 
-- ops `ApprovalLifecycle.request(input, actor, options?: { approvalId?: string; origin?: 'CASE_ACTION' })`. `approvalId`는 소문자 UUID만, 같은 ID가 이미 있으면 `ProblemError` 409 `approval-conflict`. `origin: 'CASE_ACTION'`이면 `SYSTEM_FAULT_REFUND`의 요청 역할에 `cs_lead`를 더하고 `requesterRole`은 넘긴 역할 그대로.
-- ops HTTP: `POST /v1/ops/cases/{caseId}/system-refund`의 차례는 ADR-0423 결정 1. 마저 해결할 때 결과 메모 `system-refund:{있는 승인의 사유}`. `cancellation-decision`은 종류 검사 뒤 해결된 건 409 `case-already-resolved`, REFUND는 고정 승인 ID.
+- ops `ApprovalLifecycle.request(input, actor, options?: { approvalId?: string; origin?: 'CASE_ACTION' })`. `approvalId`는 소문자 UUID만. 저장 충돌은 오류 모양(PostgreSQL `23505`·제약 `approval_request_pkey`)으로만 가려 `ProblemError` 409 `approval-conflict`로 바꾸고, 다른 제약의 23505·그 밖 오류는 그대로 던진다. `MemoryApprovalLifecycleStore.insert`는 같은 ID면 같은 모양(`code`·`constraint`)의 오류를 던진다(ADR-0423 결정 1, 시험 리뷰 TR-04). `origin: 'CASE_ACTION'`이면 `SYSTEM_FAULT_REFUND`의 요청 역할에 `cs_lead`를 더하고 `requesterRole`은 넘긴 역할 그대로.
+- ops HTTP: `POST /v1/ops/cases/{caseId}/system-refund`의 차례는 ADR-0423 결정 1. 마저 해결할 때 결과 메모 `system-refund:{있는 승인의 사유}`. `cancellation-decision`은 종류 검사 뒤 해결된 건 409 `case-already-resolved`, REFUND는 고정 승인 ID. 다시 누름(시험 리뷰 TR-10): REFUND는 승인이 이미 있으면 마저 해결(메모 `cancellation-decision:REFUND:{있는 승인의 사유}`) 뒤 409, VOID는 근거의 취소가 이미 VOIDED이고 건이 열려 있으면 ticket-svc를 부르지 않고 이번 사유로 마저 해결 뒤 409 `case-already-resolved`.
 - ops `HttpApprovalLifecyclePorts.changed`: 주문 근거 `orderStatus`가 `REFUNDED`·`CANCELED`·`CANCELLED`일 때만 `TARGET_CHANGED`.
-- purchase `DrizzleCancellationOrders.byOrder`: 티켓 없는 항목의 `refundableAmount`는 단가 − 그 항목 열쇠의 VOIDED 아닌 행 합, 주문 COMPENSATED면 모든 항목 0. 그다음 VOIDED 아닌 재량 면제 행 합을 줄 번호 차례로 항목에서 0원까지 깎는다(티켓 있는 항목 포함, ADR-0423 결정 8).
-- purchase `ApprovalRefundDeps.compensations?: { start(i: { orderId; reason; nowMs }): Promise<StartCompensationWriteResult>; get(orderId): Promise<{ status; reason } | undefined> }`(booking `CompensationJobs`의 `start`·`get` 모양이라 `DrizzleCompensation`이 그대로 맞는다. 선택 칸이라 기존 시험의 조립은 그대로 컴파일된다). `execute`는 `#approvalRows` 다음, 남은 환급액 검사 전에 주문 상태를 본다: APPROVED는 결정 7(사유 `EXCEPTION`, 답 `REFUND_PENDING`·`REFUNDED`·409), COMPENSATED는 보상 행 사유가 `EXCEPTION`이면 `REFUNDED`·아니면 409. 포트가 없거나 종류가 시스템 잘못 환불이 아니면 APPROVED는 409, 결제·티켓 호출 0.
+- purchase `DrizzleCancellationOrders.byOrder`: 티켓 없는 항목의 `refundableAmount`는 단가 − 그 항목 열쇠의 VOIDED 아닌 행 합, 주문 COMPENSATED면 모든 항목 0. 그다음 VOIDED 아닌 재량 면제 행 합을 (가) 이미 취소된 항목의 남은 공제에 줄 번호 차례로, (나) 남으면 취소되지 않은 항목에 줄 번호 차례로 깎는다. 0원 항목은 건너뛰고 넘친 몫은 다음 항목으로(ADR-0423 결정 8, 시험 리뷰 TR-06). `ApprovalRefunds`는 재량 면제에 한해 '이미 환급된 티켓 기록' 409를 하지 않는다(끝나지 않은 취소 409는 그대로).
+- purchase `ApprovalRefundDeps.compensations?: { start(i: { orderId; reason; nowMs }): Promise<StartCompensationWriteResult>; get(orderId): Promise<{ status; reason } | undefined> }`(booking `CompensationJobs`의 `start`·`get` 모양이라 `DrizzleCompensation`이 그대로 맞는다. 선택 칸이라 기존 시험의 조립은 그대로 컴파일된다). `execute`는 `#approvalRows` 다음, 남은 환급액 검사 전에 주문 상태를 본다(COMPENSATED 다시 실행이 0원 409가 되지 않게. 금액 검사는 이 갈래에서도 먼저 한다: 승인 금액 ≠ 주문 항목 합계면 보상을 시작하기 전에 422 `approval-refund-amount-mismatch`, 시험 리뷰 TR-01): APPROVED는 결정 7(사유 `EXCEPTION`, 답 `REFUND_PENDING`·`REFUNDED`·409), COMPENSATED는 보상 행 사유가 `EXCEPTION`이면 `REFUNDED`·아니면 409. 포트가 없거나 종류가 시스템 잘못 환불이 아니면 APPROVED는 409, 결제·티켓 호출 0.
 - purchase D14: `CompensationRunnerDeps.failureNotice?: CompensationFailureNotice`(`open({ orderId, failedAtMs, nowMs }): Promise<void>`, 2xx·`accepted: true`가 아니면 던짐)와 `failures?`(지표). 틱 끝에 `pendingFailureCases(100)` → 행마다 `open` → `markFailureCaseOpened`. 한 행 실패는 그 행만 다음 틱, 후보 읽기 실패는 던지지 않음. 본문·eventKey는 ADR-0423 결정 9.
 - 화면 `errorOf(e, context?: 'system-refund' | 'cancellation-decision')`. 맥락이 없으면 지금 글 그대로.
 
@@ -68,6 +68,11 @@ op = `services/ops-svc/src/modules`, pu = `services/purchase-svc/src/modules`.
 - A 경계·되돌림·장애·동시: 경계 FX-04 ③(합계 → 0)·FX-05 ②(바뀜 상태 경계)·FX-13(190,000·190,001), 되돌림·장애 FX-03·FX-12 세부 8·FX-14 세부 3, 동시 FX-02·FX-08 ②·FX-12 세부 5(이미 날아간 발권과의 겨룸), 경계 FX-14 세부 2(상태·100건), 멱등 FX-14 세부 3·4.
 - 시험 담당이 더할 한 줄(시험 이의 7): FX-03 세부 1 끝에 해결된 건의 `resolvedAt`이 가짜 시계 시각임을 단언한다.
 - 시험 자리는 '시험 이의' 6대로 바뀐 새 파일이 이 표의 '넣을 곳'을 갈음한다.
+- **시험 리뷰 뒤 더할 세부(계획 담당이 값을 정함, 2026-12-04, 시험 담당이 쓴다)**. 시험 리뷰 표의 다른 지적(TR-02·03·05·07·08·09·11~15)은 리뷰가 적은 대로 시험 담당이 반영한다.
+  - TR-01(FX-12, purchase 통합): 한 줄 10,000 APPROVED 주문에 9,999·10,001·0 → 422 `approval-refund-amount-mismatch`, `order_compensation` 0행, 큐 행 그대로, 결제·티켓·막기 호출 0. 두 줄(10,000·5,000)에 10,000 → 422, 15,000 → `REFUND_PENDING`. COMPENSATED(사유 `EXCEPTION`) 주문에 9,999 → 422, 10,000 → `REFUNDED`.
+  - TR-04(FX-02·FX-08, ops 단위): 건 OPEN·승인 없음에서 `MemoryApprovalLifecycleStore.prototype.insert`가 `{ code: '23505', constraint: 'approval_request_pkey' }` 오류를 한 번 던지게 → system-refund·FLAGGED REFUND 모두 409 `case-already-resolved`(5xx 아님)·건 OPEN 그대로. 같은 꼴로 `constraint`가 다른 23505 → 5xx. 메모리 저장소에 같은 ID를 두 번 넣으면 같은 모양의 오류.
+  - TR-06(FX-13, purchase 통합): 세부 4 취소 없는 두 줄(100,000·100,000)에 면제 150,000 → 근거 50,000(1번 0·2번 50,000), 이어 시스템 잘못 환불 50,000 → 티켓 취소는 2번 줄 하나·결제 취소 50,000·환급 행은 2번 티켓 50,000. 세부 5 2번 줄을 공제 10,000으로 고객 취소(취소 행 REFUNDED 90,000)한 주문: 근거 110,000, 시스템 잘못 환불 110,000 → 409 `approval-refund-conflict`·호출 0, 면제 10,000 → `REFUNDED`(막히지 않음)·근거 100,000(2번 0, 1번 100,000 — 1번 줄이 아니라 공제부터 깎음), 이어 시스템 잘못 환불 100,000 → 1번 티켓만 취소·결제 취소 100,000·2번 티켓 호출 0. 세부 6 같은 부분 취소 주문에 면제 15,000 → 근거 95,000(2번 0, 1번 95,000). 세부 7 끝나지 않은 고객 취소(REFUND_PENDING)가 있으면 면제 409.
+  - TR-10(FX-03, ops 단위): 세부 3 FLAGGED REFUND에서 건 해결 쓰기 한 번 실패(`MemoryCsCaseStore.prototype.update`) → 5xx·승인 1·건 OPEN → 다시 누름 → 409 `case-already-resolved`·승인 1(같은 ID)·근거 호출 늘지 않음·건 RESOLVED·메모 `cancellation-decision:REFUND:{첫 사유}`. 세부 4 VOID에서 같은 실패 → 다시 누름 → 409 `case-already-resolved`·ticket-svc 무효 호출 1번 그대로·건 RESOLVED.
 - 돌리기: 바뀐 파일만 `pnpm --filter @peaket/<svc> test test/<파일>`, 화면 `pnpm --filter @peaket/console-host exec node --test src/pages/cs-inbox/model/live.test.mjs`. 통합(FX-02 ③·04·05 ①·06 ①·10)은 감독 허락 뒤 Docker 잠금과 `pnpm exec turbo run build --filter=@peaket/<svc>^...`. ops 시험이 purchase fixture·console 모델을 읽으므로 셋을 함께 타입 검사한다.
 
 ## 5. 차례
@@ -107,6 +112,10 @@ op = `services/ops-svc/src/modules`, pu = `services/purchase-svc/src/modules`.
 5. FX-11의 미발권 쪽은 이 묶음에서 더하지 않는다. 미발권 쪽 동작은 바뀌지 않고 결정 6은 정본 글만 고친다. 형 탈출 없는 시험이 어려워 갈래 정리 목록 몫이다(낮음).
 6. 시험 자리 바뀜은 받아들인다(§4 표의 '넣을 곳'을 갈음).
 7. 구현 몫이다: 컨트롤러 두 경로의 건 해결 시각을 주입 시계로(§2 ops). 시험 담당은 FX-03 세부 1에 `resolvedAt` 한 줄을 더한다.
+8. 시험 리뷰 TR-01: 미발권 보상 갈래도 금액 규칙은 같다(승인 금액 = 주문 항목 합계, 아니면 보상 전 422). 갈래를 남은 환급액 검사 앞에 둔 까닭은 COMPENSATED 다시 실행의 0원 409를 피하려는 것뿐이다(ADR-0423 결정 7 '금액').
+9. 시험 리뷰 TR-04: 두 가드 모두 둔다. 충돌은 오류 모양(23505·`approval_request_pkey`)으로만 409이고, 메모리 저장소도 같은 모양을 던진다(ADR-0423 결정 1).
+10. 시험 리뷰 TR-06: 면제 몫은 이미 취소된 항목의 공제부터, 그다음 취소되지 않은 항목을 줄 번호 차례로 깎는다. 면제는 이미 환급된 티켓 기록이 있어도 실행된다. 시스템 잘못 환불은 남은 공제가 있으면 409(ADR-0423 결정 8).
+11. 시험 리뷰 TR-10: FLAGGED REFUND의 다시 누름은 D3과 같다(마저 해결 후 409). VOID는 취소가 이미 VOIDED이고 건이 열려 있으면 마저 해결 후 409(ADR-0423 결정 1).
 
 ## 사람 결정
 
@@ -223,6 +232,7 @@ op = `services/ops-svc/src/modules`, pu = `services/purchase-svc/src/modules`.
 | test | claude-wave-cs-test-prf175fix | claude-opus-5-5 | 2026-12-04T09:33+09:00 | 2026-12-04T10:05+09:00 |
 | plan | claude-wave-cs-plan-prf175fix | claude-opus-5-5 | 2026-12-04T10:06+09:00 | 2026-12-04T10:14+09:00 |
 | plan | claude-wave-cs-plan-prf175fix | claude-opus-5-5 | 2026-12-04T10:16+09:00 | 2026-12-04T10:21+09:00 |
+| plan | claude-wave-cs-plan-prf175fix | claude-opus-5-5 | 2026-12-04T10:50+09:00 | 2026-12-04T10:55+09:00 |
 | test | claude-wave-cs-test-prf175fix | claude-opus-5-5 | 2026-12-04T10:16+09:00 | 2026-12-04T10:23+09:00 |
 | test | claude-wave-cs-test-prf175fix | claude-opus-5-5 | 2026-12-04T10:25+09:00 | 2026-12-04T10:33+09:00 |
 | review | claude-wave-cs-review-prf175fix | claude-sonnet-5-5 | 2026-12-04T10:36+09:00 | 2026-12-04T10:48+09:00 |

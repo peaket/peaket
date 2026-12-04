@@ -1,6 +1,6 @@
 # ADR-0423: 건에서 만든 시스템 잘못 환불은 건마다 승인 하나이고, 닫힌 주문의 남은 환급액은 티켓 없는 환급과 보상 취소를 뺀다(2026-12-04)
 
-- **상태**: 채택(2026-12-04, 추천 적용, wave-cs 갈래 감독 결정. 묶음 `PRF-175-FIX` 계획 담당이 썼다). 값과 화면 글은 정본에 없어 정한 [가정]이다. 결정 7·8은 같은 날 시험 담당의 '시험 이의' 1·2 뒤, 결정 9는 감독 결정(보상 실패 CS 건을 이 묶음에) 뒤 계획 담당이 더했다(채택과 결정 9의 purchase 마이그레이션은 감독 확인).
+- **상태**: 채택(2026-12-04, 추천 적용, wave-cs 갈래 감독 결정. 묶음 `PRF-175-FIX` 계획 담당이 썼다). 값과 화면 글은 정본에 없어 정한 [가정]이다. 결정 7·8은 같은 날 시험 담당의 '시험 이의' 1·2 뒤, 결정 9는 감독 결정(보상 실패 CS 건을 이 묶음에) 뒤, 결정 1·7·8의 시험 리뷰(TR-01·TR-04·TR-06·TR-10) 값은 그 리뷰 뒤 계획 담당이 더했다(채택과 결정 9의 purchase 마이그레이션은 감독 확인).
 - **관련**: [ADR-0400](0400-charged-closed-order-case-and-takedown-report.md) 결정 3·4, [ADR-0355](0355-prf-173-split-compensation-fence.md) 결정 3·4, ADR-0106 결정 3, [docs/features/payment.md](../features/payment.md) §2 '닫힌 주문에 과금'·'`TICKET_NOT_ISSUED` 건 생산'·보상 ③(compCancel), [docs/features/transfer-refund.md](../features/transfer-refund.md) §3.2·§7.1·§7.2, [docs/data.md](../data.md) `order_cancellation`, docs/api/openapi.yaml `createOpsCaseSystemRefund`·`createOpsCaseCancellationDecision`, docs/design/d5-screen-blueprint.md §7.6, `specs/payment.qnt`(`csConfirm`·`compStart`·`compFence`·`compCancel`), 계획 [docs/review/plans/PRF-175-FIX.md](../review/plans/PRF-175-FIX.md), 원천 [docs/review/plans/PRF-175.md](../review/plans/PRF-175.md) '넘길 결함'
 - **관련 ID**: PRF-175, P-T39 ②·④, P-T19 ②
 
@@ -20,7 +20,9 @@
 - 대상은 `POST /v1/ops/cases/{caseId}/system-refund`(`TICKET_NOT_ISSUED`·`CHARGED_ON_CLOSED_ORDER`)와 `…/cancellation-decision`의 `REFUND`(`FLAGGED`)다.
 - 승인 ID를 건에서 고정한다: UUID 버전 8(SHA-256(`ApprovalRequest:case-system-refund:` 또는 `ApprovalRequest:case-cancellation-refund:` + 건 ID)의 앞 16바이트). 같은 ID는 한 번만 저장된다(ops `approval_request` 기본 키. 메모리 저장소도 같은 ID를 거절한다).
 - 확인 차례(system-refund): 본문 400 → 없는 건 404 → 종류 409 `case-not-refundable` → 이미 해결한 건 409 `case-already-resolved` → 승인 연결 503 → 이 건의 승인 업무가 이미 있으면 purchase를 부르지 않고 건을 마저 해결한 뒤 409 `case-already-resolved` → 근거 404 → 남은 환급액 0원 409 `case-nothing-to-refund`(건 그대로) → 승인 저장 → 건 해결 → 201. 저장이 같은 ID와 부딪히면 409 `case-already-resolved`다. 마저 해결할 때 결과 메모는 이미 있는 승인 업무의 사유로 적는다.
+- 두 가드는 따로 있어야 한다(시험 리뷰 TR-04). '이미 있으면 마저 해결'은 저장 뒤 해결이 실패한 다시 누름을 끝내고, '저장 충돌 → 409'는 미리 보기 뒤에 겨룬 저장을 막는다. 충돌은 오류 모양으로 가린다: PostgreSQL `23505`이면서 제약이 `approval_request_pkey`인 오류만 409 `approval-conflict`(건 경로는 `case-already-resolved`)로 바꾸고 건은 해결하지 않는다(이긴 요청이 해결한다). 메모리 저장소도 같은 ID면 같은 모양(`code` `23505`, `constraint` `approval_request_pkey`)으로 던진다. 다른 제약의 23505와 그 밖 오류는 그대로 던진다.
 - 그래서 해결된 건의 다시 요청, 두 요청의 겨룸, 승인 저장 뒤 건 해결 실패의 다시 누름 모두 승인은 하나다. `cancellation-decision`도 이미 해결한 건이면 ticket-svc·purchase를 부르기 전에 409 `case-already-resolved`다.
+- `cancellation-decision`의 다시 누름(시험 리뷰 TR-10): REFUND는 system-refund와 같다(고정 승인 ID의 승인이 이미 있으면 purchase를 부르지 않고 건을 마저 해결한 뒤 409 `case-already-resolved`, 결과 메모 `cancellation-decision:REFUND:{있는 승인의 사유}`). VOID는 승인이 없으므로, 근거의 취소 상태가 이미 VOIDED이고 건이 열려 있으면(앞 VOID가 무효까지 끝내고 건 해결만 실패) ticket-svc를 부르지 않고 이번 사유로 건을 마저 해결한 뒤 409 `case-already-resolved`다. 지금 코드의 `case-cancellation-not-voidable`은 REFUNDED일 때만 남는다.
 
 ### 2. 닫힌 주문의 남은 환급액
 
@@ -57,6 +59,7 @@ SCR-045 시스템 잘못 환불·취소 결정 패널의 오류 글이다(지금
 
 - 근거: payment §2 '승인 뒤 발권'과 T20은 `TICKET_NOT_ISSUED` 건을 CS가 확인한 결제 취소를 회차 취소와 같은 보상(T20 → COMPENSATED)으로 두고, `specs/payment.qnt`는 `csConfirm` 뒤 `compStart` → `compFence` → `compCancel`이다. 보상은 이미 보낸 발권 호출이 결제 취소 뒤 티켓을 남기는 틈을 막으려고 만든 길이다(OPEN[17], ADR-0355). 지금 purchase `ApprovalRefunds`는 APPROVED 주문의 결제를 바로 취소하고 발권 큐 행(`ticket_issue_job`)을 그대로 두어, 재시도 중인 주문은 다시 발권되고 멈춘 주문은 CS 다시 발권이 받아들인다.
 - 실행: `SYSTEM_FAULT_REFUND` 실행이 APPROVED 주문을 만나면 결제사 취소·티켓 취소·환급 행을 직접 하지 않고, 그 주문의 보상을 사유 `EXCEPTION`으로 시작한다(booking 모듈의 기존 보상 저장소 `start`: 발권 큐 행을 잠그고 지운 뒤 APPROVED일 때만 `order_compensation` STARTED). 나머지는 기존 보상 실행기가 한다: ticket-svc `BlockTicketIssuance`(사유 `EXCEPTION`) → 그 답을 받은 뒤 payment-svc `CancelPayment`(취소 ID `compensation:{주문 ID}`의 UUID 버전 8, 사유 `EXCEPTION`) → 주문 T20·행 COMPENSATED.
+- 금액(시험 리뷰 TR-01): 보상은 결제를 전액 취소하므로 승인 금액은 주문 항목 합계와 같아야 한다. 다르면(합계보다 1원 적거나 많음, 0원, 여러 줄 주문의 한 줄 몫) 보상을 시작하기 전에 지금 규칙 그대로 422 `approval-refund-amount-mismatch`이고 보상 행·큐 행·호출은 그대로다. 같은 검사를 이미 있는 보상 행(STARTED·FENCED·COMPENSATED, 사유 `EXCEPTION`)에 답할 때도 한다. 이 갈래를 남은 환급액 검사 앞에 두는 것은 COMPENSATED의 남은 환급액이 0원(결정 2)이라 같은 보상의 다시 실행이 409가 되지 않게 하려는 것이고, 금액 검사를 건너뛰는 뜻이 아니다.
 - 답: 보상 행이 STARTED·FENCED면 `REFUND_PENDING`, COMPENSATED면 `REFUNDED`이고 `cancellationId`는 보상 취소 ID다. 보상 행이 FAILED면 2xx가 아닌 409 `approval-refund-conflict`라 ops는 승인을 FAILED와 실행 실패 건으로 남긴다.
 - 겹침: 주문마다 보상 행이 하나라(기본 키 `order_id`) 같은 승인 ID의 다시 실행과 같은 주문의 다른 승인 모두 그 보상 하나의 상태로 답하고, 결제 취소는 한 번이다. 이미 있는 보상 행의 사유가 `EXCEPTION`이 아니면(회차 취소 보상) 409다(결정 2와 같다). 시작이 `NOT_APPROVED`(그사이 발권돼 CONFIRMED)면 409이고, 승인자가 다시 승인하면 같은 승인 ID로 발권된 주문의 길(티켓 취소·환급)을 탄다.
 - 이미 날아간 발권 호출과의 겨룸: 보상 시작은 발권 성공 반영과 같은 '큐 행 → 주문 행' 잠금 차례로 큐 행을 지우므로, 늦게 온 발권 답은 큐 행이 없어 CONFIRMED를 쓰지 않는다. ticket-svc가 이미 만든 티켓은 발권 막기가 VOIDED·키 폐기하고, 막은 뒤의 발권은 `FAILED_PRECONDITION`이다. 결제 취소는 막기의 답 뒤에만 한다. ticket-svc는 바꾸지 않는다(HOT-161의 `BlockTicketIssuance`, 사유는 200자 안의 아무 글).
@@ -64,7 +67,11 @@ SCR-045 시스템 잘못 환불·취소 결정 패널의 오류 글이다(지금
 
 ### 8. 재량 면제로 환급한 몫도 '이미 환급한 몫'이다
 
-- ADR-0400 결정 4의 '이미 환급한 몫'에는 재량 면제(transfer-refund §3.2·§7.2, 티켓을 취소하지 않고 면제분만 부분 취소로 더 환급)도 든다. 남은 환급액은 티켓별 취소 행을 뺀 뒤, 그 주문의 VOIDED가 아닌 재량 면제 행(`approval_kind` `DISCRETIONARY_WAIVER`) 합을 줄 번호 차례로 항목에서 0원까지 깎는다. 재량 면제 행의 `ticket_id`는 지금처럼 기록용 UUID다(진짜 티켓 ID를 쓰면 그 표의 뒤 취소가 막힌다).
+- ADR-0400 결정 4의 '이미 환급한 몫'에는 재량 면제(transfer-refund §3.2·§7.2, 티켓을 취소하지 않고 면제분만 부분 취소로 더 환급)도 든다. 재량 면제 행의 `ticket_id`는 지금처럼 기록용 UUID다(진짜 티켓 ID를 쓰면 그 표의 뒤 취소가 막힌다).
+- 항목의 남은 환급액(시험 리뷰 TR-06에서 값을 채움) = 단가 − 그 항목의 VOIDED 아닌 환급 행 금액(티켓 취소 행, 티켓 없는 항목은 항목 열쇠 행) − 그 항목에 붙인 면제 몫이고 0원 아래로 내려가지 않는다. 이미 취소된 항목(VOIDED 아닌 티켓 취소 행이 있음)의 남은 값은 그 취소가 남긴 공제다.
+- 면제 몫 붙이기: 그 주문의 VOIDED 아닌 면제 행 합을 (가) 이미 취소된 항목의 남은 공제에 줄 번호 차례로, (나) 남으면 취소되지 않은 항목에 줄 번호 차례로 붙인다. 남은 값이 0원인 항목은 건너뛰고, 한 항목의 남은 값을 넘는 몫은 다음 항목으로 넘어간다. 재량 면제는 질병·사망 같은 사유의 공제 면제(POL-038 ②)라 공제부터 갚는다.
+- 재량 면제 실행은 이미 환급으로 끝난 티켓 취소 행이 있어도 막지 않는다(공제 면제가 바로 그 경우다). 끝나지 않은 취소(REQUESTED·REFUND_PENDING)가 있으면 지금처럼 409, 금액 상한은 남은 환급액 합이다.
+- 시스템 잘못 환불·미성년자 계약 취소는 이미 취소된 티켓을 다시 취소하지 않는다. 이미 취소된 항목에 남은 공제가 있으면 지금처럼 409 `approval-refund-conflict`다(그 공제는 재량 면제로만 돌려준다). 남은 공제가 0원이면 남은 값이 있는 취소되지 않은 항목만 대상이고, 승인 금액은 그 합과 같아야 한다. 면제로 남은 값이 0원이 된 취소되지 않은 티켓은 취소하지 않는다(지금 실행 규칙).
 - 그래서 면제 뒤의 두 번째 면제·시스템 잘못 환불이 결제액을 넘는 금액으로 승인되지 않는다.
 
 ### 9. 보상이 실패하면 CS 처리함 '환급 실패' 건을 연다
