@@ -317,6 +317,20 @@ roles-check는 구현 커밋이 시험 파일(`*.test.*`·`*.spec.*`·`test/`·`
 
 **판정: 통과 → 시험 고정.** TR-01 반영 커밋 `0a174bad5`를 확인했다. 다섯 단언이 `'"7"'`·`'"3"'`를 기대하고(`home-layout.test.mjs`의 `ifMatchOf(7)`, `notice-actions.test.mjs`의 승인·고치기 `'"3"'`·게시 `'"7"'`, `tools/web-checks/console-notices/notices.spec.mjs`), 바뀐 것은 그 다섯 줄과 설명 주석뿐이다. 실패 확인 절의 '리뷰 반영(TR-01)' 단락은 실제와 같다(`apps/console-host` 두 파일 17개 가운데 13 통과·4 실패, 실패 넷은 구현 전 `ifMatchOf`가 따옴표 없는 값을 내서 정상). 앞 리뷰의 TR-02~06·HL-06 판정은 그대로다. 시작 2026-12-04T09:14+09:00, 끝 2026-12-04T09:14+09:00.
 
+### 시험 이의 반영 리뷰(2026-12-04, claude-console-F-03-5-test-review)
+
+**판정: 통과 → 시험 고정.** 시험 쪽 고칠 것 없음. `e43245715`가 `notices-actual.spec.mjs` 세 군데를 바꿨다.
+
+- ② `getByRole('combobox', {name:'명령', exact:true})`는 약해지지 않았다. 같은 모양(`MoreCommands.tsx` 203~207행의 감싼 label) 임시 HTML을 Chromium에서 돌리니 역할 이름 exact는 1개, 옛 `getByLabel` exact는 0개였다(임시 파일은 지움). 선택·사유·템플릿 흐름과 단언은 그대로다.
+- ③ 정본(d5 §7.16 "공연을 고르는 목록에는 판매 승인된 공연만", C-T29)과 맞다. 422는 직접 PUT 단계가 계속 보고, 화면 단계는 '노출 안 됨'·게시 단추 `aria-disabled`·초점+Enter에도 PUT 0·판 그대로를 본다. '승인된 구성으로 다시 저장한 뒤'로 옮긴 것은 HL-06 때문에 타당하다. 지금 화면은 공연 ID를 고쳐도 다시 판정하지 않아(`HomeLayoutPanel.tsx` 221행) 이 단계가 실패하는 것이 맞고, 그것은 구현 몫이다(TR-07).
+- ⑥ 폭·탭마다 위반 0을 단언한 뒤 갈무리를 찍으므로 갈무리 전 제품 위반은 여전히 센다. Playwright가 BiDi·WebKit 갈무리 때 넣는 `<style>`만 세지 않는다.
+
+| ID | 심각도 | 자리 | 지적 | Fix-By |
+| --- | --- | --- | --- | --- |
+| TR-07 | 참고 | `apps/console-host/src/pages/notices/ui/connected/HomeLayoutPanel.tsx:221`·`:308`, `model/home-layout.ts:168-169` | 공연 ID를 고칠 때 승인 목록으로 다시 판정하는 길이 없다(배너·테마 둘 다). 구현이 고치면 ③이 통과한다 | impl |
+
+시작 2026-12-04T11:18+09:00, 끝 2026-12-04T11:19+09:00.
+
 ## 검증
 
 (검증 담당이 채운다)
@@ -327,5 +341,5 @@ roles-check는 구현 커밋이 시험 파일(`*.test.*`·`*.spec.*`·`test/`·`
 | --- | --- | --- | --- | --- |
 | plan | claude-console-F-03-5-plan | claude-opus-5-5 | 2026-12-04T07:42+09:00 | 2026-12-04T08:11+09:00 |
 | test | claude-console-F-03-5-test | claude-opus-5-5 | 2026-12-04T08:11+09:00 | 2026-12-04T09:06+09:00 |
-| review | claude-console-F-03-5-test-review | claude-sonnet-5-5 | 2026-12-04T09:06+09:00 | 2026-12-04T09:14+09:00 |
+| review | claude-console-F-03-5-test-review | claude-sonnet-5-5 | 2026-12-04T09:06+09:00 | 2026-12-04T11:19+09:00 |
 | impl | claude-console-F-03-5-impl | claude-opus-5-5 | 2026-12-04T09:15+09:00 | 2026-12-04T11:12+09:00 |
