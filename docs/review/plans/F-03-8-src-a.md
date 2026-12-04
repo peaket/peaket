@@ -94,7 +94,7 @@
 | `subjects`(잇기) | 1~100개(정본), 그 서비스가 받는 종류만(identity: ACCOUNT_ID·PHONE·EMAIL, purchase: ORDER_NUMBER). 다른 종류가 하나라도 있으면 오류 | proto, C-T77 ③ |
 | 기간 | Timestamp 모양이 틀리면 오류. 0초 0나노는 '없음'(proto-loader `defaults`가 빈 시각을 0으로 채우는 경우, `core-svc …/booking-restriction-views.grpc.ts:18`과 같다). 둘 다 있고 시작 > 끝이면 오류 | proto, C-T77 ③ |
 | 커서 | 빈 글이면 첫 쪽. 아니면 풀 수 있어야 한다(§3.5) | proto, C-T77 ③ |
-| 통신이용자정보의 기간 | 보지 않는다(줘도 거르지 않고 오류도 아니다) | control-tower §9 ⓑ |
+| 통신이용자정보의 기간 | 기간 값으로 거르지 않는다. 모양이 틀린 기간과 시작 > 끝은 공통 규칙대로 INVALID_ARGUMENT(감독 바로잡음 2026-12-05, 시험 리뷰 TR-01·TR-02 — C-T77 ③·proto 공통 규칙) | control-tower §9 ⓑ |
 
 #### 3.4 범위 거르기(SQL의 WHERE 하나를 셈과 뽑기가 함께 쓴다)
 
