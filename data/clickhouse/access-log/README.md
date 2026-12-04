@@ -7,7 +7,7 @@
 | 파일 | 무엇 |
 | --- | --- |
 | `001_access_log.sql` | exporter 원천 표 `access_log_otel`, 계약 표 `access_log`, 그 둘을 잇는 materialized view `access_log_from_otel` |
-| `002_users.sql` | 사용자 넷과 권한(넣기만·관리 계정 줄만·수사 대응만·마이그레이션만) |
+| `002_users.sql` | 사용자 다섯과 권한(넣기만·관리 계정 줄만·수사 대응만·마이그레이션만·자료 추출 네 칸만) |
 | `003_purge.sql` | 보존 만료 파기 사용자 `al_purger`(두 표의 `ALTER`와 `system.parts` 읽기만) |
 
 수집기(ClickHouse exporter)는 자기 고정 칸(`Timestamp`·`TraceId`·`LogAttributes` 등)을 가진 `access_log_otel`에 넣는다. `access_log`는 계약 칸(`ts`·`source`·`client_ip`… )을 가진 표이고, materialized view가 `LogAttributes`를 옮겨 적는다. 그래서 exporter의 `create_schema: false`와 표 칸이 어긋나지 않는다.
@@ -38,6 +38,7 @@ docker exec -i peaket-ch-access clickhouse-client --multiquery < data/clickhouse
 - `al_ingest`: `access_log_otel`에 `INSERT`만. 에이전트 수집기의 ClickHouse 내보내기가 쓴다. 계약 표는 materialized view가 쓴다.
 - `al_admin_reader`: `access_log`의 `SELECT` 중 `is_admin = 1` 줄만(행 정책 `admin_rows_only`). ops-svc가 관리 계정 줄을 감사 저장소로 옮길 때 쓴다.
 - `al_investigation`: `access_log`의 `SELECT`만. 적법한 영장을 확인한 수사 대응에만 쓴다(POL-025).
+- `al_authority_reader`: `access_log`의 네 칸(`ts`·`client_ip`·`user_agent`·`account_id`) `SELECT`만. 승인된 수사기관 자료 요청의 접속기록을 ops-svc 추출 어댑터가 뽑을 때만 쓴다(ADR-0430, docs/features/control-tower.md §9 '자료 추출·제출 승인').
 - `al_migrator`: `ALTER`·`DROP`·`CREATE TABLE`만. TTL·표 변경에만 쓰고 평소 읽기·쓰기에는 쓰지 않는다.
 - `al_purger`: 두 표의 `ALTER`(DROP PARTITION)와 `system.parts` `SELECT`만. 접속기록 행은 읽지 못한다.
 - 사본 버킷은 쓰기 역할(`access-log-export`)과 복원 역할(`access-log-restore`)을 나눈다.

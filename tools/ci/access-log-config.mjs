@@ -32,6 +32,12 @@ const FILES = {
   asyncapi: 'docs/api/asyncapi.yaml',
 };
 
+/** 수사기관 자료 추출 읽기 자격(ADR-0430 결정 1): access_log 네 칸 SELECT만 받는다 */
+const AUTHORITY_READER = {
+  create: "CREATE USER IF NOT EXISTS al_authority_reader IDENTIFIED WITH sha256_password BY '${PEAKET_AL_AUTHORITY_READER_PASSWORD}';",
+  grant: 'GRANT SELECT(ts, client_ip, user_agent, account_id) ON access_log.access_log TO al_authority_reader;',
+};
+
 export class ReadError extends Error {}
 
 const lf = (s) => s.replace(/\r\n/g, '\n');
@@ -258,6 +264,12 @@ export function checkAccessLogConfig(root) {
   if (!/CREATE ROW POLICY IF NOT EXISTS admin_rows_only ON access_log\.access_log FOR SELECT USING is_admin = 1 TO al_admin_reader;/.test(users)) bad(FILES.users, 'al_admin_reader의 행 정책(admin_rows_only, is_admin = 1)이 없다');
   if (!/GRANT SELECT ON access_log\.access_log TO al_investigation;/.test(users)) bad(FILES.users, 'al_investigation에 SELECT를 주지 않는다');
   if (!/TO al_migrator;/.test(users)) bad(FILES.users, '마이그레이션 역할 al_migrator의 권한이 없다');
+  // 수사기관 자료 추출 읽기(ADR-0430): 만들기 줄, 그리고 그 사용자에게 가는 GRANT 줄이 access_log 네 칸 SELECT 그 한 줄뿐인지 한 번에 본다(막음 한 줄)
+  const userLines = users.split('\n').map((l) => l.trim());
+  if (!userLines.includes(AUTHORITY_READER.create)) bad(FILES.users, 'al_authority_reader 만들기 줄이 없다(비밀번호 자리 PEAKET_AL_AUTHORITY_READER_PASSWORD)');
+  const authorityGrants = userLines.filter((l) => /^GRANT .* TO al_authority_reader;$/i.test(l));
+  if (authorityGrants.length !== 1 || authorityGrants[0] !== AUTHORITY_READER.grant)
+    bad(FILES.users, `al_authority_reader는 access_log 네 칸(ts, client_ip, user_agent, account_id) SELECT 한 줄만 받는다(${authorityGrants.join(' / ') || '없음'})`);
 
   // --- 작업 설정: 정본 값과 같다 ---
   const rc = jobs.reconcile ?? {};
