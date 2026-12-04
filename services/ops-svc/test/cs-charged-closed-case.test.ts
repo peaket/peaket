@@ -211,6 +211,28 @@ describe('PRF-175 S-03 purchase 본문 짝 표를 실제 받는 층에 넣는다
       expect(store.cases.size, `${c.name} 다시`).toBe(1);
     }
   });
+
+  // 시험 리뷰 TR-07: 같은 본문을 실제 Fastify 내부 경로(JSON 파싱·본문 검사·가드)로 보낸다. purchase 어댑터는 JSON.stringify(본문)을 보낸다
+  test('P-T39 ④ PRF-175 S-03 표의 본문을 실제 내부 경로 POST /internal/v1/cs-cases로 보내면 202 accepted: true·caseId이고, 상세가 종류·대상·category·결과 기한(createdAt + 4시간)을 주며 다시 보내도 같은 건이다', async () => {
+    const send = (body: Record<string, unknown>) =>
+      svc.http.inject({ method: 'POST', url: '/internal/v1/cs-cases', headers: { 'content-type': 'application/json', 'x-peaket-internal-token': 'it-token' }, payload: JSON.stringify(body) });
+    for (const c of FIXTURE.cases) {
+      const r = await send(c.body);
+      expect(r.statusCode, `${c.name} ${r.payload}`).toBe(202);
+      const caseId = json(r).caseId as string;
+      expect(json(r), c.name).toEqual({ accepted: true, caseId: expect.any(String) });
+      expect(json(await get(`/v1/ops/cases/${caseId}`, identity.ops('cs_lead'))), c.name).toMatchObject({
+        caseId,
+        kind: 'CHARGED_ON_CLOSED_ORDER',
+        targetRef: c.body.sourceId,
+        category: c.body.category,
+        resultDueAt: new Date(Date.parse(c.body.createdAt) + 4 * HOUR).toISOString(),
+      });
+      const again = await send(c.body);
+      expect([again.statusCode, json(again)], `${c.name} 다시`).toEqual([202, { accepted: true, caseId }]);
+      expect((await casesOf(c.body.sourceId)).map(([id]) => id), `${c.name} 다시`).toEqual([caseId]);
+    }
+  });
 });
 
 describe('PRF-175 S-06 해결 뒤 재전송과 확인 기한 경계', () => {
@@ -226,15 +248,21 @@ describe('PRF-175 S-06 해결 뒤 재전송과 확인 기한 경계', () => {
     expect(await casesOf(orderId)).toEqual([[caseId, 'RESOLVED']]);
   });
 
-  test('P-T39 ④ PRF-175 S-06 확인 기한 4시간 경계: 연 뒤 4시간 − 1ms는 기한 넘김이 아니고(DUE_SOON) 4시간 + 1ms는 OVERDUE다', async () => {
+  // 시험 리뷰 TR-05: 기한 정각의 기대값은 같은 기한 규칙(ADR-0364 결정 1·3)의 고정 시험 R-T12 ①(cs-case-deadlines.test.ts '기한 정각부터 넘김')을 따른다.
+  // 4시간 건은 열리자마자 '1영업일 전'이 지나 임박이라 임박 여부는 경계 정보가 없어 단언하지 않고, OVERDUE로 바뀌는 때만 본다
+  test('P-T39 ④ PRF-175 S-06 확인 기한 4시간 경계: 연 뒤 4시간 − 1ms는 기한 넘김이 아니고, 4시간 정각부터 OVERDUE다(+ 1ms도)', async () => {
     const { caseId } = await openWithBasis(10_000);
     const view = async () => json(await get(`/v1/ops/cases/${caseId}`, identity.ops('cs_lead')));
     const opened = await view();
     // 기한은 결과 칸 하나다(진행 기한 칸은 비어 오지 않는다)
     expect([opened.resultDueAt, opened.progressDueAt ?? null]).toEqual([new Date(NOW + 4 * HOUR).toISOString(), null]);
     shift(4 * HOUR - 1);
-    expect(await view()).toMatchObject({ status: 'OPEN', dueState: 'DUE_SOON' });
-    shift(2);
+    const before = await view();
+    expect(before.status).toBe('OPEN');
+    expect(before.dueState).not.toBe('OVERDUE');
+    shift(1);
+    expect(await view()).toMatchObject({ status: 'OPEN', dueState: 'OVERDUE' });
+    shift(1);
     expect(await view()).toMatchObject({ status: 'OPEN', dueState: 'OVERDUE' });
   });
 });

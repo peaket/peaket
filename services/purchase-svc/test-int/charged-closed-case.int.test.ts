@@ -85,4 +85,53 @@ describe('PRF-175 닫힌 주문 과금 후보 표(0046)', () => {
     const other = await closedOrder();
     await expect(admin.pool.query(`insert into charged_closed_order_case (order_id, event_type, detected_at) values ($1, 'FAILED', now())`, [other])).rejects.toMatchObject({ code: '23514' });
   });
+
+  // PRF-175 시험 리뷰 TR-04(시험 담당 claude-wave-cs-test-prf175): 운영 짝만 지키는 약속. 단위 시험의 메모리 짝은 이 셋을 검사하지 않는다(짝 주석에 적음)
+  test('P-T39 ② PRF-175 TR-04 없는 주문의 후보 표시는 외래 키 오류(23503)를 그대로 던지고 행을 남기지 않는다(ADR-0400 결정 3 후보 표 쓰기 DB 오류는 그대로 던진다)', async () => {
+    const store = new DrizzleChargedClosedCases(database);
+    const missing = randomUUID();
+    const err = await store.mark({ orderId: missing, eventType: 'APPROVED', nowMs: BASE }).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(Error);
+    expect(pgCode(err)).toBe('23503');
+    expect((await admin.pool.query<{ n: number }>('select count(*)::int as n from charged_closed_order_case where order_id = $1', [missing])).rows[0]).toEqual({ n: 0 });
+  });
+
+  test('P-T39 ② PRF-175 TR-04 같은 표시 시각의 후보 둘은 주문 ID 차례로 돌려준다(포트 약속: 표시 시각·주문 ID 차례)', async () => {
+    const x = await closedOrder();
+    const y = await closedOrder();
+    const store = new DrizzleChargedClosedCases(database);
+    // 늦게 만든 주문을 먼저 표시해 넣는 차례가 답 차례를 정하지 않게 한다
+    const [first, second] = [x, y].sort();
+    await store.mark({ orderId: second!, eventType: 'AWAITING_DEPOSIT', nowMs: BASE });
+    await store.mark({ orderId: first!, eventType: 'APPROVED', nowMs: BASE });
+    expect(await store.pending(10)).toEqual([
+      { orderId: first, eventType: 'APPROVED' },
+      { orderId: second, eventType: 'AWAITING_DEPOSIT' },
+    ]);
+    expect(await store.pending(1)).toEqual([{ orderId: first, eventType: 'APPROVED' }]);
+  });
+
+  test('P-T39 ② PRF-175 TR-04 limit 0·UUID 아닌 주문 ID·정수 아닌 시각은 DB에 가기 전에 RangeError이고 행이 생기지 않는다', async () => {
+    const a = await closedOrder();
+    const store = new DrizzleChargedClosedCases(database);
+    await store.mark({ orderId: a, eventType: 'APPROVED', nowMs: BASE });
+    await expect(store.pending(0)).rejects.toBeInstanceOf(RangeError);
+    await expect(store.mark({ orderId: 'order-1', eventType: 'APPROVED', nowMs: BASE })).rejects.toBeInstanceOf(RangeError);
+    const b = await closedOrder();
+    await expect(store.mark({ orderId: b, eventType: 'APPROVED', nowMs: BASE + 0.5 })).rejects.toBeInstanceOf(RangeError);
+    expect((await admin.pool.query<{ order_id: string }>('select order_id::text as order_id from charged_closed_order_case order by order_id')).rows).toEqual([{ order_id: a }]);
+    // limit 1은 경계 안쪽이다
+    expect(await store.pending(1)).toEqual([{ orderId: a, eventType: 'APPROVED' }]);
+  });
 });
+
+/** pg 오류 코드(드라이버 오류 또는 그 cause에 실린 것) */
+function pgCode(e: unknown): unknown {
+  if (typeof e !== 'object' || e === null) return undefined;
+  const o = e as { code?: unknown; cause?: unknown };
+  if (o.code !== undefined) return o.code;
+  return typeof o.cause === 'object' && o.cause !== null ? (o.cause as { code?: unknown }).code : undefined;
+}

@@ -31,7 +31,11 @@ import { APPLY_NOW, ORDER_ID, paymentEvent, ResultFakes, resultOrder } from './p
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/** 후보 표(charged_closed_order_case)의 메모리 짝: 주문 ID 기본 키, 같은 주문은 한 행, 연 시각은 한 번만 적는다 */
+/**
+ * 후보 표(charged_closed_order_case)의 메모리 짝: 주문 ID 기본 키, 같은 주문은 한 행, 열지 않은 것만 표시 시각·주문 ID 차례, 연 시각은 한 번만 적는다.
+ * 입력 검사(UUID 아닌 주문 ID·정수 아닌 시각·limit < 1의 RangeError)와 주문 외래 키(23503)는 검증하지 않는다: 그 몫은 운영 짝(Drizzle)만이고
+ * test-int/charged-closed-case.int.test.ts의 TR-04 시험이 본다(PRF-175 시험 리뷰 TR-04. 두 짝에 같은 계약 시험표를 돌리는 일은 계획 '넘길 결함')
+ */
 class MemoryChargedClosedCases implements ChargedClosedCaseOutbox {
   readonly rows = new Map<string, { eventType: ChargedClosedCaseTarget['eventType']; detectedAtMs: number; openedAtMs?: number }>();
   failMark: Error | undefined;
@@ -248,6 +252,8 @@ describe('PRF-175 CHARGED_ON_CLOSED_ORDER 건 열기', () => {
       claimDue: async () => [] as TicketIssueJob[],
     } satisfies Pick<TicketIssueJobs, 'markDelayed' | 'markOverdue' | 'gauges' | 'claimDue'>;
     const runner = new TicketIssueRunner({
+      // type-escape: 틱 끝 후보 열기가 불리는지만 보는 시험이라 실행기가 이 틱에 쓰는 네 칸(markDelayed·markOverdue·gauges·claimDue)만 둔다.
+      // 위 satisfies가 네 칸의 모양을 묶고, 그 밖의 칸을 부르면 undefined 호출로 시험이 깨진다(시험 리뷰 TR-08) PRF-175
       jobs: jobs as Pick<TicketIssueJobs, 'markDelayed' | 'markOverdue' | 'gauges' | 'claimDue'> as TicketIssueJobs,
       issuer: { issue: async () => [] },
       log: { stopped: () => undefined, overdue: () => undefined, staleAnswer: () => undefined, runError: () => undefined },
@@ -290,16 +296,17 @@ describe('PRF-175 CHARGED_ON_CLOSED_ORDER 건 열기', () => {
     expect(notice.calls.map((c) => c.orderId)).toEqual([ORDER_ID]);
   });
 
+  // 시험 리뷰 TR-06: 이 경우(ops는 2xx로 받음)에 열기 실패 지표를 올릴지는 정본(payment §2 '2xx를 주지 못한 수')과 구현이 갈려 단언하지 않는다
   test('P-T39 ② PRF-175 S-02 ops가 받았는데 연 시각 쓰기가 실패하면 연 것으로 세지 않고, 다음 틱에 같은 주문을 다시 보낸다(고정 eventKey라 ops가 한 건으로 모은다)', async () => {
     await outbox.mark({ orderId: ORDER_ID, eventType: 'APPROVED', nowMs: NOW - 1 });
     outbox.failMarkOpened = 1;
     const notice = new Notice();
-    const signals: string[] = [];
     const errors: string[] = [];
-    expect(await opener(notice, signals, errors).openPending()).toEqual({ opened: 0, failed: 1 });
+    expect(await opener(notice, [], errors).openPending()).toEqual({ opened: 0, failed: 1 });
     expect(outbox.rows.get(ORDER_ID)!.openedAtMs).toBeUndefined();
-    expect([signals, errors]).toEqual([['CHARGED_ON_CLOSED_ORDER'], [`charged-closed-cases:${ORDER_ID}`]]);
-    expect(await opener(notice, signals, errors).openPending()).toEqual({ opened: 1, failed: 0 });
+    expect(outbox.failMarkOpened).toBe(0);
+    expect(errors).toEqual([`charged-closed-cases:${ORDER_ID}`]);
+    expect(await opener(notice, [], errors).openPending()).toEqual({ opened: 1, failed: 0 });
     expect(notice.calls.map((c) => c.orderId)).toEqual([ORDER_ID, ORDER_ID]);
     expect(outbox.rows.get(ORDER_ID)!.openedAtMs).toBe(NOW);
   });

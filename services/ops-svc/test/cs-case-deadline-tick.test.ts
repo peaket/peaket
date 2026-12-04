@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { OPS_ALERT_STORE, type MemoryOpsAlertStore } from '../src/modules/alerts/index.js';
 import { CsCaseDeadlineTick } from '../src/modules/cases/index.js';
-import { BD1, BD10, BD3, caseRequest, csHarness, type CsHarness } from './cs-support.js';
+import { BASE_ISO, BD1, BD10, BD3, caseRequest, csHarness, type CsHarness } from './cs-support.js';
 
 let h: CsHarness;
 let alerts: MemoryOpsAlertStore;
@@ -49,6 +49,23 @@ describe('R-T50 ② 경계 네 시각 × 두 번 돌리기', () => {
       { kind: 'CS_CASE_OVERDUE', severity: 'SEV2', dueAt: BD3, open: true },
     ]);
     // 목록의 기한 상태도 서버가 센 넘김이다
+    expect((await h.get(h.as('cs_agent'), id)).body.dueState).toBe('OVERDUE');
+  });
+
+  // PRF-175 시험 리뷰 TR-05(시험 담당 claude-wave-cs-test-prf175): 닫힌 주문 과금 건(확인 4시간, 벽시계, ADR-0400 결정 2)도 같은 기한 경보 작업을 탄다(ADR-0364 결정 3).
+  // 4시간 건은 열리자마자 '1영업일 전'이 지나 임박 경보도 열리므로 여기서는 기한 넘김 경보만 거른다
+  test('P-T39 ④ PRF-175 TR-05 닫힌 주문 과금 건(결과 기한 = 연 시각 + 4시간): 기한 − 1ms에 CS_CASE_OVERDUE 0, 기한 정각에 SEV2 하나, 두 번 돌려도 하나', async () => {
+    const id = (await h.intake(caseRequest('CHARGED_ON_CLOSED_ORDER', { category: 'APPROVED' }))).body.caseId!;
+    // 금 23:30 KST + 4시간 = 토 03:30 KST(영업일 달력과 무관)
+    const due = '2026-11-20T18:30:00.000Z';
+    expect(ms(due) - ms(BASE_ISO)).toBe(4 * 60 * 60 * 1000);
+    const overdue = () => summary(id).filter((a) => a.kind === 'CS_CASE_OVERDUE');
+    await runTwiceAt(ms(due) - 1);
+    expect(overdue()).toEqual([]);
+    await runTwiceAt(due);
+    expect(overdue()).toEqual([{ kind: 'CS_CASE_OVERDUE', severity: 'SEV2', dueAt: due, open: true }]);
+    await runTwiceAt(ms(due) + 60_000);
+    expect(overdue()).toHaveLength(1);
     expect((await h.get(h.as('cs_agent'), id)).body.dueState).toBe('OVERDUE');
   });
 

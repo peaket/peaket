@@ -118,6 +118,11 @@ describe('F-06-3 T1 TICKET_NOT_ISSUED 후보 표시', () => {
     await admin.pool.query('update ticket_issue_job set overdue_at = null where order_id = $1', [w.orderId]);
     await jobs.markOverdue(100);
     expect(await jobs.pendingNotIssuedCases(100)).toEqual([{ orderId: w.orderId, issueGeneration: 0, reason: 'AUTO_RETRY_STOPPED' }]);
+    // P-T39 ④ '결제 취소 0건'(PRF-175 시험 리뷰 TR-03, payment §11): 멈춘 뒤에도 주문은 APPROVED 그대로이고,
+    // 결제 취소의 DB 쪽 흔적(환급 행 order_cancellation·보상 행 order_compensation)이 하나도 없다
+    expect((await admin.pool.query('select status from purchase_order where id = $1', [w.orderId])).rows).toEqual([{ status: 'APPROVED' }]);
+    expect((await admin.pool.query('select count(*)::int as n from order_cancellation where order_id = $1', [w.orderId])).rows[0]).toEqual({ n: 0 });
+    expect((await admin.pool.query('select count(*)::int as n from order_compensation where order_id = $1', [w.orderId])).rows[0]).toEqual({ n: 0 });
   });
 
   test('F-06-3 T1 P-T39 ② 발권된 주문(주문 CONFIRMED·큐 행 없음)은 후보로 만들지 않는다', async () => {
