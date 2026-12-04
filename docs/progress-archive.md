@@ -862,6 +862,7 @@
 
 ## 7. 갈래 5 진행 로그의 지난 줄(2026-11-23 옮김)
 
+- 2026-12-05 R-882: **FIX-roles-agrade·FIX-roles-docs — roles-check가 ADR-0381 A등급 구현 리뷰를 본다**(감독 갈래, B등급). `--base` coord.md 적용 시각 뒤에 첫 plan을 쓴 묶음의 `Batch-Grade`·`Review-Of` 꼴과, `Batch-Grade: A` 묶음의 구현 리뷰 구성·차례·`IR-NN 시험 없음`·세션·하위 절(A0~A11)을 도구가 막는다. 시험 126/126. §8.6 세부 줄·손 확인을 맞추고, 나눠 합치는 기능의 뒤 범위도 plan으로 시작해 한 바퀴를 갖추며 하위 절 제목은 `### 시험 리뷰`·`### 구현 리뷰` 글자 그대로라고 적었다. 이미 합친 F-06-4·PRF-175·F-02-5-close·F-03-7-demo·F-05-11-merge는 새 규칙에 걸리지만 고치지 않는다.
 - 2026-12-05 R-881: **F-03-8-canon — 자료 추출 원천 계약·정본**(갈래 wave-console). 자료 주인 넷(identity·purchase·payment·core)의 내부 gRPC `AuthorityDataService`(부르는 쪽 ops-svc만, 메시 허용), 접속기록 추출 전용 자격 `al_authority_reader`(네 칸 SELECT), ADR-0430·C-T77·C-T78·운영 확인 줄. 서버·조립·무대는 다음 묶음.
 - 2026-12-05 R-880: **F-05-11-merge — ticket-svc 계정 병합 확인 gRPC**(감독 곁 세션, A·구현 리뷰). `CheckAccountMerge`: 흡수 계정 티켓(보유자·결제자)·입장 동결 회차, 내부 토큰, 결제자 두 칸 인덱스 0025(CONCURRENTLY). 통합 261/261. kind: ticket은 답하고 purchase가 UNIMPLEMENTED라 F-06-1 병합 두 시험은 여전히 막힘(purchase 몫 남음).
 - 2026-12-05 R-879: **F-03-8 새 행 — 수사기관 자료 추출 원천**(갈래 wave-console). OPS-400 꼬리의 추출 원천 T1을 맡을 행 F-03-8(관제 콘솔, B)을 기능 표에 넣고 기능 수 115로(소유자 결정: 추출 전용 접속기록 자격·보존 표 포함·묶음 다섯). 구현은 다음 묶음 넷(정본·계약 → 원천 서비스 → ops 조립 → 무대).
