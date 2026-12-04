@@ -329,7 +329,8 @@ describe('F-05-6 실제 ticket-svc(start) 입장 기록 마감', () => {
     const row = (await closeRow(e.eventId))!;
     expect(row.closedAtMs).not.toBe(Date.parse(other));
     expect(Date.parse(standIn.closes.find((c) => c.eventId === e.eventId)!.body.closedAt ?? '')).toBe(row.closedAtMs);
-    expect(logLines.some((l) => l.includes('entry-close.core-mismatch') && l.includes(e.eventId))).toBe(true);
+    // 구현은 markCoreSynced 뒤에 경고를 쓰므로 로그도 기다린다(F-05-11-t1)
+    await expect.poll(() => logLines.some((l) => l.includes('entry-close.core-mismatch') && l.includes(e.eventId)), POLL).toBe(true);
   });
 
   test('O-T29 ⑥ ops가 503·accepted false로 답하면 건 행이 열리지 않은 채 남아 다시 보내고, 받은 뒤 연 시각이 채워진다(같은 eventKey 하나, 그 뒤로는 보내지 않음)', async () => {

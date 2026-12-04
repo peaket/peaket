@@ -5,6 +5,7 @@ import { createDatabase, fakeClock, type Database } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateTicket } from '../scripts/migrate.mjs';
 import { DrizzleDeviceKeyStore } from '../src/modules/ticket/adapters/db/drizzle-device-key-store.js';
+import { DrizzleFanTicketReads } from '../src/modules/ticket/adapters/db/drizzle-fan-ticket-reads.js';
 import { DrizzleTicketStore } from '../src/modules/ticket/adapters/db/drizzle-ticket-store.js';
 import { DrizzleTransferStore } from '../src/modules/ticket/adapters/db/drizzle-transfer-store.js';
 import { DrizzleScannerGateStore } from '../src/modules/scanner/adapters/db/drizzle-scanner-gate-store.js';
@@ -143,6 +144,140 @@ describe('양도 PostgreSQL', () => {
     await transfers.setTransferLock({ caseId, version: 3, locked: true, eventId: event, accountIds: [PAYER], expiresAtMs: NOW + 30 * 24 * HOUR, nowMs: NOW });
     const row = await database.pool.query('select expires_at from fraud_transfer_lock where case_id=$1', [caseId]);
     expect(new Date(row.rows[0].expires_at).getTime()).toBe(NOW + 14 * 24 * HOUR);
+  });
+});
+
+// R-T31 ⑧⑩⑫⑬ 가운데 ticket-svc 몫(F-05-11-t1 계획 §2). 소명 인정·반려·만료·철회를 가려 풀기를 부르는 것과 풀림 알림은 ops-svc 몫이다.
+describe('R-T31 ticket 몫 잠금 풀림·기한·잠금 뒤 발권(F-05-11-t1)', () => {
+  const DAY = 24 * HOUR;
+  const LOCK_TTL = 14 * DAY;
+
+  /** 한 주문으로 결제자 표 n장을 발권한다 */
+  const issueMany = async (eventId: string, n: number, payer = PAYER, startsAtMs = NOW + 72 * HOUR) =>
+    (await service.issue({ orderId: randomUUID(), eventId, payerAccountId: payer, seatIds: Array.from({ length: n }, () => randomUUID()), issueGeneration: 0, eventStartsAtMs: startsAtMs })).tickets.map((t) => t.ticketId);
+
+  /** 결제자 표 셋 가운데 하나를 받은 사람에게 넘겨, 결제자 보유 둘·받은 사람 보유 하나를 만든다 */
+  const threeTickets = async (eventId: string, startsAtMs?: number) => {
+    const [a, b, c] = await issueMany(eventId, 3, PAYER, startsAtMs);
+    const offer = { offerId: randomUUID(), ticketId: c!, fromAccountId: PAYER, toAccountId: FRIEND, status: 'OFFERED' as const, expiresAtMs: NOW + 48 * HOUR, createdAtMs: NOW };
+    expect((await transfers.createOffer(offer, NOW)).kind).toBe('CREATED');
+    expect((await transfers.accept({ offerId: offer.offerId, accountId: FRIEND, nowMs: NOW })).kind).toBe('OK');
+    return { payerHeld: [a!, b!], friendHeld: c! };
+  };
+
+  const caseOf = async (ticketId: string): Promise<string | null> =>
+    (await database.pool.query('select fraud_lock_case_id from ticket where id=$1', [ticketId])).rows[0].fraud_lock_case_id;
+
+  /** 팬 월렛 목록(gRPC FanTicketQuery가 읽는 DB 경로)의 transferLocked */
+  const fanLocked = async (ticketIds: readonly string[]): Promise<Record<string, boolean>> => {
+    const page = await new DrizzleFanTicketReads(database).listTickets([PAYER, FRIEND, OTHER], { after: null, limit: 1000 });
+    const out: Record<string, boolean> = {};
+    for (const id of ticketIds) {
+      const item = page.items.find((t) => t.ticketId === id);
+      expect(item, `월렛 목록에 ${id}가 없다`).not.toBeUndefined();
+      out[id] = item!.transferLocked;
+    }
+    return out;
+  };
+
+  const offerFrom = (ticketId: string, nowMs: number) => ({ offerId: randomUUID(), ticketId, fromAccountId: PAYER, toAccountId: FRIEND, status: 'OFFERED' as const, expiresAtMs: nowMs + 48 * HOUR, createdAtMs: nowMs });
+
+  test('R-T31 ⑧ 소명 인정으로 ops-svc가 보낸 새 판 풀기는 세 표의 잠금을 풀고 결제자가 다시 양도 요청할 수 있다', async () => {
+    const event = randomUUID();
+    const { payerHeld, friendHeld } = await threeTickets(event);
+    const all = [...payerHeld, friendHeld];
+    const caseId = randomUUID();
+    const locked = await transfers.setTransferLock({ caseId, version: 1, locked: true, eventId: event, accountIds: [PAYER], expiresAtMs: NOW + LOCK_TTL, nowMs: NOW });
+    expect(locked.map((o) => o.result)).toEqual(['LOCKED', 'LOCKED', 'LOCKED']);
+    for (const id of all) expect(await caseOf(id)).toBe(caseId);
+    expect(await transfers.createOffer(offerFrom(payerHeld[0]!, NOW + HOUR), NOW + HOUR)).toEqual({ kind: 'REJECTED', reason: 'TRANSFER_LOCKED' });
+
+    const released = await transfers.setTransferLock({ caseId, version: 2, locked: false, eventId: event, accountIds: [PAYER], nowMs: NOW + 2 * HOUR });
+    expect(new Map(released.map((o) => [o.ticketId, o.result]))).toEqual(new Map(all.map((id) => [id, 'UNLOCKED'])));
+    for (const id of all) {
+      expect(await caseOf(id)).toBeNull();
+      expect(await transfers.lockActive(id, NOW + 2 * HOUR)).toBe(false);
+    }
+    expect(await fanLocked(all)).toEqual(Object.fromEntries(all.map((id) => [id, false])));
+    expect((await transfers.createOffer(offerFrom(payerHeld[0]!, NOW + 3 * HOUR), NOW + 3 * HOUR)).kind).toBe('CREATED');
+  });
+
+  test('R-T31 ⑩ ops-svc 호출 없이 잠금 기한(소명 요청 + 14일)이 지나면 transferLocked가 거짓이고 양도 요청이 되며, 기한 1ms 전은 잠겨 있다', async () => {
+    const event = randomUUID();
+    // 입장 시작은 기한보다 뒤(입장 시작 전 기한 도과, ⑩의 조건)
+    const startsAt = NOW + 30 * DAY;
+    const { payerHeld, friendHeld } = await threeTickets(event, startsAt);
+    const all = [...payerHeld, friendHeld];
+    const caseId = randomUUID();
+    const requestedAt = NOW;
+    await transfers.setTransferLock({ caseId, version: 1, locked: true, eventId: event, accountIds: [PAYER], expiresAtMs: requestedAt + LOCK_TTL, nowMs: requestedAt });
+
+    const before = requestedAt + LOCK_TTL - 1;
+    for (const id of all) expect(await transfers.lockActive(id, before)).toBe(true);
+    expect(await transfers.createOffer(offerFrom(payerHeld[0]!, before), before)).toEqual({ kind: 'REJECTED', reason: 'TRANSFER_LOCKED' });
+    // ticket-svc 자체 정비(60초마다)도 기한 전에는 아무것도 풀지 않는다
+    await transfers.expireFraudLocks(before);
+    for (const id of all) expect(await caseOf(id)).toBe(caseId);
+
+    const at = requestedAt + LOCK_TTL;
+    // ops-svc의 setTransferLock 호출이 없다: 기한만으로 풀린다
+    for (const id of all) expect(await transfers.lockActive(id, at)).toBe(false);
+    expect((await transfers.createOffer(offerFrom(payerHeld[1]!, at), at)).kind).toBe('CREATED');
+    await transfers.expireFraudLocks(at);
+    for (const id of all) expect(await caseOf(id)).toBeNull();
+    expect(await fanLocked(all)).toEqual(Object.fromEntries(all.map((id) => [id, false])));
+  });
+
+  test('R-T31 ⑫ 반려·만료로 온 새 판 풀기는 잠금을 풀고, 풀기 호출이 없으면(철회) 잠금이 남는다', async () => {
+    const rejectedEvent = randomUUID();
+    const expiredEvent = randomUUID();
+    const withdrawnEvent = randomUUID();
+    // 입장 시작은 잠금 기한보다 뒤라, 철회 쪽 잠금이 입장 시작이나 기한으로 풀리지 않는다
+    const startsAt = NOW + 30 * DAY;
+    const [rejected] = await issueMany(rejectedEvent, 1, PAYER, startsAt);
+    const [expired] = await issueMany(expiredEvent, 1, PAYER, startsAt);
+    const [withdrawn] = await issueMany(withdrawnEvent, 1, PAYER, startsAt);
+    const cases = { rejected: randomUUID(), expired: randomUUID(), withdrawn: randomUUID() };
+    await transfers.setTransferLock({ caseId: cases.rejected, version: 1, locked: true, eventId: rejectedEvent, accountIds: [PAYER], expiresAtMs: NOW + LOCK_TTL, nowMs: NOW });
+    await transfers.setTransferLock({ caseId: cases.expired, version: 1, locked: true, eventId: expiredEvent, accountIds: [PAYER], expiresAtMs: NOW + LOCK_TTL, nowMs: NOW });
+    await transfers.setTransferLock({ caseId: cases.withdrawn, version: 1, locked: true, eventId: withdrawnEvent, accountIds: [PAYER], expiresAtMs: NOW + LOCK_TTL, nowMs: NOW });
+
+    const later = NOW + 5 * DAY;
+    // 반려·만료: ops-svc가 다음 판으로 풀기를 보낸다. 철회: 아무것도 보내지 않는다
+    expect(await transfers.setTransferLock({ caseId: cases.rejected, version: 2, locked: false, eventId: rejectedEvent, accountIds: [PAYER], nowMs: later })).toEqual([{ ticketId: rejected, result: 'UNLOCKED' }]);
+    expect(await transfers.setTransferLock({ caseId: cases.expired, version: 2, locked: false, eventId: expiredEvent, accountIds: [PAYER], nowMs: later })).toEqual([{ ticketId: expired, result: 'UNLOCKED' }]);
+    await transfers.expireFraudLocks(later);
+
+    expect(await caseOf(rejected!)).toBeNull();
+    expect(await caseOf(expired!)).toBeNull();
+    expect(await caseOf(withdrawn!)).toBe(cases.withdrawn);
+    expect(await transfers.lockActive(rejected!, later)).toBe(false);
+    expect(await transfers.lockActive(expired!, later)).toBe(false);
+    expect(await transfers.lockActive(withdrawn!, later)).toBe(true);
+    expect(await fanLocked([rejected!, expired!, withdrawn!])).toEqual({ [rejected!]: false, [expired!]: false, [withdrawn!]: true });
+    expect((await transfers.createOffer(offerFrom(rejected!, later), later)).kind).toBe('CREATED');
+    expect((await transfers.createOffer(offerFrom(expired!, later), later)).kind).toBe('CREATED');
+    expect(await transfers.createOffer(offerFrom(withdrawn!, later), later)).toEqual({ kind: 'REJECTED', reason: 'TRANSFER_LOCKED' });
+  });
+
+  test('R-T31 ⑬ ① 잠금 뒤 결제·발권한 같은 회차 표도 잠기고 다른 회차 표는 잠기지 않는다', async () => {
+    const event = randomUUID();
+    const otherEvent = randomUUID();
+    await issueMany(event, 1);
+    const caseId = randomUUID();
+    await transfers.setTransferLock({ caseId, version: 1, locked: true, eventId: event, accountIds: [PAYER], expiresAtMs: NOW + LOCK_TTL, nowMs: NOW });
+
+    // 잠긴 계정이 같은 회차 표를 새로 사서 발권한다(SCR-011 결제 뒤)
+    const [sameEvent] = await issueMany(event, 1);
+    const [elsewhere] = await issueMany(otherEvent, 1);
+    const later = NOW + HOUR;
+    expect(await caseOf(sameEvent!)).toBe(caseId);
+    expect(await caseOf(elsewhere!)).toBeNull();
+    expect(await transfers.lockActive(sameEvent!, later)).toBe(true);
+    expect(await transfers.lockActive(elsewhere!, later)).toBe(false);
+    expect(await fanLocked([sameEvent!, elsewhere!])).toEqual({ [sameEvent!]: true, [elsewhere!]: false });
+    expect(await transfers.createOffer(offerFrom(sameEvent!, later), later)).toEqual({ kind: 'REJECTED', reason: 'TRANSFER_LOCKED' });
+    expect((await transfers.createOffer(offerFrom(elsewhere!, later), later)).kind).toBe('CREATED');
   });
 });
 
