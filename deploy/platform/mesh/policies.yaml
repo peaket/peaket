@@ -1115,6 +1115,38 @@ spec:
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:
+  name: realtime-gw-ports
+  namespace: purchase
+  labels:
+    peaket.io/generated-by: mesh-policies
+    peaket.io/workload: realtime-gw
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: realtime-gw
+      app.kubernetes.io/component: service
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/envoy-gateway-system/sa/envoy-envoy-gateway-system-gw-fan-2f99f311
+      to:
+        - operation:
+            ports:
+              - "8080"
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/observability/sa/prometheus
+      to:
+        - operation:
+            ports:
+              - "9464"
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
   name: seatmap-worker-ports
   namespace: core
   labels:

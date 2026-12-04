@@ -253,6 +253,16 @@ workloads:
       control: { port: 50061, callers: [ops-svc, ops-breakglass] }
       metrics: { port: 9464, callers: [prometheus] }
 
+  # 좌석 델타 WebSocket(라우트 gw-fan-seats-stream → purchase/realtime-gw:8080, ADR-0429 결정 1). 배포 단위 값 deploy/workloads/realtime-gw가 생겨
+  # ADR-0285 결정 4대로 원천에 더한다(F-09-9 시험 이의 TO-01). 네임스페이스는 docs/devops.md §5.2 purchase 행. 내부 HTTP를 부르는 쪽은 없고
+  # REST 포트의 게이트웨이는 생성기가 라우트에서 더한다. 업무 gRPC를 받지 않는다(좌석 변경분은 Redis 구독)
+  realtime-gw:
+    namespace: purchase
+    podLabels: { app.kubernetes.io/name: realtime-gw, app.kubernetes.io/component: service }
+    ports:
+      rest: { port: 8080, callers: [] }
+      metrics: { port: 9464, callers: [prometheus] }
+
   seatmap-worker:
     namespace: core
     podLabels: { app.kubernetes.io/name: seatmap-worker, app.kubernetes.io/component: service }
