@@ -5,20 +5,27 @@ import type { VapidConfig } from './fan-notify-ports.js';
 
 const b64url = (b: Buffer): string => b.toString('base64url');
 
-/** 본문: salt(16) ‖ rs(4) ‖ idlen(1) ‖ as_public(65) ‖ aes128gcm 암호문 */
-export function encryptWebPush(plaintext: string, p256dh: string, auth: string): Buffer {
+/**
+ * 본문: salt(16) ‖ rs(4) ‖ idlen(1) ‖ as_public(65) ‖ aes128gcm 암호문.
+ * 키 유도(RFC 8291 §3.4·RFC 8188 §2.2): IKM = HKDF(auth, ECDH 비밀, "WebPush: info"‖0‖ua_public‖as_public, 32),
+ * CEK·NONCE = HKDF(salt, IKM, "Content-Encoding: aes128gcm"‖0 / "Content-Encoding: nonce"‖0, 16 / 12). Node hkdfSync는 추출과 확장을 함께 하므로
+ * 한 번만 부른다(PRK를 따로 만들어 다시 HKDF에 넣으면 브라우저가 풀지 못한다, 2026-12-04 kind 2차 창 결함 A).
+ * o는 시험 이음매다(RFC 8291 부록 A 예시 값): salt와 앱 서버 ECDH 개인키(원시 32바이트)를 정한다. 운영은 주지 않으며 매번 무작위다
+ */
+export function encryptWebPush(plaintext: string, p256dh: string, auth: string, o: { salt?: Buffer; asPrivateKey?: Buffer } = {}): Buffer {
   const uaPublic = Buffer.from(p256dh, 'base64url');
   const authSecret = Buffer.from(auth, 'base64url');
   const ecdh = createECDH('prime256v1');
-  ecdh.generateKeys();
+  if (o.asPrivateKey) ecdh.setPrivateKey(o.asPrivateKey);
+  else ecdh.generateKeys();
   const asPublic = ecdh.getPublicKey();
   const shared = ecdh.computeSecret(uaPublic);
   const authInfo = Buffer.concat([Buffer.from('WebPush: info\0', 'utf8'), uaPublic, asPublic]);
   const ikm = Buffer.from(hkdfSync('sha256', shared, authSecret, authInfo, 32));
-  const salt = randomBytes(16);
-  const prk = Buffer.from(hkdfSync('sha256', ikm, salt, Buffer.alloc(0), 32));
-  const cek = Buffer.from(hkdfSync('sha256', prk, Buffer.alloc(0), Buffer.from('Content-Encoding: aes128gcm\0', 'utf8'), 16));
-  const nonce = Buffer.from(hkdfSync('sha256', prk, Buffer.alloc(0), Buffer.from('Content-Encoding: nonce\0', 'utf8'), 12));
+  const salt = o.salt ?? randomBytes(16);
+  if (salt.length !== 16) throw new RangeError('웹 푸시 salt는 16바이트여야 한다');
+  const cek = Buffer.from(hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: aes128gcm\0', 'utf8'), 16));
+  const nonce = Buffer.from(hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: nonce\0', 'utf8'), 12));
   const plain = Buffer.concat([Buffer.from(plaintext, 'utf8'), Buffer.from([2])]);
   const cipher = createCipheriv('aes-128-gcm', cek, nonce);
   const ciphertext = Buffer.concat([cipher.update(plain), cipher.final(), cipher.getAuthTag()]);
