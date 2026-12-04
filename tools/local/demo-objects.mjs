@@ -266,8 +266,8 @@ export function demoValkeyObjects() {
 }
 
 /**
- * 데모의 Kafka 토픽: v1 무대 목록에 identity 알림 사건 둘(로그인 수단 변경·계정 병합)을 더한다(F-06-1, ADR-0421 결정 4).
- * 데모 identity Outbox 릴레이가 보내고 core 알림 소비자가 읽는다. 로컬 Kafka는 자동 생성을 끄므로 미리 만든다
+ * 데모의 Kafka 토픽: v1 무대 목록에 identity 알림 사건 둘(로그인 수단 변경·계정 병합)과 세션 종료 사건을 더한다(F-06-1, ADR-0421 결정 4).
+ * 데모 identity Outbox 릴레이가 보내고 core 알림 소비자·제어 토픽 소비자가 읽는다. 로컬 Kafka는 자동 생성을 끄므로 미리 만든다
  */
 export function demoTopics() {
   return [...new Set([...V1_KAFKA_TOPICS, ...DEMO_EXTRA_KAFKA_TOPICS])];

@@ -31,9 +31,11 @@ export const V1_HOST_DIRS = Object.freeze({ seatmaps: '/var/local/peaket-v1/seat
 export const V1_KAFKA_TOPICS = Object.freeze(['trade.seats', 'trade.payments', 'trade.settlements', 'trade.orders', 'trade.purchase-sessions', 'identity.accounts-withdrawn', 'telemetry.behavior', 'telemetry.queue', 'control.settings']);
 /**
  * v1 무대 목록 밖에서 로컬 데모 무대(BAT-087)만 더 만드는 토픽(F-06-1 알림 kind 한 줄기, ADR-0421 결정 4). identity Outbox 릴레이가 보내고
- * core 알림 소비자가 읽는다(docs/streaming.md §2.6 'core-svc 소비자'). v1 무대 목록(V1_KAFKA_TOPICS)에는 넣지 않는다
+ * core 알림 소비자가 읽는다(docs/streaming.md §2.6 'core-svc 소비자'). v1 무대 목록(V1_KAFKA_TOPICS)에는 넣지 않는다.
+ * control.sessions-terminated는 같은 릴레이가 보내는 세션 종료 사건이다(identity §2.1, ADR-0143 결정 3). 릴레이는 Outbox를 차례대로 보내므로
+ * 이 토픽이 없으면 기기 한도 등으로 적힌 한 줄에서 묶음이 멈춰 뒤의 알림 사건까지 막힌다(2026-12-04 kind 1차 창)
  */
-export const DEMO_EXTRA_KAFKA_TOPICS = Object.freeze(['identity.login-methods-changed', 'identity.accounts-merged']);
+export const DEMO_EXTRA_KAFKA_TOPICS = Object.freeze(['identity.login-methods-changed', 'identity.accounts-merged', 'control.sessions-terminated']);
 
 /**
  * 토픽별 만드는 설정(F-02-5, ADR-0365 결정 20): control.settings는 키마다 마지막 글만 남기는 압축 토픽이고
