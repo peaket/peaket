@@ -40,8 +40,10 @@ import {
   type ReviewDetail,
   type VerificationAppealView,
 } from '../model/live';
+import { inquiryRecordOf, type InquiryRecord } from '../model/inquiry-record';
 import { ViewerNotice } from './ViewerNotice';
 import { NotificationDeliveriesPanel } from './NotificationDeliveriesPanel';
+import { InquiryRecordPanel } from './InquiryRecordPanel';
 
 const TITLE = 'CS 처리함';
 const ops = () => import('@peaket/api-client/endpoints/ops');
@@ -51,7 +53,12 @@ interface Me {
   role: string;
 }
 type ListLoad = { kind: 'loading' } | { kind: 'ready'; items: CaseView[]; nextCursor: string | null } | { kind: 'error'; text: string };
-type DetailLoad = { kind: 'none' } | { kind: 'loading' } | { kind: 'ready'; c: CaseView; version: number; appeal: VerificationAppealView | null } | { kind: 'missing' } | { kind: 'error'; text: string };
+type DetailLoad =
+  | { kind: 'none' }
+  | { kind: 'loading' }
+  | { kind: 'ready'; c: CaseView; version: number; appeal: VerificationAppealView | null; record: InquiryRecord }
+  | { kind: 'missing' }
+  | { kind: 'error'; text: string };
 type AppealOutcome = 'ACCEPTED' | 'REJECTED';
 /** 이의 결정 확인 대화상자(처리 중 안내가 있으면 그 글) */
 type DecisionDialog = { outcome: AppealOutcome; pending: string | null };
@@ -162,7 +169,8 @@ export function ConnectedPage() {
       const version = versionOfEtag(r.headers.get('etag')) ?? c?.version ?? null;
       if (!c || version === null) setDetail({ kind: 'error', text: '건을 읽지 못했습니다. 다시 불러와 주세요' });
       else {
-        setDetail({ kind: 'ready', c, version, appeal: c.kind === 'VERIFICATION_APPEAL' ? verificationAppealOf(r.data) : null });
+        // 문의가 이어진 건은 같은 응답의 messages 칸이 문의 기록이다(F-06-5 K4, 칸이 없으면 못 읽음)
+        setDetail({ kind: 'ready', c, version, appeal: c.kind === 'VERIFICATION_APPEAL' ? verificationAppealOf(r.data) : null, record: inquiryRecordOf(r.data, c.kind) });
         void loadReview(c);
       }
     } catch (e) {
@@ -215,7 +223,7 @@ export function ConnectedPage() {
       const r = await updateOpsCase(c.caseId, body, { headers: { 'If-Match': ifMatchOf(version) } });
       const next = caseViewOf(r.data);
       const nextVersion = versionOfEtag(r.headers.get('etag')) ?? next?.version ?? null;
-      if (next && nextVersion !== null) setDetail((prev) => ({ kind: 'ready', c: next, version: nextVersion, appeal: prev.kind === 'ready' ? prev.appeal : null }));
+      if (next && nextVersion !== null) setDetail((prev) => ({ kind: 'ready', c: next, version: nextVersion, appeal: prev.kind === 'ready' ? prev.appeal : null, record: prev.kind === 'ready' ? prev.record : { state: 'none' } }));
       else await loadDetail(c.caseId);
       if (body.status === 'RESOLVED') setNote('');
       setNotice({ tone: 'ok', text: done });
@@ -588,6 +596,7 @@ export function ConnectedPage() {
                 onReissue={() => void requestTicketReissue(selected.c)}
               />
             ) : null}
+            {selected ? <InquiryRecordPanel record={selected.record} onReload={() => void loadDetail(selected.c.caseId)} /> : null}
             {selected && reviewIdOf(selected.c) ? (
               <ReportedReviewPanel
                 review={review}
