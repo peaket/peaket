@@ -253,7 +253,26 @@
 
 ## 리뷰
 
-- (시험 리뷰가 채운다)
+### 시험 리뷰(2026-12-04, claude-console-F-03-7-test-review)
+
+**판정: 통과 → 시험 고정.** 고정 전에 고칠 높음·보안·통과 기준 결함이 없다. 코드 읽기와 `node --check`만 했다(새 spec 셋, `playwright.console-close.config.mjs`, 단위 시험 둘 모두 문법 통과). Docker가 멈춰 무대 시험은 돌리지 않았다.
+
+- 시험이 기대는 화면 이름을 제품 코드에서 확인했다: 이상 건 규칙 `MANUAL_REVIEW`·`OUT_OF_SCOPE`·`INV_CASE_VOLUME`의 화면 글과 시험의 `SELF_RULE`, `DryRunPanel`의 '1인 실행입니다'·'칸을 모두 채우면…'·'실행 전 모의 결과', 승인 템플릿 선택 상자 option 값 `templateId`, `#cmd-form-reason`, 검색 칸 `aria-label="검색"`, 제출 기록 막힘 까닭 `compliance.ts:308`, 세션 `adminAccountId`와 `self_review_demo` 열.
+- 틀린 구현을 잡는다: 처음부터 켜짐(①), 입력·선택·편집 영역 초점에서도 동작(③④⑤, 같은 화면 본문 초점 양성 대조와 짝), 본문 Space도 재생 전환(⑦), 데모 값 `Boolean(값)`(T29 ①), 본인 승인 글이 모든 403에 보임(T28 ②), 서버 `title`·`detail` 노출(T28 ①·T2-12), 운영에서 본인 종결 허용(T2-13 직접 403과 DB 값).
+- 고정 대기가 없다(키 뒤 0 확인은 `requestAnimationFrame` 두 번 뒤, 나머지는 `expect` 재시도·`poll`). 서버 API를 `page.route`로 가로채지 않고, DB 픽스처와 효과(core `review.status`·`takedown_action`, ops `access_finding`)는 psql로 넣고 읽는다.
+- T2-8·T2-9 민감도: 시험 쪽 고침 불필요. 내부 토큰이 없거나 core가 꺼지면 ops-svc 503으로 `res.status()===200`과 core DB 단언(HIDDEN, `restored_at`)이 실패하므로 맞는 구현에서만 통과한다. `status.core` 단언은 core 없는 재사용 무대를 가려내는 전제 확인이다. 'core 끈 무대 503'은 구현 게이트가 '시험 결과'에 한 줄로 보인다.
+- '계획과 다른 점' 1~9는 정본과 맞다(serial 두 쌍, `firefoxUse()`, 제출 단추 막힘 까닭을 `title`로, 엔진마다 다른 규칙은 유일 색인 충돌 회피, 콘솔 오류에서 뺀 401·429·403은 경로·상태로 좁힘, keyboard를 commander로 돌려도 d4 #21은 역할 제한 없음, 초점 되돌림은 `Overlay`가 연 시점 `activeElement`와 맞음, ⑦ 위치 글, T29 ③은 webpack 설정을 실제로 읽음).
+
+| ID | 심각도 | 자리(파일:줄) | 지적 | Fix-By |
+| --- | --- | --- | --- | --- |
+| TR-01 | 참고 | `compliance-actions.spec.mjs:180`·`:210`, 계획 §5 | T2-8·T2-9가 처음부터 통과해도 된다. core 끈 무대 503 민감도는 구현 게이트가 '시험 결과'에 한 줄로 적는다 | 없음(구현 기록) |
+| TR-02 | 낮음 | `keyboard.spec.mjs:283`·`:296-327` | ⑦ 이름은 '스위치와 상관없이'인데 끈 상태만 본다. 틀린 구현은 이미 잡혀 통과 기준이 아니다 | 없음(선택) |
+| TR-03 | 낮음 | `keyboard.spec.mjs:308-309` | ⑦만 단독(`--grep`)으로 돌리면 사건 간격이 짧아 실패 글로 멈춘다. 실패 글이 까닭을 정확히 말해 오탐은 아니다 | 없음 |
+| TR-04 | 참고 | `compliance-actions.spec.mjs:283-287`·`:357-359` | 재인증 토큰 머리 '그 요청 하나에만'은 응답 직후까지의 요청만 본다. ASVS 3.3.4 핵심은 잡는다 | 없음 |
+| TR-05 | 참고 | `demo-build.test.mjs:80-91`(T29 ④) | 원본 글 정규식 시험이라 `demo={…}`의 다른 쓰임에 약하다. 앞 계획 T19·T27과 같은 합의된 꼴이고 화면 그림은 기존 T10·T10-2가 본다 | 없음 |
+| TR-06 | 참고 | `DataRequestPanel`·`compliance.ts:308` | 제출 기록 막힘 까닭이 단추 `title`에만 있어 화면 낭독·터치에 약하다. 제품 접근성 후속 후보이고 이 묶음의 시험 결함은 아니다 | 없음 |
+
+시작 2026-12-04T11:53+09:00, 끝 2026-12-04T11:57+09:00.
 
 ## 시험 결과
 
@@ -269,3 +288,4 @@
 | --- | --- | --- | --- | --- |
 | plan | claude-console-F-03-7-plan | claude-opus-5-5 | 2026-12-04T07:42+09:00 | 2026-12-04T08:16+09:00 |
 | test | claude-console-F-03-7-test | claude-opus-5-5 | 2026-12-04T11:20+09:00 | 2026-12-04T11:52+09:00 |
+| review | claude-console-F-03-7-test-review | claude-sonnet-5-5 | 2026-12-04T11:53+09:00 | 2026-12-04T11:57+09:00 |
