@@ -68,7 +68,8 @@ PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=wave-console-F-03-7-de
 
 ## 5. 남은 것(통과로 적지 않는다)
 
-- **T2-15 ③**: 시험 이의 TI-01을 시험 담당이 고친 뒤 다시 돌려야 한다(위 덧확인은 증거일 뿐 통과가 아니다).
+- **T2-15 ③**: 시험 이의 TI-01을 시험 담당이 고친 뒤 다시 돌려야 한다(위 덧확인은 증거일 뿐 통과가 아니다). → 닫힘: 고친 시험으로 시험 3차 실행(00:46)과 아래 구현 결과 2차가 6/6 통과를 보았다.
+- **설치한 Firefox(BiDi)의 ① 실패**: 아래 구현 결과 2차. `PEAKET_FIREFOX=system`에서는 사유 칸 입력이 화면 상태에 들어가지 않아 ①이 실패한다(세 번 같음). Playwright 판 Firefox로는 통과한다.
 - **점검 보고 요약**(C-T60 통과 기준의 한 몫): 만들거나 보여 주는 길이 제품에 없다(감독 결정 D-3, T1, 맡을 행 없음).
 - **로컬 kind 데모 오버레이**: ops-svc를 `PEAKET_ENV=local`로 띄워(BAT-087) 이 흐름을 보일 수 없다(감독 결정 D-2 참고, 정리 목록 후보).
 - **FE-T21·데모 막대**: 운영 묶음에 데모 빌드 값이 섞이지 않게 막는 검사는 BAT-375 몫이다.
@@ -79,3 +80,13 @@ PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=wave-console-F-03-7-de
 - 플랫폼: `pnpm --filter @peaket/platform test` 77 파일·895 통과(ST-T14 ④ 포함), typecheck·build 통과.
 - 무대 코드: `node --check`(stage.mjs·stage-demo.mjs) 통과, `pnpm exec eslint`(바뀐 경로) 통과.
 - 문서·장부: `python -I -X utf8 tools/doc-check/check_all.py` 오류 0, `node tools/ci/ledger.mjs --batch F-03-7 --require` 통과.
+
+## 구현 결과 2차(2026-12-05 01:29~01:48, 구현 담당 `claude-console-F-03-7-demo-impl`, 기준 `9e3d2eed7` + 이 차례 고침)
+
+- Docker 잠금 `wave-console-F-03-7-demo-impl`(01:29 잡음 → 01:45 놓음, 01:45 다시 잡음 → 01:48 놓음). 시작 때 여유 메모리 약 6.5GiB(5분 간격으로 6GiB 넘기를 기다림, 01:09 3.9GiB → 01:29 6.5GiB).
+- **kind D-T54 ②(평문 Kafka 입장 거부)**: 전용 클러스터 `wc-kyv`를 `deploy/local/kind.yaml`로 클러스터만 만들고 `PEAKET_CLUSTER=wc-kyv node tools/local/cluster.mjs kyverno --env demo`(데모 정책 넷 Audit)를 올린 뒤 `PEAKET_CLUSTER=wc-kyv node --test --test-timeout=900000 --test-name-pattern=D-T54 tools/local/e2e/kyverno.e2e.mjs` → **1 통과·실패 0**(37초). 데모 정책 단언, (라) 데모 파드 입장, (가) 본 컨테이너 평문 거부, (나) 초기 컨테이너 평문 거부, (다) `msk-iam`·변수 없음·env 칸 없는 초기 컨테이너 입장 모두 지났다. 클러스터를 지웠다. `lane4-demo`는 건드리지 않았다.
+- **T2-15(무대)**: 서비스 빌드(turbo 14 작업, 모두 캐시) → 데모 콘솔 빌드 → `pnpm run console-demo`.
+  - `PEAKET_FIREFOX=system`(설치한 Firefox 160을 BiDi로 띄움)으로 세 번 돌렸다: Chromium ①②③ 통과(두 번), **Firefox ①이 세 번 모두 같은 자리에서 실패**하고 ②③은 serial이라 돌지 않았다(두 엔진 3 통과·1 실패·2 안 돎, Firefox만 1 실패·2 안 돎). 실패 꼴: 사유 칸 `fill` 뒤 [자기 점검(시연)으로 종결]을 눌렀으나 화면이 '확인한 사유(소명)를 적어 주세요'를 띄우고 종결 POST가 나가지 않아 `waitForResponse` 30초 한도를 넘었다(trace: fill과 click이 한 번씩, 다시 그리기·선택 풀림 없음). 사유 칸은 React 상태로 다루는 입력이다(`AccessReviewPanel.tsx` 81·137행). BiDi로 몬 Firefox에서 `fill`이 그 상태를 바꾸지 못한 것으로 보인다(까닭은 가리지 않음).
+  - 같은 무대·같은 빌드에서 `PEAKET_FIREFOX` 없이(Playwright 판 Firefox, 구현 결과 1차와 같은 방식) 돌리면 **6 통과(Chromium ①②③·Firefox ①②③), 실패 0**(1.8분). 그래서 실패는 이 차례의 고침(정책·문서·무대 설명 글)과 상관없고, 엔진을 띄우는 방식에 매여 있다. 기준 `7d4261c38` 이후 콘솔·서비스·시험 코드는 바뀌지 않았다(바뀐 것은 정책 시험·계획뿐).
+  - 이 묶음 그림 넷(`scr032-access-self-demo-{before-,}{chromium,firefox}.png`)을 무대가 다시 찍었다(마지막 6/6 실행). 앞 묶음 그림은 바뀌지 않았다.
+- **무대 정리 확인**: 실행마다 끝난 뒤 `gate-f034-pg-<pid>`·`gate-f034-redis-<pid>`·`gate-f034-kafka-demo-<pid>`·`gate-f034-redis-demo-<pid>` 넷이 남았다(Windows에서 Playwright가 무대를 강제로 끝냄, 시험 담당이 본 것과 같다). 다음 무대 시작은 같은 접두사로 넷을 모두 지우고 새로 띄웠다(데모 컨테이너도 덮는다, 실행 1의 `-106244` 넷이 실행 2 시작 때 사라짐). README '데모 무대' 컨테이너 줄을 사실대로 고쳤고 끝에 손으로 `docker rm -f -v`로 지웠다. 콘솔은 운영 빌드로 되돌렸다(끝 코드 0).

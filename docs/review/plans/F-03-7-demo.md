@@ -360,6 +360,17 @@
 - **그 밖**: 바뀐 경로 eslint 통과, `pnpm lint` 통과, `python -I -X utf8 tools/doc-check/check_all.py` 오류 0, `node tools/ci/ledger.mjs --batch F-03-7 --require` 통과.
 - **감독 정리 목록 후보**: TI-01 고친 뒤 ③ 다시 돌리기, `PEAKET_KAFKA_AUTH`를 보는 배포 정책(ADR-0425 '비는 곳'), 점검 보고 요약(D-3), 로컬 kind 데모 오버레이의 `PEAKET_ENV`(D-2), 시험 리뷰 TR-01.
 
+**구현 결과 2차** — 구현 담당(claude-console-F-03-7-demo-impl), 기준 `9e3d2eed7`(시험 고정), 2026-12-05 01:01~01:50. 결과 문서 `docs/review/browser-check/F-03-7/actual-server-demo.md` '구현 결과 2차'.
+
+- **정책(D-5)**: 생성기 `tools/ci/kyverno-policies.mjs`의 `peaket-pod-baseline`에 검사 하나를 더했다(`PEAKET_ENV` 검사 바로 뒤, 세 환경 같은 식): `variables.allContainers.all(c, !has(c.env) || !c.env.exists(e, e.name == 'PEAKET_KAFKA_AUTH' && has(e.value) && e.value == 'plaintext'))`, 거부 문구에 `PEAKET_KAFKA_AUTH`·`ADR-0425`. 모드는 환경 값을 따른다(스테이징·운영 Deny/Fail, 데모 Audit/Ignore). 원천 `policy-values.yaml`은 값이 없어 설명 주석만 더했다. `--write`로 생성 파일 셋을 다시 만들었다(머리 주석 한 구절과 검사 하나). 검사 수 demo 8·staging/prod 9.
+- **TR-07**: `has(e.value)` 가름으로 `valueFrom` 항목의 평가 오류를 막았다(그 항목은 통과, 환경마다 갈리지 않음). 정책이 `valueFrom`·`envFrom` 값은 못 본다는 한계는 `docs/devops.md` §4.3·`deploy/policies/kyverno/README.md`·ADR-0425 '비는 곳'에 적었고, 그 길은 공용 뼈대가 스테이징·운영의 `plaintext`를 시작 실패로 막는다고 적었다.
+- **정본(TR-09)**: `docs/devops.md` 시험 표에 **`D-T54`**(① 정적, ② kind 입장) 줄, §4.3 '그 밖의 정책' 구현 글, `deploy/policies/kyverno/README.md` 정책 표, ADR-0425 '결과와 위험'(막는 겹 ④로 정책을 더하고 '비는 곳'을 한계·남은 gitops-check로 고침)·'확인', `docs/streaming.md` §2.6 한 구절. 덧붙여 `docs/streaming.md` §10 ST-T14 행의 ④를 비고 칸에서 시나리오·판정 칸으로 옮겼다(장부가 '정본에 없는 세부 번호'로 세던 것, 1차 TR-02 몫의 마무리). develop(`da3c0391d`)의 마지막 D-T는 D-T53이라 D-T54는 비어 있었다 — 합치기 직전 다시 본다.
+- **무대 정리**: 시작 때 지우기(`removeStaleContainers`, 접두사 `gate-f034-`)는 데모 컨테이너 둘도 덮는다(실행으로 확인). Windows에서 끝날 때 정리가 돌지 못하는 것은 코드로 고치지 않고 `tools/web-checks/console-commands/README.md` '데모 무대' 컨테이너 줄과 `stage-demo.mjs` 머리 주석을 사실대로 고쳤다. 무대 동작은 바꾸지 않았다.
+- **게이트**: `node --test deploy/policies/test/kyverno-policies.test.mjs` 16/16. `node tools/ci/kyverno-policies.mjs --check` 통과. `node --test tools/ci/kyverno-policies.test.mjs tools/ci/gitops-check.test.mjs` 29/29, `node tools/ci/gitops-check.mjs --check` 통과 2·건너뜀 4·실패 0. `pnpm lint` 통과, 바뀐 경로 eslint 통과. `python -I -X utf8 tools/doc-check/check_all.py` 오류 0(경고 14, 기존). 장부: 기준 트리에서 낡았던 README·control-tower와 이 차례의 devops·streaming을 `node tools/ci/ledger.mjs`로 다시 썼다(모두 이 묶음 몫: C-T60 시험 파일 하나 더 셈, ST-T14 ④가 정본 세부로 들어감, D-T54 ①② 자동 시험 둘). 그 뒤 `--check` 통과, `--batch F-03-7 --require` 통과.
+- **kind D-T54 ②**: 전용 클러스터 `wc-kyv` → **1/1 통과** → 클러스터 지움.
+- **무대 T2-15**: `PEAKET_FIREFOX=system`(설치한 Firefox, BiDi)으로는 Firefox ①이 세 번 모두 실패했다(사유 칸 `fill` 뒤 누름에서 화면이 '사유를 적어 주세요'를 띄우고 POST가 나가지 않음, Chromium은 3/3 통과). Playwright 판 Firefox(구현 결과 1차와 같은 방식)로는 **6/6 통과**. 그림 넷은 이 묶음 것만 다시 찍혔다.
+- **시험 이의 TI-02(낮음, Fix-By: test, 고치지 않음)**: `self-review-demo.spec.mjs`의 `resolveFrom`은 누름이 성공했는데 종결 요청이 나가지 않으면(화면 검증에 막힘) 까닭 대신 `waitForResponse` 시간 초과로 실패한다. 누르기 전에 사유 칸이 적은 값을 품었는지(`toHaveValue`) 보는 단언이 있으면 까닭이 바로 보이고 `onReview` 다시 시도에 실린다. 설치 Firefox(BiDi)에서 React 입력 상태가 안 바뀌는 까닭은 가리지 않았다(제품 결함인지 엔진 몰기 방식 탓인지 모름) — 감독 정리 목록 후보.
+
 ## 검증
 
 (검증 담당이 채운다. 검증 커밋이 없으면 이 절은 이 줄로 둔다)
@@ -378,3 +389,4 @@
 | test | claude-console-F-03-7-demo-test | claude-opus-5-5 | 2026-12-05T00:37+09:00 | 2026-12-05T00:46+09:00 |
 | test | claude-console-F-03-7-demo-test | claude-opus-5-5 | 2026-12-05T00:58+09:00 | 2026-12-05T01:01+09:00 |
 | review | claude-console-F-03-7-demo-test-review | claude-sonnet-5-5 | 2026-12-05T01:00+09:00 | 2026-12-05T01:01+09:00 |
+| impl | claude-console-F-03-7-demo-impl | claude-opus-5-5 | 2026-12-05T01:01+09:00 | 2026-12-05T01:50+09:00 |
