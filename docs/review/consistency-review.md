@@ -932,6 +932,7 @@
 | R-881 | 수사기관 자료 추출의 원천(자료 주인 서비스)과 접속기록 추출 자격·계약이 정본에 없어 추출기를 이을 수 없었다 | docs/api/proto(authority_data 넷)·packages/contracts gen, deploy/platform/mesh, data/clickhouse/access-log, tools/ci/access-log-config, docs/adr/0430, docs/features/control-tower.md, docs/security/asvs/control-tower.md, docs/data.md 외 | 소유자·감독 결정대로 계약·메시·자격·정본을 시험 먼저 고정한 뒤 구현하고 생성기로 생성물을 맞춤 | 통과 |
 | R-882 | ADR-0381 A등급 구현 리뷰를 roles-check가 보지 않아 감독 손 확인에 기댔고, 그 사이 A 기능 다섯이 Review-Of 빠짐·등급 값 B·하위 절 제목 덧말 같은 어긋남으로 합쳐졌다 | tools/ci/roles-check.mjs, tools/ci/roles-check.test.mjs, tools/ci/README.md, docs/architecture.md §8.6·§11, docs/adr/0381-agrade-post-impl-review.md, docs/PROGRESS.md, docs/review/plans/FIX-roles-agrade.md, docs/review/plans/FIX-roles-docs.md | 계획·시험·시험 리뷰·구현으로 A0~A11 자동 검사를 넣고 정본 §8.6을 도구 동작·나눠 합치기 범위·하위 절 제목 규칙에 맞춤 | 통과 |
 | R-883 | 수사기관 자료 추출의 자료 주인 identity·purchase에 추출 원천 서버가 없었다 | services/identity-svc·purchase-svc(authority-data 모듈·조립), identity 마이그레이션 0044, tools/ci/squawk-exceptions.json, docs/security/asvs/auth·payment, docs/data.md | 감독 결정대로 시험 먼저(C-T77 ①~④, 단위·짝·통합) 고정한 뒤 구현하고 Docker 통합 시험으로 범위 거르기를 확인 | 통과 |
+| R-884 | F-04-5가 완료인데 장부 범위가 analytics.md 통째라 --require가 실패하고, A-T8 실시간 대조 코드와 장부의 파이썬 시험 읽기가 없었다 | docs/BUILD_ORDER.md(F-04-5 행·OPS-230 줄), services/close-runner/src/realtime-diff.ts·runner.ts, tools/ci/ledger.mjs, data/tests_int/test_metrics_rules.py, docs/review/plans/F-04-5.md, docs/PROGRESS.md | 범위를 자기 항목으로 좁히고 시험 먼저로 대조·도구를 넣음 | 통과 |
 
 ## 4. 숫자 일치표
 
