@@ -13,7 +13,23 @@ const loaded = await import('./fraud-lock.ts').catch(() => ({}));
 const checkoutFraudLockFrom = (...a) => (assert.equal(typeof loaded.checkoutFraudLockFrom, 'function', 'fraud-lock.ts의 checkoutFraudLockFrom이 없다'), loaded.checkoutFraudLockFrom(...a));
 const loadCheckoutFraudLock = (...a) => (assert.equal(typeof loaded.loadCheckoutFraudLock, 'function', 'fraud-lock.ts의 loadCheckoutFraudLock이 없다'), loaded.loadCheckoutFraudLock(...a));
 const { checkoutLockWarning } = await import('../../../entities/appeal/fraud.ts');
-const live = readFileSync(new URL('../ui/CheckoutLive.tsx', import.meta.url), 'utf8');
+/** 주석(블록·JSX·줄 주석)을 지운 화면 소스. 주석 안의 호출로 소스 단언이 통과하지 않게 한다(시험 리뷰 TR-01) */
+const live = readFileSync(new URL('../ui/CheckoutLive.tsx', import.meta.url), 'utf8')
+  .replace(/\/\*[\s\S]*?\*\//g, '')
+  .replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1');
+
+/** `name={` 다음의 균형 맞은 중괄호 안 글(JSX 속성 값) */
+function attrBody(src, name) {
+  const at = src.search(new RegExp(`\\b${name}=\\{`));
+  if (at < 0) return undefined;
+  let depth = 0;
+  const start = src.indexOf('{', at);
+  for (let i = start; i < src.length; i++) {
+    if (src[i] === '{') depth++;
+    else if (src[i] === '}' && --depth === 0) return src.slice(start + 1, i);
+  }
+  return undefined;
+}
 
 const EVENT = 'e7a1c0de-0000-7000-8000-000000000311';
 const OTHER_EVENT = 'e7a1c0de-0000-7000-8000-000000000312';
@@ -81,8 +97,20 @@ test('R-T31 ⑬ ③ 실제 결제 화면 적재가 /v1/fraud-appeal-requests를 
     assert.equal(f.calls.length, 1);
   }
 
-  // 실제 화면(CheckoutLive)이 그 적재 함수와 d5 안내 글을 쓴다(미리 보기에만 있던 안내, 계획 F-05-11-t1 §2)
+  // 실제 화면(CheckoutLive)이 적재 → 안내 글 → 그리기로 이어 쓴다(미리 보기에만 있던 안내, 계획 F-05-11-t1 §2, 시험 리뷰 TR-01)
   assert.match(live, /import\s*\{[^}]*\bloadCheckoutFraudLock\b[^}]*\}\s*from\s*'\.\.\/model\/fraud-lock'/);
-  assert.match(live, /\bloadCheckoutFraudLock\(/);
-  assert.match(live, /\bcheckoutLockWarning\(/);
+  // (a) 이 화면의 회차 ID(eventId)를 넘겨 부른다
+  assert.match(live, /\bloadCheckoutFraudLock\([^;]*?\beventId\b/, 'loadCheckoutFraudLock에 이 화면의 eventId를 넘긴다');
+  // (b) 적재 결과의 잠금 기한으로 d5 안내 글을 만들고, 그 글을 CheckoutForm의 lockNote 자리(미리 보기와 같은 자리·상자)에 그린다
+  assert.match(live, /\bcheckoutLockWarning\([^;]*?lockExpiresAt/, 'checkoutLockWarning에 적재 결과의 lockExpiresAt이 들어간다');
+  const lockNote = attrBody(live, 'lockNote');
+  assert.notEqual(lockNote, undefined, 'CheckoutLive가 CheckoutForm에 lockNote를 넘긴다');
+  const warningVar = /(?:const|let)\s+(\w+)\s*=[^;]*?\bcheckoutLockWarning\(/.exec(live)?.[1];
+  const drawn = /\bcheckoutLockWarning\(/.test(lockNote) || (warningVar !== undefined && new RegExp(`\\{\\s*${warningVar}\\s*\\}`).test(lockNote));
+  assert.ok(drawn, 'lockNote 안에서 checkoutLockWarning 결과(직접 또는 그 값을 담은 변수)를 JSX로 그린다');
+  assert.match(lockNote, /role="note"/, '미리 보기와 같은 안내 상자(role="note")로 그린다');
+  // (c) 적재 상태·실패가 결제 버튼을 막지 않는다: 버튼 막힘(busy·disabled·aria-disabled) 조건에 잠금 적재 값이 들어가지 않는다
+  const gates = [...live.matchAll(/(?:\bbusy\s*:|\b(?:aria-)?disabled\s*=\s*\{)[^\n]*/g)].map((m) => m[0]);
+  assert.ok(gates.length > 0, '결제 버튼 막힘 조건을 찾지 못했다');
+  for (const g of gates) assert.doesNotMatch(g, /fraud|lock/i, `결제 막힘 조건에 잠금 적재가 들어갔다: ${g}`);
 });

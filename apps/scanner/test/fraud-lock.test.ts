@@ -16,8 +16,8 @@ import { DEVICE, packageOf, pageOf, QR_MS, QR_SEC, qrText, SESSION, walletKey } 
 const CASE_ID = '0190f3a1-7c2e-7a00-8000-0000000f4301';
 const LOCKED = ['0190f3a1-7c2e-7a00-8000-0000000f4311', '0190f3a1-7c2e-7a00-8000-0000000f4312', '0190f3a1-7c2e-7a00-8000-0000000f4313'] as const;
 const PLAIN = '0190f3a1-7c2e-7a00-8000-0000000f4314';
-/** 잠금·사건을 가리키는 칸 이름(fraudLockCaseId, transferLocked, caseId 류). clock은 잠금이 아니다 */
-const LOCK_KEY = /fraud|(?<!c)lock|case/i;
+/** 잠금·사건을 가리키는 칸 이름(fraudLockCaseId, transferLocked, caseId, 소명·조사·의심 류, 시험 리뷰 TR-03). clock은 잠금이 아니다 */
+const LOCK_KEY = /fraud|(?<!c)lock|case|appeal|investigation|suspect/i;
 
 function keysOf(value: unknown, into: Set<string> = new Set()): Set<string> {
   if (value instanceof Map) for (const [k, v] of value) (into.add(String(k)), keysOf(v, into));

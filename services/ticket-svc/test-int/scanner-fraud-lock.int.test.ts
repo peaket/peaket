@@ -27,8 +27,8 @@ const STARTS_AT = NOW + 72 * HOUR;
 const LOCK_EXPIRES_AT = NOW + 14 * DAY;
 const AFTER_START = STARTS_AT + 10 * 60 * 1000;
 const jsonCodec: TransferEventCodec = { encode: (message) => Buffer.from(JSON.stringify(message)) };
-/** 잠금·사건을 가리키는 칸 이름(fraudLockCaseId, transferLocked, caseId 류). clock은 잠금이 아니다 */
-const LOCK_KEY = /fraud|(?<!c)lock|case/i;
+/** 잠금·사건을 가리키는 칸 이름(fraudLockCaseId, transferLocked, caseId, 소명·조사·의심 류, 시험 리뷰 TR-03). clock은 잠금이 아니다 */
+const LOCK_KEY = /fraud|(?<!c)lock|case|appeal|investigation|suspect/i;
 
 let pg: PostgresContainer;
 let database: Database;
