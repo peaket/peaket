@@ -75,7 +75,8 @@ export const COMPENSATION_RETRY_CODES: ReadonlySet<string> = new Set<string>([
  * 다시 보내지 않을 실패 코드. 다시 해도 같은 답이거나(INVALID_ARGUMENT·NOT_FOUND·PERMISSION_DENIED·UNAUTHENTICATED·
  * ALREADY_EXISTS·OUT_OF_RANGE·UNIMPLEMENTED·DATA_LOSS·FAILED_PRECONDITION·BAD_ANSWER), 업무 거절(REJECTED),
  * 가상계좌 환불 계좌가 없음(REFUND_ACCOUNT_REQUIRED), 결제 원장·결제 시도가 없음(NO_PAYMENT·NO_ATTEMPT),
- * 주문이 이미 COMPENSATED가 아님(ORDER_STALE)이다. FAILED로 끝내고 SEV2 로그·지표로 사람에게 넘긴다(CS 처리함은 PRF-175)
+ * 주문이 이미 COMPENSATED가 아님(ORDER_STALE)이다. FAILED로 끝내고 SEV2 로그·지표로 사람에게 넘기며,
+ * 실행기 틱 끝이 CS 처리함 '환급 실패' 건을 연다(ADR-0423 결정 9)
  */
 export const COMPENSATION_FAILED_CODES: ReadonlySet<string> = new Set<string>([
   'INVALID_ARGUMENT',
@@ -149,6 +150,49 @@ export interface CompensationJobs {
   release(orderId: string, leaseUntilMs: number): Promise<boolean>;
   /** 게이지: 다시 보낼 행 수와 FAILED 행 수 */
   gauges(): Promise<{ readonly pending: number; readonly failed: number }>;
+  /**
+   * 보상 실패 CS 건을 열 후보(ADR-0423 결정 9): FAILED이면서 건을 아직 열지 않은 행을 FAILED 시각·주문 ID 차례로 limit개까지.
+   * failedAtMs는 FAILED를 쓴 시각(updated_at)이다. 없는 저장소(옛 대역)면 실행기가 건을 열지 않는다
+   * @throws RangeError limit이 1 이상의 정수가 아님
+   */
+  pendingFailureCases?(limit: number): Promise<readonly CompensationFailureCase[]>;
+  /** ops-svc가 2xx로 받은 시각을 한 번만 적는다. FAILED가 아니거나 이미 적혔거나 없는 주문이면 false */
+  markFailureCaseOpened?(orderId: string, nowMs: number): Promise<boolean>;
+}
+
+/** 보상 실패 CS 건 후보 한 행(개인정보·금액·사유 글 없음) */
+export interface CompensationFailureCase {
+  readonly orderId: string;
+  /** 보상이 FAILED가 된 시각(건의 createdAt) */
+  readonly failedAtMs: number;
+}
+
+/**
+ * 보상 실패 CS 건 열기(ops-svc 내부 HTTP POST /internal/v1/cs-cases, ADR-0423 결정 9).
+ * 2xx·accepted: true가 아니면 던진다(부른 쪽이 연 시각을 적지 않고 다음 틱에 같은 eventKey로 다시 보낸다)
+ */
+export interface CompensationFailureNotice {
+  open(q: { readonly orderId: string; readonly failedAtMs: number; readonly nowMs: number }): Promise<void>;
+}
+
+/** 보상 실패 건을 열지 못한 수(purchase_cs_case_open_failures_total{kind="COMPENSATION_FAILED"}, ADR-0423 결정 6·9) */
+export interface CompensationFailureSignals {
+  inc(kind: 'COMPENSATION_FAILED'): void;
+}
+
+/** 보상 실패 건의 CS 처리함 종류: 새 종류를 만들지 않고 '환급 실패'를 쓴다(ADR-0423 결정 9, transfer-refund §7.1) */
+export const COMPENSATION_FAILURE_CS_CASE = 'REFUND_FAILED';
+/** 보상 실패 건의 category [가정](ADR-0423 결정 9) */
+export const COMPENSATION_FAILURE_CATEGORY = 'COMPENSATION';
+/** 한 틱에 보상 실패 건을 여는 상한 100건 [가정](ADR-0423 결정 9. 남은 행은 다음 틱) */
+export const COMPENSATION_FAILURE_CASE_BATCH = 100;
+
+/**
+ * 보상 실패 건 요청의 eventKey: UUID 버전 8(SHA-256('CsCase:REFUND_FAILED:COMPENSATION:' + 주문 ID)의 앞 16바이트, ADR-0423 결정 9).
+ * 주문마다 보상이 하나라 고정이고, 다시 보내도 ops가 한 건으로 모으며 해결 뒤에도 새 건을 열지 않는다
+ */
+export function compensationFailureEventKey(orderId: string): string {
+  return uuid8(`CsCase:${COMPENSATION_FAILURE_CS_CASE}:${COMPENSATION_FAILURE_CATEGORY}:${orderId}`);
 }
 
 /** ticket-svc BlockTicketIssuance 어댑터(BAT-011 compFence). 실패는 TicketFenceCallError로 던진다 */

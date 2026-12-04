@@ -234,14 +234,21 @@ export {
   COMPENSATION_RETRY_FACTOR,
   COMPENSATION_RETRY_MAX_MS,
   COMPENSATION_STATUSES,
+  COMPENSATION_FAILURE_CASE_BATCH,
+  COMPENSATION_FAILURE_CATEGORY,
+  COMPENSATION_FAILURE_CS_CASE,
   compensationBackoffMs,
   compensationCancellationId,
+  compensationFailureEventKey,
   compensationFailureKind,
   compensationGrpcCodeOf,
   compensationRetryDelayMs,
   noopCompensationLog,
   noopCompensationSignals,
   type CompensationCompleteWriteResult,
+  type CompensationFailureCase,
+  type CompensationFailureNotice,
+  type CompensationFailureSignals,
   type CompensationJobs,
   type CompensationLog,
   type CompensationPaymentAnswer,
@@ -281,6 +288,7 @@ export { TicketIssueRunner, type TicketIssueDeps, type TicketIssueTickResult, ty
 // 닫힌 주문 과금 CS 건(PRF-175, ADR-0400)
 export { ChargedClosedOrderCases, type ChargedClosedOrderCasesDeps } from './application/charged-closed-order-cases.js';
 export { ChargedClosedCaseRejected, HttpChargedClosedOrderNotice } from './adapters/http-charged-closed-order-notice.js';
+export { CompensationFailureCaseRejected, HttpCompensationFailureNotice } from './adapters/http-compensation-failure-notice.js';
 export { DrizzleChargedClosedCases } from './adapters/db/drizzle-charged-closed-cases.js';
 export {
   CHARGED_CLOSED_CASE_BATCH,

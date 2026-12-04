@@ -442,7 +442,7 @@ export const ticketVoidJob = pgTable(
 
 /**
  * 보상 세 걸음의 상태 표(0032, BAT-011, PRF-173, ADR-0354 결정 3, data.md §2 order_compensation).
- * 회차 취소 확정 뒤 발권 대기(APPROVED) 주문마다 한 행이고, STARTED·FENCED가 보상 중이다.
+ * 회차 취소 확정 뒤(사유 EVENT_CANCELLED)와 CS가 확인한 발권 전 주문의 시스템 잘못 환불(사유 EXCEPTION, ADR-0423 결정 7)에서 발권 대기(APPROVED) 주문마다 한 행이고, STARTED·FENCED가 보상 중이다.
  * 결제 취소가 끝나면 같은 트랜잭션에서 주문 T20(APPROVED → COMPENSATED)과 status COMPENSATED를 쓴다. status 값·차례는 도메인 COMPENSATION_STATUSES와 같다
  */
 export const orderCompensation = pgTable(
@@ -467,12 +467,18 @@ export const orderCompensation = pgTable(
     leaseUntil: at('lease_until'),
     lastError: text('last_error'),
     updatedAt: at('updated_at').notNull(),
+    // 보상 실패 CS 건('환급 실패' REFUND_FAILED·category COMPENSATION)을 ops-svc가 2xx로 받은 시각(0048, PRF-175-FIX D14, ADR-0423 결정 9). 비면 아직 열지 않았다
+    failureCaseOpenedAt: at('failure_case_opened_at'),
   },
   (t) => [
     // 다시 보낼 행(STARTED·FENCED)만 담는 부분 색인(§5.1). 끝난 행은 색인에 없다
     index('order_compensation_next_attempt_idx')
       .on(t.nextAttemptAt)
       .where(sql`${t.status} in ('STARTED', 'FENCED')`),
+    // 건을 열 후보(FAILED이면서 열지 않은 행)만 담는 부분 색인(0048). FAILED 시각(updated_at)·주문 ID 차례로 고른다
+    index('order_compensation_failure_case_idx')
+      .on(t.updatedAt, t.orderId)
+      .where(sql`${t.status} = 'FAILED' and ${t.failureCaseOpenedAt} is null`),
     check('order_compensation_status_check', sql`${t.status} in ('STARTED', 'FENCED', 'COMPENSATED', 'FAILED')`),
     check('order_compensation_attempts_check', sql`${t.attempts} >= 0`),
     check('order_compensation_reason_check', sql`length(${t.reason}) > 0`),

@@ -10,12 +10,15 @@
 // - fence는 status STARTED에서만 부른다. 결제 취소(cancel)는 FENCED·COMPENSATED에서만 부르고 STARTED·FAILED면 던진다.
 // - cancel의 다시 보내기·실패 쓰기는 던지지 않는다(행 상태가 그대로면 실행기가 다음 틱에 다시 본다). 결제사·저장소 장애로 던진 오류만 실행기가 접는다.
 // - started 지표는 큐에 새 행을 만들었을 때, fenced·compensated·retry·failed는 그 걸음의 결과마다 하나다.
+// - 틱 끝에 FAILED이면서 건을 열지 않은 보상마다 CS 처리함 '환급 실패' 건을 연다(PRF-175-FIX D14, ADR-0423 결정 9). 건 열기 연결이 없거나
+//   저장소에 그 면이 없으면 열지 않는다. 한 행 실패는 그 행만 다음 틱에 다시 보내고, 후보 읽기 실패는 던지지 않는다.
 import { AsyncResource } from 'node:async_hooks';
 import type { Clock } from '@peaket/platform';
 import {
   COMPENSATION_CANCEL_DEADLINE_MS,
   COMPENSATION_CANDIDATE_BATCH,
   COMPENSATION_CLAIM_LIMIT,
+  COMPENSATION_FAILURE_CASE_BATCH,
   COMPENSATION_FENCE_DEADLINE_MS,
   COMPENSATION_GAUGE_INTERVAL_MS,
   COMPENSATION_LEASE_MS,
@@ -24,6 +27,9 @@ import {
   compensationCancellationId,
   compensationFailureKind,
   compensationRetryDelayMs,
+  type CompensationFailureCase,
+  type CompensationFailureNotice,
+  type CompensationFailureSignals,
   type CompensationJobs,
   type CompensationLog,
   type CompensationPaymentAnswer,
@@ -271,6 +277,15 @@ export interface CompensationRunnerDeps {
   readonly claimLimit?: number;
   readonly leaseMs?: number;
   readonly gaugeIntervalMs?: number;
+  /**
+   * 보상 실패 CS 건 열기(ops-svc 내부 HTTP, ADR-0423 결정 9). 없으면 건을 열지 않는다(주소가 없는 조립·옛 시험).
+   * 저장소에 pendingFailureCases·markFailureCaseOpened가 있어야 연다
+   */
+  readonly failureNotice?: CompensationFailureNotice;
+  /** purchase_cs_case_open_failures_total{kind="COMPENSATION_FAILED"}: 그 틱에 연 시각을 적지 못한 행 수(ADR-0423 결정 6·9) */
+  readonly failures?: CompensationFailureSignals;
+  /** 한 틱에 여는 상한(기본 COMPENSATION_FAILURE_CASE_BATCH 100 [가정]) */
+  readonly failureCaseBatch?: number;
 }
 
 /** 틱 하나의 결과(시험·로그용 수) */
@@ -338,6 +353,8 @@ export class CompensationRunner {
       else if (outcome === 'retried') retried += 1;
       else if (outcome === 'failed') failed += 1;
     }
+    // 보상 실패 CS 건(ADR-0423 결정 9): 이번 틱에 FAILED가 된 행도 바로 연다. 던지지 않는다
+    await this.#openFailureCases();
     // 게이지: 시작 뒤 첫 틱, 그 뒤 10초 [가정]마다. 재지 못했으면 다음 틱에 다시
     let measured = false;
     const now = this.deps.clock.now();
@@ -409,6 +426,38 @@ export class CompensationRunner {
       this.#runError(stage, e, row.orderId);
       return 'none';
     }
+  }
+
+  /**
+   * FAILED이면서 건을 열지 않은 보상마다 ops-svc에 '환급 실패' 건을 연다(ADR-0423 결정 9). 2xx·accepted: true를 받은 행만 연 시각을 적고,
+   * 그 밖(ops 거절·연결 실패·연 시각 쓰기 실패)은 지표를 올리고 다음 틱에 같은 eventKey로 다시 보낸다. 행마다 따로라 한 행 실패가 다른 행을 막지 않는다
+   */
+  async #openFailureCases(): Promise<void> {
+    const notice = this.deps.failureNotice;
+    const jobs = this.deps.jobs;
+    if (!notice || !jobs.pendingFailureCases || !jobs.markFailureCaseOpened) return;
+    let rows: readonly CompensationFailureCase[];
+    try {
+      rows = await jobs.pendingFailureCases(this.#failureCaseBatch());
+    } catch (err) {
+      this.#runError('failure-case', err);
+      return;
+    }
+    for (const row of rows) {
+      const nowMs = this.deps.clock.now();
+      try {
+        await notice.open({ orderId: row.orderId, failedAtMs: row.failedAtMs, nowMs });
+        await jobs.markFailureCaseOpened(row.orderId, nowMs);
+      } catch (err) {
+        this.#safe(() => this.deps.failures?.inc('COMPENSATION_FAILED'));
+        this.#runError('failure-case', err, row.orderId);
+      }
+    }
+  }
+
+  #failureCaseBatch(): number {
+    const b = this.deps.failureCaseBatch ?? COMPENSATION_FAILURE_CASE_BATCH;
+    return Number.isSafeInteger(b) && b >= 1 ? b : COMPENSATION_FAILURE_CASE_BATCH;
   }
 
   #timer(): CompensationTimer {

@@ -209,6 +209,7 @@ import {
   ChargedClosedOrderCases,
   DrizzleChargedClosedCases,
   HttpChargedClosedOrderNotice,
+  HttpCompensationFailureNotice,
   TicketIssueRunner,
   TicketVoidRunner,
   DrizzleTicketVoid,
@@ -454,6 +455,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
       ...(refundOpsClient ? { compensationNotice: new HttpCompensationCaseNotice(refundOpsClient, env.PEAKET_INTERNAL_TOKEN) } : {}),
       refundAccountSignals: { inc: (result) => refundSignals.refundAccount(result) },
       compensationSignals: { inc: (result) => refundSignals.compensation(result) },
+      // 발권 전(APPROVED) 주문의 시스템 잘못 환불은 사유 EXCEPTION 보상을 시작한다(ADR-0423 결정 7). 보상 실행기는 아래 booking 조립과 릴레이 리더가 같은 표를 돈다
+      approvalCompensations: new DrizzleCompensation({ database, store: new DrizzleOrderStore(orderStoreOptions), clock: systemClock }),
       ...(fanReauth ? { reauth: fanReauth } : {}),
     };
   }
@@ -966,6 +969,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
       log: compensationLog,
       signals: compensationSignalsOf,
       clock: systemClock,
+      // 보상 실패 CS 건(PRF-175-FIX D14, ADR-0423 결정 9): ops-svc 주소가 있으면 틱 끝이 FAILED 보상마다 '환급 실패' 건을 연다(주소가 생기면 그때 연다)
+      ...(ticketOpsClient ? { failureNotice: new HttpCompensationFailureNotice(ticketOpsClient, env.PEAKET_INTERNAL_TOKEN), failures: csCaseSignals } : {}),
     });
   }
   // Kafka 소비자 둘(BUILD_ORDER PRF-164, docs/features/seat-hold.md §6 '릴레이 프로세스와 조립의 첫 구현'): purchase DB(와 Saga·발권 실행기·결제 결과 기다림 표)가 있을 때만

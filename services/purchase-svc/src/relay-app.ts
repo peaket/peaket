@@ -44,6 +44,7 @@ import {
   FenceCompensation,
   GrpcPaymentCompensator,
   GrpcTicketFence,
+  HttpCompensationFailureNotice,
   LoggerCompensationLog,
   PromCompensationSignals,
   StartCompensation,
@@ -468,6 +469,8 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
                 log: new LoggerCompensationLog(ctx.logger),
                 signals: compensationSignals,
                 clock: ctx.clock,
+                // 보상 실패 CS 건(PRF-175-FIX D14, ADR-0423 결정 9): ops-svc 주소가 있을 때만 연다(로그 대역이 '연 것'으로 남지 않게)
+                ...(opsClient ? { failureNotice: new HttpCompensationFailureNotice(opsClient, o.env?.PEAKET_INTERNAL_TOKEN), failures: csCaseSignals } : {}),
               }),
               leader: ctx.leader,
               logger: ctx.logger,

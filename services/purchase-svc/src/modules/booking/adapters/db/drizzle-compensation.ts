@@ -10,6 +10,8 @@
 //   → 행 COMPENSATED(취소 시각·payment_id). 이미 COMPENSATED인 행은 T20을 다시 쓰지 않고 payment_id만 채운다(다시 부름, 이중 환급 0).
 //   잠금 차례는 보상 행 → 주문 행이다. 0행·STALE이면 트랜잭션째 되돌린다.
 // - retry·failed: 자기 임대 조건(있을 때)의 UPDATE 한 문장.
+// - pendingFailureCases·markFailureCaseOpened(0048, PRF-175-FIX D14, ADR-0423 결정 9): FAILED이면서 건을 열지 않은 행을 부분 색인으로 고르고,
+//   ops-svc가 2xx로 받은 뒤 연 시각을 조건부 UPDATE 한 문장으로 한 번만 적는다. FAILED 시각은 실패를 쓴 updated_at이고 건을 열어도 바꾸지 않는다.
 // 문장 시간 한도는 5초 [가정](SAGA_STATEMENT_TIMEOUT_MS, 요청 밖이다).
 // 구현에서 정한 것(정본에 없다): T20을 쓰는 주문 전이 함수를 주지 않으면 이 클래스가 만든다(occurred_at은 넘어온 nowMs).
 import type { Clock, Database, DbTransaction } from '@peaket/platform';
@@ -17,6 +19,7 @@ import { sql } from 'drizzle-orm';
 import {
   COMPENSATION_ACTOR,
   type CompensationCompleteWriteResult,
+  type CompensationFailureCase,
   type CompensationJobs,
   type CompensationStatus,
   type OrderCompensation,
@@ -285,6 +288,27 @@ export class DrizzleCompensation implements CompensationJobs {
       from order_compensation`);
     const row = r.rows[0] as { pending: number | string; failed: number | string } | undefined;
     return { pending: Number(row?.pending ?? 0), failed: Number(row?.failed ?? 0) };
+  }
+
+  async pendingFailureCases(limit: number): Promise<readonly CompensationFailureCase[]> {
+    if (!isPositiveInt(limit)) throw new RangeError(`limit은 1 이상의 정수다: ${String(limit)}`);
+    const r = await this.o.database.db.execute(sql`
+      select order_id::text as order_id, updated_at
+      from order_compensation
+      where status = 'FAILED' and failure_case_opened_at is null
+      order by updated_at, order_id
+      limit ${limit}::int`);
+    return (r.rows as { order_id: string; updated_at: Date | string }[]).map((x) => ({ orderId: x.order_id, failedAtMs: msOf(x.updated_at) }));
+  }
+
+  async markFailureCaseOpened(orderId: string, nowMs: number): Promise<boolean> {
+    if (!isUuid(orderId)) return false;
+    // updated_at(FAILED 시각)은 그대로 둔다: 건의 createdAt이고, 열지 못한 다시 보내기가 같은 값을 싣는다
+    const r = await this.o.database.db.execute(sql`
+      update order_compensation set failure_case_opened_at = ${new Date(nowMs)}::timestamptz
+      where order_id = ${orderId}::uuid and status = 'FAILED' and failure_case_opened_at is null
+      returning order_id`);
+    return r.rows.length > 0;
   }
 
   /** 주문 전이 함수. 주입한 것이 없으면 nowMs로 시각을 고정한 것을 만든다(시험·단독 조립) */
