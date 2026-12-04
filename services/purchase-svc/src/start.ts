@@ -111,6 +111,7 @@ import {
 } from './modules/refund/index.js';
 import { fanReauthGateFromEnv, fanReauthResultLogger, requireOpsInternalToken } from './refund-wiring.js';
 import { startPurchaseGrpcServer } from './grpc-server.js';
+import { AuthorityDataReads, authorityDataHandlers, DrizzleAuthorityOrders, purchaseAuthorityPackage } from './modules/authority-data/index.js';
 import { consumerDatabaseOptions, kafkaConsumersFromEnv, paymentConsumerDatabaseOptions, paymentResultApply, type PurchaseConsumersOptions, startPurchaseConsumers } from './consumers.js';
 import { hotConnectTimeoutMsFromEnv } from './db-pool.js';
 import { acceptBulkheadLimitFromEnv, setAcceptBulkheadLimit, setWriteBulkheadLimit, writeBulkheadLimitFromEnv } from './write-bulkhead.js';
@@ -1206,6 +1207,16 @@ export async function start(o: StartOptions): Promise<StartedService> {
         ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}),
         onError: (method, err) => service.logger.error({ err: errorSummary(err), method }, 'WithdrawalParticipantService 처리 실패'),
       }),
+    });
+    // 수사기관 자료 원천(ops-svc만, F-03-8, ADR-0430 결정 4): 예매번호 잇기·예매 내역·예매자 칸 셈·뽑기.
+    // 처리기가 호출자·토큰을 늘 보고 틀리면 PERMISSION_DENIED다(감독 결정 S-2 (가)). 그래서 아래 internal.services 가로채기 목록에 올리지 않는다
+    // (올리면 토큰이 틀린 호출을 가로채기가 먼저 UNAUTHENTICATED로 끊는다)
+    grpcServices.push({
+      definition: purchaseAuthorityPackage().AuthorityDataService.service,
+      handlers: authorityDataHandlers(
+        { reads: new AuthorityDataReads(new DrizzleAuthorityOrders(database)) },
+        { log: service.logger, ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
+      ),
     });
   }
   grpcServices.push({
