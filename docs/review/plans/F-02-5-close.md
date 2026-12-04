@@ -339,6 +339,32 @@
 
 시작 2026-12-04T18:53+09:00, 끝 2026-12-04T18:54+09:00.
 
+### 구현 결과 2차(2026-12-04, claude-console-F-02-5-impl)
+
+**판정: 통과 — 고정 시험(`864001dd5`·`98be343b5`, 시험 리뷰 세 번째 `9cf139498`)으로 무대 `console-apply` 4/4, 제품 회귀(④-4 되돌리기 단추) 고침. kind는 다시 미실행(메모리).** 결과 기록은 `docs/review/browser-check/F-02-5/actual-server-apply-status.md` §4·§7~§9.
+
+- 제품 고침(최소): `apps/console-host/src/pages/commands/ui/connected/CommandCard.tsx`에서 `case 'acked'`의 `revert.canRequest` 단추(`revertLabel`)를 한 상수로 두고 적용 확인 다섯 갈래(`outbox-waiting`·`apply-checking`·`apply-confirmed`·`apply-unconfirmed`·`apply-unknown`)도 같은 단추를 그린다. 역할·배치·유형 판정(`revertAvailability`)과 되돌림·자동 만료 갈래는 그대로다. 4a28e9641(R-856)이 갈래를 나누며 뺀 단추를 되살린 것이다. 시험 파일은 바꾸지 않았다.
+- `console-apply`(18:57:18~19:06:02) 4/4: ③-3 `UNCONFIRMED@풂+30ms → CONFIRMED@풂+59768ms`, ④-3 `OUTBOX_WAITING → CHECKING@풂+5896ms → UNCONFIRMED@풂+35867ms → CONFIRMED@풂+96119ms`(둘 다 결정 14의 둘째 길, 한도 73·116초 안), ④-4 카드 [ 되돌리기 ]로 `REVERTED`.
+- 회귀: 플래그 끈 `console-commands` 5/5, 명령 7 카드의 되돌리기를 누르는 `console-notices-actual` 7/7. `console-browser-check`(명령 6 `acked` 갈래, 시스템 Chrome)는 같은 갈래를 `console-commands`가 보므로 돌리지 않았고, `console-close`는 카드 되돌리기를 보지 않는다.
+- `console-notices-actual`이 앞 묶음 그림 여덟 장(`docs/review/browser-check/F-03-5/t17-6-{chromium,firefox}-{360,768,1024,1440}.png`)을 다시 찍어 바꿨다. 이 묶음 몫이 아니라 손대지 않았고 감독이 되돌린다.
+- 사람 눈 확인(일부): 손으로 띄운 무대에서 명령 5로 카드 셋을 찍었다(§8). 768px에서 파드 이름 줄은 잘리지 않지만 카드 오른쪽 위 배지가 카드 폭을 넘어 그림에서 잘려 보인다(참고, 화면 전체 확인은 브라우저 확인 담당).
+- kind(D-6): 미실행. 19:23 여유 메모리 3.59GB, `lane4-demo` 7.8GiB(건드리지 않음). 계획 어림 3~4GiB를 더할 여유가 없다.
+- Docker 잠금 18:55:28~19:22:55(`console-apply`·`console-commands`·`console-notices-actual`·ops 통합·갈무리 무대), 끝나고 `gate-f034-*` 컨테이너를 `docker rm -f -v`로 지우고 풀었다.
+
+| 게이트 | 결과 |
+| --- | --- |
+| `pnpm --filter @peaket/console-host exec node --test src/pages/commands/ui/connected/apply-status-ui.test.mjs` | 7/7(F025-CARD ⑥ ①② 포함) |
+| `pnpm --filter @peaket/console-host test` | 701/701 |
+| `pnpm --filter @peaket/console-host typecheck` | 통과 |
+| `pnpm exec eslint apps/console-host/src/pages/commands/ui/connected/CommandCard.tsx` | 문제 0 |
+| `console-apply`(Docker) | 4/4(8.7분) |
+| `console-commands` 회귀(Docker, 플래그 끔) | 5/5(4.3분) |
+| `console-notices-actual` 회귀(Docker, core 켬) | 7/7(3.2분) |
+| ops-svc 통합 F025(Docker, JSON 보고서) | 12/12(34.2초) |
+| `node tools/ci/trace-check.mjs --ids "C-T54" --report tools/web-checks/reports/console-apply.junit.xml --report <ops 통합 JSON>` | 통과(C-T54 13개 통과, 시험 16개를 봄) |
+| `python -X utf8 tools/doc-check/check_all.py` | 오류 0, 경고 14(이 묶음 밖·kind 예정 문서) |
+| kind F025-KIND | 미실행(메모리) |
+
 ## 검증
 
 (검증 담당이 채운다. 검증 커밋이 없으면 이 절은 이 줄로 둔다)
@@ -353,3 +379,4 @@
 | impl | claude-console-F-02-5-impl | claude-opus-5-5 | 2026-12-04T17:04+09:00 | 2026-12-04T18:20+09:00 |
 | test | claude-console-F-02-5-test | claude-opus-5-5 | 2026-12-04T18:21+09:00 | 2026-12-04T18:53+09:00 |
 | review | claude-console-F-02-5-test-review | claude-sonnet-5-5 | 2026-12-04T18:53+09:00 | 2026-12-04T18:54+09:00 |
+| impl(2차) | claude-console-F-02-5-impl | claude-opus-5-5 | 2026-12-04T18:55+09:00 | 2026-12-04T19:27+09:00 |
