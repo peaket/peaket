@@ -82,6 +82,34 @@ PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=<태그> pnpm run cons
 - Firefox가 뜨지 않는 PC는 `PEAKET_FIREFOX=system`을 더한다(`lib/firefox.mjs`).
 - 한계: 공연·이미지 작업 픽스처는 판매 승인·이미지 검사 흐름을 거치지 않고 SQL로 넣는다. 실제 CDN·Next ISR 무효화와 운영 배포는 이 무대 밖이다(미실행 T4).
 
+## 법정 조치 쓰기·명령 7 모의·한 글자 단축키(F-03-7-close)
+
+`playwright.console-close.config.mjs`가 같은 무대를 core 켜기(`PEAKET_CONSOLE_STAGE_CORE=1`)로 띄우고 세 파일을 Chromium·Firefox로 돌린다. 계획은 `docs/review/plans/F-03-7-close.md`, 결과는 `docs/review/browser-check/F-03-7/actual-server-close.md`다.
+
+| 파일 | 보는 것 | 엔진 |
+| --- | --- | --- |
+| `compliance-actions.spec.mjs` | T2-8·T2-9 통보 노출 차단 → 철회 복원(ops-svc가 core-svc 내부 경로를 부르고, core DB의 후기 `status`·`takedown_action`까지), T2-10·T2-11 자료 추출 요청 → 요청자가 아닌 commander 승인(재인증 act `AUTHORITY_DATA`, 패스키), T2-12 요청자 본인 승인 403 글, T2-13 운영 설정의 본인 이상 건 종결 막힘 | 차단·철회·본인 이상 건은 둘 다, 추출·승인은 Chromium만 |
+| `command7.spec.mjs` | T2-14 승인된 공지 템플릿으로 명령 7 dry-run(템플릿 승인에 패스키 재인증) | Chromium만 |
+| `keyboard.spec.mjs` | FE-T18 2.1.4 ①~⑦ 한 글자 단축키(`?`)와 감사 리플레이 Space. core를 쓰지 않는다 | 둘 다(WebKit은 아래 HTTPS 무대) |
+
+- 통보 차단·철회는 ops-svc가 core-svc에 `x-peaket-internal-token`을 실어 부른다. 무대는 core를 켜면 ops-svc와 core-svc에 같은 `PEAKET_INTERNAL_TOKEN`을 주고(`POST /stage/ops/restart`로 다시 띄울 때도 같은 값), ops-svc에 `PEAKET_CORE_HTTP_URL`을 준다. core를 끈 무대에서는 차단·철회가 503 `compliance-core-unavailable`이다.
+- core 후기와 접속기록 이상 건은 생성 REST가 없어 시험이 무대 PostgreSQL에 `psql`로 넣는다(`/stage/status`의 `postgres.containerId`, DB `core`·`ops`).
+- 패스키 가상 인증기(CDP WebAuthn)는 Chromium만 있어 Firefox에서는 추출·승인·명령 7을 까닭과 함께 건너뛴다.
+- 자료 추출 원천이 아직 없어 승인 뒤 상태는 '승인됨'에 머문다(T2-11은 제출 기록 단추가 막힌 것까지만 본다).
+
+```bash
+# 저장소 뿌리
+pnpm build
+PEAKET_OPS_API_ORIGIN=http://localhost:4280 pnpm --filter @peaket/console-host build
+
+# tools/web-checks (설정이 PEAKET_CONSOLE_STAGE_CORE=1을 얹는다)
+PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=<태그> pnpm run console-close
+```
+
+- 실행 차례: `console-close`(HTTP, core 켬) → 무대를 내림 → `PEAKET_OPS_API_ORIGIN=https://localhost:4280`으로 다시 빌드 → `console-webkit`(아래 'HTTPS 무대', `webkit-https`와 `keyboard`) → 무대를 내림 → HTTP로 다시 빌드한 뒤 `console-commands`·`console-audit`(core 끔). 앞 무대가 떠 있으면 `reuseExistingServer`로 그 무대를 다시 쓰므로, core 켬·끔이나 HTTP·HTTPS가 바뀔 때마다 무대 프로세스를 내린다.
+- Firefox가 뜨지 않는 PC는 `PEAKET_FIREFOX=system`을 더한다.
+- 콘솔 데모 빌드(`PEAKET_CONSOLE_DEMO=1`)는 이 무대에서 쓰지 않는다. 무대는 운영 빌드라 T2-13이 '자기 점검(시연)'이 없는 것을 본다.
+
 ## HTTPS 무대(WebKit 확인, F-03-7 T4)
 
 HTTP 무대에서는 콘솔 로그인 쿠키(`__Host-peaket_ops_at`·`__Host-peaket_ops_rt`, Secure)를 WebKit이 저장하지 못해 `/stage/login` 뒤 `/login`으로 돌아간다.
@@ -129,7 +157,7 @@ $env:PEAKET_CONSOLE_COMMANDS_HTTPS='1'
 $env:PEAKET_PREVIEW_TLS_PFX='D:\ticketpass\.cache\peaket-tools\peaket-localhost.pfx'
 $env:PEAKET_PREVIEW_TLS_PFX_PASSPHRASE='peaket-local'
 $env:PEAKET_PREVIEW_TLS_CA='D:\ticketpass\.cache\peaket-tools\peaket-localhost.crt'
-corepack pnpm run console-webkit      # WebKit, 무대를 HTTPS로 새로 띄운다(1.5~7분)
+corepack pnpm run console-webkit      # WebKit, 무대를 HTTPS로 새로 띄운다(1.5~7분). webkit-https 둘과 keyboard(FE-T18 2.1.4) 일곱
 ```
 
 - `playwright.console-webkit.config.mjs`가 WebKit·`ignoreHTTPSErrors: true`·`workers: 1`로 무대를 띄운다. `webServer`에도 `ignoreHTTPSErrors: true`가 필요하다(준비 확인이 별도 설정이다).

@@ -259,6 +259,8 @@ export interface Availability {
 }
 
 const PHONE_WHY = '등록과 집행은 태블릿이나 데스크톱에서 합니다';
+/** 요청자 본인 승인 막힘 까닭(d5 SCR-032). 미리 막힘과 서버 403(data-request-self-approval) 글이 같다 */
+const SELF_APPROVAL_WHY = '요청한 분은 승인할 수 없습니다. 다른 commander가 승인합니다';
 
 /** 화면 단추의 막힘. 권한의 정본은 서버이고 화면은 편의다(ASVS 8.3.1). 모든 동작 키를 돌려준다 */
 export function actionAvailability(o: {
@@ -294,7 +296,7 @@ export function actionAvailability(o: {
         ? allowed
         : blocked(
             requestedBySelf
-              ? '요청한 분은 승인할 수 없습니다. 다른 commander가 승인합니다'
+              ? SELF_APPROVAL_WHY
               : phone
                 ? PHONE_WHY
                 : o.role !== 'commander'
@@ -382,6 +384,8 @@ export function complianceProblemMessage(e: { status?: number; type?: string; de
   const status = typeof e.status === 'number' ? e.status : 0;
   const type = (e.type ?? '').split('/').pop() ?? '';
   if (status === 403 && type === 'reauth-required') return '다시 로그인한 확인이 만료되었거나 이미 쓰였습니다. 다시 인증해 주세요';
+  // 요청자 본인 승인(C-T59 ②): 상세에 본인 여부 칸이 없어 미리 막지 못하면 서버 403으로 알게 된다. 미리 막힘 까닭과 같은 글
+  if (status === 403 && type === 'data-request-self-approval') return SELF_APPROVAL_WHY;
   if (status === 403) return '이 작업을 할 권한이 없습니다';
   if (status === 404) return '찾을 수 없습니다. 목록에서 다시 골라 주세요';
   if (status === 409 && type === 'already-taken-down') return '이미 차단했거나 철회한 통보입니다';

@@ -169,6 +169,8 @@ export default (_env, argv) => {
         __CONSOLE_GRAFANA_URL__: JSON.stringify(process.env.PEAKET_CONSOLE_GRAFANA_URL || ''),
         __CONSOLE_SENTRY_URL__: JSON.stringify(process.env.PEAKET_CONSOLE_SENTRY_URL || ''),
         __CONSOLE_LINK_HOSTS__: JSON.stringify(process.env.PEAKET_CONSOLE_LINK_HOSTS || ''),
+        // 데모 빌드(C-T60 자기 점검(시연) 자리, BAT-375 데모 막대와 같은 값): PEAKET_CONSOLE_DEMO가 정확히 '1'일 때만 참. 운영 빌드 기본은 꺼짐
+        __CONSOLE_DEMO__: JSON.stringify(process.env.PEAKET_CONSOLE_DEMO === '1'),
       }),
       ...(single
         ? []

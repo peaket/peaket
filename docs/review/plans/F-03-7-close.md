@@ -276,7 +276,18 @@
 
 ## 시험 결과
 
-- (구현 담당이 채운다: 바꾼 파일, §7 게이트 명령과 통과·실패·건너뜀 수, 무대 준비 시간, 회귀 결과, 결과 문서 자리.)
+구현 2026-12-04, `claude-console-F-03-7-impl`. 결과 문서는 `docs/review/browser-check/F-03-7/actual-server-close.md`다.
+
+- **바꾼 파일**: `apps/console-host/src/pages/compliance/model/compliance.ts`(`complianceProblemMessage`의 403 `data-request-self-approval` 글, 미리 막힘 까닭과 한 상수), `apps/console-host/webpack.config.mjs`(`DefinePlugin` `__CONSOLE_DEMO__` = `PEAKET_CONSOLE_DEMO === '1'`), `apps/console-host/src/app/global.d.ts`(선언), `apps/console-host/src/shared/lib/demo-build.ts`(새, `isDemoBuild()`), `apps/console-host/src/pages/compliance/ui/ConnectedPage.tsx`(`const demo = isDemoBuild()`), `apps/README.md`(데모 빌드 한 줄), `tools/web-checks/console-commands/README.md`(새 절 '법정 조치 쓰기·명령 7 모의·한 글자 단축키', 실행 차례, WebKit 줄), 결과 문서와 시험이 찍은 갈무리 11장. **`stage.mjs`는 바꾸지 않았다**: F-03-5-close가 이미 core를 켜면 ops-svc에 core-svc와 같은 `PEAKET_INTERNAL_TOKEN`과 `PEAKET_CORE_HTTP_URL`을 준다(`opsEnvOf`, 다시 띄우기도 같은 함수, §4.2 첫 갈래). `stage-client.mjs`도 그대로다. 서비스·계약·마이그레이션은 바꾸지 않았다.
+- **게이트 1(Docker 없이)**: `pnpm --filter @peaket/console-host typecheck` 통과. `pnpm --filter @peaket/console-host test`(`--test-concurrency=2`) 678/678 통과(T28 둘·T29 넷 포함). `pnpm exec eslint apps/console-host/src/pages/compliance apps/console-host/src/shared/lib/demo-build.ts apps/console-host/webpack.config.mjs apps/console-host/src/app/global.d.ts` 통과. 운영 빌드(`PEAKET_CONSOLE_DEMO` 없음)·데모 빌드(`=1`) 모두 성공: 바뀐 덩어리는 `main`·`scr-032` 둘뿐이고 법정 조치 덩어리의 데모 값이 데모 `!0`·운영 `!1`로 묶였다. 서비스 빌드 `turbo run build`(core·ops·identity·bundle) 14/14. `python -I -X utf8 tools/doc-check/check_all.py` 오류 0. `node tools/ci/ledger.mjs --batch F-03-7 --require` 통과.
+- **게이트 2(Docker, 잠금 `wave-console-F-03-7-impl` 16:04:58~16:37:55)**:
+  - `console-close`(core 켬, HTTP): Chromium **14/14 통과**(T2-8~T2-14, FE-T18 ①~⑦). Firefox는 첫 실행(`PEAKET_FIREFOX=system`, 정식 Firefox 160 BiDi)에서 T2-8이 두 번 실패했다(T2-9 실행 안 됨). 까닭은 시험 도구다: BiDi의 `fill`이 글 상자 값을 `value` 속성으로 바로 넣어 React `onChange`가 불리지 않아 사유가 빈 채 [노출 차단]이 눌렸다(화면 글 '사유는 1~2,000자입니다', POST 없음). 일회용 탐침으로 두 판을 견줘 확인했고, 이 PC의 Playwright 판 Firefox 157이 다시 떠서 그것으로 Firefox 프로젝트를 다시 돌려 **10 통과·4 건너뜀**(T2-10~T2-12·T2-14는 패스키 가상 인증기 때문에 건너뜀). 제품 결함 아님.
+  - core 켠 무대 준비: 시작부터 '무대 준비 완료'까지 약 75초(`webServer.timeout` 600초 안).
+  - TR-01 민감도: core 끈 무대에서 operator로 실제 로그인해 통보를 만들고 차단을 부르면 503 `compliance-core-unavailable`(일회용 탐침, 저장소에 남기지 않음). 같은 무대에서 T2-8은 첫 단언 'core를 켠 무대가 아니다 — PEAKET_CONSOLE_STAGE_CORE=1'로 실패했다.
+  - 회귀(core 끔, HTTP): `console-commands` 5/5, `console-audit` 10/10(Chromium·Firefox).
+  - `console-webkit`(HTTPS, core 끔) 두 번: 1차 8/9, 2차 7/9. `webkit-https` 둘과 FE-T18 ①③⑤⑥⑦은 두 번 모두 통과. **FE-T18 ②(두 번)·④(2차)가 실패**했고 모두 시험 끝의 콘솔 오류 0 단언(`keyboard.spec.mjs:184`·`:220`)이다. 단축키 동작 단언은 모두 지났다. 잡힌 것은 WebKit이 시험의 `reload`·`goto`로 취소된 경보 목록 요청(`GET /v1/ops/alerts`)을 'Fetch API cannot load … due to access control checks.'로 남긴 기록 하나(Playwright가 `pageerror`로 넘김)다. 콘솔은 그 실패를 `try/catch`로 삼키고 화면에 아무것도 보이지 않는다. **시험 이의**(Fix-By: test): WebKit의 '이동으로 취소된 요청' 보고를 `style-src-attr`처럼 따로 세거나, 옮기기 전에 첫 요청이 끝나기를 기다린다. 그래서 FE-T18의 WebKit 줄은 아직 통과로 적지 않는다.
+- **드러난 제품 결함**: 새로 없다. 계획이 미리 찾은 둘(본인 승인 403 글, 데모 값 고정)을 고쳤다. 서비스 쪽 결함도 찾지 못했다.
+- **알릴 것**: 회귀 실행(`console-audit`·`webkit-https`)이 앞 묶음 결과 문서의 갈무리 10장(`scr031-audit-*`, `scr032-compliance-{requests,incidents,access-reviews}-*`)을 새로 찍어 바꿨다. 이 묶음의 결과가 아니므로 커밋에 넣지 않는 것을 권한다.
 
 ## 검증
 
@@ -289,3 +300,4 @@
 | plan | claude-console-F-03-7-plan | claude-opus-5-5 | 2026-12-04T07:42+09:00 | 2026-12-04T08:16+09:00 |
 | test | claude-console-F-03-7-test | claude-opus-5-5 | 2026-12-04T11:20+09:00 | 2026-12-04T11:52+09:00 |
 | review | claude-console-F-03-7-test-review | claude-sonnet-5-5 | 2026-12-04T11:53+09:00 | 2026-12-04T11:57+09:00 |
+| impl | claude-console-F-03-7-impl | claude-opus-5-5 | 2026-12-04T15:24+09:00 | 2026-12-04T16:42+09:00 |

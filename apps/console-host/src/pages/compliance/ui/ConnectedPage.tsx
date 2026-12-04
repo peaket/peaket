@@ -9,6 +9,7 @@ import { useSearchParams, useNavigate } from 'react-router';
 import { ApiError } from '@peaket/api-client';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { ensureConsoleApi } from '@/shared/api';
+import { isDemoBuild } from '@/shared/lib/demo-build';
 import { useLayout } from '@/shared/lib/layout';
 import {
   actionAvailability,
@@ -73,7 +74,8 @@ export function ConnectedPage() {
   const [checks, setChecks] = useState<Record<string, boolean>>({});
   const nowMs = Date.now();
   const phone = layout === 'phone';
-  const demo = false;
+  // 데모 빌드 값(PEAKET_CONSOLE_DEMO=1 → __CONSOLE_DEMO__)에서만 받는다. 서버는 데모 모드 ops-svc만 본인 종결을 받으므로 어긋나면 막는 쪽이 이긴다(C-T60)
+  const demo = isDemoBuild();
 
   const writeRole = role === 'operator' || role === 'commander';
   const availability = useMemo(

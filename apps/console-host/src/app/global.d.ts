@@ -7,6 +7,8 @@ declare const __SCANNER_ORIGIN__: string;
 declare const __CONSOLE_GRAFANA_URL__: string;
 declare const __CONSOLE_SENTRY_URL__: string;
 declare const __CONSOLE_LINK_HOSTS__: string;
+// 데모 빌드 여부(C-T60, BAT-375 데모 막대와 같은 값): 빌드 때 PEAKET_CONSOLE_DEMO=1이면 true, 그 밖에는 false. 읽기는 shared/lib/demo-build.ts isDemoBuild()로만
+declare const __CONSOLE_DEMO__: boolean;
 
 // 빌드 종류: mf(Module Federation 호스트 + 원격 둘) | single(한 앱 기준선, PEAKET_CONSOLE_BUILD=single, ADR-0360)
 declare const __CONSOLE_BUILD__: 'mf' | 'single';
