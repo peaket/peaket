@@ -67,7 +67,25 @@ node tools/ci/roles-check.mjs                                            # 시�
 
 ## 리뷰
 
-(리뷰 담당이 적는다)
+### 2026-12-05 시험 리뷰
+
+본 것: 시험 커밋 8db10c4de, 정본 A-T26 ④(`docs/features/analytics.md` L638), 계약 `QueueEntryRecord.avsc`, ADR-0398, OPS-190 계획 §5 ⑦, 비교 기준 `queue-aggregate.test.ts`. 돌린 것: `pnpm --filter @peaket/queue-svc test test/queue-entry-record.test.ts` 9/9 통과, `node tools/ci/ledger.mjs --batch F-04-20 --require` 통과(자동 시험 1, 미검증 0).
+
+확인한 것(문제 없음):
+- 판정 기준 대조: 앞 다섯 바이트(매직 0과 `localSchemaIds`의 ID)·필수 칸·`x-present-when`·`UNRECOGNIZED` 없음(`violations` 빈 목록)·계약 밖 값 없음·같은 대기표 `eventKey` 같음이 정본 문구와 하나씩 맞고, 시험 이름만 단 것은 없다. `OPS-190 ⑦`은 계획 §5가 약속한 '일곱 사유 계약 판 바이트'를 실제로 채운다(기존 ⑤의 첫 바이트·길이 검사보다 세다).
+- 일곱 사유: ADMITTED + LEFT·NO_CONFIRM·BLOCKED·DUPLICATE·SALE_END·SOLD_OUT. ADR-0398·계약 `removeReason` 열거(UNRECOGNIZED 뺀 여섯)와 같고 빠짐·덧붙음 없다. 개수 7과 이름 중복 없음을 먼저 단언해 빈 목록 통과가 막힌다.
+- 풀기 도우미 `packages/platform/test/produced-avro.ts`는 `@peaket/contracts/avro`(docs/api/avro 원본의 생성물)와 avsc로 풀고 제품 인코더를 거치지 않는다. 시험이 스스로 만든 스키마가 아니어서 순환이 아니다.
+- 바이트 검색: 짝 통과(pid·eventId 각 1번, 입력에 얹은 `c`*64 칸은 1번)가 있어 '값을 못 세서 0'이 되는 거짓 통과를 막는다. 모두 64글자·고유 값이라 우연히 겹쳐 거짓 실패할 일이 없다.
+- 상대 경로 가져오기(`../../../packages/platform/test/produced-avro.js`): purchase-svc·trust-svc 시험 여섯 파일이 이미 같은 방식을 쓰고 avsc 의존 선언은 platform에만 있다. 시험 파일이라 빌드 산출물에는 안 들어가고 queue-svc 단위 시험·typecheck가 통과한다. 다만 CLAUDE.md '의존 선언 밖 상대 경로' 목록에는 purchase-svc의 payment-svc·pg-simulator 원본만 적혀 있고 이 평범한 도우미 가져오기는 없다(RV-01).
+- 안티패턴: 내부 업무 로직 모킹 없음(제품 `queueEntryRecordOf`·인코더 그대로), 고정 대기·건너뛰기·시각 의존 없음(고정 시각), 사유마다 `c.name` 메시지로 어느 사유가 실패했는지 드러난다.
+
+| ID | 심각도 | 곳 | 문제 | 고칠 법 |
+| --- | --- | --- | --- | --- |
+| RV-01 | 낮음 | CLAUDE.md '의존 선언 밖 상대 경로' 목록 | queue-svc(와 이미 있는 purchase-svc·trust-svc)의 시험이 `packages/platform/test/produced-avro`를 상대 경로로 읽는데 목록에 없다. platform 시험 도우미를 바꾸면 가져오는 서비스 시험이 깨지는데 `--affected`가 못 잡을 수 있다. | 시험 고정은 막지 않는다. 기록 담당이 목록에 '서비스 시험이 `packages/platform/test/produced-avro`를 읽는다(purchase·trust·queue)'를 더할지 소유자 결정으로 올린다(이 묶음 시험은 고치지 않는다). |
+| RV-02 | 낮음 | `queue-entry-record.test.ts` '바이트에는 계약에 없는 칸의 값이 없다' 앞 반복문 | 반복문의 `countUtf8(bytes, c.meta.tokenHash)`는 `queueEntryRecordOf`가 `tokenHash`를 레코드에 넣지 않는 한 늘 0이고, 설령 넣어도 인코더가 계약 밖 칸을 버려 0이다. 그래서 이 단언은 제품 코드의 누출을 못 잡는다(시험 담당 실패 확인 ②에서도 이 시험은 통과하고 '푼 값이 계약 판과 같다'가 잡았다). 얹은 `verificationRequired`는 바이트에서 확인하지 않는다. | 낮음이라 고정을 막지 않는다. 누출 방어는 `OPS-190 ⑦`의 `toEqual({...input})`과 뒤쪽 '얹은 칸을 인코더가 버린다' 단언이 맡고 있어 합쳐 보면 충분하다. 다음에 손볼 때 이름·주석에 '인코더가 계약 밖 칸을 안 싣는다'를 시험하는 것이라고 밝히고 `verificationRequired`도 칸 이름 부재로 본다. |
+| RV-03 | 낮음 | 같은 시험 파일 'eventKey와 바이트가 같다'의 마지막 단언 | 일곱 사례가 모두 같은 `meta.queueEntryId`를 쓰므로 `cases.filter(queueEntryId === meta.queueEntryId)`는 전체와 같아 `Set` 단언이 앞 반복문의 되풀이다. 같은 입력으로 두 번 만든 바이트 비교는 순수 함수라 사실상 항상 참이다. | 낮음이라 고정을 막지 않는다. 정본 ④의 '다시 만들면 eventKey가 같다'는 앞 단언(UUID 버전 8 꼴·사유마다 같은 `eventKey`)이 이미 보인다. |
+
+판정: 통과 — 시험 고정(지적은 모두 낮음 RV-01~03이고 고정을 막지 않는다)
 
 ## 검증
 
@@ -79,3 +97,4 @@ node tools/ci/roles-check.mjs                                            # 시�
 | --- | --- | --- | --- | --- |
 | plan | claude-w2ledger-plan | claude-sonnet-5-5 | 2026-12-05T06:35+09:00 | 2026-12-05T06:50+09:00 |
 | test | claude-w2ledger-test | claude-sonnet-5-5 | 2026-12-05T06:40+09:00 | 2026-12-05T06:48+09:00 |
+| review | claude-w2ledger-review | claude-sonnet-5-5 | 2026-12-05T06:47+09:00 | 2026-12-05T06:48+09:00 |
