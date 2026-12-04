@@ -2,6 +2,7 @@
 // 받은 파일을 해독·검증한 세션으로 좌석 리플레이·타임라인·교차 필터를 그린다. 파일과 세션은 이 화면 메모리에만 둔다.
 // F-04-17 2차(정본 §2.1 '연결의 뜻'·'배치'): 조건은 교차 필터 값·타임라인 구간·후보 패널이 고른 세션 셋이고 이 화면이 들고 있다.
 // 교차 필터 요약·후보 패널은 필터 + 구간, 요약·타임라인 막대는 여기에 고른 세션까지 쓴다. 타임라인 막대는 자기 구간으로 거르지 않는다.
+// F-04-17 3차-가(정본 §2.1 '좌석맵 replay 변형'): 좌석맵 구역 상자·[고르기 지우기]는 교차 필터 패널 값의 구역 조건을 바꾼다(체크 상자도 함께 바뀐다).
 // 배치는 데스크톱 두 열, 태블릿 한 열(같은 트리라 크기가 바뀌어도 패널이 다시 붙지 않는다), 휴대폰은 요약만 두고 교차 필터·후보 패널 대신 안내 카드다.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ForensicSource } from '../lib/forensics/events.ts';
@@ -38,6 +39,16 @@ export function ReplayMain({ session }: { session: ReplaySession }) {
   const lastFrame = useRef<number | null>(null);
   const keep = useMemo(() => new Uint8Array(session.columns.t_ms.length).fill(1), [session.columns]);
   const perfSample = useMemo<PerfSample>(() => ({ filterMs: [], frameMs: [], longTasks: 0 }), []);
+
+  // 좌석맵 구역 상자는 앞 구역 조건을 바꾸고, undefined면 구역 조건을 지운다. 다른 조건은 그대로다
+  const onSelectSections = useCallback((sections: readonly number[] | undefined) => {
+    setFilter((current) => {
+      const next = { ...current };
+      if (sections === undefined) delete next.sections;
+      else next.sections = [...sections];
+      return next;
+    });
+  }, []);
 
   // 빈 점등을 다시 받으면 상태를 그대로 둔다(같은 빈 목록으로 좌석맵을 다시 그리지 않게)
   const onHighlight = useCallback((seats: readonly number[]) => {
@@ -91,7 +102,16 @@ export function ReplayMain({ session }: { session: ReplaySession }) {
         }}
       >
         <div className="col" style={{ gap: 16, minWidth: 0 }}>
-          <SeatReplay state={seatState} seatCount={session.meta.seatCount} playheadMs={playback.playheadMs} highlight={highlight} />
+          <SeatReplay
+            state={seatState}
+            seatCount={session.meta.seatCount}
+            playheadMs={playback.playheadMs}
+            highlight={highlight}
+            columns={session.columns}
+            keep={keep}
+            sections={filter.sections}
+            onSelectSections={onSelectSections}
+          />
           {phone ? <ReplaySummary columns={session.columns} keep={summaryKeep} source={source} filter={condition} /> : null}
           <ReplayTimeline playback={playback} bounds={session.bounds} buckets={buckets} onChange={setPlayback} />
         </div>
