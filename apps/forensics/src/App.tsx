@@ -3,6 +3,7 @@
 // 상태는 ?state=(보드 state 열거값), 테마는 다크가 처음 값이고 ?theme=light로 라이트를 본다(보드 루트가 pk dark).
 // 데이터 원천은 ?source=조사|연구로 고른다(없으면 합성, d5 §7.17·OpenSpec add-fraud-investigation-screens 결정 7). 원천마다 상태 목록이 다르다(lib/source.ts).
 // 머리의 [이 시나리오 내려받기]는 생성기로 만든 파일을 내려받고, [파일 불러오기]로 연 합성 파일은 운영 빌드와 같은 재생 화면으로 재생한다(정본 §2.1·§3.2, F-04-17).
+// 불러온 파일의 재생 화면·거절 띠는 배치(View) 밖에 그린다. 크기 경계를 넘어 배치가 바뀌어도 재생 화면이 다시 붙지 않아 구간·조건이 남는다(F-04-17 2차 D11).
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type ReactNode } from 'react';
 import { resolvePreviewState, StateSwitcher } from '@peaket/ds/Preview';
 import { useLayout } from './lib/layout';
@@ -76,8 +77,9 @@ export function App() {
             </p>
           }
         >
-          <View state={state} close={close} source={source} body={openedBody(files.opened)} />
+          <View state={state} close={close} source={source} showBoard={files.opened === null} />
         </Suspense>
+        {openedBody(files.opened)}
         {/* [파일 불러오기]가 여는 고르기 창. .arrow 하나만 고르게 하지만 거름일 뿐이고 막는 것은 loadScenarioFile이다(정본 §4.2) */}
         <input ref={files.inputRef} type="file" accept=".arrow" hidden onChange={files.onFilePicked} />
       </div>
@@ -189,7 +191,7 @@ function useScenarioFile(state: string, search: string) {
   return { controls, opened, inputRef, onFilePicked };
 }
 
-/** 불러온 파일이 있으면 보드 본문 대신 그린다. 재생 화면을 받는 동안에도 머리는 남긴다 */
+/** 불러온 파일이 있으면 보드 본문 대신 머리 아래에 그린다. 재생 화면을 받는 동안에도 머리는 남긴다 */
 function openedBody(opened: OpenedFile | null): ReactNode {
   if (opened === null) return undefined;
   if (opened.kind === 'reject') return <FileRejectMain reason={opened.reason} />;

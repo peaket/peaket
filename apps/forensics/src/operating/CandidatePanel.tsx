@@ -1,6 +1,8 @@
 // F-04-18 후보 패널. 정본: docs/features/forensic-replay.md §2.1~§2.3, d5 §7.17.
 // 합성은 산점도, 연구는 한 축 분포, 조사는 단계별 기준선을 그리고, 같은 모델에서 표를 만든다.
-import { useMemo, useState } from 'react';
+// F-04-17 2차(정본 §2.1 '연결의 뜻'): 고르기는 영역·구간·칸을 값으로 들고, 조건(교차 필터 + 타임라인 구간)이 바뀌면 같은 고르기로 세션을 다시 센다.
+// 고른 세션과 그 좌석은 효과에서 재생 화면에 올린다(그리는 도중에 부모 상태를 바꾸지 않는다). 패널이 떨어지면 고르기와 점등을 지운다.
+import { useEffect, useMemo, useState } from 'react';
 import type { EventColumns, ForensicSource } from '../lib/forensics/events.ts';
 import {
   candidateNotice,
@@ -11,19 +13,17 @@ import {
   panelSections,
   precisionNotice,
   seatsOfSessions,
-  selectPoints,
   selectionStats,
-  sessionPoints,
-  type PointBounds,
   type SelectionStats,
 } from '../lib/replay/candidate.ts';
 import { selectionMask, type ReplayFilter } from '../lib/replay/crossfilter.ts';
+import { selectedSessions, type CandidateSelection } from '../lib/replay/linking.ts';
 import type { ReplayBounds } from '../lib/replay/session.ts';
 import { DistributionPlot } from './DistributionPlot';
 import { ReplayTable } from './ReplayTable';
 import { ScatterPlot } from './ScatterPlot';
 import { StepBaseline } from './StepBaseline';
-import { useCandidateWorker } from './useCandidateWorker';
+import { useCandidateWorker, type CandidateWorkerHost } from './useCandidateWorker';
 
 export function CandidatePanel({
   columns,
@@ -31,14 +31,21 @@ export function CandidatePanel({
   source,
   bounds,
   filter,
+  worker,
   onHighlight,
+  onSelectSessions,
 }: {
   columns: EventColumns;
   keep: Uint8Array;
   source: ForensicSource;
   bounds: ReplayBounds;
+  /** 교차 필터 + 타임라인 구간 조건(정본 §2.1). 후보 패널은 자기 고르기로 점을 거르지 않는다 */
   filter?: ReplayFilter;
+  /** 재생 화면이 든 후보 Worker(패널이 다시 붙어도 같은 Worker를 쓴다) */
+  worker: CandidateWorkerHost;
   onHighlight: (seats: readonly number[]) => void;
+  /** 고른 세션(고르기가 없으면 null). 요약·타임라인 막대가 이 세션의 사건만 센다 */
+  onSelectSessions?: (sessions: ReadonlySet<number> | null) => void;
 }) {
   const sections = panelSections(source);
   const kind = candidatePanelKind(source);
@@ -50,19 +57,33 @@ export function CandidatePanel({
       ),
     [columns, keep, filter, bounds],
   );
-  const sessions = useMemo(() => sessionPoints(columns, candidateKeep), [columns, candidateKeep]);
-  const model = useCandidateWorker(columns, candidateKeep, source);
-  const [selection, setSelection] = useState<PointBounds | null>(null);
+  const model = useCandidateWorker(columns, candidateKeep, source, worker);
+  const [selection, setSelection] = useState<CandidateSelection | null>(null);
   const [showTable, setShowTable] = useState(true);
 
+  // 같은 고르기를 지금 조건의 점·keep으로 다시 센다
+  const chosen = useMemo(
+    () => (selection === null ? null : selectedSessions(selection, columns, candidateKeep, model.points)),
+    [selection, columns, candidateKeep, model.points],
+  );
   const stats: SelectionStats | null = useMemo(
-    () => (selection === null ? null : selectionStats(model.points, selection, model.totalBots)),
+    () => (selection?.kind === 'scatter' ? selectionStats(model.points, selection.bounds, model.totalBots) : null),
     [model, selection],
   );
 
-  const selectSessions = (list: readonly number[]): void => {
-    onHighlight(seatsOfSessions(columns, candidateKeep, new Set(list)));
-  };
+  useEffect(() => {
+    onHighlight(chosen === null ? [] : seatsOfSessions(columns, candidateKeep, chosen));
+    onSelectSessions?.(chosen);
+  }, [chosen, columns, candidateKeep, onHighlight, onSelectSessions]);
+
+  // 휴대폰처럼 후보 패널이 없는 크기로 바뀌면 후보 고르기와 그 점등을 지운다(정본 §2.1 '크기가 바뀌어도')
+  useEffect(
+    () => () => {
+      onHighlight([]);
+      onSelectSessions?.(null);
+    },
+    [onHighlight, onSelectSessions],
+  );
 
   const clear = (): void => {
     setSelection(null);
@@ -93,26 +114,17 @@ export function CandidatePanel({
         {sections.precision ? (
           <ScatterPlot
             points={model.points}
-            onSelect={(next) => {
-              setSelection(next);
-              if (next === null) onHighlight([]);
-              else selectSessions(selectPoints(model.points, next).map((point) => point.session));
-            }}
+            onSelect={(next) => setSelection(next === null ? null : { kind: 'scatter', bounds: next })}
           />
         ) : null}
         {sections.histogram && model.histogram !== null ? (
           <DistributionPlot
             histogram={model.histogram}
-            onSelect={(fromMs, toMs) => {
-              const chosen = sessions
-                .filter((session) => session.firstHoldMs >= fromMs && session.firstHoldMs < toMs)
-                .map((session) => session.session);
-              selectSessions(chosen);
-            }}
+            onSelect={(fromMs, toMs) => setSelection({ kind: 'distribution', fromMs, toMs })}
           />
         ) : null}
         {sections.baseline ? (
-          <StepBaseline columns={columns} keep={candidateKeep} onSelectSessions={selectSessions} />
+          <StepBaseline columns={columns} keep={candidateKeep} onSelectStage={(stage) => setSelection({ kind: 'baseline', stage })} />
         ) : null}
         {sections.precision ? (
           <p className="t-xs muted">가로: 입장 확정 → 첫 홀드 시도(ms, 로그 눈금) · 세로: 포인터 이동 엔트로피</p>

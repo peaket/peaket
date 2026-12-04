@@ -2,9 +2,11 @@
 // 정본: docs/features/forensic-replay.md §2.1·§3.5, d5 §7.17.
 // 교차 필터 차원은 정본 §2.1대로 구역·결과·사건 종류·봇 등급·네트워크 유형(합성만)·묶음(조사만)이다. 기기 묶음은 후보 패널의 '기기 묶음 목록'이라
 // 여기서 체크 상자로 그리지 않는다(F-04-17 D5: 파일마다 수만 개라 화면이 멈췄다). 비트마스크의 기기 묶음 차원(crossfilter.ts)은 그대로다.
+// F-04-17 2차(정본 §2.1 '연결의 뜻'·'배치'): '고른 범위 요약'은 교차 필터 + 타임라인 구간 조건으로 후보 패널이 고른 세션의 사건만 센다.
+// 휴대폰은 교차 필터 없이 요약만 보이므로 요약 칸을 ReplaySummary로 떼어 함께 쓴다. 체크 상자 값 목록과 조사 기준선은 버리지 않은 사건 전체로 센다.
 import { useMemo } from 'react';
 import { EVENT_KIND, RESULT, type EventColumns, type ForensicSource } from '../lib/forensics/events.ts';
-import { summarize, type ReplayFilter, type ReplaySummary } from '../lib/replay/crossfilter.ts';
+import { summarize, type ReplayFilter, type ReplaySummary as SummaryValues } from '../lib/replay/crossfilter.ts';
 import { baselineRows, stageBands, summaryRows, type BaselineRow, type TableRow } from '../lib/replay/table.ts';
 import { ReplayTable } from './ReplayTable';
 
@@ -64,18 +66,60 @@ function CheckGroup({
   );
 }
 
+/** 고른 범위 요약 칸. filter는 요약 조건(교차 필터 + 구간), keep은 고른 세션을 곱한 표시다 */
+export function ReplaySummary({
+  columns,
+  keep,
+  source,
+  filter,
+}: {
+  columns: EventColumns;
+  keep: Uint8Array;
+  source: ForensicSource;
+  filter: ReplayFilter;
+}) {
+  const summary: SummaryValues = useMemo(() => summarize(columns, keep, filter), [columns, keep, filter]);
+  const summaryTable: TableRow[] = useMemo(() => summaryRows(summary, source), [summary, source]);
+  return (
+    <section className="widget" aria-labelledby="fx-summary-h">
+      <div className="widget-head">
+        <h2 className="t-sm fw-b" id="fx-summary-h">
+          고른 범위 요약
+        </h2>
+      </div>
+      <div className="widget-body">
+        <ReplayTable
+          caption="고른 범위 요약(표로 보기)"
+          columns={[
+            { key: 'label', label: '항목', value: (row: TableRow) => row.label },
+            { key: 'value', label: '값', value: (row: TableRow) => row.value },
+          ]}
+          rows={summaryTable}
+        />
+      </div>
+    </section>
+  );
+}
+
 export function ReplayFilters({
   columns,
   keep,
   source,
   filter,
   onFilterChange,
+  summaryFilter,
+  summaryKeep,
 }: {
   columns: EventColumns;
   keep: Uint8Array;
   source: ForensicSource;
+  /** 교차 필터 패널 값(체크 상자) */
   filter: ReplayFilter;
   onFilterChange: (next: ReplayFilter) => void;
+  /** 요약 조건(교차 필터 + 타임라인 구간) */
+  summaryFilter: ReplayFilter;
+  /** 후보 패널이 고른 세션을 곱한 표시(고르기가 없으면 keep) */
+  summaryKeep: Uint8Array;
 }) {
   const sections = filter.sections ?? [];
   const results = filter.results ?? [];
@@ -86,8 +130,6 @@ export function ReplayFilters({
   // 단계별 시간 대 정상 기준선과 그 고정 문구(POL-046)는 조사 원천의 칸이다(정본 §2.1 후보 패널·고정 문구, F-04-17 D3)
   const investigation = source === 'INVESTIGATION';
 
-  const summary: ReplaySummary = useMemo(() => summarize(columns, keep, filter), [columns, keep, filter]);
-  const summaryTable: TableRow[] = useMemo(() => summaryRows(summary, source), [summary, source]);
   const baseline: BaselineRow[] = useMemo(
     () => (investigation ? baselineRows(stageBands(columns, keep, 0)) : []),
     [investigation, columns, keep],
@@ -141,23 +183,7 @@ export function ReplayFilters({
         </div>
       </section>
 
-      <section className="widget" aria-labelledby="fx-summary-h">
-        <div className="widget-head">
-          <h2 className="t-sm fw-b" id="fx-summary-h">
-            고른 범위 요약
-          </h2>
-        </div>
-        <div className="widget-body">
-          <ReplayTable
-            caption="고른 범위 요약(표로 보기)"
-            columns={[
-              { key: 'label', label: '항목', value: (row: TableRow) => row.label },
-              { key: 'value', label: '값', value: (row: TableRow) => row.value },
-            ]}
-            rows={summaryTable}
-          />
-        </div>
-      </section>
+      <ReplaySummary columns={columns} keep={summaryKeep} source={source} filter={summaryFilter} />
 
       {investigation ? (
         <section className="widget" aria-labelledby="fx-baseline-h">

@@ -1,5 +1,6 @@
 // F-04-17 좌석 리플레이. 정본: docs/features/forensic-replay.md §2.3·§3.4, d5 §7.17, d2 CMP-021 replay 변형.
 // 색과 무늬를 함께 쓰고, 같은 집계를 표로도 보인다. 실제 회차 좌석 배치는 파일에 없어 좌석 번호 격자로 그린다.
+// 표에는 상태별 좌석 수와 함께 지금 점등한 좌석 수('고른 영역 좌석')를 둔다(정본 §2.3, F-04-17 2차). 상태 행과 종류가 달라 표 바닥(tfoot)에 둔다.
 import { useEffect, useMemo, useRef } from 'react';
 import { SEAT_STATE } from '../lib/forensics/events.ts';
 import { formatOffset } from '../lib/replay/playback.ts';
@@ -145,6 +146,7 @@ export function SeatReplay({
             { key: 'count', label: '좌석 수', value: (row: { count: number }) => row.count.toLocaleString('ko-KR') },
           ]}
           rows={legend.map((item) => ({ label: item.label, count: counts[item.state] ?? 0 }))}
+          foot={[{ label: '고른 영역 좌석', count: highlighted.size }]}
         />
       </div>
     </section>

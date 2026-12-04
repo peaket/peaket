@@ -1,5 +1,6 @@
 // F-04-18 조사 원천 기준선(CMP-083). 정본: docs/features/forensic-replay.md §2.1, d5 §7.17.
 // 행은 묶음 계정 여정, 열은 판매 시작 → 대기열 진입 → 입장 확정 → 첫 홀드 → 결제 시도 → 판매다.
+// 칸을 누르면 그 단계를 올린다. 그 단계의 묶음 계정 세션은 후보 패널이 지금 조건으로 센다(F-04-17 2차, linking.ts selectedSessions).
 import { useEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import type { EventColumns } from '../lib/forensics/events.ts';
 import {
@@ -25,11 +26,11 @@ function yOf(value: number): number {
 export function StepBaseline({
   columns,
   keep,
-  onSelectSessions,
+  onSelectStage,
 }: {
   columns: EventColumns;
   keep: Uint8Array;
-  onSelectSessions: (sessions: readonly number[]) => void;
+  onSelectStage: (stage: StageName) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const memberSessions = useMemo(() => {
@@ -85,12 +86,7 @@ export function StepBaseline({
     const rect = event.currentTarget.getBoundingClientRect();
     const x = ((event.clientX - rect.left) / rect.width) * WIDTH;
     const index = Math.max(0, Math.min(STAGES.length - 1, Math.floor((x - LEFT) / COL_W)));
-    const stage = STAGES[index];
-    const sessions: number[] = [];
-    for (const journey of memberJourneys) {
-      if (stageDurations(journey)[stage] !== undefined) sessions.push(journey.session);
-    }
-    onSelectSessions(sessions);
+    onSelectStage(STAGES[index]);
   };
 
   return (

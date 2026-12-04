@@ -179,13 +179,16 @@ export function OverlaysT({ v, close }: { v: V; close?: () => void }) {
     <>
     {v.isReject ? (
       <>
-        <div className="banner banner-danger" role="alert" style={{ margin: "16px 20px 0" }}>
-          <i className="ic ic-alert-circle" aria-hidden="true" />
-          <div className="banner-body">
-            <span className="banner-title">이 파일은 열 수 없습니다(형식이 다릅니다)</span>
-            {v.spec.rejectReason}
+        {/* 띠도 본문 안에 둔다. 본문 바로가기(#main)가 갈 본문이 어느 상태에서나 하나 있다(정본 §2.3, F-04-17 2차 D12) */}
+        <main id="main" className="col">
+          <div className="banner banner-danger" role="alert" style={{ margin: "16px 20px 0" }}>
+            <i className="ic ic-alert-circle" aria-hidden="true" />
+            <div className="banner-body">
+              <span className="banner-title">이 파일은 열 수 없습니다(형식이 다릅니다)</span>
+              {v.spec.rejectReason}
+            </div>
           </div>
-        </div>
+        </main>
       </>
     ) : null}
     {v.isCopy ? (
