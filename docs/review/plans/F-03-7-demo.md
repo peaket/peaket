@@ -246,7 +246,22 @@
 
 ## 실패 확인
 
-(시험 담당이 채운다.)
+**시험 결과(실패 증명)** — 시험 담당, 기준 트리 `e23710439`(가지 `claude/wave-console-f45696`, 감독 결정 D-1~D-4를 채운 계획까지), 2026-12-04 23:03~23:23.
+
+- **바꾼 시험 파일**: `packages/platform/test/msk-iam.test.ts`(ST-T14 ④ 한 시험 더함, 기존 시험은 그대로), `tools/web-checks/console-commands/self-review-demo.spec.mjs`(새, T2-15 ①~③), `tools/web-checks/playwright.console-demo.config.mjs`(새), `tools/web-checks/package.json` scripts `console-demo` 한 줄.
+- **기존 시험과 D-1의 충돌**: 없다. 기존 ST-T14 시험이 거절을 단언하는 값은 `PEAKET_KAFKA_AUTH: 'plain'`(prod)뿐이고 `plaintext`를 거절한다고 단언한 줄은 없다. 값이 빈 demo 실패(`msk-iam.test.ts`의 '인증 값이 빠지면 평문으로 붙지 않고' 시험)는 정본 그대로라 고치지 않았다.
+- **플랫폼 단위 시험(실행함)**: `pnpm --filter @peaket/platform test test/msk-iam.test.ts` → 10개 가운데 실패 1, 통과 9. 실패는 새 `ST-T14 ④ demo는 PEAKET_KAFKA_AUTH=plaintext를 적어야만 평문이고 staging·prod의 plaintext는 시작 실패` 하나이고 까닭은 계획의 예상대로다: 첫 단언 `{ PEAKET_ENV: 'demo', PEAKET_KAFKA_AUTH: 'plaintext' }`에서 `PEAKET_KAFKA_AUTH는 msk-iam만 받는다: plaintext`(`msk-iam.ts:70`)로 던졌다. 기존 9개는 통과. `pnpm --filter @peaket/platform typecheck` 통과.
+  - ④가 보는 것: (1) local·ci·demo의 `plaintext` → `undefined`(평문). (2) staging·prod·production·qa와 환경 값 없음의 `plaintext` → 던짐(글에 `PEAKET_KAFKA_AUTH`). (3) 값이 없거나 빈 글자인 demo → 던짐(조용한 폴백 없음, M6). (4) 철자가 다른 `plain`·`PLAINTEXT`·`none`은 demo에서도 던짐(정확히 `plaintext`만). (5) demo의 `msk-iam` 갈래는 그대로(세션 이름 `ops-svc-demo`). (4)의 대문자 거절은 계획 표에 없던 덧단언이다. 기존 `msk-iam` 비교도 정확히 같은 글자만 받으므로 같은 규칙으로 두었다.
+- **무대 시험(실행함, Docker 잠금 `wave-console-F-03-7-demo-test` 23:07 잡음 → 23:23 놓음)**: 빌드는 `pnpm exec turbo run build --filter=@peaket/core-svc --filter=@peaket/ops-svc --filter=@peaket/identity-svc --filter=@peaket/bundle`(14개 성공)과 데모 콘솔 `PEAKET_CONSOLE_DEMO=1 PEAKET_OPS_API_ORIGIN=http://localhost:4280 pnpm --filter @peaket/console-host build`. `tools/web-checks`에서 `PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=wave-console-F-03-7-demo-test PEAKET_FIREFOX=system pnpm run console-demo` → 6개 가운데 실패 2, 건너뜀 4. Chromium·Firefox 모두 ①이 첫 단언 `데모 모드 ops-svc 무대가 아니다 — PEAKET_CONSOLE_STAGE_DEMO=1`(받은 `status.demo`가 `undefined`)에서 실패하고 ②③은 serial이라 돌지 않았다. 무대는 core를 켠 지금 모양(ops-svc `PEAKET_ENV=local`)으로 떴다. 두 엔진 모두 돌렸다(메모리 여유 약 5GB, 무대 하나를 두 엔진이 같이 씀). Firefox는 이 PC 사정으로 설치한 정식 Firefox(`PEAKET_FIREFOX=system`)다.
+- **민감도 덧확인(실행함, 저장소에 남기지 않음)**: 전제 단언 `status.demo` 한 줄만 뺀 임시 사본(`console-commands/zz-probe-…`, 갈무리는 작업 폴더 밖)을 Chromium으로 같은 무대에서 돌렸다. 화면 전제(데모 빌드 '데모 환경' 배지, 본인 카드의 '본인'·'열림' 배지, d5 데모 안내 글, 운영 이유 글 없음, '자기 점검(시연)으로 종결' 켜짐)는 모두 통과했고, 누르면 서버가 403 `access-finding-self-resolution`을 주어 ①의 200 단언에서 실패했다(받은 값 `[403, undefined, undefined]`). 계획 예상대로 운영 설정 서버가 막는 쪽이 이긴다(M1·M3을 가르는 단언이 실제로 읽힌다). 사본과 그 결과 폴더는 지웠다.
+- **시험을 쓰며 고친 것**: (가) 첫 덧확인에서 종결 도우미가 응답 상태와 상관없이 '종결' 배지를 기다려, 403인데도 배지 기다림 시간 초과로 실패했다(까닭이 안 보임). 그래서 200일 때만 배지를 기다리고 부르는 쪽이 상태·본문을 먼저 단언하게 고쳤다. (나) 기준 트리에서 드러난 콘솔 동작: 두 번째 덧확인에서 점검 상세를 고른 직후 콘솔 화면이 한 번 더 그려져(trace: 문서를 연 뒤 약 0.2초에 화면의 `/v1/ops/auth/sessions/me`와 점검 목록 GET이 다시 나감) 고른 상세가 '왼쪽 목록에서 건을 고르세요.'로 풀렸고, 사유 칸을 기다리다 시험 한도를 넘었다. 그래서 상세를 다루는 단계를 `onReview`(상세가 풀렸으면 목록에서 다시 고르고, 그 안의 단언을 짧은 한도로 다시 보는 `expect(...).toPass`)로 감쌌다. 고정 대기는 없다. 종결 단추는 '이미 종결 요청이 나갔으면 다시 누르지 않는다'로 한 번만 누르고, 나간 요청 수를 따로 단언한다. 이 다시 그리기가 왜 생기는지는 시험 담당이 가리지 않았다(콘솔 코드는 이 묶음 밖). 같은 꼴의 T2-13(`compliance-actions.spec.mjs`)도 같은 경합에 놓일 수 있다 — 감독 정리 목록 후보.
+- **계획과 다른 점**
+  1. ②의 '문서를 새로 읽어 다시 열기'는 `page.reload()` 대신 같은 주소로 다시 `goto`(목록 첫 GET 200까지 기다림)한다. 문서를 새로 읽는 뜻은 같고, 목록 응답을 기다릴 자리가 생긴다.
+  2. 사후조치는 화면 기본값(조치 없음)을 그대로 둔다(선택 상자의 접근 이름이 고른 값까지 품어 이름으로 찾기 어렵다).
+  3. ①에 픽스처의 처음 상태(열림·`self_review_demo=false`·`closed_by` 없음)와 응답 `closedAt` 꼴을 더 본다. 이상 건은 `on conflict` 없이 넣어 지난 실행의 무대를 잘못 다시 쓰면 넣는 데서 멈춘다.
+  4. 감사 기록은 `expect.poll`로 '정확히 하나'가 될 때까지 본 뒤 `recordType`·`recordId`·`payload.actorId`·`selfReviewDemo`·`demo`를 본다.
+- **정리**: 무대 컨테이너는 Playwright가 무대를 내릴 때 지워지지 않고 남았다(실행마다 `gate-f034-pg-<pid>`·`gate-f034-redis-<pid>` 둘, Windows에서 무대 프로세스를 강제로 끝내 정리 처리기가 돌지 않는 것으로 보인다). 무대는 모두 다섯 번 띄웠다(실패 증명 두 번 — 시험을 고친 앞뒤, 덧확인 세 번). 남은 것은 다음 실행의 `removeStaleContainers`(같은 접두사)나 손 `docker rm -f -v`로 지웠고, 끝에 남은 `gate-f034-*` 컨테이너·볼륨은 없다. 콘솔은 끝에 운영 빌드(`PEAKET_CONSOLE_DEMO` 없이)로 되돌렸다.
+- **구현 담당에게**: `status.demo` 칸과 데모 ops-svc가 생기면 ①~③이 실제로 종결·기록·감사를 읽는다. 시험이 기대는 무대 쪽 이름은 계획 §5.1의 공개 꼴(`PEAKET_CONSOLE_STAGE_DEMO=1`, `status.demo = { enabled, ready, opsEnv }`, `status.core`, `status.postgres.containerId`, `status.accounts.commander`)뿐이다.
 
 - **예상(코드 읽기, 실제 결과가 아니다)**:
   - 기준 트리의 `stage.mjs`는 `PEAKET_CONSOLE_STAGE_DEMO`를 읽지 않는다. 설정의 `webServer`는 core를 켠 지금 무대(ops-svc `PEAKET_ENV=local`)를 띄우고, `/stage/status`에 `demo` 칸이 없다. 그래서 T2-15 ①은 첫 단언 '데모 모드 ops-svc 무대가 아니다 — PEAKET_CONSOLE_STAGE_DEMO=1'에서 Chromium·Firefox 모두 실패하고, ②③은 serial이라 건너뛴다. 시험 담당은 데모 콘솔 빌드로 돌린다(그래도 서버 쪽 전제에서 먼저 멈춘다).
@@ -271,3 +286,4 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-console-F-03-7-demo-plan | claude-opus-5-5 | 2026-12-04T22:30+09:00 | 2026-12-04T23:01+09:00 |
+| test | claude-console-F-03-7-demo-test | claude-opus-5-5 | 2026-12-04T23:02+09:00 | 2026-12-04T23:25+09:00 |
