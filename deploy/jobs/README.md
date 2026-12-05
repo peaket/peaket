@@ -89,3 +89,14 @@ F-04-19의 후보 계산 스케줄러는 `ops-svc` 프로세스 안의 1시간 �
 - **첫 배포는 드라이런**(`PEAKET_ACCESS_LOG_PURGE_DRY_RUN: "true"`, 대상 수만 센다)이고, **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 서명된 ops-svc 이미지 다이제스트 고정 (2) Secrets Manager `peaket/ops-audit-purge/database-url`에 `ops_audit_purge_login` DSN(비밀번호는 출시 때 정한다) (3) `platform` → ops DB 네트워크 허용. 실제로 지우는 것은 드라이런 결과(`admin_data_access_purge_run.candidates`)를 본 뒤 값을 `"false"`로 바꾸는 별도 커밋이다.
 - 지표·경보: 상시 ops-svc 파드가 `admin_data_access_purge_run`을 읽어 `admin_data_access_purge_runs_total{result}`·`admin_data_access_purged_total`·`admin_data_access_purge_last_success_timestamp_seconds`를 낸다. 한 번이라도 성공한 뒤 26시간 넘게 성공이 없으면 SEV2, 실패 실행이 생기면 SEV2(`deploy/platform/observability/alerts/access-review.yaml`). 한 번도 돌지 않은 환경은 울리지 않으므로, 켠 뒤 첫 성공을 눈으로 확인한다.
 - 정적 시험: `node --test tools/ci/ops-275-t3.test.mjs`(⑥). DB 시험: `services/ops-svc/test-int/access-log-purge.int.test.ts`.
+
+# security-log-scan — WAF 로그·CloudTrail 보안 감사 스캔(F-09-6 T1, BOT-140)
+
+WAF 로그와 CloudTrail 이벤트를 읽어 창 안 건수를 Pushgateway 지표로 내는 CronJob 둘이다. 결정은 [ADR-0441](../../docs/adr/0441-security-log-detection-scan-and-cloudtrail-alerts.md)이고, 대응 절차는 [RB-42](../../docs/runbooks/RB-42.md)다.
+
+- 파일: `security-log-scan.yaml`(ServiceAccount `security-log-scan`, ConfigMap `security-audit-rules`, CronJob `waf-log-scan` 5분·`cloudtrail-audit-scan` 1분). 셋 다 `platform` 네임스페이스다.
+- 명령: ops-svc 이미지의 일회 진입점 `node --import @peaket/platform/telemetry/register dist/jobs/security-log-scan.js`(package.json `security-audit:scan`), `--source=waf|cloudtrail`·`--rules=/etc/peaket/security-audit/rules.json`·`--pushgateway=$(PEAKET_PUSHGATEWAY_URL)`. 끝 코드 0 성공(새 이벤트 0 포함), 1 읽기·밀기 실패, 2 설정·규칙 오류다.
+- WAF는 S3 로그만 읽고(ADR-0139 결정 8) CloudTrail은 `LookupEvents`로 계정의 기본 이벤트 기록(90일)만 읽는다. 결과는 Pushgateway 그룹 `job=security-audit`, `source=waf|cloudtrail`로 밀고, 경보 17개는 `deploy/platform/observability/alerts/security-audit.yaml`이 낸다.
+- 값: `PEAKET_WAF_LOG_BUCKET`·`PEAKET_WAF_LOG_PREFIX`·`PEAKET_WAF_LOG_REGION`·`PEAKET_CLOUDTRAIL_REGIONS`·`PEAKET_BREAK_GLASS_ROLE_ARN`·`PEAKET_PROTECTED_KMS_KEY_IDS`·`PEAKET_PROTECTED_BUCKET_NAMES`·`PEAKET_OPS_SECURITY_GROUP_IDS`·`PEAKET_PUSHGATEWAY_URL`. 계정 값은 저장소에 두지 않고 환경 값으로만 받는다. 빈 값이면 그 규칙만 꺼지고(`security_audit_rule_enabled=0`) 스캔은 계속 돈다.
+- **T4 전에는 두 CronJob 모두 `suspend: true`다.** 풀기 전에 할 일: (1) 서명된 ops-svc 이미지 다이제스트로 `image`를 고정한다. (2) WAF 로그 버킷·KMS 키 ARN과 CloudTrail 지역을 넣고 `infra/modules/security-audit`로 IAM 역할·Pod Identity를 만든다(`infra/stacks/staging/security-audit.tf`의 `enable_security_audit`·`enable_security_audit_pod_identity`). (3) Pushgateway를 배포하고 `PEAKET_PUSHGATEWAY_URL`을 실제 주소로 바꾼다. (4) 보호 KMS 키·버킷·ops 보안 그룹·비상 접근 역할 값을 넣는다. (5) 첫 실행 뒤 `security_audit_scan_last_success_timestamp_seconds`와 경보 발생을 눈으로 확인한다.
+- 정적 시험: `node --test tools/ci/f09-6-t1.test.mjs`(AWS·Docker 없이).

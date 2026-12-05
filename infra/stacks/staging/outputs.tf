@@ -97,3 +97,18 @@ output "notify_env" {
   description = "core-notify-sender 환경 값 파일에 옮길 PEAKET_NOTIFY_*·PEAKET_SES_* 여섯(var.enable_notify=false면 빈 map)"
   value       = try(module.notify_ses[0].notify_env, {})
 }
+
+output "security_audit_role_arn" {
+  description = "보안 감사 스캔이 Pod Identity로 맡는 IAM 역할 ARN(var.enable_security_audit=false면 null)"
+  value       = one(module.security_audit[*].role_arn)
+}
+
+output "security_audit_service_account" {
+  description = "보안 감사 스캔 CronJob의 서비스 계정 이름(var.enable_security_audit=false면 null)"
+  value       = one(module.security_audit[*].service_account)
+}
+
+output "security_audit_cloudtrail_regions" {
+  description = "CloudTrail LookupEvents를 읽는 지역 목록(var.enable_security_audit=false면 null)"
+  value       = one(module.security_audit[*].cloudtrail_regions)
+}

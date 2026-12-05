@@ -21,6 +21,7 @@
 | `cert-manager.tf` | Route 53 호스팅 영역 하나의 레코드만 바꾸는 IAM 역할, Pod Identity, Helm 릴리스 |
 | `karpenter.tf` | Karpenter 노드 IAM 역할·인스턴스 프로파일·EKS 접근 항목, 사설 서브넷·노드 보안 그룹의 `karpenter.sh/discovery` 태그(`var.enable_karpenter` 기본 false) |
 | `notify.tf` | F-06-6 알림 메일 발송 모듈 `infra/modules/notify-ses` 호출(SES identity·DKIM·MAIL FROM·DMARC, configuration set `peaket-notify`, KMS 암호화 SNS 결과 토픽·웹훅 구독, 발송 IAM·Pod Identity). `var.enable_notify` 기본 false(KMS 키 월 비용), 켜기는 [런북](../../../docs/runbooks/F-06-6-notify-providers.md) |
+| `security-audit.tf` | F-09-6 T1 보안 감사 스캔 IAM 역할·정책·Pod Identity 자리(`infra/modules/security-audit`). `var.enable_security_audit` 기본 false, WAF 로그 버킷 ARN은 F-09-4 T4가 만든 뒤 `terraform.tfvars`에만 적는다 |
 | `outputs.tf` | TTL 만료 시각, CloudFront 도메인, NLB 셋, MSK ARN, cert-manager 역할, Karpenter 노드 역할·discovery 태그, 알림 결과 토픽·발송 역할·`notify_env` |
 | `lock-policy.json` | 제공자 잠금 정책(테라폼 판·허용 호스트·대상 플랫폼·제공자 판) |
 | `.terraform.lock.hcl` | 잠금 파일. 아래 '잠금 파일' 참고 |

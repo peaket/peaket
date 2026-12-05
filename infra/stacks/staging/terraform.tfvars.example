@@ -30,3 +30,11 @@ notify_mail_from_domain         = "notify.staging.peaket.example"
 notify_mail_from_address        = "no-reply@notify.staging.peaket.example"
 notify_webhook_endpoint         = "https://partner-api.staging.peaket.example/v1/notify-webhooks/ses"
 notify_sandbox_recipient_emails = []
+
+# F-09-6 T1 WAF 로그·CloudTrail 보안 감사 스캔 IAM. 실제 버킷·추적·apply는 T4다.
+# WAF 로그 버킷 ARN과 KMS 키 ARN은 F-09-4 T4가 만든 뒤 terraform.tfvars에만 적는다.
+enable_security_audit              = false
+enable_security_audit_pod_identity = false
+security_audit_waf_log_bucket_arns = []
+security_audit_waf_log_kms_key_arns = []
+security_audit_cloudtrail_regions  = ["ap-northeast-2", "us-east-1"]

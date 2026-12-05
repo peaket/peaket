@@ -15,11 +15,13 @@
     "access-log:purge": "node --import @peaket/platform/telemetry/register dist/jobs/access-log-purge.js",
     "access-review:sweep": "node --import @peaket/platform/telemetry/register dist/jobs/access-review-sweep.js",
     "waf:expire": "node --import @peaket/platform/telemetry/register dist/jobs/waf-block-expirer.js",
+    "security-audit:scan": "node --import @peaket/platform/telemetry/register dist/jobs/security-log-scan.js",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@aws-sdk/client-cloudtrail": "3.1159.0",
     "@aws-sdk/client-kms": "3.1159.0",
     "@aws-sdk/client-s3": "3.1159.0",
     "@aws-sdk/client-wafv2": "3.1159.0",

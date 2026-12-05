@@ -146,3 +146,33 @@ variable "notify_sandbox_recipient_emails" {
   type        = list(string)
   default     = []
 }
+
+variable "enable_security_audit" {
+  description = "WAF 로그·CloudTrail 보안 감사 스캔 IAM 역할을 만들지. T4 전 기본 false(ADR-0441 결정 7)"
+  type        = bool
+  default     = false
+}
+
+variable "security_audit_waf_log_bucket_arns" {
+  description = "WAF 로그 S3 버킷 ARN 목록. F-09-4 T4가 만든 버킷을 넘긴다"
+  type        = list(string)
+  default     = []
+}
+
+variable "security_audit_waf_log_kms_key_arns" {
+  description = "WAF 로그 버킷의 SSE-KMS 키 ARN 목록. 비우면 복호화 권한을 만들지 않는다"
+  type        = list(string)
+  default     = []
+}
+
+variable "security_audit_cloudtrail_regions" {
+  description = "CloudTrail LookupEvents를 읽을 지역 목록"
+  type        = list(string)
+  default     = ["ap-northeast-2", "us-east-1"]
+}
+
+variable "enable_security_audit_pod_identity" {
+  description = "스캔 서비스 계정에 Pod Identity를 붙일지. EKS 클러스터와 서비스 계정이 준비된 T4에서 켠다"
+  type        = bool
+  default     = false
+}
