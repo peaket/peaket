@@ -1078,3 +1078,36 @@ test('BOT-161 decoy:false면 미끼 점검을 건너뛰고 대상만 본다(호�
   assert.equal(calls.length, 1);
   assert.ok(calls[0].includes('zap.json'));
 });
+
+// W4-CIFIX-1(2026-12-05): 이력 검사가 잡은 가짜 시험 값 여섯 건이 허용 목록에 경로·값 꼴로 들어가야 한다.
+// 값 글자를 그대로 적으면 이 시험 파일이 gitleaks에 다시 걸리므로 조각을 이어 만든다(위 DEMO_KEY와 같은 방식).
+const W4CI1_LEAKS = [
+  { path: 'services/ops-svc/test/compliance-extraction-wiring.test.ts', value: ['CANARY', 'GRPC', 'TOKEN', 'ct59'].join('-') },
+  { path: 'tools/local/e2e/f025-control-settings-topic.e2e.mjs', value: ['F025', 'KIND', 'PROBE'].join('_') },
+  { path: 'services/core-svc/test/push-crypto.test.ts', value: ['BTBZMqHH6r4Tts7J', '_aSIgg'].join('') },
+  { path: 'services/core-svc/test/notify-push-sms-fallback.test.ts', value: ['nt19', '16', 'api', 'secret'].join('-') },
+  { path: 'tools/local/notify-stage.test.mjs', value: ['BTBZMqHH6r4Tts7J', '_aSIgg'].join('') },
+  { path: 'tools/local/solapi-sim.test.mjs', value: ['test', 'api', 'secret', '0123456789abcdef'].join('-') },
+];
+/** gitleaks 허용 블록이 (규칙 generic-api-key, 경로, 값)을 푸는지: targetRules 없으면 모든 규칙, paths 있으면 경로 하나가 맞아야 하고(AND), regexes 하나가 값에 맞아야 한다 */
+const allowlistsClear = (blocks, path, value) =>
+  blocks.some((a) => {
+    const rules = a.targetRules ?? [];
+    if (rules.length > 0 && !rules.includes('generic-api-key')) return false;
+    if ((a.paths ?? []).length > 0 && !a.paths.some((p) => goRegex(p).test(path))) return false;
+    return (a.regexes ?? []).some((r) => goRegex(r).test(value));
+  });
+
+test('W4CI1 ① 2026-12-05 이력 누출 6건(가짜 시험 값)이 gitleaks.toml 허용 목록에 경로·값 꼴로 맞는다', () => {
+  const blocks = readGitleaksConfig(readFileSync(join(HERE, 'gitleaks.toml'), 'utf8')).allowlists;
+  for (const { path, value } of W4CI1_LEAKS) {
+    assert.ok(allowlistsClear(blocks, path, value), `허용 목록이 ${path}의 값(${value.length}자)을 풀지 않는다`);
+  }
+  // 좁힘: 같은 값이어도 시험 폴더·시험 파일이 아닌 경로에서는 시험 코드 블록이 풀면 안 된다(공개 상수 블록의 F025 값만 경로 없이 푼다)
+  const outside = 'services/core-svc/src/push-crypto.ts';
+  assert.ok(!allowlistsClear(blocks, outside, W4CI1_LEAKS[2].value), '시험이 아닌 경로의 같은 값까지 풀리면 안 된다');
+});
+
+test('W4CI1 ② 고친 설정도 gitleaksConfigProblems가 빈 목록이다', () => {
+  assert.deepEqual(gitleaksConfigProblems(readFileSync(join(HERE, 'gitleaks.toml'), 'utf8')), []);
+});

@@ -405,3 +405,29 @@ test('D-T8 ⑮ [보호] 기준이 0 채움이거나 없는 SHA면 N-1이 전체 
     assert.match(result.stderr, /0002_c\.sql/);
   }
 });
+
+test('W4CI1 ③ 기준선 예외가 있는 파일의 기존 규칙은 지나가고, 예외 표에 없는 새 파일의 같은 지적은 막는다', () => {
+  const root = migrationRoot({ '0000_a.sql': 'CREATE TABLE a (id int);', '0001_b.sql': 'CREATE TABLE b (id int);' });
+  mkdirSync(join(root, 'tools', 'ci'), { recursive: true });
+  writeFileSync(
+    join(root, 'tools', 'ci', 'squawk-exceptions.json'),
+    JSON.stringify({ 'services/core-svc/migrations/0000_a.sql': { rules: ['prefer-text-field'], reason: '기준선', expiresAt: '2027-06-30' } }),
+    'utf8',
+  );
+  const both = `
+console.error('services/core-svc/migrations/0000_a.sql:1: prefer-text-field: 위험 패턴');
+console.error('services/core-svc/migrations/0001_b.sql:1: prefer-text-field: 위험 패턴');
+process.exit(1);
+`;
+  const blocked = run(['squawk', '--root', root, '--base', 'HEAD', '--now', '2026-12-05', '--squawk', join(fakeSquawk(both), 'fake-squawk.mjs')]);
+  assert.equal(blocked.status, 1, blocked.stdout + blocked.stderr);
+  assert.match(blocked.stdout + blocked.stderr, /0001_b\.sql/);
+  assert.doesNotMatch(blocked.stdout + blocked.stderr, /0000_a\.sql:\d/);
+
+  const onlyOld = `
+console.error('services/core-svc/migrations/0000_a.sql:1: prefer-text-field: 위험 패턴');
+process.exit(1);
+`;
+  const ok = run(['squawk', '--root', root, '--base', 'HEAD', '--now', '2026-12-05', '--squawk', join(fakeSquawk(onlyOld), 'fake-squawk.mjs')]);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+});
