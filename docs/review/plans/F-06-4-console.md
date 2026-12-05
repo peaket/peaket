@@ -328,6 +328,16 @@ corepack pnpm --filter @peaket/console-host exec node --test src/pages/cs-approv
 
 **고친 뒤**: IR-01·IR-02를 구현 담당이 고치고(시험은 시험 담당이 보강), 이 리뷰가 다시 본 뒤 구현을 고정한다. 지금은 구현 고정 보류다. 기록·장부 커밋은 하지 않는다.
 
+#### 다시 보기(구현 `a4e25c4b0`, 2026-12-05)
+
+**재리뷰 판정: 통과 — IR-01·IR-02 닫힘, 구현 고정.**
+
+- **IR-01 닫힘**: `abuse-flag.ts`에 `approvalTargetOf(c)`가 있고 `ABUSE_FLAG`는 `caseId`, 남용 소명(`APPEAL`+`RESTRICTION`+담당 없음)은 `targetRef`, 그 밖은 `null`을 돌려준다. `ConnectedPage`는 `relatedApprovalOf(r.data, approvalTargetOf(c))`를 써서 남용 표시 승인 업무의 `targetRef`(건 ID)와 맞춘다. 새 시험은 helper 값을 보고, 배선 시험은 `approvalTargetOf(c)` 호출과 `c.targetRef` 직접 전달 부재를 본다.
+- **IR-02 닫힘**: `FLAG_GUIDE`에 '이 건은 확인 결과에 따라 시스템이 닫습니다.'가 들어가고 `AbuseFlagPanel`이 그 글을 그린다. 서버 그리기 시험이 문장 그대로를 본다.
+- **실행**: 일곱 파일 명령 **68/68 통과**, `pnpm --filter @peaket/console-host test` **724/724 통과**, `typecheck`·`pnpm lint` 통과, `python tools/doc-check/check_all.py` 오류 0(경고 13, 기존), `node tools/ci/roles-check.mjs --base origin/develop` 통과(묶음 1개·커밋 10개).
+- **시험 불변(구현 커밋)**: `6e0dd8640..a4e25c4b0`의 바뀐 파일은 제품 소스 둘뿐이다. 시험 보강 `327fc5c43`은 시험 리뷰 `6e0dd8640`이 고정했다.
+- Docker·kind·k6·브라우저·실제 네트워크는 쓰지 않았다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -339,5 +349,6 @@ corepack pnpm --filter @peaket/console-host exec node --test src/pages/cs-approv
 | impl | opencode-f064-console-impl | deepseek-v4.1-flash | 2026-12-05T22:40+09:00 | 2026-12-05T22:58+09:00 |
 | review | opencode-f064-console-impl-review | deepseek-v4.1-flash | 2026-12-05T22:58+09:00 | 2026-12-05T23:12+09:00 |
 | review | opencode-f064-console-test-review | deepseek-v4.1-flash | 2026-12-05T23:15+09:00 | 2026-12-05T23:25+09:00 |
+| review | opencode-f064-console-impl-review | deepseek-v4.1-flash | 2026-12-05T23:29+09:00 | 2026-12-05T23:38+09:00 |
 
 - 시험·리뷰·구현 담당은 커밋할 때 자기 줄을 실제 세션 ID·모델·시작·끝으로 더한다. 이 계획 커밋에는 `plan` 줄만 있다(검증·기록 담당 줄은 이 묶음에 두지 않는다).
