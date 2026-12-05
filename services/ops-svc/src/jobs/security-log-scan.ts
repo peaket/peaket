@@ -9,6 +9,7 @@ import { CloudTrailClient } from '@aws-sdk/client-cloudtrail';
 import { S3Client } from '@aws-sdk/client-s3';
 import { createExternalHttpClient } from '@peaket/platform';
 import {
+  AuditRulesError,
   CloudTrailLookupSource,
   CloudTrailSdkClient,
   PushgatewayWriter,
@@ -31,6 +32,28 @@ interface Options {
 }
 
 class UsageError extends Error {}
+
+/** 계획 §5.3: 규칙·설정 오류는 2, 읽기·밀기 실패는 1이다. AuditRulesError는 exitCode=2를 들고 온다. */
+function isConfigError(error: unknown): boolean {
+  if (error instanceof UsageError || error instanceof AuditRulesError) return true;
+  return typeof error === 'object' && error !== null && (error as { exitCode?: unknown }).exitCode === 2;
+}
+
+/** Pushgateway 주소를 parseOptions에서 먼저 검증해, 실행 중 TypeError가 끝 코드 1로 새지 않게 한다. */
+function parsePushgateway(value: string): string {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new UsageError('Pushgateway 주소가 URL이 아니다(http(s)://호스트:포트)');
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new UsageError('Pushgateway 주소는 http(s)여야 한다');
+  if (url.pathname !== '' && url.pathname !== '/') throw new UsageError('Pushgateway 주소에 경로를 넣을 수 없다(호스트:포트까지)');
+  if (url.search || url.hash || url.username || url.password) {
+    throw new UsageError('Pushgateway 주소에 쿼리·조각·인증 정보를 넣을 수 없다');
+  }
+  return value.replace(/\/+$/, '');
+}
 
 function parseOptions(argv: readonly string[], env: NodeJS.ProcessEnv): Options {
   let source = '';
@@ -58,9 +81,10 @@ function parseOptions(argv: readonly string[], env: NodeJS.ProcessEnv): Options 
   if (source !== 'waf' && source !== 'cloudtrail') throw new UsageError('--source는 waf 또는 cloudtrail이어야 한다');
   if (!rulesPath) throw new UsageError('--rules가 없다');
   if (!pushgateway) throw new UsageError('Pushgateway 주소가 없다(--pushgateway 또는 PEAKET_PUSHGATEWAY_URL)');
+  const checkedPushgateway = parsePushgateway(pushgateway);
   const nowMs = now ? Date.parse(now) : Date.now();
   if (!Number.isFinite(nowMs)) throw new UsageError(`--now를 시각으로 읽지 못했다: ${now}`);
-  return { source, rulesPath, pushgateway, nowMs };
+  return { source, rulesPath, pushgateway: checkedPushgateway, nowMs };
 }
 
 function readRules(path: string, env: NodeJS.ProcessEnv): AuditRules {
@@ -75,7 +99,13 @@ function readRules(path: string, env: NodeJS.ProcessEnv): AuditRules {
 
 async function run(options: Options, env: NodeJS.ProcessEnv): Promise<number> {
   const rules = readRules(options.rulesPath, env);
-  const http = createExternalHttpClient({ provider: 'pushgateway', baseUrl: options.pushgateway, timeoutCapMs: 10_000 });
+  let http: ReturnType<typeof createExternalHttpClient>;
+  try {
+    http = createExternalHttpClient({ provider: 'pushgateway', baseUrl: options.pushgateway, timeoutCapMs: 10_000 });
+  } catch (error) {
+    // Pushgateway 주소·클라이언트 설정 오류는 실행 실패(1)가 아니라 설정 오류(2)다(계획 §5.3).
+    throw new UsageError(`Pushgateway 설정이 틀렸다: ${error instanceof Error ? error.message : 'unknown'}`);
+  }
   const writer = new PushgatewayWriter({
     baseUrl: options.pushgateway,
     // 공용 외부 호출 클라이언트를 쓴다(ASVS 15.3.2, V-T31 ③). 어댑터는 전체 URL을 만들고, 여기서 경로만 넘긴다.
@@ -92,7 +122,7 @@ async function run(options: Options, env: NodeJS.ProcessEnv): Promise<number> {
       return 2;
     }
     const prefix = env.PEAKET_WAF_LOG_PREFIX ?? '';
-    const region = env.PEAKET_WAF_LOG_REGION ?? 'ap-northeast-2';
+    const region = env.PEAKET_WAF_LOG_REGION || 'ap-northeast-2';
     const store = new S3WafLogStore({ client: new S3Client({ region }), bucket });
     const outcome = await scanWafLogs({
       source: new S3WafLogSource({ store, prefix }),
@@ -106,7 +136,12 @@ async function run(options: Options, env: NodeJS.ProcessEnv): Promise<number> {
     return 1;
   }
 
-  const regions = (env.PEAKET_CLOUDTRAIL_REGIONS ?? 'ap-northeast-2,us-east-1')
+  const regionsText = env.PEAKET_CLOUDTRAIL_REGIONS;
+  if (!regionsText) {
+    log('error', {}, 'PEAKET_CLOUDTRAIL_REGIONS가 없다');
+    return 2;
+  }
+  const regions = regionsText
     .split(',')
     .map((region) => region.trim())
     .filter((region) => region.length > 0);
@@ -140,9 +175,18 @@ async function main(): Promise<number> {
   try {
     return await run(options, process.env);
   } catch (error) {
-    log('error', { err: error instanceof Error ? error.name : 'unknown' }, '보안 감사 스캔이 실패했다');
-    if (error instanceof UsageError) return 2;
-    return 1;
+    // 계획 §5.3: 규칙·설정 오류는 2, 그 밖의 읽기·밀기 실패는 1이다.
+    // 설정 오류의 까닭은 규칙 id·환경 값 이름·파일 경로뿐이라 로그에 남긴다. 실행 오류는 이름만 남긴다.
+    const config = isConfigError(error);
+    const reason = config
+      ? error instanceof Error
+        ? error.message
+        : '설정 오류'
+      : error instanceof Error
+        ? error.name
+        : 'unknown';
+    log('error', { err: reason }, config ? '보안 감사 스캔 설정·규칙이 틀렸다' : '보안 감사 스캔이 실패했다');
+    return config ? 2 : 1;
   }
 }
 

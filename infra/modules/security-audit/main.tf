@@ -21,41 +21,54 @@ resource "aws_iam_role" "security_audit" {
   tags               = var.tags
 }
 
+data "aws_iam_policy_document" "security_audit" {
+  # 목록이 비면 그 권한 문장 자체를 만들지 않는다. IAM 신원 정책의 Resource는 빈 목록이면
+  # MalformedPolicyDocument가 되므로, 빈 S3·KMS 문장을 넣지 않고 LookupEvents 문장만 남긴다.
+  dynamic "statement" {
+    for_each = length(var.waf_log_bucket_arns) > 0 ? [1] : []
+    content {
+      effect    = "Allow"
+      actions   = ["s3:ListBucket"]
+      resources = var.waf_log_bucket_arns
+    }
+  }
+
+  dynamic "statement" {
+    for_each = length(var.waf_log_bucket_arns) > 0 ? [1] : []
+    content {
+      effect    = "Allow"
+      actions   = ["s3:GetObject"]
+      resources = [for arn in var.waf_log_bucket_arns : "${arn}/*"]
+    }
+  }
+
+  statement {
+    # LookupEvents는 자원 단위 권한을 받지 않는다. aws:RequestedRegion으로 설정한 지역만 읽는다.
+    effect    = "Allow"
+    actions   = ["cloudtrail:LookupEvents"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = var.cloudtrail_regions
+    }
+  }
+
+  dynamic "statement" {
+    for_each = length(var.waf_log_kms_key_arns) > 0 ? [1] : []
+    content {
+      effect    = "Allow"
+      actions   = ["kms:Decrypt"]
+      resources = var.waf_log_kms_key_arns
+    }
+  }
+}
+
 resource "aws_iam_policy" "security_audit" {
   name        = "${var.name_prefix}-security-audit"
   description = "Read WAF logs in S3, look up CloudTrail events, decrypt with the WAF log key only"
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Effect   = "Allow"
-        Action   = ["s3:ListBucket"]
-        Resource = var.waf_log_bucket_arns
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["s3:GetObject"]
-        Resource = [for arn in var.waf_log_bucket_arns : "${arn}/*"]
-      },
-      {
-        # LookupEvents는 자원 단위 권한을 받지 않는다. aws:RequestedRegion으로 설정한 지역만 읽는다.
-        Effect   = "Allow"
-        Action   = ["cloudtrail:LookupEvents"]
-        Resource = "*"
-        Condition = {
-          StringEquals = {
-            "aws:RequestedRegion" = var.cloudtrail_regions
-          }
-        }
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["kms:Decrypt"]
-        Resource = var.waf_log_kms_key_arns
-      },
-    ]
-  })
-  tags = var.tags
+  policy      = data.aws_iam_policy_document.security_audit.json
+  tags        = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "security_audit" {

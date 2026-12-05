@@ -4,13 +4,13 @@ variable "name_prefix" {
 }
 
 variable "waf_log_bucket_arns" {
-  description = "WAF 로그를 읽을 S3 버킷 ARN 목록. 비우면 버킷 권한을 만들지 않는다(F-09-4 T4가 값을 넘긴다)"
+  description = "WAF 로그를 읽을 S3 버킷 ARN 목록. 비우면 S3 권한 문장을 만들지 않고 CloudTrail 문장만 남긴다(F-09-4 T4가 값을 넘긴다)"
   type        = list(string)
   default     = []
 }
 
 variable "waf_log_kms_key_arns" {
-  description = "WAF 로그 버킷의 SSE-KMS 키 ARN 목록. 비우면 복호화 권한을 만들지 않는다"
+  description = "WAF 로그 버킷의 SSE-KMS 키 ARN 목록. 비우면 KMS 복호화 문장을 만들지 않는다(SSE-S3 버킷은 이 권한이 필요 없다)"
   type        = list(string)
   default     = []
 }
