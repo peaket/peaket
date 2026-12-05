@@ -110,6 +110,16 @@ spec:
 - **실패 확인**: 구현 파일 없는 임시 트리에서 `prom-rules` 10/11 통과·1건 막힘, `alert-check` 평가 간격 막힘, `alert-rules` 8/9 통과·1건 실패를 재현했다. 계획 §5와 일치한다.
 - **비차단 참고(후속 정리)**: 리더 시험에 `eval_time: 30s` 빈 결과를 더하면 `for: 0m` 구현을 동적 시험만으로도 막을 수 있고, 파티션 시험은 `eval_time: 0s`/15초를 더하면 `for: 30s`를 막을 수 있다. `description`의 조건 문구(5초·1분·3일·0개·RB-39)를 정적 시험에 더하면 회귀 방지가 강해진다. 지금은 정적 시험이 `for`를 정확히 대조해 전체 게이트는 막는다.
 
+## 시험 결과
+
+구현 담당 `opencode-f0111-outbox-impl`, 2026-12-05. 구현 파일은 `deploy/platform/observability/alerts/outbox.yaml` 하나이고, 시험 파일은 고치지 않았다.
+
+- `node tools/ci/prom-rules.mjs test`: 시험 파일 11개 통과(prom/prometheus:v3.14.0).
+- `node --test tools/ci/alert-rules.test.mjs`: 9/9 통과(새 OPS-140 정적 시험 포함).
+- `node tools/ci/alert-check.mjs`: 규칙 16파일·묶음 29개·경보 94개, 시험 11개 통과.
+- `node --test tools/ci/alert-check.test.mjs`: 12/12 통과.
+- `git diff --check`: 깨끗함.
+
 ## 6. 게이트
 
 - `node tools/ci/prom-rules.mjs test`

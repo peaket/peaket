@@ -1,0 +1,72 @@
+# OPS-140 Outbox 경보 규칙(F-01-11-outbox).
+# 정본: docs/observability.md §5 'Outbox 릴레이·정리 신호'(239~240·486행), ADR-0116, docs/runbooks/RB-39.md.
+# 평가 간격 30초(§4 '그 밖의 규칙 평가 간격'). 규칙 시험: deploy/platform/observability/test/outbox.test.yaml,
+# 정적 시험: tools/ci/alert-rules.test.mjs.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: outbox
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    - name: outbox
+      interval: 30s
+      rules:
+        - alert: outbox_relay_lag_high
+          # 가장 오래 기다린 보내지 않은 행의 나이가 5초 [가정]를 1분 넘게 넘는다. 두 복제가 5초마다 재므로 service별 최댓값을 본다.
+          expr: max by (service) (outbox_relay_lag_seconds) > 5
+          for: 1m
+          labels:
+            severity: sev2
+            kind: cause
+            dependency: outbox-relay
+          annotations:
+            summary: 'Outbox 릴레이 {{ $labels.service }}의 가장 오래된 보내지 않은 행이 5초를 넘었다'
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-39.md
+            dashboard_url: /d/peaket-observability-pipeline
+            description: '가장 오래 기다린 보내지 않은 행의 나이(outbox_relay_lag_seconds)가 5초 [가정]를 1분 넘게 넘었다. RB-39 ①~②로 리더·Kafka·DB 잠금을 가른다.'
+
+        - alert: outbox_relay_no_leader
+          # service별 리더 합이 0인 채 1분이거나, 지표가 아예 없을 때다(정본: 지표가 없으면 리더 없음).
+          expr: |
+            sum by (service) (outbox_relay_is_leader) == 0
+            or
+            label_replace(absent(outbox_relay_is_leader), "service", "unknown", "", "")
+          for: 1m
+          labels:
+            severity: sev2
+            kind: cause
+            dependency: outbox-relay
+          annotations:
+            summary: 'Outbox 릴레이 {{ $labels.service }}에 리더가 1분 넘게 없다'
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-39.md
+            dashboard_url: /d/peaket-observability-pipeline
+            description: 'outbox_relay_is_leader의 service별 합이 0인 채 1분이거나 지표가 없다. RB-39 ①로 그 서비스의 파드를 지워 대기 복제가 Lease를 이어받게 한다.'
+
+        - alert: outbox_partitions_ahead_low
+          # 내일부터 이어서 미리 만든 Outbox 일 파티션이 3 [가정]보다 적다. 복제마다 같은 값을 내므로 service별 최솟값을 본다.
+          expr: min by (service) (outbox_partitions_ahead_days) < 3
+          for: 0m
+          labels:
+            severity: sev2
+            kind: hygiene
+          annotations:
+            summary: 'Outbox 일 파티션을 미리 만든 날이 3일보다 적다({{ $labels.service }}: {{ $value }}일)'
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-39.md
+            dashboard_url: /d/peaket-observability-pipeline
+            description: 'outbox_partitions_ahead_days가 3 [가정]보다 적다. 정비 잡이 돌지 않았거나 다음 날 파티션을 만들지 못했다. 정비 잡을 한 번 돌린 뒤 두 지표를 본다.'
+
+        - alert: outbox_partitions_overdue
+          # 지울 날에서 하루 더 지나도 남은 Outbox 파티션 수가 0보다 크다. 보내지 않은 행에 막혔거나 정비 잡이 돌지 않았다.
+          expr: max by (service) (outbox_partitions_overdue) > 0
+          for: 0m
+          labels:
+            severity: sev2
+            kind: hygiene
+          annotations:
+            summary: '지울 날이 지난 Outbox 일 파티션이 남아 있다({{ $labels.service }}: {{ $value }}개)'
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-39.md
+            dashboard_url: /d/peaket-observability-pipeline
+            description: 'outbox_partitions_overdue가 0보다 크다. 보내지 않은 행에 막혔거나 정비 잡이 돌지 않았다. RB-39 ③대로 그 파티션 지우기를 미룬다.'
