@@ -471,7 +471,7 @@ export function withDecisionIds(
 
 - **리뷰 담당**: `opencode-f0421-dec-review`(deepseek-v4.1-flash), 2026-12-06T01:45+09:00. 시험 커밋 `6dfdc5084`를 계획, `docs/api/guidelines.md` §4·§12, `docs/features/analytics.md` §10.3, `docs/data.md` `decision_record`와 대조했다.
 - **명령 결과**: ops-svc 시험 3파일 **15/15 실패**, 계약 시험 **4/4 실패**, gateway **18/19 통과(1 실패)**, doc-check **오류 0·경고 13**, typecheck **11 tasks 성공**. 15·4·1 실패는 모두 모듈·경로·계약 칸이 없어서 난 것이고, 시험 자체의 잘못된 단언 때문에 난 실패는 아니다(다만 아래 RV-01·RV-02는 구현이 생기면 드러날 시험 결함이다).
-- **판정**: **고침 필요 — 시험 고정 보류.** 아래 5건을 고친 뒤 이 절만 다시 본다.
+- **판정**: **통과 — RV-01~05 닫힘, 시험 고정.** 1차 지적은 아래 표에 기록으로 남기고, 재리뷰에서 고침을 확인했다.
 
 | 번호 | 정도 | 영역 | 위치 | 문제 | 근거 | 고칠 것 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -483,20 +483,33 @@ export function withDecisionIds(
 
 #### RV-01~05 고침
 
-- 위 리뷰 판정은 `6dfdc5084` 시점 기록이다. 이 고침 커밋에서 아래처럼 반영했고, 최종 판정은 시험 리뷰 재확인에서 한다.
+- 위 리뷰 판정은 `6dfdc5084` 시점 기록이다. 이 고침 커밋에서 아래처럼 반영했고, 최종 판정은 아래 재리뷰에서 **통과**로 확인했다.
 - **RV-01**: `MemoryDecisionStore`를 상속한 시험 전용 `HeldStore`가 `super.create`를 먼저 부른 뒤 반환 약속을 게이트로 붙잡는다. 같은 키·같은 지문의 둘째 요청은 409 `idempotency-request-in-progress`, 다른 지문의 둘째 요청은 422 `idempotency-key-reused`로 분리했다. `Promise.allSettled` 하나로 '처리 중'을 만들지 않는다.
 - **RV-02**: 저장소 시험의 시계를 1ms씩 앞으로 밀어 `createdA` 세 건의 `decidedAtMs`를 다르게 만들고, `decisionIdFor`가 가장 최근 시각의 기록을 주는지만 본다. `decisionIdFor`에 id tie-break를 요구하지 않는다.
 - **RV-03**: `triggerProblemOf(verdict)` 순수 함수를 계획 §3.2에 더하고, 도메인 시험이 `DEFERRED`→409, `TRIGGERED`·`NOT_TRIGGERED`→`null`, `undefined`→422를 실제로 통과한다. 원천이 던진 503 경계는 HTTP 시험이 본다.
 - **RV-04**: HTTP 시험의 손수 만든 `trigger`를 `this`를 쓰지 않는 클로저 fake로 바꾸고 지역 포트 타입에 고정했다. `FallbackStore`도 기준 트리 전용 클로저 fake로 바꿨다. 계획 §3.5에 `MemoryDecisionTriggerSource(seeds, { fail })` 생성자와 키 모양을 적고, 도메인 시험에 씨앗·없음·`fail` 계약 시험을 더했다.
 - **RV-05**: `generated-schemas.test.ts`에 `DecisionRecord`·`DecisionRecordInput`의 `version`·필수 칸 parse 시험을 더했다. HTTP 시험은 `quiet()` 대신 캡처 스트림을 쓰고 `summary`·`decision` 원문이 로그에 없음을 단언한다.
 
+#### 재리뷰(2026-12-06T02:01~02:06+09:00)
+
+- **판정**: **통과 — RV-01~05 닫힘, 시험 고정.** 고침 커밋 `679796951`을 다시 읽고 같은 명령을 다시 돌렸다.
+- **RV-01 닫힘**: `HeldStore`가 `super.create`를 먼저 부른 뒤 반환 약속을 붙잡아 in-flight를 만든다. 같은 키·같은 지문은 409 `idempotency-request-in-progress`, 같은 키·다른 지문은 422 `idempotency-key-reused`로 나뉜다. 계획 §3.5가 `create`의 in-flight 표시를 요구하므로 이 장벽은 구현 계약과 맞는다.
+- **RV-02 닫힘**: 저장소 시계를 1ms씩 밀어 `createdA` 세 건의 `decidedAtMs`가 다르고, `decisionIdFor`는 가장 최근 시각의 기록만 단언한다. id tie-break 의존이 없다.
+- **RV-03 닫힘**: `triggerProblemOf`가 `DEFERRED`→409 `trigger-deferred`, `TRIGGERED`·`NOT_TRIGGERED`→null, `undefined`→422 `decision-rule-unknown`을 실제로 통과한다. 원천 던짐 503은 HTTP 시험이 본다. 메모리 계기 원천의 씨앗·없는 규칙·`fail` 계약 시험도 더해졌다.
+- **RV-04 닫힘**: HTTP 시험의 `triggerSource`·`fallbackStore`가 `this` 없는 클로저이고 지역 포트 타입에 묶인다. 메모리 계기 원천 생성자·씨앗 키·`fail`이 계획 §3.5에 적혔다.
+- **RV-05 닫힘**: 생성 Zod의 `version`·필수 칸 parse 시험이 생겼고, HTTP 시험은 캡처 스트림으로 `summary`·`decision` 원문이 로그에 없음을 단언한다.
+- **재실행 결과**: ops-svc 3파일 **16/16 실패**, 계약 시험 **5/5 실패**(계약 4·생성 Zod 1), `generated-up-to-date` 통과, gateway **18/19 통과(1 실패)**, doc-check **오류 0·경고 13**, typecheck **11 tasks 성공**. 합계 **22 failed**는 모두 `decisions` 모듈·경로·계약 칸·생성 라우트가 없어서 난 실패이고, 시험 결함으로 인한 실패는 0이다.
+- **범위 확인**: `6dfdc5084..679796951`은 계획 파일과 시험 4개만 바꾼다. 제품 코드·openapi·생성물·gateway 생성물은 바뀌지 않았고, 고침 커밋에도 `Batch-Grade` 트레일러가 없다. 시험 이름·ID와 `Role: test` 트레일러도 확인했다.
+- **Docker**: `decision-record.int.test.ts`는 이번에도 실행하지 않았다(Docker 없음). 구현 뒤 게이트에서 실행한다. 이번 재리뷰도 Docker·kind·k6를 돌리지 않았다.
+- **고정**: 시험은 고정됐다. 구현 담당은 시험 파일을 고치지 못하고, 시험이 정본과 어긋나 보이면 `시험 이의`로 멈춘다.
+
 #### 확인했으나 문제 없음
 
 - 계약 시험은 openapi YAML을 직접 읽고, 단건 GET·강한 ETag·`version`·필수 칸·`minProperties`·409/422 이름을 단언한다. 기준 트리에서 단건 GET 없음, `version` 없음, `minProperties` 없음, POST 201 ETag 없음으로 각각 실패했다.
-- 15개(도메인 6·저장소 4·HTTP 5)는 `decisions` 모듈/경로가 없어, 4개는 계약 칸이 없어, 1개는 생성 gw-ops GET 규칙이 없어 실패했다. 시험 이름·ID(F-04-21, A-T15, OPS-250)와 `Batch-Grade` 트레일러 없음도 확인했다.
+- 16개(도메인 7·저장소 4·HTTP 5)는 `decisions` 모듈/경로가 없어, 5개는 계약·생성 Zod 칸이 없어(계약 4·생성 Zod 1), 1개는 생성 gw-ops GET 규칙이 없어 실패했다. 시험 이름·ID(F-04-21, A-T15, OPS-250)와 `Batch-Grade` 트레일러 없음도 확인했다.
 - 409 trigger-deferred·422 decision-rule-unknown·409 decision-update-not-applicable·412/428, `ETag`·`Location`·`no-store`, 멱등 재생/다른 본문, 닫힌 본문의 정의 밖 칸, 목록 필터/커서, `awaitingForEvent`, version 낙관적 잠금은 HTTP·저장소 시험에 있다.
 - `services/ops-svc/test-int/decision-record.int.test.ts`는 썼지만 이 커밋에서 실행하지 않았다(Docker 없음). `beforeAll`이 모듈을 무조건 import하므로 구현 전 Docker에서 돌리면 명시 단언 전에 `ERR_MODULE_NOT_FOUND`로 실패한다. 게이트(구현 뒤)에서 실행하고, 그때 파일 머리 주석의 '동적 import 단언' 문구를 실제와 맞춘다. 이번 리뷰는 Docker·kind·k6를 실행하지 않았다.
-- 리뷰 담당은 시험·제품 코드·계약·생성물을 고치지 않았다. 이 절만 고쳤고, 담당 표의 `review` 줄은 고침 뒤 최종 리뷰에서 더한다.
+- 리뷰 담당은 시험·제품 코드·계약·생성물을 고치지 않았다. 이 절만 고쳤고, 담당 표의 `review` 줄은 아래에 더했다.
 
 ## 담당 표
 
@@ -504,6 +517,7 @@ export function withDecisionIds(
 | --- | --- | --- | --- | --- |
 | plan | opencode-f0421-dec-plan | deepseek-v4.1-flash | 2026-12-06T01:05+09:00 | 2026-12-06T01:45+09:00 |
 | test | opencode-f0421-dec-test | deepseek-v4.1-flash | 2026-12-06T01:45+09:00 | 2026-12-06T02:00+09:00 |
+| review | opencode-f0421-dec-review | deepseek-v4.1-flash | 2026-12-06T02:01+09:00 | 2026-12-06T02:06+09:00 |
 
 - 시각은 계획 시점의 예정이고 실제 작업 시각과 분 단위에서 다를 수 있다. 기록 담당은 실제 시각으로 표를 고친다.
 - B등급이라 `review` 줄은 시험 리뷰다. 구현 담당은 고정된 시험을 고치지 못하고, 시험이 정본과 어긋나 보이면 `시험 이의`로 멈춘다(`docs/architecture.md` §8.6 3).
