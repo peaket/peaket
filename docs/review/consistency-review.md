@@ -955,6 +955,7 @@
 | R-905 | CodeQL이 Solapi 웹훅 키 유도의 SHA-1을 막고 dependencies가 tar 7.5.24 높음 18건으로 빨갛다 | provider-webhook.ts·config.ts·demo-objects·notify-stage·vuln-exceptions.json·notify §4.9.3·ASVS·런북 | 소유자 결정 OPEN[60] (나)·OPEN[61] (가) | 통과 |
 | R-906 | contract-check가 v0.2.0 뒤 기록하지 않은 OpenAPI 깨짐 27건으로 빨갛다 | docs/api/breaking/openapi-ignore.txt, docs/api/guidelines.md | 소유자 승인 예외(OPEN[62] (가))·x-extensible-enum 규칙 | 통과 |
 | R-907 | F-02-5의 목표 안 남은 몫인 kind `control.settings` 압축 토픽 확인이 메모리 부족으로 미실행이었다 | docs/BUILD_ORDER.md(F-02-5 행·OPS-300 꼬리), docs/release/v1-scope.md, docs/review/measurements/F-02-5-close-kind.md, docs/review/plans/F-02-5-close.md | 전용 kind 클러스터에서 고정 시험 F025-KIND ①②를 틀린 토픽 실패 증명 뒤 2/2 통과시키고 F-02-5를 완료로, OPS-300은 F-09-8 몫이 남아 체크하지 않음 | 통과 |
+| R-911 | F-08-4-t1 — hybrid `late_root` 측정 정렬과 fifo 토큰 부족 재시도를 구현해 MSR-040 ⑨⑩ 시험 2개를 통과했다. 제품 `late_root` 판정·3초 여유는 그대로이고 실제 100k 측정은 T2다. | docs/BUILD_ORDER.md(F-08-4 꼬리), docs/PROGRESS.md, docs/review/plans/F-08-4-t1.md, docs/00-summary.md §4, docs/review/consistency-review.md | 시험 10/10·typecheck 52/52·lint·doc-check·roles-check 대조 | 결과 |
 
 ## 4. 숫자 일치표
 
