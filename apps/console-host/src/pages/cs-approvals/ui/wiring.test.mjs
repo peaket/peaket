@@ -23,10 +23,45 @@ const sliceFunction = (src, name) => {
   const next = rest.search(/\nexport (?:function|const|async function) /);
   return next < 0 ? src.slice(start) : src.slice(start, start + marker.length + next);
 };
+/** `const { a, b } = …` 목록에서 타입 표시와 alias를 걷어내고 이름만 더한다. */
+const addOpsNames = (names, list) => {
+  for (const raw of list.split(',')) {
+    const part = raw.trim();
+    if (!part || part.startsWith('type ')) continue;
+    const local = part.includes(' as ') ? part.split(' as ').pop().trim() : part;
+    if (/^\w+$/.test(local)) names.add(local);
+  }
+};
+/**
+ * `ConnectedPage`가 ops 생성 모듈에서 가져와 부르는 이름을 모은다. RV-07:
+ * `await ops()` 파괴 할당뿐 아니라 직접 `await import(...)`, 정적 named import, client 변수의 멤버 호출까지 읽는다.
+ * 이름 집합은 그대로 deepEqual로 비교하므로 새 호출이 늘면 실패한다.
+ */
+const opsCallsOf = (src) => {
+  const names = new Set();
+  const clients = new Set(['ops']);
+  for (const m of src.matchAll(/const \{([^}]+)\} = await ops\(\)/g)) addOpsNames(names, m[1]);
+  for (const m of src.matchAll(/const (\w+) = await ops\(\)/g)) clients.add(m[1]);
+  for (const m of src.matchAll(/const (\w+) = await import\('@peaket\/api-client\/endpoints\/ops'\)/g)) clients.add(m[1]);
+  for (const m of src.matchAll(/import \{([^}]+)\} from '@peaket\/api-client\/endpoints\/ops'/g)) addOpsNames(names, m[1]);
+  for (const client of clients) {
+    for (const m of src.matchAll(new RegExp(`const \\{([^}]+)\\} = ${client}\\b`, 'g'))) addOpsNames(names, m[1]);
+    for (const m of src.matchAll(new RegExp(`${client}\\.(\\w+)\\(`, 'g'))) names.add(m[1]);
+  }
+  return [...names].sort();
+};
 
-test('화면은 생성 호출 다섯과 세션 읽기만 쓰고 fetch를 만들지 않는다', () => {
-  const used = [...connected.matchAll(/const \{ (\w+) \} = await ops\(\)/g)].map((m) => m[1]).sort();
-  assert.deepEqual(used, ['createOpsApprovalRequestApproval', 'createOpsApprovalRequestRejection', 'createOpsApprovalRequestWithdrawal', 'getMyOpsAuthSession', 'getOpsApprovalRequest', 'listOpsApprovalRequests']);
+test('화면은 생성 호출 여섯과 세션 읽기만 쓰고 fetch를 만들지 않는다', () => {
+  const used = opsCallsOf(connected);
+  assert.deepEqual(used, [
+    'createOpsApprovalRequestApproval',
+    'createOpsApprovalRequestRejection',
+    'createOpsApprovalRequestWithdrawal',
+    'getMyOpsAuthSession',
+    'getOpsApprovalRequest',
+    'getOpsSettlementApprovalBrief',
+    'listOpsApprovalRequests',
+  ]);
   assert.match(connected, /const ops = \(\) => import\('@peaket\/api-client\/endpoints\/ops'\)/);
   assert.doesNotMatch(connected, /\bfetch\s*\(/);
   assert.doesNotMatch(connected, /XMLHttpRequest|EventSource|WebSocket/);
