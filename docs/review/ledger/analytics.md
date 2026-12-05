@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 15 | 126 | 0 | 0 | 0 | 0 | 1 | 29 | 22 | 193 |
-| 합계 | 15 | 126 | 0 | 0 | 0 | 0 | 1 | 29 | 22 | 193 |
+| B | 17 | 124 | 0 | 0 | 0 | 0 | 1 | 29 | 22 | 193 |
+| 합계 | 17 | 124 | 0 | 0 | 0 | 0 | 1 | 29 | 22 | 193 |
 
 ## docs/features/analytics.md
 
@@ -30,8 +30,8 @@
 | A-T17 | — | 적재 작업자가 중간 묶음 하나를 넣지 않고 커밋하게 하고(오류 주입)… | 커버리지 대조가 그 파티션의 빈 오프셋 구간을 찾아 마감을 보류한 뒤 다시 적재해 채운다. 끝 오프셋이 같아도 통과하지 않는다 | 빈칸 | B | — |
 | A-T18 | — | 데모 시계로 판매 기간 120일인 비매진 회차: 오픈 첫날과 R2(오픈… | F15가 날마다 쌓여 R3의 판매 대금이 회차 정산서와 0원 차이이고, 지표 7의 공연 전날 판매율이 정답(합성 데이터의 SOLD 좌석 수)과 같다. 동결된… | 빈칸 | B | — |
 | A-T19 | — | 로컬 S3(AWS 흉내 서버 moto)에서 회차 셋을 동결해 아카이브를… | 파일의 행 수와 SHA-256이 manifest와 같고, 뷰 `archive.<표>`로 읽은 값이 동결 전 골드 값과 같다. 다시 돌린 동결은 파일을 다시 쓰지… | 빈칸 | B | — |
-| A-T20 | ① | 데모 시계로 ① 온세일 윈도우가 끝나고 30분 [가정]이 지난다 ②… | ① R0 잠정 리포트가 생기고 결제·봇 지표에 '잠정'이 붙는다. | ID만 | B | 시험: data/tests_int/test_metrics_rules.py |
-| A-T20 | ② | 데모 시계로 ① 온세일 윈도우가 끝나고 30분 [가정]이 지난다 ②… | ② R1 리포트의 판매 좌석·판매 금액이 실시간 집계와 차이 0이고 결정 규칙 판정이 보인다. | ID만 | B | 시험: data/tests_int/test_metrics_rules.py |
+| A-T20 | ① | 데모 시계로 ① 온세일 윈도우가 끝나고 30분 [가정]이 지난다 ②… | ① R0 잠정 리포트가 생기고 결제·봇 지표에 '잠정'이 붙는다. | 자동 시험 | B | 시험: services/ops-svc/test/event-report-domain.test.ts |
+| A-T20 | ② | 데모 시계로 ① 온세일 윈도우가 끝나고 30분 [가정]이 지난다 ②… | ② R1 리포트의 판매 좌석·판매 금액이 실시간 집계와 차이 0이고 결정 규칙 판정이 보인다. | 자동 시험 | B | 시험: services/ops-svc/test/event-report-http.test.ts |
 | A-T20 | ③ | 데모 시계로 ① 온세일 윈도우가 끝나고 30분 [가정]이 지난다 ②… | ③ 그 지표의 규칙은 '판정 보류'이고, 그 지표를 계기로 한 결정 기록은 저장되지 않는다 | 자동 시험 | B | 시험: data/tests_int/test_metrics_rules.py |
 | A-T21 | — | 조사 칸이 모두 채워진 `QueueEntryRecord`·Purchas… | 브론즈·실버에 `journeyId`·`deviceRef`·`contactRef`·`paymentMethodRef`·`cardBin` 값이 0건이고 스키마 위반… | 자동 시험 | B | 시험: services/analytics-ingest/test-int/analytics-ingest.int.test.ts, services/analytics-ingest/test/ingest.test.ts |
 | A-T22 | — | `analytics-ingest`의 소비자 그룹으로… | 토픽 읽기는 ACL로 거절된다. `inv` 조회와 실버 조회는 모두 권한 거절이고 보안 이벤트로 기록된다. 적재 설정에 그 토픽이 없다 | 자동 시험 | B | 시험: services/analytics-ingest/test/ingest.test.ts |
@@ -63,7 +63,7 @@
 | v5.0.0-1.3.2 | — | L1 | `eval()` 같은 동적 코드 실행을 피하고, 불가피하면 사용자 입력을 실행 전에 정화한다. | ID만 | B | 다른 곳 시험: apps/partner/src/_pages/seatmap-editor/security.test.mjs (영역: 아직 코드가 없다) |
 | v5.0.0-1.3.3 | — | L2 | 위험할 수 있는 문맥에 넘기는 데이터는 그 문맥에 안전한 문자만 허용하고 너무 긴 입력을 자르는 등 미리 정화한다. | ID만 | B | 다른 곳 시험: services/core-svc/test/review-images.http.test.ts, services/core-svc/test/review-notice.http.test.ts 외 9곳 (영역:… |
 | v5.0.0-1.3.4 | — | L2 | 사용자가 준 SVG는 애플리케이션에 안전한 태그·속성만 담도록 검증하거나 정화한다(`script`·`foreignObject` 제외). | 해당 없음 | B | 해당 없음(사용자 SVG를 받지 않는다. 차트는 데이터로 그린다) |
-| v5.0.0-1.3.5 | — | L2 | 사용자가 넣은 Markdown·CSS·XSL·BBCode 같은 스크립트·표현식 템플릿 내용을 정화하거나 끈다. | ID만 | B | 다른 곳 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/seatmap-parse.test.ts 외 1곳 (영역:… |
+| v5.0.0-1.3.5 | — | L2 | 사용자가 넣은 Markdown·CSS·XSL·BBCode 같은 스크립트·표현식 템플릿 내용을 정화하거나 끈다. | ID만 | B | 다른 곳 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/seatmap-parse.test.ts 외 2곳 (영역:… |
 | v5.0.0-1.3.6 | — | L2 | 다른 서비스를 부르는 데 쓰기 전에 신뢰하지 않는 값을 프로토콜·도메인·경로·포트 허용 목록과 대조하고 위험할 수 있는 문자를 정화해 SSRF를 막는다. | ID만 | B | 다른 곳 시험: services/core-svc/test-int/production-image.int.test.ts, services/core-svc/test-int/seatmap-import.int.test.ts… |
 | v5.0.0-1.3.7 | — | L2 | 신뢰하지 않는 입력으로 템플릿을 만들지 않아 템플릿 주입을 막고, 불가피하면 템플릿에 넣는 신뢰하지 않는 입력을 정화하거나 엄격히 검증한다. | ID만 | B | 다른 곳 시험: services/realtime-gw/test-int/stream.int.test.ts, services/realtime-gw/test/hub.test.ts (영역: 아직 코드가 없다) |
 | v5.0.0-1.3.8 | — | L2 | JNDI 조회에 넣기 전에 입력을 정화하고 JNDI를 안전하게 설정한다. | 해당 없음 | B | 해당 없음: 데이터 작업(스트림 작업자·dbt 프로젝트)에 Java 코드가 없다(스트림 작업자는 TypeScript, ADR-0099) |
@@ -190,7 +190,7 @@
 | v5.0.0-15.3.6 | — | L2 | 프로토타입 오염을 막도록 JavaScript를 작성한다(객체 리터럴 대신 `Set`·`Map` 등). | ID만 | B | 다른 곳 시험: packages/api-client/test/policy.test.ts, packages/config/eslint/js-security.test.mjs 외 7곳 (영역: 아직 코드가 없다) |
 | v5.0.0-15.3.7 | — | L2 | HTTP 파라미터 오염 공격을 막는다. | ID만 | B | 다른 곳 시험: packages/platform/test/request-checks.test.ts, services/purchase-svc/test/read-seat-snapshot.test.ts 외 1곳 (영역:… |
 | v5.0.0-16.1.1 | — | L2 | 기술 스택의 계층마다 어떤 이벤트를 어떤 형식으로 기록하는지, 로그를 어디에 두고 어디에 쓰는지, 접근을 어떻게 통제하는지, 얼마나 보관하는지를 적은 로그… | ID만 | B | 다른 곳 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/search-removal.test.ts 외 4곳 (영역:… |
-| v5.0.0-16.2.1 | — | L2 | 로그 항목에 언제, 어디서, 누가, 무엇을 같은 조사용 메타데이터를 넣는다. | ID만 | B | 다른 곳 시험: packages/platform/test/request-log.test.ts, services/close-runner/test/close-runner.test.ts 외 8곳 (영역: 아직 코드가… |
+| v5.0.0-16.2.1 | — | L2 | 로그 항목에 언제, 어디서, 누가, 무엇을 같은 조사용 메타데이터를 넣는다. | ID만 | B | 다른 곳 시험: packages/platform/test/request-log.test.ts, services/close-runner/test/close-runner.test.ts 외 10곳 (영역: 아직 코드가… |
 | v5.0.0-16.2.2 | — | L2 | 로그 구성요소의 시각을 동기화하고 UTC 또는 시간대 오프셋을 쓴다. | ID만 | B | 다른 곳 시험: packages/platform/test/request-log.test.ts, services/ops-svc/test-int/ops-readiness.int.test.ts 외 2곳 (영역: 아직… |
 | v5.0.0-16.2.3 | — | L2 | 로그 목록에 적힌 파일과 서비스로만 로그를 저장·전송한다. | ID만 | B | 다른 곳 시험: services/realtime-gw/test-int/stream.int.test.ts (영역: 아직 코드가 없다) |
 | v5.0.0-16.2.4 | — | L2 | 쓰고 있는 로그 처리기가 로그를 읽고 서로 연관 지을 수 있게 하고, 되도록 공통 로그 형식을 쓴다. | ID만 | B | 다른 곳 시험: packages/platform/test-int/loki-labels.int.test.ts, packages/platform/test/telemetry.test.ts 외 3곳 (영역: 아직 코드가… |
@@ -204,7 +204,7 @@
 | v5.0.0-16.4.3 | — | L2 | 로그를 분석·탐지·경보용으로 논리적으로 분리된 시스템에 안전하게 보낸다. | ID만 | B | 다른 곳 시험: services/ops-svc/test-int/access-log-retention.int.test.ts, services/ops-svc/test/audit-admin-access.test.ts 외… |
 | v5.0.0-16.5.1 | — | L2 | 예상하지 못한 오류나 보안상 민감한 오류에는 일반 메시지를 돌려주고 내부 정보를 드러내지 않는다. | ID만 | B | 다른 곳 시험: deploy/gateways/test/limits-errors.test.mjs, packages/platform/test/problem.test.ts 외 2곳 (영역: 아직 코드가 없다) |
 | v5.0.0-16.5.2 | — | L2 | 외부 자원 접근이 실패해도 안전하게 동작한다. | ID만 | B | 다른 곳 시험: apps/console-host/src/shared/lib/remotes/remote-loader.test.mjs, apps/web/queue-room/test/lobby.test.mjs 외… |
-| v5.0.0-16.5.3 | — | L2 | 예외가 나도 안전하게 실패하고, 검증 오류가 있는데도 거래를 처리하는 fail-open을 막는다. | ID만 | B | 다른 곳 시험: packages/platform/test/circuit-breaker.test.ts, services/core-svc/test-int/image-job.int.test.ts 외 82곳 (영역: 아직… |
+| v5.0.0-16.5.3 | — | L2 | 예외가 나도 안전하게 실패하고, 검증 오류가 있는데도 거래를 처리하는 fail-open을 막는다. | ID만 | B | 다른 곳 시험: packages/platform/test/circuit-breaker.test.ts, services/core-svc/test-int/image-job.int.test.ts 외 83곳 (영역: 아직… |
 | v5.0.0-8.3.3 | — | L3 | 객체 접근은 대신 호출하는 서비스가 아니라 원래 요청한 주체의 권한으로 판정한다. | ID만 | B | 다른 곳 시험: services/ops-svc/test-int/investigation-store.int.test.ts, services/ops-svc/test/investigation-http.test.ts… |
 | v5.0.0-13.1.3 | — | L3 | 쓰는 외부 시스템·서비스마다 자원 관리 전략(해제 절차, 시간 초과, 실패 처리, 재시도 횟수·간격·백오프)을 문서에 정하고, 동기 HTTP 요청에는 짧은 시간… | ID만 | B | 다른 곳 시험: packages/platform/test-int/idempotency.int.test.ts, packages/platform/test/outbox-relay.test.ts (영역: 아직 코드가 없다) |
 | v5.0.0-14.2.6 | — | L3 | 기능에 필요한 최소한의 민감 데이터만 돌려주고, 전체가 필요하면 사용자가 일부러 볼 때가 아니면 화면에서 가린다. | ID만 | B | 다른 곳 시험: apps/console-host/src/entities/fraud-case/model.test.mjs, apps/console-host/src/pages/cs-inbox/review-panel.tes… |

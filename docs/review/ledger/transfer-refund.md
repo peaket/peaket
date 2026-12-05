@@ -22,7 +22,7 @@
 | R-T29 | ① | 승인 업무 철회와 만료(추천 적용 2026-10-28, 기술 검토… | ①은 WITHDRAWN과 사유가 남고 상위 승인자 알림이 멈춘다 | 자동 시험 | A | 시험: services/ops-svc/test/approval-lifecycle-http.test.ts |
 | R-T29 | ② | 승인 업무 철회와 만료(추천 적용 2026-10-28, 기술 검토… | ②는 403 | 자동 시험 | A | 시험: services/ops-svc/test/approval-lifecycle-http.test.ts |
 | R-T29 | ③ | 승인 업무 철회와 만료(추천 적용 2026-10-28, 기술 검토… | ③은 EXPIRED(`TARGET_CHANGED`)이고 요청자·승인자에게 알림이 간다 | 자동 시험 | A | 시험: services/ops-svc/test/approval-lifecycle-http.test.ts |
-| R-T29 | ④ | 승인 업무 철회와 만료(추천 적용 2026-10-28, 기술 검토… | ④는 EXPIRED, 지급일이 다음 영업일로 미뤄지고 다음 영업일 09시에 새 묶음이 생긴다 | 자동 시험 | A | 시험: services/ops-svc/test/approval-expiry-payout.test.ts, services/ops-svc/test/approval-lifecycle-http.test.ts |
+| R-T29 | ④ | 승인 업무 철회와 만료(추천 적용 2026-10-28, 기술 검토… | ④는 EXPIRED, 지급일이 다음 영업일로 미뤄지고 다음 영업일 09시에 새 묶음이 생긴다 | 자동 시험 | A | 시험: services/ops-svc/test-int/payout-approval-expiry.int.test.ts, services/ops-svc/test/approval-expiry-payout.test.ts… |
 | R-T29 | ⑤ | 승인 업무 철회와 만료(추천 적용 2026-10-28, 기술 검토… | ⑤는 승인 직전 만료 판정으로 실행되지 않는다. 모든 전이가 감사 로그에 남는다 | 자동 시험 | A | 시험: services/ops-svc/test/approval-lifecycle-http.test.ts |
 | R-T8 | — | 회차 취소 1만 건 일괄 환불, 결제사 한도 300 TPS(초당 처리… | 한도 초과 0, 중복 환급 0, 진행률이 실제와 일치 | 빈칸 | A | — |
 | R-T9 | — | 일괄 환불 중 결제사 오류율 급증(추천 적용 2026-10-28, 기술… | 4.9%·19건은 멈추지 않는다. 5%·20건·서킷 열림은 토스형 몫만 멈추고 SEV2가 나며, 포트원형 몫은 계속한다. 멈춘 동안 토스형 새 취소 호출은… | 자동 시험 | A | 시험: services/purchase-svc/test-int/event-refund-grpc.int.test.ts, services/purchase-svc/test/event-refund-gat130.test.ts |
@@ -53,7 +53,7 @@
 | R-T13 | ⑥ | 남용 기준 해당 계정(세부 번호는 추천 적용 2026-12-04… | ⑥ '기한 경과'이고 풀기 승인 업무가 없다 | 자동 시험 | A | 시험: services/ops-svc/test/abuse-restriction.test.ts |
 | R-T14 | — | 판매 승인 전 공연 URL 직접 접근 | 404 또는 비공개 안내가 나오고, 대기열에 들어갈 수 없다 | 빈칸 | A | — |
 | R-T15 | — | 결제 직전 화면 | 판매자 이름과 중개자 고지 문장이 보이고, 글씨 크기 규칙을 통과한다 | 자동 시험 | A | 시험: apps/web/src/_pages/checkout/model/checkout-seller-notice.test.mjs |
-| R-T16 | — | 공연예술통합전산망 시뮬레이터 하루 장애 | 다음 날 누락분을 포함해 보내고, 원장 해시가 일치한다 | 자동 시험 | A | 시험: services/core-svc/test-int/kopis-report.int.test.ts, services/core-svc/test/kopis-assembly.test.ts 외 12곳 |
+| R-T16 | — | 공연예술통합전산망 시뮬레이터 하루 장애 | 다음 날 누락분을 포함해 보내고, 원장 해시가 일치한다 | 자동 시험 | A | 시험: packages/contracts/test/generated-schemas.test.ts, services/core-svc/test-int/kopis-report.int.test.ts 외 15곳 |
 | R-T17 | — | 입장 시작 뒤 수락·돌려주기·회수 | 모두 409 `ENTRY_STARTED`이고, 키와 보유자에 변화가 없다 | 자동 시험 | A | 시험: apps/web/src/_pages/transfer-offer/model/offer-flow.test.mjs, apps/web/src/widgets/ticket-wallet/model/transfer-acti… |
 | R-T18 | — | 재승인 대기 중 공개와 판매: 판매 중인 공연의 가격을 바꾼 뒤 공연… | 재승인을 기다리는 동안 공개·판매는 마지막 승인 가격으로 계속된다. 재승인하면 새 가격이 반영되고 캐시(자주 쓰는 값을 가까운 곳에 복사해 둔 것)가… | 자동 시험 | A | 시험: services/core-svc/test/sale-review-r18.http.test.ts |
 | R-T19 | — | 판매 승인 때 결제사 지정 고정: 지정 없는 공연을 승인한 뒤 플랫폼… | 승인할 때 그 시점의 기본값이 그 공연의 회차마다 지정으로 저장되고(결제사 지정은 회차 칸, §2.1 확인 항목 4, 2026-11-01 정합 점검), 배포… | 자동 시험 | A | 시험: services/core-svc/test/ops-sale-review-pg.http.test.ts, services/core-svc/test/sale-approval-pg.test.ts |
@@ -329,7 +329,7 @@
 | v5.0.0-15.3.6 | — | L2 | 프로토타입 오염을 막도록 JavaScript를 작성한다(객체 리터럴 대신 `Set`·`Map` 등). | 자동 시험 | B | 시험: services/payment-svc/test/portone-gateway.test.ts, services/purchase-svc/test/http.test.ts |
 | v5.0.0-15.3.7 | — | L2 | HTTP 파라미터 오염 공격을 막는다. | 자동 시험 | B | 시험: services/purchase-svc/test/read-seat-snapshot.test.ts, services/purchase-svc/test/snapshot-http.test.ts |
 | v5.0.0-16.1.1 | — | L2 | 기술 스택의 계층마다 어떤 이벤트를 어떤 형식으로 기록하는지, 로그를 어디에 두고 어디에 쓰는지, 접근을 어떻게 통제하는지, 얼마나 보관하는지를 적은 로그… | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/search-removal.test.ts 외 1곳 |
-| v5.0.0-16.2.1 | — | L2 | 로그 항목에 언제, 어디서, 누가, 무엇을 같은 조사용 메타데이터를 넣는다. | 자동 시험 | B | 시험: services/ops-svc/test-int/command-lifecycle.int.test.ts, services/ops-svc/test/command-lifecycle-http.test.ts 외 3곳 |
+| v5.0.0-16.2.1 | — | L2 | 로그 항목에 언제, 어디서, 누가, 무엇을 같은 조사용 메타데이터를 넣는다. | 자동 시험 | B | 시험: services/ops-svc/test-int/command-lifecycle.int.test.ts, services/ops-svc/test/approval-tick.test.ts 외 4곳 |
 | v5.0.0-16.2.2 | — | L2 | 로그 구성요소의 시각을 동기화하고 UTC 또는 시간대 오프셋을 쓴다. | 자동 시험 | B | 시험: services/ops-svc/test-int/ops-readiness.int.test.ts, services/ops-svc/test/readiness-http.test.ts |
 | v5.0.0-16.2.3 | — | L2 | 로그 목록에 적힌 파일과 서비스로만 로그를 저장·전송한다. | ID만 | B | 다른 곳 시험: services/realtime-gw/test-int/stream.int.test.ts (영역: services/core-svc, services/ops-svc… |
 | v5.0.0-16.2.4 | — | L2 | 쓰고 있는 로그 처리기가 로그를 읽고 서로 연관 지을 수 있게 하고, 되도록 공통 로그 형식을 쓴다. | 자동 시험 | B | 시험: services/ops-svc/test/ops-event-log.test.ts |
@@ -343,7 +343,7 @@
 | v5.0.0-16.4.3 | — | L2 | 로그를 분석·탐지·경보용으로 논리적으로 분리된 시스템에 안전하게 보낸다. | 자동 시험 | B | 시험: services/ops-svc/test-int/access-log-retention.int.test.ts, services/ops-svc/test/audit-admin-access.test.ts |
 | v5.0.0-16.5.1 | — | L2 | 예상하지 못한 오류나 보안상 민감한 오류에는 일반 메시지를 돌려주고 내부 정보를 드러내지 않는다. | ID만 | B | 다른 곳 시험: deploy/gateways/test/limits-errors.test.mjs, packages/platform/test/problem.test.ts 외 2곳 (영역:… |
 | v5.0.0-16.5.2 | — | L2 | 외부 자원 접근이 실패해도 안전하게 동작한다. | 자동 시험 | B | 시험: services/core-svc/test/home-cache.test.ts, services/core-svc/test/home.http.test.ts 외 70곳 |
-| v5.0.0-16.5.3 | — | L2 | 예외가 나도 안전하게 실패하고, 검증 오류가 있는데도 거래를 처리하는 fail-open을 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/image-job.int.test.ts, services/core-svc/test-int/image-worker.int.test.ts 외 79곳 |
+| v5.0.0-16.5.3 | — | L2 | 예외가 나도 안전하게 실패하고, 검증 오류가 있는데도 거래를 처리하는 fail-open을 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/image-job.int.test.ts, services/core-svc/test-int/image-worker.int.test.ts 외 80곳 |
 | v5.0.0-2.3.5 | — | L3 | 고가치 업무 흐름에는 여러 사람의 승인을 요구한다. | 자동 시험 | B | 시험: services/ops-svc/test/command-lifecycle-http.test.ts |
 | v5.0.0-14.2.7 | — | L3 | 민감 정보에 보존 등급을 매기고, 쓸모없어진 데이터를 정한 일정이나 상황에 따라 자동으로 지운다. | 자동 시험 | B | 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/payment-svc/test-int/payment-confirm-runner.int.te… |
 | v5.0.0-15.4.2 | — | L3 | 자원 상태 확인과 그 상태에 따른 동작을 원자적으로 해서 확인 시점과 사용 시점의 경합(TOCTOU)을 막는다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/payment-result-e2e.int.test.ts, services/purchase-svc/test-int/pin-failed-mark.int.te… |

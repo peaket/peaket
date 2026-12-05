@@ -5,28 +5,28 @@
 ## 완성 판정
 
 - 항목 4376개: 시험 시나리오(세부 단위) 2335, 시나리오가 가리키지 않는 요구사항·정책 14, ASVS 추적 표의 행 2027
-- 빈칸 355, ID만 960: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
+- 빈칸 355, ID만 957: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
 - ID만의 뜻: 시나리오는 이름에 ID만 있고 그 세부 번호가 없는 시험만 있다. ASVS는 다른 곳 시험만 있는 경우도 ID만이다(같은 ID의 태그가 그 행의 코드 영역 밖 시험 파일에만 있다)
 - 미검증 15(모두 사유가 있다): 완료로 세지 않고 따로 센다
-- 다시 볼 notes 19: notes는 다른 단계·미검증인데 이름을 단 시험이 이미 있다
+- 다시 볼 notes 20: notes는 다른 단계·미검증인데 이름을 단 시험이 이미 있다
 
 ## 등급별 상태
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | A | 778 | 82 | 23 | 2 | 11 | 18 | 1 | 0 | 27 | 942 |
-| B | 1880 | 878 | 30 | 3 | 4 | 64 | 1 | 245 | 327 | 3432 |
+| B | 1883 | 875 | 30 | 3 | 4 | 64 | 1 | 245 | 327 | 3432 |
 | C | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 | 2 |
-| 합계 | 2658 | 960 | 53 | 6 | 15 | 82 | 2 | 245 | 355 | 4376 |
+| 합계 | 2661 | 957 | 53 | 6 | 15 | 82 | 2 | 245 | 355 | 4376 |
 
 ## 분야별 상태
 
 | 분야 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| analytics | B | 15 | 126 | 0 | 0 | 0 | 0 | 1 | 29 | 22 | 193 |
+| analytics | B | 17 | 124 | 0 | 0 | 0 | 0 | 1 | 29 | 22 | 193 |
 | bot-defense | B | 130 | 22 | 0 | 0 | 0 | 5 | 0 | 0 | 2 | 159 |
 | catalog-review | B | 79 | 18 | 0 | 0 | 0 | 0 | 0 | 16 | 3 | 116 |
-| control-tower | B | 161 | 105 | 0 | 0 | 0 | 7 | 0 | 24 | 48 | 345 |
+| control-tower | B | 162 | 104 | 0 | 0 | 0 | 7 | 0 | 24 | 48 | 345 |
 | delivery | B | 58 | 13 | 0 | 0 | 0 | 2 | 0 | 3 | 1 | 77 |
 | devops | B | 120 | 0 | 2 | 0 | 1 | 1 | 0 | 0 | 8 | 132 |
 | forensic-replay | B | 68 | 89 | 2 | 0 | 0 | 3 | 0 | 19 | 10 | 191 |
@@ -56,7 +56,7 @@
 | verification | A | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
 | verification | B | 113 | 4 | 12 | 1 | 2 | 1 | 0 | 0 | 31 | 164 |
 | verification-tools | B | 9 | 7 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 18 |
-| 합계 |  | 2658 | 960 | 53 | 6 | 15 | 82 | 2 | 245 | 355 | 4376 |
+| 합계 |  | 2661 | 957 | 53 | 6 | 15 | 82 | 2 | 245 | 355 | 4376 |
 
 ## 다시 볼 notes
 
@@ -80,6 +80,7 @@
 | payment:v5.0.0-3.5.3 | 다른 단계 | apps/web/src/_pages/ticket-cancel/ui/live-wiring.test.mjs |
 | payment:v5.0.0-3.5.4 | 다른 단계 | apps/web/src/features/wallet-device-key/pwa-config.test.mjs, apps/web/src/features/wallet-device-key/sw-rules.test.mjs |
 | payment:v5.0.0-14.2.2 | 다른 단계 | services/ticket-svc/test-int/wallet-tickets.int.test.ts, services/ticket-svc/test/wallet-tickets-http.test.ts |
+| payment:v5.0.0-16.2.1 | 다른 단계 | services/payment-svc/test/settlement-payee-digest-expiry.test.ts |
 | payment:v5.0.0-16.3.1 | 다른 단계 | services/identity-svc/test/legal-access-log.test.ts |
 
 ## 정본에 없는 ID·세부 번호를 단 시험 이름
