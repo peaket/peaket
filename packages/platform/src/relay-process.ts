@@ -13,7 +13,7 @@ import type { Database } from './database.js';
 import { errorSummary } from './keyed-consumer.js';
 import { LeaseElector, type LeaseApi, type LeaseElectorOptions } from './lease.js';
 import { createPlatformLogger, type PlatformLogger } from './log.js';
-import { MaintenanceRunner, maintenanceMetrics, platformMaintenanceTasks, type MaintenanceTask } from './maintenance.js';
+import { MaintenanceRunner, maintenanceMetrics, platformMaintenanceTasks, type MaintenanceMetrics, type MaintenanceTask } from './maintenance.js';
 import { OutboxRelay, OutboxRelayMetrics, type LeaderState, type OutboxPublisher } from './outbox-relay.js';
 
 type Env = Record<string, string | undefined>;
@@ -91,8 +91,13 @@ export interface OutboxRelayProcessOptions {
   publisher: OutboxPublisher;
   /** 파드 안에서는 inClusterLeaseApi(config.leaseName) */
   leaseApi: LeaseApi;
-  /** 정비 일. 기본은 플랫폼 공용 일(platformMaintenanceTasks)이다. 서비스 일을 더하려면 공용 일과 함께 넘긴다 */
-  maintenanceTasks?: MaintenanceTask[];
+  /**
+   * 정비 일. 기본은 플랫폼 공용 일(platformMaintenanceTasks)이다. 서비스 일을 더하려면 공용 일과 함께 넘긴다.
+   * 배열 대신 `(metrics) => MaintenanceTask[]` 공장을 넘길 수 있다. 공장은 프로세스마다 한 번, 지표를 만든 뒤에 불리고
+   * 돌려준 일은 MaintenanceRunner와 같은 MaintenanceMetrics를 받는다(보존·파티션 지표를 작업이 직접 적는다, F-01-11 OPS-140).
+   * 공장이 던지면 프로세스 시작이 실패한다(일을 하나도 못 만든 채 리더가 되지 않게).
+   */
+  maintenanceTasks?: MaintenanceTask[] | ((metrics: MaintenanceMetrics) => MaintenanceTask[]);
   /**
    * 리더가 함께 도는 서비스의 반복들(BUILD_ORDER PRF-164). 없으면 반복이 없다(지금과 같다).
    * - 만드는 때: Outbox 릴레이·정비 실행기를 만든 뒤 한 번 부른다. relay.start() 뒤에 돌려받은 차례로 start()한다
@@ -151,6 +156,9 @@ export async function startOutboxRelayProcess(o: OutboxRelayProcessOptions): Pro
     onChange: (leader) => {
       relayMetrics.isLeader.set(label, leader ? 1 : 0);
       if (leader) maintenance?.wake();
+      // 리더를 놓은 복제는 낡은 보존·파티션 gauge를 계속 내지 않는다(새 리더가 고친 뒤에도 경보가 늦게 풀리는 것을 막는다).
+      // 마지막 성공 시각·실패 수는 누적 값이라 지우지 않는다
+      else maintenance?.resetGauges();
       logger.info({ kind: 'outbox-relay', leader, lease: config.leaseName }, leader ? 'Outbox 릴레이 리더가 됐다' : 'Outbox 릴레이 리더를 놓았다');
     },
   });
@@ -162,12 +170,15 @@ export async function startOutboxRelayProcess(o: OutboxRelayProcessOptions): Pro
     metrics: relayMetrics,
     onError: (err) => logger.warn({ kind: 'outbox-relay', err: errorSummary(err) }, 'Outbox 릴레이 묶음 실패(되돌리고 다시 한다)'),
   });
+  // 정비 지표는 한 번만 만들어 작업 공장과 실행기가 같은 객체를 쓴다(작업이 retentionIncomplete·partitionsAhead를 직접 적는다)
+  const metrics = maintenanceMetrics(registry, o.service);
+  const tasks = typeof o.maintenanceTasks === 'function' ? o.maintenanceTasks(metrics) : (o.maintenanceTasks ?? platformMaintenanceTasks(o.maintenanceDatabase, clock));
   const runner = new MaintenanceRunner({
     service: o.service,
     clock,
     leader: elector,
-    tasks: o.maintenanceTasks ?? platformMaintenanceTasks(o.maintenanceDatabase, clock),
-    metrics: maintenanceMetrics(registry, o.service),
+    tasks,
+    metrics,
     logger,
   });
   // 서비스의 리더 반복(PRF-164): 아무것도 켜기 전에 받아 이름 겹침을 본다(겹치면 Lease도 잡지 않고 던진다)
