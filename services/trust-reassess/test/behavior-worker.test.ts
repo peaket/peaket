@@ -416,11 +416,15 @@ describe('F-04-21-trust 작업자', () => {
     const second = await makeSink({ raw, logger });
     await expect(second.sink.write(batch([rec(signal({ pid: secrets.pid, deviceRef: secrets.deviceRef, eventId: secrets.eventId }), '2')]))).rejects.toBeDefined();
 
-    // ③ 문자열을 던지는 발행 실패: `Error`가 아닌 경우도 로그 둘째 인자까지 훑는다.
+    // ③ 문자열을 던지는 발행 실패: 실제 후보가 있어 발행기가 불려야 한다(빈 목록 발행을 요구하지 않는다).
+    const seed: Seed = { eventId: secrets.eventId, pid: secrets.pid, pattern: 'DEVICE_SHARE', evidenceCount: 5, windowStartMs: T0, detectedAtMs: T0 };
+    const publishWindow = new FakeWindow((i) => (i.pattern === 'DEVICE_SHARE' ? [seed] : []));
     const publisher = new FakePublisher();
     publisher.fail = `publish ${secretValues.join(' ')}`;
-    const third = await makeSink({ publisher, logger });
+    const third = await makeSink({ window: publishWindow, publisher, logger });
     await expect(third.sink.write(batch([rec(signal({ pid: secrets.pid, deviceRef: secrets.deviceRef, eventId: secrets.eventId }), '3')]))).rejects.toBeDefined();
+    expect(publisher.calls).toHaveLength(1);
+    expect(publisher.calls[0]).toHaveLength(1);
 
     // 로거의 모든 인자(객체·메시지)·Error.message·중첩 문자열을 펼쳐서 비밀값을 찾는다.
     const text = `${inspectLogs(logger.calls)}\n${JSON.stringify(logger.calls)}`;

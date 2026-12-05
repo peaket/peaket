@@ -6,16 +6,23 @@ import { expect } from 'vitest';
 
 export type Mod = Record<string, any>;
 
+/** 부르는 쪽은 `.js`로 적지만 원천은 `.ts`다. `.ts`를 먼저 보고, 없을 때만 `.js`(빌드·다리)를 본다. */
+const candidatesOf = (rel: string): string[] => (rel.endsWith('.js') ? [`${rel.slice(0, -3)}.ts`, rel] : [rel]);
+
 /** 파일이 없으면 null. 있으면 실제 import(문법·의존 오류는 그대로 드러난다). */
 export async function load(rel: string): Promise<Mod | null> {
-  const url = new URL(rel, import.meta.url);
-  if (!existsSync(fileURLToPath(url))) return null;
-  return (await import(/* @vite-ignore */ url.href)) as Mod;
+  for (const candidate of candidatesOf(rel)) {
+    const url = new URL(candidate, import.meta.url);
+    if (!existsSync(fileURLToPath(url))) continue;
+    return (await import(/* @vite-ignore */ url.href)) as Mod;
+  }
+  return null;
 }
 
 export async function need(rel: string): Promise<Mod> {
   const mod = await load(rel);
-  expect(mod, `${rel} 파일이 아직 없다`).not.toBeNull();
+  const tried = candidatesOf(rel).join(' 또는 ');
+  expect(mod, `${tried} 파일이 아직 없다`).not.toBeNull();
   return mod!;
 }
 
