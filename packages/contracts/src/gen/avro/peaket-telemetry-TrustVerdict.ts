@@ -181,7 +181,7 @@ export const telemetryTrustVerdict: Readonly<Record<string, unknown>> = {
     },
     {
       "name": "pairedEventKey",
-      "doc": "그림자 판정(shadow true)이 짝을 이루는 같은 요청의 적용 판정 기록 eventKey. 분석이 두 판의 판정을 세션마다 잇고(층별 추정), 표본 검토가 그림자 판이 추가 검증으로 보낸 세션을 뽑는 데 쓴다(추천 적용 2026-11-10, docs/features/bot-defense.md §10.4·§13)",
+      "doc": "그림자 판정(shadow true)이 짝을 이루는 같은 요청의 적용 판정 기록 eventKey. 분석이 두 판의 판정을 세션마다 잇고(층별 추정), 표본 검토가 그림자 판이 추가 검증으로 보낸 세션을 뽑는 데 쓴다(추천 적용 2026-11-10, docs/features/bot-defense.md §10.4·§13). source REASSESS의 그림자 판정은 짝을 이루는 적용 판정이 없어 싣지 않는다(추천 적용 2026-12-06, F-04-21-consume)",
       "type": [
         "null",
         {
@@ -194,6 +194,12 @@ export const telemetryTrustVerdict: Readonly<Record<string, unknown>> = {
         {
           "shadow": [
             true
+          ],
+          "source": [
+            "REALTIME",
+            "HONEYPOT",
+            "SAMPLE_REVIEW",
+            "POST_LABEL"
           ]
         }
       ]
