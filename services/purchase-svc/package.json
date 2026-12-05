@@ -33,6 +33,7 @@
     "@nestjs/common": "^12.3.2",
     "@nestjs/core": "^12.3.2",
     "@peaket/contracts": "workspace:*",
+    "@peaket/onsale-window": "workspace:*",
     "@peaket/platform": "workspace:*",
     "@peaket/validation": "workspace:*",
     "drizzle-orm": "0.45.4",

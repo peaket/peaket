@@ -12,6 +12,7 @@
 /apps/widgets/purchase/             @peaket/purchase
 /packages/platform/                 @peaket/platform
 /packages/contracts/                @peaket/architecture
+/packages/onsale-window/            @peaket/platform
 
 # 서버 배포 단위. 표에 없는 작업자는 플랫폼 팀이 기본이다.
 # 커머스 팀의 core-svc shop 모듈 줄과, 주인이 플랫폼이 아닌 새 서비스의 줄은 그 폴더를 만드는 변경이 더한다.
