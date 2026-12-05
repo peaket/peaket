@@ -212,9 +212,12 @@ export class WalletOpenReminderProducer {
 
 ## 실패 확인
 
-- 이번 턴에는 시험을 쓰지 않았으므로 실패 확인도 없다. 계획만 커밋했고, `pnpm --filter @peaket/core-svc test` 같은 시험 명령을 돌리지 않았다.
-- 열린 질문이 풀려 시험을 쓰면, 기준 트리(계획 커밋 뒤·구현 전)에서 새 시험이 **생산자 없음/자료원 없음**으로 실패하는 것을 먼저 확인하고 이 절에 명령·시험 수·실패 수·까닭 한 줄을 적는다.
-- 구현이 들어온 뒤에는 같은 시험을 다시 돌려 통과를 확인한다. Docker가 필요한 통합 시험은 CI 통합 잡에 맡기고, 이 작업 폴더에서는 돌리지 않는다.
+- 기준 트리: 계획 커밋 `5b93bb96f` 뒤·구현 전. 새 시험 두 파일만 더한 상태에서 아래를 돌렸다.
+- core-svc: `corepack pnpm --filter @peaket/core-svc exec vitest run test/notify-wallet-reminder.test.ts` → 시험 9개 중 9개 실패(통과 0). 까닭 한 줄: `application/wallet-open-reminder.ts`가 없어 ⑳·㉑·㉒ 6개가 `월렛 안내 생산자 모듈이 아직 없다`, `application/wallet-reminder-guard.ts`가 없어 ㉓ 3개가 `월렛 안내 가드 모듈이 아직 없다`로 실패한다.
+- ticket-svc: `corepack pnpm --filter @peaket/ticket-svc test test/wallet-reminder-candidates.test.ts` → 시험 2개 중 2개 실패(통과 0). 까닭 한 줄: `application/wallet-reminder-candidates.ts`가 없어 `월렛 안내 후보 조회 모듈이 아직 없다`로 실패한다.
+- core-svc의 `test` 스크립트는 `vitest run && node --test "test/migration-*.test.ts"`라 파일 인자가 전체 스위트로 번진다. 새 파일만 보려고 같은 실행을 `exec vitest run`으로 좁혔다. 두 패키지 `typecheck`는 통과한다(동적 가져오기라 구현 전 모듈이 없어도 컴파일된다).
+- 시험이 단언하지 않은 것(계획 §15에 없음): `runOnce` 결과의 `planned`·`created` 합계 정의(작업 수인지 계정·슬롯 수인지. 두 번째 바퀴 `created: 0`만 본다), ticket-svc 후보 조회의 limit 1,000 밖 입력 처리(거절인지 자름인지), 가드 생성자의 인자 모양(계획은 "같은 source·events로 만든다"만 정해 시험은 `{ source, events, clock }` deps 객체로 본다). `NotifyEvent`가 `entryOpensAt`·`status`를 함께 준다고도 본다(§15.2·ADR-0438 결정 2). 구현이 다르면 시험을 고치기 전에 이 절에 적는다.
+- 구현이 들어온 뒤 같은 시험을 다시 돌려 통과를 확인한다. Docker가 필요한 통합 시험은 CI 통합 잡에 맡기고 이 작업 폴더에서는 돌리지 않는다.
 
 ## 11. 손댈 파일(후보, 확정 아님)
 
@@ -413,7 +416,7 @@ core-svc 쪽 파일 이름도 고정한다: `domain/wallet-reminder.ts`(타입·
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | `opencode-f061-wallet-plan` | deepseek-v4.1-flash | 2026-12-05T18:20+09:00 | 2026-12-05T19:10+09:00 |
-| test | `opencode-f061-wallet-test` | deepseek-v4.1-flash | 미시작 | 미시작 |
+| test | `opencode-f061-wallet-test` | deepseek-v4.1-flash | 2026-12-05T18:58+09:00 | 2026-12-05T19:12+09:00 |
 | review | `opencode-f061-wallet-review` | deepseek-v4.1-flash | 미시작 | 미시작 |
 | impl | `opencode-f061-wallet-impl` | deepseek-v4.1-flash | 미시작 | 미시작 |
 
