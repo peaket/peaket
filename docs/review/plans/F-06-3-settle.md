@@ -131,21 +131,22 @@ node tools/ci/roles-check.mjs --base 34f83b34c --head HEAD
 
 ## 실패 확인
 
-계획 단계에서는 새 시험을 쓰지 않았다. 아래는 **기준 트리 코드·생성물에서 직접 확인한 실패 지점**이고, 시험 담당이 시험을 쓴 뒤 실제 실패 수로 이 표를 바꾼다. 실패하지 않는 시험을 새 기능 증명으로 세지 않는다(architecture §8.6 7).
+계획 단계에서는 새 시험을 쓰지 않았다. 아래는 **기준 트리 코드·생성물에서 직접 확인한 실패 지점**이었고, 2026-12-05 시험 담당이 S2a 시험을 쓴 뒤 실제로 돌려 수를 채웠다. 실패하지 않는 시험을 새 기능 증명으로 세지 않는다(architecture §8.6 7).
 
 | 대상 | 기준 트리에서 확인한 것 | 새 시험의 기대 | 실제 수(시험 담당이 채움) |
 | --- | --- | --- | --- |
-| `ApprovalRequest.payeeDigest` 계약 | `docs/api/openapi.yaml` `ApprovalRequest`에 칸이 없고, `packages/contracts/src/gen/openapi/model/approvalRequest.zod.ts`·`packages/api-client/src/gen/model/approvalRequest.ts`에도 없다. 서버 `payoutApprovalView`는 `payeeDigest`를 싣는다(`services/ops-svc/src/modules/payouts/domain/payout-approval.ts`) | `ApprovalRequest.shape.payeeDigest`가 있고 64자·null을 받는다. 기준 트리에서는 `undefined`로 **실패** | (시험 담당) |
-| `ApprovalRequest['payeeDigest']` 타입 | 생성 인터페이스에 칸이 없다 | 타입 시험이 컴파일되지 않아 **실패** | (시험 담당) |
-| 콘솔 지급 카드 회귀 | `approvalViewOf`가 `payeeDigest`를 보존하고 `PayoutBatchCard`가 64자만 그린다. 이미 동작한다 | 통과. 새 기능 실패로 세지 않고 회귀 guard로 둔다 | 27/27(계획 단계) |
-| ops 지급 승인 경계 회귀 | `GET /v1/ops/approval-requests/{id}`·내부 사실·승인 전달이 지문을 싣는다. 이미 동작한다 | 통과. 계약 칸을 더해도 서버 응답이 그대로인지 본다 | 12/12(계획 단계) |
-| payment 지문·만료 회귀 | 계산·정렬·`NO_PAYEE`·승인/실행/자동 전송 재대조·만료 트랜잭션이 동작한다 | 통과. 이 조각은 payment를 바꾸지 않는다 | 12/12(계획 단계) |
+| `ApprovalRequest.payeeDigest` 계약 | `docs/api/openapi.yaml` `ApprovalRequest`에 칸이 없고, `packages/contracts/src/gen/openapi/model/approvalRequest.zod.ts`·`packages/api-client/src/gen/model/approvalRequest.ts`에도 없다. 서버 `payoutApprovalView`는 `payeeDigest`를 싣는다(`services/ops-svc/src/modules/payouts/domain/payout-approval.ts`) | `ApprovalRequest.shape.payeeDigest`가 있고 64자·null을 받는다. 기준 트리에서는 `undefined`로 **실패** | **4/4 실패**: `parse`가 지문을 버려 `undefined`(64자·null 기대), 63자·대문자·16진 밖은 `safeParse`가 `true`, `shape.payeeDigest`는 `undefined` |
+| `ApprovalRequest['payeeDigest']` 타입 | 생성 인터페이스에 칸이 없다 | 타입 시험이 컴파일되지 않아 **실패** | **typecheck 1건 실패**: `test/generated.test.ts(108,33): error TS2339: Property 'payeeDigest' does not exist on type 'ApprovalRequest'`. Vitest는 타입을 지워 `test`는 120/120 통과 |
+| 콘솔 지급 카드 회귀 | `approvalViewOf`가 `payeeDigest`를 보존하고 `PayoutBatchCard`가 64자만 그린다. 이미 동작한다 | 통과. 새 기능 실패로 세지 않고 회귀 guard로 둔다 | **13/13 통과**(`live.test.mjs`, 새 guard 1건 포함). 계획 단계 `live`+`wiring`은 27/27 |
+| ops 지급 승인 경계 회귀 | `GET /v1/ops/approval-requests/{id}`·내부 사실·승인 전달이 지문을 싣는다. 이미 동작한다 | 통과. 계약 칸을 더해도 서버 응답이 그대로인지 본다 | 12/12(계획 단계. 이번 시험 단계에는 서버 코드를 바꾸지 않아 다시 돌리지 않았다) |
+| payment 지문·만료 회귀 | 계산·정렬·`NO_PAYEE`·승인/실행/자동 전송 재대조·만료 트랜잭션이 동작한다 | 통과. 이 조각은 payment를 바꾸지 않는다 | 12/12(계획 단계. 이번 시험 단계에는 다시 돌리지 않았다) |
 | S1 PREPARED 거짓 성공(다음 조각) | `payout-approvals.ts` PREPARED 갈래가 `expireBatch?.(…)` 뒤 무조건 `expired += 1`·알림·경보를 한다 | `expireBatch` 없는 대역에서 `{expired:0, failed:1}`·알림 0. 기준 트리는 `{expired:1, failed:0}`·알림 1로 **실패** | S1 시험 단계에서 채움 |
 | S3 카드 상태(다음 조각) | `SettlementAdjustmentCard`에 상태 배지가 없다 | `statusOf(`·`DONE` 표시 단언이 **실패** | S3 시험 단계에서 채움 |
 
-- **실행한 기준 트리 시험**: ops `approval-expiry-payout` 12/12, payment `settlement-payee-digest-expiry` 12/12, 콘솔 `live`+`wiring` 27/27. 실행조차 안 된 공허한 실패는 없다.
+- **시험 단계에서 실행한 명령과 수(2026-12-05, Docker 없음)**: contracts `test test/approval-payee-digest.test.ts` **4/4 실패**(위 사유), contracts `typecheck` **0오류**, api-client `test` **120/120 통과**, api-client `typecheck` **1오류**(TS2339), console `node --test src/pages/cs-approvals/model/live.test.mjs` **13/13 통과**, `python -I -X utf8 tools/doc-check/check_all.py` **오류 0·경고 13**. 실행조차 안 된 공허한 실패는 없다.
 - **첫 조각의 실패는 계약 한 곳**이다. 서버 동작은 이미 있으므로 "계약 시험이 실패한다"를 새 기능 실패로 정확히 적고, 서버 동작 시험을 새 기능 실패로 부풀리지 않는다.
-- Docker·kind·k6는 이 계획 단계에서 쓰지 않았다. S1의 DB 통합과 S3의 브라우저 확인은 해당 조각의 구현 게이트로 미룬다.
+- **구현에 넘기는 주의**: §3.2의 openapi 스니펫에는 `pattern`이 없지만 §3.3과 새 계약 시험은 63자·대문자·16진 밖을 거른다. 구현은 `payeeDigest`에 `pattern: '^[0-9a-f]{64}$'`를 함께 넣어야 하고, 이 칸은 `required`에 넣지 않는다.
+- Docker·kind·k6는 이 계획·시험 단계에서 쓰지 않았다. S1의 DB 통합과 S3의 브라우저 확인은 해당 조각의 구현 게이트로 미룬다.
 
 ## 리뷰
 
@@ -176,12 +177,13 @@ node tools/ci/roles-check.mjs --base 34f83b34c --head HEAD
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | opencode-f063-settle-plan | deepseek-v4.1-flash | 2026-12-05T21:20+09:00 | 2026-12-05T21:50+09:00 |
-| test | opencode-f063-settle-test | deepseek-v4.1-flash | 2026-12-05T22:00+09:00 | 2026-12-05T23:00+09:00 |
+| test | opencode-f063-settle-test | deepseek-v4.1-flash | 2026-12-05T21:50+09:00 | 2026-12-05T21:59+09:00 |
 | review | opencode-f063-settle-test-review | deepseek-v4.1-flash | 2026-12-05T23:10+09:00 | 2026-12-05T23:50+09:00 |
 | impl | opencode-f063-settle-impl | deepseek-v4.1-flash | 2026-12-06T00:00+09:00 | 2026-12-06T01:00+09:00 |
 | review | opencode-f063-settle-impl-review | deepseek-v4.1-flash | 2026-12-06T01:10+09:00 | 2026-12-06T02:00+09:00 |
 
 - **A등급 역할 분리**: 계획·시험을 같은 세션이 맡지 않는다(TR-21 교훈). 시험 리뷰와 구현 리뷰는 각각 독립 세션이다. 위 시각은 계획 시점의 예상이고, 각 담당이 자기 줄을 실제 시각으로 고친다. 세션 ID도 감독이 실제 값으로 바꾼다.
+- **A등급 시험 리뷰**: 이 시험 커밋은 `Role: test`이고, 시험 리뷰는 별도 세션이 `Review-Of: test` 커밋으로 남긴다. 계획·시험·리뷰를 같은 세션이 맡지 않는다.
 - **첫 조각 시험 파일**: `packages/contracts/test/approval-payee-digest.test.ts`(새 파일, 3~4개), `packages/api-client/test/generated.test.ts`(1개), `apps/console-host/src/pages/cs-approvals/model/live.test.mjs`(1개). 서버·Docker 시험은 없다.
 - **첫 조각 구현 범위**: `docs/api/openapi.yaml` 한 칸, `packages/contracts`·`packages/api-client` 생성물. 서비스 코드·마이그레이션 0.
 - **게이트**: §3.5의 명령. Docker·kind·k6 없음. `gen:check`·typecheck·lint·doc-check·ledger·roles-check.
