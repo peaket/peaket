@@ -109,6 +109,8 @@ import {
   type PartnerSalesGoldSource,
 } from './modules/partner-reports/index.js';
 import { DemandForecastModule, demandForecastWiringFromEnv, type DemandForecastWiring } from './modules/demand-forecast/index.js';
+import { MemoryReportSource, MemoryReportStore, type ReportSource, type ReportStore } from './modules/reports/index.js';
+import { ReportsModule } from './modules/reports/reports.module.js';
 import type { AdminIdentity, AdminReauth, PromoterDirectory } from './modules/admin-accounts/domain/ports.js';
 import {
   CsCaseEventCancellationCases,
@@ -284,6 +286,11 @@ interface CommonWiring {
     readonly cases?: ClosedFraudCases;
     readonly now?: () => number;
   };
+  /**
+   * F-04-21 관제 공연 리포트(SCR-029 ④). 원천·저장소가 없으면 메모리 어댑터를 쓴다(local·CI).
+   * 실제 ClickHouse dbt gold·S3 어댑터와 리포트 생성 주기 작업은 후속 슬라이스다(계획 F-04-21 §0).
+   */
+  readonly reports?: { readonly source?: ReportSource; readonly store?: ReportStore };
   /**
    * 회차 취소 요청(BAT-425 GAT-130 잔여, BAT-420 GAT-110). refunds·reauth가 없으면 요청·확정이 503이다.
    * reader(미리보기·진행률)·stopper(판매 멈춤)·owners(파트너 소속)는 시작 조립(event-cancellation-wiring)이 고른다. 없으면 그 경로가 503이다.
@@ -526,6 +533,14 @@ function fanLookupModule(o: CommonWiring, accessStore: AdminDataAccessStore): Dy
   });
 }
 
+/** F-04-21 관제 공연 리포트: 넘긴 원천·저장소가 먼저이고, 없으면 메모리 기본값이다(DB 조립도 실제 어댑터 전까지 같다) */
+function reportsModule(o: CommonWiring): DynamicModule {
+  return ReportsModule.register({
+    source: o.reports?.source ?? new MemoryReportSource(),
+    store: o.reports?.store ?? new MemoryReportStore(),
+  });
+}
+
 /** SCR-027 파트너 리포트: gold 원천은 환경 값, 소속은 회차 취소의 core 판매 설정, 사건은 조사 저장소를 기본으로 쓴다 */
 function partnerReportsModule(o: CommonWiring): DynamicModule {  const source = o.partnerReports?.source ?? partnerReportsSourceFromEnv(process.env).source;
   const owners = o.partnerReports?.owners ?? o.eventCancellations?.owners;
@@ -614,6 +629,7 @@ export class AppModule {
           ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
           fanLookupModule(o, dataAccess),
           partnerReportsModule(o),
+          reportsModule(o),
           DemandForecastModule.register({ storage: 'database', database: o.database, ...demandForecastWiringFromEnv(process.env).wiring, ...(o.demandForecast ?? {}) }),
           AccessReviewModule.register({ evidence: o.accessReview?.evidence ?? new DrizzleAccessReviewStore(o.database) }),
           EventCancellationsModule.register(
@@ -726,6 +742,7 @@ export class AppModule {
         ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
         fanLookupModule(o, dataAccess),
         partnerReportsModule(o),
+        reportsModule(o),
         DemandForecastModule.register({ storage: 'memory', ...(o.demandForecast ?? {}) }),
         AccessReviewModule.register({ evidence: o.accessReview?.evidence ?? new MemoryAccessReviewStore() }),
         EventCancellationsModule.register(eventCancellationDeps(o, cancellations, { suspension: new MemorySaleSuspensionLookup(store), cases: new CsCaseEventCancellationCases(cases.receive) }, chain)),
