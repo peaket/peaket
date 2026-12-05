@@ -163,8 +163,18 @@ node tools/ci/roles-check.mjs --base 34f83b34c --head HEAD
 
 ### 시험 리뷰
 
-- 아직 없다. 시험 담당이 시험을 쓴 뒤 **새 세션**이 계약 시험·생성 타입 시험·콘솔 회귀를 보고, 첫 조각의 실패가 계약 지점인지 확인한다. 이 계획도 그 리뷰의 입력이다.
-- 판정 기준: 새 계약 시험이 기준 트리에서 `ApprovalRequest.shape.payeeDigest === undefined`로 실패하는가, 생성 타입 시험이 컴파일되지 않는가, 콘솔 회귀가 통과하는가, 시험이 서버 코드를 고치지 않았는가.
+시험 리뷰 담당(opencode-f063-settle-test-review, 시험 작성자와 다른 세션)이 시험 커밋 `7b725e5cd`을 계획 §3과 정본(`docs/features/settlement.md` §5.1·§9, `docs/api/openapi.yaml` `ApprovalRequest`, `docs/review/plans/BAT-625.md` RV-02)에 대조했다(2026-12-05). **지적 0건, 시험을 고정한다.**
+
+확인한 것:
+
+- **계약 시험**(`packages/contracts/test/approval-payee-digest.test.ts`, 4건): 기준 트리에서 4/4가 계약 빈칸 때문에 실패한다. 64자 지문은 `parse`가 칸을 몰라 `undefined`로 버리고, `null`도 `undefined`가 되며, 63자·대문자·16진 밖은 `safeParse`가 `true`이고, `shape.payeeDigest`는 `undefined`다. 잘못된 import·필수 칸 누락 같은 시험 버그로 실패하는 것이 아니다. 시험은 계획 §3.3의 64자 소문자 16진·`null`·칸 없음·`shape` 확인을 그대로 보고, 65자까지 거르는 것은 `pattern: '^[0-9a-f]{64}$'`를 요구하는 계획의 구현 주의와 맞는다.
+- **생성 타입 시험**(`packages/api-client/test/generated.test.ts`): `tsc --noEmit`이 `test/generated.test.ts(108,33): error TS2339: Property 'payeeDigest' does not exist on type 'ApprovalRequest'`로 실패한다. 계약 생성물의 빈칸이지 시험 오류가 아니다. `ApprovalRequest['payeeDigest'][]` 대입은 `string | null | undefined`를 요구해 계획 §3.2의 `payeeDigest?: string | null`과 맞고, 런타임에는 타입이 지워져 초록불이다. Zod 계약 시험과 역할이 겹치지 않는다.
+- **콘솔 회귀**(`apps/console-host/src/pages/cs-approvals/model/live.test.mjs`): 새 guard 1건이 `approvalViewOf`의 `PAYOUT_BATCH` 지문 보존과 `payeeDigestOf`의 64자 소문자 16진 판정을 본다. 이미 동작하므로 새 기능 실패가 아니라 회귀 guard다. 계획 §3.3과 같다.
+- **서버·제품 코드 0**: 시험 커밋 `7b725e5cd`은 위 시험 셋과 이 계획 파일만 바꿨다. `services/`·`apps/` 제품 코드, 마이그레이션, `docs/api/openapi.yaml`, 생성물은 바꾸지 않았다. 시험이 서버 동작을 고치지 않았다는 계획의 판정 기준을 만족한다.
+- **과잉 제약 없음**: 64자 소문자 16진·`null`·칸 없음·패턴 거절은 계획 §3.2·§3.3과 `## 실패 확인`의 구현 주의 안이다. Zod 내부 구현·오류 문구·정렬·지문 계산식은 보지 않는다(계산식은 payment 시험 몫).
+- **실행 결과(2026-12-05, Docker 없음)**: contracts `test test/approval-payee-digest.test.ts` **4/4 실패**, contracts `typecheck` **0오류**, api-client `test` **120/120 통과**, api-client `typecheck` **1오류(TS2339)**, console `node --test .../live.test.mjs` **13/13 통과**, `python -I -X utf8 tools/doc-check/check_all.py` **오류 0·경고 13 통과**. 계획의 `## 실패 확인` 수와 같다.
+
+최종 판정: **통과(지적 0)**. 시험 커밋 `7b725e5cd`을 고정하고 구현 담당이 §3.2의 `payeeDigest` 한 칸과 두 패키지 `gen` 생성물을 더한다. 구현은 이 칸을 `required`에 넣지 않고 `pattern: '^[0-9a-f]{64}$'`를 함께 넣어야 새 계약 시험이 초록불이 된다.
 
 ### 구현 리뷰
 
@@ -178,7 +188,7 @@ node tools/ci/roles-check.mjs --base 34f83b34c --head HEAD
 | --- | --- | --- | --- | --- |
 | plan | opencode-f063-settle-plan | deepseek-v4.1-flash | 2026-12-05T21:20+09:00 | 2026-12-05T21:50+09:00 |
 | test | opencode-f063-settle-test | deepseek-v4.1-flash | 2026-12-05T21:50+09:00 | 2026-12-05T21:59+09:00 |
-| review | opencode-f063-settle-test-review | deepseek-v4.1-flash | 2026-12-05T23:10+09:00 | 2026-12-05T23:50+09:00 |
+| review | opencode-f063-settle-test-review | deepseek-v4.1-flash | 2026-12-05T22:00+09:00 | 2026-12-05T22:08+09:00 |
 | impl | opencode-f063-settle-impl | deepseek-v4.1-flash | 2026-12-06T00:00+09:00 | 2026-12-06T01:00+09:00 |
 | review | opencode-f063-settle-impl-review | deepseek-v4.1-flash | 2026-12-06T01:10+09:00 | 2026-12-06T02:00+09:00 |
 
