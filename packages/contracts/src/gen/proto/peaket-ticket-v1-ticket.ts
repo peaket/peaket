@@ -45,6 +45,10 @@ export const ticketV1Ticket: Record<string, unknown> = {
                       "requestType": "ListHeldTicketsRequest",
                       "responseType": "ListHeldTicketsResponse"
                     },
+                    "ListWalletReminderCandidates": {
+                      "requestType": "ListWalletReminderCandidatesRequest",
+                      "responseType": "ListWalletReminderCandidatesResponse"
+                    },
                     "ListTickets": {
                       "requestType": "ListTicketsRequest",
                       "responseType": "ListTicketsResponse"
@@ -528,6 +532,59 @@ export const ticketV1Ticket: Record<string, unknown> = {
                       "rule": "repeated",
                       "type": "HeldTicket",
                       "id": 1
+                    }
+                  }
+                },
+                "ListWalletReminderCandidatesRequest": {
+                  "fields": {
+                    "event_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "cursor": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "limit": {
+                      "type": "int32",
+                      "id": 3
+                    }
+                  }
+                },
+                "WalletReminderCandidate": {
+                  "fields": {
+                    "ticket_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "event_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "account_id": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "key_registered": {
+                      "type": "bool",
+                      "id": 4
+                    },
+                    "status": {
+                      "type": "TicketStatus",
+                      "id": 5
+                    }
+                  }
+                },
+                "ListWalletReminderCandidatesResponse": {
+                  "fields": {
+                    "candidates": {
+                      "rule": "repeated",
+                      "type": "WalletReminderCandidate",
+                      "id": 1
+                    },
+                    "next_cursor": {
+                      "type": "string",
+                      "id": 2
                     }
                   }
                 },

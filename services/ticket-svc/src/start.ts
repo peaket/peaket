@@ -18,7 +18,7 @@ import { DrizzleTicketStore } from './modules/ticket/adapters/db/drizzle-ticket-
 import { DrizzleTransferStore } from './modules/ticket/adapters/db/drizzle-transfer-store.js';
 import { GrpcMemberCodeDirectory } from './modules/ticket/adapters/identity-member-codes.js';
 import { DrizzleFanTicketReads } from './modules/ticket/adapters/db/drizzle-fan-ticket-reads.js';
-import { AccountMergeCheck, accountMergeCheckHandlers, DrizzleAccountMergeReads, FanTicketQuery, fanTicketQueryHandlers } from './modules/ticket/index.js';
+import { AccountMergeCheck, accountMergeCheckHandlers, DrizzleAccountMergeReads, DrizzleWalletReminderCandidateRepository, FanTicketQuery, fanTicketQueryHandlers, ListWalletReminderCandidates } from './modules/ticket/index.js';
 import { JwksFanReauthGate } from './modules/ticket/adapters/jwks-fan-reauth-gate.js';
 import { Transfers, type TransferReauthGate } from './modules/ticket/application/transfers.js';
 import { TransferWithdrawal } from './modules/ticket/application/account-withdrawal.js';
@@ -188,6 +188,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
     const memberCodes = config.identityGrpcUrl ? new GrpcMemberCodeDirectory(config.identityGrpcUrl, lbProfile, { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) }) : undefined;
     // 팬 조회(SCR-066, F-06-5): ops-svc만 부르는 티켓·양도 읽기. 닉네임 가림은 identity 조회 결과로 한다
     const fanTickets = new FanTicketQuery({ reads: new DrizzleFanTicketReads(database), ...(memberCodes ? { directory: memberCodes } : {}) });
+    // 월렛 열기 안내 후보(core-svc만, ADR-0438 결정 8): 회차의 현재 보유자·ISSUED/ACTIVE·유효 키 유무를 읽는다
+    const walletReminderCandidates = new ListWalletReminderCandidates(new DrizzleWalletReminderCandidateRepository(database));
     // 계정 병합 확인(identity-svc만, I-T31): 흡수 계정 티켓·입장 중 회차를 읽기만 한다
     const accountMergeCheck = new AccountMergeCheck({ reads: new DrizzleAccountMergeReads(database), clock: systemClock });
     const transfers = new Transfers({
@@ -612,7 +614,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
         {
           definition: ticketPackage().TicketService.service,
           handlers: ticketServiceHandlers(
-            { ticket, nowMs: () => systemClock.now() },
+            { ticket, walletReminderCandidates, nowMs: () => systemClock.now() },
             (method, err, orderId) => {
               service!.logger.error({ method, ...(orderId ? { orderId } : {}), err }, 'TicketService 처리 실패');
             },

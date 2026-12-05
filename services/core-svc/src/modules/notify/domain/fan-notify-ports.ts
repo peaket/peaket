@@ -108,12 +108,18 @@ export interface NotifyEvent {
   productionId: string;
   openAt: Date;
   startsAt: Date;
+  /** 입장 시작 시각. 없으면 `startsAt`을 입장 시작으로 본다(ADR-0438 결정 2) */
+  entryOpensAt: Date | null;
+  /** 회차 상태. 연기·취소는 발송 직전 재확인이 본다 */
+  status: 'SCHEDULED' | 'CANCELLED' | 'POSTPONED';
   saleReview: string;
   saleApprovedAt: Date | null;
 }
 
 export interface NotificationEventDirectory {
   find(eventId: string): Promise<NotifyEvent | undefined>;
+  /** `[from, until)` 안에 시작하는 회차. 월렛 안내 생산자가 28시간 창으로 본다(ADR-0438 결정 1·6) */
+  listStartingBetween(from: Date, until: Date): Promise<NotifyEvent[]>;
 }
 
 /** 예매 확정 알림의 notice-view(notify §4.9.1). phoneE164는 내부 응답에만 있고 작업·기록·로그에 쓰지 않는다 */
@@ -181,7 +187,20 @@ export interface NotifySignals {
   dead(kind: string): void;
   /** 5분 [가정] 목표를 넘긴 발송(99% 경보의 원천) */
   latencyOverTarget(kind: string, channel: string, seconds: number): void;
-  suppressed(reason: 'not_confirmed' | 'not_allowed' | 'night' | 'quiet_ad' | 'unsubscribed' | 'expired'): void;
+  suppressed(
+    reason:
+      | 'not_confirmed'
+      | 'not_allowed'
+      | 'night'
+      | 'quiet_ad'
+      | 'unsubscribed'
+      | 'expired'
+      // 월렛 안내 발송 직전 재확인(ADR-0438 결정 9)
+      | 'wallet-event-changed'
+      | 'wallet-event-cancelled'
+      | 'wallet-ticket-changed'
+      | 'wallet-key-registered',
+  ): void;
   tierNameMissing(): void;
   bookingNoInvalid(): void;
   /** 알림톡·문자를 건너뛴 수(no_phone·foreign). 이메일·웹 푸시는 그대로 간다 */

@@ -113,6 +113,8 @@ export interface NoticeInput {
   accountId: string;
   channel: NotificationChannel;
   vars?: Vars;
+  /** 시각을 잡는 안내의 첫 시도 시각(notify §4.1). 없으면 지금이다 */
+  nextAttemptAt?: Date;
   expiresAt?: Date;
 }
 
@@ -427,6 +429,7 @@ export class NotificationIntake {
       channel: i.channel,
       vars: i.vars ?? {},
       dedupKey: `${i.kind}:${i.targetId}:${i.accountId}:${i.channel}`,
+      ...(i.nextAttemptAt ? { nextAttemptAt: i.nextAttemptAt } : {}),
       ...(i.expiresAt ? { expiresAt: i.expiresAt } : {}),
     });
   }
@@ -508,7 +511,7 @@ export class NotificationIntake {
     return assertVars(e.type, raw);
   }
 
-  private async enqueue(o: { kind: FanNoticeKind; targetId: string; accountId: string; channel: NotificationChannel; vars: Vars; dedupKey: string; expiresAt?: Date; templateVersion?: string }): Promise<'created' | 'duplicate'> {
+  private async enqueue(o: { kind: FanNoticeKind; targetId: string; accountId: string; channel: NotificationChannel; vars: Vars; dedupKey: string; nextAttemptAt?: Date; expiresAt?: Date; templateVersion?: string }): Promise<'created' | 'duplicate'> {
     const now = new Date(this.d.clock.now());
     const vars = assertVars(o.kind, o.vars);
     const job: NotificationJob = {
@@ -521,7 +524,7 @@ export class NotificationIntake {
       ...(o.templateVersion !== undefined ? { templateVersion: o.templateVersion } : {}),
       status: 'PENDING',
       attempts: 0,
-      nextAttemptAt: now,
+      nextAttemptAt: o.nextAttemptAt ?? now,
       leaseUntil: null,
       expiresAt: o.expiresAt ?? new Date(now.getTime() + DAY),
       createdAt: now,
