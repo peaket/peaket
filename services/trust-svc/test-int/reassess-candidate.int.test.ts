@@ -20,7 +20,9 @@ import { startValkey, type ValkeyContainer } from './valkey.js';
 const CANDIDATES = 'telemetry.trust-candidates';
 const VERDICTS = 'telemetry.trust-verdicts';
 const RECORD = 'peaket.telemetry.TrustCandidate';
-const GROUP = 'peaket.trust-svc.reassess.it';
+/** 소비자와 같은 환경 값에서 그룹을 만든다(RV-02: 수집기·groupOffsets가 같은 그룹을 봐야 한다) */
+const ENV = 'ci';
+const GROUP = `peaket.trust-svc.reassess.${ENV}`;
 
 let kafka: KafkaContainer;
 let valkey: ValkeyContainer;
@@ -34,6 +36,7 @@ interface QueueClient extends grpc.Client {
 }
 let queueClient: QueueClient;
 let consumer: { started: Promise<void>; stop(): Promise<void> } | undefined;
+let startConsumer: ((pod: string) => { started: Promise<void>; stop(): Promise<void> }) | undefined;
 let mode: ReassessMode = 'SHADOW';
 let queueCalls = 0;
 const queueResults: string[] = [];
@@ -113,7 +116,7 @@ beforeAll(async () => {
   const appMod = need(await load<Record<string, unknown>>('../src/modules/scoring/application/consume-trust-candidate.js'), 'consume-trust-candidate 모듈');
   const dedupeMod = need(await load<Record<string, unknown>>('../src/modules/scoring/adapters/redis-candidate-dedupe.js'), 'redis-candidate-dedupe 모듈');
   const Start = member<(o: Record<string, unknown>) => { started: Promise<void>; stop(): Promise<void> }>(consumerMod, 'startTrustCandidateConsumer', 'reassess-consumer.ts');
-  const schemaSource = member<(env: string, url?: string) => { byId(id: number): Promise<unknown> }>(consumerMod, 'trustCandidateSchemaSource', 'reassess-consumer.ts')('ci');
+  const schemaSource = member<(env: string, url?: string) => { byId(id: number): Promise<unknown> }>(consumerMod, 'trustCandidateSchemaSource', 'reassess-consumer.ts')(ENV);
   const Consume = member<new (o: Record<string, unknown>) => { run(c: unknown): Promise<void> }>(appMod, 'ConsumeTrustCandidate', 'consume-trust-candidate.ts');
   const RedisDedupe = member<new (redis: HotRedis) => { has(k: string): Promise<boolean>; mark(k: string): Promise<void> }>(dedupeMod, 'RedisCandidateDedupe', 'redis-candidate-dedupe.ts');
   const telemetry = new AvroTelemetryRecorder(
@@ -153,14 +156,24 @@ beforeAll(async () => {
     clock: systemClock,
   });
   consumer = Start({
-    env: 'ci',
-    pod: 'it-f0421',
+    env: ENV,
+    pod: 'it-f0421-1',
     brokers: kafka.brokers,
     schemas: schemaSource,
     readerSchemas: [avroSchemas['peaket.telemetry.TrustCandidate']],
     handler,
     logger: { warn: (o: object) => void warnings.push(o as Record<string, unknown>) },
   });
+  startConsumer = (pod) =>
+    Start({
+      env: ENV,
+      pod,
+      brokers: kafka.brokers,
+      schemas: schemaSource,
+      readerSchemas: [avroSchemas['peaket.telemetry.TrustCandidate']],
+      handler,
+      logger: { warn: (o: object) => void warnings.push(o as Record<string, unknown>) },
+    });
   await consumer.started;
 }, 180_000);
 
@@ -208,6 +221,7 @@ describe('ST-T5·ST-T6·ST-T13 실제 Kafka·Valkey·queue gRPC 후보 소비', 
   });
 
   test('ST-T13 같은 후보를 다시 보내도 eventKey 10분 기억이 한 번만 처리한다', async () => {
+    mode = 'SHADOW';
     const c = candidate({ pid: 'pid-it-dupe', eventKey: KEY(7201) });
     await send([c]);
     await verdicts(9);
@@ -220,5 +234,31 @@ describe('ST-T5·ST-T6·ST-T13 실제 Kafka·Valkey·queue gRPC 후보 소비', 
       return (offs.get(0) ?? -1) >= 10;
     }, '중복 후보 커밋');
     expect(collector.records.length).toBe(before);
+    expect(queueCalls).toBe(2);
+  });
+
+  test('ST-T13 [ASVS v5.0.0-16.3.3] 소비자를 다시 띄운 뒤에도 같은 eventKey는 다시 처리하지 않고 커밋 위치가 이어진다', async () => {
+    // RV-03: 같은 그룹으로 소비자를 다시 띄운다. 커밋 위치(10) 뒤의 레코드를 새 소비자가 다시 읽고,
+    // 이미 처리한 eventKey는 tr:rc 기억이 막아 판정·격리가 늘지 않는다.
+    await need(consumer, '첫 소비자').stop();
+    const start = need(startConsumer, '소비자 시작 함수');
+    consumer = start('it-f0421-2');
+    await consumer.started;
+
+    const fresh = candidate({ pid: 'pid-it-restart', eventKey: KEY(7301) });
+    const old = candidate({ pid: 'pid-it-dupe', eventKey: KEY(7201) });
+    await send([fresh, old]);
+
+    const got = await verdicts(10);
+    expect(got.filter((v) => v.eventKey === fresh.eventKey)).toHaveLength(1);
+    expect(got.filter((v) => v.eventKey === old.eventKey)).toHaveLength(1);
+    expect(queueCalls).toBe(2);
+
+    // 새 소비자가 두 레코드(오프셋 10·11)를 읽고 커밋해야 12가 된다. 같은 그룹이라 처음부터 다시 읽지 않는다
+    await until(async () => {
+      const offs = await kafka.groupOffsets(GROUP, CANDIDATES);
+      return (offs.get(0) ?? -1) >= 12;
+    }, '재시작 뒤 후보 커밋');
+    expect(collector.records.length).toBe(10);
   });
 });

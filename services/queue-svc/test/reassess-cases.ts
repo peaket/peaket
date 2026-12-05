@@ -130,6 +130,7 @@ export function reassessCases(label: string, makeWorld: () => Promise<World>): v
     const now = w.now();
     for (const ageMs of [599_999, 600_000]) {
       const eventId = w.nextEvent();
+      const oldKey = eventKey();
       await w.seed({
         eventId,
         pid: 'pid-old-target',
@@ -137,11 +138,19 @@ export function reassessCases(label: string, makeWorld: () => Promise<World>): v
         serving: 0,
         dup: numberHeld(1, TICKET),
         verify: [[OLD_TICKET, `VERIFYING:${now - ageMs}:RAPID_REQUESTS`]],
-        reassess: [{ eventKey: eventKey(), ageMs, meta: `1:${OLD_TICKET}` }],
+        reassess: [{ eventKey: oldKey, ageMs, meta: `1:${OLD_TICKET}` }],
       });
-      const result = resultOf(await w.isolate.run({ eventId, pid: 'pid-old-target', eventKey: eventKey(), pattern: 'DEVICE_SHARE' }));
-      // 599,999ms는 아직 10분 칸 안이라 상한(1)에 닿았고, 정확히 600,000ms는 지워져 격리된다
-      expect({ ageMs, result }).toEqual({ ageMs, result: ageMs < 600_000 ? 'CAP_REACHED' : 'ISOLATED' });
+      const key = eventKey();
+      const result = resultOf(await w.isolate.run({ eventId, pid: 'pid-old-target', eventKey: key, pattern: 'DEVICE_SHARE' }));
+      const visible = await w.reassess(eventId);
+      // 경계 포함: 599,999ms는 남아 상한(1)에 닿고, 정확히 600,000ms는 지워져 격리된다
+      expect({ ageMs, result, oldVisible: visible.has(oldKey), count: visible.size }).toEqual({
+        ageMs,
+        result: ageMs < 600_000 ? 'CAP_REACHED' : 'ISOLATED',
+        oldVisible: ageMs < 600_000,
+        count: 1,
+      });
+      if (ageMs >= 600_000) expect(visible.has(key)).toBe(true);
     }
   });
 
