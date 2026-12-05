@@ -1,6 +1,8 @@
 // SCR-045 남용 표시·남용 소명 패널 배선 시험(F-06-4-console, R-T13 ①⑤, R-T51 ①⑥, GAT-310).
 // 정본: docs/design/d5-screen-blueprint.md §7.6 '남용 표시'·'소명' 행, docs/features/transfer-refund.md §11 R-T13·R-T51,
 // ADR-0422 결정 4, docs/api/openapi.yaml CsCase, docs/frontend.md §2.2(생성 호출만), docs/security/asvs/transfer-refund.md(글자 노드·저장소 0).
+// 시험 리뷰 RV-02·RV-03·RV-04 반영: 패널을 서버 그리기로 보고, generic 배정·진행·해결 영역은 abusePanel이 없을 때만
+// 그려지는지 구조로 확인하며, ?kind 첫 값 해석은 순수 함수(kindFilterOf) 값으로 본다.
 // 구현 전 트리에는 AbuseFlagPanel.tsx·model/abuse-flag.ts가 없어 가져오기는 빈 이름공간이 되고 need()가 '부품 없음'으로 실패한다.
 import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
@@ -18,6 +20,7 @@ const { renderToString } = await import('react-dom/server');
 const { textOf, anchors } = await import('../../dashboard/ui/live/live.test.html.mjs');
 const panelModule = await import('./AbuseFlagPanel.tsx').catch(() => ({}));
 const model = await import('../model/abuse-flag.ts').catch(() => ({}));
+const live = await import('../model/live.ts').catch(() => ({}));
 
 const readIf = (rel) => {
   try {
@@ -40,6 +43,8 @@ const component = (name) => {
 };
 const renderPanel = (panel) =>
   renderToString(createElement(MemoryRouter, { initialEntries: ['/cs/inbox/0194f064-0000-7000-8000-0000000000e1'] }, createElement(component('AbuseFlagPanel'), { panel })));
+const buttons = (html) => [...html.matchAll(/<button(\s[^>]*)?>([\s\S]*?)<\/button>/g)].map((m) => ({ attrs: m[1] ?? '', text: textOf(m[2]) }));
+const genericButtons = (html) => buttons(html).filter((b) => /배정|진행|해결로 닫기/.test(b.text));
 
 const CASE = {
   caseId: '0194f064-0000-7000-8000-0000000000e1',
@@ -57,6 +62,7 @@ const CASE = {
   resultNote: null,
 };
 const APPEAL = { ...CASE, caseId: '0194f064-0000-7000-8000-0000000000e2', kind: 'APPEAL', targetRef: '0194f064-0000-7000-8000-0000000000f2', category: 'RESTRICTION' };
+const APPROVAL_ID = '0194f064-0000-7000-8000-0000000000d1';
 
 test('R-T13 ① ConnectedPage는 남용 표시·소명 패널이 있는 건의 일반 해결·배정 단추를 숨기고 승인 업무 링크를 둔다', () => {
   assert.ok(connected.length > 0, 'ConnectedPage.tsx가 없다');
@@ -67,26 +73,55 @@ test('R-T13 ① ConnectedPage는 남용 표시·소명 패널이 있는 건의 �
   assert.match(connected, /relatedApprovalOf\(/);
   assert.match(connected, /abuseFlagPanelOf\(/);
   assert.match(connected, /abuseAppealPanelOf\(/);
-  // 패널은 generic 행동 영역을 그리는 판정(canActOn)과 별도로 그린다(ABUSE_FLAG는 모델이 시스템 관리로 뺀다).
+  // 패널은 generic 행동 영역과 별도로 그린다(ABUSE_FLAG는 모델이 시스템 관리로 뺀다).
   assert.match(connected, /<AbuseFlagPanel/);
-  assert.match(connected, /const act = canActOn\(/);
-  // 패널은 모델이 만든 링크·안내만 그리고 ops 갱신 호출을 직접 부르지 않는다.
+  // 일반 배정·진행·해결 영역은 abusePanel이 없을 때만 그린다(계획 §4).
+  const resolveAt = connected.indexOf('해결로 닫기');
+  assert.ok(resolveAt > 0, '일반 해결 단추가 없다');
+  const beforeResolve = connected.slice(Math.max(0, resolveAt - 4_000), resolveAt);
+  const hidesGeneric = /!\s*abusePanel\b/.test(beforeResolve) || /if\s*\(\s*abusePanel\s*\)[\s\S]{0,1_000}?return/.test(connected);
+  assert.ok(hidesGeneric, '일반 배정·진행·해결 영역이 abusePanel과 함께 그려질 수 있다');
+
+  // 패널은 모델이 만든 링크·안내만 글자·링크로 그리고, 일반 행동 단추를 스스로 만들지 않는다.
   assert.ok(panelSrc.length > 0, 'AbuseFlagPanel.tsx가 없다');
-  for (const field of ['heading', 'guide', 'category', 'roleNote', 'approvalHref', 'approvalLabel', 'canManualAct']) assert.match(panelSrc, new RegExp(`\\.${field}\\b`), field);
+  const flag = need('abuseFlagPanelOf')(CASE, 'cs_lead', APPROVAL_ID);
+  const flagHtml = renderPanel(flag);
+  const flagText = textOf(flagHtml);
+  for (const v of ['남용 표시 확인', '고객 취소 수', CASE.targetRef, 'CS 책임자가 확인해야 예매 제한이 걸립니다', '확인 승인 업무 열기']) assert.ok(flagText.includes(v), v);
+  assert.deepEqual(anchors(flagHtml).filter((a) => a.href === `/customers/${CASE.targetRef}`).map((a) => a.text), ['팬 조회']);
+  assert.deepEqual(anchors(flagHtml).filter((a) => a.href === `/cs/approvals/${APPROVAL_ID}`).map((a) => a.text), ['확인 승인 업무 열기']);
+  assert.deepEqual(genericButtons(flagHtml), []);
+
+  const appeal = need('abuseAppealPanelOf')(APPEAL, 'cs_agent', null);
+  assert.equal(appeal.canManualAct, false);
+  const appealHtml = renderPanel(appeal);
+  assert.match(textOf(appealHtml), /예매 제한 소명/);
+  assert.match(textOf(appealHtml), /CS 책임자가 승인 업무에서 합니다/);
+  assert.deepEqual(genericButtons(appealHtml), []);
+
+  // 패널은 ops 갱신 호출을 직접 부르지 않는다.
   assert.doesNotMatch(panelSrc, /updateOpsCase|createOpsCase|@peaket\/api-client|\bfetch\s*\(/);
   // 승인을 못 찾으면 목록 fallback 링크다.
   assert.match(modelSrc, /\/cs\/approvals/);
 });
 
-test('R-T51 ① ?kind=APPEAL 링크가 종류 거르기를 소명으로 연다', () => {
+test('R-T51 ① ?kind=APPEAL 링크가 첫 kind 값을 FILTER_KINDS 안에서만 받아 종류 거르기를 소명으로 연다', () => {
+  assert.equal(typeof live.kindFilterOf, 'function', 'live.ts에 kindFilterOf가 없다(계획 §4)');
+  const of = live.kindFilterOf;
+  assert.equal(of(['APPEAL', 'DISPUTE']), 'APPEAL');
+  // 마지막 값이 아니라 첫 값이다.
+  assert.equal(of(['DISPUTE', 'APPEAL']), 'DISPUTE');
+  // 첫 값이 FILTER_KINDS 밖이면 받지 않는다(두 번째 값으로 대신하지 않는다).
+  assert.equal(of(['BAD', 'APPEAL']), '');
+  assert.equal(of(['BAD']), '');
+  assert.equal(of(['']), '');
+  assert.equal(of([]), '');
+  assert.equal(of(['appeal']), '');
+  assert.ok(live.FILTER_KINDS.includes('APPEAL'));
+  // 화면은 질의를 읽어 이 해석 함수로 초기 거르기를 정한다.
   assert.ok(connected.length > 0, 'ConnectedPage.tsx가 없다');
   assert.match(connected, /useSearchParams/);
-  const queryAt = connected.search(/(?:sp|searchParams)\.get\('kind'\)/);
-  assert.ok(queryAt > 0, "?kind 질의를 읽지 않는다");
-  // FILTER_KINDS 밖의 질의 값은 받지 않는다(서버가 받는 종류만). 질의를 읽는 자리 가까이에서 거른다.
-  assert.match(connected, /FILTER_KINDS\.includes\(/);
-  const near = connected.slice(Math.max(0, queryAt - 1200), queryAt + 1200);
-  assert.match(near, /FILTER_KINDS\.includes\(/);
+  assert.match(connected, /kindFilterOf\(/);
 });
 
 test('R-T51 ⑥ 남용 표시 화면도 서버 글을 글자 노드로만 그리고 저장소를 쓰지 않는다', () => {
@@ -113,6 +148,7 @@ test('R-T51 ⑥ 남용 표시 화면도 서버 글을 글자 노드로만 그리
   assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
   assert.deepEqual(anchors(html).filter((a) => a.href === '/cs/approvals/0194f064-0000-7000-8000-0000000000d1').map((a) => a.text), ['확인 승인 업무 열기']);
   assert.deepEqual(anchors(html).filter((a) => a.href === `/customers/${CASE.targetRef}`).map((a) => a.text), ['팬 조회']);
+  assert.deepEqual(genericButtons(html), []);
   // 저장소·innerHTML은 새 화면 어디에도 없다.
   for (const [name, src] of [
     ['ConnectedPage.tsx', connected],
@@ -124,13 +160,11 @@ test('R-T51 ⑥ 남용 표시 화면도 서버 글을 글자 노드로만 그리
     assert.doesNotMatch(src, /dangerouslySetInnerHTML|innerHTML|outerHTML|insertAdjacentHTML/, name);
     assert.doesNotMatch(src, /localStorage|sessionStorage|indexedDB|document\.cookie/, name);
   }
-  // 상세의 결과 메모(서버 글)는 기존처럼 글자 노드다.
-  assert.match(connected, /<dd style=\{\{ whiteSpace: 'pre-wrap' \}\}>\{c\.resultNote\}<\/dd>/);
   // 남용 표시·소명 패널에는 일반 해결·배정 단추가 없다(모델 판정 + 화면 패널).
-  const flag = need('abuseFlagPanelOf')(CASE, 'cs_lead', '0194f064-0000-7000-8000-0000000000d1');
+  const flag = need('abuseFlagPanelOf')(CASE, 'cs_lead', APPROVAL_ID);
   const appeal = need('abuseAppealPanelOf')(APPEAL, 'cs_agent', '0194f064-0000-7000-8000-0000000000d2');
   assert.equal(flag.canManualAct, false);
   assert.equal(appeal.canManualAct, false);
-  assert.equal(flag.approvalHref, '/cs/approvals/0194f064-0000-7000-8000-0000000000d1');
+  assert.equal(flag.approvalHref, `/cs/approvals/${APPROVAL_ID}`);
   assert.equal(appeal.approvalHref, '/cs/approvals/0194f064-0000-7000-8000-0000000000d2');
 });

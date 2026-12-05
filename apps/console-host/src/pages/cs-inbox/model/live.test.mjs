@@ -136,6 +136,22 @@ test('R-T51 ① 종류 거르기는 받는 종류 열과 같은 집합이고 ABU
   for (const role of ['cs_agent', 'cs_lead']) assert.equal(canActOn(role, 'ABUSE_FLAG'), false, role);
 });
 
+// F-06-4-console 시험 리뷰 RV-04: ?kind 질의는 첫 값만 FILTER_KINDS 안에서 받는다(계획 §2.3·§4).
+test('R-T51 ① ?kind 첫 값만 FILTER_KINDS 안에서 받고 마지막 값·모르는 값은 쓰지 않는다', () => {
+  assert.equal(typeof live.kindFilterOf, 'function', 'live.ts에 kindFilterOf가 없다(계획 §4)');
+  const of = live.kindFilterOf;
+  assert.equal(of(['APPEAL', 'DISPUTE']), 'APPEAL');
+  // 마지막 값이 아니라 첫 값이다.
+  assert.equal(of(['DISPUTE', 'APPEAL']), 'DISPUTE');
+  // 첫 값이 FILTER_KINDS 밖이면 두 번째 값으로 대신하지 않는다.
+  assert.equal(of(['BAD', 'APPEAL']), '');
+  assert.equal(of(['BAD']), '');
+  assert.equal(of(['']), '');
+  assert.equal(of([]), '');
+  assert.equal(of(['appeal']), '');
+  for (const kind of FILTER_KINDS) assert.equal(of([kind]), kind);
+});
+
 // F-06-7 GAT-280 B-T28 ⑦(시험 담당 lane3-f067-test): SCR-045 이의 심사 패널의 값 해석.
 // 정본: openapi CsCaseDetail.verificationAppeal(칸과 값 목록, pid·계정 ID·기기 가명·점수·프로필 판은 없다), docs/design/d5-screen-blueprint.md §7.6
 // '추가 검증 이의 상세'(확정 신호 없음·차단 기기 목록·허니팟, 대기 참여 추가 검증 중·통과·끝남)·'이의 반영 중·반영됨'(호출 이름 다섯, 차단 목록 변화 지움·바뀐 것 없음·기기를 찾지 못해 바꾸지 못함,
