@@ -434,8 +434,8 @@ static register(
 
 ### 시험 리뷰
 
-- **판정: RV-01~08 모두 닫혔고 시험을 동결한다(2026-12-06T05:54+09:00, `opencode-f0421-consume-review`).** 기준 트리 `34f83b34c` + 계획 `59ad60880` + 시험 `b94669ebc` + RV-01·04·08 정본·계획 `6ceb71df3` + RV-02·03·05·06·07 시험 `7791365ab`. B등급이라 구현 리뷰는 없고, 구현 담당은 이 시험을 고치지 못한다.
-- **재리뷰 실행**: trust-svc 4파일 **16시험 전부 실패**, queue-svc 3파일 **17시험 전부 실패**. 수집·문법 실패 0이고, 실패는 모두 새 모듈·공개 심볼 부재의 단언 실패다(`reassess.module`·`prom-reassess-signals` 포함). `pnpm --filter @peaket/trust-svc typecheck`·`pnpm --filter @peaket/queue-svc typecheck`는 0, `python tools/doc-check/check_all.py`는 오류 0·기존 경고 13이다. Docker·kind·k6는 돌리지 않았다.
+- **판정: RV-01~08·RV-09·IO-01~04 모두 닫혔고 시험과 구현을 동결한다(2026-12-06T06:47+09:00, `opencode-f0421-consume-review`).** 기준 트리 `34f83b34c` + 계획 `59ad60880` + 시험 `b94669ebc` + RV-01·04·08 정본·계획 `6ceb71df3` + RV-02·03·05·06·07 시험 `7791365ab` + IO-01 계약 `6c4f7b7b1` + IO-02·03 시험 `830ad566a`/메시지 고침 `e4d5db634`. B등급이라 구현 리뷰는 없고, 구현 담당은 이 시험을 고치지 못한다.
+- **최종 재리뷰 실행**: trust-svc 4파일 **16/16 통과**, queue-svc 3파일 **17/17 통과**. `pnpm --filter @peaket/trust-svc typecheck`·`pnpm --filter @peaket/queue-svc typecheck`는 0, `python tools/doc-check/check_all.py`는 오류 0·기존 경고 13, `pnpm --filter @peaket/contracts gen:check`는 통과. `e4d5db634`는 `830ad566a`와 tree `e72d2a5600b4b320b347407b5a98a9d4098f9384`가 같고 꼬리말만 고쳤다. Docker·kind·k6는 돌리지 않았다.
 - **RV 닫힘 근거**:
   - RV-01: `6ceb71df3`가 `docs/data.md` §3(`q:{event:E}:reassess`·`reassess_meta`·`tr:rc:{eventKey}`), `docs/streaming.md` §2.6(trust-svc 그룹 행)·§5.5(소비자·`tr:rc:`)·§9(생산자/소비자/queue 지표), `docs/observability.md` §5·§8(허용·금지 라벨), `docs/features/bot-defense.md` §8·§13 B-T12(상한 분모·경계 포함)를 먼저 적었다.
   - RV-02: `7791365ab`가 통합 시험의 `ENV='ci'`와 `GROUP=peaket.trust-svc.reassess.ci`를 소비자·수집기·`groupOffsets`에 함께 쓴다.
@@ -445,8 +445,9 @@ static register(
   - RV-06: `7791365ab`가 `ReassessModule.register({ storage:'memory', store, clock })`의 `IsolateWaiting` 제공·export와 `AppModule.register`의 import를 확인하고, `start.ts`의 `QueueService`·`isolateWaitingHandlers`·`PromReassessSignals` 등록·`isolation(...)`·상한 로그를 소스 경계로 확인한다.
   - RV-07: `7791365ab`가 실제 `PromReassessSignals`를 `PlatformMetrics` 레지스트리에 붙여 `trust_reassess_candidates_consumed_total{pattern,mode,result}`·`trust_reassess_isolations_total{mode,result}`의 ENFORCE 네 결과를 스크레이프하고, ENFORCE 사례마다 `isolation:ENFORCE:<결과>`를 단언한다.
   - RV-08: `6ceb71df3`가 실패 로그의 `err.name`·`err.code` 투영과 원 오류 재던지기를 정했고, `7791365ab`의 PII 시험이 `QueueDownError`·`QUEUE_DOWN`은 남고 pid·eventKey·기기 가명·features 원문·대기표 해시는 없는지 확인한다.
+  - RV-09: `830ad566a`의 꼬리말 문제를 `e4d5db634`가 메시지만 고쳐 닫았다. tree는 `e72d2a5600b4b320b347407b5a98a9d4098f9384`로 같고, Role·Agent-Session·Agent-Model·Batch가 한 꼬리말 덩이에 있다. `roles-check`에서 꼬리말 실패가 사라졌고, 남은 T3(시험 고정 뒤 review)는 이 리뷰 커밋이 채운다.
 - **시험이 정한 인터페이스(받아들임)**: `trustCandidateSchemaSource(env, registryUrl?)`, `ConsumeTrustCandidate`의 선택 `logger`, `MemoryWaitingIsolation`의 `db`·`afterLookup`, `REASSESS_WINDOW_MS`·`capOf`·`reasonOfPattern`, `startTrustCandidateConsumer` options(`registry`·`auth` 선택, `logger` 선택), `IsolateWaiting(store, clock)`·`RedisWaitingIsolation(redis)`·`isolateWaitingHandlers(useCase, log)`를 시험 쪽 공개 면으로 받아들인다. `start.ts` 소스 검사가 요구하는 `reassessSignals` 식별자와 queue 상한 로그 event 이름 `queue_reassess_cap_reached`도 시험 쪽 경계 이름으로 받아들인다(계획 §4.6은 '결과·상한 도달을 로그로 남긴다'만 정하고 이름은 정하지 않았으므로 계획 수정은 하지 않는다). 구현이 다르게 하려면 '시험 이의'에 적는다.
-- **시험 고정**: 구현 담당은 이 시험을 고치지 않고 통과시킨다. 시험이 정본과 어긋나 보이면 `시험 이의`에 적고 멈춘다.
+- **시험·구현 동결**: 구현 담당은 이 시험을 고치지 않고 통과시킨다. 구현은 IO-01~04 반영 뒤 시험 16/16·17/17을 통과했으므로 함께 동결한다. 시험이 정본과 어긋나 보이면 `시험 이의`에 적고 멈춘다.
 
 ## 시험 이의
 
@@ -462,7 +463,7 @@ static register(
 | --- | --- | --- | --- | --- |
 | plan | opencode-f0421-consume-plan | deepseek-v4.1-flash | 2026-12-06T09:00+09:00 | 2026-12-06T12:00+09:00 |
 | test | opencode-f0421-consume-test | deepseek-v4.1-flash | 2026-12-06T04:42:31+09:00 | 2026-12-06T06:35:06+09:00 |
-| review | opencode-f0421-consume-review | deepseek-v4.1-flash | 2026-12-06T05:48+09:00 | 2026-12-06T06:00+09:00 |
+| review | opencode-f0421-consume-review | deepseek-v4.1-flash | 2026-12-06T06:40+09:00 | 2026-12-06T07:00+09:00 |
 | impl | opencode-f0421-consume-impl | deepseek-v4.1-flash | 2026-12-07T06:00+09:00 | 2026-12-08T12:00+09:00 |
 
 - B등급이라 구현 리뷰 줄은 없다. `review`는 시험 리뷰다. 구현 담당은 고정된 시험을 고치지 못하고, 시험이 정본과 어긋나 보이면 `시험 이의`로 멈춘다(`docs/architecture.md` §8.6 3).
