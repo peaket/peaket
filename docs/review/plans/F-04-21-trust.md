@@ -379,6 +379,7 @@ TTL toDateTime(ts) + INTERVAL 30 DAY;
 - **Docker 통합**: `test-int/reassess.int.test.ts`는 작성만 했고 이 커밋에서는 실행하지 않았다(Kafka 3.9.2·Valkey 8.1·ClickHouse 24.12 필요, Docker 게이트).
 - **RV-01~07 반영 뒤 재실행**: 같은 명령으로 **17개 가운데 16개 실패·1개 통과**. 실패 16개 가운데 15개는 모듈·DDL 부재이고, 1개는 `F-04-21 ⑥`의 스캐너 자체 점검이다(RV-08, 시험 데이터 결함). RV-01(지문 고정 벡터)·RV-02(offer 4회)·RV-04(로그 재귀 스캔)는 시험 자체의 버그를 고친 것이고, RV-06·RV-07은 Docker 게이트 전 통합 시험 조립을 고친 것이다.
 - **RV-08 반영 뒤 재실행**: 로그 스캐너 `probe`가 `secretValues` 전체(`eventKey`·`fingerprint` 포함)를 `Error.message`·중첩 객체·둘째 인자에 담도록 고쳤다. 다시 **17개 가운데 16개 실패·1개 통과**이고, 실패는 모두 모듈·DDL 부재다. `F-04-21 ⑥`도 이제 `../src/worker.js` 부재로만 실패한다(스캐너 점검 실패 아님).
+- **시험 이의 수용(구현 `c148337c8`)**: `test/support.ts`가 `.js` 다리 대신 `.ts` 원천을 먼저 읽고 `.js`도 허용한다. `F-04-21 ⑥ ③`은 실제 R1 후보를 발행 실패로 만든다(빈 목록 발행 요구 없음). 현재 구현에서 `corepack pnpm --filter @peaket/trust-reassess test` **17/17 통과**. 구현 담당은 `src/*.js` 다리 다섯과 `worker.ts`의 빈 목록 발행 분기를 제거해야 하며, 시험은 그 제거 뒤에도 통과해야 한다.
 
 ## 리뷰
 
@@ -432,7 +433,7 @@ TTL toDateTime(ts) + INTERVAL 30 DAY;
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | opencode-f0421-trust-plan | deepseek-v4.1-flash | 2026-12-06T01:10+09:00 | 2026-12-06T02:20+09:00 |
-| test | opencode-f0421-trust-test | deepseek-v4.1-flash | 2026-12-06T01:55+09:00 | 2026-12-06T03:20+09:00 |
+| test | opencode-f0421-trust-test | deepseek-v4.1-flash | 2026-12-06T01:55+09:00 | 2026-12-06T03:55+09:00 |
 | review | opencode-f0421-trust-review | deepseek-v4.1-flash | 2026-12-06T02:31+09:00 | 2026-12-06T02:50+09:00 |
 | review | opencode-f0421-trust-review | deepseek-v4.1-flash | 2026-12-06T03:08+09:00 | 2026-12-06T03:40+09:00 |
 | review | opencode-f0421-trust-review | deepseek-v4.1-flash | 2026-12-06T03:18+09:00 | 2026-12-06T03:35+09:00 |
