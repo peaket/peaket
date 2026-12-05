@@ -254,7 +254,7 @@ corepack pnpm --filter @peaket/console-host exec node --test src/pages/cs-approv
 
 ### 시험 리뷰
 
-**판정: 고칠 것 있음 — 시험 고정 보류.** 리뷰 담당 `opencode-f064-console-test-review`가 시험 커밋 `35865be56`을 계획 §2·§5, ADR-0422 결정 3·4, d5 §7.6·§7.7, `docs/features/transfer-refund.md` §11 R-T13·R-T51에 대조했다(2026-12-05, 구현 전).
+**1차 판정(시험 `35865be56`): 고칠 것 있음 — 시험 고정 보류.** 리뷰 담당 `opencode-f064-console-test-review`가 시험 커밋 `35865be56`을 계획 §2·§5, ADR-0422 결정 3·4, d5 §7.6·§7.7, `docs/features/transfer-refund.md` §11 R-T13·R-T51에 대조했다(2026-12-05, 구현 전).
 
 - **실행**: 계획 §5의 여섯 파일 명령과 '실패 확인'의 일곱 파일 명령을 각각 돌렸다. 여섯 파일은 53개 중 34 통과·19 실패, `cs-inbox/ui/wiring.test.mjs`를 더한 일곱 파일은 **66개 중 45 통과·21 실패**다. 실패는 모두 단언 실패이고 구문·가져오기 오류로 끝난 시험은 없다.
 - **실패 까닭**: 21개는 `booking-restriction.test.mjs` 7(`booking-restriction.ts`의 함수 없음), `booking-restriction-wiring.test.mjs` 3(카드·판·모델 없음/배선 없음), `abuse-flag.test.mjs` 5(`abuse-flag.ts`의 함수 없음), `abuse-flag-wiring.test.mjs` 3(패널·모델·질의 읽기 없음), 기존 `cs-inbox/model/live.test.mjs` 1(`FILTER_KINDS`에 `ABUSE_FLAG` 없음·`canActOn` 참), 기존 `cs-inbox/ui/wiring.test.mjs` 2(승인 목록 호출·`AbuseFlagPanel.tsx` 없음)다. 기존 `cs-approvals/model/live.test.mjs`의 `kindLabel('BOOKING_RESTRICTION')` 지킴 시험 1개는 통과했다. 시험 버그로 실패한 것은 없다.
@@ -272,6 +272,20 @@ corepack pnpm --filter @peaket/console-host exec node --test src/pages/cs-approv
 
 **고친 뒤**: RV-01~04를 시험 담당이 고치고 이 리뷰가 다시 보면 시험을 고정한다. 지금은 구현 착수 보류다.
 
+#### 다시 보기(시험 `6e7bc6391`, 2026-12-05)
+
+**재리뷰 판정: 통과 — RV-01~04 닫힘, 시험 고정.**
+
+- **RV-01 닫힘**: `restrictionDecisionOf`를 정확한 `{approve,reject}` 모양으로 `deepEqual`하지 않는다. `approve`·`reject` 값을 역할·상태·`canApprove`별로 보고, `withdraw`는 `!== true`만 본다. `{approve,reject,withdraw:false}`를 돌려주는 구현이 통과하고, cs_lead·FAILED만 허용하는 동작 단언은 그대로다.
+- **RV-02 닫힘**: `const reject = `, `disabled={busy || !rejectReady}`, `반려 사유(필수)`, `panel.heading`, `sp`/`searchParams` 이름 고정을 없앴다. 카드·판·패널을 `renderToString`으로 그려 제목·링크·안내·단추·`disabled`를 보고, 반려 사유 검사는 반려 생성 호출 앞 `restrictionRejectIssue`와 `return`으로 본다. generic을 숨기는 구조 검사는 계획 §4가 정한 `!restriction`·`!abusePanel` 가드와 맞는다.
+- **RV-03 닫힘**: 카드·판 렌더에서 `승인 없음`·`0원`·`재인증 토큰`·철회 단추가 없고, 패널 렌더에서 일반 배정·진행·해결 단추가 없다. `ConnectedPage`는 `quorumLabel`·`evidenceOf`·수동 토큰·철회를 `!restriction`으로, 일반 배정·진행·해결을 `!abusePanel`로 가드하는지 본다. `cs_agent` 판은 열린 승인·반려 단추가 없다.
+- **RV-04 닫힘**: `live.ts`의 `kindFilterOf(['APPEAL','DISPUTE'])==='APPEAL'`, `['DISPUTE','APPEAL']==='DISPUTE'`, `['BAD','APPEAL']===''`, 빈 배열·모르는 값은 `''`, 모든 `FILTER_KINDS` 값이 그대로인지를 값으로 본다. `ConnectedPage`가 `kindFilterOf`로 질의를 읽고 `useSearchParams`를 쓰는지도 확인한다.
+- **실행**: 같은 일곱 파일 명령은 **67개 중 45 통과·22 실패**다. 실패 22개는 `booking-restriction.ts` 7, `booking-restriction-wiring` 3(카드·판·모델 없음), `abuse-flag.ts` 5, `abuse-flag-wiring` 3(패널·모델·`kindFilterOf` 없음), 기존 `cs-inbox/model/live.test.mjs` 2(`ABUSE_FLAG`·`kindFilterOf` 없음), 기존 `cs-inbox/ui/wiring.test.mjs` 2(승인 목록 호출·`AbuseFlagPanel.tsx` 없음)다. 모두 새 모듈·부품·필드의 부재이고, 구문·가져오기 오류나 시험 버그로 실패한 것은 없다.
+- **src 불변**: `7349bfc8c..6e7bc6391`의 바뀐 파일은 시험 넷과 이 계획뿐이다. 제품 소스는 바뀌지 않았다. 계획 §4·§5는 새 소품과 `kindFilterOf`·`!restriction`·`!abusePanel` 경계를 시험과 같게 적었다.
+- Docker·kind·k6·브라우저·실제 네트워크는 쓰지 않았다.
+
+**최종 판정: 통과 — RV-01~04 닫힘, 시험 고정.** 구현 담당은 이 시험을 고치지 않고 §4 파일을 만든다.
+
 ### 구현 리뷰
 
 아직 구현 전이다. A등급이므로 구현이 고정된 시험을 통과한 뒤 구현을 맡지 않은 리뷰 담당이 바뀐 부분을 읽고 `IR-NN`을 여기에 적는다. 특히 ① `BOOKING_RESTRICTION`의 `canApprove`·역할 가드가 서버 판정을 덮지 않는지 ② `ABUSE_FLAG`·남용 소명에서 일반 `updateOpsCase`가 불리지 않는지 ③ 승인 화면에 팬 계정 ID·이름·전화·계좌·CI/DI·결제수단이 새지 않는지 ④ `ReauthDialog` 토큰이 저장소에 남지 않는지 ⑤ `?kind=`가 `FILTER_KINDS` 밖 값을 받지 않는지를 본다.
@@ -283,5 +297,6 @@ corepack pnpm --filter @peaket/console-host exec node --test src/pages/cs-approv
 | plan | opencode-f064-console-plan | deepseek-v4.1-flash | 2026-12-05T21:35+09:00 | 2026-12-05T22:05+09:00 |
 | test | opencode-f064-console-test | deepseek-v4.1-flash | 2026-12-05T21:45+09:00 | 2026-12-05T22:25+09:00 |
 | review | opencode-f064-console-test-review | deepseek-v4.1-flash | 2026-12-05T22:06+09:00 | 2026-12-05T22:18+09:00 |
+| review | opencode-f064-console-test-review | deepseek-v4.1-flash | 2026-12-05T22:28+09:00 | 2026-12-05T22:40+09:00 |
 
 - 시험·리뷰·구현 담당은 커밋할 때 자기 줄을 실제 세션 ID·모델·시작·끝으로 더한다. 이 계획 커밋에는 `plan` 줄만 있다(검증·기록 담당 줄은 이 묶음에 두지 않는다).
