@@ -178,9 +178,14 @@ node tools/ci/roles-check.mjs --base 34f83b34c --head HEAD
 
 ### 구현 리뷰
 
-- 아직 없다. 구현이 openapi+생성물만 바꾸고 서버 동작을 바꾸지 않았는지, `gen:check`가 같은 커밋에 있는지, 다른 클라이언트 계약을 깨지 않았는지 **새 세션**이 본다.
-- 판정 기준: `git diff`에 `docs/api/openapi.yaml`·생성물·시험만 있는가, `services/`·`apps/` 제품 코드가 0인가, `gen:check`·typecheck·lint·doc-check·ledger가 통과하는가.
-- **계획 단계에서 남긴 위험**: S2a만으로는 15시 만료·SCR-046 카드가 닫히지 않는다. BUILD_ORDER F-06-3·GAT-290 줄은 S1·S2b·S3가 끝난 뒤에만 닫는다. 이 계획 커밋에서 그 줄을 고치지 않는다.
+- 2026-12-05 새 세션(`opencode-f063-settle-impl-review`, deepseek-v4.1-flash)이 구현 커밋 `ce0fe6919`을 계획 §3, 정본(`docs/features/settlement.md` §5.1·§9, `docs/api/openapi.yaml` `ApprovalRequest`, `docs/review/plans/BAT-625.md` RV-02)에 대조했다. 구현·시험을 맡지 않았고, 코드·시험은 고치지 않았다. **지적 0건.**
+- **바뀐 파일**: 8개다. `docs/api/openapi.yaml`의 `ApprovalRequest.properties.payeeDigest` 한 칸과 두 패키지 생성물 7개다. `services/`·`apps/` 제품 코드, 마이그레이션, 시험, `docs/BUILD_ORDER.md`·장부·기록은 바뀌지 않았다. `git diff --name-only e20aaa44b..ce0fe6919 -- '*test*'`가 비어 있어 시험 고정점 뒤 시험 변경도 없다.
+- **계약**: openapi를 파싱해 `ApprovalRequest.required`가 없고(칸은 선택), `payeeDigest`가 `type: [string, "null"]`·`pattern: '^[0-9a-f]{64}$'`·설명을 갖는 것을 확인했다. `ApprovalRequestInput`에는 칸이 없고, `PayoutBatch.payeeDigest`·`approvalDueAt`도 바뀌지 않았다. 생성 타입은 `payeeDigest?: string | null`, Zod는 `zod.string().regex(approvalRequestPayeeDigestRegExp).nullish()`다. 64자 소문자 16진·null·없음 셋을 받고, 63자·대문자·16진 밖·65자를 거른다.
+- **생성물 일관성**: 계획이 예상한 네 파일 밖에 `packages/contracts/src/gen/openapi/investigations.ts`·`.../model/approvalRequestPage.zod.ts`·`packages/api-client/src/gen/endpoints/investigations/investigations.msw.ts`도 바뀌었다. `ApprovalRequest`가 부정 예매 조치 응답과 승인 목록 항목에 그대로 들어가므로 다시 만든 결과이고, 손으로 고친 흔적은 없다. `ops.msw.ts`의 승인 응답 mock 9개와 `investigations.msw.ts`의 1개가 모두 `payeeDigest`를 싣는다. 두 패키지 `gen:check`가 "생성물이 계약과 같다"로 통과했다.
+- **게이트(2026-12-05, Docker·kind·k6 없음)**: contracts `test` **14파일 55/55**, contracts `typecheck` **통과**, api-client `test` **10파일 120/120**, api-client `typecheck` **통과**, contracts·api-client `gen:check` **통과**, console `live`+`wiring` **28/28**, turbo typecheck(contracts·api-client·console-host) **10/10**, `pnpm lint` **통과**, doc-check **오류 0·경고 13**, ledger `--batch F-06-3 --require` **항목 24·자동 24·빈칸 0 통과**, ops 경계 회귀 `approval-expiry-payout.test.ts` **12/12**. `roles-check`는 이 리뷰 커밋 전이라 `Review-Of: impl`이 없다고 실패했고, 이 커밋을 더한 뒤 다시 돌려 **통과**를 확인했다.
+- **확인했으나 문제 없음**: 서버 `payoutApprovalView`는 이미 `PAYOUT_BATCH`에 `payeeDigest`를 싣고(`services/ops-svc/src/modules/payouts/application/payout-approvals.ts`), 계약은 그 값을 선택 칸으로 받는다. 서버 응답이 지문을 싣던 동안 계약에만 칸이 없었으므로 이번 변경은 서버 동작을 바꾸지 않는다.
+- **남은 위험**: S2a는 `ApprovalRequest` 계약 한 칸만 닫는다. 15시 만료(S1)·`payout_approval` 합치기(S2b)·SCR-046 카드(S3)는 열려 있으므로 `docs/BUILD_ORDER.md` F-06-3·GAT-290 줄은 닫지 않는다. `ApprovalRequest.version` 누락도 이 조각 밖이다(계획 '열린 질문·막는 것' 4).
+- **판정: 통과(지적 0).** 구현 커밋 `ce0fe6919`을 기록 단계로 넘겨도 된다.
 
 ## 담당 표
 
@@ -190,7 +195,7 @@ node tools/ci/roles-check.mjs --base 34f83b34c --head HEAD
 | test | opencode-f063-settle-test | deepseek-v4.1-flash | 2026-12-05T21:50+09:00 | 2026-12-05T21:59+09:00 |
 | review | opencode-f063-settle-test-review | deepseek-v4.1-flash | 2026-12-05T22:00+09:00 | 2026-12-05T22:08+09:00 |
 | impl | opencode-f063-settle-impl | deepseek-v4.1-flash | 2026-12-06T00:00+09:00 | 2026-12-06T01:00+09:00 |
-| review | opencode-f063-settle-impl-review | deepseek-v4.1-flash | 2026-12-06T01:10+09:00 | 2026-12-06T02:00+09:00 |
+| review | opencode-f063-settle-impl-review | deepseek-v4.1-flash | 2026-12-05T22:20+09:00 | 2026-12-05T22:30+09:00 |
 
 - **A등급 역할 분리**: 계획·시험을 같은 세션이 맡지 않는다(TR-21 교훈). 시험 리뷰와 구현 리뷰는 각각 독립 세션이다. 위 시각은 계획 시점의 예상이고, 각 담당이 자기 줄을 실제 시각으로 고친다. 세션 ID도 감독이 실제 값으로 바꾼다.
 - **A등급 시험 리뷰**: 이 시험 커밋은 `Role: test`이고, 시험 리뷰는 별도 세션이 `Review-Of: test` 커밋으로 남긴다. 계획·시험·리뷰를 같은 세션이 맡지 않는다.
