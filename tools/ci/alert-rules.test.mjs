@@ -174,7 +174,7 @@ const OPS_ALERTS = [
   ['otelcol_tail_sampling_dropped_early', 'sev3', 'hygiene', '5m', ['otelcol_processor_tail_sampling_sampling_trace_dropped_too_early', '> 0']],
   ['inv_ref_missing_rising', 'sev3', 'cause', '5m', ['sum by (service)', 'inv_ref_missing_total', 'KMS_ERROR', 'THROTTLED', 'NO_KEY', '> 0']],
   ['kms_request_quota_utilization_high', 'sev3', 'cause', '5m', ['max(kms_request_quota_utilization_ratio)', '> 0.7']],
-  ['inv_ingest_lag_high', 'sev3', 'hygiene', '0m', ['max(inv_ingest_lag_seconds)', '> 300', 'admission_target']],
+  ['inv_ingest_lag_high', 'sev3', 'hygiene', '0m', ['max by (topic)', 'inv_ingest_lag_seconds', '> 300', 'admission_target']],
   ['inv_event_date_missing_rising', 'sev3', 'hygiene', '5m', ['sum(rate(inv_event_date_missing_total[5m]))', '> 0']],
 ];
 
@@ -429,8 +429,8 @@ test('V-T52 ⑪ 엣지 502·504 기록 규칙은 1분·5분 묶음과 여정 셋
 // ---------------------------------------------------------------------------
 const DEPLOYED_FILE = join(REPO, 'deploy', 'platform', 'observability', 'alerts', 'ops-100-deployed.yaml');
 const NEW_ALERTS = ['inv_ref_missing_rising', 'kms_request_quota_utilization_high', 'inv_ingest_lag_high', 'inv_event_date_missing_rising'];
-/** 경보 라벨에 새면 안 되는 원천 라벨(alert-check의 허용 라벨 밖) */
-const LEAKY = ['label', 'reason', 'topic', 'pod', 'namespace', 'instance', 'job'];
+/** 경보 라벨에 새면 안 되는 원천 라벨(alert-check의 허용 라벨 밖). topic은 inv_ingest_lag_high에만 허용한다(ADR-0440) */
+const LEAKY = ['label', 'reason', 'pod', 'namespace', 'instance', 'job'];
 
 function deployedRule() {
   assert.ok(existsSync(DEPLOYED_FILE), '경보 규칙 파일이 없다: deploy/platform/observability/alerts/ops-100-deployed.yaml');
@@ -472,24 +472,32 @@ test('V-T52 ⑪ ops-100-deployed.yaml은 묶음 하나·평가 30초·경보 하
   assert.doesNotMatch(text, /(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*['"]?[A-Za-z0-9+/_=-]{8,}/i);
 });
 
-test('V-T52 ⑪ 조사 수집·적재 경보 다섯은 원천 라벨(label·reason·topic·pod·namespace)을 경보 라벨로 올리지 않고 by 절에도 쓰지 않는다', () => {
+test('V-T52 ⑪ 조사 수집·적재 경보 다섯은 원천 라벨을 labels에 옮기지 않고 topic만 적재 지연 경보의 by 절에 쓴다', () => {
   const investigation = opsGroups().find((g) => g.name === 'ops-100-investigation');
   assert.ok(investigation, '묶음 ops-100-investigation이 없다');
   assert.deepEqual((investigation.rules ?? []).map((r) => r.alert), NEW_ALERTS, '묶음의 경보 이름·차례');
   const rules = [...(investigation.rules ?? []), ...deployedRule().groups.flatMap((g) => g.rules ?? [])];
   assert.equal(rules.length, 5);
   for (const r of rules) {
-    // 라벨 키: severity·kind(+ KMS 의존이면 dependency)뿐
+    // 라벨 키: severity·kind(+ KMS 의존이면 dependency)뿐. topic은 labels에 적지 않고 식이 낸 라벨을 그대로 쓴다
     const keys = Object.keys(r.labels ?? {}).sort();
     const want = r.alert === 'inv_ingest_lag_high' || r.alert === 'inv_event_date_missing_rising' ? ['kind', 'severity'] : ['dependency', 'kind', 'severity'];
     assert.deepEqual(keys, want, `${r.alert}: 경보 라벨 키`);
     for (const m of String(r.expr).matchAll(/\b(?:by|without)\s*\(([^)]*)\)/g)) {
-      for (const k of m[1].split(',').map((x) => x.trim()).filter(Boolean)) assert.ok(!LEAKY.includes(k), `${r.alert}: by/without에 허용 밖 라벨 ${k}`);
+      for (const k of m[1].split(',').map((x) => x.trim()).filter(Boolean)) {
+        // topic은 적재 지연 경보에만 허용한다. 다른 경보가 토픽 라벨을 끌어오면 막는다
+        if (k === 'topic') assert.equal(r.alert, 'inv_ingest_lag_high', `${r.alert}: topic은 inv_ingest_lag_high에만 쓴다`);
+        else assert.ok(!LEAKY.includes(k), `${r.alert}: by/without에 허용 밖 라벨 ${k}`);
+      }
     }
   }
-  // 토픽별 경보가 아니다: 적재 지연은 토픽 라벨 없이 max 하나로 본다(감독 결정 2026-12-05)
+  // 토픽별 경보다(ADR-0440): max by (topic)이 토픽마다 하나를 남기고, 알려진 토픽 목록 거르개는 두지 않는다
   const lag = rules.find((r) => r.alert === 'inv_ingest_lag_high');
-  assert.doesNotMatch(String(lag.expr), /\bby\s*\(/, '적재 지연 경보 식에 by 절이 있다');
+  assert.match(String(lag.expr), /\bmax\s+by\s*\(\s*topic\s*\)\s*\(\s*inv_ingest_lag_seconds\s*\)/, `적재 지연 경보 식이 max by (topic)이 아니다: ${lag.expr}`);
+  assert.doesNotMatch(String(lag.expr), /topic\s*=~/, '적재 지연 경보 식에 알려진 토픽 목록 거르개(topic=~)가 있다');
+  for (const key of ['summary', 'description']) {
+    assert.match(String(lag.annotations?.[key] ?? ''), /\{\{\s*\$labels\.topic\s*\}\}/, `${key}가 $labels.topic을 읽지 않는다`);
+  }
   // 주석: runbook은 정본 문서, 대시보드는 pay NO_KEY만 서비스 대시보드이고 나머지는 관측 파이프라인
   for (const r of rules) {
     for (const key of ['summary', 'runbook_url', 'dashboard_url']) assert.ok(String(r.annotations?.[key] ?? '').trim() !== '', `${r.alert}: 주석 ${key}`);
