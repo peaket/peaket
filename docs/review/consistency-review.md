@@ -955,6 +955,7 @@
 | R-905 | CodeQL이 Solapi 웹훅 키 유도의 SHA-1을 막고 dependencies가 tar 7.5.24 높음 18건으로 빨갛다 | provider-webhook.ts·config.ts·demo-objects·notify-stage·vuln-exceptions.json·notify §4.9.3·ASVS·런북 | 소유자 결정 OPEN[60] (나)·OPEN[61] (가) | 통과 |
 | R-906 | contract-check가 v0.2.0 뒤 기록하지 않은 OpenAPI 깨짐 27건으로 빨갛다 | docs/api/breaking/openapi-ignore.txt, docs/api/guidelines.md | 소유자 승인 예외(OPEN[62] (가))·x-extensible-enum 규칙 | 통과 |
 | R-907 | F-02-5의 목표 안 남은 몫인 kind `control.settings` 압축 토픽 확인이 메모리 부족으로 미실행이었다 | docs/BUILD_ORDER.md(F-02-5 행·OPS-300 꼬리), docs/release/v1-scope.md, docs/review/measurements/F-02-5-close-kind.md, docs/review/plans/F-02-5-close.md | 전용 kind 클러스터에서 고정 시험 F025-KIND ①②를 틀린 토픽 실패 증명 뒤 2/2 통과시키고 F-02-5를 완료로, OPS-300은 F-09-8 몫이 남아 체크하지 않음 | 통과 |
+| R-924 | F-04-21의 다음 몫인 후보 소비·대기 격리가 없었다 | services/trust-svc, services/queue-svc, docs/api/asyncapi.yaml·avro·생성물, docs/data.md·streaming.md·observability.md·features/bot-defense.md, docs/review/plans/F-04-21-consume.md, docs/BUILD_ORDER.md(F-04-21 행), docs/release/v1-scope.md, docs/PROGRESS.md | B등급 시험 리뷰·IO 충돌 정리 뒤 OFF/SHADOW/ENFORCE 소비·tr:rc: 중복과 IsolateWaiting 10칸 상한·교차 슬롯을 만들고 trust 16/16·queue 17/17·trust 249·queue 764·typecheck·lint·doc-check·gen:check·roles-check 통과, Docker 통합·MSK IAM·배포는 T4 | 통과 |
 
 ## 4. 숫자 일치표
 
