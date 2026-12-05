@@ -957,6 +957,7 @@
 
 ### 6.17 진행 로그(2026-12-03 옮김, 기록 상한 40KB, ADR-0283 결정 1)
 
+- 2026-12-05 R-893: **wave3-small — OPS-510 비용 표·HOT-200 다시 돌림·OPS-080 Tempo 차트**(갈래 wave3-small, B). OPS-510 T1 추정 비용 표(F-08-14-ops510, 문서) 끝·체크. HOT-200 Docker 통합 셋 통과·체크(F-10-2 완료). OPS-080 T1 통과·Tempo 차트 grafana-community 4.4.0 교체(F-01-9-tempo, 정적 검사까지), helm 검사는 차트 받기 필요로 남김.
 - 2026-12-05 R-892: **F-05-11-jwks — GAT-055 T1: 운영에서 팬 JWKS 주소 필수**(갈래 wave3-ticket, A·구현 리뷰). ticket-svc `config.ts`가 시험 환경이 아니면 `PEAKET_IDENTITY_FAN_JWKS_URL` 없음·공백에서 시작을 막는다(GAT-055 ①~④). 단위 605/605. GAT-055는 T2만 남음.
 - 2026-12-05 R-889: **F-03-8-src-b — 자료 원천 서버 payment·core**(갈래 wave-console, B). payment(주문 ID로 결제 메타·결제 수단은 저장값에서)·core(관람 후기 전부)에 `AuthorityDataService`, `-a`와 같은 확인·범위·상한·금지 칸·데드라인 규칙. 단위·Docker 통합 통과. 남은 F-03-8: -ops·-stage.
 - 2026-12-05 R-885: **W2-ALERTS — 조사 수집·적재 경보 다섯과 로컬 Prometheus 경보 싣기**(갈래 wave2-alerts, B). OPS-100 체크·F-01-10 완료(V-T52 ⑫), LCH-240 경보 둘(V-T52 ⑬, 토픽 라벨 경보는 꼬리), OPS-460 T1(V-T55 ①~④, 로컬 경보 열 개). KMS 실제 원천·배포 연결은 INF-020.
