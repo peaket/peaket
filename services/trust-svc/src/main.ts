@@ -10,13 +10,20 @@ import { AppModule } from './app.module.js';
 import { startGrpcServer } from './grpc-server.js';
 import {
   ApplyLabel,
+  BotLevelReassessMode,
+  ConsumeTrustCandidate,
   deviceRefsFromEnv,
   GetVerdictEvidence,
   AvroTelemetryRecorder,
   BEHAVIOR_SIGNAL_RECORD,
   BEHAVIOR_TOPIC,
+  GrpcWaitingIsolation,
+  PromReassessSignals,
+  RedisCandidateDedupe,
+  startTrustCandidateConsumer,
   TRUST_VERDICT_RECORD,
   TRUST_VERDICTS_TOPIC,
+  trustCandidateSchemaSource,
   kmsMacClient,
   LogBlockListChange,
   LogVerdictRecorder,
@@ -59,6 +66,13 @@ const devices = deviceRefsFromEnv(env, systemClock, (endpoint) => kmsMacClient({
 const asnFile = env.PEAKET_ASN_TABLE_FILE;
 // 판정 기록·행동 신호(텔레메트리 클러스터, ADR-0249 결정 4). 없거나 틀리면 경고하고 그 기능만 끈다(값 있음은 배포 검사가 막는다)
 const telemetryKafka = telemetryKafkaFromEnv(SERVICE, env);
+// 재평가 후보 소비(F-04-21-consume): queue-svc IsolateWaiting 주소가 필요하다. Kafka가 켜진 운영에서 없으면 시작 실패,
+// local·ci·demo는 소비자만 끄고 경고한다(계획 §2 #9, §3.5)
+const serviceEnv = env.PEAKET_ENV || 'prod';
+const queueGrpcUrl = env.PEAKET_QUEUE_GRPC_URL;
+if (telemetryKafka.enabled && !queueGrpcUrl && !['local', 'ci', 'demo'].includes(serviceEnv)) {
+  throw new Error('PEAKET_QUEUE_GRPC_URL이 없다(queue-svc host:port)');
+}
 // 판정 기록·행동 신호의 값은 공용 Avro 인코더로 만든다(ADR-0357 결정 1·4·9). 텔레메트리 Kafka가 켜졌을 때만 설정 파일(PEAKET_SCHEMA_IDS_FILE)을 읽는다(없거나 주제가 없으면 시작하지 않는다)
 const avroEncoder: AvroEncoder | undefined = telemetryKafka.enabled
   ? createAvroEncoder({
@@ -74,6 +88,7 @@ const avroEncoder: AvroEncoder | undefined = telemetryKafka.enabled
 const redis = await createHotRedis(clusterUrls.length > 0 ? { clusterUrls } : { url: redisUrl });
 const features = new RedisFeatureStore(redis);
 const signals = new PromTrustSignals();
+const reassessSignals = new PromReassessSignals();
 const pending = new Set<Promise<void>>();
 const after = (work: () => Promise<void>): void => {
   const p = work().finally(() => pending.delete(p));
@@ -84,6 +99,7 @@ let telemetry: AvroTelemetryRecorder | undefined;
 const honeypot = new RecordHoneypot({ features, recorder: { honeypot: (r) => telemetry?.honeypot(r) }, signals, clock: systemClock, after });
 const service = await createService({ name: SERVICE, module: AppModule.register({ honeypot }) });
 signals.register(service.metrics.registry);
+reassessSignals.register(service.metrics.registry);
 // 꺼져 있어도 낼 기록은 버린 수로 센다(지표로 드러난다)
 const dropped = telemetryDroppedCounter(service.metrics.registry);
 let sink: TelemetrySink | undefined;
@@ -184,6 +200,37 @@ const controlSync = startServiceControlSync(service, env, { sessions: false });
 const fallbackRuleSettings = new SettingsStore(systemClock);
 bindBotLevelSetting(controlSync?.sync.settings ?? fallbackRuleSettings, rules, { warn: (o, m) => service.logger.warn(o, m) });
 
+// 재평가 후보 소비자(F-04-21-consume): 텔레메트리 Kafka가 켜졌고 queue-svc 주소가 있을 때만 켠다.
+// 모드는 제어 설정의 PLATFORM:BOT_LEVEL: reassessMode를 후보마다 읽는다. 시작은 gRPC 포트를 연 뒤에 한다(계획 §3.5).
+let queueIsolation: GrpcWaitingIsolation | undefined;
+let reassessConsumer: ReturnType<typeof startTrustCandidateConsumer> | undefined;
+if (telemetryKafka.enabled && queueGrpcUrl) {
+  queueIsolation = new GrpcWaitingIsolation(queueGrpcUrl, service.config.grpcLbProfile);
+  const consume = new ConsumeTrustCandidate({
+    mode: new BotLevelReassessMode(controlSync?.sync.settings ?? fallbackRuleSettings),
+    dedupe: new RedisCandidateDedupe(redis),
+    isolation: queueIsolation,
+    verdicts: { record: (v) => telemetry?.reassess(v) },
+    signals: reassessSignals,
+    clock: systemClock,
+    logger: service.logger,
+  });
+  const pod = (env.PEAKET_POD ?? env.HOSTNAME ?? 'local').slice(0, 64);
+  reassessConsumer = startTrustCandidateConsumer({
+    env: serviceEnv,
+    pod,
+    brokers: telemetryKafka.brokers,
+    ...(telemetryKafka.auth ? { auth: telemetryKafka.auth } : {}),
+    schemas: trustCandidateSchemaSource(serviceEnv, env.PEAKET_SCHEMA_REGISTRY_URL),
+    readerSchemas: [avroSchemas['peaket.telemetry.TrustCandidate']],
+    handler: consume,
+    registry: service.metrics.registry,
+    logger: service.logger,
+  });
+} else if (telemetryKafka.enabled) {
+  service.logger.warn({ dep: 'queue-svc' }, 'PEAKET_QUEUE_GRPC_URL이 없어 재평가 후보 소비를 켜지 않는다(local·ci·demo)');
+}
+
 // 생산자 시작 확인(ADR-0357 결정 5): 텔레메트리 Kafka가 켜졌을 때만, 듣기 전에 한 번. 다름·404·주소 없음(local·ci 밖)은 시작 실패, 닿지 못하면 경고와 게이지로 계속한다
 if (avroEncoder) {
   await checkProducerSchemas({
@@ -210,20 +257,36 @@ const grpc = await startGrpcServer({
   internal: { ...(internalGrpcToken ? { token: internalGrpcToken } : {}), services: ['peaket.trust.v1.TrustLabelService'] },
 });
 service.logger.info({ port: grpc.port }, '업무 gRPC 포트를 열었다');
+// 후보 소비자는 gRPC 업무 포트를 연 뒤 시작한다. 시작이 거부되면 오류 한 줄을 남기고 서비스를 닫은 뒤 종료 코드 1로 나간다(계획 §3.5)
+reassessConsumer?.started.catch((err: unknown) => {
+  service.logger.error({ dep: 'kafka', kind: 'trust-svc-reassess', err }, '재평가 후보 소비자를 켜지 못해 trust-svc를 끝낸다');
+  void grpc
+    .close()
+    .then(() => service.close())
+    .then(() => controlSync?.close())
+    .catch(() => undefined)
+    .finally(() => {
+      queueIsolation?.close();
+      process.exit(1);
+    });
+});
 
 process.once('SIGTERM', () => {
   rulesLoop.stop();
   asn.stop();
   deviceKeys.stop();
-  // 받는 호출을 먼저 닫고, 처리 중인 일과 응답 뒤로 미룬 쓰기가 끝나면 연결을 닫는다
-  void grpc
-    .close()
+  // 받는 호출을 먼저 닫고, 처리 중인 일과 응답 뒤로 미룬 쓰기가 끝나면 연결을 닫는다.
+  // 후보 소비자는 받기를 먼저 멈추고 처리 중인 묶음을 마친 뒤(성공한 묶음만 커밋) gRPC·서비스를 닫는다(계획 §3.5)
+  void Promise.resolve(reassessConsumer?.stop())
+    .catch((err: unknown) => service.logger.warn({ dep: 'kafka', kind: 'trust-svc-reassess', err }, '재평가 후보 소비자를 멈추지 못했다'))
+    .then(() => grpc.close())
     .then(() => Promise.all(pending))
     .then(() => service.close())
     .then(() => controlSync?.close())
     .catch((err: unknown) => service.logger.error({ err }, 'trust-svc 종료 실패'))
     .finally(async () => {
       breaker.shutdown();
+      queueIsolation?.close();
       // 남은 기록은 짧게 보내 보고 넘기지 못한 것은 센다. 텔레메트리라 종료를 붙들지 않는다
       await sink?.close(TELEMETRY_CLOSE_MS);
       await telemetrySender?.disconnect(TELEMETRY_CLOSE_MS);

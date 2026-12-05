@@ -7,6 +7,7 @@ import { queueV1Queue } from '@peaket/contracts/proto';
 const PROTO_LOAD_OPTIONS: protoLoader.Options = { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true };
 
 export interface QueuePackage {
+  QueueService: grpc.ServiceClientConstructor;
   VerificationAppealService: grpc.ServiceClientConstructor;
   PriorityGrantService: grpc.ServiceClientConstructor;
   BookingRestrictionService: grpc.ServiceClientConstructor;

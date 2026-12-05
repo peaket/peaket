@@ -448,6 +448,14 @@ static register(
 - **시험이 정한 인터페이스(받아들임)**: `trustCandidateSchemaSource(env, registryUrl?)`, `ConsumeTrustCandidate`의 선택 `logger`, `MemoryWaitingIsolation`의 `db`·`afterLookup`, `REASSESS_WINDOW_MS`·`capOf`·`reasonOfPattern`, `startTrustCandidateConsumer` options(`registry`·`auth` 선택, `logger` 선택), `IsolateWaiting(store, clock)`·`RedisWaitingIsolation(redis)`·`isolateWaitingHandlers(useCase, log)`를 시험 쪽 공개 면으로 받아들인다. `start.ts` 소스 검사가 요구하는 `reassessSignals` 식별자와 queue 상한 로그 event 이름 `queue_reassess_cap_reached`도 시험 쪽 경계 이름으로 받아들인다(계획 §4.6은 '결과·상한 도달을 로그로 남긴다'만 정하고 이름은 정하지 않았으므로 계획 수정은 하지 않는다). 구현이 다르게 하려면 '시험 이의'에 적는다.
 - **시험 고정**: 구현 담당은 이 시험을 고치지 않고 통과시킨다. 시험이 정본과 어긋나 보이면 `시험 이의`에 적고 멈춘다.
 
+## 시험 이의
+
+- **IO-01 `TrustVerdict.pairedEventKey`와 REASSESS 그림자 판정**: 정본 `docs/api/asyncapi.yaml` `TrustVerdict.pairedEventKey`는 `x-present-when: [{ shadow: [true] }]`이고 생성 Avro도 같은 조건을 강제한다. 그런데 이 계획 §3.2·§3.4와 `test/reassess-verdict.test.ts`는 REASSESS 그림자 판정을 `shadow: true`·`pairedEventKey` 없음으로 정한다. 공용 인코더가 `AvroEncodeError(... pairedEventKey)`로 두 판정을 모두 버려, 시험이 `offered` 2건(0건)을 보지 못한다. 계약의 조건에 `source != REASSESS`를 더하거나(정본·생성물 변경), 시험의 REASSESS 그림자 판정 모양을 바꿔야 한다. 구현 담당은 계약·생성물을 고치지 않는다.
+- **IO-02 `reassess-consumer.test.ts`의 TrustVerdict 합성**: 275행이 `source: REALTIME`, `category: PASS` 판정을 `journeyId` 없이 `telemetryEncoder().encode`로 만든다. 계약의 `journeyId` `x-present-when`(source REALTIME, category PASS·CHALLENGED)을 어겨 시험이 디코더에 닿기 전에 `AvroEncodeError`로 죽는다. 다른 레코드를 거절하는지만 보려면 `source: REASSESS`(pid 포함)로 만들거나 원시 바이트를 써야 한다.
+- **IO-03 `reassess-cases.ts` R1·R2 사유 시험의 상한**: 한 회차에 `seq=200`으로 시작하고 R1 격리 뒤 R2도 `ISOLATED`를 단언한다. 그러나 B-T12 경계 시험과 정본(`floor(200 × 0.5%) = 1`)은 같은 조건에서 첫 격리 뒤 `CAP_REACHED`다. 사유 매핑만 보려면 사례마다 새 회차 ID를 쓰거나 `seq≥2,000`으로 시작해야 한다. 구현은 정본의 총 상한을 따랐다.
+- **IO-04 전체 실행 시간 초과(환경)**: `pnpm --filter @peaket/trust-svc test` 전체 실행에서 `reassess-consumer.test.ts` `beforeAll`이 10초를 넘고, `pnpm --filter @peaket/queue-svc test` 전체 실행에서 `reassess-grpc.test.ts`의 조립 시험이 5초를 넘는다. 단독 실행에서는 통과한다. 기존 `block-list-source.test.ts` B-T9①도 전체 실행에서 5초를 넘는다(계획 §6.4에 적은 기존 간헐 실패).
+- **구현이 정본과 어긋나지 않게 둔 것**: 격리 상한은 10분 칸 총 격리 수(패턴 합계)로 셌고, REASSESS 판정에는 `pairedEventKey`를 싣지 않았다. IO-01·IO-03을 시험 쪽에서 고친 뒤 다시 돌려야 한다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
