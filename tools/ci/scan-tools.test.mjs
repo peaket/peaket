@@ -1080,14 +1080,18 @@ test('BOT-161 decoy:false면 미끼 점검을 건너뛰고 대상만 본다(호�
 });
 
 // W4-CIFIX-1(2026-12-05): 이력 검사가 잡은 가짜 시험 값 여섯 건이 허용 목록에 경로·값 꼴로 들어가야 한다.
+// W4-CIFIX-3(2026-12-05): 첫 줄은 실제 걸린 카나리 값(AL-SECRET)으로, 이 시험 파일 자신의 조각 값(H16)도 이력에 걸렸으므로 표에 더한다.
+// 이 파일도 키워드 뒤 기호·따옴표 다음에 10자 이상 값이 오는 꼴이 없어야 한다(값은 키워드 없는 상수 H16에 둔다).
 // 값 글자를 그대로 적으면 이 시험 파일이 gitleaks에 다시 걸리므로 조각을 이어 만든다(위 DEMO_KEY와 같은 방식).
+const H16 = ['0123', '456789abcdef'].join('');
 const W4CI1_LEAKS = [
-  { path: 'services/ops-svc/test/compliance-extraction-wiring.test.ts', value: ['CANARY', 'GRPC', 'TOKEN', 'ct59'].join('-') },
+  { path: 'services/ops-svc/test/compliance-extraction-wiring.test.ts', value: ['CANARY', 'AL', 'SECRET', 'ct59'].join('-') },
   { path: 'tools/local/e2e/f025-control-settings-topic.e2e.mjs', value: ['F025', 'KIND', 'PROBE'].join('_') },
   { path: 'services/core-svc/test/push-crypto.test.ts', value: ['BTBZMqHH6r4Tts7J', '_aSIgg'].join('') },
   { path: 'services/core-svc/test/notify-push-sms-fallback.test.ts', value: ['nt19', '16', 'api', 'secret'].join('-') },
   { path: 'tools/local/notify-stage.test.mjs', value: ['BTBZMqHH6r4Tts7J', '_aSIgg'].join('') },
-  { path: 'tools/local/solapi-sim.test.mjs', value: ['test', 'api', 'secret', '0123456789abcdef'].join('-') },
+  { path: 'tools/local/solapi-sim.test.mjs', value: ['test', 'api', 'secret', H16].join('-') },
+  { path: 'tools/ci/scan-tools.test.mjs', value: H16 },
 ];
 /** gitleaks 허용 블록이 (규칙 generic-api-key, 경로, 값)을 푸는지: targetRules 없으면 모든 규칙, paths 있으면 경로 하나가 맞아야 하고(AND), regexes 하나가 값에 맞아야 한다 */
 const allowlistsClear = (blocks, path, value) =>
@@ -1098,7 +1102,7 @@ const allowlistsClear = (blocks, path, value) =>
     return (a.regexes ?? []).some((r) => goRegex(r).test(value));
   });
 
-test('W4CI1 ① 2026-12-05 이력 누출 6건(가짜 시험 값)이 gitleaks.toml 허용 목록에 경로·값 꼴로 맞는다', () => {
+test('W4CI1 ① 2026-12-05 이력 누출 7건(가짜 시험 값)이 gitleaks.toml 허용 목록에 경로·값 꼴로 맞는다', () => {
   const blocks = readGitleaksConfig(readFileSync(join(HERE, 'gitleaks.toml'), 'utf8')).allowlists;
   for (const { path, value } of W4CI1_LEAKS) {
     assert.ok(allowlistsClear(blocks, path, value), `허용 목록이 ${path}의 값(${value.length}자)을 풀지 않는다`);
