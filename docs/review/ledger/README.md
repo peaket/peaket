@@ -163,10 +163,10 @@
 - docs/features/identity.md:818: I-T73 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/payment.md:958: P-T73 시나리오 칸의 ⑥이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/payment.md:959: P-T74 시나리오 칸의 ⑦이 판정 칸에 없어 세부로 세지 않는다
-- docs/features/queue-admission.md:718: Q-T64 시나리오 칸의 ⑤이 판정 칸에 없어 세부로 세지 않는다
+- docs/features/queue-admission.md:719: Q-T64 시나리오 칸의 ⑤이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/seat-hold.md:599: S-T30 시나리오 칸의 ①②③④이 판정 칸에 없어 세부로 세지 않는다
-- docs/frontend.md:1672: FE-T29 시나리오 칸의 ①②④이 판정 칸에 없어 세부로 세지 않는다
-- docs/frontend.md:1677: FE-T34 시나리오 칸의 ②이 판정 칸에 없어 세부로 세지 않는다
+- docs/frontend.md:1674: FE-T29 시나리오 칸의 ①②④이 판정 칸에 없어 세부로 세지 않는다
+- docs/frontend.md:1679: FE-T34 시나리오 칸의 ②이 판정 칸에 없어 세부로 세지 않는다
 - docs/security/authz-matrix.md:369: AZ-T15 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
 - docs/security/authz-matrix.md:373: AZ-T18 ①가 docs/security/authz-matrix.md:372에도 있어 뒤의 것은 뺀다
 - docs/security/authz-matrix.md:373: AZ-T18 ②가 docs/security/authz-matrix.md:372에도 있어 뒤의 것은 뺀다
