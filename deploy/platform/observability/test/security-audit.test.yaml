@@ -1,0 +1,235 @@
+# WAF 로그·CloudTrail 보안 감사 경보의 합성 시계열 시험(F-09-6-t1, BOT-140, 시험 S441-09).
+# 정본: docs/review/plans/F-09-6-t1.md §3.3, docs/observability.md §5, docs/verification.md §2.7.
+# 입력 간격 15초(§4 '그 밖의 긁기 작업'), 평가 30초. 경계는 임계의 바로 아래·위와 for 지속을 넣는다.
+# rule_files는 저장소 뿌리 기준이다. 실행: node --test deploy/platform/observability/test/security-audit.test.mjs
+rule_files:
+  - deploy/platform/observability/alerts/security-audit.yaml
+evaluation_interval: 30s
+tests:
+  - name: 'S441-09 ① WAF 급증 다섯은 임계 아래·경계에서 울리지 않고 넘은 채 for를 지나면 SEV2·SEV3로 울린다'
+    interval: 15s
+    input_series:
+      # 100은 임계가 아니다(> 100). 2분에 101로 넘는다.
+      - series: 'security_audit_window_events{source="waf",rule="blocked",webacl="queue-api"}'
+        values: '100x8 101x40'
+      - series: 'security_audit_window_events{source="waf",rule="blocked",webacl="api"}'
+        values: '100x60'
+      - series: 'security_audit_window_events{source="waf",rule="console_ip_denied"}'
+        values: '20x8 21x40'
+      - series: 'security_audit_window_events{source="waf",rule="rate_limit"}'
+        values: '50x8 51x40'
+      - series: 'security_audit_window_events{source="waf",rule="count_mode"}'
+        values: '500x8 501x60'
+      - series: 'security_audit_window_events{source="waf",rule="bot_control"}'
+        values: '200x8 201x60'
+    promql_expr_test:
+      # 경계값 100은 5분이 지나도 울리지 않는다.
+      - expr: 'ALERTS{alertname="waf_blocked_spike",webacl="api"}'
+        eval_time: 8m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="waf_blocked_spike",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="waf_blocked_spike",alertstate="firing"}'
+        eval_time: 8m
+        exp_samples:
+          - labels: 'ALERTS{alertname="waf_blocked_spike",alertstate="firing",kind="security",severity="sev2",webacl="queue-api"}'
+            value: 1
+      - expr: 'ALERTS{alertname="waf_console_ip_denied_spike",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="waf_console_ip_denied_spike",alertstate="firing"}'
+        eval_time: 8m
+        exp_samples:
+          - labels: 'ALERTS{alertname="waf_console_ip_denied_spike",alertstate="firing",kind="security",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname="waf_rate_limit_hits",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="waf_rate_limit_hits",alertstate="firing"}'
+        eval_time: 8m
+        exp_samples:
+          - labels: 'ALERTS{alertname="waf_rate_limit_hits",alertstate="firing",kind="security",severity="sev2"}'
+            value: 1
+      # 10분 for: 2분에 넘어 12분에야 10분을 채운다.
+      - expr: 'ALERTS{alertname="waf_count_mode_spike",alertstate="firing"}'
+        eval_time: 11m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="waf_count_mode_spike",alertstate="firing"}'
+        eval_time: 13m
+        exp_samples:
+          - labels: 'ALERTS{alertname="waf_count_mode_spike",alertstate="firing",kind="security",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname="waf_bot_control_count_spike",alertstate="firing"}'
+        eval_time: 11m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="waf_bot_control_count_spike",alertstate="firing"}'
+        eval_time: 13m
+        exp_samples:
+          - labels: 'ALERTS{alertname="waf_bot_control_count_spike",alertstate="firing",kind="security",severity="sev3"}'
+            value: 1
+
+  - name: 'S441-09 ② CloudTrail 즉시 경보 넷은 0건이면 울리지 않고 1건이면 for 없이 SEV1로 울린다'
+    interval: 15s
+    input_series:
+      - series: 'security_audit_window_events{source="cloudtrail",rule="root_activity"}'
+        values: '0x4 1x40'
+      - series: 'security_audit_window_events{source="cloudtrail",rule="trail_tampered"}'
+        values: '0x4 1x40'
+      - series: 'security_audit_window_events{source="cloudtrail",rule="break_glass_used"}'
+        values: '0x4 1x40'
+      - series: 'security_audit_window_events{source="cloudtrail",rule="protected_kms_disabled"}'
+        values: '0x4 1x40'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="cloudtrail_root_activity",alertstate="firing"}'
+        eval_time: 30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="cloudtrail_root_activity",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples:
+          - labels: 'ALERTS{alertname="cloudtrail_root_activity",alertstate="firing",kind="security",severity="sev1"}'
+            value: 1
+      - expr: 'ALERTS{alertname="cloudtrail_trail_tampered",alertstate="firing"}'
+        eval_time: 30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="cloudtrail_trail_tampered",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples:
+          - labels: 'ALERTS{alertname="cloudtrail_trail_tampered",alertstate="firing",kind="security",severity="sev1"}'
+            value: 1
+      - expr: 'ALERTS{alertname="cloudtrail_break_glass_used",alertstate="firing"}'
+        eval_time: 30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="cloudtrail_break_glass_used",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples:
+          - labels: 'ALERTS{alertname="cloudtrail_break_glass_used",alertstate="firing",kind="security",severity="sev1"}'
+            value: 1
+      - expr: 'ALERTS{alertname="cloudtrail_protected_kms_disabled",alertstate="firing"}'
+        eval_time: 30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="cloudtrail_protected_kms_disabled",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples:
+          - labels: 'ALERTS{alertname="cloudtrail_protected_kms_disabled",alertstate="firing",kind="security",severity="sev1"}'
+            value: 1
+
+  - name: 'S441-09 ③ CloudTrail 5분 경보 다섯은 0건·for 전에는 울리지 않고 5분을 채우면 SEV2로 울린다'
+    interval: 15s
+    input_series:
+      # 1분에 1건이 된다. 5분 for를 채우는 때는 6분이다.
+      - series: 'security_audit_window_events{source="cloudtrail",rule="protected_kms_policy_change"}'
+        values: '0x4 1x40'
+      - series: 'security_audit_window_events{source="cloudtrail",rule="iam_change"}'
+        values: '0x4 1x40'
+      - series: 'security_audit_window_events{source="cloudtrail",rule="log_bucket_change"}'
+        values: '0x4 1x40'
+      - series: 'security_audit_window_events{source="cloudtrail",rule="security_group_change"}'
+        values: '0x4 1x40'
+      - series: 'security_audit_window_events{source="cloudtrail",rule="console_login_without_mfa"}'
+        values: '0x4 1x40'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="cloudtrail_protected_kms_policy_change",alertstate="firing"}'
+        eval_time: 30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="cloudtrail_protected_kms_policy_change",alertstate="firing"}'
+        eval_time: 5m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="cloudtrail_protected_kms_policy_change",alertstate="firing"}'
+        eval_time: 7m
+        exp_samples:
+          - labels: 'ALERTS{alertname="cloudtrail_protected_kms_policy_change",alertstate="firing",kind="security",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname="cloudtrail_iam_change",alertstate="firing"}'
+        eval_time: 5m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="cloudtrail_iam_change",alertstate="firing"}'
+        eval_time: 7m
+        exp_samples:
+          - labels: 'ALERTS{alertname="cloudtrail_iam_change",alertstate="firing",kind="security",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname="cloudtrail_log_bucket_change",alertstate="firing"}'
+        eval_time: 5m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="cloudtrail_log_bucket_change",alertstate="firing"}'
+        eval_time: 7m
+        exp_samples:
+          - labels: 'ALERTS{alertname="cloudtrail_log_bucket_change",alertstate="firing",kind="security",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname="cloudtrail_security_group_change",alertstate="firing"}'
+        eval_time: 5m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="cloudtrail_security_group_change",alertstate="firing"}'
+        eval_time: 7m
+        exp_samples:
+          - labels: 'ALERTS{alertname="cloudtrail_security_group_change",alertstate="firing",kind="security",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname="cloudtrail_console_login_without_mfa",alertstate="firing"}'
+        eval_time: 5m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="cloudtrail_console_login_without_mfa",alertstate="firing"}'
+        eval_time: 7m
+        exp_samples:
+          - labels: 'ALERTS{alertname="cloudtrail_console_login_without_mfa",alertstate="firing",kind="security",severity="sev2"}'
+            value: 1
+
+  - name: 'S441-09 ④ 스캔 stale(15분·5분)과 실패는 늦게라도 for를 채우면 SEV3 hygiene으로 울린다'
+    interval: 15s
+    input_series:
+      # 시험 시계 0초에 마지막 성공이 1초다. WAF는 901초, CloudTrail은 301초부터 기준을 넘는다.
+      - series: 'kube_cronjob_status_last_successful_time{namespace="platform",cronjob="waf-log-scan"}'
+        values: '1x200'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="platform",cronjob="cloudtrail-audit-scan"}'
+        values: '1x200'
+      # 2분에 실패 1이 된다. 5분 for를 채우는 때는 7분이다.
+      - series: 'security_audit_scan_result{source="waf",result="failure"}'
+        values: '0x8 1x40'
+    promql_expr_test:
+      # 15분: 900초라 아직 '> 900'이 아니다.
+      - expr: 'ALERTS{alertname="waf_log_scan_stale",alertstate="firing"}'
+        eval_time: 15m
+        exp_samples: []
+      # 20분: 넘은 지 4분 59초라 아직 pending이다.
+      - expr: 'ALERTS{alertname="waf_log_scan_stale",alertstate="firing"}'
+        eval_time: 20m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="waf_log_scan_stale",alertstate="firing"}'
+        eval_time: 21m
+        exp_samples:
+          - labels: 'ALERTS{alertname="waf_log_scan_stale",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+      # 5분: 300초라 아직 '> 300'이 아니다.
+      - expr: 'ALERTS{alertname="cloudtrail_audit_scan_stale",alertstate="firing"}'
+        eval_time: 5m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="cloudtrail_audit_scan_stale",alertstate="firing"}'
+        eval_time: 10m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="cloudtrail_audit_scan_stale",alertstate="firing"}'
+        eval_time: 11m
+        exp_samples:
+          - labels: 'ALERTS{alertname="cloudtrail_audit_scan_stale",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname="security_audit_scan_failed",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="security_audit_scan_failed",alertstate="firing"}'
+        eval_time: 8m
+        exp_samples:
+          - labels: 'ALERTS{alertname="security_audit_scan_failed",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+
+  - name: 'S441-09 ⑤ 한 번도 성공하지 않은 환경(0)은 stale 경보를 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'kube_cronjob_status_last_successful_time{namespace="platform",cronjob="waf-log-scan"}'
+        values: '0x200'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="platform",cronjob="cloudtrail-audit-scan"}'
+        values: '0x200'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="waf_log_scan_stale",alertstate="firing"}'
+        eval_time: 30m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="cloudtrail_audit_scan_stale",alertstate="firing"}'
+        eval_time: 30m
+        exp_samples: []
