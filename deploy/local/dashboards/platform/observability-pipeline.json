@@ -1,7 +1,7 @@
 {
   "uid": "peaket-observability-pipeline",
   "title": "관측 파이프라인",
-  "description": "증거 수집기·OTel 수집기·Loki가 신호를 받고 보내는지. tools/local/dashboards.mjs가 만든다(손으로 고치지 않는다)",
+  "description": "증거 수집기·OTel 수집기·Loki가 신호를 받고 보내는지와 Alertmanager의 대기·발생 경보. tools/local/dashboards.mjs가 만든다(손으로 고치지 않는다)",
   "tags": [
     "peaket",
     "observability"
@@ -419,6 +419,136 @@
           },
           "expr": "sum by (reason) (rate(loki_discarded_samples_total[$__rate_interval]))",
           "legendFormat": "{{reason}}"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "row",
+      "title": "Alertmanager",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 27
+      },
+      "panels": []
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "경보 상태별 수",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 28
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (severity, alertstate) (ALERTS)",
+          "legendFormat": "{{severity}} {{alertstate}}"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "type": "stat",
+      "title": "대기→발생 비율",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 12,
+        "y": 28
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(count(count by (alertname) (max_over_time(ALERTS{alertstate=\"firing\"}[$__range]))) or vector(0)) / clamp_min((count(count by (alertname) (max_over_time(ALERTS{alertstate=~\"pending|firing\"}[$__range]))) or vector(0)), 1)",
+          "legendFormat": "대기→발생 비율"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "type": "table",
+      "title": "대기만 하다 끝난 경보",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 18,
+        "y": 28
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "format": "table",
+          "instant": true,
+          "expr": "count by (alertname, severity) (max_over_time(ALERTS{alertstate=\"pending\"}[$__range])) unless count by (alertname, severity) (max_over_time(ALERTS{alertstate=\"firing\"}[$__range]))",
+          "legendFormat": "{{alertname}} {{severity}}"
         }
       ]
     }

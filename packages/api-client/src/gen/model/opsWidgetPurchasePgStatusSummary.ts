@@ -15,7 +15,7 @@ import type { OpsWidgetPurchasePgStatusSummarySource } from './opsWidgetPurchase
 import type { OpsWidgetPurchasePgStatusSummaryWidgetKey } from './opsWidgetPurchasePgStatusSummaryWidgetKey';
 
 /**
- * purchase-pg-status.summary(구매 팀, SCR-029 '결제사'). 원천은 payment-svc 지표(control-tower §13 위젯 원천 표)이고 회차 라벨이 없어 회차와 무관하다. 값을 모르는 칸은 null
+ * purchase-pg-status.summary(구매 팀, SCR-029 '결제사'). 원천은 payment-svc 지표(control-tower §13 위젯 원천 표)이고 회차 라벨이 없어 회차와 무관하다. 승인 호출 p99와 결제 확정 소요 p99는 payment_confirm_seconds·payment_confirm_resolution_seconds 히스토그램의 결제사별 p99다(observability §5 '결제 확정 소요 신호'). 값을 모르는 칸은 null
  */
 export interface OpsWidgetPurchasePgStatusSummary {
   widgetKey: OpsWidgetPurchasePgStatusSummaryWidgetKey;

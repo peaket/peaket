@@ -9,6 +9,7 @@
     "./remote": "./src/remote.ts"
   },
   "scripts": {
+    "test": "node --test",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
