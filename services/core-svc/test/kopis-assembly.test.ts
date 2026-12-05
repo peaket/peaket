@@ -2,6 +2,7 @@
 // - coreMaintenanceTasks가 원장 포트 연결(kopis: { ledger, gateway })을 받지 않으면 kopis-report 일을 넣지 않고 시작 때 경고 한 줄(kopis-report-unwired)이다.
 // - 연결을 주면 kopis-report(매일) 일이 들고 경고는 없다. 그 밖의 정비 일 목록은 두 경우가 같다(판매·환급 쪽 일에 영향이 없다).
 // - 로그 줄은 플랫폼 로거(createPlatformLogger)의 출력 목적지만 바꿔 받는다(통과 감시: 진짜 로거를 그대로 부르고 목적지만 시험의 배열로).
+import { readFileSync } from 'node:fs';
 import { fakeClock, type Database } from '@peaket/platform';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { coreMaintenanceTasks } from '../src/maintenance-tasks.js';
@@ -43,5 +44,11 @@ describe('R-T16 ⑨ 원장 연결이 없으면 전송 일을 등록하지 않는
     expect(withKopis.filter((t) => t.name === 'kopis-report').map((t) => t.when)).toEqual(['daily']);
     expect(unwiredLines()).toEqual([]);
     expect(withKopis.map((t) => t.name).filter((n) => n !== 'kopis-report')).toEqual(without);
+  });
+
+  test('R-T16 G-2 기본 조립은 로그 대신 OutboxKopisOverdueCases를 쓴다', () => {
+    const src = readFileSync(new URL('../src/maintenance-tasks.ts', import.meta.url), 'utf8');
+    expect(src).toContain('new OutboxKopisOverdueCases(database, clock)');
+    expect(src).not.toContain('new LoggingKopisOverdueCases(logger)');
   });
 });

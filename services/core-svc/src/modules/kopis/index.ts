@@ -40,6 +40,7 @@ export type {
 export { KopisSignals, type KopisLogger } from './application/kopis-signals.js';
 export { KOPIS_LOOKBACK_DAYS, KOPIS_REPORT_TASK, KopisDailyReporter, kopisReportTasks, type KopisReporterDeps, type KopisRunResult } from './application/kopis-daily-reporter.js';
 export { LoggingKopisOverdueCases, MemoryKopisReportStore, MemoryReconciledLedger } from './adapters/memory-kopis.js';
+export { kopisReportCaseEventKey, kopisReportCaseRequest, OutboxKopisOverdueCases } from './adapters/outbox-kopis-overdue-cases.js';
 export { HttpKopisGateway, KOPIS_TIMEOUT_MS, type HttpKopisGatewayOptions } from './adapters/http-kopis-gateway.js';
 export { DrizzleKopisReportStore } from './adapters/db/drizzle-kopis-report-store.js';
 export { DrizzleKopisCatalogFacts } from './adapters/db/drizzle-kopis-catalog-facts.js';

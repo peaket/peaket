@@ -77,7 +77,7 @@ describe('CS 처리함 건 접수', () => {
   // F-06-4: 소명(APPEAL)을 받아 받는 종류는 스물하나다(대상 = 예매 제한 ID 또는 사건 ID, 결과 3영업일)
   // PRF-175(ADR-0400): 닫힌 주문에 과금(CHARGED_ON_CLOSED_ORDER)을 받아 받는 종류는 스물다섯이다
   // F-06-4(ADR-0422 결정 4, transfer-refund §7.1 '남용 표시', R-T13 ①): 남용 표시(ABUSE_FLAG)를 받아 받는 종류는 스물여섯이다
-  test('GAT-090 A4 J-T35 ③ R-T48 ③ J-T38 ⑥ J-T41 ② IR-11 F-06-5 P-T39 ④ 받는 종류 스물여섯 밖은 종류마다 건을 만들지 않는다', async () => {
+  test('GAT-090 A4 J-T35 ③ R-T48 ③ J-T38 ⑥ J-T41 ② IR-11 F-06-5 P-T39 ④ 받는 종류 스물일곱 밖은 종류마다 건을 만들지 않는다', async () => {
     const accepted = new Set([
       'REFUND_FAILED',
       'FLAGGED',
@@ -87,6 +87,7 @@ describe('CS 처리함 건 접수', () => {
       'VERIFICATION_APPEAL',
       'DISPUTE',
       'SCANNER_UNREPORTED',
+      'KOPIS_REPORT_FAILED',
       'APPROVAL_EXECUTION_FAILED',
       'STATEMENT_DISPUTE',
       'SELLER_KYC_REQUIRED',
@@ -107,12 +108,14 @@ describe('CS 처리함 건 접수', () => {
       'ABUSE_FLAG',
     ]);
     const others = CS_CASE_KINDS.filter((k) => !accepted.has(k));
-    expect(others.length).toBe(CS_CASE_KINDS.length - 26);
+    expect(others.length).toBe(CS_CASE_KINDS.length - 27);
     expect(others).toEqual(expect.arrayContaining(['UNKNOWN_PAYMENT']));
     expect(others).not.toContain('TICKET_NOT_ISSUED');
     // 포트원 실행·원장 불일치는 이제 받는 쪽이다
     expect(others).not.toContain('PORTONE_PAYOUT_EXECUTION');
     expect(others).not.toContain('PORTONE_LEDGER_MISMATCH');
+    // 공연예술통합전산망 전송 실패(F-07-16 G-2)도 받는 쪽이다
+    expect(others).not.toContain('KOPIS_REPORT_FAILED');
     for (const kind of others) {
       const store = new MemoryCsCaseStore();
       const r = await new ReceiveCaseRequested(store).handle({ ...payload, kind }, NOW);
