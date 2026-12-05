@@ -1,5 +1,5 @@
 // 지�??�인 ?�무 모듈 조립.
-import { type DynamicModule, Global, Module, type Provider } from '@nestjs/common';
+import { type DynamicModule, Global, Module, type MiddlewareConsumer, type NestModule, type Provider, RequestMethod } from '@nestjs/common';
 import { type Clock, type Database, CLOCK } from '@peaket/platform';
 import type { AuditChain } from '../audit/audit.js';
 import type { ApprovalFailureCases } from '../cases/index.js';
@@ -34,9 +34,22 @@ export interface PayoutsModuleDeps {
   readonly failureCases?: ApprovalFailureCases;
 }
 
+/**
+ * 정산서 승인 브리프 응답은 성공·403·404·503 모두 no-store다(F-06-3 S3, 계획 §3.2). 403은 경로 역할 가드가 처리기 앞에서 끝나
+ * `@Header`가 붙지 않으므로, 가드보다 먼저 도는 미들웨어에서 머리를 단다(ticket-svc의 privateNoStore와 같은 꼴).
+ */
+const approvalBriefNoStore = (_req: unknown, res: { setHeader(name: string, value: string): unknown }, next: () => void): void => {
+  res.setHeader('cache-control', 'no-store');
+  next();
+};
+
 @Global()
 @Module({})
-export class PayoutsModule {
+export class PayoutsModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(approvalBriefNoStore).forRoutes({ path: 'v1/ops/settlements/:statementId/approval-brief', method: RequestMethod.GET });
+  }
+
   static register(
     o:
       | { storage: 'memory'; deps?: Partial<PayoutsModuleDeps>; audit?: AuditChain }

@@ -60,6 +60,19 @@ const AdjustmentView = z
   .object({ adjustmentId: z.string(), statementId: z.string(), approvalId: z.string(), reasonCode: z.string(), disputeId: z.string().nullable(), amount: z.number(), status: z.enum(['PENDING', 'APPLIED', 'VOID']), requestedAt: z.string(), appliedAt: z.string().nullable() })
   .passthrough();
 const StatementPage = z.object({ items: z.array(StatementView) });
+/** 정산서 수기 조정 승인 브리프(F-06-3 S3). ops 어댑터가 여덟 칸만 받고 결제사·계좌·묶음을 싣지 않는다(settlement §4.3·§9) */
+const ApprovalBriefResponse = z
+  .object({
+    statementId: z.string(),
+    status: z.enum(['CALCULATED', 'NOTIFIED', 'DISPUTED', 'CONFIRMED', 'HELD', 'SCHEDULED', 'FAILED', 'PAID', 'CARRIED_OVER', 'SUPERSEDED']),
+    grossAmount: z.number(),
+    refundAmount: z.number(),
+    commissionAmount: z.number(),
+    commissionVat: z.number(),
+    offsetAmount: z.number(),
+    payoutAmount: z.number(),
+  })
+  .strict();
 const BatchView = z
   .object({ batchId: z.string(), pg: z.enum(['TOSS', 'PORTONE']), pgStore: z.enum(['STANDARD', 'ESCROW']), payoutDate: z.string(), totalAmount: z.number(), statementCount: z.number(), status: z.string() })
   .passthrough();
@@ -232,6 +245,14 @@ export class InternalSettlementController {
         limit,
       }),
     };
+  }
+
+  /** CS 역할용 정산서 단건 브리프(F-06-3 S3, ops-svc가 부른다). 여덟 칸만, 없는 ID는 404, no-store는 오류에도 남는다 */
+  @Get('statements/:statementId/approval-brief')
+  @ContractRouteSchema({ responses: { 200: ApprovalBriefResponse } })
+  async statementApprovalBrief(@Param('statementId') statementId: string, @Res({ passthrough: true }) reply: Reply) {
+    void reply.header('cache-control', 'no-store');
+    return asHttpProblem(() => this.settlements.statementApprovalBrief(statementId));
   }
 
   @Post('payout-batches')

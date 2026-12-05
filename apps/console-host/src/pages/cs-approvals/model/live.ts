@@ -210,3 +210,73 @@ export function versionOfEtag(etag: string | null): number | null {
 }
 
 export const ifMatchOf = (version: number | null): string | null => (version === null ? null : `"${version}"`);
+
+// ---- F-06-3 S3 정산 승인 브리프(SCR-046, settlement §4.3·§9, d5 §7.7) ----
+export type StatementStatus = 'CALCULATED' | 'NOTIFIED' | 'DISPUTED' | 'CONFIRMED' | 'HELD' | 'SCHEDULED' | 'FAILED' | 'PAID' | 'CARRIED_OVER' | 'SUPERSEDED';
+
+/** 정산서 승인 브리프 여덟 칸. 결제사·계좌·묶음·대사 제외 결제·판본·기간은 싣지 않는다 */
+export interface SettlementBrief {
+  statementId: string;
+  status: StatementStatus;
+  grossAmount: number;
+  refundAmount: number;
+  commissionAmount: number;
+  commissionVat: number;
+  offsetAmount: number;
+  payoutAmount: number;
+}
+
+export type SettlementBriefState = 'idle' | 'loading' | 'ready' | 'error';
+
+const STATEMENT_STATUSES: readonly string[] = ['CALCULATED', 'NOTIFIED', 'DISPUTED', 'CONFIRMED', 'HELD', 'SCHEDULED', 'FAILED', 'PAID', 'CARRIED_OVER', 'SUPERSEDED'];
+
+/**
+ * 정산서 승인 브리프 응답에서 화면이 쓰는 여덟 칸만 남긴다. 하나라도 틀리면 null이다(부분 표시 없음).
+ * 판매 대금·환급·중개수수료·부가세·상계는 0 이상, 지급액은 음수도 받는다(감액 조정). 모르는 칸은 복사하지 않는다.
+ */
+export function settlementBriefOf(raw: unknown): SettlementBrief | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  const statementId = str(r.statementId);
+  const status = str(r.status);
+  if (!statementId || !STATEMENT_STATUSES.includes(status)) return null;
+  const nonNegative = (v: unknown): number | null => (Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : null);
+  const grossAmount = nonNegative(r.grossAmount);
+  const refundAmount = nonNegative(r.refundAmount);
+  const commissionAmount = nonNegative(r.commissionAmount);
+  const commissionVat = nonNegative(r.commissionVat);
+  const offsetAmount = nonNegative(r.offsetAmount);
+  const payoutAmount = Number.isSafeInteger(r.payoutAmount) ? (r.payoutAmount as number) : null;
+  if (grossAmount === null || refundAmount === null || commissionAmount === null || commissionVat === null || offsetAmount === null || payoutAmount === null) return null;
+  return { statementId, status: status as StatementStatus, grossAmount, refundAmount, commissionAmount, commissionVat, offsetAmount, payoutAmount };
+}
+
+const STATEMENT_STATUS_LABELS: Record<StatementStatus, string> = {
+  CALCULATED: '계산됨',
+  NOTIFIED: '통지됨',
+  DISPUTED: '이의 중',
+  CONFIRMED: '확정',
+  HELD: '보류',
+  SCHEDULED: '지급 예정',
+  FAILED: '지급 실패',
+  PAID: '지급 완료',
+  CARRIED_OVER: '다음 정산서로 이월',
+  SUPERSEDED: '새 판으로 대체됨',
+};
+
+export const statementStatusLabel = (status: string): string =>
+  Object.hasOwn(STATEMENT_STATUS_LABELS, status) ? STATEMENT_STATUS_LABELS[status as StatementStatus] : '상태 확인 필요';
+
+const ADJUSTMENT_REASON_LABELS: Record<string, string> = {
+  GROSS_AMOUNT: '판매 대금 이의',
+  REFUND_AMOUNT: '환급 이의',
+  COMMISSION: '중개수수료 이의',
+  OFFSET: '상계 이의',
+  OTHER: '기타 이의',
+  LEDGER_ERROR: '원장 오류 정정',
+  CONTRACT_CORRECTION: '계약 수수료율 정정',
+  AGREED_DEDUCTION: '합의한 차감',
+};
+
+export const adjustmentReasonLabel = (code: string | null): string =>
+  code !== null && Object.hasOwn(ADJUSTMENT_REASON_LABELS, code) ? (ADJUSTMENT_REASON_LABELS[code] ?? '기타') : '기타';

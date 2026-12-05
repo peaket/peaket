@@ -183,6 +183,44 @@ export interface StatementDisputeView {
   disputeDueAt: string | null;
 }
 
+/**
+ * 정산서 수기 조정 승인 브리프(F-06-3 S3, SCR-046, settlement §4.3·§9, d5 §7.7).
+ * 여덟 칸만 고르고, payment 응답에 결제사·계좌·묶음·대사 제외 결제가 있어도 싣지 않는다.
+ * 빠진 칸·모르는 상태·문자열/소수/안전 정수 밖 금액·음수 판매 대금/환급/수수료/부가세/상계는 undefined로 닫는다(0을 채우지 않는다).
+ */
+export type SettlementBriefStatus = 'CALCULATED' | 'NOTIFIED' | 'DISPUTED' | 'CONFIRMED' | 'HELD' | 'SCHEDULED' | 'FAILED' | 'PAID' | 'CARRIED_OVER' | 'SUPERSEDED';
+
+export interface SettlementApprovalBriefView {
+  statementId: string;
+  status: SettlementBriefStatus;
+  grossAmount: number;
+  refundAmount: number;
+  commissionAmount: number;
+  commissionVat: number;
+  offsetAmount: number;
+  payoutAmount: number;
+}
+
+const SETTLEMENT_BRIEF_STATUSES: readonly string[] = ['CALCULATED', 'NOTIFIED', 'DISPUTED', 'CONFIRMED', 'HELD', 'SCHEDULED', 'FAILED', 'PAID', 'CARRIED_OVER', 'SUPERSEDED'];
+
+export function settlementApprovalBriefView(raw: unknown): SettlementApprovalBriefView | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const r = raw as Record<string, unknown>;
+  const statementId = r.statementId;
+  const status = r.status;
+  if (typeof statementId !== 'string' || statementId === '') return undefined;
+  if (typeof status !== 'string' || !SETTLEMENT_BRIEF_STATUSES.includes(status)) return undefined;
+  const nonNegative = (v: unknown): number | undefined => (Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : undefined);
+  const grossAmount = nonNegative(r.grossAmount);
+  const refundAmount = nonNegative(r.refundAmount);
+  const commissionAmount = nonNegative(r.commissionAmount);
+  const commissionVat = nonNegative(r.commissionVat);
+  const offsetAmount = nonNegative(r.offsetAmount);
+  const payoutAmount = Number.isSafeInteger(r.payoutAmount) ? (r.payoutAmount as number) : undefined;
+  if (grossAmount === undefined || refundAmount === undefined || commissionAmount === undefined || commissionVat === undefined || offsetAmount === undefined || payoutAmount === undefined) return undefined;
+  return { statementId, status: status as SettlementBriefStatus, grossAmount, refundAmount, commissionAmount, commissionVat, offsetAmount, payoutAmount };
+}
+
 export function statementDisputeView(raw: unknown): StatementDisputeView {
   const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   const str = (k: string): string => (typeof r[k] === 'string' ? (r[k] as string) : '');

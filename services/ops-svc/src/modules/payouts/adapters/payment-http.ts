@@ -2,11 +2,13 @@
 // 정산서 이의 기각·수기 조정 경로(F-07-5, ADR-0368 결정 6·7·8)는 payment 4xx를 그 상태·종류 그대로, 5xx·시간 초과·연결 실패를 503으로 전한다.
 import { createExternalHttpClient, ProblemError, type ExternalHttpClient } from '@peaket/platform';
 import type { PayoutPaymentClient, SettlementAdjustmentRow, SettlementPaymentClient } from '../domain/ports.js';
-import type { PayoutBatchDetailView, PayoutBatchView } from '../domain/payout-approval.js';
+import { PayoutApprovalProblem, type PayoutBatchDetailView, type PayoutBatchView } from '../domain/payout-approval.js';
 
 const headers = (token?: string): Record<string, string> => ({ 'content-type': 'application/json', ...(token ? { 'x-peaket-internal-token': token } : {}) });
 
 const settlementUnavailable = () => new ProblemError({ type: 'settlement-dependency-unavailable', status: 503, title: '정산 서비스에 연결하지 못했습니다' });
+/** 승인 브리프 어댑터는 응용 층(PayoutApprovals.guard)이 HTTP Problem으로 바꾸는 도메인 오류를 던진다(직접 부르는 시험이 짧은 type을 본다) */
+const briefUnavailable = () => new PayoutApprovalProblem('settlement-dependency-unavailable', 503, '정산 서비스에 연결하지 못했습니다');
 
 export class HttpPayoutPaymentClient implements PayoutPaymentClient, SettlementPaymentClient {
   readonly #client: Pick<ExternalHttpClient, 'request'>;
@@ -116,6 +118,44 @@ export class HttpPayoutPaymentClient implements PayoutPaymentClient, SettlementP
     return (await this.#json<{ items: unknown[] }>(res, '정산서 목록을 읽지 못했습니다')).items;
   }
 
+  /**
+   * 정산서 단건 승인 브리프(F-06-3 S3). 연결 실패·시간 초과·payment 5xx는 503 settlement-dependency-unavailable,
+   * payment 404는 404, 그 밖 4xx는 그 상태·종류 그대로다. 응답 원본은 응용 층이 여덟 칸으로 좁힌다.
+   */
+  async getStatementBrief(statementId: string): Promise<unknown> {
+    let res: Awaited<ReturnType<ExternalHttpClient['request']>>;
+    try {
+      res = await this.#client.request({
+        method: 'GET',
+        path: '/internal/v1/settlements/statements/{statementId}/approval-brief',
+        params: { statementId },
+        headers: headers(this.token),
+        timeoutCapMs: 10_000,
+      });
+    } catch {
+      throw briefUnavailable();
+    }
+    if (res.status >= 500) throw briefUnavailable();
+    if (!res.ok) {
+      // payment 404(없는 정산서)와 그 밖 4xx는 그 상태·이름 그대로다. 응용 층 guard가 ProblemError로 바꾼다
+      const body = (await res.json().catch(() => undefined)) as { type?: unknown; title?: unknown } | undefined;
+      const slug = typeof body?.type === 'string' ? body.type.split('/').pop() : undefined;
+      throw new PayoutApprovalProblem(slug && /^[a-z0-9-]+$/.test(slug) ? slug : 'settlement-request-rejected', res.status, typeof body?.title === 'string' ? body.title : '정산서를 읽지 못했습니다');
+    }
+    // 200이라도 본문이 JSON이 아닐 수 있다(프록시 오류 페이지·잘린 본문). SyntaxError가 500으로 새지 않게 503으로 닫는다
+    let text: string;
+    try {
+      text = await res.text();
+    } catch {
+      throw briefUnavailable();
+    }
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      throw briefUnavailable();
+    }
+  }
+
   async listReceivables(filter: { limit: number }) {
     const res = await this.#client.request({ method: 'GET', path: '/internal/v1/settlements/receivables', params: { limit: String(filter.limit) }, headers: headers(this.token), timeoutCapMs: 10_000 });
     return (await this.#json<{ items: unknown[] }>(res, '미수금 목록을 읽지 못했습니다')).items;
@@ -175,6 +215,9 @@ export class UnavailablePayoutPaymentClient implements PayoutPaymentClient, Sett
   }
   async voidAdjustment(): Promise<unknown> {
     throw settlementUnavailable();
+  }
+  async getStatementBrief(_statementId: string): Promise<unknown> {
+    throw briefUnavailable();
   }
   async createBatch(): Promise<PayoutBatchView> {
     throw new ProblemError({ type: 'payout-dependency-unavailable', status: 503, title: '지급 서비스에 연결하지 못했습니다' });

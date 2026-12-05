@@ -508,6 +508,33 @@ export interface StatementView {
   payoutBatchId: string | null;
 }
 
+/**
+ * 정산서 수기 조정 승인 브리프(F-06-3 S3, SCR-046, settlement §4.3·§9, d5 §7.7).
+ * cs_lead·commander에게 보이는 여덟 칸만 고른다. 결제사(pg·pgStore)·계좌·묶음·대사 제외 결제·판본·기간은 복사하지 않는다.
+ */
+export interface SettlementApprovalBriefView {
+  statementId: string;
+  status: StatementStatus;
+  grossAmount: number;
+  refundAmount: number;
+  commissionAmount: number;
+  commissionVat: number;
+  offsetAmount: number;
+  payoutAmount: number;
+}
+
+/** 정산서 원본에서 승인 브리프 여덟 칸만 복사한다(0을 채우지 않는다. payoutAmount 음수는 그대로 둔다) */
+export const settlementApprovalBriefView = (s: StatementRecord): SettlementApprovalBriefView => ({
+  statementId: s.statementId,
+  status: s.status,
+  grossAmount: s.grossAmount,
+  refundAmount: s.refundAmount,
+  commissionAmount: s.commissionAmount,
+  commissionVat: s.commissionVat,
+  offsetAmount: s.offsetAmount,
+  payoutAmount: s.payoutAmount,
+});
+
 export const statementView = (s: StatementRecord): StatementView => ({
   statementId: s.statementId,
   kind: s.kind,

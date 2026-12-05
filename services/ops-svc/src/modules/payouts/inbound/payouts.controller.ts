@@ -59,6 +59,19 @@ const StatementDisputeResponse = z
     disputeDueAt: z.string().nullable(),
   })
   .strict();
+/** 정산서 수기 조정 승인 브리프(F-06-3 S3, SCR-046). 여덟 칸만, strict라 민감 칸이 늘면 실패한다(settlement §4.3·§9) */
+const SettlementApprovalBriefResponse = z
+  .object({
+    statementId: z.string(),
+    status: z.enum(['CALCULATED', 'NOTIFIED', 'DISPUTED', 'CONFIRMED', 'HELD', 'SCHEDULED', 'FAILED', 'PAID', 'CARRIED_OVER', 'SUPERSEDED']),
+    grossAmount: z.number(),
+    refundAmount: z.number(),
+    commissionAmount: z.number(),
+    commissionVat: z.number(),
+    offsetAmount: z.number(),
+    payoutAmount: z.number(),
+  })
+  .strict();
 const BatchDetailView = z.record(z.string(), z.unknown());
 
 const BatchView = z
@@ -204,6 +217,15 @@ export class PayoutsController {
   @ContractRouteSchema({ params: StatementParams, body: DismissalBody, responses: { 200: StatementDisputeResponse } })
   async dismissDispute(@ContractParams(StatementParams) params: z.output<typeof StatementParams>, @ContractBody(DismissalBody) body: z.output<typeof DismissalBody>, @CurrentPrincipal() me: Principal): Promise<z.output<typeof StatementDisputeResponse>> {
     return this.approvals.dismissStatementDispute(params.statementId, body.reason, actorOf(me));
+  }
+
+  /** 정산서 수기 조정 승인 브리프(F-06-3 S3, SCR-046). cs_lead·commander만이고 403에도 no-store를 남긴다(모듈 미들웨어) */
+  @Get('settlements/:statementId/approval-brief')
+  @Header('Cache-Control', 'no-store')
+  @Roles(['cs_lead', 'commander'])
+  @ContractRouteSchema({ params: StatementParams, responses: { 200: SettlementApprovalBriefResponse } })
+  async settlementApprovalBrief(@ContractParams(StatementParams) params: z.output<typeof StatementParams>, @CurrentPrincipal() me: Principal): Promise<z.output<typeof SettlementApprovalBriefResponse>> {
+    return this.approvals.statementBrief(params.statementId, actorOf(me));
   }
 
   @Get('settlements')

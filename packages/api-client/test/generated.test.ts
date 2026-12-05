@@ -8,6 +8,9 @@ import { describe, expect, test } from 'vitest';
 import { OPERATIONS } from '../src/gen/operations';
 import { PROBLEM_TYPES } from '../src/gen/problem-types';
 import { T0_TEXT_PLAIN_OPERATIONS } from '../src/client';
+// F-06-3 S3: 생성 타입이 생기기 전에는 이 type import가 tsc에서 실패한다(계획 §6 '생성 타입').
+import type { getOpsSettlementApprovalBriefResponse200 } from '../src/gen/endpoints/ops/ops';
+import type { SettlementApprovalBrief } from '../src/gen/model';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const spec = parse(readFileSync(join(ROOT, 'docs/api/openapi.yaml'), 'utf8')) as {
@@ -83,6 +86,51 @@ function files(dir: string, base = dir, out: string[] = []): string[] {
   }
   return out.sort();
 }
+
+describe('F-06-3 S3 정산 승인 브리프 생성물', () => {
+  test('F-06-3 S3 ① getOpsSettlementApprovalBrief는 GET 단건·ops-api·cookie·read다', () => {
+    expect(OPERATIONS.getOpsSettlementApprovalBrief).toMatchObject({
+      operationId: 'getOpsSettlementApprovalBrief',
+      method: 'GET',
+      path: '/v1/ops/settlements/{statementId}/approval-brief',
+      host: 'ops-api',
+      kind: 'read',
+      cookie: true,
+      cache: 'no-store',
+    });
+    expect('idempotent' in OPERATIONS.getOpsSettlementApprovalBrief).toBe(false);
+  });
+
+  test('F-06-3 S3 ② 생성 함수의 응답 타입이 여덟 칸을 준다(타입 대입)', () => {
+    // 이 시험은 tsc에서도 돈다: 응답 타입이 SettlementApprovalBrief와 맞지 않으면 대입이 실패한다.
+    // 응답 타입은 docs/api/guidelines.md §1대로 열려 있을 수 있다(IR-01). 닫힘(index signature 없음)을 요구하지 않고 여덟 칸만 본다.
+    expect('getOpsSettlementApprovalBrief' in OPERATIONS).toBe(true);
+    const brief: getOpsSettlementApprovalBriefResponse200['data'] = {
+      statementId: '0194c000-0000-7000-8000-00000000f001',
+      status: 'NOTIFIED',
+      grossAmount: 30_000_000,
+      refundAmount: 2_000_000,
+      commissionAmount: 2_800_000,
+      commissionVat: 280_000,
+      offsetAmount: 0,
+      payoutAmount: 24_920_000,
+    };
+    const asModel: SettlementApprovalBrief = brief;
+    expect(Object.keys(asModel).sort()).toEqual(['statementId', 'status', 'grossAmount', 'refundAmount', 'commissionAmount', 'commissionVat', 'offsetAmount', 'payoutAmount'].sort());
+  });
+
+  test('F-06-3 S3 ③ 기존 createOpsSettlementAdjustment·ApprovalRequest 생성물은 그대로다', () => {
+    expect(OPERATIONS.createOpsSettlementAdjustment).toMatchObject({
+      operationId: 'createOpsSettlementAdjustment',
+      method: 'POST',
+      path: '/v1/ops/settlements/{statementId}/adjustments',
+      host: 'ops-api',
+      kind: 'write',
+      idempotent: true,
+      cookie: true,
+    });
+  });
+});
 
 test('커밋한 생성물이 지금 계약에서 다시 만든 것과 같다(CI 생성 코드 차이)', { timeout: 300_000 }, async () => {
   const { generateAll } = await import('../scripts/generate.mjs');

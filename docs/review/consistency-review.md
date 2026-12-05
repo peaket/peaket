@@ -955,6 +955,7 @@
 | R-905 | CodeQL이 Solapi 웹훅 키 유도의 SHA-1을 막고 dependencies가 tar 7.5.24 높음 18건으로 빨갛다 | provider-webhook.ts·config.ts·demo-objects·notify-stage·vuln-exceptions.json·notify §4.9.3·ASVS·런북 | 소유자 결정 OPEN[60] (나)·OPEN[61] (가) | 통과 |
 | R-906 | contract-check가 v0.2.0 뒤 기록하지 않은 OpenAPI 깨짐 27건으로 빨갛다 | docs/api/breaking/openapi-ignore.txt, docs/api/guidelines.md | 소유자 승인 예외(OPEN[62] (가))·x-extensible-enum 규칙 | 통과 |
 | R-907 | F-02-5의 목표 안 남은 몫인 kind `control.settings` 압축 토픽 확인이 메모리 부족으로 미실행이었다 | docs/BUILD_ORDER.md(F-02-5 행·OPS-300 꼬리), docs/release/v1-scope.md, docs/review/measurements/F-02-5-close-kind.md, docs/review/plans/F-02-5-close.md | 전용 kind 클러스터에서 고정 시험 F025-KIND ①②를 틀린 토픽 실패 증명 뒤 2/2 통과시키고 F-02-5를 완료로, OPS-300은 F-09-8 몫이 남아 체크하지 않음 | 통과 |
+| R-922 | F-06-3의 GAT-290 꼬리인 SCR-046 정산 조정 승인 카드와 정산 브리프 계약이 없었다 | docs/api/openapi.yaml·생성물·게이트웨이 라우트, services/payment-svc, services/ops-svc, apps/console-host, docs/review/plans/F-06-3-s3.md, docs/BUILD_ORDER.md(F-06-3 행), docs/PROGRESS.md | A등급 계획·시험·시험 리뷰(2회)·구현·구현 리뷰(IR-01~05 닫음)로 브리프 계약·읽기·카드를 만들고 contracts 56/56·payment 26/26·ops 30/30·console 51/51·typecheck·lint·doc-check·gateway·ledger 통과, Docker·브라우저는 T4 | 통과 |
 
 ## 4. 숫자 일치표
 
