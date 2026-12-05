@@ -88,9 +88,6 @@ export function candidateEventKey(i: { eventId: string; pid: string; pattern: Pa
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UINT32_MAX = 4_294_967_295;
 
-/** UUID 모양인가(회차 ID·eventKey). 계약은 글자지만 실제 값은 UUID다 */
-export const isUuid = (v: string): boolean => UUID.test(v);
-
 const msOf = (v: unknown): number | undefined => {
   const n = v instanceof Date ? v.getTime() : typeof v === 'number' ? v : typeof v === 'bigint' ? Number(v) : typeof v === 'string' ? Date.parse(v) : Number.NaN;
   return Number.isFinite(n) ? n : undefined;
