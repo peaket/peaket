@@ -1,0 +1,42 @@
+// SCR-046 예매 제한(BOOKING_RESTRICTION) 전용 카드(F-06-4-console, R-T13 ②, GAT-310).
+// 정본: docs/design/d5-screen-blueprint.md §7.7, docs/features/transfer-refund.md §11 R-T13,
+// ADR-0422 결정 4, docs/api/openapi.yaml ApprovalRequest.
+// generic 승인 요약 카드(금액·quorum)를 쓰지 않는다: 이 종류의 amount는 0이고 requiredApprovals 1은 '승인 없음'으로 읽히지 않는다.
+// 값은 model/booking-restriction.ts의 restrictionSummaryOf가 만들고, 이 파일은 글자 노드·링크로만 그린다.
+import { Link } from 'react-router';
+import { statusOf, type ApprovalView } from '../model/live';
+import type { RestrictionSummary } from '../model/booking-restriction';
+
+export function BookingRestrictionCard({ view, summary }: { view: ApprovalView; summary: RestrictionSummary | null }) {
+  if (!summary) return null;
+  return (
+    <article className="cs-approval-card" data-kind="BOOKING_RESTRICTION">
+      <header>
+        <strong>예매 제한</strong>
+        <span className="badge">{statusOf(view.status)}</span>
+        <span className="badge badge-outline">{summary.heading}</span>
+      </header>
+      <p className="t-sm fw-b">{summary.resultText}</p>
+      <dl className="kv">
+        <dt>대상</dt>
+        <dd>
+          <span className="mono t-xs">{summary.targetRef}</span>{' '}
+          <Link to={summary.targetHref}>{summary.targetLinkLabel}</Link>
+        </dd>
+        <dt>사유 범주</dt>
+        <dd>{summary.reasonCategory}</dd>
+        <dt>요청 사유</dt>
+        <dd style={{ whiteSpace: 'pre-wrap' }}>{summary.reasonText}</dd>
+        <dt>요청</dt>
+        <dd>
+          {summary.requesterText} · {summary.requestedAtText}
+        </dd>
+        <dt>확인</dt>
+        <dd>{summary.confirmation}</dd>
+        <dt>승인 기한</dt>
+        <dd>{summary.dueText}</dd>
+      </dl>
+      <p className="t-xs muted">{summary.policyNote}</p>
+    </article>
+  );
+}

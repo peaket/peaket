@@ -1,7 +1,9 @@
 // SCR-046 승인 업무 종류별 카드(F-06-3 GAT-290·GAT-300, d5 §7.7, settlement §9).
 // 서버 글은 글자 노드로만 그리고, 결제사·계좌·요청자 개인정보는 그리지 않는다.
+import { restrictionSummaryOf } from '../model/booking-restriction';
 import { approvalMetaOf, contractRowsOf } from '../model/contract-approval';
 import { digestMatches, evidenceOf, kindLabel, payeeDigestOf, quorumLabel, statusOf, type ApprovalView } from '../model/live';
+import { BookingRestrictionCard } from './BookingRestrictionCard';
 
 const won = (v: number | null): string => (v === null ? '—' : `${v.toLocaleString('ko-KR')}원`);
 
@@ -142,6 +144,10 @@ export function ApprovalCard({ view }: { view: ApprovalView }) {
       return <SettlementAdjustmentCard view={view} />;
     case 'CONTRACT_TERMS_CHANGE':
       return <ContractTermsCard view={view} />;
+    case 'BOOKING_RESTRICTION': {
+      const summary = restrictionSummaryOf(view);
+      return summary ? <BookingRestrictionCard view={view} summary={summary} /> : <ApprovalSummary view={view} />;
+    }
     default:
       return <ApprovalSummary view={view} />;
   }

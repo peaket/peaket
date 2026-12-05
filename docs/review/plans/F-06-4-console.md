@@ -298,5 +298,6 @@ corepack pnpm --filter @peaket/console-host exec node --test src/pages/cs-approv
 | test | opencode-f064-console-test | deepseek-v4.1-flash | 2026-12-05T21:45+09:00 | 2026-12-05T22:25+09:00 |
 | review | opencode-f064-console-test-review | deepseek-v4.1-flash | 2026-12-05T22:06+09:00 | 2026-12-05T22:18+09:00 |
 | review | opencode-f064-console-test-review | deepseek-v4.1-flash | 2026-12-05T22:28+09:00 | 2026-12-05T22:40+09:00 |
+| impl | opencode-f064-console-impl | deepseek-v4.1-flash | 2026-12-05T22:40+09:00 | 2026-12-05T22:58+09:00 |
 
 - 시험·리뷰·구현 담당은 커밋할 때 자기 줄을 실제 세션 ID·모델·시작·끝으로 더한다. 이 계획 커밋에는 `plan` 줄만 있다(검증·기록 담당 줄은 이 묶음에 두지 않는다).
