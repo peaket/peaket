@@ -955,6 +955,7 @@
 | R-905 | CodeQL이 Solapi 웹훅 키 유도의 SHA-1을 막고 dependencies가 tar 7.5.24 높음 18건으로 빨갛다 | provider-webhook.ts·config.ts·demo-objects·notify-stage·vuln-exceptions.json·notify §4.9.3·ASVS·런북 | 소유자 결정 OPEN[60] (나)·OPEN[61] (가) | 통과 |
 | R-906 | contract-check가 v0.2.0 뒤 기록하지 않은 OpenAPI 깨짐 27건으로 빨갛다 | docs/api/breaking/openapi-ignore.txt, docs/api/guidelines.md | 소유자 승인 예외(OPEN[62] (가))·x-extensible-enum 규칙 | 통과 |
 | R-907 | F-02-5의 목표 안 남은 몫인 kind `control.settings` 압축 토픽 확인이 메모리 부족으로 미실행이었다 | docs/BUILD_ORDER.md(F-02-5 행·OPS-300 꼬리), docs/release/v1-scope.md, docs/review/measurements/F-02-5-close-kind.md, docs/review/plans/F-02-5-close.md | 전용 kind 클러스터에서 고정 시험 F025-KIND ①②를 틀린 토픽 실패 증명 뒤 2/2 통과시키고 F-02-5를 완료로, OPS-300은 F-09-8 몫이 남아 체크하지 않음 | 통과 |
+| R-914 | F-01-12-local T1 — 새 services/telemetry-ingest와 gw-fan /_t/* 입구(세 경로 POST·64KiB·405·앱 머리 승격·생성기 고정 목록)를 구현해 V-T56 ①~④ 시험 23개를 통과했다. kind T2(V-T56 ⑤)와 CloudFront/WAF/Sentry는 남는다. | docs/BUILD_ORDER.md(F-01-12 꼬리), docs/release/v1-scope.md, docs/PROGRESS.md, docs/review/plans/F-01-12-local.md, docs/observability.md §11, docs/verification.md V-T56, docs/00-summary.md §4, docs/review/consistency-review.md | V-T56 ①~④ 23/23·gateway 133/133·typecheck·lint·doc-check·roles-check 대조 | 일부 완료 |
 
 ## 4. 숫자 일치표
 

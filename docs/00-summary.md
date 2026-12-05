@@ -901,6 +901,7 @@ R-511: K7 결제 확정에 20초 드레인과 최소 3초 상태 조회를 넣�
 - R-905(2026-12-05, 커밋 36e54678c): CodeQL이 Solapi 웹훅 키 유도의 SHA-1을 막고 dependencies가 tar 7.5.24 높음 18건으로 빨갛다 → 소유자 결정 OPEN[60] (나)·OPEN[61] (가)
 - R-906(2026-12-05, 커밋 80935d71e): contract-check가 v0.2.0 뒤 기록하지 않은 OpenAPI 깨짐 27건으로 빨갛다 → 소유자 승인 예외(OPEN[62] (가))·x-extensible-enum 규칙
 - R-907(2026-12-05, 커밋 4f2661194): F-02-5의 목표 안 남은 몫인 kind `control.settings` 압축 토픽 확인이 메모리 부족으로 미실행이었다 → 전용 kind 클러스터에서 고정 시험 F025-KIND ①②를 틀린 토픽 실패 증명 뒤 2/2 통과시키고 F-02-5를 완료로, OPS-300은 F-09-8 몫이 남아 체크하지 않음
+- R-914(2026-12-05, 커밋 6823287c0): F-01-12-local T1 — 새 services/telemetry-ingest와 gw-fan /_t/* 입구(세 경로 POST·64KiB·405·앱 머리 승격·생성기 고정 목록)를 구현해 V-T56 ①~④ 시험 23개를 통과했다. kind T2(V-T56 ⑤)와 CloudFront/WAF/Sentry는 남는다. → V-T56 ①~④ 23/23·gateway 133/133·typecheck·lint·doc-check·roles-check 대조
 
 ## 5. [충돌] 결정 결과
 
