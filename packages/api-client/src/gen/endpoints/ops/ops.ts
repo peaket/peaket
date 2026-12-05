@@ -258,6 +258,7 @@ import type {
   SellerChangeDecision,
   SellerChangeDecisionResult,
   ServiceUnavailableResponse,
+  SettlementApprovalBrief,
   SettlementStatementPage,
   TooManyRequestsResponse,
   UnauthorizedResponse,
@@ -12592,7 +12593,140 @@ export const useCreateOpsSettlementDisputeDismissal = <TError = ErrorType<Proble
       > => {
       return useMutation(getCreateOpsSettlementDisputeDismissalMutationOptions(options), queryClient);
     }
-    export type createOpsSettlementAdjustmentResponse202 = {
+    export type getOpsSettlementApprovalBriefResponse200 = {
+  data: SettlementApprovalBrief
+  status: 200
+}
+
+export type getOpsSettlementApprovalBriefResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type getOpsSettlementApprovalBriefResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getOpsSettlementApprovalBriefResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getOpsSettlementApprovalBriefResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type getOpsSettlementApprovalBriefResponseSuccess = (getOpsSettlementApprovalBriefResponse200) & {
+  headers: Headers;
+};
+export type getOpsSettlementApprovalBriefResponseError = (getOpsSettlementApprovalBriefResponse400 | getOpsSettlementApprovalBriefResponse403 | getOpsSettlementApprovalBriefResponse404 | getOpsSettlementApprovalBriefResponse503) & {
+  headers: Headers;
+};
+
+export const getGetOpsSettlementApprovalBriefUrl = (statementId: string,) => {
+
+
+
+
+  return `/v1/ops/settlements/${encodeURIComponent(String(statementId))}/approval-brief`
+}
+
+/**
+ * F-06-3 S3, SCR-046, settlement §4.3·§9, d5 §7.7. cs_lead가 이의 없는 조정을 요청하기 전에, commander가 승인 전에 그 정산서의 상태·금액 항목만 본다. 결제사(pg·결제 상점)·정산 계좌·지급 묶음·대사 제외 결제·판본·기간·지급 건 ID는 싣지 않는다(open-items 72번, 정산 화면은 CS에게 열지 않는다). payoutAmount만 0 아래일 수 있다. DISPUTED는 브리프로 보이되 조정 요청은 CS 처리함 '정산 이의' 건에서 한다. 성공·403·404·503 모두 Cache-Control: no-store이고, 400(경로 파라미터)은 처리기 전에 끝나지만 본문에 값이 없어 캐시 문제가 없다. 이 읽기는 돈이 움직이지 않고 계좌·개인정보가 없어 감사 체인에 남기지 않는다
+ * @summary 정산서 수기 조정 승인 브리프(cs_lead·commander, 단건·여덟 칸)
+ */
+export const getOpsSettlementApprovalBrief = async (statementId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsSettlementApprovalBriefResponseSuccess> => {
+
+  return orvalFetch<getOpsSettlementApprovalBriefResponseSuccess>(getGetOpsSettlementApprovalBriefUrl(statementId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetOpsSettlementApprovalBriefQueryKey = (statementId: string,) => {
+    return [
+    `/v1/ops/settlements/${statementId}/approval-brief`
+    ] as const;
+    }
+
+
+export const getGetOpsSettlementApprovalBriefQueryOptions = <TData = Awaited<ReturnType<typeof getOpsSettlementApprovalBrief>>, TError = ErrorType<ProblemResponse>>(statementId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsSettlementApprovalBrief>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetOpsSettlementApprovalBriefQueryKey(statementId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getOpsSettlementApprovalBrief>>> = ({ signal }) => getOpsSettlementApprovalBrief(statementId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: statementId !== null && statementId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOpsSettlementApprovalBrief>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetOpsSettlementApprovalBriefQueryResult = NonNullable<Awaited<ReturnType<typeof getOpsSettlementApprovalBrief>>>
+export type GetOpsSettlementApprovalBriefQueryError = ErrorType<ProblemResponse>
+
+
+export function useGetOpsSettlementApprovalBrief<TData = Awaited<ReturnType<typeof getOpsSettlementApprovalBrief>>, TError = ErrorType<ProblemResponse>>(
+ statementId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsSettlementApprovalBrief>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOpsSettlementApprovalBrief>>,
+          TError,
+          Awaited<ReturnType<typeof getOpsSettlementApprovalBrief>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetOpsSettlementApprovalBrief<TData = Awaited<ReturnType<typeof getOpsSettlementApprovalBrief>>, TError = ErrorType<ProblemResponse>>(
+ statementId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsSettlementApprovalBrief>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOpsSettlementApprovalBrief>>,
+          TError,
+          Awaited<ReturnType<typeof getOpsSettlementApprovalBrief>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetOpsSettlementApprovalBrief<TData = Awaited<ReturnType<typeof getOpsSettlementApprovalBrief>>, TError = ErrorType<ProblemResponse>>(
+ statementId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsSettlementApprovalBrief>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary 정산서 수기 조정 승인 브리프(cs_lead·commander, 단건·여덟 칸)
+ */
+
+export function useGetOpsSettlementApprovalBrief<TData = Awaited<ReturnType<typeof getOpsSettlementApprovalBrief>>, TError = ErrorType<ProblemResponse>>(
+ statementId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsSettlementApprovalBrief>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetOpsSettlementApprovalBriefQueryOptions(statementId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type createOpsSettlementAdjustmentResponse202 = {
   data: ApprovalRequest
   status: 202
 }

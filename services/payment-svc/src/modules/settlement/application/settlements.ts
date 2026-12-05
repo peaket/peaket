@@ -71,6 +71,7 @@ import {
   receivableOpenedEvent,
   RENOTIFY_WINDOW_BUSINESS_DAYS,
   SettlementProblem,
+  settlementApprovalBriefView,
   statementEvent,
   statementView,
   validateDispute,
@@ -92,6 +93,7 @@ import {
   TOSS_SELLER_STATUSES,
   type PayoutBatchAuditRecord,
   type PgBalanceReconciliationRecord,
+  type SettlementApprovalBriefView,
   type SettlementCaseKind,
   type SettlementCaseRequestRecord,
   type TossSellerRecord,
@@ -586,6 +588,16 @@ export class Settlements {
       if (!ok) throw stateConflict();
       return statementView(next);
     });
+  }
+
+  /**
+   * 정산서 수기 조정 승인 브리프(F-06-3 S3, SCR-046, settlement §4.3·§9).
+   * cs_lead·commander에게 보일 여덟 칸만 돌려주고, 없는 정산서는 404다(0을 채우지 않는다).
+   */
+  async statementApprovalBrief(statementId: string): Promise<SettlementApprovalBriefView> {
+    const s = await this.d.store.findStatementById(statementId);
+    if (!s) throw new SettlementProblem('not-found', 404, '정산서를 찾을 수 없습니다');
+    return settlementApprovalBriefView(s);
   }
 
   /** 회차 정산서 한 판을 계산한다. 결제 원장·KYC·계좌를 한 트랜잭션 밖에서 읽고 저장한다. */

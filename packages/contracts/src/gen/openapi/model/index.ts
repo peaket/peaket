@@ -872,6 +872,7 @@ export * from './sellerInfo.zod.js';
 export * from './sellerInfoInput.zod.js';
 export * from './sellerProfile.zod.js';
 export * from './serviceUnavailableResponse.zod.js';
+export * from './settlementApprovalBrief.zod.js';
 export * from './settlementStatement.zod.js';
 export * from './settlementStatementPage.zod.js';
 export * from './shopOrderCancellationInput.zod.js';
