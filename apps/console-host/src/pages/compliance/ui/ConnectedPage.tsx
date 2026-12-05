@@ -27,11 +27,13 @@ import {
   type ComplianceTab,
 } from '../model/compliance';
 import { AccessReviewPanel } from './connected/AccessReviewPanel';
+import { AccessReviewSummary } from './connected/AccessReviewSummary';
 import { DataRequestPanel } from './connected/DataRequestPanel';
 import { IncidentPanel } from './connected/IncidentPanel';
 import { NoticePanel } from './connected/NoticePanel';
 import { noticeActionPlan, noticeActionsFor, type NoticeStatus } from '../model/notice';
 import { evidenceProblemMessage, findingEvidenceOf, type EvidenceLoad } from '../model/access-evidence';
+import { accessReviewSummaryOf, type SummaryLoad } from '../model/access-summary';
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {});
@@ -64,6 +66,10 @@ export function ConnectedPage() {
   const [findings, setFindings] = useState<Record<string, unknown>[]>([]);
   /** 펼친 이상 건의 근거(OPS-275). 화면 상태에만 두고 브라우저 저장소에 두지 않는다(응답은 no-store) */
   const [evidence, setEvidence] = useState<Record<string, EvidenceLoad>>({});
+  /** 고른 점검의 점검 보고 요약(F-03-9, C-T60). 서버가 센 값이고 응답은 no-store라 화면 상태에만 둔다 */
+  const [summary, setSummary] = useState<SummaryLoad>({ kind: 'loading' });
+  /** 마지막으로 요약을 읽기 시작한 점검. 늦게 온 다른 점검의 응답이 덮지 않게 한다 */
+  const summaryFor = useRef<string | null>(null);
   const [statusFilter, setStatusFilter] = useState('');
   const [sort, setSort] = useState<'DUE_ASC' | 'LATEST'>('DUE_ASC');
   const [busy, setBusy] = useState(false);
@@ -180,6 +186,18 @@ export function ConnectedPage() {
           setEvidence({});
           const rs = arr((review ?? {}).items);
           setFindings(rs.length > 0 ? rs : arr((review ?? {}).findings));
+          // 점검 보고 요약은 서버가 센다(openapi getOpsComplianceAccessReviewSummary). 완료·종결 뒤에도 run이 이 함수를 다시 불러 새로 읽는다
+          if (summaryFor.current !== id) setSummary({ kind: 'loading' });
+          summaryFor.current = id;
+          let nextSummary: SummaryLoad;
+          try {
+            const s = await ops.getOpsComplianceAccessReviewSummary(id);
+            const view = accessReviewSummaryOf(s.data);
+            nextSummary = view ? { kind: 'ready', summary: view } : { kind: 'error' };
+          } catch {
+            nextSummary = { kind: 'error' };
+          }
+          if (summaryFor.current === id) setSummary(nextSummary);
         }
       } catch (e) {
         setNotice({ tone: 'bad', text: complianceProblemMessage(obj(e)) });
@@ -436,187 +454,191 @@ export function ConnectedPage() {
           </div>
         </section>
 
-        <section className="widget span-8" aria-labelledby="comp-detail-h">
-          <div className="widget-head">
-            <h2 className="t-sm fw-b" id="comp-detail-h">상세</h2>
-            {detail && detail.view === 'SUMMARY' ? <span className="badge">요약</span> : null}
-          </div>
-          <div className="widget-body col" style={{ padding: 16, gap: 12 }}>
-            {!detail ? <p className="t-sm muted">왼쪽 목록에서 건을 고르세요.</p> : null}
-            {noticeDetail ? (
-              <NoticePanel
-                role={role ?? 'viewer'}
-                layout={layout}
-                notice={noticeDetail}
-                nowMs={nowMs}
-                busy={busy}
-                onTakedown={(reason) => {
-                  const actions = noticeActionsFor({ status: text(noticeDetail.status) as NoticeStatus }, role ?? undefined);
-                  if (!actions.includes('TAKEDOWN')) {
-                    setNotice({ tone: 'bad', text: '지금 상태나 역할에서는 노출을 차단할 수 없습니다.' });
-                    return;
-                  }
-                  const id = text(noticeDetail.noticeId);
-                  const plan = noticeActionPlan(reason, noticeKeyFor(id, 'TAKEDOWN'));
-                  if (!plan.ok) {
-                    setNotice({ tone: 'bad', text: plan.errors.join(' ') });
-                    return;
-                  }
-                  void run(async () => {
-                    const ops = await import('@peaket/api-client/endpoints/ops');
-                    await ops.createOpsComplianceNoticeTakedown(id, plan.body, { headers: plan.headers });
-                    noticeKeys.current.delete(`TAKEDOWN:${id}`);
-                  }, '노출을 차단했습니다. 결과 회신 기록에 남깁니다.');
-                }}
-                onWithdraw={(reason) => {
-                  const actions = noticeActionsFor({ status: text(noticeDetail.status) as NoticeStatus }, role ?? undefined);
-                  if (!actions.includes('WITHDRAWAL')) {
-                    setNotice({ tone: 'bad', text: '지금 상태나 역할에서는 통보를 철회할 수 없습니다.' });
-                    return;
-                  }
-                  const id = text(noticeDetail.noticeId);
-                  const plan = noticeActionPlan(reason, noticeKeyFor(id, 'WITHDRAWAL'));
-                  if (!plan.ok) {
-                    setNotice({ tone: 'bad', text: plan.errors.join(' ') });
-                    return;
-                  }
-                  void run(async () => {
-                    const ops = await import('@peaket/api-client/endpoints/ops');
-                    await ops.createOpsComplianceNoticeWithdrawal(id, plan.body, { headers: plan.headers });
-                    noticeKeys.current.delete(`WITHDRAWAL:${id}`);
-                  }, '통보 철회로 노출을 되살렸습니다.');
-                }}
-                onUpload={(file) => {
-                  const id = text(noticeDetail.noticeId);
-                  void run(async () => {
-                    const ops = await import('@peaket/api-client/endpoints/ops');
-                    await ops.createOpsComplianceNoticeDocument(id, { kind: 'OFFICIAL_LETTER', file });
-                  }, '공문 원본을 올렸습니다. 악성 코드 검사가 끝나면 내려받을 수 있습니다.');
-                }}
-                onRegenerateReport={() => {
-                  // 조치 결과서 다시 만들기(LCH-160, ADR-0400 결정 7). 같은 통보의 재시도는 같은 키라 같은 문서가 돌아온다
-                  if (!availability.regenerateReport.enabled) {
-                    setNotice({ tone: 'bad', text: availability.regenerateReport.reason ?? '지금은 결과서를 다시 만들 수 없습니다.' });
-                    return;
-                  }
-                  const id = text(noticeDetail.noticeId);
-                  void run(async () => {
-                    const ops = await import('@peaket/api-client/endpoints/ops');
-                    await ops.createOpsComplianceNoticeActionReport(id, { headers: { 'Idempotency-Key': noticeKeyFor(id, 'REPORT') } });
-                    noticeKeys.current.delete(`REPORT:${id}`);
-                  }, '조치 결과서를 다시 만들었습니다. 문서 목록에서 내려받을 수 있습니다.');
-                }}
-              />
-            ) : null}
-            {dataDetail ? (
-              <DataRequestPanel
-                role={role ?? 'viewer'}
-                layout={layout}
-                request={dataDetail}
-                nowMs={nowMs}
-                busy={busy}
-                onExtract={submitExtract}
-                onApprove={() => setReauth({ kind: 'approve', request: dataDetail })}
-                onReject={(outcome, reason) => {
-                  if (reason.trim() === '') {
-                    setNotice({ tone: 'bad', text: '거부 사유를 적어 주세요' });
-                    return;
-                  }
-                  const id = text(dataDetail.requestId);
-                  void run(async () => {
-                    const ops = await import('@peaket/api-client/endpoints/ops');
-                    await ops.createOpsComplianceDataRequestRejection(id, { outcome, reason });
-                  }, outcome === 'REVISE' ? '범위를 고쳐 다시 요청하도록 접수로 돌렸습니다.' : '제공하지 않음으로 닫았습니다. 사유가 요청 기록에 남습니다.');
-                }}
-                onSubmit={(d) => {
-                  const issue = validateSubmissionDraft(d, text(obj(arr(dataDetail.documents).find((x) => text(x.kind) === 'SUBMISSION_FILE')).sha256));
-                  if (issue) {
-                    setNotice({ tone: 'bad', text: issue });
-                    return;
-                  }
-                  const id = text(dataDetail.requestId);
-                  void run(async () => {
-                    const ops = await import('@peaket/api-client/endpoints/ops');
-                    await ops.createOpsComplianceDataRequestSubmission(id, d);
-                  }, '제출을 기록했습니다. 제공 대장에 남고 보존 기간을 다시 셉니다.');
-                }}
-              />
-            ) : null}
-            {tab === 'incidents' && detail ? (
-              <IncidentPanel
-                role={role ?? 'viewer'}
-                layout={layout}
-                incident={detail}
-                nowMs={nowMs}
-                demo={demo}
-                busy={busy}
-                onDetermine={(outcome, reason) => {
-                  const issue = validateDeterminationDraft({ outcome, reason });
-                  if (issue) {
-                    setNotice({ tone: 'bad', text: issue });
-                    return;
-                  }
-                  const id = text(detail.incidentId);
-                  void run(async () => {
-                    const ops = await import('@peaket/api-client/endpoints/ops');
-                    await ops.createOpsComplianceIncidentDetermination(id, { outcome: outcome as never, reason }, { headers: idem() });
-                  }, '해당 판단을 기록했습니다. 이제 신고·통지를 기록할 수 있습니다.');
-                }}
-                onFile={(d) => {
-                  const issue = validateFilingDraft(d);
-                  if (issue) {
-                    setNotice({ tone: 'bad', text: issue });
-                    return;
-                  }
-                  const id = text(detail.incidentId);
-                  void run(async () => {
-                    const ops = await import('@peaket/api-client/endpoints/ops');
-                    await ops.createOpsComplianceIncidentFiling(id, { duty: d.duty as never, channel: d.channel, doneAt: d.doneAt, summary: d.summary });
-                  }, '신고·통지를 기록했습니다.');
-                }}
-                onClose={() => {
-                  const id = text(detail.incidentId);
-                  void run(async () => {
-                    const ops = await import('@peaket/api-client/endpoints/ops');
-                    await ops.createOpsComplianceIncidentClosure(id, { headers: idem() });
-                  }, '보안 사고를 종결했습니다.');
-                }}
-              />
-            ) : null}
-            {tab === 'access-reviews' && detail ? (
-              <AccessReviewPanel
-                role={role ?? 'viewer'}
-                layout={layout}
-                demo={demo}
-                review={detail}
-                findings={findings}
-                myAccountId={myAccountId}
-                busy={busy}
-                evidence={evidence}
-                onEvidence={(findingId) => void toggleEvidence(findingId)}
-                onComplete={() => {
-                  const reviewId = text(detail.reviewId);
-                  void run(async () => {
-                    const ops = await import('@peaket/api-client/endpoints/ops');
-                    await ops.createOpsComplianceAccessReviewCompletion(reviewId);
-                  }, '월 정기 점검을 완료로 기록했습니다.');
-                }}
-                onResolve={(findingId, d) => {
-                  const issue = validateFindingResolution(d);
-                  if (issue) {
-                    setNotice({ tone: 'bad', text: issue });
-                    return;
-                  }
-                  void run(async () => {
-                    const ops = await import('@peaket/api-client/endpoints/ops');
-                    await ops.createOpsComplianceAccessFindingResolution(findingId, { reason: d.reason, action: d.action as never });
-                  }, '이상 건을 종결했습니다.');
-                }}
-              />
-            ) : null}
-            {!availability.register.enabled && tab === 'access-reviews' && role === 'operator' ? <p className="hint">{availability.register.reason}</p> : null}
-          </div>
-        </section>
+        <div className="span-8 col" style={{ gap: 16 }}>
+          {/* 점검 보고 요약(F-03-9, C-T60)은 상세 칸 위 따로 둔다. 상세 칸의 머리 배지(데모 환경 등)와 겹치지 않게 상세 밖이다 */}
+          {tab === 'access-reviews' && detail ? <AccessReviewSummary load={summary} /> : null}
+          <section className="widget" aria-labelledby="comp-detail-h">
+            <div className="widget-head">
+              <h2 className="t-sm fw-b" id="comp-detail-h">상세</h2>
+              {detail && detail.view === 'SUMMARY' ? <span className="badge">요약</span> : null}
+            </div>
+            <div className="widget-body col" style={{ padding: 16, gap: 12 }}>
+              {!detail ? <p className="t-sm muted">왼쪽 목록에서 건을 고르세요.</p> : null}
+              {noticeDetail ? (
+                <NoticePanel
+                  role={role ?? 'viewer'}
+                  layout={layout}
+                  notice={noticeDetail}
+                  nowMs={nowMs}
+                  busy={busy}
+                  onTakedown={(reason) => {
+                    const actions = noticeActionsFor({ status: text(noticeDetail.status) as NoticeStatus }, role ?? undefined);
+                    if (!actions.includes('TAKEDOWN')) {
+                      setNotice({ tone: 'bad', text: '지금 상태나 역할에서는 노출을 차단할 수 없습니다.' });
+                      return;
+                    }
+                    const id = text(noticeDetail.noticeId);
+                    const plan = noticeActionPlan(reason, noticeKeyFor(id, 'TAKEDOWN'));
+                    if (!plan.ok) {
+                      setNotice({ tone: 'bad', text: plan.errors.join(' ') });
+                      return;
+                    }
+                    void run(async () => {
+                      const ops = await import('@peaket/api-client/endpoints/ops');
+                      await ops.createOpsComplianceNoticeTakedown(id, plan.body, { headers: plan.headers });
+                      noticeKeys.current.delete(`TAKEDOWN:${id}`);
+                    }, '노출을 차단했습니다. 결과 회신 기록에 남깁니다.');
+                  }}
+                  onWithdraw={(reason) => {
+                    const actions = noticeActionsFor({ status: text(noticeDetail.status) as NoticeStatus }, role ?? undefined);
+                    if (!actions.includes('WITHDRAWAL')) {
+                      setNotice({ tone: 'bad', text: '지금 상태나 역할에서는 통보를 철회할 수 없습니다.' });
+                      return;
+                    }
+                    const id = text(noticeDetail.noticeId);
+                    const plan = noticeActionPlan(reason, noticeKeyFor(id, 'WITHDRAWAL'));
+                    if (!plan.ok) {
+                      setNotice({ tone: 'bad', text: plan.errors.join(' ') });
+                      return;
+                    }
+                    void run(async () => {
+                      const ops = await import('@peaket/api-client/endpoints/ops');
+                      await ops.createOpsComplianceNoticeWithdrawal(id, plan.body, { headers: plan.headers });
+                      noticeKeys.current.delete(`WITHDRAWAL:${id}`);
+                    }, '통보 철회로 노출을 되살렸습니다.');
+                  }}
+                  onUpload={(file) => {
+                    const id = text(noticeDetail.noticeId);
+                    void run(async () => {
+                      const ops = await import('@peaket/api-client/endpoints/ops');
+                      await ops.createOpsComplianceNoticeDocument(id, { kind: 'OFFICIAL_LETTER', file });
+                    }, '공문 원본을 올렸습니다. 악성 코드 검사가 끝나면 내려받을 수 있습니다.');
+                  }}
+                  onRegenerateReport={() => {
+                    // 조치 결과서 다시 만들기(LCH-160, ADR-0400 결정 7). 같은 통보의 재시도는 같은 키라 같은 문서가 돌아온다
+                    if (!availability.regenerateReport.enabled) {
+                      setNotice({ tone: 'bad', text: availability.regenerateReport.reason ?? '지금은 결과서를 다시 만들 수 없습니다.' });
+                      return;
+                    }
+                    const id = text(noticeDetail.noticeId);
+                    void run(async () => {
+                      const ops = await import('@peaket/api-client/endpoints/ops');
+                      await ops.createOpsComplianceNoticeActionReport(id, { headers: { 'Idempotency-Key': noticeKeyFor(id, 'REPORT') } });
+                      noticeKeys.current.delete(`REPORT:${id}`);
+                    }, '조치 결과서를 다시 만들었습니다. 문서 목록에서 내려받을 수 있습니다.');
+                  }}
+                />
+              ) : null}
+              {dataDetail ? (
+                <DataRequestPanel
+                  role={role ?? 'viewer'}
+                  layout={layout}
+                  request={dataDetail}
+                  nowMs={nowMs}
+                  busy={busy}
+                  onExtract={submitExtract}
+                  onApprove={() => setReauth({ kind: 'approve', request: dataDetail })}
+                  onReject={(outcome, reason) => {
+                    if (reason.trim() === '') {
+                      setNotice({ tone: 'bad', text: '거부 사유를 적어 주세요' });
+                      return;
+                    }
+                    const id = text(dataDetail.requestId);
+                    void run(async () => {
+                      const ops = await import('@peaket/api-client/endpoints/ops');
+                      await ops.createOpsComplianceDataRequestRejection(id, { outcome, reason });
+                    }, outcome === 'REVISE' ? '범위를 고쳐 다시 요청하도록 접수로 돌렸습니다.' : '제공하지 않음으로 닫았습니다. 사유가 요청 기록에 남습니다.');
+                  }}
+                  onSubmit={(d) => {
+                    const issue = validateSubmissionDraft(d, text(obj(arr(dataDetail.documents).find((x) => text(x.kind) === 'SUBMISSION_FILE')).sha256));
+                    if (issue) {
+                      setNotice({ tone: 'bad', text: issue });
+                      return;
+                    }
+                    const id = text(dataDetail.requestId);
+                    void run(async () => {
+                      const ops = await import('@peaket/api-client/endpoints/ops');
+                      await ops.createOpsComplianceDataRequestSubmission(id, d);
+                    }, '제출을 기록했습니다. 제공 대장에 남고 보존 기간을 다시 셉니다.');
+                  }}
+                />
+              ) : null}
+              {tab === 'incidents' && detail ? (
+                <IncidentPanel
+                  role={role ?? 'viewer'}
+                  layout={layout}
+                  incident={detail}
+                  nowMs={nowMs}
+                  demo={demo}
+                  busy={busy}
+                  onDetermine={(outcome, reason) => {
+                    const issue = validateDeterminationDraft({ outcome, reason });
+                    if (issue) {
+                      setNotice({ tone: 'bad', text: issue });
+                      return;
+                    }
+                    const id = text(detail.incidentId);
+                    void run(async () => {
+                      const ops = await import('@peaket/api-client/endpoints/ops');
+                      await ops.createOpsComplianceIncidentDetermination(id, { outcome: outcome as never, reason }, { headers: idem() });
+                    }, '해당 판단을 기록했습니다. 이제 신고·통지를 기록할 수 있습니다.');
+                  }}
+                  onFile={(d) => {
+                    const issue = validateFilingDraft(d);
+                    if (issue) {
+                      setNotice({ tone: 'bad', text: issue });
+                      return;
+                    }
+                    const id = text(detail.incidentId);
+                    void run(async () => {
+                      const ops = await import('@peaket/api-client/endpoints/ops');
+                      await ops.createOpsComplianceIncidentFiling(id, { duty: d.duty as never, channel: d.channel, doneAt: d.doneAt, summary: d.summary });
+                    }, '신고·통지를 기록했습니다.');
+                  }}
+                  onClose={() => {
+                    const id = text(detail.incidentId);
+                    void run(async () => {
+                      const ops = await import('@peaket/api-client/endpoints/ops');
+                      await ops.createOpsComplianceIncidentClosure(id, { headers: idem() });
+                    }, '보안 사고를 종결했습니다.');
+                  }}
+                />
+              ) : null}
+              {tab === 'access-reviews' && detail ? (
+                <AccessReviewPanel
+                  role={role ?? 'viewer'}
+                  layout={layout}
+                  demo={demo}
+                  review={detail}
+                  findings={findings}
+                  myAccountId={myAccountId}
+                  busy={busy}
+                  evidence={evidence}
+                  onEvidence={(findingId) => void toggleEvidence(findingId)}
+                  onComplete={() => {
+                    const reviewId = text(detail.reviewId);
+                    void run(async () => {
+                      const ops = await import('@peaket/api-client/endpoints/ops');
+                      await ops.createOpsComplianceAccessReviewCompletion(reviewId);
+                    }, '월 정기 점검을 완료로 기록했습니다.');
+                  }}
+                  onResolve={(findingId, d) => {
+                    const issue = validateFindingResolution(d);
+                    if (issue) {
+                      setNotice({ tone: 'bad', text: issue });
+                      return;
+                    }
+                    void run(async () => {
+                      const ops = await import('@peaket/api-client/endpoints/ops');
+                      await ops.createOpsComplianceAccessFindingResolution(findingId, { reason: d.reason, action: d.action as never });
+                    }, '이상 건을 종결했습니다.');
+                  }}
+                />
+              ) : null}
+              {!availability.register.enabled && tab === 'access-reviews' && role === 'operator' ? <p className="hint">{availability.register.reason}</p> : null}
+            </div>
+          </section>
+        </div>
       </div>
 
       {registerOpen ? (

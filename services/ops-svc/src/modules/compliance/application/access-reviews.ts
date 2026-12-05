@@ -1,10 +1,10 @@
 // 접속기록 정기 점검 유스케이스(F-07-11·FR-064, ADR-0049, internal-management-plan §4).
-// 목록·완료·이상 건 종결은 commander만 한다. 점검 대상 본인의 종결은 403이고,
+// 목록·완료·이상 건 종결·점검 보고 요약은 commander만 한다. 점검 대상 본인의 종결은 403이고,
 // 시연 데이터(demoMode)에서만 '자기 점검(시연)'으로 허용한다(open-items 69번).
 import { ProblemError, type Clock } from '@peaket/platform';
-import { cleanAccessFindingText, isAccessReviewRole, type AccessFindingAction } from '../domain/access-review.js';
+import { cleanAccessFindingText, isAccessReviewRole, summarizeAccessReview, type AccessFindingAction } from '../domain/access-review.js';
 import type { ComplianceAudit, ComplianceRecordsStore } from '../domain/ports.js';
-import { accessReviewView, isoOf } from './compliance-views.js';
+import { accessReviewSummaryView, accessReviewView, isoOf, type AccessReviewSummaryView } from './compliance-views.js';
 
 export interface AccessReviewActor {
   readonly accountId: string;
@@ -39,6 +39,17 @@ export class AccessReviews {
     const findings = await this.d.records.findingsOfReviews(page.map((r) => r.reviewId));
     const nextCursor = start + page.length < all.length ? (page.at(-1)?.reviewId ?? null) : null;
     return { items: page.map((r) => accessReviewView(r, findings.filter((f) => f.reviewId === r.reviewId))), nextCursor };
+  }
+
+  /**
+   * 점검 보고 요약(F-03-9, C-T60). 저장하지 않고 읽을 때 센다. 완료한 점검은 완료 시각을 기준으로 세어 다시 읽어도 같다.
+   * 원문 없는 읽기라 감사 기록을 남기지 않는다(목록 읽기와 같다). 권한(commander)은 받는 층의 역할 검사가 가른다.
+   */
+  async summary(reviewId: string): Promise<AccessReviewSummaryView> {
+    const review = await this.d.records.findAccessReview(reviewId);
+    if (!review) throw notFound();
+    const findings = await this.d.records.findingsOfReview(review.reviewId);
+    return accessReviewSummaryView(review, summarizeAccessReview(review, findings, this.d.clock.now()), this.d.demoMode);
   }
 
   async complete(reviewId: string, actor: AccessReviewActor): Promise<{ reviewId: string; completedAt: string }> {

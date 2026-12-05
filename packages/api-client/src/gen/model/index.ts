@@ -12,6 +12,14 @@
 
 export * from './accessFindingEvidence';
 export * from './accessFindingEvidenceRule';
+export * from './accessReviewSummary';
+export * from './accessReviewSummaryByActionItem';
+export * from './accessReviewSummaryByActionItemAction';
+export * from './accessReviewSummaryByRuleItem';
+export * from './accessReviewSummaryByRuleItemRule';
+export * from './accessReviewSummaryCounts';
+export * from './accessReviewSummaryOpenFindingsItem';
+export * from './accessReviewSummaryOpenFindingsItemRule';
 export * from './adminAccount';
 export * from './adminAccountDesignationsItem';
 export * from './adminAccountDetail';

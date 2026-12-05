@@ -1,6 +1,6 @@
 // 법정 기록의 응답 모양(F-07-11). 계약(openapi ComplianceDocument·DataRequest·SecurityIncident)과 화면이 읽는 칸만 만든다.
 // 개인정보 원문은 계약이 정한 칸(subjects·summary)에만 싣고, SUMMARY에는 기관·종류·기한·상태만 남긴다.
-import type { AccessFindingRecord, AccessReviewRecord } from '../domain/access-review.js';
+import type { AccessFindingRecord, AccessReviewRecord, AccessReviewSummary } from '../domain/access-review.js';
 import type { ComplianceDocumentRecord } from '../domain/compliance-document.js';
 import { displayStatus, type DataRequestDecisionRecord, type DataRequestRecord, type ProvisionLedgerRecord } from '../domain/data-request.js';
 import { nextDueAtOf, type IncidentFilingRecord, type IncidentRecord } from '../domain/incident.js';
@@ -248,5 +248,38 @@ export function accessReviewView(r: AccessReviewRecord, findings: readonly Acces
     dueAt: isoOf(r.dueAtMs),
     completedAt: isoOrNull(r.completedAtMs),
     findings: findings.map(accessFindingView),
+  };
+}
+
+/** 점검 보고 요약 응답(openapi AccessReviewSummary, C-T60). 원문(사유·대상 계정·종결한 사람)은 없다 */
+export interface AccessReviewSummaryView {
+  readonly reviewId: string;
+  readonly period: string;
+  readonly windowFrom: string;
+  readonly windowTo: string;
+  readonly dueAt: string;
+  readonly completedAt: string | null;
+  readonly asOf: string;
+  readonly demo: boolean;
+  readonly counts: AccessReviewSummary['counts'];
+  readonly byRule: AccessReviewSummary['byRule'];
+  readonly byAction: AccessReviewSummary['byAction'];
+  readonly openFindings: readonly { readonly findingId: string; readonly rule: string; readonly detectedAt: string }[];
+}
+
+export function accessReviewSummaryView(r: AccessReviewRecord, s: AccessReviewSummary, demo: boolean): AccessReviewSummaryView {
+  return {
+    reviewId: r.reviewId,
+    period: r.period,
+    windowFrom: isoOf(r.windowFromMs),
+    windowTo: isoOf(r.windowToMs),
+    dueAt: isoOf(r.dueAtMs),
+    completedAt: isoOrNull(r.completedAtMs),
+    asOf: isoOf(s.asOfMs),
+    demo,
+    counts: { ...s.counts },
+    byRule: s.byRule.map((x) => ({ rule: x.rule, total: x.total, open: x.open })),
+    byAction: s.byAction.map((x) => ({ action: x.action, count: x.count })),
+    openFindings: s.openFindings.map((f) => ({ findingId: f.findingId, rule: f.rule, detectedAt: isoOf(f.detectedAtMs) })),
   };
 }

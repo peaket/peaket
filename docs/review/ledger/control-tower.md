@@ -131,7 +131,7 @@
 | C-T59 | ⑤ | 수사기관 제공 자료의 commander 승인(추천 적용… | ⑤는 RECEIVED → PENDING_APPROVAL → RECEIVED → PENDING_APPROVAL → APPROVED → EXTRACTED이고, 제출… | 자동 시험 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, services/ops-svc/test/compliance-extraction-wiring.test… |
 | C-T59 | ⑥ | 수사기관 제공 자료의 commander 승인(추천 적용… | ⑥은 422이고 대장에 행이 생기지 않는다 | 자동 시험 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, tools/web-checks/console-commands/extract-actual.spec.mj… |
 | C-T59 | ⑦ | 수사기관 제공 자료의 commander 승인(추천 적용… | ⑦은 RECEIVED로 돌아가고 행위자 SYSTEM의 만료 기록이 남는다. 승인·거부·만료는 모두 감사 로그와 `data_request_approval`에 남는다 | ID만 | B | 시험: apps/console-host/src/pages/compliance/model/compliance-close.test.mjs… |
-| C-T60 | — | 접속기록 자기 점검(시연)(추천 적용 2026-10-30, §9… | 데모 환경은 200이고 종결 기록에 '자기 점검(시연)'이 남으며, SCR-032 이상 건 줄과 점검 보고 요약에 그 표시가 보인다. 운영 설정은… | 자동 시험 | B | 시험: apps/console-host/src/shared/lib/demo-build.test.mjs, services/ops-svc/test-int/compliance-records.int.test.ts 외 3곳 |
+| C-T60 | — | 접속기록 자기 점검(시연)(추천 적용 2026-10-30, §9… | 데모 환경은 200이고 종결 기록에 '자기 점검(시연)'이 남으며, SCR-032 이상 건 줄과 점검 보고 요약에 그 표시가 보인다. 운영 설정은… | 자동 시험 | B | 시험: apps/console-host/src/pages/compliance/ui/access-review-summary.test.mjs… |
 | C-T61 | ① | 만료된 WAF 차단 거두기(추천 적용 2026-10-30, §5… | ①만 빠지고 | 자동 시험 | B | 시험: services/ops-svc/test-int/waf-block-expirer.int.test.ts, services/ops-svc/test/waf-block-expiry.test.ts |
 | C-T61 | ② | 만료된 WAF 차단 거두기(추천 적용 2026-10-30, §5… | ②는 남는다. | 자동 시험 | B | 시험: services/ops-svc/test-int/waf-block-expirer.int.test.ts, services/ops-svc/test/waf-block-expiry.test.ts |
 | C-T61 | ③ | 만료된 WAF 차단 거두기(추천 적용 2026-10-30, §5… | ③는 남는다. | 자동 시험 | B | 시험: services/ops-svc/test-int/waf-block-expirer.int.test.ts, services/ops-svc/test/waf-block-expiry.test.ts |

@@ -2702,6 +2702,59 @@ export const CreateOpsComplianceAccessReviewCompletionParams = zod.object({
 export const CreateOpsComplianceAccessReviewCompletionResponse = zod.unknown()
 
 /**
+ * FR-064, docs/security/internal-management-plan.md §4.5 '보고', C-T60. 서버가 읽을 때 센다(저장하지 않음). 기준 시각(asOf)은 완료한 점검이면 완료 시각, 아니면 지금이다. asOf까지 탐지한 이상 건만 세고, asOf까지 종결하지 않은 건은 열린 건이다. 데모 환경에서 점검 대상 본인이 종결한 '자기 점검(시연)'은 따로 세고 견제로 세지 않는다. 사유·대상 계정·종결한 사람 같은 원문은 싣지 않는다(추천 적용 2026-12-05, docs/features/control-tower.md §9). commander만. Cache-Control: private, no-store
+ * @summary 월 정기 점검의 점검 보고 요약(이상 건 수·규칙별·조치별·열린 건·자기 점검(시연) 수)
+ */
+export const GetOpsComplianceAccessReviewSummaryParams = zod.object({
+  "reviewId": zod.string()
+})
+
+export const getOpsComplianceAccessReviewSummaryResponseCountsTotalMin = 0;
+
+export const getOpsComplianceAccessReviewSummaryResponseCountsClosedMin = 0;
+
+export const getOpsComplianceAccessReviewSummaryResponseCountsOpenMin = 0;
+
+export const getOpsComplianceAccessReviewSummaryResponseCountsSelfReviewDemoMin = 0;
+
+
+export const getOpsComplianceAccessReviewSummaryResponseByRuleItemOpenMin = 0;
+
+
+
+
+export const GetOpsComplianceAccessReviewSummaryResponse = zod.object({
+  "reviewId": zod.string(),
+  "period": zod.string().describe('YYYY-MM(docs/data.md access_review.period)'),
+  "windowFrom": zod.iso.datetime({"offset":true}),
+  "windowTo": zod.iso.datetime({"offset":true}),
+  "dueAt": zod.iso.datetime({"offset":true}),
+  "completedAt": zod.iso.datetime({"offset":true}).nullable().describe('점검 완료 시각. 아직이면 null'),
+  "asOf": zod.iso.datetime({"offset":true}).describe('요약 기준 시각. 완료한 점검은 completedAt, 아니면 서버 시계의 지금'),
+  "demo": zod.boolean().describe('데모 환경(시연 데이터)의 요약인가'),
+  "counts": zod.object({
+  "total": zod.int().min(getOpsComplianceAccessReviewSummaryResponseCountsTotalMin).describe('asOf까지 탐지한 이상 건'),
+  "closed": zod.int().min(getOpsComplianceAccessReviewSummaryResponseCountsClosedMin).describe('asOf까지 종결한 건'),
+  "open": zod.int().min(getOpsComplianceAccessReviewSummaryResponseCountsOpenMin).describe('asOf까지 종결하지 않은 건'),
+  "selfReviewDemo": zod.int().min(getOpsComplianceAccessReviewSummaryResponseCountsSelfReviewDemoMin).describe('asOf까지 종결한 건 가운데 자기 점검(시연)(access_finding.self_review_demo). 견제로 세지 않는다')
+}).describe('total = closed + open'),
+  "byRule": zod.array(zod.object({
+  "rule": zod.enum(['REPEAT_DOWNLOAD', 'BULK_DOWNLOAD', 'OFF_HOURS', 'OUTSIDE_IP', 'OUT_OF_SCOPE', 'INV_CASE_VOLUME', 'INV_EXPORT_VOLUME', 'MANUAL_REVIEW']),
+  "total": zod.int().min(1),
+  "open": zod.int().min(getOpsComplianceAccessReviewSummaryResponseByRuleItemOpenMin)
+})),
+  "byAction": zod.array(zod.object({
+  "action": zod.enum(['NONE', 'REPORTED', 'RECALLED', 'DELETED', 'ACCESS_REVOKED', 'INCIDENT']),
+  "count": zod.int().min(1)
+})).describe('asOf까지 종결한 건의 사후조치별 수'),
+  "openFindings": zod.array(zod.object({
+  "findingId": zod.string(),
+  "rule": zod.enum(['REPEAT_DOWNLOAD', 'BULK_DOWNLOAD', 'OFF_HOURS', 'OUTSIDE_IP', 'OUT_OF_SCOPE', 'INV_CASE_VOLUME', 'INV_EXPORT_VOLUME', 'MANUAL_REVIEW']),
+  "detectedAt": zod.iso.datetime({"offset":true})
+})).describe('열린 건(탐지 시각 오름차순). 대상 계정·사유는 싣지 않는다')
+}).describe('접속기록 월 점검의 점검 보고 요약(FR-064, docs/security/internal-management-plan.md §4.5 \'보고\', C-T60). 개인정보 원문(사유·대상 계정·종결한 사람) 없이 수와 규칙·조치만 둔다. 규칙별·조치별은 0인 줄을 빼고 규칙·조치 목록 차례로 둔다(추천 적용 2026-12-05)')
+
+/**
  * FR-064, OPS-275, ADR-0405 결정 3. 하루 탐지가 남긴 누적 근거(docs/data.md access_finding_evidence)다. 접속지 원문·사유·대상 팬 계정은 싣지 않는다(원문은 접속기록 ID로 admin_data_access에서 본다). commander만. Cache-Control: no-store
  * @summary 이상 건의 근거(건수·시각·시간대·가린 접속 대역·접속기록 ID)
  */

@@ -30,6 +30,7 @@ import type {
 
 import type {
   AccessFindingEvidence,
+  AccessReviewSummary,
   AdminAccount,
   AdminAccountDetail,
   AdminAccountPage,
@@ -7542,7 +7543,135 @@ export const useCreateOpsComplianceAccessReviewCompletion = <TError = ErrorType<
       > => {
       return useMutation(getCreateOpsComplianceAccessReviewCompletionMutationOptions(options), queryClient);
     }
-    export type getOpsComplianceAccessFindingEvidenceResponse200 = {
+    export type getOpsComplianceAccessReviewSummaryResponse200 = {
+  data: AccessReviewSummary
+  status: 200
+}
+
+export type getOpsComplianceAccessReviewSummaryResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getOpsComplianceAccessReviewSummaryResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getOpsComplianceAccessReviewSummaryResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getOpsComplianceAccessReviewSummaryResponseSuccess = (getOpsComplianceAccessReviewSummaryResponse200) & {
+  headers: Headers;
+};
+export type getOpsComplianceAccessReviewSummaryResponseError = (getOpsComplianceAccessReviewSummaryResponse401 | getOpsComplianceAccessReviewSummaryResponse403 | getOpsComplianceAccessReviewSummaryResponse404) & {
+  headers: Headers;
+};
+
+export const getGetOpsComplianceAccessReviewSummaryUrl = (reviewId: string,) => {
+
+
+
+
+  return `/v1/ops/compliance/access-reviews/${encodeURIComponent(String(reviewId))}/summary`
+}
+
+/**
+ * FR-064, docs/security/internal-management-plan.md §4.5 '보고', C-T60. 서버가 읽을 때 센다(저장하지 않음). 기준 시각(asOf)은 완료한 점검이면 완료 시각, 아니면 지금이다. asOf까지 탐지한 이상 건만 세고, asOf까지 종결하지 않은 건은 열린 건이다. 데모 환경에서 점검 대상 본인이 종결한 '자기 점검(시연)'은 따로 세고 견제로 세지 않는다. 사유·대상 계정·종결한 사람 같은 원문은 싣지 않는다(추천 적용 2026-12-05, docs/features/control-tower.md §9). commander만. Cache-Control: private, no-store
+ * @summary 월 정기 점검의 점검 보고 요약(이상 건 수·규칙별·조치별·열린 건·자기 점검(시연) 수)
+ */
+export const getOpsComplianceAccessReviewSummary = async (reviewId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsComplianceAccessReviewSummaryResponseSuccess> => {
+
+  return orvalFetch<getOpsComplianceAccessReviewSummaryResponseSuccess>(getGetOpsComplianceAccessReviewSummaryUrl(reviewId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetOpsComplianceAccessReviewSummaryQueryKey = (reviewId: string,) => {
+    return [
+    `/v1/ops/compliance/access-reviews/${reviewId}/summary`
+    ] as const;
+    }
+
+
+export const getGetOpsComplianceAccessReviewSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getOpsComplianceAccessReviewSummary>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(reviewId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsComplianceAccessReviewSummary>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetOpsComplianceAccessReviewSummaryQueryKey(reviewId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getOpsComplianceAccessReviewSummary>>> = ({ signal }) => getOpsComplianceAccessReviewSummary(reviewId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: reviewId !== null && reviewId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOpsComplianceAccessReviewSummary>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetOpsComplianceAccessReviewSummaryQueryResult = NonNullable<Awaited<ReturnType<typeof getOpsComplianceAccessReviewSummary>>>
+export type GetOpsComplianceAccessReviewSummaryQueryError = ErrorType<UnauthorizedResponse | ProblemResponse>
+
+
+export function useGetOpsComplianceAccessReviewSummary<TData = Awaited<ReturnType<typeof getOpsComplianceAccessReviewSummary>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
+ reviewId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsComplianceAccessReviewSummary>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOpsComplianceAccessReviewSummary>>,
+          TError,
+          Awaited<ReturnType<typeof getOpsComplianceAccessReviewSummary>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetOpsComplianceAccessReviewSummary<TData = Awaited<ReturnType<typeof getOpsComplianceAccessReviewSummary>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
+ reviewId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsComplianceAccessReviewSummary>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOpsComplianceAccessReviewSummary>>,
+          TError,
+          Awaited<ReturnType<typeof getOpsComplianceAccessReviewSummary>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetOpsComplianceAccessReviewSummary<TData = Awaited<ReturnType<typeof getOpsComplianceAccessReviewSummary>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
+ reviewId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsComplianceAccessReviewSummary>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary 월 정기 점검의 점검 보고 요약(이상 건 수·규칙별·조치별·열린 건·자기 점검(시연) 수)
+ */
+
+export function useGetOpsComplianceAccessReviewSummary<TData = Awaited<ReturnType<typeof getOpsComplianceAccessReviewSummary>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
+ reviewId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsComplianceAccessReviewSummary>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetOpsComplianceAccessReviewSummaryQueryOptions(reviewId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type getOpsComplianceAccessFindingEvidenceResponse200 = {
   data: AccessFindingEvidence
   status: 200
 }

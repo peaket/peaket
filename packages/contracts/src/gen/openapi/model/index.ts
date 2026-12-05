@@ -11,6 +11,7 @@
  */
 
 export * from './accessFindingEvidence.zod.js';
+export * from './accessReviewSummary.zod.js';
 export * from './adminAccount.zod.js';
 export * from './adminAccountDetail.zod.js';
 export * from './adminAccountPage.zod.js';

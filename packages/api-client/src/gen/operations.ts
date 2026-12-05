@@ -276,6 +276,7 @@ export type OperationId =
   | 'getOpsCommand'
   | 'getOpsCommandPostReview'
   | 'getOpsComplianceAccessFindingEvidence'
+  | 'getOpsComplianceAccessReviewSummary'
   | 'getOpsComplianceDataRequest'
   | 'getOpsComplianceDocument'
   | 'getOpsComplianceIncident'
@@ -722,6 +723,7 @@ export const OPERATIONS = {
   getOpsCommand: {operationId: "getOpsCommand",method: "GET",path: "/v1/ops/commands/{commandId}",host: "ops-api",kind: "read",cookie: true},
   getOpsCommandPostReview: {operationId: "getOpsCommandPostReview",method: "GET",path: "/v1/ops/commands/{commandId}/post-review",host: "ops-api",kind: "read",cookie: true},
   getOpsComplianceAccessFindingEvidence: {operationId: "getOpsComplianceAccessFindingEvidence",method: "GET",path: "/v1/ops/compliance/access-findings/{findingId}/evidence",host: "ops-api",kind: "read",cookie: true},
+  getOpsComplianceAccessReviewSummary: {operationId: "getOpsComplianceAccessReviewSummary",method: "GET",path: "/v1/ops/compliance/access-reviews/{reviewId}/summary",host: "ops-api",kind: "read",cookie: true},
   getOpsComplianceDataRequest: {operationId: "getOpsComplianceDataRequest",method: "GET",path: "/v1/ops/compliance/data-requests/{requestId}",host: "ops-api",kind: "read",cookie: true},
   getOpsComplianceDocument: {operationId: "getOpsComplianceDocument",method: "GET",path: "/v1/ops/compliance/documents/{documentId}",host: "ops-api",kind: "read",cookie: true},
   getOpsComplianceIncident: {operationId: "getOpsComplianceIncident",method: "GET",path: "/v1/ops/compliance/incidents/{incidentId}",host: "ops-api",kind: "read",cookie: true},

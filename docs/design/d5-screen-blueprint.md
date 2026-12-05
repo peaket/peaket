@@ -3312,6 +3312,7 @@ xl 1440 · 탭 [통보·자료 요청] [보안 사고] [접속기록 점검] · 
 │ [접속기록 점검] ⑧ 이번 달 점검 진행 · 자동 탐지 이상 건 · 사유·사후조치 입력 · [ 보안 사고로 등록 ]
 │        자기 접속기록은 점검 완료 버튼 비활성 + 이유
 │        데모 환경에서만: 자기 이상 건에 [ 자기 점검(시연)으로 종결 ] · 종결한 줄에 칩 <자기 점검(시연)>
+│        점검 보고 요약: 기준 시각 · 완료/진행 중 · 이상 건 n건 · 종결 n건 · 열린 건 n건 · 규칙별 · 조치별 · 열린 건 목록 · (있으면) 자기 점검(시연) n건 <자기 점검(시연)>
 │ [좌 목록] 탭마다 기한이 가까운 순(정렬 ▾ 기한 순 · 최근 등록 순) · 상태 필터 · 더 보기(커서)
 │        조회만 하는 역할(통보·자료 요청은 CS, 보안 사고는 viewer·CS)은 목록·상세 모두 건 요약(기관 · 종류 · 기한 · 상태)만
 ```
@@ -3324,6 +3325,7 @@ xl 1440 · 탭 [통보·자료 요청] [보안 사고] [접속기록 점검] · 
 | ⑤ 추출 요청·승인·거부·제출 기록 | `POST …/data-requests/{requestId}/extraction-requests`, `POST …/approvals`, `POST …/rejections`, `POST …/submission` |
 | 원본·제출 파일 내려받기 | `GET /v1/ops/compliance/documents/{documentId}`(operator 이상, 첨부로만) |
 | ⑧ 이상 건 종결 | `POST /v1/ops/compliance/access-findings/{findingId}/resolution`(데모 환경의 본인 종결은 '자기 점검(시연)') |
+| ⑧ 점검 보고 요약(commander만, 점검을 고를 때와 완료·종결 뒤 다시 읽음) | `GET /v1/ops/compliance/access-reviews/{reviewId}/summary`(수·규칙별·조치별·열린 건·자기 점검(시연) 수, 원문 없음, `Cache-Control: private, no-store`. 글은 제목 '점검 보고 요약', 머리 '기준 {시각} · 완료'(아직이면 '진행 중'), '이상 건 n건 · 종결 n건 · 열린 건 n건', 시연이 있으면 '자기 점검(시연) n건 — 다른 사람의 확인이 아니어서 견제로 세지 않습니다.', 오류 '점검 보고 요약을 불러오지 못했습니다.'. 추천 적용 2026-12-05, F-03-9) |
 | ⑧ 이상 건 근거(commander만, [ 근거 보기 ]로 펼침) | `GET /v1/ops/compliance/access-findings/{findingId}/evidence`(건수·대상 건수 합·처음/마지막 시각·근무 시간 밖 KST 시각·가린 접속 대역·접속기록 ID, 접속지 원문 없음. 추천 적용 2026-12-03, ADR-0405 결정 3) |
 | ② 조치 결과서 다시 만들기(operator·commander, 차단·철회한 통보) | `POST /v1/ops/compliance/notices/{noticeId}/action-reports`(Idempotency-Key 필수). 결과서(`TAKEDOWN_REPORT`)는 통보 상세의 문서 목록에 공문 원본과 함께 나오고 위 내려받기 경로로 받는다(추천 적용 2026-12-03, ADR-0400 결정 5~7) |
 
