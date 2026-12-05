@@ -171,6 +171,7 @@ export type NewDecision = Pick<
 ```
 
 - `createDecision(input, { id, actorId, nowMs })`는 `status: AWAITING_CHECK`, `partnerResponse: NONE`, `version: 1`로 만든다. 계기 원천 판정은 응용이 먼저 본다(§3.4).
+- `triggerProblemOf(verdict)`는 판정→오류 순수 함수다. `DEFERRED`면 409 `trigger-deferred`, `undefined`면 422 `decision-rule-unknown`, `TRIGGERED`·`NOT_TRIGGERED`면 `null`이다. 원천이 던진 것은 응용이 503 `dependency-unavailable`(Retry-After 60)로 바꾼다.
 - `patchedDecision(record, patch, nowMs)`는 순수 함수다.
   - `record.status !== 'AWAITING_CHECK'`면 `decision-update-not-applicable`(409).
   - 빈 패치면 `invalid-body`(400).
@@ -282,9 +283,9 @@ export class DecisionProblem extends Error {
 
 ### 3.5 어댑터·저장소
 
-- **`MemoryDecisionStore`**: `Map` 두 개(결정, 멱등 키). `findIdempotent`는 키·지문을 비교하고, 다르면 422, 첫 요청이 아직 커밋 전이면 409를 던진다. `create`는 같은 키가 동시에 들어오면 409를 던진다. `update`는 `version`이 같을 때만 바꾼다. 목록은 `decidedAtMs`·`decisionId` 내림차순 keyset이다. `awaitingForEvent`는 `AWAITING_CHECK`만 `decidedAtMs` 오름차순으로 준다.
+- **`MemoryDecisionStore`**: `new MemoryDecisionStore(clock?: Clock)`이고 `Map` 두 개(결정, 멱등 키). `findIdempotent`는 키·지문을 비교하고, 다르면 422, 첫 요청이 아직 커밋 전이면 409를 던진다. `create`는 같은 키가 동시에 들어오면 409를 던진다. `update`는 `version`이 같을 때만 바꾼다. 목록은 `decidedAtMs`·`decisionId` 내림차순 keyset이다. `awaitingForEvent`는 `AWAITING_CHECK`만 `decidedAtMs` 오름차순으로 준다.
 - **`DrizzleDecisionStore`**: `Database`와 `Clock`을 받는다. `create`는 `db.transaction` 안에서 플랫폼 `IdempotencyStore.run`을 첫 쓰기로 부르고, `decision_record`를 넣은 뒤 `resultRef`에 `decisionId`를 적는다. 재생은 `findIdempotent`가 `idempotency_record`의 `(account_ref, operation, idempotency_key)`와 지문을 읽고 `result_ref`로 결정을 찾는다. 행은 있는데 `result_ref`가 null이면 아직 처리 중이므로 409다. `update`는 `where id = ? and version = ?`이고, 바꾼 행이 없으면 null이다. 목록은 `(decided_at, id)` keyset, `awaitingForEvent`는 `(event_id, status, decided_at)` 색인을 쓴다.
-- **`MemoryDecisionTriggerSource`**: 시험·로컬이 넘기는 씨앗 맵. `(eventId, stage, rule)` 키로 판정을 준다. 씨앗이 없으면 `undefined`다. `fail: true`면 던져 503 시험을 돕는다.
+- **`MemoryDecisionTriggerSource`**: 시험·로컬이 넘기는 씨앗 맵. `new MemoryDecisionTriggerSource(seeds?: ReadonlyMap<string, TriggerVerdict>, o?: { fail?: boolean })`이고 키는 `${eventId}|${stage}|${rule}`이다. 씨앗이 없으면 `undefined`다. `fail: true`면 던져 503 시험을 돕는다.
 - **`UnavailableDecisionTriggerSource`**: 항상 던진다. 실제 원천이 연결되기 전의 기본값이다. “규칙 없음(422)”으로 속이지 않고 “원천 없음(503)”으로 닫힌다.
 - **실제 원천 어댑터**: 이 슬라이스에서 만들지 않는다. 소유자가 고른 뒤(§8 열린 질문 1) 리포트 스냅샷(`ReportStore`)이나 ClickHouse `mtr_rule_check`를 읽는 어댑터를 더한다.
 
@@ -349,6 +350,7 @@ export function withDecisionIds(
 | 시험 이름 | 무엇을 보나 | 파일 |
 | --- | --- | --- |
 | `F-04-21 결정 기록은 계기 규칙이 판정 보류면 409 trigger-deferred다` | `DEFERRED`·`TRIGGERED`·`NOT_TRIGGERED`·`undefined`·원천 던짐 경계 | `services/ops-svc/test/decision-record-domain.test.ts` |
+| `F-04-21 메모리 계기 원천은 씨앗 판정을 주고 없으면 undefined다` | 씨앗·없는 규칙·`fail` 경계 | 같은 파일 |
 | `F-04-21 결정 상태는 AWAITING_CHECK에서만 CHECKED·WITHDRAWN으로 간다` | 확인 결과→CHECKED, 철회→WITHDRAWN, 이미 끝난 기록 409, 빈 본문 400, 철회+확인 결과 400 | 같은 파일 |
 | `F-04-21 결정을 고치면 version이 1씩 는다` | version 1→2→3, 잘못된 판 NULL | 같은 파일 |
 | `A-T15 확인 대기 결정의 기대 효과를 다음 단계 리포트에 붙인다` | 이전 단계만, 같은 단계 제외, 지표 없음 제외, `observed` 값 | 같은 파일 |
@@ -446,30 +448,62 @@ export function withDecisionIds(
 
 ## 실패 확인
 
-- **기준 트리**: `03f28969c`(계획 커밋) 위 시험 커밋, 구현 커밋 전. 바탕 `origin/develop` `34f83b34c`.
-- **실행 시각**: 2026-12-06T01:27+09:00
+- **기준 트리**: `6dfdc5084`(시험 커밋) 위 RV-01~05 고침 커밋, 구현 커밋 전. 바탕 `origin/develop` `34f83b34c`.
+- **실행 시각**: 2026-12-06T01:57+09:00
 - **명령과 결과**
-  - `corepack pnpm --filter @peaket/ops-svc test test/decision-record-domain.test.ts test/decision-record-store.test.ts test/decision-record-http.test.ts` → 3 files, **15 tests, 15 failed**.
-    - 도메인 6·저장소 4: `../src/modules/decisions/index.js가 아직 없다(decisions 모듈이 아직 없다)` 단언에서 실패했다. 모듈·파일이 없어 동적 import가 `undefined`가 된 까닭이다.
-    - HTTP 5: `/v1/ops/decisions` POST가 `404 about:blank`(Not Found)를 내 `201`·`409` 기대가 실패했다. 결정 경로·모듈이 아직 없기 때문이다.
+  - `corepack pnpm --filter @peaket/ops-svc test test/decision-record-domain.test.ts test/decision-record-store.test.ts test/decision-record-http.test.ts` → 3 files, **16 tests, 16 failed**.
+    - 도메인 7·저장소 4: `../src/modules/decisions/index.js가 아직 없다(decisions 모듈이 아직 없다)` 단언에서 실패했다. 모듈·파일이 없어 동적 import가 `undefined`가 된 까닭이다. RV-01의 `HeldStore` 장벽·RV-03의 `triggerProblemOf`는 구현이 생기면 판정한다.
+    - HTTP 5: `/v1/ops/decisions` POST가 `404 about:blank`(Not Found)를 내 `201`·`409` 기대가 실패했다. 결정 경로·모듈이 아직 없기 때문이다. RV-05 로그 캡처는 생성 201 뒤에 판정한다.
   - `corepack pnpm --filter @peaket/contracts test test/decision-record-contract.test.ts` → 1 file, **4 tests, 4 failed**.
     - `/v1/ops/decisions/{decisionId}` GET 없음, `DecisionRecord.version` 없음, PATCH 본문 `minProperties` 없음, POST 201 `ETag` 없음에서 각각 단언 실패했다.
+  - `corepack pnpm --filter @peaket/contracts test test/generated-schemas.test.ts test/generated-up-to-date.test.ts` → **10 tests, 9 pass, 1 fail**. 새 `F-04-21 결정 생성 Zod는 version과 필수 칸을 계약대로 거른다`가 생성 `DecisionRecord`에 `version`이 없어 실패했다. `generated-up-to-date`는 통과했다.
   - `node --test deploy/gateways/test/route-contract.test.mjs` → **19 tests, 18 pass, 1 fail**. 새 시험 `F-04-21 gw-ops 결정 단건 GET 라우트가 열린다`가 `gw-ops-not-found: 명시적 GET 규칙이 아니다`로 실패했다. 생성물 `deploy/gateways/gw-ops.routes.yaml`의 단건 규칙은 PATCH·OPTIONS뿐이고 GET이 없다.
   - `services/ops-svc/test-int/decision-record.int.test.ts`는 썼지만 이 커밋에서 실행하지 않았다. Docker 엔진이 필요하고, 구현 전에는 `DrizzleDecisionStore`·`0061_decision_record.sql`이 없어 같은 모듈 단언에서 실패한다. 게이트에서 실행한다.
-- **기존 회귀(같은 턴)**: `test/partner-reports.test.ts` 9 pass, 계약 `generated-schemas`·`generated-up-to-date` 9 pass, api-client 119 pass. 새 시험 밖 실패는 0이다.
+- **합계**: 새 시험 **22 failed**(ops 16·계약 5·gateway 1)이다. 모두 모듈·경로·계약 칸·생성 라우트가 없어서 난 실패다.
+- **기존 회귀(같은 턴)**: `test/partner-reports.test.ts` 9 pass, api-client 119 pass. 계약 생성물은 9 pass·1 fail(새 F-04-21 시험)이다. 새 시험 밖 실패는 0이다.
 - **정적 확인**: `corepack pnpm exec turbo run typecheck --filter=@peaket/ops-svc` 11 tasks 성공, `@peaket/contracts` typecheck 성공.
 
 ## 리뷰
 
 - **B등급**: 구현 코드 리뷰는 하지 않는다. 시험 리뷰만 한 바퀴 한다(`docs/architecture.md` §8.6 3·5). 시험 리뷰 담당은 정본·계획·계약과 단언을 대조하고, 결과를 이 절에 적는다.
-- 아직 리뷰 없음.
+
+### 시험 리뷰
+
+- **리뷰 담당**: `opencode-f0421-dec-review`(deepseek-v4.1-flash), 2026-12-06T01:45+09:00. 시험 커밋 `6dfdc5084`를 계획, `docs/api/guidelines.md` §4·§12, `docs/features/analytics.md` §10.3, `docs/data.md` `decision_record`와 대조했다.
+- **명령 결과**: ops-svc 시험 3파일 **15/15 실패**, 계약 시험 **4/4 실패**, gateway **18/19 통과(1 실패)**, doc-check **오류 0·경고 13**, typecheck **11 tasks 성공**. 15·4·1 실패는 모두 모듈·경로·계약 칸이 없어서 난 것이고, 시험 자체의 잘못된 단언 때문에 난 실패는 아니다(다만 아래 RV-01·RV-02는 구현이 생기면 드러날 시험 결함이다).
+- **판정**: **고침 필요 — 시험 고정 보류.** 아래 5건을 고친 뒤 이 절만 다시 본다.
+
+| 번호 | 정도 | 영역 | 위치 | 문제 | 근거 | 고칠 것 |
+| --- | --- | --- | --- | --- | --- | --- |
+| RV-01 | 높음 | 저장소 멱등 | `services/ops-svc/test/decision-record-store.test.ts:109-117` | 동시 요청 시험의 두 요청이 서로 다른 지문(`idemOf(racingKey, 3)`·`4`)인데 하나가 409 `idempotency-request-in-progress`이기를 기대한다. 정본은 같은 키·**같은 지문**이 처리 중일 때만 409이고, 지문이 다르면 422 `idempotency-key-reused`다. 올바른 구현은 첫 요청 201과 둘째 422를 내므로 이 시험은 틀린 까닭으로 실패한다. | `docs/api/guidelines.md` §4(82~83행), 계획 §3.3('다른 지문이면 422')·§3.5 | 같은 지문으로 첫 요청을 커밋 전에 붙잡는 장벽(또는 대기 훅)을 두고 409를 본다. 다른 지문은 422 시험으로 분리한다. `Promise.allSettled`만으로 '처리 중'을 만들지 않는다. |
+| RV-02 | 보통 | 저장소 `decisionIdFor` | `services/ops-svc/test/decision-record-store.test.ts:122-124`·`:139-141` | `createdA` 세 건을 같은 `decidedAtMs`(고정 시계 `NOW`)로 만들고, `decisionIdFor`가 `byDesc`(같은 시각이면 `decisionId` 내림차순) 첫 건을 준다고 단언한다. 계획은 `decisionIdFor`에 `decided_at` 내림차순만 정하고 같은 시각의 id tie-break를 정하지 않았다(목록 §2.1에만 id 내림차순이 있다). 삽입 순서나 DB의 임의 순서를 쓰는 올바른 구현이 실패한다. | 계획 §3.3 `decisionIdFor` 설명, §8 열린 질문 4, §2.1(목록에만 id tie-break) | 시계를 1ms씩 앞으로 밀어 세 건의 `decidedAtMs`를 다르게 만들거나, 가장 최근 시각의 기록 가운데 하나임을 단언한다. id tie-break를 `decisionIdFor`에도 요구하려면 먼저 계획에 적는다. |
+| RV-03 | 보통 | 도메인 계기 판정 | `services/ops-svc/test/decision-record-domain.test.ts:92-108` | 이름은 '계기 규칙이 판정 보류면 409 trigger-deferred'인데, 본문은 `DecisionProblem` 생성자 세 개의 type/status만 확인한다. `DEFERRED`·`TRIGGERED`·`NOT_TRIGGERED`·`undefined`·원천 던짐 경계를 실제로 지나지 않아, 판정→오류 매핑이 뒤바뀌어도 이 시험은 통과한다. HTTP 시험이 그 경계를 덮지만 계획 §5.1은 이 파일이 그 경계를 본다고 적었다. | 계획 §3.4(작성 4단계), §5.1 첫 행, `docs/features/analytics.md` §10.3(542행) | 판정→Problem을 만드는 순수 함수나 유스케이스를 바깥 경계에서 시험한다. 도메인 시험을 유지하려면 이름을 'DecisionProblem의 type/status'로 바꾸고 판정 경계는 HTTP 시험으로 옮겼다는 까닭을 계획에 적는다. |
+| RV-04 | 보통 | HTTP 가짜 부품 | `services/ops-svc/test/decision-record-http.test.ts:28-41`·`:44-66`·`:82` | 손수 만든 `trigger`와 `FallbackStore`가 `DecisionTriggerSource`·`DecisionStore` 포트를 구현/묶지 않는다. 특히 `trigger.verdictOf`가 `this.calls`·`this.mode`에 기대므로, 올바른 구현이 메서드를 구조 분해해 부르면(`const { verdictOf } = triggerSource`) TypeError로 실패한다. 계획 §3.5는 시험·로컬용 짝 가짜로 `MemoryDecisionTriggerSource`·`MemoryDecisionStore`를 정했다. | 계획 §3.3·§3.5, `peaket-test-antipatterns` TA-C09·TA-C07 | 모듈의 메모리 어댑터를 쓰거나, 최소한 `satisfies DecisionTriggerSource`인 닫힌 상태(클로저) 가짜로 바꾼다. 메모리 계기 원천의 계약 시험을 함께 둔다. `FallbackStore`는 기준 트리 전용임을 주석으로 밝힌다. |
+| RV-05 | 낮음 | 계획 시험 누락 | `packages/contracts/test/generated-schemas.test.ts`(바뀌지 않음), `services/ops-svc/test/decision-record-http.test.ts:80-87` | 계획 §5.2는 생성 Zod의 `version`·required parse 시험을, §5.1은 `summary`·`decision` 로그 누출 시험을 요구한다. 생성 스키마 parse 시험은 없고, HTTP 시험은 `quiet()`(버리는 스트림)만 넘겨 로그에 본문이 없는지 단언하지 못한다. `gen:check`는 생성물이 생성기와 같은지만 보고 스키마의 의미는 보지 않는다. | 계획 §5.1 마지막 줄, §5.2 생성물 행 | `generated-schemas.test.ts`에 `DecisionRecord`·`DecisionRecordInput` parse(정상+`version`/필수 칸 누락 실패)를 더하고, 로그는 캡처 스트림으로 `summary`·`decision` 원문이 없음을 단언한다. |
+
+#### RV-01~05 고침
+
+- 위 리뷰 판정은 `6dfdc5084` 시점 기록이다. 이 고침 커밋에서 아래처럼 반영했고, 최종 판정은 시험 리뷰 재확인에서 한다.
+- **RV-01**: `MemoryDecisionStore`를 상속한 시험 전용 `HeldStore`가 `super.create`를 먼저 부른 뒤 반환 약속을 게이트로 붙잡는다. 같은 키·같은 지문의 둘째 요청은 409 `idempotency-request-in-progress`, 다른 지문의 둘째 요청은 422 `idempotency-key-reused`로 분리했다. `Promise.allSettled` 하나로 '처리 중'을 만들지 않는다.
+- **RV-02**: 저장소 시험의 시계를 1ms씩 앞으로 밀어 `createdA` 세 건의 `decidedAtMs`를 다르게 만들고, `decisionIdFor`가 가장 최근 시각의 기록을 주는지만 본다. `decisionIdFor`에 id tie-break를 요구하지 않는다.
+- **RV-03**: `triggerProblemOf(verdict)` 순수 함수를 계획 §3.2에 더하고, 도메인 시험이 `DEFERRED`→409, `TRIGGERED`·`NOT_TRIGGERED`→`null`, `undefined`→422를 실제로 통과한다. 원천이 던진 503 경계는 HTTP 시험이 본다.
+- **RV-04**: HTTP 시험의 손수 만든 `trigger`를 `this`를 쓰지 않는 클로저 fake로 바꾸고 지역 포트 타입에 고정했다. `FallbackStore`도 기준 트리 전용 클로저 fake로 바꿨다. 계획 §3.5에 `MemoryDecisionTriggerSource(seeds, { fail })` 생성자와 키 모양을 적고, 도메인 시험에 씨앗·없음·`fail` 계약 시험을 더했다.
+- **RV-05**: `generated-schemas.test.ts`에 `DecisionRecord`·`DecisionRecordInput`의 `version`·필수 칸 parse 시험을 더했다. HTTP 시험은 `quiet()` 대신 캡처 스트림을 쓰고 `summary`·`decision` 원문이 로그에 없음을 단언한다.
+
+#### 확인했으나 문제 없음
+
+- 계약 시험은 openapi YAML을 직접 읽고, 단건 GET·강한 ETag·`version`·필수 칸·`minProperties`·409/422 이름을 단언한다. 기준 트리에서 단건 GET 없음, `version` 없음, `minProperties` 없음, POST 201 ETag 없음으로 각각 실패했다.
+- 15개(도메인 6·저장소 4·HTTP 5)는 `decisions` 모듈/경로가 없어, 4개는 계약 칸이 없어, 1개는 생성 gw-ops GET 규칙이 없어 실패했다. 시험 이름·ID(F-04-21, A-T15, OPS-250)와 `Batch-Grade` 트레일러 없음도 확인했다.
+- 409 trigger-deferred·422 decision-rule-unknown·409 decision-update-not-applicable·412/428, `ETag`·`Location`·`no-store`, 멱등 재생/다른 본문, 닫힌 본문의 정의 밖 칸, 목록 필터/커서, `awaitingForEvent`, version 낙관적 잠금은 HTTP·저장소 시험에 있다.
+- `services/ops-svc/test-int/decision-record.int.test.ts`는 썼지만 이 커밋에서 실행하지 않았다(Docker 없음). `beforeAll`이 모듈을 무조건 import하므로 구현 전 Docker에서 돌리면 명시 단언 전에 `ERR_MODULE_NOT_FOUND`로 실패한다. 게이트(구현 뒤)에서 실행하고, 그때 파일 머리 주석의 '동적 import 단언' 문구를 실제와 맞춘다. 이번 리뷰는 Docker·kind·k6를 실행하지 않았다.
+- 리뷰 담당은 시험·제품 코드·계약·생성물을 고치지 않았다. 이 절만 고쳤고, 담당 표의 `review` 줄은 고침 뒤 최종 리뷰에서 더한다.
 
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | opencode-f0421-dec-plan | deepseek-v4.1-flash | 2026-12-06T01:05+09:00 | 2026-12-06T01:45+09:00 |
-| test | opencode-f0421-dec-test | deepseek-v4.1-flash | 2026-12-06T01:22+09:00 | 2026-12-06T01:31+09:00 |
+| test | opencode-f0421-dec-test | deepseek-v4.1-flash | 2026-12-06T01:45+09:00 | 2026-12-06T02:00+09:00 |
 
 - 시각은 계획 시점의 예정이고 실제 작업 시각과 분 단위에서 다를 수 있다. 기록 담당은 실제 시각으로 표를 고친다.
 - B등급이라 `review` 줄은 시험 리뷰다. 구현 담당은 고정된 시험을 고치지 못하고, 시험이 정본과 어긋나 보이면 `시험 이의`로 멈춘다(`docs/architecture.md` §8.6 3).

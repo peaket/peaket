@@ -17,6 +17,10 @@ type DecisionModule = {
   patchedDecision(record: Record<string, any>, patch: Record<string, any>, nowMs: number): Record<string, any>;
   decisionChecksOf(decisions: readonly Record<string, any>[], report: { stage: string; metrics: readonly { name: string; value?: number }[] }): Record<string, any>[];
   withDecisionIds(ruleChecks: readonly { rule: string; decisionId?: string }[], idsByRule: ReadonlyMap<string, string>): { rule: string; decisionId?: string }[];
+  triggerProblemOf(verdict: string | undefined): (Error & { readonly type: string; readonly status: number }) | null;
+  MemoryDecisionTriggerSource: new (seeds?: ReadonlyMap<string, string>, o?: { fail?: boolean }) => {
+    verdictOf(i: { eventId: string; stage: string; rule: string }): Promise<string | undefined>;
+  };
   DecisionProblem: new (type: string, status: number, title: string, retryAfterSeconds?: number) => Error & { readonly type: string; readonly status: number };
 };
 
@@ -93,18 +97,24 @@ describe('F-04-21 결정 기록 도메인', () => {
     const m = api();
     expect(m.DECISION_STAGES).toEqual(['R0', 'R1', 'R2', 'R3']);
 
-    const deferred = new m.DecisionProblem('trigger-deferred', 409, '판정 보류 중인 지표입니다');
-    expect(deferred).toBeInstanceOf(Error);
+    const deferred = m.triggerProblemOf('DEFERRED');
+    expect(deferred).toBeInstanceOf(m.DecisionProblem);
     expect(deferred).toMatchObject({ type: 'trigger-deferred', status: 409 });
-    expect(new m.DecisionProblem('decision-rule-unknown', 422, '계기 규칙을 찾지 못했습니다')).toMatchObject({
-      type: 'decision-rule-unknown',
-      status: 422,
-    });
-    expect(new m.DecisionProblem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다', 60)).toMatchObject({
-      type: 'dependency-unavailable',
-      status: 503,
-      retryAfterSeconds: 60,
-    });
+    // 안 걸린 규칙도 결정의 계기가 될 수 있다
+    expect(m.triggerProblemOf('TRIGGERED')).toBeNull();
+    expect(m.triggerProblemOf('NOT_TRIGGERED')).toBeNull();
+    // 원천에 규칙이 없을 때와 원천이 던진 때는 다르다(원천 던짐은 응용이 503, HTTP 시험)
+    expect(m.triggerProblemOf(undefined)).toMatchObject({ type: 'decision-rule-unknown', status: 422 });
+  });
+
+  test('F-04-21 메모리 계기 원천은 씨앗 판정을 주고 없으면 undefined다', async () => {
+    const m = api();
+    const source = new m.MemoryDecisionTriggerSource(new Map([[`${EVENT}|R1|HOLD_LOSS_RATE`, 'DEFERRED']]));
+    expect(await source.verdictOf({ eventId: EVENT, stage: 'R1', rule: 'HOLD_LOSS_RATE' })).toBe('DEFERRED');
+    expect(await source.verdictOf({ eventId: EVENT, stage: 'R1', rule: 'NO_SUCH_RULE' })).toBeUndefined();
+
+    const failing = new m.MemoryDecisionTriggerSource(new Map(), { fail: true });
+    await expect(failing.verdictOf({ eventId: EVENT, stage: 'R1', rule: 'HOLD_LOSS_RATE' })).rejects.toThrow();
   });
 
   test('F-04-21 결정 상태는 AWAITING_CHECK에서만 CHECKED·WITHDRAWN으로 간다', () => {

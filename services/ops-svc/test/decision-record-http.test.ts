@@ -6,11 +6,12 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { createService, fakeClock } from '@peaket/platform';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import { FakeIdentity, quiet } from './support.js';
+import { FakeIdentity } from './support.js';
 
 const MODULE_PATH = '../src/modules/decisions/index.js';
 const MODULE_FILE = fileURLToPath(new URL(MODULE_PATH, import.meta.url));
@@ -24,49 +25,68 @@ const viewer = identity.ops('viewer');
 const operator = identity.ops('operator');
 const csAgent = identity.ops('cs_agent');
 
-type TriggerMode = 'TRIGGERED' | 'NOT_TRIGGERED' | 'DEFERRED' | 'MISSING' | 'FAIL';
-const trigger: {
-  mode: TriggerMode;
-  calls: { eventId: string; stage: string; rule: string }[];
-  verdictOf(i: { eventId: string; stage: string; rule: string }): Promise<string | undefined>;
-} = {
-  mode: 'TRIGGERED',
-  calls: [],
+type TriggerVerdict = 'TRIGGERED' | 'NOT_TRIGGERED' | 'DEFERRED';
+type TriggerMode = TriggerVerdict | 'MISSING' | 'FAIL';
+type DecisionTriggerSource = {
+  verdictOf(i: { eventId: string; stage: string; rule: string }): Promise<TriggerVerdict | undefined>;
+};
+type DecisionStorePort = {
+  list(i: Record<string, any>): Promise<{ items: Record<string, any>[]; nextCursor: string | null }>;
+  get(decisionId: string): Promise<Record<string, any> | null>;
+  findIdempotent(idem: Record<string, any>): Promise<Record<string, any> | null>;
+  create(input: Record<string, any>, idem: Record<string, any>): Promise<Record<string, any>>;
+  update(next: Record<string, any>, expectedVersion: number): Promise<Record<string, any> | null>;
+  awaitingForEvent(eventId: string): Promise<Record<string, any>[]>;
+  decisionIdFor(i: { eventId: string; triggerStage: string; triggerRule: string }): Promise<string | null>;
+};
+
+// RV-04: `this`에 기대지 않는 닫힌 가짜. 포트 모양을 지역 타입으로 고정한다
+const triggerState: { mode: TriggerMode; calls: { eventId: string; stage: string; rule: string }[] } = { mode: 'TRIGGERED', calls: [] };
+const triggerSource: DecisionTriggerSource = {
   async verdictOf(i) {
-    this.calls.push({ ...i });
-    if (this.mode === 'FAIL') throw new Error('trigger source down');
-    if (this.mode === 'MISSING') return undefined;
-    return this.mode;
+    triggerState.calls.push({ ...i });
+    if (triggerState.mode === 'FAIL') throw new Error('trigger source down');
+    if (triggerState.mode === 'MISSING') return undefined;
+    return triggerState.mode;
   },
 };
 
-/** decisions 모듈이 아직 없을 때도 서비스를 띄워 404 단언이 되게 하는 빈 저장소. 구현 뒤에는 쓰이지 않는다 */
-class FallbackStore {
+/** 기준 트리 전용 저장소. decisions 모듈이 없어도 서비스를 띄워 404 단언이 되게 한다. 구현 뒤에는 쓰이지 않는다 */
+const fallbackStore = (): DecisionStorePort => ({
   async list() {
     return { items: [], nextCursor: null };
-  }
+  },
   async get() {
     return null;
-  }
+  },
   async findIdempotent() {
     return null;
-  }
+  },
   async create(): Promise<never> {
     throw new Error('decisions 모듈이 아직 없어 결정을 저장할 수 없다');
-  }
+  },
   async update() {
     return null;
-  }
+  },
   async awaitingForEvent() {
     return [];
-  }
+  },
   async decisionIdFor() {
     return null;
-  }
-}
+  },
+});
+
+const logChunks: string[] = [];
+const logDestination = new Writable({
+  write: (chunk, _encoding, callback) => {
+    logChunks.push(String(chunk));
+    callback();
+  },
+});
+const logText = (): string => logChunks.join('');
 
 let decisions: Record<string, any> | undefined;
-let store: any;
+let store: DecisionStorePort;
 let svc: Awaited<ReturnType<typeof createService>>;
 
 async function loadDecisions(): Promise<Record<string, any> | undefined> {
@@ -76,13 +96,13 @@ async function loadDecisions(): Promise<Record<string, any> | undefined> {
 
 beforeAll(async () => {
   decisions = await loadDecisions();
-  store = decisions?.MemoryDecisionStore ? new decisions.MemoryDecisionStore(clock) : new FallbackStore();
+  store = decisions?.MemoryDecisionStore ? (new decisions.MemoryDecisionStore(clock) as DecisionStorePort) : fallbackStore();
   svc = await createService({
     name: 'ops-svc-decisions',
-    module: AppModule.register({ memory: true, decisions: { store, triggerSource: trigger } } as never),
+    module: AppModule.register({ memory: true, decisions: { store, triggerSource } } as never),
     env: { PEAKET_ENV: 'ci' },
     clock,
-    logDestination: quiet(),
+    logDestination,
     adminAuthz: identity,
   });
 });
@@ -92,8 +112,8 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
-  trigger.mode = 'TRIGGERED';
-  trigger.calls = [];
+  triggerState.mode = 'TRIGGERED';
+  triggerState.calls = [];
 });
 
 type Method = 'GET' | 'POST' | 'PATCH';
@@ -192,7 +212,9 @@ describe('F-04-21 결정 기록 HTTP', () => {
   });
 
   test('F-04-21 결정 작성은 commander만 하고 Idempotency-Key를 지킨다 [ASVS v5.0.0-2.1.1] [ASVS v5.0.0-8.2.1] [ASVS v5.0.0-15.3.3] [ASVS v5.0.0-15.3.6]', async () => {
-    const body = decisionBody();
+    const summary = `로그 누출 금지 요약 ${randomUUID()}`;
+    const decision = `로그 누출 금지 결정 ${randomUUID()}`;
+    const body = decisionBody({ summary, decision });
     const key = randomUUID();
     const created = await postDecision(commander, body, key);
     expect(created.statusCode, created.payload).toBe(201);
@@ -208,6 +230,9 @@ describe('F-04-21 결정 기록 HTTP', () => {
       decidedBy: commander['x-user-id'],
     });
     expect(made.checkResult).toBeUndefined();
+    // RV-05: 본문 원문은 로그로 새지 않는다(캡처 스트림)
+    expect(logText()).not.toContain(summary);
+    expect(logText()).not.toContain(decision);
 
     // 키가 없거나 UUID v4가 아니면 400이다
     expectProblem(await postDecision(commander, decisionBody()), 400, 'idempotency-key-invalid');
@@ -226,41 +251,41 @@ describe('F-04-21 결정 기록 HTTP', () => {
     ).toBe(400);
 
     // 같은 키·같은 본문은 처음 결과를 201로 재생하고, 계기 원천을 다시 읽지 않는다
-    const callsBefore = trigger.calls.length;
-    trigger.mode = 'FAIL';
+    const callsBefore = triggerState.calls.length;
+    triggerState.mode = 'FAIL';
     const replay = await postDecision(commander, body, key);
     expect(replay.statusCode, replay.payload).toBe(201);
     expect(json(replay).decisionId).toBe(made.decisionId);
     expect(header(replay, 'etag')).toBe('"1"');
     expect(header(replay, 'location')).toBe(`/v1/ops/decisions/${made.decisionId}`);
-    expect(trigger.calls).toHaveLength(callsBefore);
+    expect(triggerState.calls).toHaveLength(callsBefore);
 
     // 같은 키·다른 본문은 422다
     expectProblem(await postDecision(commander, { ...body, summary: '다른 본문' }, key), 422, 'idempotency-key-reused');
-    expect(trigger.calls).toHaveLength(callsBefore);
+    expect(triggerState.calls).toHaveLength(callsBefore);
   });
 
   test('F-04-21 판정 보류 규칙을 계기로 한 결정은 409 TRIGGER_DEFERRED다', async () => {
-    trigger.mode = 'DEFERRED';
+    triggerState.mode = 'DEFERRED';
     const deferredEvent = randomUUID();
     expectProblem(await postDecision(commander, decisionBody({ eventId: deferredEvent }), randomUUID()), 409, 'trigger-deferred');
     expect(json(await req('GET', `/v1/ops/decisions?eventId=${deferredEvent}`, viewer)).items).toHaveLength(0);
 
-    trigger.mode = 'MISSING';
+    triggerState.mode = 'MISSING';
     expectProblem(await postDecision(commander, decisionBody(), randomUUID()), 422, 'decision-rule-unknown');
 
-    trigger.mode = 'FAIL';
+    triggerState.mode = 'FAIL';
     const unavailable = await postDecision(commander, decisionBody(), randomUUID());
     expectProblem(unavailable, 503, 'dependency-unavailable');
     expect(header(unavailable, 'retry-after')).toBe('60');
 
     // 안 걸린 규칙도 결정 기록의 계기가 될 수 있다
-    trigger.mode = 'TRIGGERED';
+    triggerState.mode = 'TRIGGERED';
     expect((await postDecision(commander, decisionBody(), randomUUID())).statusCode).toBe(201);
-    trigger.mode = 'NOT_TRIGGERED';
+    triggerState.mode = 'NOT_TRIGGERED';
     expect((await postDecision(commander, decisionBody(), randomUUID())).statusCode).toBe(201);
 
-    expect(trigger.calls[0]).toMatchObject({ stage: 'R1', rule: 'HOLD_LOSS_RATE' });
+    expect(triggerState.calls[0]).toMatchObject({ stage: 'R1', rule: 'HOLD_LOSS_RATE' });
   });
 
   test('F-04-21 결정 단건·PATCH는 ETag·If-Match를 지킨다 [ASVS v5.0.0-14.3.2]', async () => {

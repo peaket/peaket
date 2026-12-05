@@ -42,7 +42,11 @@ const EVENT = '0194f042-0000-7000-8000-000000000201';
 const OTHER_EVENT = '0194f042-0000-7000-8000-000000000202';
 const ACTOR = '0194f042-0000-7000-8000-000000000221';
 const NOW = Date.parse('2026-12-06T01:30:00+09:00');
-const clock = { now: () => NOW, monotonicMs: () => 0 };
+let nowMs = NOW;
+const clock = { now: () => nowMs, monotonicMs: () => nowMs - NOW };
+const advance = (ms = 1): void => {
+  nowMs += ms;
+};
 const storeOf = (): DecisionStore => new (api().MemoryDecisionStore)(clock);
 
 const newOf = (over: Record<string, unknown> = {}): Record<string, any> => ({
@@ -106,23 +110,58 @@ describe('F-04-21 메모리 결정 저장소', () => {
     await expect(store.findIdempotent(idemOf(key, 2))).rejects.toMatchObject({ type: 'idempotency-key-reused', status: 422 });
     await expect(store.create(newOf(), idemOf(key, 2))).rejects.toMatchObject({ type: 'idempotency-key-reused', status: 422 });
 
-    // 첫 요청이 아직 쓰는 중이면 409다(같은 키로 동시에 들어온 요청)
-    const racingKey = randomUUID();
-    const racing = await Promise.allSettled([
-      store.create(newOf({ summary: '먼저 온 요청' }), idemOf(racingKey, 3)),
-      store.create(newOf({ summary: '동시에 온 요청' }), idemOf(racingKey, 4)),
-    ]);
-    const rejected = racing.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
-    expect(rejected).toHaveLength(1);
-    expect(rejected[0]!.reason).toMatchObject({ type: 'idempotency-request-in-progress', status: 409 });
+    // 첫 요청을 커밋 전에 붙잡는 장벽: 같은 키·같은 지문이 처리 중이면 409다
+    const Base = api().MemoryDecisionStore as any;
+    class HeldStore extends Base {
+      private releaseGate!: () => void;
+      private readonly gate = new Promise<void>((resolve) => {
+        this.releaseGate = resolve;
+      });
+      async create(input: Record<string, any>, idem: Record<string, any>): Promise<Decision> {
+        // super.create를 먼저 부른 뒤 반환 약속을 붙잡는다. 저장소가 in-flight를 표시한 뒤 둘째 요청이 들어온다
+        const result = super.create(input, idem);
+        await this.gate;
+        return result;
+      }
+      release(): void {
+        this.releaseGate();
+      }
+    }
+
+    const held = new HeldStore();
+    const heldKey = randomUUID();
+    const firstHeld = held.create(newOf({ summary: '먼저 온 요청' }), idemOf(heldKey, 3));
+    const secondHeld = held.create(newOf({ summary: '같은 지문 동시 요청' }), idemOf(heldKey, 3));
+    held.release();
+    const heldOutcomes = await Promise.allSettled([firstHeld, secondHeld]);
+    expect(heldOutcomes[0]!.status).toBe('fulfilled');
+    expect(heldOutcomes[1]!.status).toBe('rejected');
+    expect((heldOutcomes[1] as PromiseRejectedResult).reason).toMatchObject({ type: 'idempotency-request-in-progress', status: 409 });
+
+    // 다른 지문은 같은 키라도 처리 중 409가 아니라 422다
+    const mismatched = new HeldStore();
+    const mismatchKey = randomUUID();
+    const firstMismatch = mismatched.create(newOf({ summary: '처음 지문' }), idemOf(mismatchKey, 4));
+    const secondMismatch = mismatched.create(newOf({ summary: '다른 지문' }), idemOf(mismatchKey, 5));
+    mismatched.release();
+    const mismatchOutcomes = await Promise.allSettled([firstMismatch, secondMismatch]);
+    expect(mismatchOutcomes[0]!.status).toBe('fulfilled');
+    expect(mismatchOutcomes[1]!.status).toBe('rejected');
+    expect((mismatchOutcomes[1] as PromiseRejectedResult).reason).toMatchObject({ type: 'idempotency-key-reused', status: 422 });
   });
 
   test('F-04-21 메모리 결정 저장소는 확인 대기 결정만 회차별로 준다', async () => {
     const store = storeOf();
     const eventA = [1, 2, 3].map((n) => ({ eventId: EVENT, summary: `A-${n}` }));
     const createdA: Decision[] = [];
-    for (const input of eventA) createdA.push(await store.create(newOf(input), idemOf(randomUUID())));
+    for (const input of eventA) {
+      advance();
+      createdA.push(await store.create(newOf(input), idemOf(randomUUID())));
+    }
+    advance();
     const createdB = await store.create(newOf({ eventId: OTHER_EVENT, summary: 'B-1' }), idemOf(randomUUID()));
+    // RV-02: decisionIdFor는 가장 최근 decided_at만 본다. id tie-break에 기대지 않게 시각을 1ms씩 벌린다
+    expect(new Set(createdA.map((d) => d.decidedAtMs)).size).toBe(3);
 
     const checked = await store.update({ ...createdA[1]!, status: 'CHECKED', checkResult: 'MET', version: 2 }, 1);
     expect(checked).not.toBeNull();
@@ -136,9 +175,7 @@ describe('F-04-21 메모리 결정 저장소', () => {
     expect((await store.awaitingForEvent(OTHER_EVENT)).map((d) => d.decisionId)).toEqual([createdB.decisionId]);
     expect(await store.awaitingForEvent(randomUUID())).toEqual([]);
 
-    expect(await store.decisionIdFor({ eventId: EVENT, triggerStage: 'R1', triggerRule: 'HOLD_LOSS_RATE' })).toBe(
-      [...createdA].sort(byDesc)[0]!.decisionId,
-    );
+    expect(await store.decisionIdFor({ eventId: EVENT, triggerStage: 'R1', triggerRule: 'HOLD_LOSS_RATE' })).toBe(createdA[2]!.decisionId);
     expect(await store.decisionIdFor({ eventId: EVENT, triggerStage: 'R2', triggerRule: 'HOLD_LOSS_RATE' })).toBeNull();
     expect(await store.decisionIdFor({ eventId: EVENT, triggerStage: 'R1', triggerRule: 'NO_SUCH_RULE' })).toBeNull();
   });
@@ -147,8 +184,10 @@ describe('F-04-21 메모리 결정 저장소', () => {
     const store = storeOf();
     const mine: Decision[] = [];
     for (let i = 0; i < 5; i += 1) {
+      advance();
       mine.push(await store.create(newOf({ summary: `A-${i}` }), idemOf(randomUUID())));
     }
+    advance();
     const other = await store.create(newOf({ eventId: OTHER_EVENT, summary: 'B' }), idemOf(randomUUID()));
     const checked = await store.update({ ...mine[2]!, status: 'CHECKED', checkResult: 'MET', version: 2 }, 1);
     expect(checked).not.toBeNull();
