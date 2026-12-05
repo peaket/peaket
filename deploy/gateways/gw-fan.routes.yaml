@@ -18,6 +18,18 @@ spec:
     - matches:
         - path:
             type: RegularExpression
+            value: /_t/csp(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /_t/err(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /_t/rum(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
             value: /v1/appeals(/.*)?
           method: TRACE
         - path:
@@ -260,18 +272,6 @@ spec:
             type: RegularExpression
             value: /v1/tickets/[^/]+/booth-requests(/.*)?
           method: TRACE
-        - path:
-            type: RegularExpression
-            value: /v1/tickets/[^/]+/cancellation(/.*)?
-          method: TRACE
-        - path:
-            type: RegularExpression
-            value: /v1/tickets/[^/]+/cancellation-quote(/.*)?
-          method: TRACE
-        - path:
-            type: RegularExpression
-            value: /v1/tickets/[^/]+/device-keys(/.*)?
-          method: TRACE
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -284,6 +284,18 @@ spec:
             kind: HTTPRouteFilter
             name: peaket-trace-not-allowed
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/tickets/[^/]+/cancellation(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/tickets/[^/]+/cancellation-quote(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/tickets/[^/]+/device-keys(/.*)?
+          method: TRACE
         - path:
             type: RegularExpression
             value: /v1/tickets/[^/]+/returns(/.*)?
@@ -1525,4 +1537,55 @@ spec:
           kind: Service
           name: purchase-svc
           namespace: purchase
+          port: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: gw-fan-telemetry
+  namespace: envoy-gateway-system
+  labels:
+    peaket.io/auth: public
+    peaket.io/route: gw-fan-telemetry
+spec:
+  parentRefs:
+    - name: gw-fan
+      sectionName: api
+  hostnames:
+    - api.peaket.example
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /_t/rum
+          method: POST
+        - path:
+            type: Exact
+            value: /_t/csp
+          method: POST
+        - path:
+            type: Exact
+            value: /_t/err
+          method: POST
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: x-forwarded-for
+                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+            remove:
+              - cookie
+              - authorization
+              - x-peaket-origin-verify
+              - x-peaket-origin-app
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: X-Trace-Id
+                value: "%TRACE_ID%"
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: telemetry-ingest
+          namespace: observability
           port: 8080

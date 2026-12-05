@@ -524,3 +524,52 @@ spec:
           name: purchase-svc
           namespace: purchase
           port: 8080
+---
+# gw-fan-telemetry: 화면 텔레메트리 입구(F-01-12, OPS-070, ADR-0439, docs/api/guidelines.md §9). 세 경로 POST Exact만 받는다.
+# openapi 밖 고정 경로라 생성기의 TELEMETRY_PATHS가 처리한다(OPTIONS를 만들지 않고 TRACE 405 목록에는 넣는다).
+# 백엔드는 관측 네임스페이스의 수집기 Service다. 쿠키·인증 머리와 원본 확인·보존용 앱 머리는 여기서 지우고,
+# x-peaket-app은 공통 Lua가 원본 확인이 맞을 때 x-peaket-origin-app에서 승격한다(라우트가 고정값을 넣지 않는다).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: gw-fan-telemetry
+  namespace: envoy-gateway-system
+  labels:
+    peaket.io/auth: public
+spec:
+  parentRefs:
+    - name: gw-fan
+      sectionName: api
+  hostnames:
+    - api.peaket.example
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /_t/rum
+          method: POST
+        - path:
+            type: Exact
+            value: /_t/csp
+          method: POST
+        - path:
+            type: Exact
+            value: /_t/err
+          method: POST
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: x-forwarded-for
+                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+            remove:
+              - cookie
+              - authorization
+              - x-peaket-origin-verify
+              - x-peaket-origin-app
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: telemetry-ingest
+          namespace: observability
+          port: 8080
