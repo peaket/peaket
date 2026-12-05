@@ -730,9 +730,16 @@ erDiagram
     kopis_report {
         date report_date
         uuid event_id
-        text payload_hash "대사 완료 원장 대조 해시"
-        text status "SENT|FAILED|RETRYING"
+        text payload_hash "대사 완료 원장 대조 해시(SHA-256 소문자 16진 64자, CHECK)"
+        text status "SENT|FAILED|RETRYING(CHECK)"
+        int attempts "보내 본 횟수(0 이상, CHECK)"
         timestamptz sent_at
+        timestamptz first_failed_at "첫 실패 시각. 하루 넘김(D+2 00:00 KST)이면 FAILED"
+        text last_error "오류 코드만, 1~64자(CHECK)"
+        timestamptz overdue_raised_at "하루 넘김 경보를 올린 시각"
+        timestamptz onsale_deferred_since "온세일 윈도우 재전송 미룸을 시작한 시각"
+        timestamptz created_at
+        timestamptz updated_at
     }
     sale_eligibility_list {
         uuid id PK
@@ -3306,6 +3313,7 @@ erDiagram
 후기 표의 DB 권한(ADR-0241 결정 4 '권한은 코드가 쓰는 만큼만', 칸 목록은 추천 적용 2026-11-16, W7-audit COV2-06): 0013이 표만 만들고 쓰기 권한을 주지 않아, 운영 역할로는 후기를 쓰지도 고치지도 못했다. 0022가 다음만 준다(0022는 탈퇴 파기가 계정으로 후기를 찾는 색인 `review (account_id)`도 만든다, §5.1 '탈퇴 파기').
 
 - 팬·관제 경로 `core_app`: 네 표와 `held_event`의 읽기(0004의 기본 권한과 같은 것을 다시 적는다). `review`는 넣기와 칸 고치기 `rating`·`body`·`status`·`notice`·`notice_until`·`content_fingerprint`·`author_display`·`edited`·`updated_at`·`deleted_at`·`account_id`·`basis_order_id`(뒤의 둘은 파기 때 참조 끊기). `id`·`event_id`·`created_at`은 고치지 못한다. `content_report`는 넣기와 `status`·`outcome`·`resolved_at` 고치기, `takedown_action`은 넣기와 `restored_at` 고치기, `review_hidden_fingerprint`는 넣기·지우기다. `review`·`content_report`·`takedown_action`의 행 지우기는 주지 않는다. Kafka 소비자의 보류 표 `held_event`에는 넣기를 준다(§4의 15). 다시 정리 예약 `review_withdrawal_recheck`(아래 '후기 파기')에는 읽기·넣기·지우기와 `due_at` 고치기만 준다(추천 적용 2026-11-16, W8-audit2a. 다른 역할에는 주지 않는다). 탈퇴 후기 손으로 처리(docs/features/identity.md §8 '손으로 처리')를 위해 0026이 `held_event`의 `reprocessed_at` 고치기를 더한다(추천 적용 2026-11-16, W8-audit2a 웨이브 끝 보안 리뷰 S1).
+- 공연예술통합전산망 1일 전송 기록 `kopis_report`(2026-12-05, 기능 F-07-16, ADR-0433, core-svc 0076·0077): 기본 키 `(report_date, event_id)`, `event` 외래키, 칸은 ERD. 읽기·쓰기는 정비 역할 `core_maintenance`(정비 일 `kopis-report`)만 하고 `core_app` 권한은 거둔다. 아직 보내지 못한 날은 부분 인덱스 `kopis_report_unsent_idx (report_date) WHERE status <> 'SENT'`(0077, 트랜잭션 밖 `CREATE INDEX CONCURRENTLY`)로 찾는다. 공연 쪽 항목은 판매자·출연진·가격 등급 표에 정비 역할 행 보안 정책이 없어 정의자 권한 함수 `kopis_event_facts(uuid[])`(실행은 `core_maintenance`만, 0004 `public_open_times`와 같은 꼴)로 읽고, 온세일 일정을 읽도록 `event.scale` 칸 SELECT만 정비 역할에 더 준다.
 - 정비 역할 `core_maintenance`(임시조치 끝내기 `review-temp-block-expire`): `review`의 `id`·`status`·`notice`·`notice_until` 읽기와 `status`·`notice`·`notice_until`·`updated_at` 고치기, `takedown_action`의 `reason`·`restored_at`·`ends_at` 읽기와 `restored_at` 고치기. 보류 표 정리(`held-events-delete`)를 위해 `held_event`의 `reprocessed_at` 읽기와 행 지우기. 이전 판이 남긴 후기 행 고치기(`review-purge-legacy`, 아래 '후기 파기')를 위해 0026이 `review`의 `rating`·`content_fingerprint`·`account_id`·`deleted_at` 읽기와 `body`·`rating`·`content_fingerprint`·`author_display`·`account_id`·`basis_order_id`·`deleted_at` 고치기를 더한다. 본문(`body`)은 읽지 못한다(추천 적용 2026-11-16, W8-audit2a 리뷰 A2). 남는 한계: 칸 권한은 어떤 값으로 고치는지를 묶지 못해, 정비 역할로 이 칸들을 파기 칸이 아닌 값으로 고치는 것도 DB가 막지 않는다. 다음 출시의 파기 행 CHECK가 지운 행의 모양을 묶고, 정의자 권한 함수 하나로 좁히는 일은 그때 다시 본다(W8-audit2a 웨이브 끝 보안 리뷰 S2, 구간 끝 정리 목록).
 - 후기 사진 표 `review_image`의 권한(추천 적용 2026-11-26, F-07-10): 팬 경로 `core_app`에는 읽기, 넣기, 칸 고치기 `review_id`·`alt_text`·`sort`·`attached_at`·`status`·`deleted_at`을 준다. `id`·`account_id`·`thumb_key`·`view_key`·`width`·`height`·`created_at`은 고치지 못한다. 행 지우기·자르기는 주지 않는다(지우기는 `status` DELETED로 표시하고 정비가 행을 지운다). 정비 역할 `core_maintenance`에는 읽기, `status`·`deleted_at` 고치기(이전 판 행 고치기에서 사진도 DELETED로 표시), 행 지우기(`review-image-cleanup`)를 준다. 두 역할 밖에는 이 표의 권한을 주지 않는다.
 - 후기 사진 올리기 시도 표 `review_image_upload_attempt`의 권한(추천 적용 2026-11-26, F-07-10 구현 리뷰 IR-04): 쓰는 쪽 `core_app`에는 읽기와 넣기를 주고, 정비 역할 `core_maintenance`에는 읽기와 행 지우기(보관 기간이 지난 시도 정리)를 준다. `id`·`account_id`·`created_at`만 두고 파일 이름·사유·후기 내용은 두지 않는다. 계정별 한 시간 창의 시도를 세어 성공·거절·실패를 모두 계정당 30장 한도에 넣는다.
