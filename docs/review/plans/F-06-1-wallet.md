@@ -210,7 +210,7 @@ export class WalletOpenReminderProducer {
 - 시험 값은 코드 상수와 다르게 고른다(경계 −1ms·정각, 다른 회차·다른 계정, 키 있음/없음, 전화번호 없음).
 - `notify-channels.test.ts`의 `N-T19 ⑦`은 이미 `intake.notice`로 `WALLET_OPEN_REMINDER`를 만드는 경로를 본다. 새 시험은 그 위에 **생산자**를 더한다.
 
-## 10. 실패 확인
+## 실패 확인
 
 - 이번 턴에는 시험을 쓰지 않았으므로 실패 확인도 없다. 계획만 커밋했고, `pnpm --filter @peaket/core-svc test` 같은 시험 명령을 돌리지 않았다.
 - 열린 질문이 풀려 시험을 쓰면, 기준 트리(계획 커밋 뒤·구현 전)에서 새 시험이 **생산자 없음/자료원 없음**으로 실패하는 것을 먼저 확인하고 이 절에 명령·시험 수·실패 수·까닭 한 줄을 적는다.
@@ -355,6 +355,35 @@ export class WalletOpenReminderProducer {
 - 실어 보내지 않는 것: 이메일·전화번호·결제자·좌석·결제 금액·회차 시각. 회차 시각의 정본은 core다.
 - 부르는 쪽은 core-svc만이다. `docs/api/proto/README.md`의 호출자 허용 표와 `deploy/platform/mesh/port-allow.yaml`을 함께 고친다.
 - `packages/contracts`의 proto 설명자는 생성기로 다시 만든다(`pnpm --filter @peaket/contracts gen`).
+
+ticket-svc 쪽 이름도 고정한다.
+
+```ts
+// services/ticket-svc/src/modules/ticket/application/wallet-reminder-candidates.ts
+export interface WalletReminderTicket {
+  ticketId: string;
+  accountId: string;
+  keyRegistered: boolean;
+  status: 'ISSUED' | 'ACTIVE';
+}
+
+export interface WalletReminderCandidateRepository {
+  list(eventId: string, afterTicketId: string | null, limit: number): Promise<{
+    tickets: readonly WalletReminderTicket[];
+    nextCursor: string | null;
+  }>;
+}
+
+export class ListWalletReminderCandidates {
+  constructor(private readonly repo: WalletReminderCandidateRepository) {}
+  list(input: { eventId: string; cursor: string | null; limit: number }): Promise<{
+    candidates: readonly WalletReminderTicket[];
+    nextCursor: string | null;
+  }>;
+}
+```
+
+core-svc 쪽 파일 이름도 고정한다: `domain/wallet-reminder.ts`(타입·포트), `application/wallet-open-reminder.ts`(생산자), `application/wallet-reminder-guard.ts`(가드), `adapters/grpc-wallet-reminder-source.ts`(ticket-svc 클라이언트).
 
 ### 15.5 시험(확정)
 
