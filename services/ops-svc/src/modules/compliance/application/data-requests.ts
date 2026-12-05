@@ -1,9 +1,12 @@
 // 법정 자료 요청 유스케이스(F-07-11, FR-034, POL-025, control-tower §9 P1~P8).
 // 등록·추출 요청·승인·거부·제출의 상태 전이를 도메인 규칙으로 지키고, 잘못된 전이는 409로 닫는다.
 // 추출·제출은 요청자가 아닌 commander가 재인증(act AUTHORITY_DATA, 패스키 포함)한 뒤에만 한다.
+// 뽑기가 실패해 APPROVED에 남은 건은 정비 작업이 retryExtractions로 같은 승인으로 다시 뽑는다(P7, F-03-8-ops-retry 감독 결정 R-1~R-3).
+// 파드 여럿이 함께 돌아도 판 번호를 먼저 올린(선점한) 파드만 원천을 부른다.
 import { createHash } from 'node:crypto';
 import canonicalize from 'canonicalize';
 import { ProblemError, uuidv7, type Clock } from '@peaket/platform';
+import { AuthorityExtractionFailed, DATA_REQUEST_EXTRACT_CLAIM_MS, DATA_REQUEST_RETRY_BATCH } from '../domain/authority-extract.js';
 import { extensionOfMediaType, objectKeyOf, type ComplianceDocumentMediaType } from '../domain/compliance-document.js';
 import {
   approvalExpiresAtOf,
@@ -25,7 +28,16 @@ import {
   type DataRequestSubject,
   type ProvisionLedgerRecord,
 } from '../domain/data-request.js';
-import type { AuthorityDataCounter, AuthorityExtractor, ComplianceAudit, ComplianceDocumentBlobs, ComplianceRecordsStore, ComplianceReauth } from '../domain/ports.js';
+import type {
+  AuthorityDataCounter,
+  AuthorityExtractor,
+  ComplianceAudit,
+  ComplianceDocumentBlobs,
+  ComplianceRecordsStore,
+  ComplianceReauth,
+  DataRequestExtractResult,
+  DataRequestExtractSignals,
+} from '../domain/ports.js';
 import { dataRequestFullView, dataRequestSummaryView, isoOf } from './compliance-views.js';
 
 export interface ComplianceOperatorActor {
@@ -77,6 +89,15 @@ export interface DataRequestsDeps {
   readonly dataCounter: AuthorityDataCounter;
   readonly extractor: AuthorityExtractor;
   readonly blobs: ComplianceDocumentBlobs;
+  /** 뽑기 결과 신호(ops_data_request_extract_total). 없으면 세지 않는다 */
+  readonly extractSignals?: DataRequestExtractSignals;
+}
+
+/** 다시 뽑기 한 바퀴의 결과. picked는 선점에 이긴 건 수이고, 그 가운데 EXTRACTED가 된 것과 APPROVED에 남은 것으로 나뉜다 */
+export interface DataRequestRetryOutcome {
+  readonly picked: number;
+  readonly extracted: number;
+  readonly failed: number;
 }
 
 const notFound = (): ProblemError => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
@@ -359,6 +380,34 @@ export class DataRequests {
     return this.#view(next, actor.role);
   }
 
+  /**
+   * 뽑지 못해 APPROVED에 남은 건을 제출 기한 이른 차례로 limit건까지 읽어, 선점 창이 지난 건만 선점한 뒤 같은 승인으로 다시 뽑는다(P7).
+   * 늘 실패하는 건도 다음 바퀴에 다시 집는다(상태 전이 없음, 앞쪽 계획 ★O-10). 한 건의 실패는 다음 건을 막지 않는다.
+   */
+  async retryExtractions(o: { limit?: number } = {}): Promise<DataRequestRetryOutcome> {
+    const page = await this.d.records.listDataRequests({ statuses: ['APPROVED'], sort: 'DUE_ASC', limit: o.limit ?? DATA_REQUEST_RETRY_BATCH });
+    let picked = 0;
+    let extracted = 0;
+    for (const request of page.items) {
+      const claimed = await this.#claim(request);
+      if (!claimed) continue;
+      picked += 1;
+      if (await this.#extract(claimed, claimed.updatedAtMs)) extracted += 1;
+    }
+    return { picked, extracted, failed: picked - extracted };
+  }
+
+  /**
+   * 선점: 선점 창 안이면(승인 요청 안 바로 뽑기나 다른 파드가 뽑는 중) 건너뛰고, 아니면 같은 내용에 판 +1·updatedAt = 지금으로 저장해 본다.
+   * 판이 다르면 다른 파드가 먼저 잡은 것이다. 상태가 바뀌지 않으므로 감사 사건을 남기지 않는다
+   */
+  async #claim(request: DataRequestRecord): Promise<DataRequestRecord | undefined> {
+    const now = this.d.clock.now();
+    if (request.status !== 'APPROVED' || now - request.updatedAtMs < DATA_REQUEST_EXTRACT_CLAIM_MS) return undefined;
+    const claimed: DataRequestRecord = { ...request, version: request.version + 1, updatedAtMs: now };
+    return (await this.d.records.saveDataRequest(claimed, request.version)) ? claimed : undefined;
+  }
+
   async #verifyReauth(actor: ComplianceOperatorActor, token: string | undefined): Promise<void> {
     let verified: { accountId: string; factors: readonly string[] };
     try {
@@ -389,7 +438,10 @@ export class DataRequests {
     return next;
   }
 
-  /** 승인된 범위를 뽑아 제출 파일과 SHA-256을 만든다(P7). 원천이 없거나 실패하면 APPROVED에 그대로 둔다 */
+  /**
+   * 승인된 범위를 뽑아 제출 파일과 SHA-256을 만든다(P7). 원천이 없거나 실패하면 APPROVED에 그대로 둔다.
+   * 결과 신호는 한 번: 원천 실패는 그 결과 값(배선 없음 포함 source-error), 파일 저장소·문서 기록(판 비교 포함) 실패는 storage-error
+   */
   async #extract(approved: DataRequestRecord, now: number): Promise<DataRequestRecord | undefined> {
     const x = approved.extraction;
     if (!x) return undefined;
@@ -401,16 +453,16 @@ export class DataRequests {
         ...(x.periodFromMs !== undefined ? { periodFromMs: x.periodFromMs } : {}),
         ...(x.periodToMs !== undefined ? { periodToMs: x.periodToMs } : {}),
       });
-    } catch {
-      return undefined;
+    } catch (e) {
+      return this.#extractFailed(e instanceof AuthorityExtractionFailed ? e.result : 'source-error');
     }
-    if (!result) return undefined;
+    if (!result) return this.#extractFailed('source-error');
     const documentId = uuidv7(this.d.clock);
     const key = objectKeyOf('DATA_REQUEST', approved.requestId, documentId);
     try {
       await this.d.blobs.put(key, result.bytes);
     } catch {
-      return undefined;
+      return this.#extractFailed('storage-error');
     }
     const sha = sha256Of(result.bytes);
     const next: DataRequestRecord = { ...approved, status: 'EXTRACTED', submissionSha256: hexBytes(sha), version: approved.version + 1, updatedAtMs: now };
@@ -428,9 +480,21 @@ export class DataRequests {
       uploadedBy: 'SYSTEM',
       uploadedAtMs: now,
     };
-    if (!(await this.d.records.extractDataRequest(next, document, approved.version))) return undefined;
+    let saved: boolean;
+    try {
+      saved = await this.d.records.extractDataRequest(next, document, approved.version);
+    } catch {
+      saved = false;
+    }
+    if (!saved) return this.#extractFailed('storage-error');
+    this.d.extractSignals?.extracted('ok');
     await emit(this.d.audit, { action: 'DATA_REQUEST_EXTRACTED', recordId: approved.requestId, actorId: 'SYSTEM', role: 'system', atMs: now, detail: { documentId, sha256: sha } });
     return next;
+  }
+
+  #extractFailed(result: Exclude<DataRequestExtractResult, 'ok'>): undefined {
+    this.d.extractSignals?.extracted(result);
+    return undefined;
   }
 
   async #view(request: DataRequestRecord, role: string): Promise<unknown> {

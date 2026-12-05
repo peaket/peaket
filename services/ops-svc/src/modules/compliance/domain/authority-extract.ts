@@ -15,6 +15,16 @@ export const AUTHORITY_ORDER_BATCH = 1_000;
 export const AUTHORITY_SUBJECT_BATCH = 100;
 /** 요청 밖에서 한 번 셈·뽑기 전체에 쓰는 시간(O-9 [가정] 60초). HTTP 요청 안이면 플랫폼이 남은 시간으로 더 줄인다 */
 export const AUTHORITY_TOTAL_BUDGET_MS = 60_000;
+/**
+ * 다시 뽑기의 선점 창(F-03-8-ops-retry 감독 결정 R-1·R-2, 2분 [가정]). 마지막으로 바뀐 뒤 이만큼 지난 APPROVED 건만 정비 작업이 집는다.
+ * 한 번 뽑기 전체 예산(AUTHORITY_TOTAL_BUDGET_MS 60초)보다 길어야 한다: 승인 요청 안 바로 뽑기나 먼저 선점한 파드가 예산 안에 끝나기 전에
+ * 다른 파드가 같은 건을 집지 않고, 선점한 파드가 죽으면 창이 지난 뒤 다른 파드가 이어 간다.
+ */
+export const DATA_REQUEST_EXTRACT_CLAIM_MS = 120_000;
+/** 정비 작업 한 바퀴에 집는 APPROVED 건 수(제출 기한 이른 차례, 감독 결정 R-2 [가정]) */
+export const DATA_REQUEST_RETRY_BATCH = 20;
+/** 정비 작업 주기(control-tower §9 P7 5분 [가정]) */
+export const DATA_REQUEST_RETRY_INTERVAL_MS = 5 * 60_000;
 
 /** 원천이 돌려주는 행. 꼬리표 kind는 어댑터가 계약의 oneof 칸 이름으로 붙인다 */
 export type AuthorityRow =

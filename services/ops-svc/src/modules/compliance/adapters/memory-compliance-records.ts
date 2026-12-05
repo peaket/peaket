@@ -7,6 +7,7 @@ import type { IncidentFilingRecord, IncidentRecord } from '../domain/incident.js
 import type {
   AccessReviewListQuery,
   AccessReviewStore,
+  ApprovedExtractionBacklog,
   ComplianceDocumentStore,
   ComplianceRecordsStore,
   DataRequestListQuery,
@@ -122,6 +123,22 @@ export class MemoryComplianceRecords implements ComplianceRecordsStore, DataRequ
     this.dataRequests.set(next.requestId, cloneRequest(next));
     this.documents.set(document.documentId, cloneDocument(document));
     return true;
+  }
+
+  async approvedExtractionBacklog(): Promise<ApprovedExtractionBacklog> {
+    const waiting = [...this.dataRequests.values()].filter((r) => r.status === 'APPROVED');
+    const ids = new Set(waiting.map((r) => r.requestId));
+    // 요청마다 가장 늦은 APPROVED 결정이 지금의 승인이다(Drizzle의 lateral max와 같은 뜻)
+    const approvedAt = new Map<string, number>();
+    for (const d of this.decisions) {
+      if (d.decision === 'APPROVED' && ids.has(d.requestId)) approvedAt.set(d.requestId, Math.max(approvedAt.get(d.requestId) ?? -Infinity, d.decidedAtMs));
+    }
+    const minOf = (xs: readonly number[]): number | null => (xs.length === 0 ? null : Math.min(...xs));
+    return {
+      count: waiting.length,
+      oldestApprovedAtMs: minOf([...approvedAt.values()]),
+      earliestDueAtMs: minOf(waiting.map((r) => r.dueAtMs)),
+    };
   }
 
   async insertIncident(i: IncidentRecord): Promise<void> {

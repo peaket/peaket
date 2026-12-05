@@ -15,6 +15,7 @@ export { UnavailableComplianceCore } from './adapters/unavailable-compliance-cor
 export { MemoryComplianceDocumentBlobs, PendingComplianceScanner } from './adapters/defaults.js';
 export { S3ComplianceDocumentBlobs } from './adapters/s3-compliance-document-blobs.js';
 export { AuthorityExtraction, type AuthorityExtractionDeps } from './application/authority-extraction.js';
+export { PromDataRequestSignals } from './adapters/prom-data-request-signals.js';
 export { GrpcAuthorityIdentity } from './adapters/grpc-authority-identity.js';
 export { GrpcAuthorityPurchase } from './adapters/grpc-authority-purchase.js';
 export { GrpcAuthorityPayment } from './adapters/grpc-authority-payment.js';
@@ -23,6 +24,9 @@ export { AL_AUTHORITY_READER, ClickHouseAuthorityAccessLogs } from './adapters/c
 export { complianceExtractionFromEnv, type ComplianceExtractionWiring } from './authority-extraction-wiring.js';
 export {
   AUTHORITY_ROW_LIMIT,
+  DATA_REQUEST_EXTRACT_CLAIM_MS,
+  DATA_REQUEST_RETRY_BATCH,
+  DATA_REQUEST_RETRY_INTERVAL_MS,
   AuthorityExtractionFailed,
   type AuthorityExtractionLog,
   type AuthorityExtractionResult,

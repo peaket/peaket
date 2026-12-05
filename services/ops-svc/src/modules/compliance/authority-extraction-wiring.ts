@@ -24,6 +24,8 @@ export interface ComplianceExtractionWiring {
   readonly documentBlobs?: ComplianceDocumentBlobs;
   /** 없는 원천·저장소 설정 이름(local·ci에서만 비지 않을 수 있다) */
   readonly missing: readonly string[];
+  /** 자료 원천이 하나라도 배선됐는지. 하나도 없으면 다시 뽑기 정비 작업을 켜지 않는다(F-03-8-ops-retry 계획 §3.2) */
+  readonly hasSources: boolean;
   /** gRPC 클라이언트를 닫는다 */
   close(): void;
 }
@@ -90,7 +92,7 @@ export function complianceExtractionFromEnv(env: NodeJS.ProcessEnv, o: { readonl
     }
 
     const extraction = new AuthorityExtraction({ sources, clock: o.clock, log: o.log });
-    return { counter: extraction, extractor: extraction, ...(documentBlobs ? { documentBlobs } : {}), missing: [...missing], close: closeAll };
+    return { counter: extraction, extractor: extraction, ...(documentBlobs ? { documentBlobs } : {}), missing: [...missing], hasSources: Object.keys(sources).length > 0, close: closeAll };
   } catch (e) {
     closeAll();
     throw e;

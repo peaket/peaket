@@ -50,3 +50,5 @@ export { CompositeFanOrderSource } from './adapters/composite-fan-orders.js';
 export { HttpEventTitles, NoEventTitles, type EventTitles } from './adapters/http-event-titles.js';
 export { HttpPurchaseFanOrders, type PurchaseFanOrders } from './adapters/http-purchase-fan-orders.js';
 export { fanLookupWiringFromEnv, type FanLookupWiring, type FanLookupWiringOptions } from './wiring.js';
+// 관리 계정 열람 기록의 접속지 규칙(입구가 다시 쓴 x-forwarded-for 한 값 또는 연결 상대 주소). 법정 자료 제출 파일 내려받기도 같은 규칙을 쓴다
+export { clientIpOf } from './inbound/client-ip.js';

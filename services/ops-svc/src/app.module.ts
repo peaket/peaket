@@ -25,7 +25,7 @@ import {
 import { CommandsModule, type CommandExecutor, type CommandsModuleExtras, type HandleCommandEvent } from './modules/commands/index.js';
 import { DrizzleCommandStore, IdentityActiveCommanders, MemoryCommandStore } from './modules/commands/index.js';
 import { CasesModule, DrizzleCsCaseStore, IdentityCsAssigneeDirectory, MemoryCsCaseStore, csCaseKit, supportCaseWiringFromEnv, type BusinessCalendar, type CsAppealPorts, type CsAppealStore, type CsCaseKit, type CsCaseSignals, type SupportCaseReplyPort, type TicketIssueRequeue } from './modules/cases/index.js';
-import { AuditCompliance, ComplianceModule, type AuthorityDataCounter, type AuthorityExtractor, type ComplianceAudit, type ComplianceCore, type ComplianceDocumentBlobs, type ComplianceDocumentScanner, type ComplianceNoticeStore, type ComplianceRecordsStore, type ComplianceReauth } from './modules/compliance/index.js';
+import { AuditCompliance, ComplianceModule, type AuthorityDataCounter, type AuthorityExtractor, type ComplianceAudit, type ComplianceCore, type ComplianceDocumentBlobs, type ComplianceDocumentScanner, type ComplianceNoticeStore, type ComplianceRecordsStore, type ComplianceReauth, type DataRequestExtractSignals } from './modules/compliance/index.js';
 import {
   AuditNoticeTemplates,
   CommandLedgerNoticeUsage,
@@ -192,6 +192,8 @@ interface CommonWiring {
     readonly authorityData?: AuthorityDataCounter;
     readonly authorityExtractor?: AuthorityExtractor;
     readonly demoMode?: boolean;
+    /** 법정 자료 뽑기 결과 신호(main.ts의 PromDataRequestSignals, F-03-8-ops-retry) */
+    readonly extractSignals?: DataRequestExtractSignals;
   };
   /**
    * 대기실 공지 템플릿(F-03-5 OPS-410): 시험 저장소·감사·재인증·현재 사용 여부. 없으면 메모리·감사 체인·닫힌 재인증·명령 원장 판정(CommandLedgerNoticeUsage).
@@ -640,7 +642,9 @@ export class AppModule {
             ...(o.compliance?.documentScanner ? { documentScanner: o.compliance.documentScanner } : {}),
             ...(o.compliance?.authorityData ? { authorityData: o.compliance.authorityData } : {}),
             ...(o.compliance?.authorityExtractor ? { authorityExtractor: o.compliance.authorityExtractor } : {}),
+            ...(o.compliance?.extractSignals ? { extractSignals: o.compliance.extractSignals } : {}),
             ...(complianceDemoModeOf(o) ? { demoMode: true } : {}),
+            dataAccess,
           }),
           NoticeTemplatesModule.register({
             storage: 'database',
@@ -738,7 +742,9 @@ export class AppModule {
           ...(o.compliance?.documentScanner ? { documentScanner: o.compliance.documentScanner } : {}),
           ...(o.compliance?.authorityData ? { authorityData: o.compliance.authorityData } : {}),
           ...(o.compliance?.authorityExtractor ? { authorityExtractor: o.compliance.authorityExtractor } : {}),
+          ...(o.compliance?.extractSignals ? { extractSignals: o.compliance.extractSignals } : {}),
           ...(complianceDemoModeOf(o) ? { demoMode: true } : {}),
+          dataAccess,
         }),
         NoticeTemplatesModule.register({
           storage: 'memory',

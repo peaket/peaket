@@ -3,6 +3,7 @@
 // 없으면 닫힌 기본값(403·503·PENDING)을 쓴다. DB 조립은 파일 저장소가 없으면 업로드를 503으로 닫는다(바이트를 DB에 넣지 않는다).
 import { type DynamicModule, Module, type Provider } from '@nestjs/common';
 import { type Clock, CLOCK, type Database } from '@peaket/platform';
+import type { AdminDataAccessStore } from '../audit/index.js';
 import { MemoryComplianceNoticeStore } from './adapters/memory-compliance-notice-store.js';
 import { DrizzleComplianceNoticeStore } from './adapters/db/drizzle-compliance-notice-store.js';
 import { MemoryComplianceRecords } from './adapters/memory-compliance-records.js';
@@ -33,6 +34,7 @@ import type {
   ComplianceNoticeStore,
   ComplianceRecordsStore,
   ComplianceReauth,
+  DataRequestExtractSignals,
 } from './domain/ports.js';
 import { ComplianceAccessReviewController } from './inbound/compliance-access-review.controller.js';
 import { ComplianceDataRequestController } from './inbound/compliance-data-request.controller.js';
@@ -50,6 +52,8 @@ export const COMPLIANCE_DOCUMENT_SCANNER = Symbol('peaket.ops.compliance-documen
 export const COMPLIANCE_AUTHORITY_DATA = Symbol('peaket.ops.compliance-authority-data');
 export const COMPLIANCE_AUTHORITY_EXTRACTOR = Symbol('peaket.ops.compliance-authority-extractor');
 export const COMPLIANCE_DEMO_MODE = Symbol('peaket.ops.compliance-demo-mode');
+export const COMPLIANCE_DATA_ACCESS = Symbol('peaket.ops.compliance-data-access');
+export const COMPLIANCE_EXTRACT_SIGNALS = Symbol('peaket.ops.compliance-extract-signals');
 
 /** 통보 밖 법정 기록의 공통 배선. 시험은 저장소·재인증·파일 저장·추출 원천을 바꿔 끼운다 */
 export interface CompliancePortsWiring {
@@ -61,6 +65,10 @@ export interface CompliancePortsWiring {
   readonly authorityExtractor?: AuthorityExtractor;
   /** 시연 데이터(데모 환경)의 본인 종결 예외. 기본 false */
   readonly demoMode?: boolean;
+  /** 관리 계정 개인정보 열람 기록(제출 파일 내려받기의 DATA_EXPORT, C-T19 ①). 앱 조립이 넘긴다. 없으면 기록하지 않는다 */
+  readonly dataAccess?: AdminDataAccessStore;
+  /** 뽑기 결과 신호(ops_data_request_extract_total). 없으면 세지 않는다 */
+  readonly extractSignals?: DataRequestExtractSignals;
 }
 
 export interface MemoryComplianceWiring extends CompliancePortsWiring {
@@ -98,6 +106,9 @@ export class ComplianceModule {
       { provide: COMPLIANCE_AUTHORITY_DATA, useValue: authorityData },
       { provide: COMPLIANCE_AUTHORITY_EXTRACTOR, useValue: authorityExtractor },
       { provide: COMPLIANCE_DEMO_MODE, useValue: demoMode },
+      // 선택 배선은 없으면 null(Nest 값 공급자는 undefined를 받지 않는다)
+      { provide: COMPLIANCE_DATA_ACCESS, useValue: o.dataAccess ?? null },
+      { provide: COMPLIANCE_EXTRACT_SIGNALS, useValue: o.extractSignals ?? null },
       {
         // 통보 조치 결과서(LCH-160): 차단·철회 뒤 자동으로 만들고 다시 만들기 경로가 쓴다
         provide: TakedownReports,
@@ -113,9 +124,26 @@ export class ComplianceModule {
       },
       {
         provide: DataRequests,
-        useFactory: (r: ComplianceRecordsStore, a: ComplianceAudit, clock: Clock, v: ComplianceReauth, d: AuthorityDataCounter, x: AuthorityExtractor, b: ComplianceDocumentBlobs) =>
-          new DataRequests({ records: r, audit: a, clock, reauth: v, dataCounter: d, extractor: x, blobs: b }),
-        inject: [COMPLIANCE_RECORDS, COMPLIANCE_AUDIT, CLOCK, COMPLIANCE_REAUTH, COMPLIANCE_AUTHORITY_DATA, COMPLIANCE_AUTHORITY_EXTRACTOR, COMPLIANCE_DOCUMENT_BLOBS],
+        useFactory: (
+          r: ComplianceRecordsStore,
+          a: ComplianceAudit,
+          clock: Clock,
+          v: ComplianceReauth,
+          d: AuthorityDataCounter,
+          x: AuthorityExtractor,
+          b: ComplianceDocumentBlobs,
+          signals: DataRequestExtractSignals | null,
+        ) => new DataRequests({ records: r, audit: a, clock, reauth: v, dataCounter: d, extractor: x, blobs: b, ...(signals ? { extractSignals: signals } : {}) }),
+        inject: [
+          COMPLIANCE_RECORDS,
+          COMPLIANCE_AUDIT,
+          CLOCK,
+          COMPLIANCE_REAUTH,
+          COMPLIANCE_AUTHORITY_DATA,
+          COMPLIANCE_AUTHORITY_EXTRACTOR,
+          COMPLIANCE_DOCUMENT_BLOBS,
+          COMPLIANCE_EXTRACT_SIGNALS,
+        ],
       },
       {
         provide: Incidents,
@@ -129,9 +157,16 @@ export class ComplianceModule {
       },
       {
         provide: ComplianceDocuments,
-        useFactory: (r: ComplianceRecordsStore, s: ComplianceNoticeStore, b: ComplianceDocumentBlobs, sc: ComplianceDocumentScanner, a: ComplianceAudit, clock: Clock) =>
-          new ComplianceDocuments({ records: r, notices: s, blobs: b, scanner: sc, audit: a, clock }),
-        inject: [COMPLIANCE_RECORDS, COMPLIANCE_STORE, COMPLIANCE_DOCUMENT_BLOBS, COMPLIANCE_DOCUMENT_SCANNER, COMPLIANCE_AUDIT, CLOCK],
+        useFactory: (
+          r: ComplianceRecordsStore,
+          s: ComplianceNoticeStore,
+          b: ComplianceDocumentBlobs,
+          sc: ComplianceDocumentScanner,
+          a: ComplianceAudit,
+          clock: Clock,
+          access: AdminDataAccessStore | null,
+        ) => new ComplianceDocuments({ records: r, notices: s, blobs: b, scanner: sc, audit: a, clock, ...(access ? { dataAccess: access } : {}) }),
+        inject: [COMPLIANCE_RECORDS, COMPLIANCE_STORE, COMPLIANCE_DOCUMENT_BLOBS, COMPLIANCE_DOCUMENT_SCANNER, COMPLIANCE_AUDIT, CLOCK, COMPLIANCE_DATA_ACCESS],
       },
     ];
     return {

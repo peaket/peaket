@@ -81,6 +81,27 @@ export interface DataRequestStore {
   submitDataRequest(next: DataRequestRecord, ledger: ProvisionLedgerRecord, expectedVersion: number): Promise<boolean>;
   /** 추출 완료(EXTRACTED)와 제출 파일 메타데이터를 한 트랜잭션으로 남긴다. 판이 다르면 false */
   extractDataRequest(next: DataRequestRecord, document: ComplianceDocumentRecord, expectedVersion: number): Promise<boolean>;
+  /**
+   * 뽑지 못해 APPROVED에 머문 건의 요약(지표용, control-tower §16 자료 추출 줄). 머문 시간은 승인 결정 시각(data_request_approval APPROVED의 decided_at)부터 잰다.
+   * 다시 뽑기의 선점이 updatedAt을 바꾸므로 updatedAt으로 재지 않는다. 건이 없으면 두 시각은 null이다
+   */
+  approvedExtractionBacklog(): Promise<ApprovedExtractionBacklog>;
+}
+
+export interface ApprovedExtractionBacklog {
+  readonly count: number;
+  /** 가장 이른 승인 결정 시각 */
+  readonly oldestApprovedAtMs: number | null;
+  /** 가장 이른 제출 기한 */
+  readonly earliestDueAtMs: number | null;
+}
+
+/** 뽑기 한 번의 결과 값(감독 결정 R-3: 정본 제안 넷 + 파일 저장소·문서 기록 실패 storage-error) */
+export type DataRequestExtractResult = 'ok' | 'source-error' | 'out-of-scope' | 'over-limit' | 'storage-error';
+
+/** 뽑기 결과 신호(ops_data_request_extract_total{result}). 승인 안 바로 뽑기와 다시 뽑기 모두 한 번씩 부른다 */
+export interface DataRequestExtractSignals {
+  extracted(result: DataRequestExtractResult): void;
 }
 
 export interface IncidentListQuery {

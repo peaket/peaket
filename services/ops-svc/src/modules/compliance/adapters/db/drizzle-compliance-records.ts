@@ -1,7 +1,7 @@
 // 운영 법정 기록 저장소(F-07-11, ops 0047). 자료 요청·사고·접속기록 점검·문서 메타데이터를 DB에 둔다.
 // 바이트는 DB에 넣지 않는다(Blob 포트가 맡는다). 목록은 법정 기록 수가 적어 DB에서 거른 뒤 커서를 JS에서 자른다.
 import type { Database } from '@peaket/platform';
-import { and, asc, desc, eq, inArray, lt } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import type { ComplianceDocumentOwnerKind, ComplianceDocumentRecord, ComplianceScanStatus } from '../../domain/compliance-document.js';
 import type { AccessFindingRecord, AccessReviewRecord } from '../../domain/access-review.js';
 import type { DataRequestDecisionRecord, DataRequestExtraction, DataRequestRecord, ProvisionLedgerRecord } from '../../domain/data-request.js';
@@ -9,6 +9,7 @@ import type { IncidentFilingRecord, IncidentRecord } from '../../domain/incident
 import type {
   AccessReviewListQuery,
   AccessReviewStore,
+  ApprovedExtractionBacklog,
   ComplianceDocumentStore,
   ComplianceRecordsStore,
   DataRequestListQuery,
@@ -414,6 +415,20 @@ export class DrizzleComplianceRecords implements ComplianceRecordsStore, DataReq
       });
       return true;
     });
+  }
+
+  async approvedExtractionBacklog(): Promise<ApprovedExtractionBacklog> {
+    // 한 문장: APPROVED 건(status·due_at 색인)마다 가장 늦은 APPROVED 결정(request_id·decided_at 색인)을 옆으로 붙여 센다
+    const result = await this.database.db.execute(sql`
+      select count(*)::int as n, min(a.approved_at) as oldest_approved_at, min(r.due_at) as earliest_due_at
+      from data_request r
+      left join lateral (
+        select max(d.decided_at) as approved_at from data_request_approval d where d.request_id = r.id and d.decision = 'APPROVED'
+      ) a on true
+      where r.status = 'APPROVED'`);
+    const row = result.rows[0] as { n: number | string; oldest_approved_at: Date | string | null; earliest_due_at: Date | string | null } | undefined;
+    const msOf = (v: Date | string | null | undefined): number | null => (v === null || v === undefined ? null : new Date(v).getTime());
+    return { count: Number(row?.n ?? 0), oldestApprovedAtMs: msOf(row?.oldest_approved_at), earliestDueAtMs: msOf(row?.earliest_due_at) };
   }
 
   async insertIncident(i: IncidentRecord): Promise<void> {

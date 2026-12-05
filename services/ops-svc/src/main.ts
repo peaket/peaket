@@ -33,7 +33,8 @@ import { NotificationTemplates, PromNotificationTemplateSignals } from './module
 import { NotificationTemplateReconcileJob } from './jobs/notification-template-reconcile.js';
 import { GrpcPurchasePriorityGrants, HttpPurchasePriorityGrants, HttpQueuePriorityGrantCopies } from './modules/priority/index.js';
 import { GrpcTicketScannerDevices } from './modules/scanner-devices/index.js';
-import { complianceExtractionFromEnv, DrizzleComplianceRecords, HttpCoreCompliance } from './modules/compliance/index.js';
+import { complianceExtractionFromEnv, DataRequests, DrizzleComplianceRecords, HttpCoreCompliance, PromDataRequestSignals } from './modules/compliance/index.js';
+import { DataRequestExtractRetryJob } from './jobs/data-request-extract-retry.js';
 import { HttpPayoutPaymentClient, JwksApprovalVerifier } from './modules/payouts/index.js';
 import { ApprovalLifecycle, HttpApprovalLifecyclePorts, LogApprovalAlerts, LogApprovalNotifier, TicketReclaimClient } from './modules/approvals/index.js';
 import { ApprovalTickJob } from './jobs/approval-tick.js';
@@ -371,6 +372,8 @@ const complianceExtraction = complianceExtractionFromEnv(process.env, {
   clock: systemClock,
   log: { info: (obj, msg) => service.logger.info(obj, msg), warn: (obj, msg) => service.logger.warn(obj, msg) },
 });
+// 법정 자료 추출 지표(control-tower §16 자료 추출 줄, F-03-8-ops-retry R-3): 뽑기 결과 계수기와, 긁힐 때 DB에서 읽는 APPROVED 머문 건 게이지 셋
+const dataRequestSignals = new PromDataRequestSignals(new DrizzleComplianceRecords(database), { onError: (err: unknown) => service.logger.warn({ err }, '법정 자료 추출 지표를 읽지 못했다') });
 const service = await createService({
   name: SERVICE,
   adminAuthz,
@@ -391,6 +394,7 @@ const service = await createService({
       authorityData: complianceExtraction.counter,
       authorityExtractor: complianceExtraction.extractor,
       ...(complianceExtraction.documentBlobs ? { documentBlobs: complianceExtraction.documentBlobs } : {}),
+      extractSignals: dataRequestSignals,
     },
     realtimeTable: realtimeTable.deps,
     fanLookup: {
@@ -448,6 +452,7 @@ for (const warning of fanLookup.warnings) service.logger.warn({}, warning);
 csDispatchSignals.register(service.metrics.registry);
 restrictionDispatchSignals.register(service.metrics.registry);
 notificationTemplateSignals.register(service.metrics.registry);
+dataRequestSignals.register(service.metrics.registry);
 if (csAppealPorts.missing.length > 0) {
   service.logger.warn({ missing: csAppealPorts.missing }, '추가 검증 이의 처리 주소가 없어 그 보낼 호출을 NOT_CONFIGURED로 쌓아 둔다(local·ci·demo만 허락한다)');
 }
@@ -561,6 +566,11 @@ const accessReviewSweep =
       })
     : undefined;
 accessReviewSweep?.start();
+// 법정 자료 다시 뽑기(5분 [가정], control-tower §9 P7, F-03-8-ops-retry R-1·R-2): 뽑기가 실패해 APPROVED에 남은 건을 같은 승인으로 다시 뽑는다.
+// 모든 파드가 돌고 판 번호 선점이 겹침을 막는다. 자료 원천이 하나도 없으면(local·ci 설정 없음) 켜지 않는다
+const dataRequestExtractRetry = complianceExtraction.hasSources ? new DataRequestExtractRetryJob(service.app.get(DataRequests), service.logger) : undefined;
+dataRequestExtractRetry?.start();
+if (!dataRequestExtractRetry) service.logger.warn({}, '수사기관 자료 원천 설정이 하나도 없어 법정 자료 다시 뽑기 정비 작업을 켜지 않는다(local·ci만 허락한다)');
 
 let consumers: OpsConsumers | undefined;
 try {
@@ -600,6 +610,7 @@ process.once('SIGTERM', () => {
   fraudClusterSweep?.stop();
   approvalTick.stop();
   accessReviewSweep?.stop();
+  dataRequestExtractRetry?.stop();
   void (async () => {
     try {
       await consumers?.stop();
