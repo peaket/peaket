@@ -231,7 +231,23 @@ corepack pnpm --filter @peaket/console-host exec node --test src/pages/cs-approv
 
 ### 시험 리뷰
 
-아직 시험 리뷰 전이다. 리뷰 담당이 시험 커밋 뒤 §2의 화면 계약·§5의 단언을 d5 §7.6·§7.7, `docs/features/transfer-refund.md` §11 R-T13·R-T51, ADR-0422 결정 4와 대조해 판정과 지적(`RV-NN`)을 여기에 적는다.
+**판정: 고칠 것 있음 — 시험 고정 보류.** 리뷰 담당 `opencode-f064-console-test-review`가 시험 커밋 `35865be56`을 계획 §2·§5, ADR-0422 결정 3·4, d5 §7.6·§7.7, `docs/features/transfer-refund.md` §11 R-T13·R-T51에 대조했다(2026-12-05, 구현 전).
+
+- **실행**: 계획 §5의 여섯 파일 명령과 '실패 확인'의 일곱 파일 명령을 각각 돌렸다. 여섯 파일은 53개 중 34 통과·19 실패, `cs-inbox/ui/wiring.test.mjs`를 더한 일곱 파일은 **66개 중 45 통과·21 실패**다. 실패는 모두 단언 실패이고 구문·가져오기 오류로 끝난 시험은 없다.
+- **실패 까닭**: 21개는 `booking-restriction.test.mjs` 7(`booking-restriction.ts`의 함수 없음), `booking-restriction-wiring.test.mjs` 3(카드·판·모델 없음/배선 없음), `abuse-flag.test.mjs` 5(`abuse-flag.ts`의 함수 없음), `abuse-flag-wiring.test.mjs` 3(패널·모델·질의 읽기 없음), 기존 `cs-inbox/model/live.test.mjs` 1(`FILTER_KINDS`에 `ABUSE_FLAG` 없음·`canActOn` 참), 기존 `cs-inbox/ui/wiring.test.mjs` 2(승인 목록 호출·`AbuseFlagPanel.tsx` 없음)다. 기존 `cs-approvals/model/live.test.mjs`의 `kindLabel('BOOKING_RESTRICTION')` 지킴 시험 1개는 통과했다. 시험 버그로 실패한 것은 없다.
+- **정본 대조**: R-T13 ①~⑤의 화면 몫(남용 표시 카드·cs_lead 1명·canApprove/상태 가드·반려 사유 필수·소명 링크·이어진 승인 찾기)과 R-T51 ①⑥(종류 거르기·생성 호출·글자 노드·저장소 0)은 계획 §2·§5와 ADR-0422 결정 4, d5 §7.6·§7.7의 값과 맞는다. `FILTER_KINDS` 19종은 서버 `ACCEPTED_KINDS`의 CS 처리함 몫과 같고, `approvals` 문자열 배열·`CsCase`의 `category`/`assignee`도 openapi와 맞다.
+- **개인정보·금액**: `restrictionSummaryOf`·`abuseFlagPanelOf` 시험이 가짜 팬 이름·전화·계좌·CI·결제수단을 넣고 결과에 없음을 단언한다. 카드·패널 서버 그리기는 `0원`·`승인 없음`·PII·`<script>`가 없고, 소스에 저장소·`innerHTML`이 없음을 본다. 이 부분은 문제 없음.
+
+**고칠 것**
+
+| 번호 | 위치 | 문제 | 고칠 방향 |
+| --- | --- | --- | --- |
+| RV-01 | `cs-approvals/model/booking-restriction.test.mjs` 111~119 | `restrictionDecisionOf`를 `{approve,reject}` 정확한 모양으로 `deepEqual` 해 두고 116줄에서 `.withdraw`를 본다. 기존 `canAct`처럼 `{approve,reject,withdraw:false}`를 돌려주는 정당한 구현이 111·112·114·118·119줄에서 실패한다. 계획 §4는 함수 이름만 정하고 반환 모양을 정하지 않았다 | `approve`·`reject`를 각각 단언하고 `withdraw`는 `!== true`로만 본다. 또는 계획 §4에 반환 모양을 먼저 적고 116줄을 뺀다 |
+| RV-02 | `cs-approvals/ui/booking-restriction-wiring.test.mjs` 78·93·101~103·106, `cs-inbox/ui/abuse-flag-wiring.test.mjs` 75·84 | 소스 글자에 구현 세부를 고정한다: `const reject = `, `disabled={busy || !rejectReady}`, `반려 사유(필수)`, `panel.heading` 같은 점 접근, `sp`/`searchParams` 이름. 계획 §4는 컴포넌트 소품·식 이름을 정하지 않았고 d5 §7.7은 `[ 반려 ](사유 필수)`만 말한다. 이름이 다른 처리기·역할까지 막는 `disabled` 식·구조 분해한 패널·다른 질의 변수 이름을 쓰는 정당한 구현이 실패한다. `amount`·`철회`를 소스에서 금지하는 것도 설명 주석에 걸린다 | 서버 그리기로 보이는 글·링크·`disabled` 속성을 단언하고, 반려 사유 검사는 처리기를 실제로 불러 보내기 전에 멈추는지로 본다. 소스 검사는 파일·내보내기 이름·금지 호출(`updateOpsCase`·`fetch`·저장소) 정도로 좁힌다. 소품 이름을 시험이 정할 거면 계획 §4에 먼저 적는다 |
+| RV-03 | `cs-inbox/ui/abuse-flag-wiring.test.mjs` 61~79, `cs-approvals/ui/booking-restriction-wiring.test.mjs` 65~82 | 시험 제목은 "일반 해결·배정 단추를 숨기고", "금액·일반 승인 입력을 쓰지 않는다"고 하는데, 단언은 `<AbuseFlagPanel`·`const act = canActOn(`·`restrictionSummaryOf(`·`재인증 토큰` 문자열 개수만 본다. 패널이 있어도 `{act ? ...}` 일반 행동 영역을 그대로 그리거나, 예매 제한에서 `quorumLabel`('승인 없음')·`evidenceOf`·철회 단추·수동 토큰 칸을 그대로 그리는 구현이 통과한다. 현재 `ConnectedPage`는 `quorumLabel`과 철회 단추를 조건 없이 그리므로 실제로 초록불이 될 수 있다 | `ConnectedPage`를 예매 제한 승인·남용 표시/소명 상세로 서버 그리기 해 일반 해결·배정·진행·철회·수동 토큰·`승인 없음`·`0원`이 없음을 단언한다. 서버 그리기가 어려우면 일반 행동 영역을 감싸는 `!panel`/`!restriction` 조건을 그 자리에서 단언한다 |
+| RV-04 | `cs-inbox/ui/abuse-flag-wiring.test.mjs` 81~90 | `?kind=APPEAL` 시험이 `useSearchParams`와 `FILTER_KINDS.includes(`가 질의 읽기 근처에 있는지만 본다. 첫 `kind` 값을 `FILTER_KINDS` 안에서만 받는다는 계획 §2.3·§5의 단언을 실제로 확인하지 않으므로, 질의를 무시하거나 마지막 값을 쓰거나 `APPEAL`이 아닌 값도 받는 구현이 통과한다 | 질의 해석을 순수 함수로 빼서 첫 값·`FILTER_KINDS` 밖 값 무시를 값으로 시험하거나, `ConnectedPage`를 `?kind=APPEAL`·`?kind=BAD`로 그려 초기 거르기를 단언한다. `sp`/`searchParams` 이름 고정은 풀어 준다 |
+
+**고친 뒤**: RV-01~04를 시험 담당이 고치고 이 리뷰가 다시 보면 시험을 고정한다. 지금은 구현 착수 보류다.
 
 ### 구현 리뷰
 
@@ -243,5 +259,6 @@ corepack pnpm --filter @peaket/console-host exec node --test src/pages/cs-approv
 | --- | --- | --- | --- | --- |
 | plan | opencode-f064-console-plan | deepseek-v4.1-flash | 2026-12-05T21:35+09:00 | 2026-12-05T22:05+09:00 |
 | test | opencode-f064-console-test | deepseek-v4.1-flash | 2026-12-05T21:45+09:00 | 2026-12-05T21:57+09:00 |
+| review | opencode-f064-console-test-review | deepseek-v4.1-flash | 2026-12-05T22:06+09:00 | 2026-12-05T22:18+09:00 |
 
 - 시험·리뷰·구현 담당은 커밋할 때 자기 줄을 실제 세션 ID·모델·시작·끝으로 더한다. 이 계획 커밋에는 `plan` 줄만 있다(검증·기록 담당 줄은 이 묶음에 두지 않는다).
