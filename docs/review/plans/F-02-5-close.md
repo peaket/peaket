@@ -121,7 +121,7 @@
 | `tools/web-checks/console-commands/stage-apply.mjs`(새) | impl | 무대 덧붙임 전부: Kafka·토픽, 릴레이, Prometheus 설정 만들기·컨테이너, trust-svc 둘, 제어 경로, 상태 칸 |
 | `tools/web-checks/console-commands/stage.mjs` | impl | 플래그 읽기, `commander2` 계정, bundle·core·ops 환경 값에 덧붙임, `stage-apply.mjs` 부르기, 끝낼 때 정리(컨테이너 `docker rm -f -v`) |
 | `tools/web-checks/console-commands/README.md` | impl | '적용 확인 무대' 절: 실행법·잠금·한계 |
-| `docs/review/measurements/F-02-5-close-kind.md`(새, 예정) | impl(게이트를 돈 담당) | kind 로컬 실행 기록(시각·판·걸린 시간·결과·실패 확인) |
+| `docs/review/measurements/F-02-5-close-kind.md`(새) | impl(게이트를 돈 담당) | kind 로컬 실행 기록(시각·판·걸린 시간·결과·실패 확인) |
 | `docs/review/browser-check/F-02-5/actual-server-apply-status.md`(새, 예정) | 게이트 뒤 브라우저 확인 담당(감독 지정, 문서만) | 사람 눈 확인 기록과 그림 |
 
 - 시험 파일을 구현 커밋이 바꾸지 않는다(roles-check). Playwright 설정·스크립트는 시험 파일 이름 꼴이 아니지만 시험 담당이 만들고(D-5), 구현은 `testMatch`·시간 한도를 바꿀 일이 있으면 '시험 이의'로 올린다.
@@ -208,7 +208,7 @@
 | 역할 | 합치기 전 `node tools/ci/roles-check.mjs --base origin/develop`(감독) |
 
 - Docker·kind는 `D:/ticketpass-locks/docker` 잠금 안에서 한 번에 한 묶음만 돈다(감독에게 7·8의 시간).
-- 게이트 결과(명령·통과 수·걸린 시간)는 이 파일 '리뷰' 절의 구현 결과 문단에, kind 실행은 `docs/review/measurements/F-02-5-close-kind.md`(예정)에 적는다.
+- 게이트 결과(명령·통과 수·걸린 시간)는 이 파일 '리뷰' 절의 구현 결과 문단에, kind 실행은 `docs/review/measurements/F-02-5-close-kind.md`에 적는다.
 
 ### 브라우저 확인
 
@@ -393,6 +393,17 @@
 - 확인 3: 1차 RV-01(TE-02는 제품 결함 아님)은 시험 리뷰 세 번째(정본 값 없음 → 시험 고침)와 같다.
 
 시작 2026-12-04T19:28+09:00, 끝 2026-12-04T19:29+09:00.
+
+### kind 결과(2026-12-05, claude-console-F-02-5-kind-run)
+
+**판정: 통과 — F025-KIND ①② 2/2, 실패 확인 6으로 틀린 토픽에서 먼저 2/2 실패를 봤다.** 결과 기록은 `docs/review/measurements/F-02-5-close-kind.md`.
+
+- 여유 메모리 8.58GB에서 전용 클러스터 `wc-f025`(게이트 줄의 `wave-console-f025` 대신 짧은 이름, 포트 18741)를 올렸다. `up` 약 3분 50초, `docker` 잠금 16:34~16:40. `lane4-demo`는 건드리지 않았다.
+- 실패 확인 6: `--config` 없이 만든 `control.settings`에서 ①은 `cleanup.policy=delete` 등 브로커 기본값, ②는 키 없는 레코드가 들어가 'without key' 글이 없어 둘 다 올바른 까닭으로 실패했다.
+- 지우고 다시 돌리니 2/2 통과(56초). 브로커 값 `cleanup.policy=compact`·`min.compaction.lag.ms=86400000`·`delete.retention.ms=604800000`, 파티션 3(ADR-0365 결정 20). TR-02의 [가정]은 맞았다(`InvalidRecordException: Compacted topic cannot accept message without key`). 시험 이의 없음.
+- `down` 끝 코드 0, `wc-f025` 컨테이너·볼륨·레지스트리 남지 않음. 남은 위험(kind의 진짜 사건, CI에 없음)은 그대로다.
+
+시작 2026-12-05T16:34+09:00, 끝 2026-12-05T16:41+09:00.
 
 ## 검증
 
