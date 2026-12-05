@@ -120,6 +120,7 @@
 | `ops-rt` | 거래·제어 클러스터 4개 토픽, 텔레메트리 클러스터 3개 토픽 | `peaket.ops-rt.<환경>` | 가장 이른 곳(EARLIEST). 누적은 원시 행이 다 있어야 맞는다. 보관 기간(7일)보다 오래된 판매류 사건은 브론즈에서 채운다(§4.7) |
 | `analytics-ingest` | 거래·제어 7개, 텔레메트리 3개 | `peaket.analytics-ingest.<환경>` | EARLIEST(보관된 7일 치 전부) |
 | `trust-reassess` | 텔레메트리 클러스터 `telemetry.behavior` | `peaket.trust-reassess.<환경>` | 가장 늦은 곳(LATEST). 상태가 10분이라 지난 사건이 필요 없다 |
+| `trust-svc` | 텔레메트리 클러스터 `telemetry.trust-candidates` | `peaket.trust-svc.reassess.<환경>` | 가장 늦은 곳(LATEST). 후보는 10분 창이라 지난 사건이 필요 없다(추천 적용(2026-12-05), F-04-21-consume) |
 | `inv-ingest` | 거래·제어 5개, 텔레메트리 5개(`investigation.requests` 포함, §1) | `inv-ingest`(소유자 결정 2026-11-11, open-items 98번) | 가장 이른 곳(EARLIEST) |
 
 - 인증은 MSK IAM이다. 클라이언트에 `security.protocol=SASL_SSL`, `sasl.mechanism=OAUTHBEARER`를 두고, 토큰 함수가 서명 도구(§2.1)로 토큰을 만든다.
@@ -421,7 +422,8 @@ FROM sale WHERE source = 'PAYMENT'
   - 그림자: `TrustVerdict`(source `REASSESS`, action `NONE`, `shadow` true)만 낸다.
   - 적용: 아직 기다리는 사람이면 queue-svc의 `IsolateWaiting`(서비스끼리 함수를 부르듯 호출하는 gRPC 방식, 메시 mTLS, 후보 `eventKey`로 멱등)을 부른다. queue-svc는 1인 1순번 중복 확인 키로 그 사람의 대기표(로비 참가자는 참가를 증명하는 서명된 문자열인 참가 토큰)를 찾아, 빠진 번호와 `VERIFYING`을 쓴다(queue-admission §7 격리 기록, ADR-0062). 응답은 격리함·대기 중 아님·이미 격리됨·상한 도달(`ISOLATE_RESULT_CAP_REACHED`)이다. 이미 입장한 사람은 라벨만 남긴다(넷째 응답은 2026-11-01 정합 점검, queue.proto, docs/features/bot-defense.md §8).
 - **후보 중복**: trust-svc는 처리한 후보 `eventKey`를 10분 [가정] 동안 기억해서, 같은 후보를 두 번 처리하지 않는다.
-- **격리 상한**: 재평가로 건 격리는 회차의 지금 대기 인원의 0.5% [가정]를 10분 안에 넘지 않는다. 대기 인원은 trust-svc가 알 길이 없어, queue-svc가 격리를 쓰는 Lua에서 10분 칸의 재평가 격리 수와 대기 인원(발급 번호 − serving − 빠진 번호)을 함께 보고 넘으면 격리하지 않고 상한 도달로 답한다. trust-svc는 그 답을 받으면 그림자로만 남기고 SEV3를 띄운다(2026-11-01 정합 점검, docs/features/bot-defense.md §8, ADR-0156 결정 10). 잘못된 패턴이나 숫자 때문에 사람을 한꺼번에 격리하는 사고를 막기 위해서다.
+- **후보 소비자**: trust-svc가 `telemetry.trust-candidates`를 전용 그룹 `peaket.trust-svc.reassess.<환경>`로 읽는다. 커밋이 없을 때 `LATEST`에서 시작하고, 묶음 처리가 성공한 뒤에만 오프셋을 커밋한다. 실패하면 같은 묶음을 다시 쓰고 커밋하지 않는다. 처리한 `eventKey`는 `tr:rc:{eventKey}`에 10분 기억하며, 효과를 낸 뒤에 표시한다(추천 적용(2026-12-05), F-04-21-consume).
+- **격리 상한**: 재평가로 건 격리는 회차의 지금 대기 인원의 0.5% [가정]를 10분 안에 넘지 않는다. 대기 인원은 trust-svc가 알 길이 없어, queue-svc가 격리를 쓰는 Lua에서 10분 칸의 재평가 격리 수와 대기 인원(발급 번호 − serving − 빠진 번호 + 이 기능으로 격리해 아직 `VERIFYING`인 번호)을 함께 보고 넘으면 격리하지 않고 상한 도달로 답한다. trust-svc는 그 답을 받으면 그림자로만 남기고 SEV3를 띄운다(2026-11-01 정합 점검, docs/features/bot-defense.md §8, ADR-0156 결정 10). 잘못된 패턴이나 숫자 때문에 사람을 한꺼번에 격리하는 사고를 막기 위해서다.
 - 격리는 차단이 아니다. 추가 검증(사람 확인과 본인확인 재통과), 이의 제기, 자동화된 결정의 설명 요구(개인정보 보호법 §37의2, POL-006)는 그대로다.
 
 ### 5.6 그림자에서 적용으로
@@ -565,7 +567,7 @@ TTL toDateTime(loaded_at) + INTERVAL 90 DAY;
 | 삽입이 이어짐 | `stream_insert_retries_total`, `stream_paused_partitions`, `stream_insert_seconds` | — | 작업자별 삽입 | 재시도가 5분 [가정] 넘게 이어지면 SEV3 | 배포 뒤 첫 묶음 성공 |
 | 소비가 밀리지 않음 | `stream_consumer_lag_records` | — | '스트림 작업자' 화면 | 10분 동안 계속 늘면 SEV3 | 배포 전후 비교 |
 | 조회 시점 집계가 가벼움 | `rt_query_seconds{view}` | 회차당 조회 p95 0.25초 미만 [가정] | '실시간 표' | 10분 넘게 0.25초 초과 SEV3 | 카나리 동안 비교. 0.25초는 2026-11-11부터 표준 지연 칸의 경계다(open-items 99번) |
-| 재평가가 사람을 한꺼번에 격리하지 않음 | `trust_reassess_candidates_total{pattern}`, `trust_reassess_isolations_total{mode}` | — | 봇 패널 '재평가' | 격리 상한 도달 SEV3 | 그림자 기간 표본 검토 |
+| 재평가가 사람을 한꺼번에 격리하지 않음 | `trust_reassess_candidates_total{pattern}`(생산자), `trust_reassess_candidates_consumed_total{pattern, mode, result}`·`trust_reassess_isolations_total{mode, result}`(trust-svc), `queue_reassess_isolations_total{result}`(queue-svc) | — | 봇 패널 '재평가' | 격리 상한 도달 SEV3 | 그림자 기간 표본 검토 |
 | 원본 적재가 빠짐없음 | 마감 커버리지 대조, 적재 거절 기록 | — | 리포트 '데이터 품질' | 마감 보류(analytics §7), 거절 > 0 SEV3 | 마감 리포트 |
 | 조사 적재가 기록 고정 전에 따라옴(추천 적용 2026-10-31, ADR-0171) | `stream_consumer_lag_records{worker="inv-ingest"}`, 고정 판의 '늦은 적재' 표시(`fraud_snapshot.late`), `inv_ingest_ref_lookup_failures_total` | — | '스트림 작업자' 화면 '조사 적재' | 고정 대기 30분 [가정] 초과 SEV3, 계정 연결 값 묻기 실패가 10분 [가정] 이어지면 SEV3 | 온세일 뒤 첫 고정 판에 '늦은 적재' 표시가 없는지 |
 | 분석 저장소에 조사 칸이 없음(추천 적용 2026-10-31, ADR-0171) | 브론즈 표의 열 목록, `investigation.requests` 소비자 그룹 목록 | — | — | 계약 검사·마이그레이션 검사가 막는다(ST-T22) | 배포 전 CI |

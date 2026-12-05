@@ -1,11 +1,11 @@
 # F-04-21-consume 계획 — trust-svc 후보 소비·queue-svc 대기 격리
 
-- **무엇**: F-04-21(OPS-250)의 trust-reassess 생산자(PR #99) 뒤에 붙는 **소비 쪽**이다. trust-svc가 `telemetry.trust-candidates`를 읽어 재평가 모드(끔·그림자·적용, 기본 그림자)를 따르고, 그림자면 `TrustVerdict`(source `REASSESS`, action `NONE`, `shadow` true)만 내며, 적용이면 queue-svc `IsolateWaiting`을 부른다. queue-svc는 그 요청으로 대기 중인 사람을 `VERIFYING`으로 격리하고 10분 칸 상한을 지킨다(`docs/streaming.md` §5.5(417~425행), `docs/features/bot-defense.md` §8(280~291행), `docs/api/proto/peaket/queue/v1/queue.proto` 13~55행).
+- **무엇**: F-04-21(OPS-250)의 trust-reassess 생산자(PR #99) 뒤에 붙는 **소비 쪽**이다. trust-svc가 `telemetry.trust-candidates`를 읽어 재평가 모드(끔·그림자·적용, 기본 그림자)를 따르고, 그림자면 `TrustVerdict`(source `REASSESS`, action `NONE`, `shadow` true)만 내며, 적용이면 queue-svc `IsolateWaiting`을 부른다. queue-svc는 그 요청으로 대기 중인 사람을 `VERIFYING`으로 격리하고 10분 칸 상한을 지킨다(`docs/streaming.md` §5.5, `docs/features/bot-defense.md` §8(280~291행), `docs/api/proto/peaket/queue/v1/queue.proto` 13~55행).
 - **등급·차례**: B등급이다. 시험을 구현 전에 쓰고, 기준 트리에서 새 동작의 시험이 단언으로 실패하는 것을 본 뒤 구현한다(ADR-0372). B등급은 구현 뒤 코드 리뷰를 하지 않고 시험 리뷰만 한 바퀴 한다(`docs/architecture.md` §8.6 3·5). 이 계획 커밋에는 `Batch-Grade`를 달지 않는다.
-- **바탕**: `origin/develop` `34f83b34c`, 가지 `feature/lane1-F-04-21-consume`, 워크트리 `D:\ticketpass-opencode-F-04-21-consume`. 이 계획 커밋은 계획 파일 하나만 바꾼다.
+- **바탕**: `origin/develop` `34f83b34c`, 가지 `feature/lane1-F-04-21-consume`, 워크트리 `D:\ticketpass-opencode-F-04-21-consume`. 이 계획 커밋은 계획 파일과 정본 문서(§5)를 함께 바꾼다. 코드·시험·계약 생성물은 바꾸지 않는다.
 - **의존**: 후보 계약(`docs/api/asyncapi.yaml` `TrustCandidate` 646~658행)과 Avro 생성물은 이미 `develop`에 있다. 생산자 코드 `services/trust-reassess`는 PR #99(`origin/feature/lane2-F-04-21-trust`)에 있고 이 가지에는 없다. 이 슬라이스는 그 코드를 고치지 않는다. 계약이 정본이고, 생산자가 합쳐지기 전에도 소비자 단위 시험은 합성 후보로 돌 수 있다.
 - **참고 계획**: lane2 워크트리의 F-04-21 계획(이 가지에는 아직 없다) §1.3 4~6·§3·§5·§6을 이 슬라이스로 좁힌다. 그 문서와 이 문서가 다르면 정본이 이긴다.
-- **정본**: `docs/streaming.md` §1(14행)·§2.3(55행)·§2.6(118~137행)·§5.5(417~425행)·§5.6(427~429행)·§5.8(436~450행)·§9(568행)·§10(ST-T5·ST-T6 581~582행, ST-T13 589행); `docs/features/bot-defense.md` §8(280~291행)·§13 B-T12(519행); `docs/features/queue-admission.md` §7(569~575행); `docs/api/asyncapi.yaml` `trust-verdicts`(134~139행)·`trust-candidates`(147~152행)·`TrustVerdict`(599~619행)·`TrustCandidate`(646~658행)·`consumeTrustCandidate`(243행); `docs/api/proto/peaket/queue/v1/queue.proto` 13~55행; `docs/data.md` `q:dup`(3409행)·`removed`(3413행)·`serving`(3422행)·`verify`(3441행); `docs/security/asvs/bot-defense.md` 2.4.1(38행)·16.3.3(80행)·16.3.4(81행). 값은 이 파일에 옮겨 적지 않고 위치만 가리킨다.
+- **정본**: `docs/streaming.md` §1(14행)·§2.3(55행)·§2.6(118~137행)·§5.5·§5.6·§5.8·§9·§10(ST-T5·ST-T6·ST-T13); `docs/features/bot-defense.md` §8(280~291행)·§13 B-T12(519행); `docs/features/queue-admission.md` §7(569~575행); `docs/api/asyncapi.yaml` `trust-verdicts`(134~139행)·`trust-candidates`(147~152행)·`TrustVerdict`(599~619행)·`TrustCandidate`(646~658행)·`consumeTrustCandidate`(243행); `docs/api/proto/peaket/queue/v1/queue.proto` 13~55행; `docs/data.md` `q:dup`(3409행)·`removed`(3413행)·`serving`(3422행)·`verify`(3441행); `docs/security/asvs/bot-defense.md` 2.4.1(38행)·16.3.3(80행)·16.3.4(81행). 값은 이 파일에 옮겨 적지 않고 위치만 가리킨다.
 - **판정**: 이 행의 장부 범위는 `-`다(`node tools/ci/ledger.mjs --batch F-04-21`). 장부 `--require`로 닫는 기능이 아니고, 행의 완료 정의가 가리키는 정본과 `B-T12`·`ST-T5`·`ST-T6`·`ST-T13`을 시험 이름과 결과로 대조한다. 이 문서는 검토 기록이고 규범이 아니다. 정본과 다르면 정본이 이긴다.
 
 ## 0. 이번 슬라이스
@@ -53,18 +53,18 @@
 
 | # | 정할 것 | 정본 근거 | 이번 계획 | 막는 것 |
 | --- | --- | --- | --- | --- |
-| 1 | 후보 소비자 그룹·시작 위치 | `docs/streaming.md` §2.6(118~137행)은 작업자 그룹만 정한다. 서비스 소비자는 `peaket.queue-svc.<환경>` 같은 이름을 쓴다 | `peaket.trust-svc.reassess.<환경>`, 커밋이 없을 때 `LATEST`, 클라이언트 ID `trust-svc-reassess-<환경>-<파드>`. 후보는 10분 창이라 지난 7일을 다시 읽지 않는다 | 통합 시험·배포 권한 |
-| 2 | 처리한 `eventKey` 기억 | `docs/streaming.md` 423행은 10분 기억만 정하고 키 이름은 없다 | 세션·캐시 Redis `tr:rc:{eventKey}`에 `SET … PX 600000`. 먼저 `has`로 보고, 효과를 낸 뒤 `mark`한다(§3.4). 클레임 선점은 쓰지 않는다 | ST-T5·ST-T13, 장애 재시도 |
-| 3 | 상한의 분모와 격리 수 | `docs/features/bot-defense.md` 289행·B-T12(519행): 10분 칸, 지금 대기 인원(발급 − serving − 빠진 번호), 1만 명에 후보 80이면 50명까지 | `waiting = max(0, issued − serving − removedInRange + reassessVerifyingInRange)`. `reassessVerifyingInRange`는 이 기능이 격리해 아직 `VERIFYING`인 번호다. 격리된 사람도 추가 검증을 기다리는 대기 인원이므로 분모에서 빼지 않는다. `cap = floor(waiting × 5 / 1000)`, `count = 최근 10분 재평가 격리 수`, `count >= cap`이면 `CAP_REACHED` | B-T12 50명 경계 |
-| 4 | 상한·멱등 키 | `docs/data.md` §3에 상한 카운터 키가 없다. 계획 §3 #8이 구현 전에 정하라고 한다 | `q:{event:E}:reassess`(ZSET, 멤버 `eventKey`, 점수 = Redis TIME ms)와 `q:{event:E}:reassess_meta`(Hash, 필드 `eventKey`, 값 `seq:fieldHash`). 둘 다 20분 수명. `removed` 비트는 기존 키를 쓴다 | B-T12, `ALREADY_ISOLATED` |
+| 1 | 후보 소비자 그룹·시작 위치 | `docs/streaming.md` §2.6(118~137행)은 작업자 그룹만 정했다. 서비스 소비자는 `peaket.queue-svc.<환경>` 같은 이름을 쓴다 | 정본 §2.6에 trust-svc 행을 더했다: `peaket.trust-svc.reassess.<환경>`, 커밋이 없을 때 `LATEST`, 클라이언트 ID `trust-svc-reassess-<환경>-<파드>`. 후보는 10분 창이라 지난 7일을 다시 읽지 않는다 | 통합 시험·배포 권한 |
+| 2 | 처리한 `eventKey` 기억 | `docs/streaming.md` 423행은 10분 기억을 정하고, `docs/data.md` §3에 키를 적었다 | 세션·캐시 Redis `tr:rc:{eventKey}`에 `SET … PX 600000`. 먼저 `has`로 보고, 효과를 낸 뒤 `mark`한다(§3.4). 클레임 선점은 쓰지 않는다 | ST-T5·ST-T13, 장애 재시도 |
+| 3 | 상한의 분모와 격리 수 | `docs/features/bot-defense.md` 289행·B-T12(519행): 10분 칸, 지금 대기 인원(발급 − serving − 빠진 번호), 1만 명에 후보 80이면 50명까지 | 정본 §8·§13 B-T12에 적었다. `waiting = max(0, issued − serving − removedInRange + reassessVerifyingInRange)`. `reassessVerifyingInRange`는 이 기능이 격리해 아직 `VERIFYING`인 번호다. 격리된 사람도 추가 검증을 기다리는 대기 인원이므로 분모에서 빼지 않는다. `cap = floor(waiting × 5 / 1000)`, `count = 최근 10분 재평가 격리 수`, `count >= cap`이면 `CAP_REACHED` | B-T12 50명 경계 |
+| 4 | 상한·멱등 키 | `docs/data.md` §3에 상한 카운터 키가 없었다. 계획 §3 #8이 구현 전에 정하라고 했다 | 정본 §3에 두 키를 더했다: `q:{event:E}:reassess`(ZSET, 멤버 `eventKey`, 점수 = Redis TIME ms)와 `q:{event:E}:reassess_meta`(Hash, 필드 `eventKey`, 값 `seq:fieldHash`). 둘 다 20분 수명. `removed` 비트는 기존 키를 쓴다 | B-T12, `ALREADY_ISOLATED` |
 | 5 | 이미 격리된 경계 | `queue.proto` 45~47행은 "이미 격리됨"만 정한다 | 같은 `eventKey`가 표시에 있거나, 그 대기표의 `verify` 칸이 어떤 값이든 있으면 `ALREADY_ISOLATED`. `VERIFYING`·`PASSED`·`BLOCKED`·`ORPHAN`을 덮지 않고 상한 수도 올리지 않는다 | 경계 시험, 재격리 사고 |
 | 6 | 대기 중 아님 | `queue.proto` 45행, `docs/features/bot-defense.md` 287행 | `q:adm`이 있거나, `q:dup`이 없거나 `PENDING`·`LEFT`·`LEAVING`이거나, 옛 번호 기록에 대기표 해시가 없으면 `NOT_WAITING`. 이미 입장했거나 대기가 끝난 사람이다 | ST-T6, 오탐 |
 | 7 | 적용 모드의 판정 모양 | `docs/streaming.md` 421~422행은 그림자 모양만 말한다. `TrustVerdict` 계약은 action `CHALLENGE`를 허용한다 | 격리 성공은 category `CHALLENGED`, action `CHALLENGE`, `shadow` false. 대기 중 아님·이미 격리·상한 도달은 category `CHALLENGED`, action `NONE`, `shadow` true | 분석 적재, 시험 단언 |
-| 8 | 소비자 지표 이름 | `docs/streaming.md` §9(568행)은 `trust_reassess_candidates_total{pattern}`·`trust_reassess_isolations_total{mode}`를 부른다. 생산자 PR #99도 같은 `candidates_total`을 낸다 | 소비자는 `trust_reassess_candidates_consumed_total{pattern, mode, result}`를 따로 내고, `trust_reassess_isolations_total{mode, result}`를 낸다. 생산자의 `candidates_total`과 이름이 겹치지 않게 한다. 정본 §9 개정은 기록·운영 담당 몫으로 남긴다(§7 열린 질문 1) | 지표 이중 계산 |
+| 8 | 소비자 지표 이름 | `docs/streaming.md` §9는 `trust_reassess_candidates_total{pattern}`·`trust_reassess_isolations_total{mode}`를 불렀다. 생산자 PR #99도 같은 `candidates_total`을 낸다 | 정본 §9·`docs/observability.md` §5/§8에 소비자 `trust_reassess_candidates_consumed_total{pattern, mode, result}`·`trust_reassess_isolations_total{mode, result}`와 queue `queue_reassess_isolations_total{result}`를 적었다. 생산자의 `candidates_total`과 이름이 겹치지 않는다 | 지표 이중 계산 |
 | 9 | queue-svc 주소 | 새 환경 값이다. trust-svc는 queue-svc를 부른 적이 없다 | `PEAKET_QUEUE_GRPC_URL`(host:port). Kafka가 켜진 운영에서 없으면 시작 실패, local·ci·demo는 소비자를 끄고 경고한다. 호출 데드라인 1초 [가정] | 시작 조립, 통합 시험 |
 | 10 | 로비·묶음 참가자의 상한 | `queue.proto` 16행은 로비 참가자는 참가 토큰으로 찾는다고만 정한다 | 번호가 아직 없으면 `seq=0`으로 `verify`만 쓴다. 번호 발급 전에는 `issued=0`이라 `cap=0`이므로 `CAP_REACHED`다. 번호가 발급된 뒤에는 발급 수에 들어가 상한 분모에 반영된다(격리로 빠진 번호는 `removed`에서 빠진다) | 로비 격리 경계 |
 
-- 위 1~10은 시험을 막는 빈칸이다. 구현 전에 `docs/data.md` §3(키 2개), `docs/streaming.md` §2.6(그룹 행)·§5.5(`tr:rc:`)·§9(지표 이름)에 먼저 적는다. 이 계획 커밋은 정본을 고치지 않고 위치와 값을 고정만 한다.
+- 위 1~10은 시험을 막는 빈칸이다. 이 계획 커밋에서 `docs/data.md` §3(키 2개·`tr:rc:`), `docs/streaming.md` §2.6(그룹 행)·§5.5(소비자·`tr:rc:`)·§9(지표 이름), `docs/observability.md` §5·§8(지표·허용 라벨), `docs/features/bot-defense.md` §8·§13 B-T12(분모·상한)에 적었다. 구현은 정본 값을 따른다.
 
 ## 3. trust-svc 후보 소비자
 
@@ -167,7 +167,7 @@ export function startTrustCandidateConsumer(o: TrustCandidateConsumerOptions): B
 - `decode`는 공용 `createAvroReader`로 쓴 쪽 스키마 ID를 읽고, 레코드 이름이 `TrustCandidate`(짧은 이름) 또는 `peaket.telemetry.TrustCandidate`일 때만 받는다. 그 밖의 레코드·계약 위반은 `{kind:'rejected', reason:'DESERIALIZE'}`로 돌려 커밋한다(독 사건이 파티션을 영원히 막지 않게).
 - `sink.table`은 `telemetry.trust-candidates`다. `write(batch)`는 `batch.records`를 순서대로 `ConsumeTrustCandidate.run`에 넘기고, 하나라도 던지면 묶음 전체를 다시 쓴다.
 - 계약 검증은 `@peaket/contracts/asyncapi`의 `TrustCandidate` Zod 스키마로 한다. Avro `timestamp-millis`가 `Date`로 풀리므로 `windowStart`·`detectedAt`을 ISO 글로 바꾼 뒤 parse하고, 도메인에는 ms 수로 넣는다. `eventId`·`pid` 빈 값, `evidenceCount <= 0`, UUID가 아닌 `eventKey`는 거절이다.
-- `PEAKET_SCHEMA_REGISTRY_URL`이 있으면 `schemaRegistrySource`, 없으면 `PEAKET_ENV`가 local·ci일 때만 `@peaket/contracts/avro`의 고정 스키마 ID 표로 읽는다(analytics-ingest와 같은 규칙, `docs/streaming.md` 130행). 그 밖의 환경에서 주소가 없으면 시작에 실패한다(소비자를 켜지 못한다).
+- `PEAKET_SCHEMA_REGISTRY_URL`이 있으면 `schemaRegistrySource`, 없으면 `PEAKET_ENV`가 local·ci일 때만 `@peaket/contracts/avro`의 고정 스키마 ID 표로 읽는다(analytics-ingest와 같은 규칙, `docs/streaming.md` §2.6). 그 밖의 환경에서 주소가 없으면 시작에 실패한다(소비자를 켜지 못한다).
 
 ### 3.4 모드·중복·효과
 
@@ -182,7 +182,7 @@ export function startTrustCandidateConsumer(o: TrustCandidateConsumerOptions): B
    - 그 뒤 `dedupe.mark(eventKey)`. 지표 `isolation(mode, result)`와 `candidate(...,result)`.
 5. **실패**: dedupe·RPC·판정 기록이 던지면 `run`도 던진다. `mark` 전이므로 묶음이 다시 오면 같은 후보를 다시 처리한다. queue-svc는 `eventKey`로 멱등이고, 판정 기록은 같은 `eventKey`라 분석 쪽에서도 중복을 지울 수 있다. `mark` 뒤에 실패하면 다음 묶음에서 `duplicate`로 끝난다.
 
-- **왜 클레임 선점이 아니라 `has`→효과→`mark`인가**: 선점을 먼저 하면 효과 전에 죽었을 때 그 후보를 10분 동안 잃는다. 효과를 먼저 내면 재처리가 격리·판정을 한 번 더 시도하지만 둘 다 멱등이다. `docs/streaming.md` 448행의 "같은 후보를 한 번만 처리"는 효과의 중복을 막는 뜻으로 읽고, at-least-once를 지킨다.
+- **왜 클레임 선점이 아니라 `has`→효과→`mark`인가**: 선점을 먼저 하면 효과 전에 죽었을 때 그 후보를 10분 동안 잃는다. 효과를 먼저 내면 재처리가 격리·판정을 한 번 더 시도하지만 둘 다 멱등이다. `docs/streaming.md` §5.8의 "같은 후보를 한 번만 처리"는 효과의 중복을 막는 뜻으로 읽고, at-least-once를 지킨다.
 - **모드 변경**: 후보마다 `mode()`를 읽는다. 설정 판이 바뀌면 다음 후보부터 새 모드다. 요청 도중 바뀌는 것은 없다.
 
 ### 3.5 실패·재시도·오프셋
@@ -201,9 +201,9 @@ export function startTrustCandidateConsumer(o: TrustCandidateConsumerOptions): B
   - `trust_reassess_isolations_total{mode, result}` — ENFORCE에서 `IsolateWaiting`을 부른 결과. SHADOW에서는 0이다.
 - queue-svc:
   - `queue_reassess_isolations_total{result}` — `isolated`·`already_isolated`·`not_waiting`·`cap_reached`.
-- 공용 `runBatchWorker` 지표(소비 밀림·삽입·재시도·거절·멈춘 파티션)를 그대로 쓴다(`docs/streaming.md` §2.7 158행).
+- 공용 `runBatchWorker` 지표(소비 밀림·삽입·재시도·거절·멈춘 파티션)를 그대로 쓴다(`docs/streaming.md` §2.7).
 - 지표 라벨 값은 소문자 snake_case(`shadow`·`isolated`·`not_waiting` 등)로 바꾸고, `pattern`은 계약 값(`DEVICE_SHARE`·`BEHAVIOR_REPLAY`), `mode`는 `OFF`·`SHADOW`·`ENFORCE`를 그대로 쓴다.
-- **로그**: 정규 로그 줄 `trust_reassess_candidate`에 `kind:'security'`, `event:'trust_reassess_candidate'`, `eventId`, `pattern`, `mode`, `result`, `topic`, `partition`, `offset`를 싣는다. pid·`eventKey`·기기 가명·`features` 원문·대기표 해시는 싣지 않는다. 상한 도달은 `kind:'security'`, `event:'trust_reassess_cap_reached'`, `eventId`, `pattern`, `mode`, `waiting`, `isolations`, `cap`으로 남긴다. 실패 로그의 `err`은 `errorSummary`(이름·짧은 메시지)만 쓰고 원문 값을 넣지 않는다.
+- **로그**: 정규 로그 줄 `trust_reassess_candidate`에 `kind:'security'`, `event:'trust_reassess_candidate'`, `eventId`, `pattern`, `mode`, `result`, `topic`, `partition`, `offset`를 싣는다. pid·`eventKey`·기기 가명·`features` 원문·대기표 해시는 싣지 않는다. 상한 도달은 `kind:'security'`, `event:'trust_reassess_cap_reached'`, `eventId`, `pattern`, `mode`, `waiting`, `isolations`, `cap`으로 남긴다. 실패 로그의 `err`은 `err.name`과 `err.code`(없으면 고정 `reason`)만 투영한다. `Error.message`와 `errorSummary`의 메시지 칸은 로그에 넣지 않는다. 원 오류는 재시도를 위해 그대로 다시 던지되, 로그에는 비밀 값이 들어갈 수 있는 `message`를 싣지 않는다.
 - **PII**: 후보에는 pid만 있고 기기 가명·행동 요약은 없다. 판정 기록에는 pid가 들어가지만 로그에는 넣지 않는다. Redis dedupe 키에는 `eventKey`가 들어가지만 로그·지표 라벨에는 넣지 않는다(`docs/security/asvs/bot-defense.md` 16.3.3, `docs/observability.md` §7).
 
 ### 3.7 파일
@@ -265,13 +265,13 @@ ARGV: 1 seq(번호 없으면 0), 2 fieldHash, 3 eventKey, 4 reason(RAPID_REQUEST
 returns: {result, waiting, isolations, cap, writtenVerify}
 ```
 
-1. `TIME`으로 `now`를 읽는다. `ZREMRANGEBYSCORE reassess -inf (now - 600000)`으로 10분보다 오래된 항목을 지운다.
+1. `TIME`으로 `now`를 읽는다. `ZREMRANGEBYSCORE reassess -inf now-600000`(최댓값 앞에 `(`를 붙이지 않아 경계 포함)으로 10분 칸을 지운다. 정확히 600,000ms 된 항목도 지워, `599,999ms`는 남고 `600,000ms`는 만료된다.
 2. **멱등**: `ZSCORE reassess eventKey`가 있거나 `HEXISTS reassess_meta eventKey`면 `ALREADY_ISOLATED`. 아무것도 쓰지 않는다.
 3. **이미 격리**: `HEXISTS verify fieldHash`면 `ALREADY_ISOLATED`. `VERIFYING`·`PASSED`·`BLOCKED`·`ORPHAN`을 덮지 않는다. 상한 수도 올리지 않는다.
 4. **대기 인원**:
    - `issued = GET seq or 0`, `serving = GET serving or 0`.
    - `removedInRange = COUNT_REMOVED_BETWEEN(removed, serving + 1, issued)` — 비트맵의 바이트 경계를 마스킹하고 가운데는 `BITCOUNT`로 센다. 비트 n은 바이트 `n/8`의 높은 비트부터 `n%8`이다(`docs/data.md` 3413행).
-   - `reassessVerifyingInRange = 0`. `ZRANGEBYSCORE reassess (now-600000) +inf`의 각 `eventKey`에 대해 `HGET reassess_meta eventKey` → `seq:fieldHash`를 읽고, `seq > serving`이고 `HGET verify fieldHash`가 `VERIFYING:`로 시작하면 1을 더한다.
+   - `reassessVerifyingInRange = 0`. `ZRANGEBYSCORE reassess now-600000 +inf`(경계 포함, 위에서 지운 뒤라 남은 항목만)의 각 `eventKey`에 대해 `HGET reassess_meta eventKey` → `seq:fieldHash`를 읽고, `seq > serving`이고 `HGET verify fieldHash`가 `VERIFYING:`로 시작하면 1을 더한다.
    - `waiting = max(0, issued - serving - removedInRange + reassessVerifyingInRange)`.
 5. **상한**: `cap = floor(waiting * capNum / capDen)`. `isolations = ZCARD reassess`. `isolations >= cap`이면 `CAP_REACHED`(아무것도 쓰지 않는다). `cap=0`도 상한 도달이다.
 6. **쓰기**:
@@ -350,12 +350,12 @@ static register(
 ## 5. 계약·정본
 
 - **계약 변경 없음**: `queue.proto` `IsolateWaiting`과 asyncapi `TrustCandidate`·`TrustVerdict`가 이미 있다. `packages/contracts`·`packages/api-client` 생성물을 만들지 않는다. `gen:check`는 이 슬라이스에서 계약을 안 바꿨으므로 그대로 통과해야 한다.
-- **정본에 먼저 적을 것**(시험 커밋 또는 그 앞의 작은 문서 커밋):
-  - `docs/data.md` §3에 `q:{event:E}:reassess`(ZSET, 멤버 `eventKey`, 점수 = 격리 시각 ms, 10분 칸, 20분 수명)와 `q:{event:E}:reassess_meta`(Hash, 필드 `eventKey`, 값 `seq:fieldHash`, 20분 수명)를 더한다.
-  - `docs/streaming.md` §2.6 표에 trust-svc 행(`telemetry.trust-candidates`, `peaket.trust-svc.reassess.<환경>`, LATEST)을 더한다.
-  - `docs/streaming.md` §5.5에 `tr:rc:{eventKey}` 10분 기억과 `PEAKET_QUEUE_GRPC_URL`을 적는다.
-  - `docs/streaming.md` §9의 지표 이름을 소비자 지표(§2 #8)와 맞춘다. 정본 개정 전에는 §2 #8의 새 이름을 쓰고, 생산자의 `trust_reassess_candidates_total`과 합치지 않는다.
-  - `docs/features/bot-defense.md` §8에 "격리된 사람도 추가 검증을 기다리는 대기 인원으로 센다"는 한 줄을 더한다(상한 분모의 뜻).
+- **정본에 먼저 적었다**(이 계획 커밋):
+  - `docs/data.md` §3에 `q:{event:E}:reassess`(ZSET, 멤버 `eventKey`, 점수 = Redis `TIME` ms, 10분 칸 경계 포함, 20분 수명)와 `q:{event:E}:reassess_meta`(Hash, 필드 `eventKey`, 값 `seq:fieldHash`, 20분 수명), `tr:rc:{eventKey}`(10분 기억, `has` → 효과 → `mark`)를 더했다.
+  - `docs/streaming.md` §2.6 표에 trust-svc 행(`telemetry.trust-candidates`, `peaket.trust-svc.reassess.<환경>`, LATEST)을 더했고, §5.5에 전용 그룹·묶음 성공 뒤 커밋·`tr:rc:` 10분 기억을 적었다.
+  - `docs/streaming.md` §9와 `docs/observability.md` §5·§8에 소비자 `trust_reassess_candidates_consumed_total{pattern,mode,result}`·`trust_reassess_isolations_total{mode,result}`와 queue `queue_reassess_isolations_total{result}`를 적고, `pattern`·`mode`·`result`를 고정 열거 허용 라벨로 두었다. `eventKey`·대기표 해시는 금지 라벨에 넣었다.
+  - `docs/features/bot-defense.md` §8·§13 B-T12에 "격리된 사람도 추가 검증을 기다리는 대기 인원으로 센다"와 `floor(대기 인원 × 0.5%)` 상한, 10분 칸 경계 포함을 적었다.
+  - 정본에 적은 이름·값이 이 계획의 사본과 다르면 정본이 이긴다. 구현·시험은 정본 값을 따른다.
 - **배포 데이터·MSK IAM은 건드리지 않는다**. trust-svc 역할에 후보 토픽 읽기·그룹 권한을 더하는 일, `node tools/ci/data-platform.mjs write`, Pod Identity, Argo CD는 배포 단계다. 메시 허용 목록은 이미 trust-svc → `QueueService/*`가 열려 있어 이 슬라이스에서 고칠 필요가 없다(`deploy/platform/mesh/port-allow.yaml:259`).
 - **ASVS·운영 확인**: 새 행은 필요 없다. `docs/security/asvs/bot-defense.md` 2.4.1·16.3.3·16.3.4가 재평가 격리 상한·패턴/모드/결과 감사 로그·호출 실패를 이미 덮는다. `docs/streaming.md` §9의 "재평가가 사람을 한꺼번에 격리하지 않음" 행이 지표를 이름으로 부른다. 시험 이름에 태그를 달고, `테스트 결과` 칸은 기록 단계에서 `tools/ci/asvs-report.mjs`로 대조한 뒤 바꾼다.
 
@@ -375,7 +375,7 @@ static register(
 | `F-04-21-consume R1·R2 패턴을 그대로 격리 요청에 넘긴다` | `DEVICE_SHARE`·`BEHAVIOR_REPLAY`가 RPC 입력에 그대로 | `test/reassess-candidate.test.ts` |
 | `F-04-21-consume 후보 중복 표시는 10분 뒤 사라진다` | 메모리 dedupe, 599,999ms·600,000ms 경계 | `test/reassess-candidate.test.ts` |
 | `F-04-21-consume TrustVerdict는 source REASSESS·pid·eventKey만 싣고 journeyId·deviceRef를 싣지 않는다` | Avro encode/decode, 필수 칸, 금지 칸 | `test/reassess-verdict.test.ts` |
-| `F-04-21-consume 로그에 pid·eventKey·기기 가명·features 원문·대기표 해시가 없다` | 로거 객체·메시지·`Error.message`·중첩 문자 스캔 | `test/reassess-candidate.test.ts` |
+| `F-04-21-consume 로그에 pid·eventKey·기기 가명·features 원문·대기표 해시가 없다` | 로거 객체·메시지·`Error.message`·중첩 문자 스캔, 실패 로그는 `err.name`·`err.code`만, 원 오류는 다시 던짐 | `test/reassess-candidate.test.ts` |
 | `F-04-21-consume 계약을 벗어난 후보는 거절로 세고 커밋한다` | 깨진 Avro·모르는 레코드·빈 pid·나쁜 eventKey → rejected, 처리 0 | `test/reassess-consumer.test.ts` |
 | `F-04-21-consume 소비자는 LATEST·전용 그룹·묶음 성공 뒤 커밋으로 조립된다` | `startAt:'latest'`, 그룹 ID, `worker`, `maxRecords`, sink가 handler를 기다림 | `test/reassess-consumer.test.ts` |
 | `F-04-21-consume local·ci는 레지스트리 없이 계약 판으로 읽고, 그 밖은 주소 없이 시작하지 않는다` | `PEAKET_ENV`별 schema source 선택 | `test/reassess-consumer.test.ts` |
@@ -435,6 +435,7 @@ static register(
 ### 시험 리뷰
 
 - **판정: 고칠 것이 있어 시험을 동결하지 않는다(2026-12-06T05:14+09:00, `opencode-f0421-consume-review`).** 기준 트리 `34f83b34c` + 계획 `59ad60880` + 시험 `b94669ebc`에서 trust-svc 4파일 15시험·queue-svc 3파일 16시험 모두 단언 실패다(수집·문법 실패 0). 실패 31건은 모두 새 모듈·공개 심볼 부재다. `pnpm --filter @peaket/trust-svc typecheck`·`pnpm --filter @peaket/queue-svc typecheck`는 0, `python tools/doc-check/check_all.py`는 오류 0(경고 13, 기존 것)이다. 전체 단위는 trust-svc 234 통과·15 실패(한 번은 기존 `block-list-source.test.ts` B-T9① 간헐 시간 초과로 233·16), queue-svc 747 통과·16 실패로 계획의 재확인과 같다.
+- **RV-01·04·08 계획/정본 고침(2026-12-06, 이 커밋)**: RV-01은 `docs/data.md` §3(키 2개·`tr:rc:`), `docs/streaming.md` §2.6·§5.5·§9, `docs/observability.md` §5·§8, `docs/features/bot-defense.md` §8·§13 B-T12에 먼저 적었다. RV-04는 10분 경계를 포함으로 고정해 `ZREMRANGEBYSCORE reassess -inf now-600000`으로 지우고, `599,999ms`는 남고 `600,000ms`는 만료된다고 계획 §4.3에 적었다. RV-08은 실패 로그에 `Error.message`를 싣지 않고 `err.name`·`err.code`(없으면 고정 `reason`)만 투영하며, 원 오류는 재시도를 위해 그대로 다시 던진다고 계획 §3.6에 적었다. RV-02·03·05·06·07은 시험 담당 몫이고 이 커밋은 시험·src를 고치지 않는다. 이 커밋의 `python tools/doc-check/check_all.py`는 오류 0·기존 경고 13이다. `Batch-Grade`는 달지 않는다.
 - **시험이 정한 인터페이스(받아들임)**: `trustCandidateSchemaSource(env, registryUrl?)`, `ConsumeTrustCandidate`의 선택 `logger`, `MemoryWaitingIsolation`의 `db`·`afterLookup`, `REASSESS_WINDOW_MS`·`capOf`·`reasonOfPattern`, `startTrustCandidateConsumer` options(`registry`·`auth` 선택, `logger` 선택), `IsolateWaiting(store, clock)`·`RedisWaitingIsolation(redis)`·`isolateWaitingHandlers(useCase, log)`를 시험 쪽 공개 면으로 받아들인다. 계획 §3.2·§3.3의 `registry`·`logger` 필수 표기보다 느슨한 곳은 구현이 시험 쪽(선택)을 따르고, 다르게 하려면 '시험 이의'에 적는다.
 
 | ID | 정도 | 위치 | 지적 | 고칠 일 |
@@ -442,7 +443,7 @@ static register(
 | RV-01 | 높음 | `docs/data.md` §3, `docs/streaming.md` §2.6·§5.5·§9, `docs/features/bot-defense.md` §8 (계획 §5) | 계획이 구현 전에 정본에 적으라고 한 값이 아직 없다. `q:{event:E}:reassess`·`reassess_meta`(data.md), trust-svc 후보 소비자 그룹 행(streaming §2.6), `tr:rc:{eventKey}` 10분 기억(§5.5), 소비자 지표 이름(§9), '격리된 사람도 추가 검증을 기다리는 대기 인원으로 센다'(bot-defense §8)가 빠졌다. 계획 §7 열린 질문 6도 '정본에 먼저 적어야 구현이 시작될 수 있다'고 한다 | `Fix-By: plan`: 구현 전에 작은 문서 커밋으로 정본 다섯 곳을 고친다. 시험은 정본 개정 뒤 값·이름을 다시 대조한다 |
 | RV-02 | 높음 | `services/trust-svc/test-int/reassess-candidate.int.test.ts:23·:219` | `GROUP = 'peaket.trust-svc.reassess.it'`인데 소비자는 `env: 'ci'`로 시작해 실제 그룹이 `peaket.trust-svc.reassess.ci`다(같은 파일 `:156`, 단위 시험 `reassess-consumer.test.ts:182`). `kafka.groupOffsets(GROUP, CANDIDATES)`는 없는 그룹을 조회해 빈 Map을 돌려주므로 ST-T13의 '중복 후보 커밋' 대기가 30초 뒤 시간 초과한다 | `Fix-By: test`: `GROUP`을 `trustCandidateGroupId('ci')`(또는 env `'it'`)로 소비자 그룹과 같게 맞추고, 수집기 그룹 이름도 그 값에서 만든다 |
 | RV-03 | 중간 | `services/trust-svc/test-int/reassess-candidate.int.test.ts:210~223` (계획 §6.3) | 계획의 통합 시험 행은 '같은 후보 재전송 1회, 소비자 재시작 뒤 재읽기'를 요구하지만, 지금은 같은 후보를 다시 보내는 것만 본다. `consumer.stop()` 뒤 새 소비자로 다시 읽어 같은 eventKey를 다시 처리하지 않는지와 오프셋 재읽기는 확인하지 않는다 | `Fix-By: test`: 첫 소비자를 멈추고 같은 그룹으로 새 소비자를 띄워 후보를 다시 읽히는 시나리오를 더한다(같은 eventKey 판정 0건·격리 0건, 커밋 위치 확인) |
-| RV-04 | 높음 | `services/queue-svc/test/reassess-cases.ts:128~146` vs 계획 §4.3 1·5 | 시험은 나이 600,000ms인 항목이 만료돼 `ISOLATED`가 된다고 단언한다. 그런데 계획의 Lua는 `ZREMRANGEBYSCORE reassess -inf (now - 600000)`(경계 제외)로 지우고 `isolations = ZCARD reassess`로 세므로, 정확히 600,000ms인 항목이 남아 상한(1)에 닿아 `CAP_REACHED`가 된다. 시험과 계획의 10분 경계가 어긋난다 | `Fix-By: plan`: 경계를 포함해 지우거나(`<= now - 600000`) 세도록 계획 §4.3을 고친다. 시험의 600,000ms 만료를 정본으로 삼을지 먼저 정한다(trust의 dedupe 600,000ms 만료와 같은 규칙이 자연스럽다) |
+| RV-04 | 높음 | `services/queue-svc/test/reassess-cases.ts:128~146` vs 계획 §4.3 1·5 | 시험은 나이 600,000ms인 항목이 만료돼 `ISOLATED`가 된다고 단언한다. 그런데 고침 전 계획의 Lua는 `ZREMRANGEBYSCORE reassess -inf (now - 600000)`(경계 제외)로 지우고 `isolations = ZCARD reassess`로 세므로, 정확히 600,000ms인 항목이 남아 상한(1)에 닿아 `CAP_REACHED`가 된다. 시험과 계획의 10분 경계가 어긋난다 | `Fix-By: plan`: 경계를 포함해 지우거나(`<= now - 600000`) 세도록 계획 §4.3을 고친다. 시험의 600,000ms 만료를 정본으로 삼을지 먼저 정한다(trust의 dedupe 600,000ms 만료와 같은 규칙이 자연스럽다) |
 | RV-05 | 중간 | `services/trust-svc/vitest.config.mjs:10~13`, 계획 §3.7·§6.1 | `@peaket/platform/stream-worker` 별칭이 없다. `reassess-consumer.test.ts`는 이 패키지를 `vi.mock`/`importOriginal`로 읽으므로 지금은 `packages/platform/dist`를 읽는다. 계획은 queue-svc 설정과 같은 꼴로 원본을 읽게 하라고 했고, platform 원본을 고친 뒤 시험이 낡은 dist를 보게 될 수 있다 | `Fix-By: test`: trust-svc vitest 설정에 `@peaket/platform/stream-worker` 별칭을 더한다 |
 | RV-06 | 중간 | `services/queue-svc/test/reassess-cap.test.ts:39~44`, `reassess-grpc.test.ts:40~53`, `reassess-lua.test.ts:53~61`, 계획 §4.6·§6.2 | 시험이 `IsolateWaiting`·`MemoryWaitingIsolation`을 직접 만들고 `startGrpcServer`에 처리기를 직접 붙여, `ReassessModule`·`AppModule.register({ reassess })`·`start.ts`의 배선을 지나지 않는다. 지표 시험도 `PromReassessSignals` 클래스만 돌려 서비스가 결과를 실제로 세는지, 상한 도달 로그·지표를 남기는지 확인하지 않는다. Nest 조립을 보는 시험을 두라는 계획 §6.2와 어긋난다 | `Fix-By: test`: `AppModule.register({ memory: true, reassess: { store, clock } })`로 처리기까지 잇는 시험 하나와, `start.ts`/신호 배선(결과 네 가지·상한 로그)을 보는 시험을 더한다 |
 | RV-07 | 낮음 | `services/trust-svc/test/reassess-candidate.test.ts:83~90`, 계획 §2 #8·§3.6 | 후보 소비 지표는 `recordingSignals` 대역으로만 확인한다. 실제 `PromReassessSignals`가 `trust_reassess_candidates_consumed_total{pattern, mode, result}`·`trust_reassess_isolations_total{mode, result}` 이름과 소문자 결과 라벨을 내는지, ENFORCE 네 결과를 각각 세는지 시험이 없다. `ST-T6`의 `:207` 반복은 모든 결과가 아니라 '하나라도 격리 신호가 있음'만 본다 | `Fix-By: test`: 신호 어댑터를 `PlatformMetrics` 레지스트리에 붙여 네 결과·패턴·모드 라벨을 스크레이프하고, ENFORCE 사례마다 `isolation:ENFORCE:<result>`를 단언한다 |
@@ -462,12 +463,12 @@ static register(
 
 ## 7. 열린 질문
 
-1. **지표 이름 소유**: 정본 §9는 `trust_reassess_candidates_total{pattern}`을 부르지만 생산자 PR #99도 같은 이름을 낸다. 이 계획은 소비자를 `trust_reassess_candidates_consumed_total`로 두어 이중 계산을 피한다. 정본 이름을 그대로 쓰려면 생산자 카운터를 내리거나 `stage` 라벨을 함께 정해야 한다. 소유자 결정이 필요하다.
+1. **지표 이름 소유 — 닫음**: 정본 §9·`docs/observability.md` §5/§8에 생산자 `trust_reassess_candidates_total{pattern}`과 별개로 소비자 `trust_reassess_candidates_consumed_total{pattern,mode,result}`·`trust_reassess_isolations_total{mode,result}`, queue `queue_reassess_isolations_total{result}`를 적었다. 패널 이름 정리는 기록·운영 담당이 정본을 보고 한다.
 2. **로비·묶음의 상한 분모**: 번호 발급 전에는 `issued=0`이라 `cap=0`이고 로비 격리가 모두 `CAP_REACHED`다. 로비 참가자를 상한 분모에 넣을지, 번호 발급 전에는 격리하지 않을지 B-T12에서 확정한다.
 3. **OFF 동안 소비한 후보**: OFF는 효과를 내지 않고 커밋한다. 10분 창의 후보를 나중에 적용 모드로 바꿔도 다시 처리하지 않는다. OFF를 소비 중지로 볼지, 지금처럼 "효과만 끔"으로 볼지 정한다.
 4. **PASSED 재격리**: `verify`가 `PASSED`인 사람에게 새 `eventKey` 후보가 오면 지금 계획은 `ALREADY_ISOLATED`로 끝낸다. 새 패턴이면 다시 격리할지 정본에 없다. 재격리를 허용하면 `PASSED`를 `VERIFYING`으로 덮게 되므로 신중히 정한다.
 5. **queue URL 없는 운영**: Kafka는 켜졌는데 `PEAKET_QUEUE_GRPC_URL`이 없을 때 시작 실패가 맞는지, 그림자만으로 뜨게 할지 정한다. 이 계획은 운영 시작 실패, local·ci·demo 소비자 끔이다.
-6. **정본 개정 위치**: `docs/data.md`·`docs/streaming.md` 개정을 시험 커밋에 함께 넣을지, 작은 문서 커밋으로 먼저 낼지. 정본에 먼저 적어야 구현이 시작될 수 있다.
-7. **queue-svc 지표**: `queue_reassess_isolations_total{result}`를 새로 낼지, 정규 로그만 남길지. 정본 §9는 trust-svc 쪽 지표만 이름으로 부른다.
+6. **정본 개정 위치 — 닫음**: 이 계획 커밋에서 `docs/data.md` §3, `docs/streaming.md` §2.6·§5.5·§9, `docs/observability.md` §5·§8, `docs/features/bot-defense.md` §8·§13 B-T12에 반영했다. 구현은 그 값을 따른다.
+7. **queue-svc 지표 — 닫음**: `queue_reassess_isolations_total{result}`를 정본 §9·`docs/observability.md` §5/§8에 적었다. 새 경보 규칙은 없다.
 8. **알 수 없는 gRPC 결과**: 영구 계약 불일치를 묶음 재시도로 붙들지(파티션 멈춤), 거절로 세고 커밋할지. 이 계획은 조용히 넘기지 않기 위해 재시도로 붙든다.
 9. **Docker 통합 범위**: queue-svc Valkey 시험만 이 슬라이스에 쓰고, trust-svc Kafka 통합은 게이트/후속으로 미룰지. 이 계획은 둘 다 작성만 하고 실행은 게이트로 미룬다.
