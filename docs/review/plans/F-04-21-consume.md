@@ -434,7 +434,19 @@ static register(
 
 ### 시험 리뷰
 
-- 아직 없다. 시험 커밋 뒤 `opencode-f0421-consume-review`가 계획·시험·정본을 대조한다. B등급이라 구현 리뷰는 없다.
+- **판정: 고칠 것이 있어 시험을 동결하지 않는다(2026-12-06T05:14+09:00, `opencode-f0421-consume-review`).** 기준 트리 `34f83b34c` + 계획 `59ad60880` + 시험 `b94669ebc`에서 trust-svc 4파일 15시험·queue-svc 3파일 16시험 모두 단언 실패다(수집·문법 실패 0). 실패 31건은 모두 새 모듈·공개 심볼 부재다. `pnpm --filter @peaket/trust-svc typecheck`·`pnpm --filter @peaket/queue-svc typecheck`는 0, `python tools/doc-check/check_all.py`는 오류 0(경고 13, 기존 것)이다. 전체 단위는 trust-svc 234 통과·15 실패(한 번은 기존 `block-list-source.test.ts` B-T9① 간헐 시간 초과로 233·16), queue-svc 747 통과·16 실패로 계획의 재확인과 같다.
+- **시험이 정한 인터페이스(받아들임)**: `trustCandidateSchemaSource(env, registryUrl?)`, `ConsumeTrustCandidate`의 선택 `logger`, `MemoryWaitingIsolation`의 `db`·`afterLookup`, `REASSESS_WINDOW_MS`·`capOf`·`reasonOfPattern`, `startTrustCandidateConsumer` options(`registry`·`auth` 선택, `logger` 선택), `IsolateWaiting(store, clock)`·`RedisWaitingIsolation(redis)`·`isolateWaitingHandlers(useCase, log)`를 시험 쪽 공개 면으로 받아들인다. 계획 §3.2·§3.3의 `registry`·`logger` 필수 표기보다 느슨한 곳은 구현이 시험 쪽(선택)을 따르고, 다르게 하려면 '시험 이의'에 적는다.
+
+| ID | 정도 | 위치 | 지적 | 고칠 일 |
+| --- | --- | --- | --- | --- |
+| RV-01 | 높음 | `docs/data.md` §3, `docs/streaming.md` §2.6·§5.5·§9, `docs/features/bot-defense.md` §8 (계획 §5) | 계획이 구현 전에 정본에 적으라고 한 값이 아직 없다. `q:{event:E}:reassess`·`reassess_meta`(data.md), trust-svc 후보 소비자 그룹 행(streaming §2.6), `tr:rc:{eventKey}` 10분 기억(§5.5), 소비자 지표 이름(§9), '격리된 사람도 추가 검증을 기다리는 대기 인원으로 센다'(bot-defense §8)가 빠졌다. 계획 §7 열린 질문 6도 '정본에 먼저 적어야 구현이 시작될 수 있다'고 한다 | `Fix-By: plan`: 구현 전에 작은 문서 커밋으로 정본 다섯 곳을 고친다. 시험은 정본 개정 뒤 값·이름을 다시 대조한다 |
+| RV-02 | 높음 | `services/trust-svc/test-int/reassess-candidate.int.test.ts:23·:219` | `GROUP = 'peaket.trust-svc.reassess.it'`인데 소비자는 `env: 'ci'`로 시작해 실제 그룹이 `peaket.trust-svc.reassess.ci`다(같은 파일 `:156`, 단위 시험 `reassess-consumer.test.ts:182`). `kafka.groupOffsets(GROUP, CANDIDATES)`는 없는 그룹을 조회해 빈 Map을 돌려주므로 ST-T13의 '중복 후보 커밋' 대기가 30초 뒤 시간 초과한다 | `Fix-By: test`: `GROUP`을 `trustCandidateGroupId('ci')`(또는 env `'it'`)로 소비자 그룹과 같게 맞추고, 수집기 그룹 이름도 그 값에서 만든다 |
+| RV-03 | 중간 | `services/trust-svc/test-int/reassess-candidate.int.test.ts:210~223` (계획 §6.3) | 계획의 통합 시험 행은 '같은 후보 재전송 1회, 소비자 재시작 뒤 재읽기'를 요구하지만, 지금은 같은 후보를 다시 보내는 것만 본다. `consumer.stop()` 뒤 새 소비자로 다시 읽어 같은 eventKey를 다시 처리하지 않는지와 오프셋 재읽기는 확인하지 않는다 | `Fix-By: test`: 첫 소비자를 멈추고 같은 그룹으로 새 소비자를 띄워 후보를 다시 읽히는 시나리오를 더한다(같은 eventKey 판정 0건·격리 0건, 커밋 위치 확인) |
+| RV-04 | 높음 | `services/queue-svc/test/reassess-cases.ts:128~146` vs 계획 §4.3 1·5 | 시험은 나이 600,000ms인 항목이 만료돼 `ISOLATED`가 된다고 단언한다. 그런데 계획의 Lua는 `ZREMRANGEBYSCORE reassess -inf (now - 600000)`(경계 제외)로 지우고 `isolations = ZCARD reassess`로 세므로, 정확히 600,000ms인 항목이 남아 상한(1)에 닿아 `CAP_REACHED`가 된다. 시험과 계획의 10분 경계가 어긋난다 | `Fix-By: plan`: 경계를 포함해 지우거나(`<= now - 600000`) 세도록 계획 §4.3을 고친다. 시험의 600,000ms 만료를 정본으로 삼을지 먼저 정한다(trust의 dedupe 600,000ms 만료와 같은 규칙이 자연스럽다) |
+| RV-05 | 중간 | `services/trust-svc/vitest.config.mjs:10~13`, 계획 §3.7·§6.1 | `@peaket/platform/stream-worker` 별칭이 없다. `reassess-consumer.test.ts`는 이 패키지를 `vi.mock`/`importOriginal`로 읽으므로 지금은 `packages/platform/dist`를 읽는다. 계획은 queue-svc 설정과 같은 꼴로 원본을 읽게 하라고 했고, platform 원본을 고친 뒤 시험이 낡은 dist를 보게 될 수 있다 | `Fix-By: test`: trust-svc vitest 설정에 `@peaket/platform/stream-worker` 별칭을 더한다 |
+| RV-06 | 중간 | `services/queue-svc/test/reassess-cap.test.ts:39~44`, `reassess-grpc.test.ts:40~53`, `reassess-lua.test.ts:53~61`, 계획 §4.6·§6.2 | 시험이 `IsolateWaiting`·`MemoryWaitingIsolation`을 직접 만들고 `startGrpcServer`에 처리기를 직접 붙여, `ReassessModule`·`AppModule.register({ reassess })`·`start.ts`의 배선을 지나지 않는다. 지표 시험도 `PromReassessSignals` 클래스만 돌려 서비스가 결과를 실제로 세는지, 상한 도달 로그·지표를 남기는지 확인하지 않는다. Nest 조립을 보는 시험을 두라는 계획 §6.2와 어긋난다 | `Fix-By: test`: `AppModule.register({ memory: true, reassess: { store, clock } })`로 처리기까지 잇는 시험 하나와, `start.ts`/신호 배선(결과 네 가지·상한 로그)을 보는 시험을 더한다 |
+| RV-07 | 낮음 | `services/trust-svc/test/reassess-candidate.test.ts:83~90`, 계획 §2 #8·§3.6 | 후보 소비 지표는 `recordingSignals` 대역으로만 확인한다. 실제 `PromReassessSignals`가 `trust_reassess_candidates_consumed_total{pattern, mode, result}`·`trust_reassess_isolations_total{mode, result}` 이름과 소문자 결과 라벨을 내는지, ENFORCE 네 결과를 각각 세는지 시험이 없다. `ST-T6`의 `:207` 반복은 모든 결과가 아니라 '하나라도 격리 신호가 있음'만 본다 | `Fix-By: test`: 신호 어댑터를 `PlatformMetrics` 레지스트리에 붙여 네 결과·패턴·모드 라벨을 스크레이프하고, ENFORCE 사례마다 `isolation:ENFORCE:<result>`를 단언한다 |
+| RV-08 | 중간 | `services/trust-svc/test/reassess-candidate.test.ts:256~279`, 계획 §3.6·§6.1 | PII 로그 시험은 실패한 `Error`의 `message`에 pid·eventKey·기기 가명·대기표 해시·features 원문을 넣고 로그 어디에도 없기를 요구한다. 그런데 계획 §3.6은 실패 로그의 `err`에 `errorSummary`(이름·짧은 메시지)를 쓰라고 한다. `errorSummary`는 `Error.message`를 그대로 넣으므로(`packages/platform/src/keyed-consumer.ts:124~130`) 계획대로 구현하면 시험이 실패한다. 시험과 계획의 로그 규칙이 어긋난다 | `Fix-By: plan`: 실패 로그에 `Error.message`를 싣지 않거나(이름·고정 문구만) 바깥 오류를 고정 문구로 감싸 `errorSummary`를 쓰는 규칙으로 §3.6을 고친다. 시험은 그 규칙과 맞춘다 |
 
 ## 담당 표
 
@@ -442,7 +454,7 @@ static register(
 | --- | --- | --- | --- | --- |
 | plan | opencode-f0421-consume-plan | deepseek-v4.1-flash | 2026-12-06T09:00+09:00 | 2026-12-06T12:00+09:00 |
 | test | opencode-f0421-consume-test | deepseek-v4.1-flash | 2026-12-06T04:42:31+09:00 | 2026-12-06T04:55:10+09:00 |
-| review | opencode-f0421-consume-review | deepseek-v4.1-flash | 2026-12-07T00:00+09:00 | 2026-12-07T06:00+09:00 |
+| review | opencode-f0421-consume-review | deepseek-v4.1-flash | 2026-12-06T05:00+09:00 | 2026-12-06T05:20+09:00 |
 | impl | opencode-f0421-consume-impl | deepseek-v4.1-flash | 2026-12-07T06:00+09:00 | 2026-12-08T12:00+09:00 |
 
 - B등급이라 구현 리뷰 줄은 없다. `review`는 시험 리뷰다. 구현 담당은 고정된 시험을 고치지 못하고, 시험이 정본과 어긋나 보이면 `시험 이의`로 멈춘다(`docs/architecture.md` §8.6 3).
