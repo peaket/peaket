@@ -5,7 +5,7 @@ export { FakeNotificationTransport, NotificationSender, NotificationSenderProble
 export { MemoryWebhookStore } from './adapters/memory-webhook-store.js';
 export { DrizzleWebhookStore } from './adapters/db/drizzle-webhook-store.js';
 export { HttpsWebhookTransport } from './adapters/https-transport.js';
-export { NotifyModule, NOTIFICATION_INBOX_STORE, NOTIFICATION_INTAKE_WRITER, type FanNotifyWiring } from './notify.module.js';
+export { NotifyModule, NOTIFICATION_INBOX_STORE, NOTIFICATION_INTAKE_WRITER, WALLET_REMINDER_SOURCE, type FanNotifyWiring } from './notify.module.js';
 export {
   checkWebhookUrl,
   endpointView,
@@ -112,6 +112,12 @@ export { mergeNoticeHandlers, mergeNoticeServiceDefinition } from './inbound/mer
 export { InternalNotifyTicketController, TicketKeyNoticeBody, TicketKeyNoticeResponse } from './inbound/internal-notify-ticket.controller.js';
 export { InternalNotifyTransferController, TransferNoticeBody, TransferNoticeResponse } from './inbound/internal-notify-transfer.controller.js';
 export { FanNotificationWorker, type WorkerResult } from './application/fan-notification-worker.js';
+export { WalletOpenReminderProducer, type WalletOpenReminderProducerDeps, type WalletOpenReminderRunResult } from './application/wallet-open-reminder.js';
+export { WalletReminderGuard } from './application/wallet-reminder-guard.js';
+export { GrpcWalletReminderSource, emptyWalletReminderSource } from './adapters/grpc-wallet-reminder-source.js';
+export { walletReminderSlotAt, entryStartsAtOf } from './application/wallet-reminder-slots.js';
+export type { WalletReminderCandidate, WalletReminderGuardReason, WalletReminderGuardResult, WalletReminderGuard as WalletReminderGuardPort, WalletReminderSlot, WalletReminderSource, WalletReminderStatus } from './domain/wallet-reminder.js';
+export { WALLET_REMINDER_EVERY_MS, WALLET_REMINDER_GRACE_MS, WALLET_REMINDER_MAX_PAGES, WALLET_REMINDER_PAGE_LIMIT, WALLET_REMINDER_SLOTS, WALLET_REMINDER_WINDOW_MS } from './domain/wallet-reminder.js';
 export { MemoryFanNotifyStore } from './adapters/memory-fan-notify-store.js';
 export { DrizzleFanNotifyStore } from './adapters/db/drizzle-fan-notify-store.js';
 export { MemoryNotificationEventDirectory } from './adapters/memory-event-directory.js';

@@ -300,7 +300,7 @@ stateDiagram-v2
 - **받는 사람**: identity-svc `RecipientQueryService.BatchGetRecipients`를 구현했다(계정 500개, `includeEmail`, MERGED·DELETED·없는 계정 한 줄). core-svc 워커는 `RecipientDirectory` 포트로 부른다.
 - **I-T34·POL-034**: 내부 입구 `POST /internal/v1/notify/identity-events`가 `LOGIN_METHOD_CHANGED`를 받아 이메일·웹 푸시 작업을 한 번 적고, `ACCOUNT_MERGED`를 받아 흡수 계정의 신청·구독을 대표 계정으로 옮긴다(겹치면 하나, 보낸 횟수는 큰 쪽). 대표 계정에 완료 통지를 적는다. 흡수 계정 이메일은 identity가 병합 트랜잭션 안에서 core.proto `MergeNoticeService.SendAbsorbedNotice`로 한 번 넘기고, notify는 `ACCOUNT_MERGED_ABSORBED` 작업과 프로세스 메모리 inbox로 보낸다(2026-11-28 소유자 결정, §16).
 - **F-06-1 동결 로컬 구현(2026-11-28)**: notify Kafka 소비자 그룹이 `identity.accounts-withdrawn`에 더해 `identity.accounts-merged`·`identity.login-methods-changed`·`trade.orders`를 읽고, `orderId`/`mergeId`/`accountId` 업무 키로 인테이크를 부른다. 문자는 d5 §9.1의 `WALLET_OPEN_REMINDER`(월렛·키 미등록)와 웹 푸시 실패 뒤 `smsFallback` 대체만 `[피켓]` 머리로 보내며, 429·5xx 재시도·400 DEAD·결과 모름·2,000자 상한을 따른다. identity `BatchGetRecipients`는 `include_phone`일 때만 전화번호를 준다.
-- **F-06-1 RECLASS 남은 몫(2026-12-04, 계획 `docs/review/plans/F-06-1.md` §12.5·§12.13, ADR-0421)**: 웹 푸시 대체 문자를 부르는 자리는 발송 워커다. 웹 푸시가 주 채널인 종류(로그인 수단 연결·해제, 병합 통지, 양도 도착·수락·거절·철회·만료·돌려주기, 코드 `WEB_PUSH_PRIMARY_KINDS`)의 웹 푸시 작업이 보내는 순간 살아 있는 구독이 없거나(§8 '쓸 수 없음') `FAILED`(모든 구독 404·410·403)·`DEAD`·`EXPIRED`로 끝나면, 워커가 결과를 적기 전에 `NotificationIntake.smsFallback`을 원래 작업의 vars로 불러 `:SMS:fallback` 작업 하나를 만든다. 넣기가 실패하면 결과를 적지 않아 그 작업이 다음 바퀴에 다시 돌고, 중복 키가 둘째 대체를 막는다. 대체 문자는 알림톡 템플릿 없이 문자(SMS·LMS)로 나간다. 흡수 계정 통지 `MergeNoticeService`는 identity가 부르는 업무 gRPC 포트(`PEAKET_GRPC_PORT`)에도 실리고, 그 포트의 서비스 목록은 `services/core-svc/src/grpc-services.ts`가 정해 시작 때 견준다. `WALLET_OPEN_REMINDER` 예약 생산자는 아직 없다(티켓·월렛 키 등록 자료가 필요, GAT-250 꼬리).
+- **F-06-1 RECLASS 남은 몫(2026-12-04, 계획 `docs/review/plans/F-06-1.md` §12.5·§12.13, ADR-0421)**: 웹 푸시 대체 문자를 부르는 자리는 발송 워커다. 웹 푸시가 주 채널인 종류(로그인 수단 연결·해제, 병합 통지, 양도 도착·수락·거절·철회·만료·돌려주기, 코드 `WEB_PUSH_PRIMARY_KINDS`)의 웹 푸시 작업이 보내는 순간 살아 있는 구독이 없거나(§8 '쓸 수 없음') `FAILED`(모든 구독 404·410·403)·`DEAD`·`EXPIRED`로 끝나면, 워커가 결과를 적기 전에 `NotificationIntake.smsFallback`을 원래 작업의 vars로 불러 `:SMS:fallback` 작업 하나를 만든다. 넣기가 실패하면 결과를 적지 않아 그 작업이 다음 바퀴에 다시 돌고, 중복 키가 둘째 대체를 막는다. 대체 문자는 알림톡 템플릿 없이 문자(SMS·LMS)로 나간다. 흡수 계정 통지 `MergeNoticeService`는 identity가 부르는 업무 gRPC 포트(`PEAKET_GRPC_PORT`)에도 실리고, 그 포트의 서비스 목록은 `services/core-svc/src/grpc-services.ts`가 정해 시작 때 견준다. `WALLET_OPEN_REMINDER` 예약 생산자의 규칙은 §4.15가 정본이고, F-06-1 T1이 만들었다(2026-12-05, R-912).
 - **남은 것**: Amazon SES·Solapi 계정·키·발신 도메인(`notify.peaket.example`)·발신번호·카카오 채널·알림톡 템플릿 심사, SES 샌드박스 해제, Solapi 공인 IP 허용 목록, `PEAKET_VAPID_PRIVATE_KEY`·`PEAKET_VAPID_PUBLIC_KEY`(OPEN[10]), 대량 발송 조각 원장(§4.2). 흡수 계정 주소는 프로세스 메모리에만 있어 gRPC를 받은 파드와 워커 파드가 다르면 `FAILED`다(운영 전 대책은 F-06-6·소유자).
 - **F-06-6 동결 로컬 구현(2026-11-28)**: `SesMailTransport`·`SolapiSmsTransport`·`ProviderEventsController`/`ProviderEvents`·`domain/provider-webhook.ts`·`redactProviderText`·설정 fail-closed·`Retry-After`·광고 밤 경계를 넣었다. staging·prod는 `PEAKET_NOTIFY_MAIL_PROVIDER`·`PEAKET_NOTIFY_SMS_PROVIDER`·`PEAKET_NOTIFY_ALIMTALK_PROVIDER`와 SES·Solapi·VAPID 필수 값이 없으면 `listen()` 전에 실패한다. `NODE_ENV=production`도 운영이다. 대행사 웹훅은 `POST /internal/v1/notify/provider-events/ses`(SNS 서명·토픽·인증서·timestamp)와 `/sms`(base64url 바이트 키 HMAC)이고, 받으면 202, 서명 불일치 401, 그 밖 거절 403이다. 지표는 `notify_provider_events_total{provider,kind,result}`·`notify_provider_webhook_rejected_total{provider,reason}`·`notify_suppressed_total{reason}`이다. **실제 SES·Solapi·VAPID 운영 키와 대행사 발송은 미실행**이고, 알림톡 worker 연결도 템플릿 심사 전이라 미실행이다.
 
@@ -718,6 +718,21 @@ docs/design/d5 §9.1의 '문의 답변·진행 경과'(거래·안전, 문의한
 - **실패**: 기록은 이미 저장됐다. 알림 적재가 실패하면 gRPC가 INTERNAL로 답해 ops가 같은 `request_id`로 다시 보내고, 중복 키가 두 번째 알림을 거른다. 그래서 기록과 알림 사이에 프로세스가 죽어도 다음 재시도에서 알림이 한 번 적힌다(작은 틈은 남는다).
 - **문안**: 답변은 제목 '문의에 답변이 등록되었습니다', 본문 '접수 번호 {number}. 피켓 고객센터가 답변을 남겼습니다. 문의 상세에서 확인해 주세요.'다. 진행 경과는 제목 '문의 진행 경과가 등록되었습니다', 본문의 '답변을'이 '진행 경과를'로 바뀐다. 링크는 그 문의 상세(`/help/inquiries/{inquiryId}`)다.
 - **자동 닫기와의 관계**: 답변 뒤 14일 [가정] 동안 추가 문의가 없으면 support의 주기 작업이 문의를 닫는다(docs/data.md `inquiry.closed_at`). 닫힘은 새 알림을 보내지 않는다.
+
+### 4.15 월렛 열기 안내 예약 생산자(추천 적용 2026-12-05, F-06-1 T1, GAT-250)
+
+docs/design/d5 §9.1의 '공연 전날·당일 아침 월렛 열기, 입장 24시간 전 키 미등록' 줄을 미리 잡아 두는 생산자다. 지금까지 알림 종류·문자 허용·인테이크·워커만 있고, 작업을 미리 만드는 쪽이 없었다.
+
+- **생산자**: core-svc notify의 `WalletOpenReminderProducer`. 5분 [가정]마다 돌아 `now..now+28시간` 안에 시작하는 회차를 core `event`에서 읽고, ticket-svc `TicketService.ListWalletReminderCandidates`로 그 회차의 현재 보유자·키 등록을 받아 `NotificationIntake.notice`로 작업을 적는다. `PEAKET_WALLET_REMINDER=off` 또는 ticket gRPC 주소가 없으면 켜지 않는다.
+- **일정의 정본**: core `event.starts_at`·`entry_opens_at`이다. ticket-svc `ticket.event_starts_at`은 발권 때 복사본이라 일정 계산에 쓰지 않는다.
+- **대상**: 현재 보유자(`ticket.account_id`)이고 티켓 상태가 `ISSUED`·`ACTIVE`인 표. 같은 계정·회차에 여러 장이면 슬롯마다 한 통으로 묶는다. 키 미등록 안내(`24H`)는 그 묶음에 유효한 `device_key`가 하나도 없을 때만 만든다. `TRANSFER_PENDING`·`CANCEL_REQUESTED`·`FLAGGED` 등은 넣지 않는다.
+- **시각**: docs/design/d5 §9.1의 전날·당일·24시간 전. '입장 10:00 전'은 `entry_opens_at`(없으면 `starts_at`)이 10:00 KST 전인지로 보고, 24시간 전의 기준도 `entry_opens_at`(없으면 `starts_at`)이다. 밤 경계는 d5 §9.1.1과 `isNightKst`를 쓴다. 작업에는 `next_attempt_at`으로 슬롯 시각을 적고, `expires_at`은 회차 시작이다. 슬롯이 `now - 10분`보다 이르면 건너뛴다.
+- **채널**: 이메일과 문자(SMS). 웹 푸시·알림톡은 이 슬라이스에서 만들지 않는다(Solapi 템플릿 없이도 동작하게).
+- **중복 키**: `WALLET_OPEN_REMINDER:{eventId}:{slot}:{accountId}:{channel}`, slot은 `D-1`·`DAY`·`24H`. 같은 슬롯이 다시 와도 한 번이다.
+- **보내기 직전 재확인**: 워커가 `WalletReminderGuard`로 회차 상태·시작 시각·현재 보유자·티켓 상태·키 등록(24H)을 다시 본다. 깨졌으면 보내지 않고 `EXPIRED`로 끝내며 `notify_suppressed_total{reason}`에 사유를 더한다. 연기·취소 뒤 새 일정은 생산자가 다음 바퀴에 새 작업으로 만든다.
+- **계약**: ticket-svc `TicketService.ListWalletReminderCandidates`(event_id·cursor·limit → candidates·next_cursor). 응답에 이메일·전화번호·결제자·좌석·금액을 싣지 않는다. 부르는 쪽은 core-svc만이다(proto README 호출자 허용 표).
+- **시험**: N-T19 ⑳~㉔. 실제 PostgreSQL·gRPC 왕복은 통합 CI가 본다.
+- **남는 것**: 실제 SES·Solapi 발송과 키는 F-06-6·F-06-9, 알림톡·웹 푸시는 뒤 슬라이스다.
 
 ## 5. 대기실 오픈 안내 대량 발송(추천 적용 2026-10-30)
 

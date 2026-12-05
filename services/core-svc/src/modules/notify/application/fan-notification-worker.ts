@@ -47,6 +47,7 @@ import {
   type VapidConfig,
 } from '../domain/fan-notify-ports.js';
 import type { NotificationDeliveryRecord, NotificationJob, NotificationSubscription } from '../domain/fan-notify-records.js';
+import type { WalletReminderGuard } from '../domain/wallet-reminder.js';
 import { encryptWebPush, pushTopic, pushTtlUrgency, vapidAuthorization } from '../domain/push-crypto.js';
 import { renderBookingConfirmed, resolveBookingLocale } from '../templates/booking-confirmed/index.js';
 import type { NotificationIntake } from './notification-intake.js';
@@ -77,6 +78,8 @@ export interface FanNotificationWorkerDeps {
    * (FAILED·DEAD·EXPIRED) 결과를 기록하기 전에 부른다. notify.module이 NotificationIntake를 넘긴다. 없으면 대체하지 않는다
    */
   readonly smsFallback?: Pick<NotificationIntake, 'smsFallback'>;
+  /** F-06-1-wallet 발송 직전 재확인(ADR-0438 결정 7). `WALLET_OPEN_REMINDER`에만 부른다 */
+  readonly walletReminderGuard?: WalletReminderGuard;
   readonly log?: (line: Record<string, unknown>) => void;
 }
 
@@ -162,6 +165,16 @@ export class FanNotificationWorker {
       await this.#finish(job, now, 'EXPIRED', null);
       out.expired += 1;
       return;
+    }
+    // 월렛 안내는 보내기 직전에 회차·보유자·티켓 상태·키를 다시 본다. 깨졌으면 보내지 않고 EXPIRED로 끝낸다(ADR-0438 결정 7)
+    if (job.kind === 'WALLET_OPEN_REMINDER' && this.d.walletReminderGuard) {
+      const check = await this.d.walletReminderGuard.recheck(job, now);
+      if (!check.allowed) {
+        await this.#finish(job, now, 'EXPIRED', null);
+        out.expired += 1;
+        this.d.signals?.suppressed(`wallet-${check.reason}`);
+        return;
+      }
     }
     // 광고는 보내는 순간이 21:00~08:00 KST면 어느 채널로도 보내지 않는다. 다음 낮으로 미루지 않는다(notify §7.3)
     if (job.kind === 'AD' && !isAdSendAllowed(job.kind, now.getTime())) {
