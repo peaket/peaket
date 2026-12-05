@@ -949,6 +949,7 @@
 | R-898 | 수사기관 자료 추출이 서버·시험으로는 이어졌지만 실제 서비스를 띄운 화면에서 승인부터 제출 기록까지 본 적이 없었다 | tools/web-checks/console-commands(stage-extract·stage·extract-actual.spec·accounts·README), tools/web-checks/playwright.console-extract.config.mjs, docs/review/browser-check/F-03-8, docs/BUILD_ORDER.md(F-03-8 행·OPS-400 꼬리), docs/release/v1-scope.md | 시험 먼저 고정한 Playwright로 추출 무대에서 확인하고 F-03-8을 완료로 | 통과 |
 | R-899 | develop CI security-scan secrets·tools-check D-T42가 빨갛고 Squawk 기존 지적이 새 푸시를 막을 수 있다 | tools/ci/gitleaks.toml, deploy/gateways/*.routes.yaml, tools/ci/squawk-exceptions.json | 값 꼴 허용·생성기 다시 만들기·기준선 예외(소유자 결정 ⑤) | 통과 |
 | R-900 | develop node 잡 core 통합이 낡은 반환 기대값(shop-notify)과 CI 시간 한도(image-worker D-T35 ④)로 빨갛다 | services/core-svc/test-int/shop-notify.int.test.ts, image-worker.int.test.ts | 단언을 실행기 결과로, 시험별 한도 | 통과 |
+| R-901 | C-T60 점검 보고 요약이 제품에 없고 맡을 행도 없어 OPS-400·OPS-390이 닫히지 않았다 | docs/BUILD_ORDER.md(F-03-9 행·F-03-7·OPS-390·OPS-400), docs/release/v1-scope.md·json, tools/ci/release-scope.mjs, docs/api/openapi.yaml·생성물·게이트웨이 라우트, services/ops-svc(compliance 요약), apps/console-host(SCR-032 요약 칸), 정본 넷 | 소유자 결정대로 새 행을 시험 먼저 넣고 서버·화면을 만들어 통합·데모 무대로 확인한 뒤 두 단계 줄을 체크 | 통과 |
 
 ## 4. 숫자 일치표
 
