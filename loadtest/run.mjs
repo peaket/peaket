@@ -41,7 +41,7 @@ import { pollStages } from './lib/model.mjs';
 import { seatCount } from './lib/seats.mjs';
 import { accountRef, pidOf, sidOf } from './lib/users.mjs';
 import { DEFAULTS, SCENARIOS, UsageError, V1_ENTRY_SCENARIO, V1_SCENARIOS, parseArgs } from './runner/args.mjs';
-import { spearman } from './runner/ordering.mjs';
+import { alignOrderingOpen, mergeTokenRows, spearman, tokenPassPlan } from './runner/ordering.mjs';
 import { assertLocalConfig, compareExperiment, experimentFor, manifestNotes, renderComparison } from './runner/split-compare.mjs';
 import { F0812_PRIOR_MEASUREMENTS, F0812_SCENARIOS, F0812_STOP_RULES, F0812_WINDOWS, judgeLocalScenario } from './runner/gameday-local.mjs';
 import { F0813_PRIOR_MEASUREMENTS, F0813_RESTORE_DRILLS, F0813_SCENARIOS, F0813_STOP_RULES, F0813_WINDOWS, judgeG18Steps, judgeRecoveryScenario } from './runner/gameday-recovery.mjs';
@@ -2922,6 +2922,13 @@ const ORDERING_CELL_FLAGS = Object.freeze({
 });
 /** Q-T23의 동시 도착 구간 N(ADR-0041 기본 2초 [가정], 정본 queue-admission Q-T23) */
 const ORDERING_BATCH_WINDOW_MS = 2000;
+/** drand quicknet 공개 값(정본 packages/shuffle/src/index.ts). 측정 T=0의 라운드 여유를 고르는 데만 쓴다 */
+const ORDERING_DRAND = Object.freeze({ genesisMs: 1_692_803_367_000, periodMs: 3_000, minDelayMs: 3_000 });
+/** 100k 루트 공시 실측 3.9초 + 1.1초 여유 [가정, F-08-4-t1 계획]. 제품의 비콘 최소 지연은 바꾸지 않는다 */
+const ORDERING_ROOT_BUDGET_MS = 5_000;
+/** 토큰 생성 회차 상한과 2회차부터의 속도 상한(F-08-4-t1). 500/s는 측정에서 99,994/100,000까지 왔다 */
+const ORDERING_TOKEN_ATTEMPTS = 4;
+const ORDERING_TOKEN_RETRY_RATE = 500;
 
 /**
  * 회차 일정 사본(q:{event:E}:cfg)의 lobbyShuffle·openBatch를 바꾼다(seed-cli는 K1 모양으로 연다).
@@ -3006,16 +3013,36 @@ try {
  * 토큰을 파일로 떼어 낸다(2026-11-24 리허설 고침). 만든 수가 필요한 수보다 적으면 시작하지 않는다.
  */
 async function prepareOrderingTokens({ pod, hostDir, eventId, need, start, rate, runTag, outDir }) {
-  const env = { EVENT_ID: eventId, TOKENS_TOTAL: need, TOKENS_START: start, TOKENS_RATE: rate, RUN_TAG: runTag };
-  putNodeFile(hostDir, 'token.env', `${Object.entries(env).map(([k, v]) => `${k}=${v}`).join('\n')}\n`);
-  const timeout = Math.max(300_000, Math.ceil(need / Math.max(1, rate)) * 4000 + 300_000);
-  await kc(
-    ['-n', NS, 'exec', pod, '--', 'sh', '-c', 'cd /work && set -a && . ./token.env && set +a && rm -f out/prep.ndjson out/prep-k6.log && k6 run --quiet --no-usage-report --log-format=raw --console-output=out/prep.ndjson loadtest/scenarios/v1-entry-tokens.js > out/prep-k6.log 2>&1'],
-    { timeout },
-  );
-  const count = Number(onNode(['sh', '-c', `grep -c '"token"' ${hostDir}/out/prep.ndjson 2>/dev/null || true`], { stdio: ['ignore', 'pipe', 'ignore'] }).trim() || '0');
-  if (!Number.isSafeInteger(count) || count < need) throw new Error(`사전 검증 토큰이 모자란다: ${count} < ${need}(token.env·out/prep-k6.log를 본다)`);
-  const prep = { need, made: count, rate, path: '/work/out/prep.ndjson' };
+  onNode(['rm', '-f', `${hostDir}/out/prep.ndjson`]);
+  let rows = new Map();
+  const attempts = [];
+  for (let attempt = 0; attempt < ORDERING_TOKEN_ATTEMPTS; attempt++) {
+    const plan = tokenPassPlan({ need, made: rows.size, start, rate, attempt, retryRate: ORDERING_TOKEN_RETRY_RATE });
+    if (plan === null) break;
+    const file = `out/prep-${attempt}.ndjson`;
+    const log = `out/prep-k6-${attempt}.log`;
+    const env = { EVENT_ID: eventId, TOKENS_TOTAL: plan.total, TOKENS_START: plan.start, TOKENS_RATE: plan.rate, RUN_TAG: runTag };
+    putNodeFile(hostDir, 'token.env', `${Object.entries(env).map(([k, v]) => `${k}=${v}`).join('\n')}\n`);
+    const timeout = Math.max(120_000, Math.ceil(plan.total / Math.max(1, plan.rate)) * 4000 + 300_000);
+    await kc(
+      ['-n', NS, 'exec', pod, '--', 'sh', '-c', `cd /work && set -a && . ./token.env && set +a && rm -f ${file} ${log} && k6 run --quiet --no-usage-report --log-format=raw --console-output=${file} loadtest/scenarios/v1-entry-tokens.js > ${log} 2>&1`],
+      { timeout },
+    );
+    const text = onNode(['sh', '-c', `cat ${hostDir}/${file} 2>/dev/null || true`], { stdio: ['ignore', 'pipe', 'ignore'] });
+    rows = mergeTokenRows(rows, text);
+    attempts.push({ attempt, ...plan, made: rows.size });
+    if (rows.size >= need) break;
+  }
+  if (rows.size < need) {
+    const detail = attempts.map((a) => `#${a.attempt + 1} ${a.made}/${need} (${a.rate}/s)`).join(', ');
+    throw new Error(`사전 검증 토큰이 모자란다: ${rows.size} < ${need} (${detail}; token.env·out/prep-k6-*.log를 본다)`);
+  }
+  const lines = [...rows.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([i, token]) => JSON.stringify({ i, token }))
+    .join('\n');
+  putNodeFile(hostDir, 'out/prep.ndjson', `${lines}\n`);
+  const prep = { need, made: rows.size, rate, attempts, path: '/work/out/prep.ndjson' };
   writeFileSync(join(outDir, 'prep.json'), JSON.stringify(prep, null, 2));
   return prep;
 }
@@ -3155,8 +3182,13 @@ async function runOrdering(a, runTag) {
     for (const p of pods) await waitPodReady(p);
     const prep = await prepareOrderingTokens({ pod: pods[0], hostDir, eventId, need: needTokens, start: tokenStart, rate: a.tokenRate, runTag, outDir });
 
-    // 토큰을 만든 뒤에 최종 오픈 시각을 정한다(로비 참가는 오픈 전이어야 하고, 토큰은 15분 안에 쓴다)
-    const opensAtMs = Date.now() + 40_000 + prepS * 1000 + a.warmS * 1000;
+    // 토큰을 만든 뒤에 최종 오픈 시각을 정한다(로비 참가는 오픈 전이어야 하고, 토큰은 15분 안에 쓴다).
+    // 10만 루트 공시(3.9초)가 drand 라운드보다 늦어 late_root로 멈추지 않게, 라운드 여유가 5초 이상인 가장 이른 시각을 고른다
+    const opensAtMs = alignOrderingOpen({
+      earliestMs: Date.now() + 40_000 + prepS * 1000 + a.warmS * 1000,
+      ...ORDERING_DRAND,
+      minGapMs: ORDERING_ROOT_BUDGET_MS,
+    });
     const started = await bundleSeed(['open', JSON.stringify({ eventId, opensAtMs, startsAtMs: opensAtMs + 25 * 3600_000, seatCount: 1000, batchWindowMs: ORDERING_BATCH_WINDOW_MS, layoutVersion: 1 })]);
     await setEventOrdering(eventId, a.cell);
     await sleep(1600);
