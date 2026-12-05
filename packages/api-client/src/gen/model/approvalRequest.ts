@@ -65,6 +65,12 @@ export interface ApprovalRequest {
   /** 부른 계정이 지금 승인·반려할 수 있는지(요청자 제외). 서버가 판정한다 */
   canApprove?: boolean;
   /**
+     * PAYOUT_BATCH에만. 정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 payment-svc가 계산하고 승인·실행 직전에 다시 대조한다. 다른 종류는 null이거나 없다.
+     * @nullable
+     * @pattern ^[0-9a-f]{64}$
+     */
+  payeeDigest?: string | null;
+  /**
      * CONTRACT_TERMS_CHANGE에만. 지금 값과 바꿀 값. 다른 종류는 null이다
      * @nullable
      */
