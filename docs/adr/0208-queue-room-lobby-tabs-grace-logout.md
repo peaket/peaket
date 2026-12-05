@@ -1,6 +1,6 @@
 # ADR-0208: 대기실 로비 경로·여러 탭·차례 도래 유예·로그아웃을 잇는 데 필요한 빈칸을 채운다
 
-- **상태**: 채택(2026-11-05, 추천 적용). BUILD_ORDER HOT-341 ①.
+- **상태**: 채택(2026-11-05, 추천 적용). BUILD_ORDER HOT-341 ①. 2026-12-05([ADR-0437](0437-lobby-and-seat-screen-read-queue-file-segment0-banner.md) 결정 1·3): 결정 8의 로비 ⑤ 운영 공지(대기 상태 파일 구간 0의 `banner`)와 비상 처리 공지(셔플 검증 정보의 `lobby.emergency`) 출처를 정해 로비 화면에 이었다.
 - **관련**: [docs/frontend.md](../frontend.md) §3.4 대기실 상태표·§3.12 저장소·§4.2.1 로비 호출·§4.7 탭 메시지·§5.1 '여러 탭'·§5.14.4 로그아웃 정리, [docs/features/queue-admission.md](../features/queue-admission.md) §2·§6, [docs/api/openapi.yaml](../api/openapi.yaml) `/v1/queues/{eventId}/lobby-participants`·`shuffle-results`, ADR-0058, ADR-0060, ADR-0110, ADR-0207
 - **관련 ID**: SCR-007, SCR-008, FE-T6, FE-T42, Q-T10
 

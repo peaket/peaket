@@ -11,7 +11,7 @@ export const settingChangedValueEightOneInMax = 10000;
 
 export const SettingChanged = zod.object({
   "commandId": zod.string(),
-  "key": zod.enum(['BOT_LEVEL', 'LOG_LEVEL', 'FEATURE_FLAG', 'DEGRADED_MODE', 'LOBBY_BANNER', 'PG_ASSIGNMENT', 'AUTOMATION_STOP', 'LOG_SAMPLING']).describe('FEATURE_FLAG는 비핵심 기능 끄기(명령 9), AUTOMATION_STOP은 쓰지 않는다(명령 11은 제어 gRPC로만 admission-ctrl에 보내고 이 토픽으로는 보내지 않는다, docs/features/control-tower.md §3·§5, ADR-0103 결정 1, 2026-10-29 바로잡음. 지난 판과 맞추려고 기호만 남긴다). PG_ASSIGNMENT는 회차 결제사 지정(명령 12). 결제사 전환은 DEGRADED_MODE의 PAYMENT_PG_FALLBACK 값(ADR-0044). LOG_SAMPLING은 온세일 구간의 정상 로그 줄 표본 비율이다(운영 명령이 아니라 ops-svc의 자동 조치, 범위 PLATFORM, 추천 적용 2026-11-22, ADR-0334 결정 1)'),
+  "key": zod.enum(['BOT_LEVEL', 'LOG_LEVEL', 'FEATURE_FLAG', 'DEGRADED_MODE', 'LOBBY_BANNER', 'PG_ASSIGNMENT', 'AUTOMATION_STOP', 'LOG_SAMPLING']).describe('FEATURE_FLAG는 비핵심 기능 끄기(명령 9), LOBBY_BANNER도 쓰지 않는다(명령 7의 purchase-svc 몫은 없다, 좌석 선택 화면은 대기 상태 파일 구간 0을 읽는다, ADR-0437, 기호만 남긴다), AUTOMATION_STOP은 쓰지 않는다(명령 11은 제어 gRPC로만 admission-ctrl에 보내고 이 토픽으로는 보내지 않는다, docs/features/control-tower.md §3·§5, ADR-0103 결정 1, 2026-10-29 바로잡음. 지난 판과 맞추려고 기호만 남긴다). PG_ASSIGNMENT는 회차 결제사 지정(명령 12). 결제사 전환은 DEGRADED_MODE의 PAYMENT_PG_FALLBACK 값(ADR-0044). LOG_SAMPLING은 온세일 구간의 정상 로그 줄 표본 비율이다(운영 명령이 아니라 ops-svc의 자동 조치, 범위 PLATFORM, 추천 적용 2026-11-22, ADR-0334 결정 1)'),
   "scope": zod.string().describe('PLATFORM 또는 회차 ID. 결제사 지정·전환은 회차 단위(결제사 지정은 회차 칸, ADR-0093 결정 2)'),
   "value": zod.union([zod.object({
   "level": zod.enum(['RELAXED', 'STANDARD', 'AGGRESSIVE']),
@@ -24,7 +24,7 @@ export const SettingChanged = zod.object({
   "enabled": zod.boolean()
 }).describe('DEGRADED_MODE(명령 6). 결제사 전환은 대상 PAYMENT_PG_FALLBACK'),zod.object({
   "templateId": zod.string()
-}).describe('LOBBY_BANNER(명령 7). 미리 승인한 문구 템플릿만'),zod.object({
+}).describe('LOBBY_BANNER(명령 7). 쓰지 않는다: 명령 7은 제어 gRPC로 queue-svc에만 보내고, 좌석 선택 화면도 대기 상태 파일 구간 0의 banner를 읽는다(소유자 결정 2026-12-05, ADR-0437). 지난 판과 맞추려고 기호만 남긴다. 미리 승인한 문구 템플릿만'),zod.object({
   "primaryPg": zod.enum(['TOSS', 'PORTONE']),
   "fallbackPg": zod.union([zod.literal('TOSS'),zod.literal('PORTONE'),zod.literal(null)]).nullish()
 }).describe('PG_ASSIGNMENT(명령 12). 회차의 기본 결제사와 대체 결제사'),zod.object({

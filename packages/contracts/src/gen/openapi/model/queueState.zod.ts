@@ -33,7 +33,7 @@ export const QueueState = zod.object({
   "removedUpToServing": zod.int().optional(),
   "removedBeforeSegment": zod.int().optional(),
   "removedBitmap": zod.string().optional().describe('base64 125바이트. k번째 비트(0부터, 바이트 안에서는 높은 비트부터)가 이 구간의 번호 s×1,000+1+k이고, 켜져 있으면 빠진 번호(장애 전환 때 건너뛴 구간 포함, 추천 적용 2026-11-03)'),
-  "banner": zod.string().optional(),
+  "banner": zod.string().optional().describe('관제 명령 7의 운영 공지(승인 템플릿의 ko 문구, ADR-0424). 회차 공지, 없으면 전체 범위 공지이고 모든 구간에 같다. 없으면 공지가 없다. 대기 화면뿐 아니라 로비(셔플 전 참가자, SCR-007 ⑤)와 좌석 선택 화면(SCR-010)도 구간 0 파일의 이 칸을 읽는다(소유자 결정 2026-12-05, ADR-0437). 화면은 글자로만 그린다'),
   "generatedAtMs": zod.int().optional().describe('파일을 만든 서버 시각(유닉스 밀리초). 생성은 매초 경계에 한다(추천 적용 2026-10-28, ADR-0110)'),
   "servingSteps": zod.array(zod.array(zod.int()).min(queueStateServingStepsItemMin).max(queueStateServingStepsItemMax)).optional().describe('입장 임박 구간 파일에만. 최근 5초 [가정]의 serving 전진 기록([전진 시각(유닉스 밀리초), 그때의 serving]). 브라우저는 serving이 내 번호를 넘은 전진의 시각으로 차례 반영 지연(queue_reflect_ms, NFR-002)을 잰다(ADR-0110)'),
   "pollHintMs": zod.int().min(queueStatePollHintMsMin).optional().describe('다음 폴링까지의 최소 간격(밀리초). 정상 때 0(브라우저가 거리별 주기를 쓴다). 상태 조회 Degraded 때 queue-svc 파일 생성 작업과 S3 사본이 같은 값(그 구간 거리별 주기의 2배)을 싣는다. S3 객체로는 Retry-After 헤더를 줄 수 없어 본문에 둔다. 브라우저는 max(거리별 주기, 이 값)을 하한으로 위쪽으로만 0~20% 지터를 더한다. 이 값이 응답 헤더보다 늘 앞선다(추천 적용 2026-10-28, 기술 검토 중간-032·038)')

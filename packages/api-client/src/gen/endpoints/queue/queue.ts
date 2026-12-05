@@ -687,7 +687,7 @@ export const getGetQueueSegmentStateUrl = (eventId: string,
 }
 
 /**
- * FR-007, POL-007. NFR-002. 같은 구간 1,000명이 같은 파일. 매진 시 saleStatus=SOLD_OUT으로 폴링 중단(POL-015). 입장 임박 구간(그 구간의 첫 번호까지 예상 대기 60초 이내) 파일은 Expires = 생성 시각 + 1초, Cache-Control: public(max-age·stale-while-revalidate 없음)으로 내고, 그 밖 구간은 max-age=1, stale-while-revalidate=2다. 브라우저는 cache: no-store로 묻는다. 캐시 응답의 Date는 노출하지 않는다(Access-Control-Expose-Headers: Retry-After, 추천 적용 2026-10-28, ADR-0110)
+ * FR-007, POL-007. NFR-002. 같은 구간 1,000명이 같은 파일. 매진 시 saleStatus=SOLD_OUT으로 폴링 중단(POL-015). 입장 임박 구간(그 구간의 첫 번호까지 예상 대기 60초 이내) 파일은 Expires = 생성 시각 + 1초, Cache-Control: public(max-age·stale-while-revalidate 없음)으로 내고, 그 밖 구간은 max-age=1, stale-while-revalidate=2다. 브라우저는 cache: no-store로 묻는다. 캐시 응답의 Date는 노출하지 않는다(Access-Control-Expose-Headers: Retry-After, 추천 적용 2026-10-28, ADR-0110). 순번이 없는 로비(셔플 전 참가자)·좌석 선택 화면·공연 상세는 구간 0 파일을 읽는다(ADR-0272 결정 1, ADR-0437)
  * @summary 구간별 대기 상태 파일(인증 없음, 쿠키 없음, CDN 1초 캐시. 입장 임박 구간은 다음 생성 시각까지)
  */
 export const getQueueSegmentState = async (eventId: string,
