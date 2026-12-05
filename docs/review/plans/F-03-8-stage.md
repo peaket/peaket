@@ -256,6 +256,10 @@
 - TR-03(참고): '그 밖 오류 → INTERNAL'과 다음 주기 뒤 중복 없음은 단위 시험 몫 — 결과 문서 '남은 것'에 적는다.
 - TR-04(참고): Playwright 트레이스가 무대 계정 재인증 본문을 담을 수 있다 — `reports/`·`test-results/`는 커밋하지 않는다.
 
+### 시험 리뷰 다시 보기(claude-console-F-03-8-stage-test-review, 기준 `184a3cc1a`)
+
+**판정: 통과 — 시험 고정 유지.** TI-01: `t1out`은 기간 밖 시각·T1 계정을 그대로 두고 회차만 새로 — POSTS 추출은 계정·기간으로 거르므로 기간 밖 카나리아 뜻이 그대로이고 T2-2 음성 목록에 남아 있다. 픽스처 확인은 후기 ID 셈(3)으로 더 정확해졌다. TI-02: 등록 양식 select 셋만 combobox 역할로 바뀌고 뒤 단언(POST 0, alert 글, 422, 거부 감사 +1)은 그대로. 약해진 단언 없음.
+
 ## 시험 결과
 
 구현 담당(2026-12-05, 바탕 HEAD `9f0acfebf`, 서비스·콘솔 코드와 고정된 시험·설정 손대지 않음). 새 `tools/web-checks/console-commands/stage-extract.mjs`(플래그 조합 검사, ClickHouse 표·사용자(비밀번호 자리 다섯 모두 바꿈, 남으면 멈춤)·`al_authority_reader` 읽기 확인, moto 버킷·KMS 키·이 무대 버킷만 서명 없는 객체 읽기 정책, purchase gRPC 포트와 열림 확인, ops 추출 값 아홉(설정 여섯 + AWS 흉내 셋), `opsMissing` 읽기, 탐침, core 멈춤·살림, 정리), `stage.mjs`는 켜기 값·얹기(ops 값은 데모 다음)·`extract` 상태 칸(꺼져도 `EXTRACT_OFF`)·끝점·`startCore`를 `spawnCore`로 나눔·정리 몇 줄, README '추출 무대' 절. 결과 문서 `docs/review/browser-check/F-03-8/actual-server-extract.md`.
@@ -278,3 +282,4 @@
 | test | claude-console-F-03-8-stage-test | claude-opus-5-5 | 2026-12-05T09:34+09:00 | 2026-12-05T12:47+09:00 |
 | review | claude-console-F-03-8-stage-test-review | claude-sonnet-5-5 | 2026-12-05T11:53+09:00 | 2026-12-05T11:55+09:00 |
 | impl | claude-console-F-03-8-stage-impl | claude-opus-5-5 | 2026-12-05T11:55+09:00 | 2026-12-05T12:44+09:00 |
+| review | claude-console-F-03-8-stage-test-review | claude-sonnet-5-5 | 2026-12-05T12:47+09:00 | 2026-12-05T12:46+09:00 |
