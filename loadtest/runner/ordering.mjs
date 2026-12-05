@@ -50,6 +50,66 @@ const VALUE_FLAGS = new Set([
 ]);
 
 /**
+ * 측정 회차의 T=0를 drand 라운드 경계 뒤로 옮겨 루트 공시 여유를 남긴다(F-08-4-t1).
+ * 100k 루트 공시가 3.9초 걸린 측정(F-08-4-ordering §0)에서 T=0가 경계 바로 앞이면 `late_root`로 멈췄다.
+ * 제품의 `drandRoundAfter`와 같은 식으로 라운드 시각을 구하고, `earliestMs` 이상에서 여유가 가장 이른 시각을 고른다.
+ * drand 값은 부르는 쪽이 정본(packages/shuffle/src/index.ts)에서 넘긴다. 이 함수는 값을 복사해 두지 않는다.
+ */
+export function alignOrderingOpen({ earliestMs, genesisMs, periodMs, minDelayMs, minGapMs }) {
+  for (const [name, value] of Object.entries({ earliestMs, genesisMs, periodMs, minDelayMs, minGapMs })) {
+    if (!Number.isSafeInteger(value)) throw new Error(`${name}은(는) 안전한 정수여야 한다: ${value}`);
+  }
+  if (periodMs <= 0 || minDelayMs < 0 || minGapMs <= 0) throw new Error('drand 주기·지연·여유는 0보다 커야 한다');
+  const roundTimeAt = (atMs) => {
+    const round = Math.ceil((atMs + minDelayMs - genesisMs) / periodMs) + 1;
+    return genesisMs + (round - 1) * periodMs;
+  };
+  for (let t = earliestMs; t < earliestMs + periodMs + minDelayMs; t++) {
+    if (roundTimeAt(t) - t >= minGapMs) return t;
+  }
+  throw new Error(`drand 라운드 여유 ${minGapMs}ms를 한 주기 안에서 만들 수 없다`);
+}
+
+/**
+ * 사전 검증 토큰 생성 회차 하나의 계획(F-08-4-t1). 1회차는 요청 속도, 2회차부터는 낮은 속도 상한을 쓴다.
+ * 회차마다 `need`만큼 시작 번호를 띄워 같은 사람 번호를 다시 만들지 않는다. 이미 채웠으면 null.
+ */
+export function tokenPassPlan({ need, made, start, rate, attempt, retryRate = 500 }) {
+  for (const [name, value] of Object.entries({ need, made, start, rate, attempt, retryRate })) {
+    if (!Number.isSafeInteger(value) || value < 0) throw new Error(`${name}은(는) 0 이상의 안전한 정수여야 한다: ${value}`);
+  }
+  if (need <= 0 || rate <= 0) throw new Error('토큰 need·rate는 0보다 커야 한다');
+  if (made >= need) return null;
+  const remaining = need - made;
+  const passRate = Math.max(1, Math.min(attempt === 0 ? rate : Math.min(rate, retryRate), remaining));
+  return { start: start + attempt * need, total: remaining, rate: passRate };
+}
+
+/** 토큰 파일 한 덩어리에서 `{i, token}` 줄만 읽는다. 같은 사람 번호는 첫 값이 이긴다(F-08-4-t1). */
+export function tokenRows(text) {
+  const rows = new Map();
+  for (const line of String(text ?? '').split(/\r?\n/)) {
+    if (!line.startsWith('{')) continue;
+    let row;
+    try {
+      row = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!row || typeof row.token !== 'string' || row.token.length === 0 || !Number.isSafeInteger(row.i) || row.i < 0) continue;
+    if (!rows.has(row.i)) rows.set(row.i, row.token);
+  }
+  return rows;
+}
+
+/** 토큰 생성 회차를 사람 번호로 합친다. 이미 있는 사람 번호는 나중 값이 이기지 않는다(F-08-4-t1). */
+export function mergeTokenRows(previous, text) {
+  const out = new Map(previous instanceof Map ? previous : []);
+  for (const [i, token] of tokenRows(text)) if (!out.has(i)) out.set(i, token);
+  return out;
+}
+
+/**
  * `node loadtest/runner/ordering.mjs`의 인자를 읽는다.
  * 시험 계획 §9의 공개 인자: --users, --cells, --out, --baseline, --bot-rate,
  * --batch-window-ms, --warm, --main, --record, --run-id-prefix.
