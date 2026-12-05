@@ -257,7 +257,13 @@
 
 ## 시험 결과
 
-(구현 담당이 채운다)
+구현 담당(2026-12-05, 바탕 HEAD `9f0acfebf`, 서비스·콘솔 코드와 고정된 시험·설정 손대지 않음). 새 `tools/web-checks/console-commands/stage-extract.mjs`(플래그 조합 검사, ClickHouse 표·사용자(비밀번호 자리 다섯 모두 바꿈, 남으면 멈춤)·`al_authority_reader` 읽기 확인, moto 버킷·KMS 키·이 무대 버킷만 서명 없는 객체 읽기 정책, purchase gRPC 포트와 열림 확인, ops 추출 값 아홉(설정 여섯 + AWS 흉내 셋), `opsMissing` 읽기, 탐침, core 멈춤·살림, 정리), `stage.mjs`는 켜기 값·얹기(ops 값은 데모 다음)·`extract` 상태 칸(꺼져도 `EXTRACT_OFF`)·끝점·`startCore`를 `spawnCore`로 나눔·정리 몇 줄, README '추출 무대' 절. 결과 문서 `docs/review/browser-check/F-03-8/actual-server-extract.md`.
+
+- **무대 시험(고정된 시험 그대로, Docker 잠금 `wave-console-F-03-8-stage-impl`, 두 번 같은 결과, 마지막 12:25~12:30)**: `pnpm run console-extract` → **2 통과(T2-6 C-T77 ①·데드라인, Chromium)·5 실패(Chromium 넷·Firefox 하나)·3 실행 안 됨**(그 밖 10은 엔진 몫 건너뜀). 실패 다섯(T2-1·T2-4·T2-5 ①②, Firefox T2-7)은 모두 시험 픽스처 `seedSubjects`의 core `review` 넣기에서 멈췄다 — **시험 이의 TI-01(Fix-By: test, 높음)**: T1의 후기 둘(`t1`·`t1out`)을 같은 회차에 넣어 부분 유일 색인 `review_event_account_uq (event_id, account_id)`(`services/core-svc/migrations/0013_review.sql` 24행)에 걸린다. T2-2·T2-3 둘은 serial 앞 실패로 실행 안 됨. **시험 이의 TI-02(Fix-By: test, 중간)**: T2-5 ①의 `getByLabel('등록 종류'·'기관 종류'·'자료 종류', { exact: true })`가 `<label>`이 `<select>`를 품은 꼴이라 찾지 못해 시험 한도를 넘는다(다른 시험처럼 `getByRole('combobox', { name, exact: true })`면 지난다).
+- **덧확인(일회용 사본, 저장소에 남기지 않음, 통과로 세지 않음)**: TI-01만 고친 사본 → T2-1이 moto 객체 서명 없는 GET 403에서 멈춤(moto는 객체를 버킷 정책이 허락할 때만 서명 없이 준다) → 무대에 이 버킷만의 객체 읽기 정책을 더함 → 다시 돌려 **Chromium 8/9·Firefox 1/1**(T2-5 ①만 TI-02로 실패, 11.0분, T2-4 3.8분) → TI-02도 고친 사본으로 T2-5 ①만 돌려 통과(1.3분). 그래서 두 이의를 고치면 Chromium 9·Firefox 1이 이 무대에서 선다는 증거다. 사본·결과·갈무리는 임시 자리에서 지웠다.
+- **제품 결함**: 드러난 것 없음. H-1~H-4(원천 넷의 운영 시작 파일 조립·토큰·core 업무 포트·데드라인)는 고정된 시험 T2-6 둘이 직접 통과했고, H-5~H-8은 사본 실행에서만 섰다.
+- **갈무리**: 고정된 시험이 픽스처에서 멈춰 넷 모두 생기지 않았다. 앞 묶음 그림은 다시 찍히지 않았다.
+- **회귀·검사**: 추출을 켜지 않은 무대 `pnpm run console-commands` **5/5 통과**(3.7분). 데모 콘솔 빌드 뒤 `pnpm run console-demo` **6/6 통과**(1.6분, 이때 앞 묶음 F-03-7 그림 넷 `scr032-access-self-demo-*`가 다시 찍혔다 — 되돌리지 않고 알린다), 끝에 운영 콘솔 빌드로 되돌렸다. 서비스 빌드 turbo 14/14, `node --check`·`pnpm exec eslint`(stage.mjs·stage-extract.mjs) 통과, `tools/web-checks`에서 `pnpm test` 165 통과(`node --test console-commands/*.test.mjs` 2 포함), `python -I -X utf8 tools/doc-check/check_all.py` 오류 0, `node tools/ci/ledger.mjs --check`는 끝 코드 1(`docs/review/ledger/control-tower.md: 다시 쓴다`) — 바꾸기 전 HEAD `9f0acfebf` 그대로(`git archive` 사본에 `--root`)도 같아 이 묶음 탓이 아니고, 시험 커밋이 새 시험 이름을 더한 뒤 장부를 다시 쓰지 않은 것이다(감독 기록 커밋 몫). Docker 잠금 12:00 잡음 → 12:36 놓음, 끝에 남은 `gate-f034-*` 없음. 여유 메모리는 시작 약 9GiB, 무대 중 약 6.5GiB. `console-close`는 감독 게이트 목록에 없어 돌리지 않았다.
 
 ## 검증
 
@@ -270,3 +276,4 @@
 | plan | claude-console-F-03-8-stage-plan | claude-opus-5-5 | 2026-12-05T09:08+09:00 | 2026-12-05T09:34+09:00 |
 | test | claude-console-F-03-8-stage-test | claude-opus-5-5 | 2026-12-05T09:34+09:00 | 2026-12-05T09:52+09:00 |
 | review | claude-console-F-03-8-stage-test-review | claude-sonnet-5-5 | 2026-12-05T11:53+09:00 | 2026-12-05T11:55+09:00 |
+| impl | claude-console-F-03-8-stage-impl | claude-opus-5-5 | 2026-12-05T11:55+09:00 | 2026-12-05T12:44+09:00 |
