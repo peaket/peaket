@@ -948,6 +948,7 @@
 | R-897 | 승인 안에서 한 번 뽑기에 실패한 법정 자료 요청을 다시 뽑는 길·경보·제출 파일 열람 기록이 없었다 | services/ops-svc(jobs·compliance data-requests·documents·signals·main·app.module), deploy/platform/observability/alerts/data-request.yaml, docs/runbooks/RB-16.md, docs/features/control-tower.md | 감독 결정 R-1~R-5대로 시험 먼저(C-T78 ②③·C-T19 ①, promtool) 고정한 뒤 구현하고 통합 시험·promtool로 확인 | 통과 |
 | R-898 | 수사기관 자료 추출이 서버·시험으로는 이어졌지만 실제 서비스를 띄운 화면에서 승인부터 제출 기록까지 본 적이 없었다 | tools/web-checks/console-commands(stage-extract·stage·extract-actual.spec·accounts·README), tools/web-checks/playwright.console-extract.config.mjs, docs/review/browser-check/F-03-8, docs/BUILD_ORDER.md(F-03-8 행·OPS-400 꼬리), docs/release/v1-scope.md | 시험 먼저 고정한 Playwright로 추출 무대에서 확인하고 F-03-8을 완료로 | 통과 |
 | R-899 | develop CI security-scan secrets·tools-check D-T42가 빨갛고 Squawk 기존 지적이 새 푸시를 막을 수 있다 | tools/ci/gitleaks.toml, deploy/gateways/*.routes.yaml, tools/ci/squawk-exceptions.json | 값 꼴 허용·생성기 다시 만들기·기준선 예외(소유자 결정 ⑤) | 통과 |
+| R-900 | develop node 잡 core 통합이 낡은 반환 기대값(shop-notify)과 CI 시간 한도(image-worker D-T35 ④)로 빨갛다 | services/core-svc/test-int/shop-notify.int.test.ts, image-worker.int.test.ts | 단언을 실행기 결과로, 시험별 한도 | 통과 |
 
 ## 4. 숫자 일치표
 
