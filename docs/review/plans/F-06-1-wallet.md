@@ -411,15 +411,24 @@ core-svc 쪽 파일 이름도 고정한다: `domain/wallet-reminder.ts`(타입·
 
 ## 리뷰
 
-시험 리뷰에서 RV 번호로 채운다. 시험을 고정하기 전에 이 절을 고친다.
+`opencode-f061-wallet-review`가 시험 커밋 `a5d87eeed`를 정본·계획·ADR-0438과 대조했다(2026-12-05). 높음 0, 중간 0, 낮음 0.
+
+- ⑳은 D-1 18:00·DAY 09:00/08:00·24H 밤 당김, `nextAttemptAt`, `expiresAt`=회차 시작, 28시간 창, `now-10분` 유예 경계(정각 포함·1ms 이전 제외)를 본다. 시계·회차 디렉터리·후보 원천만 가짜다.
+- ㉑은 현재 보유자별 묶음, ISSUED·ACTIVE만, 여러 장 중 하나만 키 없음, 24H 한 통, 두 번째 바퀴 created 0·duplicate>0을 본다. 원천에 섞인 REFUNDED도 생산자가 거른다.
+- ㉒은 EMAIL·SMS 두 작업만, vars가 title·body·url뿐, 원천의 이메일·전화번호·좌석이 작업·로그로 새지 않음, 실제 워커가 대역 전송기로 한 통씩 보내는 것을 본다.
+- ㉓은 키 등록·보유자 변경·티켓 상태·회차 연기·취소를 발송 직전에 다시 보고 EXPIRED와 `notify_suppressed_total` 사유를 남기는지 본다. 같은 날짜 안의 연기(20:00→21:00)도 `expiresAt` 비교로 잡는다(계획 §15.3 보강).
+- ㉔는 회차·커서·현재 보유자·키 유무·ISSUED/ACTIVE를 그대로 넘기고 limit 1,000을 쓰며, 저장소가 개인정보를 더 실어도 응답 네 칸만 남기는지 본다.
+- 경계 가짜는 시계·후보 원천·회차 디렉터리·전송기·받는 사람 조회뿐이다. 인테이크·중복 키·메모리 저장소·워커는 진짜를 쓴다. 고정 대기·내부 업무 로직 모킹은 없다.
+- 실패 확인은 구현 전 11/11 실패(9+2)이고, 생산자·가드·후보 조회 모듈 부재를 실행 시점 오류로 확인했다. 수집 실패가 아니다.
+- 남는 빈틈: 실제 PostgreSQL·gRPC 왕복, 1,000 밖 limit 거절, 대량 회차 커서 상한은 통합 CI·후속 시험이다. 계획 §15.6의 비범위(실제 SES·Solapi·알림톡·웹 푸시)는 그대로 둔다.
 
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
-| plan | `opencode-f061-wallet-plan` | deepseek-v4.1-flash | 2026-12-05T18:20+09:00 | 2026-12-05T19:10+09:00 |
-| test | `opencode-f061-wallet-test` | deepseek-v4.1-flash | 2026-12-05T18:58+09:00 | 2026-12-05T19:12+09:00 |
-| review | `opencode-f061-wallet-review` | deepseek-v4.1-flash | 미시작 | 미시작 |
-| impl | `opencode-f061-wallet-impl` | deepseek-v4.1-flash | 미시작 | 미시작 |
+| plan | opencode-f061-wallet-plan | deepseek-v4.1-flash | 2026-12-05T18:20+09:00 | 2026-12-05T19:10+09:00 |
+| test | opencode-f061-wallet-test | deepseek-v4.1-flash | 2026-12-05T18:58+09:00 | 2026-12-05T19:12+09:00 |
+| review | opencode-f061-wallet-review | deepseek-v4.1-flash | 2026-12-05T19:12+09:00 | 2026-12-05T19:25+09:00 |
+| impl | opencode-f061-wallet-impl | deepseek-v4.1-flash | 2026-12-05T19:25+09:00 | 2026-12-05T21:00+09:00 |
 
 - 기록(`Role: record`) 줄은 두지 않는다(감독 몫). test·review·impl 줄은 그 세션이 시작·끝 시각을 채운다.
