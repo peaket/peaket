@@ -955,6 +955,7 @@
 | R-905 | CodeQL이 Solapi 웹훅 키 유도의 SHA-1을 막고 dependencies가 tar 7.5.24 높음 18건으로 빨갛다 | provider-webhook.ts·config.ts·demo-objects·notify-stage·vuln-exceptions.json·notify §4.9.3·ASVS·런북 | 소유자 결정 OPEN[60] (나)·OPEN[61] (가) | 통과 |
 | R-906 | contract-check가 v0.2.0 뒤 기록하지 않은 OpenAPI 깨짐 27건으로 빨갛다 | docs/api/breaking/openapi-ignore.txt, docs/api/guidelines.md | 소유자 승인 예외(OPEN[62] (가))·x-extensible-enum 규칙 | 통과 |
 | R-907 | F-02-5의 목표 안 남은 몫인 kind `control.settings` 압축 토픽 확인이 메모리 부족으로 미실행이었다 | docs/BUILD_ORDER.md(F-02-5 행·OPS-300 꼬리), docs/release/v1-scope.md, docs/review/measurements/F-02-5-close-kind.md, docs/review/plans/F-02-5-close.md | 전용 kind 클러스터에서 고정 시험 F025-KIND ①②를 틀린 토픽 실패 증명 뒤 2/2 통과시키고 F-02-5를 완료로, OPS-300은 F-09-8 몫이 남아 체크하지 않음 | 통과 |
+| R-908 | F-01-11의 Outbox 릴레이 밀림·리더 없음·파티션 경보가 없어 OPS-140의 Outbox 신호가 규칙으로 이어지지 않았다 | deploy/platform/observability/alerts/outbox.yaml, deploy/platform/observability/test/outbox.test.yaml, tools/ci/alert-rules.test.mjs, docs/BUILD_ORDER.md, docs/review/plans/F-01-11-outbox.md, docs/lanes/lane1-cleanup.md | 정본 §5의 임계·for·severity·kind를 규칙으로 옮기고 합성 시계열 4·정적 1 시험으로 경계를 확인, 남은 몫은 후속 슬라이스로 기록 | 통과 |
 
 ## 4. 숫자 일치표
 
