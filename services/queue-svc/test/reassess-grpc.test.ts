@@ -2,6 +2,7 @@
 // 실제 gRPC 서버·클라이언트로 네 결과 enum, INVALID_ARGUMENT, 저장소 장애 UNAVAILABLE, 예상 밖 INTERNAL을 본다.
 // 재평가 지표 queue_reassess_isolations_total{result}의 네 결과도 같은 파일에서 센다.
 // real-time: 실제 gRPC 서버·클라이언트로 enum·오류 코드를 본다(기존 priority-grant-grpc.test.ts와 같은 꼴, 계획 §6.2). F-04-21-consume
+import { readFileSync } from 'node:fs';
 import * as grpc from '@grpc/grpc-js';
 import { fakeClock, PlatformMetrics } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -117,8 +118,45 @@ describe('QueueService.IsolateWaiting [F-04-21-consume]', () => {
   });
 });
 
+describe('queue-svc 재평가 조립', () => {
+  test('F-04-21-consume AppModule.register의 reassess 메모리 갈래가 ReassessModule을 import하고 IsolateWaiting을 제공·export한다', async () => {
+    interface ProviderLike {
+      provide?: unknown;
+      useClass?: unknown;
+    }
+    interface DynModule {
+      module?: unknown;
+      imports?: unknown[];
+      providers?: (ProviderLike | unknown)[];
+      exports?: unknown[];
+    }
+
+    const appMod = need(await load<Record<string, unknown>>('../src/app.module.js'), 'app.module 모듈');
+    const reassessMod = need(await load<Record<string, unknown>>('../src/modules/reassess/reassess.module.js'), 'reassess.module 모듈');
+    const memMod = need(await load<Record<string, unknown>>('../src/modules/reassess/adapters/memory-waiting-isolation.js'), 'memory-waiting-isolation 모듈');
+    const useMod = need(await load<Record<string, unknown>>('../src/modules/reassess/application/isolate-waiting.js'), 'isolate-waiting 모듈');
+    const AppModule = member<{ register(o: unknown): DynModule }>(appMod, 'AppModule', 'app.module.ts');
+    const ReassessModule = member<{ register(o: unknown): DynModule } & object>(reassessMod, 'ReassessModule', 'reassess.module.ts');
+    const MemoryWaiting = member<new (c: unknown) => object>(memMod, 'MemoryWaitingIsolation', 'memory-waiting-isolation.ts');
+    const IsolateWaiting = member<object>(useMod, 'IsolateWaiting', 'isolate-waiting.ts');
+    expect(typeof ReassessModule.register).toBe('function');
+
+    const clock = fakeClock({ now: Date.UTC(2026, 11, 6, 3, 0, 0) });
+    const store = new MemoryWaiting(clock);
+    const reassess = ReassessModule.register({ storage: 'memory', store, clock });
+    const provider = (reassess.providers ?? []).find((p) => p === IsolateWaiting || (typeof p === 'object' && p !== null && ((p as ProviderLike).provide === IsolateWaiting || (p as ProviderLike).useClass === IsolateWaiting)));
+    expect(provider).toBeDefined();
+    expect(reassess.exports ?? []).toContain(IsolateWaiting);
+
+    // AppModule.register가 같은 메모리 갈래를 import한다(계획 §4.6)
+    const app = AppModule.register({ memory: true, reassess: { store, clock } });
+    const imports = (app.imports ?? []) as DynModule[];
+    expect(imports.some((m) => m?.module === ReassessModule)).toBe(true);
+  });
+});
+
 describe('queue-svc 재평가 지표', () => {
-  test('queue_reassess_isolations_total{result}를 센다', async () => {
+  test('queue_reassess_isolations_total{result}를 세고 start.ts가 결과·상한 로그를 잇는다', async () => {
     const mod = need(signalsMod, 'prom-reassess-signals 모듈');
     const Prom = member<new () => { register(r: unknown): void; isolation(result: string): void }>(mod, 'PromReassessSignals', 'prom-reassess-signals.ts');
     const registry = new PlatformMetrics('queue-svc').registry;
@@ -135,5 +173,18 @@ describe('queue-svc 재평가 지표', () => {
       expect(text).toContain(`queue_reassess_isolations_total{result="${label}"} 1`);
       expect(text).not.toContain(result);
     }
+
+    // RV-06: start.ts가 실제로 신호를 붙이고 결과·상한 도달을 남기는지 소스 경계로 본다
+    const src = readFileSync(new URL('../src/start.ts', import.meta.url), 'utf8');
+    const code = src
+      .split('\n')
+      .filter((l) => !l.trimStart().startsWith('//'))
+      .join('\n');
+    expect(code).toMatch(/queuePackage\(\)\.QueueService\.service/);
+    expect(code).toMatch(/isolateWaitingHandlers\(/);
+    expect(code).toMatch(/new PromReassessSignals\(/);
+    expect(code).toMatch(/reassessSignals\.register\(service\.metrics\.registry\)/);
+    expect(code).toMatch(/reassessSignals\.isolation\(/);
+    expect(code).toMatch(/queue_reassess_cap_reached/);
   });
 });

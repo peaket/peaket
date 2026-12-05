@@ -423,11 +423,11 @@ static register(
 
 ## 실패 확인
 
-- 기준 트리: `34f83b34c` + 계획 `59ad60880` + 이 시험 커밋. Docker·kind·k6는 돌리지 않았다.
-- trust-svc(단위): `corepack pnpm --filter @peaket/trust-svc test test/reassess-candidate.test.ts test/reassess-mode.test.ts test/reassess-verdict.test.ts test/reassess-consumer.test.ts` → **4파일 15시험 전부 실패**. 수집 실패는 없고 모두 단언 실패다. 까닭: `reassess-ports`·`consume-trust-candidate`·`memory-candidate-dedupe`·`reassess-mode-setting`·`reassess-consumer` 모듈이 없고, `AvroTelemetryRecorder.reassess`가 없다.
-- queue-svc(단위·Lua): `corepack pnpm --filter @peaket/queue-svc test test/reassess-cap.test.ts test/reassess-grpc.test.ts test/reassess-lua.test.ts` → **3파일 16시험 전부 실패**. 까닭: `isolate-waiting`·`memory-waiting-isolation`·`reassess`(domain)·`reassess-lua`·`prom-reassess-signals` 모듈이 없고, `queuePackage().QueueService`와 `start.ts`의 `QueueService`·`isolateWaitingHandlers` 등록이 없다.
+- 기준 트리: `34f83b34c` + 계획 `59ad60880` + 시험 `b94669ebc` + 시험 리뷰 RV-01·04·08 정본·계획 반영 `6ceb71df3` + 이 커밋. Docker·kind·k6는 돌리지 않았다.
+- trust-svc(단위): `corepack pnpm --filter @peaket/trust-svc test test/reassess-candidate.test.ts test/reassess-mode.test.ts test/reassess-verdict.test.ts test/reassess-consumer.test.ts` → **4파일 16시험 전부 실패**. 수집 실패는 없고 모두 단언 실패다. 까닭: `reassess-ports`·`consume-trust-candidate`·`memory-candidate-dedupe`·`reassess-mode-setting`·`reassess-consumer`·`prom-reassess-signals` 모듈이 없고, `AvroTelemetryRecorder.reassess`가 없다.
+- queue-svc(단위·Lua): `corepack pnpm --filter @peaket/queue-svc test test/reassess-cap.test.ts test/reassess-grpc.test.ts test/reassess-lua.test.ts` → **3파일 17시험 전부 실패**. 까닭: `isolate-waiting`·`memory-waiting-isolation`·`reassess`(domain)·`reassess-lua`·`prom-reassess-signals`·`reassess.module` 모듈이 없고, `queuePackage().QueueService`와 `start.ts`의 `QueueService`·`isolateWaitingHandlers` 등록이 없다. 새로 넣은 `AppModule.register` 메모리 갈래 시험은 `reassess.module`이 없어 단언 실패다.
 - 모듈 부재 단언: `need()`가 `expected null not to be null`로 실패했고, `AvroTelemetryRecorder.reassess`·`queuePackage().QueueService.service`는 공개 심볼 단언에서 실패했다. 파일을 못 찾아 시험 자체가 수집되지 않은 경우는 0이다.
-- 기존 회귀: queue-svc 전체 단위 **747 통과·16 실패(모두 이 시험)**; packages/platform `batch-consumer.test.ts`·`keyed-consumer.test.ts` **37 통과**. trust-svc 전체 단위는 **234 통과·15 실패(모두 이 시험)**이고, `block-list-source.test.ts` B-T9①가 서비스 원본 트리 훑기를 5초 안에 못 끝내 3회 중 1회 시간 초과로 실패했다(이 시험과 무관한 기존 간헐 실패, 나머지 2회 통과).
+- 기존 회귀: queue-svc 전체 단위 **747 통과·17 실패(모두 이 시험)**; packages/platform `batch-consumer.test.ts`·`keyed-consumer.test.ts` **37 통과**. trust-svc 전체 단위는 **234 통과·16 실패(모두 이 시험)**이고, `block-list-source.test.ts` B-T9①가 서비스 원본 트리 훑기를 5초 안에 못 끝내 간헐적으로 시간 초과한다(이 시험과 무관한 기존 실패, 재실행에서는 통과).
 - Docker 통합 둘(`services/queue-svc/test-int/reassess-isolation.int.test.ts`, `services/trust-svc/test-int/reassess-candidate.int.test.ts`)은 작성만 했고 실행하지 않았다. 필요한 것: Valkey 8.1, Kafka 3.9.2, Docker 엔진.
 
 ## 리뷰
@@ -437,6 +437,7 @@ static register(
 - **판정: 고칠 것이 있어 시험을 동결하지 않는다(2026-12-06T05:14+09:00, `opencode-f0421-consume-review`).** 기준 트리 `34f83b34c` + 계획 `59ad60880` + 시험 `b94669ebc`에서 trust-svc 4파일 15시험·queue-svc 3파일 16시험 모두 단언 실패다(수집·문법 실패 0). 실패 31건은 모두 새 모듈·공개 심볼 부재다. `pnpm --filter @peaket/trust-svc typecheck`·`pnpm --filter @peaket/queue-svc typecheck`는 0, `python tools/doc-check/check_all.py`는 오류 0(경고 13, 기존 것)이다. 전체 단위는 trust-svc 234 통과·15 실패(한 번은 기존 `block-list-source.test.ts` B-T9① 간헐 시간 초과로 233·16), queue-svc 747 통과·16 실패로 계획의 재확인과 같다.
 - **RV-01·04·08 계획/정본 고침(2026-12-06, 이 커밋)**: RV-01은 `docs/data.md` §3(키 2개·`tr:rc:`), `docs/streaming.md` §2.6·§5.5·§9, `docs/observability.md` §5·§8, `docs/features/bot-defense.md` §8·§13 B-T12에 먼저 적었다. RV-04는 10분 경계를 포함으로 고정해 `ZREMRANGEBYSCORE reassess -inf now-600000`으로 지우고, `599,999ms`는 남고 `600,000ms`는 만료된다고 계획 §4.3에 적었다. RV-08은 실패 로그에 `Error.message`를 싣지 않고 `err.name`·`err.code`(없으면 고정 `reason`)만 투영하며, 원 오류는 재시도를 위해 그대로 다시 던진다고 계획 §3.6에 적었다. RV-02·03·05·06·07은 시험 담당 몫이고 이 커밋은 시험·src를 고치지 않는다. 이 커밋의 `python tools/doc-check/check_all.py`는 오류 0·기존 경고 13이다. `Batch-Grade`는 달지 않는다.
 - **시험이 정한 인터페이스(받아들임)**: `trustCandidateSchemaSource(env, registryUrl?)`, `ConsumeTrustCandidate`의 선택 `logger`, `MemoryWaitingIsolation`의 `db`·`afterLookup`, `REASSESS_WINDOW_MS`·`capOf`·`reasonOfPattern`, `startTrustCandidateConsumer` options(`registry`·`auth` 선택, `logger` 선택), `IsolateWaiting(store, clock)`·`RedisWaitingIsolation(redis)`·`isolateWaitingHandlers(useCase, log)`를 시험 쪽 공개 면으로 받아들인다. 계획 §3.2·§3.3의 `registry`·`logger` 필수 표기보다 느슨한 곳은 구현이 시험 쪽(선택)을 따르고, 다르게 하려면 '시험 이의'에 적는다.
+- **RV-02·03·05·06·07 시험 고침(2026-12-06, 이 커밋)**: RV-02는 통합 시험 소비자 환경을 `ci`로 두고 `GROUP = peaket.trust-svc.reassess.ci`로 수집기·`groupOffsets`를 같은 그룹에 맞췄다. RV-03은 같은 그룹으로 소비자를 멈추고 다시 띄운 뒤 새 후보를 읽고(판정 1건), 이미 처리한 `eventKey` 재전송은 판정·격리 0건이며 커밋 위치가 10에서 12로 이어지는 시나리오를 더했다. RV-05는 `services/trust-svc/vitest.config.mjs`에 `@peaket/platform/stream-worker` 별칭을 더해 mock이 `dist`가 아니라 원본을 읽는다. RV-06은 `ReassessModule.register({ storage: 'memory', store, clock })`가 `IsolateWaiting`을 제공·export하고 `AppModule.register({ memory: true, reassess: { store, clock } })`가 그 모듈을 import하는지 보는 시험과, `start.ts`가 `QueueService`·`isolateWaitingHandlers`·`PromReassessSignals`를 잇고 `reassessSignals.isolation(...)`·`queue_reassess_cap_reached`를 남기는지 보는 시험을 더했다. RV-07은 실제 `PromReassessSignals`를 `PlatformMetrics` 레지스트리에 붙여 `trust_reassess_candidates_consumed_total{pattern,mode,result}`·`trust_reassess_isolations_total{mode,result}`의 네 결과를 스크레이프하고, ENFORCE 사례마다 `isolation:ENFORCE:<결과>`를 단언한다. RV-08은 실패 로그가 `err.name`·`err.code`만 싣고 `Error.message`의 비밀 값을 싣지 않는지 이름·코드 포함과 비밀 문자열 부재를 함께 단언한다.
 
 | ID | 정도 | 위치 | 지적 | 고칠 일 |
 | --- | --- | --- | --- | --- |
@@ -454,7 +455,7 @@ static register(
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | opencode-f0421-consume-plan | deepseek-v4.1-flash | 2026-12-06T09:00+09:00 | 2026-12-06T12:00+09:00 |
-| test | opencode-f0421-consume-test | deepseek-v4.1-flash | 2026-12-06T04:42:31+09:00 | 2026-12-06T04:55:10+09:00 |
+| test | opencode-f0421-consume-test | deepseek-v4.1-flash | 2026-12-06T04:42:31+09:00 | 2026-12-06T05:44:44+09:00 |
 | review | opencode-f0421-consume-review | deepseek-v4.1-flash | 2026-12-06T05:00+09:00 | 2026-12-06T05:20+09:00 |
 | impl | opencode-f0421-consume-impl | deepseek-v4.1-flash | 2026-12-07T06:00+09:00 | 2026-12-08T12:00+09:00 |
 
