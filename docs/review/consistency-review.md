@@ -946,6 +946,7 @@
 | R-895 | GAT-050 T1 — 실제 결제 화면이 부정 예매 잠금 안내를 싣지 않았고 R-T31 ⑧⑩⑫⑬·O-T43이 ID만·빈칸이었다 | apps/web/src/_pages/checkout/model/fraud-lock.ts·ui/CheckoutLive.tsx, 시험(ticket test-int 셋·web·scanner), docs/review/ledger-notes.md, docs/review/ledger/, docs/review/plans/F-05-11-t1.md, docs/BUILD_ORDER.md(GAT-050 줄·F-05-11 행), docs/PROGRESS.md | 시험 먼저 뒤 화면 연결을 고치고 ops 몫은 노트로 넘김 | 통과 |
 | R-896 | LCH-170 T1 — 공연예술통합전산망 1일 전송이 저장소에 없다고 적혀 있었고 data.md에 kopis_report 칸·0077 인덱스·함수 설명, 본문 ledger 칸이 빠졌다 | docs/BUILD_ORDER.md(LCH-170 꼬리·F-07-16 행), docs/release/v1-scope.md, docs/data.md, docs/review/plans/F-07-16.md, docs/adr/0433-kopis-daily-report-first-implementation.md, docs/review/ledger/, docs/PROGRESS.md | 구현·시험 커밋 뒤 정본·기록을 맞추고 실제 원장 연결은 G-1로 남김 | 통과 |
 | R-897 | 승인 안에서 한 번 뽑기에 실패한 법정 자료 요청을 다시 뽑는 길·경보·제출 파일 열람 기록이 없었다 | services/ops-svc(jobs·compliance data-requests·documents·signals·main·app.module), deploy/platform/observability/alerts/data-request.yaml, docs/runbooks/RB-16.md, docs/features/control-tower.md | 감독 결정 R-1~R-5대로 시험 먼저(C-T78 ②③·C-T19 ①, promtool) 고정한 뒤 구현하고 통합 시험·promtool로 확인 | 통과 |
+| R-898 | 수사기관 자료 추출이 서버·시험으로는 이어졌지만 실제 서비스를 띄운 화면에서 승인부터 제출 기록까지 본 적이 없었다 | tools/web-checks/console-commands(stage-extract·stage·extract-actual.spec·accounts·README), tools/web-checks/playwright.console-extract.config.mjs, docs/review/browser-check/F-03-8, docs/BUILD_ORDER.md(F-03-8 행·OPS-400 꼬리), docs/release/v1-scope.md | 시험 먼저 고정한 Playwright로 추출 무대에서 확인하고 F-03-8을 완료로 | 통과 |
 
 ## 4. 숫자 일치표
 
