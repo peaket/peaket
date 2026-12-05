@@ -169,3 +169,17 @@ test('UI-01 SCR-046 live는 사유 범주·공유 속성·근거 신호·취소 
   assert.doesNotMatch(fraudPage, /createOpsApprovalRequestWithdrawal/);
   assert.doesNotMatch(fraudPage, /요청 철회/);
 });
+
+test('F-06-3 S3 정산 조정 카드는 ApprovalCard가 그 카드로 보내고 ApprovalSummary·사유 라벨·여섯 금액을 쓴다', () => {
+  assert.match(cards, /case 'SETTLEMENT_ADJUSTMENT':\s*\n\s*return <SettlementAdjustmentCard view=\{view\}/);
+  const start = cards.indexOf('export function SettlementAdjustmentCard');
+  const end = cards.indexOf('export function ContractTermsCard', start);
+  assert.ok(start >= 0);
+  const card = cards.slice(start, end > start ? end : undefined);
+  assert.match(card, /ApprovalSummary/);
+  assert.match(card, /adjustmentReasonLabel\(/);
+  for (const label of ['판매 대금', '환급', '중개수수료', '수수료 부가세', '상계', '지급액']) assert.ok(card.includes(label), label);
+  for (const key of ['pg', 'pgStore', 'payoutBankCode', 'payoutAccountLast4', 'payoutBatchId', 'excludedPayments']) {
+    assert.doesNotMatch(card, new RegExp(`\\b${key}\\b`), key);
+  }
+});

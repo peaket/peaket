@@ -52,8 +52,11 @@ export class FakeSettlementPayments implements SettlementPaymentClient {
   readonly rows = new Map<string, Row>();
   /** 실제로 조정 합계를 바꾼 횟수(승인 ID별) */
   readonly effects = new Map<string, number>();
+  /** 정산 승인 브리프 원본(F-06-3 S3). 없는 ID는 payment 404를 흉내 낸다 */
+  readonly briefs = new Map<string, unknown>();
+  readonly briefCalls: string[] = [];
   /** 다음 호출에 던질 오류(한 번). apply는 적용하지 않고 던진다 */
-  failNext: { dismiss?: ProblemError; register?: ProblemError; apply?: ProblemError; void?: ProblemError } = {};
+  failNext: { dismiss?: ProblemError; register?: ProblemError; apply?: ProblemError; void?: ProblemError; brief?: ProblemError } = {};
   /** 다음 적용은 커밋한 뒤 응답이 끊긴다(적용하고 503을 던진다, 리뷰 RV-04) */
   loseNextApplyResponse = false;
   /** 적용 중에 부를 갈고리(payment가 ops 승인 기록을 읽는 자리) */
@@ -65,6 +68,16 @@ export class FakeSettlementPayments implements SettlementPaymentClient {
     if (e) throw e;
     this.dismissed.push({ statementId, ...input });
     return paymentStatementView(statementId);
+  }
+
+  /** payment 내부 GET .../approval-brief의 짝 가짜(F-06-3 S3). 모르는 ID는 404, 정한 원본은 그대로 준다. */
+  async getStatementBrief(statementId: string): Promise<unknown> {
+    const e = this.failNext.brief;
+    this.failNext.brief = undefined;
+    if (e) throw e;
+    this.briefCalls.push(statementId);
+    if (!this.briefs.has(statementId)) throw new ProblemError({ type: 'not-found', status: 404, title: '정산서를 찾을 수 없습니다' });
+    return this.briefs.get(statementId);
   }
 
   async registerAdjustment(statementId: string, input: Parameters<SettlementPaymentClient['registerAdjustment']>[1]): Promise<SettlementAdjustmentRow> {

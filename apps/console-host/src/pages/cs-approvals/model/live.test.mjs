@@ -144,3 +144,84 @@ test('판은 ETag에서 읽고 If-Match 꼴로 만든다', () => {
   assert.equal(ifMatchOf(3), '"3"');
   assert.equal(ifMatchOf(null), null);
 });
+
+// ---- F-06-3 S3 정산 승인 브리프(SCR-046, settlement §4.3·§9, d5 §7.7) ----
+// 새 함수가 없으면 동적 import가 거절되어 이 시험들만 실패하고, 기존 승인 업무 시험은 그대로 돈다.
+const S3_STATEMENT = '0194c000-0000-7000-8000-00000000f001';
+const S3_EIGHT = ['statementId', 'status', 'grossAmount', 'refundAmount', 'commissionAmount', 'commissionVat', 'offsetAmount', 'payoutAmount'];
+const s3Brief = (over = {}) => ({
+  statementId: S3_STATEMENT,
+  status: 'NOTIFIED',
+  grossAmount: 30_000_000,
+  refundAmount: 2_000_000,
+  commissionAmount: 2_800_000,
+  commissionVat: 280_000,
+  offsetAmount: 0,
+  payoutAmount: 24_920_000,
+  ...over,
+});
+
+test('F-06-3 S3 ① settlementBriefOf는 여덟 칸만 남기고 결제사·계좌·대사 제외 결제를 버린다', async () => {
+  const { settlementBriefOf } = await import('./live.ts');
+  const brief = settlementBriefOf({
+    ...s3Brief(),
+    pg: 'TOSS',
+    pgStore: 'STANDARD',
+    payoutBankCode: '004',
+    payoutAccountLast4: '1234',
+    payoutBatchId: 'batch-0194c000',
+    excludedPayments: ['pay-1:RECONCILIATION_MISMATCH'],
+    kind: 'EVENT',
+    eventId: 'event-1',
+    revision: 2,
+    disputeDueAt: '2026-11-20T06:00:00.000Z',
+  });
+  assert.ok(brief);
+  assert.deepEqual(Object.keys(brief).sort(), [...S3_EIGHT].sort());
+  for (const key of ['pg', 'pgStore', 'payoutBankCode', 'payoutAccountLast4', 'payoutBatchId', 'excludedPayments', 'kind', 'eventId', 'revision', 'disputeDueAt']) {
+    assert.equal(key in brief, false, key);
+  }
+  assert.equal(JSON.stringify(brief).includes('1234'), false);
+});
+
+test('F-06-3 S3 ② settlementBriefOf는 음수 payoutAmount를 보존한다', async () => {
+  const { settlementBriefOf } = await import('./live.ts');
+  assert.equal(settlementBriefOf(s3Brief({ payoutAmount: -300_000 })).payoutAmount, -300_000);
+  assert.equal(settlementBriefOf(s3Brief({ payoutAmount: 0 })).payoutAmount, 0);
+});
+
+test('F-06-3 S3 ③ 칸 누락·문자열/소수/안전 정수 밖 금액·모르는 상태·빈 statementId는 null이다', async () => {
+  const { settlementBriefOf } = await import('./live.ts');
+  const missing = s3Brief();
+  delete missing.offsetAmount;
+  const cases = [
+    missing,
+    s3Brief({ grossAmount: '30000000' }),
+    s3Brief({ refundAmount: 2.5 }),
+    s3Brief({ commissionAmount: Number.MAX_SAFE_INTEGER + 1 }),
+    s3Brief({ grossAmount: -1 }),
+    s3Brief({ status: 'PENDING_APPROVAL' }),
+    s3Brief({ status: '' }),
+    s3Brief({ statementId: '' }),
+    null,
+    'brief',
+  ];
+  for (const [i, raw] of cases.entries()) assert.equal(settlementBriefOf(raw), null, `case ${i}`);
+});
+
+test('F-06-3 S3 ④ 상태·사유 코드 라벨이 열 상태·여덟 코드를 덮고 모르는 값을 닫는다', async () => {
+  const { adjustmentReasonLabel, statementStatusLabel } = await import('./live.ts');
+  for (const status of ['CALCULATED', 'NOTIFIED', 'DISPUTED', 'CONFIRMED', 'HELD', 'SCHEDULED', 'FAILED', 'PAID', 'CARRIED_OVER', 'SUPERSEDED']) {
+    const label = statementStatusLabel(status);
+    assert.ok(label.length > 0, status);
+    assert.notEqual(label, status, status);
+  }
+  assert.equal(statementStatusLabel('UNKNOWN'), '상태 확인 필요');
+  for (const code of ['GROSS_AMOUNT', 'REFUND_AMOUNT', 'COMMISSION', 'OFFSET', 'OTHER', 'LEDGER_ERROR', 'CONTRACT_CORRECTION', 'AGREED_DEDUCTION']) {
+    const label = adjustmentReasonLabel(code);
+    assert.ok(label.length > 0, code);
+    assert.notEqual(label, code, code);
+  }
+  assert.equal(adjustmentReasonLabel('UNKNOWN'), '기타');
+  assert.equal(adjustmentReasonLabel(null), '기타');
+});
