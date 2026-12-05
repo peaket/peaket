@@ -74,7 +74,7 @@ test('목록은 받은 항목만 남기고 nextCursor를 그대로 준다', () =
   assert.equal('secret' in page, false);
 });
 
-test('종류 이름은 열두 가지를 한국어로 읽고 모르는 값은 그대로 보인다', () => {
+test('R-T13 ② 종류 이름은 열두 가지를 한국어로 읽고 BOOKING_RESTRICTION은 예매 제한이며 모르는 값은 그대로 보인다', () => {
   assert.equal(kindLabel('SYSTEM_FAULT_REFUND'), '시스템 잘못 환불');
   assert.equal(kindLabel('DISCRETIONARY_WAIVER'), '재량 면제');
   assert.equal(kindLabel('TRANSFER_RECLAIM'), '양도 회수');
@@ -82,6 +82,7 @@ test('종류 이름은 열두 가지를 한국어로 읽고 모르는 값은 그
   assert.equal(kindLabel('PAYOUT_BATCH'), '지급 묶음');
   assert.equal(kindLabel('SETTLEMENT_ADJUSTMENT'), '정산서 수기 조정');
   assert.equal(kindLabel('FRAUD_ACTION'), '부정 예매 조치');
+  assert.equal(kindLabel('BOOKING_RESTRICTION'), '예매 제한');
   assert.equal(kindLabel('X'), 'X');
 });
 
