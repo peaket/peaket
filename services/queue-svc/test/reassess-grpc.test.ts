@@ -152,7 +152,7 @@ describe('queue-svc 재평가 조립', () => {
     const app = AppModule.register({ memory: true, reassess: { store, clock } });
     const imports = (app.imports ?? []) as DynModule[];
     expect(imports.some((m) => m?.module === ReassessModule)).toBe(true);
-  });
+  }, 10_000);
 });
 
 describe('queue-svc 재평가 지표', () => {

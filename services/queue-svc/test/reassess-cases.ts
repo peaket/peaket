@@ -237,7 +237,9 @@ export function reassessCases(label: string, makeWorld: () => Promise<World>): v
   test(`${label} B-T12 R1은 RAPID_REQUESTS, R2는 SHARED_PATTERN을 verify에 쓴다`, async () => {
     const w = await makeWorld();
     const eventId = w.nextEvent();
-    await w.seed({ eventId, pid: 'pid-r1', seq: 200, serving: 0, dup: numberHeld(1, TICKET) });
+    // IO-03: 사유 매핑은 두 명을 모두 격리해야 보인다. seq=400이면 상한이 floor(400×0.5%)=2라 둘 다 ISOLATED다.
+    // seq=200에서 두 번째가 CAP_REACHED인 경계는 위의 상한 경계 시험이 따로 덮는다.
+    await w.seed({ eventId, pid: 'pid-r1', seq: 400, serving: 0, dup: numberHeld(1, TICKET) });
     await w.seed({ eventId, pid: 'pid-r2', dup: numberHeld(2, TICKET2) });
 
     expect(resultOf(await w.isolate.run({ eventId, pid: 'pid-r1', eventKey: eventKey(), pattern: 'DEVICE_SHARE' }))).toBe('ISOLATED');

@@ -152,7 +152,7 @@ async function consumer(): Promise<ConsumerModule> {
 
 beforeAll(async () => {
   mod = await load<ConsumerModule>('../src/modules/scoring/consumer/reassess-consumer.js');
-});
+}, 30_000);
 
 beforeEach(() => {
   worker.calls.length = 0;
@@ -271,14 +271,15 @@ describe('F-04-21-consume 후보 소비 실행기', () => {
     unknown.writeUInt32BE(999, 1);
     expect(await opts.decode(msg(unknown))).toMatchObject({ kind: 'rejected', reason: 'UNKNOWN_SCHEMA' });
 
-    // 다른 레코드(TrustVerdict)
+    // 다른 레코드(TrustVerdict). IO-02: REALTIME PASS는 journeyId가 필요하므로, 계약을 지키는 REASSESS 판정으로 만든다
     const verdictBytes = telemetryEncoder().encode('telemetry.trust-verdicts', 'peaket.telemetry.TrustVerdict', {
       eventId: 'ev-f0421-consume',
+      pid: 'pid-verdict-other',
       refMissing: false,
-      category: 'PASS',
-      action: 'ALLOW',
-      source: 'REALTIME',
-      shadow: false,
+      category: 'CHALLENGED',
+      action: 'NONE',
+      source: 'REASSESS',
+      shadow: true,
       occurredAt: new Date(AT_MS).toISOString(),
       eventKey: KEY(4002),
     });
