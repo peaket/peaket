@@ -43,3 +43,10 @@ export { LoggingKopisOverdueCases, MemoryKopisReportStore, MemoryReconciledLedge
 export { HttpKopisGateway, KOPIS_TIMEOUT_MS, type HttpKopisGatewayOptions } from './adapters/http-kopis-gateway.js';
 export { DrizzleKopisReportStore } from './adapters/db/drizzle-kopis-report-store.js';
 export { DrizzleKopisCatalogFacts } from './adapters/db/drizzle-kopis-catalog-facts.js';
+export {
+  assembleKopisWiring,
+  GrpcReconciledLedger,
+  type AssembleKopisOptions,
+  type GrpcReconciledLedgerOptions,
+  type ReconciledLedgerClients,
+} from './adapters/grpc-reconciled-ledger.js';

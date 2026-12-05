@@ -48,6 +48,10 @@ export const paymentV1Payment: Record<string, unknown> = {
                     "ResolvePgSwitch": {
                       "requestType": "ResolvePgSwitchRequest",
                       "responseType": "ResolvePgSwitchResponse"
+                    },
+                    "GetReconciledLedgerDay": {
+                      "requestType": "GetReconciledLedgerDayRequest",
+                      "responseType": "GetReconciledLedgerDayResponse"
                     }
                   }
                 },
@@ -1024,6 +1028,51 @@ export const paymentV1Payment: Record<string, unknown> = {
                     "failure_reason": {
                       "type": "string",
                       "id": 5
+                    }
+                  }
+                },
+                "GetReconciledLedgerDayRequest": {
+                  "fields": {
+                    "report_date": {
+                      "type": "string",
+                      "id": 1
+                    }
+                  }
+                },
+                "ReconciledLedgerEvent": {
+                  "fields": {
+                    "event_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "approved_count": {
+                      "type": "int64",
+                      "id": 2
+                    },
+                    "approved_amount": {
+                      "type": "int64",
+                      "id": 3
+                    },
+                    "refunded_count": {
+                      "type": "int64",
+                      "id": 4
+                    },
+                    "refunded_amount": {
+                      "type": "int64",
+                      "id": 5
+                    }
+                  }
+                },
+                "GetReconciledLedgerDayResponse": {
+                  "fields": {
+                    "reconciled": {
+                      "type": "bool",
+                      "id": 1
+                    },
+                    "events": {
+                      "rule": "repeated",
+                      "type": "ReconciledLedgerEvent",
+                      "id": 2
                     }
                   }
                 }

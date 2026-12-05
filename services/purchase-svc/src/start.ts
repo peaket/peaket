@@ -195,6 +195,10 @@ import {
   accountMergeCheckHandlers,
   accountMergeCheckPackage,
   DrizzleAccountMergeReads,
+  DrizzleTicketStats,
+  GetDailyTicketCounts,
+  ticketStatsHandlers,
+  ticketStatsPackage,
   ProcessAccountWithdrawal,
   PromWithdrawalParticipantSignals,
   QuoteAccountWithdrawal,
@@ -1227,6 +1231,12 @@ export async function start(o: StartOptions): Promise<StartedService> {
       definition: accountMergeCheckPackage().AccountMergeCheckService.service,
       handlers: accountMergeCheckHandlers({ check: (i) => accountMerge.check(i) }, (method, err) => service.logger.error({ err: errorSummary(err), method }, 'AccountMergeCheckService 처리 실패')),
     });
+    // 공연예술통합전산망 1일 전송이 읽는 표 수(F-07-16 G-1, ADR-0434 결정 2·6). core-svc만 부른다.
+    const ticketStats = new GetDailyTicketCounts({ reader: new DrizzleTicketStats({ database }) });
+    grpcServices.push({
+      definition: ticketStatsPackage().TicketStatsService.service,
+      handlers: ticketStatsHandlers({ getDaily: ticketStats }, (method, err) => service.logger.error({ err: errorSummary(err), method }, 'TicketStatsService 처리 실패')),
+    });
     // 수사기관 자료 원천(ops-svc만, F-03-8, ADR-0430 결정 4): 예매번호 잇기·예매 내역·예매자 칸 셈·뽑기.
     // 처리기가 호출자·토큰을 늘 보고 틀리면 PERMISSION_DENIED다(감독 결정 S-2 (가)). 그래서 아래 internal.services 가로채기 목록에 올리지 않는다
     // (올리면 토큰이 틀린 호출을 가로채기가 먼저 UNAUTHENTICATED로 끊는다)
@@ -1254,7 +1264,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       profile: service.config.grpcLbProfile,
       metrics: service.metrics,
       services: grpcServices,
-      internal: { ...(internalGrpcToken ? { token: internalGrpcToken } : {}), services: ['peaket.purchase.v1.EventRefundService', 'peaket.purchase.v1.FraudCancellationService', 'peaket.purchase.v1.WithdrawalParticipantService', 'peaket.purchase.v1.AccountMergeCheckService'] },
+      internal: { ...(internalGrpcToken ? { token: internalGrpcToken } : {}), services: ['peaket.purchase.v1.EventRefundService', 'peaket.purchase.v1.FraudCancellationService', 'peaket.purchase.v1.WithdrawalParticipantService', 'peaket.purchase.v1.AccountMergeCheckService', 'peaket.purchase.v1.TicketStatsService'] },
     });
     service.logger.info({ port: refundGrpc.port }, 'purchase-svc gRPC 포트를 열었다');
   } else if (grpcServices.length > 0) {
