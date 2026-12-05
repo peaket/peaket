@@ -265,7 +265,7 @@ const appEnv = (t) => t.spec.containers.find((c) => c.name === 'app').env;
 const stageRef = (name, key = name) => ({ name, valueFrom: { secretKeyRef: { name: 'notify-e2e', key } } });
 
 test('N-T26 ② 알림 덧씌우기 solapi-sim 모드는 Solapi 값을 Secret 참조로만 덮고 흉내 서버를 데모 core 이미지로 띄우며 다른 모드로 바꾸면 그 값을 남기지 않는다', () => {
-  // core-svc에 덮는 값(계획 B-1): 문자·알림톡 solapi, 흉내 주소, 발신번호·초당 한도·템플릿 표, S1 예매자 번호 하나뿐인 허용 목록. 무작위 값 넷은 Secret 참조
+  // core-svc에 덮는 값(계획 B-1): 문자·알림톡 solapi, 흉내 주소, 발신번호·초당 한도·템플릿 표, S1 예매자 번호 하나뿐인 허용 목록. 무작위 값 넷(core가 읽는 것)은 Secret 참조
   const env = notifyStageEnv({ sms: 'solapi-sim' });
   const byName = new Map(env.map((e) => [e.name, e]));
   const values = {
@@ -291,7 +291,7 @@ test('N-T26 ② 알림 덧씌우기 solapi-sim 모드는 Solapi 값을 Secret �
   assert.deepEqual(withNotifyStage(on, { sms: 'off' }), withNotifyStage(coreTemplate(), { sms: 'off' }));
   assert.equal(appEnv(withNotifyStage(on, { sms: 'off' })).some((e) => e.name.startsWith('PEAKET_SOLAPI_') || e.name === 'PEAKET_NOTIFY_TEST_ALLOWLIST'), false);
 
-  // Secret notify-e2e: VAPID 셋 + 이 모드의 무작위 값 넷. 웹훅 비밀은 base64url 32바이트 이상(core 설정 조건), 실행마다 다르다
+  // Secret notify-e2e: VAPID 셋 + 이 모드의 무작위 값 다섯(core용 넷 + 흉내 전용 원래 웹훅 비밀). core의 웹훅 값은 SHA1(원래 비밀) hex 40자(core 설정 조건), 실행마다 다르다
   const data = SMS_STAGE_MODES['solapi-sim'].secretData();
   // W4-CIFIX-5: core가 읽는 웹훅 값은 SHA1(원래 비밀) hex 40자이고, 원래 비밀은 흉내 전용 키 SOLAPI_SIM_WEBHOOK_SECRET에 따로 둔다
   assert.deepEqual(Object.keys(data).sort(), [...secretNames, 'SOLAPI_SIM_WEBHOOK_SECRET'].sort());

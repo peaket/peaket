@@ -93,12 +93,16 @@ const SOLAPI_SIM_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), SOLAPI_S
 /** core-svc와 흉내가 같은 값을 읽는 Secret notify-e2e의 키(실행마다 새로 만든다) */
 const SOLAPI_SECRET_KEYS = Object.freeze(['PEAKET_SOLAPI_API_KEY', 'PEAKET_SOLAPI_API_SECRET', 'PEAKET_NOTIFY_SMS_WEBHOOK_SECRET', 'PEAKET_SOLAPI_ALIMTALK_PF_ID']);
 
-/** 'solapi-sim' 모드가 Secret notify-e2e에 더하는 무작위 값(API 키·비밀, 웹훅 비밀 base64url 32바이트, 카카오 채널 ID) */
+/** 'solapi-sim' 모드가 Secret notify-e2e에 더하는 무작위 값(API 키·비밀, 웹훅 원래 비밀(흉내용)과 core용 SHA1 hex, 카카오 채널 ID) */
 export function solapiSimSecretData() {
+  // 원래 비밀은 흉내 서버만 읽고(Solapi처럼 SHA1로 키를 만든다), core에는 SHA1(원래 비밀) hex를 준다.
+  // 비밀 넣는 절차(운영 런북)를 흉내 내는 무대 도구라 여기서 sha1을 계산한다(서비스 코드에는 SHA-1이 없다)
+  const webhookOriginal = randomBytes(32).toString('base64url');
   return {
     PEAKET_SOLAPI_API_KEY: `NCSSIM${randomBytes(6).toString('hex').toUpperCase()}`,
     PEAKET_SOLAPI_API_SECRET: randomBytes(24).toString('hex'),
-    PEAKET_NOTIFY_SMS_WEBHOOK_SECRET: randomBytes(32).toString('base64url'),
+    PEAKET_NOTIFY_SMS_WEBHOOK_SECRET: createHash('sha1').update(webhookOriginal, 'utf8').digest('hex'),
+    SOLAPI_SIM_WEBHOOK_SECRET: webhookOriginal,
     PEAKET_SOLAPI_ALIMTALK_PF_ID: `KA01PFSIM${randomBytes(6).toString('hex')}`,
   };
 }
@@ -137,7 +141,7 @@ export function solapiSimObjects(o = {}) {
                   plain('SOLAPI_SIM_REPORT_URL', SOLAPI_SIM.reportUrl),
                   fromStageSecret('SOLAPI_SIM_API_KEY', 'PEAKET_SOLAPI_API_KEY'),
                   fromStageSecret('SOLAPI_SIM_API_SECRET', 'PEAKET_SOLAPI_API_SECRET'),
-                  fromStageSecret('SOLAPI_SIM_WEBHOOK_SECRET', 'PEAKET_NOTIFY_SMS_WEBHOOK_SECRET'),
+                  fromStageSecret('SOLAPI_SIM_WEBHOOK_SECRET'),
                 ],
                 ports: [{ containerPort: SOLAPI_SIM.port, name: 'http' }],
                 readinessProbe: { httpGet: { path: '/__sim/health', port: SOLAPI_SIM.port }, periodSeconds: 2 },
