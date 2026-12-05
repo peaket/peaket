@@ -361,9 +361,19 @@ TTL toDateTime(ts) + INTERVAL 30 DAY;
 
 ## 실패 확인
 
-- (시험 단계에서 채운다) 기준 트리·명령·실패 수·까닭·기존 회귀 결과를 여기에 적는다.
-- 예정: `corepack pnpm --filter @peaket/trust-reassess test`, `corepack pnpm --filter @peaket/trust-reassess typecheck`.
-- 이 계획 커밋에서는 아직 시험 파일이 없으므로 실행하지 않았다.
+- **기준 트리**: `34f83b34c` + 계획 커밋 `2f6a48e5e` + 이 시험 커밋. 구현 커밋 전에 돌렸다.
+- **실행 명령**: `corepack pnpm --filter @peaket/ops-rt exec vitest run --root ../trust-reassess`. 작업 공간 `@peaket/trust-reassess`의 `package.json`·`node_modules`는 구현 몫이라 아직 없어서, 옆 작업 공간의 vitest를 `--root`로 빌려 썼다. 구현 커밋이 패키지를 만들면 계획 §6.4의 `corepack pnpm --filter @peaket/trust-reassess test`가 그대로 쓸 수 있다.
+- **결과**: 시험 **17개 가운데 16개 실패·1개 통과**. 열여섯 실패는 모두 단언 실패이고 문법·수집 실패는 없다.
+  - `test/reassess-window.test.ts` **7개 모두**: `../src/domain/reassess.js`·`../src/adapters/memory-reassess-window.js`·`../src/adapters/redis-reassess-window.js` 파일이 아직 없다(`AssertionError: … 파일이 아직 없다`).
+  - `test/behavior-worker.test.ts` **8개 모두**: `../src/worker.js`·`../src/main.js`·`../src/domain/reassess.js` 파일이 아직 없다.
+  - `test/clickhouse-ddl.test.ts` **1개**: `data/clickhouse/trust/0001_behavior_raw.sql`이 아직 없다(`expected false to be true`).
+  - **통과 1개**: `test/candidate-contract.test.ts`의 `F-04-21 ⑨`. `TrustCandidate` 계약이 이미 있어 기준 트리에서도 통과한다(계약 생성물을 고치지 않았다는 확인).
+- **기존 회귀**:
+  - `trust-svc`: 234개 가운데 1개 실패·233개 통과. `test/block-list-source.test.ts`가 전체 실행에서 5초 시간 초과했고, 그 파일만 따로 돌리면 3/3 통과한다(새 시험과 무관한 시간 초과).
+  - `queue-svc`: 처음에는 `@peaket/shuffle`의 `dist`가 없어 41개 파일이 수집 실패했고, `corepack pnpm exec turbo run build --filter=@peaket/queue-svc^...` 뒤 **747/747 통과**.
+  - `platform`: 895개 가운데 3개 실패·892개 통과. `test/grpc-server.test.ts`·`test/metric-rules.test.ts`의 5초 시간 초과이고, 두 파일만 따로 돌리면 17/17 통과한다.
+  - `api-client`: **119/119 통과**. `contracts gen:check`: 생성물이 계약과 같다.
+- **Docker 통합**: `test-int/reassess.int.test.ts`는 작성만 했고 이 커밋에서는 실행하지 않았다(Kafka 3.9.2·Valkey 8.1·ClickHouse 24.12 필요, Docker 게이트).
 
 ## 리뷰
 
@@ -377,7 +387,7 @@ TTL toDateTime(ts) + INTERVAL 30 DAY;
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | opencode-f0421-trust-plan | deepseek-v4.1-flash | 2026-12-06T01:10+09:00 | 2026-12-06T02:20+09:00 |
-| test | opencode-f0421-trust-test | deepseek-v4.1-flash | 2026-12-06T02:20+09:00 | 2026-12-06T10:00+09:00 |
+| test | opencode-f0421-trust-test | deepseek-v4.1-flash | 2026-12-06T01:55+09:00 | 2026-12-06T02:30+09:00 |
 | review | opencode-f0421-trust-test-review | deepseek-v4.1-flash | 2026-12-06T10:00+09:00 | 2026-12-06T13:00+09:00 |
 | impl | opencode-f0421-trust-impl | deepseek-v4.1-flash | 2026-12-06T13:00+09:00 | 2026-12-07T18:00+09:00 |
 
