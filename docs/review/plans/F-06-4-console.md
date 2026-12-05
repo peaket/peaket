@@ -302,6 +302,15 @@ corepack pnpm --filter @peaket/console-host exec node --test src/pages/cs-approv
 
 **최종 판정: 통과 — RV-01~04 닫힘, 시험 고정.** 구현 담당은 이 시험을 고치지 않고 §4 파일을 만든다.
 
+#### 시험 리뷰 IR-01·IR-02 보강(2026-12-05)
+
+`opencode-f064-console-test-review`가 IR-01·IR-02 시험 보강 커밋 `327fc5c43`을 다시 봤다. 고칠 것 0건, 시험 고정.
+
+- IR-01은 `approvalTargetOf(c)`를 값으로 본다: `ABUSE_FLAG` → `caseId`, 남용 소명(`APPEAL`+`RESTRICTION`+담당 없음) → `targetRef`, 그 밖·`null` → `null`. 배선 시험은 `ConnectedPage`가 `relatedApprovalOf(r.data, approvalTargetOf(c))`를 쓰고 `c.targetRef`를 직접 넘기지 않는지 본다.
+- IR-02는 렌더된 남용 표시 패널 글에 `이 건은 확인 결과에 따라 시스템이 닫습니다.`가 있는지 본다.
+- 보강 뒤 일곱 파일 명령은 68개 중 66 통과·2 실패이고, 두 실패는 helper·문장 부재로 인한 구현 전 빨강이다. 구문·가져오기 오류는 없다.
+- 시험 고정 뒤 구현 수정이 이어지고, 구현 재리뷰가 IR-01·IR-02를 닫는다.
+
 ### 구현 리뷰
 
 **1차 판정(구현 `538c8f8b5`, 2026-12-05T23:12+09:00): 고칠 것 있음 — 구현 고정 보류.** 리뷰 담당 `opencode-f064-console-impl-review`가 구현 커밋 `538c8f8b5`를 계획 §2·§4·§5, ADR-0422 결정 3·4, d5 §7.6·§7.7에 대조했다. 구현은 고정된 시험을 고치지 않았고(`75c084b8d..538c8f8b5`에 시험 파일 없음), 게이트는 모두 통과했지만 아래 두 곳이 화면 계약과 어긋난다.
@@ -329,5 +338,6 @@ corepack pnpm --filter @peaket/console-host exec node --test src/pages/cs-approv
 | review | opencode-f064-console-test-review | deepseek-v4.1-flash | 2026-12-05T22:28+09:00 | 2026-12-05T22:40+09:00 |
 | impl | opencode-f064-console-impl | deepseek-v4.1-flash | 2026-12-05T22:40+09:00 | 2026-12-05T22:58+09:00 |
 | review | opencode-f064-console-impl-review | deepseek-v4.1-flash | 2026-12-05T22:58+09:00 | 2026-12-05T23:12+09:00 |
+| review | opencode-f064-console-test-review | deepseek-v4.1-flash | 2026-12-05T23:15+09:00 | 2026-12-05T23:25+09:00 |
 
 - 시험·리뷰·구현 담당은 커밋할 때 자기 줄을 실제 세션 ID·모델·시작·끝으로 더한다. 이 계획 커밋에는 `plan` 줄만 있다(검증·기록 담당 줄은 이 묶음에 두지 않는다).
