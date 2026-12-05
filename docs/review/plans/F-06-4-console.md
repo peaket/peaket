@@ -288,7 +288,20 @@ corepack pnpm --filter @peaket/console-host exec node --test src/pages/cs-approv
 
 ### 구현 리뷰
 
-아직 구현 전이다. A등급이므로 구현이 고정된 시험을 통과한 뒤 구현을 맡지 않은 리뷰 담당이 바뀐 부분을 읽고 `IR-NN`을 여기에 적는다. 특히 ① `BOOKING_RESTRICTION`의 `canApprove`·역할 가드가 서버 판정을 덮지 않는지 ② `ABUSE_FLAG`·남용 소명에서 일반 `updateOpsCase`가 불리지 않는지 ③ 승인 화면에 팬 계정 ID·이름·전화·계좌·CI/DI·결제수단이 새지 않는지 ④ `ReauthDialog` 토큰이 저장소에 남지 않는지 ⑤ `?kind=`가 `FILTER_KINDS` 밖 값을 받지 않는지를 본다.
+**1차 판정(구현 `538c8f8b5`, 2026-12-05T23:12+09:00): 고칠 것 있음 — 구현 고정 보류.** 리뷰 담당 `opencode-f064-console-impl-review`가 구현 커밋 `538c8f8b5`를 계획 §2·§4·§5, ADR-0422 결정 3·4, d5 §7.6·§7.7에 대조했다. 구현은 고정된 시험을 고치지 않았고(`75c084b8d..538c8f8b5`에 시험 파일 없음), 게이트는 모두 통과했지만 아래 두 곳이 화면 계약과 어긋난다.
+
+- **실행**: 계획 §5의 일곱 파일 명령 **67/67 통과**, `pnpm --filter @peaket/console-host test` **723/723 통과**, `typecheck`·`pnpm lint` 통과, `python tools/doc-check/check_all.py` 오류 0(경고 13, 기존), `node tools/ci/roles-check.mjs --base origin/develop` 통과(묶음 1개·커밋 6개).
+- **시험 변경 없음**: `75c084b8d..538c8f8b5`의 바뀐 파일은 제품 소스 아홉과 이 계획뿐이다. 시험 파일은 바뀌지 않았다.
+- **A등급 점검**: ① `restrictionDecisionOf`가 `cs_lead`·서버 `canApprove`·열린 상태(`PENDING_APPROVAL`·`FAILED`)를 모두 보고, `approve`·`reject` 처리기가 같은 판정을 다시 확인해 서버 판정을 덮지 않는다. ② `ABUSE_FLAG`는 `canActOn`에서 빠지고, `APPEAL`(RESTRICTION·담당 없음)은 `abusePanel`이 있을 때 generic 배정·진행·해결 영역을 그리지 않아 일반 `updateOpsCase`가 불리지 않는다. ③ 카드·판·패널은 `targetRef`·관리 계정 ID만 쓰고 팬 계정 ID·이름·전화·계좌·CI/DI·결제수단·금액을 그리지 않는다. ④ 재인증 토큰은 `approve` 인자로만 쓰고 화면 상태·저장소에 남기지 않는다. ⑤ `kindFilterOf`가 첫 `?kind=` 값을 `FILTER_KINDS` 안에서만 받는다. 서버 그리기·배선 시험도 카드·판·패널의 글·링크·단추·`disabled`를 실제로 보고, generic 영역의 `!restriction`·`!abusePanel` 가드를 확인해 의미가 남아 있다.
+
+**고칠 것**
+
+| 번호 | 위치 | 문제 | 고칠 방향 |
+| --- | --- | --- | --- |
+| IR-01 | `apps/console-host/src/pages/cs-inbox/ui/ConnectedPage.tsx` 163~169 (`loadRelatedApproval`) | `relatedApprovalOf(r.data, c.targetRef)`로 찾는다. 그런데 `ABUSE_FLAG` 건의 `CsCase.targetRef`는 **계정 ID**이고, 확인 승인 업무의 `targetRef`는 **남용 표시 건 ID(`c.caseId`)**다(`services/ops-svc/src/modules/investigations/application/abuse-restrictions.ts` 89줄 `#request('ABUSE_FLAG', c.caseId, c.targetRef, …)`). 그래서 남용 표시 상세의 '확인 승인 업무 열기'는 실제로는 승인을 찾지 못해 늘 `/cs/approvals` fallback이 된다. 계획 §2.2의 `targetRef === caseId`와 ADR-0422 결정 4에 어긋난다(계획 §3.2의 `c.targetRef` 문장은 §2.2와 모순이므로 함께 바로잡아야 한다). 시험 `relatedApprovalOf(page, CASE.caseId)`는 모델만 보고, `ConnectedPage`가 어떤 값을 넘기는지는 보지 않아 초록불이었다 | `ABUSE_FLAG`이면 `c.caseId`, `APPEAL`이면 `c.targetRef`를 넘기는 작은 함수(예: `approvalTargetOf(c)`)를 모델에 두고 값으로 시험한다. 시험 담당은 배선 시험에서 그 함수 호출을 확인한다 |
+| IR-02 | `apps/console-host/src/pages/cs-inbox/model/abuse-flag.ts` `FLAG_GUIDE`·`apps/console-host/src/pages/cs-inbox/ui/AbuseFlagPanel.tsx` | 계획 §2.2 '행동' 행이 요구한 '이 건은 확인 결과에 따라 시스템이 닫습니다.'가 남용 표시 패널에 없다. `FLAG_GUIDE`는 '시스템은 표시만 하고…'까지만 말해, 일반 배정·진행·해결 단추가 없는 이유(시스템 해결)를 화면이 설명하지 않는다. 같은 표의 APPEAL 안내에는 '이 건은 결정 뒤 시스템이 닫습니다.'가 있어 두 갈래가 비대칭이다 | `FLAG_GUIDE` 또는 별도 안내 줄에 그 문장을 더하고, 시험 담당이 패널 서버 그리기에서 그 문장을 단언한다 |
+
+**고친 뒤**: IR-01·IR-02를 구현 담당이 고치고(시험은 시험 담당이 보강), 이 리뷰가 다시 본 뒤 구현을 고정한다. 지금은 구현 고정 보류다. 기록·장부 커밋은 하지 않는다.
 
 ## 담당 표
 
@@ -299,5 +312,6 @@ corepack pnpm --filter @peaket/console-host exec node --test src/pages/cs-approv
 | review | opencode-f064-console-test-review | deepseek-v4.1-flash | 2026-12-05T22:06+09:00 | 2026-12-05T22:18+09:00 |
 | review | opencode-f064-console-test-review | deepseek-v4.1-flash | 2026-12-05T22:28+09:00 | 2026-12-05T22:40+09:00 |
 | impl | opencode-f064-console-impl | deepseek-v4.1-flash | 2026-12-05T22:40+09:00 | 2026-12-05T22:58+09:00 |
+| review | opencode-f064-console-impl-review | deepseek-v4.1-flash | 2026-12-05T22:58+09:00 | 2026-12-05T23:12+09:00 |
 
 - 시험·리뷰·구현 담당은 커밋할 때 자기 줄을 실제 세션 ID·모델·시작·끝으로 더한다. 이 계획 커밋에는 `plan` 줄만 있다(검증·기록 담당 줄은 이 묶음에 두지 않는다).
