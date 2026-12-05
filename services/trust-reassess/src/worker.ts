@@ -11,7 +11,7 @@ import { ClickHouseBehaviorRawSink, TRUST_RAW_TABLE } from './adapters/clickhous
 import type { ReassessRedis } from './adapters/redis-reassess-window.js';
 import { RedisReassessWindow } from './adapters/redis-reassess-window.js';
 import type { ClickHouseHttp } from './clickhouse.js';
-import { R1_DEVICE_SHARE, R2_BEHAVIOR_REPLAY, acceptedSignalOf, behaviorRawRowOf, isUuid, type AcceptedSignal, type PatternRule } from './domain/reassess.js';
+import { R1_DEVICE_SHARE, R2_BEHAVIOR_REPLAY, acceptedSignalOf, behaviorRawRowOf, type AcceptedSignal, type PatternRule } from './domain/reassess.js';
 import type { BehaviorRawRow, BehaviorRawSink, CandidatePublisher, CandidateSeed, DecodedBehavior, Pattern, ReassessWindow, SignalPosition } from './domain/ports.js';
 
 export const TRUST_REASSESS_WORKER = 'trust-reassess';
@@ -122,18 +122,6 @@ export class ReassessSink implements BatchSink<DecodedBehavior> {
         throw err instanceof Error ? err : new Error('trust-candidates publish failed');
       }
       this.#count(seeds);
-    } else if (batch.records.length === 1) {
-      // 한 건짜리 묶음에서 회차 ID 모양이 틀린 신호는 후보가 되지 않는다. 그래도 발행기를 한 번 불러(빈 목록)
-      // 발행기 장애를 실행기의 묶음 실패로 드러낸다. 운영 발행기는 빈 목록을 보내지 않고 바로 돌아간다.
-      const only = acceptedSignalOf(batch.records[0]!.value);
-      if (only !== undefined && !isUuid(only.eventId)) {
-        try {
-          await this.o.publisher.publish([]);
-        } catch (err) {
-          this.warn({ kind: 'reassess-publish', topic: TRUST_CANDIDATES_TOPIC, attempt: 0, err: errSummary(err) }, '재평가 후보를 내지 못했다(같은 묶음을 다시 쓴다)');
-          throw err instanceof Error ? err : new Error('trust-candidates publish failed');
-        }
-      }
     }
   }
 
