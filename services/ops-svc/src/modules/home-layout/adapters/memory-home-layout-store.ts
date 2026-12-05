@@ -23,4 +23,10 @@ export class MemoryHomeLayoutStore implements HomeLayoutStore {
     this.record = copy(next);
     return true;
   }
+
+  async revert(rejectedVersion: number, previous: HomeLayoutRecord | undefined): Promise<boolean> {
+    if (this.record?.version !== rejectedVersion) return false;
+    this.record = previous ? copy(previous) : undefined;
+    return true;
+  }
 }

@@ -15,6 +15,11 @@ export interface HomeLayoutStore {
    * 다른 요청이 먼저 넣거나 고쳤으면 false(응용이 412로 바꾼다)
    */
   save(next: HomeLayoutRecord, expectedVersion: number): Promise<boolean>;
+  /**
+   * core가 내용으로 거절한 저장을 되돌린다(ADR-0437 결정 4). 지금 판이 rejectedVersion일 때만 previous로 돌리고, previous가 없으면(첫 저장) 행을 지운다.
+   * 그사이 다른 저장이 판을 올렸으면 건드리지 않고 false
+   */
+  revert(rejectedVersion: number, previous: HomeLayoutRecord | undefined): Promise<boolean>;
 }
 
 export interface HomeLayoutAuditInput {
