@@ -99,6 +99,17 @@ spec:
 - `node tools/ci/alert-check.mjs` → 끝 코드 1. `막음: deploy/platform/observability/test/outbox.test.yaml: evaluation_interval: 평가 간격 30s가 rule_files 묶음의 평가 간격(없음) 가운데 하나가 아니다`. 규칙 파일이 없어 묶음 간격을 읽지 못한 것이 맞다.
 - 구현 뒤에는 `outbox.yaml`을 더해 세 명령이 모두 통과해야 한다. 특히 합성 시계열 시험은 5초/5.1초, 리더 0/1/지표 없음, 파티션 2/3·0/1의 경계를 본다.
 
+## 리뷰
+
+시험 리뷰 담당 `opencode-f0111-outbox-test-review`, 2026-12-05. 판정: **통과**, 차단 발견 없음.
+
+- **범위**: 네 경보만 있고 범위 밖 경보는 없다. 정적 시험이 이름·차례를 넷으로 고정한다.
+- **경계**: 릴레이 5/5.1초(`>` 5), 리더 1/0/지표 없음(`absent`, `service="unknown"`), 파티션 2/3일(`< 3`), 지난 파티션 0/1개(`> 0`)를 확인한다. `>=`·`<=`·`>= 0` 구현과 `min by`/`max by`/`sum by`·`for` 오류를 동적·정적 시험이 나눠 잡는다.
+- **YAML**: `rule_files` 경로, `evaluation_interval: 30s`와 묶음 `interval: 30s`, 입력 `interval: 15s`가 정본 간격과 맞는다. `ALERTS` 기대 라벨 집합도 규칙 라벨과 같고, 30초에 잘못 firing하는 경우는 lag 시험의 `eval_time: 30s` 빈 결과가 막는다.
+- **정적 시험**: 이름·severity·kind·dependency·for·주석·RB-39 URL·대시보드 URL·중복 이름·자격 증명을 본다.
+- **실패 확인**: 구현 파일 없는 임시 트리에서 `prom-rules` 10/11 통과·1건 막힘, `alert-check` 평가 간격 막힘, `alert-rules` 8/9 통과·1건 실패를 재현했다. 계획 §5와 일치한다.
+- **비차단 참고(후속 정리)**: 리더 시험에 `eval_time: 30s` 빈 결과를 더하면 `for: 0m` 구현을 동적 시험만으로도 막을 수 있고, 파티션 시험은 `eval_time: 0s`/15초를 더하면 `for: 30s`를 막을 수 있다. `description`의 조건 문구(5초·1분·3일·0개·RB-39)를 정적 시험에 더하면 회귀 방지가 강해진다. 지금은 정적 시험이 `for`를 정확히 대조해 전체 게이트는 막는다.
+
 ## 6. 게이트
 
 - `node tools/ci/prom-rules.mjs test`
@@ -120,4 +131,3 @@ spec:
 | test | opencode-f0111-outbox-test | deepseek-v4.1-flash | 2026-12-05T16:40+09:00 | 2026-12-05T16:55+09:00 |
 | review | opencode-f0111-outbox-test-review | deepseek-v4.1-flash | 2026-12-05T16:50+09:00 | 2026-12-05T17:00+09:00 |
 | impl | opencode-f0111-outbox-impl | deepseek-v4.1-flash | 2026-12-05T17:00+09:00 | 2026-12-05T17:15+09:00 |
-| record | opencode-f0111-outbox-record | deepseek-v4.1-flash | 2026-12-05T17:15+09:00 | 2026-12-05T17:30+09:00 |
