@@ -118,6 +118,8 @@ const OPS_GROUPS = [
   'ops-100-field',
   'ops-100-queue-budget',
   'ops-100-legal',
+  // F-01-11-s2(OPS-140): 정비·보존 지표 경보 셋. legal 뒤, broker 앞에 둔다(계획 §3.5)
+  'ops-100-maintenance',
   'ops-100-broker',
   'ops-100-payment-consumers',
   'ops-100-transferred',
@@ -140,6 +142,10 @@ const OPS_ALERTS = [
   ['admission_budget_reduction_executed', 'sev2', 'control', '0m', ['admission_target_decrease_total{reason="budget_50"}', '> 0']],
   ['security_incident_duty_due_soon', 'sev2', 'legal', '1m', ['security_incident_duty_due_seconds{duty=~"breach_report|additional_facts_report"}', '< 7200', 'personal_data_subject_notice|leak_report|leak_possible_notice', '< 43200']],
   ['security_incident_duty_breached', 'sev2', 'legal', '0m', ['security_incident_duty_breached_total', '> 0']],
+  // F-01-11-s2(OPS-140): 정비·보존 지표 경보 셋(docs/observability.md §5 '정비 잡이 날마다 돌고…')
+  ['maintenance_retention_incomplete', 'sev3', 'hygiene', '2h', ['maintenance_retention_incomplete == 1']],
+  ['maintenance_retention_overdue', 'sev2', 'legal', '5m', ['maintenance_retention_overdue_seconds', '> 5 * 24 * 3600']],
+  ['maintenance_partitions_ahead_low', 'sev2', 'hygiene', '10m', ['partitions_ahead', '< 2']],
   ['msk_offline_partitions_trade_control', 'sev1', 'cause', '1m', ['aws_kafka_offline_partitions_count_average{cluster=~"trade|control"}', '> 0']],
   ['msk_offline_partitions_telemetry', 'sev2', 'cause', '1m', ['aws_kafka_offline_partitions_count_average{cluster="telemetry"}', '> 0']],
   ['msk_under_min_isr_trade_control', 'sev2', 'cause', '1m', ['aws_kafka_under_min_isr_partition_count_average{cluster=~"trade|control"}', '> 0']],
@@ -180,7 +186,7 @@ function opsGroups() {
   return pr.spec.groups ?? [];
 }
 
-test('V-T52 ⑪ OPS-100 규칙은 묶음 아홉·평가 30초·경보 38개이고 이름이 다른 규칙 파일과 겹치지 않는다', () => {
+test('V-T52 ⑪ OPS-100 규칙은 묶음 열·평가 30초·경보 41개이고 이름이 다른 규칙 파일과 겹치지 않는다', () => {
   const groups = opsGroups();
   assert.deepEqual(groups.map((g) => g.name), OPS_GROUPS, '묶음 이름·차례');
   for (const g of groups) assert.equal(String(g.interval), '30s', `${g.name}: 평가 간격`);
@@ -231,6 +237,35 @@ test('V-T52 ⑪ OPS-100 경보마다 정본의 severity·kind·for·임계와 �
     }
   }
   assert.doesNotMatch(readFileSync(OPS_FILE, 'utf8'), /(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*['"]?[A-Za-z0-9+/_=-]{8,}/i);
+});
+
+test('OPS-140-S2-A4 정비 경보 셋은 정본 이름·라벨·for를 쓰고 주석에는 $labels.service만 쓴다($labels.table 없음)', () => {
+  const alerts = opsGroups().flatMap((g) => g.rules ?? []).filter((r) => r.alert);
+  const by = (name) => {
+    const hits = alerts.filter((r) => r.alert === name);
+    assert.equal(hits.length, 1, `${name}이 하나가 아니다(${hits.length})`);
+    return hits[0];
+  };
+  const want = [
+    ['maintenance_retention_incomplete', 'sev3', 'hygiene', '2h', 'maintenance_retention_incomplete == 1'],
+    ['maintenance_retention_overdue', 'sev2', 'legal', '5m', 'maintenance_retention_overdue_seconds > 5 * 24 * 3600'],
+    ['maintenance_partitions_ahead_low', 'sev2', 'hygiene', '10m', 'partitions_ahead < 2'],
+  ];
+  for (const [name, severity, kind, forValue, expr] of want) {
+    const r = by(name);
+    assert.equal(r.labels?.severity, severity, `${name}: severity`);
+    assert.equal(r.labels?.kind, kind, `${name}: kind`);
+    assert.deepEqual(Object.keys(r.labels ?? {}).sort(), ['kind', 'severity'], `${name}: 경보 라벨 키`);
+    assert.equal(String(r.for), forValue, `${name}: for`);
+    assert.equal(String(r.expr).trim(), expr, `${name}: 식`);
+    // 표 이름은 원천 지표 라벨로 경보 인스턴스에 실리지만, 정본 §8 허용 라벨 밖이라 주석 틀에는 쓰지 않는다(계획 §3.4·§3.5)
+    for (const [key, value] of Object.entries(r.annotations ?? {})) {
+      assert.doesNotMatch(String(value), /\$labels\.table\b/, `${name}: 주석 ${key}가 $labels.table을 쓴다`);
+      const refs = [...String(value).matchAll(/(?:\$labels|\.Labels)\.([A-Za-z_]\w*)/g)].map((m) => m[1]);
+      for (const label of refs) assert.equal(label, 'service', `${name}: 주석 ${key}가 $labels.${label}을 쓴다`);
+    }
+    assert.match(r.annotations?.summary ?? '', /\$labels\.service\b/, `${name}: summary가 $labels.service를 쓰지 않는다`);
+  }
 });
 
 // ---------------------------------------------------------------------------

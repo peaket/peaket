@@ -14,6 +14,7 @@ import {
   type LeaseApi,
   type LeaseRecord,
   type LeaseSpec,
+  type MaintenanceMetrics,
   type MaintenanceTask,
   type OutboxPublisher,
   type OutboxRelayProcess,
@@ -47,7 +48,12 @@ function memoryLease() {
       return { ...rec };
     },
   };
-  return { api, record: () => rec };
+  /** 다른 복제가 Lease를 가져간 것처럼 만든다(리더 상실 경로 시험) */
+  const steal = (who = 'relay-other') => {
+    if (!rec) throw new Error('아직 Lease가 없다');
+    rec = { ...rec, holderIdentity: who, leaseTransitions: rec.leaseTransitions + 1, resourceVersion: String(++version) };
+  };
+  return { api, record: () => rec, steal };
 }
 
 /** 보낼 행이 없는 DB(릴레이·지표가 부르는 질의에 빈 결과) */
@@ -83,6 +89,17 @@ const until = async (cond: () => boolean, ms = 3_000) => {
   }
 };
 
+/** /metrics(또는 등록부) 글에 pattern이 나타날 때까지 기다린다 */
+const untilMetric = async (p: OutboxRelayProcess, pattern: RegExp, ms = 3_000): Promise<string> => {
+  const end = Date.now() + ms;
+  for (;;) {
+    const text = await p.registry.metrics();
+    if (pattern.test(text)) return text;
+    if (Date.now() > end) throw new Error(`기다림 한도: ${pattern}`);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+};
+
 const started: OutboxRelayProcess[] = [];
 afterEach(async () => {
   await Promise.all(started.splice(0).map((p) => p.stop()));
@@ -91,8 +108,11 @@ afterEach(async () => {
 
 type Extra = Partial<Pick<OutboxRelayProcessOptions, 'stopTimeoutMs' | 'leaderLoops' | 'clock'>>;
 
+/** 정비 일 목록 또는 지표를 받아 목록을 만드는 공장(F-01-11-s2 OPS-140) */
+type Tasks = MaintenanceTask[] | ((metrics: MaintenanceMetrics) => MaintenanceTask[]);
+
 /** startOutboxRelayProcess의 시험 인자(관리 포트 0, 짧은 Lease, 로그는 lines로) */
-function options(api: LeaseApi, identity: string, tasks: MaintenanceTask[] = [], extra: Extra = {}): OutboxRelayProcessOptions {
+function options(api: LeaseApi, identity: string, tasks: Tasks = [], extra: Extra = {}): OutboxRelayProcessOptions {
   return {
     ...extra,
     service: SERVICE,
@@ -107,7 +127,7 @@ function options(api: LeaseApi, identity: string, tasks: MaintenanceTask[] = [],
   };
 }
 
-async function start(api: LeaseApi, identity: string, tasks: MaintenanceTask[] = [], extra: Extra = {}) {
+async function start(api: LeaseApi, identity: string, tasks: Tasks = [], extra: Extra = {}) {
   const p = await startOutboxRelayProcess(options(api, identity, tasks, extra));
   started.push(p);
   return p;
@@ -174,6 +194,44 @@ describe('릴레이 프로세스', () => {
     await new Promise((r) => setTimeout(r, 200));
     expect(ran).toEqual(['a']);
     expect(b.isLeader()).toBe(false);
+  });
+
+  test('OPS-140-S2-1 maintenanceTasks 공장은 프로세스의 MaintenanceMetrics를 한 번 받고, 리더를 잃으면 보존·파티션 gauge를 지운다', async () => {
+    const m = memoryLease();
+    const seen: MaintenanceMetrics[] = [];
+    const p = await start(m.api, 'relay-a', (metrics) => {
+      seen.push(metrics);
+      return [
+        {
+          name: 'probe-retention',
+          when: 'daily',
+          run: async () => {
+            metrics.retentionIncomplete.set({ service: SERVICE, table: 'probe' }, 1);
+            metrics.retentionOverdue.set({ service: SERVICE, table: 'probe' }, 6 * 24 * 3600);
+            metrics.partitionsAhead.set({ service: SERVICE, table: 'probe' }, 1);
+          },
+        },
+      ];
+    });
+    // 공장은 프로세스마다 정확히 한 번 불리고, MaintenanceRunner와 같은 객체를 받는다
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.service).toBe(SERVICE);
+    await until(() => p.isLeader());
+    const { managementPort } = await p.listen('127.0.0.1');
+    const text = await untilMetric(p, /maintenance_retention_incomplete\{service="example-svc",table="probe"\} 1/);
+    expect(text).toContain('maintenance_retention_overdue_seconds{service="example-svc",table="probe"} 518400');
+    expect(text).toContain('partitions_ahead{service="example-svc",table="probe"} 1');
+    const exposed = await (await fetch(`http://127.0.0.1:${managementPort}/metrics`)).text();
+    expect(exposed).toContain('maintenance_retention_incomplete{service="example-svc",table="probe"} 1');
+
+    // 리더를 잃으면 낡은 값을 계속 내지 않는다(Gauge.reset). 마지막 성공·실패 수는 지우지 않는다
+    m.steal('relay-other');
+    await until(() => !p.isLeader(), 3_000);
+    const after = await p.registry.metrics();
+    expect(after).not.toContain('maintenance_retention_incomplete{service="example-svc",table="probe"}');
+    expect(after).not.toContain('maintenance_retention_overdue_seconds{service="example-svc",table="probe"}');
+    expect(after).not.toContain('partitions_ahead{service="example-svc",table="probe"}');
+    expect(after).toContain('maintenance_task_last_success_timestamp_seconds{service="example-svc",task="probe-retention"}');
   });
 
   test('FND110_끝내면_Lease를놓아_다른복제가바로이어받고_리더바뀜을로그에남긴다', async () => {
