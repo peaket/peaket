@@ -1,7 +1,7 @@
 // payment-svc 릴레이 조립의 정비 일 목록(BUILD_ORDER PRF-180 코드 리뷰 L9, docs/features/payment.md §2 '승인 명령 접수의 첫 구현' 프로세스·만들지 않은 것).
 // 이 단계의 마이그레이션에는 Outbox 표만 있어 다른 공용 정비 일(멱등 기록·보류 행·통계 스냅샷)을 돌리면 정비 시간마다 실패한다. 실제로 띄워 보는 것은 test-int가 본다.
-import type { Database, LeaseApi, OutboxPublisher, OutboxRelayProcess, OutboxRelayProcessOptions } from '@peaket/platform';
-import { fakeClock, platformMaintenanceTasks, startOutboxRelayProcess } from '@peaket/platform';
+import type { Database, LeaseApi, MaintenanceMetrics, MaintenanceTask, OutboxPublisher, OutboxRelayProcess, OutboxRelayProcessOptions } from '@peaket/platform';
+import { fakeClock, maintenanceMetrics, PlatformMetrics, platformMaintenanceTasks, startOutboxRelayProcess } from '@peaket/platform';
 import { describe, expect, test, vi } from 'vitest';
 import { startPaymentRelay } from '../src/relay-app.js';
 
@@ -24,21 +24,33 @@ const startedWith = async (o: Partial<Parameters<typeof startPaymentRelay>[0]>) 
   return vi.mocked(startOutboxRelayProcess).mock.calls[0]![0];
 };
 
+/**
+ * 릴레이 프로세스가 받은 정비 일을 푼다. F-01-11-s2부터 `maintenanceTasks`는 배열 또는
+ * `(metrics: MaintenanceMetrics) => MaintenanceTask[]` 공장이다. 여기서는 공장을 직접 한 번 불러 목록을 본다.
+ */
+const resolveTasks = (o: OutboxRelayProcessOptions): MaintenanceTask[] => {
+  const tasks = o.maintenanceTasks as MaintenanceTask[] | ((metrics: MaintenanceMetrics) => MaintenanceTask[]) | undefined;
+  return typeof tasks === 'function' ? tasks(maintenanceMetrics(new PlatformMetrics(o.service).registry, o.service)) : (tasks ?? []);
+};
+
 describe('startPaymentRelay', () => {
-  test('P-T17_리뷰 고침 M8: 정비 일은 Outbox 파티션 만들기·지우기와 웹훅 수신 기록·입금 해시·대사 작업 표 지우기뿐이다(표가 없는 일은 돌리지 않는다, BUILD_ORDER HOT-153)', async () => {
-    const names = ((await started()).maintenanceTasks ?? []).map((t) => t.name);
-    expect([...names].sort()).toEqual(['deposit-secret-hash-delete', 'outbox-partitions-drop', 'outbox-partitions-ensure', 'payment-entry-trial-delete', 'reconciliation-seen-delete', 'webhook-receipts-delete']);
+  test('P-T17_리뷰 고침 M8: 정비 일은 Outbox 파티션 만들기·지우기와 웹훅 수신 기록·입금 해시·대사 작업 표 지우기, payment 보존 지우기다(표가 없는 일은 돌리지 않는다, BUILD_ORDER HOT-153)', async () => {
+    const o = await started();
+    // F-01-11-s2: 릴레이가 만든 MaintenanceMetrics를 작업에 넘기려고 공장형을 쓴다
+    expect(typeof o.maintenanceTasks).toBe('function');
+    const names = resolveTasks(o).map((t) => t.name);
+    expect([...names].sort()).toEqual(['deposit-secret-hash-delete', 'outbox-partitions-drop', 'outbox-partitions-ensure', 'payment-entry-trial-delete', 'payment-retention', 'reconciliation-seen-delete', 'webhook-receipts-delete']);
   });
 
   test('P-T32_결제사 어댑터를 넘기면 대사 일이 더해진다(매일 일, 시간 규칙은 일이 스스로 본다)', async () => {
-    const tasks = (await startedWith({ gateways: { of: () => undefined } })).maintenanceTasks ?? [];
+    const tasks = resolveTasks(await startedWith({ gateways: { of: () => undefined } }));
     expect(tasks.find((t) => t.name === 'payment-reconciliation')).toMatchObject({ when: 'daily' });
   });
 
   test('P-T32_리뷰 고침 M10: 운영(PEAKET_ENV=prod)에서 온세일 일정 부품이 없으면 대사 일을 켜지 않는다. 일정을 넘기면 켠다', async () => {
-    const off = (await startedWith({ gateways: { of: () => undefined }, env: { PEAKET_ENV: 'prod' } })).maintenanceTasks ?? [];
+    const off = resolveTasks(await startedWith({ gateways: { of: () => undefined }, env: { PEAKET_ENV: 'prod' } }));
     expect(off.map((t) => t.name)).not.toContain('payment-reconciliation');
-    const on = (await startedWith({ gateways: { of: () => undefined }, env: { PEAKET_ENV: 'prod' }, onSaleCalendar: { active: async () => false } })).maintenanceTasks ?? [];
+    const on = resolveTasks(await startedWith({ gateways: { of: () => undefined }, env: { PEAKET_ENV: 'prod' }, onSaleCalendar: { active: async () => false } }));
     expect(on.map((t) => t.name)).toContain('payment-reconciliation');
   });
 
@@ -53,7 +65,7 @@ describe('startPaymentRelay', () => {
         throw new Error('정비 역할을 쓰면 안 된다');
       },
     } as unknown as Database;
-    const tasks = (await startedWith({ serviceDatabase, maintenanceDatabase: maintenance, clock: fakeClock({ now: Date.parse('2026-11-10T04:30:00+09:00') }) })).maintenanceTasks ?? [];
+    const tasks = resolveTasks(await startedWith({ serviceDatabase, maintenanceDatabase: maintenance, clock: fakeClock({ now: Date.parse('2026-11-10T04:30:00+09:00') }) }));
     await tasks.find((t) => t.name === 'deposit-secret-hash-delete')!.run();
     expect(transaction).toHaveBeenCalled();
   });

@@ -626,3 +626,72 @@ tests:
       - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
         eval_time: 10m
         exp_samples: []
+
+  # OPS-140-S2-A1 정비 시간(04:00~06:00 KST)에 그날 보존 지우기를 끝내지 못한 채 1이 2시간 이어지면 SEV3 hygiene.
+  # 1이 140분까지 이어지다 0으로 돌아간다: 1시간 59분에는 대기(pending)만 하고, 2시간에 발생(firing), 2시간 30분에 푼다.
+  - name: 'OPS-140-S2-A1 보존 미완료는 1시간 59분에는 울리지 않고 2시간 지속에 SEV3이며 0으로 돌아가면 푼다'
+    interval: 15s
+    input_series:
+      - series: 'maintenance_retention_incomplete{service="payment-svc",table="payment"}'
+        values: '1x560 0x80'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="maintenance_retention_incomplete",alertstate="firing"}'
+        eval_time: 1h59m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="maintenance_retention_incomplete",alertstate="firing"}'
+        eval_time: 2h
+        exp_samples:
+          - labels: 'ALERTS{alertname="maintenance_retention_incomplete",alertstate="firing",kind="hygiene",service="payment-svc",severity="sev3",table="payment"}'
+            value: 1
+      - expr: 'ALERTS{alertname="maintenance_retention_incomplete",alertstate="firing"}'
+        eval_time: 2h30m
+        exp_samples: []
+
+  # OPS-140-S2-A2 보존 기한을 5일 넘긴 행이 5분 이어지면 SEV2 legal. 5일 정각은 울리지 않고 5일+1초부터 운다.
+  # payment-svc의 payment는 5분에 경계를 넘고, core-svc의 review_withdrawal_recheck는 처음부터 5일+1초다.
+  - name: 'OPS-140-S2-A2 보존 기한 5일에는 울리지 않고 5일+1초가 5분 이어지면 SEV2 legal이다'
+    interval: 15s
+    input_series:
+      - series: 'maintenance_retention_overdue_seconds{service="payment-svc",table="payment"}'
+        values: '432000x20 432001x40'
+      - series: 'maintenance_retention_overdue_seconds{service="core-svc",table="review_withdrawal_recheck"}'
+        values: '432001x60'
+    promql_expr_test:
+      # 4분 30초: payment는 5일 정각이라 거짓이고, core-svc는 5분을 채우지 않아 아직 대기다
+      - expr: 'ALERTS{alertname="maintenance_retention_overdue",alertstate="firing"}'
+        eval_time: 4m30s
+        exp_samples: []
+      # 5분 30초: core-svc만 5분을 넘겼다. payment는 5분에 5일+1초가 됐지만 아직 5분이 안 됐다
+      - expr: 'ALERTS{alertname="maintenance_retention_overdue",alertstate="firing"}'
+        eval_time: 5m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="maintenance_retention_overdue",alertstate="firing",kind="legal",service="core-svc",severity="sev2",table="review_withdrawal_recheck"}'
+            value: 1
+      # 10분 30초: 둘 다 5분을 넘겼다
+      - expr: 'ALERTS{alertname="maintenance_retention_overdue",alertstate="firing"}'
+        eval_time: 10m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="maintenance_retention_overdue",alertstate="firing",kind="legal",service="core-svc",severity="sev2",table="review_withdrawal_recheck"}'
+            value: 1
+          - labels: 'ALERTS{alertname="maintenance_retention_overdue",alertstate="firing",kind="legal",service="payment-svc",severity="sev2",table="payment"}'
+            value: 1
+
+  # OPS-140-S2-A3 미리 만든 달이 2개에는 울리지 않고 1개가 10분 이어지면 SEV2 hygiene.
+  # 2로 10분을 보낸 뒤 1로 내려간다: 9분에는 거짓, 19분에는 9분만 참이라 대기, 20분 30초에 발생.
+  - name: 'OPS-140-S2-A3 미리 만든 달이 2에는 울리지 않고 1이 10분 이어지면 SEV2 hygiene이다'
+    interval: 15s
+    input_series:
+      - series: 'partitions_ahead{service="core-svc",table="notification_delivery"}'
+        values: '2x40 1x80'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="maintenance_partitions_ahead_low",alertstate="firing"}'
+        eval_time: 9m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="maintenance_partitions_ahead_low",alertstate="firing"}'
+        eval_time: 19m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="maintenance_partitions_ahead_low",alertstate="firing"}'
+        eval_time: 20m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="maintenance_partitions_ahead_low",alertstate="firing",kind="hygiene",service="core-svc",severity="sev2",table="notification_delivery"}'
+            value: 1
