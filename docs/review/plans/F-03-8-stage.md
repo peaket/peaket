@@ -243,6 +243,7 @@
 - **실패 증명**(Docker 잠금 `wave-console-F-03-8-stage-test` 09:45~09:49, 여유 메모리 10.4GB): 서비스 빌드(`turbo run build` ops·identity·core·bundle, 14/14)와 운영 콘솔 빌드 뒤 `PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=wave-console-F-03-8-stage-test playwright test -c playwright.console-extract.config.mjs --project=chromium`. 기준 무대는 `PEAKET_CONSOLE_STAGE_EXTRACT=1`을 읽지 않고 core 무대로 떴다. 결과 6 실패·3 실행 안 됨·1 건너뜀: 실패 여섯(T2-1·T2-4·T2-5 ①②·T2-6 둘)은 모두 전제 단언 `PEAKET_CONSOLE_STAGE_EXTRACT=1 무대가 아니다`(`status.extract` 기대 꼴, 받은 값 `undefined`)에서 멈췄고 그 앞의 core 전제는 통과했다. T2-2·T2-3 둘은 serial 앞(T2-1) 실패로 실행 안 됨, T2-7은 Firefox 몫이라 Chromium에서 건너뜀. 무대 컨테이너(`gate-f034-pg-*`·`gate-f034-redis-*`)는 끝난 뒤 남아 있어 `docker rm -f -v`로 지웠고 잠금을 풀었다. 갈무리는 남지 않았고(전제에서 멈춤) 앞 묶음 그림도 다시 찍히지 않았다. 콘솔은 운영 빌드 그대로다.
 - **실행 안 함**: Firefox(T2-7)와 실제 추출 경로 전부(무대 덧붙임이 없다). 픽스처 SQL(identity `account`·`account_merge`, purchase `purchase_order`·`order_event`, payment `payment`, core `review`, ClickHouse `access_log`)은 각 서비스 `test-int/authority-data.int.test.ts`·ops `authority-extraction.int.test.ts` 씨앗의 칸을 그대로 따랐지만 무대에서 아직 돌지 않았다. 구현 게이트에서 픽스처가 틀리면 `seedSubjects`의 단언(넣은 행 수)에서 먼저 멈춘다.
 - **시험이 기대는 [가정]·해석(시험 리뷰가 볼 것)**: ① 행 수 기대 — 예매 내역 3(T1 기간 안 둘 + 병합 M1 하나), 구매자 정보 6(예매자 칸 3 + 결제 메타 3, -ops O-7 두 원천 합), 관련 게시물 1, 접속기록 2(T1·M1). 통신이용자정보는 병합 계정을 몇 줄로 내는지 정본이 정하지 않아 1 이상과 파일 구역 행 수 = 구역 머리 `행 수`만 본다 ② 파일 머리 `항목`은 요청 차례 `BOOKINGS · BUYER_INFO · POSTS · SUBSCRIBER_INFO`이고 구역 차례는 예매 내역 → 구매자 정보 둘 → 관련 게시물 → 통신이용자정보(-ops §3.6 '요청 차례') ③ C-T59 ⑤의 '다른 commander'는 무대 commander 하나로 읽는다(§6.1 해석) ④ 제출 일시는 지금 분(KST, 초 버림)이라 추출 시각보다 앞설 수 있다 — 서버가 그 경우를 막으면 시험 이의로 올린다 ⑤ T2-4 성공 셈 증가는 정확히 1(같은 실행의 다른 건이 APPROVED로 남지 않았다는 전제) ⑥ T2-5 ①의 거부 감사는 `audit_chain`의 `DATA_REQUEST_REFUSED` 수 차이 1로 본다(기록 ID가 새 UUID라 요청과 잇는 칸이 없다) ⑦ 시험 한도는 기본 180초에 재인증을 여러 번 거치는 T2-1·T2-5 ②·T2-7만 360초(§5의 180초와 다름, console-close와 같은 값), T2-4는 660초.
+- **시험 이의 고침(2026-12-05 12:44~12:47, 같은 역할)**: TI-01 — `seedSubjects`의 기간 밖 T1 후기(`t1out`)를 다른 회차 ID에 두어 core 부분 유일 색인 `review_event_account_uq (event_id, account_id)`(`services/core-svc/migrations/0013_review.sql:24`)를 피하고, 픽스처 확인은 회차 대신 후기 ID 셋으로 센다(기간 밖 카나리아 뜻·파일 음성 단언 그대로). TI-02 — T2-5 ①의 `<select>` 셋(등록 종류·기관 종류·자료 종류)을 `getByRole('combobox', { name, exact: true })`로 찾는다. 다른 단언은 바꾸지 않았다. `node --check`·`eslint` 통과, 고친 시험은 돌리지 않았다(구현 담당이 다시 돌린다).
 
 ## 리뷰
 
@@ -274,6 +275,6 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-console-F-03-8-stage-plan | claude-opus-5-5 | 2026-12-05T09:08+09:00 | 2026-12-05T09:34+09:00 |
-| test | claude-console-F-03-8-stage-test | claude-opus-5-5 | 2026-12-05T09:34+09:00 | 2026-12-05T09:52+09:00 |
+| test | claude-console-F-03-8-stage-test | claude-opus-5-5 | 2026-12-05T09:34+09:00 | 2026-12-05T12:47+09:00 |
 | review | claude-console-F-03-8-stage-test-review | claude-sonnet-5-5 | 2026-12-05T11:53+09:00 | 2026-12-05T11:55+09:00 |
 | impl | claude-console-F-03-8-stage-impl | claude-opus-5-5 | 2026-12-05T11:55+09:00 | 2026-12-05T12:44+09:00 |

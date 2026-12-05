@@ -221,7 +221,8 @@ function seedSubjects(label) {
     reviews: {
       // 수식 정화의 양성 짝(-ops §3.6): 본문이 =로 시작하면 파일 칸은 '로 시작해야 한다
       t1: { id: randomUUID(), account: T1, at: at.t1a, body: `=HYPERLINK("https://example.invalid","F038-${t}")` },
-      t1out: { id: randomUUID(), account: T1, at: at.out, body: `F038-OUT-POST-${t}` },
+      // 기간 밖 카나리아. core는 한 회차에 계정당 후기 하나(review_event_account_uq)라 다른 회차에 둔다
+      t1out: { id: randomUUID(), account: T1, event: randomUUID(), at: at.out, body: `F038-OUT-POST-${t}` },
       x: { id: randomUUID(), account: X, at: at.x, body: `CANARY-X-POST-${t}` },
     },
     logs: {
@@ -279,7 +280,7 @@ function seedSubjects(label) {
 
   // core: 관람 후기
   const reviewRows = Object.values(fx.reviews)
-    .map((r) => `('${r.id}', '${eventId}', '${r.account}', '${randomUUID()}', 4, ${sqlText(r.body)}, 'VISIBLE', null, '${randomBytes(32).toString('hex')}', '***', ${sqlText(isoOf(r.at))}, ${sqlText(isoOf(r.at))}, null)`)
+    .map((r) => `('${r.id}', '${r.event ?? eventId}', '${r.account}', '${randomUUID()}', 4, ${sqlText(r.body)}, 'VISIBLE', null, '${randomBytes(32).toString('hex')}', '***', ${sqlText(isoOf(r.at))}, ${sqlText(isoOf(r.at))}, null)`)
     .join(',\n');
   psql(
     'core',
@@ -298,7 +299,7 @@ function seedSubjects(label) {
   expect(countOf('identity', `select count(*) from account where id in ('${T1}', '${M1}', '${X}')`), 'identity 픽스처').toBe(3);
   expect(countOf('purchase', `select count(*) from purchase_order where event_id = '${eventId}'`), 'purchase 픽스처').toBe(5);
   expect(countOf('payment', `select count(*) from payment where payment_method_ref = ${sqlText(fx.methodRef)}`), 'payment 픽스처').toBe(5);
-  expect(countOf('core', `select count(*) from review where event_id = '${eventId}'`), 'core 픽스처').toBe(3);
+  expect(countOf('core', `select count(*) from review where id in (${Object.values(fx.reviews).map((r) => `'${r.id}'`).join(', ')})`), 'core 픽스처').toBe(3);
   expect(Number(clickhouse(`SELECT count() FROM access_log.access_log WHERE path = '/CANARY-PATH-${t}'`).trim()), '접속기록 픽스처').toBe(4);
   return fx;
 }
@@ -788,10 +789,10 @@ test('F-03-8 T2-5 C-T17 ① 통신사실확인자료: 허가서가 없으면 화
   try {
     await page.getByRole('button', { name: '통보·자료 요청 등록', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '통보·자료 요청 등록' });
-    await dialog.getByLabel('등록 종류', { exact: true }).selectOption('data');
-    await dialog.getByLabel('기관 종류', { exact: true }).selectOption('POLICE');
+    await dialog.getByRole('combobox', { name: '등록 종류', exact: true }).selectOption('data');
+    await dialog.getByRole('combobox', { name: '기관 종류', exact: true }).selectOption('POLICE');
     await dialog.getByLabel('기관 이름', { exact: true }).fill(body.agencyName);
-    await dialog.getByLabel('자료 종류', { exact: true }).selectOption('CDR');
+    await dialog.getByRole('combobox', { name: '자료 종류', exact: true }).selectOption('CDR');
     const kstMinute = (ms) => isoOf(ms + 9 * 3_600_000).slice(0, 16);
     await dialog.getByLabel('접수 시각', { exact: true }).fill(kstMinute(Date.now()));
     await dialog.getByLabel('제출 기한', { exact: true }).fill(kstMinute(Date.now() + 48 * 3_600_000));
