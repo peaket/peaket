@@ -118,7 +118,8 @@ describe('shop·notify PostgreSQL [BAT-610 R-567]', () => {
       { table_name: 'webhook_delivery', privileges: 'INSERT,SELECT,UPDATE' },
       { table_name: 'webhook_endpoint', privileges: 'INSERT,SELECT' },
     ]);
-    await expect(migrateCore(pg.url)).resolves.toBeUndefined();
+    // 다시 적용해도 새로 적용·채택·대기가 0이다(같은 파일은 다시 적용하지 않는다, docs/devops.md §7.2)
+    await expect(migrateCore(pg.url)).resolves.toMatchObject({ applied: [], adopted: [], pending: [] });
   });
 
   test('상품 만들기→목록→상세→고치기, If-Match 판과 테넌트 격리를 실제 DB로 본다', async () => {
@@ -288,7 +289,8 @@ describe('shop·notify PostgreSQL [BAT-610 R-567]', () => {
     ]);
     const payload = await admin.pool.query("select column_name from information_schema.columns where table_schema = 'public' and table_name = 'webhook_delivery' and column_name = 'payload'");
     expect(payload.rows).toHaveLength(1);
-    await expect(migrateCore(pg.url)).resolves.toBeUndefined();
+    // 다시 적용해도 새로 적용·채택·대기가 0이다(같은 파일은 다시 적용하지 않는다, docs/devops.md §7.2)
+    await expect(migrateCore(pg.url)).resolves.toMatchObject({ applied: [], adopted: [], pending: [] });
   });
 
   test('상품 정산 원천 HTTP가 기준일이 든 항목만 주고 core_app으로 읽는다', async () => {

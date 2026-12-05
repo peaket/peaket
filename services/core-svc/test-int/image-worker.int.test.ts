@@ -149,9 +149,9 @@ async function head(key: string): Promise<Headers> {
 function scan(): void {
   execFileSync(process.execPath, [SCANNER, '--endpoint', endpoint, '--bucket', BUCKET, '--once'], { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
-function processImage(sourceKey: string, kind = 'IMAGE_KIND_PRODUCTION'): Promise<Record<string, unknown>> {
+function processImage(sourceKey: string, kind = 'IMAGE_KIND_PRODUCTION', deadlineMs = 20_000): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
-    client!.ProcessImage({ source_key: sourceKey, kind }, new grpc.Metadata(), { deadline: Date.now() + 20_000 }, (e, v) => (e ? reject(new Error(`${grpc.status[e.code]}: ${e.details}`)) : resolve(v ?? {})));
+    client!.ProcessImage({ source_key: sourceKey, kind }, new grpc.Metadata(), { deadline: Date.now() + deadlineMs }, (e, v) => (e ? reject(new Error(`${grpc.status[e.code]}: ${e.details}`)) : resolve(v ?? {})));
   });
 }
 function spawnImageWorker(port: number, extra: Record<string, string> = {}): { child: ChildProcess; output: () => string; exited: Promise<number | null> } {
@@ -232,7 +232,8 @@ describe('F-10-2 image-worker', () => {
     const key = `quarantine/production/${id}`;
     await put(key, png(1200, 1600));
     scan();
-    const out = await processImage(key);
+    // CI 러너(4코어)에서 1200x1600 AVIF·WebP 인코딩이 느려 기본 한도 30초를 세 번 넘겼다(develop 실행 47453631900·47450576183, PR #80 실행 47243173202). 호출 데드라인과 시험 한도를 함께 넓힌다
+    const out = await processImage(key, 'IMAGE_KIND_PRODUCTION', 60_000);
     expect(out.status).toBe('IMAGE_STATUS_ACCEPTED');
     expect([out.width, out.height]).toEqual([1200, 1600]);
     const expected = namesFor(1200).map((n) => `staging/production/${id}/${n}`);
@@ -251,11 +252,11 @@ describe('F-10-2 image-worker', () => {
     expect(policy).not.toContain('staging');
     expect(policy).not.toMatch(new RegExp(`arn:aws:s3:::${BUCKET}/\\*`));
     // 같은 원본 키로 다시 맡기면 같은 결과이고 객체를 더 쓰지 않는다
-    const again = await processImage(key);
+    const again = await processImage(key, 'IMAGE_KIND_PRODUCTION', 60_000);
     expect(again).toMatchObject({ status: 'IMAGE_STATUS_ACCEPTED', width: 1200, height: 1600 });
     expect([...(again.derivative_keys as string[])].sort()).toEqual(expected);
     expect(await list(`staging/production/${id}/`)).toEqual(expected);
-  });
+  }, 120_000);
 
   test('D-T35 ④ JPEG·WebP 원본을 디코딩하고 홈 배너는 공연 이미지와 같은 폭·형식 규격을 쓴다 [ASVS v5.0.0-5.1.1] [ASVS v5.0.0-5.2.2]', async () => {
     ready();
