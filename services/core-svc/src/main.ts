@@ -86,6 +86,8 @@ import {
   PromNotifySignals,
   notifyCsCaseSinkFromEnv,
   ProviderEventsMetrics,
+  WALLET_REMINDER_EVERY_MS,
+  WalletOpenReminderProducer,
   WebhookDispatcher,
   WebhookWorker,
   notificationTemplateHandlers,
@@ -545,6 +547,15 @@ webhookWorker?.start();
 const fanNotifyWorker = process.env.PEAKET_NOTIFY_WORKER === 'off' ? undefined : service.app.get(FanNotificationWorker);
 fanNotifyWorker?.start();
 
+// F-06-1-wallet 월렛 열기 안내 예약 생산자(ADR-0438). 끄기 값이나 ticket gRPC 주소가 없으면 켜지 않고 한 줄만 남긴다.
+// 주기는 PEAKET_WALLET_REMINDER_EVERY_MS(기본 5분 [가정])다
+const walletReminderEveryRaw = process.env.PEAKET_WALLET_REMINDER_EVERY_MS;
+const walletReminderEveryMs = walletReminderEveryRaw === undefined ? WALLET_REMINDER_EVERY_MS : Number(walletReminderEveryRaw);
+if (!Number.isFinite(walletReminderEveryMs) || walletReminderEveryMs <= 0) throw new Error('PEAKET_WALLET_REMINDER_EVERY_MS는 0보다 큰 숫자여야 합니다');
+const walletReminderProducer = process.env.PEAKET_WALLET_REMINDER === 'off' || !ticketGrpc ? undefined : service.app.get(WalletOpenReminderProducer);
+if (walletReminderProducer) walletReminderProducer.start(walletReminderEveryMs);
+else service.logger.info({ kind: 'wallet-reminder-wiring', reason: process.env.PEAKET_WALLET_REMINDER === 'off' ? 'off' : 'no-ticket-grpc' }, '월렛 안내 예약 생산자를 켜지 않는다');
+
 // 답변 뒤 14일 [가정] 자동 닫기(docs/data.md inquiry.closed_at). PEAKET_INQUIRY_AUTO_CLOSE=off면 켜지 않는다.
 // 조건부 UPDATE가 행마다 한 번만 닫아 여러 파드가 겹쳐 돌아도 같다
 const inquiryAutoClose = process.env.PEAKET_INQUIRY_AUTO_CLOSE === 'off' ? undefined : service.app.get(InquiryAutoClose);
@@ -604,6 +615,7 @@ function shutdown(): Promise<void> {
   closing ??= (async () => {
     webhookWorker?.stop();
     fanNotifyWorker?.stop();
+    walletReminderProducer?.stop();
     inquiryAutoClose?.stop();
     await notifyGrpc?.close();
     searchTimers.stop();

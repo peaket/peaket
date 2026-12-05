@@ -23,6 +23,14 @@ export { DrizzleTicketStore, type DrizzleTicketStoreOptions } from './adapters/d
 export { DrizzleFanTicketReads } from './adapters/db/drizzle-fan-ticket-reads.js';
 export { FanTicketQuery, type FanTicketQueryDeps } from './application/fan-ticket-query.js';
 export {
+  ListWalletReminderCandidates,
+  WALLET_REMINDER_CANDIDATE_LIMIT_MAX,
+  type WalletReminderCandidatePage,
+  type WalletReminderCandidateRepository,
+  type WalletReminderTicket,
+} from './application/wallet-reminder-candidates.js';
+export { DrizzleWalletReminderCandidateRepository } from './adapters/db/drizzle-wallet-reminder-candidates.js';
+export {
   decodeCursor as decodeFanCursor,
   encodeCursor as encodeFanCursor,
   FAN_PAGE_LIMIT_DEFAULT,

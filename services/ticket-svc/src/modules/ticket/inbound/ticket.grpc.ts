@@ -7,6 +7,7 @@ import * as protoLoader from '@grpc/proto-loader';
 import { ticketV1Ticket } from '@peaket/contracts/proto';
 import { INTERNAL_GRPC_CALLER_HEADER, verifyInternalGrpcActor } from '@peaket/platform';
 import type { TicketService } from '../application/ticket-service.js';
+import type { ListWalletReminderCandidates } from '../application/wallet-reminder-candidates.js';
 import { TransferError } from '../application/transfers.js';
 import { TicketConflictError, TicketInputError, TicketIssueBlockedError, TicketReclaimError } from '../domain/ticket.js';
 
@@ -48,6 +49,8 @@ const statusOf = (s: string): string => `TICKET_STATUS_${s}`;
 
 export interface TicketGrpcUseCases {
   readonly ticket: TicketService;
+  /** 월렛 열기 안내 예약 생산자의 후보 조회(core-svc만, ADR-0438). 없으면 UNIMPLEMENTED다 */
+  readonly walletReminderCandidates?: ListWalletReminderCandidates;
   /** 취소 시각. 없으면 Date.now(). 시험은 고정 시계를 넣는다. */
   readonly nowMs?: () => number;
 }
@@ -259,6 +262,36 @@ export function ticketServiceHandlers(useCases: TicketGrpcUseCases, onError: Tic
           cb(null, { tickets: tickets.map((t) => ({ ticket_id: t.ticketId, status: statusOf(t.status) })) });
         })
         .catch((err: unknown) => fail('ListHeldTickets', err, undefined, cb, onError));
+    },
+
+    // 월렛 열기 안내 예약 생산자의 후보 조회(core-svc만, ADR-0438 결정 8, F-06-1 T1). 읽기만 하고 이메일·전화번호·결제자·좌석은 싣지 않는다
+    ListWalletReminderCandidates: (call: grpc.ServerUnaryCall<Req, Req>, cb: grpc.sendUnaryData<Req>) => {
+      if (o?.internalToken && !verifyInternalGrpcActor(call.metadata, o.internalToken, { caller: 'core-svc' }).ok) {
+        cb({ code: grpc.status.PERMISSION_DENIED, details: '부를 수 없는 호출자다' });
+        return;
+      }
+      if (!useCases.walletReminderCandidates) {
+        cb({ code: grpc.status.UNIMPLEMENTED, details: '월렛 안내 후보 조회가 조립되지 않았다' });
+        return;
+      }
+      const req = call.request;
+      const eventId = text(req.event_id);
+      const cursor = text(req.cursor);
+      useCases.walletReminderCandidates
+        .list({ eventId, cursor: cursor === '' ? null : cursor, limit: typeof req.limit === 'number' ? req.limit : 0 })
+        .then((r) => {
+          cb(null, {
+            candidates: r.candidates.map((t) => ({
+              ticket_id: t.ticketId,
+              event_id: eventId,
+              account_id: t.accountId,
+              key_registered: t.keyRegistered,
+              status: statusOf(t.status),
+            })),
+            ...(r.nextCursor ? { next_cursor: r.nextCursor } : {}),
+          });
+        })
+        .catch((err: unknown) => fail('ListWalletReminderCandidates', err, undefined, cb, onError));
     },
 
     ListFraudTickets: (call: grpc.ServerUnaryCall<Req, Req>, cb: grpc.sendUnaryData<Req>) => {

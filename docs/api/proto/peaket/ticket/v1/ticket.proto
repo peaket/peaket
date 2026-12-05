@@ -66,6 +66,12 @@ service TicketService {
   // (추천 적용 2026-11-18, BAT-600 계획, ADR-0301 결정 1).
   rpc ListHeldTickets(ListHeldTicketsRequest) returns (ListHeldTicketsResponse);
 
+  // 월렛 열기 안내 예약 생산자의 후보 조회(추천 적용 2026-12-05, F-06-1 T1, GAT-250, ADR-0438 결정 8).
+  // 부르는 쪽은 core-svc만이다. 회차의 현재 보유자(ticket.account_id)와 상태 ISSUED·ACTIVE 표만, 유효 device_key(revoked_at IS NULL)가
+  // 있는지와 함께 ticket_id 오름차순 커서로 준다. 이메일·전화번호·결제자·좌석·금액·회차 시각은 싣지 않는다(회차 시각의 정본은 core event).
+  // event_id가 비었거나 limit이 1~1,000 밖이면 INVALID_ARGUMENT다. 내부 토큰이 설정된 환경에서 호출자 머리가 core-svc가 아니면 PERMISSION_DENIED다.
+  rpc ListWalletReminderCandidates(ListWalletReminderCandidatesRequest) returns (ListWalletReminderCandidatesResponse);
+
   // 팬 월렛의 내 티켓 목록(FR-012, openapi GET /v1/tickets). 계정의 티켓을 최근 발권 순으로 커서 페이지로 준다.
   // 티켓 키는 발권 응답에만 싣고 목록에는 싣지 않는다. QR 페이로드는 공개 포인터(PEAKET1:<ticket_id>)라 목록에도 싣는다.
   rpc ListTickets(ListTicketsRequest) returns (ListTicketsResponse);
@@ -340,6 +346,30 @@ message HeldTicket {
 
 message ListHeldTicketsResponse {
   repeated HeldTicket tickets = 1;
+}
+
+message ListWalletReminderCandidatesRequest {
+  // 회차 ID(필수).
+  string event_id = 1;
+  // 앞 응답의 next_cursor. 첫 쪽이면 비운다.
+  string cursor = 2;
+  // 한 번에 받을 건수. 1~1,000 [가정].
+  int32 limit = 3;
+}
+
+message WalletReminderCandidate {
+  string ticket_id = 1;
+  string event_id = 2;
+  // 현재 보유자(ticket.account_id).
+  string account_id = 3;
+  // 그 표에 revoked_at이 비어 있는 device_key가 있는가.
+  bool key_registered = 4;
+  TicketStatus status = 5;
+}
+
+message ListWalletReminderCandidatesResponse {
+  repeated WalletReminderCandidate candidates = 1;
+  string next_cursor = 2;
 }
 
 message ListTicketsRequest {

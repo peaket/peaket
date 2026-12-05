@@ -44,8 +44,12 @@ import { InternalNotifyDeliveriesController } from './inbound/internal-notify-de
 import { NotificationResends } from './application/notification-resends.js';
 import { NotificationDeliveries } from './application/notification-deliveries.js';
 import { NotificationTemplateSubmissions } from './application/template-submissions.js';
+import { WalletOpenReminderProducer } from './application/wallet-open-reminder.js';
+import { WalletReminderGuard } from './application/wallet-reminder-guard.js';
+import { GrpcWalletReminderSource, emptyWalletReminderSource } from './adapters/grpc-wallet-reminder-source.js';
 import type { SolapiTemplateTransport } from './domain/template-submission.js';
 import type { AbsorbedNoticeInbox, BookingNoticeReader, FanNotifyStore, MailTransport, NoticeCatalogView, NotifyCsCaseSink, NotificationEventDirectory, NotifyHeldEvents, NotifySignals, PushLookup, PushTransport, RecipientDirectory, SmsTransport, VapidConfig } from './domain/fan-notify-ports.js';
+import type { WalletReminderSource } from './domain/wallet-reminder.js';
 import type { NotificationInboxReader, NotificationInboxStore, NotificationIntakeWriter } from './domain/notification-inbox-ports.js';
 import { MemoryCatalogRepository } from '../catalog/index.js';
 
@@ -63,6 +67,7 @@ export const FAN_NOTIFY_VAPID = Symbol.for('peaket.notify.vapid');
 export const FAN_NOTIFY_LOOKUP = Symbol.for('peaket.notify.lookup');
 export const NOTIFICATION_INBOX_STORE = Symbol.for('peaket.notify.inbox-store');
 export const NOTIFICATION_INTAKE_WRITER = Symbol.for('peaket.notify.intake-writer');
+export const WALLET_REMINDER_SOURCE = Symbol.for('peaket.notify.wallet-reminder-source');
 
 export interface FanNotifyWiring {
   store?: FanNotifyStore;
@@ -96,6 +101,8 @@ export interface FanNotifyWiring {
   resendRatePerMinute?: number;
   /** F-06-11 알림 템플릿 제공자(시험·local). 없으면 PEAKET_SOLAPI_* 설정으로 만든다 */
   templateTransport?: SolapiTemplateTransport;
+  /** F-06-1-wallet ticket-svc 후보 원천(시험 대역). 없으면 설정·저장 방식으로 만든다 */
+  walletReminderSource?: WalletReminderSource;
 }
 
 export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?: FanNotifyWiring; env: Record<string, string | undefined>; appDatabase?: Database; senderDatabase?: Database; catalog?: MemoryCatalogRepository }): { providers: Provider[]; store: FanNotifyStore } {
@@ -121,6 +128,12 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
           return new MemoryNotificationIntakeWriter(store, inboxStore);
         })();
   const events = o.storage === 'memory' ? (o.wiring?.events ?? new MemoryNotificationEventDirectory(o.catalog ?? new MemoryCatalogRepository())) : new DrizzleNotificationEventDirectory(o.appDatabase!);
+  // 월렛 안내 후보 원천(ADR-0438 결정 8). memory·시험은 빈 원천, database는 ticket gRPC 주소가 있을 때만 잇는다(없으면 빈 원천, 시작은 막지 않는다)
+  const walletReminderSource: WalletReminderSource =
+    o.wiring?.walletReminderSource ??
+    (o.storage === 'database' && env.PEAKET_TICKET_GRPC_URL
+      ? new GrpcWalletReminderSource(env.PEAKET_TICKET_GRPC_URL, 'service', { ...(env.PEAKET_INTERNAL_GRPC_TOKEN ? { internalToken: env.PEAKET_INTERNAL_GRPC_TOKEN } : {}) })
+      : emptyWalletReminderSource);
   const mail = o.wiring?.mail ?? mailTransportFromEnv(env) ?? (o.storage === 'memory' ? new FakeMailTransport() : unavailableMail);
   const push = o.wiring?.push ?? pushTransportFromEnv(env) ?? (o.storage === 'memory' ? new FakePushTransport() : new HttpsPushTransport());
   const sms = o.wiring?.sms ?? smsTransportFromEnv(env) ?? (o.storage === 'memory' ? new FakeSmsTransport() : unavailableSms);
@@ -159,6 +172,7 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
       inject: [NOTIFICATION_INBOX_STORE, CLOCK],
     },
     { provide: FAN_NOTIFY_EVENTS, useValue: events },
+    { provide: WALLET_REMINDER_SOURCE, useValue: walletReminderSource },
     { provide: FAN_NOTIFY_MAIL, useValue: mail },
     { provide: FAN_NOTIFY_SMS, useValue: sms },
     { provide: FAN_NOTIFY_PUSH, useValue: push },
@@ -217,8 +231,19 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
       inject: [FAN_NOTIFY_SENDER_STORE, FAN_NOTIFY_RECIPIENTS],
     },
     {
+      provide: WalletReminderGuard,
+      useFactory: (s: WalletReminderSource, e: NotificationEventDirectory, c: Clock) => new WalletReminderGuard({ source: s, events: e, clock: c }),
+      inject: [WALLET_REMINDER_SOURCE, FAN_NOTIFY_EVENTS, CLOCK],
+    },
+    {
+      provide: WalletOpenReminderProducer,
+      useFactory: (e: NotificationEventDirectory, s: WalletReminderSource, i: NotificationIntake, c: Clock) =>
+        new WalletOpenReminderProducer({ events: e, source: s, intake: i, clock: c, log: (line) => console.log(JSON.stringify(line)) }),
+      inject: [FAN_NOTIFY_EVENTS, WALLET_REMINDER_SOURCE, NotificationIntake, CLOCK],
+    },
+    {
       provide: FanNotificationWorker,
-      useFactory: (s: FanNotifyStore, m: MailTransport, p: PushTransport, r: RecipientDirectory, c: Clock, k: string, intake: NotificationIntake, v?: VapidConfig) =>
+      useFactory: (s: FanNotifyStore, m: MailTransport, p: PushTransport, r: RecipientDirectory, c: Clock, k: string, intake: NotificationIntake, v?: VapidConfig, guard?: WalletReminderGuard) =>
         new FanNotificationWorker({
           store: s,
           mail: m,
@@ -231,6 +256,7 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
           // 웹 푸시 주 채널 알림의 문자 대체를 같은 입구가 만든다(notify §8, F-06-1 계획 §12.5)
           smsFallback: intake,
           ...(v ? { vapid: v } : {}),
+          ...(guard ? { walletReminderGuard: guard } : {}),
           ...(o.wiring?.bookingNotice ? { noticeReader: o.wiring.bookingNotice } : {}),
           ...(o.wiring?.bookingCatalog ? { catalog: o.wiring.bookingCatalog } : {}),
           ...(o.wiring?.notifySignals ? { signals: o.wiring.notifySignals } : {}),
@@ -239,7 +265,7 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
           topicKey: o.wiring?.topicKey ?? topicKeyFromEnv(env, k),
           log: (line) => console.log(JSON.stringify(line)),
         }),
-      inject: [FAN_NOTIFY_SENDER_STORE, FAN_NOTIFY_MAIL, FAN_NOTIFY_PUSH, FAN_NOTIFY_RECIPIENTS, CLOCK, FAN_NOTIFY_OPTOUT_KEY, NotificationIntake, { token: FAN_NOTIFY_VAPID, optional: true }],
+      inject: [FAN_NOTIFY_SENDER_STORE, FAN_NOTIFY_MAIL, FAN_NOTIFY_PUSH, FAN_NOTIFY_RECIPIENTS, CLOCK, FAN_NOTIFY_OPTOUT_KEY, NotificationIntake, { token: FAN_NOTIFY_VAPID, optional: true }, { token: WalletReminderGuard, optional: true }],
     },
   ];
   return { providers, store };
