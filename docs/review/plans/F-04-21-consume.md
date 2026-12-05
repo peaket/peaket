@@ -423,9 +423,12 @@ static register(
 
 ## 실패 확인
 
-- 시험 커밋 뒤 이 절을 채운다. 기준 트리와 명령은 §6.4에 있다.
-- 실제 실패 수·까닭, 모듈 부재를 단언으로 확인했는지, 기존 회귀 결과를 적는다.
-- Docker 통합은 쓰기만 하고 실행하지 않았음을 적는다.
+- 기준 트리: `34f83b34c` + 계획 `59ad60880` + 이 시험 커밋. Docker·kind·k6는 돌리지 않았다.
+- trust-svc(단위): `corepack pnpm --filter @peaket/trust-svc test test/reassess-candidate.test.ts test/reassess-mode.test.ts test/reassess-verdict.test.ts test/reassess-consumer.test.ts` → **4파일 15시험 전부 실패**. 수집 실패는 없고 모두 단언 실패다. 까닭: `reassess-ports`·`consume-trust-candidate`·`memory-candidate-dedupe`·`reassess-mode-setting`·`reassess-consumer` 모듈이 없고, `AvroTelemetryRecorder.reassess`가 없다.
+- queue-svc(단위·Lua): `corepack pnpm --filter @peaket/queue-svc test test/reassess-cap.test.ts test/reassess-grpc.test.ts test/reassess-lua.test.ts` → **3파일 16시험 전부 실패**. 까닭: `isolate-waiting`·`memory-waiting-isolation`·`reassess`(domain)·`reassess-lua`·`prom-reassess-signals` 모듈이 없고, `queuePackage().QueueService`와 `start.ts`의 `QueueService`·`isolateWaitingHandlers` 등록이 없다.
+- 모듈 부재 단언: `need()`가 `expected null not to be null`로 실패했고, `AvroTelemetryRecorder.reassess`·`queuePackage().QueueService.service`는 공개 심볼 단언에서 실패했다. 파일을 못 찾아 시험 자체가 수집되지 않은 경우는 0이다.
+- 기존 회귀: queue-svc 전체 단위 **747 통과·16 실패(모두 이 시험)**; packages/platform `batch-consumer.test.ts`·`keyed-consumer.test.ts` **37 통과**. trust-svc 전체 단위는 **234 통과·15 실패(모두 이 시험)**이고, `block-list-source.test.ts` B-T9①가 서비스 원본 트리 훑기를 5초 안에 못 끝내 3회 중 1회 시간 초과로 실패했다(이 시험과 무관한 기존 간헐 실패, 나머지 2회 통과).
+- Docker 통합 둘(`services/queue-svc/test-int/reassess-isolation.int.test.ts`, `services/trust-svc/test-int/reassess-candidate.int.test.ts`)은 작성만 했고 실행하지 않았다. 필요한 것: Valkey 8.1, Kafka 3.9.2, Docker 엔진.
 
 ## 리뷰
 
@@ -438,7 +441,7 @@ static register(
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | opencode-f0421-consume-plan | deepseek-v4.1-flash | 2026-12-06T09:00+09:00 | 2026-12-06T12:00+09:00 |
-| test | opencode-f0421-consume-test | deepseek-v4.1-flash | 2026-12-06T12:00+09:00 | 2026-12-07T00:00+09:00 |
+| test | opencode-f0421-consume-test | deepseek-v4.1-flash | 2026-12-06T04:42:31+09:00 | 2026-12-06T04:55:10+09:00 |
 | review | opencode-f0421-consume-review | deepseek-v4.1-flash | 2026-12-07T00:00+09:00 | 2026-12-07T06:00+09:00 |
 | impl | opencode-f0421-consume-impl | deepseek-v4.1-flash | 2026-12-07T06:00+09:00 | 2026-12-08T12:00+09:00 |
 
