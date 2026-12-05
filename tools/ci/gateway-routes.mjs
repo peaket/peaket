@@ -36,6 +36,13 @@ export const ROUTE_LABEL = 'peaket.io/route';
 /** 원천 라우트의 인증 종류 이름표와 그 값(docs/infra.md §4.1 '인증 종류 대조') */
 export const AUTH_LABEL = 'peaket.io/auth';
 export const AUTH_KINDS = ['public', 'optional', 'token', 'token-buy'];
+/**
+ * openapi에 없는 화면 텔레메트리 고정 경로(계획 docs/review/plans/F-01-12-local.md §7.1, ADR-0439).
+ * gw-fan의 POST Exact 맞춤으로만 만들고 OPTIONS를 더하지 않는다. TRACE 405 목록에는 넣는다.
+ */
+export const TELEMETRY_PATHS = ['/_t/rum', '/_t/csp', '/_t/err'];
+/** 텔레메트리 입구를 두는 게이트웨이 하나 */
+const TELEMETRY_GATEWAY = 'gw-fan';
 /** 게이트웨이가 확인하는 액세스 토큰 방식(openapi securitySchemes 이름) */
 const ACCESS_SCHEMES = ['fanCookie', 'partnerCookie', 'opsCookie', 'staffToken'];
 
@@ -304,11 +311,27 @@ export function generateRoutes(input) {
     // 원천 규칙마다 맡는 계약 작업(경로·메서드 짝). 맞춤에 method가 있으면 그 메서드의 작업만 맡는다
     /** @type {Array<{ route: any, index: number, rule: any, ops: Array<{ path: string, method: string }> }>} */
     const ruleClaims = [];
+    /** @type {Array<{ route: any, rule: any, matches: Array<{ path: { type: string, value: string }, method: string }> }>} */
+    const telemetryRules = [];
     for (const r of routes) {
       (r?.spec?.rules ?? []).forEach((rule, index) => {
         const at = `${where(r)} 규칙 ${index + 1}`;
         const ms = rule.matches ?? [];
         if (!ms.length) problems.push(`${at}: 맞춤(앞부분)이 없다`);
+        // 화면 텔레메트리는 openapi 밖 고정 경로다(계획 §7.1). 계약 작업 대조·OPTIONS 자동 추가를 하지 않고
+        // POST Exact 맞춤만 그대로 옮긴다. gw-fan 밖에 두면 멈춘다.
+        const telemetry = ms.filter((m) => TELEMETRY_PATHS.includes(m.path?.value));
+        if (telemetry.length > 0) {
+          if (gw !== TELEMETRY_GATEWAY) problems.push(`${where(r)}: 화면 텔레메트리 경로(${TELEMETRY_PATHS.join('·')})는 ${TELEMETRY_GATEWAY}에만 둔다`);
+          if (telemetry.length !== ms.length) problems.push(`${at}: 화면 텔레메트리 경로와 계약 경로 맞춤을 한 규칙에 섞지 않는다`);
+          for (const m of telemetry) {
+            if (m.path?.type !== 'Exact') problems.push(`${at}: 화면 텔레메트리 ${m.path?.value}는 Exact 맞춤이어야 한다`);
+            if (m.method !== 'POST') problems.push(`${at}: 화면 텔레메트리 ${m.path?.value}는 POST 맞춤만 둔다`);
+          }
+          const matches = TELEMETRY_PATHS.map((value) => ({ path: { type: 'Exact', value }, method: 'POST' }));
+          telemetryRules.push({ route: r, rule, matches });
+          return;
+        }
         const ops = new Map();
         for (const m of ms) {
           const v = m.path?.value;
@@ -374,6 +397,8 @@ export function generateRoutes(input) {
         if (other.length) generated.push(...rulesFrom(c.rule, finish(other), true, ''));
         if (cdn.length) generated.push(...rulesFrom(c.rule, finish(cdn), false, '-cdn'));
       }
+      // 화면 텔레메트리: POST Exact 셋만. OPTIONS는 만들지 않고 X-Trace-Id는 다른 규칙과 같이 붙인다
+      for (const t of telemetryRules.filter((x) => x.route === r)) generated.push(...rulesFrom(t.rule, t.matches, true, ''));
       docs.push(...packRoutes(r, generated));
     }
     // TRACE 405 라우트: 원천 경로 전부와 남은 경로(PathPrefix / 와 정규식 /.*)를 TRACE 조건으로(docs/infra.md §4.1 '호스트와 내부 경로')

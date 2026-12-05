@@ -68,6 +68,15 @@ spec:
     earlyRequestHeaders:
       mutations:
         - remove: x-peaket-browser-traceparent
+        # 화면 텔레메트리 앱 머리 보존(F-01-12, ADR-0439 결정 4, docs/infra.md §4.1): 바깥 값을 지우고,
+        # x-peaket-app을 x-peaket-origin-app으로 옮긴 뒤 x-peaket-app을 지운다. 공통 Lua가 원본 확인 뒤 승격한다
+        - remove:
+            - x-peaket-origin-app
+        - set:
+            - name: x-peaket-origin-app
+              value: "%REQ(x-peaket-app)%"
+        - remove:
+            - x-peaket-app
       set:
         - name: x-peaket-browser-traceparent
           value: "%REQ(traceparent)%"
@@ -1263,3 +1272,42 @@ spec:
     maxConnections: 65536
     maxParallelRequests: 65536
     maxPendingRequests: 65536
+---
+# gw-fan-telemetry: 공통 Lua의 텔레메트리 입구 문맥(계획 docs/review/plans/F-01-12-local.md §7.1, ADR-0439 결정 3·4).
+# 원본 확인이 맞을 때만 x-peaket-origin-app(ClientTrafficPolicy가 보존)을 x-peaket-app으로 승격하고,
+# 틀리면 204로 버린다. 세 경로의 비POST는 405 Allow: POST다. 토큰 확인 경로가 아니라 checkTyp를 켜지 않는다.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyExtensionPolicy
+metadata:
+  name: gw-fan-telemetry-edge
+  namespace: envoy-gateway-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: gw-fan-telemetry
+  lua:
+    - type: ValueRef
+      valueRef:
+        group: ""
+        kind: ConfigMap
+        name: peaket-gateway-edge-lua
+      filterContext:
+        originVerify: true
+        telemetryIngress: true
+---
+# gw-fan-telemetry: 본문 상한 64KiB(65,536바이트, 계획 §4). BufferAndLimit라 본문 전체를 받아 넘으면 413 Problem이다.
+# mergeType: StrategicMerge로 게이트웨이 정책 gw-fan-responses의 응답 고치기를 그대로 받는다(시험 V-T56 ①이 본다).
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: gw-fan-telemetry-limits
+  namespace: envoy-gateway-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: gw-fan-telemetry
+  mergeType: StrategicMerge
+  requestBuffer:
+    limit: 64Ki
