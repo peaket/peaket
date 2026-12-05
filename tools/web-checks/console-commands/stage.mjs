@@ -13,6 +13,9 @@
 // - 데모 켜기(PEAKET_CONSOLE_STAGE_DEMO=1, F-03-7-demo §5.1, ADR-0425): stage-demo.mjs를 실어 Kafka·ops가 읽는 토픽·데모 전용 Valkey·ops 파트너 DB 로그인을
 //   더하고, ops-svc만 PEAKET_ENV=demo(명시 평문 PEAKET_KAFKA_AUTH=plaintext)로 띄운다. core 켜기와 함께만 쓰고, 적용 확인 덧붙임과 함께면 멈춘다.
 //   상태 칸은 /stage/status의 demo({ enabled, ready, opsEnv })이고 꺼져도 늘 있다. 켜지 않으면 지금 무대와 같다.
+// - 추출 켜기(PEAKET_CONSOLE_STAGE_EXTRACT=1, F-03-8-stage §4, 감독 결정 G-1): stage-extract.mjs를 실어 ClickHouse(접속기록)·moto(S3·KMS 흉내)를 더하고,
+//   합본 purchase-svc에 업무 gRPC 포트를, ops-svc에 추출 설정(데모 값 다음에 얹음)을 준다. core 켜기와 함께만 쓰고, 적용 확인 덧붙임과 함께면 멈춘다.
+//   상태 칸은 /stage/status의 extract(꺼져도 늘 있다), 끝점은 /stage/extract/probe·/stage/extract/core/stop·/start다(켜지 않으면 404).
 // - 이 파일은 시험 도구다. 비밀번호·TOTP 시드·패스키 개인키는 임시 폴더와 이 프로세스 메모리에만 두고 로그·저장소에 남기지 않는다.
 // - HTTPS 무대(PEAKET_CONSOLE_COMMANDS_HTTPS=1): 미리보기와 이 제어 서버를 같은 localhost PFX로 띄운다.
 //   그래야 WebKit이 `__Host-`·Secure 쿠키를 HTTPS에서 저장한다(HTTP 무대에서 WebKit이 로그인하지 못한 한계, F-03-7 T4).
@@ -54,6 +57,10 @@ const CORE_ENABLED = process.env.PEAKET_CONSOLE_STAGE_CORE === '1';
 const APPLY_CHECK_ENABLED = process.env.PEAKET_CONSOLE_COMMANDS_APPLY_CHECK === '1';
 /** 데모 모드 ops-svc를 켜나(F-03-7-demo, 기본 꺼짐). 꺼도 /stage/status의 demo 칸은 { enabled: false, ready: false, opsEnv: 'local' }이다 */
 const DEMO_ENABLED = process.env.PEAKET_CONSOLE_STAGE_DEMO === '1';
+/** 추출 무대를 켜나(F-03-8-stage, 기본 꺼짐). 꺼도 /stage/status의 extract 칸은 EXTRACT_OFF다 */
+const EXTRACT_ENABLED = process.env.PEAKET_CONSOLE_STAGE_EXTRACT === '1';
+/** 추출을 켜지 않은 무대의 extract 칸(계획 F-03-8-stage §6.1) */
+const EXTRACT_OFF = Object.freeze({ enabled: false, ready: false, opsMissing: null, purchaseGrpc: false, clickhouse: null, s3: null, core: 'up' });
 const ISSUER = 'https://identity.peaket.local';
 const ID_PORTS = { app: 0, management: 0, grpc: 0 };
 const bundlePorts = {};
@@ -83,6 +90,10 @@ let valkey;
 let apply;
 /** 데모 덧붙임(stage-demo.mjs의 createDemoStage). 켜지 않으면 undefined */
 let demo;
+/** 추출 덧붙임(stage-extract.mjs의 createExtractStage). 켜지 않으면 undefined */
+let extract;
+/** core 역할 로그인 주소(멈췄다 다시 띄울 때 같은 로그인을 쓴다) */
+let coreLogins;
 /** 마지막으로 띄운 ops-svc에 준 PEAKET_ENV(/stage/status demo.opsEnv) */
 let opsEnvName = 'local';
 let ready = false;
@@ -216,10 +227,10 @@ function spawnChild(name, cwd, args, env, extra = {}) {
   };
   child.stdout.on('data', collect);
   child.stderr.on('data', collect);
-  const entry = { name, child, output: () => stream.join(''), outFile, exited: undefined };
+  const entry = { name, child, output: () => stream.join(''), outFile, exited: undefined, stopping: false };
   child.once('exit', (code, signal) => {
     entry.exited = { code, signal };
-    if (!closing && ready) log(`${name} 프로세스가 예기치 않게 끝났다(code=${code}, signal=${signal})`);
+    if (!closing && ready && !entry.stopping) log(`${name} 프로세스가 예기치 않게 끝났다(code=${code}, signal=${signal})`);
   });
   children.set(name, entry);
   return entry;
@@ -465,6 +476,8 @@ function opsEnvOf(opts = {}) {
     ...(apply ? apply.opsEnv() : {}),
     // 데모 켜기: PEAKET_ENV=demo와 데모가 요구하는 값(Kafka·명시 평문·Redis·파트너 DB). 맨 뒤에 얹어 다시 띄울 때도 같다
     ...(demo ? demo.opsEnv() : {}),
+    // 추출 켜기: purchase gRPC·접속기록·제출 파일 저장소와 AWS 흉내 자격. 데모 다음에 얹어 데모의 흉내 값을 덮고, 다시 띄울 때도 같다
+    ...(extract ? extract.opsEnv() : {}),
   };
 }
 
@@ -490,6 +503,7 @@ function assertBuild() {
     ...(CORE_ENABLED ? [join(REPO, 'services', 'core-svc', 'dist', 'main.js')] : []),
     ...(apply ? apply.requiredBuild() : []),
     ...(demo ? demo.requiredBuild() : []),
+    ...(extract ? extract.requiredBuild() : []),
   ];
   for (const f of need) if (!existsSync(f)) throw new Error(`빌드 산출물이 없다: ${f}(먼저 pnpm build, 그리고 PEAKET_OPS_API_ORIGIN=${PREVIEW_ORIGIN} pnpm --filter @peaket/console-host build)`);
   const assets = join(REPO, 'apps', 'console-host', 'dist', 'assets');
@@ -597,7 +611,8 @@ async function startBundleReceivers(urls, envDir) {
   const { startBundle } = await import(pathToFileURL(join(REPO, 'services', 'bundle', 'dist', 'bundle.js')).href);
   bundlePorts.bundleManagement = await freePort();
   bundlePorts['queue-svc'] = { app: await freePort(), management: await freePort(), grpc: await freePort() };
-  bundlePorts['purchase-svc'] = { app: await freePort(), management: await freePort() };
+  // 추출 켜기: 합본 purchase-svc에도 업무 gRPC 포트(AuthorityDataService)를 준다. payment·queue와 다른 빈 포트다
+  bundlePorts['purchase-svc'] = { app: await freePort(), management: await freePort(), ...(extract ? { grpc: await extract.purchaseGrpc() } : {}) };
   bundlePorts['admission-ctrl'] = { app: await freePort(), management: await freePort() };
   bundlePorts['payment-svc'] = { app: await freePort(), management: await freePort(), grpc: await freePort() };
   bundlePorts.paymentGrpc = bundlePorts['payment-svc'].grpc;
@@ -622,7 +637,13 @@ async function startBundleReceivers(urls, envDir) {
     ...(apply ? { kafkaBrokers: apply.kafkaBrokers() } : {}),
   });
   // 받는 쪽 제어 포트(F-02-1·F-02-2). 결제사 흉내 서버 주소는 시작 검사만 지나면 되고 이 시험은 결제 승인을 부르지 않는다
-  files['purchase-svc'] = { ...files['purchase-svc'], PEAKET_CONTROL_GRPC_HOST: '127.0.0.1', PEAKET_PURCHASE_CONTROL_GRPC_PORT: String(bundlePorts.purchaseControl) };
+  files['purchase-svc'] = {
+    ...files['purchase-svc'],
+    PEAKET_CONTROL_GRPC_HOST: '127.0.0.1',
+    PEAKET_PURCHASE_CONTROL_GRPC_PORT: String(bundlePorts.purchaseControl),
+    // 추출 켜기: 업무 gRPC(127.0.0.1만). v1-stage 값은 고치지 않고 무대가 받은 결과에 얹는다
+    ...(extract ? extract.purchaseEnv() : {}),
+  };
   files['queue-svc'] = { ...files['queue-svc'], PEAKET_CONTROL_GRPC_HOST: '127.0.0.1', PEAKET_QUEUE_CONTROL_GRPC_PORT: String(bundlePorts.queueControl) };
   files['admission-ctrl'] = { ...files['admission-ctrl'], PEAKET_CONTROL_GRPC_HOST: '127.0.0.1', PEAKET_ADMISSION_CONTROL_GRPC_PORT: String(bundlePorts.admissionControl) };
   files['payment-svc'] = {
@@ -666,6 +687,7 @@ async function startBundleReceivers(urls, envDir) {
     await waitFor(`${service} 준비`, async () => (await readyOf(p.management)) === 200, 180_000, 300);
     log(`${service} 준비`);
   }
+  await extract?.checkPurchaseGrpc();
 }
 
 async function startIdentity(urls) {
@@ -739,16 +761,22 @@ function coreEnvOf(logins, ports) {
 
 /** core DB·역할 로그인·core-svc를 띄운다(core 켜기). 준비되면 coreReady가 참이다 */
 async function startCore() {
-  const logins = createCoreLogins();
+  coreLogins = createCoreLogins();
   webCache = await startWebCacheRecorder();
   corePorts = { app: await freePort(), management: await freePort(), grpc: await freePort() };
   mkdirSync(join(work, 'core-images'), { recursive: true });
   mkdirSync(join(work, 'core-public-files'), { recursive: true });
-  core = spawnChild('core-svc', join(REPO, 'services', 'core-svc'), ['--import', '@peaket/platform/telemetry/register', 'dist/main.js'], coreEnvOf(logins, corePorts));
+  await spawnCore();
+}
+
+/** core-svc 프로세스만 띄운다(로그인·웹 캐시 기록기·포트는 startCore가 한 번 만든 것). 추출 무대의 core 살림도 이 함수로 같은 포트에 띄운다 */
+async function spawnCore() {
+  const started = spawnChild('core-svc', join(REPO, 'services', 'core-svc'), ['--import', '@peaket/platform/telemetry/register', 'dist/main.js'], coreEnvOf(coreLogins, corePorts));
+  core = started;
   await waitFor(
     'core-svc 준비',
     async () => {
-      if (core.exited) throw new Error(`core-svc가 시작하다 끝났다(code=${core.exited.code}): ${core.output().slice(-1500)}`);
+      if (started.exited) throw new Error(`core-svc가 시작하다 끝났다(code=${started.exited.code}): ${started.output().slice(-1500)}`);
       return (await readyOf(corePorts.management)) === 200;
     },
     180_000,
@@ -756,6 +784,24 @@ async function startCore() {
   );
   coreReady = true;
   log(`core-svc 준비(app ${corePorts.app}, gRPC ${corePorts.grpc}, 웹 캐시 기록기 ${webCache.port})`);
+}
+
+/** 추출 무대의 core 멈춤: 프로세스를 끝내고 관리 포트가 더는 답하지 않을 때까지 기다린다 */
+async function stopCore() {
+  if (!core || core.exited) {
+    coreReady = false;
+    return;
+  }
+  core.stopping = true;
+  coreReady = false;
+  await stopChild('core-svc', core.child);
+  await waitFor('core-svc 멈춤', async () => Boolean(core.exited) && (await readyOf(corePorts.management)) === 0, 30_000, 200);
+}
+
+/** 추출 무대의 core 살림: 같은 포트·같은 로그인으로 다시 띄운다(살아 있으면 그대로) */
+async function restartCore() {
+  if (core && !core.exited && coreReady) return;
+  await spawnCore();
 }
 
 const sqlText = (s) => `'${String(s).replaceAll("'", "''")}'`;
@@ -839,6 +885,8 @@ async function startOps(urls, opts = {}) {
     300,
   );
   opsState = { port, managementPort };
+  // 추출 켜기: 시작 로그의 추출 경고 줄(missing 칸)을 지금 읽어 둔다(뒤 로그가 많아지면 출력 앞이 밀려난다)
+  extract?.noteOpsStarted(started.output());
   log(`ops-svc 준비(app ${port}, PEAKET_ENV=${opsEnvName})`);
   return opsState;
 }
@@ -939,6 +987,8 @@ function statusView() {
       ready: Boolean(demo?.kafkaReady() && opsState && ops && !ops.exited && opsEnvName === 'demo'),
       opsEnv: opsEnvName,
     },
+    // 추출 켜기(F-03-8-stage §6.1). 꺼져도 늘 있다. ready는 두 컨테이너·표/사용자·버킷/키·purchase gRPC·ops /ready가 끝나고 opsMissing이 빈 목록일 때 참이다
+    extract: extract ? extract.statusView({ opsUp: Boolean(opsState && ops && !ops.exited) }) : EXTRACT_OFF,
     // 접속기록 점검 픽스처는 생성 API가 없어 시험 도구가 psql로 넣는다(잡은 Docker 자리의 이 무대 컨테이너만).
     postgres: postgres ? { containerId: postgres.id, port: postgres.port } : null,
     logs: logs.slice(-50),
@@ -965,6 +1015,10 @@ async function shutdown() {
   try {
     // 데모 켜기: Kafka·데모 Valkey 컨테이너를 지운다(docker rm -f -v)
     demo?.removeContainersSync();
+  } catch {}
+  try {
+    // 추출 켜기: ClickHouse·moto 컨테이너를 지운다(docker rm -f -v)
+    extract?.removeContainersSync();
   } catch {}
   try {
     webCache?.server.close();
@@ -1033,6 +1087,8 @@ async function startController(urls) {
       }
       // 적용 확인 덧붙임 끝점(/stage/apply/*, F-02-5-close). 켜지 않은 무대는 404다
       if (apply && (await apply.handle(req, res, url, { sendJson, readJson }))) return;
+      // 추출 무대 끝점(/stage/extract/*, F-03-8-stage §6.1). 켜지 않은 무대는 404다
+      if (extract && (await extract.handle(req, res, url, { sendJson, readJson }))) return;
       // core 켜기 끝점(F-03-5-close §4.5). core를 켜지 않은 무대는 404다
       if (CORE_ENABLED && coreReady) {
         if (req.method === 'POST' && url.pathname === '/stage/core/seed') return sendJson(res, 200, seedCore());
@@ -1064,6 +1120,27 @@ async function main() {
     assertDemoFlags({ coreEnabled: CORE_ENABLED, applyCheckEnabled: APPLY_CHECK_ENABLED });
     demo = createDemoStage({ repo: REPO, containerPrefix: CONTAINER_PREFIX, docker, log, freePort, waitFor });
   }
+  if (EXTRACT_ENABLED) {
+    // 플래그 조합은 Docker 자리·컨테이너보다 먼저 본다
+    const { assertExtractFlags, createExtractStage } = await import('./stage-extract.mjs');
+    assertExtractFlags({ coreEnabled: CORE_ENABLED, applyCheckEnabled: APPLY_CHECK_ENABLED });
+    extract = createExtractStage({
+      repo: REPO,
+      containerPrefix: CONTAINER_PREFIX,
+      docker,
+      log,
+      freePort,
+      waitFor,
+      tokens: { grpc: internalGrpcToken, http: internalToken },
+      addresses: () => ({
+        identity: `127.0.0.1:${ID_PORTS.grpc}`,
+        purchase: `127.0.0.1:${bundlePorts['purchase-svc'].grpc}`,
+        payment: `127.0.0.1:${bundlePorts.paymentGrpc}`,
+        core: `127.0.0.1:${corePorts.grpc}`,
+      }),
+      core: { stop: stopCore, start: restartCore, isUp: () => Boolean(core && !core.exited && coreReady) },
+    });
+  }
   assertDockerSlot();
   assertTls();
   if (APPLY_CHECK_ENABLED) {
@@ -1076,7 +1153,8 @@ async function main() {
   identityKeys = { fan: ecJwk('gate-f034-fan'), admin: ecJwk('gate-f034-admin'), staff: ecJwk('gate-f034-staff') };
 
   log(apply ? 'PostgreSQL·Valkey·Kafka 컨테이너를 띄운다(적용 확인 덧붙임)' : demo ? 'PostgreSQL·Valkey·Kafka·데모 Valkey 컨테이너를 띄운다(데모 켜기)' : 'PostgreSQL·Valkey 컨테이너를 띄운다');
-  [postgres, valkey] = await Promise.all([startPostgres(), startValkey(), apply?.startKafka(), demo?.startContainers()]);
+  if (extract) log('추출 무대: ClickHouse·moto 컨테이너를 함께 띄운다(PEAKET_CONSOLE_STAGE_EXTRACT=1)');
+  [postgres, valkey] = await Promise.all([startPostgres(), startValkey(), apply?.startKafka(), demo?.startContainers(), extract?.startContainers()]);
   createDatabases(['identity', 'ops', 'purchase', 'payment', ...(CORE_ENABLED ? ['core'] : [])]);
   const urls = {
     identity: postgres.urlOf('identity'),
@@ -1128,6 +1206,7 @@ async function main() {
     rmContainer(valkey?.id);
     apply?.removeContainersSync();
     demo?.removeContainersSync();
+    extract?.removeContainersSync();
   });
 }
 

@@ -188,6 +188,34 @@ PEAKET_OPS_API_ORIGIN=http://localhost:4280 pnpm --filter @peaket/console-host b
 - 엔진은 Chromium·Firefox다(이 흐름에는 재인증·패스키가 없다). Firefox가 뜨지 않는 PC는 `PEAKET_FIREFOX=system`을 더한다.
 - 한계: 데모 모드는 ops-svc 하나뿐이라 다른 서비스 감사 기록의 데모 표시는 보지 않는다. 로컬 kind 데모 오버레이는 ops-svc를 `local`로 띄워(BAT-087) 이 흐름을 보일 수 없다.
 
+## 추출 무대(수사기관 자료 추출, F-03-8-stage)
+
+자료 주인 서비스 넷(identity·purchase·payment·core)의 실제 시작 파일이 자료 추출 원천(`AuthorityDataService` gRPC)을 싣고, ops-svc가 그것과 접속기록 DB·제출 파일 저장소를 실제로 불러 SCR-032 승인 → 제출 파일 → 내려받기 → 제출 기록이 도는지 본다.
+`PEAKET_CONSOLE_STAGE_EXTRACT=1`이면 무대가 `stage-extract.mjs`를 싣는다. 켜지 않으면 지금 무대와 같다. 계획은 `docs/review/plans/F-03-8-stage.md`, 결과는 `docs/review/browser-check/F-03-8/actual-server-extract.md`다.
+
+- **플래그 조합**: core 켜기(`PEAKET_CONSOLE_STAGE_CORE=1`)와 함께만 쓴다(관련 게시물 원천과 다시 뽑기에서 멈출 원천이 core다). 적용 확인 덧붙임과 함께면 컨테이너를 띄우기 전에 멈춘다. 데모 켜기와 함께 쓰는 것은 막지 않고 추출 값이 데모의 흉내 값을 덮지만, 이 묶음은 그렇게 돌리지 않는다.
+- **접속기록 DB**: ClickHouse(`clickhouse/clickhouse-server:24.12`, ops 통합 시험과 같은 판, `127.0.0.1`에만 연 포트, `TZ=UTC`). `data/clickhouse/access-log/001_access_log.sql`을 단일 노드(`MergeTree()`)로 바꿔 적용하고 TTL을 뗀다(지난 날짜 픽스처가 지워지지 않게). `002_users.sql`은 비밀번호 자리 다섯을 모두 실행마다 만든 값으로 바꿔 적용하고, 남은 자리가 있으면 멈춘다. ops-svc는 정본 자격 `al_authority_reader`(네 칸만 읽기, ADR-0430)로만 읽는다. **다른 점**: 시험이 픽스처를 `docker exec … clickhouse-client`로 넣도록 컨테이너 안 기본 사용자는 비밀번호 없이 두었다(무대 전용, 운영 자격 규칙과 다르다).
+- **S3·KMS 흉내**: moto(`motoserver/moto:5.2.5`)에 버킷 `gate-extract-compliance` [가정]와 KMS 키 하나를 만든다. 준비 신호가 없어 버킷 만들기가 될 때까지 조건 대기한다. AWS SDK는 `services/ops-svc`의 의존에서 읽는다(새 패키지 없음). SSE-KMS는 흉내만이라 버킷 정책·객체 잠금·키 정책은 보지 않는다(실제 S3·KMS는 미실행 T4).
+- **합본 purchase-svc**: 업무 gRPC 포트(`PEAKET_GRPC_HOST=127.0.0.1`·빈 포트)를 환경 파일에 더한다(`tools/local/v1-stage.mjs`는 고치지 않고 무대가 받은 결과에 얹는다). 합본이 준비된 뒤 그 포트가 열렸는지 접속으로 본다.
+- **ops-svc에 더하는 값**(이름만): `PEAKET_PURCHASE_GRPC_ADDR`, `PEAKET_ACCESS_LOG_CLICKHOUSE_URL`, `PEAKET_AL_AUTHORITY_READER_PASSWORD`, `PEAKET_COMPLIANCE_BUCKET`, `PEAKET_COMPLIANCE_KMS_KEY_ID`, `PEAKET_COMPLIANCE_S3_ENDPOINT`, `AWS_ACCESS_KEY_ID`·`AWS_SECRET_ACCESS_KEY`(흉내 값)·`AWS_REGION`. identity·payment·core 주소와 내부 토큰은 무대·core 켜기가 준다. ops-svc는 `PEAKET_ENV=local` 그대로다(비-local의 '설정 빠짐 → 시작 실패'는 이 무대가 거치지 않는다). `POST /stage/ops/restart`로 다시 띄워도 같다.
+- **상태 칸**: `GET /stage/status`의 `extract: { enabled, ready, opsMissing, purchaseGrpc, clickhouse: { containerId } | null, s3: { port, bucket } | null, core: 'up' | 'down' }`는 꺼져도 늘 있다. `opsMissing`은 ops-svc 시작 로그의 추출 경고 줄 `missing` 칸(줄이 없으면 `[]`, ops-svc가 안 떴으면 `null`)이고, `ready`는 두 컨테이너·표/사용자·버킷/키·purchase gRPC·ops-svc `/ready`가 끝나고 `opsMissing`이 빈 목록일 때 참이다. 비밀번호·토큰·흉내 자격은 싣지 않는다.
+- **끝점**(켜지 않으면 404): `POST /stage/extract/probe` 본문 `{ service: 'identity'|'purchase'|'payment'|'core', token: 'stage'|'wrong', deadlineMs? }` → `{ code, details, elapsedMs }`(gRPC 상태 이름). 원천 하나에 `CountAuthorityRows`를 한 번 부른다(호출자 머리 `ops-svc`, `stage`는 무대 내부 토큰·core는 내부 http 토큰, `wrong`은 실행마다 만든 다른 값, 클라이언트 마감 기본 15초). `POST /stage/extract/core/stop`·`/start` → `{ core: 'down' }`·`{ core: 'up' }`(같은 포트·같은 로그인으로 다시 띄우고 `/ready` 200 뒤에 답한다).
+- **컨테이너**: `gate-f034-ch-extract-<pid>`·`gate-f034-moto-extract-<pid>`(PostgreSQL·Valkey와 함께 넷). 데모 무대와 같이, Windows에서 Playwright가 무대를 내리면 끝날 때의 정리가 돌지 못해 남는다. 다음 무대 시작이 같은 접두사로 지우고, Docker 잠금을 놓기 전에는 손으로 `docker rm -f -v $(docker ps -aq --filter name=gate-f034-)`.
+
+```bash
+# 저장소 뿌리: 서비스 빌드(purchase·payment는 bundle 의존으로 함께)와 운영 콘솔 빌드
+pnpm exec turbo run build --filter=@peaket/ops-svc --filter=@peaket/identity-svc --filter=@peaket/core-svc --filter=@peaket/bundle
+PEAKET_OPS_API_ORIGIN=http://localhost:4280 pnpm --filter @peaket/console-host build
+
+# tools/web-checks (설정이 PEAKET_CONSOLE_STAGE_CORE=1·PEAKET_CONSOLE_STAGE_EXTRACT=1을 얹는다)
+PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=<태그> pnpm run console-extract
+```
+
+- 걸리는 시간: 무대 시작 약 1분, 시험 전체 15~20분 [가정]. 다시 뽑기 시험(T2-4)은 ops-svc 정비 작업의 실제 주기(5분, 선점 창 2분)를 조건 대기로 기다려 최악 약 7분이다.
+- 메모리: 기존 core 무대에 ClickHouse(빈 표, 0.4~0.8GiB [가정])·moto(0.1~0.2GiB)가 더해진다. 여유 메모리가 4GB 밑이면 기다린다.
+- 엔진: 추출 요청·승인을 화면으로 하는 시험은 패스키 가상 인증기가 있는 Chromium만, 서버 탐침은 Chromium 한 엔진만, Firefox는 요청·승인을 REST와 시험 도우미 서명 재인증으로 하고 화면에서는 보기·내려받기·제출 기록만 누른다.
+- 설정이 `reuseExistingServer: false`라 추출을 켜지 않은 무대가 떠 있으면 포트 충돌로 시작하지 못한다. 그 무대를 먼저 내린다.
+
 ## HTTPS 무대(WebKit 확인, F-03-7 T4)
 
 HTTP 무대에서는 콘솔 로그인 쿠키(`__Host-peaket_ops_at`·`__Host-peaket_ops_rt`, Secure)를 WebKit이 저장하지 못해 `/stage/login` 뒤 `/login`으로 돌아간다.
