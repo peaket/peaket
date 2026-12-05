@@ -348,12 +348,14 @@ export class WalletOpenReminderProducer {
 
 - `NotificationIntake.notice` 입력에 `nextAttemptAt?: Date`를 더하고, `enqueue`가 그 값을 쓴다. 없으면 지금처럼 `now`다.
 - `FanNotificationWorker`에 `walletReminderGuard?: WalletReminderGuard`를 더한다. `WALLET_OPEN_REMINDER` 작업이 보내기 전에 `recheck`를 부르고, 거절이면 `EXPIRED`로 끝내며 `notify_suppressed_total{reason}`에 사유를 더한다.
-- 가드는 같은 `WalletReminderSource`와 `NotificationEventDirectory`로 만든다. 작업의 `targetId`(`{eventId}:{slot}`)와 `nextAttemptAt`으로 지금 슬롯을 다시 계산해 회차 일정이 바뀌었는지 본다.
+- 가드는 같은 `WalletReminderSource`와 `NotificationEventDirectory`로 만들고 생성자 입력은 `{ source, events, clock }`이다. 작업의 `expiresAt`(만들 때의 회차 시작)과 지금 `event.startsAt`이 다르면 `event-changed`, `event.status`가 `CANCELLED`이면 `event-cancelled`다. 그 뒤 `targetId`의 슬롯과 `nextAttemptAt`으로 지금 슬롯을 다시 계산해 어긋나면 `event-changed`다. 보유자·티켓 상태·키는 원천에서 다시 읽어 `ticket-changed`·`key-registered`를 가른다.
+- `runOnce`의 `planned`는 이번에 고려한 슬롯 수, `created`는 실제로 만든 작업 수, `duplicate`는 중복 키로 막힌 수, `skipped`는 유예 밖·대상 아님으로 건너뛴 수다. 계정·슬롯 단위로 센다.
 
 ### 15.4 계약(확정)
 
 - `docs/api/proto/peaket/ticket/v1/ticket.proto`의 `TicketService`에 `ListWalletReminderCandidates`를 더한다.
 - 요청: `event_id`(필수), `cursor`(첫 쪽이면 빈 값), `limit`(1~1,000).
+- `limit`이 1~1,000 밖이거나 `event_id`가 비면 gRPC `INVALID_ARGUMENT`로 거절한다. 시험은 정상 범위만 단언한다.
 - 응답: `candidates`(`ticket_id`·`event_id`·`account_id`·`key_registered`·`status`), `next_cursor`.
 - 실어 보내지 않는 것: 이메일·전화번호·결제자·좌석·결제 금액·회차 시각. 회차 시각의 정본은 core다.
 - 부르는 쪽은 core-svc만이다. `docs/api/proto/README.md`의 호출자 허용 표와 `deploy/platform/mesh/port-allow.yaml`을 함께 고친다.

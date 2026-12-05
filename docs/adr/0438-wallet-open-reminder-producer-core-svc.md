@@ -1,7 +1,7 @@
 # ADR-0438: 월렛 열기 안내 예약 생산자 — core-svc가 회차 일정을 정하고 ticket-svc에서 현재 보유자·키를 읽는다
 
 - **상태**: 채택(2026-12-05, 감독 결정 Q1~Q9 추천안, 계획 [docs/review/plans/F-06-1-wallet.md](../review/plans/F-06-1-wallet.md) §15). 이 ADR이 [docs/features/notify.md](../features/notify.md) §4.15와 [docs/design/d5-screen-blueprint.md](../design/d5-screen-blueprint.md) §9.1의 빈틈(생산자)을 채운다.
-- **관련**: [docs/features/offline-gate.md](../features/offline-gate.md) §2, [docs/architecture.md](../architecture.md) §3.2, `docs/api/proto/peaket/ticket/v1/ticket.proto`, `TicketService.ListWalletReminderCandidates`, [ADR-0109](0109-notification-outbox-worker.md), [ADR-0270](0270-feature-unit-roles-and-review.md)
+- **관련**: [docs/features/offline-gate.md](../features/offline-gate.md) §2, [docs/architecture.md](../architecture.md) §3.2, `docs/api/proto/peaket/ticket/v1/ticket.proto`, `TicketService.ListWalletReminderCandidates`, [ADR-0109](0109-delivery-jobs-in-postgres-drop-bullmq-cache-redis-key-classes-noeviction.md), [ADR-0270](0270-independent-agents-per-role-test-first.md)
 - **관련 ID**: F-06-1, GAT-250, N-T19 ⑳~㉔, FR-040
 
 ## 맥락
