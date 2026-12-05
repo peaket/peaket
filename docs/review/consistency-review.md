@@ -951,6 +951,7 @@
 | R-900 | develop node 잡 core 통합이 낡은 반환 기대값(shop-notify)과 CI 시간 한도(image-worker D-T35 ④)로 빨갛다 | services/core-svc/test-int/shop-notify.int.test.ts, image-worker.int.test.ts | 단언을 실행기 결과로, 시험별 한도 | 통과 |
 | R-901 | C-T60 점검 보고 요약이 제품에 없고 맡을 행도 없어 OPS-400·OPS-390이 닫히지 않았다 | docs/BUILD_ORDER.md(F-03-9 행·F-03-7·OPS-390·OPS-400), docs/release/v1-scope.md·json, tools/ci/release-scope.mjs, docs/api/openapi.yaml·생성물·게이트웨이 라우트, services/ops-svc(compliance 요약), apps/console-host(SCR-032 요약 칸), 정본 넷 | 소유자 결정대로 새 행을 시험 먼저 넣고 서버·화면을 만들어 통합·데모 무대로 확인한 뒤 두 단계 줄을 체크 | 통과 |
 | R-902 | R-899 뒤에도 security-scan secrets가 남은 이력 오탐 2건(잘못 읽은 줄·R-899 시험 조각)으로 빨갛다 | tools/ci/gitleaks.toml, tools/ci/scan-tools.test.mjs | 허용 꼴을 실제 지점에, 시험 조각 바꿈, 컨테이너 이력 검사 | 통과 |
+| R-904 | 대기실 로비의 셔플 전 공지 출처가 없고 명령 7의 좌석 화면 몫·HL-06 판단이 남아 OPS-410·OPS-420이 닫히지 않았다 | apps/web/queue-room(live·screens), apps/web/src/_pages/seats, services/ops-svc(home-layout), docs/adr/0437·0103·0208·0365·0424, 정본(control-tower·d5·frontend·queue-admission)·계약 설명과 생성물 | 소유자 결정대로 시험 먼저(F035-LB·SB·HL) 고정한 뒤 구현하고 두 단계 줄을 체크 | 통과 |
 
 ## 4. 숫자 일치표
 
