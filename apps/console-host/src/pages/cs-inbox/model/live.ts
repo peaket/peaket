@@ -147,7 +147,18 @@ export const FILTER_KINDS: readonly string[] = [
   'APPEAL',
   'NOTIFICATION_UNDELIVERED',
   'SETTLEMENT_ADJUSTMENT_SUGGESTED',
+  // F-06-4-console: 서버가 받는 남용 표시(ABUSE_FLAG). 확인 결과에 따라 시스템이 닫는 건이라 사람이 고치지 않는다
+  'ABUSE_FLAG',
 ];
+
+/**
+ * ?kind= 질의의 첫 값만 FILTER_KINDS 안에서 받는다(계획 F-06-4-console §2.3·§4).
+ * 마지막 값·모르는 값·FILTER_KINDS 밖 값은 ''(모든 종류)이고, 두 번째 값으로 대신하지 않는다.
+ */
+export function kindFilterOf(values: readonly string[] | null | undefined): string {
+  const first = Array.isArray(values) && values.length > 0 ? values[0] : '';
+  return first !== '' && FILTER_KINDS.includes(first) ? first : '';
+}
 
 /** 지급·대사·KYC 건(operator·commander만 처리, open-items 72번) */
 export const SETTLEMENT_OPS_KINDS: ReadonlySet<string> = new Set([
@@ -164,11 +175,15 @@ export const SETTLEMENT_OPS_KINDS: ReadonlySet<string> = new Set([
 export const OPS_APPROVAL_FAILURE_CATEGORIES: ReadonlySet<string> = new Set(['PAYOUT_BATCH', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE']);
 const COMMANDER_APPROVAL_FAILURE_CATEGORIES: ReadonlySet<string> = new Set(['COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE']);
 
+/** 확인 결과에 따라 시스템이 닫는 종류(사람이 배정·진행·해결로 고치지 않는다, ADR-0422 결정 4) */
+const SYSTEM_MANAGED_KINDS: ReadonlySet<string> = new Set(['ABUSE_FLAG']);
+
 /**
  * 이 역할이 이 종류의 건을 고칠 수 있는가(서버 판정과 같은 규칙, 버튼을 그릴지만 정한다).
  * 승인 업무 실행 실패는 category로 나뉘어 CS 쪽·운영 쪽 모두 고칠 수 있는 종류라 true이고, 건마다 canActOnCategory로 좁힌다
  */
 export function canActOn(role: string, kind: string): boolean {
+  if (SYSTEM_MANAGED_KINDS.has(kind)) return false;
   const both = kind === 'APPROVAL_EXECUTION_FAILED';
   if (role === 'cs_agent' || role === 'cs_lead') return both || !SETTLEMENT_OPS_KINDS.has(kind);
   if (role === 'operator' || role === 'commander') return both || SETTLEMENT_OPS_KINDS.has(kind);
