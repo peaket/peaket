@@ -6,7 +6,8 @@
 // - 폴더: .github/CODEOWNERS가 정한 주인 팀(그 서비스 폴더에 맞는 가장 아래 줄). EXTRA_SERVICES는 '/services/' 기본 줄의 팀
 // - 온세일 공용 대시보드 하나(ONSALE_FOLDER 폴더): 서비스를 고르는 네 신호와 주석 셋(배포·장애 주입·운영 사건 줄 ops_event)
 // - '관측 파이프라인' 대시보드 하나(PIPELINE_DASHBOARD, platform 폴더): 증거 수집기·OTel 수집기·Loki 행(docs/observability.md §3 운영 확인 표의
-//   증거 수집기·Loki 줄과 §5 '수집기 자체 신호', 기능 F-01-4). 서비스 대시보드가 아니라 첫 행 네 신호 규칙의 대상이 아니다
+//   증거 수집기·Loki 줄과 §5 '수집기 자체 신호', 기능 F-01-4)과 Alertmanager 행(같은 문서 §5 '경보 위생 관리'의 ALERTS 패널, OPS-140).
+//   서비스 대시보드가 아니라 첫 행 네 신호 규칙의 대상이 아니다
 // 파일은 deploy/local/dashboards/<폴더>/<이름>.json에 두고, Grafana 공급자(deploy/platform/observability/grafana/provisioning/dashboards.yaml)가
 // 폴더마다 싣는다(화면에서 고친 것은 저장하지 않는다).
 // 쓰는 법(저장소 뿌리에서):
@@ -268,11 +269,12 @@ export function onsaleDashboard(services) {
 }
 
 /**
- * '관측 파이프라인' 대시보드(docs/observability.md §3 운영 확인 표의 증거 수집기 줄·Loki 줄, §5 '수집기 자체 신호'). 행 셋:
+ * '관측 파이프라인' 대시보드(docs/observability.md §3 운영 확인 표의 증거 수집기 줄·Loki 줄, §5 '수집기 자체 신호'·'경보 위생 관리' ALERTS 패널). 행 넷:
  * - 증거 수집기: 대상·결과별 수집 수, 경보 고른 결과, 거절 까닭
  * - OTel 수집기: 판정 전 버림, 내보내기별 보내기 실패, 큐 사용률(크기 ÷ 용량), 받기 거절. 카운터 이름은 수집기 판에 따라 _total 꼬리가 붙어
  *   이름 고르기(__name__=~)로 둘 다 받는다
  * - Loki: 받은 바이트, 까닭별 거절
+ * - Alertmanager: 경보 상태별 수, 대기→발생 비율(경보 이름 단위), 대기만 하다 끝난 경보. Prometheus 합성 시계열 ALERTS를 읽는다
  * 같은 입력이면 같은 JSON이다
  */
 export function pipelineDashboard() {
@@ -284,7 +286,7 @@ export function pipelineDashboard() {
   return {
     uid: PIPELINE_DASHBOARD.uid,
     title: '관측 파이프라인',
-    description: '증거 수집기·OTel 수집기·Loki가 신호를 받고 보내는지. tools/local/dashboards.mjs가 만든다(손으로 고치지 않는다)',
+    description: '증거 수집기·OTel 수집기·Loki가 신호를 받고 보내는지와 Alertmanager의 대기·발생 경보. tools/local/dashboards.mjs가 만든다(손으로 고치지 않는다)',
     tags: ['peaket', 'observability'],
     editable: false,
     schemaVersion: 39,
@@ -321,6 +323,38 @@ export function pipelineDashboard() {
       panel(next(), '까닭별 거절', { h: 8, w: 12, x: 12, y: 19 }, [
         [`sum by (reason) (rate(loki_discarded_samples_total${RANGE}))`, '{{reason}}'],
       ], 'ops'),
+      // ALERTS는 Prometheus가 대기·발생 경보마다 저장하는 합성 시계열이다(observability §5 '경보 위생 관리').
+      // 비율은 경보 이름 단위로 보고(경보 하나가 대기에서 발생으로 넘어갔는가), for: 길이를 고르는 데 쓴다.
+      // 분모가 0이면 NaN이 아니라 0%가 보이게 clamp_min으로 1을 두고, 빈 분자·분모는 vector(0)로 메운다.
+      row('Alertmanager', 27),
+      panel(next(), '경보 상태별 수', { h: 8, w: 12, x: 0, y: 28 }, [
+        ['sum by (severity, alertstate) (ALERTS)', '{{severity}} {{alertstate}}'],
+      ], 'short'),
+      panel(next(), '대기→발생 비율', { h: 8, w: 6, x: 12, y: 28 }, [
+        [
+          '(count(count by (alertname) (max_over_time(ALERTS{alertstate="firing"}[$__range]))) or vector(0)) / clamp_min((count(count by (alertname) (max_over_time(ALERTS{alertstate=~"pending|firing"}[$__range]))) or vector(0)), 1)',
+          '대기→발생 비율',
+        ],
+      ], 'percentunit', { type: 'stat', options: { reduceOptions: { calcs: ['lastNotNull'], fields: '', values: false } } }),
+      {
+        id: next(),
+        type: 'table',
+        title: '대기만 하다 끝난 경보',
+        datasource: DS,
+        gridPos: { h: 8, w: 6, x: 18, y: 28 },
+        fieldConfig: { defaults: { unit: 'short' }, overrides: [] },
+        options: {},
+        targets: [
+          {
+            refId: 'A',
+            datasource: DS,
+            format: 'table',
+            instant: true,
+            expr: 'count by (alertname, severity) (max_over_time(ALERTS{alertstate="pending"}[$__range])) unless count by (alertname, severity) (max_over_time(ALERTS{alertstate="firing"}[$__range]))',
+            legendFormat: '{{alertname}} {{severity}}',
+          },
+        ],
+      },
     ],
   };
 }

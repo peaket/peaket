@@ -45,6 +45,10 @@ export const WIDGET_QUERIES = {
     circuitOpen: 'max by (pg) (payment_pg_circuit_open)',
     inflight: 'sum by (pg) (payment_pg_inflight)',
     saturatedPerMin: 'sum by (pg) (rate(payment_pg_saturated_total[1m])) * 60',
+    // 결제 확정 소요(observability §5 '결제 확정 소요 신호'): 승인 호출, direct만(전환 검토 RB-07), 전체 경로(재시도 포함, NFR-006 Degraded)
+    callP99: 'histogram_quantile(0.99, sum by (le, pg) (rate(payment_confirm_seconds_bucket[5m])))',
+    confirmP99Direct: 'histogram_quantile(0.99, sum by (le, pg) (rate(payment_confirm_resolution_seconds_bucket{path="direct"}[5m])))',
+    confirmP99All: 'histogram_quantile(0.99, sum by (le, pg) (rate(payment_confirm_resolution_seconds_bucket[5m])))',
   },
 } as const;
 
@@ -110,10 +114,21 @@ export class PrometheusWidgetSource implements WidgetSource {
     // 이 원천이 맡지 않는 키(rt-sales.summary는 관제 실시간 표 원천, F-04-1)
     if (key !== 'purchase-pg-status.summary') throw new WidgetSourceUnavailable(`이 원천의 키가 아니다: ${key}`);
     const p = WIDGET_QUERIES.pg;
-    const [limitRatio, circuitOpen, inflight, saturated] = await Promise.all([p.limitRatio, p.circuitOpen, p.inflight, p.saturatedPerMin].map((x) => this.instant(x, q.nowMs)));
+    // 한 질의라도 실패하면 Promise.all이 거절해 부분 값을 돌려주지 않는다(WidgetSourceUnavailable)
+    const [limitRatio, circuitOpen, inflight, saturated, callP99, confirmP99Direct, confirmP99All] = await Promise.all(
+      [p.limitRatio, p.circuitOpen, p.inflight, p.saturatedPerMin, p.callP99, p.confirmP99Direct, p.confirmP99All].map((x) => this.instant(x, q.nowMs)),
+    );
     const byPg = (s: PromSample[]) => new Map(s.map((x) => [x.metric.pg ?? '', num(x.value?.[1])] as const));
-    const maps = { limitRatio: byPg(limitRatio!), circuitOpen: byPg(circuitOpen!), inflight: byPg(inflight!), saturated: byPg(saturated!) };
-    const names = [...new Set([...maps.limitRatio.keys(), ...maps.circuitOpen.keys(), ...maps.inflight.keys(), ...maps.saturated.keys()])].filter((n) => n !== '').sort();
+    const maps = {
+      limitRatio: byPg(limitRatio!),
+      circuitOpen: byPg(circuitOpen!),
+      inflight: byPg(inflight!),
+      saturated: byPg(saturated!),
+      callP99: byPg(callP99!),
+      confirmP99Direct: byPg(confirmP99Direct!),
+      confirmP99All: byPg(confirmP99All!),
+    };
+    const names = [...new Set(Object.values(maps).flatMap((m) => [...m.keys()]))].filter((n) => n !== '').sort();
     const series = q.range ? await this.range(p.limitRatio, q.range) : undefined;
     return {
       widgetKey: key,
@@ -128,6 +143,9 @@ export class PrometheusWidgetSource implements WidgetSource {
           circuitOpen: open === undefined || open === null ? null : open > 0,
           inflight: maps.inflight.get(pg) ?? null,
           saturatedPerMin: maps.saturated.get(pg) ?? null,
+          callP99Seconds: maps.callP99.get(pg) ?? null,
+          confirmP99DirectSeconds: maps.confirmP99Direct.get(pg) ?? null,
+          confirmP99AllSeconds: maps.confirmP99All.get(pg) ?? null,
         };
       }),
       ...(series

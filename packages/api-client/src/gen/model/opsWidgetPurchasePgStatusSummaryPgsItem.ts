@@ -33,4 +33,19 @@ export type OpsWidgetPurchasePgStatusSummaryPgsItem = {
      * @nullable
      */
   saturatedPerMin: number | null;
+  /**
+     * 결제사 승인 호출 p99(초, payment_confirm_seconds{pg} 히스토그램, 경보 기준 2초)
+     * @nullable
+     */
+  callP99Seconds: number | null;
+  /**
+     * 승인 요청 시작→결과 확정 p99(초, 재시도 큐에 안 들어간 direct 경로만. RB-07 전환 검토 기준 5초)
+     * @nullable
+     */
+  confirmP99DirectSeconds: number | null;
+  /**
+     * 같은 p99(초, direct+retry_queue 전체. NFR-006 Degraded 목표 60초)
+     * @nullable
+     */
+  confirmP99AllSeconds: number | null;
 };
