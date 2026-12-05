@@ -201,7 +201,15 @@
 
 ### 시험 리뷰
 
-- 아직 없다. 시험 담당이 시험 커밋을 올린 뒤 새 세션의 리뷰 담당이 이 절을 채운다. 이 계획 커밋은 시험·구현 코드를 쓰지 않았다.
+`opencode-f0112-test-review`가 시험 커밋 `dfe5d5bfd`를 정본·계획·ADR-0439와 대조했다(2026-12-05). 높음 0, 중간 0, 낮음 0.
+
+- V-T56 ①은 원천 라우트·정책·Lua·생성기를 파일로 읽어 세 경로 POST만, 64KiB `requestBuffer`, 다른 메서드 405, `Cookie`·`Authorization` 제거, `x-peaket-origin-app` 보존·승격, 원본 확인 실패 204, 허니팟 GET 불변을 본다. 생성 파일을 손으로 고치지 않고 생성기 고정 목록을 본다.
+- V-T56 ②는 `RumSample` 하나·배열·빈 배열, 웹 바이탈 5·CLS 칸, 긴 작업·오류·API 실패, 검색 품질, `queue-room`→`web`, 중복 `eventKey`를 실제 앱 inject와 `/metrics`로 본다. 요청 수는 HTTP 요청 수, 표본 수는 지표 값으로 가른다(§8.5).
+- V-T56 ③은 잘못된 JSON·미디어 타입, 앱 불일치, 경로 거절·200 상한, 65,535/65,536/65,537 경계, 중복을 본다. 413은 `invalid`, 405는 `unsupported`로 구현해도 된다는 시험 담당 결정을 §8.5에 적었다.
+- V-T56 ④는 Reporting API 배열·옛 CSP 객체·Sentry 봉투·text 대체를 받아 204와 `csp_violation_total`·`telemetry_ingest_requests_total`을 세고, 본문·주소·사용자 식별값을 로그·라벨에 남기지 않는지 본다.
+- 시험 인터페이스 `buildTelemetryIngest({ env, logDestination }) -> { service: { http, management, close, idle? } }`를 §8.5에 고정했다. 구현은 이 모양을 따라야 한다.
+- 실패 확인은 게이트웨이 4/4, 생성기 2/2, 수집기 17/17이 모듈·라우트·고정 목록 부재로 실패한 것이다. `gateway-routes.test.mjs`의 기존 D-T42 계약 해시 실패 1건은 PR #85 대기이며 이 몫이 만든 것이 아니다.
+- V-T56 ⑤ kind는 Docker·kind가 없어 이 슬라이스에서 쓰지 않는다. 실제 CloudFront·WAF·Sentry 전달도 T4다.
 
 ## 담당 표
 
@@ -209,8 +217,10 @@
 | --- | --- | --- | --- | --- |
 | plan | opencode-f0112-plan | deepseek-v4.1-flash | 2026-12-05T18:35+09:00 | 2026-12-05T19:10+09:00 |
 | test | opencode-f0112-test | deepseek-v4.1-flash | 2026-12-05T19:20+09:00 | 2026-12-05T20:52+09:00 |
+| review | opencode-f0112-test-review | deepseek-v4.1-flash | 2026-12-05T20:52+09:00 | 2026-12-05T21:05+09:00 |
+| impl | opencode-f0112-impl | deepseek-v4.1-flash | 2026-12-05T21:05+09:00 | 2026-12-06T01:00+09:00 |
 
-- test·review·impl 줄은 그 역할의 첫 커밋에서 더한다. 기록(record) 줄은 이 표에 두지 않는다.
+- 기록(record) 줄은 이 표에 두지 않는다. 구현 뒤 감독이 기록한다.
 
 ## 12. kind로 미루는 것(T2)
 
