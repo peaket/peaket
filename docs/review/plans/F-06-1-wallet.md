@@ -5,6 +5,7 @@
 - 정본: [docs/features/notify.md](../../features/notify.md) §4.1·§4.6·§8·§12·§14, [docs/features/offline-gate.md](../../features/offline-gate.md) §0·§2, [docs/design/d5-screen-blueprint.md](../../design/d5-screen-blueprint.md) §9.1·§9.1.1, [docs/planning/02-requirements.md](../../planning/02-requirements.md) FR-040, [docs/architecture.md](../../architecture.md) §3.2·§8.6.
 - 값은 이 파일에 새로 정하지 않는다. 정본이 이미 정한 값은 위치만 가리키고, 이 슬라이스에서 정해야 하는데 정본에 없는 것은 `[열린 질문]`으로 모은다.
 - 이번 턴 결론: **계획만 쓰고 멈춘다.** 생산자의 자료원·수신자 규칙·채널 묶음·예약 시각 표현이 정본에 충분히 정해져 있지 않아, 코드와 시험을 쓰면 추측이 된다. 시험·구현 커밋은 만들지 않았고 Docker·kind도 쓰지 않았다.
+- **2026-12-05 감독 결정**: Q1~Q9를 추천안대로 확정했다(§15). 아래 본문의 "후보", "확정 아님", "계획만"은 결정 전 기록이다. 이번 슬라이스의 확정 범위와 구현 기본값은 §15가 이긴다.
 
 ## 0. 이번 턴에서 멈추는 곳
 
@@ -249,6 +250,8 @@ export class WalletOpenReminderProducer {
 
 ## 14. 열린 질문(막는 것부터)
 
+> 2026-12-05 감독 결정으로 Q1~Q9는 닫혔다(§15). 아래 Q1~Q9는 결정 전 기록이고, Q10~Q16은 §15.2~§15.4의 구현 기본값으로 닫았다.
+
 ### 막는 질문
 
 - **Q1. 생산자 소유와 계약**: 후보 A(ticket-svc 생산자 + core 새 내부 입구)와 후보 B(core-svc 생산자 + ticket-svc 새 조회) 가운데 무엇을 고르는가? 새 gRPC/HTTP/Kafka 계약의 이름·호출자 허용 표·응답 모양은 무엇인가? (정본에 없음)
@@ -271,12 +274,118 @@ export class WalletOpenReminderProducer {
 - **Q15. 지표·관측**: 생산자 밀림·후보 수·제외 사유를 어떤 지표로 내는가? notify §11의 `notify_text_skipped_total{reason}`·`notify_suppressed_total`을 재사용하는가? 새 지표 이름은 무엇인가?
 - **Q16. 시험 위치**: 후보 B를 고르면 `services/core-svc/test/`의 새 파일에서 가짜 `WalletReminderSource`로 시험할 수 있다. 후보 A를 고르면 `services/ticket-svc/test/`가 중심이 된다. 사용자 지시의 "core-svc 시험 파일"과 후보 A가 어긋나므로, 후보 A를 고를 때 시험 위치를 어떻게 할지 감독이 정해야 한다.
 
+## 15. 감독 결정(2026-12-05)과 이번 슬라이스 확정 범위
+
+Q1~Q9를 추천안대로 확정했다. Q10~Q16은 막지 않는 질문이라 구현 기본값을 아래처럼 정한다. 이 절이 §3~§14의 후보·열린 질문보다 이긴다.
+
+### 15.1 결정
+
+| 질문 | 확정 |
+| --- | --- |
+| Q1 생산자 소유 | core-svc notify가 생산자다(후보 B). ticket-svc에 회차 단위 후보 조회 gRPC를 더한다. |
+| Q2 일정 정본 | core `event.starts_at`·`entry_opens_at`만 쓴다. ticket-svc `ticket.event_starts_at`은 일정 계산에 쓰지 않는다. |
+| Q3 수신자 단위 | 현재 보유자 `ticket.account_id` 기준. 같은 계정·회차는 슬롯마다 한 통으로 묶는다. |
+| Q4 티켓 상태 | `ISSUED`·`ACTIVE`만. `TRANSFER_PENDING`·`CANCEL_REQUESTED`·`FLAGGED` 등은 넣지 않는다. |
+| Q5 키 재확인 | 생산자와 발송 직전 워커가 모두 본다. 키가 등록됐으면 작업을 `EXPIRED`로 끝낸다. |
+| Q6 채널 | `EMAIL` + `SMS`. 웹 푸시·알림톡은 이번 슬라이스에서 만들지 않는다. |
+| Q7 중복 키·만료 | `WALLET_OPEN_REMINDER:{eventId}:{slot}:{accountId}:{channel}`, slot은 `D-1`·`DAY`·`24H`. `expiresAt`은 회차 시작. |
+| Q8 예약 시각 | `NotificationIntake.notice`에 `nextAttemptAt?`을 더해 미래 시각을 작업에 적는다. |
+| Q9 연기·취소 | 발송 직전 재확인에서 회차 상태·시작 시각·보유자·티켓 상태·키를 다시 보고, 깨졌으면 `EXPIRED`. 새 일정은 생산자가 다음 바퀴에 새 슬롯으로 만든다. |
+
+### 15.2 시각·실행 기본값
+
+- `D-1`: `starts_at`의 KST 날짜 전날 18:00.
+- `DAY`: `starts_at`의 KST 날짜 09:00. `entry_opens_at`(없으면 `starts_at`)이 10:00 KST 전이면 08:00.
+- `24H`: `entry_opens_at`(없으면 `starts_at`) 24시간 전. 그 시각이 21:00 이상이거나 08:00 미만이면 그 시각 바로 앞의 20:00 KST로 당긴다.
+- `starts_at`이 이미 지난 회차는 만들지 않는다. 슬롯 시각이 `now - 10분`보다 이르면 건너뛴다(생산자가 늦게 떠도 지난 안내를 몰아 보내지 않는다).
+- 생산자는 5분 [가정]마다 돈다. `PEAKET_WALLET_REMINDER_EVERY_MS`로 바꾸고, `PEAKET_WALLET_REMINDER=off` 또는 ticket gRPC 주소가 없으면 켜지 않는다. 한 바퀴에 `now..now+28시간` 안에 시작하는 회차를 본다.
+- 후보 조회는 회차마다 커서로 1,000개 [가정]씩, 한 바퀴에 20쪽 [가정]까지 읽는다. 넘으면 로그 한 줄을 남기고 다음 바퀴에 이어 읽는다(대량 회차의 남는 한계).
+
+### 15.3 포트·생산자 모양(확정)
+
+```ts
+export type WalletReminderSlot = 'D-1' | 'DAY' | '24H';
+
+export interface WalletReminderCandidate {
+  ticketId: string;
+  eventId: string;
+  accountId: string;
+  keyRegistered: boolean;
+  status: 'ISSUED' | 'ACTIVE';
+}
+
+export interface WalletReminderSource {
+  list(eventId: string, cursor: string | null, limit: number): Promise<{
+    candidates: readonly WalletReminderCandidate[];
+    nextCursor: string | null;
+  }>;
+}
+
+// 기존 NotificationEventDirectory에 더한다.
+listStartingBetween(from: Date, until: Date): Promise<NotifyEvent[]>;
+
+export interface WalletReminderGuard {
+  recheck(job: NotificationJob, now: Date): Promise<
+    | { allowed: true }
+    | { allowed: false; reason: 'event-changed' | 'event-cancelled' | 'ticket-changed' | 'key-registered' }
+  >;
+}
+
+export class WalletOpenReminderProducer {
+  constructor(d: {
+    events: Pick<NotificationEventDirectory, 'listStartingBetween'>;
+    source: WalletReminderSource;
+    intake: Pick<NotificationIntake, 'notice'>;
+    clock: Clock;
+    log?: (line: Record<string, unknown>) => void;
+  });
+  runOnce(now: Date): Promise<{ planned: number; created: number; duplicate: number; skipped: number }>;
+}
+```
+
+- `NotificationIntake.notice` 입력에 `nextAttemptAt?: Date`를 더하고, `enqueue`가 그 값을 쓴다. 없으면 지금처럼 `now`다.
+- `FanNotificationWorker`에 `walletReminderGuard?: WalletReminderGuard`를 더한다. `WALLET_OPEN_REMINDER` 작업이 보내기 전에 `recheck`를 부르고, 거절이면 `EXPIRED`로 끝내며 `notify_suppressed_total{reason}`에 사유를 더한다.
+- 가드는 같은 `WalletReminderSource`와 `NotificationEventDirectory`로 만든다. 작업의 `targetId`(`{eventId}:{slot}`)와 `nextAttemptAt`으로 지금 슬롯을 다시 계산해 회차 일정이 바뀌었는지 본다.
+
+### 15.4 계약(확정)
+
+- `docs/api/proto/peaket/ticket/v1/ticket.proto`의 `TicketService`에 `ListWalletReminderCandidates`를 더한다.
+- 요청: `event_id`(필수), `cursor`(첫 쪽이면 빈 값), `limit`(1~1,000).
+- 응답: `candidates`(`ticket_id`·`event_id`·`account_id`·`key_registered`·`status`), `next_cursor`.
+- 실어 보내지 않는 것: 이메일·전화번호·결제자·좌석·결제 금액·회차 시각. 회차 시각의 정본은 core다.
+- 부르는 쪽은 core-svc만이다. `docs/api/proto/README.md`의 호출자 허용 표와 `deploy/platform/mesh/port-allow.yaml`을 함께 고친다.
+- `packages/contracts`의 proto 설명자는 생성기로 다시 만든다(`pnpm --filter @peaket/contracts gen`).
+
+### 15.5 시험(확정)
+
+| 파일 | 이름 | 보는 것 |
+| --- | --- | --- |
+| `services/core-svc/test/notify-wallet-reminder.test.ts` | `N-T19 ⑳` | D-1·DAY·24H 슬롯 시각(경계 −1ms·정각), `nextAttemptAt`, `expiresAt`=회차 시작, 28시간 창·10분 유예 밖 skip |
+| 같은 파일 | `N-T19 ㉑` | 현재 보유자·계정 묶음, ISSUED/ACTIVE만, 키 있음/없음, 여러 장 중 하나만 키 없음, 중복 키로 두 번째 바퀴 created 0 |
+| 같은 파일 | `N-T19 ㉒` | EMAIL·SMS 두 작업, vars는 title/body/url만, 이메일·전화번호를 원천 응답·로그에 싣지 않음 |
+| 같은 파일 | `N-T19 ㉓` | 발송 직전 재확인: 키 등록·보유자 변경·티켓 상태·회차 연기/취소면 EXPIRED, 사유별 `notify_suppressed_total` |
+| `services/ticket-svc/test/wallet-reminder-candidates.test.ts` | `N-T19 ㉔` | 회차·커서·상태·현재 보유자·유효 키 조건, 1,000 상한, 응답에 PII 없음 |
+
+- 단위 시험의 가짜는 경계에만 둔다: 시계, `WalletReminderSource`(다른 서비스), 메일·문자 전송기. 인테이크·중복 키·워커는 진짜를 쓴다.
+- 실제 PostgreSQL·gRPC 왕복 통합 시험은 Docker가 필요한 CI 통합 잡에 맡긴다. 이 작업 폴더에서는 쓰지 않는다.
+
+### 15.6 이번 슬라이스가 하지 않는 것
+
+- 실제 SES·Solapi 발송, 알림톡·웹 푸시 채널, 운영 키·대행사 계약(F-06-6·F-06-9).
+- 과거 회차의 R0~R2 백필, 운영 지표 새 이름(로그와 기존 `notify_suppressed_total`만 쓴다).
+- kind·브라우저 확인·k6·부하 측정. Docker 통합은 CI에 맡긴다.
+
+## 리뷰
+
+시험 리뷰에서 RV 번호로 채운다. 시험을 고정하기 전에 이 절을 고친다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
-| plan | `opencode-f061-wallet-plan` | deepseek-v4.1-flash | 2026-12-05T18:20+09:00 | 2026-12-05T18:50+09:00 |
-| test | `opencode-f061-wallet-test` | deepseek-v4.1-flash | 미시작(막힘) | 미시작(막힘) |
-| impl | `opencode-f061-wallet-impl` | deepseek-v4.1-flash | 미시작(막힘) | 미시작(막힘) |
+| plan | `opencode-f061-wallet-plan` | deepseek-v4.1-flash | 2026-12-05T18:20+09:00 | 2026-12-05T19:10+09:00 |
+| test | `opencode-f061-wallet-test` | deepseek-v4.1-flash | 미시작 | 미시작 |
+| review | `opencode-f061-wallet-review` | deepseek-v4.1-flash | 미시작 | 미시작 |
+| impl | `opencode-f061-wallet-impl` | deepseek-v4.1-flash | 미시작 | 미시작 |
 
-- 이번 턴에는 plan만 커밋했다. test·impl 줄은 막힘이 풀린 뒤 그 세션이 시작·끝 시각을 채운다. 기록(`Role: record`) 줄은 두지 않는다(감독 몫).
+- 기록(`Role: record`) 줄은 두지 않는다(감독 몫). test·review·impl 줄은 그 세션이 시작·끝 시각을 채운다.
