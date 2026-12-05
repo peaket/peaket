@@ -108,14 +108,15 @@
 
 ## 실패 확인
 
-시험 담당이 기준 트리(계획 커밋 위에 시험 파일만 더한 상태)에서 돌린 명령과 결과를 적는다. 구현 파일이 없으므로 다음이 실패해야 한다.
+시험 담당이 기준 트리(계획 커밋 `6ebce51ab` 위에 시험 파일만 더한 상태)에서 돌린 결과다. 구현 파일이 없어 새 동작이 실패하고, 기존 문구를 지키는 W2-3만 통과한다.
 
-- `node --test tools/local/observability-dashboard.test.mjs`: `ROWS`가 `Alertmanager`를 기대하는데 커밋된 `observability-pipeline.json`에 행이 없어 실패한다. 기존 세 행 검사는 통과해야 한다.
-- `pnpm --filter @peaket/ops-svc exec vitest run test/ops-live-widget-pg.test.ts`: `PurchasePgStatusSummary`에 세 칸이 없고 `PrometheusWidgetSource`가 질의를 하지 않아 `pgs[]`에 값이 없어 실패한다(타입 검사가 먼저 막으면 그 오류도 적는다).
-- `pnpm --filter @peaket/widget-purchase test`: `pgStatusTextOf`가 세 칸을 읽지 않아 `—`만 나와 실패한다.
-- `pnpm --filter @peaket/contracts gen:check`·`@peaket/api-client gen:check`: `docs/api/openapi.yaml`만 고친 중간 트리에서 생성물이 달라 실패한다. `gen` 뒤 통과해야 한다.
-- `node tools/local/dashboards.mjs --check`는 시험만 더한 트리에서 아직 0일 수 있다(생성기를 안 고쳤으므로). 구현 뒤 생성기를 고치고 JSON을 다시 만들면 0이어야 한다. 이 점을 결과에 함께 적는다.
-- 구현 뒤 같은 명령이 모두 통과하고, `--check`가 생성물과 커밋된 JSON을 견줘 0이어야 한다.
+- `node --test tools/local/observability-dashboard.test.mjs` — 1개 중 1개 실패. `checkPipeline`의 `ROWS`가 `Alertmanager`를 기대하는데 커밋된 `observability-pipeline.json`에는 세 행(증거 수집기·OTel 수집기·Loki)만 있어 깊은 비교가 실패했다. 기존 세 행 검사는 그 앞까지 통과했다.
+- `corepack pnpm --filter @peaket/ops-svc exec vitest run test/ops-live-widget-pg.test.ts` — 5개 중 5개 실패. W1-1·W1-2는 `pgs[]`에 `callP99Seconds`·`confirmP99DirectSeconds`·`confirmP99AllSeconds`가 없어 `toMatchObject`가 실패했고, W1-3 ①②③은 p99 질의를 하지 않아 읽기가 새 칸 없이 성공해 `rejects` 단언이 실패했다(세 p99 질의·칸이 아직 없다).
+- `node --test src/pg-status-value.test.mjs`(작업 폴더 `apps/widgets/purchase`) — 3개 중 2개 실패. W2-1은 `callP99`가 `—`라 `1.2초` 단언이 실패했고, W2-2는 `전체(재시도 포함)` p99 줄 자체가 없어 실패했다. W2-3(값 없음·`source-unavailable` 문구)은 기존 그대로라 통과했다.
+- `pnpm --filter @peaket/widget-purchase test` — 지금 `package.json`에 `test` 스크립트가 없어 아무 시험도 돌지 않고 0으로 끝난다. 구현 담당이 계획 §3.3대로 `"test": "node --test"`를 더한 뒤 이 명령이 위 3개를 돌려야 한다. 시험 담당은 같은 파일을 `node --test src/pg-status-value.test.mjs`로 직접 돌려 위 결과를 냈다.
+- `node tools/local/dashboards.mjs --check` — 0(대시보드 14개가 생성기와 같다). 시험만 더한 트리에서는 생성기를 안 고쳤으므로 아직 0이다. 구현이 `pipelineDashboard()`에 Alertmanager 행을 더하고 JSON을 다시 만들면 0이어야 한다.
+- `OPS-140-W3-1`·`W3-2`는 새 시험 파일이 아니라 명령 확인이다. 이 트리에서는 `docs/api/openapi.yaml`을 아직 고치지 않아 `pnpm --filter @peaket/contracts gen:check`·`@peaket/api-client gen:check`가 둘 다 0(생성물이 계약과 같다)이다. 구현이 계약을 고친 뒤 `gen` 없이 돌리면 1이어야 하고(W3-1), `gen` 뒤에는 0이고 `@peaket/contracts test`·`@peaket/api-client test`가 통과해야 한다(W3-2). `gen`은 구현 담당이 돌린다.
+- `corepack pnpm exec turbo run typecheck --filter=@peaket/ops-svc` — 11개 작업 성공(새 시험 파일의 타입 오류 없음).
 
 ## 리뷰
 
@@ -162,6 +163,6 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | opencode-f011-obs-plan | deepseek-v4.1-flash | 2026-12-05T18:00+09:00 | 2026-12-05T18:30+09:00 |
-| test | opencode-f011-obs-test | deepseek-v4.1-flash | 2026-12-05T18:30+09:00 | 2026-12-05T19:10+09:00 |
+| test | opencode-f011-obs-test | deepseek-v4.1-flash | 2026-12-05T18:30+09:00 | 2026-12-05T19:30+09:00 |
 | review | opencode-f011-obs-test-review | deepseek-v4.1-flash | 2026-12-05T19:10+09:00 | 2026-12-05T19:35+09:00 |
 | impl | opencode-f011-obs-impl | deepseek-v4.1-flash | 2026-12-05T19:35+09:00 | 2026-12-05T20:20+09:00 |
