@@ -450,11 +450,11 @@ static register(
 
 ## 시험 이의
 
-- **IO-01 `TrustVerdict.pairedEventKey`와 REASSESS 그림자 판정**: 정본 `docs/api/asyncapi.yaml` `TrustVerdict.pairedEventKey`는 `x-present-when: [{ shadow: [true] }]`이고 생성 Avro도 같은 조건을 강제한다. 그런데 이 계획 §3.2·§3.4와 `test/reassess-verdict.test.ts`는 REASSESS 그림자 판정을 `shadow: true`·`pairedEventKey` 없음으로 정한다. 공용 인코더가 `AvroEncodeError(... pairedEventKey)`로 두 판정을 모두 버려, 시험이 `offered` 2건(0건)을 보지 못한다. 계약의 조건에 `source != REASSESS`를 더하거나(정본·생성물 변경), 시험의 REASSESS 그림자 판정 모양을 바꿔야 한다. 구현 담당은 계약·생성물을 고치지 않는다.
+- **IO-01 `TrustVerdict.pairedEventKey`와 REASSESS 그림자 판정 — 정본 수정 완료**: 정본 `docs/api/asyncapi.yaml` `TrustVerdict.pairedEventKey`의 `x-present-when`을 `[{ shadow: [true], source: [REALTIME, HONEYPOT, SAMPLE_REVIEW, POST_LABEL] }]`로 좁혀 source REASSESS를 뺐다(`docs/api/avro/peaket/telemetry/TrustVerdict.avsc`·README·생성물도 함께). 이제 REASSESS 그림자 판정은 `shadow: true`·`pairedEventKey` 없이 인코딩된다. 계획 §3.2·§3.4와 `test/reassess-verdict.test.ts`의 모양과 정본이 맞는다.
 - **IO-02 `reassess-consumer.test.ts`의 TrustVerdict 합성**: 275행이 `source: REALTIME`, `category: PASS` 판정을 `journeyId` 없이 `telemetryEncoder().encode`로 만든다. 계약의 `journeyId` `x-present-when`(source REALTIME, category PASS·CHALLENGED)을 어겨 시험이 디코더에 닿기 전에 `AvroEncodeError`로 죽는다. 다른 레코드를 거절하는지만 보려면 `source: REASSESS`(pid 포함)로 만들거나 원시 바이트를 써야 한다.
 - **IO-03 `reassess-cases.ts` R1·R2 사유 시험의 상한**: 한 회차에 `seq=200`으로 시작하고 R1 격리 뒤 R2도 `ISOLATED`를 단언한다. 그러나 B-T12 경계 시험과 정본(`floor(200 × 0.5%) = 1`)은 같은 조건에서 첫 격리 뒤 `CAP_REACHED`다. 사유 매핑만 보려면 사례마다 새 회차 ID를 쓰거나 `seq≥2,000`으로 시작해야 한다. 구현은 정본의 총 상한을 따랐다.
 - **IO-04 전체 실행 시간 초과(환경)**: `pnpm --filter @peaket/trust-svc test` 전체 실행에서 `reassess-consumer.test.ts` `beforeAll`이 10초를 넘고, `pnpm --filter @peaket/queue-svc test` 전체 실행에서 `reassess-grpc.test.ts`의 조립 시험이 5초를 넘는다. 단독 실행에서는 통과한다. 기존 `block-list-source.test.ts` B-T9①도 전체 실행에서 5초를 넘는다(계획 §6.4에 적은 기존 간헐 실패).
-- **구현이 정본과 어긋나지 않게 둔 것**: 격리 상한은 10분 칸 총 격리 수(패턴 합계)로 셌고, REASSESS 판정에는 `pairedEventKey`를 싣지 않았다. IO-01·IO-03을 시험 쪽에서 고친 뒤 다시 돌려야 한다.
+- **구현이 정본과 어긋나지 않게 둔 것**: 격리 상한은 10분 칸 총 격리 수(패턴 합계)로 셌고, REASSESS 판정에는 `pairedEventKey`를 싣지 않았다. IO-01은 정본을 고쳐 닫았다. IO-02·IO-03은 시험 쪽에서 고친 뒤 다시 돌려야 한다.
 
 ## 담당 표
 
