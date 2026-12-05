@@ -36,7 +36,7 @@
 | F-01-9 | 관측·경보 | exemplar·Loki 라벨·Loki↔Tempo 연결 | 일부 완료 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-01-10 | 관측·경보 | 나머지 경보 규칙·예산 50% SEV2 | 완료 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-01-11 | 관측·경보 | 처리량 급감·자원 누수 경보·경보 위생 보고 | 일부 완료 | frozen-local | v1 계약 밖: 2026-12-04 다시 나눔(ADR-0418)으로 더한 행. 로컬 트랙에서 개발. | - | - | - | 대기: 단계 줄 OPS-140 꼬리의 목표 안 남은 것 |
-| F-01-12 | 관측·경보 | 브라우저 수집 경로 `/_t/rum`·`/_t/csp`·`/_t/err` | 대기 | frozen-local | v1 계약 밖: 2026-12-04 다시 나눔(ADR-0418)으로 더한 행. 로컬 트랙에서 개발. | - | - | - | 대기: 단계 줄 OPS-070 꼬리의 목표 안 남은 것 |
+| F-01-12 | 관측·경보 | 브라우저 수집 경로 `/_t/rum`·`/_t/csp`·`/_t/err` | 일부 완료 | frozen-local | v1 계약 밖: 2026-12-04 다시 나눔(ADR-0418)으로 더한 행. 로컬 트랙에서 개발. | - | - | - | 2026-12-05 R-914: T1 수집기·게이트웨이·단위 시험 끝. kind T2(V-T56 ⑤)와 CloudFront/WAF/Sentry 남음 |
 | F-02-1 | 관제 명령·감사 | ApplyControl 제어 gRPC·ack·판 번호 | 완료 | release | R-779, 76f31ce6c, 계획 docs/review/plans/F-02-1.md | ops-svc, admission-ctrl, purchase-svc | 없음 | ops 0021·0025, purchase 0033 | 설정형 명령은 F-02-5 동결 |
 | F-02-2 | 관제 명령·감사 | 명령 6 결제사 전환·해제·채널 상한 | 완료 | release | R-790, 5a06f93c2, 계획 docs/review/plans/F-02-2.md | ops-svc, payment-svc, admission-ctrl, purchase-svc | 없음 | - | 명령 4·WAF는 F-02-6 동결 |
 | F-02-3 | 관제 명령·감사 | 변경 동결 달력·승격 게이트 | 일부 완료 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
