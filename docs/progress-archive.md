@@ -957,6 +957,7 @@
 
 ### 6.17 진행 로그(2026-12-03 옮김, 기록 상한 40KB, ADR-0283 결정 1)
 
+- 2026-12-05 R-892: **F-05-11-jwks — GAT-055 T1: 운영에서 팬 JWKS 주소 필수**(갈래 wave3-ticket, A·구현 리뷰). ticket-svc `config.ts`가 시험 환경이 아니면 `PEAKET_IDENTITY_FAN_JWKS_URL` 없음·공백에서 시작을 막는다(GAT-055 ①~④). 단위 605/605. GAT-055는 T2만 남음.
 - 2026-12-05 R-889: **F-03-8-src-b — 자료 원천 서버 payment·core**(갈래 wave-console, B). payment(주문 ID로 결제 메타·결제 수단은 저장값에서)·core(관람 후기 전부)에 `AuthorityDataService`, `-a`와 같은 확인·범위·상한·금지 칸·데드라인 규칙. 단위·Docker 통합 통과. 남은 F-03-8: -ops·-stage.
 - 2026-12-05 R-885: **W2-ALERTS — 조사 수집·적재 경보 다섯과 로컬 Prometheus 경보 싣기**(갈래 wave2-alerts, B). OPS-100 체크·F-01-10 완료(V-T52 ⑫), LCH-240 경보 둘(V-T52 ⑬, 토픽 라벨 경보는 꼬리), OPS-460 T1(V-T55 ①~④, 로컬 경보 열 개). KMS 실제 원천·배포 연결은 INF-020.
 - 2026-12-05 R-878: **FIX-roles-tdd — roles-check가 ADR-0372 차례를 본다**(감독 갈래, B등급). 시험 먼저 기능은 계획 < 시험 < 시험 리뷰 < 구현이고 시험 고정(시험 파일을 바꾼 마지막 시험 쪽 커밋 뒤 리뷰)을 보며, 검증 커밋은 없어도 된다. 11-23 가지 `coord/FIX-roles-tdd-agrade` 여섯 커밋을 develop 위로 옮겼다. R-860~R-877 범위 18개가 새 판으로 모두 통과해 `6fd483aa1` 판을 꺼내 돌리던 우회가 끝났다. A등급 구현 리뷰 검사는 FIX-roles-agrade.
