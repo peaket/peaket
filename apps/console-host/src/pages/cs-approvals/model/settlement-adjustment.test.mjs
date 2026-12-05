@@ -37,7 +37,7 @@ test('F-06-3 S3 ① 금액 -300000·+1000·1,000,000을 받고 trim한 전송 �
 test('F-06-3 S3 ② 0·1.5·abc·안전 정수 밖 금액은 amount 칸 오류로 거른다', () => {
   for (const amount of ['0', '-0', '1.5', 'abc', String(Number.MAX_SAFE_INTEGER + 1), '-9007199254740992', '']) {
     const out = draftOf({ amount });
-    assert.equal({ amount, ok: out.ok }, { amount, ok: false });
+    assert.deepEqual({ amount, ok: out.ok }, { amount, ok: false });
     assert.equal(out.field, 'amount', amount);
     assert.ok(out.text.length > 0);
   }
@@ -48,7 +48,7 @@ test('F-06-3 S3 ③ 정산서 ID 1자·64자를 받고 0자·65자를 거른다'
   assert.equal(statementIdOf('가'.repeat(64)).ok, true);
   for (const raw of ['', '   ', '가'.repeat(65)]) {
     const out = statementIdOf(raw);
-    assert.equal({ len: raw.length, ok: out.ok }, { len: raw.length, ok: false });
+    assert.deepEqual({ len: raw.length, ok: out.ok }, { len: raw.length, ok: false });
     assert.match(out.text, /정산서 ID/);
   }
 });
@@ -60,7 +60,7 @@ test('F-06-3 S3 ④ 근거 메모 1자·2,000자를 받고 0자·2,001자를 거
   assert.equal(draftOf({ evidenceNote: '가'.repeat(2_000) }).ok, true);
   for (const evidenceNote of ['', '   ', '가'.repeat(2_001)]) {
     const out = draftOf({ evidenceNote });
-    assert.equal({ len: evidenceNote.length, ok: out.ok }, { len: evidenceNote.length, ok: false });
+    assert.deepEqual({ len: evidenceNote.length, ok: out.ok }, { len: evidenceNote.length, ok: false });
     assert.equal(out.field, 'evidenceNote');
   }
 });
@@ -70,12 +70,12 @@ test('F-06-3 S3 ⑤ 사유 코드 셋만 받고 이의 코드 다섯·빈 값은
   assert.deepEqual(ADJUSTMENT_REASON_OPTIONS.map((o) => o.label), ['원장 오류 정정', '계약 수수료율 정정', '합의한 차감']);
   for (const reasonCode of ['LEDGER_ERROR', 'CONTRACT_CORRECTION', 'AGREED_DEDUCTION']) {
     const out = draftOf({ reasonCode });
-    assert.equal({ reasonCode, ok: out.ok }, { reasonCode, ok: true });
+    assert.deepEqual({ reasonCode, ok: out.ok }, { reasonCode, ok: true });
     assert.equal(out.reasonCode, reasonCode);
   }
   for (const reasonCode of ['GROSS_AMOUNT', 'REFUND_AMOUNT', 'COMMISSION', 'OFFSET', 'OTHER', '', 'ledger_error']) {
     const out = draftOf({ reasonCode });
-    assert.equal({ reasonCode, ok: out.ok }, { reasonCode, ok: false });
+    assert.deepEqual({ reasonCode, ok: out.ok }, { reasonCode, ok: false });
     assert.equal(out.field, 'reasonCode');
   }
 });
@@ -87,7 +87,7 @@ test('F-06-3 S3 ⑥ briefAllowsAdjustment가 두 허용 상태와 여덟 거부 
   }
   for (const status of ['SCHEDULED', 'PAID', 'FAILED']) {
     const out = briefAllowsAdjustment(briefOf(status));
-    assert.equal({ status, allowed: out.allowed }, { status, allowed: false });
+    assert.deepEqual({ status, allowed: out.allowed }, { status, allowed: false });
     assert.equal(out.text, '지급을 요청한 정산서는 조정할 수 없습니다');
   }
   const disputed = briefAllowsAdjustment(briefOf('DISPUTED'));
@@ -96,7 +96,7 @@ test('F-06-3 S3 ⑥ briefAllowsAdjustment가 두 허용 상태와 여덟 거부 
   assert.match(disputed.text, /정산 이의/);
   for (const status of ['HELD', 'CARRIED_OVER', 'SUPERSEDED', 'CALCULATED']) {
     const out = briefAllowsAdjustment(briefOf(status));
-    assert.equal({ status, allowed: out.allowed }, { status, allowed: false });
+    assert.deepEqual({ status, allowed: out.allowed }, { status, allowed: false });
     assert.ok(out.text.includes(statementStatusLabel(status)), `${status}: ${out.text}`);
   }
 });
@@ -129,7 +129,7 @@ test('[ASVS v5.0.0-8.3.1] F-06-3 S3 ⑧ briefProblemOf·adjustmentProblemOf가 4
     [500, 'internal-error', 'unknown'],
   ]) {
     const out = briefProblemOf({ type: typeOf(type), detail, status }, status);
-    assert.equal({ status, kind: out.kind }, { status, kind });
+    assert.deepEqual({ status, kind: out.kind }, { status, kind });
     assert.ok(out.text.length > 0);
     assert.equal(out.text.includes(detail), false);
     assert.equal(out.text.includes('0194c000'), false);
@@ -143,8 +143,8 @@ test('[ASVS v5.0.0-8.3.1] F-06-3 S3 ⑧ briefProblemOf·adjustmentProblemOf가 4
     [409, 'idempotency-key-reused'],
   ]) {
     const out = adjustmentProblemOf({ type: typeOf(type), detail, status }, status);
-    assert.equal({ type, kind: out.kind }, { type, kind: type });
-    assert.equal({ type, reload: out.reloadBrief }, { type, reload: true });
+    assert.deepEqual({ type, kind: out.kind }, { type, kind: type });
+    assert.deepEqual({ type, reload: out.reloadBrief }, { type, reload: true });
     assert.equal(out.text.includes(detail), false);
   }
 
