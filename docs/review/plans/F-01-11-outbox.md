@@ -92,7 +92,12 @@ spec:
 
 ## 5. 실패 확인
 
-(시험 담당이 채운다. 기준 트리는 구현 파일이 없어 `prom-rules test`가 `outbox.yaml`을 찾지 못하고, `alert-rules.test.mjs`의 새 시험이 파일 없음으로 실패해야 한다.)
+시험 담당 `opencode-f0111-outbox-test`, 2026-12-05. 기준 트리는 계획 커밋 `ad2e74c29`에 시험 파일만 더한 트리다. 구현 파일 `deploy/platform/observability/alerts/outbox.yaml`이 없다.
+
+- `node tools/ci/prom-rules.mjs test` → 끝 코드 1. `막음: deploy/platform/observability/test/outbox.test.yaml: rule_files deploy/platform/observability/alerts/outbox.yaml: 파일이 없다`. 다른 시험 파일 10개는 통과했다.
+- `node --test tools/ci/alert-rules.test.mjs` → 9건 가운데 8건 통과, 새 `OPS-140 Outbox 경보 넷은 …` 1건 실패. 까닭: `경보 규칙 파일이 없다: deploy/platform/observability/alerts/outbox.yaml`. 기존 8건은 통과했다.
+- `node tools/ci/alert-check.mjs` → 끝 코드 1. `막음: deploy/platform/observability/test/outbox.test.yaml: evaluation_interval: 평가 간격 30s가 rule_files 묶음의 평가 간격(없음) 가운데 하나가 아니다`. 규칙 파일이 없어 묶음 간격을 읽지 못한 것이 맞다.
+- 구현 뒤에는 `outbox.yaml`을 더해 세 명령이 모두 통과해야 한다. 특히 합성 시계열 시험은 5초/5.1초, 리더 0/1/지표 없음, 파티션 2/3·0/1의 경계를 본다.
 
 ## 6. 게이트
 

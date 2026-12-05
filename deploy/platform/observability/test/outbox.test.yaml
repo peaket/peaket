@@ -1,0 +1,78 @@
+# OPS-140 Outbox 경보 규칙의 합성 시계열 시험(F-01-11-outbox).
+# 정본: docs/observability.md §5 'Outbox 릴레이·정리 신호'(239~240·486행), ADR-0116, docs/verification.md §2.7.
+# 입력 간격 15초(§4 '그 밖의 긁기 작업'), 평가 30초(§4 '그 밖의 규칙 평가 간격').
+# 경계는 정본 임계의 바로 아래·위와 for 지속을 넣는다. rule_files는 저장소 뿌리 기준이다.
+# 실행: node tools/ci/prom-rules.mjs test
+rule_files:
+  - deploy/platform/observability/alerts/outbox.yaml
+evaluation_interval: 30s
+tests:
+  # 5초와 5.1초를 나란히 두어 5초 경계가 울리지 않고, 5.1초만 1분 뒤 발생하는지 본다.
+  - name: 'OPS-140 Outbox 릴레이 지연은 5초를 1분 넘을 때만 SEV2이다'
+    interval: 15s
+    input_series:
+      - series: 'outbox_relay_lag_seconds{service="purchase-svc"}'
+        values: '5x9'
+      - series: 'outbox_relay_lag_seconds{service="payment-svc"}'
+        values: '5.1x9'
+    promql_expr_test:
+      # 30초: 5.1초도 아직 pending이고 발생(firing)은 없다
+      - expr: 'ALERTS{alertname="outbox_relay_lag_high",alertstate="firing"}'
+        eval_time: 30s
+        exp_samples: []
+      # 2분: 5.1초만 발생하고 5초는 발생하지 않는다
+      - expr: 'ALERTS{alertname="outbox_relay_lag_high",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples:
+          - labels: 'ALERTS{alertname="outbox_relay_lag_high",alertstate="firing",dependency="outbox-relay",kind="cause",service="payment-svc",severity="sev2"}'
+            value: 1
+
+  # 리더가 있는 서비스는 울리지 않고, 리더가 0인 서비스만 1분 뒤 발생한다.
+  - name: 'OPS-140 Outbox 리더가 0인 서비스만 1분 뒤 SEV2이고 리더가 있는 서비스는 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'outbox_relay_is_leader{service="purchase-svc"}'
+        values: '1x9'
+      - series: 'outbox_relay_is_leader{service="payment-svc"}'
+        values: '0x9'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="outbox_relay_no_leader",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples:
+          - labels: 'ALERTS{alertname="outbox_relay_no_leader",alertstate="firing",dependency="outbox-relay",kind="cause",service="payment-svc",severity="sev2"}'
+            value: 1
+
+  # 지표가 아예 없어도 '리더 없음'으로 본다(정본: 지표가 없으면 리더 없음).
+  - name: 'OPS-140 Outbox 리더 지표가 없으면 service=unknown으로 1분 뒤 SEV2이다'
+    interval: 15s
+    input_series: []
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="outbox_relay_no_leader",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples:
+          - labels: 'ALERTS{alertname="outbox_relay_no_leader",alertstate="firing",dependency="outbox-relay",kind="cause",service="unknown",severity="sev2"}'
+            value: 1
+
+  # 미리 만든 날 2일은 울리고 3일은 울리지 않는다. 지난 파티션은 0개는 울리지 않고 1개는 즉시 울린다.
+  - name: 'OPS-140 Outbox 파티션은 미리 만든 날 3일 미만·지난 파티션 1개 이상일 때만 SEV2이다'
+    interval: 15s
+    input_series:
+      - series: 'outbox_partitions_ahead_days{service="purchase-svc"}'
+        values: '2x9'
+      - series: 'outbox_partitions_ahead_days{service="payment-svc"}'
+        values: '3x9'
+      - series: 'outbox_partitions_overdue{service="purchase-svc"}'
+        values: '0x9'
+      - series: 'outbox_partitions_overdue{service="payment-svc"}'
+        values: '1x9'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="outbox_partitions_ahead_low",alertstate="firing"}'
+        eval_time: 30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="outbox_partitions_ahead_low",alertstate="firing",kind="hygiene",service="purchase-svc",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname="outbox_partitions_overdue",alertstate="firing"}'
+        eval_time: 30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="outbox_partitions_overdue",alertstate="firing",kind="hygiene",service="payment-svc",severity="sev2"}'
+            value: 1
