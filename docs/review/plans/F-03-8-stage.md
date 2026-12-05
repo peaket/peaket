@@ -269,6 +269,7 @@
 - **제품 결함**: 드러난 것 없음. H-1~H-4(원천 넷의 운영 시작 파일 조립·토큰·core 업무 포트·데드라인)는 고정된 시험 T2-6 둘이 직접 통과했고, H-5~H-8은 사본 실행에서만 섰다.
 - **갈무리**: 고정된 시험이 픽스처에서 멈춰 넷 모두 생기지 않았다. 앞 묶음 그림은 다시 찍히지 않았다.
 - **회귀·검사**: 추출을 켜지 않은 무대 `pnpm run console-commands` **5/5 통과**(3.7분). 데모 콘솔 빌드 뒤 `pnpm run console-demo` **6/6 통과**(1.6분, 이때 앞 묶음 F-03-7 그림 넷 `scr032-access-self-demo-*`가 다시 찍혔다 — 되돌리지 않고 알린다), 끝에 운영 콘솔 빌드로 되돌렸다. 서비스 빌드 turbo 14/14, `node --check`·`pnpm exec eslint`(stage.mjs·stage-extract.mjs) 통과, `tools/web-checks`에서 `pnpm test` 165 통과(`node --test console-commands/*.test.mjs` 2 포함), `python -I -X utf8 tools/doc-check/check_all.py` 오류 0, `node tools/ci/ledger.mjs --check`는 끝 코드 1(`docs/review/ledger/control-tower.md: 다시 쓴다`) — 바꾸기 전 HEAD `9f0acfebf` 그대로(`git archive` 사본에 `--root`)도 같아 이 묶음 탓이 아니고, 시험 커밋이 새 시험 이름을 더한 뒤 장부를 다시 쓰지 않은 것이다(감독 기록 커밋 몫). Docker 잠금 12:00 잡음 → 12:36 놓음, 끝에 남은 `gate-f034-*` 없음. 여유 메모리는 시작 약 9GiB, 무대 중 약 6.5GiB. `console-close`는 감독 게이트 목록에 없어 돌리지 않았다.
+- **구현 결과 2차(TI-01·TI-02를 고친 시험 `184a3cc1a`)**: 무대 코드는 1차 그대로(`82ee6fb6b`), 운영 콘솔 빌드, Docker 잠금 `wave-console-F-03-8-stage-impl` 12:46 잡음. `pnpm run console-extract` → **Chromium 9/9·Firefox 1/1 통과, 실패 0**(9.0분, T2-4 실제 주기 대기 포함). 이 묶음 그림 넷(`scr032-extract-{extracted,submitted,approved-waiting}-chromium.png`·`scr032-extract-firefox.png`)이 생겼고 앞 묶음 그림은 다시 찍히지 않았다. 제품 결함·시험 이의 없음. 회귀 `console-commands` **5/5 통과**(4.2분). 끝에 `gate-f034-*` 컨테이너를 지우고 잠금을 13:00에 놓았다. `node tools/ci/ledger.mjs --check`가 1(1차와 같은 까닭)이라 생성기로 `docs/review/ledger/control-tower.md`를 다시 썼고 다시 `--check` 0. 결과 문서 '구현 결과 2차' 절.
 
 ## 검증
 
@@ -282,4 +283,5 @@
 | test | claude-console-F-03-8-stage-test | claude-opus-5-5 | 2026-12-05T09:34+09:00 | 2026-12-05T12:47+09:00 |
 | review | claude-console-F-03-8-stage-test-review | claude-sonnet-5-5 | 2026-12-05T11:53+09:00 | 2026-12-05T11:55+09:00 |
 | impl | claude-console-F-03-8-stage-impl | claude-opus-5-5 | 2026-12-05T11:55+09:00 | 2026-12-05T12:44+09:00 |
+| impl | claude-console-F-03-8-stage-impl | claude-opus-5-5 | 2026-12-05T12:46+09:00 | 2026-12-05T13:00+09:00 |
 | review | claude-console-F-03-8-stage-test-review | claude-sonnet-5-5 | 2026-12-05T12:47+09:00 | 2026-12-05T12:46+09:00 |

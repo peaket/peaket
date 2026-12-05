@@ -83,3 +83,13 @@ PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=wave-console-F-03-8-st
 - 무대 코드: `node --check`(stage.mjs·stage-extract.mjs) 통과, `pnpm exec eslint`(두 파일) 통과, `tools/web-checks`에서 `pnpm test` 165 통과(`console-commands/*.test.mjs` 포함).
 - 회귀: 추출을 켜지 않은 무대 `console-commands` 5/5 통과(3.7분), 데모 콘솔 빌드 뒤 `console-demo` 6/6 통과(1.6분, F-03-7 그림 넷이 다시 찍힘), 끝에 운영 콘솔 빌드로 되돌렸다.
 - 문서·장부: `python -I -X utf8 tools/doc-check/check_all.py` 오류 0, `node tools/ci/ledger.mjs --check`는 끝 코드 1(`docs/review/ledger/control-tower.md: 다시 쓴다`) — 바꾸기 전 HEAD `9f0acfebf` 그대로(`git archive` 사본에 `--root`)도 같아 이 묶음 탓이 아니고, 시험 커밋이 새 시험 이름을 더한 뒤 장부를 다시 쓰지 않은 것이다(감독 기록 커밋 몫).
+
+## 구현 결과 2차(2026-12-05 12:46~13:00, 구현 담당 `claude-console-F-03-8-stage-impl`, 시험 `184a3cc1a`(TI-01·TI-02 고침)·리뷰 다시 보기 `9be75841c`)
+
+- 무대 코드는 1차와 같다(`82ee6fb6b`). 콘솔은 운영 빌드, 서비스 빌드는 1차 그대로. Docker 잠금 `wave-console-F-03-8-stage-impl`(12:46 잡음), 시작 때 여유 메모리 약 6GiB.
+- **`pnpm run console-extract`(고정된 시험 그대로) → 10 통과·실패 0**(그 밖 10은 엔진 몫 건너뜀), 9.0분. **Chromium 9/9**(T2-1·T2-2·T2-3 C-T19 ①·T2-3 C-T59 ⑥·T2-4·T2-5 ①·T2-5 ②·T2-6 C-T77 ①·T2-6 데드라인 51초), **Firefox 1/1**(T2-7, Playwright 판 Firefox, 35초). §4 표의 '일회용 사본' 칸에 적은 단언이 이제 고정된 시험으로 모두 섰다(H-1~H-8).
+- 갈무리 넷이 생겼다: `scr032-extract-extracted-chromium.png`(EXTRACTED 상세), `scr032-extract-submitted-chromium.png`(제출 기록 뒤 '제출 기록됨'·제출 기록 줄), `scr032-extract-approved-waiting-chromium.png`(T2-4 core 멈춘 채 '승인됨'), `scr032-extract-firefox.png`(T2-7). 그림 속 값은 실행마다 만든 픽스처다. 앞 묶음 그림은 다시 찍히지 않았다(이 실행 뒤 `git status`에 F-03-8 그림 넷만 새로 생김).
+- 제품 결함: 없음. 무대·시험 이의: 없음.
+- 받은 제출 파일(CSV)은 Playwright 내려받기 임시 자리에서만 읽혔고 저장소에 남지 않았다.
+- 장부: `node tools/ci/ledger.mjs --check`가 1이어서(1차와 같은 까닭) 생성기 `node tools/ci/ledger.mjs`로 `docs/review/ledger/control-tower.md`를 다시 썼다(18줄, C-T17·C-T59 ⑥·C-T74 ①~⑤·C-T77 ①·C-T78 ① 줄의 시험 자리에 새 시험 파일이 더해짐). 다시 `--check` 0.
+- 회귀: 추출을 켜지 않은 무대 `pnpm run console-commands` **5/5 통과**(4.2분). 끝에 남은 `gate-f034-*` 컨테이너를 `docker rm -f -v`로 지우고 Docker 잠금을 13:00에 놓았다.

@@ -33,7 +33,7 @@
 | C-T14 | — | 대규모 관제 지표 반영 지연시간 | 초당 3만 건의 원천 텔레메트리(시스템이 내보내는 지표·로그·요청 기록 같은 운영 신호) 이벤트가 들어오는 환경에서 신선도 두 길(누적 길: 심장 박동 발행 →… | 빈칸 | B | — |
 | C-T15 | — | 관측 스택 전체 정지 시 생존성 | 메트릭 수집 스택이 마비되면 데드맨 스위치가 바로 작동한다. 관측 스택과 함께 멈춘 Grafana 대신 외부 합성 점검과 콘솔의 Prometheus 밖… | 빈칸 | B | — |
 | C-T16 | — | 법정 24시간 조치 기한 준수 | 신고기관·수사기관 공문 등록 후 22시간이 지난 시점까지 미처리면 SEV2 보안 경보가 자동으로 발령되고, 조치 결과서가 정상으로 출력된다. | 자동 시험 | B | 시험: apps/console-host/src/pages/compliance/model/compliance.test.mjs, apps/console-host/src/pages/compliance/notice-pane… |
-| C-T17 | — | 수사기관 자료 요청 적법성 검증 | 법원 영장이 없는 통신사실확인자료 요청이 오면 시스템이 거부 사유를 밝혀 차단하고, 적법한 요청은 법정 대장에 정상으로 저장된다. 적법한 요청의 제출 파일에는… | 자동 시험 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, services/ops-svc/test/authority-extraction.test.ts |
+| C-T17 | — | 수사기관 자료 요청 적법성 검증 | 법원 영장이 없는 통신사실확인자료 요청이 오면 시스템이 거부 사유를 밝혀 차단하고, 적법한 요청은 법정 대장에 정상으로 저장된다. 적법한 요청의 제출 파일에는… | 자동 시험 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, services/ops-svc/test/authority-extraction.test.ts 외 1곳 |
 | C-T18 | — | 인시던트 타임라인 리플레이·Game Day 탐지와 반영 시간 | Game Day 모의 훈련 타임라인이 장애 주입 → 경보 발령 → 명령 집행 → 시스템 정상화 순으로 오차 없이 재현된다. 같은 실행의… | 빈칸 | B | — |
 | C-T19 | ① | 관리자 개인정보 접속기록 보존 | ① 명단 보기·내려받기 사건(`audit.data-accessed`) 하나, 또는 관리 계정의 법정 자료 제출 파일 내려받기(`DATA_EXPORT`, 추천… | 자동 시험 | B | 시험: services/ops-svc/test-int/authority-extract-retry.int.test.ts, services/ops-svc/test/compliance-documents-export.tes… |
 | C-T19 | ② | 관리자 개인정보 접속기록 보존 | ② 같은 사건을 다시 받으면 행과 체인이 그대로이고, 같은 `eventKey`에 다른 내용이면 쓰지 않고 보류한다 | 자동 시험 | B | 시험: services/ops-svc/test/data-access-events.test.ts, services/ops-svc/test/data-access.test.ts |
@@ -129,7 +129,7 @@
 | C-T59 | ③ | 수사기관 제공 자료의 commander 승인(추천 적용… | ③은 403(commander 아님) | 자동 시험 | B | 시험: services/ops-svc/test/compliance-data-requests.http.test.ts |
 | C-T59 | ④ | 수사기관 제공 자료의 commander 승인(추천 적용… | ④는 403 `reauth-required` | 자동 시험 | B | 시험: services/ops-svc/test/compliance-data-requests.http.test.ts |
 | C-T59 | ⑤ | 수사기관 제공 자료의 commander 승인(추천 적용… | ⑤는 RECEIVED → PENDING_APPROVAL → RECEIVED → PENDING_APPROVAL → APPROVED → EXTRACTED이고, 제출… | 자동 시험 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, services/ops-svc/test/compliance-extraction-wiring.test… |
-| C-T59 | ⑥ | 수사기관 제공 자료의 commander 승인(추천 적용… | ⑥은 422이고 대장에 행이 생기지 않는다 | 자동 시험 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts |
+| C-T59 | ⑥ | 수사기관 제공 자료의 commander 승인(추천 적용… | ⑥은 422이고 대장에 행이 생기지 않는다 | 자동 시험 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, tools/web-checks/console-commands/extract-actual.spec.mj… |
 | C-T59 | ⑦ | 수사기관 제공 자료의 commander 승인(추천 적용… | ⑦은 RECEIVED로 돌아가고 행위자 SYSTEM의 만료 기록이 남는다. 승인·거부·만료는 모두 감사 로그와 `data_request_approval`에 남는다 | ID만 | B | 시험: apps/console-host/src/pages/compliance/model/compliance-close.test.mjs… |
 | C-T60 | — | 접속기록 자기 점검(시연)(추천 적용 2026-10-30, §9… | 데모 환경은 200이고 종결 기록에 '자기 점검(시연)'이 남으며, SCR-032 이상 건 줄과 점검 보고 요약에 그 표시가 보인다. 운영 설정은… | 자동 시험 | B | 시험: apps/console-host/src/shared/lib/demo-build.test.mjs, services/ops-svc/test-int/compliance-records.int.test.ts 외 3곳 |
 | C-T61 | ① | 만료된 WAF 차단 거두기(추천 적용 2026-10-30, §5… | ①만 빠지고 | 자동 시험 | B | 시험: services/ops-svc/test-int/waf-block-expirer.int.test.ts, services/ops-svc/test/waf-block-expiry.test.ts |
@@ -174,11 +174,11 @@
 | C-T73 | ④ | 승인자의 실질 관여(추천 적용 2026-10-31, §9.2 '조치… | ④는 422 `approval-scope-invalid` | 빈칸 | B | — |
 | C-T73 | ⑤ | 승인자의 실질 관여(추천 적용 2026-10-31, §9.2 '조치… | ⑤는 남은 계정의 표만 취소되고, 뺀 계정은 다른 열린 조치 요청이 없어 양도 잠금이 풀린다. 이유·뺀 범위·E가 처음 연 시각이 사건 기록과 감사 기록에 남는다 | 빈칸 | B | — |
 | C-T73 | ⑥ | 승인자의 실질 관여(추천 적용 2026-10-31, §9.2 '조치… | ⑥ 그런 경로와 화면 단추가 없다(openapi·화면 검사) | 빈칸 | B | — |
-| C-T74 | ① | 자료 요청 점검표에 더한 넷(추천 적용 2026-10-31, §9… | ①은 점검표 실패로 REFUSED(422, 거부 사유 기록) | ID만 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, services/ops-svc/test/authority-submission-csv.test.ts |
-| C-T74 | ② | 자료 요청 점검표에 더한 넷(추천 적용 2026-10-31, §9… | ②는 제215조 제2항으로 고치라는 실패 항목이 남는다 | ID만 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, services/ops-svc/test/authority-submission-csv.test.ts |
-| C-T74 | ③ | 자료 요청 점검표에 더한 넷(추천 적용 2026-10-31, §9… | ③은 점검표 실패로 REFUSED(422, 거부 사유 기록) | ID만 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, services/ops-svc/test/authority-submission-csv.test.ts |
-| C-T74 | ④ | 자료 요청 점검표에 더한 넷(추천 적용 2026-10-31, §9… | ④는 그 항목이 점검표에서 '영장 없이 내지 않음'으로 빠지고 법이 정한 항목만 추출 범위로 고를 수 있다 | ID만 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, services/ops-svc/test/authority-submission-csv.test.ts |
-| C-T74 | ⑤ | 자료 요청 점검표에 더한 넷(추천 적용 2026-10-31, §9… | ⑤는 제출 파일에 연결 그래프·행동 요약·TLS 지문·봇 라벨·조사관 의견이 없고, 제출 파일 머리에 받는 쪽에 이용 제한·안전조치를 요청하는 문구가 붙는다 | 자동 시험 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, services/ops-svc/test/authority-submission-csv.test.ts |
+| C-T74 | ① | 자료 요청 점검표에 더한 넷(추천 적용 2026-10-31, §9… | ①은 점검표 실패로 REFUSED(422, 거부 사유 기록) | ID만 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, services/ops-svc/test/authority-submission-csv.test.ts… |
+| C-T74 | ② | 자료 요청 점검표에 더한 넷(추천 적용 2026-10-31, §9… | ②는 제215조 제2항으로 고치라는 실패 항목이 남는다 | ID만 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, services/ops-svc/test/authority-submission-csv.test.ts… |
+| C-T74 | ③ | 자료 요청 점검표에 더한 넷(추천 적용 2026-10-31, §9… | ③은 점검표 실패로 REFUSED(422, 거부 사유 기록) | ID만 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, services/ops-svc/test/authority-submission-csv.test.ts… |
+| C-T74 | ④ | 자료 요청 점검표에 더한 넷(추천 적용 2026-10-31, §9… | ④는 그 항목이 점검표에서 '영장 없이 내지 않음'으로 빠지고 법이 정한 항목만 추출 범위로 고를 수 있다 | ID만 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, services/ops-svc/test/authority-submission-csv.test.ts… |
+| C-T74 | ⑤ | 자료 요청 점검표에 더한 넷(추천 적용 2026-10-31, §9… | ⑤는 제출 파일에 연결 그래프·행동 요약·TLS 지문·봇 라벨·조사관 의견이 없고, 제출 파일 머리에 받는 쪽에 이용 제한·안전조치를 요청하는 문구가 붙는다 | 자동 시험 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, services/ops-svc/test/authority-submission-csv.test.ts… |
 | C-T75 | ① | 온세일 구간의 정상 로그 줄 표본(추천 적용 2026-11-22… | ① T-10분 직전에는 사건이 없고 직후에 `control.settings` `LOG_SAMPLING`(범위 `PLATFORM`, `oneIn` 100… | 자동 시험 | B | 시험: services/ops-svc/test/f025-log-sampling.test.ts |
 | C-T75 | ② | 온세일 구간의 정상 로그 줄 표본(추천 적용 2026-11-22… | ② 정상 2xx 줄의 `sampleRate`가 100이 되고 4xx·5xx는 여전히 1이다 | 자동 시험 | B | 시험: packages/platform/test-int/control-sync.int.test.ts, packages/platform/test/control-log-sampling.test.ts 외 8곳 |
 | C-T75 | ③ | 온세일 구간의 정상 로그 줄 표본(추천 적용 2026-11-22… | ③ T+20분 직후 `expiresAt`을 T+90분으로 늦춘 사건이 한 번 더 나오고, T+60분에도 비율은 100이다. T+90분 직후 비율이 시작 설정… | 자동 시험 | B | 시험: packages/platform/test/control-log-sampling.test.ts, services/ops-svc/test/f025-log-sampling.test.ts |
@@ -187,11 +187,11 @@
 | C-T76 | ① | 지표 라벨 규칙(추천 적용 2026-11-22, BUILD_ORDER… | ① 금지 라벨(계정 ID·연계정보·세션 토큰·대기 순번·좌석 ID·클라이언트 IP·User-Agent·주문 번호 꼴의 이름)이 하나도 없다 | 자동 시험 | B | 시험: packages/platform/test/metric-rules.test.ts |
 | C-T76 | ② | 지표 라벨 규칙(추천 적용 2026-11-22, BUILD_ORDER… | ②이름이 Prometheus 이름 규칙을 따르고 Counter는 `_total`로 끝난다 | 자동 시험 | B | 시험: packages/platform/test/metric-rules.test.ts |
 | C-T76 | ③ | 지표 라벨 규칙(추천 적용 2026-11-22, BUILD_ORDER… | ③ 그 서비스는 시작(`listen`)에서 실패하고 오류가 그 지표 이름과 라벨을 든다 | 자동 시험 | B | 시험: packages/platform/test/metric-rules.test.ts |
-| C-T77 | ① | 자료 주인 서버의 수사기관 자료 원천(추천 적용 2026-12-05… | ①은 `PERMISSION_DENIED` | 자동 시험 | B | 시험: services/core-svc/test/authority-data-grpc.test.ts, services/core-svc/test/core-grpc-services.test.ts 외 4곳 |
+| C-T77 | ① | 자료 주인 서버의 수사기관 자료 원천(추천 적용 2026-12-05… | ①은 `PERMISSION_DENIED` | 자동 시험 | B | 시험: services/core-svc/test/authority-data-grpc.test.ts, services/core-svc/test/core-grpc-services.test.ts 외 5곳 |
 | C-T77 | ② | 자료 주인 서버의 수사기관 자료 원천(추천 적용 2026-12-05… | ②는 그 대상·기간·항목 안의 행만 오고, 다른 계정·기간 밖·맡지 않은 항목의 행은 0건이다 | 자동 시험 | B | 시험: services/core-svc/test/authority-store-contract.ts, services/identity-svc/test-int/authority-data.int.test.ts 외 3곳 |
 | C-T77 | ③ | 자료 주인 서버의 수사기관 자료 원천(추천 적용 2026-12-05… | ③은 `INVALID_ARGUMENT` | 자동 시험 | B | 시험: services/core-svc/test/authority-data-grpc.test.ts, services/identity-svc/test/authority-data-grpc.test.ts 외 2곳 |
 | C-T77 | ④ | 자료 주인 서버의 수사기관 자료 원천(추천 적용 2026-12-05… | ④는 센 수와 뽑은 행 수가 같다. 응답에 카드 번호·가상계좌 번호·결제 키·연계정보·위험 점수·봇 라벨·TLS 지문·조사관 의견 칸이 없고, 받는 쪽 로그에는… | 자동 시험 | B | 시험: services/core-svc/test-int/authority-data.int.test.ts, services/core-svc/test/authority-data-grpc.test.ts 외 10곳 |
-| C-T78 | ① | 뽑기 실패와 다시 뽑기(추천 적용 2026-12-05, §9 P7… | ①은 APPROVED에 남고 제출 파일이 없다 | 자동 시험 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, services/ops-svc/test/authority-extraction.test.ts |
+| C-T78 | ① | 뽑기 실패와 다시 뽑기(추천 적용 2026-12-05, §9 P7… | ①은 APPROVED에 남고 제출 파일이 없다 | 자동 시험 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, services/ops-svc/test/authority-extraction.test.ts 외 1곳 |
 | C-T78 | ② | 뽑기 실패와 다시 뽑기(추천 적용 2026-12-05, §9 P7… | ②는 같은 승인으로 다시 뽑아 EXTRACTED가 되고 제출 파일과 SHA-256이 하나다 | 자동 시험 | B | 시험: deploy/platform/observability/test/data-request.test.mjs, services/ops-svc/test-int/authority-extract-retry.int.test… |
 | C-T78 | ③ | 뽑기 실패와 다시 뽑기(추천 적용 2026-12-05, §9 P7… | ③은 EXTRACTED 전이와 추출 감사 사건이 한 번씩이다 | 자동 시험 | B | 시험: services/ops-svc/test-int/authority-extract-retry.int.test.ts, services/ops-svc/test/data-request-extract-retry.test… |
 | C-T78 | ④ | 뽑기 실패와 다시 뽑기(추천 적용 2026-12-05, §9 P7… | ④는 뽑기 실패로 APPROVED에 남고 제출 파일이 없다 | 자동 시험 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, services/ops-svc/test/authority-extraction.test.ts |
