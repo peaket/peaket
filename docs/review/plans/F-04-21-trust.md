@@ -379,8 +379,34 @@ TTL toDateTime(ts) + INTERVAL 30 DAY;
 
 ### 시험 리뷰
 
-- 아직 없다. 시험 커밋 뒤 **B등급 시험 리뷰 한 바퀴**를 한다. 리뷰 담당은 계획·시험·정본만 보고 판정 기준과 단언을 대조한다. 구현 리뷰는 하지 않는다(`docs/architecture.md` §8.6 3·5).
-- 시험 리뷰에서 특히 볼 것: ① `windowStart` 고정 칸과 `eventKey` 고정 벡터가 계약 설명과 맞는가 ② `:over` 재읽기가 같은 `detectedAt`·`eventKey`를 내는가 ③ 문턱 뒤 새 pid의 `evidenceCount` 하한을 정본과 맞게 해석했는가 ④ 로그에 PII가 없는가 ⑤ DDL에 `journeyId`가 없고 30일 TTL인가.
+**판정: 시험 고정 보류 — 고칠 것 있음.** 리뷰 담당 `opencode-f0421-trust-review`가 시험 커밋 `70aa784f5`를 계획 §6.1~§6.3과 정본(`docs/streaming.md` §1·§2.3·§5.1~§5.4·§5.8·§9, `docs/api/asyncapi.yaml` `telemetry.behavior`·`telemetry.trust-candidates`, `docs/features/bot-defense.md` §4.1·§8·§13, `docs/security/asvs/bot-defense.md`)에 대조했다(2026-12-06, Docker·kind·k6 없음). 고친 뒤 다시 시험 리뷰를 하고, 그 전에는 구현을 시작하지 않는다.
+
+- **실행**: `corepack pnpm --filter @peaket/ops-rt exec vitest run --root ../trust-reassess` → **17개 가운데 16개 실패·1개 통과**. 실패는 모두 `AssertionError`(모듈·DDL 없음, `expected null not to be null`·`expected false to be true`)이고 문법·수집 실패는 없다. 통과 1개는 `F-04-21 ⑨`(이미 있는 `TrustCandidate` 계약)다.
+- **계약·문서**: `corepack pnpm --filter @peaket/contracts gen:check` **통과**(생성물이 계약과 같다), `python tools/doc-check/check_all.py` **오류 0·경고 13**(이 계획 파일의 새 오류 없음).
+- **Docker**: `test-int/reassess.int.test.ts` 4개는 작성만 했고 이번에 돌리지 않았다. 아래 RV-06·RV-07은 그 게이트 전에 고칠 시험 몫이다.
+- **계획 §6.4 명령**: `pnpm --filter @peaket/trust-reassess test`는 아직 `package.json`·`node_modules`가 없어 돌지 않는다. 시험 담당이 옆 작업 공간의 vitest를 `--root`로 빌려 쓴 것은 확인했다. 패키지 뼈대는 계획 §5의 구현 몫이므로 시험 finding이 아니다.
+
+**고칠 것**
+
+| 번호 | 심각도 | 위치 | 문제 | 고칠 방향 |
+| --- | --- | --- | --- | --- |
+| RV-01 | 높음(막힘) | `services/trust-reassess/test/reassess-window.test.ts:236-238` | `fingerprintOf(FEATURES)`가 만드는 SHA-256은 `e51995697257720dfbe02231097ed4c009c78eaa34abb5a4fc9efa895a00b7de`인데 시험은 `6f3a76d2…`를 기대한다. 정본 §5.3의 `toFixed(4)`로 `inputIntervalMeanMs=120.123456 → 120.1235`가 되므로 이 상수는 재현되지 않는다. 구현이 맞아도 이 시험은 실패한다. | 고정 벡터를 정본 문자열 `v=1.0000;windowMs=60000.0000;pointerMoves=12.0000;pointerEntropy=2.5000;inputIntervalMeanMs=120.1235;inputIntervalStdMs=33.5000;scrollEvents=3.0000;scrollDistancePx=100.0000`의 SHA-256으로 다시 계산한다. 같은 상수를 쓰는 `behavior-worker.test.ts:345`의 PII 비밀값도 같은 벡터로 맞춘다(기능 의존은 없다). |
+| RV-02 | 높음(막힘) | `services/trust-reassess/test/behavior-worker.test.ts:188-192` | `window.offers.map((o) => o.pid).sort()`가 `['p-detail', 'p-lobby']`를 기대한다. 그런데 받아들인 신호 둘은 `deviceRef`·`features`가 모두 있어 계획 §2.2대로면 신호마다 R1·R2 두 번 `offer`를 불러 **4회**다. 맞는 구현이 실패한다. | 받아들인 pid별 `(pid, pattern)` 네 쌍을 단언하고, `SEAT`·`PAYMENT`·`UNRECOGNIZED`·빈 pid가 `window.offers`에 없음을 함께 본다. LOBBY에 `features`를 주는 신호라면 계약처럼 `features`를 비우는 쪽으로 고친다. |
+| RV-03 | 중간 | `services/trust-reassess/test/behavior-worker.test.ts:402,415`; `services/trust-reassess/test-int/reassess.int.test.ts:260` | `F-04-21 설정`·`F-04-21 작업자 상수`·통합 `trust_raw_writer는 INSERT만…`에는 세부 번호가 없고 계획 §6.1·§6.3 표에도 없다. 계획은 '시험 이름에 ID와 세부 번호'를 요구하고 장부·대조 스크립트가 이름으로 찾는다. 계획 표는 15+3인데 실제는 17+4다. | 계획 표에 세 시험을 `F-04-21 ⑪`·`⑫`·`⑬`(또는 기존 번호에 합치기)로 더하고 이름을 고친다. 통합 grant 시험은 `F-04-21 ⑩`에 합쳐도 된다. |
+| RV-04 | 중간(보안) | `services/trust-reassess/test/behavior-worker.test.ts:339-381` | `F-04-21 ⑥`은 `JSON.stringify(logger.logs)`와 필드 이름만 본다. `RecordingLogger`는 `logger.warn(obj, msg)`의 둘째 글을 버리고, `JSON.stringify(Error)`는 `message`를 싣지 않으며, `{featuresJson: '{"v":…}'}`는 중첩 문자열이라 `JSON.stringify`에서 따옴표가 이스케이프돼 `secrets.features`와 정확히 같지 않다. `"features"`는 막지만 `"featuresJson"`은 목록에 없다. 비밀을 담은 `Error`·메시지·`featuresJson`을 기록하는 구현이 통과할 수 있다. | 로거 인자 전부(객체·메시지)와 `Error.message`·중첩 문자열을 재귀로 훑어 비밀값을 찾고, 금지 필드에 `featuresJson`·`redisKey`를 더한다. `err`은 짧은 요약 글인지, 비밀값이 없는지 단언한다. `Error` 객체와 문자열 메시지 경우를 하나씩 넣는다. |
+| RV-05 | 낮음 | `services/trust-reassess/test/reassess-window.test.ts:1-3`; `services/trust-reassess/test/behavior-worker.test.ts:1-3`; `tools/ci/asvs-report.mjs:16,95` | 시험 파일 머리 주석은 `docs/security/asvs/bot-defense.md 2.4.1·16.3.3·16.3.4`라고만 적고 `[ASVS v5.0.0-…]` 정본 태그가 없다. `tools/ci/asvs-report.mjs`는 시험 **이름**의 태그로 실행 결과를 모으고, 원본 주석의 태그는 '미실행' 판정에만 쓴다. 그래서 새 시험은 ASVS 표의 2.4.1·16.3.3·16.3.4 행에 '통과'로 붙지 않는다. | 각 시험이 보는 행에 맞춰 이름에 `[ASVS v5.0.0-2.4.1]`·`[ASVS v5.0.0-16.3.3]`·`[ASVS v5.0.0-16.3.4]`를 단다(예: R1/R2 후보 `2.4.1`, 원시 행·DDL `16.3.3`, 실패 로그·지표 `16.3.4`). 계획 §7의 '주석' 문구도 '이름'으로 고치거나, 기록 단계에서 주석 태그를 쓰는 새 경로를 정한다. |
+| RV-06 | 낮음 | `services/trust-reassess/test-int/reassess.int.test.ts:150-156` | 통합 `beforeAll`은 `analytics/0001_users.sql` 뒤 `migrateTrust(..., 'single')`만 부른다. 계획 §4.2·§5는 `migrate.ts`가 `trust/0001`만 적용하고 `0002`는 사용자 생성 뒤 시험 조립이 적용한다고 적었다. 시험은 `0002_trust_raw_grants.sql`을 적용하지 않는다. `trust_raw_writer`의 INSERT는 `analytics/0001`의 DB 단위 권한으로 되고 SELECT는 원래 없어서, `0002`가 없거나 틀려도 이 시험은 통과한다. | `0002`를 명시적으로 적용하고 성공을 단언한 뒤 writer INSERT/SELECT 거절을 본다. 또는 `migrateTrust`가 통합에서 두 파일을 적용하게 바꾸고 계획 §5를 맞춘다. |
+| RV-07 | 낮음 | `services/trust-reassess/test-int/reassess.int.test.ts:229-239` | 통합 ST-T13은 원시 6행을 본 직후 `first.stop()`을 부른다. 원시 INSERT와 후보 publish는 싱크 안에서 차례로 도는데, 6행은 INSERT만 증명하고 publish 시도는 증명하지 않는다. `firstSeeds = failing.calls[0] ?? []`가 비어 있으면 `toBeGreaterThanOrEqual(5)`가 실패한다(드물게 흔들림). | `stop()` 전에 `failing.calls.length > 0`(가능하면 첫 호출 5건)을 기다린다. 발행기가 호출을 기록하면 resolve하는 약속을 시험에 두어도 된다. |
+
+**받아들인 것과 결정**
+
+- **시험 정의 인터페이스**: 계획이 이름을 고정하지 않은 `ReassessSink`·`MemoryReassessWindow`·`RedisReassessWindow`·`createBehaviorDecoder`·`loadTrustReassessConfig`·`trustReassessGroupId`·`TRUST_REASSESS_BATCH`·`TRUST_REASSESS_START_AT`·`migrateTrust`·`KafkaCandidatePublisher`는 시험이 정의한 인터페이스로 받아들인다. 계획 §2.2의 포트와 §5의 파일 이름·값(10,000건/1초, `peaket.trust-reassess.<환경>`, LATEST)이 방향을 정하고, 구현 담당은 시험을 계약으로 읽는다. 계획을 고치지 않는다.
+- **패키지 뼈대 없음**: `package.json`·`tsconfig`는 계획 §5의 구현 몫이다. 계획 §6.4의 `pnpm --filter @peaket/trust-reassess test`는 구현 커밋 전에는 돌지 않는다. 시험 담당이 `--root`로 돌린 것은 확인했고, 시험 finding으로 세지 않는다.
+- **Docker 통합**: 작성만 했고 실행하지 않았다. RV-06·RV-07은 게이트 전에 고칠 시험 몫이며, 이번 판정은 단위·정적 시험에 대한 것이다.
+
+**본 것**: ① `windowStart` 고정 칸과 `eventKey` 고정 벡터(`§2.4`) ② `:over` 재읽기의 같은 `detectedAt`·`eventKey`(ST-T13) ③ 문턱 뒤 새 pid의 `evidenceCount` 하한(§2.3) ④ 로그 PII(§2.5) ⑤ DDL `journeyId` 부재·30일 TTL(§4.1). `eventKey` 고정 벡터·`windowStart`·`:over` 재읽기·`evidenceCount`·DDL은 정본과 맞다. 다만 `F-04-21 ②`의 지문 고정 벡터는 RV-01, 로그는 RV-04로 보강한다.
+
+**고친 뒤**: RV-01~07을 고친 시험 커밋 뒤 이 리뷰를 다시 한다. 구현 담당은 그 전에 시작하지 않는다. 시험은 고정(freeze)한다.
 
 ## 담당 표
 
@@ -388,7 +414,7 @@ TTL toDateTime(ts) + INTERVAL 30 DAY;
 | --- | --- | --- | --- | --- |
 | plan | opencode-f0421-trust-plan | deepseek-v4.1-flash | 2026-12-06T01:10+09:00 | 2026-12-06T02:20+09:00 |
 | test | opencode-f0421-trust-test | deepseek-v4.1-flash | 2026-12-06T01:55+09:00 | 2026-12-06T02:30+09:00 |
-| review | opencode-f0421-trust-test-review | deepseek-v4.1-flash | 2026-12-06T10:00+09:00 | 2026-12-06T13:00+09:00 |
+| review | opencode-f0421-trust-review | deepseek-v4.1-flash | 2026-12-06T02:31+09:00 | 2026-12-06T02:50+09:00 |
 | impl | opencode-f0421-trust-impl | deepseek-v4.1-flash | 2026-12-06T13:00+09:00 | 2026-12-07T18:00+09:00 |
 
 - B등급이라 구현 리뷰 줄은 없다. `review`는 시험 리뷰다. 구현 담당은 고정된 시험을 고치지 못하고, 시험이 정본과 어긋나 보이면 `시험 이의`로 멈춘다(`docs/architecture.md` §8.6 3).
