@@ -512,17 +512,17 @@ spec:
             dashboard_url: /d/peaket-observability-pipeline
             description: 'KMS 대칭·HMAC 요청 한도 대비 사용률이 5분 [가정] 동안 70% [가정]를 넘었다. 한도에 닿으면 조사용 가명 계산이 밀린다. 한도 값은 secrets-and-keys.md를 본다.'
         - alert: inv_ingest_lag_high
-          # 온세일 윈도우(admission_target이 있는 회차) 안에서 조사 적재 지연이 300초를 넘으면 SEV3
-          expr: max(inv_ingest_lag_seconds) > 300 and on() (count(admission_target) > 0)
+          # 온세일 윈도우(admission_target이 있는 회차) 안에서 토픽별 조사 적재 지연이 300초를 넘으면 그 토픽마다 SEV3(ADR-0440)
+          expr: max by (topic) (inv_ingest_lag_seconds) > 300 and on() (count(admission_target) > 0)
           for: 0m
           labels:
             severity: sev3
             kind: hygiene
           annotations:
-            summary: 조사 저장소 적재가 5분 넘게 밀렸다
+            summary: '토픽 {{ $labels.topic }}의 조사 저장소 적재가 5분 넘게 밀렸다'
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/forensic-replay.md
             dashboard_url: /d/peaket-observability-pipeline
-            description: '진행 중인 회차가 있는 동안 어느 토픽이든 적재 지연이 300초를 넘었다. 토픽별 값은 조사 패널 적재에서 본다.'
+            description: '진행 중인 회차가 있는 동안 토픽 {{ $labels.topic }}의 조사 적재 지연이 300초를 넘었다. 그 토픽의 소비자·릴레이·ClickHouse 적재를 본다.'
         - alert: inv_event_date_missing_rising
           # 거래 이벤트의 날짜 칸 없음이 5분 넘게 늘면 SEV3
           expr: sum(rate(inv_event_date_missing_total[5m])) > 0
