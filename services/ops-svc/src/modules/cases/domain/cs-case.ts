@@ -53,6 +53,9 @@ export const ACCEPTED_KINDS: ReadonlySet<CsCaseKind> = new Set<CsCaseKind>([
   'VERIFICATION_APPEAL',
   'DISPUTE',
   'SCANNER_UNREPORTED',
+  // 공연예술통합전산망 1일 전송이 다음 날까지 실패(F-07-16 G-2, transfer-refund §7.1, d5 §7.6).
+  // 대상 = `${reportDate}:${eventId}`, category = REPORT_OVERDUE, 기한 없음(next_due_at infinity). 누락분은 다음 날 함께 보낸다
+  'KOPIS_REPORT_FAILED',
   'APPROVAL_EXECUTION_FAILED',
   // payment-svc가 이의를 받은 뒤 여는 정산 이의(F-07-5 ADR-0368 결정 5, settlement §4.2)
   'STATEMENT_DISPUTE',

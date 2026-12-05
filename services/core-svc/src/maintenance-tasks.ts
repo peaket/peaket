@@ -23,7 +23,7 @@ import {
   type SaleConfigStore,
   type SaleOpen,
 } from './modules/catalog/index.js';
-import { DrizzleKopisCatalogFacts, DrizzleKopisReportStore, type KopisGateway, type KopisOverdueCases, KopisSignals, kopisReportTasks, LoggingKopisOverdueCases, type ReconciledLedger } from './modules/kopis/index.js';
+import { DrizzleKopisCatalogFacts, DrizzleKopisReportStore, type KopisGateway, type KopisOverdueCases, KopisSignals, kopisReportTasks, OutboxKopisOverdueCases, type ReconciledLedger } from './modules/kopis/index.js';
 import { DrizzleReviewStore, reviewMaintenanceTasks } from './modules/review/index.js';
 import { DrizzleShopOrderStore, type MerchPayments, MerchUnclaimed, MERCH_UNCLAIMED_TASK, PRODUCT_ATTRIBUTES_TASK, ProductAttributesCheck, type ShopSignals } from './modules/shop/index.js';
 
@@ -108,7 +108,7 @@ export function coreMaintenanceTasks(
         gateway: o.kopis.gateway,
         catalog: new DrizzleKopisCatalogFacts(database),
         store: new DrizzleKopisReportStore(database),
-        cases: o.kopis.cases ?? new LoggingKopisOverdueCases(logger),
+        cases: o.kopis.cases ?? new OutboxKopisOverdueCases(database, clock),
         onsale: new DrizzleSaleConfigReader(database),
         clock,
         signals: o.kopis.signals ?? new KopisSignals(),
