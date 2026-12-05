@@ -5,6 +5,7 @@
 // 싣는 칸은 계약의 칸뿐이다. 점수 원값·가중치·기준값·확정 신호 종류·사유 범주는 싣지 않는다(POL-006, B-T3).
 // 그림자 판(§10.4)의 판정은 shadow true·action NONE으로 따로 내고, 라벨(§9·§13)은 source SAMPLE_REVIEW·POST_LABEL로 낸다(처리자·pid·기기 가명은 싣지 않는다).
 import { AvroEncodeError, type AvroEncoder } from '@peaket/platform/avro';
+import type { ReassessVerdict } from '../domain/reassess-ports.js';
 import type { BehaviorRecord, BehaviorRecorder, HoneypotRecord, HoneypotRecorder, LabelRecord, LabelRecorder, VerdictRecord, VerdictRecorder } from '../domain/ports.js';
 import type { BehaviorSummary } from '../domain/types.js';
 
@@ -121,6 +122,25 @@ export class AvroTelemetryRecorder implements VerdictRecorder, BehaviorRecorder,
     const value = { eventId: r.eventId, refMissing: false, category: 'HONEYPOT', action: 'NONE', source: 'HONEYPOT', shadow: false, occurredAt: new Date(r.occurredAtMs).toISOString(), eventKey: r.eventKey };
     this.#emit('TrustVerdict', TRUST_VERDICTS_TOPIC, null, value);
   }
+
+  /**
+   * 대기 중 재평가 판정(F-04-21-consume, §5.5). source REASSESS에는 pid만 싣고 journeyId·deviceRef·queueEntryId·pairedEventKey는 싣지 않는다.
+   * 같은 후보를 다시 처리해도 eventKey가 같아 분석 쪽에서 중복을 지울 수 있다.
+   */
+  readonly reassess = (v: ReassessVerdict): void => {
+    const value = {
+      eventId: v.eventId,
+      pid: v.pid,
+      refMissing: false,
+      category: v.category,
+      action: v.action,
+      source: 'REASSESS',
+      shadow: v.shadow,
+      occurredAt: new Date(v.occurredAtMs).toISOString(),
+      eventKey: v.eventKey,
+    };
+    this.#emit('TrustVerdict', TRUST_VERDICTS_TOPIC, null, value);
+  };
 
   behavior(r: BehaviorRecord): void {
     if (!validJourney(r.journeyId) || r.pid === '') {

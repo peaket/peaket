@@ -19,6 +19,7 @@ import { startQueueControlServer } from './control/control-server.js';
 import { BOOKING_RESTRICTIONS, Es256AdmissionTokens, priorityGrantHandlers, bookingRestrictionHandlers, PromAdmissionSignals, PurchaseSessionHandler, PurchaseSessionSlots, SetPriorityGrant } from './modules/admission/index.js';
 import { AccountWithdrawnHandler, GrpcTrustRisk, kmsSealClient, MemoryDegradedLimits, PreviewWaiting, PromRiskSignals, RedisQueueWaitingReader, seedSealerFromEnv, HmacArrivalCookies, HmacFirstVisitCookies, HmacQueueTokens, PromArrivalSignals, PromEligibilitySignals, PromFirstVisitSignals, PromLeaveSignals, PromLobbySignals, PurgeWithdrawnKeys, RedisEventSchedules, RedisWithdrawnKeys, ShuffleCommits, ShuffleCommitWorker, TRUST_BREAKER, unavailableRisk } from './modules/entry/index.js';
 import { ApplySaleChange, type EdgeFlagSync, edgeSyncPausedFromEnv, EventSaleChangedHandler, RedisQueueNotices, RedisSaleStates, SetQueueNotice, SetSaleSuspensionCopy } from './modules/sale/index.js';
+import { IsolateWaiting, isolateWaitingHandlers, PromReassessSignals } from './modules/reassess/index.js';
 import { type CaseRequestPublisher, GetVerificationAppeal, GrpcReverification, KafkaCaseRequests, LocalCaseRequests, PromVerificationSignals, queuePackage, ResolveVerificationAppeal, verificationAppealHandlers } from './modules/verification/index.js';
 import { FAN_QUEUE_HISTORY, fanQueueQueryHandlers } from './modules/fan-read/index.js';
 
@@ -77,6 +78,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   const identityBreakerHolder: { b?: CircuitBreaker } = {};
   const reverification = identityGrpc ? new GrpcReverification(identityGrpc, loadPlatformConfig(env).grpcLbProfile, { run: (a) => (identityBreakerHolder.b ? identityBreakerHolder.b.run(a) : a()) }) : undefined;
   const verificationSignals = new PromVerificationSignals();
+  const reassessSignals = new PromReassessSignals();
   // 대기열 파일의 교차 출처 허용: 소비자 웹 하나(환경마다 주소가 다르다, 없으면 운영 주소)
   const webOrigin = env.PEAKET_WEB_ORIGIN;
   // Kafka 소비자 설정은 듣기 전에 읽는다(브로커 주소가 없으면 local·ci만 경고로 끄고 그 밖은 여기서 시작에 실패한다)
@@ -193,6 +195,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   trustBreakerHolder.b = new CircuitBreaker({ service: SERVICE, dependency: 'trust-svc', registry: service.metrics.registry, logger: service.logger, ...TRUST_BREAKER });
   identityBreakerHolder.b = new CircuitBreaker({ service: SERVICE, dependency: 'identity-svc', registry: service.metrics.registry, logger: service.logger });
   verificationSignals.register(service.metrics.registry);
+  reassessSignals.register(service.metrics.registry);
   caseLog.warn = (fields, message) => service.logger.warn(fields, message);
   if (!reverification) service.logger.warn({ dep: 'identity-svc' }, 'PEAKET_IDENTITY_GRPC_URL이 없어 추가 검증 제출이 늘 503이다(local·ci·demo)');
   for (const w of caseWarnings) service.logger.warn({ dep: 'kafka' }, w);
@@ -264,6 +267,23 @@ export async function start(o: StartOptions): Promise<StartedService> {
             { history: service.app.get(FAN_QUEUE_HISTORY) },
             (method, err) => service.logger.error({ err: errorSummary(err), method }, 'FanQueueQueryService 처리 실패'),
             { ...(env.PEAKET_INTERNAL_GRPC_TOKEN ? { internalToken: env.PEAKET_INTERNAL_GRPC_TOKEN } : {}) },
+          ),
+        },
+        {
+          // 재평가 대기 격리(trust-svc만, F-04-21-consume). 결과를 지표로 세고 상한 도달은 보안 로그로 남긴다
+          definition: queuePackage().QueueService.service,
+          handlers: isolateWaitingHandlers(
+            {
+              run: async (i) => {
+                const out = await service.app.get(IsolateWaiting).run(i);
+                reassessSignals.isolation(out.result);
+                if (out.result === 'CAP_REACHED') {
+                  service.logger.warn({ kind: 'security', event: 'queue_reassess_cap_reached', eventId: i.eventId, pattern: i.pattern }, '재평가 격리 상한에 닿아 격리하지 않았다');
+                }
+                return out;
+              },
+            },
+            (message) => service.logger.error({ method: 'QueueService.IsolateWaiting', reason: message }, 'QueueService 처리 실패'),
           ),
         },
       ],

@@ -1,11 +1,12 @@
 // 뿌리 모듈: 컨텍스트 모듈을 모은다. 진입(사전 검증·진입), 대기 상태 파일, 입장 확정, 추가 검증(제출·이의, BOT-090)이 있다.
 import { type DynamicModule, Module } from '@nestjs/common';
-import type { ExternalHttpClient, HotPathMetrics, HotRedis } from '@peaket/platform';
+import type { Clock, ExternalHttpClient, HotPathMetrics, HotRedis } from '@peaket/platform';
 import { type AdmissionCounts, AdmissionModule, type AdmissionSignals, type AdmissionStore, type AdmissionTokens, type BookingRestrictions, type PriorityGrantStore } from './modules/admission/index.js';
 import type { QueueEntryLedger, QueueEntryRecorder } from './modules/entry-record/index.js';
 import { type ArrivalCookies, type ArrivalSignals, type DegradedLimits, EntryModule, type EligibilitySignals, type EventSchedules, type FirstVisitCookies, type FirstVisitSignals, type LeaveSignals, type LobbySignals, type QueueCounts, type QueueTokens, type RiskPort, type SeedSealer } from './modules/entry/index.js';
 import { FanReadModule } from './modules/fan-read/index.js';
 import { MemorySaleSuspensionCopies, RedisSaleSuspensionCopies, SaleSuspensionModule, type SaleSuspensionCopies } from './modules/sale/index.js';
+import { ReassessModule, type WaitingIsolationStore } from './modules/reassess/index.js';
 import { type ShuffleProofSource, StateModule, type StateSnapshots } from './modules/state/index.js';
 import { VerificationModule, type VerificationModuleOptions, type VerificationStore } from './modules/verification/index.js';
 
@@ -46,6 +47,8 @@ export class AppModule {
       queueCounts?: QueueCounts & AdmissionCounts;
       /** OPS-190 사람별 대기 원장·기록기. 없으면 대기 기록을 내지 않는다 */
       entryRecord?: { ledger: QueueEntryLedger; recorder: QueueEntryRecorder };
+      /** 재평가 대기 격리(F-04-21-consume): 시험은 메모리 저장소·시계를 넘긴다 */
+      reassess?: { store?: WaitingIsolationStore; clock?: Clock };
     },
   ): DynamicModule {
     const entryRecord = o.entryRecord ? { entryRecord: o.entryRecord } : {};
@@ -74,7 +77,12 @@ export class AppModule {
     const saleSuspension = SaleSuspensionModule.register(o.saleSuspension ?? ('redis' in o ? new RedisSaleSuspensionCopies(o.redis) : new MemorySaleSuspensionCopies()));
     // 팬 조회(SCR-066, F-06-5) 대기 참여 이력. 진입·입장 처리기가 전역 토큰으로 기록을 남긴다
     const fanRead = FanReadModule.register('redis' in o ? { redis: o.redis } : { memory: true });
-    return { module: AppModule, imports: [entry, state, admission, verification, saleSuspension, fanRead] };
+    // 재평가 대기 격리(F-04-21-consume): 운영은 회차 슬롯 Redis, 시험은 메모리 저장소를 쓴다
+    const reassess =
+      'redis' in o
+        ? ReassessModule.register({ storage: 'redis', redis: o.redis, ...(o.reassess?.clock ? { clock: o.reassess.clock } : {}) })
+        : ReassessModule.register({ storage: 'memory', ...(o.reassess?.store ? { store: o.reassess.store } : {}), ...(o.reassess?.clock ? { clock: o.reassess.clock } : {}) });
+    return { module: AppModule, imports: [entry, state, admission, verification, saleSuspension, fanRead, reassess] };
   }
 }
 
