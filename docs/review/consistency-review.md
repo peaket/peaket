@@ -955,6 +955,7 @@
 | R-905 | CodeQL이 Solapi 웹훅 키 유도의 SHA-1을 막고 dependencies가 tar 7.5.24 높음 18건으로 빨갛다 | provider-webhook.ts·config.ts·demo-objects·notify-stage·vuln-exceptions.json·notify §4.9.3·ASVS·런북 | 소유자 결정 OPEN[60] (나)·OPEN[61] (가) | 통과 |
 | R-906 | contract-check가 v0.2.0 뒤 기록하지 않은 OpenAPI 깨짐 27건으로 빨갛다 | docs/api/breaking/openapi-ignore.txt, docs/api/guidelines.md | 소유자 승인 예외(OPEN[62] (가))·x-extensible-enum 규칙 | 통과 |
 | R-907 | F-02-5의 목표 안 남은 몫인 kind `control.settings` 압축 토픽 확인이 메모리 부족으로 미실행이었다 | docs/BUILD_ORDER.md(F-02-5 행·OPS-300 꼬리), docs/release/v1-scope.md, docs/review/measurements/F-02-5-close-kind.md, docs/review/plans/F-02-5-close.md | 전용 kind 클러스터에서 고정 시험 F025-KIND ①②를 틀린 토픽 실패 증명 뒤 2/2 통과시키고 F-02-5를 완료로, OPS-300은 F-09-8 몫이 남아 체크하지 않음 | 통과 |
+| R-923 | F-04-21의 목표 안 남은 몫인 신뢰 재평가 작업자가 없었다 | services/trust-reassess, data/clickhouse/trust, pnpm-lock.yaml, docs/review/plans/F-04-21-trust.md, docs/BUILD_ORDER.md(F-04-21 행), docs/release/v1-scope.md, docs/PROGRESS.md | B등급 시험 리뷰·시험 이의 뒤 `telemetry.behavior`→R1/R2→`telemetry.trust-candidates`·`trust.behavior_raw` 작업자와 ClickHouse DDL·grant를 만들고 17/17·typecheck·lint·build·doc-check·roles-check 통과, trust-svc 소비·queue 격리·Docker 통합은 다음 조각 | 통과 |
 
 ## 4. 숫자 일치표
 
