@@ -17,6 +17,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, parseAllDocuments, stringify } from 'yaml';
 import { authKindOf, generateRoutes } from './gateway-routes.mjs';
+import * as gatewayRoutesModule from './gateway-routes.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(HERE, 'gateway-routes.mjs');
@@ -1146,4 +1147,87 @@ test('W9F3 F3 RV-07 그런 작업이 하나라도 있으면 CLI가 2로 멈추�
     assert.ok(w.out.split('\n').some((l) => l.includes(BAD_PATH) && l.includes('x-peaket-scopes')), `${what}: CLI 까닭 줄에 ${BAD_PATH}와 x-peaket-scopes가 함께 없다:\n${w.out}`);
     assert.ok(!existsSync(join(root, genPath('gw-fan'))), `${what}: 멈췄는데 ${genPath('gw-fan')}를 썼다`);
   }
+});
+
+// ===================== V-T56 ① 화면 텔레메트리 고정 경로(F-01-12-local, OPS-070, ADR-0439) =====================
+
+/**
+ * 계획 §7.1: openapi에 없는 고정 경로 목록 `TELEMETRY_PATHS`를 생성기가 안다.
+ * 세 경로는 gw-fan의 POST 맞춤으로만 들어가고 OPTIONS를 만들지 않는다. TRACE 목록에는 들어간다.
+ * 다른 게이트웨이에는 들어가지 않는다.
+ */
+const TELEMETRY_PATHS = ['/_t/rum', '/_t/csp', '/_t/err'];
+
+function telemetrySource() {
+  const src = sourceRoute('gw-fan', 'gw-fan-telemetry', [{ prefixes: [], backend: 'telemetry-ingest' }], { auth: 'public' });
+  src.spec.rules = [
+    {
+      matches: TELEMETRY_PATHS.map((value) => ({ path: { type: 'Exact', value }, method: 'POST' })),
+      filters: [{ type: 'RequestHeaderModifier', requestHeaderModifier: { remove: ['cookie', 'authorization'] } }],
+      backendRefs: [{ name: 'telemetry-ingest', port: 8080 }],
+    },
+  ];
+  return src;
+}
+
+/** 다섯 게이트웨이의 작은 계약과 원천에 gw-fan 텔레메트리 라우트를 더한다(openapi에는 /_t/가 없다) */
+function telemetrySpec() {
+  const openapi = openapiOf({
+    '/v1/queues/{eventId}/entries': 'POST',
+    '/v1/events/{eventId}': 'GET',
+    '/v1/partner/events/{eventId}': 'PATCH',
+    '/v1/ops/events/{eventId}': 'GET',
+    '/v1/scanner/device-enrollments': 'POST',
+  });
+  const sources = {
+    'gw-queue': [sourceRoute('gw-queue', 'gw-queue-api', [{ prefixes: ['/v1/queues'], backend: 'queue-svc' }])],
+    'gw-fan': [sourceRoute('gw-fan', 'gw-fan-api', [{ prefixes: ['/v1/events'], backend: 'core-svc' }]), telemetrySource()],
+    'gw-partner': [sourceRoute('gw-partner', 'gw-partner-api', [{ prefixes: ['/v1/partner/events'], backend: 'core-svc', app: 'partner' }])],
+    'gw-ops': [sourceRoute('gw-ops', 'gw-ops-api', [{ prefixes: ['/v1/ops/events'], backend: 'core-svc', app: 'console' }])],
+    'gw-scanner': [sourceRoute('gw-scanner', 'gw-scanner-api', [{ prefixes: ['/v1/scanner'], backend: 'ticket-svc', app: 'scanner' }])],
+  };
+  return { openapi, sources };
+}
+
+test('V-T56 ① 생성기 TELEMETRY_PATHS 고정 목록은 세 경로이고 gw-fan의 POST 맞춤으로만 들어간다(OPTIONS·다른 게이트웨이 없음)', () => {
+  assert.deepEqual(gatewayRoutesModule.TELEMETRY_PATHS, TELEMETRY_PATHS, '생성기가 고정 목록 TELEMETRY_PATHS를 내보내지 않는다');
+  const { openapi, sources } = telemetrySpec();
+  const by = routesByGateway(generated(openapi, sources).files);
+
+  const fan = apiRoutes(by['gw-fan'], 'gw-fan');
+  const telemetry = fan.filter((r) => r.metadata?.labels?.[ROUTE_LABEL] === 'gw-fan-telemetry');
+  assert.ok(telemetry.length > 0, 'gw-fan 생성 라우트에 gw-fan-telemetry가 없다');
+  const pairs = telemetry.flatMap((r) => rulesOf(r).flatMap((rule) => matchesOf(rule).map((m) => `${m.method ?? '(없음)'} ${m.path?.type}:${m.path?.value}`)));
+  assert.deepEqual(pairs.sort(), TELEMETRY_PATHS.map((p) => `POST Exact:${p}`).sort(), `텔레메트리 맞춤: ${pairs.join(', ')}`);
+  for (const path of TELEMETRY_PATHS) {
+    assert.deepEqual([...allowedByRoutes(telemetry, API_HOST['gw-fan'], path)].sort(), ['POST'], `gw-fan ${path}`);
+    assert.equal(allowedByRoutes(telemetry, API_HOST['gw-fan'], `${path}/x`).size, 0, `${path} 아래 경로까지 받는다`);
+  }
+  // 텔레메트리 규칙의 백엔드·필터를 그대로 옮긴다
+  for (const r of telemetry)
+    for (const rule of rulesOf(r)) {
+      assert.deepEqual(rule.backendRefs, [{ name: 'telemetry-ingest', port: 8080 }], `${r.metadata?.name}: 백엔드`);
+      assert.deepEqual(rule.filters?.[0]?.requestHeaderModifier?.remove, ['cookie', 'authorization'], `${r.metadata?.name}: 쿠키·인증 제거`);
+    }
+
+  // 다른 게이트웨이의 API 라우트·TRACE 어디에도 텔레메트리 경로가 없다
+  for (const gw of GATEWAYS.filter((g) => g !== 'gw-fan')) {
+    for (const path of TELEMETRY_PATHS) assert.equal(allowedByRoutes(apiRoutes(by[gw], gw), API_HOST[gw], path).size, 0, `${gw}가 ${path}를 받는다`);
+    assert.ok(!JSON.stringify(by[gw]).includes('/_t/'), `${gw} 생성 파일에 /_t/가 있다`);
+  }
+  // TRACE 405 목록에는 들어간다(게이트웨이가 TRACE를 405로 답한다)
+  const trace = by['gw-fan'].filter((r) => isTrace(r, 'gw-fan'));
+  assert.equal(trace.length, 1, 'gw-fan-trace 라우트');
+  for (const path of TELEMETRY_PATHS) assert.ok(allowedByRoutes(trace, API_HOST['gw-fan'], path).has('TRACE'), `TRACE ${path}`);
+});
+
+test('V-T56 ① 텔레메트리 고정 목록이 든 입력을 임시 폴더에 --write하고 --check가 0이다', () => {
+  const { openapi, sources } = telemetrySpec();
+  const root = fixture(openapi, sources);
+  const w = cli(root, '--write');
+  assert.equal(w.status, 0, `--write: ${w.out}`);
+  const text = readFileSync(join(root, genPath('gw-fan')), 'utf8');
+  for (const path of TELEMETRY_PATHS) assert.ok(text.includes(path), `생성 파일에 ${path}가 없다`);
+  const c = cli(root, '--check');
+  assert.equal(c.status, 0, `--check: ${c.out}`);
 });

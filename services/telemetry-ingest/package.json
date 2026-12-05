@@ -1,0 +1,24 @@
+{
+  "name": "@peaket/telemetry-ingest",
+  "private": true,
+  "version": "0.0.0",
+  "description": "화면 텔레메트리 수집기. 같은 출처 /_t/rum·/_t/csp·/_t/err를 받아 계약을 검사하고 Prometheus 지표로 바꾼다(ADR-0439, F-01-12, OPS-070).",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node --import @peaket/platform/telemetry/register dist/main.js",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@peaket/contracts": "workspace:*",
+    "@peaket/platform": "workspace:*",
+    "fastify": "^5.12.7"
+  },
+  "devDependencies": {
+    "@peaket/config": "workspace:*",
+    "@types/node": "^24.19.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.5"
+  }
+}
