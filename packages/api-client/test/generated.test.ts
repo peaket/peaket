@@ -8,6 +8,7 @@ import { describe, expect, test } from 'vitest';
 import { OPERATIONS } from '../src/gen/operations';
 import { PROBLEM_TYPES } from '../src/gen/problem-types';
 import { T0_TEXT_PLAIN_OPERATIONS } from '../src/client';
+import type { ApprovalRequest } from '../src/gen/model/approvalRequest';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const spec = parse(readFileSync(join(ROOT, 'docs/api/openapi.yaml'), 'utf8')) as {
@@ -99,4 +100,11 @@ test('커밋한 생성물이 지금 계약에서 다시 만든 것과 같다(CI 
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+});
+
+test('F-06-3 S2a 생성 타입 ApprovalRequest는 payeeDigest를 문자열·null·없음으로 받는다', () => {
+  // 기준 트리에서는 생성 인터페이스에 칸이 없어 typecheck가 깨진다(값은 plan '## 실패 확인').
+  // 구현이 계약과 생성물을 맞추면 이 대입이 그대로 통과한다. 런타임에는 타입이 지워지므로 이 시험은 초록불이다.
+  const values: ApprovalRequest['payeeDigest'][] = ['a'.repeat(64), null, undefined];
+  expect(values).toEqual(['a'.repeat(64), null, undefined]);
 });
