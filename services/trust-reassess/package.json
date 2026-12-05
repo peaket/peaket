@@ -1,0 +1,28 @@
+{
+  "name": "@peaket/trust-reassess",
+  "private": true,
+  "version": "0.0.0",
+  "description": "대기 중 신뢰 재평가 작업자. telemetry.behavior를 읽어 R1(기기 공유)·R2(행동 요약 복제) 후보를 내고, 같은 입력을 ClickHouse trust.behavior_raw에 싣는다(집계 없음, docs/streaming.md §5, F-04-21·OPS-250)",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "migrate": "node dist/main.js migrate",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@peaket/contracts": "workspace:*",
+    "@peaket/platform": "workspace:*",
+    "@prometheus-io/client": "^0.16.1",
+    "fastify": "^5.12.7"
+  },
+  "devDependencies": {
+    "@peaket/config": "workspace:*",
+    "@types/node": "^24.19.2",
+    "avsc": "5.7.9",
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.5"
+  }
+}
