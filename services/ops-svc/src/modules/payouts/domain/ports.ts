@@ -61,6 +61,8 @@ export interface SettlementPaymentClient {
   registerAdjustment(statementId: string, input: { approvalId: string; amount: number; reasonCode: string; disputeId?: string | undefined; evidenceNote?: string | undefined; requestedBy: string }): Promise<SettlementAdjustmentRow>;
   applyAdjustment(approvalId: string): Promise<unknown>;
   voidAdjustment(approvalId: string): Promise<unknown>;
+  /** 정산서 단건 승인 브리프(F-06-3 S3). payment 내부 GET .../approval-brief의 원본을 그대로 준다. 없는 ID는 404 */
+  getStatementBrief(statementId: string): Promise<unknown>;
 }
 
 /** 위험 작업의 재인증 작업 묶음(identity reauth 토큰의 act, authz-matrix §6, ADR-0206·0322) */
@@ -84,6 +86,6 @@ export const SETTLEMENT_PAYMENT_CLIENT = Symbol.for('peaket.ops.settlement-payme
 
 /** 지급 클라이언트가 정산 이의·조정 경로도 갖는가(HttpPayoutPaymentClient는 둘 다 갖는다) */
 export const isSettlementPaymentClient = (v: unknown): v is SettlementPaymentClient =>
-  typeof v === 'object' && v !== null && ['dismissDispute', 'registerAdjustment', 'applyAdjustment', 'voidAdjustment'].every((m) => typeof (v as Record<string, unknown>)[m] === 'function');
+  typeof v === 'object' && v !== null && ['dismissDispute', 'registerAdjustment', 'applyAdjustment', 'voidAdjustment', 'getStatementBrief'].every((m) => typeof (v as Record<string, unknown>)[m] === 'function');
 
 export type PayoutAuditChain = Pick<AuditChain, 'append'>;

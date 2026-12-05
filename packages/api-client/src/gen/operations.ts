@@ -304,6 +304,7 @@ export type OperationId =
   | 'getOpsResearchExport'
   | 'getOpsReview'
   | 'getOpsSaleReview'
+  | 'getOpsSettlementApprovalBrief'
   | 'getOpsWidget'
   | 'getOrder'
   | 'getOrderPaymentStatus'
@@ -751,6 +752,7 @@ export const OPERATIONS = {
   getOpsResearchExport: {operationId: "getOpsResearchExport",method: "GET",path: "/v1/ops/research-exports/{exportId}",host: "ops-api",kind: "read",cookie: true},
   getOpsReview: {operationId: "getOpsReview",method: "GET",path: "/v1/ops/reviews/{reviewId}",host: "ops-api",kind: "read",cookie: true},
   getOpsSaleReview: {operationId: "getOpsSaleReview",method: "GET",path: "/v1/ops/sale-reviews/{productionId}",host: "ops-api",kind: "read",cookie: true},
+  getOpsSettlementApprovalBrief: {operationId: "getOpsSettlementApprovalBrief",method: "GET",path: "/v1/ops/settlements/{statementId}/approval-brief",host: "ops-api",kind: "read",cookie: true,cache: "no-store"},
   getOpsWidget: {operationId: "getOpsWidget",method: "GET",path: "/v1/ops/widgets/{widgetKey}",host: "ops-api",kind: "read",cookie: true,query: ["eventId","from","to"]},
   getOrder: {operationId: "getOrder",method: "GET",path: "/v1/orders/{orderId}",host: "api",kind: "read",cookie: true},
   getOrderPaymentStatus: {operationId: "getOrderPaymentStatus",method: "GET",path: "/v1/orders/{orderId}/payment-status",host: "api",kind: "longpoll",cookie: true},

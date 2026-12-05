@@ -2,7 +2,20 @@
 // 서버 글은 글자 노드로만 그리고, 결제사·계좌·요청자 개인정보는 그리지 않는다.
 import { restrictionSummaryOf } from '../model/booking-restriction';
 import { approvalMetaOf, contractRowsOf } from '../model/contract-approval';
-import { digestMatches, evidenceOf, kindLabel, payeeDigestOf, quorumLabel, statusOf, type ApprovalView } from '../model/live';
+import {
+  adjustmentReasonLabel,
+  digestMatches,
+  evidenceOf,
+  kindLabel,
+  payeeDigestOf,
+  quorumLabel,
+  statementStatusLabel,
+  statusOf,
+  type ApprovalView,
+  type SettlementBrief,
+  type SettlementBriefState,
+} from '../model/live';
+import { briefAllowsAdjustment } from '../model/settlement-adjustment';
 import { BookingRestrictionCard } from './BookingRestrictionCard';
 
 const won = (v: number | null): string => (v === null ? '—' : `${v.toLocaleString('ko-KR')}원`);
@@ -81,13 +94,77 @@ export function PayoutBatchCard({ view }: { view: ApprovalView }) {
   );
 }
 
-export function SettlementAdjustmentCard({ view }: { view: ApprovalView }) {
+/**
+ * SCR-046 정산서 수기 조정 카드(F-06-3 S3). 승인 상태 배지·1인 승인 배지·기한·닫힌 까닭(ApprovalSummary)과
+ * 사유 코드 라벨·근거 메모, 그 정산서의 금액 항목 여섯 줄을 보인다. 결제사·계좌·묶음·대사 제외 결제는 그리지 않는다.
+ */
+export function SettlementAdjustmentCard({
+  view,
+  brief = null,
+  briefState = 'idle',
+  onReloadBrief,
+}: {
+  view: ApprovalView;
+  brief?: SettlementBrief | null;
+  briefState?: SettlementBriefState;
+  onReloadBrief?: (() => void) | undefined;
+}) {
+  const gate = brief ? briefAllowsAdjustment(brief) : null;
   return (
     <section data-kind="SETTLEMENT_ADJUSTMENT">
       <h3>정산서 수기 조정</h3>
+      <ApprovalSummary view={view} />
       <p>정산서 {view.targetRef}</p>
-      <p>금액 {won(view.amount)}</p>
-      <p>사유 {view.reasonText}</p>
+      <p>조정 금액 {won(view.amount)}</p>
+      <p>사유 {adjustmentReasonLabel(view.reasonCode)}</p>
+      {view.reasonText ? <p>근거 메모 {view.reasonText}</p> : null}
+      {brief ? (
+        <>
+          <p>
+            정산서 상태 <span className="badge">{statementStatusLabel(brief.status)}</span>
+          </p>
+          <table className="table">
+            <tbody>
+              <tr>
+                <th scope="row">판매 대금</th>
+                <td>{won(brief.grossAmount)}</td>
+              </tr>
+              <tr>
+                <th scope="row">환급</th>
+                <td>{won(brief.refundAmount)}</td>
+              </tr>
+              <tr>
+                <th scope="row">중개수수료</th>
+                <td>{won(brief.commissionAmount)}</td>
+              </tr>
+              <tr>
+                <th scope="row">수수료 부가세</th>
+                <td>{won(brief.commissionVat)}</td>
+              </tr>
+              <tr>
+                <th scope="row">상계</th>
+                <td>{won(brief.offsetAmount)}</td>
+              </tr>
+              <tr>
+                <th scope="row">지급액</th>
+                <td>{won(brief.payoutAmount)}</td>
+              </tr>
+            </tbody>
+          </table>
+          {gate && !gate.allowed ? <p role="status">{gate.text}</p> : null}
+        </>
+      ) : briefState === 'loading' ? (
+        <p role="status">정산서를 불러오는 중…</p>
+      ) : briefState === 'error' ? (
+        <p role="alert">
+          정산서 금액 항목을 불러오지 못해 승인할 수 없습니다.{' '}
+          {onReloadBrief ? (
+            <button type="button" className="btn btn-outline" onClick={onReloadBrief}>
+              [다시 불러오기]
+            </button>
+          ) : null}
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -128,7 +205,17 @@ export function ContractTermsCard({ view }: { view: ApprovalView }) {
   );
 }
 
-export function ApprovalCard({ view }: { view: ApprovalView }) {
+export function ApprovalCard({
+  view,
+  brief,
+  briefState,
+  onReloadBrief,
+}: {
+  view: ApprovalView;
+  brief?: SettlementBrief | null;
+  briefState?: SettlementBriefState;
+  onReloadBrief?: (() => void) | undefined;
+}) {
   switch (view.kind) {
     case 'SYSTEM_FAULT_REFUND':
       return <SystemFaultRefundCard view={view} />;
@@ -141,7 +228,7 @@ export function ApprovalCard({ view }: { view: ApprovalView }) {
     case 'PAYOUT_BATCH':
       return <PayoutBatchCard view={view} />;
     case 'SETTLEMENT_ADJUSTMENT':
-      return <SettlementAdjustmentCard view={view} />;
+      return <SettlementAdjustmentCard view={view} brief={brief} briefState={briefState} onReloadBrief={onReloadBrief} />;
     case 'CONTRACT_TERMS_CHANGE':
       return <ContractTermsCard view={view} />;
     case 'BOOKING_RESTRICTION': {

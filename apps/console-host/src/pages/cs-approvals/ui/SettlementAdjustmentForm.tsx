@@ -1,0 +1,247 @@
+// SCR-046 정산서 수기 조정 요청 양식(F-06-3 S3, settlement §4.3·§9, d5 §7.7).
+// 이의 없는 조정 세 코드만 다루고, 정산서 ID로 브리프(상태·금액 항목)를 먼저 읽은 뒤 조정 요청을 만든다.
+// 생성 클라이언트 두 호출만 쓰고, 같은 초안 재시도에는 같은 Idempotency-Key를 쓴다. 응답 글은 글자 노드로만 그린다.
+import { useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { settlementBriefOf, statementStatusLabel, type SettlementBrief } from '../model/live';
+import {
+  adjustmentDraftKey,
+  adjustmentDraftOf,
+  adjustmentOutcomeOf,
+  adjustmentProblemOf,
+  briefAllowsAdjustment,
+  briefProblemOf,
+  statementIdOf,
+  submissionKeyOf,
+  type AdjustmentDraft,
+  type SubmissionKey,
+} from '../model/settlement-adjustment';
+
+const ops = () => import('@peaket/api-client/endpoints/ops');
+const problemOf = (e: unknown): unknown => (typeof e === 'object' && e !== null && 'problem' in e ? (e as { problem?: unknown }).problem : e);
+const statusOf = (e: unknown): number => (typeof e === 'object' && e !== null && 'status' in e && typeof (e as { status?: unknown }).status === 'number' ? (e as { status: number }).status : 0);
+const won = (v: number): string => `${v.toLocaleString('ko-KR')}원`;
+
+type BriefState = 'idle' | 'loading' | 'ready' | 'error';
+type Field = 'statementId' | 'amount' | 'reasonCode' | 'evidenceNote';
+type FieldError = { field: Field; text: string } | null;
+
+export function SettlementAdjustmentForm() {
+  const navigate = useNavigate();
+  const [statementId, setStatementId] = useState('');
+  const [brief, setBrief] = useState<SettlementBrief | null>(null);
+  const [briefState, setBriefState] = useState<BriefState>('idle');
+  const [briefText, setBriefText] = useState<string | null>(null);
+  const [reasonCode, setReasonCode] = useState('LEDGER_ERROR');
+  const [amount, setAmount] = useState('');
+  const [evidenceNote, setEvidenceNote] = useState('');
+  const [fieldError, setFieldError] = useState<FieldError>(null);
+  const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [uncertain, setUncertain] = useState(false);
+  const [submission, setSubmission] = useState<SubmissionKey | null>(null);
+  const amountRef = useRef<HTMLInputElement>(null);
+  const evidenceRef = useRef<HTMLTextAreaElement>(null);
+  const statementRef = useRef<HTMLInputElement>(null);
+
+  const focusField = (field: Field): void => {
+    if (field === 'amount') amountRef.current?.focus();
+    else if (field === 'evidenceNote') evidenceRef.current?.focus();
+    else if (field === 'statementId') statementRef.current?.focus();
+  };
+
+  const loadBrief = async (bypassCache = false): Promise<void> => {
+    const id = statementIdOf(statementId);
+    if (!id.ok) {
+      setBrief(null);
+      setBriefState('error');
+      setBriefText(id.text);
+      setFieldError({ field: 'statementId', text: id.text });
+      focusField('statementId');
+      return;
+    }
+    // 같은 정산서를 다시 누르면 앞서 읽은 값을 그대로 보여 준다(실패한 읽기는 다시 시도한다)
+    if (!bypassCache && brief !== null && brief.statementId === id.value && briefState === 'ready') return;
+    setBriefState('loading');
+    setBriefText(null);
+    setFieldError(null);
+    try {
+      const { getOpsSettlementApprovalBrief } = await ops();
+      const out = await getOpsSettlementApprovalBrief(id.value);
+      const parsed = settlementBriefOf(out.data);
+      if (parsed === null || parsed.statementId !== id.value) {
+        setBrief(null);
+        setBriefState('error');
+        setBriefText('정산서 금액 항목을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요');
+        return;
+      }
+      setBrief(parsed);
+      setBriefState('ready');
+      setBriefText(null);
+      setNotice(null);
+      setUncertain(false);
+    } catch (e) {
+      const problem = briefProblemOf(problemOf(e), statusOf(e));
+      setBrief(null);
+      setBriefState('error');
+      setBriefText(problem.text);
+    }
+  };
+
+  const submit = async (): Promise<void> => {
+    if (busy || uncertain) return;
+    const parsed = adjustmentDraftOf({ statementId, amount, reasonCode, evidenceNote });
+    if (!parsed.ok) {
+      setFieldError({ field: parsed.field, text: parsed.text });
+      focusField(parsed.field);
+      return;
+    }
+    if (brief === null) {
+      setNotice({ tone: 'bad', text: '정산서 금액 항목을 불러오지 못해 조정 요청을 보낼 수 없습니다.' });
+      return;
+    }
+    const gate = briefAllowsAdjustment(brief);
+    if (!gate.allowed) {
+      setNotice({ tone: 'bad', text: gate.text ?? '지금 상태에서는 조정할 수 없습니다' });
+      return;
+    }
+    setBusy(true);
+    setFieldError(null);
+    setNotice(null);
+    const draftKey = adjustmentDraftKey(parsed as AdjustmentDraft);
+    const key = submissionKeyOf(submission, draftKey, () => crypto.randomUUID());
+    setSubmission({ draftKey, key });
+    try {
+      const { createOpsSettlementAdjustment } = await ops();
+      const out = await createOpsSettlementAdjustment(
+        parsed.statementId,
+        { amount: parsed.amount, reasonCode: parsed.reasonCode, evidenceNote: parsed.evidenceNote },
+        { headers: { 'Idempotency-Key': key } },
+      );
+      const outcome = adjustmentOutcomeOf(out.data);
+      if (!outcome.ok) {
+        // 2xx인데 모양을 읽지 못했다. 다시 제출하지 말고 목록 새로 고침을 안내한다(같은 키를 다시 쓰지 않는다)
+        setUncertain(true);
+        setNotice({ tone: 'bad', text: '요청은 접수됐을 수 있습니다. 목록을 새로 고쳐 확인해 주세요.' });
+        return;
+      }
+      setNotice({ tone: 'ok', text: '조정 요청을 만들었습니다. commander가 승인하면 적용됩니다.' });
+      navigate(`/cs/approvals/${outcome.approvalId}`);
+    } catch (e) {
+      const problem = adjustmentProblemOf(problemOf(e), statusOf(e));
+      setNotice({ tone: 'bad', text: problem.text });
+      if (problem.reloadBrief) await loadBrief(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const gate = brief === null ? null : briefAllowsAdjustment(brief);
+  const submitDisabled = busy || uncertain || brief === null || gate === null || !gate.allowed;
+
+  return (
+    <section className="cs-approvals-adjustment" aria-labelledby="sa-h">
+      <h2 id="sa-h">정산서 수기 조정 (이의 없음)</h2>
+      <label className="field">
+        <span className="label">정산서 ID</span>
+        <input ref={statementRef} className="input" value={statementId} maxLength={64} onChange={(e) => setStatementId(e.target.value)} />
+      </label>
+      <p className="t-xs muted">정산서 ID는 조정을 맡긴 operator·commander에게서 받습니다</p>
+      <button type="button" className="btn btn-outline" disabled={briefState === 'loading'} onClick={() => void loadBrief()}>
+        불러오기
+      </button>
+      {briefState === 'loading' ? <p role="status">정산서를 불러오는 중…</p> : null}
+      {briefState === 'error' && briefText !== null ? (
+        <p role="alert">
+          {briefText}{' '}
+          <button type="button" className="btn btn-outline" onClick={() => void loadBrief(true)}>
+            [다시 불러오기]
+          </button>
+        </p>
+      ) : null}
+      {fieldError?.field === 'statementId' ? (
+        <p role="alert" className="t-sm">
+          {fieldError.text}
+        </p>
+      ) : null}
+      {brief === null && briefState === 'idle' ? <p className="t-sm muted">정산서 ID를 넣고 [불러오기]를 누르면 그 정산서의 금액 항목과 상태를 봅니다.</p> : null}
+      {brief !== null ? (
+        <>
+          <p>
+            정산서 상태 <span className="badge">{statementStatusLabel(brief.status)}</span>
+          </p>
+          <table className="table">
+            <tbody>
+              <tr>
+                <th scope="row">판매 대금</th>
+                <td>{won(brief.grossAmount)}</td>
+              </tr>
+              <tr>
+                <th scope="row">환급</th>
+                <td>{won(brief.refundAmount)}</td>
+              </tr>
+              <tr>
+                <th scope="row">중개수수료</th>
+                <td>{won(brief.commissionAmount)}</td>
+              </tr>
+              <tr>
+                <th scope="row">수수료 부가세</th>
+                <td>{won(brief.commissionVat)}</td>
+              </tr>
+              <tr>
+                <th scope="row">상계</th>
+                <td>{won(brief.offsetAmount)}</td>
+              </tr>
+              <tr>
+                <th scope="row">지급액</th>
+                <td>{won(brief.payoutAmount)}</td>
+              </tr>
+            </tbody>
+          </table>
+          {gate !== null && !gate.allowed ? (
+            <p id="sa-why" className="t-sm">
+              {gate.text}
+            </p>
+          ) : null}
+        </>
+      ) : null}
+      <label className="field">
+        <span className="label">사유</span>
+        <select className="input" value={reasonCode} onChange={(e) => setReasonCode(e.target.value)}>
+          <option value="LEDGER_ERROR">원장 오류 정정</option>
+          <option value="CONTRACT_CORRECTION">계약 수수료율 정정</option>
+          <option value="AGREED_DEDUCTION">합의한 차감</option>
+        </select>
+      </label>
+      {fieldError?.field === 'reasonCode' ? (
+        <p role="alert" className="t-sm">
+          {fieldError.text}
+        </p>
+      ) : null}
+      <label className="field">
+        <span className="label">금액(±)</span>
+        <input ref={amountRef} className="input" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} />
+      </label>
+      <p className="t-xs muted">+는 지급 늘림, −는 줄임</p>
+      {fieldError?.field === 'amount' ? (
+        <p role="alert" className="t-sm">
+          {fieldError.text}
+        </p>
+      ) : null}
+      <label className="field">
+        <span className="label">근거 메모</span>
+        <textarea ref={evidenceRef} className="input" maxLength={2_000} value={evidenceNote} onChange={(e) => setEvidenceNote(e.target.value.slice(0, 2_000))} />
+      </label>
+      <p className="t-xs muted">확인한 증빙과 근거를 적어 주세요. 팬 개인정보는 적지 않습니다</p>
+      {fieldError?.field === 'evidenceNote' ? (
+        <p role="alert" className="t-sm">
+          {fieldError.text}
+        </p>
+      ) : null}
+      <button type="button" className="btn" disabled={submitDisabled} aria-describedby={gate !== null && !gate.allowed ? 'sa-why' : undefined} onClick={() => void submit()}>
+        조정 요청
+      </button>
+      {notice !== null ? <p role={notice.tone === 'ok' ? 'status' : 'alert'}>{notice.text}</p> : null}
+    </section>
+  );
+}

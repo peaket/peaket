@@ -9,7 +9,9 @@ import {
   payoutApprovalFacts,
   payoutApprovalView,
   PayoutApprovalProblem,
+  settlementApprovalBriefView,
   statementDisputeView,
+  type SettlementApprovalBriefView,
   type StatementDisputeView,
   type PayoutApprovalFacts,
   type PayoutApprovalRecord,
@@ -490,6 +492,22 @@ export class PayoutApprovals {
 
   dueAt(payoutDate: string): Date {
     return approvalDueAt(payoutDate);
+  }
+
+  /**
+   * 정산서 단건 승인 브리프(F-06-3 S3, SCR-046, settlement §4.3·§9). cs_lead·commander만이고, 컨트롤러 역할 가드와 겹치는
+   * 응용 가드를 둔다(하나를 빼도 다른 하나가 가린다). payment-svc가 준 원본에서 여덟 칸만 고르고, 빠진 칸·모양 틀림·다른 statementId는
+   * 503 settlement-dependency-unavailable로 닫는다(0을 채우지 않는다). 없는 정산서의 404는 그대로 전한다.
+   */
+  async statementBrief(statementId: string, actor: OpsActor): Promise<SettlementApprovalBriefView> {
+    return guard(async () => {
+      if (actor.role !== 'cs_lead' && actor.role !== 'commander') throw new PayoutApprovalProblem('approval-role-required', 403, 'cs_lead·commander만 정산서 브리프를 볼 수 있습니다');
+      if (!this.d.settlements) throw new PayoutApprovalProblem('settlement-dependency-unavailable', 503, '정산 서비스에 연결하지 못했습니다');
+      const raw = await this.d.settlements.getStatementBrief(statementId);
+      const brief = settlementApprovalBriefView(raw);
+      if (!brief || brief.statementId !== statementId) throw new PayoutApprovalProblem('settlement-dependency-unavailable', 503, '정산서 응답 모양이 맞지 않습니다');
+      return brief;
+    });
   }
 
   /**
