@@ -502,6 +502,7 @@ export function withDecisionIds(
 - **범위 확인**: `6dfdc5084..679796951`은 계획 파일과 시험 4개만 바꾼다. 제품 코드·openapi·생성물·gateway 생성물은 바뀌지 않았고, 고침 커밋에도 `Batch-Grade` 트레일러가 없다. 시험 이름·ID와 `Role: test` 트레일러도 확인했다.
 - **Docker**: `decision-record.int.test.ts`는 이번에도 실행하지 않았다(Docker 없음). 구현 뒤 게이트에서 실행한다. 이번 재리뷰도 Docker·kind·k6를 돌리지 않았다.
 - **고정**: 시험은 고정됐다. 구현 담당은 시험 파일을 고치지 못하고, 시험이 정본과 어긋나 보이면 `시험 이의`로 멈춘다.
+- **구현 뒤 보정**: `untranslated-constraints` 목록에 PATCH `minProperties` 위치 1곳을 더했다. contracts **56/56** 통과.
 
 #### 확인했으나 문제 없음
 
@@ -516,7 +517,7 @@ export function withDecisionIds(
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | opencode-f0421-dec-plan | deepseek-v4.1-flash | 2026-12-06T01:05+09:00 | 2026-12-06T01:45+09:00 |
-| test | opencode-f0421-dec-test | deepseek-v4.1-flash | 2026-12-06T01:45+09:00 | 2026-12-06T02:00+09:00 |
+| test | opencode-f0421-dec-test | deepseek-v4.1-flash | 2026-12-06T01:45+09:00 | 2026-12-06T03:10+09:00 |
 | review | opencode-f0421-dec-review | deepseek-v4.1-flash | 2026-12-06T02:01+09:00 | 2026-12-06T02:06+09:00 |
 | impl | opencode-f0421-dec-impl | deepseek-v4.1-flash | 2026-12-06T02:07+09:00 | 2026-12-06T03:00+09:00 |
 
