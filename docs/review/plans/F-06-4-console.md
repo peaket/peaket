@@ -205,20 +205,27 @@
 
 ## 실패 확인
 
-아직 시험 전이다. 시험 담당이 §5의 시험을 쓴 뒤 기준 트리(`34f83b34c`)에서 돌려 실제 실패를 이 절에 적는다. 예상은 다음과 같다.
+시험 담당 `opencode-f064-console-test`이 2026-12-05에 기준 트리 `34f83b34c`(작업 가지 머리 `105f7ae49`)에서 §5의 시험을 먼저 쓰고 돌렸다. 실행 명령은 §5의 것에 `src/pages/cs-inbox/ui/wiring.test.mjs`를 더한 아래 한 줄이다.
 
-| 시험 | 기준 트리에서 실패할 까닭 |
+```bash
+corepack pnpm --filter @peaket/console-host exec node --test src/pages/cs-approvals/model/booking-restriction.test.mjs src/pages/cs-approvals/ui/booking-restriction-wiring.test.mjs src/pages/cs-inbox/model/abuse-flag.test.mjs src/pages/cs-inbox/ui/abuse-flag-wiring.test.mjs src/pages/cs-inbox/model/live.test.mjs src/pages/cs-approvals/model/live.test.mjs src/pages/cs-inbox/ui/wiring.test.mjs
+```
+
+- 결과: **66개 시험, 45 통과, 21 실패**. 구문 오류·가져오기 오류로 끝난 시험은 없고, 모두 새 모듈·부품·필드가 없거나 기존 기대값이 달라서 실패했다.
+- `cs-approvals/model/live.test.mjs`의 `R-T13 ② kindLabel('BOOKING_RESTRICTION') === '예매 제한'` 지킴 시험 1개는 기준 트리에서도 통과했다.
+
+| 시험 | 기준 트리에서 실패한 까닭(실제) |
 | --- | --- |
-| `booking-restriction.test.mjs` 전체 | `restrictionSummaryOf`·`restrictionDecisionOf`·`restrictionErrorOf`·`restrictionApprovalOf`·`restrictionApproveBody`·`restrictionRejectIssue`가 없다. `need()`가 '이름 없음'으로 실패한다(모듈 부재로 끝나지 않게 `await import(...).catch(() => ({}))`를 쓴다) |
-| `booking-restriction-wiring.test.mjs` 전체 | `BookingRestrictionCard`·`BookingRestrictionActions`가 없고 `ConnectedPage`에 `BOOKING_RESTRICTION` 분기가 없다. 서버 그리기 시험은 컴포넌트 부재로 실패한다 |
-| `cs-inbox/model/abuse-flag.test.mjs` 전체 | `abuseFlagPanelOf`·`abuseAppealPanelOf`·`relatedApprovalOf`가 없다 |
-| `cs-inbox/ui/abuse-flag-wiring.test.mjs` 전체 | `AbuseFlagPanel`·`?kind=` 첫 필터·패널 분기가 없다 |
-| `cs-inbox/model/live.test.mjs` `R-T51 ①` | `FILTER_KINDS`에 `ABUSE_FLAG`가 없고, `canActOn('cs_agent','ABUSE_FLAG')`가 참이다 |
-| `cs-approvals/model/live.test.mjs` `R-T13 ②` | 이미 통과하는 지킴 시험이다(`kindLabel`에 '예매 제한'이 이미 있다). 새 동작을 세는 시험이 아니므로 이 한 줄은 실패 확인 대상이 아니다 |
-| `cs-inbox/ui/wiring.test.mjs` `R-T51 ①` | `ConnectedPage`가 `listOpsApprovalRequests`를 부르지 않아 생성 호출 목록 단언이 실패한다 |
+| `booking-restriction.test.mjs` 7개 | `booking-restriction.ts`가 없어 `need()`가 `restrictionSummaryOf`·`restrictionDecisionOf`·`restrictionRejectIssue`·`restrictionApproveBody`·`restrictionApprovalOf`·`restrictionErrorOf`를 '이름 없음'으로 잡았다. 모듈 부재로 시험 파일이 통째로 죽지는 않았다 |
+| `booking-restriction-wiring.test.mjs` 3개 | `BookingRestrictionCard.tsx`·`BookingRestrictionActions.tsx`·`model/booking-restriction.ts`가 없고 `cards.tsx`에 `BookingRestrictionCard` 가져오기·`BOOKING_RESTRICTION` 분기가 없으며 `ConnectedPage`에 `act="APPROVAL"` 재인증 대화상자·전용 카드/판 참조가 없다. 서버 그리기 시험은 `BookingRestrictionCard` 부품 부재로 실패했다 |
+| `cs-inbox/model/abuse-flag.test.mjs` 5개 | `abuse-flag.ts`가 없어 `need()`가 `abuseFlagPanelOf`·`abuseAppealPanelOf`·`relatedApprovalOf`·`needsApprovalLink`·`abuseCategoryLabel`을 '이름 없음'으로 잡았다 |
+| `cs-inbox/ui/abuse-flag-wiring.test.mjs` 3개 | `AbuseFlagPanel.tsx`·`model/abuse-flag.ts`가 없고 `ConnectedPage`에 패널 가져오기·`listOpsApprovalRequests`·`needsApprovalLink`·`relatedApprovalOf`·`?kind=` 읽기와 `FILTER_KINDS` 검사가 없다. 글자 노드 시험은 `AbuseFlagPanel` 부품 부재로 실패했다 |
+| 기존 `cs-inbox/model/live.test.mjs` `R-T51 ①` 1개 | `FILTER_KINDS`에 `ABUSE_FLAG`가 없어 받는 종류 집합 단언이 실패했고, `canActOn('cs_agent'/'cs_lead', 'ABUSE_FLAG')`가 참이다 |
+| 기존 `cs-inbox/ui/wiring.test.mjs` 2개 | 생성 호출 목록에 `listOpsApprovalRequests`가 없고, cs-inbox 운영 소스 파일 목록에 `AbuseFlagPanel.tsx`가 없다. 나머지 배선 시험은 통과했다 |
+| 기존 `cs-approvals/model/live.test.mjs` `R-T13 ②` | 지킴 시험 1개 통과(실패 확인 대상 아님, 계획 §5 표와 같다) |
 
-- 실행 명령은 §5와 같다. Docker·kind·k6·브라우저는 쓰지 않는다.
-- 실제 실패 수·까닭은 시험 담당이 이 표를 실제 값으로 바꾼다. '모듈을 못 읽음'만으로 끝난 시험은 실패로 세지 않는다.
+- 실패한 21개는 모두 §5가 말한 새 동작(모듈·카드·패널·필터·호출)의 부재에서 나왔다. 시험을 통과시키려면 구현 담당이 §4의 파일을 만들고 `cs-inbox/model/live.ts`의 `FILTER_KINDS`·`canActOn`을 고쳐야 한다.
+- Docker·kind·k6·브라우저·실제 네트워크는 쓰지 않았다.
 
 ## 리뷰
 
@@ -235,5 +242,6 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | opencode-f064-console-plan | deepseek-v4.1-flash | 2026-12-05T21:35+09:00 | 2026-12-05T22:05+09:00 |
+| test | opencode-f064-console-test | deepseek-v4.1-flash | 2026-12-05T21:45+09:00 | 2026-12-05T21:57+09:00 |
 
 - 시험·리뷰·구현 담당은 커밋할 때 자기 줄을 실제 세션 ID·모델·시작·끝으로 더한다. 이 계획 커밋에는 `plan` 줄만 있다(검증·기록 담당 줄은 이 묶음에 두지 않는다).
