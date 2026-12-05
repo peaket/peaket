@@ -23,6 +23,15 @@ const operations = read('../../../../../../packages/api-client/src/gen/operation
 const generatedModel = read('../../../../../../packages/api-client/src/gen/model/settlementApprovalBrief.ts');
 
 const EIGHT = ['statementId', 'status', 'grossAmount', 'refundAmount', 'commissionAmount', 'commissionVat', 'offsetAmount', 'payoutAmount'];
+/** `export function <name>` 하나의 본문만 자른다. 다음 함수 이름(ContractTermsCard 등)에 기대지 않는다. */
+const sliceFunction = (src, name) => {
+  const marker = `export function ${name}`;
+  const start = src.indexOf(marker);
+  if (start < 0) return '';
+  const rest = src.slice(start + marker.length);
+  const next = rest.search(/\nexport (?:function|const|async function) /);
+  return next < 0 ? src.slice(start) : src.slice(start, start + marker.length + next);
+};
 
 test('F-06-3 S3 ① 양식은 생성 호출 getOpsSettlementApprovalBrief·createOpsSettlementAdjustment만 쓰고 fetch를 만들지 않는다', () => {
   assert.match(form, /(?:import\('@peaket\/api-client\/endpoints\/ops'\)|from '@peaket\/api-client\/endpoints\/ops')/);
@@ -71,7 +80,8 @@ test('F-06-3 S3 ④ 성공하면 /cs/approvals/{approvalId}로 이동하고 접�
 });
 
 test('F-06-3 S3 ⑤ 상세는 SETTLEMENT_ADJUSTMENT일 때만 targetRef로 브리프를 읽고 카드에 넘긴다', () => {
-  assert.match(connected, /view\??\.kind === 'SETTLEMENT_ADJUSTMENT'/);
+  // 정확한 식이 아니라 뜻을 본다: isSettlementAdjustment(view) 도우미와 직접 비교를 모두 받는다
+  assert.match(connected, /(?:isSettlement[A-Za-z]*(?:\([^)]*\))?|view\??\.kind === 'SETTLEMENT_ADJUSTMENT')/);
   assert.match(connected, /getOpsSettlementApprovalBrief\(/);
   assert.match(connected, /targetRef/);
   assert.match(connected, /brief=\{brief\}/);
@@ -79,11 +89,9 @@ test('F-06-3 S3 ⑤ 상세는 SETTLEMENT_ADJUSTMENT일 때만 targetRef로 브�
   assert.match(connected, /onReloadBrief=\{/);
 });
 
-test('F-06-3 S3 ⑥ 카드는 ApprovalSummary(상태 배지)·사유 코드 라벨·여섯 금액 줄을 그리고 민감 칸을 그리지 않는다', () => {
-  const start = cards.indexOf('export function SettlementAdjustmentCard');
-  const end = cards.indexOf('export function ContractTermsCard', start);
-  assert.ok(start >= 0);
-  const card = cards.slice(start, end > start ? end : undefined);
+test('[ASVS v5.0.0-8.2.2] F-06-3 S3 ⑥ 카드는 ApprovalSummary(상태 배지)·사유 코드 라벨·여섯 금액 줄을 그리고 민감 칸을 그리지 않는다', () => {
+  const card = sliceFunction(cards, 'SettlementAdjustmentCard');
+  assert.ok(card.length > 0, 'SettlementAdjustmentCard 함수가 없다');
   assert.match(card, /ApprovalSummary/);
   assert.match(card, /adjustmentReasonLabel\(/);
   for (const label of ['판매 대금', '환급', '중개수수료', '수수료 부가세', '상계', '지급액']) assert.ok(card.includes(label), label);
@@ -94,12 +102,16 @@ test('F-06-3 S3 ⑥ 카드는 ApprovalSummary(상태 배지)·사유 코드 라�
 });
 
 test('F-06-3 S3 ⑦ 정산 조정에는 [철회]를 그리지 않고 승인은 ReauthDialog(act="APPROVAL")로 한다', () => {
-  // 화면은 정산 조정을 철회 가능 분기에서 빼야 한다(서버 ApprovalRouter.withdraw가 이 종류를 받지 않는다)
-  const hidesWithdraw = /SETTLEMENT_ADJUSTMENT[^\n]{0,200}(?:withdraw|철회)|(?:withdraw|철회)[^\n]{0,200}SETTLEMENT_ADJUSTMENT|!isSettlementAdjustment/.test(connected);
+  // 화면은 정산 조정을 철회 가능 분기에서 빼야 한다(서버 ApprovalRouter.withdraw가 이 종류를 받지 않는다).
+  // 직접 비교와 isSettlementAdjustment(view) 도우미를 모두 받는다.
+  const hidesWithdraw = /(?:isSettlement[A-Za-z]*|SETTLEMENT_ADJUSTMENT)[^\n]{0,200}(?:withdraw|철회)|(?:withdraw|철회)[^\n]{0,200}(?:isSettlement[A-Za-z]*|SETTLEMENT_ADJUSTMENT)/.test(connected);
   assert.equal(hidesWithdraw, true, '정산 조정 철회 숨김 분기가 없다');
   assert.match(connected, /act="APPROVAL"/);
   assert.match(connected, /<ReauthDialog /);
-  assert.doesNotMatch(cards, /철회/);
+  // 카드 밖 주석·다른 카드가 아니라 정산 조정 카드 안만 본다
+  const card = sliceFunction(cards, 'SettlementAdjustmentCard');
+  assert.ok(card.length > 0, 'SettlementAdjustmentCard 함수가 없다');
+  assert.doesNotMatch(card, /철회|createOpsApprovalRequestWithdrawal|withdraw/);
 });
 
 test('F-06-3 S3 ⑧ 빈·불러오는 중·실패 상태의 role과 문구, 브리프 없이 승인 금지를 보인다', () => {
@@ -134,6 +146,8 @@ test('F-06-3 S3 ⑩ 생성 getOpsSettlementApprovalBrief와 operations.ts GET �
   assert.match(entry, /host: "ops-api"/);
   assert.match(entry, /kind: "read"/);
   assert.match(entry, /cookie: true/);
+  // 화면이 기본 fetch 캐시에 기대지 않는다(계획 §3.2). 생성 클라이언트는 이 metadata로 cache: 'no-store'를 싣는다
+  assert.match(entry, /cache: "no-store"/);
   // 브리프 생성 모델이 여덟 칸을 준다(생성물이 아직 없으면 빈 글이라 실패한다)
   assert.ok(generatedModel.length > 0);
   for (const key of EIGHT) assert.ok(generatedModel.includes(key), key);

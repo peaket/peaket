@@ -2,11 +2,11 @@
 // docs/features/settlement.md §4.3·§9, docs/review/plans/F-06-3-s3.md §3·§4.2).
 // cs_lead·commander만 읽고, 역할 밖은 403이며 payment를 부르지 않는다. payment 5xx·시간 초과·모양 틀림은 503이고 0원을 만들지 않는다.
 // 기준 트리에는 경로가 없어 200·403 기대가 404로 실패하고, 응용 메서드도 없다.
-import { ProblemError } from '@peaket/platform';
+import { Deadline, fakeClock, ProblemError, runInRequestContext } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { HttpPayoutPaymentClient, PayoutApprovals } from '../src/modules/payouts/index.js';
-import { opsSettlementFlow, type OpsRole, type OpsSettlementFlow } from './settlement-flow-support.js';
+import { HttpPayoutPaymentClient, isSettlementPaymentClient, MemoryPayoutApprovalStore, PayoutApprovals, UnavailablePayoutPaymentClient } from '../src/modules/payouts/index.js';
+import { opsSettlementFlow, TestReauth, type OpsRole, type OpsSettlementFlow } from './settlement-flow-support.js';
 
 const NOW = Date.parse('2026-11-19T06:00:00.000Z');
 const STATEMENT = '0194c000-0000-7000-8000-00000000f075';
@@ -53,6 +53,8 @@ describe('F-06-3 S3 ops 정산 승인 브리프 HTTP', () => {
     for (const role of ['cs_agent', 'viewer', 'operator'] as const satisfies readonly OpsRole[]) {
       const res = await get(f, f.headers(role));
       expect({ role, code: res.statusCode }).toEqual({ role, code: 403 });
+      // 403도 경로 가드가 처리기 전에 끝날 수 있어 헤더를 따로 확인한다(계획 §3.2)
+      expect({ role, cache: res.headers['cache-control'] }).toEqual({ role, cache: 'no-store' });
       // 경로 가드(플랫폼 RolesGuard)의 거절은 문제 종류 없는 403(about:blank)이다
       expect({ role, type: json(res).type }).toEqual({ role, type: 'about:blank' });
     }
@@ -118,33 +120,57 @@ describe('F-06-3 S3 ops 정산 승인 브리프 HTTP', () => {
     expect(json(res).type).toContain('not-found');
   });
 
-  test('F-06-3 S3 ⑥ payment 503·연결 실패·시간 초과는 503이고, 어댑터는 내부 approval-brief 경로를 부른다', async () => {
+  test('F-06-3 S3 ⑥ payment 503은 503 settlement-dependency-unavailable·no-store이고 0원을 만들지 않는다', async () => {
     f.payments.failNext.brief = new ProblemError({ type: 'settlement-dependency-unavailable', status: 503, title: '정산 서비스에 연결하지 못했습니다' });
     const unavailable = await get(f, f.headers('cs_lead'));
     expect(unavailable.statusCode).toBe(503);
     expect(unavailable.headers['cache-control']).toBe('no-store');
     expect(json(unavailable).type).toContain('settlement-dependency-unavailable');
+    expect(unavailable.payload).not.toContain('"grossAmount":0');
+  });
 
+  test('F-06-3 S3 ⑦ 어댑터는 내부 approval-brief를 부르고 payment HTTP 500·연결 실패·시간 초과를 503 settlement-dependency-unavailable로 닫는다', async () => {
     const seen: { url: string; method: string; token: string | null }[] = [];
-    let reply: () => Response | Promise<Response> = () => new Response(JSON.stringify(briefOf()), { status: 200, headers: { 'content-type': 'application/json' } });
+    let reply: (init?: RequestInit) => Response | Promise<Response> = () => new Response(JSON.stringify(briefOf()), { status: 200, headers: { 'content-type': 'application/json' } });
     vi.stubGlobal('fetch', async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
       const req = new Request(input, init);
       seen.push({ url: req.url, method: req.method, token: req.headers.get('x-peaket-internal-token') });
-      return reply();
+      return reply(init);
     });
     const client = new HttpPayoutPaymentClient('http://payment-svc:8080', 'internal-token');
     await expect(client.getStatementBrief(STATEMENT)).resolves.toMatchObject({ statementId: STATEMENT });
     expect(seen).toEqual([{ url: `http://payment-svc:8080/internal/v1/settlements/statements/${STATEMENT}/approval-brief`, method: 'GET', token: 'internal-token' }]);
 
     reply = () => new Response('{}', { status: 500 });
-    await expect(new HttpPayoutPaymentClient('http://payment-svc:8080', 'internal-token').getStatementBrief(STATEMENT)).rejects.toMatchObject({ status: 503 });
+    await expect(new HttpPayoutPaymentClient('http://payment-svc:8080', 'internal-token').getStatementBrief(STATEMENT)).rejects.toMatchObject({
+      status: 503,
+      type: 'settlement-dependency-unavailable',
+    });
     reply = () => Promise.reject(new TypeError('fetch failed'));
-    await expect(new HttpPayoutPaymentClient('http://payment-svc:8080', 'internal-token').getStatementBrief(STATEMENT)).rejects.toMatchObject({ status: 503 });
+    await expect(new HttpPayoutPaymentClient('http://payment-svc:8080', 'internal-token').getStatementBrief(STATEMENT)).rejects.toMatchObject({
+      status: 503,
+      type: 'settlement-dependency-unavailable',
+    });
+    // 남은 시간 1ms를 넘기면 AbortSignal.timeout이 fetch를 끊는다. 이 경로도 같은 503 종류로 닫는다(payout-dependency-unavailable이 아니다)
+    reply = (init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason ?? new DOMException('The operation was aborted', 'AbortError')), { once: true });
+      });
+    const clock = fakeClock({ now: NOW });
+    await expect(
+      runInRequestContext(
+        { traceId: '0'.repeat(32), deadline: Deadline.after(1, clock), route: 'GET /internal/v1/settlements/statements/{statementId}/approval-brief', method: 'GET', log: { dependency: () => undefined } as never },
+        () => new HttpPayoutPaymentClient('http://payment-svc:8080', 'internal-token').getStatementBrief(STATEMENT),
+      ),
+    ).rejects.toMatchObject({
+      status: 503,
+      type: 'settlement-dependency-unavailable',
+    });
     reply = () => new Response(JSON.stringify({ type: 'https://peaket.example/problems/not-found', status: 404, title: '정산서를 찾을 수 없습니다' }), { status: 404, headers: { 'content-type': 'application/problem+json' } });
     await expect(new HttpPayoutPaymentClient('http://payment-svc:8080', 'internal-token').getStatementBrief(STATEMENT)).rejects.toMatchObject({ status: 404, type: 'not-found' });
   });
 
-  test('[ASVS v5.0.0-8.3.1] F-06-3 S3 ⑦ payment가 칸을 빠뜨리거나 문자열·소수·안전 정수 밖 금액·모르는 상태·다른 statementId를 주면 503이고 0원을 만들지 않는다', async () => {
+  test('[ASVS v5.0.0-8.3.1] F-06-3 S3 ⑧ payment가 칸을 빠뜨리거나 문자열·소수·안전 정수 밖 금액·모르는 상태·다른 statementId를 주면 503이고 0원을 만들지 않는다', async () => {
     const malformed: Record<string, Record<string, unknown>> = {
       missing: briefOf({ grossAmount: undefined }),
       negativeGross: briefOf({ grossAmount: -1 }),
@@ -169,9 +195,39 @@ describe('F-06-3 S3 ops 정산 승인 브리프 HTTP', () => {
     expect(f.payments.briefCalls).toHaveLength(Object.keys(malformed).length);
   });
 
-  test('F-06-3 S3 ⑧ 새 경로를 더해도 GET /v1/ops/settlements 목록은 cs_lead에게 계속 403이다', async () => {
+  test('F-06-3 S3 ⑨ 새 경로를 더해도 GET /v1/ops/settlements 목록은 cs_lead에게 계속 403이다', async () => {
     const res = await f.svc.http.inject({ method: 'GET', url: '/v1/ops/settlements', headers: headersOf(f.headers('cs_lead')) });
     expect(res.statusCode).toBe(403);
     expect(f.payments.briefCalls).toEqual([]);
+  });
+
+  test('F-06-3 S3 ⑩ isSettlementPaymentClient는 getStatementBrief가 없는 옛 네 메서드 client를 정산 client로 받지 않는다', () => {
+    const oldFour = {
+      dismissDispute: async () => undefined,
+      registerAdjustment: async () => ({ adjustmentId: 'a', statementId: STATEMENT, approvalId: 'p', reasonCode: 'LEDGER_ERROR', disputeId: null, amount: -1, status: 'PENDING' }),
+      applyAdjustment: async () => undefined,
+      voidAdjustment: async () => undefined,
+    };
+    expect(isSettlementPaymentClient(oldFour)).toBe(false);
+  });
+
+  test('F-06-3 S3 ⑪ UnavailablePayoutPaymentClient.getStatementBrief는 503 settlement-dependency-unavailable이다', async () => {
+    await expect(new UnavailablePayoutPaymentClient().getStatementBrief(STATEMENT)).rejects.toMatchObject({
+      status: 503,
+      type: 'settlement-dependency-unavailable',
+    });
+  });
+
+  test('F-06-3 S3 ⑫ settlements 의존성이 없으면 PayoutApprovals.statementBrief는 503이고 0원을 만들지 않는다', async () => {
+    const approvals = new PayoutApprovals({
+      store: new MemoryPayoutApprovalStore(),
+      payments: new UnavailablePayoutPaymentClient(),
+      reauth: new TestReauth(),
+      clock: fakeClock({ now: NOW }),
+    });
+    await expect(approvals.statementBrief(STATEMENT, { accountId: randomUUID(), sessionId: randomUUID(), role: 'commander' })).rejects.toMatchObject({
+      status: 503,
+      type: expect.stringContaining('settlement-dependency-unavailable'),
+    });
   });
 });

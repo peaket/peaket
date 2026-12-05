@@ -161,7 +161,7 @@ const s3Brief = (over = {}) => ({
   ...over,
 });
 
-test('F-06-3 S3 ① settlementBriefOf는 여덟 칸만 남기고 결제사·계좌·대사 제외 결제를 버린다', async () => {
+test('[ASVS v5.0.0-8.2.2] F-06-3 S3 ① settlementBriefOf는 여덟 칸만 남기고 결제사·계좌·대사 제외 결제를 버린다', async () => {
   const { settlementBriefOf } = await import('./live.ts');
   const brief = settlementBriefOf({
     ...s3Brief(),

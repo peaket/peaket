@@ -81,7 +81,7 @@ const briefOf = (s: StatementRecord) => ({
 const internalBrief = (f: SettlementFlow, statementId: string) => f.svc.http.inject({ method: 'GET', url: `/internal/v1/settlements/statements/${statementId}/approval-brief` });
 
 describe('F-06-3 S3 payment 정산 승인 브리프', () => {
-  test('F-06-3 S3 ① settlementApprovalBriefView는 여덟 칸만 복사하고 결제사·계좌·묶음·대사 제외 결제·판본·기간을 버린다', async () => {
+  test('[ASVS v5.0.0-8.2.2] F-06-3 S3 ① settlementApprovalBriefView는 여덟 칸만 복사하고 결제사·계좌·묶음·대사 제외 결제·판본·기간을 버린다', async () => {
     const f = await open();
     const record = await seeded(f);
     const { settlementApprovalBriefView } = await import('../src/modules/settlement/index.js');
@@ -139,7 +139,7 @@ describe('F-06-3 S3 payment 정산 승인 브리프', () => {
     expect(JSON.parse(res.payload).payoutAmount).toBe(-300_000);
   });
 
-  test('F-06-3 S3 ⑤ 내부 응답 JSON의 키가 정확히 여덟 개이고 민감 값이 본문에 없다', async () => {
+  test('[ASVS v5.0.0-8.2.2] F-06-3 S3 ⑤ 내부 응답 JSON의 키가 정확히 여덟 개이고 민감 값이 본문에 없다', async () => {
     const f = await open();
     const record = await seeded(f);
     const res = await internalBrief(f, record.statementId);

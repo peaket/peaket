@@ -14,6 +14,15 @@ const router = read('../../../app/router.tsx');
 const ops = read('../../../../../../packages/api-client/src/gen/endpoints/ops/ops.ts');
 const operations = read('../../../../../../packages/api-client/src/gen/operations.ts');
 const count = (src, re) => (src.match(re) ?? []).length;
+/** `export function <name>` 하나의 본문만 자른다. 다음 함수 이름에 기대지 않는다. */
+const sliceFunction = (src, name) => {
+  const marker = `export function ${name}`;
+  const start = src.indexOf(marker);
+  if (start < 0) return '';
+  const rest = src.slice(start + marker.length);
+  const next = rest.search(/\nexport (?:function|const|async function) /);
+  return next < 0 ? src.slice(start) : src.slice(start, start + marker.length + next);
+};
 
 test('화면은 생성 호출 다섯과 세션 읽기만 쓰고 fetch를 만들지 않는다', () => {
   const used = [...connected.matchAll(/const \{ (\w+) \} = await ops\(\)/g)].map((m) => m[1]).sort();
@@ -170,12 +179,10 @@ test('UI-01 SCR-046 live는 사유 범주·공유 속성·근거 신호·취소 
   assert.doesNotMatch(fraudPage, /요청 철회/);
 });
 
-test('F-06-3 S3 정산 조정 카드는 ApprovalCard가 그 카드로 보내고 ApprovalSummary·사유 라벨·여섯 금액을 쓴다', () => {
+test('[ASVS v5.0.0-8.2.2] F-06-3 S3 정산 조정 카드는 ApprovalCard가 그 카드로 보내고 ApprovalSummary·사유 라벨·여섯 금액을 쓴다', () => {
   assert.match(cards, /case 'SETTLEMENT_ADJUSTMENT':\s*\n\s*return <SettlementAdjustmentCard view=\{view\}/);
-  const start = cards.indexOf('export function SettlementAdjustmentCard');
-  const end = cards.indexOf('export function ContractTermsCard', start);
-  assert.ok(start >= 0);
-  const card = cards.slice(start, end > start ? end : undefined);
+  const card = sliceFunction(cards, 'SettlementAdjustmentCard');
+  assert.ok(card.length > 0, 'SettlementAdjustmentCard 함수가 없다');
   assert.match(card, /ApprovalSummary/);
   assert.match(card, /adjustmentReasonLabel\(/);
   for (const label of ['판매 대금', '환급', '중개수수료', '수수료 부가세', '상계', '지급액']) assert.ok(card.includes(label), label);
