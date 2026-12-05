@@ -901,6 +901,7 @@ R-511: K7 결제 확정에 20초 드레인과 최소 3초 상태 조회를 넣�
 - R-905(2026-12-05, 커밋 36e54678c): CodeQL이 Solapi 웹훅 키 유도의 SHA-1을 막고 dependencies가 tar 7.5.24 높음 18건으로 빨갛다 → 소유자 결정 OPEN[60] (나)·OPEN[61] (가)
 - R-906(2026-12-05, 커밋 80935d71e): contract-check가 v0.2.0 뒤 기록하지 않은 OpenAPI 깨짐 27건으로 빨갛다 → 소유자 승인 예외(OPEN[62] (가))·x-extensible-enum 규칙
 - R-907(2026-12-05, 커밋 4f2661194): F-02-5의 목표 안 남은 몫인 kind `control.settings` 압축 토픽 확인이 메모리 부족으로 미실행이었다 → 전용 kind 클러스터에서 고정 시험 F025-KIND ①②를 틀린 토픽 실패 증명 뒤 2/2 통과시키고 F-02-5를 완료로, OPS-300은 F-09-8 몫이 남아 체크하지 않음
+- R-923(2026-12-05, 커밋 0fa0f4d11 뒤): F-04-21의 목표 안 남은 몫인 신뢰 재평가 작업자가 없었다 → B등급 시험 리뷰·시험 이의를 거쳐 `telemetry.behavior`→R1/R2→`telemetry.trust-candidates`·`trust.behavior_raw` 작업자와 ClickHouse DDL·grant를 만들고 17/17·typecheck·lint·build·doc-check·roles-check로 확인, trust-svc 소비·queue 격리·Docker 통합은 다음 조각
 
 ## 5. [충돌] 결정 결과
 
