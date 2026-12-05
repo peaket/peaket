@@ -6,6 +6,7 @@ import { type Clock, type Database, type MaintenanceTask, createPlatformLogger, 
 import { sql } from 'drizzle-orm';
 import {
   DrizzleSaleConfigMaintenanceStore,
+  DrizzleSaleConfigReader,
   DrizzleSaleConfigStore,
   DrizzleSaleMaintenanceStore,
   DrizzleSaleStore,
@@ -22,6 +23,7 @@ import {
   type SaleConfigStore,
   type SaleOpen,
 } from './modules/catalog/index.js';
+import { DrizzleKopisCatalogFacts, DrizzleKopisReportStore, type KopisGateway, type KopisOverdueCases, KopisSignals, kopisReportTasks, LoggingKopisOverdueCases, type ReconciledLedger } from './modules/kopis/index.js';
 import { DrizzleReviewStore, reviewMaintenanceTasks } from './modules/review/index.js';
 import { DrizzleShopOrderStore, type MerchPayments, MerchUnclaimed, MERCH_UNCLAIMED_TASK, PRODUCT_ATTRIBUTES_TASK, ProductAttributesCheck, type ShopSignals } from './modules/shop/index.js';
 
@@ -30,13 +32,24 @@ import { DrizzleShopOrderStore, type MerchPayments, MerchUnclaimed, MERCH_UNCLAI
  * shop 정비 일은 상품 속성 검증(product-attributes-check, 정비 시간 안 04:40 KST [가정], ADR-0300 결정 2)과 미수령 자동 취소(merch-unclaimed-cancel, 매일 10:00 KST [가정] 뒤 영업일,
  * ADR-0301 결정 5)다. 둘은 서비스 역할 연결(core_app, PEAKET_DATABASE_URL)이 있을 때만 돈다(BAT-600)
  */
+/**
+ * 공연예술통합전산망 1일 전송 연결(ADR-0433 결정 2). 원장 읽기(실제 어댑터는 남긴 몫 G-1)와 전산망 보내기(HttpKopisGateway, PEAKET_KOPIS_URL)를 준다.
+ * CS 처리함 건(남긴 몫 G-2)이 없으면 로그 어댑터, 지표 면이 없으면 등록부에 달지 않은 새 면을 쓴다
+ */
+export interface KopisWiring {
+  ledger: ReconciledLedger;
+  gateway: KopisGateway;
+  cases?: KopisOverdueCases;
+  signals?: KopisSignals;
+}
+
 export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-purge-legacy', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge'] as const;
 
 export function coreMaintenanceTasks(
   database: Database,
   clock: Clock,
   env: NodeJS.ProcessEnv = process.env,
-  o: { saleConfigStore?: SaleConfigStore; opsDatabase?: Database; saleOpen?: SaleOpen; saleConfigMetrics?: SaleConfigMetrics; pgAssignmentPublisher?: import('./modules/catalog/index.js').PgAssignmentPublisher; saleReopen?: import('./modules/catalog/index.js').SaleReopenPort; shop?: { database: Database; payments: MerchPayments; signals: ShopSignals } } = {},
+  o: { saleConfigStore?: SaleConfigStore; opsDatabase?: Database; saleOpen?: SaleOpen; saleConfigMetrics?: SaleConfigMetrics; pgAssignmentPublisher?: import('./modules/catalog/index.js').PgAssignmentPublisher; saleReopen?: import('./modules/catalog/index.js').SaleReopenPort; shop?: { database: Database; payments: MerchPayments; signals: ShopSignals }; kopis?: KopisWiring } = {},
 ): { tasks: MaintenanceTask[]; copy: UnwiredSaleEligibilityCopy; metrics: SaleEligibilityMetrics } {
   const config = loadPlatformConfig(env);
   const logger = createPlatformLogger({ service: 'core-svc', env: config.env, version: config.version, clock, level: config.logLevel });
@@ -86,6 +99,24 @@ export function coreMaintenanceTasks(
     const attributes = new ProductAttributesCheck({ store, clock, signals: o.shop.signals, logger });
     const unclaimed = new MerchUnclaimed({ store, payments: o.shop.payments, clock, signals: o.shop.signals, logger });
     tasks.push({ name: PRODUCT_ATTRIBUTES_TASK, when: 'window', run: (signal) => attributes.run(signal) }, { name: MERCH_UNCLAIMED_TASK, when: 'daily', run: (signal) => unclaimed.run(signal) });
+  }
+  // 공연예술통합전산망 1일 전송(F-07-16, ADR-0433 결정 2). 원장 읽기 연결이 없으면 일을 넣지 않는다(판매·환급 경로와 상관없는 3등급 일)
+  if (o.kopis) {
+    tasks.push(
+      ...kopisReportTasks({
+        ledger: o.kopis.ledger,
+        gateway: o.kopis.gateway,
+        catalog: new DrizzleKopisCatalogFacts(database),
+        store: new DrizzleKopisReportStore(database),
+        cases: o.kopis.cases ?? new LoggingKopisOverdueCases(logger),
+        onsale: new DrizzleSaleConfigReader(database),
+        clock,
+        signals: o.kopis.signals ?? new KopisSignals(),
+        log: logger,
+      }),
+    );
+  } else {
+    logger.warn({ kind: 'kopis-report-unwired' }, '대사가 끝난 원장 읽기 연결이 없어 공연예술통합전산망 1일 전송 일(kopis-report)을 등록하지 않는다');
   }
   return { tasks, copy, metrics };
 }
