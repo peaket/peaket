@@ -4744,7 +4744,7 @@ export const GetOpsSettlementApprovalBriefResponse = zod.object({
   "commissionVat": zod.int().min(getOpsSettlementApprovalBriefResponseCommissionVatMin).max(getOpsSettlementApprovalBriefResponseCommissionVatMax).describe('수수료 부가세(원)'),
   "offsetAmount": zod.int().min(getOpsSettlementApprovalBriefResponseOffsetAmountMin).max(getOpsSettlementApprovalBriefResponseOffsetAmountMax).describe('상계(원)'),
   "payoutAmount": zod.int().min(getOpsSettlementApprovalBriefResponsePayoutAmountMin).max(getOpsSettlementApprovalBriefResponsePayoutAmountMax).describe('지급액(원). 감액 조정으로 0 아래가 될 수 있어 minimum을 두지 않는다(JS 안전 정수 경계만)')
-}).strict().describe('SCR-046 정산서 수기 조정 승인 브리프(F-06-3 S3, settlement §4.3·§9, d5 §7.7). cs_lead·commander만 읽고 여덟 칸만 싣는다. 결제사·결제 상점·정산 계좌·지급 묶음·대사 제외 결제·판본·기간·지급 건 ID는 싣지 않는다(additionalProperties: false로 계약 시험이 거른다). payoutAmount만 0 아래일 수 있다(감액 조정). 성공·오류 모두 Cache-Control: no-store')
+}).describe('SCR-046 정산서 수기 조정 승인 브리프(F-06-3 S3, settlement §4.3·§9, d5 §7.7). cs_lead·commander만 읽고 여덟 칸만 싣는다. 결제사·결제 상점·정산 계좌·지급 묶음·대사 제외 결제·판본·기간·지급 건 ID는 싣지 않는다(응답 객체는 열어 두고 화면·CS는 이 여덟 칸만 읽는다, guidelines §1). payoutAmount만 0 아래일 수 있다(감액 조정). 성공·오류 모두 Cache-Control: no-store')
 
 /**
  * FR-062, POL-038, POL-039. 승인 업무로 만들어지고 조정 행만 더함. 앞의 다섯 코드는 그 정산서의 이의를 받아들일 때만, 그 이의와 같은 코드로 쓴다. 뒤의 세 코드(LEDGER_ERROR 원장 오류 정정, CONTRACT_CORRECTION 계약 수수료율 정정, AGREED_DEDUCTION 합의한 차감)는 이의 없이 쓴다. 상품 정산서도 같다(추천 적용 2026-10-14, ADR-0062). cs_lead는 정산 화면(SCR-049)을 쓰지 않으므로, 이의 인정 조정은 CS 처리함 '정산 이의' 건에서, 이의 없는 조정은 승인 업무 화면(SCR-046)에서 정산서 ID로 부른다. 그때 화면에는 그 정산서의 금액 항목·상태만 보인다(소유자 결정 2026-10-30, open-items 72번, 세부는 추천 적용 2026-10-30)

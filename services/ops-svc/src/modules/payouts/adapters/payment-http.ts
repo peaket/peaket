@@ -142,7 +142,18 @@ export class HttpPayoutPaymentClient implements PayoutPaymentClient, SettlementP
       const slug = typeof body?.type === 'string' ? body.type.split('/').pop() : undefined;
       throw new PayoutApprovalProblem(slug && /^[a-z0-9-]+$/.test(slug) ? slug : 'settlement-request-rejected', res.status, typeof body?.title === 'string' ? body.title : '정산서를 읽지 못했습니다');
     }
-    return (await res.json()) as unknown;
+    // 200이라도 본문이 JSON이 아닐 수 있다(프록시 오류 페이지·잘린 본문). SyntaxError가 500으로 새지 않게 503으로 닫는다
+    let text: string;
+    try {
+      text = await res.text();
+    } catch {
+      throw briefUnavailable();
+    }
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      throw briefUnavailable();
+    }
   }
 
   async listReceivables(filter: { limit: number }) {

@@ -41,7 +41,7 @@ export const SettlementApprovalBrief = zod.object({
   "commissionVat": zod.int().min(settlementApprovalBriefCommissionVatMin).max(settlementApprovalBriefCommissionVatMax).describe('수수료 부가세(원)'),
   "offsetAmount": zod.int().min(settlementApprovalBriefOffsetAmountMin).max(settlementApprovalBriefOffsetAmountMax).describe('상계(원)'),
   "payoutAmount": zod.int().min(settlementApprovalBriefPayoutAmountMin).max(settlementApprovalBriefPayoutAmountMax).describe('지급액(원). 감액 조정으로 0 아래가 될 수 있어 minimum을 두지 않는다(JS 안전 정수 경계만)')
-}).strict().describe('SCR-046 정산서 수기 조정 승인 브리프(F-06-3 S3, settlement §4.3·§9, d5 §7.7). cs_lead·commander만 읽고 여덟 칸만 싣는다. 결제사·결제 상점·정산 계좌·지급 묶음·대사 제외 결제·판본·기간·지급 건 ID는 싣지 않는다(additionalProperties: false로 계약 시험이 거른다). payoutAmount만 0 아래일 수 있다(감액 조정). 성공·오류 모두 Cache-Control: no-store')
+}).describe('SCR-046 정산서 수기 조정 승인 브리프(F-06-3 S3, settlement §4.3·§9, d5 §7.7). cs_lead·commander만 읽고 여덟 칸만 싣는다. 결제사·결제 상점·정산 계좌·지급 묶음·대사 제외 결제·판본·기간·지급 건 ID는 싣지 않는다(응답 객체는 열어 두고 화면·CS는 이 여덟 칸만 읽는다, guidelines §1). payoutAmount만 0 아래일 수 있다(감액 조정). 성공·오류 모두 Cache-Control: no-store')
 
 export type SettlementApprovalBrief = zod.input<typeof SettlementApprovalBrief>;
 export type SettlementApprovalBriefOutput = zod.output<typeof SettlementApprovalBrief>;

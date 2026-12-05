@@ -2,7 +2,7 @@
 // 생성 클라이언트의 목록·상세·승인·반려·철회·세션 읽기만 쓴다. 승인 값은 브라우저 저장소에 남기지 않는다.
 // 계약 조건 변경(CONTRACT_TERMS_CHANGE)은 현재 값↔바꿀 값을 보이고, 요청자가 아닌 commander만 재인증(CMP-064) 뒤 승인·반려한다.
 // 정산서 수기 조정(SETTLEMENT_ADJUSTMENT)은 targetRef로 승인 브리프(금액 항목)를 읽고, 브리프 없이는 승인하지 않는다.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { ensureConsoleApi } from '@/shared/api';
@@ -36,11 +36,14 @@ export function ConnectedPage() {
   const [brief, setBrief] = useState<SettlementBrief | null>(null);
   const [briefState, setBriefState] = useState<SettlementBriefState>('idle');
   const version = view?.version ?? null;
+  /** 늦게 도착한 브리프 응답이 다른 승인 화면을 덮지 않게 한다 */
+  const briefRequest = useRef(0);
 
-  /** 정산 조정 승인 브리프(F-06-3 S3). SETTLEMENT_ADJUSTMENT 상세에서만 targetRef로 읽는다 */
+  /** 정산 조정 승인 브리프(F-06-3 S3). SETTLEMENT_ADJUSTMENT 상세에서만 targetRef로 읽고, 읽는 동안 이전 브리프를 지운다 */
   const loadBrief = useCallback(async (statementId: string) => {
+    const request = ++briefRequest.current;
+    setBrief(null);
     if (!statementId) {
-      setBrief(null);
       setBriefState('error');
       return;
     }
@@ -48,6 +51,7 @@ export function ConnectedPage() {
     try {
       const { getOpsSettlementApprovalBrief } = await ops();
       const out = await getOpsSettlementApprovalBrief(statementId);
+      if (request !== briefRequest.current) return;
       const parsed = settlementBriefOf(out.data);
       if (parsed === null || parsed.statementId !== statementId) {
         setBrief(null);
@@ -57,6 +61,7 @@ export function ConnectedPage() {
       setBrief(parsed);
       setBriefState('ready');
     } catch {
+      if (request !== briefRequest.current) return;
       // 카드가 실패 문구와 [다시 불러오기]를 보인다(서버 detail 원문은 싣지 않는다)
       setBrief(null);
       setBriefState('error');
@@ -68,6 +73,10 @@ export function ConnectedPage() {
       setNotice({ tone: 'bad', text: '운영 API 주소가 없습니다' });
       return;
     }
+    // 다른 승인으로 이동했을 때 이전 정산서 금액이 잠깐이라도 남지 않게 한다
+    briefRequest.current += 1;
+    setBrief(null);
+    setBriefState('idle');
     try {
       const { getMyOpsAuthSession } = await ops();
       const session = await getMyOpsAuthSession();
@@ -109,6 +118,8 @@ export function ConnectedPage() {
     if (!view.contractTerms) return { canApprove: false, canReject: false, reason: '계약 조건 값을 읽지 못해 승인할 수 없습니다. 목록을 새로 고친 뒤 다시 시도해 주세요.' };
     return cardActionsOf(view, sessionLike);
   }, [view, sessionLike]);
+  // 브리프가 지금 승인 업무의 정산서(targetRef)와 같고 다 읽혔을 때만 승인한다(다른 ID의 금액으로 승인 금지)
+  const briefMatchesTarget = briefState === 'ready' && brief !== null && view !== null && brief.statementId === view.targetRef;
 
   const approve = async (reauthToken?: string) => {
     if (!view) return;
@@ -122,8 +133,8 @@ export function ConnectedPage() {
         return;
       }
     } else if (settlement) {
-      // 브리프를 읽지 못했으면 무엇을 승인하는지 보이지 않으므로 승인하지 않는다(화면 안전장치)
-      if (brief === null) return;
+      // 브리프를 읽지 못했거나 다른 정산서의 브리프면 무엇을 승인하는지 보이지 않으므로 승인하지 않는다(화면·코드 안전장치)
+      if (brief === null || briefState !== 'ready' || brief.statementId !== view.targetRef) return;
       if (!canAct(view, actor ?? { accountId: '', role: '' }).approve) return;
       if (!reauthToken) {
         setReauthOpen(true);
@@ -265,7 +276,7 @@ export function ConnectedPage() {
               </label>
               <button
                 type="button"
-                disabled={busy || !permissions.approve || brief === null}
+                disabled={busy || !permissions.approve || !briefMatchesTarget}
                 aria-describedby="sa-approve-why"
                 onClick={() => setReauthOpen(true)}
               >
@@ -275,7 +286,7 @@ export function ConnectedPage() {
                 반려
               </button>
               <p id="sa-approve-why" className="t-xs muted">
-                {brief === null ? '정산서 금액 항목을 불러오지 못해 승인할 수 없습니다.' : '승인하면 재인증 창이 열립니다. 반려는 사유를 적어 할 수 있습니다.'}
+                {!briefMatchesTarget ? '지금 승인 업무의 정산서 금액 항목을 불러오지 못해 승인할 수 없습니다.' : '승인하면 재인증 창이 열립니다. 반려는 사유를 적어 할 수 있습니다.'}
               </p>
             </>
           ) : (

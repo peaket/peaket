@@ -12,7 +12,7 @@
 import type { SettlementApprovalBriefStatus } from './settlementApprovalBriefStatus';
 
 /**
- * SCR-046 정산서 수기 조정 승인 브리프(F-06-3 S3, settlement §4.3·§9, d5 §7.7). cs_lead·commander만 읽고 여덟 칸만 싣는다. 결제사·결제 상점·정산 계좌·지급 묶음·대사 제외 결제·판본·기간·지급 건 ID는 싣지 않는다(additionalProperties: false로 계약 시험이 거른다). payoutAmount만 0 아래일 수 있다(감액 조정). 성공·오류 모두 Cache-Control: no-store
+ * SCR-046 정산서 수기 조정 승인 브리프(F-06-3 S3, settlement §4.3·§9, d5 §7.7). cs_lead·commander만 읽고 여덟 칸만 싣는다. 결제사·결제 상점·정산 계좌·지급 묶음·대사 제외 결제·판본·기간·지급 건 ID는 싣지 않는다(응답 객체는 열어 두고 화면·CS는 이 여덟 칸만 읽는다, guidelines §1). payoutAmount만 0 아래일 수 있다(감액 조정). 성공·오류 모두 Cache-Control: no-store
  */
 export interface SettlementApprovalBrief {
   /**
@@ -59,5 +59,4 @@ export interface SettlementApprovalBrief {
      * @maximum 9007199254740991
      */
   payoutAmount: number;
-  [key: string]: unknown;
 }

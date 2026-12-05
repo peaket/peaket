@@ -96,7 +96,7 @@ const STATUS_LABELS: Record<string, string> = {
   CARRIED_OVER: '다음 정산서로 이월',
   SUPERSEDED: '새 판으로 대체됨',
 };
-const statusLabel = (status: string): string => STATUS_LABELS[status] ?? '상태 확인 필요';
+const statusLabel = (status: string): string => (Object.hasOwn(STATUS_LABELS, status) ? (STATUS_LABELS[status] ?? '상태 확인 필요') : '상태 확인 필요');
 
 /** 브리프 상태로 조정 요청을 열 수 있는지와 막는 까닭. SCHEDULED·PAID·FAILED는 d5 문구 그대로다 */
 export function briefAllowsAdjustment(brief: Pick<SettlementBrief, 'status'>): { allowed: boolean; text: string | null } {

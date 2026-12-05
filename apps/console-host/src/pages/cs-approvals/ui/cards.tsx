@@ -107,7 +107,11 @@ export function SettlementAdjustmentCard({
   briefState?: SettlementBriefState;
   onReloadBrief?: (() => void) | undefined;
 }) {
-  const gate = brief ? briefAllowsAdjustment(brief) : null;
+  // 브리프가 이 카드의 정산서와 다르면 그리지 않는다(다른 정산서 금액으로 승인·요청하는 것을 막는 두 번째 가드)
+  const mismatched = brief !== null && brief.statementId !== view.targetRef;
+  const shownBrief = mismatched ? null : brief;
+  const shownState = mismatched && briefState === 'ready' ? 'error' : briefState;
+  const gate = shownBrief ? briefAllowsAdjustment(shownBrief) : null;
   return (
     <section data-kind="SETTLEMENT_ADJUSTMENT">
       <h3>정산서 수기 조정</h3>
@@ -116,44 +120,44 @@ export function SettlementAdjustmentCard({
       <p>조정 금액 {won(view.amount)}</p>
       <p>사유 {adjustmentReasonLabel(view.reasonCode)}</p>
       {view.reasonText ? <p>근거 메모 {view.reasonText}</p> : null}
-      {brief ? (
+      {shownBrief ? (
         <>
           <p>
-            정산서 상태 <span className="badge">{statementStatusLabel(brief.status)}</span>
+            정산서 상태 <span className="badge">{statementStatusLabel(shownBrief.status)}</span>
           </p>
           <table className="table">
             <tbody>
               <tr>
                 <th scope="row">판매 대금</th>
-                <td>{won(brief.grossAmount)}</td>
+                <td>{won(shownBrief.grossAmount)}</td>
               </tr>
               <tr>
                 <th scope="row">환급</th>
-                <td>{won(brief.refundAmount)}</td>
+                <td>{won(shownBrief.refundAmount)}</td>
               </tr>
               <tr>
                 <th scope="row">중개수수료</th>
-                <td>{won(brief.commissionAmount)}</td>
+                <td>{won(shownBrief.commissionAmount)}</td>
               </tr>
               <tr>
                 <th scope="row">수수료 부가세</th>
-                <td>{won(brief.commissionVat)}</td>
+                <td>{won(shownBrief.commissionVat)}</td>
               </tr>
               <tr>
                 <th scope="row">상계</th>
-                <td>{won(brief.offsetAmount)}</td>
+                <td>{won(shownBrief.offsetAmount)}</td>
               </tr>
               <tr>
                 <th scope="row">지급액</th>
-                <td>{won(brief.payoutAmount)}</td>
+                <td>{won(shownBrief.payoutAmount)}</td>
               </tr>
             </tbody>
           </table>
           {gate && !gate.allowed ? <p role="status">{gate.text}</p> : null}
         </>
-      ) : briefState === 'loading' ? (
+      ) : shownState === 'loading' ? (
         <p role="status">정산서를 불러오는 중…</p>
-      ) : briefState === 'error' ? (
+      ) : shownState === 'error' ? (
         <p role="alert">
           정산서 금액 항목을 불러오지 못해 승인할 수 없습니다.{' '}
           {onReloadBrief ? (
