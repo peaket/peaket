@@ -445,7 +445,7 @@ docs/design/d5 §9.1의 '예매 확인서(발권)' 줄을 보내는 길이다. �
 
 - `gw-partner`의 웹훅 입구(`gw-partner-webhooks` HTTPRoute)에 `/v1/notify-webhooks/ses`(SNS)와 `/v1/notify-webhooks/solapi` 규칙을 더해 core-svc로 보낸다. 쿠키·`Origin` 없이 받고, IP별 레이트 리밋·본문 상한(SNS 256KiB·Solapi 32KiB, 소유자 결정 2026-12-03)·5초 응답·WAF·캐시 금지를 둔다. 본문 상한은 게이트웨이(두 경로를 규칙 둘로 나눠 규칙마다 상한)와 core-svc 받는 층이 같은 값으로 지키고, 넘으면 본문을 해석하기 전에 413이다.
 - **SES SNS**: 구독은 인프라가 미리 만든다. 받은 `TopicArn`이 기대 값인지, `SigningCertURL` 호스트가 `sns.<리전>.amazonaws.com`인지, 서명과 `MessageId`가 맞는지 검증한다. 임의 URL을 받아 가지 않는다. 구독 확인은 서비스가 하지 않는다(추천 적용 2026-12-04, ADR-0420 결정 5): `SubscriptionConfirmation`은 서명 문자열에 `Token`을 넣어 확인하고, 토픽·인증서 주소·서명이 모두 맞으면 403으로 거절하면서 `topicArn`·`token`만 운영 로그 한 줄(`notify-sns-subscription-pending`)에 남긴다. `SubscribeURL`은 부르지 않는다. 운영자가 그 값으로 `aws sns confirm-subscription --authenticate-on-unsubscribe true`를 부른다.
-- **Solapi**: `X-Solapi-Signature`(`t=<unix 초>,v1=<HMAC-SHA256 hex>`)를 Secrets Manager의 웹훅 비밀로 검증한다. 서명 키는 `SHA1(secret)`의 소문자 hex 문자열이고, HMAC은 `<t>.<원문 본문>` 바이트에 건다. `t`가 5분 밖이면 거절하고, `X-Solapi-Event-Name`이 `SINGLE-REPORT`인지 확인한다. 본문은 JSON 배열이며 `statusCode` 4000=성공, 5000=실패만 반영한다. 가능하면 Solapi가 알려 준 발신 IP 대역도 허용 목록에 둔다. 5초 안에 200을 돌려주고 실제 처리는 비동기로 한다.
+- **Solapi**: `X-Solapi-Signature`(`t=<unix 초>,v1=<HMAC-SHA256 hex>`)를 Secrets Manager의 웹훅 비밀로 검증한다. 서명 키는 `SHA1(secret)`의 소문자 hex 문자열(40자)이다. Secrets Manager에는 원래 비밀이 아니라 이 hex를 넣고, 코드는 그 값을 그대로 HMAC-SHA256 키로 쓴다(코드에는 SHA-1이 없다). Solapi 콘솔에는 원래 비밀을 준다(소유자 결정 2026-12-05, OPEN[60] (나)). HMAC은 `<t>.<원문 본문>` 바이트에 건다. `t`가 5분 밖이면 거절하고, `X-Solapi-Event-Name`이 `SINGLE-REPORT`인지 확인한다. 본문은 JSON 배열이며 `statusCode` 4000=성공, 5000=실패만 반영한다. 가능하면 Solapi가 알려 준 발신 IP 대역도 허용 목록에 둔다. 5초 안에 200을 돌려주고 실제 처리는 비동기로 한다.
 
 **표와 상태**
 

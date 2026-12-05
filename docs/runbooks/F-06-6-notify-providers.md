@@ -86,10 +86,10 @@
    | --- | --- |
    | `PEAKET_SOLAPI_API_KEY` | `notify/solapi-api-key` |
    | `PEAKET_SOLAPI_API_SECRET` | `notify/solapi-api-secret` |
-   | `PEAKET_NOTIFY_SMS_WEBHOOK_SECRET` | `notify/solapi-webhook-secret`(base64url 32바이트 이상) |
+   | `PEAKET_NOTIFY_SMS_WEBHOOK_SECRET` | `notify/solapi-webhook-secret`(원래 비밀이 아니라 `SHA1(secret)`의 소문자 hex 40자, 아래 단계 4) |
 
 3. 값 파일의 `externalSecret.data`에 위 세 행을 더하고, env를 `PEAKET_NOTIFY_SMS_PROVIDER: solapi`로 바꾸며 `PEAKET_SOLAPI_SENDER_NUMBER`(등록한 발신번호, 예 `02-0000-0000`)와 `PEAKET_NOTIFY_SMS_RATE_PER_SEC`(계약 한도 안)를 더한다.
-4. Solapi 콘솔의 결과 웹훅 주소를 gw-partner `/v1/notify-webhooks/solapi`로 두고 같은 웹훅 비밀을 넣는다.
+4. 웹훅 비밀은 원래 비밀(base64url 32바이트 이상)을 만든 뒤 `SHA1(secret)`의 소문자 hex 40자를 계산해 `notify/solapi-webhook-secret`에 넣는다(코드는 그 hex를 그대로 HMAC 키로 쓰며 SHA-1을 계산하지 않는다, notify §4.9.3). Solapi 콘솔의 결과 웹훅 주소를 gw-partner `/v1/notify-webhooks/solapi`로 두고 콘솔에는 **원래 비밀**을 넣는다. 틀리면(원래 비밀을 넣었거나 hex가 아니면) 서비스가 시작을 거부하거나 결과 웹훅이 모두 서명 거절로 바로 드러난다(상태 코드는 아래 교체 표 참고).
 5. 알림톡은 카카오 채널(PF)·템플릿 심사가 끝난 뒤에만 `PEAKET_NOTIFY_ALIMTALK_PROVIDER: solapi`와 `PEAKET_SOLAPI_ALIMTALK_PF_ID`·`PEAKET_NOTIFY_ALIMTALK_TEMPLATES`를 넣는다(T4). 문자가 `solapi`가 아니면 알림톡은 켤 수 없다.
 
 ## 6. 데모(D)에서 켜고 끄기
@@ -112,7 +112,7 @@
 | --- | --- | --- | --- |
 | Web Push VAPID 키쌍 | 노출 사고 때만 | 개인키·공개키·`sub` 세 값을 함께 새 판으로 넣고 다시 띄운다 | 바꾸면 모든 브라우저 구독을 다시 받아야 한다. 공개키가 개인키와 맞지 않으면 시작하지 않는다(§9) |
 | Solapi API 키·시크릿 | 1년(또는 계약 주기) | 새 키 발급(같은 허용 IP·권한) → `notify/solapi-api-key`·`notify/solapi-api-secret` 새 판 → 다시 띄움 → 발송 확인 → 옛 키 폐기 | 옛 키를 먼저 폐기하면 그 사이 문자가 재시도로 밀린다 |
-| Solapi 웹훅 비밀 | 1년 | Solapi 콘솔의 웹훅 비밀과 `notify/solapi-webhook-secret`을 같은 창에 바꾼다 | 두 값이 다른 동안 결과 웹훅이 서명 거절(403)되고 Solapi가 다시 보낸다 |
+| Solapi 웹훅 비밀 | 1년 | Solapi 콘솔의 웹훅 비밀(원래 비밀)과 `notify/solapi-webhook-secret`(그 `SHA1(secret)` hex)을 같은 창에 바꾼다 | 두 값이 다른 동안 결과 웹훅이 서명 거절(403)되고 Solapi가 다시 보낸다 |
 | 수신 거부 토큰 키 | 1년 [가정] | `notify/optout-key` 새 판 → 다시 띄움 | 지금 코드는 옛 키로 확인하지 않아, 바꾸면 이미 보낸 메일의 수신 거부 링크가 끊긴다(ADR-0420 남는 것 ③). 노출이 의심될 때만 바로 바꾼다 |
 | Web Push Topic 키 | 1년 [가정] | `notify/topic-key` 새 판 → 다시 띄움 | 그 순간 보내는 중인 알림만 옛 알림을 대신하지 못한다 |
 | SES 발송 권한(IAM 역할) | 1년 검토 | 정적 키가 없으므로 교체할 값이 없다. 신뢰 정책·권한을 Terraform(`infra/modules/notify-ses`)으로 검토한다 | 노출이 의심되면 역할 세션을 끊고 정책을 고친다 |
