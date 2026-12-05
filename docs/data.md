@@ -2839,8 +2839,8 @@ erDiagram
     }
     decision_record {
         uuid id PK
-        uuid event_id "계기가 된 회차(core 논리 DB라 외래키 없음)"
-        text trigger_rule "걸린 결정 규칙(docs/planning/01 §3.2)"
+        uuid event_id "계기가 된 회차(core 논리 DB라 외래키 없음). 목록 keyset 색인 (event_id, decided_at DESC, id DESC)"
+        text trigger_rule "걸린 결정 규칙(docs/planning/01 §3.2). 리포트 규칙 판정 연결 색인 (event_id, trigger_stage, trigger_rule, decided_at DESC)"
         text trigger_stage "R0|R1|R2|R3"
         text kind "OPERATING_DEFAULT|PRODUCT|SALES_POLICY|BOT_POLICY|PARTNER_RECOMMENDATION|TARGET"
         text summary "분석 요약, 개인정보 금지"
@@ -2850,10 +2850,11 @@ erDiagram
         text revert_condition
         text ref "ADR·POL 번호나 설정 변경 ID"
         text partner_response "ACCEPTED|DECLINED|NONE"
-        text status "AWAITING_CHECK|CHECKED|WITHDRAWN"
-        text check_result "MET|NOT_MET|INCONCLUSIVE"
+        text status "AWAITING_CHECK|CHECKED|WITHDRAWN. 확인 대기 조회 색인 (event_id, status, decided_at)"
+        text check_result "MET|NOT_MET|INCONCLUSIVE. AWAITING_CHECK이면 NULL, CHECKED이면 필수, WITHDRAWN이면 도메인이 비운다(0061 CHECK는 WITHDRAWN의 값 유무를 가리지 않는다)"
         uuid decided_by "identity 논리 DB라 외래키 없음"
-        timestamptz decided_at
+        timestamptz decided_at "목록 정렬·커서는 decided_at DESC, id DESC keyset이고 밀리초 정밀도다"
+        int version "판. 1부터 시작해 고칠 때마다 1 오른다. 강한 ETag와 PATCH의 If-Match가 이 값이다(guidelines §12)"
     }
     demand_forecast {
         uuid id PK

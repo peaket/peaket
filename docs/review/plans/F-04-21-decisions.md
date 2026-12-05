@@ -518,6 +518,7 @@ export function withDecisionIds(
 | plan | opencode-f0421-dec-plan | deepseek-v4.1-flash | 2026-12-06T01:05+09:00 | 2026-12-06T01:45+09:00 |
 | test | opencode-f0421-dec-test | deepseek-v4.1-flash | 2026-12-06T01:45+09:00 | 2026-12-06T02:00+09:00 |
 | review | opencode-f0421-dec-review | deepseek-v4.1-flash | 2026-12-06T02:01+09:00 | 2026-12-06T02:06+09:00 |
+| impl | opencode-f0421-dec-impl | deepseek-v4.1-flash | 2026-12-06T02:07+09:00 | 2026-12-06T03:00+09:00 |
 
 - 시각은 계획 시점의 예정이고 실제 작업 시각과 분 단위에서 다를 수 있다. 기록 담당은 실제 시각으로 표를 고친다.
 - B등급이라 `review` 줄은 시험 리뷰다. 구현 담당은 고정된 시험을 고치지 못하고, 시험이 정본과 어긋나 보이면 `시험 이의`로 멈춘다(`docs/architecture.md` §8.6 3).

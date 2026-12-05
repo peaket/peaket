@@ -14184,10 +14184,22 @@ export type listOpsDecisionsResponse200 = {
   status: 200
 }
 
+export type listOpsDecisionsResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type listOpsDecisionsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
 export type listOpsDecisionsResponseSuccess = (listOpsDecisionsResponse200) & {
   headers: Headers;
 };
-;
+export type listOpsDecisionsResponseError = (listOpsDecisionsResponse400 | listOpsDecisionsResponse403) & {
+  headers: Headers;
+};
 
 export const getListOpsDecisionsUrl = (params?: ListOpsDecisionsParams,) => {
   const normalizedParams = new URLSearchParams();
@@ -14205,7 +14217,7 @@ export const getListOpsDecisionsUrl = (params?: ListOpsDecisionsParams,) => {
 }
 
 /**
- * FR-068, POL-040. viewer 이상
+ * FR-068, POL-040. viewer 이상. 정렬은 decidedAt 내림차순, 같은 시각이면 decisionId 내림차순 keyset이다(guidelines §3, §12)
  * @summary 결정 기록 목록(회차·상태 필터)
  */
 export const listOpsDecisions = async (params?: ListOpsDecisionsParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsDecisionsResponseSuccess> => {
@@ -14230,7 +14242,7 @@ export const getListOpsDecisionsQueryKey = (params?: ListOpsDecisionsParams,) =>
     }
 
 
-export const getListOpsDecisionsQueryOptions = <TData = Awaited<ReturnType<typeof listOpsDecisions>>, TError = ErrorType<unknown>>(params?: ListOpsDecisionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsDecisions>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+export const getListOpsDecisionsQueryOptions = <TData = Awaited<ReturnType<typeof listOpsDecisions>>, TError = ErrorType<ProblemResponse>>(params?: ListOpsDecisionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsDecisions>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -14249,10 +14261,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListOpsDecisionsQueryResult = NonNullable<Awaited<ReturnType<typeof listOpsDecisions>>>
-export type ListOpsDecisionsQueryError = ErrorType<unknown>
+export type ListOpsDecisionsQueryError = ErrorType<ProblemResponse>
 
 
-export function useListOpsDecisions<TData = Awaited<ReturnType<typeof listOpsDecisions>>, TError = ErrorType<unknown>>(
+export function useListOpsDecisions<TData = Awaited<ReturnType<typeof listOpsDecisions>>, TError = ErrorType<ProblemResponse>>(
  params: undefined |  ListOpsDecisionsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsDecisions>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listOpsDecisions>>,
@@ -14262,7 +14274,7 @@ export function useListOpsDecisions<TData = Awaited<ReturnType<typeof listOpsDec
       >, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListOpsDecisions<TData = Awaited<ReturnType<typeof listOpsDecisions>>, TError = ErrorType<unknown>>(
+export function useListOpsDecisions<TData = Awaited<ReturnType<typeof listOpsDecisions>>, TError = ErrorType<ProblemResponse>>(
  params?: ListOpsDecisionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsDecisions>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listOpsDecisions>>,
@@ -14272,7 +14284,7 @@ export function useListOpsDecisions<TData = Awaited<ReturnType<typeof listOpsDec
       >, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListOpsDecisions<TData = Awaited<ReturnType<typeof listOpsDecisions>>, TError = ErrorType<unknown>>(
+export function useListOpsDecisions<TData = Awaited<ReturnType<typeof listOpsDecisions>>, TError = ErrorType<ProblemResponse>>(
  params?: ListOpsDecisionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsDecisions>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -14280,7 +14292,7 @@ export function useListOpsDecisions<TData = Awaited<ReturnType<typeof listOpsDec
  * @summary 결정 기록 목록(회차·상태 필터)
  */
 
-export function useListOpsDecisions<TData = Awaited<ReturnType<typeof listOpsDecisions>>, TError = ErrorType<unknown>>(
+export function useListOpsDecisions<TData = Awaited<ReturnType<typeof listOpsDecisions>>, TError = ErrorType<ProblemResponse>>(
  params?: ListOpsDecisionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsDecisions>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -14302,6 +14314,11 @@ export type createOpsDecisionResponse201 = {
   status: 201
 }
 
+export type createOpsDecisionResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
 export type createOpsDecisionResponse403 = {
   data: ProblemResponse
   status: 403
@@ -14312,10 +14329,20 @@ export type createOpsDecisionResponse409 = {
   status: 409
 }
 
+export type createOpsDecisionResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type createOpsDecisionResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
 export type createOpsDecisionResponseSuccess = (createOpsDecisionResponse201) & {
   headers: Headers;
 };
-export type createOpsDecisionResponseError = (createOpsDecisionResponse403 | createOpsDecisionResponse409) & {
+export type createOpsDecisionResponseError = (createOpsDecisionResponse400 | createOpsDecisionResponse403 | createOpsDecisionResponse409 | createOpsDecisionResponse422 | createOpsDecisionResponse503) & {
   headers: Headers;
 };
 
@@ -14328,10 +14355,10 @@ export const getCreateOpsDecisionUrl = () => {
 }
 
 /**
- * FR-068, POL-040. commander만. 계기 지표가 '판정 보류'면 409 TRIGGER_DEFERRED
+ * FR-068, POL-040. commander만. 계기 지표가 '판정 보류'면 409 trigger-deferred다. Idempotency-Key가 같은 재시도는 처음 결과를 201로 돌려준다(guidelines §4).
  * @summary 결정 기록 작성
  */
-export const createOpsDecision = async (decisionRecordInput?: DecisionRecordInput, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsDecisionResponseSuccess> => {
+export const createOpsDecision = async (decisionRecordInput: DecisionRecordInput, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsDecisionResponseSuccess> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -14390,9 +14417,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type CreateOpsDecisionMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsDecision>>>
-    export type CreateOpsDecisionMutationBody = BodyType<DecisionRecordInput> | undefined
+    export type CreateOpsDecisionMutationBody = BodyType<DecisionRecordInput>
     export type CreateOpsDecisionMutationError = ErrorType<ProblemResponse>
-    export type CreateOpsDecisionMutationVariables = {data?: BodyType<DecisionRecordInput>}
+    export type CreateOpsDecisionMutationVariables = {data: BodyType<DecisionRecordInput>}
 
     /**
  * @summary 결정 기록 작성
@@ -14407,14 +14434,152 @@ export const useCreateOpsDecision = <TError = ErrorType<ProblemResponse>,
       > => {
       return useMutation(getCreateOpsDecisionMutationOptions(options), queryClient);
     }
-    export type updateOpsDecisionResponse200 = {
+    export type getOpsDecisionResponse200 = {
   data: DecisionRecord
   status: 200
+}
+
+export type getOpsDecisionResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getOpsDecisionResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getOpsDecisionResponseSuccess = (getOpsDecisionResponse200) & {
+  headers: Headers;
+};
+export type getOpsDecisionResponseError = (getOpsDecisionResponse403 | getOpsDecisionResponse404) & {
+  headers: Headers;
+};
+
+export const getGetOpsDecisionUrl = (decisionId: string,) => {
+
+
+
+
+  return `/v1/ops/decisions/${encodeURIComponent(String(decisionId))}`
+}
+
+/**
+ * FR-068, POL-040. viewer 이상. 응답의 강한 ETag는 판(version)이고 PATCH의 If-Match가 그 값을 쓴다(guidelines §12). Cache-Control: no-store
+ * @summary 결정 기록 단건(판 포함)
+ */
+export const getOpsDecision = async (decisionId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsDecisionResponseSuccess> => {
+
+  return orvalFetch<getOpsDecisionResponseSuccess>(getGetOpsDecisionUrl(decisionId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetOpsDecisionQueryKey = (decisionId: string,) => {
+    return [
+    `/v1/ops/decisions/${decisionId}`
+    ] as const;
+    }
+
+
+export const getGetOpsDecisionQueryOptions = <TData = Awaited<ReturnType<typeof getOpsDecision>>, TError = ErrorType<ProblemResponse>>(decisionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsDecision>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetOpsDecisionQueryKey(decisionId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getOpsDecision>>> = ({ signal }) => getOpsDecision(decisionId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: decisionId !== null && decisionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOpsDecision>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetOpsDecisionQueryResult = NonNullable<Awaited<ReturnType<typeof getOpsDecision>>>
+export type GetOpsDecisionQueryError = ErrorType<ProblemResponse>
+
+
+export function useGetOpsDecision<TData = Awaited<ReturnType<typeof getOpsDecision>>, TError = ErrorType<ProblemResponse>>(
+ decisionId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsDecision>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOpsDecision>>,
+          TError,
+          Awaited<ReturnType<typeof getOpsDecision>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetOpsDecision<TData = Awaited<ReturnType<typeof getOpsDecision>>, TError = ErrorType<ProblemResponse>>(
+ decisionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsDecision>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOpsDecision>>,
+          TError,
+          Awaited<ReturnType<typeof getOpsDecision>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetOpsDecision<TData = Awaited<ReturnType<typeof getOpsDecision>>, TError = ErrorType<ProblemResponse>>(
+ decisionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsDecision>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary 결정 기록 단건(판 포함)
+ */
+
+export function useGetOpsDecision<TData = Awaited<ReturnType<typeof getOpsDecision>>, TError = ErrorType<ProblemResponse>>(
+ decisionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsDecision>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetOpsDecisionQueryOptions(decisionId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type updateOpsDecisionResponse200 = {
+  data: DecisionRecord
+  status: 200
+}
+
+export type updateOpsDecisionResponse400 = {
+  data: ProblemResponse
+  status: 400
 }
 
 export type updateOpsDecisionResponse403 = {
   data: ProblemResponse
   status: 403
+}
+
+export type updateOpsDecisionResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type updateOpsDecisionResponse409 = {
+  data: ProblemResponse
+  status: 409
 }
 
 export type updateOpsDecisionResponse412 = {
@@ -14430,7 +14595,7 @@ export type updateOpsDecisionResponse428 = {
 export type updateOpsDecisionResponseSuccess = (updateOpsDecisionResponse200) & {
   headers: Headers;
 };
-export type updateOpsDecisionResponseError = (updateOpsDecisionResponse403 | updateOpsDecisionResponse412 | updateOpsDecisionResponse428) & {
+export type updateOpsDecisionResponseError = (updateOpsDecisionResponse400 | updateOpsDecisionResponse403 | updateOpsDecisionResponse404 | updateOpsDecisionResponse409 | updateOpsDecisionResponse412 | updateOpsDecisionResponse428) & {
   headers: Headers;
 };
 
@@ -14443,11 +14608,11 @@ export const getUpdateOpsDecisionUrl = (decisionId: string,) => {
 }
 
 /**
- * FR-068, POL-040. commander만. 바꿀 수 있는 필드는 checkResult, partnerResponse, status(WITHDRAWN)뿐
+ * FR-068, POL-040. commander만. 바꿀 수 있는 필드는 checkResult, partnerResponse, status(WITHDRAWN)뿐이다. If-Match가 없거나 강한 태그 꼴이 아니면 428, 지금 판과 다르면 412다(guidelines §12).
  * @summary 결정 기록의 확인 결과 확정, 파트너 응답 기록, 철회
  */
 export const updateOpsDecision = async (decisionId: string,
-    updateOpsDecisionBody?: UpdateOpsDecisionBody, options?: Parameters<typeof orvalFetch>[1]): Promise<updateOpsDecisionResponseSuccess> => {
+    updateOpsDecisionBody: UpdateOpsDecisionBody, options?: Parameters<typeof orvalFetch>[1]): Promise<updateOpsDecisionResponseSuccess> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -14506,9 +14671,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type UpdateOpsDecisionMutationResult = NonNullable<Awaited<ReturnType<typeof updateOpsDecision>>>
-    export type UpdateOpsDecisionMutationBody = BodyType<UpdateOpsDecisionBody> | undefined
+    export type UpdateOpsDecisionMutationBody = BodyType<UpdateOpsDecisionBody>
     export type UpdateOpsDecisionMutationError = ErrorType<ProblemResponse>
-    export type UpdateOpsDecisionMutationVariables = {decisionId: string;data?: BodyType<UpdateOpsDecisionBody>}
+    export type UpdateOpsDecisionMutationVariables = {decisionId: string;data: BodyType<UpdateOpsDecisionBody>}
 
     /**
  * @summary 결정 기록의 확인 결과 확정, 파트너 응답 기록, 철회

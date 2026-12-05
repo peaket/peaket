@@ -11,7 +11,10 @@
  */
 
 export type DecisionRecordInputExpectedEffect = {
-  metric?: string;
-  target?: string;
-  checkAfterEvents?: number;
+  /** @minLength 1 */
+  metric: string;
+  /** @minLength 1 */
+  target: string;
+  /** @minimum 1 */
+  checkAfterEvents: number;
 };

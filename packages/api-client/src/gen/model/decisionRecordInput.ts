@@ -15,22 +15,32 @@ import type { DecisionRecordInputKind } from './decisionRecordInputKind';
 import type { DecisionRecordInputTriggerStage } from './decisionRecordInputTriggerStage';
 
 /**
- * DecisionRecord의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(DecisionRecord)와 같고 응답은 DecisionRecord(열림)다(guidelines §1 '요청은 닫고 응답은 연다', BAS-040). 서버가 채우는 칸(decisionId·status·decidedBy·decidedAt)과 나중에 PATCH로 고치는 칸(checkResult·partnerResponse)은 받지 않는다.
+ * DecisionRecord의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(DecisionRecord)와 같고 응답은 DecisionRecord(열림)다(guidelines §1 '요청은 닫고 응답은 연다', BAS-040). 서버가 채우는 칸(decisionId·status·decidedBy·decidedAt·version)과 나중에 PATCH로 고치는 칸(checkResult·partnerResponse)은 받지 않는다.
  */
 export interface DecisionRecordInput {
-  eventId?: string;
-  triggerRule?: string;
+  eventId: string;
+  /** @minLength 1 */
+  triggerRule: string;
   /** 결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record) */
-  triggerStage?: DecisionRecordInputTriggerStage;
-  kind?: DecisionRecordInputKind;
-  /** @maxLength 4000 */
-  summary?: string;
-  /** @maxLength 4000 */
-  decision?: string;
-  evidenceStrength?: DecisionRecordInputEvidenceStrength;
-  expectedEffect?: DecisionRecordInputExpectedEffect;
-  /** @maxLength 4000 */
-  revertCondition?: string;
+  triggerStage: DecisionRecordInputTriggerStage;
+  kind: DecisionRecordInputKind;
+  /**
+     * @minLength 1
+     * @maxLength 4000
+     */
+  summary: string;
+  /**
+     * @minLength 1
+     * @maxLength 4000
+     */
+  decision: string;
+  evidenceStrength: DecisionRecordInputEvidenceStrength;
+  expectedEffect: DecisionRecordInputExpectedEffect;
+  /**
+     * @minLength 1
+     * @maxLength 4000
+     */
+  revertCondition: string;
   /** ADR·POL 번호나 설정 변경 ID */
   ref?: string;
 }

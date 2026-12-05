@@ -15,7 +15,7 @@ export const listOpsDecisionsParamsLimitMax = 100;
 
 
 export const ListOpsDecisionsParams = zod.object({
-  "eventId": zod.string().optional(),
+  "eventId": zod.uuid().optional(),
   "status": zod.enum(['AWAITING_CHECK', 'CHECKED', 'WITHDRAWN']).optional(),
   "checkResult": zod.enum(['MET', 'NOT_MET', 'INCONCLUSIVE']).optional(),
   "cursor": zod.string().optional(),

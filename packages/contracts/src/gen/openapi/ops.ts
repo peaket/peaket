@@ -5286,7 +5286,7 @@ export const GetOpsEventReportResponse = zod.object({
 }).describe('공연 리포트(지표 뷰와 회차 요약·규칙 판정만 읽어 만든다, ADR-0052). 가명 값·개인 단위 행 없음')
 
 /**
- * FR-068, POL-040. viewer 이상
+ * FR-068, POL-040. viewer 이상. 정렬은 decidedAt 내림차순, 같은 시각이면 decisionId 내림차순 keyset이다(guidelines §3, §12)
  * @summary 결정 기록 목록(회차·상태 필터)
  */
 export const listOpsDecisionsQueryLimitMax = 100;
@@ -5294,7 +5294,7 @@ export const listOpsDecisionsQueryLimitMax = 100;
 
 
 export const ListOpsDecisionsQueryParams = zod.object({
-  "eventId": zod.string().optional(),
+  "eventId": zod.uuid().optional(),
   "status": zod.enum(['AWAITING_CHECK', 'CHECKED', 'WITHDRAWN']).optional(),
   "checkResult": zod.enum(['MET', 'NOT_MET', 'INCONCLUSIVE']).optional(),
   "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
@@ -5309,64 +5309,70 @@ export const listOpsDecisionsResponseItemsItemRevertConditionMax = 4000;
 
 
 
+
 export const ListOpsDecisionsResponse = zod.object({
   "items": zod.array(zod.object({
-  "decisionId": zod.string().optional(),
-  "eventId": zod.string().optional(),
-  "triggerRule": zod.string().optional(),
-  "triggerStage": zod.enum(['R0', 'R1', 'R2', 'R3']).optional().describe('결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)'),
-  "kind": zod.enum(['OPERATING_DEFAULT', 'PRODUCT', 'SALES_POLICY', 'BOT_POLICY', 'PARTNER_RECOMMENDATION', 'TARGET']).optional(),
-  "summary": zod.string().max(listOpsDecisionsResponseItemsItemSummaryMax).optional(),
-  "decision": zod.string().max(listOpsDecisionsResponseItemsItemDecisionMax).optional(),
-  "evidenceStrength": zod.enum(['WEAK', 'MEDIUM', 'STRONG']).optional(),
+  "decisionId": zod.string(),
+  "eventId": zod.string(),
+  "triggerRule": zod.string(),
+  "triggerStage": zod.enum(['R0', 'R1', 'R2', 'R3']).describe('결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)'),
+  "kind": zod.enum(['OPERATING_DEFAULT', 'PRODUCT', 'SALES_POLICY', 'BOT_POLICY', 'PARTNER_RECOMMENDATION', 'TARGET']),
+  "summary": zod.string().max(listOpsDecisionsResponseItemsItemSummaryMax),
+  "decision": zod.string().max(listOpsDecisionsResponseItemsItemDecisionMax),
+  "evidenceStrength": zod.enum(['WEAK', 'MEDIUM', 'STRONG']),
   "expectedEffect": zod.object({
-  "metric": zod.string().optional(),
-  "target": zod.string().optional(),
-  "checkAfterEvents": zod.int().optional()
-}).optional(),
-  "revertCondition": zod.string().max(listOpsDecisionsResponseItemsItemRevertConditionMax).optional(),
+  "metric": zod.string(),
+  "target": zod.string(),
+  "checkAfterEvents": zod.int()
+}),
+  "revertCondition": zod.string().max(listOpsDecisionsResponseItemsItemRevertConditionMax),
   "ref": zod.string().optional().describe('ADR·POL 번호나 설정 변경 ID'),
-  "partnerResponse": zod.enum(['ACCEPTED', 'DECLINED', 'NONE']).optional(),
-  "status": zod.enum(['AWAITING_CHECK', 'CHECKED', 'WITHDRAWN']).optional(),
+  "partnerResponse": zod.enum(['ACCEPTED', 'DECLINED', 'NONE']),
+  "status": zod.enum(['AWAITING_CHECK', 'CHECKED', 'WITHDRAWN']),
   "checkResult": zod.enum(['MET', 'NOT_MET', 'INCONCLUSIVE']).optional(),
-  "decidedBy": zod.string().optional(),
-  "decidedAt": zod.iso.datetime({"offset":true}).optional()
+  "decidedBy": zod.string(),
+  "decidedAt": zod.iso.datetime({"offset":true}),
+  "version": zod.int().min(1).describe('판. 1부터 시작하고 고칠 때마다 1 오른다. 강한 ETag와 If-Match가 이 값을 쓴다')
 }).describe('결정 기록(POL-040, docs/data.md decision_record)')).optional(),
   "nextCursor": zod.string().nullish()
 })
 
 /**
- * FR-068, POL-040. commander만. 계기 지표가 '판정 보류'면 409 TRIGGER_DEFERRED
+ * FR-068, POL-040. commander만. 계기 지표가 '판정 보류'면 409 trigger-deferred다. Idempotency-Key가 같은 재시도는 처음 결과를 201로 돌려준다(guidelines §4).
  * @summary 결정 기록 작성
  */
 export const CreateOpsDecisionHeader = zod.object({
   "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
 })
 
+
 export const createOpsDecisionBodySummaryMax = 4000;
 
 export const createOpsDecisionBodyDecisionMax = 4000;
+
+
+
 
 export const createOpsDecisionBodyRevertConditionMax = 4000;
 
 
 
 export const CreateOpsDecisionBody = zod.object({
-  "eventId": zod.string().optional(),
-  "triggerRule": zod.string().optional(),
-  "triggerStage": zod.enum(['R0', 'R1', 'R2', 'R3']).optional().describe('결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)'),
-  "kind": zod.enum(['OPERATING_DEFAULT', 'PRODUCT', 'SALES_POLICY', 'BOT_POLICY', 'PARTNER_RECOMMENDATION', 'TARGET']).optional(),
-  "summary": zod.string().max(createOpsDecisionBodySummaryMax).optional(),
-  "decision": zod.string().max(createOpsDecisionBodyDecisionMax).optional(),
-  "evidenceStrength": zod.enum(['WEAK', 'MEDIUM', 'STRONG']).optional(),
+  "eventId": zod.string(),
+  "triggerRule": zod.string().min(1),
+  "triggerStage": zod.enum(['R0', 'R1', 'R2', 'R3']).describe('결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)'),
+  "kind": zod.enum(['OPERATING_DEFAULT', 'PRODUCT', 'SALES_POLICY', 'BOT_POLICY', 'PARTNER_RECOMMENDATION', 'TARGET']),
+  "summary": zod.string().min(1).max(createOpsDecisionBodySummaryMax),
+  "decision": zod.string().min(1).max(createOpsDecisionBodyDecisionMax),
+  "evidenceStrength": zod.enum(['WEAK', 'MEDIUM', 'STRONG']),
   "expectedEffect": zod.object({
-  "metric": zod.string().optional(),
-  "target": zod.string().optional(),
-  "checkAfterEvents": zod.int().optional()
-}).strict().optional(),
-  "revertCondition": zod.string().max(createOpsDecisionBodyRevertConditionMax).optional(),
+  "metric": zod.string().min(1),
+  "target": zod.string().min(1),
+  "checkAfterEvents": zod.int().min(1)
+}).strict(),
+  "revertCondition": zod.string().min(1).max(createOpsDecisionBodyRevertConditionMax),
   "ref": zod.string().optional().describe('ADR·POL 번호나 설정 변경 ID')
-}).strict().describe('DecisionRecord의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(DecisionRecord)와 같고 응답은 DecisionRecord(열림)다(guidelines §1 \'요청은 닫고 응답은 연다\', BAS-040). 서버가 채우는 칸(decisionId·status·decidedBy·decidedAt)과 나중에 PATCH로 고치는 칸(checkResult·partnerResponse)은 받지 않는다.')
+}).strict().describe('DecisionRecord의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(DecisionRecord)와 같고 응답은 DecisionRecord(열림)다(guidelines §1 \'요청은 닫고 응답은 연다\', BAS-040). 서버가 채우는 칸(decisionId·status·decidedBy·decidedAt·version)과 나중에 PATCH로 고치는 칸(checkResult·partnerResponse)은 받지 않는다.')
 
 export const createOpsDecisionResponseSummaryMax = 4000;
 
@@ -5376,31 +5382,74 @@ export const createOpsDecisionResponseRevertConditionMax = 4000;
 
 
 
+
 export const CreateOpsDecisionResponse = zod.object({
-  "decisionId": zod.string().optional(),
-  "eventId": zod.string().optional(),
-  "triggerRule": zod.string().optional(),
-  "triggerStage": zod.enum(['R0', 'R1', 'R2', 'R3']).optional().describe('결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)'),
-  "kind": zod.enum(['OPERATING_DEFAULT', 'PRODUCT', 'SALES_POLICY', 'BOT_POLICY', 'PARTNER_RECOMMENDATION', 'TARGET']).optional(),
-  "summary": zod.string().max(createOpsDecisionResponseSummaryMax).optional(),
-  "decision": zod.string().max(createOpsDecisionResponseDecisionMax).optional(),
-  "evidenceStrength": zod.enum(['WEAK', 'MEDIUM', 'STRONG']).optional(),
+  "decisionId": zod.string(),
+  "eventId": zod.string(),
+  "triggerRule": zod.string(),
+  "triggerStage": zod.enum(['R0', 'R1', 'R2', 'R3']).describe('결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)'),
+  "kind": zod.enum(['OPERATING_DEFAULT', 'PRODUCT', 'SALES_POLICY', 'BOT_POLICY', 'PARTNER_RECOMMENDATION', 'TARGET']),
+  "summary": zod.string().max(createOpsDecisionResponseSummaryMax),
+  "decision": zod.string().max(createOpsDecisionResponseDecisionMax),
+  "evidenceStrength": zod.enum(['WEAK', 'MEDIUM', 'STRONG']),
   "expectedEffect": zod.object({
-  "metric": zod.string().optional(),
-  "target": zod.string().optional(),
-  "checkAfterEvents": zod.int().optional()
-}).optional(),
-  "revertCondition": zod.string().max(createOpsDecisionResponseRevertConditionMax).optional(),
+  "metric": zod.string(),
+  "target": zod.string(),
+  "checkAfterEvents": zod.int()
+}),
+  "revertCondition": zod.string().max(createOpsDecisionResponseRevertConditionMax),
   "ref": zod.string().optional().describe('ADR·POL 번호나 설정 변경 ID'),
-  "partnerResponse": zod.enum(['ACCEPTED', 'DECLINED', 'NONE']).optional(),
-  "status": zod.enum(['AWAITING_CHECK', 'CHECKED', 'WITHDRAWN']).optional(),
+  "partnerResponse": zod.enum(['ACCEPTED', 'DECLINED', 'NONE']),
+  "status": zod.enum(['AWAITING_CHECK', 'CHECKED', 'WITHDRAWN']),
   "checkResult": zod.enum(['MET', 'NOT_MET', 'INCONCLUSIVE']).optional(),
-  "decidedBy": zod.string().optional(),
-  "decidedAt": zod.iso.datetime({"offset":true}).optional()
+  "decidedBy": zod.string(),
+  "decidedAt": zod.iso.datetime({"offset":true}),
+  "version": zod.int().min(1).describe('판. 1부터 시작하고 고칠 때마다 1 오른다. 강한 ETag와 If-Match가 이 값을 쓴다')
 }).describe('결정 기록(POL-040, docs/data.md decision_record)')
 
 /**
- * FR-068, POL-040. commander만. 바꿀 수 있는 필드는 checkResult, partnerResponse, status(WITHDRAWN)뿐
+ * FR-068, POL-040. viewer 이상. 응답의 강한 ETag는 판(version)이고 PATCH의 If-Match가 그 값을 쓴다(guidelines §12). Cache-Control: no-store
+ * @summary 결정 기록 단건(판 포함)
+ */
+export const GetOpsDecisionParams = zod.object({
+  "decisionId": zod.string()
+})
+
+export const getOpsDecisionResponseSummaryMax = 4000;
+
+export const getOpsDecisionResponseDecisionMax = 4000;
+
+export const getOpsDecisionResponseRevertConditionMax = 4000;
+
+
+
+
+export const GetOpsDecisionResponse = zod.object({
+  "decisionId": zod.string(),
+  "eventId": zod.string(),
+  "triggerRule": zod.string(),
+  "triggerStage": zod.enum(['R0', 'R1', 'R2', 'R3']).describe('결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)'),
+  "kind": zod.enum(['OPERATING_DEFAULT', 'PRODUCT', 'SALES_POLICY', 'BOT_POLICY', 'PARTNER_RECOMMENDATION', 'TARGET']),
+  "summary": zod.string().max(getOpsDecisionResponseSummaryMax),
+  "decision": zod.string().max(getOpsDecisionResponseDecisionMax),
+  "evidenceStrength": zod.enum(['WEAK', 'MEDIUM', 'STRONG']),
+  "expectedEffect": zod.object({
+  "metric": zod.string(),
+  "target": zod.string(),
+  "checkAfterEvents": zod.int()
+}),
+  "revertCondition": zod.string().max(getOpsDecisionResponseRevertConditionMax),
+  "ref": zod.string().optional().describe('ADR·POL 번호나 설정 변경 ID'),
+  "partnerResponse": zod.enum(['ACCEPTED', 'DECLINED', 'NONE']),
+  "status": zod.enum(['AWAITING_CHECK', 'CHECKED', 'WITHDRAWN']),
+  "checkResult": zod.enum(['MET', 'NOT_MET', 'INCONCLUSIVE']).optional(),
+  "decidedBy": zod.string(),
+  "decidedAt": zod.iso.datetime({"offset":true}),
+  "version": zod.int().min(1).describe('판. 1부터 시작하고 고칠 때마다 1 오른다. 강한 ETag와 If-Match가 이 값을 쓴다')
+}).describe('결정 기록(POL-040, docs/data.md decision_record)')
+
+/**
+ * FR-068, POL-040. commander만. 바꿀 수 있는 필드는 checkResult, partnerResponse, status(WITHDRAWN)뿐이다. If-Match가 없거나 강한 태그 꼴이 아니면 428, 지금 판과 다르면 412다(guidelines §12).
  * @summary 결정 기록의 확인 결과 확정, 파트너 응답 기록, 철회
  */
 export const UpdateOpsDecisionParams = zod.object({
@@ -5425,27 +5474,29 @@ export const updateOpsDecisionResponseRevertConditionMax = 4000;
 
 
 
+
 export const UpdateOpsDecisionResponse = zod.object({
-  "decisionId": zod.string().optional(),
-  "eventId": zod.string().optional(),
-  "triggerRule": zod.string().optional(),
-  "triggerStage": zod.enum(['R0', 'R1', 'R2', 'R3']).optional().describe('결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)'),
-  "kind": zod.enum(['OPERATING_DEFAULT', 'PRODUCT', 'SALES_POLICY', 'BOT_POLICY', 'PARTNER_RECOMMENDATION', 'TARGET']).optional(),
-  "summary": zod.string().max(updateOpsDecisionResponseSummaryMax).optional(),
-  "decision": zod.string().max(updateOpsDecisionResponseDecisionMax).optional(),
-  "evidenceStrength": zod.enum(['WEAK', 'MEDIUM', 'STRONG']).optional(),
+  "decisionId": zod.string(),
+  "eventId": zod.string(),
+  "triggerRule": zod.string(),
+  "triggerStage": zod.enum(['R0', 'R1', 'R2', 'R3']).describe('결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)'),
+  "kind": zod.enum(['OPERATING_DEFAULT', 'PRODUCT', 'SALES_POLICY', 'BOT_POLICY', 'PARTNER_RECOMMENDATION', 'TARGET']),
+  "summary": zod.string().max(updateOpsDecisionResponseSummaryMax),
+  "decision": zod.string().max(updateOpsDecisionResponseDecisionMax),
+  "evidenceStrength": zod.enum(['WEAK', 'MEDIUM', 'STRONG']),
   "expectedEffect": zod.object({
-  "metric": zod.string().optional(),
-  "target": zod.string().optional(),
-  "checkAfterEvents": zod.int().optional()
-}).optional(),
-  "revertCondition": zod.string().max(updateOpsDecisionResponseRevertConditionMax).optional(),
+  "metric": zod.string(),
+  "target": zod.string(),
+  "checkAfterEvents": zod.int()
+}),
+  "revertCondition": zod.string().max(updateOpsDecisionResponseRevertConditionMax),
   "ref": zod.string().optional().describe('ADR·POL 번호나 설정 변경 ID'),
-  "partnerResponse": zod.enum(['ACCEPTED', 'DECLINED', 'NONE']).optional(),
-  "status": zod.enum(['AWAITING_CHECK', 'CHECKED', 'WITHDRAWN']).optional(),
+  "partnerResponse": zod.enum(['ACCEPTED', 'DECLINED', 'NONE']),
+  "status": zod.enum(['AWAITING_CHECK', 'CHECKED', 'WITHDRAWN']),
   "checkResult": zod.enum(['MET', 'NOT_MET', 'INCONCLUSIVE']).optional(),
-  "decidedBy": zod.string().optional(),
-  "decidedAt": zod.iso.datetime({"offset":true}).optional()
+  "decidedBy": zod.string(),
+  "decidedAt": zod.iso.datetime({"offset":true}),
+  "version": zod.int().min(1).describe('판. 1부터 시작하고 고칠 때마다 1 오른다. 강한 ETag와 If-Match가 이 값을 쓴다')
 }).describe('결정 기록(POL-040, docs/data.md decision_record)')
 
 /**
