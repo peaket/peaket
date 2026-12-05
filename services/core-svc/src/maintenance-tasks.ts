@@ -2,7 +2,7 @@
 // 판매 자격 명단 파기(sale-eligibility-purge)와 사본 다시 넘기기(sale-eligibility-copy)다. 정비 역할 연결(PEAKET_MAINTENANCE_DATABASE_URL, 모든 테넌트)을 쓴다.
 // 그 로그인 사용자는 core_maintenance 역할(마이그레이션 0008)에 들어 있어야 한다(리뷰 S7).
 // 사본을 쓰는 쪽은 소유자 결정 대기라 사본 어댑터는 늘 실패하는 어댑터다(지표 sale_eligibility_copy_unwired_total, 일은 실패로 끝나 정비 실패 지표에도 남는다).
-import { type Clock, type Database, type MaintenanceTask, createPlatformLogger, dropMonthlyPartitions, ensureMonthlyPartitions, loadPlatformConfig } from '@peaket/platform';
+import { type Clock, type Database, type MaintenanceMetrics, type MaintenanceTask, createPlatformLogger, dropMonthlyPartitions, ensureMonthlyPartitions, loadPlatformConfig, monthlyPartitionsAhead } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import {
   DrizzleSaleConfigMaintenanceStore,
@@ -49,7 +49,7 @@ export function coreMaintenanceTasks(
   database: Database,
   clock: Clock,
   env: NodeJS.ProcessEnv = process.env,
-  o: { saleConfigStore?: SaleConfigStore; opsDatabase?: Database; saleOpen?: SaleOpen; saleConfigMetrics?: SaleConfigMetrics; pgAssignmentPublisher?: import('./modules/catalog/index.js').PgAssignmentPublisher; saleReopen?: import('./modules/catalog/index.js').SaleReopenPort; shop?: { database: Database; payments: MerchPayments; signals: ShopSignals }; kopis?: KopisWiring } = {},
+  o: { saleConfigStore?: SaleConfigStore; opsDatabase?: Database; saleOpen?: SaleOpen; saleConfigMetrics?: SaleConfigMetrics; pgAssignmentPublisher?: import('./modules/catalog/index.js').PgAssignmentPublisher; saleReopen?: import('./modules/catalog/index.js').SaleReopenPort; shop?: { database: Database; payments: MerchPayments; signals: ShopSignals }; kopis?: KopisWiring; maintenanceMetrics?: MaintenanceMetrics } = {},
 ): { tasks: MaintenanceTask[]; copy: UnwiredSaleEligibilityCopy; metrics: SaleEligibilityMetrics } {
   const config = loadPlatformConfig(env);
   const logger = createPlatformLogger({ service: 'core-svc', env: config.env, version: config.version, clock, level: config.logLevel });
@@ -81,8 +81,24 @@ export function coreMaintenanceTasks(
       : undefined;
   tasks.push(...reviewMaintenanceTasks(new DrizzleReviewStore(database), clock, imageObjects ? { images: { objects: imageObjects } } : {}));
   // BAT-455: notification_delivery 월 파티션(90일 보존, docs/data.md §2 '파티션 표 규칙'). 날짜를 박은 첫 파티션을 두지 않는다
+  // F-01-11-s2 OPS-140: ensure 뒤에 미리 만든 달 수를 재서 partitions_ahead{service,table}을 낸다. DDL 권한 없이 pg_class만 읽는다
   const deliverySpec = { table: 'notification_delivery', key: 'timestamptz' } as const;
-  tasks.push({ name: 'notification-delivery-partitions', when: 'daily', run: async () => void (await ensureMonthlyPartitions(database, clock, deliverySpec)) });
+  tasks.push({
+    name: 'notification-delivery-partitions',
+    when: 'daily',
+    run: async () => {
+      const labels = { service: o.maintenanceMetrics?.service ?? '', table: deliverySpec.table };
+      try {
+        const r = await ensureMonthlyPartitions(database, clock, deliverySpec);
+        o.maintenanceMetrics?.partitionsAhead.set(labels, await monthlyPartitionsAhead(database, clock, deliverySpec));
+        return r;
+      } catch (err) {
+        // 파티션이 모자란 채로 다음 날까지 조용히 지나가지 않게 0을 먼저 적고 원래 오류를 다시 던진다
+        o.maintenanceMetrics?.partitionsAhead.set(labels, 0);
+        throw err;
+      }
+    },
+  });
   tasks.push({
     name: 'notification-delivery-purge',
     when: 'window',

@@ -2,6 +2,7 @@
 // `payment-svc-outbox-relay` 배포(복제 2)의 Lease 리더 하나가 trade.payments Outbox 릴레이와 정비 일(공용 Outbox 파티션과 웹훅 수신 기록 지우기, BUILD_ORDER HOT-150)을 돈다. 이 단계의 리더 반복은 없다(승인 실행기가 사건을 낸다, PRF-181).
 // 연결(DB 둘·Kafka 생산자·Lease API)은 relay.ts가 만들어 넘기고 끝낸 뒤 닫는다. 시험(test-int)이 실제 의존성으로 그대로 부른다.
 import { type Clock, type Database, type DatabaseOptions, type LeaseApi, type OutboxPublisher, type OutboxRelayProcess, type OutboxRelayProcessOptions, platformMaintenanceTasks, startOutboxRelayProcess, systemClock } from '@peaket/platform';
+import { paymentRetentionTasks } from './maintenance-tasks.js';
 import { depositSecretHashDeleteTask, DrizzleReconciliation, reconSeenDeleteTask } from './modules/payment/adapters/db/drizzle-reconciliation.js';
 import { DrizzleConfirmJobs } from './modules/payment/adapters/db/drizzle-confirm-jobs.js';
 import { entryTrialsDeleteTask } from './modules/payment/adapters/db/drizzle-entry-pause.js';
@@ -91,9 +92,11 @@ export async function startPaymentRelay(o: PaymentRelayOptions): Promise<OutboxR
       }
       return [];
     },
-    // payment DB에 표가 있는 Outbox 파티션 일, 웹훅 수신 기록 지우기(정비 역할), 입금 해시·대사 작업 표·시험 재개 행 지우기와 일일 대사(서비스 역할, BUILD_ORDER HOT-150·HOT-153·PRF-202)가 돈다. 멱등 기록·보류 행·통계 스냅샷 표는 이 단계의 마이그레이션에 없어(payment §2 '만들지 않은 것') 돌리면 정비 시간마다 실패한다
-    maintenanceTasks: [
+    // payment DB에 표가 있는 Outbox 파티션 일, payment 보존 지우기(F-01-11 OPS-140), 웹훅 수신 기록 지우기(정비 역할), 입금 해시·대사 작업 표·시험 재개 행 지우기와 일일 대사(서비스 역할, BUILD_ORDER HOT-150·HOT-153·PRF-202)가 돈다. 멱등 기록·보류 행·통계 스냅샷 표는 이 단계의 마이그레이션에 없어(payment §2 '만들지 않은 것') 돌리면 정비 시간마다 실패한다
+    // 릴레이가 만든 MaintenanceMetrics를 보존 지우기에 넘기려고 목록 대신 공장을 쓴다(프로세스마다 한 번, 같은 지표 객체)
+    maintenanceTasks: (metrics) => [
       ...platformMaintenanceTasks(o.maintenanceDatabase, clock).filter((task) => task.name.startsWith('outbox-partitions-')),
+      ...paymentRetentionTasks(o.maintenanceDatabase, clock, metrics),
       webhookReceiptsDeleteTask(o.maintenanceDatabase, clock),
       depositSecretHashDeleteTask(o.serviceDatabase, clock),
       reconSeenDeleteTask(o.serviceDatabase, clock),
