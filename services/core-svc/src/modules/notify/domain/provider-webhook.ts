@@ -1,6 +1,6 @@
 // F-06-6 GAT-250 대행사 결과 웹훅의 순수 검증·분류. SNS 서명은 인증서를 비동기로 받아 확인한다.
 // 실제 인증서·대행사에 닿지 않는다(해석기 주입). 정본: docs/features/notify.md §4.4·§10·§11, 계획 §3.4.
-import { createHash, createHmac, createVerify, timingSafeEqual } from 'node:crypto';
+import { createHmac, createVerify, timingSafeEqual } from 'node:crypto';
 import type { ProviderStatus } from './fan-notify.js';
 
 export type ProviderEventKind = 'BOUNCE' | 'COMPLAINT' | 'DELIVERY' | 'SMS_DELIVERED' | 'SMS_FAILED';
@@ -192,8 +192,8 @@ export function verifyProviderWebhook(
   if (!Number.isSafeInteger(t) || Math.abs(o.nowMs - t * 1_000) > (o.toleranceMs ?? HMAC_TOLERANCE_MS)) bad('STALE', '웹훅 시각이 허용 범위 밖입니다');
   const v1 = parts.get('v1') ?? '';
   if (!/^[0-9a-f]{64}$/i.test(v1)) bad('MALFORMED', '웹훅 서명 모양이 올바르지 않습니다');
-  const key = createHash('sha1').update(o.secret, 'utf8').digest('hex');
-  const want = createHmac('sha256', key).update(`${tText}.`).update(input.rawBody).digest();
+  // o.secret은 비밀 넣는 절차에서 이미 SHA1(secret) hex로 바꿔 저장한 값이다(notify §4.9.3). 그대로 HMAC 키로 쓴다
+  const want = createHmac('sha256', o.secret).update(`${tText}.`).update(input.rawBody).digest();
   const got = Buffer.from(v1, 'hex');
   if (got.length !== want.length || !timingSafeEqual(got, want)) bad('SIGNATURE', '웹훅 서명이 맞지 않습니다');
 }

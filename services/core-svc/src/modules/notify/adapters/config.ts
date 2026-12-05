@@ -228,7 +228,7 @@ export function smsProviderConfigFromEnv(env: Record<string, string | undefined>
   if (!/^0\d{8,10}$/.test(senderNumber)) throw new Error(`${SOLAPI_SENDER_ENV}는 숫자만 남긴 국내 발신번호여야 합니다: ${senderRaw}`);
   const ratePerSec = rateOf(env, SMS_RATE_ENV);
   const webhookSecret = required(env, SMS_WEBHOOK_SECRET_ENV, 'Solapi 결과 웹훅 비밀');
-  if (Buffer.from(webhookSecret, 'base64url').length < 32) throw new Error(`${SMS_WEBHOOK_SECRET_ENV}는 base64url 32바이트 이상이어야 합니다`);
+  if (!/^[0-9a-f]{40}$/.test(webhookSecret)) throw new Error(`${SMS_WEBHOOK_SECRET_ENV}는 원래 비밀이 아니라 SHA1(secret) hex(소문자 40자)여야 합니다`);
 
   let alimtalk: SolapiAlimtalkConfig | null = null;
   if (alimtalkProvider === 'solapi') {
