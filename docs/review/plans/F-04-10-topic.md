@@ -124,18 +124,18 @@ Prometheus 경보 규칙은 식 결과의 라벨을 경보 라벨로 옮긴다. 
 
 ## 실패 확인
 
-시험 담당이 기준 트리(`34f83b34c` + 이 계획 커밋, 규칙 YAML은 아직 옛 모양)에서 다음을 돌려 `## 실패 확인` 절에 명령·시험 수·실패 수·까닭 한 줄을 적는다. 출력은 붙여 넣지 않는다.
+시험 담당 `opencode-f0410-topic-test`가 2026-12-05T21:40+09:00부터 기준 트리 `2a0b20002`(규칙 YAML은 아직 옛 모양)에서 돌린 결과다. 출력은 붙여 넣지 않는다.
 
-```bash
-node tools/ci/prom-rules.mjs test          # Docker 잠금 필요. V-T52 ⑬가 든 ops-100.test.yaml
-node --test tools/ci/alert-rules.test.mjs
-node --test tools/ci/alert-check.test.mjs
-```
+| 명령 | 결과 | 까닭 |
+| --- | --- | --- |
+| `node --test tools/ci/alert-rules.test.mjs` | 시험 8개: 통과 6·실패 2 | `inv_ingest_lag_high` 식이 아직 `max(inv_ingest_lag_seconds)`라 `max by (topic)` 조각 검사(계획 §5.1)와 `max by (topic)`·`$labels.topic` 단언이 실패했다. 예상한 두 실패다. |
+| `node --test tools/ci/alert-check.test.mjs` | 시험 12개: 통과 12·실패 0 | V-T54 ②에 더한 `by (topic)` 통과 사례와 `by (partition)` 막힘 사례가 모두 통과했다. 계획 커밋이 `docs/observability.md` §8에 `topic`을 더해 둔 덕분이며, 계획 §5.1대로 이 파일은 이 묶음의 빨간 시험이 아니다. |
+| `node tools/ci/alert-check.mjs` | 끝 코드 0, 규칙 파일 15개(묶음 28개·경보 90개)·규칙 시험 파일 10개 통과 | 옛 규칙에는 `by` 절이 없어 새 허용 라벨 검사에 걸리지 않는다. |
+| `python -I -X utf8 tools/doc-check/check_all.py` | 오류 0·경고 13, 통과 | 경고는 이 묶음 밖(예정 문서·openapi 응답 설명·mermaid 생략)이다. |
+| `node tools/ci/prom-rules.mjs test` | 돌리지 못함 | Docker 데몬이 없다(`docker info`가 `npipe:////./pipe/dockerDesktopLinuxEngine` 연결 실패). `PEAKET_PROMTOOL`도 없고 `promtool`도 PATH에 없다. 이 역할에서는 Docker·kind·k6를 돌리지 않는다. |
 
-- `prom-rules.mjs test`: ⑬-1b·1c·1e·1f가 실패해야 한다. 옛 식은 토픽 라벨 없는 경보 하나를 내므로 `topic="…"` 기대 표본과 맞지 않는다. 1c는 경보 수(하나 대 둘)에서도 어긋난다. ⑬-1a·1d·⑬-2는 통과해야 한다.
-- `alert-rules.test.mjs`: V-T52 ⑪이 `max by (topic)` 조각·`by (topic)`·`$labels.topic`을 찾지 못해 실패해야 한다. 옛 시험의 '`by` 절이 있다' 단언은 이 계획의 시험 담당이 이미 뒤집었으므로, 옛 규칙에서는 새 단언이 실패한다.
-- `alert-check.test.mjs`: V-T54 ②의 `topic` 통과 사례는 이 계획 커밋이 §8에 `topic`을 더했으므로 기준 트리에서도 통과한다. `partition` 막힘 사례도 통과한다. 이 파일은 회귀 방지용이고, 이 묶음의 빨강은 위 두 시험이 만든다.
-- 실패가 예상과 다르면(예: ⑬-1b가 통과) 시험 담당은 구현을 고치지 말고 이 절에 적어 감독에게 알린다. 시험이 정본과 어긋나 보이면 아래 `## 시험 이의`에 적고 멈춘다.
+- V-T52 ⑬의 promtool 실행 확인은 남았다. 옛 식 `max(inv_ingest_lag_seconds)`는 `topic` 라벨 없는 경보 하나를 내므로 ⑬-1b·1e·1f는 기대 표본의 `topic="…"`과, ⑬-1c는 경보 수(하나 대 둘)에서 어긋나 실패할 것으로 본다. ⑬-1a·1d·⑬-2는 옛 식에서도 통과할 것으로 본다. Docker가 있는 곳에서 시험 리뷰나 구현 담당이 `node tools/ci/prom-rules.mjs test`로 이 실패를 먼저 확인해야 한다.
+- ⑬ YAML은 `yaml` 파서로 읽어 시험 묶음 9개(1a~1f와 ⑬-2 셋)가 모두 파싱되는 것까지만 확인했다. 예상 밖 실패는 없었고, 정본·계획과 어긋난 곳도 없어 `## 시험 이의`는 비워 둔다.
 
 ## 시험 이의
 
@@ -156,6 +156,7 @@ node --test tools/ci/alert-check.test.mjs
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | opencode-f0410-topic-plan | deepseek-v4.1-flash | 2026-12-05T21:30+09:00 | 2026-12-05T21:55+09:00 |
+| test | opencode-f0410-topic-test | deepseek-v4.1-flash | 2026-12-05T21:40+09:00 | 2026-12-05T21:55+09:00 |
 
 - 이 묶음의 역할은 plan·test·review·impl 넷이다(verify·record 없음). test·review·impl 담당은 자기 커밋에서 이 표에 자기 행을 더한다.
 - `Batch-Order: test-first`라 시험 커밋이 구현 커밋보다 앞이고, 시험 리뷰가 시험을 고정한 뒤 구현이 시작한다. 구현 담당은 시험 파일을 고치지 않는다.
