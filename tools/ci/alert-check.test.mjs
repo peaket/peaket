@@ -482,6 +482,21 @@ test('V-T54 ② [ASVS v5.0.0-14.2.3] 경보 라벨·주석 틀·묶기 이름에
     'pod·event_id·$value와 by (le, service)',
   );
 
+  // 통과: §8 허용 라벨에 더한 topic을 by (topic)과 $labels.topic에 쓰는 적재 지연 경보(ADR-0440)
+  assertPass(
+    add(alert('vt54_topic_by', 'max by (topic) (inv_ingest_lag_seconds) > 300', {
+        annotations: { summary: '토픽 {{ $labels.topic }}의 적재가 5분 넘게 밀렸다' },
+      }),
+    ),
+    'by (topic)과 $labels.topic',
+  );
+  // 막힘: 같은 식을 by (partition)으로 바꾸면 §8 허용 목록 밖이라 막는다(topic 하나만 열렸고 목록은 무제한이 아니다)
+  assertBlocked(add(alert('vt54_partition_by', 'max by (partition) (inv_ingest_lag_seconds) > 300')), SLO28D, {
+    name: 'vt54_partition_by',
+    has: ['partition'],
+    only: true,
+  });
+
   // 라벨 이름
   assertBlocked(add(alert('vt54_label_key', expr, { labels: { account_id: 'a1' } })), SLO28D, { name: 'vt54_label_key', has: ['account_id'], only: true });
   // 라벨 값의 $labels.<이름>
