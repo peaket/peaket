@@ -18,10 +18,10 @@ const SCRIPT = join(HERE, 'dashboards.mjs');
 const DASH = 'deploy/local/dashboards';
 const PROVIDERS = 'deploy/platform/observability/grafana/provisioning/dashboards.yaml';
 const DOC = 'docs/observability.md';
-/** 계획 §5의 자리: platform 폴더, 파일 이름 observability-pipeline, uid peaket-observability-pipeline, 행 제목 셋의 차례 */
+/** 계획 §5의 자리: platform 폴더, 파일 이름 observability-pipeline, uid peaket-observability-pipeline, 행 제목 넷의 차례 */
 const FILE = 'platform/observability-pipeline.json';
 const UID = 'peaket-observability-pipeline';
-const ROWS = ['증거 수집기', 'OTel 수집기', 'Loki'];
+const ROWS = ['증거 수집기', 'OTel 수집기', 'Loki', 'Alertmanager'];
 
 function cli(...args) {
   const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', cwd: REPO });
@@ -118,6 +118,42 @@ function checkPipeline(root) {
   const lk = exprs(rows.get('Loki'));
   for (const name of LOKI) assert.ok(lk.some((e) => metricPattern(name).test(e)), `Loki 행에 ${name}이 없다: ${lk.join(' | ')}`);
   assert.ok(lk.some((e) => /loki_discarded_samples_total/.test(e) && new RegExp(`by \\([^)]*\\b${lokiReasonLabel}\\b`).test(e)), `까닭별 거절이 없다: ${lk.join(' | ')}`);
+  // Alertmanager 행: docs/observability.md:454의 ALERTS 합성 시계열로 경보 상태·대기→발생 비율·대기만 하다 끝난 경보를 본다
+  const alert = rows.get('Alertmanager');
+  assert.ok(alert, 'Alertmanager 행이 없다');
+  assert.equal(alert.length, 3, `Alertmanager 행의 패널이 셋이 아니다: ${alert.length}`);
+  const alertPanels = new Map(alert.map((p) => [p.title, p]));
+  const state = alertPanels.get('경보 상태별 수');
+  assert.ok(state, `Alertmanager 행에 '경보 상태별 수' 패널이 없다: ${alert.map((p) => p.title).join(', ')}`);
+  assert.equal(state.type, 'timeseries');
+  assert.ok(
+    exprs([state]).some((e) => /\bALERTS\b/.test(e) && /sum by \(severity, alertstate\)/.test(e)),
+    `경보 상태별 수 식이 없다: ${exprs([state]).join(' | ')}`,
+  );
+  assert.equal(state.targets?.[0]?.legendFormat, '{{severity}} {{alertstate}}');
+  const ratio = alertPanels.get('대기→발생 비율');
+  assert.ok(ratio, `Alertmanager 행에 '대기→발생 비율' 패널이 없다: ${alert.map((p) => p.title).join(', ')}`);
+  assert.equal(ratio.type, 'stat');
+  assert.equal(ratio.fieldConfig?.defaults?.unit, 'percentunit');
+  const ratioExpr = exprs([ratio]).join(' ');
+  assert.match(ratioExpr, /max_over_time\(ALERTS\{alertstate="firing"\}\[\$__range\]\)/, `대기→발생 비율의 발생 경보 식이 없다: ${ratioExpr}`);
+  assert.match(ratioExpr, /alertstate=~"pending\|firing"/, `대기→발생 비율의 분모 식이 없다: ${ratioExpr}`);
+  assert.match(ratioExpr, /clamp_min\(/, `대기→발생 비율의 분모 0 보호가 없다: ${ratioExpr}`);
+  assert.match(ratioExpr, /or vector\(0\)/, `대기→발생 비율의 빈 분자·분모가 0으로 메워지지 않는다: ${ratioExpr}`);
+  const pendingOnly = alertPanels.get('대기만 하다 끝난 경보');
+  assert.ok(pendingOnly, `Alertmanager 행에 '대기만 하다 끝난 경보' 패널이 없다: ${alert.map((p) => p.title).join(', ')}`);
+  assert.equal(pendingOnly.type, 'table');
+  assert.equal(pendingOnly.targets?.[0]?.instant, true, '대기만 하다 끝난 경보는 instant 질의여야 한다');
+  const tableExpr = exprs([pendingOnly]).join(' ');
+  assert.match(tableExpr, /alertstate="pending"/, `대기만 하다 끝난 경보의 대기 식이 없다: ${tableExpr}`);
+  assert.match(tableExpr, /alertstate="firing"/, `대기만 하다 끝난 경보의 발생 식이 없다: ${tableExpr}`);
+  assert.match(tableExpr, /max_over_time/, `대기만 하다 끝난 경보가 창 전체를 보지 않는다: ${tableExpr}`);
+  assert.match(tableExpr, /\bunless\b/, `대기만 하다 끝난 경보가 발생한 경보를 걸러 내지 않는다: ${tableExpr}`);
+  assert.match(tableExpr, /count by \(alertname, severity\)/, `대기만 하다 끝난 경보가 경보 이름·심각도로 세지 않는다: ${tableExpr}`);
+  const alertExprs = exprs(alert).join('\n');
+  for (const token of ['ALERTS', 'alertstate="pending"', 'alertstate="firing"', 'max_over_time', 'unless', 'clamp_min']) {
+    assert.ok(alertExprs.includes(token), `Alertmanager 행 식에 ${token}이 없다: ${alertExprs}`);
+  }
   // 집계 창과 데이터 소스는 기존 생성기와 같다($__rate_interval, uid prometheus)
   const every = exprs([...rows.values()].flat());
   for (const e of every) if (/\b(rate|increase)\(/.test(e)) assert.match(e, /\[\$__rate_interval\]/, e);
@@ -125,7 +161,7 @@ function checkPipeline(root) {
   return all;
 }
 
-test('V-T50 ⑦ 관측 파이프라인 대시보드에 세 행의 패널이 있다', async () => {
+test('V-T50 ⑦ 관측 파이프라인 대시보드에 네 행의 패널이 있고 Alertmanager 행이 ALERTS로 경보 상태를 나눈다', async () => {
   const gen = generated();
   for (const root of [REPO, gen]) checkPipeline(root);
   assert.equal(readIn(gen, `${DASH}/${FILE}`), readIn(REPO, `${DASH}/${FILE}`));
@@ -153,4 +189,13 @@ test('V-T50 ⑦ 관측 파이프라인 대시보드에 세 행의 패널이 있�
   const e = cli('--check', '--root', edited);
   assert.equal(e.status, 1, e.out);
   assert.match(e.out, /다르다: .*observability-pipeline\.json/);
+  // 손으로 Alertmanager 행을 지워도 --check가 1
+  const noAlert = fixture();
+  const a = JSON.parse(readIn(noAlert, `${DASH}/${FILE}`));
+  const alertRow = a.panels.findIndex((p) => p.type === 'row' && p.title === 'Alertmanager');
+  assert.ok(alertRow >= 0, '커밋된 대시보드에 Alertmanager 행이 없다');
+  writeIn(noAlert, `${DASH}/${FILE}`, `${JSON.stringify({ ...a, panels: a.panels.slice(0, alertRow) }, null, 2)}\n`);
+  const noAlertCheck = cli('--check', '--root', noAlert);
+  assert.equal(noAlertCheck.status, 1, noAlertCheck.out);
+  assert.match(noAlertCheck.out, /다르다: .*observability-pipeline\.json/);
 });

@@ -21,14 +21,17 @@ export const OpsWidgetPurchasePgStatusSummary = zod.object({
   "limitRatio": zod.number().nullable().describe('채널 상한 유효 비율(처음 상한 대비 퍼센트)'),
   "circuitOpen": zod.boolean().nullable().describe('서킷이 닫혀 있지 않은가'),
   "inflight": zod.number().nullable().describe('돌고 있는 승인 호출 수'),
-  "saturatedPerMin": zod.number().nullable().describe('호출 상한에 막힌 분당 횟수')
+  "saturatedPerMin": zod.number().nullable().describe('호출 상한에 막힌 분당 횟수'),
+  "callP99Seconds": zod.number().nullable().describe('결제사 승인 호출 p99(초, payment_confirm_seconds{pg} 히스토그램, 경보 기준 2초)'),
+  "confirmP99DirectSeconds": zod.number().nullable().describe('승인 요청 시작→결과 확정 p99(초, 재시도 큐에 안 들어간 direct 경로만. RB-07 전환 검토 기준 5초)'),
+  "confirmP99AllSeconds": zod.number().nullable().describe('같은 p99(초, direct+retry_queue 전체. NFR-006 Degraded 목표 60초)')
 })),
   "series": zod.array(zod.object({
   "at": zod.iso.datetime({"offset":true}),
   "pg": zod.string(),
   "limitRatio": zod.number()
 })).optional().describe('위젯 조회만. 창 안의 결제사별 한도 사용률 점')
-}).describe('purchase-pg-status.summary(구매 팀, SCR-029 \'결제사\'). 원천은 payment-svc 지표(control-tower §13 위젯 원천 표)이고 회차 라벨이 없어 회차와 무관하다. 값을 모르는 칸은 null')
+}).describe('purchase-pg-status.summary(구매 팀, SCR-029 \'결제사\'). 원천은 payment-svc 지표(control-tower §13 위젯 원천 표)이고 회차 라벨이 없어 회차와 무관하다. 승인 호출 p99와 결제 확정 소요 p99는 payment_confirm_seconds·payment_confirm_resolution_seconds 히스토그램의 결제사별 p99다(observability §5 \'결제 확정 소요 신호\'). 값을 모르는 칸은 null')
 
 export type OpsWidgetPurchasePgStatusSummary = zod.input<typeof OpsWidgetPurchasePgStatusSummary>;
 export type OpsWidgetPurchasePgStatusSummaryOutput = zod.output<typeof OpsWidgetPurchasePgStatusSummary>;

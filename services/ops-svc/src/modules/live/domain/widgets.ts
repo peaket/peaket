@@ -65,7 +65,7 @@ export const QueueAdmissionRateSummary = z.object({
   series: z.array(z.object({ at: z.string(), ratio: z.number() })).optional(),
 });
 
-/** 구매 팀 '결제사'(payment-svc 지표 payment_pg_limit_ratio·payment_pg_circuit_open·payment_pg_inflight·payment_pg_saturated_total). 결제사 지표는 회차 라벨이 없어 회차와 무관하다 */
+/** 구매 팀 '결제사'(payment-svc 지표 payment_pg_limit_ratio·payment_pg_circuit_open·payment_pg_inflight·payment_pg_saturated_total과 결제 확정 히스토그램 p99). 결제사 지표는 회차 라벨이 없어 회차와 무관하다 */
 export const PurchasePgStatusSummary = z.object({
   widgetKey: z.literal('purchase-pg-status.summary'),
   source: z.literal('prometheus'),
@@ -78,6 +78,12 @@ export const PurchasePgStatusSummary = z.object({
       circuitOpen: z.boolean().nullable(),
       inflight: nullableNumber,
       saturatedPerMin: nullableNumber,
+      /** 결제사 승인 호출 p99(초, payment_confirm_seconds) */
+      callP99Seconds: nullableNumber,
+      /** 승인 요청 시작→결과 확정 p99(초, 재시도 큐에 안 들어간 direct 경로) */
+      confirmP99DirectSeconds: nullableNumber,
+      /** 같은 p99(초, direct+retry_queue 전체) */
+      confirmP99AllSeconds: nullableNumber,
     }),
   ),
   /** 위젯 조회(REST)만 싣는다: 최근 창의 결제사별 한도 사용률 점 */

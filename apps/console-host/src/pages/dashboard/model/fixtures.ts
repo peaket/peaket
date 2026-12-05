@@ -129,7 +129,7 @@ export const ADMISSION_BUDGET: AdmissionRateData = {
 };
 
 export const PG: PgStatusData = {
-  primary: { name: '토스페이먼츠(기본)', approval: '99.6%', callP99: '1.2초', confirmP99: '2.3초', limitUse: '64%', overLimit: '0건', state: { text: '기본' } },
+  primary: { name: '토스페이먼츠(기본)', approval: '99.6%', callP99: '1.2초', confirmP99: '2.3초', confirmP99All: '전체(재시도 포함) p99 7.2초', limitUse: '64%', overLimit: '0건', state: { text: '기본' } },
   fallback: { name: '포트원(대체)', status: '대기 · 전환 후보 없음' },
 };
 

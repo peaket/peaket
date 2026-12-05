@@ -385,3 +385,73 @@ test('V-T52 ⑪ 조사 수집·적재 경보 다섯은 원천 라벨(label·reas
     assert.ok(Object.values(r.annotations ?? {}).some((v) => String(v).includes('[가정]')), `${name}: 주석에 [가정] 표시가 없다`);
   }
 });
+
+// ---------------------------------------------------------------------------
+// OPS-140 Outbox 경보 규칙(F-01-11-outbox)의 정적 시험.
+// 정본: docs/observability.md §5 'Outbox 릴레이·정리 신호'(239~240·486행), ADR-0116, docs/runbooks/RB-39.md.
+// 합성 시계열 시험은 deploy/platform/observability/test/outbox.test.yaml이 맡는다.
+// ---------------------------------------------------------------------------
+const OUTBOX_FILE = join(REPO, 'deploy', 'platform', 'observability', 'alerts', 'outbox.yaml');
+/** [이름, severity, kind, for, 식에 있어야 하는 조각, dependency 여부] */
+const OUTBOX_ALERTS = [
+  ['outbox_relay_lag_high', 'sev2', 'cause', '1m', ['max by (service)', 'outbox_relay_lag_seconds', '> 5'], true],
+  ['outbox_relay_no_leader', 'sev2', 'cause', '1m', ['sum by (service)', 'outbox_relay_is_leader', 'absent(', 'label_replace('], true],
+  ['outbox_partitions_ahead_low', 'sev2', 'hygiene', '0m', ['min by (service)', 'outbox_partitions_ahead_days', '< 3'], false],
+  ['outbox_partitions_overdue', 'sev2', 'hygiene', '0m', ['max by (service)', 'outbox_partitions_overdue', '> 0'], false],
+];
+
+function outboxRules() {
+  assert.ok(existsSync(OUTBOX_FILE), '경보 규칙 파일이 없다: deploy/platform/observability/alerts/outbox.yaml');
+  const docs = parseAllDocuments(readFileSync(OUTBOX_FILE, 'utf8'))
+    .map((d) => d.toJS())
+    .filter(Boolean);
+  assert.equal(docs.length, 1, 'PrometheusRule 하나');
+  const pr = docs[0];
+  assert.equal(pr.apiVersion, 'monitoring.coreos.com/v1');
+  assert.equal(pr.kind, 'PrometheusRule');
+  assert.equal(pr.metadata.name, 'outbox');
+  assert.equal(pr.metadata.namespace, 'observability');
+  const groups = pr.spec.groups ?? [];
+  assert.equal(groups.length, 1, '규칙 묶음 하나');
+  assert.equal(groups[0].name, 'outbox');
+  assert.equal(String(groups[0].interval), '30s');
+  return groups[0].rules ?? [];
+}
+
+test('OPS-140 Outbox 경보 넷은 정본의 임계·for·severity·kind·주석을 갖고 다른 규칙 파일과 이름이 겹치지 않는다', () => {
+  const rules = outboxRules();
+  assert.deepEqual(rules.map((r) => r.alert), OUTBOX_ALERTS.map(([n]) => n), '경보 이름·차례');
+  for (const [name, severity, kind, forValue, pieces, hasDependency] of OUTBOX_ALERTS) {
+    const r = rules.find((x) => x.alert === name);
+    assert.ok(r, `${name}이 없다`);
+    assert.equal(r.labels?.severity, severity, `${name}: severity`);
+    assert.equal(r.labels?.kind, kind, `${name}: kind`);
+    assert.equal(String(r.for), forValue, `${name}: for`);
+    if (hasDependency) assert.equal(r.labels?.dependency, 'outbox-relay', `${name}: dependency`);
+    if (!hasDependency) assert.equal(r.labels?.dependency, undefined, `${name}: dependency 없음`);
+    for (const piece of pieces) assert.ok(String(r.expr).includes(piece), `${name}: 식에 '${piece}'가 없다: ${r.expr}`);
+    for (const key of ['summary', 'runbook_url', 'dashboard_url']) {
+      assert.ok(typeof r.annotations?.[key] === 'string' && r.annotations[key].trim() !== '', `${name}: 주석 ${key}`);
+    }
+    assert.match(r.annotations.runbook_url, /^https:\/\/github\.com\/peaket\/peaket\/blob\/develop\/docs\/runbooks\/RB-39\.md$/, `${name}: runbook_url`);
+    assert.equal(r.annotations.dashboard_url, '/d/peaket-observability-pipeline', `${name}: dashboard_url`);
+  }
+  // 다른 규칙 묶음과 경보 이름이 겹치지 않는다(같은 파일은 뺀다)
+  for (const dir of RULE_DIRS) {
+    const abs = join(REPO, 'deploy', 'platform', 'observability', dir);
+    if (!existsSync(abs)) continue;
+    for (const f of readdirSync(abs).filter((x) => /\.ya?ml$/.test(x))) {
+      const full = join(abs, f);
+      if (full === OUTBOX_FILE) continue;
+      for (const d of parseAllDocuments(readFileSync(full, 'utf8')).map((x) => x.toJS()).filter(Boolean)) {
+        for (const g of d?.spec?.groups ?? d?.groups ?? []) {
+          for (const r of g.rules ?? []) {
+            if (!r.alert) continue;
+            assert.ok(!OUTBOX_ALERTS.some(([n]) => n === r.alert), `${r.alert}이 ${dir}/${f}에도 있다`);
+          }
+        }
+      }
+    }
+  }
+  assert.doesNotMatch(readFileSync(OUTBOX_FILE, 'utf8'), /(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*['"]?[A-Za-z0-9+/_=-]{8,}/i);
+});
