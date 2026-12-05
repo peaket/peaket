@@ -143,13 +143,13 @@ Prometheus 경보 규칙은 식 결과의 라벨을 경보 라벨로 옮긴다. 
 
 ## 리뷰
 
-시험 리뷰 담당이 시험 커밋 뒤에 이 절을 채운다. 볼 것:
+`opencode-f0410-topic-review`가 시험 커밋 `0627ebb8c`를 정본·계획·ADR-0440과 대조했다(2026-12-05). 높음 0, 중간 0, 낮음 0.
 
-1. V-T52 ⑬-1b·1c·1e·1f가 `topic` 라벨을 정확히 단언하고, `namespace`·`pod`가 새지 않는지.
-2. ⑬-1a가 300초 경계를, ⑬-1d가 `admission_target` 없음을, ⑬-2가 기존 5분 지속을 지키는지.
-3. `alert-rules.test.mjs`가 `topic`만 `inv_ingest_lag_high`에 허용하고 `label`·`reason`·`pod`·`namespace`는 계속 막는지.
-4. `alert-check.test.mjs`의 `topic` 통과·`partition` 막힘이 `docs/observability.md` §8과 `tools/ci/alert-check.mjs`의 실제 읽기 방식에 맞는지.
-5. 시험이 구현 세부(예: `labels`에 `topic`을 또 적었는지)를 과도하게 고정하지 않고, 정본(토픽별 경보·300초·회차 존재)만 보는지.
+- V-T52 ⑬-1b·1c·1e·1f가 `topic` 라벨과 토픽별 경보 수를 정확히 단언하고, ⑬-1e는 `pod`·`namespace`가 새지 않는지 본다. ⑬-1a는 300초 경계, ⑬-1d는 `admission_target` 없음, ⑬-2는 기존 5분 지속을 지킨다.
+- `alert-rules.test.mjs`는 `max by (topic)`·`$labels.topic`·`topic=~` 없음·`topic`은 `inv_ingest_lag_high`에만 허용을 단언하고, `label`·`reason`·`pod`·`namespace`는 계속 막는다. `alert-check.test.mjs`는 `by (topic)` 통과와 `by (partition)` 거절을 실제 읽기 방식(`docs/observability.md` §8)과 맞게 본다.
+- 시험은 `labels`에 `topic`을 또 적었는지 같은 구현 세부를 고정하지 않고, 정본(토픽별 경보·300초·회차 존재)만 본다.
+- 기준 트리 실패는 `alert-rules` 2/8(옛 `max(...)` 식)이고, `alert-check` 12/12는 이미 `topic` 허용 라벨이 계획 커밋에 들어와 통과한다. V-T52 ⑬의 promtool 실행은 Docker가 없어 하지 못했다. 구현 게이트에서 Docker 잠금을 잡고 `prom-rules`를 먼저 돌려 ⑬-1b·1c·1e·1f를 확인한 뒤 구현을 마친다.
+- ⑬-1b의 "`trade.orders` 경보 없음"을 별도 `ALERTS{...topic="trade.orders"}` 빈 결과로 명시한 것은 계획 표의 뜻을 그대로 옮긴 것이다. 시험 이의 없음.
 
 ## 담당 표
 
@@ -157,6 +157,8 @@ Prometheus 경보 규칙은 식 결과의 라벨을 경보 라벨로 옮긴다. 
 | --- | --- | --- | --- | --- |
 | plan | opencode-f0410-topic-plan | deepseek-v4.1-flash | 2026-12-05T21:30+09:00 | 2026-12-05T21:55+09:00 |
 | test | opencode-f0410-topic-test | deepseek-v4.1-flash | 2026-12-05T21:40+09:00 | 2026-12-05T21:55+09:00 |
+| review | opencode-f0410-topic-review | deepseek-v4.1-flash | 2026-12-05T21:55+09:00 | 2026-12-05T22:05+09:00 |
+| impl | opencode-f0410-topic-impl | deepseek-v4.1-flash | 2026-12-05T22:05+09:00 | 2026-12-05T22:30+09:00 |
 
 - 이 묶음의 역할은 plan·test·review·impl 넷이다(verify·record 없음). test·review·impl 담당은 자기 커밋에서 이 표에 자기 행을 더한다.
 - `Batch-Order: test-first`라 시험 커밋이 구현 커밋보다 앞이고, 시험 리뷰가 시험을 고정한 뒤 구현이 시작한다. 구현 담당은 시험 파일을 고치지 않는다.
