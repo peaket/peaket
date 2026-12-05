@@ -384,11 +384,11 @@ TTL toDateTime(ts) + INTERVAL 30 DAY;
 
 ### 시험 리뷰
 
-**재리뷰 판정: 시험 고정 안 함 — RV-01~07 닫힘, RV-08 남음.** 리뷰 담당 `opencode-f0421-trust-review`가 시험 커밋 `acfc9e0be`(RV-01~07 반영)를 1차 리뷰 `1afbd5233`의 지적과 정본에 대조했다(2026-12-06, Docker·kind·k6 없음).
+**재리뷰 판정: 시험 고정 — RV-01~08 닫힘.** 리뷰 담당 `opencode-f0421-trust-review`가 시험 커밋 `f40261c76`(RV-08 반영)을 1차 리뷰 `1afbd5233`·2차 리뷰 `6df3e408d`의 지적과 정본에 대조했다(2026-12-06, Docker·kind·k6 없음).
 
-- **실행**: `corepack pnpm --filter @peaket/ops-rt exec vitest run --root ../trust-reassess` → **17개 가운데 16개 실패·1개 통과**. 실패 16개 가운데 **15개는 모듈·DDL 부재**이고, **1개는 `F-04-21 ⑥`의 로그 스캐너 자체 점검 실패**다(`AssertionError: 로그 스캐너: expected … to contain 'event-key-secret-444'`). 문법·수집 실패는 없다. 통과 1개는 `F-04-21 ⑨`다.
+- **실행**: `corepack pnpm --filter @peaket/ops-rt exec vitest run --root ../trust-reassess` → **17개 가운데 16개 실패·1개 통과**. 실패 16개는 모두 모듈·DDL 부재다. `F-04-21 ⑥`도 이제 `../src/worker.js` 부재로만 실패한다(스캐너 점검 실패 아님). 문법·수집 실패는 없고, 통과 1개는 `F-04-21 ⑨`다.
 - **계약·문서**: `corepack pnpm --filter @peaket/contracts gen:check` **통과**, `python tools/doc-check/check_all.py` **오류 0·경고 13**. 시험 커밋은 계획·시험 파일만 바꿨고 `services/trust-reassess/src`·DDL·`package.json`을 만들지 않았으며 `Batch-Grade`도 없다.
-- **닫힌 것**: RV-01 지문 벡터 `e5199569…`(정본 문자열 SHA-256, `behavior-worker.test.ts`의 PII 비밀값도 같은 값), RV-02 `(pid, pattern)` 네 쌍과 SEAT·PAYMENT·UNRECOGNIZED·빈 pid 미도달, RV-03 `⑩⑪⑫`·계획 표 17+4, RV-05 시험 이름 ASVS 태그, RV-06 `0002` 적용·`system.grants` 단언, RV-07 발행 시도 뒤 `stop()`. RV-04의 로거 인자·`Error.message`·중첩 문자열 스캔은 보강됐지만 아래 RV-08이 남았다.
+- **닫힌 것**: RV-01 지문 벡터 `e5199569…`(정본 문자열 SHA-256, `behavior-worker.test.ts`의 PII 비밀값도 같은 값), RV-02 `(pid, pattern)` 네 쌍과 SEAT·PAYMENT·UNRECOGNIZED·빈 pid 미도달, RV-03 `⑩⑪⑫`·계획 표 17+4, RV-05 시험 이름 ASVS 태그, RV-06 `0002` 적용·`system.grants` 단언, RV-07 발행 시도 뒤 `stop()`. **RV-04·RV-08**: 로거 인자·`Error.message`·중첩 문자열 스캔을 유지하고, probe가 `secretValues` 전체(`eventKey`·`fingerprint` 포함)를 담으며 `toContain` loop가 그대로다.
 
 **1차 리뷰 기록(2026-12-06, 커밋 1afbd5233)**: 리뷰 담당 `opencode-f0421-trust-review`가 시험 커밋 `70aa784f5`를 계획 §6.1~§6.3과 정본(`docs/streaming.md` §1·§2.3·§5.1~§5.4·§5.8·§9, `docs/api/asyncapi.yaml` `telemetry.behavior`·`telemetry.trust-candidates`, `docs/features/bot-defense.md` §4.1·§8·§13, `docs/security/asvs/bot-defense.md`)에 대조했다(2026-12-06, Docker·kind·k6 없음). 고친 뒤 다시 시험 리뷰를 하고, 그 전에는 구현을 시작하지 않는다.
 
@@ -409,7 +409,9 @@ TTL toDateTime(ts) + INTERVAL 30 DAY;
 | RV-06 | 낮음 | `services/trust-reassess/test-int/reassess.int.test.ts:150-156` | 통합 `beforeAll`은 `analytics/0001_users.sql` 뒤 `migrateTrust(..., 'single')`만 부른다. 계획 §4.2·§5는 `migrate.ts`가 `trust/0001`만 적용하고 `0002`는 사용자 생성 뒤 시험 조립이 적용한다고 적었다. 시험은 `0002_trust_raw_grants.sql`을 적용하지 않는다. `trust_raw_writer`의 INSERT는 `analytics/0001`의 DB 단위 권한으로 되고 SELECT는 원래 없어서, `0002`가 없거나 틀려도 이 시험은 통과한다. | `0002`를 명시적으로 적용하고 성공을 단언한 뒤 writer INSERT/SELECT 거절을 본다. 또는 `migrateTrust`가 통합에서 두 파일을 적용하게 바꾸고 계획 §5를 맞춘다. |
 | RV-07 | 낮음 | `services/trust-reassess/test-int/reassess.int.test.ts:229-239` | 통합 ST-T13은 원시 6행을 본 직후 `first.stop()`을 부른다. 원시 INSERT와 후보 publish는 싱크 안에서 차례로 도는데, 6행은 INSERT만 증명하고 publish 시도는 증명하지 않는다. `firstSeeds = failing.calls[0] ?? []`가 비어 있으면 `toBeGreaterThanOrEqual(5)`가 실패한다(드물게 흔들림). | `stop()` 전에 `failing.calls.length > 0`(가능하면 첫 호출 5건)을 기다린다. 발행기가 호출을 기록하면 resolve하는 약속을 시험에 두어도 된다. |
 
-**남은 것 — RV-08 (높음, 막힘)**
+**1차 재리뷰 지적 — RV-08 (닫힘 확인)**
+
+- **닫힘**: 시험 커밋 `f40261c76`에서 `probe`가 `secretValues` 전체(`eventKey`·`fingerprint` 포함)를 담고, `for (const value of secretValues) expect(probe).toContain(value)`가 그대로다. 위 실행에서 `F-04-21 ⑥`이 `../src/worker.js` 부재로만 실패함을 확인했다.
 
 | 번호 | 위치 | 문제 | 고칠 방향 |
 | --- | --- | --- | --- |
@@ -419,11 +421,11 @@ TTL toDateTime(ts) + INTERVAL 30 DAY;
 
 - **시험 정의 인터페이스**: 계획이 이름을 고정하지 않은 `ReassessSink`·`MemoryReassessWindow`·`RedisReassessWindow`·`createBehaviorDecoder`·`loadTrustReassessConfig`·`trustReassessGroupId`·`TRUST_REASSESS_BATCH`·`TRUST_REASSESS_START_AT`·`migrateTrust`·`KafkaCandidatePublisher`는 시험이 정의한 인터페이스로 받아들인다. 계획 §2.2의 포트와 §5의 파일 이름·값(10,000건/1초, `peaket.trust-reassess.<환경>`, LATEST)이 방향을 정하고, 구현 담당은 시험을 계약으로 읽는다. 계획을 고치지 않는다.
 - **패키지 뼈대 없음**: `package.json`·`tsconfig`는 계획 §5의 구현 몫이다. 계획 §6.4의 `pnpm --filter @peaket/trust-reassess test`는 구현 커밋 전에는 돌지 않는다. 시험 담당이 `--root`로 돌린 것은 확인했고, 시험 finding으로 세지 않는다.
-- **Docker 통합**: 작성만 했고 실행하지 않았다. RV-06·RV-07은 시험 커밋 `acfc9e0be`에서 닫혔다. RV-08은 단위 시험 결함이다.
+- **Docker 통합**: 작성만 했고 실행하지 않았다. RV-06·RV-07은 시험 커밋 `acfc9e0be`에서, RV-08은 `f40261c76`에서 닫혔다.
 
-**본 것**: ① `windowStart` 고정 칸과 `eventKey` 고정 벡터(`§2.4`) ② `:over` 재읽기의 같은 `detectedAt`·`eventKey`(ST-T13) ③ 문턱 뒤 새 pid의 `evidenceCount` 하한(§2.3) ④ 로그 PII(§2.5) ⑤ DDL `journeyId` 부재·30일 TTL(§4.1). `eventKey` 고정 벡터·`windowStart`·`:over` 재읽기·`evidenceCount`·DDL은 정본과 맞다. `F-04-21 ②`의 지문 고정 벡터는 RV-01로 닫혔고, 로그는 RV-04로 보강했으나 RV-08이 남았다.
+**본 것**: ① `windowStart` 고정 칸과 `eventKey` 고정 벡터(`§2.4`) ② `:over` 재읽기의 같은 `detectedAt`·`eventKey`(ST-T13) ③ 문턱 뒤 새 pid의 `evidenceCount` 하한(§2.3) ④ 로그 PII(§2.5) ⑤ DDL `journeyId` 부재·30일 TTL(§4.1). `eventKey` 고정 벡터·`windowStart`·`:over` 재읽기·`evidenceCount`·DDL은 정본과 맞다. `F-04-21 ②`의 지문 고정 벡터는 RV-01로 닫혔고, 로그는 RV-04·RV-08로 닫혔다.
 
-**다음**: RV-08을 고친 시험 커밋 뒤 다시 리뷰한다. 시험은 동결하지 않는다(고정 안 함). 구현 담당은 재리뷰 전 시작하지 않는다.
+**동결**: 시험 고정(freeze). RV-01~08이 닫혔고, 구현 담당은 이 시험을 고치지 못한다(`docs/architecture.md` §8.6 3).
 
 ## 담당 표
 
@@ -433,6 +435,7 @@ TTL toDateTime(ts) + INTERVAL 30 DAY;
 | test | opencode-f0421-trust-test | deepseek-v4.1-flash | 2026-12-06T01:55+09:00 | 2026-12-06T03:20+09:00 |
 | review | opencode-f0421-trust-review | deepseek-v4.1-flash | 2026-12-06T02:31+09:00 | 2026-12-06T02:50+09:00 |
 | review | opencode-f0421-trust-review | deepseek-v4.1-flash | 2026-12-06T03:08+09:00 | 2026-12-06T03:40+09:00 |
+| review | opencode-f0421-trust-review | deepseek-v4.1-flash | 2026-12-06T03:18+09:00 | 2026-12-06T03:35+09:00 |
 | impl | opencode-f0421-trust-impl | deepseek-v4.1-flash | 2026-12-06T13:00+09:00 | 2026-12-07T18:00+09:00 |
 
 - B등급이라 구현 리뷰 줄은 없다. `review`는 시험 리뷰다. 구현 담당은 고정된 시험을 고치지 못하고, 시험이 정본과 어긋나 보이면 `시험 이의`로 멈춘다(`docs/architecture.md` §8.6 3).
