@@ -951,6 +951,7 @@
 | R-900 | develop node 잡 core 통합이 낡은 반환 기대값(shop-notify)과 CI 시간 한도(image-worker D-T35 ④)로 빨갛다 | services/core-svc/test-int/shop-notify.int.test.ts, image-worker.int.test.ts | 단언을 실행기 결과로, 시험별 한도 | 통과 |
 | R-901 | C-T60 점검 보고 요약이 제품에 없고 맡을 행도 없어 OPS-400·OPS-390이 닫히지 않았다 | docs/BUILD_ORDER.md(F-03-9 행·F-03-7·OPS-390·OPS-400), docs/release/v1-scope.md·json, tools/ci/release-scope.mjs, docs/api/openapi.yaml·생성물·게이트웨이 라우트, services/ops-svc(compliance 요약), apps/console-host(SCR-032 요약 칸), 정본 넷 | 소유자 결정대로 새 행을 시험 먼저 넣고 서버·화면을 만들어 통합·데모 무대로 확인한 뒤 두 단계 줄을 체크 | 통과 |
 | R-902 | R-899 뒤에도 security-scan secrets가 남은 이력 오탐 2건(잘못 읽은 줄·R-899 시험 조각)으로 빨갛다 | tools/ci/gitleaks.toml, tools/ci/scan-tools.test.mjs | 허용 꼴을 실제 지점에, 시험 조각 바꿈, 컨테이너 이력 검사 | 통과 |
+| R-903 | F-07-16 G-1의 실제 원장 읽기 경로가 메모리 대역뿐이라 `kopis-report` 일이 등록되지 않았고, payment DB에는 KOPIS가 요구하는 표 수가 없었다 | services/payment-svc(새 RPC·유스케이스·DB 어댑터), services/purchase-svc(새 gRPC·유스케이스·DB 어댑터), services/core-svc(합치는 어댑터·relay 조립), docs/api/proto·contracts 생성물, deploy/envs·mesh, docs/BUILD_ORDER.md, docs/review/plans/F-07-16*.md, docs/review/ledger/transfer-refund.md, docs/lanes/lane5-cleanup.md | payment 대사 상태·금액·건수와 purchase 표 수를 두 gRPC로 나눠 읽고 core가 합치며, 한쪽이 실패하면 PENDING으로 그날을 보내지 않는다 | 통과 |
 
 ## 4. 숫자 일치표
 

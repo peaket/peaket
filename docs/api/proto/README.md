@@ -75,6 +75,8 @@ docs/api/proto/
 | purchase-svc → payment-svc | `GetNewPaymentPause` | 새 결제 일시 정지 조회(홀드 만료 작업이 1초마다. 데드라인 500ms [가정], 회차 1~200개 [가정], 추천 적용 2026-11-09, BUILD_ORDER PRF-201) | 읽기라 없음 | docs/features/payment.md §9, docs/features/seat-hold.md §5, ADR-0085 | 있음 |
 | core-svc shop → payment-svc | `PrepareCheckout`, `ConfirmPayment`, `CancelPayment` | 굿즈·부가 상품 결제 | 같음 | docs/architecture.md §3.2 | 있음 |
 | core-svc → payment-svc | `RegisterPayoutSeller` | 판매 승인 때 지급대행 판매자 등록 | — | docs/features/settlement.md | 있음 |
+| core-svc → payment-svc | `GetReconciledLedgerDay` | 공연예술통합전산망 1일 전송이 읽는 대사 완료 원장: 설정된 결제사가 그날 모두 DONE인지, 회차별 승인·환급 금액·건수(읽기 전용, 데드라인 2초 [가정], F-07-16 G-1·ADR-0434 결정 1·4·5) | 읽기라 없음 | docs/features/transfer-refund.md §2.4, docs/features/payment.md §8, ADR-0434 | 있음(2026-12-05 메서드 단위) |
+| core-svc → purchase-svc | `GetDailyTicketCounts` | 같은 전송이 읽는 회차별 판매·환급 표 수(승인된 주문의 seat_sale 행·REFUNDED 전이, 읽기 전용, 데드라인 2초 [가정], F-07-16 G-1·ADR-0434 결정 2·6) | 읽기라 없음 | docs/features/transfer-refund.md §2.4, ADR-0434 | 있음(2026-12-05 서비스 단위) |
 | ops-svc → payment-svc | `ApprovePayoutBatch` | 지급 묶음 승인 뒤 지급 요청 시작 | `batch_id` | docs/features/settlement.md | 있음 |
 | ops-svc → payment-svc | `CheckEventPgAssignment` | 명령 12(결제사 지정)의 하위 결제사 사전 판정(미리보기·접수·실행 직전, 쓰지 않음, 데드라인 2초 [가정]). 지금 회차 지정과 결제사별 승인 상한도 준다(추천 적용 2026-11-22, BUILD_ORDER BAT-360) | 읽기라 없음 | docs/features/payment.md §2.2, ADR-0349 결정 3 | 없음(2026-11-22 계약에 처음 적음, ADR-0349) |
 | ops-svc → payment-svc | `ResolvePgSwitch` | 명령 6 대체 결제사 전환을 보내기 직전에 회차마다 전환 뒤 갈 결제사와 그 승인 상한을 묻는다(처음 DISPATCHED 전, 쓰지 않음, 데드라인 2초 [가정]. 실패하면 명령을 쓰지 않고 503 `pg-check-unavailable`, 추천 적용 2026-11-23, BUILD_ORDER F-02-2) | 읽기라 없음 | docs/features/payment.md §2.2, ADR-0366 결정 5 | 없음(2026-11-23 계약에 처음 적음, ADR-0366) |

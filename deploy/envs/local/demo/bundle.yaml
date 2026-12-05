@@ -35,6 +35,8 @@ service:
     - { name: payment, port: 8084 }
     # 회차 취소 환불·판정 미리보기(ops-svc → purchase-svc gRPC). payment 50051·queue 50052와 겹치지 않게 50053
     - { name: purchase-grpc, port: 50053 }
+    # 공연예술통합전산망 원장 읽기(core-svc → payment-svc gRPC, F-07-16 G-1)
+    - { name: payment-grpc, port: 50051 }
   # purchase-svc-outbox-relay: 합본 안 purchase-relay가 회차 취소 환불 반복을 돌릴 때 잡는 Lease
   leaderLease: [admission-ctrl, payment-entry-pause, purchase-svc-outbox-relay]
   volumes:

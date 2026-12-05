@@ -819,6 +819,14 @@ spec:
         - source:
             principals:
               - cluster.local/ns/core/sa/core-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.payment.v1.PaymentService/GetReconciledLedgerDay
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/core-svc
               - cluster.local/ns/purchase/sa/purchase-svc
       to:
         - operation:
@@ -991,6 +999,14 @@ spec:
         - operation:
             paths:
               - /peaket.purchase.v1.PriorityPurchaseService/*
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/core-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.purchase.v1.TicketStatsService/*
     - from:
         - source:
             principals:

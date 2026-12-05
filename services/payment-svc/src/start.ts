@@ -42,6 +42,7 @@ import {
   DrizzlePgChannelObserved,
   DrizzlePgSelection,
   DrizzlePgSelectionBatch,
+  DrizzleReconciledLedger,
   DrizzleWebhookStore,
   ENTRY_PAUSE_LEASE_NAME,
   EntryPauseJudge,
@@ -49,6 +50,7 @@ import {
   EntryPauseReleaseWatcher,
   GetNewPaymentPause,
   GetPaymentDetail,
+  GetReconciledLedgerDay,
   kmsDataKeyClient,
   kmsMacClient,
   paymentCheckoutLog,
@@ -67,6 +69,7 @@ import {
   PayRefKeyRing,
   perPodBulkhead,
   PG_CHANNEL_BULKHEAD,
+  PG_NAMES,
   PgAssignmentSettingHandler,
   pgAssignmentSettingLog,
   PgCallGuards,
@@ -288,6 +291,9 @@ export async function start(o: StartOptions): Promise<StartedService> {
   ]);
   // 플랫폼 기본 결제사의 어댑터가 없으면 듣기 전에 시작 실패이고, 대체의 어댑터가 없으면 경고다(BUILD_ORDER PRF-190 코드 리뷰)
   const checkoutWarnings = checkoutAdapterWarnings(env, checkoutConfig.defaults, (pg) => gateways.of(pg) !== undefined);
+  // 공연예술통합전산망 원장 읽기는 그날 대사가 끝났는지를 이 결제사들로만 판정한다(F-07-16 G-1, ADR-0434 결정 4).
+  // 어댑터가 없는 결제사는 대사 실행기도 건너뛰므로 여기서도 뺀다.
+  const activePgs = PG_NAMES.filter((pg) => gateways.of(pg) !== undefined);
 
   const database = createDatabase({ url: config.databaseUrl, profile: 'hot', max: PAYMENT_HOT_POOL_MAX, applicationName: SERVICE });
   const batchDatabase = createDatabase({ url: config.databaseUrl, max: PAYMENT_BATCH_POOL_MAX, applicationName: `${SERVICE}-batch` });
@@ -321,6 +327,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   let entryPauseReleaseWatcher: EntryPauseReleaseWatcher | undefined;
   const entryPauses = new CachedEntryPauseReader({ reader: entryPauseStore, clock: systemClock, signals: checkoutSignals, onLoaded: (rows) => entryPauseReleaseWatcher?.observe(rows) });
   const channels = channelTableOf(gateways);
+  const reconciledLedgerDay = new GetReconciledLedgerDay({ reader: new DrizzleReconciledLedger({ database: batchDatabase }), activePgs });
 
   // 로거는 서비스가 선 뒤에 생긴다. 쓰임새에는 늦게 잇는 로그를 넣는다(gRPC·앱 포트는 그 뒤에 열려 그 전에 불리지 않는다)
   let log: PaymentCommandLog | undefined;
@@ -501,7 +508,7 @@ let circuitsRef: PgCircuits | undefined;
     services: [
       {
         definition: paymentPackage().PaymentService.service,
-        handlers: paymentControl.extend(paymentServiceHandlers({ accept: service.app.get(AcceptPaymentCommand), batchGet: service.app.get(BatchGetPaymentStates), getPayment: new GetPaymentDetail({ reader: store, signals: depositSignals, cipher: virtualAccountCipher, depositLog, depositSignals, clock: systemClock }), cancelPayment, prepareCheckout: new PrepareCheckout({ selection: pgSelection, pauses: entryPauses, trials: entryPauseStore, trialSignals: entryPauseSignals, gateways, channels, defaults: checkoutConfig.defaults, webOrigin: checkoutConfig.webOrigin, virtualAccountReady: virtualAccountCipher.ready, clock: systemClock, log: paymentCheckoutLog(service.logger), signals: checkoutSignals, ...(fallbackExclusions ? { fallbackExclusions } : {}) }), getNewPaymentPause: new GetNewPaymentPause({ selection: pgSelectionBatch, pauses: entryPauses, channels, defaults: checkoutConfig.defaults, ...(fallbackExclusions ? { fallbackExclusions } : {}) }), checkEventPgAssignment: new CheckEventPgAssignment({ selection: new DrizzlePgSelection({ database: batchDatabase }), ...(portoneChannels ? { portone: portoneChannels } : {}), approvalTps }) }, (method, err, orderId) =>
+        handlers: paymentControl.extend(paymentServiceHandlers({ accept: service.app.get(AcceptPaymentCommand), batchGet: service.app.get(BatchGetPaymentStates), getReconciledLedgerDay: reconciledLedgerDay, getPayment: new GetPaymentDetail({ reader: store, signals: depositSignals, cipher: virtualAccountCipher, depositLog, depositSignals, clock: systemClock }), cancelPayment, prepareCheckout: new PrepareCheckout({ selection: pgSelection, pauses: entryPauses, trials: entryPauseStore, trialSignals: entryPauseSignals, gateways, channels, defaults: checkoutConfig.defaults, webOrigin: checkoutConfig.webOrigin, virtualAccountReady: virtualAccountCipher.ready, clock: systemClock, log: paymentCheckoutLog(service.logger), signals: checkoutSignals, ...(fallbackExclusions ? { fallbackExclusions } : {}) }), getNewPaymentPause: new GetNewPaymentPause({ selection: pgSelectionBatch, pauses: entryPauses, channels, defaults: checkoutConfig.defaults, ...(fallbackExclusions ? { fallbackExclusions } : {}) }), checkEventPgAssignment: new CheckEventPgAssignment({ selection: new DrizzlePgSelection({ database: batchDatabase }), ...(portoneChannels ? { portone: portoneChannels } : {}), approvalTps }) }, (method, err, orderId) =>
           // 오류 객체를 싣지 않는다: 드라이버 오류의 글에 문장 값(결제 키·토큰)이 실릴 수 있다
           service.logger.error({ method, code: safeErrorCode(err), ...(orderId ? { orderId } : {}) }, 'PaymentService 처리 실패'),
         ), (method, err) => service.logger.error({ method, code: safeErrorCode(err) }, 'PaymentService 처리 실패')),

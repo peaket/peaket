@@ -164,6 +164,8 @@ const GRPC = {
       ConfirmPayment: ['purchase-svc', 'core-svc'],
       BatchGetPayments: ['purchase-svc'],
       GetPayment: ['purchase-svc'],
+      // 공연예술통합전산망 1일 전송의 대사 완료 원장: core-svc만(F-07-16 G-1, ADR-0434 결정 1·8)
+      GetReconciledLedgerDay: ['core-svc'],
       CancelPayment: ['purchase-svc', 'core-svc'],
       GetNewPaymentPause: ['purchase-svc'],
       RegisterPayoutSeller: ['core-svc'],
@@ -182,6 +184,8 @@ const GRPC = {
     'peaket.purchase.v1.EventRefundService': ['ops-svc'],
     'peaket.purchase.v1.FraudCancellationService': ['ops-svc'],
     'peaket.purchase.v1.PriorityPurchaseService': ['ops-svc'],
+    // 공연예술통합전산망 1일 전송의 표 수: core-svc만(F-07-16 G-1, ADR-0434 결정 2·8)
+    'peaket.purchase.v1.TicketStatsService': ['core-svc'],
     // 탈퇴 참여자: identity-svc만 부른다(ADR-0284 결정 1, docs/features/identity.md §8 '참여자 호출', docs/api/proto/README.md §3)
     'peaket.purchase.v1.WithdrawalParticipantService': ['identity-svc'],
   },
@@ -1269,6 +1273,7 @@ const T3_NEW = [
   ['ticket-svc', 'peaket.ticket.v1.TicketTransferService', null, ['purchase-svc']],
   ['ticket-svc', 'peaket.ticket.v1.WithdrawalParticipantService', null, ['identity-svc']],
   ['ticket-svc', 'peaket.ticket.v1.FanTicketQueryService', null, ['ops-svc']],
+  ['purchase-svc', 'peaket.purchase.v1.TicketStatsService', null, ['core-svc']],
 ];
 
 test('D-T36 T3M-01 ① 새로 연 업무 gRPC 경로는 정확히 정본의 부르는 쪽만 받는다: 팬 조회 셋·알림 템플릿·양도 회수·부정 예매 표 나열은 ops-svc, 흡수 계정 통지·ticket 탈퇴 참여자는 identity-svc, 양도 철회는 purchase-svc, 부스 재발급 대조는 ticket-svc 하나이고 웹·게이트웨이·다른 받는 쪽 웨이포인트는 받지 않는다', () => {

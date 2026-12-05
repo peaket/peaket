@@ -1,0 +1,27 @@
+// 공연예술통합전산망 1일 전송이 읽는 표 수(F-07-16 G-1, ADR-0434 결정 2·6).
+// payment-svc는 금액·건수를 알고 표 수는 purchase-svc가 안다. core-svc가 두 응답을 합친다.
+// 이 서비스는 읽기 전용이고 회차 ID와 숫자만 싣는다. 내부 서비스 허용 목록은 core-svc만이다.
+syntax = "proto3";
+
+package peaket.purchase.v1;
+
+service TicketStatsService {
+  // report_date는 KST YYYY-MM-DD다. 없는 날은 빈 목록이다.
+  rpc GetDailyTicketCounts(GetDailyTicketCountsRequest) returns (GetDailyTicketCountsResponse);
+}
+
+message GetDailyTicketCountsRequest {
+  string report_date = 1;
+}
+
+message DailyTicketCount {
+  string event_id = 1;
+  // 그날 승인된 주문의 seat_sale 행 수(주문이 여러 표여도 표마다 하나).
+  int64 sold_count = 2;
+  // 그날 order_cancellation이 REFUNDED로 바뀐 행 수(한 행이 표 하나).
+  int64 refunded_count = 3;
+}
+
+message GetDailyTicketCountsResponse {
+  repeated DailyTicketCount events = 1;
+}

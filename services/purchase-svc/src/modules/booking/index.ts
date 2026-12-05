@@ -503,6 +503,10 @@ export {
 } from './domain/account-merge.js';
 export { AccountMergeCheck, type AccountMergeCheckDeps, type AccountMergeCheckResult } from './application/account-merge-check.js';
 export { accountMergeCheckHandlers, accountMergeCheckPackage, type AccountMergeCheckPackage, type AccountMergeCheckUseCases } from './inbound/account-merge-check.grpc.js';
+export { GetDailyTicketCounts } from './application/ticket-stats.js';
+export { DrizzleTicketStats } from './adapters/db/drizzle-ticket-stats.js';
+export { ticketStatsHandlers, ticketStatsPackage, type TicketStatsPackage, type TicketStatsUseCases } from './inbound/ticket-stats.grpc.js';
+export { isKstDate as isKstTicketStatsDate, kstDayRange, type DailyTicketCount, type TicketStatsReader } from './domain/ticket-stats.js';
 export { MemoryAccountMergeReads } from './adapters/memory-account-merge-reads.js';
 export { DrizzleAccountMergeReads, type DrizzleAccountMergeReadsOptions } from './adapters/db/drizzle-account-merge-reads.js';
 export { PromWithdrawalParticipantSignals } from './adapters/prom-withdrawal-participant-signals.js';
