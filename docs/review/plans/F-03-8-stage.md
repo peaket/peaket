@@ -284,4 +284,4 @@
 | review | claude-console-F-03-8-stage-test-review | claude-sonnet-5-5 | 2026-12-05T11:53+09:00 | 2026-12-05T11:55+09:00 |
 | impl | claude-console-F-03-8-stage-impl | claude-opus-5-5 | 2026-12-05T11:55+09:00 | 2026-12-05T12:44+09:00 |
 | impl | claude-console-F-03-8-stage-impl | claude-opus-5-5 | 2026-12-05T12:46+09:00 | 2026-12-05T13:00+09:00 |
-| review | claude-console-F-03-8-stage-test-review | claude-sonnet-5-5 | 2026-12-05T12:47+09:00 | 2026-12-05T12:46+09:00 |
+| review | claude-console-F-03-8-stage-test-review | claude-sonnet-5-5 | 2026-12-05T12:47+09:00 | 2026-12-05T12:48+09:00 |
