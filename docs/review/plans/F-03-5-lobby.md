@@ -216,6 +216,26 @@
 - TR-02(참고): HL 게시 대역은 503 던짐만 — 시간 초과도 같은 취급(남김).
 - TR-03(참고, impl): 되돌림 수단은 구현 몫, F035-HL ①이 판·구성·감사 행 수를 본다.
 
+## 시험 결과
+
+(구현 담당 `claude-console-F-03-5-lobby-impl`, 2026-12-05. 기준 `69cdde207`, 고정 시험은 고치지 않았다. Docker는 쓰지 않았다.)
+
+| 시험 | 명령 | 결과 |
+| --- | --- | --- |
+| F035-LB ①~⑨ + queue-room 회귀 | `node --test "test/*.test.mjs"`(apps/web/queue-room) | 129개 모두 통과(`lobby.test.mjs` 등 회귀 120 포함) |
+| 대기실 첫 JS 예산(FE-T1) | `vite build` 뒤 `size-limit` | JS 31 kB / 50 kB, CSS 6.61 kB / 9.99 kB(gzip) |
+| F035-SB ①~④ + 웹 전체 | `node --test`(apps/web `test` 스크립트의 네 묶음) | 1423개 모두 통과 |
+| 타입 검사 | `tsc --noEmit`(apps/web, apps/web/queue-room, services/ops-svc) | 셋 다 오류 0 |
+| HL-06·HL-07·F035-HL ① + ops-svc 단위 전부 | `vitest run`(services/ops-svc) | 230파일·1883개 모두 통과(첫 실행은 부하로 다른 파일 4개의 준비 훅 10초 시간 초과, 다시 돌려 모두 통과) |
+| 계약 생성물 | contracts·api-client `gen` 뒤 `gen:check` | 둘 다 '생성물이 계약과 같다'(설명만 바뀜, 생성 파일 5개) |
+| 대기실 세 엔진 검사(회귀) | `node queue-room/build.mjs`와 같은 빌드 뒤 `playwright test -c playwright.queue-room.config.mjs --project=chromium`(tools/web-checks) | chromium 12개 모두 통과(2.8분). webkit·firefox는 돌리지 않았다 |
+| 린트·문서 | 바꾼 경로 `eslint`, `pnpm lint`, `check_all.py`, `ledger.mjs --check`, `records.mjs --check` | 바꾼 경로 eslint 0건, `pnpm lint` 통과. 문서 점검 오류 0·경고 15(이 묶음이 늘린 경고 없음), 장부·기록 표 맞음 |
+
+- **구현 요약**: 로비 읽기는 새 `apps/web/queue-room/src/live/lobby-notice.ts`(운영 공지·비상 처리 공지 두 주기)가 맡고, 상태 기계(`controller.ts`)가 화면 값 `QueueView.lobbyBanner`·`emergency`에 싣는다. 로비 화면(`screens/lobby.ts`)은 `c.view`만으로 ④ 아래·⑦ 위에 비상 → 운영 차례로 그린다. 좌석 화면은 `model/notice.ts`(순수 함수·운전자)와 `ui/use-seat-notice.ts`(브라우저 값)이고, `SeatsLive`가 상태 배너 뒤에 운영 공지를, `SeatsPreview`가 `seatBanners`로 같은 차례를 그린다. ops-svc 홈 구성은 저장소 포트에 조건부 `revert`를 더하고, 감사 기록을 게시 결과 뒤로 옮겼다(core 422면 되돌리고 감사 없음, 503·412·되돌리지 못함은 남기고 감사). 개발 가짜 API는 이미 `queueBanner`(구간 0 포함)·`queueProof=emergency`를 내므로 고치지 않았다.
+- **계획에서 더 정한 것(ADR-0437 결정 1)**: 고정 회귀 시험 `lobby.test.mjs` 셋(다시 연 로비가 오픈 1분 전이면 요청 0, 사람 확인 실패면 요청 0, 다른 기기 뒤 다시 참가의 요청 차례)을 지키려고, 로비 공지 읽기는 사람 확인·참가 중(`checking`·`failed`)과 오픈 1분 [가정] 전부터도 쉬고, 쉬었다 다시 읽을 때(참가 직후·순서 발표 지연에 들어설 때)는 하한 + 지터 뒤에 읽는다. 계획 D-2는 '오픈 ~ 결과 60초'만 쉰다고 적었다. 로비 개방·오픈 순간 몰림에 더하지 않는다는 D-2의 뜻과 같은 방향이다.
+- **TR-01 선택**: 비상 처리 공지는 200에 비상 기록이 없거나 `invalidDisclosures`에 `emergency`이거나 404면 지우고, 5xx·연결 실패·모양 틀림은 직전 값을 둔다. **TR-03**: 되돌림은 조건부 쓰기(지금 판이 거절된 판일 때만)이고 감사 체인을 지우지 않으려 감사를 결과 뒤에 쓴다(ADR-0437 결정 4·결과와 트레이드오프).
+- **시험 이의**: 없음.
+
 ## 검증
 
 (검증 담당이 채운다. 검증 커밋이 없으면 이 절은 이 줄로 둔다)
@@ -227,3 +247,4 @@
 | plan | claude-console-F-03-5-lobby-plan | claude-opus-5-5 | 2026-12-05T14:52+09:00 | 2026-12-05T15:20+09:00 |
 | test | claude-console-F-03-5-lobby-test | claude-opus-5-5 | 2026-12-05T15:20+09:00 | 2026-12-05T15:35+09:00 |
 | review | claude-console-F-03-5-lobby-test-review | claude-sonnet-5-5 | 2026-12-05T15:36+09:00 | 2026-12-05T15:37+09:00 |
+| impl | claude-console-F-03-5-lobby-impl | claude-opus-5-5 | 2026-12-05T15:38+09:00 | 2026-12-05T16:05+09:00 |
