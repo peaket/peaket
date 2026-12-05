@@ -53,3 +53,11 @@ PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=wave-console-F-03-9-im
 ## 4. 앞 묶음 그림
 
 옛 spec 따로 실행과 `console-close` 회귀가 `docs/review/browser-check/F-03-7/`의 그림 15장을 다시 찍었다(`scr032-access-self-demo*` 넷, `scr032-access-self-*` 둘, `scr032-compliance-*` 여섯, `fe-t18-shortcuts-*` 둘, `scr030-command7-dry-run-chromium`). 접속기록 점검 그림에는 새 요약 칸이 보인다. 고치지 않았고 감독이 커밋에 넣을지(또는 되돌릴지) 정한다.
+
+## 5. 구현 결과 2차(TI-01 고친 시험으로 다시)
+
+- 기준 트리 7d86025d8: 시험 d438ac90c가 ⑭ 픽스처 점검의 마감을 점검 달 안으로 옮겼고, 시험 리뷰 다시 보기가 그 고침을 통과시켰다. 구현은 1차(3f27db033)와 같다.
+- 2026-12-05 14:49~14:53, Docker 잠금 `wave-console-F-03-9-impl`(잡고 놓음). 서비스 빌드(`pnpm exec turbo run build --filter="./services/*"`, 28개) → 데모 콘솔 빌드(`PEAKET_CONSOLE_DEMO=1 PEAKET_OPS_API_ORIGIN=http://localhost:4280`) → `pnpm run console-demo`.
+- 결과: **8/8 통과**(3.1분). F-03-9 T2 C-T60 ⑭와 옛 F-03-7 T2-15 ①②③가 Chromium·Firefox에서 모두 통과했다. 같은 무대에서 두 시험 파일이 함께 돌아도 서로 섞이지 않는다.
+- 뒤처리: 운영 빌드로 되돌렸다(`PEAKET_CONSOLE_DEMO` 없이). Playwright가 무대를 강제로 끝내 남은 `gate-f034-*` 컨테이너 넷(데모 Kafka·데모 Valkey 포함)은 `docker rm -f -v`로 지웠고, 남은 것은 없다.
+- 다시 찍힌 그림: F-03-9 `scr032-access-summary-demo-{chromium,firefox}.png`, F-03-7 `scr032-access-self-demo-before-{chromium,firefox}.png`·`scr032-access-self-demo-{chromium,firefox}.png`. 되돌리지 않았다.
