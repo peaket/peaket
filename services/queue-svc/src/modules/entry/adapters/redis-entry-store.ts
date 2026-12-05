@@ -86,6 +86,10 @@ export const keys = {
   soon: (e: string) => `q:{event:${e}}:soon`,
   soonAt: (e: string) => `q:{event:${e}}:soon_at`,
   soonFirst: (e: string) => `q:{event:${e}}:soon_first`,
+  /** 재평가 격리 표시(F-04-21-consume): ZSET(멤버 eventKey, 점수 Redis TIME ms) */
+  reassess: (e: string) => `q:{event:${e}}:reassess`,
+  /** 재평가 격리 표시의 번호·대기표 해시: Hash(필드 eventKey, 값 seq:fieldHash) */
+  reassessMeta: (e: string) => `q:{event:${e}}:reassess_meta`,
 };
 
 // Lua 원문은 entry-lua.ts에 있다(측정 도구와 같은 원문)
