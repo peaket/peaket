@@ -179,19 +179,23 @@
 - **T1 통과**: 1~6이 모두 통과하고 `pnpm typecheck`·`pnpm lint`·`node tools/ci/gateway-routes.mjs --check`(PR #85 반영 뒤)·`node tools/ci/trace-check.mjs --ids "V-T56 ①,V-T56 ②,V-T56 ③,V-T56 ④" --report <보고서>`가 통과한다. Docker·kind는 쓰지 않는다.
 - **F-01-12 완료**: T2(`V-T56 ⑤`)까지 통과해야 한다. T1만으로는 완료가 아니다.
 
+### 8.5 시험 담당이 정한 것(2026-12-05)
+
+- **수집기 시험 인터페이스**: `services/telemetry-ingest/src/ingest-app.js`가 `buildTelemetryIngest({ env, logDestination })`를 내보내고 `{ service }`를 돌려준다. `service.http`는 Fastify `inject`를, `service.management`는 `/metrics`를 가진다(F-01-1·F-01-6과 같은 꼴). 시험은 이 인터페이스를 부르고, `package.json`·`vitest.config.mjs`는 구현 담당이 만든다.
+- **요청 수**: `telemetry_ingest_requests_total`은 표본 수가 아니라 HTTP 요청 수로 센다. 한 요청의 배열 원소가 여럿이어도 `accepted`는 1이다.
+- **경로 거절**: `?`·`#`·UUID가 든 경로와 앱별 200개 상한을 넘은 경로는 `result=route_rejected`, `telemetry_ingest_dropped_samples_total{reason="route"}`, 경로 라벨 `_other`로 정한다.
+- **415**: `result=unsupported`로 센다. **413·405**는 계획 §6의 `result` 열거에 맞는 값이 없어 시험은 상태 코드(413·405, `Allow: POST`)만 단언하고 `result` 라벨은 단언하지 않는다. 구현은 413을 `invalid`, 405를 `unsupported`로 세도 된다.
+- **앱 거절**: `x-peaket-app` 헤더가 없거나 열거 밖이거나 본문 `app`과 다르면 `app_rejected`다. 본문 `queue-room`과 헤더 `web`은 같은 앱으로 본다.
+- **requestBuffer 정책**: `gw-fan-telemetry`를 겨누는 `BackendTrafficPolicy`는 `mergeType: StrategicMerge`로 두어 게이트웨이 정책의 413 Problem 응답 고치기를 유지한다(계획 §4·§7.1).
+- **Sentry 봉투**: 항목 머리의 `length`가 본문 바이트와 다르거나 머리 줄이 JSON이 아니면 `result=invalid`로 버린다. `text/plain` 대체 본문은 봉투 검사 없이 `accepted`로 센다.
+
 ## 실패 확인
 
-- 시험 담당이 기준 트리(`34f83b34c` + 이 계획 커밋)에서 아래를 돌려 이 절을 채운다. 계획 담당은 시험을 쓰지 않았으므로 실제 실패 수는 비어 있다.
-- **예상 실패**:
-  - `pnpm --filter @peaket/telemetry-ingest test` → 패키지·모듈이 없어 실패(시험 0, 모듈 없음). 서비스 폴더에 `package.json`·`vitest.config.mjs`가 아직 없으면 F-01-1처럼 저장소 밖 임시 Vitest 설정으로 `vitest run --root services/telemetry-ingest test/…`를 돌려 `Cannot find module '../src/…js'`를 본다. 새 시험 파일이 생기면 기준 트리에서 이 실패가 나야 한다.
-  - `node --test deploy/gateways/test/telemetry-ingress.test.mjs` → `gw-fan-telemetry` 라우트·정책·Lua 문맥이 없어 실패.
-  - `node --test tools/ci/gateway-routes.test.mjs` → 고정 목록 `TELEMETRY_PATHS`가 없어 새 시험이 실패.
-- **이미 확인한 없음(계획 담당, 읽기만)**:
-  - `Select-String -Path deploy/gateways/routes/gw-fan.yaml -Pattern '/_t/'` → 0건.
-  - `Test-Path services/telemetry-ingest` → False.
-  - `Select-String -Path deploy/platform/observability/collector/gateway.yaml -Pattern 'metrics'` → 수집기 자신의 `:8888` 설정만 있고 브라우저 지표 파이프라인은 없음.
-  - `docs/BUILD_ORDER.md` F-01-12 행의 장부 범위는 `-`다.
-- **실패가 안 나오면**: 시험이 아무것도 검증하지 않는 것이다. 시험을 고치거나, 이미 있는 시험을 새 동작에 맞게 늘린다.
+- 시험 담당이 기준 트리(`34f83b34c` + 계획 커밋 `aee0e6532`)에서 2026-12-05에 돌린 결과다. 새 시험은 서비스·라우트·고정 목록이 없어 실패했고, 문법 오류로 실패한 파일은 없다.
+- **수집기(V-T56 ②③④)**: `node_modules/.pnpm/node_modules/.bin/vitest.cmd run --root services/telemetry-ingest test/rum-ingest.test.ts test/ingest-reject.test.ts test/csp-error-ingest.test.ts` → 시험 파일 3개, 시험 17개(② 5·③ 7·④ 5), 통과 0, 실패 17. 까닭은 모두 `Cannot find module '/src/ingest-app.js' imported from …/test/support.ts`(서비스 `src/ingest-app.js` 없음)이다. `package.json`은 만들지 않았다.
+- **게이트웨이 정적(V-T56 ①)**: `node --test deploy/gateways/test/telemetry-ingress.test.mjs` → 시험 4개, 통과 0, 실패 4. 첫 실패는 `deploy/gateways/routes/gw-fan.yaml에 gw-fan-telemetry 원천 라우트가 없다(계획 §7.1)`, 넷째는 `mutations가 바깥에서 온 x-peaket-origin-app을 먼저 지우지 않는다`다. 라우트·정책·Lua가 아직 없어서 난 실패다.
+- **생성기(V-T56 ①)**: `node --test --test-name-pattern "V-T56" tools/ci/gateway-routes.test.mjs` → 시험 2개, 통과 0, 실패 2. ① `생성기가 고정 목록 TELEMETRY_PATHS를 내보내지 않는다`(undefined), ② 임시 폴더 `--write`가 종료 코드 2로 멈춤: `앞부분 /_t/rum(POST)가 맡는 계약 작업이 하나도 없다`·`/_t/csp`·`/_t/err` 3건. 전체 파일 실행은 43개 가운데 40 통과·3 실패였고, 새 시험 둘 밖의 한 실패는 기준 트리에 이미 있던 `D-T42 ①② 저장소의 생성 파일…` 계약 해시 불일치다(PR #85 대기, 이 몫이 만든 실패가 아니다).
+- **판정**: 세 갈래 모두 “서비스·라우트·고정 목록이 없다”는 까닭으로 실패해 계획의 예상과 같다. 시험이 아무것도 검증하지 않아 통과한 경우는 없다.
 
 ## 리뷰
 
@@ -204,6 +208,7 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | opencode-f0112-plan | deepseek-v4.1-flash | 2026-12-05T18:35+09:00 | 2026-12-05T19:10+09:00 |
+| test | opencode-f0112-test | deepseek-v4.1-flash | 2026-12-05T19:20+09:00 | 2026-12-05T20:52+09:00 |
 
 - test·review·impl 줄은 그 역할의 첫 커밋에서 더한다. 기록(record) 줄은 이 표에 두지 않는다.
 
