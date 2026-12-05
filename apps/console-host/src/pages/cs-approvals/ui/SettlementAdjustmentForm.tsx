@@ -39,10 +39,13 @@ export function SettlementAdjustmentForm() {
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState(false);
+  const [createdId, setCreatedId] = useState<string | null>(null);
   const [submission, setSubmission] = useState<SubmissionKey | null>(null);
   const amountRef = useRef<HTMLInputElement>(null);
   const evidenceRef = useRef<HTMLTextAreaElement>(null);
   const statementRef = useRef<HTMLInputElement>(null);
+  /** 늦게 도착한 브리프 응답이 새 정산서 ID 화면을 덮지 않게 한다 */
+  const briefRequest = useRef(0);
 
   const focusField = (field: Field): void => {
     if (field === 'amount') amountRef.current?.focus();
@@ -50,9 +53,24 @@ export function SettlementAdjustmentForm() {
     else if (field === 'statementId') statementRef.current?.focus();
   };
 
+  /** 정산서 ID를 바꾸면 앞서 읽은 브리프·초안 키를 지운다(다른 정산서의 금액으로 요청하지 않게) */
+  const changeStatementId = (value: string): void => {
+    briefRequest.current += 1;
+    setStatementId(value);
+    setBrief(null);
+    setBriefState('idle');
+    setBriefText(null);
+    setSubmission(null);
+    setCreatedId(null);
+    setUncertain(false);
+    setNotice(null);
+    setFieldError(null);
+  };
+
   const loadBrief = async (bypassCache = false): Promise<void> => {
     const id = statementIdOf(statementId);
     if (!id.ok) {
+      briefRequest.current += 1;
       setBrief(null);
       setBriefState('error');
       setBriefText(id.text);
@@ -62,12 +80,16 @@ export function SettlementAdjustmentForm() {
     }
     // 같은 정산서를 다시 누르면 앞서 읽은 값을 그대로 보여 준다(실패한 읽기는 다시 시도한다)
     if (!bypassCache && brief !== null && brief.statementId === id.value && briefState === 'ready') return;
+    const request = ++briefRequest.current;
+    // 읽는 동안에도 이전 브리프를 그리지 않는다(승인·요청 버튼도 잠근다)
+    setBrief(null);
     setBriefState('loading');
     setBriefText(null);
     setFieldError(null);
     try {
       const { getOpsSettlementApprovalBrief } = await ops();
       const out = await getOpsSettlementApprovalBrief(id.value);
+      if (request !== briefRequest.current) return;
       const parsed = settlementBriefOf(out.data);
       if (parsed === null || parsed.statementId !== id.value) {
         setBrief(null);
@@ -79,8 +101,9 @@ export function SettlementAdjustmentForm() {
       setBriefState('ready');
       setBriefText(null);
       setNotice(null);
-      setUncertain(false);
+      setCreatedId(null);
     } catch (e) {
+      if (request !== briefRequest.current) return;
       const problem = briefProblemOf(problemOf(e), statusOf(e));
       setBrief(null);
       setBriefState('error');
@@ -89,15 +112,15 @@ export function SettlementAdjustmentForm() {
   };
 
   const submit = async (): Promise<void> => {
-    if (busy || uncertain) return;
+    if (busy || uncertain || createdId !== null) return;
     const parsed = adjustmentDraftOf({ statementId, amount, reasonCode, evidenceNote });
     if (!parsed.ok) {
       setFieldError({ field: parsed.field, text: parsed.text });
       focusField(parsed.field);
       return;
     }
-    if (brief === null) {
-      setNotice({ tone: 'bad', text: '정산서 금액 항목을 불러오지 못해 조정 요청을 보낼 수 없습니다.' });
+    if (brief === null || briefState !== 'ready' || brief.statementId !== parsed.statementId) {
+      setNotice({ tone: 'bad', text: '지금 입력한 정산서의 금액 항목을 불러오지 못해 조정 요청을 보낼 수 없습니다.' });
       return;
     }
     const gate = briefAllowsAdjustment(brief);
@@ -125,8 +148,9 @@ export function SettlementAdjustmentForm() {
         setNotice({ tone: 'bad', text: '요청은 접수됐을 수 있습니다. 목록을 새로 고쳐 확인해 주세요.' });
         return;
       }
+      // 안내를 바로 unmount시키지 않는다. 확인한 뒤 [상세 열기]로 이동한다(IR-05)
+      setCreatedId(outcome.approvalId);
       setNotice({ tone: 'ok', text: '조정 요청을 만들었습니다. commander가 승인하면 적용됩니다.' });
-      navigate(`/cs/approvals/${outcome.approvalId}`);
     } catch (e) {
       const problem = adjustmentProblemOf(problemOf(e), statusOf(e));
       setNotice({ tone: 'bad', text: problem.text });
@@ -136,15 +160,17 @@ export function SettlementAdjustmentForm() {
     }
   };
 
-  const gate = brief === null ? null : briefAllowsAdjustment(brief);
-  const submitDisabled = busy || uncertain || brief === null || gate === null || !gate.allowed;
+  const inputId = statementIdOf(statementId);
+  const briefMatchesInput = briefState === 'ready' && brief !== null && inputId.ok && brief.statementId === inputId.value;
+  const gate = briefMatchesInput && brief !== null ? briefAllowsAdjustment(brief) : null;
+  const submitDisabled = busy || uncertain || createdId !== null || !briefMatchesInput || gate === null || !gate.allowed;
 
   return (
     <section className="cs-approvals-adjustment" aria-labelledby="sa-h">
       <h2 id="sa-h">정산서 수기 조정 (이의 없음)</h2>
       <label className="field">
         <span className="label">정산서 ID</span>
-        <input ref={statementRef} className="input" value={statementId} maxLength={64} onChange={(e) => setStatementId(e.target.value)} />
+        <input ref={statementRef} className="input" value={statementId} maxLength={64} onChange={(e) => changeStatementId(e.target.value)} />
       </label>
       <p className="t-xs muted">정산서 ID는 조정을 맡긴 operator·commander에게서 받습니다</p>
       <button type="button" className="btn btn-outline" disabled={briefState === 'loading'} onClick={() => void loadBrief()}>
@@ -165,7 +191,7 @@ export function SettlementAdjustmentForm() {
         </p>
       ) : null}
       {brief === null && briefState === 'idle' ? <p className="t-sm muted">정산서 ID를 넣고 [불러오기]를 누르면 그 정산서의 금액 항목과 상태를 봅니다.</p> : null}
-      {brief !== null ? (
+      {briefMatchesInput && brief !== null ? (
         <>
           <p>
             정산서 상태 <span className="badge">{statementStatusLabel(brief.status)}</span>
@@ -242,6 +268,11 @@ export function SettlementAdjustmentForm() {
         조정 요청
       </button>
       {notice !== null ? <p role={notice.tone === 'ok' ? 'status' : 'alert'}>{notice.text}</p> : null}
+      {createdId !== null ? (
+        <button type="button" className="btn" onClick={() => navigate(`/cs/approvals/${createdId}`)}>
+          상세 열기
+        </button>
+      ) : null}
     </section>
   );
 }

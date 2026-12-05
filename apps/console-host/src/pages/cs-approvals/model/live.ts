@@ -264,7 +264,8 @@ const STATEMENT_STATUS_LABELS: Record<StatementStatus, string> = {
   SUPERSEDED: '새 판으로 대체됨',
 };
 
-export const statementStatusLabel = (status: string): string => STATEMENT_STATUS_LABELS[status as StatementStatus] ?? '상태 확인 필요';
+export const statementStatusLabel = (status: string): string =>
+  Object.hasOwn(STATEMENT_STATUS_LABELS, status) ? STATEMENT_STATUS_LABELS[status as StatementStatus] : '상태 확인 필요';
 
 const ADJUSTMENT_REASON_LABELS: Record<string, string> = {
   GROSS_AMOUNT: '판매 대금 이의',
@@ -277,4 +278,5 @@ const ADJUSTMENT_REASON_LABELS: Record<string, string> = {
   AGREED_DEDUCTION: '합의한 차감',
 };
 
-export const adjustmentReasonLabel = (code: string | null): string => (code === null ? '기타' : (ADJUSTMENT_REASON_LABELS[code] ?? '기타'));
+export const adjustmentReasonLabel = (code: string | null): string =>
+  code !== null && Object.hasOwn(ADJUSTMENT_REASON_LABELS, code) ? (ADJUSTMENT_REASON_LABELS[code] ?? '기타') : '기타';
