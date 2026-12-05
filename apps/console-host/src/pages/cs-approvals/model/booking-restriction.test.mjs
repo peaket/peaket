@@ -108,15 +108,26 @@ test('R-T13 ② 상태별 결과 글은 PENDING·EXECUTING·DONE·FAILED(EXECUTI
 
 test('R-T13 ④ 확인·반려는 cs_lead이면서 서버 canApprove가 참이고 열린 상태일 때만이다', () => {
   const of = need('restrictionDecisionOf');
-  assert.deepEqual(of(BASE, actor('cs_lead')), { approve: true, reject: true });
-  for (const role of ['cs_agent', 'operator', 'commander', 'viewer', '']) assert.deepEqual(of(BASE, actor(role)), { approve: false, reject: false }, role || '(빈 역할)');
+  // 반환 모양은 계획 §4가 정하지 않는다. approve·reject 값과 철회 미허용만 본다(정당한 withdraw:false를 허용한다).
+  const allowed = (view, who, label) => {
+    const d = of(view, who);
+    assert.equal(d?.approve, true, `${label} approve`);
+    assert.equal(d?.reject, true, `${label} reject`);
+    assert.notEqual(d?.withdraw, true, `${label} withdraw`);
+  };
+  const denied = (view, who, label) => {
+    const d = of(view, who);
+    assert.equal(d?.approve, false, `${label} approve`);
+    assert.equal(d?.reject, false, `${label} reject`);
+    assert.notEqual(d?.withdraw, true, `${label} withdraw`);
+  };
+  allowed(BASE, actor('cs_lead'), 'cs_lead');
+  for (const role of ['cs_agent', 'operator', 'commander', 'viewer', '']) denied(BASE, actor(role), role || '(빈 역할)');
   // 서버 판정(canApprove)을 화면이 덮지 않는다.
-  assert.deepEqual(of({ ...BASE, canApprove: false }, actor('cs_lead')), { approve: false, reject: false });
-  // 철회할 사람이 없으므로(요청자 시스템) 철회를 허용하지 않는다.
-  assert.notEqual(of(BASE, actor('cs_lead')).withdraw, true);
+  denied({ ...BASE, canApprove: false }, actor('cs_lead'), 'canApprove=false');
   // 열린 상태: FAILED는 다시 확인할 수 있고, DONE·EXPIRED·REJECTED는 아니다.
-  assert.deepEqual(of({ ...BASE, status: 'FAILED' }, actor('cs_lead')), { approve: true, reject: true });
-  for (const status of ['EXECUTING', 'DONE', 'EXPIRED', 'REJECTED', 'WITHDRAWN']) assert.deepEqual(of({ ...BASE, status }, actor('cs_lead')), { approve: false, reject: false }, status);
+  allowed({ ...BASE, status: 'FAILED' }, actor('cs_lead'), 'FAILED');
+  for (const status of ['EXECUTING', 'DONE', 'EXPIRED', 'REJECTED', 'WITHDRAWN']) denied({ ...BASE, status }, actor('cs_lead'), status);
 });
 
 test('R-T13 ③ 반려는 사유가 비면 보내지 않고 승인 사유는 선택이다', () => {

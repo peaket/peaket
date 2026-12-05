@@ -123,15 +123,15 @@
 
 - **승인 화면(SCR-046)**
   - `apps/console-host/src/pages/cs-approvals/model/booking-restriction.ts`(새): `restrictionSummaryOf`, `restrictionDecisionOf`, `restrictionErrorOf`, `restrictionApprovalOf`(목록에서 대상으로 찾기), `restrictionApproveBody`·`restrictionRejectIssue`(사유 검사). `ApprovalView`·`Actor` 타입은 같은 페이지 `model/live.ts`에서 가져온다.
-  - `apps/console-host/src/pages/cs-approvals/ui/BookingRestrictionCard.tsx`(새): 전용 카드. `ApprovalSummary`를 쓰지 않는다. `Link`로 대상에 잇는다.
-  - `apps/console-host/src/pages/cs-approvals/ui/BookingRestrictionActions.tsx`(새): 판단 사유·승인·반려 단추와 역할/상태 안내. API를 직접 부르지 않고 부모의 `onApprove`·`onReject`만 쓴다.
+  - `apps/console-host/src/pages/cs-approvals/ui/BookingRestrictionCard.tsx`(새): 전용 카드. `ApprovalSummary`를 쓰지 않는다. `view`(`ApprovalView`)를 받아 `restrictionSummaryOf` 값으로 그리고 `Link`로 대상에 잇는다.
+  - `apps/console-host/src/pages/cs-approvals/ui/BookingRestrictionActions.tsx`(새): 판단 사유·승인·반려 단추와 역할/상태 안내. `summary`·`decision`·`role`·`busy`·`reason`·`rejectReason`과 `onReason`·`onRejectReason`·`onApprove`·`onReject` 소품을 받는다. API를 직접 부르지 않는다.
   - `apps/console-host/src/pages/cs-approvals/ui/cards.tsx`: `ApprovalCard`의 `switch`에 `BOOKING_RESTRICTION`을 더한다. 카드가 `null`을 돌려주면 기존 `ApprovalSummary`로 되돌린다.
-  - `apps/console-host/src/pages/cs-approvals/ui/ConnectedPage.tsx`: `restriction` 분기, generic `quorumLabel`·`evidenceOf`·수동 재인증 토큰·철회 숨김, `ReauthDialog`를 이 종류에도 연다. `approve`·`reject`에 `restriction` 갈래를 더한다.
+  - `apps/console-host/src/pages/cs-approvals/ui/ConnectedPage.tsx`: `restrictionSummaryOf` 결과를 `restriction`에 둔다. generic `quorumLabel`·`evidenceOf`·수동 재인증 토큰·철회·일반 승인/반려 단추는 `!restriction`일 때만 그린다. `restriction` 분기에서 전용 카드·판을 그리고 `ReauthDialog`를 이 종류에도 연다. `approve`·`reject`에 `restriction` 갈래를 더한다.
 - **CS 처리함(SCR-045)**
   - `apps/console-host/src/pages/cs-inbox/model/abuse-flag.ts`(새): `abuseFlagPanelOf`, `abuseAppealPanelOf`, `needsApprovalLink`, `relatedApprovalOf`, `abuseCategoryLabel`.
-  - `apps/console-host/src/pages/cs-inbox/ui/AbuseFlagPanel.tsx`(새): 남용 표시·남용 소명 패널. 링크·안내·역할 문구만 그린다.
-  - `apps/console-host/src/pages/cs-inbox/model/live.ts`: `FILTER_KINDS`에 `ABUSE_FLAG`, `canActOn`에서 `ABUSE_FLAG`를 시스템 관리 종류로 제외(작은 `SYSTEM_MANAGED_KINDS` 집합).
-  - `apps/console-host/src/pages/cs-inbox/ui/ConnectedPage.tsx`: `?kind=` 첫 필터, 상세의 이어진 승인 조회, `AbuseFlagPanel` 렌더, 패널이 있는 건은 generic 행동 영역을 숨김.
+  - `apps/console-host/src/pages/cs-inbox/ui/AbuseFlagPanel.tsx`(새): 남용 표시·남용 소명 패널. `panel`(모델 결과) 소품을 받고 링크·안내·역할 문구만 그린다.
+  - `apps/console-host/src/pages/cs-inbox/model/live.ts`: `FILTER_KINDS`에 `ABUSE_FLAG`, `canActOn`에서 `ABUSE_FLAG`를 시스템 관리 종류로 제외(작은 `SYSTEM_MANAGED_KINDS` 집합). `kindFilterOf(values)`는 첫 값만 `FILTER_KINDS` 안이면 돌려주고 아니면 `''`를 돌려준다(`?kind` 해석).
+  - `apps/console-host/src/pages/cs-inbox/ui/ConnectedPage.tsx`: `kindFilterOf`로 `?kind=` 첫 필터, 상세의 이어진 승인 조회, `abuseFlagPanelOf`/`abuseAppealPanelOf` 결과를 `abusePanel` 하나로 두고 `AbuseFlagPanel` 렌더, 패널이 있는 건은 generic 배정·진행·해결 영역을 `!abusePanel`일 때만 그린다.
 - **시험**: 아래 §5. 기존 `cs-inbox/model/live.test.mjs`, `cs-approvals/model/live.test.mjs`, `cs-inbox/ui/wiring.test.mjs`의 기대값을 함께 고친다.
 - **문서**: 이 계획만. `docs/BUILD_ORDER.md`·`docs/PROGRESS.md`·장부·기록은 건드리지 않는다.
 
@@ -148,17 +148,18 @@
 | 같음 | `R-T13 ③ 반려는 사유가 비면 보내지 않고 승인 사유는 선택이다` | `restrictionRejectIssue('')`·공백은 오류, 승인 본문은 빈 사유 허용 | `restrictionRejectIssue`/`restrictionApproveBody`가 없다 |
 | 같음 | `R-T13 ② 목록에서 targetRef가 같은 BOOKING_RESTRICTION 하나를 찾고 모르는 줄은 버린다` | 섞인 목록에서 정확한 승인 ID, 다른 종류·다른 대상·깨진 줄 무시 | `restrictionApprovalOf`가 없다 |
 | 같음 | `R-T13 ④ 오류는 403 역할·재인증, 409 이미 처리·만료, 412 먼저 고침으로 읽는다` | `approval-role-required`·`reauth-required`·`approval-not-pending`·`approval-expired`·412 | `restrictionErrorOf`가 없다 |
-| `cs-approvals/ui/booking-restriction-wiring.test.mjs`(새) | `R-T13 ② ConnectedPage는 BOOKING_RESTRICTION에 전용 카드·판을 쓰고 금액·일반 승인 입력을 쓰지 않는다` | `BookingRestrictionCard`·`BookingRestrictionActions`·`restrictionDecisionOf` 참조, `amount`·`0원`·수동 토큰 칸 없음 | 전용 분기·컴포넌트가 없다 |
-| 같음 | `R-T13 ④ 승인은 ReauthDialog(act APPROVAL)·X-Reauth-Token·If-Match를 쓰고 반려는 사유를 요구한다` | `ReauthDialog`, `'X-Reauth-Token'`, `ifMatchOf`, 반려 사유 검사 | 같음 |
-| 같음 | `R-T13 ② 서버가 그린 전용 카드·판은 글자 노드이고 브라우저 저장소·innerHTML이 없다` | `renderToString` 결과 텍스트에 제목·링크·안내, HTML에 `<script>` 없음, 소스에 저장소·`dangerouslySetInnerHTML` 없음 | 컴포넌트가 없다 |
+| `cs-approvals/ui/booking-restriction-wiring.test.mjs`(새) | `R-T13 ② ConnectedPage는 BOOKING_RESTRICTION에 전용 카드·판을 쓰고 금액·일반 승인 입력을 쓰지 않는다` | 카드·판을 `renderToString`으로 그려 제목·대상 링크·사유·시스템·CS 책임자 1명·기한·역할 안내를 보고, `0원`·`승인 없음`·`재인증 토큰`·철회 단추가 없다. 소스는 `!restriction`일 때만 generic `quorumLabel`·`evidenceOf`·수동 토큰·철회를 그리는 조건을 본다 | 전용 분기·컴포넌트가 없다 |
+| 같음 | `R-T13 ④ 승인은 ReauthDialog(act APPROVAL)·X-Reauth-Token·If-Match를 쓰고 반려는 사유를 요구한다` | `<ReauthDialog act="APPROVAL">`, `'X-Reauth-Token'`, `ifMatchOf`, 승인 생성 앞 `restrictionApproveBody`, 반려 생성 앞 `restrictionRejectIssue`와 `return`, 반려 사유 칸 | 같음 |
+| 같음 | `R-T13 ② 서버가 그린 전용 카드·판은 글자 노드이고 브라우저 저장소·innerHTML이 없다` | `renderToString` 결과 텍스트에 제목·링크·안내, 사유 글의 `<img>` 이스케이프, HTML에 `<script>` 없음, 소스에 저장소·`dangerouslySetInnerHTML` 없음 | 컴포넌트가 없다 |
 | `cs-inbox/model/abuse-flag.test.mjs`(새) | `R-T13 ① 남용 표시 패널은 고객 취소 수·계정 참조·확인 승인 링크를 보이고 팬 이름·전화·결제 정보는 없다` | `abuseFlagPanelOf`의 제목·사유 범주·안내·`cs_lead` 링크, 숨김 값 부재 | `abuseFlagPanelOf`가 없다 |
 | 같음 | `R-T13 ① cs_agent에게는 확인은 cs_lead가 한다는 안내만 있고 확인 단추가 없다` | 역할별 안내, `canManualAct === false` | 같음 |
 | 같음 | `R-T13 ⑤ 남용 소명(APPEAL·RESTRICTION·담당 없음)은 승인 업무로 넘기고 일반 해결 단추를 두지 않는다` | `abuseAppealPanelOf` 참, `FRAUD_CASE`·담당 있음은 거짓 | `abuseAppealPanelOf`가 없다 |
 | 같음 | `R-T13 ① 이어진 승인 찾기: targetRef가 같은 BOOKING_RESTRICTION만 고르고 없으면 null이다` | 섞인 승인 목록, 깨진 줄, 닫힌 상태 | `relatedApprovalOf`가 없다 |
-| `cs-inbox/ui/abuse-flag-wiring.test.mjs`(새) | `R-T13 ① ConnectedPage는 남용 표시·소명 패널이 있는 건의 일반 해결·배정 단추를 숨기고 승인 업무 링크를 둔다` | 패널 분기, `updateOpsCase` 단추 영역 밖, `/cs/approvals` 링크 | 패널·분기가 없다 |
-| 같음 | `R-T51 ① ?kind=APPEAL 링크가 종류 거르기를 소명으로 연다` | 첫 필터가 `FILTER_KINDS` 안의 `APPEAL`일 때만 | 질의 읽기가 없다 |
-| 같음 | `R-T51 ⑥ 남용 표시 화면도 서버 글을 글자 노드로만 그리고 저장소를 쓰지 않는다` | `dangerouslySetInnerHTML`·`localStorage`·`sessionStorage`·`indexedDB` 없음 | 새 파일이 없다 |
+| `cs-inbox/ui/abuse-flag-wiring.test.mjs`(새) | `R-T13 ① ConnectedPage는 남용 표시·소명 패널이 있는 건의 일반 해결·배정 단추를 숨기고 승인 업무 링크를 둔다` | 패널을 `renderToString`으로 그려 제목·사유 범주·안내·팬 조회·승인 링크를 보고 일반 배정·진행·해결 단추가 없음을 본다. generic 행동 영역은 `!abusePanel` 가드, 패널은 ops 갱신 호출 없음 | 패널·분기가 없다 |
+| 같음 | `R-T51 ① ?kind=APPEAL 링크가 첫 kind 값을 FILTER_KINDS 안에서만 받아 종류 거르기를 소명으로 연다` | `kindFilterOf(['APPEAL','DISPUTE'])==='APPEAL'`, `['DISPUTE','APPEAL']==='DISPUTE'`, `['BAD','APPEAL']===''`, 빈 배열·모르는 값은 `''`. `ConnectedPage`가 `kindFilterOf`로 질의를 읽는다 | 질의 읽기·해석 함수가 없다 |
+| 같음 | `R-T51 ⑥ 남용 표시 화면도 서버 글을 글자 노드로만 그리고 저장소를 쓰지 않는다` | 안내 글의 `<img>`가 요소가 아니라 글자로 남고, `dangerouslySetInnerHTML`·`localStorage`·`sessionStorage`·`indexedDB` 없음 | 새 파일이 없다 |
 | 기존 `cs-inbox/model/live.test.mjs` | `R-T51 ① 종류 거르기는 받는 종류 열과 같은 집합이고 ABUSE_FLAG가 있다` | 기대 목록에 `ABUSE_FLAG` 추가, `canActOn('cs_agent','ABUSE_FLAG') === false` | `FILTER_KINDS`에 없고 `canActOn`이 참이다 |
+| 같음 | `R-T51 ① ?kind 첫 값만 FILTER_KINDS 안에서 받는다` | `kindFilterOf`가 첫 값만 받고 마지막 값·모르는 값·빈 값은 `''` | `kindFilterOf`가 없다 |
 | 기존 `cs-approvals/model/live.test.mjs` | `R-T13 ② 종류 이름에 BOOKING_RESTRICTION이 있다` | `kindLabel('BOOKING_RESTRICTION') === '예매 제한'`(이미 통과하는 지킴 시험) | 없음(기존 동작) |
 | 기존 `cs-inbox/ui/wiring.test.mjs` | `R-T51 ① 남용 표시 화면은 승인 목록 호출을 더한다` | 생성 호출 목록에 `listOpsApprovalRequests` 추가, `fetch` 없음 | 호출이 없다 |
 
@@ -227,6 +228,28 @@ corepack pnpm --filter @peaket/console-host exec node --test src/pages/cs-approv
 - 실패한 21개는 모두 §5가 말한 새 동작(모듈·카드·패널·필터·호출)의 부재에서 나왔다. 시험을 통과시키려면 구현 담당이 §4의 파일을 만들고 `cs-inbox/model/live.ts`의 `FILTER_KINDS`·`canActOn`을 고쳐야 한다.
 - Docker·kind·k6·브라우저·실제 네트워크는 쓰지 않았다.
 
+### 시험 리뷰 RV-01~04 반영(2026-12-05)
+
+시험 담당 `opencode-f064-console-test`이 시험 리뷰 RV-01~04를 고친 뒤 같은 일곱 파일 명령을 다시 돌렸다.
+
+- 결과: **67개 시험, 45 통과, 22 실패**. 실패는 모두 새 모듈·부품·필드가 없어서이고, 구문·가져오기 오류로 끝난 시험은 없다. 새 시험 1개(`R-T51 ① ?kind 첫 값만 …`)가 늘어 67개다.
+- RV-01: `restrictionDecisionOf`를 정확한 `{approve,reject}` 모양으로 `deepEqual`하지 않고 `approve`·`reject` 값과 `withdraw !== true`만 본다. `withdraw:false`를 돌려주는 구현도 통과한다.
+- RV-02: `const reject = `, `disabled={busy || !rejectReady}`, `반려 사유(필수)`, `panel.heading`, `sp`/`searchParams` 이름 같은 소스 글자 단언을 없앴다. 카드·판·패널을 `renderToString`으로 그려 글·링크·단추·`disabled`를 보고, 반려 사유 검사는 반려 생성 호출 앞 `restrictionRejectIssue`와 `return`으로 본다.
+- RV-03: 전용 카드·판·패널의 렌더 결과에 `승인 없음`·`0원`·`재인증 토큰`·철회 단추·일반 배정/진행/해결 단추가 없음을 단언한다. `ConnectedPage`는 generic `quorumLabel`·`evidenceOf`·수동 토큰·철회를 `!restriction`일 때만, 일반 배정·진행·해결을 `!abusePanel`일 때만 그리는지 본다.
+- RV-04: `live.ts`의 `kindFilterOf`를 값으로 시험한다(첫 값만, `FILTER_KINDS` 밖·마지막 값·빈 값은 `''`). `ConnectedPage`가 `kindFilterOf`로 `?kind`를 읽는지도 본다.
+
+| 시험 | 이번 트리에서 실패한 까닭(실제) |
+| --- | --- |
+| `booking-restriction.test.mjs` 7개 | `booking-restriction.ts`가 없어 `need()`가 `restrictionSummaryOf`·`restrictionDecisionOf`·`restrictionRejectIssue`·`restrictionApproveBody`·`restrictionApprovalOf`·`restrictionErrorOf`를 '이름 없음'으로 잡았다 |
+| `booking-restriction-wiring.test.mjs` 3개 | `cards.tsx`에 `BookingRestrictionCard` 가져오기·분기가 없고, `BookingRestrictionCard.tsx`·`BookingRestrictionActions.tsx` 부품이 없다 |
+| `abuse-flag.test.mjs` 5개 | `abuse-flag.ts`가 없어 `need()`가 `abuseFlagPanelOf`·`abuseAppealPanelOf`·`relatedApprovalOf`·`needsApprovalLink`·`abuseCategoryLabel`을 '이름 없음'으로 잡았다 |
+| `abuse-flag-wiring.test.mjs` 3개 | `ConnectedPage`에 `AbuseFlagPanel` 가져오기·패널 분기·`kindFilterOf`가 없고 `AbuseFlagPanel.tsx` 부품이 없다 |
+| 기존 `cs-inbox/model/live.test.mjs` `R-T51 ①` 1개 | `FILTER_KINDS`에 `ABUSE_FLAG`가 없고 `canActOn('cs_agent'/'cs_lead', 'ABUSE_FLAG')`가 참이다 |
+| 기존 `cs-inbox/model/live.test.mjs` `R-T51 ① ?kind` 1개 | `live.ts`에 `kindFilterOf`가 없다 |
+| 기존 `cs-inbox/ui/wiring.test.mjs` 2개 | 생성 호출 목록에 `listOpsApprovalRequests`가 없고 cs-inbox 운영 소스 파일 목록에 `AbuseFlagPanel.tsx`가 없다 |
+
+- Docker·kind·k6·브라우저·실제 네트워크는 쓰지 않았다.
+
 ## 리뷰
 
 ### 시험 리뷰
@@ -258,7 +281,7 @@ corepack pnpm --filter @peaket/console-host exec node --test src/pages/cs-approv
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | opencode-f064-console-plan | deepseek-v4.1-flash | 2026-12-05T21:35+09:00 | 2026-12-05T22:05+09:00 |
-| test | opencode-f064-console-test | deepseek-v4.1-flash | 2026-12-05T21:45+09:00 | 2026-12-05T21:57+09:00 |
+| test | opencode-f064-console-test | deepseek-v4.1-flash | 2026-12-05T21:45+09:00 | 2026-12-05T22:25+09:00 |
 | review | opencode-f064-console-test-review | deepseek-v4.1-flash | 2026-12-05T22:06+09:00 | 2026-12-05T22:18+09:00 |
 
 - 시험·리뷰·구현 담당은 커밋할 때 자기 줄을 실제 세션 ID·모델·시작·끝으로 더한다. 이 계획 커밋에는 `plan` 줄만 있다(검증·기록 담당 줄은 이 묶음에 두지 않는다).
