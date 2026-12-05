@@ -446,7 +446,18 @@ export function withDecisionIds(
 
 ## 실패 확인
 
-- 시험 담당이 채운다. 기준 트리·시험 커밋·명령·실패 수·까닭을 적는다.
+- **기준 트리**: `03f28969c`(계획 커밋) 위 시험 커밋, 구현 커밋 전. 바탕 `origin/develop` `34f83b34c`.
+- **실행 시각**: 2026-12-06T01:27+09:00
+- **명령과 결과**
+  - `corepack pnpm --filter @peaket/ops-svc test test/decision-record-domain.test.ts test/decision-record-store.test.ts test/decision-record-http.test.ts` → 3 files, **15 tests, 15 failed**.
+    - 도메인 6·저장소 4: `../src/modules/decisions/index.js가 아직 없다(decisions 모듈이 아직 없다)` 단언에서 실패했다. 모듈·파일이 없어 동적 import가 `undefined`가 된 까닭이다.
+    - HTTP 5: `/v1/ops/decisions` POST가 `404 about:blank`(Not Found)를 내 `201`·`409` 기대가 실패했다. 결정 경로·모듈이 아직 없기 때문이다.
+  - `corepack pnpm --filter @peaket/contracts test test/decision-record-contract.test.ts` → 1 file, **4 tests, 4 failed**.
+    - `/v1/ops/decisions/{decisionId}` GET 없음, `DecisionRecord.version` 없음, PATCH 본문 `minProperties` 없음, POST 201 `ETag` 없음에서 각각 단언 실패했다.
+  - `node --test deploy/gateways/test/route-contract.test.mjs` → **19 tests, 18 pass, 1 fail**. 새 시험 `F-04-21 gw-ops 결정 단건 GET 라우트가 열린다`가 `gw-ops-not-found: 명시적 GET 규칙이 아니다`로 실패했다. 생성물 `deploy/gateways/gw-ops.routes.yaml`의 단건 규칙은 PATCH·OPTIONS뿐이고 GET이 없다.
+  - `services/ops-svc/test-int/decision-record.int.test.ts`는 썼지만 이 커밋에서 실행하지 않았다. Docker 엔진이 필요하고, 구현 전에는 `DrizzleDecisionStore`·`0061_decision_record.sql`이 없어 같은 모듈 단언에서 실패한다. 게이트에서 실행한다.
+- **기존 회귀(같은 턴)**: `test/partner-reports.test.ts` 9 pass, 계약 `generated-schemas`·`generated-up-to-date` 9 pass, api-client 119 pass. 새 시험 밖 실패는 0이다.
+- **정적 확인**: `corepack pnpm exec turbo run typecheck --filter=@peaket/ops-svc` 11 tasks 성공, `@peaket/contracts` typecheck 성공.
 
 ## 리뷰
 
@@ -458,6 +469,7 @@ export function withDecisionIds(
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | opencode-f0421-dec-plan | deepseek-v4.1-flash | 2026-12-06T01:05+09:00 | 2026-12-06T01:45+09:00 |
+| test | opencode-f0421-dec-test | deepseek-v4.1-flash | 2026-12-06T01:22+09:00 | 2026-12-06T01:31+09:00 |
 
 - 시각은 계획 시점의 예정이고 실제 작업 시각과 분 단위에서 다를 수 있다. 기록 담당은 실제 시각으로 표를 고친다.
 - B등급이라 `review` 줄은 시험 리뷰다. 구현 담당은 고정된 시험을 고치지 못하고, 시험이 정본과 어긋나 보이면 `시험 이의`로 멈춘다(`docs/architecture.md` §8.6 3).
