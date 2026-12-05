@@ -3,11 +3,20 @@
 // 키는 sourceId(문의 ID)라 같은 문의의 사건은 같은 파티션에 차례로 간다. 본문·제목·계정은 싣지 않는다.
 import { CaseRequested } from '@peaket/contracts/asyncapi';
 import type { OutboxMessage } from '@peaket/platform';
-import type { InquiryCaseRequest } from '../domain/inquiry.js';
 
 export const CASES_REQUESTED_TOPIC = 'support.cases-requested';
 
-export function caseRequestOutbox(e: InquiryCaseRequest): OutboxMessage {
+/** 문의·소명·KOPIS 등 CS 처리함 건 요청의 공통 입력. kind·category는 계약이 검증한다 */
+export interface CaseRequestOutboxInput {
+  readonly eventKey: string;
+  readonly kind: string;
+  readonly sourceId: string;
+  readonly category: string;
+  readonly followUp: boolean;
+  readonly createdAtMs: number;
+}
+
+export function caseRequestOutbox(e: CaseRequestOutboxInput): OutboxMessage {
   const value = CaseRequested.parse({
     eventKey: e.eventKey,
     kind: e.kind,
