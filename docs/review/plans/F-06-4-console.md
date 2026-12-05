@@ -116,7 +116,7 @@
 ### 3.2 이어진 승인 찾기(서버 변경 없이)
 
 - CS 상세가 `ABUSE_FLAG`이거나 남용 소명일 때 `listOpsApprovalRequests({ status: ['PENDING_APPROVAL', 'EXECUTING', 'FAILED'], limit: 100 })`를 한 번 부른다.
-- 응답 `items`에서 `kind === 'BOOKING_RESTRICTION'`이고 `targetRef === c.targetRef`인 첫 줄을 고른다. 없거나 호출이 실패하면 `null`로 두고 `/cs/approvals` 링크를 보인다.
+- 응답 `items`에서 `kind === 'BOOKING_RESTRICTION'`이고 `targetRef === approvalTargetOf(c)`인 첫 줄을 고른다. `approvalTargetOf(c)`는 `ABUSE_FLAG`이면 `c.caseId`(승인 업무의 `targetRef`가 남용 표시 건 ID다), 남용 소명이면 `c.targetRef`(소명 ID)이고 그 밖의 건은 `null`이다. 없거나 호출이 실패하면 `null`로 두고 `/cs/approvals` 링크를 보인다.
 - 한계: 목록 API는 `kind` 질의를 받지만 서버 `approvals.controller.ts`가 그 값을 라우터에 넘기지 않아 실제로는 종류를 거르지 않는다(§6 열린 질문). 그래서 화면이 직접 거른다. 열린 승인이 100건을 넘으면 못 찾을 수 있고, 그때는 fallback 링크를 쓴다. 이 한계 때문에 화면이 승인 ID를 해시로 계산하지 않는다(서버 ID 규칙을 화면에 복제하지 않는다).
 
 ## 4. 손댈 파일
@@ -128,7 +128,7 @@
   - `apps/console-host/src/pages/cs-approvals/ui/cards.tsx`: `ApprovalCard`의 `switch`에 `BOOKING_RESTRICTION`을 더한다. 카드가 `null`을 돌려주면 기존 `ApprovalSummary`로 되돌린다.
   - `apps/console-host/src/pages/cs-approvals/ui/ConnectedPage.tsx`: `restrictionSummaryOf` 결과를 `restriction`에 둔다. generic `quorumLabel`·`evidenceOf`·수동 재인증 토큰·철회·일반 승인/반려 단추는 `!restriction`일 때만 그린다. `restriction` 분기에서 전용 카드·판을 그리고 `ReauthDialog`를 이 종류에도 연다. `approve`·`reject`에 `restriction` 갈래를 더한다.
 - **CS 처리함(SCR-045)**
-  - `apps/console-host/src/pages/cs-inbox/model/abuse-flag.ts`(새): `abuseFlagPanelOf`, `abuseAppealPanelOf`, `needsApprovalLink`, `relatedApprovalOf`, `abuseCategoryLabel`.
+  - `apps/console-host/src/pages/cs-inbox/model/abuse-flag.ts`(새): `abuseFlagPanelOf`, `abuseAppealPanelOf`, `needsApprovalLink`, `approvalTargetOf`(`ABUSE_FLAG`이면 `c.caseId`, 남용 소명이면 `c.targetRef`, 그 밖은 `null`), `relatedApprovalOf`, `abuseCategoryLabel`.
   - `apps/console-host/src/pages/cs-inbox/ui/AbuseFlagPanel.tsx`(새): 남용 표시·남용 소명 패널. `panel`(모델 결과) 소품을 받고 링크·안내·역할 문구만 그린다.
   - `apps/console-host/src/pages/cs-inbox/model/live.ts`: `FILTER_KINDS`에 `ABUSE_FLAG`, `canActOn`에서 `ABUSE_FLAG`를 시스템 관리 종류로 제외(작은 `SYSTEM_MANAGED_KINDS` 집합). `kindFilterOf(values)`는 첫 값만 `FILTER_KINDS` 안이면 돌려주고 아니면 `''`를 돌려준다(`?kind` 해석).
   - `apps/console-host/src/pages/cs-inbox/ui/ConnectedPage.tsx`: `kindFilterOf`로 `?kind=` 첫 필터, 상세의 이어진 승인 조회, `abuseFlagPanelOf`/`abuseAppealPanelOf` 결과를 `abusePanel` 하나로 두고 `AbuseFlagPanel` 렌더, 패널이 있는 건은 generic 배정·진행·해결 영역을 `!abusePanel`일 때만 그린다.
@@ -155,7 +155,8 @@
 | 같음 | `R-T13 ① cs_agent에게는 확인은 cs_lead가 한다는 안내만 있고 확인 단추가 없다` | 역할별 안내, `canManualAct === false` | 같음 |
 | 같음 | `R-T13 ⑤ 남용 소명(APPEAL·RESTRICTION·담당 없음)은 승인 업무로 넘기고 일반 해결 단추를 두지 않는다` | `abuseAppealPanelOf` 참, `FRAUD_CASE`·담당 있음은 거짓 | `abuseAppealPanelOf`가 없다 |
 | 같음 | `R-T13 ① 이어진 승인 찾기: targetRef가 같은 BOOKING_RESTRICTION만 고르고 없으면 null이다` | 섞인 승인 목록, 깨진 줄, 닫힌 상태 | `relatedApprovalOf`가 없다 |
-| `cs-inbox/ui/abuse-flag-wiring.test.mjs`(새) | `R-T13 ① ConnectedPage는 남용 표시·소명 패널이 있는 건의 일반 해결·배정 단추를 숨기고 승인 업무 링크를 둔다` | 패널을 `renderToString`으로 그려 제목·사유 범주·안내·팬 조회·승인 링크를 보고 일반 배정·진행·해결 단추가 없음을 본다. generic 행동 영역은 `!abusePanel` 가드, 패널은 ops 갱신 호출 없음 | 패널·분기가 없다 |
+| 같음 | `IR-01 이어진 승인 찾기 대상은 ABUSE_FLAG이면 건 ID(caseId), 남용 소명이면 소명 ID(targetRef)다` | `approvalTargetOf(CASE) === CASE.caseId`, `approvalTargetOf(APPEAL) === APPEAL.targetRef`, `FRAUD_CASE`·담당 있음·그 밖 종류·`null`은 `null` | `approvalTargetOf`가 없다 |
+| `cs-inbox/ui/abuse-flag-wiring.test.mjs`(새) | `R-T13 ① ConnectedPage는 남용 표시·소명 패널이 있는 건의 일반 해결·배정 단추를 숨기고 승인 업무 링크를 둔다` | 패널을 `renderToString`으로 그려 제목·사유 범주·안내·팬 조회·승인 링크를 보고 일반 배정·진행·해결 단추가 없음을 본다. `relatedApprovalOf`에 `approvalTargetOf(c)`를 넘기고 `c.targetRef`를 직접 넘기지 않는다. 패널 글에 '이 건은 확인 결과에 따라 시스템이 닫습니다.'가 있다. generic 행동 영역은 `!abusePanel` 가드, 패널은 ops 갱신 호출 없음 | 패널·분기·`approvalTargetOf` 사용·시스템 종료 안내가 없다 |
 | 같음 | `R-T51 ① ?kind=APPEAL 링크가 첫 kind 값을 FILTER_KINDS 안에서만 받아 종류 거르기를 소명으로 연다` | `kindFilterOf(['APPEAL','DISPUTE'])==='APPEAL'`, `['DISPUTE','APPEAL']==='DISPUTE'`, `['BAD','APPEAL']===''`, 빈 배열·모르는 값은 `''`. `ConnectedPage`가 `kindFilterOf`로 질의를 읽는다 | 질의 읽기·해석 함수가 없다 |
 | 같음 | `R-T51 ⑥ 남용 표시 화면도 서버 글을 글자 노드로만 그리고 저장소를 쓰지 않는다` | 안내 글의 `<img>`가 요소가 아니라 글자로 남고, `dangerouslySetInnerHTML`·`localStorage`·`sessionStorage`·`indexedDB` 없음 | 새 파일이 없다 |
 | 기존 `cs-inbox/model/live.test.mjs` | `R-T51 ① 종류 거르기는 받는 종류 열과 같은 집합이고 ABUSE_FLAG가 있다` | 기대 목록에 `ABUSE_FLAG` 추가, `canActOn('cs_agent','ABUSE_FLAG') === false` | `FILTER_KINDS`에 없고 `canActOn`이 참이다 |
@@ -250,6 +251,21 @@ corepack pnpm --filter @peaket/console-host exec node --test src/pages/cs-approv
 
 - Docker·kind·k6·브라우저·실제 네트워크는 쓰지 않았다.
 
+### 구현 리뷰 IR-01·IR-02 시험 보강(2026-12-05)
+
+시험 담당 `opencode-f064-console-test`이 구현 리뷰 IR-01·IR-02의 시험을 더한 뒤 같은 일곱 파일 명령을 다시 돌렸다.
+
+- 결과: **68개 시험, 66 통과, 2 실패**. 새 시험 1개(`IR-01 이어진 승인 찾기 대상은 …`)가 늘어 68개다. 실패 2개는 모두 새 동작·문장의 부재이고 구문·가져오기 오류로 끝난 시험은 없다.
+- IR-01: `abuse-flag.test.mjs`의 `approvalTargetOf` 값 시험이 `approvalTargetOf`가 없어 실패했다. `abuse-flag-wiring.test.mjs`는 `ConnectedPage`가 `relatedApprovalOf`에 `c.targetRef`를 직접 넘기고 `approvalTargetOf(c)`를 쓰지 않는다고 함께 잡았다.
+- IR-02: 같은 배선 시험이 남용 표시 패널 글에 '이 건은 확인 결과에 따라 시스템이 닫습니다.'가 없다고 잡았다(계획 §2.2).
+
+| 시험 | 이번 트리에서 실패한 까닭(실제) |
+| --- | --- |
+| `cs-inbox/model/abuse-flag.test.mjs` `IR-01 이어진 승인 찾기 대상은 …` 1개 | `abuse-flag.ts`에 `approvalTargetOf`가 없다 |
+| `cs-inbox/ui/abuse-flag-wiring.test.mjs` `R-T13 ① ConnectedPage는 …` 1개 | `relatedApprovalOf`에 `approvalTargetOf(c)`가 없고 `c.targetRef`를 직접 넘긴다(IR-01). 패널 글에 '이 건은 확인 결과에 따라 시스템이 닫습니다.'가 없다(IR-02) |
+
+- Docker·kind·k6·브라우저·실제 네트워크는 쓰지 않았다.
+
 ## 리뷰
 
 ### 시험 리뷰
@@ -308,7 +324,7 @@ corepack pnpm --filter @peaket/console-host exec node --test src/pages/cs-approv
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | opencode-f064-console-plan | deepseek-v4.1-flash | 2026-12-05T21:35+09:00 | 2026-12-05T22:05+09:00 |
-| test | opencode-f064-console-test | deepseek-v4.1-flash | 2026-12-05T21:45+09:00 | 2026-12-05T22:25+09:00 |
+| test | opencode-f064-console-test | deepseek-v4.1-flash | 2026-12-05T21:45+09:00 | 2026-12-05T23:20+09:00 |
 | review | opencode-f064-console-test-review | deepseek-v4.1-flash | 2026-12-05T22:06+09:00 | 2026-12-05T22:18+09:00 |
 | review | opencode-f064-console-test-review | deepseek-v4.1-flash | 2026-12-05T22:28+09:00 | 2026-12-05T22:40+09:00 |
 | impl | opencode-f064-console-impl | deepseek-v4.1-flash | 2026-12-05T22:40+09:00 | 2026-12-05T22:58+09:00 |

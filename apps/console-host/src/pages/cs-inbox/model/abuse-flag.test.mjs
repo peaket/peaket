@@ -131,6 +131,19 @@ test('R-T13 ① 이어진 승인 찾기: targetRef가 같은 BOOKING_RESTRICTION
   assert.equal(of({ items: [{ ...APPROVAL(), targetRef: APPEAL.targetRef, approvalId: 'appeal-hit' }] }, APPEAL.targetRef).approvalId, 'appeal-hit');
 });
 
+test('IR-01 이어진 승인 찾기 대상은 ABUSE_FLAG이면 건 ID(caseId), 남용 소명이면 소명 ID(targetRef)다', () => {
+  const of = need('approvalTargetOf');
+  // 남용 표시 승인 업무의 targetRef는 계정이 아니라 남용 표시 건 ID(caseId)다(ops-svc abuse-restrictions).
+  assert.equal(of(CASE), CASE.caseId);
+  // 남용 제한 소명 승인 업무의 targetRef는 소명 ID(c.targetRef)다.
+  assert.equal(of(APPEAL), APPEAL.targetRef);
+  // 그 밖 건은 이어진 승인을 찾지 않는다(계획 §3.2: 남용 표시·남용 소명만).
+  assert.equal(of({ ...CASE, kind: 'DISPUTE' }), null);
+  assert.equal(of({ ...APPEAL, category: 'FRAUD_CASE' }), null);
+  assert.equal(of({ ...APPEAL, assignee: '0194f064-0000-7000-8000-0000000000d9' }), null);
+  assert.equal(of(null), null);
+});
+
 test('R-T13 ① 남용 표시·남용 소명만 이어진 승인을 찾고 사유 범주 이름은 정본 글이다', () => {
   const needs = need('needsApprovalLink');
   assert.equal(needs(CASE), true);

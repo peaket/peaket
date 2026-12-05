@@ -45,6 +45,20 @@ const renderPanel = (panel) =>
   renderToString(createElement(MemoryRouter, { initialEntries: ['/cs/inbox/0194f064-0000-7000-8000-0000000000e1'] }, createElement(component('AbuseFlagPanel'), { panel })));
 const buttons = (html) => [...html.matchAll(/<button(\s[^>]*)?>([\s\S]*?)<\/button>/g)].map((m) => ({ attrs: m[1] ?? '', text: textOf(m[2]) }));
 const genericButtons = (html) => buttons(html).filter((b) => /배정|진행|해결로 닫기/.test(b.text));
+/** `name(...)` 호출 하나의 글(괄호 짝을 센다). 없으면 '' */
+const callOf = (src, name) => {
+  const at = src.indexOf(`${name}(`);
+  if (at < 0) return '';
+  let depth = 0;
+  for (let i = at + name.length; i < src.length; i += 1) {
+    if (src[i] === '(') depth += 1;
+    else if (src[i] === ')') {
+      depth -= 1;
+      if (depth === 0) return src.slice(at, i + 1);
+    }
+  }
+  return src.slice(at, at + 300);
+};
 
 const CASE = {
   caseId: '0194f064-0000-7000-8000-0000000000e1',
@@ -87,6 +101,14 @@ test('R-T13 ① ConnectedPage는 남용 표시·소명 패널이 있는 건의 �
   const flag = need('abuseFlagPanelOf')(CASE, 'cs_lead', APPROVAL_ID);
   const flagHtml = renderPanel(flag);
   const flagText = textOf(flagHtml);
+  // IR-01: 이어진 승인 찾기는 ABUSE_FLAG이면 caseId, 남용 소명이면 targetRef를 넘긴다.
+  // IR-02: 남용 표시 패널은 시스템이 닫는다는 안내를 계획 §2.2의 문장 그대로 보인다.
+  const relatedCall = callOf(connected, 'relatedApprovalOf');
+  const missing = [];
+  if (!/approvalTargetOf\(c\)/.test(relatedCall)) missing.push('IR-01 relatedApprovalOf에 approvalTargetOf(c)를 넘기지 않는다');
+  if (/\bc\.targetRef\b/.test(relatedCall)) missing.push('IR-01 relatedApprovalOf에 c.targetRef를 직접 넘긴다');
+  if (!flagText.includes('이 건은 확인 결과에 따라 시스템이 닫습니다.')) missing.push("IR-02 남용 표시 패널에 '이 건은 확인 결과에 따라 시스템이 닫습니다.'가 없다");
+  assert.deepEqual(missing, [], missing.join('\n'));
   for (const v of ['남용 표시 확인', '고객 취소 수', CASE.targetRef, 'CS 책임자가 확인해야 예매 제한이 걸립니다', '확인 승인 업무 열기']) assert.ok(flagText.includes(v), v);
   assert.deepEqual(anchors(flagHtml).filter((a) => a.href === `/customers/${CASE.targetRef}`).map((a) => a.text), ['팬 조회']);
   assert.deepEqual(anchors(flagHtml).filter((a) => a.href === `/cs/approvals/${APPROVAL_ID}`).map((a) => a.text), ['확인 승인 업무 열기']);
