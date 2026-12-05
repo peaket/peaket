@@ -189,7 +189,14 @@
 
 ## 시험 결과
 
-(구현 담당이 채운다)
+구현 담당(2026-12-05, 바탕 HEAD `ca78e7fcd`, 고정 시험 파일은 손대지 않음). 시험 이의 없음.
+
+- **단위**: 새 3파일 19개 통과(`data-request-extract-retry` 11·`data-request-signals` 4·`compliance-documents-export` 4). ops-svc 전체 `vitest run` 229파일 1,876개 통과. `tsc --noEmit` 오류 0.
+- **정적 검사**: 바꾼 경로 eslint 0, `pnpm lint` 통과.
+- **경보**: `node --test deploy/platform/observability/test/data-request.test.mjs` 4개 통과(promtool 묶음 5), `deploy/platform/observability/test/*.test.mjs` 전부 49개 통과, `node tools/ci/prom-rules.mjs check` 규칙 파일 15개 통과, `node tools/ci/observability-config.mjs --check` 통과, `tools/ci/alert-rules`·`local-alerts`·`f09-11-t3`·`ops-275-t3` 21개 통과. 로컬 관측 묶음(`deploy/local/observability.yaml`)은 고치지 않았다(V-T55).
+- **통합**(Docker 잠금 `wave-console-F-03-8-ops-retry-impl`, 의존 dist 먼저 build): `authority-extract-retry.int.test.ts`·`authority-extraction.int.test.ts` 2파일 11개 통과, 열람 기록을 읽는 `access-review.int.test.ts` 2개 통과. 끝난 뒤 띄운 컨테이너 없음 확인, 잠금 놓음.
+- **문서·장부**: `check_all.py` 오류 0(경고 14, 기존). `ledger.mjs`를 다시 써서 자동 시험 2,654 → 2,656, ID만 966 → 964(C-T78 ②③이 자동 시험, C-T19 ① 시험 목록에 새 파일), 다시 `--check` 통과. `records.mjs --check` 통과.
+- **구현 메모**: ① 선점은 `listDataRequests(APPROVED, DUE_ASC, limit)` 뒤 건마다 `지금 − updatedAt ≥ 2분`일 때 같은 내용·판 +1로 `saveDataRequest`, 진 건은 세지 않는다. ② 문서 기록(`extractDataRequest`)이 던져도 `storage-error`로 세고 APPROVED에 둔다(앞에는 던짐이 승인 응답까지 번졌다). ③ 정비 작업은 `complianceExtractionFromEnv`에 새 칸 `hasSources`(원천이 하나라도 배선됨)가 거짓이면 켜지 않는다. ④ 접속지는 팬 조회 가림 열람과 같은 `clientIpOf`(fan-lookup `index.ts`로 내보냄)이고, 비면 503. ⑤ 하루 탐지(§9 위험 2): `DATA_EXPORT`는 `DOWNLOAD`가 아니라 대량·반복 내려받기 규칙에는 들지 않고, 근무 시간 밖·허용 IP 밖 규칙에는 든다(행동 그대로 둠). ⑥ 판 번호(§9 위험 3): 자료 요청 경로에 If-Match·ETag가 없고 APPROVED에서 사람이 하는 쓰기도 없다. ⑦ `app.module.ts`는 계획의 `dataAccess` 두 줄에 더해 `compliance.extractSignals` 칸·넘김 줄 셋(메모리·DB 조립)을 더했다. ⑧ 정본 C-T19 ① 시나리오 구절, §16 자료 추출 줄 지표 칸, §15 2026-12-05 줄 자리, RB-16 즉시 조치 4번은 구현 담당이 넣었다.
 
 ## 검증
 
@@ -202,3 +209,4 @@
 | plan | claude-console-F-03-8-ops-plan | claude-opus-5-5 | 2026-12-05T06:59+09:00 | 2026-12-05T07:18+09:00 |
 | test | claude-console-F-03-8-ops-retry-test | claude-opus-5-5 | 2026-12-05T08:13+09:00 | 2026-12-05T08:30+09:00 |
 | review | claude-console-F-03-8-ops-retry-test-review | claude-sonnet-5-5 | 2026-12-05T08:30+09:00 | 2026-12-05T08:31+09:00 |
+| impl | claude-console-F-03-8-ops-retry-impl | claude-opus-5-5 | 2026-12-05T08:36+09:00 | 2026-12-05T09:03+09:00 |

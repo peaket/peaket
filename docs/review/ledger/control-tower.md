@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 159 | 107 | 0 | 0 | 0 | 7 | 0 | 24 | 48 | 345 |
-| 합계 | 159 | 107 | 0 | 0 | 0 | 7 | 0 | 24 | 48 | 345 |
+| B | 161 | 105 | 0 | 0 | 0 | 7 | 0 | 24 | 48 | 345 |
+| 합계 | 161 | 105 | 0 | 0 | 0 | 7 | 0 | 24 | 48 | 345 |
 
 ## docs/features/control-tower.md
 
@@ -35,10 +35,10 @@
 | C-T16 | — | 법정 24시간 조치 기한 준수 | 신고기관·수사기관 공문 등록 후 22시간이 지난 시점까지 미처리면 SEV2 보안 경보가 자동으로 발령되고, 조치 결과서가 정상으로 출력된다. | 자동 시험 | B | 시험: apps/console-host/src/pages/compliance/model/compliance.test.mjs, apps/console-host/src/pages/compliance/notice-pane… |
 | C-T17 | — | 수사기관 자료 요청 적법성 검증 | 법원 영장이 없는 통신사실확인자료 요청이 오면 시스템이 거부 사유를 밝혀 차단하고, 적법한 요청은 법정 대장에 정상으로 저장된다. 적법한 요청의 제출 파일에는… | 자동 시험 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, services/ops-svc/test/authority-extraction.test.ts |
 | C-T18 | — | 인시던트 타임라인 리플레이·Game Day 탐지와 반영 시간 | Game Day 모의 훈련 타임라인이 장애 주입 → 경보 발령 → 명령 집행 → 시스템 정상화 순으로 오차 없이 재현된다. 같은 실행의… | 빈칸 | B | — |
-| C-T19 | ① | 관리자 개인정보 접속기록 보존 | ① 명단 보기·내려받기 사건(`audit.data-accessed`) 하나에 `admin_data_access` 행 하나와 감사 체인 기록 하나가 한 트랜잭션에… | 자동 시험 | B | 시험: services/ops-svc/test/data-access-events.test.ts, services/ops-svc/test/data-access.test.ts |
+| C-T19 | ① | 관리자 개인정보 접속기록 보존 | ① 명단 보기·내려받기 사건(`audit.data-accessed`) 하나, 또는 관리 계정의 법정 자료 제출 파일 내려받기(`DATA_EXPORT`, 추천… | 자동 시험 | B | 시험: services/ops-svc/test-int/authority-extract-retry.int.test.ts, services/ops-svc/test/compliance-documents-export.tes… |
 | C-T19 | ② | 관리자 개인정보 접속기록 보존 | ② 같은 사건을 다시 받으면 행과 체인이 그대로이고, 같은 `eventKey`에 다른 내용이면 쓰지 않고 보류한다 | 자동 시험 | B | 시험: services/ops-svc/test/data-access-events.test.ts, services/ops-svc/test/data-access.test.ts |
 | C-T19 | ③ | 관리자 개인정보 접속기록 보존 | ③ 칸이 빠지거나 모양이 틀린 사건은 쓰지 않고 보류하며 다른 사건은 계속 처리한다 | 자동 시험 | B | 시험: services/ops-svc/test/data-access-events.test.ts, services/ops-svc/test/data-access.test.ts 외 1곳 |
-| C-T19 | ④ | 관리자 개인정보 접속기록 보존 | ④ 체인이 앞 기록과 이어지고, 행의 접속지를 DB에서 고치면 체인 검증이 찾는다 | ID만 | B | 시험: services/ops-svc/test/data-access-events.test.ts, services/ops-svc/test/data-access.test.ts 외 1곳 |
+| C-T19 | ④ | 관리자 개인정보 접속기록 보존 | ④ 체인이 앞 기록과 이어지고, 행의 접속지를 DB에서 고치면 체인 검증이 찾는다 | ID만 | B | 시험: services/ops-svc/test-int/authority-extract-retry.int.test.ts, services/ops-svc/test/compliance-documents-export.tes… |
 | C-T19 | ⑤ | 관리자 개인정보 접속기록 보존 | ⑤ 점검 읽기(FR-064)가 기간 [시작, 끝)의 파트너 명단 보기·내려받기 기록을 계정·회차·종류·건수·시각·접속지와 함께 읽는다 | 자동 시험 | B | 시험: services/ops-svc/test/data-access.test.ts |
 | C-T20 | — | 파트너 판매 현황 조회의 복구력(2026-10-28 SSE에서 바꿈… | 네트워크를 3분 끊었다 되살리면 다음 조회가 지금의 전체 상태(누적 판매 수가 관제 누적 뷰와 같음)를 받고, 끊긴 동안 연결 표시등이 경고였다가 돌아온다. 탭… | 자동 시험 | B | 시험: apps/console-host/src/pages/dashboard/model/rt-sales-value.test.mjs, apps/console-host/src/pages/dashboard/ui/live-s… |
 | C-T21 | — | 비인가 IP 대역 접근 통제 | 허용 IP 대역 밖에서 관제 콘솔·`ops-api`에 접속하려 하면 관제 배포의 웹 ACL에서 막힌다. 원본 확인 머리가 없거나 시청자… | 빈칸 | B | — |
@@ -192,8 +192,8 @@
 | C-T77 | ③ | 자료 주인 서버의 수사기관 자료 원천(추천 적용 2026-12-05… | ③은 `INVALID_ARGUMENT` | 자동 시험 | B | 시험: services/core-svc/test/authority-data-grpc.test.ts, services/identity-svc/test/authority-data-grpc.test.ts 외 2곳 |
 | C-T77 | ④ | 자료 주인 서버의 수사기관 자료 원천(추천 적용 2026-12-05… | ④는 센 수와 뽑은 행 수가 같다. 응답에 카드 번호·가상계좌 번호·결제 키·연계정보·위험 점수·봇 라벨·TLS 지문·조사관 의견 칸이 없고, 받는 쪽 로그에는… | 자동 시험 | B | 시험: services/core-svc/test-int/authority-data.int.test.ts, services/core-svc/test/authority-data-grpc.test.ts 외 10곳 |
 | C-T78 | ① | 뽑기 실패와 다시 뽑기(추천 적용 2026-12-05, §9 P7… | ①은 APPROVED에 남고 제출 파일이 없다 | 자동 시험 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, services/ops-svc/test/authority-extraction.test.ts |
-| C-T78 | ② | 뽑기 실패와 다시 뽑기(추천 적용 2026-12-05, §9 P7… | ②는 같은 승인으로 다시 뽑아 EXTRACTED가 되고 제출 파일과 SHA-256이 하나다 | ID만 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, services/ops-svc/test/authority-extraction.test.ts |
-| C-T78 | ③ | 뽑기 실패와 다시 뽑기(추천 적용 2026-12-05, §9 P7… | ③은 EXTRACTED 전이와 추출 감사 사건이 한 번씩이다 | ID만 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, services/ops-svc/test/authority-extraction.test.ts |
+| C-T78 | ② | 뽑기 실패와 다시 뽑기(추천 적용 2026-12-05, §9 P7… | ②는 같은 승인으로 다시 뽑아 EXTRACTED가 되고 제출 파일과 SHA-256이 하나다 | 자동 시험 | B | 시험: deploy/platform/observability/test/data-request.test.mjs, services/ops-svc/test-int/authority-extract-retry.int.test… |
+| C-T78 | ③ | 뽑기 실패와 다시 뽑기(추천 적용 2026-12-05, §9 P7… | ③은 EXTRACTED 전이와 추출 감사 사건이 한 번씩이다 | 자동 시험 | B | 시험: services/ops-svc/test-int/authority-extract-retry.int.test.ts, services/ops-svc/test/data-request-extract-retry.test… |
 | C-T78 | ④ | 뽑기 실패와 다시 뽑기(추천 적용 2026-12-05, §9 P7… | ④는 뽑기 실패로 APPROVED에 남고 제출 파일이 없다 | 자동 시험 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, services/ops-svc/test/authority-extraction.test.ts |
 
 ## docs/security/asvs/control-tower.md
