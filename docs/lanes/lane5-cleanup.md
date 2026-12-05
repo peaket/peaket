@@ -172,3 +172,11 @@
 - RV0715-16(낮음): 계획 §5의 시험 수(ops 7·purchase 9·console 10)와 §6의 실행 수(ops 6·purchase 12·console TAP 6)가 맞지 않는다. 시험을 고친 뒤 실제 수로 다시 적는다.
 - RV0715-17(낮음): `CONTENT_CHANGE`의 '공연 내용이 변경되었습니다'는 d5에 없는 새 문구다. `Object.keys(v).some((k) => /account/i.test(k))`는 `refundAccountRequired` 같은 정당한 칸까지 막는다. 회수 1원 경계와 없는 미수금 404를 보지 않는다.
 - RV0715-02 후속(중간): 재개 조건 시험은 `recent` 대역을 쓰므로 실제 `MemoryEventRefundAttemptStore`·Drizzle `recent`의 `attempted_at > 지금 − 5분` 경계를 저장소 어댑터가 아직 보지 않는다. 구현 때 메모리·통합 시험으로 고정한다.
+
+## F-07-16-g1(2026-12-05, 시험 리뷰)
+
+- TR-12(낮음): core 조립 시험이 `kopis-report-unwired` 경고 로그의 `kind`·`missing` 칸을 단언하지 않는다. 지금은 `assembleKopisWiring`의 `undefined`와 일 등록만 본다.
+- TR-13(낮음): payment/purchase DB 어댑터의 음수·안전 정수 범위 검사(‘숫자가 범위를 벗어났다’)를 직접 주입한 시험이 없다. 잘못된 bigint가 들어왔을 때 `PENDING`/`UNAVAILABLE`로 닫히는지 통합 시험에 더한다.
+- TR-14(낮음): gRPC 처리기 시험 이름에 `R-T16 ⑬/⑮` 번호가 붙어 있지 않아 장부 대조에서 찾기 어렵다. `R-T16 ⑬ gRPC …`, `R-T16 ⑮ gRPC …`로 바꾼다.
+- TR-15(낮음): 계획 §6 ‘실패 확인’의 시험 건수(기준 트리 0건·10건)와 최종 시험 건수(10·8·11)가 서로 다른 시점 값이라 문서만 읽으면 헷갈린다. 구현 뒤 ‘시험 결과’와 같은 시점으로 한 번 맞춘다.
+- TR-16(낮음): 실제 gRPC 클라이언트 생성(`createClients`) 경로는 주입한 `clients`로만 시험해, `hostPort`·`createGrpcClient`·proto 로딩이 실제 주소로 도는지 보지 않는다. 로컬 kind나 초안 PR CI에서 두 서비스를 띄워 한 번 확인한다.
