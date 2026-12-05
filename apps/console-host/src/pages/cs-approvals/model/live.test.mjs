@@ -127,6 +127,15 @@ test('지급 대상 지문은 64자 소문자 16진만 받고 다르면 false다
   assert.equal(digestMatches(a, null), false);
 });
 
+test('F-06-3 S2a 지급 묶음 승인의 지급 대상 지문을 approvalViewOf가 버리지 않는다(회귀 guard)', () => {
+  const digest = 'a'.repeat(64);
+  const v = approvalViewOf({ ...BASE, kind: 'PAYOUT_BATCH', payeeDigest: digest });
+  assert.ok(v);
+  assert.equal(v.kind, 'PAYOUT_BATCH');
+  assert.equal(v.payeeDigest, digest);
+  assert.equal(payeeDigestOf(v), digest);
+});
+
 test('판은 ETag에서 읽고 If-Match 꼴로 만든다', () => {
   assert.equal(versionOfEtag('"3"'), 3);
   assert.equal(versionOfEtag(null), null);

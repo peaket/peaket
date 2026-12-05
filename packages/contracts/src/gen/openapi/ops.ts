@@ -3139,6 +3139,7 @@ export const createOpsCaseSystemRefundResponseFraudCaseSummaryOneAppealCountsPen
 export const createOpsCaseSystemRefundResponseFraudCaseSummaryOneSnapshotHashRegExp = new RegExp('^[0-9a-f]{64}$');
 export const createOpsCaseSystemRefundResponseFraudCaseSummaryOneTargetsMax = 100;
 
+export const createOpsCaseSystemRefundResponsePayeeDigestRegExp = new RegExp('^[0-9a-f]{64}$');
 
 
 export const CreateOpsCaseSystemRefundResponse = zod.object({
@@ -3193,6 +3194,7 @@ export const CreateOpsCaseSystemRefundResponse = zod.object({
   "requestedAt": zod.iso.datetime({"offset":true}).optional(),
   "closeReason": zod.string().nullish().describe('WITHDRAWN의 요청자 사유, EXPIRED의 TARGET_CHANGED·DEADLINE_PASSED(docs/data.md approval_request.close_reason)'),
   "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·반려할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "payeeDigest": zod.string().regex(createOpsCaseSystemRefundResponsePayeeDigestRegExp).nullish().describe('PAYOUT_BATCH에만. 정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 payment-svc가 계산하고 승인·실행 직전에 다시 대조한다. 다른 종류는 null이거나 없다.'),
   "contractTerms": zod.object({
   "current": zod.object({
   "commissionRateBp": zod.int().optional(),
@@ -3363,6 +3365,7 @@ export const createOpsApprovalRequestResponseFraudCaseSummaryOneAppealCountsPend
 export const createOpsApprovalRequestResponseFraudCaseSummaryOneSnapshotHashRegExp = new RegExp('^[0-9a-f]{64}$');
 export const createOpsApprovalRequestResponseFraudCaseSummaryOneTargetsMax = 100;
 
+export const createOpsApprovalRequestResponsePayeeDigestRegExp = new RegExp('^[0-9a-f]{64}$');
 
 
 export const CreateOpsApprovalRequestResponse = zod.object({
@@ -3417,6 +3420,7 @@ export const CreateOpsApprovalRequestResponse = zod.object({
   "requestedAt": zod.iso.datetime({"offset":true}).optional(),
   "closeReason": zod.string().nullish().describe('WITHDRAWN의 요청자 사유, EXPIRED의 TARGET_CHANGED·DEADLINE_PASSED(docs/data.md approval_request.close_reason)'),
   "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·반려할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "payeeDigest": zod.string().regex(createOpsApprovalRequestResponsePayeeDigestRegExp).nullish().describe('PAYOUT_BATCH에만. 정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 payment-svc가 계산하고 승인·실행 직전에 다시 대조한다. 다른 종류는 null이거나 없다.'),
   "contractTerms": zod.object({
   "current": zod.object({
   "commissionRateBp": zod.int().optional(),
@@ -3469,6 +3473,7 @@ export const listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOneAppealCo
 export const listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOneSnapshotHashRegExp = new RegExp('^[0-9a-f]{64}$');
 export const listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOneTargetsMax = 100;
 
+export const listOpsApprovalRequestsResponseItemsItemPayeeDigestRegExp = new RegExp('^[0-9a-f]{64}$');
 
 
 export const ListOpsApprovalRequestsResponse = zod.object({
@@ -3524,6 +3529,7 @@ export const ListOpsApprovalRequestsResponse = zod.object({
   "requestedAt": zod.iso.datetime({"offset":true}).optional(),
   "closeReason": zod.string().nullish().describe('WITHDRAWN의 요청자 사유, EXPIRED의 TARGET_CHANGED·DEADLINE_PASSED(docs/data.md approval_request.close_reason)'),
   "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·반려할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "payeeDigest": zod.string().regex(listOpsApprovalRequestsResponseItemsItemPayeeDigestRegExp).nullish().describe('PAYOUT_BATCH에만. 정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 payment-svc가 계산하고 승인·실행 직전에 다시 대조한다. 다른 종류는 null이거나 없다.'),
   "contractTerms": zod.object({
   "current": zod.object({
   "commissionRateBp": zod.int().optional(),
@@ -3569,6 +3575,7 @@ export const getOpsApprovalRequestResponseFraudCaseSummaryOneAppealCountsPending
 export const getOpsApprovalRequestResponseFraudCaseSummaryOneSnapshotHashRegExp = new RegExp('^[0-9a-f]{64}$');
 export const getOpsApprovalRequestResponseFraudCaseSummaryOneTargetsMax = 100;
 
+export const getOpsApprovalRequestResponsePayeeDigestRegExp = new RegExp('^[0-9a-f]{64}$');
 
 
 export const GetOpsApprovalRequestResponse = zod.object({
@@ -3623,6 +3630,7 @@ export const GetOpsApprovalRequestResponse = zod.object({
   "requestedAt": zod.iso.datetime({"offset":true}).optional(),
   "closeReason": zod.string().nullish().describe('WITHDRAWN의 요청자 사유, EXPIRED의 TARGET_CHANGED·DEADLINE_PASSED(docs/data.md approval_request.close_reason)'),
   "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·반려할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "payeeDigest": zod.string().regex(getOpsApprovalRequestResponsePayeeDigestRegExp).nullish().describe('PAYOUT_BATCH에만. 정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 payment-svc가 계산하고 승인·실행 직전에 다시 대조한다. 다른 종류는 null이거나 없다.'),
   "contractTerms": zod.object({
   "current": zod.object({
   "commissionRateBp": zod.int().optional(),
@@ -3689,6 +3697,7 @@ export const createOpsApprovalRequestApprovalResponseFraudCaseSummaryOneAppealCo
 export const createOpsApprovalRequestApprovalResponseFraudCaseSummaryOneSnapshotHashRegExp = new RegExp('^[0-9a-f]{64}$');
 export const createOpsApprovalRequestApprovalResponseFraudCaseSummaryOneTargetsMax = 100;
 
+export const createOpsApprovalRequestApprovalResponsePayeeDigestRegExp = new RegExp('^[0-9a-f]{64}$');
 
 
 export const CreateOpsApprovalRequestApprovalResponse = zod.object({
@@ -3743,6 +3752,7 @@ export const CreateOpsApprovalRequestApprovalResponse = zod.object({
   "requestedAt": zod.iso.datetime({"offset":true}).optional(),
   "closeReason": zod.string().nullish().describe('WITHDRAWN의 요청자 사유, EXPIRED의 TARGET_CHANGED·DEADLINE_PASSED(docs/data.md approval_request.close_reason)'),
   "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·반려할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "payeeDigest": zod.string().regex(createOpsApprovalRequestApprovalResponsePayeeDigestRegExp).nullish().describe('PAYOUT_BATCH에만. 정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 payment-svc가 계산하고 승인·실행 직전에 다시 대조한다. 다른 종류는 null이거나 없다.'),
   "contractTerms": zod.object({
   "current": zod.object({
   "commissionRateBp": zod.int().optional(),
@@ -3812,6 +3822,7 @@ export const createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOneAppeal
 export const createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOneSnapshotHashRegExp = new RegExp('^[0-9a-f]{64}$');
 export const createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOneTargetsMax = 100;
 
+export const createOpsApprovalRequestWithdrawalResponsePayeeDigestRegExp = new RegExp('^[0-9a-f]{64}$');
 
 
 export const CreateOpsApprovalRequestWithdrawalResponse = zod.object({
@@ -3866,6 +3877,7 @@ export const CreateOpsApprovalRequestWithdrawalResponse = zod.object({
   "requestedAt": zod.iso.datetime({"offset":true}).optional(),
   "closeReason": zod.string().nullish().describe('WITHDRAWN의 요청자 사유, EXPIRED의 TARGET_CHANGED·DEADLINE_PASSED(docs/data.md approval_request.close_reason)'),
   "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·반려할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "payeeDigest": zod.string().regex(createOpsApprovalRequestWithdrawalResponsePayeeDigestRegExp).nullish().describe('PAYOUT_BATCH에만. 정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 payment-svc가 계산하고 승인·실행 직전에 다시 대조한다. 다른 종류는 null이거나 없다.'),
   "contractTerms": zod.object({
   "current": zod.object({
   "commissionRateBp": zod.int().optional(),
@@ -4744,6 +4756,7 @@ export const createOpsSettlementAdjustmentResponseFraudCaseSummaryOneAppealCount
 export const createOpsSettlementAdjustmentResponseFraudCaseSummaryOneSnapshotHashRegExp = new RegExp('^[0-9a-f]{64}$');
 export const createOpsSettlementAdjustmentResponseFraudCaseSummaryOneTargetsMax = 100;
 
+export const createOpsSettlementAdjustmentResponsePayeeDigestRegExp = new RegExp('^[0-9a-f]{64}$');
 
 
 export const CreateOpsSettlementAdjustmentResponse = zod.object({
@@ -4798,6 +4811,7 @@ export const CreateOpsSettlementAdjustmentResponse = zod.object({
   "requestedAt": zod.iso.datetime({"offset":true}).optional(),
   "closeReason": zod.string().nullish().describe('WITHDRAWN의 요청자 사유, EXPIRED의 TARGET_CHANGED·DEADLINE_PASSED(docs/data.md approval_request.close_reason)'),
   "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·반려할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "payeeDigest": zod.string().regex(createOpsSettlementAdjustmentResponsePayeeDigestRegExp).nullish().describe('PAYOUT_BATCH에만. 정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 payment-svc가 계산하고 승인·실행 직전에 다시 대조한다. 다른 종류는 null이거나 없다.'),
   "contractTerms": zod.object({
   "current": zod.object({
   "commissionRateBp": zod.int().optional(),
@@ -6438,6 +6452,7 @@ export const createOpsPromoterContractTermChangeResponseFraudCaseSummaryOneAppea
 export const createOpsPromoterContractTermChangeResponseFraudCaseSummaryOneSnapshotHashRegExp = new RegExp('^[0-9a-f]{64}$');
 export const createOpsPromoterContractTermChangeResponseFraudCaseSummaryOneTargetsMax = 100;
 
+export const createOpsPromoterContractTermChangeResponsePayeeDigestRegExp = new RegExp('^[0-9a-f]{64}$');
 
 
 export const CreateOpsPromoterContractTermChangeResponse = zod.object({
@@ -6492,6 +6507,7 @@ export const CreateOpsPromoterContractTermChangeResponse = zod.object({
   "requestedAt": zod.iso.datetime({"offset":true}).optional(),
   "closeReason": zod.string().nullish().describe('WITHDRAWN의 요청자 사유, EXPIRED의 TARGET_CHANGED·DEADLINE_PASSED(docs/data.md approval_request.close_reason)'),
   "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·반려할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "payeeDigest": zod.string().regex(createOpsPromoterContractTermChangeResponsePayeeDigestRegExp).nullish().describe('PAYOUT_BATCH에만. 정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 payment-svc가 계산하고 승인·실행 직전에 다시 대조한다. 다른 종류는 null이거나 없다.'),
   "contractTerms": zod.object({
   "current": zod.object({
   "commissionRateBp": zod.int().optional(),
