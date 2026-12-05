@@ -1,6 +1,6 @@
 # ADR-0433: 공연예술통합전산망 1일 전송의 첫 구현 — 원장 읽기 포트, 원장 대조 해시, 전송 기록 칸, 하루 넘김 판정
 
-- **상태**: 채택(2026-12-05, 추천 적용, 계획 [docs/review/plans/F-07-16.md](../review/plans/F-07-16.md)). 결정 2의 실제 원장 읽기 경로는 감독·소유자 판단 대기다(계획 '감독 판단').
+- **상태**: 채택(2026-12-05, 추천 적용, 계획 [docs/review/plans/F-07-16.md](../review/plans/F-07-16.md)). 결정 2의 실제 원장 읽기 경로는 [ADR-0434](0434-kopis-reconciled-ledger-day-sources.md)가 정했다(payment 금액·건수 + purchase 표 수).
 - **관련**: [ADR-0045](0045-intermediary-legal-status.md)(전송 의무), [ADR-0069](0069-ops-control-principles-audit-self-safety-alert-hygiene-wide-events.md) 결정 10(온세일 때 미루기), [ADR-0244](0244-production-description-doc-and-kopis-fields.md)(공연의 전산망 칸), [ADR-0404](0404-event-refund-onsale-window-deferral-source.md)(일괄 환불의 같은 미루기), [ADR-0418](0418-step-lines-close-at-target-grade.md)
 - **관련 ID**: FR-054, R-T16, LCH-170(합친 LCH-140), ASVS v5.0.0-1.2.3·1.3.3·1.5.2·15.2.3·15.3.2·16.3.4·16.5.2
 

@@ -434,6 +434,7 @@ deploy/
   | 환경 값 | 받는 배포 단위 | 받는 길 | 없을 때 |
   | --- | --- | --- | --- |
   | `PEAKET_TENANT_REDIS_URL` | ops-svc·payment-svc(나머지 core·ticket·identity는 기존 세션·캐시 Redis 주소를 쓴다) | `deploy/workloads/<서비스>/values.yaml`의 `secretEnvFrom`이 가리키는 Secret | staging·prod·demo는 시작 실패, local·ci는 재인증 Redis로 닫힌 대역(둘 다 없으면 가드 없이 시작) |
+  | `PEAKET_PURCHASE_GRPC_ADDR`·`PEAKET_PAYMENT_GRPC_ADDR`(core-svc relay의 공연예술통합전산망 원장 읽기) | core-svc relay | `deploy/envs/<환경>/core-svc.yaml`(로컬 데모는 bundle의 purchase 50053·payment 50051) | 둘 중 하나라도 없으면 `kopis-report` 일을 등록하지 않고 경고 한 줄만 남긴다(F-07-16 G-1, ADR-0434) |
 - Gateway API 트래픽 플러그인이 HTTPRoute에 넣는 규칙은 ArgoCD `ignoreDifferences`로 비교에서 뺀다. 빼지 않으면 ArgoCD가 플러그인이 넣은 규칙을 되돌린다(플러그인 문서).
 - **네임스페이스 지도(추천 적용 2026-10-21, ADR-0078 결정 8)**: 네임스페이스는 AppProject(가상 팀)에 맞춘다. 클러스터 애드온은 차트의 기본 네임스페이스를 쓴다. 표 전체가 [가정, wbs 0.4.4에서 확정]이다.
 
