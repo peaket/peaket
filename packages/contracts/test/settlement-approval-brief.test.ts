@@ -49,7 +49,7 @@ describe('F-06-3 S3 정산 승인 브리프 계약', () => {
     expect(SettlementApprovalBrief.parse({ ...brief, payoutAmount: 0 }).payoutAmount).toBe(0);
   });
 
-  test('F-06-3 S3 ② additionalProperties:false라 결제사·계좌·묶음·대사 제외 결제 칸이 하나라도 있으면 거른다', () => {
+  test('[ASVS v5.0.0-8.2.2] F-06-3 S3 ② additionalProperties:false라 결제사·계좌·묶음·대사 제외 결제 칸이 하나라도 있으면 거른다', () => {
     const brief = base();
     for (const key of NOT_ALLOWED) {
       const extra = { ...brief, [key]: key === 'excludedPayments' ? ['pay-1:RECONCILIATION_MISMATCH'] : key === 'pg' ? 'TOSS' : 'x' };

@@ -96,6 +96,7 @@ describe('F-06-3 S3 정산 승인 브리프 생성물', () => {
       host: 'ops-api',
       kind: 'read',
       cookie: true,
+      cache: 'no-store',
     });
     expect('idempotent' in OPERATIONS.getOpsSettlementApprovalBrief).toBe(false);
   });
