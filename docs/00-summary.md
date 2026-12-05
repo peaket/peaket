@@ -901,6 +901,7 @@ R-511: K7 결제 확정에 20초 드레인과 최소 3초 상태 조회를 넣�
 - R-905(2026-12-05, 커밋 36e54678c): CodeQL이 Solapi 웹훅 키 유도의 SHA-1을 막고 dependencies가 tar 7.5.24 높음 18건으로 빨갛다 → 소유자 결정 OPEN[60] (나)·OPEN[61] (가)
 - R-906(2026-12-05, 커밋 80935d71e): contract-check가 v0.2.0 뒤 기록하지 않은 OpenAPI 깨짐 27건으로 빨갛다 → 소유자 승인 예외(OPEN[62] (가))·x-extensible-enum 규칙
 - R-907(2026-12-05, 커밋 4f2661194): F-02-5의 목표 안 남은 몫인 kind `control.settings` 압축 토픽 확인이 메모리 부족으로 미실행이었다 → 전용 kind 클러스터에서 고정 시험 F025-KIND ①②를 틀린 토픽 실패 증명 뒤 2/2 통과시키고 F-02-5를 완료로, OPS-300은 F-09-8 몫이 남아 체크하지 않음
+- R-910(2026-12-05, 커밋 f6a8071d1): F-04-21-report — 관제 리포트 API 목록·단계별 JSON/Markdown과 ops-svc reports 모듈 메모리 원천·저장소를 구현하고 A-T20 ①② 시험 13개를 통과했다. 결정 기록·trust-reassess·실제 ClickHouse/S3·Docker 통합은 후속이다. → 시험 13/13·typecheck·lint·doc-check·roles-check 대조
 - R-919(2026-12-05, 커밋 355759213 뒤): F-09-6의 목표 안 남은 몫인 WAF 로그·CloudTrail 보안 감사 스캔(BOT-140 꼬리)이 저장소에 없었다 → 계획·시험·시험 리뷰·구현·구현 리뷰·검증을 다른 담당이 맡아 ops-svc 스캔 모듈·규칙 원천·CronJob 둘·IAM 모듈·경보 17개를 넣고 틀린 구현 주입 8/8로 확인, promtool 합성 시계열 5건·AWS 실제 실행은 T4/CI로 남김
 - R-928(2026-12-06): ADR-0373·0386·0418의 `동결` 15개 기능이 로컬 T1/T2를 남긴 채 진행되지 못했다 → 소유자 결정으로 동결을 전체 해제하고 `일부 완료`로 되돌려 T1/T2부터 다시 진행한다(ADR-0443). T4/Docker/kind/AWS와 목표 등급 판정은 그대로다.
 - R-933(2026-12-06): 관제 휴대폰 하단 탭바가 Tab 초점을 덮고, reflow 시험이 고정 띠 글과 파트너 `/events`를 본문 겹침·소비자 상세로 오탐했다 → `html:has(.cs-tabbar)`에 57px 스크롤 여백, `measureTextRects`의 고정/sticky 조상 제외, `isConsumerDetail` 적용. 관제 320·640 10/10, reflow 단위 19/19, doc-check·roles-check 통과, `/cs/approvals` 2열·FE-T43은 후속
