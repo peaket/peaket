@@ -1,7 +1,7 @@
 // F-06-6 GAT-250 C1~C7: SES(SNS)·Solapi 결과 웹훅의 서명 검증·HTTP 경로·사건 분류·지표.
 // 실제 인증서·대행사에 닿지 않는다. SNS 인증서 해석기와 개인키는 이 파일이 그 자리에서 만든다.
 // 정본: docs/features/notify.md §4.4·§10·§11, docs/review/plans/F-06-6.md §3.4.
-import { createHash, createHmac, generateKeyPairSync, sign } from 'node:crypto';
+import { createHash, createHmac, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createService } from '@peaket/platform';
@@ -137,7 +137,7 @@ describe('GAT-250 C 대행사 결과 웹훅', () => {
             vapid: vapidKeys(),
             providerEvents: {
               ses: { allowedTopicArn: TOPIC, certHost: 'sns.ap-northeast-2.amazonaws.com', certResolver: async () => pub, now: () => NOW },
-              sms: { secret: WEBHOOK_SECRET, now: () => NOW },
+              sms: { secret: WEBHOOK_SIGNING_KEY, now: () => NOW },
             },
           },
         },
@@ -244,11 +244,11 @@ describe('GAT-250 C 대행사 결과 웹훅', () => {
     const ts = String(Math.floor(NOW / 1000));
     const good = solapiSignature(raw, ts);
     expect(() =>
-      mod.verifyProviderWebhook!({ rawBody: Buffer.from(raw, 'utf8'), signature: good, eventName: 'SINGLE-REPORT' }, { secret: WEBHOOK_SECRET, nowMs: NOW }),
+      mod.verifyProviderWebhook!({ rawBody: Buffer.from(raw, 'utf8'), signature: good, eventName: 'SINGLE-REPORT' }, { secret: WEBHOOK_SIGNING_KEY, nowMs: NOW }),
     ).not.toThrow();
     const err = (() => {
       try {
-        mod.verifyProviderWebhook!({ rawBody: Buffer.from(`${raw} `, 'utf8'), signature: good, eventName: 'SINGLE-REPORT' }, { secret: WEBHOOK_SECRET, nowMs: NOW });
+        mod.verifyProviderWebhook!({ rawBody: Buffer.from(`${raw} `, 'utf8'), signature: good, eventName: 'SINGLE-REPORT' }, { secret: WEBHOOK_SIGNING_KEY, nowMs: NOW });
         return null;
       } catch (e) {
         return e;
@@ -256,24 +256,42 @@ describe('GAT-250 C 대행사 결과 웹훅', () => {
     })();
     expect(err).not.toBeNull();
     expect(String(err)).not.toContain(WEBHOOK_SECRET);
+    expect(String(err)).not.toContain(WEBHOOK_SIGNING_KEY);
     expect(
       await codeOf(async () =>
-        mod.verifyProviderWebhook!({ rawBody: Buffer.from(raw, 'utf8'), signature: good, eventName: 'SINGLE-REPORT' }, { secret: WEBHOOK_SECRET, nowMs: NOW + 600_000 }),
+        mod.verifyProviderWebhook!({ rawBody: Buffer.from(raw, 'utf8'), signature: good, eventName: 'SINGLE-REPORT' }, { secret: WEBHOOK_SIGNING_KEY, nowMs: NOW + 600_000 }),
       ),
     ).not.toBe('none');
     expect(
-      await codeOf(async () => mod.verifyProviderWebhook!({ rawBody: Buffer.from(raw, 'utf8'), signature: undefined, eventName: 'SINGLE-REPORT' }, { secret: WEBHOOK_SECRET, nowMs: NOW })),
+      await codeOf(async () => mod.verifyProviderWebhook!({ rawBody: Buffer.from(raw, 'utf8'), signature: undefined, eventName: 'SINGLE-REPORT' }, { secret: WEBHOOK_SIGNING_KEY, nowMs: NOW })),
     ).not.toBe('none');
     expect(
       await codeOf(async () =>
-        mod.verifyProviderWebhook!({ rawBody: Buffer.from(raw, 'utf8'), signature: `t=${ts},v1=nope`, eventName: 'SINGLE-REPORT' }, { secret: WEBHOOK_SECRET, nowMs: NOW }),
+        mod.verifyProviderWebhook!({ rawBody: Buffer.from(raw, 'utf8'), signature: `t=${ts},v1=nope`, eventName: 'SINGLE-REPORT' }, { secret: WEBHOOK_SIGNING_KEY, nowMs: NOW }),
       ),
     ).not.toBe('none');
     expect(
       await codeOf(async () =>
-        mod.verifyProviderWebhook!({ rawBody: Buffer.from(raw, 'utf8'), signature: good, eventName: 'GROUP-REPORT' }, { secret: WEBHOOK_SECRET, nowMs: NOW }),
+        mod.verifyProviderWebhook!({ rawBody: Buffer.from(raw, 'utf8'), signature: good, eventName: 'GROUP-REPORT' }, { secret: WEBHOOK_SIGNING_KEY, nowMs: NOW }),
       ),
     ).toBe('MALFORMED');
+  });
+
+  test('W4CI5 ① 웹훅 검증이 저장 키를 그대로 HMAC-SHA256 키로 쓴다', async () => {
+    const mod = await load();
+    expect(typeof mod.verifyProviderWebhook).toBe('function');
+    if (!mod.verifyProviderWebhook) return;
+    // Solapi 규격(제공자 쪽): 원래 비밀 → SHA1 hex → HMAC-SHA256. 이 서명 만들기는 제공자 흉내라 sha1을 쓴다
+    const original = randomBytes(32).toString('base64url');
+    const stored = createHash('sha1').update(original, 'utf8').digest('hex');
+    const raw = JSON.stringify([{ statusCode: '4000', messageId: 'sms-w4ci5' }]);
+    const ts = String(Math.floor(NOW / 1000));
+    const v1 = createHmac('sha256', stored).update(`${ts}.`).update(Buffer.from(raw, 'utf8')).digest('hex');
+    const input = { rawBody: Buffer.from(raw, 'utf8'), signature: `t=${ts},v1=${v1}`, eventName: 'SINGLE-REPORT' };
+    // 저장 값(SHA1 hex)을 주면 통과한다
+    expect(await codeOf(async () => mod.verifyProviderWebhook!(input, { secret: stored, nowMs: NOW }))).toBe('none');
+    // 원래 비밀을 주면 SIGNATURE 실패(검증기가 한 번 더 풀어 쓰지 않는다)
+    expect(await codeOf(async () => mod.verifyProviderWebhook!(input, { secret: original, nowMs: NOW }))).toBe('SIGNATURE');
   });
 
   test('GAT-250 C6 Solapi SINGLE-REPORT 배열은 4000·5000만 분류하고 전화번호를 남기지 않는다', async () => {

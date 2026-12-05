@@ -34,6 +34,8 @@ import { OPTOUT_KEY, vapidKeys } from './fan-notify-support.js';
 const NOW = Date.parse('2026-12-24T10:00:00+09:00');
 /** 결과 웹훅 비밀(base64url 32바이트). 서명 키는 SHA1(비밀)의 소문자 hex다(notify §4.9.3) */
 const WEBHOOK_SECRET = Buffer.alloc(32, 9).toString('base64url');
+/** 저장 값 규약(notify §4.9.3): core에는 SHA1(원래 비밀) hex를 준다. Solapi 쪽 서명 흉내만 원래 비밀에서 같은 키를 만든다 */
+const WEBHOOK_SIGNING_KEY = createHash('sha1').update(WEBHOOK_SECRET, 'utf8').digest('hex');
 /** 정본 N-T26의 예매자 번호 +82 10-1234-5678과 그 국내 표기 */
 const PHONE_E164 = '+821012345678';
 const PHONE_DOMESTIC = '01012345678';
@@ -84,8 +86,7 @@ const reportRow = (messageId: string, type: 'ATA' | 'SMS' | 'LMS', statusCode = 
 /** 정본 §4.9.3 서명: t=<unix 초>,v1=HMAC-SHA256(SHA1(비밀) hex, `<t>.<원문>`) */
 function solapiHeaders(raw: string): Record<string, string> {
   const t = String(Math.floor(NOW / 1000));
-  const key = createHash('sha1').update(WEBHOOK_SECRET, 'utf8').digest('hex');
-  const v1 = createHmac('sha256', key).update(`${t}.`).update(Buffer.from(raw, 'utf8')).digest('hex');
+  const v1 = createHmac('sha256', WEBHOOK_SIGNING_KEY).update(`${t}.`).update(Buffer.from(raw, 'utf8')).digest('hex');
   return { 'content-type': 'application/json', 'x-solapi-event-name': 'SINGLE-REPORT', 'x-solapi-signature': `t=${t},v1=${v1}` };
 }
 
@@ -109,7 +110,7 @@ async function harness(o: { env?: Record<string, string> } = {}) {
     vapid: vapidKeys(),
     bookingNotice: new ConfirmedNotice(),
     notifySignals,
-    ...(o.env ? {} : { sms, providerEvents: { sms: { secret: WEBHOOK_SECRET, now: () => NOW } } }),
+    ...(o.env ? {} : { sms, providerEvents: { sms: { secret: WEBHOOK_SIGNING_KEY, now: () => NOW } } }),
   };
   const svc = await createService({
     name: 'core-svc',
@@ -257,7 +258,7 @@ describe('F-06-9 N-T29 ⑥ 결과 보고로 확정되는 문자 대체', () => {
         PEAKET_SOLAPI_API_SECRET: apiSecret,
         PEAKET_SOLAPI_SENDER_NUMBER: '0215440000',
         PEAKET_NOTIFY_SMS_RATE_PER_SEC: '5',
-        PEAKET_NOTIFY_SMS_WEBHOOK_SECRET: webhookSecret,
+        PEAKET_NOTIFY_SMS_WEBHOOK_SECRET: createHash('sha1').update(webhookSecret, 'utf8').digest('hex'),
         PEAKET_SOLAPI_ALIMTALK_PF_ID: 'KA01PFPAIRTEST',
         PEAKET_NOTIFY_ALIMTALK_TEMPLATES: 'BOOKING_CONFIRMED:ko:v1=SIMTPL1',
         PEAKET_SOLAPI_TEMPLATE_IDS: 'BOOKING_CONFIRMED:ko:v1=SIMTPL1',

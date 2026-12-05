@@ -4,7 +4,7 @@
 // 실행(저장소 뿌리): node --test "tools/local/*.test.mjs"
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -516,4 +516,15 @@ test('I-T34 ③ 데모 identity 값은 Outbox 릴레이를 켠다', () => {
   }
   assert.match(provided.get('PEAKET_KAFKA_BROKERS'), /^[a-z0-9.-]+:\d+(,[a-z0-9.-]+:\d+)*$/, 'PEAKET_KAFKA_BROKERS는 호스트:포트 목록이다');
   assert.match(provided.get('PEAKET_OUTBOX_DATABASE_URL'), /\/peaket_demo_identity(\?|$)/, '릴레이 Outbox 주소가 데모 identity DB가 아니다');
+});
+
+test('W4CI5 ④ 데모 무대는 core 환경에 SHA1(원래 비밀) hex를 넣고 비밀 파일의 원래 비밀은 그대로 두지 않는다', () => {
+  const original = randomBytes(32).toString('base64url');
+  const stored = createHash('sha1').update(original, 'utf8').digest('hex');
+  const env = demoNotifyEnv({ sms: { apiKey: 'k', apiSecret: 's', senderNumber: '01012345678', webhookSecret: original, ratePerSec: 20 } });
+  assert.match(env.PEAKET_NOTIFY_SMS_WEBHOOK_SECRET, /^[0-9a-f]{40}$/);
+  assert.equal(env.PEAKET_NOTIFY_SMS_WEBHOOK_SECRET, stored);
+  assert.notEqual(env.PEAKET_NOTIFY_SMS_WEBHOOK_SECRET, original);
+  // 값이 없으면 칸을 만들지 않는다(빈 값의 해시를 넣어 fail-closed를 흐리지 않는다)
+  assert.equal('PEAKET_NOTIFY_SMS_WEBHOOK_SECRET' in demoNotifyEnv({ sms: { apiKey: 'k' } }), false);
 });

@@ -2,6 +2,7 @@
 // 정본: ADR-0420 결정 1·2, ADR-0410 결정 4, docs/features/notify.md §4.4, 계획 docs/review/plans/F-06-6.md §12.4.1·§12.6 RC-1~RC-4·§12.8 ①~⑥.
 // - 설정 검사·전송기 조립·fanNotifyProviders는 진짜를 쓴다. 가짜는 경계 둘뿐이다: SES SDK의 send(부르면 안 되는 것을 확인하는 감시)와 전역 fetch(Solapi).
 // - 주소·번호는 예약 도메인(peaket.example)과 010-0000-00xx 꼴만 쓴다. 자격 증명 값은 가짜 글자다.
+import { createHash } from 'node:crypto';
 import { SESv2Client } from '@aws-sdk/client-sesv2';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import * as notifyConfig from '../src/modules/notify/adapters/config.js';
@@ -71,7 +72,7 @@ const SOLAPI: Env = {
   PEAKET_SOLAPI_API_SECRET: 'test-api-secret',
   PEAKET_SOLAPI_SENDER_NUMBER: '02-0000-0000',
   PEAKET_NOTIFY_SMS_RATE_PER_SEC: '1',
-  PEAKET_NOTIFY_SMS_WEBHOOK_SECRET: Buffer.alloc(32, 9).toString('base64url'),
+  PEAKET_NOTIFY_SMS_WEBHOOK_SECRET: createHash('sha1').update(Buffer.alloc(32, 9).toString('base64url'), 'utf8').digest('hex'),
   PEAKET_NOTIFY_ALIMTALK_PROVIDER: 'off',
 };
 const ALIMTALK: Env = {

@@ -86,7 +86,7 @@ function setup() {
   const events = new ProviderEvents({
     wiring: {
       ses: { allowedTopicArn: TOPIC, certHost: 'sns.ap-northeast-2.amazonaws.com', certResolver: async () => PEM, now: () => NOW },
-      sms: { secret: SECRET, now: () => NOW },
+      sms: { secret: SIGNING_KEY, now: () => NOW },
     },
     store,
     csCases: { open: (i) => { cases.push({ reason: i.reason, deliveryId: i.deliveryId, provider: i.provider, resultCode: i.resultCode }); } },
@@ -291,7 +291,7 @@ function publicService(store: MemoryFanNotifyStore) {
           vapid: vapidKeys() as VapidConfig,
           providerEvents: {
             ses: { allowedTopicArn: TOPIC, certHost: 'sns.ap-northeast-2.amazonaws.com', certResolver: async () => PEM, now: () => NOW },
-            sms: { secret: SECRET, now: () => NOW },
+            sms: { secret: SIGNING_KEY, now: () => NOW },
           },
         },
       },

@@ -2,6 +2,7 @@
 // 정본: docs/features/notify.md §4.4·§4.6·§16, docs/security/secrets-and-keys.md '발송 대행 자격 증명'·'Web Push VAPID 키쌍',
 // docs/security/asvs/notify.md 13.2.1, docs/review/plans/F-06-6.md §3.1.
 // 자격 증명 값은 쓰지 않는다. 시험 키쌍은 이 파일이 그 자리에서 만든다.
+import { createHash, randomBytes } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
 import { FAN_NOTIFY_MAIL, FAN_NOTIFY_SMS, FAN_NOTIFY_VAPID, fanNotifyProviders } from '../src/modules/notify/notify.module.js';
 import {
@@ -37,7 +38,9 @@ const SES: Env = {
   PEAKET_SES_SNS_TOPIC_ARN: 'arn:aws:sns:ap-northeast-2:123456789012:peaket-notify-events',
   PEAKET_NOTIFY_MAIL_RATE_PER_SEC: '10',
 };
-const WEBHOOK_SECRET = Buffer.alloc(32, 9).toString('base64url');
+/** 저장 값 규약(notify §4.9.3): SHA1(원래 비밀)의 소문자 hex 40자. 원래 비밀은 Solapi 콘솔에만 있다 */
+const ORIGINAL_WEBHOOK_SECRET = Buffer.alloc(32, 9).toString('base64url');
+const WEBHOOK_SECRET = createHash('sha1').update(ORIGINAL_WEBHOOK_SECRET, 'utf8').digest('hex');
 const SOLAPI: Env = {
   PEAKET_ENV: 'prod',
   PEAKET_NOTIFY_SMS_PROVIDER: 'solapi',
@@ -196,5 +199,35 @@ describe('GAT-250 A 운영 대행 설정 계약', () => {
     const ci = vapidFromEnv({ PEAKET_ENV: 'ci' });
     expect(local.publicKey).toBe(ci.publicKey);
     expect(local.subject).toBe('mailto:notify@peaket.example');
+  });
+});
+
+describe('W4-CIFIX-5 Solapi 웹훅 저장 키 설정', () => {
+  const stored = (v: string): Env => ({ ...SOLAPI, PEAKET_NOTIFY_SMS_WEBHOOK_SECRET: v });
+
+  test('W4CI5 ② 설정이 40자 소문자 hex만 받고 그 밖(예 base64url 원래 비밀)은 시작 실패', () => {
+    const hex40 = randomBytes(20).toString('hex');
+    expect(hex40).toMatch(/^[0-9a-f]{40}$/);
+    expect(smsProviderConfigFromEnv(stored(hex40))).toMatchObject({ kind: 'solapi' });
+    expect(smsProviderConfigFromEnv(stored(WEBHOOK_SECRET))).toMatchObject({ kind: 'solapi' });
+
+    const bad: Array<[string, string]> = [
+      ['base64url 원래 비밀(32바이트)', ORIGINAL_WEBHOOK_SECRET],
+      ['대문자 hex 40자', hex40.toUpperCase()],
+      ['39자', hex40.slice(0, 39)],
+      ['41자', `${hex40}a`],
+      ['hex가 아닌 글자 섞임', `${hex40.slice(0, 39)}g`],
+    ];
+    for (const [name, value] of bad) {
+      let message = '';
+      try {
+        smsProviderConfigFromEnv(stored(value));
+      } catch (e) {
+        message = e instanceof Error ? e.message : String(e);
+      }
+      expect(message, name).toContain('PEAKET_NOTIFY_SMS_WEBHOOK_SECRET');
+      expect(message, name).toContain('SHA1(secret) hex');
+      expect(message, `${name}: 값이 오류에 새지 않는다`).not.toContain(value);
+    }
   });
 });

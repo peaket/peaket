@@ -293,8 +293,10 @@ test('N-T26 ② 알림 덧씌우기 solapi-sim 모드는 Solapi 값을 Secret �
 
   // Secret notify-e2e: VAPID 셋 + 이 모드의 무작위 값 넷. 웹훅 비밀은 base64url 32바이트 이상(core 설정 조건), 실행마다 다르다
   const data = SMS_STAGE_MODES['solapi-sim'].secretData();
-  assert.deepEqual(Object.keys(data).sort(), [...secretNames].sort());
-  assert.ok(Buffer.from(data.PEAKET_NOTIFY_SMS_WEBHOOK_SECRET, 'base64url').length >= 32);
+  // W4-CIFIX-5: core가 읽는 웹훅 값은 SHA1(원래 비밀) hex 40자이고, 원래 비밀은 흉내 전용 키 SOLAPI_SIM_WEBHOOK_SECRET에 따로 둔다
+  assert.deepEqual(Object.keys(data).sort(), [...secretNames, 'SOLAPI_SIM_WEBHOOK_SECRET'].sort());
+  assert.match(data.PEAKET_NOTIFY_SMS_WEBHOOK_SECRET, /^[0-9a-f]{40}$/);
+  assert.ok(Buffer.from(data.SOLAPI_SIM_WEBHOOK_SECRET, 'base64url').length >= 32);
   for (const name of secretNames) assert.match(data[name], /^\S{12,}$/, name);
   assert.notDeepEqual(SMS_STAGE_MODES['solapi-sim'].secretData(), data);
   const secret = notifyStageSecret(newVapidKeys(), data);
@@ -320,7 +322,7 @@ test('N-T26 ② 알림 덧씌우기 solapi-sim 모드는 Solapi 값을 Secret �
   const simEnv = new Map(sim.env.map((e) => [e.name, e]));
   assert.deepEqual(simEnv.get('SOLAPI_SIM_API_KEY'), stageRef('SOLAPI_SIM_API_KEY', 'PEAKET_SOLAPI_API_KEY'));
   assert.deepEqual(simEnv.get('SOLAPI_SIM_API_SECRET'), stageRef('SOLAPI_SIM_API_SECRET', 'PEAKET_SOLAPI_API_SECRET'));
-  assert.deepEqual(simEnv.get('SOLAPI_SIM_WEBHOOK_SECRET'), stageRef('SOLAPI_SIM_WEBHOOK_SECRET', 'PEAKET_NOTIFY_SMS_WEBHOOK_SECRET'));
+  assert.deepEqual(simEnv.get('SOLAPI_SIM_WEBHOOK_SECRET'), stageRef('SOLAPI_SIM_WEBHOOK_SECRET'));
   assert.equal(simEnv.get('SOLAPI_SIM_REPORT_URL').value, 'http://core-svc.core.svc.cluster.local:8080/v1/notify-webhooks/solapi');
   assert.equal(simEnv.get('SOLAPI_SIM_MODE').value, 'fallback-sms');
   // core가 보내는 주소(PEAKET_SOLAPI_BASE_URL)는 이 Service의 이름·네임스페이스·포트와 같다
@@ -339,4 +341,20 @@ test('N-T26 ② 알림 덧씌우기 solapi-sim 모드는 Solapi 값을 Secret �
     solapiSimObjects()[1].spec.template.metadata.annotations['peaket.dev/notify-e2e-apply'],
     solapiSimObjects()[1].spec.template.metadata.annotations['peaket.dev/notify-e2e-apply'],
   );
+});
+
+test('W4CI5 ④ 로컬 무대가 core에는 SHA1 hex를, 흉내 서버에는 원래 비밀을 준다', () => {
+  const data = SMS_STAGE_MODES['solapi-sim'].secretData();
+  const original = data.SOLAPI_SIM_WEBHOOK_SECRET;
+  assert.equal(typeof original, 'string');
+  // core 쪽 값 = SHA1(원래 비밀) hex. 원래 비밀 그대로가 core에 가면 안 된다
+  assert.equal(data.PEAKET_NOTIFY_SMS_WEBHOOK_SECRET, createHash('sha1').update(original, 'utf8').digest('hex'));
+  assert.notEqual(data.PEAKET_NOTIFY_SMS_WEBHOOK_SECRET, original);
+  // core 환경은 core 키를, 흉내 환경은 흉내 키를 읽는다
+  const core = new Map(notifyStageEnv({ sms: 'solapi-sim' }).map((e) => [e.name, e]));
+  assert.deepEqual(core.get('PEAKET_NOTIFY_SMS_WEBHOOK_SECRET'), stageRef('PEAKET_NOTIFY_SMS_WEBHOOK_SECRET'));
+  const sim = new Map(SMS_STAGE_MODES['solapi-sim'].objects()[1].spec.template.spec.containers[0].env.map((e) => [e.name, e]));
+  assert.deepEqual(sim.get('SOLAPI_SIM_WEBHOOK_SECRET'), stageRef('SOLAPI_SIM_WEBHOOK_SECRET'));
+  // 실행마다 다르다
+  assert.notEqual(SMS_STAGE_MODES['solapi-sim'].secretData().SOLAPI_SIM_WEBHOOK_SECRET, original);
 });
