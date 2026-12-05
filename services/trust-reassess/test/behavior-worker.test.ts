@@ -389,8 +389,13 @@ describe('F-04-21-trust 작업자', () => {
     };
     const secretValues = Object.values(secrets);
     const boom = (where: string) => new Error(`${where} ${secretValues.join(' ')}`);
-    // 스캐너 자체 점검: Error.message·둘째 인자·중첩 문자열을 실제로 찾아내는지 먼저 확인한다.
-    const probe = inspectLogs([[{ featuresJson: exact, err: new Error(`probe ${secrets.pid}`) }, `msg ${secrets.redisKey}`]]);
+    // 스캐너 자체 점검: Error.message·둘째 인자·중첩 문자열이 secretValues 전체를 실제로 찾아내는지 먼저 확인한다.
+    const probe = inspectLogs([
+      [
+        { featuresJson: exact, eventKey: secrets.eventKey, fingerprint: secrets.fingerprint, pid: secrets.pid, err: new Error(`probe ${secretValues.join(' ')}`) },
+        `msg ${secrets.redisKey}`,
+      ],
+    ]);
     for (const value of secretValues) expect(probe, '로그 스캐너').toContain(value);
     expect(keysDeep([{ featuresJson: exact, redisKey: secrets.redisKey }]).has('featuresJson')).toBe(true);
     expect(keysDeep([{ featuresJson: exact, redisKey: secrets.redisKey }]).has('redisKey')).toBe(true);

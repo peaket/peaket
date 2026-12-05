@@ -377,7 +377,8 @@ TTL toDateTime(ts) + INTERVAL 30 DAY;
   - `platform`: 895개 가운데 3개 실패·892개 통과. `test/grpc-server.test.ts`·`test/metric-rules.test.ts`의 5초 시간 초과이고, 두 파일만 따로 돌리면 17/17 통과한다.
   - `api-client`: **119/119 통과**. `contracts gen:check`: 생성물이 계약과 같다.
 - **Docker 통합**: `test-int/reassess.int.test.ts`는 작성만 했고 이 커밋에서는 실행하지 않았다(Kafka 3.9.2·Valkey 8.1·ClickHouse 24.12 필요, Docker 게이트).
-- **RV-01~07 반영 뒤 재실행**: 같은 명령으로 **17개 가운데 16개 실패·1개 통과** 그대로다. 실패 16개 가운데 15개는 모듈·DDL 부재이고, 1개는 `F-04-21 ⑥`의 스캐너 자체 점검이다(RV-08, 시험 데이터 결함). RV-01(지문 고정 벡터)·RV-02(offer 4회)·RV-04(로그 재귀 스캔)는 시험 자체의 버그를 고친 것이고, RV-06·RV-07은 Docker 게이트 전 통합 시험 조립을 고친 것이다.
+- **RV-01~07 반영 뒤 재실행**: 같은 명령으로 **17개 가운데 16개 실패·1개 통과**. 실패 16개 가운데 15개는 모듈·DDL 부재이고, 1개는 `F-04-21 ⑥`의 스캐너 자체 점검이다(RV-08, 시험 데이터 결함). RV-01(지문 고정 벡터)·RV-02(offer 4회)·RV-04(로그 재귀 스캔)는 시험 자체의 버그를 고친 것이고, RV-06·RV-07은 Docker 게이트 전 통합 시험 조립을 고친 것이다.
+- **RV-08 반영 뒤 재실행**: 로그 스캐너 `probe`가 `secretValues` 전체(`eventKey`·`fingerprint` 포함)를 `Error.message`·중첩 객체·둘째 인자에 담도록 고쳤다. 다시 **17개 가운데 16개 실패·1개 통과**이고, 실패는 모두 모듈·DDL 부재다. `F-04-21 ⑥`도 이제 `../src/worker.js` 부재로만 실패한다(스캐너 점검 실패 아님).
 
 ## 리뷰
 
@@ -429,7 +430,7 @@ TTL toDateTime(ts) + INTERVAL 30 DAY;
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | opencode-f0421-trust-plan | deepseek-v4.1-flash | 2026-12-06T01:10+09:00 | 2026-12-06T02:20+09:00 |
-| test | opencode-f0421-trust-test | deepseek-v4.1-flash | 2026-12-06T01:55+09:00 | 2026-12-06T03:05+09:00 |
+| test | opencode-f0421-trust-test | deepseek-v4.1-flash | 2026-12-06T01:55+09:00 | 2026-12-06T03:20+09:00 |
 | review | opencode-f0421-trust-review | deepseek-v4.1-flash | 2026-12-06T02:31+09:00 | 2026-12-06T02:50+09:00 |
 | review | opencode-f0421-trust-review | deepseek-v4.1-flash | 2026-12-06T03:08+09:00 | 2026-12-06T03:40+09:00 |
 | impl | opencode-f0421-trust-impl | deepseek-v4.1-flash | 2026-12-06T13:00+09:00 | 2026-12-07T18:00+09:00 |
