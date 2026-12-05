@@ -385,6 +385,13 @@ TTL toDateTime(ts) + INTERVAL 30 DAY;
 
 ### 시험 리뷰
 
+**시험 이의 재리뷰(2026-12-06, 시험 커밋 `6edaf83d8`): 0 findings — 시험 다시 고정.** 리뷰 담당 `opencode-f0421-trust-review`가 시험 이의 두 건을 확인했다(2026-12-06, Docker·kind·k6 없음).
+
+- **`support.ts`**: `.js` 경로를 `.ts` 원천으로 먼저 풀고, `.ts`가 없을 때만 `.js`(빌드·다리)를 본다. 둘 다 없으면 `load`가 `null`을 돌려 `need`가 두 경로를 이름으로 단언 실패한다. 현재 `.js` 다리는 `.ts`를 다시 내보내므로 `.ts`가 없으면 import 오류로 드러나 조용히 통과하지 않는다. `needValue`·`needFn`과 실제 import 오류 노출은 그대로다(모듈 검사 약화 없음).
+- **`F-04-21 ⑥ ③`**: 실제 R1 후보 하나를 만들고 `FakePublisher` 실패 시 `publisher.calls`가 **1회·1건**인지 단언한다. 빈 목록 발행을 요구하지 않고, 실패 로그의 PII 검사(`inspectLogs`·`keysDeep`·`toContain` loop)는 그대로다. 시험 이의를 받아들인다.
+- **실행**: 현재 구현 `c148337c8`에서 `corepack pnpm --filter @peaket/trust-reassess test` → **17/17 통과**(4 파일). 이 시험 커밋은 계획·`test/behavior-worker.test.ts`·`test/support.ts`만 바꿨고 `src`·DDL·`Batch-Grade`는 없다.
+- **구현 정리**: 현재 구현에는 `src/*.js` 다리 5개와 `worker.ts`의 빈 목록 발행 분기(한 건 묶음·비 UUID eventId)가 남아 있다. 시험이 `.ts`를 먼저 읽고 실제 후보 발행을 요구하므로 둘 다 시험 통과에 필요 없다. 구현 담당은 다리와 분기를 지운 뒤 같은 시험 17/17을 다시 확인한다.
+
 **재리뷰 판정: 시험 고정 — RV-01~08 닫힘.** 리뷰 담당 `opencode-f0421-trust-review`가 시험 커밋 `f40261c76`(RV-08 반영)을 1차 리뷰 `1afbd5233`·2차 리뷰 `6df3e408d`의 지적과 정본에 대조했다(2026-12-06, Docker·kind·k6 없음).
 
 - **실행**: `corepack pnpm --filter @peaket/ops-rt exec vitest run --root ../trust-reassess` → **17개 가운데 16개 실패·1개 통과**. 실패 16개는 모두 모듈·DDL 부재다. `F-04-21 ⑥`도 이제 `../src/worker.js` 부재로만 실패한다(스캐너 점검 실패 아님). 문법·수집 실패는 없고, 통과 1개는 `F-04-21 ⑨`다.
@@ -437,6 +444,7 @@ TTL toDateTime(ts) + INTERVAL 30 DAY;
 | review | opencode-f0421-trust-review | deepseek-v4.1-flash | 2026-12-06T02:31+09:00 | 2026-12-06T02:50+09:00 |
 | review | opencode-f0421-trust-review | deepseek-v4.1-flash | 2026-12-06T03:08+09:00 | 2026-12-06T03:40+09:00 |
 | review | opencode-f0421-trust-review | deepseek-v4.1-flash | 2026-12-06T03:18+09:00 | 2026-12-06T03:35+09:00 |
+| review | opencode-f0421-trust-review | deepseek-v4.1-flash | 2026-12-06T03:57+09:00 | 2026-12-06T04:10+09:00 |
 | impl | opencode-f0421-trust-impl | deepseek-v4.1-flash | 2026-12-06T13:00+09:00 | 2026-12-07T18:00+09:00 |
 
 - B등급이라 구현 리뷰 줄은 없다. `review`는 시험 리뷰다. 구현 담당은 고정된 시험을 고치지 못하고, 시험이 정본과 어긋나 보이면 `시험 이의`로 멈춘다(`docs/architecture.md` §8.6 3).
