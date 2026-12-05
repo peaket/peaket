@@ -5,6 +5,7 @@
 -- 3) 공연 쪽 항목(10개 항목 가운데 원장이 아닌 것, 계획 §3.5)은 정의자 권한 함수 kopis_event_facts로만 읽는다.
 --    판매자·출연진·가격 등급 표는 행 보안이 켜져 있고 정비 역할 정책이 없다. 정책을 더하는 대신 필요한 칸만 돌려주는 함수를 정비 역할에만 연다(0004 public_open_times와 같은 꼴).
 -- 4) 온세일 미루기 일정(catalog 판매 오픈 목록 listOnsaleOpens)이 읽는 회차 규모 칸 하나를 정비 역할에 더 준다(ADR-0433 결정 7).
+-- 5) 아직 보내지 못한 날을 찾는 부분 인덱스는 트랜잭션 밖 파일 0077에서 CONCURRENTLY로 만든다(docs/devops.md §7.2·§7.3 Squawk require-concurrent-index-creation).
 CREATE TABLE "kopis_report" (
 	"report_date" date NOT NULL,
 	"event_id" uuid NOT NULL,
@@ -25,9 +26,6 @@ CREATE TABLE "kopis_report" (
 	CONSTRAINT "kopis_report_attempts_check" CHECK ("attempts" >= 0),
 	CONSTRAINT "kopis_report_last_error_check" CHECK ("last_error" is null or char_length("last_error") between 1 and 64)
 );
---> statement-breakpoint
--- 아직 보내지 못한 날(연속 실패 일수 지표)을 날짜 차례로 찾는다. 보낸 줄이 대부분이라 부분 인덱스다
-CREATE INDEX "kopis_report_unsent_idx" ON "kopis_report" ("report_date") WHERE "status" <> 'SENT';
 --> statement-breakpoint
 REVOKE ALL ON "kopis_report" FROM core_app;
 --> statement-breakpoint
