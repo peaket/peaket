@@ -156,11 +156,29 @@ describe('실제 DB 위 건 받기 [R-T48 ①②]', () => {
   });
 
   test('R-T48 ③ 받지 않는 종류는 cs_case·cs_case_request 행이 0이다', async () => {
-    // CONTENT_REPORT는 LCH-150(F-07-11)부터 받는 종류다. 아직 받지 않는 종류(ACCEPTED_KINDS 밖)로 본다
-    const body = caseRequest('KOPIS_REPORT_FAILED');
+    // RETURN_DELAYED는 CS_CASE_KINDS에 있지만 아직 받지 않는 종류(ACCEPTED_KINDS 밖)다
+    const body = caseRequest('RETURN_DELAYED');
     expect(await intake(body)).toEqual({ accepted: false });
     expect(await q('select 1 from cs_case where target_ref = $1', [body.sourceId])).toEqual([]);
     expect(await q('select 1 from cs_case_request where event_key = $1', [body.eventKey])).toEqual([]);
+  });
+
+  test('R-T48 ③-2 KOPIS_REPORT_FAILED는 건을 만들고 기한이 없어 next_due_at이 infinity이며 같은 eventKey는 한 건이다', async () => {
+    const body = caseRequest('KOPIS_REPORT_FAILED', { category: 'REPORT_OVERDUE' });
+    const r = await intake(body);
+    expect(r.accepted).toBe(true);
+    const row = (await q<Record<string, unknown>>('select kind, status, target_ref, category, progress_due_at, result_due_at, next_due_at::text as next_due_at from cs_case where id = $1', [r.caseId]))[0]!;
+    expect(row).toEqual({
+      kind: 'KOPIS_REPORT_FAILED',
+      status: 'OPEN',
+      target_ref: body.sourceId,
+      category: 'REPORT_OVERDUE',
+      progress_due_at: null,
+      result_due_at: null,
+      next_due_at: 'infinity',
+    });
+    expect(await intake(body)).toEqual({ accepted: true, caseId: r.caseId });
+    expect(await q('select count(*)::text as n from cs_case_request where event_key = $1', [body.eventKey])).toEqual([{ n: '1' }]);
   });
 
   test('F-06-5 INQUIRY도 DB에 건을 만들고 결과 기한은 3영업일이다', async () => {
