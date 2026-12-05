@@ -471,7 +471,7 @@ export function withDecisionIds(
 
 - **리뷰 담당**: `opencode-f0421-dec-review`(deepseek-v4.1-flash), 2026-12-06T01:45+09:00. 시험 커밋 `6dfdc5084`를 계획, `docs/api/guidelines.md` §4·§12, `docs/features/analytics.md` §10.3, `docs/data.md` `decision_record`와 대조했다.
 - **명령 결과**: ops-svc 시험 3파일 **15/15 실패**, 계약 시험 **4/4 실패**, gateway **18/19 통과(1 실패)**, doc-check **오류 0·경고 13**, typecheck **11 tasks 성공**. 15·4·1 실패는 모두 모듈·경로·계약 칸이 없어서 난 것이고, 시험 자체의 잘못된 단언 때문에 난 실패는 아니다(다만 아래 RV-01·RV-02는 구현이 생기면 드러날 시험 결함이다).
-- **판정**: **통과 — RV-01~05 닫힘, 시험 고정.** 1차 지적은 아래 표에 기록으로 남기고, 재리뷰에서 고침을 확인했다.
+- **판정**: **통과 — RV-01~05 닫힘, 구현 뒤 시험 보정 수용, 시험 다시 고정.** 1차 지적은 아래 표에 기록으로 남기고, 재리뷰에서 고침을 확인했다.
 
 | 번호 | 정도 | 영역 | 위치 | 문제 | 근거 | 고칠 것 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -502,7 +502,17 @@ export function withDecisionIds(
 - **범위 확인**: `6dfdc5084..679796951`은 계획 파일과 시험 4개만 바꾼다. 제품 코드·openapi·생성물·gateway 생성물은 바뀌지 않았고, 고침 커밋에도 `Batch-Grade` 트레일러가 없다. 시험 이름·ID와 `Role: test` 트레일러도 확인했다.
 - **Docker**: `decision-record.int.test.ts`는 이번에도 실행하지 않았다(Docker 없음). 구현 뒤 게이트에서 실행한다. 이번 재리뷰도 Docker·kind·k6를 돌리지 않았다.
 - **고정**: 시험은 고정됐다. 구현 담당은 시험 파일을 고치지 못하고, 시험이 정본과 어긋나 보이면 `시험 이의`로 멈춘다.
-- **구현 뒤 보정**: `untranslated-constraints` 목록에 PATCH `minProperties` 위치 1곳을 더했다. contracts **56/56** 통과.
+- **구현 뒤 보정**: `untranslated-constraints` 목록에 PATCH `minProperties` 위치 1곳을 더했다. contracts **56/56** 통과. 아래 보정 재리뷰에서 수용했다.
+
+#### 구현 뒤 시험 보정 재리뷰(2026-12-06T03:08~03:11+09:00)
+
+- **판정**: **통과 — 시험 보정 수용, 시험 다시 고정.** 고침 커밋 `45f024877`을 다시 읽고 contracts를 돌렸다.
+- **추가 위치 확인**: `untranslated-constraints.test.ts`의 못 옮기는 제약 목록에 `openapi:paths./v1/ops/decisions/{decisionId}.patch.requestBody.content.application/json.schema.minProperties` 한 줄만 더했다. `untranslatedKeywords`의 동등 비교 목록은 그대로이고, 새 위치가 정확히 이 PATCH 본문의 `minProperties`를 가리킨다. 생성기는 이 제약을 Zod로 옮기지 않으므로 목록에 두는 것이 맞고, PATCH 처리기는 `UpdateOpsDecisionBody.safeParse` 실패를 `invalid-body` 400으로 거른다(빈 본문 시험도 있다).
+- **계획 일관성**: 계획의 `구현 뒤 보정` note와 `담당 표`의 `test` 줄(끝 2026-12-06T03:10+09:00)이 이 커밋의 contracts 56/56과 맞는다.
+- **검증 결과**: `untranslated-constraints.test.ts` **5/5 통과**, contracts 전체 **56/56 통과**, doc-check **오류 0·경고 13 → 통과**.
+- **범위 확인**: `45f024877`은 계획 파일과 `untranslated-constraints.test.ts`만 바꾼다. 제품 코드·openapi·생성물은 바뀌지 않았고, 커밋에 `Batch-Grade` 트레일러가 없다.
+- **Docker**: 이번에도 Docker·kind·k6는 실행하지 않았다. `decision-record.int.test.ts`는 구현 뒤 게이트에서 실행한다.
+- **고정**: 시험은 다시 고정됐다. 구현 담당은 시험 파일을 고치지 못한다.
 
 #### 확인했으나 문제 없음
 
@@ -519,6 +529,7 @@ export function withDecisionIds(
 | plan | opencode-f0421-dec-plan | deepseek-v4.1-flash | 2026-12-06T01:05+09:00 | 2026-12-06T01:45+09:00 |
 | test | opencode-f0421-dec-test | deepseek-v4.1-flash | 2026-12-06T01:45+09:00 | 2026-12-06T03:10+09:00 |
 | review | opencode-f0421-dec-review | deepseek-v4.1-flash | 2026-12-06T02:01+09:00 | 2026-12-06T02:06+09:00 |
+| review | opencode-f0421-dec-review | deepseek-v4.1-flash | 2026-12-06T03:08+09:00 | 2026-12-06T03:11+09:00 |
 | impl | opencode-f0421-dec-impl | deepseek-v4.1-flash | 2026-12-06T02:07+09:00 | 2026-12-06T03:00+09:00 |
 
 - 시각은 계획 시점의 예정이고 실제 작업 시각과 분 단위에서 다를 수 있다. 기록 담당은 실제 시각으로 표를 고친다.
