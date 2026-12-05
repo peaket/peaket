@@ -185,7 +185,8 @@ export function openTab(world, { handler, hidden = false, online = () => true, r
     postJson: async (url, body) => call({ m: 'POSTJSON', url, body }),
     send: async (url, method) => call({ m: method, url }),
     getFile: async (url, noStore) => call({ m: 'GET', url, noStore }),
-    getPublic: async () => reply(404),
+    // 공개 GET(쿠키 없음)도 처리기를 거쳐 기록한다(F-03-5-lobby: 셔플 검증 정보를 이 길로 읽을 수 있다)
+    getPublic: async (url) => call({ m: 'GETPUBLIC', url }),
     getFan: async (url) => call({ m: 'GETFAN', url }),
   };
   const channel = multi ? world.bus.channel(`peaket.queue.${EVENT}`) : null;

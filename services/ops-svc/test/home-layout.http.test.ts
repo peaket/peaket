@@ -235,8 +235,8 @@ describe('PUT /v1/ops/home-layout 저장', () => {
     expect(unapprovedTheme.statusCode).toBe(422);
     expect(problemType(unapprovedTheme.payload)).toBe('https://peaket.example/problems/home-layout-production-not-approved');
     expect((JSON.parse(unapprovedTheme.payload) as { detail?: string }).detail).toBe('prd-draft');
-    // 로컬 저장은 게시보다 먼저다(계약 순서). 판은 올라가지만 core에는 반영되지 않는다
-    expect(store.record?.version).toBe(1);
+    // core가 내용으로 거절(422)하면 ops 저장을 되돌린다: 판은 첫 저장 전(0) 그대로다(계획 F-03-5-lobby D-6 (나), 소유자 결정 2026-12-05)
+    expect(store.record?.version ?? 0).toBe(0);
     expect(publisher.state.calls).toHaveLength(1);
 
     // 호출 자체를 못 하면 503 dependency-unavailable이다(주소 없음은 HL-09)
@@ -258,7 +258,8 @@ describe('PUT /v1/ops/home-layout 저장', () => {
     expect(res.statusCode).toBe(422);
     expect(problemType(res.payload)).toBe('https://peaket.example/problems/home-banner-image-unknown');
     expect((JSON.parse(res.payload) as { detail?: string }).detail).toBe('img-banner-1');
-    expect(store.record?.version).toBe(1);
+    // 422 home-banner-image-unknown도 core가 반영하지 않은 것이 확실하므로 ops 저장을 되돌린다(계획 F-03-5-lobby D-6 (나)·§3.4)
+    expect(store.record?.version ?? 0).toBe(0);
     expect(publisher.state.calls).toHaveLength(1);
 
     // core가 받으면 배너가 있는 구성도 저장된다
@@ -290,6 +291,55 @@ describe('PUT /v1/ops/home-layout 저장', () => {
     expect(diff.before.themes[0]!.name).toBe('첫 구성');
     expect(diff.after.themes[0]!.name).toBe('둘째 구성');
     expect(diff.reason).toBe('겨울 시즌 홈 구성을 바꿉니다');
+  });
+
+  test('F035-HL ① 판 3에서 core가 422로 거절하면 응답 422이고 ops 저장(판·구성·감사 행)을 되돌려 GET은 판 3·이전 구성이다. 이어서 core 호출 실패(503)는 판 4로 남는다', async () => {
+    // 계획 docs/review/plans/F-03-5-lobby.md D-6 (나)·§3.4·§4.4(소유자 결정 2026-12-05): 422는 되돌리고, 503·시간 초과는 core 반영 여부를 몰라 남긴다
+    await harness();
+    const operator = identity.ops('operator');
+    const commander = identity.ops('commander');
+    const names = ['첫 구성', '둘째 구성', '셋째 구성'];
+    for (const [v, name] of names.entries()) {
+      const saved = await put(v === 2 ? commander : operator, layout({ version: v, themes: [theme({ name })] }), `"${v}"`);
+      expect(saved.statusCode).toBe(200);
+    }
+    const before = await get(operator);
+    expect(before.headers.etag).toBe('"3"');
+    const beforeBody = JSON.parse(before.payload) as { version: number; themes: { name: string }[]; updatedBy: string };
+    expect(beforeBody).toMatchObject({ version: 3, themes: [{ name: '셋째 구성' }], updatedBy: commander['x-user-id'] });
+    expect(published()).toHaveLength(3);
+
+    // core 422 두 가지(판매 승인 전 공연·모르는 배너 이미지) 모두 되돌린다
+    publisher.state.result = 'INVALID_CONTENT';
+    for (const [issue, body, problem] of [
+      [{ problem: 'PRODUCTION_NOT_APPROVED', refId: 'prd-draft' }, layout({ version: 3, themes: [theme({ name: '거절될 구성', productionIds: ['prd-draft'] })] }), 'home-layout-production-not-approved'],
+      [{ problem: 'IMAGE_NOT_FOUND', refId: 'img-banner-1' }, layout({ version: 3, banners: [banner()], themes: [theme({ name: '거절될 구성' })] }), 'home-banner-image-unknown'],
+    ] as const) {
+      publisher.state.issues = [issue];
+      const rejected = await put(operator, body, '"3"');
+      expect(rejected.statusCode).toBe(422);
+      expect(problemType(rejected.payload)).toBe(`https://peaket.example/problems/${problem}`);
+      expect(publisher.state.calls.at(-1)).toMatchObject({ expectedVersion: 3 });
+      const after = await get(operator);
+      expect(after.headers.etag).toBe('"3"');
+      expect(JSON.parse(after.payload)).toEqual(beforeBody);
+      expect(store.record).toMatchObject({ version: 3, updatedBy: commander['x-user-id'] });
+      expect(store.record?.themes.map((t) => t.name)).toEqual(['셋째 구성']);
+      expect(store.record?.banners).toEqual([]);
+      expect(published()).toHaveLength(3);
+    }
+    expect(publisher.state.calls).toHaveLength(5);
+
+    // core 호출 자체가 실패하면(503) core가 반영했는지 모르므로 판 4로 남긴다(지금 동작)
+    publisher.state.fail = true;
+    const unavailable = await put(operator, layout({ version: 3, themes: [theme({ name: '넷째 구성' })] }), '"3"');
+    expect(unavailable.statusCode).toBe(503);
+    expect(problemType(unavailable.payload)).toBe('https://peaket.example/problems/dependency-unavailable');
+    const kept = await get(operator);
+    expect(kept.headers.etag).toBe('"4"');
+    expect(JSON.parse(kept.payload)).toMatchObject({ version: 4, themes: [{ name: '넷째 구성' }], updatedBy: operator['x-user-id'] });
+    expect(store.record?.version).toBe(4);
+    expect(published()).toHaveLength(4);
   });
 
   test('HL-09 게시 주소가 없으면 저장은 200이고 계약 밖 필드 없이 로그만 남긴다', async () => {

@@ -186,3 +186,29 @@
   - 비상 공지는 결과가 먼저 도착한 사람에게는 보이지 않을 수 있다(결과 받기 ≤20초와 비슷한 주기라 확률적). ADR '남는 한계'로 적는다.
 
 시작 2026-12-05T14:52+09:00, 끝 2026-12-05T15:20+09:00.
+
+## 실패 확인
+
+(시험 담당 `claude-console-F-03-5-lobby-test`, 2026-12-05. 기준 트리 `e21d68de1`(코드는 `c078204da`와 같음)에 시험 파일만 더해 돌렸다. Docker는 쓰지 않았다.)
+
+| 시험 | 명령 | 기준 트리 결과 | 실패 까닭 |
+| --- | --- | --- | --- |
+| F035-LB ①~⑨ | `pnpm --filter @peaket/queue-room test`(파일 하나는 `node --test test/lobby-notice.test.mjs`) | 129개 중 120 통과·9 실패(새 9개만 실패) | 모두 '아직 없음': 로비가 구간 0·셔플 검증 정보를 읽지 않는다(①③⑥ 읽기 0번, ②⑤⑦ 읽기 수 0, ④⑧⑨ ⑤ 운영 공지 띠 없음). 회귀 `lobby.test.mjs`·`size-limit.test.mjs` 등 120개는 그대로 통과 |
+| F035-SB ①~④ | `pnpm --filter @peaket/web exec node --test src/_pages/seats/model/notice.test.mjs` | 4 실패 | 모두 '아직 없음': `model/notice.ts`가 없다(`ERR_MODULE_NOT_FOUND`) |
+| F035-HL ①, HL-06·HL-07 바꾼 단언 | `pnpm --filter @peaket/ops-svc test test/home-layout.http.test.ts` | 10개 중 7 통과·3 실패 | 새 단언 까닭만: HL-06·HL-07 `expected 1 to be +0`(422 뒤 저장이 남음), F035-HL ① 422 뒤 GET ETag `"4"`(기대 `"3"`). 503은 지금처럼 남는다는 단언은 기준 트리에서도 맞다. `tsc --noEmit -p services/ops-svc/tsconfig.json` 통과 |
+
+- **틀린 구현이 걸리는지(시험 담당 자체 확인)**: 작업 폴더 밖 사본(`node_modules` 연결 없음)에 바른 참조 구현을 넣어 LB 9개·SB 4개가 모두 통과하는 것을 본 뒤, 하나씩 틀리게 바꿔 돌렸다. W1(로비 읽기 1초 하한) → LB ③⑤, W2(숨긴 탭도 읽음) → LB ③, W3(reveal·calculating에도 읽음) → LB ⑤, W4(대기 화면 뒤에도 읽음) → LB ⑤, W5(503에 지움) → LB ②, W6(글이 사라져도 남김) → LB ②④, W7(`pollHintMs` 무시) → LB ⑥, W8(countdown에도 셔플 검증 정보 읽기 / `invalidDisclosures` 무시) → LB ⑦, W9(`innerHTML`) → LB ①②④⑧⑨, 지터 없음 → LB ③, 비상·운영 차례 뒤집기 → LB ⑧, W10(상태 배너가 공지를 가림)·숨김 무시·503에 지움·쿠키 실음·지터 없음·하한 1초·차례 뒤집기 → 각각 SB ③·②·①·④·②·②·③이 실패했다. W15(503도 되돌림)는 F035-HL ① 끝 단언(503 → 판 4)이 잡는다(ops-svc 참조 구현은 만들지 않았다).
+- **D-6 (나)로 바꾼 고정 시험 둘**: HL-06 `expect(store.record?.version).toBe(1)` → `expect(store.record?.version ?? 0).toBe(0)`(첫 저장 전에는 저장소에 행이 없어 `undefined`이므로 `?? 0`으로 판 0을 본다). **HL-07의 같은 단언도 바꿨다**: §3.4대로 422 `home-banner-image-unknown`도 되돌리므로 그대로 두면 바른 구현에서 깨진다(감독 결정 문장은 HL-06만 적었다).
+- **구현이 기댈 약속(시험 이의는 구현 담당이 보고)**:
+  - 로비: 공지·비상 처리 값은 상태 기계 `startQueue`가 낸 화면 값(`QueueView`)에 실리고 `lobbyScreen(c)`가 `c.view`만으로 그린다(칸 이름은 구현 몫, 시험은 화면 값을 진짜 `lobbyScreen`으로 그려 본다). 읽기는 `env.net.getFile(…/segment-states/0.json, true)`(쿠키 없음·캐시 없음), 셔플 검증 정보는 `env.net.getFile` 또는 `env.net.getPublic`, 기다림은 `env.sleep`·`env.hidden`·`env.onWake`, 지터는 `env.random`이다. 값이 바뀌면 새 화면 값을 낸다.
+  - 로비 화면 그리기는 시험의 작은 가짜 DOM(`createElement`·`createTextNode`·`append`·`appendChild`·`insertBefore`·`setAttribute`·`textContent`·`classList`·`hidden`)으로 돈다. `innerHTML`·`outerHTML`·`insertAdjacentHTML`은 쓰면 LB ⑨가 실패한다. `src/` 모듈은 확장자 없는 상대 경로와 `import.meta.env`를 써도 된다(시험 훅이 푼다). 비상 처리 공지 글은 정확히 "비상 절차로 순서를 정했습니다", 링크는 `links.shuffleProof`(시험 빌드에서 `/events/e1/shuffle-proof`)다.
+  - 좌석 화면 `apps/web/src/_pages/seats/model/notice.ts`(상대 경로만 가져와 node --test로 불러진다): `seatNoticeUrl(filesOrigin, eventId)`, `nextSeatNotice(prev, httpStatus, body)`(httpStatus 0 = 연결 실패·시간 한도) → `string | null`, `createSeatNotice({ eventId, filesOrigin, fetchFile(url, init), now, setTimer(fn, ms) → 취소 함수, random, hidden })` → `{ start(), onVisibility(), stop(), get(), listen(l) → 끊기 }`(받기가 던지면 연결 실패), `seatBanners(statusBanner, notice)` → `{ kind, text? }[]`(상태 → 공지 차례, 미리보기 'notice'는 `{ kind: 'notice' }` 하나). `SeatsLive`·`SeatsPreview`에 잇는 것은 브라우저 확인으로 본다.
+- **틀 바꿈**: `apps/web/queue-room/test/harness.mjs`의 `getPublic`이 처리기를 거쳐 기록한다(`m: 'GETPUBLIC'`). 지금 상태 기계는 `getPublic`을 부르지 않아 기존 시험에 영향이 없다.
+- **좌석 화면 Playwright 장면(§4.2 마지막 줄)**: 더하지 않는다. T2 약속이 없고(ADR-0418 결정 4), 화면 잇기는 §8.6 묶음 절차 8 브라우저 확인에서 360·1440으로 본다.
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | claude-console-F-03-5-lobby-plan | claude-opus-5-5 | 2026-12-05T14:52+09:00 | 2026-12-05T15:20+09:00 |
+| test | claude-console-F-03-5-lobby-test | claude-opus-5-5 | 2026-12-05T15:20+09:00 | 2026-12-05T15:35+09:00 |
