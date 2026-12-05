@@ -5,8 +5,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { ensureConsoleApi } from '@/shared/api';
+import { restrictionApproveBody, restrictionDecisionOf, restrictionErrorOf, restrictionRejectIssue, restrictionSummaryOf } from '../model/booking-restriction';
 import { approvalBodyOf, cardActionsOf, decisionFailureOf, rejectionBodyOf } from '../model/contract-approval';
 import { approvalPageOf, approvalViewOf, canAct, errorOf, evidenceOf, ifMatchOf, quorumLabel, type Actor, type ApprovalView } from '../model/live';
+import { BookingRestrictionActions } from './BookingRestrictionActions';
+import { BookingRestrictionCard } from './BookingRestrictionCard';
 import { ApprovalCard } from './cards';
 import { ContractApprovalActions } from './ContractApprovalActions';
 import { FraudApprovalPage } from './FraudApprovalPage';
@@ -70,11 +73,24 @@ export function ConnectedPage() {
     if (!view.contractTerms) return { canApprove: false, canReject: false, reason: '계약 조건 값을 읽지 못해 승인할 수 없습니다. 목록을 새로 고친 뒤 다시 시도해 주세요.' };
     return cardActionsOf(view, sessionLike);
   }, [view, sessionLike]);
+  // 예매 제한(BOOKING_RESTRICTION)은 전용 카드·판단 판을 쓴다(계획 F-06-4-console §2.1). 두 갈래 밖이면 null이라 generic으로 돌아간다.
+  const restriction = useMemo(() => restrictionSummaryOf(view), [view]);
+  const restrictionDecision = useMemo(
+    () => (view && actor ? restrictionDecisionOf(view, actor) : { approve: false, reject: false, withdraw: false }),
+    [view, actor],
+  );
 
   const approve = async (reauthToken?: string) => {
     if (!view) return;
     const contract = isContract(view);
-    if (contract) {
+    if (restriction) {
+      // 예매 제한은 cs_lead만, 서버 canApprove가 참이고 열린 상태일 때만 확인한다(ADR-0422 결정 4).
+      if (!restrictionDecision.approve) return;
+      if (!reauthToken) {
+        setReauthOpen(true);
+        return;
+      }
+    } else if (contract) {
       if (!view.contractTerms) return;
       if (!cardActionsOf(view, sessionLike).canApprove) return;
       if (!reauthToken) {
@@ -93,19 +109,33 @@ export function ConnectedPage() {
       // 화면은 다른 승인 종류와 같은 방식으로 ETag 판을 싣는다(1은 서버가 version을 싣지 않을 때의 기본값).
       const headers: Record<string, string> = {
         ...(ifMatchOf(version) ? { 'If-Match': ifMatchOf(version)! } : {}),
-        'X-Reauth-Token': contract ? reauthToken! : token,
+        ...(restriction ? { 'X-Reauth-Token': reauthToken ?? '' } : { 'X-Reauth-Token': contract ? reauthToken! : token }),
       };
-      const body = contract ? approvalBodyOf(reason) : { ...(reason.trim() ? { reason: reason.slice(0, 1000) } : {}) };
+      const body = restriction ? restrictionApproveBody(reason) : contract ? approvalBodyOf(reason) : { ...(reason.trim() ? { reason: reason.slice(0, 1000) } : {}) };
       const out = await createOpsApprovalRequestApproval(view.approvalId, body, { headers: headers as HeadersInit });
       setView(approvalViewOf(out.data));
       setReauthOpen(false);
-      setNotice({ tone: 'ok', text: contract ? '계약 조건 변경을 승인했습니다. 승인 뒤 판매 승인을 받는 공연부터 바뀐 값이 적용됩니다.' : '승인했습니다' });
+      const done = restriction
+        ? restriction.branch === 'APPEAL'
+          ? '소명을 받아들였습니다. 두 곳에 반영되면 완료됩니다.'
+          : '확인했습니다. 두 곳에 반영되면 완료됩니다.'
+        : contract
+          ? '계약 조건 변경을 승인했습니다. 승인 뒤 판매 승인을 받는 공연부터 바뀐 값이 적용됩니다.'
+          : '승인했습니다';
+      setNotice({ tone: 'ok', text: done });
     } catch (e) {
       setReauthOpen(false);
-      const failure = contract ? decisionFailureOf(e) : { text: errorOf(problemOf(e), (e as { status?: number }).status ?? 0).text, reload: false };
-      setNotice({ tone: 'bad', text: failure.text });
-      // 403(권한·재인증)은 서버 상태가 그대로다. 화면도 보던 값을 바꾸지 않는다(AC-08)
-      if (failure.reload) await load();
+      if (restriction) {
+        const mapped = restrictionErrorOf(problemOf(e), (e as { status?: number }).status ?? 0);
+        setNotice({ tone: 'bad', text: mapped.text });
+        // 409(이미 처리·만료)·412(먼저 고침)는 서버 상태가 바뀌었으므로 다시 읽는다.
+        if (mapped.kind === 'stale' || mapped.kind === 'not-pending' || mapped.kind === 'expired') await load();
+      } else {
+        const failure = contract ? decisionFailureOf(e) : { text: errorOf(problemOf(e), (e as { status?: number }).status ?? 0).text, reload: false };
+        setNotice({ tone: 'bad', text: failure.text });
+        // 403(권한·재인증)은 서버 상태가 그대로다. 화면도 보던 값을 바꾸지 않는다(AC-08)
+        if (failure.reload) await load();
+      }
     } finally {
       setBusy(false);
     }
@@ -117,7 +147,17 @@ export function ConnectedPage() {
     const contract = isContract(view);
     let body: { reason: string };
     let headers: Record<string, string>;
-    if (contract) {
+    if (restriction) {
+      // 반려도 cs_lead만. 사유는 필수라 보내기 전에 검사하고, 반려에는 재인증을 요구하지 않는다(계획 §2.1).
+      if (!restrictionDecision.reject) return;
+      const issue = restrictionRejectIssue(rejectReason);
+      if (issue) {
+        setNotice({ tone: 'bad', text: issue });
+        return;
+      }
+      body = { reason: rejectReason.trim() };
+      headers = { 'If-Match': ifMatchOf(version) ?? '"1"' };
+    } else if (contract) {
       if (!view.contractTerms) return;
       if (!cardActionsOf(view, sessionLike).canReject) return;
       const parsed = rejectionBodyOf(rejectReason);
@@ -142,7 +182,9 @@ export function ConnectedPage() {
       const { createOpsApprovalRequestRejection } = await ops();
       const out = await createOpsApprovalRequestRejection(view.approvalId, body, { headers: headers as HeadersInit });
       setView(approvalViewOf(out.data));
-      if (contract) {
+      if (restriction) {
+        setNotice({ tone: 'ok', text: '반려했습니다. 예매 제한은 바뀌지 않았습니다.' });
+      } else if (contract) {
         setRejectOpen(false);
         setRejectReason('');
         setNotice({ tone: 'ok', text: '계약 조건 변경을 반려했습니다. 지금 값은 그대로입니다.' });
@@ -150,9 +192,15 @@ export function ConnectedPage() {
         setNotice({ tone: 'ok', text: '반려했습니다' });
       }
     } catch (e) {
-      const failure = contract ? decisionFailureOf(e) : { text: errorOf(problemOf(e), (e as { status?: number }).status ?? 0).text, reload: false };
-      setNotice({ tone: 'bad', text: failure.text });
-      if (failure.reload) await load();
+      if (restriction) {
+        const mapped = restrictionErrorOf(problemOf(e), (e as { status?: number }).status ?? 0);
+        setNotice({ tone: 'bad', text: mapped.text });
+        if (mapped.kind === 'stale' || mapped.kind === 'not-pending' || mapped.kind === 'expired') await load();
+      } else {
+        const failure = contract ? decisionFailureOf(e) : { text: errorOf(problemOf(e), (e as { status?: number }).status ?? 0).text, reload: false };
+        setNotice({ tone: 'bad', text: failure.text });
+        if (failure.reload) await load();
+      }
     } finally {
       setBusy(false);
     }
@@ -180,6 +228,9 @@ export function ConnectedPage() {
     }
   };
 
+  // 승인·반려 재인증은 d5 §7.7 ④의 대화상자(act APPROVAL) 하나를 두 분기가 함께 쓴다. 토큰은 화면 상태에만 둔다.
+  const reauthDialog = <ReauthDialog open={reauthOpen} act="APPROVAL" onClose={() => setReauthOpen(false)} onDone={(t) => void approve(t)} />;
+
   // 부정 예매 조치는 사건 요약·대상 줄이기·판단 이유가 따로 필요해 F-04-15 화면을 그대로 쓴다.
   if (view?.kind === 'FRAUD_ACTION') return <FraudApprovalPage approvalId={view.approvalId} />;
 
@@ -195,52 +246,74 @@ export function ConnectedPage() {
       {notice ? <p role="status">{notice.text}</p> : null}
       {view ? (
         <>
-          <p>{quorumLabel(view.requiredApprovals)}</p>
-          <p>{evidenceOf(view)}</p>
-          <ApprovalCard view={view} />
-          {contractActions ? (
+          {!restriction ? (
             <>
-              <ContractApprovalActions
-                actions={contractActions}
-                busy={busy}
-                reason={reason}
-                onReason={setReason}
-                rejectOpen={rejectOpen}
-                rejectReason={rejectReason}
-                onRejectReason={setRejectReason}
-                onApprove={() => void approve()}
-                onToggleReject={() => setRejectOpen((v) => !v)}
-                onReject={() => void reject()}
-                rejectReady={rejectionBodyOf(rejectReason) !== undefined}
-              />
-              {permissions.withdraw ? (
-                <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
-                  <button className="btn btn-outline" type="button" onClick={() => void withdraw()} disabled={busy || !reason.trim()}>
-                    요청 철회
-                  </button>
-                </div>
-              ) : null}
+              <p>{quorumLabel(view.requiredApprovals)}</p>
+              <p>{evidenceOf(view)}</p>
+              <ApprovalCard view={view} />
             </>
           ) : (
-            <>
-              <label>
-                사유
-                <textarea maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value.slice(0, 2000))} />
-              </label>
-              <label>
-                재인증 토큰
-                <input value={token} onChange={(e) => setToken(e.target.value)} />
-              </label>
-              <button type="button" disabled={busy || !permissions.approve} onClick={() => void approve()}>
-                승인
-              </button>
-              <button type="button" disabled={busy || !permissions.reject} onClick={() => void reject()}>
-                반려
-              </button>
-              <button type="button" disabled={busy || !permissions.withdraw} onClick={() => void withdraw()}>
-                철회
-              </button>
-            </>
+            <BookingRestrictionCard view={view} summary={restriction} />
+          )}
+          {!restriction ? (
+            contractActions ? (
+              <>
+                <ContractApprovalActions
+                  actions={contractActions}
+                  busy={busy}
+                  reason={reason}
+                  onReason={setReason}
+                  rejectOpen={rejectOpen}
+                  rejectReason={rejectReason}
+                  onRejectReason={setRejectReason}
+                  onApprove={() => void approve()}
+                  onToggleReject={() => setRejectOpen((v) => !v)}
+                  onReject={() => void reject()}
+                  rejectReady={rejectionBodyOf(rejectReason) !== undefined}
+                />
+                {permissions.withdraw ? (
+                  <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
+                    <button className="btn btn-outline" type="button" onClick={() => void withdraw()} disabled={busy || !reason.trim()}>
+                      요청 철회
+                    </button>
+                  </div>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <label>
+                  사유
+                  <textarea maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value.slice(0, 2000))} />
+                </label>
+                <label>
+                  재인증 토큰
+                  <input value={token} onChange={(e) => setToken(e.target.value)} />
+                </label>
+                <button type="button" disabled={busy || !permissions.approve} onClick={() => void approve()}>
+                  승인
+                </button>
+                <button type="button" disabled={busy || !permissions.reject} onClick={() => void reject()}>
+                  반려
+                </button>
+                <button type="button" disabled={busy || !permissions.withdraw} onClick={() => void withdraw()}>
+                  철회
+                </button>
+              </>
+            )
+          ) : (
+            <BookingRestrictionActions
+              summary={restriction}
+              decision={restrictionDecision}
+              role={actor?.role ?? ''}
+              busy={busy}
+              reason={reason}
+              rejectReason={rejectReason}
+              rejectReady={restrictionRejectIssue(rejectReason) === null}
+              onReason={setReason}
+              onRejectReason={setRejectReason}
+              onApprove={() => void approve()}
+              onReject={() => void reject()}
+            />
           )}
         </>
       ) : (
@@ -253,7 +326,7 @@ export function ConnectedPage() {
           ))}
         </ul>
       )}
-      <ReauthDialog open={reauthOpen} onClose={() => setReauthOpen(false)} onDone={(t) => void approve(t)} />
+      {reauthDialog}
     </main>
   );
 }

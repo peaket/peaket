@@ -3,11 +3,12 @@
 // 갱신은 생성 호출(updateOpsCase)에 If-Match(판)를 싣고, 412면 다른 곳에서 먼저 고쳤다는 안내와 [다시 불러오기]를 보인다.
 // 쓰던 메모는 화면 상태에만 두고 브라우저 저장소에 두지 않는다. 서버 글은 글자 노드로만 그린다. 데스크톱 배치이고 태블릿·휴대폰 배치는 GAT-340(F-05-8)이다.
 // 추가 검증 이의(F-06-7 GAT-280, B-T28 ⑦, d5 §7.6): 이의 건은 '이의 심사' 패널(appealPanelOf 값)과 [이의 인정]·[이의 기각] → 확인 대화상자 →
-// 이의 결정 생성 호출(If-Match·Idempotency-Key를 싣는다)이고 [해결로 닫기]가 없다. 요청 키는 대화상자를 열 때 하나 만들고,
+// 이의 결정 생성 호출(If-Match·Idempotency-Key를 싣는다)이고 [일반 해결] 단추가 없다. 요청 키는 대화상자를 열 때 하나 만들고,
 // 네트워크 실패·503·처리 중 뒤 다시 누르면 같은 키, 성공·그 밖 4xx 뒤에는 버린다(decisionKeyAfter). 202 뒤 상세를 다시 읽는다.
 import { type KeyboardEvent, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
+import { abuseAppealPanelOf, abuseFlagPanelOf, approvalTargetOf, needsApprovalLink, relatedApprovalOf } from '../model/abuse-flag';
 import {
   FILTER_KINDS,
   RESULT_NOTE_MAX,
@@ -23,6 +24,7 @@ import {
   hasUrgent,
   ifMatchOf,
   kindLabel,
+  kindFilterOf,
   kstText,
   noteLength,
   reviewDetailOf,
@@ -41,6 +43,7 @@ import {
   type VerificationAppealView,
 } from '../model/live';
 import { inquiryRecordOf, type InquiryRecord } from '../model/inquiry-record';
+import { AbuseFlagPanel } from './AbuseFlagPanel';
 import { ViewerNotice } from './ViewerNotice';
 import { NotificationDeliveriesPanel } from './NotificationDeliveriesPanel';
 import { InquiryRecordPanel } from './InquiryRecordPanel';
@@ -56,7 +59,7 @@ type ListLoad = { kind: 'loading' } | { kind: 'ready'; items: CaseView[]; nextCu
 type DetailLoad =
   | { kind: 'none' }
   | { kind: 'loading' }
-  | { kind: 'ready'; c: CaseView; version: number; appeal: VerificationAppealView | null; record: InquiryRecord }
+  | { kind: 'ready'; c: CaseView; version: number; appeal: VerificationAppealView | null; record: InquiryRecord; approvalId: string | null }
   | { kind: 'missing' }
   | { kind: 'error'; text: string };
 type AppealOutcome = 'ACCEPTED' | 'REJECTED';
@@ -77,10 +80,12 @@ const meOf = (raw: unknown): Me | null => {
 export function ConnectedPage() {
   const { caseId = '' } = useParams<{ caseId: string }>();
   const navigate = useNavigate();
+  // /cs/inbox?kind=APPEAL 같은 링크는 첫 kind 값을 FILTER_KINDS 안에서만 받아 초기 종류 거르기로 쓴다(계획 §2.3).
+  const [searchParams] = useSearchParams();
   const [config, setConfig] = useState(true);
   const [me, setMe] = useState<Me | null>(null);
   const [viewer, setViewer] = useState(false);
-  const [filter, setFilter] = useState<Filter>({ kind: '', status: '', due: '' });
+  const [filter, setFilter] = useState<Filter>(() => ({ kind: kindFilterOf(searchParams.getAll('kind')), status: '', due: '' }));
   const [list, setList] = useState<ListLoad>({ kind: 'loading' });
   const [detail, setDetail] = useState<DetailLoad>({ kind: 'none' });
   const [note, setNote] = useState('');
@@ -154,6 +159,18 @@ export function ConnectedPage() {
     }
   }, []);
 
+  /** 남용 표시·남용 소명 건의 이어진 BOOKING_RESTRICTION 승인을 목록에서 한 번 찾는다(계획 §3.2). 못 찾으면 null */
+  const loadRelatedApproval = useCallback(async (c: CaseView): Promise<string | null> => {
+    if (!needsApprovalLink(c)) return null;
+    try {
+      const { listOpsApprovalRequests } = await ops();
+      const r = await listOpsApprovalRequests({ status: ['PENDING_APPROVAL', 'EXECUTING', 'FAILED'], limit: 100 });
+      return relatedApprovalOf(r.data, approvalTargetOf(c))?.approvalId ?? null;
+    } catch {
+      return null;
+    }
+  }, []);
+
   const loadDetail = useCallback(async (id: string) => {
     if (!ensureConsoleApi() || !opsApiAvailable()) {
       setConfig(false);
@@ -169,8 +186,9 @@ export function ConnectedPage() {
       const version = versionOfEtag(r.headers.get('etag')) ?? c?.version ?? null;
       if (!c || version === null) setDetail({ kind: 'error', text: '건을 읽지 못했습니다. 다시 불러와 주세요' });
       else {
+        const approvalId = await loadRelatedApproval(c);
         // 문의가 이어진 건은 같은 응답의 messages 칸이 문의 기록이다(F-06-5 K4, 칸이 없으면 못 읽음)
-        setDetail({ kind: 'ready', c, version, appeal: c.kind === 'VERIFICATION_APPEAL' ? verificationAppealOf(r.data) : null, record: inquiryRecordOf(r.data, c.kind) });
+        setDetail({ kind: 'ready', c, version, appeal: c.kind === 'VERIFICATION_APPEAL' ? verificationAppealOf(r.data) : null, record: inquiryRecordOf(r.data, c.kind), approvalId });
         void loadReview(c);
       }
     } catch (e) {
@@ -223,7 +241,15 @@ export function ConnectedPage() {
       const r = await updateOpsCase(c.caseId, body, { headers: { 'If-Match': ifMatchOf(version) } });
       const next = caseViewOf(r.data);
       const nextVersion = versionOfEtag(r.headers.get('etag')) ?? next?.version ?? null;
-      if (next && nextVersion !== null) setDetail((prev) => ({ kind: 'ready', c: next, version: nextVersion, appeal: prev.kind === 'ready' ? prev.appeal : null, record: prev.kind === 'ready' ? prev.record : { state: 'none' } }));
+      if (next && nextVersion !== null)
+        setDetail((prev) => ({
+          kind: 'ready',
+          c: next,
+          version: nextVersion,
+          appeal: prev.kind === 'ready' ? prev.appeal : null,
+          record: prev.kind === 'ready' ? prev.record : { state: 'none' },
+          approvalId: prev.kind === 'ready' ? prev.approvalId : null,
+        }));
       else await loadDetail(c.caseId);
       if (body.status === 'RESOLVED') setNote('');
       setNotice({ tone: 'ok', text: done });
@@ -571,6 +597,7 @@ export function ConnectedPage() {
               <CaseDetail
                 c={selected.c}
                 appeal={selected.appeal}
+                approvalId={selected.approvalId}
                 role={role}
                 myId={myId}
                 busy={busy}
@@ -640,6 +667,8 @@ export function ConnectedPage() {
 interface CaseDetailProps {
   c: CaseView;
   appeal: VerificationAppealView | null;
+  /** 남용 표시·남용 소명 건의 이어진 승인 업무 ID(없으면 null → 승인 목록 링크) */
+  approvalId: string | null;
   role: string;
   myId: string;
   busy: boolean;
@@ -669,8 +698,10 @@ interface CaseDetailProps {
 function CaseDetail(p: CaseDetailProps) {
   const { c } = p;
   const badge = dueBadge(c.dueState);
-  // 추가 검증 이의 건은 이의 심사 패널이고 [해결로 닫기] 대신 [이의 인정]·[이의 기각]이다(CS 담당자만)
+  // 추가 검증 이의 건은 이의 심사 패널이고 [일반 해결] 단추 대신 [이의 인정]·[이의 기각]이다(CS 담당자만)
   const panel = c.kind === 'VERIFICATION_APPEAL' && p.appeal ? appealPanelOf(p.appeal, p.role, c.status) : null;
+  // 남용 표시·남용 제한 소명은 시스템이 확인 결과로 닫는 건이라 일반 배정·진행·해결 대신 전용 패널만 둔다.
+  const abusePanel = abuseFlagPanelOf(c, p.role, p.approvalId) ?? abuseAppealPanelOf(c, p.role, p.approvalId);
   const act = canActOn(p.role, c.kind) && c.status !== 'RESOLVED' && canActOnCategory(p.role, c.kind, c.category);
   // 결제 뒤 미발권·닫힌 주문에 과금의 '시스템 잘못 환불' 패널(F-06-3, PRF-175). 종류·역할·상태 판정은 모델 한 곳이다
   const refund = systemRefundPanelOf(c.kind, p.role, c.status);
@@ -700,7 +731,7 @@ function CaseDetail(p: CaseDetailProps) {
         <dt>대상</dt>
         <dd className="mono t-xs">{c.targetRef}</dd>
         <dt>세부</dt>
-        <dd>{c.category || '—'}</dd>
+        <dd>{abusePanel?.category ?? (c.category || '—')}</dd>
         <dt>기한</dt>
         <dd>
           <span className={`badge badge-${badge.tone}`}>{badge.label}</span> {dueText(c)}
@@ -724,6 +755,8 @@ function CaseDetail(p: CaseDetailProps) {
           </>
         ) : null}
       </dl>
+
+      {abusePanel ? <AbuseFlagPanel panel={abusePanel} /> : null}
 
       {panel ? <AppealReview panel={panel} /> : null}
 
@@ -770,7 +803,7 @@ function CaseDetail(p: CaseDetailProps) {
         </section>
       ) : null}
 
-      {!act && c.status !== 'RESOLVED' ? (
+      {!act && !abusePanel && c.status !== 'RESOLVED' ? (
         <p className="t-sm muted" role="note">
           {p.role === 'operator' && canActOnCategory('commander', c.kind, c.category) && c.kind === 'APPROVAL_EXECUTION_FAILED'
             ? '이 건은 그 승인 업무를 다시 실행하는 commander가 처리합니다.'
@@ -782,75 +815,83 @@ function CaseDetail(p: CaseDetailProps) {
 
       {act ? (
         <>
-          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-            {!mine && (c.assignee === null || lead) ? (
-              <button className="btn btn-outline" type="button" disabled={p.busy || !p.myId} onClick={() => p.onPatch({ assignee: p.myId }, '나에게 배정했습니다')}>
-                나에게 배정
-              </button>
-            ) : null}
-            {mine || (lead && c.assignee !== null) ? (
-              <button className="btn btn-outline" type="button" disabled={p.busy} onClick={() => p.onPatch({ assignee: null }, '배정을 풀었습니다')}>
-                배정 풀기
-              </button>
-            ) : null}
-            {c.status === 'OPEN' ? (
-              <button className="btn btn-outline" type="button" disabled={p.busy} onClick={() => p.onPatch({ status: 'IN_PROGRESS' }, '진행 중으로 바꿨습니다')}>
-                진행 중
-              </button>
-            ) : null}
-          </div>
-          {p.role === 'cs_lead' ? (
-            <div className="row" style={{ gap: 8, alignItems: 'flex-end' }}>
-              <label className="field" style={{ flex: '1 1 0' }}>
-                <span className="field-label">다른 담당자에게 맡기기(관리 계정 ID)</span>
-                <input className="input mono" value={p.assignTo} onChange={(e) => p.onAssignTo(e.target.value)} autoComplete="off" spellCheck={false} />
-              </label>
-              <button className="btn btn-outline" type="button" disabled={p.busy || p.assignTo.trim() === ''} onClick={() => p.onPatch({ assignee: p.assignTo.trim() }, '담당자를 맡겼습니다')}>
-                맡기기
-              </button>
-            </div>
-          ) : null}
-          {p.noteError ? (
-            <div className="banner banner-danger" role="alert" tabIndex={-1} ref={p.summaryRef}>
-              <div className="banner-body">
-                <span className="banner-title">고칠 것이 있습니다</span>
-                <button className="link" type="button" onClick={() => p.noteRef.current?.focus()}>
-                  {p.noteError}
-                </button>
+          {!abusePanel ? (
+            <>
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                {!mine && (c.assignee === null || lead) ? (
+                  <button className="btn btn-outline" type="button" disabled={p.busy || !p.myId} onClick={() => p.onPatch({ assignee: p.myId }, '나에게 배정했습니다')}>
+                    나에게 배정
+                  </button>
+                ) : null}
+                {mine || (lead && c.assignee !== null) ? (
+                  <button className="btn btn-outline" type="button" disabled={p.busy} onClick={() => p.onPatch({ assignee: null }, '배정을 풀었습니다')}>
+                    배정 풀기
+                  </button>
+                ) : null}
+                {c.status === 'OPEN' ? (
+                  <button className="btn btn-outline" type="button" disabled={p.busy} onClick={() => p.onPatch({ status: 'IN_PROGRESS' }, '진행 중으로 바꿨습니다')}>
+                    진행 중
+                  </button>
+                ) : null}
               </div>
-            </div>
+              {p.role === 'cs_lead' ? (
+                <div className="row" style={{ gap: 8, alignItems: 'flex-end' }}>
+                  <label className="field" style={{ flex: '1 1 0' }}>
+                    <span className="field-label">다른 담당자에게 맡기기(관리 계정 ID)</span>
+                    <input className="input mono" value={p.assignTo} onChange={(e) => p.onAssignTo(e.target.value)} autoComplete="off" spellCheck={false} />
+                  </label>
+                  <button className="btn btn-outline" type="button" disabled={p.busy || p.assignTo.trim() === ''} onClick={() => p.onPatch({ assignee: p.assignTo.trim() }, '담당자를 맡겼습니다')}>
+                    맡기기
+                  </button>
+                </div>
+              ) : null}
+            </>
           ) : null}
-          <label className="field">
-            <span className="field-label">결과 메모(해결할 때 필수, 2,000자까지)</span>
-            <textarea
-              className="input"
-              id="cs-result-note"
-              ref={p.noteRef}
-              rows={4}
-              value={p.note}
-              onChange={(e) => p.onNote(e.target.value)}
-              aria-invalid={p.noteError ? 'true' : undefined}
-              autoComplete="off"
-            />
-          </label>
-          <div className="row" style={{ gap: 8 }}>
-            {c.kind === 'VERIFICATION_APPEAL' ? (
-              panel?.canDecide ? (
-                <>
-                  <button className="btn btn-primary" type="button" disabled={p.busy} onClick={() => p.onOpenDecision('ACCEPTED')}>
-                    이의 인정
+          {!abusePanel ? (
+            <>
+              {p.noteError ? (
+                <div className="banner banner-danger" role="alert" tabIndex={-1} ref={p.summaryRef}>
+                  <div className="banner-body">
+                    <span className="banner-title">고칠 것이 있습니다</span>
+                    <button className="link" type="button" onClick={() => p.noteRef.current?.focus()}>
+                      {p.noteError}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+              <label className="field">
+                <span className="field-label">결과 메모(해결할 때 필수, 2,000자까지)</span>
+                <textarea
+                  className="input"
+                  id="cs-result-note"
+                  ref={p.noteRef}
+                  rows={4}
+                  value={p.note}
+                  onChange={(e) => p.onNote(e.target.value)}
+                  aria-invalid={p.noteError ? 'true' : undefined}
+                  autoComplete="off"
+                />
+              </label>
+              <div className="row" style={{ gap: 8 }}>
+                {c.kind === 'VERIFICATION_APPEAL' ? (
+                  panel?.canDecide ? (
+                    <>
+                      <button className="btn btn-primary" type="button" disabled={p.busy} onClick={() => p.onOpenDecision('ACCEPTED')}>
+                        이의 인정
+                      </button>
+                      <button className="btn btn-outline" type="button" disabled={p.busy} onClick={() => p.onOpenDecision('REJECTED')}>
+                        이의 기각
+                      </button>
+                    </>
+                  ) : null
+                ) : (
+                  <button className="btn btn-primary" type="button" disabled={p.busy} onClick={p.onResolve}>
+                    해결로 닫기
                   </button>
-                  <button className="btn btn-outline" type="button" disabled={p.busy} onClick={() => p.onOpenDecision('REJECTED')}>
-                    이의 기각
-                  </button>
-                </>
-              ) : null
-            ) : (
-              <button className="btn btn-primary" type="button" disabled={p.busy} onClick={p.onResolve}>
-                해결로 닫기
-              </button>
-            )}
-          </div>
+                )}
+              </div>
+            </>
+          ) : null}
         </>
       ) : null}
     </>

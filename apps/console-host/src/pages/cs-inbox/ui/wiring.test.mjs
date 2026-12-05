@@ -24,7 +24,7 @@ const methodOf = (name) => {
 };
 
 // F-06-7 GAT-280(시험 담당 lane3-f067-test): 이의 심사 패널이 넷째 생성 호출(createOpsCaseVerificationAppealDecision)을 더한다(계획 §4 화면, B-T28 ⑦)
-test('R-T51 ② B-T28 ⑦ F-06-3 화면은 생성 호출 아홉(목록·상세·갱신·이의 결정·시스템 잘못 환불·다시 발권·후기 상세·후기 조치)과 세션 읽기만 쓰고 fetch를 만들지 않는다', () => {
+test('R-T51 ① B-T28 ⑦ F-06-3 화면은 생성 호출 열(목록·상세·갱신·이의 결정·시스템 잘못 환불·다시 발권·후기 상세·후기 조치·승인 목록)과 세션 읽기만 쓰고 fetch를 만들지 않는다', () => {
   assert.equal(methodOf('listOpsCases'), 'GET');
   assert.equal(methodOf('getOpsCase'), 'GET');
   assert.equal(methodOf('updateOpsCase'), 'PATCH');
@@ -32,7 +32,7 @@ test('R-T51 ② B-T28 ⑦ F-06-3 화면은 생성 호출 아홉(목록·상세·
   assert.equal(methodOf('createOpsCaseTicketReissue'), 'POST');
   assert.match(operations, /updateOpsCase: \{[^}]*method: "PATCH",path: "\/v1\/ops\/cases\/\{caseId\}"[^}]*ifMatch: true/);
   const used = [...connected.matchAll(/const \{ (\w+) \} = await ops\(\)/g)].map((m) => m[1]).sort();
-  assert.deepEqual(used, ['createOpsCaseSystemRefund', 'createOpsCaseTicketReissue', 'createOpsCaseVerificationAppealDecision', 'createOpsReviewModeration', 'getMyOpsAuthSession', 'getOpsCase', 'getOpsReview', 'listOpsCases', 'updateOpsCase']);
+  assert.deepEqual(used, ['createOpsCaseSystemRefund', 'createOpsCaseTicketReissue', 'createOpsCaseVerificationAppealDecision', 'createOpsReviewModeration', 'getMyOpsAuthSession', 'getOpsCase', 'getOpsReview', 'listOpsApprovalRequests', 'listOpsCases', 'updateOpsCase']);
   assert.match(connected, /const ops = \(\) => import\('@peaket\/api-client\/endpoints\/ops'\)/);
   assert.doesNotMatch(connected, /\bfetch\s*\(/);
   assert.doesNotMatch(connected, /XMLHttpRequest|EventSource|WebSocket/);
@@ -125,7 +125,8 @@ test('R-T51 ⑥ cs-inbox 폴더의 운영 소스에 브라우저 저장소·inne
   const dir = new URL('./', import.meta.url);
   const files = readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && !/^board-/.test(f));
   // F-06-5 K4(구현 시험 이의 3): 문의 기록 패널(d5 §7.6 '[우·문의] 문의 기록')도 이 검사를 받는다
-  assert.deepEqual(files.sort(), ['ConnectedPage.tsx', 'InquiryRecordPanel.tsx', 'NotificationDeliveriesPanel.tsx', 'Page.tsx', 'ViewerNotice.tsx']);
+  // F-06-4-console: 남용 표시·남용 소명 패널도 같은 검사를 받는다.
+  assert.deepEqual(files.sort(), ['AbuseFlagPanel.tsx', 'ConnectedPage.tsx', 'InquiryRecordPanel.tsx', 'NotificationDeliveriesPanel.tsx', 'Page.tsx', 'ViewerNotice.tsx']);
   for (const [name, src] of [...files.map((f) => [f, read(`./${f}`)]), ['live.ts', model], ['deliveries.ts', deliveries]]) {
     assert.doesNotMatch(src, /localStorage|sessionStorage|indexedDB|document\.cookie/, name);
     assert.doesNotMatch(src, /dangerouslySetInnerHTML|innerHTML|outerHTML|insertAdjacentHTML/, name);
