@@ -51,7 +51,7 @@ export function abuseCategoryLabel(category: string | null | undefined): string 
 
 const CS_ROLES: ReadonlySet<string> = new Set(['cs_agent', 'cs_lead', 'operator', 'commander']);
 
-const FLAG_GUIDE = '지난 30일 고객 취소 50장 이상으로 표시된 계정입니다. 시스템은 표시만 하고, CS 책임자가 확인해야 예매 제한이 걸립니다. 확인 전에는 예매할 수 있습니다.';
+const FLAG_GUIDE = '지난 30일 고객 취소 50장 이상으로 표시된 계정입니다. 시스템은 표시만 하고, CS 책임자가 확인해야 예매 제한이 걸립니다. 확인 전에는 예매할 수 있습니다. 이 건은 확인 결과에 따라 시스템이 닫습니다.';
 const APPEAL_GUIDE = '기한 안에 들어온 소명입니다. 인정·반려는 CS 책임자가 승인 업무에서 합니다. 이 건은 결정 뒤 시스템이 닫습니다.';
 
 const approvalHrefOf = (approvalId: string | null | undefined): string => (approvalId ? `/cs/approvals/${approvalId}` : '/cs/approvals');
@@ -108,11 +108,21 @@ export function abuseAppealPanelOf(c: CaseView | null | undefined, role: string,
   };
 }
 
+/**
+ * 이어진 승인 업무의 targetRef와 견줄 값. 남용 표시 승인 업무의 targetRef는 계정(targetRef)이 아니라
+ * 남용 표시 건 ID(caseId)이고, 남용 소명 승인 업무의 targetRef는 소명 ID(targetRef)다(IR-01, ADR-0422 결정 4).
+ * 그 밖의 건은 이어진 승인을 찾지 않는다(null).
+ */
+export function approvalTargetOf(c: CaseView | null | undefined): string | null {
+  if (!c) return null;
+  if (c.kind === 'ABUSE_FLAG') return c.caseId;
+  if (c.kind === 'APPEAL' && c.category === 'RESTRICTION' && c.assignee === null) return c.targetRef;
+  return null;
+}
+
 /** 이 건이 이어진 승인 업무 링크를 찾을 대상인가(남용 표시·남용 소명만) */
 export function needsApprovalLink(c: CaseView | null | undefined): boolean {
-  if (!c) return false;
-  if (c.kind === 'ABUSE_FLAG') return true;
-  return c.kind === 'APPEAL' && c.category === 'RESTRICTION' && c.assignee === null;
+  return approvalTargetOf(c) !== null;
 }
 
 const OPEN_APPROVAL_STATUSES: ReadonlySet<string> = new Set(['PENDING_APPROVAL', 'EXECUTING', 'FAILED']);
@@ -121,7 +131,8 @@ const OPEN_APPROVAL_STATUSES: ReadonlySet<string> = new Set(['PENDING_APPROVAL',
  * 승인 목록에서 targetRef가 같은 열린 BOOKING_RESTRICTION 하나를 찾는다(계획 F-06-4-console §3.2).
  * 목록 API는 kind 질의를 서버가 무시하므로 화면이 직접 거른다. 없거나 호출이 실패하면 null(목록 링크로 되돌린다).
  */
-export function relatedApprovalOf(page: unknown, targetRef: string): { approvalId: string; status: string } | null {
+export function relatedApprovalOf(page: unknown, targetRef: string | null | undefined): { approvalId: string; status: string } | null {
+  if (targetRef === null || targetRef === undefined) return null;
   const items = isRecord(page) && Array.isArray(page.items) ? page.items : [];
   for (const row of items) {
     if (!isRecord(row)) continue;
