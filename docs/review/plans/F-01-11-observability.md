@@ -120,14 +120,15 @@
 
 ## 리뷰
 
-시험 리뷰 담당이 시험 커밋 뒤에 이 절을 채운다. 계획 단계에서는 비어 있다. 판정에서 볼 것:
+`opencode-f011-obs-test-review`가 시험 커밋 `8d200a809`를 정본·계획과 대조했다(2026-12-05). 높음 0, 중간 0, 낮음 0.
 
-- `V-T50 ⑦` 확장이 기존 세 행·증거 수집기·OTel·Loki 패널을 깨지 않는가.
-- `ALERTS` 식이 `pending`과 `firing`을 실제로 나누고, 대기만 하다 끝난 경보가 `unless`로 걸러지는가. 분모 0·시계열 없음이 `NaN`이 아니라 0으로 보이는가.
-- 결제 확정 소요 질의가 `direct`와 전체 경로를 바꾸지 않는가(전환 검토는 `direct`만, Degraded 60초는 전체).
-- 값 없음이 `0`으로 둔갑하지 않고 `null`→`—`인가.
-- 계약 확장이 기존 `purchase-pg-status` 응답을 깨지 않고, 생성물이 `docs/api`와 같은가.
-- 새 시험이 구현 전에 까닭 맞게 실패하는가, 고정 대기·아무것도 안 보는 시험이 없는가.
+- `V-T50 ⑦` 확장은 기존 세 행(증거 수집기·OTel 수집기·Loki)과 패널을 지우지 않고 `Alertmanager` 행·패널 셋을 더하는지 본다. 식에 `ALERTS`·`alertstate`·`max_over_time`·`unless`·`clamp_min`이 있고, 분모 0이 `NaN`이 아니라 0으로 보이는지도 본다. 생성기 결과와 커밋된 JSON을 함께 견준다.
+- 결제 확정 p99는 `payment_confirm_seconds`(승인 호출)와 `payment_confirm_resolution_seconds{path="direct"}`(전환 검토), 전체 경로(재시도 포함)를 가른다. 없는 시계열은 `null`, 원천 실패는 기존 `source-unavailable`로 끝나 부분 값을 돌려주지 않는다.
+- 위젯 글자는 `1.2초`·`2.3초`·`전체(재시도 포함) p99 7.2초`를 쓰고, null은 `—`, 값 없음은 기존 문구다. `NaN`·`undefined`가 새지 않는지 문자열 전체를 훑는다.
+- 경계 가짜는 시계와 Prometheus HTTP 응답뿐이다. 실제 Prometheus·Grafana·kind는 쓰지 않는다.
+- 실패 확인은 구현 전 `V-T50 ⑦` 1/1, W1 5/5, W2 2/3 실패로, 행·칸·질의가 없어서 실패한 것이다. 수집 실패·문법 오류가 아니다.
+- 게이트 주의: `apps/widgets/purchase/package.json`에 `test` 스크립트가 없어 `pnpm --filter @peaket/widget-purchase test`가 조용히 0으로 끝난다. 구현 담당이 `"test": "node --test"`를 더해 게이트가 실제로 시험을 돌게 해야 한다(계획 §5).
+- 계약 확장(W3)은 openapi를 고친 뒤 `gen` 없이 `gen:check`가 실패하고, `gen` 뒤 통과하는지로 본다. 이 슬라이스는 실제 Grafana 렌더링·Prometheus scrape를 하지 않는다.
 
 ## 5. 게이트
 
