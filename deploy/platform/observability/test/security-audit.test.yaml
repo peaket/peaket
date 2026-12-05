@@ -72,14 +72,15 @@ tests:
   - name: 'S441-09 ② CloudTrail 즉시 경보 넷은 0건이면 울리지 않고 1건이면 for 없이 SEV1로 울린다'
     interval: 15s
     input_series:
+      # 경보마다 1이 되는 시점을 1분씩 어긋나게 둔다. 다른 rule을 읽는 식은 엉뚱한 시각에 울려 아래 단언에서 걸린다.
       - series: 'security_audit_window_events{source="cloudtrail",rule="root_activity"}'
         values: '0x4 1x40'
       - series: 'security_audit_window_events{source="cloudtrail",rule="trail_tampered"}'
-        values: '0x4 1x40'
+        values: '0x8 1x40'
       - series: 'security_audit_window_events{source="cloudtrail",rule="break_glass_used"}'
-        values: '0x4 1x40'
+        values: '0xc 1x40'
       - series: 'security_audit_window_events{source="cloudtrail",rule="protected_kms_disabled"}'
-        values: '0x4 1x40'
+        values: '0x10 1x40'
     promql_expr_test:
       - expr: 'ALERTS{alertname="cloudtrail_root_activity",alertstate="firing"}'
         eval_time: 30s
@@ -90,26 +91,26 @@ tests:
           - labels: 'ALERTS{alertname="cloudtrail_root_activity",alertstate="firing",kind="security",severity="sev1"}'
             value: 1
       - expr: 'ALERTS{alertname="cloudtrail_trail_tampered",alertstate="firing"}'
-        eval_time: 30s
+        eval_time: 1m
         exp_samples: []
       - expr: 'ALERTS{alertname="cloudtrail_trail_tampered",alertstate="firing"}'
-        eval_time: 2m
+        eval_time: 3m
         exp_samples:
           - labels: 'ALERTS{alertname="cloudtrail_trail_tampered",alertstate="firing",kind="security",severity="sev1"}'
             value: 1
       - expr: 'ALERTS{alertname="cloudtrail_break_glass_used",alertstate="firing"}'
-        eval_time: 30s
+        eval_time: 2m
         exp_samples: []
       - expr: 'ALERTS{alertname="cloudtrail_break_glass_used",alertstate="firing"}'
-        eval_time: 2m
+        eval_time: 4m
         exp_samples:
           - labels: 'ALERTS{alertname="cloudtrail_break_glass_used",alertstate="firing",kind="security",severity="sev1"}'
             value: 1
       - expr: 'ALERTS{alertname="cloudtrail_protected_kms_disabled",alertstate="firing"}'
-        eval_time: 30s
+        eval_time: 3m
         exp_samples: []
       - expr: 'ALERTS{alertname="cloudtrail_protected_kms_disabled",alertstate="firing"}'
-        eval_time: 2m
+        eval_time: 5m
         exp_samples:
           - labels: 'ALERTS{alertname="cloudtrail_protected_kms_disabled",alertstate="firing",kind="security",severity="sev1"}'
             value: 1
@@ -117,21 +118,18 @@ tests:
   - name: 'S441-09 ③ CloudTrail 5분 경보 다섯은 0건·for 전에는 울리지 않고 5분을 채우면 SEV2로 울린다'
     interval: 15s
     input_series:
-      # 1분에 1건이 된다. 5분 for를 채우는 때는 6분이다.
+      # 1·2·3·4·5분에 차례로 1건이 된다. 5분 for를 채우는 때도 1분씩 어긋난다.
       - series: 'security_audit_window_events{source="cloudtrail",rule="protected_kms_policy_change"}'
-        values: '0x4 1x40'
+        values: '0x4 1x48'
       - series: 'security_audit_window_events{source="cloudtrail",rule="iam_change"}'
-        values: '0x4 1x40'
+        values: '0x8 1x44'
       - series: 'security_audit_window_events{source="cloudtrail",rule="log_bucket_change"}'
-        values: '0x4 1x40'
+        values: '0xc 1x40'
       - series: 'security_audit_window_events{source="cloudtrail",rule="security_group_change"}'
-        values: '0x4 1x40'
+        values: '0x10 1x36'
       - series: 'security_audit_window_events{source="cloudtrail",rule="console_login_without_mfa"}'
-        values: '0x4 1x40'
+        values: '0x14 1x32'
     promql_expr_test:
-      - expr: 'ALERTS{alertname="cloudtrail_protected_kms_policy_change",alertstate="firing"}'
-        eval_time: 30s
-        exp_samples: []
       - expr: 'ALERTS{alertname="cloudtrail_protected_kms_policy_change",alertstate="firing"}'
         eval_time: 5m
         exp_samples: []
@@ -141,34 +139,34 @@ tests:
           - labels: 'ALERTS{alertname="cloudtrail_protected_kms_policy_change",alertstate="firing",kind="security",severity="sev2"}'
             value: 1
       - expr: 'ALERTS{alertname="cloudtrail_iam_change",alertstate="firing"}'
-        eval_time: 5m
+        eval_time: 6m
         exp_samples: []
       - expr: 'ALERTS{alertname="cloudtrail_iam_change",alertstate="firing"}'
-        eval_time: 7m
+        eval_time: 8m
         exp_samples:
           - labels: 'ALERTS{alertname="cloudtrail_iam_change",alertstate="firing",kind="security",severity="sev2"}'
             value: 1
       - expr: 'ALERTS{alertname="cloudtrail_log_bucket_change",alertstate="firing"}'
-        eval_time: 5m
+        eval_time: 7m
         exp_samples: []
       - expr: 'ALERTS{alertname="cloudtrail_log_bucket_change",alertstate="firing"}'
-        eval_time: 7m
+        eval_time: 9m
         exp_samples:
           - labels: 'ALERTS{alertname="cloudtrail_log_bucket_change",alertstate="firing",kind="security",severity="sev2"}'
             value: 1
       - expr: 'ALERTS{alertname="cloudtrail_security_group_change",alertstate="firing"}'
-        eval_time: 5m
+        eval_time: 8m
         exp_samples: []
       - expr: 'ALERTS{alertname="cloudtrail_security_group_change",alertstate="firing"}'
-        eval_time: 7m
+        eval_time: 10m
         exp_samples:
           - labels: 'ALERTS{alertname="cloudtrail_security_group_change",alertstate="firing",kind="security",severity="sev2"}'
             value: 1
       - expr: 'ALERTS{alertname="cloudtrail_console_login_without_mfa",alertstate="firing"}'
-        eval_time: 5m
+        eval_time: 9m
         exp_samples: []
       - expr: 'ALERTS{alertname="cloudtrail_console_login_without_mfa",alertstate="firing"}'
-        eval_time: 7m
+        eval_time: 11m
         exp_samples:
           - labels: 'ALERTS{alertname="cloudtrail_console_login_without_mfa",alertstate="firing",kind="security",severity="sev2"}'
             value: 1

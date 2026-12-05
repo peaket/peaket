@@ -158,7 +158,7 @@ describe('S441-07 (BOT-140) CloudTrail LookupEvents 어댑터', () => {
 });
 
 describe('S441-08 (BOT-140) 스캔 한 번', () => {
-  test('S441-08 ① 성공하면 창 건수·scan_result·scan_records·last_success를 source 그룹으로 민다', async () => {
+  test('S441-08 ① 성공하면 창 건수·rule_enabled·scan_result·scan_records·last_success를 source 그룹으로 민다', async () => {
     const { loadAuditRules, scanWafLogs } = await auditModule();
     const pushed: Array<{ source: string; samples: any[] }> = [];
     const source = { async readWindow() { return { objects: 1, lines: wafLines() }; } };
@@ -175,10 +175,44 @@ describe('S441-08 (BOT-140) 스캔 한 번', () => {
     expect(outcome.result).toBe('success');
     expect(pushed).toHaveLength(1);
     expect(pushed[0].source).toBe('waf');
-    expect(pushed[0].samples.find((s) => s.name === 'security_audit_scan_result' && s.labels.result === 'success')?.value).toBe(1);
-    expect(pushed[0].samples.find((s) => s.name === 'security_audit_scan_last_success_timestamp_seconds')?.value).toBe(nowMs / 1000);
-    expect(pushed[0].samples.find((s) => s.name === 'security_audit_scan_records' && s.labels.result === 'read')?.value).toBe(10);
-    expect(pushed[0].samples.find((s) => s.name === 'security_audit_scan_records' && s.labels.result === 'skipped')?.value).toBe(2);
+    const sample = (name: string, labels: Record<string, string> = {}) =>
+      pushed[0].samples.find((s) => s.name === name && Object.entries(labels).every(([k, v]) => s.labels?.[k] === v));
+    // 탐지의 핵심 게이지: 창 건수와 규칙 켜짐이 없으면 성공 스캔이 아니다.
+    expect(sample('security_audit_window_events', { source: 'waf', rule: 'blocked' })?.value).toBe(1);
+    expect(sample('security_audit_rule_enabled', { source: 'waf', rule: 'blocked' })?.value).toBe(1);
+    expect(sample('security_audit_scan_result', { result: 'success' })?.value).toBe(1);
+    expect(sample('security_audit_scan_last_success_timestamp_seconds')?.value).toBe(nowMs / 1000);
+    expect(sample('security_audit_scan_records', { result: 'read' })?.value).toBe(10);
+    expect(sample('security_audit_scan_records', { result: 'skipped' })?.value).toBe(2);
+    expect(sample('security_audit_scan_records', { result: 'error' })?.value).toBe(0);
+  });
+
+  test('S441-08 ①-2 CloudTrail 성공 스캔도 window_events·rule_enabled·scan_records를 민다', async () => {
+    const { loadAuditRules, scanCloudTrail } = await auditModule();
+    const events = cloudTrailEvents();
+    const pushed: Array<{ source: string; samples: any[] }> = [];
+    const nowMs = 1765000100000;
+
+    const outcome = await scanCloudTrail({
+      source: { async readWindow() { return { events, pages: 1, skipped: 0, errors: [] }; } },
+      rules: loadAuditRules(loadedRules(), TEST_ENV),
+      push: async (name: string, samples: any[]) => pushed.push({ source: name, samples }),
+      nowMs,
+    });
+
+    expect(outcome.exitCode).toBe(0);
+    expect(outcome.result).toBe('success');
+    expect(pushed).toHaveLength(1);
+    expect(pushed[0].source).toBe('cloudtrail');
+    const sample = (name: string, labels: Record<string, string> = {}) =>
+      pushed[0].samples.find((s) => s.name === name && Object.entries(labels).every(([k, v]) => s.labels?.[k] === v));
+    expect(sample('security_audit_window_events', { source: 'cloudtrail', rule: 'root_activity' })?.value).toBe(1);
+    expect(sample('security_audit_rule_enabled', { source: 'cloudtrail', rule: 'root_activity' })?.value).toBe(1);
+    expect(sample('security_audit_scan_result', { result: 'success' })?.value).toBe(1);
+    expect(sample('security_audit_scan_last_success_timestamp_seconds')?.value).toBe(nowMs / 1000);
+    expect(sample('security_audit_scan_records', { result: 'read' })?.value).toBe(events.length);
+    expect(sample('security_audit_scan_records', { result: 'skipped' })?.value).toBe(0);
+    expect(sample('security_audit_scan_records', { result: 'error' })?.value).toBe(0);
   });
 
   test('S441-08 ② S3·CloudTrail 읽기가 실패하면 실패 지표를 먼저 밀고 끝 코드 1이다', async () => {
@@ -223,8 +257,8 @@ describe('S441-08 (BOT-140) 스캔 한 번', () => {
     expect(calls).toBe(1);
   });
 
-  test('S441-08 ④ 규칙 파일이 틀리면 스캔을 시작하지 않고 exitCode 2다', async () => {
-    const { loadAuditRules } = await auditModule();
+  test('S441-08 ④ 잘못된 규칙은 스캔을 시작하지 않고 exitCode 2이며 읽기·푸시가 0이다', async () => {
+    const { loadAuditRules, scanWafLogs } = await auditModule();
     const broken = loadedRules();
     broken.rules[0].threshold = 0;
     try {
@@ -233,5 +267,25 @@ describe('S441-08 (BOT-140) 스캔 한 번', () => {
     } catch (err: any) {
       expect(err.exitCode).toBe(2);
     }
+
+    // 규칙 해석을 건너뛰고 scanWafLogs에 틀린 규칙을 바로 줘도 시작하지 않아야 한다.
+    let reads = 0;
+    let pushes = 0;
+    const outcome = await scanWafLogs({
+      source: {
+        async readWindow() {
+          reads += 1;
+          return { objects: 1, lines: wafLines() };
+        },
+      },
+      rules: { ...broken, rules: [{ ...broken.rules[0], threshold: 0, enabled: true }] },
+      push: async () => {
+        pushes += 1;
+      },
+      nowMs: 1000,
+    });
+    expect(outcome.exitCode).toBe(2);
+    expect(reads).toBe(0);
+    expect(pushes).toBe(0);
   });
 });

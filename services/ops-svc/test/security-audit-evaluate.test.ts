@@ -103,15 +103,22 @@ describe('S441-02 (BOT-140) WAF 로그 분류', () => {
       }),
     ];
     const result = evaluateWaf(lines, loadAuditRules(rules(), TEST_ENV));
+    // fixture의 common BLOCK 하나 + 방금 더한 bot-control BLOCK 하나. waf-blocked는 console-allowlist·rate만 뺀다.
+    expect(count(result, 'waf', 'blocked')).toBe(2);
     // fixture의 COUNT 하나만 센다. BLOCK은 bot_control 규칙의 action 조건에 맞지 않는다.
     expect(count(result, 'waf', 'bot_control')).toBe(1);
   });
 });
 
 describe('S441-03 (BOT-140) CloudTrail 이벤트 분류', () => {
-  test('S441-03 ① root·추적 변경·비상 접근·보호 KMS·IAM·버킷·보안 그룹·MFA 없음 로그인을 각 1건으로 센다', async () => {
+  test('S441-03 ① root·추적 변경·비상 접근·보호 KMS·IAM·버킷·보안 그룹·MFA 없음 로그인을 각 1건으로 세고, 규칙이 다른 실패 이벤트도 0으로 둔다', async () => {
     const { loadAuditRules, evaluateCloudTrail } = await auditModule();
-    const result = evaluateCloudTrail(cloudTrailEvents(), loadAuditRules(rules(), TEST_ENV));
+    const events = cloudTrailEvents();
+    const result = evaluateCloudTrail(events, loadAuditRules(rules(), TEST_ENV));
+
+    // 실패한 위험 변경은 성공한 변경으로 세지 않는다(계획 §3.2). 실패 이벤트가 여러 규칙에 흩어져 있다.
+    const failed = events.filter((e) => e.errorCode === 'AccessDenied');
+    expect(failed.map((e) => e.eventName).sort()).toEqual(['CreateAccessKey', 'DisableKey', 'StopLogging']);
 
     expect(count(result, 'cloudtrail', 'root_activity')).toBe(1);
     expect(count(result, 'cloudtrail', 'trail_tampered')).toBe(1);

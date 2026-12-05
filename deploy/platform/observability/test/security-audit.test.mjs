@@ -32,25 +32,76 @@ const read = (rel) => {
   return readFileSync(join(REPO, ...rel.split('/')), 'utf8');
 };
 
-/** 정본 표(계획 §3.3). 경보 이름 → { for, severity, kind, runbook } */
+/** 정본 표(계획 §3.3). 경보 이름 → { expr, for, severity, kind, runbook }. expr은 공백을 지우고 견준다 */
 const EXPECTED = {
-  waf_blocked_spike: { for: '5m', severity: 'sev2', kind: 'security', runbook: 'RB-42' },
-  waf_console_ip_denied_spike: { for: '5m', severity: 'sev2', kind: 'security', runbook: 'RB-42' },
-  waf_rate_limit_hits: { for: '5m', severity: 'sev2', kind: 'security', runbook: 'RB-42' },
-  waf_count_mode_spike: { for: '10m', severity: 'sev3', kind: 'security', runbook: 'RB-42' },
-  waf_bot_control_count_spike: { for: '10m', severity: 'sev3', kind: 'security', runbook: 'RB-42' },
-  cloudtrail_root_activity: { for: '0m', severity: 'sev1', kind: 'security', runbook: 'RB-37' },
-  cloudtrail_trail_tampered: { for: '0m', severity: 'sev1', kind: 'security', runbook: 'RB-37' },
-  cloudtrail_break_glass_used: { for: '0m', severity: 'sev1', kind: 'security', runbook: 'RB-37' },
-  cloudtrail_protected_kms_disabled: { for: '0m', severity: 'sev1', kind: 'security', runbook: 'RB-37' },
-  cloudtrail_protected_kms_policy_change: { for: '5m', severity: 'sev2', kind: 'security', runbook: 'RB-37' },
-  cloudtrail_iam_change: { for: '5m', severity: 'sev2', kind: 'security', runbook: 'RB-42' },
-  cloudtrail_log_bucket_change: { for: '5m', severity: 'sev2', kind: 'security', runbook: 'RB-42' },
-  cloudtrail_security_group_change: { for: '5m', severity: 'sev2', kind: 'security', runbook: 'RB-42' },
-  cloudtrail_console_login_without_mfa: { for: '5m', severity: 'sev2', kind: 'security', runbook: 'RB-37' },
-  waf_log_scan_stale: { for: '5m', severity: 'sev3', kind: 'hygiene', runbook: 'RB-42' },
-  cloudtrail_audit_scan_stale: { for: '5m', severity: 'sev3', kind: 'hygiene', runbook: 'RB-42' },
-  security_audit_scan_failed: { for: '5m', severity: 'sev3', kind: 'hygiene', runbook: 'RB-42' },
+  waf_blocked_spike: {
+    expr: 'sum by (webacl) (security_audit_window_events{source="waf",rule="blocked"}) > 100',
+    for: '5m', severity: 'sev2', kind: 'security', runbook: 'RB-42',
+  },
+  waf_console_ip_denied_spike: {
+    expr: 'sum(security_audit_window_events{source="waf",rule="console_ip_denied"}) > 20',
+    for: '5m', severity: 'sev2', kind: 'security', runbook: 'RB-42',
+  },
+  waf_rate_limit_hits: {
+    expr: 'sum(security_audit_window_events{source="waf",rule="rate_limit"}) > 50',
+    for: '5m', severity: 'sev2', kind: 'security', runbook: 'RB-42',
+  },
+  waf_count_mode_spike: {
+    expr: 'sum(security_audit_window_events{source="waf",rule="count_mode"}) > 500',
+    for: '10m', severity: 'sev3', kind: 'security', runbook: 'RB-42',
+  },
+  waf_bot_control_count_spike: {
+    expr: 'sum(security_audit_window_events{source="waf",rule="bot_control"}) > 200',
+    for: '10m', severity: 'sev3', kind: 'security', runbook: 'RB-42',
+  },
+  cloudtrail_root_activity: {
+    expr: 'sum(security_audit_window_events{source="cloudtrail",rule="root_activity"}) > 0',
+    for: '0m', severity: 'sev1', kind: 'security', runbook: 'RB-37',
+  },
+  cloudtrail_trail_tampered: {
+    expr: 'sum(security_audit_window_events{source="cloudtrail",rule="trail_tampered"}) > 0',
+    for: '0m', severity: 'sev1', kind: 'security', runbook: 'RB-37',
+  },
+  cloudtrail_break_glass_used: {
+    expr: 'sum(security_audit_window_events{source="cloudtrail",rule="break_glass_used"}) > 0',
+    for: '0m', severity: 'sev1', kind: 'security', runbook: 'RB-37',
+  },
+  cloudtrail_protected_kms_disabled: {
+    expr: 'sum(security_audit_window_events{source="cloudtrail",rule="protected_kms_disabled"}) > 0',
+    for: '0m', severity: 'sev1', kind: 'security', runbook: 'RB-37',
+  },
+  cloudtrail_protected_kms_policy_change: {
+    expr: 'sum(security_audit_window_events{source="cloudtrail",rule="protected_kms_policy_change"}) > 0',
+    for: '5m', severity: 'sev2', kind: 'security', runbook: 'RB-37',
+  },
+  cloudtrail_iam_change: {
+    expr: 'sum(security_audit_window_events{source="cloudtrail",rule="iam_change"}) > 0',
+    for: '5m', severity: 'sev2', kind: 'security', runbook: 'RB-42',
+  },
+  cloudtrail_log_bucket_change: {
+    expr: 'sum(security_audit_window_events{source="cloudtrail",rule="log_bucket_change"}) > 0',
+    for: '5m', severity: 'sev2', kind: 'security', runbook: 'RB-42',
+  },
+  cloudtrail_security_group_change: {
+    expr: 'sum(security_audit_window_events{source="cloudtrail",rule="security_group_change"}) > 0',
+    for: '5m', severity: 'sev2', kind: 'security', runbook: 'RB-42',
+  },
+  cloudtrail_console_login_without_mfa: {
+    expr: 'sum(security_audit_window_events{source="cloudtrail",rule="console_login_without_mfa"}) > 0',
+    for: '5m', severity: 'sev2', kind: 'security', runbook: 'RB-37',
+  },
+  waf_log_scan_stale: {
+    expr: 'max(kube_cronjob_status_last_successful_time{namespace="platform",cronjob="waf-log-scan"}) > 0 and time() - max(kube_cronjob_status_last_successful_time{namespace="platform",cronjob="waf-log-scan"}) > 900',
+    for: '5m', severity: 'sev3', kind: 'hygiene', runbook: 'RB-42',
+  },
+  cloudtrail_audit_scan_stale: {
+    expr: 'max(kube_cronjob_status_last_successful_time{namespace="platform",cronjob="cloudtrail-audit-scan"}) > 0 and time() - max(kube_cronjob_status_last_successful_time{namespace="platform",cronjob="cloudtrail-audit-scan"}) > 300',
+    for: '5m', severity: 'sev3', kind: 'hygiene', runbook: 'RB-42',
+  },
+  security_audit_scan_failed: {
+    expr: 'max(security_audit_scan_result{result="failure"}) == 1',
+    for: '5m', severity: 'sev3', kind: 'hygiene', runbook: 'RB-42',
+  },
 };
 
 /** 규칙 파일의 경보 목록 */
@@ -68,7 +119,7 @@ function alertRules() {
 /** 이름이 prefix로 시작하는 묶음만 남긴 시험 파일을 임시 저장소에 두고 실행기를 부른다 */
 function runGroups(prefix) {
   assert.ok(existsSync(join(REPO, ...RULES.split('/'))), `규칙 파일이 없다: ${RULES}`);
-  const spec = parse(read(REPO, `${TEST_DIR}/${FILE}`));
+  const spec = parse(read(`${TEST_DIR}/${FILE}`));
   assert.deepEqual(spec.rule_files, [RULES], `${FILE}의 rule_files`);
   assert.equal(spec.evaluation_interval, '30s', `${FILE}의 evaluation_interval`);
   const tests = (spec.tests ?? []).filter((t) => typeof t.name === 'string' && t.name.startsWith(prefix));
@@ -99,10 +150,11 @@ test('S441-09 ① 경보 파일은 17개이고 이름·severity·kind·for·런�
     assert.equal(rule.for, want.for, `${rule.alert}: for`);
     assert.equal(rule.labels?.severity, want.severity, `${rule.alert}: severity`);
     assert.equal(rule.labels?.kind, want.kind, `${rule.alert}: kind`);
+    // 식은 공백만 지우고 정확히 견준다. 다른 rule을 읽거나 임계가 바뀌면 통과하지 않는다.
+    assert.equal(String(rule.expr ?? '').replace(/\s+/g, ''), want.expr.replace(/\s+/g, ''), `${rule.alert}: expr`);
     assert.ok(String(rule.annotations?.summary ?? '').trim(), `${rule.alert}: summary`);
     assert.match(String(rule.annotations?.runbook_url ?? ''), new RegExp(`/docs/runbooks/${want.runbook}\\.md$`), `${rule.alert}: runbook_url`);
     assert.equal(rule.annotations?.dashboard_url, '/d/peaket-svc-ops-svc', `${rule.alert}: dashboard_url`);
-    assert.match(String(rule.expr ?? ''), /security_audit_(window_events|scan_result|scan_last_success)|kube_cronjob_status_last_successful_time/, `${rule.alert}: 식`);
   }
   // 새 경보 경로(SNS·CloudWatch)를 만들지 않는다(주석에 적은 '만들지 않는다'는 세지 않는다).
   const text = read(RULES);
