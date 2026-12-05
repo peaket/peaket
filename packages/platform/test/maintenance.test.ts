@@ -10,8 +10,10 @@ import {
   compareStreamIds,
   fakeClock,
   kstMonthStart,
+  maintenanceMetrics,
   monthlyPartitionOf,
   nextStreamId,
+  retentionTask,
   uuidLowerBound,
   deleteExpiredIdempotencyRecords,
   deleteExpiredRows,
@@ -249,5 +251,33 @@ describe('FND110 끝낼 때 정비 일을 멈춘다', () => {
     } as unknown as Database;
     const r = await deleteExpiredRows(database, fakeClock({ now: KST('2026-11-02T04:30:00') }), { table: 'audit_log', retentionMs: 1 }, { batchSize: 5, pauseMs: 0, signal: ctl.signal });
     expect(r).toMatchObject({ stopped: 'aborted', batches: 1, deleted: 5 });
+  });
+});
+
+describe('F-01-11-s2 OPS-140 보존 지우기 지표', () => {
+  test('OPS-140-S2-4 보존 지우기가 DB 오류로 끝나면 retention_incomplete=1을 먼저 적고 원래 오류를 그대로 던진다(실패 수도 는다)', async () => {
+    const boom = Object.assign(new Error('connection reset by peer'), { name: 'DbError' });
+    const database = {
+      transaction: async () => {
+        throw boom;
+      },
+      // overdue는 best effort다. 이 가짜 DB는 남은 행이 없다고 답한다
+      db: { execute: async () => ({ rows: [] }) },
+    } as unknown as Database;
+    const clock = fakeClock({ now: KST('2026-11-02T04:30:00') });
+    const registry = new Registry();
+    const metrics = maintenanceMetrics(registry, 'payment-svc');
+    const task = retentionTask(database, clock, { table: 'payment', retentionMs: 5 * 24 * 60 * 60 * 1000 }, { metrics });
+    expect(task.name).toBe('payment-retention');
+
+    // 지표를 먼저 적고 원래 오류를 다시 던진다
+    await expect(task.run()).rejects.toBe(boom);
+    const text = await registry.metrics();
+    expect(text).toContain('maintenance_retention_incomplete{service="payment-svc",table="payment"} 1');
+
+    // MaintenanceRunner로 감싸면 실패 수(count)도 함께 남는다
+    const runner = new MaintenanceRunner({ service: 'payment-svc', clock, leader: { isLeader: () => true }, tasks: [task], metrics });
+    expect((await runner.tick()).failed).toEqual(['payment-retention']);
+    expect(await registry.metrics()).toContain('maintenance_task_failures_total{service="payment-svc",task="payment-retention"} 1');
   });
 });

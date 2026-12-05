@@ -11,6 +11,12 @@ GRANT MAINTAIN ON "payment" TO "payment_maintenance";
 GRANT DELETE ON "payment" TO "payment_maintenance";
 GRANT MAINTAIN ON "payment_event" TO "payment_maintenance";
 GRANT DELETE ON "payment_event" TO "payment_maintenance";
+-- F-01-11-s2 OPS-140: 보존 지우기는 `select id ... for update`로 지울 행을 고르므로 id의 SELECT·UPDATE 권한이 필요하다.
+-- 자식 표는 `delete ... where payment_id = ...`가 payment_id를 읽으므로 SELECT를 함께 준다.
+GRANT SELECT ("id"), UPDATE ("id") ON "payment" TO "payment_maintenance";
+GRANT SELECT ("payment_id"), DELETE ON "payment_event" TO "payment_maintenance";
+GRANT SELECT ("payment_id"), DELETE ON "payment_confirm_job" TO "payment_maintenance";
+GRANT SELECT ("payment_id"), DELETE ON "payment_cancel" TO "payment_maintenance";
 GRANT MAINTAIN ON "webhook_receipt" TO "payment_maintenance";
 GRANT DELETE ON "webhook_receipt" TO "payment_maintenance";
 GRANT MAINTAIN ON "reconciliation_diff" TO "payment_maintenance";

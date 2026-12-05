@@ -10,7 +10,7 @@ import { dropExpiredOutboxPartitions, ensureOutboxPartitions, inMaintenanceWindo
 import type { LeaderState } from './outbox-relay.js';
 import { realSleep } from './outbox-relay.js';
 import { analyzeTable, dropMonthlyPartitions, ensureMonthlyPartitions, monthlyPartitionsAhead, type MonthlyPartition, type MonthlyPartitionSpec } from './partitions.js';
-import { deleteExpiredRows, reindexBloatedIndexes, retentionOverdueSeconds, type RetentionSpec } from './retention.js';
+import { deleteExpiredRows, reindexBloatedIndexes, retentionOverdueSeconds, type RetentionResult, type RetentionSpec } from './retention.js';
 import { takeStatSnapshot } from './stat-snapshot.js';
 
 export const MAINTENANCE_DEFAULTS = { everyMs: 600_000 } as const;
@@ -138,6 +138,16 @@ export class MaintenanceRunner {
     else this.#again = true;
   }
 
+  /**
+   * 리더를 놓은 복제가 낡은 보존·파티션 gauge를 계속 내지 않게 모든 label series를 지운다(F-01-11 OPS-140).
+   * 마지막 성공 시각(lastSuccess)과 누적 실패 수(failures)는 지우지 않는다.
+   */
+  resetGauges(): void {
+    this.metrics?.retentionIncomplete.reset();
+    this.metrics?.retentionOverdue.reset();
+    this.metrics?.partitionsAhead.reset();
+  }
+
   #wake: AbortController | undefined;
   #again = false;
 
@@ -222,9 +232,23 @@ export function retentionTask(database: Database, clock: Clock, spec: RetentionS
     name: `${spec.table}-retention`,
     when: 'window',
     run: async (signal) => {
-      const r = await deleteExpiredRows(database, clock, spec, { guard: o.guard, batchSize: o.batchSize, signal });
-      if (r.stopped === 'aborted') return r;
       const labels = { service: o.metrics?.service ?? '', table: spec.table };
+      let r: RetentionResult;
+      try {
+        r = await deleteExpiredRows(database, clock, spec, { guard: o.guard, batchSize: o.batchSize, signal });
+      } catch (err) {
+        // DB 오류로 끝나면 미완료를 먼저 남긴다. overdue는 best effort로 재되 원래 오류를 가리지 않는다
+        if (o.metrics) {
+          o.metrics.retentionIncomplete.set(labels, 1);
+          try {
+            o.metrics.retentionOverdue.set(labels, await retentionOverdueSeconds(database, clock, spec));
+          } catch {
+            // 지표를 적지 못해도 원래 오류를 그대로 던진다
+          }
+        }
+        throw err;
+      }
+      if (r.stopped === 'aborted') return r;
       o.metrics?.retentionIncomplete.set(labels, r.stopped === 'done' ? 0 : 1);
       o.metrics?.retentionOverdue.set(labels, await retentionOverdueSeconds(database, clock, spec));
       if (r.stopped !== 'done') throw new Error(`${spec.table} 보존 지우기를 멈췄다(${r.stopped}${r.reason ? `: ${r.reason}` : ''}), 지운 ${r.deleted}건`);

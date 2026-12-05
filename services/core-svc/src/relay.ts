@@ -80,22 +80,28 @@ const paymentAddr = process.env.PEAKET_PAYMENT_GRPC_ADDR;
 const grpcPayments = paymentAddr ? new GrpcMerchPayments(paymentAddr, platformConfig.grpcLbProfile) : undefined;
 const merchPayments = grpcPayments ?? unavailableMerchPayments;
 const shopSignals = new ShopSignals();
-// 공용 정비 일과 core-svc의 일(판매 자격 명단 파기·사본 다시 넘기기·회차 판매 설정 다시 쓰기, ADR-0261 결정 7·9, LCH-080)
-const core = coreMaintenanceTasks(maintenanceDatabase, systemClock, process.env, {
-  ...(saleConfigStore ? { saleConfigStore } : {}),
-  ...(opsDatabase ? { opsDatabase } : {}),
-  saleOpen,
-  saleConfigMetrics,
-  ...(saleReopen ? { saleReopen } : {}),
-  ...(shopDatabase ? { shop: { database: shopDatabase, payments: merchPayments, signals: shopSignals } } : {}),
-});
+// 공용 정비 일과 core-svc의 일(판매 자격 명단 파기·사본 다시 넘기기·회차 판매 설정 다시 쓰기, ADR-0261 결정 7·9, LCH-080).
+// F-01-11-s2 OPS-140: notification-delivery-partitions가 partitions_ahead를 적으려면 릴레이가 만든 MaintenanceMetrics가 필요해
+// 목록 대신 공장으로 넘긴다. 공장은 startOutboxRelayProcess가 leaderLoops보다 먼저 한 번 부르므로 core는 반드시 채워진다
+let core: ReturnType<typeof coreMaintenanceTasks> | undefined;
 const relay = await startOutboxRelayProcess({
   service: SERVICE,
   database,
   maintenanceDatabase,
   publisher: kafkaOutboxPublisher(producer),
   leaseApi: inClusterLeaseApi(config.leaseName),
-  maintenanceTasks: [...platformMaintenanceTasks(maintenanceDatabase, systemClock), ...core.tasks],
+  maintenanceTasks: (metrics) => {
+    core = coreMaintenanceTasks(maintenanceDatabase, systemClock, process.env, {
+      ...(saleConfigStore ? { saleConfigStore } : {}),
+      ...(opsDatabase ? { opsDatabase } : {}),
+      saleOpen,
+      saleConfigMetrics,
+      ...(saleReopen ? { saleReopen } : {}),
+      ...(shopDatabase ? { shop: { database: shopDatabase, payments: merchPayments, signals: shopSignals } } : {}),
+      maintenanceMetrics: metrics,
+    });
+    return [...platformMaintenanceTasks(maintenanceDatabase, systemClock), ...core.tasks];
+  },
   leaderLoops: ({ leader, logger }) => {
     if (!shopDatabase) return [];
     const store = new DrizzleShopOrderStore(shopDatabase, systemClock);
@@ -112,6 +118,7 @@ const relay = await startOutboxRelayProcess({
     ];
   },
 });
+if (!core) throw new Error('core-svc 정비 일 공장이 불리지 않았다(설정 실수)');
 core.copy.register(relay.registry);
 core.metrics.register(relay.registry);
 saleConfigMetrics.register(relay.registry);

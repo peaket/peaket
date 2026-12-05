@@ -955,6 +955,7 @@
 | R-905 | CodeQL이 Solapi 웹훅 키 유도의 SHA-1을 막고 dependencies가 tar 7.5.24 높음 18건으로 빨갛다 | provider-webhook.ts·config.ts·demo-objects·notify-stage·vuln-exceptions.json·notify §4.9.3·ASVS·런북 | 소유자 결정 OPEN[60] (나)·OPEN[61] (가) | 통과 |
 | R-906 | contract-check가 v0.2.0 뒤 기록하지 않은 OpenAPI 깨짐 27건으로 빨갛다 | docs/api/breaking/openapi-ignore.txt, docs/api/guidelines.md | 소유자 승인 예외(OPEN[62] (가))·x-extensible-enum 규칙 | 통과 |
 | R-907 | F-02-5의 목표 안 남은 몫인 kind `control.settings` 압축 토픽 확인이 메모리 부족으로 미실행이었다 | docs/BUILD_ORDER.md(F-02-5 행·OPS-300 꼬리), docs/release/v1-scope.md, docs/review/measurements/F-02-5-close-kind.md, docs/review/plans/F-02-5-close.md | 전용 kind 클러스터에서 고정 시험 F025-KIND ①②를 틀린 토픽 실패 증명 뒤 2/2 통과시키고 F-02-5를 완료로, OPS-300은 F-09-8 몫이 남아 체크하지 않음 | 통과 |
+| R-920 | F-01-11의 목표 안 남은 몫인 payment 보존 지우기·core 파티션 지표 원천과 정비 경보 셋이 없었다 | packages/platform/src/relay-process.ts·maintenance.ts, services/payment-svc/src/maintenance-tasks.ts·relay-app.ts·db/roles.sql, services/core-svc/src/maintenance-tasks.ts·relay.ts, deploy/platform/observability/alerts/ops-100.yaml, docs/review/plans/F-01-11-s2.md, docs/BUILD_ORDER.md(F-01-11 행), docs/PROGRESS.md | B등급 시험 리뷰 0건 뒤 릴레이 공장 훅·payment 5×366일 보존·core `partitions_ahead`·경보 셋을 구현하고 고정 시험 30/30·7/7·3/3·alert-rules 9/9·alert-check·typecheck·lint·doc-check·roles-check 통과, Docker 통합·promtool은 CI | 통과 |
 
 ## 4. 숫자 일치표
 
