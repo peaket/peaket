@@ -18,6 +18,8 @@ import type { CallBudget } from '../domain/ports.js';
 import type { CheckoutValues, EscrowProduct, TossCheckoutValues } from '../domain/payment-gateway.js';
 import { PaymentPgUnavailableError, type PrepareCheckoutInput } from '../domain/pg-selection.js';
 import type { PrepareCheckout, PrepareCheckoutAnswer } from '../application/prepare-checkout.js';
+import type { GetReconciledLedgerDay } from '../application/reconciled-ledger-day.js';
+import type { ReconciledLedgerDay } from '../domain/reconciled-ledger.js';
 import type { EventPaymentPause, GetNewPaymentPause } from '../application/get-new-payment-pause.js';
 import type { CheckEventPgAssignment, CheckEventPgAssignmentAnswer, CheckEventPgAssignmentInput } from '../application/check-event-pg-assignment.js';
 import { PaymentNewPausedError } from '../domain/entry-pause.js';
@@ -132,6 +134,21 @@ export function orderPaymentStateOf(state: PaymentState): Record<string, unknown
     ...(state.failureCategory === undefined ? {} : { failure_category: `FAILURE_CATEGORY_${state.failureCategory}` }),
     ...(state.lastEvent ? { event_key: state.lastEvent.eventKey, event_seq: state.lastEvent.eventSeq } : {}),
     ...(state.depositDueAtMs === undefined ? {} : { deposit_due_at: timestampOf(state.depositDueAtMs) }),
+  };
+}
+
+/** 대사 완료 원장 → GetReconciledLedgerDayResponse(proto 칸 이름). PENDING이면 events를 싣지 않는다 */
+export function reconciledLedgerDayResponseOf(day: ReconciledLedgerDay): Record<string, unknown> {
+  if (!day.reconciled) return { reconciled: false };
+  return {
+    reconciled: true,
+    events: day.events.map((e) => ({
+      event_id: e.eventId,
+      approved_count: e.approvedCount,
+      approved_amount: e.approvedAmount,
+      refunded_count: e.refundedCount,
+      refunded_amount: e.refundedAmount,
+    })),
   };
 }
 
@@ -281,6 +298,8 @@ export function checkEventPgAssignmentResponseOf(answer: CheckEventPgAssignmentA
 export interface PaymentGrpcUseCases {
   accept: Pick<AcceptPaymentCommand, 'execute'>;
   batchGet: Pick<BatchGetPaymentStates, 'execute'>;
+  /** 없으면 GetReconciledLedgerDay는 UNIMPLEMENTED다(공연예술통합전산망 원장 읽기, F-07-16 G-1) */
+  getReconciledLedgerDay?: Pick<GetReconciledLedgerDay, 'execute'>;
   /** 없으면 GetPayment는 UNIMPLEMENTED다 */
   getPayment?: Pick<GetPaymentDetail, 'execute'>;
   /** 없으면 CancelPayment는 UNIMPLEMENTED다 */
@@ -363,6 +382,13 @@ export function paymentServiceHandlers(useCases: PaymentGrpcUseCases, onError: (
     BatchGetPayments: unary('BatchGetPayments', async (r, budget) => ({
       payments: (await useCases.batchGet.execute(Array.isArray(r.order_ids) ? r.order_ids.map(text) : [], budget)).map(orderPaymentStateOf),
     })),
+    ...(useCases.getReconciledLedgerDay === undefined
+      ? {}
+      : {
+          GetReconciledLedgerDay: unary('GetReconciledLedgerDay', async (r) =>
+            reconciledLedgerDayResponseOf(await useCases.getReconciledLedgerDay!.execute({ reportDate: text(r.report_date) })),
+          ),
+        }),
     ...(useCases.prepareCheckout === undefined ? {} : { PrepareCheckout: unary('PrepareCheckout', async (r, budget) => prepareCheckoutResponseOf(await useCases.prepareCheckout!.execute(prepareCheckoutInputOf(r), budget))) }),
     ...(useCases.getNewPaymentPause === undefined ? {} : { GetNewPaymentPause: unary('GetNewPaymentPause', async (r, budget) => getNewPaymentPauseResponseOf(await useCases.getNewPaymentPause!.execute(Array.isArray(r.event_ids) ? r.event_ids.map(text) : [], budget))) }),
     ...(useCases.checkEventPgAssignment === undefined

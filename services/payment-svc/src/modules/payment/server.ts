@@ -10,6 +10,9 @@ export * from './domain/webhook-receipt.js';
 export * from './domain/deposit-cancel.js';
 export * from './domain/confirmed-cancel.js';
 export * from './domain/reconciliation.js';
+export * from './domain/reconciled-ledger.js';
+export { GetReconciledLedgerDay, type GetReconciledLedgerDayDeps } from './application/reconciled-ledger-day.js';
+export { DrizzleReconciledLedger } from './adapters/db/drizzle-reconciled-ledger.js';
 export * from './domain/pg-selection.js';
 export * from './domain/entry-pause.js';
 export * from './domain/ticket-issuer.js';
@@ -71,7 +74,7 @@ export { portoneVirtualAccountOf, tossVirtualAccountOf } from './adapters/pg/vir
 export { BATCH_GET_STATEMENT_TIMEOUT_MS, DrizzlePaymentStore, type DrizzlePaymentStoreOptions } from './adapters/db/drizzle-payment-store.js';
 export { paymentCommandLog } from './adapters/payment-command-log.js';
 export { PromPaymentCommandSignals } from './adapters/prom-payment-command-signals.js';
-export { cancelInputOf, cancelResponseOf, checkEventPgAssignmentInputOf, checkEventPgAssignmentResponseOf, confirmInputOf, confirmResponseOf, getNewPaymentPauseResponseOf, getPaymentResponseOf, orderPaymentStateOf, paymentPackage, paymentServiceHandlers, prepareCheckoutInputOf, prepareCheckoutResponseOf, type PaymentGrpcUseCases, type PaymentPackage } from './inbound/payment.grpc.js';
+export { cancelInputOf, cancelResponseOf, checkEventPgAssignmentInputOf, checkEventPgAssignmentResponseOf, confirmInputOf, confirmResponseOf, getNewPaymentPauseResponseOf, getPaymentResponseOf, orderPaymentStateOf, paymentPackage, paymentServiceHandlers, prepareCheckoutInputOf, prepareCheckoutResponseOf, reconciledLedgerDayResponseOf, type PaymentGrpcUseCases, type PaymentPackage } from './inbound/payment.grpc.js';
 export { PaymentModule, type PaymentModuleDeps } from './payment.module.js';
 // 낮춘 채널 상한의 유지·전파·회복과 포트원 채널의 하위 결제사 검사(BUILD_ORDER PRF-203)
 export * from './domain/pg-channel-limit.js';

@@ -17,6 +17,7 @@ import {
 import { createKafkaProducer, kafkaOutboxPublisher } from '@peaket/platform/stream-worker';
 import { assertDatabaseRole, assembleSaleReopen, CompositeSaleConfigStore, DrizzleSaleConfigStore, HttpPurchaseSaleOpen, QueueSaleConfigStore, SaleConfigMetrics, UnwiredSaleOpen } from './modules/catalog/index.js';
 import { coreMaintenanceTasks } from './maintenance-tasks.js';
+import { assembleKopisWiring } from './modules/kopis/index.js';
 import {
   DrizzleShopOrderStore,
   GrpcMerchPayments,
@@ -80,6 +81,10 @@ const paymentAddr = process.env.PEAKET_PAYMENT_GRPC_ADDR;
 const grpcPayments = paymentAddr ? new GrpcMerchPayments(paymentAddr, platformConfig.grpcLbProfile) : undefined;
 const merchPayments = grpcPayments ?? unavailableMerchPayments;
 const shopSignals = new ShopSignals();
+// 공연예술통합전산망 1일 전송의 실제 원장 읽기(F-07-16 G-1, ADR-0434 결정 8).
+// PEAKET_KOPIS_URL·PEAKET_PAYMENT_GRPC_ADDR·PEAKET_PURCHASE_GRPC_ADDR가 모두 있을 때만 조립한다.
+// 없으면 coreMaintenanceTasks가 kopis-report 일을 등록하지 않고 경고 한 줄을 남긴다.
+const kopis = assembleKopisWiring(process.env, { log: shopLogger, profile: platformConfig.grpcLbProfile });
 // 공용 정비 일과 core-svc의 일(판매 자격 명단 파기·사본 다시 넘기기·회차 판매 설정 다시 쓰기, ADR-0261 결정 7·9, LCH-080)
 const core = coreMaintenanceTasks(maintenanceDatabase, systemClock, process.env, {
   ...(saleConfigStore ? { saleConfigStore } : {}),
@@ -88,6 +93,7 @@ const core = coreMaintenanceTasks(maintenanceDatabase, systemClock, process.env,
   saleConfigMetrics,
   ...(saleReopen ? { saleReopen } : {}),
   ...(shopDatabase ? { shop: { database: shopDatabase, payments: merchPayments, signals: shopSignals } } : {}),
+  ...(kopis ? { kopis: kopis.wiring } : {}),
 });
 const relay = await startOutboxRelayProcess({
   service: SERVICE,
@@ -128,6 +134,7 @@ const shutdown = async (why: string, code: number) => {
     await producer.disconnect();
     // 풀 닫기는 쓰이는 연결이 돌아오기를 기다린다. 정비 한도를 넘겨 아직 도는 문장이 있어도 3초 [가정] 뒤에는 끝낸다(코드 리뷰 2026-11-01)
     grpcPayments?.close();
+    kopis?.close();
     await Promise.race([
       Promise.all([database.close(), maintenanceDatabase.close(), opsDatabase?.close(), queueRedis?.close(), shopDatabase?.close(), shopRedis?.close()]),
       new Promise((r) => setTimeout(r, 3_000).unref()),

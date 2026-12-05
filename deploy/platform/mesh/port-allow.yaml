@@ -216,6 +216,8 @@ workloads:
               ConfirmPayment: [core-svc, purchase-svc]
               GetNewPaymentPause: [purchase-svc]
               GetPayment: [purchase-svc]
+              # 공연예술통합전산망 1일 전송의 대사 완료 원장(F-07-16 G-1, ADR-0434 결정 1·8: core-svc만 부른다)
+              GetReconciledLedgerDay: [core-svc]
               PrepareCheckout: [core-svc, purchase-svc]
               RegisterPayoutSeller: [core-svc]
               # 명령 6 대체 결제사 전환을 보내기 직전에 회차마다 갈 결제사·승인 상한을 묻는다(읽기 전용, ADR-0366 결정 5)
@@ -238,6 +240,8 @@ workloads:
           peaket.purchase.v1.EventRefundService: [ops-svc]
           peaket.purchase.v1.FraudCancellationService: [ops-svc]
           peaket.purchase.v1.PriorityPurchaseService: [ops-svc]
+          # 공연예술통합전산망 1일 전송의 표 수(F-07-16 G-1, ADR-0434 결정 2·8: core-svc만 부른다)
+          peaket.purchase.v1.TicketStatsService: [core-svc]
           # 탈퇴 참여자(ADR-0284 결정 1, docs/api/proto/README.md §3: identity-svc만 부른다)
           peaket.purchase.v1.WithdrawalParticipantService: [identity-svc]
       control: { port: 50061, callers: [ops-svc, ops-breakglass] }
