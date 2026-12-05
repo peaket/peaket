@@ -344,7 +344,8 @@ export function demoNotifyEnv(notify) {
     put('PEAKET_SOLAPI_API_KEY', notify.sms.apiKey);
     put('PEAKET_SOLAPI_API_SECRET', notify.sms.apiSecret);
     put('PEAKET_SOLAPI_SENDER_NUMBER', notify.sms.senderNumber);
-    put('PEAKET_NOTIFY_SMS_WEBHOOK_SECRET', notify.sms.webhookSecret);
+    // core는 SHA1(원래 비밀) hex를 저장 값으로 받는다(notify §4.9.3). 비밀 넣는 절차를 흉내 내는 무대 도구라 여기서 계산한다
+    put('PEAKET_NOTIFY_SMS_WEBHOOK_SECRET', notify.sms.webhookSecret ? createHash('sha1').update(String(notify.sms.webhookSecret), 'utf8').digest('hex') : notify.sms.webhookSecret);
     rate('PEAKET_NOTIFY_SMS_RATE_PER_SEC', notify.sms.ratePerSec);
   }
   // 알림톡은 카카오 채널·템플릿 승인 전까지 끈다. 켤 때만 solapi와 PF·템플릿을 넣는다
