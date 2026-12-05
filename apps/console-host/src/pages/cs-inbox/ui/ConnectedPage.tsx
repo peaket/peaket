@@ -8,7 +8,7 @@
 import { type KeyboardEvent, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
-import { abuseAppealPanelOf, abuseFlagPanelOf, needsApprovalLink, relatedApprovalOf } from '../model/abuse-flag';
+import { abuseAppealPanelOf, abuseFlagPanelOf, approvalTargetOf, needsApprovalLink, relatedApprovalOf } from '../model/abuse-flag';
 import {
   FILTER_KINDS,
   RESULT_NOTE_MAX,
@@ -165,7 +165,7 @@ export function ConnectedPage() {
     try {
       const { listOpsApprovalRequests } = await ops();
       const r = await listOpsApprovalRequests({ status: ['PENDING_APPROVAL', 'EXECUTING', 'FAILED'], limit: 100 });
-      return relatedApprovalOf(r.data, c.targetRef)?.approvalId ?? null;
+      return relatedApprovalOf(r.data, approvalTargetOf(c))?.approvalId ?? null;
     } catch {
       return null;
     }
