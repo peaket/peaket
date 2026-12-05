@@ -20,6 +20,7 @@ import { cx } from '@/shared/lib/cx';
 import type { PageProps } from '@/shared/lib/page-props';
 import { PreviewSwitcher } from '@/shared/ui/PreviewSwitcher';
 import { AppShell } from '@/widgets/app-shell';
+import { seatBanners } from '../model/notice';
 import { seatsView, zoomTargets, type SeatsView } from '../model/view';
 import { GoneState } from './GoneState';
 import { Swatch, ZoneLevelItems } from './ZoneLegend';
@@ -255,7 +256,8 @@ export async function SeatsPreview({ params, searchParams }: Props) {
     release: toState('방금 놓은 좌석'),
   };
   const zoom = zoomTargets(v.map);
-  const banner = v.banner ? BANNER[v.banner] : null;
+  // 위쪽 배너 차례(상태 → 운영 공지)는 실제 화면과 같은 규칙이다(model/notice.ts seatBanners, ADR-0437). 미리보기는 공지 글을 받지 않는다
+  const banners = seatBanners(v.banner, null).map((b) => ({ key: b.kind, ...BANNER[b.kind], ...(b.text !== undefined ? { text: b.text } : {}) }));
   const zone = { name: 'R1구역', grade: 'R석', price: 154000, gate: '동문' };
 
   const bottomBar =
@@ -279,11 +281,11 @@ export async function SeatsPreview({ params, searchParams }: Props) {
               홀드 남은 시간이 1분입니다
             </p>
           ) : null}
-          {banner ? (
-            <NoticeBanner tone={banner.tone} icon={banner.icon} role={banner.role} title={banner.title} className="mx-4 md:mx-0">
+          {banners.map((banner) => (
+            <NoticeBanner key={banner.key} tone={banner.tone} icon={banner.icon} role={banner.role} title={banner.title} className="mx-4 md:mx-0">
               {banner.text}
             </NoticeBanner>
-          ) : null}
+          ))}
 
           {v.pick ? (
             <div className="col gap-3 md:gap-3.5 lg:grid lg:grid-cols-12 lg:items-start lg:gap-x-6 lg:gap-y-4">

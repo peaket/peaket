@@ -1,7 +1,9 @@
 // SCR-007 로비(오픈 전 대기실). 캔버스 SCR-007 m·t·d 보드를 한 페이지의 반응형으로 옮겼다(d5 §5.7).
 // 휴대폰은 화면 전체, 태블릿은 가운데 520px 열, 데스크톱(lg)은 바탕 위 가운데 480px 카드 하나다(배치는 @peaket/ds/queue-room-screens.css).
 // 화면 값은 상태 기계(src/live/controller.ts)가 낸다(ADR-0208): lobby-join(not-yet·checking·failed), lobby(countdown·reveal·calculating·delayed),
-// 로비 참가의 다른 기기·다른 기기에서 취소됨, ⑧ 희망 조건(자동 배정 공연)과 ⑩ [차례 알림 받기](ADR-0212). ⑤ 운영 공지는 OPS-410이 잇는다(ADR-0208 결정 8).
+// 로비 참가의 다른 기기·다른 기기에서 취소됨, ⑧ 희망 조건(자동 배정 공연)과 ⑩ [차례 알림 받기](ADR-0212).
+// ⑤ 운영 공지(대기 상태 파일 구간 0의 banner)와 비상 처리 공지(셔플 검증 정보의 lobby.emergency)는 상태 기계가 화면 값에 싣는다(ADR-0437).
+// 받은 글은 텍스트 노드로만 넣는다.
 import { KEEP_LOBBY, LEGAL_POL024, LOBBY_PRINCIPLE, ORDERING_TEXT, AUTO_ASSIGN_TEXT, REVEAL_GUIDE } from '../copy';
 import { HIDDEN_LINK_PATH, links } from '../config';
 import type { LiveCtx } from '../ctx';
@@ -50,9 +52,11 @@ export function lobbyScreen(c: LiveCtx): HTMLElement[] {
 
   // ① 카운트다운(이정표형 낭독) 또는 오픈 뒤 자리. 참가 전에도 오픈까지의 시간은 보인다(오픈 시각을 받았을 때)
   if (!afterOpen) frame.append(countdownSection(c));
-  if (phase === 'reveal') frame.append(waitSection('곧 순번이 공개됩니다'));
+  // 비상 처리 공지가 서면 ① 자리는 순번 공개 대기와 같은 글이다(d5 §5.7 '비상 처리 공지')
+  const emergency = joined && phase === 'delayed' && v.emergency === true;
+  if (phase === 'reveal' || emergency) frame.append(waitSection('곧 순번이 공개됩니다'));
   if (phase === 'calculating') frame.append(waitSection('순서 계산 중입니다'));
-  if (phase === 'delayed') {
+  if (phase === 'delayed' && !emergency) {
     frame.append(
       h('section', { class: 'col q-hero q-hero-delayed', role: 'region', 'aria-label': '대기 상태' },
         h('span', { class: 'state-icon is-warning' }, ic('clock')),
@@ -140,6 +144,22 @@ export function lobbyScreen(c: LiveCtx): HTMLElement[] {
 
   // ④ 법정 고지(POL-024 라목)
   frame.append(h('div', { class: 'banner banner-legal' }, ic('scale'), h('div', { class: 'banner-body' }, h('span', { class: 'legal-tag' }, '법정 고지'), LEGAL_POL024)));
+
+  // ⑤ 비상 처리 공지(먼저) · 운영 공지(대기 화면과 같은 띠, ADR-0437)
+  if (emergency) {
+    frame.append(
+      h('div', { class: 'banner banner-warning', role: 'status' },
+        ic('alert'),
+        h('div', { class: 'banner-body row wrap q-g6' },
+          h('span', null, '비상 절차로 순서를 정했습니다'),
+          h('a', { class: 'link-more', href: links.shuffleProof(ev.id) }, '셔플 검증', ic('chevron-right')),
+        ),
+      ),
+    );
+  }
+  if (v.lobbyBanner) {
+    frame.append(h('div', { class: 'banner banner-announce', role: 'status' }, ic('megaphone'), h('div', { class: 'banner-body' }, h('span', { class: 'banner-title' }, '운영 공지'), v.lobbyBanner)));
+  }
 
   // ⑦ 시드 해시 · 셔플 검증(SCR-019). 참가 토큰 응답의 공시 값이라 참가한 뒤에만 보인다
   if (joined && v.seedHash) {

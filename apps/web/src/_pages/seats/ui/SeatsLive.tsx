@@ -3,6 +3,7 @@
 // 대기실이 탭 저장소에 둔 입장 저장값을 읽어 구매 세션 키를 열고(첫 스냅샷에 임시 공개키를 싣는다), 좌석맵 Worker에 좌석맵 파일·스냅샷을 맡긴다.
 // 좌석맵 패키지·서명기는 늦게 가져온다(첫 JS 예산, §5.8). 캔버스는 효과 안에서 만든다: OffscreenCanvas로 넘긴 캔버스는 다시 넘길 수 없어 다시 시도·Strict Mode마다 새로 만든다.
 // 고른 좌석의 홀드·요약은 HOT-353, 접근성 목록은 HOT-354, 실시간 좌석 델타·구독·연결 배너는 HOT-357(BAT-182)에서 이었다.
+// 관제 명령 7의 운영 공지는 대기 상태 파일 구간 0의 banner를 읽어 상태 배너 아래에 둔다(ADR-0437, use-seat-notice.ts).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NoticeBanner } from '@peaket/ds/NoticeBanner';
 import { PriceTierLegend } from '@peaket/ds/PriceTierLegend';
@@ -23,6 +24,7 @@ import type { ListSection, OpenSection } from '../model/seat-list';
 import { GoneState } from './GoneState';
 import { LiveSummary } from './LiveSummary';
 import { ZoneLegend } from './ZoneLegend';
+import { useSeatNotice } from './use-seat-notice';
 
 type SeatListView = typeof import('./SeatList').SeatList;
 /** 멈춘 홀드를 다시 읽는 간격(초) [가정] */
@@ -516,6 +518,7 @@ export function SeatsLive({ eventId }: { eventId: string }) {
   const seatLevel = view?.level === 'seats';
   const gone = phase === 'ended' || phase === 'invalid';
   const liveBanner = connectionBanner(connection.state, connection.degraded);
+  const notice = useSeatNotice(eventId, !gone);
   const heldNow = isHeld ? (bookingRef.current?.held() ?? null) : null;
   const holdTimer = heldLeft === null ? null : holdClock(heldLeft);
   const summaryPhase = booking?.value === 'holding' || booking?.value === 'held' || booking?.value === 'paused' || booking?.value === 'saleEnded' ? booking.value : 'selecting';
@@ -617,6 +620,12 @@ export function SeatsLive({ eventId }: { eventId: string }) {
             {booking?.value === 'saleEnded' ? (
               <NoticeBanner tone="warning" icon="calendar" role="alert" className="mx-4 md:mx-0">
                 판매 시간이 끝나 좌석을 새로 고를 수 없습니다. 이미 고른 좌석은 남은 시간 안에 결제할 수 있습니다
+              </NoticeBanner>
+            ) : null}
+            {/* 운영 공지는 상태 배너 뒤에 둔다(상태 배너가 공지를 가리지 않는다, model/notice.ts seatBanners와 같은 차례) */}
+            {notice ? (
+              <NoticeBanner tone="announce" icon="megaphone" role="status" title="운영 공지" className="mx-4 md:mx-0">
+                {notice}
               </NoticeBanner>
             ) : null}
             <div className="col gap-1.5 px-4 md:flex-row md:flex-wrap md:items-center md:gap-x-7 md:gap-y-2 md:px-0">

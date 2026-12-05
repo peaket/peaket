@@ -6,6 +6,7 @@
 // 실패 뒤 다시 보내기는 전체 지터(0 ~ min(0.5초 × 2^n, 8초))다. 폴링 간격만 보이게 되거나 연결이 돌아오거나 리더가 되면 일찍 깬다.
 // 여러 탭(§5.1, ADR-0208 결정 5): 리더만 자기 간격으로 묻고, 리더가 아닌 탭은 다른 탭의 방송이 자기 간격의 2배보다 오래됐을 때만 묻는다.
 import type { Clock } from './clock.ts';
+import { createLobbyNotice, LOBBY_NOTICE_FLOOR_MS, type LobbyNoticeMode } from './lobby-notice.ts';
 import type { Net, Reply } from './net.ts';
 import { resultRetryDelayMs, spreadDelayMs } from './net.ts';
 import { seatmapPath } from './preload.ts';
@@ -55,6 +56,10 @@ export interface QueueView {
   soldOutTiers?: string[];
   /** 예매 제한의 ( 소명하기 › ) 대상(제한 ID, 소명 기한 전일 때만, ADR-0213 결정 4) */
   appealId?: string;
+  /** lobby-join·lobby: ⑤ 운영 공지(대기 상태 파일 구간 0의 banner, ADR-0437) */
+  lobbyBanner?: string;
+  /** lobby delayed: ⑤ 비상 처리 공지(셔플 검증 정보의 lobby.emergency, ADR-0437) */
+  emergency?: boolean;
 }
 
 export interface Urls {
@@ -175,9 +180,49 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
     const k = storeKey();
     if (k === myKey || k === null) store.clearEntry();
   };
-  const show = (v: QueueView) => {
+  const isLobbyState = (v: QueueView) => v.state === 'lobby-join' || v.state === 'lobby';
+  /**
+   * 로비 ⑤ 공지 읽기(ADR-0437). 로비 화면(lobby-join·lobby)에서만 돌고, 다른 화면 값을 내면 멈춘다(대기 화면은 자기 구간 파일의 banner를 쓴다).
+   * 로비 버튼이 열리기 전(not-yet)과 카운트다운에 읽는다. 사람 확인·참가 중(checking·failed)은 로비 개방 순간 몰림에 더하지 않게,
+   * 오픈 1분 [가정] 전 ~ 순서 발표 지연 전(reveal·calculating)은 오픈 순간 몰림에 더하지 않게 쉰다. 순서 발표 지연(delayed)에서 다시 읽는다
+   */
+  const noticeMode = (): LobbyNoticeMode => {
+    if (!isLobbyState(current)) return 'off';
+    if (current.state === 'lobby' && current.phase === 'delayed') return 'delayed';
+    if (current.phase !== 'not-yet' && current.phase !== 'countdown') return 'quiet';
+    if (schedule && clock.now() >= schedule.openAtMs - LOBBY_NOTICE_FLOOR_MS) return 'quiet';
+    return 'notice';
+  };
+  const lobbyNotice = createLobbyNotice({
+    net,
+    noticeUrl: `${urls.files}${base}/segment-states/0.json`,
+    proofUrl: `${urls.queue}${base}/shuffle-proof`,
+    now: () => env.deviceNow(),
+    random: () => env.random(),
+    sleep: (ms, signal) => env.sleep(ms, signal),
+    hidden: () => env.hidden(),
+    onWake: (cb) => env.onWake(cb),
+    mode: noticeMode,
+    onChange: () => {
+      if (isLobbyState(current)) show({ ...current });
+    },
+  });
+  /** 화면 값을 낸다. 로비 화면 값에는 공지를 싣고, 그 밖의 화면 값을 내면 로비 공지 읽기를 멈춘다 */
+  const show = (input: QueueView) => {
+    // 앞 화면 값을 펼쳐 만든 값이라도 로비 공지는 지금 값만 싣는다
+    const v: QueueView = { ...input };
+    delete v.lobbyBanner;
+    delete v.emergency;
+    if (isLobbyState(v)) {
+      const b = lobbyNotice.banner();
+      if (b !== undefined) v.lobbyBanner = b;
+      // 비상 처리 공지는 순서 발표 지연에서만 보인다(그 단계에서만 읽는다)
+      if (v.state === 'lobby' && v.phase === 'delayed' && lobbyNotice.emergency()) v.emergency = true;
+    } else lobbyNotice.stop();
     current = v;
     onView(v);
+    // 단계가 바뀌었을 수 있다(쉼 ↔ 읽기)
+    if (isLobbyState(v)) lobbyNotice.kick();
   };
   const stopped = (sig: AbortSignal) => sig.aborted;
   const leave = (url: string, sig: AbortSignal) => {
@@ -389,6 +434,7 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
     // 참가 전에도 오픈까지의 카운트다운을 보인다(d5 §5.7 ①)
     const joinView = (phase: 'not-yet' | 'checking' | 'failed', extra: Partial<QueueView> = {}): QueueView => ({ state: 'lobby-join', phase, openAt: toDevice(s.openAtMs), ...extra });
     myKey = 'j';
+    lobbyNotice.ensure(sig);
     if (!skipUnlock && s.lobbyOpensAtMs !== null) {
       // 이 기기의 로비 버튼 열리는 시각 = 로비 개방 + u32be(SHA-256("PEAKET-lobby-open-v1" ‖ 회차 ID ‖ deviceId)[0..4]) mod 60초(§5.9)
       // 해시를 못 내면(보안 맥락이 아니라 crypto.subtle이 없음) 퍼뜨림 끝(가장 늦은 시각)에 연다(웹 lobby-unlock과 같다)
@@ -477,6 +523,7 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
   // ── 로비 대기와 셔플 결과(ADR-0208 결정 4) ──
   async function lobby(sig: AbortSignal, l: Lobby): Promise<void> {
     myKey = lobbyKey(l);
+    lobbyNotice.ensure(sig);
     let s = schedule ?? (await env.schedule().catch(() => null));
     if (stopped(sig)) return;
     if (s) schedule = s;
@@ -546,6 +593,8 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
 
   // ── 대기 ──
   async function waiting(sig: AbortSignal, t: Ticket): Promise<void> {
+    // 순번을 받았으면 로비 공지 읽기는 끝이다(첫 화면 값을 내기 전에도 묻지 않게)
+    lobbyNotice.stop();
     const reader = new MonotonicReader();
     let failures = 0;
     let retryAfterMs: number | null = null;
@@ -986,6 +1035,7 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
     },
     stop() {
       run.abort();
+      lobbyNotice.stop();
       lease++;
       tabs.setActive(false);
       stopMessages();
