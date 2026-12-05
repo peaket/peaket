@@ -1,0 +1,41 @@
+# 법정 자료 추출 경보(F-03-8-ops-retry, 감독 결정 R-4).
+# 정본: docs/features/control-tower.md §16 '자료 추출' 줄(APPROVED에 1시간 [가정] 넘게 머물면 SEV3, 제출 기한 6시간 [가정] 안인데 뽑지 못했으면 SEV2), §9 P7, 런북 RB-16.
+# 지표는 상시 ops-svc 파드가 긁힐 때 DB(data_request·data_request_approval)를 읽어 낸다. 파드 여럿이 같은 값을 내므로 max·min으로 묶는다.
+# 머문 시간은 승인 결정 시각부터 잰다(다시 뽑기의 선점이 updated_at을 바꾸기 때문). APPROVED 건이 없으면 기한 시계열이 없어 기한 경보가 울리지 않는다.
+# 평가 간격 30초(docs/observability.md §4 '그 밖의 규칙 평가 간격'). 규칙 시험: deploy/platform/observability/test/data-request.test.yaml(+ .test.mjs).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: data-request
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    - name: data-request
+      interval: 30s
+      rules:
+        - alert: data_request_approved_stuck
+          # 승인 뒤 1시간 [가정]을 넘겨 뽑지 못한 건이 있으면 SEV3(정본 '넘으면'). 파드가 다시 뜰 때 흔들리지 않게 5분 [가정] 지속
+          expr: max(ops_data_request_approved_oldest_seconds) > 3600
+          for: 5m
+          labels:
+            severity: sev3
+            kind: legal
+          annotations:
+            summary: 승인된 법정 자료 요청이 1시간 넘게 제출 파일로 뽑히지 않았다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-16.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: '정비 작업이 5분마다 같은 승인으로 다시 뽑는데도 APPROVED에 머문 건이 있다(control-tower §9 P7). 자료 주인 서버 상태와 ops-svc 로그의 data-request-extract-failed result(source-error·out-of-scope·over-limit·storage-error)를 본다. 범위 밖·상한 초과는 다시 해도 같으므로 범위를 다시 고르는 일은 사람 절차다(RB-16).'
+        - alert: data_request_due_soon_unextracted
+          # 제출 기한까지 6시간 [가정] 안인데 뽑지 못한 건이 있으면 SEV2(정본). 기한이 지났으면 값이 음수라 계속 울린다
+          expr: min(ops_data_request_approved_due_in_seconds) < 6 * 3600
+          for: 5m
+          labels:
+            severity: sev2
+            kind: legal
+          annotations:
+            summary: 제출 기한 6시간 안인 법정 자료 요청을 아직 뽑지 못했다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-16.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: '제출 기한이 6시간 안인데 APPROVED에 머문 건이 있다(control-tower §16 자료 추출 줄). 기한 안에 낼 수 없으면 기관에 연장·사유를 회신하고 기록을 남긴다(RB-16). 원천 상태와 result 값을 먼저 확인한다.'
