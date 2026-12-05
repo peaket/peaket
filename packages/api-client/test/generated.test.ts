@@ -103,6 +103,7 @@ describe('F-06-3 S3 정산 승인 브리프 생성물', () => {
 
   test('F-06-3 S3 ② 생성 함수의 응답 타입이 여덟 칸을 준다(타입 대입)', () => {
     // 이 시험은 tsc에서도 돈다: 응답 타입이 SettlementApprovalBrief와 맞지 않으면 대입이 실패한다.
+    // 응답 타입은 docs/api/guidelines.md §1대로 열려 있을 수 있다(IR-01). 닫힘(index signature 없음)을 요구하지 않고 여덟 칸만 본다.
     expect('getOpsSettlementApprovalBrief' in OPERATIONS).toBe(true);
     const brief: getOpsSettlementApprovalBriefResponse200['data'] = {
       statementId: '0194c000-0000-7000-8000-00000000f001',
