@@ -58,11 +58,14 @@ function makeReview(engine) {
   const [y, m] = period.split('-').map(Number);
   const from = new Date(Date.UTC(y, m - 1, 1) - 9 * 60 * 60_000).toISOString();
   const to = new Date(Date.UTC(y, m, 1) - 9 * 60 * 60_000 - 1_000).toISOString();
+  // 마감도 점검 달 안(28일 12:00 KST, UTC·KST 어느 쪽으로 그려도 같은 날)에 둔다. 지금 기준(now()+n일)이면 목록 단추 글에 이번 달이 들어가
+  // 같은 무대에서 뒤에 도는 self-review-demo.spec.mjs의 이번 달 단추 찾기(filter hasText)가 이 점검까지 잡는다(시험 이의 TI-01)
+  const due = new Date(Date.UTC(y, m - 1, 28, 3)).toISOString();
   // on conflict 없이 넣는다: 그 달 점검이 이미 있으면(무대를 다시 씀) 여기서 멈춘다
   const reviewId = lines(psql(
     'ops',
     `insert into access_review (id, period, window_from, window_to, reviewer, due_at, version, created_at, updated_at)
-     values ('${randomUUID()}', ${sqlText(period)}, ${sqlText(from)}, ${sqlText(to)}, '${commanderId}', now() + interval '3 days', 1, now(), now())
+     values ('${randomUUID()}', ${sqlText(period)}, ${sqlText(from)}, ${sqlText(to)}, '${commanderId}', ${sqlText(due)}, 1, now(), now())
      returning id`,
   )).find((l) => UUID.test(l));
   expect(reviewId, `${period} 점검을 넣지 못했다(무대를 다시 쓴 것인지 본다)`).toMatch(UUID);
