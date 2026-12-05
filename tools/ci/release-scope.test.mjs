@@ -11,11 +11,11 @@ const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, 'release-scope.mjs');
 const repoRoot = join(here, '..', '..');
 
-// 시험 무대는 기능 115개를 만든다. 도구가 기능 표의 115개(release-scope.mjs FEATURE_COUNT)를 요구하므로 작은 무대로는 검사기를 시험할 수 없다.
-// 앞 32개 release, 다음 6개 gate, 나머지 77개 frozen-local이다.
-// 115는 2026-12-04 다시 나눔(ADR-0418 결정 8)이 더한 행 넷(계획 docs/review/plans/RECLASS-ROWS.md §1.1)과
-// 2026-12-05 소유자 결정으로 더한 F-03-8(계획 docs/review/plans/F-03-8-extract.md §2)을 넣은 기능 표의 행 수다.
-const IDS = Array.from({ length: 115 }, (_, i) => `F-01-${i + 1}`);
+// 시험 무대는 기능 116개를 만든다. 도구가 기능 표의 116개(release-scope.mjs FEATURE_COUNT)를 요구하므로 작은 무대로는 검사기를 시험할 수 없다.
+// 앞 32개 release, 다음 6개 gate, 나머지 78개 frozen-local이다.
+// 116은 2026-12-04 다시 나눔(ADR-0418 결정 8)이 더한 행 넷(계획 docs/review/plans/RECLASS-ROWS.md §1.1)과
+// 2026-12-05 소유자 결정으로 더한 F-03-8(계획 docs/review/plans/F-03-8-extract.md §2)·F-03-9(계획 docs/review/plans/F-03-9.md §2)를 넣은 기능 표의 행 수다.
+const IDS = Array.from({ length: 116 }, (_, i) => `F-01-${i + 1}`);
 const RELEASE = IDS.slice(0, 32);
 const GATE = IDS.slice(32, 38);
 const FROZEN = IDS.slice(38);
@@ -66,14 +66,14 @@ function run(dir, ...args) {
   return spawnSync(process.execPath, [script, '--root', dir, ...args], { encoding: 'utf8' });
 }
 
-test('RECLASS-ROWS ① ⓐ 맞는 무대(기능 115개)는 --check를 통과한다', () => {
+test('RECLASS-ROWS ① ⓐ 맞는 무대(기능 116개)는 --check를 통과한다', () => {
   const r = run(writeFixture(), '--check');
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /기능 115개\(release 32, gate 6, frozen-local 77\), gates 6개, frozen 77개/);
+  assert.match(r.stdout, /기능 116개\(release 32, gate 6, frozen-local 78\), gates 6개, frozen 78개/);
 });
 
-test('RECLASS-ROWS ① ⓑ 기능 하나를 함께 뺀 무대(114개)는 개수 검사에 막힌다', () => {
-  const last = 'F-01-115';
+test('RECLASS-ROWS ① ⓑ 기능 하나를 함께 뺀 무대(115개)는 개수 검사에 막힌다', () => {
+  const last = 'F-01-116';
   assert.equal(IDS.at(-1), last);
   const dir = writeFixture((d) => {
     d.build = d.build.filter((row) => !row.startsWith(`| ${last} |`));
@@ -83,8 +83,8 @@ test('RECLASS-ROWS ① ⓑ 기능 하나를 함께 뺀 무대(114개)는 개수 
   });
   const r = run(dir, '--check');
   assert.equal(r.status, 1, r.stdout);
-  assert.match(r.stderr, /docs\/BUILD_ORDER\.md: 기능이 114개다\(115개여야 한다\)/);
-  assert.match(r.stderr, /docs\/release\/v1-scope\.md: 분류 표 줄이 114개다\(115개여야 한다\)/);
+  assert.match(r.stderr, /docs\/BUILD_ORDER\.md: 기능이 115개다\(116개여야 한다\)/);
+  assert.match(r.stderr, /docs\/release\/v1-scope\.md: 분류 표 줄이 115개다\(116개여야 한다\)/);
   // 세 파일에서 함께 뺐으므로 남는 오류는 개수 두 건뿐이다(다른 검사가 대신 막은 것이 아니다).
   assert.match(r.stderr, /v1 릴리스 범위 검사 실패: 2건/);
 });
@@ -178,7 +178,7 @@ test('frozen-local 기능도 BUILD_ORDER 상태가 완료면 통과한다(ADR-04
   });
   const r = run(dir, '--check');
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /release 32, gate 6, frozen-local 77/);
+  assert.match(r.stdout, /release 32, gate 6, frozen-local 78/);
 });
 
 test('표의 BUILD_ORDER 상태가 실제와 다르면 실패한다', () => {
@@ -223,18 +223,18 @@ test('--release는 마이그레이션 주석에 섞인 동결 기능을 잡는�
   assert.match(r.stderr, /동결 기능 F-01-40가 마이그레이션에 있다/);
 });
 
-test('RECLASS-ROWS ② 저장소의 v1 범위는 39·0·76이고 gate가 없다', () => {
+test('RECLASS-ROWS ② 저장소의 v1 범위는 39·0·77이고 gate가 없다', () => {
   const r = spawnSync(process.execPath, [script, '--check'], { cwd: repoRoot, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const manifest = JSON.parse(readFileSync(join(repoRoot, 'docs/release/v1-scope.json'), 'utf8'));
   assert.deepEqual(manifest.gates, []);
   const counts = { release: 0, gate: 0, 'frozen-local': 0 };
   for (const value of Object.values(manifest.features)) counts[value.class] += 1;
-  assert.deepEqual(counts, { release: 39, gate: 0, 'frozen-local': 76 });
-  assert.match(r.stdout, /기능 115개\(release 39, gate 0, frozen-local 76\)/);
+  assert.deepEqual(counts, { release: 39, gate: 0, 'frozen-local': 77 });
+  assert.match(r.stdout, /기능 116개\(release 39, gate 0, frozen-local 77\)/);
 });
 
-// 저장소의 표를 읽는 시험(RECLASS-ROWS ③·④, F-03-8-rows ③·④)의 도우미. 칸 나누기는 release-scope.mjs의 splitRow와 같은 셈이다:
+// 저장소의 표를 읽는 시험(RECLASS-ROWS ③·④, F-03-8-rows ③·④, F-03-9-rows ③·④)의 도우미. 칸 나누기는 release-scope.mjs의 splitRow와 같은 셈이다:
 // `\|`는 칸 안의 글자이고, 줄 앞뒤 `|` 바깥은 버린다.
 const FEATURE_ROW = /^\| F-\d{2}-\d+ \|/;
 const KNOWN_STATUSES = ['대기', '진행', '완료', '일부 완료', '일부 구현 있음', '막힘', '동결'];
@@ -367,6 +367,55 @@ test('F-03-8-rows ④ 단계 줄 OPS-400 꼬리가 F-03-8을 가리키고 \'맡�
   assert.equal(prevRows.length, 1, `docs/BUILD_ORDER.md에 ${F038.prev} 행이 ${prevRows.length}개다(1개여야 한다)`);
   // 계획은 비고 칸 한 곳을 고치지만, 칸 나누기에 기대지 않도록 행 전체에서 본다.
   assert.ok(!prevRows[0].includes('(새 행 예정)'), `${F038.prev} 행에 '(새 행 예정)'이 남았다`);
+});
+
+// 2026-12-05 소유자 결정('작은 새 행으로 만든다')으로 더한 행(계획 docs/review/plans/F-03-9.md §2.1~§2.4, 감독 결정 G-1·G-6).
+const F039 = { id: 'F-03-9', area: '관제 콘솔', grade: 'B', step: 'OPS-400', prev: 'F-03-8' };
+
+test('F-03-9-rows ③ 기능 표·분류 표·manifest에 F-03-9(관제 콘솔·B·OPS-400)가 F-03-8 바로 뒤에 한 번 있다', () => {
+  const { id, area, grade, step, prev } = F039;
+  const build = buildOrderTable();
+  const at = build.map((c) => c[0]).flatMap((rowId, i) => (rowId === id ? [i] : []));
+  assert.equal(at.length, 1, `docs/BUILD_ORDER.md 기능 표에 ${id} 행이 ${at.length}개다(1개여야 한다)`);
+  const row = build[at[0]];
+  // 칸: 묶음·영역·등급·단계·WBS 일·장부 범위·완료 정의·선행·상태·비고. 도구의 기능 표 읽기는 칸 수를 보지 않으므로 여기서 본다.
+  assert.equal(row.length, 10, `${id} 행의 칸이 ${row.length}개다`);
+  assert.equal(row[1], area, `${id} 행의 영역`);
+  assert.equal(row[2], grade, `${id} 행의 등급`);
+  // 단계 칸은 '같음'이 아니라 '들어 있음'으로 본다.
+  assert.ok(row[3].split('·').map((s) => s.trim()).includes(step), `${id} 행의 단계 칸 '${row[3]}'에 ${step}이 없다`);
+  // 상태 글자는 고정하지 않는다. 넣을 때 '대기', 기록 커밋에서 '완료'(계획 §2.1).
+  assert.ok(KNOWN_STATUSES.includes(row[8]), `${id} 행의 상태 '${row[8]}'를 모른다`);
+  assert.equal(at[0] > 0 ? build[at[0] - 1][0] : null, prev, `docs/BUILD_ORDER.md 기능 표에서 ${id} 바로 앞 행`);
+
+  const scope = scopeTable();
+  const sat = scope.map((c) => c[0]).flatMap((rowId, i) => (rowId === id ? [i] : []));
+  assert.equal(sat.length, 1, `docs/release/v1-scope.md 분류 표에 ${id} 행이 ${sat.length}개다(1개여야 한다)`);
+  assert.equal(sat[0] > 0 ? scope[sat[0] - 1][0] : null, prev, `docs/release/v1-scope.md 분류 표에서 ${id} 바로 앞 행`);
+  assert.equal(scope[sat[0]][4], 'frozen-local', `docs/release/v1-scope.md ${id}의 분류`);
+
+  const manifest = JSON.parse(readRepo('docs/release/v1-scope.json'));
+  assert.equal(manifest.features[id]?.class, 'frozen-local', `docs/release/v1-scope.json features의 ${id} class`);
+  assert.ok(manifest.frozen.includes(id), `docs/release/v1-scope.json frozen 배열에 ${id}가 없다`);
+});
+
+test('F-03-9-rows ④ 단계 줄 OPS-400 꼬리가 맡을 행 F-03-9를 가리키고 \'행은 아직 없음\'·F-03-7 비고의 \'점검 보고 요약 T1이다\'가 사라진다', () => {
+  const { id, step } = F039;
+  const lines = readRepo('docs/BUILD_ORDER.md').split(/\r?\n/);
+  const leftover = lines.flatMap((line, i) => (line.includes('행은 아직 없음') ? [i + 1] : []));
+  assert.deepEqual(leftover, [], `docs/BUILD_ORDER.md에 '행은 아직 없음'이 남은 줄: ${leftover.join(', ')}`);
+  // 단계 줄 머리는 들여 쓰지 않은 `- [ ] <ID> ` 또는 `- [x] <ID> `다(ADR-0418 결정 2).
+  const found = lines.filter((line) => line.startsWith(`- [ ] ${step} `) || line.startsWith(`- [x] ${step} `));
+  assert.equal(found.length, 1, `docs/BUILD_ORDER.md에 단계 줄 ${step}이 ${found.length}개다(1개여야 한다)`);
+  const [line] = found;
+  // 체크한 줄은 원문을 docs/progress-archive.md로 옮기고 첫 구절만 남기므로(ADR-0190 결정 3) 꼬리를 보지 않는다.
+  if (line.startsWith('- [ ] ')) {
+    assert.match(line, new RegExp(`맡을 행:?\\s*${id}(?!\\d)`), `단계 줄 ${step}의 꼬리가 맡을 행 ${id}를 가리키지 않는다`);
+  }
+  const f037 = lines.filter((l) => l.startsWith('| F-03-7 |'));
+  assert.equal(f037.length, 1, `docs/BUILD_ORDER.md에 F-03-7 행이 ${f037.length}개다(1개여야 한다)`);
+  // 계획 §2.3 [3]: 비고의 '점검 보고 요약 T1이다.'가 '점검 보고 요약 T1(F-03-9)이다.'로 바뀐다. 칸 나누기에 기대지 않도록 행 전체에서 본다.
+  assert.ok(!f037[0].includes('점검 보고 요약 T1이다'), `F-03-7 행에 '점검 보고 요약 T1이다'가 남았다(맡을 행 ${id}를 적지 않았다)`);
 });
 
 test('--help는 사용법을 찍고 통과한다', () => {

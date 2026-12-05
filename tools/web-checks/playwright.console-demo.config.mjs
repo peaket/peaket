@@ -18,7 +18,8 @@ export const PREVIEW_ORIGIN = `http://localhost:${PREVIEW_PORT}`;
 
 export default defineConfig({
   testDir: './console-commands',
-  testMatch: /self-review-demo\.spec\.mjs$/,
+  // F-03-9 T2 C-T60 ⑭(access-review-summary-demo.spec.mjs)는 같은 데모 무대에서 엔진마다 따로 만든 점검의 요약만 본다(계획 F-03-9 §5.4)
+  testMatch: /(self-review-demo|access-review-summary-demo)\.spec\.mjs$/,
   // [가정] 재인증이 없다. 로그인 TOTP 30초 칸 기다림 한 번까지 넣은 한도
   timeout: 120_000,
   expect: { timeout: 20_000 },
