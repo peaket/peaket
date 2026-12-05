@@ -96,7 +96,7 @@ async function offer(
 }
 
 describe('F-04-21-trust 재평가 창', () => {
-  test('B-T13 ① 한 기기에서 10분 안 pid 6명이면 R1 후보 6건이고 같은 pid는 한 번만 센다', async () => {
+  test('B-T13 ① [ASVS v5.0.0-2.4.1] 한 기기에서 10분 안 pid 6명이면 R1 후보 6건이고 같은 pid는 한 번만 센다', async () => {
     const { R1, MemoryWindow } = await modules();
     expect(R1.threshold).toBe(5);
     const w = new MemoryWindow();
@@ -125,7 +125,7 @@ describe('F-04-21-trust 재평가 창', () => {
     expect(sixth[0]).toMatchObject({ pid: 'pid-6', pattern: 'DEVICE_SHARE', evidenceCount: 5, windowStartMs: T0, detectedAtMs: T0 + 2_000 });
   });
 
-  test('B-T13 ② R2 지문이 같은 pid 20명이면 후보 20건이고 지문이 다르면 나뉜다', async () => {
+  test('B-T13 ② [ASVS v5.0.0-2.4.1] R2 지문이 같은 pid 20명이면 후보 20건이고 지문이 다르면 나뉜다', async () => {
     const { R2, MemoryWindow } = await modules();
     expect(R2.threshold).toBe(20);
     const w = new MemoryWindow();
@@ -158,7 +158,7 @@ describe('F-04-21-trust 재평가 창', () => {
     expect(R2.keyOf({ eventId: EVENT, pid: 'pid-1', features: { ...FEATURES, pointerEntropy: 0, inputIntervalStdMs: 0 } })).toBeUndefined();
   });
 
-  test('B-T13 ③ 10분 경계는 599,999ms를 남기고 600,000ms를 지운다', async () => {
+  test('B-T13 ③ [ASVS v5.0.0-2.4.1] 10분 경계는 599,999ms를 남기고 600,000ms를 지운다', async () => {
     const { R1, MemoryWindow } = await modules();
 
     // 정확히 600,000ms 전 원소는 지운다(경계 포함). 4명은 사라지고 새 pid 하나만 남아 문턱 미달이다.
@@ -182,7 +182,7 @@ describe('F-04-21-trust 재평가 창', () => {
     expect(await offer(refreshed, R1, { pid: 'pid-7', at: T0 + WINDOW_MS - 1 + WINDOW_MS + 100_000, offset: '7', deviceRef: 'dev-1' })).toEqual([]);
   });
 
-  test('ST-T13 후보 발행 전에 작업자를 죽이면 다시 읽어 후보 전체를 같은 eventKey로 다시 낸다', async () => {
+  test('ST-T13 [ASVS v5.0.0-2.4.1] 후보 발행 전에 작업자를 죽이면 다시 읽어 후보 전체를 같은 eventKey로 다시 낸다', async () => {
     const { domain, R1, MemoryWindow } = await modules();
     const candidateEventKey = needFn(domain, 'candidateEventKey');
     const w = new MemoryWindow();
@@ -211,7 +211,7 @@ describe('F-04-21-trust 재평가 창', () => {
     expect(later[0]).toMatchObject({ pid: 'pid-6', evidenceCount: 5, windowStartMs: T0, detectedAtMs: T0 + 6_000 });
   });
 
-  test('F-04-21 ① eventKey는 회차·pid·패턴·10분 칸의 SHA-256 UUIDv8이고 다시 계산해도 같다', async () => {
+  test('F-04-21 ① [ASVS v5.0.0-2.4.1] eventKey는 회차·pid·패턴·10분 칸의 SHA-256 UUIDv8이고 다시 계산해도 같다', async () => {
     const { domain } = await modules();
     const candidateEventKey = needFn(domain, 'candidateEventKey');
     // 계획 §2.4 고정 벡터. SHA-256("PEAKET-reassess-v1|event|pid-0001|DEVICE_SHARE|1795395600000")의 앞 16바이트,
@@ -230,11 +230,11 @@ describe('F-04-21-trust 재평가 창', () => {
     expect(VECTOR).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   });
 
-  test('F-04-21 ② R2 지문은 정해진 순서·소수 넷째 자리이고 엔트로피·입력 분산이 모두 0이면 없다', async () => {
+  test('F-04-21 ② [ASVS v5.0.0-2.4.1] R2 지문은 정해진 순서·소수 넷째 자리이고 엔트로피·입력 분산이 모두 0이면 없다', async () => {
     const { R2 } = await modules();
     const key = (features: Record<string, unknown>) => R2.keyOf({ eventId: EVENT, pid: 'pid-1', features });
     const digest = fingerprintOf(FEATURES as unknown as Record<string, unknown>);
-    expect(digest).toBe('6f3a76d2053657ecc0e9e308d7e424d8f4f0081b887e73d4bab6eb57208253a3');
+    expect(digest).toBe('e51995697257720dfbe02231097ed4c009c78eaa34abb5a4fc9efa895a00b7de');
     expect(key(FEATURES as unknown as Record<string, unknown>)).toBe(`tr:ra:fp:{${digest}}:${EVENT}`);
     // 계약에 없는 칸은 지문에 넣지 않는다.
     expect(key({ ...FEATURES, mouseSpeed: 9 })).toBe(key(FEATURES as unknown as Record<string, unknown>));
@@ -264,7 +264,7 @@ describe('F-04-21-trust 재평가 창', () => {
     }
   });
 
-  test('F-04-21 ⑧ 작업자는 tr:ra: 밖의 Redis 키를 만들지 않는다', async () => {
+  test('F-04-21 ⑧ [ASVS v5.0.0-2.4.1] 작업자는 tr:ra: 밖의 Redis 키를 만들지 않는다', async () => {
     const { R1, R2 } = await modules();
     const r1 = R1.keyOf({ eventId: EVENT, pid: 'pid-1', deviceRef: 'dev-1' });
     const r2 = R2.keyOf({ eventId: EVENT, pid: 'pid-1', features: FEATURES });

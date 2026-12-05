@@ -5,6 +5,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inspect } from 'node:util';
 import { PlatformMetrics } from '../../../packages/platform/src/metrics.js';
 import { createAvroEncoder } from '../../../packages/platform/src/avro-encoder.js';
 import { avroSchemas, localSchemaIds } from '../../../packages/contracts/src/gen/avro/index.js';
@@ -71,7 +72,7 @@ class FakeWindow {
 
 class FakeRaw {
   readonly inserts: { rows: Record<string, unknown>[]; token: string }[] = [];
-  fail: Error | undefined;
+  fail: unknown;
   async insert(rows: readonly Record<string, unknown>[], token: string): Promise<void> {
     if (this.fail) {
       const e = this.fail;
@@ -87,7 +88,7 @@ class FakeRaw {
 
 class FakePublisher {
   readonly calls: Seed[][] = [];
-  fail: Error | undefined;
+  fail: unknown;
   async publish(candidates: readonly Seed[]): Promise<void> {
     this.calls.push(candidates.map((c) => ({ ...c })));
     if (this.fail) {
@@ -102,13 +103,42 @@ class FakePublisher {
 }
 
 class RecordingLogger {
-  readonly logs: unknown[][] = [];
-  warn(o: object): void {
-    this.logs.push([o]);
+  /** 첫째·둘째 인자를 모두 버리지 않고 기록한다(로그 누출을 놓치지 않게). */
+  readonly calls: unknown[][] = [];
+  warn(...args: unknown[]): void {
+    this.calls.push(args);
   }
-  info(o: object): void {
-    this.logs.push([o]);
+  info(...args: unknown[]): void {
+    this.calls.push(args);
   }
+}
+
+/** 로그 인자·Error.message·중첩 객체 안의 글을 모두 펼친다. Error는 inspect가 message와 stack을 함께 보여 준다. */
+const inspectLogs = (calls: readonly unknown[][]): string =>
+  calls
+    .map((args) => args.map((a) => inspect(a, { depth: 12, breakLength: Infinity, maxStringLength: 10_000 })).join(' '))
+    .join('\n');
+
+/** 객체·배열·Error를 재귀로 훑어 속성 이름을 모은다. 금지 필드가 로그에 붙었는지 본다. */
+function keysDeep(value: unknown, out = new Set<string>()): Set<string> {
+  if (value instanceof Error) {
+    out.add('name');
+    out.add('message');
+    out.add('stack');
+    if (value.cause !== undefined) keysDeep(value.cause, out);
+    return out;
+  }
+  if (Array.isArray(value)) {
+    for (const v of value) keysDeep(v, out);
+    return out;
+  }
+  if (value !== null && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out.add(k);
+      keysDeep(v, out);
+    }
+  }
+  return out;
 }
 
 const signal = (o: Record<string, unknown> = {}): Record<string, unknown> => ({
@@ -169,7 +199,7 @@ async function makeSink(o: {
 }
 
 describe('F-04-21-trust 작업자', () => {
-  test('B-T19 ④ SEAT·PAYMENT 신호는 원시 표와 후보 수를 늘리지 않는다', async () => {
+  test('B-T19 ④ [ASVS v5.0.0-2.4.1] [ASVS v5.0.0-16.3.3] SEAT·PAYMENT 신호는 원시 표와 후보 수를 늘리지 않는다', async () => {
     const window = new FakeWindow();
     const { sink, raw, publisher } = await makeSink({ window });
     await sink.write(
@@ -187,8 +217,17 @@ describe('F-04-21-trust 작업자', () => {
     // 원시 표에는 LOBBY·EVENT_DETAIL만, pid·eventId가 빈 신호는 없다.
     expect(raw.rows.map((r) => r.screen)).toEqual(['LOBBY', 'EVENT_DETAIL']);
     expect(raw.rows.map((r) => r.pid)).toEqual(['p-lobby', 'p-detail']);
-    // SEAT·PAYMENT·UNRECOGNIZED는 Redis(창)에도 닿지 않는다.
-    expect(window.offers.map((o) => o.pid).sort()).toEqual(['p-detail', 'p-lobby']);
+    // 받아들인 두 신호는 deviceRef·features가 모두 있어 R1·R2를 각각 부른다(합 4회).
+    expect(window.offers.map((o) => `${o.pid}:${o.pattern}`).sort()).toEqual([
+      'p-detail:BEHAVIOR_REPLAY',
+      'p-detail:DEVICE_SHARE',
+      'p-lobby:BEHAVIOR_REPLAY',
+      'p-lobby:DEVICE_SHARE',
+    ]);
+    // SEAT·PAYMENT·UNRECOGNIZED·빈 pid는 Redis(창)에도 닿지 않는다.
+    for (const pid of ['p-seat', 'p-pay', 'p-unknown', 'p-no-event', '']) {
+      expect(window.offers.some((o) => o.pid === pid), `창에 닿으면 안 되는 pid ${pid}`).toBe(false);
+    }
     expect(publisher.calls).toEqual([]);
 
     // refMissing이면 R1(기기 공유)만 건너뛰고 R2는 계속 본다. 원시 행은 남는다.
@@ -199,7 +238,7 @@ describe('F-04-21-trust 작업자', () => {
     expect(second.raw.rows).toHaveLength(1);
   });
 
-  test('F-04-21 ③ 깨진 Avro·다른 레코드·필수 칸 없음은 원시 행과 후보를 만들지 않는다', async () => {
+  test('F-04-21 ③ [ASVS v5.0.0-16.3.3] 깨진 Avro·다른 레코드·필수 칸 없음은 원시 행과 후보를 만들지 않는다', async () => {
     const worker = await workerModule();
     const createBehaviorDecoder = needFn(worker, 'createBehaviorDecoder');
     const behaviorSchema = avroSchemas['peaket.telemetry.BehaviorSignal'];
@@ -250,7 +289,7 @@ describe('F-04-21-trust 작업자', () => {
     expect(publisher.calls).toEqual([]);
   });
 
-  test('F-04-21 ④ 원시 행에는 journeyId가 없고 features는 계약 칸만 있다', async () => {
+  test('F-04-21 ④ [ASVS v5.0.0-16.3.3] 원시 행에는 journeyId가 없고 features는 계약 칸만 있다', async () => {
     const { sink, raw } = await makeSink();
     await sink.write(
       batch([
@@ -303,7 +342,7 @@ describe('F-04-21-trust 작업자', () => {
     }
   });
 
-  test('F-04-21 ⑤ 후보 발행 실패는 같은 묶음을 다시 쓰고 같은 eventKey를 다시 낸다', async () => {
+  test('F-04-21 ⑤ [ASVS v5.0.0-16.3.4] 후보 발행 실패는 같은 묶음을 다시 쓰고 같은 eventKey를 다시 낸다', async () => {
     const domain = await need('../src/domain/reassess.js');
     const memory = await need('../src/adapters/memory-reassess-window.js');
     const R1 = needValue<any>(domain, 'R1_DEVICE_SHARE');
@@ -336,18 +375,28 @@ describe('F-04-21-trust 작업자', () => {
     expect(new Set(publisher.candidates.map((s) => s.detectedAtMs))).toEqual(new Set([T0]));
   });
 
-  test('F-04-21 ⑥ 실패 로그에 pid·deviceRef·지문·features 원문이 없다', async () => {
+  test('F-04-21 ⑥ [ASVS v5.0.0-16.3.3] [ASVS v5.0.0-16.3.4] 실패 로그에 pid·deviceRef·지문·features 원문이 없다', async () => {
+    const exact = JSON.stringify(FEATURES);
     const secrets = {
       pid: 'pid-secret-111',
       deviceRef: 'dev-secret-222',
       eventId: 'event-secret-333',
       eventKey: 'event-key-secret-444',
-      fingerprint: '6f3a76d2053657ecc0e9e308d7e424d8f4f0081b887e73d4bab6eb57208253a3',
-      features: JSON.stringify(FEATURES),
+      fingerprint: 'e51995697257720dfbe02231097ed4c009c78eaa34abb5a4fc9efa895a00b7de',
+      features: exact,
+      featuresJson: exact,
+      redisKey: 'tr:ra:dev:{dev-secret-222}:event-secret-333',
     };
-    const boom = (where: string) => new Error(`${where} ${Object.values(secrets).join(' ')}`);
+    const secretValues = Object.values(secrets);
+    const boom = (where: string) => new Error(`${where} ${secretValues.join(' ')}`);
+    // 스캐너 자체 점검: Error.message·둘째 인자·중첩 문자열을 실제로 찾아내는지 먼저 확인한다.
+    const probe = inspectLogs([[{ featuresJson: exact, err: new Error(`probe ${secrets.pid}`) }, `msg ${secrets.redisKey}`]]);
+    for (const value of secretValues) expect(probe, '로그 스캐너').toContain(value);
+    expect(keysDeep([{ featuresJson: exact, redisKey: secrets.redisKey }]).has('featuresJson')).toBe(true);
+    expect(keysDeep([{ featuresJson: exact, redisKey: secrets.redisKey }]).has('redisKey')).toBe(true);
     const logger = new RecordingLogger();
 
+    // ① Error를 던지는 Redis 실패: Error.message·stack까지 로그에 실리면 안 된다.
     const failWindow = {
       async offer() {
         throw boom('redis');
@@ -356,31 +405,42 @@ describe('F-04-21-trust 작업자', () => {
     const first = await makeSink({ window: failWindow, logger });
     await expect(first.sink.write(batch([rec(signal({ pid: secrets.pid, deviceRef: secrets.deviceRef, eventId: secrets.eventId }), '1')]))).rejects.toThrow();
 
+    // ② 중첩 fieldsJson·redisKey를 담은 객체를 던지는 ClickHouse 실패: JSON.stringify만 보면 놓친다.
     const raw = new FakeRaw();
-    raw.fail = boom('clickhouse');
+    raw.fail = { kind: 'clickhouse', featuresJson: exact, redisKey: secrets.redisKey, pid: secrets.pid };
     const second = await makeSink({ raw, logger });
-    await expect(second.sink.write(batch([rec(signal({ pid: secrets.pid, deviceRef: secrets.deviceRef, eventId: secrets.eventId }), '2')]))).rejects.toThrow();
+    await expect(second.sink.write(batch([rec(signal({ pid: secrets.pid, deviceRef: secrets.deviceRef, eventId: secrets.eventId }), '2')]))).rejects.toBeDefined();
 
+    // ③ 문자열을 던지는 발행 실패: `Error`가 아닌 경우도 로그 둘째 인자까지 훑는다.
     const publisher = new FakePublisher();
-    publisher.fail = boom('publish');
+    publisher.fail = `publish ${secretValues.join(' ')}`;
     const third = await makeSink({ publisher, logger });
-    await expect(third.sink.write(batch([rec(signal({ pid: secrets.pid, deviceRef: secrets.deviceRef, eventId: secrets.eventId }), '3')]))).rejects.toThrow();
+    await expect(third.sink.write(batch([rec(signal({ pid: secrets.pid, deviceRef: secrets.deviceRef, eventId: secrets.eventId }), '3')]))).rejects.toBeDefined();
 
-    const text = JSON.stringify(logger.logs);
+    // 로거의 모든 인자(객체·메시지)·Error.message·중첩 문자열을 펼쳐서 비밀값을 찾는다.
+    const text = `${inspectLogs(logger.calls)}\n${JSON.stringify(logger.calls)}`;
     for (const [name, value] of Object.entries(secrets)) expect(text, name).not.toContain(value);
-    for (const field of ['pid', 'deviceRef', 'eventId', 'eventKey', 'fingerprint', 'features', 'key']) {
-      expect(text).not.toContain(`"${field}"`);
+
+    // 금지 필드가 로그 객체에 붙으면 안 된다(featuresJson·redisKey 포함).
+    const keys = keysDeep(logger.calls);
+    for (const field of ['pid', 'deviceRef', 'eventId', 'eventKey', 'fingerprint', 'features', 'featuresJson', 'key', 'redisKey']) {
+      expect(keys.has(field), `금지 필드 ${field}`).toBe(false);
     }
-    // 위치·종류는 남는다.
-    const logs = logger.logs.map(([o]) => o as Record<string, unknown>);
+
+    // 위치·종류는 남고, err은 짧은 요약 글이어야 한다.
+    const logs = logger.calls.flatMap((args) => args.filter((a): a is Record<string, unknown> => a !== null && typeof a === 'object' && !(a instanceof Error)));
     expect(logs.length).toBeGreaterThan(0);
-    for (const log of logs) {
-      expect(Object.keys(log).some((k) => ['kind', 'pattern', 'topic', 'partition', 'offset', 'attempt', 'err'].includes(k))).toBe(true);
-      if ('err' in log) expect(String(log.err).length).toBeLessThan(300);
+    expect(logs.some((log) => Object.keys(log).some((k) => ['kind', 'pattern', 'topic', 'partition', 'offset', 'attempt', 'err'].includes(k)))).toBe(true);
+    const errs = logs.filter((log) => 'err' in log).map((log) => log.err);
+    expect(errs.length).toBeGreaterThan(0);
+    for (const err of errs) {
+      const summary = inspect(err, { depth: 6, breakLength: Infinity, maxStringLength: 10_000 });
+      expect(summary.length).toBeLessThan(300);
+      for (const value of secretValues) expect(summary, 'err 요약').not.toContain(value);
     }
   });
 
-  test('F-04-21 ⑦ trust_reassess_candidates_total{pattern}이 발행한 후보만 센다', async () => {
+  test('F-04-21 ⑦ [ASVS v5.0.0-16.3.4] trust_reassess_candidates_total{pattern}이 발행한 후보만 센다', async () => {
     const registry = new PlatformMetrics('trust-reassess').registry;
     const seed = (pattern: string): Seed => ({ eventId: EVENT, pid: 'pid-1', pattern, evidenceCount: 5, windowStartMs: T0, detectedAtMs: T0 });
     const window = new FakeWindow((i) => (i.pattern === 'DEVICE_SHARE' ? [seed('DEVICE_SHARE')] : []));
@@ -399,7 +459,7 @@ describe('F-04-21-trust 작업자', () => {
     expect(text).not.toContain('pid-1');
   });
 
-  test('F-04-21 설정: ClickHouse 주소가 없으면 시작하지 않는다', async () => {
+  test('F-04-21 ⑪ 설정: ClickHouse·Redis 주소가 없으면 시작하지 않는다', async () => {
     const main = await need('../src/main.js');
     const load = needFn(main, 'loadTrustReassessConfig');
     const base = {
@@ -409,10 +469,11 @@ describe('F-04-21-trust 작업자', () => {
       PEAKET_SCHEMA_IDS_FILE: fileURLToPath(new URL('../../../packages/contracts/src/gen/avro/local-schema-ids.json', import.meta.url)),
     };
     expect(() => load(base)).toThrow(/PEAKET_TRUST_CLICKHOUSE_URL/);
+    expect(() => load({ ...base, PEAKET_TRUST_CLICKHOUSE_URL: 'http://127.0.0.1:8123', PEAKET_TRUST_REDIS_URL: '' })).toThrow(/PEAKET_TRUST_REDIS/);
     expect(() => load({ ...base, PEAKET_TRUST_CLICKHOUSE_URL: 'http://127.0.0.1:8123' })).not.toThrow();
   });
 
-  test('F-04-21 작업자 상수: 그룹·묶음·시작 위치가 정본과 같다', async () => {
+  test('F-04-21 ⑫ 작업자 상수: 그룹·묶음·시작 위치가 정본과 같다', async () => {
     const worker = await workerModule();
     expect(worker.TRUST_REASSESS_WORKER).toBe('trust-reassess');
     const groupOf = needFn(worker, 'trustReassessGroupId');

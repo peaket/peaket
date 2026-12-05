@@ -27,7 +27,7 @@ const CANDIDATE = {
 } as const;
 
 describe('F-04-21-trust 후보 계약', () => {
-  test('F-04-21 ⑨ TrustCandidate 계약(Zod·Avro)을 그대로 채운다', async () => {
+  test('F-04-21 ⑨ [ASVS v5.0.0-2.4.1] TrustCandidate 계약(Zod·Avro)을 그대로 채운다', async () => {
     // 1. Zod: 필수 칸·열거·UUID·ISO(+오프셋) 형식
     expect(TrustCandidate.safeParse(CANDIDATE).success).toBe(true);
     const bad = [
