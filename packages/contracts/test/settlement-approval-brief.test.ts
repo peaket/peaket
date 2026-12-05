@@ -1,8 +1,16 @@
 // F-06-3 S3 정산 승인 브리프 계약 시험(SCR-046, GAT-290, docs/features/settlement.md §4.3·§9,
 // docs/review/plans/F-06-3-s3.md §3·§6). 여덟 칸만 싣고, 결제사·계좌·묶음·대사 제외 결제·판본·기간은 싣지 않는다.
-// 기준 트리에는 SettlementApprovalBrief 생성 모델이 없어 import 단계에서 실패한다(계획 §6 '계약').
+// 응답은 docs/api/guidelines.md §1대로 열어 둔다(IR-01). 그래서 추가 칸 거절이 아니라 properties 여덟 칸·민감 칸 부재를 본다.
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
+import { parse } from 'yaml';
 import { SettlementApprovalBrief } from '@peaket/contracts/openapi/model';
+
+/** 계약 원본의 properties/required를 직접 본다(생성 Zod의 shape와 함께, IR-01). */
+const spec = parse(readFileSync(new URL('../../../docs/api/openapi.yaml', import.meta.url), 'utf8')) as {
+  components: { schemas: Record<string, { properties?: Record<string, unknown>; required?: string[] }> };
+};
+const source = spec.components.schemas.SettlementApprovalBrief;
 
 const STATUSES = ['CALCULATED', 'NOTIFIED', 'DISPUTED', 'CONFIRMED', 'HELD', 'SCHEDULED', 'FAILED', 'PAID', 'CARRIED_OVER', 'SUPERSEDED'] as const;
 const EIGHT = ['statementId', 'status', 'grossAmount', 'refundAmount', 'commissionAmount', 'commissionVat', 'offsetAmount', 'payoutAmount'] as const;
@@ -26,6 +34,17 @@ const NOT_ALLOWED = [
   'payoutDate',
   'promoterId',
   'statementAdjustment',
+  'statement_adjustment',
+  // payment·account·payout IDs (IR-01: 응답을 열어도 이 이름들은 properties에 없다)
+  'paymentId',
+  'paymentIds',
+  'payoutId',
+  'payoutIds',
+  'payoutAccountId',
+  'accountNumber',
+  'bankAccount',
+  'pgPaymentId',
+  'transferId',
 ];
 
 const base = () => ({
@@ -49,12 +68,21 @@ describe('F-06-3 S3 정산 승인 브리프 계약', () => {
     expect(SettlementApprovalBrief.parse({ ...brief, payoutAmount: 0 }).payoutAmount).toBe(0);
   });
 
-  test('[ASVS v5.0.0-8.2.2] F-06-3 S3 ② additionalProperties:false라 결제사·계좌·묶음·대사 제외 결제 칸이 하나라도 있으면 거른다', () => {
-    const brief = base();
-    for (const key of NOT_ALLOWED) {
-      const extra = { ...brief, [key]: key === 'excludedPayments' ? ['pay-1:RECONCILIATION_MISMATCH'] : key === 'pg' ? 'TOSS' : 'x' };
-      expect({ key, ok: SettlementApprovalBrief.safeParse(extra).success }).toEqual({ key, ok: false });
+  test('[ASVS v5.0.0-8.2.2] F-06-3 S3 ② properties가 여덟 칸뿐이고 민감 칸이 없으며 모두 required다', () => {
+    // 계약 원본(docs/api/openapi.yaml)과 생성 Zod의 shape를 함께 본다.
+    expect(Object.keys(source.properties ?? {}).sort()).toEqual([...EIGHT].sort());
+    expect([...(source.required ?? [])].sort()).toEqual([...EIGHT].sort());
+    for (const key of NOT_ALLOWED) expect(Object.keys(source.properties ?? {}), key).not.toContain(key);
+
+    const shape = SettlementApprovalBrief.shape;
+    expect(Object.keys(shape).sort()).toEqual([...EIGHT].sort());
+    for (const key of EIGHT) {
+      expect({ key, optional: shape[key]!.isOptional() }).toEqual({ key, optional: false });
+      expect({ key, undefinedOk: shape[key]!.safeParse(undefined).success }).toEqual({ key, undefinedOk: false });
     }
+    for (const key of NOT_ALLOWED) expect(Object.keys(shape), key).not.toContain(key);
+    // docs/api/guidelines.md §1: 응답에서 오는 객체 스키마는 닫지 않는다. 그래서 추가 칸 거절을 요구하지 않는다.
+    // openapi의 SettlementApprovalBrief.additionalProperties에서 { not: {} }를 빼고 regen하면 추가 칸을 거르지 않는다(IR-01).
   });
 
   test('F-06-3 S3 ③ 여덟 칸이 하나씩 빠지면 거른다', () => {
