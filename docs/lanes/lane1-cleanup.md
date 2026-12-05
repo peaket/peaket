@@ -413,3 +413,9 @@
 - CIFIX-2 생성기 곁가지: core-svc `drizzle-kit generate --custom`이 기존 스냅샷 충돌(0027·0029, 0052·0053이 같은 부모)로 멈춰 0074는 작업 폴더 밖 사본에서 뼈대를 만들었다. 스냅샷 사슬을 정리할지 정한다.
 - CIFIX-4(2026-12-04 감독, 다음 CI 고침 묶음, CIFIX-3 초안 PR #80 실행 47243173202 node 잡에서 처음 보인 통합 실패 — CIFIX-3 2.2로 모든 통합 단계가 돌았다): ① core `test-int/shop-notify.int.test.ts` '0014·0015가 표·RLS·권한을 만들고 다시 적용해도 같다'·'0016이 merch_order…' — `expected { applied: [], adopted: [], dryRun: false, … } to be undefined`(마이그레이션 실행기 결과값이 생긴 뒤 낡은 시험으로 보임, CIFIX-2 payment 실행기 결과값과 같은 꼴). ② core `test-int/image-worker.int.test.ts` D-T35 ④ 30초 초과(ASVS 표 달린 시험이라 node 잡 ASVS 보고 단계도 빨강). ③ analytics-ingest `test-int/analytics-ingest.int.test.ts` F-04-3 둘(갈래 1 영역): '쓰기 뒤 커밋 … 커버리지 빈 곳 없음 60000ms 안에 오지 않음', 'ST-T22 회차 키를 얻지 못하는 동안 … 행 0' 기대에 1. ④ payment `settlement-portone` J-T20 ② `check_result: 'MISMATCH'` 0행(CIFIX-3 계획 7.5). ⑤ web budgets(첫 JS `/` 175.8kB·결제 194.2kB·`/my/tickets` 240.2kB·파트너 LCP)·reflow 38·scanner-enroll WebKit 2(CIFIX-3 계획 7.2~7.4 그대로). ⑥ purchase `grpc-payment-checkout` H1·L8은 PR #80 purchase 82 통과·2 건너뜀으로 이번에는 나지 않음(흔들림 후보로 둠). 넘긴 까닭과 추정은 `docs/review/plans/CIFIX-3-2026-12-04.md` 7절.
 - CIFIX-3 정리: Docker 잠금 줄이 한 시간 넘게 차 있어(한 자리 모드, 줄 4번째) 통합 시험은 이 PC가 아니라 초안 PR CI(Linux)로만 봤다. 이 PC(Docker Desktop)에서 D-T34 새 도우미(컨테이너 주소 연결)가 도는지는 다음 Docker 차례에 한 번 본다.
+
+## F-01-11-outbox(2026-12-05, 시험 리뷰)
+
+- TR-01(낮음): `deploy/platform/observability/test/outbox.test.yaml`의 리더 시험은 2분만 봐서 `for: 0m` 구현도 동적 시험을 통과한다. `eval_time: 30s`의 빈 결과를 더한다.
+- TR-02(낮음): 같은 파일의 파티션 시험은 30초에만 확인해 `for: 30s` 구현도 통과한다. `eval_time: 0s` 또는 15초 firing 기대를 더한다.
+- TR-03(낮음): `tools/ci/alert-rules.test.mjs`가 `description`의 조건 문구(5초·1분·3일·0개·RB-39)를 직접 보지 않는다. 핵심 문구 assertion을 더한다.
