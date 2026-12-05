@@ -284,24 +284,26 @@ TTL toDateTime(ts) + INTERVAL 30 DAY;
 
 | 시험 이름 | 무엇을 보나 | 파일 |
 | --- | --- | --- |
-| `B-T13 ① 한 기기에서 10분 안 pid 6명이면 R1 후보 6건이고 같은 pid는 한 번만 센다` | 4명 무후보, 5명째 5건, 6명째 1건, 같은 pid 반복은 집합 수를 늘리지 않음, `evidenceCount` | `test/reassess-window.test.ts` |
-| `B-T13 ② R2 지문이 같은 pid 20명이면 후보 20건이고 지문이 다르면 나뉜다` | 19명 무후보, 20명째 20건, 다른 지문은 별도 키, `features` 없음은 R2 없음 | `test/reassess-window.test.ts` |
-| `B-T13 ③ 10분 경계는 599,999ms를 남기고 600,000ms를 지운다` | 가짜 시계, `ZREMRANGEBYSCORE` 경계, TTL 갱신 | `test/reassess-window.test.ts` |
-| `B-T19 ④ SEAT·PAYMENT 신호는 원시 표와 후보 수를 늘리지 않는다` | 화면 거르기, 원시 0행, 후보 0건, Redis 호출 0회 | `test/behavior-worker.test.ts` |
-| `ST-T13 후보 발행 전에 작업자를 죽이면 다시 읽어 후보 전체를 같은 eventKey로 다시 낸다` | `:over` 표시의 (partition, offset) 재읽기, 전체 집합, 같은 `windowStart`·`eventKey`, 발행 실패 뒤 재시도 | `test/reassess-window.test.ts` |
-| `F-04-21 ① eventKey는 회차·pid·패턴·10분 칸의 SHA-256 UUIDv8이고 다시 계산해도 같다` | 고정 벡터, 판 8·변형 10, 칸이 다르면 값이 다름 | `test/reassess-window.test.ts` |
-| `F-04-21 ② R2 지문은 정해진 순서·소수 넷째 자리이고 엔트로피·입력 분산이 모두 0이면 없다` | 지문 벡터, 반올림, `null`, 0/0 거르기 | `test/reassess-window.test.ts` |
-| `F-04-21 ③ 깨진 Avro·다른 레코드·필수 칸 없음은 원시 행과 후보를 만들지 않는다` | `decode` 결과 `rejected`, 싱크 미호출 | `test/behavior-worker.test.ts` |
-| `F-04-21 ④ 원시 행에는 journeyId가 없고 features는 계약 칸만 있다` | 행 매핑, `journeyId` 문자열 부재, `featuresJson` 키 집합 | `test/behavior-worker.test.ts` |
-| `F-04-21 ⑤ 후보 발행 실패는 같은 묶음을 다시 쓰고 같은 eventKey를 다시 낸다` | 발행기 1회 실패, 원시 같은 token 두 번, 후보 같은 eventKey | `test/behavior-worker.test.ts` |
-| `F-04-21 ⑥ 실패 로그에 pid·deviceRef·지문·features 원문이 없다` | Redis·ClickHouse·발행 실패 로그 스캔 | `test/behavior-worker.test.ts` |
-| `F-04-21 ⑦ trust_reassess_candidates_total{pattern}이 발행한 후보만 센다` | Prometheus Registry scrape, 실패 묶음 미집계 | `test/behavior-worker.test.ts` |
-| `F-04-21 ⑧ 작업자는 tr:ra: 밖의 Redis 키를 만들지 않는다` | 기록형 Redis, 모든 키 접두사·해시 태그 | `test/reassess-window.test.ts` |
-| `F-04-21 ⑨ TrustCandidate 계약(Zod·Avro)을 그대로 채운다` | 생성 Zod parse, 고정 스키마 ID로 Avro 왕복, 필수 칸·열거 | `test/candidate-contract.test.ts` |
-| `F-04-21 ⑩ DDL은 journeyId 열이 없고 ORDER BY·PARTITION·30일 TTL·쓰기 권한을 지킨다` | SQL 글 정적 검사, `0002`의 INSERT grant만 | `test/clickhouse-ddl.test.ts` |
+| `B-T13 ① [ASVS v5.0.0-2.4.1] 한 기기에서 10분 안 pid 6명이면 R1 후보 6건이고 같은 pid는 한 번만 센다` | 4명 무후보, 5명째 5건, 6명째 1건, 같은 pid 반복은 집합 수를 늘리지 않음, `evidenceCount` | `test/reassess-window.test.ts` |
+| `B-T13 ② [ASVS v5.0.0-2.4.1] R2 지문이 같은 pid 20명이면 후보 20건이고 지문이 다르면 나뉜다` | 19명 무후보, 20명째 20건, 다른 지문은 별도 키, `features` 없음은 R2 없음 | `test/reassess-window.test.ts` |
+| `B-T13 ③ [ASVS v5.0.0-2.4.1] 10분 경계는 599,999ms를 남기고 600,000ms를 지운다` | 가짜 시계, `ZREMRANGEBYSCORE` 경계, TTL 갱신 | `test/reassess-window.test.ts` |
+| `B-T19 ④ [ASVS v5.0.0-2.4.1] [ASVS v5.0.0-16.3.3] SEAT·PAYMENT 신호는 원시 표와 후보 수를 늘리지 않는다` | 화면 거르기, 원시 0행, 후보 0건, Redis 호출 0회 | `test/behavior-worker.test.ts` |
+| `ST-T13 [ASVS v5.0.0-2.4.1] 후보 발행 전에 작업자를 죽이면 다시 읽어 후보 전체를 같은 eventKey로 다시 낸다` | `:over` 표시의 (partition, offset) 재읽기, 전체 집합, 같은 `windowStart`·`eventKey`, 발행 실패 뒤 재시도 | `test/reassess-window.test.ts` |
+| `F-04-21 ① [ASVS v5.0.0-2.4.1] eventKey는 회차·pid·패턴·10분 칸의 SHA-256 UUIDv8이고 다시 계산해도 같다` | 고정 벡터, 판 8·변형 10, 칸이 다르면 값이 다름 | `test/reassess-window.test.ts` |
+| `F-04-21 ② [ASVS v5.0.0-2.4.1] R2 지문은 정해진 순서·소수 넷째 자리이고 엔트로피·입력 분산이 모두 0이면 없다` | 지문 고정 벡터 `e5199569…`(정본 문자열 SHA-256), 반올림, `null`, 0/0 거르기 | `test/reassess-window.test.ts` |
+| `F-04-21 ③ [ASVS v5.0.0-16.3.3] 깨진 Avro·다른 레코드·필수 칸 없음은 원시 행과 후보를 만들지 않는다` | `decode` 결과 `rejected`, 싱크 미호출 | `test/behavior-worker.test.ts` |
+| `F-04-21 ④ [ASVS v5.0.0-16.3.3] 원시 행에는 journeyId가 없고 features는 계약 칸만 있다` | 행 매핑, `journeyId` 문자열 부재, `featuresJson` 키 집합 | `test/behavior-worker.test.ts` |
+| `F-04-21 ⑤ [ASVS v5.0.0-16.3.4] 후보 발행 실패는 같은 묶음을 다시 쓰고 같은 eventKey를 다시 낸다` | 발행기 1회 실패, 원시 같은 token 두 번, 후보 같은 eventKey | `test/behavior-worker.test.ts` |
+| `F-04-21 ⑥ [ASVS v5.0.0-16.3.3] [ASVS v5.0.0-16.3.4] 실패 로그에 pid·deviceRef·지문·features 원문이 없다` | Redis·ClickHouse·발행 실패 로그 스캔, `Error.message`·둘째 인자·중첩 문자열 | `test/behavior-worker.test.ts` |
+| `F-04-21 ⑦ [ASVS v5.0.0-16.3.4] trust_reassess_candidates_total{pattern}이 발행한 후보만 센다` | Prometheus Registry scrape, 실패 묶음 미집계 | `test/behavior-worker.test.ts` |
+| `F-04-21 ⑧ [ASVS v5.0.0-2.4.1] 작업자는 tr:ra: 밖의 Redis 키를 만들지 않는다` | 기록형 Redis, 모든 키 접두사·해시 태그 | `test/reassess-window.test.ts` |
+| `F-04-21 ⑨ [ASVS v5.0.0-2.4.1] TrustCandidate 계약(Zod·Avro)을 그대로 채운다` | 생성 Zod parse, 고정 스키마 ID로 Avro 왕복, 필수 칸·열거 | `test/candidate-contract.test.ts` |
+| `F-04-21 ⑩ [ASVS v5.0.0-16.3.3] DDL은 journeyId 열이 없고 ORDER BY·PARTITION·30일 TTL·쓰기 권한을 지킨다` | SQL 글 정적 검사, `0002`의 INSERT grant만 | `test/clickhouse-ddl.test.ts` |
+| `F-04-21 ⑪ 설정: ClickHouse·Redis 주소가 없으면 시작하지 않는다` | fail-closed 설정, 기본값과 필수 환경 값 | `test/behavior-worker.test.ts` |
+| `F-04-21 ⑫ 작업자 상수: 그룹·묶음·시작 위치가 정본과 같다` | `peaket.trust-reassess.<환경>`, 10,000건/1초, LATEST | `test/behavior-worker.test.ts` |
 
 - **메모리 창**은 Redis Lua와 같은 의미를 구현한다: 정렬 집합, 10분 경계, 문턱, `:over`, 같은 위치 재읽기. 단위 시험은 메모리 창·기록형 싱크·기록형 발행기·가짜 시계만 쓴다. 인테이크·서비스 조립·계약 검사는 진짜를 쓴다.
-- **정적 검사**: `services/trust-reassess/src`가 `journeyId`를 원시 행에 넣지 않는지, `tr:ra:` 밖의 키를 만들지 않는지, 로그에 금지 칸이 없는지. `docs/security/asvs/bot-defense.md`의 2.4.1·16.3.3·16.3.4 태그를 시험 주석에 단다.
+- **정적 검사**: `services/trust-reassess/src`가 `journeyId`를 원시 행에 넣지 않는지, `tr:ra:` 밖의 키를 만들지 않는지, 로그에 금지 칸이 없는지. `docs/security/asvs/bot-defense.md`의 2.4.1·16.3.3·16.3.4 태그를 시험 **이름**에 단다(`tools/ci/asvs-report.mjs`가 이름의 태그로 실행 결과를 모은다).
 - **금지**: 고정 대기(`sleep`)로 순서를 맞추지 않는다. 내부 업무 로직을 모킹하지 않는다. 스냅숏만 보는 단언을 두지 않는다(`docs/architecture.md` §8.6, `peaket-test-antipatterns`).
 
 ### 6.2 계약·SQL 정적
@@ -314,11 +316,12 @@ TTL toDateTime(ts) + INTERVAL 30 DAY;
 
 | 시험 이름 | 무엇을 보나 | 필요한 것 |
 | --- | --- | --- |
-| `B-T13 실제 Kafka·Valkey·ClickHouse에서 R1 후보 6건과 원시 6행` | 실제 Avro `BehaviorSignal` 6건, 후보 토픽 6건, `trust.behavior_raw` 6행, `journeyId` 열 없음, 같은 `eventKey` 재발행 | Kafka 3.9.2, Valkey, ClickHouse 24.12 |
-| `B-T19 ④ 실제 Kafka에서 SEAT·PAYMENT는 원시 0행·후보 0건` | screen `SEAT`·`PAYMENT`를 섞어 보내고 표·토픽이 비어 있음 | Kafka, Valkey, ClickHouse |
-| `ST-T13 실제 Kafka·Valkey에서 후보 발행 전에 멈추면 다시 읽어 같은 eventKey 전체를 다시 낸다` | 발행기를 한 번 실패하게 하고 `stop()`한 뒤 새 작업자로 같은 그룹을 이어 읽음, 후보 6건의 `eventKey`가 첫 실행과 같음 | Kafka, Valkey, ClickHouse |
+| `B-T13 [ASVS v5.0.0-2.4.1] 실제 Kafka·Valkey·ClickHouse에서 R1 후보 6건과 원시 6행` | 실제 Avro `BehaviorSignal` 6건, 후보 토픽 6건, `trust.behavior_raw` 6행, `journeyId` 열 없음, 같은 `eventKey` 재발행 | Kafka 3.9.2, Valkey, ClickHouse 24.12 |
+| `B-T19 ④ [ASVS v5.0.0-2.4.1] [ASVS v5.0.0-16.3.3] 실제 Kafka에서 SEAT·PAYMENT는 원시 0행·후보 0건` | screen `SEAT`·`PAYMENT`를 섞어 보내고 표·토픽이 비어 있음 | Kafka, Valkey, ClickHouse |
+| `ST-T13 [ASVS v5.0.0-2.4.1] 실제 Kafka·Valkey에서 후보 발행 전에 멈추면 다시 읽어 같은 eventKey 전체를 다시 낸다` | 발행 시도를 본 뒤 `stop()`하고 새 작업자로 같은 그룹을 이어 읽음, 후보 6건의 `eventKey`가 첫 실행과 같음 | Kafka, Valkey, ClickHouse |
+| `F-04-21 ⑩ [ASVS v5.0.0-16.3.3] 통합: trust_raw_writer는 INSERT만 되고 SELECT는 거절된다` | `0002` 적용 뒤 `system.grants` 확인, writer INSERT 성공·SELECT 거절 | Kafka, Valkey, ClickHouse |
 
-- 통합 시험은 `services/*/test-int`처럼 컨테이너를 직접 띄우고, 작업자는 빌드한 `dist/main.js`를 자식 프로세스로 띄운다. ST-T13은 `startTrustReassess`에 발행기를 바꿔 끼워 "발행 전 정지"를 결정적으로 만든다(시험 전용 환경 값·프로덕션 분기를 두지 않는다).
+- 통합 시험은 `services/*/test-int`처럼 컨테이너를 직접 띄우고, 작업자는 같은 프로세스에서 `startTrustReassess`로 띄운다(빌드한 `dist/main.js` 자식 프로세스·SIGTERM 배수는 다음 Docker 게이트). ST-T13은 `startTrustReassess`에 발행기를 바꿔 끼워 "발행 전 정지"를 결정적으로 만든다(시험 전용 환경 값·프로덕션 분기를 두지 않는다).
 - 통합 시험의 ClickHouse 조립은 `trust_raw_writer`를 시험용 비밀번호로 만들고 `0002`를 적용한 뒤, 그 사용자로 INSERT가 되고 SELECT는 거절되는지 함께 본다.
 - Docker 잠금을 잡은 뒤 새 시험만이 아니라 `services/trust-reassess`의 기존 통합 시험을 전부 돌린다(`docs/architecture.md` §8.6 8). 이 계획 커밋에서는 Docker·kind를 돌리지 않는다.
 
@@ -337,7 +340,7 @@ TTL toDateTime(ts) + INTERVAL 30 DAY;
 
 ## 7. ASVS·개인정보·운영 확인
 
-- **ASVS**: 새 행은 필요 없다. `docs/security/asvs/bot-defense.md`의 2.4.1(봇 대응·행동 신호), 16.3.3(개인정보 처리 기록), 16.3.4(자동화된 결정의 남용 방지)가 이미 `trust-reassess`의 원시 적재·후보·10분 상태를 대상으로 잡고 있다. 시험 주석에 태그를 달고, `테스트 결과` 칸은 기록 단계에서 `tools/ci/asvs-report.mjs`로 대조한 뒤 바꾼다.
+- **ASVS**: 새 행은 필요 없다. `docs/security/asvs/bot-defense.md`의 2.4.1(봇 대응·행동 신호), 16.3.3(개인정보 처리 기록), 16.3.4(자동화된 결정의 남용 방지)가 이미 `trust-reassess`의 원시 적재·후보·10분 상태를 대상으로 잡고 있다. 시험 **이름**에 태그를 달고, `테스트 결과` 칸은 기록 단계에서 `tools/ci/asvs-report.mjs`로 대조한 뒤 바꾼다.
 - **개인정보**: `trust.behavior_raw`는 30일 TTL이고 `journeyId`를 싣지 않는다. `deviceRef`·`pid`는 후보·원시 표에만 있고 로그에는 없다. `features` 원문은 로그에 남기지 않는다. 후보 계약에는 행동 요약값 원문·기기 가명이 없다(asyncapi 설명 그대로).
 - **운영 확인**: 새 행은 필요 없다. `docs/streaming.md` §9의 "재평가가 사람을 한꺼번에 격리하지 않음" 행이 `trust_reassess_candidates_total{pattern}`·`trust_reassess_isolations_total{mode}`를 이름으로 부른다. 이번 슬라이스는 앞의 지표만 내고, 뒤의 지표·격리 상한 SEV3는 다음 슬라이스다. 경보는 만들지 않는다.
 - **§8.7 실패 목록**: 구현 전에 정본에 먼저 적는다. 이번 슬라이스의 경합은 Redis `:over` 재읽기·ClickHouse 묶음 중복·Kafka 후보 재발행, 외부 호출은 Redis·ClickHouse·Kafka, 자원 한도는 10분 피드백 메모리(약 100MB [추정])·ClickHouse 삽입이다. 계획 커밋에서는 다른 문서를 고치지 않는다.
@@ -374,6 +377,7 @@ TTL toDateTime(ts) + INTERVAL 30 DAY;
   - `platform`: 895개 가운데 3개 실패·892개 통과. `test/grpc-server.test.ts`·`test/metric-rules.test.ts`의 5초 시간 초과이고, 두 파일만 따로 돌리면 17/17 통과한다.
   - `api-client`: **119/119 통과**. `contracts gen:check`: 생성물이 계약과 같다.
 - **Docker 통합**: `test-int/reassess.int.test.ts`는 작성만 했고 이 커밋에서는 실행하지 않았다(Kafka 3.9.2·Valkey 8.1·ClickHouse 24.12 필요, Docker 게이트).
+- **RV-01~07 반영 뒤 재실행**: 같은 명령으로 **17개 가운데 16개 실패·1개 통과** 그대로다. 실패는 모두 같은 모듈·DDL 부재다. RV-01(지문 고정 벡터)·RV-02(offer 4회)·RV-04(로그 재귀 스캔)는 시험 자체의 버그를 고친 것이고, RV-06·RV-07은 Docker 게이트 전 통합 시험 조립을 고친 것이다.
 
 ## 리뷰
 
@@ -413,7 +417,7 @@ TTL toDateTime(ts) + INTERVAL 30 DAY;
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | opencode-f0421-trust-plan | deepseek-v4.1-flash | 2026-12-06T01:10+09:00 | 2026-12-06T02:20+09:00 |
-| test | opencode-f0421-trust-test | deepseek-v4.1-flash | 2026-12-06T01:55+09:00 | 2026-12-06T02:30+09:00 |
+| test | opencode-f0421-trust-test | deepseek-v4.1-flash | 2026-12-06T01:55+09:00 | 2026-12-06T03:05+09:00 |
 | review | opencode-f0421-trust-review | deepseek-v4.1-flash | 2026-12-06T02:31+09:00 | 2026-12-06T02:50+09:00 |
 | impl | opencode-f0421-trust-impl | deepseek-v4.1-flash | 2026-12-06T13:00+09:00 | 2026-12-07T18:00+09:00 |
 

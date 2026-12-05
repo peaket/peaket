@@ -44,6 +44,16 @@ let encoder: ReturnType<typeof createAvroEncoder>;
 let candidateReader: ReturnType<typeof createAvroReader>;
 let registry: PlatformMetrics['registry'];
 
+/** 주석 줄을 지우고 문장 단위로 나눈다(analytics/0001의 ${...} 치환 뒤 실행). */
+const sqlStatements = (sql: string): string[] =>
+  sql
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('--'))
+    .join('\n')
+    .split(/;\s*(?:\n|$)/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
 const signal = (o: Record<string, unknown> = {}) => ({
   pid: 'pid-1',
   eventId: randomUUID(),
@@ -147,10 +157,16 @@ beforeAll(async () => {
   await kafka.createTopic(BEHAVIOR_TOPIC, 1);
   await kafka.createTopic(CANDIDATE_TOPIC, 1);
 
-  // analytics/0001이 trust DB·trust_raw_writer를 만들고, trust/0001·0002가 표·표 단위 INSERT를 준다.
+  // 적용 차례: analytics/0001(trust DB·trust_raw_writer) → trust/0001(표) → trust/0002(표 단위 INSERT).
   const users = readFileSync(`${ROOT}data/clickhouse/analytics/0001_users.sql`, 'utf8').replace(/\$\{[A-Z_]+\}/g, WRITER_PASSWORD);
-  for (const stmt of users.split(/;\s*(?:\n|$)/).map((s) => s.trim()).filter(Boolean)) await ch.query(stmt);
+  for (const stmt of sqlStatements(users)) await ch.query(stmt);
   await migrateTrust((sql) => ch.query(sql), `${ROOT}data/clickhouse/trust`, 'single');
+  // migrateTrust가 0002까지 적용하더라도, 계획 §4.2의 '사용자 생성 뒤 0002'를 시험 조립에서 명시적으로 다시 적용한다.
+  for (const stmt of sqlStatements(readFileSync(`${ROOT}data/clickhouse/trust/0002_trust_raw_grants.sql`, 'utf8'))) await ch.query(stmt);
+  const applied = await ch.rows<{ access_type: string; database: string; table: string }>(
+    "SELECT access_type, database, `table` FROM system.grants WHERE user_name = 'trust_raw_writer' AND database = 'trust'",
+  );
+  expect(applied.some((g) => g.access_type.includes('INSERT') && g.table === 'behavior_raw'), '0002 표 단위 INSERT grant가 적용돼야 한다').toBe(true);
 
   admin = new ClickHouseHttp({ baseUrl: ch.url, user: CH_USER, password: CH_PASSWORD });
   writer = new ClickHouseHttp({ baseUrl: ch.url, user: 'trust_raw_writer', password: WRITER_PASSWORD });
@@ -174,7 +190,7 @@ afterAll(async () => {
 });
 
 describe('F-04-21-trust 실제 Kafka·Valkey·ClickHouse', () => {
-  test('B-T13 실제 Kafka·Valkey·ClickHouse에서 R1 후보 6건과 원시 6행', async () => {
+  test('B-T13 [ASVS v5.0.0-2.4.1] 실제 Kafka·Valkey·ClickHouse에서 R1 후보 6건과 원시 6행', async () => {
     const eventId = randomUUID();
     const publisher = new KafkaCandidatePublisher({ producer, encoder: createAvroEncoder({ schemaIds: localSchemaIds, schemas: avroSchemas, produces: [{ topic: CANDIDATE_TOPIC, record: CANDIDATE }] }), topic: CANDIDATE_TOPIC });
     const run = start(`b13-${randomUUID().slice(0, 8)}`, publisher);
@@ -195,7 +211,7 @@ describe('F-04-21-trust 실제 Kafka·Valkey·ClickHouse', () => {
     }
   }, 120_000);
 
-  test('B-T19 ④ 실제 Kafka에서 SEAT·PAYMENT는 원시 0행·후보 0건', async () => {
+  test('B-T19 ④ [ASVS v5.0.0-2.4.1] [ASVS v5.0.0-16.3.3] 실제 Kafka에서 SEAT·PAYMENT는 원시 0행·후보 0건', async () => {
     const eventId = randomUUID();
     const publisher = new KafkaCandidatePublisher({ producer, encoder: createAvroEncoder({ schemaIds: localSchemaIds, schemas: avroSchemas, produces: [{ topic: CANDIDATE_TOPIC, record: CANDIDATE }] }), topic: CANDIDATE_TOPIC });
     const run = start(`b19-${randomUUID().slice(0, 8)}`, publisher);
@@ -215,7 +231,7 @@ describe('F-04-21-trust 실제 Kafka·Valkey·ClickHouse', () => {
     }
   }, 120_000);
 
-  test('ST-T13 실제 Kafka·Valkey에서 후보 발행 전에 멈추면 다시 읽어 같은 eventKey 전체를 다시 낸다', async () => {
+  test('ST-T13 [ASVS v5.0.0-2.4.1] 실제 Kafka·Valkey에서 후보 발행 전에 멈추면 다시 읽어 같은 eventKey 전체를 다시 낸다', async () => {
     const eventId = randomUUID();
     const env = `st13-${randomUUID().slice(0, 8)}`;
     const failing = {
@@ -234,8 +250,10 @@ describe('F-04-21-trust 실제 Kafka·Valkey·ClickHouse', () => {
     await until(async () => (await kafka.groupOffsets(`peaket.trust-reassess.${env}`, BEHAVIOR_TOPIC)).get(0)! >= 1, '워밋업 커밋');
     await send(Array.from({ length: 5 }, (_, i) => signal({ eventId, pid: `pid-${i + 1}`, deviceRef: 'dev-st13' })));
     await until(async () => (await rawCount(eventId)) === 6, '원시 6행');
+    // 원시 INSERT만으로는 publish 시도를 증명하지 못한다. 발행기가 첫 호출(5건)을 기록한 뒤에 멈춘다.
+    await until(async () => failing.calls.some((call) => call.length >= 5), '후보 5건 발행 시도');
     await first.stop();
-    const firstSeeds = failing.calls[0] ?? [];
+    const firstSeeds = failing.calls.find((call) => call.length >= 5) ?? [];
     expect(firstSeeds.length).toBeGreaterThanOrEqual(5);
 
     failing.fail = false;
@@ -257,7 +275,27 @@ describe('F-04-21-trust 실제 Kafka·Valkey·ClickHouse', () => {
     }
   }, 180_000);
 
-  test('trust_raw_writer는 INSERT만 되고 SELECT는 거절된다', async () => {
+  test('F-04-21 ⑩ [ASVS v5.0.0-16.3.3] 통합: trust_raw_writer는 INSERT만 되고 SELECT는 거절된다', async () => {
+    // 0002 표 단위 INSERT grant를 실제로 행 하나를 넣어 확인한다.
+    const eventId = randomUUID();
+    const row = {
+      event_id: eventId,
+      event_key: randomUUID(),
+      pid: 'p-grant',
+      device_ref: 'dev-grant',
+      ref_missing: false,
+      screen: 'LOBBY',
+      net_class: 'HOSTING',
+      asn: 64500,
+      features_json: '{}',
+      ts: '2026-11-23 01:00:00.000',
+      received_at: '2026-11-23 01:00:00.000',
+      kafka_partition: 0,
+      kafka_offset: '0',
+    };
+    await writer.exec('INSERT INTO trust.behavior_raw FORMAT JSONEachRow', {}, `${JSON.stringify(row)}\n`);
+    const inserted = await admin.rows<{ c: string }>('SELECT count() c FROM trust.behavior_raw WHERE event_id = {eventId:String}', { eventId });
+    expect(Number(inserted[0]!.c)).toBe(1);
     await expect(writer.exec('SELECT count() FROM trust.behavior_raw')).rejects.toThrow();
   });
 });

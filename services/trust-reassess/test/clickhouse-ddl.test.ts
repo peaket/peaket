@@ -16,7 +16,7 @@ const withoutComments = (sql: string) =>
     .join('\n');
 
 describe('F-04-21-trust ClickHouse DDL', () => {
-  test('F-04-21 ⑩ DDL은 journeyId 열이 없고 ORDER BY·PARTITION·30일 TTL·쓰기 권한을 지킨다', () => {
+  test('F-04-21 ⑩ [ASVS v5.0.0-16.3.3] DDL은 journeyId 열이 없고 ORDER BY·PARTITION·30일 TTL·쓰기 권한을 지킨다', () => {
     const table = `${TRUST}/0001_behavior_raw.sql`;
     const grants = `${TRUST}/0002_trust_raw_grants.sql`;
     const readme = `${TRUST}/README.md`;
