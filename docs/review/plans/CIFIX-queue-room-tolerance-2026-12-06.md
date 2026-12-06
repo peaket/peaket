@@ -47,7 +47,7 @@
 | --- | --- | --- | --- | --- |
 | plan | opencode-cifix-queue-room-plan | deepseek-v4.1-flash | 2026-12-06T22:20+09:00 | 2026-12-06T22:30+09:00 |
 | test | opencode-cifix-queue-room-test | deepseek-v4.1-flash | 2026-12-06T22:30+09:00 | 2026-12-06T22:40+09:00 |
-| review | opencode-cifix-queue-room-review | deepseek-v4.1-flash | 2026-12-06T22:40+09:00 | 2026-12-06T22:50+09:00 |
+| review | opencode-cifix-queue-room-review | deepseek-v4.1-flash | 2026-12-06T21:29+09:00 | 2026-12-06T21:39+09:00 |
 
 ## 7. 실패 확인
 
@@ -57,4 +57,13 @@
 
 ## 8. 리뷰
 
-(시험 리뷰 담당이 채운다.)
+**시험 리뷰(2026-12-06T21:39+09:00, `opencode-cifix-queue-room-review`, `Review-Of: test`, 모델 deepseek-v4.1-flash)**: 시험 커밋 `8ffdba406`을 `origin/develop` `485e226e3`에 견주어 읽었다. 바뀐 파일은 이 계획과 `tools/web-checks/queue-room/t0.spec.mjs` 두 개뿐이다. 시험 파일의 바뀐 줄은 FE-T4의 상한 두 곳(`800` → `1_500`, 194·196행)과 그 위 주석 한 줄(191행)이다. 하한 `-100`(193행), `fixedLobbyToken`의 지연 계산(163~169행), 같은 시험의 다른 단언, 제품 코드·워크플로는 그대로다.
+
+- **허용치의 의미**: 시험은 `spreadSec = 60`을 넣고, 이 시험이 고르는 토큰 `lt-fe-t4-2`의 지연은 10,966ms다(계산으로 확인). 상한 1,500ms는 60초 창의 2.5%, 기대 지연의 13.7%다. 하한 -100ms가 너무 이른 수신을 계속 막고, 1,500ms는 지연을 쓰지 않거나 다른 해시·다른 창으로 계산한 경우(수 초~수십 초 차이)를 잡는다. 같은 토큰 두 탭의 차이도 1,500ms로 묶어 고정 지연이 탭마다 달라지는 회귀를 잡는다. CI #111의 850ms를 받아들이면서 시험을 항진명제로 만들지 않는다.
+- **정본 경로**: 옛 `docs/features/` 아래 `waiting-room.md` 경로는 저장소에 없다(`git ls-files`·`Test-Path`로 확인). 바꾼 `docs/frontend.md` §5.17 FE-T4(시험 표, 1649행)와 `docs/features/queue-admission.md` §2 '셔플 결과 받기(ADR-0058)'(39행 절, 81행 항목)는 실제로 있다. 60초는 시험이 넣는 `spreadSec` 값이다.
+- **CI 첫 확인**: 계획 §7과 시험 커밋 본문이 로컬에서 타이밍 시험을 돌리지 않았고 CI `web / queue-room`이 첫 확인이라고 적는다. 이 리뷰도 Playwright를 돌리지 않았다(브라우저 타이밍 시험은 운영 빌드와 세 엔진이 필요하다). 통과를 미리 주장하지 않는다.
+- **게이트**: `node --check tools/web-checks/queue-room/t0.spec.mjs` 통과, `git diff --check origin/develop..HEAD` 통과, `python -I -X utf8 tools/doc-check/check_all.py` 오류 0·경고 13(기존). `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`는 이 리뷰 커밋 전이라 `[차례]`·`[구성]` review 없음 2건으로 실패했고(계획대로), 리뷰 커밋 뒤 같은 명령이 통과해야 한다.
+
+지적: 없음.
+
+**판정: 통과 — 시험 고정(지적 0).**
