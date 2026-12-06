@@ -68,9 +68,10 @@ test.afterAll(async () => {
 });
 
 for (const page of lighthousePages(HOST)) {
-  test(`§5.8 Lighthouse ${page.name}: 가운데 값의 LCP·CLS·총 차단 시간이 한도 안이다`, async () => {
-    // 파트너 라이브 홈(/events)은 partner-api 대역이 있어야 게시판을 그린다(소유자 결정 H-4). 대역은 이 탭에만 붙는다
-    const partner = page.row === '파트너 콘솔';
+  // 파트너 라이브 홈(/events)은 partner-api 대역이 있어야 게시판을 그린다(소유자 결정 H-4). 대역은 이 탭에만 붙는다
+  const partner = page.row === '파트너 콘솔';
+  const title = `${partner ? 'CIFIX-WB ⑤ F-07-12 ' : ''}§5.8 Lighthouse ${page.name}: 가운데 값의 LCP·CLS·총 차단 시간이 한도 안이다`;
+  test(title, async () => {
     const runs = [];
     for (let i = 0; i < RUNS; i++) {
       const seeded = page.sessionStorage || partner ? await tabWithSessionStorage(page.sessionStorage) : null;
