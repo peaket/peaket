@@ -3,17 +3,28 @@
 //       docs/review/plans/GAT-252-cs.md §6 N-T29 ⑭·⑳-c·⑳-d.
 // Docker가 필요하다. 이 묶음(시험 담당)에서는 작성만 하고 돌리지 않는다.
 import { randomUUID } from 'node:crypto';
-import { createDatabase, ensureMonthlyPartitions, systemClock, type Database } from '@peaket/platform';
+import { createDatabase, ensureMonthlyPartitions, fakeClock, systemClock, type Database } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
 import { CORE_MAINTENANCE_TASK_NAMES, coreMaintenanceTasks } from '../src/maintenance-tasks.js';
 import {
   DrizzleFanNotifyStore,
+  FanNotificationWorker,
+  FakeMailTransport,
+  FakePushTransport,
+  FakeSmsTransport,
+  MailTransportError,
+  MemoryRecipientDirectory,
   notifyCsCaseEventKey,
+  type BookingNoticeCatalog,
+  type BookingNoticeView,
   type NotificationDeliveryRecord,
   type NotificationJob,
+  type NotifyCsCaseInput,
   type NotifyCsCaseJob,
+  type NotifyCsCaseSink,
+  type Recipient,
 } from '../src/modules/notify/index.js';
 import { startPostgres, type PostgresContainer } from './postgres.js';
 import { loginFor } from './roles.js';
@@ -26,13 +37,40 @@ let notify: Database;
 let notify2: Database;
 let maintenance: Database;
 
-const jobOf = (o: { dedupKey?: string; resendOf?: string; at?: Date } = {}): NotificationJob => {
+const NOTICE: BookingNoticeView = {
+  bookingNo: '2026122400001',
+  status: 'CONFIRMED',
+  noticeAllowed: true,
+  phoneE164: '+821012345678',
+  eventId: '0190f3a1-7c2e-7c00-8000-0000000000c9',
+  tierIds: ['R'],
+  amount: 100_000,
+  items: [{ tierId: 'R', count: 1 }],
+};
+
+const CATALOG: BookingNoticeCatalog = {
+  productionName: '겨울 콘서트',
+  venueName: '피켓홀',
+  eventStartsAt: '2026-12-24T19:30:00+09:00',
+  tierNames: { R: 'R석' },
+  seller: {
+    legalName: '(주)겨울공연',
+    representative: '김대표',
+    address: '서울특별시 중구 세종대로 1',
+    phone: '02-1234-5678',
+    email: 'seller@example.test',
+    businessRegNo: '123-45-67890',
+  },
+};
+
+const jobOf = (o: { dedupKey?: string; resendOf?: string; at?: Date; accountId?: string } = {}): NotificationJob => {
   const at = o.at ?? NOW;
+  const accountId = o.accountId ?? randomUUID();
   return {
-    dedupKey: o.dedupKey ?? `BOOKING_CONFIRMED:${randomUUID()}:CONFIRMED:${randomUUID()}:EMAIL`,
+    dedupKey: o.dedupKey ?? `BOOKING_CONFIRMED:${randomUUID()}:CONFIRMED:${accountId}:EMAIL`,
     kind: 'BOOKING_CONFIRMED',
     targetId: randomUUID(),
-    accountId: randomUUID(),
+    accountId,
     channel: 'EMAIL',
     requestedChannel: 'EMAIL',
     vars: { productionName: '겨울 콘서트', eventStartsAt: '2026-12-24T10:30:00.000Z', venueName: '피켓홀', seatSummary: 'R석 1매', amount: 100_000, bookingNoLast4: '0001' },
@@ -81,6 +119,8 @@ const csCaseOf = (deliveryId: string, o: { at?: Date; status?: NotifyCsCaseJob['
     completedAt: o.completedAt ?? null,
   };
 };
+
+type FinishRecord = { job: NotificationJob; delivery: NotificationDeliveryRecord; csCase?: NotifyCsCaseJob };
 
 const query = async <T extends Record<string, unknown> = Record<string, unknown>>(text: string, values: unknown[] = []): Promise<T[]> => {
   const r = await admin.pool.query(text, values);
@@ -224,25 +264,105 @@ describe('F-06-9 GAT-252-cs CS 건 대기열(실제 PostgreSQL)', () => {
       app_delete: false,
     });
 
-    // 정상 finishJob: 원장 1행·작업 삭제·대기열 1행
+    // RV-01: 정상 경로는 워커 processDue가 실제 finishJob을 타서 원장 1행·작업 삭제·대기열 1행을 남긴다
     const store = new DrizzleFanNotifyStore(notify);
-    const job = jobOf({ at: NOW });
+    const accountId = randomUUID();
+    const job = jobOf({ at: NOW, accountId });
     await store.enqueue(job, NOW);
-    const delivery = deliveryOf(job);
-    const csCase = csCaseOf(delivery.deliveryId!, { at: NOW });
-    await store.finishJob({ job, delivery, csCase });
-    expect(await store.findDelivery(job.dedupKey)).toMatchObject({ deliveryId: delivery.deliveryId, status: 'DEAD' });
+    const recipients = new MemoryRecipientDirectory();
+    recipients.rows.set(accountId, { accountId, status: 'ACTIVE', verified: true, locale: 'ko', email: 'fan@example.test' } satisfies Recipient);
+    const mail = new FakeMailTransport();
+    mail.fail.push(new MailTransportError('PERMANENT', 'smtp-permanent'));
+    const opened: NotifyCsCaseInput[] = [];
+    const sink: NotifyCsCaseSink = { async open(input) { opened.push(input); } };
+    const worker = new FanNotificationWorker({
+      store,
+      mail,
+      sms: new FakeSmsTransport(),
+      push: new FakePushTransport(),
+      recipients,
+      clock: fakeClock({ now: NOW.getTime() }),
+      optOutKey: Buffer.alloc(32, 1).toString('base64url'),
+      noticeReader: {
+        async get() {
+          return NOTICE;
+        },
+        async getPhone() {
+          return '+821012345678';
+        },
+      },
+      catalog: {
+        async getBookingNotice() {
+          return CATALOG;
+        },
+      },
+      csCases: sink,
+      log: () => undefined,
+    });
+    expect(await worker.processDue(new Date(NOW.getTime() + 1_000))).toMatchObject({ attempted: 1, dead: 1 });
+    const delivery = (await store.findDelivery(job.dedupKey))!;
+    expect(delivery).toMatchObject({ status: 'DEAD', kind: 'BOOKING_CONFIRMED', channel: 'EMAIL' });
     expect(await store.findJob(job.dedupKey)).toBeUndefined();
-    const queueRows = await query(`select event_key, delivery_id, status, attempts from notification_cs_case_job where event_key = $1`, [csCase.eventKey]);
-    expect(queueRows).toEqual([{ event_key: csCase.eventKey, delivery_id: delivery.deliveryId, status: 'PENDING', attempts: 0 }]);
+    const eventKey = notifyCsCaseEventKey(delivery.deliveryId!);
+    const queueRows = await query(`select event_key, delivery_id, status, attempts from notification_cs_case_job where event_key = $1`, [eventKey]);
+    expect(queueRows).toEqual([{ event_key: eventKey, delivery_id: delivery.deliveryId, status: 'PENDING', attempts: 0 }]);
 
-    // CHECK 실패(201자 event_key): 원장·작업 삭제도 함께 롤백되고 작업이 남아 다음 바퀴에 다시 집힌다
-    const failingJob = jobOf({ at: NOW });
-    await store.enqueue(failingJob, NOW);
-    const failingDelivery = deliveryOf(failingJob);
+    // 같은 워커의 다음 바퀴가 대기열 행을 집어 ops를 한 번 연다
+    expect(await worker.processDue(new Date(NOW.getTime() + 2_000))).toMatchObject({ attempted: 0 });
+    expect(opened).toHaveLength(1);
+    expect(opened[0]).toMatchObject({ deliveryId: delivery.deliveryId, reason: 'DEAD' });
+    const doneRows = await query(`select status, attempts from notification_cs_case_job where event_key = $1`, [eventKey]);
+    expect(doneRows).toEqual([{ status: 'DONE', attempts: 1 }]);
+
+    // CHECK 실패(201자 event_key)도 워커 processDue 경로로 만든다: 원장·작업 삭제가 함께 롤백되고 작업이 남아 다음 바퀴에 다시 집힌다.
+    // 이 시험만 finishJob의 eventKey를 일부러 201자로 바꾸는 프록시를 쓴다(실제 워커가 부르는 경로는 그대로다).
     const tooLong = 'x'.repeat(201);
-    await expect(store.finishJob({ job: failingJob, delivery: failingDelivery, csCase: csCaseOf(failingDelivery.deliveryId!, { at: NOW, eventKey: tooLong }) })).rejects.toThrow();
-    expect(await store.findJob(failingJob.dedupKey)).toMatchObject({ dedupKey: failingJob.dedupKey, status: 'PENDING' });
+    const corrupting = new Proxy(store, {
+      get(target, prop) {
+        if (prop === 'finishJob') {
+          return async (record: FinishRecord) => {
+            const finish = (target as unknown as { finishJob(r: FinishRecord): Promise<void> }).finishJob;
+            return finish.call(target, { ...record, csCase: { ...record.csCase!, eventKey: tooLong } });
+          };
+        }
+        const value = Reflect.get(target, prop) as unknown;
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }) as DrizzleFanNotifyStore;
+    const failingAccountId = randomUUID();
+    const failingJob = jobOf({ at: NOW, accountId: failingAccountId });
+    await corrupting.enqueue(failingJob, NOW);
+    const failingRecipients = new MemoryRecipientDirectory();
+    failingRecipients.rows.set(failingAccountId, { accountId: failingAccountId, status: 'ACTIVE', verified: true, locale: 'ko', email: 'fan@example.test' } satisfies Recipient);
+    const failingMail = new FakeMailTransport();
+    failingMail.fail.push(new MailTransportError('PERMANENT', 'smtp-permanent'));
+    const failingWorker = new FanNotificationWorker({
+      store: corrupting,
+      mail: failingMail,
+      sms: new FakeSmsTransport(),
+      push: new FakePushTransport(),
+      recipients: failingRecipients,
+      clock: fakeClock({ now: NOW.getTime() }),
+      optOutKey: Buffer.alloc(32, 1).toString('base64url'),
+      noticeReader: {
+        async get() {
+          return NOTICE;
+        },
+        async getPhone() {
+          return '+821012345678';
+        },
+      },
+      catalog: {
+        async getBookingNotice() {
+          return CATALOG;
+        },
+      },
+      csCases: sink,
+      log: () => undefined,
+    });
+    // finishJob이 던지면 워커는 작업을 RETRYING으로 남긴다(다음 바퀴에 다시 집는다)
+    expect(await failingWorker.processDue(new Date(NOW.getTime() + 1_000))).toMatchObject({ attempted: 1, retrying: 1 });
+    expect(await store.findJob(failingJob.dedupKey)).toMatchObject({ dedupKey: failingJob.dedupKey, status: 'RETRYING' });
     expect(await store.findDelivery(failingJob.dedupKey)).toBeUndefined();
     const failedQueue = await query<{ n: number }>(`select count(*)::int as n from notification_cs_case_job where event_key = $1`, [tooLong]);
     expect(failedQueue[0]!.n).toBe(0);
