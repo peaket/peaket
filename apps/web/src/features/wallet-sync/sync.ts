@@ -7,7 +7,7 @@
 // - 표시 값은 회차 공개 요약(entities/event-summary, 쿠키 없음)으로 채운다. 한 번 받기에서 같은 회차는 한 번만 묻고, 실패한 회차도 표는 남는다.
 // - QR 재료·쿠키·응답 본문을 console·텔레메트리에 내지 않는다. 경로 별칭 없이 상대 경로로 가져온다(node 시험이 바로 읽는다).
 import '../../shared/lib/zod-jitless.ts';
-import { ListTicketsResponse } from '@peaket/contracts/openapi/tickets';
+import type { ListTicketsResponse } from '@peaket/contracts/openapi/tickets';
 import { createEventSummaryReader, readEventSummaries, type EventSummaryAnswer } from '../../entities/event-summary/index.ts';
 import { listTicketSnapshots, replaceTicketSnapshots, saveLastSyncedAt, walletDatabase, type WalletTicketSnapshot } from '../../entities/wallet/index.ts';
 import { ORIGINS } from '../../shared/config/origins.ts';
@@ -44,9 +44,13 @@ let memorySnapshots: WalletTicketSnapshot[] | null = null;
 
 const call = (input: string, init?: RequestInit): Promise<Response> => globalThis.fetch(input, init);
 
+/** 계약 Zod는 200 응답을 처음 받을 때만 싣는다. 실패·401 응답만 오는 첫 방문은 Zod 청크를 평가하지 않는다(CIFIX-web-budget TBT) */
+let ticketsContract: Promise<typeof ListTicketsResponse> | null = null;
+const loadTicketsContract = () => (ticketsContract ??= import('@peaket/contracts/openapi/tickets').then((m) => m.ListTicketsResponse));
+
 /** 200 본문 → 한 쪽. `items` 칸이 없거나 표에 티켓·회차 ID·상태가 없으면 모양이 틀린 응답이다(빈 목록으로 읽지 않는다, TR-01) */
-function pageOf(body: unknown): PageAnswer {
-  const parsed = ListTicketsResponse.safeParse(body);
+async function pageOf(body: unknown): Promise<PageAnswer> {
+  const parsed = (await loadTicketsContract()).safeParse(body);
   if (!parsed.success || !Array.isArray(parsed.data.items)) return { kind: 'failed', reason: 'bad-response' };
   const items: ListedTicket[] = [];
   for (const t of parsed.data.items) {
@@ -70,7 +74,7 @@ async function requestPage(origin: string, cursor: string | null): Promise<PageA
       } catch {
         return { kind: 'failed', reason: 'bad-response' };
       }
-      return pageOf(body);
+      return await pageOf(body);
     });
   } catch {
     // 연결 실패(TypeError)·시간 초과(TimeoutError)·이동 응답(redirect: 'error')
