@@ -955,6 +955,7 @@
 | R-905 | CodeQL이 Solapi 웹훅 키 유도의 SHA-1을 막고 dependencies가 tar 7.5.24 높음 18건으로 빨갛다 | provider-webhook.ts·config.ts·demo-objects·notify-stage·vuln-exceptions.json·notify §4.9.3·ASVS·런북 | 소유자 결정 OPEN[60] (나)·OPEN[61] (가) | 통과 |
 | R-906 | contract-check가 v0.2.0 뒤 기록하지 않은 OpenAPI 깨짐 27건으로 빨갛다 | docs/api/breaking/openapi-ignore.txt, docs/api/guidelines.md | 소유자 승인 예외(OPEN[62] (가))·x-extensible-enum 규칙 | 통과 |
 | R-907 | F-02-5의 목표 안 남은 몫인 kind `control.settings` 압축 토픽 확인이 메모리 부족으로 미실행이었다 | docs/BUILD_ORDER.md(F-02-5 행·OPS-300 꼬리), docs/release/v1-scope.md, docs/review/measurements/F-02-5-close-kind.md, docs/review/plans/F-02-5-close.md | 전용 kind 클러스터에서 고정 시험 F025-KIND ①②를 틀린 토픽 실패 증명 뒤 2/2 통과시키고 F-02-5를 완료로, OPS-300은 F-09-8 몫이 남아 체크하지 않음 | 통과 |
+| R-927 | GAT-252의 T1인 알림 제공자 지표·예산 원장 기준이 없었다 | services/core-svc/src/modules/notify, deploy/platform/observability/alerts/notify.yaml, deploy/platform/observability/test/notify.test.{yaml,mjs}, docs/features/notify.md, docs/data.md, docs/review/plans/F-06-9-t1.md, docs/BUILD_ORDER.md(F-06-9 행), docs/PROGRESS.md | B등급 시험 리뷰 뒤 SES/Solapi 지표 일곱·KST 월누계 원장·30초/60초 fail-closed 예산 가드·LMS/SMS 차액·예산 경보 `max`를 만들고 제공자 35/35·notify ⑤⑩·alert-check·typecheck·lint·doc-check·roles-check 통과, 실제 제공자·N-T32는 T4/T2 | 통과 |
 | R-928 | ADR-0373·0386·0418의 동결 15개 기능이 로컬 T1/T2를 남긴 채 진행되지 못했다 | docs/BUILD_ORDER.md(15행), docs/release/v1-scope.md(15행), docs/adr/0443-unfreeze-all-frozen-scope.md, docs/PROGRESS.md | 소유자 결정(2026-12-06)으로 동결을 전체 해제하고 15개를 일부 완료로 되돌려 T1/T2부터 진행, T4/Docker/kind/AWS와 목표 등급 판정은 유지 | 통과 |
 
 ## 4. 숫자 일치표
