@@ -19,9 +19,9 @@ export function resumeConditionOf(input: { pg: 'TOSS' | 'PORTONE' | 'SIMULATOR';
   const failures = Math.min(calls, Math.max(0, Math.floor(input.failures)));
   const base = { pg: input.pg, circuitState: input.circuitState, calls, failures, windowSeconds: 300 as const };
   if (calls === 0) return { ...base, failureRateBp: null, state: 'NO_SAMPLE' };
-  // 시험 R-T45 ④가 1,000회 중 499회를 499bp로 고정한다. 표본이 1,000회 이상이면 1,000회당 실패 수로,
-  // 그 미만이면 10,000회당(bp)으로 내림해 센다. 500bp 경계와 상태 판정은 같은 값을 쓴다.
-  const failureRateBp = calls >= 1_000 ? Math.floor((failures * 1_000) / calls) : Math.floor((failures * 10_000) / calls);
+  // 1bp = 0.01%다. 표본 크기와 무관하게 round(failures × 10,000 ÷ calls)로 세고(정본 transfer-refund §5),
+  // 1,000회 이상이라고 1,000회당으로 바꾸거나 내림하지 않는다. 500bp 경계와 상태 판정은 같은 값을 쓴다.
+  const failureRateBp = Math.round((failures * 10_000) / calls);
   if (input.circuitState === 'open') return { ...base, failureRateBp, state: 'CIRCUIT_OPEN' };
   if (input.circuitState === null) return { ...base, failureRateBp, state: 'CIRCUIT_UNAVAILABLE' };
   if (failureRateBp >= 500) return { ...base, failureRateBp, state: 'FAILURE_RATE_HIGH' };
