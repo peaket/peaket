@@ -1438,6 +1438,7 @@ erDiagram
         text status "PREPARED|PENDING_APPROVAL|APPROVED|SUBMITTED|COMPLETED|PARTIAL_FAILED|EXPIRED. PREPARED는 정산 일꾼이 09시에 미리 만든 토스 묶음이다. 정산서를 묶지 않고 상계하지 않으며 합계·건수만 미리 셈한다. operator 확인 요청 때 같은 ID로 다시 판정해 묶고 PENDING_APPROVAL로 바꾼다(ADR-0369 결정 13). EXPIRED는 지급일 전 영업일 15시까지 승인되지 않아 푼 묶음이다(추천 적용 2026-11-26, F-06-3)"
         text payee_digest "정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 계산해 저장하고 승인·실행 직전에 다시 계산해 다르면 409 payout-batch-payee-mismatch다(F-06-3, BAT-625 RV-02, payment 0040)"
         date postponed_payout_date "만료가 처음 미룬 지급일(다음 영업일). 만료 트랜잭션만 쓰고, 이미 EXPIRED인 묶음을 다시 만료해도 이 값을 그대로 돌려준다. 옛 EXPIRED 행은 null이라 호출자가 준 날짜로 닫힌다(F-06-3 S1a, payment 0041)"
+        jsonb postponed_promoter_ids "만료가 실제로 지급을 미룬 판매자 ID(정렬·중복 없음). 만료 트랜잭션만 쓰고, 재호출은 이 값을 그대로 준다. 옛 EXPIRED 행은 null이라 빈 목록으로 읽는다(F-06-3 S1b, payment 0042)"
         int submit_attempts "토스 전송 시도 수(응답 없음·처리 중·잔액 모자람이면 같은 키로 다시 보낸다, payment 0029, ADR-0369 결정 7)"
         timestamptz next_submit_at "다음 전송 시각(1분에서 두 배씩, 30분 상한 [가정]). 일꾼이 이 값을 조건으로 잡아 두 파드가 같은 묶음을 함께 보내지 않는다"
         timestamptz submit_deadline_at "자동 전송 마감(지급일 전 영업일 22:00 KST [가정]). 넘기면 지급일을 미루고 PAYOUT_DELAYED"

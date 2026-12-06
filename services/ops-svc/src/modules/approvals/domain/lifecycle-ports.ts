@@ -55,6 +55,8 @@ export interface ApprovalNotifier {
     event: 'EXPIRED' | 'ESCALATED' | 'WITHDRAWN' | 'PAYOUT_POSTPONED';
     recipient: { kind: 'ACCOUNT'; accountId: string } | { kind: 'ROLE'; role: 'cs_lead' | 'commander' } | { kind: 'PARTNER'; promoterId: string };
     payoutDate?: string;
+    /** 같은 알림을 두 번 보내지 않게 하는 후속 발송기 계약(F-06-3 S1b). 지급 연기만 쓴다 */
+    dedupeKey?: string;
   }): Promise<void>;
 }
 

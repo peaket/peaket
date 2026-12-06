@@ -340,6 +340,8 @@ export interface PayoutBatchRecord {
   payeeDigest?: string | null;
   /** 만료 때 처음 미룬 지급일(F-06-3 S1a, 0041). 만료 트랜잭션만 쓰고 옛 EXPIRED 행은 null */
   postponedPayoutDate?: string | null;
+  /** 만료가 실제로 지급을 미룬 판매자 ID(정렬·중복 없음, F-06-3 S1b, 0042). 만료 트랜잭션만 쓰고 옛 EXPIRED 행은 null */
+  postponedPromoterIds?: string[] | null;
   nextSubmitAt: Date | null;
   submitDeadlineAt: Date | null;
   lastSubmitError: string | null;

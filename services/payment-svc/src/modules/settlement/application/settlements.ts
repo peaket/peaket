@@ -1721,11 +1721,13 @@ export class Settlements {
    * 15시 미승인 만료(F-06-3, settlement §5.1). PREPARED·PENDING_APPROVAL이고 지급 건이 없는 묶음만 푼다.
    * 정산서는 CONFIRMED·결속 없음으로 두고 PAYOUT_HELD를 남긴다. 이미 EXPIRED면 처음 답을 그대로 준다.
    */
-  async expireBatch(batchId: string, input: { approvalId: string; postponedPayoutDate: string }): Promise<{ batchId: string; status: 'EXPIRED'; postponedPayoutDate: string }> {
+  async expireBatch(batchId: string, input: { approvalId: string; postponedPayoutDate: string }): Promise<{ batchId: string; status: 'EXPIRED'; postponedPayoutDate: string; promoterIds: string[]; firstExpiry: boolean }> {
     return guard(async () => {
       const b = await this.d.store.findPayoutBatch(batchId);
       if (!b) throw notFound();
-      if (b.status === 'EXPIRED') return { batchId, status: 'EXPIRED' as const, postponedPayoutDate: b.postponedPayoutDate ?? input.postponedPayoutDate };
+      if (b.status === 'EXPIRED') {
+        return { batchId, status: 'EXPIRED' as const, postponedPayoutDate: b.postponedPayoutDate ?? input.postponedPayoutDate, promoterIds: b.postponedPromoterIds ?? [], firstExpiry: false };
+      }
       if (b.status !== 'PREPARED' && b.status !== 'PENDING_APPROVAL') throw new SettlementProblem('payout-batch-not-expellable', 409, '만료할 수 없는 지급 묶음입니다');
       const payouts = await this.d.store.listPayouts(batchId);
       if (payouts.length > 0) throw new SettlementProblem('payout-batch-not-expellable', 409, '지급 건이 있는 묶음은 풀 수 없습니다');
@@ -1749,15 +1751,19 @@ export class Settlements {
         createdAt: now,
       };
       const affected = [...new Map([...statements, ...movable].map((s) => [s.statementId, s])).values()];
+      // 실제로 지급을 미룬 판매자만 남긴다(보류로 빠지는 holds는 대상이 아니다). 만료 뒤에는 결속이 풀려 다시 읽을 수 없다.
+      const promoterIds = [...new Set(affected.map((s) => s.promoterId))].sort();
       const events = affected.map((s) => payoutEvent(s, 'PAYOUT_HELD', s.payoutAmount, now, audit.auditId));
-      const expired: PayoutBatchRecord = { ...b, status: 'EXPIRED', postponedPayoutDate: input.postponedPayoutDate, updatedAt: now };
+      const expired: PayoutBatchRecord = { ...b, status: 'EXPIRED', postponedPayoutDate: input.postponedPayoutDate, postponedPromoterIds: promoterIds, updatedAt: now };
       const ok = await this.d.store.expirePayoutBatchAtomically(expired, postponedIds, audit, events, input.postponedPayoutDate);
       if (!ok) {
         const after = await this.d.store.findPayoutBatch(batchId);
-        if (after?.status === 'EXPIRED') return { batchId, status: 'EXPIRED' as const, postponedPayoutDate: after.postponedPayoutDate ?? input.postponedPayoutDate };
+        if (after?.status === 'EXPIRED') {
+          return { batchId, status: 'EXPIRED' as const, postponedPayoutDate: after.postponedPayoutDate ?? input.postponedPayoutDate, promoterIds: after.postponedPromoterIds ?? [], firstExpiry: false };
+        }
         throw new SettlementProblem('payout-batch-not-expellable', 409, '만료할 수 없는 지급 묶음입니다');
       }
-      return { batchId, status: 'EXPIRED' as const, postponedPayoutDate: input.postponedPayoutDate };
+      return { batchId, status: 'EXPIRED' as const, postponedPayoutDate: input.postponedPayoutDate, promoterIds, firstExpiry: true };
     });
   }
 
