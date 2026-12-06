@@ -375,13 +375,35 @@ export const csCaseRetryDelayMs = (attempt: number): number =>
   - 기존 `N-T29/T2` 시험을 약화하지 않고 표 단언으로 바꿨는지, `N-T30 ⑫`가 회귀임을 실패 확인에 적었는지.
   - 계약·생성물·새 지표·새 경보를 만들지 않았는지.
 
+### 시험 리뷰 (2026-12-06, opencode-gat252-cs-review)
+
+- **판정: 고정하지 않음(고칠 것 있음).** 시험 11개 가운데 10개가 구현 부재로 실패하고 `N-T30 ⑫` 하나가 통과한 것은 `## 실패 확인`과 같다. 실패한 10건의 첫 단언은 모두 `csCases`·`finishJob`·`CS_CASE_MAX_ATTEMPTS`·0078·정비 일 이름이 없어서이며, 시험 문법·기대값 버그는 아니다. 시험이 정의한 `NotifyCsCaseJob`·`finishJob`·`leaseDueCsCases`·`saveCsCase` 계약도 계획 §5와 같고, 0078 정적 SQL·칼럼·인덱스·권한 단언도 계획 §4가 정한 값이라 과잉 고정으로 보지 않는다.
+- **확인한 명령과 결과**
+  - `corepack pnpm --filter @peaket/core-svc exec vitest run test/notify-cs-case-queue.test.ts test/notify-cs-cases.test.ts test/notify-resend.test.ts test/notify-maintenance.test.ts` — 24개 중 14 통과·10 실패. 실패 10건은 위 구현 부재, `N-T30 ⑫`는 통과(회귀). 기존 세 파일은 모두 통과했다.
+  - `corepack pnpm --filter @peaket/core-svc exec tsc --noEmit -p tsconfig.json` — 오류 9건. 모두 `NotifyCsCaseJob` 미export와 `DrizzleFanNotifyStore.finishJob`·`leaseDueCsCases` 없음이다. 문법 오류는 없었다.
+  - `python tools/doc-check/check_all.py` — 오류 0, 경고 13(기존 경고).
+  - `corepack pnpm lint` — 0.
+  - `corepack pnpm --filter @peaket/core-svc exec node --test test/migration-0078.test.ts` — 파일이 없어 실패(RV-05).
+  - Docker 통합 시험 `test-int/notify-cs-case-queue.int.test.ts`·`test-int/sale-eligibility.int.test.ts`는 이 묶음에서 실행하지 않았다(계획대로 Docker 보류). 시험 커밋은 시험·계획만 바꿨고 제품 코드·`Batch-Grade`·계약 생성물은 건드리지 않았다.
+- **고칠 것**
+
+| 번호 | 정도 | 위치 | 지금 | 고칠 방향 |
+| --- | --- | --- | --- | --- |
+| RV-01 | 높음 | `services/core-svc/test/notify-cs-case-queue.test.ts:271~337`(N-T29 ⑫), `services/core-svc/test-int/notify-cs-case-queue.int.test.ts:227~248`(⑳-c) | ⑫는 `processDue` 뒤 최종 상태(원장 `DEAD`·작업 삭제·행 `PENDING`)만 본다. 워커가 `FanNotifyStore.finishJob`을 실제로 불렀는지, `insertDelivery`·`deleteJob`을 따로 부르지 않았는지 세지 않는다. 통합 ⑳-c도 `store.finishJob`을 직접 불러 저장소 트랜잭션만 보고 워커 배선은 보지 않는다. 그래서 워커가 `insertDelivery`→`deleteJob`→대기열 행 쓰기를 따로 해도 이 시험들은 통과하고, 계획 §1.2의 '원장을 쓴 직후 죽으면 CS 건이 사라진다'는 원자성이 지켜지지 않는다. | ⑫에서 `MemoryFanNotifyStore`의 `finishJob`을 스파이(또는 하위 클래스)로 감싸 CS 경로가 `finishJob`을 정확히 한 번 부르고 `insertDelivery`·`deleteJob`을 직접 부르지 않는지 단언한다. 통합에도 워커 `processDue` 경로를 넣어 실제 `finishJob`을 타는지 본다. |
+| RV-02 | 중간 | `services/core-svc/test/notify-cs-case-queue.test.ts:392~420`(N-T29 ⑮), `:422~448`(⑯) | ⑮는 행 하나만 만들고 +29초에 `processDue`를 부른다. 그 행의 `nextAttemptAt`이 이미 +30초라 `leaseDueCsCases`가 0건인 것은 전역 30초 쉼이 없어도 같다. 같은 시각에 due인 발송 작업도 넣지 않아 '발송 작업은 계속 간다'를 보지 않는다. `#csCaseUnavailableUntilMs`를 지우거나 쉬는 동안 `processDue` 전체를 멈추는 구현도 통과한다. | ⑮에 T+1초에 due인 두 번째 CS 행과 발송 작업을 넣고, T+1초에는 두 번째 CS를 열지 않으면서 발송 작업은 처리하는지, T+30초 뒤 두 번째 CS를 여는지 본다. |
+| RV-03 | 중간 | `services/core-svc/test/notify-cs-case-queue.test.ts:450~466`(N-T29 ⑰), `:392~420`(⑮) | ⑮는 `DONE`만 되돌리지 않는지 보고, ⑰은 `DEAD`로 만든 뒤 `saveCsCase`를 다시 부르지 않는다. `saveCsCase`가 `status <> 'DONE'`처럼 `DEAD`를 허용해 `DEAD`가 `RETRYING`으로 부활해도 모든 시험이 통과한다. 계획 §5.1·리뷰 'DONE·DEAD를 되돌리지 않는다'를 고정하지 못한다. | ⑰에서 `DEAD`가 된 뒤 옛 `RETRYING` 행을 `saveCsCase`로 저장해도 `DEAD`·`attempts`가 유지되고 `leaseDueCsCases`가 0건인지 본다. 또는 ⑮에 `DEAD` 변형을 더한다. |
+| RV-04 | 낮음 | `services/core-svc/test/notify-cs-case-queue.test.ts:422~448`(N-T29 ⑯), `:468~496`(⑱) | ⑯은 `kind === 'notify-cs-case-dead'` 로그가 한 줄인지만 보고 `level: 'error'`를 보지 않는다. ⑱은 새 로그에서 PII 부재만 보고 `deliveryId`·`reason`·오류 분류가 있는지 보지 않는다. `level: 'info'`이거나 `{kind}`만 남기는 구현도 통과한다. | dead 로그에 `level:'error'`·`deliveryId`·`reason`·`attempts`·`error:'http-503'`을, retry 로그에 `deliveryId`·`reason`·`error:'SinkExploded'`를 단언한다. |
+| RV-05 | 낮음 | `docs/review/plans/GAT-252-cs.md` §6 269·278~280행, §9 322행 | 계획 §6은 `services/core-svc/test/migration-0078.test.ts`(node --test)와 `notify-cs-cases.test.ts`·`notify-resend.test.ts`·`notify-maintenance.test.ts` 고침을 적었지만, 실제 커밋은 ⑳-a를 Vitest 새 파일에 넣고 기존 세 파일을 건드리지 않았다. §9의 `node --test test/migration-0078.test.ts`는 파일이 없어 실패한다. `## 실패 확인`은 합쳤다고 적지만 §6·§9는 그대로다. | (a) 계획 §6·§9를 실제 파일·명령으로 고치고 기존 시험은 블랙박스 회귀를 유지한다고 명시하거나, (b) 계획대로 `migration-0078.test.ts`를 만들고 기존 세 파일에 표 단언을 넣는다. 어느 쪽이든 `node --test` 명령이 통과해야 한다. |
+
+- **닫힌 확인**: `finishJob`의 `onConflictDoNothing`(⑬), 임대 120초·만료 뒤 재집기(⑭), 30초→1분→5분→30분→2시간→6시간→12시간 뒤 8번째 `DEAD`(⑯), 4xx·accepted:false 즉시 `DEAD`(⑰), 표·로그 PII 부재(⑱), 비이메일 0행(⑲), 0078 정적 SQL·저널(⑳-a), 정비 일 `daily`·30일 파기(⑳-b), 수동 다시 보내기 재시작 회귀(`N-T30 ⑫`)는 계획과 맞는다. 웹 푸시 실패는 `FAILED`로 끝나 `DEAD`·`EXPIRED` 조건에 들지 않으므로 ⑲의 SMS·다른 종류 확인으로 충분하다고 보았다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | opencode-gat252-cs-plan | deepseek-v4.1-flash | 2026-12-06T14:10:00+09:00 | 2026-12-06T14:40:00+09:00 |
 | test | opencode-gat252-cs-test | deepseek-v4.1-flash | 2026-12-06T14:28:00+09:00 | 2026-12-06T14:42:00+09:00 |
-| review | (시험 리뷰 담당이 채운다) | — | — | — |
+| review | opencode-gat252-cs-review | deepseek-v4.1-flash | 2026-12-06T14:45:00+09:00 | 2026-12-06T15:05:00+09:00 |
 | impl | (구현 담당이 채운다) | — | — | — |
 
 ## 열린 질문
