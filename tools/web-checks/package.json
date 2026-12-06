@@ -6,7 +6,8 @@
   "type": "module",
   "packageManager": "pnpm@12.16.0",
   "scripts": {
-    "test": "node --test \"seed-css/*.test.mjs\" \"lib/*.test.mjs\" \"seatmap/*.test.mjs\" \"seats/*.test.mjs\" \"budgets/*.test.mjs\" \"static/*.test.mjs\" \"reflow/*.test.mjs\" \"console-baseline/*.test.mjs\" \"console-commands/*.test.mjs\"",
+    "test": "node --test \"seed-css/*.test.mjs\" \"lib/*.test.mjs\" \"seatmap/*.test.mjs\" \"seats/*.test.mjs\" \"budgets/*.test.mjs\" \"static/*.test.mjs\" \"reflow/*.test.mjs\" \"console-baseline/*.test.mjs\"",
+    "test:console-commands": "node --test \"console-commands/*.test.mjs\"",
     "seed-css:build": "node seed-css/build.mjs",
     "seed-css": "playwright test -c playwright.layers.config.mjs",
     "visual": "playwright test -c playwright.visual.config.mjs",

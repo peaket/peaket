@@ -64,6 +64,8 @@ corepack pnpm exec playwright test -c playwright.scanner-enroll.config.mjs  # 9/
 - visual 잡은 스크린샷 단계까지 도달(CI 확인). stage-demo는 워크플로 후속 PR 전까지 CI에서 빠진다.
 - roles-check·doc-check 통과.
 
+**구현 담당 확인(2026-12-06, `opencode-cifix-web-code-impl`)**: 이 PC에서 가드 2/2, `pnpm test` 165/165, `test:console-commands` 2/2, scanner-enroll 9/9를 확인했다. visual Playwright는 Linux 컨테이너·CI 몫이라 돌리지 않았다. 명령과 준비 과정은 아래 `## 실패 확인` 끝의 구현 기록에 있다.
+
 ## 실패 확인
 
 시험 담당(2026-12-06, `fix/CIFIX-web-code-2026-12-06` `e8e966af0`, 제품 코드·워크플로는 계획 커밋 그대로). 새 시험은 `tools/web-checks/lib/cifix-web-code.test.mjs` 하나다.
@@ -76,6 +78,14 @@ corepack pnpm exec playwright test -c playwright.scanner-enroll.config.mjs  # 9/
 - **고친 값과의 대조**: 설정 문자열에 `serviceWorkers: 'block'`을 넣고 `test`에서 `console-commands/*.test.mjs`를 빼면 두 가드의 정규식·포함 단언이 참이 되는 것을 저장소 밖 임시 스크립트로 확인했다(파일은 고치지 않았다).
 - **돌리지 않은 것**: `playwright.scanner-enroll`과 visual Playwright는 이 PC에서 돌리지 않았다(scanner-enroll의 WebKit 기준 실패는 계획 §5에, visual은 Linux 컨테이너·CI 몫으로 §4에 있다). Docker·kind·k6도 돌리지 않았다.
 
+**구현(2026-12-06, `opencode-cifix-web-code-impl`, `deepseek-v4.1-flash`)**: 계획 §2.1의 두 설정만 적용했다. `playwright.scanner-enroll.config.mjs`의 최상위 `use`에 `serviceWorkers: 'block'`을 더했고, `package.json`의 `test`에서 `console-commands/*.test.mjs`를 빼고 `test:console-commands`로 옮겼다. 시험 파일·워크플로·제품 코드는 바꾸지 않았다.
+
+- `cd tools/web-checks && corepack pnpm exec node --test lib/cifix-web-code.test.mjs` → 시험 2, 통과 2, 실패 0.
+- `cd tools/web-checks && corepack pnpm test` → 시험 165, 통과 165, 실패 0. stage-demo 2건이 기본 `test`에서 빠져 기준선 167건에서 2건 줄었다.
+- `cd tools/web-checks && corepack pnpm run test:console-commands` → 시험 2, 통과 2, 실패 0. 처음에는 `services/ops-svc/dist/modules/compliance/authority-extraction-wiring.js`가 없어 2건이 실패했고, 뿌리에서 `corepack pnpm exec turbo run build --filter=@peaket/ops-svc`(6개 작업 모두 캐시 적중)를 돌린 뒤 통과했다.
+- `cd tools/web-checks && corepack pnpm exec playwright test -c playwright.scanner-enroll.config.mjs` → 9/9(Chromium·WebKit·Firefox 각 3). `apps/scanner/dist`가 없어 `cd tools/web-checks && PEAKET_BUILDS=prod node seed-css/build.mjs scanner`로 운영 빌드를 먼저 만들었다(설정 머리말·계획 §4).
+- 돌리지 않은 것: visual Playwright(Linux 컨테이너·CI 몫), Docker·kind·k6.
+
 ## 7. 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -83,7 +93,7 @@ corepack pnpm exec playwright test -c playwright.scanner-enroll.config.mjs  # 9/
 | plan | opencode-cifix-web-code-plan | deepseek-v4.1-flash | 2026-12-06T19:55+09:00 | 2026-12-06T20:05+09:00 |
 | test | opencode-cifix-web-code-test | deepseek-v4.1-flash | 2026-12-06T20:30+09:00 | 2026-12-06T20:45+09:00 |
 | review | opencode-cifix-web-code-review | deepseek-v4.1-flash | 2026-12-06T20:50+09:00 | 2026-12-06T21:00+09:00 |
-| impl | opencode-cifix-web-code-impl | deepseek-v4.1-flash | 2026-12-06T21:00+09:00 | 2026-12-06T21:15+09:00 |
+| impl | opencode-cifix-web-code-impl | deepseek-v4.1-flash | 2026-12-06T20:51:00+09:00 | 2026-12-06T20:56:00+09:00 |
 
 ## 8. 리뷰
 
