@@ -51,6 +51,9 @@ test('[ASVS v5.0.0-3.4.3] 주소마다 그 화면의 규칙을 고른다(같은 
   assert.equal(matchRoute('/booking/evt-1/checkout/return').group, 'cached');
   assert.equal(matchRoute('/my/tickets').group, 'cached');
   assert.equal(matchRoute('/my/tickets/t-1/transfer').group, 'request');
+  // 부스 재발급 별도 경로(CIFIX-WB ⑥): 월렛 셸이 아니라 요청 화면이다
+  assert.equal(matchRoute('/my/tickets/t-1/reissue').pattern, '/my/tickets/[ticketId]/reissue');
+  assert.equal(matchRoute('/my/tickets/t-1/reissue').group, 'request');
   assert.equal(matchRoute('/no/such/page'), undefined);
   assert.equal(matchRoute('/events/a/b/c'), undefined, '[id]는 조각 하나만 받는다');
 });
@@ -59,6 +62,7 @@ test('[ASVS v5.0.0-3.4.3] 요청마다 그리는 화면의 묶음: 좌석 F, 주
   assert.equal(matchRoute('/booking/e-1/seats').bundle, 'F');
   assert.equal(matchRoute('/booking/e-1/checkout').bundle, 'E');
   assert.equal(matchRoute('/shop/checkout').bundle, 'E');
+  assert.equal(matchRoute('/my/tickets/t-1/reissue').bundle, 'B');
   assert.equal(matchRoute('/my/settings').bundle, 'B');
   assert.equal(matchRoute('/login').bundle, 'B');
   assert.deepEqual(matchRoute('/queue/e-1/verify').variants, ['humanCheck', 'identityForm']);
@@ -173,8 +177,8 @@ const effectiveCsp = (path, origins) => {
   const r = matchRoute(path);
   return r.group === 'cached' ? cachedCsp(path, { origins })[CSP_TEMPLATE_HEADER] : pageHeaders(path, { nonce: newNonce(), origins })['Content-Security-Policy'];
 };
-/** 본인확인기관 창(SCR-006)을 여는 화면(docs/frontend.md §5.14.1 '변형은 실제 화면에 걸려야 한다': 공연 상세·월렛·스태프 초대 수락·추가 검증, 그리고 그 버튼이 있는 주문·결제·계정 설정·가입 완료) */
-const IDENTITY_PAGES = ['/events/e-1', '/my/tickets', '/my/tickets/t-1', '/staff/invitations', '/queue/e-1/verify', '/booking/e-1/checkout', '/my/settings', '/signup/consent'];
+/** 본인확인기관 창(SCR-006)을 여는 화면(docs/frontend.md §5.14.1 '변형은 실제 화면에 걸려야 한다': 공연 상세·월렛·부스 재발급·스태프 초대 수락·추가 검증, 그리고 그 버튼이 있는 주문·결제·계정 설정·가입 완료) */
+const IDENTITY_PAGES = ['/events/e-1', '/my/tickets', '/my/tickets/t-1', '/my/tickets/t-1/reissue', '/staff/invitations', '/queue/e-1/verify', '/booking/e-1/checkout', '/my/settings', '/signup/consent'];
 
 test('[ASVS v5.0.0-3.4.3] 본인확인기관 창을 여는 화면은 form-action에 본인확인기관 출처가 들고(로컬 모의 기관 출처를 넘기면 그 값), 그렇지 않은 화면에는 없다', () => {
   const MOCK_IDV = 'http://127.0.0.1:18920';

@@ -46,7 +46,8 @@ export const ROUTES: readonly RouteRule[] = [
   cached('/[locale]/events/[id]', 'web', ['humanCheck', 'identityForm']),
   cached('/events/[id]/shuffle-proof'),
   cached('/help'),
-  // 월렛은 부스 재발급의 대조 본인확인(목적 booth)을 연다(§5.14.1 A의 '+' 줄)
+  // 월렛은 입장 시작 전 재발급의 재인증(소셜 로그인)과 지난 부스 재발급 안내를 싣는다(§5.14.1 A의 '+' 줄).
+  // 입장 시작 뒤 부스 재발급의 대조 본인확인은 별도 요청 화면(/my/tickets/[ticketId]/reissue)이 연다(CIFIX-WB ⑥, H-1)
   cached('/my/tickets', 'web', ['identityForm']),
   cached('/my/tickets/[ticketId]', 'web', ['identityForm']),
   cached('/open-in-browser'),
@@ -87,6 +88,8 @@ export const ROUTES: readonly RouteRule[] = [
   req('/my/settings/providers', 'B', 'web', ['socialLogin']),
   req('/my/tickets/[ticketId]/addons'),
   req('/my/tickets/[ticketId]/cancel'),
+  // 부스 재발급 별도 경로(CIFIX-WB ⑥, H-1): 동의 → 본인확인기관 창(목적 booth) → 부스 코드 → 기기 등록. 월렛 셸이 아니라 요청 B 화면이다
+  req('/my/tickets/[ticketId]/reissue', 'B', 'web', ['identityForm']),
   req('/my/tickets/[ticketId]/transfer'),
   req('/my/transfers/[offerId]'),
   // 추가 검증 자리(SCR-009)는 사람 확인 위젯을 싣는다. nonce 화면이라 위젯 스크립트에 nonce를 붙이고, frame-src에 위젯 출처가 든다(architecture §6.3).

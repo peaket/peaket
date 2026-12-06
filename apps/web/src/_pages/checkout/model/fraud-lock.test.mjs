@@ -12,7 +12,8 @@ register('../../../shared/lib/test-ts-resolve.mjs', import.meta.url);
 const loaded = await import('./fraud-lock.ts').catch(() => ({}));
 const checkoutFraudLockFrom = (...a) => (assert.equal(typeof loaded.checkoutFraudLockFrom, 'function', 'fraud-lock.ts의 checkoutFraudLockFrom이 없다'), loaded.checkoutFraudLockFrom(...a));
 const loadCheckoutFraudLock = (...a) => (assert.equal(typeof loaded.loadCheckoutFraudLock, 'function', 'fraud-lock.ts의 loadCheckoutFraudLock이 없다'), loaded.loadCheckoutFraudLock(...a));
-const { checkoutLockWarning } = await import('../../../entities/appeal/fraud.ts');
+// 잠금 안내 문구는 결제 첫 화면에서 entities/appeal을 빼기 위해 결제 로컬 모듈로 옮겼다(CIFIX-WB ②·F-05-11)
+const checkoutLockWarning = (...a) => (assert.equal(typeof loaded.checkoutLockWarning, 'function', 'fraud-lock.ts의 checkoutLockWarning이 없다'), loaded.checkoutLockWarning(...a));
 /** 주석(블록·JSX·줄 주석)을 지운 화면 소스. 주석 안의 호출로 소스 단언이 통과하지 않게 한다(시험 리뷰 TR-01) */
 const live = readFileSync(new URL('../ui/CheckoutLive.tsx', import.meta.url), 'utf8')
   .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -114,4 +115,6 @@ test('R-T31 ⑬ ③ 실제 결제 화면 적재가 /v1/fraud-appeal-requests를 
   const gates = [...live.matchAll(/(?:\bbusy\s*:|\b(?:aria-)?disabled\s*=\s*\{)[^\n]*/g)].map((m) => m[0]);
   assert.ok(gates.length > 0, '결제 버튼 막힘 조건을 찾지 못했다');
   for (const g of gates) assert.doesNotMatch(g, /fraud|lock/i, `결제 막힘 조건에 잠금 적재가 들어갔다: ${g}`);
+  // (d) 결제 첫 화면에서 entities/appeal을 완전히 뺀다(잠금 문구는 ../model/fraud-lock, CIFIX-WB ②)
+  assert.doesNotMatch(live, /@\/entities\/appeal/, 'CheckoutLive가 아직 @/entities/appeal을 가져온다');
 });

@@ -956,6 +956,7 @@
 | R-906 | contract-check가 v0.2.0 뒤 기록하지 않은 OpenAPI 깨짐 27건으로 빨갛다 | docs/api/breaking/openapi-ignore.txt, docs/api/guidelines.md | 소유자 승인 예외(OPEN[62] (가))·x-extensible-enum 규칙 | 통과 |
 | R-907 | F-02-5의 목표 안 남은 몫인 kind `control.settings` 압축 토픽 확인이 메모리 부족으로 미실행이었다 | docs/BUILD_ORDER.md(F-02-5 행·OPS-300 꼬리), docs/release/v1-scope.md, docs/review/measurements/F-02-5-close-kind.md, docs/review/plans/F-02-5-close.md | 전용 kind 클러스터에서 고정 시험 F025-KIND ①②를 틀린 토픽 실패 증명 뒤 2/2 통과시키고 F-02-5를 완료로, OPS-300은 F-09-8 몫이 남아 체크하지 않음 | 통과 |
 | R-928 | ADR-0373·0386·0418의 동결 15개 기능이 로컬 T1/T2를 남긴 채 진행되지 못했다 | docs/BUILD_ORDER.md(15행), docs/release/v1-scope.md(15행), docs/adr/0443-unfreeze-all-frozen-scope.md, docs/PROGRESS.md | 소유자 결정(2026-12-06)으로 동결을 전체 해제하고 15개를 일부 완료로 되돌려 T1/T2부터 진행, T4/Docker/kind/AWS와 목표 등급 판정은 유지 | 통과 |
+| R-937 | 웹 경로 예산이 월렛 240.2kB·결제 195.2kB·홈 175.8kB·파트너 LCP 3,467ms로 기준선을 넘었다 | apps/web/src/widgets/ticket-wallet, apps/web/src/_pages/ticket-reissue, apps/web/app/(request)/my/tickets/[ticketId]/reissue, apps/web/src/_pages/checkout, apps/web/src/entities/appeal, apps/partner/src/_pages/partner-home, tools/web-checks/budgets, docs/review/plans/CIFIX-web-budget-2026-12-06.md, docs/BUILD_ORDER.md(F-08-1 행), docs/PROGRESS.md | 부스 재발급 별도 경로(월렛 165.3kB), 결제 지연 로드(171.1kB), 홈 기준선 174.8kB, 파트너 API 대역+preload(LCP 가운데 2,714ms). budgets 57/57·web 1,423/1,423·partner 415/415·js 16/16·roles-check 통과, 좌석맵 랩·다른 PC·공식 장부는 후속 | 통과 |
 
 ## 4. 숫자 일치표
 
