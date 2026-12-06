@@ -1,6 +1,6 @@
 // R-T45 ④: SCR-047 재개 조건(F-07-15 I-06, transfer-refund §5 '재개 조건의 응답 모양').
 // 판정 순서: calls=0 → NO_SAMPLE, 그 뒤 서킷 open/null, 실패율 500bp, 나머지 ELIGIBLE.
-// 기준 트리에는 resume-condition 모듈과 resume 칸이 없어 각 시험이 실행 중 실패한다.
+// 실패율은 표본 크기와 무관하게 round(failures × 10,000 ÷ calls)다(1bp = 0.01%, GAT-130-t1).
 import { randomUUID } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
 import { EventCancellations } from '../src/modules/event-cancellations/application/event-cancellations.js';
@@ -28,9 +28,18 @@ describe('R-T45 ④ 재개 조건 함수', () => {
     expect(await resumeOf({ ...base, circuitState: null })).toMatchObject({ state: 'NO_SAMPLE' });
   });
 
-  test('R-T45 ④ 실패율 500bp는 기준에 닿고 그 아래는 충족이다', async () => {
+  test('R-T45 ④ 실패율 500bp는 기준에 닿고 499bp는 충족이다', async () => {
     expect(await resumeOf({ ...base, calls: 20, failures: 1 })).toMatchObject({ state: 'FAILURE_RATE_HIGH', failureRateBp: 500 });
-    expect(await resumeOf({ ...base, calls: 1_000, failures: 499 })).toMatchObject({ state: 'ELIGIBLE', failureRateBp: 499 });
+    expect(await resumeOf({ ...base, calls: 10_000, failures: 499 })).toMatchObject({ state: 'ELIGIBLE', failureRateBp: 499 });
+  });
+
+  test('R-T45 ④ 실패율은 표본 크기와 무관하게 10,000분의 1 기준점으로 반올림한다', async () => {
+    // 1,000회당으로 단위를 바꾸면 499가 되어 49.9%를 5% 미만으로 잘못 통과시킨다.
+    expect(await resumeOf({ ...base, calls: 1_000, failures: 499 })).toMatchObject({ state: 'FAILURE_RATE_HIGH', failureRateBp: 4_990 });
+    // 4,975.1...을 내리면 497, 반올림하면 498이다.
+    expect(await resumeOf({ ...base, calls: 201, failures: 10 })).toMatchObject({ state: 'ELIGIBLE', failureRateBp: 498 });
+    // 표본이 커도 5% 경계는 500bp다.
+    expect(await resumeOf({ ...base, calls: 10_000, failures: 500 })).toMatchObject({ state: 'FAILURE_RATE_HIGH', failureRateBp: 500 });
   });
 
   test('R-T45 ④ 호출이 있으면 서킷이 열렸을 때 서킷 열림이다', async () => {
