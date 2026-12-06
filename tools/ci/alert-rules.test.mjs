@@ -146,6 +146,12 @@ const OPS_ALERTS = [
   ['maintenance_retention_incomplete', 'sev3', 'hygiene', '2h', ['maintenance_retention_incomplete == 1']],
   ['maintenance_retention_overdue', 'sev2', 'legal', '5m', ['maintenance_retention_overdue_seconds', '> 5 * 24 * 3600']],
   ['maintenance_partitions_ahead_low', 'sev2', 'hygiene', '10m', ['partitions_ahead', '< 2']],
+  // F-01-11-s3(OPS-140): 정비 일의 침묵(stale·실패·absent) 다섯. stale은 리더 join으로 옛 복제의 series를 거른다
+  ['maintenance_task_stale', 'sev2', 'hygiene', '5m', ['maintenance_task_last_success_timestamp_seconds', 'and on(instance, service)', 'outbox_relay_is_leader == 1', '> 26 * 3600']],
+  ['maintenance_task_failures', 'sev3', 'hygiene', '0m', ['increase(maintenance_task_failures_total[1h])', '> 0']],
+  ['maintenance_retention_incomplete_absent', 'sev2', 'hygiene', '26h', ['absent(maintenance_retention_incomplete{service="payment-svc"})']],
+  ['maintenance_retention_overdue_absent', 'sev2', 'hygiene', '26h', ['absent(maintenance_retention_overdue_seconds{service="payment-svc"})', 'absent(maintenance_retention_overdue_seconds{service="core-svc"})']],
+  ['maintenance_partitions_ahead_absent', 'sev2', 'hygiene', '26h', ['absent(partitions_ahead{service="core-svc"})']],
   ['msk_offline_partitions_trade_control', 'sev1', 'cause', '1m', ['aws_kafka_offline_partitions_count_average{cluster=~"trade|control"}', '> 0']],
   ['msk_offline_partitions_telemetry', 'sev2', 'cause', '1m', ['aws_kafka_offline_partitions_count_average{cluster="telemetry"}', '> 0']],
   ['msk_under_min_isr_trade_control', 'sev2', 'cause', '1m', ['aws_kafka_under_min_isr_partition_count_average{cluster=~"trade|control"}', '> 0']],
@@ -186,7 +192,7 @@ function opsGroups() {
   return pr.spec.groups ?? [];
 }
 
-test('V-T52 ⑪ OPS-100 규칙은 묶음 열·평가 30초·경보 41개이고 이름이 다른 규칙 파일과 겹치지 않는다', () => {
+test('V-T52 ⑪ OPS-100 규칙은 묶음 열·평가 30초·경보 46개이고 이름이 다른 규칙 파일과 겹치지 않는다', () => {
   const groups = opsGroups();
   assert.deepEqual(groups.map((g) => g.name), OPS_GROUPS, '묶음 이름·차례');
   for (const g of groups) assert.equal(String(g.interval), '30s', `${g.name}: 평가 간격`);
@@ -266,6 +272,82 @@ test('OPS-140-S2-A4 정비 경보 셋은 정본 이름·라벨·for를 쓰고 �
     }
     assert.match(r.annotations?.summary ?? '', /\$labels\.service\b/, `${name}: summary가 $labels.service를 쓰지 않는다`);
   }
+});
+
+test('OPS-140-S3-A4 정비 stale·실패·absent 경보 다섯은 계획의 이름·라벨·for·식을 쓰고 주석에 $labels.table·task·instance가 없다', () => {
+  const groups = opsGroups();
+  const maintenance = groups.find((g) => g.name === 'ops-100-maintenance');
+  assert.ok(maintenance, '묶음 ops-100-maintenance이 없다');
+  assert.equal(String(maintenance.interval), '30s', 'ops-100-maintenance: 평가 간격');
+  assert.deepEqual(
+    (maintenance.rules ?? []).map((r) => r.alert),
+    [
+      'maintenance_retention_incomplete',
+      'maintenance_retention_overdue',
+      'maintenance_partitions_ahead_low',
+      'maintenance_task_stale',
+      'maintenance_task_failures',
+      'maintenance_retention_incomplete_absent',
+      'maintenance_retention_overdue_absent',
+      'maintenance_partitions_ahead_absent',
+    ],
+    'ops-100-maintenance: 경보 이름·차례(S2 셋 뒤에 S3 다섯)',
+  );
+  const alerts = groups.flatMap((g) => g.rules ?? []).filter((r) => r.alert);
+  assert.equal(alerts.length, 46, '경보 수');
+  const by = (name) => {
+    const hits = alerts.filter((r) => r.alert === name);
+    assert.equal(hits.length, 1, `${name}이 하나가 아니다(${hits.length})`);
+    return hits[0];
+  };
+  // 식은 줄바꿈·들여쓰기를 하나의 빈칸으로 접어 계획 §3.1~§3.3과 그대로 견준다
+  const squashed = (r) => String(r.expr).replace(/\s+/g, ' ').trim();
+  const want = [
+    [
+      'maintenance_task_stale',
+      'sev2',
+      'hygiene',
+      '5m',
+      'time() - ( maintenance_task_last_success_timestamp_seconds and on(instance, service) (outbox_relay_is_leader == 1) ) > 26 * 3600',
+    ],
+    ['maintenance_task_failures', 'sev3', 'hygiene', '0m', 'increase(maintenance_task_failures_total[1h]) > 0'],
+    ['maintenance_retention_incomplete_absent', 'sev2', 'hygiene', '26h', 'absent(maintenance_retention_incomplete{service="payment-svc"})'],
+    [
+      'maintenance_retention_overdue_absent',
+      'sev2',
+      'hygiene',
+      '26h',
+      'absent(maintenance_retention_overdue_seconds{service="payment-svc"}) or absent(maintenance_retention_overdue_seconds{service="core-svc"})',
+    ],
+    ['maintenance_partitions_ahead_absent', 'sev2', 'hygiene', '26h', 'absent(partitions_ahead{service="core-svc"})'],
+  ];
+  for (const [name, severity, kind, forValue, expr] of want) {
+    const r = by(name);
+    assert.equal(r.labels?.severity, severity, `${name}: severity`);
+    assert.equal(r.labels?.kind, kind, `${name}: kind`);
+    assert.deepEqual(Object.keys(r.labels ?? {}).sort(), ['kind', 'severity'], `${name}: 경보 라벨 키`);
+    assert.equal(String(r.for), forValue, `${name}: for`);
+    assert.equal(squashed(r), expr, `${name}: 식`);
+    // by/without은 §8 허용 라벨 밖(task·table)을 읽을 수 있어 쓰지 않는다. stale의 리더 join은 on(…)이다(계획 §3.4)
+    assert.doesNotMatch(String(r.expr), /\b(by|without)\s*\(/, `${name}: by/without을 썼다`);
+    for (const key of ['summary', 'runbook_url', 'dashboard_url']) {
+      assert.ok(String(r.annotations?.[key] ?? '').trim() !== '', `${name}: 주석 ${key}`);
+    }
+    assert.match(r.annotations.runbook_url, /^https:\/\/github\.com\/peaket\/peaket\/blob\/develop\/docs\/data\.md#/, `${name}: runbook_url`);
+    assert.equal(r.annotations.dashboard_url, '/d/peaket-observability-pipeline', `${name}: dashboard_url`);
+    // 원천 라벨 task·table·instance는 경보 인스턴스에 실려 오지만 주석 틀은 service만 읽는다(계획 §3.4)
+    for (const [key, value] of Object.entries(r.annotations ?? {})) {
+      assert.doesNotMatch(String(value), /\$labels\.(table|task|instance)\b/, `${name}: 주석 ${key}가 허용 밖 라벨을 읽는다`);
+      const refs = [...String(value).matchAll(/(?:\$labels|\.Labels)\.([A-Za-z_]\w*)/g)].map((m) => m[1]);
+      for (const label of refs) assert.equal(label, 'service', `${name}: 주석 ${key}가 $labels.${label}을 쓴다`);
+    }
+    assert.match(r.annotations?.summary ?? '', /\$labels\.service\b/, `${name}: summary가 $labels.service를 쓰지 않는다`);
+  }
+  // stale은 지금 리더의 series만 남긴다. join이 없으면 옛 복제의 낡은 lastSuccess가 26시간 뒤에 거짓으로 운다
+  const stale = by('maintenance_task_stale');
+  assert.match(String(stale.expr), /outbox_relay_is_leader/, 'stale 식에 리더 지표가 없다');
+  assert.match(String(stale.expr), /on\(instance, service\)/, 'stale 식에 on(instance, service) join이 없다');
+  assert.doesNotMatch(readFileSync(OPS_FILE, 'utf8'), /(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*['"]?[A-Za-z0-9+/_=-]{8,}/i);
 });
 
 // ---------------------------------------------------------------------------
