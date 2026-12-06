@@ -48,6 +48,28 @@ export interface OpsActor {
   role: string;
 }
 
+/** 15시 만료가 쓰는 알림 포트(ApprovalNotifier와 같은 모양, F-06-3 S1b의 dedupeKey 포함) */
+type PayoutExpiryNotifier = {
+  send(i: {
+    approvalId: string;
+    event: 'EXPIRED' | 'ESCALATED' | 'WITHDRAWN' | 'PAYOUT_POSTPONED';
+    recipient: { kind: 'ACCOUNT'; accountId: string } | { kind: 'ROLE'; role: 'cs_lead' | 'commander' } | { kind: 'PARTNER'; promoterId: string };
+    payoutDate?: string;
+    dedupeKey?: string;
+  }): Promise<void>;
+};
+
+/** 15시 만료가 쓰는 운영 경보 포트 */
+type PayoutExpiryAlerts = {
+  open(i: {
+    approvalId?: string;
+    kind: 'APPROVAL_ESCALATED' | 'settlement_batch_unapproved';
+    recipient: { kind: 'ACCOUNT'; accountId: string } | { kind: 'ROLE'; role: 'cs_lead' | 'commander' } | { kind: 'PARTNER'; promoterId: string };
+    pg?: 'TOSS' | 'PORTONE';
+    payoutDate?: string;
+  }): Promise<void>;
+};
+
 const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
 const guard = async <T>(fn: () => Promise<T>): Promise<T> => {
   try {
@@ -191,37 +213,50 @@ export class PayoutApprovals {
    * 15시 미승인 만료(F-06-3, settlement §5.1). 지급일 전 영업일 15:00이 지난 승인 대기 건을 payment에 만료 요청하고,
    * 성공한 건만 EXPIRED로 바꾸며 파트너 알림·운영 경보를 한 번 낸다. payment가 409로 거절하면 승인은 그대로 두고 failed로 센다.
    */
-  async expireDue(nowMs: number, ports: { notifier?: { send(i: { approvalId: string; event: 'EXPIRED' | 'ESCALATED' | 'WITHDRAWN' | 'PAYOUT_POSTPONED'; recipient: { kind: 'ACCOUNT'; accountId: string } | { kind: 'ROLE'; role: 'cs_lead' | 'commander' } | { kind: 'PARTNER'; promoterId: string }; payoutDate?: string }): Promise<void> }; alerts?: { open(i: { approvalId?: string; kind: 'APPROVAL_ESCALATED' | 'settlement_batch_unapproved'; recipient: { kind: 'ACCOUNT'; accountId: string } | { kind: 'ROLE'; role: 'cs_lead' | 'commander' } | { kind: 'PARTNER'; promoterId: string }; pg?: 'TOSS' | 'PORTONE'; payoutDate?: string }): Promise<void> } }): Promise<{ expired: number; failed: number }> {
+  async expireDue(nowMs: number, ports: { notifier?: PayoutExpiryNotifier; alerts?: PayoutExpiryAlerts }): Promise<{ expired: number; failed: number }> {
     let expired = 0;
     let failed = 0;
     const handled = new Set<string>();
+    // 포트 존재는 한 번만 읽고, 호출은 메서드 수신자를 유지한 채로 한다. 없으면 지급 만료를 건너뛰지 않고 닫힌 실패로 센다(fail-closed).
+    const payments = this.d.payments;
+    const canExpire = typeof payments.expireBatch === 'function';
+    // 옛 payment는 새 칸이 없을 수 있다. 타입은 넓힌 포트를 따르되 경계에서 없음을 빈 목록으로 읽는다(fail-closed).
+    type ExpiryAnswer = { batchId: string; status: 'EXPIRED'; postponedPayoutDate: string; promoterIds?: readonly string[]; firstExpiry?: boolean };
     const rows = await this.d.store.list({ status: ['PENDING_APPROVAL'], limit: 10_000 });
     for (const r of rows) {
       if (nowMs < approvalDueAt(r.payoutDate).getTime()) continue;
       handled.add(r.batchId);
-      const postponedPayoutDate = nextBusinessDayOf(r.payoutDate);
-      if (!this.d.payments.expireBatch) {
+      if (!canExpire) {
         failed += 1;
         continue;
       }
+      let out: ExpiryAnswer;
       try {
-        await this.d.payments.expireBatch(r.batchId, { approvalId: r.approvalId, postponedPayoutDate });
+        out = await payments.expireBatch!(r.batchId, { approvalId: r.approvalId, postponedPayoutDate: nextBusinessDayOf(r.payoutDate) });
       } catch {
+        failed += 1;
+        continue;
+      }
+      // payment가 EXPIRED를 확인해 주지 못하면 만료로 세지 않는다(거짓 성공 금지, ASVS v5.0.0-16.5.3).
+      if (out.status !== 'EXPIRED') {
         failed += 1;
         continue;
       }
       const now = new Date(this.d.clock.now());
       const next: PayoutApprovalRecord = { ...r, status: 'EXPIRED', failure: 'DEADLINE_PASSED', updatedAt: now, version: r.version + 1 };
-      if (!(await this.d.store.save(next, auditRecord('PAYOUT_APPROVAL_EXPIRED', next.approvalId, { ...payoutBase(next), status: next.status, closeReason: 'DEADLINE_PASSED' }, nowMs)))) {
+      if (
+        !(await this.d.store.save(
+          next,
+          auditRecord('PAYOUT_APPROVAL_EXPIRED', next.approvalId, { ...payoutBase(next), status: next.status, closeReason: 'DEADLINE_PASSED', postponedPayoutDate: out.postponedPayoutDate }, nowMs),
+        ))
+      ) {
         failed += 1;
         continue;
       }
       expired += 1;
-      try {
-        await ports.notifier?.send({ approvalId: r.approvalId, event: 'PAYOUT_POSTPONED', recipient: { kind: 'PARTNER', promoterId: await this.#promoterOf(r.batchId, r.pg, r.pgStore, r.payoutDate) }, payoutDate: postponedPayoutDate });
-      } catch {
-        // 알림 실패는 만료를 되돌리지 않는다
-      }
+      // version 조건부 저장이 이긴 한 번만 알림을 보낸다. 저장이 늦게 성공한 재시도는 firstExpiry가 false여도 저장된 목록으로 보낸다.
+      // 화면·알림·감사에는 호출 전 계산 값이 아니라 payment가 확인한 첫 답(이미 만료면 처음 미룬 날짜)을 쓴다.
+      await this.#notifyPayoutPostponed(ports.notifier, { approvalId: r.approvalId, batchId: r.batchId, postponedPayoutDate: out.postponedPayoutDate, promoterIds: out.promoterIds });
       try {
         await ports.alerts?.open({ approvalId: r.approvalId, kind: 'settlement_batch_unapproved', pg: r.pg, payoutDate: r.payoutDate, recipient: { kind: 'ROLE', role: 'commander' } });
       } catch {
@@ -233,18 +268,26 @@ export class PayoutApprovals {
       for (const b of await this.d.payments.listBatches({ status: ['PREPARED'], limit: 10_000 })) {
         if (handled.has(b.batchId)) continue;
         if (nowMs < approvalDueAt(b.payoutDate).getTime()) continue;
-        const postponedPayoutDate = nextBusinessDayOf(b.payoutDate);
+        if (!canExpire) {
+          failed += 1;
+          continue;
+        }
+        let out: ExpiryAnswer;
         try {
-          await this.d.payments.expireBatch?.(b.batchId, { approvalId: b.approvalId ?? `system:${b.batchId}`, postponedPayoutDate });
+          out = await payments.expireBatch!(b.batchId, { approvalId: b.approvalId ?? `system:${b.batchId}`, postponedPayoutDate: nextBusinessDayOf(b.payoutDate) });
         } catch {
           failed += 1;
           continue;
         }
+        // PREPARED 갈래도 payment가 EXPIRED를 확인한 묶음만 만료로 센다. 아니면 알림·경보 없이 failed만 올린다.
+        if (out.status !== 'EXPIRED') {
+          failed += 1;
+          continue;
+        }
         expired += 1;
-        try {
-          await ports.notifier?.send({ approvalId: b.approvalId ?? b.batchId, event: 'PAYOUT_POSTPONED', recipient: { kind: 'PARTNER', promoterId: await this.#promoterOf(b.batchId, b.pg, b.pgStore, b.payoutDate) }, payoutDate: postponedPayoutDate });
-        } catch {
-          // 알림 실패는 만료를 되돌리지 않는다
+        // 승인 행이 없으므로 payment의 원자 전이(firstExpiry)가 유일한 "처음" 표시다. 다른 파드가 먼저 만료했으면 보내지 않는다.
+        if (out.firstExpiry === true) {
+          await this.#notifyPayoutPostponed(ports.notifier, { approvalId: b.approvalId ?? b.batchId, batchId: b.batchId, postponedPayoutDate: out.postponedPayoutDate, promoterIds: out.promoterIds });
         }
         try {
           await ports.alerts?.open({ approvalId: b.approvalId, kind: 'settlement_batch_unapproved', pg: b.pg, payoutDate: b.payoutDate, recipient: { kind: 'ROLE', role: 'commander' } });
@@ -258,20 +301,27 @@ export class PayoutApprovals {
     return { expired, failed };
   }
 
-  async #promoterOf(batchId: string, pg: 'TOSS' | 'PORTONE', pgStore: 'STANDARD' | 'ESCROW', payoutDate: string): Promise<string> {
-    try {
-      const detail = await this.d.payments.getBatchDetail(batchId);
-      const first = detail.statements.find((s) => typeof s.promoterId === 'string');
-      if (typeof first?.promoterId === 'string') return first.promoterId;
-    } catch {
-      // 상세를 못 읽으면 정산서 목록으로 이어 간다
-    }
-    try {
-      const rows = await this.d.payments.listStatements({ pg, pgStore, payoutDate, limit: 1 });
-      const first = (rows[0] ?? {}) as { promoterId?: unknown };
-      return typeof first.promoterId === 'string' ? first.promoterId : '';
-    } catch {
-      return '';
+  /**
+   * 지급 연기 알림(F-06-3 S1b). payment가 확인한 판매자마다 한 번, 정렬·중복 없이 보낸다.
+   * 목록이 비었거나 옛 payment 응답에 없으면 보내지 않고(fail-closed), 한 판매자의 실패는 다음 판매자·만료를 막지 않는다.
+   */
+  async #notifyPayoutPostponed(
+    notifier: PayoutExpiryNotifier | undefined,
+    i: { approvalId: string; batchId: string; postponedPayoutDate: string; promoterIds: readonly string[] | undefined },
+  ): Promise<void> {
+    const promoterIds = [...new Set((i.promoterIds ?? []).filter((id) => id !== ''))].sort();
+    for (const promoterId of promoterIds) {
+      try {
+        await notifier?.send({
+          approvalId: i.approvalId,
+          event: 'PAYOUT_POSTPONED',
+          recipient: { kind: 'PARTNER', promoterId },
+          payoutDate: i.postponedPayoutDate,
+          dedupeKey: `payout-postponed:${i.batchId}:${promoterId}`,
+        });
+      } catch {
+        // 한 판매자 알림 실패는 만료를 되돌리지 않고 다음 판매자에게 계속 보낸다
+      }
     }
   }
 

@@ -901,7 +901,9 @@ R-511: K7 결제 확정에 20초 드레인과 최소 3초 상태 조회를 넣�
 - R-905(2026-12-05, 커밋 36e54678c): CodeQL이 Solapi 웹훅 키 유도의 SHA-1을 막고 dependencies가 tar 7.5.24 높음 18건으로 빨갛다 → 소유자 결정 OPEN[60] (나)·OPEN[61] (가)
 - R-906(2026-12-05, 커밋 80935d71e): contract-check가 v0.2.0 뒤 기록하지 않은 OpenAPI 깨짐 27건으로 빨갛다 → 소유자 승인 예외(OPEN[62] (가))·x-extensible-enum 규칙
 - R-907(2026-12-05, 커밋 4f2661194): F-02-5의 목표 안 남은 몫인 kind `control.settings` 압축 토픽 확인이 메모리 부족으로 미실행이었다 → 전용 kind 클러스터에서 고정 시험 F025-KIND ①②를 틀린 토픽 실패 증명 뒤 2/2 통과시키고 F-02-5를 완료로, OPS-300은 F-09-8 몫이 남아 체크하지 않음
+- R-926(2026-12-05, 커밋 7c94d0f4a 뒤): F-06-3의 GAT-290 꼬리인 15시 미승인 만료·거짓 성공이 없었다 → A등급 계획·시험·시험 리뷰·구현·구현 리뷰로 `expireBatch` fail-closed, 첫 `postponedPayoutDate` 보존(`0041`), tick 실패 로그를 만들고 ops 31/31·payment 16/16·payment 전체 3,706/3,706·typecheck·lint·doc-check·ledger·migration-check·roles-check로 확인, Docker 통합·S1b/S2b는 후속
 - R-928(2026-12-06): ADR-0373·0386·0418의 `동결` 15개 기능이 로컬 T1/T2를 남긴 채 진행되지 못했다 → 소유자 결정으로 동결을 전체 해제하고 `일부 완료`로 되돌려 T1/T2부터 다시 진행한다(ADR-0443). T4/Docker/kind/AWS와 목표 등급 판정은 그대로다.
+- R-931(2026-12-06): 지급 연기 알림이 판매자 한 명에게만 가고, payment 응답에 실제 미룬 판매자 목록·첫 만료 여부가 없어 재호출과 PREPARED 재만료에서 중복·누락이 생겼다 → `promoterIds`·`firstExpiry`와 `postponed_promoter_ids`(0042)를 넣고 판매자마다 한 번 `PAYOUT_POSTPONED`를 보내며 한 명 실패가 나머지를 막지 않게 했다. ops 43/43·payment 103/103·typecheck·lint·doc-check·ledger·migration-check·roles-check 통과, at-most-once 손실 수용·Docker 통합 3건은 후속
 
 ## 5. [충돌] 결정 결과
 

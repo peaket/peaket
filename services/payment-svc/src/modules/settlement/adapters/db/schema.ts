@@ -187,6 +187,10 @@ export const payoutBatch = pgTable(
     status: text('status').notNull(),
     /** 정산서별 지급 대상 지문(0040, settlement §5.1). 옛 행은 null */
     payeeDigest: text('payee_digest'),
+    /** 만료 때 처음 미룬 지급일(0041, settlement §5.1). 만료 트랜잭션만 쓰고 옛 EXPIRED 행은 null */
+    postponedPayoutDate: date('postponed_payout_date', { mode: 'string' }),
+    /** 만료가 실제로 지급을 미룬 판매자 ID(0042, F-06-3 S1b). 만료 트랜잭션만 쓰고 옛 EXPIRED 행은 null */
+    postponedPromoterIds: jsonb('postponed_promoter_ids').$type<string[]>(),
     /** 토스 전송 시도 수·다음 전송 시각·자동 전송 마감·마지막 전송 결과 이름표·날짜 오류 한 번 재요청(0029, ADR-0369 결정 7) */
     submitAttempts: integer('submit_attempts').notNull().default(0),
     nextSubmitAt: at('next_submit_at'),
@@ -229,6 +233,8 @@ export const payoutBatchAudit = pgTable(
     currency: text('currency').notNull(),
     /** 승인 시점의 지급 대상 지문(F-06-3, 0040). 옛 행은 null */
     payeeDigest: text('payee_digest'),
+    /** 만료 감사가 남긴 처음 미룬 지급일(0041, settlement §5.1). 승인·거절 감사는 null */
+    postponedPayoutDate: date('postponed_payout_date', { mode: 'string' }),
     createdAt: at('created_at').notNull(),
   },
   (t) => [

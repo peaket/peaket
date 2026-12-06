@@ -299,7 +299,7 @@ export class InternalSettlementController {
   /** 15시 미승인 만료(F-06-3, settlement §5.1). ops의 만료 작업이 부른다. */
   @Post('payout-batches/:batchId/expiry')
   @HttpCode(200)
-  @ContractRouteSchema({ responses: { 200: z.object({ batchId: z.string(), status: z.literal('EXPIRED'), postponedPayoutDate: z.string() }) } })
+  @ContractRouteSchema({ responses: { 200: z.object({ batchId: z.string(), status: z.literal('EXPIRED'), postponedPayoutDate: z.string(), promoterIds: z.array(z.string()), firstExpiry: z.boolean() }) } })
   async expire(@Param('batchId') batchId: string, @Body() body: { approvalId?: unknown; postponedPayoutDate?: unknown }) {
     const approvalId = body.approvalId;
     const postponedPayoutDate = body.postponedPayoutDate;

@@ -178,7 +178,7 @@ export class HttpApprovalLifecyclePorts implements ApprovalLifecycleTargets, App
 export class LogApprovalNotifier implements ApprovalNotifier {
   constructor(private readonly logger: PlatformLogger) {}
   async send(i: Parameters<ApprovalNotifier['send']>[0]): Promise<void> {
-    this.logger.info({ approvalId: i.approvalId, event: i.event, recipient: i.recipient, ...(i.payoutDate ? { payoutDate: i.payoutDate } : {}) }, '승인 업무 알림');
+    this.logger.info({ approvalId: i.approvalId, event: i.event, recipient: i.recipient, ...(i.payoutDate ? { payoutDate: i.payoutDate } : {}), ...(i.dedupeKey ? { dedupeKey: i.dedupeKey } : {}) }, '승인 업무 알림');
   }
 }
 
