@@ -75,6 +75,12 @@ class FakeCsSink implements NotifyCsCaseSink {
   }
 }
 
+interface StoreCalls {
+  finishJob: number;
+  insertDelivery: number;
+  deleteJob: number;
+}
+
 interface Harness {
   clock: ReturnType<typeof fakeClock>;
   store: MemoryFanNotifyStore;
@@ -85,6 +91,40 @@ interface Harness {
   logs: Record<string, unknown>[];
   accountId: string;
   worker: FanNotificationWorker;
+  /** RV-01: 워커가 CS 경로에서 finishJob을 쓰고 insertDelivery/deleteJob을 따로 쓰지 않는지 센다 */
+  calls?: StoreCalls;
+}
+
+/**
+ * RV-01: CS 경로가 `finishJob`을 정확히 한 번 부르고 `insertDelivery`·`deleteJob`을 직접 부르지 않는지 센다.
+ * `finishJob` 내부가 `insertDelivery`·`deleteJob`을 쓰는 것은 정상이므로 그 사이의 호출은 세지 않는다.
+ */
+function instrumentStore(store: MemoryFanNotifyStore): StoreCalls {
+  const calls: StoreCalls = { finishJob: 0, insertDelivery: 0, deleteJob: 0 };
+  let insideFinishJob = false;
+  const insertDelivery = store.insertDelivery.bind(store);
+  const deleteJob = store.deleteJob.bind(store);
+  const finishJob = (store as unknown as Partial<CsQueueStore>).finishJob;
+
+  store.insertDelivery = async (record) => {
+    if (!insideFinishJob) calls.insertDelivery += 1;
+    return insertDelivery(record);
+  };
+  store.deleteJob = async (dedupKey) => {
+    if (!insideFinishJob) calls.deleteJob += 1;
+    return deleteJob(dedupKey);
+  };
+  (store as unknown as { finishJob: CsQueueStore['finishJob'] }).finishJob = async (record) => {
+    calls.finishJob += 1;
+    expect(typeof finishJob, 'GAT-252-cs 구현: MemoryFanNotifyStore.finishJob이 없다').toBe('function');
+    insideFinishJob = true;
+    try {
+      return await finishJob!.call(store, record);
+    } finally {
+      insideFinishJob = false;
+    }
+  };
+  return calls;
 }
 
 function newWorkerFor(o: {
@@ -123,7 +163,7 @@ function newWorkerFor(o: {
 }
 
 /** sink를 끼운 워커(기본) 또는 sink 없는 워커(④)를 만든다. 같은 저장소로 새 워커를 만들면 재시작이다. */
-function setup(o: { sink?: boolean } = {}): Harness {
+function setup(o: { sink?: boolean; spy?: boolean } = {}): Harness {
   const clock = fakeClock({ now: NOW });
   const store = new MemoryFanNotifyStore();
   const mail = new FakeMailTransport();
@@ -133,8 +173,9 @@ function setup(o: { sink?: boolean } = {}): Harness {
   recipients.rows.set(accountId, { accountId, status: 'ACTIVE', verified: true, locale: 'ko', email: 'fan@example.test', phone: '+821012345678' } satisfies Recipient);
   const sink = new FakeCsSink();
   const logs: Record<string, unknown>[] = [];
+  const calls = o.spy ? instrumentStore(store) : undefined;
   const worker = newWorkerFor({ store, mail, sms, recipients, clock, logs, ...(o.sink === false ? {} : { sink }) });
-  return { clock, store, mail, sms, recipients, sink, logs, accountId, worker };
+  return { clock, store, mail, sms, recipients, sink, logs, accountId, worker, ...(calls ? { calls } : {}) };
 }
 
 const restart = (h: Harness): FanNotificationWorker => newWorkerFor({ store: h.store, mail: h.mail, sms: h.sms, recipients: h.recipients, clock: h.clock, sink: h.sink, logs: h.logs });
@@ -269,8 +310,11 @@ async function deadBookingEmail(h: Harness): Promise<{ job: NotificationJob; del
 
 describe('F-06-9 GAT-252-cs 알림 실패 CS 건 영속 대기열', () => {
   test('N-T29 ⑫ DEAD·EXPIRED 예매 확정 이메일은 원장·작업 삭제와 같은 저장소 호출로 CS 대기열 행을 남기고, 재시작한 워커가 집어 한 번 연다', async () => {
-    const h = setup();
+    const h = setup({ spy: true });
     const { job, deliveryId } = await deadBookingEmail(h);
+
+    // RV-01: 워커는 CS 경로에서 finishJob을 정확히 한 번만 부르고, insertDelivery·deleteJob을 따로 부르지 않는다
+    expect(h.calls).toEqual({ finishJob: 1, insertDelivery: 0, deleteJob: 0 });
 
     // 발송을 끝낸 바퀴에는 ops를 부르지 않고, 같은 저장소 호출(finishJob)이 원장 DEAD·작업 삭제·행 PENDING을 남긴다
     expect(h.sink.opened).toHaveLength(0);
@@ -334,6 +378,9 @@ describe('F-06-9 GAT-252-cs 알림 실패 CS 건 영속 대기열', () => {
     await restarted.processDue(new Date(NOW + 8_000));
     expect(h.sink.opened).toHaveLength(3);
     expect(h.sink.opened[2]!.deliveryId).toBe(originalDeliveryId);
+    // EXPIRED·다시 보내기 경로도 워커가 insertDelivery·deleteJob을 따로 부르지 않는다(내부 호출은 세지 않는다)
+    expect(h.calls).toMatchObject({ insertDelivery: 0, deleteJob: 0 });
+    expect(h.calls!.finishJob).toBeGreaterThanOrEqual(3);
   });
 
   test('N-T29 ⑬ 같은 배송의 CS 건 요청을 두 번 넣어도 행 하나이고 ops 요청도 한 번이다', async () => {
@@ -392,31 +439,50 @@ describe('F-06-9 GAT-252-cs 알림 실패 CS 건 영속 대기열', () => {
   test('N-T29 ⑮ ops 503이면 30초 뒤로 미루고, 성공하면 DONE이 되며, 늦은 저장은 DONE을 되돌리지 않는다', async () => {
     const h = setup();
     const { deliveryId } = await deadBookingEmail(h);
+    const t = NOW + 2_000;
 
     h.sink.failures.push(new NotifyCsCaseUnavailable(503, true));
-    await h.worker.processDue(new Date(NOW + 2_000));
+    await h.worker.processDue(new Date(t));
     let row = rowFor(h.store, deliveryId);
     expect(row).toMatchObject({ status: 'RETRYING', attempts: 1, leaseUntil: null, lastError: 'http-503' });
-    expect(row.nextAttemptAt.getTime()).toBe(NOW + 2_000 + 30_000);
+    expect(row.nextAttemptAt.getTime()).toBe(t + 30_000);
     expect(h.sink.opened).toHaveLength(1);
     const late = structuredClone(row);
 
-    // 전역 30초 쉼: 29초에는 집지 않고, 31초에는 집는다
-    await h.worker.processDue(new Date(NOW + 2_000 + 29_000));
+    // RV-02: 두 번째 CS 행은 t에 due이고, 같은 t+29초에 정상 발송 작업도 due다.
+    // 전역 30초 쉼이 CS 행만 미루고 발송 작업은 막지 않는지, due인 CS 행을 0건 집는지 본다.
+    const secondDeliveryId = randomUUID();
+    const secondJob = jobOf({ accountId: h.accountId });
+    await h.store.enqueue(secondJob, new Date(t));
+    await finishJobOf(h.store)({ job: secondJob, delivery: deliveryOf({ job: secondJob, deliveryId: secondDeliveryId, status: 'DEAD' }), csCase: csCaseOf({ deliveryId: secondDeliveryId, at: new Date(t) }) });
+    const normalJob = jobOf({ accountId: h.accountId, kind: 'EVENT_CANCELLATION_CONFIRMED', at: new Date(t + 29_000) });
+    await h.store.enqueue(normalJob, new Date(t + 29_000));
+
+    const paused = await h.worker.processDue(new Date(t + 29_000));
+    expect(paused).toMatchObject({ attempted: 1, sent: 1 });
     expect(h.sink.opened).toHaveLength(1);
+    expect(rowFor(h.store, secondDeliveryId)).toMatchObject({ status: 'PENDING', attempts: 0 });
+    expect(rowFor(h.store, deliveryId).status).toBe('RETRYING');
+    expect(h.mail.sent).toHaveLength(1);
+
+    // 쉼이 끝나면 먼저 due인 두 번째 CS 행을 열고, 다음 바퀴에 첫 번째 행을 다시 연다
+    await h.worker.processDue(new Date(t + 31_000));
+    expect(h.sink.opened).toHaveLength(2);
+    expect(h.sink.opened[1]!.deliveryId).toBe(secondDeliveryId);
+    expect(rowFor(h.store, secondDeliveryId)).toMatchObject({ status: 'DONE', attempts: 1 });
     expect(rowFor(h.store, deliveryId).status).toBe('RETRYING');
 
-    await h.worker.processDue(new Date(NOW + 2_000 + 31_000));
-    expect(h.sink.opened).toHaveLength(2);
+    await h.worker.processDue(new Date(t + 32_000));
+    expect(h.sink.opened).toHaveLength(3);
     row = rowFor(h.store, deliveryId);
     expect(row).toMatchObject({ status: 'DONE', attempts: 2, leaseUntil: null, lastError: null });
-    expect(row.completedAt?.getTime()).toBe(NOW + 2_000 + 31_000);
+    expect(row.completedAt?.getTime()).toBe(t + 32_000);
 
     // 임대가 만료된 늦은 워커가 옛 RETRYING 행을 저장해도 DONE을 되돌리지 않는다
-    await saveCsCaseOf(h.store)({ ...late, status: 'RETRYING', attempts: 1, nextAttemptAt: new Date(NOW + 2_000 + 30_000) });
+    await saveCsCaseOf(h.store)({ ...late, status: 'RETRYING', attempts: 1, nextAttemptAt: new Date(t + 30_000) });
     expect(rowFor(h.store, deliveryId)).toMatchObject({ status: 'DONE', attempts: 2 });
-    await h.worker.processDue(new Date(NOW + 2_000 + 61_000));
-    expect(h.sink.opened).toHaveLength(2);
+    await h.worker.processDue(new Date(t + 62_000));
+    expect(h.sink.opened).toHaveLength(3);
   });
 
   test('N-T29 ⑯ 8번째 실패는 DEAD이고 그 뒤로는 집지 않으며 오류 로그 한 줄만 남긴다', async () => {
@@ -441,7 +507,10 @@ describe('F-06-9 GAT-252-cs 알림 실패 CS 건 영속 대기열', () => {
     const dead = rowFor(h.store, deliveryId);
     expect(dead).toMatchObject({ status: 'DEAD', attempts: 8, leaseUntil: null, lastError: 'http-503' });
     expect(dead.completedAt?.getTime()).toBe(now);
-    expect(h.logs.filter((l) => l.kind === 'notify-cs-case-dead')).toHaveLength(1);
+    const deadLogs = h.logs.filter((l) => l.kind === 'notify-cs-case-dead');
+    expect(deadLogs).toHaveLength(1);
+    // RV-04: DEAD 로그는 error 수준이고 배송·까닭·시도·분류를 남긴다
+    expect(deadLogs[0]).toMatchObject({ level: 'error', kind: 'notify-cs-case-dead', deliveryId, reason: 'DEAD', attempts: 8, error: 'http-503' });
     expect(await leaseCsCasesOf(h.store)(new Date(now + 1), 10, 120_000)).toEqual([]);
     await h.worker.processDue(new Date(now + 60_000));
     expect(h.sink.opened).toHaveLength(8);
@@ -457,6 +526,11 @@ describe('F-06-9 GAT-252-cs 알림 실패 CS 건 영속 대기열', () => {
       expect(row).toMatchObject({ status: 'DEAD', attempts: 1, leaseUntil: null, completedAt: new Date(NOW + 2_000) });
       expect(h.sink.opened).toHaveLength(1);
       expect(h.logs.filter((l) => l.kind === 'notify-cs-case-dead')).toHaveLength(1);
+
+      // RV-03: DEAD가 된 뒤 옛 RETRYING 행을 늦게 저장해도 DEAD·attempts가 유지되고 다시 집히지 않는다
+      await saveCsCaseOf(h.store)({ ...row, status: 'RETRYING', attempts: 1, nextAttemptAt: new Date(NOW + 2_000 + 30_000), leaseUntil: null, completedAt: null });
+      expect(rowFor(h.store, deliveryId)).toMatchObject({ status: 'DEAD', attempts: 1, completedAt: new Date(NOW + 2_000) });
+      expect(await leaseCsCasesOf(h.store)(new Date(NOW + 2_000 + 30_000), 10, 120_000)).toEqual([]);
 
       // 다음 바퀴에도 집지 않는다
       await h.worker.processDue(new Date(NOW + 2_000 + 30_000));
@@ -481,6 +555,9 @@ describe('F-06-9 GAT-252-cs 알림 실패 CS 건 영속 대기열', () => {
     const row = rowFor(h.store, deliveryId);
     expect(row.lastError).toBe('SinkExploded');
     expect(row.lastError!.length).toBeLessThanOrEqual(64);
+    // RV-04: 분류만 있는 것이 아니라 배송 ID·까닭·시각·제공자 결과 자리 같은 안전한 필드는 있어야 한다
+    expect(row).toMatchObject({ deliveryId, reason: 'DEAD', lastError: 'SinkExploded', provider: null, resultCode: null });
+    expect(row.occurredAt).toBeInstanceOf(Date);
 
     const secrets = ['fan@example.test', '01012345678', job.targetId, '응답 본문'];
     const rowJson = JSON.stringify(row);
@@ -491,6 +568,8 @@ describe('F-06-9 GAT-252-cs 알림 실패 CS 건 영속 대기열', () => {
     // 이 묶음이 새로 쓰는 CS 대기열 로그도 분류만 남긴다(발송 원장의 기존 notify-dead 로그와 섞지 않는다)
     const csLogs = h.logs.filter((l) => typeof l.kind === 'string' && l.kind.startsWith('notify-cs-case'));
     expect(csLogs.length).toBeGreaterThan(0);
+    const retryLog = csLogs.find((l) => l.kind === 'notify-cs-case-retry');
+    expect(retryLog).toMatchObject({ deliveryId, reason: 'DEAD', error: 'SinkExploded' });
     const logJson = JSON.stringify(csLogs);
     for (const secret of secrets) expect(logJson).not.toContain(secret);
   });
