@@ -77,7 +77,8 @@
 | --- | --- | --- | --- | --- |
 | plan | opencode-owner-decisions-plan | deepseek-v4.1-flash | 2026-12-06T22:36+09:00 | 2026-12-06T22:55+09:00 |
 | doc | opencode-owner-decisions-doc | deepseek-v4.1-flash | 2026-12-06T22:55+09:00 | 2026-12-06T23:20+09:00 |
+| review | opencode-owner-decisions-review | deepseek-v4.1-flash | 2026-12-06T23:11+09:00 | 2026-12-06T23:16+09:00 |
 
 ### 리뷰
 
-(아직 없다. 문서 묶음의 계획·문서 커밋 뒤 새 세션 리뷰가 `## 리뷰` 절에 판정을 적는다.)
+- **리뷰(2026-12-06T23:11+09:00, `opencode-owner-decisions-review`)**: 계획 `646dd2b28`, 문서 `2ed3b32cb`, F-02-3 보강 `053d3975b`, 지적 반영 `54d2ee383`을 `origin/develop` `485e226e3` 기준으로 대조했다. 지적 4건(F-08-15 요약의 Sentry/GlitchTip 모순, GAT-252 Q5의 8회·DONE/DEAD와 기존 알림 작업 6회 혼동, OD-01의 H-5 누락, F-09-2 T1/T2)이 모두 닫혔다. H-5의 PR #95와 OD-02의 F-02-3 이슈 #95도 구분됐다. F-02-3은 전용 Docker/kind 창, T4 실제 S3 달력 생성기 선행, 빈 달력·게이트 예외 없음, #95/#97 차단, BOT-140 창 분리를 지킨다. `053d3975b`·`54d2ee383`은 `docs/`만 바꿨고 코드·IaC·워크플로 변경은 없다. 문서 점검 오류 0·경고 13, 기록 점검 통과. 문서 묶음 관례대로 `Review-Of` 없이 역할 검사가 통과했다. **판정: 문서 지적 0건, 동결(수용).**
