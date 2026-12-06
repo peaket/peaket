@@ -37,17 +37,22 @@ class FakePayments implements PayoutPaymentClient {
   batches: PayoutBatchView[] = [];
   answers = new Map<string, ExpiryAnswer>();
   expireCalls: { batchId: string; input: { approvalId: string; postponedPayoutDate: string } }[] = [];
+  /** 다른 파드가 같은 PREPARED 목록을 먼저 읽은 경합을 흉내 낼 때는 false로 두어 두 tick 모두 그 묶음을 보여 준다 */
+  markExpired = true;
 
   async expireBatch(batchId: string, input: { approvalId: string; postponedPayoutDate: string }) {
     this.expireCalls.push({ batchId, input });
     const answer = this.answers.get(batchId) ?? {};
     const batch = this.batches.find((b) => b.batchId === batchId);
-    if (batch) batch.status = 'EXPIRED';
+    if (batch && this.markExpired) batch.status = 'EXPIRED';
+    // 응답에 promoterIds 칸이 아예 없으면 undefined를 그대로 돌려준다(옛 payment·계약 위반 경계, RV-02).
+    // 답 자체가 없는 시험은 빈 목록으로 둔다.
+    const promoterIds = 'promoterIds' in answer ? answer.promoterIds : [];
     return {
       batchId,
       status: 'EXPIRED' as const,
       postponedPayoutDate: answer.postponedPayoutDate ?? input.postponedPayoutDate,
-      promoterIds: answer.promoterIds ?? [],
+      promoterIds,
       firstExpiry: answer.firstExpiry ?? true,
     };
   }
@@ -172,6 +177,7 @@ beforeEach(() => {
   payments.batches = [];
   payments.answers.clear();
   payments.expireCalls.length = 0;
+  payments.markExpired = true;
 });
 
 describe('F-06-3 S1b R-T29 ④-4 판매자별 지급 연기 알림', () => {
@@ -239,7 +245,7 @@ describe('F-06-3 S1b R-T29 ④-4 판매자별 지급 연기 알림', () => {
   test('F-06-3 S1b R-T29 ④-4 판매자 목록을 못 받아도 만료는 성공하고 알림만 0이다', async () => {
     const b = batch();
     payments.batches.push(b);
-    // 새 응답 칸이 없는 옛 payment(또는 빈 답)를 흉내 낸다
+    // 새 응답 칸이 아예 없는 옛 payment를 흉내 낸다. 가짜는 이 undefined를 []로 바꾸지 않는다(RV-02).
     payments.answers.set(b.batchId, { promoterIds: undefined, firstExpiry: true });
     await store.insert(approval({ batchId: b.batchId }));
 
@@ -248,6 +254,7 @@ describe('F-06-3 S1b R-T29 ④-4 판매자별 지급 연기 알림', () => {
     expect(out).toEqual({ expired: 1, failed: 0 });
     expect(notifications).toEqual([]);
     expect(alerts).toHaveLength(1);
+    expect(payments.expireCalls).toHaveLength(1);
   });
 
   test('F-06-3 S1b R-T29 ④-4 저장이 한 번 실패한 뒤 다시 도는 tick도 판매자마다 한 번만 보낸다', async () => {
@@ -274,14 +281,17 @@ describe('F-06-3 S1b R-T29 ④-4 판매자별 지급 연기 알림', () => {
     const b = batch({ status: 'PREPARED' });
     payments.batches.push(b);
     payments.answers.set(b.batchId, { promoterIds: ['promoter-a', 'promoter-b'], firstExpiry: true });
+    // 두 파드가 같은 PREPARED 목록을 읽은 경합: 첫 tick이 만료를 커밋해도 둘째 tick의 목록에는 같은 묶음이 남아 있다
+    payments.markExpired = false;
 
     const first = await app.expireDue(DUE, ports());
     expect(first).toEqual({ expired: 1, failed: 0 });
     expect(promoterIdsOf(notifications)).toEqual(['promoter-a', 'promoter-b']);
 
-    // 다른 파드가 먼저 만료했거나 이미 만료한 묶음이 다시 보인 경우: payment가 firstExpiry false를 준다
+    // 이미 다른 파드가 만료한 묶음이 다시 보이는 경우: payment가 firstExpiry false를 준다
     payments.answers.set(b.batchId, { promoterIds: ['promoter-a', 'promoter-b'], firstExpiry: false });
     await app.expireDue(DUE, ports());
+    expect(payments.expireCalls).toHaveLength(2);
     expect(promoterIdsOf(notifications)).toEqual(['promoter-a', 'promoter-b']);
   });
 

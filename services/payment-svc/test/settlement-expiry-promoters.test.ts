@@ -126,16 +126,23 @@ const emptyBatch = (): PayoutBatchRecord => ({
 
 describe('F-06-3 S1b R-T29 ④-4 만료 응답의 판매자 목록', () => {
   test('F-06-3 S1b R-T29 ④-4 만료 응답은 묶인 정산서와 같은 지급일 확정 정산서의 판매자를 중복 없이 정렬해 싣는다', async () => {
-    await confirm(PROMOTER_A, EVENT_A1);
-    await confirm(PROMOTER_A, EVENT_A2);
-    await confirm(PROMOTER_B, EVENT_B1);
+    const a1 = await confirm(PROMOTER_A, EVENT_A1);
+    const a2 = await confirm(PROMOTER_A, EVENT_A2);
     const batch = await create();
+    // create() 뒤에 확정한 같은 지급일 정산서는 묶음에 결속되지 않는다. PENDING 만료의 affected는
+    // 묶인 정산서(statements)와 이 미결속 확정 정산서(movable)의 합집합이어야 한다(RV-03).
+    const late = await confirm(PROMOTER_B, EVENT_B1);
+    expect(await store.listStatementsByBatch(batch.batchId)).toHaveLength(2);
+    expect((await store.findStatementById(late.statementId))!.payoutBatchId).toBeNull();
 
     const out = await expire(batch.batchId);
 
     expect(out.promoterIds).toEqual(sortedPromoters(PROMOTER_A, PROMOTER_B));
     expect(out.firstExpiry).toBe(true);
     expect(out.postponedPayoutDate).toBe(POSTPONED);
+    const held = heldOf([a1.statementId, a2.statementId, late.statementId]);
+    expect(held.map((e) => e.statementId).sort()).toEqual([a1.statementId, a2.statementId, late.statementId].sort());
+    expect(held.find((e) => e.statementId === late.statementId)?.promoterId).toBe(PROMOTER_B);
   });
 
   test('F-06-3 S1b R-T29 ④-4 PREPARED 묶음은 결속 전 확정 정산서의 판매자를 싣는다', async () => {
