@@ -364,6 +364,11 @@ export const csCaseRetryDelayMs = (attempt: number): number =>
 - `corepack pnpm --filter @peaket/core-svc exec tsc --noEmit -p tsconfig.json` — 실패. 오류는 새 이름이 없다는 것뿐이다: `NotifyCsCaseJob` 미export(단위·통합), `DrizzleFanNotifyStore.finishJob`·`leaseDueCsCases` 없음. 문법 오류는 없다.
 - 통합 시험 `services/core-svc/test-int/notify-cs-case-queue.int.test.ts`(새)는 작성만 했고 돌리지 않았다(Docker 필요). `N-T29 ⑭`(두 연결 동시 임대)·`⑳-c`(실제 0078·권한·워커 `processDue` 경로의 `finishJob`과 롤백)·`⑳-d`(30일 파기)를 담았다. `test-int/sale-eligibility.int.test.ts`의 정비 일 목록에 `notification-cs-case-purge`(daily)를 더했고, 이 파일도 Docker가 필요해 실행하지 않았다.
 
+## 구현 결과
+
+- 구현 담당 `opencode-gat252-cs-impl`이 2026-12-06에 구현했고, 커밋은 `0b52afb27`이다. 지정 단위 시험 24/24, `tsc --noEmit` 0, `pnpm lint` 0, `doc-check` 오류 0(기존 경고 13), `migration-check check`·`n1`·`roles` 0, `contracts gen:check` 통과다.
+- **CI 정정(2026-12-06, PR #106, `opencode-gat252-cs-impl`)**: Squawk 2.74.0 `require-concurrent-index-creation`이 0078의 `notification_cs_case_job_due_idx`·`notification_cs_case_job_delivery_idx`를 지적했다. 로컬에는 Squawk가 없어 `migration-check`가 이 지적을 재현하지 못했다. 0078은 같은 트랜잭션에서 새 빈 표 `notification_cs_case_job`을 만든 뒤 그 표에만 due 부분 색인과 `delivery_id` 색인을 만들고, Drizzle 마이그레이션 트랜잭션 안에서는 `CREATE INDEX CONCURRENTLY`를 쓸 수 없다. 두 색인 모두 새 표에만 있어 기존 행·읽기 트래픽을 잠그지 않으므로 `tools/ci/squawk-exceptions.json`에 위 규칙의 예외(`expiresAt 2027-06-30`)를 더했다. 마이그레이션 SQL·제품 코드·시험은 바꾸지 않았다.
+
 ## 리뷰
 
 - B등급이라 구현 리뷰는 하지 않고 **시험 리뷰만** 한다. 시험 리뷰 담당이 §6의 시험을 정본(notify §4.10.1·§10, data.md, ADR-0109·0389)과 이 계획에 대조해 지적·판정을 이 아래에 적는다.
@@ -426,6 +431,7 @@ export const csCaseRetryDelayMs = (attempt: number): number =>
 | review | opencode-gat252-cs-review | deepseek-v4.1-flash | 2026-12-06T14:45:00+09:00 | 2026-12-06T15:05:00+09:00 |
 | review | opencode-gat252-cs-review | deepseek-v4.1-flash | 2026-12-06T15:25:00+09:00 | 2026-12-06T15:40:00+09:00 |
 | impl | opencode-gat252-cs-impl | deepseek-v4.1-flash | 2026-12-06T15:45:00+09:00 | 2026-12-06T16:10:00+09:00 |
+| impl | opencode-gat252-cs-impl | deepseek-v4.1-flash | 2026-12-06T16:20:00+09:00 | 2026-12-06T16:30:00+09:00 |
 
 ## 열린 질문
 
