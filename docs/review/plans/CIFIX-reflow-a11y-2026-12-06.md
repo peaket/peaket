@@ -2,7 +2,7 @@
 
 - **무엇**: CI `web / reflow`의 37건 실패 가운데 ① 관제 휴대폰 하단 탭바가 Tab 초점을 덮는 실제 접근성 결함, ② 고정·sticky 띠의 글을 겹침으로 세는 시험 오탐, ③ 파트너 `/events/<id>`·`/events/new`를 소비자 공연 상세로 오인하는 시험 오탐을 고친다.
 - **등급·종류**: B등급 코드 묶음. 계획 → 시험 → 시험 리뷰 → 구현 → 기록 순서다. 제품 코드는 `packages/ds`의 CSS 한 규칙, 나머지는 `tools/web-checks/reflow` 시험 수정이다.
-- **원천**: `docs/review/plans/CIFIX-web-2026-12-06.md` 진단, CI PR #95 `web / reflow`(2026-12-06), `docs/frontend.md` §5.11·§5.17, `docs/design/d5-screen-blueprint.md` §5.2.
+- **원천**: `CIFIX-web-2026-12-06` 묶음의 진단(가지 `fix/CIFIX-web-2026-12-06`, 계획 커밋 `dd6332f80`), CI PR #95 `web / reflow`(2026-12-06), `docs/frontend.md` §5.11·§5.17, `docs/design/d5-screen-blueprint.md` §5.2.
 
 ## 1. 정본 근거
 
@@ -71,13 +71,34 @@ corepack pnpm exec playwright test -c playwright.reflow.config.mjs --project=chr
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | opencode-cifix-reflow-plan | deepseek-v4.1-flash | 2026-12-06T21:10+09:00 | 2026-12-06T21:20+09:00 |
-| test | opencode-cifix-reflow-test | deepseek-v4.1-flash | 2026-12-06T21:20+09:00 | 2026-12-06T21:50+09:00 |
+| test | opencode-cifix-reflow-test | deepseek-v4.1-flash | 2026-12-06T21:13+09:00 | 2026-12-06T21:27+09:00 |
 | review | opencode-cifix-reflow-review | deepseek-v4.1-flash | 2026-12-06T21:50+09:00 | 2026-12-06T22:00+09:00 |
 | impl | opencode-cifix-reflow-impl | deepseek-v4.1-flash | 2026-12-06T22:00+09:00 | 2026-12-06T22:20+09:00 |
 
 ## 8. 실패 확인
 
-(시험 담당이 채운다.)
+2026-12-06 21:14~21:27 KST, 이 워크트리(`bugfix/CIFIX-reflow-a11y-2026-12-06`, 머리 `540d39a89` + 이 시험 수정)에서 쟀다. 운영 빌드는 `PEAKET_BUILDS=prod node seed-css/build.mjs web partner console`로 새로 만들었다. 기준선(수정 전 시험)은 `git show HEAD:tools/web-checks/reflow/*.spec.mjs`를 임시 파일로 두고 같은 설정으로 돌린 뒤 지웠다.
+
+| 실행 | 시험 파일 | 결과 |
+| --- | --- | --- |
+| 기준선 640 관제 | `reflow.spec.mjs`(HEAD) | 10건 중 6 실패: `/dashboard`·`/cs/inbox`·`/cancellations/<id>`의 `640:`·`640 글자 간격:` 겹침. 고정 하단 탭바(`nav.cs-tabbar`) 글을 본문 글과 포갬으로 셌다 |
+| 기준선 기본 폭 파트너 | `keyboard.spec.mjs`(HEAD), `--grep "고정 띠의 스크롤 여백"` | 32건 중 3 실패: `/events/0190f3a1-…0401`·`/events/new`·`/events/evt-lumen-2026`이 섹션 바로가기 띠를 요구했다 |
+| 수정 320 관제 | `keyboard.spec.mjs` | 10건 중 3 실패·7 통과: `/dashboard`·`/cs/approvals`·`/cancellations/<id>`의 Tab 초점이 `nav.cs-tabbar`(top 199, 높이 57)에 완전히 덮였다. 예: `button.btn.btn-outline`(top 216, 높이 40) |
+| 수정 640 관제 | `reflow.spec.mjs` | 10건 모두 통과(26.3초) |
+| 수정 기본 폭 파트너 | `keyboard.spec.mjs` | 46건 모두 통과(1.3분) |
+
+명령(모두 `tools/web-checks`에서):
+
+```bash
+corepack pnpm install --frozen-lockfile
+PEAKET_BUILDS=prod node seed-css/build.mjs web partner console
+corepack pnpm exec playwright test -c playwright.reflow.config.mjs --project=chromium-320 --grep "console"
+corepack pnpm exec playwright test -c playwright.reflow.config.mjs --project=chromium-640 --grep "console"
+corepack pnpm exec playwright test -c playwright.reflow.config.mjs --project=chromium-default --grep "partner"
+```
+
+- 결론: 640 겹침과 파트너 DETAIL는 시험 오탐이었다(수정 뒤 통과). 관제 320 초점 가림은 시험 수정으로 사라지지 않았다. 실제 결함이고, 구현 담당의 `scroll-padding-bottom: 57px`가 고칠 몫이다.
+- `node --test "reflow/*.test.mjs"` 19건 통과(reflow 규칙 단위 시험).
 
 ## 9. 리뷰
 
