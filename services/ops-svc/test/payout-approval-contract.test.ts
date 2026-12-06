@@ -14,6 +14,7 @@ import {
   type PayoutBatchView,
   type PayoutPaymentClient,
 } from '../src/modules/payouts/index.js';
+import { nextBusinessDayOf } from '../src/modules/payouts/domain/payout-approval.js';
 
 const NOW = Date.parse('2026-11-15T00:00:00.000Z');
 const REQUESTER = { accountId: '0193c000-0000-7000-8000-000000000001', sessionId: 's-r', role: 'operator' };
@@ -140,6 +141,15 @@ describe('M4-01 지급 승인 기한(영업일)', () => {
 
   test('승인 뷰의 dueAt도 같은 영업일 15시를 보여 준다', () => {
     expect(payoutApprovalView(record({ payoutDate: '2026-03-02' }), REQUESTER).dueAt).toBe('2026-02-27T06:00:00.000Z');
+  });
+
+  test('F-06-3 S1a M4-01 주말 기준 nextBusinessDayOf: 금요일→월요일, 토·일→월요일, 월요일→화요일, 12/31→1/1(공휴일 무시 [가정])', () => {
+    // 토·일만 뺀다. 은행 공휴일 달력은 S1b다(계획 §1.2 [가정]·§1.3).
+    expect(nextBusinessDayOf('2026-11-20')).toBe('2026-11-23'); // 금 → 월
+    expect(nextBusinessDayOf('2026-11-21')).toBe('2026-11-23'); // 토 → 월
+    expect(nextBusinessDayOf('2026-11-22')).toBe('2026-11-23'); // 일 → 월
+    expect(nextBusinessDayOf('2026-11-23')).toBe('2026-11-24'); // 월 → 화
+    expect(nextBusinessDayOf('2026-12-31')).toBe('2027-01-01'); // 공휴일(신정)도 주말이 아니면 그대로
   });
 });
 
