@@ -14,7 +14,7 @@ import type { HomeCard, HomePlace, HomeTheme } from '../model/feed';
 import { BannerCarousel } from './BannerCarousel';
 import { HomeAlertToggle, HomeOpenAlertProvider, HomePersonalProvider, LikesSection } from './HomePersonal';
 import { RailNextButton } from './RailNextButton';
-import { RankingSection } from './RankingSection';
+import { RankingLazy } from './RankingLazy';
 
 /** 가로 스크롤 카드 줄(CMP-071 rail): 휴대폰·태블릿은 손가락으로 넘기고, 데스크톱은 같은 줄을 열 수에 맞춰 나눈다.
  *  relative: 안의 sr-only(absolute) 글이 줄 밖 조상을 기준으로 잡혀 페이지 가로 스크롤을 만들지 않게 한다 */
@@ -41,7 +41,7 @@ export async function HomePage() {
             <GenreTiles />
             <UpcomingSection cards={home.upcoming} />
             <LikesSection sectionClass={SECTION} railClass={RAIL} headClass={GUTTER} />
-            <RankingSection />
+            <RankingLazy />
             {home.onSale.length > 0 ? <OnSaleSection cards={home.onSale} /> : null}
             <GoodsBand />
             {home.themes.length > 0 ? <ThemesSection themes={home.themes} /> : null}
