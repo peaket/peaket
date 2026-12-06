@@ -72,7 +72,7 @@ corepack pnpm exec playwright test -c playwright.reflow.config.mjs --project=chr
 | --- | --- | --- | --- | --- |
 | plan | opencode-cifix-reflow-plan | deepseek-v4.1-flash | 2026-12-06T21:10+09:00 | 2026-12-06T21:20+09:00 |
 | test | opencode-cifix-reflow-test | deepseek-v4.1-flash | 2026-12-06T21:13+09:00 | 2026-12-06T21:27+09:00 |
-| review | opencode-cifix-reflow-review | deepseek-v4.1-flash | 2026-12-06T21:50+09:00 | 2026-12-06T22:00+09:00 |
+| review | opencode-cifix-reflow-review | deepseek-v4.1-flash | 2026-12-06T21:50+09:00 | 2026-12-06T21:58+09:00 |
 | impl | opencode-cifix-reflow-impl | deepseek-v4.1-flash | 2026-12-06T22:00+09:00 | 2026-12-06T22:20+09:00 |
 
 ## 8. 실패 확인
@@ -103,4 +103,9 @@ corepack pnpm exec playwright test -c playwright.reflow.config.mjs --project=chr
 
 ## 9. 리뷰
 
-(시험 리뷰 담당이 채운다.)
+### 시험 리뷰(2026-12-06)
+
+- 본 것: `aa2f039cd`의 `reflow.spec.mjs`·`keyboard.spec.mjs` 바뀐 부분과 `fe77a3592`의 계획 §2.1·§3·§8 보완. `chromium-320 --grep "320: 보이는 높이 320px" --list`로 320 하단 띠 자리 시험이 소비자 웹 ko·en 2건만 생성되고 파트너 3건은 생성되지 않음을 확인했다.
+- RV-01 닫힘: 파트너 `/events/0190f3a1-…0401`·`/events/new`·`/events/evt-lumen-2026`의 320 하단 띠 자리 시험 3건이 생성되지 않는 사실과 까닭(파트너 화면은 소비자 공연 상세가 아니고 소비자 예매 하단 띠가 없다)을 §2.1·§3·§8에 적었다. 시험 이름·`REFLOW_PAGES`는 그대로이고 시험 파일·제품 코드는 바뀌지 않았다. 조용히 사라진 시험은 없다.
+- 확인했으나 문제 없음: `inBand`는 `position: fixed·sticky` 조상 안의 글만 빼고 본문 글·초점 가림 시험은 그대로 둔다. `isConsumerDetail`은 `p.app === 'web'`으로 좁혀 소비자 웹 상세만 위 띠를 요구한다. 관제 320은 3건 실패(모두 `nav.cs-tabbar`)로 남아 실제 결함을 숨기지 않는다. 640 관제 10/10, 파트너 기본 폭 46/46, `node --test "reflow/*.test.mjs"` 19/19, doc-check 오류 0.
+- 판정: 통과, 시험 고정(`aa2f039cd` + 문서 보완 `fe77a3592`).
