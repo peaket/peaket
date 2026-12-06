@@ -1,0 +1,69 @@
+# CIFIX-image-worker-timeout-2026-12-06 계획 — D-T35 ④ gRPC 기한을 CI 부하에 맞춘다
+
+- **무엇**: 모든 PR의 `node / node`에서 반복되는 `image-worker.int.test.ts` D-T35 ④ `DEADLINE_EXCEEDED`를 고친다. 제품 결함이 아니라 시험이 CI 부하에서 20초 gRPC 기한을 넘긴 것이다.
+- **등급·종류**: B등급. **시험만 기능**(`Batch-Kind: test-only`): 계획·시험·리뷰 커밋이 있고 구현 커밋은 없다. 제품 코드·SQL·배포 설정은 바꾸지 않는다.
+- **원천**: CI #103~#108 `node / node`(2026-12-06), `services/core-svc/test-int/image-worker.int.test.ts` D-T35 ④.
+
+## 1. 정본 근거
+
+| 무엇 | 정본 | 이 계획이 쓰는 부분 |
+| --- | --- | --- |
+| 판정 | `docs/security/asvs/catalog-review.md` 14.2.8, `docs/review/plans/F-10-2.md` §3·§5·§7 | EXIF GPS를 AVIF·WebP 모든 폭에서 지운다 |
+| 시험 | `services/core-svc/test-int/image-worker.int.test.ts` | D-T35 ④ PNG/JPEG EXIF 두 입력 |
+| CI 한계 | 같은 파일 D-T35 ① 주석(2026-12-06) | CI 4코어에서 1200×1600 AVIF/WebP 인코딩이 기본 30초를 넘겨 60초로 올린 선례 |
+
+## 2. 범위
+
+### 2.1 하는 것
+
+- D-T35 ④의 `processImage(key)` 호출에 `60_000` 기한을 준다. D-T35 ①이 같은 1200×1600 입력에 이미 60초를 쓰고, D-T35 ④는 PNG 1200×1600과 JPEG 800×1000을 연달아 처리한다.
+- 왜 늘렸는지 시험 옆에 한 줄 주석으로 남긴다.
+
+### 2.2 빼는 것과 까닭
+
+- **제품 image-worker 코드**: `DEADLINE_EXCEEDED`는 gRPC 클라이언트 기한이고, 같은 입력이 더 긴 기한에서 통과하는지 CI가 확인한다. 제품 인코딩 시간 자체를 줄이는 일은 별도 성능 몫이다.
+- **다른 D-T35 시험**: D-T35 ②(800×1000 JPEG/WebP)는 20초로 통과했다. 이번 실패는 D-T35 ④뿐이다.
+- **워크플로 변경**: 없음.
+
+## 3. 지금 상태와 재현
+
+- CI #106 `node / node`: `image-worker.int.test.ts > D-T35 ④ …`가 `Error: DEADLINE_EXCEEDED: Deadline exceeded`로 실패. `processImage` 기본 기한은 20초(파일 152행).
+- 같은 CI의 core-svc 통합 묶음은 482초가 걸렸다. D-T35 ①은 같은 1200×1600 입력에 60초를 쓴다(파일 235~236행 주석).
+- 로컬 Docker가 없어 직접 재현하지 않는다. CI가 첫 확인이다.
+
+## 4. 시험 목록
+
+| 시험 | 단언 |
+| --- | --- |
+| `D-T35 ④ 메타데이터(EXIF GPS)를 AVIF·WebP 모든 폭에서 지운다` | PNG·JPEG 두 입력 모두 60초 안에 `IMAGE_STATUS_ACCEPTED`, 산출물에 `SECRET`·`exif|gps`가 없다 |
+
+기존 단언은 바꾸지 않는다. 기한만 늘린다.
+
+## 5. 완료의 정의와 게이트
+
+- CI `node / node`의 `core-svc` 통합에서 D-T35 ④ 통과.
+- `pnpm --filter @peaket/core-svc typecheck`, `python -I -X utf8 tools/doc-check/check_all.py`, `node tools/ci/roles-check.mjs` 통과.
+- 제품 코드·워크플로 변경 0.
+
+## 6. 실패 시나리오·엣지
+
+- **60초도 넘으면**: 제품 인코딩 성능 또는 CI 자원 문제다. 이 묶음에서 더 늘리지 말고 감독에게 보고한다.
+- **다른 시험에 영향**: 기한은 이 시험 호출에만 준다. 헬퍼 기본값은 바꾸지 않는다.
+- **가짜 통과**: 기한을 늘려도 산출물 검사(SECRET·exif|gps 부재)는 그대로다.
+
+## 7. 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | opencode-cifix-image-plan | deepseek-v4.1-flash | 2026-12-06T19:30+09:00 | 2026-12-06T19:40+09:00 |
+| test | opencode-cifix-image-test | deepseek-v4.1-flash | 2026-12-06T19:40+09:00 | 2026-12-06T19:55+09:00 |
+| review | opencode-cifix-image-review | deepseek-v4.1-flash | 2026-12-06T19:55+09:00 | 2026-12-06T20:05+09:00 |
+
+## 8. 실패 확인
+
+- 기준 트리에서 이 시험이 CI 부하에서 20초 기한을 넘겨 `DEADLINE_EXCEEDED`가 나는 것을 CI 기록으로 확인했다(#106, 2026-12-06).
+- 로컬 Docker가 없어 20초 실패를 직접 재현하지 않는다. 기한 변경 뒤 CI `node / node`가 첫 확인이다.
+
+## 9. 리뷰
+
+(시험 커밋 뒤 독립 리뷰 담당이 채운다.)
