@@ -118,9 +118,12 @@ describe('F-06-9 N-T32 ⑪ 실제 PostgreSQL 알림 원장 비용', () => {
     expect(snap.monthByChannel.SMS).toBe(1);
     expect(snap.monthByChannel.LMS).toBe(2);
     expect(snap.monthByChannel.ALIMTALK ?? 0).toBe(0);
-    expect(Object.values(snap.monthByChannel).reduce((n, v) => n + (v ?? 0), 0)).toBe(5);
-    // SES 쿼터는 UTC 하루: 11월 30일 23:59 KST(14:59Z)만 들어가고 12월 1일 0시 KST(15:00Z)는 다음 UTC 하루다
-    expect(snap.emailUtcDay).toBe(1);
+    expect(
+      (snap.monthByChannel.EMAIL ?? 0) + (snap.monthByChannel.SMS ?? 0) + (snap.monthByChannel.LMS ?? 0) + (snap.monthByChannel.ALIMTALK ?? 0),
+    ).toBe(5);
+    // SES 쿼터는 UTC 하루: 11월 30일 23:59:59 KST(14:59:59Z)와 12월 1일 0시 KST(15:00:00Z)가 모두
+    // UTC 11월 30일 안이다. 다음 UTC 하루는 12월 1일 00:00Z = 09:00 KST에 시작한다
+    expect(snap.emailUtcDay).toBe(2);
     // 24시간 창은 경계의 두 이메일을 모두 넣는다
     expect(snap.email24h).toBe(2);
     // Solapi 일일 한도는 KST 하루: SMS 1 + LMS 1, FAILED는 없다
