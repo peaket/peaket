@@ -2265,6 +2265,22 @@ erDiagram
         timestamptz received_at
         timestamptz applied_at "notification_delivery에 반영한 시각. 반영할 행이 없으면 비운다"
     }
+    notification_cs_case_job {
+        text event_key PK "notify-undelivered:{delivery_id}. ops cs_case_request.event_key와 같은 값이라 같은 배송은 한 행이다"
+        uuid delivery_id "원래 배송 ID. 다시 보내기 배송이면 원래 delivery_id"
+        text reason "BOUNCED|COMPLAINED|DEAD|EXPIRED. 지금 워커 경로는 DEAD·EXPIRED만 넣는다"
+        text provider "ses|solapi. 지금 워커 경로는 null"
+        text result_code "제공자 결과 코드. 응답 본문은 넣지 않는다"
+        timestamptz occurred_at
+        text status "PENDING|RETRYING|DONE|DEAD"
+        int attempts "결과를 적은 횟수. 임대만 하고 죽으면 늘지 않는다"
+        timestamptz next_attempt_at
+        timestamptz lease_until "120초 [가정] 임대. 지나야 다른 워커가 집는다"
+        text last_error "분류만(예 http-503·SinkExploded), 64자 이하. 주소·전화번호·본문·주문 ID 없음"
+        timestamptz created_at
+        timestamptz updated_at
+        timestamptz completed_at "DONE·DEAD가 된 시각. 30일 [가정] 뒤 지운다"
+    }
     notification_inbox {
         uuid id PK "UUIDv7. 알림함 항목 ID(추천 적용 2026-11-26, ADR-0390)"
         uuid account_id "받는 계정. 인덱스 (account_id, created_at DESC, id), 안 읽은 항목 부분 인덱스 (account_id) WHERE read_at IS NULL"
@@ -3905,6 +3921,7 @@ erDiagram
 | 미성년자 계약 취소 확인 기록 | 스토리지 레벨 암호화(P2). 계정 ID·주문 ID·확인 방법·결과(계약 당시 만 19세 미만 여부)·확인 일시·확인한 서류 종류와 확인자만 남긴다. 생년월일·연계정보·서류 사본은 저장하지 않는다 | 취소 기록과 함께 5년(전자상거래법 시행령 §6①2호, 추천 적용 2026-10-14, ADR-0062) |
 | 알림 발송 기록 (`notification_delivery`) | 스토리지 레벨 암호화(P2). 중복 키·종류·대상 ID·계정 ID·채널·요청 채널·상태·시각·발송 대행 메시지 ID·제공자 상태·결과 코드·제공자 사건 ID·문안 판만 둔다. 받는 주소·전화번호·본문은 넣지 않는다 | 90일 [가정] 뒤 파기한다. 법정 통지를 보낸 사실은 그 건의 처리 기록에 따로 남는다(추천 적용 2026-10-14, ADR-0062). 발송 시각으로 달마다 나눠 파티션째 지우고, 중복 막기는 7일 [가정] 보존하는 `notification_dedup`이 맡는다(추천 적용 2026-10-22, ADR-0086) |
 | 알림 제공자 이벤트 (`notification_provider_event`) | 스토리지 레벨 암호화(P2). 제공자·사건 ID·메시지 ID·사건 종류·결과 코드·시각만 둔다. 본문·이메일·전화번호·본문 해시는 넣지 않는다 | 90일 [가정] 뒤 지운다. 같은 사건의 재전송을 멱등하게 막고 CS가 제공자 결과를 확인하는 데 쓴다(추천 적용 2026-11-26, ADR-0388) |
+| 알림 실패 CS 건 열기 대기열 (`notification_cs_case_job`) | 스토리지 레벨 암호화(P2). 원래 배송 ID·까닭·제공자 결과 코드·시각·상태·시도·임대·오류 분류만 둔다. 주소·전화번호·본문·주문 ID는 넣지 않는다 | 끝난(`DONE`·`DEAD`) 행은 완료 시각 + 30일 [가정] 뒤 정비 일 `notification-cs-case-purge`가 지운다. 처리 중(`PENDING`·`RETRYING`) 행은 남긴다(2026-12-06, F-06-9 GAT-252-cs) |
 | 알림함 (`notification_inbox`) | 스토리지 레벨 암호화(P2). 계정 ID·논리 키·종류·분류·대상·문구 변수·문안 판·읽은 시각만 둔다. 주소·전화번호·본문·판매자 정보는 넣지 않는다 | 1년 [가정] 뒤 `created_at` 기준 묶음 삭제. 탈퇴하면 바로 지우고, 계정 병합 때 대표 계정으로 옮기며 `logical_key`가 겹치면 하나만 남긴다(추천 적용 2026-11-26, ADR-0390) |
 | 알림 템플릿 판·심사 기록 (`notification_template`, `notification_template_event`) | 개인정보가 없다. 종류·언어·판·상태·본문 해시·git SHA·제출 본문 스냅숏·제공자 ID·사유 코드·행위자(관리 계정 ID)·시각만 둔다. 실제 수신자 주소·전화번호·이름은 넣지 않는다 | 판은 그 판을 쓰는 작업이 끝나고 1년 [가정], 사건 기록은 3년 [가정] 뒤 지운다. 관리 계정이 지워져도 행위자 ID는 남긴다(추천 적용 2026-11-26, ADR-0391) |
 | 알림 발송 작업 (`notification_job`)과 파트너 웹훅 발송 원장 (`webhook_delivery`) | 스토리지 레벨 암호화. 알림 작업에는 문구 변수와 문안 판만 두고 받는 주소·전화번호·본문·판매자 정보는 넣지 않는다(보낼 때 읽는다). 웹훅 원장의 본문은 thin 본문(개인정보·계정 ID·좌석 번호 없음, ADR-0062)이다 | 알림 작업은 보내거나 기한이 지나면 같은 트랜잭션에서 지우고 결과는 `notification_delivery`에 남긴다. 웹훅 원장은 성공·최종 실패 뒤 30일 [가정]에 정비 시간의 묶음 삭제로 지운다(추천 적용 2026-10-28, ADR-0109) |
@@ -3933,7 +3950,7 @@ erDiagram
 | 계정 연동 및 계정 병합 기록 (대표·흡수 계정 ID, 연동 제공자 유형, 이관 항목 통계, 승인 일시) | 스토리지 레벨 암호화(P2)를 쓴다 | 대표 계정이 남아 있는 동안 유지한다. 대표 계정이 탈퇴하면 계정 원장과 함께 파기한다(자체 기준). 흡수된 계정의 원본 이메일과 닉네임은 병합이 끝나는 즉시 영구 파기한다(POL-034) |
 | 법적 동의 기록 (`consent`, 주문·굿즈 주문·현장 스태프 배정의 `consent_version`) | 스토리지 레벨 암호화(P2). 동의 종류·고지 문안의 판·동의 일시만 두고, 문안은 판마다 따로 보관한다 | 법정 보존 기간이 따로 없어 그 동의로 처리하는 기록과 같은 수명으로 둔다. 가입 때 동의는 회원이 탈퇴하면 파기하고(선택 동의는 철회할 때), 주문·굿즈 주문의 동의는 그 기록과 함께 5년, 현장 스태프의 동의는 배정 원장과 같이 회차 종료 1년 뒤 파기한다(추천 적용 2026-10-26, ADR-0089) |
 
-**알림 표의 구현(2026-11-22, BAT-455 GAT-250; 2026-11-26 ADR-0388로 제공자 이벤트 추가)**: 마이그레이션 0046가 `notification_subscription`·`push_subscription`·`notification_dedup`·`notification_job`·`notification_delivery`를 만든다. 2026-11-26 ADR-0388이 `notification_provider_event`와 `notification_delivery`의 제공자 칸(`provider_status`·`provider_result_code`·`provider_event_id`·`provider_updated_at`·`template_version`·`requested_channel`), `notification_job.template_version`을 더한다. 같은 날 ADR-0390이 `notification_inbox`를, ADR-0391이 `notification_template`·`notification_template_event`를 더한다(마이그레이션 번호는 구현 묶음에서). `notification_delivery`는 `sent_at` 월 파티션이고 첫 파티션은 마이그레이션 직후와 정비 일 `notification-delivery-partitions`가 만든다. 팬 경로 `core_app`은 신청·구독·찜 표와 알림함 읽기·읽음 표시를 쓰고, 발송기 `core_notify`는 신청의 `night_push`·`sent_count`·`status`·`end_reason`·`updated_at`, 구독 읽기·만료 삭제, 중복 키·작업 넣기와 결과 칸, 기록 넣기, 제공자 이벤트 넣기와 `provider_*` 칸 고치기, 결과 보고가 알린 문자 대체로 알림톡 기록의 `channel`을 실제 `SMS`·`LMS`로 고치기(0075), 알림함 넣기, 템플릿 판 읽기·상태 칸 고치기와 사건 넣기만 한다(구현 묶음에서 권한을 더한다). `notification_subscription`·`push_subscription`은 테넌트가 없어 행 보안을 걸지 않고 `account_id`로만 거른다(찜과 같다). `notification_delivery`의 90일 파기는 정비 잡이 파티션째 지우고, 중복 키는 7일 뒤 `notification_dedup`에서 지운다.
+**알림 표의 구현(2026-11-22, BAT-455 GAT-250; 2026-11-26 ADR-0388로 제공자 이벤트 추가)**: 마이그레이션 0046가 `notification_subscription`·`push_subscription`·`notification_dedup`·`notification_job`·`notification_delivery`를 만든다. 2026-11-26 ADR-0388이 `notification_provider_event`와 `notification_delivery`의 제공자 칸(`provider_status`·`provider_result_code`·`provider_event_id`·`provider_updated_at`·`template_version`·`requested_channel`), `notification_job.template_version`을 더한다. 같은 날 ADR-0390이 `notification_inbox`를, ADR-0391이 `notification_template`·`notification_template_event`를 더한다(마이그레이션 번호는 구현 묶음에서). `notification_delivery`는 `sent_at` 월 파티션이고 첫 파티션은 마이그레이션 직후와 정비 일 `notification-delivery-partitions`가 만든다. 팬 경로 `core_app`은 신청·구독·찜 표와 알림함 읽기·읽음 표시를 쓰고, 발송기 `core_notify`는 신청의 `night_push`·`sent_count`·`status`·`end_reason`·`updated_at`, 구독 읽기·만료 삭제, 중복 키·작업 넣기와 결과 칸, 기록 넣기, 제공자 이벤트 넣기와 `provider_*` 칸 고치기, 결과 보고가 알린 문자 대체로 알림톡 기록의 `channel`을 실제 `SMS`·`LMS`로 고치기(0075), 알림함 넣기, 템플릿 판 읽기·상태 칸 고치기와 사건 넣기만 한다(구현 묶음에서 권한을 더한다). `notification_subscription`·`push_subscription`은 테넌트가 없어 행 보안을 걸지 않고 `account_id`로만 거른다(찜과 같다). `notification_delivery`의 90일 파기는 정비 잡이 파티션째 지우고, 중복 키는 7일 뒤 `notification_dedup`에서 지운다. 2026-12-06 GAT-252-cs는 `notification_cs_case_job`을 더한다(0078): 발송기 `core_notify`는 넣기·읽기·상태/시도/임대/완료 칸 고치기만, 정비 `core_maintenance`는 읽기·지우기만 하고 `core_app`에는 권한을 주지 않는다. 끝난 행은 30일 [가정] 뒤 정비 일 `notification-cs-case-purge`가 지운다.
 
 **탈퇴 회원 거래 기록의 보존 전용 스키마(추천 적용 2026-10-30, docs/security/internal-management-plan.md §5)**: 법령 때문에 지우지 않는 탈퇴 회원의 주문·결제 기록(5년)과 소비자 불만·분쟁 처리 기록(3년)은 다른 개인정보와 나눠 둔다(개인정보 보호법 제21조 제3항). 표준 개인정보 보호지침 제11조 제1항은 그 방법을 '물리적 또는 기술적 방법으로 분리'라고 정한다(2026-10-30 국가법령정보센터 원문 확인). 기록을 가진 서비스 DB마다 보존 전용 스키마(DB 안에서 표를 묶는 이름 공간) `retention` [가정]을 둔다. 탈퇴 처리 잡이 한 트랜잭션에서 그 회원 기록의 개인 식별 칸을 아래 표로 옮기고 원래 칸을 비운다. 원래 행에는 주문 ID·금액·상태처럼 정산·대사(두 기록을 맞대어 어긋난 곳을 찾는 일)에 필요한 칸만 남는다.
 

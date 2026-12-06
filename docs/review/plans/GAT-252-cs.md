@@ -425,7 +425,7 @@ export const csCaseRetryDelayMs = (attempt: number): number =>
 | test | opencode-gat252-cs-test | deepseek-v4.1-flash | 2026-12-06T15:06:00+09:00 | 2026-12-06T15:20:00+09:00 |
 | review | opencode-gat252-cs-review | deepseek-v4.1-flash | 2026-12-06T14:45:00+09:00 | 2026-12-06T15:05:00+09:00 |
 | review | opencode-gat252-cs-review | deepseek-v4.1-flash | 2026-12-06T15:25:00+09:00 | 2026-12-06T15:40:00+09:00 |
-| impl | (구현 담당이 채운다) | — | — | — |
+| impl | opencode-gat252-cs-impl | deepseek-v4.1-flash | 2026-12-06T15:45:00+09:00 | 2026-12-06T16:10:00+09:00 |
 
 ## 열린 질문
 

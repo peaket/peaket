@@ -16,6 +16,11 @@ export type JobStatus = 'PENDING' | 'RETRYING' | 'DEAD';
 export type DeliveryStatus = 'PENDING' | 'SENT' | 'FAILED' | 'DEAD' | 'EXPIRED';
 /** 제공자 결과(notify §4.9.3). FAILED는 Solapi 3xxx처럼 제공자가 끝난 실패를 알린 경우다 */
 export type ProviderStatus = 'ACCEPTED' | 'DELIVERED' | 'BOUNCED' | 'COMPLAINED' | 'REJECTED' | 'DELAYED' | 'FAILED' | 'UNKNOWN';
+/**
+ * 알림이 끝내 닿지 못한 까닭(notify §4.10.1). BOUNCED는 영구 반송, COMPLAINED는 스팸 신고다.
+ * DEAD·EXPIRED는 우리 발송기가 다시 보내기를 끝냈을 때다. FAILED는 건을 열지 않는다(다시 보내기 대상도 아니다).
+ */
+export type NotifyCsCaseReason = 'BOUNCED' | 'COMPLAINED' | 'DEAD' | 'EXPIRED';
 export type PushService = 'FCM' | 'MOZILLA' | 'APPLE' | 'WNS';
 export type FanNoticeKind =
   | 'BOOKING_CONFIRMED'
@@ -52,6 +57,13 @@ export const NOTIFY_SUPPRESSED_METRIC = 'notify_suppressed_total';
 /** 이메일·푸시 재시도 간격(1분·5분·30분·2시간·6시간·12시간 [가정], notify §10) */
 const RETRY_DELAYS_MS = [60_000, 300_000, 1_800_000, 7_200_000, 21_600_000, 43_200_000] as const;
 export const notificationRetryDelayMs = (attempt: number): number => RETRY_DELAYS_MS[Math.max(0, Math.min(RETRY_DELAYS_MS.length - 1, attempt - 1))]!;
+/** CS 건 열기의 최대 시도. 8번째 실패는 DEAD로 끝낸다(notify §4.10.1, F-06-9 GAT-252-cs) */
+export const CS_CASE_MAX_ATTEMPTS = 8;
+/** CS 건 열기 재시도 간격(30초·1분·5분·30분·2시간·6시간·12시간 [가정]) */
+const CS_CASE_RETRY_DELAYS_MS = [30_000, 60_000, 300_000, 1_800_000, 7_200_000, 21_600_000, 43_200_000] as const;
+export const csCaseRetryDelayMs = (attempt: number): number => CS_CASE_RETRY_DELAYS_MS[Math.max(0, Math.min(CS_CASE_RETRY_DELAYS_MS.length - 1, attempt - 1))]!;
+/** ops `cs_case_request.event_key`와 같은 값. 같은 배송은 한 건이다 */
+export const notifyCsCaseEventKey = (deliveryId: string): string => `notify-undelivered:${deliveryId}`;
 /** 결과를 모르는 실패를 한 번 더 보내도 되는 돈·보안·법정 통지(notify §10, d5 §9.1.1). 월렛·입장 키 미등록도 입장에 꼭 필요하다 */
 const DUBIOUS_RETRY_KINDS: ReadonlySet<FanNoticeKind> = new Set([
   'BOOKING_CONFIRMED',

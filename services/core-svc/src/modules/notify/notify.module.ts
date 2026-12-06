@@ -220,6 +220,7 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
       provide: FanNotificationWorker,
       useFactory: (s: FanNotifyStore, m: MailTransport, p: PushTransport, r: RecipientDirectory, c: Clock, k: string, intake: NotificationIntake, v?: VapidConfig) =>
         new FanNotificationWorker({
+          // 발송 워커는 발송기 역할(core_notify)로 원장·작업·CS 대기열을 쓴다(notification_cs_case_job은 core_app 권한이 없다)
           store: s,
           mail: m,
           push: p,

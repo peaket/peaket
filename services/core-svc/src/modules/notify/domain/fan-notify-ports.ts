@@ -1,6 +1,6 @@
 // BAT-455 팬 알림 저장·전송 포트: 신청·푸시 구독·발송 원장·받는 사람 조회·이메일·웹 푸시.
-import type { DeliveryStatus, NotificationChannel, ProviderStatus } from './fan-notify.js';
-import type { NotificationSubscription, PushSubscriptionRecord, NotificationJob, NotificationDeliveryRecord, NotificationProviderEventRecord } from './fan-notify-records.js';
+import type { DeliveryStatus, NotificationChannel, NotifyCsCaseReason, ProviderStatus } from './fan-notify.js';
+import type { NotificationSubscription, PushSubscriptionRecord, NotificationJob, NotificationDeliveryRecord, NotificationProviderEventRecord, NotifyCsCaseJob } from './fan-notify-records.js';
 import type { NotifyProviderGaugeValues } from './notify-usage.js';
 
 export * from './fan-notify-records.js';
@@ -73,6 +73,17 @@ export interface FanNotifyStore {
   /** CS 처리함 알림 미도달 건 목록(공개 API가 아니라 ops-svc 내부 호출만). delivery_id가 있는 행만 준다 */
   listDeliveriesForOps(q: DeliveryListQuery): Promise<NotificationDeliveryRecord[]>;
   purgeDedupBefore(cutoff: Date): Promise<number>;
+
+  // 알림 실패 CS 건 열기 대기열(notification_cs_case_job, F-06-9 GAT-252-cs, notify §4.10.1)
+  /**
+   * 발송 원장 기록·발송 작업 삭제·CS 건 대기열 행 넣기를 한 트랜잭션으로 끝낸다.
+   * csCase가 없으면 지금의 insertDelivery+deleteJob과 같다. 대기열 행이 이미 있으면 그 행은 바꾸지 않는다.
+   */
+  finishJob(record: { job: NotificationJob; delivery: NotificationDeliveryRecord; csCase?: NotifyCsCaseJob }): Promise<void>;
+  /** due(PENDING·RETRYING, next_attempt_at <= now, 임대 없음/만료)를 짧은 트랜잭션에서 집어 임대를 건다 */
+  leaseDueCsCases(now: Date, limit: number, leaseMs: number): Promise<NotifyCsCaseJob[]>;
+  /** 임대를 쥔 PENDING·RETRYING 행만 고친다. DONE·DEAD를 되돌리지 않는다 */
+  saveCsCase(record: NotifyCsCaseJob): Promise<void>;
 
   // 제공자 사건(notification_provider_event, ADR-0388). 본문·주소·전화번호는 넣지 않는다
   insertProviderEvent(record: NotificationProviderEventRecord): Promise<boolean>;
@@ -303,11 +314,7 @@ export interface SmsSendResult {
   channel?: 'ALIMTALK' | 'SMS' | 'LMS';
 }
 
-/**
- * 알림이 끝내 닿지 못한 까닭(notify §4.10.1). BOUNCED는 영구 반송, COMPLAINED는 스팸 신고다.
- * DEAD·EXPIRED는 우리 발송기가 다시 보내기를 끝냈을 때다. FAILED는 건을 열지 않는다(다시 보내기 대상도 아니다).
- */
-export type NotifyCsCaseReason = 'BOUNCED' | 'COMPLAINED' | 'DEAD' | 'EXPIRED';
+export type { NotifyCsCaseReason } from './fan-notify.js';
 
 /**
  * 알림 미도달 CS 건을 여는 입력. 대상은 원래 배송(deliveryId)이고 같은 배송은 한 건이다(멱등 키 `notify-undelivered:{deliveryId}`).

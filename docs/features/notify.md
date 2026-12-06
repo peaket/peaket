@@ -473,6 +473,7 @@ docs/design/d5 §9.1의 '예매 확인서(발권)' 줄을 보내는 길이다. �
 - **동작**: 원래 배송의 종류·대상·계정·채널·문안 판을 읽어 `notice-view`·catalog로 vars를 다시 만들고, `...:resend:{n}` 중복 키로 새 `notification_job`을 만든다. 새 작업은 `resend_of`(원래 `delivery_id`)·`resend_no`를 싣고, 원래 배송의 `delivery_id`를 찾는 유일 색인을 쓴다. 판매자 정보는 보낼 때 다시 읽는다.
 - **감사와 화면**: 누가·언제·사유·원래 배송·결과를 `ops_event`와 CS 건 기록에 남기고, SCR-045 알림 미도달 건에 채널별 `provider_status`·결과 코드·[다시 보내기]를 둔다. 사유는 필수이고, 버튼은 `cs_lead`가 아니거나 조건이 맞지 않으면 `aria-disabled`와 이유를 보인다. 다시 보낸 결과는 같은 건에 쌓고, 또 DEAD면 자동으로 반복하지 않는다.
 - **CS 건**: `NOTIFICATION_UNDELIVERED` [가정] 건을 영구 반송·스팸 신고·최종 실패 때 자동으로 연다. 기한 1영업일 [가정]. 팬에게 마이 티켓·웹 푸시·문자로 확인 안내를 보내고, 이메일 주소가 틀렸으면 새 주소를 받는다. CS 건 종류 표의 상세는 d5 §7.6에 더한다.
+- **CS 건 열기 대기열(2026-12-06, F-06-9 GAT-252-cs)**: 발송 워커가 `DEAD`·`EXPIRED` 예매 확정 이메일을 끝낼 때 `notification_cs_case_job`에 한 행을 원장·작업 삭제와 같은 트랜잭션으로 넣는다(`event_key`는 `notify-undelivered:{deliveryId}`). 다음 바퀴부터 120초 임대로 한 행씩 ops 내부 `POST /internal/v1/cs-cases`를 부르고, 성공은 `DONE`, 503·시간 초과는 `RETRYING`(30초→1분→5분→30분→2시간→6시간→12시간), 8번째 실패와 4xx·`accepted:false`는 `DEAD`다. 표·로그에는 배송 ID·까닭·제공자 결과 코드·시각·오류 분류이고 주소·전화번호·본문·주문 ID는 없다. 끝난 행은 30일 [가정] 뒤 정비 일 `notification-cs-case-purge`가 지운다.
 
 #### 4.10.2 발신번호·카카오 채널·템플릿 운영
 
@@ -908,6 +909,7 @@ T는 오픈 시각(`open_at`), L은 로비 개방 리드(기본 10분, 회차 �
 
 - Amazon SES 반송·스팸 신고는 configuration set 이벤트(SNS)로, Solapi 결과는 `SINGLE-REPORT` 웹훅으로 받는다. 두 사건은 `notification_provider_event`에 멱등하게 적고 `notification_delivery.provider_status`·`provider_result_code`에 반영한다. SES `Delivery`는 `DELIVERED`, `Bounce`(영구)는 `BOUNCED`, `Complaint`는 `COMPLAINED`, `Reject`는 `REJECTED`, `DeliveryDelay`는 `DELAYED`다. Solapi `4000`은 `DELIVERED`, `5000`은 `FAILED`이고 `2000`·`3000`(접수·발송 중)은 결과가 확정되지 않아 반영하지 않는다. 알림톡이 실패해 문자가 나갔으면 `channel`은 `SMS`, `requested_channel`은 `ALIMTALK`이다. 영구 반송·스팸 신고는 CS 건 `NOTIFY_EMAIL_UNDELIVERED` [가정]을 열고 같은 주소로 자동 재발송하지 않는다(§4.9.3, ADR-0388).
 - **F-06-6(2026-11-28)**: 대행사가 `Retry-After`를 주면 `MailTransportError`·`SmsTransportError`의 `retryAfterMs`에 실어, 워커가 `max(정본 재시도 간격, retryAfterMs)`로 다음 시각을 잡는다. 그 시각이 `expiresAt`을 넘으면 `EXPIRED`다. 대행사 SDK/HTTP 클라이언트의 자체 재시도는 끄고 원장 하나만 쓴다.
+- **CS 건 열기(2026-12-06, F-06-9 GAT-252-cs)**: `notification_cs_case_job`의 `PENDING`·`RETRYING` 행만 `next_attempt_at` 순서로 집는다. 성공은 `DONE`, 재시도 가능한 실패는 `RETRYING`으로 30초·1분·5분·30분·2시간·6시간·12시간 뒤에 다시 집고, 8번째 실패는 `DEAD`다. 4xx·`accepted:false`는 다시 보내도 같으므로 바로 `DEAD`다. `DONE`·`DEAD`는 늦은 워커가 저장해도 되돌아가지 않고, 임대(120초)가 끝나야 다른 워커가 집는다. 한 번의 재시도 가능한 실패 뒤 30초 동안 다른 CS 행을 집지 않아 ops 장애가 몰릴 때도 발송 작업은 계속 간다.
 
 ## 11. 관측 지표·경보
 
