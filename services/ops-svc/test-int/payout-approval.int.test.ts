@@ -141,6 +141,10 @@ describe('지급 승인 실제 DB [BAT-610·R-614]', () => {
     await clearAuditFailure();
     const row = await admin.query('select status, version, approver_id from payout_approval where id = $1', [created.approvalId]);
     expect(row.rows[0]).toMatchObject({ status: 'PENDING_APPROVAL', version: 1, approver_id: null });
+    // F-06-3-s2b: 공용 표도 같은 트랜잭션에서 되돌아간다(둘 중 하나만 남지 않는다)
+    expect((await admin.query('select status, version, approver_id, close_reason from approval_request where id = $1', [created.approvalId])).rows[0]).toMatchObject({ status: 'PENDING_APPROVAL', version: 1, approver_id: null, close_reason: null });
+    expect((await admin.query('select failure, approved_at from payout_batch_approval where approval_id = $1', [created.approvalId])).rows[0]).toMatchObject({ failure: null, approved_at: null });
+    expect(await count('select count(*) as n from approval_vote where request_id = $1', [created.approvalId])).toBe(0);
     expect(payments.calls).toEqual([]);
     const retried = await approve(created.approvalId);
     expect(retried.statusCode).toBe(200);
@@ -155,6 +159,10 @@ describe('지급 승인 실제 DB [BAT-610·R-614]', () => {
     expect(statuses).toEqual([200, 409]);
     const row = await admin.query('select status, version from payout_approval where id = $1', [created.approvalId]);
     expect(row.rows[0]).toMatchObject({ status: 'DONE', version: 3 });
+    // F-06-3-s2b: 이긴 쪽 트랜잭션만 공용 표와 투표를 바꾼다
+    const request = await admin.query('select status, version, approver_id from approval_request where id = $1', [created.approvalId]);
+    expect(request.rows[0]).toMatchObject({ status: 'DONE', version: 3 });
+    expect((await admin.query('select approver_id from approval_vote where request_id = $1', [created.approvalId])).rows).toEqual([{ approver_id: request.rows[0]!.approver_id }]);
     expect(payments.calls).toEqual(['approve', 'execute']);
   });
 
@@ -184,6 +192,10 @@ describe('지급 승인 실제 DB [BAT-610·R-614]', () => {
     expect(rejected.statusCode).toBe(200);
     const audit = await admin.query("select record_json from audit_chain where record_type = 'PAYOUT_APPROVAL_REJECTED' and record_id = $1", [created.approvalId]);
     expect(audit.rows[0]!.record_json).toMatchObject({ payload: { status: 'REJECTED', reason: '금액 확인 필요', pg: 'TOSS' } });
+    // F-06-3-s2b: 반려는 공용 close_reason에 사유를 남기고, 투표를 만들지 않는다. A1V-15대로 reason_text는 덮지 않는다
+    expect((await admin.query('select status, close_reason, reason_text from approval_request where id = $1', [created.approvalId])).rows[0]).toMatchObject({ status: 'REJECTED', close_reason: '금액 확인 필요', reason_text: '지급 묶음 승인 요청' });
+    expect((await admin.query('select failure from payout_batch_approval where approval_id = $1', [created.approvalId])).rows[0]).toMatchObject({ failure: null });
+    expect(await count('select count(*) as n from approval_vote where request_id = $1', [created.approvalId])).toBe(0);
     const cp = await svc.http.inject({ method: 'POST', url: '/v1/ops/audit-checkpoints', headers: headers('commander'), payload: JSON.stringify({ reason: '지급 감사 검증' }) });
     expect(cp.statusCode).toBe(201);
     const checkpointId = (JSON.parse(cp.payload) as { checkpointId: string }).checkpointId;
