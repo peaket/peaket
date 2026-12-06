@@ -959,10 +959,11 @@ test('F-09-4 음성: 무효화 태그에 # 접두사가 없으면 막는다', ()
   assert.match(result.stdout, /막음: .*무효화/);
 });
 
-/** 결제 KMS 키 음성 시험의 저장소 사본(검사기가 정본 payment.md를 읽어도 되게 함께 둔다) */
+/** 결제 KMS 키 음성 시험의 저장소 사본(검사기가 정본 payment.md와 admin-totp purpose의 identity.md를 읽어도 되게 함께 둔다) */
 function paymentKmsFixture(kms) {
   const root = fixture({ kms });
   write(root, 'docs/features/payment.md', readFileSync(join(REPO, 'docs', 'features', 'payment.md'), 'utf8'));
+  write(root, 'docs/features/identity.md', readFileSync(join(REPO, 'docs', 'features', 'identity.md'), 'utf8'));
   return root;
 }
 
