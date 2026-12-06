@@ -1,5 +1,5 @@
 // F-06-9 RECLASS 남은 몫 갈래 B(T2)의 무대 없는 고정: Solapi 결과 보고 경로의 문자 대체(계획 docs/review/plans/F-06-9.md '2026-12-04 RECLASS 남은 몫' B-3·B-4).
-// 정본 notify §4.4 '결과 조회'(Solapi SINGLE-REPORT로 실제 채널을 가른다)·§4.9.3(알림톡이 문자로 대체되면 channel은 실제 SMS, requested_channel·dedup_key 채널 자리는
+// 정본 notify §4.4 '결과 조회'(Solapi SINGLE-REPORT로 실제 채널을 가른다)·§4.9.3(알림톡이 문자로 대체되면 channel은 실제로 나간 채널(SMS·LMS), requested_channel·dedup_key 채널 자리는
 // ALIMTALK)·§11 '알림톡·문자가 나간다'(notify_sms_fallback_total)와 N-T29 ⑥.
 // 흐름은 실제 데모 무대와 같다: Solapi는 알림톡을 접수만 하고(동기 응답 ATA) 대체 여부는 나중의 결과 보고로 알린다(kind 흉내 tools/local/e2e/solapi-sim.mjs, 계획 Q5 [가정]:
 // 실제 Solapi의 대체 확정 보고 모양은 T4에서 확인한다. 흉내와 웹훅 코드가 같은 가정에서 나왔다).

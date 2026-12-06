@@ -50,14 +50,16 @@ function harness(o: { ledger?: FakeLedger; budgetKrw?: number; krwPerUsd?: numbe
   const signals = new PromNotifySignals({ clock: clock.now });
   signals.register(registry);
   const ledger = o.ledger ?? new FakeLedger();
+  const logs: Record<string, unknown>[] = [];
   const guard = new NotifyBudgetGuard({
     ledger,
     monthlyBudgetKrw: o.budgetKrw ?? 1300,
     ...(o.krwPerUsd !== undefined ? { krwPerUsd: o.krwPerUsd } : {}),
     clock: clock.now,
     signals,
+    log: (line: Record<string, unknown>) => logs.push(line),
   });
-  return { clock, registry, signals, ledger, guard };
+  return { clock, registry, signals, ledger, guard, logs };
 }
 
 /** 등록된 게이지의 첫 값. 시계열이 없거나 값이 없으면 undefined(0과 구분한다) */
@@ -161,6 +163,7 @@ describe('F-06-9 N-T32 원장 기준 월 예산', () => {
     h.ledger.result = new Error('notification_delivery 읽기 실패');
     await h.guard.refresh();
     expect(h.guard.budgetExhausted()).toBe(true);
+    expect(h.logs.some((l) => l.kind === 'notify-budget-ledger-failed'), '원장 실패 판단은 정본 로그로 남긴다').toBe(true);
     expect(h.guard.ratio()).toBeUndefined();
     expect(await gaugeValue(h.registry, 'notify_budget_ratio'), '첫 실패는 0을 쓰지 않는다').toBeUndefined();
 
@@ -201,5 +204,14 @@ describe('F-06-9 N-T32 원장 기준 월 예산', () => {
     expect(window.utcDayStart).toEqual(new Date('2026-11-30T00:00:00.000Z'));
     expect(window.monthStart).toEqual(new Date('2026-12-01T00:00:00+09:00'));
     expect(window.monthEnd.getTime() - window.monthStart.getTime(), '12월은 31일이다').toBe(31 * 24 * HOUR);
+  });
+
+  test('N-T32 ⑦-c 예산으로 문자를 건너뛴 수는 notify_text_skipped_total{reason="budget"}로 센다', async () => {
+    const registry = new PlatformMetrics('core-svc').registry;
+    const signals = new PromNotifySignals();
+    signals.register(registry);
+    signals.textSkipped('budget');
+    const rows = (await registry.getMetricsAsJSON()).find((m) => m.name === 'notify_text_skipped_total')?.values ?? [];
+    expect(rows).toEqual([expect.objectContaining({ labels: { reason: 'budget' }, value: 1 })]);
   });
 });
