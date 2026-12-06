@@ -50,6 +50,7 @@ import { startOpsRelay } from '../src/relay-app.js';
 import { FakeIdentity, quiet } from '../test/support.js';
 import { collectTopics, type KafkaContainer, startKafka, type TopicCollector, type TopicRecord } from './kafka.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
+import { failOutbox, healOutbox } from './outbox-trigger.js';
 import { adminAccountsForCommands, reauthFor } from './reauth.js';
 
 const SETTINGS_TOPIC = 'control.settings';
@@ -612,14 +613,8 @@ describe('C-T54 설정형 명령의 적용 확인(실제 PostgreSQL·Kafka·릴�
 });
 
 describe('[ASVS v5.0.0-2.3.3] 설정 사건 Outbox 쓰기가 실패하면 상태·사건·감사·적용 확인 행이 모두 남지 않는다(실제 PostgreSQL)', () => {
-  const failOutbox = async () => {
-    await admin.query(`CREATE OR REPLACE FUNCTION f025_fail_outbox() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'f025 outbox down'; END $$`);
-    await admin.query('CREATE TRIGGER f025_fail_outbox BEFORE INSERT ON outbox FOR EACH ROW EXECUTE FUNCTION f025_fail_outbox()');
-  };
-  const healOutbox = () => admin.query('DROP TRIGGER IF EXISTS f025_fail_outbox ON outbox');
-
   test('[ASVS v5.0.0-2.3.3] ② 실행: 명령 8의 Outbox 쓰기가 실패하면 ACKED·사건·COMMAND_ACKED 감사·적용 확인 행·Outbox가 모두 없고 명령은 FAILED다', async () => {
-    await failOutbox();
+    await failOutbox(admin);
     let commandId: string;
     try {
       const r = await post('/v1/ops/commands', identity.ops('operator'), { type: 'LOG_LEVEL', reason: 'F-02-5 2.3.3 실행', params: { service: 'core-svc', level: 'TRACE' } });
@@ -632,7 +627,7 @@ describe('[ASVS v5.0.0-2.3.3] 설정 사건 Outbox 쓰기가 실패하면 상태
         commandId = ids[0]!;
       }
     } finally {
-      await healOutbox();
+      await healOutbox(admin);
     }
     expect(await stateOf(commandId)).toBe('FAILED');
     expect(await eventsOf(commandId)).not.toContain('ACKED');
@@ -653,8 +648,8 @@ describe('[ASVS v5.0.0-2.3.3] 설정 사건 Outbox 쓰기가 실패하면 상태
     expect(await outboxOf(commandId)).toHaveLength(1);
     expect(await applyRows(commandId)).toHaveLength(1);
     clock.advance(2 * SEC);
-    await failOutbox();
-    const failed = await post(`/v1/ops/commands/${commandId}/reversions`, identity.ops('operator'), { reason: 'F-02-5 2.3.3 되돌리기' }).finally(healOutbox);
+    await failOutbox(admin);
+    const failed = await post(`/v1/ops/commands/${commandId}/reversions`, identity.ops('operator'), { reason: 'F-02-5 2.3.3 되돌리기' }).finally(() => healOutbox(admin));
     expect(failed.statusCode).toBeGreaterThanOrEqual(500);
     expect(await stateOf(commandId)).toBe('ACKED');
     expect(await eventsOf(commandId)).not.toContain('REVERTED');
@@ -693,11 +688,11 @@ describe('[ASVS v5.0.0-2.3.3] 설정 사건 Outbox 쓰기가 실패하면 상태
     expect(await outboxOf(commandId)).toHaveLength(1);
 
     clockTo(expiresAt);
-    await failOutbox();
+    await failOutbox(admin);
     try {
       await maintain.runOnce(clock.now());
     } finally {
-      await healOutbox();
+      await healOutbox(admin);
     }
     expect(await stateOf(commandId)).toBe('ACKED');
     expect(await eventsOf(commandId)).not.toContain('AUTO_EXPIRED');
