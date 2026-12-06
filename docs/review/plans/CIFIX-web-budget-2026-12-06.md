@@ -258,6 +258,12 @@ corepack pnpm test                         # 예산 도구·검사기 단위 시
 - **팔레트 시험**: 이 head에는 `§5.8 Lighthouse 팔레트` 시험이 없다. `budgets/pages.mjs`의 여덟 대상(홈·공연 상세·대기실·좌석·결제·월렛·관제·파트너)에 팔레트가 없고, 전체 Lighthouse 실행에서도 그 이름이 나오지 않았다. 대신 전체 Lighthouse 1회와 홈 3회를 돌렸다. 전체 1회의 페이지별 TBT 가운데 값은 홈 393·공연 상세 813·대기실 125·좌석 267·결제 173·월렛 225·관제 61·파트너 104ms였고, 회차 편차가 컸다. CI의 팔레트 237ms는 이 환경 변동과 같은 모양이며 이 worktree에서 재현할 대상이 없다.
 - **웹 시험**: 홈 관련 `feed.test.mjs`·`home-cache.test.mjs` 11/11 통과. 전체 `@peaket/web` 시험은 1,423개 중 `server/cache-store.test.mjs` 2개가 child probe 15초 시간 초과(“결과 없음”)로 실패했고, 같은 파일만 다시 돌리니 38/38 통과했다(환경 flake). typecheck·lint 통과.
 
+### 월렛 TBT (CI 237ms > 200ms)
+
+- **원인 후보**: 새 부스 재발급 `<Link>`가 월렛 첫 화면에서 Next.js 선반입을 일으켜 무거운 재발급 경로(BoothReissueLive·qrcode·Dexie)를 당길 수 있었다. 두 링크(`WalletClient`·`WalletLive`)에 `prefetch={false}`를 달았다. 403 `reissue-at-booth`에서만 보이는 링크라 클릭 전에는 경로를 받지 않고, 클릭하면 그대로 이동한다.
+- **측정**: `--project=lighthouse --grep "§5.8 Lighthouse 월렛:"`를 3회. 회차별 5회 가운데 값 TBT는 **171·196·456ms**(세 회차 가운데 값 **196ms**). LCP 2,128·2,126·2,149ms, CLS 0.00046·0.00040·0.0833. 세 회차 가운데 값 기준 TBT는 한도 200 안이지만 한 회차는 456ms로 흔들렸다. 선반입을 끄기 전 전체 Lighthouse 1회의 월렛 TBT 가운데 값은 225ms였고 CI는 237ms였다.
+- **잔여**: 456ms 회차는 로컬 Windows 부하 변동으로 보이며, 같은 실행의 다른 페이지도 TBT가 크게 흔들렸다. QR 기능은 그대로 두었고 테스트·한도·기준선은 바꾸지 않았다. CI `web / budgets`의 가운데 값으로 최종 판정한다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
