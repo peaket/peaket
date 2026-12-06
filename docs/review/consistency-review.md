@@ -960,6 +960,7 @@
 | R-934 | 2026-12-06 소유자 결정이 계획·장부에 흩어져 있어 다음 묶음이 같은 결정을 다시 묻거나 다르게 적을 수 있었다 | docs/review/plans/OWNER-DECISIONS-2026-12-06.md, docs/review/plans/F-09-2.md·F-08-15.md·F-09-9.md·F-09-6.md·F-06-9.md, docs/BUILD_ORDER.md(F-02-3·F-08-15·F-09-2·F-09-9·F-09-12 행, BOT-140 줄), docs/PROGRESS.md, docs/00-summary.md | 소유자 결정 2026-12-06을 결정 표로 모으고, 각 계획·행에는 결정과 남은 T4/T2만 더했다. 코드·IaC·워크플로·F 행 완료 상태는 바꾸지 않았다 | 통과 |
 | R-936 | J-T20이 CI에서 반복 실패한 것은 대사 경합이 아니라 앞 시험 J-T39 ①이 `portone_ledger_sync`에 실제 시계의 `now()` 워터마크를 남겨 가짜 시계의 대사 창을 뒤집은 순서 의존이었다 | services/payment-svc/test-int/settlement-portone.int.test.ts, docs/review/plans/CIFIX-jt20-race-2026-12-06.md, docs/PROGRESS.md | `beforeEach`에서 `portone_ledger_sync`를 지우고 J-T20 ② 앞에 0행 단언을 더했다. 전체 파일 33/33·단독 10/10·Docker 리뷰 11/11, typecheck·lint·doc-check·roles-check 통과, 제품 코드 변경 없음 | 통과 |
 | R-938 | BOT-140의 목표 안 T1(WAF 로그 탐지·CloudTrail 경보 규칙)이 갈래 가지(R-919)에만 있고 develop에 합쳐지지 않아 줄이 체크되지 않았다 | docs/BUILD_ORDER.md(BOT-140 줄·F-09-6 행), docs/PROGRESS.md | 감독이 합치기 전 게이트를 다시 돌리고(promtool 합성 시계열 5묶음 포함) BOT-140을 체크, T4·소유자 몫은 꼬리에 남김 | 통과 |
+| R-939 | f025 ④가 `healOutbox()`에서 10% 교착이던 것은 릴레이 청구 트랜잭션이 사는 동안 부모 `outbox`에 트리거 DDL을 걸어 파티션 잠금 차례가 엇갈린 탓이었다 | services/ops-svc/test-int/outbox-trigger.ts, services/ops-svc/test-int/outbox-trigger.int.test.ts, services/ops-svc/test-int/f025-apply-check.int.test.ts, docs/review/plans/CIFIX-f025-deadlock-2026-12-07.md, docs/PROGRESS.md | 부모 `outbox`를 먼저 `ACCESS EXCLUSIVE`로 잡는 한 트랜잭션 헬퍼와 부모 대기·10회 겹침 회귀 시험을 넣었다. 전체 10/10·회귀 2/2, 제품 코드 변경 없음 | 통과 |
 
 ## 4. 숫자 일치표
 
