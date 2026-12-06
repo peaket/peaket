@@ -97,23 +97,44 @@ test('FR-049 진행률·남은 수·기한 문구·BOT 근거 필수·가림을 
   assert.equal(stepLabel('HOLD'), '홀드');
   assert.equal(stepLabel('PAYMENT'), '결제');
 
-  // 사람 기준 표본의 BOT은 행동 요약 밖의 근거가 하나 이상 필요하다
+  // 두 reviewKind 모두 BOT은 행동 요약 밖의 근거가 하나 이상 필요하다(감독 결정 4)
   assert.equal(needsEvidence('HUMAN_BASELINE', 'BOT'), true);
   assert.equal(needsEvidence('HUMAN_BASELINE', 'HUMAN'), false);
-  assert.equal(needsEvidence('PASSED_SAMPLE', 'BOT'), false);
+  assert.equal(needsEvidence('PASSED_SAMPLE', 'BOT'), true);
   assert.equal(canSubmit('HUMAN_BASELINE', 'BOT', []), false);
   assert.equal(canSubmit('HUMAN_BASELINE', 'BOT', ['CONFIRMED_SIGNAL']), true);
-  assert.equal(canSubmit('PASSED_SAMPLE', 'BOT', []), true);
+  assert.equal(canSubmit('PASSED_SAMPLE', 'BOT', []), false);
+  assert.equal(canSubmit('PASSED_SAMPLE', 'BOT', ['CONFIRMED_SIGNAL']), true);
   assert.equal(canSubmit('HUMAN_BASELINE', null, []), false);
   assert.match(submitBlockReason('HUMAN_BASELINE', null, []), /판정을 고르면/);
   assert.match(submitBlockReason('HUMAN_BASELINE', 'BOT', []), /근거를 하나 이상/);
   assert.equal(submitBlockReason('HUMAN_BASELINE', 'BOT', ['OTHER']), null);
-  assert.equal(submitBlockReason('PASSED_SAMPLE', 'BOT', []), null);
+  assert.match(submitBlockReason('PASSED_SAMPLE', 'BOT', []), /근거를 하나 이상/);
+  assert.equal(submitBlockReason('PASSED_SAMPLE', 'BOT', ['OTHER']), null);
   // 근거 종류는 정본 다섯(OTHER 포함)이고 화면 문구가 있다
   assert.deepEqual(
     EVIDENCE_KINDS.map((e) => e.kind),
     ['CONFIRMED_SIGNAL', 'SHARED_DEVICE_OR_PAYMENT', 'POST_LABEL', 'VERIFICATION_FAILED', 'OTHER'],
   );
+});
+
+test('BOT080-T1 ⑤ 화면 모델은 PASSED_SAMPLE의 BOT에도 근거를 요구하고 두 종류 모두 위험·행동 범주를 가린다', () => {
+  // 두 reviewKind 모두 봇 판정에는 행동 요약 밖의 근거가 하나 이상 필요하다
+  for (const kind of ['PASSED_SAMPLE', 'HUMAN_BASELINE']) {
+    assert.equal(needsEvidence(kind, 'BOT'), true, `${kind}: 봇은 근거가 필요하다`);
+    assert.equal(needsEvidence(kind, 'HUMAN'), false, `${kind}: 사람 판정은 근거가 필요 없다`);
+    assert.equal(canSubmit(kind, 'BOT', []), false, `${kind}: 근거 없이 기록할 수 없다`);
+    assert.equal(canSubmit(kind, 'BOT', ['OTHER']), true, `${kind}: 근거 하나면 기록할 수 있다`);
+    assert.match(submitBlockReason(kind, 'BOT', []), /근거를 하나 이상/, `${kind}: 버튼이 비활성인 까닭`);
+    assert.equal(submitBlockReason(kind, 'BOT', ['OTHER']), null, `${kind}: 근거가 있으면 막지 않는다`);
+    // 두 종류 모두 두 범주가 보이지 않는다고 안내한다
+    assert.match(reviewKindHint(kind), /보이지 않습니다/, `${kind}: 가림 안내`);
+    assert.doesNotMatch(reviewKindHint(kind), /만 보입니다/, `${kind}: 범주가 보인다고 말하면 안 된다`);
+  }
+  // 서버가 null로 준 두 범주를 화면 모델이 다시 만들지 않는다
+  const rows = mapSamples({ items: [{ sampleId: 's-1', sessionRef: 'sess-1', riskBand: null, behaviorSummaryBand: null }] });
+  assert.equal(rows[0].riskBand, null);
+  assert.equal(rows[0].behaviorSummaryBand, null);
 });
 
 test('FR-049 목록은 받은 순서를 그대로 쓰고 sampleId로 다시 정렬하지 않는다', () => {
