@@ -747,6 +747,8 @@ describe('시작 파일(main.ts)과 relay 정비 일 조립', () => {
         ['notification-delivery-purge', 'window'],
         ['notification-subscription-expired', 'daily'],
         ['notification-dedup-purge', 'daily'],
+        // GAT-252-cs: 끝난 지 30일 [가정] 지난 CS 건 대기열 행 파기
+        ['notification-cs-case-purge', 'daily'],
       ],
       purge: { purged: 0, dropFailed: 0 },
     });
