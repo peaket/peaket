@@ -21,6 +21,8 @@ const EVENT = '0194b197-0000-7000-8000-000000000001';
 const OTHER_EVENT = '0194b197-0000-7000-8000-000000000002';
 /** 권한 시험은 이 회차를 따로 쓴다(다른 시험의 진행 수를 흔들지 않는다) */
 const ROLE_EVENT = '0194b197-0000-7000-8000-000000000003';
+/** BOT080-T1 ⑥은 판정 상태가 겹치지 않도록 전용 회차를 쓴다 */
+const T1_EVENT = '0194b197-0000-7000-8000-000000000004';
 
 /** 표본 ID는 사전순과 ordinal 차례가 다르게 둔다(서버가 섞은 순서를 시험이 확인한다) */
 const id = (n: number) => `0194b197-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
@@ -29,6 +31,7 @@ const BOT = id(0x21);
 const UNDECIDED = id(0x12);
 const HUMAN_BASE_BOT = id(0x201);
 const ROLE_SAMPLE = id(0x301);
+const T1_SAMPLE = id(0x401);
 
 class FakeLabels implements TrustLabels {
   readonly calls: ApplySampleLabelInput[] = [];
@@ -86,6 +89,7 @@ async function seed() {
   const passed = batchOf({ batchId: id(1), targetCount: 200, populationCount: 250 });
   const human = batchOf({ batchId: id(2), reviewKind: 'HUMAN_BASELINE', targetCount: 400, populationCount: 450 });
   const role = batchOf({ batchId: id(3), eventId: ROLE_EVENT, targetCount: 1, populationCount: 1 });
+  const t1 = batchOf({ batchId: id(4), eventId: T1_EVENT, targetCount: 1, populationCount: 1 });
   const passedSamples = [
     sampleOf(passed, 2, { sampleId: UNDECIDED }),
     sampleOf(passed, 0, { sampleId: HUMAN }),
@@ -96,10 +100,12 @@ async function seed() {
     sampleOf(human, 0, { sampleId: id(0x202), riskBand: 'LOW', behaviorSummaryBand: 'SLOW' }),
   ];
   const roleSamples = [sampleOf(role, 0, { sampleId: ROLE_SAMPLE })];
+  const t1Samples = [sampleOf(t1, 0, { sampleId: T1_SAMPLE, riskBand: 'HIGH', behaviorSummaryBand: 'ENTRY_FAST' })];
   await store.insertBatch(passed, passedSamples);
   await store.insertBatch(human, humanSamples);
   await store.insertBatch(role, roleSamples);
-  for (const s of [...passedSamples, ...humanSamples, ...roleSamples]) {
+  await store.insertBatch(t1, t1Samples);
+  for (const s of [...passedSamples, ...humanSamples, ...roleSamples, ...t1Samples]) {
     candidates.push({
       sessionRef: s.sessionRef,
       verdictEventKey: s.verdictEventKey,
@@ -320,6 +326,32 @@ describe('FR-049 표본 검토 REST', () => {
     expect(json(ok)).toMatchObject({ sampleId: HUMAN_BASE_BOT, verdict: 'BOT', recordedAt: new Date(NOW).toISOString() });
     expect(labels.calls.length).toBe(before + 1);
     expect(labels.calls.at(-1)).toMatchObject({ sampleId: HUMAN_BASE_BOT, label: 'BOT', reviewBatch: 'SHADOW_CHALLENGED', appliedVerdict: 'CHALLENGE' });
+  });
+
+  test('BOT080-T1 ⑥ 표본 목록의 PASSED_SAMPLE 카드는 두 범주가 null이고 판정 경로도 근거 없는 BOT을 422로 막는다', async () => {
+    const list = await get(`/v1/ops/events/${T1_EVENT}/bot-review-samples`);
+    expect(list.statusCode, list.payload).toBe(200);
+    const page = json(list) as { items: Record<string, unknown>[] };
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]).toMatchObject({
+      sampleId: T1_SAMPLE,
+      status: 'PENDING',
+      riskBand: null,
+      behaviorSummaryBand: null,
+    });
+    // PASSED_SAMPLE도 묶음·적용 판정은 카드에 싣지 않는다
+    for (const key of ['reviewBatch', 'appliedVerdict', 'verdictEventKey', 'batchId']) expect(page.items[0], key).not.toHaveProperty(key);
+
+    const before = labels.calls.length;
+    const blocked = await post(T1_SAMPLE, { verdict: 'BOT' });
+    expect(blocked.statusCode, blocked.payload).toBe(422);
+    expect(String(json(blocked).type)).toMatch(/bot-review-evidence-required/);
+    expect(labels.calls.length, '근거 없는 BOT은 ApplyLabel을 부르지 않는다').toBe(before);
+    // 근거 하나를 주면 같은 표본이 BOT으로 기록되고 라벨을 1회 부른다
+    const ok = await post(T1_SAMPLE, { verdict: 'BOT', evidenceKinds: ['CONFIRMED_SIGNAL'] });
+    expect(ok.statusCode, ok.payload).toBe(200);
+    expect(json(ok)).toMatchObject({ sampleId: T1_SAMPLE, verdict: 'BOT' });
+    expect(labels.calls.length).toBe(before + 1);
   });
 
   test('FR-049 같은 표본에 두 번째 판정은 409이고 같은 Idempotency-Key 재시도는 같은 200이다', async () => {
