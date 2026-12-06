@@ -368,6 +368,7 @@ export const csCaseRetryDelayMs = (attempt: number): number =>
 
 - 구현 담당 `opencode-gat252-cs-impl`이 2026-12-06에 구현했고, 커밋은 `0b52afb27`이다. 지정 단위 시험 24/24, `tsc --noEmit` 0, `pnpm lint` 0, `doc-check` 오류 0(기존 경고 13), `migration-check check`·`n1`·`roles` 0, `contracts gen:check` 통과다.
 - **CI 정정(2026-12-06, PR #106, `opencode-gat252-cs-impl`)**: Squawk 2.74.0 `require-concurrent-index-creation`이 0078의 `notification_cs_case_job_due_idx`·`notification_cs_case_job_delivery_idx`를 지적했다. 로컬에는 Squawk가 없어 `migration-check`가 이 지적을 재현하지 못했다. 0078은 같은 트랜잭션에서 새 빈 표 `notification_cs_case_job`을 만든 뒤 그 표에만 due 부분 색인과 `delivery_id` 색인을 만들고, Drizzle 마이그레이션 트랜잭션 안에서는 `CREATE INDEX CONCURRENTLY`를 쓸 수 없다. 두 색인 모두 새 표에만 있어 기존 행·읽기 트래픽을 잠그지 않으므로 `tools/ci/squawk-exceptions.json`에 위 규칙의 예외(`expiresAt 2027-06-30`)를 더했다. 마이그레이션 SQL·제품 코드·시험은 바꾸지 않았다.
+- **CI 실제 PostgreSQL 통합 정정(2026-12-06, PR #106, `opencode-gat252-cs-impl`)**: `test-int/notify-cs-case-queue.int.test.ts` N-T29 ⑳-c가 `core_app`의 `notification_cs_case_job` 접근이 없어야 한다고 보는데, 0004의 `ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO core_app` 때문에 새 표에 `app_select: true`가 붙었다. 0033 `promoter_contract`처럼 0078 끝에서 `REVOKE SELECT, INSERT, UPDATE, DELETE ON "notification_cs_case_job" FROM core_app`을 실행해 기본 SELECT를 회수했고, `core_notify` SELECT/INSERT/UPDATE와 `core_maintenance` SELECT/DELETE는 그대로다. 실제 PostgreSQL 통합은 Docker가 있어 CI에서만 확인한다.
 
 ## 리뷰
 
@@ -432,6 +433,7 @@ export const csCaseRetryDelayMs = (attempt: number): number =>
 | review | opencode-gat252-cs-review | deepseek-v4.1-flash | 2026-12-06T15:25:00+09:00 | 2026-12-06T15:40:00+09:00 |
 | impl | opencode-gat252-cs-impl | deepseek-v4.1-flash | 2026-12-06T15:45:00+09:00 | 2026-12-06T16:10:00+09:00 |
 | impl | opencode-gat252-cs-impl | deepseek-v4.1-flash | 2026-12-06T16:20:00+09:00 | 2026-12-06T16:30:00+09:00 |
+| impl | opencode-gat252-cs-impl | deepseek-v4.1-flash | 2026-12-06T17:25:00+09:00 | 2026-12-06T17:40:00+09:00 |
 
 ## 열린 질문
 

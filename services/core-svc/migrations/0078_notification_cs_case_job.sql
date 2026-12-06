@@ -32,3 +32,7 @@ CREATE INDEX "notification_cs_case_job_delivery_idx" ON "notification_cs_case_jo
 GRANT SELECT, INSERT, UPDATE ON "notification_cs_case_job" TO core_notify;
 --> statement-breakpoint
 GRANT SELECT, DELETE ON "notification_cs_case_job" TO core_maintenance;
+--> statement-breakpoint
+-- 팬·앱 경로(core_app)는 이 표를 읽지 않는다. 0004의 기본 SELECT(ALTER DEFAULT PRIVILEGES)를 회수하고,
+-- 뒤에 기본 권한이 늘어도 쓰기 권한이 생기지 않게 INSERT·UPDATE·DELETE도 함께 회수한다(0033 promoter_contract와 같은 꼴).
+REVOKE SELECT, INSERT, UPDATE, DELETE ON "notification_cs_case_job" FROM core_app;
