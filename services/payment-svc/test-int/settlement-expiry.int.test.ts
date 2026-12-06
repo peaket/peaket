@@ -91,7 +91,7 @@ const postponedPromoterIdsOf = async (batchId: string): Promise<string[] | null>
 const auditsOf = async (batchId: string): Promise<Record<string, unknown>[]> =>
   (
     await db.pool.query(
-      `select event, reason, amount, currency, postponed_payout_date, created_at from payout_batch_audit where batch_id = $1 order by created_at`,
+      `select event, reason, amount, currency, postponed_payout_date::text as postponed_payout_date, created_at from payout_batch_audit where batch_id = $1 order by created_at`,
       [batchId],
     )
   ).rows as Record<string, unknown>[];
