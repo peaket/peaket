@@ -956,6 +956,7 @@
 | R-906 | contract-check가 v0.2.0 뒤 기록하지 않은 OpenAPI 깨짐 27건으로 빨갛다 | docs/api/breaking/openapi-ignore.txt, docs/api/guidelines.md | 소유자 승인 예외(OPEN[62] (가))·x-extensible-enum 규칙 | 통과 |
 | R-907 | F-02-5의 목표 안 남은 몫인 kind `control.settings` 압축 토픽 확인이 메모리 부족으로 미실행이었다 | docs/BUILD_ORDER.md(F-02-5 행·OPS-300 꼬리), docs/release/v1-scope.md, docs/review/measurements/F-02-5-close-kind.md, docs/review/plans/F-02-5-close.md | 전용 kind 클러스터에서 고정 시험 F025-KIND ①②를 틀린 토픽 실패 증명 뒤 2/2 통과시키고 F-02-5를 완료로, OPS-300은 F-09-8 몫이 남아 체크하지 않음 | 통과 |
 | R-928 | ADR-0373·0386·0418의 동결 15개 기능이 로컬 T1/T2를 남긴 채 진행되지 못했다 | docs/BUILD_ORDER.md(15행), docs/release/v1-scope.md(15행), docs/adr/0443-unfreeze-all-frozen-scope.md, docs/PROGRESS.md | 소유자 결정(2026-12-06)으로 동결을 전체 해제하고 15개를 일부 완료로 되돌려 T1/T2부터 진행, T4/Docker/kind/AWS와 목표 등급 판정은 유지 | 통과 |
+| R-934 | 2026-12-06 소유자 결정이 계획·장부에 흩어져 있어 다음 묶음이 같은 결정을 다시 묻거나 다르게 적을 수 있었다 | docs/review/plans/OWNER-DECISIONS-2026-12-06.md, docs/review/plans/F-09-2.md·F-08-15.md·F-09-9.md·F-09-6.md·F-06-9.md, docs/BUILD_ORDER.md(F-02-3·F-08-15·F-09-2·F-09-9·F-09-12 행, BOT-140 줄), docs/PROGRESS.md, docs/00-summary.md | 소유자 결정 2026-12-06을 결정 표로 모으고, 각 계획·행에는 결정과 남은 T4/T2만 더했다. 코드·IaC·워크플로·F 행 완료 상태는 바꾸지 않았다 | 통과 |
 
 ## 4. 숫자 일치표
 
