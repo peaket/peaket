@@ -338,6 +338,8 @@ export interface PayoutBatchRecord {
   submitAttempts: number;
   /** 정산서별 지급 대상 지문(F-06-3, BAT-625 RV-02). 옛 행은 null */
   payeeDigest?: string | null;
+  /** 만료 때 처음 미룬 지급일(F-06-3 S1a, 0041). 만료 트랜잭션만 쓰고 옛 EXPIRED 행은 null */
+  postponedPayoutDate?: string | null;
   nextSubmitAt: Date | null;
   submitDeadlineAt: Date | null;
   lastSubmitError: string | null;
@@ -479,6 +481,8 @@ export interface PayoutBatchAuditRecord {
   amount: number | null;
   currency: string;
   payeeDigest?: string | null;
+  /** 만료 감사가 남긴 처음 미룬 지급일(F-06-3 S1a, 0041). 승인·거절 감사는 null */
+  postponedPayoutDate?: string | null;
   createdAt: Date;
 }
 

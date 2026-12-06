@@ -246,6 +246,13 @@
       "when": 1796000000000,
       "tag": "0040_f06_3_payout_batch_payee_expiry",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796523512131,
+      "tag": "0041_f06_3_payout_batch_postponed",
+      "breakpoints": true
     }
   ]
 }
