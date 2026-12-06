@@ -1,6 +1,6 @@
 // BAT-455 메모리 저장소(단위·HTTP 시험). Drizzle 저장소와 같은 규칙을 지킨다.
 import { systemClock, uuidv7 } from '@peaket/platform';
-import type { NotificationDeliveryRecord, NotificationJob, NotificationProviderEventRecord, NotificationSubscription, PushSubscriptionRecord } from '../domain/fan-notify-records.js';
+import type { NotificationDeliveryRecord, NotificationJob, NotificationProviderEventRecord, NotificationSubscription, NotifyCsCaseJob, PushSubscriptionRecord } from '../domain/fan-notify-records.js';
 import type { DeliveryListQuery, EnqueueResult, FanNotifyStore } from '../domain/fan-notify-ports.js';
 
 export const subscriptionKeyOfRow = (r: { accountId: string; eventId: string; kind: string }): string => `${r.accountId}:${r.eventId}:${r.kind}`;
@@ -23,6 +23,8 @@ export class MemoryFanNotifyStore implements FanNotifyStore {
   readonly jobs = new Map<string, NotificationJob>();
   readonly deliveries: NotificationDeliveryRecord[] = [];
   readonly providerEvents: NotificationProviderEventRecord[] = [];
+  /** CS 건 열기 대기열(event_key 기준). 시험이 행을 읽는다 */
+  readonly csCases = new Map<string, NotifyCsCaseJob>();
 
   async findSubscription(accountId: string, eventId: string, kind: 'OPEN' | 'CANCELLATION') {
     return this.subscriptions.get(`${accountId}:${eventId}:${kind}`);
@@ -206,6 +208,36 @@ export class MemoryFanNotifyStore implements FanNotifyStore {
       }
     }
     return n;
+  }
+
+  /**
+   * 원장 기록·작업 삭제·CS 대기열 넣기를 한 호출로 끝낸다(진짜 어댑터의 db.transaction과 같은 뜻).
+   * 기존 시험의 하위 클래스 갈고리(insertDelivery 덮어쓰기)를 지키려고 this.insertDelivery·this.deleteJob을 쓴다.
+   */
+  async finishJob(record: { job: NotificationJob; delivery: NotificationDeliveryRecord; csCase?: NotifyCsCaseJob }) {
+    await this.insertDelivery(record.delivery);
+    await this.deleteJob(record.job.dedupKey);
+    // 이미 있는 event_key는 새 행으로 바꾸지 않는다(INSERT … ON CONFLICT DO NOTHING). DONE·DEAD도 되돌리지 않는다
+    if (record.csCase && !this.csCases.has(record.csCase.eventKey)) this.csCases.set(record.csCase.eventKey, { ...record.csCase });
+  }
+  async leaseDueCsCases(now: Date, limit: number, leaseMs: number) {
+    // check-then-set 사이에 await를 두지 않는다. 같은 순간의 두 호출도 한 행을 한 번만 임대한다
+    const due = [...this.csCases.values()]
+      .filter((j) => (j.status === 'PENDING' || j.status === 'RETRYING') && j.nextAttemptAt.getTime() <= now.getTime() && (j.leaseUntil === null || j.leaseUntil.getTime() < now.getTime()))
+      .sort((a, b) => a.nextAttemptAt.getTime() - b.nextAttemptAt.getTime() || a.eventKey.localeCompare(b.eventKey))
+      .slice(0, limit);
+    const leaseUntil = new Date(now.getTime() + leaseMs);
+    return due.map((j) => {
+      const leased = { ...j, leaseUntil };
+      this.csCases.set(j.eventKey, leased);
+      return { ...leased };
+    });
+  }
+  /** 임대를 쥔 살아 있는 행만 고친다. DONE·DEAD를 되돌리지 않는다(진짜 어댑터의 조건부 UPDATE와 같은 뜻) */
+  async saveCsCase(record: NotifyCsCaseJob) {
+    const current = this.csCases.get(record.eventKey);
+    if (!current || (current.status !== 'PENDING' && current.status !== 'RETRYING')) return;
+    this.csCases.set(record.eventKey, { ...record });
   }
 
   async insertProviderEvent(record: NotificationProviderEventRecord): Promise<boolean> {

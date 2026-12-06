@@ -55,6 +55,9 @@ export {
   checkPushKeys,
   isPublicAddress,
   NOTIFY_MAX_ATTEMPTS,
+  CS_CASE_MAX_ATTEMPTS,
+  csCaseRetryDelayMs,
+  notifyCsCaseEventKey,
   SUBSCRIPTION_LIMIT,
   PUSH_SUBSCRIPTION_LIMIT,
   type DeliveryStatus,
@@ -69,7 +72,7 @@ export {
   type SubscriptionStatus,
   type Vars,
 } from './domain/fan-notify.js';
-export type { NotificationSubscription, PushSubscriptionRecord, NotificationProviderEventRecord } from './domain/fan-notify-records.js';
+export type { NotificationSubscription, PushSubscriptionRecord, NotificationProviderEventRecord, NotifyCsCaseJob, NotifyCsCaseJobStatus } from './domain/fan-notify-records.js';
 export type {
   BookingNoticeCatalog,
   BookingNoticeReader,
@@ -129,7 +132,6 @@ export {
   HttpNotifyCsCaseSink,
   LogNotifyCsCaseSink,
   NOTIFY_CS_CASE_TIMEOUT_MS,
-  notifyCsCaseEventKey,
   notifyCsCaseSinkFromEnv,
   type NotifyCsCaseSinkOptions,
 } from './adapters/http-notify-cs-cases.js';

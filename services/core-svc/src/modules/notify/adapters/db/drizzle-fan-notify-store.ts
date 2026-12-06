@@ -3,8 +3,8 @@
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { type Database, systemClock, uuidv7 } from '@peaket/platform';
 import type { DeliveryListQuery, EnqueueResult, FanNotifyStore } from '../../domain/fan-notify-ports.js';
-import type { NotificationDeliveryRecord, NotificationJob, NotificationProviderEventRecord, NotificationSubscription, PushSubscriptionRecord } from '../../domain/fan-notify-records.js';
-import { notificationDedup, notificationDelivery, notificationJob, notificationProviderEvent, notificationSubscription, pushSubscription } from './schema.js';
+import type { NotificationDeliveryRecord, NotificationJob, NotificationProviderEventRecord, NotificationSubscription, NotifyCsCaseJob, PushSubscriptionRecord } from '../../domain/fan-notify-records.js';
+import { notificationCsCaseJob, notificationDedup, notificationDelivery, notificationJob, notificationProviderEvent, notificationSubscription, pushSubscription } from './schema.js';
 import { enqueueNotificationJob } from './notification-enqueue.js';
 
 const sub = (r: typeof notificationSubscription.$inferSelect): NotificationSubscription => ({
@@ -48,6 +48,58 @@ const job = (r: typeof notificationJob.$inferSelect): NotificationJob => ({
   leaseUntil: r.leaseUntil,
   expiresAt: r.expiresAt,
   createdAt: r.createdAt,
+});
+const csCase = (r: typeof notificationCsCaseJob.$inferSelect): NotifyCsCaseJob => ({
+  eventKey: r.eventKey,
+  deliveryId: r.deliveryId,
+  reason: r.reason as NotifyCsCaseJob['reason'],
+  provider: r.provider as NotifyCsCaseJob['provider'],
+  resultCode: r.resultCode,
+  occurredAt: r.occurredAt,
+  status: r.status as NotifyCsCaseJob['status'],
+  attempts: r.attempts,
+  nextAttemptAt: r.nextAttemptAt,
+  leaseUntil: r.leaseUntil,
+  lastError: r.lastError,
+  createdAt: r.createdAt,
+  updatedAt: r.updatedAt,
+  completedAt: r.completedAt,
+});
+const deliveryValues = (r: NotificationDeliveryRecord) => ({
+  dedupKey: r.dedupKey,
+  deliveryId: r.deliveryId ?? uuidv7(systemClock),
+  sentAt: r.sentAt,
+  kind: r.kind,
+  targetId: r.targetId,
+  accountId: r.accountId,
+  channel: r.channel,
+  requestedChannel: r.requestedChannel ?? r.channel,
+  resendOf: r.resendOf ?? null,
+  resendNo: r.resendNo ?? 0,
+  status: r.status,
+  providerMessageId: r.providerMessageId,
+  providerStatus: r.providerStatus ?? null,
+  providerResultCode: r.providerResultCode ?? null,
+  providerEventId: r.providerEventId ?? null,
+  providerUpdatedAt: r.providerUpdatedAt ?? null,
+  templateVersion: r.templateVersion ?? null,
+  createdAt: r.createdAt,
+});
+const csCaseValues = (r: NotifyCsCaseJob) => ({
+  eventKey: r.eventKey,
+  deliveryId: r.deliveryId,
+  reason: r.reason,
+  provider: r.provider,
+  resultCode: r.resultCode,
+  occurredAt: r.occurredAt,
+  status: r.status,
+  attempts: r.attempts,
+  nextAttemptAt: r.nextAttemptAt,
+  leaseUntil: r.leaseUntil,
+  lastError: r.lastError,
+  createdAt: r.createdAt,
+  updatedAt: r.updatedAt,
+  completedAt: r.completedAt,
 });
 const delivery = (r: typeof notificationDelivery.$inferSelect): NotificationDeliveryRecord => ({
   dedupKey: r.dedupKey,
@@ -221,26 +273,45 @@ export class DrizzleFanNotifyStore implements FanNotifyStore {
     await this.db.db.delete(notificationJob).where(eq(notificationJob.dedupKey, dedupKey));
   }
   async insertDelivery(r: NotificationDeliveryRecord) {
-    await this.db.db.insert(notificationDelivery).values({
-      dedupKey: r.dedupKey,
-      deliveryId: r.deliveryId ?? uuidv7(systemClock),
-      sentAt: r.sentAt,
-      kind: r.kind,
-      targetId: r.targetId,
-      accountId: r.accountId,
-      channel: r.channel,
-      requestedChannel: r.requestedChannel ?? r.channel,
-      resendOf: r.resendOf ?? null,
-      resendNo: r.resendNo ?? 0,
-      status: r.status,
-      providerMessageId: r.providerMessageId,
-      providerStatus: r.providerStatus ?? null,
-      providerResultCode: r.providerResultCode ?? null,
-      providerEventId: r.providerEventId ?? null,
-      providerUpdatedAt: r.providerUpdatedAt ?? null,
-      templateVersion: r.templateVersion ?? null,
-      createdAt: r.createdAt,
+    await this.db.db.insert(notificationDelivery).values(deliveryValues(r));
+  }
+  /**
+   * 원장 기록·작업 삭제·CS 대기열 넣기를 한 트랜잭션으로 끝낸다(F-06-9 GAT-252-cs).
+   * 중간에 하나라도 실패하면 전부 롤백되어 작업이 남고 다음 바퀴에 다시 집힌다.
+   */
+  async finishJob(o: { job: NotificationJob; delivery: NotificationDeliveryRecord; csCase?: NotifyCsCaseJob }) {
+    await this.db.transaction(async (tx) => {
+      await tx.insert(notificationDelivery).values(deliveryValues(o.delivery));
+      await tx.delete(notificationJob).where(eq(notificationJob.dedupKey, o.job.dedupKey));
+      if (o.csCase) await tx.insert(notificationCsCaseJob).values(csCaseValues(o.csCase)).onConflictDoNothing();
     });
+  }
+  async leaseDueCsCases(now: Date, limit: number, leaseMs: number) {
+    return this.db.transaction(async (tx) => {
+      const rows = await tx
+        .select()
+        .from(notificationCsCaseJob)
+        .where(
+          and(
+            inArray(notificationCsCaseJob.status, ['PENDING', 'RETRYING']),
+            lte(notificationCsCaseJob.nextAttemptAt, now),
+            or(isNull(notificationCsCaseJob.leaseUntil), lt(notificationCsCaseJob.leaseUntil, now)),
+          ),
+        )
+        .orderBy(asc(notificationCsCaseJob.nextAttemptAt))
+        .limit(limit)
+        .for('update', { skipLocked: true });
+      const leaseUntil = new Date(now.getTime() + leaseMs);
+      for (const r of rows) await tx.update(notificationCsCaseJob).set({ leaseUntil }).where(eq(notificationCsCaseJob.eventKey, r.eventKey));
+      return rows.map((r) => ({ ...csCase(r), leaseUntil }));
+    });
+  }
+  /** 임대를 쥔 PENDING·RETRYING 행만 고친다. DONE·DEAD를 되돌리지 않는다 */
+  async saveCsCase(r: NotifyCsCaseJob) {
+    await this.db.db
+      .update(notificationCsCaseJob)
+      .set({ status: r.status, attempts: r.attempts, nextAttemptAt: r.nextAttemptAt, leaseUntil: r.leaseUntil, lastError: r.lastError, updatedAt: r.updatedAt, completedAt: r.completedAt })
+      .where(and(eq(notificationCsCaseJob.eventKey, r.eventKey), inArray(notificationCsCaseJob.status, ['PENDING', 'RETRYING'])));
   }
   async findDelivery(dedupKey: string) {
     const rows = await this.db.db.select().from(notificationDelivery).where(eq(notificationDelivery.dedupKey, dedupKey)).orderBy(desc(notificationDelivery.sentAt)).limit(1);
