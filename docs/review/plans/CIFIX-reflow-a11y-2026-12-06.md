@@ -19,7 +19,7 @@
 
 - `packages/ds/src/styles/kit.css`에 `html:has(.cs-tabbar) { scroll-padding-bottom: 57px; }`를 더한다. 탭바 높이(56px + 1px 테두리)만큼 브라우저 초점 스크롤 여백을 준다.
 - `tools/web-checks/reflow/reflow.spec.mjs`의 `measureTextRects`가 `position: fixed·sticky`인 조상 안의 글을 겹침 후보에서 뺀다. 고정 띠 글의 겹침은 초점 가림 시험이 따로 본다.
-- `tools/web-checks/reflow/keyboard.spec.mjs`의 `DETAIL` 정규식을 `p.app === 'web'`인 소비자 공연 상세에만 적용한다. 파트너 `/events/<id>`·`/events/new`는 섹션 바로가기 띠를 요구하지 않는다.
+- `tools/web-checks/reflow/keyboard.spec.mjs`의 `DETAIL` 정규식을 `p.app === 'web'`인 소비자 공연 상세에만 적용한다. 파트너 `/events/<id>`·`/events/new`는 섹션 바로가기 띠를 요구하지 않는다. 그 결과 파트너 `/events/0190f3a1-…0401`·`/events/new`·`/events/evt-lumen-2026`의 320 하단 띠 자리 시험('보이는 높이 320px에서 흐름에 둔 하단 띠는 main의 끝, 바닥글 앞에 있다') 3건은 생성되지 않는다. 파트너 화면은 소비자 공연 상세가 아니고 소비자 예매 하단 띠가 없다.
 
 ### 2.2 빼는 것과 까닭
 
@@ -35,7 +35,7 @@
 | `FE-T31 console ko /cancellations/* 640: 글자가 겹치지 않는다` | 고정 띠 글을 뺀 본문 글 상자끼리 1px 넘게 포개지지 않는다 |
 | `FE-T18 partner ko /events/* 기본 폭: …` | 파트너 `/events/<id>`·`/events/new`는 섹션 바로가기 띠를 요구하지 않는다 |
 
-기존 시험 이름·페이지 목록은 바꾸지 않는다. 시험 수정은 위 오탐을 없애는 데만 쓴다.
+기존 시험 이름과 `REFLOW_PAGES`는 바꾸지 않는다. 다만 생성되는 시험 집합에서는 파트너 320 하단 띠 자리 시험 3건(파트너 `/events/<id>` 3화면)이 빠진다(소비자 상세 전용 시험이다). 시험 수정은 위 오탐을 없애는 데만 쓴다.
 
 ## 4. 실행·게이트
 
@@ -86,6 +86,7 @@ corepack pnpm exec playwright test -c playwright.reflow.config.mjs --project=chr
 | 수정 320 관제 | `keyboard.spec.mjs` | 10건 중 3 실패·7 통과: `/dashboard`·`/cs/approvals`·`/cancellations/<id>`의 Tab 초점이 `nav.cs-tabbar`(top 199, 높이 57)에 완전히 덮였다. 예: `button.btn.btn-outline`(top 216, 높이 40) |
 | 수정 640 관제 | `reflow.spec.mjs` | 10건 모두 통과(26.3초) |
 | 수정 기본 폭 파트너 | `keyboard.spec.mjs` | 46건 모두 통과(1.3분) |
+| 수정 320 파트너(생성 집합) | `keyboard.spec.mjs` | 320 하단 띠 자리 시험은 `chromium-320`에서 소비자 웹 ko·en 2건만 생성된다(`--list`로 확인). 파트너 `/events/0190f3a1-…0401`·`/events/new`·`/events/evt-lumen-2026` 3건은 소비자 상세가 아니라 생성되지 않는다 |
 
 명령(모두 `tools/web-checks`에서):
 
