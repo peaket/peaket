@@ -1,6 +1,6 @@
 // 표본 카드 목록(GET /v1/ops/events/{eventId}/bot-review-samples, SCR-067).
 // 기본은 아직 기록하지 않은 PENDING만 준다(status=RECORDED면 기록한 것만). 커서는 서버가 섞은 순서(ordinal)를 잇는다.
-// HUMAN_BASELINE 카드는 위험 점수 범주·행동 요약 범주를 null로 준다(d5 §7.15).
+// 두 표본 종류 카드 모두 위험 점수 범주·행동 요약 범주를 null로 준다(d5 §7.15, bot-defense §13).
 import {
   DEFAULT_SAMPLE_LIMIT,
   isUuid,

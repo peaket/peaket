@@ -1,7 +1,7 @@
 // 표본 검토 Drizzle 저장소(ops DB, 마이그레이션 0020).
 // 판정 행과 표본 상태(RECORDED)를 같은 트랜잭션에 쓰고, 표본 ID 기본 키가 마지막 가드다.
 // 멱등은 공용 idempotency_record(platform IdempotencyStore)를 업무 쓰기와 같은 트랜잭션에서 쓴다.
-import { and, asc, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { type Clock, type Database, type DbTransaction, IdempotencyStore, idempotencyKeyReused } from '@peaket/platform';
 import { alreadyRecorded, claimInProgress, type BotReviewBatch, type BotReviewJudgement, type BotReviewSample } from '../../domain/bot-review.js';
 import type { BotReviewStore, BotReviewStorePage, JudgementIdempotency, RecordJudgementCommand, RecordJudgementResult } from '../../domain/ports.js';
@@ -160,6 +160,26 @@ export class DrizzleBotReviewStore implements BotReviewStore {
     if (!UUID.test(sampleId)) return undefined;
     const rows = await this.db.db.select().from(botReviewJudgement).where(eq(botReviewJudgement.sampleId, sampleId.toLowerCase())).limit(1);
     return rows[0] ? judgementOf(rows[0]) : undefined;
+  }
+
+  /** 같은 회차·같은 판정 사건 키의 다른 표본 판정 가운데 가장 먼저 기록한 것(고정 SQL) */
+  async findSessionJudgement(query: { eventId: string; verdictEventKey: string; excludeSampleId: string }): Promise<BotReviewJudgement | undefined> {
+    if (!UUID.test(query.eventId) || !UUID.test(query.verdictEventKey) || !UUID.test(query.excludeSampleId)) return undefined;
+    const rows = await this.db.db
+      .select({ judgement: botReviewJudgement })
+      .from(botReviewJudgement)
+      .innerJoin(botReviewSample, eq(botReviewJudgement.sampleId, botReviewSample.id))
+      .innerJoin(botReviewBatch, eq(botReviewSample.batchId, botReviewBatch.id))
+      .where(
+        and(
+          eq(botReviewBatch.eventId, query.eventId.toLowerCase()),
+          eq(botReviewSample.verdictEventKey, query.verdictEventKey.toLowerCase()),
+          ne(botReviewSample.id, query.excludeSampleId.toLowerCase()),
+        ),
+      )
+      .orderBy(asc(botReviewJudgement.recordedAt))
+      .limit(1);
+    return rows[0] ? judgementOf(rows[0].judgement) : undefined;
   }
 
   async countJudgements(batchId: string): Promise<{ human: number; bot: number; undecided: number }> {
