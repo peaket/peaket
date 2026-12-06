@@ -223,13 +223,21 @@ const measureTextRects = (page) =>
         }
         return false;
       };
+      // 고정·sticky 띠 안의 글은 본문 글 겹침에서 뺀다. 띠가 본문·초점을 덮는지는 초점 가림·스크롤 여백 시험이 따로 본다(계획 §2.1)
+      const inBand = (el) => {
+        for (let a = el; a && a !== document.documentElement; a = a.parentElement) {
+          const cs = getComputedStyle(a);
+          if (cs.position === 'fixed' || cs.position === 'sticky') return true;
+        }
+        return false;
+      };
       const out = [];
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       let i = 0;
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {
         const el = n.parentElement;
         if (!el || !(n.textContent ?? '').trim()) continue;
-        if (exceptions.some((sel) => el.closest(sel)) || el.closest(ignore) || screenOnly(el)) continue;
+        if (exceptions.some((sel) => el.closest(sel)) || el.closest(ignore) || screenOnly(el) || inBand(el)) continue;
         const cs = getComputedStyle(el);
         if (cs.display === 'none' || cs.visibility === 'hidden' || (typeof el.checkVisibility === 'function' && !el.checkVisibility())) continue;
         const range = document.createRange();
