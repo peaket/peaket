@@ -199,7 +199,7 @@ export function BoothReissue({
   }
   const reissueHref = `/my/tickets/${encodeURIComponent(ticketId)}/reissue`;
   return (
-    <Link className={showButton ? 'btn btn-secondary btn-lg btn-block' : 'link-more'} href={reissueHref} aria-label={`${seat} 부스 재발급 요청`}>
+    <Link className={showButton ? 'btn btn-secondary btn-lg btn-block' : 'link-more'} href={reissueHref} prefetch={false} aria-label={`${seat} 부스 재발급 요청`}>
       부스 재발급 요청
       {showButton ? null : <i className="ic ic-chevron-right" aria-hidden="true" />}
     </Link>
