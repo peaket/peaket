@@ -2,7 +2,7 @@
 
 - **무엇**: PR #95가 처음 돌린 웹 검사에서 드러난 두 기준선 실패를 고친다. ① WebKit `scanner-enroll`이 서비스 워커가 `page.route` 대역을 가로채 2건 실패한다. ② `web / visual` 잡이 `pnpm test` 안의 `console-commands/stage-demo.test.mjs`가 요구하는 `services/ops-svc/dist`를 빌드하지 않아 스크린샷 전에 멈춘다. 이 계획은 설정을 바꾸는 **B등급 코드 묶음**이고, 같은 회귀를 잡는 가드 시험을 먼저 쓴다.
 - **등급·종류**: B등급 코드 묶음. 계획 → 시험 → 시험 리뷰 → 구현 → 기록 순서다. 제품 코드·SQL·워크플로는 바꾸지 않는다.
-- **원천**: `docs/review/plans/CIFIX-web-2026-12-06.md` 진단, CI PR #95 `web / scanner-enroll`·`web / visual`(2026-12-06), `docs/features/offline-gate.md` §6.1 O-T37 ①.
+- **원천**: 같은 날 진단 `CIFIX-web-2026-12-06`(별도 가지, 이 가지에 아직 합쳐지지 않음), CI PR #95 `web / scanner-enroll`·`web / visual`(2026-12-06), `docs/features/offline-gate.md` §6.1 O-T37 ①.
 
 ## 1. 정본 근거
 
@@ -64,12 +64,24 @@ corepack pnpm exec playwright test -c playwright.scanner-enroll.config.mjs  # 9/
 - visual 잡은 스크린샷 단계까지 도달(CI 확인). stage-demo는 워크플로 후속 PR 전까지 CI에서 빠진다.
 - roles-check·doc-check 통과.
 
+## 실패 확인
+
+시험 담당(2026-12-06, `fix/CIFIX-web-code-2026-12-06` `e8e966af0`, 제품 코드·워크플로는 계획 커밋 그대로). 새 시험은 `tools/web-checks/lib/cifix-web-code.test.mjs` 하나다.
+
+- **준비**: 이 작업 트리에는 `tools/web-checks`와 뿌리 `node_modules`가 모두 없어 `cd tools/web-checks && corepack pnpm install --frozen-lockfile`과 뿌리에서 같은 명령을 먼저 돌렸다. 추적 파일은 바뀌지 않았다.
+- **가드 2건 실패(계획대로)**: `cd tools/web-checks && corepack pnpm exec node --test lib/cifix-web-code.test.mjs` → 시험 2, 통과 0, 실패 2.
+  - `CIFIX-WEB-01 scanner-enroll 설정은 서비스 워커를 막는다`: `use 객체에 serviceWorkers: 'block'이 없다`. 지금 `use`는 `{ locale: 'ko-KR', timezoneId: 'Asia/Seoul', trace: 'retain-on-failure', baseURL: … }`다.
+  - `CIFIX-WEB-02 visual 잡의 기본 test는 console-commands를 돌리지 않는다`: `scripts.test가 console-commands/*.test.mjs를 아직 돌린다`.
+- **전체**: `cd tools/web-checks && corepack pnpm test` → 시험 167, 통과 163, 실패 4. 실패는 새 가드 2건과 `console-commands/stage-demo.test.mjs` 2건(`ops-svc 빌드가 없다(…/services/ops-svc/dist/modules/compliance/authority-extraction-wiring.js)`)뿐이다. 계획 §5의 165건 기준선에 새 가드 2건이 더해져 167건이다.
+- **고친 값과의 대조**: 설정 문자열에 `serviceWorkers: 'block'`을 넣고 `test`에서 `console-commands/*.test.mjs`를 빼면 두 가드의 정규식·포함 단언이 참이 되는 것을 저장소 밖 임시 스크립트로 확인했다(파일은 고치지 않았다).
+- **돌리지 않은 것**: `playwright.scanner-enroll`과 visual Playwright는 이 PC에서 돌리지 않았다(scanner-enroll의 WebKit 기준 실패는 계획 §5에, visual은 Linux 컨테이너·CI 몫으로 §4에 있다). Docker·kind·k6도 돌리지 않았다.
+
 ## 7. 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | opencode-cifix-web-code-plan | deepseek-v4.1-flash | 2026-12-06T19:55+09:00 | 2026-12-06T20:05+09:00 |
-| test | opencode-cifix-web-code-test | deepseek-v4.1-flash | 2026-12-06T20:05+09:00 | 2026-12-06T20:20+09:00 |
+| test | opencode-cifix-web-code-test | deepseek-v4.1-flash | 2026-12-06T20:30+09:00 | 2026-12-06T20:45+09:00 |
 | review | opencode-cifix-web-code-review | deepseek-v4.1-flash | 2026-12-06T20:20+09:00 | 2026-12-06T20:30+09:00 |
 | impl | opencode-cifix-web-code-impl | deepseek-v4.1-flash | 2026-12-06T20:30+09:00 | 2026-12-06T20:45+09:00 |
 
