@@ -1,13 +1,13 @@
 'use client';
 // SCR-013 마이 티켓의 작은 상호작용 부품(복사·상태로 이동하는 버튼·토스트 버튼·부스 재발급 대조 동의·결제자에게 돌려주기).
 // 퍼블리싱 단계라 서버 호출 없이, 흐름의 다음 상태(?state=)로 옮기거나 토스트로 결과를 보인다(ADR-0170).
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useState, type ComponentType, type ReactNode } from 'react';
 import { WebShellModal } from '@peaket/ds/WebShell';
 import type { DeviceQrProps, DeviceQrSnapshot } from '@/features/wallet-device-key/ui/DeviceQr';
 import type { OfflineBannerProps } from '@/features/wallet-device-key/ui/OfflineBanner';
-import { deviceKeyRegistrationAvailable } from '@/features/wallet-device-key';
-import { BoothReissueLive } from './BoothReissueLive';
+import { deviceKeyRegistrationAvailable } from '@/features/wallet-device-key/browser';
 import { afterLoad } from '@/shared/lib/after-load';
 import { useToast } from '@/shared/ui/toast';
 
@@ -177,8 +177,9 @@ export function ReturnToPayerButton({
 }
 
 /**
- * 부스 재발급 1/3단계. 팬 API 주소가 있는 빌드는 실제 흐름(BoothReissueLive)을 쓰고,
+ * 부스 재발급 1/3단계. 팬 API 주소가 있는 빌드는 별도 경로(/my/tickets/[ticketId]/reissue)로 보내고,
  * 주소가 없는 디자인 미리보기만 다음 상태로 옮기는 예전 시트를 쓴다.
+ * 실제 흐름(BoothReissueLive)은 월렛 첫 화면 번들에서 빼고 그 경로만 가져간다(CIFIX-WB ⑥, 소유자 결정 H-1).
  */
 export function BoothReissue({
   seat,
@@ -196,14 +197,12 @@ export function BoothReissue({
   if (!deviceKeyRegistrationAvailable()) {
     return <BoothReissuePreview seat={seat} showButton={showButton} initialOpen={initialOpen} nextHref={nextHref} />;
   }
+  const reissueHref = `/my/tickets/${encodeURIComponent(ticketId)}/reissue`;
   return (
-    <BoothReissueLive
-      seat={seat}
-      showButton={showButton}
-      initialOpen={initialOpen}
-      ticketId={ticketId}
-      registeredQr={<DeviceQrLazy ticketId={ticketId} label={`입장 QR, ${seat}, 부스 재발급 뒤 새로 등록한 기기`} />}
-    />
+    <Link className={showButton ? 'btn btn-secondary btn-lg btn-block' : 'link-more'} href={reissueHref} aria-label={`${seat} 부스 재발급 요청`}>
+      부스 재발급 요청
+      {showButton ? null : <i className="ic ic-chevron-right" aria-hidden="true" />}
+    </Link>
   );
 }
 

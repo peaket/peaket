@@ -3,27 +3,32 @@
 // 서버가 계산한 금액과 판매자 정보를 보인 뒤 서명한 POST /v1/orders로 주문을 만든다. 결제창(결제 시도·결제사 위젯)은 HOT-358이다.
 import type { PurchaseSigner } from '@peaket/api-client/purchase';
 import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { PaymentReturnCard, sendPaymentAttempt } from '@/entities/payment';
+import type { PaymentReturnCardProps } from '@/entities/payment';
 import { formatWon } from '@/entities/production';
-import { checkoutLockWarning } from '@/entities/appeal';
 import { ORIGINS } from '@/shared/config/origins';
 import { holdClock } from '@/shared/lib/hold-clock';
 import { AppShell } from '@/widgets/app-shell';
 import { buyerErrors, gradeLines, orderIdempotencyKey, orderOutcome, ORDER_CONSENT_VERSION, readCheckoutRefs, roundText, type OrderOutcome, type StoredAdmissionRef } from '../model/order';
 import type { PayMethod } from '../model/payment-attempt';
 import type { AttemptFlow, AttemptProblem, AttemptView } from '../model/attempt-flow';
-import { loadCheckoutFraudLock, lockExpiresText } from '../model/fraud-lock';
-import { sendOrder } from '../model/order-send';
+import { checkoutLockWarning, loadCheckoutFraudLock, lockExpiresText } from '../model/fraud-lock';
 import type { PayMode } from '../model/view';
 import { CheckoutConsentProvider, PayAction, useCheckoutConsent } from './CheckoutClient';
 import { CheckoutForm, type CheckoutFormData, type SellerView } from './CheckoutForm';
 
 const VerifyIdentityButton = lazy(() => import('@/features/identity-verify').then((m) => ({ default: m.VerifyIdentityButton })));
-// 만료 때만 보이는 대화상자는 첫 화면 JS에 싣지 않는다(docs/frontend.md §5.8 '결제 화면' 첫 JS 180kB)
+// 만료 때만 보이는 대화상자는 첫 화면 JS에 싣지 않는다(docs/frontend.md §5.8 '결제 화면' 첫 JS 180/181kB)
 const HoldExpiredDialogLazy = lazy(() => import('./HoldExpiredDialog').then((m) => ({ default: m.HoldExpiredDialog })));
 const HoldExpiredDialog = ({ seatsHref }: { seatsHref: string }) => (
   <Suspense fallback={null}>
     <HoldExpiredDialogLazy seatsHref={seatsHref} />
+  </Suspense>
+);
+// 결제 복귀 상태 카드는 결제창을 다녀온 뒤에만 보인다. 첫 화면(주문서)에서는 쓰지 않아 늦게 싣는다(CIFIX-WB ②)
+const PaymentReturnCardLazy = lazy(() => import('@/entities/payment').then((m) => ({ default: m.PaymentReturnCard })));
+const PaymentReturnCard = (props: PaymentReturnCardProps) => (
+  <Suspense fallback={null}>
+    <PaymentReturnCardLazy {...props} />
   </Suspense>
 );
 
@@ -427,7 +432,11 @@ function Ready({ eventId, hold, event, seatsHref, expired, setExpired, setPhase,
       afterRender: () => new Promise((resolve) => setTimeout(resolve, 30)),
       api: {
         async start(body, key) {
-          const [{ openPurchaseSession }, api] = await Promise.all([import('@peaket/api-client/purchase'), import('@/shared/api')]);
+          const [{ openPurchaseSession }, api, { sendPaymentAttempt }] = await Promise.all([
+            import('@peaket/api-client/purchase'),
+            import('@/shared/api'),
+            import('@/entities/payment'),
+          ]);
           const client = api.browserApiClient();
           if (!client) throw new Error('api client');
           signer.current ??= await openPurchaseSession({
@@ -522,7 +531,12 @@ function Ready({ eventId, hold, event, seatsHref, expired, setExpired, setPhase,
     }
     setBusy(true);
     try {
-      const [{ ApiError, OPERATIONS }, { PurchaseKeyError, openPurchaseSession }, api] = await Promise.all([import('@peaket/api-client'), import('@peaket/api-client/purchase'), import('@/shared/api')]);
+      const [{ ApiError, OPERATIONS }, { PurchaseKeyError, openPurchaseSession }, api, { sendOrder }] = await Promise.all([
+        import('@peaket/api-client'),
+        import('@peaket/api-client/purchase'),
+        import('@/shared/api'),
+        import('../model/order-send'),
+      ]);
       const client = api.browserApiClient();
       if (!client) return apply({ kind: 'retry' });
       const body = { holdId: hold.holdId, buyer: { name: name.trim(), phone: phone.trim() }, consents: { provisionToSeller: true, salesTerms: true, consentVersion: ORDER_CONSENT_VERSION } };

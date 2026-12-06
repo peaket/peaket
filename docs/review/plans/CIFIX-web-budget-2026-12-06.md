@@ -231,7 +231,23 @@ corepack pnpm test                         # 예산 도구·검사기 단위 시
 
 ## 시험 결과
 
-- (구현 담당이 채운다. 커밋·명령·숫자를 적는다.)
+- **구현 커밋**: 이 커밋(`fix(web,partner): CIFIX-web-budget-2026-12-06 — 지갑 재발급 분리·결제 문구 이동·파트너 LCP를 고친다`). 가지 `bugfix/CIFIX-web-budget-2026-12-06`, 시험 고정 `9e9c656f6` 위에 쌓았다. 시험 파일·워크플로는 고치지 않았다.
+- **H-1 월렛**: `WalletClient`의 `BoothReissueLive` 정적 import와 `WalletLive`의 `BoothReissueLazy`(next/dynamic)를 지웠다. 부스 재발급은 `/my/tickets/[ticketId]/reissue`(새 `_pages/ticket-reissue`·`app/(request)/…/reissue`)가 맡고, 월렛은 403 `reissue-at-booth`에서 그 경로로 가는 링크만 그린다. `DeviceQrLazy`·`BoothReissueLive`는 새 `widgets/ticket-wallet/browser.ts`로, `deviceKeyRegistrationAvailable`은 새 `features/wallet-device-key/browser.ts`로 뺐다. `WalletLive`의 돌려주기 지연 로딩은 `next/dynamic` 대신 `wallet-lazy`의 `ReturnActionLazy`(같은 `import()`·상태 방식)로 옮겨 첫 묶음을 줄였다. `page-headers.ts`에 요청 B·`identityForm` 규칙, `budgets/routes.mjs`에 “그 밖 소비자 화면” 행을 더했다.
+- **H-2 결제**: `checkoutLockWarning`을 `entities/appeal/fraud.ts`·`entities/appeal/index.ts`에서 `_pages/checkout/model/fraud-lock.ts`로 옮기고 `CheckoutLive`·`CheckoutPreview`가 로컬 모듈에서 가져온다. `CheckoutLive`에는 `@/entities/appeal` import가 없다. 옮긴 뒤에도 결제 첫 JS가 195.0kB였던 까닭은 F-05-11의 잠금 문구만이 아니라 기준선(`aa87241c0`) 뒤에 더해진 `sendPaymentAttempt`·`sendOrder`·복귀 카드가 첫 묶음에 있었기 때문이다. 결제창을 다녀온 뒤에만 쓰는 `PaymentReturnCard`·`sendPaymentAttempt`·`sendOrder`를 늦게 싣고, `CheckoutForm`의 값 표는 `entities/payment/browser.ts` 공개 입구로 뺐다. 결제 첫 JS는 171.1kB로 §5.8 180KB 안이므로 H-2의 181KB 정본 변경은 하지 않았다.
+- **H-4 파트너**: 라이브 `/events`가 첫 화면에서 기다리던 것은 게시판 데이터의 늦은 실행부였다. 서버가 읽은 검색 값을 `LivePartnerHome`에 넘겨 `useSearchParams` 준비를 기다리지 않게 하고, 첫 화면(조건 없음)의 목록·할 일 요청을 화면 청크가 실행될 때 시작하며, 서버 HTML에 `rel=preload as=fetch`(credentials) 두 건을 실어 파싱 때부터 받게 했다. 홈 전용 `model/home-request.ts`는 `@/shared/api` 실행부를 첫 묶음에 실어(파트너 콘솔 250KB [가정] 안, `/events` 첫 JS 170.9kB) 늦은 청크를 기다리지 않는다. `?state=목록`·Lighthouse 대역·한도·주소는 그대로다.
+- **명령과 숫자**:
+  - `cd tools/web-checks && node --test "budgets/*.test.mjs"` — 57개 통과.
+  - `node --test src/_pages/checkout/model/fraud-lock.test.mjs src/_app/security/page-headers.test.mjs src/entities/appeal/fraud.test.mjs` — 40개 통과.
+  - `corepack pnpm --filter @peaket/web test` — 1,423개 통과(exit 0). `corepack pnpm --filter @peaket/partner test` — 415개 통과.
+  - `corepack pnpm exec turbo run typecheck --filter=@peaket/web --filter=@peaket/partner` — 통과. `corepack pnpm lint` — 통과.
+  - `PEAKET_BUILDS=prod node seed-css/build.mjs web partner` 뒤 `playwright test -c playwright.budgets.config.mjs --project=js` — 16개 통과. 월렛 첫 JS **165.3kB ≤ 166kB**, 결제 **171.1kB ≤ 180kB**. 월렛 첫 스크립트에 `peaket-wallet`·`qrcode`·`booth-reverifications` 없음, 결제 첫 스크립트에 `MACRO_BOT`·`자동화 프로그램(매크로·봇)` 없음.
+  - `playwright test -c playwright.budgets.config.mjs --project=lighthouse --grep "파트너"` — 통과. 다섯 회 가운데 값 **LCP 2,714ms ≤ 2,940ms, TBT 94ms ≤ 200ms, CLS 0**. 회차별 LCP 2,693·2,694·2,700·2,721·2,954ms, TBT 82·90·94·104·398ms(한 회차는 LCP·TBT가 한도를 넘었지만 판정은 가운데 값이다). 대역은 목록·할 일을 답했고 본문에 `LUMEN 라이브 공연`·`할 일`이 있으며 `불러오지 못했습니다`가 없다.
+  - `python -I -X utf8 tools/doc-check/check_all.py` — 오류 0, 경고 13(기존 경고). `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` — 통과(plan 1·test 3·review 1·impl 1).
+- **남은 것·위험**:
+  - 파트너 Lighthouse는 로컬 Windows 값이다. 회차 흔들림이 커(위 LCP 2,954ms·TBT 398ms) CI `web / budgets`의 가운데 값으로 판정한다. 한도·기준선은 올리지 않았다.
+  - H-4의 `rel=preload as=fetch`는 첫 화면에서 API 응답을 미리 받는다. 브라우저가 뒤 fetch와 합치지 못하면 같은 GET이 한 번 더 나간다(읽기 전용·멱등). 운영 API의 캐시 머리에 따라 달라질 수 있어 후속 측정에서 확인한다.
+  - H-1의 새 재발급 경로는 이 묶음의 `js.spec` 측정 목록 밖이다(계획 10과 같다). 새 경로 첫 JS는 재지 않았다.
+- **계획과 달라진 점**: 계획 3.1은 `apps/partner` 제품 코드를 바꾸지 않는다고 적었지만, 소유자 결정 F1(“구현 단계에서 제품 LCP를 고친다”)과 이 묶음의 수용 기준이 H-4 제품 고침을 요구해 `partner-home` 화면·모델만 고쳤다. 시험 대역·`pages.mjs` 주소·`NEXT_PUBLIC_PARTNER_API_ORIGIN`·파트너 API 서버는 바꾸지 않았다.
 
 ## 담당 표
 
@@ -240,6 +256,6 @@ corepack pnpm test                         # 예산 도구·검사기 단위 시
 | plan | opencode-cifix-web-budget-plan | deepseek-v4.1-flash | 2026-12-06T21:55+09:00 | 2026-12-06T22:25+09:00 |
 | test | opencode-cifix-web-budget-test | deepseek-v4.1-flash | 2026-12-06T22:30+09:00 | 2026-12-06T23:50+09:00 |
 | review | opencode-cifix-web-budget-review | deepseek-v4.1-flash | 2026-12-06T23:35+09:00 | 2026-12-06T23:55+09:00 |
-| impl | opencode-cifix-web-budget-impl | deepseek-v4.1-flash | 2026-12-07T00:10+09:00 | 2026-12-07T01:30+09:00 |
+| impl | opencode-cifix-web-budget-impl | deepseek-v4.1-flash | 2026-12-07T00:10+09:00 | 2026-12-07T01:26+09:00 |
 
 - 뒤 역할 줄의 세션 ID·시각은 그 역할이 시작할 때 실제 값으로 고친다. 기록 담당은 마지막에 표와 커밋 꼬리말의 `Agent-Session`이 같은지 확인한다. 기록(`record`)은 표에 넣지 않는다(§8.6 역할 표는 plan·test·review·impl·verify·doc만 읽는다).
