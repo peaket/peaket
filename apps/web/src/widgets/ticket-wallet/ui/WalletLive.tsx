@@ -98,7 +98,7 @@ function TicketCard({ card, qrFallback }: { card: WalletCard; qrFallback: ReactN
           label={card.qrLabel}
           fallback={qrFallback}
           boothReissue={
-            <Link className="btn btn-secondary btn-block" href={`/my/tickets/${encodeURIComponent(card.ticketId)}/reissue`}>
+            <Link className="btn btn-secondary btn-block" href={`/my/tickets/${encodeURIComponent(card.ticketId)}/reissue`} prefetch={false}>
               현장 부스에서 다시 받기
               <i className="ic ic-chevron-right" aria-hidden="true" />
             </Link>
