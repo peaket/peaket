@@ -313,11 +313,11 @@ export class DrizzleFanNotifyStore implements FanNotifyStore {
       .returning({ key: notificationDelivery.dedupKey });
     return rows.length > 0;
   }
-  async applySmsFallbackChannel(o: { dedupKey: string; sentAt: Date }): Promise<boolean> {
+  async applySmsFallbackChannel(o: { dedupKey: string; sentAt: Date; channel: 'SMS' | 'LMS' }): Promise<boolean> {
     // 조건부 한 문장이라 같은 메시지의 보고가 겹쳐 와도 ALIMTALK → SMS는 한 번만 바뀐다(0075가 core_notify에 channel 고치기를 준다)
     const rows = await this.db.db
       .update(notificationDelivery)
-      .set({ channel: 'SMS' })
+      .set({ channel: o.channel })
       .where(
         and(
           eq(notificationDelivery.dedupKey, o.dedupKey),

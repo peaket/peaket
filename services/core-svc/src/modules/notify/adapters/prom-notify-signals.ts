@@ -1,14 +1,20 @@
-// F-06-8 예매 확정 알림 지표. F-06-9가 다시 보내기·문자 대체·비용·예산을 더했다.
+// F-06-8 예매 확정 알림 지표. F-06-9가 다시 보내기·문자 대체·비용·예산을, GAT-252 T1이 제공자 지표 일곱을 더했다.
 // 지표는 registers: []로 만들고 register(registry)로 붙인다(PromOrderSignals와 같은 꼴).
+// 예산 비율·제공자 게이지는 원장을 읽은 값이 있을 때만 set하고, 없으면 remove한다(0을 만들지 않는다).
 import { Counter, Gauge, type Registry } from '@peaket/platform';
 import type { NotifySignals } from '../domain/fan-notify-ports.js';
-import { NOTIFY_DEFAULT_KRW_PER_USD, notifyMonthKeyKst, notifyUnitCostKrw, type NotifyCostChannel } from '../domain/notify-cost.js';
+import type { NotifyProviderGaugeValues } from '../domain/notify-usage.js';
+import { NOTIFY_DEFAULT_KRW_PER_USD, notifyUnitCostKrw, type NotifyCostChannel } from '../domain/notify-cost.js';
 
 export interface PromNotifySignalsOptions {
-  /** 월 예산(원). 0이면 예산 경보·차단을 하지 않는다(PEAKET_NOTIFY_MONTHLY_BUDGET_KRW) */
-  monthlyBudgetKrw?: number;
+  /** SES 이메일 원화 환산에만 쓴다(PEAKET_NOTIFY_KRW_PER_USD, 기본 1,400) */
   krwPerUsd?: number;
+  /** 예전 조립과 시험의 호환용. 지금 예산 판단은 NotifyBudgetGuard가 원장으로 한다 */
   clock?: () => number;
+  /** 워커의 budgetExhausted()가 읽는 가드. 없으면 예산 차단 없음(false) */
+  budget?: { budgetExhausted(): boolean };
+  /** 발송 성공마다 예산 갱신을 앞당긴다(NotifyBudgetGuard.noteSend) */
+  onSend?: () => void;
 }
 
 export class PromNotifySignals implements NotifySignals {
@@ -59,8 +65,14 @@ export class PromNotifySignals implements NotifySignals {
   readonly #smsFallback = new Counter({ name: 'notify_sms_fallback_total', help: '알림톡이 같은 요청에서 문자로 대체된 수', registers: [] });
   readonly #templateFallback = new Counter({ name: 'notify_template_fallback_total', help: '활성 알림톡 판이 없어 문자·이메일·웹 푸시로 대체한 수(ADR-0391 결정 7)', labelNames: ['reason'] as const, registers: [] });
   readonly #alimtalk = new Counter({ name: 'notify_alimtalk_responses_total', help: '알림톡 응답', labelNames: ['provider', 'result'] as const, registers: [] });
-  #month = '';
-  #monthKrw = 0;
+  // F-06-9 GAT-252 T1 제공자 지표 일곱(notify §11 '내는 곳이 아직 없는 지표'). 라벨은 없다
+  readonly #sesQuotaUsedRatio = new Gauge({ name: 'notify_ses_quota_used_ratio', help: 'SES UTC 하루 보내기 쿼터 사용 비율', registers: [] });
+  readonly #sesBounceRatio = new Gauge({ name: 'notify_ses_bounce_ratio', help: 'SES 최근 24시간 반송률', registers: [] });
+  readonly #sesComplaintRatio = new Gauge({ name: 'notify_ses_complaint_ratio', help: 'SES 최근 24시간 스팸 신고율', registers: [] });
+  readonly #solapiDailyQuotaRatio = new Gauge({ name: 'notify_solapi_daily_quota_ratio', help: 'Solapi KST 하루 보내기 한도 사용 비율', registers: [] });
+  readonly #solapiBalanceMessages = new Gauge({ name: 'notify_solapi_balance_messages', help: 'Solapi에서 남아 보낼 수 있는 건수', registers: [] });
+  readonly #solapiTemplateRejected = new Counter({ name: 'notify_solapi_template_rejected_total', help: 'Solapi 템플릿 반려·휴면으로 거절된 수', registers: [] });
+  readonly #solapiIpDenied = new Counter({ name: 'notify_solapi_ip_denied_total', help: 'Solapi가 허용 IP 밖이라 거절한 수', registers: [] });
 
   constructor(private readonly o: PromNotifySignalsOptions = {}) {}
 
@@ -82,7 +94,20 @@ export class PromNotifySignals implements NotifySignals {
     registry.registerMetric(this.#smsFallback);
     registry.registerMetric(this.#templateFallback);
     registry.registerMetric(this.#alimtalk);
-    this.#roll();
+    registry.registerMetric(this.#sesQuotaUsedRatio);
+    registry.registerMetric(this.#sesBounceRatio);
+    registry.registerMetric(this.#sesComplaintRatio);
+    registry.registerMetric(this.#solapiDailyQuotaRatio);
+    registry.registerMetric(this.#solapiBalanceMessages);
+    registry.registerMetric(this.#solapiTemplateRejected);
+    registry.registerMetric(this.#solapiIpDenied);
+    // 게이지는 만들기만 하면 0으로 보인다. 성공한 읽기가 있을 때만 시계열을 만들도록 지운다(0을 만들지 않는다)
+    this.#budgetRatio.remove();
+    this.#sesQuotaUsedRatio.remove();
+    this.#sesBounceRatio.remove();
+    this.#sesComplaintRatio.remove();
+    this.#solapiDailyQuotaRatio.remove();
+    this.#solapiBalanceMessages.remove();
     return this;
   }
 
@@ -133,31 +158,38 @@ export class PromNotifySignals implements NotifySignals {
     this.#alimtalk.inc({ provider: 'solapi', result });
   }
   cost(provider: 'ses' | 'solapi', channel: NotifyCostChannel): void {
-    const krw = notifyUnitCostKrw(channel, this.o.krwPerUsd ?? NOTIFY_DEFAULT_KRW_PER_USD);
-    this.#cost.inc({ provider, channel }, krw);
-    this.#roll();
-    this.#monthKrw += krw;
-    this.#publishBudget();
+    this.#cost.inc({ provider, channel }, notifyUnitCostKrw(channel, this.o.krwPerUsd ?? NOTIFY_DEFAULT_KRW_PER_USD));
+    this.o.onSend?.();
+  }
+  /** 결과 보고로 대체가 확정됐을 때 실제 채널 단가와 이미 센 알림톡 단가의 차액만 더한다 */
+  costFallback(from: 'ALIMTALK', to: 'SMS' | 'LMS'): void {
+    const krwPerUsd = this.o.krwPerUsd ?? NOTIFY_DEFAULT_KRW_PER_USD;
+    const diff = notifyUnitCostKrw(to, krwPerUsd) - notifyUnitCostKrw(from, krwPerUsd);
+    if (diff > 0) this.#cost.inc({ provider: 'solapi', channel: to }, diff);
+    this.o.onSend?.();
+  }
+  /** 성공한 원장 스냅샷의 비율만 set한다. undefined(예산 끔·첫 실패)면 시계열을 지운다 */
+  budgetRatio(value: number | undefined): void {
+    if (value === undefined) this.#budgetRatio.remove();
+    else this.#budgetRatio.set(value);
+  }
+  /** 제공자 게이지. 값이 없는 지표는 remove해 0인 시계열을 만들지 않는다 */
+  providerUsage(values: NotifyProviderGaugeValues): void {
+    this.#setOrRemove(this.#sesQuotaUsedRatio, values.sesQuotaUsedRatio);
+    this.#sesBounceRatio.set(values.sesBounceRatio);
+    this.#sesComplaintRatio.set(values.sesComplaintRatio);
+    this.#setOrRemove(this.#solapiDailyQuotaRatio, values.solapiDailyQuotaRatio);
+    this.#setOrRemove(this.#solapiBalanceMessages, values.solapiBalanceMessages);
+  }
+  solapiReject(kind: 'template' | 'ip'): void {
+    if (kind === 'template') this.#solapiTemplateRejected.inc();
+    else this.#solapiIpDenied.inc();
   }
   budgetExhausted(): boolean {
-    this.#roll();
-    const budget = this.o.monthlyBudgetKrw ?? 0;
-    return budget > 0 && this.#monthKrw >= budget;
+    return this.o.budget?.budgetExhausted() ?? false;
   }
-  /** 시험·보고용. 이번 달에 센 비용(원) */
-  monthKrw(): number {
-    this.#roll();
-    return this.#monthKrw;
-  }
-  #roll(): void {
-    const month = notifyMonthKeyKst((this.o.clock ?? Date.now)());
-    if (month === this.#month) return;
-    this.#month = month;
-    this.#monthKrw = 0;
-    this.#publishBudget();
-  }
-  #publishBudget(): void {
-    const budget = this.o.monthlyBudgetKrw ?? 0;
-    this.#budgetRatio.set(budget > 0 ? this.#monthKrw / budget : 0);
+  #setOrRemove(gauge: Gauge, value: number | undefined): void {
+    if (value === undefined) gauge.remove();
+    else gauge.set(value);
   }
 }
