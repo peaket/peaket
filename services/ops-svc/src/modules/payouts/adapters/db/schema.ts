@@ -1,42 +1,36 @@
-// 지급 승인 업무 Drizzle 스키마(ops DB payout_approval).
+// 지급 승인 업무 Drizzle 스키마(ops DB payout_batch_approval).
+// F-06-3-s2b 1단계: 지급 승인의 정본은 공용 승인 표(approval_request kind PAYOUT_BATCH·approval_vote)이고,
+// 이 표는 지급 고유 값(묶음·결제사·지급일·지문·실패 사유·승인·실행 시각)만 둔다. 옛 payout_approval은
+// N-1 호환·되돌리기용 그림자라 새 코드의 Drizzle 표로 두지 않는다(쓰기는 drizzle-store의 raw SQL).
+// 정본: docs/data.md payout_batch_approval, docs/features/settlement.md §5.1·§10, ops 마이그레이션 0061.
 import { sql } from 'drizzle-orm';
-import { bigint, check, date, index, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { check, date, index, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
-const amount = (name: string) => bigint(name, { mode: 'number' });
 
-export const payoutApproval = pgTable(
-  'payout_approval',
+export const payoutBatchApproval = pgTable(
+  'payout_batch_approval',
   {
-    id: uuid('id').primaryKey(),
+    /** 승인 업무 ID(approval_request.id). 다른 컨텍스트 스키마를 가져오지 않으려고 외래키는 마이그레이션이 건다 */
+    approvalId: uuid('approval_id').primaryKey(),
+    /** payment payout_batch.id. approval_request.target_ref와 같은 값 */
     batchId: uuid('batch_id').notNull(),
     pg: text('pg').notNull(),
     pgStore: text('pg_store').notNull(),
     payoutDate: date('payout_date', { mode: 'string' }).notNull(),
-    amount: amount('amount').notNull(),
     statementCount: integer('statement_count').notNull(),
-    /** 승인할 때 payment가 준 지급 대상 지문(F-06-3, ops 0038) */
+    /** payment가 묶음을 만들 때 계산한 지급 대상 지문(64자 소문자 16진). 옛 행은 없을 수 있다 */
     payeeDigest: text('payee_digest'),
-    status: text('status').notNull().default('PENDING_APPROVAL'),
-    requesterId: uuid('requester_id').notNull(),
-    requesterRole: text('requester_role').notNull(),
-    approverId: uuid('approver_id'),
-    reasonText: text('reason_text').notNull().default(''),
+    /** 화면 closeReason·감사 payload가 읽는 운영 메시지. 공용 close_reason과 섞지 않는다 */
     failure: text('failure'),
-    createdAt: at('created_at').notNull(),
-    updatedAt: at('updated_at').notNull(),
     approvedAt: at('approved_at'),
     executedAt: at('executed_at'),
-    version: integer('version').notNull().default(1),
   },
   (t) => [
-    check('payout_approval_pg_check', sql`${t.pg} in ('TOSS', 'PORTONE')`),
-    check('payout_approval_pg_store_check', sql`${t.pgStore} in ('STANDARD', 'ESCROW')`),
-    check('payout_approval_status_check', sql`${t.status} in ('PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'EXECUTING', 'DONE', 'FAILED', 'EXPIRED')`),
-    check('payout_approval_amount_check', sql`${t.amount} >= 0 and ${t.statementCount} >= 0`),
-    check('payout_approval_payee_digest_check', sql`${t.payeeDigest} is null or ${t.payeeDigest} ~ '^[0-9a-f]{64}$'`),
-    check('payout_approval_version_check', sql`${t.version} >= 1`),
-    index('payout_approval_status_idx').on(t.status, t.createdAt),
-    index('payout_approval_batch_idx').on(t.batchId),
+    check('payout_batch_approval_pg_check', sql`${t.pg} in ('TOSS', 'PORTONE')`),
+    check('payout_batch_approval_pg_store_check', sql`${t.pgStore} in ('STANDARD', 'ESCROW')`),
+    check('payout_batch_approval_statement_count_check', sql`${t.statementCount} >= 0`),
+    check('payout_batch_approval_payee_digest_check', sql`${t.payeeDigest} is null or ${t.payeeDigest} ~ '^[0-9a-f]{64}$'`),
+    index('payout_batch_approval_batch_idx').on(t.batchId),
   ],
 );
