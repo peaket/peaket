@@ -1725,7 +1725,7 @@ export class Settlements {
     return guard(async () => {
       const b = await this.d.store.findPayoutBatch(batchId);
       if (!b) throw notFound();
-      if (b.status === 'EXPIRED') return { batchId, status: 'EXPIRED' as const, postponedPayoutDate: input.postponedPayoutDate };
+      if (b.status === 'EXPIRED') return { batchId, status: 'EXPIRED' as const, postponedPayoutDate: b.postponedPayoutDate ?? input.postponedPayoutDate };
       if (b.status !== 'PREPARED' && b.status !== 'PENDING_APPROVAL') throw new SettlementProblem('payout-batch-not-expellable', 409, '만료할 수 없는 지급 묶음입니다');
       const payouts = await this.d.store.listPayouts(batchId);
       if (payouts.length > 0) throw new SettlementProblem('payout-batch-not-expellable', 409, '지급 건이 있는 묶음은 풀 수 없습니다');
@@ -1745,15 +1745,16 @@ export class Settlements {
         amount: b.totalAmount,
         currency: batchCurrency,
         payeeDigest: b.payeeDigest ?? null,
+        postponedPayoutDate: input.postponedPayoutDate,
         createdAt: now,
       };
       const affected = [...new Map([...statements, ...movable].map((s) => [s.statementId, s])).values()];
       const events = affected.map((s) => payoutEvent(s, 'PAYOUT_HELD', s.payoutAmount, now, audit.auditId));
-      const expired: PayoutBatchRecord = { ...b, status: 'EXPIRED', updatedAt: now };
+      const expired: PayoutBatchRecord = { ...b, status: 'EXPIRED', postponedPayoutDate: input.postponedPayoutDate, updatedAt: now };
       const ok = await this.d.store.expirePayoutBatchAtomically(expired, postponedIds, audit, events, input.postponedPayoutDate);
       if (!ok) {
         const after = await this.d.store.findPayoutBatch(batchId);
-        if (after?.status === 'EXPIRED') return { batchId, status: 'EXPIRED' as const, postponedPayoutDate: input.postponedPayoutDate };
+        if (after?.status === 'EXPIRED') return { batchId, status: 'EXPIRED' as const, postponedPayoutDate: after.postponedPayoutDate ?? input.postponedPayoutDate };
         throw new SettlementProblem('payout-batch-not-expellable', 409, '만료할 수 없는 지급 묶음입니다');
       }
       return { batchId, status: 'EXPIRED' as const, postponedPayoutDate: input.postponedPayoutDate };
