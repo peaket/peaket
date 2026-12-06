@@ -1,0 +1,84 @@
+# CIFIX-reflow-a11y-2026-12-06 계획 — 관제 하단 탭바 초점 가림과 reflow 시험 오탐
+
+- **무엇**: CI `web / reflow`의 37건 실패 가운데 ① 관제 휴대폰 하단 탭바가 Tab 초점을 덮는 실제 접근성 결함, ② 고정·sticky 띠의 글을 겹침으로 세는 시험 오탐, ③ 파트너 `/events/<id>`·`/events/new`를 소비자 공연 상세로 오인하는 시험 오탐을 고친다.
+- **등급·종류**: B등급 코드 묶음. 계획 → 시험 → 시험 리뷰 → 구현 → 기록 순서다. 제품 코드는 `packages/ds`의 CSS 한 규칙, 나머지는 `tools/web-checks/reflow` 시험 수정이다.
+- **원천**: `docs/review/plans/CIFIX-web-2026-12-06.md` 진단, CI PR #95 `web / reflow`(2026-12-06), `docs/frontend.md` §5.11·§5.17, `docs/design/d5-screen-blueprint.md` §5.2.
+
+## 1. 정본 근거
+
+| 무엇 | 정본 | 이 계획이 쓰는 부분 |
+| --- | --- | --- |
+| 초점 가림 | `docs/frontend.md` §5.11 '초점이 가려지지 않게', WCAG 2.4.11 | 고정 띠의 스크롤 여백이 띠 높이 이상 |
+| 재배치·겹침 | `docs/frontend.md` §5.17, FE-T31·FE-T18 | 글자 겹침은 고정 띠 글과 분리해 판정 |
+| 셸 구조 | `docs/adr/0384-console-theme-independent-of-width-phone-grid.md` | `.cs-tabbar`는 휴대폰 하단 고정 띠 |
+| 시험 | `tools/web-checks/reflow/keyboard.spec.mjs`·`reflow.spec.mjs` | 초점 가림·겹침 측정 |
+
+## 2. 범위
+
+### 2.1 하는 것
+
+- `packages/ds/src/styles/kit.css`에 `html:has(.cs-tabbar) { scroll-padding-bottom: 57px; }`를 더한다. 탭바 높이(56px + 1px 테두리)만큼 브라우저 초점 스크롤 여백을 준다.
+- `tools/web-checks/reflow/reflow.spec.mjs`의 `measureTextRects`가 `position: fixed·sticky`인 조상 안의 글을 겹침 후보에서 뺀다. 고정 띠 글의 겹침은 초점 가림 시험이 따로 본다.
+- `tools/web-checks/reflow/keyboard.spec.mjs`의 `DETAIL` 정규식을 `p.app === 'web'`인 소비자 공연 상세에만 적용한다. 파트너 `/events/<id>`·`/events/new`는 섹션 바로가기 띠를 요구하지 않는다.
+
+### 2.2 빼는 것과 까닭
+
+- **`/cs/approvals` 768 2열**: GAT-340 배치 결정(H-6)이 필요하다. 이 묶음은 2열 여부를 판정하지 않는다.
+- **FE-T43 웹 푸시 90초 미발견**: 제품 회귀인지 시험 흔들림인지 진단이 더 필요하다(H-7).
+- **나머지 reflow 실패**: 이 묶음은 위 셋만 다룬다. 전체 845건은 로컬에서 돌리지 않고 대상 시험만 돌린다.
+
+## 3. 시험 목록
+
+| 시험 | 단언 |
+| --- | --- |
+| `FE-T18 console ko /cs/* 320: Tab으로 옮긴 초점이 고정 머리·하단 바에 다 가려지지 않는다` | 하단 탭바가 있는 관제 화면에서 Tab 초점이 탭바에 완전히 덮이지 않는다 |
+| `FE-T31 console ko /cancellations/* 640: 글자가 겹치지 않는다` | 고정 띠 글을 뺀 본문 글 상자끼리 1px 넘게 포개지지 않는다 |
+| `FE-T18 partner ko /events/* 기본 폭: …` | 파트너 `/events/<id>`·`/events/new`는 섹션 바로가기 띠를 요구하지 않는다 |
+
+기존 시험 이름·페이지 목록은 바꾸지 않는다. 시험 수정은 위 오탐을 없애는 데만 쓴다.
+
+## 4. 실행·게이트
+
+```bash
+cd tools/web-checks
+corepack pnpm install --frozen-lockfile
+# 운영 빌드가 없으면: PEAKET_BUILDS=prod node seed-css/build.mjs
+corepack pnpm exec playwright test -c playwright.reflow.config.mjs --project=chromium-320 --grep "console"
+corepack pnpm exec playwright test -c playwright.reflow.config.mjs --project=chromium-640 --grep "console"
+corepack pnpm exec playwright test -c playwright.reflow.config.mjs --project=chromium-default --grep "partner"
+```
+
+- 시험 담당은 기준 트리에서 관제 320 초점 가림이 실패하고, 파트너 DETAIL 오탐이 실패하는 것을 확인한다. 시험 수정 뒤 파트너·640 오탐은 통과하고 관제 320은 CSS 전까지 실패해야 한다.
+- 구현 담당은 CSS를 더한 뒤 같은 대상 시험이 통과하는지 확인한다.
+- `python -I -X utf8 tools/doc-check/check_all.py` 오류 0, `node tools/ci/roles-check.mjs` 통과.
+- Docker·kind·k6는 쓰지 않는다.
+
+## 5. 실패 시나리오·엣지
+
+- **`:has` 미지원**: Playwright 1.64의 Chromium·Firefox·WebKit은 `:has`를 지원한다. 지원하지 않는 브라우저가 생기면 콘솔 셸 루트에 클래스를 달아 같은 규칙을 적용한다.
+- **탭바 높이 변동**: 56px + 1px 테두리 고정. 글자 확대·배지로 높이가 커지면 시험이 잡는다.
+- **고정 띠 글 제외가 진짜 겹침을 숨긴다**: 고정 띠 글의 겹침은 초점 가림·스크롤 여백 시험이 본다. 본문 글끼리의 겹침은 그대로 잰다.
+- **파트너 DETAIL 제외가 소비자 상세를 놓친다**: `app === 'web'`과 경로 정규식을 함께 본다.
+
+## 6. 완료의 정의
+
+- 대상 관제 320·640과 파트너 기본 폭 시험이 통과한다.
+- `tools/web-checks` `pnpm test`(reflow 규칙 단위 시험 포함) 통과, doc-check·roles-check 통과.
+- `/cs/approvals` 2열과 FE-T43은 후속으로 남긴다.
+
+## 7. 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | opencode-cifix-reflow-plan | deepseek-v4.1-flash | 2026-12-06T21:10+09:00 | 2026-12-06T21:20+09:00 |
+| test | opencode-cifix-reflow-test | deepseek-v4.1-flash | 2026-12-06T21:20+09:00 | 2026-12-06T21:50+09:00 |
+| review | opencode-cifix-reflow-review | deepseek-v4.1-flash | 2026-12-06T21:50+09:00 | 2026-12-06T22:00+09:00 |
+| impl | opencode-cifix-reflow-impl | deepseek-v4.1-flash | 2026-12-06T22:00+09:00 | 2026-12-06T22:20+09:00 |
+
+## 8. 실패 확인
+
+(시험 담당이 채운다.)
+
+## 9. 리뷰
+
+(시험 리뷰 담당이 채운다.)
