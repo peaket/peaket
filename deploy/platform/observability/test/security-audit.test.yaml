@@ -1,6 +1,7 @@
 # WAF 로그·CloudTrail 보안 감사 경보의 합성 시계열 시험(F-09-6-t1, BOT-140, 시험 S441-09).
 # 정본: docs/review/plans/F-09-6-t1.md §3.3, docs/observability.md §5, docs/verification.md §2.7.
 # 입력 간격 15초(§4 '그 밖의 긁기 작업'), 평가 30초. 경계는 임계의 바로 아래·위와 for 지속을 넣는다.
+# promtool series 값의 0xN은 값 0을 10진수 N회 반복한다(16진수가 아니다). 15초 간격에서 4·8·12·16·20회가 1·2·3·4·5분이다.
 # rule_files는 저장소 뿌리 기준이다. 실행: node --test deploy/platform/observability/test/security-audit.test.mjs
 rule_files:
   - deploy/platform/observability/alerts/security-audit.yaml
@@ -78,9 +79,9 @@ tests:
       - series: 'security_audit_window_events{source="cloudtrail",rule="trail_tampered"}'
         values: '0x8 1x40'
       - series: 'security_audit_window_events{source="cloudtrail",rule="break_glass_used"}'
-        values: '0xc 1x40'
+        values: '0x12 1x40'
       - series: 'security_audit_window_events{source="cloudtrail",rule="protected_kms_disabled"}'
-        values: '0x10 1x40'
+        values: '0x16 1x40'
     promql_expr_test:
       - expr: 'ALERTS{alertname="cloudtrail_root_activity",alertstate="firing"}'
         eval_time: 30s
@@ -124,11 +125,11 @@ tests:
       - series: 'security_audit_window_events{source="cloudtrail",rule="iam_change"}'
         values: '0x8 1x44'
       - series: 'security_audit_window_events{source="cloudtrail",rule="log_bucket_change"}'
-        values: '0xc 1x40'
+        values: '0x12 1x40'
       - series: 'security_audit_window_events{source="cloudtrail",rule="security_group_change"}'
-        values: '0x10 1x36'
+        values: '0x16 1x36'
       - series: 'security_audit_window_events{source="cloudtrail",rule="console_login_without_mfa"}'
-        values: '0x14 1x32'
+        values: '0x20 1x32'
     promql_expr_test:
       - expr: 'ALERTS{alertname="cloudtrail_protected_kms_policy_change",alertstate="firing"}'
         eval_time: 5m
