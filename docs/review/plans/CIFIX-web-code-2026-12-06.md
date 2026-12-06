@@ -82,9 +82,9 @@ corepack pnpm exec playwright test -c playwright.scanner-enroll.config.mjs  # 9/
 | --- | --- | --- | --- | --- |
 | plan | opencode-cifix-web-code-plan | deepseek-v4.1-flash | 2026-12-06T19:55+09:00 | 2026-12-06T20:05+09:00 |
 | test | opencode-cifix-web-code-test | deepseek-v4.1-flash | 2026-12-06T20:30+09:00 | 2026-12-06T20:45+09:00 |
-| review | opencode-cifix-web-code-review | deepseek-v4.1-flash | 2026-12-06T20:20+09:00 | 2026-12-06T20:30+09:00 |
-| impl | opencode-cifix-web-code-impl | deepseek-v4.1-flash | 2026-12-06T20:30+09:00 | 2026-12-06T20:45+09:00 |
+| review | opencode-cifix-web-code-review | deepseek-v4.1-flash | 2026-12-06T20:50+09:00 | 2026-12-06T21:00+09:00 |
+| impl | opencode-cifix-web-code-impl | deepseek-v4.1-flash | 2026-12-06T21:00+09:00 | 2026-12-06T21:15+09:00 |
 
 ## 8. 리뷰
 
-(시험 리뷰 담당이 채운다.)
+**시험 리뷰(2026-12-06T20:52+09:00, `opencode-cifix-web-code-review`, `Review-Of: test`)**: 시험 커밋 `82209b1f4`를 읽고 기준 트리에서 가드 2건이 계획대로 실패하는 것을 확인했다. `CIFIX-WEB-01`은 `use` 블록만 잘라 `serviceWorkers: 'block'`을 보고, `CIFIX-WEB-02`는 `package.json`의 `test`·`test:console-commands`를 직접 본다. 두 단언 모두 고친 설정이 없으면 실패하고, 주석·다른 위치의 문자열로는 통과하지 않는다. 기준 트리 `node --test lib/cifix-web-code.test.mjs`는 0/2, `pnpm test`는 167건 중 163 통과·4 실패(새 가드 2 + 기존 stage-demo 2)다. 시험 파일·계획만 바뀌었고 제품 코드·설정 대상 파일·워크플로는 그대로다. **판정: 지적 0건, 시험 고정.** 구현 담당이 `playwright.scanner-enroll.config.mjs`의 `serviceWorkers: 'block'`과 `package.json`의 `test`/`test:console-commands` 분리를 적용한다.
