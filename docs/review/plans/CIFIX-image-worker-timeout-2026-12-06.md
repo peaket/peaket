@@ -56,13 +56,17 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | opencode-cifix-image-plan | deepseek-v4.1-flash | 2026-12-06T19:30+09:00 | 2026-12-06T19:40+09:00 |
-| test | opencode-cifix-image-test | deepseek-v4.1-flash | 2026-12-06T19:40+09:00 | 2026-12-06T19:55+09:00 |
+| test | opencode-cifix-image-test | deepseek-v4.1-flash | 2026-12-06T20:25+09:00 | 2026-12-06T20:35+09:00 |
 | review | opencode-cifix-image-review | deepseek-v4.1-flash | 2026-12-06T19:55+09:00 | 2026-12-06T20:05+09:00 |
 
 ## 8. 실패 확인
 
-- 기준 트리에서 이 시험이 CI 부하에서 20초 기한을 넘겨 `DEADLINE_EXCEEDED`가 나는 것을 CI 기록으로 확인했다(#106, 2026-12-06).
+- 기준 트리에서 이 시험이 CI 부하에서 20초 기한을 넘겨 `DEADLINE_EXCEEDED`가 나는 것을 CI 기록으로 확인했다(#106, 2026-12-06). 같은 실행의 core-svc 통합 묶음은 482초 걸렸고, 기본 기한은 `processImage`의 20초(152행)다.
 - 로컬 Docker가 없어 20초 실패를 직접 재현하지 않는다. 기한 변경 뒤 CI `node / node`가 첫 확인이다.
+- 시험 담당(2026-12-06, `opencode-cifix-image-test`): `services/core-svc/test-int/image-worker.int.test.ts` D-T35 ④(EXIF GPS)의 `processImage(key)`를 `processImage(key, 'IMAGE_KIND_PRODUCTION', 60_000)`으로 바꾸고, 그 위에 CI 부하·D-T35 ①과 같은 까닭을 한 줄 주석으로 남겼다. 단언·픽스처·헬퍼 기본값·다른 시험은 그대로다.
+- 같은 시험의 시험 한도도 `120_000`으로 넓혔다. 통합 설정의 기본 `testTimeout`이 30초라, 호출 기한만 60초로 두면 Vitest가 30초에 먼저 끊어 `DEADLINE_EXCEEDED` 대신 `Test timed out`이 난다. D-T35 ①이 쓰는 `}, 120_000);`과 같은 꼴이다.
+- 게이트: `python -I -X utf8 tools/doc-check/check_all.py` 오류 0·경고 13(기존)으로 통과. `pnpm --filter @peaket/core-svc typecheck`는 이 작업 폴더에 `node_modules`·`dist`가 없어 돌리지 못했다(의존성 설치 몫은 CI).
+- `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`는 시험 고정 전 시험 리뷰 차례(ADR-0372)라 `[차례] … review 커밋이 없다`·`[구성] … review 커밋이 없다` 2건으로 실패한다. 리뷰 커밋이 붙기 전의 정상 결과다.
 
 ## 9. 리뷰
 
