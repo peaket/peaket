@@ -42,6 +42,8 @@ describe('못 옮기는 제약의 위치', () => {
       'openapi:components.schemas.PartnerEventUpdate.minProperties',
       'openapi:components.schemas.OpsFanLookupCreate.minProperties',
       'openapi:components.schemas.NoticeTemplateUpdate.minProperties',
+      // 결정 PATCH 빈 본문 금지. 그 경로를 구현하는 처리기가 400으로 거른다
+      'openapi:paths./v1/ops/decisions/{decisionId}.patch.requestBody.content.application/json.schema.minProperties',
     ];
     expect([...untranslatedKeywords(read('openapi'), 'openapi'), ...untranslatedKeywords(read('asyncapi'), 'asyncapi')]).toEqual(known);
   });

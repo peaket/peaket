@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { OrderEvent, PaymentEvent, RumSample } from '@peaket/contracts/asyncapi';
-import { BehaviorSummary, PaymentAcceptToss, Problem } from '@peaket/contracts/openapi/model';
+import { BehaviorSummary, DecisionRecord, DecisionRecordInput, PaymentAcceptToss, Problem } from '@peaket/contracts/openapi/model';
 import { CreateQueueLobbyParticipantResponse } from '@peaket/contracts/openapi/queue';
 
 describe('OpenAPI 구성 요소 스키마', () => {
@@ -25,6 +25,52 @@ describe('OpenAPI 구성 요소 스키마', () => {
     expect(PaymentAcceptToss.safeParse({ pg: 'TOSS', paymentKey: 'k', amount: 55000 }).success).toBe(true);
     expect(PaymentAcceptToss.safeParse({ pg: 'PORTONE', paymentKey: 'k', amount: 55000 }).success).toBe(false);
     expect(PaymentAcceptToss.safeParse({ pg: 'TOSS', paymentKey: 'k' }).success).toBe(false);
+  });
+
+  test('F-04-21 결정 생성 Zod는 version과 필수 칸을 계약대로 거른다', () => {
+    const record = {
+      decisionId: '0194f042-0000-7000-8000-000000000501',
+      eventId: '0194f042-0000-7000-8000-000000000502',
+      triggerRule: 'HOLD_LOSS_RATE',
+      triggerStage: 'R1',
+      kind: 'PRODUCT',
+      summary: 'VIP 등급 좌석 경합 패배율이 기준선을 넘었다',
+      decision: '다음 같은 규모 회차부터 자동 배정을 켠다',
+      evidenceStrength: 'STRONG',
+      expectedEffect: { metric: 'first_hold_success_rate', target: '93% 이상', checkAfterEvents: 2 },
+      revertCondition: '두 회차 연속 첫 홀드 성공률이 93% 미만이면 되돌린다',
+      partnerResponse: 'NONE',
+      status: 'AWAITING_CHECK',
+      decidedBy: '0194f042-0000-7000-8000-000000000503',
+      decidedAt: '2026-12-06T01:30:00+09:00',
+      version: 1,
+    };
+    // 응답은 version을 포함해 계약의 필수 칸을 모두 채워야 한다
+    expect(DecisionRecord.parse(record)).toEqual(record);
+    const { version: _version, ...withoutVersion } = record;
+    expect(DecisionRecord.safeParse(withoutVersion).success).toBe(false);
+    expect(DecisionRecord.safeParse({ ...record, version: 0 }).success).toBe(false);
+    const { summary: _summary, ...withoutSummary } = record;
+    expect(DecisionRecord.safeParse(withoutSummary).success).toBe(false);
+
+    // 요청은 닫힌 스키마이고 기대 효과의 세 칸을 모두 요구한다
+    const input = {
+      eventId: record.eventId,
+      triggerRule: record.triggerRule,
+      triggerStage: record.triggerStage,
+      kind: record.kind,
+      summary: record.summary,
+      decision: record.decision,
+      evidenceStrength: record.evidenceStrength,
+      expectedEffect: record.expectedEffect,
+      revertCondition: record.revertCondition,
+    };
+    expect(DecisionRecordInput.parse(input)).toEqual(input);
+    expect(DecisionRecordInput.safeParse({ ...input, accountId: 'acct-leak' }).success).toBe(false);
+    expect(DecisionRecordInput.safeParse({ ...input, version: 1 }).success).toBe(false);
+    expect(DecisionRecordInput.safeParse({ ...input, summary: undefined }).success).toBe(false);
+    expect(DecisionRecordInput.safeParse({ ...input, expectedEffect: { metric: 'm' } }).success).toBe(false);
+    expect(DecisionRecordInput.safeParse({ ...input, expectedEffect: { ...input.expectedEffect, checkAfterEvents: 0 } }).success).toBe(false);
   });
 });
 

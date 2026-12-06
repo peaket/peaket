@@ -11,29 +11,33 @@
  */
 import * as zod from 'zod';
 
+
 export const decisionRecordInputSummaryMax = 4000;
 
 export const decisionRecordInputDecisionMax = 4000;
+
+
+
 
 export const decisionRecordInputRevertConditionMax = 4000;
 
 
 export const DecisionRecordInput = zod.object({
-  "eventId": zod.string().optional(),
-  "triggerRule": zod.string().optional(),
-  "triggerStage": zod.enum(['R0', 'R1', 'R2', 'R3']).optional().describe('결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)'),
-  "kind": zod.enum(['OPERATING_DEFAULT', 'PRODUCT', 'SALES_POLICY', 'BOT_POLICY', 'PARTNER_RECOMMENDATION', 'TARGET']).optional(),
-  "summary": zod.string().max(decisionRecordInputSummaryMax).optional(),
-  "decision": zod.string().max(decisionRecordInputDecisionMax).optional(),
-  "evidenceStrength": zod.enum(['WEAK', 'MEDIUM', 'STRONG']).optional(),
+  "eventId": zod.string(),
+  "triggerRule": zod.string().min(1),
+  "triggerStage": zod.enum(['R0', 'R1', 'R2', 'R3']).describe('결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)'),
+  "kind": zod.enum(['OPERATING_DEFAULT', 'PRODUCT', 'SALES_POLICY', 'BOT_POLICY', 'PARTNER_RECOMMENDATION', 'TARGET']),
+  "summary": zod.string().min(1).max(decisionRecordInputSummaryMax),
+  "decision": zod.string().min(1).max(decisionRecordInputDecisionMax),
+  "evidenceStrength": zod.enum(['WEAK', 'MEDIUM', 'STRONG']),
   "expectedEffect": zod.object({
-  "metric": zod.string().optional(),
-  "target": zod.string().optional(),
-  "checkAfterEvents": zod.int().optional()
-}).strict().optional(),
-  "revertCondition": zod.string().max(decisionRecordInputRevertConditionMax).optional(),
+  "metric": zod.string().min(1),
+  "target": zod.string().min(1),
+  "checkAfterEvents": zod.int().min(1)
+}).strict(),
+  "revertCondition": zod.string().min(1).max(decisionRecordInputRevertConditionMax),
   "ref": zod.string().optional().describe('ADR·POL 번호나 설정 변경 ID')
-}).strict().describe('DecisionRecord의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(DecisionRecord)와 같고 응답은 DecisionRecord(열림)다(guidelines §1 \'요청은 닫고 응답은 연다\', BAS-040). 서버가 채우는 칸(decisionId·status·decidedBy·decidedAt)과 나중에 PATCH로 고치는 칸(checkResult·partnerResponse)은 받지 않는다.')
+}).strict().describe('DecisionRecord의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(DecisionRecord)와 같고 응답은 DecisionRecord(열림)다(guidelines §1 \'요청은 닫고 응답은 연다\', BAS-040). 서버가 채우는 칸(decisionId·status·decidedBy·decidedAt·version)과 나중에 PATCH로 고치는 칸(checkResult·partnerResponse)은 받지 않는다.')
 
 export type DecisionRecordInput = zod.input<typeof DecisionRecordInput>;
 export type DecisionRecordInputOutput = zod.output<typeof DecisionRecordInput>;

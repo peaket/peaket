@@ -129,6 +129,8 @@ export type ProblemType =
   | 'data-request-state-conflict'
   | 'data-request-submission-mismatch'
   | 'deadline-exceeded'
+  | 'decision-rule-unknown'
+  | 'decision-update-not-applicable'
   | 'dependency-unavailable'
   | 'designation-conflict'
   | 'designation-exists'
@@ -691,6 +693,8 @@ export const PROBLEM_TYPES = {
   'data-request-state-conflict': { status: 409, title: "지금 자료 요청 상태에서는 할 수 없습니다" },
   'data-request-submission-mismatch': { status: 422, title: "제출 파일의 SHA-256이 승인 때 만든 파일과 다릅니다" },
   'deadline-exceeded': { status: 504, title: "남은 처리 시간이 모자라 요청을 끝내지 못했습니다" },
+  'decision-rule-unknown': { status: 422, title: "계기 규칙을 찾지 못했습니다" },
+  'decision-update-not-applicable': { status: 409, title: "지금 상태에서는 결정을 고칠 수 없습니다" },
   'dependency-unavailable': { status: 503, title: "의존 서비스를 잠시 쓸 수 없습니다" },
   'designation-conflict': { status: 409, title: "함께 가질 수 없는 지정이 있습니다" },
   'designation-exists': { status: 409, title: "이미 같은 지정이 있습니다" },

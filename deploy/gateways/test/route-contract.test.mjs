@@ -533,3 +533,14 @@ test('RV-11 호스트마다 TRACE가 아닌 모든 생성 규칙의 경로에서
   }
   assert.ok(n > 300, `본 경로가 적다(${n})`);
 });
+
+test('F-04-21 gw-ops 결정 단건 GET 라우트가 열린다', () => {
+  const path = '/v1/ops/decisions/0194f042-0000-7000-8000-000000000301';
+  const hit = routeFor('ops-api.peaket.example', 'GET', path);
+  assert.ok(hit, `gw-ops가 ${path} GET을 받는 라우트가 없다`);
+  assert.equal(hit.match.method, 'GET', `${hit.route.metadata?.name}: 명시적 GET 규칙이 아니다`);
+  assert.deepEqual((hit.rule.backendRefs ?? []).map((b) => b.name), ['ops-svc'], '결정 단건 GET의 백엔드가 ops-svc가 아니다');
+  const options = routeFor('ops-api.peaket.example', 'OPTIONS', path);
+  assert.ok(options, `gw-ops가 ${path} OPTIONS를 받는 라우트가 없다`);
+  assert.equal(options.match.method, 'OPTIONS', `${options.route.metadata?.name}: 명시적 OPTIONS 규칙이 아니다`);
+});

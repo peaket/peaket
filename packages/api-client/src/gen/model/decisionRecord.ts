@@ -21,25 +21,30 @@ import type { DecisionRecordTriggerStage } from './decisionRecordTriggerStage';
  * 결정 기록(POL-040, docs/data.md decision_record)
  */
 export interface DecisionRecord {
-  decisionId?: string;
-  eventId?: string;
-  triggerRule?: string;
+  decisionId: string;
+  eventId: string;
+  triggerRule: string;
   /** 결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record) */
-  triggerStage?: DecisionRecordTriggerStage;
-  kind?: DecisionRecordKind;
+  triggerStage: DecisionRecordTriggerStage;
+  kind: DecisionRecordKind;
   /** @maxLength 4000 */
-  summary?: string;
+  summary: string;
   /** @maxLength 4000 */
-  decision?: string;
-  evidenceStrength?: DecisionRecordEvidenceStrength;
-  expectedEffect?: DecisionRecordExpectedEffect;
+  decision: string;
+  evidenceStrength: DecisionRecordEvidenceStrength;
+  expectedEffect: DecisionRecordExpectedEffect;
   /** @maxLength 4000 */
-  revertCondition?: string;
+  revertCondition: string;
   /** ADR·POL 번호나 설정 변경 ID */
   ref?: string;
-  partnerResponse?: DecisionRecordPartnerResponse;
-  status?: DecisionRecordStatus;
+  partnerResponse: DecisionRecordPartnerResponse;
+  status: DecisionRecordStatus;
   checkResult?: DecisionRecordCheckResult;
-  decidedBy?: string;
-  decidedAt?: string;
+  decidedBy: string;
+  decidedAt: string;
+  /**
+     * 판. 1부터 시작하고 고칠 때마다 1 오른다. 강한 ETag와 If-Match가 이 값을 쓴다
+     * @minimum 1
+     */
+  readonly version: number;
 }

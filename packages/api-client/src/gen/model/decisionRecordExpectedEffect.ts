@@ -11,7 +11,7 @@
  */
 
 export type DecisionRecordExpectedEffect = {
-  metric?: string;
-  target?: string;
-  checkAfterEvents?: number;
+  metric: string;
+  target: string;
+  checkAfterEvents: number;
 };

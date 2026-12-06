@@ -281,6 +281,7 @@ export type OperationId =
   | 'getOpsComplianceDocument'
   | 'getOpsComplianceIncident'
   | 'getOpsComplianceNotice'
+  | 'getOpsDecision'
   | 'getOpsEventBotReview'
   | 'getOpsEventCancellation'
   | 'getOpsEventDemandForecast'
@@ -728,6 +729,7 @@ export const OPERATIONS = {
   getOpsComplianceDocument: {operationId: "getOpsComplianceDocument",method: "GET",path: "/v1/ops/compliance/documents/{documentId}",host: "ops-api",kind: "read",cookie: true},
   getOpsComplianceIncident: {operationId: "getOpsComplianceIncident",method: "GET",path: "/v1/ops/compliance/incidents/{incidentId}",host: "ops-api",kind: "read",cookie: true},
   getOpsComplianceNotice: {operationId: "getOpsComplianceNotice",method: "GET",path: "/v1/ops/compliance/notices/{noticeId}",host: "ops-api",kind: "read",cookie: true},
+  getOpsDecision: {operationId: "getOpsDecision",method: "GET",path: "/v1/ops/decisions/{decisionId}",host: "ops-api",kind: "read",cookie: true},
   getOpsEventBotReview: {operationId: "getOpsEventBotReview",method: "GET",path: "/v1/ops/events/{eventId}/bot-review",host: "ops-api",kind: "read",cookie: true,query: ["reviewKind"]},
   getOpsEventCancellation: {operationId: "getOpsEventCancellation",method: "GET",path: "/v1/ops/event-cancellations/{requestId}",host: "ops-api",kind: "read",cookie: true},
   getOpsEventDemandForecast: {operationId: "getOpsEventDemandForecast",method: "GET",path: "/v1/ops/events/{eventId}/demand-forecast",host: "ops-api",kind: "read",cookie: true},

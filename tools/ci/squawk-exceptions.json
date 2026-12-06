@@ -1000,6 +1000,15 @@
     "reason": "F-06-4 ops 0060 예매 제한 승인 반영 기다림(ADR-0422 결정 6, 계획 docs/review/plans/F-06-4.md 시험 이의 14 감독 결정 (가)). approval_request 부분 색인과 booking_restriction approval_id 색인은 작은 표의 트랜잭션 안 색인이라 0048·0044와 같은 꼴이고(ops는 운영 전), reason_code 검사 제약 바꾸기는 docs/devops.md §7.2 부분 인덱스 조건 바꾸기의 NOT VALID 꼴이며 0053과 같다",
     "expiresAt": "2027-06-30"
   },
+  "services/ops-svc/migrations/0061_decision_record.sql": {
+    "rules": [
+      "require-concurrent-index-creation",
+      "ban-drop-constraint",
+      "constraint-missing-not-valid"
+    ],
+    "reason": "F-04-21 OPS-250 결정 기록 표(계획 docs/review/plans/F-04-21-decisions.md §3.7). 새 빈 표 decision_record의 색인 셋은 같은 트랜잭션에서 만들고(0048·0059와 같다), idempotency_record의 작업 검사 목록에 CREATE_OPS_DECISION을 더하려고 기존 CHECK를 지웠다 다시 만든다(0048의 목록 복사, 같은 꼴). ops는 운영 전이라 표가 비어 있다",
+    "expiresAt": "2027-06-30"
+  },
   "services/payment-svc/migrations/0000_payment.sql": {
     "rules": [
       "adding-foreign-key-constraint",

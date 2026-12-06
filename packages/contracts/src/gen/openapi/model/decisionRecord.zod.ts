@@ -18,27 +18,29 @@ export const decisionRecordDecisionMax = 4000;
 export const decisionRecordRevertConditionMax = 4000;
 
 
+
 export const DecisionRecord = zod.object({
-  "decisionId": zod.string().optional(),
-  "eventId": zod.string().optional(),
-  "triggerRule": zod.string().optional(),
-  "triggerStage": zod.enum(['R0', 'R1', 'R2', 'R3']).optional().describe('결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)'),
-  "kind": zod.enum(['OPERATING_DEFAULT', 'PRODUCT', 'SALES_POLICY', 'BOT_POLICY', 'PARTNER_RECOMMENDATION', 'TARGET']).optional(),
-  "summary": zod.string().max(decisionRecordSummaryMax).optional(),
-  "decision": zod.string().max(decisionRecordDecisionMax).optional(),
-  "evidenceStrength": zod.enum(['WEAK', 'MEDIUM', 'STRONG']).optional(),
+  "decisionId": zod.string(),
+  "eventId": zod.string(),
+  "triggerRule": zod.string(),
+  "triggerStage": zod.enum(['R0', 'R1', 'R2', 'R3']).describe('결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)'),
+  "kind": zod.enum(['OPERATING_DEFAULT', 'PRODUCT', 'SALES_POLICY', 'BOT_POLICY', 'PARTNER_RECOMMENDATION', 'TARGET']),
+  "summary": zod.string().max(decisionRecordSummaryMax),
+  "decision": zod.string().max(decisionRecordDecisionMax),
+  "evidenceStrength": zod.enum(['WEAK', 'MEDIUM', 'STRONG']),
   "expectedEffect": zod.object({
-  "metric": zod.string().optional(),
-  "target": zod.string().optional(),
-  "checkAfterEvents": zod.int().optional()
-}).optional(),
-  "revertCondition": zod.string().max(decisionRecordRevertConditionMax).optional(),
+  "metric": zod.string(),
+  "target": zod.string(),
+  "checkAfterEvents": zod.int()
+}),
+  "revertCondition": zod.string().max(decisionRecordRevertConditionMax),
   "ref": zod.string().optional().describe('ADR·POL 번호나 설정 변경 ID'),
-  "partnerResponse": zod.enum(['ACCEPTED', 'DECLINED', 'NONE']).optional(),
-  "status": zod.enum(['AWAITING_CHECK', 'CHECKED', 'WITHDRAWN']).optional(),
+  "partnerResponse": zod.enum(['ACCEPTED', 'DECLINED', 'NONE']),
+  "status": zod.enum(['AWAITING_CHECK', 'CHECKED', 'WITHDRAWN']),
   "checkResult": zod.enum(['MET', 'NOT_MET', 'INCONCLUSIVE']).optional(),
-  "decidedBy": zod.string().optional(),
-  "decidedAt": zod.iso.datetime({"offset":true}).optional()
+  "decidedBy": zod.string(),
+  "decidedAt": zod.iso.datetime({"offset":true}),
+  "version": zod.int().min(1).describe('판. 1부터 시작하고 고칠 때마다 1 오른다. 강한 ETag와 If-Match가 이 값을 쓴다')
 }).describe('결정 기록(POL-040, docs/data.md decision_record)')
 
 export type DecisionRecord = zod.input<typeof DecisionRecord>;

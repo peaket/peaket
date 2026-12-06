@@ -109,6 +109,7 @@ import {
   type PartnerSalesGoldSource,
 } from './modules/partner-reports/index.js';
 import { DemandForecastModule, demandForecastWiringFromEnv, type DemandForecastWiring } from './modules/demand-forecast/index.js';
+import { DecisionsModule, type DecisionsModuleDeps } from './modules/decisions/decisions.module.js';
 import type { AdminIdentity, AdminReauth, PromoterDirectory } from './modules/admin-accounts/domain/ports.js';
 import {
   CsCaseEventCancellationCases,
@@ -278,6 +279,8 @@ interface CommonWiring {
    * DB 조립에서 주지 않은 칸은 환경 값(PEAKET_CORE_HTTP_URL·PEAKET_ANALYTICS_CLICKHOUSE_URL·PEAKET_ANALYTICS_INTAKE_DIR)으로 채운다.
    */
   readonly demandForecast?: DemandForecastWiring;
+  /** F-04-21 결정 기록: 시험 저장소·계기 원천. 없으면 DB 갈래는 Drizzle 저장, 메모리 갈래는 메모리 저장이고 계기 원천은 503이다 */
+  readonly decisions?: Pick<DecisionsModuleDeps, 'store' | 'triggerSource'>;
   readonly partnerReports?: {
     readonly source?: PartnerSalesGoldSource;
     readonly owners?: PartnerEventOwners;
@@ -669,6 +672,7 @@ export class AppModule {
             audit: o.homeLayout?.audit ?? new AuditHomeLayout(chain),
             ...homeLayoutWiringFromEnv(process.env, o.homeLayout ?? {}),
           }),
+          DecisionsModule.register({ database: o.database, ...(o.decisions ?? {}) }),
         ],
       };
     }
@@ -768,6 +772,7 @@ export class AppModule {
           audit: o.homeLayout?.audit ?? new AuditHomeLayout(chain),
           ...homeLayoutWiringFromEnv(process.env, o.homeLayout ?? {}),
         }),
+        DecisionsModule.register({ ...(o.decisions ?? {}) }),
       ],
     };
   }

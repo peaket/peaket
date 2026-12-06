@@ -131,6 +131,8 @@ x-peaket-problem-types:
     data-request-event-mismatch: { status: 409, title: "기관 요청의 회차가 다릅니다" }
     data-request-not-found: { status: 404, title: "없는 기관 요청입니다" }
     deadline-exceeded: { status: 504, title: "남은 처리 시간이 모자라 요청을 끝내지 못했습니다" }
+    decision-rule-unknown: { status: 422, title: "계기 규칙을 찾지 못했습니다" }
+    decision-update-not-applicable: { status: 409, title: "지금 상태에서는 결정을 고칠 수 없습니다" }
     dependency-unavailable: { status: 503, title: "의존 서비스를 잠시 쓸 수 없습니다" }
     designation-conflict: { status: 409, title: "함께 가질 수 없는 지정이 있습니다" }
     designation-exists: { status: 409, title: "이미 같은 지정이 있습니다" }
@@ -1000,14 +1002,42 @@ components:
     DemandForecast: { type: object, description: "수요 예측(POL-030, ADR-0078 결정 1). 개인정보 없음", properties: { eventId: { type: string }, computedAt: { type: string, format: date-time }, trigger: { type: string, enum: [SALE_REVIEW, DAILY, T_MINUS_30] }, subscribers: { type: integer, description: "그 회차의 오픈 알림 구독 수" }, ratioMedian: { type: number }, ratioUpper: { type: number, description: "75번째 백분위" }, sampleCount: { type: integer, description: "비율에 쓴 지난 회차 수(구독 수 0.5~2배)" }, defaultRatioUsed: { type: boolean, description: "sampleCount가 10 미만이라 기본 비율을 씀" }, expectedMedian: { type: integer }, expectedUpper: { type: integer }, suggestedScale: { type: string, enum: [LARGE, MEDIUM, SMALL] }, currentScale: { type: [string, 'null'], enum: [LARGE, MEDIUM, SMALL, null], description: "판매 승인 전이면 null" }, raiseSuggested: { type: boolean, description: "상단이 지금 등급의 상한을 넘음('규모 올리기 검토' 경보)" } } }
     EventReportSummary: { type: object, description: "공연 리포트 판 목록의 한 줄(FR-068)", properties: { eventId: { type: string }, stage: { $ref: '#/components/schemas/ReportStage' }, status: { type: string, enum: [DONE, DELAYED, PENDING] }, closedAt: { type: string, format: date-time }, qualityPassed: { type: boolean }, rulesTriggered: { type: integer }, rulesDeferred: { type: integer } } }
     EventReport: { type: object, description: "공연 리포트(지표 뷰와 회차 요약·규칙 판정만 읽어 만든다, ADR-0052). 가명 값·개인 단위 행 없음", properties: { eventId: { type: string }, stage: { $ref: '#/components/schemas/ReportStage' }, generatedAt: { type: string, format: date-time }, metrics: { type: array, items: { type: object, properties: { name: { type: string }, numerator: { type: number }, denominator: { type: number }, value: { type: number }, target: { type: string }, baselineMedian: { type: number }, baselineQ1: { type: number }, baselineQ3: { type: number }, sampleSize: { type: integer }, final: { type: boolean, description: "false면 잠정" } } } }, ruleChecks: { type: array, items: { type: object, properties: { rule: { type: string }, verdict: { type: string, enum: [TRIGGERED, NOT_TRIGGERED, DEFERRED] }, deferReason: { type: string, enum: [SAMPLE_TOO_SMALL, QUALITY_FAILED, NOT_FINAL] }, decisionId: { type: string } } } }, quality: { type: object, properties: { coverageOk: { type: boolean }, realtimeDiffSeats: { type: integer }, realtimeDiffSalesWon: { type: integer }, realtimeDiffFunnelRatio: { type: number }, settlementDiffWon: { type: integer } } }, decisionChecks: { type: array, items: { type: object, properties: { decisionId: { type: string }, metric: { type: string }, target: { type: string }, observed: { type: number } } } } } }
-    DecisionRecord: { type: object, description: "결정 기록(POL-040, docs/data.md decision_record)", properties: { decisionId: { type: string }, eventId: { type: string }, triggerRule: { type: string }, triggerStage: { type: string, enum: [R0, R1, R2, R3], description: "결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)" }, kind: { type: string, enum: [OPERATING_DEFAULT, PRODUCT, SALES_POLICY, BOT_POLICY, PARTNER_RECOMMENDATION, TARGET] }, summary: { type: string, maxLength: 4000 }, decision: { type: string, maxLength: 4000 }, evidenceStrength: { type: string, enum: [WEAK, MEDIUM, STRONG] }, expectedEffect: { type: object, properties: { metric: { type: string }, target: { type: string }, checkAfterEvents: { type: integer } } }, revertCondition: { type: string, maxLength: 4000 }, ref: { type: string, description: "ADR·POL 번호나 설정 변경 ID" }, partnerResponse: { type: string, enum: [ACCEPTED, DECLINED, NONE] }, status: { type: string, enum: [AWAITING_CHECK, CHECKED, WITHDRAWN] }, checkResult: { type: string, enum: [MET, NOT_MET, INCONCLUSIVE] }, decidedBy: { type: string }, decidedAt: { type: string, format: date-time } } }
+    DecisionRecord:
+      type: object
+      description: "결정 기록(POL-040, docs/data.md decision_record)"
+      required: [decisionId, eventId, triggerRule, triggerStage, kind, summary, decision, evidenceStrength, expectedEffect, revertCondition, partnerResponse, status, decidedBy, decidedAt, version]
+      properties:
+        decisionId: { type: string }
+        eventId: { type: string }
+        triggerRule: { type: string }
+        triggerStage: { type: string, enum: [R0, R1, R2, R3], description: "결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)" }
+        kind: { type: string, enum: [OPERATING_DEFAULT, PRODUCT, SALES_POLICY, BOT_POLICY, PARTNER_RECOMMENDATION, TARGET] }
+        summary: { type: string, maxLength: 4000 }
+        decision: { type: string, maxLength: 4000 }
+        evidenceStrength: { type: string, enum: [WEAK, MEDIUM, STRONG] }
+        expectedEffect:
+          type: object
+          required: [metric, target, checkAfterEvents]
+          properties:
+            metric: { type: string }
+            target: { type: string }
+            checkAfterEvents: { type: integer }
+        revertCondition: { type: string, maxLength: 4000 }
+        ref: { type: string, description: "ADR·POL 번호나 설정 변경 ID" }
+        partnerResponse: { type: string, enum: [ACCEPTED, DECLINED, NONE] }
+        status: { type: string, enum: [AWAITING_CHECK, CHECKED, WITHDRAWN] }
+        checkResult: { type: string, enum: [MET, NOT_MET, INCONCLUSIVE] }
+        decidedBy: { type: string }
+        decidedAt: { type: string, format: date-time }
+        version: { type: integer, minimum: 1, readOnly: true, description: "판. 1부터 시작하고 고칠 때마다 1 오른다. 강한 ETag와 If-Match가 이 값을 쓴다" }
     DecisionRecordInput:
       type: object
       additionalProperties: false
-      description: DecisionRecord의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(DecisionRecord)와 같고 응답은 DecisionRecord(열림)다(guidelines §1 '요청은 닫고 응답은 연다', BAS-040). 서버가 채우는 칸(decisionId·status·decidedBy·decidedAt)과 나중에 PATCH로 고치는 칸(checkResult·partnerResponse)은 받지 않는다.
+      description: DecisionRecord의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(DecisionRecord)와 같고 응답은 DecisionRecord(열림)다(guidelines §1 '요청은 닫고 응답은 연다', BAS-040). 서버가 채우는 칸(decisionId·status·decidedBy·decidedAt·version)과 나중에 PATCH로 고치는 칸(checkResult·partnerResponse)은 받지 않는다.
+      required: [eventId, triggerRule, triggerStage, kind, summary, decision, evidenceStrength, expectedEffect, revertCondition]
       properties:
         eventId: {type: string}
-        triggerRule: {type: string}
+        triggerRule: {type: string, minLength: 1}
         triggerStage:
           type: string
           enum: [R0, R1, R2, R3]
@@ -1015,19 +1045,20 @@ components:
         kind:
           type: string
           enum: [OPERATING_DEFAULT, PRODUCT, SALES_POLICY, BOT_POLICY, PARTNER_RECOMMENDATION, TARGET]
-        summary: {type: string, maxLength: 4000}
-        decision: {type: string, maxLength: 4000}
+        summary: {type: string, minLength: 1, maxLength: 4000}
+        decision: {type: string, minLength: 1, maxLength: 4000}
         evidenceStrength:
           type: string
           enum: [WEAK, MEDIUM, STRONG]
         expectedEffect:
           type: object
           additionalProperties: false
+          required: [metric, target, checkAfterEvents]
           properties:
-            metric: {type: string}
-            target: {type: string}
-            checkAfterEvents: {type: integer}
-        revertCondition: {type: string, maxLength: 4000}
+            metric: {type: string, minLength: 1}
+            target: {type: string, minLength: 1}
+            checkAfterEvents: {type: integer, minimum: 1}
+        revertCondition: {type: string, minLength: 1, maxLength: 4000}
         ref: {type: string, description: ADR·POL 번호나 설정 변경 ID}
     AdminUnlockCreate:
       type: object
@@ -6919,10 +6950,11 @@ paths:
   /v1/ops/events/{eventId}/reports/{stage}:
     get: { operationId: getOpsEventReport, tags: [ops], x-peaket-roles: [viewer, operator, commander], summary: "공연 리포트 한 판(JSON 또는 Markdown)", description: "FR-068, ADR-0052. Accept가 text/markdown이면 첨부 파일(Content-Disposition, 서버가 정한 이름)로 준다. 마감 상태가 '완료'인 판만", security: [{ opsCookie: [] }], parameters: [{ $ref: '#/components/parameters/EventId' }, { name: stage, in: path, required: true, schema: { $ref: '#/components/schemas/ReportStage' } }], responses: { '200': { description: 리포트, headers: { Cache-Control: { schema: { type: string, enum: [no-store] } } }, content: { application/json: { schema: { $ref: '#/components/schemas/EventReport' } }, text/markdown: { schema: { type: string } } } }, '404': { $ref: '#/components/responses/Problem', description: 아직 마감되지 않은 단계 } } }
   /v1/ops/decisions:
-    get: { operationId: listOpsDecisions, tags: [ops], x-peaket-roles: [viewer, operator, commander], summary: "결정 기록 목록(회차·상태 필터)", description: "FR-068, POL-040. viewer 이상", security: [{ opsCookie: [] }], parameters: [{ name: eventId, in: query, schema: { type: string } }, { name: status, in: query, schema: { type: string, enum: [AWAITING_CHECK, CHECKED, WITHDRAWN] } }, { name: checkResult, in: query, schema: { type: string, enum: [MET, NOT_MET, INCONCLUSIVE] } }, { $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }], responses: { '200': { description: 결정 기록, content: { application/json: { schema: { $ref: '#/components/schemas/DecisionRecordPage' } } } } } }
-    post: { operationId: createOpsDecision, tags: [ops], x-peaket-roles: [commander], summary: "결정 기록 작성", description: "FR-068, POL-040. commander만. 계기 지표가 '판정 보류'면 409 TRIGGER_DEFERRED", security: [{ opsCookie: [] }], parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }], requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/DecisionRecordInput' } } } }, responses: { '201': { description: 작성됨, content: { application/json: { schema: { $ref: '#/components/schemas/DecisionRecord' } } } }, '403': { $ref: '#/components/responses/Problem', description: 권한 없음 }, '409': { $ref: '#/components/responses/Problem', description: TRIGGER_DEFERRED } } }
+    get: { operationId: listOpsDecisions, tags: [ops], x-peaket-roles: [viewer, operator, commander], summary: "결정 기록 목록(회차·상태 필터)", description: "FR-068, POL-040. viewer 이상. 정렬은 decidedAt 내림차순, 같은 시각이면 decisionId 내림차순 keyset이다(guidelines §3, §12)", security: [{ opsCookie: [] }], parameters: [{ name: eventId, in: query, schema: { type: string, format: uuid } }, { name: status, in: query, schema: { type: string, enum: [AWAITING_CHECK, CHECKED, WITHDRAWN] } }, { name: checkResult, in: query, schema: { type: string, enum: [MET, NOT_MET, INCONCLUSIVE] } }, { $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }], responses: { '200': { description: 결정 기록, headers: { 'Cache-Control': { schema: { type: string, enum: [no-store] } } }, content: { application/json: { schema: { $ref: '#/components/schemas/DecisionRecordPage' } } } }, '400': { $ref: '#/components/responses/Problem', description: "invalid-query: 모양·UUID·enum·limit·커서가 맞지 않음" }, '403': { $ref: '#/components/responses/Problem', description: "viewer 이상이 아님" } } }
+    post: { operationId: createOpsDecision, tags: [ops], x-peaket-roles: [commander], summary: "결정 기록 작성", description: "FR-068, POL-040. commander만. 계기 지표가 '판정 보류'면 409 trigger-deferred다. Idempotency-Key가 같은 재시도는 처음 결과를 201로 돌려준다(guidelines §4).", security: [{ opsCookie: [] }], parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }], requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/DecisionRecordInput' } } } }, responses: { '201': { description: 작성됨, headers: { ETag: { $ref: '#/components/headers/ETag' }, Location: { description: "만든 결정 기록의 단건 경로", schema: { type: string } }, 'Cache-Control': { schema: { type: string, enum: [no-store] } } }, content: { application/json: { schema: { $ref: '#/components/schemas/DecisionRecord' } } } }, '400': { $ref: '#/components/responses/Problem', description: "invalid-body: 모양·빈 글·UUID가 아닌 eventId, idempotency-key-invalid" }, '403': { $ref: '#/components/responses/Problem', description: "commander가 아님" }, '409': { $ref: '#/components/responses/Problem', description: "trigger-deferred(판정 보류), idempotency-request-in-progress(같은 키가 처리 중)" }, '422': { $ref: '#/components/responses/Problem', description: "decision-rule-unknown(계기 원천에 규칙 없음), idempotency-key-reused(같은 키로 다른 본문)" }, '503': { $ref: '#/components/responses/Problem', description: "dependency-unavailable: 계기 원천을 읽지 못했다. Retry-After 60" } } }
   /v1/ops/decisions/{decisionId}:
-    patch: { operationId: updateOpsDecision, tags: [ops], x-peaket-roles: [commander], summary: "결정 기록의 확인 결과 확정, 파트너 응답 기록, 철회", description: "FR-068, POL-040. commander만. 바꿀 수 있는 필드는 checkResult, partnerResponse, status(WITHDRAWN)뿐", security: [{ opsCookie: [] }], parameters: [{ $ref: '#/components/parameters/IfMatch' }, { name: decisionId, in: path, required: true, schema: { type: string } }], requestBody: { content: { application/json: { schema: { type: object, additionalProperties: false, properties: { checkResult: { type: string, enum: [MET, NOT_MET, INCONCLUSIVE] }, partnerResponse: { type: string, enum: [ACCEPTED, DECLINED, NONE] }, status: { type: string, enum: [WITHDRAWN] } } } } } }, responses: { '412': { $ref: '#/components/responses/Problem', description: "판 불일치(precondition-failed, 다른 사람이 먼저 고침)" }, '428': { $ref: '#/components/responses/Problem', description: "If-Match 없음(precondition-required)" }, '200': { description: 갱신됨, content: { application/json: { schema: { $ref: '#/components/schemas/DecisionRecord' } } } }, '403': { $ref: '#/components/responses/Problem', description: 권한 없음 } } }
+    get: { operationId: getOpsDecision, tags: [ops], x-peaket-roles: [viewer, operator, commander], summary: "결정 기록 단건(판 포함)", description: "FR-068, POL-040. viewer 이상. 응답의 강한 ETag는 판(version)이고 PATCH의 If-Match가 그 값을 쓴다(guidelines §12). Cache-Control: no-store", security: [{ opsCookie: [] }], parameters: [{ name: decisionId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: 결정 기록, headers: { ETag: { $ref: '#/components/headers/ETag' }, 'Cache-Control': { schema: { type: string, enum: [no-store] } } }, content: { application/json: { schema: { $ref: '#/components/schemas/DecisionRecord' } } } }, '403': { $ref: '#/components/responses/Problem', description: "viewer 이상이 아님" }, '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 결정 기록" } } }
+    patch: { operationId: updateOpsDecision, tags: [ops], x-peaket-roles: [commander], summary: "결정 기록의 확인 결과 확정, 파트너 응답 기록, 철회", description: "FR-068, POL-040. commander만. 바꿀 수 있는 필드는 checkResult, partnerResponse, status(WITHDRAWN)뿐이다. If-Match가 없거나 강한 태그 꼴이 아니면 428, 지금 판과 다르면 412다(guidelines §12).", security: [{ opsCookie: [] }], parameters: [{ $ref: '#/components/parameters/IfMatch' }, { name: decisionId, in: path, required: true, schema: { type: string } }], requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, minProperties: 1, properties: { checkResult: { type: string, enum: [MET, NOT_MET, INCONCLUSIVE] }, partnerResponse: { type: string, enum: [ACCEPTED, DECLINED, NONE] }, status: { type: string, enum: [WITHDRAWN] } } } } } }, responses: { '200': { description: 갱신됨, headers: { ETag: { $ref: '#/components/headers/ETag' }, 'Cache-Control': { schema: { type: string, enum: [no-store] } } }, content: { application/json: { schema: { $ref: '#/components/schemas/DecisionRecord' } } } }, '400': { $ref: '#/components/responses/Problem', description: "invalid-body: 빈 본문, 철회와 확인 결과를 함께 보냄, 정의 밖 칸" }, '403': { $ref: '#/components/responses/Problem', description: "commander가 아님" }, '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 결정 기록" }, '409': { $ref: '#/components/responses/Problem', description: "decision-update-not-applicable: 이미 CHECKED·WITHDRAWN인 기록" }, '412': { $ref: '#/components/responses/Problem', description: "판 불일치(precondition-failed, 다른 사람이 먼저 고침)" }, '428': { $ref: '#/components/responses/Problem', description: "If-Match 없음(precondition-required)" } } }
   /v1/ops/scanner-devices:
     get: { operationId: listOpsScannerDevices, tags: [ops], x-peaket-roles: [viewer, operator, commander], summary: "스캐너 기기 목록(이름, 배정 파트너, 상태, 인증서 만료, 마지막 연락, 지금 로그인한 세션)", description: "FR-065, SCR-053. 목록은 커서로 나눈다(추천 적용 2026-10-21, ADR-0081)", security: [{ opsCookie: [] }], parameters: [{ $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }], responses: { '200': { description: 기기 한 페이지, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/ScannerDevice' } }, nextCursor: { type: [string, 'null'] } } } } } } } }
     post: { operationId: createOpsScannerDevice, tags: [ops], x-peaket-roles: [operator, commander], summary: "스캐너 기기 등록(이름, 배정 파트너). 등록 코드 발급(mTLS 선택지면 관리 앱 등록 절차 시작)", description: "FR-065, ADR-0051. operator 이상. 기기 자격의 기본안은 기기 키 DPoP다(추천 적용 2026-10-28, 기술 검토 중간-057). 기기 원장의 주인은 ticket-svc다. 등록·폐기·등록 코드 새로 만들기 모두 ops-svc가 권한 확인과 감사 기록 뒤 ticket-svc 내부 gRPC를 부른다(docs/architecture.md §3.2, 추천 적용 2026-10-29. 내부 계약은 docs/api/proto/peaket/ticket/v1/ticket.proto `ScannerDeviceService`, ADR-0148)", security: [{ opsCookie: [] }], requestBody: { content: { application/json: { schema: { additionalProperties: false, type: object, required: [name, promoterId], properties: { name: { type: string }, promoterId: { type: string } } } } } }, responses: { '201': { description: "등록. enrollmentCode와 enrollmentCodeExpiresAt을 이 응답에 한 번만 싣는다(추천 적용 2026-10-14, ADR-0062. mTLS 선택지면 싣지 않는다)", content: { application/json: { schema: { $ref: '#/components/schemas/ScannerDeviceCreated' } } } } } }
