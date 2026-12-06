@@ -22,12 +22,12 @@ export interface OpsBotReviewSample {
   sessionRef?: string;
   status?: OpsBotReviewSampleStatus;
   /**
-     * 위험 점수 범주. HUMAN_BASELINE은 null
+     * 위험 점수 범주. 두 표본 종류 모두 카드에서는 null(가림)
      * @nullable
      */
   riskBand?: string | null;
   /**
-     * 행동 신호 요약 범주. HUMAN_BASELINE은 null
+     * 행동 신호 요약 범주. 두 표본 종류 모두 카드에서는 null(가림)
      * @nullable
      */
   behaviorSummaryBand?: string | null;

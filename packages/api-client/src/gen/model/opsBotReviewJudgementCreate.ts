@@ -18,7 +18,7 @@ import type { OpsBotReviewJudgementCreateVerdict } from './opsBotReviewJudgement
 export interface OpsBotReviewJudgementCreate {
   verdict: OpsBotReviewJudgementCreateVerdict;
   /**
-     * HUMAN_BASELINE의 BOT이면 하나 이상 필수
+     * BOT이면 표본 종류와 상관없이 하나 이상 필수
      * @maxItems 5
      */
   evidenceKinds?: OpsBotReviewJudgementCreateEvidenceKindsItem[];

@@ -6832,7 +6832,7 @@ export const GetOpsEventBotReviewResponse = zod.object({
 }).describe('회차의 봇 표본 검토 진행(SCR-067). targetCount는 목표 건수이되 모집단이 더 작으면 모집단 수(전수 검토)다')
 
 /**
- * FR-049, POL-006, SCR-067, ADR-0174, authz-matrix §4.1 봇 판정 범주 행. reviewKind 질의로 표본 종류를 고른다(기본 PASSED_SAMPLE, BAT-197 2026-11-21). 개인 식별 정보(계정·이름·연락처·IP·기기 가명)와 판정 기준의 세부 가중치를 싣지 않는다. 서버가 정한 무작위 순서로 준다. HUMAN_BASELINE이면 riskBand·behaviorSummaryBand를 null로 두고 묶음과 판정을 싣지 않는다. status를 주지 않으면 아직 기록하지 않은 표본만 준다 [가정]. Cache-Control: no-store
+ * FR-049, POL-006, SCR-067, ADR-0174, authz-matrix §4.1 봇 판정 범주 행. reviewKind 질의로 표본 종류를 고른다(기본 PASSED_SAMPLE, BAT-197 2026-11-21). 개인 식별 정보(계정·이름·연락처·IP·기기 가명)와 판정 기준의 세부 가중치를 싣지 않는다. 서버가 정한 무작위 순서로 준다. 표본 종류와 상관없이 riskBand·behaviorSummaryBand를 null로 두고 묶음과 판정을 싣지 않는다. status를 주지 않으면 아직 기록하지 않은 표본만 준다 [가정]. Cache-Control: no-store
  * @summary 검토할 세션 표본(개인 식별 정보·판정 가중치 없음)
  */
 export const ListOpsEventBotReviewSamplesParams = zod.object({
@@ -6856,8 +6856,8 @@ export const ListOpsEventBotReviewSamplesResponse = zod.object({
   "sampleId": zod.string().optional(),
   "sessionRef": zod.string().optional().describe('가명 세션 ID'),
   "status": zod.enum(['PENDING', 'RECORDED']).optional(),
-  "riskBand": zod.string().nullish().describe('위험 점수 범주. HUMAN_BASELINE은 null'),
-  "behaviorSummaryBand": zod.string().nullish().describe('행동 신호 요약 범주. HUMAN_BASELINE은 null'),
+  "riskBand": zod.string().nullish().describe('위험 점수 범주. 두 표본 종류 모두 카드에서는 null(가림)'),
+  "behaviorSummaryBand": zod.string().nullish().describe('행동 신호 요약 범주. 두 표본 종류 모두 카드에서는 null(가림)'),
   "timeline": zod.array(zod.object({
   "step": zod.enum(['ENTRY', 'HOLD', 'PAYMENT']).optional(),
   "at": zod.iso.datetime({"offset":true}).optional()
@@ -6868,7 +6868,7 @@ export const ListOpsEventBotReviewSamplesResponse = zod.object({
 })
 
 /**
- * FR-049, POL-006, SCR-067, ADR-0174. 표본마다 한 번이다. 기록은 세션 ID와 판정 결과·근거 종류만 남기고 메모 칸은 두지 않는다(POL-006, d5의 '그 밖'은 근거 종류 OTHER로 받는다 [가정]). ops-svc가 trust.proto TrustLabelService.ApplyLabel(출처 SAMPLE_REVIEW, 표본의 묶음 review_batch와 적용 판 판정 applied_verdict를 함께)로 반영한다(bot-defense §9·§12). 같은 표본에 두 검토자가 동시에 오면 ApplyLabel 전에 표본 단위 선점을 잡아 한 요청만 라벨을 부르고 다른 요청은 409 bot-review-claim-in-progress다. reviewKind HUMAN_BASELINE에서 BOT이면 행동 요약 밖의 근거 evidenceKinds가 하나 이상 있어야 한다(없으면 422). UNDECIDED는 trust-svc로 보내지 않아 라벨과 차단 목록 변화가 없고, 표본 판정 기록에만 남아 fp_review.csv의 unsure로 센다(추천 적용 2026-11-10, bot-defense §9 '첫 구현', ADR-0174). ApplyLabel이 실패하면 판정 행을 쓰지 않고 503 bot-review-label-unavailable이다(같은 Idempotency-Key로 다시 보낸다, B15). Cache-Control: no-store
+ * FR-049, POL-006, SCR-067, ADR-0174. 표본마다 한 번이다. 기록은 세션 ID와 판정 결과·근거 종류만 남기고 메모 칸은 두지 않는다(POL-006, d5의 '그 밖'은 근거 종류 OTHER로 받는다 [가정]). ops-svc가 trust.proto TrustLabelService.ApplyLabel(출처 SAMPLE_REVIEW, 표본의 묶음 review_batch와 적용 판 판정 applied_verdict를 함께)로 반영한다(bot-defense §9·§12). 같은 표본에 두 검토자가 동시에 오면 ApplyLabel 전에 표본 단위 선점을 잡아 한 요청만 라벨을 부르고 다른 요청은 409 bot-review-claim-in-progress다. 표본 종류와 상관없이 BOT이면 행동 요약 밖의 근거 evidenceKinds가 하나 이상 있어야 한다(없으면 422). 두 배치에 같은 세션이 들어갔으면 앞 판정(verdict·evidenceKinds·labelResult)을 복사하고 ApplyLabel을 다시 부르지 않는다. UNDECIDED는 trust-svc로 보내지 않아 라벨과 차단 목록 변화가 없고, 표본 판정 기록에만 남아 fp_review.csv의 unsure로 센다(추천 적용 2026-11-10, bot-defense §9 '첫 구현', ADR-0174). ApplyLabel이 실패하면 판정 행을 쓰지 않고 503 bot-review-label-unavailable이다(같은 Idempotency-Key로 다시 보낸다, B15). Cache-Control: no-store
  * @summary 표본 판정 기록(세션 ID와 판정 결과·근거 종류만)
  */
 export const CreateOpsBotReviewSampleJudgementParams = zod.object({
@@ -6887,7 +6887,7 @@ export const CreateOpsBotReviewSampleJudgementBody = zod.object({
   "verdict": zod.enum(['HUMAN', 'BOT', 'UNDECIDED']),
   "evidenceKinds": zod.array(zod.enum(['CONFIRMED_SIGNAL', 'SHARED_DEVICE_OR_PAYMENT', 'POST_LABEL', 'VERIFICATION_FAILED', 'OTHER'])).max(createOpsBotReviewSampleJudgementBodyEvidenceKindsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
   ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
-  : val)))).size === v.length)).meta({ "uniqueItems": true }).optional().describe('HUMAN_BASELINE의 BOT이면 하나 이상 필수')
+  : val)))).size === v.length)).meta({ "uniqueItems": true }).optional().describe('BOT이면 표본 종류와 상관없이 하나 이상 필수')
 }).strict().describe('표본 판정 기록 본문. 메모 칸은 두지 않는다(POL-006)')
 
 export const CreateOpsBotReviewSampleJudgementResponse = zod.object({
