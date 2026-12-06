@@ -320,21 +320,22 @@ test('[ASVS v5.0.0-15.1.1] pnpm auditConfig 무시 설정(ignoreGhsas·ignoreCve
   assert.equal((await runAt(rootWith({ 'package.json': '{' }))).code, 1);
 });
 
-// W4-CIFIX-5(OPEN[61] (가)): 저장소의 실제 예외 파일이 tar 7.5.24 높음 18건을 30일 예외로 받는다(수정 판 tar 8은 설치 도구를 깬다, 이슈 #81).
-// 아래 목록은 develop 실행 22428e3b4의 dependencies 잡 로그에서 가린 GHSA 열여덟 개다.
+// W4-CIFIX-5(OPEN[61] (가)): 저장소의 실제 예외 파일이 tar 7.5.24 높음 19건을 30일 예외로 받는다(수정 판 tar 8은 설치 도구를 깬다, 이슈 #81).
+// 아래 목록은 develop 실행 22428e3b4의 dependencies 잡 로그에서 가린 GHSA 열아홉 개다.
 const TAR_GHSA = [
   'GHSA-25mm-r35j-6hgm', 'GHSA-3wwj-8j6r-q339', 'GHSA-4pf9-5fpx-xmr6', 'GHSA-6wwr-g865-f46r', 'GHSA-72fp-85cc-g945', 'GHSA-7c32-79xj-j3jp',
-  'GHSA-98v3-7xjr-fg83', 'GHSA-9hmx-4f52-v64x', 'GHSA-ffhw-4r4q-5cwv', 'GHSA-gvrf-jx37-rjv5', 'GHSA-hqgx-p3r3-2cfg', 'GHSA-jmj2-9c5q-vw73',
-  'GHSA-mhqm-9wj8-w7r4', 'GHSA-mpg7-vg3p-wc3m', 'GHSA-qv2w-fc3h-pm27', 'GHSA-rgjp-p5j7-w36x', 'GHSA-wpwg-r92p-fjjh', 'GHSA-xm6h-2993-3ch9',
+  'GHSA-9239-v992-p74f', 'GHSA-98v3-7xjr-fg83', 'GHSA-9hmx-4f52-v64x', 'GHSA-ffhw-4r4q-5cwv', 'GHSA-gvrf-jx37-rjv5', 'GHSA-hqgx-p3r3-2cfg',
+  'GHSA-jmj2-9c5q-vw73', 'GHSA-mhqm-9wj8-w7r4', 'GHSA-mpg7-vg3p-wc3m', 'GHSA-qv2w-fc3h-pm27', 'GHSA-rgjp-p5j7-w36x', 'GHSA-wpwg-r92p-fjjh',
+  'GHSA-xm6h-2993-3ch9',
 ];
 
-test('W4CI5 ⑤ vuln-exceptions의 tar 18건이 vuln-deadline 규칙(30일 이내·이슈·사유)에 맞고 dependencies 판정에서 막음이 사라진다', () => {
-  assert.equal(new Set(TAR_GHSA).size, 18);
+test('W4CI5 ⑤ vuln-exceptions의 tar 19건이 vuln-deadline 규칙(30일 이내·이슈·사유)에 맞고 dependencies 판정에서 막음이 사라진다', () => {
+  assert.equal(new Set(TAR_GHSA).size, 19);
   const now = kst('2026-12-05T18:00:00');
   // 저장소의 진짜 예외 파일을 진짜 파서로 읽는다(30일 한도·이슈 번호·사유 길이는 파서가 센다)
   const exceptions = parseExceptions(readFileSync(join(REPO, 'tools', 'ci', 'vuln-exceptions.json'), 'utf8'), { now });
   const tar = exceptions.filter((e) => e.package === 'tar@7.5.24');
-  assert.deepEqual(tar.map((e) => e.advisory).sort(), [...TAR_GHSA].sort(), 'tar@7.5.24 예외가 열여덟 GHSA와 일대일이어야 한다');
+  assert.deepEqual(tar.map((e) => e.advisory).sort(), [...TAR_GHSA].sort(), 'tar@7.5.24 예외가 열아홉 GHSA와 일대일이어야 한다');
   for (const e of tar) {
     assert.equal(e.issue, 81, e.advisory);
     assert.equal(e.createdOn, '2026-12-05', e.advisory);
@@ -342,13 +343,13 @@ test('W4CI5 ⑤ vuln-exceptions의 tar 18건이 vuln-deadline 규칙(30일 이�
     assert.ok(e.reason.includes('librdkafka'), `${e.advisory}: 사유에 설치 때만 쓰는 경로(librdkafka 묶음 풀기)가 있어야 한다`);
   }
 
-  // dependencies 판정: 같은 열여덟 건(높음)을 감사 결과로 만들어 넣으면 막음이 없고 예외 열여덟 건으로 센다
+  // dependencies 판정: 같은 열아홉 건(높음)을 감사 결과로 만들어 넣으면 막음이 없고 예외 열아홉 건으로 센다
   const advisories = TAR_GHSA.map((id, i) => advisory({ id: 2200001 + i, github_advisory_id: id, module_name: 'tar', patched_versions: '>=8.0.0', vulnerable_versions: '<8.0.0', findings: [{ version: '7.5.24', paths: ['services__core-svc>@confluentinc/kafka-javascript>tar'] }] }));
   const verdict = evaluate({ findings: parseAudit(auditText(advisories)), exceptions, now, fixDates: {} });
-  assert.equal(verdict.findings.length, 18);
+  assert.equal(verdict.findings.length, 19);
   assert.equal(verdict.blocking.length, 0, `막힌 건: ${verdict.blocking.map((b) => b.advisory).join(', ')}`);
   assert.equal(verdict.ok, true);
-  assert.equal(verdict.excepted.length, 18);
+  assert.equal(verdict.excepted.length, 19);
   assert.equal(verdict.unusedExceptions.length, 0);
   // 만료일 다음 날(12-29)부터는 다시 막는다
   const after = evaluate({ findings: parseAudit(auditText(advisories)), exceptions, now: kst('2026-12-29T00:00:00'), fixDates: {} });
