@@ -37,6 +37,8 @@ interface SolapiOptions {
   /** 시험은 지역 HTTP 서버를 가리킨다. 운영 기본값은 Solapi 공식 주소다 */
   endpoint?: string;
   log?: (line: Record<string, unknown>) => void;
+  /** 템플릿 반려·휴면으로 볼 Solapi 응답 코드 표. 비어 있으면 모르는 코드로 본다(추측하지 않는다) */
+  templateRejectCodes?: ReadonlySet<string>;
 }
 
 interface SolapiMessage {
@@ -83,7 +85,7 @@ export function solapiTemplateIdOf(templates: Readonly<Record<string, string>>, 
 }
 
 /** 응답 2xx의 messageList에서 실제 채널과 메시지 ID를 고른다. 실패 코드만 있으면 영구 실패로 던진다 */
-function resultOf(parsed: unknown, requested: SmsMessage): SmsSendResult {
+function resultOf(parsed: unknown, requested: SmsMessage, templateRejectCodes: ReadonlySet<string> | undefined): SmsSendResult {
   const fallbackChannel = requested.kind ? 'ALIMTALK' : smsChannelOf(requested.body);
   if (parsed === null || typeof parsed !== 'object') return { channel: fallbackChannel };
   const body = parsed as { messageId?: unknown; messageList?: unknown; groupInfo?: unknown };
@@ -95,7 +97,8 @@ function resultOf(parsed: unknown, requested: SmsMessage): SmsSendResult {
   const successful = rows.filter((r) => r.statusCode === undefined || r.statusCode === '4000' || r.statusCode === 4000 || /^2\d{3}$/.test(String(r.statusCode)));
   if (successful.length === 0) {
     const code = String(rows[0]?.statusCode ?? '');
-    throw new SmsTransportError('PERMANENT', `solapi-message-failed:${code}`, 200);
+    // 표에 있는 코드만 템플릿 반려다. 모르는 코드는 어느 쪽으로도 세지 않는다(실제 표는 T4가 채운다)
+    throw new SmsTransportError('PERMANENT', `solapi-message-failed:${code}`, 200, undefined, undefined, templateRejectCodes?.has(code) ? 'template' : undefined);
   }
   // 같은 요청에서 알림톡이 실패해 문자로 대체되면 성공 행이 문자다. 문자 행이 있으면 그것을 실제 채널로 본다
   const actualRow = successful.find((r) => solapiChannelOf(r.type) !== 'ALIMTALK') ?? successful[0]!;
@@ -173,7 +176,8 @@ export class SolapiSmsTransport implements SmsTransport {
       });
       if (res.status < 200 || res.status >= 300) {
         const { kind, status, retryAfterMs } = solapiFailure(res.status, res.headers);
-        throw new SmsTransportError(kind, `http-${status}`, status, retryAfterMs);
+        // 허용 IP 밖 거절(403)은 T4 전까지 [가정]이다(notify §4.10.3, 계획 §3)
+        throw new SmsTransportError(kind, `http-${status}`, status, retryAfterMs, undefined, res.status === 403 ? 'ip' : undefined);
       }
       let parsed: unknown;
       try {
@@ -181,12 +185,12 @@ export class SolapiSmsTransport implements SmsTransport {
       } catch {
         throw new SmsTransportError('UNKNOWN', 'invalid-json', res.status);
       }
-      return resultOf(parsed, input);
+      return resultOf(parsed, input, this.o.templateRejectCodes);
     } catch (e) {
       const err = e instanceof SmsTransportError ? e : new SmsTransportError('RETRYABLE', e instanceof Error ? e.message : 'transport-error');
       const message = redactProviderText(err.message, [this.o.apiSecret, this.o.apiKey]);
       this.o.log?.({ provider: 'solapi', status: err.status, error: message });
-      throw new SmsTransportError(err.kind, message, err.status, err.retryAfterMs);
+      throw new SmsTransportError(err.kind, message, err.status, err.retryAfterMs, err.reason, err.providerReject);
     }
   }
 }

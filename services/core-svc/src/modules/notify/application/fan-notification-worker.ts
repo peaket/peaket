@@ -10,6 +10,7 @@ import {
   isAdSendAllowed,
   isBookingSmsFallbackJob,
   isNightKst,
+  isSmsFallbackJob,
   isSmsJobAllowed,
   isSubscriptionNotice,
   messageOf,
@@ -24,7 +25,7 @@ import {
   notificationRetryDelayMs,
   optOutTokenFor,
   type FanNoticeKind,
-  type NotificationChannel,
+  type NotificationDeliveryChannel,
 } from '../domain/fan-notify.js';
 import {
   MailTransportError,
@@ -411,12 +412,15 @@ export class FanNotificationWorker {
     try {
       const sent = await this.d.sms.send({ to: phone.phone, body, messageKey: job.dedupKey });
       const actual = sent.channel ?? 'SMS';
-      await this.#finish(job, now, 'SENT', sent.providerMessageId ?? null, job.attempts + 1, job.templateVersion, actual === 'LMS' ? 'SMS' : actual);
+      // 웹 푸시 대체 문자(N-T19)의 기존 원장·API 계약은 SMS다. 예매 확정·알림톡 대체는 실제 LMS를 그대로 적어 예산을 45원으로 센다
+      const ledgerChannel = actual === 'LMS' && isSmsFallbackJob(job.dedupKey) ? 'SMS' : actual;
+      await this.#finish(job, now, 'SENT', sent.providerMessageId ?? null, job.attempts + 1, job.templateVersion, ledgerChannel);
       this.#observe(job, now);
       out.sent += 1;
       this.d.signals?.cost?.('solapi', actual);
     } catch (e) {
       const err = e instanceof SmsTransportError ? e : new SmsTransportError(smsFailureKind(e), e instanceof Error ? e.message : 'transport-error');
+      if (err.providerReject) this.d.signals?.solapiReject?.(err.providerReject);
       if (err.kind === 'PERMANENT') await this.#terminate(job, now, 'DEAD', null, out, 'dead');
       else if (err.kind === 'UNKNOWN' && !needsDubiousRetry(job.kind as FanNoticeKind)) await this.#terminate(job, now, 'FAILED', null, out, 'failed');
       else await this.#retry(job, now, out, err.message, err.retryAfterMs);
@@ -462,7 +466,7 @@ export class FanNotificationWorker {
         allowSmsFallback,
       });
       const actual = sent.channel ?? 'ALIMTALK';
-      await this.#finish(job, now, 'SENT', sent.providerMessageId ?? null, job.attempts + 1, job.templateVersion, actual === 'LMS' ? 'SMS' : actual);
+      await this.#finish(job, now, 'SENT', sent.providerMessageId ?? null, job.attempts + 1, job.templateVersion, actual);
       this.#observe(job, now);
       out.sent += 1;
       this.d.signals?.cost?.('solapi', actual);
@@ -475,6 +479,7 @@ export class FanNotificationWorker {
     } catch (e) {
       const err = e instanceof SmsTransportError ? e : new SmsTransportError(smsFailureKind(e), e instanceof Error ? e.message : 'transport-error');
       if (err.reason === 'template-missing') this.d.signals?.templateFallback?.('no_active');
+      if (err.providerReject) this.d.signals?.solapiReject?.(err.providerReject);
       if (err.kind === 'PERMANENT') {
         this.d.signals?.alimtalkResponse?.('rejected');
         // 대행사가 같은 요청에서 대체하지 못한 경우에만 같은 예매의 문자 작업을 하나 더 만든다(둘 다 보내지 않는다)
@@ -569,7 +574,7 @@ export class FanNotificationWorker {
     providerMessageId: string | null,
     attempts = job.attempts + 1,
     templateVersion?: string,
-    actualChannel?: NotificationChannel,
+    actualChannel?: NotificationDeliveryChannel,
   ): Promise<void> {
     // 웹 푸시가 실패로 끝나면(FAILED·DEAD·EXPIRED) 결과를 적기 전에 문자 대체를 만든다. 넣기가 실패하면 여기서 던져 결과를 남기지 않으므로
     // 작업이 남아 다음 바퀴에 다시 집히고, 결과 기록이 실패해 같은 작업이 다시 돌아도 중복 키가 둘째 대체를 막는다

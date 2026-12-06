@@ -31,6 +31,17 @@ const ALLOWED_LABELS = ['dependency', 'kind', 'severity'];
 const DEPENDENCIES = ['amazon-ses', 'solapi'];
 const SEVERITIES = ['sev2', 'sev3'];
 
+/** 정본 §11 '내는 곳이 아직 없는 지표' 가운데 T1이 내는 일곱. docs 목록이 '없음'이 되어도 코드에 있어야 한다 */
+const EXPECTED_PROVIDER_METRICS = [
+  'notify_ses_quota_used_ratio',
+  'notify_ses_bounce_ratio',
+  'notify_ses_complaint_ratio',
+  'notify_solapi_balance_messages',
+  'notify_solapi_daily_quota_ratio',
+  'notify_solapi_template_rejected_total',
+  'notify_solapi_ip_denied_total',
+];
+
 const read = (root, rel) => {
   assert.ok(existsSync(join(root, rel)), `${rel}이 없다`);
   return readFileSync(join(root, rel), 'utf8');
@@ -114,10 +125,10 @@ function canonMetrics() {
   const s4103 = section(doc, /^#### 4\.10\.3 /, /^#{2,4} /);
   const s11 = section(doc, /^## 11\. /, /^## /);
   const named = new Set([...tickedMetrics(s4103), ...tickedMetrics(s11)]);
-  const m = /\*\*내는 곳이 아직 없는 지표\*\*:\s*((?:`[a-z0-9_:]+`(?:,\s*)?)+)/.exec(s11);
+  // 목록은 쉼표로 이은 백틱 이름이거나 '없음'이다. 뒤에 이어지는 설명 문장의 지표 이름은 목록이 아니다
+  const m = /\*\*내는 곳이 아직 없는 지표\*\*:\s*(?:(없음)|((?:`[a-z0-9_:]+`(?:\s*,\s*)?)+))/.exec(s11);
   assert.ok(m, `${NOTIFY_DOC} §11: '**내는 곳이 아직 없는 지표**:' 목록을 찾지 못했다`);
-  const notYet = [...m[1].matchAll(/`([a-z0-9_:]+)`/g)].map((x) => x[1]);
-  assert.ok(notYet.length >= 1, `${NOTIFY_DOC} §11: '내는 곳이 아직 없는 지표' 목록이 비었다`);
+  const notYet = m[1] ? [] : [...m[2].matchAll(/`([a-z0-9_:]+)`/g)].map((x) => x[1]);
   return { named, notYet };
 }
 
@@ -159,6 +170,10 @@ test("N-T32 ⑤ notify 경보 규칙이 읽는 지표는 정본 §11·§4.10.3�
   const groups = ruleGroups();
   const { named, notYet } = canonMetrics();
   const emitted = codeMetrics();
+
+  // T1이 내는 일곱은 정본 목록이 '없음'이 되어도 core-svc 코드에 있어야 한다(계획 §1·§6 N-T32 ⑤)
+  const missingProviderMetrics = EXPECTED_PROVIDER_METRICS.filter((n) => !emitted.has(n));
+  assert.deepEqual(missingProviderMetrics, [], `${CORE_SRC}가 내지 않는 제공자 지표: ${missingProviderMetrics.join(', ')}`);
 
   // 정본 목록이 거짓이 되지 않게: '아직 없는' 지표를 코드가 내기 시작하면 정본 §11 목록부터 고친다
   const stale = notYet.filter((n) => emitted.has(n));
@@ -204,4 +219,23 @@ test("N-T32 ⑤ notify 경보 규칙이 읽는 지표는 정본 §11·§4.10.3�
   }
   assert.deepEqual(problems, []);
   assert.ok(readNames.size >= 1, `${RULES}: 규칙이 읽는 지표가 하나도 없다`);
+});
+
+test('N-T32 ⑩ 예산 경보는 원장 비율을 max로 읽고 파드 수만큼 더하지 않는다', () => {
+  const groups = ruleGroups();
+  const budgetRules = groups
+    .flatMap((g) => (Array.isArray(g.rules) ? g.rules : []))
+    .filter((r) => typeof r.alert === 'string' && r.alert.startsWith('notify_budget_'));
+  assert.deepEqual(
+    budgetRules.map((r) => r.alert).sort(),
+    ['notify_budget_exhausted', 'notify_budget_half', 'notify_budget_high'],
+    `${RULES}: 예산 경보 셋`,
+  );
+  for (const r of budgetRules) {
+    const expr = String(r.expr ?? '').trim();
+    assert.doesNotMatch(expr, /\bsum\s*\(/, `${r.alert}: sum으로 더하면 파드 수만큼 부푼다`);
+    assert.doesNotMatch(expr, /\b(by|without)\s*\(/, `${r.alert}: by·without으로 라벨을 싣지 않는다`);
+    assert.match(expr, /^max\(notify_budget_ratio\)/, `${r.alert}: max(notify_budget_ratio)로 시작해야 한다`);
+  }
+  assert.equal(String(budgetRules.find((r) => r.alert === 'notify_budget_exhausted')?.expr).trim(), 'max(notify_budget_ratio) >= 1');
 });

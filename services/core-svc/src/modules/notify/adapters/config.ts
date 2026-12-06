@@ -5,6 +5,7 @@ import { createECDH, createHash, createPrivateKey, createPublicKey } from 'node:
 import { PRODUCTION_PEAKET_ENVS, createExternalHttpClient, isProductionLikeEnv } from '@peaket/platform';
 import { domesticPhoneOf } from '../domain/fan-notify.js';
 import type { MailTransport, SmsTransport, TestRecipientAllowlist, VapidConfig } from '../domain/fan-notify-ports.js';
+import type { NotifyProviderAccount } from '../domain/notify-usage.js';
 import { FakeMailTransport, FakeSmsTransport } from './fake-transports.js';
 import { FileMailTransport, NOTIFY_MAIL_DIR_ENV } from './file-mail-transport.js';
 import { FileSmsTransport, NOTIFY_SMS_DIR_ENV } from './file-sms-transport.js';
@@ -41,6 +42,17 @@ export const SOLAPI_CHANNEL_ID_ENV = 'PEAKET_SOLAPI_CHANNEL_ID';
 export const ALIMTALK_TEMPLATES_ENV = 'PEAKET_NOTIFY_ALIMTALK_TEMPLATES';
 export const SOLAPI_TEMPLATE_IDS_ENV = 'PEAKET_SOLAPI_TEMPLATE_IDS';
 export const SOLAPI_BASE_URL_ENV = 'PEAKET_SOLAPI_BASE_URL';
+/** Solapi 템플릿 반려·휴면으로 분류할 4자리 응답 코드 표(쉼표 구분). 실제 값은 T4가 확인해 채운다 */
+export const SOLAPI_TEMPLATE_REJECT_CODES_ENV = 'PEAKET_SOLAPI_TEMPLATE_REJECT_CODES';
+/** T4 전까지 운영자가 콘솔에서 확인한 제공자 계정 상태(없으면 그 게이지를 만들지 않는다) */
+export const NOTIFY_SES_DAILY_QUOTA_ENV = 'PEAKET_NOTIFY_SES_DAILY_QUOTA';
+export const NOTIFY_SOLAPI_DAILY_LIMIT_ENV = 'PEAKET_NOTIFY_SOLAPI_DAILY_LIMIT';
+export const NOTIFY_SOLAPI_BALANCE_MESSAGES_ENV = 'PEAKET_NOTIFY_SOLAPI_BALANCE_MESSAGES';
+export const NOTIFY_SOLAPI_BALANCE_AT_ENV = 'PEAKET_NOTIFY_SOLAPI_BALANCE_AT';
+/** 확인 시각이 지금보다 이만큼 [가정] 넘게 미래면 시작을 거부한다 */
+export const NOTIFY_PROVIDER_ACCOUNT_FUTURE_MS = 5 * 60 * 1000;
+/** 확인값(잔액)의 신선도 [가정]. 넘으면 지표를 만들지 않는다 */
+export const NOTIFY_SOLAPI_BALANCE_FRESH_MS = 24 * 60 * 60 * 1000;
 /**
  * 실제 문자·메일을 받아도 되는 번호·주소 목록. 실운영(staging·prod)은 선택값이고 비우면 제한하지 않는다.
  * 실운영 밖에서 실제 제공자(메일 ses·문자 solapi)를 쓰면 필수다(ADR-0420 결정 1, assertTestAllowlistForRealProviders)
@@ -84,6 +96,73 @@ export function testRecipientAllowlistFromEnv(env: Record<string, string | undef
     phones.add(phone);
   }
   return phones.size === 0 && emails.size === 0 ? undefined : { phones, emails };
+}
+
+/** 0 이상 정수(잔액). 없으면 undefined, 모양이 틀리면 던진다 */
+function optionalCount(env: Record<string, string | undefined>, key: string): number | undefined {
+  const raw = text(env, key);
+  if (raw === '') return undefined;
+  if (!/^\d+$/.test(raw)) throw new Error(`${key}는 0 이상 정수여야 합니다`);
+  const n = Number(raw);
+  if (!Number.isSafeInteger(n)) throw new Error(`${key}는 0 이상 정수여야 합니다`);
+  return n;
+}
+
+/** 1 이상 정수(쿼터·한도). 없으면 undefined, 모양이 틀리면 던진다 */
+function optionalPositiveInt(env: Record<string, string | undefined>, key: string): number | undefined {
+  const n = optionalCount(env, key);
+  if (n !== undefined && n <= 0) throw new Error(`${key}는 1 이상 정수여야 합니다`);
+  return n;
+}
+
+/**
+ * T4 전까지 운영자가 콘솔에서 확인한 SES 쿼터·Solapi 한도·잔액을 읽는다(notify §4.10.3, F-06-9 T1 §2.2).
+ * 값이 하나라도 틀리면 시작 전에 던진다(fail-closed). 전부 없으면 `{}`이고 그 게이지는 조용히 없다.
+ * 잔액은 값과 확인 시각이 함께 있어야 한다. 확인 시각이 5분 [가정] 넘게 미래면 거부한다. 24시간 지난 값은 받되 폴러가 지표를 만들지 않는다.
+ */
+export function providerAccountConfigFromEnv(env: Record<string, string | undefined>, nowMs: number): NotifyProviderAccount {
+  const sesDailyQuota = optionalPositiveInt(env, NOTIFY_SES_DAILY_QUOTA_ENV);
+  const solapiDailyLimit = optionalPositiveInt(env, NOTIFY_SOLAPI_DAILY_LIMIT_ENV);
+  const rawBalance = text(env, NOTIFY_SOLAPI_BALANCE_MESSAGES_ENV);
+  const rawAt = text(env, NOTIFY_SOLAPI_BALANCE_AT_ENV);
+  if (rawBalance === '' && rawAt === '') {
+    return {
+      ...(sesDailyQuota !== undefined ? { sesDailyQuota } : {}),
+      ...(solapiDailyLimit !== undefined ? { solapiDailyLimit } : {}),
+    };
+  }
+  if (rawBalance === '' || rawAt === '') {
+    throw new Error(`${NOTIFY_SOLAPI_BALANCE_MESSAGES_ENV}와 ${NOTIFY_SOLAPI_BALANCE_AT_ENV}는 함께 있어야 합니다`);
+  }
+  const solapiBalanceMessages = optionalCount(env, NOTIFY_SOLAPI_BALANCE_MESSAGES_ENV)!;
+  if (!/T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/.test(rawAt)) {
+    throw new Error(`${NOTIFY_SOLAPI_BALANCE_AT_ENV}는 시간대를 포함한 ISO 8601이어야 합니다`);
+  }
+  const atMs = Date.parse(rawAt);
+  if (!Number.isFinite(atMs)) throw new Error(`${NOTIFY_SOLAPI_BALANCE_AT_ENV}를 읽지 못했습니다`);
+  if (atMs - nowMs > NOTIFY_PROVIDER_ACCOUNT_FUTURE_MS) throw new Error(`${NOTIFY_SOLAPI_BALANCE_AT_ENV}가 지금보다 5분 넘게 미래입니다`);
+  return {
+    ...(sesDailyQuota !== undefined ? { sesDailyQuota } : {}),
+    ...(solapiDailyLimit !== undefined ? { solapiDailyLimit } : {}),
+    solapiBalanceMessages,
+    solapiBalanceAt: new Date(atMs),
+  };
+}
+
+/**
+ * Solapi 템플릿 반려·휴면으로 볼 4자리 코드 표(쉼표 구분). 기본은 빈 표다.
+ * 실제 코드는 T4가 제공자 응답을 확인해 채운다. 빈 칸·4자리가 아닌 값은 시작 전에 거부한다(추측하지 않는다)
+ */
+export function solapiTemplateRejectCodesFromEnv(env: Record<string, string | undefined>): ReadonlySet<string> {
+  const raw = text(env, SOLAPI_TEMPLATE_REJECT_CODES_ENV);
+  if (raw === '') return new Set();
+  const codes = new Set<string>();
+  for (const part of raw.split(',')) {
+    const code = part.trim();
+    if (!/^\d{4}$/.test(code)) throw new Error(`${SOLAPI_TEMPLATE_REJECT_CODES_ENV}는 쉼표로 구분한 4자리 코드여야 합니다: ${part}`);
+    codes.add(code);
+  }
+  return codes;
 }
 
 /**
@@ -307,6 +386,7 @@ export function smsTransportFromEnv(
   // 실운영 밖 실제 문자·알림톡은 허용 목록이 전화번호를 덮어야 만든다(ADR-0420 결정 1)
   throwUncovered(uncoveredRealChannels(env, ['sms']));
   const allowlist = testRecipientAllowlistFromEnv(env);
+  const templateRejectCodes = solapiTemplateRejectCodesFromEnv(env);
   return new SolapiSmsTransport({
     apiKey: c.apiKey,
     apiSecret: c.apiSecret,
@@ -315,6 +395,7 @@ export function smsTransportFromEnv(
     fetch: solapiFetch,
     ...(allowlist ? { testAllowlist: allowlist } : {}),
     ...(c.alimtalk ? { alimtalk: c.alimtalk } : {}),
+    ...(templateRejectCodes.size > 0 ? { templateRejectCodes } : {}),
     // 시험은 지역 HTTP 서버만 가리킨다. 운영에서는 무시해 다른 주소로 보내지 않는다
     ...(!isProductionLikeEnv(env) && text(env, SOLAPI_BASE_URL_ENV) !== '' ? { endpoint: text(env, SOLAPI_BASE_URL_ENV) } : {}),
     ...(deps.clock ? { clock: deps.clock } : {}),
