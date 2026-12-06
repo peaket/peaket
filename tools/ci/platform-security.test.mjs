@@ -78,6 +78,16 @@ function canonVaPurpose() {
   return m[1];
 }
 
+/** docs/features/identity.md §6 '시드 봉투 암호화'의 TOTP 암호화 컨텍스트 purpose(정본에서 읽는다, F-09-9-kms ①) */
+function canonTotpPurpose() {
+  const doc = readFileSync(join(REPO, 'docs', 'features', 'identity.md'), 'utf8');
+  const line = doc.split('\n').find((l) => l.includes('`totp_seed_enc`') && l.includes('GenerateDataKey'));
+  assert.ok(line, "identity.md에 '시드 봉투 암호화' 줄이 없다");
+  const m = /\{purpose: "([a-z0-9-]+)", accountId\}/.exec(line);
+  assert.ok(m, "identity.md '시드 봉투 암호화' 줄에 {purpose: \"…\", accountId}가 없다");
+  return m[1];
+}
+
 /** HCL locals 안의 한 항목(두 칸 들여 쓴 `이름 = …`부터 다음 두 칸 항목이나 locals 끝까지) */
 function hclLocal(text, name) {
   const start = text.indexOf(`\n  ${name} = `);
@@ -365,7 +375,8 @@ function keyEntry(name, spec, usage, multiRegion, rotationDays, manualRotationDa
 function validKeyPlan() {
   return {
     keys: [
-      keyEntry('admin-totp', 'SYMMETRIC_DEFAULT', 'ENCRYPT_DECRYPT', true, 365, null, { encrypt: ['identity-svc'], decrypt: ['identity-svc'] }, { encryptionContext: 'peaket-admin-totp-v1' }),
+      // admin-totp 키: 봉투 암호화라 identity-svc가 GenerateDataKey·Decrypt만 한다(Encrypt 주체 없음), purpose는 identity.md §6 값(F-09-9-kms, ADR-0195·ADR-0428 보강)
+      keyEntry('admin-totp', 'SYMMETRIC_DEFAULT', 'ENCRYPT_DECRYPT', true, 365, null, { decrypt: ['identity-svc'], generateDataKey: ['identity-svc'] }, { encryptionContext: canonTotpPurpose() }),
       // 가상계좌 키: 봉투 암호화라 payment-svc가 GenerateDataKey·Decrypt만 한다(Encrypt 주체 없음), purpose는 payment.md §6 값(P-T78 ⑦, ADR-0428 결정 7)
       keyEntry('virtual-account', 'SYMMETRIC_DEFAULT', 'ENCRYPT_DECRYPT', true, 365, null, { generateDataKey: ['payment-svc'], decrypt: ['payment-svc'] }, { encryptionContext: canonVaPurpose() }),
       keyEntry('admin-password-pepper', 'HMAC_256', 'GENERATE_VERIFY_MAC', true, null, 730, { generateMac: ['identity-svc'], verifyMac: ['identity-svc'] }),
@@ -973,6 +984,119 @@ for (const [name, change] of [
     assert.match(result.stdout, /막음: .*(virtual-account|가상계좌)/);
   });
 }
+
+// ── 실제 저장소: admin-totp 전용 KMS 키(F-09-9-kms, ADR-0195 결정 1·2·4, ADR-0428 보강, docs/security/asvs/auth.md 13.3.2) ──
+// 정본: docs/features/identity.md §6 '시드 봉투 암호화' — admin-totp 키는 identity-svc만 GenerateDataKey·Decrypt하고(Encrypt 주체 없음)
+// 키 정책 조건의 purpose가 정본 값이며, 결제 가상계좌 키와 별개다. 실제 키 생성·정책 적용은 T4 미실행이다.
+
+/** admin-totp KMS 음성 시험의 저장소 사본(검사기가 정본 identity.md·payment.md를 읽어도 되게 함께 둔다) */
+function totpKmsFixture(kms) {
+  const root = fixture({ kms });
+  write(root, 'docs/features/identity.md', readFileSync(join(REPO, 'docs', 'features', 'identity.md'), 'utf8'));
+  write(root, 'docs/features/payment.md', readFileSync(join(REPO, 'docs', 'features', 'payment.md'), 'utf8'));
+  return root;
+}
+
+test('F-09-9 KMS ① [ASVS v5.0.0-13.3.2] admin-totp 키는 identity-svc만 GenerateDataKey·Decrypt하고 Encrypt 주체가 없으며 purpose가 정본 값이다', () => {
+  const plan = realPlan('kms', 'key-plan.json');
+  const key = plan.keys.find((k) => k.name === 'admin-totp');
+  assert.ok(key, 'admin-totp 키가 계획에 없다');
+  assert.equal(key.alias, 'alias/peaket-admin-totp', 'admin-totp 별칭이 정본 꼴이 아니다');
+  assert.equal(key.keySpec, 'SYMMETRIC_DEFAULT', 'admin-totp 키 종류가 다르다');
+  assert.equal(key.keyUsage, 'ENCRYPT_DECRYPT', 'admin-totp 키 용도가 다르다');
+  assert.equal(key.multiRegion, true, 'admin-totp 키가 다중 리전이 아니다');
+  assert.equal(key.rotationDays, 365, 'admin-totp 자동 교체 주기가 365일이 아니다');
+  assert.equal(key.manualRotationDays, null, 'admin-totp 수동 교체 주기가 있다');
+  assert.deepEqual(key.principals?.generateDataKey, ['identity-svc'], 'admin-totp GenerateDataKey 주체가 identity-svc 하나가 아니다');
+  assert.deepEqual(key.principals?.decrypt, ['identity-svc'], 'admin-totp Decrypt 주체가 identity-svc 하나가 아니다');
+  for (const kind of ['encrypt', 'generateMac', 'verifyMac']) {
+    assert.deepEqual(key.principals?.[kind] ?? [], [], `admin-totp 키에 ${kind} 주체가 있다`);
+  }
+  assert.equal(key.encryptionContext, canonTotpPurpose(), 'admin-totp 키 정책의 purpose가 identity.md §6 값이 아니다');
+});
+
+test('F-09-9 KMS ② [ASVS v5.0.0-13.3.2] admin-totp 키는 결제 가상계좌 키와 별개이고 어느 쪽도 상대 서비스에 권한을 주지 않는다', () => {
+  const plan = realPlan('kms', 'key-plan.json');
+  const admin = plan.keys.find((k) => k.name === 'admin-totp');
+  const va = plan.keys.find((k) => k.name === 'virtual-account');
+  assert.ok(admin, 'admin-totp 키가 계획에 없다');
+  assert.ok(va, '가상계좌 키가 계획에 없다');
+  assert.notEqual(admin.alias, va.alias, 'admin-totp와 가상계좌 키의 별칭이 같다');
+  assert.notEqual(admin.encryptionContext, va.encryptionContext, 'admin-totp와 가상계좌 키의 purpose가 같다');
+  for (const [kind, principals] of Object.entries(admin.principals ?? {})) {
+    assert.ok(!(principals ?? []).includes('payment-svc'), `payment-svc가 admin-totp 키의 ${kind} 주체다`);
+  }
+  for (const [kind, principals] of Object.entries(va.principals ?? {})) {
+    assert.ok(!(principals ?? []).includes('identity-svc'), `identity-svc가 가상계좌 키의 ${kind} 주체다`);
+  }
+  // 가상계좌 키의 결제 권한은 그대로다(이 슬라이스가 약하게 만들지 않는다)
+  assert.deepEqual(va.principals?.generateDataKey, ['payment-svc'], '가상계좌 GenerateDataKey 주체가 payment-svc 하나가 아니다');
+  assert.deepEqual(va.principals?.decrypt, ['payment-svc'], '가상계좌 Decrypt 주체가 payment-svc 하나가 아니다');
+  for (const kind of ['encrypt', 'generateMac', 'verifyMac']) {
+    assert.deepEqual(va.principals?.[kind] ?? [], [], `가상계좌 키에 ${kind} 주체가 있다`);
+  }
+  assert.equal(va.encryptionContext, canonVaPurpose(), '가상계좌 키 정책의 purpose가 payment.md §6 값이 아니다');
+});
+
+test('F-09-9 KMS ③ [ASVS v5.0.0-13.3.2] KMS HCL의 action_names·key_arns·정책·IAM 문서가 admin-totp의 GenerateDataKey를 만든다', () => {
+  const tf = readFileSync(join(REPO, 'infra', 'modules', 'kms', 'main.tf'), 'utf8')
+    .split('\n')
+    .filter((l) => !/^\s*#/.test(l))
+    .join('\n');
+  const names = Object.fromEntries([...hclLocal(tf, 'action_names').matchAll(/(\w+)\s*=\s*"(\w+)"/g)].map((m) => [m[1], m[2]]));
+  assert.equal(names.generateDataKey, 'GenerateDataKey', 'action_names에 generateDataKey = "GenerateDataKey"가 없다');
+  const plan = realPlan('kms', 'key-plan.json');
+  for (const key of plan.keys) {
+    for (const kind of Object.keys(key.principals ?? {})) assert.ok(kind in names, `${key.name}의 주체 종류 ${kind}가 action_names에 없다`);
+  }
+  assert.match(hclLocal(tf, 'key_arns'), /admin-totp\s*=\s*aws_kms_key\.admin_totp\.arn/, 'key_arns에 admin-totp 키 ARN이 없다');
+  const policies = hclLocal(tf, 'key_policies');
+  const documents = hclLocal(tf, 'workload_policy_documents');
+  assert.match(policies, /kms:\$\{local\.action_names\[action\]\}/, '키 정책 문장이 action_names로 동작을 만들지 않는다');
+  assert.match(documents, /kms:\$\{local\.action_names\[action\]\}/, '워크로드 IAM 문서가 action_names로 동작을 만들지 않는다');
+  assert.match(policies, /"kms:EncryptionContext:purpose"\s*=\s*key\.encryptionContext/, '키 정책에 purpose 조건이 없다');
+  for (const line of policies.split('\n').filter((l) => /encryptionContext/.test(l))) {
+    assert.doesNotMatch(line, /\baction\b/, `purpose 조건이 동작에 따라 갈린다: ${line.trim()}`);
+  }
+});
+
+for (const [name, change] of [
+  ['admin-totp에 Encrypt 주체(identity-svc)를 넣음', (admin) => (admin.principals.encrypt = ['identity-svc'])],
+  ['admin-totp의 GenerateDataKey 주체를 비움', (admin) => (admin.principals.generateDataKey = [])],
+  ['admin-totp의 purpose를 결제 가상계좌 키 값(peaket-payment-va-v1)으로 바꿈', (admin) => (admin.encryptionContext = 'peaket-payment-va-v1')],
+  ['admin-totp에 GenerateMac 주체(identity-svc)를 넣음', (admin) => (admin.principals.generateMac = ['identity-svc'])],
+]) {
+  test(`F-09-9 KMS ④ [ASVS v5.0.0-13.3.2] 음성: ${name} 계획 사본을 검사기가 막는다`, () => {
+    const kms = validKeyPlan();
+    change(kms.keys.find((k) => k.name === 'admin-totp'));
+    const result = run(['kms', '--root', totpKmsFixture(kms)]);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /막음: .*admin-totp/);
+  });
+}
+
+test('F-09-9 KMS ⑤a [ASVS v5.0.0-13.3.2] 음성: admin-totp에 payment-svc를 넣으면 막는다', () => {
+  const kms = validKeyPlan();
+  kms.keys.find((k) => k.name === 'admin-totp').principals.generateDataKey.push('payment-svc');
+  const result = run(['kms', '--root', totpKmsFixture(kms)]);
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stdout, /막음: .*admin-totp/);
+  assert.match(result.stdout, /payment-svc/);
+});
+
+test('F-09-9 KMS ⑤b [ASVS v5.0.0-13.3.2] 음성: virtual-account에 identity-svc를 넣으면 막는다', () => {
+  const kms = validKeyPlan();
+  kms.keys.find((k) => k.name === 'virtual-account').principals.decrypt.push('identity-svc');
+  const result = run(['kms', '--root', totpKmsFixture(kms)]);
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stdout, /막음: .*virtual-account/);
+  assert.match(result.stdout, /identity-svc/);
+});
+
+test('F-09-9 KMS 양성 대조: 정본대로 쓴 계획 사본은 검사기가 통과시킨다', () => {
+  const result = run(['kms', '--root', totpKmsFixture(validKeyPlan())]);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
 
 test('F-09-4 CLI는 없는 계획에 끝 코드 2다', () => {
   const root = temp({});
