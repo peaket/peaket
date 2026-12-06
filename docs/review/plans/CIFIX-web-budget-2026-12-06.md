@@ -222,7 +222,12 @@ corepack pnpm test                         # 예산 도구·검사기 단위 시
 
 ## 리뷰
 
-- (시험 리뷰 담당이 채운다. B 등급이라 구현 리뷰는 없다.)
+- 시험 리뷰(2026-12-06, 재리뷰). 본 것: `git show 4d8042041`(F3 구조 가드·F1 문구), 계획, `docs/frontend.md` §5.8·§5.14.1, `tools/web-checks/budgets/wallet-reissue-route.test.mjs`의 새 단언. F1은 시험 finding이 아니라 구현 수용 항목으로 처분한다.
+- F2 닫힘: `routes.test` 두 시험이 `CIFIX-WB ⑧ …`, 파트너 Lighthouse가 `CIFIX-WB ⑤ F-07-12 …`로 시작한다. 단언은 그대로다.
+- F3 닫힘: DeviceQr의 403 `reissue-at-booth` 분기 안에 `{boothReissue}`가 있고 `deviceQr.replace(branch, '')`에는 없다. `WalletClient`는 `if (!deviceKeyRegistrationAvailable()) { … }` 미리보기 분기 안에 `/reissue`가 없고 그 뒤 생산 `return`에 인코딩된 링크가 있다. `WalletLive`의 `boothReissue` 자리 링크는 변수면 `href` 사용이 하나이고 자리·정의 밖에 `/reissue`가 없다. 지역 변수 이름에 기대지 않는다.
+- F1(구현 수용 항목): 소유자 결정대로 라이브 게시판 LCP는 구현 단계에서 제품으로 고친다. `CIFIX-WB ⑤`(라이브 `/events`+대역, LCP≤2,940ms, TBT≤200ms)는 구현 수용 기준이다. `실패 확인`의 LCP 3,603/3,552ms, TBT 201/94ms, LCP 요소(둘째 카드 긴 제목), 대역 없던 로컬 3,458ms·CI 3,467ms를 숨기지 않는다. 시험은 이 실패를 그대로 두고 고정한다.
+- 돌린 것: `node --test budgets/wallet-reissue-route.test.mjs` — 3개 모두 실패(재발급 경로 파일 없음, `BoothReissueLive` 남음, 보안 표 규칙 없음: 구현 전 제품 gap). `node --test "budgets/*.test.mjs"` — 57개 중 52 통과, 5 실패(위 3 + `routes.test` 2). `python -I -X utf8 tools/doc-check/check_all.py` — 오류 0, 경고 13. 파트너 Lighthouse는 직전 실행에서 LCP 3,568.36ms > 2,940ms(LCP 요소는 둘째 카드 긴 제목), TBT 109ms, 대역·게시판·할 일 단언 통과(F1). `roles-check`는 동결 전 실행에서 review·impl 커밋이 없어 실패했다. Docker·kind·k6는 쓰지 않았다.
+- 판정: F2·F3 닫힘, 시험 고정. F1은 구현 수용 항목이다.
 
 ## 시험 결과
 
@@ -234,7 +239,7 @@ corepack pnpm test                         # 예산 도구·검사기 단위 시
 | --- | --- | --- | --- | --- |
 | plan | opencode-cifix-web-budget-plan | deepseek-v4.1-flash | 2026-12-06T21:55+09:00 | 2026-12-06T22:25+09:00 |
 | test | opencode-cifix-web-budget-test | deepseek-v4.1-flash | 2026-12-06T22:30+09:00 | 2026-12-06T23:50+09:00 |
-| review | opencode-cifix-web-budget-review | deepseek-v4.1-flash | 2026-12-06T23:35+09:00 | 2026-12-07T00:05+09:00 |
+| review | opencode-cifix-web-budget-review | deepseek-v4.1-flash | 2026-12-06T23:35+09:00 | 2026-12-06T23:55+09:00 |
 | impl | opencode-cifix-web-budget-impl | deepseek-v4.1-flash | 2026-12-07T00:10+09:00 | 2026-12-07T01:30+09:00 |
 
 - 뒤 역할 줄의 세션 ID·시각은 그 역할이 시작할 때 실제 값으로 고친다. 기록 담당은 마지막에 표와 커밋 꼬리말의 `Agent-Session`이 같은지 확인한다. 기록(`record`)은 표에 넣지 않는다(§8.6 역할 표는 plan·test·review·impl·verify·doc만 읽는다).
