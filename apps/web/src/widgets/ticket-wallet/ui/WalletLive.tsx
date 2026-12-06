@@ -6,7 +6,6 @@
 //   (빌드 때 그린 셸 하나를 모든 ID가 같이 쓰고, 요청 때 그리는 조각이 없어 캐시 화면의 인라인 스크립트 해시가 그대로 맞는다).
 // - 갱신 뒤에도 401이면 저장된 표를 그리지 않고 로그인 화면(SCR-004)으로 보낸다. QR 글자·쿠키는 console·주소창에 내지 않는다.
 import Link from 'next/link';
-import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { EmptyState } from '@peaket/ds/EmptyState';
 import { ErrorState } from '@peaket/ds/ErrorState';
@@ -19,13 +18,7 @@ import { reauthFailureText } from '@/shared/lib/reauth-failure';
 import { pickupReauthToken } from '@/shared/lib/reauth-return';
 import { ORIGINS } from '@/shared/config/origins';
 import { canReturn, receivedOfferCardsOf, returnFailureOf } from '../model/transfer-rules';
-import { DeviceQrLazy, OfflineBannerLazy } from './wallet-lazy';
-
-// 받은 티켓 카드의 돌려주기 확인 대화상자·WebShell은 누를 때만 필요하다. 첫 화면 JS에서 빼고 늦게 싣는다
-// (docs/frontend.md §5.8 월렛 첫 JS 예산, CI 실행 45240606103에서 195.9kB > 한도 161.6kB).
-const ReturnAction = dynamic(() => import('./return-action').then((m) => m.ReturnAction), { ssr: false });
-// 부스 재발급 부품(동의→본인확인→부스 코드→등록)은 403 reissue-at-booth일 때만 필요한 무거운 조각이라 늦게 싣는다.
-const BoothReissueLazy = dynamic(() => import('./BoothReissueLive').then((m) => m.BoothReissueLive), { ssr: false });
+import { DeviceQrLazy, OfflineBannerLazy, ReturnActionLazy as ReturnAction } from './wallet-lazy';
 
 export interface WalletLiveProps {
   /** 서버가 그린 '불러오는 중'(첫 HTML의 글과 QR 뼈대) */
@@ -105,13 +98,10 @@ function TicketCard({ card, qrFallback }: { card: WalletCard; qrFallback: ReactN
           label={card.qrLabel}
           fallback={qrFallback}
           boothReissue={
-            <BoothReissueLazy
-              seat={card.title ?? card.ticketId}
-              showButton
-              initialOpen={false}
-              ticketId={card.ticketId}
-              registeredQr={<DeviceQrLazy ticketId={card.ticketId} label={card.qrLabel} fallback={qrFallback} />}
-            />
+            <Link className="btn btn-secondary btn-block" href={`/my/tickets/${encodeURIComponent(card.ticketId)}/reissue`}>
+              현장 부스에서 다시 받기
+              <i className="ic ic-chevron-right" aria-hidden="true" />
+            </Link>
           }
         />
       ) : null}

@@ -30,6 +30,7 @@ function useLazyComponent<P>(load: () => Promise<ComponentType<P>>): ComponentTy
 
 const loadDeviceQr = () => import('@/features/wallet-device-key/ui/DeviceQr').then((m) => m.DeviceQr);
 const loadOfflineBanner = () => import('@/features/wallet-device-key/ui/OfflineBanner').then((m) => m.OfflineBanner);
+const loadReturnAction = () => import('./return-action').then((m) => m.ReturnAction);
 
 export function DeviceQrLazy({ fallback, ...props }: DeviceQrProps & { fallback?: ReactNode }) {
   const Component = useLazyComponent(loadDeviceQr);
@@ -43,4 +44,11 @@ export function OfflineBannerLazy(props: OfflineBannerLazyProps) {
   const Component = useLazyComponent(loadOfflineBanner);
   if (!Component) return <div style={{ height: 40 }} aria-hidden="true" />;
   return <Component {...props} />;
+}
+
+/** 받은 티켓의 돌려주기 확인 대화상자. 받은 티켓 카드가 있을 때만 필요해 첫 화면이 다 그려진 뒤 싣는다 */
+export function ReturnActionLazy({ ticketId, eventId }: { ticketId: string; eventId: string }) {
+  const Component = useLazyComponent(loadReturnAction);
+  if (!Component) return null;
+  return <Component ticketId={ticketId} eventId={eventId} />;
 }
