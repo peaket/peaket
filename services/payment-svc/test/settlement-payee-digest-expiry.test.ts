@@ -31,6 +31,8 @@ class RecordingLog implements SettlementApprovalLog {
   rejected(): void {}
 }
 
+type ExpiryOut = { batchId: string; status: 'EXPIRED'; postponedPayoutDate: string; promoterIds: readonly string[]; firstExpiry: boolean };
+
 const store = new MemorySettlementStore();
 const payments = new MemorySettlementPaymentSource();
 const approvals = new FakeApprovals();
@@ -45,6 +47,9 @@ const settlements = new Settlements({
   commissionRateBp: 1000,
   log: new RecordingLog(),
 });
+/** 만료 응답의 새 칸(promoterIds·firstExpiry)을 계획한 모양으로 좁게 읽는다(기준 트리에서는 단언 실패가 되게) */
+const expire = (batchId: string, postponedPayoutDate: string): Promise<ExpiryOut> =>
+  settlements.expireBatch(batchId, { approvalId: randomUUID(), postponedPayoutDate }) as Promise<ExpiryOut>;
 
 beforeEach(async () => {
   store.statements.clear();
@@ -188,8 +193,8 @@ describe('15시 만료의 트랜잭션 [ASVS v5.0.0-2.3.3] [ASVS v5.0.0-2.3.4]',
   test('승인 대기 묶음을 풀면 정산서는 CONFIRMED·결속 없음, 감사 payout-batch-expired, PAYOUT_HELD가 남는다', async () => {
     const rows = await confirmedStatements(2);
     const batch = await create();
-    const out = await (settlements as unknown as { expireBatch(id: string, i: { approvalId: string; postponedPayoutDate: string }): Promise<unknown> }).expireBatch(batch.batchId, { approvalId: randomUUID(), postponedPayoutDate: '2026-12-02' });
-    expect(out).toEqual({ batchId: batch.batchId, status: 'EXPIRED', postponedPayoutDate: '2026-12-02' });
+    const out = await expire(batch.batchId, '2026-12-02');
+    expect(out).toEqual({ batchId: batch.batchId, status: 'EXPIRED', postponedPayoutDate: '2026-12-02', promoterIds: [PROMOTER], firstExpiry: true });
     expect(await store.findPayoutBatch(batch.batchId)).toMatchObject({ status: 'EXPIRED' });
     for (const row of rows) {
       expect(await store.findStatementById(row.statementId)).toMatchObject({ status: 'CONFIRMED', payoutBatchId: null });
@@ -203,11 +208,12 @@ describe('15시 만료의 트랜잭션 [ASVS v5.0.0-2.3.3] [ASVS v5.0.0-2.3.4]',
   test('같은 만료를 다시 불러도 처음 결과이고 감사·사건이 늘지 않는다', async () => {
     await confirmedStatements(1);
     const batch = await create();
-    const a = await (settlements as unknown as { expireBatch(id: string, i: { approvalId: string; postponedPayoutDate: string }): Promise<unknown> }).expireBatch(batch.batchId, { approvalId: randomUUID(), postponedPayoutDate: '2026-12-02' });
+    const a = await expire(batch.batchId, '2026-12-02');
     const audits = store.payoutBatchAudits.length;
     const outbox = store.outbox.length;
-    const b = await (settlements as unknown as { expireBatch(id: string, i: { approvalId: string; postponedPayoutDate: string }): Promise<unknown> }).expireBatch(batch.batchId, { approvalId: randomUUID(), postponedPayoutDate: '2026-12-02' });
-    expect(b).toEqual(a);
+    const b = await expire(batch.batchId, '2026-12-02');
+    expect(a).toEqual({ batchId: batch.batchId, status: 'EXPIRED', postponedPayoutDate: '2026-12-02', promoterIds: [PROMOTER], firstExpiry: true });
+    expect(b).toEqual({ batchId: batch.batchId, status: 'EXPIRED', postponedPayoutDate: '2026-12-02', promoterIds: [PROMOTER], firstExpiry: false });
     expect(store.payoutBatchAudits).toHaveLength(audits);
     expect(store.outbox).toHaveLength(outbox);
   });
@@ -216,11 +222,11 @@ describe('15시 만료의 트랜잭션 [ASVS v5.0.0-2.3.3] [ASVS v5.0.0-2.3.4]',
     await confirmedStatements(1);
     const batch = await create();
 
-    const first = await settlements.expireBatch(batch.batchId, { approvalId: randomUUID(), postponedPayoutDate: '2026-12-02' });
-    const second = await settlements.expireBatch(batch.batchId, { approvalId: randomUUID(), postponedPayoutDate: '2026-12-09' });
+    const first = await expire(batch.batchId, '2026-12-02');
+    const second = await expire(batch.batchId, '2026-12-09');
 
-    expect(first).toEqual({ batchId: batch.batchId, status: 'EXPIRED', postponedPayoutDate: '2026-12-02' });
-    expect(second).toEqual({ batchId: batch.batchId, status: 'EXPIRED', postponedPayoutDate: '2026-12-02' });
+    expect(first).toEqual({ batchId: batch.batchId, status: 'EXPIRED', postponedPayoutDate: '2026-12-02', promoterIds: [PROMOTER], firstExpiry: true });
+    expect(second).toEqual({ batchId: batch.batchId, status: 'EXPIRED', postponedPayoutDate: '2026-12-02', promoterIds: [PROMOTER], firstExpiry: false });
     expect(store.batches.get(batch.batchId)).toMatchObject({ status: 'EXPIRED', postponedPayoutDate: '2026-12-02' });
   });
 
@@ -254,7 +260,7 @@ describe('15시 만료의 트랜잭션 [ASVS v5.0.0-2.3.3] [ASVS v5.0.0-2.3.4]',
       createdAt: NOW,
       updatedAt: NOW,
     } as never);
-    await expect((settlements as unknown as { expireBatch(id: string, i: { approvalId: string; postponedPayoutDate: string }): Promise<unknown> }).expireBatch(batch.batchId, { approvalId: randomUUID(), postponedPayoutDate: '2026-12-02' })).rejects.toMatchObject({ status: 409, type: expect.stringContaining('payout-batch-not-expellable') });
+    await expect(expire(batch.batchId, '2026-12-02')).rejects.toMatchObject({ status: 409, type: expect.stringContaining('payout-batch-not-expellable') });
     expect(await store.findPayoutBatch(batch.batchId)).toMatchObject({ status: 'PENDING_APPROVAL' });
     expect(await store.findStatementById(statement.statementId)).toMatchObject({ payoutBatchId: batch.batchId });
   });
@@ -263,7 +269,7 @@ describe('15시 만료의 트랜잭션 [ASVS v5.0.0-2.3.3] [ASVS v5.0.0-2.3.4]',
     await confirmedStatements(1);
     expect(await settlements.prepareTossBatches('2026-12-01')).toMatchObject({ prepared: 1 });
     const prepared = [...store.batches.values()].find((b) => b.status === 'PREPARED')!;
-    await (settlements as unknown as { expireBatch(id: string, i: { approvalId: string; postponedPayoutDate: string }): Promise<unknown> }).expireBatch(prepared.batchId, { approvalId: randomUUID(), postponedPayoutDate: '2026-12-02' });
+    await expire(prepared.batchId, '2026-12-02');
     expect(await store.findPayoutBatch(prepared.batchId)).toMatchObject({ status: 'EXPIRED' });
     expect(await settlements.prepareTossBatches('2026-12-02')).toMatchObject({ prepared: 1 });
     const next = [...store.batches.values()].find((b) => b.status === 'PREPARED' && b.batchId !== prepared.batchId);
