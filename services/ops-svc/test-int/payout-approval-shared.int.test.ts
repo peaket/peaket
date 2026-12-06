@@ -144,7 +144,7 @@ afterAll(async () => {
   container?.stop();
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   clock.advance(NOW - clock.now());
   payments.batches = [];
   payments.calls.length = 0;
@@ -155,6 +155,9 @@ beforeEach(() => {
   notified.length = 0;
   alerts.length = 0;
   tokenAccount.clear();
+  // RV-01: 시험 하나가 남긴 승인 행이 다음 시험의 tick(만료)에 섞이지 않게 한다.
+  // 이 파일이 만지는 표를 자식→부모로 비운다(기존 통합 시험의 truncate ... cascade 방식).
+  await admin.query('truncate table approval_vote, payout_batch_approval, payout_approval, approval_request restart identity cascade');
 });
 
 const json = (r: { payload: string }): Record<string, any> => (r.payload === '' ? {} : (JSON.parse(r.payload) as Record<string, any>));
