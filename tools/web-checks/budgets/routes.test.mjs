@@ -44,7 +44,7 @@ test('F081-08 §5.8에서 Worker 60KB와 랩 20회를 읽는다', () => {
   assert.equal(loadJsBudgets().get('좌석 화면'), 200);
 });
 
-test('F081-06 경로 원천을 읽어 화면 48개·처리기 9개로 가른다', () => {
+test('CIFIX-WB ⑧ F081-06 경로 원천을 읽어 화면 48개·처리기 9개로 가른다', () => {
   const src = readFileSync(join(repoRoot, 'apps/web/src/_app/security/page-headers.ts'), 'utf8');
   const entries = parseRouteSource(src);
   assert.equal(entries.length, 57);
@@ -53,7 +53,7 @@ test('F081-06 경로 원천을 읽어 화면 48개·처리기 9개로 가른다'
   assert.deepEqual(parseRouteSource(SOURCE).map((e) => e.kind), ['page', 'page', 'page', 'page', 'page', 'page', 'handler', 'handler']);
 });
 
-test('F081-06b 경로 표는 모든 화면 경로를 §5.8 행에 매기고 처리기는 뺀다', () => {
+test('CIFIX-WB ⑧ F081-06b 경로 표는 모든 화면 경로를 §5.8 행에 매기고 처리기는 뺀다', () => {
   const src = readFileSync(join(repoRoot, 'apps/web/src/_app/security/page-headers.ts'), 'utf8');
   const entries = parseRouteSource(src);
   const table = routeBudgetTable({ source: src });
