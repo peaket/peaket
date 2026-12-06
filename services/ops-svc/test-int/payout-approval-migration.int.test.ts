@@ -272,12 +272,14 @@ describe('S2B-M 0061 마이그레이션(실제 PostgreSQL)', () => {
       cpSync(S2B_SOURCE, join(dir, S2B_FILE));
       const failed = await runDir(url, dir).then(
         () => undefined,
-        (e: unknown) => e as { code?: string; file?: string; message?: string; cause?: { message?: string } },
+        (e: unknown) => e as { code?: string; file?: string; message?: string; cause?: { code?: string; message?: string } },
       );
       expect(failed, '잘못된 옛 행이면 0061이 실패해야 한다').toBeDefined();
       expect(failed!.code).toBe('STATEMENT_FAILED');
       expect(failed!.file).toBe(S2B_FILE);
-      expect(`${failed!.message ?? ''} ${failed!.cause?.message ?? ''}`.trim()).not.toBe('');
+      // RV-02: 문법 오류·다른 제약이 아니라 사전 점검이 멈춘 것임을 코드와 문구로 확인한다
+      expect(failed!.cause?.code, '사전 점검은 RAISE EXCEPTION(P0001)이어야 한다').toBe('P0001');
+      expect(failed!.cause?.message ?? '', '사전 점검 문구가 요청자·승인자 같은 행을 가리켜야 한다').toMatch(/approver_id|requester_id/i);
 
       // 파일 전체가 한 트랜잭션이라 자식 표·트리거·backfill이 모두 되돌아간다
       expect(await one(client, "select to_regclass('public.payout_batch_approval') as t")).toMatchObject({ t: null });
