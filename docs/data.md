@@ -2448,6 +2448,7 @@ erDiagram
     event ||--o{ pseudonymization_log : "가명정보 처리 기록"
     event ||--o{ demand_forecast : "수요 예측(ADR-0078)"
     approval_request ||--o{ approval_vote : "승인(ADR-0086)"
+    approval_request ||--o| payout_batch_approval : "지급 묶음 고유 값(PAYOUT_BATCH, F-06-3-s2b)"
     approval_request ||--o{ approval_summary_view : "승인 자격자의 사건 요약 첫 열람(추천 적용 2026-10-31, ADR-0173)"
     fraud_case |o--o{ approval_request : "FRAUD_ACTION(target_ref)"
     command_event ||--o{ command_approval : "명령 승인(ADR-0086)"
@@ -2820,6 +2821,18 @@ erDiagram
         timestamptz updated_at
         int version "상태 판. 동시 승인에서 한 번만 반영한다(버전 조건부 갱신, ADR-0320)"
     }
+    payout_batch_approval {
+        uuid approval_id PK "승인 업무(approval_request.id). kind PAYOUT_BATCH만(ops 0061)"
+        uuid batch_id "payment payout_batch.id. approval_request.target_ref와 같은 값"
+        text pg "TOSS|PORTONE"
+        text pg_store "STANDARD|ESCROW"
+        date payout_date "지급일. due_at(지급일 전 영업일 15시) 계산의 원천"
+        int statement_count "정산서 건수, 0 이상"
+        text payee_digest "지급 대상 지문 64자 소문자 16진(정본 값은 settlement §5.1). 옛 행은 없을 수 있다"
+        text failure "화면 closeReason·감사 payload가 읽는 운영 메시지. 공용 close_reason과 섞지 않는다"
+        timestamptz approved_at "옛 payout_approval.approved_at 보존. 공용 approval_vote.approved_at과 별도"
+        timestamptz executed_at "지급대행 실행 시각"
+    }
     promoter_contract_change {
         uuid approval_id PK "승인 업무(approval_request.id). CONTRACT_TERMS_CHANGE만"
         uuid promoter_id
@@ -2982,6 +2995,8 @@ erDiagram
         uuid delete_hold_ref "optional, 삭제 보류 근거 건 ID(수사 요청·진행 중 분쟁)"
     }
 ```
+
+**지급 승인 공용 경로(2026-12-06, F-06-3-s2b 1단계)**: 지급 묶음 승인은 공용 승인 표 `approval_request`(kind `PAYOUT_BATCH`)와 승인자별 자식 표 `approval_vote`, 지급 고유 값 표 `payout_batch_approval`이 정본이다. `approval_request.target_ref`가 묶음 ID이고 `required_approvals`는 2(요청자 operator + 요청자가 아닌 commander 1표)다. 계약 조건 변경의 `promoter_contract_change`와 같은 꼴로, 지급에만 있는 값(묶음·결제사·지급 상점·지급일·정산서 건수·지급 대상 지문·실패 사유·승인·실행 시각)만 자식 표에 둔다. 이 단계에서는 N-1 코드와 감사 체크포인트가 계속 읽는 옛 `payout_approval`을 같은 트랜잭션에 그림자로 쓴다(미러 트리거가 옛 표 쓰기를 공용 표로 따라잡는다). 옛 표를 뷰로 바꾸거나 지우는 2단계는 S2b-2다.
 
 **⑦-2 CS·부정 예매 조사·증거**
 
