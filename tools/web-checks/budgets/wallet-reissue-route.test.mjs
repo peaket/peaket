@@ -66,6 +66,39 @@ function linkSource(src, piece) {
   return undefined;
 }
 
+/** 조각 안 `href={한 이름}`의 이름. 아니면 undefined */
+function linkVariable(piece) {
+  const m = /\bhref\s*=\s*\{\s*([A-Za-z_$][\w$]*)\s*\}/.exec(piece);
+  return m?.[1];
+}
+
+/** `if (!deviceKeyRegistrationAvailable()) { … }`의 시작·중괄호 안 글·끝 위치 */
+function deviceKeyPreviewBlock(src) {
+  const m = /if\s*\(\s*!\s*deviceKeyRegistrationAvailable\s*\(\s*\)\s*\)\s*\{/.exec(src);
+  if (!m) return undefined;
+  let depth = 0;
+  const start = m.index + m[0].length - 1;
+  for (let i = start; i < src.length; i++) {
+    if (src[i] === '{') depth++;
+    else if (src[i] === '}' && --depth === 0) return { start: m.index, body: src.slice(start + 1, i), end: i + 1 };
+  }
+  return undefined;
+}
+
+/** `return` 문 하나(괄호·중괄호·대괄호 깊이 0의 `;`까지). 다음 return 문의 링크를 섞지 않는다 */
+function returnStatementAt(src, at) {
+  let depth = 0;
+  for (let i = at; i < src.length; i++) {
+    const c = src[i];
+    if (c === '(' || c === '{' || c === '[') depth++;
+    else if (c === ')' || c === '}' || c === ']') {
+      if (depth === 0) return src.slice(at, i);
+      depth--;
+    } else if (c === ';' && depth === 0) return src.slice(at, i + 1);
+  }
+  return src.slice(at);
+}
+
 test('CIFIX-WB ⑥ F-05-2 재발급 경로 파일과 _pages 조각이 있고 app 경로는 다시 내보내기만 한다', () => {
   for (const path of [APP_PAGE, PAGE_INDEX, PAGE, WALLET_BROWSER, DEVICE_KEY_BROWSER]) {
     assert.ok(exists(path), `${path}가 없다`);
@@ -108,14 +141,19 @@ test('CIFIX-WB ⑥ F-05-2 월렛 두 파일은 BoothReissueLive를 정적·동�
   }
 
   // 생산 빌드는 /my/tickets/{ticketId}/reissue로 링크한다(티켓 ID는 주소 조각이라 인코딩한다).
-  // 링크가 deviceKeyRegistrationAvailable 분기 앞(무조건)에 있지 않은지 소스 구조로 본다. 변수 이름에 기대지 않는다
-  const guardAt = client.search(/\bdeviceKeyRegistrationAvailable\s*\(/);
-  assert.ok(guardAt >= 0, 'WalletClient가 deviceKeyRegistrationAvailable을 부르지 않는다');
-  const clientLink = linkSource(client, client.slice(guardAt));
-  assert.notEqual(clientLink, undefined, 'WalletClient가 기기 키 등록 가능(생산) 분기에서 재발급 경로 링크를 그리지 않는다');
-  assert.match(clientLink, /\/reissue\b/, 'WalletClient의 재발급 링크가 재발급 경로가 아니다');
-  assert.match(clientLink, /encodeURIComponent\s*\(/, 'WalletClient의 재발급 링크가 티켓 ID를 인코딩하지 않는다');
-  assert.doesNotMatch(client.slice(0, guardAt), /\/reissue\b/, 'WalletClient가 기기 키 등록 분기 전에 재발급 링크를 그린다(무조건 링크)');
+  // 미리보기(기기 키 등록 불가) 분기 안에 링크가 있으면 안 되고, 그 분기 뒤 생산 return에 있어야 한다
+  const preview = deviceKeyPreviewBlock(client);
+  assert.notEqual(preview, undefined, 'WalletClient에 !deviceKeyRegistrationAvailable() 분기가 없다');
+  assert.doesNotMatch(preview.body, /\/reissue\b/, 'WalletClient의 미리보기(기기 키 등록 불가) 분기가 재발급 링크를 그린다');
+  assert.doesNotMatch(client.slice(0, preview.start), /\/reissue\b/, 'WalletClient가 기기 키 등록 분기 전에 재발급 링크를 그린다(무조건 링크)');
+  const production = client.slice(preview.end);
+  const returnAt = production.search(/\breturn\b/);
+  assert.ok(returnAt >= 0, 'WalletClient의 미리보기 분기 뒤에 생산 return이 없다');
+  const productionReturn = returnStatementAt(production, returnAt);
+  const productionLink = linkSource(client, productionReturn);
+  assert.notEqual(productionLink, undefined, 'WalletClient의 생산 return이 재발급 링크를 그리지 않는다');
+  assert.match(productionLink, /\/reissue\b/, 'WalletClient의 재발급 링크가 재발급 경로가 아니다');
+  assert.match(productionLink, /encodeURIComponent\s*\(/, 'WalletClient의 재발급 링크가 티켓 ID를 인코딩하지 않는다');
 
   // 403 reissue-at-booth 분기(DeviceQr)가 boothReissue 자리를 그리고, WalletLive가 그 자리에 /reissue 링크를 넣는다.
   // 링크가 403 분기 밖(무조건)에 있지 않은지 소스 구조로 본다. 링크 지역 변수 이름(reissueHref 등)에 기대지 않는다
@@ -123,6 +161,8 @@ test('CIFIX-WB ⑥ F-05-2 월렛 두 파일은 BoothReissueLive를 정적·동�
   const branch = branchBody(deviceQr, 'reissue-at-booth');
   assert.notEqual(branch, undefined, "DeviceQr에 403 'reissue-at-booth' 분기가 없다");
   assert.match(branch, /\bboothReissue\b/, 'DeviceQr의 403 reissue-at-booth 분기가 boothReissue 자리를 그리지 않는다');
+  assert.match(branch, /\{boothReissue\}/, 'DeviceQr의 403 reissue-at-booth 분기가 {boothReissue}를 그리지 않는다');
+  assert.doesNotMatch(deviceQr.replace(branch, ''), /\{boothReissue\}/, 'DeviceQr가 403 분기 밖에서도 {boothReissue}를 그린다');
   assert.equal((deviceQr.match(/\{boothReissue\}/g) ?? []).length, 1, 'DeviceQr가 403 분기 밖에서도 boothReissue를 그린다');
   const slot = attrBody(live, 'boothReissue');
   assert.notEqual(slot, undefined, 'WalletLive가 DeviceQr의 boothReissue 자리에 재발급 링크를 넣지 않는다');
@@ -130,8 +170,19 @@ test('CIFIX-WB ⑥ F-05-2 월렛 두 파일은 BoothReissueLive를 정적·동�
   assert.notEqual(slotLink, undefined, 'WalletLive의 boothReissue 자리에 재발급 경로 링크가 없다');
   assert.match(slotLink, /\/reissue\b/, 'WalletLive의 재발급 링크가 재발급 경로가 아니다');
   assert.match(slotLink, /encodeURIComponent\s*\(/, 'WalletLive의 재발급 링크가 티켓 ID를 인코딩하지 않는다');
-  // 링크를 조각 안에 바로 그린 경우에는 403 분기 밖에 같은 링크가 또 없는지도 본다(변수로 빼면 쓰임은 이 자리 하나다)
-  if (slotLink === slot) assert.doesNotMatch(live.replace(slot, ''), /\/reissue\b/, 'WalletLive가 403 분기 밖에서도 /reissue 링크를 그린다(무조건 링크)');
+  // 링크를 변수로 빼면 그 변수를 boothReissue 밖에서 또 그리지 않는지, 바로 그리면 403 분기 밖에 같은 링크가 또 없는지 본다
+  const slotVar = linkVariable(slot);
+  if (slotVar) {
+    const escaped = slotVar.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const hrefUses = [...live.matchAll(new RegExp(`\\bhref\\s*=\\s*\\{\\s*${escaped}\\s*\\}`, 'g'))];
+    assert.equal(hrefUses.length, 1, `WalletLive가 boothReissue 밖에서도 ${slotVar} 링크를 그린다`);
+    const def = new RegExp(`(?:const|let|var)\\s+${escaped}\\s*=\\s*([^;]+);`).exec(live);
+    assert.ok(def, `WalletLive의 ${slotVar} 정의를 찾지 못했다`);
+    assert.match(def[1], /\/reissue\b/, `WalletLive의 ${slotVar}가 재발급 경로가 아니다`);
+    assert.doesNotMatch(live.replace(slot, '').replace(def[1], ''), /\/reissue\b/, 'WalletLive가 403 분기 밖에서도 /reissue 링크를 그린다(무조건 링크)');
+  } else {
+    assert.doesNotMatch(live.replace(slot, ''), /\/reissue\b/, 'WalletLive가 403 분기 밖에서도 /reissue 링크를 그린다(무조건 링크)');
+  }
 
   // 가벼운 공개 파일을 쓴다(배럴 import가 Dexie·qrcode를 다시 끌어오지 않게)
   assert.match(client, /from\s+'@\/features\/wallet-device-key\/browser'/, 'WalletClient가 deviceKeyRegistrationAvailable을 가벼운 browser.ts에서 가져오지 않는다');
