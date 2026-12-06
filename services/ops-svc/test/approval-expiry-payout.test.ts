@@ -39,6 +39,8 @@ class FakePayments implements PayoutPaymentClient {
   prepared = false;
   rejectApproval = false;
   rejectExpire = false;
+  /** 만료 응답의 미룬 지급일을 시험이 바꿔 끼운다(첫 답 보존·알림 날짜 시험) */
+  expireReplyDate: string | undefined;
   expired: { batchId: string; input: Record<string, unknown> }[] = [];
   approvalDigests: (string | undefined)[] = [];
   async createBatch(input: { pg: 'TOSS' | 'PORTONE'; pgStore: 'STANDARD' | 'ESCROW'; payoutDate: string }) {
@@ -88,7 +90,7 @@ class FakePayments implements PayoutPaymentClient {
     this.expired.push({ batchId, input });
     const b = this.batches.find((x) => x.batchId === batchId);
     if (b) b.status = 'EXPIRED';
-    return { batchId, status: 'EXPIRED' as const, postponedPayoutDate: input.postponedPayoutDate };
+    return { batchId, status: 'EXPIRED' as const, postponedPayoutDate: this.expireReplyDate ?? input.postponedPayoutDate };
   }
   async recordPortoneExecution(batchId: string) {
     this.calls.push('portone');
@@ -139,6 +141,7 @@ beforeEach(() => {
   payments.statementRows = [];
   payments.rejectApproval = false;
   payments.rejectExpire = false;
+  payments.expireReplyDate = undefined;
   audit.entries.length = 0;
   notified.length = 0;
   alerts.length = 0;
@@ -255,6 +258,35 @@ describe('R-T29 ④ 15시 미승인 만료', () => {
     await tick();
     expect(payments.expired).toHaveLength(1);
     expect(payments.expired[0]).toMatchObject({ batchId: batch['batchId'], input: { postponedPayoutDate: '2026-12-02' } });
+  });
+
+  test('F-06-3 S1a R-T29 ④-4 만료 응답의 미룬 지급일을 알림·감사에 쓴다(재계산 값이 아니라 첫 답)', async () => {
+    const op = as('operator');
+    const batch = json(await createBatch(op));
+    // 호출 전 계산 값은 2026-12-02지만 payment가 이미 만료된 묶음의 첫 답 2026-12-07을 돌려준다
+    payments.expireReplyDate = '2026-12-07';
+    wall = Date.parse(DUE);
+
+    const r = await tick();
+
+    expect(json(r)).toMatchObject({ expired: 1, failed: 0 });
+    expect(payments.expired[0]?.input).toMatchObject({ postponedPayoutDate: '2026-12-02' });
+    expect.soft(notified).toEqual([expect.objectContaining({ event: 'PAYOUT_POSTPONED', payoutDate: '2026-12-07' })]);
+    const expiredAudit = audit.entries.find((e) => e.recordType === 'PAYOUT_APPROVAL_EXPIRED' && e.recordId === approvalIdOf(batch));
+    expect.soft(expiredAudit?.record.payload).toMatchObject({ closeReason: 'DEADLINE_PASSED', postponedPayoutDate: '2026-12-07' });
+  });
+
+  test('F-06-3 S1a R-T29 ④-1 IR-12 PREPARED 묶음은 14:59:59.999에는 만료되지 않는다', async () => {
+    const batchId = randomUUID();
+    payments.batches.push({ batchId, pg: 'TOSS', pgStore: 'STANDARD', payoutDate: '2026-12-01', totalAmount: 2_500_000_000, statementCount: 3, status: 'PREPARED' });
+    wall = Date.parse(DUE) - 1;
+
+    const r = await tick();
+
+    expect(json(r)).toMatchObject({ expired: 0, failed: 0 });
+    expect(payments.expired).toHaveLength(0);
+    expect(notified).toHaveLength(0);
+    expect(alerts).toHaveLength(0);
   });
 
   test('지급 건이 이미 있으면 payment가 409로 거절하고 승인은 EXPIRED가 되지 않으며 failed로 센다', async () => {

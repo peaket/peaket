@@ -292,6 +292,7 @@ const batchRecord = (r: typeof payoutBatch.$inferSelect): PayoutBatchRecord => (
   pgBalanceLedgerKrw: r.pgBalanceLedgerKrw,
   status: r.status as PayoutBatchRecord['status'],
   payeeDigest: r.payeeDigest,
+  postponedPayoutDate: r.postponedPayoutDate,
   submitAttempts: r.submitAttempts,
   nextSubmitAt: r.nextSubmitAt,
   submitDeadlineAt: r.submitDeadlineAt,
@@ -318,6 +319,7 @@ const batchValues = (record: PayoutBatchRecord) => ({
   pgBalanceLedgerKrw: record.pgBalanceLedgerKrw,
   status: record.status,
   payeeDigest: record.payeeDigest ?? null,
+  postponedPayoutDate: record.postponedPayoutDate ?? null,
   submitAttempts: record.submitAttempts ?? 0,
   nextSubmitAt: record.nextSubmitAt ?? null,
   submitDeadlineAt: record.submitDeadlineAt ?? null,
@@ -993,6 +995,7 @@ export class DrizzleSettlementStore implements SettlementStore {
           amount: audit.amount,
           currency: audit.currency,
           payeeDigest: audit.payeeDigest ?? null,
+          postponedPayoutDate: audit.postponedPayoutDate ?? null,
           createdAt: audit.createdAt,
         });
         return true;
@@ -1015,6 +1018,7 @@ export class DrizzleSettlementStore implements SettlementStore {
       amount: audit.amount,
       currency: audit.currency,
       payeeDigest: audit.payeeDigest ?? null,
+      postponedPayoutDate: audit.postponedPayoutDate ?? null,
       createdAt: audit.createdAt,
     });
   }
@@ -1023,7 +1027,7 @@ export class DrizzleSettlementStore implements SettlementStore {
     return await this.db.transaction(async (tx) => {
       const updated = await tx
         .update(payoutBatch)
-        .set({ status: batch.status, payeeDigest: batch.payeeDigest ?? null, updatedAt: batch.updatedAt })
+        .set({ status: batch.status, payeeDigest: batch.payeeDigest ?? null, postponedPayoutDate: batch.postponedPayoutDate ?? null, updatedAt: batch.updatedAt })
         .where(and(eq(payoutBatch.id, batch.batchId), inArray(payoutBatch.status, ['PENDING_APPROVAL', 'PREPARED']), isNull(payoutBatch.approvalId)))
         .returning({ id: payoutBatch.id });
       if (updated.length === 0) return false;
@@ -1045,6 +1049,7 @@ export class DrizzleSettlementStore implements SettlementStore {
         amount: audit.amount,
         currency: audit.currency,
         payeeDigest: audit.payeeDigest ?? null,
+        postponedPayoutDate: audit.postponedPayoutDate ?? null,
         createdAt: audit.createdAt,
       });
       await writeOutbox(tx, this.clock, settlementOutbox([...events]));
