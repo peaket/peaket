@@ -3,11 +3,10 @@
 #   ADR-0389 결정 4·5. 경보 이름·식·지속 시간·잔액 경보 둘의 배타성은 계획 docs/review/plans/F-06-9.md '2026-12-04 RECLASS 남은 몫' A-2를 따른다.
 # 평가 간격 30초(docs/observability.md §4 '그 밖의 규칙 평가 간격'). 라벨은 severity·kind·dependency만 쓰고 provider·channel로 묶지 않는다
 #   (§5 '경보 규칙 검사'의 허용 라벨). 묶을 때는 라벨 없는 max·min·sum을 쓰고, 제공자는 고정 라벨 dependency(amazon-ses·solapi)로 단다.
-# 계정 상태 값(SES 쿼터·반송·스팸, Solapi 잔액·일일 한도)은 파드마다 같은 계정 값을 내므로 max·min으로, 파드마다 따로 센 값(알림톡 응답 수,
-#   월 예산 비율)은 sum으로 본다. 예산 비율은 파드 메모리의 이번 달 합계라 다시 시작한 파드의 몫은 빠진다(정본 §11, GAT-252 꼬리 T1).
-# 이 규칙이 읽는 지표 가운데 notify_alimtalk_responses_total·notify_budget_ratio 밖의 일곱은 정본 §11 '내는 곳이 아직 없는 지표'다
-#   (제공자 계정 상태 조회·Solapi 응답 분류가 낸다, T4 준비). 그때까지 이 규칙은 합성 시계열 시험으로만 확인한다.
-# 규칙 시험: deploy/platform/observability/test/notify.test.yaml(+ notify.test.mjs, 정적 대조 N-T32 ⑤).
+# 계정 상태 값(SES 쿼터·반송·스팸, Solapi 잔액·일일 한도)은 파드마다 같은 계정 값을 내므로 max·min으로 본다. 같은 원장을 읽은
+#   월 예산 비율도 파드마다 같은 값이라 max로 본다(sum이면 파드 수만큼 부푼다). 화면·알림톡 응답 수처럼 파드가 따로 세는 값만 sum이다.
+# 이 규칙이 읽는 일곱 제공자 지표는 F-06-9 GAT-252 T1이 core-svc notify에서 원장·확인값으로 낸다(notify §11). 확인값의 실제 값과
+#   템플릿 반려 코드 표는 T4가 제공자 계정 API·응답으로 채운다. 그때까지 규칙은 합성 시계열 시험으로만 확인한다.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -134,7 +133,7 @@ spec:
       rules:
         - alert: notify_budget_half
           # 월 알림 예산의 50% 이상 80% 미만을 썼으면 SEV3. 구간이 겹치지 않아 예산 경보는 한때 하나만 울린다(정본 §11 'N-T32 경보 규칙')
-          expr: sum(notify_budget_ratio) >= 0.5 and sum(notify_budget_ratio) < 0.8
+          expr: max(notify_budget_ratio) >= 0.5 and max(notify_budget_ratio) < 0.8
           for: 0m
           labels:
             severity: sev3
@@ -146,7 +145,7 @@ spec:
             description: '이번 달 알림 비용이 월 예산(PEAKET_NOTIFY_MONTHLY_BUDGET_KRW)의 50% [가정]를 넘었다(notify §4.10.4). 남은 공연 일정과 보낼 양을 견주어 본다.'
         - alert: notify_budget_high
           # 월 알림 예산의 80% 이상 100% 미만을 썼으면 SEV3(정본 §4.10.4: 광고성 알림은 80%에서 먼저 멈춘다)
-          expr: sum(notify_budget_ratio) >= 0.8 and sum(notify_budget_ratio) < 1
+          expr: max(notify_budget_ratio) >= 0.8 and max(notify_budget_ratio) < 1
           for: 0m
           labels:
             severity: sev3
@@ -158,7 +157,7 @@ spec:
             description: '이번 달 알림 비용이 월 예산의 80% [가정]를 넘었다(notify §4.10.4). 광고성 알림은 여기서 먼저 멈춘다. 예산을 늘릴지 정한다.'
         - alert: notify_budget_exhausted
           # 월 알림 예산을 다 썼으면 SEV2. 예매 확인서 이메일은 계속 나가고 문자 대체만 멈춘다(정본 §4.10.4, ADR-0389 결정 5)
-          expr: sum(notify_budget_ratio) >= 1
+          expr: max(notify_budget_ratio) >= 1
           for: 0m
           labels:
             severity: sev2

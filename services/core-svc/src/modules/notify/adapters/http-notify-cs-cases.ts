@@ -3,16 +3,12 @@
 // 내부 토큰과 2초 [가정] 상한을 쓴다. 5xx·시간 초과·연결 실패는 한 번 더 보내고, 그래도 닿지 않으면 웹훅이 503으로 재전송을 받게 던진다.
 // 4xx·accepted:false는 다시 보내도 같으므로 즉시 던진다. 원문 이메일·전화번호·주문 ID·본문은 싣지 않는다.
 import { createExternalHttpClient, type ExternalHttpClient } from '@peaket/platform';
+import { notifyCsCaseEventKey } from '../domain/fan-notify.js';
 import { NotifyCsCaseUnavailable, type NotifyCsCaseInput, type NotifyCsCaseSink } from '../domain/fan-notify-ports.js';
 
 export const NOTIFY_CS_CASE_TIMEOUT_MS = 2_000;
 const DEFAULT_ATTEMPTS = 2;
 const RETRY_DELAY_MS = 100;
-
-const EVENT_KEY_PREFIX = 'notify-undelivered:';
-
-/** 같은 배송은 같은 사건 키다(ops `cs_case_request.event_key`가 중복 건을 막는다) */
-export const notifyCsCaseEventKey = (deliveryId: string): string => `${EVENT_KEY_PREFIX}${deliveryId}`;
 
 /** CS 담당자가 읽는 짧은 안내. 배송·사유만 있고 개인정보는 없다 */
 const DETAIL: Readonly<Record<NotifyCsCaseInput['reason'], string>> = {

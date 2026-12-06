@@ -29,7 +29,7 @@ export interface ProviderEventsWiring {
     maxAgeMs?: number;
     maxBytes?: number;
   };
-  sms?: { secret: string; now?: () => number; toleranceMs?: number; maxBytes?: number };
+  sms?: { secret: string; now?: () => number; toleranceMs?: number; maxBytes?: number; templateRejectCodes?: ReadonlySet<string> };
 }
 
 export interface ProviderEventSignals {
@@ -58,7 +58,7 @@ export class ProviderEvents {
       csCases?: NotifyCsCaseSink;
       signals?: ProviderEventSignals;
       /** 결과 보고로 확정된 알림톡 → 문자 대체를 notify_sms_fallback_total에 센다(워커의 동기 대체와 같은 지표, notify §11) */
-      notifySignals?: Pick<NotifySignals, 'smsFallback'>;
+      notifySignals?: Pick<NotifySignals, 'smsFallback'> & Partial<NotifySignals>;
       clock?: () => number;
       log?: (line: Record<string, unknown>) => void;
     } = {},
@@ -163,6 +163,10 @@ export class ProviderEvents {
       receivedAt,
       appliedAt: null,
     });
+    // 같은 보고의 재수신은 사건 표가 멱등이라 세지 않는다. 표에 있는 Solapi 코드만 템플릿 반려로 센다
+    if (created && event.provider === 'solapi' && event.resultCode && this.o.wiring?.sms?.templateRejectCodes?.has(event.resultCode)) {
+      this.o.notifySignals?.solapiReject?.('template');
+    }
     if (!event.providerMessageId) return created ? 'accepted' : 'duplicate';
     const delivery = await this.o.store.findDeliveryByProviderMessageId(event.providerMessageId);
     if (!delivery) {
@@ -211,9 +215,11 @@ export class ProviderEvents {
     if (!this.o.store || event.provider !== 'solapi') return;
     if (event.actualChannel !== 'SMS' && event.actualChannel !== 'LMS') return;
     if (delivery.channel !== 'ALIMTALK' || (delivery.requestedChannel ?? delivery.channel) !== 'ALIMTALK') return;
-    if (!(await this.o.store.applySmsFallbackChannel({ dedupKey: delivery.dedupKey, sentAt: delivery.sentAt }))) return;
+    if (!(await this.o.store.applySmsFallbackChannel({ dedupKey: delivery.dedupKey, sentAt: delivery.sentAt, channel: event.actualChannel }))) return;
     this.o.notifySignals?.smsFallback?.();
-    this.o.log?.({ kind: 'notify-alimtalk-sms-fallback-confirmed', provider: event.provider, messageId: event.providerMessageId });
+    // 워커가 동기 응답에서 이미 알림톡 13원을 셌다. 확정된 실제 채널과의 차액만 더해 채널 단가와 같아지게 한다
+    this.o.notifySignals?.costFallback?.('ALIMTALK', event.actualChannel);
+    this.o.log?.({ kind: 'notify-alimtalk-sms-fallback-confirmed', provider: event.provider, messageId: event.providerMessageId, channel: event.actualChannel });
   }
 
   #now(): number {

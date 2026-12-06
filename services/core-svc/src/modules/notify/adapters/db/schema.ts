@@ -225,3 +225,39 @@ export const notificationProviderEvent = pgTable(
     index('notification_provider_event_received_idx').on(t.receivedAt),
   ],
 );
+
+// F-06-9 GAT-252-cs 알림 실패 CS 건 열기 대기열(0078, notify §4.10.1, ADR-0109의 임대 꼴).
+// 배송 ID·까닭·제공자 결과 코드·시각·시도/임대/오류 분류만 있고 주소·전화번호·본문·주문 ID는 없다.
+export const notificationCsCaseJob = pgTable(
+  'notification_cs_case_job',
+  {
+    /** `notify-undelivered:{deliveryId}`. ops cs_case_request.event_key와 같은 값이라 표 전체에서 한 행이다 */
+    eventKey: text('event_key').primaryKey(),
+    /** 원래 배송 ID. 다시 보내기 배송이면 resend_of */
+    deliveryId: uuid('delivery_id').notNull(),
+    reason: text('reason').notNull(),
+    provider: text('provider'),
+    resultCode: text('result_code'),
+    occurredAt: at('occurred_at').notNull(),
+    status: text('status').notNull().default('PENDING'),
+    /** 결과를 적은 횟수. 임대만 하고 죽으면 늘지 않는다 */
+    attempts: integer('attempts').notNull().default(0),
+    nextAttemptAt: at('next_attempt_at').notNull(),
+    leaseUntil: at('lease_until'),
+    /** 분류만(응답 본문·주소·전화번호·주문 ID 없음), 64자 이하 */
+    lastError: text('last_error'),
+    createdAt: at('created_at').notNull(),
+    updatedAt: at('updated_at').notNull(),
+    completedAt: at('completed_at'),
+  },
+  (t) => [
+    check('notification_cs_case_job_status_check', sql`${t.status} in ('PENDING', 'RETRYING', 'DONE', 'DEAD')`),
+    check('notification_cs_case_job_reason_check', sql`${t.reason} in ('BOUNCED', 'COMPLAINED', 'DEAD', 'EXPIRED')`),
+    check('notification_cs_case_job_provider_check', sql`${t.provider} is null or ${t.provider} in ('ses', 'solapi')`),
+    check('notification_cs_case_job_attempts_check', sql`${t.attempts} >= 0`),
+    check('notification_cs_case_job_event_key_check', sql`char_length(${t.eventKey}) between 1 and 200`),
+    check('notification_cs_case_job_error_check', sql`${t.lastError} is null or char_length(${t.lastError}) <= 64`),
+    index('notification_cs_case_job_due_idx').on(t.nextAttemptAt).where(sql`${t.status} in ('PENDING', 'RETRYING')`),
+    index('notification_cs_case_job_delivery_idx').on(t.deliveryId),
+  ],
+);

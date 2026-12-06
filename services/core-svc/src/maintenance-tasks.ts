@@ -43,7 +43,7 @@ export interface KopisWiring {
   signals?: KopisSignals;
 }
 
-export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-purge-legacy', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge'] as const;
+export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-purge-legacy', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-cs-case-purge'] as const;
 
 export function coreMaintenanceTasks(
   database: Database,
@@ -94,6 +94,12 @@ export function coreMaintenanceTasks(
     run: async () => void (await database.db.execute(sql`delete from notification_subscription ns using event e where e.id = ns.event_id and ((ns.kind = 'OPEN' and e.open_at <= now()) or e.ends_at <= now())`)),
   });
   tasks.push({ name: 'notification-dedup-purge', when: 'daily', run: async () => void (await database.db.execute(sql`delete from notification_dedup where created_at < now() - interval '7 days'`)) });
+  // F-06-9 GAT-252-cs: 끝난(DONE·DEAD) CS 건 열기 행만 완료 30일 [가정] 뒤 지운다. 처리 중(PENDING·RETRYING) 행은 남긴다
+  tasks.push({
+    name: 'notification-cs-case-purge',
+    when: 'daily',
+    run: async () => void (await database.db.execute(sql`delete from "notification_cs_case_job" where status in ('DONE', 'DEAD') and completed_at < now() - interval '30 days'`)),
+  });
   if (o.shop) {
     const store = new DrizzleShopOrderStore(o.shop.database, clock);
     const attributes = new ProductAttributesCheck({ store, clock, signals: o.shop.signals, logger });

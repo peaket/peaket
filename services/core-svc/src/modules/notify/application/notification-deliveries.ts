@@ -150,8 +150,9 @@ export class NotificationDeliveries {
       return {
         deliveryId,
         kind: row.kind,
-        channel: row.channel,
-        requestedChannel: row.requestedChannel ?? row.channel,
+        // 원장은 실제 채널 LMS를 적지만 이 내부 응답의 계약 enum은 아직 SMS까지다. 화면 계약을 바꾸지 않고 여기서 접는다
+        channel: row.channel === 'LMS' ? 'SMS' : row.channel,
+        requestedChannel: (row.requestedChannel ?? row.channel) === 'LMS' ? 'SMS' : (row.requestedChannel ?? row.channel),
         status: row.status,
         providerStatus: row.providerStatus ?? null,
         providerResultCode: row.providerResultCode ?? null,
@@ -182,7 +183,7 @@ export class NotificationDeliveries {
     }
     for (const row of rows) {
       const recipient = byAccount.get(row.accountId);
-      const masked = row.channel === 'EMAIL' ? maskEmail(recipient?.email) : row.channel === 'ALIMTALK' || row.channel === 'SMS' ? maskPhone(recipient?.phone) : null;
+      const masked = row.channel === 'EMAIL' ? maskEmail(recipient?.email) : row.channel === 'ALIMTALK' || row.channel === 'SMS' || row.channel === 'LMS' ? maskPhone(recipient?.phone) : null;
       if (row.deliveryId) out.set(row.deliveryId, masked);
     }
     return out;

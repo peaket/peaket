@@ -55,12 +55,16 @@ export {
   checkPushKeys,
   isPublicAddress,
   NOTIFY_MAX_ATTEMPTS,
+  CS_CASE_MAX_ATTEMPTS,
+  csCaseRetryDelayMs,
+  notifyCsCaseEventKey,
   SUBSCRIPTION_LIMIT,
   PUSH_SUBSCRIPTION_LIMIT,
   type DeliveryStatus,
   type FanNoticeKind,
   type JobStatus,
   type NotificationChannel,
+  type NotificationDeliveryChannel,
   type ProviderStatus,
   type PushService,
   type SubscriptionEndReason,
@@ -68,7 +72,7 @@ export {
   type SubscriptionStatus,
   type Vars,
 } from './domain/fan-notify.js';
-export type { NotificationSubscription, PushSubscriptionRecord, NotificationProviderEventRecord } from './domain/fan-notify-records.js';
+export type { NotificationSubscription, PushSubscriptionRecord, NotificationProviderEventRecord, NotifyCsCaseJob, NotifyCsCaseJobStatus } from './domain/fan-notify-records.js';
 export type {
   BookingNoticeCatalog,
   BookingNoticeReader,
@@ -122,7 +126,6 @@ export {
   HttpNotifyCsCaseSink,
   LogNotifyCsCaseSink,
   NOTIFY_CS_CASE_TIMEOUT_MS,
-  notifyCsCaseEventKey,
   notifyCsCaseSinkFromEnv,
   type NotifyCsCaseSinkOptions,
 } from './adapters/http-notify-cs-cases.js';
@@ -231,11 +234,17 @@ export {
   mailTransportFromEnv,
   smsTransportFromEnv,
   providerConfigSummary,
+  providerAccountConfigFromEnv,
   redactProviderText,
+  solapiTemplateRejectCodesFromEnv,
   vapidFromEnv,
 } from './adapters/config.js';
 export { SesMailTransport } from './adapters/ses-mail-transport.js';
 export { SolapiSmsTransport, solapiTemplateIdOf } from './adapters/solapi-sms-transport.js';
 export { RefillingRateLimiter } from './adapters/rate-limit.js';
-export { NOTIFY_DEFAULT_KRW_PER_USD, NOTIFY_SES_USD_PER_MESSAGE, notifyMonthKeyKst, notifyUnitCostKrw, type NotifyCostChannel } from './domain/notify-cost.js';
+export { NOTIFY_DEFAULT_KRW_PER_USD, NOTIFY_SES_USD_PER_MESSAGE, notifyCostKrwOfCounts, notifyKstDayRange, notifyMonthKeyKst, notifyMonthRangeKst, notifyUnitCostKrw, notifyUtcDayRange, type NotifyCostChannel, type NotifyTimeRange } from './domain/notify-cost.js';
+export { notifyProviderGaugeValues, notifyUsageWindow, type NotifyProviderAccount, type NotifyProviderGaugeValues, type NotifyUsageLedger, type NotifyUsageSnapshot, type NotifyUsageWindow } from './domain/notify-usage.js';
+export { NotifyBudgetGuard, NOTIFY_BUDGET_REFRESH_MS, NOTIFY_BUDGET_SEND_REFRESH_MS, NOTIFY_BUDGET_STALE_MS, type NotifyBudgetGuardDeps } from './application/notify-budget-guard.js';
+export { NotifyUsagePoller, NOTIFY_SOLAPI_BALANCE_FRESH_MS, NOTIFY_USAGE_POLL_MS, type NotifyUsagePollerDeps } from './application/notify-usage-poller.js';
+export { DrizzleNotifyUsageLedger } from './adapters/db/drizzle-notify-usage.js';
 export { PromNotifySignals, type PromNotifySignalsOptions } from './adapters/prom-notify-signals.js';

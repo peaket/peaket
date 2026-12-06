@@ -13,14 +13,18 @@ import {
   MemoryFanNotifyStore,
   MemoryRecipientDirectory,
   NotificationIntake,
+  NotifyBudgetGuard,
   PromNotifySignals,
   SmsTransportError,
   SolapiSmsTransport,
   smsByteLength,
+  solapiTemplateRejectCodesFromEnv,
   subscriptionKeyOf,
   type BookingNoticeCatalog,
   type BookingNoticeView,
   type NotificationJob,
+  type NotifyUsageLedger,
+  type NotifyUsageSnapshot,
   type Recipient,
   type VapidConfig,
 } from '../src/modules/notify/index.js';
@@ -60,7 +64,7 @@ function noticeOf(over: Partial<BookingNoticeView> = {}): BookingNoticeView {
   };
 }
 
-function setup(o: { phone?: string | null; getPhoneFails?: boolean; subscriptions?: number; budgetExhausted?: boolean } = {}) {
+function setup(o: { phone?: string | null; getPhoneFails?: boolean; subscriptions?: number; budgetExhausted?: boolean; budgetGuard?: { budgetExhausted(): boolean } } = {}) {
   const clock = fakeClock({ now: NOW });
   const store = new MemoryFanNotifyStore();
   const mail = new FakeMailTransport();
@@ -94,6 +98,7 @@ function setup(o: { phone?: string | null; getPhoneFails?: boolean; subscription
   const catalog = { calls: [] as { eventId: string; tierIds: readonly string[] }[], async getBookingNotice(eventId: string, tierIds: readonly string[]) { this.calls.push({ eventId, tierIds }); return CATALOG; } };
   const textSkipped: string[] = [];
   const templateFallbacks: string[] = [];
+  const rejects: string[] = [];
   const signals = {
     suppressed: () => undefined,
     textSkipped: (r: string) => textSkipped.push(r),
@@ -101,7 +106,8 @@ function setup(o: { phone?: string | null; getPhoneFails?: boolean; subscription
     smsFallback: () => undefined,
     templateFallback: (r: string) => templateFallbacks.push(r),
     cost: () => undefined,
-    budgetExhausted: () => o.budgetExhausted ?? false,
+    solapiReject: (kind: 'template' | 'ip') => rejects.push(kind),
+    budgetExhausted: () => o.budgetGuard?.budgetExhausted() ?? o.budgetExhausted ?? false,
   };
   for (let i = 0; i < (o.subscriptions ?? 1); i += 1) {
     const kp = pushKeyPair();
@@ -125,7 +131,7 @@ function setup(o: { phone?: string | null; getPhoneFails?: boolean; subscription
     publicOrigin: 'https://peaket.example',
   } as never);
   const event = { type: 'CONFIRMED', eventKey, orderId, eventId: EVENT, accountId, occurredAtMs: NOW, amount: 308_000, items: [{ tierId: 'R' }, { tierId: 'R' }, { tierId: 'S' }] };
-  return { clock, store, mail, push, sms, recipients, accountId, orderId, noticeReader, catalog, signals, textSkipped, templateFallbacks, intake, worker, event, fixed };
+  return { clock, store, mail, push, sms, recipients, accountId, orderId, noticeReader, catalog, signals, textSkipped, templateFallbacks, rejects, intake, worker, event, fixed };
 }
 
 function alimtalkJob(store: MemoryFanNotifyStore, orderId: string, accountId: string): NotificationJob {
@@ -239,21 +245,27 @@ describe('F-06-9 N-T26 예매 확정 알림톡·문자', () => {
     expect(JSON.stringify(t.store.deliveries)).not.toContain('01012345678');
   });
 
-  test('N-T32 예산 100%여도 예매 확인서 이메일은 계속 가고 SMS 대체만 멈추며 비용·예산 지표를 남긴다', async () => {
+  test('N-T32 ⑥·⑦ 원장 예산이 100%면 예매 확인서 이메일·웹 푸시는 계속 가고 SMS 대체만 멈춘다', async () => {
+    // 파드 메모리 누적이 아니라 알림 원장의 KST 이번 달 SENT 배송을 센다(notify §4.10.4)
+    const snapshot: NotifyUsageSnapshot = {
+      monthByChannel: { SMS: 1 },
+      emailUtcDay: 0,
+      email24h: 0,
+      textKstDay: 1,
+      sesBounce24h: 0,
+      sesComplaint24h: 0,
+    };
+    const ledger: NotifyUsageLedger = { async read() { return snapshot; } };
     const registry = new PlatformMetrics('core-svc').registry;
-    const signals = new PromNotifySignals({ monthlyBudgetKrw: 10, clock: () => NOW });
-    signals.register(registry);
-    signals.cost('ses', 'EMAIL');
-    expect(signals.budgetExhausted()).toBe(false);
-    signals.cost('solapi', 'SMS');
-    expect(signals.budgetExhausted()).toBe(true);
-    const metrics = await registry.getMetricsAsJSON();
-    const names = metrics.map((m) => m.name);
-    expect(names).toEqual(expect.arrayContaining(['notify_cost_krw_total', 'notify_budget_ratio']));
-    const ratio = metrics.find((m) => m.name === 'notify_budget_ratio')!.values[0]!.value;
-    expect(ratio).toBeGreaterThan(1);
+    const notifySignals = new PromNotifySignals({ clock: () => NOW });
+    notifySignals.register(registry);
+    const guard = new NotifyBudgetGuard({ ledger, monthlyBudgetKrw: 10, clock: () => NOW, signals: notifySignals });
+    await guard.refresh();
+    expect(guard.budgetExhausted()).toBe(true);
+    const ratio = (await registry.getMetricsAsJSON()).find((m) => m.name === 'notify_budget_ratio')?.values[0]?.value;
+    expect(ratio).toBeGreaterThanOrEqual(1);
 
-    const t = setup({ budgetExhausted: true });
+    const t = setup({ budgetGuard: guard });
     await t.intake.bookingConfirmed(t.event);
     // 알림톡 영구 실패에 예산이 바닥나면 같은 요청 대체도, 새 문자 작업도 만들지 않는다
     t.sms.fail!.push(new SmsTransportError('PERMANENT', 'kakao-not-joined'));
@@ -263,7 +275,89 @@ describe('F-06-9 N-T26 예매 확정 알림톡·문자', () => {
     expect(t.sms.sent).toHaveLength(0);
     expect(run).toMatchObject({ attempted: 3, sent: 2, dead: 1 });
     expect([...t.store.jobs.keys()].some((k) => k.endsWith(':SMS'))).toBe(false);
-    expect((t.sms.sent ?? []).every((x) => x.allowSmsFallback !== true)).toBe(true);
+    expect(t.rejects).toEqual([]);
+
+    // 예산이 바닥난 뒤 남아 있던 문자 대체 작업은 보내지 않고 reason=budget으로 센다(계획 §4.3)
+    const fallbackKey = `BOOKING_CONFIRMED:${t.orderId}:CONFIRMED:${t.accountId}:SMS`;
+    expect(
+      await t.store.enqueue(
+        {
+          dedupKey: fallbackKey,
+          kind: 'BOOKING_CONFIRMED',
+          targetId: t.orderId,
+          accountId: t.accountId,
+          channel: 'SMS',
+          requestedChannel: 'SMS',
+          vars: {},
+          status: 'PENDING',
+          attempts: 0,
+          nextAttemptAt: new Date(NOW),
+          leaseUntil: null,
+          expiresAt: new Date(NOW + 24 * 60 * 60 * 1_000),
+          createdAt: new Date(NOW),
+        },
+        new Date(NOW),
+      ),
+    ).toEqual({ created: true });
+    expect(await t.worker.processDue(new Date(NOW + 2_000))).toMatchObject({ attempted: 1, suppressed: 1 });
+    expect(t.textSkipped).toEqual(['budget']);
+    expect(t.store.jobs.has(fallbackKey)).toBe(false);
+  });
+
+  test('N-T32 ⑨ Solapi 전송기는 403을 허용 IP 거절로, 표에 있는 실패 코드를 템플릿 반려로만 분류한다', async () => {
+    const message = {
+      to: '+821012345678',
+      body: '피켓 알림',
+      messageKey: 'BOOKING_CONFIRMED:o:a:ALIMTALK',
+      kind: 'BOOKING_CONFIRMED',
+      templateVersion: 'v1',
+      locale: 'ko' as const,
+    };
+    const base = { apiKey: 'local-key', apiSecret: 'local-secret', senderNumber: '0215440000' } as const;
+    const alimtalk = { pfId: 'pf-local', templates: { 'BOOKING_CONFIRMED:ko:v1': 'tpl-booking' } };
+
+    const forbidden = await new SolapiSmsTransport({
+      ...base,
+      alimtalk,
+      fetch: async () => ({ status: 403, headers: {}, text: async () => '' }),
+    })
+      .send(message)
+      .catch((e: unknown) => e);
+    expect(forbidden).toMatchObject({ status: 403, providerReject: 'ip' });
+
+    const template = await new SolapiSmsTransport({
+      ...base,
+      alimtalk,
+      templateRejectCodes: solapiTemplateRejectCodesFromEnv({ PEAKET_SOLAPI_TEMPLATE_REJECT_CODES: '1030' }),
+      fetch: async () => ({ status: 200, headers: {}, text: async () => JSON.stringify({ messageList: [{ messageId: 'tpl-1', statusCode: '1030', type: 'ATA' }] }) }),
+    })
+      .send(message)
+      .catch((e: unknown) => e);
+    expect(template).toMatchObject({ providerReject: 'template' });
+
+    const unknown = await new SolapiSmsTransport({
+      ...base,
+      alimtalk,
+      templateRejectCodes: solapiTemplateRejectCodesFromEnv({ PEAKET_SOLAPI_TEMPLATE_REJECT_CODES: '1030' }),
+      fetch: async () => ({ status: 200, headers: {}, text: async () => JSON.stringify({ messageList: [{ messageId: 'tpl-2', statusCode: '1999', type: 'ATA' }] }) }),
+    })
+      .send(message)
+      .catch((e: unknown) => e);
+    expect(unknown).toBeInstanceOf(SmsTransportError);
+    expect((unknown as { providerReject?: string }).providerReject, '표에 없는 코드는 추측하지 않는다').toBeUndefined();
+  });
+
+  test('N-T32 ⑨-b 작업자는 잡은 제공자 거절을 시도마다 한 번 센다', async () => {
+    for (const kind of ['template', 'ip'] as const) {
+      const t = setup();
+      await t.intake.bookingConfirmed(t.event);
+      const error = new SmsTransportError('PERMANENT', `solapi-reject-${kind}`, 200);
+      Object.defineProperty(error, 'providerReject', { value: kind });
+      t.sms.fail!.push(error);
+      const run = await t.worker.processDue(new Date(NOW + 1_000));
+      expect(run.attempted).toBe(3);
+      expect(t.rejects).toEqual([kind]);
+    }
   });
 
   test('N-T26 Solapi 어댑터는 지역 HTTP 서버로 send-many/detail을 보내고 실제 채널을 돌려준다', async () => {

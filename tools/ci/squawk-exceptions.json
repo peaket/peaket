@@ -366,6 +366,13 @@
     "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
     "expiresAt": "2027-06-30"
   },
+  "services/core-svc/migrations/0078_notification_cs_case_job.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "GAT-252-cs 0078이 같은 트랜잭션에서 새 빈 표 notification_cs_case_job을 만들고 바로 그 표에 due 부분 색인(next_attempt_at WHERE status IN (PENDING, RETRYING))과 delivery_id 색인을 만든다. Drizzle 마이그레이션은 파일을 트랜잭션으로 감싸므로 그 안에서 CREATE INDEX CONCURRENTLY를 쓸 수 없고, 두 색인 모두 새 표에만 있어 기존 행·읽기 트래픽을 잠그지 않는다(PR #106 CI, docs/review/plans/GAT-252-cs.md 구현 결과)",
+    "expiresAt": "2027-06-30"
+  },
   "services/identity-svc/migrations/0000_identity_session.sql": {
     "rules": [
       "adding-foreign-key-constraint",

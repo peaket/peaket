@@ -74,6 +74,7 @@ import {
 import {
   CatalogBookingNoticeView,
   DrizzleNotifyHeldEvents,
+  DrizzleNotifyUsageLedger,
   DrizzleWebhookStore,
   FanNotificationWorker,
   HttpBookingNoticeReader,
@@ -82,7 +83,9 @@ import {
   mergeNoticeServiceDefinition,
   NotificationIntake,
   NotificationTemplateSubmissions,
+  NotifyBudgetGuard,
   NotifyEventHandler,
+  NotifyUsagePoller,
   PromNotifySignals,
   notifyCsCaseSinkFromEnv,
   ProviderEventsMetrics,
@@ -90,6 +93,7 @@ import {
   WebhookWorker,
   notificationTemplateHandlers,
   notificationTemplateServiceDefinition,
+  providerAccountConfigFromEnv,
 } from './modules/notify/index.js';
 import { AuthorityDataReads, authorityDataHandlers, coreAuthorityPackage, DrizzleAuthorityPosts } from './modules/authority-data/index.js';
 import { GrpcHeldTickets, GrpcMerchPayments, RedisMerchStock, type ShopLogger, ShopSignals, closedShopReauthGate, shopReauthGateFromEnv, unavailableHeldTickets, unavailableMerchPayments, unavailableMerchStock } from './modules/shop/index.js';
@@ -294,7 +298,34 @@ const notifyBudgetKrw = Number(process.env.PEAKET_NOTIFY_MONTHLY_BUDGET_KRW ?? 0
 if (!Number.isFinite(notifyBudgetKrw) || notifyBudgetKrw < 0) throw new Error('PEAKET_NOTIFY_MONTHLY_BUDGET_KRW는 0 이상 숫자여야 합니다');
 const notifyKrwPerUsd = Number(process.env.PEAKET_NOTIFY_KRW_PER_USD ?? 1_400);
 if (!Number.isFinite(notifyKrwPerUsd) || notifyKrwPerUsd <= 0) throw new Error('PEAKET_NOTIFY_KRW_PER_USD는 0보다 큰 숫자여야 합니다');
-const notifySignals = new PromNotifySignals({ monthlyBudgetKrw: notifyBudgetKrw, krwPerUsd: notifyKrwPerUsd });
+// 제공자 계정 상태 확인값(T4 전까지 운영자 입력). 값이 틀리면 listen 전에 던진다(fail-closed). 없으면 그 게이지는 만들지 않는다
+const notifyProviderAccount = providerAccountConfigFromEnv(process.env, systemClock.now());
+// 예산 가드는 알림 원장(core_notify)을 30초마다 다시 읽고, 발송 성공 때 10초에 한 번까지 앞당긴다.
+// 워커는 같은 PromNotifySignals의 budgetExhausted()로 판단하므로 조립에서 가드 하나를 붙인다(호출 모양은 그대로)
+const notifyBudgetHolder: { guard?: NotifyBudgetGuard } = {};
+const notifySignals = new PromNotifySignals({
+  krwPerUsd: notifyKrwPerUsd,
+  budget: { budgetExhausted: () => notifyBudgetHolder.guard?.budgetExhausted() ?? false },
+  onSend: () => notifyBudgetHolder.guard?.noteSend(),
+});
+const notifyUsageLedger = new DrizzleNotifyUsageLedger(notifyDatabase);
+const notifyBudgetGuard = new NotifyBudgetGuard({
+  ledger: notifyUsageLedger,
+  monthlyBudgetKrw: notifyBudgetKrw,
+  krwPerUsd: notifyKrwPerUsd,
+  clock: () => systemClock.now(),
+  signals: notifySignals,
+  log: (line) => console.log(JSON.stringify(line)),
+});
+notifyBudgetHolder.guard = notifyBudgetGuard;
+// SES·Solapi 제공자 지표 일곱을 30초마다 낸다. 예산이 0이어도 지표는 계속 낸다
+const notifyUsagePoller = new NotifyUsagePoller({
+  ledger: notifyUsageLedger,
+  account: notifyProviderAccount,
+  signals: notifySignals,
+  clock: () => systemClock.now(),
+  log: (line) => console.log(JSON.stringify(line)),
+});
 const bookingNotice = purchaseHttpUrl
   ? new HttpBookingNoticeReader(createExternalHttpClient({ provider: 'purchase-svc', baseUrl: purchaseHttpUrl, timeoutCapMs: 300 }), process.env.PEAKET_INTERNAL_TOKEN)
   : undefined;
@@ -543,6 +574,11 @@ webhookWorker?.start();
 
 // BAT-455 팬 알림 발송기(GAT-250). PEAKET_NOTIFY_WORKER=off면 켜지 않는다. 원장 저장소는 core_notify 연결이다
 const fanNotifyWorker = process.env.PEAKET_NOTIFY_WORKER === 'off' ? undefined : service.app.get(FanNotificationWorker);
+// F-06-9 GAT-252 T1: 원장 기준 예산을 시작 때 한 번 읽고(실패는 fail-closed) 30초마다 갱신한다.
+// 제공자 지표 폴러도 30초마다 원장을 읽고, 시작 때 바로 한 번 읽는다
+await notifyBudgetGuard.refresh();
+notifyBudgetGuard.start();
+notifyUsagePoller.start();
 fanNotifyWorker?.start();
 
 // 답변 뒤 14일 [가정] 자동 닫기(docs/data.md inquiry.closed_at). PEAKET_INQUIRY_AUTO_CLOSE=off면 켜지 않는다.
@@ -604,6 +640,8 @@ function shutdown(): Promise<void> {
   closing ??= (async () => {
     webhookWorker?.stop();
     fanNotifyWorker?.stop();
+    notifyBudgetGuard.stop();
+    notifyUsagePoller.stop();
     inquiryAutoClose?.stop();
     await notifyGrpc?.close();
     searchTimers.stop();

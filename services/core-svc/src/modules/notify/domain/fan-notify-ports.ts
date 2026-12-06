@@ -1,8 +1,10 @@
 // BAT-455 팬 알림 저장·전송 포트: 신청·푸시 구독·발송 원장·받는 사람 조회·이메일·웹 푸시.
-import type { DeliveryStatus, NotificationChannel, ProviderStatus } from './fan-notify.js';
-import type { NotificationSubscription, PushSubscriptionRecord, NotificationJob, NotificationDeliveryRecord, NotificationProviderEventRecord } from './fan-notify-records.js';
+import type { DeliveryStatus, NotificationChannel, NotifyCsCaseReason, ProviderStatus } from './fan-notify.js';
+import type { NotificationSubscription, PushSubscriptionRecord, NotificationJob, NotificationDeliveryRecord, NotificationProviderEventRecord, NotifyCsCaseJob } from './fan-notify-records.js';
+import type { NotifyProviderGaugeValues } from './notify-usage.js';
 
 export * from './fan-notify-records.js';
+export type { NotifyProviderAccount, NotifyProviderGaugeValues, NotifyUsageLedger, NotifyUsageSnapshot, NotifyUsageWindow } from './notify-usage.js';
 
 export interface SubscriptionStateView {
   eventId: string;
@@ -72,16 +74,28 @@ export interface FanNotifyStore {
   listDeliveriesForOps(q: DeliveryListQuery): Promise<NotificationDeliveryRecord[]>;
   purgeDedupBefore(cutoff: Date): Promise<number>;
 
+  // 알림 실패 CS 건 열기 대기열(notification_cs_case_job, F-06-9 GAT-252-cs, notify §4.10.1)
+  /**
+   * 발송 원장 기록·발송 작업 삭제·CS 건 대기열 행 넣기를 한 트랜잭션으로 끝낸다.
+   * csCase가 없으면 지금의 insertDelivery+deleteJob과 같다. 대기열 행이 이미 있으면 그 행은 바꾸지 않는다.
+   */
+  finishJob(record: { job: NotificationJob; delivery: NotificationDeliveryRecord; csCase?: NotifyCsCaseJob }): Promise<void>;
+  /** due(PENDING·RETRYING, next_attempt_at <= now, 임대 없음/만료)를 짧은 트랜잭션에서 집어 임대를 건다 */
+  leaseDueCsCases(now: Date, limit: number, leaseMs: number): Promise<NotifyCsCaseJob[]>;
+  /** 임대를 쥔 PENDING·RETRYING 행만 고친다. DONE·DEAD를 되돌리지 않는다 */
+  saveCsCase(record: NotifyCsCaseJob): Promise<void>;
+
   // 제공자 사건(notification_provider_event, ADR-0388). 본문·주소·전화번호는 넣지 않는다
   insertProviderEvent(record: NotificationProviderEventRecord): Promise<boolean>;
   markProviderEventApplied(provider: 'ses' | 'solapi', providerEventId: string, appliedAt: Date): Promise<void>;
   /** 더 새로운 사건일 때만 원장의 provider_* 칸을 바꾼다. 바꿨으면 true */
   applyProviderResult(o: { dedupKey: string; sentAt: Date; providerStatus: ProviderStatus; providerResultCode: string | null; providerEventId: string; occurredAt: Date }): Promise<boolean>;
   /**
-   * 결과 보고가 알림톡이 문자로 대체됐다고 알리면 그 배송의 channel을 SMS로 고친다(notify §4.9.3). requested_channel은 ALIMTALK 그대로다.
-   * channel·requested_channel이 둘 다 ALIMTALK인 행만 바꾸고 되돌리지 않는다. 이 호출이 바꿨을 때만 true(대체를 한 번만 센다)
+   * 결과 보고가 알림톡이 문자로 대체됐다고 알리면 그 배송의 channel을 실제 채널(SMS·LMS)로 고친다(notify §4.9.3).
+   * requested_channel은 ALIMTALK 그대로다. channel·requested_channel이 둘 다 ALIMTALK인 행만 바꾸고 되돌리지 않는다.
+   * 이 호출이 바꿨을 때만 true(대체·차액을 한 번만 센다)
    */
-  applySmsFallbackChannel(o: { dedupKey: string; sentAt: Date }): Promise<boolean>;
+  applySmsFallbackChannel(o: { dedupKey: string; sentAt: Date; channel: 'SMS' | 'LMS' }): Promise<boolean>;
 
   // CS 다시 보내기 상한(notify §4.10.1)
   countResendsForDelivery(deliveryId: string): Promise<number>;
@@ -194,6 +208,14 @@ export interface NotifySignals {
   templateFallback?(reason: 'no_active'): void;
   /** 발송 성공의 비용(원). 라벨에 계정·주문·번호를 넣지 않는다 */
   cost?(provider: 'ses' | 'solapi', channel: 'EMAIL' | 'ALIMTALK' | 'SMS' | 'LMS'): void;
+  /** 결과 보고로 알림톡이 문자로 확정된 차액(원)만 센다(예: ALIMTALK→LMS 32원) */
+  costFallback?(from: 'ALIMTALK', to: 'SMS' | 'LMS'): void;
+  /** 원장 기준 월 예산 비율(1이면 100%). undefined면 시계열을 지운다(0을 만들지 않는다) */
+  budgetRatio?(value: number | undefined): void;
+  /** 제공자 계정 상태·원장에서 만든 게이지. 값이 없는 지표는 시계열을 지운다 */
+  providerUsage?(values: NotifyProviderGaugeValues): void;
+  /** Solapi 템플릿 반려·허용 IP 거절. 분류기가 아는 것만 센다 */
+  solapiReject?(kind: 'template' | 'ip'): void;
   /** 월 예산이 바닥나 SMS 대체를 멈춰야 하는가. 예매 확인서 이메일은 계속 간다 */
   budgetExhausted?(): boolean;
   /** CS 다시 보내기 결과(created·duplicate·rejected) */
@@ -292,11 +314,7 @@ export interface SmsSendResult {
   channel?: 'ALIMTALK' | 'SMS' | 'LMS';
 }
 
-/**
- * 알림이 끝내 닿지 못한 까닭(notify §4.10.1). BOUNCED는 영구 반송, COMPLAINED는 스팸 신고다.
- * DEAD·EXPIRED는 우리 발송기가 다시 보내기를 끝냈을 때다. FAILED는 건을 열지 않는다(다시 보내기 대상도 아니다).
- */
-export type NotifyCsCaseReason = 'BOUNCED' | 'COMPLAINED' | 'DEAD' | 'EXPIRED';
+export type { NotifyCsCaseReason } from './fan-notify.js';
 
 /**
  * 알림 미도달 CS 건을 여는 입력. 대상은 원래 배송(deliveryId)이고 같은 배송은 한 건이다(멱등 키 `notify-undelivered:{deliveryId}`).
@@ -347,6 +365,8 @@ export class SmsTransportError extends Error {
     readonly retryAfterMs?: number,
     /** 알림톡 판이 없어 보내지 못한 경우. 워커가 no_active 대체 지표를 센다 */
     readonly reason?: 'template-missing',
+    /** 제공자가 거절한 갈래(notify §4.10.3). 분류기가 아는 코드·403만 싣고 추측하지 않는다 */
+    readonly providerReject?: 'template' | 'ip',
   ) {
     super(message);
     this.name = 'SmsTransportError';
