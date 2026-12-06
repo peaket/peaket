@@ -35,3 +35,4 @@
 - 비용: 봉투 꼴과 직렬화를 payment-svc에서도 유지한다(identity-svc의 같은 꼴과 따로). 계좌번호를 봉할 때마다 KMS 왕복 하나가 승인 실행기의 트랜잭션 앞에 더해진다(트랜잭션 안에서는 부르지 않는다, payment.md §6).
 - 남는 한계: 서울 KMS가 답하지 않을 때 복구 리전 복제 키로 넘기기(identity-svc TOTP의 ADR-0102 넘기기)는 두 키 모두 이번에 하지 않는다. 그동안 가상계좌 번호를 저장하지 못한 건은 SEV2로 드러나고 화면은 번호 없이 안내한다. 실제 KMS 키·키 정책·IAM 적용은 T4 미실행이다.
 - 다시 볼 조건: 결제 원장 밖의 다른 데이터가 같은 봉투를 쓰게 되거나 복구 리전 넘기기가 필요해지면 Encryption SDK와 넘기기를 함께 다시 본다.
+- 보강(2026-12-06, F-09-9-kms): admin-totp 키는 결제 가상계좌 키와 별개의 전용 키이고 identity-svc에 `kms:GenerateDataKey`·`kms:Decrypt`만 준다(`kms:Encrypt` 없음). 결제 키와 payment-svc 권한은 바꾸지 않는다. 실제 키·키 정책·IAM 적용은 T4 미실행이다.

@@ -4,7 +4,7 @@
 locals {
   keys = jsondecode(file("${path.module}/key-plan.json"))
 
-  # 권한 이름 → KMS 동작 이름. 정본의 Encrypt·Decrypt·GenerateMac·VerifyMac과 봉투 암호화의 GenerateDataKey(가상계좌 키, ADR-0428 결정 7)만 쓴다.
+  # 권한 이름 → KMS 동작 이름. 정본의 Encrypt·Decrypt·GenerateMac·VerifyMac과 봉투 암호화의 GenerateDataKey(가상계좌 키·admin-totp 키, ADR-0428 결정 7·보강)만 쓴다.
   # 키의 암호화 컨텍스트 조건(kms:EncryptionContext:purpose)은 동작을 가리지 않고 그 키의 모든 문장에 붙는다(아래 key_policies).
   action_names = {
     encrypt         = "Encrypt"
