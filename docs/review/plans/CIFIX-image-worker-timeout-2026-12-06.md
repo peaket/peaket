@@ -57,7 +57,7 @@
 | --- | --- | --- | --- | --- |
 | plan | opencode-cifix-image-plan | deepseek-v4.1-flash | 2026-12-06T19:30+09:00 | 2026-12-06T19:40+09:00 |
 | test | opencode-cifix-image-test | deepseek-v4.1-flash | 2026-12-06T20:25+09:00 | 2026-12-06T20:35+09:00 |
-| review | opencode-cifix-image-review | deepseek-v4.1-flash | 2026-12-06T19:55+09:00 | 2026-12-06T20:05+09:00 |
+| review | opencode-cifix-image-review | deepseek-v4.1-flash | 2026-12-06T20:31+09:00 | 2026-12-06T20:45+09:00 |
 
 ## 8. 실패 확인
 
@@ -70,4 +70,15 @@
 
 ## 9. 리뷰
 
-(시험 커밋 뒤 독립 리뷰 담당이 채운다.)
+시험 리뷰(opencode-cifix-image-review, 2026-12-06). 본 것: 시험 커밋 `fe91a5499`의 바뀐 부분(`git show`·`git diff origin/develop..HEAD`), 이 계획, `services/core-svc/test-int/image-worker.int.test.ts`의 D-T35 ①·②·④, `services/core-svc/vitest.integration.config.mjs`, `docs/architecture.md` §8.6, `peaket-test-antipatterns`. 기준 트리는 이 가지 `fe91a5499`이고 제품 코드는 `origin/develop` `485e226e3`와 같다. CI 로그는 계획 §3·§8의 기록을 따랐고, 이 작업 폴더에서 통합 시험을 다시 돌리지 않았다.
+
+- **바뀐 범위**: 커밋은 계획과 `image-worker.int.test.ts` 두 파일만 바꾼다. 시험 파일의 바뀐 줄은 D-T35 ④ EXIF GPS 시험의 `processImage(key)` → `processImage(key, 'IMAGE_KIND_PRODUCTION', 60_000)`(350~351행), 그 시험의 한도 `}, 120_000);`(361행), 한 줄 주석뿐이다. 단언(`IMAGE_STATUS_ACCEPTED`, `names.length`, `SECRET`·`exif|gps` 부재), 픽스처(`png(1200, 1600, exifWithSecret())`·`poster-exif-800x1000.jpg.b64`), `processImage` 기본값 20초(152행), 다른 D-T35 시험은 바뀌지 않았다. 제품 코드·워크플로·계획 밖 설정도 없다.
+- **60초 근거**: D-T35 ①(229~259행)이 같은 1200×1600 입력에 이미 `processImage(..., 60_000)`과 시험 한도 120_000을 쓴다. D-T35 ②(800×1000 JPEG/WebP)는 기본 20초 그대로라 작은 입력의 기존 기한을 약하게 하지 않는다. 계획 §3·§8이 든 실패는 CI `node / node`의 `DEADLINE_EXCEEDED`이고, 산출물 단언 실패가 아니다.
+- **시험 한도**: `vitest.integration.config.mjs`의 기본 `testTimeout`은 30초라, 호출 기한만 60초로 두면 30초에 `Test timed out`이 먼저 난다. D-T35 ④의 `}, 120_000);`은 D-T35 ①과 같은 꼴이고 gRPC 기한 60초를 가리지 않는다(60초를 넘기면 여전히 `DEADLINE_EXCEEDED`).
+- **로컬 확인 한계**: 이 작업 폴더에는 Docker/PostgreSQL이 없어 통합 시험을 돌리지 않았다. 계획 §3·§8이 그 사실과 "기한 변경 뒤 CI `node / node`가 첫 확인"을 그대로 적고 있어, 통과를 미리 주장하지 않는다. 60초도 넘으면 제품 인코딩 성능·CI 자원 문제로 보고한다는 §6의 실패 시나리오도 맞다.
+- **안티패턴**: 고정 대기·재시도·전역 `testTimeout` 인상·skip·내부 업무 로직 모킹이 없다. 한 시험의 gRPC 호출 기한과 그 시험의 한도만 넓혔다. 시험은 여전히 AVIF·WebP 산출물의 SECRET·exif|gps 부재를 정확한 값으로 본다.
+- **게이트**: `python -I -X utf8 tools/doc-check/check_all.py` 오류 0·경고 13(기존). `git diff --check` 통과. `pnpm --filter @peaket/core-svc typecheck`는 이 작업 폴더에 `node_modules`·`dist`가 없어 돌리지 못했다(빌드된 작업 폴더가 아니다). `node tools/ci/roles-check.mjs --base origin/develop --head fe91a5499`는 시험 고정 전이라 `[차례]`·`[구성]` review 없음 2건으로 실패했고, 이는 계획 §8과 같은 정상 결과다. 리뷰 커밋을 붙인 뒤 같은 명령이 통과해야 한다.
+
+지적: 없음.
+
+**판정: 통과 — 시험 고정(지적 0).**
