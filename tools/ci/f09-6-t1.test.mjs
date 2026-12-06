@@ -14,7 +14,6 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const MODULE_DIR = join(REPO, 'infra', 'modules', 'security-audit');
 const MODULE_FILES = ['versions.tf', 'variables.tf', 'main.tf', 'outputs.tf'];
 const STAGING_DIR = join(REPO, 'infra', 'stacks', 'staging');
-const IAC_CHECK = join(REPO, '.github', 'workflows', 'iac-check.yml');
 const RULES_FILE = join(REPO, 'deploy', 'security', 'audit-rules.json');
 const JOB_FILE = join(REPO, 'deploy', 'jobs', 'security-log-scan.yaml');
 const ALERT_FILE = join(REPO, 'deploy', 'platform', 'observability', 'alerts', 'security-audit.yaml');
@@ -310,7 +309,8 @@ test('S441-12 (BOT-140) 작업 YAML은 suspend된 CronJob 둘(5분·1분)과 규
   assertNoAccountValues(text, 'deploy/jobs/security-log-scan.yaml');
 });
 
-test('S441-13 (BOT-140) 스테이징 스택은 enable_security_audit(기본 false)로 모듈을 부르고 iac-check가 모듈을 검증한다', () => {
+// iac-check 등재는 ADR-0169에 따라 워크플로 전용 PR로 분리한다. 이 시험은 스테이징 스택의 모듈 호출만 본다.
+test('S441-13 (BOT-140) 스테이징 스택은 enable_security_audit(기본 false)로 모듈을 부른다', () => {
   const stackFile = join(STAGING_DIR, 'security-audit.tf');
   assert.ok(exists(stackFile), 'infra/stacks/staging/security-audit.tf가 없다');
   const stack = blocksOf(stripComments(readFileSync(stackFile, 'utf8')));
@@ -335,11 +335,6 @@ test('S441-13 (BOT-140) 스테이징 스택은 enable_security_audit(기본 fals
   const outs = blocksOf(stripComments(readFileSync(join(STAGING_DIR, 'outputs.tf'), 'utf8')));
   const outBodies = outs.filter((b) => b.kind === 'output' && b.body.includes('module.security_audit'));
   assert.ok(outBodies.length >= 1, 'security_audit 모듈 출력이 없다');
-
-  const iac = read(IAC_CHECK);
-  const line = iac.split(/\r?\n/).find((l) => /for module in infra\/modules\//.test(l));
-  assert.ok(line, 'iac-check에 모듈 검증 줄이 없다');
-  assert.ok(line.split(/[\s;]+/).includes('infra/modules/security-audit'), `iac-check 모듈 줄에 security-audit이 없다: ${line.trim()}`);
 
   assertNoAccountValues(stripComments(readFileSync(stackFile, 'utf8')), 'infra/stacks/staging/security-audit.tf');
 });
