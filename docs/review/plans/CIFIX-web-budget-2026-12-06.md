@@ -264,6 +264,13 @@ corepack pnpm test                         # 예산 도구·검사기 단위 시
 - **측정**: `--project=lighthouse --grep "§5.8 Lighthouse 월렛:"`를 3회. 회차별 5회 가운데 값 TBT는 **171·196·456ms**(세 회차 가운데 값 **196ms**). LCP 2,128·2,126·2,149ms, CLS 0.00046·0.00040·0.0833. 세 회차 가운데 값 기준 TBT는 한도 200 안이지만 한 회차는 456ms로 흔들렸다. 선반입을 끄기 전 전체 Lighthouse 1회의 월렛 TBT 가운데 값은 225ms였고 CI는 237ms였다.
 - **잔여**: 456ms 회차는 로컬 Windows 부하 변동으로 보이며, 같은 실행의 다른 페이지도 TBT가 크게 흔들렸다. QR 기능은 그대로 두었고 테스트·한도·기준선은 바꾸지 않았다. CI `web / budgets`의 가운데 값으로 최종 판정한다.
 
+### 월렛 TBT 2차 (CI 213.5ms > 200ms)
+
+- **카드·QR 수**: 이 빌드의 `/my/tickets`는 팬 API 출처가 닿지 않아 `티켓을 불러오지 못했습니다` 오류 상태다. Playwright로 4초 뒤 DOM을 세어 보니 `article` 0개, `img.wallet-qr-skeleton` 0개, `[aria-label*="입장 QR"]` 0개였다. `DeviceQrLazy`·`ReturnActionLazy`는 마운트되지 않아, "화면 밖 카드의 QR이 먼저 만들어진다"는 가설은 이 시험에서 성립하지 않았다.
+- **long task**: Lighthouse LHR에서 TBT 223ms였고, long task는 문서 205ms(816ms), `1pewkzd3dntyw.js` 192·105ms(3.1·3.3초), `0olvyuecwugqw.js` 102ms(6.2초)였다. `0olvyuecwugqw.js`는 Zod 번들이고, `wallet-sync/sync.ts`가 `ListTicketsResponse`를 정적 import해 실패·401만 오는 첫 방문에도 Zod를 평가하고 있었다.
+- **고침**: `sync.ts`의 계약 import를 `import type`으로 바꾸고, 200 응답을 처음 받을 때만 `import('@peaket/contracts/openapi/tickets')`로 Zod를 싣는다. 실패·401만 오는 첫 방문은 Zod를 평가하지 않는다. QR·돌려주기·재발급 링크 기능과 동작은 그대로다.
+- **측정**: 수정 빌드에서 `--project=lighthouse --grep "§5.8 Lighthouse 월렛:"` 3회. TBT 가운데 값은 **139·113·114ms**(세 회차 가운데 값 **114ms**, 목표 190 이하), LCP 2,122·2,118·2,135ms, CLS 0.0833·0.00047·0.0833. 월렛 `js` 예산은 **165.7kB ≤ 166kB**로 그대로다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
