@@ -73,7 +73,7 @@
 | F-04-18 | 분석·포렌식 | CMP-079 봇 후보 산점도·2D 대체 | 일부 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
 | F-04-19 | 분석·포렌식 | 연구 내보내기·fraud summary·용량 외삽 | 일부 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
 | F-04-20 | 분석·포렌식 | queue-svc 1초 대기 집계 QueueAggregate | 완료 | release | R-797, 8d0b58848, 계획 docs/review/plans/F-04-20.md | queue-svc | 없음 | - | QueueEntryRecord 몫은 F-04-7 범위 |
-| F-04-21 | 분석·포렌식 | 공연 리포트 API·결정 기록·trust-reassess | 대기 | frozen-local | v1 계약 밖: 2026-12-04 다시 나눔(ADR-0418)으로 더한 행. 로컬 트랙에서 개발. | - | - | - | 대기: 단계 줄 OPS-250 꼬리의 목표 안 남은 것 |
+| F-04-21 | 분석·포렌식 | 공연 리포트 API·결정 기록·trust-reassess | 일부 완료 | frozen-local | v1 계약 밖: 2026-12-04 다시 나눔(ADR-0418)으로 더한 행. 로컬 트랙에서 개발. | - | - | - | 대기: 단계 줄 OPS-250 꼬리의 목표 안 남은 것 |
 | F-05-1 | 현장 입장 | 월렛·부스 재발급·홈 화면 추가·SW 정리 | 완료 | release | R-787, 계획 docs/review/plans/F-05-1.md. GAT-020 Android 월렛 QR·새로고침·PWA 설치 통과(9914e4718), PC 키 증명 측정 af63e511b. 키 증명 v1 미채택, 기존 QR·부스 재발급 유지. iPhone Safari·홈 화면·실제 스캐너는 소유자 보류로 v1 위험 수용 | ticket-svc, web, partner | 없음 | ticket 0012 | iPhone Safari·홈 화면·실제 스캐너 확인은 보류(위험 수용). 키 증명은 v1 미채택(기존 QR·부스 재발급 유지) |
 | F-05-2 | 현장 입장 | 양도 요청·수락·결제자 돌려주기 | 완료 | release | R-810, ba4c523da, reflow c3175c7b5(닫힘), ADR-0383, 계획 docs/review/plans/F-05-2.md | ticket-svc, web | 없음 | ticket 0018 | 출시 몫 끝(거절 화면·알림은 F-05-11 동결) |
 | F-05-3 | 현장 입장 | 우선 구매 권리·PRIORITY 보류·만료 | 완료 | release | R-812, 9440db38d, ADR-0385, 계획 docs/review/plans/F-05-3.md | purchase-svc, queue-svc | 없음 | - | IR-04~10은 정리 목록 |
