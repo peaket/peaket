@@ -149,3 +149,16 @@ test('OPS-140-S2-A2 보존 기한 5일에는 울리지 않고 5일+1초가 5분 
 test('OPS-140-S2-A3 미리 만든 달이 2에는 울리지 않고 1이 10분 이어지면 SEV2 hygiene이다', () => {
   runGroups('OPS-140-S2-A3');
 });
+
+// F-01-11-s3(OPS-140): 정비 일의 침묵(stale·실패·absent). 리더 join, for 경계, 서비스별 absent를 본다(계획 §5).
+test('OPS-140-S3-A1 지금 리더의 26시간 stale은 5분 뒤 SEV2이고 옛 리더의 낡은 series는 리더 join에서 빠진다', () => {
+  runGroups('OPS-140-S3-A1');
+});
+
+test('OPS-140-S3-A2 정비 일 실패 증가는 30초에는 울리지 않고 한 시간 창에 1이 늘면 바로 SEV3이다', () => {
+  runGroups('OPS-140-S3-A2');
+});
+
+test('OPS-140-S3-A3 세 지표가 없으면 26시간 뒤 서비스별 SEV2가 울리고 정상 값이 있으면 울리지 않는다', () => {
+  runGroups('OPS-140-S3-A3');
+});
