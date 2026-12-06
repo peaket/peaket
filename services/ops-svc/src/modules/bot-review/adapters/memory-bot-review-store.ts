@@ -59,6 +59,23 @@ export class MemoryBotReviewStore implements BotReviewStore {
     return this.#judgements.get(sampleId);
   }
 
+  /** 같은 회차·같은 판정 사건 키의 다른 표본 판정 가운데 가장 먼저 기록한 것 */
+  async findSessionJudgement(query: { eventId: string; verdictEventKey: string; excludeSampleId: string }): Promise<BotReviewJudgement | undefined> {
+    const eventId = query.eventId.toLowerCase();
+    const verdictEventKey = query.verdictEventKey.toLowerCase();
+    const excludeSampleId = query.excludeSampleId.toLowerCase();
+    const batches = new Map([...this.#batches.values()].map((b) => [b.batchId, b]));
+    let earliest: BotReviewJudgement | undefined;
+    for (const sample of this.#samples.values()) {
+      if (sample.sampleId === excludeSampleId || sample.verdictEventKey.toLowerCase() !== verdictEventKey) continue;
+      if (batches.get(sample.batchId)?.eventId.toLowerCase() !== eventId) continue;
+      const judgement = this.#judgements.get(sample.sampleId);
+      if (!judgement) continue;
+      if (!earliest || judgement.recordedAtMs < earliest.recordedAtMs) earliest = judgement;
+    }
+    return earliest;
+  }
+
   async countJudgements(batchId: string): Promise<{ human: number; bot: number; undecided: number }> {
     let human = 0;
     let bot = 0;

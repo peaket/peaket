@@ -15,8 +15,8 @@ export const OpsBotReviewSample = zod.object({
   "sampleId": zod.string().optional(),
   "sessionRef": zod.string().optional().describe('가명 세션 ID'),
   "status": zod.enum(['PENDING', 'RECORDED']).optional(),
-  "riskBand": zod.string().nullish().describe('위험 점수 범주. HUMAN_BASELINE은 null'),
-  "behaviorSummaryBand": zod.string().nullish().describe('행동 신호 요약 범주. HUMAN_BASELINE은 null'),
+  "riskBand": zod.string().nullish().describe('위험 점수 범주. 두 표본 종류 모두 카드에서는 null(가림)'),
+  "behaviorSummaryBand": zod.string().nullish().describe('행동 신호 요약 범주. 두 표본 종류 모두 카드에서는 null(가림)'),
   "timeline": zod.array(zod.object({
   "step": zod.enum(['ENTRY', 'HOLD', 'PAYMENT']).optional(),
   "at": zod.iso.datetime({"offset":true}).optional()

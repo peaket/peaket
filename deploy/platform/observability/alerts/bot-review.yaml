@@ -1,0 +1,30 @@
+# 봇 표본 적재 지연 경보(묶음 BOT-080-t1, BOT-080, FR-049, ADR-0406).
+# 정본: docs/observability.md §5 '스트림 작업자 신호'(소비 밀림이 10분 동안 이어지면 SEV3·kind hygiene, RB-34),
+# docs/features/bot-defense.md §13, docs/streaming.md §14.
+# 표본 적재 작업자(bot-sample-ingest)의 소비 밀림은 플랫폼의 stream_consumer_lag_records{worker, topic, partition}로 본다.
+# 지금은 규칙만 둔다. 작업자의 Registry·/metrics 노출과 PodMonitor는 T2, 규칙 평가기·Alertmanager 전달은 T4 몫이다.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: bot-review
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    - name: bot-review
+      # 평가 간격: docs/observability.md §4 간격 표 '그 밖의 규칙 평가 간격'
+      interval: 30s
+      rules:
+        - alert: bot_sample_ingest_lag_high
+          # 작업자가 맡은 파티션 가운데 하나라도 밀림이 0보다 큰 상태가 10분 이어지면 SEV3(§5 '스트림 작업자 신호')
+          expr: max(stream_consumer_lag_records{worker="ops-svc-bot-sample"}) > 0
+          for: 10m
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: 봇 표본 적재의 소비 밀림이 10분 넘게 남아 있다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-34.md
+            dashboard_url: /d/peaket-observability-pipeline
+            description: '봇 표본 적재 작업자(bot-sample-ingest)의 소비 밀림이 10분 동안 0보다 크다(ADR-0406). 파티션 배정·Kafka 연결·삽입 재시도를 RB-34로 본다. 이 계열은 작업자가 /metrics를 열고 PodMonitor가 긁은 뒤에 생긴다(T2·T4).'

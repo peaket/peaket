@@ -63,12 +63,20 @@ export class RecordBotReviewJudgement {
     const existing = await this.deps.store.findJudgement(found.sample.sampleId);
     let claimId: string | undefined;
     let labelResult: LabelResultValue;
+    /** 같은 세션의 앞 판정. 있으면 새 라벨을 만들지 않고 그 판정을 복사한다 */
+    let reused: BotReviewJudgement | undefined;
     if (existing) {
       // 이미 끝난 표본이다. 저장소가 같은 키의 재시도면 같은 판정을, 다른 본문이면 409를 돌려준다.
       // 라벨은 다시 부르지 않는다(같은 판 1 재시도는 trust도 changed false로 답한다).
       labelResult = existing.labelResult;
     } else {
-      if (found.batch.reviewKind === 'HUMAN_BASELINE' && verdict === 'BOT' && evidenceKinds.length === 0) throw evidenceRequired();
+      reused = await this.deps.store.findSessionJudgement({
+        eventId: found.batch.eventId,
+        verdictEventKey: found.sample.verdictEventKey,
+        excludeSampleId: found.sample.sampleId,
+      });
+      // 재사용은 새 라벨을 만들지 않으므로 근거 필수 검사를 건너뛴다. 새 BOT 판정만 근거를 요구한다
+      if (!reused && verdict === 'BOT' && evidenceKinds.length === 0) throw evidenceRequired();
       // 라벨을 부르기 전에 표본 단위 선점을 잡는다. 두 검토자가 다른 키로 동시에 와도 한 요청만 라벨을 부른다
       const claim = randomUUID();
       const claimed = await this.deps.store.claimJudgement({
@@ -86,7 +94,9 @@ export class RecordBotReviewJudgement {
       } else {
         claimId = claim;
         try {
-          labelResult = verdict === 'UNDECIDED' ? 'SKIPPED' : await this.#applyLabel(found, verdict, input.actedBy, now);
+          // 앞 판정이 있으면 그 판정(verdict·evidenceKinds·labelResult)을 그대로 쓰고 ApplyLabel을 부르지 않는다.
+          // 두 배치에 같은 세션이 들어가도 trust-svc 라벨은 한 번만 바뀐다(F-11-2 §3.1.3).
+          labelResult = reused ? reused.labelResult : verdict === 'UNDECIDED' ? 'SKIPPED' : await this.#applyLabel(found, verdict, input.actedBy, now);
         } catch (e) {
           // 라벨을 못 반영했으면 판정 행을 쓰지 않고 선점을 푼다(같은 키로 다시 시도할 수 있게)
           await this.#release(found.sample.sampleId, claim);
@@ -95,12 +105,14 @@ export class RecordBotReviewJudgement {
       }
     }
 
+    const storedVerdict = reused?.verdict ?? verdict;
+    const storedEvidenceKinds = reused?.evidenceKinds ?? evidenceKinds;
     let recorded: Awaited<ReturnType<BotReviewStore['recordJudgement']>>;
     try {
       recorded = await this.deps.store.recordJudgement({
         sampleId: found.sample.sampleId,
-        verdict,
-        evidenceKinds,
+        verdict: storedVerdict,
+        evidenceKinds: storedEvidenceKinds,
         labelResult,
         recordedAtMs: now,
         ...(claimId !== undefined ? { claimId } : {}),
@@ -113,15 +125,16 @@ export class RecordBotReviewJudgement {
     // 저장소가 기록과 함께 선점을 비우지만, 재시도 경로(이미 있는 판정)는 비우지 않으므로 한 번 더 푼다
     if (claimId !== undefined) await this.#release(found.sample.sampleId, claimId);
     if (recorded.kind === 'RECORDED') {
-      this.deps.signals?.judgement(verdict, labelResult);
+      this.deps.signals?.judgement(recorded.judgement.verdict, recorded.judgement.labelResult);
       const accountRef = this.deps.accountRef?.(input.actedBy);
       this.deps.log?.judgement({
         sampleId: found.sample.sampleId,
-        verdict,
+        verdict: recorded.judgement.verdict,
         reviewBatch: found.sample.reviewBatch,
-        label: labelResult,
+        label: recorded.judgement.labelResult,
         atMs: recorded.judgement.recordedAtMs,
         ...(accountRef ? { accountRef } : {}),
+        ...(reused ? { reusedFromSampleId: reused.sampleId } : {}),
       });
     }
     return recorded.judgement;
