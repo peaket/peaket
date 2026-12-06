@@ -300,6 +300,7 @@ describe('F-06-9 N-T32 제공자 지표', () => {
 
     await send(report('1999', 'M4VT2'));
     expect(await metricValue(registry, 'notify_solapi_template_rejected_total'), '모르는 코드는 세지 않는다').toBe(1);
-    expect(await metricValue(registry, 'notify_solapi_ip_denied_total')).toBeUndefined();
+    // 라벨 없는 카운터를 시작 때 0으로 등록하는 구현도 맞다. 시계열이 없거나 0이면 둘 다 0이다
+    expect((await metricValue(registry, 'notify_solapi_ip_denied_total')) ?? 0, '모르는 코드는 IP 거절도 세지 않는다').toBe(0);
   });
 });

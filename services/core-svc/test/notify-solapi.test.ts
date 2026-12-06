@@ -276,6 +276,32 @@ describe('F-06-9 N-T26 예매 확정 알림톡·문자', () => {
     expect(run).toMatchObject({ attempted: 3, sent: 2, dead: 1 });
     expect([...t.store.jobs.keys()].some((k) => k.endsWith(':SMS'))).toBe(false);
     expect(t.rejects).toEqual([]);
+
+    // 예산이 바닥난 뒤 남아 있던 문자 대체 작업은 보내지 않고 reason=budget으로 센다(계획 §4.3)
+    const fallbackKey = `BOOKING_CONFIRMED:${t.orderId}:CONFIRMED:${t.accountId}:SMS`;
+    expect(
+      await t.store.enqueue(
+        {
+          dedupKey: fallbackKey,
+          kind: 'BOOKING_CONFIRMED',
+          targetId: t.orderId,
+          accountId: t.accountId,
+          channel: 'SMS',
+          requestedChannel: 'SMS',
+          vars: {},
+          status: 'PENDING',
+          attempts: 0,
+          nextAttemptAt: new Date(NOW),
+          leaseUntil: null,
+          expiresAt: new Date(NOW + 24 * 60 * 60 * 1_000),
+          createdAt: new Date(NOW),
+        },
+        new Date(NOW),
+      ),
+    ).toEqual({ created: true });
+    expect(await t.worker.processDue(new Date(NOW + 2_000))).toMatchObject({ attempted: 1, suppressed: 1 });
+    expect(t.textSkipped).toEqual(['budget']);
+    expect(t.store.jobs.has(fallbackKey)).toBe(false);
   });
 
   test('N-T32 ⑨ Solapi 전송기는 403을 허용 IP 거절로, 표에 있는 실패 코드를 템플릿 반려로만 분류한다', async () => {
