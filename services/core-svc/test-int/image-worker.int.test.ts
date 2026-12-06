@@ -347,7 +347,8 @@ describe('F-10-2 image-worker', () => {
       const id = randomUUID();
       const key = `quarantine/production/${id}`;
       await put(key, bytes, 'NO_THREATS_FOUND');
-      const out = await processImage(key);
+      // CI 부하에서 1200×1600 PNG 인코딩이 기본 20초를 넘는다. 같은 입력을 쓰는 D-T35 ①처럼 60초를 주고 시험 한도도 함께 넓힌다.
+      const out = await processImage(key, 'IMAGE_KIND_PRODUCTION', 60_000);
       expect(out.status, name).toBe('IMAGE_STATUS_ACCEPTED');
       const names = namesFor(width);
       expect(names.length, `${name} 파생본`).toBeGreaterThan(0);
@@ -357,7 +358,7 @@ describe('F-10-2 image-worker', () => {
         expect(b.toString('latin1'), `${name} ${n}`).not.toMatch(/exif|gps/i);
       }
     }
-  });
+  }, 120_000);
 
   test('D-T35 ④ 후기 사진은 240px·긴 변 1,280px WebP만 만들고 JPEG는 만들지 않는다 [ASVS v5.0.0-5.1.1]', async () => {
     ready();
