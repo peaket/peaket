@@ -956,6 +956,7 @@
 | R-906 | contract-check가 v0.2.0 뒤 기록하지 않은 OpenAPI 깨짐 27건으로 빨갛다 | docs/api/breaking/openapi-ignore.txt, docs/api/guidelines.md | 소유자 승인 예외(OPEN[62] (가))·x-extensible-enum 규칙 | 통과 |
 | R-907 | F-02-5의 목표 안 남은 몫인 kind `control.settings` 압축 토픽 확인이 메모리 부족으로 미실행이었다 | docs/BUILD_ORDER.md(F-02-5 행·OPS-300 꼬리), docs/release/v1-scope.md, docs/review/measurements/F-02-5-close-kind.md, docs/review/plans/F-02-5-close.md | 전용 kind 클러스터에서 고정 시험 F025-KIND ①②를 틀린 토픽 실패 증명 뒤 2/2 통과시키고 F-02-5를 완료로, OPS-300은 F-09-8 몫이 남아 체크하지 않음 | 통과 |
 | R-928 | ADR-0373·0386·0418의 동결 15개 기능이 로컬 T1/T2를 남긴 채 진행되지 못했다 | docs/BUILD_ORDER.md(15행), docs/release/v1-scope.md(15행), docs/adr/0443-unfreeze-all-frozen-scope.md, docs/PROGRESS.md | 소유자 결정(2026-12-06)으로 동결을 전체 해제하고 15개를 일부 완료로 되돌려 T1/T2부터 진행, T4/Docker/kind/AWS와 목표 등급 판정은 유지 | 통과 |
+| R-935 | admin-totp TOTP 시드가 결제 가상계좌 KMS 키와 같은 키 정책에 묶여 키 하나가 뚫리면 둘 다 영향을 받는 구조였다 | infra/modules/kms/key-plan.json, infra/modules/kms/main.tf, tools/ci/platform-security.mjs, docs/features/identity.md, docs/security/secrets-and-keys.md, docs/infra.md, docs/security/asvs/auth.md, docs/adr/0428-payment-kms-label-key-and-va-field-key.md, docs/review/plans/F-09-9-kms-2026-12-06.md, docs/BUILD_ORDER.md(F-09-9 행), docs/PROGRESS.md | `alias/peaket-admin-totp`는 이미 별도 키였고, key-plan principal을 identity-svc 전용 `GenerateDataKey`·`Decrypt`로 좁혀 결제 키와 분리했다. 정적 56/56·identity 4/4·terraform fmt/validate·roles-check 통과, 실제 KMS/IAM/배포 ARN/CloudTrail은 T4 | 통과 |
 
 ## 4. 숫자 일치표
 
