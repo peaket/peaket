@@ -103,6 +103,8 @@ beforeEach(async () => {
   toss.calls.length = 0;
   toss.clearFailures();
   await db1.pool.query('delete from test_hooks.fail_key');
+  // J-T39 ① 칸 제약이 now()로 남긴 대사 워터마크를 지운다: 가짜 시계의 now보다 미래라 대사 창이 비어 J-T20 ②가 0행이 된다
+  await db1.pool.query('delete from portone_ledger_sync');
   clock = fakeClock({ now: FRIDAY_10_KST });
   // 저장소에 같은 가짜 시계를 넘겨 Outbox 행 ID·시각이 미리 만든 파티션(가짜 시계 기준) 안에 들게 한다(settlement-toss-payout.int와 같음, 시험 이의 TO-11)
   a = buildSettlements(new DrizzleSettlementStore(db1, clock), new DrizzleSettlementPaymentSource(db1), { now: FRIDAY_10_KST, clock, portone: fake, toss, ops, reauth: new TokenAsJti() });
@@ -309,6 +311,8 @@ describe('J-T20 ②·J-T21 대사의 겹침과 한 트랜잭션', () => {
     const { P, partnerId } = await partner();
     const x = await paid(P, partnerId, 4_000_000);
     fake.accountTransfers.push({ id: 'at-race', type: 'WITHDRAWAL', withdrawalType: 'PAYOUT', payoutId: `po-${x.statementId.slice(0, 8)}`, amount: 3_999_999, bank: 'SHINHAN', accountNumber: ACCOUNT, holderName: LEGAL, balance: 1, tradedAt: new Date(FRIDAY_10_KST - 1_800_000).toISOString() });
+    // 앞 시험이 남긴 워터마크가 없어야 대사 창이 가짜 시계의 7일 안에 든다(beforeEach의 delete가 빠지면 여기서 2행으로 실패한다)
+    expect(await q<{ n: number }>('select count(*)::int as n from portone_ledger_sync')).toEqual([{ n: 0 }]);
     await Promise.allSettled([a.settlements.reconcilePortoneTransfers(), b.settlements.reconcilePortoneTransfers()]);
     expect(await q("select check_result from portone_transfer where transfer_id = 'at-race'")).toEqual([{ check_result: 'MISMATCH' }]);
     expect(await q("select kind from settlement_case_request where event_key = 'portone-transfer:at-race'")).toEqual([{ kind: 'PORTONE_LEDGER_MISMATCH' }]);

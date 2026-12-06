@@ -112,6 +112,9 @@ Docker는 `D:/ticketpass-locks/docker` 잠금을 잡은 동안에만 쓴다. 이
 - **단독 대조**: `-t "J-T20 ② 두 연결"` 10번 + 8개 사본 동시 실행 8번 = **18번 모두 통과**. 전체 파일과 단독의 차이는 J-T39 ① 칸 제약 시험이 남긴 `portone_ledger_sync` 두 행이다.
 - **원인 확인(일회용 계측)**: J-T20 ②의 `paid()` 안 `syncPortonePayouts()` 전에 `portone_ledger_sync`에 `WITHDRAWAL.last_success_at = 2026-12-06 14:14:10.655976+00`이 있었고, 대역 요청 창은 `from=2026-12-06T14:14:10.655Z`, `until=2026-11-27T01:00:00.000Z`였다. 두 대사 모두 `checked:0`이고 `portone_transfer` 0행, payout은 `COMPLETED`·`transfer_check=null`이었다. 계측 사본은 모두 지웠다.
 - **고친 뒤 확인(일회용 사본)**: `beforeEach`에 `delete from portone_ledger_sync` 한 줄을 넣은 사본 4개를 동시에 전체 파일로 돌려 **44/44 통과**(파일 4개, 각 11 시험). 이 사본도 지웠다.
+- **고침 적용(이 커밋, 실제 시험 파일)**: `beforeEach` 106~107줄에 `delete from portone_ledger_sync`와 까닭 주석, J-T20 ② 312줄에 `expect(await q<{ n: number }>('select count(*)::int as n from portone_ledger_sync')).toEqual([{ n: 0 }])`를 넣었다. 전체 파일 3회는 **3/3 회차, 매회 11/11 통과**(33/33). 단독 `-t "J-T20 ② 두 연결"` 10회는 **10/10 통과**.
+- **회귀 단언 확인**: 고침의 `delete` 줄만 뺀 일회용 사본으로 전체 파일을 돌려 **1 실패 | 10 통과**, 실패는 새 단언에서 `expected [ { n: 2 } ] to deeply equal [ { n: +0 } ]`였다. `beforeEach` 정리가 빠지면 J-T20 ②가 다시 0행이 되는 것을 이 단언이 잡는다(사본은 지웠다).
+- **정확한 원인(한 줄)**: J-T39 ① 칸 제약 161줄의 `insert into portone_ledger_sync … values ('WITHDRAWAL', now(), now(), now())`가 실제 시계의 `read_through`를 남기고, J-T20 ②의 가짜 시계(`2026-11-27T01:00:00Z`)보다 미래라 `from(2026-12-06T14:14:10.655Z) > until(2026-11-27T01:00:00Z)`이 되어 대역이 `at-race`를 0건으로 돌려준다. 두 대사는 `checked:0`이고 경합 코드에 닿지 않는다.
 - **CI 근거**: 실행 47243173202·47645741744의 node 잡에서 같은 313줄 실패. 두 실행 모두 J-T39 ① 칸 제약은 통과했고 J-T20 ②만 실패했다.
 
 ## 시험 이의
@@ -133,5 +136,4 @@ Docker는 `D:/ticketpass-locks/docker` 잠금을 잡은 동안에만 쓴다. 이
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | opencode-cifix-jt20-plan | deepseek-v4.1-flash | 2026-12-06T22:53+09:00 | 2026-12-06T23:50+09:00 |
-| test | (뒤 세션) | (뒤 세션) | | |
-| review | (뒤 세션) | (뒤 세션) | | |
+| test | opencode-cifix-jt20-test | deepseek-v4.1-flash | 2026-12-06T23:29+09:00 | 2026-12-06T23:45+09:00 |
