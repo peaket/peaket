@@ -2,7 +2,7 @@
 
 - **무엇**: payment-svc `test-int/settlement-portone.int.test.ts`의 J-T20 ② `portone_transfer` 0행 실패를 재현하고 원인을 가른다. 이 파일은 검토 기록이고 규범이 아니다. 정본과 다르면 정본이 이긴다.
 - **바탕**: 작업 폴더 `D:/ticketpass-opencode-CIFIX-jt20`, 가지 `bugfix/CIFIX-jt20-race-2026-12-06`, 기준 `origin/develop` `485e226e3`. CI 근거는 develop 실행 47243173202(node 잡 144,741,317,906, 2026-12-04)과 47645741744(node 잡 146,070,207,742, 2026-12-06)다. 두 실행 모두 `settlement-portone.int.test.ts` 11개 중 J-T20 ② 하나만 실패했고, 같은 파일의 J-T39 ① 칸 제약 시험은 통과했다.
-- **묶음**: **시험만 묶음**(제품 코드 변경 없음). 계획 → 시험 → 시험 리뷰. 구현·검증 커밋은 없다(ADR-0372). 역할 확인을 위해 계획 커밋 하나에 `Batch-Kind: test-only`가 필요하다(이 커밋의 꼬리말 목록에는 넣지 않았으니 감독이 합치기 전에 계획 커밋을 하나 더하거나 보완한다).
+- **묶음**: **시험만 묶음**(제품 코드 변경 없음). 계획 → 시험 → 시험 리뷰. 구현·검증 커밋은 없다(ADR-0372). 역할 확인을 위해 계획 커밋 꼬리말에 `Batch-Kind: test-only`를 넣었다.
 - **손대지 않는 곳**: 제품 `src/`·마이그레이션·계약, 다른 서비스, kind/k6/AWS. Docker는 payment-svc 통합 시험 하나에만 쓴다.
 
 ## 계획
@@ -123,7 +123,16 @@ Docker는 `D:/ticketpass-locks/docker` 잠금을 잡은 동안에만 쓴다. 이
 
 ## 리뷰
 
-(시험 리뷰 담당이 이 절을 채운다. 이 계획 커밋에는 리뷰가 아직 없다.)
+시험 리뷰(opencode-cifix-jt20-review, 2026-12-06). 본 것: 계획 커밋 `072a3e89d`, 시험 커밋 `446a634bd`, 제품 `services/payment-svc/src/modules/settlement/application/portone-payouts.ts`(240~241·319줄), 대역 `test/support/portone-platform-fake.ts`(311~319줄), 시험 파일, §8.6 시험 규칙, `peaket-test-antipatterns`.
+
+- **묶음 종류**: `072a3e89d`는 계획 md만, `446a634bd`는 계획 md와 `settlement-portone.int.test.ts`만 바꿨다. 제품 `src/`·마이그레이션·계약·다른 시험 변경은 0이고, 계획 커밋 꼬리말에 `Batch-Kind: test-only`가 있다. 계획 5줄의 꼬리말 안내가 amend 뒤 실제와 달라 이 리뷰 커밋에서 바로잡았다(동작·시험에는 영향 없음).
+- **진단**: 맞다. J-T39 ① 칸 제약이 163줄에서 `now()`로 넣은 `portone_ledger_sync`의 `read_through`가 J-T20 ②의 가짜 시계(`2026-11-27T01:00:00Z`)보다 미래다. 제품은 `from = sync.readThrough`, `to = now`로 대역에 묻고(240~241줄), 대역은 `at >= from && at <= until`로 거르므로 `from > until`이면 0건이다. `at-race`(2026-11-27T00:30Z)가 `from`보다 과거라 두 대사가 0건이 되고 `portone_transfer`가 비어 단언이 실패한다. `paid()`의 `syncPortonePayouts()`는 이 표를 쓰지 않으므로 대사 전의 행은 앞 시험 잔여 행이다. 제품 경합 코드에 닿지 않는다는 진단도 계측 기록과 맞다.
+- **고침**: `beforeEach`(106~107줄)의 `delete from portone_ledger_sync`가 순서 의존을 없애고 제품 경합은 그대로 둔다. J-T20 ② 315줄의 0행 단언은 정리가 빠지면 `n=2`로 실패하는 회귀 가드다. 계획 4의 T2는 별도 시험이 아니라 기존 J-T20 ② 앞 단언으로 들어갔고, 장부·대조가 찾는 기존 시험 이름은 바꾸지 않았다(계획 83줄). 계획 82줄의 `CIFIXJT20 ①` 이름 표시는 별도 시험을 만들 때의 규칙으로 읽었고, 이번처럼 기존 시험 안에 단언으로 넣을 때는 이름을 바꾸지 않는 쪽이 맞다고 본다. 줄 번호는 고침으로 161→163, 312→315로 밀렸을 뿐 뜻은 그대로다.
+- **안티패턴**: `skip`·`.only`·재시도 설정·고정 대기·타입 탈출·가짜 교체 없음. 새 단언은 `count(*)::int`의 정확한 값 0을 보고, 정리 줄을 뺀 사본에서 실패를 본 기록이 계획에 있다. 층 구분(통합 `test-int/`)과 CI 연결도 그대로다.
+- **돌린 것**: Docker 잠금 `D:/ticketpass-locks/docker`(owner `opencode-cifix-jt20-review`)을 잡고 전체 파일을 1회 돌려 **11/11 통과**(2026-12-06 23:45, 15.47초). 시험이 띄운 컨테이너·볼륨은 남지 않았고, 다른 갈래의 `lane4-demo-control-plane`은 건드리지 않았다. 잠금을 놓았다.
+- **게이트**: `pnpm --filter @peaket/payment-svc typecheck` 0, `pnpm lint` 0, `python -I -X utf8 tools/doc-check/check_all.py` 오류 0(경고 13, 기존). roles-check는 이 리뷰 커밋 뒤 `plan 1·test 1·review 1`로 통과했다.
+
+지적 없음. **고정 가능**.
 
 ## 넘김(잔여)
 
@@ -137,3 +146,4 @@ Docker는 `D:/ticketpass-locks/docker` 잠금을 잡은 동안에만 쓴다. 이
 | --- | --- | --- | --- | --- |
 | plan | opencode-cifix-jt20-plan | deepseek-v4.1-flash | 2026-12-06T22:53+09:00 | 2026-12-06T23:50+09:00 |
 | test | opencode-cifix-jt20-test | deepseek-v4.1-flash | 2026-12-06T23:29+09:00 | 2026-12-06T23:45+09:00 |
+| review | opencode-cifix-jt20-review | deepseek-v4.1-flash | 2026-12-06T23:43+09:00 | 2026-12-06T23:57+09:00 |
