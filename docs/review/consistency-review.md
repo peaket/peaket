@@ -956,6 +956,7 @@
 | R-906 | contract-check가 v0.2.0 뒤 기록하지 않은 OpenAPI 깨짐 27건으로 빨갛다 | docs/api/breaking/openapi-ignore.txt, docs/api/guidelines.md | 소유자 승인 예외(OPEN[62] (가))·x-extensible-enum 규칙 | 통과 |
 | R-907 | F-02-5의 목표 안 남은 몫인 kind `control.settings` 압축 토픽 확인이 메모리 부족으로 미실행이었다 | docs/BUILD_ORDER.md(F-02-5 행·OPS-300 꼬리), docs/release/v1-scope.md, docs/review/measurements/F-02-5-close-kind.md, docs/review/plans/F-02-5-close.md | 전용 kind 클러스터에서 고정 시험 F025-KIND ①②를 틀린 토픽 실패 증명 뒤 2/2 통과시키고 F-02-5를 완료로, OPS-300은 F-09-8 몫이 남아 체크하지 않음 | 통과 |
 | R-928 | ADR-0373·0386·0418의 동결 15개 기능이 로컬 T1/T2를 남긴 채 진행되지 못했다 | docs/BUILD_ORDER.md(15행), docs/release/v1-scope.md(15행), docs/adr/0443-unfreeze-all-frozen-scope.md, docs/PROGRESS.md | 소유자 결정(2026-12-06)으로 동결을 전체 해제하고 15개를 일부 완료로 되돌려 T1/T2부터 진행, T4/Docker/kind/AWS와 목표 등급 판정은 유지 | 통과 |
+| R-933 | 관제 휴대폰 하단 탭바가 Tab 초점을 덮고, reflow 시험이 고정 띠 글과 파트너 `/events`를 본문 겹침·소비자 상세로 오탐했다 | packages/ds/src/styles/kit.css, tools/web-checks/reflow/reflow.spec.mjs, tools/web-checks/reflow/keyboard.spec.mjs, docs/review/plans/CIFIX-reflow-a11y-2026-12-06.md, docs/PROGRESS.md | `html:has(.cs-tabbar){scroll-padding-bottom:57px}`, `measureTextRects` 고정/sticky 조상 제외, `isConsumerDetail` 적용. 관제 320·640 10/10, reflow 단위 19/19, doc-check·roles-check 통과. `/cs/approvals` 2열·FE-T43은 후속 | 통과 |
 
 ## 4. 숫자 일치표
 

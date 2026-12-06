@@ -13,8 +13,9 @@ import { REFLOW_PAGES, TEXT_SPACING_CSS, obscuredFocusFindings, stickyInsetFindi
 
 /** Tab을 이만큼까지 누른다(처음 초점으로 돌아오면 멈춘다) [가정] */
 const MAX_TABS = 80;
-/** 띠가 있어야 하는 화면: 공연 상세의 섹션 바로가기 띠(위)·하단 예매 띠(아래, lg 미만)(docs/frontend.md §5.11, d5 §5.2) */
-const DETAIL = /^(\/en)?\/events\/[^/]+$/;
+/** 띠가 있어야 하는 화면: 소비자 웹 공연 상세의 섹션 바로가기 띠(위)·하단 예매 띠(아래, lg 미만)(docs/frontend.md §5.11, d5 §5.2). 파트너 /events/<id>·/events/new는 소비자 상세가 아니다 */
+const DETAIL_PATH = /^(\/en)?\/events\/[^/]+$/;
+const isConsumerDetail = (p) => p.app === 'web' && DETAIL_PATH.test(p.path);
 
 test.beforeEach(async ({ page }) => {
   await stubFanApi(page);
@@ -134,7 +135,7 @@ for (const p of REFLOW_PAGES) {
     const finalPath = await openReflowPage(page, p);
     expect(finalPath, '도착 경로가 다르다(빈 결과)').toBe(p.path);
     const m = await expectInsetsCover(page, `${p.app}${p.path} 기본 폭`);
-    if (DETAIL.test(p.path)) expect(m.bands.filter((b) => b.edge === 'top'), `${p.path} 위에 붙는 띠(섹션 바로가기)가 없다(빈 결과)`).not.toEqual([]);
+    if (isConsumerDetail(p)) expect(m.bands.filter((b) => b.edge === 'top'), `${p.path} 위에 붙는 띠(섹션 바로가기)가 없다(빈 결과)`).not.toEqual([]);
   });
 
   // 정할 것 3(docs/frontend.md §5.11 '낮은 화면에서는 고정을 푼다'): 경계 321px(고정)·320px(풀림) 양쪽. 소비자 웹만이다.
@@ -149,7 +150,7 @@ for (const p of REFLOW_PAGES) {
     // 321px: 고정(경계 바로 위). 폭이 좁아져 띠가 높아지면 여백도 다시 따라와야 한다
     await page.setViewportSize({ width: 320, height: 321 });
     const stuck = await expectInsetsCover(page, `${p.path} 320×321`);
-    if (DETAIL.test(p.path)) {
+    if (isConsumerDetail(p)) {
       expect(stuck.bands.filter((b) => b.edge === 'top'), `${p.path} 321px에서 위에 붙는 띠(섹션 바로가기)가 없다(빈 결과)`).not.toEqual([]);
       expect(stuck.bands.filter((b) => b.edge === 'bottom'), `${p.path} 321px에서 아래에 붙는 띠(하단 예매)가 없다(빈 결과)`).not.toEqual([]);
     }
@@ -183,7 +184,7 @@ for (const p of REFLOW_PAGES) {
 
   // BAT-171 리뷰 R171-3 재현(Role: review-fix, 시험 담당 l2-bat171-test). 기준 docs/frontend.md §5.11 '초점이 가려지지 않게',
   // docs/design/d5-screen-blueprint.md §5.2 '낮은 화면': 320px 이하에서 흐름에 둔 하단 띠는 본문 main의 끝, 셸 바닥글 앞이다(DOM 순서도 같다)
-  if (!DETAIL.test(p.path)) continue;
+  if (!isConsumerDetail(p)) continue;
   test(`FE-T18 ${p.app} ${p.locale} ${p.path} 320: 보이는 높이 320px에서 흐름에 둔 하단 띠는 main의 끝, 바닥글 앞에 있다`, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 321 });
     expect(await openReflowPage(page, p), '도착 경로가 다르다(빈 결과)').toBe(p.path);
