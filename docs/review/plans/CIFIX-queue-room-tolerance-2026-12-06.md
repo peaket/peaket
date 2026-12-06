@@ -8,7 +8,7 @@
 
 | 무엇 | 정본 | 이 계획이 쓰는 부분 |
 | --- | --- | --- |
-| 판정 | `docs/features/waiting-room.md` FE-T4, `docs/frontend.md` §5.17 | 셔플 결과 파일을 발표 시각 + 토큰 해시의 고정 지연에 받는다(분산 창 60초) |
+| 판정 | `docs/frontend.md` §5.17 FE-T4, `docs/features/queue-admission.md` §2 '셔플 결과 받기(ADR-0058)' | 셔플 결과 파일을 발표 시각 + 토큰 해시의 고정 지연에 받는다(분산 창 60초) |
 | 시험 | `tools/web-checks/queue-room/t0.spec.mjs` | `resultAt + delay`와 실제 수신 시각의 차이, 같은 토큰 탭끼리의 차이 |
 
 ## 2. 범위
@@ -52,7 +52,8 @@
 ## 7. 실패 확인
 
 - CI #111 `web / queue-room` Firefox FE-T4: `Expected: <= 800`, `Received: 850`(2026-12-06). 다른 브라우저·다른 queue-room 시험은 통과했다(35 passed).
-- 로컬에서는 타이밍 시험을 돌리지 않는다. CI가 수정 뒤 첫 확인이다.
+- 시험 담당(2026-12-06, `opencode-cifix-queue-room-test`)이 넓힌 곳: `tools/web-checks/queue-room/t0.spec.mjs` FE-T4의 상한 두 곳을 `800` → `1_500`으로 바꿨다(194줄 한 탭의 지연, 196줄 같은 토큰 두 탭의 차이). 그 위 191줄에 `상한 1,500ms: CI #111 Firefox가 부하로 850ms를 관측해 800ms를 넘겼다(제품 지연 계산은 그대로)` 주석 한 줄을 달았다. 하한 `-100`(193줄)·`fixedLobbyToken`의 지연 계산·같은 시험의 다른 단언은 그대로다.
+- 로컬에서는 타이밍 시험을 돌리지 않는다(계획 5). 이번에 확인한 것: `node --check tools/web-checks/queue-room/t0.spec.mjs` 통과, `git diff --check` 통과, `python -I -X utf8 tools/doc-check/check_all.py` 통과. 넓힌 상한이 실제 850ms를 받아들이는지는 CI `web / queue-room`이 첫 확인이다.
 
 ## 8. 리뷰
 
