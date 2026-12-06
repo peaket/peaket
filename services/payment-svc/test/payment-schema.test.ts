@@ -65,6 +65,8 @@ const TAG_0033 = '0033_settlement_event_recalculation';
 const TAG_0034 = '0034_receivable_actions';
 /** F-06-3(계획 F-06-3 §8): 지급 묶음 지급 대상 지문(payee_digest)·EXPIRED 상태·감사 EXPIRED. 다른 동결 가지와 겹치지 않게 0035~0039를 건너 0040으로 두었다 */
 const TAG_0040 = '0040_f06_3_payout_batch_payee_expiry';
+/** F-06-3 S1a(계획 F-06-3-s1a §2.4): 만료 재호출의 첫 답(postponed_payout_date)을 payout_batch·payout_batch_audit에 남긴다. 내용은 settlement-expiry-migration.test.ts가 본다 */
+const TAG_0041 = '0041_f06_3_payout_batch_postponed';
 /** 비워 둔 번호(docs/lanes/coord.md)가 있으면 그 자리를 건너 견준다. 지금은 없다(0022를 BAT-600이 채웠다) */
 const RESERVED_ELSEWHERE = new Set<number>([31]);
 const reservedFile = (f: string) => [...RESERVED_ELSEWHERE].some((n) => f.startsWith(`${String(n).padStart(4, '0')}_`));
@@ -697,6 +699,7 @@ describe('마이그레이션 기록(migrations/meta)', () => {
       [33, TAG_0033],
       [34, TAG_0034],
       [40, TAG_0040],
+      [41, TAG_0041],
     ]);
     for (const e of journal.entries) {
       expect(e.breakpoints, e.tag).toBe(true);
@@ -742,16 +745,18 @@ describe('마이그레이션 기록(migrations/meta)', () => {
     expect(journal.entries[33]!.when).toBeGreaterThan(journal.entries[32]!.when);
     // F-06-3: 0040은 0034 위로 쌓았다(0035~0039는 비움)
     expect(journal.entries[34]!.when).toBeGreaterThan(journal.entries[33]!.when);
+    // F-06-3 S1a: 0041은 0040 위로 쌓았다(첫 답 보존 칸)
+    expect(journal.entries[35]!.when).toBeGreaterThan(journal.entries[34]!.when);
     // 0024는 0023보다, 0025는 0024보다, 0026은 0025보다, 0027은 0026보다, 0028은 0027보다 뒤에 만들었다
-    expect(known.at(-1)!.tag).toBe(TAG_0040);
+    expect(known.at(-1)!.tag).toBe(TAG_0041);
     expect(known.at(-1)!.when).toBeGreaterThan(known.at(-2)!.when);
   });
 
   test('PRF180_migrations 폴더의 SQL과 스냅샷은 기록에 있는 것뿐이다', () => {
     // 비워 둔 번호는 지금 없다(0022는 BAT-600이 채웠다). reservedFile은 그 자리를 지키는 장치로 남긴다
     for (const f of readdirSync(MIGRATIONS).filter((x) => x.endsWith('.sql') && reservedFile(x))) expect(journal.entries.map((e) => `${e.tag}.sql`), f).toContain(f);
-    expect(readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql') && !reservedFile(f))).toEqual([`${TAG}.sql`, `${TAG_0001}.sql`, `${TAG_0002}.sql`, `${TAG_0003}.sql`, `${TAG_0004}.sql`, `${TAG_0005}.sql`, `${TAG_0006}.sql`, `${TAG_0007}.sql`, `${TAG_0008}.sql`, `${TAG_0009}.sql`, `${TAG_0010}.sql`, `${TAG_0011}.sql`, `${TAG_0012}.sql`, `${TAG_0013}.sql`, `${TAG_0014}.sql`, `${TAG_0015}.sql`, `${TAG_0016}.sql`, `${TAG_0017}.sql`, `${TAG_0018}.sql`, `${TAG_0019}.sql`, `${TAG_0020}.sql`, `${TAG_0021}.sql`, `${TAG_0022}.sql`, `${TAG_0023}.sql`, `${TAG_0024}.sql`, `${TAG_0025}.sql`, `${TAG_0026}.sql`, `${TAG_0027}.sql`, `${TAG_0028}.sql`, `${TAG_0029}.sql`, `${TAG_0030}.sql`, `${TAG_0032}.sql`, `${TAG_0033}.sql`, `${TAG_0034}.sql`, `${TAG_0040}.sql`]);
-    expect(readdirSync(join(MIGRATIONS, 'meta')).filter((f) => f.endsWith('_snapshot.json') && !reservedFile(f))).toEqual(['0000_snapshot.json', '0001_snapshot.json', '0002_snapshot.json', '0003_snapshot.json', '0004_snapshot.json', '0005_snapshot.json', '0006_snapshot.json', '0007_snapshot.json', '0008_snapshot.json', '0009_snapshot.json', '0010_snapshot.json', '0011_snapshot.json', '0012_snapshot.json', '0013_snapshot.json', '0014_snapshot.json', '0015_snapshot.json', '0016_snapshot.json', '0017_snapshot.json', '0018_snapshot.json', '0019_snapshot.json', '0020_snapshot.json', '0021_snapshot.json', '0022_snapshot.json', '0023_snapshot.json', '0024_snapshot.json', '0025_snapshot.json', '0026_snapshot.json', '0027_snapshot.json', '0028_snapshot.json', '0029_snapshot.json', '0030_snapshot.json', '0032_snapshot.json', '0033_snapshot.json', '0034_snapshot.json', '0040_snapshot.json']);
+    expect(readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql') && !reservedFile(f))).toEqual([`${TAG}.sql`, `${TAG_0001}.sql`, `${TAG_0002}.sql`, `${TAG_0003}.sql`, `${TAG_0004}.sql`, `${TAG_0005}.sql`, `${TAG_0006}.sql`, `${TAG_0007}.sql`, `${TAG_0008}.sql`, `${TAG_0009}.sql`, `${TAG_0010}.sql`, `${TAG_0011}.sql`, `${TAG_0012}.sql`, `${TAG_0013}.sql`, `${TAG_0014}.sql`, `${TAG_0015}.sql`, `${TAG_0016}.sql`, `${TAG_0017}.sql`, `${TAG_0018}.sql`, `${TAG_0019}.sql`, `${TAG_0020}.sql`, `${TAG_0021}.sql`, `${TAG_0022}.sql`, `${TAG_0023}.sql`, `${TAG_0024}.sql`, `${TAG_0025}.sql`, `${TAG_0026}.sql`, `${TAG_0027}.sql`, `${TAG_0028}.sql`, `${TAG_0029}.sql`, `${TAG_0030}.sql`, `${TAG_0032}.sql`, `${TAG_0033}.sql`, `${TAG_0034}.sql`, `${TAG_0040}.sql`, `${TAG_0041}.sql`]);
+    expect(readdirSync(join(MIGRATIONS, 'meta')).filter((f) => f.endsWith('_snapshot.json') && !reservedFile(f))).toEqual(['0000_snapshot.json', '0001_snapshot.json', '0002_snapshot.json', '0003_snapshot.json', '0004_snapshot.json', '0005_snapshot.json', '0006_snapshot.json', '0007_snapshot.json', '0008_snapshot.json', '0009_snapshot.json', '0010_snapshot.json', '0011_snapshot.json', '0012_snapshot.json', '0013_snapshot.json', '0014_snapshot.json', '0015_snapshot.json', '0016_snapshot.json', '0017_snapshot.json', '0018_snapshot.json', '0019_snapshot.json', '0020_snapshot.json', '0021_snapshot.json', '0022_snapshot.json', '0023_snapshot.json', '0024_snapshot.json', '0025_snapshot.json', '0026_snapshot.json', '0027_snapshot.json', '0028_snapshot.json', '0029_snapshot.json', '0030_snapshot.json', '0032_snapshot.json', '0033_snapshot.json', '0034_snapshot.json', '0040_snapshot.json', '0041_snapshot.json']);
   });
 
   // F-06-3 합친 뒤 고침(2026-12-03): 0040 SQL·journal은 들어왔으나 스냅샷이 빠져 drizzle-kit generate가 다음 생성에서 같은 변경을 또 만들 수 있었다.
