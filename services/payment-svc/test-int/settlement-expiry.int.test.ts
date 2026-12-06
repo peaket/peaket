@@ -5,7 +5,7 @@
 // 한 트랜잭션인지, 다시 만료를 불러도 첫 날짜·감사·사건이 그대로인지, PREPARED 묶음도 같은 길로 풀리는지.
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
-import { createDatabase, ensureOutboxPartitions, fakeClock, systemClock, type Database } from '@peaket/platform';
+import { createDatabase, ensureOutboxPartitions, fakeClock, type Database } from '@peaket/platform';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { migratePayment } from '../scripts/migrate.mjs';
 import {
@@ -33,8 +33,9 @@ beforeAll(async () => {
   pgc = await startPostgres();
   await migratePayment(pgc.url);
   db = createDatabase({ url: pgc.url, profile: 'general', max: 4, applicationName: 'payment-settlement-expiry-it' });
-  await ensureOutboxPartitions(db, systemClock);
   clock = fakeClock({ now: NOW.getTime() });
+  // outbox ID는 가짜 시계의 UUIDv7이라 파티션도 같은 시계로 만들어야 한다(시스템 시계로 만들면 NOW 달 파티션이 없다).
+  await ensureOutboxPartitions(db, clock);
   store = new DrizzleSettlementStore(db, clock);
   settlements = new Settlements({
     store,
@@ -80,7 +81,7 @@ const batchRow = async (o: { status: 'PREPARED' | 'PENDING_APPROVAL'; payoutDate
 const auditsOf = async (batchId: string): Promise<Record<string, unknown>[]> =>
   (
     await db.pool.query(
-      `select event, reason, amount, currency, postponed_payout_date, created_at from payout_batch_audit where batch_id = $1 order by created_at`,
+      `select event, reason, amount, currency, postponed_payout_date::text as postponed_payout_date, created_at from payout_batch_audit where batch_id = $1 order by created_at`,
       [batchId],
     )
   ).rows as Record<string, unknown>[];
