@@ -1,5 +1,5 @@
 {
-  "$comment": "PEAKET 서비스 데이터 KMS 키 계획(기능 F-09-4, HOT-440). 정본 docs/security/secrets-and-keys.md. 가상계좌 키는 봉투 암호화라 payment-svc에 GenerateDataKey·Decrypt만 주고 purpose는 docs/features/payment.md §6 값이다(F-09-9 HOT-146, ADR-0428 결정 7). 값은 tools/ci/platform-security.test.mjs가 대조한다. 실제 키 생성·적용은 AWS 계정 뒤(미실행).",
+  "$comment": "PEAKET 서비스 데이터 KMS 키 계획(기능 F-09-4, HOT-440). 정본 docs/security/secrets-and-keys.md. 가상계좌 키는 봉투 암호화라 payment-svc에 GenerateDataKey·Decrypt만 주고 purpose는 docs/features/payment.md §6 값이다(F-09-9 HOT-146, ADR-0428 결정 7). admin-totp 키는 결제 가상계좌 키와 별개이고 identity-svc에 GenerateDataKey·Decrypt만 준다(Encrypt 없음, F-09-9-kms, ADR-0428 보강). 값은 tools/ci/platform-security.test.mjs가 대조한다. 실제 키 생성·적용은 AWS 계정 뒤(미실행).",
   "keys": [
     {
       "name": "admin-totp",
@@ -10,7 +10,7 @@
       "rotationDays": 365,
       "manualRotationDays": null,
       "deletionWindowDays": 30,
-      "principals": { "encrypt": ["identity-svc"], "decrypt": ["identity-svc"], "generateMac": [], "verifyMac": [] },
+      "principals": { "encrypt": [], "decrypt": ["identity-svc"], "generateMac": [], "verifyMac": [], "generateDataKey": ["identity-svc"] },
       "encryptionContext": "peaket-admin-totp-v1"
     },
     {
