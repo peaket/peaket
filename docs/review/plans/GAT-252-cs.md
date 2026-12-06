@@ -274,7 +274,7 @@ export const csCaseRetryDelayMs = (attempt: number): number =>
 | 같은 파일 | `N-T29 ⑯ 8번째 실패는 DEAD이고 그 뒤로는 집지 않으며 오류 로그 한 줄만 남긴다` | 30초→1분→5분→30분→2시간→6시간→12시간 뒤 8번째 실패 `DEAD`·`attempts=8`·`completedAt`, 그 뒤 `leaseDueCsCases` 0건, `notify-cs-case-dead` 로그 한 줄이 `level:'error'`·`deliveryId`·`reason`·`attempts`·`error`를 싣는다 | 최대 시도·DEAD가 없다 |
 | 같은 파일 | `N-T29 ⑰ 다시 보내도 같은 4xx·accepted:false는 바로 DEAD이고 재시도하지 않는다` | `NotifyCsCaseUnavailable(422,false)`·2xx `accepted:false` → `DEAD`·`attempts=1`, 다음 바퀴 0건. DEAD 뒤 옛 RETRYING 행을 `saveCsCase`해도 `DEAD`·`attempts` 유지, 다시 집기 0건 | 분류·즉시 DEAD·DEAD 보호가 없다 |
 | 같은 파일 | `N-T29 ⑱ 대기열 행과 로그에는 배송 ID·까닭·분류만 있고 이메일·전화번호·주문 ID·응답 본문이 없다` | 오류 메시지에 `fan@example.test`·전화번호를 넣어도 `lastError`는 클래스/상태만, 표 행에 `deliveryId`·`reason`·`occurredAt`·`provider`·`resultCode`·`lastError`가 있고 로그 JSON에 PII 없음. retry 로그에 `deliveryId`·`reason`·`error`가 있음 | 표·로그가 없다 |
-| 같은 파일 | `N-T29 ⑲ 예매 확정 이메일이 아닌 끝(문자·웹 푸시·다른 종류)과 싱크가 없을 때는 대기열 행을 만들지 않는다` | SMS `DEAD`·`EVENT_CANCELLED` 이메일 `DEAD`·`csCases` 없음 → `csCases` 0행 | 조건·싱크 분기가 없다 |
+| 같은 파일 | `N-T29 ⑲ 예매 확정 이메일이 아닌 끝(문자·웹 푸시·다른 종류)과 싱크가 없을 때는 대기열 행을 만들지 않는다` | SMS `DEAD`·`EVENT_CANCELLATION_CONFIRMED` 이메일 `DEAD`·`csCases` 없음 → `csCases` 0행 | 조건·싱크 분기가 없다 |
 | `services/core-svc/test/notify-cs-cases.test.ts`(고치지 않음) | `N-T29/T2 …` 기존 이름 유지(블랙박스 회귀) | 기존 시험을 그대로 둔다. 새 표 단언은 위 새 파일 ⑫~⑲가 맡고, 이 파일은 기존 동작 회귀만 본다. 구현이 바뀌어도 통과해야 한다 | 지금 통과하는 기존 회귀(고치지 않음) |
 | `services/core-svc/test/notify-cs-case-queue.test.ts`(새 Vitest) | `N-T30 ⑫ 다시 보내기 작업은 새 워커가 재시작 뒤 임대해 한 번 보내고 원장 resendNo=1이다`(회귀) | `NotificationResends`가 만든 `notification_job`을 같은 저장소의 새 `FanNotificationWorker`가 집어 `FakeMailTransport` 1통·원장 `resendNo=1`·대기열 행 0 | 지금도 통과하는 회귀 시험(작업이 이미 DB에 있음) |
 | `services/core-svc/test/notify-cs-case-queue.test.ts`(새 Vitest) | `N-T29 ⑳-b 정비 일 목록에 notification-cs-case-purge가 있고 DONE·DEAD 30일 지난 행만 지운다` | `CORE_MAINTENANCE_TASK_NAMES`·`coreMaintenanceTasks`의 `daily`, SQL이 `status in ('DONE','DEAD')`·`completed_at < now()-30 days` | 정비 일이 없다 |
@@ -297,7 +297,7 @@ export const csCaseRetryDelayMs = (attempt: number): number =>
 - 도메인·포트: `domain/fan-notify-records.ts`(`NotifyCsCaseJob`), `domain/fan-notify-ports.ts`(`finishJob`·`leaseDueCsCases`·`saveCsCase`), `domain/fan-notify.ts`(`notifyCsCaseEventKey`, `CS_CASE_MAX_ATTEMPTS`, `csCaseRetryDelayMs`).
 - 유스케이스: `application/fan-notification-worker.ts`(메모리 배열 제거·`finishJob`·`#flushCsCases`), `adapters/http-notify-cs-cases.ts`(이벤트 키를 도메인에서 가져오기).
 - 조립·정비: `src/maintenance-tasks.ts`(`notification-cs-case-purge`, `CORE_MAINTENANCE_TASK_NAMES`), `src/modules/notify/index.ts`(공개 이름).
-- 시험: §6의 새 단위 파일 둘·새 통합 파일 하나, 고친 시험 파일 넷.
+- 시험: §6의 새 단위 파일 `notify-cs-case-queue.test.ts` 하나·새 통합 파일 `notify-cs-case-queue.int.test.ts` 하나, 기존 통합 시험 `sale-eligibility.int.test.ts` 고침. 기존 단위 시험 세 개는 고치지 않고 블랙박스 회귀로 둔다.
 - 문서: `docs/data.md`(표·보존·권한), `docs/features/notify.md` §4.10.1·§10(큐·실패 차례), `docs/security/asvs/notify.md` 구현 상태 한 줄. §11의 지표·경보 표는 바꾸지 않는다.
 - 만들지 않는 것: openapi·proto·Avro 계약, `packages/contracts`·`packages/api-client` 생성물, 새 서비스·배포, 관제 화면, 새 경보 규칙·지표.
 
@@ -378,7 +378,7 @@ export const csCaseRetryDelayMs = (attempt: number): number =>
 
 ### 시험 리뷰 (2026-12-06, opencode-gat252-cs-review)
 
-- **판정: 고정하지 않음(고칠 것 있음).** 시험 11개 가운데 10개가 구현 부재로 실패하고 `N-T30 ⑫` 하나가 통과한 것은 `## 실패 확인`과 같다. 실패한 10건의 첫 단언은 모두 `csCases`·`finishJob`·`CS_CASE_MAX_ATTEMPTS`·0078·정비 일 이름이 없어서이며, 시험 문법·기대값 버그는 아니다. 시험이 정의한 `NotifyCsCaseJob`·`finishJob`·`leaseDueCsCases`·`saveCsCase` 계약도 계획 §5와 같고, 0078 정적 SQL·칼럼·인덱스·권한 단언도 계획 §4가 정한 값이라 과잉 고정으로 보지 않는다.
+- **1차 판정(2026-12-06T15:05+09:00): 고정하지 않음(RV-01~05).** 시험 11개 가운데 10개가 구현 부재로 실패하고 `N-T30 ⑫` 하나가 통과한 것은 `## 실패 확인`과 같다. 실패한 10건의 첫 단언은 모두 `csCases`·`finishJob`·`CS_CASE_MAX_ATTEMPTS`·0078·정비 일 이름이 없어서이며, 시험 문법·기대값 버그는 아니다. 시험이 정의한 `NotifyCsCaseJob`·`finishJob`·`leaseDueCsCases`·`saveCsCase` 계약도 계획 §5와 같고, 0078 정적 SQL·칼럼·인덱스·권한 단언도 계획 §4가 정한 값이라 과잉 고정으로 보지 않는다.
 - **확인한 명령과 결과**
   - `corepack pnpm --filter @peaket/core-svc exec vitest run test/notify-cs-case-queue.test.ts test/notify-cs-cases.test.ts test/notify-resend.test.ts test/notify-maintenance.test.ts` — 24개 중 14 통과·10 실패. 실패 10건은 위 구현 부재, `N-T30 ⑫`는 통과(회귀). 기존 세 파일은 모두 통과했다.
   - `corepack pnpm --filter @peaket/core-svc exec tsc --noEmit -p tsconfig.json` — 오류 9건. 모두 `NotifyCsCaseJob` 미export와 `DrizzleFanNotifyStore.finishJob`·`leaseDueCsCases` 없음이다. 문법 오류는 없었다.
@@ -406,6 +406,17 @@ export const csCaseRetryDelayMs = (attempt: number): number =>
 
 - **닫힌 확인**: `finishJob`의 `onConflictDoNothing`(⑬), 임대 120초·만료 뒤 재집기(⑭), 30초→1분→5분→30분→2시간→6시간→12시간 뒤 8번째 `DEAD`(⑯), 4xx·accepted:false 즉시 `DEAD`(⑰), 표·로그 PII 부재(⑱), 비이메일 0행(⑲), 0078 정적 SQL·저널(⑳-a), 정비 일 `daily`·30일 파기(⑳-b), 수동 다시 보내기 재시작 회귀(`N-T30 ⑫`)는 계획과 맞는다. 웹 푸시 실패는 `FAILED`로 끝나 `DEAD`·`EXPIRED` 조건에 들지 않으므로 ⑲의 SMS·다른 종류 확인으로 충분하다고 보았다.
 
+### 시험 재리뷰 (2026-12-06T15:40+09:00, opencode-gat252-cs-review)
+
+- **판정: 시험 고정(frozen). RV-01~05 닫힘.** 1차 리뷰의 지적은 모두 시험 커밋 `7fcd9175c`에서 닫혔고, 이 재리뷰에서 새로 막는 지적은 없다. 1차 표의 줄 번호는 1차 커밋 기준의 이력이다.
+- **RV-01 닫힘**: ⑫가 `finishJob` 1회·`insertDelivery`/`deleteJob` 직접 0회를 스파이로 보고, 통합 ⑳-c도 정상 경로를 워커 `processDue`로 돌려 원장 1행·작업 삭제·대기열 1행·다음 바퀴 ops 1건을 본다. 201자 `eventKey`는 프록시로 워커의 `finishJob` 경로에 주입해 원장·작업 삭제가 함께 롤백되는지 본다.
+- **RV-02 닫힘**: ⑮가 전역 30초 쉼 동안 due인 두 번째 CS 행을 집지 않고 같은 시각 due인 정상 발송 작업은 1건 보내는지, 쉼이 끝난 뒤 두 CS 행이 차례로 `DONE`이 되는지 본다. `next_attempt_at` 순서는 계획 §6과 due 인덱스에 적힌 방향이라 시험 계약으로 받아들인다.
+- **RV-03 닫힘**: ⑰이 `DEAD`가 된 뒤 옛 `RETRYING` 행을 `saveCsCase`해도 `DEAD`·`attempts`·`completedAt`이 유지되고 `leaseDueCsCases`가 0건인지 본다.
+- **RV-04 닫힘**: ⑯이 dead 로그의 `level:'error'`·`deliveryId`·`reason`·`attempts`·`error:'http-503'`을, ⑱이 retry 로그의 `deliveryId`·`reason`·`error:'SinkExploded'`와 표 행의 안전한 필드를 본다. PII 부재 단언도 남아 있다.
+- **RV-05 닫힘**: 계획 §6·§9가 실제 배치(새 Vitest 파일 하나, `migration-0078.test.ts` 없음)로 맞춰졌고 `node --test` 명령도 사라졌다. 이 재리뷰에서 §7의 잔여 파일 수와 §6 ⑲의 `EVENT_CANCELLATION_CONFIRMED` 이름도 실제 시험과 맞췄다.
+- **재확인 명령**: `vitest run test/notify-cs-case-queue.test.ts test/notify-cs-cases.test.ts test/notify-resend.test.ts test/notify-maintenance.test.ts` — 24개 중 14 통과·10 실패. 실패 10건은 모두 `csCases`·`finishJob`·`CS_CASE_MAX_ATTEMPTS`·0078·정비 일 이름 부재이며 `N-T30 ⑫`는 통과(회귀). `tsc --noEmit -p tsconfig.json`은 `NotifyCsCaseJob` 미export와 `DrizzleFanNotifyStore.finishJob`·`leaseDueCsCases` 없음만 7건, `python tools/doc-check/check_all.py`는 오류 0·경고 13(기존), `pnpm lint`는 0. 통합 시험 둘은 작성만 했고 Docker 실행은 구현 확인 창에 남긴다.
+- **범위**: 시험 커밋은 계획·시험만 바꿨고 제품 코드·계약 생성물·새 지표·새 경보가 없으며 `Batch-Grade`도 없다. 시험이 정의한 `NotifyCsCaseJob`·`finishJob`·`leaseDueCsCases`·`saveCsCase` 계약은 계획 §5와 같다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -413,6 +424,7 @@ export const csCaseRetryDelayMs = (attempt: number): number =>
 | plan | opencode-gat252-cs-plan | deepseek-v4.1-flash | 2026-12-06T14:10:00+09:00 | 2026-12-06T14:40:00+09:00 |
 | test | opencode-gat252-cs-test | deepseek-v4.1-flash | 2026-12-06T15:06:00+09:00 | 2026-12-06T15:20:00+09:00 |
 | review | opencode-gat252-cs-review | deepseek-v4.1-flash | 2026-12-06T14:45:00+09:00 | 2026-12-06T15:05:00+09:00 |
+| review | opencode-gat252-cs-review | deepseek-v4.1-flash | 2026-12-06T15:25:00+09:00 | 2026-12-06T15:40:00+09:00 |
 | impl | (구현 담당이 채운다) | — | — | — |
 
 ## 열린 질문
