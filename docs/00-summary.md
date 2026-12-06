@@ -902,6 +902,7 @@ R-511: K7 결제 확정에 20초 드레인과 최소 3초 상태 조회를 넣�
 - R-906(2026-12-05, 커밋 80935d71e): contract-check가 v0.2.0 뒤 기록하지 않은 OpenAPI 깨짐 27건으로 빨갛다 → 소유자 승인 예외(OPEN[62] (가))·x-extensible-enum 규칙
 - R-907(2026-12-05, 커밋 4f2661194): F-02-5의 목표 안 남은 몫인 kind `control.settings` 압축 토픽 확인이 메모리 부족으로 미실행이었다 → 전용 kind 클러스터에서 고정 시험 F025-KIND ①②를 틀린 토픽 실패 증명 뒤 2/2 통과시키고 F-02-5를 완료로, OPS-300은 F-09-8 몫이 남아 체크하지 않음
 - R-920(2026-12-05, 커밋 71f4dec5b 뒤): F-01-11의 목표 안 남은 몫인 payment 보존 지우기·core 파티션 지표 원천과 정비 경보 셋이 없었다 → 릴레이 공장 훅·payment 5×366일 보존·core `partitions_ahead`·`ops-100-maintenance` 경보 셋을 구현하고 고정 시험 30/30·7/7·3/3·alert-rules 9/9·alert-check·typecheck·lint·doc-check·roles-check로 확인, Docker 통합·promtool은 CI
+- R-925(2026-12-05, 커밋 a6f4be9f2 뒤): F-01-11의 다음 몫인 정비 stale·실패·absent 경보가 없었다 → 리더 join 26h stale·1h 실패·세 지표 서비스별 absent를 `ops-100-maintenance`에 더하고 alert-rules 10/10·alert-check(경보 98)·lint·doc-check·roles-check로 확인, promtool A1~A3·전용 런북은 CI/소유자
 
 ## 5. [충돌] 결정 결과
 
