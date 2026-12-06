@@ -206,13 +206,13 @@ corepack pnpm test                         # 예산 도구·검사기 단위 시
 ## 실패 확인
 
 - 기준 트리(`485e226e3`, 제품 고침 없음)에서 돌렸다. H-3 `js-baseline.json` 174.8과 H-4 대역은 시험 커밋에 함께 넣었다.
-- 시험 리뷰 F2·F3 반영: `routes.test`의 두 시험 이름을 `CIFIX-WB ⑧`로, 파트너 Lighthouse 시험 이름을 `CIFIX-WB ⑤`로 고쳤다. `wallet-reissue-route.test`는 `/reissue` 문자열만 보던 것을 403 `reissue-at-booth` 분기(DeviceQr)와 `boothReissue` 자리(WalletLive) 안의 링크인지, `WalletClient`는 `deviceKeyRegistrationAvailable` 분기 뒤(생산 경로)인지 소스 구조로 본다. 지역 변수 이름(`ticketId`·`reissueHref` 등)에 기대지 않는다.
+- 시험 리뷰 F2·F3 반영: `routes.test`의 두 시험 이름을 `CIFIX-WB ⑧`로, 파트너 Lighthouse 시험 이름을 `CIFIX-WB ⑤`로 고쳤다. `wallet-reissue-route.test`는 `/reissue` 문자열만 보던 것을 소스 구조로 좁혔다: DeviceQr의 403 `reissue-at-booth` 분기 안에서만 `{boothReissue}`를 그리고 분기 밖에는 없어야 하며, `WalletClient`의 `if (!deviceKeyRegistrationAvailable()) { … }` 미리보기 분기에는 링크가 없고 그 뒤 생산 `return`에 있어야 한다. WalletLive의 `boothReissue` 자리 링크가 지역 변수면 그 변수의 `href` 사용이 하나뿐이고 `/reissue`가 자리·정의 밖에 없어야 한다. 지역 변수 이름(`ticketId`·`reissueHref` 등)에 기대지 않는다.
 - `cd tools/web-checks && node --test "budgets/*.test.mjs"` — 57개 중 5개 실패. ⑧ `routes.test` 2개(경로 원천 56/47, 표 47 ≠ 57/48/48), ⑥ `wallet-reissue-route.test` 3개(재발급 경로 파일 없음, `WalletClient`의 `BoothReissueLive` 정적 import·JSX 남음, `page-headers.ts`에 재발급 `identityForm` 규칙 없음). ③ `baseline.test`·④ `pages.test`·⑦ `partner-home.test`는 통과한다.
 - H-3 적용 전 `node --test budgets/baseline.test.mjs` — 4개 중 1개 실패(`web /` 174.7 ≠ 174.8). 174.8로 고친 뒤 4/4 통과.
 - `cd apps/web && node --test src/_pages/checkout/model/fraud-lock.test.mjs src/_app/security/page-headers.test.mjs src/entities/appeal/fraud.test.mjs` — 40개 중 5개 실패. `fraud-lock.test` 2개(`fraud-lock.ts`에 `checkoutLockWarning`이 없고 `CheckoutLive`가 `@/entities/appeal`을 아직 import), `page-headers.test` 3개(`/my/tickets/t-1/reissue` 규칙 없음). `fraud.test`는 옮길 함수 단언을 뺀 뒤 통과한다.
 - `corepack pnpm --filter @peaket/web test`(같은 글롭, TAP) — 1,423개 중 5개 실패. 위 세 파일의 실패와 같다.
 - `PEAKET_BUILDS=prod node seed-css/build.mjs`(앱 다섯 운영 빌드) 뒤 `playwright test -c playwright.budgets.config.mjs --project=js --grep "CIFIX-WB"` — 2개 모두 실패. ① 월렛 첫 JS 240.1kB > 166kB이고 첫 스크립트에 `peaket-wallet`·`booth-reverifications` 표지가 있다(`qrcode`는 이 빌드의 첫 스크립트에 없다). ② 결제 첫 JS 195.2kB > 180kB이고 `MACRO_BOT`·`자동화 프로그램(매크로·봇)`은 이 빌드의 첫 스크립트에 없다(크기만 넘는다).
-- **F1(소유자 결정 대기, 숨기지 않는다)**: 같은 빌드에서 `playwright test -c playwright.budgets.config.mjs --project=lighthouse --grep "파트너"`(시험 이름 `CIFIX-WB ⑤ F-07-12 …`)를 돌렸다. 대역을 붙여도 시험 리뷰 측정은 **LCP 가운데 값 3,603ms > 2,940ms, TBT 201ms > 200ms**였고, LCP 요소는 둘째 카드의 긴 제목(`가을 뮤지컬 — 이름이 길어도 휴대폰 카드에서 잘리지 않는지 보는 값`)이다. 이 담당의 다시 잰 값은 LCP 3,552ms·TBT 94ms로 LCP는 같고 TBT는 한도 안이었다. 대역은 `/v1/partner/productions`·`/v1/partner/todo-summary`를 답했고 본문에 `LUMEN 라이브 공연`·`할 일`이 있으며 `불러오지 못했습니다`가 없다(게시판 렌더는 확인). 대역 없던 기준 검사는 로컬 **3,458ms**, CI **3,467ms**다. F1(라이브 게시판 자체의 LCP)의 방향은 소유자 결정을 기다린다. 로컬 Windows 값이라 판정은 CI `web / budgets`로 한다(계획 7 '환경 차').
+- **F1(소유자 결정: 구현 단계에서 제품 LCP를 고친다, 숨기지 않는다)**: 같은 빌드에서 `playwright test -c playwright.budgets.config.mjs --project=lighthouse --grep "파트너"`(시험 이름 `CIFIX-WB ⑤ F-07-12 …`)를 돌렸다. 대역을 붙여도 시험 리뷰 측정은 **LCP 가운데 값 3,603ms > 2,940ms, TBT 201ms > 200ms**였고, LCP 요소는 둘째 카드의 긴 제목(`가을 뮤지컬 — 이름이 길어도 휴대폰 카드에서 잘리지 않는지 보는 값`)이다. 이 담당의 다시 잰 값은 LCP 3,552ms·TBT 94ms로 LCP는 같고 TBT는 한도 안이었다. 대역은 `/v1/partner/productions`·`/v1/partner/todo-summary`를 답했고 본문에 `LUMEN 라이브 공연`·`할 일`이 있으며 `불러오지 못했습니다`가 없다(게시판 렌더는 확인). 대역 없던 기준 검사는 로컬 **3,458ms**, CI **3,467ms**다. 소유자 결정: 구현 단계에서 제품 LCP를 고친다. `CIFIX-WB ⑤`(라이브 `/events`+대역, LCP≤2,940, TBT≤200)는 구현 수용 기준이다. 로컬 Windows 값이라 판정은 CI `web / budgets`로 한다(계획 7 '환경 차').
 - ④ `pages.test`(2개)와 ⑦ `partner-home.test`(3개)는 새 가드·지원 함수라 처음부터 통과한다.
 - 계획 5의 기준 트리 기대와 달리 이 로컬 빌드에서는 결제 첫 스크립트에 `MACRO_BOT`·`자동화 프로그램(매크로·봇)`이, 월렛 첫 스크립트에 `qrcode`가 없다. 두 경로 모두 크기 초과로 실패하므로 고침 뒤에는 크기와 표지 부재를 함께 본다.
 
@@ -233,7 +233,7 @@ corepack pnpm test                         # 예산 도구·검사기 단위 시
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | opencode-cifix-web-budget-plan | deepseek-v4.1-flash | 2026-12-06T21:55+09:00 | 2026-12-06T22:25+09:00 |
-| test | opencode-cifix-web-budget-test | deepseek-v4.1-flash | 2026-12-06T22:30+09:00 | 2026-12-06T23:30+09:00 |
+| test | opencode-cifix-web-budget-test | deepseek-v4.1-flash | 2026-12-06T22:30+09:00 | 2026-12-06T23:50+09:00 |
 | review | opencode-cifix-web-budget-review | deepseek-v4.1-flash | 2026-12-06T23:35+09:00 | 2026-12-07T00:05+09:00 |
 | impl | opencode-cifix-web-budget-impl | deepseek-v4.1-flash | 2026-12-07T00:10+09:00 | 2026-12-07T01:30+09:00 |
 
