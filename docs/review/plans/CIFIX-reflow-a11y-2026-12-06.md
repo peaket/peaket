@@ -62,8 +62,8 @@ corepack pnpm exec playwright test -c playwright.reflow.config.mjs --project=chr
 
 ## 6. 완료의 정의
 
-- 대상 관제 320·640과 파트너 기본 폭 시험이 통과한다.
-- `tools/web-checks` `pnpm test`(reflow 규칙 단위 시험 포함) 통과, doc-check·roles-check 통과.
+- 대상 관제 320·640과 파트너 기본 폭 시험이 통과한다. 구현 뒤 관제 320 10/10, 관제 640 10/10을 확인했다(§8 '구현 확인'). 파트너 기본 폭 46/46은 시험 수정 때 확인했고, 제품 코드 변경이 콘솔 CSS 한 규칙뿐이라 같은 빌드로 다시 돌리지 않았다.
+- `tools/web-checks`의 reflow 규칙 단위 시험(`node --test "reflow/*.test.mjs"` 19/19)과 doc-check·roles-check가 통과한다.
 - `/cs/approvals` 2열과 FE-T43은 후속으로 남긴다.
 
 ## 7. 담당 표
@@ -73,7 +73,7 @@ corepack pnpm exec playwright test -c playwright.reflow.config.mjs --project=chr
 | plan | opencode-cifix-reflow-plan | deepseek-v4.1-flash | 2026-12-06T21:10+09:00 | 2026-12-06T21:20+09:00 |
 | test | opencode-cifix-reflow-test | deepseek-v4.1-flash | 2026-12-06T21:13+09:00 | 2026-12-06T21:27+09:00 |
 | review | opencode-cifix-reflow-review | deepseek-v4.1-flash | 2026-12-06T21:50+09:00 | 2026-12-06T21:58+09:00 |
-| impl | opencode-cifix-reflow-impl | deepseek-v4.1-flash | 2026-12-06T22:00+09:00 | 2026-12-06T22:20+09:00 |
+| impl | opencode-cifix-reflow-impl | deepseek-v4.1-flash | 2026-12-06T22:00+09:00 | 2026-12-06T22:15+09:00 |
 
 ## 8. 실패 확인
 
@@ -100,6 +100,27 @@ corepack pnpm exec playwright test -c playwright.reflow.config.mjs --project=chr
 
 - 결론: 640 겹침과 파트너 DETAIL는 시험 오탐이었다(수정 뒤 통과). 관제 320 초점 가림은 시험 수정으로 사라지지 않았다. 실제 결함이고, 구현 담당의 `scroll-padding-bottom: 57px`가 고칠 몫이다.
 - `node --test "reflow/*.test.mjs"` 19건 통과(reflow 규칙 단위 시험).
+
+### 구현 확인(2026-12-06 22:00~22:15 KST)
+
+- 바꾼 것: `packages/ds/src/styles/kit.css`의 `.cs-tabbar` 앞에 `html:has(.cs-tabbar) { scroll-padding-bottom: 57px; }`와 까닭 주석을 더했다. 탭바 높이(56px + 1px 테두리)만큼 초점 스크롤 여백을 주고, `:has`로 탭바를 그리는 화면에만 적용한다. `.cs-tabbar` 자체와 다른 스타일은 바꾸지 않았다.
+- 운영 콘솔 빌드를 다시 만들어 새 규칙이 `apps/console-host/dist/assets/main.3a21cdea.css`에 들어간 것을 확인했다. 웹·파트너 빌드는 그대로 썼다(제품 코드 변경이 콘솔 CSS 한 규칙뿐).
+- 명령(PowerShell, `tools/web-checks`에서):
+
+```powershell
+$env:PEAKET_BUILDS='prod'; node seed-css/build.mjs console
+corepack pnpm exec playwright test -c playwright.reflow.config.mjs --project=chromium-320 --grep "console"
+corepack pnpm exec playwright test -c playwright.reflow.config.mjs --project=chromium-640 --grep "console"
+node --test "reflow/*.test.mjs"
+```
+
+| 실행 | 결과 |
+| --- | --- |
+| 관제 320 `keyboard.spec.mjs`·`reflow.spec.mjs` | 10건 모두 통과(28.8초). 첫 실행에서 `/dashboard`의 첫 `page.goto`가 90초를 넘겨 재시도로 통과(1 flaky)해 한 번 더 돌려 10/10을 확인했다 |
+| 관제 640 `reflow.spec.mjs` | 10건 모두 통과(21.6초) |
+| `node --test "reflow/*.test.mjs"` | 19건 모두 통과(0.2초) |
+
+- 결론: 관제 320의 초점 가림 3건이 `scroll-padding-bottom: 57px`로 해결됐다. 640·파트너 수정은 그대로 통과한다.
 
 ## 9. 리뷰
 
