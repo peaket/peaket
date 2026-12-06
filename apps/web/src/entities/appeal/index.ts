@@ -38,7 +38,6 @@ export {
   TRANSFER_OFFER_FRAUD_NOTICE,
   actionResultLines,
   cancelledTicketsText,
-  checkoutLockWarning,
   fraudPartyShows,
   fraudReasonLabels,
   heldTicketsText,

@@ -36,3 +36,12 @@ export function lockExpiresText(lockExpiresAt: string): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
 }
+
+/**
+ * SCR-011 주문·결제의 '부정 예매 조사로 양도가 잠기는 회차' warning 상자(d5 §5.11, 약관법 제3조 제3항 설명의무, ADR-0173 결정 3).
+ * 이 계정에 이 회차의 PAYER 소명 요청이 있고 lockActive가 참일 때만 보인다. 결제 버튼은 그대로다.
+ * 결제 첫 화면에서 entities/appeal의 부정 예매 범주 표·목업까지 싣지 않으려고 이 문구만 결제 로컬 모듈에 둔다(CIFIX-WB ②, F-05-11).
+ */
+export function checkoutLockWarning(lockExpiresAtText: string): string {
+  return `이 회차 표는 부정 예매 조사가 끝날 때까지(늦어도 ${lockExpiresAtText}) 양도가 잠깁니다. 입장과 직접 취소(취소 수수료 기준대로)는 그대로 할 수 있습니다`;
+}

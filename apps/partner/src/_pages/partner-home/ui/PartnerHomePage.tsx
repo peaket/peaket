@@ -11,6 +11,7 @@ import {
   SALE_STATUS_LABEL,
   type Production,
 } from '@/entities/production';
+import { PARTNER_API_ORIGIN } from '@/shared/config/origins';
 import { PARTNER_SUPPORT_HREF as SUPPORT_HREF, routes } from '@/shared/config/routes';
 import { HOME_STATES } from '@/shared/config/states/scr062';
 import { readParam, readPreview, type RouteProps } from '@/shared/lib/preview';
@@ -24,12 +25,23 @@ type HomeState = (typeof HOME_STATES)[number];
 
 export default async function PartnerHomePage({ searchParams }: RouteProps) {
   const sp = await searchParams;
-  if (homeModeOf({ state: readParam(sp, 'state') }) === 'live')
+  if (homeModeOf({ state: readParam(sp, 'state') }) === 'live') {
+    // 검색 값은 서버가 이미 읽었다. 클라이언트 훅이 준비될 때까지 첫 목록을 미루지 않는다(CIFIX-WB ⑤)
+    const qs = new URLSearchParams(
+      Object.entries(sp).flatMap(([k, v]) => (v === undefined ? [] : Array.isArray(v) ? v.map((x) => [k, x] as [string, string]) : [[k, v] as [string, string]])),
+    ).toString();
     return (
-      <Suspense fallback={<p role="status">공연 목록을 불러오고 있습니다</p>}>
-        <LivePartnerHome />
-      </Suspense>
+      <>
+        {/* 첫 목록·할 일을 HTML 파싱 때부터 받아 둔다. 화면 JS가 실행되면 기다리지 않고 그린다(CIFIX-WB ⑤).
+            조건이 붙은 주소는 목록 주소가 달라 미리 받지 않는다(할 일은 조건이 없다) */}
+        {qs === '' ? <link rel="preload" as="fetch" href={`${PARTNER_API_ORIGIN}/v1/partner/productions`} crossOrigin="use-credentials" /> : null}
+        <link rel="preload" as="fetch" href={`${PARTNER_API_ORIGIN}/v1/partner/todo-summary`} crossOrigin="use-credentials" />
+        <Suspense fallback={<p role="status">공연 목록을 불러오고 있습니다</p>}>
+          <LivePartnerHome qs={qs} />
+        </Suspense>
+      </>
     );
+  }
   const pv = readPreview(sp, HOME_STATES, '목록');
   const st: HomeState = pv.state;
   const reReq = st === '재승인 대기(판매 계속)';
