@@ -1,6 +1,6 @@
 // BAT-455 발송 원장·신청·푸시 구독의 저장 모양(docs/data.md §2 ⑥, notify §2.2).
 // F-06-9는 제공자 결과 칸·다시 보내기 칸·delivery_id를 더한다(notify §4.9.3·§4.10.1, ADR-0388·0389).
-import type { DeliveryStatus, JobStatus, NotificationChannel, ProviderStatus, PushService, SubscriptionEndReason, SubscriptionKind, SubscriptionStatus, Vars } from './fan-notify.js';
+import type { DeliveryStatus, JobStatus, NotificationChannel, NotificationDeliveryChannel, ProviderStatus, PushService, SubscriptionEndReason, SubscriptionKind, SubscriptionStatus, Vars } from './fan-notify.js';
 
 export interface NotificationSubscription {
   id: string;
@@ -59,10 +59,10 @@ export interface NotificationDeliveryRecord {
   kind: string;
   targetId: string;
   accountId: string;
-  /** 실제로 나간 채널. 알림톡이 문자로 대체되면 SMS다 */
-  channel: NotificationChannel;
+  /** 실제로 나간 채널. 알림톡이 문자로 대체되면 SMS·LMS다(작업 채널에는 LMS가 없다) */
+  channel: NotificationDeliveryChannel;
   /** 요청한 채널. 대체가 아니면 channel과 같다 */
-  requestedChannel?: NotificationChannel;
+  requestedChannel?: NotificationDeliveryChannel;
   /** 다시 보내기로 만든 배송이면 원래 delivery_id */
   resendOf?: string;
   /** 다시 보내기 횟수. 처음 0 */

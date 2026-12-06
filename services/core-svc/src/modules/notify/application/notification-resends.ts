@@ -1,7 +1,7 @@
 // F-06-9 CS 다시 보내기(notify §4.10.1, ADR-0389). core-svc 내부 입구의 유스케이스다.
 // 권한·감사·CS 건은 public 관제 API(ops-svc) 몫이고, 여기서는 상태·상한·멱등·vars 재조립·작업 적기만 한다.
 import { type Clock } from '@peaket/platform';
-import { assertVars } from '../domain/fan-notify.js';
+import { assertVars, type NotificationChannel } from '../domain/fan-notify.js';
 import type { BookingNoticeReader, FanNotifyStore, NoticeCatalogView, NotifySignals } from '../domain/fan-notify-ports.js';
 import type { NotificationInboxRecord } from '../domain/notification-inbox.js';
 import { notificationInboxLogicalKeyFromDedupKey } from '../domain/notification-inbox.js';
@@ -167,7 +167,9 @@ export class NotificationResends {
       orderId: delivery.targetId,
     });
 
-    const channel = delivery.requestedChannel ?? delivery.channel;
+    const requested = delivery.requestedChannel ?? delivery.channel;
+    // 원장은 LMS를 실제 채널로 적지만 작업 채널에는 LMS가 없다(90바이트 초과는 보낼 때 SMS 작업으로 다시 나간다)
+    const channel: NotificationChannel = requested === 'LMS' ? 'SMS' : requested;
     const baseKey = delivery.dedupKey.replace(/:resend:\d+$/, '');
     return {
       dedupKey: `${baseKey}:resend:${resendNo}`,
