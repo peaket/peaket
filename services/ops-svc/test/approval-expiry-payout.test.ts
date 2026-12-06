@@ -41,6 +41,9 @@ class FakePayments implements PayoutPaymentClient {
   rejectExpire = false;
   /** 만료 응답의 미룬 지급일을 시험이 바꿔 끼운다(첫 답 보존·알림 날짜 시험) */
   expireReplyDate: string | undefined;
+  /** F-06-3 S1b: payment 만료 응답이 실제로 지급을 미룬 판매자와 첫 만료 여부를 싣는다 */
+  promoterIds: readonly string[] = ['promoter-1'];
+  firstExpiry = true;
   expired: { batchId: string; input: Record<string, unknown> }[] = [];
   approvalDigests: (string | undefined)[] = [];
   async createBatch(input: { pg: 'TOSS' | 'PORTONE'; pgStore: 'STANDARD' | 'ESCROW'; payoutDate: string }) {
@@ -90,7 +93,13 @@ class FakePayments implements PayoutPaymentClient {
     this.expired.push({ batchId, input });
     const b = this.batches.find((x) => x.batchId === batchId);
     if (b) b.status = 'EXPIRED';
-    return { batchId, status: 'EXPIRED' as const, postponedPayoutDate: this.expireReplyDate ?? input.postponedPayoutDate };
+    return {
+      batchId,
+      status: 'EXPIRED' as const,
+      postponedPayoutDate: this.expireReplyDate ?? input.postponedPayoutDate,
+      promoterIds: this.promoterIds,
+      firstExpiry: this.firstExpiry,
+    };
   }
   async recordPortoneExecution(batchId: string) {
     this.calls.push('portone');
@@ -142,6 +151,8 @@ beforeEach(() => {
   payments.rejectApproval = false;
   payments.rejectExpire = false;
   payments.expireReplyDate = undefined;
+  payments.promoterIds = ['promoter-1'];
+  payments.firstExpiry = true;
   audit.entries.length = 0;
   notified.length = 0;
   alerts.length = 0;
@@ -326,5 +337,32 @@ describe('R-T29 ④ 15시 미승인 만료', () => {
     wall = Date.parse(DUE);
     await tick();
     expect(notified).toContainEqual(expect.objectContaining({ event: 'PAYOUT_POSTPONED', recipient: { kind: 'PARTNER', promoterId: 'promoter-1' } }));
+  });
+
+  test('F-06-3 S1b IR-19 HTTP tick이 두 판매자에게 두 번 보낸다', async () => {
+    const op = as('operator');
+    const batch = json(await createBatch(op));
+    const batchId = batch['batchId'] as string;
+    payments.promoterIds = ['promoter-b', 'promoter-a'];
+    payments.firstExpiry = true;
+    wall = Date.parse(DUE);
+
+    const r = await tick();
+
+    expect(json(r)).toMatchObject({ expired: 1, failed: 0 });
+    expect(notified).toEqual([
+      expect.objectContaining({
+        event: 'PAYOUT_POSTPONED',
+        recipient: { kind: 'PARTNER', promoterId: 'promoter-a' },
+        payoutDate: '2026-12-02',
+        dedupeKey: `payout-postponed:${batchId}:promoter-a`,
+      }),
+      expect.objectContaining({
+        event: 'PAYOUT_POSTPONED',
+        recipient: { kind: 'PARTNER', promoterId: 'promoter-b' },
+        payoutDate: '2026-12-02',
+        dedupeKey: `payout-postponed:${batchId}:promoter-b`,
+      }),
+    ]);
   });
 });

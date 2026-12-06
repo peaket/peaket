@@ -23,6 +23,9 @@ const NOW = new Date('2026-11-26T00:00:00.000Z');
 const PAYOUT_DATE = '2026-12-01';
 const POSTPONED = '2026-12-02';
 
+/** F-06-3 S1b 만료 응답의 새 칸(기준 트리에서는 단언 실패가 되게 좁게 읽는다) */
+type ExpiryOut = { batchId: string; status: 'EXPIRED'; postponedPayoutDate: string; promoterIds: readonly string[]; firstExpiry: boolean };
+
 let pgc: PostgresContainer;
 let db: Database;
 let clock: ReturnType<typeof fakeClock>;
@@ -57,15 +60,18 @@ beforeEach(async () => {
   await db.pool.query('truncate table payout_batch_audit, payout, payout_batch, settlement_statement, outbox cascade');
 });
 
-const statementRow = async (o: { payoutBatchId: string | null; payoutDate?: string; amount?: number }): Promise<string> => {
+const statementRow = async (o: { payoutBatchId: string | null; promoterId?: string; payoutDate?: string; amount?: number }): Promise<string> => {
   const id = randomUUID();
   await db.pool.query(
     `insert into settlement_statement (id, promoter_id, kind, event_id, pg, pg_store, gross_amount, refund_amount, commission_amount, commission_vat, payout_amount, status, payout_date, payout_batch_id, created_at, updated_at)
      values ($1, $2, 'EVENT', $3, 'TOSS', 'STANDARD', $4, 0, 0, 0, $4, 'CONFIRMED', $5, $6, $7, $7)`,
-    [id, randomUUID(), randomUUID(), o.amount ?? 1_000_000, o.payoutDate ?? PAYOUT_DATE, o.payoutBatchId, NOW],
+    [id, o.promoterId ?? randomUUID(), randomUUID(), o.amount ?? 1_000_000, o.payoutDate ?? PAYOUT_DATE, o.payoutBatchId, NOW],
   );
   return id;
 };
+
+const expire = (batchId: string, postponedPayoutDate = POSTPONED): Promise<ExpiryOut> =>
+  settlements.expireBatch(batchId, { approvalId: randomUUID(), postponedPayoutDate }) as Promise<ExpiryOut>;
 
 const batchRow = async (o: { status: 'PREPARED' | 'PENDING_APPROVAL'; payoutDate?: string }): Promise<string> => {
   const id = randomUUID();
@@ -76,6 +82,10 @@ const batchRow = async (o: { status: 'PREPARED' | 'PENDING_APPROVAL'; payoutDate
   );
   return id;
 };
+
+/** payment 0042: 만료 트랜잭션이 남긴 판매자 목록(nullable jsonb) */
+const postponedPromoterIdsOf = async (batchId: string): Promise<string[] | null> =>
+  ((await db.pool.query('select postponed_promoter_ids from payout_batch where id = $1', [batchId])).rows[0] as { postponed_promoter_ids: string[] | null } | undefined)?.postponed_promoter_ids ?? null;
 
 const auditsOf = async (batchId: string): Promise<Record<string, unknown>[]> =>
   (
@@ -106,11 +116,15 @@ const batchAuditCount = async (batchId: string): Promise<number> =>
 describe('F-06-3 S1a 실제 PostgreSQL 15시 만료', () => {
   test('F-06-3 S1a R-T29 ④-4 PENDING_APPROVAL 묶음을 EXPIRED로 바꾸고 정산서 결속을 풀며 PAYOUT_HELD·감사를 한 트랜잭션에 쓴다 [ASVS v5.0.0-2.3.3]', async () => {
     const batchId = await batchRow({ status: 'PENDING_APPROVAL' });
-    const statements = [await statementRow({ payoutBatchId: batchId, amount: 1_000_000 }), await statementRow({ payoutBatchId: batchId, amount: 2_000_000 })];
+    const promoterId = randomUUID();
+    const statements = [
+      await statementRow({ payoutBatchId: batchId, promoterId, amount: 1_000_000 }),
+      await statementRow({ payoutBatchId: batchId, promoterId, amount: 2_000_000 }),
+    ];
 
-    const out = await settlements.expireBatch(batchId, { approvalId: randomUUID(), postponedPayoutDate: POSTPONED });
+    const out = await expire(batchId);
 
-    expect(out).toEqual({ batchId, status: 'EXPIRED', postponedPayoutDate: POSTPONED });
+    expect(out).toEqual({ batchId, status: 'EXPIRED', postponedPayoutDate: POSTPONED, promoterIds: [promoterId], firstExpiry: true });
     expect(await store.findPayoutBatch(batchId)).toMatchObject({ status: 'EXPIRED', postponedPayoutDate: POSTPONED });
     for (const statementId of statements) {
       expect(await store.findStatementById(statementId)).toMatchObject({ status: 'CONFIRMED', payoutBatchId: null, payoutDate: POSTPONED });
@@ -125,15 +139,16 @@ describe('F-06-3 S1a 실제 PostgreSQL 15시 만료', () => {
 
   test('F-06-3 S1a R-T29 ④-4 다시 만료를 불러도 처음 미룬 날짜·감사·사건이 그대로다', async () => {
     const batchId = await batchRow({ status: 'PENDING_APPROVAL' });
-    await statementRow({ payoutBatchId: batchId });
-    const first = await settlements.expireBatch(batchId, { approvalId: randomUUID(), postponedPayoutDate: POSTPONED });
+    const promoterId = randomUUID();
+    await statementRow({ payoutBatchId: batchId, promoterId });
+    const first = await expire(batchId);
     const audits = await batchAuditCount(batchId);
     const outbox = await outboxCount();
 
-    const second = await settlements.expireBatch(batchId, { approvalId: randomUUID(), postponedPayoutDate: '2026-12-09' });
+    const second = await expire(batchId, '2026-12-09');
 
-    expect(second).toEqual(first);
-    expect(second).toEqual({ batchId, status: 'EXPIRED', postponedPayoutDate: POSTPONED });
+    expect(first).toEqual({ batchId, status: 'EXPIRED', postponedPayoutDate: POSTPONED, promoterIds: [promoterId], firstExpiry: true });
+    expect(second).toEqual({ batchId, status: 'EXPIRED', postponedPayoutDate: POSTPONED, promoterIds: [promoterId], firstExpiry: false });
     expect(await batchAuditCount(batchId)).toBe(audits);
     expect(await outboxCount()).toBe(outbox);
     expect(await store.findPayoutBatch(batchId)).toMatchObject({ status: 'EXPIRED', postponedPayoutDate: POSTPONED });
@@ -141,14 +156,72 @@ describe('F-06-3 S1a 실제 PostgreSQL 15시 만료', () => {
 
   test('F-06-3 S1a R-T29 ④-4 PREPARED 묶음도 같은 트랜잭션으로 풀고 확정 정산서 지급일을 다음 영업일로 미룬다', async () => {
     const batchId = await batchRow({ status: 'PREPARED' });
-    const statementId = await statementRow({ payoutBatchId: null });
+    const promoterId = randomUUID();
+    const statementId = await statementRow({ payoutBatchId: null, promoterId });
 
-    const out = await settlements.expireBatch(batchId, { approvalId: randomUUID(), postponedPayoutDate: POSTPONED });
+    const out = await expire(batchId);
 
-    expect(out).toEqual({ batchId, status: 'EXPIRED', postponedPayoutDate: POSTPONED });
+    expect(out).toEqual({ batchId, status: 'EXPIRED', postponedPayoutDate: POSTPONED, promoterIds: [promoterId], firstExpiry: true });
     expect(await store.findPayoutBatch(batchId)).toMatchObject({ status: 'EXPIRED', postponedPayoutDate: POSTPONED });
     expect(await store.findStatementById(statementId)).toMatchObject({ status: 'CONFIRMED', payoutBatchId: null, payoutDate: POSTPONED });
     expect(await auditsOf(batchId)).toEqual([expect.objectContaining({ event: 'EXPIRED', postponed_payout_date: POSTPONED })]);
     expect(await payoutHeldOf([statementId])).toHaveLength(1);
+  });
+});
+
+describe('F-06-3 S1b 실제 PostgreSQL 판매자별 지급 연기', () => {
+  test('F-06-3 S1b R-T29 ④-4 실제 PostgreSQL에서 만료가 postponed_promoter_ids를 날짜·감사·PAYOUT_HELD와 같은 트랜잭션에 쓴다', async () => {
+    const batchId = await batchRow({ status: 'PENDING_APPROVAL' });
+    const promoterA = randomUUID();
+    const promoterB = randomUUID();
+    const statements = [
+      await statementRow({ payoutBatchId: batchId, promoterId: promoterA, amount: 1_000_000 }),
+      await statementRow({ payoutBatchId: batchId, promoterId: promoterA, amount: 2_000_000 }),
+      await statementRow({ payoutBatchId: batchId, promoterId: promoterB, amount: 3_000_000 }),
+    ];
+
+    const out = await expire(batchId);
+
+    const expected = [promoterA, promoterB].sort();
+    expect(out).toEqual({ batchId, status: 'EXPIRED', postponedPayoutDate: POSTPONED, promoterIds: expected, firstExpiry: true });
+    expect(await postponedPromoterIdsOf(batchId)).toEqual(expected);
+    expect(await store.findPayoutBatch(batchId)).toMatchObject({ status: 'EXPIRED', postponedPayoutDate: POSTPONED });
+    expect(await auditsOf(batchId)).toEqual([expect.objectContaining({ event: 'EXPIRED', postponed_payout_date: POSTPONED })]);
+    expect(await payoutHeldOf(statements)).toHaveLength(3);
+  });
+
+  test('F-06-3 S1b R-T29 ④-4 실제 PostgreSQL에서 재호출이 처음 판매자 목록을 준다', async () => {
+    const batchId = await batchRow({ status: 'PENDING_APPROVAL' });
+    const promoterA = randomUUID();
+    const promoterB = randomUUID();
+    await statementRow({ payoutBatchId: batchId, promoterId: promoterA });
+    await statementRow({ payoutBatchId: batchId, promoterId: promoterB });
+    const first = await expire(batchId);
+    const audits = await batchAuditCount(batchId);
+    const outbox = await outboxCount();
+
+    const second = await expire(batchId, '2026-12-09');
+
+    const expected = [promoterA, promoterB].sort();
+    expect(first).toEqual({ batchId, status: 'EXPIRED', postponedPayoutDate: POSTPONED, promoterIds: expected, firstExpiry: true });
+    expect(second).toEqual({ batchId, status: 'EXPIRED', postponedPayoutDate: POSTPONED, promoterIds: expected, firstExpiry: false });
+    expect(await postponedPromoterIdsOf(batchId)).toEqual(expected);
+    expect(await batchAuditCount(batchId)).toBe(audits);
+    expect(await outboxCount()).toBe(outbox);
+  });
+
+  test('F-06-3 S1b R-T29 ④-4 실제 PostgreSQL에서 PREPARED 묶음도 결속 전 확정 정산서의 판매자를 남긴다', async () => {
+    const batchId = await batchRow({ status: 'PREPARED' });
+    const promoterA = randomUUID();
+    const promoterB = randomUUID();
+    await statementRow({ payoutBatchId: null, promoterId: promoterA });
+    await statementRow({ payoutBatchId: null, promoterId: promoterB });
+
+    const out = await expire(batchId);
+
+    const expected = [promoterA, promoterB].sort();
+    expect(out).toEqual({ batchId, status: 'EXPIRED', postponedPayoutDate: POSTPONED, promoterIds: expected, firstExpiry: true });
+    expect(await postponedPromoterIdsOf(batchId)).toEqual(expected);
+    expect(await store.findPayoutBatch(batchId)).toMatchObject({ status: 'EXPIRED', postponedPayoutDate: POSTPONED });
   });
 });

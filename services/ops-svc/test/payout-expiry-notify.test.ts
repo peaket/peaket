@@ -1,0 +1,360 @@
+// F-06-3 S1b 재현 시험: 15시 만료의 판매자별 지급 연기 알림(시험 담당, 2026-12-06).
+// 정본: docs/features/settlement.md §5.1·§6, docs/planning/03 §2.10 POL-038·POL-039,
+// docs/review/plans/F-06-3-s1b.md §2.2·§3.2. `PayoutApprovals.expireDue`를 HTTP 없이 직접 불러
+// payment 만료 응답의 promoterIds만큼 정렬·중복 제거해 알림을 보내고, PREPARED는 firstExpiry로 한 번만 보내는지 본다.
+// 만료·경보·감사는 판매자 수와 무관하게 그대로다.
+import { randomUUID } from 'node:crypto';
+import { fakeClock } from '@peaket/platform';
+import { beforeEach, describe, expect, test } from 'vitest';
+import { MemoryAuditChain } from '../src/modules/audit/index.js';
+import {
+  MemoryPayoutApprovalStore,
+  PayoutApprovals,
+  type ApprovalReauthVerifier,
+  type PayoutApprovalRecord,
+  type PayoutBatchView,
+  type PayoutPaymentClient,
+} from '../src/modules/payouts/index.js';
+
+const KST = (local: string): number => Date.parse(`${local}+09:00`);
+const NOW = KST('2026-11-26T10:00:00');
+const DUE = KST('2026-11-30T15:00:00'); // 지급일 2026-12-01 전 영업일(월) 15:00 KST
+const REQUESTER = { accountId: randomUUID(), sessionId: 's-r', role: 'operator' };
+const clock = fakeClock({ now: NOW });
+
+type Notification = Record<string, unknown>;
+const notifications: Notification[] = [];
+const alerts: Record<string, unknown>[] = [];
+
+/** 만료 응답의 새 칸(promoterIds·firstExpiry)을 시험이 직접 고른다. 기준 트리의 포트 타입은 아직 이 칸을 모른다. */
+interface ExpiryAnswer {
+  promoterIds?: readonly string[];
+  firstExpiry?: boolean;
+  postponedPayoutDate?: string;
+}
+
+class FakePayments implements PayoutPaymentClient {
+  batches: PayoutBatchView[] = [];
+  answers = new Map<string, ExpiryAnswer>();
+  expireCalls: { batchId: string; input: { approvalId: string; postponedPayoutDate: string } }[] = [];
+
+  async expireBatch(batchId: string, input: { approvalId: string; postponedPayoutDate: string }) {
+    this.expireCalls.push({ batchId, input });
+    const answer = this.answers.get(batchId) ?? {};
+    const batch = this.batches.find((b) => b.batchId === batchId);
+    if (batch) batch.status = 'EXPIRED';
+    return {
+      batchId,
+      status: 'EXPIRED' as const,
+      postponedPayoutDate: answer.postponedPayoutDate ?? input.postponedPayoutDate,
+      promoterIds: answer.promoterIds ?? [],
+      firstExpiry: answer.firstExpiry ?? true,
+    };
+  }
+
+  async listBatches(filter: { status?: readonly string[] | undefined } = {}) {
+    return this.batches.filter((b) => !filter.status || filter.status.includes(b.status));
+  }
+
+  /** 실제 payment 묶음 상세·정산서 목록은 판매자 ID를 싣지 않는다(계획 §1.2). 가짜도 싣지 않는다. */
+  async getBatchDetail(batchId: string) {
+    return { batch: this.batches.find((b) => b.batchId === batchId)!, statements: [], payouts: [], holds: [], kycNotices: [] };
+  }
+
+  async listStatements() {
+    return [];
+  }
+
+  async createBatch(): Promise<PayoutBatchView> {
+    throw new Error('이 시험은 묶음을 만들지 않는다');
+  }
+  async approveBatch(): Promise<PayoutBatchView> {
+    throw new Error('이 시험은 승인하지 않는다');
+  }
+  async executeBatch(): Promise<PayoutBatchView> {
+    throw new Error('이 시험은 실행하지 않는다');
+  }
+  async releaseBatch() {
+    throw new Error('이 시험은 묶음을 풀지 않는다');
+  }
+  async recordPortoneExecution(): Promise<PayoutBatchView> {
+    throw new Error('이 시험은 수기 실행을 쓰지 않는다');
+  }
+  async collectGuarantee() {
+    throw new Error('이 시험은 보증 충당을 쓰지 않는다');
+  }
+  async listCircuits() {
+    return { items: [{ pg: 'TOSS' as const, state: 'closed' as const }] };
+  }
+  async listReceivables() {
+    return [];
+  }
+}
+
+class FlakyStore extends MemoryPayoutApprovalStore {
+  failNextSave = false;
+  saves = 0;
+  override async save(record: PayoutApprovalRecord, audit?: Parameters<MemoryPayoutApprovalStore['save']>[1]): Promise<boolean> {
+    this.saves += 1;
+    if (this.failNextSave) {
+      this.failNextSave = false;
+      return false;
+    }
+    return super.save(record, audit);
+  }
+}
+
+const reauth: ApprovalReauthVerifier = { verify: async () => ({ accountId: REQUESTER.accountId, factors: ['passkey'] }) };
+const payments = new FakePayments();
+const audit = new MemoryAuditChain();
+const store = new FlakyStore(audit);
+const app = new PayoutApprovals({ store, payments, reauth, clock });
+
+const batch = (over: Partial<PayoutBatchView> = {}): PayoutBatchView => ({
+  batchId: randomUUID(),
+  pg: 'TOSS',
+  pgStore: 'STANDARD',
+  payoutDate: '2026-12-01',
+  totalAmount: 2_500_000_000,
+  statementCount: 3,
+  status: 'PREPARED',
+  ...over,
+});
+
+const approval = (over: Partial<PayoutApprovalRecord> = {}): PayoutApprovalRecord => ({
+  approvalId: randomUUID(),
+  batchId: randomUUID(),
+  pg: 'TOSS',
+  pgStore: 'STANDARD',
+  payoutDate: '2026-12-01',
+  amount: 2_500_000_000,
+  statementCount: 3,
+  status: 'PENDING_APPROVAL',
+  requesterId: REQUESTER.accountId,
+  requesterRole: 'operator',
+  approverId: null,
+  reasonText: '지급 묶음 승인 요청',
+  failure: null,
+  createdAt: new Date(NOW),
+  updatedAt: new Date(NOW),
+  approvedAt: null,
+  executedAt: null,
+  version: 1,
+  ...over,
+});
+
+const ports = (o: { failPromoterId?: string } = {}) => ({
+  notifier: {
+    async send(i: Notification) {
+      const recipient = i['recipient'] as { promoterId?: unknown } | undefined;
+      if (o.failPromoterId !== undefined && recipient?.promoterId === o.failPromoterId) throw new Error('알림 발송 실패');
+      notifications.push(i);
+    },
+  },
+  alerts: {
+    async open(i: Record<string, unknown>) {
+      alerts.push(i);
+    },
+  },
+});
+
+const promoterIdsOf = (rows: readonly Notification[]): unknown[] => rows.map((n) => (n['recipient'] as { promoterId?: unknown } | undefined)?.promoterId);
+const dedupeKeysOf = (rows: readonly Notification[]): unknown[] => rows.map((n) => n['dedupeKey']);
+const keyOf = (batchId: string, promoterId: string): string => `payout-postponed:${batchId}:${promoterId}`;
+
+beforeEach(() => {
+  notifications.length = 0;
+  alerts.length = 0;
+  store.rows.clear();
+  store.failNextSave = false;
+  store.saves = 0;
+  audit.entries.length = 0;
+  payments.batches = [];
+  payments.answers.clear();
+  payments.expireCalls.length = 0;
+});
+
+describe('F-06-3 S1b R-T29 ④-4 판매자별 지급 연기 알림', () => {
+  test('F-06-3 S1b R-T29 ④-4 15시 만료는 묶음의 판매자 한 명에게 PAYOUT_POSTPONED를 한 번 보낸다', async () => {
+    const b = batch();
+    payments.batches.push(b);
+    payments.answers.set(b.batchId, { promoterIds: ['promoter-1'], firstExpiry: true });
+    const row = approval({ batchId: b.batchId });
+    await store.insert(row);
+
+    const out = await app.expireDue(DUE, ports());
+
+    expect(out).toEqual({ expired: 1, failed: 0 });
+    expect(notifications).toEqual([
+      {
+        approvalId: row.approvalId,
+        event: 'PAYOUT_POSTPONED',
+        recipient: { kind: 'PARTNER', promoterId: 'promoter-1' },
+        payoutDate: '2026-12-02',
+        dedupeKey: keyOf(b.batchId, 'promoter-1'),
+      },
+    ]);
+  });
+
+  test('F-06-3 S1b R-T29 ④-4 판매자가 둘 이상이면 각자 한 번, 정렬된 차례로 보낸다', async () => {
+    const b = batch();
+    payments.batches.push(b);
+    payments.answers.set(b.batchId, { promoterIds: ['promoter-b', 'promoter-a'], firstExpiry: true });
+    await store.insert(approval({ batchId: b.batchId }));
+
+    const out = await app.expireDue(DUE, ports());
+
+    expect(out).toEqual({ expired: 1, failed: 0 });
+    expect(promoterIdsOf(notifications)).toEqual(['promoter-a', 'promoter-b']);
+    expect(dedupeKeysOf(notifications)).toEqual([keyOf(b.batchId, 'promoter-a'), keyOf(b.batchId, 'promoter-b')]);
+  });
+
+  test('F-06-3 S1b R-T29 ④-4 같은 판매자 ID가 겹쳐도 한 번만 보낸다', async () => {
+    const b = batch();
+    payments.batches.push(b);
+    payments.answers.set(b.batchId, { promoterIds: ['promoter-a', 'promoter-a', 'promoter-b'], firstExpiry: true });
+    await store.insert(approval({ batchId: b.batchId }));
+
+    const out = await app.expireDue(DUE, ports());
+
+    expect(out).toEqual({ expired: 1, failed: 0 });
+    expect(promoterIdsOf(notifications)).toEqual(['promoter-a', 'promoter-b']);
+  });
+
+  test('F-06-3 S1b R-T29 ④-4 판매자가 없으면 알림을 보내지 않고 만료·경보는 그대로다', async () => {
+    const b = batch();
+    payments.batches.push(b);
+    payments.answers.set(b.batchId, { promoterIds: [], firstExpiry: true });
+    const row = approval({ batchId: b.batchId });
+    await store.insert(row);
+
+    const out = await app.expireDue(DUE, ports());
+
+    expect(out).toEqual({ expired: 1, failed: 0 });
+    expect(notifications).toEqual([]);
+    expect(alerts).toHaveLength(1);
+    expect(audit.entries.filter((e) => e.recordType === 'PAYOUT_APPROVAL_EXPIRED' && e.recordId === row.approvalId)).toHaveLength(1);
+  });
+
+  test('F-06-3 S1b R-T29 ④-4 판매자 목록을 못 받아도 만료는 성공하고 알림만 0이다', async () => {
+    const b = batch();
+    payments.batches.push(b);
+    // 새 응답 칸이 없는 옛 payment(또는 빈 답)를 흉내 낸다
+    payments.answers.set(b.batchId, { promoterIds: undefined, firstExpiry: true });
+    await store.insert(approval({ batchId: b.batchId }));
+
+    const out = await app.expireDue(DUE, ports());
+
+    expect(out).toEqual({ expired: 1, failed: 0 });
+    expect(notifications).toEqual([]);
+    expect(alerts).toHaveLength(1);
+  });
+
+  test('F-06-3 S1b R-T29 ④-4 저장이 한 번 실패한 뒤 다시 도는 tick도 판매자마다 한 번만 보낸다', async () => {
+    const b = batch({ status: 'PENDING_APPROVAL' });
+    payments.batches.push(b);
+    // payment는 첫 만료를 이미 했으므로 firstExpiry는 false지만 저장된 판매자 목록은 계속 준다
+    payments.answers.set(b.batchId, { promoterIds: ['promoter-a', 'promoter-b'], firstExpiry: false });
+    const row = approval({ batchId: b.batchId });
+    await store.insert(row);
+    store.failNextSave = true;
+
+    const first = await app.expireDue(DUE, ports());
+    expect(first).toEqual({ expired: 0, failed: 1 });
+    expect(notifications).toEqual([]);
+    expect((await store.find(row.approvalId))!.status).toBe('PENDING_APPROVAL');
+
+    const second = await app.expireDue(DUE, ports());
+    expect(second).toEqual({ expired: 1, failed: 0 });
+    expect(promoterIdsOf(notifications)).toEqual(['promoter-a', 'promoter-b']);
+    expect(payments.expireCalls).toHaveLength(2);
+  });
+
+  test('F-06-3 S1b R-T29 ④-4 같은 PREPARED 묶음이 두 바퀴에 보여도 알림을 다시 보내지 않는다', async () => {
+    const b = batch({ status: 'PREPARED' });
+    payments.batches.push(b);
+    payments.answers.set(b.batchId, { promoterIds: ['promoter-a', 'promoter-b'], firstExpiry: true });
+
+    const first = await app.expireDue(DUE, ports());
+    expect(first).toEqual({ expired: 1, failed: 0 });
+    expect(promoterIdsOf(notifications)).toEqual(['promoter-a', 'promoter-b']);
+
+    // 다른 파드가 먼저 만료했거나 이미 만료한 묶음이 다시 보인 경우: payment가 firstExpiry false를 준다
+    payments.answers.set(b.batchId, { promoterIds: ['promoter-a', 'promoter-b'], firstExpiry: false });
+    await app.expireDue(DUE, ports());
+    expect(promoterIdsOf(notifications)).toEqual(['promoter-a', 'promoter-b']);
+  });
+
+  test('F-06-3 S1b R-T29 ④-4 알림 날짜는 재계산 값이 아니라 응답의 첫 미룬 날짜다', async () => {
+    const b = batch();
+    payments.batches.push(b);
+    // 호출 인자가 만드는 값은 2026-12-02지만 payment가 이미 만료된 묶음의 첫 답 2026-12-07을 돌려준다
+    payments.answers.set(b.batchId, { promoterIds: ['promoter-a', 'promoter-b'], firstExpiry: true, postponedPayoutDate: '2026-12-07' });
+    await store.insert(approval({ batchId: b.batchId }));
+
+    const out = await app.expireDue(DUE, ports());
+
+    expect(out).toEqual({ expired: 1, failed: 0 });
+    expect(payments.expireCalls[0]?.input.postponedPayoutDate).toBe('2026-12-02');
+    expect(notifications.map((n) => n['payoutDate'])).toEqual(['2026-12-07', '2026-12-07']);
+  });
+
+  test('F-06-3 S1b R-T29 ④-4 한 판매자 알림이 던져도 나머지 판매자에게 보낸다', async () => {
+    const b = batch();
+    payments.batches.push(b);
+    payments.answers.set(b.batchId, { promoterIds: ['promoter-a', 'promoter-b'], firstExpiry: true });
+    await store.insert(approval({ batchId: b.batchId }));
+
+    const out = await app.expireDue(DUE, ports({ failPromoterId: 'promoter-a' }));
+
+    expect(out).toEqual({ expired: 1, failed: 0 });
+    expect(promoterIdsOf(notifications)).toEqual(['promoter-b']);
+    expect(dedupeKeysOf(notifications)).toEqual([keyOf(b.batchId, 'promoter-b')]);
+  });
+
+  test('F-06-3 S1b IR-19 만료 감사는 묶음당 한 줄이고 판매자 수만큼 늘지 않는다', async () => {
+    const b = batch();
+    payments.batches.push(b);
+    payments.answers.set(b.batchId, { promoterIds: ['promoter-a', 'promoter-b'], firstExpiry: true });
+    const row = approval({ batchId: b.batchId });
+    await store.insert(row);
+
+    await app.expireDue(DUE, ports());
+
+    const expiredAudits = audit.entries.filter((e) => e.recordType === 'PAYOUT_APPROVAL_EXPIRED' && e.recordId === row.approvalId);
+    expect(expiredAudits).toHaveLength(1);
+    expect(payments.expireCalls).toHaveLength(1);
+    expect(alerts).toHaveLength(1);
+  });
+
+  test('F-06-3 S1b IR-19 dedupeKey는 payout-postponed:{batchId}:{promoterId}이고 재호출에도 같다', async () => {
+    const run = async () => {
+      const b = batch({ status: 'PREPARED' });
+      const localStore = new MemoryPayoutApprovalStore();
+      const localApp = new PayoutApprovals({ store: localStore, payments, reauth, clock });
+      payments.batches.push(b);
+      payments.answers.set(b.batchId, { promoterIds: ['promoter-b', 'promoter-a'], firstExpiry: true });
+      const seen: Notification[] = [];
+      await localApp.expireDue(DUE, {
+        notifier: {
+          async send(i: Notification) {
+            seen.push(i);
+          },
+        },
+        alerts: {
+          async open() {},
+        },
+      });
+      return { batchId: b.batchId, keys: dedupeKeysOf(seen) };
+    };
+
+    const first = await run();
+    const second = await run();
+
+    expect(first.keys).toEqual([keyOf(first.batchId, 'promoter-a'), keyOf(first.batchId, 'promoter-b')]);
+    expect(new Set(first.keys).size).toBe(2);
+    // 같은 묶음·판매자·차례면 다른 실행에서도 같은 열쇠다(후속 발송기의 중복 제거 계약)
+    expect(second.keys).toEqual([keyOf(second.batchId, 'promoter-a'), keyOf(second.batchId, 'promoter-b')]);
+    expect(first.keys.map((k) => String(k).replace(first.batchId, '{batchId}'))).toEqual(second.keys.map((k) => String(k).replace(second.batchId, '{batchId}')));
+  });
+});
