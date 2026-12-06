@@ -33,6 +33,15 @@ interface ExpiryAnswer {
   postponedPayoutDate?: string;
 }
 
+/** 구현이 넓힐 계획 §2.2의 만료 응답(현재 포트에는 아직 두 칸이 없다) */
+interface PlannedExpiryReply {
+  batchId: string;
+  status: 'EXPIRED';
+  postponedPayoutDate: string;
+  promoterIds: readonly string[];
+  firstExpiry: boolean;
+}
+
 class FakePayments implements PayoutPaymentClient {
   batches: PayoutBatchView[] = [];
   answers = new Map<string, ExpiryAnswer>();
@@ -40,14 +49,15 @@ class FakePayments implements PayoutPaymentClient {
   /** 다른 파드가 같은 PREPARED 목록을 먼저 읽은 경합을 흉내 낼 때는 false로 두어 두 tick 모두 그 묶음을 보여 준다 */
   markExpired = true;
 
-  async expireBatch(batchId: string, input: { approvalId: string; postponedPayoutDate: string }) {
+  async expireBatch(batchId: string, input: { approvalId: string; postponedPayoutDate: string }): Promise<PlannedExpiryReply> {
     this.expireCalls.push({ batchId, input });
     const answer = this.answers.get(batchId) ?? {};
     const batch = this.batches.find((b) => b.batchId === batchId);
     if (batch && this.markExpired) batch.status = 'EXPIRED';
     // 응답에 promoterIds 칸이 아예 없으면 undefined를 그대로 돌려준다(옛 payment·계약 위반 경계, RV-02).
-    // 답 자체가 없는 시험은 빈 목록으로 둔다.
-    const promoterIds = 'promoterIds' in answer ? answer.promoterIds : [];
+    // 답 자체가 없는 시험은 빈 목록으로 둔다. 계획 §2.2의 필수 칸과 맞추는 경계 캐스팅일 뿐,
+    // 런타임 값은 그대로 undefined라 fallback 없는 구현은 이 시험에서 던진다(RV-05).
+    const promoterIds = ('promoterIds' in answer ? answer.promoterIds : []) as readonly string[];
     return {
       batchId,
       status: 'EXPIRED' as const,
@@ -95,6 +105,14 @@ class FakePayments implements PayoutPaymentClient {
     return [];
   }
 }
+
+type PlannedPayoutPaymentClient = Omit<PayoutPaymentClient, 'expireBatch'> & {
+  expireBatch(batchId: string, input: { approvalId: string; postponedPayoutDate: string }): Promise<PlannedExpiryReply>;
+};
+// 컴파일 시간 확인: 포트가 계획 §2.2대로 넓어져도 런타임 undefined 경계를 가진 이 가짜가 그대로 대입된다(RV-05).
+type FakePaymentsIsPlannedPort = FakePayments extends PlannedPayoutPaymentClient ? true : never;
+const fakePaymentsIsPlannedPort: FakePaymentsIsPlannedPort = true;
+void fakePaymentsIsPlannedPort;
 
 class FlakyStore extends MemoryPayoutApprovalStore {
   failNextSave = false;

@@ -67,21 +67,45 @@ class BasePayments implements PayoutPaymentClient {
 /** expireBatch 포트가 없는 조립(payment 배포가 포트를 빼거나 옛 조립) */
 class NoExpirePayments extends BasePayments {}
 
+/** 구현이 넓힐 계획 §2.2의 만료 응답(현재 포트에는 아직 두 칸이 없다) */
+interface PlannedExpiryReply {
+  batchId: string;
+  status: 'EXPIRED';
+  postponedPayoutDate: string;
+  promoterIds: readonly string[];
+  firstExpiry: boolean;
+}
+
 /** 응답·예외를 시험이 고르는 만료 포트. 잘못된 status는 실제 어댑터가 계약을 어긴 경우를 흉내 낸다 */
 class ExpiringPayments extends BasePayments {
   mode: 'ok' | 'throw' | 'wrong-status' = 'ok';
   replyDate: string | undefined;
   expireCalls = 0;
-  async expireBatch(batchId: string, input: { approvalId: string; postponedPayoutDate: string }) {
+  async expireBatch(batchId: string, input: { approvalId: string; postponedPayoutDate: string }): Promise<PlannedExpiryReply> {
     this.expireCalls += 1;
     this.calls.push('expire');
     if (this.mode === 'throw') throw new Error('payment 409 payout-batch-not-expellable');
     const status = this.mode === 'wrong-status' ? 'PENDING_APPROVAL' : 'EXPIRED';
     const batch = this.batches.find((b) => b.batchId === batchId);
     if (batch) batch.status = status;
-    return { batchId, status: status as 'EXPIRED', postponedPayoutDate: this.replyDate ?? input.postponedPayoutDate };
+    // 이 시험은 알림을 단언하지 않는다. 계획 §3.3의 '가짜 응답 타입만 넓힌다'에 맞춰 빈 목록을 싣는다.
+    return {
+      batchId,
+      status: status as 'EXPIRED',
+      postponedPayoutDate: this.replyDate ?? input.postponedPayoutDate,
+      promoterIds: [],
+      firstExpiry: status === 'EXPIRED',
+    };
   }
 }
+
+type PlannedPayoutPaymentClient = Omit<PayoutPaymentClient, 'expireBatch'> & {
+  expireBatch(batchId: string, input: { approvalId: string; postponedPayoutDate: string }): Promise<PlannedExpiryReply>;
+};
+// 컴파일 시간 확인: 포트가 계획 §2.2대로 넓어져도 이 가짜가 그대로 대입된다(RV-04).
+type ExpiringPaymentsIsPlannedPort = ExpiringPayments extends PlannedPayoutPaymentClient ? true : never;
+const expiringPaymentsIsPlannedPort: ExpiringPaymentsIsPlannedPort = true;
+void expiringPaymentsIsPlannedPort;
 
 class SpyStore extends MemoryPayoutApprovalStore {
   saves = 0;
