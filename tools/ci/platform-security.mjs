@@ -56,9 +56,10 @@ const KMS_KEYS = {
   'shuffle-seed': { spec: 'SYMMETRIC_DEFAULT', usage: 'ENCRYPT_DECRYPT', multi: false, rotation: null, manual: null },
 };
 
-/** 키 계획의 권한 이름(infra/modules/kms/main.tf action_names와 같다). generateDataKey는 봉투 암호화(가상계좌 키, ADR-0428 결정 7) */
+/** 키 계획의 권한 이름(infra/modules/kms/main.tf action_names와 같다). generateDataKey는 봉투 암호화(가상계좌 키·admin-totp 키, ADR-0428 결정 7·보강) */
 const PRINCIPAL_KINDS = ['encrypt', 'decrypt', 'generateMac', 'verifyMac', 'generateDataKey'];
 const PAYMENT_DOC = 'docs/features/payment.md';
+const IDENTITY_DOC = 'docs/features/identity.md';
 
 /** docs/features/payment.md §6 '필드 암호화'의 가상계좌 암호화 컨텍스트 purpose. 읽지 못하면 null */
 function canonVaPurpose() {
@@ -70,6 +71,18 @@ function canonVaPurpose() {
   }
   const line = doc.split('\n').find((l) => l.includes('**필드 암호화**'));
   return (line && /\{paymentId, purpose: ([a-z0-9-]+)\}/.exec(line)?.[1]) ?? null;
+}
+
+/** docs/features/identity.md §6 '시드 봉투 암호화'의 admin-totp 암호화 컨텍스트 purpose. 읽지 못하면 null */
+function canonTotpPurpose() {
+  let doc;
+  try {
+    doc = readText(IDENTITY_DOC);
+  } catch {
+    return null;
+  }
+  const line = doc.split('\n').find((l) => l.includes('`totp_seed_enc`') && l.includes('GenerateDataKey'));
+  return (line && /\{purpose: "([a-z0-9-]+)", accountId\}/.exec(line)?.[1]) ?? null;
 }
 
 const sameList = (actual, expected) => JSON.stringify(actual ?? []) === JSON.stringify(expected);
@@ -106,6 +119,43 @@ function checkPaymentKmsKeys(planPath, byName) {
   }
 }
 
+/**
+ * admin-totp KMS 키(F-09-9-kms, ADR-0195 결정 1·2·4, ADR-0428 보강, docs/security/asvs/auth.md 13.3.2).
+ * 이 키는 결제 가상계좌 키와 별개이고 identity-svc만 GenerateDataKey·Decrypt하며 Encrypt·GenerateMac·VerifyMac 주체가 없다.
+ * 키 정책 조건의 purpose는 identity.md §6 값이고, identity-svc는 결제 키에 어떤 권한도 받지 않는다. 정본을 읽지 못하면 막는다
+ */
+function checkAdminTotpKmsKey(planPath, byName) {
+  const admin = byName.get('admin-totp');
+  if (admin) {
+    if (!sameList(admin.principals?.generateDataKey, ['identity-svc'])) {
+      fail(planPath, 'F-09-9 KMS', 'admin-totp 키의 GenerateDataKey 주체가 identity-svc 하나가 아니다(봉투 암호화는 GenerateDataKey·Decrypt만)');
+    }
+    if (!sameList(admin.principals?.decrypt, ['identity-svc'])) {
+      fail(planPath, 'F-09-9 KMS', 'admin-totp 키의 Decrypt 주체가 identity-svc 하나가 아니다(그 키는 identity-svc 전용이다)');
+    }
+    for (const kind of ['encrypt', 'generateMac', 'verifyMac']) {
+      if ((admin.principals?.[kind] ?? []).length > 0) {
+        fail(planPath, 'F-09-9 KMS', `admin-totp 키에 ${kind} 주체가 있다(identity-svc에 GenerateDataKey·Decrypt만)`);
+      }
+    }
+    const purpose = canonTotpPurpose();
+    if (purpose === null) {
+      fail(IDENTITY_DOC, 'F-09-9 KMS', "'`totp_seed_enc`'과 GenerateDataKey가 있는 줄에서 {purpose: …, accountId}를 읽지 못해 admin-totp 키 정책의 purpose를 대조하지 못했다");
+    } else if (admin.encryptionContext !== purpose) {
+      fail(planPath, 'F-09-9 KMS', `admin-totp 키 정책의 purpose가 ${IDENTITY_DOC} §6 값이 아니다(admin-totp는 결제 가상계좌 키와 별개다)`);
+    }
+  }
+  // 결제 가상계좌 키는 identity-svc에 어떤 권한도 주지 않는다(admin-totp 전용 키와 분리)
+  const va = byName.get('virtual-account');
+  if (va) {
+    for (const kind of PRINCIPAL_KINDS) {
+      if ((va.principals?.[kind] ?? []).includes('identity-svc')) {
+        fail(planPath, 'F-09-9 KMS', `virtual-account 키의 ${kind} 주체에 identity-svc가 있다(admin-totp 전용 키라 결제 키에 주지 않는다)`);
+      }
+    }
+  }
+}
+
 export function checkKms(root = ROOT) {
   const before = errors.length;
   const planPath = 'infra/modules/kms/key-plan.json';
@@ -138,6 +188,7 @@ export function checkKms(root = ROOT) {
     if (unknownKinds.length > 0) fail(planPath, 'KMS', `${name}에 모르는 권한 이름이 있다: ${unknownKinds.join(', ')}`);
   }
   checkPaymentKmsKeys(planPath, byName);
+  checkAdminTotpKmsKey(planPath, byName);
   const shuffle = byName.get('shuffle-seed');
   if (shuffle) {
     if (JSON.stringify(shuffle.principals?.encrypt ?? []) !== JSON.stringify(['queue-svc'])) {
