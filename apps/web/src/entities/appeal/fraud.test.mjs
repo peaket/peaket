@@ -39,7 +39,6 @@ const {
   HOLDER_CANCELLED_TEXT,
   HOLDER_INQUIRY_TEXT,
   holderTicketResultLines,
-  checkoutLockWarning,
   transferLockedText,
   TRANSFER_OFFER_FRAUD_NOTICE,
   withdrawFraudHoldText,
@@ -188,11 +187,8 @@ test('POL046_받은 사람의 결과는 표마다 취소됨·취소하지 않음
   ]);
 });
 
-test('ADR0173결정3_SCR-011 결제 전 잠금 안내와 SCR-014 양도 잠김 글은 d5 그대로다', () => {
-  assert.equal(
-    checkoutLockWarning('11/1(일) 16:00'),
-    '이 회차 표는 부정 예매 조사가 끝날 때까지(늦어도 11/1(일) 16:00) 양도가 잠깁니다. 입장과 직접 취소(취소 수수료 기준대로)는 그대로 할 수 있습니다',
-  );
+// SCR-011 결제 전 잠금 안내 문구는 결제 로컬 모듈(_pages/checkout/model/fraud-lock.test.mjs)이 맡는다(CIFIX-WB ②)
+test('ADR0173결정3_SCR-014 양도 잠김 글은 d5 그대로다', () => {
   assert.equal(
     transferLockedText('11/1(일) 16:00'),
     '부정 예매 조사가 끝날 때까지 이 티켓은 양도할 수 없습니다. 늦어도 11/1(일) 16:00에 풀리고, 그 전에 입장이 시작되면 그때 풀립니다. 입장과 직접 취소는 그대로 할 수 있습니다',
