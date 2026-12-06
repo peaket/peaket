@@ -253,6 +253,13 @@
       "when": 1796523512131,
       "tag": "0041_f06_3_payout_batch_postponed",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796540505791,
+      "tag": "0042_f06_3_payout_batch_postponed_promoters",
+      "breakpoints": true
     }
   ]
 }

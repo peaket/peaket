@@ -83,7 +83,7 @@ export class HttpPayoutPaymentClient implements PayoutPaymentClient, SettlementP
   }
 
   async expireBatch(batchId: string, input: { approvalId: string; postponedPayoutDate: string }) {
-    return this.#json<{ batchId: string; status: 'EXPIRED'; postponedPayoutDate: string }>(
+    return this.#json<{ batchId: string; status: 'EXPIRED'; postponedPayoutDate: string; promoterIds: readonly string[]; firstExpiry: boolean }>(
       await this.#client.request({ method: 'POST', path: `/internal/v1/settlements/payout-batches/${batchId}/expiry`, headers: headers(this.token), body: JSON.stringify(input), timeoutCapMs: 10_000 }),
       '지급 묶음을 만료하지 못했습니다',
     );
@@ -194,7 +194,7 @@ export class UnavailablePayoutPaymentClient implements PayoutPaymentClient, Sett
   async executeBatch(): Promise<PayoutBatchView> {
     throw new ProblemError({ type: 'payout-dependency-unavailable', status: 503, title: '지급 서비스에 연결하지 못했습니다' });
   }
-  async expireBatch(): Promise<{ batchId: string; status: 'EXPIRED'; postponedPayoutDate: string }> {
+  async expireBatch(): Promise<{ batchId: string; status: 'EXPIRED'; postponedPayoutDate: string; promoterIds: readonly string[]; firstExpiry: boolean }> {
     throw new ProblemError({ type: 'payout-dependency-unavailable', status: 503, title: '지급 서비스에 연결하지 못했습니다' });
   }
   async releaseBatch(): Promise<void> {
