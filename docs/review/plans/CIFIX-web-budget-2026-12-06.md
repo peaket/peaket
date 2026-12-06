@@ -68,7 +68,7 @@
 | `tools/web-checks/budgets/lighthouse.spec.mjs` | CIFIX-WB ⑤. 파트너 페이지에 API 대역을 붙이고, 게시판 렌더·LCP를 단언한다 |
 | `tools/web-checks/budgets/partner-home.mjs`(새 파일) | 파트너 홈 대역 값과 CDP `Fetch` 대역 부착 함수. `reflow/partner-mobile.spec.mjs`의 `HOME_PAGE`·`HOME_TODO`와 같은 모양을 쓴다(그 파일은 고치지 않는다) |
 | `tools/web-checks/budgets/partner-home.test.mjs`(새 파일) | CIFIX-WB ⑦. 대역 응답의 순수 함수 단위 시험 |
-| `apps/web/src/widgets/ticket-wallet/ui/wallet-reissue-route.test.mjs`(새 파일) | CIFIX-WB ⑥. 경로 분리·정적 import·월렛 링크·보안 경로 표 가드 |
+| `tools/web-checks/budgets/wallet-reissue-route.test.mjs`(새 파일) | CIFIX-WB ⑥. 경로 분리·정적 import·월렛 링크·보안 경로 표 가드 |
 | `apps/web/src/_pages/checkout/model/fraud-lock.test.mjs` | 옮긴 `checkoutLockWarning`을 로컬 모듈에서 읽고, `CheckoutLive`에 `@/entities/appeal` import가 없는지 더한다. 기존 R-T31 ⑬ ②③ 단언은 유지한다 |
 | `apps/web/src/entities/appeal/fraud.test.mjs` | 옮긴 `checkoutLockWarning` import·문구 시험을 뺀다(같은 문구 시험은 `fraud-lock.test.mjs`가 맡는다) |
 | `apps/web/src/_app/security/page-headers.test.mjs` | 새 재발급 경로를 `IDENTITY_PAGES`와 `matchRoute` 확인에 더한다 |
@@ -131,7 +131,7 @@
 | CIFIX-WB ③ | `tools/web-checks/budgets/baseline.test.mjs`(새 파일) | `js-baseline.json`의 `web /`가 정확히 174.8이고 `web /my/tickets`가 165이며, 홈 예산은 170, 결제 예산은 180 또는 181이다. `jsLimit(170, 174.8)`가 175.8이다 | 기준선을 174.8로 바꾸기 전 실패(174.7) → H-3 적용 뒤 통과 |
 | CIFIX-WB ④ | `tools/web-checks/budgets/pages.test.mjs`(새 파일) | 파트너 Lighthouse 대상이 `http://…/events`이고 쿼리(`state`)가 없으며 행이 `파트너 콘솔`이다. 소비자 웹 대표 주소에는 `state`를 붙이지 않는다 | 통과(가드, 지금 `/events`) |
 | CIFIX-WB ⑤ | `tools/web-checks/budgets/lighthouse.spec.mjs`(+`partner-home.mjs`) | 파트너 실행이 대역에서 목록·할 일을 받고, 본문에 `LUMEN 라이브 공연`·`할 일`이 있으며 `불러오지 못했습니다`가 없고, LCP ≤2,940ms다 | 지금 검사(대역 없음)는 3,467ms로 실패. 새 검사(대역 있음)는 통과해야 한다 |
-| CIFIX-WB ⑥ | `apps/web/src/widgets/ticket-wallet/ui/wallet-reissue-route.test.mjs`(새 파일) | 재발급 경로 파일이 있고 `_pages/ticket-reissue`를 다시 내보낸다. `WalletClient.tsx`·`WalletLive.tsx`에 `BoothReissueLive` import/JSX가 없고, 월렛이 `/reissue` 링크를 그린다. `page-headers.ts`에 재발급 경로가 `identityForm`으로 있고 `routes.mjs`가 그 밖 소비자 화면으로 매긴다 | 실패(경로 없음, 정적 import 있음) |
+| CIFIX-WB ⑥ | `tools/web-checks/budgets/wallet-reissue-route.test.mjs`(새 파일) | 재발급 경로 파일이 있고 `_pages/ticket-reissue`를 다시 내보낸다. `WalletClient.tsx`·`WalletLive.tsx`에 `BoothReissueLive` import/JSX가 없고, 월렛이 `/reissue` 링크를 그린다. `page-headers.ts`에 재발급 경로가 `identityForm`으로 있고 `routes.mjs`가 그 밖 소비자 화면으로 매긴다 | 실패(경로 없음, 정적 import 있음) |
 | CIFIX-WB ⑦ | `tools/web-checks/budgets/partner-home.test.mjs`(새 파일) | 대역의 순수 응답 함수가 목록·할 일에 200과 CORS 머리를 주고, `OPTIONS`에 204, 모르는 경로에 503을 준다 | 통과(새 시험 지원 함수) |
 | CIFIX-WB ⑧ | `tools/web-checks/budgets/routes.test.mjs` | 경로 원천이 화면 48개·처리기 9개(항목 57개)이고 표가 48개이며, 재발급 경로가 “그 밖 소비자 화면” 행에 매겨지고 빠진 경로가 없다 | 실패(지금 47/56) |
 
@@ -205,8 +205,15 @@ corepack pnpm test                         # 예산 도구·검사기 단위 시
 
 ## 실패 확인
 
-- 시험 담당이 채운다. 기준 트리(`485e226e3`, 구현 없음)에서 CIFIX-WB ①·②·⑥·⑧이 계획 4의 원인으로 실패하는지, ③은 H-3 적용 전 174.7kB로 실패하는지, ⑤는 대역 없는 지금 검사가 파트너 LCP 3,467ms로 실패하는지 적는다. ④·⑦은 새 가드/지원 함수라 처음부터 통과함을 적는다.
-- 돌린 명령·시험 수·실패 수·실패 까닭 한 줄만 적고 출력은 붙여 넣지 않는다.
+- 기준 트리(`485e226e3`, 제품 고침 없음)에서 돌렸다. H-3 `js-baseline.json` 174.8과 H-4 대역은 시험 커밋에 함께 넣었다.
+- `cd tools/web-checks && node --test "budgets/*.test.mjs"` — 57개 중 5개 실패. ⑧ `routes.test` 2개(경로 원천 56/47, 표 47 ≠ 57/48/48), ⑥ `wallet-reissue-route.test` 3개(재발급 경로 파일 없음, `WalletClient`의 `BoothReissueLive` 정적 import·JSX 남음, `page-headers.ts`에 재발급 `identityForm` 규칙 없음). ③ `baseline.test`·④ `pages.test`·⑦ `partner-home.test`는 통과한다.
+- H-3 적용 전 `node --test budgets/baseline.test.mjs` — 4개 중 1개 실패(`web /` 174.7 ≠ 174.8). 174.8로 고친 뒤 4/4 통과.
+- `cd apps/web && node --test src/_pages/checkout/model/fraud-lock.test.mjs src/_app/security/page-headers.test.mjs src/entities/appeal/fraud.test.mjs` — 40개 중 5개 실패. `fraud-lock.test` 2개(`fraud-lock.ts`에 `checkoutLockWarning`이 없고 `CheckoutLive`가 `@/entities/appeal`을 아직 import), `page-headers.test` 3개(`/my/tickets/t-1/reissue` 규칙 없음). `fraud.test`는 옮길 함수 단언을 뺀 뒤 통과한다.
+- `corepack pnpm --filter @peaket/web test`(같은 글롭, TAP) — 1,423개 중 5개 실패. 위 세 파일의 실패와 같다.
+- `PEAKET_BUILDS=prod node seed-css/build.mjs`(앱 다섯 운영 빌드) 뒤 `playwright test -c playwright.budgets.config.mjs --project=js --grep "CIFIX-WB"` — 2개 모두 실패. ① 월렛 첫 JS 240.1kB > 166kB이고 첫 스크립트에 `peaket-wallet`·`booth-reverifications` 표지가 있다(`qrcode`는 이 빌드의 첫 스크립트에 없다). ② 결제 첫 JS 195.2kB > 180kB이고 `MACRO_BOT`·`자동화 프로그램(매크로·봇)`은 이 빌드의 첫 스크립트에 없다(크기만 넘는다).
+- 같은 빌드에서 `playwright test -c playwright.budgets.config.mjs --project=lighthouse --grep "파트너"` — 새 대역 검사 1개가 LCP 가운데 값 3,522ms > 2,940ms로 실패한다. 대역은 `/v1/partner/productions`·`/v1/partner/todo-summary`를 답했고 본문에 `LUMEN 라이브 공연`·`할 일`이 있으며 `불러오지 못했습니다`가 없다(게시판 렌더는 확인). 대역 없던 기준 검사는 같은 기계에서 LCP 3,458ms(계획의 CI 3,467ms와 같은 층)로 실패했다. 로컬 Windows 값이라 판정은 CI `web / budgets`로 한다(계획 7 '환경 차').
+- ④ `pages.test`(2개)와 ⑦ `partner-home.test`(3개)는 새 가드·지원 함수라 처음부터 통과한다.
+- 계획 5의 기준 트리 기대와 달리 이 로컬 빌드에서는 결제 첫 스크립트에 `MACRO_BOT`·`자동화 프로그램(매크로·봇)`이, 월렛 첫 스크립트에 `qrcode`가 없다. 두 경로 모두 크기 초과로 실패하므로 고침 뒤에는 크기와 표지 부재를 함께 본다.
 
 ## 시험 이의
 
@@ -225,7 +232,7 @@ corepack pnpm test                         # 예산 도구·검사기 단위 시
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | opencode-cifix-web-budget-plan | deepseek-v4.1-flash | 2026-12-06T21:55+09:00 | 2026-12-06T22:25+09:00 |
-| test | opencode-cifix-web-budget-test | deepseek-v4.1-flash | 2026-12-06T22:30+09:00 | 2026-12-06T23:30+09:00 |
+| test | opencode-cifix-web-budget-test | deepseek-v4.1-flash | 2026-12-06T22:30+09:00 | 2026-12-06T22:45+09:00 |
 | review | opencode-cifix-web-budget-review | deepseek-v4.1-flash | 2026-12-06T23:35+09:00 | 2026-12-07T00:05+09:00 |
 | impl | opencode-cifix-web-budget-impl | deepseek-v4.1-flash | 2026-12-07T00:10+09:00 | 2026-12-07T01:30+09:00 |
 

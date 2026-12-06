@@ -41,6 +41,55 @@ for (const app of APPS) {
   }
 }
 
+/** 첫 화면 HTML이 가리키는 스크립트 본문을 모두 받는다(CIFIX-WB ①·②). 크기·표지 모두 이 본문에서 본다 */
+async function firstScriptBodies(request, path) {
+  const web = APPS.find((a) => a.name === 'web');
+  const origin = `http://${HOST}:${portOf(web, 'prod')}`;
+  const res = await request.get(origin + path, { maxRedirects: 0 });
+  expect(res.status(), `${origin}${path} HTML`).toBe(200);
+  const srcs = scriptSrcs(await res.text());
+  expect(srcs.length, '스크립트가 없다').toBeGreaterThan(0);
+  const bodies = [];
+  for (const src of srcs) {
+    const js = await request.get(new URL(src, origin + path).href);
+    expect(js.status(), src).toBe(200);
+    bodies.push(await js.text());
+  }
+  return bodies;
+}
+
+test('CIFIX-WB ① F-05-2 월렛 첫 HTML 스크립트에 Dexie·qrcode·부스 재발급 표지가 없고 첫 JS가 166kB 이하다', async ({ request }) => {
+  const path = '/my/tickets';
+  const bodies = await firstScriptBodies(request, path);
+  const text = bodies.join('\n');
+  for (const mark of ['peaket-wallet', 'qrcode', 'booth-reverifications']) {
+    expect.soft(text.includes(mark), `${path} 첫 JS에 '${mark}' 표지가 있다(BoothReissueLive·entities/wallet·qrcode가 첫 화면에 실렸다)`).toBe(false);
+  }
+  const kb = gzipKB(bodies);
+  const key = `web ${path}`;
+  const budget = budgets.get('월렛');
+  const limit = jsLimit(budget, baseline[key]);
+  mkdirSync(sizesDir, { recursive: true });
+  writeFileSync(new URL('web_my_tickets_markers.json', sizesDir), `${JSON.stringify({ key, kB: kb, budget, limit, markers: ['peaket-wallet', 'qrcode', 'booth-reverifications'], files: bodies.length })}\n`);
+  expect(kb, `${key}: ${kb}kB > 한도 ${limit}kB(월렛 예산 ${budget}kB, 기준선 ${baseline[key]}kB)`).toBeLessThanOrEqual(limit);
+});
+
+test('CIFIX-WB ② F-05-11 결제 첫 HTML 스크립트에 부정 예매 표지가 없고 첫 JS가 §5.8 결제 예산 이하다', async ({ request }) => {
+  const path = '/booking/evt-lumen-1025/checkout';
+  const bodies = await firstScriptBodies(request, path);
+  const text = bodies.join('\n');
+  for (const mark of ['MACRO_BOT', '자동화 프로그램(매크로·봇)']) {
+    expect.soft(text.includes(mark), `${path} 첫 JS에 '${mark}' 표지가 있다(entities/appeal이 결제 첫 화면에 실렸다)`).toBe(false);
+  }
+  const kb = gzipKB(bodies);
+  const key = `web ${path}`;
+  const budget = budgets.get('결제 화면');
+  const limit = jsLimit(budget, baseline[key]);
+  mkdirSync(sizesDir, { recursive: true });
+  writeFileSync(new URL('web_checkout_markers.json', sizesDir), `${JSON.stringify({ key, kB: kb, budget, limit, markers: ['MACRO_BOT', '자동화 프로그램(매크로·봇)'], files: bodies.length })}\n`);
+  expect(kb, `${key}: ${kb}kB > 한도 ${limit}kB(§5.8 결제 화면 첫 JS ${budget}kB)`).toBeLessThanOrEqual(limit);
+});
+
 /** 좌석맵 에디터의 늦게 싣는 덩어리 예산(gzip KB, docs/frontend.md §5.6 표 300KB [가정]) */
 const EDITOR_LAZY_KB = 300;
 const EDITOR_PATH = '/events/0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01/seatmap';
