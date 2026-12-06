@@ -141,7 +141,18 @@ async function harness(o: { env?: Record<string, string> } = {}) {
     return [...text.matchAll(/^notify_sms_fallback_total(?:\{[^}]*\})? ([0-9.e+-]+)$/gm)].reduce((n, m) => n + Number(m[1]), 0);
   };
   const deliveryOf = (messageId: string) => store.deliveries.filter((d) => d.providerMessageId === messageId);
-  return { svc, store, sendAlimtalk, report, fallbackTotal, deliveryOf };
+  /** notify_cost_krw_total{provider="solapi",channel=…}의 합. 라벨 순서에 기대지 않는다 */
+  const costKrw = async (channel: 'ALIMTALK' | 'SMS' | 'LMS'): Promise<number> => {
+    const text = String((await svc.management.inject({ method: 'GET', url: '/metrics' })).payload);
+    let total = 0;
+    for (const line of text.split('\n')) {
+      if (!line.startsWith('notify_cost_krw_total{')) continue;
+      if (!line.includes('provider="solapi"') || !line.includes(`channel="${channel}"`)) continue;
+      total += Number(line.slice(line.lastIndexOf(' ') + 1));
+    }
+    return total;
+  };
+  return { svc, store, sendAlimtalk, report, fallbackTotal, deliveryOf, costKrw };
 }
 
 describe('F-06-9 N-T29 ⑥ 결과 보고로 확정되는 문자 대체', () => {
@@ -168,17 +179,65 @@ describe('F-06-9 N-T29 ⑥ 결과 보고로 확정되는 문자 대체', () => {
     }
   }, 30_000);
 
-  test('N-T29 ⑥-b 90바이트를 넘어 LMS로 대체된 보고도 대체 한 번이고 원장 채널은 SMS다', async () => {
+  test('N-T29 ⑥-b 90바이트를 넘어 LMS로 대체된 보고도 대체 한 번이고 원장 채널은 LMS다', async () => {
     const h = await harness();
     try {
       const job = await h.sendAlimtalk({ channel: 'ALIMTALK', providerMessageId: 'M4VLMS0000002' });
       const r = await h.report(JSON.stringify([reportRow('M4VLMS0000002', 'LMS')]));
       expect(r.statusCode, r.payload).toBe(200);
-      // 원장 채널에 LMS가 없다(notify §4.9.3 '알림톡이 문자로 대체되면 channel은 실제 SMS')
-      expect(h.deliveryOf('M4VLMS0000002')).toMatchObject([{ dedupKey: job.dedupKey, channel: 'SMS', requestedChannel: 'ALIMTALK', providerStatus: 'DELIVERED' }]);
+      // 원장은 실제로 나간 채널 LMS를 그대로 적는다(notify §4.9.3). API 응답에서만 SMS로 접는다
+      expect(h.deliveryOf('M4VLMS0000002')).toMatchObject([{ dedupKey: job.dedupKey, channel: 'LMS', requestedChannel: 'ALIMTALK', providerStatus: 'DELIVERED' }]);
       expect(await h.fallbackTotal()).toBe(1);
     } finally {
       await h.svc.close();
+    }
+  }, 30_000);
+
+  test('N-T29 ⑥-g 결과 보고로 대체가 확정되면 notify_cost_krw_total은 실제 채널 단가와 같아지고 같은 보고는 다시 세지 않는다', async () => {
+    // SMS 대체: 알림톡 13원을 이미 셌으니 차액 5원만 더해 실제 채널 단가 18원이 된다
+    const sms = await harness();
+    try {
+      await sms.sendAlimtalk({ channel: 'ALIMTALK', providerMessageId: 'M4VCOST0000001' });
+      expect(await sms.costKrw('ALIMTALK')).toBe(13);
+      const raw = JSON.stringify([reportRow('M4VCOST0000001', 'SMS')]);
+      expect((await sms.report(raw)).statusCode).toBe(200);
+      expect(await sms.costKrw('ALIMTALK')).toBe(13);
+      expect(await sms.costKrw('SMS'), 'SMS 보고는 차액 5원만 더한다').toBe(5);
+      expect((await sms.costKrw('ALIMTALK')) + (await sms.costKrw('SMS'))).toBe(18);
+      // 같은 보고를 다시 받아도 차액을 다시 더하지 않는다
+      expect((await sms.report(raw)).statusCode).toBe(200);
+      expect(await sms.costKrw('SMS')).toBe(5);
+      expect(await sms.fallbackTotal()).toBe(1);
+    } finally {
+      await sms.svc.close();
+    }
+
+    // LMS 대체: 알림톡 13원 + 차액 32원 = LMS 45원. 원장 채널도 LMS다
+    const lms = await harness();
+    try {
+      await lms.sendAlimtalk({ channel: 'ALIMTALK', providerMessageId: 'M4VCOST0000002' });
+      const raw = JSON.stringify([reportRow('M4VCOST0000002', 'LMS')]);
+      expect((await lms.report(raw)).statusCode).toBe(200);
+      expect(await lms.costKrw('ALIMTALK')).toBe(13);
+      expect(await lms.costKrw('LMS'), 'LMS 보고는 차액 32원만 더한다').toBe(32);
+      expect((await lms.costKrw('ALIMTALK')) + (await lms.costKrw('LMS'))).toBe(45);
+      expect((await lms.report(raw)).statusCode).toBe(200);
+      expect(await lms.costKrw('LMS')).toBe(32);
+      expect(lms.deliveryOf('M4VCOST0000002')).toMatchObject([{ channel: 'LMS', requestedChannel: 'ALIMTALK' }]);
+    } finally {
+      await lms.svc.close();
+    }
+
+    // 동기 응답에서 이미 SMS로 대체된 건은 워커가 18원을 셌으므로 결과 보고가 차액을 더하지 않는다
+    const sync = await harness();
+    try {
+      await sync.sendAlimtalk({ channel: 'SMS', providerMessageId: 'M4VCOST0000003' });
+      expect(await sync.costKrw('SMS')).toBe(18);
+      expect((await sync.report(JSON.stringify([reportRow('M4VCOST0000003', 'SMS')]))).statusCode).toBe(200);
+      expect(await sync.costKrw('SMS')).toBe(18);
+      expect(await sync.costKrw('ALIMTALK')).toBe(0);
+    } finally {
+      await sync.svc.close();
     }
   }, 30_000);
 

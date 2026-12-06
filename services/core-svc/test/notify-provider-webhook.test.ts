@@ -4,7 +4,7 @@
 import { createHash, createHmac, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createService } from '@peaket/platform';
+import { PlatformMetrics, createService } from '@peaket/platform';
 import { describe, expect, test, vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import {
@@ -12,6 +12,8 @@ import {
   FakePushTransport,
   MemoryFanNotifyStore,
   MemoryRecipientDirectory,
+  ProviderEvents,
+  ProviderEventsMetrics,
 } from '../src/modules/notify/index.js';
 import { FakeIdentity, quiet } from './support.js';
 import { vapidKeys } from './fan-notify-support.js';
@@ -329,5 +331,57 @@ describe('GAT-250 C 대행사 결과 웹훅', () => {
     expect(mod.PROVIDER_REJECTED_LABELS).toEqual(['provider', 'reason']);
     const labels = [...(mod.PROVIDER_EVENTS_LABELS ?? []), ...(mod.PROVIDER_REJECTED_LABELS ?? [])].join(',');
     for (const pii of ['account', 'email', 'phone', 'messageId', 'address']) expect(labels).not.toContain(pii);
+  });
+
+  test('N-T29 ⑦ 제공자 웹훅 사건 지표는 provider·kind·result만 달고 같은 사건을 다시 받아도 늘지 않는다', async () => {
+    const registry = new PlatformMetrics('core-svc').registry;
+    const metrics = new ProviderEventsMetrics();
+    metrics.register(registry);
+    const store = new MemoryFanNotifyStore();
+    const events = new ProviderEvents({
+      wiring: {
+        ses: { allowedTopicArn: TOPIC, certHost: 'sns.ap-northeast-2.amazonaws.com', certResolver: async () => pub, now: () => NOW },
+      },
+      store,
+      signals: metrics,
+      clock: () => NOW,
+    });
+
+    const raw = JSON.stringify(signed());
+    expect((await events.ses(raw, {})).accepted).toBe(true);
+    // 같은 SNS MessageId다. 사건 표가 멱등이라 accepted는 한 번, duplicate가 한 번이다
+    expect((await events.ses(raw, {})).accepted).toBe(true);
+    const bad = JSON.stringify({ ...signed(), Signature: 'AAAA' });
+    await expect(events.ses(bad, {})).rejects.toBeDefined();
+
+    const json = await registry.getMetricsAsJSON();
+    const eventRows = json.find((m) => m.name === 'notify_provider_events_total')?.values ?? [];
+    expect(eventRows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ labels: { provider: 'ses', kind: 'COMPLAINT', result: 'accepted' }, value: 1 }),
+        expect.objectContaining({ labels: { provider: 'ses', kind: 'COMPLAINT', result: 'duplicate' }, value: 1 }),
+      ]),
+    );
+    expect(eventRows).toHaveLength(2);
+    expect(json.find((m) => m.name === 'notify_provider_event_orphan_total')?.values[0]?.value, '원장에 없는 첫 사건만 고아다').toBe(1);
+    expect(
+      json.find((m) => m.name === 'notify_provider_webhook_rejected_total')?.values,
+      '틀린 서명은 거절 지표로 한 번 센다',
+    ).toEqual([expect.objectContaining({ labels: { provider: 'ses', reason: 'SIGNATURE' }, value: 1 })]);
+    expect(store.providerEvents).toHaveLength(1);
+
+    // 라벨 이름·값에 계정·주소·번호·메시지 ID가 없다
+    for (const m of json.filter((x) => x.name.startsWith('notify_provider_'))) {
+      for (const row of m.values) {
+        const labels = row.labels as Record<string, string>;
+        for (const key of Object.keys(labels)) {
+          for (const pii of ['account', 'email', 'phone', 'messageid', 'address']) expect(key.toLowerCase()).not.toContain(pii);
+        }
+        const text = JSON.stringify(row.labels);
+        expect(text).not.toContain('fan@example.com');
+        expect(text).not.toContain('010');
+      }
+    }
+    expect(JSON.stringify(store.providerEvents)).not.toContain('fan@example.com');
   });
 });
