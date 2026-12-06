@@ -345,9 +345,23 @@ export const csCaseRetryDelayMs = (attempt: number): number =>
 
 ## 실패 확인
 
-- 시험 담당이 구현 전(이 계획 커밋 뒤)에 §6의 단위 시험을 돌린 결과를 이 아래에 적는다: 명령, 시험 수·실패 수, 시험마다 실패한 단언과 까닭 한 줄. Docker·kind는 쓰지 않는다.
-- 예상: `migration-0078.test.ts`는 파일이 없어 읽기에서 실패하고, `notify-cs-case-queue.test.ts`는 `NotifyCsCaseJob`·`finishJob`·`csCases`가 없어 import/호출에서 실패한다. `notify-cs-cases.test.ts`는 고친 표 단언이 없어 실패한다. `notify-maintenance.test.ts`는 `notification-cs-case-purge`가 없어 실패한다. `N-T30 ⑫`는 지금 동작(작업 영속)으로 통과하는 회귀 시험이다. `tsc --noEmit`은 새 이름이 없다는 오류만 낸다.
-- 통합 시험 둘은 작성만 하고 돌리지 않는다(Docker 필요). 기준 트리의 실패 표에는 그 사실을 적는다.
+- 시험 담당 `opencode-gat252-cs-test`가 구현 전 기준 트리(+ 이 커밋의 시험)에서 돌린 결과다. Docker·kind·k6는 쓰지 않았다.
+- 시험 파일: `services/core-svc/test/notify-cs-case-queue.test.ts`(새, Vitest). 계획 §6의 `N-T29 ⑫`~`⑳-b`와 `N-T30 ⑫`를 한 파일에 모았다. 마이그레이션 정적 시험(⑳-a)도 같은 파일에서 `0078_notification_cs_case_job.sql`과 `_journal.json`을 읽는다.
+- 의존 패키지 dist를 먼저 만든다(이 PC에 없었다): `corepack pnpm exec turbo run build --filter=@peaket/core-svc^...` — 5개 작업 성공.
+- `corepack pnpm --filter @peaket/core-svc exec vitest run test/notify-cs-case-queue.test.ts` — **11개 중 10개 실패, 1개 통과**. 시험별 첫 실패:
+  - `N-T29 ⑫` — 원장 `DEAD`·작업 삭제까지는 진행했고 `rowFor`에서 `MemoryFanNotifyStore.csCases 맵이 없다`로 실패.
+  - `N-T29 ⑬` — `finishJobOf`에서 `FanNotifyStore.finishJob이 없다`로 실패.
+  - `N-T29 ⑭` — `finishJobOf`에서 `FanNotifyStore.finishJob이 없다`로 실패(임대 시험 전).
+  - `N-T29 ⑮` — `rowFor`에서 `MemoryFanNotifyStore.csCases 맵이 없다`로 실패(503 재시도 전).
+  - `N-T29 ⑯` — `queueExports`에서 `CS_CASE_MAX_ATTEMPTS 내보내기가 없다`로 실패(undefined, 기대 8).
+  - `N-T29 ⑰` — `rowFor`에서 `MemoryFanNotifyStore.csCases 맵이 없다`로 실패(즉시 DEAD 전).
+  - `N-T29 ⑱` — `rowFor`에서 `MemoryFanNotifyStore.csCases 맵이 없다`로 실패(PII 단언 전).
+  - `N-T29 ⑲` — `csCasesOf`에서 `MemoryFanNotifyStore.csCases 맵이 없다`로 실패(0행 단언 전).
+  - `N-T29 ⑳-a` — `readFileSync`가 `ENOENT: migrations/0078_notification_cs_case_job.sql`로 실패.
+  - `N-T29 ⑳-b` — `CORE_MAINTENANCE_TASK_NAMES`에 `notification-cs-case-purge`가 없어 실패.
+  - `N-T30 ⑫` — **통과(회귀)**. 다시 보내기 작업은 이미 `notification_job`에 영속하므로 새 워커가 재시작 뒤 한 번 보내고 원장 `resendNo=1`을 남긴다. 기준 트리에서도 통과한다.
+- `corepack pnpm --filter @peaket/core-svc exec tsc --noEmit -p tsconfig.json` — 실패. 오류는 새 이름이 없다는 것뿐이다: `NotifyCsCaseJob` 미export(단위·통합), `DrizzleFanNotifyStore.finishJob`·`leaseDueCsCases` 없음. 문법 오류는 없다.
+- 통합 시험 `services/core-svc/test-int/notify-cs-case-queue.int.test.ts`(새)는 작성만 했고 돌리지 않았다(Docker 필요). `N-T29 ⑭`(두 연결 동시 임대)·`⑳-c`(실제 0078·권한·`finishJob` 롤백)·`⑳-d`(30일 파기)를 담았다. `test-int/sale-eligibility.int.test.ts`의 정비 일 목록에 `notification-cs-case-purge`(daily)를 더했고, 이 파일도 Docker가 필요해 실행하지 않았다.
 
 ## 리뷰
 
@@ -366,7 +380,7 @@ export const csCaseRetryDelayMs = (attempt: number): number =>
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | opencode-gat252-cs-plan | deepseek-v4.1-flash | 2026-12-06T14:10:00+09:00 | 2026-12-06T14:40:00+09:00 |
-| test | (시험 담당이 채운다) | — | — | — |
+| test | opencode-gat252-cs-test | deepseek-v4.1-flash | 2026-12-06T14:28:00+09:00 | 2026-12-06T14:42:00+09:00 |
 | review | (시험 리뷰 담당이 채운다) | — | — | — |
 | impl | (구현 담당이 채운다) | — | — | — |
 
