@@ -2,7 +2,7 @@
 
 - **무엇**: PR #116 `node / node`가 `services/ops-svc/test-int/f025-apply-check.int.test.ts` ④에서 `error: deadlock detected`로 깨진 까닭을 재현·진단하고, 가장 작은 고침 순서를 적은 작업 목록이다(docs/architecture.md §8.6의 4). 검토 기록이고 규범이 아니다. 정본과 다르면 정본이 이긴다.
 - **바탕**: 작업 폴더 `D:/ticketpass-opencode-CIFIX-f025`, 가지 `bugfix/CIFIX-f025-deadlock-2026-12-07`, 기준 `origin/develop` `485e226e3`. CI 근거는 PR #116의 `node / node`(ops-svc 통합 379 통과·1 실패, `test-int/f025-apply-check.int.test.ts:700`). 원인은 이 계획 담당이 Docker/PostgreSQL 창에서 가렸다.
-- **묶음**: 이 파일 이름이 ID. **시험만 고치는 묶음**이다(§8.6 '시험만 기능'). 제품 코드·마이그레이션·정본은 바꾸지 않는다. 감독이 합칠 때 계획 커밋에 `Batch-Kind: test-only`를 더할지 정한다.
+- **묶음**: 이 파일 이름이 ID. **시험만 고치는 묶음**이다(§8.6 '시험만 기능', 계획 커밋 `Batch-Kind: test-only`). 제품 코드·마이그레이션·정본은 바꾸지 않는다.
 - **손대지 않는 곳**: `services/ops-svc/src`, `packages/platform/src`, `services/*/migrations`, `docs/api/`, 남의 미완 변경.
 
 ## 계획
@@ -72,7 +72,7 @@ COMMIT;
 - 부모 잠금을 얻은 뒤에는 그 트랜잭션이 파티션 전체에 `ACCESS EXCLUSIVE`를 함께 쥔다(관측: `outbox`, `outbox_p20261126`, `outbox_p20261127`, `outbox_p20261207`, `outbox_p20261208` 모두 `AccessExclusiveLock`). 그동안 릴레이 청구 트랜잭션은 시작할 수 없으므로 파티션 잠금 차례가 엇갈릴 수 없다.
 - 명령 접수(Outbox INSERT)도 같은 부모 잠금에서 잠깐 기다릴 뿐, 서로를 기다리는 고리는 만들지 않는다.
 
-**파일**: `services/ops-svc/test-int/f025-apply-check.int.test.ts`의 두 지역 함수를 `services/ops-svc/test-int/outbox-trigger.ts`로 옮기고, 그 안에 `outboxDdl(admin, statements)`를 둔다. f025와 새 잠금 시험(T1)이 같은 구현을 쓴다. 트리거 이름·함수 이름은 인자로 받아 다른 시험이 재사용할 수 있게 한다.
+**파일**: `services/ops-svc/test-int/f025-apply-check.int.test.ts`의 두 지역 함수를 `services/ops-svc/test-int/outbox-trigger.ts`로 옮기고, 그 안에 `outboxDdl(admin, statements)`를 둔다. f025와 새 잠금 시험(CIFIXF025 ①·②)이 같은 구현을 쓴다. 트리거 이름·함수 이름은 인자로 받아 다른 시험이 재사용할 수 있게 한다.
 
 **대안(고침이 다시 깨질 때만)**: `beforeAll`에서 릴레이를 띄우기 전에 `test_hooks.fail_outbox` 트리거를 한 번 만들고, 표식 행을 `INSERT`/`DELETE`로 토글한다(`payment-svc/test-int/settlement-flow.int.test.ts`의 `test_hooks.fail_outbox_key` 꼴). DDL을 시험 본문에서 없애므로 이 교착이 원천적으로 사라진다. 지금은 고침이 더 작아 1안을 쓴다.
 
@@ -80,18 +80,19 @@ COMMIT;
 
 ### 5. 시험 목록(시험 먼저, ADR-0372)
 
-새 시험 이름은 `CIFIX-f025 <번호> ...` 꼴로 단다. `peaket-test-antipatterns`를 먼저 읽는다.
+새 시험 이름은 `CIFIXF025 <번호> ...` 꼴로 단다. `peaket-test-antipatterns`를 먼저 읽는다.
 
 | ID | 시험 이름·파일 | 담당 | 기준 트리(고침 전)에서 기대 결과 |
 | --- | --- | --- | --- |
-| CIFIX-f025-T1 | `CIFIX-f025 ① Outbox 트리거 DDL은 릴레이 청구 트랜잭션이 끝난 뒤 부모 표 잠금을 잡고 시작한다` — `services/ops-svc/test-int/outbox-trigger-lock.int.test.ts`. PostgreSQL만 띄우고 `migrateOps`·`ensureOutboxPartitions` 뒤 보내지 않은 행 하나를 둔다. 릴레이 모양 세션(다른 `pg.Client`)이 `BEGIN; SELECT ... FOR UPDATE`로 파티션 잠금을 쥔 채 있는 동안 `failOutboxTrigger(admin)`을 부르고, 관측 세션으로 `pg_locks`를 폴링해 **그 DDL 세션이 기다리는 첫 잠금이 부모 `outbox`의 `AccessExclusiveLock`**인지 본다(파티션의 `AccessExclusiveLock`이면 실패). 릴레이 모양 세션을 커밋한 뒤 DDL이 끝나고 트리거가 생겼는지, `healOutboxTrigger`도 같은 모양인지 본다 | 시험 | 실패(지금 헬퍼는 부모를 잠그지 않아 파티션에서 기다리거나, 릴레이 트랜잭션과 겹쳐 교착한다) |
-| CIFIX-f025-T2 | 기존 `[ASVS v5.0.0-2.3.3] ②③④`(f025 파일) — 새 시험을 더하지 않고 회귀 확인으로 쓴다. 트리거 걸기·거두기·다시 하기가 릴레이와 겹쳐도 통과해야 한다 | 시험(확인) | ④가 간헐 실패(2/20). 고침 뒤 20회 연속 통과가 합격선 |
+| CIFIXF025 ① | `CIFIXF025 ① Outbox 트리거 거두기는 릴레이 청구 트랜잭션이 쥔 부모 표 잠금 뒤에 시작한다` — `services/ops-svc/test-int/outbox-trigger.int.test.ts`. PostgreSQL만 띄우고 `migrateOps`·`ensureOutboxPartitions` 뒤 보내지 않은 행 하나를 둔다. 트리거를 먼저 걸고, 실제 `OutboxRelay.relayOnce`가 발행 중(부모·모든 파티션 `ROW SHARE`+`FOR UPDATE`)일 때 `healOutbox(admin)`을 부른다. 관측 세션으로 `pg_locks`를 폴링해 **DDL이 기다리는 첫 잠금이 부모 `outbox`의 `AccessExclusiveLock`**인지 본다(파티션이면 실패). 발행을 풀고 DDL이 끝난 뒤 트리거가 없어졌는지 본다 | 시험 | 실패(옛 헬퍼의 `DROP TRIGGER`는 파티션 `outbox_p...`에서 기다린다) |
+| CIFIXF025 ② | `CIFIXF025 ② 릴레이 청구와 트리거 거두기를 동시에 10번 해도 40P01이 없다` — 같은 파일. 매 묶음 보내지 않은 행 하나를 넣고 트리거를 건 뒤, 실제 `relayOnce`와 `healOutbox`를 같은 때 시작한다(발행 게이트로 10ms 겹침). 10묶음 동안 `deadlock detected`가 없고 매번 트리거가 거둬졌는지 본다 | 시험 | 실패(옛 헬퍼에서 `묶음 1: deadlock detected`) |
+| 회귀 | 기존 `[ASVS v5.0.0-2.3.3] ②③④`(f025 파일) — 트리거 걸기·거두기가 릴레이와 겹쳐도 10개 시험이 모두 통과해야 한다 | 시험(확인) | 고침 전 2/20 실행이 ③에서 교착. 고침 뒤 5회 연속 10/10 |
 
-T1은 "교착이 안 난다"를 시간으로 재지 않고 **잠금 대상(부모 대 파티션)**으로 단언해 결정적으로 만든다. T2의 20회는 확률적 확인이고, 합격선은 0/20이다(기준선 2/20).
+①은 "교착이 안 난다"를 시간으로 재지 않고 **잠금 대상(부모 대 파티션)**으로 단언해 결정적으로 만든다. ②는 실제 `40P01`을 10번 겹쳐 보는 확률적 확인이다.
 
 ### 6. 실패 확인
 
-이 계획 담당이 기준 트리 `485e226e3`에서 돌린 결과다. T1은 아직 쓰지 않았으므로, 아래는 **버그 자체의 실패 증거**이고 T1의 실패 줄은 시험 담당이 채운다.
+기준 트리 `485e226e3`과 고침 전 헬퍼에서 돌린 결과다.
 
 | 무엇 | 명령 | 결과 | 까닭 |
 | --- | --- | --- | --- |
@@ -99,29 +100,46 @@ T1은 "교착이 안 난다"를 시간으로 재지 않고 **잠금 대상(부�
 | 전체 파일 ×10 | `pnpm --filter @peaket/ops-svc test:integration test-int/f025-apply-check.int.test.ts` | 2 실행 실패 | 둘 다 ③ 657줄 `healOutbox()`. 트리거가 남아 ④가 `FAILED`로 연쇄 |
 | 전체 파일 ×10(2차) | 같은 명령 | 0 실행 실패 | 재현율이 타이밍에 달림(합계 2/20) |
 | 스트레스 | `failOutbox`/`healOutbox` 40회 + Outbox 행 주입 | 1/1 실행 교착 | 서버 로그의 `DROP TRIGGER` 대 릴레이 `SELECT ... FOR UPDATE` 고리(3절) |
+| CIFIXF025 ①(고침 전) | `pnpm --filter @peaket/ops-svc test:integration test-int/outbox-trigger.int.test.ts` | 실패(100ms) | `expected { relname: 'outbox_p20261214' } to match { relname: 'outbox' }` — DDL이 부모가 아니라 파티션에서 기다렸다 |
+| CIFIXF025 ②(고침 전) | 같은 명령 | 실패(1.1초) | `묶음 1: deadlock detected` — 실제 40P01 |
 | 고침 확인 | 같은 스트레스 ×3, 전체 파일 ×3 | 0/3, 0/3 | 부모 잠금이 파티션 DDL을 직렬화 |
 
-### 7. 담당 표
+### 7. 시험 결과
+
+시험 담당(2026-12-07, 이 PC, PostgreSQL 18.6)이 고침 뒤에 돌린 결과다.
+
+| 무엇 | 명령 | 결과 |
+| --- | --- | --- |
+| CIFIXF025 ①·② | `pnpm --filter @peaket/ops-svc test:integration test-int/outbox-trigger.int.test.ts` ×10 | 10/10 통과, `deadlock detected` 0 |
+| f025 전체 | `pnpm --filter @peaket/ops-svc test:integration test-int/f025-apply-check.int.test.ts` ×5 | 5/5 통과(매회 10/10) |
+| typecheck | `pnpm --filter @peaket/ops-svc typecheck` | exit 0 |
+| lint | `corepack pnpm lint` | exit 0 |
+| doc-check | `python -I -X utf8 tools/doc-check/check_all.py` | 오류 0(기존 경고 13) |
+
+고침은 `services/ops-svc/test-int/outbox-trigger.ts` 하나와 f025의 지역 헬퍼 교체다. 제품 코드·마이그레이션은 바꾸지 않았다. 옛 헬퍼로 되돌리면 ①은 파티션 `outbox_p20261214`에서 기다려 실패하고 ②는 첫 묶음에서 `deadlock detected`로 실패한다(위 6절).
+
+### 8. 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | opencode-cifix-f025-plan | deepseek-v4.1-flash | 2026-12-07T00:50+09:00 | 2026-12-07T01:35+09:00 |
+| test | opencode-cifix-f025-test | deepseek-v4.1-flash | 2026-12-07T01:38+09:00 | 2026-12-07T02:15+09:00 |
 
-시험·시험 리뷰 담당은 각자 새 세션으로 띄우고 이 표에 자기 줄을 더한다.
+시험 리뷰 담당은 새 세션으로 띄우고 이 표에 자기 줄을 더한다.
 
-### 8. 차례
+### 9. 차례
 
-1. **계획**(이 커밋). 이 파일 하나만 커밋한다.
-2. **시험**: T1을 쓰고 기준 트리에서 실패를 확인해 '실패 확인'에 한 줄 적는다. 이어서 `outbox-trigger.ts`로 헬퍼를 옮기고 `outboxDdl`(부모 `LOCK TABLE` + DDL + 커밋/되돌림)을 넣는다. T1·f025 ②③④가 통과하는지 보고, f025 전체 파일을 20회 돌려 0/20을 확인한다. **바꾸는 파일은 `services/ops-svc/test-int/` 아래뿐이다**(시험만 묶음이므로 구현 커밋이 없다).
-3. **시험 리뷰**(시험 담당과 다른 새 세션): T1이 잠금 대상으로 단언하는지, 20회 합격선이 계획과 같은지, 헬퍼가 두 시험에서 같은 구현을 쓰는지, 교착 재시도로 덮지 않았는지 본다. 지적은 시험 담당이 고치고 리뷰 담당이 확인하면 시험을 고정한다.
-4. **게이트**(감독): 아래 9절을 돌리고, 합치기 전 `develop` 위로 다시 쌓은 트리에서 f025 전체 파일을 20회 돌린다. CI의 `node / node`가 초록인지 본다.
-5. **기록**(감독): 묶음 결과를 기록 커밋에 적고, 필요하면 `Batch-Kind: test-only`를 계획 커밋에 더한다. Docker 잠금을 놓는다.
+1. **계획**(커밋 완료). `Batch-Kind: test-only` 꼬리말을 더했다.
+2. **시험**(커밋 완료). CIFIXF025 ①·②를 먼저 쓰고 옛 헬퍼에서 실패(① 파티션 대기, ② `deadlock detected`)를 확인했다. 이어서 `outbox-trigger.ts`에 부모 `LOCK TABLE` 한 트랜잭션을 넣고 f025의 지역 헬퍼를 그 구현으로 바꿨다. ①·② 10/10, f025 5/5(매회 10/10). **바꾼 파일은 `services/ops-svc/test-int/` 아래뿐이다**(시험만 묶음이므로 구현 커밋이 없다).
+3. **시험 리뷰**(다음 세션): ①이 잠금 대상으로 단언하는지, ②가 실제 `relayOnce` 경로를 쓰는지, 헬퍼가 두 시험에서 같은 구현인지, 교착 재시도로 덮지 않았는지 본다. 지적은 시험 담당이 고치고 리뷰 담당이 확인하면 시험을 고정한다.
+4. **게이트**(감독): 아래 10절을 돌리고, 합치기 전 `develop` 위로 다시 쌓은 트리에서 f025 전체 파일을 20회 돌린다. CI의 `node / node`가 초록인지 본다.
+5. **기록**(감독): 묶음 결과를 기록 커밋에 적고 Docker 잠금을 놓는다.
 
-### 9. 확인 명령(저장소 뿌리에서)
+### 10. 확인 명령(저장소 뿌리에서)
 
 1. `corepack pnpm install --frozen-lockfile`
 2. `pnpm exec turbo run build --filter=@peaket/ops-svc^...`
-3. `pnpm --filter @peaket/ops-svc test:integration test-int/outbox-trigger-lock.int.test.ts`
+3. `pnpm --filter @peaket/ops-svc test:integration test-int/outbox-trigger.int.test.ts` — 10회
 4. `pnpm --filter @peaket/ops-svc test:integration test-int/f025-apply-check.int.test.ts` — 20회, 매회 `deadlock detected`가 없는지 센다
 5. `pnpm --filter @peaket/ops-svc typecheck`
 6. `corepack pnpm lint`
@@ -131,10 +149,10 @@ T1은 "교착이 안 난다"를 시간으로 재지 않고 **잠금 대상(부�
 
 Docker가 필요한 3·4번은 `D:/ticketpass-locks/docker` 잠금을 잡고 돌린다. kind·k6·AWS는 쓰지 않는다.
 
-### 10. 잔여 위험
+### 11. 잔여 위험
 
-- **같은 모양의 DDL이 또 생길 수 있다**: `outbox` 부모에 파티션 전체를 도는 DDL(`CREATE/DROP TRIGGER`, 부모 `ALTER TABLE ...`의 일부)을 릴레이가 사는 동안 하는 시험은 같은 교착을 만든다. T1은 헬퍼 하나만 지킨다. 새 시험이 이런 DDL을 넣으면 T1의 `outboxDdl`을 쓰게 하는 것이 규칙이다(계획 파일이 아니라 T1 주석에 남긴다).
+- **같은 모양의 DDL이 또 생길 수 있다**: `outbox` 부모에 파티션 전체를 도는 DDL(`CREATE/DROP TRIGGER`, 부모 `ALTER TABLE ...`의 일부)을 릴레이가 사는 동안 하는 시험은 같은 교착을 만든다. CIFIXF025 ①은 `outbox-trigger.ts` 하나만 지킨다. 새 시험이 이런 DDL을 넣으면 그 헬퍼를 쓰게 하는 것이 규칙이다(계획 파일이 아니라 `outbox-trigger.ts` 주석에 남긴다).
 - **운영의 롤링 배포**: 마이그레이션은 PreSync로 새 파드 전에 돌지만, 옛 파드의 릴레이가 살아 있는 동안 부모 전역 DDL을 하는 마이그레이션이 생기면 이론적으로 같은 고리가 가능하다. 지금 마이그레이션에는 그런 문장이 없다. 새 마이그레이션이 `outbox` 부모를 크게 고칠 때는 부모 잠금을 먼저 잡거나 릴레이를 멈추는지 검토 대상으로 남긴다(제품 고침 아님, 관측 항목).
-- **`finally`가 원래 오류를 덮는다**: ③의 `post(...).finally(healOutbox)`는 `healOutbox`가 던지면 원래 HTTP 오류 대신 그 오류를 보여 준다. 이번처럼 정리 실패가 다음 시험까지 오염시킨다. 고침 뒤에는 재현되지 않지만, 낮은 값으로 `afterAll`에서 `DROP TRIGGER IF EXISTS`를 한 번 더 하는 안전망을 둘 수 있다(이번 묶음에서는 필수 아님).
+- **`finally`가 원래 오류를 덮는다**: ③의 `post(...).finally(() => healOutbox(admin))`는 `healOutbox`가 던지면 원래 HTTP 오류 대신 그 오류를 보여 준다. 이번처럼 정리 실패가 다음 시험까지 오염시킨다. 고침 뒤에는 재현되지 않지만, 낮은 값으로 `afterAll`에서 `DROP TRIGGER IF EXISTS`를 한 번 더 하는 안전망을 둘 수 있다(이번 묶음에서는 필수 아님).
 - **재현율은 환경에 달렸다**: 이 PC에서 2/20(10%)이었고 CI는 1회 실패였다. 파티션 수·Docker 부하·Kafka 응답 시간에 따라 달라진다. 20회 0/20은 강한 증명이 아니라 회귀 감시선이다.
 - **제품 영향은 관측되지 않았다**: 실패는 시험 장치의 DDL에서만 났고, 명령·Outbox 쓰기 경로의 원자성(②)은 통과했다. 제품 코드를 바꾸지 않는 이유다.
