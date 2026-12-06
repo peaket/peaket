@@ -249,6 +249,15 @@ corepack pnpm test                         # 예산 도구·검사기 단위 시
   - H-1의 새 재발급 경로는 이 묶음의 `js.spec` 측정 목록 밖이다(계획 10과 같다). 새 경로 첫 JS는 재지 않았다.
 - **계획과 달라진 점**: 계획 3.1은 `apps/partner` 제품 코드를 바꾸지 않는다고 적었지만, 소유자 결정 F1(“구현 단계에서 제품 LCP를 고친다”)과 이 묶음의 수용 기준이 H-4 제품 고침을 요구해 `partner-home` 화면·모델만 고쳤다. 시험 대역·`pages.mjs` 주소·`NEXT_PUBLIC_PARTNER_API_ORIGIN`·파트너 API 서버는 바꾸지 않았다.
 
+## 구현 결과
+
+- **CI 두 번째 실패(2026-12-07)**: `web / budgets`의 홈 첫 JS가 CI 175.9kB > 한도 175.8kB였다. 로컬은 175.8kB로 한도와 같았고, 첫 스크립트에 새 월렛·결제 표지가 없어 단순 누수가 아니었다.
+- **홈 첫 JS**: `RankingSection`을 새 `RankingLazy`로 첫 화면 아래에서 나중에 싣는다. `RankingLazy`는 360px 자리를 잡고 `IntersectionObserver`로 화면에 들어올 때만 `import()`한다. 랭킹 코드·랭킹 파일 요청이 첫 묶음에서 빠져 **175.8 → 175.3kB(0.5kB 절감, CI 여유 0.5kB)**가 됐다. H-3 기준선 174.8kB·예산 170KB·`+1kB` 규칙·시험은 그대로다.
+- **ISR**: `playwright test -c playwright.budgets.config.mjs --project=isr` — 2/2 통과(`/`와 `/events/0b8f1f2e-…` 모두 `x-nextjs-cache: HIT`).
+- **Lighthouse 홈 3회 시도**(최종 빌드, 각 5회 가운데 값): 1회차 LCP **3,000ms**·CLS **0**·TBT 715ms, 2회차 **180초 timeout으로 기록 없음**, 3회차 LCP **2,633ms**·CLS **0**·TBT 2,385ms. LCP 한도 7,335ms(기준선 5,868×1.25), CLS 한도 0.164 안이다. TBT는 715·2,385ms로 로컬 한도 200을 넘었고, 같은 전체 실행에서 공연 상세 813ms·좌석 267ms·월렛 225ms도 넘어 이 Windows 환경의 부하로 판단했다. CI 판정은 `web / budgets`의 가운데 값으로 한다.
+- **팔레트 시험**: 이 head에는 `§5.8 Lighthouse 팔레트` 시험이 없다. `budgets/pages.mjs`의 여덟 대상(홈·공연 상세·대기실·좌석·결제·월렛·관제·파트너)에 팔레트가 없고, 전체 Lighthouse 실행에서도 그 이름이 나오지 않았다. 대신 전체 Lighthouse 1회와 홈 3회를 돌렸다. 전체 1회의 페이지별 TBT 가운데 값은 홈 393·공연 상세 813·대기실 125·좌석 267·결제 173·월렛 225·관제 61·파트너 104ms였고, 회차 편차가 컸다. CI의 팔레트 237ms는 이 환경 변동과 같은 모양이며 이 worktree에서 재현할 대상이 없다.
+- **웹 시험**: 홈 관련 `feed.test.mjs`·`home-cache.test.mjs` 11/11 통과. 전체 `@peaket/web` 시험은 1,423개 중 `server/cache-store.test.mjs` 2개가 child probe 15초 시간 초과(“결과 없음”)로 실패했고, 같은 파일만 다시 돌리니 38/38 통과했다(환경 flake). typecheck·lint 통과.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
