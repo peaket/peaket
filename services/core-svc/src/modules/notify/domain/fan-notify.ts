@@ -7,6 +7,11 @@ export type SubscriptionKind = 'OPEN' | 'CANCELLATION';
 export type SubscriptionStatus = 'ACTIVE' | 'ENDED';
 export type SubscriptionEndReason = 'SENT_MAX' | 'BOOKED' | 'SALE_ENDED';
 export type NotificationChannel = 'EMAIL' | 'WEB_PUSH' | 'ALIMTALK' | 'SMS';
+/**
+ * 발송 원장에 적는 실제 채널(F-06-9 GAT-252 T1, notify §4.9.3). 작업은 SMS 하나지만 90바이트를 넘겨
+ * 나간 문자는 LMS이고, 원장은 예산을 45원으로 세도록 실제 채널을 그대로 적는다. API 응답에서는 SMS로 접는다
+ */
+export type NotificationDeliveryChannel = NotificationChannel | 'LMS';
 export type JobStatus = 'PENDING' | 'RETRYING' | 'DEAD';
 export type DeliveryStatus = 'PENDING' | 'SENT' | 'FAILED' | 'DEAD' | 'EXPIRED';
 /** 제공자 결과(notify §4.9.3). FAILED는 Solapi 3xxx처럼 제공자가 끝난 실패를 알린 경우다 */
