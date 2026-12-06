@@ -615,6 +615,8 @@
 .cs-sum{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:8px 12px;background:var(--surface);border-bottom:1px solid var(--border);font-size:12px;line-height:16px;font-weight:700}
 .cs-compact .cs-main{padding:12px 12px 24px;gap:12px}
 .cs-compact.is-tab .cs-main{padding:16px 24px 32px;gap:16px}
+/* 휴대폰 관제 하단 탭바는 56px + 1px 테두리라, Tab으로 옮긴 초점이 탭바에 가리지 않게 스크롤 여백을 57px 둔다(docs/frontend.md §5.11, WCAG 2.4.11). :has는 탭바를 실제로 그리는 화면에만 적용한다 */
+html:has(.cs-tabbar) { scroll-padding-bottom: 57px; }
 .cs-tabbar{grid-column:1/-1;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--surface);border-top:1px solid var(--border);position:sticky;bottom:0;z-index:10}
 .cs-tabbar a{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:56px;font-size:11px;line-height:14px;font-weight:500;color:var(--text-muted)}
 .cs-tabbar a[aria-current]{color:var(--text);font-weight:700}
