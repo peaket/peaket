@@ -15,7 +15,7 @@ export default defineConfig({
   workers: 1,
   forbidOnly: !!process.env.CI,
   reporter: [['list'], ['junit', { outputFile: 'reports/scanner-enroll.junit.xml' }]],
-  use: { locale: 'ko-KR', timezoneId: 'Asia/Seoul', trace: 'retain-on-failure', baseURL: `http://127.0.0.1:${portOf(SCANNER, 'prod')}` },
+  use: { locale: 'ko-KR', timezoneId: 'Asia/Seoul', trace: 'retain-on-failure', serviceWorkers: 'block', baseURL: `http://127.0.0.1:${portOf(SCANNER, 'prod')}` },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
     { name: 'webkit', use: { ...devices['Desktop Safari'] } },
