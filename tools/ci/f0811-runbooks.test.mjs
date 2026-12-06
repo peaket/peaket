@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const RUNBOOK_DIR = path.join(ROOT, 'docs', 'runbooks');
-const RUNBOOK_IDS = Array.from({ length: 41 }, (_, i) => `RB-${String(i + 1).padStart(2, '0')}`);
+const RUNBOOK_IDS = Array.from({ length: 42 }, (_, i) => `RB-${String(i + 1).padStart(2, '0')}`);
 
 // 7.2 통제 어휘. 정본의 서비스 목록과 새 색인의 영역을 함께 둔다.
 const AREAS = [
@@ -66,8 +66,8 @@ function exists(rel) {
 function runbookFiles() {
   assert.ok(fs.existsSync(RUNBOOK_DIR), 'docs/runbooks/ 폴더가 없다');
   const all = fs.readdirSync(RUNBOOK_DIR).filter((f) => /^RB-.*\.md$/.test(f)).sort();
-  const unexpected = all.filter((f) => !/^RB-(0[1-9]|[1-3]\d|4[01])\.md$/.test(f));
-  assert.deepEqual(unexpected, [], `예상 밖 런북 파일이 있다(41종 밖): ${unexpected.join(', ')}`);
+  const unexpected = all.filter((f) => !/^RB-(0[1-9]|[1-3]\d|4[0-2])\.md$/.test(f));
+  assert.deepEqual(unexpected, [], `예상 밖 런북 파일이 있다(42종 밖): ${unexpected.join(', ')}`);
   return all;
 }
 
@@ -174,15 +174,15 @@ function assertNoPositiveClaim(text, file) {
 }
 
 function assertRunbookDir() {
-  assert.ok(fs.existsSync(RUNBOOK_DIR), 'docs/runbooks/ 폴더가 없다(런북 41종 파일이 아직 없다)');
+  assert.ok(fs.existsSync(RUNBOOK_DIR), 'docs/runbooks/ 폴더가 없다(런북 42종 파일이 아직 없다)');
 }
 
-test('F0811-1 ① 런북 41종이 RB-01~RB-41 파일·제목과 정확히 한 번씩 맞는다', () => {
+test('F0811-1 ① 런북 42종이 RB-01~RB-42 파일·제목과 정확히 한 번씩 맞는다', () => {
   assertRunbookDir();
   const files = runbookFiles();
   const ids = files.map((f) => f.replace(/\.md$/, ''));
-  assert.equal(files.length, 41, `런북 파일이 41개가 아니라 ${files.length}개다`);
-  assert.deepEqual(ids, RUNBOOK_IDS, 'RB-01~RB-41이 빠지거나 겹쳤다');
+  assert.equal(files.length, 42, `런북 파일이 42개가 아니라 ${files.length}개다`);
+  assert.deepEqual(ids, RUNBOOK_IDS, 'RB-01~RB-42이 빠지거나 겹쳤다');
   for (const file of files) {
     const text = read(path.posix.join('docs/runbooks', file));
     const title = h1(text);
@@ -195,7 +195,7 @@ test('F0811-1 ① 런북 41종이 RB-01~RB-41 파일·제목과 정확히 한 �
 test('F0811-1 ② 런북마다 필수 메타·절·연습 미실행이 있고 틀이 같은 계약을 보인다', () => {
   assertRunbookDir();
   const files = runbookFiles();
-  assert.equal(files.length, 41, '런북 파일이 41개가 아니다');
+  assert.equal(files.length, 42, '런북 파일이 42개가 아니다');
   for (const file of files) {
     const text = read(path.posix.join('docs/runbooks', file));
     for (const key of META_KEYS) {
@@ -249,24 +249,24 @@ test('F0811-2 ① 서비스별 색인이 10개 서비스와 게이트웨이·공
     for (const id of ids) assert.ok(linked.includes(id), `'${area}' 행이 7.2가 정한 ${id}를 가리키지 않는다`);
   }
 
-  const list = tableAfter(index, '41종 목록');
-  assert.ok(list, 'index.md에 41종 목록 표가 없다');
-  assert.equal(list.length, 41, `41종 목록 행이 41개가 아니다(${list.length})`);
+  const list = tableAfter(index, '42종 목록');
+  assert.ok(list, 'index.md에 42종 목록 표가 없다');
+  assert.equal(list.length, 42, `42종 목록 행이 42개가 아니다(${list.length})`);
   const seen = new Set();
   for (const [idCell, title, area, symptom, severity] of list) {
     const idMatch = idCell.match(/^\[(RB-\d\d)\]\((RB-\d\d)\.md\)$/);
-    assert.ok(idMatch, `41종 목록의 ID 칸이 [RB-NN](RB-NN.md) 링크가 아니다: ${idCell}`);
-    assert.equal(idMatch[1], idMatch[2], `41종 목록의 링크 글자와 대상이 다르다: ${idCell}`);
+    assert.ok(idMatch, `42종 목록의 ID 칸이 [RB-NN](RB-NN.md) 링크가 아니다: ${idCell}`);
+    assert.equal(idMatch[1], idMatch[2], `42종 목록의 링크 글자와 대상이 다르다: ${idCell}`);
     const id = idMatch[1];
-    assert.ok(!seen.has(id), `41종 목록에 ${id}가 두 번 나온다`);
+    assert.ok(!seen.has(id), `42종 목록에 ${id}가 두 번 나온다`);
     seen.add(id);
     const text = read(`docs/runbooks/${id}.md`);
-    assert.equal(title, h1(text).replace(/^RB-\d\d: /, ''), `${id}: 41종 목록 제목이 파일 제목과 다르다`);
-    assert.equal(area, meta(text, '서비스·영역'), `${id}: 41종 목록 서비스·영역이 파일과 다르다`);
-    assert.equal(symptom, meta(text, '증상 분류'), `${id}: 41종 목록 증상 분류가 파일과 다르다`);
-    assert.equal(severity, meta(text, '심각도'), `${id}: 41종 목록 심각도가 파일과 다르다`);
+    assert.equal(title, h1(text).replace(/^RB-\d\d: /, ''), `${id}: 42종 목록 제목이 파일 제목과 다르다`);
+    assert.equal(area, meta(text, '서비스·영역'), `${id}: 42종 목록 서비스·영역이 파일과 다르다`);
+    assert.equal(symptom, meta(text, '증상 분류'), `${id}: 42종 목록 증상 분류가 파일과 다르다`);
+    assert.equal(severity, meta(text, '심각도'), `${id}: 42종 목록 심각도가 파일과 다르다`);
   }
-  assert.deepEqual([...seen].sort(), RUNBOOK_IDS, '41종 목록에 빠지거나 모르는 ID가 있다');
+  assert.deepEqual([...seen].sort(), RUNBOOK_IDS, '42종 목록에 빠지거나 모르는 ID가 있다');
 });
 
 test('F0811-2 ② 증상별·원인 유형별 색인이 정본 9유형과 8증상을 덮는다', () => {
@@ -378,7 +378,7 @@ test('F0811-4 ① infra.md §10 표와 런북 파일의 ID·제목이 같고 표
     .split('\n')
     .filter((l) => /^\|\s*\[?RB-\d\d\]?/.test(l))
     .map((l) => l.split('|').map((c) => c.trim()).filter(Boolean));
-  assert.equal(rows.length, 41, `docs/infra.md §10의 RB 행이 41개가 아니다(${rows.length})`);
+  assert.equal(rows.length, 42, `docs/infra.md §10의 RB 행이 42개가 아니다(${rows.length})`);
   for (const cells of rows) {
     const idMatch = cells[0].match(/^\[(RB-\d\d)\]\(runbooks\/(RB-\d\d)\.md\)$/);
     assert.ok(idMatch, `docs/infra.md §10의 ID 칸이 파일 링크가 아니다: ${cells[0]}`);
@@ -418,7 +418,7 @@ test('F0811-4 ② 담당 역할·목표 시간·포스트모템 판정과 HOT-01
   }
 });
 
-test('F0811-5 ① 경계와 수치 미주장이 드러나고 41종에 30k/s·100만·K1/K2/K7 주장이 없다', () => {
+test('F0811-5 ① 경계와 수치 미주장이 드러나고 42종에 30k/s·100만·K1/K2/K7 주장이 없다', () => {
   assertRunbookDir();
   const readme = read('docs/runbooks/README.md');
   assert.ok(readme.includes('미실행'), 'README.md에 미실행이 없다');
