@@ -64,7 +64,7 @@
 
 ### 검증
 
-- **문서 점검**: 이 계획 커밋 전에 `python -I -X utf8 tools/doc-check/check_all.py`를 돌린다. 결과는 커밋 보고에 적는다.
+- **문서 점검**: `python -I -X utf8 tools/doc-check/check_all.py` → **오류 0·경고 13**(기존 경로·openapi·mermaid 경고). 이 문서 커밋 전에 돌렸다.
 - **역할 검사**: 계획·문서 커밋 뒤 `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`를 돌린다. 문서 묶음이라 `review` 커밋이 없다는 실패를 예상한다.
 - **범위**: `git status --short`로 이 묶음이 `docs/` 아래 파일만 바꿨는지 확인한다.
 
