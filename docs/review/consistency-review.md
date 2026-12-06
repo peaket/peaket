@@ -956,6 +956,7 @@
 | R-906 | contract-check가 v0.2.0 뒤 기록하지 않은 OpenAPI 깨짐 27건으로 빨갛다 | docs/api/breaking/openapi-ignore.txt, docs/api/guidelines.md | 소유자 승인 예외(OPEN[62] (가))·x-extensible-enum 규칙 | 통과 |
 | R-907 | F-02-5의 목표 안 남은 몫인 kind `control.settings` 압축 토픽 확인이 메모리 부족으로 미실행이었다 | docs/BUILD_ORDER.md(F-02-5 행·OPS-300 꼬리), docs/release/v1-scope.md, docs/review/measurements/F-02-5-close-kind.md, docs/review/plans/F-02-5-close.md | 전용 kind 클러스터에서 고정 시험 F025-KIND ①②를 틀린 토픽 실패 증명 뒤 2/2 통과시키고 F-02-5를 완료로, OPS-300은 F-09-8 몫이 남아 체크하지 않음 | 통과 |
 | R-928 | ADR-0373·0386·0418의 동결 15개 기능이 로컬 T1/T2를 남긴 채 진행되지 못했다 | docs/BUILD_ORDER.md(15행), docs/release/v1-scope.md(15행), docs/adr/0443-unfreeze-all-frozen-scope.md, docs/PROGRESS.md | 소유자 결정(2026-12-06)으로 동결을 전체 해제하고 15개를 일부 완료로 되돌려 T1/T2부터 진행, T4/Docker/kind/AWS와 목표 등급 판정은 유지 | 통과 |
+| R-936 | J-T20이 CI에서 반복 실패한 것은 대사 경합이 아니라 앞 시험 J-T39 ①이 `portone_ledger_sync`에 실제 시계의 `now()` 워터마크를 남겨 가짜 시계의 대사 창을 뒤집은 순서 의존이었다 | services/payment-svc/test-int/settlement-portone.int.test.ts, docs/review/plans/CIFIX-jt20-race-2026-12-06.md, docs/PROGRESS.md | `beforeEach`에서 `portone_ledger_sync`를 지우고 J-T20 ② 앞에 0행 단언을 더했다. 전체 파일 33/33·단독 10/10·Docker 리뷰 11/11, typecheck·lint·doc-check·roles-check 통과, 제품 코드 변경 없음 | 통과 |
 
 ## 4. 숫자 일치표
 
