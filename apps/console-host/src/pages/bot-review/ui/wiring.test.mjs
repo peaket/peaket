@@ -57,11 +57,13 @@ test('FR-049 화면은 서버가 섞은 순서를 그대로 쓰고 판정·표�
   assert.match(page, /idempotency\.current = \{ sampleId: sample\.sampleId, key \}/);
   // 기록한 표본은 목록에서 사라진다: 성공 뒤 서버를 다시 읽고, 새로고침도 서버 읽기다
   assert.match(page, /idempotency\.current = null;[\s\S]{0,300}await refresh\(\)/);
-  // BOT 근거는 사람 기준 표본에서만 하나 이상 필수이고, 버튼이 막힌 까닭을 읽힌다
+  // BOT 근거는 두 표본 모두 하나 이상 필수이고, 버튼이 막힌 까닭을 읽힌다
   assert.match(page, /needsEvidence\(reviewKind, verdict\)/);
   assert.match(page, /blockReason !== null/);
   assert.match(page, /id="bot-review-why"/);
-  assert.match(model, /kind === 'HUMAN_BASELINE' && verdict === 'BOT'/);
+  // 모델은 reviewKind를 보지 않고 verdict만 본다. 옛 조건(사람 기준에서만 근거 필수)이 남으면 안 된다
+  assert.match(model, /return verdict === 'BOT';/);
+  assert.equal(model.includes("kind === 'HUMAN_BASELINE' && verdict === 'BOT'"), false, '옛 사람 기준 전용 조건이 남아 있다');
 });
 
 test('FR-049 표본이 바뀌면 판정·근거·멱등 키를 초기화하고 머리 설명은 종류별이다', () => {
