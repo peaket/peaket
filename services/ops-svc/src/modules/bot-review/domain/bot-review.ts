@@ -216,15 +216,17 @@ export function progressView(batch: BotReviewBatch, counts: BotReviewCounts): Op
   };
 }
 
-/** 카드 보기. HUMAN_BASELINE은 위험 점수 범주·행동 요약 범주를 싣지 않는다(d5 §7.15) */
-export function sampleView(sample: BotReviewSample, reviewKind: ReviewKind): OpsBotReviewSampleView {
-  const hidden = reviewKind === 'HUMAN_BASELINE';
+/**
+ * 카드 보기. 두 표본 종류 모두 위험 점수 범주·행동 요약 범주를 싣지 않는다(d5 §7.15, bot-defense §13).
+ * 저장 칸은 그대로 두고 API 카드에서만 가린다. reviewKind는 부르는 쪽 계약을 지키기 위해 받기만 한다.
+ */
+export function sampleView(sample: BotReviewSample, _reviewKind: ReviewKind): OpsBotReviewSampleView {
   return {
     sampleId: sample.sampleId,
     sessionRef: sample.sessionRef,
     status: sample.status,
-    riskBand: hidden ? null : sample.riskBand,
-    behaviorSummaryBand: hidden ? null : sample.behaviorSummaryBand,
+    riskBand: null,
+    behaviorSummaryBand: null,
     timeline: sample.timeline.map((t) => ({ step: t.step, at: new Date(t.atMs).toISOString() })),
     evidenceAvailable: sample.evidenceAvailable,
   };
@@ -284,7 +286,7 @@ export const alreadyRecorded = (): BotReviewProblem => new BotReviewProblem('bot
 export const claimInProgress = (): BotReviewProblem =>
   new BotReviewProblem('bot-review-claim-in-progress', 409, '다른 요청이 이 표본의 판정을 반영하는 중입니다. 잠시 뒤 다시 확인해 주세요', 1);
 export const evidenceRequired = (): BotReviewProblem =>
-  new BotReviewProblem('bot-review-evidence-required', 422, '사람 기준 표본을 봇으로 판정하려면 행동 요약 밖의 근거를 하나 이상 골라야 합니다');
+  new BotReviewProblem('bot-review-evidence-required', 422, '봇으로 판정하려면 행동 요약 밖의 근거를 하나 이상 골라야 합니다');
 export const labelUnavailable = (): BotReviewProblem =>
   new BotReviewProblem('bot-review-label-unavailable', 503, '봇 라벨을 반영하지 못했습니다. 잠시 뒤 같은 요청을 다시 보내 주세요', 1);
 export const sourceUnavailable = (): BotReviewProblem =>

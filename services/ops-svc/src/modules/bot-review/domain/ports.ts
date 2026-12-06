@@ -96,6 +96,15 @@ export interface BotReviewStore {
   listSamples(query: BotReviewStoreListQuery): Promise<BotReviewStorePage>;
   findSample(sampleId: string): Promise<{ readonly sample: BotReviewSample; readonly batch: BotReviewBatch } | undefined>;
   findJudgement(sampleId: string): Promise<BotReviewJudgement | undefined>;
+  /**
+   * 같은 회차·같은 판정 사건 키를 가진 다른 표본(다른 배치)의 판정. 두 묶음에 같은 세션이 들어갔을 때
+   * 앞 판정을 재사용하고 ApplyLabel을 두 번 부르지 않는 데 쓴다(F-11-2 §3.1.3, bot-defense §9).
+   */
+  findSessionJudgement(query: {
+    readonly eventId: string;
+    readonly verdictEventKey: string;
+    readonly excludeSampleId: string;
+  }): Promise<BotReviewJudgement | undefined>;
   countJudgements(batchId: string): Promise<{ readonly human: number; readonly bot: number; readonly undecided: number }>;
   /**
    * 표본 단위 판정 선점. ApplyLabel을 부르기 전에 한 요청만 참이 된다.
@@ -146,6 +155,8 @@ export interface BotReviewLog {
     readonly atMs: number;
     /** 처리자의 로그 가명. 없으면 싣지 않는다 */
     readonly accountRef?: string;
+    /** 세션 판정을 재사용했으면 그 판정의 표본 ID(새 라벨을 부르지 않았다). 없으면 싣지 않는다 */
+    readonly reusedFromSampleId?: string;
   }): void;
   labelFailure(e: { readonly sampleId: string; readonly reason: string; readonly atMs: number }): void;
 }

@@ -18,7 +18,7 @@ export const CreateOpsBotReviewSampleJudgementBody = zod.object({
   "verdict": zod.enum(['HUMAN', 'BOT', 'UNDECIDED']),
   "evidenceKinds": zod.array(zod.enum(['CONFIRMED_SIGNAL', 'SHARED_DEVICE_OR_PAYMENT', 'POST_LABEL', 'VERIFICATION_FAILED', 'OTHER'])).max(createOpsBotReviewSampleJudgementBodyEvidenceKindsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
   ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
-  : val)))).size === v.length)).meta({ "uniqueItems": true }).optional().describe('HUMAN_BASELINE의 BOT이면 하나 이상 필수')
+  : val)))).size === v.length)).meta({ "uniqueItems": true }).optional().describe('BOT이면 표본 종류와 상관없이 하나 이상 필수')
 }).strict().describe('표본 판정 기록 본문. 메모 칸은 두지 않는다(POL-006)')
 
 export type CreateOpsBotReviewSampleJudgementBody = zod.input<typeof CreateOpsBotReviewSampleJudgementBody>;
