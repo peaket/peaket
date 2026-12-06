@@ -124,6 +124,7 @@ COMMIT;
 | --- | --- | --- | --- | --- |
 | plan | opencode-cifix-f025-plan | deepseek-v4.1-flash | 2026-12-07T00:50+09:00 | 2026-12-07T01:35+09:00 |
 | test | opencode-cifix-f025-test | deepseek-v4.1-flash | 2026-12-07T01:38+09:00 | 2026-12-07T02:15+09:00 |
+| review | opencode-cifix-f025-review | deepseek-v4.1-flash | 2026-12-07T02:16+09:00 | 2026-12-07T02:34+09:00 |
 
 시험 리뷰 담당은 새 세션으로 띄우고 이 표에 자기 줄을 더한다.
 
@@ -156,3 +157,15 @@ Docker가 필요한 3·4번은 `D:/ticketpass-locks/docker` 잠금을 잡고 돌
 - **`finally`가 원래 오류를 덮는다**: ③의 `post(...).finally(() => healOutbox(admin))`는 `healOutbox`가 던지면 원래 HTTP 오류 대신 그 오류를 보여 준다. 이번처럼 정리 실패가 다음 시험까지 오염시킨다. 고침 뒤에는 재현되지 않지만, 낮은 값으로 `afterAll`에서 `DROP TRIGGER IF EXISTS`를 한 번 더 하는 안전망을 둘 수 있다(이번 묶음에서는 필수 아님).
 - **재현율은 환경에 달렸다**: 이 PC에서 2/20(10%)이었고 CI는 1회 실패였다. 파티션 수·Docker 부하·Kafka 응답 시간에 따라 달라진다. 20회 0/20은 강한 증명이 아니라 회귀 감시선이다.
 - **제품 영향은 관측되지 않았다**: 실패는 시험 장치의 DDL에서만 났고, 명령·Outbox 쓰기 경로의 원자성(②)은 통과했다. 제품 코드를 바꾸지 않는 이유다.
+
+## 리뷰
+
+시험 리뷰(2026-12-07, `opencode-cifix-f025-review`, deepseek-v4.1-flash). **지적 없음 — 시험 고정(수용).**
+
+- **본 것**: `git show a2c17898c 26e836a7f`(계획·시험 두 커밋의 바뀐 파일과 꼬리말), `services/ops-svc/test-int/outbox-trigger.ts`, 같은 폴더의 `outbox-trigger.int.test.ts`, `f025-apply-check.int.test.ts`의 바뀐 호출부, `packages/platform/src/outbox-relay.ts`의 `relayOnce`(한 트랜잭션에서 부모·모든 파티션 `ROW SHARE`를 잡고 `FOR UPDATE`, Kafka 발행 동안 유지), `docs/architecture.md` §8.6, `peaket-test-antipatterns`. 두 커밋은 계획 문서와 `services/ops-svc/test-int/`의 시험 파일 셋만 바꿨다. 제품 코드·마이그레이션·계약 변경은 없고, `Batch-Kind: test-only`는 계획 커밋에만 있다.
+- **원인과 고침**: 릴레이는 부모 `outbox`와 모든 파티션에 `ROW SHARE`를 먼저 잡는다. 고친 헬퍼는 `BEGIN` 뒤 `LOCK TABLE outbox IN ACCESS EXCLUSIVE MODE`로 **부모를 먼저** 기다린다. 부모를 쥔 뒤에야 파티션 `ACCESS EXCLUSIVE`를 잡으므로, 릴레이의 부모+파티션 잠금과 파티션 차례가 엇갈려 고리를 만들 수 없다. 새 릴레이 트랜잭션도 부모에서 줄을 선다. 제품 릴레이의 잠금 모양은 바꾸지 않았고, 40P01을 잡아 다시 시도하는 코드도 없다.
+- **옛 헬퍼와의 대조(독립 확인)**: 이 PC의 일회용 PostgreSQL 18 컨테이너에서 릴레이 모양 트랜잭션(`SELECT ... FOR UPDATE`로 부모·파티션 `ROW SHARE`)을 쥔 채 두 DDL을 재 보았다. 옛 헬퍼(`DROP TRIGGER`만)는 파티션 `outbox_p2`의 `AccessExclusiveLock`에서 기다렸고, 새 헬퍼(부모 `LOCK TABLE` 먼저)는 부모 `outbox`의 `AccessExclusiveLock`에서 기다렸다. ①이 단언하는 잠금 대상이 옛 헬퍼에서는 파티션이 된다는 6절의 기록과 같다.
+- **시험 품질**: ①은 실제 `OutboxRelay.relayOnce`가 발행 중(발행 게이트)일 때 `healOutbox`를 시작하고, `pg_locks`에서 그 DDL 세션의 **미허가 잠금**이 나타날 때까지 조건으로 기다려 부모 `outbox`·`AccessExclusiveLock`인지 본다. 시간 간격으로 통과를 만들지 않는다. ②도 실제 `relayOnce`와 `healOutbox`를 10번 겹치고, 실패하면 `묶음 N: <PostgreSQL 메시지>`로 그대로 드러낸다. `skip`·`.only`·설정 retry·40P01 재시도는 없다. ②의 10ms는 발행 게이트를 잡아 두는 겹침 장치이고, 합격 판정은 ①의 잠금 대상과 ②의 40P01 부재다.
+- **돌린 것**: Docker 잠금(`D:/ticketpass-locks/docker`, owner `opencode-cifix-f025-review`)을 잡고 이 PC(PostgreSQL 18.6 컨테이너)에서 돌렸다. `pnpm --filter @peaket/ops-svc test:integration test-int/outbox-trigger.int.test.ts` **2/2 통과**, `... test-int/f025-apply-check.int.test.ts` **10/10 통과**(매회 `deadlock detected` 0). `pnpm --filter @peaket/ops-svc typecheck` exit 0, `corepack pnpm lint` exit 0, `python -I -X utf8 tools/doc-check/check_all.py` 오류 0(경고 13, 기존), `node tools/ci/roles-check.mjs --base origin/develop --head bugfix/CIFIX-f025-deadlock-2026-12-07`는 이 리뷰 커밋 전에 '리뷰 없음'으로 실패했고 커밋 뒤 같은 명령의 통과를 확인한다.
+- **Docker 정리**: 시험이 띄운 PostgreSQL·Kafka 컨테이너와 확인용 컨테이너를 모두 지웠다(잔여 0). 다른 갈래의 컨테이너는 건드리지 않았다. 잠금은 커밋 뒤 놓는다.
+- **수용**: 두 시험과 f025 회귀가 원인을 직접 겨냥하고, 재시도로 결함을 덮지 않는다. 지적 없이 시험을 고정하고 게이트(10절)로 넘긴다.
