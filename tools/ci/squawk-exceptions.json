@@ -1000,6 +1000,13 @@
     "reason": "F-06-4 ops 0060 예매 제한 승인 반영 기다림(ADR-0422 결정 6, 계획 docs/review/plans/F-06-4.md 시험 이의 14 감독 결정 (가)). approval_request 부분 색인과 booking_restriction approval_id 색인은 작은 표의 트랜잭션 안 색인이라 0048·0044와 같은 꼴이고(ops는 운영 전), reason_code 검사 제약 바꾸기는 docs/devops.md §7.2 부분 인덱스 조건 바꾸기의 NOT VALID 꼴이며 0053과 같다",
     "expiresAt": "2027-06-30"
   },
+  "services/ops-svc/migrations/0061_payout_approval_shared.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "F-06-3-s2b 1단계 ops 0061(계획 docs/review/plans/F-06-3-s2b.md §3.2·§6.5). 새 표 payout_batch_approval은 비어 있고, 옛 payout_approval(운영 전)에도 색인을 더하지 않으며, approval_request_payout_idx는 지급 승인 행만 받는 작은 부분 색인이라 트랜잭션 안에서 만든다. 0048·0044·0060과 같은 꼴이고 CONCURRENTLY는 새 표·트랜잭션 원자성과 맞지 않는다",
+    "expiresAt": "2027-06-30"
+  },
   "services/payment-svc/migrations/0000_payment.sql": {
     "rules": [
       "adding-foreign-key-constraint",

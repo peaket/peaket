@@ -212,6 +212,28 @@ describe('15시 만료의 트랜잭션 [ASVS v5.0.0-2.3.3] [ASVS v5.0.0-2.3.4]',
     expect(store.outbox).toHaveLength(outbox);
   });
 
+  test('F-06-3 S1a R-T29 ④-4 같은 만료를 다른 postponedPayoutDate로 다시 불러도 처음 미룬 날짜를 준다', async () => {
+    await confirmedStatements(1);
+    const batch = await create();
+
+    const first = await settlements.expireBatch(batch.batchId, { approvalId: randomUUID(), postponedPayoutDate: '2026-12-02' });
+    const second = await settlements.expireBatch(batch.batchId, { approvalId: randomUUID(), postponedPayoutDate: '2026-12-09' });
+
+    expect(first).toEqual({ batchId: batch.batchId, status: 'EXPIRED', postponedPayoutDate: '2026-12-02' });
+    expect(second).toEqual({ batchId: batch.batchId, status: 'EXPIRED', postponedPayoutDate: '2026-12-02' });
+    expect(store.batches.get(batch.batchId)).toMatchObject({ status: 'EXPIRED', postponedPayoutDate: '2026-12-02' });
+  });
+
+  test('F-06-3 S1a R-T29 ④-4 만료 감사에 처음 미룬 지급일이 남는다 [ASVS v5.0.0-16.2.1]', async () => {
+    await confirmedStatements(1);
+    const batch = await create();
+
+    await settlements.expireBatch(batch.batchId, { approvalId: randomUUID(), postponedPayoutDate: '2026-12-02' });
+
+    const expired = store.payoutBatchAudits.find((a: PayoutBatchAuditRecord) => a.event === 'EXPIRED');
+    expect(expired).toMatchObject({ batchId: batch.batchId, reason: 'payout-batch-expired', postponedPayoutDate: '2026-12-02' });
+  });
+
   test('지급 건이 있는 묶음은 409 payout-batch-not-expellable이고 아무것도 바꾸지 않는다', async () => {
     await confirmedStatements(1);
     const batch = await create();
