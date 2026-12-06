@@ -162,14 +162,7 @@ export function holderTicketResultLines(heldSeats: readonly string[], cancelledS
 }
 
 // ── 다른 팬 화면의 부정 예매 문구(ADR-0173) ──
-
-/**
- * SCR-011 주문·결제의 '부정 예매 조사로 양도가 잠기는 회차' warning 상자(d5 §5.11, 약관법 제3조 제3항 설명의무, ADR-0173 결정 3).
- * 이 계정에 이 회차의 PAYER 소명 요청이 있고 lockActive가 참일 때만 보인다. 결제 버튼은 그대로다.
- */
-export function checkoutLockWarning(lockExpiresAtText: string): string {
-  return `이 회차 표는 부정 예매 조사가 끝날 때까지(늦어도 ${lockExpiresAtText}) 양도가 잠깁니다. 입장과 직접 취소(취소 수수료 기준대로)는 그대로 할 수 있습니다`;
-}
+// SCR-011 결제 전 잠금 안내 문구는 결제 화면의 첫 묶음에서 이 모듈을 빼려고 _pages/checkout/model/fraud-lock.ts로 옮겼다(CIFIX-WB ②, F-05-11).
 
 /** SCR-014 티켓 양도의 '부정 예매 조사로 잠김' 상태 글(d5 §5.14, 티켓의 transferLocked 참). 날짜는 티켓의 transferLockExpiresAt. 409 글은 transferLocked409Text */
 export function transferLockedText(transferLockExpiresAtText: string): string {

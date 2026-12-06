@@ -3,7 +3,7 @@
 // 데스크톱(lg): 왼쪽 8열 본문, 오른쪽 4열 고정 주문 요약.
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { CANCEL_FEE_ROWS, thirdPartyRows } from '@/entities/payment';
+import { CANCEL_FEE_ROWS, thirdPartyRows } from '@/entities/payment/browser';
 import { formatWon, type SortMode } from '@/entities/production';
 import type { GradeLine } from '../model/order';
 import { brokerNotice, MINOR_NOTICE, SORT_NOTICE } from '../model/view';

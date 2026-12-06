@@ -20,8 +20,9 @@ export const ROWS = {
 };
 
 /**
- * 화면 경로 → §5.8 행. 한 경로도 빠뜨리지 않는다(원천의 화면 경로 47개, 2026-12-04).
- * 판단 규칙: 굿즈·공연 상세·홈은 ISR, 좌석 화면은 좌석, 결제·결제 결과·굿즈 결제는 결제, 월렛 셸(티켓 상세 포함)은 월렛, 나머지는 그 밖.
+ * 화면 경로 → §5.8 행. 한 경로도 빠뜨리지 않는다(원천의 화면 경로 48개, 2026-12-06).
+ * 판단 규칙: 굿즈·공연 상세·홈은 ISR, 좌석 화면은 좌석, 결제·결제 결과·굿즈 결제는 결제, 월렛 셸(티켓 상세 포함)은 월렛,
+ * 부스 재발급은 월렛 셸이 아니라 그 밖 소비자 화면이다(CIFIX-WB ⑥·⑧, H-1).
  */
 const TABLE = {
   '/': ROWS.ISR,
@@ -63,6 +64,7 @@ const TABLE = {
   '/my/settings/providers': ROWS.OTHER,
   '/my/tickets/[ticketId]/addons': ROWS.OTHER,
   '/my/tickets/[ticketId]/cancel': ROWS.OTHER,
+  '/my/tickets/[ticketId]/reissue': ROWS.OTHER,
   '/my/tickets/[ticketId]/transfer': ROWS.OTHER,
   '/my/transfers/[offerId]': ROWS.OTHER,
   '/queue/[eventId]/verify': ROWS.OTHER,
