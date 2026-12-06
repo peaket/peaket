@@ -5,8 +5,8 @@
 # 입력 간격 15초(§4 '그 밖의 긁기 작업'), 평가 30초(§4 '그 밖의 규칙 평가 간격'). 경보는 ALERTS 시계열로 보고 라벨까지 정확히 맞춘다
 #   (라벨은 severity·kind·dependency뿐, 정본 §11 'N-T32 경보 규칙'). 원천 지표에는 긁을 때 붙는 namespace·pod를 달아, 규칙이 그 라벨을
 #   경보로 흘리면 시험이 실패하게 한다. 경계는 정본 값의 바로 아래·위와 지속 시간 앞뒤로 넣는다(V-T9).
-# 계정 상태 값(SES 쿼터·반송·스팸, Solapi 잔액·일일 한도)은 계정 하나의 값이라 파드 둘이 같은 값을 낸다고 둔다. 파드마다 따로 센 값
-#   (알림톡 응답 수, 월 예산 비율)은 파드 둘에 나눠 넣어 더한 값으로 판정되는지 본다.
+# 계정 상태 값(SES 쿼터·반송·스팸, Solapi 잔액·일일 한도)은 계정 하나의 값이라 파드 둘이 같은 값을 낸다고 둔다. 파드마다 같은 원장을 읽는
+#   월 예산 비율도 같은 값이라 max로 하나만 본다(합으로 더하면 파드 수만큼 부푼다, notify §4.10.4, GAT-252 T1).
 # 실행: node --test deploy/platform/observability/test/notify.test.mjs(시험 ID별로 골라 tools/ci/prom-rules.mjs test로 돌린다).
 rule_files:
   - deploy/platform/observability/alerts/notify.yaml
@@ -213,15 +213,16 @@ tests:
             value: 1
 
   # N-T32 ④ 월 예산(PEAKET_NOTIFY_MONTHLY_BUDGET_KRW) 50%·80%는 SEV3, 100%는 SEV2(hygiene, 정본 [가정]). 구간이 겹치지 않아 한때 하나만 울린다.
-  # 파드마다 메모리에서 센 notify_budget_ratio를 더한 값으로 본다(정본 §11 'N-T32 경보 규칙'). 두 파드에 같은 값을 넣어 합이 정확히 떨어지게 한다.
-  # 합: 0~1분 45초 0.49, 2분 0.5, 4분 0.79, 6분 0.8, 8분 0.99, 10분부터 1.0.
+  # 예산 비율은 알림 원장의 KST 이번 달 비용 ÷ 월 예산이라 파드마다 같은 값이다(notify §4.10.4, GAT-252 T1). 규칙은 max로 읽는다.
+  # 두 파드에 같은 전체 비율을 넣어, sum 구현이면 0.49에서 이미 0.98로 80% 경보가 거짓으로 울리게 한다.
+  # 비율: 0~1분 45초 0.49, 2분 0.5, 4분 0.79, 6분 0.8, 8분 0.99, 10분부터 1.0.
   - name: 'N-T32 ④ 월 예산 50%·80%는 SEV3, 100%는 SEV2이고 한때 하나만 울리며 49%는 울리지 않는다'
     interval: 15s
     input_series:
       - series: 'notify_budget_ratio{namespace="core",pod="core-svc-a"}'
-        values: '0.245x7 0.25x7 0.395x7 0.4x7 0.495x7 0.5x8'
+        values: '0.49x7 0.5x7 0.79x7 0.8x7 0.99x7 1x8'
       - series: 'notify_budget_ratio{namespace="core",pod="core-svc-b"}'
-        values: '0.245x7 0.25x7 0.395x7 0.4x7 0.495x7 0.5x8'
+        values: '0.49x7 0.5x7 0.79x7 0.8x7 0.99x7 1x8'
     promql_expr_test:
       # 49%: 없음
       - expr: 'ALERTS{alertname=~"notify_budget_.+"}'
