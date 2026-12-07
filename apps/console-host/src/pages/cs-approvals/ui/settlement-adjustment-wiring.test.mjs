@@ -293,18 +293,61 @@ const gatesOf = (element) => {
   return gates;
 };
 
-// ── ⑫ 브리프 결속 ──
-/** `brief.statementId`와 `view.targetRef`를 맞대는 비교(같음·다름 모두) */
-const isBind = (n) =>
-  isBinary(n, new Set([...EQ, ...NE])) && either(n, (x) => isName(propOf(x, 'statementId'), 'brief'), (x) => isName(propOf(x, 'targetRef'), 'view'));
-/** 처리기 정의(함수·useCallback)인가. 처리기 몸에 결속 비교가 있어도 그 이름은 결속 값이 아니다 */
-const isHandlerInit = (init) => {
-  const u = unwrap(init);
-  return ts.isArrowFunction(u) || ts.isFunctionExpression(u) || (ts.isCallExpression(u) && isName(u.expression, 'useCallback'));
+// ── ⑫ 브리프 결속(MQ-12: 비교의 극성까지 본다) ──
+const sideIsBriefId = (x) => isName(propOf(x, 'statementId'), 'brief');
+const sideIsTarget = (x) => isName(propOf(x, 'targetRef'), 'view');
+/** `brief.statementId === view.targetRef`(같음) / `!==`(다름) */
+const isBindEq = (n) => isBinary(n, EQ) && either(n, sideIsBriefId, sideIsTarget);
+const isBindNe = (n) => isBinary(n, NE) && either(n, sideIsBriefId, sideIsTarget);
+/** 이항 연산자 하나로 이어진 항을 펼친다(괄호는 벗긴다) */
+const flatten = (n, op) => {
+  const u = unwrap(n);
+  return ts.isBinaryExpression(u) && u.operatorToken.kind === op ? [...flatten(u.left, op), ...flatten(u.right, op)] : [u];
 };
-/** 결속 비교를 값에 담은 변수 이름(`const 이름 = … brief.statementId === view.targetRef`, useMemo 포함) */
-const bindVars = new Set([...defs].filter(([, init]) => !isHandlerInit(init) && nodesOf(init, isBind).length > 0).map(([name]) => name));
-const binds = (root) => nodesOf(root, (n) => isBind(n) || (ts.isIdentifier(n) && bindVars.has(n.text) && !ts.isVariableDeclaration(n.parent))).length > 0;
+const andTerms = (n) => flatten(n, K.AmpersandAmpersandToken);
+const orTerms = (n) => flatten(n, K.BarBarToken);
+/** 변수 정의의 값 식: `const x = 식`, `const x = useMemo(() => 식, […])`(식 몸 또는 return 하나). 처리기 정의는 값이 아니다 */
+const valueOf = (init) => {
+  const u = unwrap(init);
+  if (ts.isArrowFunction(u) || ts.isFunctionExpression(u)) return null;
+  if (ts.isCallExpression(u) && ts.isIdentifier(u.expression)) {
+    if (u.expression.text !== 'useMemo') return null;
+    const f = unwrap(u.arguments[0]);
+    if (!f || !(ts.isArrowFunction(f) || ts.isFunctionExpression(f))) return null;
+    if (!ts.isBlock(f.body)) return f.body;
+    const ret = f.body.statements.length === 1 && ts.isReturnStatement(f.body.statements[0]) ? f.body.statements[0].expression : undefined;
+    return ret ?? null;
+  }
+  return u;
+};
+/**
+ * '같은 정산서'를 뜻하는 결속 변수: 값 식을 `&&` 항으로 펼쳤을 때 `===` 결속 비교나 다른 결속 변수가 항으로 있다.
+ * (`brief.statementId !== view.targetRef`를 담거나 `||`로 엮은 변수는 '같음'이 아니므로 세지 않는다)
+ */
+const bindVars = (() => {
+  const vars = new Set();
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const [name, init] of defs) {
+      const value = vars.has(name) ? null : valueOf(init);
+      if (value && andTerms(value).some((t) => isBindEq(t) || (ts.isIdentifier(t) && vars.has(t.text)))) {
+        vars.add(name);
+        changed = true;
+      }
+    }
+  }
+  return vars;
+})();
+/** 같은 정산서일 때 참인 항: `===` 결속, 결속 변수 */
+const isMatch = (t) => isBindEq(t) || (ts.isIdentifier(unwrap(t)) && bindVars.has(unwrap(t).text));
+/** 다른 정산서일 때 참인 항: `!==` 결속, `!결속변수`, `!(… && 같음 …)` */
+const isMismatch = (t) => {
+  const u = unwrap(t);
+  if (isBindNe(u)) return true;
+  return ts.isPrefixUnaryExpression(u) && u.operator === K.ExclamationToken && andTerms(u.operand).some(isMatch);
+};
+/** 문(statement)이 곧바로 돌아가는가: `return …` 또는 `return`이 든 블록 */
+const returns = (s) => !!s && (ts.isReturnStatement(s) || (ts.isBlock(s) && s.statements.some((x) => ts.isReturnStatement(x))));
 
 // ── ⑬ 브리프 읽기 처리기 ──
 /** getOpsSettlementApprovalBrief를 직접 또는 다른 처리기를 거쳐 부르는 함수 이름 */
@@ -365,15 +408,37 @@ test('F-06-3 S3 ⑪ 목록 화면은 cs_lead에게만 정산 조정 요청 양�
 });
 
 test('F-06-3 S3 ⑫ 정산 조정 승인은 브리프의 정산서 ID가 승인 업무 targetRef와 같을 때만 열린다(MQ-05, IR-02)', () => {
-  // 계획 §5.3·IR-02: 다른 정산서의 금액을 보며 승인하지 않는다. 승인 처리기와 승인 단추(또는 그 단추에 넘기는 값) 모두 맞댄다.
+  // 계획 §5.3·IR-02: 다른 정산서의 금액을 보며 승인하지 않는다. 승인 처리기와 승인 단추 모두 맞대고, 극성(같을 때 보내고 다를 때 막음)까지 본다(MQ-12).
   const call = createCall('createOpsApprovalRequestApproval');
   assert.ok(call, '승인 생성 호출이 없다');
   const handler = enclosingFunction(call);
   assert.ok(handler, '승인 호출을 담은 처리기가 없다');
-  const before = nodesOf(handler, (n) => (isBind(n) || (ts.isIdentifier(n) && bindVars.has(n.text))) && n.end <= call.getStart(tree));
-  assert.ok(before.length > 0, '승인 처리기가 보내기 전에 브리프 정산서 ID와 targetRef를 맞대지 않는다');
-  const attrs = nodesOf(tree, (n) => ts.isJsxAttribute(n) && n.initializer !== undefined && binds(n.initializer));
-  assert.ok(attrs.length > 0, '승인 단추를 브리프 정산서 ID·targetRef 일치로 잠그지 않는다');
+  // (가) 생성 호출 앞의 `if (… || 다름 || …) return`이 다른 정산서를 막는다
+  const guards = nodesOf(
+    handler,
+    (n) => ts.isIfStatement(n) && n.end <= call.getStart(tree) && returns(n.thenStatement) && orTerms(n.expression).some(isMismatch),
+  );
+  // (나) 생성 호출이 `if (… && 같음 && …)`의 참 갈래 안에 있다
+  let inMatchBranch = false;
+  for (let child = call, n = call.parent; n && n !== handler; child = n, n = n.parent) {
+    if (ts.isIfStatement(n) && n.thenStatement === child && andTerms(n.expression).some(isMatch)) inMatchBranch = true;
+  }
+  assert.ok(
+    guards.length > 0 || inMatchBranch,
+    '승인 처리기가 보내기 전에 브리프 정산서 ID와 targetRef가 다르면 막지 않는다(`if (… brief.statementId !== view.targetRef …) return` 또는 `if (같음) { 보냄 }`)',
+  );
+  // 단추: `disabled`(또는 aria-disabled) 식의 `||` 항에 '다름'(`!결속변수`·`!==` 결속)이 있다
+  const locks = nodesOf(
+    tree,
+    (n) =>
+      ts.isJsxAttribute(n) &&
+      ['disabled', 'aria-disabled'].includes(n.name.getText(tree)) &&
+      !!n.initializer &&
+      ts.isJsxExpression(n.initializer) &&
+      !!n.initializer.expression &&
+      orTerms(n.initializer.expression).some(isMismatch),
+  );
+  assert.ok(locks.length > 0, '승인 단추를 브리프 정산서 ID·targetRef가 다를 때 잠그지 않는다(`disabled={… || !일치}`)');
 });
 
 test('F-06-3 S3 ⑬ 정산 조정 승인·반려가 끝나면 브리프를 다시 읽는다(MQ-06)', () => {
