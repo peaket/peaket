@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-// 분석 저장소 층별 권한·실버 조회 기록 검사(OPS-210, ADR-0399).
+// 분석 저장소 층별 권한·실버 조회 기록 검사(OPS-210, ADR-0399, ADR-0444).
 // data/clickhouse/analytics/*.sql과 정본 문장이 서로 맞는지 본다. 실제 ClickHouse 실행은
 // data/tests_int/test_analytics_access.py가 맡고, 이 검사는 값이 조용히 빠지는 것을 막는다.
-import { existsSync, readFileSync } from 'node:fs';
+// trust 데이터베이스에는 데이터베이스 단위 권한을 두지 않고, trust_raw_writer 권한은 trust/0002 하나가
+// 옛 권한을 걷은 뒤 표 단위로 준다(ADR-0444 결정 1~4).
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -11,6 +13,7 @@ const FILES = {
   readers: 'data/clickhouse/analytics/0002_reader_grants.sql',
   silver: 'data/clickhouse/analytics/0003_silver_access.sql',
   readme: 'data/clickhouse/analytics/README.md',
+  rawGrants: 'data/clickhouse/trust/0002_trust_raw_grants.sql',
   analytics: 'docs/features/analytics.md',
   data: 'docs/data.md',
   classification: 'docs/security/data-classification.md',
@@ -30,6 +33,10 @@ const USERS = [
   'rt_writer',
   'trust_raw_writer',
 ];
+const ANALYTICS_DIR = 'data/clickhouse/analytics';
+// trust/0002의 문장은 정확히 이 둘, 이 차례다(ADR-0444 결정 2).
+const RAW_REVOKE = 'REVOKE INSERT ON trust.* FROM trust_raw_writer';
+const RAW_GRANT = 'GRANT INSERT ON trust.behavior_raw TO trust_raw_writer';
 const FORENSIC_TABLES = ['slv_queue_entry', 'slv_purchase_session', 'slv_hold_attempt', 'slv_seat_change', 'slv_payment_attempt', 'slv_ticket', 'slv_trust_label'];
 
 class ReadError extends Error {}
@@ -38,6 +45,17 @@ function read(root, rel) {
   const full = join(root, rel);
   if (!existsSync(full)) throw new ReadError(`${rel}이 없다`);
   return readFileSync(full, 'utf8');
+}
+
+/** 주석 줄을 빼고 ';'로 나눈 문장(공백은 한 칸으로) */
+function statementsOf(sql) {
+  return sql
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('--'))
+    .join('\n')
+    .split(/;\s*(?:\n|$)/)
+    .map((s) => s.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
 }
 
 function checkText(bad, rel, text, need) {
@@ -52,7 +70,13 @@ export function canonFrom(root) {
   const analytics = read(root, FILES.analytics);
   const data = read(root, FILES.data);
   const classification = read(root, FILES.classification);
-  return { users, readers, silver, readme, analytics, data, classification };
+  const rawGrants = read(root, FILES.rawGrants);
+  if (!existsSync(join(root, ANALYTICS_DIR))) throw new ReadError(`${ANALYTICS_DIR}이 없다`);
+  const sqlFiles = readdirSync(join(root, ANALYTICS_DIR))
+    .filter((f) => f.endsWith('.sql'))
+    .sort()
+    .map((f) => [`${ANALYTICS_DIR}/${f}`, read(root, `${ANALYTICS_DIR}/${f}`)]);
+  return { users, readers, silver, readme, analytics, data, classification, rawGrants, sqlFiles };
 }
 
 export function checkAnalyticsAccess(root) {
@@ -86,7 +110,6 @@ export function checkAnalyticsAccess(root) {
     'GRANT INSERT ON bronze.* TO bronze_writer;',
     'GRANT S3 ON *.* TO an_intake;',
     'GRANT INSERT ON rt.* TO rt_writer;',
-    'GRANT INSERT ON trust.* TO trust_raw_writer;',
     'GRANT SELECT ON bronze.* TO an_transform;',
     'GRANT S3 ON *.* TO an_transform;',
     'GRANT SELECT ON gold.* TO an_ops_reader;',
@@ -121,13 +144,28 @@ export function checkAnalyticsAccess(root) {
   if (!c.readme.includes('0001_users.sql') || !c.readme.includes('0003_silver_access.sql')) add(FILES.readme, '적용 차례가 없다');
 
   // 분석 사용자는 조사 저장소 inv와 행동 신호 원시 표를 읽지 않는다.
-  for (const [rel, text] of [
-    [FILES.users, c.users],
-    [FILES.readers, c.readers],
-    [FILES.silver, c.silver],
-  ]) {
+  // trust에는 데이터베이스 단위 권한을 두지 않고, 분석 파일은 trust_raw_writer 권한을 주거나 걷지 않는다(ADR-0444 결정 1·3).
+  for (const [rel, text] of c.sqlFiles) {
     if (/GRANT\s+[^;]*\bON\s+inv\./i.test(text)) add(rel, '분석 SQL이 inv 권한을 준다');
     if (/GRANT\s+[^;]*\bON\s+trust\.behavior_raw/i.test(text)) add(rel, '분석 SQL이 행동 신호 원시 표 권한을 준다');
+    for (const s of statementsOf(text)) {
+      if (!/^(GRANT|REVOKE)\b/i.test(s)) continue;
+      if (/\bON\s+`?trust`?\.\*/i.test(s)) add(rel, `'${s}': trust 데이터베이스 단위 권한은 두지 않는다(표마다 준다, ADR-0444)`);
+      if (/\btrust_raw_writer\b/i.test(s)) add(rel, `'${s}': trust_raw_writer 권한은 ${FILES.rawGrants}만 다룬다(ADR-0444)`);
+    }
+  }
+
+  // trust/0002: 옛 데이터베이스 단위 권한을 걷은 뒤 trust.behavior_raw 표 단위 INSERT만 준다(ADR-0444 결정 2).
+  const raw = statementsOf(c.rawGrants);
+  const revokeAt = raw.indexOf(RAW_REVOKE);
+  const grantAt = raw.indexOf(RAW_GRANT);
+  if (revokeAt < 0) add(FILES.rawGrants, `'${RAW_REVOKE};'가 없다(옛 trust 데이터베이스 단위 권한을 걷어야 한다)`);
+  if (grantAt < 0) add(FILES.rawGrants, `'${RAW_GRANT};'가 없다(trust_raw_writer의 trust.behavior_raw INSERT)`);
+  if (revokeAt >= 0 && grantAt >= 0 && revokeAt > grantAt) {
+    add(FILES.rawGrants, '걷어 내기가 표 단위 INSERT 뒤에 있다(trust 데이터베이스 단위 걷어 내기는 표 단위 권한까지 지운다)');
+  }
+  for (const s of raw) {
+    if (s !== RAW_REVOKE && s !== RAW_GRANT) add(FILES.rawGrants, `'${s}': trust_raw_writer에는 trust.behavior_raw INSERT만 준다(ADR-0444)`);
   }
   return bad;
 }

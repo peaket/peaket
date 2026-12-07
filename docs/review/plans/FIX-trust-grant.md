@@ -190,6 +190,31 @@ Docker 둘은 잠금 `D:/ticketpass-locks/docker`를 `claude-trust-grant-test-re
 - 임시 변경은 스크래치 폴더에 떠 둔 원본으로 되돌렸고 `git status`에 변경이 없음을 확인했다. 검사기 시험 ④는 검사기 본체를 고쳐야 통과하므로 고친 모양 확인에 넣지 않았다(실패 확인 절과 같다).
 - 기대(계획 §5 표)와 같다: 새 동작 시험(①·③·④ 둘·ddl ⑩·통합 ⑩)만 단언으로 실패하고, 지킴 시험 ②와 고친 기존 시험은 통과한다.
 
+## 구현 결과
+
+- **구현 담당**: `claude-trust-grant-impl`, 2026-12-07, 바탕 `b2f3049ad`(시험 고정). 시험 파일은 바꾸지 않았다.
+- **바꾼 것**(§4 구현 몫):
+  - `data/clickhouse/analytics/0001_users.sql`: `trust` 데이터베이스 단위 INSERT 한 줄을 빼고 그 자리와 머리 주석에 '`trust_raw_writer` 권한은 `trust/0002`가 준다(ADR-0444)'를 적었다. 데이터베이스·사용자 만들기는 그대로.
+  - `data/clickhouse/trust/0002_trust_raw_grants.sql`: 문장 둘 — 걷어 내기(`REVOKE INSERT ON trust.*`) 다음 `trust.behavior_raw` 표 단위 INSERT(ADR-0444 결정 2 글자 그대로). 머리 주석을 고쳤다.
+  - `data/clickhouse/trust/0001_behavior_raw.sql`, `services/trust-reassess/src/clickhouse.ts`: 주석의 근거 파일만 `trust/0002`로 고쳤다(문장·동작 변화 없음).
+  - `tools/ci/analytics-access.mjs`: 옛 줄 요구를 뺐다. `data/clickhouse/analytics/*.sql` 전부(0001~0004)를 읽어 주석을 뺀 GRANT·REVOKE 문장이 `ON trust.*`이거나 `trust_raw_writer`를 다루면 막는다. `trust/0002`는 문장이 정확히 걷어 내기 → 표 단위 INSERT인지 보고, 빠짐·차례 바뀜·다른 문장(SELECT 등)을 따로 막는다. 막힘 글에는 파일 경로와 'trust'가 든다.
+  - `data/clickhouse/analytics/README.md`(적용 차례 1행), `data/clickhouse/trust/README.md`(적용 차례 1·3, 3번을 빠뜨렸을 때, '권한' 절): ADR-0444에 맞췄다.
+- **돌린 것**(작업 폴더, 2026-12-07 11:39~11:45). Docker 셋은 잠금 `D:/ticketpass-locks/docker`를 `claude-trust-grant-impl`로 잡고 차례로 돌린 뒤 놓았다. 끝난 뒤 시험이 띄운 컨테이너는 남지 않았다(실행 중인 것은 다른 세션의 `lane4-demo-control-plane`뿐).
+
+| 명령(저장소 뿌리, 파이썬은 `data/`) | 결과 |
+| --- | --- |
+| `node --test tools/ci/analytics-access.test.mjs` | 6/6 통과(A-T27 ④ 둘 포함) |
+| `node tools/ci/analytics-access.mjs` | 통과(막힘 0건) |
+| `pnpm --filter @peaket/trust-reassess test` | 파일 4·시험 17 통과(`F-04-21 ⑩` ddl 포함) |
+| `pnpm --filter @peaket/trust-reassess test:integration test-int/reassess.int.test.ts` | 4/4 통과(46.9초) |
+| `PYTHONUTF8=1 D:/ticketpass/data/.venv/Scripts/python.exe -X utf8 -m unittest tests_int.test_analytics_access -v` | 5/5 통과(A-T27 ①②③, OPS-210 ①②) |
+| 회귀 `pnpm --filter @peaket/ops-svc test:integration test-int/bot-sample-ledger.int.test.ts` | 5/5 통과 |
+| 회귀 `pnpm --filter @peaket/inv-ingest test:integration test-int/st-t22-cross-access.int.test.ts` | 3/3 통과 |
+| `pnpm --filter @peaket/trust-reassess typecheck` | 통과 |
+| `corepack pnpm lint` | 통과(종료 0) |
+| `python tools/doc-check/check_all.py` | 오류 0·경고 13(기존) → 통과 |
+| `node tools/ci/ledger.mjs --batch F-04-6` | 종료 0, A-T27 빈칸 없음 |
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -197,5 +222,6 @@ Docker 둘은 잠금 `D:/ticketpass-locks/docker`를 `claude-trust-grant-test-re
 | plan | claude-trust-grant-plan | claude-opus-5-5 | 2026-12-07T10:55+09:00 | 2026-12-07T11:25+09:00 |
 | test | claude-trust-grant-test | claude-opus-5-5 | 2026-12-07T11:19+09:00 | 2026-12-07T11:30+09:00 |
 | review | claude-trust-grant-test-review | claude-opus-5-5 | 2026-12-07T11:31+09:00 | 2026-12-07T11:38+09:00 |
+| impl | claude-trust-grant-impl | claude-opus-5-5 | 2026-12-07T11:39+09:00 | 2026-12-07T11:47+09:00 |
 
 - 시험·시험 리뷰·구현 담당은 새 세션으로 띄우고 이 표에 자기 줄을 더한다. B등급이라 검증(verify) 줄과 구현 리뷰 줄은 없다(ADR-0372). `review`는 시험 리뷰다.

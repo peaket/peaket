@@ -1,5 +1,5 @@
 // ClickHouse HTTP 쓰기(docs/streaming.md §4.4 'analytics-ingest'·'ops-rt'와 같은 꼴, F-04-21-trust).
-// 사용자는 trust_raw_writer(trust 원시 표에 INSERT만, data/clickhouse/analytics/0001_users.sql)다.
+// 사용자는 trust_raw_writer(trust.behavior_raw에 INSERT만, data/clickhouse/trust/0002_trust_raw_grants.sql, ADR-0444)다.
 // - 묶음 하나를 표마다 INSERT 한 번으로 쓴다. 중복 거르기 표시는 실행기의 묶음 표시(`<토픽>:<파티션>:<첫>:<끝>`)다
 // - 16MB를 넘는 묶음은 조각으로 나눠 `<표시>:<조각 번호>`를 쓴다(analytics-ingest와 같은 상한)
 // - 디스크에 쓴 뒤 답한다(async_insert=1, wait_for_async_insert=1). wait_for_async_insert=0은 쓰지 않는다(§4.4)

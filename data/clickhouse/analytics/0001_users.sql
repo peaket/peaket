@@ -1,5 +1,7 @@
 -- 분석 저장소 층별 ClickHouse 사용자·설정 프로필·데이터베이스 단위 권한(docs/features/analytics.md §4.1·§11, OPS-210, wbs 4.3.7).
--- 적용 차례: 0001_users.sql → dbt build → 0002_reader_grants.sql → 0003_silver_access.sql.
+-- 적용 차례: 0001_users.sql → dbt build → 0002_reader_grants.sql → 0003_silver_access.sql. 0004_bot_sample_review.sql은 0001 뒤 아무 때나.
+--   trust 데이터베이스에는 데이터베이스 단위 권한을 주지 않는다(표마다 준다, ADR-0444). trust_raw_writer의 권한은
+--   data/clickhouse/trust/0002_trust_raw_grants.sql이 trust/0001_behavior_raw.sql 뒤에 준다.
 --   표 단위 읽기 권한은 dbt가 표·뷰를 만든 뒤에만 줄 수 있어 0002로 나눴다.
 -- 비밀번호는 배포가 환경 변수로 채운다(access-log/002_users.sql과 같은 꼴). 값은 Git에 두지 않는다.
 -- 계정은 최소 권한이다: 쓰기 사용자는 자기 층만, 읽기 사용자는 정해진 층·표만 읽는다.
@@ -82,5 +84,5 @@ GRANT SELECT ON rt.* TO an_rt_reader;
 -- 실시간 표 적재 작업자: rt에 넣기만 한다.
 GRANT INSERT ON rt.* TO rt_writer;
 
--- 대기 중 재평가 작업자: trust 원시 표에 넣기만 한다(표는 trust-svc 이전 실행기가 만든다).
-GRANT INSERT ON trust.* TO trust_raw_writer;
+-- 대기 중 재평가 작업자(trust_raw_writer): 여기서는 권한을 주지 않는다. trust.behavior_raw 표 단위 INSERT는
+-- data/clickhouse/trust/0002_trust_raw_grants.sql이 옛 데이터베이스 단위 권한을 걷은 뒤 준다(ADR-0444).

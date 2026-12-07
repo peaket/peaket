@@ -5,12 +5,14 @@
 
 ## 적용 차례
 
-1. `analytics/0001_users.sql` — `trust` 데이터베이스와 `trust_raw_writer` 사용자, 데이터베이스 단위 `INSERT` 권한을 만든다.
+1. `analytics/0001_users.sql` — `trust` 데이터베이스와 `trust_raw_writer` 사용자를 만든다. 권한은 주지 않는다(ADR-0444).
 2. `trust/0001_behavior_raw.sql` — `trust.behavior_raw` 표를 만든다. `migrate` 명령이 이 파일만 적용한다.
-3. `trust/0002_trust_raw_grants.sql` — `trust_raw_writer`에 표 단위 `INSERT`를 더한다. 사용자가 생긴 뒤에만 적용할 수 있어
+3. `trust/0002_trust_raw_grants.sql` — 옛 데이터베이스 단위 권한(`INSERT ON trust.*`)을 걷고 `trust_raw_writer`에
+   `trust.behavior_raw` 표 단위 `INSERT`만 준다. 여러 번 돌려도 결과는 같다. 사용자가 생긴 뒤에만 적용할 수 있어
    `migrate` 명령에서 빼 두었고, 배포·통합 시험 조립이 2번 뒤에 적용한다.
 
 `0002`를 1번보다 먼저 돌리면 사용자가 없어 실패한다. `0001`은 `IF NOT EXISTS`라 여러 번 돌려도 같다.
+3번을 빠뜨리면 재평가 작업자의 첫 `INSERT`가 권한 오류로 실패한다.
 
 ## 저장 모양
 
@@ -30,5 +32,8 @@
 
 ## 권한
 
-`trust_raw_writer`는 `trust.behavior_raw`에 `INSERT`만 한다. `SELECT`는 주지 않는다. 분석 읽기 사용자(`an_forensic_reader` 등)에게도
+`trust_raw_writer`는 `trust.behavior_raw`에 `INSERT`만 한다. `SELECT`는 주지 않는다. `trust` 데이터베이스에는 누구에게도
+데이터베이스 단위 권한(그 데이터베이스의 모든 표에 걸리는 권한)을 두지 않는다. 같은 데이터베이스의 봇 판정 표본 후보 원장 세 표는
+`bot_sample_writer`만 쓰므로, 데이터베이스 단위로 주면 원장에도 쓸 수 있게 된다(ADR-0444). 새 표를 더하는 파일은 그 표의 권한을
+표 단위로 함께 준다. 분석 읽기 사용자(`an_forensic_reader` 등)에게도
 이 표를 주지 않는다. 행동 신호의 조사 읽기는 별도 저장소(`inv`)가 맡는다.

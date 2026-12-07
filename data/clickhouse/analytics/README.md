@@ -6,7 +6,7 @@
 
 | 차례 | 파일 | 무엇 |
 | --- | --- | --- |
-| 1 | `0001_users.sql` | 데이터베이스, 설정 프로필, 사용자, 쿼터, 데이터베이스 단위 권한 |
+| 1 | `0001_users.sql` | 데이터베이스, 설정 프로필, 사용자, 쿼터, 데이터베이스 단위 권한. `trust` 데이터베이스에는 데이터베이스 단위 권한을 주지 않는다(표마다 준다, ADR-0444). `trust_raw_writer`는 사용자만 만들고, 권한은 [`../trust/README.md`](../trust/README.md)의 차례(`trust/0001_behavior_raw.sql` → `trust/0002_trust_raw_grants.sql`)가 준다 |
 | 2 | dbt `build` | staging·silver·gold 표와 뷰를 만든다(`an_transform` 사용자) |
 | 3 | `0002_reader_grants.sql` | 파트너·연구·관제 읽기 사용자의 표 단위 권한 |
 | 4 | `0003_silver_access.sql` | 실버 조회 2년 표·materialized view·읽기 뷰, 점검자 권한 |
