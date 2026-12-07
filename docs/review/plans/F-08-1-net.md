@@ -142,13 +142,27 @@
 
 ### 시험 리뷰
 
+- 리뷰 담당: `claude-lane-measure-f081net-test-review`(2026-12-08). 대상: 시험 커밋 `f690f7763`의 `tools/web-checks/seats/net-transfer.test.mjs`를 이 계획 §2~§4와 정본(`docs/frontend.md` §4.4.2·§5.2·§5.8·§5.17 FE-T10)에 대조했다.
+- **결론: 높음 0·중간 2·낮음 4. 시험을 고정하지 않는다.** 중간 둘(F081NET-TR-01·02)을 시험 담당이 고친 뒤 다시 리뷰한다.
+- 직접 돌린 결과(2026-12-08 07:41, `tools/web-checks`): `node --test seats/net-transfer.test.mjs` → 시험 9, 실패 9, 통과 0. 까닭은 시험 커밋 본문·'실패 확인' 결과 줄과 같다(`pickEncoding`·`precompress`·`transferOf`·`transferSummary` 없음, F081-16 ①~④는 정적 확인의 'startSeatsServer를 내보내지 않는다', F081-17 ②는 `/압축 없이/`가 맞지 않음). 문법·모듈 연결 오류는 없고, 서버 모듈을 불러오지 않아 멈춤·4130 포트 잡기도 없었다. `node --test lib/serve.test.mjs seats/lab-judge.test.mjs seats/configs.test.mjs` → 14/14 통과.
+- 확인한 것: 시험 이름 아홉 개가 §4의 이름과 글자까지 같다. §4의 단언(고르는 규칙 11가지, 품질 11·수준 6 바이트 일치, 세 벌 풀기, `COMPRESSIBLE` 다섯, 머리글 다섯, png 무압축, `compressions = 2 × 4`·`encoded` 바이트·요청 여섯 번 뒤 그대로, `layoutRequests`·`transfers`·reset·400·404·스냅샷, 정적 확인, `transferOf`·`invalidReason`·`summarizeMode`·`transferSummary` 값)이 빠짐없이 있다. 단언 값의 출처는 계획 §1 표(1,828,609·15,849·141,794·38,560·141,683·37,342·142,647)와 §2.2 압축 수준이고, 기대 바이트는 시험 안에서 `zlib`으로 따로 만들어 견준다(구현 상수를 가져오지 않는다). 고정 대기·고정 포트(빈 포트 0만)·내부 로직 가짜·타입 탈출·skip·`.only`가 없고, 서버·임시 폴더는 `finally`에서 닫는다. 빈 결과는 길이·`deepEqual`로 막혀 통과로 새지 않는다.
+
+| 번호 | 정도 | 지적 | 고칠 길(제안) |
+| --- | --- | --- | --- |
+| F081NET-TR-01 | 중간 | §2.6은 "좌석맵 파일·**정적 자원** 응답마다 전송 기록 한 줄"을 요구하는데, 서버 시험(F081-16 ①~③)은 `kind: 'layout'` 줄만 본다. ③은 자원을 받지 않은 채 `asset` 줄이 0개임만 본다. 그래서 정적 자원 줄을 전혀 남기지 않는 서버도 아홉 개를 모두 통과하고, 그때 `transferOf`의 `assets`와 `summary.json`의 `transfer.assets`가 늘 0으로 조용히 틀린다(TA-C01, 계획 §2 규칙이 시험에 없음). | ③(또는 ①)에서 자원 하나(예 `/assets/index-x.js`를 br, `/index.html`을 원본)를 받고 `kind: 'asset'` 줄의 `key`(지도 열쇠)·`encoding`·`bytes`(받은 바이트)·`rawBytes`(원본 바이트)를 정확히 단언한다. png를 받으면 `encoding: 'identity'` 줄이 남는지도 함께 정한다(§2.6 '정적 자원 응답마다'). |
+| F081NET-TR-02 | 중간 | F081-17 ③의 `lab.spec.mjs` 정적 확인이 `network`·`transfer`를 **회차 기록**에 넣었는지 가르지 못한다. `transfer` 정규식은 파일 어디든 한 번이면 되므로 `summary.json`의 `transfer:`만으로 '회차 기록에 transfer 칸' 단언이 통과하고, `network`는 2곳 이상만 보므로 `${name}.json`의 머리 객체에 `network: NETWORK`를 더하기만 해도 통과한다. 이 경우 회차마다 `run.network`가 없어 `invalidReason`이 망 흉내 회차를 '끈 회차'로 보고, 압축 없이 잰 회차(§1의 4·5, 낡은 서버 다시 쓰기)가 **조용히 유효**가 된다. 판정 함수는 맞는데 부르는 쪽 연결이 빠지는 길이다. | 정적 확인 범위를 회차를 만드는 구간으로 좁힌다. 예: `async function one(`부터 `test('F081-12` 앞까지를 잘라 그 안에 `network`·`transfer` 칸(또는 `r.network =`·`r.transfer =`)과 `transferOf(`가 있는지 보고, `summary.json` 쪽 `transfer`·`transferSummary(`는 F081-12 구간에서 따로 본다. |
+| F081NET-TR-03 | 낮음 | F081-16 ③이 `transfers` 전체 길이를 보지 않는다. 스냅샷·`/v1/none`·`/__seats/*` 응답에 전송 줄을 남기는 서버(§2.2·§2.6은 좌석맵 파일·정적 자원만)도 통과한다. | reset 전 `before.transfers.length === 2`(좌석맵 파일 두 줄뿐)를 더한다. |
+| F081NET-TR-04 | 낮음 | F081-16 ④ 정적 확인이 모양을 좁게 잡는다: 진입 조건은 0열 한 줄 `if (… process.argv[1] …)`여야 하고(`const isMain = …; if (isMain)` 꼴은 실패), 업그레이드는 변수 이름 `server`·작은따옴표 `'upgrade'`여야 한다. 거짓 통과는 아니고 맞는 구현이 실패하는 쪽이다. | 고치지 않아도 된다. 구현 담당은 이 꼴에 맞춘다(계획 §3.2 '명령줄 진입'과 모순되지 않음). |
+| F081NET-TR-05 | 낮음 | ④는 정적 확인만 하고 불러온 뒤 4130 포트가 비어 있는지는 보지 않는다. 0열 `await main()`처럼 들여 쓴 함수 안에서 `prepare()`·`listen`을 부르는 꼴은 정적 확인을 지나 동적 불러오기에서 포트를 잡고, 시험에 시간 한도가 없어 멈춘다(거짓 통과가 아니라 멈춤). | 서버를 부르는 시험(F081-16 ①~④)에 `{ timeout: 30_000 }`을 주거나, 맨 위 문장에서 정의되지 않은 함수 호출을 막는 확인을 더한다. |
+| F081NET-TR-06 | 낮음 | `transferSummary`가 `transfer: { layout: null }` 회차를 무엇으로 세는지(§3.1은 '`transfer`가 없는 회차는 `none`'뿐) 시험에 없다. `invalidReason`은 이 회차를 '전송 기록이 없다'로 보므로 `none`으로 세는 편이 맞아 보인다. | F081-17 ③ 입력에 `layout: null` 회차를 하나 더해 `none`으로 센다고 단언한다. |
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-lane-measure-f081net-plan | claude-opus-5-5 | 2026-12-08T07:15+09:00 | 2026-12-08T07:30+09:00 |
 | test | claude-lane-measure-f081net-test | claude-opus-5-5 | 2026-12-08T07:34+09:00 | 2026-12-08T07:42+09:00 |
-| review | claude-lane-measure-f081net-test-review |  |  |  |
+| review | claude-lane-measure-f081net-test-review | claude-opus-5-5 | 2026-12-08T07:41+09:00 | 2026-12-08T07:45+09:00 |
 | impl | claude-lane-measure-f081net-impl |  |  |  |
 
 - 계획·시험·시험 리뷰·구현만 한다. 망 흉내 공식 20회 측정, 측정 보고 갱신, `docs/BUILD_ORDER.md`·장부·기록 갱신은 이 슬라이스에서 하지 않는다(측정 창 갈래·감독 몫).
