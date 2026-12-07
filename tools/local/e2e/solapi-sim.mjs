@@ -11,14 +11,15 @@
 // - 접수 뒤 SOLAPI_SIM_REPORT_DELAY_MS(기본 3초) 지나 결과 보고 한 번: SOLAPI_SIM_REPORT_URL로 JSON 배열 한 행
 //   { messageId, groupId, type, statusCode, to, from, country, dateProcessed }와 `X-Solapi-Event-Name: SINGLE-REPORT`,
 //   `X-Solapi-Signature: t=<unix 초>,v1=<hex>`(키 = SHA1(웹훅 비밀)의 소문자 hex, HMAC-SHA256은 `<t>.<원문 본문>`, notify §4.9.3).
+//   흉내는 원래 비밀이 아니라 그 hex(Secrets Manager에 넣는 값과 같은 꼴)를 받아 그대로 HMAC 키로 쓴다(SHA-1을 계산하지 않는다).
 //   to를 일부러 싣는다(core가 그것을 기록에 남기지 않는지 kind 시험이 본다).
 //   모드: alimtalk-ok → type ATA·4000, fallback-sms(기본) → kakaoOptions.disableSms=false면 문자 type(SMS·LMS)·4000, disableSms=true면 ATA·5000,
 //   reject → 5000. kakaoOptions가 없는 문자는 reject만 5000이고 나머지는 그 type·4000이다.
 // - 시험용 읽기: GET /__sim/health, GET /__sim/messages(받은 요청·거절), GET /__sim/reports(보낸 보고와 core 응답 상태),
 //   POST /__sim/reports/{messageId}/resend(같은 보고 원문을 새 t로 다시 서명해 한 번 더). kind 시험은 kubectl exec로 파드 안에서 부른다(포트 전달 없음).
-// 환경 값(CLI): PORT(기본 8080), SOLAPI_SIM_API_KEY·SOLAPI_SIM_API_SECRET·SOLAPI_SIM_WEBHOOK_SECRET·SOLAPI_SIM_REPORT_URL(필수),
+// 환경 값(CLI): PORT(기본 8080), SOLAPI_SIM_API_KEY·SOLAPI_SIM_API_SECRET·SOLAPI_SIM_WEBHOOK_KEY_HEX(소문자 hex 40자)·SOLAPI_SIM_REPORT_URL(필수),
 //   SOLAPI_SIM_MODE(기본 fallback-sms), SOLAPI_SIM_REPORT_DELAY_MS(기본 3000). 비밀 값은 로그에 남기지 않는다.
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +32,8 @@ export const SOLAPI_SIM_AUTH_TOLERANCE_MS = 15 * 60 * 1000;
 export const SOLAPI_SIM_SMS_MAX_BYTES = 90;
 const MAX_BODY_BYTES = 256 * 1024;
 const DEFAULT_REPORT_DELAY_MS = 3_000;
+/** 웹훅 서명 키 꼴: SHA1(원래 비밀)의 소문자 hex 40자(notify §4.9.3) */
+const WEBHOOK_KEY_HEX_RE = /^[0-9a-f]{40}$/;
 
 /** 문자 본문 바이트(ASCII 1, 그 밖 2) */
 export function solapiSimTextBytes(text) {
@@ -40,10 +43,12 @@ export function solapiSimTextBytes(text) {
 }
 const textTypeOf = (text) => (solapiSimTextBytes(text) <= SOLAPI_SIM_SMS_MAX_BYTES ? 'SMS' : 'LMS');
 
-/** 결과 보고 서명 머리 값(notify §4.9.3). 흉내가 쓰는 서명기다. 자기 시험은 이 함수를 쓰지 않고 정본 글대로 따로 계산한다 */
-export function signSolapiReport(rawBody, webhookSecret, tSec) {
-  const key = createHash('sha1').update(String(webhookSecret), 'utf8').digest('hex');
-  const v1 = createHmac('sha256', key).update(`${tSec}.`).update(rawBody).digest('hex');
+/**
+ * 결과 보고 서명 머리 값(notify §4.9.3). 흉내가 쓰는 서명기다. 자기 시험은 이 함수를 쓰지 않고 정본 글대로 따로 계산한다.
+ * keyHex는 SHA1(원래 비밀)의 소문자 hex 글이고 그 글을 그대로 HMAC-SHA256 키로 쓴다
+ */
+export function signSolapiReport(rawBody, keyHex, tSec) {
+  const v1 = createHmac('sha256', String(keyHex)).update(`${tSec}.`).update(rawBody).digest('hex');
   return `t=${tSec},v1=${v1}`;
 }
 
@@ -93,13 +98,15 @@ const json = (status, body) => ({ status, headers: { 'content-type': 'applicatio
 
 /**
  * 흉내 서버의 처리 몸통(소켓 없이 부를 수 있다). handle({ method, url, headers, body })는 { status, headers, body(글) }를 준다.
- * @param {{ apiKey: string, apiSecret: string, webhookSecret: string, reportUrl: string, mode?: string, reportDelayMs?: number, now?: () => number,
+ * @param {{ apiKey: string, apiSecret: string, webhookKeyHex: string, reportUrl: string, mode?: string, reportDelayMs?: number, now?: () => number,
  *           post?: (url: string, init: { method: 'POST', headers: Record<string, string>, body: string }) => Promise<{ status: number, text(): Promise<string> }> }} o
  */
 export function createSolapiSim(o) {
-  for (const k of ['apiKey', 'apiSecret', 'webhookSecret', 'reportUrl']) {
+  for (const k of ['apiKey', 'apiSecret', 'webhookKeyHex', 'reportUrl']) {
     if (typeof o?.[k] !== 'string' || o[k] === '') throw new Error(`Solapi 흉내 설정 ${k}가 없다`);
   }
+  // 값은 싣지 않는다. 원래 비밀을 잘못 넣으면 여기서 드러난다
+  if (!WEBHOOK_KEY_HEX_RE.test(o.webhookKeyHex)) throw new Error('Solapi 흉내 설정 webhookKeyHex는 원래 비밀이 아니라 SHA1(secret)의 소문자 hex 40자여야 한다(notify §4.9.3)');
   const mode = o.mode ?? 'fallback-sms';
   if (!SOLAPI_SIM_MODES.includes(mode)) throw new Error(`알 수 없는 Solapi 흉내 모드 '${mode}'(있는 것: ${SOLAPI_SIM_MODES.join('·')})`);
   const now = o.now ?? Date.now;
@@ -142,7 +149,7 @@ export function createSolapiSim(o) {
     try {
       const res = await post(o.reportUrl, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-solapi-event-name': 'SINGLE-REPORT', 'x-solapi-signature': signSolapiReport(Buffer.from(raw, 'utf8'), o.webhookSecret, tSec) },
+        headers: { 'content-type': 'application/json', 'x-solapi-event-name': 'SINGLE-REPORT', 'x-solapi-signature': signSolapiReport(Buffer.from(raw, 'utf8'), o.webhookKeyHex, tSec) },
         body: raw,
       });
       record.coreStatus = res.status;
@@ -282,7 +289,7 @@ export function solapiSimOptionsFromEnv(env = process.env) {
   return {
     apiKey: env.SOLAPI_SIM_API_KEY ?? '',
     apiSecret: env.SOLAPI_SIM_API_SECRET ?? '',
-    webhookSecret: env.SOLAPI_SIM_WEBHOOK_SECRET ?? '',
+    webhookKeyHex: env.SOLAPI_SIM_WEBHOOK_KEY_HEX ?? '',
     reportUrl: env.SOLAPI_SIM_REPORT_URL ?? '',
     mode: env.SOLAPI_SIM_MODE || 'fallback-sms',
     reportDelayMs: delay,
