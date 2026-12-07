@@ -435,6 +435,20 @@ TTL toDateTime(ts) + INTERVAL 30 DAY;
 
 **동결**: 시험 고정(freeze). RV-01~08이 닫혔고, 구현 담당은 이 시험을 고치지 못한다(`docs/architecture.md` §8.6 3).
 
+### 합치기 게이트 지적(2026-12-07, 감독)
+
+감독이 이 가지를 최신 develop 위에 다시 쌓고 Docker 통합 시험을 처음 실제로 돌렸더니 `test-int/reassess.int.test.ts`가 실패했다. 원래 가지에서도 같다(통합 시험을 돌리지 않고 올렸다). 시험 쪽 리뷰 반영 담당 `claude-mq-trust-test`가 실제 컨테이너로 돌려 가렸다. **원인은 모두 시험 조립이고 구현(`src`·SQL)은 고치지 않았다.**
+
+| 번호 | 원인(시험/구현) | 처리 |
+| --- | --- | --- |
+| MQ-01 ① | 시험. ClickHouse는 이미 있는 데이터베이스 단위 grant(`analytics/0001`의 `GRANT INSERT ON trust.*`)가 덮는 표 단위 grant를 따로 행으로 남기지 않는다. `clickhouse/clickhouse-server:24.12`(24.12.6.70)에서 두 GRANT 뒤 `system.grants`·`SHOW GRANTS`는 `INSERT ON trust.*` 한 줄이고, 데이터베이스 단위를 걷으면 표 단위도 함께 사라진다. 그래서 `table='behavior_raw'` 행을 찾는 `beforeAll` 단언은 SQL이 맞아도 늘 거짓이었다(뒤 시험 4개 건너뜀). | 배포 차례 그대로의 권한 전체가 'trust 안 `behavior_raw`를 덮는 INSERT뿐(SELECT·다른 DB 없음)'인지 보고, 이어서 데이터베이스 단위 grant를 걷어 빈 목록을 확인한 뒤 `0002`만 다시 적용해 `(INSERT, trust, behavior_raw)` 한 줄이 정확히 생기는지 본다. 뒤 시험은 모두 `0002`만 있는 최소 권한으로 돈다(시험 의도 '0002 적용 뒤 writer는 INSERT만'을 더 좁게 확인). |
+| MQ-01 ② | 시험. `createHotRedis`는 약속을 돌려주는데 `await`이 없어 작업자에 Promise가 넘어갔고, `afterAll`의 `redis.close()`가 `TypeError`로 끝나 컨테이너 셋이 남았다. | `await createHotRedis(...)`, 타입 `HotRedis`. `afterAll`은 닫기가 실패해도 `finally`에서 컨테이너를 지운다. |
+| MQ-01 ③ | 시험. `run.started`는 '연결하고 구독했다'까지다(`BatchWorkerRun.started`). 새 그룹·`startAt: 'latest'`는 파티션을 받아 끝 위치를 정하기 전에 보낸 신호를 건너뛰어, B-T13·B-T19·ST-T13이 원시 행을 30초 기다리다 실패했다(브로커에 6건이 있는데 그룹 커밋 없음으로 확인). | `ready(env)`: 따로 둔 회차의 준비 신호(문턱 아래 1명)를 원시 표에 닿을 때까지 1초마다 다시 보내고 그 위치의 커밋까지 기다린다. ST-T13의 같은 회차 워밍업 1건은 이 도우미로 바꿔 원시 기대값이 6 → 5(이 회차 신호 5건)다. |
+| MQ-01 ④ | 시험(거짓 통과). 후보 읽기 소비자가 `subscribe({ fromBeginning })`를 써서 Confluent 클라이언트가 `KafkaJSError`로 거절했다. `candidatesInWindow`는 모든 오류와 시간 끝을 `[]`로 바꿔, B-T19 ④의 '후보 0건'은 토픽을 읽지도 않고 통과하고 있었다. | 소비자는 `auto.offset.reset: earliest`로 처음부터 읽는다. '없음' 확인은 세 신호 묶음의 커밋을 기다린 뒤 후보 토픽을 지금 끝(높은 물표)까지 다 읽고 그 회차 후보를 단언한다(`candidatesToEnd`). 시간 창으로 '안 왔다'를 단정하지 않고, 소비자 오류는 그대로 던진다. |
+
+- **실행**: `pnpm exec turbo run build --filter=@peaket/trust-reassess^...` 뒤 `pnpm --filter @peaket/trust-reassess test:integration test-int/reassess.int.test.ts` → 고치기 전 `beforeAll` 실패·4개 건너뜀, 고친 뒤 **4/4 통과**(`beforeAll`의 grant 단언 포함), 남은 컨테이너 0. `pnpm --filter @peaket/trust-reassess test` **17/17 통과**.
+- **남는 관찰(이 묶음 밖, 감독·소유자 판단)**: 정본 `docs/features/analytics.md` §11 표와 `docs/security/asvs/analytics.md` v5.0.0-13.2.2는 `trust_raw_writer`를 '`trust.behavior_raw` 쓰기만'으로 적는데, `data/clickhouse/analytics/0001_users.sql`(OPS-210, ADR-0399 결정 1 '`trust` INSERT')은 `GRANT INSERT ON trust.*`를 준다. ADR-0406 뒤 같은 `trust` DB에 `bot_sample_verdict`·`bot_sample_queue`·`bot_sample_review`가 생겨, 지금은 이 사용자가 표본 검토 원장에도 INSERT할 수 있다. `0002`가 표 단위로 좁힌 효과는 데이터베이스 단위 grant가 남는 한 운영에서 나타나지 않는다. 이 묶음의 시험은 `0002`만의 권한으로 작업자가 돈다는 것까지 확인했다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -446,6 +460,7 @@ TTL toDateTime(ts) + INTERVAL 30 DAY;
 | review | opencode-f0421-trust-review | deepseek-v4.1-flash | 2026-12-06T03:18+09:00 | 2026-12-06T03:35+09:00 |
 | review | opencode-f0421-trust-review | deepseek-v4.1-flash | 2026-12-06T03:57+09:00 | 2026-12-06T04:10+09:00 |
 | impl | opencode-f0421-trust-impl | deepseek-v4.1-flash | 2026-12-06T13:00+09:00 | 2026-12-07T18:00+09:00 |
+| review-fix | claude-mq-trust-test | claude-opus-5-5 | 2026-12-07T09:25+09:00 | 2026-12-07T09:55+09:00 |
 
 - B등급이라 구현 리뷰 줄은 없다. `review`는 시험 리뷰다. 구현 담당은 고정된 시험을 고치지 못하고, 시험이 정본과 어긋나 보이면 `시험 이의`로 멈춘다(`docs/architecture.md` §8.6 3).
 - 시각은 계획 시점의 예정이고, 실제 작업 시각과 분 단위에서 다를 수 있다. 기록 담당은 실제 시각으로 표를 고친다.
