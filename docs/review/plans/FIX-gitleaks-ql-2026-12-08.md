@@ -73,6 +73,41 @@
 
 ## 리뷰
 
+- 시험 리뷰 담당(claude-gitleaks-ql-test-review)이 `D:/ticketpass-gl`(가지 `fix/gitleaks-ql`, 머리 `aa714babb`)에서 2026-12-08에 봤다. 본 것: 계획 `31bfd07c4`, 시험 `aa714babb`의 `tools/ci/scan-tools.test.mjs` `CIFIXGL ①` 셋, 감독 사본 `gl-impl.patch`.
+
+### 돌린 것
+
+- **고침 전 트리**(`tools/ci/gitleaks.toml`은 `ddfdc96dd`와 같음): `node --test tools/ci/scan-tools.test.mjs` → 시험 32, 통과 24, 실패 3, 건너뜀 5. 실패 셋은 모두 `CIFIXGL ①`(㉮㉯㉰·㉱·㉲)이고 셋 다 메시지가 `가짜 웹훅 키 hex(40자)를 푸는 허용 블록이 없다…`(㉯)다. 건너뜀 5는 `yaml` 패키지가 없어 생기는 기존 Trivy 쪽 건너뜀이다.
+- **구현 패치를 임시로 얹은 트리**: `git apply`로 `tools/ci/gitleaks.toml`만 바꾼 뒤 같은 명령 → 시험 32, 통과 27, 실패 0.
+- **값 글자가 드러나는지**: 40자 값을 글자 그대로 `git grep`하면 `tools/local/demo-objects.test.mjs:334`(이력에 걸린 그 줄) 한 곳만 나온다. `scan-tools.test.mjs`와 이 계획 문서에는 0건이다. 시험은 8자 조각 다섯을 이어 만들고, 조각은 10자 미만이며 비밀 낱말(key·secret·token 등)이 든 변수 이름에 담기지 않는다.
+
+### 변이 확인(되돌림)
+
+패치를 얹은 설정을 바탕으로 한 번에 하나씩 바꿔 `node --test tools/ci/scan-tools.test.mjs`를 돌렸다. 변이 스크립트는 작업 폴더 밖(scratchpad)에 두었고, 끝에 `git checkout -- tools/ci/gitleaks.toml`로 되돌려 `git status`가 깨끗함을 확인했다.
+
+| 변이 | 결과 | 잡은 CIFIXGL 시험 |
+| --- | --- | --- |
+| V1 '시험 코드의 가짜 값' 블록 `condition`을 `OR`로 | 실패 5 | ㉮㉯㉰(그 밖에 기존 설정 규칙 시험들) |
+| V2 더한 값 줄을 `^[0-9a-f]{40}$`로 넓힘 | 실패 9 | ㉲(㉮㉯㉰·㉱와 기존 시험들도) |
+| V3 값 줄을 빼고, 경로 없는 새 블록(`targetRules = ['generic-api-key']`, 값 꼴만)에 둠 | 실패 2 | ㉮㉯㉰(경로 없음)·㉱ |
+| V4 블록 경로에 `^tools/local/`를 더함 | 실패 1 | ㉱ |
+| V5 블록 `targetRules`에서 `generic-api-key`를 뺌 | 실패 2 | ㉮㉯㉰(그 밖에 W4CI1 ①) |
+| V6 더한 값 줄을 지움(고침 전과 같음) | 실패 3 | ㉮㉯㉰·㉱·㉲ |
+| V7 끝 한 글자를 `.`으로 바꾼 값 꼴 | 실패 9 | ㉮(값 꼴 규칙)·㉱·㉲ 등 |
+| **V8 블록 경로에 `^apps/`(시험이 아닌 폴더 전체)를 더함** | **실패 0(27/27 통과)** | **없음** |
+
+### 판단
+
+- 빈 통과: 셋 모두 먼저 `blocks.length >= 1`을 단언해 블록이 0개면 실패한다(V6에서 셋 다 실패). 걸러 내는 조건도 '그 값을 푸는 regexes가 있는 블록'이라, 값을 다른 블록으로 옮겨도(V3) 따라가 본다.
+- generic-api-key·AND·값 꼴 좁힘: V1·V2·V3·V5·V7을 모두 잡는다. `targetRules`를 '들어 있는지'로 보는 것은 기존 블록이 `jwt`·`stripe-access-token`도 겨누기 때문이고, 40자 hex가 그 두 규칙에 걸릴 수는 없어 목표('generic-api-key에만')와 어긋나지 않는다.
+- 값이 드러나지 않음: 확인했다(위 '돌린 것').
+- **발견 TR-1(경로 좁힘의 표본이 하나뿐)**: ㉱의 음성 경로가 `tools/local/demo-objects.mjs` 하나라, 블록 경로를 시험이 아닌 다른 폴더로 넓히는 변이 V8(`^apps/`)을 이 시험도, `scan-tools.test.mjs` 전체도 잡지 못했다. 목표의 '시험 경로에서만'을 실제로 지키지 못하는 빈틈이다(V4는 그 한 파일이 같은 폴더에 있어서 잡혔을 뿐이다). 고칠 것: W12S-07 ①의 `NOT_DEMO_KEY_FILES`처럼 ㉱의 음성 경로를 시험이 아닌 여러 영역의 파일로 늘린다. 예: `apps/web/src/a.ts`, `services/x/src/y.ts`, `packages/x/src/z.mjs`, `deploy/envs/prod/x.yaml`, `infra/x.tf`, `tools/local/demo-objects.mjs`, `tools/local/demo-objects.test.mjs.bak`. 늘린 뒤 V8을 다시 넣어 ㉱가 실패하는지 '실패 확인'에 적는다.
+- 막지 않는 메모: 값 꼴이 끝 한 글자만 열린 꼴(V7)은 ㉲의 '가운데 한 글자 바꾼 값'으로는 못 잡지만 ㉮의 값 꼴 규칙이 잡는다. 따로 고칠 것은 없다.
+
+### 결론
+
+- **시험 쪽 고침 필요**(TR-1). 시험 담당이 `CIFIXGL ① ㉱`의 음성 경로를 늘리고 V8 변이에서 실패함을 확인한 뒤 다시 리뷰를 받는다. 나머지(㉮㉯㉰·㉲, 값 조각, 빈 통과 막기)는 그대로 둔다.
+
 ## 구현 결과
 
 ## 담당 표
@@ -81,5 +116,6 @@
 | --- | --- | --- | --- | --- |
 | plan | claude-gitleaks-ql-plan | claude-opus-5-5 | 2026-12-08T02:04+09:00 | 2026-12-08T02:12+09:00 |
 | test | claude-gitleaks-ql-test | claude-opus-5-5 | 2026-12-08T02:09+09:00 | 2026-12-08T02:13+09:00 |
+| review | claude-gitleaks-ql-test-review | claude-opus-5-5 | 2026-12-08T02:13+09:00 | 2026-12-08T02:14+09:00 |
 
 - B 등급이라 구현 리뷰와 검증 담당은 없다(`Batch-Grade`를 달지 않는다). 뒤 역할(test·review·impl)은 시작할 때 자기 줄을 더한다. 기록(`record`)은 표에 넣지 않는다.
