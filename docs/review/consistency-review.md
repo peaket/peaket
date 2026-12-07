@@ -990,6 +990,7 @@
 | R-941 | OpenCode 갈래가 끝낸 가지 33개가 초안 PR로만 쌓여 develop에 합쳐지지 않았고, 일부는 통합 시험을 돌리지 않은 채였다 | docs/PROGRESS.md, docs/progress-archive.md(§6.18), 합친 27개 가지의 코드·기록 | 감독이 최신 develop 위에 다시 쌓고 가지별 게이트와 바뀐 Docker 통합 시험을 돌려 통과한 27개를 합치고, 실패·충돌·동결 6개는 까닭과 함께 돌려보냄 | 통과 |
 | R-942 | R-941이 돌려보낸 PR 넷(#99·#100·#108·#98)이 통합 시험 실패·화면 충돌로 합쳐지지 못했다 | services/trust-reassess·queue-svc·trust-svc·ops-svc 통합 시험, services/queue-svc reassess 어댑터, apps/console-host cs-approvals, 네 계획 파일, docs/PROGRESS.md, docs/progress-archive.md, docs/review/ledger | 지적마다 시험 쪽 반영·시험 리뷰 고정·구현 반영·A등급 구현 재리뷰를 다른 세션이 맡아 고치고 감독이 합친 가지 게이트를 돌려 합침 | 통과 |
 | R-943 | analytics/0001의 GRANT INSERT ON trust.*로 trust_raw_writer가 정본(behavior_raw 쓰기만)보다 넓게 표본 검토 원장에도 쓸 수 있었다 | data/clickhouse/analytics/0001_users.sql, data/clickhouse/trust/0002_trust_raw_grants.sql, tools/ci/analytics-access.mjs, README 둘, docs/adr/0444, docs/features/analytics.md §11·§13 | ADR-0444로 trust에는 표 단위 권한만 주고 trust/0002가 옛 권한을 걷은 뒤 behavior_raw INSERT만 부여, 검사기·통합 시험 A-T27로 지킴 | 통과 |
+| R-944 | 합치기 대기열(R-941~943) 뒤 develop CI가 image·tools-check·kind·node 잡에서 빨갛고, tools-check는 첫 실패 뒤 단계를 건너뛰어 뒤 실패를 가렸다 | services/bundle·core-svc Dockerfile, deploy/platform/mesh, deploy/gateways(gw-fan·routes), .dockerignore, 스크레이프 설정, .github/workflows(ci-node·tools-check), services/trust-svc, tools/local/demo-objects.mjs, 관련 시험, docs/infra.md §4.1 | 실패를 들인 묶음별로 가르고 시험 먼저 고침, tools-check 단계마다 설치 성공 조건으로 가림을 없앰 | 통과 |
 
 ## 4. 숫자 일치표
 
