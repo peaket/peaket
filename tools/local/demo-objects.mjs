@@ -652,12 +652,16 @@ function rewriteOrigins(value) {
   return walk(value);
 }
 
+/** 데모에 백엔드가 없어 싣지 않는 라우트(텔레메트리 수집기, V-T56 ⑤ 전까지) */
+const DEMO_SKIPPED_ROUTES = new Set(['gw-fan-telemetry']);
+
 /**
  * 데모 게이트웨이 객체: deploy/gateways의 실제 정의를 그대로 쓰되 다음만 바꾼다.
  * ① 모든 출처 문자열을 포트 붙은 값으로(브라우저 Origin은 포트를 포함한다)
  * ② bundle이 덮는 네 서비스의 backendRef 네임스페이스를 purchase로(한 파드 재사용. 운영 모양과 다름)
  * ③ 앱 리스너 둘(console·scanner)과 그 라우트, 대기실 라우트 셋
  * ④ trust 네임스페이스 ReferenceGrant(게이트웨이가 gRPC 백엔드를 가리키지 않아도, 정리·확인용으로 여섯을 맞춘다)
+ * ⑤ 백엔드가 없는 객체를 뺀다: otel·observability 네임스페이스 객체, 텔레메트리 입구 라우트와 그 라우트만 겨눈 정책
  * 대역 백엔드(gateway-echo)와 localGatewayObjects는 쓰지 않는다(DS-03).
  * @param {Array<Record<string, any>>} objects deploy/gateways의 객체
  * @param {Record<string, string>} [origins] demoOrigins() 결과
@@ -668,6 +672,13 @@ export function demoGatewayObjects(objects, origins = demoOrigins()) {
   for (const o of copy) {
     // 로컬 데모에는 OTel 수집기가 없다(추적을 끈다). otel 네임스페이스의 ReferenceGrant는 대상이 없어 싣지 않는다
     if (o.metadata?.namespace === 'otel') continue;
+    // 로컬 데모에는 브라우저 텔레메트리 수집기(observability/telemetry-ingest, F-01-12)가 없다. 대역 백엔드를 두지 않으므로(DS-03)
+    // observability 네임스페이스 객체, 텔레메트리 입구 라우트, 그 라우트만 겨눈 정책을 싣지 않는다.
+    // V-T56 ⑤가 수집기를 데모·kind에 배포할 때 이 빼기를 거둔다
+    if (o.metadata?.namespace === 'observability') continue;
+    if (o.kind === 'HTTPRoute' && DEMO_SKIPPED_ROUTES.has(o.metadata?.name)) continue;
+    const targets = o.spec?.targetRefs ?? [];
+    if (targets.length > 0 && targets.every((t) => t.kind === 'HTTPRoute' && DEMO_SKIPPED_ROUTES.has(t.name))) continue;
     if (o.kind === 'HTTPRoute') {
       for (const rule of o.spec?.rules ?? []) {
         for (const ref of rule.backendRefs ?? []) if (BUNDLE_SERVICES.has(ref.name)) ref.namespace = 'purchase';
