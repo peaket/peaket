@@ -148,6 +148,50 @@ async function routeApprovalsApi(page) {
   return () => page.unroute('**/v1/ops/**', handler);
 }
 
+/**
+ * CIFIXWEB ①-2(계획 3절 A-2): 팬 조회 실제 화면(/customers/{accountId}, ConnectedPage)이 계정 상세('계정 요약' 위젯)를 그리도록 그 단계에서만
+ * 거는 대역. `GET /v1/ops/fans/{accountId}`는 생성 모델 OpsFanDetail 모양 고정 자료, 탭 목록(주문·티켓·양도·대기 참여·문의·건)은 빈 쪽
+ * (OpsFan*Page: items 빈 배열, nextCursor null)이다. 그 밖의 요청(세션 등)은 beforeEach의 stubOpsApi로 넘긴다(route.fallback)
+ */
+const FAN_ACCOUNT_ID = '3a9e5c71-8d24-4b6f-a0c3-5e7f9b1d2a04';
+const FAN_NICKNAME = '하늘별';
+async function routeFanApi(page) {
+  const cors = {
+    'access-control-allow-origin': BASE.console,
+    'access-control-allow-credentials': 'true',
+    'access-control-allow-methods': 'GET, PATCH, POST, OPTIONS',
+    'access-control-allow-headers': 'accept, content-type, if-match, idempotency-key, x-reauth-token',
+  };
+  const base = `/v1/ops/fans/${FAN_ACCOUNT_ID}`;
+  const handler = (route) => {
+    const req = route.request();
+    const p = new URL(req.url()).pathname;
+    if (p !== base && !p.startsWith(`${base}/`)) return route.fallback();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const json = (body) => route.fulfill({ status: 200, contentType: 'application/json; charset=utf-8', headers: { ...cors, 'cache-control': 'no-store' }, body: JSON.stringify(body) });
+    if (req.method() === 'GET' && p === base) {
+      return json({
+        accountId: FAN_ACCOUNT_ID,
+        memberCode: 'PK7-42Q9',
+        nickname: FAN_NICKNAME,
+        status: 'ACTIVE',
+        nameMasked: '김*별',
+        phoneMasked: '010-****-5678',
+        emailMasked: 'ha***@example.com',
+        identityVerifiedAt: '2026-11-02T03:00:00.000Z',
+        loginProviders: ['KAKAO'],
+        mergeHistory: [],
+        bookingRestriction: null,
+        selfRequestCaseIds: [],
+      });
+    }
+    if (req.method() === 'GET' && /^\/(orders|tickets|transfers|queue-entries|cases)$/.test(p.slice(base.length))) return json({ items: [], nextCursor: null });
+    return route.fallback();
+  };
+  await page.route('**/v1/ops/**', handler);
+  return () => page.unroute('**/v1/ops/**', handler);
+}
+
 // 화면 열기(탭 저장소 값, 좌석 화면의 응답 대역과 좌석맵 예외 상자 확인)는 open.mjs가 한다(BAT-171 시험 이의 1: 좌석 화면이 '불러오지 못함'에 머물렀다)
 
 /** 글자를 바로 담은 상자의 방향별 overflow·크기와 조작 요소 수(예외 상자 밖) */
@@ -336,16 +380,22 @@ test('FE-T31 화면 목록 320: 소비자 웹·파트너·관제마다 한 화�
  * GAT-340(F-05-8) CS 화면 넷: 태블릿 768에서 2열이고 문서 가로 스크롤이 없다(휴대폰 1열은 320 시험이 본다).
  * CIFIXWEB ①: 승인 업무(/cs/approvals)는 실제 화면(ConnectedPage)이 요청 카드 셋을 그리게 대역을 걸고, 카드가 그 2열 상자의 칸이며
  * 실제로 두 열(서로 다른 왼쪽 끝 둘)에 나뉘고 앞 두 장이 한 줄에 나란한지 본다(빈 상자나 1열 목록은 실패, d5 §7.7 SCR-046, OD-01 H-6)
+ * CIFIXWEB ①-2: 팬 조회는 계정 없는 찾기 화면(2열로 나눌 것이 없다) 대신 계정 상세(/customers/{accountId})를 대역과 함께 열고,
+ * '계정 요약' 위젯의 요약 항목이 2열 상자 안에서 두 열에 나뉘는지 본다(GAT-340, docs/review/plans/F-05-8.md SCR-066 태블릿 행)
  */
-test('FE-T31 console CS 768: CS 처리함·승인 업무·회차 취소 판정·팬 조회가 2열이고 문서 가로 스크롤 0, 승인 업무 요청 카드는 두 열에 나뉜다(CIFIXWEB ①)', async ({ page }) => {
-  const paths = ['/cs/inbox', '/cs/approvals', '/cancellations/0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e02', '/customers'];
+test('FE-T31 console CS 768: CS 처리함·승인 업무·회차 취소 판정·팬 조회가 2열이고 문서 가로 스크롤 0, 승인 업무 요청 카드와 팬 계정 요약은 두 열에 나뉜다(CIFIXWEB ①·①-2)', async ({ page }) => {
+  const customers = `/customers/${FAN_ACCOUNT_ID}`;
+  const paths = ['/cs/inbox', '/cs/approvals', '/cancellations/0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e02', customers];
   for (const path of paths) {
     const approvals = path === '/cs/approvals';
-    const unroute = approvals ? await routeApprovalsApi(page) : null;
+    const fan = path === customers;
+    const unroute = approvals ? await routeApprovalsApi(page) : fan ? await routeFanApi(page) : null;
     const finalPath = await open(page, { app: 'console', locale: 'ko', path });
     expect(finalPath, `${path} 도착 경로`).toBe(path);
     // 요청 카드(승인 ID 링크를 담은 목록 칸)가 다 그려진 뒤에 잰다
     if (approvals) for (const id of APPROVAL_IDS) await expect(page.getByRole('link', { name: id, exact: true }), `${path} 요청 카드 ${id}가 그려지지 않았다(빈 결과)`).toBeVisible();
+    // CIFIXWEB ①-2: '계정 요약' 위젯에 대역의 닉네임이 그려진 뒤에 잰다(찾기 칸만 있는 화면은 빈 결과)
+    if (fan) await expect(page.getByRole('region', { name: '계정 요약' }).getByText(FAN_NICKNAME, { exact: true }), `${path} 계정 요약의 닉네임이 그려지지 않았다(빈 결과)`).toBeVisible();
     const text = await measureText(page);
     expect(hasPageOverflow(text), `${path} 문서 가로 스크롤 ${text.scrollWidth} > ${text.clientWidth}`).toBe(false);
     const cols = await page.evaluate(() => {
@@ -360,6 +410,45 @@ test('FE-T31 console CS 768: CS 처리함·승인 업무·회차 취소 판정·
     });
     expect(cols, `${path} 2열 상자가 보이지 않는다`).not.toBeNull();
     expect(cols.tracks, `${path} 열 수: ${cols.value}`).toBe(2);
+    if (fan) {
+      // CIFIXWEB ①-2(계획 3절 A-2, GAT-340 SCR-066 태블릿 '계정 요약 2열'): 2열 상자는 '계정 요약' 위젯(h-acct) 안에 있어야 하고(다른 위젯의 상자로
+      // 통과하지 않는다), 요약 항목(dt를 담은 칸)이 모두 그 상자의 칸이며 왼쪽 끝 둘로 나뉘고, 앞 두 항목이 한 줄에 나란하다
+      const summary = await page.evaluate(() => {
+        const shown = (el) => {
+          const r = el.getBoundingClientRect();
+          const cs = getComputedStyle(el);
+          return r.width > 0 && r.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden';
+        };
+        const section = document.querySelector('section[aria-labelledby="h-acct"]');
+        if (!section) return { section: false };
+        const box = [...section.querySelectorAll('[data-cs-two-col]')].find(shown) ?? null;
+        const dts = [...section.querySelectorAll('dt')];
+        if (!box) return { section: true, box: false, dts: dts.length };
+        const cells = [...box.children].filter((c) => c.querySelector('dt'));
+        return {
+          section: true,
+          box: true,
+          tracks: getComputedStyle(box).gridTemplateColumns.split(' ').filter(Boolean).length,
+          dts: dts.length,
+          dtsOutside: dts.filter((dt) => !cells.some((c) => c.contains(dt))).map((dt) => (dt.textContent ?? '').trim()),
+          cells: cells.map((c) => {
+            const r = c.getBoundingClientRect();
+            return { label: (c.querySelector('dt')?.textContent ?? '').trim(), left: Math.round(r.left), top: Math.round(r.top) };
+          }),
+        };
+      });
+      expect(summary.section, `${path} '계정 요약' 위젯(h-acct)이 없다(빈 결과)`).toBe(true);
+      expect(summary.box, `${path} '계정 요약' 위젯 안에 보이는 2열 상자가 없다(항목 ${summary.dts}개)`).toBe(true);
+      expect(summary.tracks, `${path} '계정 요약' 2열 상자의 열 수`).toBe(2);
+      expect(summary.cells.length, `${path} '계정 요약' 항목이 없다(빈 결과)`).toBeGreaterThan(2);
+      expect(summary.dtsOutside, `${path} 2열 상자 밖의 요약 항목`).toEqual([]);
+      const lefts = [...new Set(summary.cells.map((c) => c.left))];
+      expect(lefts.length, `${path} 요약 항목의 열(왼쪽 끝) 수: ${JSON.stringify(summary.cells)}`).toBe(2);
+      expect(summary.cells[0].top, `${path} 앞 두 요약 항목이 한 줄에 나란하지 않다: ${JSON.stringify(summary.cells)}`).toBe(summary.cells[1].top);
+      expect(summary.cells[0].left, `${path} 첫 요약 항목이 왼쪽 열이 아니다: ${JSON.stringify(summary.cells)}`).toBeLessThan(summary.cells[1].left);
+      await unroute();
+      continue;
+    }
     if (!approvals) continue;
 
     // 카드마다: 보이는 2열 상자의 바로 아래 칸인지, 그 칸의 왼쪽·위 끝(뷰포트 좌표, 반올림)
