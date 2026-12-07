@@ -140,6 +140,15 @@ test('V-T47 ① 원천(§3.1 표·CODEOWNERS)을 읽지 못하면 2이고 통과
   assert.equal(cli('--bogus').status, 2);
 });
 
+/** 행 제목이 title인 행의 패널(그 행 뒤부터 다음 행 앞까지). 행이 없으면 빈 배열 */
+function rowPanels(d, title) {
+  const start = d.panels.findIndex((p) => p.type === 'row' && p.title === title);
+  if (start < 0) return [];
+  const rest = d.panels.slice(start + 1);
+  const end = rest.findIndex((p) => p.type === 'row');
+  return end < 0 ? rest : rest.slice(0, end);
+}
+
 /** 온세일 공용 대시보드: '온세일 공용' 폴더, 첫 행 네 신호, 서비스 고르기, 주석 셋 */
 function checkOnsale(root) {
   const onsale = files(root).filter((f) => JSON.parse(readIn(root, `${DASH}/${f}`)).uid === 'peaket-onsale');
@@ -153,7 +162,9 @@ function checkOnsale(root) {
   const service = d.templating.list.find((v) => v.name === 'service');
   assert.equal(service.multi, true);
   for (const s of SERVICE_MAP) assert.ok(service.options.some((o) => o.value === s), s);
-  for (const p of d.panels.filter((x) => x.type === 'timeseries')) for (const t of p.targets) assert.match(t.expr, /(service|app)=~"\$service"/, p.title);
+  // 서비스 고르기는 서비스 신호 패널에만 건다. '퍼널' 행(OPS-140-S4-A2)은 회차별 비율이라 서비스와 무관하다
+  const funnel = new Set(rowPanels(d, '퍼널'));
+  for (const p of d.panels.filter((x) => x.type === 'timeseries' && !funnel.has(x))) for (const t of p.targets) assert.match(t.expr, /(service|app)=~"\$service"/, p.title);
   // 주석 셋: 배포·장애 주입·운영 사건 줄(ops_event). 모두 Loki(uid loki)에서 읽고 켜져 있다
   const ann = d.annotations.list;
   assert.equal(ann.length, 3, JSON.stringify(ann.map((x) => x.name)));
@@ -205,4 +216,47 @@ test('V-T47 ③ 서비스 대시보드는 CODEOWNERS 주인 팀 폴더에 있고
   const two = fixture();
   writeIn(two, '.github/CODEOWNERS', readIn(two, '.github/CODEOWNERS').replace(/^(\/services\/queue-svc\/\s+)@peaket\/queue$/m, '$1@peaket/queue @peaket/purchase'));
   assert.equal(cli('--check', '--root', two).status, 2);
+});
+
+// OPS-140-S4-A2 온세일 공용 대시보드의 '퍼널' 행(F-01-11-s4 계획 docs/review/plans/F-01-11-s4.md §3.6·§5.2).
+// 정본: docs/observability.md §8 지표 출처 표(퍼널 다섯 단계 카운터 funnel_stage_total은 클러스터 Prometheus, 판매 중 위젯과 경보가 같은 값),
+// §5 '처리량 급감 신호'(5분 창의 다음 단계 ÷ 앞 단계, 기준선 funnel_baseline_ratio의 절반).
+// 질의 글은 공백을 지우고 견준다(줄바꿈·띄어쓰기는 생성기 몫).
+const squashExpr = (s) => String(s).replace(/\s+/g, '');
+/** [패널 제목, 앞 단계, 뒤 단계, 전이] */
+const FUNNEL_PANELS = [
+  ['입장 → 첫 홀드 비율', 'admitted', 'first_hold', 'admitted_to_first_hold'],
+  ['첫 홀드 → 결제 접수 비율', 'first_hold', 'payment_accepted', 'first_hold_to_payment_accepted'],
+];
+
+function checkFunnelRow(root) {
+  const rel = files(root).find((f) => JSON.parse(readIn(root, `${DASH}/${f}`)).uid === 'peaket-onsale');
+  assert.ok(rel, '온세일 공용 대시보드가 없다');
+  const d = JSON.parse(readIn(root, `${DASH}/${rel}`));
+  assert.equal(d.panels.filter((p) => p.type === 'row' && p.title === '퍼널').length, 1, "행 '퍼널'이 하나가 아니다");
+  // 네 신호 행은 그대로 첫 행이다
+  assert.deepEqual(firstRowTitles(d), FOUR_SIGNALS);
+  const panels = rowPanels(d, '퍼널');
+  assert.deepEqual(panels.map((p) => [p.type, p.title]), FUNNEL_PANELS.map(([t]) => ['timeseries', t]), '퍼널 행의 패널');
+  for (const [title, a, b, transition] of FUNNEL_PANELS) {
+    const p = panels.find((x) => x.title === title);
+    const exprs = p.targets.map((t) => squashExpr(t.expr));
+    assert.equal(exprs.length, 2, `${title}: 질의 둘(비율, 기준선의 절반)`);
+    const ratio = exprs.find((e) => e.includes('funnel_stage_total'));
+    assert.ok(ratio, `${title}: funnel_stage_total 비율 질의가 없다`);
+    for (const piece of [`sumby(event_id)(rate(funnel_stage_total{stage="${b}"}[5m]))`, `/sumby(event_id)(rate(funnel_stage_total{stage="${a}"}[5m]))`]) {
+      assert.ok(ratio.includes(piece), `${title}: 비율 질의에 '${piece}'가 없다: ${ratio}`);
+    }
+    const half = exprs.find((e) => e.includes('funnel_baseline_ratio'));
+    assert.ok(half, `${title}: 기준선 질의가 없다`);
+    assert.ok(half.includes(`0.5*maxby(event_id)(funnel_baseline_ratio{transition="${transition}"})`), `${title}: 기준선의 절반 질의가 아니다: ${half}`);
+  }
+  return rel;
+}
+
+test("OPS-140-S4-A2 온세일 공용 대시보드에 '퍼널' 행과 비율·기준선 절반 패널 둘이 있고 커밋된 파일이 생성기 결과와 같다", () => {
+  checkFunnelRow(generated());
+  checkFunnelRow(REPO);
+  const r = cli('--check');
+  assert.equal(r.status, 0, r.out);
 });

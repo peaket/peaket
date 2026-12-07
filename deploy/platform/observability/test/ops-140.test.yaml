@@ -1,0 +1,489 @@
+# 처리량 급감·자원 누수 경보(OPS-140, F-01-11-s4)의 합성 시계열 시험(시험 V-T11 ①, OPS-140-S4-F1~F6·L1~L4).
+# 정본: docs/observability.md §5 '처리량 급감 신호'·'자원 누수 의심 신호'(480~486행), docs/verification.md V-T11·§2.7, ADR-0070.
+# 계획: docs/review/plans/F-01-11-s4.md §4(규칙 식)·§5.1(사례). 단언 값(분당 100건, 기준선의 절반, 기본값 0.8, 30분 창,
+# 지난주 분당 20건, 6시간 추세·24시간 앞, 1시간 지속)은 정본에서, for 값(온세일 1m·평시 5m)은 계획 [가정]에서 온다.
+# 입력 간격 15초, 평가 30초(§4, alert-check 간격 규칙 ③). 경보는 ALERTS 시계열로 보고, 주석·이름·라벨은 tools/ci/alert-rules.test.mjs(OPS-140-S4-A1)가 본다.
+# 경계값: 분당 건수는 15초 증가로 고른다(분당 100건 = 15초에 25, 101건 = 25.25, 20건 = 5, 10건 = 2.5). 모두 이진 소수로 정확한 값이다.
+# rate()는 창이 시작 시각(카운터 0)에 걸치면 값을 덜 내므로, 판정은 창이 입력 안에 다 든 뒤의 시각에 한다.
+# 실행: node --test deploy/platform/observability/test/ops-140.test.mjs(시험 ID별), 전체는 node tools/ci/prom-rules.mjs test.
+rule_files:
+  - deploy/platform/observability/alerts/ops-140.yaml
+evaluation_interval: 30s
+tests:
+  # V-T11 ① 첫 홀드 성공 → 결제 접수. 기준선 게이지 0.7(기본값 0.8과 다르게). 10분까지 비율이 기준선과 같다가 10분에 떨어진다.
+  # 회차 넷: v1 101건·기준선의 49%(0.343), v2 101건·51%(0.357), v3 100건·49%, v4 100건·51%.
+  # 5분 창이 떨어진 뒤로 다 차는 15분에 v1만 0.35 아래가 되어 대기(pending), 1분 뒤 16분에 발생(firing)한다.
+  - name: 'V-T11 ① 첫 홀드 → 결제 접수 비율이 기준선의 49%이고 첫 홀드가 분당 101건인 회차만 1분 지속 뒤 SEV2 flow로 울린다'
+    interval: 15s
+    input_series:
+      - series: 'funnel_baseline_ratio{event_id="v1",transition="first_hold_to_payment_accepted"}'
+        values: '0.7x80'
+      - series: 'funnel_baseline_ratio{event_id="v2",transition="first_hold_to_payment_accepted"}'
+        values: '0.7x80'
+      - series: 'funnel_baseline_ratio{event_id="v3",transition="first_hold_to_payment_accepted"}'
+        values: '0.7x80'
+      - series: 'funnel_baseline_ratio{event_id="v4",transition="first_hold_to_payment_accepted"}'
+        values: '0.7x80'
+      # 분당 101건(15초에 25.25)
+      - series: 'funnel_stage_total{event_id="v1",stage="first_hold"}'
+        values: '0+25.25x80'
+      - series: 'funnel_stage_total{event_id="v2",stage="first_hold"}'
+        values: '0+25.25x80'
+      # 분당 100건(15초에 25): '100건 넘게'가 아니다
+      - series: 'funnel_stage_total{event_id="v3",stage="first_hold"}'
+        values: '0+25x80'
+      - series: 'funnel_stage_total{event_id="v4",stage="first_hold"}'
+        values: '0+25x80'
+      # 10분까지 0.7(25.25 × 0.7 = 17.675), 뒤로 0.343(8.66075)·0.357(9.01425)
+      - series: 'funnel_stage_total{event_id="v1",stage="payment_accepted"}'
+        values: '0+17.675x40 715.66075+8.66075x39'
+      - series: 'funnel_stage_total{event_id="v2",stage="payment_accepted"}'
+        values: '0+17.675x40 716.01425+9.01425x39'
+      # 10분까지 0.7(25 × 0.7 = 17.5), 뒤로 0.343(8.575)·0.357(8.925)
+      - series: 'funnel_stage_total{event_id="v3",stage="payment_accepted"}'
+        values: '0+17.5x40 708.575+8.575x39'
+      - series: 'funnel_stage_total{event_id="v4",stage="payment_accepted"}'
+        values: '0+17.5x40 708.925+8.925x39'
+    promql_expr_test:
+      # 14분 30초: 창에 떨어지기 전 구간이 남아 v1도 0.35 위다. 어느 처리량 급감 경보도 대기조차 없다
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 14m30s
+        exp_samples: []
+      # 15분 30초: v1만 대기(for 1m 전), 발생은 없다
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 15m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="throughput_drop_payment_accept",alertstate="pending",event_id="v1",journey="payment_accept",kind="flow",severity="sev2"}'
+            value: 1
+      # 16분 30초: v1만 발생. v2(51%)·v3(100건)·v4는 대기도 없다
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 16m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="throughput_drop_payment_accept",alertstate="firing",event_id="v1",journey="payment_accept",kind="flow",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 20m
+        exp_samples:
+          - labels: 'ALERTS{alertname="throughput_drop_payment_accept",alertstate="firing",event_id="v1",journey="payment_accept",kind="flow",severity="sev2"}'
+            value: 1
+
+  # OPS-140-S4-F1 입장 → 첫 홀드 성공. V-T11 ①과 같은 넷을 admitted·first_hold·admitted_to_first_hold로.
+  # 첫 홀드가 분당 35건 안팎이라 결제 쪽 규칙(앞 단계 100건 넘게)은 조용하다.
+  - name: 'OPS-140-S4-F1 입장 → 첫 홀드 비율이 기준선의 49%이고 입장이 분당 101건인 회차만 journey hold로 울린다'
+    interval: 15s
+    input_series:
+      - series: 'funnel_baseline_ratio{event_id="h1",transition="admitted_to_first_hold"}'
+        values: '0.7x80'
+      - series: 'funnel_baseline_ratio{event_id="h2",transition="admitted_to_first_hold"}'
+        values: '0.7x80'
+      - series: 'funnel_baseline_ratio{event_id="h3",transition="admitted_to_first_hold"}'
+        values: '0.7x80'
+      - series: 'funnel_baseline_ratio{event_id="h4",transition="admitted_to_first_hold"}'
+        values: '0.7x80'
+      - series: 'funnel_stage_total{event_id="h1",stage="admitted"}'
+        values: '0+25.25x80'
+      - series: 'funnel_stage_total{event_id="h2",stage="admitted"}'
+        values: '0+25.25x80'
+      - series: 'funnel_stage_total{event_id="h3",stage="admitted"}'
+        values: '0+25x80'
+      - series: 'funnel_stage_total{event_id="h4",stage="admitted"}'
+        values: '0+25x80'
+      - series: 'funnel_stage_total{event_id="h1",stage="first_hold"}'
+        values: '0+17.675x40 715.66075+8.66075x39'
+      - series: 'funnel_stage_total{event_id="h2",stage="first_hold"}'
+        values: '0+17.675x40 716.01425+9.01425x39'
+      - series: 'funnel_stage_total{event_id="h3",stage="first_hold"}'
+        values: '0+17.5x40 708.575+8.575x39'
+      - series: 'funnel_stage_total{event_id="h4",stage="first_hold"}'
+        values: '0+17.5x40 708.925+8.925x39'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 14m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 15m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="throughput_drop_hold",alertstate="pending",event_id="h1",journey="hold",kind="flow",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 20m
+        exp_samples:
+          - labels: 'ALERTS{alertname="throughput_drop_hold",alertstate="firing",event_id="h1",journey="hold",kind="flow",severity="sev2"}'
+            value: 1
+
+  # OPS-140-S4-F2 기준선 게이지가 없으면 기본값 0.8(절반 0.4), 있으면 게이지가 앞선다.
+  # 첫 홀드는 모두 분당 120건(15초에 30). (a) 게이지 없음: a1 0.39(11.7)·a2 0.41(12.3). (b) 게이지 0.6(절반 0.3): b1 0.29(8.7)·b2 0.31(9.3)·b3 0.39(11.7).
+  - name: 'OPS-140-S4-F2 기준선 게이지가 없으면 0.8의 절반 0.4가, 있으면 게이지 0.6의 절반 0.3이 경계다'
+    interval: 15s
+    input_series:
+      - series: 'funnel_baseline_ratio{event_id="b1",transition="first_hold_to_payment_accepted"}'
+        values: '0.6x60'
+      - series: 'funnel_baseline_ratio{event_id="b2",transition="first_hold_to_payment_accepted"}'
+        values: '0.6x60'
+      - series: 'funnel_baseline_ratio{event_id="b3",transition="first_hold_to_payment_accepted"}'
+        values: '0.6x60'
+      # 다른 전이의 게이지는 결제 쪽 기준선이 아니다(a1에 입장 → 첫 홀드 게이지 0.2만 있다)
+      - series: 'funnel_baseline_ratio{event_id="a1",transition="admitted_to_first_hold"}'
+        values: '0.2x60'
+      - series: 'funnel_stage_total{event_id="a1",stage="first_hold"}'
+        values: '0+30x60'
+      - series: 'funnel_stage_total{event_id="a2",stage="first_hold"}'
+        values: '0+30x60'
+      - series: 'funnel_stage_total{event_id="b1",stage="first_hold"}'
+        values: '0+30x60'
+      - series: 'funnel_stage_total{event_id="b2",stage="first_hold"}'
+        values: '0+30x60'
+      - series: 'funnel_stage_total{event_id="b3",stage="first_hold"}'
+        values: '0+30x60'
+      - series: 'funnel_stage_total{event_id="a1",stage="payment_accepted"}'
+        values: '0+11.7x60'
+      - series: 'funnel_stage_total{event_id="a2",stage="payment_accepted"}'
+        values: '0+12.3x60'
+      - series: 'funnel_stage_total{event_id="b1",stage="payment_accepted"}'
+        values: '0+8.7x60'
+      - series: 'funnel_stage_total{event_id="b2",stage="payment_accepted"}'
+        values: '0+9.3x60'
+      - series: 'funnel_stage_total{event_id="b3",stage="payment_accepted"}'
+        values: '0+11.7x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="throughput_drop_payment_accept",alertstate="firing",event_id="a1",journey="payment_accept",kind="flow",severity="sev2"}'
+            value: 1
+          - labels: 'ALERTS{alertname="throughput_drop_payment_accept",alertstate="firing",event_id="b1",journey="payment_accept",kind="flow",severity="sev2"}'
+            value: 1
+
+  # OPS-140-S4-F3 결제 접수 시계열이 아예 없다(결제사 SDK가 처음부터 안 뜸, G-25). 게이지도 없어 기본값 0.8.
+  # x는 첫 홀드 분당 101건, y는 100건. 5분 창이 입력 안에 다 차는 5분부터 x만 참이 되어 대기, 1분 뒤 발생한다.
+  - name: 'OPS-140-S4-F3 결제 접수 시계열이 없어도 첫 홀드가 분당 101건이면 1분 지속 뒤 울리고 100건이면 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'funnel_stage_total{event_id="x",stage="first_hold"}'
+        values: '0+25.25x40'
+      - series: 'funnel_stage_total{event_id="y",stage="first_hold"}'
+        values: '0+25x40'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 4m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 5m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="throughput_drop_payment_accept",alertstate="pending",event_id="x",journey="payment_accept",kind="flow",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 6m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="throughput_drop_payment_accept",alertstate="firing",event_id="x",journey="payment_accept",kind="flow",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="throughput_drop_payment_accept",alertstate="firing",event_id="x",journey="payment_accept",kind="flow",severity="sev2"}'
+            value: 1
+
+  # OPS-140-S4-F4 같은 회차에 기준선 시계열 둘(ops-svc 복제 둘)과 purchase-svc 파드 둘(각 분당 50.5건 = 15초에 12.625, 합 101건).
+  # 결제 접수는 파드마다 첫 홀드의 0.2(2.525). 파드 하나만 보면 100건 아래라 울리지 않는다. 합쳐 본 한 경보가 pod 라벨 없이 운다.
+  # r2는 같은 꼴에 비율 0.5(6.3125): 기준선을 복제끼리 더하면(1.4의 절반 0.7) 울리고, 하나로 보면(0.7의 절반 0.35) 울리지 않는다.
+  - name: 'OPS-140-S4-F4 복제 둘의 기준선과 파드 둘의 카운터를 합쳐 평가 오류 없이 회차 하나에 경보 하나가 운다'
+    interval: 15s
+    input_series:
+      - series: 'funnel_baseline_ratio{event_id="r2",transition="first_hold_to_payment_accepted",pod="ops-svc-1"}'
+        values: '0.7x60'
+      - series: 'funnel_baseline_ratio{event_id="r2",transition="first_hold_to_payment_accepted",pod="ops-svc-2"}'
+        values: '0.7x60'
+      - series: 'funnel_stage_total{event_id="r2",stage="first_hold",pod="purchase-svc-1"}'
+        values: '0+12.625x60'
+      - series: 'funnel_stage_total{event_id="r2",stage="first_hold",pod="purchase-svc-2"}'
+        values: '0+12.625x60'
+      - series: 'funnel_stage_total{event_id="r2",stage="payment_accepted",pod="purchase-svc-1"}'
+        values: '0+6.3125x60'
+      - series: 'funnel_stage_total{event_id="r2",stage="payment_accepted",pod="purchase-svc-2"}'
+        values: '0+6.3125x60'
+      - series: 'funnel_baseline_ratio{event_id="r1",transition="first_hold_to_payment_accepted",pod="ops-svc-1"}'
+        values: '0.7x60'
+      - series: 'funnel_baseline_ratio{event_id="r1",transition="first_hold_to_payment_accepted",pod="ops-svc-2"}'
+        values: '0.7x60'
+      - series: 'funnel_stage_total{event_id="r1",stage="first_hold",pod="purchase-svc-1"}'
+        values: '0+12.625x60'
+      - series: 'funnel_stage_total{event_id="r1",stage="first_hold",pod="purchase-svc-2"}'
+        values: '0+12.625x60'
+      - series: 'funnel_stage_total{event_id="r1",stage="payment_accepted",pod="purchase-svc-1"}'
+        values: '0+2.525x60'
+      - series: 'funnel_stage_total{event_id="r1",stage="payment_accepted",pod="purchase-svc-2"}'
+        values: '0+2.525x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="throughput_drop_payment_accept",alertstate="firing",event_id="r1",journey="payment_accept",kind="flow",severity="sev2"}'
+            value: 1
+
+  # OPS-140-S4-F5 평시 로그인. 원천 identity_session_created_total(계획 §4.1 [가정]). 평시 규칙은 회차 없이 전체 합이라 사례마다 묶음을 따로 둔다.
+  # 시각 D = 1w1h(15초 칸 40560번째)에 처리량이 바뀐다. 지난주 같은 시각(1시간 안팎)의 30분 창은 입력 안에 다 든다.
+  # (a) 지난주 분당 20건(15초에 5), D 뒤 9.9건(2.475): 지금 창이 거의 다 바뀐 D+29m30s부터 참이라 대기, 5분 뒤 D+34m30s에 발생한다.
+  - name: 'OPS-140-S4-F5 (a) 지난주 분당 20건·지금 9.9건이면 5분 지속 뒤 평시 로그인 SEV2가 운다'
+    interval: 15s
+    input_series:
+      - series: 'identity_session_created_total{pod="identity-svc-1"}'
+        values: '0+5x40560 202802.475+2.475x199'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 1w1h20m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="throughput_drop_offpeak_login",alertstate="firing"}'
+        eval_time: 1w1h34m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 1w1h35m
+        exp_samples:
+          - labels: 'ALERTS{alertname="throughput_drop_offpeak_login",alertstate="firing",kind="flow",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 1w1h40m
+        exp_samples:
+          - labels: 'ALERTS{alertname="throughput_drop_offpeak_login",alertstate="firing",kind="flow",severity="sev2"}'
+            value: 1
+
+  # (b) 지금 분당 10건(2.5) = 정확히 절반. '절반 아래'가 아니다
+  - name: 'OPS-140-S4-F5 (b) 지금이 지난주의 정확히 절반이면 대기도 없다'
+    interval: 15s
+    input_series:
+      - series: 'identity_session_created_total{pod="identity-svc-1"}'
+        values: '0+5x40560 202802.5+2.5x199'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 1w1h31m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 1w1h40m
+        exp_samples: []
+
+  # (c) 지난주 분당 19.9건(4.975), 지금 9건(2.25): 절반 아래지만 지난주가 20건에 못 미친다
+  - name: 'OPS-140-S4-F5 (c) 지난주가 분당 19.9건이면 지금 9건이어도 대기도 없다'
+    interval: 15s
+    input_series:
+      - series: 'identity_session_created_total{pod="identity-svc-1"}'
+        values: '0+4.975x40560 201788.25+2.25x199'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 1w1h31m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 1w1h40m
+        exp_samples: []
+
+  # (d) (a)인데 지금 온세일 윈도우다(D-40분부터 admission_target이 있다)
+  - name: 'OPS-140-S4-F5 (d) 지금 30분 안에 admission_target이 있으면 판정하지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'identity_session_created_total{pod="identity-svc-1"}'
+        values: '0+5x40560 202802.475+2.475x199'
+      - series: 'admission_target{event_id="d1"}'
+        values: '_x40400 500x360'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 1w1h31m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 1w1h40m
+        exp_samples: []
+
+  # (e) (a)인데 지난주 같은 때가 온세일 윈도우였다(20분~1시간 50분에만 admission_target이 있다)
+  - name: 'OPS-140-S4-F5 (e) 지난주 같은 시각 30분 안에 admission_target이 있었으면 판정하지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'identity_session_created_total{pod="identity-svc-1"}'
+        values: '0+5x40560 202802.475+2.475x199'
+      - series: 'admission_target{event_id="e1"}'
+        values: '_x80 500x360'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 1w1h31m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 1w1h40m
+        exp_samples: []
+
+  # (f) 지난주 분당 20건, D 뒤로 시계열이 아예 없다(서비스가 멈춤). 지금 값을 0으로 본다
+  - name: 'OPS-140-S4-F5 (f) 지난주 분당 20건이고 지금 시계열이 없으면 평시 로그인 SEV2가 운다'
+    interval: 15s
+    input_series:
+      - series: 'identity_session_created_total{pod="identity-svc-1"}'
+        values: '0+5x40560'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 1w1h10m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 1w1h40m
+        exp_samples:
+          - labels: 'ALERTS{alertname="throughput_drop_offpeak_login",alertstate="firing",kind="flow",severity="sev2"}'
+            value: 1
+
+  # OPS-140-S4-F6 평시 주문 접수. 원천 funnel_stage_total{stage="payment_accepted"}(계획 §4.1 [가정]).
+  # 같은 회차의 첫 홀드(분당 50건, 15초에 12.5)는 그대로라 단계를 고르지 않은 식이면 떨어짐이 가려진다. 온세일 규칙은 앞 단계 100건 아래라 조용하다.
+  - name: 'OPS-140-S4-F6 (a) 결제 접수가 지난주 분당 20건·지금 9.9건이면 평시 주문 SEV2만 운다'
+    interval: 15s
+    input_series:
+      - series: 'funnel_stage_total{event_id="o1",stage="payment_accepted"}'
+        values: '0+5x40560 202802.475+2.475x199'
+      - series: 'funnel_stage_total{event_id="o1",stage="first_hold"}'
+        values: '0+12.5x40760'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 1w1h20m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 1w1h40m
+        exp_samples:
+          - labels: 'ALERTS{alertname="throughput_drop_offpeak_order",alertstate="firing",kind="flow",severity="sev2"}'
+            value: 1
+
+  - name: 'OPS-140-S4-F6 (c) 결제 접수가 지난주 분당 19.9건이면 지금 9건이어도 평시 주문 경보는 대기도 없다'
+    interval: 15s
+    input_series:
+      - series: 'funnel_stage_total{event_id="o1",stage="payment_accepted"}'
+        values: '0+4.975x40560 201788.25+2.25x199'
+      - series: 'funnel_stage_total{event_id="o1",stage="first_hold"}'
+        values: '0+12.5x40760'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 1w1h31m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"throughput_drop_.*"}'
+        eval_time: 1w1h40m
+        exp_samples: []
+
+  # OPS-140-S4-L1 메모리. 한도 1e9바이트, 기울기 초당 1,000바이트(15초에 15,000). 시각 0은 시험 시작이다.
+  # (a) m-a: 0초에 한도까지 23.5시간(마지막 판정 1h0m30s에 22.5시간). 30초부터 참이라 대기, 1시간 뒤 1h0m30s에 발생.
+  # (b) m-b: 마지막 판정 1h0m30s에 한도까지 25시간(0초에 26시간 30초). 24시간 앞 예측이 한도에 못 미친다.
+  # (c) m-c: (a)의 값과 기울기인데 시작 시각이 -14370초(마지막 판정에 산 지 5시간). (d) m-d: (a)인데 한도 시계열이 없다.
+  # (a)·(b)·(d)는 7시간 전(-25200초)에 시작했다.
+  - name: 'OPS-140-S4-L1 메모리가 24시간 안에 한도에 닿을 추세인 6시간 넘게 산 컨테이너만 1시간 지속 뒤 SEV3 hygiene이다'
+    interval: 15s
+    input_series:
+      - series: 'container_memory_working_set_bytes{namespace="peaket",pod="m-a",container="app",image="app:1"}'
+        values: '915400000+15000x242'
+      - series: 'container_memory_working_set_bytes{namespace="peaket",pod="m-b",container="app",image="app:1"}'
+        values: '906370000+15000x242'
+      - series: 'container_memory_working_set_bytes{namespace="peaket",pod="m-c",container="app",image="app:1"}'
+        values: '915400000+15000x242'
+      - series: 'container_memory_working_set_bytes{namespace="peaket",pod="m-d",container="app",image="app:1"}'
+        values: '915400000+15000x242'
+      - series: 'kube_pod_container_resource_limits{namespace="peaket",pod="m-a",container="app",node="n1",resource="memory",unit="byte"}'
+        values: '1000000000x242'
+      - series: 'kube_pod_container_resource_limits{namespace="peaket",pod="m-b",container="app",node="n1",resource="memory",unit="byte"}'
+        values: '1000000000x242'
+      - series: 'kube_pod_container_resource_limits{namespace="peaket",pod="m-c",container="app",node="n1",resource="memory",unit="byte"}'
+        values: '1000000000x242'
+      # 한도가 CPU뿐인 컨테이너(m-d)는 메모리 한도 비교에 들지 않는다
+      - series: 'kube_pod_container_resource_limits{namespace="peaket",pod="m-d",container="app",node="n1",resource="cpu",unit="core"}'
+        values: '1x242'
+      - series: 'container_start_time_seconds{namespace="peaket",pod="m-a",container="app",image="app:1"}'
+        values: '-25200x242'
+      - series: 'container_start_time_seconds{namespace="peaket",pod="m-b",container="app",image="app:1"}'
+        values: '-25200x242'
+      - series: 'container_start_time_seconds{namespace="peaket",pod="m-c",container="app",image="app:1"}'
+        values: '-14370x242'
+      - series: 'container_start_time_seconds{namespace="peaket",pod="m-d",container="app",image="app:1"}'
+        values: '-25200x242'
+    promql_expr_test:
+      # 59분 지속(30초 → 59m30s): 대기만
+      - expr: 'ALERTS{alertname=~"resource_leak_.*"}'
+        eval_time: 59m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="resource_leak_memory",alertstate="pending",container="app",image="app:1",kind="hygiene",namespace="peaket",pod="m-a",severity="sev3"}'
+            value: 1
+      # 1시간 지속: m-a만 발생
+      - expr: 'ALERTS{alertname=~"resource_leak_.*"}'
+        eval_time: 1h30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="resource_leak_memory",alertstate="firing",container="app",image="app:1",kind="hygiene",namespace="peaket",pod="m-a",severity="sev3"}'
+            value: 1
+
+  # OPS-140-S4-L2 열린 FD. process_max_fds 10000, 기울기 15초에 1(초당 1/15, 하루 5,760).
+  # (a) f-a: 0초에 한도까지 23.5시간(4360). (b) f-b: 1h0m30s에 25시간(0초에 3758). (c) f-c: (a)인데 1h0m30s에 산 지 5시간.
+  - name: 'OPS-140-S4-L2 열린 FD가 24시간 안에 process_max_fds에 닿을 추세인 6시간 넘게 산 프로세스만 운다'
+    interval: 15s
+    input_series:
+      - series: 'process_open_fds{namespace="peaket",pod="f-a",service="queue-svc"}'
+        values: '4360+1x242'
+      - series: 'process_open_fds{namespace="peaket",pod="f-b",service="queue-svc"}'
+        values: '3758+1x242'
+      - series: 'process_open_fds{namespace="peaket",pod="f-c",service="queue-svc"}'
+        values: '4360+1x242'
+      - series: 'process_max_fds{namespace="peaket",pod="f-a",service="queue-svc"}'
+        values: '10000x242'
+      - series: 'process_max_fds{namespace="peaket",pod="f-b",service="queue-svc"}'
+        values: '10000x242'
+      - series: 'process_max_fds{namespace="peaket",pod="f-c",service="queue-svc"}'
+        values: '10000x242'
+      - series: 'process_start_time_seconds{namespace="peaket",pod="f-a",service="queue-svc"}'
+        values: '-25200x242'
+      - series: 'process_start_time_seconds{namespace="peaket",pod="f-b",service="queue-svc"}'
+        values: '-25200x242'
+      - series: 'process_start_time_seconds{namespace="peaket",pod="f-c",service="queue-svc"}'
+        values: '-14370x242'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"resource_leak_.*",alertstate="firing"}'
+        eval_time: 59m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"resource_leak_.*"}'
+        eval_time: 1h30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="resource_leak_fds",alertstate="firing",kind="hygiene",namespace="peaket",pod="f-a",service="queue-svc",severity="sev3"}'
+            value: 1
+
+  # OPS-140-S4-L3 활성 핸들. 한도는 process_max_fds(계획 §4.2 [가정]). L2의 (a)·(b)와 같은 값.
+  - name: 'OPS-140-S4-L3 활성 핸들이 24시간 안에 process_max_fds에 닿을 추세인 프로세스만 운다'
+    interval: 15s
+    input_series:
+      - series: 'nodejs_active_handles_total{namespace="peaket",pod="h-a",service="purchase-svc"}'
+        values: '4360+1x242'
+      - series: 'nodejs_active_handles_total{namespace="peaket",pod="h-b",service="purchase-svc"}'
+        values: '3758+1x242'
+      - series: 'process_max_fds{namespace="peaket",pod="h-a",service="purchase-svc"}'
+        values: '10000x242'
+      - series: 'process_max_fds{namespace="peaket",pod="h-b",service="purchase-svc"}'
+        values: '10000x242'
+      # 열린 FD는 평평하다(핸들 경보가 FD 지표를 읽으면 울리지 않는다)
+      - series: 'process_open_fds{namespace="peaket",pod="h-a",service="purchase-svc"}'
+        values: '100x242'
+      - series: 'process_open_fds{namespace="peaket",pod="h-b",service="purchase-svc"}'
+        values: '100x242'
+      - series: 'process_start_time_seconds{namespace="peaket",pod="h-a",service="purchase-svc"}'
+        values: '-25200x242'
+      - series: 'process_start_time_seconds{namespace="peaket",pod="h-b",service="purchase-svc"}'
+        values: '-25200x242'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"resource_leak_.*"}'
+        eval_time: 1h30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="resource_leak_handles",alertstate="firing",kind="hygiene",namespace="peaket",pod="h-a",service="purchase-svc",severity="sev3"}'
+            value: 1
+
+  # OPS-140-S4-L4 DB 연결. 풀 상한 합 100, 기울기 15초에 1/64(초당 1/960, 하루 90).
+  # (a) d-a: 0초에 한도까지 23.5시간(11.875). (b) d-b: 1h0m30s에 25시간(0초에 2.46875). 같은 파드의 프로세스는 7시간 전에 시작했다.
+  - name: 'OPS-140-S4-L4 DB 풀 사용 연결이 24시간 안에 풀 상한에 닿을 추세인 파드만 운다'
+    interval: 15s
+    input_series:
+      - series: 'db_pool_connections_in_use{namespace="peaket",pod="d-a",service="purchase-svc"}'
+        values: '11.875+0.015625x242'
+      - series: 'db_pool_connections_in_use{namespace="peaket",pod="d-b",service="purchase-svc"}'
+        values: '2.46875+0.015625x242'
+      - series: 'db_pool_connections_max{namespace="peaket",pod="d-a",service="purchase-svc"}'
+        values: '100x242'
+      - series: 'db_pool_connections_max{namespace="peaket",pod="d-b",service="purchase-svc"}'
+        values: '100x242'
+      - series: 'process_start_time_seconds{namespace="peaket",pod="d-a",service="purchase-svc"}'
+        values: '-25200x242'
+      - series: 'process_start_time_seconds{namespace="peaket",pod="d-b",service="purchase-svc"}'
+        values: '-25200x242'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"resource_leak_.*"}'
+        eval_time: 1h30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="resource_leak_db_connections",alertstate="firing",kind="hygiene",namespace="peaket",pod="d-a",service="purchase-svc",severity="sev3"}'
+            value: 1

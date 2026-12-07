@@ -580,3 +580,145 @@ test('OPS-140 Outbox 경보 넷은 정본의 임계·for·severity·kind·주석
   }
   assert.doesNotMatch(readFileSync(OUTBOX_FILE, 'utf8'), /(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*['"]?[A-Za-z0-9+/_=-]{8,}/i);
 });
+
+// ---------------------------------------------------------------------------
+// OPS-140 처리량 급감·자원 누수 경보(F-01-11-s4)의 정적 시험(OPS-140-S4-A1).
+// 정본: docs/observability.md §5 '처리량 급감 신호'·'자원 누수 의심 신호'(480~486행), §5 'alert-check'(443~446행), ADR-0070.
+// 계획: docs/review/plans/F-01-11-s4.md §4(이름·라벨·for·식 틀)·§5.2. 합성 시계열 시험은 deploy/platform/observability/test/ops-140.test.yaml.
+// 식 조각은 공백을 모두 지운 글로 견준다(줄바꿈·띄어쓰기 모양은 구현 몫).
+// ---------------------------------------------------------------------------
+const OPS140_FILE = join(REPO, 'deploy', 'platform', 'observability', 'alerts', 'ops-140.yaml');
+const RB33 = 'https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-33.md';
+const RB31 = 'https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-31.md';
+/** 온세일 처리량 급감: [이름, 앞 단계, 뒤 단계, 전이, journey] (정본 §5 482행, ADR-0145 결정 8) */
+const OPS140_ONSALE = [
+  ['throughput_drop_hold', 'admitted', 'first_hold', 'admitted_to_first_hold', 'hold'],
+  ['throughput_drop_payment_accept', 'first_hold', 'payment_accepted', 'first_hold_to_payment_accepted', 'payment_accept'],
+];
+/** 평시 처리량 급감: [이름, 원천 고르기] (정본 §5 484행, 원천 이름은 계획 §4.1 [가정]) */
+const OPS140_OFFPEAK = [
+  ['throughput_drop_offpeak_login', 'identity_session_created_total'],
+  ['throughput_drop_offpeak_order', 'funnel_stage_total{stage="payment_accepted"}'],
+];
+/** 자원 누수: [이름, 추세 지표] (정본 §5 486행) */
+const OPS140_LEAK = [
+  ['resource_leak_memory', 'container_memory_working_set_bytes'],
+  ['resource_leak_fds', 'process_open_fds'],
+  ['resource_leak_handles', 'nodejs_active_handles_total'],
+  ['resource_leak_db_connections', 'db_pool_connections_in_use'],
+];
+const squash = (s) => String(s).replace(/\s+/g, '');
+
+function ops140Groups() {
+  assert.ok(existsSync(OPS140_FILE), '경보 규칙 파일이 없다: deploy/platform/observability/alerts/ops-140.yaml');
+  const docs = parseAllDocuments(readFileSync(OPS140_FILE, 'utf8'))
+    .map((d) => d.toJS())
+    .filter(Boolean);
+  assert.equal(docs.length, 1, 'PrometheusRule 하나');
+  const pr = docs[0];
+  assert.equal(pr.apiVersion, 'monitoring.coreos.com/v1');
+  assert.equal(pr.kind, 'PrometheusRule');
+  assert.equal(pr.metadata.name, 'ops-140');
+  assert.equal(pr.metadata.namespace, 'observability');
+  const groups = pr.spec.groups ?? [];
+  assert.deepEqual(groups.map((g) => g.name), ['ops-140-flow', 'ops-140-leak'], '묶음 둘과 차례');
+  for (const g of groups) assert.equal(String(g.interval), '30s', `${g.name}: interval`);
+  return groups;
+}
+
+/** 주석 틀이 읽는 $labels 이름들 */
+const labelRefs = (r) => Object.values(r.annotations ?? {}).flatMap((v) => [...String(v).matchAll(/(?:\$labels|\.Labels)\.([A-Za-z_]\w*)/g)].map((m) => m[1]));
+
+test('OPS-140-S4-A1 ① ops-140.yaml은 묶음 ops-140-flow·ops-140-leak(30초)과 경보 여덟이고 이름이 다른 규칙 파일과 겹치지 않는다', () => {
+  const [flow, leak] = ops140Groups();
+  assert.deepEqual((flow.rules ?? []).map((r) => r.alert).sort(), [...OPS140_ONSALE.map(([n]) => n), ...OPS140_OFFPEAK.map(([n]) => n)].sort(), 'flow 경보 이름');
+  assert.deepEqual((leak.rules ?? []).map((r) => r.alert).sort(), OPS140_LEAK.map(([n]) => n).sort(), 'leak 경보 이름');
+  const mine = new Set([...OPS140_ONSALE, ...OPS140_OFFPEAK, ...OPS140_LEAK].map(([n]) => n));
+  for (const dir of RULE_DIRS) {
+    const abs = join(REPO, 'deploy', 'platform', 'observability', dir);
+    if (!existsSync(abs)) continue;
+    for (const f of readdirSync(abs).filter((x) => /\.ya?ml$/.test(x))) {
+      const full = join(abs, f);
+      if (full === OPS140_FILE) continue;
+      for (const d of parseAllDocuments(readFileSync(full, 'utf8')).map((x) => x.toJS()).filter(Boolean)) {
+        for (const g of d?.spec?.groups ?? d?.groups ?? []) for (const r of g.rules ?? []) assert.ok(!r.alert || !mine.has(r.alert), `${r.alert}이 ${dir}/${f}에도 있다`);
+      }
+    }
+  }
+});
+
+test('OPS-140-S4-A1 ② 온세일 처리량 급감 둘은 sev2·flow·journey와 for 1m이고 식에 앞 단계 분당 100건 넘음·기준선의 절반·기본값 0.8·분자 or가 있다', () => {
+  const rules = ops140Groups()[0].rules ?? [];
+  for (const [name, a, b, transition, journey] of OPS140_ONSALE) {
+    const r = rules.find((x) => x.alert === name);
+    assert.ok(r, `${name}이 없다`);
+    assert.deepEqual(r.labels, { severity: 'sev2', kind: 'flow', journey }, `${name}: 라벨`);
+    assert.equal(String(r.for), '1m', `${name}: for`);
+    const e = squash(r.expr);
+    const rateA = `rate(funnel_stage_total{stage="${a}"}[5m])`;
+    const rateB = `rate(funnel_stage_total{stage="${b}"}[5m])`;
+    for (const piece of [
+      `sumby(event_id)(${rateB})`,
+      // 분자 or: 뒤 단계 시계열이 없으면 앞 단계의 0배로 메운다(G-25)
+      `or0*sumby(event_id)(${rateA})`,
+      `/sumby(event_id)(${rateA})`,
+      // 기준선의 절반(<), ops-svc 복제를 하나로(max), 없으면 기본값 0.8
+      `<0.5*(maxby(event_id)(funnel_baseline_ratio{transition="${transition}"})`,
+      '+0.8',
+      // 앞 단계가 분당 100건 넘게
+      `sumby(event_id)(${rateA})*60>100`,
+    ]) {
+      assert.ok(e.includes(piece), `${name}: 식에 '${piece}'가 없다: ${r.expr}`);
+    }
+    assert.ok(!/<=0\.5\*/.test(e) && !/>=100/.test(e), `${name}: 경계는 '<'와 '> 100'이다`);
+    assert.equal(r.annotations?.runbook_url, RB33, `${name}: runbook_url`);
+    assert.equal(r.annotations?.dashboard_url, '/d/peaket-onsale', `${name}: dashboard_url`);
+    assert.match(r.annotations?.summary ?? '', /\{\{\s*\$labels\.event_id\s*\}\}/, `${name}: summary가 회차를 읽지 않는다`);
+    assert.deepEqual([...new Set(labelRefs(r))], ['event_id'], `${name}: 주석이 읽는 $labels`);
+  }
+});
+
+test('OPS-140-S4-A1 ③ 평시 처리량 급감 둘은 sev2·flow·for 5m이고 30분 창·지난주 같은 시각·절반·분당 20건 이상·온세일 윈도우 빼기가 있다', () => {
+  const rules = ops140Groups()[0].rules ?? [];
+  for (const [name, source] of OPS140_OFFPEAK) {
+    const r = rules.find((x) => x.alert === name);
+    assert.ok(r, `${name}이 없다`);
+    assert.deepEqual(r.labels, { severity: 'sev2', kind: 'flow' }, `${name}: 라벨(회차·여정 없음)`);
+    assert.equal(String(r.for), '5m', `${name}: for`);
+    const e = squash(r.expr);
+    const now = `sum(rate(${squash(source)}[30m]))`;
+    const lastWeek = `sum(rate(${squash(source)}[30m]offset1w))`;
+    for (const piece of [`(${now}orvector(0))`, `<0.5*${lastWeek}`, `${lastWeek}*60>=20`, 'admission_target[30m]', 'admission_target[30m]offset1w']) {
+      assert.ok(e.includes(piece), `${name}: 식에 '${piece}'가 없다: ${r.expr}`);
+    }
+    assert.equal(r.annotations?.runbook_url, RB33, `${name}: runbook_url`);
+    assert.equal(r.annotations?.dashboard_url, '/d/peaket-onsale', `${name}: dashboard_url`);
+    assert.ok(String(r.annotations?.summary ?? '').trim() !== '', `${name}: summary`);
+    assert.deepEqual(labelRefs(r), [], `${name}: 평시 경보 주석은 $labels를 읽지 않는다`);
+  }
+});
+
+test('OPS-140-S4-A1 ④ 자원 누수 넷은 sev3·hygiene·for 1h이고 6시간 추세로 24시간 앞을 예측해 >=로 한도와 견주며 6시간 넘게 산 것만 보고 by·without가 없다', () => {
+  const rules = ops140Groups()[1].rules ?? [];
+  for (const [name, metric] of OPS140_LEAK) {
+    const r = rules.find((x) => x.alert === name);
+    assert.ok(r, `${name}이 없다`);
+    assert.deepEqual(r.labels, { severity: 'sev3', kind: 'hygiene' }, `${name}: 라벨`);
+    assert.equal(String(r.for), '1h', `${name}: for`);
+    const e = squash(r.expr);
+    assert.ok(new RegExp(`^predict_linear\\(${metric}(\\{[^}]*\\})?\\[6h\\],24\\*3600\\)>=`).test(e), `${name}: 'predict_linear(${metric}[6h], 24 * 3600) >=' 꼴이 아니다: ${r.expr}`);
+    assert.ok(e.includes('>6*3600'), `${name}: 6시간 넘게 산 것만 보는 조건이 없다: ${r.expr}`);
+    assert.ok(!/\b(by|without)\s*\(/.test(String(r.expr)), `${name}: by·without를 쓴다(container는 §8 허용 밖)`);
+    assert.equal(r.annotations?.runbook_url, RB31, `${name}: runbook_url`);
+    assert.equal(r.annotations?.dashboard_url, '/d/peaket-onsale', `${name}: dashboard_url`);
+    assert.match(r.annotations?.summary ?? '', /\{\{\s*\$labels\.pod\s*\}\}/, `${name}: summary가 파드를 읽지 않는다`);
+    assert.deepEqual([...new Set(labelRefs(r))], ['pod'], `${name}: 주석이 읽는 $labels`);
+  }
+  // 한도: 메모리는 kube-state-metrics 메모리 한도, FD·핸들은 process_max_fds, DB는 풀 상한(계획 §4.2)
+  const limit = (name) => squash(rules.find((x) => x.alert === name)?.expr ?? '');
+  assert.ok(limit('resource_leak_memory').includes('kube_pod_container_resource_limits{resource="memory",unit="byte"}'), 'memory 한도');
+  assert.ok(limit('resource_leak_fds').includes('>=process_max_fds'), 'fds 한도');
+  assert.ok(limit('resource_leak_handles').includes('>=process_max_fds'), 'handles 한도');
+  assert.ok(limit('resource_leak_db_connections').includes('>=db_pool_connections_max'), 'db 한도');
+  assert.doesNotMatch(readFileSync(OPS140_FILE, 'utf8'), /(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*['"]?[A-Za-z0-9+/_=-]{8,}/i);
+});
