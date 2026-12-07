@@ -37,6 +37,18 @@
   .cs-cancel-layout > .span-6 {
     grid-column: auto;
   }
+  /* 승인 업무 요청 카드 목록(SCR-046): 휴대폰 1열, 태블릿 이상 2열 */
+  .cs-approvals-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .cs-approvals-list > li {
+    min-width: 0;
+  }
 
   @media (min-width: 768px) {
     .cs-inbox-layout {
@@ -56,6 +68,23 @@
     }
     .cs-cancel-layout > .span-6 {
       grid-column: auto;
+    }
+    .cs-approvals-list {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  /* 팬 조회 '계정 요약'(SCR-066): 휴대폰은 kit.css의 .cs .grid-12가 1열로 쌓고, 데스크톱(1280 이상)은 grid-12 그대로 둔다.
+     태블릿만 두 열로 나누고 span-* 칸 차지를 풀어 한 칸씩 쓴다(span-12 항목은 두 칸을 다 쓴다) */
+  @media (min-width: 768px) and (max-width: 1279.98px) {
+    .cs-fan-summary {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .cs-fan-summary > [class*="span-"] {
+      grid-column: auto;
+    }
+    .cs-fan-summary > .span-12 {
+      grid-column: 1 / -1;
     }
   }
 

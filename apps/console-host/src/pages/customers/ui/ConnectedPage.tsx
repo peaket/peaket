@@ -509,7 +509,8 @@ function DetailBody(p: {
           <AccountRevealButton state={revealState} onReveal={p.onRevealAccount} />
         </div>
         <div className="widget-body" style={{ padding: 16 }}>
-          <dl className="grid-12" style={{ rowGap: 16, alignItems: 'start' }}>
+          {/* 태블릿(768~1279)에서는 요약 항목을 2열로 둔다(GAT-340, app/styles.css .cs-fan-summary) */}
+          <dl className="grid-12 cs-fan-summary" data-cs-two-col style={{ rowGap: 16, alignItems: 'start' }}>
             <div className="col span-3" style={{ gap: 4 }}>
               <dt className="eyebrow">닉네임</dt>
               <dd className="t-md fw-b">{shown(d.nickname)}</dd>

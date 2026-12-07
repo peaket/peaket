@@ -425,7 +425,8 @@ export function ConnectedPage() {
         <>
           {/* 정산서 수기 조정 요청은 목록 화면에서 cs_lead에게만 보인다(settlement §9) */}
           {actor?.role === 'cs_lead' ? <SettlementAdjustmentForm /> : null}
-          <ul>
+          {/* 요청 카드 목록: 휴대폰 1열·태블릿 이상 2열(GAT-340, d5 §7.7 SCR-046, app/styles.css) */}
+          <ul className="cs-approvals-list" data-cs-two-col>
             {items.map((row) => (
               <li key={row.approvalId}>
                 <a href={`/cs/approvals/${row.approvalId}`}>{row.approvalId}</a>

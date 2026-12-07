@@ -6,6 +6,7 @@
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { renderLinkOrAnchor, type RenderLink } from '../../lib/link';
 import { cx } from '../../lib/cx';
+import { useStickyInset } from '../../lib/sticky-inset';
 
 export type ConsoleLayout = 'desktop' | 'tablet' | 'phone';
 export type ConsoleRole = 'viewer' | 'operator' | 'commander' | 'cs_agent' | 'cs_lead';
@@ -104,6 +105,8 @@ export function ConsoleShell(props: ConsoleShellProps) {
   const [drawerOpen, setDrawerOpen] = useState(!!props.defaultDrawerOpen);
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   const compact = layout !== 'desktop';
+  // 휴대폰 아래 탭바는 고정 띠라, 그려진 높이만큼 문서 아래 스크롤 여백을 둔다(docs/frontend.md §5.11, WCAG 2.4.11). 탭바가 빠지면 여백도 지운다
+  const tabbarInset = useStickyInset('bottom');
   // 위 상태 바의 경보·자동 조치·승인 묶음도 앱 라우터 링크로 그린다(페이지 전체를 다시 불러오지 않는다). 모양은 클래스로 준다
   const link = (href: string, children: ReactNode, extra?: { className?: string; label?: string; current?: boolean }) => {
     return renderLinkOrAnchor(renderLink, {
@@ -244,7 +247,7 @@ export function ConsoleShell(props: ConsoleShellProps) {
         {props.children}
       </main>
       {layout === 'phone' ? (
-        <nav className="cs-tabbar" aria-label="관제 주요 메뉴">
+        <nav ref={tabbarInset} className="cs-tabbar" aria-label="관제 주요 메뉴">
           {props.tabs.map((t) =>
             t.key === 'menu' ? (
               <a
