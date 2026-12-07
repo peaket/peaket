@@ -107,6 +107,8 @@ Go/No-Go 판정(추천 적용 2026-10-13, ADR-0049): 필수 항목이 하나라�
 
 **명령 12와 결제 감내 모드의 첫 구현(추천 적용 2026-11-22, BUILD_ORDER BAT-360 OPS-290, ADR-0349 결정 1~6)**: 명령 12의 매개변수는 회차·기본·대체 결제사로 닫는다. 온세일 윈도우는 core-svc 내부 판매 설정의 판매 시작으로 재고 [T − 10분, T + 60분)이면 422 `command-out-of-range`, 읽지 못하면 503이다. 하위 결제사 규칙은 payment-svc가 판정하고(콘솔 422 `pg-fallback-same-provider`), 미리보기·접수·실행 직전에 같은 판정을 묻는다. dry-run은 바뀌는 동시 입장 목표 상한을 예측 값으로 보인다. 실행은 ops Outbox의 `control.settings` 사건이고, payment-svc는 그 사건의 시각으로 회차 지정을 쓴다. 명령 6의 결제 갈래 '대체 결제사 전환'은 매개변수를 닫고, 승인은 위 표대로 요청자 아닌 operator 이상이다(전송은 OPS-310).
 
+**명령 9 '배경 작업 멈춤'의 대상 이름(소유자 결정 2026-12-08, F-07-16-g3, [ADR-0445](../adr/0445-kopis-report-pause-feature-flag-key.md))**: 배경 작업 멈춤은 묶음 키 하나가 아니라 일마다 자기 대상을 둔다. 공연예술통합전산망 1일 전송(core-svc 정비 일 `kopis-report`)의 대상은 `kopis-report`(메시지 키 `PLATFORM:FEATURE_FLAG:kopis-report`)이고, 받는 서비스는 core-svc(그 일이 도는 Outbox 릴레이 프로세스)다. 값이 `{enabled:false}`일 때만 다음 실행부터 멈추고(이미 시작한 실행은 끝낸다), 값 없음·만료·모양 틀림은 멈추지 않는다. 다른 배경 작업(일괄 환불의 새 묶음, 웹훅 재시도, 광고성 알림 묶음)의 대상 이름은 아직 정하지 않았다.
+
 ## 4. 명령 수명주기
 
 ```mermaid
