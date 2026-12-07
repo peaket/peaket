@@ -505,18 +505,28 @@ test('RR2 ③ 기능 표·분류 표·manifest에 F-02-8(관제 명령·감사·
 
 test('RR2 ④ 단계 줄 OPS-300·OPS-190이 맡을 행 F-02-8·F-04-22를 가리키고 OPS-300 꼬리에 F-09-8 몫 글이 남지 않는다', () => {
   const lines = readRepo('docs/BUILD_ORDER.md').split(/\r?\n/);
+  const build = buildOrderTable();
   for (const { id, step } of RR2_ROWS) {
     // 단계 줄 머리는 들여 쓰지 않은 `- [ ] <ID> ` 또는 `- [x] <ID> `다(ADR-0418 결정 2).
     const found = lines.filter((line) => line.startsWith(`- [ ] ${step} `) || line.startsWith(`- [x] ${step} `));
     assert.equal(found.length, 1, `docs/BUILD_ORDER.md에 단계 줄 ${step}이 ${found.length}개다(1개여야 한다)`);
     const [line] = found;
-    // 체크한 줄은 원문을 docs/progress-archive.md로 옮기고 첫 구절만 남기므로(ADR-0190 결정 3) 꼬리를 보지 않는다.
-    if (line.startsWith('- [x] ')) continue;
+    if (line.startsWith('- [x] ')) {
+      // 체크한 줄은 원문을 docs/progress-archive.md로 옮기고 첫 구절만 남기므로(ADR-0190 결정 3) 꼬리를 보지 않는다.
+      // 대신 맡을 행이 아직 '대기'면 막는다. 두 행 비고가 '이 행이 끝날 때 체크한다'고 정했고, 계획 §1.3은 이 기능에서 체크하지 않는다(리뷰 RR2-02).
+      // 다른 상태는 막지 않는다(계획 §8.2 1의 기록 커밋은 F-04-22를 완료로 바꾸며 OPS-190을 체크한다).
+      const owner = build.filter((c) => c[0] === id);
+      assert.equal(owner.length, 1, `docs/BUILD_ORDER.md 기능 표에 ${id} 행이 ${owner.length}개다(1개여야 한다)`);
+      assert.notEqual(owner[0][8], '대기', `단계 줄 ${step}을 체크했는데 맡을 행 ${id}가 아직 '대기'다`);
+      continue;
+    }
     assert.match(line, new RegExp(`맡을 행:?\\s*${id}(?!\\d)`), `단계 줄 ${step}의 꼬리가 맡을 행 ${id}를 가리키지 않는다`);
     if (step === 'OPS-300') {
       // 계획 §2.3: kind `/api/v1/rules`는 INF-040(F-09-8)에 남기고 T2 몫은 F-02-8로 옮긴다(§4 [4]·[5]).
       assert.ok(!line.includes('`/api/v1/rules`(F-09-8)'), "단계 줄 OPS-300에 '`/api/v1/rules`(F-09-8)'이 남았다");
       assert.ok(!line.includes('남은 T2가 F-09-8 몫이라'), "단계 줄 OPS-300에 '남은 T2가 F-09-8 몫이라'가 남았다");
+      // 옮긴 근거는 꼬리에 남아야 한다(§4 [4] 바꿀 글, 리뷰 RR2-04).
+      assert.ok(line.includes('근거 — kind `/api/v1/rules` 확인은 INF-040(F-09-8) 몫'), "단계 줄 OPS-300 꼬리에 '근거 — kind `/api/v1/rules` 확인은 INF-040(F-09-8) 몫'이 없다");
     }
   }
 });
