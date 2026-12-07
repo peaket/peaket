@@ -939,6 +939,7 @@ R-511: K7 결제 확정에 20초 드레인과 최소 3초 상태 조회를 넣�
 - R-944(2026-12-07, 커밋 1e10dae4c): 합치기 대기열(R-941~943) 뒤 develop CI가 image·tools-check·kind·node 잡에서 빨갛고, tools-check는 첫 실패 뒤 단계를 건너뛰어 뒤 실패를 가렸다 → 실패를 들인 묶음별로 가르고 시험 먼저 고침, tools-check 단계마다 설치 성공 조건으로 가림을 없앰
 - R-945(2026-12-07, 커밋 42e85d53e): F-01-12의 gw-fan mutations가 바깥 x-peaket-app을 x-peaket-origin-app으로 옮긴 채 다른 백엔드로 넘겨 위조 값이 닿았고(kind가 처음 끝까지 돌며 드러남), 콘솔 넘김 목록·loadtest 런북 수·README 자리표시가 어긋났다 → 만드는 게이트웨이는 백엔드 라우트마다, 만들지 않는 게이트웨이는 라우팅 전에 지우고 정적 시험 CIFIXMQ2 ①과 kind e2e로 지킴
 - R-946(2026-12-07, 커밋 5a5f1fdec): develop web reflow·budgets가 12-03부터 빨강: 관제 화면이 실제 화면으로 바뀌며 768 2열을 잃었고, 시험이 계정 메뉴 이름 변경·Firefox :has() 스크롤 여백·CSP 비교 문맥의 대역 누락으로 어긋났다 → 2열은 FE-T31 ①·①-2, 스크롤 여백은 CIFIXWEB ③, CSP는 문맥별 대역과 끝 상태 기다림으로 지킴
+- R-947(2026-12-08, 커밋 a0bda0571): CodeQL이 데모 무대의 Solapi 웹훅 비밀 SHA-1을 높은 등급으로 막았고(정본은 코드에 SHA-1이 없다고 적음), mock API 반사 XSS 예외가 12-12에 만료되며, ticket-svc 릴레이 통합 시험이 sent_at 쓰기 전에 읽어 흔들렸다 → 비밀 파일이 hex를 받아 SHA-1 계산을 없애고, 응답 형식을 상수로 못 박아 예외를 지우고, 시험은 sent_at을 기다림(CIFIXQL ①~⑥)
 
 ## 5. [충돌] 결정 결과
 
