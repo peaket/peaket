@@ -11,11 +11,12 @@ const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, 'release-scope.mjs');
 const repoRoot = join(here, '..', '..');
 
-// 시험 무대는 기능 116개를 만든다. 도구가 기능 표의 116개(release-scope.mjs FEATURE_COUNT)를 요구하므로 작은 무대로는 검사기를 시험할 수 없다.
-// 앞 32개 release, 다음 6개 gate, 나머지 78개 frozen-local이다.
-// 116은 2026-12-04 다시 나눔(ADR-0418 결정 8)이 더한 행 넷(계획 docs/review/plans/RECLASS-ROWS.md §1.1)과
-// 2026-12-05 소유자 결정으로 더한 F-03-8(계획 docs/review/plans/F-03-8-extract.md §2)·F-03-9(계획 docs/review/plans/F-03-9.md §2)를 넣은 기능 표의 행 수다.
-const IDS = Array.from({ length: 116 }, (_, i) => `F-01-${i + 1}`);
+// 시험 무대는 기능 118개를 만든다. 도구가 기능 표의 118개(release-scope.mjs FEATURE_COUNT)를 요구하므로 작은 무대로는 검사기를 시험할 수 없다.
+// 앞 32개 release, 다음 6개 gate, 나머지 80개 frozen-local이다.
+// 118은 2026-12-04 다시 나눔(ADR-0418 결정 8)이 더한 행 넷(계획 docs/review/plans/RECLASS-ROWS.md §1.1),
+// 2026-12-05 소유자 결정으로 더한 F-03-8(계획 docs/review/plans/F-03-8-extract.md §2)·F-03-9(계획 docs/review/plans/F-03-9.md §2),
+// 2026-12-08 소유자 결정으로 더한 F-02-8·F-04-22(계획 docs/review/plans/RECLASS-ROWS2-2026-12-08.md §2)를 넣은 기능 표의 행 수다.
+const IDS = Array.from({ length: 118 }, (_, i) => `F-01-${i + 1}`);
 const RELEASE = IDS.slice(0, 32);
 const GATE = IDS.slice(32, 38);
 const FROZEN = IDS.slice(38);
@@ -66,14 +67,14 @@ function run(dir, ...args) {
   return spawnSync(process.execPath, [script, '--root', dir, ...args], { encoding: 'utf8' });
 }
 
-test('RECLASS-ROWS ① ⓐ 맞는 무대(기능 116개)는 --check를 통과한다', () => {
+test('RECLASS-ROWS ① ⓐ 맞는 무대(기능 118개)는 --check를 통과한다', () => {
   const r = run(writeFixture(), '--check');
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /기능 116개\(release 32, gate 6, frozen-local 78\), gates 6개, frozen 78개/);
+  assert.match(r.stdout, /기능 118개\(release 32, gate 6, frozen-local 80\), gates 6개, frozen 80개/);
 });
 
-test('RECLASS-ROWS ① ⓑ 기능 하나를 함께 뺀 무대(115개)는 개수 검사에 막힌다', () => {
-  const last = 'F-01-116';
+test('RECLASS-ROWS ① ⓑ 기능 하나를 함께 뺀 무대(117개)는 개수 검사에 막힌다', () => {
+  const last = 'F-01-118';
   assert.equal(IDS.at(-1), last);
   const dir = writeFixture((d) => {
     d.build = d.build.filter((row) => !row.startsWith(`| ${last} |`));
@@ -83,8 +84,8 @@ test('RECLASS-ROWS ① ⓑ 기능 하나를 함께 뺀 무대(115개)는 개수 
   });
   const r = run(dir, '--check');
   assert.equal(r.status, 1, r.stdout);
-  assert.match(r.stderr, /docs\/BUILD_ORDER\.md: 기능이 115개다\(116개여야 한다\)/);
-  assert.match(r.stderr, /docs\/release\/v1-scope\.md: 분류 표 줄이 115개다\(116개여야 한다\)/);
+  assert.match(r.stderr, /docs\/BUILD_ORDER\.md: 기능이 117개다\(118개여야 한다\)/);
+  assert.match(r.stderr, /docs\/release\/v1-scope\.md: 분류 표 줄이 117개다\(118개여야 한다\)/);
   // 세 파일에서 함께 뺐으므로 남는 오류는 개수 두 건뿐이다(다른 검사가 대신 막은 것이 아니다).
   assert.match(r.stderr, /v1 릴리스 범위 검사 실패: 2건/);
 });
@@ -178,7 +179,7 @@ test('frozen-local 기능도 BUILD_ORDER 상태가 완료면 통과한다(ADR-04
   });
   const r = run(dir, '--check');
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /release 32, gate 6, frozen-local 78/);
+  assert.match(r.stdout, /release 32, gate 6, frozen-local 80/);
 });
 
 test('표의 BUILD_ORDER 상태가 실제와 다르면 실패한다', () => {
@@ -223,18 +224,18 @@ test('--release는 마이그레이션 주석에 섞인 동결 기능을 잡는�
   assert.match(r.stderr, /동결 기능 F-01-40가 마이그레이션에 있다/);
 });
 
-test('RECLASS-ROWS ② 저장소의 v1 범위는 39·0·77이고 gate가 없다', () => {
+test('RECLASS-ROWS ② 저장소의 v1 범위는 39·0·79이고 gate가 없다', () => {
   const r = spawnSync(process.execPath, [script, '--check'], { cwd: repoRoot, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const manifest = JSON.parse(readFileSync(join(repoRoot, 'docs/release/v1-scope.json'), 'utf8'));
   assert.deepEqual(manifest.gates, []);
   const counts = { release: 0, gate: 0, 'frozen-local': 0 };
   for (const value of Object.values(manifest.features)) counts[value.class] += 1;
-  assert.deepEqual(counts, { release: 39, gate: 0, 'frozen-local': 77 });
-  assert.match(r.stdout, /기능 116개\(release 39, gate 0, frozen-local 77\)/);
+  assert.deepEqual(counts, { release: 39, gate: 0, 'frozen-local': 79 });
+  assert.match(r.stdout, /기능 118개\(release 39, gate 0, frozen-local 79\)/);
 });
 
-// 저장소의 표를 읽는 시험(RECLASS-ROWS ③·④, F-03-8-rows ③·④, F-03-9-rows ③·④)의 도우미. 칸 나누기는 release-scope.mjs의 splitRow와 같은 셈이다:
+// 저장소의 표를 읽는 시험(RECLASS-ROWS ③·④, F-03-8-rows ③·④, F-03-9-rows ③·④, RR2 ①·③·④·⑤)의 도우미. 칸 나누기는 release-scope.mjs의 splitRow와 같은 셈이다:
 // `\|`는 칸 안의 글자이고, 줄 앞뒤 `|` 바깥은 버린다.
 const FEATURE_ROW = /^\| F-\d{2}-\d+ \|/;
 const KNOWN_STATUSES = ['대기', '진행', '완료', '일부 완료', '일부 구현 있음', '막힘', '동결'];
@@ -416,6 +417,128 @@ test('F-03-9-rows ④ 단계 줄 OPS-400 꼬리가 맡을 행 F-03-9를 가리�
   assert.equal(f037.length, 1, `docs/BUILD_ORDER.md에 F-03-7 행이 ${f037.length}개다(1개여야 한다)`);
   // 계획 §2.3 [3]: 비고의 '점검 보고 요약 T1이다.'가 '점검 보고 요약 T1(F-03-9)이다.'로 바뀐다. 칸 나누기에 기대지 않도록 행 전체에서 본다.
   assert.ok(!f037[0].includes('점검 보고 요약 T1이다'), `F-03-7 행에 '점검 보고 요약 T1이다'가 남았다(맡을 행 ${id}를 적지 않았다)`);
+});
+
+// 2026-12-08 소유자 결정("네, 더해 주세요")으로 더한 행 둘(계획 docs/review/plans/RECLASS-ROWS2-2026-12-08.md §2.1·§3).
+// 기능 수는 116 + 2 = 118, frozen-local은 77 + 2 = 79다(계획 §1.1 목표 2).
+const RR2_FEATURES = 118;
+const RR2_FROZEN = 79;
+const RR2_ROWS = [
+  { id: 'F-02-8', area: '관제 명령·감사', grade: 'A', step: 'OPS-300', prev: 'F-02-7' },
+  { id: 'F-04-22', area: '분석·포렌식', grade: 'B', step: 'OPS-190', prev: 'F-04-21' },
+];
+
+// 글에서 무늬가 꼭 한 번 나오는지 보고 그 수를 돌려준다. 같은 문장이 둘이면 어느 쪽을 고쳤는지 모르므로 막는다.
+function onlyCount(text, pattern, where) {
+  const found = [...text.matchAll(new RegExp(pattern.source, 'gm'))];
+  assert.equal(found.length, 1, `${where}: '${pattern.source}' 꼴이 ${found.length}번 나온다(1번이어야 한다)`);
+  return Number(found[0][1]);
+}
+
+function stepsOf(row) {
+  return row[3].split('·').map((s) => s.trim());
+}
+
+test('RR2 ① 기능 수 118과 frozen-local 수 79가 도구·기능 표·분류 표·manifest·v1-scope 문장에서 한 값이다', () => {
+  const tool = readRepo('tools/ci/release-scope.mjs');
+  assert.equal(onlyCount(tool, /^const FEATURE_COUNT = (\d+);$/, 'tools/ci/release-scope.mjs'), RR2_FEATURES, 'release-scope.mjs의 FEATURE_COUNT');
+  assert.equal(buildOrderTable().length, RR2_FEATURES, 'docs/BUILD_ORDER.md 기능 표의 행 수');
+  assert.equal(scopeTable().length, RR2_FEATURES, 'docs/release/v1-scope.md §2 분류 표의 행 수');
+  const manifest = JSON.parse(readRepo('docs/release/v1-scope.json'));
+  assert.equal(Object.keys(manifest.features).length, RR2_FEATURES, 'docs/release/v1-scope.json features 열쇠 수');
+
+  const doc = readRepo('docs/release/v1-scope.md');
+  const where = 'docs/release/v1-scope.md';
+  assert.equal(onlyCount(doc, /기능 (\d+)개가 출시에/, where), RR2_FEATURES, "머리 '독자와 용도'의 기능 수");
+  assert.equal(onlyCount(doc, /합계 (\d+)개\./, where), RR2_FEATURES, "머리 '요약'의 합계");
+  assert.equal(onlyCount(doc, /^## 2\. 기능 분류 표\((\d+)개\)$/, where), RR2_FEATURES, '§2 제목의 기능 수');
+  assert.equal(onlyCount(doc, /(\d+)개\(`tools\/ci\/release-scope\.mjs`의 `FEATURE_COUNT`\)/, where), RR2_FEATURES, '§7의 FEATURE_COUNT 문장');
+
+  const frozenClass = Object.values(manifest.features).filter((v) => v.class === 'frozen-local').length;
+  assert.equal(frozenClass, RR2_FROZEN, 'docs/release/v1-scope.json features의 frozen-local 수');
+  assert.equal(manifest.frozen.length, RR2_FROZEN, 'docs/release/v1-scope.json frozen 배열 길이');
+  assert.equal(onlyCount(doc, /동결·로컬 전용 \*\*(\d+)개\*\*/, where), RR2_FROZEN, "머리 '요약'의 동결·로컬 전용 수");
+  assert.equal(onlyCount(doc, /^- \*\*frozen-local (\d+)개\*\*:/, where), RR2_FROZEN, "§1 'frozen-local' 줄의 수");
+
+  // frozen-local 줄의 상태별 수(`<상태>` <수>개)는 그 줄의 합과 같아야 한다. 상태별 값 자체는 날짜가 붙은 한때의 값이라 보지 않는다.
+  const line = doc.split(/\r?\n/).find((l) => l.startsWith('- **frozen-local '));
+  const parts = [...line.matchAll(/`([^`]+)` (\d+)개/g)].map((m) => ({ status: m[1], n: Number(m[2]) }));
+  assert.ok(parts.length > 0, "§1 'frozen-local' 줄에 상태별 수가 없다");
+  for (const { status } of parts) assert.ok(KNOWN_STATUSES.includes(status), `§1 'frozen-local' 줄의 상태 '${status}'를 모른다`);
+  assert.equal(new Set(parts.map((p) => p.status)).size, parts.length, `§1 'frozen-local' 줄에 같은 상태가 두 번 나온다: ${parts.map((p) => p.status).join(', ')}`);
+  const sum = parts.reduce((a, p) => a + p.n, 0);
+  assert.equal(sum, RR2_FROZEN, `§1 'frozen-local' 줄의 상태별 수 합(${parts.map((p) => `${p.status} ${p.n}`).join(' + ')})`);
+});
+
+test('RR2 ③ 기능 표·분류 표·manifest에 F-02-8(관제 명령·감사·A·OPS-300)과 F-04-22(분석·포렌식·B·OPS-190)가 제자리에 한 번씩 있다', () => {
+  const build = buildOrderTable();
+  const scope = scopeTable();
+  const rawManifest = readRepo('docs/release/v1-scope.json');
+  const manifest = JSON.parse(rawManifest);
+  for (const { id, area, grade, step, prev } of RR2_ROWS) {
+    const at = build.map((c) => c[0]).flatMap((rowId, i) => (rowId === id ? [i] : []));
+    assert.equal(at.length, 1, `docs/BUILD_ORDER.md 기능 표에 ${id} 행이 ${at.length}개다(1개여야 한다)`);
+    const row = build[at[0]];
+    // 칸: 묶음·영역·등급·단계·WBS 일·장부 범위·완료 정의·선행·상태·비고. 도구의 기능 표 읽기는 칸 수를 보지 않으므로 여기서 본다.
+    assert.equal(row.length, 10, `${id} 행의 칸이 ${row.length}개다`);
+    assert.equal(row[1], area, `${id} 행의 영역`);
+    assert.equal(row[2], grade, `${id} 행의 등급`);
+    // 단계 칸은 '같음'이 아니라 '들어 있음'으로 본다. 그 행을 맡은 담당이 단계를 더할 수 있다.
+    assert.ok(stepsOf(row).includes(step), `${id} 행의 단계 칸 '${row[3]}'에 ${step}이 없다`);
+    // 상태 글자는 고정하지 않는다. 넣을 때 '대기'이고, 그 행을 맡은 갈래가 바꾼다.
+    assert.ok(KNOWN_STATUSES.includes(row[8]), `${id} 행의 상태 '${row[8]}'를 모른다`);
+    assert.equal(at[0] > 0 ? build[at[0] - 1][0] : null, prev, `docs/BUILD_ORDER.md 기능 표에서 ${id} 바로 앞 행`);
+
+    const sat = scope.map((c) => c[0]).flatMap((rowId, i) => (rowId === id ? [i] : []));
+    assert.equal(sat.length, 1, `docs/release/v1-scope.md 분류 표에 ${id} 행이 ${sat.length}개다(1개여야 한다)`);
+    assert.equal(sat[0] > 0 ? scope[sat[0] - 1][0] : null, prev, `docs/release/v1-scope.md 분류 표에서 ${id} 바로 앞 행`);
+    assert.equal(scope[sat[0]][4], 'frozen-local', `docs/release/v1-scope.md ${id}의 분류`);
+
+    // JSON.parse는 같은 열쇠를 하나로 합치므로 원문에서 센다.
+    const keys = [...rawManifest.matchAll(new RegExp(`"${id}"\\s*:`, 'g'))].length;
+    assert.equal(keys, 1, `docs/release/v1-scope.json features에 ${id} 열쇠가 ${keys}번 나온다(1번이어야 한다)`);
+    assert.equal(manifest.features[id]?.class, 'frozen-local', `docs/release/v1-scope.json features의 ${id} class`);
+    const inFrozen = manifest.frozen.filter((x) => x === id).length;
+    assert.equal(inFrozen, 1, `docs/release/v1-scope.json frozen 배열에 ${id}가 ${inFrozen}번 있다(1번이어야 한다)`);
+  }
+});
+
+test('RR2 ④ 단계 줄 OPS-300·OPS-190이 맡을 행 F-02-8·F-04-22를 가리키고 OPS-300 꼬리에 F-09-8 몫 글이 남지 않는다', () => {
+  const lines = readRepo('docs/BUILD_ORDER.md').split(/\r?\n/);
+  for (const { id, step } of RR2_ROWS) {
+    // 단계 줄 머리는 들여 쓰지 않은 `- [ ] <ID> ` 또는 `- [x] <ID> `다(ADR-0418 결정 2).
+    const found = lines.filter((line) => line.startsWith(`- [ ] ${step} `) || line.startsWith(`- [x] ${step} `));
+    assert.equal(found.length, 1, `docs/BUILD_ORDER.md에 단계 줄 ${step}이 ${found.length}개다(1개여야 한다)`);
+    const [line] = found;
+    // 체크한 줄은 원문을 docs/progress-archive.md로 옮기고 첫 구절만 남기므로(ADR-0190 결정 3) 꼬리를 보지 않는다.
+    if (line.startsWith('- [x] ')) continue;
+    assert.match(line, new RegExp(`맡을 행:?\\s*${id}(?!\\d)`), `단계 줄 ${step}의 꼬리가 맡을 행 ${id}를 가리키지 않는다`);
+    if (step === 'OPS-300') {
+      // 계획 §2.3: kind `/api/v1/rules`는 INF-040(F-09-8)에 남기고 T2 몫은 F-02-8로 옮긴다(§4 [4]·[5]).
+      assert.ok(!line.includes('`/api/v1/rules`(F-09-8)'), "단계 줄 OPS-300에 '`/api/v1/rules`(F-09-8)'이 남았다");
+      assert.ok(!line.includes('남은 T2가 F-09-8 몫이라'), "단계 줄 OPS-300에 '남은 T2가 F-09-8 몫이라'가 남았다");
+    }
+  }
+});
+
+test('RR2 ⑤ OPS-300·OPS-190을 맡은 행이 겹치지 않고 F-09-8·F-02-1 비고에 옛 OPS-300 배포 몫 글이 남지 않는다', () => {
+  const build = buildOrderTable();
+  const owners = (step) => build.filter((row) => stepsOf(row).includes(step)).map((row) => row[0]).sort();
+  assert.deepEqual(owners('OPS-300'), ['F-02-1', 'F-02-5', 'F-02-8'], '단계 칸에 OPS-300이 든 기능 행');
+  assert.deepEqual(owners('OPS-190'), ['F-04-2', 'F-04-20', 'F-04-22'], '단계 칸에 OPS-190이 든 기능 행');
+
+  const lines = readRepo('docs/BUILD_ORDER.md').split(/\r?\n/);
+  const rowOf = (id) => {
+    const rows = lines.filter((l) => l.startsWith(`| ${id} |`));
+    assert.equal(rows.length, 1, `docs/BUILD_ORDER.md에 ${id} 행이 ${rows.length}개다(1개여야 한다)`);
+    return rows[0];
+  };
+  const f098 = rowOf('F-09-8');
+  assert.ok(!stepsOf(cells(f098)).includes('OPS-300'), `F-09-8 행의 단계 칸 '${cells(f098)[3]}'에 OPS-300이 있다`);
+  // 계획 §4 [7]·[8]은 비고 칸을 고치지만, 칸 나누기에 기대지 않도록 행 전체에서 본다.
+  assert.ok(f098.includes('F-02-8'), 'F-09-8 행이 OPS-300 배포 몫을 맡은 F-02-8을 가리키지 않는다');
+  assert.ok(!f098.includes('`PEAKET_PROMETHEUS_URL`, kind Q-T12·G-09'), "F-09-8 행에 옛 'OPS-300 배포 몫' 목록('`PEAKET_PROMETHEUS_URL`, kind Q-T12·G-09')이 남았다");
+  assert.ok(!rowOf('F-02-1').includes('kind·배포 차트 몫은 F-09-8'), "F-02-1 행에 'kind·배포 차트 몫은 F-09-8'이 남았다");
 });
 
 test('--help는 사용법을 찍고 통과한다', () => {
