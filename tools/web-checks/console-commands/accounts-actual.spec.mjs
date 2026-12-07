@@ -53,11 +53,21 @@ async function api(page, method, path, body, headers = {}) {
   );
 }
 
+/**
+ * 손으로 여는 문맥에도 프로젝트 기기 값(User-Agent·화면 크기)과 설정 시간대를 준다. browser.newContext()는 프로젝트 use를 받지 않아
+ * 그대로 두면 Headless 기본 User-Agent로 로그인한다(기기 이름이 그 엔진의 데스크톱 값이 아니게 된다)
+ */
+const contextOptionsOf = (testInfo) => {
+  const u = testInfo.project.use;
+  const picked = { userAgent: u.userAgent, viewport: u.viewport, deviceScaleFactor: u.deviceScaleFactor, isMobile: u.isMobile, hasTouch: u.hasTouch, timezoneId: u.timezoneId ?? 'Asia/Seoul' };
+  return Object.fromEntries(Object.entries(picked).filter(([, v]) => v !== undefined));
+};
+
 /** 새 브라우저 문맥에서 그 무대 계정으로 로그인한다(그 엔진의 User-Agent로 세션을 연다) */
 async function login(browser, key) {
   const status = await stageStatus();
   const account = status.accounts[key];
-  const context = await browser.newContext();
+  const context = await browser.newContext(contextOptionsOf(test.info()));
   const page = await context.newPage();
   await signIn(page, account, BASE);
   return { context, page, account };
