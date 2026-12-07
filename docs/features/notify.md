@@ -734,9 +734,9 @@ docs/design/d5 §9.1의 '공연 전날·당일 아침 월렛 열기, 입장 24�
 - **시각**: docs/design/d5 §9.1의 전날·당일·24시간 전. '입장 10:00 전'은 `entry_opens_at`(없으면 `starts_at`)이 10:00 KST 전인지로 보고, 24시간 전의 기준도 `entry_opens_at`(없으면 `starts_at`)이다. 밤 경계는 d5 §9.1.1과 `isNightKst`를 쓴다. 작업에는 `next_attempt_at`으로 슬롯 시각을 적고, `expires_at`은 회차 시작이다. 슬롯이 `now - 10분`보다 이르면 건너뛴다.
 - **채널**: 이메일과 문자(SMS). 웹 푸시·알림톡은 이 슬라이스에서 만들지 않는다(Solapi 템플릿 없이도 동작하게).
 - **중복 키**: `WALLET_OPEN_REMINDER:{eventId}:{slot}:{accountId}:{channel}`, slot은 `D-1`·`DAY`·`24H`. 같은 슬롯이 다시 와도 한 번이다.
-- **보내기 직전 재확인**: 워커가 `WalletReminderGuard`로 회차 상태·시작 시각·현재 보유자·티켓 상태·키 등록(24H)을 다시 본다. 깨졌으면 보내지 않고 `EXPIRED`로 끝내며 `notify_suppressed_total{reason}`에 사유를 더한다. 연기·취소 뒤 새 일정은 생산자가 다음 바퀴에 새 작업으로 만든다.
+- **보내기 직전 재확인**: 워커가 `WalletReminderGuard`로 회차 상태·시작 시각·현재 보유자·티켓 상태·키 등록(24H)을 다시 본다. 깨졌으면 보내지 않고 `EXPIRED`로 끝내며 `notify_suppressed_total{reason}`에 사유를 더한다. 연기·취소 뒤 새 일정은 생산자가 다음 바퀴에 새 작업으로 만든다. 슬롯 시각을 지금 일정으로 다시 계산해 작업과 견주는 것은 첫 시도에서만 한다. 메일·문자 전송이나 재확인 조회가 일시 실패해 다시 집힌 작업은 자기 재시도 시각 때문에 일정이 바뀐 것으로 보지 않고, 회차 상태·시작 시각·보유자·티켓 상태·키만 다시 본다(ADR-0438 결정 7, §12 N-T19의 재시도, 계획 docs/review/plans/F-06-1-int.md §1.2).
 - **계약**: ticket-svc `TicketService.ListWalletReminderCandidates`(event_id·cursor·limit → candidates·next_cursor). 응답에 이메일·전화번호·결제자·좌석·금액을 싣지 않는다. 부르는 쪽은 core-svc만이다(proto README 호출자 허용 표).
-- **시험**: N-T19 ⑳~㉔. 실제 PostgreSQL·gRPC 왕복은 통합 CI가 본다.
+- **시험**: N-T19 ⑳~㉙. 실제 PostgreSQL(core·ticket DB)·gRPC 왕복과 재시도(㉕~㉘)는 core-svc 통합 시험 `test-int/notify-wallet-reminder.int.test.ts`가 본다.
 - **남는 것**: 실제 SES·Solapi 발송과 키는 F-06-6·F-06-9, 알림톡·웹 푸시는 뒤 슬라이스다.
 
 ## 5. 대기실 오픈 안내 대량 발송(추천 적용 2026-10-30)
