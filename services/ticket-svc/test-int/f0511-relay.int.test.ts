@@ -120,7 +120,7 @@ describe('F-05-11 IR-01 trade.tickets Outbox 릴레이(PostgreSQL·가짜 발행
     }
   });
 
-  test('F-05-11 IR-01 ② 발행기가 던지면 행을 남기고 sent_at을 쓰지 않으며 다음 묶음에서 다시 보낸다', async () => {
+  test('F-05-11 IR-01 ② 발행기가 던지면 행을 남기고 sent_at을 쓰지 않으며 다음 묶음에서 다시 보낸다 (CIFIXQL ⑥)', async () => {
     const eventId = randomUUID();
     const id = await writeTicketEvent(eventId);
     const r = recorder({ failFirst: true });
@@ -134,7 +134,8 @@ describe('F-05-11 IR-01 trade.tickets Outbox 릴레이(PostgreSQL·가짜 발행
       r.release();
       await expect.poll(() => r.batches.length, { timeout: 5_000 }).toBeGreaterThan(0);
       expect(r.batches.flat().map((x) => x.key)).toEqual([eventId]);
-      expect(await sentAtOf(id)).not.toBeNull();
+      // 발행기 기록은 릴레이 트랜잭션 안의 publish에서 쌓이고 sent_at은 그 뒤 같은 트랜잭션의 update·커밋에서 보인다. 커밋까지 기다린다(CIFIXQL ⑥)
+      await expect.poll(() => sentAtOf(id), { timeout: 5_000 }).not.toBeNull();
     } finally {
       await process.stop();
     }

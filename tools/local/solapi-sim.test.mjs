@@ -3,6 +3,9 @@
 // - N-T29 ②: 흉내가 붙인 X-Solapi-Signature는 정본 규칙(notify §4.9.3: 키 = SHA1(비밀)의 소문자 hex, HMAC-SHA256은 `<t>.<원문 본문>`, t는 5분 안)으로 맞고
 //   본문을 한 바이트 바꾸면 맞지 않는다. 서명 확인은 흉내의 서명 함수를 쓰지 않고 이 파일이 정본 글대로 따로 계산한다(계획 B-4 '짝 맞추기')
 // - N-T26 ② 덧씌우기: 'solapi-sim' 모드는 core-svc에 Solapi 값을 덮고 무작위 키·비밀은 Secret 참조로만 넣으며, 흉내를 데모 core 이미지(새 이미지 받기 없음)로 띄운다
+// - CIFIXQL ③(CIFIX-ql-2026-12-08 계획 3절 A-2·3): 무대·흉내는 SHA-1을 계산하지 않는다. 무대는 웹훅 키를 처음부터 소문자 hex 40자로 만들어 Secret 키 하나
+//   (PEAKET_NOTIFY_SMS_WEBHOOK_SECRET)에만 두고 core와 흉내가 그 같은 키를 읽는다. 흉내는 그 hex를 그대로 HMAC 키로 쓴다. 실제 Solapi와 같은지는
+//   이 파일이 정본 규칙(원래 비밀 → SHA-1 hex → HMAC)으로 따로 계산해 본다(시험 파일은 CodeQL 범위 밖)
 // 요청 인증 머리(HMAC-SHA256 apiKey·date·salt·signature, signature = HMAC-SHA256(API 비밀, date + salt) hex)는 Solapi 안내대로 이 파일이 만든다.
 // 실행(저장소 뿌리): node --test tools/local/solapi-sim.test.mjs
 import { test } from 'node:test';
@@ -13,7 +16,7 @@ import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEMO_IMAGES } from './demo-objects.mjs';
-import { startSolapiSim } from './e2e/solapi-sim.mjs';
+import { createSolapiSim, solapiSimOptionsFromEnv, startSolapiSim } from './e2e/solapi-sim.mjs';
 import { NOTIFY_STAGE, SMS_STAGE_MODES, SOLAPI_SIM, newVapidKeys, notifyStageEnv, notifyStageSecret, solapiSimObjects, withNotifyStage } from './e2e/notify-stage.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -21,7 +24,10 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const NOW = Date.parse('2026-12-04T01:00:00.000Z');
 const API_KEY = 'NCSTESTKEY0001';
 const API_SECRET = 'test-api-secret-0123456789abcdef';
-const WEBHOOK_SECRET = Buffer.alloc(32, 7).toString('base64url');
+/** Solapi 콘솔에 넣는 원래 웹훅 비밀(시험 값) */
+const WEBHOOK_ORIGINAL = Buffer.alloc(32, 7).toString('base64url');
+/** Secrets Manager·무대 Secret에 넣는 값 = SHA1(원래 비밀)의 소문자 hex 40자(notify §4.9.3, 런북 F-06-6 §5 단계 4). 흉내는 이 값을 받는다 */
+const WEBHOOK_KEY_HEX = createHash('sha1').update(WEBHOOK_ORIGINAL, 'utf8').digest('hex');
 const SEND_PATH = '/messages/v4/send-many/detail';
 /** 예매 확정 문자 대체 본문 꼴(notify §4.8). 한글 2바이트로 세어 80바이트라 SMS다 */
 const BOOKING_BODY = '피켓: 겨울 콘서트 예매가 확정되었습니다. 자세한 내용은 마이 티켓에서 확인하세요.';
@@ -70,7 +76,11 @@ async function reportReceiver(status = 200) {
  */
 async function harness(mode = 'fallback-sms') {
   const receiver = await reportReceiver();
-  const running = await startSolapiSim({ apiKey: API_KEY, apiSecret: API_SECRET, webhookSecret: WEBHOOK_SECRET, reportUrl: receiver.url, mode, reportDelayMs: 0, now: () => NOW });
+  // 흉내가 설정을 거절하면 보고 대역을 닫고 그 오류를 그대로 낸다(열린 포트가 시험 프로세스를 붙잡지 않게, CIFIXQL ③)
+  const running = await startSolapiSim({ apiKey: API_KEY, apiSecret: API_SECRET, webhookKeyHex: WEBHOOK_KEY_HEX, reportUrl: receiver.url, mode, reportDelayMs: 0, now: () => NOW }).catch(async (e) => {
+    await receiver.close();
+    throw e;
+  });
   const call = async (method, path, o = {}) => {
     const res = await fetch(`${running.url}${path}`, { method, headers: { 'content-type': 'application/json', ...(o.headers ?? {}) }, ...(o.body === undefined ? {} : { body: typeof o.body === 'string' ? o.body : JSON.stringify(o.body) }) });
     const text = await res.text();
@@ -205,7 +215,7 @@ function verifyBySpec(raw, header, secret, nowMs) {
   return { t, matches: want === parts.v1, v1: parts.v1 };
 }
 
-test('N-T29 ② Solapi 흉내가 붙인 X-Solapi-Signature는 정본 규칙(SHA1 키·t.본문 HMAC·5분)으로 검증되고 본문을 한 바이트 바꾸면 맞지 않는다', async () => {
+test('N-T29 ② Solapi 흉내가 붙인 X-Solapi-Signature는 정본 규칙(SHA1 키·t.본문 HMAC·5분)으로 검증되고 본문을 한 바이트 바꾸면 맞지 않는다 (CIFIXQL ③㉱: 흉내는 SHA1(원래 비밀) hex를 받는다)', async () => {
   const h = await harness('fallback-sms');
   try {
     const id = (await h.send([alimtalk(BOOKING_BODY)])).body.messageList[0].messageId;
@@ -213,7 +223,7 @@ test('N-T29 ② Solapi 흉내가 붙인 X-Solapi-Signature는 정본 규칙(SHA1
     assert.equal(h.receiver.received.length, 1);
     const report = h.receiver.received[0];
     const header = report.headers['x-solapi-signature'];
-    const ok = verifyBySpec(report.raw, header, WEBHOOK_SECRET, NOW);
+    const ok = verifyBySpec(report.raw, header, WEBHOOK_ORIGINAL, NOW);
     assert.equal(ok.matches, true, '정본 규칙으로 서명이 맞지 않는다');
     // t는 흉내 시계의 지금(초)이다
     assert.equal(ok.t, Math.floor(NOW / 1000));
@@ -221,14 +231,14 @@ test('N-T29 ② Solapi 흉내가 붙인 X-Solapi-Signature는 정본 규칙(SHA1
     // 본문 한 바이트가 바뀌면 맞지 않는다
     const tampered = Buffer.from(report.raw);
     tampered[Math.floor(tampered.length / 2)] ^= 0x01;
-    assert.equal(verifyBySpec(tampered, header, WEBHOOK_SECRET, NOW).matches, false);
-    // 키를 SHA1 hex가 아닌 비밀 원문으로 쓰면 맞지 않는다(키 만들기 단계를 건너뛴 흉내를 잡는다)
-    const rawKey = createHmac('sha256', WEBHOOK_SECRET).update(Buffer.concat([Buffer.from(`${ok.t}.`, 'utf8'), report.raw])).digest('hex');
+    assert.equal(verifyBySpec(tampered, header, WEBHOOK_ORIGINAL, NOW).matches, false);
+    // 키를 SHA1 hex가 아닌 비밀 원문으로 쓰면 맞지 않는다(흉내가 받은 hex를 다시 해시하거나 원문을 키로 쓰는 실수를 잡는다)
+    const rawKey = createHmac('sha256', WEBHOOK_ORIGINAL).update(Buffer.concat([Buffer.from(`${ok.t}.`, 'utf8'), report.raw])).digest('hex');
     assert.notEqual(rawKey, ok.v1);
     // 다른 비밀로는 맞지 않는다
     assert.equal(verifyBySpec(report.raw, header, Buffer.alloc(32, 8).toString('base64url'), NOW).matches, false);
     // t가 5분 밖이 되는 시각에서는 받는 쪽이 거절한다(같은 머리, 받는 시각만 6분 뒤)
-    assert.throws(() => verifyBySpec(report.raw, header, WEBHOOK_SECRET, NOW + 6 * 60 * 1000), /5분/);
+    assert.throws(() => verifyBySpec(report.raw, header, WEBHOOK_ORIGINAL, NOW + 6 * 60 * 1000), /5분/);
 
     // 같은 보고를 다시 보내면 원문 바이트가 같고 새로 단 서명도 정본 규칙으로 맞는다. 보고 기록에 resend가 하나 더 붙는다
     const again = await h.call('POST', `/__sim/reports/${id}/resend`);
@@ -238,7 +248,7 @@ test('N-T29 ② Solapi 흉내가 붙인 X-Solapi-Signature는 정본 규칙(SHA1
     const second = h.receiver.received[1];
     assert.ok(second.raw.equals(report.raw), '다시 보낸 보고의 원문이 첫 보고와 다르다');
     assert.equal(second.headers['x-solapi-event-name'], 'SINGLE-REPORT');
-    assert.equal(verifyBySpec(second.raw, second.headers['x-solapi-signature'], WEBHOOK_SECRET, NOW).matches, true);
+    assert.equal(verifyBySpec(second.raw, second.headers['x-solapi-signature'], WEBHOOK_ORIGINAL, NOW).matches, true);
     const reports = (await h.call('GET', '/__sim/reports')).body.reports;
     assert.deepEqual(reports.map((r) => [r.messageId, r.attempt, r.coreStatus]), [
       [id, 'first', 200],
@@ -264,7 +274,7 @@ function coreTemplate() {
 const appEnv = (t) => t.spec.containers.find((c) => c.name === 'app').env;
 const stageRef = (name, key = name) => ({ name, valueFrom: { secretKeyRef: { name: 'notify-e2e', key } } });
 
-test('N-T26 ② 알림 덧씌우기 solapi-sim 모드는 Solapi 값을 Secret 참조로만 덮고 흉내 서버를 데모 core 이미지로 띄우며 다른 모드로 바꾸면 그 값을 남기지 않는다', () => {
+test('N-T26 ② 알림 덧씌우기 solapi-sim 모드는 Solapi 값을 Secret 참조로만 덮고 흉내 서버를 데모 core 이미지로 띄우며 다른 모드로 바꾸면 그 값을 남기지 않는다 (CIFIXQL ③㉮㉯)', () => {
   // core-svc에 덮는 값(계획 B-1): 문자·알림톡 solapi, 흉내 주소, 발신번호·초당 한도·템플릿 표, S1 예매자 번호 하나뿐인 허용 목록. 무작위 값 넷(core가 읽는 것)은 Secret 참조
   const env = notifyStageEnv({ sms: 'solapi-sim' });
   const byName = new Map(env.map((e) => [e.name, e]));
@@ -291,12 +301,11 @@ test('N-T26 ② 알림 덧씌우기 solapi-sim 모드는 Solapi 값을 Secret �
   assert.deepEqual(withNotifyStage(on, { sms: 'off' }), withNotifyStage(coreTemplate(), { sms: 'off' }));
   assert.equal(appEnv(withNotifyStage(on, { sms: 'off' })).some((e) => e.name.startsWith('PEAKET_SOLAPI_') || e.name === 'PEAKET_NOTIFY_TEST_ALLOWLIST'), false);
 
-  // Secret notify-e2e: VAPID 셋 + 이 모드의 무작위 값 다섯(core용 넷 + 흉내 전용 원래 웹훅 비밀). core의 웹훅 값은 SHA1(원래 비밀) hex 40자(core 설정 조건), 실행마다 다르다
+  // Secret notify-e2e: VAPID 셋 + 이 모드의 무작위 값 넷(core와 흉내가 함께 읽는 것). 웹훅 키는 소문자 hex 40자(core 설정 조건), 실행마다 다르다.
+  // CIFIXQL ③㉮: 흉내 전용 원래 비밀 키(SOLAPI_SIM_WEBHOOK_SECRET)는 없다(무대는 원래 비밀을 만들지 않고 SHA-1도 계산하지 않는다)
   const data = SMS_STAGE_MODES['solapi-sim'].secretData();
-  // W4-CIFIX-5: core가 읽는 웹훅 값은 SHA1(원래 비밀) hex 40자이고, 원래 비밀은 흉내 전용 키 SOLAPI_SIM_WEBHOOK_SECRET에 따로 둔다
-  assert.deepEqual(Object.keys(data).sort(), [...secretNames, 'SOLAPI_SIM_WEBHOOK_SECRET'].sort());
+  assert.deepEqual(Object.keys(data).sort(), [...secretNames].sort());
   assert.match(data.PEAKET_NOTIFY_SMS_WEBHOOK_SECRET, /^[0-9a-f]{40}$/);
-  assert.ok(Buffer.from(data.SOLAPI_SIM_WEBHOOK_SECRET, 'base64url').length >= 32);
   for (const name of secretNames) assert.match(data[name], /^\S{12,}$/, name);
   assert.notDeepEqual(SMS_STAGE_MODES['solapi-sim'].secretData(), data);
   const secret = notifyStageSecret(newVapidKeys(), data);
@@ -318,11 +327,13 @@ test('N-T26 ② 알림 덧씌우기 solapi-sim 모드는 Solapi 값을 Secret �
   assert.equal(sim.imagePullPolicy, 'Never');
   assert.deepEqual(sim.command, ['node', '/sim/solapi-sim.mjs']);
   assert.deepEqual(pod.volumes, [{ name: 'script', configMap: { name: 'solapi-sim-script' } }]);
-  // 흉내는 core와 같은 Secret 키를 읽는다(API 키·비밀·웹훅 비밀). 보고는 core-svc 공개 웹훅 입구로 보낸다
+  // 흉내는 core와 같은 Secret 키를 읽는다(API 키·비밀·웹훅 키). 보고는 core-svc 공개 웹훅 입구로 보낸다
   const simEnv = new Map(sim.env.map((e) => [e.name, e]));
   assert.deepEqual(simEnv.get('SOLAPI_SIM_API_KEY'), stageRef('SOLAPI_SIM_API_KEY', 'PEAKET_SOLAPI_API_KEY'));
   assert.deepEqual(simEnv.get('SOLAPI_SIM_API_SECRET'), stageRef('SOLAPI_SIM_API_SECRET', 'PEAKET_SOLAPI_API_SECRET'));
-  assert.deepEqual(simEnv.get('SOLAPI_SIM_WEBHOOK_SECRET'), stageRef('SOLAPI_SIM_WEBHOOK_SECRET'));
+  // CIFIXQL ③㉯: 웹훅 키도 core가 읽는 키 PEAKET_NOTIFY_SMS_WEBHOOK_SECRET을 그대로 참조한다. 옛 환경 이름은 없다
+  assert.deepEqual(simEnv.get('SOLAPI_SIM_WEBHOOK_KEY_HEX'), stageRef('SOLAPI_SIM_WEBHOOK_KEY_HEX', 'PEAKET_NOTIFY_SMS_WEBHOOK_SECRET'));
+  assert.equal(simEnv.has('SOLAPI_SIM_WEBHOOK_SECRET'), false);
   assert.equal(simEnv.get('SOLAPI_SIM_REPORT_URL').value, 'http://core-svc.core.svc.cluster.local:8080/v1/notify-webhooks/solapi');
   assert.equal(simEnv.get('SOLAPI_SIM_MODE').value, 'fallback-sms');
   // core가 보내는 주소(PEAKET_SOLAPI_BASE_URL)는 이 Service의 이름·네임스페이스·포트와 같다
@@ -343,18 +354,49 @@ test('N-T26 ② 알림 덧씌우기 solapi-sim 모드는 Solapi 값을 Secret �
   );
 });
 
-test('W4CI5 ④ 로컬 무대가 core에는 SHA1 hex를, 흉내 서버에는 원래 비밀을 준다', () => {
+test('W4CI5 ④ CIFIXQL ③㉮㉯ 로컬 무대는 웹훅 키를 hex 40자로 만들어 Secret 키 하나에 두고 core와 흉내가 그 같은 키를 읽는다', () => {
   const data = SMS_STAGE_MODES['solapi-sim'].secretData();
-  const original = data.SOLAPI_SIM_WEBHOOK_SECRET;
-  assert.equal(typeof original, 'string');
-  // core 쪽 값 = SHA1(원래 비밀) hex. 원래 비밀 그대로가 core에 가면 안 된다
-  assert.equal(data.PEAKET_NOTIFY_SMS_WEBHOOK_SECRET, createHash('sha1').update(original, 'utf8').digest('hex'));
-  assert.notEqual(data.PEAKET_NOTIFY_SMS_WEBHOOK_SECRET, original);
-  // core 환경은 core 키를, 흉내 환경은 흉내 키를 읽는다
-  const core = new Map(notifyStageEnv({ sms: 'solapi-sim' }).map((e) => [e.name, e]));
-  assert.deepEqual(core.get('PEAKET_NOTIFY_SMS_WEBHOOK_SECRET'), stageRef('PEAKET_NOTIFY_SMS_WEBHOOK_SECRET'));
-  const sim = new Map(SMS_STAGE_MODES['solapi-sim'].objects()[1].spec.template.spec.containers[0].env.map((e) => [e.name, e]));
-  assert.deepEqual(sim.get('SOLAPI_SIM_WEBHOOK_SECRET'), stageRef('SOLAPI_SIM_WEBHOOK_SECRET'));
+  // ㉮ 웹훅 키는 처음부터 소문자 hex 40자이고, 흉내 전용 원래 비밀 키는 없다
+  assert.match(data.PEAKET_NOTIFY_SMS_WEBHOOK_SECRET, /^[0-9a-f]{40}$/);
+  assert.equal('SOLAPI_SIM_WEBHOOK_SECRET' in data, false);
+  const secret = notifyStageSecret(newVapidKeys(), data);
+  assert.equal('SOLAPI_SIM_WEBHOOK_SECRET' in secret.stringData, false);
+  assert.equal(secret.stringData.PEAKET_NOTIFY_SMS_WEBHOOK_SECRET, data.PEAKET_NOTIFY_SMS_WEBHOOK_SECRET);
+  // ㉯ core 환경과 흉내 환경이 같은 Secret(notify-e2e)의 같은 키를 참조한다(값이 우연히 같은 것이 아니라 구조로 같다)
+  const core = notifyStageEnv({ sms: 'solapi-sim' }).find((e) => e.name === 'PEAKET_NOTIFY_SMS_WEBHOOK_SECRET');
+  const simEnv = SMS_STAGE_MODES['solapi-sim'].objects()[1].spec.template.spec.containers[0].env;
+  const sim = simEnv.find((e) => e.name === 'SOLAPI_SIM_WEBHOOK_KEY_HEX');
+  assert.deepEqual(core?.valueFrom, { secretKeyRef: { name: 'notify-e2e', key: 'PEAKET_NOTIFY_SMS_WEBHOOK_SECRET' } });
+  assert.deepEqual(sim?.valueFrom, core?.valueFrom);
+  // 흉내 환경의 비밀 참조는 모두 core가 읽는 키 안에 있다(흉내만 읽는 비밀 키가 없다)
+  const coreKeys = new Set(notifyStageEnv({ sms: 'solapi-sim' }).flatMap((e) => (e.valueFrom?.secretKeyRef ? [e.valueFrom.secretKeyRef.key] : [])));
+  for (const e of simEnv.filter((x) => x.valueFrom?.secretKeyRef)) assert.ok(coreKeys.has(e.valueFrom.secretKeyRef.key), `흉내만 읽는 Secret 키: ${e.valueFrom.secretKeyRef.key}`);
   // 실행마다 다르다
-  assert.notEqual(SMS_STAGE_MODES['solapi-sim'].secretData().SOLAPI_SIM_WEBHOOK_SECRET, original);
+  assert.notEqual(SMS_STAGE_MODES['solapi-sim'].secretData().PEAKET_NOTIFY_SMS_WEBHOOK_SECRET, data.PEAKET_NOTIFY_SMS_WEBHOOK_SECRET);
+});
+
+test('CIFIXQL ③㉰ Solapi 흉내는 소문자 hex 40자 웹훅 키로만 만들어지고 환경 값 SOLAPI_SIM_WEBHOOK_KEY_HEX를 읽는다', () => {
+  const base = { apiKey: API_KEY, apiSecret: API_SECRET, reportUrl: 'http://127.0.0.1:9/v1/notify-webhooks/solapi', reportDelayMs: 0, now: () => NOW };
+  // 맞는 hex는 받는다(소켓 없이 처리 몸통만 만든다)
+  assert.equal(typeof createSolapiSim({ ...base, webhookKeyHex: WEBHOOK_KEY_HEX }).handle, 'function');
+  // 원래 비밀 꼴·대문자 hex·39자·41자·hex 밖 글자는 시작하지 않는다. 오류 문구에 그 값이 없다
+  assert.ok(/[a-f]/.test(WEBHOOK_KEY_HEX), '대문자 사례가 소문자와 달라야 한다');
+  const bad = [WEBHOOK_ORIGINAL, WEBHOOK_KEY_HEX.toUpperCase(), WEBHOOK_KEY_HEX.slice(0, 39), `${WEBHOOK_KEY_HEX}0`, `${WEBHOOK_KEY_HEX.slice(0, 39)}z`];
+  for (const value of bad) {
+    assert.throws(
+      () => createSolapiSim({ ...base, webhookKeyHex: value }),
+      (e) => e instanceof Error && !e.message.includes(value) && /webhookKeyHex/.test(e.message),
+      `웹훅 키(길이 ${value.length})를 받았다`,
+    );
+  }
+  // 빈 값, 옛 설정 이름(webhookSecret)만 준 것도 시작하지 않는다
+  assert.throws(() => createSolapiSim({ ...base, webhookKeyHex: '' }), /webhookKeyHex/);
+  assert.throws(() => createSolapiSim({ ...base, webhookSecret: WEBHOOK_KEY_HEX }), /webhookKeyHex/);
+  // 파드 환경 값: SOLAPI_SIM_WEBHOOK_KEY_HEX를 webhookKeyHex로 읽고, 옛 이름 SOLAPI_SIM_WEBHOOK_SECRET은 읽지 않는다
+  const env = { SOLAPI_SIM_API_KEY: API_KEY, SOLAPI_SIM_API_SECRET: API_SECRET, SOLAPI_SIM_REPORT_URL: base.reportUrl, SOLAPI_SIM_WEBHOOK_KEY_HEX: WEBHOOK_KEY_HEX };
+  assert.equal(solapiSimOptionsFromEnv(env).webhookKeyHex, WEBHOOK_KEY_HEX);
+  const { SOLAPI_SIM_WEBHOOK_KEY_HEX: _drop, ...withoutKey } = env;
+  const old = solapiSimOptionsFromEnv({ ...withoutKey, SOLAPI_SIM_WEBHOOK_SECRET: WEBHOOK_KEY_HEX });
+  assert.notEqual(old.webhookKeyHex, WEBHOOK_KEY_HEX);
+  assert.equal('webhookSecret' in old, false);
 });

@@ -1124,3 +1124,61 @@ test('GAT-010 가짜 API 기기 키 등록은 계약 모양이고 벡터 keyId�
     server.close();
   }
 });
+
+// CIFIX-ql-2026-12-08 ④(계획 3절 B): CodeQL js/reflected-xss(알림 #30)가 본 네 흐름은 요청 질의 값을 JSON 응답에 싣는다.
+// 기능(값을 돌려줌)은 그대로 두되, 응답 형식을 JSON으로 못 박고(nosniff) 본문 원문 바이트에 '<'·'>'가 없어야 한다(해석한 JSON만 보면 빈 통과라 원문을 본다).
+// 원천은 질의 값이고, 검색 두 경로는 그 값이 계약상 받아들여지는 꼴(50자 이하, 자동완성 2자 이상)이라 200으로 실제 반사가 일어난다.
+const XSS_PROBE = `<script>alert(1)</script>&'"`;
+/** 응답 원문 바이트와 머리 */
+async function rawOf(base, path) {
+  const res = await fetch(`${base}${path}`);
+  return { status: res.status, type: res.headers.get('content-type'), nosniff: res.headers.get('x-content-type-options'), raw: Buffer.from(await res.arrayBuffer()) };
+}
+const JSON_TYPE = /^application\/(?:problem\+)?json(?:;\s*charset=utf-8)?$/i;
+
+test('CIFIXQL ④ 가짜 API는 질의 값을 싣는 네 경로(상태·좌석 스트림 제어·검색·자동완성)에서 JSON 형식·nosniff로 답하고 원문에 < >가 없으며 값은 그대로 돌려준다', async () => {
+  const server = await startMockApi({ port: 0 });
+  const { port } = server.address();
+  try {
+    const base = `http://127.0.0.1:${port}`;
+    const q = (o) => `?${new URLSearchParams(o)}`;
+    const cases = [
+      { path: `/__mock/state${q({ home: XSS_PROBE })}`, value: (b) => b.home },
+      { path: `/__mock/seat-state${q({ op: XSS_PROBE })}`, value: (b) => b.op },
+      { path: `/v1/search${q({ q: XSS_PROBE })}`, value: (b) => b.query.normalized },
+      { path: `/v1/search/suggestions${q({ q: XSS_PROBE })}`, value: (b) => b.query },
+    ];
+    for (const { path, value } of cases) {
+      const r = await rawOf(base, path);
+      // ㉮ 200(400이면 반사가 일어나지 않아 이 시험의 뜻이 없다)
+      assert.equal(r.status, 200, path);
+      // ㉯ JSON 형식
+      assert.match(r.type ?? '', JSON_TYPE, `${path} content-type: ${r.type}`);
+      // ㉰ 브라우저가 형식을 짐작하지 않게
+      assert.equal(r.nosniff, 'nosniff', `${path} x-content-type-options`);
+      // ㉱ 원문 바이트에 '<'(0x3c)·'>'(0x3e)가 없다
+      assert.equal(r.raw.includes(0x3c), false, `${path} 원문에 '<'가 있다`);
+      assert.equal(r.raw.includes(0x3e), false, `${path} 원문에 '>'가 있다`);
+      // ㉲ 해석한 값에는 보낸 값이 그대로 있다(이 값은 이미 정규화된 꼴이라 검색 정규화 뒤에도 같다)
+      assert.equal(value(JSON.parse(r.raw.toString('utf8'))), XSS_PROBE, path);
+    }
+
+    // 그림 경로: image/svg+xml·nosniff이고 본문은 질의에 따라 바뀌지 않는다
+    const plain = await rawOf(base, '/img/poster-a/640.webp');
+    const probed = await rawOf(base, `/img/poster-a/640.webp${q({ x: XSS_PROBE })}`);
+    for (const r of [plain, probed]) {
+      assert.equal(r.status, 200);
+      assert.match(r.type ?? '', /^image\/svg\+xml\b/);
+      assert.equal(r.nosniff, 'nosniff');
+    }
+    assert.ok(probed.raw.equals(plain.raw), '그림 본문이 질의 값에 따라 바뀌었다');
+    assert.equal(probed.raw.includes(Buffer.from('script')), false);
+
+    // 본문 없는 사전 요청(204)도 nosniff를 단다
+    const pre = await fetch(`${base}/v1/home`, { method: 'OPTIONS' });
+    assert.equal(pre.status, 204);
+    assert.equal(pre.headers.get('x-content-type-options'), 'nosniff');
+  } finally {
+    server.close();
+  }
+});

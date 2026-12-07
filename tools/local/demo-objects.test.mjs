@@ -4,7 +4,7 @@
 // 실행(저장소 뿌리): node --test "tools/local/*.test.mjs"
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -331,7 +331,7 @@ test('F-06-6 데모 발송 설정은 비밀 파일에 있을 때만 demo-core로
   const env = demoNotifyEnv({
     sesRegion: 'ap-northeast-2',
     mail: { from: 'no-reply@peaket.site', fromDomain: 'peaket.site', configurationSet: 'peaket-notify', snsTopicArn: 'arn:aws:sns:ap-northeast-2:1:t', ratePerSec: 14 },
-    sms: { apiKey: 'k', apiSecret: 's', senderNumber: '01012345678', webhookSecret: 'w', ratePerSec: 20 },
+    sms: { apiKey: 'k', apiSecret: 's', senderNumber: '01012345678', webhookSecret: 'f0e1d2c3b4a5968778695a4b3c2d1e0f12345678', ratePerSec: 20 },
     vapid: { privateKey: 'priv', publicKey: 'pub', subject: 'mailto:no-reply@peaket.site' },
     optoutKey: 'optout',
     topicKey: 'topic',
@@ -545,13 +545,37 @@ test('I-T34 ③ 데모 identity 값은 Outbox 릴레이를 켠다', () => {
   assert.match(provided.get('PEAKET_OUTBOX_DATABASE_URL'), /\/peaket_demo_identity(\?|$)/, '릴레이 Outbox 주소가 데모 identity DB가 아니다');
 });
 
-test('W4CI5 ④ 데모 무대는 core 환경에 SHA1(원래 비밀) hex를 넣고 비밀 파일의 원래 비밀은 그대로 두지 않는다', () => {
-  const original = randomBytes(32).toString('base64url');
-  const stored = createHash('sha1').update(original, 'utf8').digest('hex');
-  const env = demoNotifyEnv({ sms: { apiKey: 'k', apiSecret: 's', senderNumber: '01012345678', webhookSecret: original, ratePerSec: 20 } });
-  assert.match(env.PEAKET_NOTIFY_SMS_WEBHOOK_SECRET, /^[0-9a-f]{40}$/);
-  assert.equal(env.PEAKET_NOTIFY_SMS_WEBHOOK_SECRET, stored);
-  assert.notEqual(env.PEAKET_NOTIFY_SMS_WEBHOOK_SECRET, original);
-  // 값이 없으면 칸을 만들지 않는다(빈 값의 해시를 넣어 fail-closed를 흐리지 않는다)
+// CIFIX-ql-2026-12-08: 비밀 파일의 notify.sms.webhookSecret은 Secrets Manager에 넣는 값과 같은 SHA1(secret) 소문자 hex 40자다
+// (notify §4.9.3, 런북 F-06-6 §5 단계 4·§6). 무대는 그 값을 그대로 옮기고 SHA-1을 계산하지 않는다(CodeQL 알림 #46, 계획 3절 A-1)
+test('W4CI5 ④ CIFIXQL ② 데모 무대는 비밀 파일의 SHA1(secret) hex를 core 환경에 그대로 옮기고, hex 40자가 아닌 값은 값을 싣지 않은 오류로 멈춘다', () => {
+  const sms = (webhookSecret) => ({ sms: { apiKey: 'k', apiSecret: 's', senderNumber: '01012345678', webhookSecret, ratePerSec: 20 } });
+  // ㉮ 소문자 hex 40자는 같은 값으로 간다(다시 해시하지 않는다)
+  for (const hex of [randomBytes(20).toString('hex'), '0123456789abcdef0123456789abcdef01234567']) {
+    assert.equal(demoNotifyEnv(sms(hex)).PEAKET_NOTIFY_SMS_WEBHOOK_SECRET, hex);
+  }
+  // ㉯ 원래 비밀 꼴(base64url 43자)·대문자 hex·39자·41자·hex 밖 글자는 던진다. 오류 문구에 값은 없고 칸 이름·SHA1·런북 위치가 있다
+  const bad = [
+    randomBytes(32).toString('base64url'),
+    randomBytes(20).toString('hex').toUpperCase().replace(/^[0-9]/, 'A'),
+    randomBytes(20).toString('hex').slice(0, 39),
+    `${randomBytes(20).toString('hex')}a`,
+    `${randomBytes(20).toString('hex').slice(0, 39)}g`,
+  ];
+  for (const value of bad) {
+    assert.throws(
+      () => demoNotifyEnv(sms(value)),
+      (e) => {
+        assert.ok(e instanceof Error, String(e));
+        assert.ok(!e.message.includes(value), `오류 문구에 비밀 값이 들어갔다: ${e.message.replace(value, '<값>')}`);
+        assert.match(e.message, /notify\.sms\.webhookSecret/);
+        assert.match(e.message, /SHA1/);
+        assert.match(e.message, /F-06-6/);
+        return true;
+      },
+      `hex 40자가 아닌 값(길이 ${value.length})을 받았다`,
+    );
+  }
+  // ㉰ 키가 없거나 빈 글자면 칸을 만들지 않는다(core가 fail-closed로 멈춘다, TRW5-03)
   assert.equal('PEAKET_NOTIFY_SMS_WEBHOOK_SECRET' in demoNotifyEnv({ sms: { apiKey: 'k' } }), false);
+  assert.equal('PEAKET_NOTIFY_SMS_WEBHOOK_SECRET' in demoNotifyEnv(sms('')), false);
 });
