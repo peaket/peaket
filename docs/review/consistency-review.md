@@ -997,6 +997,7 @@
 | R-948 | CIFIX-ql 시험이 넣은 가짜 SHA1 꼴 웹훅 키 hex가 이력 gitleaks 검사에서 generic-api-key로 막혔다 | tools/ci/gitleaks.toml, tools/ci/scan-tools.test.mjs | 이력 값이라 '시험 코드의 가짜 값' 블록(시험 경로·AND)에 값 꼴 그대로 더하고 CIFIXGL ①이 그 값·시험 경로에서만 풀리는지 지킴 | 통과 |
 | R-949 | ticket-svc transfer-f052 경합 시험 둘이 결과 분포(두 갈래 모두)와 정본상 정상 과부하 거절 없음에 기대 CI에서 흔들렸다 | services/ticket-svc/test-int/transfer-f052.int.test.ts | 행 잠금 장벽으로 두 갈래를 결정적으로 지나는 시험을 두고, 경합 시험은 표마다 불변식만 보며 server-busy 거절은 같은 ID 재호출로 다룸(F052RACE ①~④) | 통과 |
 | R-950 | 단계 OPS-300·OPS-190이 열려 있는데 맡던 F- 행이 모두 완료라 남은 몫(차트·kind 리더 교체, ADR-0418 결정 7 확인)을 맡을 행이 없었다 | docs/BUILD_ORDER.md, docs/release/v1-scope.md·json, tools/ci/release-scope.mjs·시험 | 기능 행 F-02-8·F-04-22를 더하고 단계 꼬리·F-09-8 비고가 새 행을 가리키게 하며 RR2 ①~⑤가 개수·자리·몫 겹침 없음을 지킴 | 통과 |
+| R-951 | ADR-0418 결정 7(RB-05 K 유지)이 '소유자 확인 전'이라 단계 OPS-190과 맡을 행 F-04-22가 열려 있었다 | docs/adr/0418·0181, docs/BUILD_ORDER.md, docs/release/v1-scope.md, docs/wbs | 2026-12-08 소유자 확인을 원문과 함께 적고 F-04-22 완료·OPS-190 체크로 닫음 | 통과 |
 
 ## 4. 숫자 일치표
 
