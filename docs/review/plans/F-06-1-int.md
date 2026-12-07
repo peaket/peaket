@@ -109,11 +109,17 @@
 
 | 대상 | 기준 트리 기대 | 실제(시험 담당) |
 | --- | --- | --- |
-| ㉕ ticket DB·gRPC 왕복 | 통과(표본 M1~M6로 실패 확인) | |
-| ㉖ 실제 조립 생산자 | 통과(표본 M5·M7·M8·M10) | |
-| ㉗ 실제 저장소 워커 | 통과(표본 M8·M9) | |
-| ㉘ 재시도(통합) | 실패 — 다음 시도 `EXPIRED`·`wallet-event-changed` | |
-| ㉙ 재시도(단위) | 실패 — 같은 까닭 | |
+| ㉕ ticket DB·gRPC 왕복 | 통과(표본 M1~M6로 실패 확인) | 미실행(측정 창) — 타입 검사만 통과 |
+| ㉖ 실제 조립 생산자 | 통과(표본 M5·M7·M8·M10) | 미실행(측정 창) |
+| ㉗ 실제 저장소 워커 | 통과(표본 M8·M9) | 미실행(측정 창) |
+| ㉘ 재시도(통합) | 실패 — 다음 시도 `EXPIRED`·`wallet-event-changed` | 미실행(측정 창). ① 메일 5xx 재시도·② 닫힌 포트 원천 두 시험으로 나눠 씀 |
+| ㉙ 재시도(단위) | 실패 — 같은 까닭 | **실패 확인**: 1/10 실패(⑳~㉔ 9개 통과). 까닭은 다시 집힌 시도의 `{ sent: 0, expired: 1 }`(기대 `sent: 1, expired: 0`) — 결함 D1 그대로. 계획 §2.2 고침을 임시로 넣으면 10/10 통과(뒤 단언 '첫 시도 슬롯 어긋남은 event-changed' 포함), 곧바로 되돌림 |
+
+- **시험 담당(2026-12-08, `claude-lanecs-f061int-test`)**:
+  - 단위: `pnpm --filter @peaket/core-svc exec vitest run test/notify-wallet-reminder.test.ts`(패키지 `test` 스크립트는 파일 인자를 뒤의 `node --test`에 넘겨 vitest 전체를 돌리므로 vitest를 바로 불렀다). 기준 트리 10개 중 1개 실패(㉙), 까닭은 위 표.
+  - 통합: `services/core-svc/test-int/notify-wallet-reminder.int.test.ts`에 ㉕·㉖·㉗·㉘ ①·㉘ ② 다섯 시험. 의존 dist 빌드(`pnpm exec turbo run build --filter=@peaket/core-svc^... --filter=@peaket/ticket-svc^...`) 끝. Docker 잠금은 다른 갈래(`lane-obs-F-01-11-s4`)가 잡고 있어 줄을 서 기다리다, 감독 지시로 측정 갈래(`lane-measure-F-04-8`, docker-all 약 40분, 07:48 잡음)에 자리를 내주고 줄에서 빠졌다. 그래서 통합 시험 실행·틀린 구현 표본(M1~M10)은 **미실행(측정 창)** 이다. 다음 담당(같은 시험 세션의 이어 받기 또는 시험 리뷰 전 감독)이 잠금을 잡고 `pnpm --filter @peaket/core-svc test:integration test-int/notify-wallet-reminder.int.test.ts`로 ㉘ 실패·㉕~㉗ 통과를 보고, 표본 M1~M10을 하나씩 넣었다 되돌리며 이 표를 채운다.
+  - 표본 넣고 빼기 도구는 시험 담당 스크래치(커밋하지 않음)에 만들어 두었고, 넣기·되돌리기를 한 번씩 해 보아 제품 코드 변경 0(`git diff --stat` 빈 값)을 확인했다.
+  - 그 밖: `pnpm --filter @peaket/core-svc typecheck`(tsc --noEmit, test-int와 가져온 ticket-svc 원본 포함) 통과, `pnpm lint` 통과(뿌리 ESLint는 시험 파일을 보지 않는다), `python -X utf8 tools/doc-check/check_all.py` 오류 0.
 
 ## 시험 결과
 
@@ -144,7 +150,7 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-lanecs-f061int-plan | claude-opus-5-5 | 2026-12-07T21:30+09:00 | 2026-12-07T22:20+09:00 |
-| test | | | | |
+| test | claude-lanecs-f061int-test | claude-opus-5-5 | 2026-12-08T07:00+09:00 | 2026-12-08T07:55+09:00 |
 | review | | | | |
 | impl | | | | |
 

@@ -1,4 +1,4 @@
-// F-06-1-wallet N-T19 ⑳~㉓: WALLET_OPEN_REMINDER 예약 생산자와 발송 직전 재확인.
+// F-06-1-wallet N-T19 ⑳~㉓, F-06-1-int N-T19 ㉙: WALLET_OPEN_REMINDER 예약 생산자와 발송 직전 재확인, 재시도한 안내(계획 docs/review/plans/F-06-1-int.md §1.2 D1).
 // 정본: docs/features/notify.md §4.15, docs/design/d5 §9.1(4253·4318), docs/features/offline-gate.md §2,
 //       ADR-0438, 계획 docs/review/plans/F-06-1-wallet.md §15.
 // 가짜는 경계(시계·WalletReminderSource·회차 디렉터리·메일·문자 전송기·받는 사람 조회)에만 두고,
@@ -11,6 +11,7 @@ import {
   FakePushTransport,
   FakeSmsTransport,
   FanNotificationWorker,
+  MailTransportError,
   MemoryFanNotifyStore,
   NotificationIntake,
   type NotificationJob,
@@ -544,5 +545,60 @@ describe('N-T19 ㉓ 발송 직전 재확인', () => {
     expect(cancelled.mail.sent).toHaveLength(0);
     expect(cancelled.store.deliveries.map((d) => d.status)).toEqual(['EXPIRED', 'EXPIRED']);
     expect(cancelled.reasons.sort()).toEqual(['wallet-event-cancelled', 'wallet-event-cancelled']);
+  });
+});
+
+describe('N-T19 ㉙ 재시도한 월렛 안내(F-06-1-int D1)', () => {
+  test('N-T19 ㉙ 재시도 작업은 자기 재시도 시각 때문에 event-changed로 끝나지 않고, 첫 시도의 슬롯 어긋남은 그대로 event-changed다(D1)', async () => {
+    // 회차 시작 12-24 20:00 KST, 입장 19:00. D-1 슬롯은 시작일(KST) 전날 18:00이다(notify §4.15, d5 §9.1 '전날 18:00')
+    const event = eventRow({ startsAt: kst('2026-12-24T20:00:00'), entryOpensAt: kst('2026-12-24T19:00:00') });
+    const slotAt = kst('2026-12-23T18:00:00');
+    const h = harness(kst('2026-12-23T17:55:00'));
+    h.events.rows.set(event.eventId, event);
+    const accountId = randomUUID();
+    h.recipients.rows.set(accountId, { accountId, status: 'ACTIVE', verified: true, locale: 'ko', email: 'fan@example.com', phone: '+821012345678' });
+    h.source.put(event.eventId, [candidate(event, accountId)]);
+    await enqueueWalletJobs(h, { event, slot: 'D-1', accountId, slotAt });
+    const Guard = await loadGuard();
+    const worker = h.workerWithGuard(new Guard({ source: h.source, events: h.events, clock: h.clock }));
+    const emailKey = jobKey(event.eventId, 'D-1', accountId, 'EMAIL');
+    const smsKey = jobKey(event.eventId, 'D-1', accountId, 'SMS');
+
+    // 첫 시도: 메일 대행사가 5xx(일시 실패)를 한 번 낸다. 문자는 간다
+    h.mail.fail.push(new MailTransportError('RETRYABLE', 'mail provider 503', 503));
+    h.clock.advance(slotAt.getTime() - h.clock.now());
+    expect(await worker.processDue(slotAt)).toMatchObject({ attempted: 2, sent: 1, retrying: 1, expired: 0 });
+    // 5xx는 간격을 두고 다시 보낸다. 첫 간격은 1분이다(notify §12 N-T19 판정 '1분·5분…')
+    const retryAt = new Date(slotAt.getTime() + MINUTE);
+    const retried = h.store.jobs.get(emailKey);
+    expect(retried).toMatchObject({ status: 'RETRYING', attempts: 1 });
+    expect(retried!.nextAttemptAt.getTime()).toBe(retryAt.getTime());
+    expect(h.store.deliveries.map((d) => [d.dedupKey, d.status])).toEqual([[smsKey, 'SENT']]);
+
+    // 다시 집힌 시도: 회차·보유자·티켓·키가 그대로라 보낸다. 자기 재시도 시각(18:01)을 '일정 바뀜'으로 보지 않는다(notify §4.15 '보내기 직전 재확인', ADR-0438 결정 7)
+    h.clock.advance(MINUTE);
+    expect(await worker.processDue(retryAt)).toMatchObject({ attempted: 1, sent: 1, expired: 0 });
+    expect(h.reasons).toEqual([]);
+    expect(h.mail.sent.map((m) => m.messageKey)).toEqual([emailKey]);
+    expect(h.store.jobs.has(emailKey)).toBe(false);
+    expect(h.store.deliveries.filter((d) => d.dedupKey === emailKey).map((d) => d.status)).toEqual(['SENT']);
+
+    // 첫 시도(attempts=0)의 슬롯 어긋남은 여전히 event-changed다. 시작 시각은 그대로이고 입장만 09:30으로 당겨져
+    // DAY 슬롯이 09:00에서 08:00(입장 10:00 KST 전)으로 바뀌었다(고침이 슬롯 비교를 통째로 없애지 않게)
+    const moved = harness(kst('2026-12-23T17:55:00'));
+    moved.events.rows.set(event.eventId, event);
+    const holder = randomUUID();
+    moved.source.put(event.eventId, [candidate(event, holder)]);
+    const daySlot = kst('2026-12-24T09:00:00');
+    await enqueueWalletJobs(moved, { event, slot: 'DAY', accountId: holder, slotAt: daySlot });
+    const movedWorker = moved.workerWithGuard(new Guard({ source: moved.source, events: moved.events, clock: moved.clock }));
+    moved.events.rows.set(event.eventId, { ...event, entryOpensAt: kst('2026-12-24T09:30:00') });
+    moved.clock.advance(daySlot.getTime() - moved.clock.now());
+
+    expect(await movedWorker.processDue(daySlot)).toMatchObject({ attempted: 2, sent: 0, expired: 2 });
+    expect(moved.mail.sent).toHaveLength(0);
+    expect(moved.sms.sent).toHaveLength(0);
+    expect(moved.store.deliveries.map((d) => d.status)).toEqual(['EXPIRED', 'EXPIRED']);
+    expect(moved.reasons.sort()).toEqual(['wallet-event-changed', 'wallet-event-changed']);
   });
 });
