@@ -128,8 +128,6 @@ test('F-03-5 T22 ① OPS-410 콘솔 로컬 넘김은 gw-ops가 core-svc로 보�
     '/v1/ops/places/0194b000-0000-7000-8000-00000000p001',
     '/v1/ops/productions',
     `/v1/ops/productions/${EVENT}/aliases`,
-    `/v1/ops/events/${EVENT}/reports`,
-    `/v1/ops/events/${EVENT}/reports/daily`,
     `/v1/ops/events/${EVENT}/scale-changes`,
     '/v1/ops/reviews',
     '/v1/ops/sale-reviews',
@@ -143,6 +141,9 @@ test('F-03-5 T22 ① OPS-410 콘솔 로컬 넘김은 gw-ops가 core-svc로 보�
     '/v1/ops/notice-templates',
     '/v1/ops/commands',
     '/v1/ops/auth/sessions',
+    // 공연 리포트는 ops-svc가 낸다(gw-ops 라우트 원천 ops-event-readiness 규칙, docs/features/analytics.md §2, CIFIX-mq L·CIFIX-mq2 MQ2-01)
+    `/v1/ops/events/${EVENT}/reports`,
+    `/v1/ops/events/${EVENT}/reports/daily`,
     // 경로 마디 경계: 접두사 글자만 같은 이웃 경로, 회차 아래의 다른 경로, 회차 마디가 둘인 경로
     '/v1/ops/productionsx',
     '/v1/ops/searches',
