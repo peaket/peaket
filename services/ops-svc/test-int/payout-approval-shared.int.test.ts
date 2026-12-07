@@ -50,6 +50,7 @@ class FakePayments implements PayoutPaymentClient {
   failExecute = false;
   failExpire = false;
   expireReply: string | undefined;
+  promoterIds: readonly string[] = ['promoter-1'];
   statementRows: Record<string, unknown>[] = [];
   async createBatch(input: { pg: 'TOSS' | 'PORTONE'; pgStore: 'STANDARD' | 'ESCROW'; payoutDate: string }) {
     this.calls.push('create');
@@ -95,8 +96,11 @@ class FakePayments implements PayoutPaymentClient {
   async expireBatch(batchId: string, input: { approvalId: string; postponedPayoutDate: string }) {
     this.calls.push('expire');
     if (this.failExpire) throw new ProblemError({ type: 'payout-batch-not-expellable', status: 409, title: '만료할 수 없는 묶음입니다' });
-    this.batches.find((b) => b.batchId === batchId)!.status = 'EXPIRED';
-    return { batchId, status: 'EXPIRED' as const, postponedPayoutDate: this.expireReply ?? input.postponedPayoutDate };
+    const batch = this.batches.find((b) => b.batchId === batchId)!;
+    const firstExpiry = batch.status !== 'EXPIRED';
+    batch.status = 'EXPIRED';
+    // MQ-02: 실제 payment 만료 응답(adapters/payment-http.ts, settlement §10의 F-06-3 S1b)처럼 판매자 목록과 첫 만료 표시를 함께 준다
+    return { batchId, status: 'EXPIRED' as const, postponedPayoutDate: this.expireReply ?? input.postponedPayoutDate, promoterIds: this.promoterIds, firstExpiry };
   }
   async recordPortoneExecution(batchId: string) {
     this.calls.push('portone');
@@ -151,6 +155,7 @@ beforeEach(async () => {
   payments.failExecute = false;
   payments.failExpire = false;
   payments.expireReply = undefined;
+  payments.promoterIds = ['promoter-1'];
   payments.statementRows = [];
   notified.length = 0;
   alerts.length = 0;
@@ -414,8 +419,16 @@ describe('S2B-I 지급 승인 공용 표 경로(실제 PostgreSQL)', () => {
     clock.advance(DUE.getTime() - clock.now());
 
     expect(await tick()).toMatchObject({ expired: 1, failed: 0 });
-    expect(notified).toHaveLength(1);
-    expect(alerts).toHaveLength(1);
+    // 판매자마다 PAYOUT_POSTPONED 한 번, 미룬 지급일은 payment가 확인한 다음 영업일(settlement §10 15시 만료의 구현)
+    expect(notified).toEqual([
+      expect.objectContaining({
+        approvalId,
+        event: 'PAYOUT_POSTPONED',
+        recipient: { kind: 'PARTNER', promoterId: 'promoter-1' },
+        payoutDate: '2026-11-23',
+      }),
+    ]);
+    expect(alerts).toEqual([expect.objectContaining({ approvalId, kind: 'settlement_batch_unapproved', pg: 'TOSS', payoutDate: PAYOUT_DATE })]);
 
     expect(await one('select status, close_reason, version from approval_request where id = $1', [approvalId])).toMatchObject({
       status: 'EXPIRED',

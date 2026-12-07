@@ -146,7 +146,8 @@ describe('S2B-M 0061 마이그레이션(실제 PostgreSQL)', () => {
       const requests = await many(client, "select * from approval_request where kind = 'PAYOUT_BATCH'");
       expect(requests).toHaveLength(7);
       const byId = new Map(requests.map((r) => [r.id, r]));
-      const detail = new Map((await many(client, 'select * from payout_batch_approval')).map((r) => [r.approval_id, r]));
+      // MQ-01: date 칸은 pg 드라이버가 로컬 자정 Date로 바꿔 TZ에 따라 하루가 밀린다. 글자 그대로(::text) 읽어 비교한다
+      const detail = new Map((await many(client, 'select *, payout_date::text as payout_date_text from payout_batch_approval')).map((r) => [r.approval_id, r]));
       expect(detail.size).toBe(7);
       for (const [name, r] of Object.entries(rows)) {
         const ar = byId.get(r.id);
@@ -178,8 +179,7 @@ describe('S2B-M 0061 마이그레이션(실제 PostgreSQL)', () => {
           approved_at: r.approvedAt,
           executed_at: r.executedAt,
         });
-        expect(d!.payout_date, name).toBeDefined();
-        expect(iso(d!.payout_date).slice(0, 10), name).toBe(PAYOUT_DATE);
+        expect(d!.payout_date_text, name).toBe(PAYOUT_DATE);
       }
 
       // 투표 backfill은 EXECUTING·DONE·FAILED·APPROVED만. EXPIRED·REJECTED·PENDING은 아니다
