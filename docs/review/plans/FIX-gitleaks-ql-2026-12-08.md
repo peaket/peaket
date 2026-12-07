@@ -1,0 +1,79 @@
+# 작업 계획: FIX-gitleaks-ql-2026-12-08 — 이력에 든 가짜 웹훅 키 hex의 gitleaks 오탐을 허용 목록에 좁게 더하는 계획
+
+- **무엇**: `develop`의 `security-scan`(실행 47862960015) gitleaks 잡이 막힌 까닭과 고칠 방향, 시험 목록을 적은 작업 목록이다(docs/architecture.md §8.6의 4). 검토 기록이고 규범이 아니다. 정본과 다르면 정본이 이긴다.
+- **바탕**: 작업 폴더 `D:/ticketpass-gl`, 가지 `fix/gitleaks-ql`, 기준 `develop` `ddfdc96dd`.
+- **묶음 ID와 차례**: 파일 이름 `FIX-gitleaks-ql-2026-12-08`. **B 등급 묶음이고 시험 먼저다**(계획 → 시험 → 시험 리뷰 → 구현 → 기록, ADR-0372). `Batch-Grade`는 달지 않는다. B 등급이라 구현 리뷰와 검증 담당은 없다. 감독이 게이트·합치기·기록을 맡는다.
+- **정본**: docs/devops.md §4.4 '시험·데모 값의 꼴과 도구 판' ①(이미 이력에 들어간 값은 오탐으로 보고 `gitleaks.toml` 허용 목록에 까닭·그 값 그대로의 꼴·그 값이 있는 경로를 `AND`로 둔다, 기록은 다시 쓰지 않는다)과 같은 절 '외부 보안 검사 게이트', ADR-0263 결정 2, ADR-0372(시험 먼저).
+- **말 풀이**: 'gitleaks'는 저장소 이력 전체에서 비밀번호·키처럼 생긴 글을 찾는 검사 도구다. '오탐'은 비밀이 아닌데 비밀로 잘못 짚은 결과다. '허용 목록'은 오탐으로 판정한 값을 다음 검사에서 넘기라고 적어 두는 목록이다. 'hex'는 바이트를 0~9·a~f 글자로 적은 꼴이다. '`AND` 조건'은 값 꼴과 경로가 **함께** 맞을 때만 넘긴다는 뜻이다.
+- **손대지 않는 곳**: git 이력(다시 쓰지 않는다), `tools/local/demo-objects.test.mjs`(지금 트리의 값은 그대로 두고, 바꿔도 이력의 값은 남는다), `tools/ci/scan-tools.mjs` 판정 규칙, 다른 허용 블록, 남의 미완 변경.
+
+## 계획
+
+### 1. 목표
+
+`security-scan / gitleaks`를 다시 초록으로 만든다. 걸린 한 값만 시험 경로에서만 넘기고, 같은 꼴의 다른 값이나 시험이 아닌 파일의 같은 값은 여전히 잡히게 둔다.
+
+### 2. 원인
+
+- 커밋 `163e64045`(CIFIX-ql-2026-12-08 시험)의 `tools/local/demo-objects.test.mjs:334`가 `demoNotifyEnv`에 넣는 `sms.webhookSecret` 값(`f0e1…5678`, SHA1 꼴 소문자 hex 40자)을 gitleaks 기본 규칙 `generic-api-key`가 잡았다. 칸 이름에 `Secret`이 들어 있고 값이 무작위처럼 보여서다.
+- 그 값은 시험이 지어낸 가짜 값이고 어느 비밀의 해시도 아니다. 이미 `develop` 이력에 들어가서 지울 수 없다(정본 ①이 말하는 '이미 이력에 들어간 값').
+- 같은 꼴의 앞선 고침: `edc90c659`(F-05-2 양도 통합 시험의 가짜 서명 비밀), W12-ci-sec의 데모 서버 액션 키(`tools/ci/scan-tools.test.mjs` `W12S-07`).
+
+### 3. 고칠 방향
+
+- `tools/ci/gitleaks.toml`의 기존 '시험 코드의 가짜 값' 블록(시험 경로 `paths`·`condition = 'AND'`·`targetRules = ['generic-api-key', 'jwt', 'stripe-access-token']`)의 `regexes`에 그 값 그대로의 꼴(`^` … `$`로 묶은 40자 글자 그대로) 한 줄을 더한다.
+- 같은 블록 `description`에 까닭('CIFIX-ql 데모 무대 시험의 가짜 Solapi 웹훅 키 hex, SHA1 꼴 40자, 어느 비밀의 해시도 아니다')을 덧붙인다.
+- 새 블록을 만들지 않는다. 블록의 경로 꼴(`(?:^|/)(?:test|test-int)/[^/].*|\.test\.(?:ts|mjs)$`)이 이미 그 파일에는 맞고 시험이 아닌 `tools/local/demo-objects.mjs`에는 맞지 않는다.
+- 감독이 준비한 패치(커밋하지 않은 사본)가 이 방향과 같다. 구현 담당이 그것을 쓰거나 같은 꼴로 고친다.
+
+### 4. 시험 목록(시험 먼저, ADR-0372)
+
+시험 담당은 `peaket-test-antipatterns`를 먼저 읽는다. 새 시험의 이름은 `CIFIXGL <번호>`로 시작한다.
+
+| ID | 시험(파일) | 지킬 것 | 기준 트리(`ddfdc96dd`, 고침 전)에서 기대 |
+| --- | --- | --- | --- |
+| CIFIXGL ① | **새** `tools/ci/scan-tools.test.mjs`(W12S-07 뒤) — 이력에 든 가짜 웹훅 키 hex를 푸는 허용 블록이 시험 경로로만 좁혀져 있다 | ㉮ `gitleaksConfigProblems`가 빈 목록이다. ㉯ 그 값을 푸는 허용 블록이 하나 이상 있다(값을 푸는 블록이 0이면 실패, 빈 결과 금지). ㉰ 그 블록마다 `targetRules`에 `generic-api-key`가 **들어 있고**(기존 블록이 `jwt`·`stripe-access-token`도 가지므로 같음 비교가 아니다), `condition`이 `AND`, `paths`가 비어 있지 않다. ㉱ 경로 꼴이 `tools/local/demo-objects.test.mjs`에 맞고, 시험이 아닌 `tools/local/demo-objects.mjs`에는 맞지 않는다. ㉲ 한 글자 바꾼 값과 실행 때 만든 무작위 40자 hex 둘(`randomBytes(20).toString('hex')`)은 그 블록의 어느 `regexes`도 풀지 않는다 | ㉯가 실패(그 값을 푸는 블록이 없다) |
+
+- **값을 시험 파일에 글자 그대로 다시 적지 않는다.** 조각(예: 8자씩 다섯)을 이어 그 자리에서 만든다(W12S-07의 `DEMO_KEY`와 같은 까닭, 정본 ①). 글자 그대로 적으면 `scan-tools.test.mjs`가 시험 파일 경로라 이번 허용 블록에 풀리긴 하지만, 같은 값이 퍼지는 길을 새로 만들고 블록이 바뀌면 그 파일이 또 걸린다.
+- gitleaks 꼴을 JS 정규식으로 바꾸는 데는 W12S-07의 `goRegex`를 다시 쓴다.
+- ㉲의 '한 글자 바꾼 값'은 가운데 한 글자를 다른 hex 글자로 바꾼다(같은 글자로 바뀌지 않게 고른다).
+
+### 5. 범위 밖(감독에게 넘길 일)
+
+| 일 | 근거 | 넘길 곳 |
+| --- | --- | --- |
+| 같은 실행 node 잡의 ticket-svc `services/ticket-svc/test-int/transfer-f052.int.test.ts:737` `F-05-2 T3 R-T25 ② ⑤` 흔들림('취소가 먼저인 표가 없다') | 경합 결과의 분포(취소·수락 가운데 어느 쪽이 먼저 이기는지)에 기대는 시험이다. gitleaks와 상관없고, 고치려면 경합을 어떻게 고르게 만들지 따로 정해야 한다 | 감독(이 묶음 밖 후속) |
+| `js/shell-command-injection-from-environment`(CodeQL 알림, 막지 않음) | CIFIX-ql-2026-12-08 계획 5절 E와 같은 건이다. 알림만이고 게이트를 막지 않는다 | 감독(데모 도구 묶음) |
+
+### 6. 게이트와 명령
+
+모두 `D:/ticketpass-gl`에서 돌린다.
+
+1. `node --test tools/ci/scan-tools.test.mjs`, 이어서 `node --test "tools/ci/*.test.mjs"`(CI `tools-check.yml`과 같은 범위)
+2. `corepack pnpm lint`, `python -X utf8 tools/doc-check/check_all.py`
+3. `node tools/ci/roles-check.mjs --base origin/develop --head fix/gitleaks-ql`
+4. 푸시 뒤 CI: `security-scan / gitleaks` 초록. 다른 gitleaks 결과가 새로 나오면 이 묶음에서 고치지 않고 감독에게 올린다.
+
+- gitleaks 바이너리는 이 PC에서 돌리지 않는다(CI가 확인한다). kind·k6·Docker는 쓰지 않는다.
+
+### 7. 차례
+
+1. **계획**(이 커밋).
+2. **시험**: CIFIXGL ①을 쓰고 기준 트리에서 ㉯ 실패를 '실패 확인'에 적는다. 시험 커밋은 시험 파일만 바꾼다.
+3. **시험 리뷰**(새 세션): 값을 조각으로 만드는지, ㉯가 빈 결과로 통과하지 않는지, ㉱·㉲가 실제로 경로·값 꼴을 좁히는지(블록을 넓힌 사본에서 실패하는지) 본다.
+4. **구현**: 3절대로 `tools/ci/gitleaks.toml`만 고친다.
+5. **게이트·기록**(감독): 6절을 돌리고 푸시 뒤 CI를 본 뒤 기록한다.
+
+## 실패 확인
+
+## 리뷰
+
+## 구현 결과
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | claude-gitleaks-ql-plan | claude-opus-5-5 | 2026-12-08T02:04+09:00 | 2026-12-08T02:12+09:00 |
+
+- B 등급이라 구현 리뷰와 검증 담당은 없다(`Batch-Grade`를 달지 않는다). 뒤 역할(test·review·impl)은 시작할 때 자기 줄을 더한다. 기록(`record`)은 표에 넣지 않는다.
