@@ -330,9 +330,18 @@ test('W12S-07 ② 그 블록의 값 꼴은 그 값 그대로다(실행 때 만�
 // 까닭·그 값 그대로의 꼴·그 값이 있는 경로(AND)로 둔다). 걸린 곳: 커밋 163e64045의 tools/local/demo-objects.test.mjs(SHA1 꼴 소문자 16진 40자).
 // 값은 글자 그대로 두지 않고 8자 조각 다섯을 이어 그 자리에서 만든다(위 DEMO_KEY와 같은 까닭, 계획 §4 첫 줄).
 const GL_HEX40 = ['f0e1d2c3', 'b4a59687', '78695a4b', '3c2d1e0f', '12345678'].join('');
-/** 그 값이 이력에 걸린 시험 파일과, 같은 값이 나와도 풀면 안 되는 시험이 아닌 이웃 파일 */
+/** 그 값이 이력에 걸린 시험 파일 */
 const GL_HEX40_TEST_FILE = 'tools/local/demo-objects.test.mjs';
-const GL_HEX40_NOT_TEST_FILE = 'tools/local/demo-objects.mjs';
+/** 같은 값이 나와도 그 블록이 풀면 안 되는 경로: 시험이 아닌 여러 영역(앱·서비스·패키지·배포 값·인프라·이웃 도구 원본)과 끝에 글자가 붙은 경로(TR-1) */
+const GL_HEX40_NOT_TEST_FILES = [
+  'apps/web/src/a.ts',
+  'services/x/src/y.ts',
+  'packages/x/src/z.mjs',
+  'deploy/envs/prod/x.yaml',
+  'infra/x.tf',
+  'tools/local/demo-objects.mjs',
+  'tools/local/demo-objects.test.mjs.bak',
+];
 const glHex40Blocks = () =>
   readGitleaksConfig(readFileSync(join(HERE, 'gitleaks.toml'), 'utf8')).allowlists.filter((a) => (a.regexes ?? []).some((r) => goRegex(r).test(GL_HEX40)));
 const GL_NO_BLOCK = '가짜 웹훅 키 hex(40자)를 푸는 허용 블록이 없다(값 꼴 그대로를 시험 경로 블록에 둔다)';
@@ -354,14 +363,14 @@ test('CIFIXGL ① ㉮㉯㉰ 설정 전체 규칙이 깨지지 않고, 가짜 웹
   }
 });
 
-test('CIFIXGL ① ㉱ 그 블록의 경로 꼴은 값이 걸린 시험 파일에 맞고 시험이 아닌 tools/local/demo-objects.mjs에는 맞지 않는다', () => {
+test('CIFIXGL ① ㉱ 그 블록의 경로 꼴은 값이 걸린 시험 파일에 맞고 시험이 아닌 여러 영역의 파일(tools/local/demo-objects.mjs 포함)과 끝에 글자가 붙은 경로에는 맞지 않는다', () => {
   const blocks = glHex40Blocks();
   assert.ok(blocks.length >= 1, GL_NO_BLOCK);
   for (const a of blocks) {
     const at = `허용 블록 '${String(a.description).slice(0, 40)}…'`;
     const hit = (f) => (a.paths ?? []).some((p) => goRegex(p).test(f));
     assert.equal(hit(GL_HEX40_TEST_FILE), true, `${at}의 경로가 ${GL_HEX40_TEST_FILE}에 맞지 않는다`);
-    assert.equal(hit(GL_HEX40_NOT_TEST_FILE), false, `${at}의 경로가 시험이 아닌 ${GL_HEX40_NOT_TEST_FILE}에도 맞는다`);
+    for (const f of GL_HEX40_NOT_TEST_FILES) assert.equal(hit(f), false, `${at}의 경로가 시험이 아닌 ${f}에도 맞는다(시험 폴더·시험 파일만)`);
   }
 });
 

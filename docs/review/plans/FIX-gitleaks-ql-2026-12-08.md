@@ -71,6 +71,14 @@
 - **구현 패치를 임시로 얹은 트리**: 감독 사본 `gl-impl.patch`(기존 '시험 코드의 가짜 값' 블록의 `regexes`에 그 값 그대로의 꼴 한 줄·`description`에 까닭)를 `git apply`한 뒤 같은 명령 → 시험 32, 통과 27, 실패 0. 확인 뒤 `git checkout -- tools/ci/gitleaks.toml`로 되돌렸다.
 - **넓힌 사본에서도 실패하는지**(시험 리뷰가 볼 것의 미리보기): 패치 위에서 그 줄을 `^[0-9a-f]{40}$`로 넓히면 `CIFIXGL ① ㉲`만 실패하고, 블록 경로를 `^tools/local/`로 넓히면 `CIFIXGL ① ㉱`만 실패했다. 두 사본 모두 확인 뒤 되돌렸다.
 
+### TR-1 고침
+
+- 시험 담당(claude-gitleaks-ql-test)이 리뷰 `00d532698`의 TR-1을 받아 `CIFIXGL ① ㉱`의 '맞으면 안 되는 경로'를 한 개에서 일곱 개로 늘렸다(W12S-07 ①의 `NOT_DEMO_KEY_FILES`와 같은 방식): 시험이 아닌 여러 영역 `apps/web/src/a.ts`·`services/x/src/y.ts`·`packages/x/src/z.mjs`·`deploy/envs/prod/x.yaml`·`infra/x.tf`·`tools/local/demo-objects.mjs`와, 끝에 글자가 붙은 `tools/local/demo-objects.test.mjs.bak`. 넣기 전에 기존 블록의 경로 꼴(`(?:^|/)(?:test|test-int)/[^/].*|\.test\.(?:ts|mjs)$`)을 JS 정규식으로 바꿔 일곱 모두 맞지 않고 `tools/local/demo-objects.test.mjs`만 맞음을 확인했다.
+- **고침 전 트리**: 시험 32, 통과 24, 실패 3, 건너뜀 5(앞과 같음, 실패 셋은 `CIFIXGL ①`이고 ㉯ 메시지).
+- **구현 패치만 얹은 트리**: 시험 32, 통과 27, 실패 0.
+- **패치 + V8 변이**(블록 `paths`에 `^apps/` 꼴 한 줄을 더함): 시험 32, 통과 26, 실패 1. 실패는 `CIFIXGL ① ㉱` 하나이고 메시지는 `…의 경로가 시험이 아닌 apps/web/src/a.ts에도 맞는다(시험 폴더·시험 파일만)`이다.
+- 확인 뒤 `git -C D:/ticketpass-gl checkout -- tools/ci/gitleaks.toml`로 되돌려 `git status`에 시험 파일만 남았음을 봤다.
+
 ## 리뷰
 
 - 시험 리뷰 담당(claude-gitleaks-ql-test-review)이 `D:/ticketpass-gl`(가지 `fix/gitleaks-ql`, 머리 `aa714babb`)에서 2026-12-08에 봤다. 본 것: 계획 `31bfd07c4`, 시험 `aa714babb`의 `tools/ci/scan-tools.test.mjs` `CIFIXGL ①` 셋, 감독 사본 `gl-impl.patch`.
@@ -117,5 +125,6 @@
 | plan | claude-gitleaks-ql-plan | claude-opus-5-5 | 2026-12-08T02:04+09:00 | 2026-12-08T02:12+09:00 |
 | test | claude-gitleaks-ql-test | claude-opus-5-5 | 2026-12-08T02:09+09:00 | 2026-12-08T02:13+09:00 |
 | review | claude-gitleaks-ql-test-review | claude-opus-5-5 | 2026-12-08T02:13+09:00 | 2026-12-08T02:14+09:00 |
+| test | claude-gitleaks-ql-test | claude-opus-5-5 | 2026-12-08T02:15+09:00 | 2026-12-08T02:17+09:00 |
 
 - B 등급이라 구현 리뷰와 검증 담당은 없다(`Batch-Grade`를 달지 않는다). 뒤 역할(test·review·impl)은 시작할 때 자기 줄을 더한다. 기록(`record`)은 표에 넣지 않는다.
