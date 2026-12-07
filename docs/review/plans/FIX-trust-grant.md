@@ -147,11 +147,55 @@ Docker를 쓰는 3·4·5는 잠금을 잡고 차례로 돌리며(겹치지 않�
 
 ## 리뷰
 
+### 시험 리뷰(`claude-trust-grant-test-review`, 2026-12-07)
+
+- **받은 것**: 시험 커밋 `c55ccc621`(세션 `claude-trust-grant-test`)의 시험 파일 넷, 이 계획(§4·§5·실패 확인), ADR-0444, 정본 `docs/features/analytics.md` §11·§13 A-T27, `docs/security/asvs/analytics.md` v5.0.0-13.2.2. `peaket-test-antipatterns` 지침(§2 금지 기능, §4 TA-C01·C03·C05·V09·V15, §6 점검표)으로 대조했다.
+- **결론: 시험 고정.** 고칠 지적은 없다. 아래 RV-01~RV-04는 모두 비차단이고, 받아들이는 한계나 이 묶음 밖의 관찰로 적는다.
+
+#### 판단
+
+| 본 것 | 판단 | 근거 |
+| --- | --- | --- |
+| 정본·ADR 요구를 잡는가 | 잡는다 | A-T27 ①은 권한 행 모양(정확히 `(INSERT, trust, behavior_raw, NULL, 0)` 한 줄)과 실제 INSERT(넣은 행 수 1)와 세 표 거절(권한 오류 글 + 행 수 0)을 함께 본다. ②는 `bot_sample_writer`가 자기 원장 표에는 실제로 넣는 것을 먼저 보여 거절이 연결·로그인 탓이 아님을 보인다. ③은 관리자로 옛 줄을 준 뒤 원장 INSERT가 **실제로 들어가는 것**(행 수 1)을 먼저 보고 `trust/0002`를 두 번 적용한다(옛 상태 재현이 진짜다). ④는 ADR-0444 결정 1·3·4의 막을 꼴(분석 파일의 `ON trust.*`·`TO trust_raw_writer`, `trust/0002`의 걷어 내기·표 단위 INSERT 빠짐·차례 바뀜·SELECT)을 각각 한 바탕에서 넣는다 |
+| 거절이 실제 권한 오류인가 | 그렇다 | 파이썬 `denied()`는 `ACCESS_DENIED`·`Not enough privileges`·`Code: 497`만 거절로 센다. 통합 ⑩의 SELECT 거절은 `rejects.toThrow()`(아무 오류)에서 같은 세 글자 정규식으로 좁혔다(`ClickHouseHttp`가 서버 본문 첫 줄을 오류 글에 싣는 것 확인, `services/trust-reassess/src/clickhouse.ts` 48행). 원장 세 표 INSERT 문장이 **권한 있는 계정에서는 실제로 들어가는지** 따로 확인했다(아래 '내가 돌린 것' 4) — 문장이 틀려서 나는 오류를 거절로 잘못 세는 길이 없다 |
+| ddl 시험이 문장 글자 그대로를 요구하는 것 | 정당하다 | ADR-0444 결정 2가 두 문장(`REVOKE INSERT ON trust.* FROM trust_raw_writer`, `GRANT INSERT ON trust.behavior_raw TO trust_raw_writer`)을 그대로 적고 `trust/0002`를 유일한 원천으로 정한다. 정확히 두 문장(`toEqual`)이라 다른 표·데이터베이스 단위 GRANT를 덧붙이는 실수를 CI(단위 시험)에서 잡는 유일한 정적 장치이기도 하다(RV-01·RV-02). 소문자 등 같은 뜻 다른 글자의 거짓 실패는 RV-03 |
+| 시험 사이 상태 누수(③) | 없다 | `addCleanup`은 거꾸로 돈다: 먼저 `REVOKE INSERT ON trust.*`, 다음 `trust/0002` 적용. 고친 트리에서는 ①과 같은 한 줄로 돌아간다(실패해도 돈다). 행은 시험마다 새 `uuid`라 행 수 단언이 서로 섞이지 않는다 |
+| 기존 OPS-210 시험이 약해졌나 | 아니다 | 파이썬 `OPS-210 ①`은 단언이 그대로이고 끝의 INSERT 문장만 실제 표 모양(`trust/0001`을 적용하게 바뀜)에 맞췄다. `trust.behavior_raw` SELECT 거절 단언은 남았다. 검사기 `OPS-210 ⑤` 'inv 권한' 시험은 단언 그대로, 앵커만 고친 뒤에도 남는 `GRANT INSERT ON rt.* TO rt_writer;`로 옮겼다(0001 83행에 있음). 통합 `beforeAll`의 옛 단언(데이터베이스 단위 허용 + 손으로 걷은 뒤 0002만)은 배포 차례 그대로의 정확한 한 줄(`toEqual`)로 바뀌어 더 세다. 같은 파일의 B-T13 등 셋은 고친 뒤 같은 권한으로 돈다 |
+| 거짓 통과 길(0개 실행·skip·조건 안 단언) | 없다 | ④는 `cleanFixture()`가 고치지 않은 바탕이 막힘 0건임을 먼저 단언해, 막힘이 바꾼 줄 때문임을 보장한다. `blocksTrust`는 파일 경로를 뺀 글에 'trust'가 있어야 한다(경로에 'trust'가 없는 두 파일만 쓴다). ④ 둘째 시험은 기준 트리에 없는 `REVOKE` 줄을 지우는 (가)(다)를 뒤에 두어, 기준 트리에서는 (나)의 **단언**으로 실패한다(`set`의 '찾지 못했다'가 아님). skip·`.only`·고정 대기·타입 탈출 없음 |
+
+#### 지적
+
+| ID | 정도 | 위치 | 내용 | 처리 |
+| --- | --- | --- | --- | --- |
+| RV-01 | 낮음(비차단) | `tools/ci/analytics-access.test.mjs` A-T27 ④ 둘째 시험 | `trust/0002` 안에 다른 표 권한(예 `GRANT INSERT ON trust.bot_sample_queue TO trust_raw_writer;`)이나 걷어 내기 뒤 데이터베이스 단위 GRANT를 되살리는 꼴은 ④에 없다(계획 §4 검사기 설명의 '다른 표 권한'). ADR-0444 결정 4와 계획 §5 ④ (가)~(라)에는 없는 꼴이라 시험 담당 몫의 누락은 아니다. 같은 꼴은 ddl ⑩의 정확한 두 문장 단언(CI 단위 시험)과 A-T27 ①·③, 통합 ⑩(손으로 돌림)이 잡는다 — 아래 '내가 돌린 것' 6에서 확인 | 받아들이는 한계. 고치지 않는다 |
+| RV-02 | 중간(비차단, 이 묶음 밖) | `.github/workflows/ci-node.yml` | `data/tests_int`(파이썬)과 `@peaket/trust-reassess test:integration`은 어느 CI 잡에도 없다(TA-V15). 그래서 A-T27 ①②③과 통합 ⑩의 실제 ClickHouse 근거는 손으로 돌린 기록뿐이다. 이 묶음이 만든 상태가 아니고(두 시험 모두 이전부터 CI 밖), CI에서 지키는 것은 정적 시험 둘(검사기 ④, ddl ⑩)이다. 정적 둘이 파일 모양의 회귀를 막으므로 이 묶음의 위험은 낮다 | 감독에게 알린다(CI 잡 더하기는 별도 결정). 고정을 막지 않는다 |
+| RV-03 | 낮음(비차단) | `services/trust-reassess/test/clickhouse-ddl.test.ts` ⑩ | 공백만 정규화하고 대소문자·같은 뜻 다른 문장(`REVOKE ALL ON trust.* …`, 소문자)은 거짓 실패한다. ADR 결정 2가 문장을 그대로 적었고 저장소 SQL은 모두 대문자 꼴이라 드문 작성 꼴이다. 검사기 ④도 같은 글자를 앵커로 쓴다 | 받아들이는 한계 |
+| RV-04 | 낮음(비차단) | `data/tests_int/test_analytics_access.py` A-T27 ③ | **기준 트리에서만** ③의 정리가 `setUpClass`와 다른 상태(표 단위 한 줄)를 남긴다(옛 `0001`의 데이터베이스 단위 권한까지 걷으므로). 이름 차례상 ③ 뒤에 도는 `OPS-210 ①`은 `behavior_raw` INSERT만 필요해 결과가 같다. 고친 트리에서는 정리 뒤 상태가 `setUpClass`와 같다 | 받아들이는 한계 |
+
+#### 내가 돌린 것(작업 폴더 `D:/ticketpass-fix-grant`, HEAD `c55ccc621`, 2026-12-07 11:35까지)
+
+Docker 둘은 잠금 `D:/ticketpass-locks/docker`를 `claude-trust-grant-test-review`로 잡고 차례로 돌린 뒤 놓았다. 끝난 뒤 시험이 띄운 컨테이너는 남지 않았다(실행 중인 것은 다른 세션의 `lane4-demo-control-plane`뿐).
+
+| # | 트리 | 명령 | 결과 |
+| --- | --- | --- | --- |
+| 1 | 기준(HEAD) | `node --test --test-reporter=tap tools/ci/analytics-access.test.mjs` | 6개 중 통과 4·실패 2: A-T27 ④ 첫째 `(가) 0001의 trust.* 권한을 막지 않았다: []`, 둘째 `(나) 표 단위 INSERT 빠짐를 막지 않았다: []`. `OPS-210 ⑤` 넷 통과 |
+| 2 | 기준 | `pnpm --filter @peaket/trust-reassess test test/clickhouse-ddl.test.ts` | 1개 중 실패 1: 받은 목록에 `REVOKE …` 없음 |
+| 3 | 기준 | `pnpm --filter @peaket/trust-reassess test:integration test-int/reassess.int.test.ts` | 4개 중 통과 3·실패 1: ⑩ `table: null`(기대 `behavior_raw`), 42.6초 |
+| 3' | 기준 | `data/`에서 `PYTHONUTF8=1 D:/ticketpass/data/.venv/Scripts/python.exe -X utf8 -m unittest tests_int.test_analytics_access -v` | 5개 중 통과 3·실패 2: A-T27 ①·③ 둘 다 `[('INSERT', 'trust', None, None, 0)] != [('INSERT', 'trust', 'behavior_raw', None, 0)]`. ②·OPS-210 ①② 통과 |
+| 4 | 고친 모양(임시: `0001` 옛 줄을 주석으로, `trust/0002` GRANT 앞에 `REVOKE`) | 원장 세 표 INSERT 문장을 `bot_sample_writer`로 실행하는 일회용 확인(스크래치 폴더 스크립트, 시험 모듈의 `setUpClass` 재사용) | 세 표 모두 행 1개 들어감 — `LEDGER_INSERTS` 문장이 유효하다 |
+| 5 | 고친 모양 | 위 2·3·3' | ddl 1/1, 통합 4/4, 파이썬 5/5 통과 |
+| 6 | 반쯤 고친 모양 M1(`0001` 줄만 지우고 `REVOKE` 없음) | 3' | 5개 중 실패 1: A-T27 ③만(데이터베이스 단위 권한이 남음). ③이 걷어 내기를 실제로 요구한다 |
+| 6' | 넓게 잘못 고친 모양 M2(고친 모양 + `trust/0002`에 `GRANT INSERT ON trust.bot_sample_queue TO trust_raw_writer;`) | 2·3·3' | ddl 실패, 통합 ⑩ 실패(`bot_sample_queue` 행), 파이썬 A-T27 ①·③ 실패(두 줄). 권한이 넓게 남는데 통과하는 길이 없다 |
+
+- 임시 변경은 스크래치 폴더에 떠 둔 원본으로 되돌렸고 `git status`에 변경이 없음을 확인했다. 검사기 시험 ④는 검사기 본체를 고쳐야 통과하므로 고친 모양 확인에 넣지 않았다(실패 확인 절과 같다).
+- 기대(계획 §5 표)와 같다: 새 동작 시험(①·③·④ 둘·ddl ⑩·통합 ⑩)만 단언으로 실패하고, 지킴 시험 ②와 고친 기존 시험은 통과한다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-trust-grant-plan | claude-opus-5-5 | 2026-12-07T10:55+09:00 | 2026-12-07T11:25+09:00 |
 | test | claude-trust-grant-test | claude-opus-5-5 | 2026-12-07T11:19+09:00 | 2026-12-07T11:30+09:00 |
+| review | claude-trust-grant-test-review | claude-opus-5-5 | 2026-12-07T11:31+09:00 | 2026-12-07T11:38+09:00 |
 
 - 시험·시험 리뷰·구현 담당은 새 세션으로 띄우고 이 표에 자기 줄을 더한다. B등급이라 검증(verify) 줄과 구현 리뷰 줄은 없다(ADR-0372). `review`는 시험 리뷰다.
