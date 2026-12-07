@@ -164,6 +164,13 @@
   - 새 낮음 **F081NET-TR-07**: TR-02의 범위가 `one()`과 `runs.push(…)`뿐이라, 반복문에서 `r.network = NETWORK; r.transfer = transferOf(…); runs.push(r);`처럼 push 앞 대입으로 넣는 맞는 구현은 실패한다(거짓 통과가 아니라 맞는 구현이 실패하는 쪽). 구현 담당은 `one()`의 반환 객체나 `runs.push({ … })` 안에 두 칸을 넣는다(계획 §2.6과 모순되지 않음).
   - 새 거짓 통과·안티패턴 없음: 고정 대기·고정 포트·내부 로직 가짜·skip이 없고, 자원 요청 순서는 차례로 `await`한 요청이라 결정적이다.
   - 직접 돌린 결과(2026-12-08 07:47, `tools/web-checks`, 기준 구현 트리): `node --test seats/net-transfer.test.mjs` → 시험 9, 실패 9, 통과 0. 까닭은 그대로 새 함수·규칙 없음(`pickEncoding`·`precompress`·`transferOf`·`transferSummary` 없음, F081-16 ①~④는 'startSeatsServer를 내보내지 않는다', F081-17 ②는 `/압축 없이/` 불일치)이고 문법·모듈 연결 오류는 없다. `node --test lib/serve.test.mjs seats/lab-judge.test.mjs seats/configs.test.mjs` → 14/14 통과.
+- **다시 리뷰(04892ff5a): 높음 0·중간 0·낮음 1(새 TR-08), 시험 고정.** 시험 담당이 넣은 `tools/web-checks/seats/lab.spec.mjs` 변경만 계획 §2.6·§3.2와 고정 시험 F081-17 ③에 대조했다.
+  - 회차 기록: `one()`이 시작 때 `/__seats/log`의 `transfers` 길이를 재 두고, 반환 객체에 `network: NETWORK`와 `transfer: transferOf(그 뒤 줄)`을 넣는다(TR-07 꼴). 망 흉내 회차마다 `run.network === true`와 `run.transfer`가 실리고, `judgeMode` → `summarizeMode`가 회차 객체를 펼쳐 `invalidReason`에 넘기므로 §2.6 무효 규칙이 실제로 돈다. 회차 사이 `/__seats/reset`은 새로 부르지 않는다(§2.6). 낡은 서버는 `transfers`가 없어 빈 배열 → `layout: null` → 망 흉내 회차가 '전송 기록이 없다'로 무효가 되어 §1의 5(낡은 서버 다시 쓰기)가 조용히 통과하지 않는다. 서버를 못 읽으면 `fetch`가 던져 회차가 실패로 끝난다(조용한 통과 아님).
+  - 전송 창: 회차마다 새 브라우저 문맥(빈 캐시)이고 응답은 `no-store`라 회차 안 좌석맵 파일·자원 줄이 그 회차 몫이다. 기록 읽기(`/__seats/log`)는 Node `fetch`로 하므로 망 흉내가 걸리지 않고 전송 줄도 남기지 않는다(F081-16 ③이 고정). 설정이 `workers: 1`·직렬이라 회차 창이 겹치지 않는다.
+  - 보고: F081-12가 모드마다 `transferSummary(runs)`를 `summary.json`의 `transfer: { worker, canvas }`에 싣고, `report.md`의 망 흉내 줄 바로 아래에 '전송 압축' 한 줄을 쓴다(§2.6 '보고'). 머리 주석의 틀린 짐작을 2026-12-08 실행대로 고쳤다.
+  - 새 낮음 **F081NET-TR-08**: '전송 압축' 줄의 `bytes()`는 `null`만 '-'로 바꾸므로, 구현의 `transferSummary`가 기록 없는 모드에서 `maxBytes`를 `undefined`로 내면 F081-12가 `toLocaleString`에서 던진다(시끄러운 실패라 거짓 통과는 아님). 구현 담당은 `maxBytes`·`maxRawBytes`를 숫자나 `null`로 낸다.
+  - 안티패턴: 이 커밋이 새로 더한 고정 대기·고정 포트·가짜·skip은 없다(기존 `waitForTimeout`은 이 커밋 범위 밖). `lab.spec.mjs`는 `pnpm test`의 단위 시험이 불러오지 않고(F081-17 ③과 `configs.test.mjs`는 글로만 읽는다), 구현 전 트리에서 `transferOf`·`transferSummary` 이름 가져오기 때문에 `pnpm run seatmap-lab`이 못 뜨는 것은 구현 커밋이 풀 TDD 순서의 상태다.
+  - 직접 돌린 결과(2026-12-08 08:55, `tools/web-checks`): `node --check seats/lab.spec.mjs` 통과. `node --test seats/net-transfer.test.mjs` → 시험 9, 실패 9, 통과 0, 까닭은 모두 새 함수·규칙 없음(앞 리뷰와 같은 아홉 메시지). F081-17 ③의 정적 확인 부분을 새 `lab.spec.mjs`에 따로 돌려 모두 통과했다. `node --test lib/serve.test.mjs seats/lab-judge.test.mjs seats/configs.test.mjs` → 14/14 통과.
 
 ## 담당 표
 
@@ -171,7 +178,7 @@
 | --- | --- | --- | --- | --- |
 | plan | claude-lane-measure-f081net-plan | claude-opus-5-5 | 2026-12-08T07:15+09:00 | 2026-12-08T07:30+09:00 |
 | test | claude-lane-measure-f081net-test | claude-opus-5-5 | 2026-12-08T07:34+09:00 | 2026-12-08T07:42+09:00 |
-| review | claude-lane-measure-f081net-test-review | claude-opus-5-5 | 2026-12-08T07:41+09:00 | 2026-12-08T07:49+09:00 |
+| review | claude-lane-measure-f081net-test-review | claude-opus-5-5 | 2026-12-08T07:41+09:00 | 2026-12-08T08:58+09:00 |
 | impl | claude-lane-measure-f081net-impl |  |  |  |
 
 - 계획·시험·시험 리뷰·구현만 한다. 망 흉내 공식 20회 측정, 측정 보고 갱신, `docs/BUILD_ORDER.md`·장부·기록 갱신은 이 슬라이스에서 하지 않는다(측정 창 갈래·감독 몫).
