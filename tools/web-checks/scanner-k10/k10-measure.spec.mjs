@@ -278,6 +278,7 @@ const START_DELAY_MS = 1_500;
  */
 async function untilPage(page, atMs) {
   const wait = atMs - (await pageNow(page));
+  // fixed-wait: 2초 고정 일정의 앞당김 시각 맞추기, QR은 페이지 타이머가 댄다 F-05-9-t1
   if (wait > 0) await sleep(wait);
 }
 
@@ -290,6 +291,21 @@ async function onlineBy(page, expected, deadlineMs) {
     return false;
   }
   return (await pageNow(page)) <= deadlineMs;
+}
+
+/**
+ * 판정 Worker가 만들어진 뒤의 감싼 Worker 수(F-05-9-t1 시험 리뷰 TR-02).
+ * 판정 Worker는 판정 화면 효과에서 만들어지므로 근무 시작 직후에는 0일 수 있다. 조건으로 기다리고,
+ * 끝내 0이면 0을 돌려줘 harnessValidity가 '가짜 디코더가 판정 Worker에 닿지 않았다'로 무효를 낸다.
+ */
+async function judgeWorkerCreated(page) {
+  const created = async () => (await k10Records(page)).worker?.created ?? 0;
+  try {
+    await expect.poll(created, { timeout: 15_000 }).toBeGreaterThan(0);
+  } catch {
+    // 아래에서 0을 읽어 무효 까닭으로 남긴다.
+  }
+  return created();
 }
 
 /**
@@ -348,7 +364,7 @@ async function runTransition(page, run) {
   const api = await boot(page, { tickets, key });
   const bootId = await bootIdOf(page);
   const startedAt = new Date().toISOString();
-  const workerCreatedAtStart = (await k10Records(page)).worker?.created ?? 0;
+  const workerCreatedAtStart = await judgeWorkerCreated(page);
   const cpu0 = cpuSnapshot();
 
   // 예열 10건은 칸 0~9, 측정 1~330번째는 칸 10~339다.
@@ -365,6 +381,7 @@ async function runTransition(page, run) {
   let queueBeforeReconnect;
   let transitionAtScan;
   let reconnectAtScan;
+  let reconnectAtPageMs;
 
   for (let k = 0; k < order.length; k++) {
     const atMs = slots[k].scheduledAtMs;
@@ -379,6 +396,7 @@ async function runTransition(page, run) {
     }
     if (step?.index === K10.transitionScans + 1) {
       beforeReconnectOnline = await onlineState(page);
+      reconnectAtPageMs = await pageNow(page);
       queueBeforeReconnect = await queueCount(page);
       api.offline = false;
       await page.context().setOffline(false);
@@ -458,7 +476,15 @@ async function runTransition(page, run) {
   const invalidReasons = [];
   if (Number.isFinite(hostCpuPercent) && hostCpuPercent > 80) invalidReasons.push(`호스트 CPU ${hostCpuPercent.toFixed(0)}% > 80%`);
   if (observed !== 'offline') invalidReasons.push('실제 오프라인 단절 증거가 계획과 다르다');
-  if (!(queueBeforeReconnect >= offlineScans)) invalidReasons.push(`다시 연결 전 큐 ${queueBeforeReconnect ?? 0}건 < 오프라인 판정 ${offlineScans}건`);
+  // 끊긴 동안 쌓였는가(하네스 증거, F-05-9-t1 시험 리뷰 TR-01): 오프라인 칸 수(151)가 아니라, 다시 연결 전에
+  // 판정 화면이 뜬 오프라인 칸 수와 견준다. 고정 일정에서 줄이 쌓여 빠진 QR은 제품 탓 미달이라 무효로 돌리지 않는다
+  // (계획 §2.6 끝 줄). 칸 수와의 비교는 판정 함수(networkEvidence.offlineScans)가 실패 까닭으로 낸다.
+  const offlineVerdictsBeforeReconnect = scans.filter(
+    (s) => s.phase === 'offline' && !s.withdrawn && s.verdictAtMs > 0 && Number.isFinite(reconnectAtPageMs) && s.verdictAtMs <= reconnectAtPageMs,
+  ).length;
+  if (!(queueBeforeReconnect >= offlineVerdictsBeforeReconnect)) {
+    invalidReasons.push(`다시 연결 전 큐 ${queueBeforeReconnect ?? 0}건 < 다시 연결 전 오프라인 판정 화면 ${offlineVerdictsBeforeReconnect}건`);
+  }
   if (pageReloaded) invalidReasons.push('측정 중 페이지를 새로고침했다');
   if (api.unknownPaths.length > 0) invalidReasons.push(`예상 밖 API 경로 ${api.unknownPaths.length}건`);
   if (new Set(ticketIds).size !== ticketIds.length) invalidReasons.push('티켓 ID가 겹친다');
@@ -479,6 +505,9 @@ async function runTransition(page, run) {
       workerCreatedAtStart,
     }),
   );
+  // 페이지가 QR을 줄에 세운 기록이 없는 칸은 하네스 고장이다(F-05-9-t1 시험 리뷰 TR-06).
+  const unqueued = [...warmupTimes.filter((w) => !w.rec), ...scans.filter((s) => s.error)].length;
+  if (unqueued > 0) invalidReasons.push(`줄에 세우지 못한 QR ${unqueued}건`);
 
   const runData = {
     scenario: 'O-T40-a',
@@ -490,6 +519,8 @@ async function runTransition(page, run) {
     scans,
     expectedScans: plan.length,
     warmupLastPresentedAtMs,
+    reconnectAtPageMs,
+    offlineVerdictsBeforeReconnect,
     warmup: warmupTimes.map((w, k) => ({ slot: k, scheduledAtMs: w.scheduledAtMs, presentedAtMs: w.presentedAtMs, lateMs: w.lateMs, verdictAtMs: w.verdictAtMs, withdrawn: w.rec?.withdrawn === true })),
     screens: snap.screens.length,
     unattributedScreens: unattributed.length,
@@ -543,7 +574,7 @@ test('K10-O-T40-t1 고정 일정 맛보기: 온라인 20칸을 2초 일정에 �
   const tickets = Array.from({ length: 20 }, (_, i) => ticketOf(ticketId(3000 + i), key, { seatLabel: seatLabelOf(i + 1) }));
   const labels = new Map(tickets.map((t) => [t.ticketId, t.seatLabel]));
   await boot(page, { tickets, key });
-  const workerCreatedAtStart = (await k10Records(page)).worker?.created ?? 0;
+  const workerCreatedAtStart = await judgeWorkerCreated(page);
   const t0Ms = (await pageNow(page)) + START_DELAY_MS;
   const slots = scheduleOf({ t0Ms, count: tickets.length });
   for (let k = 0; k < tickets.length; k++) {
@@ -572,6 +603,8 @@ test('K10-O-T40-t1 고정 일정 맛보기: 온라인 20칸을 2초 일정에 �
     };
   });
   const reasons = harnessValidity({ scans: rows, unattributedScreens: unattributed.length, worker: snap.worker, workerCreatedAtStart });
+  const unqueued = tickets.filter((t) => !snap.records?.[t.ticketId]).length;
+  if (unqueued > 0) reasons.push(`줄에 세우지 못한 QR ${unqueued}건`);
   const settled = rows.filter((r) => r.verdictAtMs > 0 || r.withdrawn).length;
   writeRun('o-t40-t1-smoke.json', {
     scenario: 'O-T40-t1-smoke',

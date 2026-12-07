@@ -97,11 +97,11 @@ test('O-T40 ① 2초 고정 일정은 첫 QR 기준 절대 시각이라 늦음�
     [0, 1500, 3000],
   );
 
-  // 잘못된 입력은 던진다.
-  assert.throws(() => scheduleOf({ t0Ms: 1000, count: 0 }));
-  assert.throws(() => scheduleOf({ t0Ms: 1000, count: 1.5 }));
-  assert.throws(() => scheduleOf({ t0Ms: Number.NaN, count: 3 }));
-  assert.throws(() => scheduleOf({ t0Ms: 1000, count: 3, intervalMs: 0 }));
+  // 잘못된 입력은 그 인자 이름을 담아 던진다(우연한 RangeError 등으로 지나지 않게, 시험 리뷰 TR-03).
+  assert.throws(() => scheduleOf({ t0Ms: 1000, count: 0 }), /count/);
+  assert.throws(() => scheduleOf({ t0Ms: 1000, count: 1.5 }), /count/);
+  assert.throws(() => scheduleOf({ t0Ms: Number.NaN, count: 3 }), /t0Ms/);
+  assert.throws(() => scheduleOf({ t0Ms: 1000, count: 3, intervalMs: 0 }), /intervalMs/);
 });
 
 test('O-T40 ② 고정 일정 간격은 지금 간격 규칙을 통과하고, 닫힌 고리 2.167초 간격은 여전히 무효다', () => {
@@ -323,10 +323,9 @@ test('O-T40 ⑥ 한 건 시간을 화면 대기·읽기 틱·판정으로 나눠
   assert.equal(empty.count, 0);
   assert.equal(empty.overlapped, 0);
   assert.equal(empty.withdrawn, 0);
+  // 세 조각 칸은 있되 값이 비어 있다(시험 리뷰 TR-03).
   for (const key of ['screenWaitMs', 'tickWaitMs', 'judgeMs']) {
-    assert.equal(empty[key]?.median, undefined, `${key}.median`);
-    assert.equal(empty[key]?.p95, undefined, `${key}.p95`);
-    assert.equal(empty[key]?.max, undefined, `${key}.max`);
+    assert.deepEqual(empty[key], { median: undefined, p95: undefined, max: undefined }, key);
   }
 
   // 판정 함수는 breakdown을 보지 않는다: 넣어도 빼도 결과가 같다.
@@ -439,6 +438,13 @@ test('O-T40 ⑨ 측정 실행은 2초 고정 일정을 페이지 시계로 대�
   for (const field of ['scheduledAtMs', 'overlapped', 'screenWaitMs', 'withdrawn', 'breakdown']) {
     assert.ok(body.includes(field), `runTransition 기록에 ${field}가 없다`);
   }
+  // 다시 연결 전 큐는 오프라인 칸 수(151)가 아니라 다시 연결 전에 판정 화면이 뜬 오프라인 칸 수와 견준다.
+  // 줄이 쌓여 빠진 QR(제품 탓 미달)을 무효로 돌리지 않기 위해서다(계획 §2.6 끝 줄, 시험 리뷰 TR-01).
+  assert.ok(!/queueBeforeReconnect\s*>=\s*offlineScans(?![A-Za-z])/.test(body), '다시 연결 전 큐를 오프라인 칸 수와 견주는 무효 규칙이 남아 있다');
+  assert.ok(/queueBeforeReconnect\s*>=\s*offlineVerdictsBeforeReconnect(?![A-Za-z])/.test(body), '다시 연결 전 큐를 다시 연결 전 오프라인 판정 화면 수와 견주지 않는다');
+  assert.ok(/offlineVerdictsBeforeReconnect\s*=\s*scans\.filter\([\s\S]*?withdrawn[\s\S]*?verdictAtMs[\s\S]*?reconnectAtPageMs/.test(body), '다시 연결 전 오프라인 판정 화면 수가 빠짐 제외·판정 화면·다시 연결 시각으로 세어지지 않는다');
+  // 줄에 세우지 못한 QR은 하네스 무효 까닭이다(시험 리뷰 TR-06).
+  assert.ok(body.includes('줄에 세우지 못한 QR'), '줄에 세우지 못한 QR을 하네스 무효로 내지 않는다');
   assert.ok(body.includes('MR-07: 간격 초과는 runTransition 안에서 expect로 멈추지 않고 invalidReasons에 남긴다'), 'MR-07 주석 문장이 사라졌다');
   assert.ok(!spec.includes('page.clock'), '측정 실행에서 가짜 시계(page.clock)를 쓴다');
   assert.ok(/test\('K10-O-T40-t1 고정 일정 맛보기/.test(spec), '맛보기 시험이 없다');
