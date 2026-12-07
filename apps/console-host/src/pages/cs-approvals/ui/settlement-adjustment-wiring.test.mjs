@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 
 const read = (rel) => {
   try {
@@ -155,135 +156,241 @@ test('F-06-3 S3 ⑩ 생성 getOpsSettlementApprovalBrief와 operations.ts GET �
 
 // ── 합치기 게이트 지적 MQ-04~06(2026-12-07): F-06-4 예매 제한 흐름과 같은 화면에 다시 넣을 때 빠지기 쉬운 연결 ──
 // 감독이 충돌을 풀며 ConnectedPage의 s3 연결을 뺐을 때 ①~⑩은 이 셋이 빠진 것을 잡지 못했다.
-// 함수·변수 이름에 기대지 않는다: 처리기는 `const 이름 = async`·`useCallback(async`로 자르고, 브리프를 읽는 처리기는
-// 생성 호출 getOpsSettlementApprovalBrief를 부르는 것과 그것을 다시 부르는 것으로 찾는다.
-// MQ-09: ⑪~⑬은 주석을 지운 사본(code)을 읽는다. 지운 식·호출이 주석으로만 남아 통과하지 않게 한다(①~⑩은 동결이라 그대로).
+// MQ-10·MQ-11: ⑪~⑬은 글자·괄호 세기 대신 ConnectedPage.tsx 구문 트리(AST)를 본다. 주석·문자열·JSX 화면 글은
+// 트리에서 저절로 빠지므로 주석 속 식(MQ-09)·화면 글의 괄호·따옴표(MQ-11)에 흔들리지 않는다.
+// console-host의 tsc는 TypeScript 7이라 JS 구문 분석 API(createSourceFile)가 없다. 그래서 선언한 개발 의존
+// @peaket/config가 고정한 typescript 6을 그 패키지 자리에서 불러온다(없으면 건너뛰지 않고 여기서 실패한다).
+const ts = createRequire(import.meta.resolve('@peaket/config/tsconfig/base.json'))('typescript');
+assert.equal(typeof ts.createSourceFile, 'function', '구문 분석용 typescript(createSourceFile)를 불러오지 못했다');
+const K = ts.SyntaxKind;
+const tree = ts.createSourceFile('ConnectedPage.tsx', connected, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 
-/** 주석을 지운다: JSX `{/* … *\/}`, `/* … *\/`, 줄 전체 `//`와 공백 뒤 `//`(문자열 안 `https://` 같은 것은 남긴다). */
-const stripComments = (src) =>
-  src
-    .replace(/\{\s*\/\*[\s\S]*?\*\/\s*\}/g, '')
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .split('\n')
-    .map((line) => line.replace(/(^|\s)\/\/.*$/, '$1'))
-    .join('\n');
-const code = stripComments(connected);
+/** root 아래에서 pred를 만족하는 마디를 모두 모은다 */
+const nodesOf = (root, pred) => {
+  const out = [];
+  const visit = (n) => {
+    if (pred(n)) out.push(n);
+    ts.forEachChild(n, visit);
+  };
+  visit(root);
+  return out;
+};
+/** 괄호·`!` 단언(non-null)을 벗긴다 */
+const unwrap = (n) => {
+  while (n && (ts.isParenthesizedExpression(n) || ts.isNonNullExpression(n))) n = n.expression;
+  return n;
+};
+const isName = (n, name) => {
+  const u = unwrap(n);
+  return !!u && ts.isIdentifier(u) && u.text === name;
+};
+const isNull = (n) => unwrap(n)?.kind === K.NullKeyword;
+const isStr = (n, value) => {
+  const u = unwrap(n);
+  return !!u && ts.isStringLiteral(u) && u.text === value;
+};
+/** `x.prop`(또는 `x?.prop`)이면 x를, 아니면 null */
+const propOf = (n, prop) => {
+  const u = unwrap(n);
+  return u && ts.isPropertyAccessExpression(u) && u.name.text === prop ? u.expression : null;
+};
+const EQ = new Set([K.EqualsEqualsEqualsToken, K.EqualsEqualsToken]);
+const NE = new Set([K.ExclamationEqualsEqualsToken, K.ExclamationEqualsToken]);
+const isBinary = (n, ops) => {
+  const u = unwrap(n);
+  return !!u && ts.isBinaryExpression(u) && ops.has(u.operatorToken.kind);
+};
+const either = (n, a, b) => {
+  const u = unwrap(n);
+  return (a(u.left) && b(u.right)) || (a(u.right) && b(u.left));
+};
+/** 같은 파일의 이름 하나짜리 `const 이름 = 값` 정의(모듈·함수 안 모두) */
+const defs = new Map(
+  nodesOf(tree, (n) => ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer !== undefined).map((d) => [d.name.text, d.initializer]),
+);
+/** 함수로 정의된 이름(`const f = async () => …`, `const f = useCallback(async () => …, [])`)과 그 함수 마디 */
+const functions = new Map(
+  [...defs].flatMap(([name, init]) => {
+    const u = unwrap(init);
+    if (ts.isArrowFunction(u) || ts.isFunctionExpression(u)) return [[name, u]];
+    const arg = ts.isCallExpression(u) ? unwrap(u.arguments[0]) : undefined;
+    return arg && (ts.isArrowFunction(arg) || ts.isFunctionExpression(arg)) ? [[name, arg]] : [];
+  }),
+);
+const callsTo = (root, names) => nodesOf(root, (n) => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && names.has(n.expression.text));
+const enclosingFunction = (n) => {
+  let p = n.parent;
+  while (p && !ts.isFunctionLike(p)) p = p.parent;
+  return p;
+};
 
-/** `src[open]`의 여는 괄호 `(`와 짝인 닫는 괄호 위치. 따옴표·백틱 문자열 안 괄호는 세지 않는다. 짝이 없으면 -1 */
-const closeOf = (src, open) => {
-  let depth = 0;
-  for (let i = open; i < src.length; i += 1) {
-    const ch = src[i];
-    if (ch === "'" || ch === '"' || ch === '`') {
-      const end = src.indexOf(ch, i + 1);
-      if (end < 0) return -1;
-      i = end;
-    } else if (ch === '(') depth += 1;
-    else if (ch === ')') {
-      depth -= 1;
-      if (depth === 0) return i;
+// ── ⑪ 양식 조건 ──
+const LIST_NAMES = new Set(['view', 'approvalId']);
+/** `X.role` 또는 `(X.role ?? '')` */
+const isRoleRead = (n) => {
+  const u = unwrap(n);
+  return !!propOf(ts.isBinaryExpression(u) && u.operatorToken.kind === K.QuestionQuestionToken ? u.left : u, 'role');
+};
+/** 역할이 cs_lead와 같다는 비교 하나 */
+const isLeadCheck = (n) => isBinary(n, EQ) && either(n, isRoleRead, (x) => isStr(x, 'cs_lead'));
+/** 목록 화면(상세 없음)을 뜻하는 항: `!view`, `view === null`, `!approvalId`, `approvalId === ''` */
+const isListCheck = (n) => {
+  const u = unwrap(n);
+  if (ts.isPrefixUnaryExpression(u) && u.operator === K.ExclamationToken) return [...LIST_NAMES].some((v) => isName(u.operand, v));
+  return isBinary(u, EQ) && (either(u, (x) => isName(x, 'view'), isNull) || either(u, (x) => isName(x, 'approvalId'), (x) => isStr(x, '')));
+};
+/** 상세 화면을 뜻하는 조건: `view`, `approvalId`, `view !== null`. 이 조건의 거짓 갈래가 목록 화면이다 */
+const isDetailCheck = (n) =>
+  [...LIST_NAMES].some((v) => isName(n, v)) || (isBinary(n, NE) && either(n, (x) => isName(x, 'view'), isNull));
+/** 변수·도우미를 한 단계 정의로 바꿔 넣는다: `isLead` → 그 값, `isCsLead(actor)` → 화살표 함수의 식 몸 */
+const expandOnce = (n) => {
+  const u = unwrap(n);
+  if (ts.isIdentifier(u) && !LIST_NAMES.has(u.text) && defs.has(u.text)) return defs.get(u.text);
+  if (ts.isCallExpression(u) && ts.isIdentifier(u.expression) && functions.has(u.expression.text)) {
+    const f = functions.get(u.expression.text);
+    if (!ts.isBlock(f.body)) return f.body;
+  }
+  return null;
+};
+/** 조건을 `&&` 항으로 펼친다. 바꿔 넣은 정의 안의 `&&`도 펼친다(한 단계) */
+const termsOf = (cond, expanded = false) => {
+  const u = unwrap(cond);
+  if (isBinary(u, new Set([K.AmpersandAmpersandToken]))) return [...termsOf(u.left, expanded), ...termsOf(u.right, expanded)];
+  const def = expanded ? null : expandOnce(u);
+  return def ? termsOf(def, true) : [u];
+};
+/**
+ * 항의 종류. 'lead'(역할 === 'cs_lead'), 'list'(목록 화면), 'neutral'(값 있음 확인: `actor`, `actor?.x`, `x !== null`),
+ * 그 밖은 모두 'bad'다: `||`, `!x`, `=== false`, `.includes(`, 다른 역할 글자, 역할 부정 비교 등 넓히거나 뒤집는 꼴.
+ */
+const kindOf = (t) => {
+  if (isLeadCheck(t)) return 'lead';
+  if (isListCheck(t)) return 'list';
+  const u = unwrap(t);
+  if (ts.isIdentifier(u) && !LIST_NAMES.has(u.text)) return 'neutral';
+  if (ts.isPropertyAccessExpression(u) && u.name.text !== 'role') return 'neutral';
+  const roleFree = nodesOf(u, (x) => ts.isPropertyAccessExpression(x) && x.name.text === 'role').length === 0;
+  if (roleFree && isBinary(u, NE) && either(u, () => true, (x) => isNull(x) || isName(x, 'undefined'))) return 'neutral';
+  return 'bad';
+};
+/** JSX 요소에서 위로 올라가며 그 요소를 그리게 하는 조건(`&&` 오른쪽·삼항 갈래·if 갈래)을 모은다. 함수 경계에서 멈춘다 */
+const gatesOf = (element) => {
+  const gates = [];
+  let child = element;
+  for (let n = element.parent; n && !ts.isFunctionLike(n) && !ts.isSourceFile(n); child = n, n = n.parent) {
+    if (ts.isConditionalExpression(n) || ts.isIfStatement(n)) {
+      const cond = ts.isIfStatement(n) ? n.expression : n.condition;
+      const whenTrue = ts.isIfStatement(n) ? n.thenStatement : n.whenTrue;
+      const whenFalse = ts.isIfStatement(n) ? n.elseStatement : n.whenFalse;
+      if (child === whenTrue) gates.push({ cond, when: true });
+      else if (child === whenFalse) gates.push({ cond, when: false });
+      else gates.push({ bad: n });
+    } else if (ts.isBinaryExpression(n)) {
+      if (n.operatorToken.kind === K.AmpersandAmpersandToken && child === n.right) gates.push({ cond: n.left, when: true });
+      else gates.push({ bad: n });
     }
   }
-  return -1;
+  return gates;
 };
-/** 화면의 `{view ? ( 상세 ) : ( 목록 )}` 삼항에서 두 갈래의 [여는 괄호, 닫는 괄호] 위치. 괄호 짝으로 자르므로 안쪽 삼항에 흔들리지 않는다 */
-const viewBranchesOf = (src) => {
-  const m = /\{\s*view\s*(?:!==?\s*null\s*)?\?\s*\(/.exec(src);
-  if (!m) return null;
-  const detailOpen = m.index + m[0].length - 1;
-  const detailClose = closeOf(src, detailOpen);
-  if (detailClose < 0) return null;
-  const alt = /^\)\s*:\s*\(/.exec(src.slice(detailClose));
-  if (!alt) return null;
-  const listOpen = detailClose + alt[0].length - 1;
-  const listClose = closeOf(src, listOpen);
-  return listClose < 0 ? null : { detail: [detailOpen, detailClose], list: [listOpen, listClose] };
-};
-const within = ([from, to], at) => at > from && at < to;
-/** 식 안 변수를 그 정의(`const 이름 = …;`)로 바꿔 넣는다(한 단계) */
-const expandVars = (src, expr) =>
-  expr.replace(/\b[A-Za-z_]\w*\b/g, (id) => {
-    const def = new RegExp(`const ${id}\\s*=\\s*([^;]+);`).exec(src);
-    return def ? `(${def[1]})` : id;
-  });
-/** 역할이 cs_lead와 같다는 긍정 비교 / cs_lead가 아니라는 부정 비교 */
-const ROLE_IS_LEAD = /\brole\s*===\s*'cs_lead'|'cs_lead'\s*===\s*[\w?.]*\brole\b/;
-const ROLE_NOT_LEAD = /\brole\s*!==?\s*'cs_lead'|'cs_lead'\s*!==?|!\s*\(\s*[\w?.]*\brole\s*===\s*'cs_lead'/;
-/** 목록 화면(approvalId 없음)을 뜻하는 조건 */
-const LIST_ONLY = /!\s*view\b|\bview\s*===?\s*null\b|!\s*approvalId\b|\bapprovalId\s*===\s*''/;
 
-/** ConnectedPage 몸 안 처리기(`  const 이름 = async` 또는 `useCallback(async`)의 이름과 몸. 몸은 다음 `  const`까지다. */
-const handlersOf = (src) =>
-  [...src.matchAll(/\n {2}const (\w+) = (?:useCallback\()?async\b/g)].map((m) => {
-    const end = src.indexOf('\n  const ', m.index + 1);
-    return { name: m[1], at: m.index, body: src.slice(m.index, end < 0 ? src.length : end) };
-  });
-/** 정산 조정 브리프를 (직접 또는 다른 처리기를 거쳐) 읽는 처리기 이름 */
-const briefReadersOf = (src) => {
-  const handlers = handlersOf(src);
-  const readers = new Set(handlers.filter((h) => h.body.includes('getOpsSettlementApprovalBrief(')).map((h) => h.name));
+// ── ⑫ 브리프 결속 ──
+/** `brief.statementId`와 `view.targetRef`를 맞대는 비교(같음·다름 모두) */
+const isBind = (n) =>
+  isBinary(n, new Set([...EQ, ...NE])) && either(n, (x) => isName(propOf(x, 'statementId'), 'brief'), (x) => isName(propOf(x, 'targetRef'), 'view'));
+/** 처리기 정의(함수·useCallback)인가. 처리기 몸에 결속 비교가 있어도 그 이름은 결속 값이 아니다 */
+const isHandlerInit = (init) => {
+  const u = unwrap(init);
+  return ts.isArrowFunction(u) || ts.isFunctionExpression(u) || (ts.isCallExpression(u) && isName(u.expression, 'useCallback'));
+};
+/** 결속 비교를 값에 담은 변수 이름(`const 이름 = … brief.statementId === view.targetRef`, useMemo 포함) */
+const bindVars = new Set([...defs].filter(([, init]) => !isHandlerInit(init) && nodesOf(init, isBind).length > 0).map(([name]) => name));
+const binds = (root) => nodesOf(root, (n) => isBind(n) || (ts.isIdentifier(n) && bindVars.has(n.text) && !ts.isVariableDeclaration(n.parent))).length > 0;
+
+// ── ⑬ 브리프 읽기 처리기 ──
+/** getOpsSettlementApprovalBrief를 직접 또는 다른 처리기를 거쳐 부르는 함수 이름 */
+const briefReaders = (() => {
+  const readers = new Set([...functions].filter(([, f]) => callsTo(f, new Set(['getOpsSettlementApprovalBrief'])).length > 0).map(([n]) => n));
   for (let changed = true; changed; ) {
     changed = false;
-    for (const h of handlers) {
-      if (readers.has(h.name)) continue;
-      if ([...readers].some((r) => new RegExp(`\\b${r}\\(`).test(h.body))) {
-        readers.add(h.name);
+    for (const [name, f] of functions) {
+      if (!readers.has(name) && callsTo(f, readers).length > 0) {
+        readers.add(name);
         changed = true;
       }
     }
   }
   return readers;
-};
-/** 브리프의 정산서 ID와 승인 업무의 대상(targetRef)을 맞대는 식 */
-const BIND = /brief\??\.statementId\s*[!=]==?\s*view\??\.targetRef|view\??\.targetRef\s*[!=]==?\s*brief\??\.statementId/;
+})();
+const createCall = (name) => callsTo(tree, new Set([name]))[0];
 
 test('F-06-3 S3 ⑪ 목록 화면은 cs_lead에게만 정산 조정 요청 양식을 그린다(MQ-04)', () => {
-  // 계획 §5.2: ConnectedPage가 목록 화면(approvalId 없음)에서 로그인 역할이 cs_lead일 때만 그린다.
+  // 계획 §5.2: ConnectedPage가 목록 화면(approvalId 없음)에서 로그인 역할이 cs_lead일 때만 그린다(commander·operator·cs_agent에게는 그리지 않는다).
   // 정본 settlement §9 cs_lead 줄: 이의 없는 수기 조정은 승인 업무(SCR-046)에서 정산서 ID로 요청한다.
-  assert.match(code, /import \{[^}]*\bSettlementAdjustmentForm\b[^}]*\} from '\.\/SettlementAdjustmentForm'/);
-  const tags = [...code.matchAll(/<SettlementAdjustmentForm\b/g)];
+  const imported = nodesOf(
+    tree,
+    (n) =>
+      ts.isImportDeclaration(n) &&
+      ts.isStringLiteral(n.moduleSpecifier) &&
+      n.moduleSpecifier.text === './SettlementAdjustmentForm' &&
+      !!n.importClause?.namedBindings &&
+      ts.isNamedImports(n.importClause.namedBindings) &&
+      n.importClause.namedBindings.elements.some((e) => e.name.text === 'SettlementAdjustmentForm'),
+  );
+  assert.equal(imported.length, 1, "SettlementAdjustmentForm을 './SettlementAdjustmentForm'에서 가져오지 않는다");
+  const tags = nodesOf(tree, (n) => (ts.isJsxSelfClosingElement(n) || ts.isJsxOpeningElement(n)) && n.tagName.getText(tree) === 'SettlementAdjustmentForm');
   assert.equal(tags.length, 1, '요청 양식은 한 곳에만 그린다');
-  const at = tags[0].index;
-  // MQ-08 ②③: 상세·목록 삼항을 괄호 짝으로 잘라 양식이 어느 갈래에 있는지 본다
-  const branches = viewBranchesOf(code);
-  assert.ok(branches, '상세·목록을 가르는 `{view ? ( … ) : ( … )}` 삼항이 없다');
-  assert.ok(within(branches.list, code.indexOf('items.map(')), '목록(items.map)이 목록 갈래에 없다');
-  assert.ok(!within(branches.detail, at), '요청 양식을 상세 갈래에 그린다');
-  // 양식 바로 앞 조건(`{조건 ? <양식` 또는 `{조건 && <양식`). 변수는 그 정의로 바꿔 본다
-  const gate = code.slice(Math.max(0, at - 300), at).match(/\{\s*([^{}]+?)\s*(?:\?|&&)\s*\(?\s*$/);
-  assert.ok(gate, '요청 양식을 역할 조건 없이 그린다');
-  const cond = expandVars(code, gate[1]);
-  // MQ-08 ①: 긍정 비교(=== 'cs_lead')가 있고 부정 비교·부정한 긍정 비교가 없다
-  assert.match(cond, ROLE_IS_LEAD, `요청 양식 조건(${gate[1]})이 역할 === 'cs_lead'를 보지 않는다`);
-  assert.doesNotMatch(cond, ROLE_NOT_LEAD, `요청 양식 조건(${gate[1]})이 cs_lead가 아닌 사람에게 양식을 연다`);
-  // 삼항 밖이면 조건이 목록 화면(!view·approvalId 없음)일 때로 좁혀야 한다. 아니면 상세 화면에도 보인다
-  if (!within(branches.list, at)) assert.match(`${gate[1]} ${cond}`, LIST_ONLY, '요청 양식이 목록 갈래 밖에 있고 목록 화면 조건도 없어 상세 화면에도 보인다');
+  const element = ts.isJsxOpeningElement(tags[0]) ? tags[0].parent : tags[0];
+  let lead = false;
+  let list = false;
+  for (const gate of gatesOf(element)) {
+    // MQ-10: `||`·`??`·조건의 왼쪽 자리에 두면 조건과 상관없이 그려진다
+    assert.ok(!gate.bad, `양식이 조건으로 좁혀지지 않는 자리에 있다: ${gate.bad?.getText(tree)}`);
+    const text = gate.cond.getText(tree);
+    if (!gate.when) {
+      // 거짓 갈래는 상세 조건(`view ? 상세 : 목록`)의 목록 갈래일 때만 받는다
+      assert.ok(isDetailCheck(gate.cond), `양식이 조건(${text})의 거짓 갈래에 있다`);
+      list = true;
+      continue;
+    }
+    assert.ok(!isDetailCheck(gate.cond), `양식을 상세 갈래(${text})에 그린다`);
+    for (const term of termsOf(gate.cond)) {
+      const kind = kindOf(term);
+      assert.notEqual(kind, 'bad', `양식 조건 ${text}의 항 ${term.getText(tree)}이 cs_lead만으로 좁히지 않는다(||·!·=== false·.includes·다른 역할)`);
+      if (kind === 'lead') lead = true;
+      if (kind === 'list') list = true;
+    }
+  }
+  assert.ok(lead, "양식 조건에 역할 === 'cs_lead' 항이 없다");
+  assert.ok(list, '양식이 목록 화면(view 삼항의 목록 갈래 또는 !view 조건)에 있지 않아 상세 화면에도 보인다');
 });
 
 test('F-06-3 S3 ⑫ 정산 조정 승인은 브리프의 정산서 ID가 승인 업무 targetRef와 같을 때만 열린다(MQ-05, IR-02)', () => {
   // 계획 §5.3·IR-02: 다른 정산서의 금액을 보며 승인하지 않는다. 승인 처리기와 승인 단추(또는 그 단추에 넘기는 값) 모두 맞댄다.
-  const bindVars = [...code.matchAll(new RegExp(`const (\\w+) =[^;]*?(?:${BIND.source})`, 'g'))].map((m) => m[1]);
-  const binds = (text) => BIND.test(text) || bindVars.some((v) => new RegExp(`\\b${v}\\b`).test(text));
-  const callAt = code.indexOf('createOpsApprovalRequestApproval(');
-  assert.ok(callAt > 0, '승인 생성 호출이 없다');
-  const approveHandler = handlersOf(code).filter((h) => h.at < callAt).at(-1);
-  assert.ok(approveHandler, '승인 호출을 담은 처리기가 없다');
-  assert.ok(binds(code.slice(approveHandler.at, callAt)), '승인 처리기가 보내기 전에 브리프 정산서 ID와 targetRef를 맞대지 않는다');
-  const attrs = [...code.matchAll(/\b\w+=\{([^{}]*)\}/g)].map((m) => m[1]);
-  assert.ok(attrs.some(binds), '승인 단추를 브리프 정산서 ID·targetRef 일치로 잠그지 않는다');
+  const call = createCall('createOpsApprovalRequestApproval');
+  assert.ok(call, '승인 생성 호출이 없다');
+  const handler = enclosingFunction(call);
+  assert.ok(handler, '승인 호출을 담은 처리기가 없다');
+  const before = nodesOf(handler, (n) => (isBind(n) || (ts.isIdentifier(n) && bindVars.has(n.text))) && n.end <= call.getStart(tree));
+  assert.ok(before.length > 0, '승인 처리기가 보내기 전에 브리프 정산서 ID와 targetRef를 맞대지 않는다');
+  const attrs = nodesOf(tree, (n) => ts.isJsxAttribute(n) && n.initializer !== undefined && binds(n.initializer));
+  assert.ok(attrs.length > 0, '승인 단추를 브리프 정산서 ID·targetRef 일치로 잠그지 않는다');
 });
 
 test('F-06-3 S3 ⑬ 정산 조정 승인·반려가 끝나면 브리프를 다시 읽는다(MQ-06)', () => {
-  // 계획 §1 '승인 상세'·§2-3: 승인·반려 뒤 상태·금액을 다시 읽는다. 성공 갈래(catch 앞)에서 브리프를 읽는 처리기를 부른다.
-  const readers = briefReadersOf(code);
-  assert.ok(readers.size > 0, '정산 조정 브리프를 읽는 처리기가 없다');
-  for (const call of ['createOpsApprovalRequestApproval(', 'createOpsApprovalRequestRejection(']) {
-    const at = code.indexOf(call);
-    assert.ok(at > 0, `${call} 호출이 없다`);
-    const success = code.slice(at, code.indexOf('} catch', at));
-    assert.ok(
-      [...readers].some((r) => new RegExp(`\\b${r}\\(`).test(success)),
-      `${call} 성공 뒤 브리프를 다시 읽지 않는다(읽는 처리기: ${[...readers].join(', ')})`,
-    );
+  // 계획 §1 '승인 상세'·§2-3: 승인·반려 뒤 상태·금액을 다시 읽는다. 생성 호출을 담은 try 몸(catch·finally 앞)에서
+  // 그 호출 뒤에 브리프를 읽는 처리기를 부른다.
+  assert.ok(briefReaders.size > 0, '정산 조정 브리프를 읽는 처리기가 없다');
+  for (const name of ['createOpsApprovalRequestApproval', 'createOpsApprovalRequestRejection']) {
+    const call = createCall(name);
+    assert.ok(call, `${name} 호출이 없다`);
+    let child = call;
+    let tryNode = call.parent;
+    while (tryNode && !(ts.isTryStatement(tryNode) && tryNode.tryBlock === child) && !ts.isFunctionLike(tryNode)) {
+      child = tryNode;
+      tryNode = tryNode.parent;
+    }
+    assert.ok(tryNode && ts.isTryStatement(tryNode), `${name} 호출이 try 몸 안에 없다`);
+    const after = callsTo(tryNode.tryBlock, briefReaders).filter((n) => n.getStart(tree) > call.end);
+    assert.ok(after.length > 0, `${name} 성공 뒤 브리프를 다시 읽지 않는다(읽는 처리기: ${[...briefReaders].join(', ')})`);
   }
 });
