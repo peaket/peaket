@@ -325,6 +325,61 @@ test('W12S-07 ② 그 블록의 값 꼴은 그 값 그대로다(실행 때 만�
   }
 });
 
+// ---------- CIFIXGL ① 이력에 든 가짜 웹훅 키 hex의 오탐 허용 블록(docs/review/plans/FIX-gitleaks-ql-2026-12-08.md §4) ----------
+// 정본: docs/devops.md §4.4 '시험·데모 값의 꼴과 도구 판' ①(이미 이력에 들어간 값은 오탐으로 보고 gitleaks.toml 허용 목록에
+// 까닭·그 값 그대로의 꼴·그 값이 있는 경로(AND)로 둔다). 걸린 곳: 커밋 163e64045의 tools/local/demo-objects.test.mjs(SHA1 꼴 소문자 16진 40자).
+// 값은 글자 그대로 두지 않고 8자 조각 다섯을 이어 그 자리에서 만든다(위 DEMO_KEY와 같은 까닭, 계획 §4 첫 줄).
+const GL_HEX40 = ['f0e1d2c3', 'b4a59687', '78695a4b', '3c2d1e0f', '12345678'].join('');
+/** 그 값이 이력에 걸린 시험 파일과, 같은 값이 나와도 풀면 안 되는 시험이 아닌 이웃 파일 */
+const GL_HEX40_TEST_FILE = 'tools/local/demo-objects.test.mjs';
+const GL_HEX40_NOT_TEST_FILE = 'tools/local/demo-objects.mjs';
+const glHex40Blocks = () =>
+  readGitleaksConfig(readFileSync(join(HERE, 'gitleaks.toml'), 'utf8')).allowlists.filter((a) => (a.regexes ?? []).some((r) => goRegex(r).test(GL_HEX40)));
+const GL_NO_BLOCK = '가짜 웹훅 키 hex(40자)를 푸는 허용 블록이 없다(값 꼴 그대로를 시험 경로 블록에 둔다)';
+
+test('CIFIXGL ① ㉮㉯㉰ 설정 전체 규칙이 깨지지 않고, 가짜 웹훅 키 hex를 푸는 블록이 있으며 블록마다 generic-api-key를 겨누고 AND·경로를 갖는다', () => {
+  assert.equal(GL_HEX40.length, 40, '조각을 이은 값이 40자가 아니다');
+  assert.match(GL_HEX40, /^[0-9a-f]{40}$/);
+  // ㉮
+  assert.deepEqual(gitleaksConfigProblems(readFileSync(join(HERE, 'gitleaks.toml'), 'utf8')), [], 'gitleaks 설정 전체의 규칙');
+  // ㉯ 빈 결과로 통과하지 않는다
+  const blocks = glHex40Blocks();
+  assert.ok(blocks.length >= 1, GL_NO_BLOCK);
+  // ㉰ 기존 시험 값 블록이 jwt·stripe-access-token도 겨누므로 같음 비교가 아니라 들어 있는지를 본다
+  for (const a of blocks) {
+    const at = `허용 블록 '${String(a.description).slice(0, 40)}…'`;
+    assert.ok(Array.isArray(a.targetRules) && a.targetRules.includes('generic-api-key'), `${at}의 targetRules에 generic-api-key가 없다: ${JSON.stringify(a.targetRules)}`);
+    assert.equal(a.condition, 'AND', `${at}의 condition(경로와 값이 함께 맞아야 푼다)`);
+    assert.ok(Array.isArray(a.paths) && a.paths.length > 0, `${at}에 경로가 없다(경로 없이 값만으로 풀면 시험이 아닌 파일의 같은 값도 지나간다)`);
+  }
+});
+
+test('CIFIXGL ① ㉱ 그 블록의 경로 꼴은 값이 걸린 시험 파일에 맞고 시험이 아닌 tools/local/demo-objects.mjs에는 맞지 않는다', () => {
+  const blocks = glHex40Blocks();
+  assert.ok(blocks.length >= 1, GL_NO_BLOCK);
+  for (const a of blocks) {
+    const at = `허용 블록 '${String(a.description).slice(0, 40)}…'`;
+    const hit = (f) => (a.paths ?? []).some((p) => goRegex(p).test(f));
+    assert.equal(hit(GL_HEX40_TEST_FILE), true, `${at}의 경로가 ${GL_HEX40_TEST_FILE}에 맞지 않는다`);
+    assert.equal(hit(GL_HEX40_NOT_TEST_FILE), false, `${at}의 경로가 시험이 아닌 ${GL_HEX40_NOT_TEST_FILE}에도 맞는다`);
+  }
+});
+
+test('CIFIXGL ① ㉲ 그 블록의 값 꼴은 그 값 그대로다(한 글자 바꾼 값·실행 때 만든 무작위 40자 hex 둘은 풀지 않는다)', () => {
+  const blocks = glHex40Blocks();
+  assert.ok(blocks.length >= 1, GL_NO_BLOCK);
+  const mid = 20;
+  const flipped = `${GL_HEX40.slice(0, mid)}${GL_HEX40[mid] === 'a' ? 'b' : 'a'}${GL_HEX40.slice(mid + 1)}`;
+  assert.notEqual(flipped, GL_HEX40, '한 글자 바꾼 값이 원래 값과 같다');
+  const others = [flipped, randomBytes(20).toString('hex'), randomBytes(20).toString('hex')];
+  for (const a of blocks) {
+    for (const v of others) {
+      const wide = (a.regexes ?? []).filter((r) => goRegex(r).test(v));
+      assert.deepEqual(wide, [], `허용 블록의 값 꼴이 그 값이 아닌 40자 hex(${v === flipped ? '한 글자 바꾼 값' : '무작위'})도 푼다: ${JSON.stringify(wide)}`);
+    }
+  }
+});
+
 test('[ASVS v5.0.0-13.3.1] 지문 무시 목록의 줄마다 이슈 번호와 교체한 날을 단 주석이 앞에 있다', () => {
   assert.deepEqual(gitleaksIgnoreProblems(readFileSync(join(HERE, 'gitleaks-ignore'), 'utf8')), []);
   const fp = `${'0123456789abcdef'.repeat(2)}01234567:services/a/src/x.ts:generic-api-key:12`;

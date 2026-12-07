@@ -66,6 +66,11 @@
 
 ## 실패 확인
 
+- 시험 담당(claude-gitleaks-ql-test)이 `D:/ticketpass-gl`(기준 `31bfd07c4`, `tools/ci/gitleaks.toml`은 `ddfdc96dd`와 같음)에서 2026-12-08에 돌렸다. 시험은 `tools/ci/scan-tools.test.mjs` W12S-07 ② 뒤의 셋이다: `CIFIXGL ① ㉮㉯㉰`(설정 전체 규칙·값을 푸는 블록 하나 이상·`targetRules`에 `generic-api-key` 포함·`AND`·경로), `CIFIXGL ① ㉱`(경로 꼴), `CIFIXGL ① ㉲`(값 꼴). 셋 모두 먼저 '값을 푸는 블록이 하나 이상'을 단언하므로 블록이 0개일 때 빈 반복으로 통과하지 않는다. 값은 8자 조각 다섯을 이어 만들고 40자 글자 그대로는 시험 파일에 없다(`grep -c`로 0건 확인).
+- **고침 전 트리**: `node --test tools/ci/scan-tools.test.mjs` → 시험 32, 통과 24, 실패 3, 건너뜀 5. 실패 셋은 모두 새 시험이고 메시지는 같다: `가짜 웹훅 키 hex(40자)를 푸는 허용 블록이 없다(값 꼴 그대로를 시험 경로 블록에 둔다)`(㉯). 나머지 기존 시험 24개는 통과한다. 건너뜀 5는 이 작업 폴더에 `yaml` 패키지가 설치되지 않아 생기는 기존 Trivy 쪽 건너뜀이고 이번 시험과 상관없다.
+- **구현 패치를 임시로 얹은 트리**: 감독 사본 `gl-impl.patch`(기존 '시험 코드의 가짜 값' 블록의 `regexes`에 그 값 그대로의 꼴 한 줄·`description`에 까닭)를 `git apply`한 뒤 같은 명령 → 시험 32, 통과 27, 실패 0. 확인 뒤 `git checkout -- tools/ci/gitleaks.toml`로 되돌렸다.
+- **넓힌 사본에서도 실패하는지**(시험 리뷰가 볼 것의 미리보기): 패치 위에서 그 줄을 `^[0-9a-f]{40}$`로 넓히면 `CIFIXGL ① ㉲`만 실패하고, 블록 경로를 `^tools/local/`로 넓히면 `CIFIXGL ① ㉱`만 실패했다. 두 사본 모두 확인 뒤 되돌렸다.
+
 ## 리뷰
 
 ## 구현 결과
@@ -75,5 +80,6 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-gitleaks-ql-plan | claude-opus-5-5 | 2026-12-08T02:04+09:00 | 2026-12-08T02:12+09:00 |
+| test | claude-gitleaks-ql-test | claude-opus-5-5 | 2026-12-08T02:09+09:00 | 2026-12-08T02:13+09:00 |
 
 - B 등급이라 구현 리뷰와 검증 담당은 없다(`Batch-Grade`를 달지 않는다). 뒤 역할(test·review·impl)은 시작할 때 자기 줄을 더한다. 기록(`record`)은 표에 넣지 않는다.
