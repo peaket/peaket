@@ -116,6 +116,23 @@
 
 - **시험 쪽 고침 필요**(TR-1). 시험 담당이 `CIFIXGL ① ㉱`의 음성 경로를 늘리고 V8 변이에서 실패함을 확인한 뒤 다시 리뷰를 받는다. 나머지(㉮㉯㉰·㉲, 값 조각, 빈 통과 막기)는 그대로 둔다.
 
+### 다시 리뷰(793c89316)
+
+- 본 것: 시험 담당의 TR-1 고침 `793c89316`(Role: review-fix, Fix-By: test). `CIFIXGL ① ㉱`의 '맞으면 안 되는 경로'를 하나에서 일곱으로 늘렸다(`apps/web/src/a.ts`·`services/x/src/y.ts`·`packages/x/src/z.mjs`·`deploy/envs/prod/x.yaml`·`infra/x.tf`·`tools/local/demo-objects.mjs`·`tools/local/demo-objects.test.mjs.bak`). 시험 이름의 ID(`CIFIXGL ① ㉱`)는 그대로이고, 다른 시험·값 조각·빈 통과 막기는 바뀌지 않았다.
+- **고침 전 트리**: `node --test tools/ci/scan-tools.test.mjs` → 시험 32, 통과 24, 실패 3, 건너뜀 5. 실패 셋은 `CIFIXGL ①` 셋뿐이다(㉯ 메시지).
+- **구현 패치를 임시로 얹은 트리**: 시험 32, 통과 27, 실패 0.
+- **패치 위 변이**(블록 `paths`에 꼴 한 줄씩 더함, 하나씩):
+  - V8 `^apps/`는 실패 1(`CIFIXGL ① ㉱`)이다. 앞 리뷰에서 놓친 변이를 이제 잡는다.
+  - V9 `^services/`와 V10 `(?:^|/)src/`는 실패 2(㉱와 기존 W4CI1 ①)다.
+  - V11 `^deploy/`와 V12 `\.test\.mjs`(끝 `$` 없음)는 실패 1(㉱)이다.
+  - 확인 뒤 `git checkout -- tools/ci/gitleaks.toml`로 되돌렸고 `git status`가 깨끗하다.
+- 40자 값은 여전히 `tools/local/demo-objects.test.mjs` 한 곳에만 글자 그대로 있다. 시험 파일과 이 문서에는 없다. 늘린 경로 목록에도 비밀 꼴 글자가 없다.
+- 판단: TR-1이 풀렸다. ㉱가 시험이 아닌 영역 여섯과 끝에 글자가 붙은 경로를 함께 보므로 '시험 경로에서만'을 지킨다. 새 발견은 없다.
+
+### 결론(다시 리뷰)
+
+- **시험 고정**. `CIFIXGL ①` 셋(`793c89316` 기준)을 고정하고 구현으로 넘긴다.
+
 ## 구현 결과
 
 ## 담당 표
@@ -126,5 +143,6 @@
 | test | claude-gitleaks-ql-test | claude-opus-5-5 | 2026-12-08T02:09+09:00 | 2026-12-08T02:13+09:00 |
 | review | claude-gitleaks-ql-test-review | claude-opus-5-5 | 2026-12-08T02:13+09:00 | 2026-12-08T02:14+09:00 |
 | test | claude-gitleaks-ql-test | claude-opus-5-5 | 2026-12-08T02:15+09:00 | 2026-12-08T02:17+09:00 |
+| review | claude-gitleaks-ql-test-review | claude-opus-5-5 | 2026-12-08T02:17+09:00 | 2026-12-08T02:18+09:00 |
 
 - B 등급이라 구현 리뷰와 검증 담당은 없다(`Batch-Grade`를 달지 않는다). 뒤 역할(test·review·impl)은 시작할 때 자기 줄을 더한다. 기록(`record`)은 표에 넣지 않는다.
