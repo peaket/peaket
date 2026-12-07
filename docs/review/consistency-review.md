@@ -994,6 +994,7 @@
 | R-945 | F-01-12의 gw-fan mutations가 바깥 x-peaket-app을 x-peaket-origin-app으로 옮긴 채 다른 백엔드로 넘겨 위조 값이 닿았고(kind가 처음 끝까지 돌며 드러남), 콘솔 넘김 목록·loadtest 런북 수·README 자리표시가 어긋났다 | deploy/gateways(gw-fan 라우트 원천·손 라우트·네 게이트웨이), apps/console-host/scripts/ops-proxy.mjs, loadtest/README.md, 관련 시험, docs/infra.md §4.1 | 만드는 게이트웨이는 백엔드 라우트마다, 만들지 않는 게이트웨이는 라우팅 전에 지우고 정적 시험 CIFIXMQ2 ①과 kind e2e로 지킴 | 통과 |
 | R-946 | develop web reflow·budgets가 12-03부터 빨강: 관제 화면이 실제 화면으로 바뀌며 768 2열을 잃었고, 시험이 계정 메뉴 이름 변경·Firefox :has() 스크롤 여백·CSP 비교 문맥의 대역 누락으로 어긋났다 | apps/console-host(승인·고객 화면, styles.css), packages/ds(sticky-inset·ConsoleShell·kit.css), tools/web-checks(reflow·csp 시험) | 2열은 FE-T31 ①·①-2, 스크롤 여백은 CIFIXWEB ③, CSP는 문맥별 대역과 끝 상태 기다림으로 지킴 | 통과 |
 | R-947 | CodeQL이 데모 무대의 Solapi 웹훅 비밀 SHA-1을 높은 등급으로 막았고(정본은 코드에 SHA-1이 없다고 적음), mock API 반사 XSS 예외가 12-12에 만료되며, ticket-svc 릴레이 통합 시험이 sent_at 쓰기 전에 읽어 흔들렸다 | tools/local(demo-objects·e2e 알림 무대·Solapi 흉내·README), docs/runbooks/F-06-6, apps/web/scripts/mock-api.mjs, tools/ci/scan-exceptions.json, tools/web-checks/console-commands/stage.mjs, ticket-svc f0511-relay 시험 | 비밀 파일이 hex를 받아 SHA-1 계산을 없애고, 응답 형식을 상수로 못 박아 예외를 지우고, 시험은 sent_at을 기다림(CIFIXQL ①~⑥) | 통과 |
+| R-948 | CIFIX-ql 시험이 넣은 가짜 SHA1 꼴 웹훅 키 hex가 이력 gitleaks 검사에서 generic-api-key로 막혔다 | tools/ci/gitleaks.toml, tools/ci/scan-tools.test.mjs | 이력 값이라 '시험 코드의 가짜 값' 블록(시험 경로·AND)에 값 꼴 그대로 더하고 CIFIXGL ①이 그 값·시험 경로에서만 풀리는지 지킴 | 통과 |
 
 ## 4. 숫자 일치표
 
