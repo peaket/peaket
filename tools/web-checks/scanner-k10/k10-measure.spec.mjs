@@ -10,18 +10,36 @@ import { expect, test } from '@playwright/test';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import os from 'node:os';
-import { K10, intervalStatsOf, judgeLane, judgeTransition, laneRunValidity, throughputPerMinute, transitionPlan, transitionWindowIndexes } from './k10-lib.mjs';
+import {
+  K10,
+  attributeScreens,
+  cycleBreakdownOf,
+  harnessValidity,
+  intervalStatsOf,
+  judgeLane,
+  judgeTransition,
+  laneRunValidity,
+  scheduleOf,
+  seatLabelOf,
+  throughputPerMinute,
+  transitionPlan,
+  transitionWindowIndexes,
+  waitPartsOf,
+} from './k10-lib.mjs';
 import {
   apiReachable,
   fakeApi,
   installFakeDetector,
   installProbe,
+  k10Records,
   newKey,
   onlineState,
+  pageNow,
   presentQr,
   qrOf,
   queueCount,
   resultOf,
+  scheduleQr,
   signedIn,
   startShift,
   ticketId,
@@ -249,25 +267,94 @@ test('K10-S6 새 키를 못 받은 오프라인 스캐너는 키 미반영으로
 // O-T40 — 온라인 → 오프라인 전환 중 판정.
 // ---------------------------------------------------------------------------
 
-/** 300건 전환 실행 하나. 2초 목표 간격, 150번째 전에 끊고, 301번째에 다시 켠다. */
+/** Node가 QR에 서명해 페이지에 맡기는 앞당김 시간. [가정, F-05-9-t1 계획 §2.1] 서명 유효 창 ±30초 안이다. */
+const LEAD_MS = 1_000;
+/** 근무 준비를 마친 뒤 첫 칸까지의 여유(페이지 시계, F-05-9-t1 계획 §2.1). */
+const START_DELAY_MS = 1_500;
+
+/**
+ * 페이지 시계가 `atMs`에 이를 때까지 Node 쪽에서 쉰다. 조건 대기가 아니라 일정 맞추기다:
+ * QR을 실제로 대는 일은 페이지 타이머(scheduleQr)가 하고, 여기서 늦어도 칸의 목표 시각은 바뀌지 않는다.
+ */
+async function untilPage(page, atMs) {
+  const wait = atMs - (await pageNow(page));
+  if (wait > 0) await sleep(wait);
+}
+
+/** 페이지 시계 `deadlineMs`까지 navigator.onLine이 `expected`가 되었는가. 늦으면 false(전환 시각을 적지 않는다). */
+async function onlineBy(page, expected, deadlineMs) {
+  const timeout = Math.max(1, deadlineMs - (await pageNow(page)));
+  try {
+    await expect.poll(() => onlineState(page), { timeout }).toBe(expected);
+  } catch {
+    return false;
+  }
+  return (await pageNow(page)) <= deadlineMs;
+}
+
+/**
+ * 고정 일정 기록에서 티켓 하나의 시각을 낸다(모두 페이지 시계).
+ * 판정 화면은 attributeScreens로 티켓에 이은 것만 쓰고, 댄 뒤 scanTimeoutMs 안에 뜨지 않았으면 결과 없음(0)이다.
+ */
+function scheduledTimesOf(snap, verdictAt, ticket, scheduledAtMs) {
+  const rec = snap.records?.[ticket.ticketId];
+  const presentedAtMs = rec?.presentedAtMs > 0 ? rec.presentedAtMs : 0;
+  const decodedAtMs = rec?.decodedAtMs > 0 ? rec.decodedAtMs : 0;
+  const shown = verdictAt.get(ticket.ticketId);
+  const verdictAtMs = presentedAtMs > 0 && shown >= presentedAtMs && shown - presentedAtMs <= K10.scanTimeoutMs ? shown : 0;
+  const screen = verdictAtMs > 0 ? snap.screens.find((s) => s.shownAtMs === verdictAtMs && s.text.includes(ticket.seatLabel)) : undefined;
+  const parts = presentedAtMs > 0 ? waitPartsOf({ presentedAtMs, decodedAtMs, verdictAtMs }, snap.screens) : {};
+  return {
+    rec,
+    scheduledAtMs,
+    presentedAtMs,
+    decodedAtMs,
+    verdictAtMs,
+    lateMs: presentedAtMs > 0 ? presentedAtMs - scheduledAtMs : undefined,
+    text: screen?.text,
+    parts,
+  };
+}
+
+/**
+ * 측정 QR이 모두 '판정 화면 있음' 또는 '빠짐'이 될 때까지, 늦어도 페이지 시계 `endByMs`까지 기다린다.
+ * 기다림이 끝나도 남은 건은 결과 없음으로 기록에 남는다(여기서 실패시키지 않는다).
+ */
+async function settleScheduled(page, tickets, labels, endByMs) {
+  const settled = async () => {
+    const snap = await k10Records(page);
+    const { verdictAt } = attributeScreens(snap.screens, labels);
+    return tickets.filter((t) => verdictAt.has(t.ticketId) || snap.records?.[t.ticketId]?.withdrawn === true).length;
+  };
+  try {
+    await expect.poll(settled, { timeout: Math.max(1, endByMs - (await pageNow(page))), intervals: [250] }).toBe(tickets.length);
+  } catch {
+    // 남은 건은 결과 없음으로 센다(판정 함수가 '결과 없음'·'멈춘 시간'으로 낸다).
+  }
+}
+
+/**
+ * 300건 전환 실행 하나(F-05-9-t1 계획 §2). 모든 QR을 첫 QR 기준 2초 고정 일정(페이지 시계)에 대고,
+ * 앞 판정 화면이나 앞 QR의 판정을 기다리지 않는다. 150번째 목표 1초 전에 끊고, 301번째 목표 1초 전에 다시 켠다.
+ */
 async function runTransition(page, run) {
   test.setTimeout(20 * 60_000);
   const key = await newKey();
   const plan = transitionPlan();
-  const warmup = Array.from({ length: 10 }, (_, i) => ticketOf(ticketId(1000 + i), key));
-  const tickets = [...plan.map((s) => ticketOf(ticketId(s.index), key)), ...warmup];
+  const warmup = Array.from({ length: 10 }, (_, i) => ticketOf(ticketId(1000 + i), key, { seatLabel: seatLabelOf(1001 + i) }));
+  const measured = plan.map((s) => ticketOf(ticketId(s.index), key, { seatLabel: seatLabelOf(s.index) }));
+  const tickets = [...measured, ...warmup];
+  const labels = new Map(tickets.map((t) => [t.ticketId, t.seatLabel]));
   const api = await boot(page, { tickets, key });
   const bootId = await bootIdOf(page);
   const startedAt = new Date().toISOString();
+  const workerCreatedAtStart = (await k10Records(page)).worker?.created ?? 0;
   const cpu0 = cpuSnapshot();
 
-  let lastPresentWall;
-  let lastWarmupProbe;
-  for (const t of warmup) {
-    const result = await scanOnce(page, key, t.ticketId);
-    lastWarmupProbe = result.probe;
-    lastPresentWall = result.presentWall;
-  }
+  // 예열 10건은 칸 0~9, 측정 1~330번째는 칸 10~339다.
+  const t0Ms = (await pageNow(page)) + START_DELAY_MS;
+  const slots = scheduleOf({ t0Ms, count: warmup.length + plan.length });
+  const order = [...warmup, ...measured];
 
   const beforeOnline = await onlineState(page);
   const apiBefore = await apiReachable(page);
@@ -279,53 +366,66 @@ async function runTransition(page, run) {
   let transitionAtScan;
   let reconnectAtScan;
 
-  const scans = [];
-  let offline = false;
-  for (const step of plan) {
-    if (!offline && step.index === K10.transitionAt) {
+  for (let k = 0; k < order.length; k++) {
+    const atMs = slots[k].scheduledAtMs;
+    const step = k >= warmup.length ? plan[k - warmup.length] : undefined;
+    await untilPage(page, atMs - LEAD_MS);
+    if (step?.index === K10.transitionAt) {
       api.offline = true;
       await page.context().setOffline(true);
-      await expect.poll(() => onlineState(page), { timeout: 5_000 }).toBe(false);
+      if (await onlineBy(page, false, atMs - 100)) transitionAtScan = step.index;
       afterOfflineOnline = await onlineState(page);
       apiOffline = await apiReachable(page);
-      transitionAtScan = step.index;
-      offline = true;
     }
-    if (offline && step.phase === 'recovery') {
+    if (step?.index === K10.transitionScans + 1) {
       beforeReconnectOnline = await onlineState(page);
       queueBeforeReconnect = await queueCount(page);
       api.offline = false;
       await page.context().setOffline(false);
-      await expect.poll(() => onlineState(page), { timeout: 5_000 }).toBe(true);
+      if (await onlineBy(page, true, atMs - 100)) reconnectAtScan = step.index;
       apiAfter = await apiReachable(page);
-      reconnectAtScan = step.index;
-      offline = false;
     }
-    const online = await onlineState(page);
-    const target = lastPresentWall === undefined ? undefined : lastPresentWall + K10.intervalMs;
-    let result;
-    let error;
-    try {
-      result = await scanOnce(page, key, ticketId(step.index), target);
-    } catch (e) {
-      error = String(e?.message ?? e).slice(0, 200);
-    }
-    lastPresentWall = result?.presentWall ?? Date.now();
-    scans.push({
-      index: step.index,
-      ticketId: ticketId(step.index),
-      phase: step.phase,
-      online,
-      presentedAtMs: result?.probe.presentedAt ?? 0,
-      decodedAtMs: result?.probe.decodedAt ?? 0,
-      verdictAtMs: result?.probe.verdictAt ?? 0,
-      presentLatencyMs: result ? result.probe.verdictAt - result.probe.presentedAt : undefined,
-      decodeLatencyMs: result && result.probe.decodedAt ? result.probe.verdictAt - result.probe.decodedAt : undefined,
-      result: result ? resultOf(result.probe.text) : undefined,
-      text: result?.probe.text,
-      error,
-    });
+    const t = order[k];
+    await scheduleQr(page, { ticketId: t.ticketId, raw: await qrOf(key, t.ticketId, Date.now()), seatLabel: t.seatLabel, atMs });
   }
+
+  await settleScheduled(page, measured, labels, slots.at(-1).scheduledAtMs + K10.scanTimeoutMs + 2_000);
+  const snap = await k10Records(page);
+  const { verdictAt, unattributed } = attributeScreens(snap.screens, labels);
+
+  const warmupTimes = warmup.map((t, k) => scheduledTimesOf(snap, verdictAt, t, slots[k].scheduledAtMs));
+  const scans = plan.map((step, i) => {
+    const ticket = measured[i];
+    const slot = warmup.length + i;
+    const times = scheduledTimesOf(snap, verdictAt, ticket, slots[slot].scheduledAtMs);
+    const { rec, parts } = times;
+    return {
+      index: step.index,
+      ticketId: ticket.ticketId,
+      phase: step.phase,
+      online: rec?.online,
+      slot,
+      scheduledAtMs: times.scheduledAtMs,
+      lateMs: times.lateMs,
+      lineLength: rec?.lineLength,
+      overlapped: parts.overlapped,
+      presentedAtMs: times.presentedAtMs,
+      decodedAtMs: times.decodedAtMs,
+      judgedAtMs: rec?.judgedAtMs > 0 ? rec.judgedAtMs : undefined,
+      verdictAtMs: times.verdictAtMs,
+      readyAtMs: parts.readyAtMs,
+      screenWaitMs: parts.screenWaitMs,
+      tickWaitMs: parts.tickWaitMs,
+      judgeMs: parts.judgeMs,
+      presentLatencyMs: times.verdictAtMs > 0 ? times.verdictAtMs - times.presentedAtMs : undefined,
+      decodeLatencyMs: times.verdictAtMs > 0 && times.decodedAtMs > 0 ? times.verdictAtMs - times.decodedAtMs : undefined,
+      withdrawn: rec?.withdrawn === true,
+      result: times.text ? resultOf(times.text) : undefined,
+      text: times.text,
+      error: rec ? undefined : '페이지가 QR을 줄에 세운 기록이 없다',
+    };
+  });
+  const breakdown = cycleBreakdownOf(scans);
 
   const afterOnline = await onlineState(page);
   let queueAfter;
@@ -351,7 +451,8 @@ async function runTransition(page, run) {
     offlineScansWithOnlineTrue === 0
       ? 'offline'
       : 'mixed';
-  const intervalStats = intervalStatsOf(scans, { previousPresentedAtMs: lastWarmupProbe?.presentedAt });
+  const warmupLastPresentedAtMs = warmupTimes.at(-1)?.presentedAtMs || undefined;
+  const intervalStats = intervalStatsOf(scans, { previousPresentedAtMs: warmupLastPresentedAtMs });
   const ticketIds = scans.map((s) => s.ticketId);
   const pageReloaded = (await bootIdOf(page)) !== bootId;
   const invalidReasons = [];
@@ -369,6 +470,15 @@ async function runTransition(page, run) {
   if (Number.isFinite(intervalStats.medianMs) && Math.abs(intervalStats.medianMs - K10.intervalMs) > K10.intervalToleranceMs) {
     invalidReasons.push(`간격 중앙값 ${intervalStats.medianMs.toFixed(0)}ms`);
   }
+  // 하네스 자체 무효(F-05-9-t1 계획 §2.6): 예열 칸의 늦음도 센다. 줄이 쌓여 생긴 결과 없음·지연은 무효가 아니라 판정 실패다.
+  invalidReasons.push(
+    ...harnessValidity({
+      scans: [...warmupTimes.map((w) => ({ lateMs: w.lateMs })), ...scans],
+      unattributedScreens: unattributed.length,
+      worker: snap.worker,
+      workerCreatedAtStart,
+    }),
+  );
 
   const runData = {
     scenario: 'O-T40-a',
@@ -376,9 +486,16 @@ async function runTransition(page, run) {
     startedAt,
     finishedAt: new Date().toISOString(),
     env: envOf(),
+    schedule: { t0Ms, intervalMs: K10.intervalMs, basis: 'page-performance-now', leadMs: LEAD_MS },
     scans,
     expectedScans: plan.length,
-    warmupLastPresentedAtMs: lastWarmupProbe?.presentedAt,
+    warmupLastPresentedAtMs,
+    warmup: warmupTimes.map((w, k) => ({ slot: k, scheduledAtMs: w.scheduledAtMs, presentedAtMs: w.presentedAtMs, lateMs: w.lateMs, verdictAtMs: w.verdictAtMs, withdrawn: w.rec?.withdrawn === true })),
+    screens: snap.screens.length,
+    unattributedScreens: unattributed.length,
+    worker: snap.worker,
+    workerCreatedAtStart,
+    breakdown,
     transitionWindows: transitionWindowIndexes(),
     intervalStats,
     transitionAtScan,
@@ -417,6 +534,60 @@ async function runTransition(page, run) {
 test('K10-O-T40-a 전환 사이에 끊기 r1', async ({ page }) => runTransition(page, 1));
 test('K10-O-T40-a 전환 사이에 끊기 r2', async ({ page }) => runTransition(page, 2));
 test('K10-O-T40-a 전환 사이에 끊기 r3', async ({ page }) => runTransition(page, 3));
+
+// F-05-9-t1 계획 §3.3: 고친 하네스가 빌드한 판정 Worker에 닿는지, 판정 화면을 티켓에 잇는지, 일정을 지키는지만 본다.
+// O-T40 판정에는 쓰지 않는다(결과 파일도 요약 시험이 읽지 않는다).
+test('K10-O-T40-t1 고정 일정 맛보기: 온라인 20칸을 2초 일정에 대고 하네스 연결만 본다', async ({ page }) => {
+  test.setTimeout(3 * 60_000);
+  const key = await newKey();
+  const tickets = Array.from({ length: 20 }, (_, i) => ticketOf(ticketId(3000 + i), key, { seatLabel: seatLabelOf(i + 1) }));
+  const labels = new Map(tickets.map((t) => [t.ticketId, t.seatLabel]));
+  await boot(page, { tickets, key });
+  const workerCreatedAtStart = (await k10Records(page)).worker?.created ?? 0;
+  const t0Ms = (await pageNow(page)) + START_DELAY_MS;
+  const slots = scheduleOf({ t0Ms, count: tickets.length });
+  for (let k = 0; k < tickets.length; k++) {
+    await untilPage(page, slots[k].scheduledAtMs - LEAD_MS);
+    const t = tickets[k];
+    await scheduleQr(page, { ticketId: t.ticketId, raw: await qrOf(key, t.ticketId, Date.now()), seatLabel: t.seatLabel, atMs: slots[k].scheduledAtMs });
+  }
+  await settleScheduled(page, tickets, labels, slots.at(-1).scheduledAtMs + K10.scanTimeoutMs + 2_000);
+  const snap = await k10Records(page);
+  const { verdictAt, unattributed } = attributeScreens(snap.screens, labels);
+  const rows = tickets.map((t, k) => {
+    const times = scheduledTimesOf(snap, verdictAt, t, slots[k].scheduledAtMs);
+    return {
+      slot: k,
+      ticketId: t.ticketId,
+      scheduledAtMs: times.scheduledAtMs,
+      presentedAtMs: times.presentedAtMs,
+      lateMs: times.lateMs,
+      lineLength: times.rec?.lineLength,
+      decodedAtMs: times.decodedAtMs,
+      judgedAtMs: times.rec?.judgedAtMs,
+      verdictAtMs: times.verdictAtMs,
+      ...times.parts,
+      withdrawn: times.rec?.withdrawn === true,
+      result: times.text ? resultOf(times.text) : undefined,
+    };
+  });
+  const reasons = harnessValidity({ scans: rows, unattributedScreens: unattributed.length, worker: snap.worker, workerCreatedAtStart });
+  const settled = rows.filter((r) => r.verdictAtMs > 0 || r.withdrawn).length;
+  writeRun('o-t40-t1-smoke.json', {
+    scenario: 'O-T40-t1-smoke',
+    schedule: { t0Ms, intervalMs: K10.intervalMs, basis: 'page-performance-now', leadMs: LEAD_MS },
+    rows,
+    screens: snap.screens.length,
+    unattributedScreens: unattributed.length,
+    worker: snap.worker,
+    workerCreatedAtStart,
+    breakdown: cycleBreakdownOf(rows),
+    harnessReasons: reasons,
+    settled,
+  });
+  expect(reasons, reasons.join(' / ')).toEqual([]);
+  expect(settled).toBe(tickets.length);
+});
 
 test('K10-O-T40-b 업로드가 진행 중일 때 끊겨도 큐에 남아 다시 연결되면 올라간다', async ({ page }) => {
   test.setTimeout(90_000);
