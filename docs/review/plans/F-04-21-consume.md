@@ -466,6 +466,25 @@ static register(
   - 단위: `pnpm --filter @peaket/queue-svc test` **764/764**, `pnpm --filter @peaket/trust-svc test` **250/250**, `pnpm --filter @peaket/queue-svc typecheck` 0. 남은 컨테이너 0.
 - **구현 담당 할 일(MQ-01 ③)**: `expiresOf`가 `HMGET` 응답의 첫 값을 `startsAtMs`로 읽게 고친다(값이 `null`이면 cfg 없음 기본값). 고친 뒤 위 통합 시험 10/10과 단위 시험을 다시 돈다. 시험은 고치지 않는다.
 
+### 합치기 게이트 지적 시험 재리뷰(2026-12-07)
+
+**판정: 시험 몫 MQ-01 ①·②와 MQ-02 닫힘, MQ-01 ③은 구현 몫으로 남음(시험은 맞음), 새 지적 0건 — 시험 다시 고정.** 리뷰 담당 `claude-mq-trust-test-review`가 시험 커밋 `6a93f83ca`(가지 `fix/mq-consume`)를 정본(`docs/data.md` `q:{event:E}:reassess`·`q:{event:E}:verify`, `docs/streaming.md` §2.6과 '읽지 못한 레코드는 위치만 남긴다' 규칙, `docs/features/bot-defense.md` B-T12·ST-T5·ST-T6·ST-T13)과 시험 지침(`peaket-test-antipatterns`)에 대조하고, Docker로 직접 돌렸다. 이 커밋은 계획과 시험 세 파일만 바꿨고 `src`는 그대로다.
+
+| 번호 | 판정 | 근거 |
+| --- | --- | --- |
+| MQ-01 ① | 닫힘 | Valkey 세계의 `reassess()`는 시험이 저장소를 들여다보는 읽기 도우미다. 플랫폼 클라이언트(RESP3, 응답 모양을 정한 새 통신 규약)는 `ZRANGE … WITHSCORES`를 `[멤버, 점수]` 짝 배열로 주므로 평평하게 읽으면 수가 반이 된다. `zsetOf`는 두 모양을 다 읽고, 모르는 모양이면 빈 집합이 되어 개수 단언에서 실패하므로 조용히 통과하는 길이 없다. 업무 로직(격리 Lua)은 건드리지 않았다. |
+| MQ-01 ② | 닫힘 | 정본 `docs/data.md` `q:{event:E}:reassess`는 '점수 = Redis `TIME` 밀리초'이고, Lua(`reassess-lua.ts`)도 `TIME`으로 `now`를 읽어 `now − window` 이하를 지운다. 그래서 시드 점수를 같은 서버 시계로 쓰는 것이 정본에 맞다. `timeSlackMs`(Valkey 5,000ms)가 경계를 넓힌 것은 정당하다고 본다. ⓐ 정확한 경계(599,999ms 남음·600,000ms 지움)는 메모리 세계(`test/reassess-cap.test.ts`, `timeSlackMs` 없음 → 1)가 그대로 보고, 이번 실행에서도 통과했다. ⓑ 실제 Valkey에서는 시드부터 Lua까지 왕복 몇 번 동안 `TIME`이 흐르는데 멈출 수 없어, 옛 599,999ms 사례도 실제로는 599,999 + 흐른 시간이었고 그래서 흔들렸다. 600,000ms 쪽 사례(지워져 `ISOLATED`)는 그대로다. ⓒ 칸 길이는 Lua가 `ARGV[7]`로 받는 `REASSESS_WINDOW_MS`이고 그 값 600,000은 `test/reassess-lua.test.ts`가 정본 값으로 단언한다. 5초 여유로 놓칠 수 있는 것은 Lua가 칸을 595,000~600,000ms 사이로 잘못 셀 때뿐이고, 상수를 받아 쓰는 구조라 현실적인 결함 모양이 아니다. |
+| MQ-01 ③ | 남음(구현 몫) | 구현 `services/queue-svc/src/modules/reassess/adapters/redis-waiting-isolation.ts`의 `apply`는 `HMGET cfg startsAtMs`를 부르는데 `expiresOf`는 응답을 `[필드, 값, …]` 짝으로 읽는다(`for (i = 0; i + 1 < cfg.length; i += 2)`). 값 하나짜리 배열이라 반복이 한 번도 돌지 않아 늘 '지금 + 2일' 기본값으로 떨어진다. 정본 `docs/data.md` `q:{event:E}:verify` '수명은 `q:dup`과 같다'(판매 종료 = 공연 시작 − 24시간)에 따라 공연 시작 지금 + 5일이면 verify 수명은 4일이어야 한다. 이번 실행의 실패 값 `172799993`(약 2일)이 이 결함과 정확히 맞는다. 공연 시작을 + 5일로 옮긴 것은 기본값(2일)과 두 수명(4일·5일)이 모두 달라지게 해 결함을 드러내는 쪽이라 약화가 아니라 강화다. **이 실패는 남아야 맞고, 시험은 고치지 않는다.** |
+| MQ-02 | 닫힘 | 정본 `docs/streaming.md` §2.6대로 후보 소비자는 커밋이 없으면 LATEST에서 시작하고 구현도 `startAt: 'latest'`라, '구독함'과 '끝 위치를 정함' 사이에 보낸 후보를 건너뛰는 것은 운영과 같은 동작이다. 준비 레코드(Avro 머리 없는 바이트)는 운영에 없는 길이 아니다. 정본 `docs/streaming.md` '읽지 못한 레코드(역직렬화 실패 …)는 원문을 복사하지 않고 위치만 남긴다'와 플랫폼 `runBatchWorker`의 거절 처리(거절 수·위치 로그 뒤 커밋)를 그대로 지난다. 판정·격리를 만들지 않아 ST-T5·ST-T6의 판정 수·격리 RPC 수(`queueCalls`) 단언에 섞이지 않고, 시험은 경고 목록·거절 수를 단언하지 않으므로 기대값이 바뀌지 않는다. 준비 완료는 '커밋 위치 ≥ 1이고 토픽 끝과 같음'으로 기다린다(조건 대기, 250ms 간격, 1초마다 재전송). ST-T13 커밋 위치 단언을 `base + 10`·`base + 12`로 바꾼 것은 준비 레코드 수만큼 기준을 옮긴 것으로, 두 레코드를 새 소비자가 읽어야 `+ 12`가 되는 단언의 뜻은 그대로다. |
+
+- **실행**(작업 폴더 `D:/ticketpass-fix-trust`, `6a93f83ca`, `pnpm exec turbo run build --filter=@peaket/queue-svc^... --filter=@peaket/trust-svc^...` 3/3 뒤):
+  - `pnpm --filter @peaket/queue-svc test:integration test-int/reassess-isolation.int.test.ts` → **9 통과·1 실패**. 실패는 `B-T12 Valkey에서 재평가 격리 표시의 수명은 10분 칸 20분이고 verify·removed는 판매 종료 기준이다`의 `verify 수명 … expected 172799993 to be greater than 345595000` 하나뿐이고, MQ-01 ③ 구현 결함이다.
+  - `pnpm --filter @peaket/trust-svc test:integration test-int/reassess-candidate.int.test.ts` → **4/4 통과**(36.8초).
+  - `pnpm --filter @peaket/queue-svc test test/reassess-cap.test.ts test/reassess-lua.test.ts` → **14/14 통과**(메모리 세계의 599,999·600,000ms 정확한 경계 포함).
+  - 실행 뒤 이 시험들이 띄운 컨테이너는 남지 않았다(다른 세션의 `lane4-demo` 노드는 건드리지 않음).
+- **안티패턴 점검**: 고정 대기 없음(조건 대기만), 업무 로직 가짜 없음(queue gRPC 가짜는 1차 리뷰 때부터 있던 서비스 경계 대역이고 이 커밋이 바꾸지 않았다), 삼킨 오류 없음, 0개 실행 없음. 타입 탈출은 Redis 응답을 읽는 `as unknown[]` 정도로 이 커밋 전과 같은 꼴이다.
+- **시험 다시 고정**: 고정. 구현 담당은 MQ-01 ③을 구현에서 고쳐 위 통합 시험 10/10을 만든다. 시험은 고치지 못한다(`docs/architecture.md` §8.6 3).
+
 ## 시험 이의
 
 - **IO-01 `TrustVerdict.pairedEventKey`와 REASSESS 그림자 판정 — 정본 수정 완료**: 정본 `docs/api/asyncapi.yaml` `TrustVerdict.pairedEventKey`의 `x-present-when`을 `[{ shadow: [true], source: [REALTIME, HONEYPOT, SAMPLE_REVIEW, POST_LABEL] }]`로 좁혀 source REASSESS를 뺐다(`docs/api/avro/peaket/telemetry/TrustVerdict.avsc`·README·생성물도 함께). 이제 REASSESS 그림자 판정은 `shadow: true`·`pairedEventKey` 없이 인코딩된다. 계획 §3.2·§3.4와 `test/reassess-verdict.test.ts`의 모양과 정본이 맞는다.
@@ -483,6 +502,7 @@ static register(
 | review | opencode-f0421-consume-review | deepseek-v4.1-flash | 2026-12-06T06:40+09:00 | 2026-12-06T07:00+09:00 |
 | impl | opencode-f0421-consume-impl | deepseek-v4.1-flash | 2026-12-07T06:00+09:00 | 2026-12-08T12:00+09:00 |
 | review-fix | claude-mq-trust-test | claude-opus-5-5 | 2026-12-07T09:48+09:00 | 2026-12-07T10:05+09:00 |
+| review | claude-mq-trust-test-review | claude-opus-5-5 | 2026-12-07T10:06+09:00 | 2026-12-07T10:15+09:00 |
 
 - B등급이라 구현 리뷰 줄은 없다. `review`는 시험 리뷰다. 구현 담당은 고정된 시험을 고치지 못하고, 시험이 정본과 어긋나 보이면 `시험 이의`로 멈춘다(`docs/architecture.md` §8.6 3).
 - 시각은 계획 시점의 예정이고 실제 작업 시각과 다를 수 있다. 기록 담당이 실제 시각으로 고친다.
