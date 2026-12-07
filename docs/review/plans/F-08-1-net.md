@@ -136,7 +136,7 @@
 - 실패가 문법 오류·파일 없음·이름 가져오기 실패(모듈 연결 오류) 때문이면 실패로 세지 않는다. 새 시험 파일이 읽히고, 새 함수·규칙이 없어서 실패하는 것을 본다.
 - 기존 `node --test lib/serve.test.mjs seats/lab-judge.test.mjs seats/configs.test.mjs`는 기준 트리에서 **14/14 통과**다(계획 담당이 2026-12-08 07:19 확인). 시험 커밋 뒤에도 그대로여야 한다.
 - 실제 명령·시험 수·실패 수·까닭 한 줄은 시험 커밋 본문과 최종 보고에 남긴다. 이 계획 파일은 시험 커밋에서 이 절만 고친다.
-- 실행 결과: `tools/web-checks`에서 `node --test seats/net-transfer.test.mjs` → 시험 9개, 실패 9개(통과 0, 2026-12-08 07:39 첫 시험 커밋, 시험 리뷰 TR-01·02·03·05·06 고친 뒤 07:45 다시 돌려 같음). 까닭: F081-15 ①②는 `pickEncoding`·`precompress` 없음, F081-16 ①~④는 정적 확인의 '`startSeatsServer`를 내보내지 않는다'(서버 모듈은 불러오지 않아 멈춤·4130 포트 잡기 없음), F081-17 ①③은 `transferOf`·`transferSummary` 없음, F081-17 ②는 `network: true`·identity 회차를 `invalidReason`이 유효로 내 '압축 없이' 까닭이 없음. 문법·모듈 연결 오류는 없다. 기존 `node --test lib/serve.test.mjs seats/lab-judge.test.mjs seats/configs.test.mjs`는 14/14 통과.
+- 실행 결과: `tools/web-checks`에서 `node --test seats/net-transfer.test.mjs` → 시험 9개, 실패 9개(통과 0, 2026-12-08 07:39 첫 시험 커밋, 시험 리뷰 TR-01·02·03·05·06 고친 뒤 07:45 다시 돌려 같음, 08:53 시험 담당이 `seats/lab.spec.mjs` 회차 기록(망 흉내·전송)을 고친 뒤에도 같음 — 그 lab.spec으로 F081-17 ③의 정적 확인 부분만 따로 돌리면 통과한다). 까닭: F081-15 ①②는 `pickEncoding`·`precompress` 없음, F081-16 ①~④는 정적 확인의 '`startSeatsServer`를 내보내지 않는다'(서버 모듈은 불러오지 않아 멈춤·4130 포트 잡기 없음), F081-17 ①③은 `transferOf`·`transferSummary` 없음, F081-17 ②는 `network: true`·identity 회차를 `invalidReason`이 유효로 내 '압축 없이' 까닭이 없음. 문법·모듈 연결 오류는 없다. 기존 `node --test lib/serve.test.mjs seats/lab-judge.test.mjs seats/configs.test.mjs`는 14/14 통과.
 
 ## 리뷰
 

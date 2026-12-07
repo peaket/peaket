@@ -2,7 +2,9 @@
 // 5만 석(seats 하네스)을 중급 모바일(412×823·배율 2.625)에서 CPU 4배로 열어, Canvas(메인 스레드 대체)와 Worker 길을 회차마다 잰다.
 // 회차: 첫 그림(ready) → 계측 비우기 → 휠 확대 3번 → 0구역 초점 → 좌석 10개 누르기 → 1초 쉼 → INP·LCP·CLS·LoAF·긴 작업·메시지 p95·힙.
 // 회차 수는 §5.8의 20회 [가정]을 정본에서 읽는다. 로컬 확인은 PEAKET_LAB_REPS=3처럼 줄일 수 있고, 그 결과는 '잠정'이다.
-// 망 흉내는 PEAKET_LAB_NETWORK=1일 때만 켠다(Worker fetch에는 걸리지 않을 수 있어 기본은 CPU만).
+// 망 흉내는 PEAKET_LAB_NETWORK=1일 때만 켠다. 망 흉내는 Worker가 받는 좌석맵 파일에도 걸린다(2026-12-08 실행에서 확인, F-08-1-net 계획 §1의 3).
+// 그래서 랩 서버(seats/server.mjs)가 운영 CDN처럼 압축해 보내고, 회차마다 서버의 전송 기록을 잘라 run.transfer로 남긴다.
+// 망 흉내 회차에서 좌석맵 파일이 압축 없이 왔거나 전송 기록이 없으면(낡은 서버를 다시 쓴 경우 포함) 판정에서 무효다(lab-judge.mjs).
 // 판정은 lib/vitals.mjs·seats/lab-judge.mjs가 한다. 이 파일은 재고 쓰는 일만 한다.
 import { test, expect } from '@playwright/test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -10,7 +12,7 @@ import { renderLabReport } from '../lib/vitals.mjs';
 import { loadLabRuns } from '../lib/canon.mjs';
 import { generateLayout, SECTIONS } from './layout.mjs';
 import { VITALS_COLLECTOR_SOURCE } from './vitals-collector.mjs';
-import { compareModes, judgeMode } from './lab-judge.mjs';
+import { compareModes, judgeMode, transferOf, transferSummary } from './lab-judge.mjs';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -59,8 +61,17 @@ async function workerHeapBytes(browser) {
   }
 }
 
+/** 랩 서버의 전송 기록(F-08-1-net 계획 §2.6). 낡은 서버는 transfers를 내지 않아 빈 배열이 된다 */
+async function serverTransfers() {
+  const res = await fetch(`${origin}/__seats/log`);
+  const log = await res.json();
+  return Array.isArray(log.transfers) ? log.transfers : [];
+}
+
 /** 한 회차. 새 문맥에서 열고 재고 닫는다 */
 async function one(browser, { path, expectedMode }) {
+  // 회차 사이에 /__seats/reset을 부르지 않는다. 시작 때 길이를 재 두고 끝에 그 뒤 줄만 자른다
+  const transferMark = (await serverTransfers()).length;
   const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true });
   try {
     await context.addInitScript({ content: VITALS_COLLECTOR_SOURCE });
@@ -133,6 +144,8 @@ async function one(browser, { path, expectedMode }) {
       heapMB: typeof heap === 'number' ? Math.round((heap / 1048576) * 100) / 100 : null,
       clicks: { asked: inside.length, hits },
       vitals: out.vitals,
+      network: NETWORK,
+      transfer: transferOf((await serverTransfers()).slice(transferMark)),
     };
   } finally {
     await context.close();
@@ -152,7 +165,7 @@ for (const { name, path, expectedMode, label } of [
       const r = await one(browser, { path: origin + path, expectedMode });
       runs.push(r);
       // 회차마다 한 줄: 진행을 보이고, 회차가 무효면 까닭이 보이게 한다
-      console.log(`[${name} ${i + 1}/${REPS}] firstPaint=${Math.round(r.firstPaintMs)}ms inp=${r.vitals?.inpMs ?? '-'} msgs=${r.clicks.hits}/${r.clicks.asked} long=${r.longTasks?.length ?? '-'}`);
+      console.log(`[${name} ${i + 1}/${REPS}] firstPaint=${Math.round(r.firstPaintMs)}ms inp=${r.vitals?.inpMs ?? '-'} msgs=${r.clicks.hits}/${r.clicks.asked} long=${r.longTasks?.length ?? '-'} layout=${r.transfer.layout ? `${r.transfer.layout.encoding} ${r.transfer.layout.bytes}B` : '기록 없음'}`);
     }
     const { summary, verdict } = judgeMode(runs, { mode: expectedMode, reps: REPS });
     mkdirSync(OUT, { recursive: true });
@@ -169,6 +182,12 @@ test('F081-12 좌석맵 랩 보고서: 두 모드의 결과를 한 표와 비교
   const worker = read('worker');
   const canvas = read('canvas');
   const cmp = compareModes(canvas.summary, worker.summary);
+  const transfer = { worker: transferSummary(worker.runs), canvas: transferSummary(canvas.runs) };
+  const transferLine = (t) => {
+    const e = t.layout.encodings;
+    const bytes = (n) => (n === null ? '-' : `${n.toLocaleString('en-US')}B`);
+    return `좌석맵 파일 br ${e.br}·gzip ${e.gzip}·원본 ${e.identity}·기록 없음 ${e.none}회, 최대 ${bytes(t.layout.maxBytes)}(원본 ${bytes(t.layout.maxRawBytes)}), 정적 자원 최대 ${bytes(t.assets.maxBytes)}(원본 ${bytes(t.assets.maxRawBytes)})`;
+  };
   const md = renderLabReport({
     reps: REPS,
     profile: PROFILE,
@@ -181,13 +200,14 @@ test('F081-12 좌석맵 랩 보고서: 두 모드의 결과를 한 표와 비교
     '',
     `- 회차 수: ${REPS}(정본 20회${REPS < loadLabRuns() ? ', 모자라 잠정' : ''})`,
     `- 망 흉내: ${NETWORK ? '켬(왕복 150ms·1.6Mbps)' : '끔(CPU 4배만)'}`,
+    `- 전송 압축: Worker ${transferLine(transfer.worker)} / Canvas ${transferLine(transfer.canvas)}`,
     `- Canvas/Worker 힙 감축률: ${cmp.heapReduction === null ? '잴 수 없음' : `${(cmp.heapReduction * 100).toFixed(1)}%(보조 숫자, 판정 제외)`}`,
     `- ${cmp.note}`,
     `- v0 문서 인용: docs/verification.md §3.10 2026-11-03 K5 — INP p75 88ms, 그리기 p75 471ms, 긴 작업 31(목표 0을 못 지킴)`,
   ].join('\n');
   mkdirSync(OUT, { recursive: true });
   writeFileSync(new URL('report.md', OUT), `${md}\n${extra}\n`);
-  writeFileSync(new URL('summary.json', OUT), `${JSON.stringify({ reps: REPS, profile: PROFILE, network: NETWORK, modes: { worker: worker.verdict, canvas: canvas.verdict }, compare: cmp }, null, 2)}\n`);
+  writeFileSync(new URL('summary.json', OUT), `${JSON.stringify({ reps: REPS, profile: PROFILE, network: NETWORK, modes: { worker: worker.verdict, canvas: canvas.verdict }, transfer, compare: cmp }, null, 2)}\n`);
   expect(worker.verdict.status).not.toBe('unknown');
   expect(cmp.secondary).toEqual(['heapReduction']);
 });
