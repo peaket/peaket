@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 17 | 124 | 0 | 0 | 0 | 0 | 1 | 29 | 22 | 193 |
-| 합계 | 17 | 124 | 0 | 0 | 0 | 0 | 1 | 29 | 22 | 193 |
+| B | 21 | 124 | 0 | 0 | 0 | 0 | 1 | 29 | 22 | 197 |
+| 합계 | 21 | 124 | 0 | 0 | 0 | 0 | 1 | 29 | 22 | 197 |
 
 ## docs/features/analytics.md
 
@@ -43,6 +43,10 @@
 | A-T26 | ③ | 발행 계약(생산자 단위 시험, asyncapi info '필수 여부'… | ③ 공통 판정을 만족한다(실시간 PASS·CHALLENGED의 `journeyId`, 기기 식별값이 있었던 판정의 `deviceRef` 포함) | 자동 시험 | B | 시험: services/purchase-svc/test/seat-behavior.test.ts, services/trust-svc/test/telemetry-avro.test.ts |
 | A-T26 | ④ | 발행 계약(생산자 단위 시험, asyncapi info '필수 여부'… | ④ 공통 판정을 만족하고, 같은 대기표의 끝 기록을 다시 만들면 `eventKey`가 같다 | 자동 시험 | B | 시험: services/queue-svc/test/queue-aggregate.test.ts, services/queue-svc/test/queue-entry-record.test.ts 외 1곳 |
 | A-T26 | ⑤ | 발행 계약(생산자 단위 시험, asyncapi info '필수 여부'… | ⑤ 텔레메트리는 그 기록을 버리고 `telemetry_dropped_total{record}`가 1 오르며 경고 로그에 레코드와 칸 이름만 있다(값 없음)… | 자동 시험 | B | 시험: packages/platform/test/avro-encoder.test.ts, services/purchase-svc/test-int/order-events-avro.int.test.ts 외 4곳 |
+| A-T27 | ① | `trust` 데이터베이스의 쓰기 사용자 둘(추천 적용… | ① `behavior_raw`만 들어가고 세 표는 권한 오류로 거절된다. `trust_raw_writer`의 권한은 (INSERT, trust… | 자동 시험 | B | 시험: data/tests_int/test_analytics_access.py |
+| A-T27 | ② | `trust` 데이터베이스의 쓰기 사용자 둘(추천 적용… | ② 둘 다 권한 오류로 거절된다 | 자동 시험 | B | 시험: data/tests_int/test_analytics_access.py |
+| A-T27 | ③ | `trust` 데이터베이스의 쓰기 사용자 둘(추천 적용… | ③ 데이터베이스 단위 권한이 사라져 | 자동 시험 | B | 시험: data/tests_int/test_analytics_access.py |
+| A-T27 | ④ | `trust` 데이터베이스의 쓰기 사용자 둘(추천 적용… | ④ CI 검사(`tools/ci/analytics-access.mjs`)가 막는다 | 자동 시험 | B | 시험: tools/ci/analytics-access.test.mjs |
 
 ## docs/security/asvs/analytics.md
 
@@ -156,7 +160,7 @@
 | v5.0.0-12.3.4 | — | L2 | 내부 서비스 사이 TLS는 신뢰한 인증서를 쓰고, 내부 발급·자체 서명 인증서를 쓰면 받는 서비스가 지정한 내부 CA와 지정한 자체 서명 인증서만 신뢰하게 한다. | 빈칸 | B | 영역: 아직 코드가 없다 |
 | v5.0.0-13.1.1 | — | L2 | 애플리케이션의 통신 필요(의존하는 외부 서비스, 사용자가 외부 위치를 줄 수 있는 경우 포함)를 모두 문서화한다. | ID만 | B | 다른 곳 시험: services/purchase-svc/test/consumers.test.ts (영역: 아직 코드가 없다) |
 | v5.0.0-13.2.1 | — | L2 | 표준 사용자 세션을 쓰지 않는 백엔드 구성 요소 사이 통신을 개별 서비스 계정·단기 토큰·인증서로 인증하고, 바뀌지 않는 비밀번호·API 키를 쓰지 않는다. | ID만 | B | 다른 곳 시험: services/core-svc/test/push-crypto.test.ts, services/payment-svc/test-int/portone-gateway.int.test.ts 외 5곳… |
-| v5.0.0-13.2.2 | — | L2 | 백엔드 통신을 최소 권한 계정으로 한다. | ID만 | B | 다른 곳 시험: deploy/workloads/test/evidence-store.test.mjs, loadtest/test/manifests090.test.mjs 외 21곳 (영역: 아직 코드가 없다) |
+| v5.0.0-13.2.2 | — | L2 | 백엔드 통신을 최소 권한 계정으로 한다. | ID만 | B | 다른 곳 시험: data/tests_int/test_analytics_access.py, deploy/workloads/test/evidence-store.test.mjs 외 23곳 (영역: 아직 코드가 없다) |
 | v5.0.0-13.2.3 | — | L2 | 서비스 인증에 기본 자격 증명을 쓰지 않는다. | ID만 | B | 다른 곳 시험: services/payment-svc/test/portone-config.test.ts, services/payment-svc/test/toss-config.test.ts 외 3곳 (영역: 아직… |
 | v5.0.0-13.2.4 | — | L2 | 애플리케이션이 통신할 수 있는 외부 자원의 허용 목록을 정의한다. | ID만 | B | 다른 곳 시험: services/payment-svc/test/portone-config.test.ts, services/payment-svc/test/toss-config.test.ts 외 2곳 (영역: 아직… |
 | v5.0.0-13.2.5 | — | L2 | 서버가 요청을 보내거나 자원을 불러올 수 있는 대상의 허용 목록을 설정한다. | ID만 | B | 다른 곳 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/payment-svc/test/portone-config.test.ts 외 3곳… |
