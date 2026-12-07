@@ -75,9 +75,10 @@ describe('BOT-152 ⑱ 파트너사 조회 어댑터(IR096-09, F-09-6-t2 S1)', ()
     expect(h.fetched).toHaveLength(1);
   });
 
-  test('BOT-152 ⑱-3 401·403·500·503과 시간 초과는 없음이 아니라 던진다', async () => {
-    for (const status of [401, 403, 500, 503]) {
-      const h = harness(() => json(status, { status }));
+  test('BOT-152 ⑱-3 3xx·401·403·500·503과 시간 초과는 없음이 아니라 던진다', async () => {
+    // 3xx: 클라이언트가 리디렉트를 따르지 않아(redirect: 'manual') 그대로 온다. 2xx만 있음이다(RV-06 위쪽 경계). 304는 본문 없는 응답이다
+    for (const status of [302, 304, 401, 403, 500, 503]) {
+      const h = harness(() => (status === 304 ? new Response(null, { status }) : json(status, { status })));
       const dir = new HttpCorePromoterDirectory(h.client, runtimeToken());
       await expect(dir.exists(randomUUID()), `${status}`).rejects.toThrow();
       expect(h.fetched, `${status}`).toHaveLength(1);

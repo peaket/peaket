@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { createService, fakeClock } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import type { AdminAccountView, AdminDesignationView } from '../src/modules/admin-accounts/index.js';
+import { AdminAccountProblem, type AdminAccountView, type AdminDesignationView } from '../src/modules/admin-accounts/index.js';
 import { MemoryAuditChain } from '../src/modules/audit/index.js';
 import { FakeAdminIdentity, reauthKit } from './admin-support.js';
 import { FakeIdentity, quiet } from './support.js';
@@ -100,6 +100,13 @@ describe('BOT-152 ⑲ 멱등 키는 부른 계정 범위(IR096-11, F-09-6-t2 S2)
     // 둘째 응답은 둘째 처리 뒤의 계정이다(재초대마다 판이 오른다)
     expect(json(first)).toMatchObject({ adminAccountId: target, status: 'INVITED', version: 2 });
     expect(json(second)).toMatchObject({ adminAccountId: target, status: 'INVITED', version: 3 });
+
+    // RV-02: 먼저 부른 a의 재전송은 최신인 b의 기록을 지나 자기 기록으로 멱등이다(다시 처리하지 않는다)
+    const again = await send('POST', `/v1/ops/admin-accounts/${target}/invitation`, a, body, { 'idempotency-key': key, 'x-reauth-token': token(a) });
+    expect(again.statusCode, again.payload).toBe(200);
+    expect(admin.writesOf('reinvite', target)).toHaveLength(2);
+    expect(succeededOn('ADMIN_ACCOUNT_REINVITED', target)).toHaveLength(2);
+    expect(json(again)).toMatchObject({ adminAccountId: target, status: 'INVITED', version: 3 });
   });
 
   test('BOT-152 ⑲-2 다른 계정이 같은 키·다른 본문으로 역할을 바꾸면 422가 아니고 처리된다', async () => {
@@ -147,6 +154,13 @@ describe('BOT-152 ⑲ 멱등 키는 부른 계정 범위(IR096-11, F-09-6-t2 S2)
     expect(writes.map((w) => w.actedBy)).toEqual([idOf(a), idOf(b)]);
     expect(new Set(writes.map((w) => w.requestId)).size).toBe(2);
     expect(succeededOn('ADMIN_ACCOUNT_DESIGNATED', target).map((e) => e.record.payload.actorAdminAccountId)).toEqual([idOf(a), idOf(b)]);
+
+    // RV-02: 먼저 부른 a의 재전송은 b의 기록이 더 최신이어도 a의 처음 응답(지정한 사람·시각)이고 다시 처리하지 않는다
+    const again = await send('POST', `/v1/ops/admin-accounts/${target}/designations`, a, body, { 'idempotency-key': key, 'x-reauth-token': token(a) });
+    expect(again.statusCode, again.payload).toBe(201);
+    expect(json(again)).toEqual(json(first));
+    expect(admin.writesOf('designate', target)).toHaveLength(2);
+    expect(succeededOn('ADMIN_ACCOUNT_DESIGNATED', target)).toHaveLength(2);
   });
 
   test('BOT-152 ⑲-4 같은 계정의 처음 If-Match 재전송은 같은 계정 뷰(identity 1회)다', async () => {
@@ -211,5 +225,59 @@ describe('BOT-152 ⑲ 멱등 키는 부른 계정 범위(IR096-11, F-09-6-t2 S2)
     expect(json(replay).approvalId).toBe(approvalId);
     expect(admin.writesOf('changeRole', target)).toHaveLength(1);
     expect(audit.entries.filter((e) => e.recordId === target && e.recordType === 'ADMIN_ACCOUNT_ROLE_CHANGED' && e.record.payload.status === 'REQUESTED')).toHaveLength(1);
+  });
+
+  // RV-01: 승인 분기(REQUESTED + approvalId 기록)도 주인 대조를 한다. 다른 commander는 요청자의 승인 업무를 받지 않는다
+  test('BOT-152 ⑲-6 commander 역할 변경을 다른 commander가 같은 키·같은 본문으로 보내면 승인 전·뒤 모두 요청자의 approvalId를 받지 않는다', async () => {
+    const requester = actorOf('commander');
+    const other = actorOf('commander');
+    const approver = actorOf('commander');
+    const target = newId();
+    admin.seed({ adminAccountId: target, role: 'operator', status: 'ACTIVE', version: 1 });
+    const key = randomUUID();
+    const body = { role: 'commander', reason: '관제 책임자 승진' };
+    const created = await send('PUT', `/v1/ops/admin-accounts/${target}/role`, requester, body, { 'if-match': '"1"', 'idempotency-key': key, 'x-reauth-token': token(requester) });
+    expect(created.statusCode, created.payload).toBe(202);
+    const approvalId = String(json(created).approvalId);
+
+    // 승인 전: 제3자 commander의 같은 키·같은 본문은 따로 처리된다(요청자의 202를 돌려받지 않는다)
+    const before = await send('PUT', `/v1/ops/admin-accounts/${target}/role`, other, body, { 'if-match': '"1"', 'idempotency-key': key, 'x-reauth-token': token(other) });
+    expect(String(json(before).type ?? '')).not.toMatch(/idempotency-key-reused$/);
+    expect(json(before).approvalId, '승인 전 다른 commander가 요청자의 승인 업무를 받았다').not.toBe(approvalId);
+
+    const approved = await send('POST', `/v1/ops/approval-requests/${approvalId}/approvals`, approver, {}, { 'x-reauth-token': token(approver, 'APPROVAL') });
+    expect(approved.statusCode, approved.payload).toBe(200);
+
+    // 승인 뒤: 승인자가 같은 키·같은 본문을 보내도 요청자의 승인 업무가 아니다(판이 올라 412)
+    const after = await send('PUT', `/v1/ops/admin-accounts/${target}/role`, approver, body, { 'if-match': '"1"', 'idempotency-key': key, 'x-reauth-token': token(approver) });
+    expect(json(after).approvalId, '승인 뒤 승인자가 요청자의 승인 업무를 받았다').not.toBe(approvalId);
+    expect(after.statusCode, after.payload).toBe(412);
+    // 요청자 자신의 재전송은 그대로 같은 승인 업무다
+    const replay = await send('PUT', `/v1/ops/admin-accounts/${target}/role`, requester, body, { 'if-match': '"1"', 'idempotency-key': key, 'x-reauth-token': token(requester) });
+    expect(replay.statusCode, replay.payload).toBe(202);
+    expect(json(replay).approvalId).toBe(approvalId);
+  });
+
+  // RV-03: 같은 계정이 다시 보내면 request_id가 같아야 identity가 처리 여부를 알아본다(ops가 SUCCEEDED를 남기지 못한 뒤의 재시도)
+  test('BOT-152 ⑲-7 identity 장애 뒤 같은 계정의 같은 키 재전송은 같은 request_id이고 다른 계정의 것과는 다르다', async () => {
+    const a = actorOf('operator');
+    const b = actorOf('operator');
+    const target = newId();
+    admin.seed({ adminAccountId: target, role: 'partner_admin', status: 'INVITE_EXPIRED', promoterId: PROMOTER });
+    const key = randomUUID();
+    const body = { reasonCode: 'RESEND', reason: '초대 메일 재발송' };
+    admin.fail = { method: 'reinvite', problem: new AdminAccountProblem('admin-account-unavailable', 503, '관리 계정 서비스에 닿지 못했습니다', 1) };
+    const failed = await send('POST', `/v1/ops/admin-accounts/${target}/invitation`, a, body, { 'idempotency-key': key, 'x-reauth-token': token(a) });
+    expect(failed.statusCode, failed.payload).toBe(503);
+    expect(admin.fail).toBeUndefined();
+    const retried = await send('POST', `/v1/ops/admin-accounts/${target}/invitation`, a, body, { 'idempotency-key': key, 'x-reauth-token': token(a) });
+    expect(retried.statusCode, retried.payload).toBe(200);
+    const other = await send('POST', `/v1/ops/admin-accounts/${target}/invitation`, b, body, { 'idempotency-key': key, 'x-reauth-token': token(b) });
+    expect(other.statusCode, other.payload).toBe(200);
+
+    const writes = admin.writesOf('reinvite', target);
+    expect(writes.map((w) => w.actedBy)).toEqual([idOf(a), idOf(a), idOf(b)]);
+    expect(writes[1]!.requestId, '같은 계정의 재시도가 다른 request_id라 identity가 앞 처리를 알아보지 못한다').toBe(writes[0]!.requestId);
+    expect(writes[2]!.requestId).not.toBe(writes[0]!.requestId);
   });
 });

@@ -1253,6 +1253,71 @@ test('BOT-161 ⑥-4 표준 오류 끝은 20줄·2,000자를 넘지 않는다', a
   assert.ok(count(eb.message, '░') <= 2_000, `표준 오류 채움 글자가 ${count(eb.message, '░')}자 실렸다`);
   const tail = eb.message.slice(eb.message.indexOf('░') - 10);
   assert.ok([...tail].length <= 2_000 + 10, `표준 오류 몫이 ${[...tail].length}자다`);
+  // (다) 아래쪽 경계(RV-05): 20줄 합이 2,000자 바로 아래(줄마다 99자 × 20 + 줄바꿈 19 = 1,999자)면 첫 줄까지 모두 싣고,
+  // 바로 위(줄마다 100자, 2,019자)면 첫 줄이 빠진다
+  const fits = stderrLines(20, 94);
+  const c = stderrDocker(`${fits.join('\n')}\n`);
+  let ec;
+  await assert.rejects(runDast({ target: 'https://www.peaket.example/', out: tempDir('dast-tail-fit-'), docker: c.docker }), (e) => {
+    ec = e;
+    return e instanceof DecoyError;
+  });
+  for (const line of fits) assert.ok(ec.message.includes(line), `2,000자 안인데 줄이 빠졌다: ${line.slice(0, 5)}`);
+  assert.equal(count(ec.message, '░'), 20 * 94, '2,000자 안의 표준 오류를 덜 실었다');
+  const over = stderrLines(20, 95);
+  const d = stderrDocker(`${over.join('\n')}\n`);
+  let ed;
+  await assert.rejects(runDast({ target: 'https://www.peaket.example/', out: tempDir('dast-tail-over-'), docker: d.docker }), (e) => {
+    ed = e;
+    return e instanceof DecoyError;
+  });
+  assert.ok(!ed.message.includes('⟦001⟧'), '2,000자를 넘었는데 첫 줄이 실렸다');
+  for (const line of over.slice(1)) assert.ok(ed.message.includes(line), `2,000자 안에 드는 뒤 줄이 빠졌다: ${line.slice(0, 5)}`);
+});
+
+// RV-04: 계획 §3.6 (가)는 결과 파일이 '없거나 비거나 깨졌을 때' 모두 표준 오류 끝을 싣는다. 빈 파일·JSON 아님 갈래를 미끼·대상 양쪽에서 본다
+test('BOT-161 ⑥-5 결과 파일이 비었거나 깨졌어도 오류 글에 docker 표준 오류 끝 줄이 실린다(미끼는 DecoyError, 대상은 일반 오류)', async () => {
+  const { DecoyError, runDast } = await import('./scan-tools.mjs');
+  for (const [kind, content] of [
+    ['빈 파일', ''],
+    ['깨진 JSON', '{"site": ['],
+  ]) {
+    const last = `ERROR zap-baseline.py: report write interrupted (${kind})`;
+    // 미끼 쪽: 미끼 결과 파일을 그 꼴로 쓴다
+    const decoyCalls = [];
+    const decoyDocker = async (args) => {
+      decoyCalls.push(args);
+      const v = args[args.indexOf('-v') + 1];
+      writeFileSync(join(v.slice(0, v.indexOf(':/zap/wrk')), args[args.indexOf('-J') + 1]), content);
+      return { code: 0, stdout: '', stderr: `Starting ZAP\n${last}\n` };
+    };
+    let decoyError;
+    await assert.rejects(runDast({ target: 'https://www.peaket.example/', out: tempDir('dast-decoy-bad-'), docker: decoyDocker }), (e) => {
+      decoyError = e;
+      return e instanceof DecoyError;
+    });
+    assert.equal(decoyCalls.length, 1, `${kind}: 미끼 결과가 틀렸는데 대상까지 점검했다`);
+    assert.ok(decoyError.message.includes(last), `${kind}: 미끼 오류 글에 표준 오류 끝 줄이 없다: ${decoyError.message}`);
+    // 대상 쪽: 미끼는 High를 찾고 대상 결과 파일만 그 꼴이다
+    const targetDocker = async (args) => {
+      const v = args[args.indexOf('-v') + 1];
+      const report = args[args.indexOf('-J') + 1];
+      const out = v.slice(0, v.indexOf(':/zap/wrk'));
+      if (report === 'zap-decoy.json') {
+        writeFileSync(join(out, report), JSON.stringify(zapReport([3])));
+        return { code: 0, stdout: '', stderr: '' };
+      }
+      writeFileSync(join(out, report), content);
+      return { code: 0, stdout: '', stderr: `Starting ZAP\n${last}\n` };
+    };
+    let targetError;
+    await assert.rejects(runDast({ target: 'https://api.peaket.example/', out: tempDir('dast-target-bad-'), docker: targetDocker }), (e) => {
+      targetError = e;
+      return e instanceof Error;
+    });
+    assert.ok(!(targetError instanceof DecoyError), `${kind}: 대상 결과 오류가 DecoyError(종료 3)다`);
+    assert.ok(targetError.message.includes(last), `${kind}: 대상 오류 글에 표준 오류 끝 줄이 없다: ${targetError.message}`);
+  }
 });
 
 // W4-CIFIX-1(2026-12-05): 이력 검사가 잡은 가짜 시험 값 여섯 건이 허용 목록에 경로·값 꼴로 들어가야 한다.
