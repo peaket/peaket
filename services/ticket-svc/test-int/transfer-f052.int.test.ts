@@ -681,7 +681,105 @@ describe('F-05-2 T8 [ASVS v5.0.0-11.1.1] 돌려주기 다시 보냄(PostgreSQL)'
 describe('F-05-2 T3 R-T25 ② 운영자 취소 ↔ 수락 경합(PostgreSQL, RV-07)', () => {
   // 수락이 먼저인 표는 기대 보유자(결제자)가 아니어서 건너뛴다(transfer-refund §7.4 '결과 매핑' SKIPPED_HOLDER_CHANGED,
   // 잠금이 풀린 뒤 넘어간 받은 사람의 표는 취소하지 않는다). 그래서 끝 불변식은 'OFFERED 0·환급된 표를 받는 사람이 갖지 않음'이다
-  test('F-05-2 T3 R-T25 ② ⑤ 요청이 있는 표 10장에 운영자 취소와 수락을 같은 순간에 넣기를 5번, 표마다 한쪽만 되고 환급된 표는 받는 사람이 쓸 수 없다', async () => {
+  const APP = 'ticket-svc-transfer-f052-int';
+  type AcceptOut = Awaited<ReturnType<DrizzleTransferStore['accept']>>;
+  /** 이 시험 풀의 세션 가운데 행 잠금을 기다리는 수 */
+  const lockWaiters = async (): Promise<number> => (await q<{ n: number }>(`select count(*)::int as n from pg_stat_activity where application_name = $1 and wait_event_type = 'Lock'`, [APP]))[0]!.n;
+  /** 이 시험 풀의 세션 가운데 그 pid(장벽 연결)에 막힌 수 */
+  const blockedBy = async (pid: number): Promise<number> => (await q<{ n: number }>(`select count(*)::int as n from pg_stat_activity where application_name = $1 and $2::int = any(pg_blocking_pids(pid))`, [APP, pid]))[0]!.n;
+  /** 약속이 끝나기를 조건으로 기다린다. 장벽을 쥔 채 멈추면 시간 초과로 실패해 finally가 장벽을 놓는다(고정 대기 아님) */
+  async function whenSettled<T>(p: Promise<T>, what: string): Promise<T> {
+    let done = false;
+    void p.then(
+      () => (done = true),
+      () => (done = true),
+    );
+    await expect.poll(() => done, { timeout: 10_000, interval: 20, message: what }).toBe(true);
+    return p;
+  }
+
+  // 두 갈래 덮개를 운이 아니라 잠금 장벽으로 정한다(계획 docs/review/plans/FIX-f052-race-2026-12-08.md §3 (나)).
+  // 운영자 취소는 대상 표 행을 표 ID 차례로 하나씩 잠그므로, 장벽 연결이 s2를 쥐면 취소는 s0·s1을 쥔 채 s2에서 기다린다
+  test('F-05-2 T3 R-T25 ② F052RACE ① 장벽으로 운영자 취소가 s0·s1을 쥔 채 s2에서 기다리게 하면 s3~s5는 수락이 먼저, s0~s2는 취소가 먼저다', async () => {
+    const w = world();
+    const issued = await issue(w.a, w.event, 6);
+    // 취소가 잠그는 차례(표 ID 차례)를 DB의 정렬 그대로 받는다
+    const s = (await q<{ id: string }>('select id::text as id from ticket where id = any($1::uuid[]) order by id', [issued])).map((r) => r.id);
+    expect(s).toHaveLength(6);
+    const offers = new Map<string, string>();
+    for (const t of s) offers.set(t, await offerDirect(t, w.a, w.b));
+    const now = clock.now();
+    const approvalId = randomUUID();
+    const accept = (t: string): Promise<AcceptOut> => transferStore.accept({ offerId: offers.get(t)!, accountId: w.b, nowMs: now });
+    const cancelFirst = s.slice(0, 3);
+    const acceptFirst = s.slice(3);
+    const barrier = await database.pool.connect();
+    let holding = false;
+    let cancelling: Promise<Awaited<ReturnType<typeof tickets.operatorCancel>>> | undefined;
+    let early: Promise<AcceptOut>[] = [];
+    let late: Promise<AcceptOut>[] = [];
+    // 단언이 떨어져도 장벽을 놓고 띄운 트랜잭션이 모두 끝나게 한다(다음 시험에 잠금·연결을 남기지 않기)
+    try {
+      const pid = (await barrier.query<{ pid: number }>('select pg_backend_pid() as pid')).rows[0]!.pid;
+      await barrier.query('begin');
+      holding = true;
+      await barrier.query('select id from ticket where id = $1 for update', [s[2]]);
+      cancelling = tickets.operatorCancel({ approvalId, fraudCaseId: randomUUID(), eventId: w.event, targets: s.map((ticketId) => ({ ticketId, expectedHolderAccountId: w.a })), nowMs: now });
+      // 취소가 s0·s1을 쥔 채 s2(장벽)에서 기다린다
+      await expect.poll(() => blockedBy(pid), { timeout: 10_000, interval: 50, message: '운영자 취소가 장벽에서 기다리지 않는다' }).toBe(1);
+      // 취소가 아직 닿지 않은 s3~s5의 수락은 막히지 않고 끝난다(수락이 먼저)
+      early = acceptFirst.map(accept);
+      const earlyOut = await whenSettled(Promise.all(early), 's3~s5 수락이 끝나지 않는다');
+      expect(earlyOut.map((x) => x.kind)).toEqual(['OK', 'OK', 'OK']);
+      // 취소가 쥔 s0·s1의 수락은 취소 뒤에 줄 선다(잠금 기다림: 취소 하나 + 수락 둘)
+      late = [s[0]!, s[1]!].map(accept);
+      await expect.poll(() => lockWaiters(), { timeout: 10_000, interval: 50, message: 's0·s1 수락이 취소의 잠금을 기다리지 않는다' }).toBe(3);
+      await barrier.query('rollback');
+      holding = false;
+      const outcomes = await whenSettled(cancelling, '장벽을 놓은 뒤 운영자 취소가 끝나지 않는다');
+      const lateOut = await whenSettled(Promise.all(late), '취소 뒤 s0·s1 수락이 끝나지 않는다');
+
+      // ㉮ 취소 결과는 요청 차례이고 s0~s2만 그 요청을 거둔다
+      expect(outcomes.map((o) => [o.ticketId, o.result, o.withdrawnTransferOfferId])).toEqual([
+        ...cancelFirst.map((t) => [t, 'CANCELED', offers.get(t)]),
+        ...acceptFirst.map((t) => [t, 'SKIPPED_HOLDER_CHANGED', undefined]),
+      ]);
+      // ㉯ 취소가 먼저인 s0·s1의 수락은 거절(요청이 이미 거둬짐)
+      expect(lateOut).toEqual([
+        { kind: 'REJECTED', reason: 'NOT_OFFERED' },
+        { kind: 'REJECTED', reason: 'NOT_OFFERED' },
+      ]);
+      // ㉰ DB: 갈래마다 요청·표·키·운영자 취소 기록
+      const recs = new Map(
+        (await q<{ ticket_id: string; withdrawn_transfer_offer_id: string | null }>('select ticket_id::text as ticket_id, withdrawn_transfer_offer_id::text as withdrawn_transfer_offer_id from ticket_operator_cancellation where approval_id = $1', [approvalId])).map((r) => [r.ticket_id, r.withdrawn_transfer_offer_id]),
+      );
+      expect(recs).toEqual(new Map(s.map((t, i) => [t, i < 3 ? offers.get(t)! : null])));
+      for (const t of cancelFirst) {
+        const o = await offerRow(offers.get(t)!);
+        expect({ status: o.status, reason: o.withdraw_reason, decidedAt: o.decided_at?.getTime() }, t).toEqual({ status: 'WITHDRAWN', reason: 'FRAUD_LOCK', decidedAt: now });
+        expect(await ticketRow(t), t).toMatchObject({ status: 'REFUNDED', account_id: w.a });
+        expect(await activeKeys(t), t).toBe(0);
+      }
+      for (const t of acceptFirst) {
+        expect((await offerRow(offers.get(t)!)).status, t).toBe('ACCEPTED');
+        expect(await ticketRow(t), t).toMatchObject({ status: 'ACTIVE', account_id: w.b });
+      }
+      // ㉱ 그 회차에 남은 요청 0, 받는 사람이 가진 환급 표 0
+      const left = await q<{ offered: number; refunded_held_by_b: number }>(
+        `select
+           (select count(*)::int from transfer_offer o join ticket t on t.id = o.ticket_id where t.event_id = $1 and o.status = 'OFFERED') as offered,
+           (select count(*)::int from ticket where event_id = $1 and status = 'REFUNDED' and account_id = $2) as refunded_held_by_b`,
+        [w.event, w.b],
+      );
+      expect(left[0]).toEqual({ offered: 0, refunded_held_by_b: 0 });
+    } finally {
+      if (holding) await barrier.query('rollback').catch(() => {});
+      barrier.release();
+      await Promise.allSettled([cancelling, ...early, ...late]);
+    }
+  }, 60_000);
+
+  test('F-05-2 T3 R-T25 ② ⑤ F052RACE ② 요청이 있는 표 10장에 운영자 취소와 수락을 같은 순간에 넣기를 5번, 표마다 한쪽만 되고 환급된 표는 받는 사람이 쓸 수 없다', async () => {
     const ROUNDS = 5;
     const N = 10;
     let cancelFirst = 0;
@@ -706,10 +804,15 @@ describe('F-05-2 T3 R-T25 ② 운영자 취소 ↔ 수락 경합(PostgreSQL, RV-
       const recs = new Map(
         (await q<{ ticket_id: string; withdrawn_transfer_offer_id: string | null }>('select ticket_id, withdrawn_transfer_offer_id from ticket_operator_cancellation where approval_id = $1', [approvalId])).map((r) => [r.ticket_id, r]),
       );
-      for (const t of ids) {
+      const acceptResults = [...settled.slice(0, half), ...settled.slice(half + 1)] as PromiseFulfilledResult<AcceptOut>[];
+      for (const [i, t] of ids.entries()) {
         const o = await offerRow(offers.get(t)!);
         const out = outcomes.find((x) => x.ticketId === t)!;
         const row = await ticketRow(t);
+        // 수락 호출의 반환이 DB 결과와 짝이다(한쪽만 됨을 양쪽에서 본다)
+        const a = acceptResults[i]!.value;
+        if (o.status === 'ACCEPTED') expect(a, t).toMatchObject({ kind: 'OK', replayed: false });
+        else expect(a, t).toEqual({ kind: 'REJECTED', reason: 'NOT_OFFERED' });
         if (o.status === 'ACCEPTED') {
           acceptFirst += 1;
           expect(out.result).toBe('SKIPPED_HOLDER_CHANGED');
@@ -733,9 +836,8 @@ describe('F-05-2 T3 R-T25 ② 운영자 취소 ↔ 수락 경합(PostgreSQL, RV-
       );
       expect(left[0]).toEqual({ offered: 0, refunded_held_by_b: 0 });
     }
+    // 분포(어느 갈래가 몇 장인지)는 스케줄링에 달려 단언하지 않는다. 두 갈래 덮개는 F052RACE ①의 장벽이 맡는다
     expect(cancelFirst + acceptFirst).toBe(ROUNDS * N);
-    expect(cancelFirst, '취소가 먼저인 표가 없다').toBeGreaterThan(0);
-    expect(acceptFirst, '수락이 먼저인 표가 없다').toBeGreaterThan(0);
   }, 180_000);
 });
 
