@@ -78,7 +78,7 @@ async function subscribePush(page) {
   await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration('/push/'))?.active?.state ?? null), { timeout: 15_000 }).toBe('activated');
 }
 
-test('FE-T43 기본 폭: 로그아웃(입장 키 지우기)과 킬 스위치 뒤 /push/ 등록과 구독이 남고 DELETE가 POST /logout보다 먼저다', async ({ page, context }) => {
+test('FE-T43 기본 폭: 로그아웃(입장 키 지우기)과 킬 스위치 뒤 /push/ 등록과 구독이 남고 DELETE가 POST /logout보다 먼저다(CIFIXWEB ②)', async ({ page, context }) => {
   await context.grantPermissions(['notifications'], { origin: WEB });
   await fixedPushService(context);
   const log = [];
@@ -95,7 +95,9 @@ test('FE-T43 기본 폭: 로그아웃(입장 키 지우기)과 킬 스위치 뒤
   expect(await registrations(page)).toEqual(['/my/tickets', '/push/']);
 
   // 셸: 계정 메뉴 → 로그아웃 → 입장 키도 지우기 → 로그아웃
-  await page.getByRole('button', { name: /^계정 메뉴/ }).click();
+  // CIFIXWEB ②: 단추 이름은 보이는 글(사용자 이름)로 시작하고 화면 낭독기용 ' 계정 메뉴'로 끝난다(WCAG 2.5.3 '이름에 보이는 글 포함',
+  // packages/ds WebShell AccountMenu). 그래서 시작 맞춤(^)이 아니라 끝 맞춤으로 찾는다
+  await page.getByRole('button', { name: /계정 메뉴$/ }).click();
   await page.getByRole('menuitem', { name: '로그아웃' }).click();
   const dialog = page.getByRole('dialog', { name: '로그아웃합니다' });
   await dialog.getByRole('checkbox', { name: '이 기기의 입장 키도 지우기' }).check();

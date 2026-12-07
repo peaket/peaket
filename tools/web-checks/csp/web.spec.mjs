@@ -140,13 +140,21 @@ test.describe('FE-T35 (request) 묶음: 정적 셸 없음·응답마다 nonce', 
 });
 
 test.describe('FE-T30 style 속성과 nonce 없는 요소(ADR-0111)', () => {
-  test('FE-T30 서버가 그린 style 속성은 CSP를 켠 것과 끈 것의 계산된 스타일이 같고 style-src-attr 위반이 0이다', async ({ browser }) => {
+  // CIFIXWEB ④(계획 docs/review/plans/CIFIX-web-2026-12-07.md 3절 D): 시험이 만든 두 문맥은 beforeEach의 page 대역을 받지 않는다. 문맥마다 팬 API 대역
+  // (503, 서비스 워커 요청까지)을 걸고, networkidle 대신 화면이 그 응답에 따른 끝 상태(계정·기기·현장 스캐너 목록 실패 안내)를 그린 뒤에 잰다.
+  // 클라이언트가 늦게 그린 style 속성 요소가 한쪽 문맥에만 있는 흔들림을 없앤다(비교 대상과 단언은 그대로)
+  test('FE-T30 서버가 그린 style 속성은 CSP를 켠 것과 끈 것의 계산된 스타일이 같고 style-src-attr 위반이 0이다(CIFIXWEB ④)', async ({ browser }) => {
     const path = '/my/settings';
     const styles = async (ctx) => {
+      await stubFanApi(ctx);
       const page = await ctx.newPage();
       const violations = await trackViolations(page);
       await page.goto(`${WEB_BASE}${path}`);
-      await page.waitForLoadState('networkidle');
+      // 조건 기다림의 한도: 이 PC의 WebKit은 바쁠 때 첫 화면 덩어리를 받는 데만 2~5초가 걸렸다(설정 기본 5초를 넘긴 1/30). 앞의 networkidle도
+      // 탐색 한도까지 기다렸으므로 이 단언 셋에만 15초를 둔다. 끝 상태가 오면 바로 지나가고, 끝내 안 오면 실패다
+      for (const done of ['계정 정보를 불러오지 못했습니다', '로그인한 기기를 불러오지 못했습니다', '현장 스캐너 세션을 불러오지 못했습니다']) {
+        await expect(page.getByText(done, { exact: true }), `${path} 끝 상태 '${done}'를 그리지 않았다`).toBeVisible({ timeout: 15_000 });
+      }
       const out = await page.evaluate(() =>
         [...document.querySelectorAll('[style]')].map((el) => {
           const cs = getComputedStyle(el);

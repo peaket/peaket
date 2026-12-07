@@ -7,7 +7,7 @@
 // BAT-170 웨이브 7: 시험 담당(l2w7-BAT170-test)이 판정 구현 전에 고쳐 썼다(ADR-0270 결정 3). 실행은 웨이브 끝 무거운 게이트(계획 §7).
 import { test, expect } from '@playwright/test';
 import { stubFanApi } from '../csp/pages.mjs';
-import { openReflowPage as open } from './open.mjs';
+import { BASE, openReflowPage as open } from './open.mjs';
 import { EXCEPTION_SELECTORS, REFLOW_PAGES, TEXT_SPACING_CSS, ancestorClipFindings, clippedTextFindings, emptyMeasurement, hasPageOverflow, overlapFindings, unreachableFindings } from './rules.mjs';
 
 /** 화면 읽기용 숨김 글·장식은 재지 않는다 */
@@ -79,6 +79,74 @@ test.beforeEach(async ({ page }) => {
   await stubFanApi(page);
   await stubOpsApi(page);
 });
+
+/**
+ * CIFIXWEB ①(계획 docs/review/plans/CIFIX-web-2026-12-07.md 3절 A): 승인 업무 실제 화면(/cs/approvals, ConnectedPage)이 요청 카드를 그리도록
+ * 그 단계에서만 거는 관제 API 대역. 세션(AdminSessionSelf)과 요청 목록(ApprovalRequestPage, 카드 셋)은 생성 모델(packages/api-client gen/model)의
+ * 모양이고, 그 밖의 관제 API는 503 문제 응답이다(쓰기·상세는 부르지 않는다). 나중에 단 page.route가 먼저 걸리므로 beforeEach의 stubOpsApi를 덮고,
+ * 돌려준 함수로 풀면 다음 화면은 stubOpsApi로 돌아간다
+ */
+const APPROVAL_IDS = ['7c1e2a40-5b6d-4e8f-9a01-2b3c4d5e6f01', '7c1e2a40-5b6d-4e8f-9a01-2b3c4d5e6f02', '7c1e2a40-5b6d-4e8f-9a01-2b3c4d5e6f03'];
+const approvalOf = (approvalId, kind, targetRef, amount, reasonText) => ({
+  approvalId,
+  kind,
+  targetRef,
+  requestedRole: null,
+  amount,
+  reasonCode: null,
+  reasonText,
+  evidenceChecked: 'PHONE_VERIFICATION',
+  requiredApprovals: 2,
+  approvals: [],
+  status: 'PENDING_APPROVAL',
+  dueAt: '2026-12-10T09:00:00.000Z',
+  fraudAction: null,
+  summaryViewedAt: null,
+  fraudCaseSummary: null,
+  requestedBy: { adminAccountId: '5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b01', displayName: '김상담', role: 'cs_agent' },
+  requestedAt: '2026-12-07T01:00:00.000Z',
+  closeReason: null,
+  canApprove: false,
+  payeeDigest: null,
+  contractTerms: null,
+});
+async function routeApprovalsApi(page) {
+  const cors = {
+    'access-control-allow-origin': BASE.console,
+    'access-control-allow-credentials': 'true',
+    'access-control-allow-methods': 'GET, PATCH, POST, OPTIONS',
+    'access-control-allow-headers': 'accept, content-type, if-match, idempotency-key, x-reauth-token',
+  };
+  const handler = (route) => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const p = new URL(req.url()).pathname;
+    const json = (body) => route.fulfill({ status: 200, contentType: 'application/json; charset=utf-8', headers: { ...cors, 'cache-control': 'no-store' }, body: JSON.stringify(body) });
+    // 보는 사람은 요청자가 아닌 cs_agent다(승인 권한 없음, 정산 조정 요청 양식도 그리지 않는다)
+    if (req.method() === 'GET' && p === '/v1/ops/auth/sessions/me') {
+      return json({ adminAccountId: '5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b02', role: 'cs_agent', displayName: '이상담', designations: [] });
+    }
+    if (req.method() === 'GET' && p === '/v1/ops/approval-requests') {
+      return json({
+        items: [
+          approvalOf(APPROVAL_IDS[0], 'SYSTEM_FAULT_REFUND', 'ord-2026-12-0001', 132000, '결제 직후 좌석 배정 오류'),
+          approvalOf(APPROVAL_IDS[1], 'DISCRETIONARY_WAIVER', 'ord-2026-12-0002', 15000, '공연장 안내 착오로 취소 수수료 면제'),
+          approvalOf(APPROVAL_IDS[2], 'TRANSFER_RECLAIM', 'tkt-2026-12-0003', 88000, '양도 약관 위반 확인'),
+        ],
+        nextCursor: null,
+      });
+    }
+    // Retry-After는 싣지 않는다: 실으면 생성 클라이언트가 GET을 그 시각 뒤에 다시 보내 잰 뒤에도 요청이 남는다(csp/pages.mjs stubFanApi와 같은 꼴)
+    return route.fulfill({
+      status: 503,
+      contentType: 'application/problem+json',
+      headers: cors,
+      body: JSON.stringify({ type: 'about:blank', title: 'Service Unavailable', status: 503 }),
+    });
+  };
+  await page.route('**/v1/ops/**', handler);
+  return () => page.unroute('**/v1/ops/**', handler);
+}
 
 // 화면 열기(탭 저장소 값, 좌석 화면의 응답 대역과 좌석맵 예외 상자 확인)는 open.mjs가 한다(BAT-171 시험 이의 1: 좌석 화면이 '불러오지 못함'에 머물렀다)
 
@@ -264,12 +332,20 @@ test('FE-T31 화면 목록 320: 소비자 웹·파트너·관제마다 한 화�
   for (const app of ['web', 'partner', 'console']) expect(REFLOW_PAGES.filter((p) => p.app === app).length, app).toBeGreaterThan(0);
 });
 
-/** GAT-340(F-05-8) CS 화면 넷: 태블릿 768에서 2열이고 문서 가로 스크롤이 없다(휴대폰 1열은 320 시험이 본다) */
-test('FE-T31 console CS 768: CS 처리함·승인 업무·회차 취소 판정·팬 조회가 2열이고 문서 가로 스크롤 0', async ({ page }) => {
+/**
+ * GAT-340(F-05-8) CS 화면 넷: 태블릿 768에서 2열이고 문서 가로 스크롤이 없다(휴대폰 1열은 320 시험이 본다).
+ * CIFIXWEB ①: 승인 업무(/cs/approvals)는 실제 화면(ConnectedPage)이 요청 카드 셋을 그리게 대역을 걸고, 카드가 그 2열 상자의 칸이며
+ * 실제로 두 열(서로 다른 왼쪽 끝 둘)에 나뉘고 앞 두 장이 한 줄에 나란한지 본다(빈 상자나 1열 목록은 실패, d5 §7.7 SCR-046, OD-01 H-6)
+ */
+test('FE-T31 console CS 768: CS 처리함·승인 업무·회차 취소 판정·팬 조회가 2열이고 문서 가로 스크롤 0, 승인 업무 요청 카드는 두 열에 나뉜다(CIFIXWEB ①)', async ({ page }) => {
   const paths = ['/cs/inbox', '/cs/approvals', '/cancellations/0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e02', '/customers'];
   for (const path of paths) {
+    const approvals = path === '/cs/approvals';
+    const unroute = approvals ? await routeApprovalsApi(page) : null;
     const finalPath = await open(page, { app: 'console', locale: 'ko', path });
     expect(finalPath, `${path} 도착 경로`).toBe(path);
+    // 요청 카드(승인 ID 링크를 담은 목록 칸)가 다 그려진 뒤에 잰다
+    if (approvals) for (const id of APPROVAL_IDS) await expect(page.getByRole('link', { name: id, exact: true }), `${path} 요청 카드 ${id}가 그려지지 않았다(빈 결과)`).toBeVisible();
     const text = await measureText(page);
     expect(hasPageOverflow(text), `${path} 문서 가로 스크롤 ${text.scrollWidth} > ${text.clientWidth}`).toBe(false);
     const cols = await page.evaluate(() => {
@@ -284,6 +360,32 @@ test('FE-T31 console CS 768: CS 처리함·승인 업무·회차 취소 판정·
     });
     expect(cols, `${path} 2열 상자가 보이지 않는다`).not.toBeNull();
     expect(cols.tracks, `${path} 열 수: ${cols.value}`).toBe(2);
+    if (!approvals) continue;
+
+    // 카드마다: 보이는 2열 상자의 바로 아래 칸인지, 그 칸의 왼쪽·위 끝(뷰포트 좌표, 반올림)
+    const cards = await page.evaluate((ids) => {
+      const shown = (el) => {
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        return r.width > 0 && r.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden';
+      };
+      const boxes = [...document.querySelectorAll('[data-cs-two-col]')].filter(shown);
+      return ids.map((id) => {
+        const link = [...document.querySelectorAll('a[href]')].find((a) => (a.textContent ?? '').trim() === id);
+        const box = link ? boxes.find((b) => b.contains(link)) : undefined;
+        const cell = box ? [...box.children].find((c) => c.contains(link)) : undefined;
+        if (!cell) return { id, inTwoCol: false };
+        const r = cell.getBoundingClientRect();
+        return { id, inTwoCol: true, left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width) };
+      });
+    }, APPROVAL_IDS);
+    expect(cards.map((c) => [c.id, c.inTwoCol]), `${path} 요청 카드가 2열 상자의 칸이 아니다`).toEqual(APPROVAL_IDS.map((id) => [id, true]));
+    const lefts = [...new Set(cards.map((c) => c.left))].sort((a, b) => a - b);
+    expect(lefts.length, `${path} 요청 카드의 열(왼쪽 끝) 수: ${JSON.stringify(cards)}`).toBe(2);
+    expect(cards[0].top, `${path} 첫 두 카드가 한 줄에 나란하지 않다: ${JSON.stringify(cards)}`).toBe(cards[1].top);
+    expect(cards[0].left, `${path} 첫 카드가 왼쪽 열이 아니다: ${JSON.stringify(cards)}`).toBeLessThan(cards[1].left);
+    expect(cards[2].top, `${path} 셋째 카드가 다음 줄이 아니다: ${JSON.stringify(cards)}`).toBeGreaterThan(cards[0].top);
+    await unroute();
   }
 });
 

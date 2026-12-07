@@ -217,6 +217,17 @@ for (const p of REFLOW_PAGES) {
   });
 }
 
+// CIFIXWEB ③(계획 docs/review/plans/CIFIX-web-2026-12-07.md 3절 C, Role: test). 기준 docs/frontend.md §5.11 '초점이 가려지지 않게'(고정 띠 높이만큼
+// 스크롤 여백, 높이는 지금 그려진 실제 높이), ADR-0384(관제 셸 휴대폰 탭바). 관제 화면은 320 폭에서 아래 탭바를 붙이므로, 위 Tab 시험이 초점이
+// 우연히 탭바 밑에 드는지에 기대지 않고 원인(문서의 계산된 scroll-padding이 띠의 그려진 높이 이상인지)을 바로 본다. 아래 띠가 없으면 빈 결과다
+for (const p of REFLOW_PAGES.filter((x) => x.app === 'console')) {
+  test(`FE-T18 ${p.app} ${p.locale} ${p.path} 320: 고정 띠의 스크롤 여백이 띠의 실제 높이 이상이다(관제 탭바, CIFIXWEB ③)`, async ({ page }) => {
+    expect(await openReflowPage(page, p), '도착 경로가 다르다(빈 결과)').toBe(p.path);
+    const m = await expectInsetsCover(page, `${p.app}${p.path} 320`);
+    expect(m.bands.filter((b) => b.edge === 'bottom'), `${p.path} 320에서 아래에 붙는 띠(관제 탭바)가 없다(빈 결과)`).not.toEqual([]);
+  });
+}
+
 // BAT-171 리뷰 R171-2 재현(Role: review-fix, 시험 담당 l2-bat171-test). 기준 docs/frontend.md §5.11 '초점이 가려지지 않게'(높이는 띠가 지금 그려진 실제 높이,
 // 박아 둔 여백이 띠보다 작으면 결함). 화면 목록 밖이지만 하단 띠를 가진 소비자 웹 화면(굿즈 상세·가입 동의·예매 취소, 화면 목록의 예시 주소)을 321px 높이의
 // 좁은 폭에서 연다. 글자 간격(WCAG 1.4.12)을 더하면 띠가 높아지고 여백도 따라와야 한다. 결제 화면은 운영 빌드에서 홀드를 만들 길이 없어 rules.test의 소스 검사가 본다
