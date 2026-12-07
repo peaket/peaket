@@ -938,6 +938,7 @@ R-511: K7 결제 확정에 20초 드레인과 최소 3초 상태 조회를 넣�
 - R-943(2026-12-07, 커밋 db48c4541): analytics/0001의 GRANT INSERT ON trust.*로 trust_raw_writer가 정본(behavior_raw 쓰기만)보다 넓게 표본 검토 원장에도 쓸 수 있었다 → ADR-0444로 trust에는 표 단위 권한만 주고 trust/0002가 옛 권한을 걷은 뒤 behavior_raw INSERT만 부여, 검사기·통합 시험 A-T27로 지킴
 - R-944(2026-12-07, 커밋 1e10dae4c): 합치기 대기열(R-941~943) 뒤 develop CI가 image·tools-check·kind·node 잡에서 빨갛고, tools-check는 첫 실패 뒤 단계를 건너뛰어 뒤 실패를 가렸다 → 실패를 들인 묶음별로 가르고 시험 먼저 고침, tools-check 단계마다 설치 성공 조건으로 가림을 없앰
 - R-945(2026-12-07, 커밋 42e85d53e): F-01-12의 gw-fan mutations가 바깥 x-peaket-app을 x-peaket-origin-app으로 옮긴 채 다른 백엔드로 넘겨 위조 값이 닿았고(kind가 처음 끝까지 돌며 드러남), 콘솔 넘김 목록·loadtest 런북 수·README 자리표시가 어긋났다 → 만드는 게이트웨이는 백엔드 라우트마다, 만들지 않는 게이트웨이는 라우팅 전에 지우고 정적 시험 CIFIXMQ2 ①과 kind e2e로 지킴
+- R-946(2026-12-07, 커밋 5a5f1fdec): develop web reflow·budgets가 12-03부터 빨강: 관제 화면이 실제 화면으로 바뀌며 768 2열을 잃었고, 시험이 계정 메뉴 이름 변경·Firefox :has() 스크롤 여백·CSP 비교 문맥의 대역 누락으로 어긋났다 → 2열은 FE-T31 ①·①-2, 스크롤 여백은 CIFIXWEB ③, CSP는 문맥별 대역과 끝 상태 기다림으로 지킴
 
 ## 5. [충돌] 결정 결과
 
