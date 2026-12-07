@@ -97,6 +97,27 @@ function read(rel) {
   return fs.readFileSync(file, 'utf8');
 }
 
+/**
+ * 런북 수는 정본 docs/runbooks/README.md 제목 '런북 N종'에서 읽고(시험에 수를 박지 않는다, CIFIX-mq2-2026-12-07 3절 C),
+ * docs/runbooks의 RB-NN.md 파일·docs/infra.md §10 런북 행·docs/runbooks/index.md 런북 행이 모두 RB-01부터 빈틈없이 N개인지 견준다.
+ * N을 읽지 못하면 실패다(빈 결과는 통과가 아니다). f0813-recovery.test.mjs에 같은 함수가 있다
+ */
+function runbookCanonCount() {
+  const m = read('docs/runbooks/README.md').match(/^# 런북 (\d+)종\s*$/m);
+  assert.ok(m, "docs/runbooks/README.md 제목에서 '런북 N종'을 읽지 못했다");
+  const n = Number(m[1]);
+  assert.ok(n >= 1, `정본 런북 수 ${n}`);
+  const want = Array.from({ length: n }, (_, i) => `RB-${String(i + 1).padStart(2, '0')}`);
+  const ids = (xs) => [...xs].sort();
+  const files = fs.readdirSync(path.join(ROOT, 'docs', 'runbooks')).filter((f) => /^RB-\d\d\.md$/.test(f)).map((f) => f.slice(0, 5));
+  assert.deepEqual(ids(files), want, `docs/runbooks의 RB-NN.md 파일이 정본 ${n}종(RB-01부터 빈틈없이)과 다르다`);
+  const infraRows = read('docs/infra.md').split('\n').map((l) => /^\| \[(RB-\d\d)\]\(runbooks\/RB-\d\d\.md\)/.exec(l)?.[1]).filter(Boolean);
+  assert.deepEqual(ids(infraRows), want, `docs/infra.md §10의 런북 행이 정본 ${n}종과 다르다`);
+  const indexRows = read('docs/runbooks/index.md').split('\n').map((l) => /^\| \[(RB-\d\d)\]/.exec(l)?.[1]).filter(Boolean);
+  assert.deepEqual(ids(indexRows), want, `docs/runbooks/index.md의 런북 행이 정본 ${n}종과 다르다`);
+  return n;
+}
+
 function readJson(file) {
   if (!fs.existsSync(file)) assert.fail(`${path.relative(ROOT, file)}가 없다`);
   try {
@@ -331,10 +352,8 @@ test('F0812-1 ③ 시나리오 ID·런북 제목이 정본과 맞고 G-30은 RB-
     assert.ok(incident.includes(text), `incident-criteria.md에 '${text}'가 없다`);
   }
   for (const cause of CAUSES) assert.ok(incident.includes(cause), `incident-criteria.md에 원인 '${cause}'가 없다`);
-  const files = fs.readdirSync(path.join(ROOT, 'docs', 'runbooks')).filter((f) => /^RB-(0[1-9]|[1-3]\d|4[01])\.md$/.test(f));
-  assert.equal(files.length, 41, '런북 파일이 41종이 아니다');
-  const infraRows = infra.split('\n').filter((l) => /^\| \[RB-\d\d\]\(runbooks\/RB-\d\d\.md\)/.test(l));
-  assert.equal(infraRows.length, 41, 'docs/infra.md §10의 런북 행이 41종이 아니다');
+  // 런북 파일·infra §10 행·index 행이 정본 README '런북 N종'과 같고 RB-01부터 빈틈없다(수를 박지 않는다, CIFIX-mq2-2026-12-07 3절 C)
+  runbookCanonCount();
 });
 
 test('F0812-2 ① 창 3a~3c·5/5/4·잠금·중단 규칙 10·경계 19종이 맞다', async () => {

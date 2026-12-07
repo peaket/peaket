@@ -1480,3 +1480,46 @@ test('CIFIXMQ ④ 다섯 게이트웨이의 earlyRequestHeaders.mutations 항목
   assert.ok(items >= 2, `본 mutations 항목 수 ${items}`);
   assert.deepEqual(errors, [], 'ClientTrafficPolicy 머리 고치기가 Envoy Gateway v1.10.0 CRD 꼴이 아니다(kind의 kubectl apply가 막는다)');
 });
+
+// ---- CIFIX-mq2-2026-12-07 CIFIXMQ2 ①: 게이트웨이 내부 전용 앱 머리 x-peaket-origin-app이 바깥 값으로 백엔드에 닿지 않는다 ----
+// gw-fan은 CloudFront가 붙인 앱 이름을 텔레메트리 입구까지 살리려고 earlyRequestHeaders.mutations에서 x-peaket-app을 x-peaket-origin-app으로 옮긴다
+// (ADR-0439 결정 4, infra §4.1 '`/_t/*` 앱 머리 보존'). mutations는 라우팅 전 그 게이트웨이의 모든 요청에 걸리므로(Envoy Gateway v1.10.0 CRD 설명),
+// 바깥이 보낸 x-peaket-app이 x-peaket-origin-app이 되어 모든 백엔드로 간다. 바깥에서 온 머리는 백엔드에 닿지 않는다(docs/features/identity.md §3,
+// infra §4.1 '들어올 때 지우고 넣는 머리'). x-peaket-browser-traceparent(V-T31 ②)와 같은 꼴로, 만드는 게이트웨이(gw-fan)는 백엔드로 넘기는 라우트
+// 규칙마다 지우고(텔레메트리 입구는 Lua가 라우트 머리 고치기보다 먼저 읽는다), 만들지 않는 게이트웨이는 라우팅 전에 지운다(2026-12-07 kind 실패, 계획 3절 A)
+const ORIGIN_APP = 'x-peaket-origin-app';
+
+test('CIFIXMQ2 ① HOT-400 identity §3 다섯 게이트웨이는 바깥 x-peaket-origin-app을 라우팅 전에 지우고, 그 머리를 옮겨 만드는 gw-fan은 백엔드로 넘기는 모든 라우트 규칙에서 그것을 지운다', () => {
+  requireDefinitions();
+  const problems = [];
+  const writers = [];
+  for (const gw of GATEWAYS) {
+    const e = early(gw);
+    const muts = Array.isArray(e.mutations) ? e.mutations : [];
+    const writeAt = muts.findIndex((m) => lc(m?.write?.header?.name ?? '') === ORIGIN_APP);
+    const removeAt = muts.findIndex((m) => typeof m?.remove === 'string' && lc(m.remove) === ORIGIN_APP);
+    if (writeAt >= 0) {
+      writers.push(gw);
+      // 옮기기 전에 바깥 값을 지운다(mutations는 적은 차례대로 돈다)
+      if (removeAt < 0 || removeAt > writeAt) problems.push(`${gw}: mutations가 ${ORIGIN_APP}를 옮기기 전에 바깥 값을 지우지 않는다`);
+      // 뒤에 도는 remove 목록에 넣으면 옮긴 값까지 지워 텔레메트리 입구가 앱 이름을 잃는다(ADR-0439 결정 4)
+      if ((e.remove ?? []).some((h) => lc(h) === ORIGIN_APP)) problems.push(`${gw}: 옮긴 ${ORIGIN_APP}를 earlyRequestHeaders.remove가 다시 지운다`);
+    } else if (removeAt < 0 && !earlyRemoves(gw, ORIGIN_APP)) {
+      problems.push(`${gw}: earlyRequestHeaders가 바깥 ${ORIGIN_APP}를 지우지 않는다`);
+    }
+  }
+  // 지금 그 머리를 만드는 것은 gw-fan 하나다(ADR-0439 결정 3·4). 다른 게이트웨이가 만들기 시작하면 이 시험의 라우트 대조도 그쪽으로 넓힌다
+  assert.deepEqual(writers, ['gw-fan'], `${ORIGIN_APP}를 옮겨 만드는 게이트웨이`);
+  let rules = 0;
+  for (const gw of writers)
+    for (const r of routesOf(gw))
+      routeRules(r).forEach((rule, i) => {
+        if ((rule.backendRefs ?? []).length === 0) return; // 직접 응답만 하는 규칙(404·405 등)은 넘기지 않는다
+        rules++;
+        const removes = filtersOf(rule).some((f) => f.type === 'RequestHeaderModifier' && (f.requestHeaderModifier?.remove ?? []).some((h) => lc(h) === ORIGIN_APP));
+        if (!removes) problems.push(`${gw}/${r.metadata?.name} 규칙 ${i}: 백엔드로 넘기기 전에 ${ORIGIN_APP}를 지우지 않는다`);
+      });
+  // 빈 통과를 막는다: gw-fan에는 백엔드로 넘기는 규칙이 여럿 있다(api·www·좌석 델타·텔레메트리)
+  assert.ok(rules >= 8, `본 gw-fan 백엔드 규칙 수 ${rules}`);
+  assert.deepEqual(problems, [], `바깥 ${ORIGIN_APP}가 게이트웨이 뒤 백엔드에 닿는다`);
+});

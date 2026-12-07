@@ -137,12 +137,14 @@ test('HOT-400 identity §3 바깥에서 보낸 신원 머리(X-User-*·X-Session
       // 목록 밖 이름(앞부분 지우기 removeOnMatch가 막는다, 계획 §14 VF-04)
       'x-user-tier': 'vip',
       'x-peaket-app': 'forged-app',
+      // 게이트웨이 내부 전용 앱 머리(ADR-0439 결정 4): 바깥 값도, gw-fan이 x-peaket-app에서 옮긴 값도 백엔드에 닿지 않는다(CIFIX-mq2-2026-12-07 3절 A)
+      'x-peaket-origin-app': 'forged-origin-app',
     };
     const h = echoed(await probe(c, gw, { tokenValue: accessToken(c, gw, sub), event: EVENT, headers: edge(c, nextIp(), forged) }));
     assert.equal(h['x-user-id'], sub, `${gw}: x-user-id`);
     assert.equal(h['x-session-id'], `s-${sub}`, `${gw}: x-session-id`);
     assert.equal(h['x-user-aud'], AUD_OF[gw], `${gw}: x-user-aud`);
-    for (const k of ['x-user-role', 'x-tenant-id', 'x_user_id', 'x-user-tier']) assert.equal(h[k], undefined, `${gw}: ${k}`);
+    for (const k of ['x-user-role', 'x-tenant-id', 'x_user_id', 'x-user-tier', 'x-peaket-origin-app']) assert.equal(h[k], undefined, `${gw}: ${k}`);
     assert.ok(!JSON.stringify(h).includes('forged-'), `${gw}: 위조 값이 닿았다 ${JSON.stringify(h)}`);
   }
   // 토큰 없이 보내면 신원 머리가 하나도 없다(공개 경로: gw-fan 토큰 갱신)

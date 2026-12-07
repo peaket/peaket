@@ -135,6 +135,27 @@ function read(rel) {
   return fs.readFileSync(file, 'utf8');
 }
 
+/**
+ * 런북 수는 정본 docs/runbooks/README.md 제목 '런북 N종'에서 읽고(시험에 수를 박지 않는다, CIFIX-mq2-2026-12-07 3절 C),
+ * docs/runbooks의 RB-NN.md 파일·docs/infra.md §10 런북 행·docs/runbooks/index.md 런북 행이 모두 RB-01부터 빈틈없이 N개인지 견준다.
+ * N을 읽지 못하면 실패다(빈 결과는 통과가 아니다). f0812-gameday-local.test.mjs에 같은 함수가 있다
+ */
+function runbookCanonCount() {
+  const m = read('docs/runbooks/README.md').match(/^# 런북 (\d+)종\s*$/m);
+  assert.ok(m, "docs/runbooks/README.md 제목에서 '런북 N종'을 읽지 못했다");
+  const n = Number(m[1]);
+  assert.ok(n >= 1, `정본 런북 수 ${n}`);
+  const want = Array.from({ length: n }, (_, i) => `RB-${String(i + 1).padStart(2, '0')}`);
+  const ids = (xs) => [...xs].sort();
+  const files = fs.readdirSync(path.join(ROOT, 'docs', 'runbooks')).filter((f) => /^RB-\d\d\.md$/.test(f)).map((f) => f.slice(0, 5));
+  assert.deepEqual(ids(files), want, `docs/runbooks의 RB-NN.md 파일이 정본 ${n}종(RB-01부터 빈틈없이)과 다르다`);
+  const infraRows = read('docs/infra.md').split('\n').map((l) => /^\| \[(RB-\d\d)\]\(runbooks\/RB-\d\d\.md\)/.exec(l)?.[1]).filter(Boolean);
+  assert.deepEqual(ids(infraRows), want, `docs/infra.md §10의 런북 행이 정본 ${n}종과 다르다`);
+  const indexRows = read('docs/runbooks/index.md').split('\n').map((l) => /^\| \[(RB-\d\d)\]/.exec(l)?.[1]).filter(Boolean);
+  assert.deepEqual(ids(indexRows), want, `docs/runbooks/index.md의 런북 행이 정본 ${n}종과 다르다`);
+  return n;
+}
+
 function readJson(file) {
   if (!fs.existsSync(file)) assert.fail(`${path.relative(ROOT, file)}가 없다`);
   try {
@@ -329,7 +350,7 @@ test('F0813-1 ② 6종의 정본 방식·증거·무대·런북·기대 대응·
   }
 });
 
-test('F0813-1 ③ 시나리오 ID·런북 제목·인시던트 기준·원인 9·41종이 정본과 맞는다', async () => {
+test('F0813-1 ③ 시나리오 ID·런북 제목·인시던트 기준·원인 9·런북 정본 수가 정본과 맞는다', async () => {
   const mod = need(await load());
   const observability = read('docs/observability.md');
   for (const id of IDS) assert.ok(new RegExp(`\\| ${id} \\|`).test(observability), `${id}가 관측 §12에 없다`);
@@ -349,9 +370,8 @@ test('F0813-1 ③ 시나리오 ID·런북 제목·인시던트 기준·원인 9�
     assert.ok(criteria.includes(token), `인시던트 7기준의 '${token}'가 없다`);
   }
   for (const cause of CAUSES) assert.ok(criteria.includes(cause), `원인 유형 '${cause}'가 없다`);
-  const index = read('docs/runbooks/index.md');
-  const rows = index.split('\n').filter((line) => /^\| \[RB-\d\d\]/.test(line));
-  assert.equal(rows.length, 41, '런북 41종이 아니다');
+  // index 행·런북 파일·infra §10 행이 정본 README '런북 N종'과 같고 RB-01부터 빈틈없다(수를 박지 않는다, CIFIX-mq2-2026-12-07 3절 C)
+  runbookCanonCount();
 });
 
 test('F0813-1 ④ 33종 분할이 6+13+14이고 G-18 이관이 드러난다', async () => {
