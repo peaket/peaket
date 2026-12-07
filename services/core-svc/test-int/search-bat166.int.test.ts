@@ -53,23 +53,29 @@ const BULK_IDS = Array.from({ length: BULK }, () => randomUUID());
 
 const query = (q: string, o: Partial<SearchQuery> = {}): SearchQuery => ({ q, includePast: false, noConvert: false, page: 1, now: new Date(now), ...o });
 
-/** 공연 하나(회차 하나, 판매 중). 아티스트는 차례대로 sort_order 0, 1, 2 … */
-async function addProduction(o: { title: string; placeId?: string | null; artists?: string[]; alias?: string }): Promise<string> {
+/**
+ * 공연 하나(회차 하나, 판매 중). 아티스트는 차례대로 sort_order 0, 1, 2 …
+ * at은 기준 시각이다(기본은 고정 now). 실제 시계로 도는 dist/main.js(A5)에 넘기는 공연은 실행 시각을 준다:
+ * 판매 종료가 '공연 시작 24시간 전'(ADR-0064)이라 고정 날짜로 만든 회차는 그 날짜가 지나면 따라잡기가 ENDED로 다시 쓰고
+ * 자동완성 사전이 빼서, 시험이 날짜에 따라 터진다(2026-12-07 CI, CIFIX-mq-2026-12-07 J)
+ */
+async function addProduction(o: { title: string; placeId?: string | null; artists?: string[]; alias?: string; at?: number }): Promise<string> {
   const id = randomUUID();
+  const at = o.at ?? now;
   await admin.pool.query(`insert into production (id, promoter_id, place_id, title, genre, sale_review, sale_approved_at) values ($1, $2, $3, $4, '콘서트', 'APPROVED', $5)`, [
     id,
     PROMOTER,
     o.placeId === undefined ? PLACES[0] : o.placeId,
     o.title,
-    new Date(now - 10 * D),
+    new Date(at - 10 * D),
   ]);
   await admin.pool.query(`insert into event (id, production_id, promoter_id, venue_id, open_at, starts_at, ends_at) values ($1, $2, $3, null, $4, $5, $6)`, [
     randomUUID(),
     id,
     PROMOTER,
-    new Date(now - D),
-    new Date(now + 20 * D),
-    new Date(now + 20 * D + 2 * H),
+    new Date(at - D),
+    new Date(at + 20 * D),
+    new Date(at + 20 * D + 2 * H),
   ]);
   for (const [i, a] of (o.artists ?? []).entries()) await admin.pool.query(`insert into production_artist (production_id, artist_id, sort_order) values ($1, $2, $3)`, [id, a, i]);
   if (o.alias) await admin.pool.query(`insert into search_alias (id, target_kind, target_id, alias, source, created_by) values ($1, 'PRODUCTION', $2, $3, 'PARTNER', $4)`, [randomUUID(), id, o.alias, ACTOR]);
@@ -384,9 +390,10 @@ describe('A5 시작 파일(main.ts) 조립', () => {
 
   beforeAll(async () => {
     buildDist();
-    // 표에 이미 있는 공연(따라잡기 전에도 검색이 답하는지 본다)
-    probe = await addProduction({ title: '따라잡기대조 공연', artists: [] });
-    await admin.transaction((tx) => model.sync(tx, [probe], new Date(now)));
+    // 표에 이미 있는 공연(따라잡기 전에도 검색이 답하는지 본다). 띄운 main.js는 실제 시계를 쓰므로 공연·회차도 실행 시각 기준으로 만든다(위 addProduction의 at)
+    const startedAt = Date.now();
+    probe = await addProduction({ title: '따라잡기대조 공연', artists: [], at: startedAt });
+    await admin.transaction((tx) => model.sync(tx, [probe], new Date(startedAt)));
     // 시작 따라잡기의 첫 끊음을 붙잡는다: 끊음은 권고 잠금을 시도로 잡은 뒤 search_version 줄을 for update로 읽는다. 그 줄을 열린 트랜잭션에서 쥔다
     hold = await admin.pool.connect();
     await hold.query('begin');
@@ -400,6 +407,8 @@ describe('A5 시작 파일(main.ts) 조립', () => {
       PEAKET_ENV: 'local',
       PORT: String(port),
       PEAKET_MANAGEMENT_PORT: String(mgmt),
+      // 업무 gRPC는 빈 포트로 연다: 이 파일들은 병렬로 dist/main.js를 띄우므로 기본 50051을 서로 다툰다(EADDRINUSE, CIFIX-mq-2026-12-07 I)
+      PEAKET_GRPC_PORT: '0',
       PEAKET_DATABASE_URL: pg.urlFor('core_app_login', 'peaket-test'),
       PEAKET_PARTNER_DATABASE_URL: pg.urlFor('core_partner_login', 'peaket-test'),
       PEAKET_SEARCH_DATABASE_URL: await ensureSearchLogin(admin, pg),

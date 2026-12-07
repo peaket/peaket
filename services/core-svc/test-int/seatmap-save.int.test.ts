@@ -1413,6 +1413,8 @@ describe('시작 파일(main.ts) 조립', () => {
       PEAKET_ENV: 'local',
       PORT: String(port),
       PEAKET_MANAGEMENT_PORT: String(mgmt),
+      // 업무 gRPC는 빈 포트로 연다: 이 파일들은 병렬로 dist/main.js를 띄우므로 기본 50051을 서로 다툰다(EADDRINUSE, CIFIX-mq-2026-12-07 I)
+      PEAKET_GRPC_PORT: '0',
       PEAKET_DATABASE_URL: pg.urlFor('core_app_login', 'peaket-test'),
       PEAKET_PARTNER_DATABASE_URL: pg.urlFor('core_partner_login', 'peaket-test'),
       // 검색 전용 연결(W7L2-S6): 앱 주소로 대신하지 않는다

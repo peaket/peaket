@@ -19,7 +19,6 @@ const BACKEND = 'telemetry-ingest';
 const API_HOST = 'api.peaket.example';
 
 const lc = (s) => String(s).toLowerCase();
-const names = (v) => (Array.isArray(v) ? v : v === undefined ? [] : [v]);
 
 function objectsIn(file) {
   assert.ok(existsSync(file), `게이트웨이 파일이 없다: ${file}`);
@@ -169,22 +168,62 @@ test('V-T56 ① 64KiB requestBuffer와 405·204를 정책·Lua가 지킨다', ()
     }
 });
 
-test('V-T56 ① x-peaket-origin-app은 지우고 옮긴 뒤 승격하며 x-peaket-app은 바깥 값을 믿지 않는다', () => {
+// Envoy Gateway v1.10.0 ClientTrafficPolicy CRD의 HTTPHeaderMutation 꼴(tools/local/cluster.mjs PINNED의 설치 파일
+// https://github.com/envoyproxy/gateway/releases/download/v1.10.0/install.yaml, sha256 f87f4d59…905944e,
+// spec.headers.earlyRequestHeaders.mutations.items): 항목마다 키가 정확히 하나(minProperties·maxProperties 1)이고
+// remove(글, 목록 아님) · removeOnMatch({type?, value}) · write({action?: Add|Set|AddIfAbsent|SetIfExists, header: {name, value}, keepEmptyValue?}) 가운데 하나다.
+// 'set' 항목 키나 목록 remove는 kind의 kubectl apply가 막는다(2026-12-07 run 47737896830, CIFIX-mq-2026-12-07 3절 F)
+const MUTATION_KEYS = ['remove', 'removeOnMatch', 'write'];
+const WRITE_ACTIONS = ['Add', 'Set', 'AddIfAbsent', 'SetIfExists'];
+const MATCH_TYPES = ['Exact', 'Prefix', 'Suffix', 'RegularExpression'];
+
+/** mutations 항목 하나가 CRD 꼴을 어기는 까닭(맞으면 null) */
+function mutationShapeError(m) {
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return `객체가 아니다: ${JSON.stringify(m)}`;
+  const keys = Object.keys(m);
+  if (keys.length !== 1) return `키가 하나가 아니다: ${JSON.stringify(keys)}`;
+  const [k] = keys;
+  if (!MUTATION_KEYS.includes(k)) return `알 수 없는 키 ${k}`;
+  const v = m[k];
+  if (k === 'remove') return typeof v === 'string' && v.length > 0 ? null : `remove가 글이 아니다: ${JSON.stringify(v)}`;
+  if (k === 'removeOnMatch') {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return `removeOnMatch가 객체가 아니다: ${JSON.stringify(v)}`;
+    if (typeof v.value !== 'string' || v.value.length === 0) return `removeOnMatch.value가 없다: ${JSON.stringify(v)}`;
+    if (v.type !== undefined && !MATCH_TYPES.includes(v.type)) return `removeOnMatch.type ${v.type}`;
+    const extra = Object.keys(v).filter((x) => !['type', 'value'].includes(x));
+    return extra.length ? `removeOnMatch의 알 수 없는 키 ${extra}` : null;
+  }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return `write가 객체가 아니다: ${JSON.stringify(v)}`;
+  const extra = Object.keys(v).filter((x) => !['action', 'header', 'keepEmptyValue'].includes(x));
+  if (extra.length) return `write의 알 수 없는 키 ${extra}`;
+  if (v.action !== undefined && !WRITE_ACTIONS.includes(v.action)) return `write.action ${v.action}`;
+  if (v.keepEmptyValue !== undefined && typeof v.keepEmptyValue !== 'boolean') return `write.keepEmptyValue ${v.keepEmptyValue}`;
+  const h = v.header;
+  if (!h || typeof h !== 'object' || Array.isArray(h)) return `write.header가 객체가 아니다: ${JSON.stringify(h)}`;
+  if (typeof h.name !== 'string' || h.name.length === 0 || typeof h.value !== 'string' || h.value.length === 0) return `write.header의 name·value가 글이 아니다: ${JSON.stringify(h)}`;
+  const hExtra = Object.keys(h).filter((x) => !['name', 'value'].includes(x));
+  return hExtra.length ? `write.header의 알 수 없는 키 ${hExtra}` : null;
+}
+
+test('V-T56 ① CIFIXMQ ③ x-peaket-origin-app은 지우고 옮긴 뒤 승격하며 x-peaket-app은 바깥 값을 믿지 않는다(mutations는 Envoy Gateway v1.10.0 HTTPHeaderMutation 꼴)', () => {
   const client = named('ClientTrafficPolicy', 'gw-fan-client');
   assert.ok(client, 'ClientTrafficPolicy gw-fan-client가 없다');
   const early = client.spec?.headers?.earlyRequestHeaders;
   assert.ok(early, 'earlyRequestHeaders가 없다');
 
-  const mutations = (early.mutations ?? []).map((m) => ({
-    remove: names(m.remove).map(lc),
-    set: (m.set ?? []).map((h) => ({ name: lc(h.name), value: String(h.value ?? '') })),
-  }));
-  const removeOrigin = mutations.findIndex((m) => m.remove.includes('x-peaket-origin-app'));
-  const promote = mutations.findIndex((m) => m.set.some((h) => h.name === 'x-peaket-origin-app' && /%REQ\(x-peaket-app\)%/i.test(h.value)));
-  const removeApp = mutations.findIndex((m, i) => i > promote && m.remove.includes('x-peaket-app'));
+  const raw = early.mutations ?? [];
+  assert.ok(Array.isArray(raw) && raw.length >= 3, `mutations가 세 차례(지우기·옮기기·지우기)보다 적다: ${JSON.stringify(raw)}`);
+  const bad = raw.map((m, i) => [i, mutationShapeError(m)]).filter(([, e]) => e !== null);
+  assert.deepEqual(bad, [], 'mutations 항목이 CRD 꼴(키 하나: remove 글·removeOnMatch·write)이 아니다');
+
+  const removeOrigin = raw.findIndex((m) => lc(m.remove ?? '') === 'x-peaket-origin-app');
+  const promote = raw.findIndex(
+    (m) => m.write?.action === 'Set' && lc(m.write?.header?.name ?? '') === 'x-peaket-origin-app' && /^%REQ\(x-peaket-app\)%$/i.test(String(m.write?.header?.value ?? '')),
+  );
+  const removeApp = raw.findIndex((m, i) => i > promote && lc(m.remove ?? '') === 'x-peaket-app');
 
   assert.ok(removeOrigin >= 0, 'mutations가 바깥에서 온 x-peaket-origin-app을 먼저 지우지 않는다');
-  assert.ok(promote >= 0, 'mutations가 x-peaket-app 값을 x-peaket-origin-app으로 옮기지 않는다');
+  assert.ok(promote >= 0, 'mutations가 x-peaket-app 값을 x-peaket-origin-app으로 옮기지 않는다(write.action Set, header.value %REQ(x-peaket-app)%)');
   assert.ok(removeApp >= 0, '옮긴 뒤 x-peaket-app을 지우는 차례가 없다');
   assert.ok(removeOrigin < promote, `차례: x-peaket-origin-app 지우기(${removeOrigin}) < 승격(${promote})`);
   assert.ok(promote < removeApp, `차례: 승격(${promote}) < x-peaket-app 지우기(${removeApp})`);

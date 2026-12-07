@@ -1360,3 +1360,94 @@ test('O-T29 ⑤ gw-scanner는 PUT /v1/scanner/queue-reports/{eventId}를 기기 
   const scans = routeFor('gw-scanner', 'scanner-api.peaket.example', 'POST', '/v1/scanner/scans');
   assert.equal(hit.route.metadata?.name, scans?.route.metadata?.name, '스캔 올리기와 같은 라우트');
 });
+
+// ---- CIFIX-mq-2026-12-07 CIFIXMQ ④: 머리 고치기 꼴을 kind 없이 막는다 ----
+// 고정한 Envoy Gateway v1.10.0(tools/local/cluster.mjs PINNED, 설치 파일 https://github.com/envoyproxy/gateway/releases/download/v1.10.0/install.yaml
+// sha256 f87f4d59…905944e)의 ClientTrafficPolicy CRD에서 spec.headers.earlyRequestHeaders·lateResponseHeaders는 HTTPHeaderMutation이다:
+// 키는 add·addIfAbsent·mutations·remove·removeOnMatch·set 여섯, remove는 글 목록, mutations 항목은 키가 정확히 하나(minProperties·maxProperties 1)이고
+// remove(글 하나)·removeOnMatch({type?, value})·write({action?: Add|Set|AddIfAbsent|SetIfExists, header: {name, value}, keepEmptyValue?}) 가운데 하나다.
+// 어긋난 꼴은 tools-check를 지나 kind의 kubectl apply에서야 막혔다(2026-12-07 run 47737896830 'mutations[1].remove: got "array"', 'mutations[2]: unknown field "set"')
+const HEADER_MUTATION_KEYS = ['add', 'addIfAbsent', 'mutations', 'remove', 'removeOnMatch', 'set'];
+const MUTATION_ITEM_KEYS = ['remove', 'removeOnMatch', 'write'];
+const WRITE_ACTIONS = ['Add', 'Set', 'AddIfAbsent', 'SetIfExists'];
+const MATCH_TYPES = ['Exact', 'Prefix', 'Suffix', 'RegularExpression'];
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const nonEmpty = (v) => typeof v === 'string' && v.length > 0;
+
+/** HTTPHeaderMutation 하나가 CRD 꼴을 어기는 까닭들 */
+function headerMutationErrors(where, hm) {
+  if (!isObj(hm)) return [`${where}: 객체가 아니다`];
+  const out = [];
+  for (const k of Object.keys(hm)) if (!HEADER_MUTATION_KEYS.includes(k)) out.push(`${where}: 알 수 없는 키 ${k}`);
+  if (hm.remove !== undefined && !(Array.isArray(hm.remove) && hm.remove.every(nonEmpty))) out.push(`${where}.remove: 글 목록이 아니다`);
+  for (const k of ['add', 'addIfAbsent', 'set'])
+    if (hm[k] !== undefined && !(Array.isArray(hm[k]) && hm[k].every((h) => isObj(h) && nonEmpty(h.name) && nonEmpty(h.value)))) out.push(`${where}.${k}: {name, value} 목록이 아니다`);
+  if (hm.removeOnMatch !== undefined && !(Array.isArray(hm.removeOnMatch) && hm.removeOnMatch.every((m) => isObj(m) && nonEmpty(m.value) && (m.type === undefined || MATCH_TYPES.includes(m.type)))))
+    out.push(`${where}.removeOnMatch: {type?, value} 목록이 아니다`);
+  if (hm.mutations === undefined) return out;
+  if (!Array.isArray(hm.mutations)) return [...out, `${where}.mutations: 목록이 아니다`];
+  hm.mutations.forEach((m, i) => {
+    const at = `${where}.mutations[${i}]`;
+    if (!isObj(m)) return out.push(`${at}: 객체가 아니다`);
+    const keys = Object.keys(m);
+    if (keys.length !== 1) return out.push(`${at}: 키가 하나가 아니다(${keys.join(',')})`);
+    const [k] = keys;
+    const v = m[k];
+    if (!MUTATION_ITEM_KEYS.includes(k)) return out.push(`${at}: 알 수 없는 키 ${k}`);
+    if (k === 'remove' && !nonEmpty(v)) return out.push(`${at}.remove: 글이 아니다(${JSON.stringify(v)})`);
+    if (k === 'removeOnMatch' && !(isObj(v) && nonEmpty(v.value) && (v.type === undefined || MATCH_TYPES.includes(v.type)))) return out.push(`${at}.removeOnMatch: {type?, value}가 아니다`);
+    if (k === 'write') {
+      const okKeys = isObj(v) && Object.keys(v).every((x) => ['action', 'header', 'keepEmptyValue'].includes(x));
+      const okAction = isObj(v) && (v.action === undefined || WRITE_ACTIONS.includes(v.action));
+      const okHeader = isObj(v) && isObj(v.header) && nonEmpty(v.header.name) && nonEmpty(v.header.value);
+      const okKeep = isObj(v) && (v.keepEmptyValue === undefined || typeof v.keepEmptyValue === 'boolean');
+      if (!(okKeys && okAction && okHeader && okKeep)) return out.push(`${at}.write: {action?, header: {name, value}, keepEmptyValue?}가 아니다(${JSON.stringify(v)})`);
+    }
+    return undefined;
+  });
+  return out;
+}
+
+test('CIFIXMQ ④ 대조기 자체 시험 — 목록 remove·set 항목·키 둘 항목·틀린 action을 잡고 CRD 꼴은 통과시킨다', () => {
+  const good = {
+    remove: ['traceparent'],
+    set: [{ name: 'x-a', value: 'b' }],
+    removeOnMatch: [{ type: 'Prefix', value: 'x-user-' }],
+    mutations: [{ remove: 'x-a' }, { write: { action: 'Set', header: { name: 'x-a', value: '%REQ(x-b)%' } } }, { removeOnMatch: { value: 'x-c' } }],
+  };
+  assert.deepEqual(headerMutationErrors('good', good), []);
+  assert.deepEqual(
+    headerMutationErrors('bad', {
+      mutations: [{ remove: ['x-a'] }, { set: [{ name: 'x-a', value: 'b' }] }, { remove: 'x-a', write: { header: { name: 'x-a', value: 'b' } } }, { write: { action: 'Replace', header: { name: 'x-a', value: 'b' } } }],
+    }),
+    [
+      'bad.mutations[0].remove: 글이 아니다(["x-a"])',
+      'bad.mutations[1]: 알 수 없는 키 set',
+      'bad.mutations[2]: 키가 하나가 아니다(remove,write)',
+      'bad.mutations[3].write: {action?, header: {name, value}, keepEmptyValue?}가 아니다({"action":"Replace","header":{"name":"x-a","value":"b"}})',
+    ],
+  );
+  assert.deepEqual(headerMutationErrors('top', { remove: 'x-a', replace: [] }), ['top: 알 수 없는 키 replace', 'top.remove: 글 목록이 아니다']);
+});
+
+test('CIFIXMQ ④ 다섯 게이트웨이의 earlyRequestHeaders.mutations 항목은 Envoy Gateway v1.10 CRD 꼴(키 하나, remove는 글)이다(lateResponseHeaders와 바깥 키도 함께 본다)', () => {
+  requireDefinitions();
+  const errors = [];
+  let items = 0;
+  for (const gw of GATEWAYS) {
+    const policies = gatewayPolicies('ClientTrafficPolicy', gw);
+    const early = policies.filter((p) => p.spec?.headers?.earlyRequestHeaders !== undefined);
+    // 빈 통과를 막는다: 게이트웨이마다 바깥 머리를 지우는 earlyRequestHeaders가 있어야 한다(infra §4.1 '들어올 때 지우고 넣는 머리')
+    assert.ok(early.length > 0, `${gw}: earlyRequestHeaders를 둔 ClientTrafficPolicy가 없다`);
+    for (const p of policies)
+      for (const field of ['earlyRequestHeaders', 'lateResponseHeaders']) {
+        const hm = p.spec?.headers?.[field];
+        if (hm === undefined) continue;
+        items += Array.isArray(hm.mutations) ? hm.mutations.length : 0;
+        errors.push(...headerMutationErrors(`${p.__file} ${p.metadata?.name}.spec.headers.${field}`, hm));
+      }
+  }
+  // gw-fan(앱 머리 보존)과 gw-partner(브라우저 추적 문맥)는 mutations를 쓴다
+  assert.ok(items >= 2, `본 mutations 항목 수 ${items}`);
+  assert.deepEqual(errors, [], 'ClientTrafficPolicy 머리 고치기가 Envoy Gateway v1.10.0 CRD 꼴이 아니다(kind의 kubectl apply가 막는다)');
+});

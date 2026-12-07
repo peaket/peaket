@@ -614,7 +614,19 @@ describe('F-03-1 접속자와 위젯(실제 ops-svc·PostgreSQL·Prometheus)', (
     expect(p.pgs.map((x) => x.pg)).toEqual(['portone', 'toss']);
     expect(p.pgs[1]).toMatchObject({ pg: 'toss', limitRatio: METRICS.tossLimit, circuitOpen: true, inflight: METRICS.tossInflight });
     expect(p.pgs[1]!.saturatedPerMin).toBeCloseTo(6, 5);
-    expect(p.pgs[0]).toEqual({ pg: 'portone', limitRatio: METRICS.portoneLimit, circuitOpen: false, inflight: METRICS.portoneInflight, saturatedPerMin: 0 });
+    // p99 세 칸은 openapi OpsWidgetPurchasePgStatusSummary.pgs[]의 필수·null 허용 칸이다(F-01-11-observability). 이 시험의 Prometheus
+    // 고정 자료는 payment_confirm_seconds 히스토그램을 채우지 않으므로 계약대로 null이다(p99 값 계산은 단위 시험 ops-live-widget-pg.test.ts가 본다, CIFIX-mq-2026-12-07 H)
+    expect(p.pgs[0]).toEqual({
+      pg: 'portone',
+      limitRatio: METRICS.portoneLimit,
+      circuitOpen: false,
+      inflight: METRICS.portoneInflight,
+      saturatedPerMin: 0,
+      callP99Seconds: null,
+      confirmP99DirectSeconds: null,
+      confirmP99AllSeconds: null,
+    });
+    expect([p.pgs[1]!.callP99Seconds, p.pgs[1]!.confirmP99DirectSeconds, p.pgs[1]!.confirmP99AllSeconds]).toEqual([null, null, null]);
 
     const s = await Sse.open(fastPort, `/v1/ops/events/${E7}/live?widgets=${encodeURIComponent(`${Q},${P}`)}`, viewer);
     expect(s.status).toBe(200);

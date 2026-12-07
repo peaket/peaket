@@ -245,6 +245,16 @@ test('BSL050_이미지에드는곳·작업공간파일·이미지워크플로와
   }
 });
 
+// 합본 이미지(services/bundle/Dockerfile)는 purchase-svc가 쓰는 온세일 창 공용 패키지(ADR-0442)를 담는다. 그 패키지만 바뀌어도 이미지 빌드 시험이 돌아야
+// 이미지가 그 패키지를 빼먹은 결함(2026-12-07 run 47731280586 TS2307)을 바뀐 PR에서 잡는다(CIFIX-mq-2026-12-07 3절 A의 2)
+test('CIFIXMQ ② packages/onsale-window/ 아래가 바뀌면 image 범위가 켜진다', () => {
+  for (const f of ['packages/onsale-window/src/index.ts', 'packages/onsale-window/package.json']) {
+    assert.equal(scopeMap({ [f]: '바꿈\n' }).image, true, f);
+  }
+  // 이름 앞머리만 같은 다른 패키지는 켜지 않는다
+  assert.equal(scopeMap({ 'packages/onsale-window2/x': '바꿈\n' }).image, false, 'packages/onsale-window2/x');
+});
+
 // 범위 전체(true·false)를 읽는다. 칸이 없으면(undefined) false와 구별된다
 function scopeMap(files) {
   const dir = repo('changes-map-');

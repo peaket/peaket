@@ -67,6 +67,8 @@ describe('운영 시작 파일의 DB 연결 시작 확인(ADR-0241 결정 7)', (
         PEAKET_ENV: 'local',
         PORT: String(await freePort()),
         PEAKET_MANAGEMENT_PORT: String(await freePort()),
+        // 업무 gRPC는 빈 포트로 연다: 이 파일들은 병렬로 dist/main.js를 띄우므로 기본 50051을 서로 다툰다(EADDRINUSE, CIFIX-mq-2026-12-07 I)
+        PEAKET_GRPC_PORT: '0',
         PEAKET_DATABASE_URL: pg.urlFor('core_app_login', 'peaket-test'),
         PEAKET_PARTNER_DATABASE_URL: pg.urlFor('core_partner_login', 'peaket-test'),
         PEAKET_OPS_DATABASE_URL: pg.urlFor('core_ops_login', 'peaket-test'),
@@ -107,6 +109,8 @@ describe('운영 시작 파일의 DB 연결 시작 확인(ADR-0241 결정 7)', (
         PEAKET_ENV: 'local',
         PORT: String(await freePort()),
         PEAKET_MANAGEMENT_PORT: String(await freePort()),
+        // 업무 gRPC는 빈 포트로 연다: 이 파일들은 병렬로 dist/main.js를 띄우므로 기본 50051을 서로 다툰다(EADDRINUSE, CIFIX-mq-2026-12-07 I)
+        PEAKET_GRPC_PORT: '0',
         PEAKET_DATABASE_URL: pg.urlFor('core_app_login', 'peaket-test'),
         PEAKET_PARTNER_DATABASE_URL: pg.urlFor('core_partner_login', 'peaket-test'),
         PEAKET_OPS_DATABASE_URL: pg.urlFor('core_ops_login', 'peaket-test'),
