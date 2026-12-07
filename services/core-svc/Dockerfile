@@ -9,6 +9,7 @@ RUN npm install --global pnpm@12.16.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/config/package.json packages/config/
 COPY packages/contracts/package.json packages/contracts/
+COPY packages/onsale-window/package.json packages/onsale-window/
 COPY packages/platform/package.json packages/platform/
 COPY packages/search-normalize/package.json packages/search-normalize/
 COPY packages/validation/package.json packages/validation/
@@ -16,6 +17,7 @@ COPY services/core-svc/package.json services/core-svc/
 RUN pnpm install --frozen-lockfile --filter @peaket/core-svc... --filter @peaket/config
 COPY packages/config packages/config
 COPY packages/contracts packages/contracts
+COPY packages/onsale-window packages/onsale-window
 COPY packages/platform packages/platform
 COPY packages/search-normalize packages/search-normalize
 COPY packages/validation packages/validation
@@ -25,6 +27,7 @@ RUN pnpm --filter @peaket/platform build \
  && pnpm --filter @peaket/contracts build \
  && pnpm --filter @peaket/validation build \
  && pnpm --filter @peaket/search-normalize build \
+ && pnpm --filter @peaket/onsale-window build \
  && pnpm --filter @peaket/core-svc build \
  && pnpm --filter @peaket/core-svc deploy --prod --legacy /out \
  && node tools/ci/verify-native-binding.mjs /out --expect \

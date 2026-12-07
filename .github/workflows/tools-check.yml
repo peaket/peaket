@@ -21,84 +21,120 @@ jobs:
         with:
           node-version-file: .nvmrc
       # 실제 워크플로를 YAML로 읽는 시험(D-T32·D-T40·BSL-050)이 뿌리 개발 의존성 yaml을 쓴다. 설치는 잠금 파일대로만 한다(§4.4)
-      # pnpm은 package.json의 packageManager 판으로 받는다(ci-node.yml과 같다)
+      # pnpm은 package.json의 packageManager 판으로 받는다(ci-node.yml과 같다).
+      # 설치 뒤 단계는 모두 앞 단계 실패와 상관없이 돈다(설치가 성공했으면): 첫 실패가 뒤 실패를 가리지 않게 한다(CIFIX-mq-2026-12-07 N, ci-node.yml node 잡과 같은 꼴)
       - run: |
           pm=$(node -p "require('./package.json').packageManager")
           case "$pm" in pnpm@[0-9]*) ;; *) echo "::error::packageManager가 pnpm@<판>이 아니다: $pm"; exit 1 ;; esac
           npm install --global "$pm"
       - run: pnpm install --frozen-lockfile
+        id: install
       - run: node --test "tools/ci/*.test.mjs"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # 데이터 계층 기준·생성 파일 대조(F-09-3, HOT-430): 원천 deploy/data/peaket-data.yaml과
       # 생성 파일 아홉이 다르거나 정본 값(noeviction·ACL·MSK IAM·PgBouncer TLS·연결 예산)을 어기면 실패
       - run: node tools/ci/data-platform.mjs check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # 경보 규칙 검사(F-01-7 OPS-130, V-T16·V-T20 ①~③·V-T54 ①②): 주석·이용자 식별값·간격·히스토그램 칸·
       # Alertmanager 묶음 값을 실제 저장소에서 본다. A2 뒤 실제 alertmanager.yaml이 있어 0으로 끝난다.
       - run: node tools/ci/alert-check.mjs
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # 로컬 클러스터 도구의 클러스터 없는 시험(도구 받기·Strimzi 설치 파일 고치기·공용 차트 렌더·데모 시드, docs/devops.md §3.1 tools-check 행).
       # 배포 구간까지 ci-kind를 미루면서 ci-kind.yml에서 옮겼다(소유자 결정 2026-11-21, ADR-0331 결정 9). 데모 시드 시험(DS-05·06·12)이
       # services/identity-svc/scripts/seed-demo.mjs를 띄우고 그 스크립트가 identity-svc dist를 읽으므로 의존 패키지와 함께 먼저 빌드한다
       - run: pnpm exec turbo run build --filter=@peaket/identity-svc...
+        id: build-identity
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       - run: node --test "tools/local/*.test.mjs"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.build-identity.outcome == 'success' }}
       # 게이트웨이 다섯의 정의 정적 시험(docs/infra.md §4.1 'Envoy 게이트웨이의 첫 구현', BUILD_ORDER HOT-400)
       - run: node --test "deploy/gateways/test/*.test.mjs"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # 게이트웨이 라우트 생성 대조(D-T42 ①②, docs/infra.md §4.1 '생성 대조', BUILD_ORDER HOT-410): openapi·라우트 원천으로 다시 만든 결과가 생성 파일과 다르면 실패.
       # gitops-check(docs/devops.md §3, BAS-150)가 생기기 전에는 이 잡이 돈다
       - run: node tools/ci/gateway-routes.mjs --check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # 메시 포트별 허용 정책의 정적 시험(D-T36 ①~⑦ 정적, ADR-0285, BUILD_ORDER HOT-420): 생성 정책·NetworkPolicy를 정본 표와 견주고 STRICT·최소 TLS 1.3·cacerts를 본다
       - run: node --test "deploy/platform/mesh/test/*.test.mjs"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # 메시 정책 생성 대조(D-T36, ADR-0285 결정 2): 원천 deploy/platform/mesh/port-allow.yaml·게이트웨이 라우트·proto로 다시 만든 결과가 생성 파일과 다르거나
       # 원천과 라우트·proto·배포 값이 어긋나면 실패. gitops-check(docs/devops.md §3, BAS-150)가 생기기 전에는 이 잡이 돈다
       - run: node tools/ci/mesh-policies.mjs --check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # 대시보드 생성 대조(V-T47 ①~③, ADR-0356 결정 1): docs/architecture.md §3.1 표·CODEOWNERS로 다시 만든 결과가 커밋된 파일과 다르거나 빠지거나 남으면 실패
       - run: node tools/local/dashboards.mjs --check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # 관측 설정 정적 검사(V-T47 ④⑤, ADR-0356 결정 2·3): Grafana 조직·데이터 소스 배치·공급자, Mimir 보존, 원격 쓰기 거름, 5분 집계 규칙
       - run: node tools/ci/observability-config.mjs --check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # 수집기 2단 설정 생성 대조·정적 검사(V-T49 ①②, docs/observability.md §1 '설정 원천과 로컬 확인', F-01-3): openapi의 드문 경로 표시·§1 크기 값·
       # 2차 마스킹 꼴 원천(packages/platform/src/pii-patterns.json)으로 다시 만든 generated/가 커밋된 파일과 다르거나, 운영 판 셋이 §1의 규칙을 깨면 실패
       - run: node tools/ci/collector-config.mjs --check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       - run: node tools/ci/access-log-config.mjs
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # 접속기록 보존 만료 파기·관리 계정 2년 복사 정적 검사(OPS-330, F-02-4): 3개월·2년·7일·40일·P3M7D,
       # 파기 사용자 al_purger 권한, 복원 다시 적용, 감사 접수 종류, 경보·지표가 정본과 어긋나면 실패
       - run: node tools/ci/access-log-retention.mjs --check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # 진단 증거 보존 규칙 정적 검사(D-T52 ①, 기능 F-01-1): 수명 주기 원천 infra/modules/evidence-bucket/lifecycle.json이 docs/observability.md §9 '진단 증거' 행과 다르면 실패
       - run: node tools/ci/evidence-retention.mjs --check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # 관측 저장소·exporter·신호 연결 설정 정적 검사(V-T50 ①②⑥, 기능 F-01-4): Mimir·Loki·Tempo 복제·보존·한도·라벨·쓰기 큐·원격 쓰기, 로컬 판 겹치기, exporter 인자, Grafana 연결
       - run: node tools/ci/observability-stores.mjs --check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # 배포 단위 값의 정적 시험(queue-svc·purchase-svc 포트·시작 명령·비밀은 secretEnvFrom·입장 토큰 발급자 셋이 같음, BUILD_ORDER PRF-050·PRF-137, 묶음 BAT-057, ADR-0288 결정 8)
       - run: node --test "deploy/workloads/test/*.test.mjs"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # Kyverno CEL 정책의 정적 시험과 생성 대조(docs/devops.md §4.3, D-T11·D-T18 ②·D-T33, BUILD_ORDER BAS-150·BAT-085, ADR-0318).
       # 시험 파일은 시험 담당이 더한다. 있으면 돌리고, 생성기는 늘 원천과 견준다
       - run: |
           set -euo pipefail
           if ls deploy/policies/test/*.test.mjs >/dev/null 2>&1; then node --test "deploy/policies/test/*.test.mjs"; else echo "deploy/policies/test 시험 파일이 아직 없다(시험 담당 몫)"; fi
           if [ -f tools/ci/kyverno-policies.mjs ]; then node tools/ci/kyverno-policies.mjs --check; else echo "Kyverno 정책 생성기가 아직 없다(이 워크플로 분리 커밋)"; fi
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # 엣지 저장소 맞추기 도구(ADR-0223 결정 10)
       - run: node --test "tools/edge/*.test.mjs"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # 결제사 스모크 도구(BUILD_ORDER HOT-145. 실제 결제사를 부르지 않는다)
       - run: node --test "tools/pg-smoke/*.test.mjs"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # 성능 장부 도구: 명령줄 시험(점검 판정·지연 대조·증거 수준·야간 비교 D-T40)과 자체 시험(docs/perf-ledger.md)
       - run: node --test "tools/perf-ledger/*.test.mjs"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       - run: python3 -I -X utf8 tools/perf-ledger/collect.py --selftest
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # 직접 운영 시간 기록 검사(V-T48 ①, 기능 F-01-1): docs/perf-ledger/ops-hours.csv의 줄이 docs/perf-ledger.md §11.5의 열·값 범위를 따르는지
       - run: python3 -I -X utf8 tools/perf-ledger/ops_hours.py check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # 감사 공개 검증 도구 시험(ADR-0348 결정 7, BUILD_ORDER BAT-360 OPS-280): 시험이 python3(3.11 이상)·시스템 openssl로 도구를 띄운다(ubuntu-24.04에 둘 다 있다)
       - run: node --test "tools/audit-verify/*.test.mjs"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       - run: node tools/ci/check-workflows.mjs
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       - run: node tools/ci/check-codeowners.mjs
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # v1 릴리스 범위(ADR-0386, REL-010): 분류 표·manifest·BUILD_ORDER가 같은 기능을 같은 분류로 적는지 본다.
       - run: node tools/ci/release-scope.mjs --check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       - run: node tools/ci/check-workspace-protocol.mjs
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # 신뢰 정책 예외는 이름@정확한 판만, devops §4.4 예외 표에 적은 것만(ADR-0191)
       - run: node tools/ci/check-trust-exceptions.mjs
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # Kafka 클라이언트 필수 설정 정적 검사(D-T45, ADR-0142 결정 3)
       - run: node tools/ci/check-kafka-settings.mjs
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # 시험 파일의 Docker 호출마다 시간 제한(timeout 300_000ms 이하 정수)이 있는지 본다(ADR-0283 결정 4)
       - run: node tools/ci/check-docker-timeouts.mjs
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # 설정이 기대는 최소 판(V-T39 ③, ADR-0356 결정 5): 판은 docs/devops.md §4.4 줄에서 읽는다. 잠금 파일의 @sentry SDK가 낮거나 서로 다르면 실패
       - run: node tools/ci/min-versions.mjs
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # 플랫폼 보안 설정 정적 검사(기능 F-09-4, D-T30·D-T34·D-T37·SR-T11 ②·ASVS 3.4.1·3.4.3·3.4.4·3.4.6·13.3.4):
       # KMS·MSK IAM·엣지 계획 JSON, HCL 리소스 이름, iac-check의 세 모듈 validate 연결을 본다
       - run: node tools/ci/platform-security.mjs all
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
 
   # SLO 기록 규칙·번 레이트 경보의 합성 시계열 시험(V-T51 ①~⑧·V-T9·V-T20 ④, 기능 F-01-5). promtool은 deploy/local/observability.yaml의 고정 이미지를
   # Docker로 띄운다(tools/ci/prom-rules.mjs). 참조 구현으로 약 8분이라(28일 묶음 약 3분, 계획 docs/review/plans/F-01-5.md '시험 결과' 7)
@@ -119,5 +155,8 @@ jobs:
           case "$pm" in pnpm@[0-9]*) ;; *) echo "::error::packageManager가 pnpm@<판>이 아니다: $pm"; exit 1 ;; esac
           npm install --global "$pm"
       - run: pnpm install --frozen-lockfile
+        id: install
       - run: node tools/ci/prom-rules.mjs check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       - run: node --test "deploy/platform/observability/test/*.test.mjs"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}

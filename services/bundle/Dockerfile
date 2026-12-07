@@ -14,6 +14,7 @@ RUN npm install --global pnpm@12.16.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/config/package.json packages/config/
 COPY packages/contracts/package.json packages/contracts/
+COPY packages/onsale-window/package.json packages/onsale-window/
 COPY packages/platform/package.json packages/platform/
 COPY packages/shuffle/package.json packages/shuffle/
 COPY packages/validation/package.json packages/validation/
@@ -26,6 +27,7 @@ COPY services/bundle/package.json services/bundle/
 RUN pnpm install --frozen-lockfile --filter @peaket/bundle... --filter @peaket/config
 COPY packages/config packages/config
 COPY packages/contracts packages/contracts
+COPY packages/onsale-window packages/onsale-window
 COPY packages/platform packages/platform
 COPY packages/shuffle packages/shuffle
 COPY packages/validation packages/validation
@@ -40,6 +42,7 @@ RUN pnpm --filter @peaket/platform build \
  && pnpm --filter @peaket/contracts build \
  && pnpm --filter @peaket/validation build \
  && pnpm --filter @peaket/shuffle build \
+ && pnpm --filter @peaket/onsale-window build \
  && pnpm --filter @peaket/queue-svc build \
  && pnpm --filter @peaket/admission-ctrl build \
  && pnpm --filter @peaket/purchase-svc build \

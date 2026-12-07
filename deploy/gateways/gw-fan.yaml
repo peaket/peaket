@@ -69,14 +69,15 @@ spec:
       mutations:
         - remove: x-peaket-browser-traceparent
         # 화면 텔레메트리 앱 머리 보존(F-01-12, ADR-0439 결정 4, docs/infra.md §4.1): 바깥 값을 지우고,
-        # x-peaket-app을 x-peaket-origin-app으로 옮긴 뒤 x-peaket-app을 지운다. 공통 Lua가 원본 확인 뒤 승격한다
-        - remove:
-            - x-peaket-origin-app
-        - set:
-            - name: x-peaket-origin-app
+        # x-peaket-app을 x-peaket-origin-app으로 옮긴 뒤 x-peaket-app을 지운다. 공통 Lua가 원본 확인 뒤 승격한다.
+        # 꼴은 Envoy Gateway v1.10.0 CRD HTTPHeaderMutation이다: 항목마다 키 하나(remove는 글 하나), 옮기기는 write(action: Set)
+        - remove: x-peaket-origin-app
+        - write:
+            action: Set
+            header:
+              name: x-peaket-origin-app
               value: "%REQ(x-peaket-app)%"
-        - remove:
-            - x-peaket-app
+        - remove: x-peaket-app
       set:
         - name: x-peaket-browser-traceparent
           value: "%REQ(traceparent)%"

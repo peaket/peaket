@@ -567,6 +567,8 @@ spec:
               - authorization
               - x-peaket-origin-verify
               - x-peaket-origin-app
+              # 브라우저 추적 문맥은 같은 출처 앱 서버만 받는다. 수집기는 추적을 다루지 않는다(docs/observability.md §6, ADR-0439 결정 1)
+              - x-peaket-browser-traceparent
       backendRefs:
         - group: ""
           kind: Service

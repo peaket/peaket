@@ -212,6 +212,14 @@ jobs:
         if: ${{ !cancelled() && steps.turbo.outcome == 'success' }}
         env:
           PEAKET_TEST_REPORT: test-report-int.json
+      # 대기 중 신뢰 재평가 작업자(F-04-21)를 실제 Kafka·Valkey·ClickHouse로 본다: R1·R2 후보와 trust.behavior_raw 적재.
+      # test:integration이 있는 작업 공간은 모두 이 잡에서 돈다(F-06-2 리뷰 RV-05). 의존 패키지 dist를 먼저 빌드한다
+      - run: pnpm exec turbo run build --filter=@peaket/trust-reassess^...
+        if: ${{ !cancelled() && steps.turbo.outcome == 'success' }}
+      - run: pnpm --filter @peaket/trust-reassess test:integration
+        if: ${{ !cancelled() && steps.turbo.outcome == 'success' }}
+        env:
+          PEAKET_TEST_REPORT: test-report-int.json
       # ticket-svc의 발권·스캐너 기기 원장을 실제 PostgreSQL 18로 본다(F-06-2 리뷰 RV-05, 위와 같은 까닭). 의존 패키지 dist를 먼저 빌드한다
       - run: pnpm exec turbo run build --filter=@peaket/ticket-svc^...
         if: ${{ !cancelled() && steps.turbo.outcome == 'success' }}

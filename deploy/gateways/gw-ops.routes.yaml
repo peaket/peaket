@@ -674,6 +674,22 @@ spec:
             type: RegularExpression
             value: /v1/ops/events/[^/]+/readiness
           method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/events/[^/]+/reports
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/events/[^/]+/reports
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/events/[^/]+/reports/[^/]+
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/events/[^/]+/reports/[^/]+
+          method: OPTIONS
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -715,22 +731,6 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/ops/artists/[^/]+/aliases
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/events/[^/]+/reports
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/events/[^/]+/reports
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/events/[^/]+/reports/[^/]+
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/events/[^/]+/reports/[^/]+
           method: OPTIONS
         - path:
             type: RegularExpression

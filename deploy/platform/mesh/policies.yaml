@@ -1287,6 +1287,38 @@ spec:
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:
+  name: telemetry-ingest-ports
+  namespace: observability
+  labels:
+    peaket.io/generated-by: mesh-policies
+    peaket.io/workload: telemetry-ingest
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: telemetry-ingest
+      app.kubernetes.io/component: service
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/envoy-gateway-system/sa/envoy-envoy-gateway-system-gw-fan-2f99f311
+      to:
+        - operation:
+            ports:
+              - "8080"
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/observability/sa/prometheus
+      to:
+        - operation:
+            ports:
+              - "9464"
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
   name: ticket-svc-ports
   namespace: ticket
   labels:
@@ -1489,6 +1521,14 @@ spec:
         - operation:
             paths:
               - /peaket.ticket.v1.TicketService/ListHeldTickets
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/core-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.ticket.v1.TicketService/ListWalletReminderCandidates
     - from:
         - source:
             principals:

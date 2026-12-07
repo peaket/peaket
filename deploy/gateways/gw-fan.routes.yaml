@@ -1578,6 +1578,7 @@ spec:
               - authorization
               - x-peaket-origin-verify
               - x-peaket-origin-app
+              - x-peaket-browser-traceparent
         - type: ResponseHeaderModifier
           responseHeaderModifier:
             set:

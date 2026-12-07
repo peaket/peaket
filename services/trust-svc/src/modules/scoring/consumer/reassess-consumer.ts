@@ -4,10 +4,19 @@
 import { avroSchemas, localSchemaIds } from '@peaket/contracts/avro';
 import { TrustCandidate as TrustCandidateSchema } from '@peaket/contracts/asyncapi';
 import type { BatchSink, ClosedBatch, ConsumedMessage, KafkaAuth, Registry } from '@peaket/platform';
-import { UnknownSchemaError, createAvroReader, runBatchWorker, schemaRegistrySource, type BatchWorkerRun, type DecodeOutcome, type SchemaSource } from '@peaket/platform/stream-worker';
+import { UnknownSchemaError, schemaRegistrySource } from '@peaket/platform/avro';
+import type { BatchWorkerRun, DecodeOutcome, SchemaSource } from '@peaket/platform/stream-worker';
 import type { ConsumeTrustCandidate } from '../application/consume-trust-candidate.js';
 import { isCandidateRecord, isReassessPattern } from '../domain/reassess.js';
 import type { TrustCandidate } from '../domain/reassess-ports.js';
+
+// Kafka 클라이언트(네이티브 모듈)를 싣는 진입점은 정적으로 가져오지 않는다: 싣지 못해도 trust-svc는 시작하고
+// 소비만 꺼진다(ADR-0249 결정 4, ADR-0334 결정 2). 싣지 못했으면 startTrustCandidateConsumer가 던지고 main이 경고 한 줄로 끈다
+let streamWorkerLoadError: unknown;
+const streamWorker = await import('@peaket/platform/stream-worker').catch((err: unknown) => {
+  streamWorkerLoadError = err;
+  return undefined;
+});
 
 export const TRUST_CANDIDATES_TOPIC = 'telemetry.trust-candidates';
 export const TRUST_CANDIDATE_RECORD = 'peaket.telemetry.TrustCandidate';
@@ -108,7 +117,10 @@ export function trustCandidateSchemaSource(env: string, registryUrl?: string): S
   };
 }
 
+/** Kafka 클라이언트 모듈을 싣지 못했으면 던진다(부르는 쪽이 소비를 끈다) */
 export function startTrustCandidateConsumer(o: TrustCandidateConsumerOptions): BatchWorkerRun {
+  if (!streamWorker) throw new Error('Kafka 클라이언트 모듈을 싣지 못해 재평가 후보 소비를 켤 수 없다', { cause: streamWorkerLoadError });
+  const { createAvroReader, runBatchWorker } = streamWorker;
   const reader = createAvroReader({ source: o.schemas, readerSchemas: o.readerSchemas });
   const decode = async (m: ConsumedMessage): Promise<DecodeOutcome> => {
     const out = await reader.decode(m.topic, m.value ?? new Uint8Array());

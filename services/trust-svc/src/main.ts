@@ -216,17 +216,25 @@ if (telemetryKafka.enabled && queueGrpcUrl) {
     logger: service.logger,
   });
   const pod = (env.PEAKET_POD ?? env.HOSTNAME ?? 'local').slice(0, 64);
-  reassessConsumer = startTrustCandidateConsumer({
-    env: serviceEnv,
-    pod,
-    brokers: telemetryKafka.brokers,
-    ...(telemetryKafka.auth ? { auth: telemetryKafka.auth } : {}),
-    schemas: trustCandidateSchemaSource(serviceEnv, env.PEAKET_SCHEMA_REGISTRY_URL),
-    readerSchemas: [avroSchemas['peaket.telemetry.TrustCandidate']],
-    handler: consume,
-    registry: service.metrics.registry,
-    logger: service.logger,
-  });
+  const schemas = trustCandidateSchemaSource(serviceEnv, env.PEAKET_SCHEMA_REGISTRY_URL);
+  try {
+    reassessConsumer = startTrustCandidateConsumer({
+      env: serviceEnv,
+      pod,
+      brokers: telemetryKafka.brokers,
+      ...(telemetryKafka.auth ? { auth: telemetryKafka.auth } : {}),
+      schemas,
+      readerSchemas: [avroSchemas['peaket.telemetry.TrustCandidate']],
+      handler: consume,
+      registry: service.metrics.registry,
+      logger: service.logger,
+    });
+  } catch (err) {
+    // Kafka 클라이언트(네이티브 모듈)를 싣지 못하면 소비만 끄고 시작은 막지 않는다(위 텔레메트리와 같은 꼴, ADR-0249 결정 4)
+    queueIsolation.close();
+    queueIsolation = undefined;
+    service.logger.warn({ dep: 'kafka', kind: 'trust-svc-reassess', err }, 'Kafka 클라이언트를 싣지 못해 재평가 후보 소비를 켜지 않았다');
+  }
 } else if (telemetryKafka.enabled) {
   service.logger.warn({ dep: 'queue-svc' }, 'PEAKET_QUEUE_GRPC_URL이 없어 재평가 후보 소비를 켜지 않는다(local·ci·demo)');
 }
