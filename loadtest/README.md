@@ -98,8 +98,8 @@ node loadtest/run.mjs v1 gameday-recovery --window 3d --judge .cache/peaket-f081
 
 ```bash
 node loadtest/run.mjs v1 obs-compare --window 3g
-node loadtest/run.mjs v1 obs-compare --window 3g --k8 <F-08-6 보고서.md> --k9 <K9 요약.json> --metrics <OPS-510 입력.json> --ops-hours docs/perf-ledger/ops-hours.csv --fx 1400 --out .cache/peaket-f0814/3g
-node loadtest/run.mjs v1 obs-compare --window 3g --judge <K8/K9/비용 입력.json> --out .cache/peaket-f0814/judge.json
+node loadtest/run.mjs v1 obs-compare --window 3g --k8 <F-08-6-보고서.md> --k9 <K9-요약.json> --metrics <OPS-510-입력.json> --ops-hours docs/perf-ledger/ops-hours.csv --fx 1400 --out .cache/peaket-f0814/3g
+node loadtest/run.mjs v1 obs-compare --window 3g --judge <K8-K9-비용-입력.json> --out .cache/peaket-f0814/judge.json
 ```
 
 - K8은 T0·T1·T1p·T2·T3에서 탐지·전파를 계산합니다. G-07만 T1이 없으면 T1p를 쓰고 `usedT1p`로 표시합니다.

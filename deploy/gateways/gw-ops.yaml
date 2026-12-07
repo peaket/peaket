@@ -59,6 +59,7 @@ spec:
         - tracestate
         - baggage
         - x-peaket-app
+        - x-peaket-origin-app
         - x-peaket-browser-traceparent
         - x-user-id
         - x-session-id

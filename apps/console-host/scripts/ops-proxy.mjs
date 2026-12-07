@@ -50,7 +50,6 @@ const CORE_PREFIX = [
   '/v1/ops/artists',
   '/v1/ops/places',
   '/v1/ops/productions',
-  '/v1/ops/events/{eventId}/reports',
   '/v1/ops/events/{eventId}/scale-changes',
   '/v1/ops/reviews',
   '/v1/ops/sale-reviews',

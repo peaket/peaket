@@ -908,6 +908,9 @@ spec:
                 value: web
               - name: x-forwarded-for
                 value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+            # 게이트웨이가 옮긴 앱 머리(x-peaket-origin-app)는 텔레메트리 입구만 읽는다. 바깥 값이 든 채 백엔드로 넘기지 않는다(docs/infra.md §4.1)
+            remove:
+              - x-peaket-origin-app
       backendRefs:
         - group: ""
           kind: Service
@@ -1156,6 +1159,7 @@ spec:
                 value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
             remove:
               - x-peaket-browser-traceparent
+              - x-peaket-origin-app
       backendRefs:
         - group: ""
           kind: Service

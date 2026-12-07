@@ -38,6 +38,7 @@ spec:
                 value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
             remove:
               - x-peaket-browser-traceparent
+              - x-peaket-origin-app
       backendRefs:
         - group: ""
           kind: Service
@@ -70,6 +71,7 @@ spec:
                 value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
             remove:
               - x-peaket-browser-traceparent
+              - x-peaket-origin-app
       backendRefs:
         - group: ""
           kind: Service
@@ -111,6 +113,7 @@ spec:
                 value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
             remove:
               - x-peaket-browser-traceparent
+              - x-peaket-origin-app
       backendRefs:
         - group: ""
           kind: Service
@@ -148,6 +151,7 @@ spec:
                 value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
             remove:
               - x-peaket-browser-traceparent
+              - x-peaket-origin-app
       backendRefs:
         - group: ""
           kind: Service
@@ -241,6 +245,7 @@ spec:
                 value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
             remove:
               - x-peaket-browser-traceparent
+              - x-peaket-origin-app
       backendRefs:
         - group: ""
           kind: Service
@@ -296,6 +301,7 @@ spec:
                 value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
             remove:
               - x-peaket-browser-traceparent
+              - x-peaket-origin-app
       backendRefs:
         - group: ""
           kind: Service
@@ -400,6 +406,7 @@ spec:
                 value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
             remove:
               - x-peaket-browser-traceparent
+              - x-peaket-origin-app
       backendRefs:
         - group: ""
           kind: Service
@@ -441,6 +448,7 @@ spec:
                 value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
             remove:
               - x-peaket-browser-traceparent
+              - x-peaket-origin-app
       backendRefs:
         - group: ""
           kind: Service
@@ -471,6 +479,7 @@ spec:
                 value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
             remove:
               - x-peaket-browser-traceparent
+              - x-peaket-origin-app
       backendRefs:
         - group: ""
           kind: Service
@@ -491,6 +500,7 @@ spec:
                 value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
             remove:
               - x-peaket-browser-traceparent
+              - x-peaket-origin-app
       backendRefs:
         - group: ""
           kind: Service
@@ -516,6 +526,7 @@ spec:
                 value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
             remove:
               - x-peaket-browser-traceparent
+              - x-peaket-origin-app
       backendRefs:
         - group: ""
           kind: Service
