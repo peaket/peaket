@@ -152,3 +152,82 @@ test('F-06-3 S3 ⑩ 생성 getOpsSettlementApprovalBrief와 operations.ts GET �
   assert.ok(generatedModel.length > 0);
   for (const key of EIGHT) assert.ok(generatedModel.includes(key), key);
 });
+
+// ── 합치기 게이트 지적 MQ-04~06(2026-12-07): F-06-4 예매 제한 흐름과 같은 화면에 다시 넣을 때 빠지기 쉬운 연결 ──
+// 감독이 충돌을 풀며 ConnectedPage의 s3 연결을 뺐을 때 ①~⑩은 이 셋이 빠진 것을 잡지 못했다.
+// 함수·변수 이름에 기대지 않는다: 처리기는 `const 이름 = async`·`useCallback(async`로 자르고, 브리프를 읽는 처리기는
+// 생성 호출 getOpsSettlementApprovalBrief를 부르는 것과 그것을 다시 부르는 것으로 찾는다.
+
+/** ConnectedPage 몸 안 처리기(`  const 이름 = async` 또는 `useCallback(async`)의 이름과 몸. 몸은 다음 `  const`까지다. */
+const handlersOf = (src) =>
+  [...src.matchAll(/\n {2}const (\w+) = (?:useCallback\()?async\b/g)].map((m) => {
+    const end = src.indexOf('\n  const ', m.index + 1);
+    return { name: m[1], at: m.index, body: src.slice(m.index, end < 0 ? src.length : end) };
+  });
+/** 정산 조정 브리프를 (직접 또는 다른 처리기를 거쳐) 읽는 처리기 이름 */
+const briefReadersOf = (src) => {
+  const handlers = handlersOf(src);
+  const readers = new Set(handlers.filter((h) => h.body.includes('getOpsSettlementApprovalBrief(')).map((h) => h.name));
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const h of handlers) {
+      if (readers.has(h.name)) continue;
+      if ([...readers].some((r) => new RegExp(`\\b${r}\\(`).test(h.body))) {
+        readers.add(h.name);
+        changed = true;
+      }
+    }
+  }
+  return readers;
+};
+/** 브리프의 정산서 ID와 승인 업무의 대상(targetRef)을 맞대는 식 */
+const BIND = /brief\??\.statementId\s*[!=]==?\s*view\??\.targetRef|view\??\.targetRef\s*[!=]==?\s*brief\??\.statementId/;
+
+test('F-06-3 S3 ⑪ 목록 화면은 cs_lead에게만 정산 조정 요청 양식을 그린다(MQ-04)', () => {
+  // 계획 §5.2: ConnectedPage가 목록 화면(approvalId 없음)에서 로그인 역할이 cs_lead일 때만 그린다.
+  // 정본 settlement §9 cs_lead 줄: 이의 없는 수기 조정은 승인 업무(SCR-046)에서 정산서 ID로 요청한다.
+  assert.match(connected, /import \{[^}]*\bSettlementAdjustmentForm\b[^}]*\} from '\.\/SettlementAdjustmentForm'/);
+  const tags = [...connected.matchAll(/<SettlementAdjustmentForm\b/g)];
+  assert.equal(tags.length, 1, '요청 양식은 한 곳에만 그린다');
+  // 목록 갈래: 상세(view)의 다른 갈래 `) : (`부터 </main>까지. 상세 화면에는 양식을 그리지 않는다
+  const listAt = connected.indexOf('items.map(');
+  assert.ok(listAt > 0, '목록 화면이 없다');
+  const branchAt = connected.lastIndexOf(') : (', listAt);
+  const list = connected.slice(branchAt, connected.indexOf('</main>', listAt));
+  const at = list.indexOf('<SettlementAdjustmentForm');
+  assert.ok(branchAt > 0 && at >= 0, '요청 양식이 목록 화면 갈래에 없다');
+  // 양식 바로 앞 조건이 cs_lead 역할을 본다(식에 직접 쓰거나, 그 식을 담은 변수를 쓴다)
+  const gate = list.slice(Math.max(0, at - 200), at).match(/\{\s*([^{}]+?)\s*(?:\?|&&)\s*\(?\s*$/);
+  assert.ok(gate, '요청 양식을 역할 조건 없이 그린다');
+  const expr = gate[1];
+  const viaVar = /^\w+$/.test(expr) && new RegExp(`const ${expr}\\s*=[^;]*'cs_lead'`).test(connected);
+  assert.ok(/'cs_lead'/.test(expr) || viaVar, `요청 양식 조건(${expr})이 cs_lead 역할을 보지 않는다`);
+});
+
+test('F-06-3 S3 ⑫ 정산 조정 승인은 브리프의 정산서 ID가 승인 업무 targetRef와 같을 때만 열린다(MQ-05, IR-02)', () => {
+  // 계획 §5.3·IR-02: 다른 정산서의 금액을 보며 승인하지 않는다. 승인 처리기와 승인 단추(또는 그 단추에 넘기는 값) 모두 맞댄다.
+  const bindVars = [...connected.matchAll(new RegExp(`const (\\w+) =[^;]*?(?:${BIND.source})`, 'g'))].map((m) => m[1]);
+  const binds = (text) => BIND.test(text) || bindVars.some((v) => new RegExp(`\\b${v}\\b`).test(text));
+  const callAt = connected.indexOf('createOpsApprovalRequestApproval(');
+  assert.ok(callAt > 0, '승인 생성 호출이 없다');
+  const approveHandler = handlersOf(connected).filter((h) => h.at < callAt).at(-1);
+  assert.ok(approveHandler, '승인 호출을 담은 처리기가 없다');
+  assert.ok(binds(connected.slice(approveHandler.at, callAt)), '승인 처리기가 보내기 전에 브리프 정산서 ID와 targetRef를 맞대지 않는다');
+  const attrs = [...connected.matchAll(/\b\w+=\{([^{}]*)\}/g)].map((m) => m[1]);
+  assert.ok(attrs.some(binds), '승인 단추를 브리프 정산서 ID·targetRef 일치로 잠그지 않는다');
+});
+
+test('F-06-3 S3 ⑬ 정산 조정 승인·반려가 끝나면 브리프를 다시 읽는다(MQ-06)', () => {
+  // 계획 §1 '승인 상세'·§2-3: 승인·반려 뒤 상태·금액을 다시 읽는다. 성공 갈래(catch 앞)에서 브리프를 읽는 처리기를 부른다.
+  const readers = briefReadersOf(connected);
+  assert.ok(readers.size > 0, '정산 조정 브리프를 읽는 처리기가 없다');
+  for (const call of ['createOpsApprovalRequestApproval(', 'createOpsApprovalRequestRejection(']) {
+    const at = connected.indexOf(call);
+    assert.ok(at > 0, `${call} 호출이 없다`);
+    const success = connected.slice(at, connected.indexOf('} catch', at));
+    assert.ok(
+      [...readers].some((r) => new RegExp(`\\b${r}\\(`).test(success)),
+      `${call} 성공 뒤 브리프를 다시 읽지 않는다(읽는 처리기: ${[...readers].join(', ')})`,
+    );
+  }
+});
