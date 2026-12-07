@@ -996,6 +996,7 @@
 | R-947 | CodeQL이 데모 무대의 Solapi 웹훅 비밀 SHA-1을 높은 등급으로 막았고(정본은 코드에 SHA-1이 없다고 적음), mock API 반사 XSS 예외가 12-12에 만료되며, ticket-svc 릴레이 통합 시험이 sent_at 쓰기 전에 읽어 흔들렸다 | tools/local(demo-objects·e2e 알림 무대·Solapi 흉내·README), docs/runbooks/F-06-6, apps/web/scripts/mock-api.mjs, tools/ci/scan-exceptions.json, tools/web-checks/console-commands/stage.mjs, ticket-svc f0511-relay 시험 | 비밀 파일이 hex를 받아 SHA-1 계산을 없애고, 응답 형식을 상수로 못 박아 예외를 지우고, 시험은 sent_at을 기다림(CIFIXQL ①~⑥) | 통과 |
 | R-948 | CIFIX-ql 시험이 넣은 가짜 SHA1 꼴 웹훅 키 hex가 이력 gitleaks 검사에서 generic-api-key로 막혔다 | tools/ci/gitleaks.toml, tools/ci/scan-tools.test.mjs | 이력 값이라 '시험 코드의 가짜 값' 블록(시험 경로·AND)에 값 꼴 그대로 더하고 CIFIXGL ①이 그 값·시험 경로에서만 풀리는지 지킴 | 통과 |
 | R-949 | ticket-svc transfer-f052 경합 시험 둘이 결과 분포(두 갈래 모두)와 정본상 정상 과부하 거절 없음에 기대 CI에서 흔들렸다 | services/ticket-svc/test-int/transfer-f052.int.test.ts | 행 잠금 장벽으로 두 갈래를 결정적으로 지나는 시험을 두고, 경합 시험은 표마다 불변식만 보며 server-busy 거절은 같은 ID 재호출로 다룸(F052RACE ①~④) | 통과 |
+| R-950 | 단계 OPS-300·OPS-190이 열려 있는데 맡던 F- 행이 모두 완료라 남은 몫(차트·kind 리더 교체, ADR-0418 결정 7 확인)을 맡을 행이 없었다 | docs/BUILD_ORDER.md, docs/release/v1-scope.md·json, tools/ci/release-scope.mjs·시험 | 기능 행 F-02-8·F-04-22를 더하고 단계 꼬리·F-09-8 비고가 새 행을 가리키게 하며 RR2 ①~⑤가 개수·자리·몫 겹침 없음을 지킴 | 통과 |
 
 ## 4. 숫자 일치표
 
