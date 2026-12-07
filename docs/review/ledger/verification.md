@@ -5,8 +5,8 @@
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | A | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| B | 113 | 4 | 12 | 1 | 2 | 1 | 0 | 0 | 31 | 164 |
-| 합계 | 116 | 4 | 12 | 1 | 2 | 1 | 0 | 0 | 31 | 167 |
+| B | 117 | 5 | 12 | 1 | 2 | 1 | 0 | 0 | 31 | 169 |
+| 합계 | 120 | 5 | 12 | 1 | 2 | 1 | 0 | 0 | 31 | 172 |
 
 ## docs/verification.md
 
@@ -55,7 +55,7 @@
 | V-T52 | ⑩ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ⑩ 보내기 실패·받기 거절·판정 전 버림이 5분 넘게 0보다 크거나 큐가 80%를 넘거나 수집량이 5분 동안 0일 때 울린다 | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
 | V-T52 | ⑪ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ⑪ 실제 저장소가 통과하고, 이름·라벨·주석·임계를 하나 바꾼 사본은 `alert-check`와 정적 시험이 막는다(새 묶음·경보 개수와 새 파일도 본다) | 자동 시험 | B | 시험: tools/ci/alert-rules.test.mjs |
 | V-T52 | ⑫ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ⑫ 5분 지속 뒤에만 서비스별 SEV3이고 한 번 튄 값은 울리지 않으며, 같은 서비스의 0 시계열이 `NO_KEY` 증가를 가리지 않는다. `pay`… | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
-| V-T52 | ⑬ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ⑬ 지연이 300초를 넘고 진행 중인 회차(`admission_target`)가 있을 때만 토픽 라벨 없이 SEV3 하나이고, 날짜 없음은 5분 지속 증가에서만… | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
+| V-T52 | ⑬ | 나머지 경보 규칙(추천 적용 2026-11-24, F-01-10 계획… | ⑬ 지연이 300초를 넘고 진행 중인 회차(`admission_target`)가 있을 때 토픽마다 SEV3 하나이고(경보 라벨 `topic`, 300초 이하… | 자동 시험 | B | 시험: deploy/platform/observability/test/ops-100.test.mjs |
 | V-T54 | ① | 경보 규칙 검사와 Alertmanager 묶기·억제(추천 적용… | ① 실제 저장소는 통과하고 나머지는 모두 막으며, 막은 파일과 경보 이름을 찍는다 | 자동 시험 | B | 시험: tools/ci/alert-check.test.mjs |
 | V-T54 | ② | 경보 규칙 검사와 Alertmanager 묶기·억제(추천 적용… | ② `pod`·`event_id`만 읽는 판은 통과하고 나머지는 막는다 | 자동 시험 | B | 시험: tools/ci/alert-check.test.mjs |
 | V-T54 | ③ | 경보 규칙 검사와 Alertmanager 묶기·억제(추천 적용… | ③ 같은 회차·여정의 둘은 운영 채널에 한 알림(몸 하나에 경보 둘)으로, 다른 회차는 따로, 회차 라벨 없는 둘은 한 알림으로 온다. 묶음 값을 바꾼 설정은… | 자동 시험 | B | 시험: packages/platform/test-int/alertmanager-grouping.int.test.ts |
@@ -66,6 +66,11 @@
 | V-T55 | ② | 로컬 Prometheus 경보 싣기(W2-ALERTS, OPS-460… | ② 다섯 칸이 모두 같다 | 자동 시험 | B | 시험: deploy/platform/observability/test/local-alerts.test.mjs |
 | V-T55 | ③ | 로컬 Prometheus 경보 싣기(W2-ALERTS, OPS-460… | ③ 운영 전용 경보가 없고 `rule_files`가 `/etc/prometheus/rules.yaml` 하나다 | 자동 시험 | B | 시험: deploy/platform/observability/test/local-alerts.test.mjs |
 | V-T55 | ④ | 로컬 Prometheus 경보 싣기(W2-ALERTS, OPS-460… | ④ 검사를 통과하고 조사 수집 경보만 울리며 `pay` `NO_KEY`는 로컬에서 아무 경보도 없다 | 자동 시험 | B | 시험: deploy/platform/observability/test/local-alerts.test.mjs |
+| V-T56 | ① | 화면 텔레메트리 입구·수집기(F-01-12, OPS-070… | ① 세 경로만 POST이고 다른 메서드는 405 `Allow: POST`, 65,537바이트는 413, 쿠키·인증·원본 확인 머리는 수집기에 닿지 않는다. 원본… | 자동 시험 | B | 시험: deploy/gateways/test/telemetry-ingress.test.mjs, tools/ci/gateway-routes.test.mjs |
+| V-T56 | ② | 화면 텔레메트리 입구·수집기(F-01-12, OPS-070… | ② 204·본문 없음, `app`·`route`·`device_class` 라벨이 계약과 같고, 히스토그램·카운터가 표본만큼 증가한다. `sampleRate`는… | 자동 시험 | B | 시험: services/telemetry-ingest/test/rum-ingest.test.ts |
+| V-T56 | ③ | 화면 텔레메트리 입구·수집기(F-01-12, OPS-070… | ③ 415·413·405, 헤더/본문 앱 불일치는 `app_rejected`, 상한 밖 경로는 `_other`, 같은 `eventKey`는… | 자동 시험 | B | 시험: services/telemetry-ingest/test/ingest-reject.test.ts |
+| V-T56 | ④ | 화면 텔레메트리 입구·수집기(F-01-12, OPS-070… | ④ CSP 지시어는 아는 값만 라벨로 쓰고 나머지는 `other`, 오류 봉투는 204와 `path="err"`로 센다. 주소·사용자 식별값은 라벨·로그에 없다 | 자동 시험 | B | 시험: services/telemetry-ingest/test/csp-error-ingest.test.ts |
+| V-T56 | ⑤ | 화면 텔레메트리 입구·수집기(F-01-12, OPS-070… | ⑤로컬 kind에서 `search_results_shown_total{app="web",route="/search"}`가 1 이상이고, 파트너·관제·스캐너 앱… | ID만 | B | 시험: deploy/gateways/test/telemetry-ingress.test.mjs, services/telemetry-ingest/test/csp-error-ingest.test.ts 외 3곳 |
 | V-T25 | ① | K6 사람 오탐의 사람 단위 확인(ADR-0112, 원천은 추천 적용… | ①은 판정하고 manifest `k6_plan`·`k6_eval`에 원천, 자료 이름·판·해시, 출처 표시 문구, 조정용·판정용을 나눈 씨앗값… | 자동 시험 | B | 시험: tools/perf-ledger/human-data.test.mjs |
 | V-T25 | ② | K6 사람 오탐의 사람 단위 확인(ADR-0112, 원천은 추천 적용… | ②은 판정하지 않고 실행을 거부한다(측정 폴더 없음, 종료 코드 1). | 자동 시험 | B | 시험: tools/perf-ledger/human-data.test.mjs |
 | V-T25 | ③ | K6 사람 오탐의 사람 단위 확인(ADR-0112, 원천은 추천 적용… | ③은 판정하지 않고 실행을 거부한다(측정 폴더 없음, 종료 코드 1). | 자동 시험 | B | 시험: tools/perf-ledger/human-data.test.mjs |

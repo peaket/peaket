@@ -45,15 +45,15 @@
 | R-T10 | — | 주최 측 귀책 판정, 할인 판매 표 포함 | 배상액이 실제 결제 금액의 10%이고(33,333원 결제는 원 미만 올림으로 3,334원, 기술 검토 낮음-095), PEAKET이 먼저 송금한 뒤 그 금액의… | 빈칸 | A | — |
 | R-T11 | — | 배상 계좌 입력 | DB·로그에 계좌번호가 없다(끝 4자리만) | 빈칸 | A | — |
 | R-T12 | — | 분쟁 접수 후 영업일 경과 | 3영업일·10영업일 기한 배지와 1영업일 전 알림 | 자동 시험 | A | 시험: services/ops-svc/test/cs-case-deadline-tick.test.ts, services/ops-svc/test/cs-case-deadlines.test.ts |
-| R-T13 | ① | 남용 기준 해당 계정(세부 번호는 추천 적용 2026-12-04… | ① 49장에서는 표시가 없고, 50장째에 남용 표시 건 하나와 확인 대기 승인 업무 하나가 생기며 예매는 그대로다 | 자동 시험 | A | 시험: services/ops-svc/test/abuse-restriction.test.ts, services/ops-svc/test/cs-case-consumer.test.ts 외 2곳 |
-| R-T13 | ② | 남용 기준 해당 계정(세부 번호는 추천 적용 2026-12-04… | ② 두 곳 반영 뒤 Done이고, 입장 확정·주문 생성이 403 `booking-restricted`이며 화면 사본에 소명 기한이 있다 | 자동 시험 | A | 시험: services/ops-svc/test-int/abuse-restriction.int.test.ts, services/ops-svc/test-int/restriction-reason-overlap.int.te… |
-| R-T13 | ③ | 남용 기준 해당 계정(세부 번호는 추천 적용 2026-12-04… | ③ 제한이 없고 건이 해결된다 | 자동 시험 | A | 시험: services/ops-svc/test/abuse-restriction.test.ts |
-| R-T13 | ④ | 남용 기준 해당 계정(세부 번호는 추천 적용 2026-12-04… | ④ 403 | 자동 시험 | A | 시험: services/ops-svc/test/abuse-restriction.test.ts |
-| R-T13 | ⑤ | 남용 기준 해당 계정(세부 번호는 추천 적용 2026-12-04… | ⑤ 두 곳에서 풀린 뒤 Done이고 소명 건이 해결된다 | 자동 시험 | A | 시험: services/ops-svc/test-int/abuse-restriction.int.test.ts, services/ops-svc/test-int/restriction-reason-overlap.int.te… |
+| R-T13 | ① | 남용 기준 해당 계정(세부 번호는 추천 적용 2026-12-04… | ① 49장에서는 표시가 없고, 50장째에 남용 표시 건 하나와 확인 대기 승인 업무 하나가 생기며 예매는 그대로다 | 자동 시험 | A | 시험: apps/console-host/src/pages/cs-inbox/model/abuse-flag.test.mjs, apps/console-host/src/pages/cs-inbox/ui/abuse-flag-w… |
+| R-T13 | ② | 남용 기준 해당 계정(세부 번호는 추천 적용 2026-12-04… | ② 두 곳 반영 뒤 Done이고, 입장 확정·주문 생성이 403 `booking-restricted`이며 화면 사본에 소명 기한이 있다 | 자동 시험 | A | 시험: apps/console-host/src/pages/cs-approvals/model/booking-restriction.test.mjs… |
+| R-T13 | ③ | 남용 기준 해당 계정(세부 번호는 추천 적용 2026-12-04… | ③ 제한이 없고 건이 해결된다 | 자동 시험 | A | 시험: apps/console-host/src/pages/cs-approvals/model/booking-restriction.test.mjs… |
+| R-T13 | ④ | 남용 기준 해당 계정(세부 번호는 추천 적용 2026-12-04… | ④ 403 | 자동 시험 | A | 시험: apps/console-host/src/pages/cs-approvals/model/booking-restriction.test.mjs… |
+| R-T13 | ⑤ | 남용 기준 해당 계정(세부 번호는 추천 적용 2026-12-04… | ⑤ 두 곳에서 풀린 뒤 Done이고 소명 건이 해결된다 | 자동 시험 | A | 시험: apps/console-host/src/pages/cs-inbox/model/abuse-flag.test.mjs, services/ops-svc/test-int/abuse-restriction.int.test… |
 | R-T13 | ⑥ | 남용 기준 해당 계정(세부 번호는 추천 적용 2026-12-04… | ⑥ '기한 경과'이고 풀기 승인 업무가 없다 | 자동 시험 | A | 시험: services/ops-svc/test/abuse-restriction.test.ts |
 | R-T14 | — | 판매 승인 전 공연 URL 직접 접근 | 404 또는 비공개 안내가 나오고, 대기열에 들어갈 수 없다 | 빈칸 | A | — |
 | R-T15 | — | 결제 직전 화면 | 판매자 이름과 중개자 고지 문장이 보이고, 글씨 크기 규칙을 통과한다 | 자동 시험 | A | 시험: apps/web/src/_pages/checkout/model/checkout-seller-notice.test.mjs |
-| R-T16 | — | 공연예술통합전산망 시뮬레이터 하루 장애 | 다음 날 누락분을 포함해 보내고, 원장 해시가 일치한다 | 자동 시험 | A | 시험: packages/contracts/test/generated-schemas.test.ts, services/core-svc/test-int/kopis-report.int.test.ts 외 15곳 |
+| R-T16 | — | 공연예술통합전산망 시뮬레이터 하루 장애 | 다음 날 누락분을 포함해 보내고, 원장 해시가 일치한다 | 자동 시험 | A | 시험: packages/contracts/test/generated-schemas.test.ts, packages/onsale-window/test/onsale-window.test.ts 외 16곳 |
 | R-T17 | — | 입장 시작 뒤 수락·돌려주기·회수 | 모두 409 `ENTRY_STARTED`이고, 키와 보유자에 변화가 없다 | 자동 시험 | A | 시험: apps/web/src/_pages/transfer-offer/model/offer-flow.test.mjs, apps/web/src/widgets/ticket-wallet/model/transfer-acti… |
 | R-T18 | — | 재승인 대기 중 공개와 판매: 판매 중인 공연의 가격을 바꾼 뒤 공연… | 재승인을 기다리는 동안 공개·판매는 마지막 승인 가격으로 계속된다. 재승인하면 새 가격이 반영되고 캐시(자주 쓰는 값을 가까운 곳에 복사해 둔 것)가… | 자동 시험 | A | 시험: services/core-svc/test/sale-review-r18.http.test.ts |
 | R-T19 | — | 판매 승인 때 결제사 지정 고정: 지정 없는 공연을 승인한 뒤 플랫폼… | 승인할 때 그 시점의 기본값이 그 공연의 회차마다 지정으로 저장되고(결제사 지정은 회차 칸, §2.1 확인 항목 4, 2026-11-01 정합 점검), 배포… | 자동 시험 | A | 시험: services/core-svc/test/ops-sale-review-pg.http.test.ts, services/core-svc/test/sale-approval-pg.test.ts |
@@ -197,18 +197,18 @@
 | R-T50 | ③ | 영업일 달력과 기한 알림(추천 적용, 2026-11-23, 기능… | ③ 두 경보가 풀리고 그 뒤 새 경보 0 | 자동 시험 | A | 시험: services/ops-svc/test-int/cs-cases.int.test.ts, services/ops-svc/test/cs-case-deadline-tick.test.ts |
 | R-T50 | ④ | 영업일 달력과 기한 알림(추천 적용, 2026-11-23, 기능… | ④ local·ci는 주말만 빼고 시작한다. staging·prod와 읽지 못하는 파일은 시작하지 않는다 | 자동 시험 | A | 시험: services/ops-svc/test/cs-business-calendar.test.ts, services/ops-svc/test/cs-calendar-main-wiring.test.ts |
 | R-T50 | ⑤ | 영업일 달력과 기한 알림(추천 적용, 2026-11-23, 기능… | ⑤ REQUESTED 응답의 `judgementDueAt`이 요청 + 1영업일이고, 판정 뒤에는 null이다 | 자동 시험 | A | 시험: services/ops-svc/test-int/cs-cases.int.test.ts, services/ops-svc/test/event-cancellation-judgement-due.test.ts |
-| R-T51 | ① | SCR-045 CS 처리함 화면을 실제 서버에 잇는다(추천 적용… | ① 목록이 `GET /v1/ops/cases` 응답으로 채워지고 행마다 종류·대상·기한 배지(영업일·시간)·상태가 보인다. `DUE_SOON`·`OVERDUE`… | 자동 시험 | A | 시험: apps/console-host/src/pages/cs-inbox/model/live.test.mjs, apps/console-host/src/pages/cs-inbox/ui/wiring.test.mjs 외… |
+| R-T51 | ① | SCR-045 CS 처리함 화면을 실제 서버에 잇는다(추천 적용… | ① 목록이 `GET /v1/ops/cases` 응답으로 채워지고 행마다 종류·대상·기한 배지(영업일·시간)·상태가 보인다. `DUE_SOON`·`OVERDUE`… | 자동 시험 | A | 시험: apps/console-host/src/pages/cs-inbox/model/live.test.mjs, apps/console-host/src/pages/cs-inbox/ui/abuse-flag-wiring… |
 | R-T51 | ② | SCR-045 CS 처리함 화면을 실제 서버에 잇는다(추천 적용… | ② PATCH가 `If-Match`와 함께 가고 상태가 바뀐다. 메모가 비면 보내지 않고 오류 요약으로 초점이 간다 | 자동 시험 | A | 시험: apps/console-host/src/pages/cs-inbox/ui/wiring.test.mjs, services/ops-svc/test-int/cs-cases.int.test.ts 외 1곳 |
 | R-T51 | ③ | SCR-045 CS 처리함 화면을 실제 서버에 잇는다(추천 적용… | ③ 412를 받으면 다른 곳에서 먼저 고쳤다는 안내와 [다시 불러오기]가 보인다 | 자동 시험 | A | 시험: apps/console-host/src/pages/cs-inbox/model/live.test.mjs, apps/console-host/src/pages/cs-inbox/ui/wiring.test.mjs 외… |
 | R-T51 | ④ | SCR-045 CS 처리함 화면을 실제 서버에 잇는다(추천 적용… | ④ 둘 다 "없는 건입니다" | 자동 시험 | A | 시험: apps/console-host/src/pages/cs-inbox/model/live.test.mjs, apps/console-host/src/pages/cs-inbox/ui/wiring.test.mjs 외… |
 | R-T51 | ⑤ | SCR-045 CS 처리함 화면을 실제 서버에 잇는다(추천 적용… | ⑤ viewer는 d5 §7.6 viewer 안내, operator는 CS 건에 처리 버튼이 없다 | 자동 시험 | A | 시험: apps/console-host/src/pages/cs-inbox/model/live.test.mjs, apps/console-host/src/pages/cs-inbox/ui/wiring.test.mjs 외… |
-| R-T51 | ⑥ | SCR-045 CS 처리함 화면을 실제 서버에 잇는다(추천 적용… | ⑥ 서버 값으로 다시 그리고, 메모 초안은 브라우저 저장소에 0건이다. 서버 글은 글자 노드로만 그리고 모르는 칸은 버린다 | 자동 시험 | A | 시험: apps/console-host/src/pages/cs-inbox/ui/wiring.test.mjs |
+| R-T51 | ⑥ | SCR-045 CS 처리함 화면을 실제 서버에 잇는다(추천 적용… | ⑥ 서버 값으로 다시 그리고, 메모 초안은 브라우저 저장소에 0건이다. 서버 글은 글자 노드로만 그리고 모르는 칸은 버린다 | 자동 시험 | A | 시험: apps/console-host/src/pages/cs-inbox/ui/abuse-flag-wiring.test.mjs, apps/console-host/src/pages/cs-inbox/ui/wiring.t… |
 | R-T52 | ① | 일괄 환불의 결제사별 토큰 버킷(추천 적용, 2026-11-23, 기능… | ① 토스형 결제사 취소 호출의 시각 t초까지 누적이 300 + ⌊300 × t⌋건 [가정]을 넘지 않고(0초 300건, 3ms 300건, 4ms 301건, 1초… | 자동 시험 | A | 시험: services/purchase-svc/test/event-refund-token-bucket.test.ts, services/purchase-svc/test/pg-token-bucket.test.ts 외… |
 | R-T52 | ② | 일괄 환불의 결제사별 토큰 버킷(추천 적용, 2026-11-23, 기능… | ② 보내기 직전에 잡기를 늘리고, 늘리기가 0행이면 그 표를 보내지 않는다 | 자동 시험 | A | 시험: services/purchase-svc/test/event-refund-token-bucket.test.ts |
 | R-T52 | ③ | 일괄 환불의 결제사별 토큰 버킷(추천 적용, 2026-11-23, 기능… | ③ 멈춘 뒤 새 호출 0이다 | 자동 시험 | A | 시험: services/purchase-svc/test/event-refund-token-bucket.test.ts |
-| R-T53 | ① | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ① T−10분에 들어가고 T+60분에 나간다(직전 −1ms는 밖·안) | 자동 시험 | A | 시험: services/purchase-svc/test/onsale-deferral.test.ts |
-| R-T53 | ② | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ② 미루지 않는다 | 자동 시험 | A | 시험: services/purchase-svc/test/onsale-deferral.test.ts |
-| R-T53 | ③ | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ③이어진 끝까지 미루되 시작 + 70분에 보낸다 | 자동 시험 | A | 시험: services/purchase-svc/test/onsale-deferral.test.ts |
+| R-T53 | ① | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ① T−10분에 들어가고 T+60분에 나간다(직전 −1ms는 밖·안) | 자동 시험 | A | 시험: packages/onsale-window/test/onsale-window.test.ts, services/purchase-svc/test/onsale-deferral.test.ts |
+| R-T53 | ② | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ② 미루지 않는다 | 자동 시험 | A | 시험: packages/onsale-window/test/onsale-window.test.ts, services/purchase-svc/test/onsale-deferral.test.ts |
+| R-T53 | ③ | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ③이어진 끝까지 미루되 시작 + 70분에 보낸다 | 자동 시험 | A | 시험: packages/onsale-window/test/onsale-window.test.ts, services/purchase-svc/test/onsale-deferral.test.ts |
 | R-T53 | ④ | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ④ 결제사 호출·시도 기록 0, 미룸(T−5분 ~ T+60분)이 남고 끝 −1ms까지 일정을 다시 읽지 않으며, 끝에 모두 보내고 미룸을 지운다 | 자동 시험 | A | 시험: services/purchase-svc/test/event-refund-onsale-deferral.test.ts |
 | R-T53 | ⑤ | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ⑤ 시작한 묶음은 끝까지 보내고 다음 묶음부터 미룬다 | 자동 시험 | A | 시험: services/purchase-svc/test/event-refund-onsale-deferral.test.ts |
 | R-T53 | ⑥ | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ⑥ 상태는 RUNNING, 호출 0, 미룸이 남는다 | 자동 시험 | A | 시험: services/purchase-svc/test/event-refund-onsale-deferral.test.ts |

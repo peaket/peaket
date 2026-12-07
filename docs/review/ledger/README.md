@@ -4,8 +4,8 @@
 
 ## 완성 판정
 
-- 항목 4376개: 시험 시나리오(세부 단위) 2335, 시나리오가 가리키지 않는 요구사항·정책 14, ASVS 추적 표의 행 2027
-- 빈칸 355, ID만 957: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
+- 항목 4381개: 시험 시나리오(세부 단위) 2340, 시나리오가 가리키지 않는 요구사항·정책 14, ASVS 추적 표의 행 2027
+- 빈칸 355, ID만 958: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
 - ID만의 뜻: 시나리오는 이름에 ID만 있고 그 세부 번호가 없는 시험만 있다. ASVS는 다른 곳 시험만 있는 경우도 ID만이다(같은 ID의 태그가 그 행의 코드 영역 밖 시험 파일에만 있다)
 - 미검증 15(모두 사유가 있다): 완료로 세지 않고 따로 센다
 - 다시 볼 notes 20: notes는 다른 단계·미검증인데 이름을 단 시험이 이미 있다
@@ -15,9 +15,9 @@
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | A | 778 | 82 | 23 | 2 | 11 | 18 | 1 | 0 | 27 | 942 |
-| B | 1883 | 875 | 30 | 3 | 4 | 64 | 1 | 245 | 327 | 3432 |
+| B | 1887 | 876 | 30 | 3 | 4 | 64 | 1 | 245 | 327 | 3437 |
 | C | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 | 2 |
-| 합계 | 2661 | 957 | 53 | 6 | 15 | 82 | 2 | 245 | 355 | 4376 |
+| 합계 | 2665 | 958 | 53 | 6 | 15 | 82 | 2 | 245 | 355 | 4381 |
 
 ## 분야별 상태
 
@@ -54,9 +54,9 @@
 | transfer-refund | B | 83 | 24 | 0 | 0 | 0 | 0 | 0 | 20 | 2 | 129 |
 | v0-baseline | B | 28 | 2 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 31 |
 | verification | A | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| verification | B | 113 | 4 | 12 | 1 | 2 | 1 | 0 | 0 | 31 | 164 |
+| verification | B | 117 | 5 | 12 | 1 | 2 | 1 | 0 | 0 | 31 | 169 |
 | verification-tools | B | 9 | 7 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 18 |
-| 합계 |  | 2661 | 957 | 53 | 6 | 15 | 82 | 2 | 245 | 355 | 4376 |
+| 합계 |  | 2665 | 958 | 53 | 6 | 15 | 82 | 2 | 245 | 355 | 4381 |
 
 ## 다시 볼 notes
 
@@ -111,6 +111,15 @@
 - I-T51 ⑥: tools/poc/login-compare/login-compare.test.mjs
 - N-T29 ⑩: apps/console-host/src/pages/cs-inbox/model/deliveries.test.mjs, services/ops-svc/test/notification-deliveries.http.test.ts
 - N-T29 ⑪: services/ops-svc/test/http-core-notification-deliveries.test.ts
+- N-T29 ⑫: services/core-svc/test/notify-cs-case-queue.test.ts
+- N-T29 ⑬: services/core-svc/test/notify-cs-case-queue.test.ts
+- N-T29 ⑭: services/core-svc/test-int/notify-cs-case-queue.int.test.ts, services/core-svc/test/notify-cs-case-queue.test.ts
+- N-T29 ⑮: services/core-svc/test/notify-cs-case-queue.test.ts
+- N-T29 ⑯: services/core-svc/test/notify-cs-case-queue.test.ts
+- N-T29 ⑰: services/core-svc/test/notify-cs-case-queue.test.ts
+- N-T29 ⑱: services/core-svc/test/notify-cs-case-queue.test.ts
+- N-T29 ⑲: services/core-svc/test/notify-cs-case-queue.test.ts
+- N-T29 ⑳: services/core-svc/test-int/notify-cs-case-queue.int.test.ts, services/core-svc/test/notify-cs-case-queue.test.ts
 - N-T29 ⑧: services/core-svc/test-int/notify-provider-resend.int.test.ts, services/core-svc/test/migration-0065.test.ts
 - N-T29 ⑨: services/core-svc/test-int/notify-provider-resend.int.test.ts, services/core-svc/test/migration-0065.test.ts
 - Q-T62 ⑤: services/queue-svc/test-int/priority-grant.int.test.ts, services/queue-svc/test/priority-grant-grpc.test.ts, services/queue-svc/test/priority-grant-http.test.ts 외 1곳
@@ -176,8 +185,8 @@
 - docs/security/authz-matrix.md:373: AZ-T18 ⑤가 docs/security/authz-matrix.md:372에도 있어 뒤의 것은 뺀다
 - docs/security/authz-matrix.md:373: AZ-T18 ⑥가 docs/security/authz-matrix.md:372에도 있어 뒤의 것은 뺀다
 - docs/security/authz-matrix.md:373: AZ-T18 ⑦가 docs/security/authz-matrix.md:372에도 있어 뒤의 것은 뺀다
-- docs/verification.md:669: V-T32 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
-- docs/verification.md:676: V-T48 시나리오 칸의 ③이 판정 칸에 없어 세부로 세지 않는다
+- docs/verification.md:670: V-T32 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
+- docs/verification.md:677: V-T48 시나리오 칸의 ③이 판정 칸에 없어 세부로 세지 않는다
 
 ## 이 도구의 한계
 
