@@ -156,13 +156,22 @@
 | F081NET-TR-05 | 낮음 | ④는 정적 확인만 하고 불러온 뒤 4130 포트가 비어 있는지는 보지 않는다. 0열 `await main()`처럼 들여 쓴 함수 안에서 `prepare()`·`listen`을 부르는 꼴은 정적 확인을 지나 동적 불러오기에서 포트를 잡고, 시험에 시간 한도가 없어 멈춘다(거짓 통과가 아니라 멈춤). | 서버를 부르는 시험(F081-16 ①~④)에 `{ timeout: 30_000 }`을 주거나, 맨 위 문장에서 정의되지 않은 함수 호출을 막는 확인을 더한다. |
 | F081NET-TR-06 | 낮음 | `transferSummary`가 `transfer: { layout: null }` 회차를 무엇으로 세는지(§3.1은 '`transfer`가 없는 회차는 `none`'뿐) 시험에 없다. `invalidReason`은 이 회차를 '전송 기록이 없다'로 보므로 `none`으로 세는 편이 맞아 보인다. | F081-17 ③ 입력에 `layout: null` 회차를 하나 더해 `none`으로 센다고 단언한다. |
 
+- **다시 리뷰(2adec2b88): 높음 0·중간 0·낮음 2(TR-04 그대로, 새 TR-07), 시험 고정.** 시험 담당의 고침 커밋 `2adec2b88`이 TR-01·02·03·05·06을 반영했다.
+  - TR-01: F081-16 ③이 정적 자원 셋(`index-x.js` br, `index.html` 원본, `icon.png` br 청함)을 받고 `kind: 'asset'` 줄의 `encoding`·`bytes`(받은 바이트)·`rawBytes`(원본)와 `key`(지도 열쇠 `/assets/index-x.js`·`/index.html`·`/icon.png`)를 정확히 단언한다. 자원 줄을 남기지 않는 서버는 이제 실패한다. 닫힘.
+  - TR-02: 회차 기록 확인 범위를 `one()` 본문(0열 `async function one(`부터 0열 `}`까지)과 `runs.push(…)` 문으로 좁혔고, `transferOf`는 `one()`부터 F081-12 앞까지에서 찾는다. 리뷰 담당이 같은 정규식을 따로 돌려 확인했다: 지금 `lab.spec.mjs` → `network`·`transfer` 둘 다 없음, `${name}.json` 머리 객체에만 `network: NETWORK`·`transfer`를 넣은 변형 → 둘 다 없음(실패), `one()`의 반환 객체에 넣은 변형 → 둘 다 있음(통과). 지적한 거짓 통과 길이 막혔다. 닫힘.
+  - TR-03: reset 전 `transfers`가 정확히 다섯 줄(좌석맵 둘·자원 셋)이고 순서·칸을 `deepEqual`로 보며, 스냅샷·`/v1/none` 404·400·`/__seats/*` 뒤에도 reset 이후 `transfers`가 빈 배열이다. 닫힘.
+  - TR-05: 서버를 부르는 F081-16 ①~④에 `{ timeout: 30_000 }`(node:test의 `test(name, options, fn)` 꼴). 닫힘. TR-06: `layout: null` 회차를 더해 `none: 2`로 센다. 닫힘. TR-04는 리뷰대로 그대로 둔다.
+  - 새 낮음 **F081NET-TR-07**: TR-02의 범위가 `one()`과 `runs.push(…)`뿐이라, 반복문에서 `r.network = NETWORK; r.transfer = transferOf(…); runs.push(r);`처럼 push 앞 대입으로 넣는 맞는 구현은 실패한다(거짓 통과가 아니라 맞는 구현이 실패하는 쪽). 구현 담당은 `one()`의 반환 객체나 `runs.push({ … })` 안에 두 칸을 넣는다(계획 §2.6과 모순되지 않음).
+  - 새 거짓 통과·안티패턴 없음: 고정 대기·고정 포트·내부 로직 가짜·skip이 없고, 자원 요청 순서는 차례로 `await`한 요청이라 결정적이다.
+  - 직접 돌린 결과(2026-12-08 07:47, `tools/web-checks`, 기준 구현 트리): `node --test seats/net-transfer.test.mjs` → 시험 9, 실패 9, 통과 0. 까닭은 그대로 새 함수·규칙 없음(`pickEncoding`·`precompress`·`transferOf`·`transferSummary` 없음, F081-16 ①~④는 'startSeatsServer를 내보내지 않는다', F081-17 ②는 `/압축 없이/` 불일치)이고 문법·모듈 연결 오류는 없다. `node --test lib/serve.test.mjs seats/lab-judge.test.mjs seats/configs.test.mjs` → 14/14 통과.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-lane-measure-f081net-plan | claude-opus-5-5 | 2026-12-08T07:15+09:00 | 2026-12-08T07:30+09:00 |
 | test | claude-lane-measure-f081net-test | claude-opus-5-5 | 2026-12-08T07:34+09:00 | 2026-12-08T07:42+09:00 |
-| review | claude-lane-measure-f081net-test-review | claude-opus-5-5 | 2026-12-08T07:41+09:00 | 2026-12-08T07:45+09:00 |
+| review | claude-lane-measure-f081net-test-review | claude-opus-5-5 | 2026-12-08T07:41+09:00 | 2026-12-08T07:49+09:00 |
 | impl | claude-lane-measure-f081net-impl |  |  |  |
 
 - 계획·시험·시험 리뷰·구현만 한다. 망 흉내 공식 20회 측정, 측정 보고 갱신, `docs/BUILD_ORDER.md`·장부·기록 갱신은 이 슬라이스에서 하지 않는다(측정 창 갈래·감독 몫).
