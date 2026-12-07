@@ -194,34 +194,12 @@ beforeAll(async () => {
   await kafka.createTopic(BEHAVIOR_TOPIC, 1);
   await kafka.createTopic(CANDIDATE_TOPIC, 1);
 
-  // 적용 차례: analytics/0001(trust DB·trust_raw_writer) → trust/0001(표) → trust/0002(표 단위 INSERT).
+  // 배포 차례 그대로 적용한다: analytics/0001(trust DB·trust_raw_writer) → trust/0001(표) → trust/0002(옛 권한 걷기 → 표 단위 INSERT).
+  // 권한 모양은 이 조립을 손대지 않고 아래 'F-04-21 ⑩ … 통합' 시험이 본다(ADR-0444, 정본 docs/features/analytics.md §11 '층별 권한 파일').
   const users = readFileSync(`${ROOT}data/clickhouse/analytics/0001_users.sql`, 'utf8').replace(/\$\{[A-Z_]+\}/g, WRITER_PASSWORD);
   for (const stmt of sqlStatements(users)) await ch.query(stmt);
   await migrateTrust((sql) => ch.query(sql), `${ROOT}data/clickhouse/trust`, 'single');
-  // migrateTrust가 0002까지 적용하더라도, 계획 §4.2의 '사용자 생성 뒤 0002'를 시험 조립에서 명시적으로 다시 적용한다.
-  const grants0002 = sqlStatements(readFileSync(`${ROOT}data/clickhouse/trust/0002_trust_raw_grants.sql`, 'utf8'));
-  for (const stmt of grants0002) await ch.query(stmt);
-  const writerGrants = () =>
-    ch.rows<{ access_type: string; database: string | null; table: string | null; column: string | null; is_partial_revoke: number }>(
-      "SELECT access_type, database, `table`, `column`, is_partial_revoke FROM system.grants WHERE user_name = 'trust_raw_writer' ORDER BY database, `table`",
-    );
-  // ① 배포 차례 그대로: ClickHouse는 이미 있는 데이터베이스 단위 grant(analytics/0001의 INSERT ON trust.*)가 덮는 표 단위 grant를
-  //    따로 행으로 남기지 않는다(24.12.6.70에서 확인: 두 GRANT 뒤 system.grants는 (INSERT, trust, NULL) 한 줄, MQ-01).
-  //    그래서 행 모양이 아니라 writer 권한 전체가 'trust 안의 behavior_raw를 덮는 INSERT뿐'인지 본다(SELECT·다른 DB 없음).
-  const deployed = await writerGrants();
-  expect(deployed.length, '배포 차례 뒤 trust_raw_writer 권한 행').toBeGreaterThan(0);
-  expect(
-    deployed.filter((g) => !(g.access_type === 'INSERT' && g.database === 'trust' && (g.table === null || g.table === 'behavior_raw') && g.column === null && g.is_partial_revoke === 0)),
-    '배포 차례 뒤 trust_raw_writer에는 trust의 behavior_raw를 덮는 INSERT만 있어야 한다',
-  ).toEqual([]);
-  // ② 0002 단독의 효과: 데이터베이스 단위 grant를 걷으면 덮여 있던 표 단위 grant도 함께 사라진다(빈 목록으로 확인).
-  //    그 위에 0002만 다시 적용해 '표 단위 INSERT 한 줄'이 정확히 생기는지 본다. 아래 시험은 모두 이 최소 권한(0002만)으로 돈다.
-  await ch.query('REVOKE INSERT ON trust.* FROM trust_raw_writer');
-  expect(await writerGrants(), '데이터베이스 단위 grant를 걷은 뒤 권한이 비어야 0002를 따로 볼 수 있다').toEqual([]);
-  for (const stmt of grants0002) await ch.query(stmt);
-  expect(await writerGrants(), '0002만으로 trust.behavior_raw 표 단위 INSERT 한 줄').toEqual([
-    { access_type: 'INSERT', database: 'trust', table: 'behavior_raw', column: null, is_partial_revoke: 0 },
-  ]);
+  for (const stmt of sqlStatements(readFileSync(`${ROOT}data/clickhouse/trust/0002_trust_raw_grants.sql`, 'utf8'))) await ch.query(stmt);
 
   admin = new ClickHouseHttp({ baseUrl: ch.url, user: CH_USER, password: CH_PASSWORD });
   writer = new ClickHouseHttp({ baseUrl: ch.url, user: 'trust_raw_writer', password: WRITER_PASSWORD });
@@ -342,7 +320,16 @@ describe('F-04-21-trust 실제 Kafka·Valkey·ClickHouse', () => {
   }, 180_000);
 
   test('F-04-21 ⑩ [ASVS v5.0.0-16.3.3] 통합: trust_raw_writer는 INSERT만 되고 SELECT는 거절된다', async () => {
-    // 0002 표 단위 INSERT grant를 실제로 행 하나를 넣어 확인한다.
+    // 배포 차례 뒤 trust_raw_writer 권한은 정확히 (INSERT, trust, behavior_raw) 한 줄이다. 데이터베이스 단위 행((INSERT, trust, NULL))이
+    // 있으면 표본 원장 세 표에도 쓸 수 있다(ADR-0444 맥락, 24.12에서는 데이터베이스 단위 grant가 표 단위 grant를 덮어 한 줄로 보인다).
+    const grants = await ch.rows<{ access_type: string; database: string | null; table: string | null; column: string | null; is_partial_revoke: number }>(
+      "SELECT access_type, database, `table`, `column`, is_partial_revoke FROM system.grants WHERE user_name = 'trust_raw_writer' ORDER BY access_type, database, `table`",
+    );
+    expect(grants, '배포 차례 뒤 trust_raw_writer 권한').toEqual([
+      { access_type: 'INSERT', database: 'trust', table: 'behavior_raw', column: null, is_partial_revoke: 0 },
+    ]);
+
+    // 그 표 단위 INSERT grant를 실제로 행 하나를 넣어 확인한다.
     const eventId = randomUUID();
     const row = {
       event_id: eventId,
@@ -362,6 +349,7 @@ describe('F-04-21-trust 실제 Kafka·Valkey·ClickHouse', () => {
     await writer.exec('INSERT INTO trust.behavior_raw FORMAT JSONEachRow', {}, `${JSON.stringify(row)}\n`);
     const inserted = await admin.rows<{ c: string }>('SELECT count() c FROM trust.behavior_raw WHERE event_id = {eventId:String}', { eventId });
     expect(Number(inserted[0]!.c)).toBe(1);
-    await expect(writer.exec('SELECT count() FROM trust.behavior_raw')).rejects.toThrow();
+    // 거절은 '권한 없음'이어야 한다(표가 없거나 연결이 끊긴 실패를 거절로 세지 않는다).
+    await expect(writer.exec('SELECT count() FROM trust.behavior_raw')).rejects.toThrow(/Code: 497|Not enough privileges|ACCESS_DENIED/);
   });
 });

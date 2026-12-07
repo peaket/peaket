@@ -131,6 +131,20 @@ Docker를 쓰는 3·4·5는 잠금을 잡고 차례로 돌리며(겹치지 않�
 
 ## 실패 확인
 
+- **기준 트리**: `fix/trust-grant` `a3022f43a`(= `develop` `6ee07548e` + 이 계획 커밋)에 시험 파일 넷만 바꾼 트리. 구현 파일(SQL·검사기·README·서비스 코드)은 그대로다. 2026-12-07 11:20~11:26(+09:00), 시험 담당 `claude-trust-grant-test`.
+- **Docker**: 잠금 `D:/ticketpass-locks/docker`를 `claude-trust-grant-test`로 잡고 둘을 차례로 돌린 뒤 놓았다. 시험이 띄운 컨테이너는 남지 않았다(남은 것은 다른 세션의 `lane4-demo-control-plane`뿐).
+
+| 명령(저장소 뿌리, 파이썬은 `data/`) | 결과 | 실패 줄 요지 |
+| --- | --- | --- |
+| `node --test tools/ci/analytics-access.test.mjs` | 6개 중 통과 4·실패 2 | 실패: `A-T27 ④ … trust 데이터베이스 단위 권한이나 trust_raw_writer 권한을 주면 막는다` — `(가) 0001의 trust.* 권한을 막지 않았다: []`. `A-T27 ④ … trust/0002에서 걷어 내기나 …` — `(나) 표 단위 INSERT 빠짐를 막지 않았다: []`(검사기가 `trust/0002`를 읽지 않는다). 통과: `OPS-210 ⑤` 넷(앵커를 `GRANT INSERT ON rt.* TO rt_writer;`로 바꾼 'inv 권한' 시험 포함) |
+| `pnpm --filter @peaket/trust-reassess test test/clickhouse-ddl.test.ts` | 1개 중 실패 1 | `F-04-21 ⑩ … 쓰기 권한을 지킨다` — `trust/0002는 걷어 내기 → 표 단위 INSERT 두 문장이다`: 받은 목록에 `REVOKE INSERT ON trust.* FROM trust_raw_writer`가 없다 |
+| `pnpm --filter @peaket/trust-reassess test:integration test-int/reassess.int.test.ts`(ClickHouse 24.12·Kafka 3.9.2·Valkey 8.1) | 4개 중 통과 3·실패 1 | `F-04-21 ⑩ … 통합: trust_raw_writer는 INSERT만 되고 SELECT는 거절된다` — `배포 차례 뒤 trust_raw_writer 권한`: 기대 `table: 'behavior_raw'`, 받음 `table: null`(데이터베이스 단위 `(INSERT, trust, NULL)`). 통과: B-T13 등 셋 |
+| `PYTHONUTF8=1 <venv>/python -X utf8 -m unittest tests_int.test_analytics_access -v`(ClickHouse 24.12) | 5개 중 통과 3·실패 2 | `A-T27 ①`·`A-T27 ③` — 둘 다 `[('INSERT', 'trust', None, None, 0)] != [('INSERT', 'trust', 'behavior_raw', None, 0)]`. ③은 옛 줄을 관리자로 준 뒤 원장 INSERT가 실제로 들어가는 것을 먼저 보고, `trust/0002`를 두 번 적용한 뒤에도 넓은 권한이 남아 실패한다. 통과: `A-T27 ②`, `OPS-210 ①`·`②` |
+
+- 계획 §5 표의 '기준 트리에서 기대'와 같다: 새 동작 시험(①·③·④ 둘·ddl ⑩·통합 ⑩)은 단언으로 실패하고, 지킴 시험 ②와 고친 기존 시험(OPS-210 ①·②·⑤)은 통과한다. 수집 실패·컨테이너 시작 실패는 없었다.
+- 파이썬 가상 환경: 작업 폴더 `data/`에는 `.venv`가 없어 메인 폴더의 `D:/ticketpass/data/.venv/Scripts/python.exe`를 작업 폴더 `data/`에서 돌렸다(`tests_int`는 작업 폴더 파일을 읽는 것을 확인).
+- **고친 뒤 모양으로 한 번 더(확인용, 커밋하지 않음)**: 시험이 맞는 구현에서 통과하는지 보려고 `analytics/0001`의 옛 줄 하나를 지우고 `trust/0002`의 GRANT 앞에 `REVOKE INSERT ON trust.* FROM trust_raw_writer;`만 넣은 임시 트리에서 돌렸다. 파이썬 5/5, `reassess.int` 4/4, `clickhouse-ddl` 1/1 통과. 바로 원래 파일로 되돌렸다(`git status`에 SQL 변경 없음). 검사기 시험 ④는 검사기 본체를 고쳐야 통과하므로 이 확인에 넣지 않았다.
+
 ## 리뷰
 
 ## 담당 표
@@ -138,5 +152,6 @@ Docker를 쓰는 3·4·5는 잠금을 잡고 차례로 돌리며(겹치지 않�
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-trust-grant-plan | claude-opus-5-5 | 2026-12-07T10:55+09:00 | 2026-12-07T11:25+09:00 |
+| test | claude-trust-grant-test | claude-opus-5-5 | 2026-12-07T11:19+09:00 | 2026-12-07T11:30+09:00 |
 
 - 시험·시험 리뷰·구현 담당은 새 세션으로 띄우고 이 표에 자기 줄을 더한다. B등급이라 검증(verify) 줄과 구현 리뷰 줄은 없다(ADR-0372). `review`는 시험 리뷰다.

@@ -54,19 +54,25 @@ describe('F-04-21-trust ClickHouse DDL', () => {
       expect(body, `칸 ${column}`).toMatch(new RegExp(`\\b${column}\\b`));
     }
 
-    const grant = withoutComments(readFileSync(grants, 'utf8'));
-    expect(grant).toMatch(/GRANT\s+INSERT\s+ON\s+trust\.behavior_raw\s+TO\s+trust_raw_writer/i);
-    // 쓰기 사용자에게 SELECT를 주지 않는다. 읽기 길은 다음 슬라이스에서 따로 정한다.
-    expect(grant).not.toMatch(/GRANT\s+SELECT/i);
+    // trust_raw_writer의 권한은 trust/0002 하나가 준다: 옛 데이터베이스 단위 권한을 먼저 걷고 표 단위 INSERT만 준다
+    // (정본 docs/features/analytics.md §11 '층별 권한 파일', ADR-0444 결정 2). SELECT는 주지 않는다(읽기 길은 다른 슬라이스).
+    const grantStatements = withoutComments(readFileSync(grants, 'utf8'))
+      .split(/;\s*(?:\n|$)/)
+      .map((s) => s.replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+    expect(grantStatements, 'trust/0002는 걷어 내기 → 표 단위 INSERT 두 문장이다').toEqual([
+      'REVOKE INSERT ON trust.* FROM trust_raw_writer',
+      'GRANT INSERT ON trust.behavior_raw TO trust_raw_writer',
+    ]);
 
-    // trust DB·사용자·데이터베이스 단위 INSERT는 analytics/0001이 먼저 만든다.
+    // analytics/0001은 trust DB와 사용자만 만들고, trust에 데이터베이스 단위 권한이나 trust_raw_writer 권한을 주지 않는다(ADR-0444 결정 1·3).
     expect(existsSync(ANALYTICS), 'analytics/0001_users.sql이 없다').toBe(true);
     if (existsSync(ANALYTICS)) {
       const users = withoutComments(readFileSync(ANALYTICS, 'utf8'));
       expect(users).toMatch(/CREATE DATABASE IF NOT EXISTS trust\b/);
       expect(users).toMatch(/CREATE USER IF NOT EXISTS trust_raw_writer\b/);
-      expect(users).toMatch(/GRANT INSERT ON trust\.\* TO trust_raw_writer\b/);
-      expect(users).not.toMatch(/GRANT SELECT ON trust\.\*/);
+      expect(users, 'analytics/0001이 trust 데이터베이스 단위 권한을 준다').not.toMatch(/\bGRANT\s[^;]*\bON\s+trust\.\*/i);
+      expect(users, 'analytics/0001이 trust_raw_writer에게 권한을 준다').not.toMatch(/\bGRANT\s[^;]*\bTO\s+trust_raw_writer\b/i);
     }
 
     // 적용 차례: analytics/0001 → trust/0001 → trust/0002. 0002는 사용자가 생긴 뒤에만 돈다.
