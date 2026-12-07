@@ -39,6 +39,7 @@
     "console-apply": "playwright test -c playwright.console-apply.config.mjs",
     "console-demo": "playwright test -c playwright.console-demo.config.mjs",
     "console-extract": "playwright test -c playwright.console-extract.config.mjs",
+    "console-accounts": "playwright test -c playwright.console-accounts.config.mjs",
     "scanner-enroll": "playwright test -c playwright.scanner-enroll.config.mjs",
     "scanner-scan": "playwright test -c playwright.scanner-scan.config.mjs",
     "forensics": "playwright test -c playwright.forensics.config.mjs",

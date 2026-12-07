@@ -453,4 +453,20 @@ describe('관리 계정 초대 수락(BOT-152, BAT-046 서버 몫)', () => {
     expect(json(fourth)).toEqual({ next: 'DONE' });
     expect(store.sessions(a.id)).toHaveLength(2);
   });
+
+  // F-09-6-t2 S5(RV096-06): 비밀번호 단계 200 응답의 머리를 본다(ASVS v5.0.0-14.3.2 docs/security/asvs/auth.md, 계획 F-09-6.md 초대 수락 응답은 no-store).
+  test('BOT-152 ⑳ 초대 수락 비밀번호 단계 200 응답도 Cache-Control: no-store다(두 콘솔) [ASVS v5.0.0-14.3.2]', async () => {
+    const consoles = [
+      { aud: 'partner' as const, role: 'partner_admin' as const },
+      { aud: 'ops' as const, role: 'viewer' as const },
+    ];
+    for (const c of consoles) {
+      const a = await invite(c.role, { email: `nostore-${c.aud}@${c.aud === 'partner' ? 'stella' : 'peaket'}.example` });
+      const step = stepOf(await start(c.aud, a.token));
+      const r = await setPassword(c.aud, step);
+      expect(r.statusCode, `${c.aud} ${r.payload}`).toBe(200);
+      expect(json(r), c.aud).toEqual({ next: 'TOTP' });
+      expect(r.headers['cache-control'], c.aud).toBe('no-store');
+    }
+  });
 });

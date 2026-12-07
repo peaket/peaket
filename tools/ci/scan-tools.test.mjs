@@ -1143,6 +1143,118 @@ test('BOT-161 decoy:false면 미끼 점검을 건너뛰고 대상만 본다(호�
   assert.ok(calls[0].includes('zap.json'));
 });
 
+// ===================== F-09-6-t2 S6(D2): 결과 파일이 없을 때 원인을 싣는 오류 글·결과 폴더 쓰기 권한 =====================
+// 계획 docs/review/plans/F-09-6-t2.md §3.6·§5·§6 S6. 근거: ADR-0323 결정 2·3(미끼 못 찾으면 DecoyError 3, 대상은 1), docs/runbooks/F-09-6-dast-closure.md §1.
+// develop dast-nightly가 '결과 파일이 없다'로만 실패해 원인을 알 수 없었다(2026-11-20~12-05 네 번). 오류 글에 docker 표준 오류의 끝(최대 20줄·2,000자 [가정])을 싣고,
+// ZAP 컨테이너 사용자(uid 1000)가 쓸 수 있게 결과 폴더를 docker 부르기 전에 모두 쓰기(POSIX 0777)로 연다. 빈 결과가 통과로 새지 않는다(자주 놓친 결함).
+
+/** 표준 오류 줄: 앞머리 표지(줄 번호)와 이 시험만 쓰는 채움 글자(░). 오류 글의 다른 부분(경로·설명)에는 ░가 없다 */
+const stderrLines = (n, width) => Array.from({ length: n }, (_, i) => `⟦${String(i + 1).padStart(3, '0')}⟧${'░'.repeat(width)}`);
+/** 결과 파일을 쓰지 않고 표준 오류만 내는 가짜 docker. writeDecoy면 미끼 결과(High)만 쓴다 */
+function stderrDocker(stderr, { writeDecoy = false } = {}) {
+  const calls = [];
+  const docker = async (args) => {
+    calls.push(args);
+    const report = args[args.indexOf('-J') + 1];
+    if (writeDecoy && report === 'zap-decoy.json') {
+      const v = args[args.indexOf('-v') + 1];
+      writeFileSync(join(v.slice(0, v.indexOf(':/zap/wrk')), report), JSON.stringify(zapReport([3])));
+      return { code: 0, stdout: '', stderr: '' };
+    }
+    return { code: 0, stdout: 'Total of 0 URLs\n', stderr };
+  };
+  return { calls, docker };
+}
+
+test('BOT-161 ⑥-1 미끼 결과가 없으면 DecoyError 글에 docker 표준 오류 끝 줄이 실린다', async () => {
+  const { DecoyError, runDast } = await import('./scan-tools.mjs');
+  const last = 'PermissionError: [Errno 13] Permission denied: /zap/wrk/zap-decoy.json';
+  const stderr = ['2026-12-05 23:42:10,123 Starting ZAP', 'Traceback (most recent call last):', '  File "/zap/zap-baseline.py", line 640, in main', last, ''].join('\n');
+  const { calls, docker } = stderrDocker(stderr);
+  const out = tempDir('dast-decoy-stderr-');
+  let caught;
+  await assert.rejects(runDast({ target: 'https://www.peaket.example/', out, docker }), (e) => {
+    caught = e;
+    return e instanceof DecoyError;
+  });
+  assert.equal(calls.length, 1, '미끼 결과가 없는데 대상까지 점검했다');
+  assert.match(caught.message, /zap-decoy\.json/, '어느 결과 파일이 없는지 글에 없다');
+  assert.ok(caught.message.includes(last), `표준 오류 끝 줄이 오류 글에 없다: ${caught.message}`);
+  // 표준 오류가 비었어도 실패는 그대로다(빈 결과가 통과로 새지 않는다)
+  const quiet = stderrDocker('');
+  await assert.rejects(runDast({ target: 'https://www.peaket.example/', out: tempDir('dast-decoy-quiet-'), docker: quiet.docker }), DecoyError);
+});
+
+test('BOT-161 ⑥-2 대상 결과가 없어도 같다(종료 1 쪽 오류)', async () => {
+  const { DecoyError, runDast } = await import('./scan-tools.mjs');
+  const last = 'ERROR Failed to access target https://api.peaket.example:18443/ : SSLHandshakeException';
+  const { calls, docker } = stderrDocker(`Starting ZAP\n${last}\n`, { writeDecoy: true });
+  const out = tempDir('dast-target-stderr-');
+  let caught;
+  await assert.rejects(runDast({ target: 'https://api.peaket.example/', out, docker }), (e) => {
+    caught = e;
+    return e instanceof Error;
+  });
+  assert.equal(calls.length, 2, '미끼 뒤 대상 점검을 부르지 않았다');
+  // 대상 쪽은 미끼 오류(종료 3)가 아니라 일반 오류(종료 1)다
+  assert.ok(!(caught instanceof DecoyError), '대상 결과가 없는데 DecoyError(종료 3)로 끝났다');
+  assert.match(caught.message, /zap\.json/);
+  assert.ok(caught.message.includes(last), `표준 오류 끝 줄이 오류 글에 없다: ${caught.message}`);
+});
+
+// skip-until: 2027-06-30 Windows에서는 폴더 모드(0777)가 뜻이 없어 확인하지 않는다(계획 §3.6). 실패 확인은 WSL node 24·합친 뒤 ci-node(ubuntu) F-09-6-t2
+test('BOT-161 ⑥-3 결과 폴더는 docker를 부르기 전에 모두 쓰기다(POSIX만, win32는 건너뜀과 까닭)', { skip: process.platform === 'win32' && 'Windows는 폴더 모드가 뜻이 없다(ZAP 컨테이너 uid 1000이 쓰는 문제는 리눅스 러너의 것)' }, async () => {
+  const { chmodSync, statSync } = await import('node:fs');
+  const { runDast } = await import('./scan-tools.mjs');
+  // 아직 없는 폴더와, 러너가 0755로 먼저 만들어 둔 폴더 둘 다
+  const base = tempDir('dast-wrk-mode-');
+  const fresh = join(base, 'www');
+  const existing = join(base, 'api');
+  mkdirSync(existing, { recursive: true });
+  chmodSync(existing, 0o755);
+  for (const out of [fresh, existing]) {
+    const modes = [];
+    const { docker: write } = fakeDastDocker((report) => (report === 'zap-decoy.json' ? [3] : [0]));
+    const docker = async (args) => {
+      modes.push(statSync(out).mode & 0o777);
+      return write(args);
+    };
+    await runDast({ target: 'https://www.peaket.example/', out, docker });
+    assert.deepEqual(modes, [0o777, 0o777], `${out}: docker를 부를 때 폴더 모드가 ${modes.map((m) => m.toString(8)).join(',')}다`);
+  }
+});
+
+test('BOT-161 ⑥-4 표준 오류 끝은 20줄·2,000자를 넘지 않는다', async () => {
+  const { DecoyError, runDast } = await import('./scan-tools.mjs');
+  const count = (s, ch) => [...s].filter((c) => c === ch).length;
+  // (가) 줄 수가 먼저 걸리는 경우: 짧은 줄 60개 → 끝 20줄만(41~60번)
+  const short = stderrLines(60, 10);
+  const a = stderrDocker(`${short.join('\n')}\n`);
+  let ea;
+  await assert.rejects(runDast({ target: 'https://www.peaket.example/', out: tempDir('dast-tail-lines-'), docker: a.docker }), (e) => {
+    ea = e;
+    return e instanceof DecoyError;
+  });
+  assert.ok(ea.message.includes(short[59]), '마지막 줄이 없다');
+  assert.ok(ea.message.includes(short[40]), '끝에서 20번째 줄이 없다');
+  assert.ok(!ea.message.includes('⟦040⟧'), '끝 20줄보다 앞의 줄이 실렸다');
+  const linesWithFill = ea.message.split('\n').filter((l) => l.includes('░')).length;
+  assert.ok(linesWithFill <= 20, `표준 오류 줄이 ${linesWithFill}줄 실렸다`);
+  // (나) 글자 수가 먼저 걸리는 경우: 긴 줄 20개(줄마다 150자) → 표준 오류 몫이 2,000자 이하이고 마지막 줄은 온전하다
+  const long = stderrLines(20, 150);
+  const b = stderrDocker(long.join('\n'));
+  let eb;
+  await assert.rejects(runDast({ target: 'https://www.peaket.example/', out: tempDir('dast-tail-chars-'), docker: b.docker }), (e) => {
+    eb = e;
+    return e instanceof DecoyError;
+  });
+  assert.ok(eb.message.includes(long[19]), '마지막 줄이 온전히 실리지 않았다');
+  assert.ok(!eb.message.includes('⟦001⟧'), '2,000자를 넘는 앞줄까지 실렸다');
+  assert.ok(count(eb.message, '░') <= 2_000, `표준 오류 채움 글자가 ${count(eb.message, '░')}자 실렸다`);
+  const tail = eb.message.slice(eb.message.indexOf('░') - 10);
+  assert.ok([...tail].length <= 2_000 + 10, `표준 오류 몫이 ${[...tail].length}자다`);
+});
+
 // W4-CIFIX-1(2026-12-05): 이력 검사가 잡은 가짜 시험 값 여섯 건이 허용 목록에 경로·값 꼴로 들어가야 한다.
 // W4-CIFIX-3(2026-12-05): 첫 줄은 실제 걸린 카나리 값(AL-SECRET)으로, 이 시험 파일 자신의 조각 값(H16)도 이력에 걸렸으므로 표에 더한다.
 // 이 파일도 키워드 뒤 기호·따옴표 다음에 10자 이상 값이 오는 꼴이 없어야 한다(값은 키워드 없는 상수 H16에 둔다).

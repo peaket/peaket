@@ -1254,34 +1254,79 @@ test('BOT-161 dast-nightly.yml의 예약 실패만 SEV3 이슈를 열고, issues
   assert.match(run, /dast-zap/);
 });
 
-test('BOT-161 ④ DAST 예약 실패 이슈는 열린 이슈가 없을 때만 만들고, 있으면 덧붙이며 제목은 고정이다', { skip: !YAML && 'yaml 패키지가 없다(pnpm install 전)' }, () => {
-  const d = wfDoc('dast-nightly.yml');
-  const run = d.jobs['notify-scheduled-failure'].steps.map((s) => s.run ?? '').join('\n');
-  // 변수 이름과 분기 극성(-n/-z, then/else 순서)에 기대지 않고, 목록 변수로 가른 가지 안의 명령을 본다(RV096-09)
-  const assignment = /([A-Za-z_][A-Za-z0-9_]*)=\$\(gh issue list[^\n]*--state open[^\n]*\)/.exec(run);
-  assert.ok(assignment, '열린 이슈 목록을 변수에 담지 않는다');
+/**
+ * 야간 실패 이슈 분기 판정(RV096-09, F-09-6-t2 S7). 맞으면 빈 목록, 틀리면 까닭 목록이다.
+ * 변수 이름과 분기 극성(-n/-z, !, then/else 순서)에 기대지 않고, 목록 변수로 가른 가지 안의 명령을 본다.
+ * 정본: ADR-0323 결정 5, docs/devops.md §4.4(열린 이슈가 없을 때만 새로 열고, 있으면 덧붙인다).
+ */
+function issueBranches(run) {
+  // 명령 치환은 따옴표로 감싸도 된다(x="$(gh issue list …)")
+  const assignment = /([A-Za-z_][A-Za-z0-9_]*)="?\$\(gh issue list[^\n]*--state open[^\n]*\)"?/.exec(run);
+  if (!assignment) return ['열린 이슈 목록을 변수에 담지 않는다'];
   const name = assignment[1];
-  const branch = new RegExp(`if\\s+\\[\\s+(!\\s+)?-(n|z)\\s+"?\\$\\{?${name}\\}?"?\\s+\\]\\s*;\\s*then`).exec(run);
-  assert.ok(branch, '열린 이슈 변수로 분기하지 않는다');
+  // then은 같은 줄(; then)이든 다음 줄이든 같다
+  const branch = new RegExp(`if\\s+\\[\\s+(!\\s+)?-(n|z)\\s+"?\\$\\{?${name}\\}?"?\\s+\\]\\s*(?:;\\s*)?then\\b`).exec(run);
+  if (!branch) return ['열린 이슈 변수로 분기하지 않는다'];
+  const problems = [];
   const emptyIsThen = branch[2] === 'z' ? !branch[1] : Boolean(branch[1]);
   const ifEnd = branch.index + branch[0].length;
-  const elseAt = run.indexOf('else', ifEnd);
-  const fiAt = run.indexOf('fi', elseAt);
-  assert.ok(elseAt > ifEnd && fiAt > elseAt, 'then/else/fi가 없다');
+  // else·fi는 줄 첫 낱말로만 찾는다(본문 글 안의 같은 글자에 걸리지 않게)
+  const keywordAt = (word, from) => {
+    const re = new RegExp(`(?:^|\\n)[ \\t]*${word}\\b`, 'g');
+    re.lastIndex = from;
+    const m = re.exec(run);
+    return m ? m.index + m[0].length - word.length : -1;
+  };
+  const elseAt = keywordAt('else', ifEnd);
+  const fiAt = keywordAt('fi', elseAt);
+  if (!(elseAt > ifEnd && fiAt > elseAt)) return ['then/else/fi가 없다'];
   const thenBlock = run.slice(ifEnd, elseAt);
   const elseBlock = run.slice(elseAt + 4, fiAt);
   const thenCmd = emptyIsThen ? 'gh issue create' : 'gh issue comment';
   const elseCmd = emptyIsThen ? 'gh issue comment' : 'gh issue create';
-  assert.ok(thenBlock.includes(thenCmd), `then 가지에 ${thenCmd}가 없다`);
-  assert.ok(elseBlock.includes(elseCmd), `else 가지에 ${elseCmd}가 없다`);
-  assert.ok(!thenBlock.includes(elseCmd), `then 가지에 ${elseCmd}가 섞였다`);
-  assert.ok(!elseBlock.includes(thenCmd), `else 가지에 ${thenCmd}가 섞였다`);
-  assert.equal(run.match(/gh issue create/g)?.length, 1, '새 이슈 만들기가 하나가 아니다');
-  assert.equal(run.match(/gh issue comment/g)?.length, 1, '덧붙이기가 하나가 아니다');
+  if (!thenBlock.includes(thenCmd)) problems.push(`then 가지에 ${thenCmd}가 없다`);
+  if (!elseBlock.includes(elseCmd)) problems.push(`else 가지에 ${elseCmd}가 없다`);
+  if (thenBlock.includes(elseCmd)) problems.push(`then 가지에 ${elseCmd}가 섞였다`);
+  if (elseBlock.includes(thenCmd)) problems.push(`else 가지에 ${thenCmd}가 섞였다`);
+  if (run.match(/gh issue create/g)?.length !== 1) problems.push('새 이슈 만들기가 하나가 아니다');
+  if (run.match(/gh issue comment/g)?.length !== 1) problems.push('덧붙이기가 하나가 아니다');
+  return problems;
+}
+
+test('BOT-161 ④ DAST 예약 실패 이슈는 열린 이슈가 없을 때만 만들고, 있으면 덧붙이며 제목은 고정이다', { skip: !YAML && 'yaml 패키지가 없다(pnpm install 전)' }, () => {
+  const d = wfDoc('dast-nightly.yml');
+  const run = d.jobs['notify-scheduled-failure'].steps.map((s) => s.run ?? '').join('\n');
+  assert.deepEqual(issueBranches(run), []);
   const title = run.split('\n').find((l) => l.includes('--title'));
   assert.ok(title, '이슈 제목 줄이 없다');
   assert.ok(!/GITHUB_RUN_ID|RUN_ID|\$TITLE|run_id|\$\{\{/i.test(title), '실행 ID·동적 제목을 써서 실행마다 새 이슈가 생긴다');
   assert.match(title, /\[SEV3\]/, 'SEV3 제목이 아니다');
+});
+
+// F-09-6-t2 S7(RV096-09): 셸 꼴이 달라도 같은 판정이어야 한다(계획 docs/review/plans/F-09-6-t2.md §3.7·§6 S7). 고정 꼴 넷: 맞는 둘·틀린 둘.
+const ISSUE_LIST = `gh issue list --repo "$GITHUB_REPOSITORY" --state open --search '"DAST 야간 점검 실패" in:title' --json number --jq '.[0].number // empty'`;
+const ISSUE_CREATE = `gh issue create --repo "$GITHUB_REPOSITORY" \\\n    --title "[SEV3] DAST 야간 점검 실패" \\\n    --body "DAST(ZAP 기준선) 예약 실행이 실패했습니다. 실행: $RUN_URL"`;
+const ISSUE_COMMENT = `gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" \\\n    --body "DAST(ZAP 기준선) 예약 실행이 다시 실패했습니다. 실행: $RUN_URL"`;
+const ISSUE_FORMS = {
+  // 따옴표 친 명령 치환, then을 다음 줄, 비었을 때(-z) then에서 만든다
+  quotedNextLineThen: `existing="$(${ISSUE_LIST})"\nif [ -z "$existing" ]\nthen\n  ${ISSUE_CREATE}\nelse\n  ${ISSUE_COMMENT}\nfi\n`,
+  // 따옴표 친 명령 치환, ! -n 극성, then을 다음 줄(들여쓰기)
+  quotedNegatedNextLine: `existing="$(${ISSUE_LIST})"\nif [ ! -n "\${existing}" ]\n  then\n  ${ISSUE_CREATE}\nelse\n  ${ISSUE_COMMENT}\nfi\n`,
+  // 두 가지 모두에 만들기가 있다(열린 이슈가 있어도 새로 연다)
+  createInBoth: `existing="$(${ISSUE_LIST})"\nif [ -z "$existing" ]\nthen\n  ${ISSUE_CREATE}\nelse\n  ${ISSUE_CREATE}\nfi\n`,
+  // 극성을 뒤집었다(열린 이슈가 있을 때 만들고 없을 때 덧붙인다)
+  reversed: `existing=$(${ISSUE_LIST})\nif [ -n "$existing" ]; then\n  ${ISSUE_CREATE}\nelse\n  ${ISSUE_COMMENT}\nfi\n`,
+};
+
+test('BOT-161 ⑤ 야간 이슈 분기 검사는 따옴표 친 명령 치환과 다음 줄 then도 같은 판정이고, 두 가지에 만들기가 함께 있으면 막는다', () => {
+  assert.deepEqual(issueBranches(ISSUE_FORMS.quotedNextLineThen), [], '따옴표 친 명령 치환·다음 줄 then(-z)을 틀렸다고 본다');
+  assert.deepEqual(issueBranches(ISSUE_FORMS.quotedNegatedNextLine), [], '따옴표 친 명령 치환·! -n·다음 줄 then을 틀렸다고 본다');
+  // 틀린 둘은 읽지 못해서가 아니라 가지 안의 명령 때문에 막힌다
+  const both = issueBranches(ISSUE_FORMS.createInBoth);
+  assert.ok(both.includes('else 가지에 gh issue create가 섞였다'), `두 가지 모두 만들기를 막지 않는다: ${JSON.stringify(both)}`);
+  assert.ok(both.includes('새 이슈 만들기가 하나가 아니다'), JSON.stringify(both));
+  const reversed = issueBranches(ISSUE_FORMS.reversed);
+  assert.ok(reversed.includes('then 가지에 gh issue comment가 없다') && reversed.includes('then 가지에 gh issue create가 섞였다'), `뒤집은 극성을 막지 않는다: ${JSON.stringify(reversed)}`);
 });
 
 test('BOT-161 security-scan.yml은 예약 실행에도 issues: write를 두지 않고(workflow_call 권한 규칙), security-scan-notify.yml이 예약 실패만 SEV3 이슈로 연다', { skip: !YAML && 'yaml 패키지가 없다(pnpm install 전)' }, () => {
