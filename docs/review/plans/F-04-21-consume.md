@@ -465,6 +465,9 @@ static register(
   - `pnpm --filter @peaket/trust-svc test:integration test-int/reassess-candidate.int.test.ts` → 고치기 전 **4 시간 초과**, 고친 뒤 **4/4 통과**.
   - 단위: `pnpm --filter @peaket/queue-svc test` **764/764**, `pnpm --filter @peaket/trust-svc test` **250/250**, `pnpm --filter @peaket/queue-svc typecheck` 0. 남은 컨테이너 0.
 - **구현 담당 할 일(MQ-01 ③)**: `expiresOf`가 `HMGET` 응답의 첫 값을 `startsAtMs`로 읽게 고친다(값이 `null`이면 cfg 없음 기본값). 고친 뒤 위 통합 시험 10/10과 단위 시험을 다시 돈다. 시험은 고치지 않는다.
+- **MQ-01 ③ 처리(2026-12-07, 구현 쪽 리뷰 반영 `claude-mq-consume-impl`)**: `services/queue-svc/src/modules/reassess/adapters/redis-waiting-isolation.ts`의 `expiresOf`가 `HMGET cfg startsAtMs` 응답 배열의 첫 값을 `startsAtMs`로 읽게 고쳤다. 첫 값이 `null`·빈 값·숫자 아님(1~16자리 수가 아님)이면 전처럼 cfg 없음 기본값(지금 + 2일)이다. 공연 시작이 있으면 verify는 `startsAtMs − 24시간`(판매 종료), removed는 `startsAtMs`(판매 종료 + 1일)로 계획 §4.3 7과 같다. 쓰지 않던 HGETALL 짝 읽기와 객체 읽기 갈래는 지웠다. 이 묶음에서 cfg를 읽는 곳은 이 한 곳뿐이다(격리·보정·조회 Lua는 cfg를 읽지 않는다). 시험은 고치지 않았다.
+  - `pnpm exec turbo run build --filter=@peaket/queue-svc^...` 3/3 뒤 `pnpm --filter @peaket/queue-svc test:integration test-int/reassess-isolation.int.test.ts` → **10/10 통과**(7.3초). 띄운 컨테이너는 남지 않았다(실행 앞뒤 목록 같음).
+  - `pnpm --filter @peaket/queue-svc test` **764/764**(58 파일), `pnpm exec turbo run typecheck --filter=@peaket/queue-svc` 7/7 성공, `pnpm lint` 0.
 
 ### 합치기 게이트 지적 시험 재리뷰(2026-12-07)
 
@@ -503,6 +506,7 @@ static register(
 | impl | opencode-f0421-consume-impl | deepseek-v4.1-flash | 2026-12-07T06:00+09:00 | 2026-12-08T12:00+09:00 |
 | test | claude-mq-trust-test | claude-opus-5-5 | 2026-12-07T09:48+09:00 | 2026-12-07T10:05+09:00 |
 | review | claude-mq-trust-test-review | claude-opus-5-5 | 2026-12-07T10:06+09:00 | 2026-12-07T10:15+09:00 |
+| impl | claude-mq-consume-impl | claude-opus-5-5 | 2026-12-07T10:11+09:00 | 2026-12-07T10:15+09:00 |
 
 - B등급이라 구현 리뷰 줄은 없다. `review`는 시험 리뷰다. 구현 담당은 고정된 시험을 고치지 못하고, 시험이 정본과 어긋나 보이면 `시험 이의`로 멈춘다(`docs/architecture.md` §8.6 3).
 - 시각은 계획 시점의 예정이고 실제 작업 시각과 다를 수 있다. 기록 담당이 실제 시각으로 고친다.

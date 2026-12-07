@@ -13,15 +13,14 @@ const COMPENSATE = redisScript(COMPENSATE_ISOLATION_LUA);
 
 const str = (v: unknown): string => (Buffer.isBuffer(v) ? v.toString('utf8') : String(v));
 
-/** 판매 종료(공연 시작 24시간 전)와 빠진 번호 비트맵 수명(판매 종료 + 1일). cfg가 없으면 지금 + 2일 [가정] */
-function expiresOf(cfg: unknown, nowMs: number): { removedExpireAtMs: number; verifyExpireAtMs: number } {
-  const fields: Record<string, string> = {};
-  if (Array.isArray(cfg)) {
-    for (let i = 0; i + 1 < cfg.length; i += 2) fields[str(cfg[i])] = str(cfg[i + 1]);
-  } else if (cfg && typeof cfg === 'object') {
-    for (const [k, v] of Object.entries(cfg as Record<string, unknown>)) fields[k] = str(v);
-  }
-  const startsAtMs = fields.startsAtMs !== undefined && /^\d{1,16}$/.test(fields.startsAtMs) ? Number(fields.startsAtMs) : Number.NaN;
+/**
+ * 판매 종료(공연 시작 24시간 전)와 빠진 번호 비트맵 수명(판매 종료 + 1일). cfg가 없으면 지금 + 2일 [가정]
+ * `started`는 `HMGET cfg startsAtMs` 응답이다: 필드 이름 없이 값만 담은 배열(`["…"]`, 없으면 `[null]`)이라 첫 값을 읽는다.
+ */
+function expiresOf(started: unknown, nowMs: number): { removedExpireAtMs: number; verifyExpireAtMs: number } {
+  const raw = Array.isArray(started) ? started[0] : undefined;
+  const text = raw === null || raw === undefined ? '' : str(raw);
+  const startsAtMs = /^\d{1,16}$/.test(text) ? Number(text) : Number.NaN;
   if (!Number.isFinite(startsAtMs)) return { removedExpireAtMs: nowMs + 2 * 86_400_000, verifyExpireAtMs: nowMs + 2 * 86_400_000 };
   return { removedExpireAtMs: startsAtMs, verifyExpireAtMs: startsAtMs - 86_400_000 };
 }
