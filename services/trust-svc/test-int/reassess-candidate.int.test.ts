@@ -1,5 +1,5 @@
 // Docker 통합: 실제 Kafka 3.9.2·Valkey 8.1·가짜 queue gRPC로 후보 소비를 돈다(F-04-21-consume, 계획 §6.3).
-// 이 계획 커밋에서는 작성만 하고 실행하지 않는다(게이트에서 Docker 잠금을 잡고 trust-svc 기존 통합 시험과 함께 돈다).
+// 2026-12-07 합치기 게이트(MQ-02)에서 처음 실제로 돌려, LATEST 새 그룹이 읽기 전에 보낸 후보를 건너뛰던 시험 조립을 고쳤다.
 // 필요한 것: Docker 엔진, apache/kafka:3.9.2, valkey/valkey:8.1-alpine. Kafka 토픽은 시험이 먼저 만든다(자동 생성 끔).
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
@@ -41,6 +41,35 @@ let mode: ReassessMode = 'SHADOW';
 let queueCalls = 0;
 const queueResults: string[] = [];
 const warnings: Record<string, unknown>[] = [];
+/** 준비 레코드가 끝난 뒤의 후보 토픽 커밋 위치. 아래 시험의 오프셋은 모두 이 위치에서 센다 */
+let base = 0;
+
+/**
+ * 후보 소비자가 실제로 읽기 시작할 때까지 기다린다(MQ-02).
+ * 소비자는 정본대로 커밋이 없으면 LATEST에서 시작하고(docs/streaming.md §2.6), `started`는 '연결하고 구독했다'까지다.
+ * 그래서 파티션을 받아 끝 위치를 정하기 전에 보낸 후보는 건너뛴다. 읽지 못하는 준비 레코드(Avro 머리 없음 → 위치만 남기고 커밋,
+ * 판정·격리 없음)를 1초마다 보내고, 커밋 위치가 토픽 끝과 같아질 때까지 본다.
+ */
+async function ready(): Promise<void> {
+  let sentAt = 0;
+  await until(
+    async () => {
+      const committed = (await kafka.groupOffsets(GROUP, CANDIDATES)).get(0) ?? 0;
+      if (committed >= 1 && committed === (await kafka.endOffsets(CANDIDATES)).get(0)) {
+        base = committed;
+        return true;
+      }
+      if (Date.now() - sentAt >= 1_000) {
+        sentAt = Date.now();
+        await producer.send({ topic: CANDIDATES, messages: [{ key: 'it-ready', value: Buffer.from('it-ready') }] });
+      }
+      return false;
+    },
+    '후보 소비자 준비(준비 레코드 커밋)',
+    60_000,
+    250,
+  );
+}
 
 const encoder = createAvroEncoder({
   schemaIds: { [`${CANDIDATES}-${RECORD}`]: 14 },
@@ -175,6 +204,7 @@ beforeAll(async () => {
       logger: { warn: (o: object) => void warnings.push(o as Record<string, unknown>) },
     });
   await consumer.started;
+  await ready();
 }, 180_000);
 
 afterAll(async () => {
@@ -231,14 +261,14 @@ describe('ST-T5·ST-T6·ST-T13 실제 Kafka·Valkey·queue gRPC 후보 소비', 
     // 같은 그룹이 같은 레코드를 다시 읽어도 판정이 늘지 않는다(중복 표시)
     await until(async () => {
       const offs = await kafka.groupOffsets(GROUP, CANDIDATES);
-      return (offs.get(0) ?? -1) >= 10;
+      return (offs.get(0) ?? -1) >= base + 10;
     }, '중복 후보 커밋');
     expect(collector.records.length).toBe(before);
     expect(queueCalls).toBe(2);
   });
 
   test('ST-T13 [ASVS v5.0.0-16.3.3] 소비자를 다시 띄운 뒤에도 같은 eventKey는 다시 처리하지 않고 커밋 위치가 이어진다', async () => {
-    // RV-03: 같은 그룹으로 소비자를 다시 띄운다. 커밋 위치(10) 뒤의 레코드를 새 소비자가 다시 읽고,
+    // RV-03: 같은 그룹으로 소비자를 다시 띄운다. 커밋 위치(base + 10) 뒤의 레코드를 새 소비자가 다시 읽고,
     // 이미 처리한 eventKey는 tr:rc 기억이 막아 판정·격리가 늘지 않는다.
     await need(consumer, '첫 소비자').stop();
     const start = need(startConsumer, '소비자 시작 함수');
@@ -254,10 +284,10 @@ describe('ST-T5·ST-T6·ST-T13 실제 Kafka·Valkey·queue gRPC 후보 소비', 
     expect(got.filter((v) => v.eventKey === old.eventKey)).toHaveLength(1);
     expect(queueCalls).toBe(2);
 
-    // 새 소비자가 두 레코드(오프셋 10·11)를 읽고 커밋해야 12가 된다. 같은 그룹이라 처음부터 다시 읽지 않는다
+    // 새 소비자가 두 레코드(오프셋 base + 10·11)를 읽고 커밋해야 base + 12가 된다. 같은 그룹이라 처음부터 다시 읽지 않는다
     await until(async () => {
       const offs = await kafka.groupOffsets(GROUP, CANDIDATES);
-      return (offs.get(0) ?? -1) >= 12;
+      return (offs.get(0) ?? -1) >= base + 12;
     }, '재시작 뒤 후보 커밋');
     expect(collector.records.length).toBe(10);
   });

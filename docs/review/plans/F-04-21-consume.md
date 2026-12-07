@@ -449,6 +449,23 @@ static register(
 - **시험이 정한 인터페이스(받아들임)**: `trustCandidateSchemaSource(env, registryUrl?)`, `ConsumeTrustCandidate`의 선택 `logger`, `MemoryWaitingIsolation`의 `db`·`afterLookup`, `REASSESS_WINDOW_MS`·`capOf`·`reasonOfPattern`, `startTrustCandidateConsumer` options(`registry`·`auth` 선택, `logger` 선택), `IsolateWaiting(store, clock)`·`RedisWaitingIsolation(redis)`·`isolateWaitingHandlers(useCase, log)`를 시험 쪽 공개 면으로 받아들인다. `start.ts` 소스 검사가 요구하는 `reassessSignals` 식별자와 queue 상한 로그 event 이름 `queue_reassess_cap_reached`도 시험 쪽 경계 이름으로 받아들인다(계획 §4.6은 '결과·상한 도달을 로그로 남긴다'만 정하고 이름은 정하지 않았으므로 계획 수정은 하지 않는다). 구현이 다르게 하려면 '시험 이의'에 적는다.
 - **시험·구현 동결**: 구현 담당은 이 시험을 고치지 않고 통과시킨다. 구현은 IO-01~04 반영 뒤 시험 16/16·17/17을 통과했으므로 함께 동결한다. 시험이 정본과 어긋나 보이면 `시험 이의`에 적고 멈춘다.
 
+### 합치기 게이트 지적(2026-12-07, 감독)
+
+감독이 이 가지를 최신 develop 위에 다시 쌓고 Docker 통합 시험을 처음 실제로 돌렸더니 두 파일이 실패했다(원래 가지도 같다). 시험 쪽 리뷰 반영 담당 `claude-mq-trust-test`가 실제 컨테이너로 돌려 가렸다.
+
+| 번호 | 원인(시험/구현) | 처리 |
+| --- | --- | --- |
+| MQ-01 ① | 시험. Valkey 세계의 `reassess()`가 `ZRANGE … WITHSCORES` 응답을 평평한 배열로 읽었다. 플랫폼 클라이언트(RESP3)는 `[[멤버, 점수], …]` 짝 배열을 준다(실제 응답 `[["m",5]]` 확인). 그래서 50건이 25건, 1건이 0건으로 읽혀 상한·경계·eventKey·ALREADY_ISOLATED 사례가 구현이 맞아도 실패했다. | `zsetOf`가 짝 배열과 평평한 배열을 모두 읽는다. |
+| MQ-01 ② | 시험. 10분 칸 사례가 옛 격리 표시의 점수를 호스트 `Date.now()`로 썼는데, Lua는 Redis `TIME`으로 센다(`docs/data.md` `q:{event:E}:reassess` '점수 = Redis TIME 밀리초'). 컨테이너 시계와 수백 ms 어긋나고, 시드부터 Lua까지도 시간이 흘러 599,999ms 사례가 칸 밖으로 밀렸다. | 시드 점수를 Valkey `TIME` 기준으로 쓴다. 세계에 `timeSlackMs`(없으면 1)를 두어 '칸 안' 나이를 `600,000 − timeSlackMs`로 둔다. 메모리 세계는 599,999·600,000ms 정확한 경계를 그대로 보고, Valkey는 595,000·600,000ms로 본다(Redis TIME은 멈출 수 없다). |
+| MQ-01 ③ | **구현.** `services/queue-svc/src/modules/reassess/adapters/redis-waiting-isolation.ts`의 `expiresOf`가 `HMGET cfg startsAtMs` 응답(값 배열 `["…"]`, 필드 이름 없음)을 `HGETALL`처럼 필드·값 짝으로 읽어 `startsAtMs`를 끝내 찾지 못한다. 그래서 cfg가 있어도 늘 '없음' 기본값(지금 + 2일)으로 떨어져 `q:{event:E}:verify`가 판매 종료(공연 시작 − 24시간, `docs/data.md` `q:{event:E}:verify` '수명은 `q:dup`과 같다')가 아니라 지금 + 2일까지 산다. 계획 §4.3 7. | 시험은 그대로 두되, 공연 시작을 지금 + 5일로 옮겨 기본값(2일)과 verify(4일)·removed(5일) 수명이 모두 달라지게 했다(전에는 removed가 기본값과 우연히 같아 가려졌다). 단언에 정본 근거 문구를 달았다. **실패가 남는 것이 맞다.** 확인으로 `expiresOf`만 임시로 고쳐 돌리면 10/10이 통과했다(되돌림, 커밋 안 함). |
+| MQ-02 | 시험. 후보 소비자는 정본대로 커밋이 없으면 LATEST에서 시작하는데(`docs/streaming.md` §2.6), `started`는 '연결하고 구독했다'까지라 시험이 곧바로 보낸 후보를 건너뛰었다. 판정을 30초 기다리다 시험 시간(30초)에 걸려 4개 모두 시간 초과였다. 부하 때문이 아니다(다시 돌려도 같다). | `beforeAll`의 `ready()`가 읽지 못하는 준비 레코드(Avro 머리 없음 → 위치만 남기고 커밋, 판정·격리 없음)를 1초마다 보내고, 커밋 위치가 토픽 끝과 같아질 때까지 본다. ST-T13의 커밋 위치 단언은 그 위치(`base`)에서 센다(`base + 10`·`base + 12`). 판정 수·격리 RPC 수 단언은 그대로다. |
+
+- **실행**(`pnpm exec turbo run build --filter=@peaket/queue-svc^... --filter=@peaket/trust-svc^...` 뒤):
+  - `pnpm --filter @peaket/queue-svc test:integration test-int/reassess-isolation.int.test.ts` → 고치기 전 **6 실패·4 통과**, 고친 뒤 **1 실패·9 통과**. 남은 1개는 MQ-01 ③ 구현 몫(`verify 수명 … expected 172800006 to be greater than 345595000`).
+  - `pnpm --filter @peaket/trust-svc test:integration test-int/reassess-candidate.int.test.ts` → 고치기 전 **4 시간 초과**, 고친 뒤 **4/4 통과**.
+  - 단위: `pnpm --filter @peaket/queue-svc test` **764/764**, `pnpm --filter @peaket/trust-svc test` **250/250**, `pnpm --filter @peaket/queue-svc typecheck` 0. 남은 컨테이너 0.
+- **구현 담당 할 일(MQ-01 ③)**: `expiresOf`가 `HMGET` 응답의 첫 값을 `startsAtMs`로 읽게 고친다(값이 `null`이면 cfg 없음 기본값). 고친 뒤 위 통합 시험 10/10과 단위 시험을 다시 돈다. 시험은 고치지 않는다.
+
 ## 시험 이의
 
 - **IO-01 `TrustVerdict.pairedEventKey`와 REASSESS 그림자 판정 — 정본 수정 완료**: 정본 `docs/api/asyncapi.yaml` `TrustVerdict.pairedEventKey`의 `x-present-when`을 `[{ shadow: [true], source: [REALTIME, HONEYPOT, SAMPLE_REVIEW, POST_LABEL] }]`로 좁혀 source REASSESS를 뺐다(`docs/api/avro/peaket/telemetry/TrustVerdict.avsc`·README·생성물도 함께). 이제 REASSESS 그림자 판정은 `shadow: true`·`pairedEventKey` 없이 인코딩된다. 계획 §3.2·§3.4와 `test/reassess-verdict.test.ts`의 모양과 정본이 맞는다.
@@ -465,6 +482,7 @@ static register(
 | test | opencode-f0421-consume-test | deepseek-v4.1-flash | 2026-12-06T04:42:31+09:00 | 2026-12-06T06:35:06+09:00 |
 | review | opencode-f0421-consume-review | deepseek-v4.1-flash | 2026-12-06T06:40+09:00 | 2026-12-06T07:00+09:00 |
 | impl | opencode-f0421-consume-impl | deepseek-v4.1-flash | 2026-12-07T06:00+09:00 | 2026-12-08T12:00+09:00 |
+| review-fix | claude-mq-trust-test | claude-opus-5-5 | 2026-12-07T09:48+09:00 | 2026-12-07T10:05+09:00 |
 
 - B등급이라 구현 리뷰 줄은 없다. `review`는 시험 리뷰다. 구현 담당은 고정된 시험을 고치지 못하고, 시험이 정본과 어긋나 보이면 `시험 이의`로 멈춘다(`docs/architecture.md` §8.6 3).
 - 시각은 계획 시점의 예정이고 실제 작업 시각과 다를 수 있다. 기록 담당이 실제 시각으로 고친다.

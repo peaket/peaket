@@ -1,5 +1,5 @@
 // Docker 통합: 실제 Valkey 8.1에서 B-T12 재평가 대기 격리를 돈다(F-04-21-consume, 계획 §4.3·§6.3).
-// 이 계획 커밋에서는 실행하지 않는다(게이트에서 Docker 잠금을 잡고 queue-svc 기존 통합 시험과 함께 돈다).
+// 2026-12-07 합치기 게이트(MQ-01)에서 처음 실제로 돌려 시험 조립 결함(점수 시각·ZRANGE 응답 읽기)을 고쳤다.
 // 필요한 것: Docker 엔진, valkey/valkey:8.1-alpine(단일 노드).
 import { createHotRedis, systemClock, type HotRedis } from '@peaket/platform';
 import { afterAll, beforeAll, expect, test } from 'vitest';
@@ -22,6 +22,24 @@ afterAll(async () => {
 });
 
 const cmd = (key: string, args: string[], binary = false) => redis.command(args, { key, deadlineMs: 5_000, binary });
+
+/** Valkey 서버 시각(ms). 격리 Lua가 Redis TIME으로 10분 칸을 세므로(docs/data.md `q:{event:E}:reassess`) 시드 점수도 같은 시계로 쓴다 */
+async function serverNowMs(key: string): Promise<number> {
+  const t = (await cmd(key, ['TIME'])) as unknown[];
+  return Number(String(t[0])) * 1000 + Math.floor(Number(String(t[1])) / 1000);
+}
+
+/** RESP2 평평한 배열 [m, s, m, s]와 RESP3 짝 배열 [[m, s], …]을 모두 (멤버 → 점수)로 읽는다 */
+function zsetOf(raw: unknown): Map<string, number> {
+  const out = new Map<string, number>();
+  if (!Array.isArray(raw)) return out;
+  if (raw.every((e) => Array.isArray(e))) {
+    for (const [m, sc] of raw as unknown[][]) out.set(String(m), Number(sc));
+    return out;
+  }
+  for (let i = 0; i + 1 < raw.length; i += 2) out.set(String(raw[i]), Number(raw[i + 1]));
+  return out;
+}
 
 interface Store {
   lookup(i: { eventId: string; pid: string }): Promise<unknown>;
@@ -60,6 +78,8 @@ async function valkeyWorld(): Promise<World> {
   return {
     isolate,
     now: () => Date.now(),
+    // 시드(ZADD)부터 격리 Lua의 TIME까지 몇 ms가 흐른다. 칸 안 사례는 이만큼 여유를 둔다(경계 정확값은 메모리 세계가 본다)
+    timeSlackMs: 5_000,
     nextEvent: () => `ev-it-${process.pid}-${Date.now().toString(36)}-${n++}`,
     setAfterLookup(fn) {
       hook = fn;
@@ -77,7 +97,9 @@ async function valkeyWorld(): Promise<World> {
       for (const seq of i.removed ?? []) await cmd(keys.removed(i.eventId), ['SETBIT', keys.removed(i.eventId), String(seq), '1']);
       for (const [h, v] of i.verify ?? []) await cmd(keys.verify(i.eventId), ['HSET', keys.verify(i.eventId), h, v]);
       for (const r of i.reassess ?? []) {
-        await cmd(reassessKey(i.eventId), ['ZADD', reassessKey(i.eventId), String(Date.now() - r.ageMs), r.eventKey]);
+        // 호스트 시계와 컨테이너 시계는 수백 ms 어긋날 수 있다. 점수는 Lua와 같은 Redis TIME 기준으로 쓴다(MQ-01)
+        const at = (await serverNowMs(reassessKey(i.eventId))) - r.ageMs;
+        await cmd(reassessKey(i.eventId), ['ZADD', reassessKey(i.eventId), String(at), r.eventKey]);
         await cmd(metaKey(i.eventId), ['HSET', metaKey(i.eventId), r.eventKey, r.meta ?? `0:${'0'.repeat(64)}`]);
       }
     },
@@ -96,11 +118,8 @@ async function valkeyWorld(): Promise<World> {
       return out;
     },
     async reassess(eventId) {
-      const raw = (await cmd(reassessKey(eventId), ['ZRANGE', reassessKey(eventId), '0', '-1', 'WITHSCORES'])) as unknown;
-      const flat = Array.isArray(raw) ? raw.map(String) : [];
-      const out = new Map<string, number>();
-      for (let i = 0; i + 1 < flat.length; i += 2) out.set(flat[i]!, Number(flat[i + 1]));
-      return out;
+      // RESP3는 WITHSCORES를 [멤버, 점수] 짝 배열로 준다. 평평하다고 보면 50개가 25개로 읽혔다(MQ-01)
+      return zsetOf(await cmd(reassessKey(eventId), ['ZRANGE', reassessKey(eventId), '0', '-1', 'WITHSCORES']));
     },
     async meta(eventId) {
       const raw = (await cmd(metaKey(eventId), ['HGETALL', metaKey(eventId)])) as unknown;
@@ -120,7 +139,8 @@ reassessCases('Valkey', valkeyWorld);
 test('B-T12 Valkey에서 재평가 격리 표시의 수명은 10분 칸 20분이고 verify·removed는 판매 종료 기준이다', async () => {
   const w = await valkeyWorld();
   const eventId = w.nextEvent();
-  const startsAtMs = Date.now() + 2 * 86_400_000;
+  // 공연 시작을 지금 + 5일로 둔다. cfg 없음 기본값(지금 + 2일, 계획 §4.3 7)과 두 수명이 모두 달라 cfg를 읽지 못하면 둘 다 드러난다(MQ-01)
+  const startsAtMs = Date.now() + 5 * 86_400_000;
   const cfg = keys.cfg(eventId);
   await cmd(cfg, ['HSET', cfg, 'startsAtMs', String(startsAtMs), 'opensAtMs', String(Date.now() - 1_000), 'lobbyShuffle', '1', 'openBatch', '1', 'rev', '1']);
   await w.seed({ eventId, pid: 'pid-ttl', seq: 200, serving: 0, dup: `1:1:req-ttl:jny-f0421::${'a'.repeat(64)}` });
@@ -135,8 +155,10 @@ test('B-T12 Valkey에서 재평가 격리 표시의 수명은 10분 칸 20분이
     expect(ttl).toBeLessThanOrEqual(20 * 60_000 + 5_000);
   }
   // verify 수명 = 판매 종료(공연 시작 - 24시간), removed 수명 = 판매 종료 + 1일
-  expect(await pttl(keys.verify(eventId))).toBeGreaterThan(86_400_000 - 5_000);
-  expect(await pttl(keys.verify(eventId))).toBeLessThanOrEqual(86_400_000 + 5_000);
-  expect(await pttl(keys.removed(eventId))).toBeGreaterThan(2 * 86_400_000 - 5_000);
-  expect(await pttl(keys.removed(eventId))).toBeLessThanOrEqual(2 * 86_400_000 + 5_000);
+  const verifyTtl = await pttl(keys.verify(eventId));
+  expect(verifyTtl, 'verify 수명 = 판매 종료(cfg.startsAtMs − 24시간, docs/data.md q:{event:E}:verify)').toBeGreaterThan(4 * 86_400_000 - 5_000);
+  expect(verifyTtl, 'verify 수명 = 판매 종료(cfg.startsAtMs − 24시간, docs/data.md q:{event:E}:verify)').toBeLessThanOrEqual(4 * 86_400_000 + 5_000);
+  const removedTtl = await pttl(keys.removed(eventId));
+  expect(removedTtl, 'removed 수명 = 판매 종료 + 1일(cfg.startsAtMs)').toBeGreaterThan(5 * 86_400_000 - 5_000);
+  expect(removedTtl, 'removed 수명 = 판매 종료 + 1일(cfg.startsAtMs)').toBeLessThanOrEqual(5 * 86_400_000 + 5_000);
 });

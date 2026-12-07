@@ -38,6 +38,11 @@ export interface World {
   setAfterLookup(fn?: (i: { eventId: string; pid: string }) => void | Promise<void>): void;
   nextEvent(): string;
   now(): number;
+  /**
+   * 시드를 쓴 뒤 격리 Lua가 시각을 읽기까지 흐를 수 있는 시간(ms). 없으면 1이다(가짜 시계라 시간이 흐르지 않는다).
+   * 실제 Valkey는 Lua 안의 Redis TIME을 멈출 수 없어, '아직 10분 칸 안' 사례는 600,000ms에서 이만큼 뺀 나이로 둔다(MQ-01).
+   */
+  readonly timeSlackMs?: number;
 }
 
 export const TICKET = 'a'.repeat(64);
@@ -128,7 +133,8 @@ export function reassessCases(label: string, makeWorld: () => Promise<World>): v
   test(`${label} B-T12 10분 칸이 지난 재평가 격리는 상한에서 빠진다`, async () => {
     const w = await makeWorld();
     const now = w.now();
-    for (const ageMs of [599_999, 600_000]) {
+    // 메모리는 599,999·600,000ms 정확한 경계, Valkey는 Lua가 시각을 읽기까지 흐르는 시간을 뺀 '칸 안' 나이와 600,000ms
+    for (const ageMs of [600_000 - (w.timeSlackMs ?? 1), 600_000]) {
       const eventId = w.nextEvent();
       const oldKey = eventKey();
       await w.seed({
@@ -143,7 +149,7 @@ export function reassessCases(label: string, makeWorld: () => Promise<World>): v
       const key = eventKey();
       const result = resultOf(await w.isolate.run({ eventId, pid: 'pid-old-target', eventKey: key, pattern: 'DEVICE_SHARE' }));
       const visible = await w.reassess(eventId);
-      // 경계 포함: 599,999ms는 남아 상한(1)에 닿고, 정확히 600,000ms는 지워져 격리된다
+      // 경계 포함: 599,999ms(칸 안)는 남아 상한(1)에 닿고, 정확히 600,000ms는 지워져 격리된다
       expect({ ageMs, result, oldVisible: visible.has(oldKey), count: visible.size }).toEqual({
         ageMs,
         result: ageMs < 600_000 ? 'CAP_REACHED' : 'ISOLATED',
