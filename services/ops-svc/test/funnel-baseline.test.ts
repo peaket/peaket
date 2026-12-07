@@ -17,8 +17,12 @@
 // - 게이지 어댑터 PromBaselineGauge(implements BaselineGauge): register(registry)로 서비스 레지스트리에 붙인다.
 // - 조립 funnelBaselineFromEnv(env, { gauge, now }) → { refresher: FunnelBaselineRefresher | null; warnings: readonly string[] }.
 //   환경 값 하나라도 없으면(빈 글 포함) refresher는 null이고 경고는 한 줄이다.
+// - (리뷰 FR-1) 주기 실행 FunnelBaselineRefresher.start(intervalMs)·stop(): setInterval처럼 시작한 뒤 intervalMs마다 tick 한 번.
+//   시작 파일 src/main.ts는 PromBaselineGauge를 service.metrics.registry에 붙이고, funnelBaselineFromEnv(process.env, { gauge, … })의
+//   경고를 service.logger.warn으로 남기고, refresher를 60_000ms(계획 §3.3 [가정] FUNNEL_BASELINE_TICK_MS)로 시작하고 SIGTERM에 멈춘다.
 import { PlatformMetrics, fakeClock, validateMetricRegistry } from '@peaket/platform';
-import { describe, expect, test } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   FunnelBaselineRefresher,
   PromBaselineGauge,
@@ -307,5 +311,68 @@ describe('OPS-140-S4-B1 조립 funnelBaselineFromEnv', () => {
     expect(r.refresher).toBeNull();
     expect(r.warnings).toHaveLength(1);
     for (const name of missing) expect(r.warnings[0]).toContain(name);
+  });
+});
+
+// 리뷰 FR-1: 기준선 게이지가 실제 시작 조립에 붙고 60초마다 도는지(계획 §3.3 '도는 법'·'조립', 자주 놓친 결함 BAT-195 시작 파일 조립).
+// main.ts는 DB·Kafka 등을 모두 띄우는 시작 파일이라 단위 시험에서 띄우지 않는다. 주기는 가짜 시계로, 조립은 소스 경계로 본다(S1~S4와 같은 꼴).
+describe('OPS-140-S4-B1 ⑩ 주기 실행과 시작 조립', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test('OPS-140-S4-B1 ⑩-1 start(60_000)이면 59_999ms에는 묻지 않고 60_000ms마다 틱 한 번이며 첫 틱 뒤 긁기 글에 게이지가 있고 stop 뒤에는 돌지 않는다', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const h = harness();
+    h.gold.byScale.set('MEDIUM', MEDIUM_ROWS);
+    h.core.events.push({ eventId: E_MEDIUM, opensAtMs: NOW + 10 * MIN, scale: 'MEDIUM' });
+    h.refresher.start(60_000);
+    try {
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(h.core.asked).toHaveLength(0);
+      expect(await h.series()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(h.core.asked).toHaveLength(1);
+      expect(await h.series()).toEqual(both(E_MEDIUM, 0.7, 0.55));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(h.core.asked).toHaveLength(2);
+    } finally {
+      h.refresher.stop();
+    }
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(h.core.asked).toHaveLength(2);
+  });
+
+  test('OPS-140-S4-B1 ⑩-2 main.ts가 게이지를 서비스 레지스트리에 붙이고 funnelBaselineFromEnv 경고를 남기며 60초 주기로 시작·SIGTERM에 멈춘다', () => {
+    const code = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8')
+      .split('\n')
+      .filter((l) => !l.trimStart().startsWith('//'))
+      .join('\n');
+    expect(code).toMatch(/from '\.\/modules\/funnel-baseline\/index\.js'/);
+    // 게이지: 만들고 서비스 레지스트리에 붙인다. 붙이는 줄은 서비스를 만든 뒤다(앞이면 시작할 때 TDZ 오류)
+    const gaugeDecl = /const (\w+) = new PromBaselineGauge\(\)/.exec(code);
+    expect(gaugeDecl, 'new PromBaselineGauge() 선언').not.toBeNull();
+    const gauge = gaugeDecl![1]!;
+    const registerAt = code.indexOf(`${gauge}.register(service.metrics.registry)`);
+    expect(registerAt, `${gauge}.register(service.metrics.registry)`).toBeGreaterThan(-1);
+    expect(registerAt).toBeGreaterThan(code.indexOf('const service = await createService('));
+    // 조립: 프로세스 환경 값과 그 게이지로 부른다
+    const wiringDecl = /const (\w+) = funnelBaselineFromEnv\(process\.env,\s*\{([^}]*)\}\)/.exec(code);
+    expect(wiringDecl, 'funnelBaselineFromEnv(process.env, { … }) 선언').not.toBeNull();
+    const wiring = wiringDecl![1]!;
+    const deps = wiringDecl![2]!;
+    expect(deps).toMatch(gauge === 'gauge' ? /\bgauge\b/ : new RegExp(`\\bgauge:\\s*${gauge}\\b`));
+    // 환경 값이 없을 때의 경고 한 줄을 시작 로그에 남긴다
+    expect(code).toMatch(new RegExp(`for \\(const (\\w+) of ${wiring}\\.warnings\\) service\\.logger\\.warn\\([^;]*\\b\\1\\b`));
+    // 60초 주기(계획 §3.3 FUNNEL_BASELINE_TICK_MS)로 시작하고 SIGTERM에 멈춘다
+    expect(code).toMatch(new RegExp(`${wiring}\\.refresher\\??\\.start\\((60_000|FUNNEL_BASELINE_TICK_MS)\\)`));
+    const sigtermAt = code.indexOf("process.once('SIGTERM'");
+    expect(sigtermAt).toBeGreaterThan(-1);
+    expect(code.slice(sigtermAt)).toMatch(new RegExp(`${wiring}\\.refresher\\??\\.stop\\(\\)`));
+  });
+
+  test('OPS-140-S4-B1 ⑩-3 주기 상수 FUNNEL_BASELINE_TICK_MS는 계획 §3.3의 60_000ms다', async () => {
+    const mod: Record<string, unknown> = await import('../src/modules/funnel-baseline/index.js');
+    expect(mod.FUNNEL_BASELINE_TICK_MS).toBe(60_000);
   });
 });
