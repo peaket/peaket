@@ -501,7 +501,7 @@ static register(
 | test | opencode-f0421-consume-test | deepseek-v4.1-flash | 2026-12-06T04:42:31+09:00 | 2026-12-06T06:35:06+09:00 |
 | review | opencode-f0421-consume-review | deepseek-v4.1-flash | 2026-12-06T06:40+09:00 | 2026-12-06T07:00+09:00 |
 | impl | opencode-f0421-consume-impl | deepseek-v4.1-flash | 2026-12-07T06:00+09:00 | 2026-12-08T12:00+09:00 |
-| review-fix | claude-mq-trust-test | claude-opus-5-5 | 2026-12-07T09:48+09:00 | 2026-12-07T10:05+09:00 |
+| test | claude-mq-trust-test | claude-opus-5-5 | 2026-12-07T09:48+09:00 | 2026-12-07T10:05+09:00 |
 | review | claude-mq-trust-test-review | claude-opus-5-5 | 2026-12-07T10:06+09:00 | 2026-12-07T10:15+09:00 |
 
 - B등급이라 구현 리뷰 줄은 없다. `review`는 시험 리뷰다. 구현 담당은 고정된 시험을 고치지 못하고, 시험이 정본과 어긋나 보이면 `시험 이의`로 멈춘다(`docs/architecture.md` §8.6 3).
