@@ -120,6 +120,33 @@ test('DS-03 ReferenceGrant가 데모 네임스페이스 여섯에 남아 있다'
   assert.deepEqual([...DEMO_NAMESPACES].sort(), ['core', 'purchase', 'queue', 'ticket', 'trust', 'web'].sort(), '데모 네임스페이스 목록');
 });
 
+// 데모 무대에는 텔레메트리 수집기 배포도 observability 네임스페이스도 없다(DEMO_NAMESPACES 여섯). 수집기를 kind에 싣는 일은 F-01-12의 남은 몫
+// (V-T56 ⑤, ADR-0439 결정 8)이고, 데모는 실제 백엔드만 가리킨다(BAT-087 계획 §6 DS-03). otel ReferenceGrant를 빼는 것과 같은 꼴로
+// 텔레메트리 라우트와 그 라우트를 겨눈 정책, observability ReferenceGrant가 빠져야 한다(CIFIX-mq-2026-12-07 3절 P)
+test('CIFIXMQ ⑧ 데모 게이트웨이 객체에 observability 네임스페이스 객체·gw-fan-telemetry 라우트가 없고, 라우트를 겨눈 정책의 targetRefs는 모두 데모 객체 안의 라우트를 가리킨다(매달린 정책 없음)', () => {
+  const defs = objects();
+  const problems = [];
+  for (const o of defs) if (o.metadata?.namespace === 'observability') problems.push(`observability 네임스페이스 객체 ${o.kind}/${o.metadata?.name}`);
+  if (routesByName(defs, 'gw-fan-telemetry')) problems.push('텔레메트리 라우트 HTTPRoute/gw-fan-telemetry');
+  for (const ref of backendRefs(defs)) if (ref.namespace === 'observability') problems.push(`observability backendRef ${ref.name}`);
+  // ReferenceGrant는 데모 네임스페이스에만 둔다(대상이 없는 네임스페이스면 적용이 'namespaces not found'로 막힌다)
+  for (const g of defs.filter((o) => o.kind === 'ReferenceGrant')) if (!DEMO_NAMESPACES.includes(g.metadata?.namespace)) problems.push(`데모 밖 네임스페이스 ReferenceGrant ${g.metadata?.namespace}/${g.metadata?.name}`);
+  // 정책이 겨누는 라우트·게이트웨이는 데모 객체 안에 있어야 한다
+  const has = (kind, name) => defs.some((o) => o.kind === kind && o.metadata?.name === name);
+  let routeTargets = 0;
+  for (const o of defs) {
+    const refs = [...(o.spec?.targetRefs ?? []), ...(o.spec?.targetRef ? [o.spec.targetRef] : [])];
+    for (const t of refs) {
+      if (t.kind !== 'HTTPRoute' && t.kind !== 'Gateway') continue;
+      if (t.kind === 'HTTPRoute') routeTargets++;
+      if (!has(t.kind, t.name)) problems.push(`${o.kind}/${o.metadata?.name}가 데모에 없는 ${t.kind}/${t.name}를 겨눈다`);
+    }
+  }
+  // 빈 통과를 막는다: 데모에는 라우트를 겨눈 정책(CORS·토큰 확인·한도 등)이 여럿 있다
+  assert.ok(routeTargets >= 10, `라우트를 겨눈 정책 대상 수 ${routeTargets}`);
+  assert.deepEqual(problems, [], '데모 무대에 대상 없는 텔레메트리 객체가 남는다(demoGatewayObjects가 otel처럼 뺀다)');
+});
+
 test('DS-03 게이트웨이 객체는 입력을 바꾸지 않고 앱 리스너·라우트를 더한다', () => {
   const input = readGatewayObjects(GATEWAY_DIR);
   const before = stringify(input);

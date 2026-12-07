@@ -393,7 +393,10 @@ test('D-T36 MG-11 배포 값 service.port: REST 없이 업무 gRPC만 여는 ima
 
 /** 워크플로의 run 줄(주석 줄을 뺀다)과 그 단계·잡 */
 function runLines(file) {
-  const wf = parse(readFileSync(join(REPO, '.github/workflows', file), 'utf8'));
+  return runLinesOf(parse(readFileSync(join(REPO, '.github/workflows', file), 'utf8')));
+}
+/** 읽은 워크플로 객체의 run 줄(대조기 시험이 작은 워크플로 객체로 부른다) */
+function runLinesOf(wf) {
   const out = [];
   for (const [job, j] of Object.entries(wf.jobs ?? {}))
     (j.steps ?? []).forEach((s, i) => {
@@ -416,8 +419,35 @@ function failsTheJob(l, what) {
   if (/^\s*set\s+\+e\b/m.test(l.stepObj.run)) out.push(`${what}: 단계에 set +e`);
   return out;
 }
-/** 한 줄 전체가 그 명령인 run 줄(끝 고정). 뒤에 '|| true' 같은 것이 붙으면 찾지 못한다 */
-const findRun = (lines, re) => lines.find((l) => !l.if && re.test(l.line) && !/(\|\||;|&)/.test(l.line));
+/**
+ * 그 단계가 보통 길(앞 단계가 모두 성공)에서 도는가(CIFIX-mq-2026-12-07 3절 O, CIFIXMQ ⑨).
+ * 조건이 없으면 돈다. 조건이 있으면 같은 잡에서 그 단계보다 앞선 id 단계마다 steps.<id>.outcome을 'success'로 둔 문맥으로
+ * 아래 evalExpr를 계산해 참일 때만 돈다고 본다(단계 이름을 박지 않는다). !cancelled()·always()·success()는 참이라
+ * '앞 실패와 상관없이 도는' 조건(tools-check 3절 N)은 받는다. failure()·앞 단계 실패·문맥에 없는 이름(github.event_name 등)은
+ * 계산하지 못하거나 거짓이라 받지 않는다(검증 V20·V21: 실패 때만 도는 단계·특정 사건에서만 도는 단계는 CI가 늘 돌리는 줄이 아니다)
+ * @returns {string | null} 돌지 않는다고 본 까닭(돌면 null)
+ */
+function stepSkipReason(l) {
+  if (l.if === undefined || l.if === null || l.if === '') return null;
+  const ctx = {};
+  for (const prev of (l.jobObj.steps ?? []).slice(0, l.step)) if (prev.id) ctx[`steps.${prev.id}.outcome`] = 'success';
+  try {
+    return evalExpr(l.if, ctx) ? null : `조건이 보통 길에서 거짓(if ${l.if})`;
+  } catch (e) {
+    return `조건을 계산하지 못한다(if ${l.if}: ${String(e.message).split('\n')[0]})`;
+  }
+}
+/**
+ * 한 줄 전체가 그 명령인 run 줄(끝 고정)이고 보통 길에서 도는 단계의 것. 뒤에 '|| true' 같은 것이 붙거나 조건 때문에 돌지 않으면 찾지 못한다.
+ * why를 주면 맞는 줄을 받지 않은 까닭을 거기에 싣는다
+ */
+const findRun = (lines, re, why = []) =>
+  lines.find((l) => {
+    if (!re.test(l.line) || /(\|\||;|&)/.test(l.line)) return false;
+    const skip = stepSkipReason(l);
+    if (skip) why.push(skip);
+    return skip === null;
+  });
 
 /**
  * GitHub 식(${{ … }})을 문맥으로 계산한다: !cancelled()·always()는 참, ==·!=, &&·||·!·괄호, 작은따옴표 글. 모르는 꼴이면 던진다(검증 V22)
@@ -497,11 +527,54 @@ test('MG-10 V20 V21 CI가 돌린다(tools-check): mesh-policies.mjs --check와 d
     ['node --test "deploy/platform/mesh/test/*.test.mjs"', /^node --test\s+"?deploy\/platform\/mesh\/test\/[^\s"]*"?$/],
     ['node --test "tools/ci/*.test.mjs"(이 파일)', /^node --test\s+"?tools\/ci\/\*\.test\.mjs"?$/],
   ]) {
-    const l = findRun(tools, re);
-    if (!l) missing.push(`${what}(없거나 줄 끝에 다른 것이 붙었다)`);
+    const why = [];
+    const l = findRun(tools, re, why);
+    if (!l) missing.push(`${what}(없거나 줄 끝에 다른 것이 붙었다${why.length ? `, ${why.join(', ')}` : ''})`);
     else missing.push(...failsTheJob(l, what));
   }
   assert.deepEqual(missing, [], `tools-check: ${missing.join(' / ')}`);
+});
+
+test('MG-10 V20 V21 CIFIXMQ ⑨ 조건 단계 판정: 앞 단계 성공 문맥에서 참인 조건(!cancelled()·설치·빌드 성공)의 run 줄은 찾고, failure()·앞 단계 실패·모르는 이름(github.event_name)·뒤 단계 id 조건은 까닭과 함께 찾지 못한다', () => {
+  const CMD = 'node tools/ci/mesh-policies.mjs --check';
+  const RE = /^node tools\/ci\/mesh-policies\.mjs --check$/;
+  /** 설치·빌드 뒤에 그 명령 단계 하나를 둔 작은 워크플로 */
+  const wfWith = (cond, extra = {}) => ({
+    jobs: {
+      tools: {
+        steps: [
+          { uses: 'actions/checkout@x' },
+          { id: 'install', run: 'pnpm install --frozen-lockfile' },
+          { id: 'build-identity', run: 'pnpm exec turbo run build --filter=@peaket/identity-svc...', if: "${{ !cancelled() && steps.install.outcome == 'success' }}" },
+          { run: CMD, ...(cond === undefined ? {} : { if: cond }), ...extra },
+          { id: 'later', run: 'echo 뒤' },
+        ],
+      },
+    },
+  });
+  const look = (cond) => {
+    const why = [];
+    const l = findRun(runLinesOf(wfWith(cond)), RE, why);
+    return { found: l?.line ?? null, why };
+  };
+  // 받는다: 조건 없음, 앞 실패와 상관없이 설치 성공만 보는 꼴, 빌드 결과까지 보는 꼴
+  assert.deepEqual(look(undefined), { found: CMD, why: [] });
+  assert.deepEqual(look("${{ !cancelled() && steps.install.outcome == 'success' }}"), { found: CMD, why: [] });
+  assert.deepEqual(look("${{ !cancelled() && steps.install.outcome == 'success' && steps.build-identity.outcome == 'success' }}"), { found: CMD, why: [] });
+  // 거절한다: 실패 때만, 앞 단계가 실패했을 때만, 특정 사건에서만, 아직 돌지 않은 뒤 단계를 보는 조건
+  for (const [cond, reason] of [
+    ['failure()', /계산하지 못한다.*failure\(\)/],
+    ["${{ steps.install.outcome == 'failure' }}", /보통 길에서 거짓/],
+    ["${{ github.event_name == 'schedule' }}", /계산하지 못한다.*github\.event_name/],
+    ["${{ !cancelled() && steps.later.outcome == 'success' }}", /계산하지 못한다.*steps\.later\.outcome/],
+  ]) {
+    const r = look(cond);
+    assert.equal(r.found, null, `찾으면 안 된다: if ${cond}`);
+    assert.equal(r.why.length, 1, `까닭 하나: if ${cond}`);
+    assert.match(r.why[0], reason, `까닭: if ${cond}`);
+  }
+  // 조건이 맞아도 줄 끝에 다른 것이 붙으면 찾지 않는다(기존 V20·V21 뜻 그대로)
+  assert.equal(findRun(runLinesOf({ jobs: { t: { steps: [{ id: 'install', run: 'pnpm install --frozen-lockfile' }, { run: `${CMD} || true`, if: "${{ !cancelled() && steps.install.outcome == 'success' }}" }] } } }), RE), undefined);
 });
 
 test('MG-10 V22 CI가 돌린다(ci.yml): changes 잡의 tools·kind 범위가 켜지면 tools-check·kind 잡이 돈다(잡 조건을 계산해 본다)', () => {
