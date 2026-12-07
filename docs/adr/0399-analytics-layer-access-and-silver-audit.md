@@ -1,6 +1,6 @@
 # ADR-0399: 분석 저장소의 층별 접근과 실버 조회 기록
 
-- **상태**: 채택(2026-12-03, 추천 적용). OPS-240·OPS-210의 남은 개인정보·보안 몫을 닫는다.
+- **상태**: 채택(2026-12-03, 추천 적용). OPS-240·OPS-210의 남은 개인정보·보안 몫을 닫는다. 결정 1의 `trust_raw_writer`(trust INSERT)는 [ADR-0444](0444-trust-raw-writer-table-grant-only.md)가 `trust.behavior_raw` 표 단위 INSERT로 좁혔다(2026-12-07: 같은 데이터베이스에 표본 원장 세 표가 생겨 데이터베이스 단위 권한이 정본보다 넓어졌다).
 - **관련**: [docs/features/analytics.md](../features/analytics.md) §4.1·§11, [docs/security/asvs/analytics.md](../security/asvs/analytics.md), [docs/security/data-classification.md](../security/data-classification.md) '백업 보존 상한과 파기', [docs/data.md](../data.md) `pseudonymization_log`, ADR-0053 결정 10, ADR-0171, ADR-0190 결정 5, [docs/review/plans/OPS-210.md](../review/plans/OPS-210.md)
 - **관련 ID**: OPS-210, OPS-240, POL-027, NFR-017
 
