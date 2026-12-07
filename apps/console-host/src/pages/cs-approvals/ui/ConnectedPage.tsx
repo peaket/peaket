@@ -1,22 +1,38 @@
 // SCR-046 승인 업무 연결 화면(F-06-3 GAT-290·GAT-300, F-07-2 AC-07·AC-08, d5 §7.7, transfer-refund §7.2, settlement §9).
 // 생성 클라이언트의 목록·상세·승인·반려·철회·세션 읽기만 쓴다. 승인 값은 브라우저 저장소에 남기지 않는다.
 // 계약 조건 변경(CONTRACT_TERMS_CHANGE)은 현재 값↔바꿀 값을 보이고, 요청자가 아닌 commander만 재인증(CMP-064) 뒤 승인·반려한다.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+// 정산서 수기 조정(SETTLEMENT_ADJUSTMENT)은 targetRef로 승인 브리프(금액 항목)를 읽고, 브리프 없이는 승인하지 않는다.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { ensureConsoleApi } from '@/shared/api';
 import { restrictionApproveBody, restrictionDecisionOf, restrictionErrorOf, restrictionRejectIssue, restrictionSummaryOf } from '../model/booking-restriction';
 import { approvalBodyOf, cardActionsOf, decisionFailureOf, rejectionBodyOf } from '../model/contract-approval';
-import { approvalPageOf, approvalViewOf, canAct, errorOf, evidenceOf, ifMatchOf, quorumLabel, type Actor, type ApprovalView } from '../model/live';
+import {
+  approvalPageOf,
+  approvalViewOf,
+  canAct,
+  errorOf,
+  evidenceOf,
+  ifMatchOf,
+  quorumLabel,
+  settlementBriefOf,
+  type Actor,
+  type ApprovalView,
+  type SettlementBrief,
+  type SettlementBriefState,
+} from '../model/live';
 import { BookingRestrictionActions } from './BookingRestrictionActions';
 import { BookingRestrictionCard } from './BookingRestrictionCard';
-import { ApprovalCard } from './cards';
+import { ApprovalCard, SettlementAdjustmentCard } from './cards';
 import { ContractApprovalActions } from './ContractApprovalActions';
 import { FraudApprovalPage } from './FraudApprovalPage';
+import { SettlementAdjustmentForm } from './SettlementAdjustmentForm';
 
 const ops = () => import('@peaket/api-client/endpoints/ops');
 const problemOf = (e: unknown): unknown => (typeof e === 'object' && e !== null && 'problem' in e ? (e as { problem?: unknown }).problem : e);
 const isContract = (view: ApprovalView | null): boolean => view?.kind === 'CONTRACT_TERMS_CHANGE';
+const isSettlementAdjustment = (view: ApprovalView | null): boolean => view?.kind === 'SETTLEMENT_ADJUSTMENT';
 
 export function ConnectedPage() {
   const params = useParams();
@@ -33,13 +49,50 @@ export function ConnectedPage() {
   const [rejectReason, setRejectReason] = useState('');
   const [reauthOpen, setReauthOpen] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
+  const [brief, setBrief] = useState<SettlementBrief | null>(null);
+  const [briefState, setBriefState] = useState<SettlementBriefState>('idle');
   const version = view?.version ?? null;
+  /** 늦게 도착한 브리프 응답이 다른 승인 화면을 덮지 않게 한다 */
+  const briefRequest = useRef(0);
+
+  /** 정산 조정 승인 브리프(F-06-3 S3). SETTLEMENT_ADJUSTMENT 상세에서만 targetRef로 읽고, 읽는 동안 이전 브리프를 지운다 */
+  const loadBrief = useCallback(async (statementId: string) => {
+    const request = ++briefRequest.current;
+    setBrief(null);
+    if (!statementId) {
+      setBriefState('error');
+      return;
+    }
+    setBriefState('loading');
+    try {
+      const { getOpsSettlementApprovalBrief } = await ops();
+      const out = await getOpsSettlementApprovalBrief(statementId);
+      if (request !== briefRequest.current) return;
+      const parsed = settlementBriefOf(out.data);
+      if (parsed === null || parsed.statementId !== statementId) {
+        setBrief(null);
+        setBriefState('error');
+        return;
+      }
+      setBrief(parsed);
+      setBriefState('ready');
+    } catch {
+      if (request !== briefRequest.current) return;
+      // 카드가 실패 문구와 [다시 불러오기]를 보인다(서버 detail 원문은 싣지 않는다)
+      setBrief(null);
+      setBriefState('error');
+    }
+  }, []);
 
   const load = useCallback(async () => {
     if (!ensureConsoleApi()) {
       setNotice({ tone: 'bad', text: '운영 API 주소가 없습니다' });
       return;
     }
+    // 다른 승인으로 이동했을 때 이전 정산서 금액이 잠깐이라도 남지 않게 한다
+    briefRequest.current += 1;
+    setBrief(null);
+    setBriefState('idle');
     try {
       const { getMyOpsAuthSession } = await ops();
       const session = await getMyOpsAuthSession();
@@ -48,7 +101,9 @@ export function ConnectedPage() {
       if (approvalId) {
         const { getOpsApprovalRequest } = await ops();
         const one = await getOpsApprovalRequest(approvalId);
-        setView(approvalViewOf(one.data));
+        const parsed = approvalViewOf(one.data);
+        setView(parsed);
+        if (isSettlementAdjustment(parsed)) await loadBrief(parsed?.targetRef ?? '');
       } else {
         const { listOpsApprovalRequests } = await ops();
         const page = await listOpsApprovalRequests({ limit: 100 });
@@ -57,7 +112,7 @@ export function ConnectedPage() {
     } catch (e) {
       setNotice({ tone: 'bad', text: errorOf(problemOf(e), (e as { status?: number }).status ?? 0).text });
     }
-  }, [approvalId]);
+  }, [approvalId, loadBrief]);
 
   useEffect(() => {
     void load();
@@ -79,10 +134,13 @@ export function ConnectedPage() {
     () => (view && actor ? restrictionDecisionOf(view, actor) : { approve: false, reject: false, withdraw: false }),
     [view, actor],
   );
+  // 브리프가 지금 승인 업무의 정산서(targetRef)와 같고 다 읽혔을 때만 승인한다(다른 ID의 금액으로 승인 금지, IR-02)
+  const briefMatchesTarget = briefState === 'ready' && brief !== null && view !== null && brief.statementId === view.targetRef;
 
   const approve = async (reauthToken?: string) => {
     if (!view) return;
     const contract = isContract(view);
+    const settlement = isSettlementAdjustment(view);
     if (restriction) {
       // 예매 제한은 cs_lead만, 서버 canApprove가 참이고 열린 상태일 때만 확인한다(ADR-0422 결정 4).
       if (!restrictionDecision.approve) return;
@@ -93,6 +151,14 @@ export function ConnectedPage() {
     } else if (contract) {
       if (!view.contractTerms) return;
       if (!cardActionsOf(view, sessionLike).canApprove) return;
+      if (!reauthToken) {
+        setReauthOpen(true);
+        return;
+      }
+    } else if (settlement) {
+      // 브리프를 읽지 못했거나 다른 정산서의 브리프면 무엇을 승인하는지 보이지 않으므로 승인하지 않는다(화면·코드 안전장치)
+      if (brief === null || briefState !== 'ready' || brief.statementId !== view.targetRef) return;
+      if (!canAct(view, actor ?? { accountId: '', role: '' }).approve) return;
       if (!reauthToken) {
         setReauthOpen(true);
         return;
@@ -111,10 +177,14 @@ export function ConnectedPage() {
         ...(ifMatchOf(version) ? { 'If-Match': ifMatchOf(version)! } : {}),
         ...(restriction ? { 'X-Reauth-Token': reauthToken ?? '' } : { 'X-Reauth-Token': contract ? reauthToken! : token }),
       };
+      // 정산 조정은 손입력 칸 대신 재인증 대화상자가 준 토큰을 쓴다
+      if (settlement) headers['X-Reauth-Token'] = reauthToken ?? '';
       const body = restriction ? restrictionApproveBody(reason) : contract ? approvalBodyOf(reason) : { ...(reason.trim() ? { reason: reason.slice(0, 1000) } : {}) };
       const out = await createOpsApprovalRequestApproval(view.approvalId, body, { headers: headers as HeadersInit });
       setView(approvalViewOf(out.data));
       setReauthOpen(false);
+      // 승인 뒤 정산서 상태·금액을 다시 읽는다
+      if (settlement && view.targetRef) await loadBrief(view.targetRef);
       const done = restriction
         ? restriction.branch === 'APPEAL'
           ? '소명을 받아들였습니다. 두 곳에 반영되면 완료됩니다.'
@@ -145,6 +215,7 @@ export function ConnectedPage() {
     if (!view) return;
     if (busy) return;
     const contract = isContract(view);
+    const settlement = isSettlementAdjustment(view);
     let body: { reason: string };
     let headers: Record<string, string>;
     if (restriction) {
@@ -174,7 +245,8 @@ export function ConnectedPage() {
         return;
       }
       body = { reason: reason.slice(0, 2000) };
-      headers = { 'If-Match': ifMatchOf(version) ?? '"1"', 'X-Reauth-Token': token };
+      // 정산 조정 반려는 서버가 재인증을 요구하지 않는다. 다른 종류는 지금처럼 화면 토큰을 싣는다
+      headers = { 'If-Match': ifMatchOf(version) ?? '"1"', ...(settlement ? {} : { 'X-Reauth-Token': token }) };
     }
     setBusy(true);
     setNotice(null);
@@ -182,6 +254,8 @@ export function ConnectedPage() {
       const { createOpsApprovalRequestRejection } = await ops();
       const out = await createOpsApprovalRequestRejection(view.approvalId, body, { headers: headers as HeadersInit });
       setView(approvalViewOf(out.data));
+      // 반려 뒤 정산서 상태·금액을 다시 읽는다
+      if (settlement && view.targetRef) await loadBrief(view.targetRef);
       if (restriction) {
         setNotice({ tone: 'ok', text: '반려했습니다. 예매 제한은 바뀌지 않았습니다.' });
       } else if (contract) {
@@ -208,7 +282,8 @@ export function ConnectedPage() {
 
   const withdraw = async () => {
     if (!view) return;
-    const a = canAct(view, actor ?? { accountId: '', role: '' });
+    // 서버(ApprovalRouter.withdraw)가 정산 조정 철회를 받지 않으므로 화면도 철회를 끈다
+    const a = isSettlementAdjustment(view) ? { ...canAct(view, actor ?? { accountId: '', role: '' }), withdraw: false } : canAct(view, actor ?? { accountId: '', role: '' });
     if (!a.withdraw) return;
     if (busy) return;
     if (!reason.trim()) {
@@ -250,13 +325,43 @@ export function ConnectedPage() {
             <>
               <p>{quorumLabel(view.requiredApprovals)}</p>
               <p>{evidenceOf(view)}</p>
-              <ApprovalCard view={view} />
+              {isSettlementAdjustment(view) ? (
+                <SettlementAdjustmentCard
+                  view={view}
+                  brief={brief}
+                  briefState={briefState}
+                  onReloadBrief={view.targetRef ? () => void loadBrief(view.targetRef) : undefined}
+                />
+              ) : (
+                <ApprovalCard view={view} />
+              )}
             </>
           ) : (
             <BookingRestrictionCard view={view} summary={restriction} />
           )}
           {!restriction ? (
-            contractActions ? (
+            isSettlementAdjustment(view) ? (
+              <>
+                <label>
+                  반려 사유
+                  <textarea maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value.slice(0, 2000))} />
+                </label>
+                <button
+                  type="button"
+                  disabled={busy || !permissions.approve || !briefMatchesTarget}
+                  aria-describedby="sa-approve-why"
+                  onClick={() => void approve()}
+                >
+                  승인
+                </button>
+                <button type="button" disabled={busy || !permissions.reject} onClick={() => void reject()}>
+                  반려
+                </button>
+                <p id="sa-approve-why" className="t-xs muted">
+                  {!briefMatchesTarget ? '지금 승인 업무의 정산서 금액 항목을 불러오지 못해 승인할 수 없습니다.' : '승인하면 재인증 창이 열립니다. 반려는 사유를 적어 할 수 있습니다.'}
+                </p>
+              </>
+            ) : contractActions ? (
               <>
                 <ContractApprovalActions
                   actions={contractActions}
@@ -317,14 +422,18 @@ export function ConnectedPage() {
           )}
         </>
       ) : (
-        <ul>
-          {items.map((row) => (
-            <li key={row.approvalId}>
-              <a href={`/cs/approvals/${row.approvalId}`}>{row.approvalId}</a>
-              <ApprovalCard view={row} />
-            </li>
-          ))}
-        </ul>
+        <>
+          {/* 정산서 수기 조정 요청은 목록 화면에서 cs_lead에게만 보인다(settlement §9) */}
+          {actor?.role === 'cs_lead' ? <SettlementAdjustmentForm /> : null}
+          <ul>
+            {items.map((row) => (
+              <li key={row.approvalId}>
+                <a href={`/cs/approvals/${row.approvalId}`}>{row.approvalId}</a>
+                <ApprovalCard view={row} />
+              </li>
+            ))}
+          </ul>
+        </>
       )}
       {reauthDialog}
     </main>
