@@ -138,6 +138,12 @@ const log = async (port) => JSON.parse((await raw(port, '/__seats/log')).body.to
 
 const decode = { br: brotliDecompressSync, gzip: gunzipSync };
 
+/**
+ * 서버를 부르는 시험의 시간 한도(F081NET-TR-05). 정적 확인을 지나 불러온 서버 모듈이 그래도 포트를 잡거나
+ * 준비(빌드)를 하면 실행기가 멈추지 않고 이 시간 뒤 실패로 끝난다
+ */
+const SERVER_TEST = { timeout: 30_000 };
+
 // ---------------------------------------------------------------------------------------------
 // F081-15: 순수 함수(lib/serve.mjs)
 
@@ -181,7 +187,7 @@ test('F081-15 ② 미리 압축한 세 벌은 풀면 원본과 같고 br은 품�
 // ---------------------------------------------------------------------------------------------
 // F081-16: 랩 서버(seats/server.mjs)
 
-test('F081-16 ① 랩 서버는 좌석맵 파일과 글 형식 정적 자원을 Accept-Encoding대로 압축해 content-encoding·vary·content-length를 단다', async () => {
+test('F081-16 ① 랩 서버는 좌석맵 파일과 글 형식 정적 자원을 Accept-Encoding대로 압축해 content-encoding·vary·content-length를 단다', SERVER_TEST, async () => {
   await withServer(async ({ port, files }) => {
     const targets = [
       [LAYOUT_PATH, LAYOUT_BODY, 'application/json; charset=utf-8'],
@@ -212,7 +218,7 @@ test('F081-16 ① 랩 서버는 좌석맵 파일과 글 형식 정적 자원을 
   });
 });
 
-test('F081-16 ② 압축은 서버가 귀를 열기 전에 한 번만 하고 요청마다 다시 하지 않는다', async () => {
+test('F081-16 ② 압축은 서버가 귀를 열기 전에 한 번만 하고 요청마다 다시 하지 않는다', SERVER_TEST, async () => {
   await withServer(async ({ port, files }) => {
     // 압축 대상: 좌석맵 파일 + 글 형식 자원 셋(index.html·index-x.js·worker-y.js). icon.png는 아니다
     const expectedKeys = ['/assets/index-x.js', '/assets/worker-y.js', '/index.html', 'layout'];
@@ -239,8 +245,8 @@ test('F081-16 ② 압축은 서버가 귀를 열기 전에 한 번만 하고 요
   });
 });
 
-test('F081-16 ③ 제어·스냅샷·layoutRequests 기록은 그대로이고 전송 기록은 reset이 비운다', async () => {
-  await withServer(async ({ port }) => {
+test('F081-16 ③ 제어·스냅샷·layoutRequests 기록은 그대로이고 전송 기록은 reset이 비운다', SERVER_TEST, async () => {
+  await withServer(async ({ port, files }) => {
     const brBody = (await raw(port, LAYOUT_PATH, 'br')).body;
     const idBody = (await raw(port, LAYOUT_PATH)).body;
     assert.deepEqual(idBody, LAYOUT_BODY);
@@ -251,6 +257,16 @@ test('F081-16 ③ 제어·스냅샷·layoutRequests 기록은 그대로이고 �
     assert.equal(snap.headers['content-type'], 'application/octet-stream');
     assert.equal(snap.headers['content-encoding'], undefined);
     assert.ok(snap.body.length > 0);
+    // /v1/ 404는 전송 기록을 남기지 않는다(계획 §2.2 '압축하지 않는 것', F081NET-TR-03)
+    assert.equal((await raw(port, '/v1/none', 'br')).status, 404);
+
+    // 정적 자원 응답마다 전송 한 줄(계획 §2.6, F081NET-TR-01): 글 형식은 고른 인코딩, 그림은 원본
+    const jsBody = (await raw(port, '/assets/index-x.js', 'br')).body;
+    const htmlBody = (await raw(port, '/index.html')).body;
+    const pngBody = (await raw(port, '/icon.png', 'gzip, deflate, br')).body;
+    assert.deepEqual(brotliDecompressSync(jsBody), files['/assets/index-x.js']);
+    assert.deepEqual(htmlBody, files['/index.html']);
+    assert.deepEqual(pngBody, files['/icon.png']);
 
     const before = await log(port);
     assert.ok(Number.isFinite(before.now), '기존 칸 now');
@@ -259,20 +275,27 @@ test('F081-16 ③ 제어·스냅샷·layoutRequests 기록은 그대로이고 �
     assert.equal(before.snapshots.length, 1);
     assert.equal(before.snapshots[0].section, null);
     assert.ok(Array.isArray(before.transfers), 'transfers 칸');
-    const layoutLines = before.transfers.filter((t) => t.kind === 'layout');
-    assert.equal(layoutLines.length, 2, `좌석맵 파일 전송 두 줄(받은 줄: ${JSON.stringify(before.transfers)})`);
+    // 좌석맵 파일 두 줄 + 정적 자원 세 줄뿐이다. 스냅샷·404·/__seats/* 응답은 줄을 남기지 않는다(F081NET-TR-03)
+    assert.equal(before.transfers.length, 5, `전송 줄은 다섯(받은 줄: ${JSON.stringify(before.transfers)})`);
     assert.deepEqual(
-      layoutLines.map(({ encoding, bytes, rawBytes }) => ({ encoding, bytes, rawBytes })),
+      before.transfers.map(({ kind, encoding, bytes, rawBytes }) => ({ kind, encoding, bytes, rawBytes })),
       [
-        { encoding: 'br', bytes: brBody.length, rawBytes: LAYOUT_BODY.length },
-        { encoding: 'identity', bytes: LAYOUT_BODY.length, rawBytes: LAYOUT_BODY.length },
+        { kind: 'layout', encoding: 'br', bytes: brBody.length, rawBytes: LAYOUT_BODY.length },
+        { kind: 'layout', encoding: 'identity', bytes: LAYOUT_BODY.length, rawBytes: LAYOUT_BODY.length },
+        { kind: 'asset', encoding: 'br', bytes: jsBody.length, rawBytes: files['/assets/index-x.js'].length },
+        { kind: 'asset', encoding: 'identity', bytes: files['/index.html'].length, rawBytes: files['/index.html'].length },
+        { kind: 'asset', encoding: 'identity', bytes: files['/icon.png'].length, rawBytes: files['/icon.png'].length },
       ],
     );
-    for (const t of layoutLines) {
+    // 정적 자원 줄의 key는 정적 파일 지도의 열쇠다(계획 §2.5·§3.2)
+    assert.deepEqual(
+      before.transfers.filter((t) => t.kind === 'asset').map((t) => t.key),
+      ['/assets/index-x.js', '/index.html', '/icon.png'],
+    );
+    for (const t of before.transfers) {
       assert.ok(Number.isFinite(t.at), '전송 줄의 at');
       assert.equal(typeof t.key, 'string', '전송 줄의 key');
     }
-    assert.equal(before.transfers.filter((t) => t.kind === 'asset').length, 0, '자원을 받지 않았으니 asset 줄이 없다');
 
     const reset = await raw(port, '/__seats/reset');
     assert.equal(reset.status, 200);
@@ -291,10 +314,12 @@ test('F081-16 ③ 제어·스냅샷·layoutRequests 기록은 그대로이고 �
     assert.equal(none.status, 404);
     assert.equal(none.headers['content-encoding'], undefined);
     assert.deepEqual(JSON.parse(none.body.toString('utf8')), { type: 'about:blank', title: 'Not Found', status: 404 });
+    // 제어·404·기록 읽기 응답은 전송 줄을 남기지 않는다(F081NET-TR-03)
+    assert.deepEqual((await log(port)).transfers, []);
   });
 });
 
-test('F081-16 ④ 서버 모듈은 불러오기만으로 준비·귀 열기를 하지 않고, 명령줄로 띄울 때만 한다', async () => {
+test('F081-16 ④ 서버 모듈은 불러오기만으로 준비·귀 열기를 하지 않고, 명령줄로 띄울 때만 한다', SERVER_TEST, async () => {
   // 두 Playwright 설정이 서버를 띄우는 명령은 그대로다(계획 §2.5)
   for (const file of ['playwright.seats.config.mjs', 'playwright.seatmap-lab.config.mjs']) {
     const { default: config } = await import(pathToFileURL(join(ROOT, file)).href);
@@ -402,22 +427,34 @@ test('F081-17 ③ 보고 요약은 모드마다 좌석맵 파일 인코딩별 �
     run({ network: true, transfer: { layout: { encoding: 'br', bytes: 15_900, rawBytes: 1_830_000 }, assets: { ...assets, bytes: 76_000, rawBytes: 290_000 } } }),
     run({ network: true, transfer: { layout: { encoding: 'gzip', bytes: LAYOUT_GZIP, rawBytes: LAYOUT_RAW }, assets: { ...assets, bytes: 90_000, rawBytes: 280_000 } } }),
     run({ network: true }),
+    // 좌석맵 파일 줄이 없는 회차도 invalidReason처럼 '기록 없음'(none)으로 센다(F081NET-TR-06)
+    run({ network: true, transfer: { layout: null, assets } }),
   ];
   assert.deepEqual(judge.transferSummary(runs), {
-    layout: { encodings: { br: 2, gzip: 1, identity: 0, none: 1 }, maxBytes: LAYOUT_GZIP, maxRawBytes: 1_830_000 },
+    layout: { encodings: { br: 2, gzip: 1, identity: 0, none: 2 }, maxBytes: LAYOUT_GZIP, maxRawBytes: 1_830_000 },
     assets: { maxBytes: 90_000, maxRawBytes: 290_000 },
   });
 
   // 정적 확인: 랩이 회차 기록에 network·transfer를 넣고, summary.json·report.md에 전송 요약을 싣는다
   const spec = readFileSync(LAB_SPEC_FILE, 'utf8');
-  assert.match(spec, /\btransferOf\s*\(/, 'lab.spec.mjs가 transferOf를 부르지 않는다');
-  assert.match(spec, /\btransferSummary\s*\(/, 'lab.spec.mjs가 transferSummary를 부르지 않는다');
-  assert.match(spec, /[{,]\s*transfer\s*[,:}]|\.transfer\s*=/, '회차 기록에 transfer 칸이 없다');
-  // network 칸은 지금도 summary.json에 있다(network: NETWORK). 회차 기록에도 넣으면 두 곳 이상이다
-  const networkKeys = spec.match(/[{,]\s*network\s*[,:}]|\.network\s*=/g) ?? [];
-  assert.ok(networkKeys.length >= 2, `회차 기록에 network 칸이 없다(찾은 곳 ${networkKeys.length}개)`);
+  const specLines = spec.split(/\r?\n/);
+  // 회차 기록을 만드는 곳(F081NET-TR-02): one() 본문(줄 머리 `async function one(`부터 줄 머리 `}`까지)과 runs.push(…) 문.
+  // ${name}.json 머리 객체나 summary.json에만 network·transfer를 넣으면 회차마다 run.network가 없어 무효 규칙이 돌지 않는다
+  const oneAt = specLines.findIndex((l) => /^async function one\(/.test(l));
+  assert.ok(oneAt >= 0, 'lab.spec.mjs에 회차 함수 one()이 없다');
+  const oneEnd = specLines.findIndex((l, k) => k > oneAt && /^\}/.test(l));
+  assert.ok(oneEnd > oneAt, 'one() 본문의 끝을 못 찾았다');
+  const oneBody = specLines.slice(oneAt, oneEnd + 1).join('\n');
+  const pushes = spec.match(/\bruns\.push\([\s\S]*?\);/g) ?? [];
+  const runRecord = [oneBody, ...pushes].join('\n');
+  assert.match(runRecord, /[{,]\s*network\s*[,:}]|\.network\s*=/, '회차 기록(one()·runs.push)에 network 칸이 없다');
+  assert.match(runRecord, /[{,]\s*transfer\s*[,:}]|\.transfer\s*=/, '회차 기록(one()·runs.push)에 transfer 칸이 없다');
   const reportAt = spec.indexOf("test('F081-12");
   assert.ok(reportAt >= 0, 'F081-12 보고서 시험이 없다');
+  // 회차 전송 줄을 모으는 transferOf는 회차를 재는 구간(one()부터 F081-12 앞까지)에서 부른다
+  const measureAt = spec.search(/^async function one\(/m);
+  assert.match(spec.slice(measureAt, reportAt), /\btransferOf\s*\(/, '회차를 재는 구간에서 transferOf를 부르지 않는다');
+  assert.match(spec, /\btransferSummary\s*\(/, 'lab.spec.mjs가 transferSummary를 부르지 않는다');
   const report = spec.slice(reportAt);
   assert.match(report, /'summary\.json'/);
   assert.match(report, /[{,]\s*transfer\s*[,:}]/, 'summary.json에 transfer가 없다');
