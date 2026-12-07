@@ -449,6 +449,23 @@ TTL toDateTime(ts) + INTERVAL 30 DAY;
 - **실행**: `pnpm exec turbo run build --filter=@peaket/trust-reassess^...` 뒤 `pnpm --filter @peaket/trust-reassess test:integration test-int/reassess.int.test.ts` → 고치기 전 `beforeAll` 실패·4개 건너뜀, 고친 뒤 **4/4 통과**(`beforeAll`의 grant 단언 포함), 남은 컨테이너 0. `pnpm --filter @peaket/trust-reassess test` **17/17 통과**.
 - **남는 관찰(이 묶음 밖, 감독·소유자 판단)**: 정본 `docs/features/analytics.md` §11 표와 `docs/security/asvs/analytics.md` v5.0.0-13.2.2는 `trust_raw_writer`를 '`trust.behavior_raw` 쓰기만'으로 적는데, `data/clickhouse/analytics/0001_users.sql`(OPS-210, ADR-0399 결정 1 '`trust` INSERT')은 `GRANT INSERT ON trust.*`를 준다. ADR-0406 뒤 같은 `trust` DB에 `bot_sample_verdict`·`bot_sample_queue`·`bot_sample_review`가 생겨, 지금은 이 사용자가 표본 검토 원장에도 INSERT할 수 있다. `0002`가 표 단위로 좁힌 효과는 데이터베이스 단위 grant가 남는 한 운영에서 나타나지 않는다. 이 묶음의 시험은 `0002`만의 권한으로 작업자가 돈다는 것까지 확인했다.
 
+### 합치기 게이트 지적 시험 재리뷰(2026-12-07)
+
+**판정: MQ-01 ①~④ 닫힘, 새 지적 0건 — 시험 다시 고정.** 리뷰 담당 `claude-mq-trust-test-review`가 시험 커밋 `4de1a83be`(가지 `fix/mq-trust`)를 정본(`docs/features/analytics.md` §11, `docs/security/asvs/analytics.md` v5.0.0-13.2.2, `docs/features/bot-defense.md` B-T13·B-T19 ④·ST-T13, `docs/streaming.md` §2.6)과 시험 지침(`peaket-test-antipatterns`)에 대조하고, Docker로 직접 돌렸다. 이 커밋은 계획과 `test-int/reassess.int.test.ts`만 바꿨고 `src`·SQL은 그대로다.
+
+| 번호 | 판정 | 근거 |
+| --- | --- | --- |
+| MQ-01 ① | 닫힘 | 진단을 따로 띄운 ClickHouse `24.12.6.70` 컨테이너에서 다시 확인했다. `GRANT INSERT ON trust.*` 뒤 표를 만들고 `GRANT INSERT ON trust.behavior_raw`를 더해도 `system.grants`는 `(INSERT, trust, NULL)` 한 줄이고, 데이터베이스 단위를 걷으면 0줄, 그 위에 표 단위만 주면 `(INSERT, trust, behavior_raw)` 한 줄이다. 옛 단언 `table = 'behavior_raw'`는 SQL이 맞아도 늘 거짓이었다. 새 시험은 배포 차례 권한을 '행이 하나 이상이고 모두 trust 안 `behavior_raw`를 덮는 INSERT'로 보고, 걷은 뒤 빈 목록, `0002`만 다시 적용한 뒤 정확히 한 줄(`toEqual`)을 본다. 옛 단언(`some`)보다 좁아졌고, 뒤 시험 넷과 `F-04-21 ⑩`(INSERT 됨·SELECT 거절)은 `0002`만 있는 최소 권한으로 돈다. 약화가 아니다. 다만 배포 차례 단언이 데이터베이스 단위 grant(`table = NULL`)를 받아들이는 것은 아래 '남는 관찰'을 시험이 숨기지 않고 그대로 적은 것이다. |
+| MQ-01 ② | 닫힘 | `createHotRedis`는 약속을 돌려주므로 `await`이 맞다(TA-V05 떠 있는 약속). `afterAll`은 닫기 실패와 상관없이 `finally`에서 컨테이너를 지운다(TA-V07). 실행 뒤 이 시험이 띄운 컨테이너는 남지 않았다. |
+| MQ-01 ③ | 닫힘 | 정본 `docs/streaming.md` §2.6은 `trust-reassess` 시작 위치를 '가장 늦은 곳(LATEST)'으로 정하고 구현 기본값 `TRUST_REASSESS_START_AT`도 `latest`다. 그래서 '구독함'과 '끝 위치를 정함' 사이에 보낸 신호를 건너뛰는 것은 운영에서도 같은 동작이고, 시험이 맞출 일이다. `ready(env)`는 진짜 작업자에게 진짜 행동 신호(따로 둔 회차, pid 1명이라 R1 문턱 5·R2 문턱 20 아래)를 보내 원시 표 도착과 그룹 커밋을 조건으로 기다린다. 업무 로직을 가짜로 바꾸거나 운영에 없는 길을 쓰지 않는다. 1초마다 다시 보내는 것은 고정 대기가 아니라 조건 대기 안의 재전송이고, 준비 회차는 시험 회차와 달라 시험 값에 섞이지 않는다. ST-T13 원시 기대값 6 → 5는 같은 회차 워밍업을 다른 회차로 옮긴 결과라 약화가 아니다(발행 실패 → 재시작 → 같은 `eventKey` 다시 냄 단언은 그대로). |
+| MQ-01 ④ | 닫힘 | 옛 `candidatesInWindow`는 `catch { return [] }`로 소비자 거절까지 '0건'으로 바꿔 거짓 통과였다(TA-C03·C05). 새 `candidatesToEnd`는 세 신호가 든 입력 토픽 끝까지 작업자 그룹이 커밋한 것을 본 뒤 후보 토픽 높은 물표(끝 오프셋 + 1)까지 읽는다. 정본 `docs/streaming.md` §2.6 '발행 확인을 받은 뒤에 입력 오프셋을 커밋한다'와 구현(`worker.ts`의 원시 INSERT → 후보 발행 → 커밋 차례)에 따라 커밋 뒤에는 그 묶음의 후보가 이미 토픽에 있으므로 '0건'이 확정이다. 시간 끝과 소비자 오류는 그대로 던진다. |
+
+- **실행**(작업 폴더 `D:/ticketpass-fix-trust`, `4de1a83be`): `pnpm exec turbo run build --filter=@peaket/trust-reassess^...`(2/2) 뒤 `pnpm --filter @peaket/trust-reassess test:integration test-int/reassess.int.test.ts` → **4/4 통과**(43.5초, `beforeAll`의 grant 단언 셋 포함). `pnpm --filter @peaket/trust-reassess test` → **17/17 통과**. 실행 뒤 이 시험의 Kafka·Valkey·ClickHouse 컨테이너는 남지 않았다(다른 세션의 `lane4-demo` 노드는 건드리지 않음). grant 확인용 ClickHouse 컨테이너도 `docker rm -f -v`로 지웠다.
+- **안티패턴 점검**: 고정 대기 없음(`until` 조건 대기, 100ms 간격), 업무 로직 가짜 없음(가짜는 ST-T13의 발행기 하나로, 외부 경계를 실패시키는 용도이며 1차 리뷰 때부터 있던 것), 삼킨 오류 없음(`until`의 `catch(() => false)`는 조건 확인을 다시 돌리는 것이고 시간 끝에 던진다), 0개 실행 없음.
+- **참고(지적 아님)**: B-T19 ④의 '후보 0건'은 이 통합 시험에서 SEAT·PAYMENT·LOBBY 각 1명이라, 거르기가 깨져도 R1 문턱(5)에 못 미쳐 0건이다. 거르기 자체는 같은 `acceptedSignalOf`가 원시 행과 후보 둘 다 앞에서 막고, 원시 행을 `[{ p-lobby, LOBBY }]`로 정확히 단언하므로 통합에서 드러나며, 후보 쪽 미도달은 단위 시험(`behavior-worker.test.ts`, RV-02)이 `window.offers`로 본다. 이 커밋이 만든 약점이 아니라 고정 대상에서 빼지 않는다.
+- **남는 관찰 의견**: 위 '남는 관찰'은 실제 정본 위반이다. 같은 컨테이너에서 배포 차례(데이터베이스 단위 + 표 단위) 그대로 `trust_raw_writer`가 `trust.bot_sample_review`에 INSERT할 수 있음을 확인했다. 이 묶음(F-04-21-trust) 몫이 아니라 `analytics/0001_users.sql`(OPS-210)과 같은 DB에 표를 더한 표본 원장 묶음(BOT-080, ADR-0406) 쪽의 고침이다. 자세한 의견은 감독 보고에 적는다.
+- **시험 다시 고정**: 고정. 구현 담당은 이 시험을 고치지 못한다(`docs/architecture.md` §8.6 3).
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -461,6 +478,7 @@ TTL toDateTime(ts) + INTERVAL 30 DAY;
 | review | opencode-f0421-trust-review | deepseek-v4.1-flash | 2026-12-06T03:57+09:00 | 2026-12-06T04:10+09:00 |
 | impl | opencode-f0421-trust-impl | deepseek-v4.1-flash | 2026-12-06T13:00+09:00 | 2026-12-07T18:00+09:00 |
 | review-fix | claude-mq-trust-test | claude-opus-5-5 | 2026-12-07T09:25+09:00 | 2026-12-07T09:55+09:00 |
+| review | claude-mq-trust-test-review | claude-opus-5-5 | 2026-12-07T09:58+09:00 | 2026-12-07T10:10+09:00 |
 
 - B등급이라 구현 리뷰 줄은 없다. `review`는 시험 리뷰다. 구현 담당은 고정된 시험을 고치지 못하고, 시험이 정본과 어긋나 보이면 `시험 이의`로 멈춘다(`docs/architecture.md` §8.6 3).
 - 시각은 계획 시점의 예정이고, 실제 작업 시각과 분 단위에서 다를 수 있다. 기록 담당은 실제 시각으로 표를 고친다.
