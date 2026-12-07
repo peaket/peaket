@@ -47,6 +47,10 @@ const CARDS = JSON.parse(readFileSync(new URL('./mock-api/cards.json', import.me
 const KST = 9 * 60 * 60_000;
 /** 검사 기록에 남기는 요청 수 */
 const REQUEST_LOG_MAX = 5000;
+const JSON_TYPE = 'application/json; charset=utf-8';
+const PROBLEM_TYPE = 'application/problem+json';
+/** JSON 직렬화 뒤 < > &를 \u003c·\u003e·\u0026으로 바꾼 바이트. JSON 문법상 이 글자는 문자열 안에만 나와 해석한 값은 같다 */
+const jsonBytes = (body) => Buffer.from(JSON.stringify(body).replace(/[<>&]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`), 'utf8');
 const DAY = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
 
@@ -693,13 +697,56 @@ export function startMockApi({
     // 소비자 웹과 대기실(개발에서는 다른 포트) 두 출처에만 자격 증명 포함 CORS를 연다. 응답에는 요청 헤더가 아니라 허용 목록의 상수를 쓴다(CodeQL js/reflected-xss)
     const allowedOrigin = [webOrigin, queueRoomOrigin, partnerOrigin].find((o) => o === req.headers.origin);
     const cors = allowedOrigin ? { 'access-control-allow-origin': allowedOrigin, 'access-control-allow-credentials': 'true', 'access-control-expose-headers': 'Date, Retry-After, ETag', vary: 'Origin' } : {};
-    const send = (status, body, type = 'application/json; charset=utf-8', extra = {}) => {
-      res.writeHead(status, { ...cors, 'cache-control': 'no-store', ...(body === undefined ? {} : { 'content-type': type }), ...extra });
-      // 문자열을 그대로 res.end에 넘기지 않는다(반사 XSS). JSON은 객체에서 만들고, 그림은 Buffer로 받는다(CodeQL js/reflected-xss)
-      res.end(body === undefined ? undefined : Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body)));
+    // 응답 형식은 코드에서 못 박는다(반사 XSS, CodeQL js/reflected-xss, 계획 CIFIX-ql-2026-12-08 3절 B).
+    // 함수마다 상수 content-type과 nosniff를 res.end 바로 앞 한 줄기(분기 없음)에 두어 그 정의가 싱크를 지배하게 한다.
+    // content-type은 매개변수·조건부 펼침으로 넣지 않는다. extra는 그 밖의 머리만 받는다
+    const headOf = (extra) => {
+      if (Object.keys(extra).some((k) => /^(content-type|x-content-type-options)$/i.test(k))) throw new Error('가짜 API 응답 함수의 extra에는 content-type을 넣지 않는다');
+      return { ...cors, 'cache-control': 'no-store', ...extra };
+    };
+    /** JSON 본문(application/json). 요청 값이 실릴 수 있어 본문의 < > &를 \u003c 꼴로 바꾼다 */
+    const sendJson = (status, body, extra = {}) => {
+      const head = headOf(extra);
+      const payload = jsonBytes(body);
+      res.setHeader('content-type', 'application/json; charset=utf-8');
+      res.setHeader('x-content-type-options', 'nosniff');
+      res.writeHead(status, head);
+      res.end(payload);
+    };
+    /** 문제 본문(application/problem+json, RFC 9457) */
+    const sendProblem = (status, body, extra = {}) => {
+      const head = headOf(extra);
+      const payload = jsonBytes(body);
+      res.setHeader('content-type', 'application/problem+json');
+      res.setHeader('x-content-type-options', 'nosniff');
+      res.writeHead(status, head);
+      res.end(payload);
+    };
+    /** 본문 없는 응답(204 등) */
+    const sendEmpty = (status, extra = {}) => {
+      const head = headOf(extra);
+      res.setHeader('x-content-type-options', 'nosniff');
+      res.writeHead(status, head);
+      res.end();
+    };
+    /** 자리표시 그림(SVG). 본문은 서버가 숫자 폭으로만 만든다 */
+    const sendSvg = (status, svg, extra = {}) => {
+      const head = headOf(extra);
+      const payload = Buffer.from(String(svg), 'utf8');
+      res.setHeader('content-type', 'image/svg+xml');
+      res.setHeader('x-content-type-options', 'nosniff');
+      res.writeHead(status, head);
+      res.end(payload);
+    };
+    /** 하위 모듈(partner·queue·purchase·tickets)도 받는 답하기 함수. type은 JSON 두 상수만 받고 그 밖이면 코드 실수로 던진다 */
+    const send = (status, body, type = JSON_TYPE, extra = {}) => {
+      if (body === undefined) return sendEmpty(status, extra);
+      if (type === PROBLEM_TYPE) return sendProblem(status, body, extra);
+      if (type === JSON_TYPE || type === undefined) return sendJson(status, body, extra);
+      throw new Error(`가짜 API send는 JSON 본문만 보낸다(받은 형식 ${String(type)})`);
     };
     if (req.method === 'OPTIONS') {
-      send(204, undefined, undefined, {
+      sendEmpty(204, {
         'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE',
         // 요청 머리를 그대로 허용하지 않고 게이트웨이 정책의 목록만 낸다(웨이브 끝 리뷰 W7-WIR-06)
         'access-control-allow-headers': MOCK_ALLOW_HEADERS,
@@ -971,7 +1018,7 @@ export function startMockApi({
       return send(204);
     }
     const img = /^\/img\/([a-z0-9-]{1,40})\/(\d{3,4})\.(avif|webp)$/.exec(p);
-    if (img && req.method === 'GET') return send(200, Buffer.from(placeholderSvg(Math.min(Number(img[2]), 1280))), 'image/svg+xml', { 'cache-control': 'public, max-age=60' });
+    if (img && req.method === 'GET') return sendSvg(200, placeholderSvg(Math.min(Number(img[2]), 1280)), { 'cache-control': 'public, max-age=60' });
     send(404, { type: 'about:blank', title: 'Not Found', status: 404 }, 'application/problem+json');
   });
   // 좌석 스트림(WebSocket 업그레이드)은 요청 처리기가 아니라 여기서 받는다(BAT-182). 다른 경로의 업그레이드는 404로 거절한다

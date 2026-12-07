@@ -100,7 +100,7 @@
   1. Secrets Manager `peaket/demo/notify/test-allowlist`에 목록을 넣는다(예 `010-0000-0000, demo-owner@peaket.example`). 개인정보라 저장소에 두지 않는다.
   2. 데모 환경 값의 ExternalSecret에 `PEAKET_NOTIFY_TEST_ALLOWLIST ← notify/test-allowlist` 행을 더한다(`deploy/envs/demo/README.md`).
   3. `deploy/demo/cloud-plan.yaml`의 `notify.enabled`를 `true`로 바꾸고 `node tools/local/demo.mjs cloud-plan --check`로 알림 상한 비용(켠 채널의 상한 건수 × 단가)까지 예산 안인지 본다. 알림톡은 켤 수 없다.
-- **켜기(로컬 kind 데모)**: `.cache/peaket-tools/demo-secrets/secrets.json`의 `notify`에 SES·Solapi 값과 `testAllowlist`(글자 또는 배열)를 넣는다. `demoNotifyEnv`가 Secret `demo-core`로만 옮긴다.
+- **켜기(로컬 kind 데모)**: `.cache/peaket-tools/demo-secrets/secrets.json`의 `notify`에 SES·Solapi 값과 `testAllowlist`(글자 또는 배열)를 넣는다. `demoNotifyEnv`가 Secret `demo-core`로만 옮긴다. `notify.sms.webhookSecret`에는 원래 비밀이 아니라 Secrets Manager에 넣는 것과 같은 `SHA1(secret)`의 소문자 hex 40자를 넣는다(§5 단계 4). 원래 비밀은 Solapi 콘솔에만 두며, 꼴이 틀리면 무대가 올리기 전에 칸 이름만 적고 멈춘다(값은 찍지 않는다).
 - **끄기**: `notify.enabled`를 `false`로 되돌리고 `cloud-plan.yaml`의 정리 차례 `notify`(데모 발송 키 폐기와 허용 목록 비우기)를 한다: 데모용 Solapi 시험 키를 폐기하고, SES 샌드박스 수신 identity를 지우고, `notify/test-allowlist` 값을 지운다.
 - **남는 것**: 데모 D가 EKS가 아니면 Pod Identity가 없어 SES 자격을 어떻게 줄지, D 이미지의 `NODE_ENV=production` 때문에 메일이 `ses`로 강제되는 문제는 F-09-12 결정이다(ADR-0420 남는 것 ⑤).
 

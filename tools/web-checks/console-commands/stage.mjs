@@ -1102,7 +1102,8 @@ async function startController(urls) {
       return sendJson(res, 404, { error: '없는 경로' });
     } catch (e) {
       log(`stage 요청 실패: ${e instanceof Error ? e.message : String(e)}`);
-      return sendJson(res, 500, { error: e instanceof Error ? e.message : String(e) });
+      // 응답에는 Error가 아닌 값의 원문(String(e))을 싣지 않는다(CodeQL js/stack-trace-exposure). 원문은 위 로그에만 남긴다
+      return sendJson(res, 500, { error: e instanceof Error ? e.message : '알 수 없는 오류' });
     }
   };
   const server = HTTPS_MODE ? createHttpsServer(tlsOptions(), handler) : createServer(handler);

@@ -314,10 +314,22 @@ export function demoLayout() {
   };
 }
 
+/** 비밀 파일의 Solapi 웹훅 서명 키(SHA1(secret) 소문자 hex 40자)를 확인한다. 비었으면 undefined(칸을 만들지 않는다) */
+function demoWebhookKeyHex(value) {
+  if (value === undefined || value === null || (typeof value === 'string' && value.trim() === '')) return undefined;
+  if (typeof value !== 'string' || !/^[0-9a-f]{40}$/.test(value)) {
+    // 값은 싣지 않는다
+    throw new Error('demo 비밀 파일 notify.sms.webhookSecret은 원래 비밀이 아니라 SHA1(secret)의 소문자 hex 40자여야 한다(Secrets Manager에 넣는 값과 같다, 런북 F-06-6 §5 단계 4)');
+  }
+  return value;
+}
+
 /**
  * 실제 발송 자격 증명(demo 비밀 파일의 notify)을 core-svc 환경 값으로 바꾼다. 값이 없으면 빈 객체다.
  * 비밀은 로컬 무대 Secret(demo-core)으로만 들어가고 저장소에는 남지 않는다. 없는 값은 넣지 않는다
  * (core-svc가 fail-closed로 시작을 멈춰 무엇이 빠졌는지 드러나게 한다).
+ * notify.sms.webhookSecret은 Solapi 원래 비밀이 아니라 Secrets Manager에 넣는 것과 같은 SHA1(secret)의 소문자 hex 40자다
+ * (notify §4.9.3, 런북 F-06-6 §5 단계 4). 그대로 옮기고 SHA-1을 계산하지 않는다. 꼴이 틀리면 값을 싣지 않은 오류로 멈춘다.
  * @param {any} notify
  * @returns {Record<string, string>}
  */
@@ -344,8 +356,7 @@ export function demoNotifyEnv(notify) {
     put('PEAKET_SOLAPI_API_KEY', notify.sms.apiKey);
     put('PEAKET_SOLAPI_API_SECRET', notify.sms.apiSecret);
     put('PEAKET_SOLAPI_SENDER_NUMBER', notify.sms.senderNumber);
-    // core는 SHA1(원래 비밀) hex를 저장 값으로 받는다(notify §4.9.3). 비밀 넣는 절차를 흉내 내는 무대 도구라 여기서 계산한다
-    put('PEAKET_NOTIFY_SMS_WEBHOOK_SECRET', notify.sms.webhookSecret ? createHash('sha1').update(String(notify.sms.webhookSecret), 'utf8').digest('hex') : notify.sms.webhookSecret);
+    put('PEAKET_NOTIFY_SMS_WEBHOOK_SECRET', demoWebhookKeyHex(notify.sms.webhookSecret));
     rate('PEAKET_NOTIFY_SMS_RATE_PER_SEC', notify.sms.ratePerSec);
   }
   // 알림톡은 카카오 채널·템플릿 승인 전까지 끈다. 켤 때만 solapi와 PF·템플릿을 넣는다
