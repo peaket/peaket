@@ -54,18 +54,23 @@ const NAMESPACE_OF = {
   web: 'web',
   partner: 'web',
   prometheus: 'observability',
+  // 브라우저 텔레메트리 수집기(ADR-0439 결정 1·3): gw-fan-telemetry 라우트의 백엔드 네임스페이스(CIFIX-mq-2026-12-07 3절 B·M)
+  'telemetry-ingest': 'observability',
   'ops-breakglass': 'ops-breakglass',
 };
 /** 이 묶음의 워크로드(docs/architecture.md:743 업무 gRPC 아홉 + :744 게이트웨이 뒤의 서비스 + :745 제어 넷, 계획 4.1의 1).
- * realtime-gw는 ADR-0285 결정 4('표 밖 워크로드는 그 배포가 생기는 단계에서 원천에 더한다')대로 gw-fan 좌석 델타 라우트가 생긴 F-09-9에 더했다(ADR-0429, 시험 이의 TO-01) */
-const WORKLOADS = ['admission-ctrl', 'core-svc', 'identity-svc', 'image-worker', 'ops-svc', 'partner', 'payment-svc', 'purchase-svc', 'queue-svc', 'realtime-gw', 'seatmap-worker', 'ticket-svc', 'trust-svc', 'web'];
+ * realtime-gw는 ADR-0285 결정 4('표 밖 워크로드는 그 배포가 생기는 단계에서 원천에 더한다')대로 gw-fan 좌석 델타 라우트가 생긴 F-09-9에 더했다(ADR-0429, 시험 이의 TO-01).
+ * telemetry-ingest는 같은 결정 4대로 gw-fan 텔레메트리 입구 라우트(gw-fan-telemetry)가 생긴 F-01-12에 더한다: REST 8080은 gw-fan만, 지표 9464는 Prometheus만 받고
+ * 업무 gRPC·제어 포트는 없다(ADR-0439 결정 1 'DB·Kafka 없음'·결정 3, CIFIX-mq-2026-12-07 3절 M) */
+const WORKLOADS = ['admission-ctrl', 'core-svc', 'identity-svc', 'image-worker', 'ops-svc', 'partner', 'payment-svc', 'purchase-svc', 'queue-svc', 'realtime-gw', 'seatmap-worker', 'telemetry-ingest', 'ticket-svc', 'trust-svc', 'web'];
 /** 업무 gRPC를 받는 아홉(docs/architecture.md:743) */
 const GRPC_RECEIVERS = ['core-svc', 'identity-svc', 'image-worker', 'payment-svc', 'purchase-svc', 'queue-svc', 'seatmap-worker', 'ticket-svc', 'trust-svc'];
 /** 제어 gRPC를 받는 넷(docs/architecture.md:745) */
 const CONTROL_RECEIVERS = ['admission-ctrl', 'payment-svc', 'purchase-svc', 'queue-svc'];
 /** 게이트웨이 뒤의 서비스(라우트 backendRefs가 가리키는 것, docs/architecture.md:744). trust-svc는 저장소에 라우트가 없는 gw-fan 허니팟 경로(ADR-0285 결정 9 끝).
- * realtime-gw는 gw-fan 좌석 델타 WebSocket 라우트 gw-fan-seats-stream의 백엔드다(REST 포트 8080, ADR-0429 결정 1, 시험 이의 TO-01) */
-const REST_RECEIVERS = ['core-svc', 'identity-svc', 'ops-svc', 'partner', 'payment-svc', 'purchase-svc', 'queue-svc', 'realtime-gw', 'ticket-svc', 'trust-svc', 'web'];
+ * realtime-gw는 gw-fan 좌석 델타 WebSocket 라우트 gw-fan-seats-stream의 백엔드다(REST 포트 8080, ADR-0429 결정 1, 시험 이의 TO-01).
+ * telemetry-ingest는 gw-fan 텔레메트리 입구 라우트 gw-fan-telemetry의 백엔드다(REST 포트 8080, ADR-0439 결정 3) */
+const REST_RECEIVERS = ['core-svc', 'identity-svc', 'ops-svc', 'partner', 'payment-svc', 'purchase-svc', 'queue-svc', 'realtime-gw', 'telemetry-ingest', 'ticket-svc', 'trust-svc', 'web'];
 /** 지표 포트(docs/architecture.md:746 '모든 서비스와 작업자'). 화면 앱 서버(web·partner)는 관리 포트를 열지 않아 없어도 된다(계획 '구현 메모' 5). 있으면 Prometheus만 */
 const METRICS_RECEIVERS = WORKLOADS.filter((w) => w !== 'web' && w !== 'partner');
 const OPTIONAL_METRICS = ['web', 'partner'];
@@ -220,6 +225,8 @@ const GRPC = {
       GetEntryRecords: ['purchase-svc'],
       CheckReviewEligibility: ['core-svc'],
       ListHeldTickets: ['core-svc'],
+      // 월렛 열기 안내 예약 생산자(core-svc)만(proto README §3 'core-svc → ticket-svc ListWalletReminderCandidates', ADR-0438 결정 8, F-06-1-wallet)
+      ListWalletReminderCandidates: ['core-svc'],
       // 월렛 목록은 ticket-svc HTTP가 받는다(offline-gate §2 '월렛 목록 서버', proto README §3 '(부르는 쪽 없음)', FIX-wallet-tickets)
       ListTickets: [],
       // 부정 예매 사건의 결제자별 표 나열(F-04-13)과 양도 회수 승인 전 대상 확인·실행(F-06-3): ops-svc만(ticket.proto rpc 주석)
@@ -831,7 +838,7 @@ test('MS-09 부르는 쪽 표 대조: proto 메서드마다 웨이포인트가 �
 
 // ===================== MS-10 기본 거부 =====================
 
-test('MS-10 기본 거부: 워크로드 열넷마다 <워크로드>-ports가 두 파일에 하나씩 있고, 모든 규칙에 출처와 포트가 있으며(메시 출처는 principals뿐), 받는 포트·신원이 정본 표와 정확히 같다', () => {
+test('MS-10 기본 거부: 워크로드 열다섯마다 <워크로드>-ports가 두 파일에 하나씩 있고, 모든 규칙에 출처와 포트가 있으며(메시 출처는 principals뿐), 받는 포트·신원이 정본 표와 정확히 같다', () => {
   const mesh = meshObjects();
   const meshless = meshlessObjects();
   const nodeNames = mesh.filter((o) => o.kind === 'AuthorizationPolicy' && !o.spec?.targetRefs).map((o) => o.metadata?.name);

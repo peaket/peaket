@@ -318,10 +318,23 @@ test('HOT-400 identity §3 다섯 게이트웨이의 earlyRequestHeaders가 바�
   }
 });
 
-test('HOT-400 다섯 게이트웨이가 라우트마다 x-peaket-app을 web·web·partner·console·scanner로 넣는다(infra §4.1)', () => {
+/** 손으로 둔 브라우저 텔레메트리 입구 라우트(F-01-12, ADR-0439). 화면 배포 넷 같은 출처 POST만 받고(docs/api/guidelines.md §9 '브라우저 텔레메트리 입구',
+ * docs/infra.md §4.1 '브라우저 지표 경로'), 앱 이름은 라우트 고정값이 아니라 CloudFront가 붙인 값을 원본 확인 뒤 공통 Lua가 승격한다
+ * (ADR-0439 결정 4·6, infra §4.1 '`/_t/*` 앱 머리 보존'). 라우트가 web을 넣으면 라우터 단계(Lua 뒤)에서 승격한 값을 덮는다.
+ * 교차 출처 요청이 아니라 CORS·출처 확인도 걸지 않는다. 아래 두 시험은 이 이름만 빼고 대신 단언을 둔다(CIFIX-mq-2026-12-07 3절 K-1·K-3).
+ * 정의 자체는 telemetry-ingress.test.mjs(V-T56 ①)가 본다 */
+const TELEMETRY_ROUTE = 'gw-fan-telemetry';
+const telemetryRoute = () => {
+  const r = named('HTTPRoute', TELEMETRY_ROUTE);
+  assert.ok(r, `${TELEMETRY_ROUTE} 라우트가 없다(예외가 빈 이름을 빼고 있다)`);
+  assert.deepEqual((r.spec?.parentRefs ?? []).map((p) => p.name), ['gw-fan'], `${TELEMETRY_ROUTE}: 부모 게이트웨이`);
+  return r;
+};
+
+test('HOT-400 CIFIXMQ ⑥ 다섯 게이트웨이가 라우트마다 x-peaket-app을 web·web·partner·console·scanner로 넣는다(infra §4.1). 텔레메트리 입구 라우트만 고정값 없이 바깥 x-peaket-origin-app을 지운다', () => {
   requireDefinitions();
   for (const gw of GATEWAYS) {
-    const routes = routesOf(gw);
+    const routes = routesOf(gw).filter((r) => r.metadata?.name !== TELEMETRY_ROUTE);
     assert.ok(routes.length > 0, `${gw}: 라우트가 없다`);
     const atGateway = earlySet(gw, 'x-peaket-app');
     for (const r of routes) {
@@ -330,6 +343,14 @@ test('HOT-400 다섯 게이트웨이가 라우트마다 x-peaket-app을 web·web
       assert.deepEqual([...new Set(values)], [APP[gw]], `${gw}/${r.metadata?.name}: x-peaket-app`);
     }
   }
+  // 대신 단언: 텔레메트리 입구에는 x-peaket-app 고정값이 라우트에도 게이트웨이 수준에도 없고, 라우트가 바깥 x-peaket-origin-app을 백엔드로 넘기지 않는다
+  const t = telemetryRoute();
+  const fixed = requestModifiers(t)
+    .flatMap((m) => [...(m.set ?? []), ...(m.add ?? [])])
+    .filter((h) => lc(h.name) === 'x-peaket-app');
+  assert.deepEqual(fixed, [], `${TELEMETRY_ROUTE}: 라우트가 x-peaket-app을 고정값으로 넣는다`);
+  assert.equal(earlySet('gw-fan', 'x-peaket-app'), undefined, 'gw-fan 게이트웨이 수준 earlyRequestHeaders가 x-peaket-app을 고정값으로 넣는다');
+  assert.ok(routeRemovesRequest(t, 'x-peaket-origin-app'), `${TELEMETRY_ROUTE}: 규칙마다 x-peaket-origin-app을 지우지 않는다`);
 });
 
 test('V-T31 ② gw-fan·gw-partner의 앱 서버 라우트만 x-peaket-browser-traceparent를 넘기고 다른 라우트는 지운다', () => {
@@ -568,9 +589,17 @@ test('Q-T41 ⑦ queue-files 라우트의 CORS는 www 하나, Expose-Headers Retr
  * 그 정의는 seats-stream.test.mjs(S-T44)가 본다. 아래 두 시험은 이 이름만 대상에서 빼고 다른 라우트는 그대로 막는다(F-09-9, HOT-415) */
 const WS_ROUTE = 'gw-fan-seats-stream';
 
-test('HOT-400 gw-fan api의 CORS는 Allow-Credentials와 Date·X-Trace-Id·ETag 노출, 사전 요청 Max-Age 7200초다(교차 출처를 걸지 않는 좌석 델타 WebSocket 라우트는 뺀다)', () => {
+test('HOT-400 CIFIXMQ ⑦ gw-fan api의 CORS는 Allow-Credentials와 Date·X-Trace-Id·ETag 노출, 사전 요청 Max-Age 7200초다(교차 출처를 걸지 않는 좌석 델타 WebSocket 라우트와, CORS·출처 확인이 없어야 하는 텔레메트리 입구 라우트는 뺀다)', () => {
   requireDefinitions();
-  const routes = routesOnHost('gw-fan', 'api.peaket.example').filter((r) => r.metadata?.name !== WS_ROUTE);
+  // 대신 단언: 같은 출처로만 오는 텔레메트리 입구에는 CORS가 하나도 닿지 않고 출처 확인(csrf)도 없다(쓰지 않는 교차 출처 허용을 넓히지 않는다)
+  const t = telemetryRoute();
+  assert.deepEqual(corsFor(t), [], `${TELEMETRY_ROUTE}: CORS가 닿는다`);
+  assert.deepEqual(
+    routePolicies('SecurityPolicy', t).flatMap((p) => findKey(p.spec ?? {}, 'csrf')),
+    [],
+    `${TELEMETRY_ROUTE}: 출처 확인(csrf)이 닿는다`,
+  );
+  const routes = routesOnHost('gw-fan', 'api.peaket.example').filter((r) => r.metadata?.name !== WS_ROUTE && r.metadata?.name !== TELEMETRY_ROUTE);
   assert.ok(routes.length > 0, 'api 호스트 라우트가 없다');
   for (const r of routes) {
     const cs = corsFor(r);
