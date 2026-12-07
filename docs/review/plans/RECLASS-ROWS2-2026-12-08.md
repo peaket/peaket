@@ -429,9 +429,31 @@ awk -F'|' '/^\| F-[0-9][0-9]-[0-9]+ \|/ {gsub(/^ +| +$/,"",$5); gsub(/^ +| +$/,"
 
 **시험 고정.** 시험 파일을 바꾼 마지막 커밋은 `f70a84a89`이고 이 리뷰 커밋이 그 뒤에 온다. 구현 담당은 §4를 글자 그대로 넣고, 감독은 기록 커밋에서 ADR-0418 결정 7의 소유자 확인을 적는다(RR2-01의 근거).
 
+## 구현 결과
+
+- **구현**(claude-rr2-impl, 2026-12-08): §2.1 행 둘, §3.2~§3.4 v1-scope, §4 [1]~[10]을 커밋 하나로 넣었다. 시험 파일은 고치지 않았다. 행 둘·v1-scope md 행 둘·json `features` 항목 둘과 §4 찾을 글·바꿀 글, §3.4 표의 '지금'·'바꾼 뒤'는 이 계획 원문 줄을 그대로 읽어 적용하는 일회용 스크립트(작업 폴더 밖 scratchpad)로 넣었다. 찾을 글과 앞 행은 모두 한 번씩이었다. 줄 끝은 모두 LF 그대로다.
+- **소유자 결정 하나를 더 적음**(감독 전달, 소유자 원문 "두가지 소유자 결정은 추천대로 결정", 2026-12-08, §8.2 2): F-02-8은 지금 `frozen-local`로 두고 출시 범위를 자를 때 `gate`로 올린다. F-02-1(`release`)이 운영에서 쓰이려면 F-02-8의 차트 몫이 필요하기 때문이다. 이 문장을 BUILD_ORDER F-02-8 행 비고 끝과 v1-scope.md §2 F-02-8 줄의 '남은 일' 칸 끝에 적었다. '출시 근거·게이트' 칸은 json `reason`과 글자가 같아야 해서(`release-scope.mjs`가 대조) §3.2·§3.3 원문 그대로 두었다. 분류 값은 `frozen-local` 그대로다.
+- **하지 않은 것**: §8.2 1(ADR-0418 결정 7 소유자 확인 → F-04-22 `완료`·OPS-190 체크·ADR-0418·0181 기록)은 감독이 합친 뒤 따로 닫는다. F-04-22는 계획대로 `대기`다. §8.4 기록 커밋 몫도 하지 않았다.
+- **바뀐 줄 수**(`git diff --numstat`, 이 절 말고): `docs/BUILD_ORDER.md` +7 −5(더한 행 2줄, 고친 줄 5줄 [4]~[10]: 60·95·155·680·718줄, [4]·[5]는 같은 줄), `docs/release/v1-scope.md` +7 −5(더한 행 2줄, 고친 줄 5줄 §3.4), `docs/release/v1-scope.json` +10 −0(`features` 8줄, `frozen` 2줄), `tools/ci/release-scope.mjs` +1 −1(`FEATURE_COUNT`). §4 끝 항목·§6 10과 같다.
+- **v1-scope 분류 표로 다시 센 값**(§3.4 awk): 행 118개. `frozen-local` 79개의 상태는 `일부 완료` 37·`완료` 39·`대기` 3(합 79)으로 §3.4 '바꾼 뒤' 문장과 같다. `release`는 `완료` 36·`일부 완료` 3.
+- **돌린 명령과 결과**(작업 폴더 뿌리, 커밋 전 작업 트리):
+
+| 명령 | 결과 |
+| --- | --- |
+| `node --test tools/ci/release-scope.test.mjs` | 29개 모두 통과(실패 0) |
+| `node tools/ci/release-scope.mjs --check` | `v1 릴리스 범위 검사 통과: 기능 118개(release 39, gate 0, frozen-local 79), gates 0개, frozen 79개` |
+| `node tools/ci/records.mjs --check` | 끝 코드 0, `기록 표가 맞다`(경고는 기존 R-608·R-764 번호 겹침뿐) |
+| `node tools/ci/ledger.mjs --check` | 끝 코드 0, `장부가 맞다(항목 4385개, 빈칸 351, ID만 956, 미검증 15)` — 기준과 같다 |
+| `node tools/ci/brief.mjs --batch <ID> --out <작업 폴더 밖>` | F-02-8·F-04-22 둘 다 끝 코드 0. F-02-8 판정 항목 0·코드 파일 243, F-04-22 0·206 |
+| `node tools/ci/ledger.mjs --batch <ID>` | 둘 다 끝 코드 0, `범위: F-02-8 '-' (항목 0개, 묶음 등급 A)`, `범위: F-04-22 '-' (항목 0개, 묶음 등급 B)` |
+| `python -X utf8 tools/doc-check/check_all.py` | `결과: 오류 0, 경고 13 → 통과`(기준 트리와 같은 13개, mermaid 건너뜀 포함) |
+| `node --test --test-reporter=junit … tools/ci/release-scope.test.mjs` → `node tools/ci/trace-check.mjs --ids "RR2 ①,RR2 ③,RR2 ④,RR2 ⑤" --report …` | `대조 통과: ID 4개(시험 29개를 봄)` |
+| `eslint --no-config-lookup --rule '{…§6 8의 기본 규칙 다섯…}' tools/ci/release-scope.mjs tools/ci/release-scope.test.mjs`(메인 폴더 eslint v10.13.0) | 오류 0 |
+| `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`(커밋 뒤) | 커밋 전(HEAD `39b30ef34`)에 돌림: 실패 둘. `[구성] 코드 묶음에 impl 커밋이 없다`는 이 커밋이 채운다. `[꼬리말] f70a84a891 Finding 값 'RR2-01, RR2-02'의 꼴이 틀렸다(Batch와 같은 꼴)`는 리뷰 반영 커밋의 꼬리말이 한 줄에 두 값을 적은 것이라(`roles-check.mjs`는 Finding을 지적마다 한 줄로 받는다) 이 커밋으로 고칠 수 없다. 감독 몫으로 남긴다 |
+
 ## 시험 결과
 
-구현 담당이 채운다(돌린 명령과 결과).
+'구현 결과' 절에 적었다.
 
 ## 담당 표
 
@@ -442,3 +464,4 @@ awk -F'|' '/^\| F-[0-9][0-9]-[0-9]+ \|/ {gsub(/^ +| +$/,"",$5); gsub(/^ +| +$/,"
 | review | claude-rr2-test-review | claude-opus-5-5 | 2026-12-08T06:56+09:00 | 2026-12-08T07:04+09:00 |
 | test | claude-rr2-test | claude-opus-5-5 | 2026-12-08T07:09+09:00 | 2026-12-08T07:14+09:00 |
 | review | claude-rr2-test-review | claude-opus-5-5 | 2026-12-08T07:12+09:00 | 2026-12-08T07:18+09:00 |
+| impl | claude-rr2-impl | claude-opus-5-5 | 2026-12-08T07:16+09:00 | 2026-12-08T07:35+09:00 |
