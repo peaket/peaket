@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 130 | 22 | 0 | 0 | 0 | 5 | 0 | 0 | 2 | 159 |
-| 합계 | 130 | 22 | 0 | 0 | 0 | 5 | 0 | 0 | 2 | 159 |
+| B | 132 | 21 | 0 | 0 | 0 | 5 | 0 | 0 | 1 | 159 |
+| 합계 | 132 | 21 | 0 | 0 | 0 | 5 | 0 | 0 | 1 | 159 |
 
 ## docs/features/bot-defense.md
 
@@ -45,8 +45,8 @@
 | B-T10 | ⑥ | 이의 제기 경로: ① 이의를 보내면 202이고… | ⑥ 처리함에 건이 하나 생기고, 결과 반영 호출이 실패하면 ops-svc 작업 워커가 다시 보낸다(ops-svc 몫, | 자동 시험 | B | 시험: services/ops-svc/test-int/cs-case-dispatch.int.test.ts, services/ops-svc/test-int/verification-appeal.int.test.ts 외… |
 | B-T10 | ⑦ | 이의 제기 경로: ① 이의를 보내면 202이고… | ⑦ ops-svc 밖의 신원이 `VerificationAppealService`를 부르면 거부된다(메시 L7 허용 목록, HOT-400 몫)(추천 적용… | 다른 단계 | B | HOT-400 · 메시 L7 허용 목록이 `VerificationAppealService`를 부르는 신원을 ops-svc로 줄인다(B-T20 ⑩과 같다). queue-svc 처리기는 그 신원을 따로 보지… |
 | B-T11 | — | 추가 검증 제출(`VERIFICATION`): 차단 목록에 있는… | 추가 검증 제출(`VERIFICATION`): 차단 목록에 있는 기기라도 심층 챌린지와 본인확인 재통과면 `PASSED`다. 심층 챌린지 토큰의… | 자동 시험 | B | 시험: services/queue-svc/test-int/appeal-resolve.int.test.ts, services/queue-svc/test-int/verification-store.int.test.ts… |
-| B-T12 | — | 재평가 격리 상한의 분모: 대기 인원 1만 명 회차에 10분 안 후보… | 재평가 격리 상한의 분모: 대기 인원 1만 명 회차에 10분 안 후보 80명을 적용 모드로 넣으면 50명(0.5%)까지 격리되고 나머지는 '상한 도달'로… | 빈칸 | B | — |
-| B-T13 | — | 로비 입장의 행동 신호: 로비 입장 판정도 `BehaviorSignal`… | 로비 입장의 행동 신호: 로비 입장 판정도 `BehaviorSignal`(`features` 비움)을 내고, 한 기기 가명으로 로비 참가자 pid 6명이 10분… | 자동 시험 | B | 시험: services/trust-svc/test/score-risk.test.ts, services/trust-svc/test/telemetry-recorder.test.ts |
+| B-T12 | — | 재평가 격리 상한의 분모: 대기 인원 1만 명 회차에 10분 안 후보… | 재평가 격리 상한의 분모: 대기 인원 1만 명 회차에 10분 안 후보 80명을 적용 모드로 넣으면 50명(0.5%)까지 격리되고 나머지는 '상한 도달'로… | 자동 시험 | B | 시험: services/queue-svc/test-int/reassess-isolation.int.test.ts, services/queue-svc/test/reassess-cap.test.ts 외 1곳 |
+| B-T13 | — | 로비 입장의 행동 신호: 로비 입장 판정도 `BehaviorSignal`… | 로비 입장의 행동 신호: 로비 입장 판정도 `BehaviorSignal`(`features` 비움)을 내고, 한 기기 가명으로 로비 참가자 pid 6명이 10분… | 자동 시험 | B | 시험: services/trust-reassess/test-int/reassess.int.test.ts, services/trust-reassess/test/reassess-window.test.ts 외 2곳 |
 | B-T14 | — | 판정 근거 키: `CHALLENGE` 판정과 재평가 격리에만… | 판정 근거 키: `CHALLENGE` 판정과 재평가 격리에만 `tr:vb`가 생기고 `ALLOW`에는 생기지 않는다. 30일 [가정] 뒤 사라지고, 사라진 뒤의… | 자동 시험 | B | 시험: services/trust-svc/test-int/score-risk.int.test.ts, services/trust-svc/test/score-risk.test.ts |
 | B-T15 | ① | 판정 근거 조회(`GetVerdictEvidence`, 추천 적용… | ① 응답에 사유 범주, 확정 신호 종류, 판정 출처, 시각, 프로필 판, 그 기기의 30일 추가 검증 수만 있고 점수·가중치·기기 가명은 없다. 근거 키가… | 자동 시험 | B | 시험: services/trust-svc/test-int/main-evidence.int.test.ts, services/trust-svc/test-int/verdict-evidence.int.test.ts 외 1곳 |
 | B-T15 | ② | 판정 근거 조회(`GetVerdictEvidence`, 추천 적용… | ② ops-svc 밖의 신원으로도 불러 보면 거부된다(메시 L7 허용 목록 몫)(세부 나눔은 추천 적용 2026-11-10, BUILD_ORDER… | 다른 단계 | B | HOT-400 · `GetVerdictEvidence`를 부르는 신원을 ops-svc로 줄이는 것은 메시 L7 허용 목록이다(B-T20 ⑩과 같다, BAT-200에서 정함, 2026-11-10) |
@@ -65,7 +65,7 @@
 | B-T19 | ① | 좌석·결제 행동 요약(추천 적용 2026-10-31, §4.1): ①… | ① 직접 선택 공연에서 구매 세션의 첫 홀드에 `behavior`를 실으면 purchase-svc가 screen `SEAT`인… | ID만 | B | 시험: apps/web/src/_pages/seats/model/booking-machine.test.mjs, apps/web/src/features/behavior-summary/tracker.test.mjs 외… |
 | B-T19 | ② | 좌석·결제 행동 요약(추천 적용 2026-10-31, §4.1): ①… | ② 결제 시도 시작의 `behavior`는 screen `PAYMENT` 한 건이다 | ID만 | B | 시험: apps/web/src/_pages/seats/model/booking-machine.test.mjs, apps/web/src/features/behavior-summary/tracker.test.mjs 외… |
 | B-T19 | ③ | 좌석·결제 행동 요약(추천 적용 2026-10-31, §4.1): ①… | ③ 좌석 자동 배정 공연의 홀드에는 `SEAT` 신호가 없다 | ID만 | B | 시험: apps/web/src/_pages/seats/model/booking-machine.test.mjs, apps/web/src/features/behavior-summary/tracker.test.mjs 외… |
-| B-T19 | ④ | 좌석·결제 행동 요약(추천 적용 2026-10-31, §4.1): ①… | ④ `SEAT`·`PAYMENT` 신호 1만 건을 넣어도 `trust.behavior_raw` 행 수와 재평가 후보 수가 늘지 않는다 | ID만 | B | 시험: apps/web/src/_pages/seats/model/booking-machine.test.mjs, apps/web/src/features/behavior-summary/tracker.test.mjs 외… |
+| B-T19 | ④ | 좌석·결제 행동 요약(추천 적용 2026-10-31, §4.1): ①… | ④ `SEAT`·`PAYMENT` 신호 1만 건을 넣어도 `trust.behavior_raw` 행 수와 재평가 후보 수가 늘지 않는다 | 자동 시험 | B | 시험: services/trust-reassess/test-int/reassess.int.test.ts, services/trust-reassess/test/behavior-worker.test.ts |
 | B-T19 | ⑤ | 좌석·결제 행동 요약(추천 적용 2026-10-31, §4.1): ①… | ⑤ 홀드·결제 경로에서 trust-svc `ScoreRisk` 호출이 0건이다 | ID만 | B | 시험: apps/web/src/_pages/seats/model/booking-machine.test.mjs, apps/web/src/features/behavior-summary/tracker.test.mjs 외… |
 | B-T19 | ⑥ | 좌석·결제 행동 요약(추천 적용 2026-10-31, §4.1): ①… | ⑥ 요약 본문에 정해지지 않은 칸(좌표 배열 등)을 넣으면 400이다. 연결: FR-072, NFR-020 | ID만 | B | 시험: apps/web/src/_pages/seats/model/booking-machine.test.mjs, apps/web/src/features/behavior-summary/tracker.test.mjs 외… |
 | B-T20 | ① | 부정 예매 조사에서 오는 라벨(추천 적용 2026-10-31, §9):… | ① `FRAUD_ACTIONED` BOT이면 `tr:block` 키가 생기고 값에 확정 출처와 건 ID가 있다 … 의 기기에… | 자동 시험 | B | 시험: services/trust-svc/test-int/apply-label.int.test.ts, services/trust-svc/test-int/main-label.int.test.ts |
@@ -148,7 +148,7 @@
 | v5.0.0-2.2.3 | — | L2 | 관련 데이터 항목의 조합이 미리 정한 규칙에 맞는지 확인한다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/order-store.int.test.ts, services/purchase-svc/test-int/seat-store.int.test.ts 외 8곳 |
 | v5.0.0-2.3.1 | — | L1 | 같은 사용자의 업무 흐름을 정해진 순서대로만 처리하고 단계를 건너뛰지 못하게 한다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/consumers.int.test.ts, services/purchase-svc/test-int/order-accepts.int.test.ts 외 28곳 |
 | v5.0.0-2.3.2 | — | L2 | 문서화된 업무 로직 한도를 구현해 악용을 막는다. | 자동 시험 | B | 시험: services/admission-ctrl/test/admission-leader.test.ts, services/admission-ctrl/test/aimd.test.ts 외 24곳 |
-| v5.0.0-2.4.1 | — | L2 | 데이터 유출, 쓰레기 데이터, 할당량 소진, 레이트 리밋 위반, 서비스 거부, 비싼 자원 남용으로 이어지는 과도한 호출을 막는 자동화 방지 통제를 둔다. | 자동 시험 | B | 시험: services/identity-svc/test/login-verdict.test.ts, services/identity-svc/test/trust-login-risk.test.ts 외 7곳 |
+| v5.0.0-2.4.1 | — | L2 | 데이터 유출, 쓰레기 데이터, 할당량 소진, 레이트 리밋 위반, 서비스 거부, 비싼 자원 남용으로 이어지는 과도한 호출을 막는 자동화 방지 통제를 둔다. | 자동 시험 | B | 시험: services/identity-svc/test/login-verdict.test.ts, services/identity-svc/test/trust-login-risk.test.ts 외 14곳 |
 | v5.0.0-2.4.2 | — | L3 | 비즈니스 업무 로직 흐름이 물리적 인간의 현실적인 동작 타이밍을 요구하도록 설계하여 비정상적으로 빠른 기계적 제출을 방어한다. | 빈칸 | B | 영역: services/trust-svc |
 | v5.0.0-6.1.1 | — | L1 | 레이트 리밋·자동화 방지·적응형 대응 같은 통제가 크리덴셜 스터핑과 비밀번호 무차별 대입을 어떻게 막는지 문서에 정한다. 통제를 어떻게 설정하는지와 악의적 계정… | ID만 | B | 다른 곳 시험: services/identity-svc/test/admin-login.test.ts (영역: services/trust-svc) |
 | v5.0.0-3.2.1 | — | L1 | API 응답·사용자가 올린 파일 등이 잘못된 문맥(HTML 등)으로 그려지지 않게 한다(`Sec-Fetch-*`, CSP sandbox… | 자동 시험 | B | 시험: services/ops-svc/test/bot-review-http.test.ts, services/ops-svc/test/investigation-replay-export.test.ts 외 4곳 |
@@ -173,5 +173,5 @@
 | v5.0.0-3.6.1 | — | L3 | 외부에 둔 클라이언트 자산은 정적이고 버전이 붙은 자원을 SRI로 검증할 때만 쓰고, 안 되면 자원마다 보안 결정으로 문서에 남긴다. | ID만 | B | 다른 곳 시험: tools/web-checks/csp/web.spec.mjs (영역: services/trust-svc) |
 | v5.0.0-5.2.3 | — | L2 | 압축 파일은 풀기 전에 풀린 크기와 파일 수 상한을 확인한다. | 자동 시험 | B | 시험: tools/perf-ledger/human-data.test.mjs |
 | v5.0.0-16.1.1 | — | L2 | 기술 스택의 계층마다 어떤 이벤트를 어떤 형식으로 기록하는지, 로그를 어디에 두고 어디에 쓰는지, 접근을 어떻게 통제하는지, 얼마나 보관하는지를 적은 로그… | ID만 | B | 다른 곳 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/search-removal.test.ts 외 4곳 (영역:… |
-| v5.0.0-16.3.3 | — | L2 | 문서화한 보안 이벤트와 보안 통제를 우회하려는 시도를 기록한다. | 자동 시험 | B | 시험: services/trust-svc/test-int/apply-label.int.test.ts, services/trust-svc/test-int/main-label.int.test.ts 외 2곳 |
-| v5.0.0-16.3.4 | — | L2 | 예상하지 못한 오류와 보안 통제 실패를 기록한다. | 자동 시험 | B | 시험: services/queue-svc/test/trust-risk.test.ts, services/queue-svc/test/verification-cases.ts 외 9곳 |
+| v5.0.0-16.3.3 | — | L2 | 문서화한 보안 이벤트와 보안 통제를 우회하려는 시도를 기록한다. | 자동 시험 | B | 시험: services/trust-reassess/test-int/reassess.int.test.ts, services/trust-reassess/test/behavior-worker.test.ts 외 7곳 |
+| v5.0.0-16.3.4 | — | L2 | 예상하지 못한 오류와 보안 통제 실패를 기록한다. | 자동 시험 | B | 시험: services/queue-svc/test/trust-risk.test.ts, services/queue-svc/test/verification-cases.ts 외 10곳 |
