@@ -135,6 +135,14 @@
 
 ## 구현 결과
 
+- 구현 담당(claude-gitleaks-ql-impl)이 `D:/ticketpass-gl`(가지 `fix/gitleaks-ql`, 머리 `01781e76d` = 시험 고정)에서 2026-12-08에 3절대로 `tools/ci/gitleaks.toml`만 고쳤다. 고정된 시험 `tools/ci/scan-tools.test.mjs`는 건드리지 않았다.
+- **바꾼 것**: 기존 '시험 코드의 가짜 값' 블록(시험 경로·`AND`·`targetRules`는 그대로)에서
+  - `regexes` 끝(`^test\-api\-secret\-0123456789abcdef$` 다음)에 그 값 그대로의 꼴 한 줄(`^` … `$`로 묶은 40자 글자 그대로)을 더했다.
+  - `description` 끝에 'CIFIX-ql 데모 무대 시험의 가짜 Solapi 웹훅 키 hex(SHA1 꼴 40자, 어느 비밀의 해시도 아니다)'를 덧붙였다.
+  - 새 블록은 만들지 않았고 줄바꿈 형식(LF)은 그대로다. 감독 사본 `gl-impl.patch`를 `git apply --include=tools/ci/gitleaks.toml`로 얹었다.
+- **돌린 것**: `node --test tools/ci/scan-tools.test.mjs` → 시험 32, 통과 27, 실패 0, 건너뜀 5. `CIFIXGL ①` 셋(㉮㉯㉰·㉱·㉲)이 통과하고, 건너뜀 5는 `yaml` 패키지가 없어 생기는 기존 Trivy 쪽 건너뜀이다. `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`도 돌렸다.
+- gitleaks 실제 이력 검사는 이 PC에서 돌리지 않는다. 푸시 뒤 CI `security-scan / secrets`에서 본다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -144,5 +152,6 @@
 | review | claude-gitleaks-ql-test-review | claude-opus-5-5 | 2026-12-08T02:13+09:00 | 2026-12-08T02:14+09:00 |
 | test | claude-gitleaks-ql-test | claude-opus-5-5 | 2026-12-08T02:15+09:00 | 2026-12-08T02:17+09:00 |
 | review | claude-gitleaks-ql-test-review | claude-opus-5-5 | 2026-12-08T02:17+09:00 | 2026-12-08T02:18+09:00 |
+| impl | claude-gitleaks-ql-impl | claude-opus-5-5 | 2026-12-08T02:19+09:00 | 2026-12-08T02:22+09:00 |
 
 - B 등급이라 구현 리뷰와 검증 담당은 없다(`Batch-Grade`를 달지 않는다). 뒤 역할(test·review·impl)은 시작할 때 자기 줄을 더한다. 기록(`record`)은 표에 넣지 않는다.
