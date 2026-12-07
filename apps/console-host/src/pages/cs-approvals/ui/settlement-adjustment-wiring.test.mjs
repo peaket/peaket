@@ -157,6 +157,60 @@ test('F-06-3 S3 ⑩ 생성 getOpsSettlementApprovalBrief와 operations.ts GET �
 // 감독이 충돌을 풀며 ConnectedPage의 s3 연결을 뺐을 때 ①~⑩은 이 셋이 빠진 것을 잡지 못했다.
 // 함수·변수 이름에 기대지 않는다: 처리기는 `const 이름 = async`·`useCallback(async`로 자르고, 브리프를 읽는 처리기는
 // 생성 호출 getOpsSettlementApprovalBrief를 부르는 것과 그것을 다시 부르는 것으로 찾는다.
+// MQ-09: ⑪~⑬은 주석을 지운 사본(code)을 읽는다. 지운 식·호출이 주석으로만 남아 통과하지 않게 한다(①~⑩은 동결이라 그대로).
+
+/** 주석을 지운다: JSX `{/* … *\/}`, `/* … *\/`, 줄 전체 `//`와 공백 뒤 `//`(문자열 안 `https://` 같은 것은 남긴다). */
+const stripComments = (src) =>
+  src
+    .replace(/\{\s*\/\*[\s\S]*?\*\/\s*\}/g, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n')
+    .map((line) => line.replace(/(^|\s)\/\/.*$/, '$1'))
+    .join('\n');
+const code = stripComments(connected);
+
+/** `src[open]`의 여는 괄호 `(`와 짝인 닫는 괄호 위치. 따옴표·백틱 문자열 안 괄호는 세지 않는다. 짝이 없으면 -1 */
+const closeOf = (src, open) => {
+  let depth = 0;
+  for (let i = open; i < src.length; i += 1) {
+    const ch = src[i];
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const end = src.indexOf(ch, i + 1);
+      if (end < 0) return -1;
+      i = end;
+    } else if (ch === '(') depth += 1;
+    else if (ch === ')') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+};
+/** 화면의 `{view ? ( 상세 ) : ( 목록 )}` 삼항에서 두 갈래의 [여는 괄호, 닫는 괄호] 위치. 괄호 짝으로 자르므로 안쪽 삼항에 흔들리지 않는다 */
+const viewBranchesOf = (src) => {
+  const m = /\{\s*view\s*(?:!==?\s*null\s*)?\?\s*\(/.exec(src);
+  if (!m) return null;
+  const detailOpen = m.index + m[0].length - 1;
+  const detailClose = closeOf(src, detailOpen);
+  if (detailClose < 0) return null;
+  const alt = /^\)\s*:\s*\(/.exec(src.slice(detailClose));
+  if (!alt) return null;
+  const listOpen = detailClose + alt[0].length - 1;
+  const listClose = closeOf(src, listOpen);
+  return listClose < 0 ? null : { detail: [detailOpen, detailClose], list: [listOpen, listClose] };
+};
+const within = ([from, to], at) => at > from && at < to;
+/** 식 안 변수를 그 정의(`const 이름 = …;`)로 바꿔 넣는다(한 단계) */
+const expandVars = (src, expr) =>
+  expr.replace(/\b[A-Za-z_]\w*\b/g, (id) => {
+    const def = new RegExp(`const ${id}\\s*=\\s*([^;]+);`).exec(src);
+    return def ? `(${def[1]})` : id;
+  });
+/** 역할이 cs_lead와 같다는 긍정 비교 / cs_lead가 아니라는 부정 비교 */
+const ROLE_IS_LEAD = /\brole\s*===\s*'cs_lead'|'cs_lead'\s*===\s*[\w?.]*\brole\b/;
+const ROLE_NOT_LEAD = /\brole\s*!==?\s*'cs_lead'|'cs_lead'\s*!==?|!\s*\(\s*[\w?.]*\brole\s*===\s*'cs_lead'/;
+/** 목록 화면(approvalId 없음)을 뜻하는 조건 */
+const LIST_ONLY = /!\s*view\b|\bview\s*===?\s*null\b|!\s*approvalId\b|\bapprovalId\s*===\s*''/;
 
 /** ConnectedPage 몸 안 처리기(`  const 이름 = async` 또는 `useCallback(async`)의 이름과 몸. 몸은 다음 `  const`까지다. */
 const handlersOf = (src) =>
@@ -186,45 +240,47 @@ const BIND = /brief\??\.statementId\s*[!=]==?\s*view\??\.targetRef|view\??\.targ
 test('F-06-3 S3 ⑪ 목록 화면은 cs_lead에게만 정산 조정 요청 양식을 그린다(MQ-04)', () => {
   // 계획 §5.2: ConnectedPage가 목록 화면(approvalId 없음)에서 로그인 역할이 cs_lead일 때만 그린다.
   // 정본 settlement §9 cs_lead 줄: 이의 없는 수기 조정은 승인 업무(SCR-046)에서 정산서 ID로 요청한다.
-  assert.match(connected, /import \{[^}]*\bSettlementAdjustmentForm\b[^}]*\} from '\.\/SettlementAdjustmentForm'/);
-  const tags = [...connected.matchAll(/<SettlementAdjustmentForm\b/g)];
+  assert.match(code, /import \{[^}]*\bSettlementAdjustmentForm\b[^}]*\} from '\.\/SettlementAdjustmentForm'/);
+  const tags = [...code.matchAll(/<SettlementAdjustmentForm\b/g)];
   assert.equal(tags.length, 1, '요청 양식은 한 곳에만 그린다');
-  // 목록 갈래: 상세(view)의 다른 갈래 `) : (`부터 </main>까지. 상세 화면에는 양식을 그리지 않는다
-  const listAt = connected.indexOf('items.map(');
-  assert.ok(listAt > 0, '목록 화면이 없다');
-  const branchAt = connected.lastIndexOf(') : (', listAt);
-  const list = connected.slice(branchAt, connected.indexOf('</main>', listAt));
-  const at = list.indexOf('<SettlementAdjustmentForm');
-  assert.ok(branchAt > 0 && at >= 0, '요청 양식이 목록 화면 갈래에 없다');
-  // 양식 바로 앞 조건이 cs_lead 역할을 본다(식에 직접 쓰거나, 그 식을 담은 변수를 쓴다)
-  const gate = list.slice(Math.max(0, at - 200), at).match(/\{\s*([^{}]+?)\s*(?:\?|&&)\s*\(?\s*$/);
+  const at = tags[0].index;
+  // MQ-08 ②③: 상세·목록 삼항을 괄호 짝으로 잘라 양식이 어느 갈래에 있는지 본다
+  const branches = viewBranchesOf(code);
+  assert.ok(branches, '상세·목록을 가르는 `{view ? ( … ) : ( … )}` 삼항이 없다');
+  assert.ok(within(branches.list, code.indexOf('items.map(')), '목록(items.map)이 목록 갈래에 없다');
+  assert.ok(!within(branches.detail, at), '요청 양식을 상세 갈래에 그린다');
+  // 양식 바로 앞 조건(`{조건 ? <양식` 또는 `{조건 && <양식`). 변수는 그 정의로 바꿔 본다
+  const gate = code.slice(Math.max(0, at - 300), at).match(/\{\s*([^{}]+?)\s*(?:\?|&&)\s*\(?\s*$/);
   assert.ok(gate, '요청 양식을 역할 조건 없이 그린다');
-  const expr = gate[1];
-  const viaVar = /^\w+$/.test(expr) && new RegExp(`const ${expr}\\s*=[^;]*'cs_lead'`).test(connected);
-  assert.ok(/'cs_lead'/.test(expr) || viaVar, `요청 양식 조건(${expr})이 cs_lead 역할을 보지 않는다`);
+  const cond = expandVars(code, gate[1]);
+  // MQ-08 ①: 긍정 비교(=== 'cs_lead')가 있고 부정 비교·부정한 긍정 비교가 없다
+  assert.match(cond, ROLE_IS_LEAD, `요청 양식 조건(${gate[1]})이 역할 === 'cs_lead'를 보지 않는다`);
+  assert.doesNotMatch(cond, ROLE_NOT_LEAD, `요청 양식 조건(${gate[1]})이 cs_lead가 아닌 사람에게 양식을 연다`);
+  // 삼항 밖이면 조건이 목록 화면(!view·approvalId 없음)일 때로 좁혀야 한다. 아니면 상세 화면에도 보인다
+  if (!within(branches.list, at)) assert.match(`${gate[1]} ${cond}`, LIST_ONLY, '요청 양식이 목록 갈래 밖에 있고 목록 화면 조건도 없어 상세 화면에도 보인다');
 });
 
 test('F-06-3 S3 ⑫ 정산 조정 승인은 브리프의 정산서 ID가 승인 업무 targetRef와 같을 때만 열린다(MQ-05, IR-02)', () => {
   // 계획 §5.3·IR-02: 다른 정산서의 금액을 보며 승인하지 않는다. 승인 처리기와 승인 단추(또는 그 단추에 넘기는 값) 모두 맞댄다.
-  const bindVars = [...connected.matchAll(new RegExp(`const (\\w+) =[^;]*?(?:${BIND.source})`, 'g'))].map((m) => m[1]);
+  const bindVars = [...code.matchAll(new RegExp(`const (\\w+) =[^;]*?(?:${BIND.source})`, 'g'))].map((m) => m[1]);
   const binds = (text) => BIND.test(text) || bindVars.some((v) => new RegExp(`\\b${v}\\b`).test(text));
-  const callAt = connected.indexOf('createOpsApprovalRequestApproval(');
+  const callAt = code.indexOf('createOpsApprovalRequestApproval(');
   assert.ok(callAt > 0, '승인 생성 호출이 없다');
-  const approveHandler = handlersOf(connected).filter((h) => h.at < callAt).at(-1);
+  const approveHandler = handlersOf(code).filter((h) => h.at < callAt).at(-1);
   assert.ok(approveHandler, '승인 호출을 담은 처리기가 없다');
-  assert.ok(binds(connected.slice(approveHandler.at, callAt)), '승인 처리기가 보내기 전에 브리프 정산서 ID와 targetRef를 맞대지 않는다');
-  const attrs = [...connected.matchAll(/\b\w+=\{([^{}]*)\}/g)].map((m) => m[1]);
+  assert.ok(binds(code.slice(approveHandler.at, callAt)), '승인 처리기가 보내기 전에 브리프 정산서 ID와 targetRef를 맞대지 않는다');
+  const attrs = [...code.matchAll(/\b\w+=\{([^{}]*)\}/g)].map((m) => m[1]);
   assert.ok(attrs.some(binds), '승인 단추를 브리프 정산서 ID·targetRef 일치로 잠그지 않는다');
 });
 
 test('F-06-3 S3 ⑬ 정산 조정 승인·반려가 끝나면 브리프를 다시 읽는다(MQ-06)', () => {
   // 계획 §1 '승인 상세'·§2-3: 승인·반려 뒤 상태·금액을 다시 읽는다. 성공 갈래(catch 앞)에서 브리프를 읽는 처리기를 부른다.
-  const readers = briefReadersOf(connected);
+  const readers = briefReadersOf(code);
   assert.ok(readers.size > 0, '정산 조정 브리프를 읽는 처리기가 없다');
   for (const call of ['createOpsApprovalRequestApproval(', 'createOpsApprovalRequestRejection(']) {
-    const at = connected.indexOf(call);
+    const at = code.indexOf(call);
     assert.ok(at > 0, `${call} 호출이 없다`);
-    const success = connected.slice(at, connected.indexOf('} catch', at));
+    const success = code.slice(at, code.indexOf('} catch', at));
     assert.ok(
       [...readers].some((r) => new RegExp(`\\b${r}\\(`).test(success)),
       `${call} 성공 뒤 브리프를 다시 읽지 않는다(읽는 처리기: ${[...readers].join(', ')})`,
