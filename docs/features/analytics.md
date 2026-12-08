@@ -439,6 +439,8 @@ ADR-0042의 1층(원시 비즈니스 이벤트)은 브론즈, 2층(공연 리포
 
 ops-svc는 마감 상태가 '완료'가 된 단계를 1분마다 [가정] 확인하고, 지표 뷰(`mtr_*`)와 F11·F12만 읽어 리포트를 Markdown과 JSON으로 만든다. 리포트 생성기는 자기 쿼리로 지표를 따로 계산하지 않는다. 파일은 리포트 버킷(`peaket-analytics-reports`, `reports/{eventId}/{stage}.md`)에 두고 API로만 내려준다(§12).
 
+- **생성 작업(추천 적용 2026-12-08, F-04-21-close)**: ops-svc 파드마다 1분 [가정]에 한 바퀴 돈다. `gold.close_run_log`에서 최근 7일 [가정] 안에 끝난 STAGE 실행을 (회차, 단계)마다 가장 최근 한 줄로 읽고, 그 줄이 DONE이며 저장된 판이 없고 지금 판(`mtr_event_report.stage`)이 그 단계일 때만 그 판을 만든다. 한 번 만든 판은 다시 쓰지 않는다. 지금 판이 이미 다음 단계로 넘어가 놓친 단계는 만들지 않고 목록에 '마감 지연'(DELAYED)으로 남는다. 객체는 `reports/{eventId}/{stage}.md`를 먼저, 같은 이름의 `.json`을 나중에 쓰고, JSON이 있어야 그 판이 있는 것으로 본다. 버킷은 `PEAKET_ANALYTICS_REPORT_BUCKET`, 흉내 S3 주소는 `PEAKET_ANALYTICS_REPORT_S3_ENDPOINT`(local·ci만)다. 버킷이나 분석 ClickHouse 주소가 없으면 staging·prod·demo는 리포트 경로를 503으로 닫고 생성 작업을 켜지 않으며, local·ci는 메모리 저장소로 뜬다 [가정].
+
 1. 한 줄 결론과 결정 규칙 판정 표(걸림·경계·안 걸림·판정 보류와 사유. 비율 규칙은 95% 구간과 함께, §6.4)
 2. 핵심 지표 카드: 값, 목표, 같은 규모 기준선, 마감 단계, 표본 수
 3. 판매 곡선: 등급별 누적 판매율(가로축은 오픈 기준 분)에 같은 규모 기준선을 겹쳐 보인다
@@ -541,6 +543,8 @@ R1·R2 리포트를 받으면 아래 순서로 본다.
 - 상태: 확인 대기 → 확인 완료(기대 효과 달성·미달·판단 불가) 또는 철회. 확인 결과는 시스템이 기대 효과 지표를 계산해 제안하고, commander가 확정한다.
 - 계기가 된 지표가 '판정 보류'면 그 지표를 계기로 한 결정 기록은 저장하지 않는다.
 - 다음 회차 리포트는 확인 대기 중인 결정의 기대 효과와 실제 결과를 §8.2 11번 줄로 붙인다.
+- **API 세부(추천 적용 2026-12-08, F-04-21-close)**: 단건 `GET /v1/ops/decisions/{decisionId}`(viewer 이상)와 작성·고치기 응답은 강한 `ETag`(`decision_record.version`)를 싣고, 고치기는 `If-Match`를 필수로 받는다(docs/api/guidelines.md §12). 작성은 계기 회차·단계의 저장된 리포트 판에서 `triggerRule`의 판정을 읽는다. 판정 보류면 409 `trigger-deferred`, 안 걸림·규칙 없음·판 없음이면 422 `decision-input-invalid`, 저장소를 읽지 못하면 503이다 [가정]. 고치기는 확인 대기에서만 된다. `checkResult`를 쓰면 확인 완료, `status: WITHDRAWN`이면 철회, `partnerResponse`만 쓰면 상태는 그대로다. 끝난 기록의 고치기는 409 `decision-state-conflict`, 빈 본문이나 `checkResult`와 철회를 함께 보내면 422 `decision-input-invalid`다 [가정]. 목록은 `decided_at` 내림차순·같으면 ID 내림차순이고 `limit`을 빼면 20건 [가정]이다. 작성·고치기는 감사 체인에 같은 트랜잭션으로 남긴다(docs/security/asvs/analytics.md v5.0.0-16.2.1).
+- **확인 줄 규칙(추천 적용 2026-12-08, F-04-21-close)**: 생성 작업이 회차 E의 판을 만들 때, E가 아닌 회차에서 그 판의 원천 시각 전에 만든 확인 대기 결정을 결정 시각이 늦은 차례로 20건 [가정]까지 `decisionChecks`에 붙인다. `observed`는 이 판에서 차원이 빈 같은 이름 지표의 값이다. 시스템 제안 `suggestedResult`는 기대 효과의 목표 글이 `>=x`나 `<=x`(x는 수, 비율은 0~1) [가정]이고 그 지표가 확정 값이면 견줘서 달성(MET)·미달(NOT_MET), 그 밖(잠정, 값 없음, 목표 글을 못 읽음)은 판단 불가(INCONCLUSIVE)다. 확정은 commander가 고치기로 한다. 판의 규칙 판정 줄 `decisionId`는 같은 회차·같은 규칙·같은 계기 단계의 철회되지 않은 결정 가운데 가장 늦은 것이다 [가정].
 
 ### 10.4 끝에서 끝까지 예: 홀드 경합 패배율
 

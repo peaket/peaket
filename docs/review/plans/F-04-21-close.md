@@ -1,0 +1,250 @@
+# F-04-21-close 계획 — 리포트 실제 원천·저장소와 주기 생성, 결정 기록 CRUD, 재평가 끝에서 끝까지 Docker 통합
+
+- **무엇**: 기능 F-04-21(분석·포렌식, B, OPS-250, `docs/BUILD_ORDER.md:96`, 단계 줄 `docs/BUILD_ORDER.md:697`)의 **남은 몫 전부**를 한 묶음으로 닫는다. ① 관제 공연 리포트의 실제 원천(분석 ClickHouse dbt gold)과 저장소(리포트 버킷 S3, 로컬·CI는 흉내 S3 moto), ② 리포트 주기 생성 작업, ③ 결정 기록 목록·작성·단건 조회·고치기(ETag·If-Match), ④ 재평가 상한 도달 SEV3 경보, ⑤ trust-reassess → trust-svc → queue-svc 끝에서 끝까지 Docker 통합(Kafka·Valkey·ClickHouse)과 세 서비스 기존 통합 시험 재확인.
+- **왜**: 앞 조각 셋(report·trust·consume)이 API 모양, 작업자, 후보 소비·격리를 끝냈지만, 리포트는 메모리 원천·저장소라 프로세스가 다시 뜨면 판이 사라지고 아무도 판을 만들지 않는다. 결정 기록은 경로만 계약에 있고 구현이 없다(`services/ops-svc/src/modules`에 `decisions`가 없다). B-T12의 '상한 도달 SEV3'는 경보 규칙이 없다(`deploy/platform/observability/alerts/`에 재평가 규칙 없음). 이 행을 목표 등급에서 '완료'로 닫으려면 이 몫이 모두 필요하다.
+- **바탕**: 작업 폴더 `D:/ticketpass-laneobs-plan`, 가지 `claude/lane-obs-plan`, develop `c0e2baea9`. 이 계획 커밋은 이 파일과 정본 다섯 곳(아래 '정본 위치'의 ★)만 바꾼다.
+- **등급과 차례**: B. 계획 → 시험 → 시험 리뷰(→ 지적 있으면 시험 담당 고침 → 리뷰 확인) → 구현(ADR-0372, `docs/architecture.md` §8.6). B등급이라 구현 리뷰·`Batch-Grade`는 없다.
+- **목표 등급**: `docs/planning/05-portfolio-scope.md` §7 표에 F-04-21 줄이 없어 §1 기본 배정(`docs/planning/05-portfolio-scope.md:21`, 제품 기능 T1+T2)을 따른다. 이 행은 화면·측정 약속이 없는 서버 몫이라 T2 몫이 없고 T1 통합 시험으로 끝난다(같은 문서 §7 머리 '완료로 바꾸는 법'). 단계 줄도 'T1'이라 적는다(`docs/BUILD_ORDER.md:697`, ADR-0418). MSK IAM·배포 값 주입·실제 S3는 T4라 넣지 않는다.
+- **완료 판정**: 장부 범위가 `-`라(`node tools/ci/ledger.mjs --batch F-04-21`) 장부 항목이 없다. 행의 완료 정의(리포트 API·결정 기록이 openapi대로, `trust-reassess`가 돈다, 판정 `docs/features/analytics.md`·`docs/features/bot-defense.md`·B-T12)를 아래 시험 이름과 '시험 결과'로 대조한다.
+
+## 0. 정본 위치(문서:줄)
+
+| 주제 | 자리 |
+| --- | --- |
+| 리포트 구성·생성 | `docs/features/analytics.md:438~442`(§8.2, ★ 이 커밋이 생성 작업 [가정] 글을 더함), §8.3, A-T20 `:636`, R0 운영 확인 `:683` |
+| 결정 기록 | `docs/features/analytics.md` §10.3(`:539~547`, ★ API 세부·확인 줄 규칙 [가정]을 더함), A-T15 `:631`, `docs/data.md:2871~2889` `decision_record`(★ `version` 칸을 더함), 보존 `docs/data.md:3927` |
+| 계약 | `docs/api/openapi.yaml:1003`(`EventReport`), `:1004`(`DecisionRecord`), `:1005~1032`(`DecisionRecordInput`), `:3262`(`DecisionRecordPage`), `:6927~6931`(경로), 오류 이름 `:35~`(`trigger-deferred` `:500`, `precondition-failed`·`precondition-required` `:361~362`), `IfMatch` `:631`, `Cursor`·`Limit` `:633·635`, `ETag` 머리 `:5103` |
+| API 규칙 | `docs/api/guidelines.md` §2(`:38~66`), §3(`:67~72`), §4(`:74~98`), §12(`:287~297`) |
+| 분석 저장소 권한 | `docs/features/analytics.md:585`(§11 `an_ops_reader`), `data/clickhouse/analytics/0001_users.sql:43,54,76`, 리포트 원천 `data/models/metrics/mtr_event_report.sql`, 실행 기록 표 `services/close-runner/src/runner.ts:97` |
+| 리포트 버킷 | `docs/data.md:28`, `docs/features/analytics.md:440~442`, ASVS 5.3.2 `docs/security/asvs/analytics.md:129` |
+| 재평가 | `docs/streaming.md:122~123`(§2.6 그룹), `:425`(§5.5 소비자), `:570`(§9 운영 확인), `:591`(ST-T13); `docs/features/bot-defense.md:289`(상한 분모), `:486`, `:519`(B-T12), `:549`; `docs/observability.md:496`(★ 상한 도달 경보를 이름으로 적음) |
+| 실패 목록(§8.7) | `docs/architecture.md:1212`; ★ `docs/data.md` §5 두 줄·§5.1 한 줄, ★ `docs/api/guidelines.md` §8.1 두 줄, ★ `docs/verification.md` §4.1 한 줄 |
+| 흉내 S3 | `deploy/local/aws.yaml`(moto 5.2.5), `services/ops-svc/test-int/access-log-retention.int.test.ts:23` |
+| CI 통합 잡 | `.github/workflows/ci-node.yml:116~125`(queue·trust), `:217~219`(trust-reassess) |
+
+## 1. 남은 몫 표
+
+| # | 몫(행 비고) | 앞 조각에서 | 이번 | 근거 |
+| --- | --- | --- | --- | --- |
+| 1 | 리포트 API 모양·권한·404/503·Markdown | report(R-910) 끝 | 그대로 쓴다 | `docs/review/plans/F-04-21.md` '시험 결과' |
+| 2 | 실제 ClickHouse dbt gold 원천 | 메모리 원천뿐 | **넣는다**(`ClickHouseReportSource`) | 같은 계획 §0·§4.3 |
+| 3 | 리포트 버킷 저장소 | 메모리뿐 | **넣는다**(S3 어댑터, 로컬·CI는 moto) | 같은 계획 §4.3 |
+| 4 | 리포트 주기 생성 | 없음 | **넣는다**(1분 작업) | analytics §8.2 |
+| 5 | 결정 기록 목록·작성·단건·고치기, ETag·If-Match | 없음(계약에 단건 GET 없음) | **넣는다**(계약 더하기 포함) | analytics §10.3, guidelines §12 |
+| 6 | 확인 줄(`decisionChecks`, A-T15)·규칙 판정 줄의 결정 ID | 빈칸 | **넣는다** | analytics §8.2 11번, §10.3 |
+| 7 | trust-reassess 작업자 | trust(R-923) 끝, 2026-12-07 합치기 게이트에서 Docker 4/4 | 재확인만 | `docs/review/plans/F-04-21-trust.md` '합치기 게이트 지적' |
+| 8 | trust-svc 후보 소비·queue `IsolateWaiting` | consume(R-924) 끝, 게이트에서 trust 4/4·queue 10/10 | 재확인만 | `docs/review/plans/F-04-21-consume.md` 같은 절 |
+| 9 | 세 서비스를 잇는 끝에서 끝까지 | 없음(trust-svc 통합은 가짜 queue gRPC) | **넣는다**(`OPS-250-C ⑨`) | 행 비고 'Docker 통합' |
+| 10 | 상한 도달 SEV3 | 없음(`docs/observability.md:496`이 '위 SEV3'를 가리키나 규칙 없음) | **넣는다**(경보 규칙·합성 시계열 시험) | bot-defense B-T12·§8 |
+| 11 | MSK IAM·배포 값 주입·실제 S3·trust-svc 후보 토픽 권한 | - | 넣지 않음(T4·배포) | 지시 |
+
+- 기존 통합 시험 셋(trust-reassess·trust-svc·queue-svc)은 CI(`ci-node.yml`)가 이미 돈다. 이 묶음은 게이트에서 세 서비스의 통합 시험 전체를 다시 돌려 결과를 적는다.
+
+## 2. 이번 범위
+
+**넣는다**
+
+1. **계약(구현 1단계)**: `docs/api/openapi.yaml`에 결정 단건 GET, 응답 머리·오류, 확인 줄 제안 칸을 더하고 `packages/contracts`·`packages/api-client`를 `gen`, gw-ops 라우트를 생성기로 다시 만든다(§3.1). 단건 GET은 guidelines §12('단건 GET·PATCH 200에 ETag')와 지시가 요구하므로 필요하다.
+2. **결정 기록 모듈** `services/ops-svc/src/modules/decisions`: 도메인(상태 전이·입력 규칙), 포트, Drizzle·메모리 저장소, 컨트롤러 넷, 감사 체인 덧붙임, 멱등 작업 `CREATE_OPS_DECISION`.
+3. **마이그레이션**: `decision_record`(+`version`, 색인 둘, 상태·종류 CHECK, `ops_app` 권한), 멱등 작업 CHECK 넓히기, 감사 기록 종류 목록이 CHECK로 묶여 있으면 그것도 넓힌다. 번호는 커밋 직전 HEAD의 다음 번호(지금은 `0062`).
+4. **리포트 어댑터**: `ClickHouseReportSource`(고정 SQL, `an_ops_reader`), `S3ReportStore`(`reports/{eventId}/{stage}.md` 뒤 `.json`), `Unavailable*` 두 개, 환경 조립 `reportsFromEnv`.
+5. **생성 작업**: 응용 `GenerateEventReports.runOnce()`와 `src/jobs/event-report-generate.ts`(1분, `#running`, `unref`), `main.ts` 조립. 판에 `decisionChecks`·규칙 판정 줄 `decisionId`를 붙인다.
+6. **경보**: `deploy/platform/observability/alerts/reassess.yaml`의 `reassess_isolation_cap_reached`(정본 `docs/observability.md:496`).
+7. **끝에서 끝까지 통합 시험** 하나(trust-svc `test-int`)와 세 서비스 기존 통합 시험 재실행.
+
+**넣지 않는다**
+
+- MSK IAM·`deploy/data/peaket-data.yaml`·`deploy/workloads/*` 값(리포트 버킷 이름 주입 포함)·Pod Identity·실제 S3·KMS(T4·배포).
+- 파트너가 보는 '파트너 권고' 결정 조회: openapi에 경로가 없다(§7 열린 질문 5).
+- `decision_record` 5년 파기 정비 일(첫 파기가 5년 뒤, §8 소유자에게 3).
+- analytics §8.2 4~9절 서사 Markdown(계약에 원천 없음, report 계획 §1.4 그대로).
+- 대시보드 '재평가' 패널, 로컬 Prometheus 경보 사본, local kind·demo에 ClickHouse 더하기.
+- `trust_raw_writer`의 데이터베이스 단위 INSERT 문제(BOT-080·OPS-210 몫, §8 소유자에게 1).
+- `docs/BUILD_ORDER.md`·`docs/PROGRESS.md`·장부 기록(감독 몫).
+
+## 3. 공개 인터페이스
+
+### 3.1 계약 더하기(구현 1단계, 생성물과 한 커밋)
+
+| 자리 | 더할 것 |
+| --- | --- |
+| `/v1/ops/decisions/{decisionId}` `get` | `operationId: getOpsDecision`, `x-peaket-roles: [viewer, operator, commander]`, 200 `DecisionRecord` + `headers.ETag`(`#/components/headers/ETag`), 404 Problem |
+| 같은 경로 `patch` | 200에 `ETag` 머리, 400·404·409(`decision-state-conflict`)·422(`decision-input-invalid`)·503 |
+| `/v1/ops/decisions` `post` | 201에 `Location`·`ETag` 머리, 400·422(`decision-input-invalid`, `idempotency-key-reused`)·503 |
+| `x-peaket-problem-types` | `decision-state-conflict: { status: 409, title: "이미 확인했거나 철회한 결정입니다" }`, `decision-input-invalid: { status: 422, title: "결정 기록 입력이 업무 규칙에 맞지 않습니다" }` |
+| `EventReport.decisionChecks.items` | `suggestedResult: { type: string, enum: [MET, NOT_MET, INCONCLUSIVE] }`(응답은 열린 스키마라 더하기는 깨짐이 아니다) |
+
+- 뒤따름: `pnpm --filter @peaket/contracts gen`, `pnpm --filter @peaket/api-client gen`, `node tools/ci/gateway-routes.mjs --write`(gw-ops에 `/v1/ops/decisions/[^/]+` GET이 생긴다. 지금은 PATCH·OPTIONS뿐 `deploy/gateways/gw-ops.routes.yaml:1610~1617`).
+- 요청 스키마 `DecisionRecordInput`은 바꾸지 않는다. 필수 칸은 계약이 정하지 않았으므로 서버가 `eventId`(UUID)·`triggerRule`·`triggerStage`·`kind`·`summary`·`decision`·`evidenceStrength`·`expectedEffect.metric`·`expectedEffect.target`을 요구하고 빠지면 400 `about:blank`다 [가정](§7 열린 질문 2).
+
+### 3.2 HTTP 동작
+
+| 메서드·경로 | 역할 | 성공 | 실패 |
+| --- | --- | --- | --- |
+| `GET /v1/ops/decisions` | viewer·operator·commander | 200 `DecisionRecordPage`, 정렬 `decidedAt` 내림차순·같으면 `decisionId` 내림차순, `limit` 없으면 20 | 400(`limit` 0·101, 깨진 커서, 열거 밖 값), 401·403 |
+| `POST /v1/ops/decisions` | commander | 201, `Location: /v1/ops/decisions/{id}`, `ETag: "1"`, `status` AWAITING_CHECK, `decidedBy` 부른 사람 | 400(모양·키), 403, 409 `trigger-deferred`, 422 `decision-input-invalid`·`idempotency-key-reused`, 503 |
+| `GET /v1/ops/decisions/{decisionId}` | viewer·operator·commander | 200 + `ETag: "<version>"` | 404(없음·UUID 아님), 401·403 |
+| `PATCH /v1/ops/decisions/{decisionId}` | commander | 200 + 새 `ETag` | 428(If-Match 없음), 412(판 다름·약한 ETag `W/"n"`), 409(끝난 기록), 422(빈 본문, `checkResult`와 철회를 함께), 404, 403 |
+
+- 계기 확인(작성): `ReportStore.get(eventId, triggerStage)`의 `report.ruleChecks`에서 `rule === triggerRule`을 찾는다. `DEFERRED` → 409, `TRIGGERED` → 저장, `NOT_TRIGGERED`·규칙 없음·판 없음 → 422, 저장소 오류 → 503(정본 `docs/features/analytics.md` §10.3 ★).
+- 상태 전이: `checkResult` → CHECKED(+`checkResult`), `status: WITHDRAWN` → WITHDRAWN, `partnerResponse`만 → AWAITING_CHECK 그대로, 셋 모두 `version + 1`.
+- 감사: 작성·고치기마다 감사 체인에 한 줄(`appendAuditIn(tx, …)`, 기록 종류 이름은 구현이 기존 목록 꼴로 정한다, 예 `DECISION_RECORD_CREATED`·`DECISION_RECORD_UPDATED` [가정]). 요약·결정 글 원문은 감사 payload·로그에 싣지 않고 바뀐 칸 이름과 판만 싣는다.
+- 레이트 리밋·관제 공통 머리는 기존 관제 경로 규칙 그대로다(gw-ops 원천 라우트는 `PathPrefix /v1/ops/decisions`로 이미 열려 있다, `deploy/gateways/routes/gw-ops.yaml:379`).
+
+### 3.3 포트·어댑터
+
+```ts
+// services/ops-svc/src/modules/decisions/domain/ports.ts
+export interface DecisionStore {
+  list(q: { eventId?: string; status?: DecisionStatus; checkResult?: CheckResult; after?: { decidedAtMs: number; id: string }; limit: number }): Promise<DecisionRecord[]>; // limit + 1까지 읽어 다음 커서를 만든다
+  get(id: string): Promise<DecisionRecord | null>;
+  create(r: DecisionRecord, audit: DecisionAudit): Promise<DecisionRecord>;
+  /** version이 다르거나 끝난 기록이면 null(부르는 쪽이 다시 읽어 404·412·409로 가른다) */
+  update(id: string, expectedVersion: number, patch: DecisionPatch, audit: DecisionAudit): Promise<DecisionRecord | null>;
+  awaitingBefore(beforeMs: number, excludeEventId: string, limit: number): Promise<DecisionRecord[]>;
+  latestForRule(eventId: string, rule: string, stage: ReportStage): Promise<DecisionRecord | null>;
+}
+export interface DecisionTriggerSource {
+  /** 저장된 판의 규칙 판정. 판·규칙이 없으면 undefined, 읽지 못하면 던진다 */
+  verdictOf(i: { eventId: string; stage: ReportStage; rule: string }): Promise<'TRIGGERED' | 'NOT_TRIGGERED' | 'DEFERRED' | undefined>;
+}
+
+// services/ops-svc/src/modules/reports/domain/ports.ts (더하기)
+export interface ReportSource {
+  stageRuns(eventId: string): Promise<readonly StageRun[]>;          // 있음
+  current(eventId: string): Promise<ReportPayload | null>;           // 있음
+  /** 최근 sinceMs 뒤 끝난 STAGE 실행의 (회차, 단계)별 가장 최근 한 줄 */
+  recentStageRuns(sinceMs: number): Promise<readonly (StageRun & { eventId: string })[]>;
+}
+export interface DecisionLookup {   // decisions index.ts가 주는 어댑터로 잇는다(컨텍스트 경계)
+  awaitingBefore(beforeMs: number, excludeEventId: string, limit: number): Promise<readonly DecisionCheckSeed[]>;
+  latestForRule(eventId: string, rule: string, stage: ReportStage): Promise<string | undefined>;
+}
+```
+
+- `ClickHouseReportSource`: `clickhouse-partner-gold.ts`와 같은 꼴(고정 SQL, 회차는 `{event_id:String}` 매개변수만, `max_execution_time=10`, HTTP 상한 11초, 64비트 글자 → 수). 읽는 곳은 `gold.close_run_log`(`kind = 'STAGE'`)와 `gold.mtr_event_report`뿐이다. 실패는 던지고 응용이 503으로 바꾼다.
+- `S3ReportStore`: `@aws-sdk/client-s3`, 엔드포인트가 있으면 경로 꼴(`forcePathStyle`). 키는 `reports/{eventId}/{stage}.md`·`.json`이고 `eventId`는 UUID, `stage`는 R0~R3만 받는다(서버가 만든 값, ASVS 5.3.2). `put`은 Markdown 뒤 JSON, `get`은 JSON이 없으면 `null`, JSON만 있고 Markdown이 없어도 `null`.
+- `reportsFromEnv(env)`: `PEAKET_ENV`가 local·ci면 주소가 없을 때 메모리 원천·저장소(지금과 같음), 그 밖(demo·staging·prod·없음)은 `Unavailable*`(503)과 생성 작업 끔, 경고 한 줄. 둘 다 있으면 ClickHouse·S3. 환경 값: `PEAKET_ANALYTICS_CLICKHOUSE_URL`·`_USER`·`_PASSWORD`(이미 있음), `PEAKET_ANALYTICS_REPORT_BUCKET`, `PEAKET_ANALYTICS_REPORT_S3_ENDPOINT`(local·ci만).
+
+### 3.4 생성 작업
+
+- `GenerateEventReports.runOnce(nowMs)`: `recentStageRuns(nowMs − 7일)` → (회차, 단계)마다 결과 DONE이고 `store.get`이 `null`이면 `source.current(eventId)`를 읽어 `payload.stage === 단계`일 때만 `storedReportOf(payload)`에 `decisionChecks`·규칙 판정 `decisionId`를 붙여 `put`. 한 회차의 실패는 로그(회차 ID·단계·오류 종류만) 뒤 다음 회차로 간다.
+- 확인 줄: `awaitingBefore(payload.generatedAtMs, eventId, 20)` → `{decisionId, metric, target, observed?, suggestedResult}`. 제안은 analytics §10.3 ★ 규칙(목표 `>=x`·`<=x`, 확정 값만 견줌).
+- 작업: `EventReportGenerateJob`(1분, 겹침 막기 `#running`, `stop()`), `main.ts`가 `reportsFromEnv`가 켜라고 할 때만 `start()`.
+
+### 3.5 마이그레이션(구현)
+
+```sql
+CREATE TABLE decision_record (
+  id uuid PRIMARY KEY, event_id uuid NOT NULL, trigger_rule text NOT NULL,
+  trigger_stage text NOT NULL CHECK (trigger_stage IN ('R0','R1','R2','R3')),
+  kind text NOT NULL CHECK (kind IN ('OPERATING_DEFAULT','PRODUCT','SALES_POLICY','BOT_POLICY','PARTNER_RECOMMENDATION','TARGET')),
+  summary text NOT NULL CHECK (char_length(summary) <= 4000), decision text NOT NULL CHECK (char_length(decision) <= 4000),
+  evidence_strength text NOT NULL CHECK (evidence_strength IN ('WEAK','MEDIUM','STRONG')),
+  expected_effect jsonb NOT NULL, revert_condition text CHECK (char_length(revert_condition) <= 4000), ref text,
+  partner_response text CHECK (partner_response IN ('ACCEPTED','DECLINED','NONE')),
+  status text NOT NULL DEFAULT 'AWAITING_CHECK' CHECK (status IN ('AWAITING_CHECK','CHECKED','WITHDRAWN')),
+  check_result text CHECK (check_result IN ('MET','NOT_MET','INCONCLUSIVE')),
+  decided_by uuid NOT NULL, decided_at timestamptz NOT NULL, version integer NOT NULL DEFAULT 1
+);
+CREATE INDEX decision_record_event_idx ON decision_record (event_id, decided_at DESC, id DESC);
+CREATE INDEX decision_record_decided_idx ON decision_record (decided_at DESC, id DESC);
+GRANT SELECT, INSERT, UPDATE ON decision_record TO ops_app;  -- DELETE 없음
+-- idempotency_record_operation_check에 'CREATE_OPS_DECISION'을 더한다(0048의 목록 + 1)
+```
+
+## 4. 시험 계획
+
+- 단언 값은 정본에서 가져온다(코드 상수 import 금지). 시간·한도 값은 경계 양쪽을 둔다(7일 lookback: 7일 − 1ms 포함·7일 + 1ms 제외, 확인 줄 상한: 20건·21건, `limit` 1·100 통과·0·101 거절, 길이 4000·4001). 시험 값이 코드 상수와 같아 숨는 결함이 없게, 상한 자체를 보는 시험 말고는 상한과 다른 수를 쓴다(예 `limit` 3으로 세 쪽).
+- `peaket-test-antipatterns` 지침을 따른다. 경계 가짜는 `ReportSource`·`ReportStore`·`DecisionLookup`·시계·fetch·S3 클라이언트뿐이고, 도메인·응용·컨트롤러·계약 검사는 진짜를 쓴다.
+- 새 모듈이 아직 없으므로 동적 import로 받아 `need()` 단언이 실패하게 한다(수집 실패로 끝나지 않게).
+
+### 4.1 단위·HTTP(ops-svc, Docker 없음)
+
+| 시험 이름 | 보는 것 | 파일 |
+| --- | --- | --- |
+| `A-T20 ③ 판정 보류 규칙을 계기로 한 결정 기록은 409 trigger-deferred로 저장하지 않는다` | 판 R1의 규칙 DEFERRED → 409·목록 0건, TRIGGERED → 201, NOT_TRIGGERED·규칙 없음·판 없음 → 422 `decision-input-invalid`, 저장소 던짐 → 503(`Retry-After`) | `test/decision-record-http.test.ts` |
+| `OPS-250-C ① 결정 작성은 commander만 하고 Idempotency-Key·입력 규칙을 지킨다` | 201·`Location`·`ETag: "1"`·`status` AWAITING_CHECK·`decidedBy`; viewer·operator 403; 같은 키·같은 본문 → 같은 201·1건; 같은 키·다른 본문 → 422 `idempotency-key-reused`; 키 없음 → 400; 서버 채움 칸(`status`·`decisionId`) → 400; `summary` 4000자 201·4001자 400; `triggerStage` FROZEN → 400; 필수 칸 빠짐 → 400 | 같은 파일 |
+| `OPS-250-C ② 결정 단건은 view 이상이 읽고 ETag는 판이다` | 세 역할 200·`ETag: "1"`, 고친 뒤 `"2"`, 모르는 UUID·UUID 아님 404, 응답이 계약 스키마로 parse | 같은 파일 |
+| `OPS-250-C ③ 결정 고치기는 If-Match를 지키고 확인 대기에서만 간다` | If-Match 없음 428 `precondition-required`; 옛 판·`W/"1"` 412 `precondition-failed`; `checkResult: MET` → CHECKED·`"2"`; WITHDRAWN; `partnerResponse`만 → AWAITING_CHECK·`"2"`; CHECKED·WITHDRAWN 기록 고치기 → 409 `decision-state-conflict`; 빈 본문·`checkResult`+철회 → 422; operator 403; 412·409 뒤 저장값이 그대로 | 같은 파일 |
+| `OPS-250-C ④ 결정 목록은 필터·정렬·커서가 계약대로다` | `eventId`·`status`·`checkResult` 각각·조합, 같은 `decidedAt` 두 줄의 ID 내림차순, `limit` 3으로 7건을 세 쪽(마지막 `nextCursor` null), `limit` 생략 20·21건째 다음 쪽, `limit` 1·100 통과·0·101 400, 깨진 커서 400, 열거 밖 `status` 400 | 같은 파일 |
+| `OPS-250-C ⑤ 결정 도메인은 상태 전이와 판을 정본대로 바꾼다` | 전이 표 전체(세 칸 × 세 상태), `version` 증가, 끝난 상태에서 null, 감사 payload에 글 원문 없음 | `test/decision-record-domain.test.ts` |
+| `A-T15 ① 확인 대기 결정의 기대 효과와 다음 회차 값이 다음 리포트 확인 줄로 붙는다` | 회차 A의 결정(목표 `>=0.93`)·회차 B 판(R1, 지표 0.95) → MET; 0.92 → NOT_MET; 0.93 → MET(경계); `<=0.05`와 0.05·0.06; R0(잠정) → INCONCLUSIVE; 지표 없음 → INCONCLUSIVE·`observed` 없음; 목표 글 `93%` → INCONCLUSIVE; 같은 회차 결정·판 뒤에 만든 결정·CHECKED·WITHDRAWN은 붙지 않음; 21건 → 결정 시각 늦은 20건 | `test/event-report-generate.test.ts` |
+| `A-T15 ② 판의 규칙 판정 줄에 같은 회차·규칙·단계의 결정 ID가 붙는다` | 같은 규칙 결정 둘 중 늦은 것, WITHDRAWN 제외, 다른 단계 제외 | 같은 파일 |
+| `OPS-250-C ⑥ 생성 작업은 마감이 끝난 단계의 판을 한 번만 만든다` | DONE·판 없음·지금 판 같은 단계 → Markdown 뒤 JSON `put` 1회; 가장 최근 줄이 FAILED·TIMEOUT → 없음; 지금 판이 다음 단계 → 없음(목록 DELAYED); 이미 있음 → `put` 0회; 7일 − 1ms 포함·7일 + 1ms 제외(가짜 시계); 원천 던짐 → `put` 0·다음 바퀴 재시도; 한 회차 실패가 다음 회차를 막지 않음; 두 `runOnce` 동시 → 판 하나·같은 본문; 겹친 틱은 건너뜀; 로그에 pid·글 원문 없음 | 같은 파일 |
+| `OPS-250-C ⑦ 리포트 원천·저장소 조립은 환경마다 닫히거나 열린다` | `reportsFromEnv`: local·ci 주소 없음 → 메모리·작업 켬; demo·staging·prod·`PEAKET_ENV` 없음 + 버킷 없음 → 503·작업 끔·경고; ClickHouse만 없음도 같음; 둘 다 있음 → ClickHouse·S3; `main.ts`가 `reportsFromEnv`와 작업 `start()`를 조립한다(원본 읽기 검사) | `test/reports-wiring.test.ts` |
+| `OPS-250-C ⑫ ClickHouse 원천은 고정 SQL과 회차 매개변수만 쓴다` | 가짜 fetch로 `param_event_id`·`max_execution_time=10`·사용자 `an_ops_reader`, 64비트 글자 → 수, 튜플 매핑, 500·시간 초과 → 던짐 → API 503 | `test/report-adapters.test.ts` |
+| `OPS-250-C ⑬ 리포트 버킷 키는 서버 값만 쓴다` | 키 `reports/{uuid}/{R1}.md`·`.json`, UUID 아닌 회차·FROZEN 거절, JSON 없음·Markdown 없음 → `null` | 같은 파일 |
+
+### 4.2 경보(합성 시계열, Docker의 promtool 이미지)
+
+| 시험 이름 | 보는 것 | 파일 |
+| --- | --- | --- |
+| `OPS-250-C ⑧ 재평가 격리 상한 도달은 SEV3 control 경보를 낸다(B-T12)` | ENFORCE `cap_reached` 한 번 증가 → 경보(`severity: sev3`, `kind: control`), 10분 지난 뒤 꺼짐, SHADOW의 `cap_reached`·ENFORCE `isolated`만으로는 안 울림, 라벨 허용 목록, 규칙이 읽는 지표 이름이 trust-svc 원본 글자와 같음 | `deploy/platform/observability/test/reassess.test.yaml`·`reassess.test.mjs` |
+
+### 4.3 Docker 통합
+
+| 시험 이름 | 보는 것 | 파일·필요한 것 |
+| --- | --- | --- |
+| `OPS-250-C ⑩ 실제 ClickHouse·흉내 S3에서 마감 단계 판을 만들고 리포트 API가 그 판을 준다` | `gold.close_run_log`(close-runner DDL)·`gold.mtr_event_report`와 같은 칸의 표, 읽기 사용자 `an_ops_reader`(`SELECT ON gold.*`, 읽기 전용 프로필); R0·R1 DONE → 생성 한 바퀴 뒤 목록 R0·R1 DONE·R2 PENDING, R1 JSON이 원천 값과 같고 Markdown 첨부; 두 번째 바퀴는 객체 `ETag`를 바꾸지 않음; JSON 지우면 목록 DELAYED·한 판 404; ClickHouse 멈춤 → 503 | `services/ops-svc/test-int/event-report-store.int.test.ts`, ClickHouse 24.12, moto 5.2.5 |
+| `OPS-250-C ⑪ 실제 PostgreSQL에서 결정 기록 마이그레이션·판·커서·감사` | 마이그레이션 적용, 멱등 CHECK에 `CREATE_OPS_DECISION`; 같은 판 PATCH 둘 동시 → 200 하나·412 하나; 세 쪽 커서; 작성·고치기마다 감사 한 줄; `ops_app` DELETE 거절 | `services/ops-svc/test-int/decision-record.int.test.ts`, PostgreSQL |
+| `OPS-250-C ⑨ 실제 Kafka·Valkey·ClickHouse에서 trust-reassess 후보가 trust-svc를 거쳐 queue-svc 격리까지 간다(B-T12·ST-T5·ST-T6)` | 한 기기에서 pid 6명의 `BehaviorSignal` → 작업자 후보 6 → trust-svc 소비 → 실제 queue gRPC(`isolateWaitingHandlers` + `RedisWaitingIsolation`). SHADOW: 판정 6·`verify` 0; ENFORCE(발급 400·상한 `floor(400 × 0.5%) = 2`): ISOLATED 2·CAP_REACHED 4, `verify` 키 2개, `trust_reassess_isolations_total{mode="ENFORCE",result="cap_reached"}` 4 | `services/trust-svc/test-int/reassess-chain.int.test.ts`, Kafka 3.9.2·Valkey 8.1·ClickHouse 24.12. trust-reassess·queue-svc 원본을 상대 경로로 가져오므로 시험 담당이 `CLAUDE.md` '의존 선언 밖 상대 경로 가져오기' 줄에 더한다 |
+
+- 게이트(구현 담당)에서 Docker 잠금을 잡고 새 통합 시험과 함께 `@peaket/ops-svc`·`@peaket/trust-svc`·`@peaket/queue-svc`·`@peaket/trust-reassess`의 `test:integration` 전체를 돌린다(`docs/architecture.md` §8.6 8). ops-svc 통합 전체는 길어 백그라운드로 돌린다.
+
+### 4.4 기존 회귀·검사
+
+- `pnpm --filter @peaket/ops-svc test`(기존 `event-report-*` 13개 포함), trust-svc·queue-svc·trust-reassess 단위, `pnpm exec turbo run typecheck --filter=@peaket/ops-svc --filter=@peaket/trust-svc`, `pnpm lint`, `pnpm --filter @peaket/contracts gen:check`, `pnpm --filter @peaket/api-client test`, `node --test tools/ci/gateway-routes.test.mjs tools/ci/alert-rules.test.mjs tools/ci/alert-check.test.mjs`, `python -X utf8 tools/doc-check/check_all.py`, `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`.
+
+## 5. 손댈 파일(역할별)
+
+| 역할 | 파일 |
+| --- | --- |
+| plan(이 커밋) | `docs/review/plans/F-04-21-close.md`, `docs/features/analytics.md`(§8.2·§10.3 [가정]), `docs/data.md`(`decision_record.version`, §5 두 줄, §5.1 한 줄), `docs/api/guidelines.md`(§8.1 두 줄), `docs/verification.md`(§4.1 한 줄), `docs/observability.md`(:496 경보 이름) |
+| test | `services/ops-svc/test/decision-record-http.test.ts`·`decision-record-domain.test.ts`·`event-report-generate.test.ts`·`reports-wiring.test.ts`·`report-adapters.test.ts`, `services/ops-svc/test-int/event-report-store.int.test.ts`·`decision-record.int.test.ts`, `services/trust-svc/test-int/reassess-chain.int.test.ts`, `deploy/platform/observability/test/reassess.test.yaml`·`reassess.test.mjs`, `CLAUDE.md`(상대 경로 가져오기 줄), 이 계획 '실패 확인' |
+| review | 이 계획 '리뷰' |
+| impl | `docs/api/openapi.yaml`, `packages/contracts/src/gen/**`, `packages/api-client/src/gen/**`, `deploy/gateways/gw-ops.routes.yaml`(생성기), `services/ops-svc/migrations/00NN_decision_record.sql`(+Drizzle 기록이 있으면 그것), `services/ops-svc/src/modules/decisions/**`, `services/ops-svc/src/modules/reports/{adapters/clickhouse-report-source.ts,adapters/s3-report-store.ts,adapters/unavailable-report.ts,application/generate-event-reports.ts,domain/ports.ts,domain/report.ts,wiring.ts,index.ts}`, `services/ops-svc/src/jobs/event-report-generate.ts`, `services/ops-svc/src/app.module.ts`, `services/ops-svc/src/main.ts`, 감사 기록 종류 목록(있으면), `deploy/platform/observability/alerts/reassess.yaml`, 이 계획 '시험 결과' |
+
+## 6. 차례(구현 담당)
+
+1. 계약: openapi §3.1 → contracts·api-client `gen` → gateway routes `--write` → `gen:check`·api-client 시험.
+2. 마이그레이션·결정 도메인·저장소(메모리·Drizzle)·컨트롤러·감사·멱등 → `OPS-250-C ①~⑤`, `A-T20 ③`.
+3. 리포트 어댑터·`reportsFromEnv` → `OPS-250-C ⑦`·`⑫`·`⑬`.
+4. 생성 응용·작업·`main.ts` 조립·`DecisionLookup` 연결 → `OPS-250-C ⑥`, `A-T15 ①②`.
+5. 경보 규칙 → `OPS-250-C ⑧`.
+6. 게이트: Docker 잠금 뒤 `OPS-250-C ⑨⑩⑪`과 네 서비스 통합 전체, §4.4 검사. 결과를 '시험 결과'에 적는다.
+
+- 예상 품: 1~2단계 1일, 3~4단계 0.75일, 5~6단계 0.5일, 합 약 2.25일. 2일을 크게 넘으면 6단계의 `OPS-250-C ⑨`(세 서비스 끝에서 끝까지)만 `F-04-21-close2`로 넘기고 나머지로 이 묶음을 닫는다(그때는 행을 '완료'로 바꾸지 않는다).
+- 시험이 정본과 어긋나 보이면 시험을 고치지 말고 이 파일에 '시험 이의' 절을 만들어 멈춘다.
+
+## 7. 열린 질문(추천안으로 정하고 진행)
+
+| # | 물음 | 추천(이 계획의 답) |
+| --- | --- | --- |
+| 1 | 지금 판이 이미 다음 단계로 넘어가 놓친 단계 판 | 만들지 않고 DELAYED로 둔다. 과거 판을 다시 만들려면 `mtr_event_report`에 판(run) 선택 뷰가 필요해 데이터 갈래 몫이다 |
+| 2 | `DecisionRecordInput`의 필수 칸 | §3.1 목록을 서버가 요구한다(계약에 `required`를 더하지 않음. 더하면 요청 스키마가 좁아져 화면 생성물도 바뀐다). 리뷰가 계약에 넣자고 하면 1단계에서 함께 넣는다 |
+| 3 | 확인 줄의 범위 | 다른 회차 전체에서 확인 대기 20건. 같은 공연으로 좁히려면 회차 → 공연 조회(core-svc)가 필요하다 |
+| 4 | 목표 글 형식 | `>=x`·`<=x`만 읽고 나머지는 판단 불가. 화면이 이 형식으로 받게 하는 일은 화면 묶음 몫 |
+| 5 | 파트너의 '파트너 권고' 조회 | 계약에 경로가 없어 이번에 넣지 않는다(analytics §10.3 첫 줄). 필요하면 파트너 계약 묶음에서 경로부터 더한다 |
+| 6 | 버킷이 없는 staging·prod·demo | 시작 실패 대신 503·작업 끔. 배포 값 주입이 T4라 시작 실패면 데모·로컬 데모 오버레이가 뜨지 않는다 |
+| 7 | 경보 지표를 trust-svc 것으로 할지 queue-svc 것으로 할지 | trust-svc `trust_reassess_isolations_total`(bot-defense §8 'trust-svc가 SEV3를 낸다'). queue 지표는 패널용으로 남긴다 |
+| 8 | 결정 ID 형식 | UUID v7(`uuidv7()`, 서버). 경로의 UUID 아닌 값은 404 |
+
+## 8. 소유자에게
+
+1. **`trust_raw_writer` 권한이 정본보다 넓다**: `data/clickhouse/analytics/0001_users.sql`의 `GRANT INSERT ON trust.*`가 같은 DB의 표본 검토 원장 셋에도 쓰기를 준다(`docs/review/plans/F-04-21-trust.md` '남는 관찰'). OPS-210·BOT-080 쪽 고침이라 이 묶음에서 빼고, 그 묶음에서 데이터베이스 단위 grant를 걷을지 정해 주기 바란다.
+2. **local kind·demo에 분석 ClickHouse가 없다**: 그래서 데모에서는 리포트 경로가 503이고 trust-reassess도 뜨지 않는다. 데모에서 보여 주려면 데모 오버레이에 ClickHouse를 더하는 별도 결정이 필요하다(비용 0, 메모리 부담).
+3. **결정 기록 5년 파기**: 첫 파기가 5년 뒤라 이 묶음은 표와 보존 기한(`docs/data.md:3927`)만 둔다. 파기 정비 일은 정비 묶음에 맡기는 것을 추천한다.
+4. **행 닫기**: 이 묶음이 끝나면 F-04-21 행을 '완료'로, 단계 줄 OPS-250을 체크하고 목표 밖 몫(MSK IAM·배포 값·실제 S3·trust-svc 후보 토픽 권한)을 비고 꼬리에 '목표 밖(T4)'으로 남기는 것을 추천한다(기록은 감독 몫).
+
+## 실패 확인
+
+## 리뷰
+
+## 시험 결과
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | claude-obs-f0421close-plan | claude-opus-5-5 | 2026-12-08T09:05+09:00 | 2026-12-08T09:34+09:00 |
