@@ -154,12 +154,15 @@ node tools/ci/roles-check.mjs --base origin/develop --head HEAD
 
 ## 실패 확인
 
-**시험 담당이 채운다(계획 커밋 단계의 지시).** 새 시험 파일만 쓴 상태에서 저장소 뿌리에서 아래를 돌리고, 출력은 붙여 넣지 않고 명령·시험 수·실패 수·실패 까닭 한 줄만 적는다.
+2026-12-09, 기준 트리(계획 커밋 `6160e1bc7`, `deploy/jobs` YAML은 고치지 않은 상태)에서 새 시험 파일만 두고 저장소 뿌리에서 돌렸다. 구현 전 트리에서 실제로 실패한 것을 확인한 뒤 시험을 커밋한다(ADR-0281).
 
-| 명령 | 기준 트리(구현 전, 배포 YAML은 계획 커밋과 같음) | 구현 트리(참고) |
+| 명령 | 결과 | 실패 까닭 |
 | --- | --- | --- |
-| `node --test deploy/workloads/test/jobs-otel-service-name.test.mjs` | 4개 중 2 통과·2 실패. ①은 5개를 찾아 통과, ④는 중복이 없어 통과. ②는 다섯 컨테이너가 빠져 실패, ③은 다섯 컨테이너의 값이 없어 실패. 실패 목록에 `access-log-purge`·`access-review-sweep`·`assign`·`waf-log-scan`·`cloudtrail-audit-scan`이 모두 보여야 한다. | 4개 중 4 통과 |
+| `node --test deploy/workloads/test/jobs-otel-service-name.test.mjs` | 4개 중 2 통과·2 실패(①④ 통과, ②③ 실패) | ②는 `OTEL_SERVICE_NAME`이 없는 컨테이너 다섯 쌍을, ③은 같은 다섯 쌍의 값이 `undefined`임을 보고했다: `bot-review-assign.yaml / bot-review-assign / assign`, `access-review.yaml / access-review-sweep / access-review-sweep`, `access-log-purge.yaml / access-log-purge / access-log-purge`, `security-log-scan.yaml / waf-log-scan / waf-log-scan`, `security-log-scan.yaml / cloudtrail-audit-scan / cloudtrail-audit-scan` |
+| `node --test "deploy/workloads/test/*.test.mjs"` | 43개 중 41 통과·2 실패 | 새 시험의 ②③만 실패했고 기존 배포 정적 시험 39개는 모두 통과했다(회귀 없음) |
 
+- ①은 다섯 컨테이너를 찾아 통과했고(0개를 찾고 통과하는 거짓 통과가 아니다), ④는 항목이 없어 중복·`valueFrom`이 없으므로 통과했다. 계획 §5.3의 기대와 같다.
+- ②③의 실패 까닭은 YAML 파싱 오류·경로 오류가 아니라 실제 결함(다섯 컨테이너 모두 `OTEL_SERVICE_NAME` 없음)이다. 배포 YAML·소스·다른 문서는 고치지 않았다.
 - ①이 기준 트리에서 실패하면 시험의 스캔 경로·YAML 해석이 틀린 것이다. 0개를 찾고 통과하는 거짓 통과를 막는 것이 ①이므로, ①이 빨간 이유를 고친 뒤 다시 기준 트리 실패를 본다.
 - ②③의 실패 까닭이 "OTEL_SERVICE_NAME 없음"이어야 한다. YAML 파싱 오류·파일 경로 오류로 실패하면 그 까닭을 먼저 고친다.
 - 구현 담당은 구현 뒤 M1~M4 표본을 잠시 넣어 ②③④가 각각 잡는지 확인하고 되돌린다. 되돌린 뒤 `git diff -- deploy/jobs`가 다섯 줄 추가만인지 본다.
@@ -181,6 +184,7 @@ node tools/ci/roles-check.mjs --base origin/develop --head HEAD
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_da83ffb7affe9rnWX9LzRBnCDD | deepseek-v4.1-flash | 2026-12-09T07:21+09:00 | 2026-12-09T07:40+09:00 |
+| test | ses_da83099eaffeUjmrL6ZipZPgov | deepseek-v4.1-flash | 2026-12-09T07:40+09:00 | 2026-12-09T07:43+09:00 |
 
 - 뒤 역할(test·review·impl)은 시작할 때 자기 줄을 더한다. 기록(`record`)은 표에 넣지 않는다. 시험·리뷰·구현은 서로 다른 세션이어야 하고, 리뷰 담당은 시험을 쓰지 않는다.
 
