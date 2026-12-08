@@ -3,7 +3,7 @@ import { type DynamicModule, type MiddlewareConsumer, Module, type NestModule, R
 import type { Database, HotPathMetrics, HotRedis } from '@peaket/platform';
 import { AttendeeExportModule } from './modules/booking/attendee-export.module.js';
 import { FanReadModule } from './modules/fan-read/index.js';
-import { BookingModule, type BookingModuleDeps } from './modules/booking/index.js';
+import { type AcceptFunnel, BookingModule, type BookingModuleDeps } from './modules/booking/index.js';
 import { PriorityModule, type PriorityModuleDeps } from './modules/priority/index.js';
 import { RefundModule, type RefundModuleDeps } from './modules/refund/index.js';
 import { SaleControlModule, type SaleControlModuleDeps } from './modules/sale-control/index.js';
@@ -12,6 +12,7 @@ import {
   type EventSaleStore,
   type ExpirySweeperDeps,
   type HoldAttempts,
+  type HoldFunnel,
   type SeatBehaviorReporter,
   InventoryModule,
   type PurchaseSessionAccess,
@@ -85,6 +86,11 @@ export class AppModule implements NestModule {
       fanRead?: { database: Database };
       /** 핫패스 구간 진단(BAT-027). 없으면 계측하지 않는다 */
       hotPath?: HotPathMetrics;
+      /**
+       * 퍼널 단계 카운터(docs/observability.md §5 '처리량 급감 신호', OPS-140): 홀드(inventory)가 first_hold, 결제 접수(booking)가 payment_accepted를 센다.
+       * 운영은 start.ts가 FunnelStageSignals를 만들어 서비스 레지스트리에 붙인다. 없으면 세지 않는다
+       */
+      funnel?: HoldFunnel & AcceptFunnel;
     },
   ): DynamicModule {
     const inventory =
@@ -106,6 +112,7 @@ export class AppModule implements NestModule {
             ...(o.onPriorityGrantsExpired ? { onPriorityGrantsExpired: o.onPriorityGrantsExpired } : {}),
             ...(o.holdFreeze ? { holdFreeze: o.holdFreeze } : {}),
             ...(o.hotPath ? { hotPath: o.hotPath } : {}),
+            ...(o.funnel ? { funnel: o.funnel } : {}),
           })
         : InventoryModule.register({
             storage: 'memory',
@@ -119,12 +126,13 @@ export class AppModule implements NestModule {
             ...(o.signals ? { signals: o.signals } : {}),
             ...(o.seatBehavior ? { seatBehavior: o.seatBehavior } : {}),
             ...(o.hotPath ? { hotPath: o.hotPath } : {}),
+            ...(o.funnel ? { funnel: o.funnel } : {}),
           });
     return {
       module: AppModule,
       imports: [
         inventory,
-        ...(o.booking ? [BookingModule.register(o.booking)] : []),
+        ...(o.booking ? [BookingModule.register(o.funnel ? { ...o.booking, funnel: o.funnel } : o.booking)] : []),
         ...(o.refund ? [RefundModule.register(o.refund)] : []),
         ...(o.priority ? [PriorityModule.register(o.priority)] : []),
         ...(o.saleControl ? [SaleControlModule.register(o.saleControl)] : []),

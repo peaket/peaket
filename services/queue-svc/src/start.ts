@@ -5,7 +5,7 @@
 // 듣기 전에 제어 토픽(설정·종료 세션) 소비를 켜고(ADR-0333 결정 2), 듣기 시작한 뒤 Kafka 소비자(구매 세션·탈퇴·회차 판매 상태, ADR-0214)를 켠다.
 import 'reflect-metadata';
 import type { Writable } from 'node:stream';
-import { CircuitBreaker, Counter, createExternalHttpClient, createHotRedis, createService, errorSummary, Gauge, HotPathMetrics, loadPlatformConfig, ReloadingAsnTable, runbookGateConfigFromProcess, systemClock } from '@peaket/platform';
+import { CircuitBreaker, Counter, createExternalHttpClient, createHotRedis, createService, errorSummary, FunnelStageSignals, Gauge, HotPathMetrics, loadPlatformConfig, ReloadingAsnTable, runbookGateConfigFromProcess, systemClock } from '@peaket/platform';
 import { startServiceControlSync } from '@peaket/platform/stream-worker';
 import { AppModule } from './app.module.js';
 import { kafkaConsumersFromEnv } from './consumers/index.js';
@@ -140,6 +140,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
     clock: systemClock,
     onDropped: queueAggregate.entryDropped,
   });
+  // 퍼널 단계 admitted(처리량 급감 경보의 분모, OPS-140). 레지스트리는 createService 뒤에 생기므로 듣기 전에 붙인다
+  const funnel = new FunnelStageSignals({ stages: ['admitted'] });
   const service = await createService({
     name: SERVICE,
     env,
@@ -157,7 +159,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       leaveSignals,
       eligibilitySignals,
       state: { ...(webOrigin ? { webOrigin } : {}), ...(env.PEAKET_BATCH_RESULT_DIR ? { resultDir: env.PEAKET_BATCH_RESULT_DIR } : {}) },
-      admission: { signer, signals },
+      admission: { signer, signals, funnel },
       ...(arrivals ? { arrivals } : {}),
       arrivalSignals,
       ...(firstVisit ? { firstVisit } : {}),
@@ -189,6 +191,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   });
   entrySweeper.start();
   arrivalSignals.register(service.metrics.registry);
+  funnel.register(service.metrics.registry);
   hotPath.register(service.metrics.registry);
   firstVisitSignals.register(service.metrics.registry);
   riskSignals.register(service.metrics.registry);

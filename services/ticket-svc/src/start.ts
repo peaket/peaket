@@ -3,7 +3,7 @@
 // 종료 세션 목록(ADR-0333 결정 2): 듣기 전에 제어 토픽(설정·종료 세션) 소비를 켜고, 서비스를 닫은 뒤 끈다.
 import 'reflect-metadata';
 import type { Writable } from 'node:stream';
-import { type AdminAuthzPort, type Clock, Counter, createDatabase, SCANNER_AUTH_REJECTIONS, type ScannerAuthRejection, createExternalHttpClient, createHotRedis, createService, Gauge, errorSummary, internalGrpcTokenFromEnv, loadPlatformConfig, MemoryDpopReplayStore, outboxHealth, reauthJtiStoreFromEnv, type ScannerSessionCheck, systemClock } from '@peaket/platform';
+import { type AdminAuthzPort, type Clock, Counter, createDatabase, FunnelStageSignals, SCANNER_AUTH_REJECTIONS, type ScannerAuthRejection, createExternalHttpClient, createHotRedis, createService, Gauge, errorSummary, internalGrpcTokenFromEnv, loadPlatformConfig, MemoryDpopReplayStore, outboxHealth, reauthJtiStoreFromEnv, type ScannerSessionCheck, systemClock } from '@peaket/platform';
 import { AppModule } from './app.module.js';
 import { GrpcAdminAuthz } from './adapters/identity-admin-authz.js';
 import { loadTicketServiceConfig, TICKET_DB_POOL_MAX } from './config.js';
@@ -154,7 +154,9 @@ export async function start(o: StartOptions): Promise<StartedService> {
     const boothStore = new DrizzleBoothStore({ database });
     const deviceKeyStore = new DrizzleDeviceKeyStore({ database, changes: gateStore, booth: boothStore });
     const store = new DrizzleTicketStore({ database, changes: gateStore, deviceKeys: deviceKeyStore, clock: systemClock, outboxCodec: transferEventCodec });
-    const ticket = new TicketService({ store, clock: systemClock });
+    // 퍼널 단계 issued(처리량 급감 경보의 원천, OPS-140). 서비스 지표 묶음은 createService 뒤에 생기므로 그때 붙인다
+    const funnel = new FunnelStageSignals({ stages: ['issued'] });
+    const ticket = new TicketService({ store, clock: systemClock, funnel });
     const scannerStore = new DrizzleScannerDeviceStore(database);
     const scannerCommands = new DrizzleScannerDeviceCommandStore(database);
     redis = config.redisUrl ? await createHotRedis({ url: config.redisUrl }) : undefined;
@@ -313,6 +315,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       },
       ...(o.logDestination ? { logDestination: o.logDestination } : {}),
     });
+    funnel.register(service.metrics.registry);
     scannerRejections = new Counter({
       name: 'scanner_auth_rejections_total',
       help: '스캐너 기기 증명·세션 판정에서 거절하거나 닫은 요청 수(O-T37 ⑨, reason은 offline-gate §6.1 이름표)',

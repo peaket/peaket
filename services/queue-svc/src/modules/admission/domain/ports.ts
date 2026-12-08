@@ -140,6 +140,16 @@ export interface AdmissionCounts {
 }
 export const noAdmissionCounts: AdmissionCounts = { admitted: () => undefined, soon: () => undefined, removed: () => undefined };
 
+export const ADMISSION_FUNNEL = Symbol('queue.AdmissionFunnel');
+/**
+ * 퍼널 단계 admitted 셈(docs/observability.md §5 '처리량 급감 신호', OPS-140). 처음 입장 확정이 정해질 때 한 번 센다.
+ * 같은 대기표의 다시 부름·차례 전·실패는 세지 않는다. 동기이고 던지지 않는다(@peaket/platform FunnelStageSignals)
+ */
+export interface AdmissionFunnel {
+  count(eventId: string, stage: 'admitted'): void;
+}
+export const noAdmissionFunnel: AdmissionFunnel = { count: () => undefined };
+
 export const noSignals: AdmissionSignals = {
   admittedBeforeTurn: () => undefined,
   turnEntryFailed: () => undefined,

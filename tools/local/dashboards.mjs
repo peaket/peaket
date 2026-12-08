@@ -4,7 +4,8 @@
 // 지표(packages/platform/src/metrics.ts)만 쓴다.
 // - 대상: docs/architecture.md §3.1 서비스 맵 표의 업무 서비스 전부와 EXTRA_SERVICES(목록을 손으로 적지 않고 표를 읽는다)
 // - 폴더: .github/CODEOWNERS가 정한 주인 팀(그 서비스 폴더에 맞는 가장 아래 줄). EXTRA_SERVICES는 '/services/' 기본 줄의 팀
-// - 온세일 공용 대시보드 하나(ONSALE_FOLDER 폴더): 서비스를 고르는 네 신호와 주석 셋(배포·장애 주입·운영 사건 줄 ops_event)
+// - 온세일 공용 대시보드 하나(ONSALE_FOLDER 폴더): 서비스를 고르는 네 신호와 주석 셋(배포·장애 주입·운영 사건 줄 ops_event),
+//   회차별 '퍼널' 행(입장 → 첫 홀드·첫 홀드 → 결제 접수 비율과 기준선의 절반, OPS-140)
 // - '관측 파이프라인' 대시보드 하나(PIPELINE_DASHBOARD, platform 폴더): 증거 수집기·OTel 수집기·Loki 행(docs/observability.md §3 운영 확인 표의
 //   증거 수집기·Loki 줄과 §5 '수집기 자체 신호', 기능 F-01-4)과 Alertmanager 행(같은 문서 §5 '경보 위생 관리'의 ALERTS 패널, OPS-140).
 //   서비스 대시보드가 아니라 첫 행 네 신호 규칙의 대상이 아니다
@@ -219,6 +220,32 @@ export function serviceDashboard(service) {
   };
 }
 
+/** 온세일 공용 대시보드 '퍼널' 행의 패널: [제목, 앞 단계, 뒤 단계, 기준선 전이](docs/observability.md §5 '처리량 급감 신호', OPS-140) */
+const FUNNEL_PANELS = [
+  ['입장 → 첫 홀드 비율', 'admitted', 'first_hold', 'admitted_to_first_hold'],
+  ['첫 홀드 → 결제 접수 비율', 'first_hold', 'payment_accepted', 'first_hold_to_payment_accepted'],
+];
+
+/**
+ * 온세일 공용 대시보드의 '퍼널' 행(OPS-140, 계획 docs/review/plans/F-01-11-s4.md §3.6). 회차별 5분 단계 전환율과 기준선의 절반을 함께 그린다.
+ * 처리량 급감 경보(deploy/platform/observability/alerts/ops-140.yaml)와 같은 식이다: 뒤 단계가 한 번도 없으면 0으로 메운다(분자 or).
+ * 회차별 값이라 서비스 고르기($service)와 무관하다
+ */
+function funnelPanels(firstId, y) {
+  let id = firstId;
+  const next = () => id++;
+  const rate = (stage) => `sum by (event_id) (rate(funnel_stage_total{stage="${stage}"}[5m]))`;
+  return [
+    { id: next(), type: 'row', title: '퍼널', collapsed: false, gridPos: { h: 1, w: 24, x: 0, y }, panels: [] },
+    ...FUNNEL_PANELS.map(([title, a, b, transition], i) =>
+      panel(next(), title, { h: 8, w: 12, x: 12 * i, y: y + 1 }, [
+        [`(${rate(b)} or 0 * ${rate(a)}) / ${rate(a)}`, '{{event_id}}'],
+        [`0.5 * max by (event_id) (funnel_baseline_ratio{transition="${transition}"})`, '기준선의 절반 {{event_id}}'],
+      ], 'percentunit'),
+    ),
+  ];
+}
+
 /** 온세일 공용 대시보드의 주석 이름(주석 셋, observability §2 '대시보드 거버넌스') */
 export const ONSALE_ANNOTATIONS = ['배포', '장애 주입', '운영 사건'];
 
@@ -228,6 +255,13 @@ export const ONSALE_ANNOTATIONS = ['배포', '장애 주입', '운영 사건'];
  * 배포·장애 주입 줄을 누가 남기는지는 구간 5(INF-040)에서 정한다 [가정]. 같은 입력이면 같은 JSON이다
  * @param {string[]} services 고를 서비스(대상 차례 그대로)
  */
+/** 온세일 공용 대시보드 패널: 고른 서비스의 네 신호·경로별 표 뒤에 '퍼널' 행 */
+function onsalePanels() {
+  const signals = signalPanels('service=~"$service", route=~"$route"', 'app=~"$service"');
+  const bottom = Math.max(...signals.map((p) => p.gridPos.y + p.gridPos.h));
+  return [...signals, ...funnelPanels(Math.max(...signals.map((p) => p.id)) + 1, bottom)];
+}
+
 export function onsaleDashboard(services) {
   if (!Array.isArray(services) || services.length === 0) throw new Error('온세일 공용 대시보드에 고를 서비스가 없다');
   for (const s of services) if (!SERVICE_NAME.test(s)) throw new Error(`서비스 이름이 아니다: ${s}`);
@@ -236,7 +270,7 @@ export function onsaleDashboard(services) {
   return {
     uid: ONSALE_DASHBOARD.uid,
     title: '온세일 공용',
-    description: '온세일 구간의 서비스 네 신호와 배포·장애 주입·운영 사건 주석. tools/local/dashboards.mjs가 만든다(손으로 고치지 않는다)',
+    description: '온세일 구간의 서비스 네 신호, 회차별 퍼널 전환율과 기준선의 절반, 배포·장애 주입·운영 사건 주석. tools/local/dashboards.mjs가 만든다(손으로 고치지 않는다)',
     tags: ['peaket', 'onsale'],
     editable: false,
     schemaVersion: 39,
@@ -264,7 +298,7 @@ export function onsaleDashboard(services) {
         routeVariable('service=~"$service"'),
       ],
     },
-    panels: signalPanels('service=~"$service", route=~"$route"', 'app=~"$service"'),
+    panels: onsalePanels(),
   };
 }
 

@@ -34,7 +34,7 @@ import 'reflect-metadata';
 import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import type { Writable } from 'node:stream';
-import { CircuitBreaker, createDatabase, createExternalHttpClient, createHotRedis, createService, type Database, errorSummary, HotPathMetrics, internalGrpcTokenFromEnv, kafkaTelemetrySend, type KafkaTelemetrySender, RedisReauthJtiStore, runbookGateConfigFromProcess, systemClock, telemetryDroppedCounter, telemetryKafkaFromEnv, TelemetrySink } from '@peaket/platform';
+import { CircuitBreaker, createDatabase, createExternalHttpClient, createHotRedis, createService, type Database, errorSummary, FunnelStageSignals, HotPathMetrics, internalGrpcTokenFromEnv, kafkaTelemetrySend, type KafkaTelemetrySender, RedisReauthJtiStore, runbookGateConfigFromProcess, systemClock, telemetryDroppedCounter, telemetryKafkaFromEnv, TelemetrySink } from '@peaket/platform';
 import { createKafkaProducer, type KafkaProducer, startServiceControlSync } from '@peaket/platform/stream-worker';
 import { checkProducerSchemas, createAvroEncoder, readSchemaIdsFile, type AvroEncoder } from '@peaket/platform/avro';
 import { avroSchemas } from '@peaket/contracts/avro';
@@ -735,6 +735,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
   // purchase DB 없이 뜬 파드는 판정기가 없어 고리가 아무것도 하지 않는다
   let orderExpiry: OrderExpiry | undefined;
   const onSessionEnded = (e: { readonly purchaseSessionId: string }): void => orderExpiry?.onSessionEnded(e);
+  // 퍼널 단계 first_hold·payment_accepted(처리량 급감 경보, OPS-140). 레지스트리는 createService 뒤에 생기므로 듣기 전에 붙인다
+  const funnel = new FunnelStageSignals({ stages: ['first_hold', 'payment_accepted'] });
   const service = await createService({
     name: SERVICE,
     env,
@@ -768,6 +770,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       ...(database ? { attendeeExport: { database, labels: { resolve: async (eventId: string, seatIds: readonly string[]) => (await seatMap.resolve(eventId, [...seatIds])).map((s) => s?.label) } } } : {}),
       ...(database ? { fanRead: { database } } : {}),
       hotPath,
+      funnel,
       admission: {
         store: sessionStore,
         startedLog: new RedisSessionStartedLog(redis),
@@ -794,6 +797,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   if (!database) service.logger.warn({ dep: 'postgres' }, 'PEAKET_DATABASE_URL이 없어 purchase DB 없이 떴다(판매 확정 저장소 SeatSales와 주문 생성 POST /v1/orders를 내놓지 않는다)');
   signals.register(service.metrics.registry);
   hotPath.register(service.metrics.registry);
+  funnel.register(service.metrics.registry);
 
   // 우선 구매 권리 상태 대조(ADR-0385, GAT-135 A13·A14). purchase DB와 queue-svc 주소가 있을 때만 켠다.
   // 주소가 없으면 local·ci·demo는 경고 한 줄로 끄고, 그 밖의 환경은 시작하지 않는다(사본이 조용히 어긋나는 것을 막는다).

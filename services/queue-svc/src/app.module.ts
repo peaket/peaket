@@ -1,7 +1,7 @@
 // 뿌리 모듈: 컨텍스트 모듈을 모은다. 진입(사전 검증·진입), 대기 상태 파일, 입장 확정, 추가 검증(제출·이의, BOT-090)이 있다.
 import { type DynamicModule, Module } from '@nestjs/common';
 import type { Clock, ExternalHttpClient, HotPathMetrics, HotRedis } from '@peaket/platform';
-import { type AdmissionCounts, AdmissionModule, type AdmissionSignals, type AdmissionStore, type AdmissionTokens, type BookingRestrictions, type PriorityGrantStore } from './modules/admission/index.js';
+import { type AdmissionCounts, type AdmissionFunnel, AdmissionModule, type AdmissionSignals, type AdmissionStore, type AdmissionTokens, type BookingRestrictions, type PriorityGrantStore } from './modules/admission/index.js';
 import type { QueueEntryLedger, QueueEntryRecorder } from './modules/entry-record/index.js';
 import { type ArrivalCookies, type ArrivalSignals, type DegradedLimits, EntryModule, type EligibilitySignals, type EventSchedules, type FirstVisitCookies, type FirstVisitSignals, type LeaveSignals, type LobbySignals, type QueueCounts, type QueueTokens, type RiskPort, type SeedSealer } from './modules/entry/index.js';
 import { FanReadModule } from './modules/fan-read/index.js';
@@ -36,7 +36,7 @@ export class AppModule {
       /** 핫패스 구간 진단(BAT-027). 없으면 계측하지 않는다 */
       hotPath?: HotPathMetrics;
       /** 입장 확정: 운영은 입장 토큰 서명기를 꼭 넘긴다(시험은 저장소·서명기를 넘기지 않으면 새로 만든다) */
-      admission?: { signer?: AdmissionTokens; signals?: AdmissionSignals; store?: AdmissionStore; priorityGrants?: PriorityGrantStore; bookingRestrictions?: BookingRestrictions };
+      admission?: { signer?: AdmissionTokens; signals?: AdmissionSignals; store?: AdmissionStore; priorityGrants?: PriorityGrantStore; bookingRestrictions?: BookingRestrictions; funnel?: AdmissionFunnel };
       /** 추가 검증 제출·이의(BOT-090): identity·trust 클라이언트, 건 요청 생산자. 넘기지 않은 것은 늘 503이다(시험은 메모리 저장소를 넘길 수 있다) */
       verification?: Omit<VerificationModuleOptions, 'storage' | 'redis' | 'store' | 'schedules'> & { store?: VerificationStore };
       /** 판매 중지·재개 사본(BAT-465 R-584). 없으면 저장소에 맞는 것을 만든다(시험은 메모리 사본을 넘길 수 있다) */
@@ -59,7 +59,7 @@ export class AppModule {
     const a = o.admission ?? {};
     const admission =
       'redis' in o
-        ? AdmissionModule.register({ storage: 'redis', redis: o.redis, tokens: o.tokens, signer: requireSigner(a.signer), ...(a.signals ? { signals: a.signals } : {}), ...(o.queueCounts ? { counts: o.queueCounts } : {}), ...entryRecord })
+        ? AdmissionModule.register({ storage: 'redis', redis: o.redis, tokens: o.tokens, signer: requireSigner(a.signer), ...(a.signals ? { signals: a.signals } : {}), ...(a.funnel ? { funnel: a.funnel } : {}), ...(o.queueCounts ? { counts: o.queueCounts } : {}), ...entryRecord })
         : AdmissionModule.register({
             storage: 'memory',
             schedules: o.schedules,
@@ -67,6 +67,7 @@ export class AppModule {
             ...(a.store ? { store: a.store } : {}),
             ...(a.signer ? { signer: a.signer } : {}),
             ...(a.signals ? { signals: a.signals } : {}),
+            ...(a.funnel ? { funnel: a.funnel } : {}),
             ...(a.priorityGrants ? { priorityGrants: a.priorityGrants } : {}),
             ...(a.bookingRestrictions ? { bookingRestrictions: a.bookingRestrictions } : {}),
             ...(o.queueCounts ? { counts: o.queueCounts } : {}),

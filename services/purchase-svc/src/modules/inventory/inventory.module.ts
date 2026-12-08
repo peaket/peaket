@@ -30,6 +30,8 @@ import {
   SEAT_SALES,
   SEAT_SNAPSHOTS,
   SESSION_HOLDS,
+  HOLD_FUNNEL,
+  type HoldFunnel,
   type SessionEndedLog,
   type SessionIndex,
   type SeatMapSections,
@@ -118,6 +120,8 @@ export type InventoryModuleOptions = (
   saleOpen?: { events: EventSaleStore; marks: SeatRebuildMarks };
   /** 핫패스 구간 진단(BAT-027). 없으면 계측하지 않는다 */
   hotPath?: HotPathMetrics;
+  /** 퍼널 단계 first_hold 셈(OPS-140). 없으면 세지 않는다 */
+  funnel?: HoldFunnel;
 };
 
 @Module({})
@@ -244,7 +248,7 @@ export class InventoryModule {
         ...(o.admission ? [HoldsController, SnapshotController, ...(o.admission.manageHolds ? [HoldLifecycleController] : []), ...(o.admission.endedLog ? [PurchaseSessionController] : [])] : [HoldsController]),
         ...saleOpenControllers,
       ],
-      providers: [HoldSeats, ...(o.admission?.manageHolds ? [{ provide: ManageHolds, useValue: o.admission.manageHolds }] : []), ...storage, ...seatBehavior, ...snapshotProviders, ...sessionSweeperProvider, ...saleOpenProviders, ...(o.seatSales ? [{ provide: SEAT_SALES, useValue: o.seatSales }] : []), signals, oomGate, ...(o.hotPath ? [{ provide: HOT_PATH_METRICS, useValue: o.hotPath }] : []), { provide: PURCHASE_SESSIONS, useValue: o.sessions }],
+      providers: [HoldSeats, ...(o.admission?.manageHolds ? [{ provide: ManageHolds, useValue: o.admission.manageHolds }] : []), ...storage, ...seatBehavior, ...snapshotProviders, ...sessionSweeperProvider, ...saleOpenProviders, ...(o.seatSales ? [{ provide: SEAT_SALES, useValue: o.seatSales }] : []), signals, oomGate, ...(o.hotPath ? [{ provide: HOT_PATH_METRICS, useValue: o.hotPath }] : []), ...(o.funnel ? [{ provide: HOLD_FUNNEL, useValue: o.funnel }] : []), { provide: PURCHASE_SESSIONS, useValue: o.sessions }],
       exports: o.storage === 'redis' ? [HoldSeats, ExpirySweeper, ...(sessionSweeperProvider.length > 0 ? [SessionSweeper] : []), ...(o.saleOpen ? [OpenSale] : [])] : [HoldSeats, ...(o.saleOpen ? [OpenSale] : [])],
     };
   }

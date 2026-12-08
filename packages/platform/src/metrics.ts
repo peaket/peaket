@@ -51,6 +51,65 @@ export const TIMEOUT_METRICS = Object.freeze({
   redisCommandTimeouts: new Counter({ name: 'redis_command_timeout_total', help: 'Redis 명령 시간 초과·호출 마감을 넘긴 호출 수(ADR-0070·0176)', labelNames: ['cluster'] as const, registers: [] }),
 });
 
+/** DB 풀 게이지가 읽는 풀의 값(pg.Pool의 일부). metrics.ts가 pg를 가져오지 않게 꼴만 둔다 */
+export interface DbPoolStats {
+  readonly totalCount: number;
+  readonly idleCount: number;
+  readonly ending: boolean;
+  readonly options: { readonly max?: number | undefined };
+}
+
+/** 살아 있는 풀과 그 service 라벨(createDatabase가 넣고, 끝낸 풀은 긁을 때 빠진다) */
+const DB_POOLS = new Map<DbPoolStats, string>();
+
+/** createDatabase가 만든 풀을 DB 풀 게이지에 올린다. end()를 부른 풀은 다음 긁기부터 빠진다 */
+export function trackDbPool(pool: DbPoolStats, service: string): void {
+  DB_POOLS.set(pool, service);
+}
+
+/** 그만 셀 풀을 뺀다(끝낸 풀) */
+export function untrackDbPool(pool: DbPoolStats): void {
+  DB_POOLS.delete(pool);
+}
+
+/** service마다 살아 있는 풀의 값을 더한다 */
+function sumDbPools(read: (pool: DbPoolStats) => number): Map<string, number> {
+  const sums = new Map<string, number>();
+  for (const [pool, service] of DB_POOLS) {
+    if (pool.ending) {
+      DB_POOLS.delete(pool);
+      continue;
+    }
+    sums.set(service, (sums.get(service) ?? 0) + read(pool));
+  }
+  return sums;
+}
+
+function dbPoolGauge(name: string, help: string, read: (pool: DbPoolStats) => number): Gauge<'service'> {
+  return new Gauge({
+    name,
+    help,
+    labelNames: ['service'] as const,
+    registers: [],
+    collect(this: Gauge<'service'>) {
+      this.reset();
+      for (const [service, value] of sumDbPools(read)) this.set({ service }, value);
+    },
+  });
+}
+
+/**
+ * DB 풀 게이지(docs/observability.md §5 '자원 누수 의심 신호'의 DB 연결 수, OPS-140, 계획 F-01-11-s4 §3.5).
+ * 자원 누수 경보(ops-140.yaml resource_leak_db_connections)가 사용 중 연결의 추세를 풀 상한과 견준다.
+ * TIMEOUT_METRICS처럼 프로세스 하나에 하나를 두고 서비스 레지스트리마다 싣는다. 값은 긁을 때 살아 있는 풀에서 읽는다. 라벨은 service 하나다
+ */
+export const DB_POOL_METRICS = Object.freeze({
+  /** 그 service 풀들의 사용 중 연결 수(totalCount − idleCount) 합 */
+  inUse: dbPoolGauge('db_pool_connections_in_use', 'DB 연결 풀의 사용 중 연결 수(빌려 가 돌려주지 않은 연결, service별 합)', (p) => Math.max(0, p.totalCount - p.idleCount)),
+  /** 그 service 풀들의 상한(max) 합 */
+  max: dbPoolGauge('db_pool_connections_max', 'DB 연결 풀 상한(max)의 service별 합', (p) => p.options.max ?? 10),
+});
+
 export class PlatformMetrics {
   readonly registry: Registry = new OpenMetricsRegistry();
   /** 지연(OTel http.server.request.duration). exemplar(남길 trace의 traceId·spanId)를 싣는다(V-T50 ⑧) */
@@ -117,6 +176,7 @@ export class PlatformMetrics {
       registers,
     });
     for (const m of Object.values(TIMEOUT_METRICS) as Counter<string>[]) this.registry.registerMetric(m);
+    for (const m of Object.values(DB_POOL_METRICS) as Gauge<string>[]) this.registry.registerMetric(m);
     // 포화도: 이벤트 루프 지연 등 Node 기본 지표
     collectDefaultMetrics({ register: this.registry });
   }

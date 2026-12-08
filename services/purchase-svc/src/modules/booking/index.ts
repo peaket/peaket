@@ -528,6 +528,7 @@ export {
   AcceptPayment,
   ATTEMPT_ACCEPT_WINDOW_MS,
   SAGA_FIRST_STEP,
+  type AcceptFunnel,
   type AcceptPaymentCommand,
   type AcceptPaymentDeps,
   type AcceptPaymentRejection,

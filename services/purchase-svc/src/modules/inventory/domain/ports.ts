@@ -829,6 +829,15 @@ export interface HoldAttempts {
   record(a: HoldAttemptRecord): void;
 }
 
+export const HOLD_FUNNEL = Symbol('purchase.HoldFunnel');
+/**
+ * 퍼널 단계 first_hold 셈(docs/observability.md §5 '처리량 급감 신호', OPS-140). 구매 세션의 첫 HELD가 구매 세션 상태에 표시된 뒤 한 번 센다.
+ * 운영은 @peaket/platform FunnelStageSignals다. 동기이고 던지지 않는다
+ */
+export interface HoldFunnel {
+  count(eventId: string, stage: 'first_hold'): void;
+}
+
 export const SEAT_SIGNALS = Symbol('purchase.SeatSignals');
 /**
  * 좌석 Lua 지표(BUILD_ORDER PRF-135 'PRF-130 리뷰 낮음 4', 경보 행은 docs/observability.md). 운영은 adapters/prom-seat-signals.ts의

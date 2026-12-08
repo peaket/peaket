@@ -1,0 +1,169 @@
+# 처리량 급감·자원 누수 경보(OPS-140, 기능 F-01-11, 묶음 F-01-11-s4, 시험 V-T11).
+# 정본: docs/observability.md §5 '처리량 급감 신호'·'자원 누수 의심 신호'(480~486행), §4 '긁기·평가·알림 간격', §8 허용 라벨, ADR-0070·0071.
+# 계획: docs/review/plans/F-01-11-s4.md §4(식 틀과 [가정]: for 값, 평시 원천 이름, 온세일 윈도우 = admission_target이 있던 30분, 6시간 넘게 산 것만, 핸들 한도 = FD 한도, DB 한도 = 풀 상한).
+# 원천: funnel_stage_total{event_id, stage}(queue·purchase·payment·ticket-svc, packages/platform/src/funnel.ts), funnel_baseline_ratio{event_id, transition}(ops-svc funnel-baseline),
+#       db_pool_connections_in_use·max{service}(packages/platform/src/metrics.ts), Node 기본 지표, cAdvisor·kube-state-metrics.
+# 평가 간격 30초(§4 '그 밖의 규칙 평가 간격'). 규칙 시험: deploy/platform/observability/test/ops-140.test.yaml, 정적 시험: tools/ci/alert-rules.test.mjs(OPS-140-S4-A1).
+# 억제: 같은 회차·여정의 예산 SEV1이 울리면 온세일 처리량 급감 SEV2는 눌린다(alertmanager.yaml, 시험 packages/platform/test-int/alertmanager-flow.int.test.ts V-T11 ②).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: ops-140
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    - name: ops-140-flow
+      interval: 30s
+      rules:
+        - alert: throughput_drop_hold
+          # 입장 → 첫 홀드 성공 비율(5분)이 기준선의 절반 아래이고 입장이 분당 100건 넘음. 첫 홀드가 한 번도 없으면 0으로 본다(분자 or),
+          # 기준선 게이지가 없으면 정본 기본값 0.8로 메운다(기준선 or). ops-svc 복제마다 같은 게이지라 max로 하나로 본다
+          expr: |
+            (
+              (
+                sum by (event_id) (rate(funnel_stage_total{stage="first_hold"}[5m]))
+                or 0 * sum by (event_id) (rate(funnel_stage_total{stage="admitted"}[5m]))
+              )
+              / sum by (event_id) (rate(funnel_stage_total{stage="admitted"}[5m]))
+              < 0.5 * (
+                max by (event_id) (funnel_baseline_ratio{transition="admitted_to_first_hold"})
+                or 0 * sum by (event_id) (rate(funnel_stage_total{stage="admitted"}[5m])) + 0.8
+              )
+            )
+            and sum by (event_id) (rate(funnel_stage_total{stage="admitted"}[5m])) * 60 > 100
+          for: 1m
+          labels:
+            severity: sev2
+            kind: flow
+            journey: hold
+          annotations:
+            summary: '{{ $labels.event_id }} 회차의 입장 → 첫 홀드 성공 비율이 기준선의 절반 아래다'
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-33.md
+            dashboard_url: /d/peaket-onsale
+            description: '입장이 분당 100건 넘는 회차에서 5분 동안의 입장 → 첫 홀드 성공 비율이 기준선(ops-svc가 낸 같은 규모 지난 회차 중앙값, 없으면 0.8)의 절반 아래다. 좌석 화면의 새 오류·CSP 위반·좌석 저장소 상태를 먼저 본다(RB-33). 같은 회차·여정의 예산 SEV1이 울리면 이 경보는 억제된다.'
+        - alert: throughput_drop_payment_accept
+          # 첫 홀드 성공 → 결제 접수 비율. 결제 SDK가 처음부터 뜨지 않으면(G-25) 결제 접수 시계열이 없어 분자 or가 0으로 메운다
+          expr: |
+            (
+              (
+                sum by (event_id) (rate(funnel_stage_total{stage="payment_accepted"}[5m]))
+                or 0 * sum by (event_id) (rate(funnel_stage_total{stage="first_hold"}[5m]))
+              )
+              / sum by (event_id) (rate(funnel_stage_total{stage="first_hold"}[5m]))
+              < 0.5 * (
+                max by (event_id) (funnel_baseline_ratio{transition="first_hold_to_payment_accepted"})
+                or 0 * sum by (event_id) (rate(funnel_stage_total{stage="first_hold"}[5m])) + 0.8
+              )
+            )
+            and sum by (event_id) (rate(funnel_stage_total{stage="first_hold"}[5m])) * 60 > 100
+          for: 1m
+          labels:
+            severity: sev2
+            kind: flow
+            journey: payment_accept
+          annotations:
+            summary: '{{ $labels.event_id }} 회차의 첫 홀드 성공 → 결제 접수 비율이 기준선의 절반 아래다'
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-33.md
+            dashboard_url: /d/peaket-onsale
+            description: '첫 홀드가 분당 100건 넘는 회차에서 5분 동안의 첫 홀드 성공 → 결제 접수 비율이 기준선(ops-svc가 낸 같은 규모 지난 회차 중앙값, 없으면 0.8)의 절반 아래다. 결제 SDK 로드 실패·결제 화면 새 오류·결제사 상태를 먼저 본다(RB-33). 같은 회차·여정의 예산 SEV1이 울리면 이 경보는 억제된다.'
+        - alert: throughput_drop_offpeak_login
+          # 평시 로그인 성공(소셜 로그인으로 만든 세션) 30분 처리량이 지난주 같은 시각의 절반 아래. 지난주 분당 20건 이상일 때만,
+          # 두 주 가운데 한쪽이라도 온세일 윈도우(그 30분 안에 admission_target이 있었음)면 판정하지 않는다. 지금 시계열이 없으면 0으로 본다
+          expr: |
+            (
+              (sum(rate(identity_session_created_total[30m])) or vector(0))
+                < 0.5 * sum(rate(identity_session_created_total[30m] offset 1w))
+            )
+            and on() (sum(rate(identity_session_created_total[30m] offset 1w)) * 60 >= 20)
+            unless on() (count(max_over_time(admission_target[30m])) > 0)
+            unless on() (count(max_over_time(admission_target[30m] offset 1w)) > 0)
+          for: 5m
+          labels:
+            severity: sev2
+            kind: flow
+          annotations:
+            summary: 로그인 성공 30분 처리량이 지난주 같은 시각의 절반 아래다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-33.md
+            dashboard_url: /d/peaket-onsale
+            description: '평시(지금과 지난주 같은 때 모두 온세일 윈도우가 아님)에 로그인 성공 30분 처리량이 지난주 같은 시각의 절반 아래다. 지난주가 분당 20건 이상일 때만 판정한다. 로그인 화면의 새 오류와 소셜 로그인 공급자 상태를 먼저 본다(RB-33).'
+        - alert: throughput_drop_offpeak_order
+          # 평시 주문 접수(결제 접수) 30분 처리량이 지난주 같은 시각의 절반 아래. 조건은 로그인과 같다
+          expr: |
+            (
+              (sum(rate(funnel_stage_total{stage="payment_accepted"}[30m])) or vector(0))
+                < 0.5 * sum(rate(funnel_stage_total{stage="payment_accepted"}[30m] offset 1w))
+            )
+            and on() (sum(rate(funnel_stage_total{stage="payment_accepted"}[30m] offset 1w)) * 60 >= 20)
+            unless on() (count(max_over_time(admission_target[30m])) > 0)
+            unless on() (count(max_over_time(admission_target[30m] offset 1w)) > 0)
+          for: 5m
+          labels:
+            severity: sev2
+            kind: flow
+          annotations:
+            summary: 주문 접수 30분 처리량이 지난주 같은 시각의 절반 아래다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-33.md
+            dashboard_url: /d/peaket-onsale
+            description: '평시(지금과 지난주 같은 때 모두 온세일 윈도우가 아님)에 주문 접수(결제 접수) 30분 처리량이 지난주 같은 시각의 절반 아래다. 지난주가 분당 20건 이상일 때만 판정한다. 결제 화면의 새 오류·결제 SDK 로드 실패·결제사 상태를 먼저 본다(RB-33).'
+    - name: ops-140-leak
+      interval: 30s
+      rules:
+        - alert: resource_leak_memory
+          # 컨테이너 작업 메모리의 6시간 추세가 24시간 안에 메모리 한도에 닿고 1시간 이어짐. 막 뜬 컨테이너는 시작 때 가파르게 올라 6시간 넘게 산 것만 본다
+          expr: |
+            predict_linear(container_memory_working_set_bytes{container!="", container!="POD"}[6h], 24 * 3600)
+              >= on(namespace, pod, container) group_left() kube_pod_container_resource_limits{resource="memory", unit="byte"}
+            and on(namespace, pod, container) (time() - container_start_time_seconds{container!="", container!="POD"} > 6 * 3600)
+          for: 1h
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: '{{ $labels.pod }}의 메모리가 24시간 안에 한도에 닿을 추세다'
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-31.md
+            dashboard_url: /d/peaket-onsale
+            description: '6시간 추세로 본 작업 메모리가 24시간 안에 컨테이너 메모리 한도에 닿는다. 재시작 전에 파드 하나의 진단 증거(힙 스냅샷)를 남긴다(RB-31).'
+        - alert: resource_leak_fds
+          # 열린 FD의 6시간 추세가 24시간 안에 FD 한도에 닿음
+          expr: |
+            predict_linear(process_open_fds[6h], 24 * 3600) >= process_max_fds
+            and (time() - process_start_time_seconds > 6 * 3600)
+          for: 1h
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: '{{ $labels.pod }}의 열린 FD가 24시간 안에 한도에 닿을 추세다'
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-31.md
+            dashboard_url: /d/peaket-onsale
+            description: '6시간 추세로 본 열린 파일 디스크립터 수가 24시간 안에 프로세스 한도에 닿는다. 닫지 않은 소켓·파일을 의심하고 재시작 전에 진단 증거를 남긴다(RB-31).'
+        - alert: resource_leak_handles
+          # 활성 핸들에는 정해진 한도가 없다. 소켓·파일 핸들은 FD를 하나씩 쥐므로 FD 한도를 한도로 본다([가정])
+          expr: |
+            predict_linear(nodejs_active_handles_total[6h], 24 * 3600) >= process_max_fds
+            and (time() - process_start_time_seconds > 6 * 3600)
+          for: 1h
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: '{{ $labels.pod }}의 활성 핸들이 24시간 안에 한도에 닿을 추세다'
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-31.md
+            dashboard_url: /d/peaket-onsale
+            description: '6시간 추세로 본 Node 활성 핸들 수가 24시간 안에 FD 한도에 닿는다. 해제하지 않은 타이머·소켓을 의심하고 재시작 전에 진단 증거를 남긴다(RB-31).'
+        - alert: resource_leak_db_connections
+          # 사용 중 DB 연결의 6시간 추세가 24시간 안에 서비스 풀 상한에 닿음. 돌려주지 않은 연결은 서버 max_connections보다 풀 상한에서 먼저 막힌다([가정])
+          expr: |
+            predict_linear(db_pool_connections_in_use[6h], 24 * 3600) >= db_pool_connections_max
+            and on(namespace, pod) (time() - process_start_time_seconds > 6 * 3600)
+          for: 1h
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: '{{ $labels.pod }}의 DB 연결 사용이 24시간 안에 풀 상한에 닿을 추세다'
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-31.md
+            dashboard_url: /d/peaket-onsale
+            description: '6시간 추세로 본 사용 중 DB 연결 수가 24시간 안에 서비스 연결 풀 상한에 닿는다. 돌려주지 않은 연결(트랜잭션 밖 connect)을 의심하고 재시작 전에 진단 증거를 남긴다(RB-31).'

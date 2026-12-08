@@ -45,6 +45,16 @@ import {
 export interface TicketServiceDeps {
   readonly store: TicketStore;
   readonly clock: Clock;
+  /**
+   * 퍼널 단계 issued(docs/observability.md §5 '처리량 급감 신호', OPS-140). 주문·발권 세대의 새 발권이 커밋된 뒤 주문마다 한 번(좌석 수와 무관) 센다.
+   * 같은 주문·세대의 되풀이(replayed)와 실패는 세지 않는다. 운영은 @peaket/platform FunnelStageSignals다. 없으면 세지 않는다
+   */
+  readonly funnel?: IssuedFunnel;
+}
+
+/** 퍼널 단계 issued를 세는 포트. 던지지 않는다 */
+export interface IssuedFunnel {
+  count(eventId: string, stage: 'issued'): void;
 }
 
 export class TicketService {
@@ -94,7 +104,16 @@ export class TicketService {
       };
     });
     // 저장소가 같은 주문·세대의 경합을 하나로 모은다. 지문은 저장소가 비교한다.
-    return this.deps.store.issue({ ...n, fingerprint, nowMs: now }, candidates);
+    const result = await this.deps.store.issue({ ...n, fingerprint, nowMs: now }, candidates);
+    // 커밋된 새 발권만 센다(퍼널 issued, OPS-140). 셈은 발권 결과를 바꾸지 않는다
+    if (!result.replayed) {
+      try {
+        this.deps.funnel?.count(n.eventId, 'issued');
+      } catch {
+        // 삼킨다
+      }
+    }
+    return result;
   }
 
   /** 요청자=결제자=보유자, 양도 요청 없음, 입장 전/후를 저장소 행 잠금 안에서 본다. */

@@ -42,6 +42,16 @@ export interface AcceptPaymentDeps {
    * 응답을 바꾸지 않는다: 던져도 삼키고 202 그대로
    */
   onAccepted?: (orderId: string) => void;
+  /**
+   * 퍼널 단계 payment_accepted 셈(docs/observability.md §5 '처리량 급감 신호', OPS-140). 결제 시도가 ACCEPTED로 새로 바뀐 커밋 뒤 주문의 회차로 한 번 센다.
+   * 재생(REPLAYED·커밋된 멱등 기록)·STALE·트랜잭션 실패는 세지 않는다. 던져도 삼킨다(응답을 바꾸지 않는다)
+   */
+  funnel?: AcceptFunnel;
+}
+
+/** 퍼널 단계 payment_accepted를 세는 포트(운영은 @peaket/platform FunnelStageSignals) */
+export interface AcceptFunnel {
+  count(eventId: string, stage: 'payment_accepted'): void;
 }
 
 /** 쓰임새 입력 */
@@ -186,6 +196,11 @@ export class AcceptPayment {
           d.onAccepted?.(order.orderId);
         } catch {
           // 삼킨다(깨우기는 응답과 무관하다)
+        }
+        try {
+          d.funnel?.count(order.eventId, 'payment_accepted');
+        } catch {
+          // 삼킨다(셈은 응답과 무관하다)
         }
         return ACCEPTED;
       case 'REPLAYED':

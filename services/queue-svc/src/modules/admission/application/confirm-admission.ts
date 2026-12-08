@@ -12,7 +12,7 @@ import { candidateEligibilityLists, type EventSchedules, keepUntilOf, type Queue
 import { QUEUE_ENTRY_RECORDER, type QueueEntryRecorder, queueEntryIdOf } from '../../entry-record/index.js';
 import { ETA_MAX_AGE_MS, ETA_MAX_SEC, LOBBY_PENDING_RETRY_MS, TURN_GRACE_MS } from '../domain/admission.js';
 import { priorityGrantUsable } from '../domain/priority-grant.js';
-import { ADMISSION_COUNTS, ADMISSION_POLICY, ADMISSION_SIGNALS, ADMISSION_STORE, ADMISSION_TOKENS, BOOKING_RESTRICTIONS, noAdmissionCounts, PRIORITY_GRANTS, type AdmissionCounts, type AdmissionPolicy, type AdmissionSignals, type AdmissionStore, type AdmissionTokens, type BookingRestrictions, type PriorityGrantStore } from '../domain/ports.js';
+import { ADMISSION_COUNTS, ADMISSION_FUNNEL, ADMISSION_POLICY, ADMISSION_SIGNALS, ADMISSION_STORE, ADMISSION_TOKENS, BOOKING_RESTRICTIONS, noAdmissionCounts, noAdmissionFunnel, PRIORITY_GRANTS, type AdmissionCounts, type AdmissionFunnel, type AdmissionPolicy, type AdmissionSignals, type AdmissionStore, type AdmissionTokens, type BookingRestrictions, type PriorityGrantStore } from '../domain/ports.js';
 import { bookingRestricted } from '../domain/booking-restriction.js';
 import { AdmissionError } from './admission-error.js';
 
@@ -59,6 +59,8 @@ export class ConfirmAdmission {
     @Optional() @Inject(ADMISSION_COUNTS) private readonly counts: AdmissionCounts = noAdmissionCounts,
     /** OPS-190 사람별 대기 기록. 없으면 사건을 내지 않는다(시험 기본값) */
     @Optional() @Inject(QUEUE_ENTRY_RECORDER) private readonly entryRecord?: QueueEntryRecorder,
+    /** 퍼널 단계 admitted 셈(OPS-140). 없으면 세지 않는다 */
+    @Optional() @Inject(ADMISSION_FUNNEL) private readonly funnel: AdmissionFunnel = noAdmissionFunnel,
   ) {
     const g = policy?.turnGraceMs ?? TURN_GRACE_MS;
     if (!Number.isInteger(g) || g <= 0) throw new Error(`입장 확정 유예는 양의 정수(ms)여야 한다: ${g}`);
@@ -178,6 +180,8 @@ export class ConfirmAdmission {
         // 같은 대기표의 살아 있는 자리를 다시 준 것(again)은 세지 않는다(저장소의 입장 수와 같은 규칙)
         if (!r.again) {
           this.counts.admitted(i.eventId);
+          // 퍼널 admitted: 처음 입장 확정이 저장소에 정해진 뒤 한 번(처리량 급감 경보의 분모, OPS-140)
+          this.funnel.count(i.eventId, 'admitted');
           const firstEtaSec = this.#firstEtaSec(b);
           await this.#end(i.eventId, queueEntryId, {
             atMs: now,

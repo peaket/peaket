@@ -14,7 +14,7 @@ import { RedisPriorityGrantStore } from './adapters/redis-priority-grants.js';
 import { ADMISSION_SCHEDULES, ADMISSION_TICKETS, ConfirmAdmission } from './application/confirm-admission.js';
 import { PurchaseSessionSlots } from './application/purchase-session-slots.js';
 import { SetPriorityGrant } from './application/set-priority-grant.js';
-import { ADMISSION_COUNTS, ADMISSION_POLICY, ADMISSION_SIGNALS, ADMISSION_STORE, ADMISSION_TOKENS, BOOKING_RESTRICTIONS, PRIORITY_GRANTS, type AdmissionCounts, type AdmissionPolicy, type AdmissionSignals, type AdmissionStore, type AdmissionTokens, type BookingRestrictions, type PriorityGrantStore, noSignals } from './domain/ports.js';
+import { ADMISSION_COUNTS, ADMISSION_FUNNEL, ADMISSION_POLICY, ADMISSION_SIGNALS, ADMISSION_STORE, ADMISSION_TOKENS, BOOKING_RESTRICTIONS, PRIORITY_GRANTS, type AdmissionCounts, type AdmissionFunnel, type AdmissionPolicy, type AdmissionSignals, type AdmissionStore, type AdmissionTokens, type BookingRestrictions, type PriorityGrantStore, noSignals } from './domain/ports.js';
 import { AdmissionController } from './inbound/admission.controller.js';
 import { AdmissionJwksController } from './inbound/admission-jwks.controller.js';
 import { PriorityGrantInternalController } from './inbound/priority-grant-internal.controller.js';
@@ -36,6 +36,8 @@ export type AdmissionModuleOptions = (
   signals?: AdmissionSignals;
   /** 관제 1초 대기 집계(F-04-20) */
   counts?: AdmissionCounts;
+  /** 퍼널 단계 admitted 셈(OPS-140). 없으면 세지 않는다 */
+  funnel?: AdmissionFunnel;
   /** 입장 확정 규칙 값(유예 등). 넘기지 않으면 정본의 기본값이다 */
   policy?: AdmissionPolicy;
   /** OPS-190 사람별 대기 원장·기록기. 없으면 입장 확정 때 대기 기록을 내지 않는다 */
@@ -78,6 +80,7 @@ export class AdmissionModule {
         { provide: ADMISSION_TOKENS, useValue: o.signer ?? testSigner() },
         { provide: ADMISSION_SIGNALS, useValue: o.signals ?? noSignals },
         ...(o.counts ? [{ provide: ADMISSION_COUNTS, useValue: o.counts }] : []),
+        ...(o.funnel ? [{ provide: ADMISSION_FUNNEL, useValue: o.funnel }] : []),
         { provide: ADMISSION_POLICY, useValue: o.policy ?? {} },
         ...(o.entryRecord
           ? [

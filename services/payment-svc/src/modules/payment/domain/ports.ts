@@ -375,6 +375,14 @@ export interface PaymentConfirmLog {
   pgError(e: { readonly pg: PgName; readonly pgCode?: string }): void;
 }
 
+/**
+ * 퍼널 단계 approved 셈(docs/observability.md §5 '처리량 급감 신호', OPS-140). 결제 행을 처음 승인으로 바꾼 커밋 뒤 회차마다 한 번 센다.
+ * 승인 실행기와 결과 모름 해소가 같은 객체 하나를 나눠 쓴다(운영은 @peaket/platform FunnelStageSignals). 던지지 않는다
+ */
+export interface PaymentApprovedFunnel {
+  count(eventId: string, stage: 'approved'): void;
+}
+
 /** 실행기 지표(docs/observability.md, BUILD_ORDER PRF-181). 던지지 않는다 */
 export interface PaymentConfirmSignals {
   /** payment_confirm_total{pg, outcome}를 1 올린다 */

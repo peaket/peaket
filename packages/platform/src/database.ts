@@ -4,11 +4,12 @@
 // - 트랜잭션에만 걸 값은 첫 문장에서 set_config(…, true)(= SET LOCAL)로 건다. 끝나면 사라진다(ADR-0083)
 // - SQL형 빌더만 쓴다(Relational Queries를 쓰지 않으므로 스키마를 넘기지 않는다, ADR-0037 결정 1)
 // - 풀 대기 초과는 db_pool_wait_timeout_total{service}, 서버 상한으로 취소된 문장(SQLSTATE 57014)은 db_statement_timeout_total{role}로 센다(ADR-0070, BUILD_ORDER BAS-080)
+// - 사용 중 연결·상한은 db_pool_connections_in_use·db_pool_connections_max{service}로 낸다(자원 누수 경보, OPS-140)
 import { type DynamicModule, Global, Module } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import { type NodePgDatabase, drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
-import { TIMEOUT_METRICS } from './metrics.js';
+import { TIMEOUT_METRICS, trackDbPool, untrackDbPool } from './metrics.js';
 import { serverBusy } from './problem.js';
 
 export type DatabaseProfile = 'hot' | 'general';
@@ -161,6 +162,7 @@ export function createDatabase(o: DatabaseOptions): Database {
   if (o.connectionTimeoutMillis !== undefined && (!Number.isInteger(o.connectionTimeoutMillis) || o.connectionTimeoutMillis < 1)) {
     throw new RangeError(`connectionTimeoutMillis는 양의 정수(ms)여야 한다: ${String(o.connectionTimeoutMillis)}`);
   }
+  const service = o.service ?? o.applicationName ?? 'unknown';
   const pool = new PlatformPool(
     {
       connectionString: o.url,
@@ -170,10 +172,12 @@ export function createDatabase(o: DatabaseOptions): Database {
       maxLifetimeSeconds: POOL_DEFAULTS.maxLifetimeSeconds,
       application_name: o.applicationName,
     },
-    { service: o.service ?? o.applicationName ?? 'unknown', role: o.role ?? roleOf(o.url) ?? 'unknown' },
+    { service, role: o.role ?? roleOf(o.url) ?? 'unknown' },
   );
   // 쉬는 연결의 오류(서버 재시작 등)가 프로세스를 죽이지 않게 받는다. 그 연결은 풀이 버린다
   pool.on('error', () => {});
+  // 풀 게이지(db_pool_connections_in_use·max{service}, OPS-140)가 긁을 때 이 풀을 읽는다. 끝낸 풀은 빠진다
+  trackDbPool(pool, service);
   const db = drizzle({ client: pool });
   return {
     db,
@@ -197,7 +201,10 @@ export function createDatabase(o: DatabaseOptions): Database {
         return fn(tx);
       }, config);
     },
-    close: () => pool.end(),
+    close: () => {
+      untrackDbPool(pool);
+      return pool.end();
+    },
   };
 }
 

@@ -40,7 +40,8 @@ export {
 export { AcceptFormUrlEncoded, AcceptMultipart, AcceptTextPlain, BodyLimit, Bulkhead, DEFAULT_BODY_LIMIT_BYTES, type RouteBulkhead, ContractBody, ContractHeaders, ContractParams, ContractQuery, ContractRouteSchema, RequestValidationError, contractRouteSchema, type AcceptMultipartOptions, type ContractRouteSchemaInput } from './request-checks.js';
 export { DEADLINE_HEADER, DEFAULT_MAX_DEADLINE_MS, Deadline, ROUTE_DEADLINE_KEY, RouteDeadline } from './deadline.js';
 export { HOT_PATH_METRICS, HotPathMetrics, timeHotPath, timeHotPathSync, type HotPathOutcome, type HotPathStage } from './hot-path.js';
-export { LATENCY_BUCKETS_SECONDS, PlatformMetrics, TIMEOUT_METRICS } from './metrics.js';
+export { DB_POOL_METRICS, LATENCY_BUCKETS_SECONDS, PlatformMetrics, TIMEOUT_METRICS } from './metrics.js';
+export { FUNNEL_SERIES_EXPIRE_MS, FUNNEL_STAGES, FunnelStageSignals, type FunnelStage, type FunnelStageSignalsOptions } from './funnel.js';
 export { describeMetricViolations, isForbiddenMetricLabel, validateMetricRegistry, type MetricRuleViolation } from './metric-rules.js';
 export { MTLS_CONFIRMATION_CLAIM, MTLS_POC_BLOCKERS, mtlsConfirmationOf, mtlsPocBlockers, verifyMtlsConfirmation, type MtlsConfirmationDecision, type MtlsPocBlocker } from './mtls.js';
 export { SCANNER_MTLS_AUTH_HEADER, SCANNER_MTLS_CERT_HEADER, SCANNER_MTLS_CNF_HEADER, type ScannerMtlsOptions } from './scanner-auth.js';

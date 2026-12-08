@@ -25,7 +25,7 @@ import type { ConfirmCard, ConfirmVirtualAccount, PaymentGatewayPort, PgName, Qu
 import { type PaymentMethodLink, paymentMethodLinkOf } from '../domain/payment-method-ref.js';
 import { PG_NAMES, type PgCallGuard, type PgCallGuards } from '../domain/pg-call-guard.js';
 import { isProbeFailure, isQueryOutage, PG_CIRCUIT_DEFER_MS, PG_CIRCUIT_PROBE_PAYMENT_REF, PG_CIRCUIT_PROBE_TIMEOUT_MS, PgCircuitOpenError } from '../domain/pg-circuit.js';
-import type { PaymentGateways, PaymentMethodRefSignals, PaymentMethodRefs, PaymentResolutionSignals, PaymentUnknownLog, PaymentUnknownQueries, PaymentUnknownSignals } from '../domain/ports.js';
+import type { PaymentApprovedFunnel, PaymentGateways, PaymentMethodRefSignals, PaymentMethodRefs, PaymentResolutionSignals, PaymentUnknownLog, PaymentUnknownQueries, PaymentUnknownSignals } from '../domain/ports.js';
 import {
   decideQueryAnswer,
   decideReversalAnswer,
@@ -82,6 +82,11 @@ export interface PaymentUnknownResolverDeps {
   deposit?: DepositWriteDeps;
   /** 결제 확정 소요 지표(BUILD_ORDER PRF-200). 없으면 재지 않는다 */
   resolution?: PaymentResolutionSignals;
+  /**
+   * 퍼널 단계 approved(OPS-140). 조회 답이 UNKNOWN을 처음 승인으로 바꾼 커밋 뒤(outcome approved), 그리고 입금 대기를 처음 승인으로 바꾼 커밋 뒤
+   * (outcome deposit_approved, 입금 오류로 되돌린 적이 없는 결제만) 회차마다 한 번 센다. 회차가 없는 굿즈 주문은 세지 않는다. 없으면 세지 않는다
+   */
+  funnel?: PaymentApprovedFunnel;
 }
 
 /** 틱 하나의 결과 */
@@ -608,6 +613,10 @@ export class PaymentUnknownResolver {
         return STALE;
       }
       this.#outcome(job, decision.outcome);
+      if (firstApproval(job, decision) && job.eventId !== null) {
+        const eventId = job.eventId;
+        this.#safe(() => this.deps.funnel?.count(eventId, 'approved'));
+      }
       // 결제 확정 소요: 승인이 UNKNOWN을 지나 결과가 정해진 때만 잰다(입금 대기 등은 승인 확정 소요가 아니다). UNKNOWN을 거친 건은 늘 retry_queue다(다시 연 직후 재정지 방지, ADR-0105 결정 5·6, BUILD_ORDER PRF-200 코드 리뷰)
       if (job.deposit === undefined && job.lateDepositCheck !== true && job.reversalCheck === undefined && job.acceptedAtMs !== undefined) {
         const seconds = Math.max(0, (this.deps.clock.now() - job.acceptedAtMs) / 1000);
@@ -656,6 +665,13 @@ export class PaymentUnknownResolver {
 }
 
 const noop = (): undefined => undefined;
+
+/**
+ * 이 해소가 결제 행을 처음 승인으로 바꾸는가(퍼널 approved, OPS-140): UNKNOWN의 승인(approved)과, 입금 오류로 되돌린 적이 없는 입금 대기의 승인(deposit_approved).
+ * 되돌린 뒤의 다시 승인은 앞에서 이미 승인으로 센 결제라 세지 않는다
+ */
+const firstApproval = (job: UnknownQueryJob, decision: Extract<QueryDecision, { kind: 'RESOLVE' }>): boolean =>
+  decision.finish.status === 'APPROVED' && (decision.outcome === 'approved' || (decision.outcome === 'deposit_approved' && job.deposit?.reversedAtMs === undefined));
 const NOTHING: UnknownTickResult = Object.freeze({ claimed: 0 });
 const NOTHING_SWEPT: UnknownSweepResult = Object.freeze({ marked: 0 });
 const STOPPED: UnknownRunOutcome = Object.freeze({ kind: 'SKIPPED', reason: 'STOPPED' });

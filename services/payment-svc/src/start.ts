@@ -11,7 +11,7 @@ import 'reflect-metadata';
 import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import type { Writable } from 'node:stream';
-import { type Clock, createDatabase, createHotRedis, createService, HotPathMetrics, inClusterLeaseApi, internalGrpcTokenFromEnv, invRefKeyInfoGauge, type LeaseApi, LeaseElector, memoryLeaseApi, type PlatformLogger, reauthJtiStoreFromEnv, systemClock, tenantRateLimitRedisUrlFromEnv } from '@peaket/platform';
+import { type Clock, createDatabase, createHotRedis, createService, FunnelStageSignals, HotPathMetrics, inClusterLeaseApi, internalGrpcTokenFromEnv, invRefKeyInfoGauge, type LeaseApi, LeaseElector, memoryLeaseApi, type PlatformLogger, reauthJtiStoreFromEnv, systemClock, tenantRateLimitRedisUrlFromEnv } from '@peaket/platform';
 import { AppModule } from './app.module.js';
 import { assertPgAdapters, checkoutAdapterWarnings, loadCheckoutConfig, loadEntryPausePrometheusUrl, loadPaymentServiceConfig, loadPgApprovalTps, loadPgCallGuardConfig, loadPortoneChannelMap, loadPortoneGatewayConfig, loadSimulatorGatewayConfig, loadTossGatewayConfig, PAYMENT_BATCH_POOL_MAX, PAYMENT_HOT_POOL_MAX, webhookAcceptsSimulator } from './config.js';
 import { startGrpcServer } from './grpc-server.js';
@@ -436,6 +436,9 @@ let circuitsRef: PgCircuits | undefined;
   webhookSignals.register(service.metrics.registry);
   depositSignals.register(service.metrics.registry);
   checkoutSignals.register(service.metrics.registry);
+  // 퍼널 단계 approved(처리량 급감 경보의 원천, OPS-140). 승인 실행기와 결과 모름 해소가 이 객체 하나를 나눠 쓴다
+  const funnel = new FunnelStageSignals({ stages: ['approved'] });
+  funnel.register(service.metrics.registry);
   channelSignals.register(service.metrics.registry);
   const channelLogs = pgChannelLog(service.logger, systemClock);
   channelObserver = portoneChannels ? new PgChannelObserver({ portone: portoneChannels, observations: channelObservations, store: new DrizzlePgChannelObserved({ database: batchDatabase }), clock: systemClock, signals: channelSignals, log: channelLogs }) : undefined;
@@ -546,9 +549,9 @@ let circuitsRef: PgCircuits | undefined;
   // 다시 띄운 파드는 승인 실행기를 켜기 전에 표를 한 번 읽어 낮춘 상한으로 이어 간다. 읽지 못하면 경고 한 줄(맞추기가 남긴다)이고 1초 [가정] 뒤 다시 읽는다(BUILD_ORDER PRF-203)
   await limitSync.refresh();
   limitSync.start();
-  const confirmRunner = new PaymentConfirmRunner({ jobs: confirmJobs, gateways, guards, log: paymentConfirmLog(service.logger), signals: confirmSignals, clock: systemClock, podId, hotPath, methodRefs, methodRefSignals, deposit, disallowedDeposit, resolution: resolutionSignals, trialResults: entryTrialResults, pauses: entryPauses, trialSignals: entryPauseSignals });
+  const confirmRunner = new PaymentConfirmRunner({ jobs: confirmJobs, gateways, guards, log: paymentConfirmLog(service.logger), signals: confirmSignals, clock: systemClock, podId, hotPath, methodRefs, methodRefSignals, deposit, disallowedDeposit, resolution: resolutionSignals, trialResults: entryTrialResults, pauses: entryPauses, trialSignals: entryPauseSignals, funnel });
   confirmRunner.start();
-  const unknownResolver = new PaymentUnknownResolver({ queries: confirmJobs, gateways, guards, log: paymentUnknownLog(service.logger), signals: unknownSignals, clock: systemClock, methodRefs, methodRefSignals, deposit, disallowedDeposit, resolution: resolutionSignals });
+  const unknownResolver = new PaymentUnknownResolver({ queries: confirmJobs, gateways, guards, log: paymentUnknownLog(service.logger), signals: unknownSignals, clock: systemClock, methodRefs, methodRefSignals, deposit, disallowedDeposit, resolution: resolutionSignals, funnel });
   unknownResolver.start();
 
   // 새 결제 진입 정지 판정자(BUILD_ORDER PRF-202, ADR-0105 결정 8): Lease로 뽑은 파드 하나가 돈다. 파드 밖(local·ci)은 이 프로세스 하나만 리더다

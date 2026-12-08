@@ -4,7 +4,7 @@
 import { type DynamicModule, Module, type Provider } from '@nestjs/common';
 import { CLOCK, type Clock, type HotPathMetrics, INTERNAL_TOKEN, PLATFORM_LOGGER, type PlatformLogger } from '@peaket/platform';
 import { LoggerOrderLog } from './adapters/order-log.js';
-import { AcceptPayment } from './application/accept-payment.js';
+import { type AcceptFunnel, AcceptPayment } from './application/accept-payment.js';
 import { CreateOrder } from './application/create-order.js';
 import { GetOrder } from './application/get-order.js';
 import { GetPaymentStatus } from './application/get-payment-status.js';
@@ -93,6 +93,8 @@ export interface BookingModuleDeps {
    * 없으면 부르지 않는다(지금 동작 그대로. 실행기가 켜지면 1초 폴링이 줍는다)
    */
   onAccepted?: (orderId: string) => void;
+  /** 퍼널 단계 payment_accepted 셈(AcceptPaymentDeps.funnel, OPS-140). 없으면 세지 않는다 */
+  funnel?: AcceptFunnel;
   /**
    * 결제 결과 long polling GET /v1/orders/{orderId}/payment-status(PRF-166). 운영(main.ts)은 reads = DrizzlePaymentStatus(purchase DB 쓰기 인스턴스),
    * waiters = PaymentStatusWaitTable(시작 파일이 만들어 켜고 끈다. Saga 실행기·결제 결과 처리기의 onOrderChanged에도 그 notify를 넘긴다)을 넘긴다.
@@ -148,7 +150,7 @@ export class BookingModule {
     if (typeof deps.consentVersion !== 'string' || !CONSENT_VERSION_PATTERN.test(deps.consentVersion)) {
       throw new Error(`동의 문안 판(${CONSENT_VERSION_ENV})은 1~32자의 영문·숫자·._-여야 한다`);
     }
-    const { log, acceptLog, clock, accepts, slots, onAccepted, paymentStatus, startPayment, orderHistory, hotPath, noticeViews, orderLookup, ...ports } = deps;
+    const { log, acceptLog, clock, accepts, slots, onAccepted, funnel, paymentStatus, startPayment, orderHistory, hotPath, noticeViews, orderLookup, ...ports } = deps;
     const createOrder: Provider = {
       provide: CreateOrder,
       useFactory: (platformClock: Clock, logger?: PlatformLogger) => {
@@ -170,6 +172,7 @@ export class BookingModule {
           log: securityLog,
           clock: clock ?? platformClock,
           ...(onAccepted ? { onAccepted } : {}),
+          ...(funnel ? { funnel } : {}),
         });
       },
       inject: [CLOCK, { token: PLATFORM_LOGGER, optional: true }],

@@ -44,6 +44,7 @@ import { RestrictionResendJob } from './jobs/restriction-resend.js';
 import { RestrictionDispatchJob } from './jobs/restriction-dispatch.js';
 import { DemandForecastJob } from './jobs/demand-forecast.js';
 import { DemandForecasts, demandForecastWiringFromEnv } from './modules/demand-forecast/index.js';
+import { FUNNEL_BASELINE_TICK_MS, funnelBaselineFromEnv, PromBaselineGauge } from './modules/funnel-baseline/index.js';
 import { PromBotReviewSignals } from './modules/bot-review/index.js';
 import { botReviewLabelsFromEnv, botReviewSourceFromEnv } from './bot-review-wiring.js';
 import { realtimeTableFromEnv } from './rt-wiring.js';
@@ -506,6 +507,12 @@ restrictionDispatchJob?.start();
 for (const w of demandForecastWiringFromEnv(process.env).warnings) service.logger.warn({ event: 'demand-forecast-wiring' }, w);
 const demandForecastJob = service.app ? new DemandForecastJob(service.app.get(DemandForecasts), service.logger) : undefined;
 demandForecastJob?.start();
+// 퍼널 기준선 게이지(60초 [가정], OPS-140): 오픈 창 안 회차마다 같은 규모 골드 중앙값을 funnel_baseline_ratio로 낸다. 처리량 급감 경보가 읽는다
+const funnelBaselineGauge = new PromBaselineGauge();
+funnelBaselineGauge.register(service.metrics.registry);
+const funnelBaseline = funnelBaselineFromEnv(process.env, { gauge: funnelBaselineGauge });
+for (const w of funnelBaseline.warnings) service.logger.warn({ event: 'funnel-baseline-wiring' }, w);
+funnelBaseline.refresher?.start(FUNNEL_BASELINE_TICK_MS);
 const evidenceSweep = evidence
   ? startEvidenceSweep({
       evidence: service.app.get(EvidenceBundles),
@@ -604,6 +611,7 @@ process.once('SIGTERM', () => {
   restrictionResend?.stop();
   restrictionDispatchJob?.stop();
   demandForecastJob?.stop();
+  funnelBaseline.refresher?.stop();
   notificationTemplateReconcile?.stop();
   researchSweep?.stop();
   snapshotVerifySweep.stop();

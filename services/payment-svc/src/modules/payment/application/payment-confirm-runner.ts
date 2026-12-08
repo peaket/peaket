@@ -55,7 +55,7 @@ import { confirmIdemKey, type ConfirmCard, type ConfirmResult, type ConfirmVirtu
 import { type PaymentMethodLink, paymentMethodLinkOf } from '../domain/payment-method-ref.js';
 import { PG_NAMES, type PgCallGuard, type PgCallGuards } from '../domain/pg-call-guard.js';
 import { isConfirmOutage, PG_CIRCUIT_DEFER_MS, PgCircuitOpenError } from '../domain/pg-circuit.js';
-import type { EntryPauseReader, EntryTrialResults, EntryTrialSignals, MarkConfirmSentResult, PaymentConfirmJobs, PaymentConfirmLog, PaymentConfirmSignals, PaymentGateways, PaymentMethodRefSignals, PaymentMethodRefs, PaymentResolutionSignals } from '../domain/ports.js';
+import type { EntryPauseReader, EntryTrialResults, EntryTrialSignals, MarkConfirmSentResult, PaymentApprovedFunnel, PaymentConfirmJobs, PaymentConfirmLog, PaymentConfirmSignals, PaymentGateways, PaymentMethodRefSignals, PaymentMethodRefs, PaymentResolutionSignals } from '../domain/ports.js';
 import { safeErrorCode } from '../../../safe-error-code.js';
 import { depositWriteOf, type DepositWriteDeps } from './deposit-write.js';
 
@@ -97,6 +97,11 @@ export interface PaymentConfirmRunnerDeps {
   deposit?: DepositWriteDeps;
   /** 결제 확정 소요 지표(BUILD_ORDER PRF-200). 없으면 재지 않는다 */
   resolution?: PaymentResolutionSignals;
+  /**
+   * 퍼널 단계 approved(OPS-140). 결제사가 이번 호출로 승인했다고 답해(outcome approved) 그 답을 원장에 커밋한 뒤 회차마다 한 번 센다.
+   * outcome already(이미 승인), 거절·재시도·STALE·쓰기 실패, 회차가 없는 굿즈 주문(eventId null, ADR-0299)은 세지 않는다. 없으면 세지 않는다
+   */
+  funnel?: PaymentApprovedFunnel;
   /** 시험 재개의 첫 승인 호출 시작 시각과 결과 쓰기(BUILD_ORDER PRF-202). 없으면 쓰지 않는다 */
   trialResults?: EntryTrialResults;
   /** 정지 행(파드 캐시). TRIAL이 아니면 시험 행 문장을 내지 않는다(BUILD_ORDER PRF-202) */
@@ -616,6 +621,10 @@ export class PaymentConfirmRunner {
           return STALE;
         }
         this.#outcome(target, outcome);
+        if (outcome === 'approved' && finish.status === 'APPROVED' && target.eventId !== null) {
+          const eventId = target.eventId;
+          this.#safe(() => this.deps.funnel?.count(eventId, 'approved'));
+        }
         // 결제 확정 소요: 결과가 정해진 전이만 잰다(UNKNOWN은 단독 조회가 정할 때 잰다, BUILD_ORDER PRF-200)
         if (finish.status !== 'UNKNOWN' && target.acceptedAtMs !== undefined) {
           const seconds = Math.max(0, (this.deps.clock.now() - target.acceptedAtMs) / 1000);

@@ -21,8 +21,10 @@ import { type AutoAssignResult, type AutoCondition, AUTO_CANDIDATE_PAGE, AUTO_CU
 import { seatLuaErrorOf } from '../domain/lua-errors.js';
 import {
   HOLD_ATTEMPTS,
+  HOLD_FUNNEL,
   type HoldAttemptResult,
   type HoldAttempts,
+  type HoldFunnel,
   noSeatSignals,
   PURCHASE_SESSIONS,
   type PurchaseSessions,
@@ -118,6 +120,8 @@ export class HoldSeats {
     @Optional() @Inject(HOT_PATH_METRICS) private readonly hotPath?: HotPathMetrics,
     /** 자동 배정 후보(BUILD_ORDER HOT-080). 주입하지 않으면 auto 요청을 400으로 거절한다 */
     @Optional() @Inject(SEAT_MAP_AUTO) private readonly autoMap?: SeatMapAuto,
+    /** 퍼널 단계 first_hold 셈(OPS-140). 주입하지 않으면 세지 않는다 */
+    @Optional() @Inject(HOLD_FUNNEL) private readonly funnel?: HoldFunnel,
   ) {}
 
   /** 좌석 Redis 일시 장애(SeatStoreUnavailable)로 503을 낼 때: 미룸 지표 seat_hold_deferred_total{reason="store_unavailable"}을 올리고 503 오류를 돌려준다(PRF-143) */
@@ -126,8 +130,17 @@ export class HoldSeats {
     return storeUnavailableError(err);
   }
 
-  /** 새 홀드를 구매 세션 상태에 기록하고 이번이 첫 홀드인지 돌려준다. 보조 기록이라 어떤 오류도 홀드를 막지 않는다(세션이 없거나 실패하면 undefined, 실패는 로그 한 줄) */
-  async #recordHold(sessionId: string, holdId: string, seatIds: readonly string[], deadline?: Deadline): Promise<boolean | undefined> {
+  /**
+   * 새 홀드를 구매 세션 상태에 기록하고 이번이 첫 홀드인지 돌려준다. 보조 기록이라 어떤 오류도 홀드를 막지 않는다(세션이 없거나 실패하면 undefined, 실패는 로그 한 줄).
+   * 첫 홀드 표시를 이 기록이 원자적으로 남겼을 때(true)만 퍼널 first_hold를 센다(OPS-140). 표시 쓰기가 실패하면 세지 않고, 같은 세션의 다음 HELD가 표시를 남기면 그때 센다
+   */
+  async #recordHold(eventId: string, sessionId: string, holdId: string, seatIds: readonly string[], deadline?: Deadline): Promise<boolean | undefined> {
+    const first = await this.#recordHoldOnce(sessionId, holdId, seatIds, deadline);
+    if (first === true) this.funnel?.count(eventId, 'first_hold');
+    return first;
+  }
+
+  async #recordHoldOnce(sessionId: string, holdId: string, seatIds: readonly string[], deadline?: Deadline): Promise<boolean | undefined> {
     if (!this.holds) return undefined;
     // 홀드는 이미 확정됐으니 보조 기록이 응답을 붙들지 않게 짧은 상한으로 부르고, 남은 시간이 모자라면 부르지 않는다(PRF-137 리뷰)
     if (deadline && deadline.remainingMs() < SEAT_CALL_MIN_REMAINING_MS) return undefined;
@@ -387,7 +400,7 @@ export class HoldSeats {
     switch (r.kind) {
       case 'OK':
       case 'IDEM_REPLAY':
-        if (r.kind === 'OK') record('HELD', r.heldAtMs, await this.#recordHold(c.purchaseSessionId, r.holdId, seatIds, c.deadline));
+        if (r.kind === 'OK') record('HELD', r.heldAtMs, await this.#recordHold(c.eventId, c.purchaseSessionId, r.holdId, seatIds, c.deadline));
         return responseOf(r, seatIds, holdSeatsView(seats, config));
       case 'NOT_READY':
         this.signals.luaError('hold', 'NOT_READY');
@@ -589,7 +602,7 @@ export class HoldSeats {
           if (!refs) throw refuse('NOT_READY', '자동 배정 좌석을 지금 판에서 찾지 못했다');
           chosen = refs;
           assignResult = r.assignResult;
-          if (r.kind === 'OK') record('HELD', r.heldAtMs, await this.#recordHold(c.purchaseSessionId, r.holdId, refs.map((s) => s.seatId), c.deadline));
+          if (r.kind === 'OK') record('HELD', r.heldAtMs, await this.#recordHold(c.eventId, c.purchaseSessionId, r.holdId, refs.map((s) => s.seatId), c.deadline));
           const viewRefs = [...refs].sort((a, b) => byCodeUnit(a.seatId, b.seatId));
           return responseOf(r, sortedIds(viewRefs.map((s) => s.seatId)), holdSeatsView(viewRefs, config), r.assignResult);
         }
