@@ -20,6 +20,13 @@ const PAST = '2026-11-01T00:00:00.000Z';
 const DUE_SOON = '2026-12-01T00:00:00.000Z';
 const PHONE_TEXT = '이 작업은 태블릿이나 데스크톱에서 합니다. 휴대폰에서는 볼 수만 있습니다';
 const ACTION_LABELS = ['보증으로 충당', '청구', '회수 기록', '손실 처리'];
+// 원인 칸은 원시 enum이 아니라 settlement §7의 원인을 쉬운 한국어로 보인다(계획 §3.2).
+const CAUSE_LABELS = {
+  REFUND_AFTER_PAYOUT: '지급 뒤 환불',
+  CHARGEBACK: '카드 이의제기',
+  COMPENSATION_ADVANCE: '배상금 미리 지급',
+  NEGATIVE_STATEMENT: '음수 정산서',
+};
 
 const row = (over = {}) => ({
   receivableId: 'rec-1',
@@ -93,17 +100,24 @@ test('J-T32 ⑤ 미수금 표는 원인·파트너·발생일·남은 금액·�
   const cells = bodyCells(html);
   assert.equal(cells.length, 9, '받은 9줄을 모두 그리지 않았다(8줄 자르기 없음)');
   for (const [i, line] of cells.entries()) {
+    const cause = causes[i % causes.length];
     assert.equal(line.length, 6, `${i + 1}번째 줄의 칸 수가 여섯이 아니다`);
+    assert.equal(line[0], CAUSE_LABELS[cause], `${i + 1}번째 줄의 원인이 한국어 라벨이 아니다(${cause})`);
+    assert.notEqual(line[0].trim(), '', `${i + 1}번째 줄의 원인 칸이 비어 있다`);
     assert.equal(line[1], `promoter-${String(i + 1).padStart(2, '0')}`, `${i + 1}번째 줄의 파트너가 다르다`);
     assert.ok(line[3].includes(won(100_000 + i * 1_000)), `${i + 1}번째 줄의 남은 금액이 다르다`);
     // 발생일은 KST 날짜다(2026-12-01T03:00Z → 12월 1일).
     assert.match(line[2], new RegExp(`2026[^\\d]{1,3}12[^\\d]{1,3}${i + 1}`), `${i + 1}번째 줄의 발생일이 KST 날짜가 아니다`);
   }
-  // 9번째 줄의 고유 글자가 보인다.
+  // 원인 칸에는 원시 enum이 아니라 한국어 라벨만 보인다.
   const text = textOf(html);
+  for (const cause of causes) {
+    assert.equal(text.includes(cause), false, `원인 칸에 원시 enum ${cause}가 보인다`);
+  }
+  assert.ok(text.includes('음수 정산서'), '원인 한국어 라벨이 보이지 않는다');
+  // 9번째 줄의 고유 글자가 보인다.
   assert.ok(text.includes('promoter-09'));
   assert.ok(text.includes(won(108_000)));
-  assert.ok(text.includes('NEGATIVE_STATEMENT'));
 });
 
 test('J-T32 ⑤ 미수금 표는 OPEN에 보증으로 충당·청구를, BILLED에 회수 기록·손실 처리를 차례대로 그리고 유예 전·권한 밖 단추는 비활성과 이유를 보인다', async () => {
@@ -146,7 +160,8 @@ test('J-T32 ⑥ 확인 대화상자는 파트너·원인·남은 금액·사유�
     const html = await renderDialog(kind);
     const text = textOf(html);
     assert.ok(text.includes('promoter-1'), `${kind} 대화상자에 파트너가 없다`);
-    assert.ok(text.includes('REFUND_AFTER_PAYOUT'), `${kind} 대화상자에 원인이 없다`);
+    assert.ok(text.includes(CAUSE_LABELS.REFUND_AFTER_PAYOUT), `${kind} 대화상자에 원인이 한국어 라벨로 없다`);
+    assert.equal(text.includes('REFUND_AFTER_PAYOUT'), false, `${kind} 대화상자에 원시 원인 enum이 보인다`);
     assert.ok(text.includes(won(445_000)), `${kind} 대화상자에 남은 금액이 없다`);
     assert.ok(text.includes('사유'), `${kind} 대화상자에 사유 칸이 없다`);
     assert.ok(text.includes('팬 개인정보를 적지 마세요'), `${kind} 대화상자에 개인정보 금지 글이 없다`);
@@ -172,12 +187,19 @@ test('J-T32 ⑧ 휴대폰 폭에서는 네 단추가 없고 미수금 표는 읽
   const rows = [row({ status: 'OPEN', createdAt: PAST }), row({ receivableId: 'rec-2', promoterId: 'promoter-2', status: 'OPEN', remaining: 123_000 })];
   const phone = await renderTable({ layout: 'phone', rows });
   const phoneText = textOf(phone);
-  assert.equal(buttons(phone).length, 0, '휴대폰 미수금 표에 단추가 있다');
+  const phoneButtons = buttons(phone);
+  // d5 §3.9: 범위 밖 동작 단추만 두지 않는다. 안내 카드의 [링크 복사]는 그대로 둔다.
+  const actionButtons = phoneButtons.filter((button) => ACTION_LABELS.some((label) => button.text.includes(label)));
+  assert.deepEqual(actionButtons.map((button) => button.text), [], '휴대폰 미수금 표에 동작 단추가 있다');
+  assert.match(phone, /role="note"/, '휴대폰 범위 밖 안내 카드가 없다');
+  assert.ok(phoneText.includes(PHONE_TEXT), '휴대폰에 태블릿·데스크톱 안내 글이 없다');
+  const copyButtons = phoneButtons.filter((button) => button.text.trim() === '링크 복사');
+  assert.ok(copyButtons.length >= 1, '휴대폰 범위 밖 안내 카드에 [링크 복사]가 없다');
+  assert.equal(phoneButtons.length, copyButtons.length, '휴대폰 미수금 영역에 동작 단추가 아닌 단추가 남아 있다');
   assert.ok(phoneText.includes('promoter-1'));
   assert.ok(phoneText.includes('promoter-2'));
   assert.ok(phoneText.includes(won(445_000)));
   assert.ok(phoneText.includes(won(123_000)));
-  assert.ok(phoneText.includes(PHONE_TEXT), '휴대폰에 태블릿·데스크톱 안내 글이 없다');
 
   // 태블릿·데스크톱에서는 같은 줄에 단추가 있다(휴대폰만 읽기 전용).
   const desktop = await renderTable({ layout: 'desktop', rows });

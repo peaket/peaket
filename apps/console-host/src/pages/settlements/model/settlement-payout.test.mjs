@@ -159,12 +159,19 @@ test('J-T32 ⑥ 회수 금액은 1원~남은 금액, 사유는 1~2,000자 밖이
   assert.equal(model.receivableFormError('COLLECTION', remaining, form({ reason: '  사유  ' })), null, '앞뒤 공백은 trim한다');
   assert.equal(model.receivableFormError('COLLECTION', remaining, form({ reason: '가'.repeat(2_000) })), null, '2,000자는 받는다');
   assert.deepEqual(model.receivableFormError('COLLECTION', remaining, form({ reason: '가'.repeat(2_001) })), reasonError, '2,001자는 거른다');
+
+  // 요청 본문: 보증·청구·손실은 trim한 사유만, 회수는 쉼표를 뺀 정수 금액과 trim한 사유를 보낸다(계획 §3.2·§3.3).
+  const bodyForm = { reason: '  회수 사유  ', amount: '1,000' };
+  assert.deepEqual(model.receivableBody('GUARANTEE', bodyForm), { reason: '회수 사유' }, '보증 본문');
+  assert.deepEqual(model.receivableBody('BILLING', bodyForm), { reason: '회수 사유' }, '청구 본문');
+  assert.deepEqual(model.receivableBody('WRITE_OFF', bodyForm), { reason: '회수 사유' }, '손실 본문');
+  assert.deepEqual(model.receivableBody('COLLECTION', bodyForm), { amount: 1_000, reason: '회수 사유' }, '회수 본문');
 });
 
 test('J-T32 ⑥ 성공 응답은 그 줄의 남은 금액·단계를 바꾸고 동작별 알림 글을 만든다', () => {
   const base = row({ remaining: 445_000, status: 'OPEN' });
   const cases = [
-    ['GUARANTEE', { collection: { amount: 120_000 }, receivable: { remaining: 325_000, status: 'GUARANTEE' } }, 325_000, 'GUARANTEE', '보증으로 ₩120,000을 충당했습니다'],
+    ['GUARANTEE', { collection: { amount: 120_000 }, receivable: { remaining: 325_000, status: 'OPEN' } }, 325_000, 'OPEN', '보증으로 ₩120,000을 충당했습니다'],
     ['BILLING', { amount: 445_000, remainingAfter: 445_000, receivable: { remaining: 445_000, status: 'BILLED' } }, 445_000, 'BILLED', '청구했습니다'],
     ['COLLECTION', { amount: 100_000, remainingAfter: 345_000, receivable: { remaining: 345_000, status: 'BILLED' } }, 345_000, 'BILLED', '₩100,000을 회수로 기록했습니다'],
     ['WRITE_OFF', { amount: 445_000, remainingAfter: 0, receivable: { remaining: 0, status: 'WRITTEN_OFF' } }, 0, 'WRITTEN_OFF', '손실로 처리했습니다'],
@@ -179,6 +186,17 @@ test('J-T32 ⑥ 성공 응답은 그 줄의 남은 금액·단계를 바꾸고 �
     assert.equal(result.row.cause, base.cause);
     assert.equal(result.row.promoterId, base.promoterId);
   }
+
+  // 보증은 남은 금액이 0이면 CLOSED, 남으면 OPEN이다(payment-svc collectGuarantee).
+  // 동작 종류(GUARANTEE)를 상태로 옮겨 적으면 안 된다.
+  const fullBase = row({ remaining: 120_000, status: 'OPEN' });
+  const full = model.receivableResult('GUARANTEE', fullBase, {
+    collection: { amount: 120_000 },
+    receivable: { remaining: 0, status: 'CLOSED' },
+  });
+  assert.ok(full, '전액 보증 응답을 읽지 못했다');
+  assert.deepEqual(full.row, { ...fullBase, remaining: 0, status: 'CLOSED' }, '전액 보증이 줄을 CLOSED로 닫지 않는다');
+  assert.equal(full.notice, '보증으로 ₩120,000을 충당했습니다');
 
   // 응답 모양이 틀리면 null이다(페이지는 목록을 다시 읽는다).
   for (const broken of [null, {}, { receivable: {} }, { receivable: { remaining: 10 } }, { receivable: { remaining: '10', status: 'BILLED' } }]) {
