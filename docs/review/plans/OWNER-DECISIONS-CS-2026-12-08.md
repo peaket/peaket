@@ -292,6 +292,10 @@ review 담당(2026-12-09, 새 세션). 계획 커밋 `d730ad321`과 doc 커밋 `
 
 - doc·review 담당이 자기 역할 커밋에서 자기 줄을 더한다.
 
+## 기록
+
+- 기록 담당(2026-12-09, opencode-owner-decisions-cs-record, deepseek-v4.1-flash): 정합 점검 R-976. 장부를 다시 만들어 항목 4,400(시험 시나리오 2,359)·빈칸 349·ID만 962·미검증 15로 맞추고 `docs/review/ledger/README.md`·`settlement.md`·`transfer-refund.md`를 생성기로 다시 썼다. 계획 §5 게이트(ledger·records·release-scope·roles-check·doc-check)를 통과했다. F-07-15·F-07-16 행과 GAT-130·LCH-170 꼬리, v1-scope F-07-16 상태를 이 결정에 맞췄고 기능은 완료로 올리지 않았다. 구현은 다음 코드 묶음 F-07-15-scr049·F-07-16-g3b.
+
 ## 기록과 다음
 
 - 이 커밋: `docs(plan): OWNER-DECISIONS-CS-2026-12-08 — 소유자 결정 둘(SCR-049 미수금 단추를 만든다, 명령 9 멈춤 6일째 경보)을 정본에 적는 계획 (OWNER-DECISIONS-CS-2026-12-08, GAT-130, LCH-170, J-T32, R-T16)`. 꼬리말 `Role: plan`·`Agent-Session: claude-lanecs-owner1208-plan`·`Agent-Model: claude-opus-5-5`·`Batch: OWNER-DECISIONS-CS-2026-12-08`.

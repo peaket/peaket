@@ -4,8 +4,8 @@
 
 ## 완성 판정
 
-- 항목 4395개: 시험 시나리오(세부 단위) 2354, 시나리오가 가리키지 않는 요구사항·정책 14, ASVS 추적 표의 행 2027
-- 빈칸 349, ID만 956: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
+- 항목 4400개: 시험 시나리오(세부 단위) 2359, 시나리오가 가리키지 않는 요구사항·정책 14, ASVS 추적 표의 행 2027
+- 빈칸 349, ID만 962: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
 - ID만의 뜻: 시나리오는 이름에 ID만 있고 그 세부 번호가 없는 시험만 있다. ASVS는 다른 곳 시험만 있는 경우도 ID만이다(같은 ID의 태그가 그 행의 코드 영역 밖 시험 파일에만 있다)
 - 미검증 15(모두 사유가 있다): 완료로 세지 않고 따로 센다
 - 다시 볼 notes 20: notes는 다른 단계·미검증인데 이름을 단 시험이 이미 있다
@@ -14,10 +14,10 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 788 | 82 | 23 | 2 | 11 | 18 | 1 | 0 | 27 | 952 |
+| A | 787 | 88 | 23 | 2 | 11 | 18 | 1 | 0 | 27 | 957 |
 | B | 1899 | 874 | 30 | 3 | 4 | 64 | 1 | 245 | 321 | 3441 |
 | C | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 | 2 |
-| 합계 | 2687 | 956 | 53 | 6 | 15 | 82 | 2 | 245 | 349 | 4395 |
+| 합계 | 2686 | 962 | 53 | 6 | 15 | 82 | 2 | 245 | 349 | 4400 |
 
 ## 분야별 상태
 
@@ -46,17 +46,17 @@
 | seat-hold | A | 139 | 13 | 10 | 2 | 4 | 6 | 1 | 0 | 0 | 175 |
 | seat-hold | B | 111 | 22 | 0 | 0 | 0 | 3 | 0 | 15 | 5 | 156 |
 | security | B | 48 | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 26 | 81 |
-| settlement | A | 148 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 149 |
+| settlement | A | 148 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 153 |
 | settlement | B | 80 | 40 | 0 | 0 | 0 | 0 | 0 | 23 | 10 | 153 |
 | streaming | B | 20 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 7 | 28 |
 | support | B | 0 | 76 | 0 | 0 | 0 | 0 | 0 | 22 | 3 | 101 |
-| transfer-refund | A | 188 | 2 | 1 | 0 | 0 | 3 | 0 | 0 | 10 | 204 |
+| transfer-refund | A | 187 | 4 | 1 | 0 | 0 | 3 | 0 | 0 | 10 | 205 |
 | transfer-refund | B | 83 | 24 | 0 | 0 | 0 | 0 | 0 | 20 | 2 | 129 |
 | v0-baseline | B | 28 | 2 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 31 |
 | verification | A | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
 | verification | B | 118 | 5 | 12 | 1 | 2 | 1 | 0 | 0 | 30 | 169 |
 | verification-tools | B | 9 | 7 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 18 |
-| 합계 |  | 2687 | 956 | 53 | 6 | 15 | 82 | 2 | 245 | 349 | 4395 |
+| 합계 |  | 2686 | 962 | 53 | 6 | 15 | 82 | 2 | 245 | 349 | 4400 |
 
 ## 다시 볼 notes
 
@@ -126,6 +126,24 @@
 - Q-T62 ⑥: services/queue-svc/test-int/priority-grant.int.test.ts, services/queue-svc/test/priority-grant-grpc.test.ts, services/queue-svc/test/priority-grant-http.test.ts 외 1곳
 - Q-T62 ⑦: services/queue-svc/test-int/priority-grant.int.test.ts, services/queue-svc/test/priority-grant-grpc.test.ts, services/queue-svc/test/priority-grant.test.ts
 - Q-T64 ⑤: services/queue-svc/test/admission-cases.ts
+- R-T16 ①: services/core-svc/test/kopis-hash.test.ts
+- R-T16 ⑩: services/core-svc/test-int/kopis-report.int.test.ts
+- R-T16 ⑪: services/core-svc/test-int/kopis-report.int.test.ts
+- R-T16 ⑫: services/core-svc/test-int/kopis-report.int.test.ts
+- R-T16 ⑬: services/payment-svc/test/reconciled-ledger-day.test.ts
+- R-T16 ⑭: services/payment-svc/test-int/reconciled-ledger-day.int.test.ts
+- R-T16 ⑮: services/purchase-svc/test/ticket-stats.test.ts
+- R-T16 ⑯: services/purchase-svc/test-int/ticket-stats.int.test.ts
+- R-T16 ⑰: services/core-svc/test/kopis-grpc-ledger.test.ts
+- R-T16 ⑱: services/core-svc/test/kopis-grpc-ledger.test.ts
+- R-T16 ②: services/core-svc/test/kopis-report-build.test.ts
+- R-T16 ③: services/core-svc/test/kopis-daily-reporter.test.ts, services/core-svc/test/kopis-ledger-contract.ts
+- R-T16 ④: services/core-svc/test/kopis-daily-reporter.test.ts
+- R-T16 ⑤: services/core-svc/test/kopis-daily-reporter.test.ts
+- R-T16 ⑥: services/core-svc/test/kopis-daily-reporter.test.ts
+- R-T16 ⑦: packages/onsale-window/test/onsale-window.test.ts, services/core-svc/test/kopis-onsale.test.ts
+- R-T16 ⑧: services/core-svc/test/kopis-gateway-contract.ts, services/core-svc/test/kopis-http-gateway.test.ts
+- R-T16 ⑨: services/core-svc/test/kopis-assembly.test.ts
 - R-T21 ④: services/ticket-svc/test/transfer-f0511.test.ts
 - R-T23 ⑩: services/ops-svc/test/sale-reopen.test.ts
 - R-T23 ⑦: services/core-svc/test/sale-reopen-approval.http.test.ts, services/core-svc/test/sale-reopen.test.ts

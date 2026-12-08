@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 148 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 149 |
+| A | 148 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 153 |
 | B | 80 | 40 | 0 | 0 | 0 | 0 | 0 | 23 | 10 | 153 |
-| 합계 | 228 | 40 | 0 | 0 | 0 | 0 | 0 | 23 | 11 | 302 |
+| 합계 | 228 | 44 | 0 | 0 | 0 | 0 | 0 | 23 | 11 | 306 |
 
 ## docs/features/settlement.md
 
@@ -80,7 +80,11 @@
 | J-T32 | ① | SCR-049 정산 지급 화면(2026-11-22, BAT-630… | ① 지급일 탭이 `GET /v1/ops/payout-batches`로 묶음 목록(지급일·결제사·상점·건수·합계·상태·승인 기한)을 보이고, GET… | 자동 시험 | A | 시험: apps/console-host/src/pages/settlements/ui/wiring.test.mjs |
 | J-T32 | ② | SCR-049 정산 지급 화면(2026-11-22, BAT-630… | ② 상세가 `GET /v1/ops/payout-batches/{batchId}`로 묶인 정산서·지급 건·HELD 제외 목록·KYC 예고를 보이며 계좌는 은행·끝… | 자동 시험 | A | 시험: apps/console-host/src/pages/settlements/ui/wiring.test.mjs |
 | J-T32 | ③ | SCR-049 정산 지급 화면(2026-11-22, BAT-630… | ③ viewer는 읽기, operator는 확인 요청·포트원 실행 기록, commander는 재인증 뒤 승인·반려하고 요청자 본인·viewer·CS는… | 자동 시험 | A | 시험: apps/console-host/src/pages/settlements/ui/wiring.test.mjs |
-| J-T32 | ④ | SCR-049 정산 지급 화면(2026-11-22, BAT-630… | ④ 디자인 보드는 `?state=` 미리보기에만 남는다. 연결: FR-062, ASVS 8.2.1·8.2.2·8.2.3, POL-038 ⑥ | 자동 시험 | A | 시험: apps/console-host/src/pages/settlements/ui/wiring.test.mjs |
+| J-T32 | ④ | SCR-049 정산 지급 화면(2026-11-22, BAT-630… | ④ 디자인 보드는 `?state=` 미리보기에만 남는다. | 자동 시험 | A | 시험: apps/console-host/src/pages/settlements/ui/wiring.test.mjs |
+| J-T32 | ⑤ | SCR-049 정산 지급 화면(2026-11-22, BAT-630… | ⑤ 미수금 표가 상태별 단추를 보인다: `OPEN`(남은 금액 있음)은 보증 충당·청구, `BILLED`는 회수 기록·손실 처리, 끝난 미수금은 없음. 발생… | ID만 | A | 시험: apps/console-host/src/pages/settlements/ui/wiring.test.mjs |
+| J-T32 | ⑥ | SCR-049 정산 지급 화면(2026-11-22, BAT-630… | ⑥ 단추 → 확인 대화상자(사유, 회수면 금액) → 재인증 → 해당 ops 경로를 재인증 토큰·`Idempotency-Key` 머리와 함께 한 번 부르고, 같은… | ID만 | A | 시험: apps/console-host/src/pages/settlements/ui/wiring.test.mjs |
+| J-T32 | ⑦ | SCR-049 정산 지급 화면(2026-11-22, BAT-630… | ⑦ 409·422·403·503 오류마다 d5 §9.2 문구를 보이고 409면 목록을 다시 읽는다. … ). 연결: FR-062, ASVS… | ID만 | A | 시험: apps/console-host/src/pages/settlements/ui/wiring.test.mjs |
+| J-T32 | ⑧ | SCR-049 정산 지급 화면(2026-11-22, BAT-630… | ⑧ 휴대폰 폭에서는 네 단추가 없고 표는 읽기만 한다(소유자 결정 2026-12-08, ADR-0448, … ). 연결: FR-062, ASVS… | ID만 | A | 시험: apps/console-host/src/pages/settlements/ui/wiring.test.mjs |
 | J-T33 | ① | 보증금·이행보증보험 징수(2026-11-22, BAT-630… | ① 미수금 발생 30일 뒤 계약 보증 비율(그 미수금 근거 정산서 판매 대금 × `guaranteeRateBp`)만큼 `GUARANTEE`로 충당하고 남은… | 자동 시험 | A | 시험: services/payment-svc/test/settlement-guarantee-collection.test.ts |
 | J-T33 | ② | 보증금·이행보증보험 징수(2026-11-22, BAT-630… | ② 30일 전이면 409 `guarantee-not-due`, 보증 한도를 다 쓰면 409 `guarantee-capacity-exhausted`이고 행은… | 자동 시험 | A | 시험: services/payment-svc/test/settlement-guarantee-collection.test.ts |
 | J-T33 | ③ | 보증금·이행보증보험 징수(2026-11-22, BAT-630… | ③ commander가 재인증(`act=APPROVAL`)하고 `Idempotency-Key`가 필요하며, 같은 키 재요청은 같은 충당 한 건이다. | 자동 시험 | A | 시험: services/payment-svc/test/settlement-guarantee-collection.test.ts |

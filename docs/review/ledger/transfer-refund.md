@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 188 | 2 | 1 | 0 | 0 | 3 | 0 | 0 | 10 | 204 |
+| A | 187 | 4 | 1 | 0 | 0 | 3 | 0 | 0 | 10 | 205 |
 | B | 83 | 24 | 0 | 0 | 0 | 0 | 0 | 20 | 2 | 129 |
-| 합계 | 271 | 26 | 1 | 0 | 0 | 3 | 0 | 20 | 12 | 333 |
+| 합계 | 270 | 28 | 1 | 0 | 0 | 3 | 0 | 20 | 12 | 334 |
 
 ## docs/features/transfer-refund.md
 
@@ -53,7 +53,8 @@
 | R-T13 | ⑥ | 남용 기준 해당 계정(세부 번호는 추천 적용 2026-12-04… | ⑥ '기한 경과'이고 풀기 승인 업무가 없다 | 자동 시험 | A | 시험: services/ops-svc/test/abuse-restriction.test.ts |
 | R-T14 | — | 판매 승인 전 공연 URL 직접 접근 | 404 또는 비공개 안내가 나오고, 대기열에 들어갈 수 없다 | 빈칸 | A | — |
 | R-T15 | — | 결제 직전 화면 | 판매자 이름과 중개자 고지 문장이 보이고, 글씨 크기 규칙을 통과한다 | 자동 시험 | A | 시험: apps/web/src/_pages/checkout/model/checkout-seller-notice.test.mjs |
-| R-T16 | — | 공연예술통합전산망 시뮬레이터 하루 장애 | 다음 날 누락분을 포함해 보내고, 원장 해시가 일치한다 | 자동 시험 | A | 시험: packages/contracts/test/generated-schemas.test.ts, packages/onsale-window/test/onsale-window.test.ts 외 16곳 |
+| R-T16 | ⑲ | 공연예술통합전산망 시뮬레이터 하루 장애 | ⑲ ). 같은 판 번호로 다시 돌아도 늘지 않고, 새 판 번호·재개·멈춤 아님·멈춤 여부 모름에서는 그 규칙대로 다시 재거나 내지 않는다( | ID만 | A | 시험: packages/contracts/test/generated-schemas.test.ts, packages/onsale-window/test/onsale-window.test.ts 외 16곳 |
+| R-T16 | ⑳ | 공연예술통합전산망 시뮬레이터 하루 장애 | ⑳ , 소유자 결정 2026-12-08, ADR-0448) | ID만 | A | 시험: packages/contracts/test/generated-schemas.test.ts, packages/onsale-window/test/onsale-window.test.ts 외 16곳 |
 | R-T17 | — | 입장 시작 뒤 수락·돌려주기·회수 | 모두 409 `ENTRY_STARTED`이고, 키와 보유자에 변화가 없다 | 자동 시험 | A | 시험: apps/web/src/_pages/transfer-offer/model/offer-flow.test.mjs, apps/web/src/widgets/ticket-wallet/model/transfer-acti… |
 | R-T18 | — | 재승인 대기 중 공개와 판매: 판매 중인 공연의 가격을 바꾼 뒤 공연… | 재승인을 기다리는 동안 공개·판매는 마지막 승인 가격으로 계속된다. 재승인하면 새 가격이 반영되고 캐시(자주 쓰는 값을 가까운 곳에 복사해 둔 것)가… | 자동 시험 | A | 시험: services/core-svc/test/sale-review-r18.http.test.ts |
 | R-T19 | — | 판매 승인 때 결제사 지정 고정: 지정 없는 공연을 승인한 뒤 플랫폼… | 승인할 때 그 시점의 기본값이 그 공연의 회차마다 지정으로 저장되고(결제사 지정은 회차 칸, §2.1 확인 항목 4, 2026-11-01 정합 점검), 배포… | 자동 시험 | A | 시험: services/core-svc/test/ops-sale-review-pg.http.test.ts, services/core-svc/test/sale-approval-pg.test.ts |
