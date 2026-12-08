@@ -3533,13 +3533,14 @@ xl 1440
 | --- | --- | --- |
 | 판정 전 | 확정 버튼 비활성 | — |
 | 자동 정지 | danger 배너 "{결제사} 몫이 멈췄습니다: {이유}. 다른 결제사 몫은 계속합니다"(이유: 1분 취소 실패율 5% 이상·연속 실패 20건·결제사 차단기 열림. 업무 거절률이면 "취소 거절이 많아 작업 전체를 멈췄습니다. 금액과 대상을 확인하세요") + 재개 조건 줄 "결제사 차단기 닫힘 · 최근 5분 실패율 n%"(표본이 없으면 '표본 없음') · 결과 모름 n건은 재개 때 조회로 먼저 확인. 재개 조건 줄은 지금 값을 보이고 끝에 <충족 전>·<재개 조건 충족> 배지를 붙인다(transfer-refund §5. 그림 예 "최근 5분 실패율 8.1%" <충족 전> · 결과 모름 4건, 줄의 뜻과 예는 추천 적용 2026-10-28). ⑤의 [ 재개 ]는 하나로 두고, 배너에 적힌 멈춘 결제사 몫만 다시 연다(둘 다 멈췄으면 재개 확인 대화상자에서 몫을 고른다. 추천 적용 2026-10-28) | paused(자동, 결제사별. 기준은 transfer-refund §5, 추천 적용 2026-10-28, 기술 검토 중간-045) |
+| 온세일 미룸 | warning 배너 "대형·중형 공연의 온세일 윈도우라 새 환불 묶음을 미뤘습니다. 이미 시작한 묶음은 끝냅니다" + 아래 줄 "{다시 볼 시각}에 다시 확인합니다"(시각은 KST로 `12/8(화) 14:20 KST`처럼 월/일(요일) 시:분. 진행률·재개 조건 배지·[ 일시정지 ]·[ 재개 ]는 그대로이고, 모든 관제 역할이 본다. 추천 적용 2026-12-08, F-07-15-defer) | `progress.onsaleDeferral`이 있다(transfer-refund §5 '온세일 윈도우 미루기'의 '관제 진행률에 싣기', R-T53 ⑬) |
 | 일부 실패로 완료 | "완료했습니다. 실패 n건은 CS 처리함에서 처리합니다"(그림 예 완료 1,149건 · 실패 3건). [ 일시정지 ]·[ 재개 ] 자리에는 "작업이 끝나 일시정지·재개할 것이 없습니다."(추천 적용 2026-10-28) | partially-failed |
 | 연기 | 환급 신청 현황 · 신청 기한 · 팬 통지 상태 | 연기 판정 |
 | 확정 | DangerConfirm "실행된 환불은 되돌릴 수 없습니다" → CMP-064 admin 재인증 | 2인 승인(openapi approve는 재인증 필수) |
 
 - 실제 경로(BAT-421): `getOpsEventCancellation`으로 상세를 읽고, 요청 ID가 없거나 404면 `listOpsEventCancellations`(status `REQUESTED,JUDGED,PENDING_APPROVAL,RUNNING,PAUSED`)에서 고른다. 판정은 commander가 세 귀책·내부 사유·팬 통지 사유(≤200자)를 보내고, 같은 응답의 `dryRun`으로 미리보기를 그린다. 확정은 `PENDING_APPROVAL`에서만 하고, 판정자가 아닌 operator·commander가 **공용 admin 재인증 부품**(`apps/console-host/src/features/admin-reauth`, 비밀번호·TOTP → 패스키, `act: APPROVAL`, `factors`에 `passkey`)으로 받은 `X-Reauth-Token`을 붙여 부른다. 성공하면 상세를 다시 읽는다.
 - 미리보기는 `targetOrders`·`refundTotal`·`compensationTargets`·`compensationTotal`·`perPg[].orders`·`estimatedSeconds`만 해석한다. `dryRun`은 계약에서 열린 객체라 모르는 키·모양 틀린 값을 버리고, 다섯 값 가운데 하나라도 틀리면 부분 값을 그리지 않는다(감독 결정 7).
-- 진행률은 `total`·`done`·`failed`·`accountPending`·`perPg[{pg,state,pauseReason,done,failed,unknown}]`을 읽는다. 퍼센트는 `done/total`(내림)이고 `failed`를 분자에 넣지 않는다. `accountPending`은 '계좌 대기 n건'으로 따로 보이며, 완료는 `total = done + failed + accountPending`일 때다. 파트너 응답과 달리 관제 상세에는 이 값이 있다(payment §6 '계좌 대기').
+- 진행률은 `total`·`done`·`failed`·`accountPending`·`perPg[{pg,state,pauseReason,done,failed,unknown}]`을 읽는다. 퍼센트는 `done/total`(내림)이고 `failed`를 분자에 넣지 않는다. `accountPending`은 '계좌 대기 n건'으로 따로 보이며, 완료는 `total = done + failed + accountPending`일 때다. 파트너 응답과 달리 관제 상세에는 이 값이 있다(payment §6 '계좌 대기'). 온세일 미룸 `onsaleDeferral`(`since`·`until`, 있을 때만)도 읽고, 두 값이 시각이 아니거나 `since`가 `until`보다 앞서지 않으면 버린다(추천 적용 2026-12-08, F-07-15-defer). 미룸이 지났는지는 화면 시계로 따지지 않고 서버가 준 값만 그린다.
 - 일시정지·재개는 재개 조건(최근 5분 실패율·서킷)을 읽는 계약이 없어 이 묶음에서 부르지 않는다. 버튼은 이유 글과 함께 비활성이다. viewer·CS는 읽기만 한다.
 - 서버가 준 파트너 사유·증빙 참조·판정 사유·팬 통지 사유는 텍스트 노드로만 그린다(ASVS 3.2.2).
 
