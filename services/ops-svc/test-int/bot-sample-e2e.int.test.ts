@@ -252,7 +252,7 @@ async function exited(p: Proc, ms: number): Promise<number | null> {
 }
 
 /** 사본 적재 작업자(dist/bot-sample-ingest.js). 비밀번호를 바꿔 쓰기 실패를 만든다 */
-async function startIngest(pod: string, password: string): Promise<Proc> {
+async function startIngest(pod: string, password: string, ms = 30_000): Promise<Proc> {
   const p = launch(['dist/bot-sample-ingest.js'], {
     ...baseEnv(),
     PEAKET_ENV: 'ci',
@@ -261,7 +261,7 @@ async function startIngest(pod: string, password: string): Promise<Proc> {
     PEAKET_ANALYTICS_CLICKHOUSE_URL: ch.url,
     PEAKET_BOT_SAMPLE_CLICKHOUSE_PASSWORD: password,
   });
-  await until(`${pod} 시작 로그`, async () => kinds(p, 'bot-sample-ingest-started').length, (n) => n === 1 || p.child.exitCode !== null, 90_000);
+  await until(`${pod} 시작 로그`, async () => kinds(p, 'bot-sample-ingest-started').length, (n) => n === 1 || p.child.exitCode !== null, ms);
   expect(p.child.exitCode, p.stderr()).toBeNull();
   return p;
 }
@@ -298,8 +298,20 @@ const queueCopy = async () =>
     `SELECT toString(event_id) AS e, queue_entry_id AS q, pid, toUnixTimestamp64Milli(entered_at) AS at, toString(event_key) AS k
      FROM trust.bot_sample_queue FINAL ORDER BY e, q`,
   );
-const perEvent = async (table: string) =>
-  Object.fromEntries((await rowsOf<{ e: string; n: string }>(`SELECT toString(event_id) AS e, count() AS n FROM ${table} FINAL GROUP BY e ORDER BY e`)).map((r) => [r.e, Number(r.n)]));
+/** 회차별 행 수. final이 거짓이면 접기 전 행(겹친 행 포함)을 센다 */
+const perEvent = async (table: string, final = true) =>
+  Object.fromEntries(
+    (await rowsOf<{ e: string; n: string }>(`SELECT toString(event_id) AS e, count() AS n FROM ${table}${final ? ' FINAL' : ''} GROUP BY e ORDER BY e`)).map((r) => [r.e, Number(r.n)]),
+  );
+/** 쓰기 사용자로 문장 하나(시험이 사본에 바로 넣을 때) */
+async function asWriter(sql: string, body = ''): Promise<void> {
+  const res = await fetch(`${ch.url}/?query=${encodeURIComponent(sql)}`, {
+    method: 'POST',
+    headers: { authorization: `Basic ${Buffer.from(`bot_sample_writer:${WRITER_PASSWORD}`).toString('base64')}` },
+    body,
+  });
+  if (!res.ok) throw new Error(`bot_sample_writer ${res.status}: ${(await res.text()).slice(0, 300)}`);
+}
 /** 글자 코드 차례(ClickHouse ORDER BY와 같다, 로캘을 타지 않는다) */
 const cmp = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
 const order = (a: Record<string, unknown>, b: Record<string, unknown>) => cmp(`${String(a.e)}|${String(a.q)}|${String(a.k)}`, `${String(b.e)}|${String(b.q)}|${String(b.k)}`);
@@ -322,8 +334,22 @@ const committedAll = async () => ({ [VERDICTS]: await offsetsOf(VERDICTS), [QUEU
 const sentAll = () => ({ [VERDICTS]: sentOf(VERDICTS), [QUEUE]: sentOf(QUEUE) });
 
 beforeAll(async () => {
-  execSync('npx --no-install tsc -p tsconfig.build.json', { cwd: SVC, stdio: 'ignore' });
-  [kafka, ch, pgc] = await Promise.all([startKafka(), startClickHouse({ name: `${PREFIX}ch-${tag()}` }), startPostgres({ name: `${PREFIX}pg-${tag()}` })]);
+  try {
+    execSync('npx --no-install tsc -p tsconfig.build.json', { cwd: SVC, stdio: 'pipe', encoding: 'utf8' });
+  } catch (err) {
+    const e = err as { stdout?: string; stderr?: string };
+    throw new Error(`ops-svc 빌드 실패:
+${e.stdout ?? ''}${e.stderr ?? ''}`.slice(0, 4000));
+  }
+  // 하나가 실패해도 먼저 뜬 컨테이너를 afterAll이 지우도록 뜨는 대로 변수에 넣는다
+  const started = await Promise.allSettled([
+    startKafka().then((k) => (kafka = k)),
+    startClickHouse({ name: `${PREFIX}ch-${tag()}` }).then((c) => (ch = c)),
+    startPostgres({ name: `${PREFIX}pg-${tag()}` }).then((c) => (pgc = c)),
+  ]);
+  for (const r of started) if (r.status === 'rejected') throw r.reason;
+  // Kafka 컨테이너는 이름 접두어가 없다. 정리 확인은 이 포트로 한다(docker ps -a --filter publish=<포트>)
+  console.log(`[F-11-2-t2] Kafka 브로커 ${kafka.brokers[0]}`);
   // 토픽 두 개, 파티션 둘(자동 생성은 꺼져 있다)
   await kafka.createTopic(VERDICTS, 2);
   await kafka.createTopic(QUEUE, 2);
@@ -361,14 +387,22 @@ describe('FR-049 BOT-080 표본 후보 원장 끝에서 끝(실제 Kafka·ClickH
     // 같은 토픽의 다른 레코드(심장 박동·1초 대기 집계)는 싣지 않는다(R2)
     await send(QUEUE, 0, undefined, encoder.encode(QUEUE, 'peaket.telemetry.PipelinePulse', { kind: 'PULSE', topic: QUEUE, partition: 0, producedAt: NOW }));
     await send(QUEUE, 1, EVENT_A, encoder.encode(QUEUE, 'peaket.telemetry.QueueAggregate', { eventId: EVENT_A, second: NOW, entries: 3, removed: 0, admissions: 1, soonResponses: 0, eventKey: key(0xfa0) }));
-    // 생산자 재전송 흉내: 같은 값이 다른 오프셋으로 한 번 더 온다(R6)
+    // 회차별 기대 수(R2 손셈): 판정 A 11·B 1·C 1, 대기 A 5·B 1·C 1
+    const loaded = { v: { [EVENT_A]: 11, [EVENT_B]: 1, [EVENT_C]: 1 }, q: { [EVENT_A]: 5, [EVENT_B]: 1, [EVENT_C]: 1 } };
+    const counts = async (final = true) => ({ v: await perEvent('trust.bot_sample_verdict', final), q: await perEvent('trust.bot_sample_queue', final) });
+    await until('사본 두 표 회차별 행 수', () => counts(), (c) => JSON.stringify(c) === JSON.stringify(loaded), 40_000);
+    expect(await until('원본 커밋 위치', committedAll, (c) => JSON.stringify(c) === JSON.stringify(sentAll()), 30_000)).toEqual({ [VERDICTS]: { 0: 12, 1: 2 }, [QUEUE]: { 0: 3, 1: 6 } });
+
+    // 생산자 재전송 흉내: 원본이 커밋된 뒤 같은 값이 다른 오프셋으로 한 번 더 온다(다른 묶음·다른 삽입, R6).
+    // 사본 표의 합치기를 멈춰 겹친 행이 실제로 남게 하고, 접어 읽은 값(FINAL)과 원장(⑪)이 그대로인지 본다
+    await ch.exec('SYSTEM STOP MERGES trust.bot_sample_verdict');
+    await ch.exec('SYSTEM STOP MERGES trust.bot_sample_queue');
     await sendVerdict(a1Late);
     await sendQueue(qA[0]!);
-
-    // 회차별 기대 수(R2 손셈, 재전송 뺌): 판정 A 11·B 1·C 1, 대기 A 5·B 1·C 1
-    await until('사본 두 표 회차별 행 수', async () => ({ v: await perEvent('trust.bot_sample_verdict'), q: await perEvent('trust.bot_sample_queue') }), (s) =>
-      JSON.stringify(s) === JSON.stringify({ v: { [EVENT_A]: 11, [EVENT_B]: 1, [EVENT_C]: 1 }, q: { [EVENT_A]: 5, [EVENT_B]: 1, [EVENT_C]: 1 } }),
-    );
+    expect(await until('재전송 커밋 위치', committedAll, (c) => JSON.stringify(c) === JSON.stringify(sentAll()), 30_000)).toEqual({ [VERDICTS]: { 0: 13, 1: 2 }, [QUEUE]: { 0: 3, 1: 7 } });
+    // 겹침이 실제로 생겼다(접기 전 A가 하나씩 더 많다). 접어 읽으면 원본 수 그대로다
+    expect(await counts(false)).toEqual({ v: { ...loaded.v, [EVENT_A]: 12 }, q: { ...loaded.q, [EVENT_A]: 6 } });
+    expect(await counts()).toEqual(loaded);
     expect(await verdictCopy()).toEqual(LOADED_VERDICTS_ABC.map(verdictRow).sort(order));
     expect(await queueCopy()).toEqual([...qA, qB, qC].map(queueRow).sort(order));
     // a6 판정은 판정 사본엔 있고 대기 사본엔 없다(대기 기록이 없는 판정)
@@ -380,8 +414,8 @@ describe('FR-049 BOT-080 표본 후보 원장 끝에서 끝(실제 Kafka·ClickH
     expect(await countOf(`SELECT count() AS n FROM system.columns WHERE database = 'trust' AND table LIKE 'bot_sample_%' AND name IN ('journey_id', 'device_ref')`)).toBe(0);
     // 쓰기 뒤 커밋: 그룹의 커밋 위치가 두 토픽 각 파티션에 보낸 레코드 수와 같다(판정 p0 13·p1 2, 대기 p0 3·p1 7)
     expect(sentAll()).toEqual({ [VERDICTS]: { 0: 13, 1: 2 }, [QUEUE]: { 0: 3, 1: 7 } });
-    expect(await until('그룹 커밋 위치', committedAll, (c) => JSON.stringify(c) === JSON.stringify(sentAll()))).toEqual(sentAll());
-  }, 120_000);
+    expect(await committedAll()).toEqual(sentAll());
+  }, 180_000);
 
   test('FR-049 BOT-080 ⑭ 읽지 못한 레코드(모르는 스키마 ID)는 싣지 않고 위치만 로그에 남기며 같은 파티션의 뒤 레코드는 이어 싣는다 [ASVS v5.0.0-16.3.4]', async () => {
     // 매직 바이트 0 + 고정 목록에 없는 스키마 ID + 본문. 원문에 pid 꼴 글을 넣어 로그에 복사되지 않는지 본다
@@ -392,28 +426,29 @@ describe('FR-049 BOT-080 표본 후보 원장 끝에서 끝(실제 Kafka·ClickH
     await send(QUEUE, badPartition, EVENT_A, unknown);
     await sendQueue(qA7);
 
-    await until('a7 대기 사본', () => countOf(`SELECT count() AS n FROM trust.bot_sample_queue FINAL WHERE queue_entry_id = 'a7'`), (n) => n === 1);
+    await until('a7 대기 사본', () => countOf(`SELECT count() AS n FROM trust.bot_sample_queue FINAL WHERE queue_entry_id = 'a7'`), (n) => n === 1, 40_000);
     expect((await queueCopy()).filter((r) => r.q === 'a7')).toEqual([queueRow(qA7)]);
-    const rejected = await until('stream-rejected 로그 줄', async () => kinds(w1, 'stream-rejected'), (l) => l.length > 0, 30_000);
+    const rejected = await until('stream-rejected 로그 줄', async () => kinds(w1, 'stream-rejected'), (l) => l.length > 0, 20_000);
     expect(rejected.map((l) => ({ worker: l.worker, topic: l.topic, partition: l.partition, offset: l.offset, schemaId: l.schemaId, reason: l.reason }))).toEqual([
       { worker: WORKER, topic: QUEUE, partition: badPartition, offset: String(badOffset), schemaId: UNKNOWN_SCHEMA_ID, reason: 'UNKNOWN_SCHEMA' },
     ]);
     // 읽지 못한 레코드도 위치는 지나 커밋한다: 같은 파티션은 a7까지(7 + 2 = 9)
-    expect(await until('대기 토픽 커밋 위치', () => offsetsOf(QUEUE), (o) => o[badPartition] === badOffset + 2)).toEqual({ 0: 3, 1: 9 });
-    // 로그에 값(pid 등)은 없다(R7)
+    expect(await until('대기 토픽 커밋 위치', () => offsetsOf(QUEUE), (o) => o[badPartition] === badOffset + 2, 30_000)).toEqual({ 0: 3, 1: 9 });
+    // 로그에 값(pid 등)은 없다(R7). 표준 오류(예상하지 못한 오류의 스택 등)도 본다
     expect(w1.stdout()).not.toContain('pid-e2e-');
+    expect(w1.stderr()).not.toContain('pid-e2e-');
     afterW1 = { verdict: await perEvent('trust.bot_sample_verdict'), queue: await perEvent('trust.bot_sample_queue') };
     expect(afterW1).toEqual({ verdict: { [EVENT_A]: 11, [EVENT_B]: 1, [EVENT_C]: 1 }, queue: { [EVENT_A]: 6, [EVENT_B]: 1, [EVENT_C]: 1 } });
     await kill(w1);
   }, 120_000);
 
-  // 강제로 끝낸 소비자 둘(W1·W2)의 세션 만료(45초)를 그룹이 두 번 기다리므로 한도를 240초로 둔다
+  // 강제로 끝낸 소비자 둘(W1·W2)의 세션 만료(45초)를 그룹이 두 번 기다린다. 안쪽 기다림 한도의 합(30 + 100 + 30 + 100 + 30)이 시험 한도 안에 든다
   test('FR-049 BOT-080 ⑬ 쓰기 실패 중 작업자를 강제로 끝내도 다음 작업자가 빠짐없이·겹침 없이 싣는다(적어도 한 번 전달) [ASVS v5.0.0-16.3.4]', async () => {
     const w2 = await startIngest('w2', WRONG_PASSWORD);
     for (const v of [d1, d2]) await sendVerdict(v);
     for (const q of qD) await sendQueue(q);
     // 실제로 끊긴 사례가 있었다: 쓰기 실패 경고 줄이 나오고, 그때 D 행은 0이다
-    const failures = await until('stream-insert 경고 줄', async () => kinds(w2, 'stream-insert'), (l) => l.length > 0, 110_000);
+    const failures = await until('stream-insert 경고 줄', async () => kinds(w2, 'stream-insert'), (l) => l.length > 0, 100_000);
     expect(await countOf(`SELECT count() AS n FROM trust.bot_sample_verdict WHERE event_id = '${EVENT_D}'`)).toBe(0);
     expect(await countOf(`SELECT count() AS n FROM trust.bot_sample_queue WHERE event_id = '${EVENT_D}'`)).toBe(0);
     // 실패한 묶음은 D를 보낸 파티션뿐이고, ClickHouse 쓰기 오류다
@@ -423,12 +458,13 @@ describe('FR-049 BOT-080 표본 후보 원장 끝에서 끝(실제 Kafka·ClickH
     }
     expect(failures.some((l) => /clickhouse \d{3}:/.test(String(l.err)))).toBe(true);
     expect(w2.stdout()).not.toContain('pid-e2e-');
+    expect(w2.stderr()).not.toContain('pid-e2e-');
     // 커밋 위치는 D 앞에 머문다(쓰기가 성공해야 커밋한다)
     expect(await committedAll()).toEqual({ [VERDICTS]: { 0: 13, 1: 2 }, [QUEUE]: { 0: 3, 1: 9 } });
     await kill(w2);
 
     const w3 = await startIngest('w3', WRITER_PASSWORD);
-    await until('D 판정·대기 사본', async () => ({ v: await perEvent('trust.bot_sample_verdict'), q: await perEvent('trust.bot_sample_queue') }), (s) => s.v[EVENT_D] === 2 && s.q[EVENT_D] === 2, 150_000);
+    await until('D 판정·대기 사본', async () => ({ v: await perEvent('trust.bot_sample_verdict'), q: await perEvent('trust.bot_sample_queue') }), (s) => s.v[EVENT_D] === 2 && s.q[EVENT_D] === 2, 100_000);
     expect((await verdictCopy()).filter((r) => r.e === EVENT_D)).toEqual([d1, d2].map(verdictRow).sort(order));
     expect((await queueCopy()).filter((r) => r.e === EVENT_D)).toEqual(qD.map(queueRow).sort(order));
     // 앞 회차는 늘거나 줄지 않았다
@@ -436,10 +472,17 @@ describe('FR-049 BOT-080 표본 후보 원장 끝에서 끝(실제 Kafka·ClickH
       verdict: { ...afterW1.verdict, [EVENT_D]: 2 },
       queue: { ...afterW1.queue, [EVENT_D]: 2 },
     });
-    expect(await until('그룹 커밋 위치(D 뒤)', committedAll, (c) => JSON.stringify(c) === JSON.stringify(sentAll()))).toEqual({ [VERDICTS]: { 0: 15, 1: 2 }, [QUEUE]: { 0: 3, 1: 11 } });
+    // 접기 전에도 D는 판정 2·대기 2다: W2의 실패한 시도가 남긴 행도, W3이 겹쳐 쓴 행도 없다(⑩부터 합치기는 멈춰 있다)
+    expect((await perEvent('trust.bot_sample_verdict', false))[EVENT_D]).toBe(2);
+    expect((await perEvent('trust.bot_sample_queue', false))[EVENT_D]).toBe(2);
+    expect(await until('그룹 커밋 위치(D 뒤)', committedAll, (c) => JSON.stringify(c) === JSON.stringify(sentAll()), 30_000)).toEqual({
+      [VERDICTS]: { 0: 15, 1: 2 },
+      [QUEUE]: { 0: 3, 1: 11 },
+    });
     expect(w3.stdout()).not.toContain('pid-e2e-');
+    expect(w3.stderr()).not.toContain('pid-e2e-');
     await kill(w3);
-  }, 240_000);
+  }, 300_000);
 
   /** ⑪이 만든 배치·표본(⑫가 견준다) */
   let firstRun: { lines: Record<string, unknown>[]; batches: unknown[]; samples: unknown[]; ledger: unknown[] };
@@ -560,10 +603,40 @@ describe('FR-049 BOT-080 표본 후보 원장 끝에서 끝(실제 Kafka·ClickH
         s(EVENT_D, 'PASSED_SAMPLE', d2, 'PASSED', 'ALLOW', qD[1]!),
       ].sort(bySample),
     );
+    // R8(ADR-0406 결정 6): 원장 후보는 an_ops_reader로 읽고, 원장은 bot_sample_writer로 만든다(이름만이 아니라 실제 질의 사용자)
+    await ch.exec('SYSTEM FLUSH LOGS');
+    const ledgerLog = (where: string) =>
+      rowsOf<Record<string, unknown>>(
+        `SELECT DISTINCT user, query_kind AS kind FROM system.query_log
+         WHERE type = 'QueryFinish' AND has(tables, 'trust.bot_sample_review') AND user != '${ch.user}'${where} ORDER BY user, kind`,
+      );
+    expect(await ledgerLog('')).toEqual([
+      { user: 'an_ops_reader', kind: 'Select' },
+      { user: 'bot_sample_writer', kind: 'Insert' },
+      { user: 'bot_sample_writer', kind: 'Select' },
+    ]);
+    // 후보 칸(session_ref)을 읽는 질의는 읽기 사용자뿐이다(쓰기 사용자의 Select는 원장 행 수 세기뿐)
+    expect(await ledgerLog(` AND query_kind = 'Select' AND positionCaseInsensitive(query, 'session_ref') > 0`)).toEqual([{ user: 'an_ops_reader', kind: 'Select' }]);
     firstRun = { lines: run.lines, batches: b, samples: await samples(), ledger };
   }, 120_000);
 
   test('FR-049 BOT-080 ⑫ 배정 작업을 다시 돌려도 원장·배치·표본이 늘지 않는다', async () => {
+    // 원장은 회차마다 한 번 만든다(ADR-0406 결정 2): 원장을 만든 뒤 A에 늦게 온 후보(대기 기록이 있는 실시간 통과 판정)가 사본에 들어와도
+    // 다시 만들지 않는다(계획 §11 '원장 한 번 만들기의 시차'). 작업자 대신 쓰기 사용자로 사본에 바로 넣는다
+    const late = applied(EVENT_A, 'a8', 0xa80, OPEN_A + 30 * MIN);
+    const lateEntry = entry(EVENT_A, 'a8', OPEN_A + 31 * MIN, 0xea8);
+    const iso = (ms: number) => new Date(ms).toISOString();
+    await asWriter(
+      "INSERT INTO trust.bot_sample_verdict SETTINGS date_time_input_format = 'best_effort' FORMAT JSONEachRow",
+      JSON.stringify({ event_id: late.eventId, event_key: late.eventKey, queue_entry_id: 'a8', pid: '', category: 'PASS', source: 'REALTIME', shadow: 0, paired_event_key: '', occurred_at: iso(late.occurredAt) }),
+    );
+    await asWriter(
+      "INSERT INTO trust.bot_sample_queue SETTINGS date_time_input_format = 'best_effort' FORMAT JSONEachRow",
+      JSON.stringify({ event_id: lateEntry.eventId, queue_entry_id: 'a8', pid: lateEntry.pid, entered_at: iso(lateEntry.enteredAt), event_key: lateEntry.eventKey }),
+    );
+    expect((await verdictCopy()).filter((r) => r.q === 'a8')).toEqual([verdictRow(late)]);
+    expect((await queueCopy()).filter((r) => r.q === 'a8')).toEqual([queueRow(lateEntry)]);
+
     const run = await runAssign();
     expect(run.code, run.stderr.slice(-2000)).toBe(0);
     const again = (l: Record<string, unknown>) => ({
@@ -575,5 +648,6 @@ describe('FR-049 BOT-080 표본 후보 원장 끝에서 끝(실제 Kafka·ClickH
     expect(await ledgerRows()).toEqual(firstRun.ledger);
     expect(await batches()).toEqual(firstRun.batches);
     expect(await samples()).toEqual(firstRun.samples);
+    expect(await countOf(`SELECT count() AS n FROM trust.bot_sample_review WHERE verdict_event_key = '${late.eventKey}'`)).toBe(0);
   }, 120_000);
 });
