@@ -299,9 +299,14 @@ GRANT SELECT, INSERT, UPDATE ON decision_record TO ops_app;  -- DELETE 없음
 - 새 안티패턴 없음(고정 대기·타입 탈출·공허한 단언·업무 로직 가짜 없음). 앞 리뷰의 관찰 O-1~O-5는 그대로 둔다(O-1은 감독·소유자 결정 거리).
 - **시험 고정**: `fc73072c4` + `685bc7577`의 시험을 고정한다. 구현 담당은 시험 파일을 바꾸지 못하고, 시험이 정본과 어긋나 보이면 '시험 이의' 절에 적고 멈춘다.
 
+### 시험 이의 TO-1 반영 확인
+
+- `d82915a4a`(`payout-approval-migration.int.test.ts`의 `partialDir()`이 0061 이상 번호의 `.sql`을 모두 빼고, 0061이 남으면 던짐)를 확인했다. 각 시험은 0061만 다시 넣고 `applied`가 정확히 `[0061]`인지, M12의 실패 파일이 0061인지 그대로 본다. 따라서 뜻(0060까지 적용 → 옛 행 → 0061 확인)과 단언 세기가 같다. 단언 줄은 바뀌지 않았고 `tsc --noEmit` 오류 0, 시험 담당 보고 Docker 3/3 통과. **시험을 다시 고정한다.**
+
 ## 시험 이의
 
 - **TO-1(이 묶음 밖 고정 시험, 감독 결정 필요)**: `services/ops-svc/test-int/payout-approval-migration.int.test.ts`(F-06-3-s2b, `S2B-M10`~`M12`)는 마이그레이션 폴더 사본에서 `0061_payout_approval_shared.sql`만 빼고 '0060까지' 올린다고 본다. 이 묶음이 계획 §3.5대로 `0062_decision_record.sql`을 더하자 사본에 0062가 남아 0060 뒤 0062가 먼저 적용되고, 0061을 올릴 때 공용 실행기가 `MigrationError: 적용 순서가 파일 순서와 다르다: 0062_decision_record.sql`로 멈춘다(M10·M11 실패, M12는 `OUT_OF_ORDER` ≠ `STATEMENT_FAILED`). 단독 실행에서 3/3 실패로 다시 났고, develop(0062 없음)에서는 통과한다. 시험이 '0061이 가장 마지막 파일'이라는 지금 트리 사실에 묶인 것이라 구현으로 고칠 수 없다(0061을 고치면 적용된 파일 체크섬이 깨지고, decision_record는 새 파일이어야 한다). 고침 제안(시험 담당 몫): `partialDir()`이 0061만이 아니라 0061 **이후 번호의 파일도 모두** 빼게 한다. 이 시험만 남기고 나머지를 끝냈다. 합치기 전에 고쳐야 CI(ci-node 통합)가 초록이다.
+  - **처리·확인(리뷰, 2026-12-08)**: 시험 담당 `d82915a4a`가 `partialDir()`이 파일 이름 앞 네 자리 번호로 0061 이상 `.sql`을 모두 빼게 하고, 사본에 0061이 남으면 던지게 했다. 각 시험은 그 뒤 0061만 다시 넣어 올리고 `applied`가 정확히 `[0061]`인지, 사전 점검 실패 파일이 0061인지 그대로 보므로 뜻(0060까지 적용 → 옛 행 → 0061 확인)과 단언 세기가 같다. 바뀐 것은 이 파일 하나이고 단언은 손대지 않았으며 `tsc --noEmit` 오류 0. 시험 담당 보고 Docker 3/3 통과(리뷰는 다시 돌리지 않음). 시험을 다시 고정한다.
 
 ## 시험 결과
 
@@ -325,3 +330,4 @@ GRANT SELECT, INSERT, UPDATE ON decision_record TO ops_app;  -- DELETE 없음
 | test | claude-obs-f0421close-test | claude-opus-5-5 | 2026-12-08T14:45+09:00 | 2026-12-08T14:56+09:00 |
 | review | claude-obs-f0421close-review | claude-opus-5-5 | 2026-12-08T14:54+09:00 | 2026-12-08T14:55+09:00 |
 | impl | claude-obs-f0421close-impl | claude-opus-5-5 | 2026-12-08T14:56+09:00 | 2026-12-08T16:20+09:00 |
+| review | claude-obs-f0421close-review | claude-opus-5-5 | 2026-12-08T16:18+09:00 | 2026-12-08T16:19+09:00 |
