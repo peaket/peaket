@@ -1021,6 +1021,7 @@
 | R-972 | F-04-21의 결정 기록 CRUD·ETag, 리포트 실제 원천·저장소·주기 생성, 재평가 상한 경보, 세 서비스 끝에서 끝까지 통합이 없었다 | services/ops-svc/src/modules/decisions/, services/ops-svc/src/modules/reports/, services/ops-svc/migrations/0062_decision_record.sql, deploy/platform/observability/alerts/reassess.yaml, docs/api/openapi.yaml, docs/review/plans/F-04-21-close.md, docs/BUILD_ORDER.md(F-04-21 행·OPS-250), docs/release/v1-scope.md(F-04-21 상태), docs/PROGRESS.md | B등급 시험 먼저: 시험 리뷰 FR-1~6·시험 이의 TO-1 반영 뒤 구현, 다시 쌓은 트리에서 ops 통합 423/423·단위·promtool·gen:check·roles-check 통과, T4 몫과 O-1은 행 비고로 남김 | 통과 |
 | R-973 | 야간 DAST가 2026-11-20 뒤 한 번도 통과하지 못해 BOT-161 T2(무료 ZAP High 0)를 판정할 수 없었다 | .github/workflows/dast-nightly.yml, tools/ci/scan-tools.mjs | 결과 폴더·미끼를 고친 develop에서 수동 실행해 세 대상 High 0을 확인하고 BOT-161을 체크한다 | 통과 |
 | R-974 | F-09-2-t2가 역할 SQL을 매 실행 넣게 하면서 pgstattuple 확장 설치를 필수로 둬 슈퍼유저 아닌 소유자 마이그레이션이 멈췄고, 역할을 만들지 않는다는 낡은 시험이 깨져 develop CI가 빨강이 됐다 | services/*/db/roles.sql, packages/platform/src/migrations.ts, services/payment-svc/test-int/payment-grpc.int.test.ts, docs/devops.md §7.2 | 확장 설치·EXECUTE만 권한 없으면 알림 남기고 건너뛰고, 낡은 시험을 정본에 맞추며 비슈퍼유저 소유자 시험을 더함 | 통과 |
+| R-975 | 느린 CI 실행기에서 시간에 기대는 시험 셋(재평가 조립 import·명단 8MiB 본문·칸막이 자리 잡기)이 시간 초과로 흔들려 develop CI node 잡이 네 번 빨강이었다 | services/queue-svc/test/reassess-grpc.test.ts, services/core-svc/test/sale-eligibility.http.test.ts, packages/platform/test/bulkhead-auth.test.ts | 모듈 첫 평가를 준비 함수(120초)로 옮기고, 8MiB 시험에 30초를 주며, 자리 잡기·놓기를 5초 기한 조건 대기로 바꾸고 holder 경합은 같은 기한 안에서 다시 열어 풀되 판정 단언은 그대로 둔다 | 통과 |
 
 ## 4. 숫자 일치표
 
