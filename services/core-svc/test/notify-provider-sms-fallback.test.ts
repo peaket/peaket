@@ -293,12 +293,13 @@ describe('F-06-9 N-T29 ⑥ 결과 보고로 확정되는 문자 대체', () => {
     const apiKey = 'NCSPAIRTEST01';
     const apiSecret = randomBytes(24).toString('hex');
     const webhookSecret = randomBytes(32).toString('base64url');
+    const webhookKeyHex = createHash('sha1').update(webhookSecret, 'utf8').digest('hex');
     let inject: ((url: string, init: SimPostInit) => Promise<{ status: number; text(): Promise<string> }>) | undefined;
     // 흉내의 결과 보고를 무대의 core-svc Service 대신 같은 프로세스의 공개 웹훅 입구로 잇는다(경로는 흉내 설정의 보고 주소에서 가져온다)
     const running = await startSolapiSim({
       apiKey,
       apiSecret,
-      webhookSecret,
+      webhookKeyHex,
       reportUrl: 'http://core-svc.core.svc.cluster.local:8080/v1/notify-webhooks/solapi',
       mode: 'fallback-sms',
       reportDelayMs: 0,
@@ -317,7 +318,7 @@ describe('F-06-9 N-T29 ⑥ 결과 보고로 확정되는 문자 대체', () => {
         PEAKET_SOLAPI_API_SECRET: apiSecret,
         PEAKET_SOLAPI_SENDER_NUMBER: '0215440000',
         PEAKET_NOTIFY_SMS_RATE_PER_SEC: '5',
-        PEAKET_NOTIFY_SMS_WEBHOOK_SECRET: createHash('sha1').update(webhookSecret, 'utf8').digest('hex'),
+        PEAKET_NOTIFY_SMS_WEBHOOK_SECRET: webhookKeyHex,
         PEAKET_SOLAPI_ALIMTALK_PF_ID: 'KA01PFPAIRTEST',
         PEAKET_NOTIFY_ALIMTALK_TEMPLATES: 'BOOKING_CONFIRMED:ko:v1=SIMTPL1',
         PEAKET_SOLAPI_TEMPLATE_IDS: 'BOOKING_CONFIRMED:ko:v1=SIMTPL1',
@@ -368,7 +369,7 @@ interface SolapiSimModule {
   startSolapiSim(o: {
     apiKey: string;
     apiSecret: string;
-    webhookSecret: string;
+    webhookKeyHex: string;
     reportUrl: string;
     mode?: 'alimtalk-ok' | 'fallback-sms' | 'reject';
     reportDelayMs?: number;
