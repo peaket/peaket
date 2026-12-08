@@ -265,7 +265,46 @@ node tools/ci/roles-check.mjs --base bb2cfca1d --head HEAD
 
 ### 시험 리뷰
 
-- **상태**: 아직. 시험 담당이 §6 시험을 쓰고 '실패 확인' 마지막 칸을 채운 뒤, 시험·구현을 맡지 않은 새 세션이 시험 diff·이 계획·정본(§3 표의 자리)·장부(J-T43)만 받아 본다. 판정과 지적(RV-NN)은 이 절 아래 `####` 제목으로 적는다.
+- **상태**: 1차 끝(2026-12-08, `claude-lanecs-f079-test-review`). 받은 것: `git diff c284432bf 803665510 -- services`(새 시험 4파일), 이 계획 §1~§6·'실패 확인', 정본(settlement §6·§8 '판매자 정보 변경 결정' 행·§11·§12·§13 J-T43·§15, data.md `seller_profile_change`·§5 행, guidelines §8.1 core → ops 감사 받기 행, ASVS settlement 16.1.1·16.3.3), ADR-0370 결정 5 선례(payment `ops-intake-http.ts`의 분류), 장부. 시험 담당 요약은 받지 않았다.
+
+#### 판정
+
+- **판정: 시험 고칠 것(지적 3: 중간 1·낮음 2). 시험 고정 아님.** 높음·보안 지적은 없다. 판정 기준 ①~⑦의 핵심 단언과 A등급 실패 상황(거절 2·3번 경계 양쪽, 일시 실패와 거절 가르기, 바로 보내기·재전송 겹침, ops 실패·거절에도 같은 200, 본문·로그의 사유 원문·7항목 값 0건)은 실패할 수 있는 단언으로 덮였다. 남은 것은 정본이 경보를 거는 지표 하나가 시험에 없고(RV-01), 정본 값 2초와 '되돌리지 않는다'가 구별되지 않는 것(RV-02·RV-03)이다. 시험 담당이 고친 뒤(`Role: review-fix`·`Fix-By: test`·`Finding: RV-NN`) 이 절에서 다시 보고 고정한다.
+- **장부**: `node tools/ci/ledger.mjs --scope "J-T43"` → 항목 7, 자동 시험 7, 빈칸·ID만 0, 등급 A 7.
+- **기준 트리에서 직접 돌린 것(2026-12-08, `803665510` 작업 폴더, 측정 창 중이라 단일 파일 vitest만 하나씩)**: ops `test/audit-intake-seller-change.test.ts` **3/3 실패**, 셋 다 바른 본문의 `400`(종류 모름)이 첫 202 단언·1개 칸 202 단언·끝 대조 202 단언에서 걸림(계획 '실패 확인'과 같다). core `test/seller-change-audit.test.ts` **파일째 실패**(`Cannot find module '../src/modules/catalog/domain/seller-change-audit.js'`). core `test/seller-change-audit.http.test.ts` **파일째 실패**(`Cannot find module '../src/modules/catalog/adapters/http-seller-change-audit.js'`). 셋 다 의도한 까닭이다. 통합 시험 `test-int/f079-seller-change-audit.int.test.ts`는 측정 창(`D:/ticketpass-locks/pause`)으로 Docker를 쓰지 않아 **읽기로만** 봤다: 심는 SQL의 칸 이름(`promoter`·`promoter_contract`·`seller_profile_change`)이 0066·0068·`schema.ts`와 맞고, `core_ops`는 0066의 `seller_profile_change_ops`(FOR ALL) 정책과 `SELECT, INSERT, UPDATE` 권한이 있으며, 파트너 응답 키 `pendingSellerChange.requestId`는 openapi `SellerProfile`·`sellerChangeSummary`와 맞다. 구현 뒤 실패해도 시험 쪽 까닭이 될 자리는 찾지 못했다.
+
+#### 판정 기준 대조(J-T43)
+
+| 세부 | 덮는 시험(단언) | 판정 |
+| --- | --- | --- |
+| ① | http ① 셋: commander 승인 뒤 감사 칸 `{null,0,null}`·미전송 목록 원소 전체 `toEqual`(사유 trim 포함), 같은 결정 재요청 200·다른 결정 409·`cs_agent`·`cs_lead`·`viewer` 403·없는 요청 404 둘 뒤 싱크 본문 수 1 그대로·미전송 `[reqA]` 그대로, 결정 시각·ID 차례와 검토 중 제외·limit | 덮임 |
+| ② | 도메인: 본문 전체 `toEqual`, JSON 키 정확히 다섯·여섯, 요청 칸 차례, `identityReviewRequired` 다섯 경우, 사유 trim·1자·500자 해시(실행 중 계산), 반려도 칸 이름, 저장 값 이상 422. http ②: 승인 본문 전체 `toEqual`·보낸 시각 채움·반려 본문·새는 값 0건. 어댑터: 경로·토큰 머리·`content-type`·본문 다섯 칸, `duplicate:true`도 끝 | 덮임 |
+| ③ | http ③(연결 거부·시간 초과 대역): 같은 200 본문(ID만 뺀 전체 비교)·`decidedAt`·`seller`, 거절 수 0, 미룬 차례 `deferred:1`, 다음 차례 `sent:1`·같은 본문 3개 바이트 같음·일어난 시각 = 결정 시각. 어댑터: 401·403·429·500·503·연결 거부·응답 없음·미설정이 거절 아닌 오류 | 덮임(RV-02·RV-03 보강) |
+| ④ | 도메인 0→1·1→2 false, 2→3 true. http ④(`NOT_ACCEPTED`·`HTTP_400`·`HTTP_422` 각각): 결정 200, 거절 1·2 뒤 영구 실패 없음·미전송 남음, 3번째에 영구 실패 시각 = 그 차례 시각·목록에서 빠짐, 네 번째 차례 싱크 호출 0·`{0,0,0,0}`, 로그 칸·새는 값 0건, 지표 3·1. 어댑터: 202 `accepted:false`·400·422 → 각 거절 값 | 덮임 |
+| ⑤ | ops: 승인·반려 202·seq·`duplicate`, 체인 payload 전체 `toEqual`(행위자 SYSTEM), 1개·7개 받음, 거절 24경우 각 400(목록 밖 칸 여덟, 결정 둘, 칸 이름 넷, 해시 넷, ID 둘, 형 하나, 빠진 칸 셋)·토큰 없음 403·체인 0행, 끝 대조 202 | 덮임 |
+| ⑥ | http ⑥: `gate`로 `sendOne`·`tick`을 ops 앞에 세우고 하나를 푼 뒤 시계를 옮겨 나머지를 풂 → 보낸 시각 처음 값·본문 바이트 같음, 저장소 포트 직접 두 번째 표시도 처음 값. 통합 ⑥: 차례로 두 번·두 연결 겹쳐 쓰기 | 덮임 |
+| ⑦ | 통합 ⑦: 칸 셋 형·NULL·기본값, CHECK `23514`, 부분 인덱스 정의, `core_ops` 저장소로 목록(검토 중 제외·시각·ID 차례)·원소 전체·보낸 시각·거절 1·2·3과 영구 실패, 파트너 응답에 `audit` 0건(검토 중 요청이 실린 것 먼저 확인) | 덮임(미실행, 읽기) |
+
+- **틀린 구현 후보 열(§6)**: ① 503 반환 → http ③·④의 200 단언 ② 결정 트랜잭션 안 보내기로 결정이 막힘 → ③의 같은 200(메모리 저장소라 트랜잭션 경계 자체는 구현 리뷰 관점) ③ `already`에도 보냄 → ① 본문 수 1 ④ 거절을 일시 실패로 → ④ 거절 수·영구 실패 ⑤ 일시 실패를 거절로 → ③ 거절 수 0·`deferred` ⑥ 사유 원문·7항목 값 → ②·④ 새는 값 0건, ops ⑤ ⑦ 조건 없는 덮어쓰기 → ⑥ 단위·통합 ⑧ 검토 중 행까지 → ① 차례 시험·통합 ⑦ ⑨ 반려에 빈 `fields` → 도메인·http ② 반려 칸 이름 ⑩ `.strict()` 빠짐 → ops ⑤ 목록 밖 칸 여덟. 열 모두 잡힌다.
+- **모킹 경계**: 가짜는 ops-svc(다른 서비스) 받기 포트 `SellerChangeAuditSink`의 대역 하나뿐이고 `implements`로 형을 맞췄다. 대역의 세 결과가 진짜 어댑터의 세 결과와 같은지는 같은 파일의 어댑터 묶음이 로컬 `node:http` 서버로 본다(`// real-time:` 표기). 결정 규칙·저장소·`SellerChangeAudits`는 진짜를 쓴다. 문제 없음.
+- **고정 대기**: 없다. ⑥의 `setImmediate` 한 차례는 다른 쪽을 ops 앞까지 오게 하는 양보이고, 오지 않아도 단언이 맞게 짜였다(겹침을 막는 구현도 통과). 시간은 가짜 시계로 옮긴다. 어댑터 시간 초과 시험만 실제 2초를 기다리며 `// real-time:` 표기가 있다.
+- **시험이 고른 이름('실패 확인'의 인터페이스 빈칸)**: `sellerChangeAuditSink` 등록 칸(같은 자리의 `opsApprovals`·`payoutRegistration` 선례), Nest 공급자 `SellerChangeAudits`, 메모리 행 `auditSentAt`·`auditRefusedCount`·`auditFailedAt`(data.md 칸의 camelCase), 어댑터 생성자 둘, 로그 칸 `target`·`eventKey`·`refusal`·`count`(payment 선례), `tick` 답 네 칸과 영구 실패 뒤 0, 지표의 API 관리 포트 노출. 모두 계획 §5의 공개 인터페이스를 넓히는 이름이고 정본과 어긋나지 않으며 구현을 다른 설계로 몰지 않는다. 403을 일시 실패로 본 것은 정본(guidelines §8.1은 401만 적음)에 없는 값이지만 payment `OpsIntakeHttp`(400·422 밖의 비 2xx는 일시 실패) 선례와 같고, ops 받기가 토큰 틀림에 403을 주므로(ops ⑤ 시험) 설정 고침으로 풀리는 일시 실패가 맞다. 문제 없음.
+- **타입·조립상 막는 결함**: 찾지 못했다. 시험이 쓰는 기존 이름(`MemoryCatalogRepository.sellerChanges`·`PROMOTER_STORE`·`DrizzlePromoterStore(db, clock)`·`decideSellerChange` 입력·`SellerProfileProblem.type/status`·`FakeIdentity.ops`·`logSinkUnit`·`svc.management`)은 기준 트리에 그대로 있다. 메모리 행 형에 감사 칸이 아직 없는 것은 구현이 더할 몫이고 시험은 `?? null`·`?? 0`으로 읽는다.
+
+#### 지적
+
+| RV-NN | 위치 | 문제 | 기대 | 고칠 곳 |
+| --- | --- | --- | --- | --- |
+| RV-01 (중간) | `services/core-svc/test/seller-change-audit.http.test.ts` J-T43 ③ | 정본 지표 셋 가운데 `seller_change_audit_unsent_oldest_seconds`가 어느 시험에도 없다. settlement §11은 이 값으로 '미전송 1시간 넘음 SEV3' 경보를 걸고 §15 운영 확인은 "J-T43으로 ops 503·거절을 주입해 미전송·영구 실패와 지표를 보고"라 적는다. 이 지표를 아예 만들지 않거나 0만 내는 구현이 모든 시험을 통과한다(지표 이름은 계획 §5에도 있다) | ③ 시험에서 일시 실패 뒤 시계를 30분 옮긴 미룬 차례 다음에 `metric('seller_change_audit_unsent_oldest_seconds')`가 `RETRY_EVERY_MS / 1000`(가장 오래된 미전송 결정의 나이)이고, 같은 본문으로 보내 채운 차례 뒤에는 0인 단언. 두 시점의 값은 긁을 때 계산하는 구현과 차례마다 갱신하는 구현에 같게 나온다 | 시험 담당(`Fix-By: test`) |
+| RV-02 (낮음) | 같은 파일 'HTTP 어댑터' 묶음 `J-T43 ③ 2초 [가정] 안에 답하지 않으면 …` | 정본 상한(guidelines §8.1·settlement §12 "2초 [가정]")과 다른 상한을 가르지 못한다. 시험 한도가 10초라 상한 3초(payment `OPS_TIMEOUT_MS` 선례를 그대로 옮긴 경우)나 9초 어댑터도 통과하고, 그만큼 운영자의 결정 응답이 늦어진다(바로 보내기는 응답 전에 끝난다) | 응답 없는 ops에 대해 어댑터가 정본 2초 무렵에 끝나는지 가르는 단언. 예: 이미 있는 `// real-time:` 표기 아래 걸린 시간이 1.5초 이상·2.9초 미만(3초 선례와 갈림). 다른 방법(주입한 `fetch`가 받은 `AbortSignal`·span 속성 `peaket.timeout_ms` 등)으로 2초를 직접 보여도 된다 | 시험 담당(`Fix-By: test`) |
+| RV-03 (낮음) | 같은 파일 J-T43 ③·④ | 계획 §6 A등급 '되돌림'("감사 보내기가 실패해도 결정과 7항목 반영은 되돌리지 않는다")과 settlement §12 "되돌리지 않고"를 응답 본문으로만 본다. 응답의 `seller`는 저장소가 결정 때 돌려준 값이라, 보내기 실패·거절 뒤 7항목을 되돌리거나 상태를 IN_REVIEW로 되돌리는 구현도 ③·④를 통과할 수 있다(③의 미전송 목록 단언은 상태만 보고 7항목 값은 보지 않으며, ④는 상태·값 모두 다시 읽지 않는다) | ③(일시 실패)과 ④(3번째 거절로 영구 실패 뒤)에서 결정을 다시 읽어 7항목이 새 값이고 요청 상태가 APPLIED인 단언. 예: `repo.promoters.get(id)`의 새 값과 `repo.sellerChanges` 행 `status`, 또는 관제 파트너 상세 `GET`의 `seller` | 시험 담당(`Fix-By: test`) |
+
+#### 확인했으나 지적하지 않은 것
+
+- ops ⑤에 같은 칸 이름이 겹친 `fields`(예 `['phone','phone']`, 7개 이하) 400 경우가 없다. 계획 §4.2는 '겹침 없음'을 적었지만 정본 J-T43 ⑤ 목록에는 없고, core는 요청 단계에서 겹침을 받지 않는다(SellerChangeRequest). 고치면 좋으나 지적으로 두지 않는다.
+- ④에서 거절 차례의 `tick` 답(`refused`·`failed` 수)은 보지 않는다. 정본에 없는 값이고 상태·로그·지표로 결과를 이미 본다.
+- 도메인 '모르는 칸 이름' 422는 모르는 칸만 든 경우다. 아는 칸과 섞인 저장 값은 정본이 정하지 않았고 저장 값은 core가 검사해 쓴 것이다.
+- 통합 ⑦의 인덱스 단언 `USING btree (decided_at)`은 계획 §4.3이 정한 모양을 그대로 묶는다(결정 시각·ID 차례 읽기는 인덱스 없이도 맞다).
 
 ### 구현 리뷰
 
@@ -278,6 +317,7 @@ node tools/ci/roles-check.mjs --base bb2cfca1d --head HEAD
 | --- | --- | --- | --- | --- |
 | plan | claude-lanecs-f079-plan | claude-opus-5-5 | 2026-12-08T08:40+09:00 | 2026-12-08T09:10+09:00 |
 | test | claude-lanecs-f079-test | claude-opus-5-5 | 2026-12-08T09:13+09:00 | 2026-12-08T10:05+09:00 |
+| review(시험 리뷰) | claude-lanecs-f079-test-review | claude-opus-5-5 | 2026-12-08T10:06+09:00 | 2026-12-08T10:40+09:00 |
 
 ## 열린 질문·막는 것
 
