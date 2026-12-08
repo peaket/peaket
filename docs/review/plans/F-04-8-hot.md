@@ -200,13 +200,27 @@
 
 ### 시험 리뷰
 
+- 리뷰 담당: `claude-lane-measure-f048hot-test-review`(2026-12-08). 대상: 시험 커밋 `0a8c5f42c`의 `loadtest/test/f048-hot.test.mjs`를 이 계획 §2~§4와 정본(`docs/streaming.md` §10 ST-T17 줄·§7 '인기 회차 쏠림', `docs/review/plans/F-04-8.md` §6 S4·§7)에 대조했다.
+- **결론: 높음 0·중간 2·낮음 4. 시험을 고정하지 않는다.** 중간 둘(F048HOT-TR-01·02)을 시험 담당이 고친 뒤 다시 리뷰한다.
+- 직접 돌린 결과(2026-12-08 09:05, 저장소 뿌리, 트리 `0a8c5f42c`): `node --test loadtest/test/f048-hot.test.mjs` → 시험 8, 통과 0, 실패 8. 까닭은 '실패 확인' 결과 줄과 같다(① `plan.split` 없음, ② `hotSlotOf` 없음, ③ hotSplit을 줘도 seat 0번째가 핫 ID, ④ `countSent` 없음, ⑤ `hotConditionOf` 없음, ⑥ `rtByEvent` 없음, ⑦ `offsetAgeMs` 없음, ⑧ `hot`이 건수 칸 `[4999, 300]`). 문법·모듈 연결 오류는 없다. `node --test loadtest/test/analytics.test.mjs` → 7/7 통과. ⑧의 첫 단언 뒤 줄들은 기준 트리에서 따로 돌려 봤다: `mode: 'hot'`·`hot` 없음 → 지금 `pass`(고칠 규칙), 표본 5개 한도 미만 → `pass`, 다섯째가 한도 → `fail`, 표본 둘 → `invalid`, `mode: 'run'` → `pass`, `ms(1234)` → `1.23s`. 시험의 기대가 구현으로 맞출 수 있는 값이다.
+- 확인한 것: 시험 이름 여덟 개가 §4와 글자까지 같고 §4 ①~⑧의 단언이 빠짐없이 있다. 기대 값은 시험 안에서 정본 도착률(3,000·1,500/초, 배경 1/10, 30분)과 §2.1·§2.2·§2.7의 식(`refSlot`·`refByPartition`, 보간 1,499·1,598·499ms를 손으로 다시 계산해 맞음)으로 따로 만들고, 구현 상수는 판정 한도 `HOT_LAG_LIMIT_MS`만 가져온다. 빈 결과는 `deepEqual`·길이·키 목록(0건 파티션 키 포함)으로 막히고, 밀림은 `hotLagMs`만 표본으로 들어가며 건수 칸 `hotLag`는 빠진다(⑧). 고정 대기·실제 포트·자식 프로세스·내부 로직 가짜·skip·`.only`가 없다.
+
+| 번호 | 정도 | 지적 | 고칠 길(제안) |
+| --- | --- | --- | --- |
+| F048HOT-TR-01 | 중간 | `verifyRun`의 연결을 글자로만 본다. ⑤는 `verifyRun` 본문에 `hotConditionOf(` 호출이 **있는지**만 보므로, 부르고 결과를 버리거나 `report.hotCondition`에만 싣고 무효 까닭에 넣지 않는 구현도 여덟 개를 모두 통과한다. 그러면 2026-12-08 결함 2(하네스가 조건 어긋남을 못 봄, §1)가 그대로 남는다. §2.5 "무효 까닭 앞에 '인기 회차 조건 불일치'", §3.4 `report.hot.recordsP95`도 행동으로 보지 않는다. 판정 함수는 맞는데 부르는 쪽이 쓰지 않는 길이다. | `verifyRun`은 `ch`·`admin`을 주입받으므로 외부 경계 대역(`ch.rows` → 빈 배열, `admin.fetchOffsets` → 빈 배열)으로 핫 모드를 부른다. ⑤의 2026-12-08 꼴 `start`·`end`와 `plan`·`eventIds`를 주고 `report.hotCondition.valid === false`, `report.verdict === 'invalid'`, `reasons`에 '인기 회차 조건 불일치'가 있는지 단언한다(대역 때문에 다른 무효 까닭도 붙으니 그 문구로 가른다). 같은 호출에서 `samples` 0개면 `report.hot`이 `null`이 아니고 표본 부족 까닭이 있는지, `hotLagRecords`가 있는 샘플이면 `report.hot.recordsP95`가 맞는지도 본다. |
+| F048HOT-TR-02 | 중간 | 계획·회차 ID가 없거나 모자랄 때의 무효(§2.5 마지막 문단, '빈 값은 맞음이 아니다')를 보지 않는다. (가) `hotConditionOf`에 `eventIds.background`가 빈 배열이거나 10개면, 배경 ID를 `eventIds` 쪽으로 도는 구현은 배경 회차 대조를 건너뛰고 `valid: true`를 낼 수 있다. (나) ⑤ 정적 확인은 `run.mjs`의 `verifyRun` 호출 둘만 보고 `verify.mjs` `main`(verify 명령, §3.4)은 보지 않는다. 지금 그 `main`은 `mode: run.mode`를 넘기는데 `run.json`에는 최상위 `mode`가 없고 `config.mode`만 있어(`run.mjs` 149줄), 이 길로 다시 집계하면 핫 조건 확인과 핫 판정이 통째로 빠진다. `verifyRun`이 `plan` 없는 핫 실행을 무효로 하는지도 시험이 없다. | (가) ⑤에 `eventIds.background`가 `[]`·10개, `eventIds.hot`이 없음 → 각각 `valid: false`를 더한다. (나) TR-01의 대역 호출로 `mode: 'hot'`인데 `plan`이 없으면 `invalid`이고 까닭이 있는지 본다. `verify.mjs` `main`의 `verifyRun` 호출도 `run.mjs`처럼 `plan`·`eventIds`가 있는지, `mode`를 `config`에서 읽는지(예 `config?.mode`) 정적 확인에 넣는다. |
+| F048HOT-TR-03 | 낮음 | ②의 '정수 넘침 없이'는 실제로 넘치는 값을 쓰지 않는다. 큰 계획 끝 번호의 곱 `(T − 1) × H`는 약 6.1×10^13으로 안전 범위 안이라, §2.2의 'BigInt로 계산하거나 오류'(조용한 반올림 금지)를 어긴 구현도 통과한다. | `{ total: 200_000_000, hot: 100_000_000, perBackground: … }`처럼 곱이 2^53을 넘는 몫에서, 끝 번호 근처 결과가 `BigInt`로 따로 계산한 기대와 같거나 `RangeError`인지(둘 중 하나) 단언한다. |
+| F048HOT-TR-04 | 낮음 | ④의 `countSent`는 좌석·주문만 센다. `sendBatch`에서 옮겨 오는 `results.hold`·`results.verdict`·`sums.paymentAmount` 셈(§2.4)을 빠뜨린 구현도 통과한다. 노멀 실행에서 정확성 실패로 드러나므로 조용한 통과는 아니다. | `hold`(`resultKind: 'hold'`, `result: 'HELD'`)·`verdict`·`payment` 한 건씩을 더 세어 `results`·`sums.paymentAmount`를 정확히 단언한다. |
+| F048HOT-TR-05 | 낮음 | 정적 확인이 코드 모양에 묶여 있다. `eventId: value.eventId`는 파일에 한 번이면 되므로 배치를 만드는 두 자리(시간 맞춤 반복과 남은 몫 반복) 가운데 한 곳에만 넣어도 통과하고, `contextOf(` 모든 호출 인자에 `hotSplit` 글자가 있어야 하며(인자를 변수로 먼저 만드는 맞는 구현은 실패), `f\.hot\.length\s*\?`는 `f.hot.length > 0 ?`로 비켜 간다(이것은 ⑧의 `judgeRun` 규칙이 행동으로 덮는다). 샘플러 확인은 `history` 쌓기(`run.start` 첫 점)를 보지 않지만, 빠지면 `hotLagMs`가 `null` → 표본 0 → 무효라 통과로 새지 않는다. | 고치지 않아도 된다. 구현 담당은 두 배치 자리 모두에 `eventId`를 싣고(빠지면 `byEvent`가 어긋나 ⑤ 조건 확인이 무효로 잡는다), `contextOf` 호출 인자에 `hotSplit`을 글자로 둔다. |
+| F048HOT-TR-06 | 낮음 | ③의 오류 단언이 `assert.throws(fn, '문자열')`이라 어떤 오류든 통과한다(예 `hotSplit` 없을 때 `undefined` 읽기 `TypeError`). §2.3이 요구하는 것은 '조용히 파티션 0으로 떨어지지 않음'이라 거짓 통과는 아니다. | 고치지 않아도 된다. 고친다면 오류 메시지에 `hotSplit`·회차 ID 수가 들어 있는지 정규식으로 본다. |
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-lane-measure-f048hot-plan | claude-opus-5-5 | 2026-12-08T08:44+09:00 | 2026-12-08T08:56+09:00 |
 | test | claude-lane-measure-f048hot-test | claude-opus-5-5 | 2026-12-08T08:57+09:00 | 2026-12-08T09:04+09:00 |
-| review | claude-lane-measure-f048hot-test-review |  |  |  |
+| review | claude-lane-measure-f048hot-test-review | claude-opus-5-5 | 2026-12-08T09:04+09:00 | 2026-12-08T09:09+09:00 |
 | impl | claude-lane-measure-f048hot-impl |  |  |  |
 
 - 계획·시험·시험 리뷰·구현만 한다. 고친 하네스로 S4 30분을 다시 재는 일, `docs/review/measurements/F-04-8.md`·`docs/review/plans/F-04-8.md` §10·`docs/BUILD_ORDER.md`·장부·기록 갱신은 이 슬라이스에서 하지 않는다(측정 창 갈래·감독 몫).
