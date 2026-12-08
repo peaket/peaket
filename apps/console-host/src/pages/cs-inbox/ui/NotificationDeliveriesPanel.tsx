@@ -200,7 +200,7 @@ export function NotificationDeliveriesPanel({ role }: { role: string }) {
           </div>
         ) : null}
         {items.length > 0 ? (
-          <div className="table-wrap">
+          <div className="table-wrap table-scroll">
             <table className="table dense">
               <caption className="sr-only">알림 미도달 건. 배송 상태·CS 건 열기 상태·받는 사람(가림)·마지막 시도 시각이고, CS 책임자만 다시 보낼 수 있으며 CS 건을 열지 못한 줄은 CS 담당자가 다시 엽니다</caption>
               <thead>
