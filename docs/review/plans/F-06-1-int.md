@@ -176,6 +176,15 @@
   - **실패 확인(§8.6 4의 7 '모든 시험은 한 번은 실패를 본다')**: ㉘ ①②·㉙은 기준 트리에서 결함 D1 까닭(다시 집힌 시도의 `{ sent: 0, expired: … }`)으로 실패한다 — ㉙은 이 리뷰가 직접 돌려 같은 까닭을 보았다. ㉕~㉗은 R-912가 만든 이미 있는 동작이라 기준 트리에서 실패를 볼 수 없다는 까닭이 계획 §3에 있고, 이 리뷰가 그 까닭을 확인한다. §8.6 4의 7은 이 경우 '까닭을 적고 시험 리뷰가 확인'을 요구하고 4의 6(틀린 구현 검사)은 2026-11-23부터 하지 않으므로, B '틀린 구현 표본 10개 이하'는 **상한**이지 고정의 조건이 아니다. 실행한 표본은 M1(㉕·㉖ 실패)·M2(㉕ 실패)뿐이고 M3~M10은 미실행(Docker 잠금)이다. 읽기로 보면 남은 표본도 각각 잡힌다: M3 `>=` 커서는 ㉕의 중복 없음·정렬 비교, M4 `limit` 읽기는 ㉕ 쪽 수 `[2,2,2,1]`·`cursors` 길이 4, M5 `key_registered=false` 고정은 ㉕ 비교와 ㉖ 행 수(H1 24H가 생김), M6 커서 무시는 ㉕ `cursors` 길이, M7 `open_at` 창은 ㉖ `created: 16`, M8 `now` 적기는 ㉖ `next_attempt_at`과 ㉗ 1ms 전 `attempted: 0`, M9 가드 안 부름은 ㉗의 EXPIRED 기대(SENT가 됨), M10 호출자 바꿈은 ㉖ 바른 조립의 `runOnce`가 `PERMISSION_DENIED`로 던져 실패. **㉗을 실제로 실패시킨 표본은 없다** — 고정을 막지는 않되, ㉗을 덮는 M8·M9(그리고 M3~M7·M10)의 실행은 구현 게이트(Docker 잠금을 잡을 때) 또는 합친 뒤 CI 통합 단계와 함께 한 번 돌려 '시험 결과' 절에 적기를 권한다(감독 몫, 이 리뷰의 지적 아님).
   - **CI**: `.github/workflows/ci-node.yml`이 `pnpm --filter @peaket/core-svc test:integration`을 늘 돌리므로 새 통합 파일이 CI에서 돈다(TA-V15). core-svc 통합 시험이 ticket-svc 원본을 처음 가져오는 것은 열린 질문 4(CLAUDE.md 목록)로 남아 있고 시험 문제는 아니다.
 
+#### 다시 보기(RV-01 반영, 2026-12-08)
+
+- **본 것**: 고친 곳만 봤다. `git diff b62361ed3 2bab969cf -- services`(단위 `test/notify-wallet-reminder.test.ts` ㉙ describe에 세부 시험 하나 추가)와 이 계획 '실패 확인'의 RV-01 반영 줄.
+- **RV-01 닫힘**: 새 시험 `N-T19 ㉙ 재시도 작업도 재시도 시각 전에 보유자가 바뀌거나 회차 시작이 바뀌면 보내지 않고 EXPIRED와 사유를 남긴다(RV-01)`가 기대한 갈래를 그대로 덮는다. 메일 5xx로 `RETRYING`·`attempts=1`이 된 이메일 두 작업 중 하나는 보유자를 바꾸고 다른 하나는 회차 시작을 20:00→21:00으로 바꾼 뒤, 재시도 시각 `processDue`가 `{ attempted: 2, sent: 0, expired: 2 }`이고 메일 0통, 작업 행 끝남, 원장 둘 `EXPIRED`, 새 사유가 정확히 `wallet-event-changed`·`wallet-ticket-changed` 하나씩임을 본다. 기대 시각(슬롯 12-23 18:00, 재시도 +1분)은 정본 규칙에서 왔고, 사유 수는 시험 시작 전 길이부터 잘라 세어 앞 시도와 섞이지 않는다. 가짜는 기존 하네스의 경계(원천·회차 디렉터리·전송기·시계)뿐이다.
+  - 넓은 고침을 잡는가: '가드가 `attempts > 0`이면 allowed'나 '워커가 재시도 작업에 가드를 안 부름'은 둘 다 `sent: 2, expired: 0`이 되어 첫 단언에서 실패한다(시험 담당 기록: 앞 틀린 구현에서 새 시험만 실패, 받은 값 `{ sent: 2, expired: 0 }`).
+  - 바른 고침을 막지 않는가: 계획 §2.2 고침이면 보유자 쪽은 슬롯 비교를 건너뛰고 보유자 검사에서 `ticket-changed`, 시작 쪽은 `expiresAt` ≠ `startsAt` 검사에서 `event-changed`가 되어 기대와 맞는다(시험 담당 기록 11/11). 사유는 결과만 보고 검사 차례를 묻지 않는다.
+- **직접 돌린 것**: 2bab969cf(제품 코드는 기준 트리와 같음)에서 `cd services/core-svc && npx vitest run test/notify-wallet-reminder.test.ts` → 11개 중 2개 실패, 9개 통과. 새 시험은 650행 사유 단언에서 받은 값 `['wallet-event-changed', 'wallet-event-changed']`(기대 `['wallet-event-changed', 'wallet-ticket-changed']`)로 실패한다 — 기준 코드가 재시도 작업을 보유자 검사 전에 슬롯 어긋남으로 거절하는 D1의 한 모습이고, 가져오기·조립 오류가 아니다. 앞 ㉙ 시험은 첫 리뷰 때와 같은 까닭(580행 `{ sent: 0, expired: 1 }`)이다.
+- **판정: 지적 0, 시험 고정**(고정 커밋 `2bab969cf`). 구현 담당은 계획 §2.2를 고치고 시험 파일을 고치지 않는다. ㉗을 덮는 틀린 구현 표본(M8·M9 등)의 실행은 첫 리뷰의 권고대로 구현 게이트나 CI 뒤 확인으로 넘긴다(고정 조건 아님).
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -183,6 +192,7 @@
 | plan | claude-lanecs-f061int-plan | claude-opus-5-5 | 2026-12-07T21:30+09:00 | 2026-12-07T22:20+09:00 |
 | test | claude-lanecs-f061int-test | claude-opus-5-5 | 2026-12-08T07:00+09:00 | 2026-12-08T12:10+09:00 |
 | review | claude-lanecs-f061int-test-review | claude-opus-5-5 | 2026-12-08T12:12+09:00 | 2026-12-08T12:45+09:00 |
+| review | claude-lanecs-f061int-test-review | claude-opus-5-5 | 2026-12-08T12:47+09:00 | 2026-12-08T12:55+09:00 |
 | impl | | | | |
 
 - 각 역할 세션이 자기 줄의 세션 ID·모델·시작·끝(ISO+09:00)을 채운다. 기록(`Role: record`) 줄은 감독 몫이라 두지 않는다.
