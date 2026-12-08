@@ -214,6 +214,18 @@
 - **고정 보류**(지적 2: 중간 RV-01, 낮음 RV-02). 둘 다 시험 담당이 `Fix-By: test`·`Finding: RV-NN`으로 고치고 기준 트리에서 새 단언이 실패하는 것을 '실패 확인'에 더하면, 이 리뷰 담당(또는 같은 역할의 새 세션)이 고친 곳만 다시 보고 고정한다. 나머지 시험은 위 확인 목록대로 판정 기준과 맞는다.
 - Docker 시험 둘(N-T32 ⑭ promtool, N-T29 ㉔ 통합)은 미실행이며 **구현 게이트에서 첫 실행**이다. 그때 실패하면 시험 결함인지 구현 결함인지를 '시험 결과'에 갈라 적는다.
 
+#### 2회차 — 고친 곳 다시 보기(2026-12-08, `claude-lanecs-f069q-test-review`)
+
+- **본 것**: `5ab9f73cc`(`Fix-By: test`, `Finding: RV-01`·`RV-02`)의 시험 바뀐 부분만. 기준 트리는 `5ab9f73cc`이다. 같은 폴더에 다른 묶음(F-06-9-load)의 미커밋 변경이 있으나 그 묶음 시험 파일뿐이라 제품 코드는 그대로다.
+
+| RV | 판정 | 근거 |
+| --- | --- | --- |
+| RV-01 | 닫힘 | `N-T32 ⑫-b`가 `src/main.ts`를 읽어(주석 줄 뺌, 선례 `control-sync-wiring.test.ts`) 세 가지를 본다: `new NotifyUsagePoller({…})` 인자에 `csCaseQueue:`가 있는가, 그 값이 `new DrizzleFanNotifyStore(notifyDatabase)`이거나 그것을 담은 이름인가, `notifyUsagePoller.start()`가 있는가. `notifyDatabase`는 이미 `main.ts`에 있는 `core_notify` 연결이고 대기열 표는 `core_notify`만 읽으므로(0078) 이 연결로 묶는 것은 정본 권한에서 온 것이라 부당한 묶음이 아니다. 빠뜨림이나 `core_app` 연결(`database`)은 실패한다. 기준 트리 `vitest run test/notify-cs-case-ops.test.ts` 6개 모두 실패, ⑫-b의 까닭은 'NotifyUsagePoller 인자에 csCaseQueue가 없다'로 의도한 것이다 |
+| RV-02 | 닫힘 | ⑬-d가 `csCaseRetryActionFor(v, role)` 결과 이름(X)을 찾아 X의 `aria-disabled`, `aria-describedby={X.reason ? ID : undefined}`, `ID`를 단 요소가 `X.reason`을 그리는 것, `ID`가 배송 ID로 만들어지고 `resend-reason-`로 시작하지 않는 것을 본다. 기준 트리 `node --test …/notification-deliveries-wiring.test.mjs` 6개 중 2개 실패(⑬-d 둘), 기존 4개 통과. 앞 단언에서 먼저 멈추므로 새 단언만 떼어 패널 꼴 넷에 따로 대 봤다: 맞는 꼴은 통과, `aria-describedby` 없음·이유 요소 없음·`resend-reason-` ID 재사용은 각각 실패했다 |
+
+- 고친 곳에서 새 문제는 없다. 두 단언 모두 기존 패널 꼴(`deliveryActionFor`·`reasonId`)과 같은 모양을 요구할 뿐이고 선택 연산자(`?.`)도 허용한다.
+- **판정: 시험 고정**(고정 커밋 `5ab9f73cc`). 구현 담당은 이 커밋까지의 시험을 고치지 못한다. Docker 시험 둘(N-T32 ⑭ promtool, N-T29 ㉔ 통합)은 여전히 미실행이고 **구현 게이트에서 첫 실행**이다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -222,6 +234,7 @@
 | test | claude-lanecs-f069q-test | claude-opus-5-5 | 2026-12-08T10:50:00+09:00 | 2026-12-08T13:15:00+09:00 |
 | review | claude-lanecs-f069q-test-review | claude-opus-5-5 | 2026-12-08T13:16:00+09:00 | 2026-12-08T13:40:00+09:00 |
 | test | claude-lanecs-f069q-test | claude-opus-5-5 | 2026-12-08T13:45:00+09:00 | 2026-12-08T14:15:00+09:00 |
+| review | claude-lanecs-f069q-test-review | claude-opus-5-5 | 2026-12-08T13:27:00+09:00 | 2026-12-08T13:36:00+09:00 |
 
 ## 열린 질문·막는 것
 
