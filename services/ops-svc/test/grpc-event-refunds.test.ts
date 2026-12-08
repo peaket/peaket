@@ -126,3 +126,52 @@ describe('R-T46 ②·RV-25 Preview→Start의 compensation_orders 왕복', () =>
     }
   });
 });
+
+// R-T53 ⑫ 온세일 미룸 두 칸을 관제 진행률로 읽는다(F-07-15-defer, 계획 docs/review/plans/F-07-15-defer.md §3.2 O1·O2).
+// 정본: docs/features/transfer-refund.md §5 '관제 진행률에 싣기'·§11 R-T53 ⑫. 구현이 맞출 이름: EventRefundJobProgress.onsaleDeferral{since, until}(ISO 8601).
+// 시험 gRPC 서버는 @peaket/contracts/proto 설명자로 직렬화하므로, 구현 커밋의 contracts gen이 GetEventRefundJobResponse에
+// onsale_deferred_since(11)·onsale_deferred_until(12)를 더하기 전(기준 트리)에는 서버가 두 칸을 지워 O1이 실패한다.
+describe('R-T53 ⑫ GrpcEventRefunds.job의 온세일 미룸', () => {
+  const ts = (iso: string) => {
+    const ms = Date.parse(iso);
+    return { seconds: Math.floor(ms / 1000), nanos: (ms % 1000) * 1_000_000 };
+  };
+  const SINCE = '2026-12-05T10:55:00.250Z';
+  const UNTIL = '2026-12-05T12:00:00.000Z';
+  const running = { ...base, state: 'REFUND_JOB_STATE_RUNNING', per_pg: [{ pg: 'PG_PROVIDER_TOSS', state: 'REFUND_JOB_STATE_RUNNING', done_orders: 2, failed_orders: 0, unknown_orders: 0 }] };
+
+  test('R-T53 ⑫ onsale_deferred_since·until을 onsaleDeferral{since, until} ISO로 읽는다', async () => {
+    answer = { ...running, onsale_deferred_since: ts(SINCE), onsale_deferred_until: ts(UNTIL) };
+    const a = new GrpcEventRefunds({ address });
+    try {
+      const job = await a.job({ requestId: REQUEST });
+      expect(job).toHaveProperty('onsaleDeferral', { since: SINCE, until: UNTIL });
+      // 다른 진행 칸은 그대로 읽는다
+      expect(job).toMatchObject({ state: 'RUNNING', total: 4, done: 2, failed: 0 });
+      for (const p of job!.perPg) expect(p).not.toHaveProperty('onsaleDeferral');
+    } finally {
+      a.close();
+    }
+  });
+
+  test('R-T53 ⑫ 한 칸만 오거나 since가 until보다 앞서지 않으면 onsaleDeferral을 싣지 않는다', async () => {
+    const a = new GrpcEventRefunds({ address });
+    try {
+      const cases: Record<string, unknown>[] = [
+        { onsale_deferred_since: ts(SINCE) },
+        { onsale_deferred_until: ts(UNTIL) },
+        { onsale_deferred_since: ts(UNTIL), onsale_deferred_until: ts(UNTIL) },
+        { onsale_deferred_since: ts(UNTIL), onsale_deferred_until: ts(SINCE) },
+        {},
+      ];
+      for (const extra of cases) {
+        answer = { ...running, ...extra };
+        const job = await a.job({ requestId: REQUEST });
+        expect(job).toMatchObject({ state: 'RUNNING', total: 4, done: 2 });
+        expect(job).not.toHaveProperty('onsaleDeferral');
+      }
+    } finally {
+      a.close();
+    }
+  });
+});

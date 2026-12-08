@@ -172,7 +172,22 @@ node tools/ci/roles-check.mjs --base a12de6806 --head HEAD
 
 ## 실패 확인
 
-(시험 담당이 채운다: 기준 트리 커밋, 파일별 실행·실패·통과 수, 실패 까닭이 '칸 없음' 단언·시험별 `TypeError`인지, 파일째 실패 0인지, 바뀐 작업 공간 typecheck.)
+- **기준 트리**: `1b44bd26b`(계획 커밋, 제품 코드·계약은 `a12de6806`과 같음) 위에 시험 파일만 더한 작업 트리, 2026-12-08 13:25~13:35 KST, 시험 담당 `claude-lanecs-f0715-test`. 기계가 바빠 파일 하나씩 돌렸다(서비스는 그 폴더에서 `npx vitest run <파일>`, 화면은 `apps/console-host`에서 `node --test <파일>`). Docker 쓰지 않음.
+- **합계: 새 시험 16개 가운데 실패 11, 통과 5. 파일째 실패 0**(모든 파일이 가져오기·조립을 지나 시험마다 따로 실패한다). 통과 5는 계획이 '기준 트리에서도 통과할 수 있다'고 적은 회귀 고정 쪽(⑪의 '싣지 않음' 셋·⑫의 '싣지 않음'·파트너 제외)이다.
+
+| 파일 | 새 시험 | 실패 | 통과 | 실패 까닭(의도대로인가) |
+| --- | --- | --- | --- | --- |
+| purchase `test/event-refund-onsale-deferral-progress.test.ts`(새, 파일 전체 7) | 7(P1·P1b·P2~P6) | 4 | 3 | P1·P1b(REFUND_WINDOW)·P2(−1ms)·P4(재개 뒤): 계약 설명자 서버의 직렬화가 `onsale_deferred_*`를 몰라 지워 답에 칸이 없다(`expected undefined to deeply equal {seconds…}`·`expected undefined to be 1796468100000`). 앞선 전제 단언(실제 판정이 남긴 저장 미룸 `{T−5분, T+60분}`, 상태 RUNNING·REFUND_WINDOW·PAUSED→RUNNING, 결제사 호출 0)은 모두 지난 뒤 그 칸 단언에서 멈춘다. 통과 3: P3(상한 뒤)·P5(없음·COMPLETED)·P6(읽기 무부작용) |
+| ops `test/grpc-event-refunds.test.ts`(파일 전체 5) | 2(O1·O2) | 1 | 1 | O1: 시험 gRPC 서버(같은 계약 설명자)가 두 칸을 지우고 어댑터도 `onsaleDeferral`을 만들지 않는다(`to have property "onsaleDeferral"`). O2 통과(회귀 고정). 기존 3 통과 |
+| ops `test/event-cancellations-http.test.ts`(파일 전체 13) | 2(O3·O4) | 1 | 1 | O3: 읽기기가 `onsaleDeferral`을 줘도 상세 조립·응답 스키마 `Progress`가 지워 HTTP 본문 `progress.onsaleDeferral`이 없다(`expected undefined to deeply equal {…}`). O4 통과(파트너 응답에 `onsale` 키 0, `refundProgress` {30, 8, 5}로 같은 진행 답을 읽었음을 확인). 기존 11 통과 |
+| console-host `model/onsale.test.mjs`(새) | 3(C1~C3) | 3 | 0 | C1 `TypeError: live.onsaleDeferralOf is not a function`, C2 `TypeError: live.onsaleDeferralBanner is not a function`(그 앞의 d5 §7.8 행 문구 대조 단언은 통과), C3 `progressOf(…).onsaleDeferral`이 없어 deep-equal 실패. 이름공간 가져오기라 파일째 실패가 아니다 |
+| console-host `ui/onsale-wiring.test.mjs`(새) | 2(C4 ①②) | 2 | 0 | ① `progress.onsaleDeferral을 조건으로 그리는 자리가 없다`. ② 기존 배선(ProgressBlock·재개 배지·일시정지·재개 호출) 단언은 통과하고 미룸 조건 자리 1곳 단언에서 실패(0 ≠ 1) |
+
+- **기존 시험 그대로**: `apps/console-host/src/pages/cancellation/model/live.test.mjs` 6/6 통과(86행 키 목록 단언은 고치지 않았다). 기존 `event-refund-onsale-deferral.test.ts`는 바꾸지 않았다.
+- **계획 표와 다른 점**: ⑪의 `REFUND_WINDOW` 쪽을 보는 P1b(`R-T53 ⑪ 신청 창이 열린 연기(REFUND_WINDOW) 요청도 창 안에서 신청을 받아 미루면 두 칸을 싣는다`)를 더했다(정본 ⑪ 기대가 `RUNNING`·`REFUND_WINDOW` 둘을 말한다). P1은 미룸 시작에 ms 몫(250)을 두어 Timestamp nanos까지 본다. O3은 operator·viewer 둘로 읽는다(모든 관제 역할). C4는 '조건부 배너'(①)와 '진행률·단추 그대로·조건 자리 한 곳'(②) 두 시험으로 나눴다. C2는 시스템 시간대를 `America/Los_Angeles`로 바꿔 부르고 되돌린다(지역 시각에 기대면 실패).
+- **가짜**: purchase는 시계(주입 `nowMs`)·일정 원천(`OnsaleOpensSource` 짝 가짜)·결제사 취소기(기록만)·메모리 저장소(`MemoryEventRefundStore`를 상속한 통과 감시, `markOnsaleDeferral` 횟수만 셈)뿐이고 실행기·달력 캐시·미룸 판정·gRPC 처리기는 진짜다. ops는 포트 `EventRefundReader`만 대역이다. 실제 포트 열기(127.0.0.1:0)·동적 gRPC 패키지 타입은 시험 파일에 `real-time`·`type-escape` 표기를 달았다.
+- **typecheck(기준 트리 + 새 시험)**: `services/purchase-svc`·`services/ops-svc`·`apps/console-host`에서 `npx tsc --noEmit -p .` 셋 다 끝 코드 0. 답은 `Record<string, unknown>`·`toHaveProperty`·펼쳐 붙이기로 읽어 기준 포트 타입을 넘지 않는다.
+- **lint**: `npx eslint` 새 `.mjs` 둘 오류 0(서비스 시험 `.ts`는 뿌리 ESLint 범위 밖).
 
 ## 시험 결과
 
@@ -230,6 +245,7 @@ node tools/ci/roles-check.mjs --base a12de6806 --head HEAD
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-lanecs-f0715-plan | claude-opus-5-5 | 2026-12-08T12:55+09:00 | 2026-12-08T13:25+09:00 |
+| test | claude-lanecs-f0715-test | claude-opus-5-5 | 2026-12-08T13:15+09:00 | 2026-12-08T13:45+09:00 |
 
 - 시험·시험 리뷰·구현 담당이 자기 역할 커밋에서 자기 줄을 더한다. 같은 세션이 두 역할을 맡지 않는다.
 
