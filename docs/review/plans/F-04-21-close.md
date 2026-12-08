@@ -299,7 +299,21 @@ GRANT SELECT, INSERT, UPDATE ON decision_record TO ops_app;  -- DELETE 없음
 - 새 안티패턴 없음(고정 대기·타입 탈출·공허한 단언·업무 로직 가짜 없음). 앞 리뷰의 관찰 O-1~O-5는 그대로 둔다(O-1은 감독·소유자 결정 거리).
 - **시험 고정**: `fc73072c4` + `685bc7577`의 시험을 고정한다. 구현 담당은 시험 파일을 바꾸지 못하고, 시험이 정본과 어긋나 보이면 '시험 이의' 절에 적고 멈춘다.
 
+## 시험 이의
+
+- **TO-1(이 묶음 밖 고정 시험, 감독 결정 필요)**: `services/ops-svc/test-int/payout-approval-migration.int.test.ts`(F-06-3-s2b, `S2B-M10`~`M12`)는 마이그레이션 폴더 사본에서 `0061_payout_approval_shared.sql`만 빼고 '0060까지' 올린다고 본다. 이 묶음이 계획 §3.5대로 `0062_decision_record.sql`을 더하자 사본에 0062가 남아 0060 뒤 0062가 먼저 적용되고, 0061을 올릴 때 공용 실행기가 `MigrationError: 적용 순서가 파일 순서와 다르다: 0062_decision_record.sql`로 멈춘다(M10·M11 실패, M12는 `OUT_OF_ORDER` ≠ `STATEMENT_FAILED`). 단독 실행에서 3/3 실패로 다시 났고, develop(0062 없음)에서는 통과한다. 시험이 '0061이 가장 마지막 파일'이라는 지금 트리 사실에 묶인 것이라 구현으로 고칠 수 없다(0061을 고치면 적용된 파일 체크섬이 깨지고, decision_record는 새 파일이어야 한다). 고침 제안(시험 담당 몫): `partialDir()`이 0061만이 아니라 0061 **이후 번호의 파일도 모두** 빼게 한다. 이 시험만 남기고 나머지를 끝냈다. 합치기 전에 고쳐야 CI(ci-node 통합)가 초록이다.
+
 ## 시험 결과
+
+- **기준**: 구현 커밋(이 계획 파일 함께), 시험 고정 `fc73072c4` + `685bc7577`. 시험 파일은 바꾸지 않았다.
+- **새 단위·HTTP**: `pnpm --filter @peaket/ops-svc test test/decision-record-http.test.ts test/event-report-generate.test.ts test/report-adapters.test.ts test/reports-wiring.test.ts` → **4파일 24/24 통과**.
+- **경보(Docker promtool)**: `node --test deploy/platform/observability/test/reassess.test.mjs` → **4/4 통과**. `node tools/ci/alert-check.mjs` → 규칙 파일 19개·경보 128개 통과.
+- **새 Docker 통합**(잠금 `lane-obs-F-04-21-close` 15:15~16:06, 두 자리 모드라 다른 갈래와 함께 돎): `OPS-250-C ⑩⑪` 2파일 **5/5 통과**, `OPS-250-C ⑨`(trust-svc 통합 전체 안) 통과.
+- **서비스 통합 전체**: trust-svc 19파일 **117/117**, trust-reassess **4/4**, queue-svc 25파일 386/387(`Q-T66` 하나가 Redis 마감 100ms 초과 — 단독 다시 돌림 4/4 통과, 부하 흔들림). ops-svc 기본 병렬은 다른 갈래와 겹쳐 훅 120초 시간 초과가 57파일에서 나서 `--maxWorkers=2`로 다시 돌림 → 79파일 중 77 통과, 407 중 403 통과. 실패 넷: `payout-approval-migration` 3(**시험 이의 TO-1**, 0062가 생겨 깨짐), `ops-live` `FE-T28 ⑥` 1(가짜 시계 대기, 단독 13/13 통과).
+- **기존 회귀**: ops-svc 단위 전체 249파일 2,020건 → 첫 실행에서 14파일이 훅 10초 시간 초과(통합 시험과 겹친 부하), 그 14파일만 다시 돌려 모두 통과(`event-report-domain`은 단독으로 7/7). `pnpm exec turbo run typecheck --filter=@peaket/ops-svc --filter=@peaket/contracts --filter=@peaket/api-client` 12/12, `contracts gen:check` 같음·`contracts test` 62/62, `api-client test` 123/123, `gateway-routes --check` 같음, `migration-check check`·`n1`(0062) 통과(Squawk는 이 PC에 없어 CI 몫, 0062 예외를 `tools/ci/squawk-exceptions.json`에 사유와 함께 더함), `python -X utf8 tools/doc-check/check_all.py` 오류 0(경고 13은 기존), `pnpm lint` 통과.
+- **계획과 다르게 한 것(구현)**: ① `ReportSource`에 `recentStageRuns`를 넣으면 이전 묶음의 고정 시험(`event-report-http.test.ts`의 대역)이 타입 검사에서 깨져, 마감 실행 목록을 `StageRunFeed`로 나누고 생성 작업은 `ReportSource & StageRunFeed`를 받는다(목록이 없는 대역은 묻는 순간 던져 조용히 '판 없음'이 되지 않게). ② `DecisionLookup.latestForRule`(규칙마다 한 번 읽기)을 `latestPerRule(eventId, stage)` 한 번 읽기로 바꿨다(판 하나에 규칙 수만큼 쿼리하지 않게). ③ 0062의 멱등 검사 제약은 `NOT VALID` 뒤 `VALIDATE`(N-1 검사 `ADD CONSTRAINT는 NOT VALID`). ④ 감사 기록 종류는 `DECISION_RECORD_CREATED`·`DECISION_RECORD_UPDATED`이고 payload는 회차·규칙·단계·종류·상태·판·바뀐 칸 이름·행위자만 싣는다.
+- **§7 열린 질문을 정한 대로**: 1 놓친 단계 판은 만들지 않고 DELAYED(생성기가 `payload.stage !== 단계`면 건너뜀). 2 필수 칸은 계약에 넣지 않고 서버가 요구(400 `invalid-body`), 계약 400 설명에 칸 목록을 적었다. 3 확인 줄은 다른 회차 전체에서 확인 대기 20건. 4 목표 글은 `>=x`·`<=x`만 읽고 나머지 INCONCLUSIVE. 5 파트너 '파트너 권고' 조회는 넣지 않음. 6 버킷·ClickHouse가 없는 staging·prod·demo는 시작 실패 대신 503·작업 끔·경고(`reportsFromEnv`). 7 경보 지표는 trust-svc `trust_reassess_isolations_total`. 8 결정 ID는 `uuidv7`(플랫폼 시계), UUID 아닌 경로 값은 404.
+- **남김**: TO-1(위 '시험 이의', 시험 담당 고침 필요), Squawk·서비스 OpenAPI 차이·계약 깨짐 검사(Docker 고정 이미지)는 CI 몫, 리뷰 O-1(판의 규칙 판정 줄 결정 ID가 정상 흐름에서 비는 문제)은 정본 결정 대기 그대로.
 
 ## 담당 표
 
@@ -310,3 +324,4 @@ GRANT SELECT, INSERT, UPDATE ON decision_record TO ops_app;  -- DELETE 없음
 | review | claude-obs-f0421close-review | claude-opus-5-5 | 2026-12-08T14:42+09:00 | 2026-12-08T14:49+09:00 |
 | test | claude-obs-f0421close-test | claude-opus-5-5 | 2026-12-08T14:45+09:00 | 2026-12-08T14:56+09:00 |
 | review | claude-obs-f0421close-review | claude-opus-5-5 | 2026-12-08T14:54+09:00 | 2026-12-08T14:55+09:00 |
+| impl | claude-obs-f0421close-impl | claude-opus-5-5 | 2026-12-08T14:56+09:00 | 2026-12-08T16:20+09:00 |

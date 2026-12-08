@@ -111,6 +111,7 @@ import {
 import { DemandForecastModule, demandForecastWiringFromEnv, type DemandForecastWiring } from './modules/demand-forecast/index.js';
 import { MemoryReportSource, MemoryReportStore, type ReportSource, type ReportStore } from './modules/reports/index.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
+import { DecisionsModule, DrizzleDecisionStore, MemoryDecisionStore, ReportTriggerSource, reportDecisionLookup, type DecisionStore } from './modules/decisions/index.js';
 import type { AdminIdentity, AdminReauth, PromoterDirectory } from './modules/admin-accounts/domain/ports.js';
 import {
   CsCaseEventCancellationCases,
@@ -287,8 +288,9 @@ interface CommonWiring {
     readonly now?: () => number;
   };
   /**
-   * F-04-21 관제 공연 리포트(SCR-029 ④). 원천·저장소가 없으면 메모리 어댑터를 쓴다(local·CI).
-   * 실제 ClickHouse dbt gold·S3 어댑터와 리포트 생성 주기 작업은 후속 슬라이스다(계획 F-04-21 §0).
+   * F-04-21 관제 공연 리포트(SCR-029 ④). 원천·저장소가 없으면 메모리 어댑터를 쓴다(시험).
+   * 운영 조립(main.ts)은 reportsFromEnv로 ClickHouse dbt gold 원천·리포트 버킷 S3 저장소를 넘긴다(F-04-21-close).
+   * 같은 저장소를 결정 기록 작성의 계기 판정이 읽는다.
    */
   readonly reports?: { readonly source?: ReportSource; readonly store?: ReportStore };
   /**
@@ -533,12 +535,16 @@ function fanLookupModule(o: CommonWiring, accessStore: AdminDataAccessStore): Dy
   });
 }
 
-/** F-04-21 관제 공연 리포트: 넘긴 원천·저장소가 먼저이고, 없으면 메모리 기본값이다(DB 조립도 실제 어댑터 전까지 같다) */
-function reportsModule(o: CommonWiring): DynamicModule {
-  return ReportsModule.register({
-    source: o.reports?.source ?? new MemoryReportSource(),
-    store: o.reports?.store ?? new MemoryReportStore(),
-  });
+/**
+ * F-04-21 관제 공연 리포트와 결정 기록(F-04-21-close): 넘긴 원천·저장소가 먼저이고, 없으면 메모리 기본값이다.
+ * 결정 기록 작성은 리포트 저장소의 계기 판정을 읽고, 리포트 생성 작업은 결정 저장소에서 확인 줄·결정 ID를 읽는다.
+ */
+function reportsAndDecisionsModules(o: CommonWiring, decisions: DecisionStore): DynamicModule[] {
+  const store = o.reports?.store ?? new MemoryReportStore();
+  return [
+    ReportsModule.register({ source: o.reports?.source ?? new MemoryReportSource(), store, decisions: reportDecisionLookup(decisions) }),
+    DecisionsModule.register({ store: decisions, triggers: new ReportTriggerSource(store) }),
+  ];
 }
 
 /** SCR-027 파트너 리포트: gold 원천은 환경 값, 소속은 회차 취소의 core 판매 설정, 사건은 조사 저장소를 기본으로 쓴다 */
@@ -629,7 +635,7 @@ export class AppModule {
           ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
           fanLookupModule(o, dataAccess),
           partnerReportsModule(o),
-          reportsModule(o),
+          ...reportsAndDecisionsModules(o, new DrizzleDecisionStore(o.database)),
           DemandForecastModule.register({ storage: 'database', database: o.database, ...demandForecastWiringFromEnv(process.env).wiring, ...(o.demandForecast ?? {}) }),
           AccessReviewModule.register({ evidence: o.accessReview?.evidence ?? new DrizzleAccessReviewStore(o.database) }),
           EventCancellationsModule.register(
@@ -742,7 +748,7 @@ export class AppModule {
         ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
         fanLookupModule(o, dataAccess),
         partnerReportsModule(o),
-        reportsModule(o),
+        ...reportsAndDecisionsModules(o, new MemoryDecisionStore(chain)),
         DemandForecastModule.register({ storage: 'memory', ...(o.demandForecast ?? {}) }),
         AccessReviewModule.register({ evidence: o.accessReview?.evidence ?? new MemoryAccessReviewStore() }),
         EventCancellationsModule.register(eventCancellationDeps(o, cancellations, { suspension: new MemorySaleSuspensionLookup(store), cases: new CsCaseEventCancellationCases(cases.receive) }, chain)),

@@ -468,6 +468,7 @@ export * from './eventPublicSummaryRoundsItem';
 export * from './eventPublicSummarySeatAssignment';
 export * from './eventReport';
 export * from './eventReportDecisionChecksItem';
+export * from './eventReportDecisionChecksItemSuggestedResult';
 export * from './eventReportMetricsItem';
 export * from './eventReportQuality';
 export * from './eventReportRuleChecksItem';

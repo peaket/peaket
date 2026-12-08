@@ -44,7 +44,8 @@ export const EventReport = zod.object({
   "decisionId": zod.string().optional(),
   "metric": zod.string().optional(),
   "target": zod.string().optional(),
-  "observed": zod.number().optional()
+  "observed": zod.number().optional(),
+  "suggestedResult": zod.enum(['MET', 'NOT_MET', 'INCONCLUSIVE']).optional().describe('시스템 제안(확정은 commander가 결정 고치기로 한다, docs/features/analytics.md §10.3 \'확인 줄 규칙\')')
 })).optional()
 }).describe('공연 리포트(지표 뷰와 회차 요약·규칙 판정만 읽어 만든다, ADR-0052). 가명 값·개인 단위 행 없음')
 

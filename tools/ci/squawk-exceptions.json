@@ -1014,6 +1014,14 @@
     "reason": "F-06-3-s2b 1단계 ops 0061(계획 docs/review/plans/F-06-3-s2b.md §3.2·§6.5). 새 표 payout_batch_approval은 비어 있고, 옛 payout_approval(운영 전)에도 색인을 더하지 않으며, approval_request_payout_idx는 지급 승인 행만 받는 작은 부분 색인이라 트랜잭션 안에서 만든다. 0048·0044·0060과 같은 꼴이고 CONCURRENTLY는 새 표·트랜잭션 원자성과 맞지 않는다",
     "expiresAt": "2027-06-30"
   },
+  "services/ops-svc/migrations/0062_decision_record.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "F-04-21-close ops 0062(계획 docs/review/plans/F-04-21-close.md §3.5). 색인 둘은 같은 파일에서 만든 빈 새 표 decision_record의 것이라 트랜잭션 안에서 만든다. 멱등 작업 검사 제약 바꾸기는 0048·0060과 같은 꼴(DROP 뒤 NOT VALID로 더하고 VALIDATE)이고, idempotency_record는 24시간 보관의 작은 표다",
+    "expiresAt": "2027-06-30"
+  },
   "services/payment-svc/migrations/0000_payment.sql": {
     "rules": [
       "adding-foreign-key-constraint",

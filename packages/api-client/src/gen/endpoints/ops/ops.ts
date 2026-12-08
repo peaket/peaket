@@ -14437,6 +14437,11 @@ export type createOpsDecisionResponse201 = {
   status: 201
 }
 
+export type createOpsDecisionResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
 export type createOpsDecisionResponse403 = {
   data: ProblemResponse
   status: 403
@@ -14447,10 +14452,20 @@ export type createOpsDecisionResponse409 = {
   status: 409
 }
 
+export type createOpsDecisionResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type createOpsDecisionResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type createOpsDecisionResponseSuccess = (createOpsDecisionResponse201) & {
   headers: Headers;
 };
-export type createOpsDecisionResponseError = (createOpsDecisionResponse403 | createOpsDecisionResponse409) & {
+export type createOpsDecisionResponseError = (createOpsDecisionResponse400 | createOpsDecisionResponse403 | createOpsDecisionResponse409 | createOpsDecisionResponse422 | createOpsDecisionResponse503) & {
   headers: Headers;
 };
 
@@ -14497,7 +14512,7 @@ return orvalFetch<createOpsDecisionResponseSuccess>(getCreateOpsDecisionUrl(),
 
 export const getCreateOpsDecisionMutationKey = () => ['createOpsDecision'] as const;
 
-export const getCreateOpsDecisionMutationOptions = <TError = ErrorType<ProblemResponse>,
+export const getCreateOpsDecisionMutationOptions = <TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsDecision>>, TError,CreateOpsDecisionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof createOpsDecision>>, TError,CreateOpsDecisionMutationVariables, TContext> => {
 
@@ -14526,13 +14541,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CreateOpsDecisionMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsDecision>>>
     export type CreateOpsDecisionMutationBody = BodyType<DecisionRecordInput> | undefined
-    export type CreateOpsDecisionMutationError = ErrorType<ProblemResponse>
+    export type CreateOpsDecisionMutationError = ErrorType<ProblemResponse | ServiceUnavailableResponse>
     export type CreateOpsDecisionMutationVariables = {data?: BodyType<DecisionRecordInput>}
 
     /**
  * @summary 결정 기록 작성
  */
-export const useCreateOpsDecision = <TError = ErrorType<ProblemResponse>,
+export const useCreateOpsDecision = <TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsDecision>>, TError,CreateOpsDecisionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof createOpsDecision>>,
@@ -14542,9 +14557,142 @@ export const useCreateOpsDecision = <TError = ErrorType<ProblemResponse>,
       > => {
       return useMutation(getCreateOpsDecisionMutationOptions(options), queryClient);
     }
-    export type updateOpsDecisionResponse200 = {
+    export type getOpsDecisionResponse200 = {
   data: DecisionRecord
   status: 200
+}
+
+export type getOpsDecisionResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getOpsDecisionResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getOpsDecisionResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getOpsDecisionResponseSuccess = (getOpsDecisionResponse200) & {
+  headers: Headers;
+};
+export type getOpsDecisionResponseError = (getOpsDecisionResponse401 | getOpsDecisionResponse403 | getOpsDecisionResponse404) & {
+  headers: Headers;
+};
+
+export const getGetOpsDecisionUrl = (decisionId: string,) => {
+
+
+
+
+  return `/v1/ops/decisions/${encodeURIComponent(String(decisionId))}`
+}
+
+/**
+ * FR-068, POL-040. viewer 이상. 응답의 ETag(decision_record.version)를 고치기의 If-Match로 보낸다(guidelines §12, docs/features/analytics.md §10.3)
+ * @summary 결정 기록 한 건(ETag는 판)
+ */
+export const getOpsDecision = async (decisionId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsDecisionResponseSuccess> => {
+
+  return orvalFetch<getOpsDecisionResponseSuccess>(getGetOpsDecisionUrl(decisionId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetOpsDecisionQueryKey = (decisionId: string,) => {
+    return [
+    `/v1/ops/decisions/${decisionId}`
+    ] as const;
+    }
+
+
+export const getGetOpsDecisionQueryOptions = <TData = Awaited<ReturnType<typeof getOpsDecision>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(decisionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsDecision>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetOpsDecisionQueryKey(decisionId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getOpsDecision>>> = ({ signal }) => getOpsDecision(decisionId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: decisionId !== null && decisionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOpsDecision>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetOpsDecisionQueryResult = NonNullable<Awaited<ReturnType<typeof getOpsDecision>>>
+export type GetOpsDecisionQueryError = ErrorType<UnauthorizedResponse | ProblemResponse>
+
+
+export function useGetOpsDecision<TData = Awaited<ReturnType<typeof getOpsDecision>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
+ decisionId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsDecision>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOpsDecision>>,
+          TError,
+          Awaited<ReturnType<typeof getOpsDecision>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetOpsDecision<TData = Awaited<ReturnType<typeof getOpsDecision>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
+ decisionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsDecision>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOpsDecision>>,
+          TError,
+          Awaited<ReturnType<typeof getOpsDecision>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetOpsDecision<TData = Awaited<ReturnType<typeof getOpsDecision>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
+ decisionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsDecision>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary 결정 기록 한 건(ETag는 판)
+ */
+
+export function useGetOpsDecision<TData = Awaited<ReturnType<typeof getOpsDecision>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
+ decisionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsDecision>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetOpsDecisionQueryOptions(decisionId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type updateOpsDecisionResponse200 = {
+  data: DecisionRecord
+  status: 200
+}
+
+export type updateOpsDecisionResponse400 = {
+  data: ProblemResponse
+  status: 400
 }
 
 export type updateOpsDecisionResponse403 = {
@@ -14552,9 +14700,24 @@ export type updateOpsDecisionResponse403 = {
   status: 403
 }
 
+export type updateOpsDecisionResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type updateOpsDecisionResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
 export type updateOpsDecisionResponse412 = {
   data: ProblemResponse
   status: 412
+}
+
+export type updateOpsDecisionResponse422 = {
+  data: ProblemResponse
+  status: 422
 }
 
 export type updateOpsDecisionResponse428 = {
@@ -14565,7 +14728,7 @@ export type updateOpsDecisionResponse428 = {
 export type updateOpsDecisionResponseSuccess = (updateOpsDecisionResponse200) & {
   headers: Headers;
 };
-export type updateOpsDecisionResponseError = (updateOpsDecisionResponse403 | updateOpsDecisionResponse412 | updateOpsDecisionResponse428) & {
+export type updateOpsDecisionResponseError = (updateOpsDecisionResponse400 | updateOpsDecisionResponse403 | updateOpsDecisionResponse404 | updateOpsDecisionResponse409 | updateOpsDecisionResponse412 | updateOpsDecisionResponse422 | updateOpsDecisionResponse428) & {
   headers: Headers;
 };
 

@@ -9,10 +9,13 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { EventReportDecisionChecksItemSuggestedResult } from './eventReportDecisionChecksItemSuggestedResult';
 
 export type EventReportDecisionChecksItem = {
   decisionId?: string;
   metric?: string;
   target?: string;
   observed?: number;
+  /** 시스템 제안(확정은 commander가 결정 고치기로 한다, docs/features/analytics.md §10.3 '확인 줄 규칙') */
+  suggestedResult?: EventReportDecisionChecksItemSuggestedResult;
 };

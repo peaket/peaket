@@ -106,7 +106,16 @@ export interface ReportView {
   metrics?: ReportMetricView[];
   ruleChecks?: ReportRuleCheckView[];
   quality?: ReportQualityView;
-  decisionChecks?: { decisionId?: string; metric?: string; target?: string; observed?: number }[];
+  decisionChecks?: ReportDecisionCheckView[];
+}
+
+/** openapi EventReport.decisionChecks 한 줄(지난 결정의 확인 줄, analytics §8.2 11번·§10.3 '확인 줄 규칙') */
+export interface ReportDecisionCheckView {
+  decisionId?: string;
+  metric?: string;
+  target?: string;
+  observed?: number;
+  suggestedResult?: 'MET' | 'NOT_MET' | 'INCONCLUSIVE';
 }
 
 /** 리포트 저장소가 보관하는 JSON 사본과 Markdown. API는 이 값을 다시 계산하지 않는다 */
@@ -241,6 +250,7 @@ function numberCell(value: number | undefined): string {
 }
 
 const VERDICT_LABEL = { TRIGGERED: '걸림', DEFERRED: '판정 보류', NOT_TRIGGERED: '안 걸림' } as const;
+const SUGGESTION_LABEL = { MET: '달성', NOT_MET: '미달', INCONCLUSIVE: '판단 불가' } as const;
 const DEFER_LABEL = { SAMPLE_TOO_SMALL: '표본 부족', QUALITY_FAILED: '품질 실패', NOT_FINAL: '마감 전' } as const;
 
 /** 저장된 JSON과 같은 값으로 그리는 Markdown. 값은 서버가 만든 것만 넣고 원시 HTML을 그리지 않는다 */
@@ -275,10 +285,11 @@ export function markdownOf(report: ReportView): string {
 
   if (report.decisionChecks && report.decisionChecks.length > 0) {
     lines.push('## 결정 확인', '');
-    lines.push('| 결정 | 지표 | 목표 | 실제 |');
-    lines.push('| --- | --- | --- | --- |');
+    lines.push('| 결정 | 지표 | 목표 | 실제 | 시스템 제안 |');
+    lines.push('| --- | --- | --- | --- | --- |');
     for (const d of report.decisionChecks) {
-      lines.push(`| ${cell(d.decisionId ?? '—')} | ${cell(d.metric ?? '—')} | ${cell(d.target ?? '—')} | ${numberCell(d.observed)} |`);
+      const suggestion = d.suggestedResult ? SUGGESTION_LABEL[d.suggestedResult] : '—';
+      lines.push(`| ${cell(d.decisionId ?? '—')} | ${cell(d.metric ?? '—')} | ${cell(d.target ?? '—')} | ${numberCell(d.observed)} | ${cell(suggestion)} |`);
     }
     lines.push('');
   }
@@ -286,9 +297,12 @@ export function markdownOf(report: ReportView): string {
   return `${lines.join('\n').trimEnd()}\n`;
 }
 
-/** 원천 payload에서 저장용 JSON·Markdown 한 벌을 만든다. 리포트 생성 작업이 이 함수를 쓴다(이번 슬라이스에서는 시험·기본값) */
-export function storedReportOf(payload: ReportPayload): StoredReport {
-  const report = eventReportOf(payload);
+/**
+ * 원천 payload에서 저장용 JSON·Markdown 한 벌을 만든다. 리포트 생성 작업은 확인 줄(decisionChecks)을 붙여 부른다.
+ * 확인 줄을 주지 않으면 그 칸을 싣지 않는다(시험·기본값).
+ */
+export function storedReportOf(payload: ReportPayload, decisionChecks?: readonly ReportDecisionCheckView[]): StoredReport {
+  const report: ReportView = { ...eventReportOf(payload), ...(decisionChecks ? { decisionChecks: decisionChecks.map((d) => ({ ...d })) } : {}) };
   return {
     eventId: payload.eventId,
     stage: payload.stage,

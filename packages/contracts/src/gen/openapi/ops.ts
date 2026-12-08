@@ -5360,7 +5360,8 @@ export const GetOpsEventReportResponse = zod.object({
   "decisionId": zod.string().optional(),
   "metric": zod.string().optional(),
   "target": zod.string().optional(),
-  "observed": zod.number().optional()
+  "observed": zod.number().optional(),
+  "suggestedResult": zod.enum(['MET', 'NOT_MET', 'INCONCLUSIVE']).optional().describe('시스템 제안(확정은 commander가 결정 고치기로 한다, docs/features/analytics.md §10.3 \'확인 줄 규칙\')')
 })).optional()
 }).describe('공연 리포트(지표 뷰와 회차 요약·규칙 판정만 읽어 만든다, ADR-0052). 가명 값·개인 단위 행 없음')
 
@@ -5470,6 +5471,45 @@ export const CreateOpsDecisionResponse = zod.object({
   "checkAfterEvents": zod.int().optional()
 }).optional(),
   "revertCondition": zod.string().max(createOpsDecisionResponseRevertConditionMax).optional(),
+  "ref": zod.string().optional().describe('ADR·POL 번호나 설정 변경 ID'),
+  "partnerResponse": zod.enum(['ACCEPTED', 'DECLINED', 'NONE']).optional(),
+  "status": zod.enum(['AWAITING_CHECK', 'CHECKED', 'WITHDRAWN']).optional(),
+  "checkResult": zod.enum(['MET', 'NOT_MET', 'INCONCLUSIVE']).optional(),
+  "decidedBy": zod.string().optional(),
+  "decidedAt": zod.iso.datetime({"offset":true}).optional()
+}).describe('결정 기록(POL-040, docs/data.md decision_record)')
+
+/**
+ * FR-068, POL-040. viewer 이상. 응답의 ETag(decision_record.version)를 고치기의 If-Match로 보낸다(guidelines §12, docs/features/analytics.md §10.3)
+ * @summary 결정 기록 한 건(ETag는 판)
+ */
+export const GetOpsDecisionParams = zod.object({
+  "decisionId": zod.string()
+})
+
+export const getOpsDecisionResponseSummaryMax = 4000;
+
+export const getOpsDecisionResponseDecisionMax = 4000;
+
+export const getOpsDecisionResponseRevertConditionMax = 4000;
+
+
+
+export const GetOpsDecisionResponse = zod.object({
+  "decisionId": zod.string().optional(),
+  "eventId": zod.string().optional(),
+  "triggerRule": zod.string().optional(),
+  "triggerStage": zod.enum(['R0', 'R1', 'R2', 'R3']).optional().describe('결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)'),
+  "kind": zod.enum(['OPERATING_DEFAULT', 'PRODUCT', 'SALES_POLICY', 'BOT_POLICY', 'PARTNER_RECOMMENDATION', 'TARGET']).optional(),
+  "summary": zod.string().max(getOpsDecisionResponseSummaryMax).optional(),
+  "decision": zod.string().max(getOpsDecisionResponseDecisionMax).optional(),
+  "evidenceStrength": zod.enum(['WEAK', 'MEDIUM', 'STRONG']).optional(),
+  "expectedEffect": zod.object({
+  "metric": zod.string().optional(),
+  "target": zod.string().optional(),
+  "checkAfterEvents": zod.int().optional()
+}).optional(),
+  "revertCondition": zod.string().max(getOpsDecisionResponseRevertConditionMax).optional(),
   "ref": zod.string().optional().describe('ADR·POL 번호나 설정 변경 ID'),
   "partnerResponse": zod.enum(['ACCEPTED', 'DECLINED', 'NONE']).optional(),
   "status": zod.enum(['AWAITING_CHECK', 'CHECKED', 'WITHDRAWN']).optional(),

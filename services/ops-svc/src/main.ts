@@ -43,7 +43,9 @@ import { DrizzleAccessReviewStore, IdentityAccessReviewers, PromAccessReviewSign
 import { RestrictionResendJob } from './jobs/restriction-resend.js';
 import { RestrictionDispatchJob } from './jobs/restriction-dispatch.js';
 import { DemandForecastJob } from './jobs/demand-forecast.js';
+import { EventReportGenerateJob } from './jobs/event-report-generate.js';
 import { DemandForecasts, demandForecastWiringFromEnv } from './modules/demand-forecast/index.js';
+import { GenerateEventReports, reportsFromEnv } from './modules/reports/index.js';
 import { FUNNEL_BASELINE_TICK_MS, funnelBaselineFromEnv, PromBaselineGauge } from './modules/funnel-baseline/index.js';
 import { PromBotReviewSignals } from './modules/bot-review/index.js';
 import { botReviewLabelsFromEnv, botReviewSourceFromEnv } from './bot-review-wiring.js';
@@ -375,6 +377,8 @@ const complianceExtraction = complianceExtractionFromEnv(process.env, {
 });
 // 법정 자료 추출 지표(control-tower §16 자료 추출 줄, F-03-8-ops-retry R-3): 뽑기 결과 계수기와, 긁힐 때 DB에서 읽는 APPROVED 머문 건 게이지 셋
 const dataRequestSignals = new PromDataRequestSignals(new DrizzleComplianceRecords(database), { onError: (err: unknown) => service.logger.warn({ err }, '법정 자료 추출 지표를 읽지 못했다') });
+// 관제 공연 리포트(F-04-21-close, analytics §8.2): 분석 ClickHouse dbt gold 원천·리포트 버킷 S3 저장소. 없으면 local·ci는 메모리, 그 밖은 503·작업 끔
+const eventReports = reportsFromEnv(process.env);
 const service = await createService({
   name: SERVICE,
   adminAuthz,
@@ -398,6 +402,7 @@ const service = await createService({
       extractSignals: dataRequestSignals,
     },
     realtimeTable: realtimeTable.deps,
+    reports: { source: eventReports.source, store: eventReports.store },
     fanLookup: {
       accounts: fanLookup.accounts,
       orders: fanLookup.orders,
@@ -507,6 +512,10 @@ restrictionDispatchJob?.start();
 for (const w of demandForecastWiringFromEnv(process.env).warnings) service.logger.warn({ event: 'demand-forecast-wiring' }, w);
 const demandForecastJob = service.app ? new DemandForecastJob(service.app.get(DemandForecasts), service.logger) : undefined;
 demandForecastJob?.start();
+// 공연 리포트 생성(1분 [가정], analytics §8.2 '생성 작업'): 마감이 끝난 단계의 판을 리포트 버킷에 만든다. 설정이 없는 staging·prod·demo는 켜지 않는다
+for (const w of eventReports.warnings) service.logger.warn({ event: 'event-report-wiring' }, w);
+const eventReportJob = eventReports.generate && service.app ? new EventReportGenerateJob(service.app.get(GenerateEventReports), service.logger) : undefined;
+eventReportJob?.start();
 // 퍼널 기준선 게이지(60초 [가정], OPS-140): 오픈 창 안 회차마다 같은 규모 골드 중앙값을 funnel_baseline_ratio로 낸다. 처리량 급감 경보가 읽는다
 const funnelBaselineGauge = new PromBaselineGauge();
 funnelBaselineGauge.register(service.metrics.registry);
@@ -611,6 +620,7 @@ process.once('SIGTERM', () => {
   restrictionResend?.stop();
   restrictionDispatchJob?.stop();
   demandForecastJob?.stop();
+  eventReportJob?.stop();
   funnelBaseline.refresher?.stop();
   notificationTemplateReconcile?.stop();
   researchSweep?.stop();
