@@ -12,6 +12,10 @@
 - F-09-6 구현 리뷰 IR096-12: 초대 수락 `beginTotp`가 주입된 시계를 넘기지 않아 `setTotpPending`의 `updated_at`이 `Date.now()`가 된다(identity `accept-admin-invitation.ts`).
 - F-09-6 시험 리뷰 잔여(RV096-06·09): 비밀번호 응답의 `Cache-Control: no-store` 미단언, 야간 이슈 시험이 따옴표 명령 치환·다음 줄 `then`을 받지 않는 낮은 잔여.
 - F-09-6 BAT-045 잔여(RV-10·11a·11b·11d): 세션 강제 종료 REST 재전송의 `already_done` 노출, 세션 브라우저·OS 빈 값, 지정 시각을 identity가 아니라 ops가 만듦, 승인 목록 `cursor` 무시.
+- F-09-6-t2(R-967)로 닫힘: IR096-04 잔여·05·07·08·09·10·11·12, RV096-06·09, BAT-045 RV-10·11a·11b, 두 파일 BOM. 위 해당 줄은 기록으로 남긴다.
+- F-09-6-t2 구현 리뷰 IR-01(낮음): DAST 미끼 점검에서 High 0건일 때와 docker 시간 초과일 때는 오류 글에 표준 오류 끝이 실리지 않는다(시험 먼저로 고칠 것, `tools/ci/scan-tools.mjs`).
+- F-09-6-t2 구현 리뷰 IR-02(낮음): ops 시험용 가짜 identity가 같은 종류 지정이 있어도 성공을 줘 ⑲-3이 운영에 없는 경로를 단언한다(`Fix-By: test`, `services/ops-svc/test/admin-support.ts`).
+- F-09-6 BAT-045 RV-11d: 승인 업무 목록이 `cursor`·`kind`를 무시한다 — SCR-046 승인 목록 기능 몫으로 넘김(F-09-6-t2 계획 판정).
 - PRF-136: 구매 세션 확인 경로(`StoredPurchaseSessions.advance`)의 좌석 Redis 메모리 부족 503이 `seat_lua_errors_total`에 세어지지 않는다(홀드·만료만 센다. 지표 script 라벨에 session이 없다, adapters/stored-purchase-sessions.ts).
 - PRF-136: queue-svc의 같은 대기표 다시 받기(ADMIT_LUA)가 자리 점수를 `ZADD XX GT 지금 + 5분`으로 올려, 시작된 세션도 최대 체류 끝 5분 안에 되풀이해 다시 받으면 자리가 최대 체류를 넘겨 산다(queue-svc adapters/admission-lua.ts. purchase-svc는 처음 최대 체류에 세션을 끝낸다).
 - PRF-135: 만료 반복의 BACKOFF와 경고 로그 간격을 단조 시계(`clock.monotonicMs()`)로 잰다(application/expiry-sweeper.ts, application/log-gate.ts, inventory.module.ts).
