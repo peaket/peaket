@@ -20,5 +20,11 @@ GRANT DELETE ON "session_create_key" TO "identity_maintenance";
 GRANT MAINTAIN ON "verification_attempt" TO "identity_maintenance";
 GRANT DELETE ON "verification_attempt" TO "identity_maintenance";
 
-CREATE EXTENSION IF NOT EXISTS pgstattuple;
-GRANT EXECUTE ON FUNCTION pgstattuple(regclass) TO "identity_maintenance";
+-- 부푼 인덱스 확인용 pgstattuple은 슈퍼유저만 설치할 수 있고 함수의 실행 권한도 슈퍼유저만 줄 수 있다.
+-- 권한이 없으면(42501) 이 둘만 건너뛰고 알림을 남긴다. 다른 오류는 잡지 않는다(docs/devops.md §7.2 '도구 판정과 실행기 계약').
+DO $$ BEGIN
+  CREATE EXTENSION IF NOT EXISTS pgstattuple;
+  GRANT EXECUTE ON FUNCTION pgstattuple(regclass) TO "identity_maintenance";
+EXCEPTION WHEN insufficient_privilege THEN
+  RAISE NOTICE 'pgstattuple 설치·실행 권한 주기를 건너뛴다: %', SQLERRM;
+END $$;

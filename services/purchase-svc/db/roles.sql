@@ -23,5 +23,11 @@ GRANT SELECT ("reprocessed_at"), DELETE ON "held_event" TO "purchase_maintenance
 -- 정비 시간에 보관 기간이 지난 멱등 기록을 지운다(docs/data.md §2 '서비스마다 둔 멱등 기록 표', 플랫폼 deleteExpiredIdempotencyRecords가 읽는 칸만 읽기).
 GRANT SELECT ("account_ref", "operation", "idempotency_key", "created_at"), DELETE ON "order_idempotency" TO "purchase_maintenance";
 
-CREATE EXTENSION IF NOT EXISTS pgstattuple;
-GRANT EXECUTE ON FUNCTION pgstattuple(regclass) TO "purchase_maintenance";
+-- 부푼 인덱스 확인용 pgstattuple은 슈퍼유저만 설치할 수 있고 함수의 실행 권한도 슈퍼유저만 줄 수 있다.
+-- 권한이 없으면(42501) 이 둘만 건너뛰고 알림을 남긴다. 다른 오류는 잡지 않는다(docs/devops.md §7.2 '도구 판정과 실행기 계약').
+DO $$ BEGIN
+  CREATE EXTENSION IF NOT EXISTS pgstattuple;
+  GRANT EXECUTE ON FUNCTION pgstattuple(regclass) TO "purchase_maintenance";
+EXCEPTION WHEN insufficient_privilege THEN
+  RAISE NOTICE 'pgstattuple 설치·실행 권한 주기를 건너뛴다: %', SQLERRM;
+END $$;

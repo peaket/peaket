@@ -246,8 +246,18 @@ export function roleStatements(service: string, spec: RoleSpec): string[] {
     statements.push(`GRANT MAINTAIN ON ${ident} TO ${maintenance};`);
     statements.push(`GRANT DELETE ON ${ident} TO ${maintenance};`);
   }
-  statements.push('CREATE EXTENSION IF NOT EXISTS pgstattuple;');
-  statements.push(`GRANT EXECUTE ON FUNCTION pgstattuple(regclass) TO ${maintenance};`);
+  // pgstattuple 설치와 그 실행 권한 주기는 슈퍼유저만 할 수 있다. 권한이 없으면(42501) 이 둘만 건너뛰고
+  // 알림을 남기며 다른 오류는 잡지 않는다(docs/devops.md §7.2 '도구 판정과 실행기 계약').
+  statements.push(
+    [
+      'DO $$ BEGIN',
+      '  CREATE EXTENSION IF NOT EXISTS pgstattuple;',
+      `  GRANT EXECUTE ON FUNCTION pgstattuple(regclass) TO ${maintenance};`,
+      'EXCEPTION WHEN insufficient_privilege THEN',
+      "  RAISE NOTICE 'pgstattuple 설치·실행 권한 주기를 건너뛴다: %', SQLERRM;",
+      'END $$;',
+    ].join('\n'),
+  );
   return statements;
 }
 
