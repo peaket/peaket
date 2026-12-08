@@ -745,7 +745,7 @@ flowchart LR
   | REST 포트 | 게이트웨이 뒤의 서비스 | 그 서비스로 경로를 보내는 게이트웨이(HTTPRoute가 그 서비스를 가리키는 `gw-*`, §4)만. trust-svc의 REST 포트는 gw-fan만 받는다(허니팟 기록 경로 하나, docs/features/bot-defense.md §7, 추천 적용 2026-10-30). 다만 내부 HTTP(§3.2 REST 행의 예외 경로, docs/api/guidelines.md §8.1의 내부 HTTP 줄)를 부르는 서비스도 같은 REST 포트에 닿아야 하고, 노드 프록시는 경로로 거르지 못한다. 그래서 그 신원은 게이트웨이를 거치지 않고 그 서비스의 바깥 경로에도 닿는다. 서비스는 큰 본문을 읽기 전에 신원을 본다(guidelines §7 '본문을 읽기 전의 차례', 추천 적용 2026-11-17, W9-fix3). 내부 HTTP를 부르는 신원의 목록과, 공개키 묶음을 읽으러 REST 포트에 닿는 게이트웨이는 ADR-0285 결정 1·9다(추천 적용, 2026-11-18, BAT-061 계획) | 지나지 않는다 |
   | 제어 gRPC 포트 | admission-ctrl·purchase-svc·queue-svc·payment-svc(명령 6 대체 결제사 전환, ADR-0143) | ops-svc와 비상 런북 Job(`ops-breakglass`)(ADR-0053 결정 11, ADR-0102) | 지나지 않는다(웨이포인트 없는 제어 전용 Service) |
   | 지표 포트(`/metrics`) | 모든 서비스와 작업자 | 클러스터 Prometheus | 지나지 않는다 |
-  | 경보 웹훅 포트(8081 [가정, ADR-0285 결정 6 보충 대기], 추천 적용 2026-12-08, F-01-11-s5 계획) | ops-svc(Alertmanager 경보 받기, ADR-0145 결정 9, 위 §3.2 REST 행 끝) | Alertmanager | 지나지 않는다 |
+  | 경보 웹훅 포트(8081, [ADR-0447](adr/0447-ops-svc-alert-webhook-port-and-token.md)이 ADR-0285 결정 6·9를 보충, 2026-12-08, F-01-11-s5 계획) | ops-svc(Alertmanager 경보 받기, ADR-0145 결정 9, 위 §3.2 REST 행 끝) | Alertmanager | 지나지 않는다 |
 
   표에 없는 포트·신원은 기본으로 거절한다(정책이 걸린 파드는 허용 규칙에 맞는 연결만 받는다, Istio 문서). 남는 위험: 허용된 신원을 가진 파드가 탈취되면 그 파드가 허용받은 포트에는 닿는다. 신원은 '어느 서비스가 불렀나'만 알려 주므로 사용자 권한은 앱이 따로 확인한다(아래 표 '서비스 사이 암호화와 신원').
 
