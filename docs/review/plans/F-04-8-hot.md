@@ -195,6 +195,7 @@
 - 기존 `node --test loadtest/test/analytics.test.mjs`는 기준 트리에서 7/7 통과여야 하고, 시험 커밋 뒤에도 그대로여야 한다.
 - 실제 명령·시험 수·실패 수·까닭 한 줄은 시험 커밋 본문과 최종 보고에 남긴다. 이 계획 파일은 시험 커밋에서 이 절만 고친다.
 - 실행 결과(2026-12-08 09:03 KST, 기준 트리 2676e93d7 + 새 시험 파일만): `node --test loadtest/test/f048-hot.test.mjs` → 시험 8개, 통과 0, 실패 8(파일은 읽혔고 모듈 연결 오류 없음). 까닭 ① `plan.split`이 `undefined` ② `lib.hotSlotOf가 없다` ③ `seat 0번째는 배경 회차 0 몫`(hotSplit을 줘도 `eventIdOf`가 핫 ID `aaaaaaaa-…`를 돌려줌, 실제 결함) ④ `produce.countSent가 없다` ⑤ `lib.hotConditionOf가 없다` ⑥ `expectedAccuracy(...).rtByEvent`가 `undefined` ⑦ `lib.offsetAgeMs가 없다` ⑧ `freshnessFromSamples(...).hot`이 건수 칸 `[4999, 300]`(기대 ms 칸 `[1200, 800]`). 기존 `node --test loadtest/test/analytics.test.mjs` → 7/7 통과.
+- 시험 리뷰 고침 뒤 실행 결과(2026-12-08 09:13 KST, 트리 bdd227b7a + 고친 시험 파일, TR-01·02·03·04 반영): `node --test loadtest/test/f048-hot.test.mjs` → 시험 8개, 통과 0, 실패 8, 모듈 연결·문법 오류 없음. 첫 실패 까닭은 위 줄과 같다(새로 더한 단언은 각 시험의 첫 실패 뒤에 있어 기준 트리에서는 닿지 않는다). 더한 `verifyRun` 대역 호출(ClickHouse `rows` → 빈 결과, Kafka `fetchOffsets` → 끝 오프셋까지 커밋)은 기준 트리의 `verifyRun`에서 따로 돌려 오류 없이 판정을 내는 것을 봤고, `verify.mjs` `main` 정적 확인은 기준 트리에서 `plan` 없음·`config.mode` 없음으로 실패한다. 기존 `node --test loadtest/test/analytics.test.mjs` → 7/7 통과.
 
 ## 리뷰
 

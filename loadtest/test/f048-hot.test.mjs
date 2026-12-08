@@ -85,6 +85,58 @@ function matchingRun(byPartition, split, backgroundIds) {
   return { start, end, manifest };
 }
 
+/**
+ * 외부 경계 대역: ClickHouse 클라이언트(docker.mjs clickhouseClient)와 Kafka 관리 클라이언트(platform createKafkaAdmin).
+ * 업무 로직이 아니라 저장소·브로커 경계라 가짜로 바꿀 수 있다(mock-policy 허용 목록). 진짜와 같은 메서드·반환 모양만 둔다:
+ * ch.rows(sql) → 행 배열(여기서는 빈 결과), admin.fetchOffsets({ groupId }) → [{ topic, partitions: [{ partition, offset }] }]
+ * (끝 오프셋까지 커밋해 '밀림 남음' 까닭이 붙지 않게 한다). 단언은 이 대역의 답이 아니라 verifyRun이 만든 판정을 본다.
+ */
+function boundaryFakes(end) {
+  const ch = { rows: async () => [] };
+  const admin = {
+    fetchOffsets: async () =>
+      Object.entries(end ?? {}).map(([topic, parts]) => ({
+        topic,
+        partitions: Object.entries(parts).map(([p, o]) => ({ partition: Number(p), offset: String(o.high) })),
+      })),
+  };
+  return { ch, admin };
+}
+
+/** 핫 밀림 표본 n개(정상 구간). ms = 1,000 + 10i, 건수 = 10(i + 1) */
+function hotSamples(n) {
+  return Array.from({ length: n }, (_, i) => ({ at: i * 2_000, phase: 'steady', hotLagMs: 1_000 + i * 10, hotLagRecords: (i + 1) * 10 }));
+}
+
+/** matchingRun 꼴의 입력을 실제 verifyRun 길로 넘긴다(매니페스트는 mergeManifests로 합친 모양) */
+async function verifyHot(r, extra = {}) {
+  const manifest = verify.mergeManifests([
+    {
+      runId: 'f048-hot-test',
+      shard: 0,
+      status: 'done',
+      producerFailures: 0,
+      sent: sumValues(r.manifest.byRecord),
+      sums: { orderAmount: 0, paymentAmount: 0 },
+      results: { hold: {}, verdict: {} },
+      ...r.manifest,
+    },
+  ]);
+  return verify.verifyRun({
+    ...boundaryFakes(r.end),
+    manifest,
+    start: r.start,
+    end: r.end,
+    groups: { analytics: 'g-analytics', rt: 'g-rt' },
+    samples: hotSamples(20),
+    mode: 'hot',
+    ...extra,
+  });
+}
+
+/** 판정 까닭 가운데 기준 보고에 없는 것(대역 때문에 붙는 공통 까닭을 걸러 낸다) */
+const extraReasons = (report, baseline) => report.reasons.filter((r) => !baseline.reasons.includes(r));
+
 /** 원본에서 top-level 함수 한 덩어리(다음 0열 선언 전까지)를 잘라 낸다 */
 function topLevelSection(src, name) {
   const m = new RegExp(`^(?:export\\s+)?(?:async\\s+)?function\\s+${name}\\b`, 'm').exec(src);
@@ -226,6 +278,27 @@ test('ST-T17 ② i번째 좌석·주문 레코드의 회차 몫은 어느 구간
   assert.deepEqual(lib.hotSlotOf(big, N, 0), refSlot(big, N, 0));
   assert.deepEqual(lib.hotSlotOf(big, N, 0), { hot: false, event: 0 });
   assert.deepEqual(lib.hotSlotOf(big, N, big.total - 1), { hot: true, event: null });
+
+  // 곱 i × H가 2^53을 넘는 몫: 조용히 반올림하지 않고 BigInt로 정확히 계산하거나 RangeError다(계획 §2.2).
+  // 이 몫에서 Number 곱셈은 끝 번호 근처(T − 50 등)에서 BigInt와 다른 답을 낸다.
+  const huge = { total: 1_209_876_530, hot: 123_456_789, perBackground: 98_765_431 };
+  assert.equal(huge.hot + huge.perBackground * N, huge.total);
+  assert.ok(huge.total * huge.hot > Number.MAX_SAFE_INTEGER);
+  const refBig = (i) => {
+    const before = (x) => (BigInt(x) * BigInt(huge.hot)) / BigInt(huge.total);
+    if (before(i + 1) > before(i)) return { hot: true, event: null };
+    return { hot: false, event: Number((BigInt(i) - before(i)) % BigInt(N)) };
+  };
+  for (let i = huge.total - 60; i < huge.total; i++) {
+    let outcome;
+    try {
+      outcome = { value: lib.hotSlotOf(huge, N, i) };
+    } catch (err) {
+      outcome = { err };
+    }
+    if (outcome.err) assert.ok(outcome.err instanceof RangeError, `번호 ${i}: RangeError가 아닌 오류 ${outcome.err}`);
+    else assert.deepEqual(outcome.value, refBig(i), `번호 ${i}: 정수 넘침으로 몫이 어긋났다`);
+  }
 });
 
 // ───────────────────────── ③ 파티션과 회차 ID ─────────────────────────
@@ -310,6 +383,19 @@ test('ST-T17 ④ 발생기는 보낸 레코드를 파티션별·회차별로 매
   assert.equal(manifest.byEvent[BG_IDS[2]].seat, 1);
   assert.equal(manifest.byEvent[BG_IDS[2]].order ?? 0, 0);
 
+  // sendBatch에서 옮겨 오는 다른 셈(결제 금액·홀드·판정 결과)도 같은 함수가 한다(노멀 실행의 정확성 기대)
+  const other = { byRecord: { payment: 0, hold: 0, verdict: 0 }, sums: { orderAmount: 0, paymentAmount: 0 }, results: { hold: {}, verdict: {} }, sent: 0, byPartition: {}, byEvent: {} };
+  produce.countSent(other, { kind: 'payment', topic: 'trade.payments', partition: 2, eventId: HOT_ID, amount: 35_000, result: null, resultKind: null });
+  produce.countSent(other, { kind: 'hold', topic: 'telemetry.purchase', partition: 0, eventId: HOT_ID, amount: 0, result: 'HELD', resultKind: 'hold' });
+  produce.countSent(other, { kind: 'hold', topic: 'telemetry.purchase', partition: 0, eventId: HOT_ID, amount: 0, result: 'CONFLICT', resultKind: 'hold' });
+  produce.countSent(other, { kind: 'verdict', topic: 'telemetry.trust-verdicts', partition: 1, eventId: HOT_ID, amount: 0, result: 'PASS', resultKind: 'verdict' });
+  assert.deepEqual(other.byRecord, { payment: 1, hold: 2, verdict: 1 });
+  assert.equal(other.sent, 4);
+  assert.deepEqual(other.sums, { orderAmount: 0, paymentAmount: 35_000 });
+  assert.deepEqual(other.results, { hold: { HELD: 1, CONFLICT: 1 }, verdict: { PASS: 1 } });
+  assert.equal(other.byPartition['trade.payments'][2], 1);
+  assert.equal(other.byEvent[HOT_ID].hold, 2);
+
   // 샤드 매니페스트 합치기: 키별로 더하고 한쪽에만 있는 키도 남는다
   const shard = (n, byPartition, byEvent) => ({ runId: 'r', mode: 'hot', shard: n, status: 'done', sent: 0, producerFailures: 0, byRecord: {}, byPartition, byEvent });
   const merged = verify.mergeManifests([
@@ -337,7 +423,7 @@ test('ST-T17 ④ 발생기는 보낸 레코드를 파티션별·회차별로 매
 
 // ───────────────────────── ⑤ 조건 확인(무효) ─────────────────────────
 
-test('ST-T17 ⑤ 핫 실행은 토픽·파티션별 오프셋이 다시 계산한 계획과 다르면 조건 불일치로 무효다', () => {
+test('ST-T17 ⑤ 핫 실행은 토픽·파티션별 오프셋이 다시 계산한 계획과 다르면 조건 불일치로 무효다', async () => {
   assert.equal(typeof lib.hotConditionOf, 'function', 'lib.hotConditionOf가 없다');
   const plan = lib.buildHotPlan(SMALL);
   const eventIds = { hot: HOT_ID, background: BG_IDS };
@@ -398,8 +484,38 @@ test('ST-T17 ⑤ 핫 실행은 토픽·파티션별 오프셋이 다시 계산�
   delete noPartition.end[SEATS][11];
   assert.equal(lib.hotConditionOf({ plan, eventIds, ...noPartition }).valid, false);
 
-  // 정적 확인: 집계기가 핫 모드에서 조건을 보고, 실행기가 실행 인자로 다시 만든 계획을 넘긴다
-  assert.match(topLevelSection(source('verify.mjs'), 'verifyRun'), /\bhotConditionOf\(/, 'verifyRun이 hotConditionOf를 부르지 않는다');
+  // 회차 ID가 없거나 모자라면 배경 회차 대조를 건너뛰지 않고 무효다(빈 값은 맞음이 아니다)
+  assert.equal(lib.hotConditionOf({ plan, eventIds: { hot: HOT_ID, background: [] }, ...ok }).valid, false, '배경 회차 ID 0개');
+  assert.equal(lib.hotConditionOf({ plan, eventIds: { hot: HOT_ID, background: BG_IDS.slice(0, 10) }, ...ok }).valid, false, '배경 회차 ID 10개');
+  assert.equal(lib.hotConditionOf({ plan, eventIds: { background: BG_IDS }, ...ok }).valid, false, '핫 회차 ID 없음');
+
+  // 집계기(verifyRun)가 조건 확인 결과를 실제로 판정에 쓴다: 외부 경계만 대역으로 두고 진짜 verifyRun 길을 지난다
+  const goodReport = await verifyHot(ok, { plan, eventIds });
+  assert.equal(goodReport.hotCondition?.valid, true, `맞는 실행의 report.hotCondition: ${JSON.stringify(goodReport.hotCondition)}`);
+  assert.ok(!goodReport.reasons.some((r) => r.includes('인기 회차 조건 불일치')), `맞는 실행에 조건 불일치 까닭: ${goodReport.reasons.join(' / ')}`);
+
+  const badReport = await verifyHot(bad, { plan, eventIds });
+  assert.equal(badReport.hotCondition?.valid, false);
+  assert.equal(badReport.verdict, 'invalid');
+  assert.ok(badReport.reasons.some((r) => r.includes('인기 회차 조건 불일치')), `무효 까닭에 '인기 회차 조건 불일치'가 없다: ${badReport.reasons.join(' / ')}`);
+
+  // 핫 모드인데 계획이나 회차 ID가 없으면 무효다(맞는 실행보다 무효 까닭이 하나 이상 더 붙는다)
+  const noPlan = await verifyHot(ok, { eventIds });
+  assert.equal(noPlan.verdict, 'invalid');
+  assert.ok(extraReasons(noPlan, goodReport).length >= 1, `plan 없는 핫 실행에 더 붙은 까닭이 없다: ${noPlan.reasons.join(' / ')}`);
+  const noIds = await verifyHot(ok, { plan });
+  assert.equal(noIds.verdict, 'invalid');
+  assert.ok(extraReasons(noIds, goodReport).length >= 1, `회차 ID 없는 핫 실행에 더 붙은 까닭이 없다: ${noIds.reasons.join(' / ')}`);
+
+  // 정적 확인: 집계기가 핫 모드에서 조건을 보고, 실행기와 verify 명령이 실행 인자로 다시 만든 계획을 넘긴다
+  const verifySrc = source('verify.mjs');
+  assert.match(topLevelSection(verifySrc, 'verifyRun'), /\bhotConditionOf\(/, 'verifyRun이 hotConditionOf를 부르지 않는다');
+  const verifyMain = topLevelSection(verifySrc, 'main');
+  const mainCalls = callsOf(verifyMain, 'verifyRun');
+  assert.equal(mainCalls.length, 1, 'verify.mjs main의 verifyRun 호출 수');
+  assert.match(mainCalls[0], /\bplan\b/, 'verify.mjs main의 verifyRun 호출에 plan이 없다');
+  assert.match(mainCalls[0], /\beventIds\b/, 'verify.mjs main의 verifyRun 호출에 eventIds가 없다');
+  assert.match(verifyMain, /config\??\.mode/, 'verify.mjs main이 모드를 run.json config.mode에서 읽지 않는다(최상위 mode는 없다)');
   const run = source('run.mjs');
   assert.match(run, /\bbuildHotPlan\(/, 'run.mjs가 buildHotPlan으로 계획을 만들지 않는다');
   const verifyCalls = callsOf(run, 'verifyRun');
@@ -507,7 +623,7 @@ test('ST-T17 ⑦ 핫 파티션 밀림은 오프셋–시각 기록으로 보간�
 
 // ───────────────────────── ⑧ 핫 판정 ─────────────────────────
 
-test('ST-T17 ⑧ 핫 판정은 ms 밀림 표본만 쓰고 표본이 없으면 통과가 아니라 무효이며 보고서는 시간과 건수를 따로 적는다', () => {
+test('ST-T17 ⑧ 핫 판정은 ms 밀림 표본만 쓰고 표본이 없으면 통과가 아니라 무효이며 보고서는 시간과 건수를 따로 적는다', async () => {
   const f = verify.freshnessFromSamples([
     { at: 0, phase: 'steady', hotLag: 4_999 }, // 예전 산출물의 건수 칸: ms로 읽지 않는다
     { at: 1_000, phase: 'steady', hotLagMs: 1_200, hotLagRecords: 3_600 },
@@ -527,6 +643,24 @@ test('ST-T17 ⑧ 핫 판정은 ms 밀림 표본만 쓰고 표본이 없으면 �
   assert.equal(lib.judgeRun({ ...base, mode: 'hot', hot: { samples: [1_000, 1_500, 2_000, 2_500, lib.HOT_LAG_LIMIT_MS] } }).verdict, 'fail');
   assert.equal(lib.judgeRun({ ...base, mode: 'hot', hot: { samples: [1_000, 1_500] } }).verdict, 'invalid');
   assert.equal(lib.judgeRun({ ...base, mode: 'run' }).verdict, 'pass');
+
+  // 진짜 verifyRun 길(외부 경계만 대역): 핫 모드면 표본 수와 상관없이 report.hot이 실리고, 건수 p95는 따로 낸다
+  const plan = lib.buildHotPlan(SMALL);
+  const eventIds = { hot: HOT_ID, background: BG_IDS };
+  const ok = matchingRun(refByPartition(SMALL_SPLIT, 12, 11), SMALL_SPLIT, BG_IDS);
+  const withSamples = await verifyHot(ok, { plan, eventIds });
+  assert.ok(withSamples.hot, 'report.hot이 없다');
+  assert.equal(withSamples.hot.count, 20);
+  assert.equal(withSamples.hot.p95, 1_180); // ms 1,000..1,190의 가장 가까운 순위 p95(19번째)
+  assert.equal(withSamples.hot.recordsP95, 190); // 건수 10..200의 p95(19번째)
+  assert.ok(!withSamples.reasons.some((r) => r.includes('밀림 샘플')), `표본 20개인데 표본 부족 까닭: ${withSamples.reasons.join(' / ')}`);
+
+  const zero = await verifyHot(ok, { plan, eventIds, samples: [] });
+  assert.ok(zero.hot, '표본 0개인 핫 실행에 report.hot이 없다(핫 판정을 건너뛰었다)');
+  assert.equal(zero.hot.count, 0);
+  assert.equal(zero.hot.valid, false);
+  assert.equal(zero.verdict, 'invalid');
+  assert.ok(zero.reasons.some((r) => r.includes('밀림 샘플이 0개')), `표본 부족 까닭이 없다: ${zero.reasons.join(' / ')}`);
 
   // 보고서: 핫이면 조건 줄과 시간·건수 밀림 줄, 핫이 아니면 둘 다 없다
   const minimal = (mode, extra) => ({
