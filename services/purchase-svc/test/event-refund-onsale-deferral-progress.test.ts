@@ -160,7 +160,7 @@ describe('R-T53 ⑪ 지금 미루는 중인 요청의 GetEventRefundJob은 미�
     expect(w.calls).toEqual([]);
   });
 
-  test('R-T53 ⑪ 신청 창이 열린 연기(REFUND_WINDOW) 요청도 창 안에서 신청을 받아 미루면 두 칸을 싣는다', async () => {
+  test('R-T53 ⑪ 신청 창이 열린 연기(REFUND_WINDOW) 요청도 창 안에서 신청을 받아 미루면 다시 볼 시각 −1ms까지 두 칸을 싣고 그 시각 정각부터는 싣지 않는다', async () => {
     const w = world({ targets: [target(1), target(2)], nowMs: T - 30 * MIN });
     w.source.opens = [{ eventId: OTHER, opensAtMs: T, scale: 'MEDIUM' }];
     await w.service.start({
@@ -178,10 +178,25 @@ describe('R-T53 ⑪ 지금 미루는 중인 요청의 GetEventRefundJob은 미�
     expect(applied.status).toBe('REFUND_WINDOW');
     expect(w.store.requests.get(REQUEST)?.onsaleDeferral).toEqual({ sinceMs: T - 5 * MIN, untilMs: T + 60 * MIN });
 
-    const a = await (await w.job())(REQUEST);
+    const get = await w.job();
+    const a = await get(REQUEST);
     expect(a.state).toBe('REFUND_JOB_STATE_REFUND_WINDOW');
     expect(msOf(a.onsale_deferred_since)).toBe(T - 5 * MIN);
     expect(msOf(a.onsale_deferred_until)).toBe(T + 60 * MIN);
+
+    // RV-01: REFUND_WINDOW에도 같은 경계를 건다. 실행기 틱을 돌리지 않고 시계만 옮기므로 상태·저장 미룸은 그대로다
+    w.at(T + 60 * MIN - 1);
+    const before = await get(REQUEST);
+    expect(before.state).toBe('REFUND_JOB_STATE_REFUND_WINDOW');
+    expect(msOf(before.onsale_deferred_since)).toBe(T - 5 * MIN);
+    expect(msOf(before.onsale_deferred_until)).toBe(T + 60 * MIN);
+
+    w.at(T + 60 * MIN);
+    const at = await get(REQUEST);
+    expect(at.state).toBe('REFUND_JOB_STATE_REFUND_WINDOW');
+    expectNoDeferral(at);
+    expect(w.store.requests.get(REQUEST)?.onsaleDeferral).toEqual({ sinceMs: T - 5 * MIN, untilMs: T + 60 * MIN });
+    expect(withoutDeferral(at)).toEqual(withoutDeferral(before));
     expect(w.calls).toEqual([]);
   });
 });

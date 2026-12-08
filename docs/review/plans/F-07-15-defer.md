@@ -188,6 +188,10 @@ node tools/ci/roles-check.mjs --base a12de6806 --head HEAD
 - **가짜**: purchase는 시계(주입 `nowMs`)·일정 원천(`OnsaleOpensSource` 짝 가짜)·결제사 취소기(기록만)·메모리 저장소(`MemoryEventRefundStore`를 상속한 통과 감시, `markOnsaleDeferral` 횟수만 셈)뿐이고 실행기·달력 캐시·미룸 판정·gRPC 처리기는 진짜다. ops는 포트 `EventRefundReader`만 대역이다. 실제 포트 열기(127.0.0.1:0)·동적 gRPC 패키지 타입은 시험 파일에 `real-time`·`type-escape` 표기를 달았다.
 - **typecheck(기준 트리 + 새 시험)**: `services/purchase-svc`·`services/ops-svc`·`apps/console-host`에서 `npx tsc --noEmit -p .` 셋 다 끝 코드 0. 답은 `Record<string, unknown>`·`toHaveProperty`·펼쳐 붙이기로 읽어 기준 포트 타입을 넘지 않는다.
 - **lint**: `npx eslint` 새 `.mjs` 둘 오류 0(서비스 시험 `.ts`는 뿌리 ESLint 범위 밖).
+- **시험 리뷰 반영(RV-01·RV-02, 2026-12-08 13:55~14:05 KST, 같은 시험 담당, `Fix-By: test`)**: 기준 트리(`ba87d30d2`, 제품 코드·계약은 `a12de6806`과 같음)에서 고친 두 파일을 하나씩 다시 돌렸다. **수는 그대로다: purchase 7 중 실패 4·통과 3, console-host `model/onsale.test.mjs` 3 중 실패 3.** 합계도 새 시험 16 중 실패 11·통과 5 그대로, 파일째 실패 0.
+  - RV-01: P1b 이름을 `R-T53 ⑪ 신청 창이 열린 연기(REFUND_WINDOW) 요청도 창 안에서 신청을 받아 미루면 다시 볼 시각 −1ms까지 두 칸을 싣고 그 시각 정각부터는 싣지 않는다`로 바꾸고, 실행기 틱 없이 시계만 옮겨 상태가 `REFUND_WINDOW`인 채로 −1ms에 두 칸이 있고 정각에 없음(저장 미룸은 남음, 다른 칸은 두 때가 같음)을 같은 gRPC 직렬화로 단언한다. 기준 트리 실패 까닭은 그대로 첫 '싣는다' 단언(`expected undefined to be 1796468100000`)이다. 새 경계 단언이 기준 트리 상태에서 성립하는지는 '싣는다' 단언 넷만 뺀 일회용 사본으로 따로 돌려 통과(상태 REFUND_WINDOW 유지·정각 칸 없음·다른 칸 같음)를 보고 사본은 지웠다.
+  - RV-02: C2가 바꾸기 전 `Intl.DateTimeFormat().resolvedOptions().timeZone`을 적어 두고, 바꾼 뒤 `America/Los_Angeles`가 먹었는지 단언하며, `finally`에서 `process.env.TZ`에 원래 값(없었으면 적어 둔 시간대)을 대입한 뒤 시간대가 처음과 같은지 단언한다. 기준 트리에서 C2 실패 까닭은 그대로 `TypeError: live.onsaleDeferralBanner is not a function`이다(바꾸기·되돌림 단언이 실패했다면 그 오류가 대신 보였을 것이므로 둘 다 지났다).
+  - typecheck: `services/purchase-svc` `npx tsc --noEmit -p .` 끝 코드 0. lint: `onsale.test.mjs` eslint 오류 0.
 
 ## 시험 결과
 
@@ -281,6 +285,7 @@ node tools/ci/roles-check.mjs --base a12de6806 --head HEAD
 | plan | claude-lanecs-f0715-plan | claude-opus-5-5 | 2026-12-08T12:55+09:00 | 2026-12-08T13:25+09:00 |
 | test | claude-lanecs-f0715-test | claude-opus-5-5 | 2026-12-08T13:15+09:00 | 2026-12-08T13:45+09:00 |
 | review | claude-lanecs-f0715-test-review | claude-opus-5-5 | 2026-12-08T13:44+09:00 | 2026-12-08T13:58+09:00 |
+| test | claude-lanecs-f0715-test | claude-opus-5-5 | 2026-12-08T13:55+09:00 | 2026-12-08T14:05+09:00 |
 
 - 시험·시험 리뷰·구현 담당이 자기 역할 커밋에서 자기 줄을 더한다. 같은 세션이 두 역할을 맡지 않는다.
 

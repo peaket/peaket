@@ -49,17 +49,20 @@ test('R-T53 ⑬ onsaleDeferralBanner는 d5 §7.8 문구와 다시 볼 시각을 
   assert.ok(row.includes('`12/8(화) 14:20 KST`'));
 
   // 시스템 시간대가 KST가 아니어도 같은 글이어야 한다(Intl·지역 시각에 기대지 않는다)
+  // RV-02: Node 24는 `delete process.env.TZ`로 시간대를 다시 읽지 않는다. 처음 시간대를 적어 두고 되돌릴 때 대입한다
   const savedTz = process.env.TZ;
+  const originalZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   process.env.TZ = 'America/Los_Angeles';
   try {
+    assert.equal(Intl.DateTimeFormat().resolvedOptions().timeZone, 'America/Los_Angeles', '시간대 바꾸기가 먹지 않았다');
     assert.deepEqual(live.onsaleDeferralBanner({ since: SINCE, until: UNTIL }), { title: TITLE, detail: '12/8(화) 14:20 KST에 다시 확인합니다' });
     // UTC 15:00은 KST 다음 날 00:00이다(날짜·요일이 바뀌는 경계)
     assert.equal(live.onsaleDeferralBanner({ since: SINCE, until: '2026-12-08T15:00:00.000Z' }).detail, '12/9(수) 00:00 KST에 다시 확인합니다');
     // 월·일은 0을 채우지 않고 시·분은 두 자리다
     assert.equal(live.onsaleDeferralBanner({ since: '2027-01-04T22:00:00.000Z', until: '2027-01-04T23:05:00.000Z' }).detail, '1/5(화) 08:05 KST에 다시 확인합니다');
   } finally {
-    if (savedTz === undefined) delete process.env.TZ;
-    else process.env.TZ = savedTz;
+    process.env.TZ = savedTz ?? originalZone;
+    assert.equal(Intl.DateTimeFormat().resolvedOptions().timeZone, originalZone, '시간대가 처음 값으로 돌아오지 않았다');
   }
 });
 
