@@ -149,7 +149,7 @@ describe('F025-SET 매개변수 허용 목록(ADR-0365 결정 13, B2·B5)', () =
   });
 
   test('F025-SET ② 명령 9는 reviews만 받고 wishlist·빈 글·REVIEWS·없음·모르는 칸은 도메인에서 INVALID다', () => {
-    expect([...FEATURE_FLAGS]).toEqual(['reviews']);
+    expect([...FEATURE_FLAGS]).toEqual(['reviews', 'kopis-report']); // F-07-16-g3: ADR-0445 결정 1이 kopis-report를 더했다
     expect(featureOffParamsOf({ flag: 'reviews' })).toEqual({ flag: 'reviews' });
     for (const [label, p] of [
       ['wishlist', { flag: 'wishlist' }],
