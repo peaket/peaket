@@ -231,12 +231,21 @@ node tools/ci/roles-check.mjs --base bb2cfca1d --head HEAD
 
 | 대상 | 기준 트리에서 확인한 것 | 새 시험의 기대 | 실제 수(시험 담당) |
 | --- | --- | --- | --- |
-| ops 받기 종류 | `AUDIT_INTAKE_PAYLOADS`에 `SELLER_PROFILE_CHANGE_DECIDED`가 없다(`git grep` 0건). `AuditRecordIntakeBody.recordType` enum이 목록에서 만들어지므로 그 종류는 400이다 | J-T43 ⑤의 바른 본문 202 단언이 400으로 실패, 거절 단언은 회귀 대조(끝의 202)에서 실패 | (아직) |
-| core 도메인 | `domain/seller-change-audit.ts`가 없다 | import 실패로 파일째 실패 | (아직) |
-| core 응용·저장소 | `PromoterStore`에 `listUnsentSellerChangeAudits`·`markSellerChangeAuditSent`·`recordSellerChangeAuditRefusal`가 없고(`promoter-ports.ts`), `Promoters.decideSellerChange`는 결정 뒤 로그만 남긴다(`promoters.ts` 213~250행) | 싱크 호출 1번·미전송 상태 단언이 실패 | (아직) |
-| core HTTP 어댑터 | core-svc에 `/internal/v1/ops/audit-records`를 부르는 코드가 0건이다(payment·queue에만 있다) | import 실패 | (아직) |
-| 마이그레이션 | `seller_profile_change`에 감사 칸이 없다(0066·0068, data.md ERD) | 통합 시험의 칸·인덱스 단언과 `core_ops` 갱신이 SQL 오류로 실패 | (아직) |
-| 회귀 | 결정 규칙·응답·권한 시험은 기준 트리에서 통과한다 | 구현 뒤에도 통과 | (아직) |
+| ops 받기 종류 | `AUDIT_INTAKE_PAYLOADS`에 `SELLER_PROFILE_CHANGE_DECIDED`가 없다(`git grep` 0건). `AuditRecordIntakeBody.recordType` enum이 목록에서 만들어지므로 그 종류는 400이다 | J-T43 ⑤의 바른 본문 202 단언이 400으로 실패, 거절 단언은 회귀 대조(끝의 202)에서 실패 | `audit-intake-seller-change.test.ts` **3/3 실패**. 셋 다 바른 본문이 `400 invalid-body`(종류 모름)라서다: 받기·중복 시험은 첫 202 단언, 경계값 시험은 1개 칸 202 단언, 거절 시험은 끝의 대조 202 단언에서 멈춘다(거절 24건 자체는 400이라 통과해 버리므로 대조가 있어야 실패가 보인다) |
+| core 도메인 | `domain/seller-change-audit.ts`가 없다 | import 실패로 파일째 실패 | `seller-change-audit.test.ts` **15건 모두 실패**(파일째: `Cannot find module '../src/modules/catalog/domain/seller-change-audit.js'`) |
+| core 응용·저장소 | `PromoterStore`에 `listUnsentSellerChangeAudits`·`markSellerChangeAuditSent`·`recordSellerChangeAuditRefusal`가 없고(`promoter-ports.ts`), `Promoters.decideSellerChange`는 결정 뒤 로그만 남긴다(`promoters.ts` 213~250행) | 싱크 호출 1번·미전송 상태 단언이 실패 | `seller-change-audit.http.test.ts` **23건 모두 실패**(파일째: 첫 import `Cannot find module '../src/modules/catalog/adapters/http-seller-change-audit.js'`. 같은 파일이 `application/seller-change-audits.js`·`domain/seller-change-audit.js`와 포트의 새 이름도 가져온다). 응용 10건(J-T43 ① 3·② 1·③ 2·④ 3·⑥ 1) |
+| core HTTP 어댑터 | core-svc에 `/internal/v1/ops/audit-records`를 부르는 코드가 0건이다(payment·queue에만 있다) | import 실패 | 같은 파일의 어댑터 13건(② 2·④ 3·③ 8, 위 23건에 듦) |
+| 마이그레이션 | `seller_profile_change`에 감사 칸이 없다(0066·0068, data.md ERD) | 통합 시험의 칸·인덱스 단언과 `core_ops` 갱신이 SQL 오류로 실패 | `f079-seller-change-audit.int.test.ts` 4건(⑦ 3·⑥ 1) **미실행(측정 창)**: 09:28부터 Docker 줄에 섰으나 09:43~약 10:53 측정 창(감독 멈춤 파일)으로 잡기가 막혔고 앞 줄이 넷 남아, 감독 지시(2026-12-08)대로 돌리지 않고 커밋한다. 기준 트리에서의 실패 까닭은 타입 검사로만 확인했다: `DrizzlePromoterStore`에 `listUnsentSellerChangeAudits`·`markSellerChangeAuditSent`·`recordSellerChangeAuditRefusal`이 없다(TS2339 11건). 실행하면 칸 시험은 `audit%` 칸 0행으로, 나머지 셋은 없는 메서드 호출로 실패할 것이다. 구현 담당이 §7 게이트에서 Docker 잠금 안에 처음 돈다 |
+| 회귀 | 결정 규칙·응답·권한 시험은 기준 트리에서 통과한다 | 구현 뒤에도 통과 | 시험 담당은 회귀를 다시 돌리지 않았다(제품 코드를 바꾸지 않았다). 구현 담당이 §7 게이트에서 본다 |
+
+**시험 담당 기록(2026-12-08, `claude-lanecs-f079-test`, 기준 트리 `c284432bf`)**
+
+- 새 시험 4파일 45건: ops `services/ops-svc/test/audit-intake-seller-change.test.ts` 3(J-T43 ⑤), core `services/core-svc/test/seller-change-audit.test.ts` 15(J-T43 ②④), `services/core-svc/test/seller-change-audit.http.test.ts` 23(J-T43 ①②③④⑥, 어댑터 13 포함), Docker `services/core-svc/test-int/f079-seller-change-audit.int.test.ts` 4(J-T43 ⑥⑦). 계획 §6 'core HTTP 어댑터' 행은 '같은 파일'을 골라 HTTP 시험 파일 끝 묶음에 두었다.
+- 돌린 명령: `pnpm exec turbo run build --filter=@peaket/core-svc^... --filter=@peaket/ops-svc^...`(7/7, 캐시), `pnpm --filter @peaket/ops-svc exec vitest run test/audit-intake-seller-change.test.ts`, `pnpm --filter @peaket/core-svc exec vitest run test/seller-change-audit.test.ts test/seller-change-audit.http.test.ts`, 통합(`pnpm exec vitest run --config vitest.integration.config.mjs test-int/f079-seller-change-audit.int.test.ts`, core-svc 폴더)은 측정 창으로 Docker 잠금을 잡지 못해 미실행이다(위 표 마이그레이션 행). `python -X utf8 tools/doc-check/check_all.py` 오류 0·경고 13. `pnpm lint` 통과(뿌리 ESLint는 시험 파일을 보지 않는다). 타입 검사(`tsc --noEmit -p tsconfig.json`): ops-svc 통과, core-svc는 새 시험 세 파일에서만 오류 33건이고 모두 아직 없는 이름 때문이다(새 모듈 셋, 포트의 `SellerChangeAuditSink`·`SellerChangeAuditRefused`·`SellerChangeAuditRefusal`, 저장소 메서드 셋, `AppModule.register`의 `sellerChangeAuditSink`, 메모리 행 감사 칸 셋, 그 형을 따라 생긴 암시 any). 구현이 위 인터페이스를 만들면 사라져야 한다
+- 단언 값의 출처: 종류·사건 키 꼴·여섯 칸·남기지 않는 칸은 settlement §8 행과 §13 J-T43, 거절 3번·재전송 30분은 guidelines §8.1 행의 [가정], 칸 이름·기본값·부분 인덱스는 data.md와 이 계획 §4.3. 사유 SHA-256은 시험이 `node:crypto`로 실행 중에 계산한다(글자 그대로 적은 해시 없음).
+- **인터페이스 빈칸(§5에 없어 시험이 고른 이름. 구현 담당은 이 이름으로 만들거나 '시험 이의'에 적는다)**: `AppModule.register({ memory: true, …, sellerChangeAuditSink })` 칸 이름, `SellerChangeAudits`는 Nest 공급자(`svc.app.get`)이고 저장소는 `PROMOTER_STORE`로 꺼냄, 메모리 저장소 행(`MemoryCatalogRepository.sellerChanges` 원소)의 감사 칸 `auditSentAt`·`auditRefusedCount`·`auditFailedAt`, `new SellerChangeAuditRefused(refusal)`, `new HttpSellerChangeAuditSink(opsBaseUrl, internalToken)`·`new UnconfiguredSellerChangeAuditSink()`, 로그 `ops_intake_refused`의 칸 `target: 'audit'`·`eventKey`·`refusal`·`count`(payment `settlement-approval-log.ts`와 같은 이름), `tick()`의 답 `{ sent, refused, failed, deferred }`에서 일시 실패는 `deferred`, 영구 실패 뒤 차례는 모두 0, 지표는 관리 포트 `/metrics`에 보인다(API 조립에도 등록).
+- **짝 대역**: HTTP 시험의 `ScriptedAuditSink`는 `SellerChangeAuditSink`를 `implements`한다. 대역의 세 결과(끝·`SellerChangeAuditRefused`·그 밖의 Error)가 진짜 어댑터가 내는 셋과 같은지는 같은 파일의 어댑터 묶음이 로컬 `node:http` 대역 서버로 본다(`// real-time:` 표기, `http-payout-registration.test.ts` 선례). 시간 초과 시험은 어댑터의 2초 [가정] 상한을 실제로 기다린다(시험 하나 10초 한도).
+- **⑥의 겹침 시험**: 대역 `gate` 모드로 `sendOne`과 `tick`을 ops 앞에서 세운 뒤 하나를 풀어 보낸 시각을 채우고, 시계를 옮긴 뒤 나머지를 푼다. 겹침을 막아 한쪽만 보내는 구현도 통과한다(본문 같음·보낸 시각 처음 값만 본다). 저장소 포트의 조건부 갱신은 같은 시험 끝과 통합 시험 ⑥이 따로 본다.
 
 ## 리뷰
 
@@ -268,6 +277,7 @@ node tools/ci/roles-check.mjs --base bb2cfca1d --head HEAD
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-lanecs-f079-plan | claude-opus-5-5 | 2026-12-08T08:40+09:00 | 2026-12-08T09:10+09:00 |
+| test | claude-lanecs-f079-test | claude-opus-5-5 | 2026-12-08T09:13+09:00 | 2026-12-08T10:05+09:00 |
 
 ## 열린 질문·막는 것
 
