@@ -1003,6 +1003,7 @@
 | R-954 | 측정 창 2 — F-04-8 S4 인기 회차(r3 세그폴트·r4 호스트 포화로 무효, 참고 핫 밀림 p95 260.9초)와 F-05-9 O-T40 3회(대역 API에 큐 비움 보고 길이 없어 무효, (b)·(c) 통과, 무효 참고 평소 p95 4.5~9.8초). | docs/BUILD_ORDER.md(F-04-8·F-05-9 행, OPS-170·GAT-350 꼬리), docs/PROGRESS.md, docs/review/measurements/F-04-8.md §11, docs/review/measurements/F-05-9-k10.md, docs/perf-ledger.md, docs/perf-ledger/runs/2026-12-08-f059-k10-r3/, docs/review/ledger-notes.md, docs/00-summary.md §4, docs/review/consistency-review.md | 측정 산출물·하네스 판정 대조 | 결과 |
 | R-955 | 측정 창 갈래 보류(소유자 결정) — 다시 시작 조건: lane4-demo 멈춤, ticketing-* 멈춤, 코드 갈래 셋이 끝났거나 쉼. 시작 뒤 차례: 하네스 고침 둘 → F-05-9 O-T40 → F-04-8 S4 → (조건부) F-08-1 → kind 행 → F-08-5. | docs/PROGRESS.md, docs/00-summary.md §4, docs/review/consistency-review.md | 소유자 원문 대조 | 결과 |
 | R-956 | 명령 9 '배경 작업 멈춤'의 대상 이름이 정본에 없어 공연예술통합전산망 1일 전송(kopis-report)을 운영자가 멈출 수 없었다 | docs/features/control-tower.md §3, docs/adr/0445-kopis-report-pause-feature-flag-key.md, services/core-svc/src/relay-control-sync.ts, services/core-svc/src/modules/kopis/, services/ops-svc/src/modules/commands/domain/ | 소유자 결정 A로 키 하나를 정하고 relay가 설정만 읽어 리포터 시작에서 멈춤을 본다({enabled:false}만 멈춤) | 통과 |
+| R-957 | F-01-11의 퍼널 기준선·처리량 급감(V-T11)과 자원 누수 경보가 없었다 | packages/platform/src/funnel.ts, services/ops-svc/src/modules/funnel-baseline/, deploy/platform/observability/alerts/ops-140.yaml, docs/review/plans/F-01-11-s4.md, docs/BUILD_ORDER.md(F-01-11 행), docs/PROGRESS.md | B등급 시험 먼저: 시험 리뷰 지적 FR-1·시험 이의 TO-1 반영 뒤 구현, promtool 11/11·V-T11 ②·통합 둘·단위 시험·lint·typecheck·roles-check 통과, s5 몫과 파이프라인 경보는 남김 | 통과 |
 
 ## 4. 숫자 일치표
 
