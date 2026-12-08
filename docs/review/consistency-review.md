@@ -1015,6 +1015,7 @@
 | R-966 | Solapi 흉내 설정 이름이 webhookKeyHex로 바뀐 뒤 N-T29 ⑥-f 시험이 옛 이름을 넘겨 develop CI node 잡이 빨강이었다 | services/core-svc/test/notify-provider-sms-fallback.test.ts | 시험이 SHA1(secret) hex를 실행 중에 만들어 흉내와 제품 웹훅 키에 같은 값으로 넘긴다 | 통과 |
 | R-967 | 관리 계정 역할 변경·초대의 멱등 재전송이 호출자를 가리지 않아 다른 운영자의 결과를 돌려줄 수 있었고, 상세 세션 기기 칸이 비었으며, 야간 DAST가 결과 파일 없이 원인 모를 실패만 냈다 | services/ops-svc/src/modules/admin-accounts/, services/identity-svc/src/modules/{admin,session}/, tools/ci/scan-tools.mjs | 멱등 기록 주인과 요청 ID를 부른 계정 범위로 좁히고 기기 칸·지정 시각을 정본대로 채우며, ZAP 결과 폴더를 열고 오류 글에 표준 오류 끝을 싣는다(BOT-152 ⑱~㉓, BOT-161 ⑤⑥) | 통과 |
 | R-968 | 15시 미승인 만료의 경계·동시 만료·09시 사슬·트랜잭션 되돌림이 실제 DB로 증명되지 않았고, ops 포트가 판매자 목록·첫 만료를 선택 칸으로 둬 옛 응답에서 경보가 갈렸다 | services/ops-svc/test-int/payout-approval-expiry.int.test.ts, services/payment-svc/test-int/settlement-expiry.int.test.ts, services/ops-svc/src/modules/payouts/, docs/features/settlement.md §5.1 | 실제 PostgreSQL 통합으로 경계 양쪽과 경합·되돌림을 보이고, 포트 칸을 필수로 하며 명시한 첫 만료 아님만 알림·경보를 건너뛴다 | 통과 |
+| R-969 | SCR-045 배송 표가 768에서 대기열 배지로 넓어져 overflow:hidden 상자 밖 '동작' 칸(다시 열기·다시 보내기)이 잘리고 밀 수도 없었다 | apps/console-host/src/pages/cs-inbox/ui/NotificationDeliveriesPanel.tsx, tools/web-checks/reflow/reflow.spec.mjs | 표 상자를 가로 스크롤 상자(table-scroll)로 두어 768에서 넘친 칸을 밀어 닿을 수 있다 | 통과 |
 
 ## 4. 숫자 일치표
 
