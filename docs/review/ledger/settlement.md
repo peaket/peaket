@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 141 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 142 |
+| A | 148 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 149 |
 | B | 80 | 40 | 0 | 0 | 0 | 0 | 0 | 23 | 10 | 153 |
-| 합계 | 221 | 40 | 0 | 0 | 0 | 0 | 0 | 23 | 11 | 295 |
+| 합계 | 228 | 40 | 0 | 0 | 0 | 0 | 0 | 23 | 11 | 302 |
 
 ## docs/features/settlement.md
 
@@ -154,6 +154,13 @@
 | J-T42 | ① | SCR-020 정산 계좌와 SCR-027 정산서… | ① '정산 계좌'가 `GET /v1/partner/payout-account`로 은행 이름·끝 4자리·예금주 확인·보류 끝을 보이고, [계좌 바꾸기] →… | 자동 시험 | A | 시험: apps/partner/src/_pages/partner-settings/model/payout-live.test.mjs, apps/partner/src/_pages/partner-settings/ui/wir… |
 | J-T42 | ② | SCR-020 정산 계좌와 SCR-027 정산서… | ② SCR-027 '정산서' 탭이 회차의 정산서를 결제사별로 보이고(금액 항목·상태·이의 기한·지급 예정일·보류 사유·KYC 예고), 파트너 관리자는 이의 제기… | 자동 시험 | A | 시험: apps/partner/src/_pages/settlement/model/settle-live.test.mjs, apps/partner/src/shared/api/partner-live.test.mjs |
 | J-T42 | ③ | SCR-020 정산 계좌와 SCR-027 정산서… | ③ 실제 화면에는 목업 값이 0건이고 디자인 보드는 `?state=` 미리보기에만 남는다. 계좌는 은행·끝 4자리만 보인다. 연결: FR-062… | 자동 시험 | A | 시험: apps/partner/src/_pages/partner-settings/ui/wiring.test.mjs, apps/partner/src/_pages/settlement/model/settle-live.te… |
+| J-T43 | ① | 판매자 정보 변경 결정의 감사 기록(추천 적용 2026-12-08… | ① operator·commander가 검토 중 요청을 승인·반려하면 결정 칸이 남고 감사 보낸 시각·영구 실패 시각은 비어 있다(미전송). 같은 결정… | 자동 시험 | A | 시험: services/core-svc/test/seller-change-audit.http.test.ts |
+| J-T43 | ② | 판매자 정보 변경 결정의 감사 기록(추천 적용 2026-12-08… | ② 커밋 뒤 ops 감사 받기에 종류 `SELLER_PROFILE_CHANGE_DECIDED` 한 건을 보낸다. 사건 키… | 자동 시험 | A | 시험: services/core-svc/test/seller-change-audit.http.test.ts, services/core-svc/test/seller-change-audit.test.ts |
+| J-T43 | ③ | 판매자 정보 변경 결정의 감사 기록(추천 적용 2026-12-08… | ③ ops가 무응답·연결 실패·401·429·5xx면 결정 응답은 보내기가 성공한 때와 같은 200(같은 `decidedAt`·`seller`)이고 보낸 시각은… | 자동 시험 | A | 시험: services/core-svc/test/seller-change-audit.http.test.ts |
+| J-T43 | ④ | 판매자 정보 변경 결정의 감사 기록(추천 적용 2026-12-08… | ④ 202 `accepted: false`·400·422는 거절 수를 1씩 올리고 보낸 시각을 비워 둔다. 3번째 거절에 영구 실패 시각을 채우고 그 뒤로… | 자동 시험 | A | 시험: services/core-svc/test/seller-change-audit.http.test.ts, services/core-svc/test/seller-change-audit.test.ts |
+| J-T43 | ⑤ | 판매자 정보 변경 결정의 감사 기록(추천 적용 2026-12-08… | ⑤ ops-svc는 `SELLER_PROFILE_CHANGE_DECIDED`를 202로 받아 행위자 SYSTEM 감사 기록 하나를 덧붙이고, 같은 사건 키의 두… | 자동 시험 | A | 시험: services/ops-svc/test/audit-intake-seller-change.test.ts |
+| J-T43 | ⑥ | 판매자 정보 변경 결정의 감사 기록(추천 적용 2026-12-08… | ⑥ 바로 보내기와 재전송 고리가 같은 결정을 함께 보내도 ops 감사 기록은 하나이고, 보낸 시각은 처음 채운 값 그대로이며 두 본문은 같다 | 자동 시험 | A | 시험: services/core-svc/test-int/f079-seller-change-audit.int.test.ts, services/core-svc/test/seller-change-audit.http.tes… |
+| J-T43 | ⑦ | 판매자 정보 변경 결정의 감사 기록(추천 적용 2026-12-08… | ⑦ 실제 PostgreSQL에서 마이그레이션 뒤 `core_ops` 연결로 미전송 결정을 읽고 보낸 시각·거절 수·영구 실패 시각을 고칠 수 있다. 미전송… | 자동 시험 | A | 시험: services/core-svc/test-int/f079-seller-change-audit.int.test.ts |
 
 ## docs/security/asvs/settlement.md
 
@@ -296,7 +303,7 @@
 | v5.0.0-16.2.2 | — | L2 | 로그 구성요소의 시각을 동기화하고 UTC 또는 시간대 오프셋을 쓴다. | 자동 시험 | B | 시험: services/ops-svc/test-int/ops-readiness.int.test.ts, services/ops-svc/test/readiness-http.test.ts |
 | v5.0.0-16.2.3 | — | L2 | 로그 목록에 적힌 파일과 서비스로만 로그를 저장·전송한다. | ID만 | B | 다른 곳 시험: services/realtime-gw/test-int/stream.int.test.ts (영역: services/core-svc, services/ops-svc… |
 | v5.0.0-16.2.4 | — | L2 | 쓰고 있는 로그 처리기가 로그를 읽고 서로 연관 지을 수 있게 하고, 되도록 공통 로그 형식을 쓴다. | 자동 시험 | B | 시험: services/ops-svc/test/ops-event-log.test.ts |
-| v5.0.0-16.2.5 | — | L2 | 민감 데이터는 보호 등급에 따라 로그에 남긴다(자격 증명·결제 정보는 남기지 않고, 일부는 해시·마스킹). | 자동 시험 | B | 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/core-svc/test-int/shop-refund-account.int.test.ts… |
+| v5.0.0-16.2.5 | — | L2 | 민감 데이터는 보호 등급에 따라 로그에 남긴다(자격 증명·결제 정보는 남기지 않고, 일부는 해시·마스킹). | 자동 시험 | B | 시험: services/core-svc/test-int/f079-seller-change-audit.int.test.ts, services/core-svc/test-int/sale-eligibility.int.tes… |
 | v5.0.0-16.3.1 | — | L2 | 성공·실패를 포함한 모든 인증 작업을 기록하고, 인증 방식이나 쓴 인증 요소 같은 메타데이터도 남긴다. | 자동 시험 | B | 시험: services/ops-svc/test/audit-intake-payout-account.test.ts |
 | v5.0.0-16.3.2 | — | L2 | 실패한 인가 시도를 기록하고, L3는 민감 데이터 접근을 포함한 모든 인가 결정을 그 데이터는 빼고 기록한다. | 자동 시험 | B | 시험: services/core-svc/test-int/production-image.int.test.ts, services/core-svc/test-int/sale-eligibility.int.test.ts 외… |
 | v5.0.0-16.3.3 | — | L2 | 문서화한 보안 이벤트와 보안 통제를 우회하려는 시도를 기록한다. | 자동 시험 | B | 시험: services/core-svc/test-int/production-image.int.test.ts, services/core-svc/test-int/sale-eligibility.int.test.ts 외… |

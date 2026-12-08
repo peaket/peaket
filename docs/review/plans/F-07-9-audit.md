@@ -294,6 +294,8 @@ node tools/ci/roles-check.mjs --base bb2cfca1d --head HEAD
 
 **시험 이의**: 없음.
 
+- **감독 통합 실행(2026-12-08T14:25~14:27+09:00, Docker 잠금 `lane-cs-F-07-9-audit`)**: `pnpm exec turbo run build --filter=@peaket/core-svc^...` 뒤 `vitest run --config vitest.integration.config.mjs test-int/f079-seller-change-audit.int.test.ts test-int/f079-seller-profile-review.int.test.ts` → 2파일 **7/7 통과**(J-T43 ⑥⑦ 4건 포함, 0079·0080 실제 PostgreSQL 적용). develop 위로 다시 쌓을 때 platform `index.ts`·`metrics.ts`(F-01-11-s4 `DB_POOL_METRICS`)와 core `relay.ts`(F-07-16-g3 멈춤 포트)가 겹쳐 양쪽 줄을 모두 살려 풀었고, platform 빌드 뒤 core·ops·platform typecheck 16/16, core 51·ops 6·platform metrics 16 다시 통과. Squawk는 이 PC에 실행 파일이 없어 CI(migration-check)가 본다. ops-svc 통합 회귀(F-02-1·F-02-2·F-03-8)는 감사 받기에 종류 하나를 더한 변경이라 CI ci-node가 본다.
+
 ## 리뷰
 
 ### 계획 자체 점검
@@ -396,11 +398,11 @@ node tools/ci/roles-check.mjs --base bb2cfca1d --head HEAD
 | --- | --- | --- | --- | --- |
 | plan | claude-lanecs-f079-plan | claude-opus-5-5 | 2026-12-08T08:40+09:00 | 2026-12-08T09:10+09:00 |
 | test | claude-lanecs-f079-test | claude-opus-5-5 | 2026-12-08T09:13+09:00 | 2026-12-08T10:05+09:00 |
-| review(시험 리뷰) | claude-lanecs-f079-test-review | claude-opus-5-5 | 2026-12-08T10:06+09:00 | 2026-12-08T10:40+09:00 |
-| review-fix(시험, RV-01~03) | claude-lanecs-f079-test | claude-opus-5-5 | 2026-12-08T10:20+09:00 | 2026-12-08T10:32+09:00 |
-| review(시험 재리뷰, 고정) | claude-lanecs-f079-test-review | claude-opus-5-5 | 2026-12-08T10:33+09:00 | 2026-12-08T10:45+09:00 |
+| review | claude-lanecs-f079-test-review | claude-opus-5-5 | 2026-12-08T10:06+09:00 | 2026-12-08T10:40+09:00 |
+| test | claude-lanecs-f079-test | claude-opus-5-5 | 2026-12-08T10:20+09:00 | 2026-12-08T10:32+09:00 |
+| review | claude-lanecs-f079-test-review | claude-opus-5-5 | 2026-12-08T10:33+09:00 | 2026-12-08T10:45+09:00 |
 | impl | claude-lanecs-f079-impl | claude-opus-5-5 | 2026-12-08T10:32+09:00 | 2026-12-08T12:57+09:00 |
-| review(구현 리뷰) | claude-lanecs-f079-impl-review | claude-opus-5-5 | 2026-12-08T12:58+09:00 | 2026-12-08T13:15+09:00 |
+| review | claude-lanecs-f079-impl-review | claude-opus-5-5 | 2026-12-08T12:58+09:00 | 2026-12-08T13:15+09:00 |
 
 ## 열린 질문·막는 것
 
