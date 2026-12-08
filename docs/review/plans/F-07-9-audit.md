@@ -313,6 +313,16 @@ node tools/ci/roles-check.mjs --base bb2cfca1d --head HEAD
 - 도메인 '모르는 칸 이름' 422는 모르는 칸만 든 경우다. 아는 칸과 섞인 저장 값은 정본이 정하지 않았고 저장 값은 core가 검사해 쓴 것이다.
 - 통합 ⑦의 인덱스 단언 `USING btree (decided_at)`은 계획 §4.3이 정한 모양을 그대로 묶는다(결정 시각·ID 차례 읽기는 인덱스 없이도 맞다).
 
+#### 재리뷰(2026-12-08, 고친 곳만)
+
+- **받은 것**: `git diff e302b6ec2 c7f61ed59 -- services`(`seller-change-audit.http.test.ts` 한 파일)와 '실패 확인' 절의 반영 기록. 다른 시험 파일은 바뀌지 않았다.
+- **RV-01 닫힘**: ③(연결 거부·시간 초과 두 경우)에서 미룬 차례(결정 뒤 30분) 다음 `seller_change_audit_unsent_oldest_seconds` = `RETRY_EVERY_MS / 1000`, 같은 본문으로 보내 채운 차례 뒤 0. 그 시점의 미전송은 `reqDown` 하나(결정 시각 `NOW_MS`)뿐이라 기대값이 맞다. `metric()`은 이름이 `/metrics`에 없으면 실패하므로 지표를 만들지 않는 구현과 0만 내는 구현을 모두 잡는다.
+- **RV-02 닫힘**: 응답 없는 ops에 대해 걸린 시간이 1.5초 이상·2.9초 미만인지 본다. 3초 상한과 조기 포기를 가른다. 실제 시계는 `// real-time:` 표기(까닭·RV-02)가 있고 고정 대기가 아니라 어댑터 자신의 상한을 기다린다(스킬 §5 예외 표기). 위쪽 0.9초 여유는 단일 시험의 이벤트 고리 지연에 충분하다고 본다.
+- **RV-03 닫힘**: ③은 일시 실패 직후와 미룬 차례 뒤, ④는 3번째 거절로 영구 실패한 뒤 메모리 저장소를 다시 읽어 요청 상태 `APPLIED`와 promoter 7항목 전체를 `toEqual`로 본다. ④의 기대값(바꾼 전화·이메일과 `createPromoter`가 채운 다섯 그대로)이 준비 값과 맞다. 응답이 아니라 저장된 값이므로 보내기 실패·거절 뒤 상태나 값을 되돌리는 구현이 잡힌다.
+- **기준 트리 다시 돌림(`c7f61ed59`, 측정 창 중이라 단일 파일 vitest)**: `pnpm --filter @peaket/core-svc exec vitest run test/seller-change-audit.http.test.ts` → **파일째 실패**(`Cannot find module '../src/modules/catalog/adapters/http-seller-change-audit.js'`), 의도한 까닭 그대로다. 새 단언은 import 실패에 가려 따로 실패를 보일 수 없어 읽기로 확인했다.
+- **새 지적**: 없다.
+- **판정: 시험 고정(고정 커밋 `c7f61ed59`)**. 통합 시험 `test-int/f079-seller-change-audit.int.test.ts` 4건(⑦ 3·⑥ 1)은 측정 창으로 기준 트리 실행을 보지 못했다(시험 담당·시험 리뷰 모두 읽기와 타입 검사로만 확인). **통합 시험은 구현 게이트(§7)에서 Docker 잠금 안에 처음 실행한다.** 그때 시험 쪽 까닭(심는 SQL·권한·응답 키)으로 실패하면 구현 담당은 시험을 고치지 않고 '시험 이의'에 적는다.
+
 ### 구현 리뷰
 
 - **상태**: 아직(구현 뒤 새 세션). 받는 것은 `git diff <시험 고정 커밋>..<구현 끝 커밋>`, 이 계획, 정본 자리, ASVS settlement 16.1.1·16.2.5·16.3.3이다. 관점: 트랜잭션 경계(보내기가 결정 트랜잭션 밖인지), 멱등(같은 사건 키·조건부 갱신), 실패 분류(일시·거절), 민감 값, relay 고리의 리더 한정.
@@ -326,6 +336,7 @@ node tools/ci/roles-check.mjs --base bb2cfca1d --head HEAD
 | test | claude-lanecs-f079-test | claude-opus-5-5 | 2026-12-08T09:13+09:00 | 2026-12-08T10:05+09:00 |
 | review(시험 리뷰) | claude-lanecs-f079-test-review | claude-opus-5-5 | 2026-12-08T10:06+09:00 | 2026-12-08T10:40+09:00 |
 | review-fix(시험, RV-01~03) | claude-lanecs-f079-test | claude-opus-5-5 | 2026-12-08T10:20+09:00 | 2026-12-08T10:32+09:00 |
+| review(시험 재리뷰, 고정) | claude-lanecs-f079-test-review | claude-opus-5-5 | 2026-12-08T10:33+09:00 | 2026-12-08T10:45+09:00 |
 
 ## 열린 질문·막는 것
 
