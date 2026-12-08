@@ -258,6 +258,29 @@ GRANT SELECT, INSERT, UPDATE ON decision_record TO ops_app;  -- DELETE 없음
 
 ## 리뷰
 
+### 시험 리뷰
+
+- **본 것**: 시험 커밋 `fc73072c4`의 시험 12파일 전부를 §3·§4, 정본(analytics §8.2·§10.3·A-T15·A-T20, data.md `decision_record`, guidelines §12 동시 수정, openapi 결정 경로·`EventReport`·문제 이름, bot-defense §8·B-T12, observability §5 재평가 신호, `data/models/metrics/mtr_event_report.sql`)과 `peaket-test-antipatterns`로 대조했다. Docker 시험은 다시 돌리지 않았다.
+- **실패 다시 보기**: `corepack pnpm --filter @peaket/ops-svc test test/decision-record-http.test.ts test/event-report-generate.test.ts test/report-adapters.test.ts test/reports-wiring.test.ts` → 4파일 24시험 모두 실패, 까닭이 기록과 같다(결정 경로 404, `GenerateEventReports`·두 어댑터 모듈 없음). `node --test deploy/platform/observability/test/reassess.test.mjs` → 1 통과·3 실패(규칙 파일 없음), 기록과 같다.
+- **계획 §4 대조**: `A-T20 ③`, `A-T15 ①②`, `OPS-250-C ①~⑬`이 모두 있고 이름에 ID·세부 번호가 있다. 기대 값은 정본·계획 값(20·100·4000자·7일·1분·`"n"` ETag·문제 이름·`floor(400 × 0.5%) = 2`)이고 코드 상수를 가져오지 않는다. 가짜는 리포트 원천·저장소(포트를 `implements`), 시계, fetch, S3 전송뿐이고 결정 도메인·응용·컨트롤러·감사 체인은 진짜다.
+- **'계획과 다르게 한 것' 판단**: 1(⑤를 HTTP 경계에서)·2(튜플 매핑을 ⑩에서)·4(⑧ 정적 시험)·5(빌드 차례)는 받아들인다. 다만 2로 ⑩이 실제 원천과 가짜 원천의 유일한 짝 확인이 되므로 FR-1·FR-2로 ⑩을 보강한다. 3의 모양은 계획 §3.3·§3.4와 어긋나지 않는다. 타이머 하나만 계획보다 좁게 묶었다(FR-5). 6은 O-1에 적는다.
+
+| 번호 | 무엇 | 왜 | 어떻게 |
+| --- | --- | --- | --- |
+| FR-1 | ⑩에 차원(dim)이 있는 지표 줄이 없다 | 정본 §10.3은 '`observed`는 차원이 빈 같은 이름 지표의 값'이라 정했고, 앞 조각 계획(`docs/review/plans/F-04-21.md:97,122`)도 `EventReport.metrics`는 dim이 빈 줄만 쓴다고 정했다. 실제 뷰는 `(지표, 차원, …)` 튜플을 준다(`mtr_event_report.sql:4`). 이번에 새로 쓰는 `ClickHouseReportSource`가 dim 줄을 거르지 않아도 지금 시험은 모두 통과한다(가짜 원천에는 dim 칸이 없고, ⑩의 지표는 모두 dim `''`) | `setCurrent`의 `metrics`에 `('first_hold_success_rate', 'grade=VIP', 0.5, 50, 100, 100, NULL, NULL, NULL, final)`처럼 이름이 같고 값이 다른 dim 줄을 더한다. 지금 `toEqual(body)`가 그대로 dim 빈 두 줄만 기대하므로 단언은 바꾸지 않아도 된다. 같은 묶음에서 R0 판의 `r0.metrics.every(...)`는 빈 배열이어도 통과하므로 `toHaveLength(2)`를 앞에 둔다 |
+| FR-2 | 실제 원천의 `recentStageRuns`가 '(회차, 단계)별 가장 최근 한 줄'을 지키는지 보는 시험이 없다 | 가장 최근 줄이 FAILED·TIMEOUT이면 만들지 않는다는 규칙(§8.2 '그 줄이 DONE이며')을 가짜 원천(`FakeReportSource.recentStageRuns`)만 지킨다. 진짜 어댑터가 DONE 줄만 고르거나 모든 줄을 주면, 생성기는 앞선 DONE을 보고 판을 만드는데 이 결함을 잡는 시험이 없다(짝 가짜의 행동 짝, 지침 원칙 3의 2) | ⑩에 다른 회차를 하나 더해 같은 단계에 `DONE`(이른 시각)과 `FAILED`(늦은 시각) 두 줄을 넣고 지금 판도 그 단계로 둔 뒤, `runOnce` 뒤 그 회차 키가 버킷에 없음을 단언한다 |
+| FR-3 | ⑨가 trust-svc의 실제 queue gRPC 어댑터 대신 시험 안의 복사본을 쓴다 | 머리 주석은 '가짜는 없다'인데 trust-svc → queue-svc 한 구간은 시험이 손으로 만든 `isolation` 객체(결과 표·`REASSESS_PATTERN_` 이름 붙이기)다. 실제 운영 경로는 `GrpcWaitingIsolation`(`services/trust-svc/src/modules/scoring/adapters/grpc-waiting-isolation.ts`, `main.ts:208`)이고, 이 어댑터를 진짜 queue gRPC 서버에 붙여 보는 시험은 저장소 어디에도 없다. 어댑터의 결과·패턴 매핑이나 데드라인이 틀려도 끝에서 끝까지 시험이 통과한다 | `isolation`을 `new GrpcWaitingIsolation(\`127.0.0.1:${queueServer.port}\`)`로 바꾸고 `afterAll`에서 `close()`한다. 이미 있는 부품이라 기준 트리에서 통과가 맞고, 기록의 결함 주입(발급 600) 확인은 그대로 유효하다 |
+| FR-4 | ⑥ '원천이 죽으면…' 시험의 '로그에 결정 글 원문이 없다' 단언이 아무것도 검증하지 않는다 | 그 시험은 결정을 하나도 만들지 않아 `SECRET_*` 글이 프로세스 어디에도 없다. 그래서 생성기가 실패 로그에 결정 내용을 실어도 통과한다(TA-C01). 계획 §4.1 ⑥ '로그에 pid·글 원문 없음'이 겨눈 결함을 잡지 못한다 | 바퀴를 돌리기 전에 다른 회차를 계기로 확인 대기 결정 하나(기본 `decisionInput`, 원문 글 셋 포함)를 만들고, 결정 조회가 끝난 뒤에 실패하는 경우를 하나 더한다(예: `SwitchableReportStore`에 회차별 `put` 실패를 더해 확인 줄을 만든 뒤 저장에서 던지게 한다). 그 실패 로그에 회차 ID·단계가 있고 원문 글은 없음을 단언한다 |
+| FR-5 | ⑥ '1분마다' 시험이 `setInterval`로만 짠 구현을 요구한다 | `vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })`라서 `setTimeout`을 이어 거는 구현(겹침을 막는 흔한 꼴)은 1분 주기가 맞아도 실패한다. 계획 §3.4·'계획과 다르게 한 것' 3은 주기와 겹침 막기만 정했고 타이머 종류는 정하지 않았다(구현을 과도하게 고정하는 단언) | `toFake`에 `'setTimeout'`, `'clearTimeout'`을 더한다. 59,999ms·60,000ms·`stop()` 뒤 단언은 그대로 둔다 |
+| FR-6 | ③에 없는 결정 PATCH의 404가 없다 | 계획 §3.2 표는 PATCH 실패에 404를 두었고, 포트 주석(§3.3 `update`)은 'null이면 다시 읽어 404·412·409로 가른다'고 해서 다시 읽기를 빼먹으면 없는 ID에 412가 나가는 결함이 생기기 쉽다. 지금 시험은 그 갈래를 보지 않는다 | ③ 끝에 모르는 UUID(`If-Match: "1"`)와 UUID 아닌 값에 PATCH → 404 `not-found`를 더한다 |
+
+- **고치게 하지 않을 관찰**
+  - O-1(계획과 다르게 한 것 6): 시험은 정본 §10.3 문장('판의 규칙 판정 줄 `decisionId`는 같은 회차·규칙·계기 단계의 철회되지 않은 가장 늦은 결정')을 그대로 보며 정본 뜻을 덮지 않는다. 다만 정본끼리 맞물려(결정은 저장된 계기 판이 있어야 만들고, §8.2는 '한 번 만든 판은 다시 쓰지 않는다') 정상 흐름에서는 이 칸이 영영 비고, 판정 표·Markdown의 '결정' 칸은 판을 잃었다 다시 만들 때만 찬다. 시험이 고칠 일이 아니라 정본 결정이 필요하다. 읽을 때 붙이기(리포트 API가 `latestForRule`로 덧씌움)나 다음 단계 판에 붙이기 가운데 하나를 감독·소유자가 정해 analytics §10.3에 적는 것을 권한다. 정하기 전에는 이 묶음을 닫아도 A-T15 ②의 뜻(판에서 결정으로 가는 연결)은 반쯤만 이루어진다. 행 비고에 남기기를 권한다.
+  - O-2: 네 파일을 함께 돌린 첫 실행에서 `decision-record-http`의 첫 시험이 `beforeEach` 10초 시간 한도로 실패했다(Windows 동시 첫 변환). 그 파일만 다시 돌리면 1초 안에 404 단언으로 실패한다. 시험 결함은 아니고 같은 꼴의 기존 시험과 같다. 게이트에서 다시 나면 원인을 보고, 설정의 시간 한도는 올리지 않는다.
+  - O-3: ⑤ 감사 시험은 기록 종류가 정확히 둘(작성·고치기)이라고 본다. 계획 §3.2의 예(`DECISION_RECORD_CREATED`·`_UPDATED`)와 맞아 받아들인다. 구현이 고치기 종류를 나누려면 시험 이의로 올린다.
+  - O-4: ⑦의 `main.ts` 확인은 원본 글 검사다. 이 서비스의 기존 조립 시험(`approval-assembly-review-fix.test.ts`)과 같은 꼴이고, `main.ts`는 DB·외부 의존이 있어 단위에서 띄우기 어렵다.
+  - O-5: ⑫는 HTTP 상한 11초(계획 §3.3)를 보지 않는다. `clickhouse-partner-gold.ts`와 같은 꼴을 따르면 함께 들어오는 값이라 지적하지 않는다.
+
 ## 시험 결과
 
 ## 담당 표
@@ -266,3 +289,4 @@ GRANT SELECT, INSERT, UPDATE ON decision_record TO ops_app;  -- DELETE 없음
 | --- | --- | --- | --- | --- |
 | plan | claude-obs-f0421close-plan | claude-opus-5-5 | 2026-12-08T09:05+09:00 | 2026-12-08T09:34+09:00 |
 | test | claude-obs-f0421close-test | claude-opus-5-5 | 2026-12-08T13:55+09:00 | 2026-12-08T14:40+09:00 |
+| review | claude-obs-f0421close-review | claude-opus-5-5 | 2026-12-08T14:42+09:00 | 2026-12-08T14:49+09:00 |
