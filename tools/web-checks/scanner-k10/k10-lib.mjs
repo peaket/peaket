@@ -355,3 +355,169 @@ export function judgeLane({ onlineRuns = [], offlineRuns = [] } = {}, opts = {})
     },
   };
 }
+
+// ---------------------------------------------------------------------------
+// F-05-9-t1 — 2초 고정 일정 하네스의 순수 함수(계획 docs/review/plans/F-05-9-t1.md §2·§3.1).
+// 판정 함수(judgeTransition·intervalStatsOf·stoppedTimeMs)와 K10 값은 바꾸지 않는다.
+// 아래 함수의 값은 하네스 기록·보고와 하네스 자체 무효에만 쓰고 O-T40 판정에는 쓰지 않는다.
+// ---------------------------------------------------------------------------
+
+/**
+ * 2초 고정 일정(§2.1). 칸 번호 `slot`(0부터)마다 첫 QR 기준 절대 시각 `t0Ms + slot × intervalMs`.
+ * 더해 가지 않고 곱으로 내므로 부동소수 오차도, 한 칸의 늦음도 다음 칸으로 옮겨 가지 않는다.
+ * @param {{ t0Ms: number, count: number, intervalMs?: number }} o 시각은 페이지 시계(performance.now()) ms
+ * @returns {{ slot: number, scheduledAtMs: number }[]}
+ */
+export function scheduleOf({ t0Ms, count, intervalMs = K10.intervalMs } = {}) {
+  if (!Number.isFinite(t0Ms)) throw new Error(`t0Ms는 유한수여야 한다: ${t0Ms}`);
+  if (!Number.isInteger(count) || count < 1) throw new Error(`count는 1 이상의 정수여야 한다: ${count}`);
+  if (!Number.isFinite(intervalMs) || intervalMs <= 0) throw new Error(`intervalMs는 0보다 큰 유한수여야 한다: ${intervalMs}`);
+  return Array.from({ length: count }, (_, slot) => ({ slot, scheduledAtMs: t0Ms + slot * intervalMs }));
+}
+
+/**
+ * 티켓마다 다른 좌석 표시(§2.4). 네 자리로 채운 번호를 담아 모든 표시의 길이가 같으므로,
+ * 서로 다른 번호의 표시는 서로의 일부가 되지 않는다(1번과 11번 등). 통과 화면이 좌석 표시를 보이므로
+ * 판정 화면 글로 어느 티켓의 판정인지 가른다.
+ * @param {number} index 1~9999 정수
+ */
+export function seatLabelOf(index) {
+  if (!Number.isInteger(index) || index < 1 || index > 9_999) throw new Error(`index는 1~9999 정수여야 한다: ${index}`);
+  return `K10-${String(index).padStart(4, '0')}`;
+}
+
+/** 아직 사라지지 않은 판정 화면 줄은 끝이 없다. */
+function clearedAtOf(screen) {
+  return Number.isFinite(screen?.clearedAtMs) ? screen.clearedAtMs : Number.POSITIVE_INFINITY;
+}
+
+/**
+ * 판정 화면 줄을 티켓에 잇는다(§2.4). 줄의 `text`에 든 좌석 표시가 정확히 하나면 그 티켓의 판정 화면이고,
+ * 같은 티켓이 여러 줄이면 가장 이른 `shownAtMs`를 쓴다. 표시가 없거나(거부·다시 찍기) 둘 이상이면
+ * 잇지 못한 줄로 그 번호(0부터)를 `unattributed`에 남긴다.
+ * @param {{ shownAtMs: number, clearedAtMs?: number, text: string }[]} screens
+ * @param {Map<string, string>} labels 티켓 ID → 좌석 표시
+ * @returns {{ verdictAt: Map<string, number>, unattributed: number[] }}
+ */
+export function attributeScreens(screens, labels) {
+  const entries = labels instanceof Map ? [...labels] : [];
+  const verdictAt = new Map();
+  const unattributed = [];
+  (Array.isArray(screens) ? screens : []).forEach((screen, i) => {
+    const text = typeof screen?.text === 'string' ? screen.text : '';
+    const owners = entries.filter(([, label]) => typeof label === 'string' && label.length > 0 && text.includes(label));
+    if (owners.length !== 1 || !Number.isFinite(screen?.shownAtMs)) {
+      unattributed.push(i);
+      return;
+    }
+    const [ticketId] = owners[0];
+    const earlier = verdictAt.get(ticketId);
+    if (earlier === undefined || screen.shownAtMs < earlier) verdictAt.set(ticketId, screen.shownAtMs);
+  });
+  return { verdictAt, unattributed };
+}
+
+/**
+ * 줄 맨 앞 QR 하나를 꺼낸다(§2.2). 앞에서부터 댄 지 `timeoutMs`를 넘긴(`nowMs - presentedAtMs > timeoutMs`) QR은
+ * `expired`로 빼고, 남은 맨 앞을 `item`(없으면 undefined), 나머지를 `rest`로 준다. 입력 배열은 바꾸지 않는다.
+ * 이 함수의 글(toString)을 판정 Worker 앞 스크립트에 그대로 넣는다(fixture.mjs installFakeDetector).
+ * 그래서 몸통은 바깥 이름을 쓰지 않는다. 기본값의 K10은 상한을 빼고 부를 때만 읽히므로, Worker 쪽은 상한을 늘 넘긴다.
+ * @param {{ ticketId: string, raw: string, presentedAtMs: number }[]} line 시각은 절대 ms(timeOrigin + now)
+ * @param {number} nowMs 절대 ms
+ * @param {number} [timeoutMs]
+ * @returns {{ item: object|undefined, expired: object[], rest: object[] }}
+ */
+export function takeFromLine(line, nowMs, timeoutMs = K10.scanTimeoutMs) {
+  const queue = Array.isArray(line) ? line : [];
+  const expired = [];
+  let i = 0;
+  while (i < queue.length && nowMs - queue[i].presentedAtMs > timeoutMs) {
+    expired.push(queue[i]);
+    i += 1;
+  }
+  const item = i < queue.length ? queue[i] : undefined;
+  const rest = item === undefined ? [] : queue.slice(i + 1);
+  return { item, expired, rest };
+}
+
+/**
+ * 한 건의 지연을 화면 대기·읽기 틱·판정으로 나눈다(§2.5 '나눔 규칙').
+ * - `overlapped`: 댄 순간이 어떤 판정 화면 줄의 [shownAtMs, clearedAtMs) 안(닫히지 않은 줄은 끝없음)인가.
+ * - `readyAtMs`: (presentedAtMs, decodedAtMs] 안에서 사라진 판정 화면 줄의 clearedAtMs 가운데 가장 늦은 값, 없으면 presentedAtMs.
+ * - screenWaitMs = readyAtMs - presentedAtMs, tickWaitMs = decodedAtMs - readyAtMs, judgeMs = verdictAtMs - decodedAtMs.
+ * 읽히지 않은 건은 네 칸이 모두 비고, 판정 화면이 없는 건은 judgeMs만 빈다(0은 '없음'이다).
+ */
+export function waitPartsOf(scan, screens) {
+  const rows = Array.isArray(screens) ? screens : [];
+  const presentedAtMs = scan?.presentedAtMs;
+  const overlapped = Number.isFinite(presentedAtMs) && rows.some((s) => Number.isFinite(s?.shownAtMs) && s.shownAtMs <= presentedAtMs && presentedAtMs < clearedAtOf(s));
+  const decodedAtMs = scan?.decodedAtMs;
+  if (!Number.isFinite(presentedAtMs) || !(presentedAtMs > 0) || !Number.isFinite(decodedAtMs) || !(decodedAtMs > 0)) {
+    return { overlapped, readyAtMs: undefined, screenWaitMs: undefined, tickWaitMs: undefined, judgeMs: undefined };
+  }
+  let readyAtMs = presentedAtMs;
+  for (const s of rows) {
+    const cleared = s?.clearedAtMs;
+    if (Number.isFinite(cleared) && cleared > presentedAtMs && cleared <= decodedAtMs && cleared > readyAtMs) readyAtMs = cleared;
+  }
+  const verdictAtMs = scan?.verdictAtMs;
+  return {
+    overlapped,
+    readyAtMs,
+    screenWaitMs: readyAtMs - presentedAtMs,
+    tickWaitMs: decodedAtMs - readyAtMs,
+    judgeMs: Number.isFinite(verdictAtMs) && verdictAtMs > 0 ? verdictAtMs - decodedAtMs : undefined,
+  };
+}
+
+/** 값 묶음의 중앙값·p95·최댓값. 빈 칸은 빼고, 값이 없으면 셋 다 undefined. */
+function spreadOf(values) {
+  const list = numbers(values);
+  return { median: median(list), p95: percentile(list, 0.95), max: list.length > 0 ? Math.max(...list) : undefined };
+}
+
+/**
+ * 한 건 시간 나눔 보고(§2.5 `breakdown`). 보고용이고 O-T40 판정에는 쓰지 않는다.
+ * @returns {{ count: number, overlapped: number, withdrawn: number, maxLineLength: number|undefined,
+ *   screenWaitMs: {median, p95, max}, tickWaitMs: {median, p95, max}, judgeMs: {median, p95, max} }}
+ */
+export function cycleBreakdownOf(scans) {
+  const list = Array.isArray(scans) ? scans : [];
+  const lineLengths = numbers(list.map((s) => s?.lineLength));
+  return {
+    count: list.length,
+    overlapped: list.filter((s) => s?.overlapped === true).length,
+    withdrawn: list.filter((s) => s?.withdrawn === true).length,
+    maxLineLength: lineLengths.length > 0 ? Math.max(...lineLengths) : undefined,
+    screenWaitMs: spreadOf(list.map((s) => s?.screenWaitMs)),
+    tickWaitMs: spreadOf(list.map((s) => s?.tickWaitMs)),
+    judgeMs: spreadOf(list.map((s) => s?.judgeMs)),
+  };
+}
+
+/**
+ * 하네스 자체 무효의 까닭(§2.6). 하네스가 틀려서 생긴 값을 제품 탓으로 세지 않기 위해서다.
+ * 줄이 쌓여 생긴 결과 없음·멈춘 시간·150ms 초과는 여기서 내지 않는다(판정 함수가 실패로 낸다).
+ * @param {{ scans?: {lateMs?: number}[], unattributedScreens?: number,
+ *   worker?: { created: number, decoded: number, judgeRequests: number }, workerCreatedAtStart?: number }} run
+ * @returns {string[]}
+ */
+export function harnessValidity(run, { toleranceMs = K10.intervalToleranceMs } = {}) {
+  const reasons = [];
+  const scans = Array.isArray(run?.scans) ? run.scans : [];
+  const late = scans.filter((s) => Number.isFinite(s?.lateMs) && s.lateMs > toleranceMs).length;
+  if (late > 0) reasons.push(`일정보다 늦게 댄 QR ${late}건(목표보다 ${toleranceMs}ms 넘게 늦음)`);
+  const unattributed = run?.unattributedScreens ?? 0;
+  if (unattributed > 0) reasons.push(`판정 화면을 티켓에 잇지 못했다 ${unattributed}줄`);
+  const worker = run?.worker;
+  if (!worker || !(worker.created > 0) || !(worker.decoded > 0)) {
+    reasons.push('가짜 디코더가 판정 Worker에 닿지 않았다');
+  }
+  if (worker && Number.isFinite(run?.workerCreatedAtStart) && worker.created !== run.workerCreatedAtStart) {
+    reasons.push(`측정 중 판정 Worker가 바뀌었다(처음 ${run.workerCreatedAtStart}개 → 끝 ${worker.created}개)`);
+  }
+  if (worker && worker.judgeRequests !== worker.decoded) {
+    reasons.push(`읽은 QR이 제품 판정에 가지 않았다(읽음 ${worker.decoded ?? 0}건, 판정 요청 ${worker.judgeRequests ?? 0}건)`);
+  }
+  return reasons;
+}

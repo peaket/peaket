@@ -1,8 +1,9 @@
-// F-05-9 K10 브라우저 측정 하네스(계획 docs/review/plans/F-05-9.md §4·§5).
-// 제품 코드가 아니다. 스캐너 앱 빌드를 띄우고, 가짜 스캐너 API·가짜 BarcodeDetector로
-// QR을 대는 순간(present) → 디코딩(decoded) → 판정 화면(verdict)을 잰다.
+// F-05-9 K10 브라우저 측정 하네스(계획 docs/review/plans/F-05-9.md §4·§5, F-05-9-t1.md §2·§3.2).
+// 제품 코드가 아니다. 스캐너 앱 빌드를 띄우고, 가짜 스캐너 API와 판정 Worker 안의 가짜 BarcodeDetector로
+// QR을 대는 순간(present) → 디코딩(decoded) → 판정 화면(verdict)을 잰다. 디코더만 가짜이고 판정은 제품의 판정 Worker가 한다.
 // 서버 판정·중복 표시는 F-05-4·F-05-6 통합 시험이 본다. 여기서는 앱의 판정·큐·화면만 본다.
 import { expect } from '@playwright/test';
+import { K10, takeFromLine } from './k10-lib.mjs';
 
 export const API = 'https://scanner-api.peaket.example';
 export const EVENT = '0190f3a1-7c2e-7a00-8000-0000000f5481';
@@ -70,20 +71,48 @@ export function ticketOf(id, key, { status = 'ACTIVE', gateZone = '동문', seat
 }
 
 /**
- * 브라우저 안 계측기. `window.__k10`에 present·decoded·verdict·cleared 시각을 적는다.
+ * 브라우저 안 계측기. `window.__k10`에 present·decoded·verdict·cleared 시각을 적는다(닫힌 고리).
  * 판정 화면은 `[aria-label="판정 결과"]`다(ds ScanResult, role=alert).
+ * 고정 일정용으로 판정 화면을 줄마다 `window.__k10.screens = [{ shownAtMs, clearedAtMs, text }]`에도 적는다(F-05-9-t1 §2.4):
+ * 새로 뜨면 한 줄을 열고, 사라지면 그 줄을 닫고, 떠 있는 채로 글이 바뀌면 앞 줄을 그 순간 닫고 새 줄을 연다.
+ * 닫히지 않은 줄의 clearedAtMs는 undefined다. 시각은 모두 페이지 시계(performance.now())다.
  */
 export async function installProbe(page) {
   await page.addInitScript(() => {
-    const K = (window.__k10 = { bootId: Math.random().toString(36).slice(2), presentedAt: 0, decodedAt: 0, verdictAt: 0, clearedAt: 0, text: '', log: [] });
+    // installFakeDetector가 먼저 돌았어도 그 칸(worker·records)을 지우지 않게 합친다.
+    const K = (window.__k10 = Object.assign(window.__k10 ?? {}, {
+      bootId: Math.random().toString(36).slice(2),
+      presentedAt: 0,
+      decodedAt: 0,
+      verdictAt: 0,
+      clearedAt: 0,
+      text: '',
+      log: [],
+      screens: [],
+    }));
+    const VERDICT = /통과|거부|확인 필요|다시 찍어 주세요/;
+    const trackScreens = (el, now) => {
+      const text = el ? (el.textContent ?? '').trim() : '';
+      const shown = text.length > 0 && VERDICT.test(text);
+      const last = K.screens[K.screens.length - 1];
+      const open = last && last.clearedAtMs === undefined ? last : undefined;
+      if (!shown) {
+        if (open) open.clearedAtMs = now;
+        return;
+      }
+      if (open && open.text === text) return;
+      if (open) open.clearedAtMs = now;
+      K.screens.push({ shownAtMs: now, clearedAtMs: undefined, text });
+    };
     const read = () => {
       const el = document.querySelector('[aria-label="판정 결과"]');
+      trackScreens(el, performance.now());
       if (!el) {
         if (K.verdictAt && !K.clearedAt) K.clearedAt = performance.now();
         return;
       }
       const text = (el.textContent ?? '').trim();
-      if (!text || !/통과|거부|확인 필요|다시 찍어 주세요/.test(text)) return;
+      if (!text || !VERDICT.test(text)) return;
       if (!K.presentedAt || performance.now() < K.presentedAt) return;
       if (!K.verdictAt) {
         K.verdictAt = performance.now();
@@ -101,23 +130,158 @@ export async function installProbe(page) {
   });
 }
 
-/** 가짜 BarcodeDetector. window.__peaketQr에 넣은 글자를 한 번 돌려주고 decodedAt을 적는다. */
-export async function installFakeDetector(page) {
-  await page.addInitScript(() => {
-    class FakeBarcodeDetector {
-      static async getSupportedFormats() {
-        return ['qr_code'];
-      }
-      async detect() {
-        const raw = window.__peaketQr;
-        if (!raw) return [];
-        window.__peaketQr = undefined;
-        if (window.__k10) window.__k10.decodedAt = performance.now();
-        return [{ rawValue: raw, format: 'qr_code', boundingBox: { x: 0, y: 0, width: 10, height: 10 }, cornerPoints: [] }];
-      }
+/**
+ * 판정 Worker 앞 스크립트(F-05-9-t1 §2.3). **Worker 안에서** 돈다: installFakeDetector가 이 함수의 글을
+ * Blob Worker 스크립트에 넣고 `(cfg, takeFromLine)`으로 부른다. 바깥 이름을 쓰지 않는다.
+ * ① self.BarcodeDetector를 줄에서 QR을 꺼내 주는 가짜로 바꾸고, ② 하네스 메시지(`__k10_` 머리)를 받아 줄에 세우고,
+ * ③ 앱이 넘긴 진짜 판정 Worker 주소를 불러온다(모듈 Worker는 import(주소), 고전 Worker는 importScripts(주소)).
+ * 진짜 스크립트가 처리기를 달기 전에 온 제품 메시지(prepare 등)는 모았다가 불러온 뒤 그대로 다시 보낸다.
+ * 판정 응답은 만들지 않는다: 디코딩 결과(decoded)와 판정(judged)은 제품 판정 Worker가 낸다.
+ * 줄에서 빼는 판단은 여기(읽기 직전)서만 한다. 시각은 절대 ms(performance.timeOrigin + performance.now())로 주고받는다.
+ */
+function k10WorkerPrelude(cfg, take) {
+  let line = [];
+  let ready = false;
+  const held = [];
+  const absNow = () => performance.timeOrigin + performance.now();
+  class K10BarcodeDetector {
+    static async getSupportedFormats() {
+      return ['qr_code'];
     }
-    window.BarcodeDetector = FakeBarcodeDetector;
+    async detect() {
+      // 상한을 늘 넘긴다(take의 기본값은 Worker 안에 없는 이름을 읽는다).
+      const out = take(line, absNow(), cfg.timeoutMs);
+      line = out.rest;
+      for (const gone of out.expired) self.postMessage({ type: '__k10_expired', ticketId: gone.ticketId, at: absNow() });
+      if (!out.item) return [];
+      self.postMessage({ type: '__k10_decoded', ticketId: out.item.ticketId, at: absNow() });
+      return [{ rawValue: out.item.raw, format: 'qr_code', boundingBox: { x: 0, y: 0, width: 10, height: 10 }, cornerPoints: [] }];
+    }
+  }
+  self.BarcodeDetector = K10BarcodeDetector;
+  self.addEventListener('message', (event) => {
+    const data = event.data;
+    if (data && typeof data.type === 'string' && data.type.startsWith('__k10_')) {
+      // 하네스 메시지는 제품 처리기에 넘기지 않는다(넘겨도 parseScanWorkerRequest가 버린다).
+      event.stopImmediatePropagation();
+      if (data.type === '__k10_push') line = [...line, { ticketId: data.ticketId, raw: data.raw, presentedAtMs: data.presentedAtMs }];
+      return;
+    }
+    if (!ready) {
+      event.stopImmediatePropagation();
+      held.push(data);
+    }
   });
+  const load = cfg.module ? import(cfg.url) : Promise.resolve().then(() => importScripts(cfg.url));
+  load.then(
+    () => {
+      ready = true;
+      for (const data of held.splice(0)) self.dispatchEvent(new MessageEvent('message', { data }));
+    },
+    (error) => self.postMessage({ type: '__k10_load_failed', message: String(error?.message ?? error) }),
+  );
+}
+
+/**
+ * 가짜 디코더를 판정 Worker 안에 둔다(F-05-9-t1 §2.3). Playwright 초기 스크립트는 Worker 전역에 닿지 않으므로
+ * 화면 스레드의 Worker 생성자를 감싸, 앱이 판정 Worker를 만들면 앞 스크립트(k10WorkerPrelude)를 가진 Blob Worker를
+ * 대신 만들고 그 안에서 앱의 진짜 판정 Worker 스크립트를 불러온다. 그래서 디코더만 가짜이고 판정은 제품(judgeScan)이 한다.
+ * 화면 스레드의 BarcodeDetector 가짜는 두지 않는다(제품이 그 길을 쓰지 않으므로, 남겨 두면 읽기 길이 바뀌어도 조용히 잰다).
+ *
+ * `window.__k10.worker`에 `{ created, decoded, judgeRequests, judged, withdrawn }`(그리고 진단용 `terminated`·`loadErrors`)를 센다.
+ * 앱과 판정 Worker 사이의 judge 요청·judged 응답은 바꾸지 않고 지켜보기만 한다(요청의 raw로 티켓을 가르고,
+ * 응답이 화면 스레드에 닿은 시각을 records[티켓].judgedAtMs로 적는다). Worker가 보내는 `__k10_` 메시지는 앱에 넘기지 않는다.
+ */
+export async function installFakeDetector(page) {
+  await page.addInitScript(
+    ({ takeSource, preludeSource, timeoutMs }) => {
+      const K = (window.__k10 = window.__k10 ?? {});
+      K.records = K.records ?? {};
+      K.rawToTicket = K.rawToTicket ?? {};
+      K.worker = K.worker ?? { created: 0, decoded: 0, judgeRequests: 0, judged: 0, withdrawn: 0, terminated: 0, loadErrors: [] };
+      const RawWorker = window.Worker;
+      let current;
+      const waiting = [];
+      // QR을 판정 Worker 줄에 세운다. Worker가 아직 없으면 모았다가 생기면 보낸다.
+      window.__k10push = (message) => {
+        if (current) current.real.postMessage(message);
+        else waiting.push(message);
+      };
+      const onHarness = (data) => {
+        const at = data.at - performance.timeOrigin;
+        const rec = K.records[data.ticketId];
+        if (data.type === '__k10_decoded') {
+          K.worker.decoded += 1;
+          if (rec && !(rec.decodedAtMs > 0)) rec.decodedAtMs = at;
+          if (data.ticketId === K.closedTicket && !(K.decodedAt > 0)) K.decodedAt = at;
+        } else if (data.type === '__k10_expired') {
+          K.worker.withdrawn += 1;
+          if (rec) {
+            rec.withdrawn = true;
+            rec.withdrawnAtMs = at;
+          }
+        } else if (data.type === '__k10_load_failed') {
+          K.worker.loadErrors.push(String(data.message));
+        }
+      };
+      class K10Worker extends EventTarget {
+        constructor(url, options) {
+          super();
+          K.worker.created += 1;
+          this.onmessage = null;
+          this.onerror = null;
+          this.onmessageerror = null;
+          this.judging = new Map();
+          const config = JSON.stringify({ url: new URL(String(url), location.href).href, module: options?.type === 'module', timeoutMs });
+          const source = `const takeFromLine = (${takeSource});\n(${preludeSource})(${config}, takeFromLine);\n`;
+          this.real = new RawWorker(URL.createObjectURL(new Blob([source], { type: 'text/javascript' })), options);
+          this.real.addEventListener('message', (event) => {
+            const data = event.data;
+            if (data && typeof data.type === 'string' && data.type.startsWith('__k10_')) {
+              onHarness(data);
+              return;
+            }
+            if (data && (data.type === 'judged' || data.type === 'worker-error')) {
+              const ticketId = this.judging.get(data.id);
+              this.judging.delete(data.id);
+              if (data.type === 'judged') {
+                K.worker.judged += 1;
+                const rec = ticketId ? K.records[ticketId] : undefined;
+                if (rec && !(rec.judgedAtMs > 0)) rec.judgedAtMs = performance.now();
+              }
+            }
+            this.emit(new MessageEvent('message', { data }));
+          });
+          this.real.addEventListener('messageerror', (event) => this.emit(new MessageEvent('messageerror', { data: event.data })));
+          this.real.addEventListener('error', (event) =>
+            this.emit(new ErrorEvent('error', { message: event.message, filename: event.filename, lineno: event.lineno, colno: event.colno, error: event.error })),
+          );
+          current = this;
+          for (const message of waiting.splice(0)) this.real.postMessage(message);
+        }
+        emit(event) {
+          const handler = this[`on${event.type}`];
+          if (typeof handler === 'function') handler.call(this, event);
+          this.dispatchEvent(event);
+        }
+        postMessage(message, transfer) {
+          if (message && message.type === 'judge') {
+            K.worker.judgeRequests += 1;
+            this.judging.set(message.id, K.rawToTicket[message.raw]);
+          }
+          if (transfer === undefined) this.real.postMessage(message);
+          else this.real.postMessage(message, transfer);
+        }
+        terminate() {
+          K.worker.terminated += 1;
+          if (current === this) current = undefined;
+          this.real.terminate();
+        }
+      }
+      window.Worker = K10Worker;
+    },
+    { takeSource: takeFromLine.toString(), preludeSource: k10WorkerPrelude.toString(), timeoutMs: K10.scanTimeoutMs },
+  );
 }
 
 const vector = (seq) => ({ eventId: EVENT, seq, ticketSeq: 0, keySeq: seq, policySeq: 0, placementSeq: 1, flagSeq: 0, issuedAt: new Date().toISOString(), maxOfflineMs: 86_400_000 });
@@ -272,7 +436,10 @@ export async function waitCleared(page, timeout = 5_000) {
   await page.waitForFunction(() => !window.__k10?.verdictAt || window.__k10.clearedAt > 0, undefined, { timeout });
 }
 
-/** QR을 대고 present 시각을 적는다. 앞 판정 화면이 남아 있으면 먼저 기다린다. */
+/**
+ * QR을 대고 present 시각을 적는다(닫힌 고리). 앞 판정 화면이 남아 있으면 먼저 기다린다.
+ * QR은 판정 Worker 줄에 선다. S3~S6, O-T40 (b)·(c), O-T41이 쓴다.
+ */
 export async function presentQr(page, raw) {
   await waitCleared(page);
   await page.evaluate((value) => {
@@ -282,8 +449,71 @@ export async function presentQr(page, raw) {
     K.verdictAt = 0;
     K.clearedAt = 0;
     K.text = '';
-    window.__peaketQr = value;
+    K.closedSeq = (K.closedSeq ?? 0) + 1;
+    K.closedTicket = `closed-loop-${K.closedSeq}`;
+    K.rawToTicket[value] = K.closedTicket;
+    window.__k10push({ type: '__k10_push', ticketId: K.closedTicket, raw: value, presentedAtMs: performance.timeOrigin + K.presentedAt });
   }, raw);
+}
+
+/**
+ * 고정 일정 QR 한 장(F-05-9-t1 §2.1·§2.2). 페이지 시계 `atMs`에 QR을 판정 Worker 줄에 세우는 페이지 타이머를 건다.
+ * 앞 판정 화면이나 앞 QR의 판정을 기다리지 않는다. 타이머가 일찍 깨면 다시 건다.
+ * 세운 순간 `window.__k10.records[ticketId]`에 presentedAtMs·online(navigator.onLine)·lineLength(이미 줄에 있던 QR 수)·
+ * screenOpen(판정 화면이 떠 있었는가, overlapped의 재료)을 적는다. 기록은 세운 순간에 생긴다(없으면 '줄에 세우지 못한 QR').
+ */
+export async function scheduleQr(page, { ticketId, raw, seatLabel, atMs }) {
+  await page.evaluate(
+    ({ ticketId: id, raw: value, seatLabel: label, atMs: at }) => {
+      const K = window.__k10;
+      K.rawToTicket[value] = id;
+      const fire = () => {
+        const now = performance.now();
+        if (now < at) {
+          setTimeout(fire, at - now);
+          return;
+        }
+        const records = Object.values(K.records);
+        const screens = K.screens ?? [];
+        const last = screens[screens.length - 1];
+        K.records[id] = {
+          ticketId: id,
+          seatLabel: label,
+          scheduledAtMs: at,
+          presentedAtMs: now,
+          online: navigator.onLine,
+          lineLength: records.filter((r) => r.presentedAtMs > 0 && !(r.decodedAtMs > 0) && r.withdrawn !== true).length,
+          screenOpen: last !== undefined && last.clearedAtMs === undefined,
+          decodedAtMs: 0,
+          judgedAtMs: 0,
+          withdrawn: false,
+        };
+        window.__k10push({ type: '__k10_push', ticketId: id, raw: value, presentedAtMs: performance.timeOrigin + now });
+      };
+      setTimeout(fire, Math.max(0, at - performance.now()));
+    },
+    { ticketId, raw, seatLabel, atMs },
+  );
+}
+
+/** 페이지 시계(performance.now()). 고정 일정의 기준이다. */
+export async function pageNow(page) {
+  return page.evaluate(() => performance.now());
+}
+
+/**
+ * 고정 일정 기록(모두 페이지 시계): 티켓마다 scheduledAtMs·presentedAtMs·decodedAtMs·judgedAtMs·withdrawn·online·lineLength,
+ * 판정 화면 줄 screens, 감싼 판정 Worker 수 worker.
+ */
+export async function k10Records(page) {
+  return page.evaluate(() => {
+    const K = window.__k10 ?? {};
+    return {
+      records: Object.fromEntries(Object.entries(K.records ?? {}).map(([id, r]) => [id, { ...r }])),
+      screens: (K.screens ?? []).map((s) => ({ ...s })),
+      worker: K.worker ? { ...K.worker, loadErrors: [...(K.worker.loadErrors ?? [])] } : undefined,
+    };
+  });
 }
 
 /** 판정 화면이 뜰 때까지 기다리고 계측값을 돌려준다. 결과가 없으면 던진다. */
