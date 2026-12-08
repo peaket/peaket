@@ -386,3 +386,50 @@ describe('F-06-3 S1b R-T29 ④-4 판매자별 지급 연기 알림', () => {
     expect(first.keys.map((k) => String(k).replace(first.batchId, '{batchId}'))).toEqual(second.keys.map((k) => String(k).replace(second.batchId, '{batchId}')));
   });
 });
+
+/** 두 호출이 모두 들어와야 열리는 장벽(고정 대기 없음). 열리지 않으면 시험 제한 시간에 걸려 실패한다 */
+const barrierOf = (parties: number) => {
+  let arrived = 0;
+  let open!: () => void;
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return async (): Promise<number> => {
+    const order = arrived;
+    arrived += 1;
+    if (arrived === parties) open();
+    await opened;
+    return order;
+  };
+};
+
+/** 두 파드가 같은 PREPARED 목록을 읽은 뒤 함께 만료를 부르는 경합. payment의 원자 전이가 먼저 들어온 쪽에만 firstExpiry를 준다 */
+class RacingPayments extends FakePayments {
+  readonly arrive = barrierOf(2);
+  override async expireBatch(batchId: string, input: { approvalId: string; postponedPayoutDate: string }): Promise<PlannedExpiryReply> {
+    const order = await this.arrive();
+    const reply = await super.expireBatch(batchId, input);
+    return { ...reply, firstExpiry: order === 0 };
+  }
+}
+
+describe('F-06-3 S1c R-T29 ④-3 PREPARED 동시 만료', () => {
+  test('F-06-3 S1c R-T29 ④-3 같은 PREPARED 묶음을 두 파드가 함께 만료해도 판매자 알림과 운영 경보는 한 번이다', async () => {
+    const racing = new RacingPayments();
+    const b = batch({ status: 'PREPARED' });
+    racing.batches.push(b);
+    racing.answers.set(b.batchId, { promoterIds: ['promoter-b', 'promoter-a'] });
+    const podA = new PayoutApprovals({ store: new MemoryPayoutApprovalStore(), payments: racing, reauth, clock });
+    const podB = new PayoutApprovals({ store: new MemoryPayoutApprovalStore(), payments: racing, reauth, clock });
+
+    const results = await Promise.all([podA.expireDue(DUE, ports()), podB.expireDue(DUE, ports())]);
+
+    // 두 파드 모두 payment가 EXPIRED를 확인했으므로 실패로 세지 않는다. expired 셈은 정본이 정하지 않아 보지 않는다(계획 열린 질문 2)
+    expect(results.map((r) => r.failed)).toEqual([0, 0]);
+    expect(racing.expireCalls.map((c) => c.batchId)).toEqual([b.batchId, b.batchId]);
+    // settlement §5.1: 판매자마다 PAYOUT_POSTPONED 한 번, 운영 경보 settlement_batch_unapproved 한 번
+    expect(promoterIdsOf(notifications)).toEqual(['promoter-a', 'promoter-b']);
+    expect(dedupeKeysOf(notifications)).toEqual([keyOf(b.batchId, 'promoter-a'), keyOf(b.batchId, 'promoter-b')]);
+    expect(alerts).toEqual([{ approvalId: undefined, kind: 'settlement_batch_unapproved', pg: 'TOSS', payoutDate: '2026-12-01', recipient: { kind: 'ROLE', role: 'commander' } }]);
+  });
+});
