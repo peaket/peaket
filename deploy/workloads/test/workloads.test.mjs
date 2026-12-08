@@ -523,3 +523,30 @@ test('BAT-197 ops-svc 배포 단위: 표본 검토 trust gRPC·ClickHouse 읽기
   assert.ok(doc.includes('PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD'), '비밀 목록에 PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD 자리가 없다');
   assert.match(doc, /an_ops_reader/, '비밀 목록에 읽기 사용자 an_ops_reader가 없다');
 });
+
+// --- F-01-11-s5 M2: ops-svc 경보 웹훅 포트와 환경 값(계획 docs/review/plans/F-01-11-s5.md §3.2·§3.7·§4.3, ADR-0447) ---
+// 정본: ADR-0447 결정 1(전용 포트 8081)·결정 3(Bearer 토큰, 보관은 docs/security/secrets-and-keys.md 'ops-svc 경보 웹훅 토큰'),
+// docs/observability.md §5 '콘솔이 경보를 받는 길'. 환경 값 다섯의 이름은 계획 §3.7 [가정](감독 확정)이다. 토큰은 비밀(secretEnvFrom)로만 받는다.
+const ALERT_WEBHOOK_PORT = 8081;
+const ALERT_ENV = ['PEAKET_ALERT_WEBHOOK_PORT', 'PEAKET_ALERT_WEBHOOK_TOKEN', 'PEAKET_ALERTMANAGER_URL', 'PEAKET_OPS_ALERT_LINK_HOSTS', 'PEAKET_OPS_GRAFANA_URL'];
+
+test('OPS-140-S5-M2 ops-svc 배포 단위: extraPorts에 alert-webhook 8081, PEAKET_ALERT_WEBHOOK_PORT가 그 포트이고 환경 값 다섯 이름이 있으며 토큰은 env에 값 없이 비밀로만 받는다', () => {
+  const v = load('ops-svc');
+  const extra = (v.service?.extraPorts ?? []).map((p) => ({ name: p.name, port: p.port }));
+  assert.deepEqual(extra.filter((p) => p.port === ALERT_WEBHOOK_PORT), [{ name: 'alert-webhook', port: ALERT_WEBHOOK_PORT }], `extraPorts ${JSON.stringify(extra)}`);
+  assert.equal(new Set(extra.map((p) => p.name)).size, extra.length, 'extraPorts 이름이 겹친다');
+  // REST 8080·관리 9464는 그대로
+  assert.equal(v.service?.port, REST_PORT, 'service.port');
+  assert.equal(v.managementPort, METRICS_PORT, 'managementPort');
+  const env = envOf(v, 'ops-svc');
+  assert.equal(env.PEAKET_ALERT_WEBHOOK_PORT, String(ALERT_WEBHOOK_PORT), 'PEAKET_ALERT_WEBHOOK_PORT');
+  // 다섯 이름은 값 파일에 있다(토큰은 비밀 키 이름으로만, 다른 값은 env 또는 환경 값 안내)
+  const raw = readFileSync(join(WORKLOADS, 'ops-svc', 'values.yaml'), 'utf8');
+  for (const name of ALERT_ENV) assert.ok(raw.includes(name), `ops-svc 값 파일에 ${name}이 없다`);
+  // 토큰 값은 env·환경 덧씌우기 어디에도 없다
+  assertNoSecrets(v, ['PEAKET_ALERT_WEBHOOK_TOKEN'], 'ops-svc');
+  for (const o of overlays('ops-svc')) assert.equal(envOf(o.v, o.file).PEAKET_ALERT_WEBHOOK_TOKEN, undefined, `${o.file}: 경보 웹훅 토큰을 env에 두었다`);
+  assert.doesNotMatch(raw, /Bearer\s+[A-Za-z0-9._~+/=-]{8,}/, '값 파일에 Bearer 토큰 글이 있다');
+  // 비밀 목록에 그 키 자리가 있다
+  assert.ok(repoText('docs', 'security', 'secrets-and-keys.md').includes('ops-svc 경보 웹훅 토큰'), '비밀 목록에 ops-svc 경보 웹훅 토큰 줄이 없다');
+});

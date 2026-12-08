@@ -1,6 +1,7 @@
 // 경보 보내는 길: 받는 곳별 경로와 Slack 문구 가림(V-T53 ①⑤, docs/verification.md V-T53, docs/observability.md §5 '경보 보내는 길'·심각도별 채널 표,
-// ADR-0032, ADR-0139 결정 4). 계획 docs/review/plans/F-01-6.md §6.
-// 저장소의 Alertmanager 설정·문구 틀을 실제 Alertmanager(Docker)에 싣고, 받는 곳 다섯을 이 프로세스의 가짜 수신기로 둔다(바깥 계정 없음).
+// ADR-0032, ADR-0139 결정 4). 계획 docs/review/plans/F-01-6.md §6. 받는 곳 ops-svc(OPS-140-S5-C2)는 F-01-11-s5 계획 §4.5와
+// docs/observability.md §5 '콘솔이 경보를 받는 길'(심각도 있는 경보를 모두 받으므로 V-T53 ①의 '그 밖의 받는 곳 0건'에서 뺀다)을 따른다.
+// 저장소의 Alertmanager 설정·문구 틀을 실제 Alertmanager(Docker)에 싣고, 받는 곳 여섯을 이 프로세스의 가짜 수신기로 둔다(바깥 계정 없음).
 // 경보는 Alertmanager API v2로 넣고, 받는 곳마다 '와야 할 것'과 '오면 안 되는 것 0건'을 정확한 집합으로 본다.
 // 기다림은 수신기가 기대한 것을 받을 때까지 다시 보는 것이다(고정 대기 없음, 상한 2분). 묶음 대기 같은 [가정] 시간 값은 단언하지 않는다.
 import { afterAll, beforeAll, expect, test } from 'vitest';
@@ -8,6 +9,7 @@ import {
   closeReceivers,
   EVIDENCE_TOKEN,
   namesAt,
+  OPS_SVC_TOKEN,
   pushAlerts,
   receiversByAlert,
   RECEIVERS,
@@ -73,13 +75,14 @@ test(
     expect(pushed).toBe(6);
 
     // 정본(V-T53 ①, observability.md §5 경로): SEV1 → IRM·Slack, SEV2 → Slack, SEV3 → 티켓, 심각도 없음·모르는 값 → Slack,
-    // 증거 수집기 → SEV1과 kind cause인 SEV2
+    // 증거 수집기 → SEV1과 kind cause인 SEV2, ops-svc → 심각도 sev1~sev3 모두('콘솔이 경보를 받는 길', F-01-11-s5)
     const expected: Record<string, string[]> = {
       'irm-oncall': [SEV1],
       'slack-ops': [NO_SEV, SEV1, SEV2_SLO, SEV2_CAUSE, UNKNOWN_SEV].sort(),
       'github-issues': [SEV3],
       'evidence-collector': [SEV1, SEV2_CAUSE].sort(),
       deadman: [],
+      'ops-svc': [SEV1, SEV2_CAUSE, SEV2_SLO, SEV3].sort(),
     };
     const snapshot = () => Object.fromEntries(RECEIVERS.map((n) => [n, namesAt(r[n], ROUTE_ALERTS)]));
     const covered = (s: Record<string, string[]>) => Object.entries(expected).every(([n, want]) => want.every((w) => s[n]!.includes(w)));
@@ -88,16 +91,16 @@ test(
     // 받는 곳마다 정확히 같은 집합(오면 안 되는 것 0건)
     expect(snapshot()).toEqual(expected);
     // 넣은 경보가 실제로 나갔다(빈 수신이 통과로 새지 않게)
-    for (const n of ['irm-oncall', 'slack-ops', 'github-issues', 'evidence-collector'] as const) expect(r[n].received.length).toBeGreaterThan(0);
+    for (const n of ['irm-oncall', 'slack-ops', 'github-issues', 'evidence-collector', 'ops-svc'] as const) expect(r[n].received.length).toBeGreaterThan(0);
     expect(r.deadman.received).toEqual([]);
 
     // Alertmanager가 묶음마다 고른 받는 곳도 같다(continue 경로 포함)
     const byAlert = await receiversByAlert(am!);
     expect(Object.fromEntries(ROUTE_ALERTS.map((a) => [a, byAlert[a]]))).toEqual({
-      [SEV1]: ['evidence-collector', 'irm-oncall', 'slack-ops'],
-      [SEV2_CAUSE]: ['evidence-collector', 'slack-ops'],
-      [SEV2_SLO]: ['slack-ops'],
-      [SEV3]: ['github-issues'],
+      [SEV1]: ['evidence-collector', 'irm-oncall', 'ops-svc', 'slack-ops'],
+      [SEV2_CAUSE]: ['evidence-collector', 'ops-svc', 'slack-ops'],
+      [SEV2_SLO]: ['ops-svc', 'slack-ops'],
+      [SEV3]: ['github-issues', 'ops-svc'],
       [NO_SEV]: ['slack-ops'],
       [UNKNOWN_SEV]: ['slack-ops'],
     });
@@ -105,16 +108,17 @@ test(
     // 티켓 중계·증거 수집기 요청은 그 토큰 파일 값을 Bearer로 싣는다. 토큰을 서로 섞지 않는다
     expect([...new Set(r['github-issues'].received.map((x) => x.authorization))]).toEqual([`Bearer ${RELAY_TOKEN}`]);
     expect([...new Set(r['evidence-collector'].received.map((x) => x.authorization))]).toEqual([`Bearer ${EVIDENCE_TOKEN}`]);
+    expect([...new Set(r['ops-svc'].received.map((x) => x.authorization))]).toEqual([`Bearer ${OPS_SVC_TOKEN}`]);
     for (const n of ['irm-oncall', 'slack-ops'] as const) {
       for (const x of r[n].received) {
-        expect(x.raw).not.toContain(RELAY_TOKEN);
-        expect(x.raw).not.toContain(EVIDENCE_TOKEN);
-        expect(x.authorization ?? '').not.toContain(RELAY_TOKEN);
-        expect(x.authorization ?? '').not.toContain(EVIDENCE_TOKEN);
+        for (const t of [RELAY_TOKEN, EVIDENCE_TOKEN, OPS_SVC_TOKEN]) {
+          expect(x.raw).not.toContain(t);
+          expect(x.authorization ?? '').not.toContain(t);
+        }
       }
     }
     // 웹훅 받는 곳은 Alertmanager 웹훅 판 4 몸을 받는다
-    for (const n of ['irm-oncall', 'github-issues', 'evidence-collector'] as const) for (const x of r[n].received) expect(() => webhookAlertNames(x)).not.toThrow();
+    for (const n of ['irm-oncall', 'github-issues', 'evidence-collector', 'ops-svc'] as const) for (const x of r[n].received) expect(() => webhookAlertNames(x)).not.toThrow();
   },
   T,
 );
@@ -154,4 +158,59 @@ test(
     expect(raw).not.toContain('account_id');
   },
   T,
+);
+
+// OPS-140-S5-C2 받는 곳 ops-svc의 실제 경로(F-01-11-s5 계획 §3.1·§4.5, docs/observability.md §5 '콘솔이 경보를 받는 길', ADR-0447 결정 3).
+// 위 시험들과 같은 Alertmanager를 쓰지 않고 이 시험만의 수신기·Alertmanager를 띄운다(Watchdog을 넣으므로 V-T53 ①의 데드맨 0건과 섞이지 않게).
+// 누르는 예산 SEV1을 먼저 넣어 ops-svc에 닿은 뒤 나머지를 넣는다(억제가 확실히 걸린 뒤의 경로를 본다).
+test(
+  'OPS-140-S5-C2 ops-svc에는 SEV1·kind cause SEV2·아닌 SEV2·SEV3이 경보 하나씩 시험 토큰과 함께 오고, Watchdog·OpsApprovalPending·심각도 없음·예산 SEV1에 눌린 SEV2는 0건이다',
+  async () => {
+    const own = await startReceivers();
+    const am2 = await startAlertmanager({ secrets: secretsFor(own) });
+    const ctx = { id: am2.id, url: () => am2.url, logs: am2.logs, stop: am2.stop };
+    try {
+      const BURN = 'SfiveCtwoBudgetBurn';
+      const S1 = 'SfiveCtwoSevOne';
+      const CAUSE = 'SfiveCtwoSevTwoCause';
+      const SLO = 'SfiveCtwoSevTwoBudget';
+      const S3 = 'SfiveCtwoSevThree';
+      const INHIBITED = 'SfiveCtwoInhibitedSevTwo';
+      const NOSEV = 'SfiveCtwoNoSeverity';
+      const all = [BURN, S1, CAUSE, SLO, S3, INHIBITED, NOSEV, 'Watchdog', 'OpsApprovalPending'];
+      await pushAlerts(am2, [{ labels: { alertname: BURN, severity: 'sev1', kind: 'slo', event_id: 'c2-e', journey: 'hold' }, annotations: annotations(BURN) }]);
+      await until('누르는 SEV1이 ops-svc에 닿음', WAIT, async () => namesAt(own['ops-svc'], all), (got) => got.includes(BURN), ctx);
+      await pushAlerts(am2, [
+        { labels: { alertname: S1, severity: 'sev1', kind: 'slo' }, annotations: annotations(S1) },
+        { labels: { alertname: CAUSE, severity: 'sev2', kind: 'cause', dependency: 'orders-db' }, annotations: annotations(CAUSE) },
+        { labels: { alertname: SLO, severity: 'sev2', kind: 'slo' }, annotations: annotations(SLO) },
+        { labels: { alertname: S3, severity: 'sev3', kind: 'hygiene' }, annotations: annotations(S3) },
+        { labels: { alertname: INHIBITED, severity: 'sev2', kind: 'slo', event_id: 'c2-e', journey: 'hold' }, annotations: annotations(INHIBITED) },
+        { labels: { alertname: NOSEV, kind: 'flow' }, annotations: annotations(NOSEV) },
+        { labels: { alertname: 'Watchdog', severity: 'none', kind: 'control' }, annotations: { summary: 'Watchdog' } },
+        { labels: { alertname: 'OpsApprovalPending', severity: 'none', kind: 'control' }, annotations: { summary: '2인 승인 대기' } },
+      ]);
+      // ops-svc 넷과, ops-svc로 가지 않는 경보들이 제 받는 곳에 닿을 때까지(그래야 '0건'이 아직 안 와서가 아니다)
+      await until(
+        'ops-svc 넷·데드맨·온콜·운영 채널 도착',
+        WAIT,
+        async () => ({ ops: namesAt(own['ops-svc'], all), deadman: namesAt(own.deadman, ['Watchdog']), irm: namesAt(own['irm-oncall'], ['OpsApprovalPending']), slack: namesAt(own['slack-ops'], [NOSEV]) }),
+        (s) => [S1, CAUSE, SLO, S3].every((n) => s.ops.includes(n)) && s.deadman.length === 1 && s.irm.length === 1 && s.slack.length === 1,
+        ctx,
+      );
+      expect(namesAt(own['ops-svc'], all)).toEqual([BURN, S1, CAUSE, SLO, S3].sort());
+      // 경보 하나씩(group_by ['...']): 몸마다 경보 하나, 이름마다 몸 하나
+      const bodies = own['ops-svc'].received.map((x) => webhookAlertNames(x));
+      expect(bodies.filter((b) => b.length !== 1)).toEqual([]);
+      expect(Object.fromEntries([BURN, S1, CAUSE, SLO, S3].map((n) => [n, bodies.filter((b) => b[0] === n).length]))).toEqual({ [BURN]: 1, [S1]: 1, [CAUSE]: 1, [SLO]: 1, [S3]: 1 });
+      expect([...new Set(own['ops-svc'].received.map((x) => x.authorization))]).toEqual([`Bearer ${OPS_SVC_TOKEN}`]);
+      // 눌린 SEV2는 Alertmanager 목록에 suppressed로 남는다(그래서 ops-svc는 목록 읽기로 받는다, 계획 §3.5)
+      const listed = (await (await fetch(`${am2.url}/api/v2/alerts`)).json()) as Array<{ labels: Record<string, string>; status: { state: string } }>;
+      expect(listed.find((a) => a.labels.alertname === INHIBITED)?.status.state).toBe('suppressed');
+    } finally {
+      am2.stop();
+      await closeReceivers(own);
+    }
+  },
+  300_000,
 );

@@ -1,6 +1,7 @@
 // 경보 보내는 길 통합 시험 도우미(V-T53 ①②⑤, 계획 docs/review/plans/F-01-6.md §5·§6). observability-stores.ts와 같은 방식(라이브러리 없이 docker 명령).
 // 설정은 저장소 원천을 그대로 쓴다: deploy/platform/observability/alertmanager/alertmanager.yaml과 templates/peaket.tmpl.
-// 비밀 파일 일곱(docs/observability.md §5 '경보 보내는 길', 계획 §3 '받는 곳과 비밀')에는 시험 안 가짜 수신기 주소와 시험 토큰을 넣는다.
+// 비밀 파일 아홉(docs/observability.md §5 '경보 보내는 길', 계획 §3 '받는 곳과 비밀'의 일곱과 F-01-11-s5 계획 §3.1의 ops-svc 둘)에는
+// 시험 안 가짜 수신기 주소와 시험 토큰을 넣는다.
 // 실제 바깥 계정(IRM·Slack·Healthchecks·GitHub)은 쓰지 않는다. 받는 곳은 모두 이 프로세스의 node:http 수신기다.
 // 파일은 docker create → docker cp → docker start로 넣는다(Windows에서 붙인 폴더 경로가 바뀌는 문제를 피한다, F-01-4 꼴).
 // 정리는 이 도우미가 띄운 컨테이너 ID만 지운다(docker rm -f -v <id>).
@@ -18,11 +19,11 @@ export const ALERTMANAGER_IMAGE = 'prom/alertmanager:v0.35.0@sha256:e638797febd0
 /** Prometheus가 경보를 보내는 Alertmanager의 네트워크 별칭(V-T53 ②) */
 export const ALERTMANAGER_ALIAS = 'peaket-am';
 
-/** 받는 곳 다섯(docs/observability.md §5 '경보 보내는 길' 받는 곳 다섯) */
-export const RECEIVERS = ['irm-oncall', 'slack-ops', 'github-issues', 'deadman', 'evidence-collector'] as const;
+/** 받는 곳 여섯(docs/observability.md §5 '경보 보내는 길' 받는 곳 여섯, ops-svc는 '콘솔이 경보를 받는 길' F-01-11-s5) */
+export const RECEIVERS = ['irm-oncall', 'slack-ops', 'github-issues', 'deadman', 'evidence-collector', 'ops-svc'] as const;
 export type ReceiverName = (typeof RECEIVERS)[number];
 
-/** 비밀 파일 일곱의 이름(계획 §3 '받는 곳과 비밀'). 컨테이너 안 /etc/alertmanager/secrets/<이름> */
+/** 비밀 파일 아홉의 이름(계획 §3 '받는 곳과 비밀' + F-01-11-s5 계획 §3.1). 컨테이너 안 /etc/alertmanager/secrets/<이름> */
 export const SECRET_FILES = [
   'irm-oncall-url',
   'slack-ops-url',
@@ -31,11 +32,15 @@ export const SECRET_FILES = [
   'healthchecks-ping-url',
   'evidence-collector-url',
   'evidence-collector-token',
+  'ops-svc-webhook-url',
+  'ops-svc-webhook-token',
 ] as const;
 
 /** 시험 토큰(이 값이 그 받는 곳 요청의 Authorization에 실려야 한다) */
 export const RELAY_TOKEN = 'vt53-relay-6b1f0e2a9c47d385';
 export const EVIDENCE_TOKEN = 'vt53-evidence-2d8a51c7e0f94b36';
+/** ops-svc 경보 웹훅 시험 토큰(ADR-0447 결정 3) */
+export const OPS_SVC_TOKEN = 's5-ops-svc-7c3e9a1f5b2d8046';
 
 const docker = (args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000 }).trim();
 const quiet = (args: string[]) => {
@@ -108,6 +113,8 @@ export function secretsFor(r: Receivers): Record<(typeof SECRET_FILES)[number], 
     'healthchecks-ping-url': r.deadman.containerUrl,
     'evidence-collector-url': r['evidence-collector'].containerUrl,
     'evidence-collector-token': EVIDENCE_TOKEN,
+    'ops-svc-webhook-url': r['ops-svc'].containerUrl,
+    'ops-svc-webhook-token': OPS_SVC_TOKEN,
   };
 }
 

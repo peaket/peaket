@@ -487,3 +487,96 @@ tests:
         exp_samples:
           - labels: 'ALERTS{alertname="resource_leak_db_connections",alertstate="firing",kind="hygiene",namespace="peaket",pod="d-a",service="purchase-svc",severity="sev3"}'
             value: 1
+
+  # OPS-140-S5-R1 '런북 없음' 위생 경보 ops_alert_runbook_missing(F-01-11-s5 계획 §3.7·§4.4).
+  # 정본: docs/observability.md §5 432행 끝 문장(지표 ops_alert_runbook_missing_total의 SEV3 위생 경보가 티켓이 된다).
+  # 계획 §3.7 [가정](감독 확정 §7 6): sum(increase(…[1d])) > 0, for 0m, 라벨 sev3·hygiene. 그래서 마지막 증가 뒤 하루 동안 울리고 그 뒤 풀린다.
+  # 입력 26시간(15초 간격 6241개). 증가는 1시간(표본 240번째)에 파드 하나가 0 → 1. 재시작은 1시간 30분(표본 360번째)에 1 → 0.
+  # 판정 시각: 59분 30초(증가 전), 1시간 0분 30초(증가 직후), 24시간 50분(1일 창에 증가가 아직 든다), 25시간 10분(1일 창이 증가를 지나갔다).
+  # (c)의 재시작(1 → 0)은 increase가 카운터 되돌림으로 다루므로 새 증가로 보이지 않는다. 그래서 (c)는 (b)와 같은 시각에 울리고 풀린다.
+  - name: 'OPS-140-S5-R1 (a) 런북 없음 카운터가 26시간 내내 0이면 대기도 없다'
+    interval: 15s
+    input_series:
+      - series: 'ops_alert_runbook_missing_total{namespace="core",pod="ops-svc-a",service="ops-svc"}'
+        values: '0x6240'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="ops_alert_runbook_missing"}'
+        eval_time: 1h0m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="ops_alert_runbook_missing"}'
+        eval_time: 24h50m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="ops_alert_runbook_missing"}'
+        eval_time: 26h
+        exp_samples: []
+
+  - name: 'OPS-140-S5-R1 (b) 1시간에 한 파드가 +1이면(다른 파드는 0) 1시간 0분 30초에 SEV3 hygiene으로 울리고 24시간 50분에도 울리며 25시간 10분에는 없다'
+    interval: 15s
+    input_series:
+      - series: 'ops_alert_runbook_missing_total{namespace="core",pod="ops-svc-a",service="ops-svc"}'
+        values: '0x239 1x6000'
+      - series: 'ops_alert_runbook_missing_total{namespace="core",pod="ops-svc-b",service="ops-svc"}'
+        values: '0x6240'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="ops_alert_runbook_missing"}'
+        eval_time: 59m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="ops_alert_runbook_missing"}'
+        eval_time: 1h0m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="ops_alert_runbook_missing",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname="ops_alert_runbook_missing"}'
+        eval_time: 24h50m
+        exp_samples:
+          - labels: 'ALERTS{alertname="ops_alert_runbook_missing",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname="ops_alert_runbook_missing"}'
+        eval_time: 25h10m
+        exp_samples: []
+
+  - name: 'OPS-140-S5-R1 (c) (b)에서 1시간 30분에 그 파드가 재시작해 0으로 돌아가도 새 증가로 보지 않아 (b)와 같은 시각에 울리고 풀린다'
+    interval: 15s
+    input_series:
+      - series: 'ops_alert_runbook_missing_total{namespace="core",pod="ops-svc-a",service="ops-svc"}'
+        values: '0x239 1x119 0x5880'
+      - series: 'ops_alert_runbook_missing_total{namespace="core",pod="ops-svc-b",service="ops-svc"}'
+        values: '0x6240'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="ops_alert_runbook_missing"}'
+        eval_time: 59m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="ops_alert_runbook_missing"}'
+        eval_time: 1h0m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="ops_alert_runbook_missing",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname="ops_alert_runbook_missing"}'
+        eval_time: 1h30m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="ops_alert_runbook_missing",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname="ops_alert_runbook_missing"}'
+        eval_time: 24h50m
+        exp_samples:
+          - labels: 'ALERTS{alertname="ops_alert_runbook_missing",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname="ops_alert_runbook_missing"}'
+        eval_time: 25h10m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="ops_alert_runbook_missing"}'
+        eval_time: 26h
+        exp_samples: []
+
+  - name: 'OPS-140-S5-R1 (d) 런북 없음 카운터 시계열이 아예 없으면 대기도 없다'
+    interval: 15s
+    input_series:
+      - series: 'up{job="ops-svc",namespace="core",pod="ops-svc-a"}'
+        values: '1x6240'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="ops_alert_runbook_missing"}'
+        eval_time: 1h0m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="ops_alert_runbook_missing"}'
+        eval_time: 26h
+        exp_samples: []

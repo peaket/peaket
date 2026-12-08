@@ -12,6 +12,7 @@
 // 실행(저장소 뿌리): node --test "deploy/platform/mesh/test/*.test.mjs"
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -54,6 +55,8 @@ const NAMESPACE_OF = {
   web: 'web',
   partner: 'web',
   prometheus: 'observability',
+  // Alertmanager: ops-svc 경보 웹훅 포트를 부르는 쪽(ADR-0447 결정 2, F-01-11-s5)
+  alertmanager: 'observability',
   // 브라우저 텔레메트리 수집기(ADR-0439 결정 1·3): gw-fan-telemetry 라우트의 백엔드 네임스페이스(CIFIX-mq-2026-12-07 3절 B·M)
   'telemetry-ingest': 'observability',
   'ops-breakglass': 'ops-breakglass',
@@ -81,6 +84,10 @@ const CONTROL_PORT = 50061;
 const METRICS_PORT = 9464;
 /** 제어 gRPC 포트의 부르는 쪽(docs/architecture.md:745, docs/api/proto/README.md:39) */
 const CONTROL_CALLERS = ['ops-svc', 'ops-breakglass'];
+/** 경보 웹훅 포트(ADR-0447 결정 1·2, docs/architecture.md §5 '포트별 허용 표' 경보 웹훅 포트 줄): ops-svc 8081, 부르는 쪽은 alertmanager만 */
+const WEBHOOK_PORT = 8081;
+const WEBHOOK_RECEIVERS = ['ops-svc'];
+const WEBHOOK_CALLERS = ['alertmanager'];
 /** 관리 경로를 처리하는 여덟 서비스(docs/architecture.md:290, D-T36 ⑦) */
 const ADMIN_EIGHT = ['core-svc', 'identity-svc', 'ticket-svc', 'payment-svc', 'purchase-svc', 'queue-svc', 'trust-svc', 'ops-svc'];
 /** ADR-0285 결정 9: REST 포트의 내부 HTTP 부르는 쪽 17쌍(2026-11-22 보충·2026-11-23 ADR-0370 포함)과 ADR-0288 결정 8의 purchase-svc → queue-svc(입장 토큰 공개키 묶음, BAT-057) 한 쌍, ADR-0353의 identity-svc → core-svc 한 쌍, F-07-4의 core-svc → ops-svc 한 쌍 [부르는 쪽, 받는 쪽] */
@@ -269,6 +276,8 @@ const gatewayLabels = (g) => ({ [GW_NAME_LABEL]: g, [GW_NS_LABEL]: GW_NS });
 const IDENTITY = {};
 for (const [n, ns] of Object.entries(NAMESPACE_OF)) {
   if (n === 'prometheus') IDENTITY[n] = { principal: 'cluster.local/ns/observability/sa/prometheus', namespace: ns, podLabels: { 'app.kubernetes.io/name': 'prometheus' } };
+  // ADR-0447 결정 2: 주체 cluster.local/ns/observability/sa/alertmanager, 메시 없는 고르개는 observability의 app.kubernetes.io/name: alertmanager 파드
+  else if (n === 'alertmanager') IDENTITY[n] = { principal: 'cluster.local/ns/observability/sa/alertmanager', namespace: ns, podLabels: { 'app.kubernetes.io/name': 'alertmanager' } };
   // 비상 런북 Job은 네임스페이스만 본다(Job 파드의 라벨은 무엇이든 받는다). 흉내 낼 때는 Job 컨트롤러가 다는 라벨 하나를 둔다
   else if (n === 'ops-breakglass') IDENTITY[n] = { principal: 'cluster.local/ns/ops-breakglass/sa/ops-breakglass', namespace: ns, podLabels: { 'batch.kubernetes.io/job-name': 'runbook-test' } };
   else IDENTITY[n] = { principal: `cluster.local/ns/${ns}/sa/${n}`, namespace: ns, podLabels: serviceLabels(n) };
@@ -300,6 +309,8 @@ const OUTSIDERS = (() => {
     out.push({ who: `${g} 이름 라벨만(${GW_NS})`, namespace: GW_NS, podLabels: { [GW_NAME_LABEL]: g } });
   }
   out.push({ who: 'prometheus 라벨을 단 core 파드', namespace: 'core', podLabels: { 'app.kubernetes.io/name': 'prometheus' } });
+  // alertmanager 라벨만 같고 네임스페이스가 다른 파드(경보 웹훅 포트, F-01-11-s5 M1 ③)
+  for (const other of ['core', 'default', 'platform']) out.push({ who: `alertmanager 라벨을 단 ${other} 파드`, namespace: other, podLabels: { 'app.kubernetes.io/name': 'alertmanager' } });
   out.push({ who: 'Envoy Gateway 컨트롤러 파드', namespace: GW_NS, podLabels: { 'control-plane': 'envoy-gateway', 'app.kubernetes.io/name': 'gateway-helm' } });
   return out;
 })();
@@ -490,6 +501,7 @@ function expectedCallers() {
   }
   for (const w of CONTROL_RECEIVERS) out.get(w).set(CONTROL_PORT, new Set(CONTROL_CALLERS));
   for (const w of METRICS_RECEIVERS) out.get(w).set(METRICS_PORT, new Set(['prometheus']));
+  for (const w of WEBHOOK_RECEIVERS) out.get(w).set(WEBHOOK_PORT, new Set(WEBHOOK_CALLERS));
   return out;
 }
 /** 운영 오버레이 기준(업무 gRPC 포트는 웨이포인트 하나) → 포트 → 주체 */
@@ -614,7 +626,7 @@ const meshlessCallerNames = (objs, w, port) => Object.keys(IDENTITY).filter((n) 
 /** 목록 밖 신원 가운데 받는 것(있으면 결함) */
 const meshlessOutsidersIn = (objs, w, port) => OUTSIDERS.filter((o) => meshlessAllows(objs, w, port, o)).map((o) => o.who);
 /** 워크로드의 정본 포트들(정본 밖 포트도 막혀야 하므로 함께 본다) */
-const ALL_PORTS = [8080, 3000, 3001, 50051, 50052, 50061, METRICS_PORT, 15008, 443, 80];
+const ALL_PORTS = [8080, WEBHOOK_PORT, 3000, 3001, 50051, 50052, 50061, METRICS_PORT, 15008, 443, 80];
 
 // ===================== MS-01 D-T36 ① =====================
 
@@ -1104,6 +1116,7 @@ test('MS-16 포트 번호: 규칙의 포트가 ADR-0285 결정 6과 같고(REST 
     if (GRPC_RECEIVERS.includes(w)) s.add(GRPC_PORT(w));
     if (CONTROL_RECEIVERS.includes(w)) s.add(CONTROL_PORT);
     if (METRICS_RECEIVERS.includes(w) || OPTIONAL_METRICS.includes(w)) s.add(METRICS_PORT);
+    if (WEBHOOK_RECEIVERS.includes(w)) s.add(WEBHOOK_PORT);
     return s;
   };
   for (const w of WORKLOADS) {
@@ -1347,4 +1360,54 @@ test('F-03-8-canon ④ 생성 메시 정책이 AuthorityDataService 넷을 ops-s
     }
   }
   assert.equal(checked, 10, `본 경로 수 ${checked}`);
+});
+
+// ===================== F-01-11-s5 M1: ops-svc 경보 웹훅 포트(ADR-0447) =====================
+// 정본: ADR-0447 결정 1·2(전용 포트 8081, 포트 종류 webhook, 부르는 쪽 alertmanager만, REST 8080에는 넣지 않는다),
+// docs/architecture.md §3.2 REST 행 끝('경보 웹훅 포트는 메시 신원 alertmanager만 받는다')·§5 '포트별 허용 표'. 계획 docs/review/plans/F-01-11-s5.md §3.2·§4.3.
+
+test('OPS-140-S5-M1 ① policies.yaml의 ops-svc-ports에 8081 규칙이 있고 주체는 alertmanager 하나다', () => {
+  const mesh = meshObjects();
+  const p = mesh.find((o) => o.kind === 'AuthorizationPolicy' && o.metadata?.name === 'ops-svc-ports');
+  assert.ok(p, 'ops-svc-ports가 없다');
+  const rules = (p.spec?.rules ?? []).filter((r) => (r.to ?? []).some((t) => (t.operation?.ports ?? []).map(String).includes(String(WEBHOOK_PORT))));
+  assert.equal(rules.length, 1, `8081 규칙 수 ${rules.length}`);
+  // 8081 규칙은 8081만 연다(다른 포트와 묶지 않는다)
+  assert.deepEqual(rules[0].to.flatMap((t) => (t.operation?.ports ?? []).map(String)), [String(WEBHOOK_PORT)]);
+  assert.deepEqual(sorted(allowedOn(meshNodeAllow(mesh, 'ops-svc'), WEBHOOK_PORT)), ['cluster.local/ns/observability/sa/alertmanager']);
+});
+
+test('OPS-140-S5-M1 ② alertmanager는 ops-svc의 REST 8080·지표 9464와 다른 워크로드의 어느 포트에도 없다(두 파일)', () => {
+  const mesh = meshObjects();
+  const meshless = meshlessObjects();
+  const am = principalOf('alertmanager');
+  for (const port of [8080, METRICS_PORT]) {
+    assert.ok(!allowedOn(meshNodeAllow(mesh, 'ops-svc'), port).has(am), `policies.yaml ops-svc:${port}에 alertmanager`);
+    assert.equal(meshlessAllows(meshless, 'ops-svc', port, IDENTITY.alertmanager), false, `meshless ops-svc:${port}에 alertmanager`);
+  }
+  for (const w of WORKLOADS.filter((x) => x !== 'ops-svc')) {
+    for (const [port, set] of meshNodeAllow(mesh, w)) assert.ok(!set.has(am), `policies.yaml ${w}:${port}에 alertmanager`);
+    for (const port of ALL_PORTS) assert.equal(meshlessAllows(meshless, w, port, IDENTITY.alertmanager), false, `meshless ${w}:${port}에 alertmanager`);
+  }
+});
+
+test('OPS-140-S5-M1 ③ 메시 없는 NetworkPolicy도 ops-svc 8081을 observability 네임스페이스의 alertmanager 파드만 받는다', () => {
+  const meshless = meshlessObjects();
+  assert.deepEqual(sorted(meshlessCallerNames(meshless, 'ops-svc', WEBHOOK_PORT)), ['alertmanager']);
+  assert.deepEqual(meshlessOutsidersIn(meshless, 'ops-svc', WEBHOOK_PORT), []);
+  // 같은 네임스페이스의 Prometheus, 라벨만 같은 다른 네임스페이스 파드, 게이트웨이는 닿지 않는다
+  for (const who of ['prometheus', 'ops-svc', 'core-svc', ...GATEWAYS]) assert.equal(meshlessAllows(meshless, 'ops-svc', WEBHOOK_PORT, IDENTITY[who]), false, `meshless ops-svc:8081에 ${who}`);
+  const np = meshless.find((o) => o.kind === 'NetworkPolicy' && o.metadata?.name === 'ops-svc-ports');
+  const peers = (np?.spec?.ingress ?? []).filter((r) => (r.ports ?? []).some((p) => p.port === WEBHOOK_PORT)).flatMap((r) => r.from ?? []);
+  assert.deepEqual(peers, [{ namespaceSelector: { matchLabels: { [NAME_LABEL]: 'observability' } }, podSelector: { matchLabels: { 'app.kubernetes.io/name': 'alertmanager' } } }]);
+});
+
+test('OPS-140-S5-M1 ④ 생성 대조(node tools/ci/mesh-policies.mjs --check)가 0으로 끝난다', () => {
+  const r = spawnSync(process.execPath, [join(REPO, 'tools', 'ci', 'mesh-policies.mjs'), '--check'], { cwd: REPO, encoding: 'utf8' });
+  assert.equal(r.status, 0, `mesh-policies --check 종료 ${r.status}\n${r.stdout}\n${r.stderr}`);
+  // 원천에 포트 종류 webhook이 실제로 있다(생성 파일만 손으로 고친 판을 막는다)
+  const source = parse(readFileSync(join(MESH, 'port-allow.yaml'), 'utf8'));
+  assert.deepEqual(source?.workloads?.['ops-svc']?.ports?.webhook, { port: WEBHOOK_PORT, callers: ['alertmanager'] });
+  assert.deepEqual(source?.callers?.alertmanager, { principal: 'cluster.local/ns/observability/sa/alertmanager', meshless: { namespace: 'observability', podLabels: { 'app.kubernetes.io/name': 'alertmanager' } } });
+  assert.ok(!(source?.workloads?.['ops-svc']?.ports?.rest?.callers ?? []).includes('alertmanager'), 'REST 8080 부르는 쪽에 alertmanager');
 });

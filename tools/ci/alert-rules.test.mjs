@@ -621,7 +621,8 @@ function ops140Groups() {
   assert.equal(pr.metadata.name, 'ops-140');
   assert.equal(pr.metadata.namespace, 'observability');
   const groups = pr.spec.groups ?? [];
-  assert.deepEqual(groups.map((g) => g.name), ['ops-140-flow', 'ops-140-leak'], '묶음 둘과 차례');
+  // 앞 두 묶음의 차례는 그대로다. F-01-11-s5가 뒤에 위생 묶음 ops-140-hygiene을 더하고, 묶음 셋 전체는 OPS-140-S5-A1 ①이 본다
+  assert.deepEqual(groups.slice(0, 2).map((g) => g.name), ['ops-140-flow', 'ops-140-leak'], '앞 묶음 둘과 차례');
   for (const g of groups) assert.equal(String(g.interval), '30s', `${g.name}: interval`);
   return groups;
 }
@@ -721,4 +722,65 @@ test('OPS-140-S4-A1 ④ 자원 누수 넷은 sev3·hygiene·for 1h이고 6시간
   assert.ok(limit('resource_leak_handles').includes('>=process_max_fds'), 'handles 한도');
   assert.ok(limit('resource_leak_db_connections').includes('>=db_pool_connections_max'), 'db 한도');
   assert.doesNotMatch(readFileSync(OPS140_FILE, 'utf8'), /(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*['"]?[A-Za-z0-9+/_=-]{8,}/i);
+});
+
+// ---------------------------------------------------------------------------
+// OPS-140 '런북 없음' 위생 경보(F-01-11-s5)의 정적 시험(OPS-140-S5-A1).
+// 정본: docs/observability.md §5 432행 끝 문장(ops-svc가 ops_alert_runbook_missing_total을 올리고 그 지표의 SEV3 위생 경보가 GitHub Issues 티켓이 된다),
+//       §5 442행('런북 없음' 지표와 SEV3는 OPS-140 몫), §5 'alert-check'(주석 셋, $labels는 허용 라벨만), §4 '그 밖의 규칙 평가 간격'(30초).
+// 계획: docs/review/plans/F-01-11-s5.md §3.7 [가정](감독 확정 §7 6): 식 sum(increase(ops_alert_runbook_missing_total[1d])) > 0, for 0m,
+//       라벨 {severity: sev3, kind: hygiene}뿐, 주석 summary·runbook_url(docs/observability.md §5)·dashboard_url(관측 파이프라인 대시보드), $labels 없음.
+// 합성 시계열 시험은 deploy/platform/observability/test/ops-140.test.yaml(OPS-140-S5-R1).
+// ---------------------------------------------------------------------------
+const OPS140_HYGIENE = 'ops_alert_runbook_missing';
+const OBS_DOC = 'https://github.com/peaket/peaket/blob/develop/docs/observability.md';
+/** 관측 파이프라인 대시보드(deploy/local/dashboards/platform/observability-pipeline.json uid) */
+const OBS_PIPELINE = '/d/peaket-observability-pipeline';
+
+test('OPS-140-S5-A1 ① ops-140.yaml은 묶음 셋(ops-140-flow·ops-140-leak·ops-140-hygiene, 30초)이고 경보 아홉의 이름이 다른 규칙 파일과 겹치지 않는다', () => {
+  const groups = ops140Groups();
+  assert.deepEqual(groups.map((g) => g.name), ['ops-140-flow', 'ops-140-leak', 'ops-140-hygiene'], '묶음 셋과 차례');
+  const hygiene = groups[2];
+  assert.equal(String(hygiene.interval), '30s');
+  assert.deepEqual((hygiene.rules ?? []).map((r) => r.alert), [OPS140_HYGIENE], 'hygiene 묶음의 규칙');
+  const all = groups.flatMap((g) => (g.rules ?? []).map((r) => r.alert));
+  const nine = [...OPS140_ONSALE, ...OPS140_OFFPEAK, ...OPS140_LEAK].map(([n]) => n).concat(OPS140_HYGIENE);
+  assert.deepEqual([...all].sort(), [...nine].sort(), '경보 아홉');
+  for (const dir of RULE_DIRS) {
+    const abs = join(REPO, 'deploy', 'platform', 'observability', dir);
+    if (!existsSync(abs)) continue;
+    for (const f of readdirSync(abs).filter((x) => /\.ya?ml$/.test(x))) {
+      const full = join(abs, f);
+      if (full === OPS140_FILE) continue;
+      for (const d of parseAllDocuments(readFileSync(full, 'utf8')).map((x) => x.toJS()).filter(Boolean)) {
+        for (const g of d?.spec?.groups ?? d?.groups ?? []) for (const r of g.rules ?? []) assert.ok(!r.alert || !nine.includes(r.alert), `${r.alert}이 ${dir}/${f}에도 있다`);
+      }
+    }
+  }
+});
+
+test('OPS-140-S5-A1 ② 런북 없음 경보는 라벨이 정확히 sev3·hygiene이고 for 0m이며 식이 1일 창 증가의 합 > 0이다', () => {
+  const hygiene = ops140Groups()[2];
+  assert.ok(hygiene, '묶음 ops-140-hygiene이 없다');
+  const r = (hygiene.rules ?? []).find((x) => x.alert === OPS140_HYGIENE);
+  assert.ok(r, `${OPS140_HYGIENE}이 없다`);
+  assert.deepEqual(r.labels, { severity: 'sev3', kind: 'hygiene' }, '라벨');
+  assert.ok(r.for === undefined || /^0[smh]?$/.test(String(r.for)), `for ${r.for}`);
+  const e = squash(r.expr);
+  for (const piece of ['ops_alert_runbook_missing_total', '[1d]', '>0', 'sum(']) assert.ok(e.includes(piece), `식에 '${piece}'가 없다: ${r.expr}`);
+  assert.equal(e, squash('sum(increase(ops_alert_runbook_missing_total[1d])) > 0'), `식: ${r.expr}`);
+  assert.ok(!/\b(by|without)\s*\(/.test(String(r.expr)), 'by·without가 없다(경보 이름 라벨은 허용 밖)');
+});
+
+test('OPS-140-S5-A1 ③ 런북 없음 경보의 주석은 summary·runbook_url(관측 문서 §5)·dashboard_url(관측 파이프라인) 셋이고 $labels를 읽지 않는다', () => {
+  const hygiene = ops140Groups()[2];
+  assert.ok(hygiene, '묶음 ops-140-hygiene이 없다');
+  const r = (hygiene.rules ?? []).find((x) => x.alert === OPS140_HYGIENE);
+  assert.ok(r, `${OPS140_HYGIENE}이 없다`);
+  assert.deepEqual(Object.keys(r.annotations ?? {}).sort(), ['dashboard_url', 'runbook_url', 'summary']);
+  assert.ok(String(r.annotations.summary).trim() !== '', 'summary');
+  assert.ok(String(r.annotations.runbook_url).startsWith(OBS_DOC), `runbook_url ${r.annotations.runbook_url}`);
+  assert.equal(r.annotations.dashboard_url, OBS_PIPELINE);
+  assert.deepEqual(labelRefs(r), [], '주석이 $labels를 읽는다');
+  assert.doesNotMatch(JSON.stringify(r.annotations), /\$labels|\.Labels/, '주석에 라벨 틀');
 });

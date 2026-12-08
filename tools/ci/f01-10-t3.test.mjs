@@ -103,13 +103,13 @@ test('OPS-100 T3 ② Alertmanager Application·값은 고정 이미지·원천 �
   assert.deepEqual({ ...config, templates: source.templates }, source, '경로·억제·받는 곳·global이 alertmanager.yaml과 같다');
   assert.deepEqual(config.templates, ['/etc/alertmanager/*.tmpl'], '차트가 문구 틀을 거는 자리');
   assert.equal(values.templates?.['peaket.tmpl'], read(`${OBS}/alertmanager/templates/peaket.tmpl`), '문구 틀이 원천 파일과 같다');
-  // 받는 곳 비밀 파일 일곱은 Secret을 /etc/alertmanager/secrets에 읽기 전용으로 건다(T4가 Secret을 만든다)
+  // 받는 곳 비밀 파일 아홉(F-01-11-s5 계획 §3.1이 ops-svc 둘을 더함)은 Secret을 /etc/alertmanager/secrets에 읽기 전용으로 건다(T4가 Secret을 만든다)
   const mount = (values.extraSecretMounts ?? []).find((m) => m.mountPath === '/etc/alertmanager/secrets');
   assert.ok(mount, '비밀 파일 자리');
   assert.equal(mount.secretName, 'peaket-alertmanager-receivers');
   assert.equal(mount.readOnly, true);
   const files = new Set(JSON.stringify(source).match(/\/etc\/alertmanager\/secrets\/[a-z-]+/g).map((p) => p.split('/').pop()));
-  assert.equal(files.size, 7, `비밀 파일 일곱: ${[...files]}`);
+  assert.equal(files.size, 9, `비밀 파일 아홉: ${[...files]}`);
   assert.equal(values.replicaCount, 3, '복제 셋(영역마다 하나)');
   assert.equal(values.podAntiAffinity, 'hard');
   assert.equal(values.podAntiAffinityTopologyKey, 'topology.kubernetes.io/zone');
