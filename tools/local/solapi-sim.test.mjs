@@ -400,3 +400,146 @@ test('CIFIXQL ③㉰ Solapi 흉내는 소문자 hex 40자 웹훅 키로만 만�
   assert.notEqual(old.webhookKeyHex, WEBHOOK_KEY_HEX);
   assert.equal('webhookSecret' in old, false);
 });
+
+// F-06-9-load(N-T32 ⑯~㉑ 부하 무대)가 넓힌 손잡이 셋. 소켓 없이 처리 몸통(handle)만 부르고, 보고는 주입한 post로 받는다.
+/** 시계를 움직일 수 있는 흉내 하나와 보고 받개(post 대역) */
+function loadSim(o = {}) {
+  let nowMs = NOW;
+  const posted = [];
+  const sim = createSolapiSim({
+    apiKey: API_KEY,
+    apiSecret: API_SECRET,
+    webhookKeyHex: WEBHOOK_KEY_HEX,
+    reportUrl: 'http://127.0.0.1:9/v1/notify-webhooks/solapi',
+    reportDelayMs: 0,
+    now: () => nowMs,
+    post: async (url, init) => {
+      posted.push({ url, headers: init.headers, raw: Buffer.from(init.body, 'utf8'), at: nowMs });
+      return { status: 200, text: async () => '{"accepted":true}' };
+    },
+    ...o,
+  });
+  const send = (messages, headers = { authorization: authHeader({ date: new Date(nowMs).toISOString() }) }) =>
+    sim.handle({ method: 'POST', url: SEND_PATH, headers, body: Buffer.from(JSON.stringify({ messages }), 'utf8') }).then((r) => ({ status: r.status, body: JSON.parse(r.body) }));
+  return { sim, posted, send, setNow: (ms) => (nowMs = ms) };
+}
+
+const toLast = (digit) => `0100000000${digit}`;
+
+test('N-T32 ⑯-s① by-last-digit 모드는 받는 번호 끝자리 0·1·2(30%)만 문자로 대체 보고하고 나머지는 알림톡 성공으로 보고한다', async () => {
+  const h = loadSim({ mode: 'by-last-digit', manualReports: true });
+  const ids = new Map();
+  for (let d = 0; d <= 9; d += 1) {
+    const r = await h.send([{ ...alimtalk(BOOKING_BODY), to: toLast(d) }]);
+    assert.equal(r.status, 200);
+    // 접수 응답은 모드와 상관없이 ATA·2000이다(실제 채널은 결과 보고로 정한다)
+    assert.deepEqual([r.body.messageList[0].type, r.body.messageList[0].statusCode], ['ATA', '2000']);
+    ids.set(r.body.messageList[0].messageId, d);
+  }
+  // 예산 100%처럼 대체를 막은 요청(disableSms=true)은 대체 끝자리여도 ATA·5000이다
+  const blocked = (await h.send([{ ...alimtalk(BOOKING_BODY, true), to: toLast(0) }])).body.messageList[0].messageId;
+  // 알림톡이 아닌 문자는 끝자리와 상관없이 그 type·4000이다
+  const plain = (await h.send([{ to: toLast(5), from: '0215440000', text: '[피켓] 문자', country: '82' }])).body.messageList[0].messageId;
+  await h.sim.flushReports();
+  assert.equal(h.posted.length, 12);
+  const rows = new Map(h.posted.map((p) => { const row = JSON.parse(p.raw.toString('utf8'))[0]; return [row.messageId, row]; }));
+  for (const [id, d] of ids) {
+    const row = rows.get(id);
+    assert.ok(row, `${d} 끝자리 보고가 없다`);
+    assert.deepEqual([row.type, row.statusCode], d <= 2 ? ['SMS', '4000'] : ['ATA', '4000'], `끝자리 ${d}`);
+  }
+  assert.equal([...ids.keys()].filter((id) => rows.get(id).type === 'SMS').length, 3, '열 가운데 셋(30%)이 대체다');
+  assert.deepEqual([rows.get(blocked).type, rows.get(blocked).statusCode], ['ATA', '5000']);
+  assert.deepEqual([rows.get(plain).type, rows.get(plain).statusCode], ['SMS', '4000']);
+
+  // 대체 끝자리를 바꾸거나 비울 수 있다. 겹치거나 숫자가 아닌 값은 시작하지 않는다
+  const none = loadSim({ mode: 'by-last-digit', manualReports: true, fallbackLastDigits: '' });
+  const id0 = (await none.send([{ ...alimtalk(BOOKING_BODY), to: toLast(0) }])).body.messageList[0].messageId;
+  await none.sim.flushReports();
+  assert.equal(JSON.parse(none.posted[0].raw.toString('utf8'))[0].messageId, id0);
+  assert.equal(JSON.parse(none.posted[0].raw.toString('utf8'))[0].type, 'ATA');
+  for (const bad of ['00', '1a', '01234567890']) assert.throws(() => loadSim({ mode: 'by-last-digit', fallbackLastDigits: bad }), /fallbackLastDigits/, bad);
+  // 파드 환경 값 SOLAPI_SIM_FALLBACK_LAST_DIGITS를 읽고, 없으면 옵션을 두지 않는다(기본 012)
+  const env = { SOLAPI_SIM_API_KEY: API_KEY, SOLAPI_SIM_API_SECRET: API_SECRET, SOLAPI_SIM_REPORT_URL: 'http://x/y', SOLAPI_SIM_WEBHOOK_KEY_HEX: WEBHOOK_KEY_HEX, SOLAPI_SIM_MODE: 'by-last-digit' };
+  assert.equal(solapiSimOptionsFromEnv({ ...env, SOLAPI_SIM_FALLBACK_LAST_DIGITS: '7' }).fallbackLastDigits, '7');
+  assert.equal('fallbackLastDigits' in solapiSimOptionsFromEnv(env), false);
+});
+
+test('N-T32 ⑯-s② 고장 창: ip-denied는 인증보다 먼저 403, daily-limit은 인증 뒤 429이고 기록·보고를 남기지 않으며 창 밖에서는 접수한다', async () => {
+  const MIN = 60_000;
+  const h = loadSim({
+    mode: 'alimtalk-ok',
+    manualReports: true,
+    faults: [
+      { kind: 'ip-denied', fromMs: NOW + MIN, untilMs: NOW + 2 * MIN },
+      { kind: 'daily-limit', fromMs: NOW + 3 * MIN, untilMs: NOW + 4 * MIN },
+    ],
+  });
+  const msg = { ...alimtalk(BOOKING_BODY), to: toLast(3) };
+  // 창 앞: 접수
+  assert.equal((await h.send([msg])).status, 200);
+  // ip-denied 창의 시작(포함): 인증이 틀려도 403(인증보다 앞), 맞아도 403
+  h.setNow(NOW + MIN);
+  const ip = await h.send([msg]);
+  assert.equal(ip.status, 403);
+  assert.equal(ip.body.errorCode, 'Forbidden');
+  assert.equal((await h.send([msg], { authorization: authHeader({ secret: 'other-secret', date: new Date(NOW + MIN).toISOString() }) })).status, 403);
+  // 창의 끝(제외): 접수
+  h.setNow(NOW + 2 * MIN);
+  assert.equal((await h.send([msg])).status, 200);
+  // daily-limit 창: 인증이 틀리면 401(인증이 앞), 맞으면 429
+  h.setNow(NOW + 3 * MIN + 1);
+  assert.equal((await h.send([msg], { authorization: authHeader({ secret: 'other-secret', date: new Date(NOW + 3 * MIN + 1).toISOString() }) })).status, 401);
+  const daily = await h.send([msg]);
+  assert.equal(daily.status, 429);
+  assert.equal(daily.body.errorCode, 'TooManyRequests');
+  h.setNow(NOW + 4 * MIN);
+  assert.equal((await h.send([msg])).status, 200);
+
+  // 접수한 셋만 기록·보고가 있다. 거절은 까닭과 상태만 남긴다
+  assert.equal(h.sim.messages.length, 3);
+  assert.deepEqual(
+    h.sim.rejected.map((r) => [r.status, r.reason]),
+    [
+      [403, 'ip-denied'],
+      [403, 'ip-denied'],
+      [401, 'signature'],
+      [429, 'daily-limit'],
+    ],
+  );
+  await h.sim.flushReports();
+  assert.equal(h.posted.length, 3);
+
+  // 모르는 고장·거꾸로 된 창은 시작하지 않는다
+  assert.throws(() => loadSim({ faults: [{ kind: 'quota', fromMs: NOW, untilMs: NOW + 1 }] }), /고장/);
+  assert.throws(() => loadSim({ faults: [{ kind: 'ip-denied', fromMs: NOW + 1, untilMs: NOW }] }), /fromMs < untilMs/);
+});
+
+test('N-T32 ⑯-s③ manualReports는 flushReports 전에는 보고를 보내지 않고, 부르면 접수 차례대로 그때 시각으로 서명해 한 번씩 보낸다', async () => {
+  const h = loadSim({ mode: 'by-last-digit', manualReports: true });
+  const ids = [];
+  for (const d of [1, 4, 2]) ids.push((await h.send([{ ...alimtalk(BOOKING_BODY), to: toLast(d) }])).body.messageList[0].messageId);
+  // 예약하지 않으므로 settled는 바로 끝나고 아무것도 보내지 않았다
+  await h.sim.settled();
+  assert.equal(h.posted.length, 0);
+  // 보고 시각을 시험이 정한다: 접수 7초 뒤에 보낸다
+  const flushAt = NOW + 7_000;
+  h.setNow(flushAt);
+  const records = await h.sim.flushReports();
+  assert.deepEqual(records.map((r) => [r.messageId, r.attempt, r.coreStatus]), ids.map((id) => [id, 'first', 200]));
+  assert.deepEqual(h.posted.map((p) => JSON.parse(p.raw.toString('utf8'))[0].messageId), ids);
+  for (const p of h.posted) {
+    assert.equal(p.headers['x-solapi-event-name'], 'SINGLE-REPORT');
+    const v = verifyBySpec(p.raw, p.headers['x-solapi-signature'], WEBHOOK_ORIGINAL, flushAt);
+    assert.equal(v.t, Math.floor(flushAt / 1000));
+    assert.equal(v.matches, true);
+  }
+  // 두 번 부르면 더 보내지 않는다(쌓인 것만 한 번)
+  assert.deepEqual(await h.sim.flushReports(), []);
+  assert.equal(h.posted.length, 3);
+  // 같은 원문으로 다시 보내기 경로는 그대로다
+  const resent = await h.sim.handle({ method: 'POST', url: `/__sim/reports/${ids[0]}/resend`, headers: {}, body: Buffer.alloc(0) });
+  assert.equal(resent.status, 200);
+  assert.equal(h.posted.length, 4);
+  assert.equal(h.posted[3].raw.toString('utf8'), h.posted[0].raw.toString('utf8'));
+});

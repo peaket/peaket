@@ -115,7 +115,27 @@ N-T32 '부하에서' 판정은 두 종류가 섞여 있다. 나눠서 맡긴다.
 
 ## 실패 확인
 
-(시험 담당이 채운다. L0·L1 기준 트리 실패 수와 첫 실패 까닭, ⑯이 통과하면 그 사실, L1을 잠금 때문에 못 돌렸으면 '미실행(잠금)'과 CI 실행 번호.)
+시험 담당 `claude-lanecs-f069l-test`(2026-12-08). 기준 트리는 계획 커밋 `0b2fbcf44` 위(제품 코드 손대지 않음). 이 PC는 다른 갈래 시험이 많이 돌아 Vitest 한 파일이 몇 분씩 걸렸다(수는 그대로다).
+
+| 층 | 파일 | 시험 | 기준 트리 결과 | 첫 실패 까닭 |
+| --- | --- | --- | --- | --- |
+| L0 | `services/core-svc/test/notify-worker-round.test.ts` | ⑰-a·⑰-b·⑰-c·⑰-d·⑱·⑱-b (6) | **6 실패** | ⑰-a·⑰-b·⑰-c·⑱: `processRound is not a function`(R1, 바퀴 없음). ⑰-d: 공개 면에 `NOTIFY_ROUND_INTERVAL_MS`·`NOTIFY_LEASE_BATCH`·`NOTIFY_ROUND_BUDGET_MS`·`NOTIFY_SEND_CONCURRENCY`가 없다. ⑱-b(지금 있는 `processDue` 경로): 대조군(대행사 429 = 시도 1·1분 뒤)은 통과한 뒤 '우리 쪽 한도 거절이 시도 수를 썼다(R2): expected 1 to be 0'으로 실패 |
+| L1 | `services/core-svc/test-int/notify-nt32-flow.int.test.ts` | ⑯·⑰·⑲·⑳ (4) | **파일 실패(4 건너뜀)**: `beforeAll`이 실패해 Vitest가 파일을 실패로, 네 시험을 건너뜀으로 센다(종료 코드 1, 0개 실행 통과 아님) | `beforeAll`의 `roundIntervalMs()`가 'NOTIFY_ROUND_INTERVAL_MS가 notify 공개 면에 없다'로 멈춘다(컨테이너를 띄우기 전). ⑯도 같은 실행이라 함께 실패한다(계획 §5) |
+| 흉내 | `tools/local/solapi-sim.test.mjs` | ⑯-s①·⑯-s②·⑯-s③ (새 3) + 기존 5 | 새 흉내로 **8 통과**. 흉내만 HEAD 판으로 되돌려 돌리면 **새 3 실패·기존 5 통과**(by-last-digit 모드·고장 창·manualReports가 없다) | — |
+| L2 | `services/core-svc/test-sim/nt32-load.sim.test.ts` | ㉑ | 돌리지 않음(측정 갈래 몫, 계획 §2) | — |
+
+**틀린 구현 표본(L1, 커밋하지 않은 임시 파일로 바퀴만 바꿔 끼움)**: **미실행(잠금)** — 기준 트리 바퀴(`processDue` 20개 직렬, M0)와 '50개씩 이어 집기만'(M1)을 L1 무대에 끼워 R1·R2로 ⑰이 깨지는 것을 보려 했으나 `lock.sh take docker lane-cs-F-06-9-load`가 줄 8~10번째에서 움직이지 않았다(앞 자리 `lane-obs-F-01-11-s4`가 11:25부터 잡음, 한 자리 모드). L1 기준 트리 실패는 컨테이너 전에 나므로 위 수는 Docker 없이 얻었다. L1이 실제 PostgreSQL에서 끝까지 도는지는 구현 담당의 통과 확인 또는 CI `ci-node` core 통합 단계가 처음 본다
+
+**시험 담당 메모(구현·시험 리뷰가 볼 것)**
+
+- **L1 시계 모형**: 바퀴 안에서는 가짜 시계가 멈춘다(정본 §4.10.4 ① '시계 고정'). 그래서 SES 흉내의 계정 버킷 용량은 초당 56통 [추정, §4.4] × 바퀴 간격으로 준다(실제 시계면 바퀴 동안 다시 찬다). 우리 쪽 토큰 버킷(운영 `RefillingRateLimiter`, 용량 = 1초 몫)은 그대로라 바퀴마다 파드당 채널별 56통까지만 나가고, 파드 둘이면 바퀴당 112통 < 도착 140통이다. 그래서 L1은 도착 동안 백로그가 바퀴마다 28통씩 쌓였다가 도착이 끝난 뒤 비는 모양이고, 한도 거절이 시도를 쓰면(R2) 1분·5분 재시도를 타 ⑰이 깨진다. Solapi 우리 쪽 한도는 정본 값이 없어 SES와 같은 56을 쓴다 [시험 무대 가정].
+- **처리량 걱정(L-Q1에 보탬)**: 버킷 용량이 1초 몫이고 바퀴가 5초 간격이며 한도에 막히면 그 바퀴에 그 채널을 멈추므로, 실제 시계에서도 파드 하나가 한 채널로 낼 수 있는 양은 대략 '바퀴마다 버킷 하나 + 그 바퀴 동안 다시 찬 몫'이다. 초당 56통 한도여도 바퀴 간격 5초면 초당 약 11~17통이라 파드 하나로는 §4.10.4의 초당 약 28 예매를 못 받을 수 있다. L1(90초)은 도착이 끝나면 비므로 통과할 수 있지만, 15분 L2에서 백로그가 계속 쌓이면 p99가 5분을 넘는다. 그때는 L-Q1대로 값(버킷 용량·바퀴 간격)이나 파드 수를 별도 몫으로 연다.
+- **⑱-b는 `processDue` 경로도 본다**: 한도 거절 미루기는 작업 하나의 오류 처리에 두어야 기존 `processDue`(기존 시험이 씀)와 `processRound` 둘 다 맞는다. '그 바퀴에 그 채널을 더 부르지 않는다'는 `processRound`만 본다(⑱).
+- **⑰ 백로그 게이지**: `delivery_job_due_backlog{kind="BOOKING_CONFIRMED"}`는 지금 집은 몫이 있을 때만 값을 낸다. ⑰은 비었을 때 마지막 값이 0이기를 본다(정본 §11 '정상이면 0에 가깝다').
+- **⑳ 로그 범위는 정본대로 좁혔다**: 계획 §5는 로그에 '주문 ID·계정 ID'도 없기를 적었지만 정본 §12 '로그'는 이메일·구독 주소·수신 거부 토큰만 막고 계정 ID는 남는다고 한다. 워커의 `notify-retry`·`notify-dead` 로그는 중복 키(주문 ID·계정 ID가 든다)를 싣는다. 그래서 ⑳은 지표(라벨 포함 글 전체)에 이메일·전화번호·주문 ID·계정 ID가 없고, 로그에 이메일·전화번호가 없기를 본다.
+- **Solapi 흉내 넓히기**: `tools/local/e2e/solapi-sim.mjs`에 by-last-digit 모드(끝자리 0·1·2 = 30% 대체)·고장 창(`ip-denied` 403은 인증 앞, `daily-limit` 429는 인증 뒤, 오류 본문의 errorCode는 [가정], 상태 값은 운영 분류기와 같다)·manualReports(`flushReports()`)를 더했다. core 시험이 이 파일을 가져오면 `checkJs`가 JS 본문을 검사하므로 타입 선언 `tools/local/e2e/solapi-sim.d.mts`를 두었다(본문을 바꾸면 함께 고친다). 두 파일과 `tools/local/solapi-sim.test.mjs`는 roles-check에서 시험 파일이다(폴더 마디 `e2e`, 이름 `*.test.*`, `tools/ci/roles-check.mjs` `TEST_DIRS`·`TEST_NAME`). 상대 경로 가져오기(core-svc 시험 → `tools/local/e2e/solapi-sim.mjs`)는 `services/bundle/test-int`에 앞선 예가 있고 린트에 막히지 않았다. 뿌리 `CLAUDE.md` 목록 한 줄은 감독 몫(L-Q3).
+- **구현 몫에 넘김**: `services/core-svc/tsconfig.json` `include`에 `test-sim`이 없어 `pnpm typecheck`가 L2 파일을 보지 않는다. 시험 담당은 임시 설정으로 `src·test·test-int·test-sim`을 함께 타입 검사해 이 묶음 파일의 오류 0을 봤다(같은 폴더의 다른 묶음 미완 파일 `notify-cs-case-*` 오류만 남음). `vitest.sim.config.mjs`·`"sim"` 스크립트와 함께 `include`에 `test-sim`을 더하는 것을 구현 담당이 정한다.
+- **L2 실행 명령(측정 갈래)**: 구현 뒤 `corepack pnpm exec turbo run build --filter=@peaket/core-svc^...` → `bash D:/ticketpass-locks/lock.sh take docker-all <태그>` → `corepack pnpm --filter @peaket/core-svc sim nt32-load`(약 2분 준비 + 15분 부하 + 비우기, 결과는 `.cache/peaket-poc/out/<날짜>-nt32-load-rN.json`과 `plan.jsonl`). 짧은 스모크: `SIM_SECONDS=60 corepack pnpm --filter @peaket/core-svc sim nt32-load`(판정 숫자는 15분 실행만 유효). 무대를 세우는 데 2분(`SIM_LEAD_MS`)보다 오래 걸리면 첫 도착이 늦어 그 실행은 무효로 기록된다.
 
 ## 리뷰
 
@@ -141,6 +161,7 @@ N-T32 '부하에서' 판정은 두 종류가 섞여 있다. 나눠서 맡긴다.
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-lanecs-f069-plan | claude-opus-5-5 | 2026-12-08T09:55:00+09:00 | 2026-12-08T10:30:00+09:00 |
+| test | claude-lanecs-f069l-test | claude-opus-5-5 | 2026-12-08T11:30:00+09:00 | 2026-12-08T12:45:00+09:00 |
 
 ## 열린 질문·막는 것
 

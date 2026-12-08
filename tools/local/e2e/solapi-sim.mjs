@@ -15,17 +15,29 @@
 //   to를 일부러 싣는다(core가 그것을 기록에 남기지 않는지 kind 시험이 본다).
 //   모드: alimtalk-ok → type ATA·4000, fallback-sms(기본) → kakaoOptions.disableSms=false면 문자 type(SMS·LMS)·4000, disableSms=true면 ATA·5000,
 //   reject → 5000. kakaoOptions가 없는 문자는 reject만 5000이고 나머지는 그 type·4000이다.
+//   by-last-digit(F-06-9-load N-T32 ⑯-s) → 받는 번호 끝자리가 fallbackLastDigits(기본 '012', 30% [notify §4.10.4])에 들면 fallback-sms처럼,
+//   아니면 alimtalk-ok처럼 보고한다. 한 서버에서 대체 비율을 섞는 부하 무대용이다.
+// - 고장 창(F-06-9-load, 선택 faults: [{ kind, fromMs, untilMs }], now() 기준 [fromMs, untilMs)): 'ip-denied'는 인증보다 먼저 403,
+//   'daily-limit'은 인증·모양 확인 뒤 429로 답하고 기록·보고를 남기지 않는다. 응답 본문의 errorCode는 [가정]이고(실제 코드 표는 T4),
+//   상태 값은 core 전송기 분류기가 읽는 값(403 = 허용 IP 거절·다시 보냄, 429 = 한도·다시 보냄, notify §10)과 같다.
+// - 보고 시각을 시험이 정하기(선택 manualReports: true): 보고를 예약하지 않고 쌓아 두었다가 flushReports()가 접수 차례대로 보낸다.
+//   가상 시계 시험이 '원장을 쓴 뒤 보고가 온다'는 차례를 실제 대기 없이 만든다.
 // - 시험용 읽기: GET /__sim/health, GET /__sim/messages(받은 요청·거절), GET /__sim/reports(보낸 보고와 core 응답 상태),
 //   POST /__sim/reports/{messageId}/resend(같은 보고 원문을 새 t로 다시 서명해 한 번 더). kind 시험은 kubectl exec로 파드 안에서 부른다(포트 전달 없음).
 // 환경 값(CLI): PORT(기본 8080), SOLAPI_SIM_API_KEY·SOLAPI_SIM_API_SECRET·SOLAPI_SIM_WEBHOOK_KEY_HEX(소문자 hex 40자)·SOLAPI_SIM_REPORT_URL(필수),
-//   SOLAPI_SIM_MODE(기본 fallback-sms), SOLAPI_SIM_REPORT_DELAY_MS(기본 3000). 비밀 값은 로그에 남기지 않는다.
+//   SOLAPI_SIM_MODE(기본 fallback-sms), SOLAPI_SIM_REPORT_DELAY_MS(기본 3000), SOLAPI_SIM_FALLBACK_LAST_DIGITS(by-last-digit, 기본 012).
+//   비밀 값은 로그에 남기지 않는다.
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 
 export const SOLAPI_SIM_SEND_PATH = '/messages/v4/send-many/detail';
-export const SOLAPI_SIM_MODES = Object.freeze(['alimtalk-ok', 'fallback-sms', 'reject']);
+export const SOLAPI_SIM_MODES = Object.freeze(['alimtalk-ok', 'fallback-sms', 'reject', 'by-last-digit']);
+/** 고장 창 종류(F-06-9-load). 상태 값은 core 전송기 분류기가 읽는 값과 같다 */
+export const SOLAPI_SIM_FAULTS = Object.freeze({ 'ip-denied': 403, 'daily-limit': 429 });
+/** by-last-digit 모드의 기본 대체 끝자리: 열 가운데 셋 = 30%(notify §4.10.4 '30% 문자 대체') */
+export const SOLAPI_SIM_DEFAULT_FALLBACK_LAST_DIGITS = '012';
 /** 요청 인증의 date 허용 폭(Solapi 안내의 15분) */
 export const SOLAPI_SIM_AUTH_TOLERANCE_MS = 15 * 60 * 1000;
 /** 국내 SMS 한도(이 바이트를 넘으면 LMS). 한글 등 ASCII 밖 글자는 2바이트로 센다(EUC-KR 기준) */
@@ -99,7 +111,8 @@ const json = (status, body) => ({ status, headers: { 'content-type': 'applicatio
 /**
  * 흉내 서버의 처리 몸통(소켓 없이 부를 수 있다). handle({ method, url, headers, body })는 { status, headers, body(글) }를 준다.
  * @param {{ apiKey: string, apiSecret: string, webhookKeyHex: string, reportUrl: string, mode?: string, reportDelayMs?: number, now?: () => number,
- *           post?: (url: string, init: { method: 'POST', headers: Record<string, string>, body: string }) => Promise<{ status: number, text(): Promise<string> }> }} o
+ *           post?: (url: string, init: { method: 'POST', headers: Record<string, string>, body: string }) => Promise<{ status: number, text(): Promise<string> }>,
+ *           fallbackLastDigits?: string, faults?: readonly { kind: string, fromMs: number, untilMs: number }[], manualReports?: boolean }} o
  */
 export function createSolapiSim(o) {
   for (const k of ['apiKey', 'apiSecret', 'webhookKeyHex', 'reportUrl']) {
@@ -109,6 +122,16 @@ export function createSolapiSim(o) {
   if (!WEBHOOK_KEY_HEX_RE.test(o.webhookKeyHex)) throw new Error('Solapi 흉내 설정 webhookKeyHex는 원래 비밀이 아니라 SHA1(secret)의 소문자 hex 40자여야 한다(notify §4.9.3)');
   const mode = o.mode ?? 'fallback-sms';
   if (!SOLAPI_SIM_MODES.includes(mode)) throw new Error(`알 수 없는 Solapi 흉내 모드 '${mode}'(있는 것: ${SOLAPI_SIM_MODES.join('·')})`);
+  const fallbackLastDigits = o.fallbackLastDigits ?? SOLAPI_SIM_DEFAULT_FALLBACK_LAST_DIGITS;
+  if (typeof fallbackLastDigits !== 'string' || !/^[0-9]{0,10}$/.test(fallbackLastDigits) || new Set(fallbackLastDigits).size !== fallbackLastDigits.length) {
+    throw new Error('Solapi 흉내 설정 fallbackLastDigits는 겹치지 않는 숫자 0~10개여야 한다');
+  }
+  const faults = (o.faults ?? []).map((f) => {
+    if (!f || !Object.hasOwn(SOLAPI_SIM_FAULTS, f.kind)) throw new Error(`알 수 없는 Solapi 흉내 고장 '${f?.kind}'(있는 것: ${Object.keys(SOLAPI_SIM_FAULTS).join('·')})`);
+    if (!Number.isFinite(f.fromMs) || !Number.isFinite(f.untilMs) || f.untilMs <= f.fromMs) throw new Error('Solapi 흉내 고장 창은 fromMs < untilMs인 수여야 한다');
+    return { kind: f.kind, fromMs: f.fromMs, untilMs: f.untilMs };
+  });
+  const manualReports = o.manualReports === true;
   const now = o.now ?? Date.now;
   const delayMs = o.reportDelayMs ?? DEFAULT_REPORT_DELAY_MS;
   const post = o.post ?? ((url, init) => fetch(url, init));
@@ -121,6 +144,8 @@ export function createSolapiSim(o) {
   /** messageId → 첫 보고 원문(다시 보낼 때 같은 바이트를 쓴다) */
   const rawReports = new Map();
   const pending = new Set();
+  /** manualReports일 때 아직 보내지 않은 보고(접수 차례) */
+  const queued = [];
   let seq = 0;
   const newId = (prefix) => {
     seq += 1;
@@ -132,8 +157,10 @@ export function createSolapiSim(o) {
     let type;
     let statusCode;
     if (k) {
-      if (mode === 'alimtalk-ok') [type, statusCode] = ['ATA', '4000'];
-      else if (mode === 'fallback-sms' && k.disableSms !== true) [type, statusCode] = [textTypeOf(message.text), '4000'];
+      // by-last-digit: 끝자리가 대체 끝자리면 fallback-sms, 아니면 alimtalk-ok와 같다
+      const effective = mode === 'by-last-digit' ? (fallbackLastDigits.includes(message.to.slice(-1)) ? 'fallback-sms' : 'alimtalk-ok') : mode;
+      if (effective === 'alimtalk-ok') [type, statusCode] = ['ATA', '4000'];
+      else if (effective === 'fallback-sms' && k.disableSms !== true) [type, statusCode] = [textTypeOf(message.text), '4000'];
       else [type, statusCode] = ['ATA', '5000'];
     } else {
       [type, statusCode] = [textTypeOf(message.text), mode === 'reject' ? '5000' : '4000'];
@@ -164,6 +191,10 @@ export function createSolapiSim(o) {
   function scheduleReport(message) {
     const raw = JSON.stringify([reportRowOf(message)]);
     rawReports.set(message.messageId, raw);
+    if (manualReports) {
+      queued.push({ messageId: message.messageId, raw });
+      return;
+    }
     const p = new Promise((resolve) => {
       setTimeout(() => {
         sendReport(message.messageId, raw, 'first').finally(resolve);
@@ -173,7 +204,15 @@ export function createSolapiSim(o) {
     p.finally(() => pending.delete(p));
   }
 
+  /** 지금 시각에 열린 고장 창(없으면 undefined) */
+  const faultAt = (kind, at) => faults.find((f) => f.kind === kind && f.fromMs <= at && at < f.untilMs);
+
   function send(req) {
+    // 허용 IP 거절은 계정 인증보다 앞에서 난다(문자 발송 권한 키의 공인 IP 허용 목록, notify §4.4)
+    if (faultAt('ip-denied', now())) {
+      rejected.push({ at: new Date(now()).toISOString(), status: SOLAPI_SIM_FAULTS['ip-denied'], reason: 'ip-denied' });
+      return json(SOLAPI_SIM_FAULTS['ip-denied'], { errorCode: 'Forbidden', errorMessage: '허용되지 않은 IP에서 보낸 요청입니다' });
+    }
     const problem = authProblem(req.headers?.authorization, o, now());
     if (problem) {
       rejected.push({ at: new Date(now()).toISOString(), status: 401, reason: problem });
@@ -197,6 +236,11 @@ export function createSolapiSim(o) {
         rejected.push({ at: new Date(now()).toISOString(), status: 400, reason: bad });
         return json(400, { errorCode: 'ValidationError', errorMessage: bad });
       }
+    }
+    // 일일 한도는 인증된 계정의 요청을 접수하지 않는다(기록·보고 없음)
+    if (faultAt('daily-limit', now())) {
+      rejected.push({ at: new Date(now()).toISOString(), status: SOLAPI_SIM_FAULTS['daily-limit'], reason: 'daily-limit' });
+      return json(SOLAPI_SIM_FAULTS['daily-limit'], { errorCode: 'TooManyRequests', errorMessage: '일일 발송 한도를 넘었습니다' });
     }
     const groupId = newId('G4V');
     const accepted = list.map((msg) => {
@@ -244,7 +288,17 @@ export function createSolapiSim(o) {
     while (pending.size > 0) await Promise.all([...pending]);
   }
 
-  return { mode, handle, settled, messages, rejected, reports };
+  /** manualReports일 때 쌓인 보고를 접수 차례대로 지금 시각으로 서명해 하나씩 보낸다. 보낸 기록을 돌려준다 */
+  async function flushReports() {
+    const out = [];
+    while (queued.length > 0) {
+      const next = queued.shift();
+      out.push(await sendReport(next.messageId, next.raw, 'first'));
+    }
+    return out;
+  }
+
+  return { mode, handle, settled, flushReports, messages, rejected, reports };
 }
 
 /** HTTP로 띄운다. 본문은 256KiB까지 받는다. 반환 { server, sim, port, url, close() } */
@@ -292,6 +346,7 @@ export function solapiSimOptionsFromEnv(env = process.env) {
     webhookKeyHex: env.SOLAPI_SIM_WEBHOOK_KEY_HEX ?? '',
     reportUrl: env.SOLAPI_SIM_REPORT_URL ?? '',
     mode: env.SOLAPI_SIM_MODE || 'fallback-sms',
+    ...(env.SOLAPI_SIM_FALLBACK_LAST_DIGITS !== undefined ? { fallbackLastDigits: env.SOLAPI_SIM_FALLBACK_LAST_DIGITS } : {}),
     reportDelayMs: delay,
     port: Number(env.PORT || 8080),
     host: '0.0.0.0',
