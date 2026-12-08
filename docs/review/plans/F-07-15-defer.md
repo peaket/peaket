@@ -195,7 +195,27 @@ node tools/ci/roles-check.mjs --base a12de6806 --head HEAD
 
 ## 시험 결과
 
-(구현 담당이 채운다: §3.5 게이트 명령별 수, 생성물 커밋, 미실행과 까닭.)
+- **구현 담당** `claude-lanecs-f0715-impl`, 2026-12-08 14:04~14:15 KST, 작업 폴더 `D:/ticketpass-lane-cs-c`(기준 `df14a13a7`, 시험 고정 `96a476370`). 시험 파일은 고치지 않았다. 기계가 바빠 서비스 시험은 그 폴더에서 `npx vitest run <파일들>`, 화면은 `apps/console-host`에서 `node --test <파일들>`로 §3.5와 같은 파일을 돌렸다. Docker 쓰지 않음.
+- **계약·생성물**: `refund.proto` `GetEventRefundJobResponse`에 `onsale_deferred_since = 11`·`onsale_deferred_until = 12`, openapi `EventCancellationRequest.progress.onsaleDeferral{since, until}`. `pnpm --filter @peaket/contracts gen`·`pnpm --filter @peaket/api-client gen` 생성물을 같은 구현 커밋에 넣었다. openapi `EventCancellationRequest`는 파트너 접수(202) 응답과 스키마를 함께 쓰므로 `partner.ts`·`partner.msw.ts` 생성물도 칸을 알게 되지만, 파트너 상태 응답(`PartnerEventCancellationStatus`, ops `PartnerStatus`)은 바꾸지 않았고 O4가 그 응답에 미룸 칸이 없음을 본다(`judgedBy`와 같은 '관제 GET에만 싣는' 칸).
+- **정본 문장**: d5 §7.8의 낡은 문장(계획 Q-5, "재개 조건 … 계약이 없어 이 묶음에서 부르지 않는다")을 지금 화면(일시정지·재개 호출·재개 조건 배지·commander만)대로 고쳤다.
+
+| 게이트(§3.5) | 결과 |
+| --- | --- |
+| `pnpm --filter @peaket/contracts gen:check` | 통과("생성물이 계약과 같다") |
+| `pnpm --filter @peaket/api-client test` | 10 파일 123 시험 통과 |
+| purchase `vitest run` 새 `event-refund-onsale-deferral-progress` + 회귀 넷(`event-refund-onsale-deferral`·`onsale-window-shared`·`event-refund-account-pending`·`event-refund-resume-stats`) | 5 파일 31 시험 통과(새 시험 7/7) |
+| ops `vitest run` `grpc-event-refunds`·`event-cancellations-http`·`event-cancellation-resume-conditions` | 3 파일 26 시험 통과(새 O1~O4 포함) |
+| console-host `node --test` `onsale`·`onsale-wiring`·`live`·`resume`·`wiring`·`resume-wiring` | 24 시험 통과(새 C1~C4 5, `live.test.mjs` 키 목록 단언 그대로 통과) |
+| `turbo run typecheck` purchase·ops·console-host·contracts·api-client | 20 작업 성공 |
+| `pnpm lint` | 오류 0 |
+| `python -X utf8 tools/doc-check/check_all.py` | 오류 0(경고 15, 이 묶음 몫은 예정 문서 `browser-check/F-07-15-defer.md` 하나) |
+| `node tools/ci/ledger.mjs --scope "R-T53"` | 13항목 모두 자동 시험 |
+| `node tools/ci/release-scope.mjs --check` | 통과 |
+| `node tools/ci/mesh-policies.mjs --check`(proto 대조 검사) | 통과(rpc를 더하지 않아 생성 파일 그대로) |
+| `node tools/ci/roles-check.mjs --base a12de6806 --head HEAD` | 구현 커밋 뒤 돌림(아래) |
+
+- **새 시험 16개 모두 통과**(실패 확인의 실패 11이 모두 초록, 통과 5는 그대로).
+- **미실행**: `node tools/ci/contract-breaking.mjs`(openapi 깨짐 검사)는 고정 이미지(oasdiff)를 Docker로 돌려야 해 미실행이다. 바꾼 것은 응답의 선택 칸 하나 더하기(깨짐 아님)와 proto 새 번호 둘이라 CI `contract-check`가 본다. proto 전용 buf 검사는 저장소에 아직 없다(`.github/workflows/contract-check.yml` 머리 주석). §4 kind 브라우저 확인은 이 역할 밖(감독이 정함, Q-4).
 
 ## 4. kind 브라우저 확인(T2, 구현 뒤)
 
@@ -296,6 +316,7 @@ node tools/ci/roles-check.mjs --base a12de6806 --head HEAD
 | review | claude-lanecs-f0715-test-review | claude-opus-5-5 | 2026-12-08T13:44+09:00 | 2026-12-08T13:58+09:00 |
 | test | claude-lanecs-f0715-test | claude-opus-5-5 | 2026-12-08T13:55+09:00 | 2026-12-08T14:05+09:00 |
 | review | claude-lanecs-f0715-test-review | claude-opus-5-5 | 2026-12-08T14:01+09:00 | 2026-12-08T14:06+09:00 |
+| impl | claude-lanecs-f0715-impl | claude-opus-5-5 | 2026-12-08T14:04+09:00 | 2026-12-08T14:16+09:00 |
 
 - 시험·시험 리뷰·구현 담당이 자기 역할 커밋에서 자기 줄을 더한다. 같은 세션이 두 역할을 맡지 않는다.
 

@@ -315,6 +315,14 @@ export const purchaseV1Refund: Record<string, unknown> = {
                     "account_pending_orders": {
                       "type": "int32",
                       "id": 10
+                    },
+                    "onsale_deferred_since": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 11
+                    },
+                    "onsale_deferred_until": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 12
                     }
                   }
                 },

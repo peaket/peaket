@@ -450,6 +450,7 @@ export * from './eventCancellationRequestFaultOpinion';
 export * from './eventCancellationRequestKind';
 export * from './eventCancellationRequestPage';
 export * from './eventCancellationRequestProgress';
+export * from './eventCancellationRequestProgressOnsaleDeferral';
 export * from './eventCancellationRequestProgressPerPgItem';
 export * from './eventCancellationRequestProgressPerPgItemPauseReason';
 export * from './eventCancellationRequestProgressPerPgItemPg';

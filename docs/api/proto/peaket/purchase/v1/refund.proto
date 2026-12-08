@@ -189,6 +189,10 @@ message GetEventRefundJobResponse {
   // 가상계좌 결제라 환불 계좌를 기다리는 항목(ACCOUNT_PENDING) 수. COMPLETED 셈에서는 끝난 항목으로 보되 여기에 따로 센다
   // (docs/features/payment.md §6 '가상계좌 환불 계좌 전달의 첫 구현', 추천 적용 2026-11-19, BUILD_ORDER GAT-090, R-T40).
   int32 account_pending_orders = 10;
+  // 온세일 윈도우 미룸(F-07-15-defer, ADR-0404 결정 6). 지금 미루는 중일 때만 둘 다 채운다
+  // (docs/features/transfer-refund.md §5 '관제 진행률에 싣기'). since는 미룸 시작, until은 다시 볼 시각이다.
+  google.protobuf.Timestamp onsale_deferred_since = 11;
+  google.protobuf.Timestamp onsale_deferred_until = 12;
 }
 
 message PauseEventRefundJobRequest {

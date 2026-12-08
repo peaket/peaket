@@ -304,6 +304,7 @@ export class EventCancellations {
                 }
               : {}),
           })),
+          ...(job.onsaleDeferral !== undefined ? { onsaleDeferral: { since: job.onsaleDeferral.since, until: job.onsaleDeferral.until } } : {}),
         }
       : { state: r.refundJobState ?? r.status };
     return eventCancellationDetailView(r, progress, title);

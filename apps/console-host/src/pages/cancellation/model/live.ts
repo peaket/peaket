@@ -74,6 +74,14 @@ export interface Progress {
   failed: number;
   accountPending: number;
   perPg: ProgressPerPg[];
+  /** 온세일 미룸(F-07-15-defer). 서버가 지금 미루는 중이라고 준 때만 값이고, 없거나 모양이 틀리면 null이다(열거하지 않는 속성) */
+  onsaleDeferral: OnsaleDeferralView | null;
+}
+
+/** 온세일 미룸(d5 §7.8 '온세일 미룸' 행). since는 미룸 시작, until은 다시 볼 시각(ISO 8601) */
+export interface OnsaleDeferralView {
+  since: string;
+  until: string;
 }
 
 export interface DetailView {
@@ -156,7 +164,47 @@ export function progressOf(raw: unknown): Progress | null {
       perPg.push(entry);
     }
   }
-  return { total, done, failed, accountPending, perPg };
+  const progress = { total, done, failed, accountPending, perPg } as Progress;
+  // resume과 같은 까닭으로 미룸도 열거하지 않는다(옛 진행률 키 목록 단언이 새 칸을 세지 않게)
+  Object.defineProperty(progress, 'onsaleDeferral', { value: onsaleDeferralOf(raw.onsaleDeferral), enumerable: false });
+  return progress;
+}
+
+const timeOf = (v: unknown): number | null => {
+  const t = textOf(v);
+  if (t === null) return null;
+  const ms = Date.parse(t);
+  return Number.isFinite(ms) ? ms : null;
+};
+
+/**
+ * 서버 onsaleDeferral을 화면 값으로(transfer-refund §5 '관제 진행률에 싣기', d5 §7.8 진행률 문단).
+ * 두 값이 시각이고 since가 until보다 앞설 때만 읽고, 모르는 키는 버린다. 지났는지는 화면 시계로 따지지 않는다(서버가 정한다)
+ */
+export function onsaleDeferralOf(raw: unknown): OnsaleDeferralView | null {
+  if (!isRecord(raw)) return null;
+  const since = timeOf(raw.since);
+  const until = timeOf(raw.until);
+  if (since === null || until === null || !(since < until)) return null;
+  return { since: raw.since as string, until: raw.until as string };
+}
+
+const KST_OFFSET_MS = 9 * 3_600_000;
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'] as const;
+const two = (n: number): string => String(n).padStart(2, '0');
+
+/** 다시 볼 시각을 KST `M/D(요일) HH:mm KST`로. 시스템 지역 설정·시간대에 기대지 않게 UTC+9를 직접 더한다 */
+function kstText(iso: string): string {
+  const k = new Date(Date.parse(iso) + KST_OFFSET_MS);
+  return `${k.getUTCMonth() + 1}/${k.getUTCDate()}(${WEEKDAYS[k.getUTCDay()]}) ${two(k.getUTCHours())}:${two(k.getUTCMinutes())} KST`;
+}
+
+/** d5 §7.8 '온세일 미룸' warning 배너의 두 줄. 문구는 이 한 곳에만 둔다 */
+export function onsaleDeferralBanner(v: OnsaleDeferralView): { title: string; detail: string } {
+  return {
+    title: '대형·중형 공연의 온세일 윈도우라 새 환불 묶음을 미뤘습니다. 이미 시작한 묶음은 끝냅니다',
+    detail: `${kstText(v.until)}에 다시 확인합니다`,
+  };
 }
 
 /** 퍼센트는 done/total(내림)이다. failed·accountPending을 분자에 넣지 않는다. total=0이면 0 */

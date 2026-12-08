@@ -8,7 +8,17 @@ import { purchaseV1Refund } from '@peaket/contracts/proto';
 import { verifyInternalGrpcActor } from '@peaket/platform';
 import { EventRefundError, type EventRefundService } from '../application/event-refund-service.js';
 import { EventRefundHoldError } from '../domain/event-refund-hold.js';
-import type { CompensationOrder, EventCancellationRequest, EventRefundFault, EventRefundKind, EventRefundProgress, RefundJobState, RefundPauseReason, RefundPgProvider } from '../domain/event-refund.js';
+import {
+  activeOnsaleDeferralOf,
+  type CompensationOrder,
+  type EventCancellationRequest,
+  type EventRefundFault,
+  type EventRefundKind,
+  type EventRefundProgress,
+  type RefundJobState,
+  type RefundPauseReason,
+  type RefundPgProvider,
+} from '../domain/event-refund.js';
 
 export interface EventRefundPackage {
   EventRefundService: grpc.ServiceClientConstructor;
@@ -184,6 +194,8 @@ export function eventRefundServiceHandlers(useCases: EventRefundGrpcUseCases, o?
     }),
     GetEventRefundJob: unary(async (r) => {
       const job = await useCases.get(text(r.job_id));
+      // 온세일 미룸은 지금 미루는 중일 때만 싣는다(F-07-15-defer, transfer-refund §5 '관제 진행률에 싣기', R-T53 ⑪). 읽기는 기록을 바꾸지 않는다
+      const deferral = activeOnsaleDeferralOf(job, o?.nowMs?.() ?? Date.now());
       return {
         ...progressView(job.progress),
         state: STATE_NAME[statusStateOf(job)],
@@ -192,6 +204,7 @@ export function eventRefundServiceHandlers(useCases: EventRefundGrpcUseCases, o?
         applied_orders: job.progress.total - job.progress.notApplied,
         // 계좌 대기 항목(BUILD_ORDER GAT-090, R-T40 ④). 있을 때만 싣는다(proto3 기본값 0)
         ...((job.progress.accountPending ?? 0) > 0 ? { account_pending_orders: job.progress.accountPending } : {}),
+        ...(deferral !== undefined ? { onsale_deferred_since: timestampOf(deferral.sinceMs), onsale_deferred_until: timestampOf(deferral.untilMs) } : {}),
       };
     }),
     PauseEventRefundJob: unary(async (r) => {

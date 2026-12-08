@@ -88,6 +88,8 @@ export interface EventRefundJobProgress {
   readonly appliedOrders?: number;
   /** ISO 8601 */
   readonly refundWindowClosesAt?: string;
+  /** 온세일 미룸(ISO 8601). purchase-svc가 지금 미루는 중일 때만 있다(F-07-15-defer, transfer-refund §5 '관제 진행률에 싣기') */
+  readonly onsaleDeferral?: { readonly since: string; readonly until: string };
 }
 
 /** purchase-svc PreviewEventRefund·GetEventRefundJob. 실패는 던진다 */

@@ -46,6 +46,8 @@ const Progress = z.object({
       }),
     )
     .optional(),
+  /** 온세일 미룸(F-07-15-defer, transfer-refund §5 '관제 진행률에 싣기', R-T53 ⑫). 지금 미루는 중일 때만 있다. 파트너 응답(PartnerStatus)에는 없다 */
+  onsaleDeferral: z.object({ since: z.string(), until: z.string() }).optional(),
 });
 
 /** 관제·파트너 요청 응답(openapi EventCancellationRequest의 몫). 목록 항목은 dryRun·perPg를 싣지 않는다 */

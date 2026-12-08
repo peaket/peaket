@@ -3541,7 +3541,7 @@ xl 1440
 - 실제 경로(BAT-421): `getOpsEventCancellation`으로 상세를 읽고, 요청 ID가 없거나 404면 `listOpsEventCancellations`(status `REQUESTED,JUDGED,PENDING_APPROVAL,RUNNING,PAUSED`)에서 고른다. 판정은 commander가 세 귀책·내부 사유·팬 통지 사유(≤200자)를 보내고, 같은 응답의 `dryRun`으로 미리보기를 그린다. 확정은 `PENDING_APPROVAL`에서만 하고, 판정자가 아닌 operator·commander가 **공용 admin 재인증 부품**(`apps/console-host/src/features/admin-reauth`, 비밀번호·TOTP → 패스키, `act: APPROVAL`, `factors`에 `passkey`)으로 받은 `X-Reauth-Token`을 붙여 부른다. 성공하면 상세를 다시 읽는다.
 - 미리보기는 `targetOrders`·`refundTotal`·`compensationTargets`·`compensationTotal`·`perPg[].orders`·`estimatedSeconds`만 해석한다. `dryRun`은 계약에서 열린 객체라 모르는 키·모양 틀린 값을 버리고, 다섯 값 가운데 하나라도 틀리면 부분 값을 그리지 않는다(감독 결정 7).
 - 진행률은 `total`·`done`·`failed`·`accountPending`·`perPg[{pg,state,pauseReason,done,failed,unknown}]`을 읽는다. 퍼센트는 `done/total`(내림)이고 `failed`를 분자에 넣지 않는다. `accountPending`은 '계좌 대기 n건'으로 따로 보이며, 완료는 `total = done + failed + accountPending`일 때다. 파트너 응답과 달리 관제 상세에는 이 값이 있다(payment §6 '계좌 대기'). 온세일 미룸 `onsaleDeferral`(`since`·`until`, 있을 때만)도 읽고, 두 값이 시각이 아니거나 `since`가 `until`보다 앞서지 않으면 버린다(추천 적용 2026-12-08, F-07-15-defer). 미룸이 지났는지는 화면 시계로 따지지 않고 서버가 준 값만 그린다.
-- 일시정지·재개는 재개 조건(최근 5분 실패율·서킷)을 읽는 계약이 없어 이 묶음에서 부르지 않는다. 버튼은 이유 글과 함께 비활성이다. viewer·CS는 읽기만 한다.
+- 일시정지·재개는 결제사 몫(비우면 전체)과 사유(필수)를 적어 `createOpsEventCancellationPause`·`createOpsEventCancellationResumption`을 부르고, 결제사 몫마다 재개 조건 배지(`perPg[].resume`, 최근 5분 실패율·서킷)를 보인다(F-07-15, 2026-11-27). commander만 누를 수 있고, 다른 역할에는 단추가 이유 글과 함께 비활성이다. viewer·CS는 읽기만 한다(추천 적용 2026-12-08, F-07-15-defer: 재개 조건 계약이 생긴 뒤 낡은 '부르지 않는다' 문장을 고침).
 - 서버가 준 파트너 사유·증빙 참조·판정 사유·팬 통지 사유는 텍스트 노드로만 그린다(ASVS 3.2.2).
 
 ### 7.9 SCR-048 판매 승인

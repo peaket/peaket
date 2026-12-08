@@ -53,7 +53,11 @@ export const EventCancellationRequestPage = zod.object({
   "state": zod.enum(['ELIGIBLE', 'NO_SAMPLE', 'FAILURE_RATE_HIGH', 'CIRCUIT_OPEN', 'CIRCUIT_UNAVAILABLE']).optional()
 }).optional().describe('SCR-047 결제사 몫의 재개 조건(F-07-15 I-06). calls=0이면 NO_SAMPLE, 서킷 open은 CIRCUIT_OPEN, 서킷을 읽지 못하면 CIRCUIT_UNAVAILABLE, 실패율 500bp 이상은 FAILURE_RATE_HIGH, 그 밖은 ELIGIBLE'),
   "unknown": zod.int().optional().describe('결과 모름으로 재시도 큐에 있는 건')
-})).optional().describe('결제사 몫마다의 진행과 멈춘 이유(transfer-refund §5, 추천 적용 2026-10-28, 기술 검토 중간-045)')
+})).optional().describe('결제사 몫마다의 진행과 멈춘 이유(transfer-refund §5, 추천 적용 2026-10-28, 기술 검토 중간-045)'),
+  "onsaleDeferral": zod.object({
+  "since": zod.iso.datetime({"offset":true}),
+  "until": zod.iso.datetime({"offset":true})
+}).optional().describe('온세일 윈도우 미룸(지금 미루는 중일 때만 싣는다, transfer-refund §5 \'관제 진행률에 싣기\', R-T53 ⑫). since는 미룸 시작, until은 다시 볼 시각. 파트너 응답에는 싣지 않는다')
 }).optional(),
   "promoterId": zod.string().optional(),
   "title": zod.string().optional().describe('공연 제목'),

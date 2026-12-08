@@ -11,7 +11,7 @@ import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
 import { useChosenRole } from '@/features/preview-host';
 import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
-import { detailView, errorOf, pauseReasonText, percentOf, resumeBadgeOf, stateLabel, type DetailView, type OpsError, type Preview, type Progress } from '../model/live';
+import { detailView, errorOf, onsaleDeferralBanner, pauseReasonText, percentOf, resumeBadgeOf, stateLabel, type DetailView, type OpsError, type Preview, type Progress } from '../model/live';
 
 const TITLE = '회차 취소 판정·일괄 환불';
 const ACTIVE = ['REQUESTED', 'JUDGED', 'PENDING_APPROVAL', 'RUNNING', 'PAUSED'] as const;
@@ -469,6 +469,15 @@ export function ConnectedPage() {
             <div className="widget-body" style={{ gap: 12 }}>
               {progress ? (
                 <>
+                  {/* 온세일 미룸(d5 §7.8 '온세일 미룸' 행, R-T53 ⑬): 서버가 지금 미루는 중이라고 준 때만, 모든 관제 역할에게 보인다. 문구는 모델 한 곳에 있다 */}
+                  {progress.onsaleDeferral ? (
+                    <div className="banner banner-warning" role="status">
+                      <div className="banner-body">
+                        <span className="banner-title">{onsaleDeferralBanner(progress.onsaleDeferral).title}</span>
+                        {onsaleDeferralBanner(progress.onsaleDeferral).detail}
+                      </div>
+                    </div>
+                  ) : null}
                   <ProgressBlock progress={progress} percent={percent} complete={complete} />
                   <div className="col" style={{ gap: 8 }}>
                     <p className="hint">재개 조건은 결제사 몫마다 최근 5분 호출·실패율과 서킷 상태로 보입니다. 조건이 나빠도 commander는 사유를 적고 판단해 재개할 수 있습니다.</p>

@@ -37,6 +37,8 @@ export interface EventCancellationProgress {
   /** 가상계좌 계좌 대기 항목 수(있을 때만, docs/features/payment.md §6 '계좌 대기' 끝, R-T40 ⑤). 결제사별 몫에는 없다 */
   readonly accountPending?: number;
   readonly perPg?: readonly { readonly pg: EventCancellationPg; readonly state: string; readonly pauseReason?: string | null; readonly done: number; readonly failed: number; readonly unknown: number; readonly resume?: ResumeCondition }[];
+  /** 온세일 미룸(ISO 8601). purchase-svc가 지금 미루는 중이라고 준 때만 있다(F-07-15-defer, transfer-refund §5 '관제 진행률에 싣기') */
+  readonly onsaleDeferral?: { readonly since: string; readonly until: string };
 }
 
 /** 파트너 사유 상한 1,000자 [가정] */

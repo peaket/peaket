@@ -321,3 +321,15 @@ export function mergePauses(
 export function rateBp(part: number, whole: number): number {
   return whole === 0 ? 0 : Math.round((part * 10_000) / whole);
 }
+
+/**
+ * 관제 진행률에 실을 '지금 미루는 중'인 온세일 미룸(F-07-15-defer, transfer-refund §5 '관제 진행률에 싣기', R-T53 ⑪).
+ * 기록이 남아 있어도 상한에 닿아 보내는 중·다시 볼 시각이 지남·멈춤·끝이면 미루는 중이 아니다. 그래서 요청이 RUNNING·REFUND_WINDOW이고
+ * 다시 볼 시각이 지금(서버 시계) 뒤일 때만 그 미룸을 준다. 창 규칙은 다시 계산하지 않는다(ADR-0442: 판정은 @peaket/onsale-window 한 곳)
+ */
+export function activeOnsaleDeferralOf(request: Pick<EventCancellationRequest, 'status' | 'onsaleDeferral'>, nowMs: number): OnsaleDeferral | undefined {
+  const d = request.onsaleDeferral;
+  if (d === undefined) return undefined;
+  if (request.status !== 'RUNNING' && request.status !== 'REFUND_WINDOW') return undefined;
+  return d.untilMs > nowMs ? d : undefined;
+}

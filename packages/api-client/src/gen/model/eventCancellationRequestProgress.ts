@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { EventCancellationRequestProgressOnsaleDeferral } from './eventCancellationRequestProgressOnsaleDeferral';
 import type { EventCancellationRequestProgressPerPgItem } from './eventCancellationRequestProgressPerPgItem';
 
 export type EventCancellationRequestProgress = {
@@ -22,4 +23,6 @@ export type EventCancellationRequestProgress = {
   accountPending?: number;
   /** 결제사 몫마다의 진행과 멈춘 이유(transfer-refund §5, 추천 적용 2026-10-28, 기술 검토 중간-045) */
   perPg?: EventCancellationRequestProgressPerPgItem[];
+  /** 온세일 윈도우 미룸(지금 미루는 중일 때만 싣는다, transfer-refund §5 '관제 진행률에 싣기', R-T53 ⑫). since는 미룸 시작, until은 다시 볼 시각. 파트너 응답에는 싣지 않는다 */
+  onsaleDeferral?: EventCancellationRequestProgressOnsaleDeferral;
 };
