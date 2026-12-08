@@ -9,11 +9,15 @@
 // 시험이 쓰는 연결 자리(계획 §3.5·§3.7. 모두 src/modules/alerts/index.ts에서 내보낸다):
 // - ALERT_SYNC_INTERVAL_MS, ALERT_ABSENT_POLLS_TO_RESOLVE, 포트 AlertmanagerSource와 AlertmanagerListedAlert, HttpAlertmanagerSource({ baseUrl, timeoutMs? })
 // - AlertmanagerSync({ source, store, links, runbookMissing, syncFailures, now }).tick()·start(intervalMs?)·stop()
+// - 지표 어댑터 PromAlertSignals(리뷰 FR-1): runbookMissing·syncFailures가 { inc(): void } 포트이고
+//   register(registry)로 서비스 레지스트리에 붙인다. 카운터 둘은 이름 그대로(ops_alert_runbook_missing_total·
+//   ops_alertmanager_sync_failures_total), 라벨 없음, 시작 때 0이다(observability:288, §3.7). Y3 ④가 레지스트리 글로 본다.
 // - 조립 alertmanagerFromEnv(env, { store, runbookMissing, syncFailures, now }) → { sync, webhook, links, warnings }
 //   계획 §3.7의 반환 { sync, webhook, warnings }에 links(AlertLinkPolicy: PEAKET_OPS_ALERT_LINK_HOSTS·PEAKET_OPS_GRAFANA_URL을 읽은 값)를 더해 본다.
 //   main.ts가 ReceiveAlertmanagerWebhook을 만들 때 같은 판정을 넘겨야 하므로 조립이 내놓는다(이 시험이 정한 자리).
 //   webhook은 { port, token, tokenRequired }이고 tokenRequired는 PEAKET_ENV가 local·ci가 아닐 때 참이다(InternalTokenGuard와 같은 규칙).
 // 저장소는 진짜 메모리 저장소(MemoryAlertRecordStore)를 포트 경계에서 감싼 통과 감시로 쓴다(바뀐 행·알림 줄 수를 센다).
+import { PlatformMetrics, validateMetricRegistry } from '@peaket/platform';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -27,6 +31,7 @@ import {
   AlertmanagerSync,
   HttpAlertmanagerSource,
   MemoryAlertRecordStore,
+  PromAlertSignals,
   alertmanagerFromEnv,
   type AlertLinkPolicy,
   type AlertmanagerListedAlert,
@@ -283,6 +288,49 @@ const json = (body: unknown, status = 200) => (_req: IncomingMessage, res: Serve
   res.end(typeof body === 'string' ? body : JSON.stringify(body));
 };
 
+/** 주석(//, 블록 주석)을 걷는다. 글 안의 //·/*는 남긴다(리뷰 FR-2: 주석만 있는 구현이 통과하지 않게) */
+function withoutComments(src: string): string {
+  let out = '';
+  let quote: string | null = null;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i]!;
+    const n = src[i + 1];
+    if (quote !== null) {
+      out += c;
+      if (c === '\\') {
+        out += n ?? '';
+        i++;
+      } else if (c === quote || (c === '\n' && quote !== '`')) quote = null;
+      continue;
+    }
+    if (c === "'" || c === '"' || c === '`') {
+      quote = c;
+      out += c;
+    } else if (c === '/' && n === '/') {
+      while (i < src.length && src[i] !== '\n') i++;
+      out += '\n';
+    } else if (c === '/' && n === '*') {
+      i += 2;
+      while (i < src.length && !(src[i] === '*' && src[i + 1] === '/')) {
+        if (src[i] === '\n') out += '\n';
+        i++;
+      }
+      i++;
+    } else out += c;
+  }
+  return out;
+}
+
+/** 주석을 걷은 소스에 HttpAlertmanagerSource의 기본 시간 한도 5초가 코드로 있는지 본다(계획 §3.5 [가정]).
+ *  `timeoutMs ?? 5_000`(5 * 1000 포함) 꼴, 또는 `timeoutMs ?? <이름>`이면서 같은 소스에 `<이름> = 5_000` 꼴을 받는다 */
+function hasDefaultTimeout(code: string): boolean {
+  if (!/class HttpAlertmanagerSource\b/.test(code)) return false;
+  const five = String.raw`(?:5_?000|5\s*\*\s*1_?000)`;
+  if (new RegExp(String.raw`timeoutMs\s*\?\?\s*${five}`).test(code)) return true;
+  const named = /timeoutMs\s*\?\?\s*([A-Za-z_$][\w$]*)/.exec(code);
+  return named !== null && new RegExp(String.raw`\b${named[1]}\s*=\s*${five}\b`).test(code);
+}
+
 describe('OPS-140-S5-Y2 주기와 HTTP 원천', () => {
   test('OPS-140-S5-Y2 ① start() 기본 주기: 29_999ms에는 읽지 않고 30_000ms에 한 번, 60_000ms에 두 번 읽는다', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
@@ -335,7 +383,7 @@ describe('OPS-140-S5-Y2 주기와 HTTP 원천', () => {
     await expect(new HttpAlertmanagerSource({ baseUrl: hang.baseUrl, timeoutMs: 300 }).list()).rejects.toThrow();
   });
 
-  test('OPS-140-S5-Y2 ④-2 기본 시간 한도는 5초다(계획 §3.5 [가정], 소스로 본다)', () => {
+  test('OPS-140-S5-Y2 ④-2 기본 시간 한도는 5초다(계획 §3.5 [가정], 주석을 걷은 소스로 본다)', () => {
     const dir = fileURLToPath(new URL('../src/modules/alerts/', import.meta.url));
     const files: string[] = [];
     const walk = (d: string) => {
@@ -346,9 +394,9 @@ describe('OPS-140-S5-Y2 주기와 HTTP 원천', () => {
       }
     };
     walk(dir);
-    const code = files.map((f) => readFileSync(f, 'utf8')).join('\n');
-    expect(code).toMatch(/class HttpAlertmanagerSource\b/);
-    expect(code).toMatch(/timeoutMs[^;\n]*\b5_?000\b/);
+    expect(hasDefaultTimeout(withoutComments(files.map((f) => readFileSync(f, 'utf8')).join('\n')))).toBe(true);
+    // 거짓 통과 막이(리뷰 FR-2): 주석에만 적어 둔 구현은 통과하지 않는다
+    expect(hasDefaultTimeout(withoutComments('/** timeoutMs 기본 5_000 */\nclass HttpAlertmanagerSource {}'))).toBe(false);
   });
 
   test('OPS-140-S5-Y1 ⑥-2 HTTP 원천이 5xx·JSON 틀림·연결 거부면 그 틱은 바뀐 행 0·실패 지표 +1이다', async () => {
@@ -418,22 +466,31 @@ describe('OPS-140-S5-Y3 조립', () => {
     }
   });
 
-  test('OPS-140-S5-Y3 ② main.ts가 지표 둘을 서비스 레지스트리에 붙이고 alertmanagerFromEnv 경고를 남기며 리스너를 열고 30초 주기로 시작·SIGTERM에 닫는다', () => {
+  test('OPS-140-S5-Y3 ② main.ts가 PromAlertSignals를 서비스 레지스트리에 붙이고 그 두 지표를 alertmanagerFromEnv에 넘기며 경고를 남기고 리스너를 열고 30초 주기로 시작·SIGTERM에 닫는다', () => {
     const code = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8')
       .split('\n')
       .filter((l) => !l.trimStart().startsWith('//'))
       .join('\n');
-    expect(code).toMatch(/import\s*\{[^}]*\balertmanagerFromEnv\b[^}]*\}\s*from\s*'\.\/modules\/alerts\/index\.js'/);
+    const alertsImport = /import\s*\{([^}]*)\}\s*from\s*'\.\/modules\/alerts\/index\.js'/.exec(code);
+    expect(alertsImport, 'alerts 공개 면 가져오기').not.toBeNull();
+    expect(alertsImport![1]).toMatch(/\balertmanagerFromEnv\b/);
+    expect(alertsImport![1]).toMatch(/\bPromAlertSignals\b/);
     const serviceAt = code.indexOf('const service = await createService(');
     expect(serviceAt).toBeGreaterThan(-1);
-    // 조립: 프로세스 환경 값으로 부른다
+    // 지표 어댑터: 서비스를 만든 뒤 그 레지스트리에 붙인다(앞이면 시작할 때 TDZ 오류). 시험 대역이 아니라 같은 어댑터다
+    const signalsDecl = /const (\w+) = new PromAlertSignals\(\)/.exec(code);
+    expect(signalsDecl, 'new PromAlertSignals() 선언').not.toBeNull();
+    const signals = signalsDecl![1]!;
+    const registerAt = code.indexOf(`${signals}.register(service.metrics.registry)`);
+    expect(registerAt, `${signals}.register(service.metrics.registry)`).toBeGreaterThan(-1);
+    expect(registerAt).toBeGreaterThan(serviceAt);
+    // 조립: 프로세스 환경 값과 그 어댑터의 두 포트로 부른다
     const wiringDecl = /const (\w+) = alertmanagerFromEnv\(process\.env,([^;]*);/.exec(code);
     expect(wiringDecl, 'alertmanagerFromEnv(process.env, …) 선언').not.toBeNull();
     const wiring = wiringDecl![1]!;
     const deps = wiringDecl![2]!;
-    // 지표: 조립에 넘긴(또는 조립이 내놓은) 것을 서비스를 만든 뒤 서비스 레지스트리에 붙인다
-    const registered = [...code.slice(serviceAt).matchAll(/([\w.]+)\.register\(service\.metrics\.registry\)/g)].map((m) => m[1]!.split('.')[0]!);
-    expect(registered.some((n) => n === wiring || new RegExp(`\\b${n}\\b`).test(deps)), `조립과 이어진 지표 등록이 없다: ${registered.join(', ')}`).toBe(true);
+    expect(deps).toMatch(new RegExp(`\\brunbookMissing:\\s*${signals}\\.runbookMissing\\b`));
+    expect(deps).toMatch(new RegExp(`\\bsyncFailures:\\s*${signals}\\.syncFailures\\b`));
     // 경고 한 줄씩 시작 로그에
     expect(code).toMatch(new RegExp(`for \\(const (\\w+) of ${wiring}\\.warnings\\) service\\.logger\\.warn\\([^;]*\\b\\1\\b`));
     // 30초 주기(ALERT_SYNC_INTERVAL_MS)로 시작
@@ -454,5 +511,25 @@ describe('OPS-140-S5-Y3 조립', () => {
     expect(ALERT_SYNC_INTERVAL_MS).toBe(30_000);
     expect(ALERT_ABSENT_POLLS_TO_RESOLVE).toBe(2);
     expect(ALERT_WEBHOOK_PATH).toBe('/internal/v1/alertmanager/webhook');
+  });
+
+  test('OPS-140-S5-Y3 ④ PromAlertSignals를 레지스트리에 붙이면 두 지표가 이름 그대로 라벨 없이 0으로 시작하고 inc() 뒤 1이 된다', async () => {
+    const registry = new PlatformMetrics('ops-svc').registry;
+    const signals = new PromAlertSignals();
+    signals.register(registry);
+    const before = (await registry.metrics()).split('\n');
+    expect(before).toContain('# TYPE ops_alert_runbook_missing counter');
+    expect(before).toContain('# TYPE ops_alertmanager_sync_failures counter');
+    // 라벨이 없어야 한다(`이름 0` 꼴, `이름{...} 0` 아님). 시작 때 0으로 나와야 R1 (b)의 0에서 시작하는 증가를 셀 수 있다
+    expect(before).toContain('ops_alert_runbook_missing_total 0');
+    expect(before).toContain('ops_alertmanager_sync_failures_total 0');
+
+    signals.runbookMissing.inc();
+    signals.syncFailures.inc();
+
+    const after = (await registry.metrics()).split('\n');
+    expect(after).toContain('ops_alert_runbook_missing_total 1');
+    expect(after).toContain('ops_alertmanager_sync_failures_total 1');
+    expect(validateMetricRegistry(registry)).toEqual([]);
   });
 });

@@ -492,7 +492,8 @@ describe('OPS-140-S5-L1 링크 판정과 런북 없음 지표', () => {
     const protocolRelative = harness({ hosts: HOSTS, grafanaBase: 'https://grafana.ops.test' });
     await protocolRelative.receive.handle(webhook([firing(FP1, { annotations: { summary: 'L1 ⑩', runbook_url: RUNBOOK, dashboard_url: '//evil.example/d/x' } })]));
     expect(protocolRelative.runbookMissing.n).toBe(1);
-    expect(protocolRelative.store.upserts[0]!.dashboardUrl).not.toBe('https://grafana.ops.test//evil.example/d/x');
+    // 받은 주소를 그대로 둔다(리뷰 FR-3): `new URL(raw, grafanaBase)`처럼 다른 절대 주소로 바꿔 저장하면 안 된다
+    expect(protocolRelative.store.upserts[0]!.dashboardUrl).toBe('//evil.example/d/x');
   });
 
   test('OPS-140-S5-L1 ⑪ 어느 사례에서도 ops-svc는 경보에 실린 주소로 연결하지 않는다(시험 링크 서버가 받은 연결 0)', async () => {

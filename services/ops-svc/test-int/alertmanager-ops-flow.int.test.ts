@@ -4,7 +4,8 @@
 //       ops-svc에서 경보 주소로 나간 연결 0, runbookUrl이 빈 경보는 ops_alert_runbook_missing_total), ADR-0447 결정 3(Bearer 토큰, 틀리면 401).
 // 무대: PostgreSQL 18(마이그레이션 그대로) + 실제 ops-svc(목록 REST) + 시험이 연 ops-svc 경보 웹훅 리스너·동기화(DrizzleAlertRecordStore) + Docker Alertmanager.
 // Alertmanager의 ops-svc-webhook-url은 그 리스너를, 나머지 받는 곳은 시험 안 가짜 수신기를 가리킨다. 동기화는 시험이 tick()을 불러 한 틱씩 돈다(주기는 단위 시험 Y2).
-// 런북 없음 지표는 포트({ inc(): void })에 세는 대역을 넘겨 센다(지표 이름·레지스트리 등록은 단위 시험 Y3 ②).
+// 런북 없음·동기화 실패 지표는 진짜 어댑터 PromAlertSignals를 서비스 레지스트리에 붙여 긁기 글에서 읽는다(리뷰 FR-1).
+// 이름·라벨 없음·시작 0과 main.ts 조립은 단위 시험 Y3 ②·④가 본다.
 // 리스너는 컨테이너에서 host.docker.internal로 닿아야 하므로, 구현은 Linux(CI)에서 다리 주소로 오는 연결을 받는 주소(0.0.0.0)에 묶어야 한다.
 // 기다림은 조건이 참이 될 때까지 다시 보는 것이다(고정 대기 없음).
 import 'reflect-metadata';
@@ -22,6 +23,7 @@ import {
   AlertmanagerSync,
   DrizzleAlertRecordStore,
   HttpAlertmanagerSource,
+  PromAlertSignals,
   ReceiveAlertmanagerWebhook,
   startAlertWebhookListener,
   type AlertLinkPolicy,
@@ -53,13 +55,6 @@ const LINKS: AlertLinkPolicy = { hosts: HOSTS };
 const RUNBOOK = 'https://runbook.ops.test/RB-07';
 const DASHBOARD = 'https://grafana.ops.test/d/peaket-onsale';
 
-class Counter {
-  n = 0;
-  inc(): void {
-    this.n++;
-  }
-}
-
 const identity = new FakeIdentity();
 let pgc: PostgresContainer | undefined;
 let db: Database;
@@ -74,8 +69,7 @@ let linkServer: Server | undefined;
 let linkBase = '';
 let linkConnections = 0;
 let logText = '';
-const runbookMissing = new Counter();
-const syncFailures = new Counter();
+let signals: PromAlertSignals;
 
 beforeAll(async () => {
   pgc = await startPostgres();
@@ -93,6 +87,9 @@ beforeAll(async () => {
     adminAuthz: identity,
   });
   store = new DrizzleAlertRecordStore(db);
+  // 리뷰 FR-1: 시험 대역이 아니라 진짜 지표 어댑터를 서비스 레지스트리에 붙여, 긁기 글의 값으로 센다
+  signals = new PromAlertSignals();
+  signals.register(svc.metrics.registry);
   // C-T55: 경보 주소로 쓰는 시험 링크 서버(ops-svc가 부르면 연결이 센다)
   linkServer = createServer((_req, res) => res.end('ok'));
   linkServer.on('connection', () => linkConnections++);
@@ -112,12 +109,12 @@ beforeAll(async () => {
       },
     }),
   });
-  const receive = new ReceiveAlertmanagerWebhook({ store, links: LINKS, runbookMissing, now: () => Date.now() });
+  const receive = new ReceiveAlertmanagerWebhook({ store, links: LINKS, runbookMissing: signals.runbookMissing, now: () => Date.now() });
   const opened = await startAlertWebhookListener({ port: 0, token: TOKEN, tokenRequired: true, receive, logger });
   listener = opened;
   rcv = await startOtherReceivers();
   am = await startAlertmanager({ secrets: secretsFor(rcv, { url: `http://${CONTAINER_HOST}:${opened.port}${ALERT_WEBHOOK_PATH}`, token: TOKEN }) });
-  sync = new AlertmanagerSync({ source: new HttpAlertmanagerSource({ baseUrl: am.url }), store, links: LINKS, runbookMissing, syncFailures, now: () => Date.now() });
+  sync = new AlertmanagerSync({ source: new HttpAlertmanagerSource({ baseUrl: am.url }), store, links: LINKS, runbookMissing: signals.runbookMissing, syncFailures: signals.syncFailures, now: () => Date.now() });
 }, 300_000);
 
 afterAll(async () => {
@@ -146,6 +143,12 @@ const listBody = async () => {
   expect(r.statusCode, r.payload).toBe(200);
   return { raw: r.payload, items: (JSON.parse(r.payload) as { items: (Record<string, unknown> & { alertId: string })[] }).items };
 };
+/** 서비스 레지스트리 긁기 글에서 라벨 없는 카운터 값 하나를 읽는다(시계열이 없으면 실패: 이름이 틀린 구현을 잡는다) */
+const counterValue = async (name: string): Promise<number> => {
+  const line = (await svc.metrics.registry.metrics()).split('\n').find((l) => l.startsWith(`${name} `));
+  expect(line, `${name} 시계열`).toBeDefined();
+  return Number(line!.slice(name.length + 1));
+};
 
 describe('OPS-140-S5-E1 Alertmanager → ops-svc 받는 길', () => {
   test(
@@ -153,7 +156,7 @@ describe('OPS-140-S5-E1 Alertmanager → ops-svc 받는 길', () => {
     async () => {
       const run = randomUUID().slice(0, 8);
       const E = randomUUID();
-      const missingBefore = runbookMissing.n;
+      const missingBefore = await counterValue('ops_alert_runbook_missing_total');
       const n = (s: string) => `OpsFiveE1${s}${run}`;
       const DESCRIPTION_MARK = `s5-e1-description-${run}`;
       const ACCOUNT_ID = `acct-e1-${run}`;
@@ -190,7 +193,7 @@ describe('OPS-140-S5-E1 Alertmanager → ops-svc 받는 길', () => {
 
       // ② 동기화 한 틱 뒤 같은 여정 SEV2가 SEV1 아래로 접혀 기록되고 목록 본문에 그 값이 있다
       await sync.tick();
-      expect(syncFailures.n).toBe(0);
+      expect(await counterValue('ops_alertmanager_sync_failures_total')).toBe(0);
       expect(await latest(a2.fingerprint)).toEqual({ alert_id: a2.fingerprint, status: 'FIRING', folded_under: a1.fingerprint });
       const l = await listBody();
       const byId = new Map(l.items.map((x) => [x.alertId, x]));
@@ -203,8 +206,8 @@ describe('OPS-140-S5-E1 Alertmanager → ops-svc 받는 길', () => {
       expect(l.raw).not.toContain(DESCRIPTION_MARK);
       expect(l.raw).not.toContain(ACCOUNT_ID);
 
-      // ③ 런북 없음 지표는 SEV3 하나만큼 올랐다(웹훅·동기화 어느 길로 넣었든 행마다 한 번)
-      expect(runbookMissing.n - missingBefore).toBe(1);
+      // ③ 런북 없음 지표(긁기 글의 ops_alert_runbook_missing_total)는 SEV3 하나만큼 올랐다(웹훅·동기화 어느 길로 넣었든 행마다 한 번)
+      expect((await counterValue('ops_alert_runbook_missing_total')) - missingBefore).toBe(1);
 
       // ④ SEV1을 풀면(같은 라벨, 지난 endsAt) RESOLVED가 되고, 다음 틱 뒤 SEV2의 접기가 지워진다
       await pushAlerts(am!, [{ ...sev1, startsAt: a1.startsAt, endsAt: new Date(Date.now() - 1_000).toISOString() }]);
@@ -222,7 +225,7 @@ describe('OPS-140-S5-E1 Alertmanager → ops-svc 받는 길', () => {
       const after = new Map((await listBody()).items.map((x) => [x.alertId, x]));
       expect(after.get(a1.fingerprint)).toMatchObject({ status: 'resolved', endsAt: expect.any(String) });
       expect(after.get(a2.fingerprint)!.foldedUnder).toBeUndefined();
-      expect(runbookMissing.n - missingBefore).toBe(1);
+      expect((await counterValue('ops_alert_runbook_missing_total')) - missingBefore).toBe(1);
     },
     T,
   );
@@ -262,7 +265,7 @@ describe('C-T55 경보 링크 허용 목록(ops-svc 몫)', () => {
     'C-T55 ①~⑤ 실제 Alertmanager 웹훅으로 받은 링크 다섯 가운데 ①만 지표가 오르지 않고 ②~⑤와 런북 빈 경보가 하나씩 오르며, 목록 본문에는 받은 주소가 그대로 있고 경보 주소로 나간 연결은 0이다',
     async () => {
       const run = randomUUID().slice(0, 8);
-      const before = runbookMissing.n;
+      const before = await counterValue('ops_alert_runbook_missing_total');
       const explore = `${linkBase}/explore/${run}`;
       const cases: { key: string; runbook: string | undefined; dashboard: string }[] = [
         { key: 'One', runbook: `https://runbook.ops.test/c-t55-1-${run}`, dashboard: `https://grafana.ops.test/d/c-t55-1-${run}` },
@@ -284,7 +287,7 @@ describe('C-T55 경보 링크 허용 목록(ops-svc 몫)', () => {
       await until('C-T55 경보 여섯 기록', WAIT, () => rowsOf([...fps.values()]), (r) => r.length === cases.length, am);
 
       // ②③④⑤와 런북 빈 경보가 하나씩(①은 0)
-      expect(runbookMissing.n - before).toBe(5);
+      expect((await counterValue('ops_alert_runbook_missing_total')) - before).toBe(5);
       const items = new Map((await listBody()).items.map((x) => [x.alertId, x]));
       for (const c of cases) {
         const item = items.get(fps.get(c.key)!);
