@@ -601,4 +601,52 @@ describe('N-T19 ㉙ 재시도한 월렛 안내(F-06-1-int D1)', () => {
     expect(moved.store.deliveries.map((d) => d.status)).toEqual(['EXPIRED', 'EXPIRED']);
     expect(moved.reasons.sort()).toEqual(['wallet-event-changed', 'wallet-event-changed']);
   });
+
+  test('N-T19 ㉙ 재시도 작업도 재시도 시각 전에 보유자가 바뀌거나 회차 시작이 바뀌면 보내지 않고 EXPIRED와 사유를 남긴다(RV-01)', async () => {
+    // 두 회차 모두 12-24 20:00 시작·19:00 입장이라 D-1 슬롯은 12-23 18:00이다(notify §4.15, d5 §9.1 '전날 18:00')
+    const moved = eventRow({ startsAt: kst('2026-12-24T20:00:00'), entryOpensAt: kst('2026-12-24T19:00:00') });
+    const rescheduled = eventRow({ startsAt: kst('2026-12-24T20:00:00'), entryOpensAt: kst('2026-12-24T19:00:00') });
+    const slotAt = kst('2026-12-23T18:00:00');
+    const h = harness(kst('2026-12-23T17:55:00'));
+    h.events.rows.set(moved.eventId, moved);
+    h.events.rows.set(rescheduled.eventId, rescheduled);
+    const holder = randomUUID();
+    const other = randomUUID();
+    for (const accountId of [holder, other]) h.recipients.rows.set(accountId, { accountId, status: 'ACTIVE', verified: true, locale: 'ko', email: `${accountId.slice(0, 8)}@example.com`, phone: '+821012345678' });
+    h.source.put(moved.eventId, [candidate(moved, holder)]);
+    h.source.put(rescheduled.eventId, [candidate(rescheduled, other)]);
+    await enqueueWalletJobs(h, { event: moved, slot: 'D-1', accountId: holder, slotAt });
+    await enqueueWalletJobs(h, { event: rescheduled, slot: 'D-1', accountId: other, slotAt });
+    const Guard = await loadGuard();
+    const worker = h.workerWithGuard(new Guard({ source: h.source, events: h.events, clock: h.clock }));
+    const movedEmail = jobKey(moved.eventId, 'D-1', holder, 'EMAIL');
+    const rescheduledEmail = jobKey(rescheduled.eventId, 'D-1', other, 'EMAIL');
+
+    // 첫 시도: 두 이메일이 메일 대행사 5xx로 다시 시도로 남는다(문자는 간다)
+    h.mail.fail.push(new MailTransportError('RETRYABLE', 'mail provider 503', 503), new MailTransportError('RETRYABLE', 'mail provider 503', 503));
+    h.clock.advance(slotAt.getTime() - h.clock.now());
+    expect(await worker.processDue(slotAt)).toMatchObject({ attempted: 4, sent: 2, retrying: 2, expired: 0 });
+    expect(h.store.jobs.get(movedEmail)).toMatchObject({ status: 'RETRYING', attempts: 1 });
+    expect(h.store.jobs.get(rescheduledEmail)).toMatchObject({ status: 'RETRYING', attempts: 1 });
+
+    // 재시도 시각 전에 원천이 깨진다: 양도로 보유자가 바뀌고, 다른 회차는 시작이 21:00으로 늦춰진다
+    h.source.put(moved.eventId, [candidate(moved, randomUUID())]);
+    h.events.rows.set(rescheduled.eventId, { ...rescheduled, startsAt: kst('2026-12-24T21:00:00') });
+    const reasonsBefore = h.reasons.length;
+    const retryAt = new Date(slotAt.getTime() + MINUTE);
+    h.clock.advance(MINUTE);
+
+    // 재시도에서도 회차 시작·보유자는 다시 본다(notify §4.15 '보내기 직전 재확인', ADR-0438 결정 7)
+    expect(await worker.processDue(retryAt)).toMatchObject({ attempted: 2, sent: 0, expired: 2 });
+    expect(h.mail.sent).toHaveLength(0);
+    expect(h.store.jobs.has(movedEmail)).toBe(false);
+    expect(h.store.jobs.has(rescheduledEmail)).toBe(false);
+    expect(h.store.deliveries.filter((d) => d.dedupKey === movedEmail || d.dedupKey === rescheduledEmail).map((d) => [d.dedupKey, d.status]).sort()).toEqual(
+      [
+        [movedEmail, 'EXPIRED'],
+        [rescheduledEmail, 'EXPIRED'],
+      ].sort(),
+    );
+    expect(h.reasons.slice(reasonsBefore).sort()).toEqual(['wallet-event-changed', 'wallet-ticket-changed']);
+  });
 });

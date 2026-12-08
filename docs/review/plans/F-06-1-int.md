@@ -128,6 +128,11 @@
     | M3~M10 | 미실행(측정 창·잠금) | 09:16에 측정 갈래(`lane-measure-F-08-1`)에 자리를 내줬다. 09:25부터 다시 줄을 섰으나 09:43~ 측정 창(pause 파일, F-04-8·F-05-9) 뒤 줄이 길어 12:06까지(최대 120분) 잡지 못했다. 잡아야 할 시험은 계획 §3 표(M3·M4·M6 ㉕, M5 ㉕·㉖, M7·M10 ㉖, M8 ㉖·㉗, M9 ㉗). 넣고 빼기 도구로 넣기·되돌리기는 해 보았고 제품 코드 변경 0 |
   - 처음 쓴 시험 파일: `services/core-svc/test-int/notify-wallet-reminder.int.test.ts`에 ㉕·㉖·㉗·㉘ ①·㉘ ② 다섯 시험. 의존 dist 빌드(`pnpm exec turbo run build --filter=@peaket/core-svc^... --filter=@peaket/ticket-svc^...`) 끝. Docker 잠금은 다른 갈래(`lane-obs-F-01-11-s4`)가 잡고 있어 줄을 서 기다리다, 감독 지시로 측정 갈래(`lane-measure-F-04-8`, docker-all 약 40분, 07:48 잡음)에 자리를 내주고 줄에서 빠졌다. 그래서 통합 시험 실행·틀린 구현 표본(M1~M10)은 **미실행(측정 창)** 이다. 다음 담당(같은 시험 세션의 이어 받기 또는 시험 리뷰 전 감독)이 잠금을 잡고 `pnpm --filter @peaket/core-svc test:integration test-int/notify-wallet-reminder.int.test.ts`로 ㉘ 실패·㉕~㉗ 통과를 보고, 표본 M1~M10을 하나씩 넣었다 되돌리며 이 표를 채운다.
   - 표본 넣고 빼기 도구는 시험 담당 스크래치(커밋하지 않음)에 만들어 두었고, 넣기·되돌리기를 한 번씩 해 보아 제품 코드 변경 0(`git diff --stat` 빈 값)을 확인했다.
+  - **RV-01 반영(2026-12-08, `Role: review-fix`·`Fix-By: test`)**: ㉙ describe에 세부 시험 `N-T19 ㉙ 재시도 작업도 재시도 시각 전에 보유자가 바뀌거나 회차 시작이 바뀌면 보내지 않고 EXPIRED와 사유를 남긴다(RV-01)`를 더했다. 메일 5xx로 `RETRYING`·`attempts=1`이 된 두 이메일 작업 가운데 하나는 재시도 시각 전에 보유자를 바꾸고, 다른 하나는 회차 시작을 20:00→21:00으로 바꾼다. 재시도 시각의 `processDue`가 `{ attempted: 2, sent: 0, expired: 2 }`이고 메일이 0통이며, 원장 둘이 `EXPIRED`, 사유가 `wallet-ticket-changed`·`wallet-event-changed` 하나씩임을 본다. 단일 파일 `npx vitest run test/notify-wallet-reminder.test.ts`(core-svc 폴더)로 세 번 돌렸다.
+    - 기준 트리: 11개 중 2개 실패. ㉙ 첫 시험은 앞 기록과 같다. 새 시험은 EXPIRED·메일 0은 맞지만 사유가 `['wallet-event-changed', 'wallet-event-changed']`다(D1: 기준 코드는 재시도 작업을 모두 슬롯 어긋남으로 거절해, 보유자 변경도 `event-changed`로 적힌다).
+    - 틀린 구현 '가드가 `attempts > 0`이면 바로 allowed'를 임시로 넣으면 새 시험만 실패한다(11개 중 1개, 받은 값 `{ sent: 2, expired: 0 }`). 이 틀린 구현이 고정 시험을 빠져나가지 못함을 보았다.
+    - 계획 §2.2 고침을 임시로 넣으면 11/11 통과한다.
+    - 두 임시 변경 모두 되돌렸고 `git status`로 제품 코드 변경 0을 확인했다.
   - 그 밖: `pnpm --filter @peaket/core-svc typecheck`(tsc --noEmit, test-int와 가져온 ticket-svc 원본 포함) 통과, `pnpm lint` 통과(뿌리 ESLint는 시험 파일을 보지 않는다), `python -X utf8 tools/doc-check/check_all.py` 오류 0.
 
 ## 시험 결과
