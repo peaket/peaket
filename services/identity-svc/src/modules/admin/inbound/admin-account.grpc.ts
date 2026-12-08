@@ -79,7 +79,7 @@ export function adminAccountHandlers(uc: { manage: Pick<ManageAdminAccounts, 'li
     GetAdminAccount: unary('GetAdminAccount', async (r) => {
       const got = await uc.manage.get(str(r.admin_account_id));
       if (!got) throw new NotFound();
-      return { account: accountMessage(got.account), sessions: got.sessions.map((s) => ({ session_id: s.sessionId, browser: '', os: '', created_at_ms: s.createdAt, last_active_at_ms: s.lastActiveAt })) };
+      return { account: accountMessage(got.account), sessions: got.sessions.map((s) => ({ session_id: s.sessionId, browser: s.browser, os: s.os, created_at_ms: s.createdAt, last_active_at_ms: s.lastActiveAt })) };
     }),
     InviteAdminAccount: unary('InviteAdminAccount', async (r) =>
       changeMessage(await uc.manage.invite({ requestId: str(r.request_id), actedBy: str(r.acted_by), email: str(r.email), role: role(r.role), displayName: str(r.display_name), ...(str(r.promoter_id) ? { promoterId: str(r.promoter_id) } : {}) })),

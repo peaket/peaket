@@ -1,7 +1,7 @@
 // 관제 관리 계정 모듈의 포트: identity AdminAccountService·AdminDesignationService·AdminSessionService 클라이언트와
 // 승인 업무 저장소, 재인증 확인기(ADR-0322).
 import type { ApprovalReauthVerifier } from '../../payouts/index.js';
-import type { AdminAccountDetail, AdminAccountView, AdminDesignationView, AdminGroup, AdminRole, AdminStatus, DesignationKind } from './admin-account.js';
+import type { AdminAccountDetail, AdminAccountView, AdminDesignationResult, AdminGroup, AdminRole, AdminStatus, DesignationKind } from './admin-account.js';
 
 export interface AdminAccountListQuery {
   group: AdminGroup;
@@ -19,7 +19,7 @@ export interface AdminIdentity {
   changeRole(i: { requestId: string; actedBy: string; adminAccountId: string; role: AdminRole; expectedVersion: number; approvalId?: string }): Promise<AdminAccountView>;
   reinvite(i: { requestId: string; actedBy: string; adminAccountId: string; reason: 'RESEND' | 'PROTECT_LOCK' | 'CREDENTIAL_LOST' }): Promise<AdminAccountView>;
   remove(i: { requestId: string; actedBy: string; adminAccountId: string }): Promise<AdminAccountView | null>;
-  designate(i: { requestId: string; actedBy: string; adminAccountId: string; kind: DesignationKind; basis: string }): Promise<AdminDesignationView>;
+  designate(i: { requestId: string; actedBy: string; adminAccountId: string; kind: DesignationKind; basis: string }): Promise<AdminDesignationResult>;
   revokeDesignation(i: { requestId: string; actedBy: string; adminAccountId: string; kind: DesignationKind }): Promise<void>;
   terminateSessions(i: { requestId: string; actedBy: string; adminAccountId: string; sessionId?: string }): Promise<{ endedCount: number; alreadyDone: boolean }>;
   designations(adminAccountId: string): Promise<DesignationKind[]>;

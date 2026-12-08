@@ -4,7 +4,7 @@ import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { identityV1Identity } from '@peaket/contracts/proto';
 import { createGrpcClient, type GrpcLbProfile } from '@peaket/platform';
-import { AdminAccountProblem, type AdminAccountDetail, type AdminAccountView, type AdminDesignationView, type AdminGroup, type AdminRole, type AdminStatus, type DesignationKind, iso } from '../domain/admin-account.js';
+import { AdminAccountProblem, type AdminAccountDetail, type AdminAccountView, type AdminDesignationResult, type AdminGroup, type AdminRole, type AdminStatus, type DesignationKind, iso } from '../domain/admin-account.js';
 import type { AdminIdentity } from '../domain/ports.js';
 
 const DEADLINE_CAP_MS = 5_000;
@@ -223,7 +223,7 @@ export class GrpcIdentityAdminAccounts implements AdminIdentity {
     return changeOf(out, '삭제');
   }
 
-  async designate(i: Parameters<AdminIdentity['designate']>[0]): Promise<AdminDesignationView> {
+  async designate(i: Parameters<AdminIdentity['designate']>[0]): Promise<AdminDesignationResult> {
     const out = await this.#call(this.#accounts, 'SetAdminDesignation', {
       request_id: i.requestId,
       acted_by: i.actedBy,
@@ -233,7 +233,8 @@ export class GrpcIdentityAdminAccounts implements AdminIdentity {
     });
     const problem = problemOf(out.result, '지정');
     if (problem) throw problem;
-    return { kind: i.kind, basis: i.basis, designatedBy: i.actedBy, designatedAt: new Date().toISOString() };
+    // 지정 시각은 만들지 않는다: ops가 SUCCEEDED 감사 기록 시각으로 정한다(RV-11b)
+    return { kind: i.kind, basis: i.basis, designatedBy: i.actedBy };
   }
 
   async revokeDesignation(i: Parameters<AdminIdentity['revokeDesignation']>[0]): Promise<void> {

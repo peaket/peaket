@@ -1,4 +1,4 @@
-﻿// 받는 층: 관리 계정 초대 수락(openapi /v1/{partner,ops}/auth/invitation-*, F-09-6 BOT-152).
+// 받는 층: 관리 계정 초대 수락(openapi /v1/{partner,ops}/auth/invitation-*, F-09-6 BOT-152).
 // 공개 작업이라 세션·재인증 토큰 대신 초대 토큰·단계 토큰이 자격이다. gw-partner·gw-ops가 Origin을 확인한다.
 // 응답은 캐시하지 않고, 토큰·비밀번호·TOTP 시드·복구 코드 원문(확인 응답 제외)을 본문에 싣지 않는다.
 import { Body, Controller, Header, HttpCode, Post } from '@nestjs/common';

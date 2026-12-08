@@ -20,7 +20,7 @@
 //   node tools/ci/scan-tools.mjs trivy-image --input <OCI 묶음 tar> --sarif <결과 파일> [--work <미끼 폴더>]
 import { spawnSync, spawn } from 'node:child_process';
 import { createHash, randomInt } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -903,6 +903,43 @@ export function dastArgs({ target, out, report = 'zap.json', pins = PINS, host }
   return ['run', '--rm', '--network', 'host', ...routing, '-v', `${resolve(out)}:/zap/wrk:rw`, zapImage(pins), 'zap-baseline.py', '-t', effective, '-J', report, '-I', '-m', '1'];
 }
 
+/** 오류 글에 싣는 docker 표준 오류 끝의 상한 [가정](계획 F-09-6-t2 §3.6). 원인 줄은 끝에 오고, 글이 길어 로그를 덮지 않게 묶는다 */
+const STDERR_TAIL_LINES = 20;
+const STDERR_TAIL_CHARS = 2_000;
+
+/** docker 표준 오류의 끝: 뒤에서부터 최대 20줄을 2,000자 안에서 줄 단위로 싣는다(마지막 줄 하나가 넘치면 그 줄의 끝 2,000자) */
+function stderrTail(stderr) {
+  const lines = String(stderr ?? '').split(/\r?\n/);
+  while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop();
+  if (lines.length === 0) return '';
+  const last = lines[lines.length - 1];
+  if (last.length > STDERR_TAIL_CHARS) return last.slice(-STDERR_TAIL_CHARS);
+  const kept = [last];
+  let size = last.length;
+  for (let i = lines.length - 2; i >= 0 && kept.length < STDERR_TAIL_LINES; i -= 1) {
+    if (size + 1 + lines[i].length > STDERR_TAIL_CHARS) break;
+    kept.unshift(lines[i]);
+    size += 1 + lines[i].length;
+  }
+  return kept.join('\n');
+}
+
+/** 오류 글 끝에 docker 표준 오류 끝 줄을 붙인다(ZAP은 0~2로 끝나도 보고서를 못 쓸 수 있어 원인이 표준 오류에만 남는다, D2) */
+const withStderr = (message, stderr) => {
+  const tail = stderrTail(stderr);
+  return tail === '' ? message : `${message}\n--- docker 표준 오류 끝 ---\n${tail}`;
+};
+
+/**
+ * ZAP 결과 폴더를 만들고 모든 사용자가 쓸 수 있게 연다. ZAP 컨테이너 사용자(uid 1000)는 러너(uid 1001)가 0755로 만든 폴더에
+ * 보고서를 쓰지 못한다(D2 가설). 이미 있는 폴더도 연다. Windows는 폴더 모드가 뜻이 없어 그대로 둔다.
+ * @param {string} out
+ */
+export function prepareZapOut(out) {
+  mkdirSync(out, { recursive: true });
+  if (process.platform !== 'win32') chmodSync(out, 0o777);
+}
+
 function readZap(file) {
   if (!existsSync(file)) throw new Error(`ZAP 결과 파일이 없다: ${file}`);
   const text = readFileSync(file, 'utf8');
@@ -923,19 +960,19 @@ function readZap(file) {
  * @param {{ target: string, out: string, docker?: typeof dockerAsync, pins?: typeof PINS, decoy?: boolean }} o
  */
 export async function runDast({ target, out, docker = dockerAsync, pins = PINS, decoy = true, host }) {
-  mkdirSync(out, { recursive: true });
+  prepareZapOut(out);
   if (decoy) {
     const server = decoyServer();
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     try {
       const port = server.address().port;
       const r = await docker(dastArgs({ target: `http://127.0.0.1:${port}/`, out, report: 'zap-decoy.json', pins }));
-      if (r.code !== 0 && r.code !== 1 && r.code !== 2) throw new DecoyError(`ZAP 미끼 점검이 ${r.code}로 끝났다`);
+      if (r.code !== 0 && r.code !== 1 && r.code !== 2) throw new DecoyError(withStderr(`ZAP 미끼 점검이 ${r.code}로 끝났다`, r.stderr));
       let found;
       try {
         found = readZap(join(out, 'zap-decoy.json'));
       } catch (e) {
-        throw new DecoyError(`ZAP 미끼 결과를 읽지 못했다: ${e instanceof Error ? e.message : String(e)}`);
+        throw new DecoyError(withStderr(`ZAP 미끼 결과를 읽지 못했다: ${e instanceof Error ? e.message : String(e)}`, r.stderr));
       }
       if (found.high === 0) throw new DecoyError('ZAP 미끼 점검에서 High를 찾지 못했다(도구가 보지 않는 것으로 보고 대상 점검을 하지 않는다)');
     } finally {
@@ -943,8 +980,12 @@ export async function runDast({ target, out, docker = dockerAsync, pins = PINS, 
     }
   }
   const r = await docker(dastArgs({ target, out, report: 'zap.json', pins, ...(host ? { host } : {}) }));
-  if (r.code !== 0 && r.code !== 1 && r.code !== 2) throw new Error(`ZAP 기준선 점검이 ${r.code}로 끝났다`);
-  readZap(join(out, 'zap.json'));
+  if (r.code !== 0 && r.code !== 1 && r.code !== 2) throw new Error(withStderr(`ZAP 기준선 점검이 ${r.code}로 끝났다`, r.stderr));
+  try {
+    readZap(join(out, 'zap.json'));
+  } catch (e) {
+    throw new Error(withStderr(e instanceof Error ? e.message : String(e), r.stderr));
+  }
   return join(out, 'zap.json');
 }
 

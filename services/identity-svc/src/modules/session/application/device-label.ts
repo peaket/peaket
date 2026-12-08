@@ -43,3 +43,17 @@ export function deviceLabelOf(userAgent: string | null | undefined): string | nu
   const parts = [browser, pick(ua, SYSTEMS)].filter((x): x is string => x !== null);
   return parts.length ? parts.join(' · ') : null;
 }
+
+const SEPARATOR = ' · ';
+const OS_NAMES: ReadonlySet<string> = new Set(SYSTEMS.map(([, name]) => name));
+
+/**
+ * 화면용 기기 이름을 브라우저·운영체제 칸으로 나눈다(관리 계정 상세 세션, docs/features/identity.md §6 '상세의 세션 기기 칸', RV-11a).
+ * 이름이 없으면 둘 다 빈 글자다. 한 낱말이면 위 운영체제 이름표에 있을 때만 os이고, 그 밖(브라우저 이름표·모르는 낱말)은 browser다.
+ */
+export function splitDeviceLabel(label: string | null | undefined): { browser: string; os: string } {
+  if (!label) return { browser: '', os: '' };
+  const at = label.indexOf(SEPARATOR);
+  if (at >= 0) return { browser: label.slice(0, at), os: label.slice(at + SEPARATOR.length) };
+  return OS_NAMES.has(label) ? { browser: '', os: label } : { browser: label, os: '' };
+}

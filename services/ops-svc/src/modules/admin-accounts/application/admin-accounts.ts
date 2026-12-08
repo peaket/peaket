@@ -31,9 +31,12 @@ const notFound = () => new ProblemError({ type: 'not-found', status: 404, title:
 const reauthRequired = () => new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
 const reauthUnavailable = () => new ProblemError({ type: 'reauth-unavailable', status: 503, title: '재인증 검증기를 쓸 수 없습니다', retryAfterSeconds: 5 });
 
-/** 멱등 키에서 정해진 request_id(UUID 꼴)를 만든다. 같은 키·작업·대상·본문이면 같은 값이라 identity 멱등 기록이 두 번째를 알아본다 */
-export function requestIdOf(operation: string, accountRef: string, idempotencyKey: string, bodyHash: string): string {
-  const h = createHash('sha256').update(`BAT-045|${operation}|${accountRef}|${idempotencyKey.toLowerCase()}|${bodyHash}`).digest('hex');
+/**
+ * 멱등 키에서 정해진 request_id(UUID 꼴)를 만든다. 같은 부른 계정·키·작업·대상·본문이면 같은 값이라 identity 멱등 기록이 두 번째를 알아본다.
+ * 키의 범위는 부른 계정이라(guidelines §4 '범위', identity §6 ③) 다른 계정이 같은 키를 보내면 다른 값이 되어 identity에서도 따로 처리된다(IR096-11)
+ */
+export function requestIdOf(operation: string, accountRef: string, idempotencyKey: string, bodyHash: string, callerId: string): string {
+  const h = createHash('sha256').update(`BAT-045|${operation}|${accountRef}|${callerId}|${idempotencyKey.toLowerCase()}|${bodyHash}`).digest('hex');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${((Number.parseInt(h[16]!, 16) & 0x3) | 0x8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
@@ -97,8 +100,8 @@ export class AdminAccounts {
     const bodyHash = bodyHashOf({ email: body.email, displayName: body.displayName, role: body.role, ...(body.promoterId ? { promoterId: body.promoterId } : {}) });
     // 재인증·멱등을 먼저 본다: 재인증 없는 요청이나 같은 키 재전송이 파트너사 존재를 떠보거나 조회 장애에 걸리지 않게(IR096-03)
     await this.#reauth(reauthToken, actor);
-    const requestId = requestIdOf('admin-invite', actor.accountId, key, bodyHash);
-    const prior = await this.#prior(actor.accountId, 'admin-invite', key, bodyHash);
+    const requestId = requestIdOf('admin-invite', actor.accountId, key, bodyHash, actor.accountId);
+    const prior = await this.#prior(actor.accountId, 'admin-invite', key, bodyHash, actor.accountId);
     if (typeof prior?.createdAccountId === 'string') {
       const a = await this.d.identity.get(prior.createdAccountId);
       if (a) return a;
@@ -139,11 +142,11 @@ export class AdminAccounts {
     await this.#reauth(reauthToken, actor);
     const key = idempotencyKey === undefined ? undefined : idempotencyKeyOf(idempotencyKey);
     const bodyHash = bodyHashOf({ role: body.role, reason });
-    const requestId = key ? requestIdOf('admin-role', accountId, key, bodyHash) : uuidv7(this.d.clock);
+    const requestId = key ? requestIdOf('admin-role', accountId, key, bodyHash, actor.accountId) : uuidv7(this.d.clock);
     const commanderChange = target.role === 'commander' || body.role === 'commander';
     // 같은 키·본문 재전송은 판(If-Match)이 이미 올라갔어도 처음 답을 그대로 준다(IR096-02).
     // 승인 업무는 성공 감사가 없으므로 REQUESTED에 남은 approvalId로도 알아본다(RV-17)
-    const prior = key ? await this.#prior(accountId, 'admin-role', key, bodyHash, commanderChange) : null;
+    const prior = key ? await this.#prior(accountId, 'admin-role', key, bodyHash, actor.accountId, commanderChange) : null;
     if (commanderChange && typeof prior?.approvalId === 'string') {
       const approval = await this.d.approvals.get(prior.approvalId, actor);
       return { kind: 'approval', approval };
@@ -180,8 +183,8 @@ export class AdminAccounts {
     const key = idempotencyKeyOf(idempotencyKey);
     const bodyHash = bodyHashOf({ reasonCode: body.reasonCode, reason });
     await this.#reauth(reauthToken, actor);
-    const requestId = requestIdOf('admin-reinvite', accountId, key, bodyHash);
-    if (await this.#prior(accountId, 'admin-reinvite', key, bodyHash)) return this.get(accountId);
+    const requestId = requestIdOf('admin-reinvite', accountId, key, bodyHash, actor.accountId);
+    if (await this.#prior(accountId, 'admin-reinvite', key, bodyHash, actor.accountId)) return this.get(accountId);
     const payload = { action: 'REINVITED', reasonCode: body.reasonCode, reason, idempotencyKey: key, bodyHash, operation: 'admin-reinvite' };
     await this.#audit('ADMIN_ACCOUNT_REINVITED', accountId, actor, { ...payload, requestId, status: 'REQUESTED' });
     try {
@@ -221,15 +224,19 @@ export class AdminAccounts {
     const key = idempotencyKeyOf(idempotencyKey);
     const bodyHash = bodyHashOf({ kind: body.kind, basis: body.basis });
     await this.#reauth(reauthToken, actor);
-    const requestId = requestIdOf('admin-designate', accountId, key, bodyHash);
-    const prior = await this.#prior(accountId, 'admin-designate', key, bodyHash);
-    if (prior) return { kind: body.kind, basis: String(prior.basis ?? body.basis), designatedBy: String(prior.actorAdminAccountId ?? actor.accountId), designatedAt: String(prior.designatedAt ?? new Date(this.d.clock.now()).toISOString()) };
+    const requestId = requestIdOf('admin-designate', accountId, key, bodyHash, actor.accountId);
+    const prior = await this.#prior(accountId, 'admin-designate', key, bodyHash, actor.accountId);
+    // 재전송은 처음 지정의 SUCCEEDED 기록 값을 그대로 준다(시각도 처음 값, identity §6 ②)
+    if (prior) return { kind: body.kind, basis: String(prior.basis ?? body.basis), designatedBy: String(prior.actorAdminAccountId ?? actor.accountId), designatedAt: String(prior.designatedAt) };
     const payload = { action: 'DESIGNATED', designationKind: body.kind, basis: body.basis, idempotencyKey: key, bodyHash, operation: 'admin-designate' };
     await this.#audit('ADMIN_ACCOUNT_DESIGNATED', accountId, actor, { ...payload, requestId, status: 'REQUESTED' });
     try {
       const d = await this.d.identity.designate({ requestId, actedBy: actor.accountId, adminAccountId: accountId, kind: body.kind, basis: body.basis });
-      await this.#audit('ADMIN_ACCOUNT_DESIGNATED', accountId, actor, { ...payload, designatedAt: d.designatedAt, requestId, status: 'SUCCEEDED' });
-      return d;
+      // 지정 시각 = 이 SUCCEEDED 감사 기록의 시각(권한 변경 내역의 changedAt). 시계를 한 번만 읽어 응답·감사에 같이 쓴다(RV-11b)
+      const atMs = this.d.clock.now();
+      const designatedAt = new Date(atMs).toISOString();
+      await this.#audit('ADMIN_ACCOUNT_DESIGNATED', accountId, actor, { ...payload, designatedAt, requestId, status: 'SUCCEEDED' }, atMs);
+      return { kind: d.kind, basis: d.basis, designatedBy: d.designatedBy, designatedAt };
     } catch (e) {
       await this.#audit('ADMIN_ACCOUNT_DESIGNATED', accountId, actor, { ...payload, requestId, status: 'FAILED', error: typeOf(e) });
       throw e;
@@ -304,20 +311,23 @@ export class AdminAccounts {
     }
   }
 
-  async #audit(recordType: string, recordId: string, actor: OpsActor, payload: Record<string, unknown>): Promise<void> {
-    await this.d.audit.append({ recordType, recordId, payload: { ...payload, actorAdminAccountId: actor.accountId, actorRole: actor.role }, nowMs: this.d.clock.now() });
+  async #audit(recordType: string, recordId: string, actor: OpsActor, payload: Record<string, unknown>, nowMs: number = this.d.clock.now()): Promise<void> {
+    await this.d.audit.append({ recordType, recordId, payload: { ...payload, actorAdminAccountId: actor.accountId, actorRole: actor.role }, nowMs });
   }
 
   /**
-   * 같은 키·작업으로 이미 성공한 기록(멱등). 본문 해시가 다르면 422 idempotency-key-reused다.
+   * 부른 계정이 같은 키·작업으로 이미 성공한 기록(멱등). 본문 해시가 다르면 422 idempotency-key-reused다.
    * includeRequestedApproval이면 승인 업무를 만든 REQUESTED 기록(approvalId가 있다)도 성공으로 본다(RV-17 commander 분기).
+   * 키의 범위는 부른 계정이다(guidelines §4 '범위', IR096-11): 기록의 주인(승인 기록이면 요청자, 아니면 그 기록을 남긴 계정)이
+   * 부른 계정과 다르면 그 기록을 건너뛰고 더 오래된 기록을 계속 본다(최신 기록이 남의 것이어도 자기 기록을 찾는다).
    */
-  async #prior(accountId: string, operation: string, idempotencyKey: string, bodyHash: string, includeRequestedApproval = false): Promise<Record<string, unknown> | null> {
+  async #prior(accountId: string, operation: string, idempotencyKey: string, bodyHash: string, callerId: string, includeRequestedApproval = false): Promise<Record<string, unknown> | null> {
     if (!this.d.reader?.entriesOfRecord) return null;
     const page = await this.d.reader.entriesOfRecord(accountId, { limit: 100 });
     for (const e of page.entries) {
       const p = e.record.payload as Record<string, unknown>;
       if (p.operation !== operation || p.idempotencyKey !== idempotencyKey) continue;
+      if ((p.requestedBy ?? p.actorAdminAccountId) !== callerId) continue;
       const done = p.status === 'SUCCEEDED';
       const approvalRequest = includeRequestedApproval && p.status === 'REQUESTED' && typeof p.approvalId === 'string';
       if (!done && !approvalRequest) continue;

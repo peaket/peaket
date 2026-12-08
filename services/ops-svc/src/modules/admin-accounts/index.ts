@@ -21,6 +21,7 @@ export {
   parseIfMatch,
   type AdminAccountDetail,
   type AdminAccountView,
+  type AdminDesignationResult,
   type AdminDesignationView,
   type AdminGroup,
   type AdminPermissionChangeView,

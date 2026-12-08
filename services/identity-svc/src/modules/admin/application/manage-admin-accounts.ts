@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock } from '@peaket/platform';
+import { splitDeviceLabel } from '../../session/index.js';
 import { ADMIN_MANAGEMENT_STORE, type AdminAccountRequestKind, type AdminManagementStore, type AdminManagementTx, type AdminRole, type AdminStatus, DESIGNATION_KINDS, type DesignationKind, type LockedAccount, type ManagedAccount, ROLES_OF_AUD } from '../domain/ports.js';
 
 export type AdminAccountResultName =
@@ -195,14 +196,18 @@ export class ManageAdminAccounts {
     return { accounts: page.map((a) => viewOf(a, now)), nextPageToken: more ? encodeToken(page[page.length - 1]!) : null, nextOffset: more ? (q.offset ?? 0) + limit : null };
   }
 
-  async get(id: string): Promise<{ account: AdminAccountView; sessions: { sessionId: string; createdAt: number; lastActiveAt: number }[] } | null> {
+  async get(id: string): Promise<{ account: AdminAccountView; sessions: { sessionId: string; browser: string; os: string; createdAt: number; lastActiveAt: number }[] } | null> {
     requireId(id, 'admin_account_id');
     const now = this.clock.now();
     const a = await this.store.getManaged(id);
     if (!a) return null;
     const sessions = a.status === 'REMOVED' ? [] : await this.store.liveSessions(id, now);
-    // 마지막 활동 = 유휴 만료 − 1시간(유휴 만료는 활동마다 1시간 뒤로 간다, POL-019). 브라우저·OS는 세션에 적지 않는다
-    return { account: viewOf(a, now), sessions: sessions.map((s) => ({ sessionId: s.id, createdAt: s.createdAt, lastActiveAt: Math.max(s.createdAt, s.idleExpiresAt - 60 * 60_000) })) };
+    // 마지막 활동 = 유휴 만료 − 1시간(유휴 만료는 활동마다 1시간 뒤로 간다, POL-019).
+    // 브라우저·운영체제는 세션을 열 때 남긴 화면용 기기 이름을 나눈 값이다(RV-11a). IP·User-Agent 원문은 싣지 않는다
+    return {
+      account: viewOf(a, now),
+      sessions: sessions.map((s) => ({ sessionId: s.id, ...splitDeviceLabel(s.deviceLabel), createdAt: s.createdAt, lastActiveAt: Math.max(s.createdAt, s.idleExpiresAt - 60 * 60_000) })),
+    };
   }
 
   async invite(i: { requestId: string; actedBy: string; email: string; role: AdminRole; displayName: string; promoterId?: string }): Promise<AdminAccountChange> {

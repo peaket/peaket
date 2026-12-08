@@ -45,11 +45,15 @@ export interface AdminAccountDetail extends AdminAccountView {
   sessions: AdminSessionSummary[];
 }
 
-export interface AdminDesignationView {
+export interface AdminDesignationView extends AdminDesignationResult {
+  designatedAt: string;
+}
+
+/** identity 지정 호출의 결과. 지정 시각은 ops 감사 기록이 정하므로(RV-11b) 여기에는 없다 */
+export interface AdminDesignationResult {
   kind: DesignationKind;
   basis: string;
   designatedBy: string;
-  designatedAt: string;
 }
 
 export interface AdminPermissionChangeView {
