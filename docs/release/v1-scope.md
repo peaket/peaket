@@ -132,7 +132,7 @@
 | F-09-2 | 기반·보안 | 마이그레이션 도구·Squawk·릴리스 플래그 | 일부 완료 | frozen-local | v1 제외(외부 계정): 마이그레이션 도구·릴리스 플래그는 배포 환경이 있어야 한다. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-09-3 | 기반·보안 | Redis/Aurora/MSK/Schema Registry/PgBouncer | 완료 | frozen-local | v1 제외(외부 계정): Aurora·MSK·Redis 관리형 설정. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-09-4 | 기반·보안 | TLS/KMS/MSK 역할·비밀 교체·CloudFront/WAF | 완료 | frozen-local | v1 제외(외부 계정): TLS·KMS·CloudFront·WAF 실제 연결. | - | - | - | 목표 등급 완료(ADR-0410). T4 미실행: 실제 MSK 재인증·WAF 판정·CloudFront/KMS/Secrets Manager apply·인증서 |
-| F-09-6 | 기반·보안 | gw-ops IP/VPN·재인증·관리 계정·DAST | 일부 완료 | frozen-local | v1 제외(외부 계정): gw-ops IP/VPN·DAST·관리 계정. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
+| F-09-6 | 기반·보안 | gw-ops IP/VPN·재인증·관리 계정·DAST | 완료 | frozen-local | v1 제외(외부 계정): gw-ops IP/VPN·DAST·관리 계정. | - | - | - | 목표 등급 완료(ADR-0410, R-973). T4 미실행: AWS WAF·보안 그룹·VPN 출구·CloudTrail 자원, 유료 DAST, 실기기. |
 | F-09-8 | 기반·보안 | kind 재가동·야간 실행 복구 | 일부 완료 | frozen-local | 동결(범위): 구간 5 인프라. 측정에 kind가 필요하면 클러스터 재가동 몫만. 2026-11-26 동결 로컬: 예약 셋·kind 재가동·장부 재확인, DAST·야간 성능 잔여. | - | - | - | 측정에 kind가 필요할 때 클러스터 재가동만 |
 | F-09-9 | 기반·보안 | 엣지 KVS·KMS 키·WS 게이트웨이 PoC | 일부 완료 | frozen-local | v1 제외(외부 계정): 실제 엣지 KVS·KMS 키는 클라우드 계정 뒤(T4, ADR-0234·0410). | - | - | - | 흉내 서버 시험·kind WS 확인·T3 설정(ADR-0410 결정 8) |
 | F-09-10 | 기반·보안 | KEDA/Karpenter/Argo Rollouts | 완료 | frozen-local | v1 제외(외부 계정): KEDA·Karpenter·Argo Rollouts 클러스터 설정. | - | - | - | 목표 등급 완료(ADR-0410). T4 미실행: 실제 클러스터 설치·노드 기동·ScaledObject/Rollout 동작 |
