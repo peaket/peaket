@@ -190,6 +190,19 @@ N-T32 '부하에서' 판정은 두 종류가 섞여 있다. 나눠서 맡긴다.
 - **조용한 통과 막기**: L1은 `beforeAll`이 실패하면 파일이 실패로 끝나고 0개 통과가 아니다. L1은 `test-int/**/*.int.test.ts`라 CI `ci-node` core 통합 단계가 돈다(TA-V15). L2 설정(`vitest.sim.config.mjs`, `passWithNoTests: false`)과 `tsconfig.json` `include`의 `test-sim`은 구현 몫이다(계획 §4·'실패 확인' 메모).
 - **기준 트리 실패 다시 보기**: `corepack pnpm --filter @peaket/core-svc exec vitest run test/notify-worker-round.test.ts`(이 폴더, 제품 코드는 기준 그대로, 2026-12-08 13:19): **6 실패**. ⑰-a·⑰-b·⑰-c·⑱은 `processRound is not a function`, ⑰-d는 상수 넷이 `undefined`, ⑱-b는 대조군 단언을 지난 뒤 '우리 쪽 한도 거절이 시도 수를 썼다(R2): expected 1 to be 0'이다. '실패 확인' 절의 수와 까닭이 맞다.
 
+#### 다시 보기(리뷰 반영 `9c7fb8043`)
+
+같은 리뷰 담당이 리뷰 반영 커밋 `9c7fb8043`의 `services` 바뀐 부분만 다시 봤다(2026-12-08).
+
+**판정: 시험 고정(고정 커밋 `9c7fb8043`).** RV-01~RV-04 모두 닫힘. L1은 이번에도 돌리지 않고 읽기로 봤다. **L1은 구현 게이트(또는 CI `ci-node` core 통합 단계)에서 처음 돌고, L2는 측정 갈래가 돈다.**
+
+| RV | 판정 | 근거 |
+| --- | --- | --- |
+| RV-01 | 닫힘 | ⑯이 창에서 429를 받은 주소를 둘로 나눈다. 영구 거절 주소(`index % 500 === 0`)가 아닌 주소는 `SENT`를 요구하고, 그런 주소가 하나 이상인지도 본다. 영구 거절 주소는 `DEAD`이고 `SENT`가 아닌지를 따로 단언한다. 이제 임대 차례와 상관없이 맞는 구현이면 통과한다 |
+| RV-02 | 닫힘 | `runVirtual`은 작업과 열린 CS 건이 다 빈 뒤 빈 바퀴를 한 번 더 돌리고 멈춘다. ⑰은 마지막 바퀴가 비운 시각보다 뒤인지, 그 바퀴에 남은 작업이 0인지 본 다음 게이지 `[0]`을 본다. 그래서 값을 언제 매기는지는 구현이 정하고, 집은 것이 없을 때 값을 두지 않는 지금 결함(`if (bookingDue > 0)`)은 그대로 잡힌다. `runReal`은 비운 뒤 운영 바퀴 간격 + 확인 주기만큼 한 번 기다린다. 실제 시계 측정 파일이라 허용된다 |
+| RV-03 | 닫힘 | L0에 새 시험 ⑰-e가 생겼다. `setInterval`·`clearInterval`만 가짜로 바꾸고 `afterEach(vi.useRealTimers)`로 되돌린다. `start()`를 인자 없이 부르면 정본 간격 1ms 전까지는 집기 0이고, 한 틱 뒤에는 50·50·20을 집어 120개를 모두 보내며, `stop()` 뒤에는 간격이 세 번 지나도 더 집지 않는다. 기다림은 조건 확인(`expect.poll`, 상한 3초)이고 고정 대기가 아니다. 기준 트리 실패를 다시 돌려 봤다: `corepack pnpm --filter @peaket/core-svc exec vitest run test/notify-worker-round.test.ts` **7 실패**. ⑰-e는 `expected [ { limit: 20, got: 20 } ] to deeply equal [ { limit: 50, got: 50 }, …(2) ]`로 실패한다(지금 `start()`가 틱마다 `processDue` 20개를 부른다). 나머지 여섯은 앞과 같은 까닭이다. 참고(지적 아님): 이 시험은 바퀴 타이머가 `setInterval`이라고 가정한다. 지금 `start()`도 `setInterval`이므로 구현이 타이머 방식을 그대로 두면 된다. 재귀 `setTimeout`으로 바꾸려면 먼저 시험 이의로 올린다 |
+| RV-04 | 닫힘 | L2의 파드별 우리 쪽 한도를 쿼터 ÷ 파드 수(`Math.floor(56 / 2) = 28`)로 두고, 까닭과 [시험 무대 가정]을 주석과 `scenarioArgs`에 적었다. 파드 둘을 합해 초당 56통이라 계정 버킷(1초 몫 56)과 맞는다. 도착(이메일 초당 28통)보다 크므로 평상시 처리량이 막히지 않는다 |
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -198,6 +211,7 @@ N-T32 '부하에서' 판정은 두 종류가 섞여 있다. 나눠서 맡긴다.
 | test | claude-lanecs-f069l-test | claude-opus-5-5 | 2026-12-08T11:30:00+09:00 | 2026-12-08T12:45:00+09:00 |
 | review | claude-lanecs-f069l-test-review | claude-opus-5-5 | 2026-12-08T13:00:00+09:00 | 2026-12-08T13:30:00+09:00 |
 | test | claude-lanecs-f069l-test (review-fix RV-01~04) | claude-opus-5-5 | 2026-12-08T13:15:00+09:00 | 2026-12-08T13:35:00+09:00 |
+| review | claude-lanecs-f069l-test-review (다시 보기, 시험 고정) | claude-opus-5-5 | 2026-12-08T13:36:00+09:00 | 2026-12-08T13:45:00+09:00 |
 
 ## 열린 질문·막는 것
 
