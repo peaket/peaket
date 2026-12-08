@@ -256,10 +256,14 @@ describe('OPS-250-C ⑥ 생성 작업', () => {
     const sink = logSink();
     const w = await world({ logs: sink.stream });
     const now = T0 + DAY;
+    // 시험 리뷰 FR-4: 원문 글이 든 확인 대기 결정을 먼저 만든다(다른 회차 C가 계기). 그래야 '로그에 원문 없음'이 뜻을 갖는다
+    await w.seedTrigger(EVENT_C, 'R1');
+    const pending = await decide(w, { eventId: EVENT_C });
+    const at = now - 10 * MINUTE; // 판의 원천 시각(결정 시각 T0보다 늦다)
     w.source.addRun(EVENT_A, 'R1', 'DONE', now - 5 * MINUTE);
-    w.source.currents.set(EVENT_A, payloadOf(EVENT_A, 'R1'));
+    w.source.currents.set(EVENT_A, payloadOf(EVENT_A, 'R1', { generatedAtMs: at }));
     w.source.addRun(EVENT_B, 'R1', 'DONE', now - 4 * MINUTE);
-    w.source.currents.set(EVENT_B, payloadOf(EVENT_B, 'R1'));
+    w.source.currents.set(EVENT_B, payloadOf(EVENT_B, 'R1', { generatedAtMs: at }));
 
     w.source.down = true;
     // 원천 장애는 바퀴 안에서 삼키든 작업이 잡든 판을 만들지 않는다(던짐 여부는 정본이 정하지 않았다)
@@ -272,16 +276,30 @@ describe('OPS-250-C ⑥ 생성 작업', () => {
     w.source.failingCurrent.add(EVENT_A);
     await w.gen.runOnce(now + MINUTE);
     expect(w.store.puts.map((p) => p.eventId)).toEqual([EVENT_B]);
-    // 실패 로그는 회차 ID·단계를 싣고 결정 글 원문은 싣지 않는다
+    expect((w.store.puts[0]!.report.decisionChecks ?? []).map((c) => c.decisionId)).toEqual([pending]);
+    // 실패 로그는 회차 ID·단계를 싣는다
     const failLines = sink.lines.filter((l) => l.includes(EVENT_A));
     expect(failLines.length).toBeGreaterThanOrEqual(1);
     expect(failLines.some((l) => l.includes('R1'))).toBe(true);
-    for (const l of sink.lines) for (const s of [SECRET_SUMMARY, SECRET_DECISION, SECRET_REVERT]) expect(l).not.toContain(s);
 
-    // 다음 바퀴에 A를 다시 해서 만든다
+    // 결정을 읽어 확인 줄까지 만든 뒤 저장에서 실패한다(회차 D). 실패 로그에 결정 원문이 없어야 한다
+    w.source.addRun(EVENT_D, 'R1', 'DONE', now - 3 * MINUTE);
+    w.source.currents.set(EVENT_D, payloadOf(EVENT_D, 'R1', { generatedAtMs: at }));
+    w.store.failingPut.add(EVENT_D);
+    await w.gen.runOnce(now + 2 * MINUTE).catch(() => undefined);
+    expect(w.store.rejected.map((r) => r.eventId)).toContain(EVENT_D);
+    const rejected = w.store.rejected.find((r) => r.eventId === EVENT_D)!;
+    expect((rejected.report.decisionChecks ?? []).map((c) => c.decisionId)).toEqual([pending]);
+    const dLines = sink.lines.filter((l) => l.includes(EVENT_D));
+    expect(dLines.length).toBeGreaterThanOrEqual(1);
+    expect(dLines.some((l) => l.includes('R1'))).toBe(true);
+    for (const l of sink.lines) for (const s of [SECRET_SUMMARY, SECRET_DECISION, SECRET_REVERT, 'ZQX1', 'ZQX2', 'ZQX3']) expect(l).not.toContain(s);
+
+    // 다음 바퀴에 A·D를 다시 해서 만든다
     w.source.failingCurrent.delete(EVENT_A);
-    await w.gen.runOnce(now + 2 * MINUTE);
-    expect(w.store.puts.map((p) => p.eventId).sort()).toEqual([EVENT_A, EVENT_B].sort());
+    w.store.failingPut.delete(EVENT_D);
+    await w.gen.runOnce(now + 3 * MINUTE);
+    expect(w.store.puts.map((p) => p.eventId).sort()).toEqual([EVENT_A, EVENT_B, EVENT_D].sort());
   });
 
   test('OPS-250-C ⑥ 두 파드가 같은 순간 돌아도 판은 하나이고 본문이 같다', async () => {
@@ -325,7 +343,8 @@ describe('OPS-250-C ⑥ 생성 작업', () => {
     expect(w.source.sinceCalls).toHaveLength(2);
 
     // 1분(60,000ms) 주기: 59,999ms에는 아직, 60,000ms에 한 번
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    // 시험 리뷰 FR-5: 타이머 종류(setInterval·이어 거는 setTimeout)는 정본이 정하지 않았다. 주기와 겹침 막기만 본다
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
     const timed = new Job(w.gen, logger, { now: () => w.clock.now() });
     timed.start();
     await vi.advanceTimersByTimeAsync(59_999);

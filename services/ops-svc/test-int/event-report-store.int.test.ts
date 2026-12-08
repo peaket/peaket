@@ -26,6 +26,8 @@ const BUCKET = 'peaket-analytics-reports-it';
 const READER_PASSWORD = 'It-Ops-Reader-1';
 const E = '0194f041-0000-7000-8000-0000000010e1';
 const OTHER = '0194f041-0000-7000-8000-0000000010e2';
+/** 같은 단계에 DONE(이른)·FAILED(늦은) 두 줄이 있는 회차(시험 리뷰 FR-2) */
+const FLIP = '0194f041-0000-7000-8000-0000000010e3';
 const HOUR = 3_600_000;
 
 const docker = (args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000 }).trim();
@@ -84,7 +86,8 @@ async function setCurrent(eventId: string, stage: string, generatedMs: number): 
   const final = stage === 'R0' ? 0 : 1;
   await ch!.exec(
     `INSERT INTO gold.mtr_event_report VALUES ('${eventId}', '${stage}', '${at(generatedMs)}',
-      [('sold_seats', '', 2400, 2400, 3000, 2400, 2300, 2100, 2500, ${final}), ('first_hold_success_rate', '', 0.95, 950, 1000, 1000, NULL, NULL, NULL, ${final})],
+      [('sold_seats', '', 2400, 2400, 3000, 2400, 2300, 2100, 2500, ${final}), ('first_hold_success_rate', '', 0.95, 950, 1000, 1000, NULL, NULL, NULL, ${final}),
+       ('first_hold_success_rate', 'grade=VIP', 0.5, 50, 100, 100, NULL, NULL, NULL, ${final})],
       [('sold_out_minutes', 'TRIGGERED', '', NULL), ('admission_to_purchase_rate', 'DEFERRED', 'QUALITY_FAILED', NULL), ('first_hold_success_rate', 'NOT_TRIGGERED', '', NULL)],
       1, [], 2)`,
   );
@@ -172,7 +175,12 @@ describe('OPS-250-C ⑩ 실제 ClickHouse·흉내 S3 리포트', () => {
     // R1 마감: 지금 판이 R1로 넘어간다
     await runLog(E, 'R1', 'STAGE', 'DONE', NOW - HOUR);
     await setCurrent(E, 'R1', NOW - HOUR - 120_000);
+    // FR-2: 가장 최근 줄이 FAILED면 앞선 DONE이 있어도 만들지 않는다(analytics §8.2 '그 줄이 DONE이며', 실제 원천의 (회차, 단계)별 가장 최근 한 줄)
+    await runLog(FLIP, 'R1', 'STAGE', 'DONE', NOW - 2 * HOUR);
+    await runLog(FLIP, 'R1', 'STAGE', 'FAILED', NOW - HOUR + 30_000);
+    await setCurrent(FLIP, 'R1', NOW - 2 * HOUR - 60_000);
     await gen!.runOnce(NOW);
+    expect((await keys()).filter((k) => k.startsWith(`reports/${FLIP}/`))).toEqual([]);
     expect(await keys()).toEqual([`reports/${E}/R0.json`, `reports/${E}/R0.md`, `reports/${E}/R1.json`, `reports/${E}/R1.md`]);
 
     const list = await api('');
@@ -206,7 +214,9 @@ describe('OPS-250-C ⑩ 실제 ClickHouse·흉내 S3 리포트', () => {
       ],
       quality: { coverageOk: true },
     });
+    // FR-1: 차원이 있는 줄(grade=VIP)은 옮기지 않는다(analytics §10.3 'observed는 차원이 빈 같은 이름 지표의 값', F-04-21 계획 §4.2). 위 R1 toEqual도 dim 빈 두 줄만 본다
     const r0 = JSON.parse((await api('/R0')).payload);
+    expect(r0.metrics).toHaveLength(2);
     expect(r0.metrics.every((m: { final: boolean }) => m.final === false)).toBe(true);
     const md = await api('/R1', { accept: 'text/markdown' });
     expect(md.statusCode).toBe(200);

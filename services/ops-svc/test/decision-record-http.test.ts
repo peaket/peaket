@@ -238,6 +238,13 @@ describe('OPS-250-C ③ 결정 고치기', () => {
     expect(withdrawn.headers.etag).toBe('"2"');
     // 상태 enum 밖은 400(요청 스키마)
     expect((await w.patch(id2, { status: 'CHECKED' }, '"2"')).status).toBe(400);
+
+    // 시험 리뷰 FR-6: 없는 결정 고치기는 404 not-found다(412가 아니다, 계획 §3.2·§3.3 'null이면 다시 읽어 가른다')
+    for (const missing of ['0194f041-0000-7000-8000-0000000000ee', 'not-a-uuid']) {
+      const r = await w.patch(missing, { checkResult: 'MET' }, '"1"');
+      expect(r.status, `${missing} ${r.raw}`).toBe(404);
+      expect(typeOf(r)).toMatch(/\/not-found$/);
+    }
   });
 });
 

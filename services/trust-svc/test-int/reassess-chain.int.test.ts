@@ -7,8 +7,9 @@
 // (queue-svc 원본이 @peaket/shuffle을 쓰는데 trust-svc 의존이 아니라 dist가 있어야 한다. CI ci-node는 같은 잡에서 queue-svc^...를 먼저 빌드한다)
 //
 // 의존 선언 밖 상대 경로 가져오기(CLAUDE.md '큰 그림'): trust-reassess 원본(작업자·발행기·ClickHouse·이전기, 시험 ClickHouse 도우미)과
-// queue-svc 원본(IsolateWaiting·RedisWaitingIsolation·isolateWaitingHandlers·대기 키)을 그대로 띄운다. 가짜는 없다
-// (그림자·적용 모드 전환만 시험이 정한다. 실제 모드 설정 원천은 F-04-21-consume의 reassess-mode 시험이 본다).
+// queue-svc 원본(IsolateWaiting·RedisWaitingIsolation·isolateWaitingHandlers·대기 키)을 그대로 띄우고, trust-svc는 운영과 같은
+// GrpcWaitingIsolation으로 그 서버를 부른다. 가짜는 없다(그림자·적용 모드 전환만 시험이 정한다. 실제 모드 설정 원천은
+// F-04-21-consume의 reassess-mode 시험이 본다).
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +32,7 @@ import { IsolateWaiting } from '../../queue-svc/src/modules/reassess/application
 import { RedisWaitingIsolation } from '../../queue-svc/src/modules/reassess/adapters/redis-waiting-isolation.js';
 import { isolateWaitingHandlers } from '../../queue-svc/src/modules/reassess/inbound/isolate-waiting.grpc.js';
 import { AvroTelemetryRecorder } from '../src/modules/scoring/adapters/avro-telemetry-recorder.js';
+import { GrpcWaitingIsolation } from '../src/modules/scoring/adapters/grpc-waiting-isolation.js';
 import { PromReassessSignals } from '../src/modules/scoring/adapters/prom-reassess-signals.js';
 import { RedisCandidateDedupe } from '../src/modules/scoring/adapters/redis-candidate-dedupe.js';
 import { ConsumeTrustCandidate } from '../src/modules/scoring/application/consume-trust-candidate.js';
@@ -62,7 +64,7 @@ let redis: HotRedis;
 let producer: KafkaProducer;
 let collector: TopicCollector;
 let queueServer: { port: number; close(): Promise<void> };
-let queueClient: grpc.Client;
+let isolation: GrpcWaitingIsolation | undefined;
 let worker: { started: Promise<void>; stop(): Promise<void> } | undefined;
 let consumer: { started: Promise<void>; stop(): Promise<void> } | undefined;
 let mode: ReassessMode = 'SHADOW';
@@ -171,26 +173,9 @@ beforeAll(async () => {
     port: 0,
     services: [{ definition: pkg.QueueService.service, handlers: isolateWaitingHandlers(isolate, () => undefined) as never }],
   });
-  // type-escape: 클라이언트 생성자는 서비스 정의에서 오고 타입이 느슨하다(reassess-candidate.int.test.ts와 같은 꼴)
-  queueClient = new (pkg.QueueService as unknown as new (address: string, credentials: grpc.ChannelCredentials) => grpc.Client)(`127.0.0.1:${queueServer.port}`, grpc.credentials.createInsecure());
-  type IsolateCall = (r: object, md: grpc.Metadata, o: grpc.CallOptions, cb: (e: grpc.ServiceError | null, v?: { result?: string }) => void) => void;
-  const call = (queueClient as unknown as { IsolateWaiting: IsolateCall }).IsolateWaiting.bind(queueClient);
-  const RESULT: Record<string, 'ISOLATED' | 'NOT_WAITING' | 'ALREADY_ISOLATED' | 'CAP_REACHED'> = {
-    ISOLATE_RESULT_ISOLATED: 'ISOLATED',
-    ISOLATE_RESULT_NOT_WAITING: 'NOT_WAITING',
-    ISOLATE_RESULT_ALREADY_ISOLATED: 'ALREADY_ISOLATED',
-    ISOLATE_RESULT_CAP_REACHED: 'CAP_REACHED',
-  };
-  const isolation = {
-    async isolate(i: { eventId: string; pid: string; eventKey: string; pattern: string }) {
-      const raw = await new Promise<string>((res, rej) =>
-        call({ event_id: i.eventId, pid: i.pid, event_key: i.eventKey, pattern: `REASSESS_PATTERN_${i.pattern}` }, new grpc.Metadata(), { deadline: Date.now() + 5_000 }, (e, v) => (e ? rej(e) : res(v?.result ?? ''))),
-      );
-      const out = RESULT[raw];
-      if (!out) throw new Error(`모르는 IsolateWaiting 결과 ${raw}`);
-      return out;
-    },
-  };
+  // trust-svc → queue-svc 구간은 운영 조립(main.ts)과 같은 실제 gRPC 어댑터다(시험 리뷰 FR-3)
+  const queueIsolation = new GrpcWaitingIsolation(`127.0.0.1:${queueServer.port}`);
+  isolation = queueIsolation;
 
   // trust-svc: 진짜 후보 소비(중복 기억 Valkey, 판정 Kafka, 지표 Prometheus)
   const verdictProducer = createKafkaProducer({ kind: 'default', brokers: kafka.brokers, clientId: 'it-chain-verdicts' });
@@ -208,7 +193,7 @@ beforeAll(async () => {
   const handler = new ConsumeTrustCandidate({
     mode: { mode: () => mode },
     dedupe: new RedisCandidateDedupe(redis),
-    isolation,
+    isolation: queueIsolation,
     verdicts: { record: (v: Parameters<AvroTelemetryRecorder['reassess']>[0]) => telemetry.reassess(v) },
     signals,
     clock: systemClock,
@@ -253,7 +238,7 @@ afterAll(async () => {
   try {
     await worker?.stop().catch(() => undefined);
     await consumer?.stop().catch(() => undefined);
-    queueClient?.close();
+    isolation?.close();
     await queueServer?.close().catch(() => undefined);
     await producer?.disconnect().catch(() => undefined);
     await collector?.close().catch(() => undefined);

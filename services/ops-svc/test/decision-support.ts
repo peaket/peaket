@@ -49,6 +49,9 @@ export class SwitchableReportStore implements ReportStore {
   puts: StoredReport[] = [];
   /** 버킷에서 객체를 잃은 판('회차/단계'). get이 없음으로 답하고 put하면 다시 보인다 */
   readonly lost = new Set<string>();
+  /** 이 회차들의 put은 던진다(만든 판은 rejected에 남겨 시험이 '결정을 읽은 뒤 실패'였는지 본다) */
+  readonly failingPut = new Set<string>();
+  readonly rejected: StoredReport[] = [];
   async get(eventId: string, stage: ReportStage): Promise<StoredReport | null> {
     if (this.down) throw new Error('report bucket down');
     if (this.lost.has(`${eventId}/${stage}`)) return null;
@@ -56,6 +59,10 @@ export class SwitchableReportStore implements ReportStore {
   }
   async put(report: StoredReport): Promise<void> {
     if (this.down) throw new Error('report bucket down');
+    if (this.failingPut.has(report.eventId)) {
+      this.rejected.push(report);
+      throw new Error('report bucket put failed');
+    }
     this.puts.push(report);
     this.lost.delete(`${report.eventId}/${report.stage}`);
     await this.inner.put(report);

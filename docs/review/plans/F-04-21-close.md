@@ -247,6 +247,8 @@ GRANT SELECT, INSERT, UPDATE ON decision_record TO ops_app;  -- DELETE 없음
 - **경보 시험 자체 점검(Docker 잠금 안, promtool)**: 일회용 임시 저장소에 정본 식대로 쓴 후보 규칙을 두고 `node tools/ci/prom-rules.mjs test --root <임시>` → 묶음 2개 통과. 틀린 규칙 둘(모드 조건 뺌 → `⑧ ②` 실패, 창 5분 → `⑧ ①` 실패)을 잡는 것도 봤다. 후보 규칙은 커밋하지 않았다(구현 몫).
 - **Docker 통합**(잠금 `lane-obs-F-04-21-close` 14:33~14:38, 첫 자리 `docker`, 흔들림 없음): `pnpm --filter @peaket/ops-svc test:integration test-int/event-report-store.int.test.ts test-int/decision-record.int.test.ts` → **2파일, 3 실패·2 건너뜀(모두 이 묶음 시험)**. `⑩`은 준비 단계(실제 ClickHouse·moto를 띄운 뒤)에서 `reportsFromEnv` 공개 심볼이 없어 단언 실패라 두 시험이 돌지 못했다. `⑪` 셋은 `decision_record` 표가 없고(`id` 칸 없음) 결정 경로가 404라 실패. `pnpm --filter @peaket/trust-svc test:integration test-int/reassess-chain.int.test.ts` → **1/1 통과**: `⑨`는 이미 있는 세 부품(trust-reassess·trust-svc 소비·queue 격리)을 잇는 시험이라 기준 트리에서 통과가 맞다. 대신 시험이 결함을 잡는지 일회용으로 발급 수를 600(상한 3)으로 바꿔 돌려 '격리 2건' 단언이 3건으로 실패함을 봤고 되돌렸다.
 
+- **시험 리뷰 FR-1~FR-6 반영 뒤 재실행**(기준 트리 + 시험 리뷰 `ca20b85f8` + 이 커밋): 단위 4파일 다시 **24시험 모두 실패**, 까닭이 위와 같다(FR-6의 없는 결정 PATCH 404는 ③ 안에서 앞선 201 단언에, FR-4·FR-5는 ⑥ 안에서 `GenerateEventReports` 부재에 먼저 막힌다). Docker(잠금 14:52~14:53, 첫 자리, 흔들림 없음): `⑩`은 dim 줄(FR-1)·DONE 뒤 FAILED 회차(FR-2)를 더한 뒤에도 준비 단계에서 `reportsFromEnv` 부재로 2개 건너뜀. `⑨`는 trust-svc 쪽을 실제 `GrpcWaitingIsolation`으로 바꾼 뒤(FR-3) **1/1 통과**: 이미 있는 부품을 잇는 시험이라 지금 트리에서 통과가 맞다(앞의 결함 주입 확인은 유효).
+
 ### 계획과 다르게 한 것·시험이 정한 모양
 
 1. `OPS-250-C ⑤`(상태 전이 표·판·감사 원문 없음)는 계획 §5의 `decision-record-domain.test.ts` 대신 `decision-record-http.test.ts`에 두고 바깥 경계(HTTP + 진짜 `MemoryAuditChain`)에서 본다. 계획이 도메인 함수 이름을 정하지 않아, 이름을 지어내 구현을 묶지 않으려 했다. 감사 줄은 `recordId = decisionId`로 찾고 작성·고치기의 기록 종류가 둘이라고 본다.
@@ -290,3 +292,4 @@ GRANT SELECT, INSERT, UPDATE ON decision_record TO ops_app;  -- DELETE 없음
 | plan | claude-obs-f0421close-plan | claude-opus-5-5 | 2026-12-08T09:05+09:00 | 2026-12-08T09:34+09:00 |
 | test | claude-obs-f0421close-test | claude-opus-5-5 | 2026-12-08T13:55+09:00 | 2026-12-08T14:40+09:00 |
 | review | claude-obs-f0421close-review | claude-opus-5-5 | 2026-12-08T14:42+09:00 | 2026-12-08T14:49+09:00 |
+| test | claude-obs-f0421close-test | claude-opus-5-5 | 2026-12-08T14:45+09:00 | 2026-12-08T14:56+09:00 |
