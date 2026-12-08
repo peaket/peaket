@@ -17,7 +17,7 @@ const RELAY = `${DB}_outbox_relay`;
 const MAINTENANCE = `${DB}_maintenance`;
 /** 정비 역할이 ANALYZE할 파티션 부모 표(docs/data.md §2 '파티션 표 규칙'의 대상 표 가운데 이 DB의 것: Outbox) */
 const MAINTAIN_TABLES = ['outbox'];
-/** 정비 역할이 보존 기한이 지난 행을 나눠 지울 표: refresh_token_hash·session_create_key·verification_attempt(docs/BUILD_ORDER.md BAS-060 PRF-030·PRF-040이 넘긴 것) */
+/** 정비 역할이 지난 행을 지울 표(보존 나눠 지우기·정비 시간 정리): refresh_token_hash·session_create_key·verification_attempt(docs/BUILD_ORDER.md BAS-060 PRF-030·PRF-040이 넘긴 것). 통계 스냅샷 stat_snapshot은 정본이 권한 종류를 정하지 않아 넣지 않는다(계획 '실패 확인') */
 const RETENTION_TABLES: string[] = ['refresh_token_hash', 'session_create_key', 'verification_attempt'];
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
@@ -132,24 +132,16 @@ describe('identity-svc 마이그레이션 직후 훅과 역할 SQL(F-09-2-t2)', 
     const extensions = await withClient(url, async (c) => (await c.query<{ extname: string }>("select extname from pg_extension where extname = 'pgstattuple'")).rows.map((r) => r.extname));
     expect(extensions).toEqual(['pgstattuple']);
     const checks: Record<string, string> = {
-      'relay outbox SELECT': `has_table_privilege('${RELAY}', 'outbox', 'SELECT')`,
-      'relay outbox.sent_at UPDATE': `has_column_privilege('${RELAY}', 'outbox', 'sent_at', 'UPDATE')`,
-      // 없어야 할 권한: 넣기·지우기·비우기·다른 칸 고치기
-      'relay outbox INSERT': `has_table_privilege('${RELAY}', 'outbox', 'INSERT')`,
-      'relay outbox DELETE': `has_table_privilege('${RELAY}', 'outbox', 'DELETE')`,
-      'relay outbox TRUNCATE': `has_table_privilege('${RELAY}', 'outbox', 'TRUNCATE')`,
-      'relay outbox.payload UPDATE': `has_column_privilege('${RELAY}', 'outbox', 'payload', 'UPDATE')`,
       'maintenance pgstattuple EXECUTE': `has_function_privilege('${MAINTENANCE}', 'pgstattuple(regclass)', 'EXECUTE')`,
     };
     const want: Record<string, boolean> = {
-      'relay outbox SELECT': true,
-      'relay outbox.sent_at UPDATE': true,
-      'relay outbox INSERT': false,
-      'relay outbox DELETE': false,
-      'relay outbox TRUNCATE': false,
-      'relay outbox.payload UPDATE': false,
       'maintenance pgstattuple EXECUTE': true,
     };
+    // 릴레이는 Outbox 읽기와 sent_at 고치기'만' 한다: Outbox 표 단위는 SELECT 밖의 권한이 모두 없다
+    for (const p of ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN']) {
+      checks[`relay outbox ${p}`] = `has_table_privilege('${RELAY}', 'outbox', '${p}')`;
+      want[`relay outbox ${p}`] = p === 'SELECT';
+    }
     for (const t of MAINTAIN_TABLES) {
       checks[`maintenance ${t} MAINTAIN`] = `has_table_privilege('${MAINTENANCE}', '${t}', 'MAINTAIN')`;
       want[`maintenance ${t} MAINTAIN`] = true;
@@ -159,7 +151,57 @@ describe('identity-svc 마이그레이션 직후 훅과 역할 SQL(F-09-2-t2)', 
       want[`maintenance ${t} DELETE`] = true;
     }
     expect(await privileges(url, checks)).toEqual(want);
+    // Outbox의 칸마다 고치기 권한을 본다: sent_at 밖의 칸은 고칠 수 없다(칸 목록은 정본 docs/data.md §4의 7 '칸'이 다 있는지 먼저 본다)
+    const columns = await withClient(url, async (c) =>
+      (
+        await c.query<{ attname: string; can_update: boolean }>(
+          "select a.attname, has_column_privilege($1, 'outbox'::regclass, a.attnum, 'UPDATE') as can_update from pg_attribute a where a.attrelid = 'outbox'::regclass and a.attnum > 0 and not a.attisdropped order by a.attname",
+          [RELAY],
+        )
+      ).rows,
+    );
+    expect(columns.map((c) => c.attname)).toEqual(expect.arrayContaining(['id', 'seq', 'topic', 'msg_key', 'payload', 'headers', 'sent_at']));
+    expect(columns.filter((c) => c.can_update).map((c) => c.attname)).toEqual(['sent_at']);
+    // 같은 DB의 Outbox(와 그 파티션) 밖 표·보기는 읽지도 쓰지도 못한다(PUBLIC과 구성원 관계까지 has_table_privilege가 친다)
+    const others = await withClient(url, async (c) =>
+      (
+        await c.query<{ relname: string; granted: string[] }>(
+          "select c.relname, array(select p from unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p where has_table_privilege($1, c.oid, p)) as granted from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm', 'f') and c.relname <> 'outbox' and not exists (select 1 from pg_inherits i where i.inhrelid = c.oid and i.inhparent = 'outbox'::regclass) order by c.relname",
+          [RELAY],
+        )
+      ).rows,
+    );
+    // 0개를 돌고 통과하지 않게: 실행기 기록 표는 늘 있다
+    expect(others.map((o) => o.relname)).toContain('peaket_migration');
+    expect(others.filter((o) => o.granted.length > 0).map((o) => `${o.relname}: ${o.granted.join(',')}`)).toEqual([]);
   });
+
+  test('D-T44 ⑤ 정비 역할 주소가 닿아도(로컬·kind처럼 다른 슈퍼유저 주소) 마이그레이션 직후 훅은 그 주소로 붙지 않고 DDL 역할 연결에서 돌아 새 파티션의 주인이 DDL 역할이다', async () => {
+    const target = await freshDatabase('hooks_reachable_maintenance');
+    // DDL 사용자와 다른 슈퍼유저 로그인 역할을 만들고 그 주소를 정비 주소로 둔다(암호는 실행 중에 만든다)
+    const otherRole = 'hooks_other_superuser';
+    const otherPassword = randomUUID();
+    await admin.query(`create role "${otherRole}" login superuser password '${otherPassword}'`);
+    const maintenanceUrl = new URL(target);
+    maintenanceUrl.username = otherRole;
+    maintenanceUrl.password = otherPassword;
+    vi.stubEnv('PEAKET_MAINTENANCE_DATABASE_URL', maintenanceUrl.toString());
+    let applied: string[];
+    const from = Date.now();
+    try {
+      applied = (await migrateIdentity(target)).applied;
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    const to = Date.now();
+    expect(applied).toEqual(firstApplied);
+    const outbox = await children(target, 'outbox');
+    const names = outbox.map((c) => c.name);
+    expect(names).toEqual(expectedAround(names, from, to, outboxExpected));
+    // 정비 주소로 붙었다면 주인이 hooks_other_superuser가 된다
+    const ddlRole = decodeURIComponent(new URL(target).username);
+    expect(outbox.map((c) => `${c.name}: ${c.owner}`)).toEqual(names.map((n) => `${n}: ${ddlRole}`));
+  }, 300_000);
 
   test('D-T44 ⑤ 정비 역할 주소가 닿지 않아도 마이그레이션 직후 훅은 DDL 역할 연결에서 돌아 마이그레이션이 끝나고 새 파티션의 주인이 DDL 역할이다', async () => {
     const target = await freshDatabase('hooks_unreachable_maintenance');
