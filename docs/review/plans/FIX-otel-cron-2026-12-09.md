@@ -177,7 +177,34 @@ node tools/ci/roles-check.mjs --base origin/develop --head HEAD
 
 ### 시험 리뷰
 
-**시험 리뷰 담당이 채운다.** 볼 것: (1) 새 시험이 기준 트리에서 ②③만 실패하고 ①④가 통과하는가, (2) ①이 5개를 찾는지(0개 통과가 아닌지), (3) ②③이 다섯 컨테이너 전체를 도는가, (4) 값 `ops-svc`의 근거가 이미지 이름·`deploy/workloads/ops-svc/values.yaml` 6행과 맞는가, (5) ④가 중복·`valueFrom`을 잡는가, (6) 시험이 `deploy/jobs` 밖을 읽거나 문자열 정규식으로 거짓 통과하지 않는가, (7) `freeze-*`·`research-export-purge`를 대상에 넣지 않았는가. 지적이 없으면 "판정: 시험 고정"과 고정 기준 커밋을 적는다. 지적이 있으면 시험 담당이 고치고(`Fix-By: test`) 고친 곳만 다시 본다.
+- **받은 것**: 계획 파일 전체, 시험 커밋 `d54e8e3f7`의 `git diff 6160e1bc7..d54e8e3f7`(새 시험 `deploy/workloads/test/jobs-otel-service-name.test.mjs`와 계획의 `## 실패 확인`·담당 표), 새 시험 파일 전체, 정본 `packages/platform/src/telemetry-register.ts` 7~8행·`deploy/charts/peaket-service/templates/_helpers.tpl` 125~131행·`deploy/workloads/ops-svc/values.yaml` 6행·`deploy/jobs/README.md`, CI 글롭 `.github/workflows/tools-check.yml` 87행, 시험 지침 `.claude/skills/peaket-test-antipatterns/SKILL.md`의 TA-C01~C10·TA-V01~V15. 시험 담당의 설명은 받지 않고 바뀐 파일과 실행으로 확인했다.
+- **돌린 명령과 결과**(작업 폴더 `D:/ticketpass/.claude/worktrees/fix-otel-cron-2026-12-09`, 2026-12-09 07:46~07:58 KST, Windows·Node v24.18.0):
+  - `node --test deploy/workloads/test/jobs-otel-service-name.test.mjs` → **4개 중 2 통과·2 실패**. ①④가 통과하고 ②③이 실패했으며, ②는 빠진 다섯 쌍(`access-log-purge`·`access-review-sweep`·`assign`·`cloudtrail-audit-scan`·`waf-log-scan`)을, ③은 같은 다섯 쌍의 값이 `undefined`임을 보고했다. 계획 `## 실패 확인`과 같다.
+  - `node --test "deploy/workloads/test/*.test.mjs"` → **43개 중 41 통과·2 실패**. 실패는 새 시험 ②③뿐이고 기존 배포 정적 시험 39개는 모두 통과했다(회귀 없음). 계획의 43·41·2와 같다.
+  - 추적 파일을 고치지 않고 `.tmp-review` **사본**에서 변이를 확인한 뒤 지웠다(`git status` 깨끗). 계획한 다섯 줄을 넣은 사본은 4개 모두 통과했고, 한 컨테이너만 비운 사본은 ②③이, 값 `ops` 사본은 ③이, `valueFrom.secretKeyRef` 사본은 ③④가, 같은 env를 두 번 넣은 사본은 ④가 잡았다. 이미지를 `.../ops-svc@sha256:…`로 바꾼 사본도 4개 모두 통과했다(태그·다이제스트 모두 저장소 마디를 읽는다). YAML 0개·구문 오류·잡 두 개 삭제 사본은 4개 모두 실패해 0개 통과가 없었다.
+  - 테스트는 `import.meta.url` 기준 경로와 루트 `yaml` 의존성만 쓰고 Docker·Helm을 부르지 않아, CI 우분투에서도 같은 명령으로 돈다. 이번 실행에서 환경 때문에 실패한 시험은 없었다.
+- **지적 표**:
+
+  | 번호 | 심각도 | 파일:줄 | 내용 | 고칠 쪽 |
+  | --- | --- | --- | --- | --- |
+  | (없음) | - | - | 지적 0건(아래 '확인했으나 문제 없음' 참조) | - |
+
+  지적이 없어 RV 번호를 쓰지 않는다.
+
+**확인했으나 문제 없음**
+
+- **0개 통과를 막는다.** ①이 기대 다섯 쌍(`bot-review-assign`·`access-review`·`access-log-purge`·`security-log-scan` 둘)을 코드에 고정하고, ②③④가 쓰는 `requireScope()`가 개수 5를 다시 단언한다(74~82행). `deploy/jobs`가 비거나 파일·잡 이름이 바뀌면 ①이, 개수가 달라지면 ②③④도 빨개진다. 사본 확인에서 YAML 0개·잡 두 개 삭제 모두 4개가 실패했다.
+- **YAML 해석 오류를 삼키지 않는다.** 모든 문서의 `doc.errors`를 단언하고(50~53행), 문자열 정규식으로 env를 찾지 않는다. 구문 오류 사본에서 4개 모두 "YAML 해석 오류"로 실패했고, 기준 트리 실패는 파싱·경로 오류가 아니라 실제 결함(다섯 컨테이너 모두 env 없음)이었다.
+- **②③④가 다섯 컨테이너 전체를 돈다.** 제외 목록이 없고, ②③은 첫 실패에서 멈추지 않고 컨테이너마다 문제를 모아 마지막에 한 번에 단언한다(117~144행). ②가 존재를, ③이 값·`valueFrom`·이미지 이름을, ④가 중복·`valueFrom`·빈 값을 맡는다. ③과 ④는 서로 다른 각도라 한쪽이 다른 쪽을 가리지 않는다.
+- **이미지 이름 파싱이 태그·다이제스트를 견딘다.** `imageRepository()`가 `@` 앞을 자르고 `/`의 마지막 마디에서 `:` 앞을 읽는다(88~95행). `ghcr.io/peaket/ops-svc:0.1.0`과 `ghcr.io/peaket/ops-svc@sha256:…` 사본이 모두 통과했다. T4에서 다이제스트로 고정해도 ③이 깨지지 않는다.
+- **값 `ops-svc`의 근거가 맞다.** 다섯 이미지 이름이 `ops-svc`이고, `deploy/workloads/ops-svc/values.yaml` 6행이 `name: ops-svc`, `_helpers.tpl` 130~131행이 Deployment에 같은 이름을 넣는다. 시험은 값을 소스에서 가져오지 않고 글자로 고정했다.
+- **시험 이름·ID·단언이 맞는다.** 네 이름 모두 `FIX-OTEL-CRON ①~④`를 달고 이름이 말하는 것을 실제로 단언한다. `skip`·`.only`·`retry`·고정 대기·`as any`·`as unknown as`·Docker/Helm 의존이 없다. 파일 스코프 캐시(`cached`)는 읽기 전용 스캔 결과라 시험끼리 상태를 바꾸지 않는다.
+- **대상 밖 셋을 건드리지 않는다.** `freeze-calendar.yaml`·`freeze-guard.yaml`은 `command`에 선행 모듈이 없고 `research-export-purge.yaml`은 `psql`이라 스캔에 들어오지 않는다. ②③에 별도 제외 목록이 필요 없다.
+- **새 잡·새 모양은 ①이 먼저 알린다(의도된 동작).** 새 텔레메트리 잡이 생기면 ①이 실패해 기대 목록과 ②③의 대상을 함께 늘리게 한다(계획 §5.2 101행). 스캔은 계획대로 `deploy/jobs` 바로 아래 `*.yaml`만 읽고, 지금 그 자리에 평면 YAML 다섯 컨테이너가 모두 있다. `.yml`·하위 폴더로 새 잡을 넣는 날에는 시험 범위를 넓혀야 하는데, 현재 계획 범위 밖이라 결함으로 세지 않는다.
+- **CI에서 실제로 돈다.** `.github/workflows/tools-check.yml` 87행이 같은 글롭을 저장소 뿌리에서 돌리고, 루트 `yaml`은 설치 단계에서 들어온다. 새 파일은 그 글롭에 들며 건너뛰기 표시가 없다.
+- **`## 실패 확인`이 정직하다.** 계획 커밋 `6160e1bc7` 기준 트리에서 돌린 명령·4개 중 2 통과·2 실패·빠진 다섯 쌍을 적었고 내 실행과 같다. 시험 커밋은 `deploy/jobs`를 바꾸지 않았다(`git diff 6160e1bc7..d54e8e3f7 -- deploy/jobs`가 비었다). 계획 §5.3의 기대(①④ 통과, ②③ 실패)와도 같다.
+
+판정: 시험 고정 — 기준 커밋 `d54e8e3f7`
 
 ## 담당 표
 
@@ -185,6 +212,7 @@ node tools/ci/roles-check.mjs --base origin/develop --head HEAD
 | --- | --- | --- | --- | --- |
 | plan | ses_da83ffb7affe9rnWX9LzRBnCDD | deepseek-v4.1-flash | 2026-12-09T07:21+09:00 | 2026-12-09T07:40+09:00 |
 | test | ses_da83099eaffeUjmrL6ZipZPgov | deepseek-v4.1-flash | 2026-12-09T07:40+09:00 | 2026-12-09T07:43+09:00 |
+| review | ses_da82607eaffe1BqLwD4sht3Z2k | deepseek-v4.1-flash | 2026-12-09T07:46+09:00 | 2026-12-09T07:58+09:00 |
 
 - 뒤 역할(test·review·impl)은 시작할 때 자기 줄을 더한다. 기록(`record`)은 표에 넣지 않는다. 시험·리뷰·구현은 서로 다른 세션이어야 하고, 리뷰 담당은 시험을 쓰지 않는다.
 
