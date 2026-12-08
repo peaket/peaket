@@ -125,7 +125,7 @@
     | FIX(계획 §2.2 고침) | 5/5 통과 | ㉘이 고침 뒤 통과함을 확인(시험이 고칠 동작을 바르게 가리킴) |
     | M1 `revoked_at is null` 뺌 | 4 실패 | ㉕(정렬 비교 단언: 폐기 키 표가 keyRegistered=true, 재발급 표 겹침), ㉖(작업 행 비교: H3의 24H 작업이 빠짐) |
     | M2 상태 목록에 FLAGGED 더함 | 3 실패 | ㉕(쪽 수 `[2,2,2,1]` 단언: FLAGGED 표가 생 gRPC 응답에 섞임) |
-    | M3~M10 | 미실행(측정 창) | 측정 갈래(`lane-measure-F-08-1`)에 자리를 내준 뒤 이어서 돌린다 |
+    | M3~M10 | 미실행(측정 창·잠금) | 09:16에 측정 갈래(`lane-measure-F-08-1`)에 자리를 내줬다. 09:25부터 다시 줄을 섰으나 09:43~ 측정 창(pause 파일, F-04-8·F-05-9) 뒤 줄이 길어 12:06까지(최대 120분) 잡지 못했다. 잡아야 할 시험은 계획 §3 표(M3·M4·M6 ㉕, M5 ㉕·㉖, M7·M10 ㉖, M8 ㉖·㉗, M9 ㉗). 넣고 빼기 도구로 넣기·되돌리기는 해 보았고 제품 코드 변경 0 |
   - 처음 쓴 시험 파일: `services/core-svc/test-int/notify-wallet-reminder.int.test.ts`에 ㉕·㉖·㉗·㉘ ①·㉘ ② 다섯 시험. 의존 dist 빌드(`pnpm exec turbo run build --filter=@peaket/core-svc^... --filter=@peaket/ticket-svc^...`) 끝. Docker 잠금은 다른 갈래(`lane-obs-F-01-11-s4`)가 잡고 있어 줄을 서 기다리다, 감독 지시로 측정 갈래(`lane-measure-F-04-8`, docker-all 약 40분, 07:48 잡음)에 자리를 내주고 줄에서 빠졌다. 그래서 통합 시험 실행·틀린 구현 표본(M1~M10)은 **미실행(측정 창)** 이다. 다음 담당(같은 시험 세션의 이어 받기 또는 시험 리뷰 전 감독)이 잠금을 잡고 `pnpm --filter @peaket/core-svc test:integration test-int/notify-wallet-reminder.int.test.ts`로 ㉘ 실패·㉕~㉗ 통과를 보고, 표본 M1~M10을 하나씩 넣었다 되돌리며 이 표를 채운다.
   - 표본 넣고 빼기 도구는 시험 담당 스크래치(커밋하지 않음)에 만들어 두었고, 넣기·되돌리기를 한 번씩 해 보아 제품 코드 변경 0(`git diff --stat` 빈 값)을 확인했다.
   - 그 밖: `pnpm --filter @peaket/core-svc typecheck`(tsc --noEmit, test-int와 가져온 ticket-svc 원본 포함) 통과, `pnpm lint` 통과(뿌리 ESLint는 시험 파일을 보지 않는다), `python -X utf8 tools/doc-check/check_all.py` 오류 0.
@@ -159,7 +159,7 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-lanecs-f061int-plan | claude-opus-5-5 | 2026-12-07T21:30+09:00 | 2026-12-07T22:20+09:00 |
-| test | claude-lanecs-f061int-test | claude-opus-5-5 | 2026-12-08T07:00+09:00 | 2026-12-08T09:20+09:00 |
+| test | claude-lanecs-f061int-test | claude-opus-5-5 | 2026-12-08T07:00+09:00 | 2026-12-08T12:10+09:00 |
 | review | | | | |
 | impl | | | | |
 
