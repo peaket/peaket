@@ -258,3 +258,66 @@ tests:
         exp_samples:
           - labels: 'ALERTS{alertname="notify_budget_exhausted",alertstate="firing",kind="hygiene",severity="sev2"}'
             value: 1
+
+  # ── F-06-9-queue: 알림 실패 CS 건 열기 대기열(정본 notify §11 'CS 건 열기가 밀리지 않는다', 계획 docs/review/plans/F-06-9-queue.md §2.3) ──
+  # 경보 이름은 정본에 없어 'notify_cs_case_'로 시작하는 것만 고르고, 이름을 뺀 라벨(alertstate·kind·severity)을 정확히 맞춘다.
+  # 원천 지표에 namespace·pod를 달아 규칙이 그 라벨을 경보로 흘리면 실패하게 한다.
+
+  # N-T32 ⑭ 가장 오래된 처리 중 행의 나이가 30분 [가정](1,800초)을 넘은 채 5분이면 SEV3(cause).
+  # 파드 둘이 같은 표를 읽어 같은 값을 낸다: max로 읽어야 하고, sum이면 29분(1,740초)도 3,480초가 되어 처음부터 울린다.
+  # 0~9분 45초 29분, 10분~13분 45초 31분(넘은 채 4분), 14분~19분 45초 29분, 20분부터 31분이다.
+  - name: 'N-T32 ⑭ 가장 오래된 처리 중 행이 30분을 넘은 채 5분이면 SEV3 cause이고 29분·4분은 울리지 않으며 파드 둘을 더하지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'notify_cs_case_job_oldest_open_seconds{namespace="core",pod="core-svc-a"}'
+        values: '1740x39 1860x15 1740x23 1860x40'
+      - series: 'notify_cs_case_job_oldest_open_seconds{namespace="core",pod="core-svc-b"}'
+        values: '1740x39 1860x15 1740x23 1860x40'
+      - series: 'notify_cs_case_job_open{namespace="core",pod="core-svc-a"}'
+        values: '3x120'
+      - series: 'notify_cs_case_job_open{namespace="core",pod="core-svc-b"}'
+        values: '3x120'
+    promql_expr_test:
+      # 29분이 9분 30초 이어져도 대기(pending)조차 없다(sum이면 이미 발생이다)
+      - expr: 'ALERTS{alertname=~"notify_cs_case_.+"}'
+        eval_time: 9m30s
+        exp_samples: []
+      # 31분이 4분만 이어지고 29분으로 돌아오면 발생하지 않는다
+      - expr: 'ALERTS{alertname=~"notify_cs_case_.+"}'
+        eval_time: 15m30s
+        exp_samples: []
+      # 다시 넘은 지 4분 30초: 아직 발생이 아니다
+      - expr: 'ALERTS{alertname=~"notify_cs_case_.+",alertstate="firing"}'
+        eval_time: 24m30s
+        exp_samples: []
+      # 넘은 지 5분 30초: SEV3 cause 하나(severity·kind 밖 라벨 없음)
+      - expr: 'count without (alertname) (ALERTS{alertname=~"notify_cs_case_.+",alertstate="firing"})'
+        eval_time: 25m30s
+        exp_samples:
+          - labels: '{alertstate="firing",kind="cause",severity="sev3"}'
+            value: 1
+
+  # N-T32 ⑭ 대기열 행이 DEAD가 되면 5분 안에 1건이어도 바로 SEV3(hygiene, ADR-0078). 파드마다 따로 세므로 sum(increase(…[5m]))이다.
+  # 파드 a는 10분에 max_attempts 1건, 파드 b의 rejected는 늘지 않는다. 늘지 않은 5분이 지나면 풀린다.
+  - name: 'N-T32 ⑭ DEAD가 5분 안에 1건이면 SEV3 hygiene이고 늘지 않으면 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'notify_cs_case_job_dead_total{namespace="core",pod="core-svc-a",reason="max_attempts"}'
+        values: '0x39 1x80'
+      - series: 'notify_cs_case_job_dead_total{namespace="core",pod="core-svc-b",reason="rejected"}'
+        values: '0x120'
+    promql_expr_test:
+      # 0건: 울리지 않는다
+      - expr: 'ALERTS{alertname=~"notify_cs_case_.+"}'
+        eval_time: 9m30s
+        exp_samples: []
+      # 1건: 바로 SEV3 hygiene 하나(reason·pod 라벨 없음)
+      - expr: 'count without (alertname) (ALERTS{alertname=~"notify_cs_case_.+",alertstate="firing"})'
+        eval_time: 10m30s
+        exp_samples:
+          - labels: '{alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+      # 그 뒤 5분 넘게 늘지 않으면(0건) 풀린다
+      - expr: 'ALERTS{alertname=~"notify_cs_case_.+"}'
+        eval_time: 16m30s
+        exp_samples: []

@@ -239,3 +239,48 @@ test('N-T32 ⑩ 예산 경보는 원장 비율을 max로 읽고 파드 수만큼
   }
   assert.equal(String(budgetRules.find((r) => r.alert === 'notify_budget_exhausted')?.expr).trim(), 'max(notify_budget_ratio) >= 1');
 });
+
+// ── F-06-9-queue: 알림 실패 CS 건 열기 대기열 경보(정본 notify §11 'CS 건 열기가 밀리지 않는다'·'CS 건 열기 대기열 지표',
+//    docs/observability.md §5 '알림 발송 신호', 계획 docs/review/plans/F-06-9-queue.md §2.3) ──
+
+/** 정본 §11 새 줄의 지표 셋 */
+const CS_QUEUE_METRICS = ['notify_cs_case_job_open', 'notify_cs_case_job_oldest_open_seconds', 'notify_cs_case_job_dead_total'];
+
+test('N-T32 ⑭ 가장 오래된 처리 중 행이 30분을 넘은 채 5분이면 SEV3 cause, DEAD 1건이면 SEV3 hygiene이다', () => {
+  runGroups('N-T32 ⑭');
+});
+
+test('N-T32 ⑮ 대기열 경보는 severity·kind만 달고 지표 이름이 정본과 core 원본에 있다', () => {
+  const { named } = canonMetrics();
+  const emitted = codeMetrics();
+  assert.deepEqual(CS_QUEUE_METRICS.filter((n) => !named.has(n)), [], `${NOTIFY_DOC} §11에 없는 대기열 지표`);
+  assert.deepEqual(CS_QUEUE_METRICS.filter((n) => !emitted.has(n)), [], `${CORE_SRC}가 내지 않는 대기열 지표`);
+
+  const rules = ruleGroups().flatMap((g) => (Array.isArray(g.rules) ? g.rules : []));
+  const queueAlerts = rules.filter((r) => typeof r.alert === 'string' && /notify_cs_case_job_/.test(String(r.expr ?? '')));
+  assert.equal(queueAlerts.length, 2, `${RULES}: 대기열 경보는 나이·DEAD 둘이다(${queueAlerts.map((r) => r.alert).join(', ')})`);
+  for (const r of queueAlerts) {
+    assert.match(r.alert, /^notify_cs_case_/, `${r.alert}: 이름은 notify_cs_case_로 시작한다(⑭ 합성 시험이 그 이름으로 고른다)`);
+    // 라벨은 severity·kind뿐이다. 제공자 경보가 아니므로 dependency도 없다
+    assert.deepEqual(Object.keys(r.labels ?? {}).sort(), ['kind', 'severity'], `${r.alert}: 라벨`);
+    assert.equal(r.labels.severity, 'sev3', `${r.alert}: severity`);
+    const expr = String(r.expr).trim();
+    assert.doesNotMatch(expr, /\b(by|without)\s*\(/, `${r.alert}: by·without으로 라벨을 싣지 않는다`);
+    // 런북은 notify §4.10.1(CS 다시 보내기, 'CS 건 열기 대기열의 보이기·다시 열기' 줄)을 가리킨다
+    assert.match(String(r.annotations?.runbook_url ?? ''), /docs\/features\/notify\.md#4101-/, `${r.alert}: runbook_url`);
+  }
+
+  const age = queueAlerts.filter((r) => /notify_cs_case_job_oldest_open_seconds/.test(String(r.expr)));
+  assert.equal(age.length, 1, '나이 경보 하나');
+  assert.equal(age[0].labels.kind, 'cause');
+  assert.equal(String(age[0].for), '5m');
+  // 파드마다 같은 표를 읽으므로 max로 읽는다(sum이면 파드 수만큼 부푼다)
+  assert.match(String(age[0].expr).trim(), /^max\(notify_cs_case_job_oldest_open_seconds\)\s*>/, `${age[0].alert}: max로 읽는다`);
+  assert.doesNotMatch(String(age[0].expr), /\bsum\s*\(/, `${age[0].alert}: sum 금지`);
+
+  const dead = queueAlerts.filter((r) => /notify_cs_case_job_dead_total/.test(String(r.expr)));
+  assert.equal(dead.length, 1, 'DEAD 경보 하나');
+  assert.equal(dead[0].labels.kind, 'hygiene');
+  // 파드마다 따로 세므로 5분 증가분을 더한다
+  assert.match(String(dead[0].expr), /\bsum\(increase\(notify_cs_case_job_dead_total\[5m\]\)\)/, `${dead[0].alert}: sum(increase(…[5m]))`);
+});

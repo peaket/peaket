@@ -49,3 +49,58 @@ test('N-T30 ⑩ 409·429·503 문구가 있고 ?state= 미리보기는 그대로
   assert.match(model, /알림 발송기에 닿지 못했습니다/);
   assert.match(page, /__PREVIEW__ && sp\.get\('state'\)/);
 });
+
+// ── F-06-9-queue: [CS 건 다시 열기](notify §4.10.1 'CS 건 열기 대기열의 보이기·다시 열기', d5 §7.6 '알림 미도달 건') ──
+// 생성 클라이언트·MSW 처리기는 구현이 openapi에 경로를 더하고 gen을 돌린 뒤 생긴다(그 전에는 이 시험이 실패하는 것이 의도다).
+const msw = read('../../../../../../packages/api-client/src/gen/endpoints/ops/ops.msw.ts');
+/** 패널에서 생성 호출 한 번이 있는 자리부터 n글자 */
+const around = (src, needle, n) => {
+  const at = src.indexOf(needle);
+  assert.ok(at >= 0, `${needle}이 없다`);
+  return src.slice(at, at + n);
+};
+
+test('N-T30 ⑬-d 다시 열기는 생성 클라이언트의 createOpsNotificationCsCaseRetry를 부르고 202·409·404에 정한 글을 보인 뒤 목록을 다시 읽는다', async () => {
+  // 생성 함수(POST)와 MSW 처리기(미리보기·브라우저 확인의 가짜 API, 202)
+  assert.equal(methodOf('createOpsNotificationCsCaseRetry'), 'POST');
+  const handler = around(msw, 'export const getCreateOpsNotificationCsCaseRetryMockHandler', 1_500);
+  assert.match(handler, /'\*\/v1\/ops\/notification-deliveries\/:deliveryId\/cs-case-retries'/);
+  assert.match(handler, /status: 202/);
+
+  // 패널은 생성 호출만 쓰고, 본문 없이 X-Requested-With만 단다(재인증·Idempotency-Key 없음, notify §4.10.1)
+  assert.match(panel, /const \{ createOpsNotificationCsCaseRetry \} = await ops\(\)/);
+  const call = around(panel, 'createOpsNotificationCsCaseRetry(', 400);
+  assert.match(call, /'X-Requested-With': 'XMLHttpRequest'/);
+  assert.doesNotMatch(call, /Idempotency-Key|X-Reauth-Token|reason/);
+  assert.doesNotMatch(panel, /\bfetch\s*\(/);
+  // 202 뒤 목록을 다시 읽는다
+  assert.match(around(panel, 'createOpsNotificationCsCaseRetry(', 1_500), /await load\(filter\);/);
+
+  // 응답별 글(d5 §7.6): 202 요청함·목록 다시 읽기, 409 already-open, 404 대기열 기록 없음
+  const m = await import('../model/deliveries.ts');
+  assert.equal(typeof m.csCaseRetryResultOf, 'function', 'F-06-9-queue 구현: csCaseRetryResultOf가 없다');
+  const ok = m.csCaseRetryResultOf({ status: 202 });
+  assert.match(ok.text, /다시 열기를 요청했습니다/);
+  assert.equal(ok.reload, true);
+  assert.match(m.csCaseRetryResultOf({ status: 409, type: 'https://peaket.example/problems/notification-cs-case-already-open' }).text, /이미 CS 건이 열렸습니다/);
+  assert.match(m.csCaseRetryResultOf({ status: 404, type: 'not-found' }).text, /대기열 기록이 없습니다/);
+  // 그 밖(403·503·연결 실패)은 위 세 글과 다르다
+  for (const status of [0, 403, 503]) {
+    const r = m.csCaseRetryResultOf({ status });
+    assert.ok(typeof r.text === 'string' && r.text.length > 0, String(status));
+    assert.doesNotMatch(r.text, /다시 열기를 요청했습니다|이미 CS 건이 열렸습니다|대기열 기록이 없습니다/, String(status));
+  }
+});
+
+test('N-T30 ⑬-d 줄마다 CS 건 열기 상태 글과 [CS 건 다시 열기]를 그리고, 권한이 없으면 aria-disabled와 이유를 잇는다', () => {
+  assert.match(panel, /csCaseQueueNoteOf\(v\)/);
+  assert.match(panel, /csCaseRetryActionFor\(v, role\)/);
+  // 버튼 이름(d5 §7.6)
+  assert.match(panel, /CS 건 다시 열기/);
+  // 새 버튼도 기존 [다시 보내기]와 같은 꼴로 aria-disabled·aria-describedby를 단다
+  const disabled = [...panel.matchAll(/aria-disabled=\{!(\w+)\.enabled \|\| undefined\}/g)].map((x) => x[1]);
+  assert.ok(disabled.length >= 2, `aria-disabled가 버튼 둘에 있어야 한다: ${disabled.join(',')}`);
+  // 문구 정본(d5 §7.6)이 모델에 있다
+  for (const text of ['CS 건을 열지 못했습니다', 'CS 건을 여는 중입니다', '다시 열기를 요청했습니다', '이미 CS 건이 열렸습니다', '대기열 기록이 없습니다']) assert.match(model, new RegExp(text), text);
+  assert.match(connected, /<NotificationDeliveriesPanel role=\{role\} \/>/);
+});

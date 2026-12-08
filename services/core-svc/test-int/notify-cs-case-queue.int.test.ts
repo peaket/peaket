@@ -1,6 +1,6 @@
 // F-06-9 GAT-252-cs 통합 시험: 실제 PostgreSQL 18에서 0078 적용·역할 권한·동시 임대·finishJob 트랜잭션·정비 파기를 본다.
 // 정본: docs/features/notify.md §4.10.1·§10, docs/data.md notification_cs_case_job, ADR-0109·0389,
-//       docs/review/plans/GAT-252-cs.md §6 N-T29 ⑭·⑳-c·⑳-d.
+//       docs/review/plans/GAT-252-cs.md §6 N-T29 ⑭·⑳-c·⑳-d, F-06-9-queue N-T29 ㉔(docs/review/plans/F-06-9-queue.md).
 // Docker가 필요하다. 이 묶음(시험 담당)에서는 작성만 하고 돌리지 않는다.
 import { randomUUID } from 'node:crypto';
 import { createDatabase, ensureMonthlyPartitions, fakeClock, systemClock, type Database } from '@peaket/platform';
@@ -403,5 +403,85 @@ describe('F-06-9 GAT-252-cs CS 건 대기열(실제 PostgreSQL)', () => {
     expect(remaining.map((r) => r.event_key).sort()).toEqual([oldPending, oldRetrying, recentDone, recentDead].sort());
     const gone = await query<{ n: number }>(`select count(*)::int as n from notification_cs_case_job where event_key = any($1::text[])`, [[oldDone, oldDead]]);
     expect(gone[0]!.n).toBe(0);
+  });
+
+  // F-06-9-queue(docs/review/plans/F-06-9-queue.md §2.1·§2.2·§5, notify §4.10.1 'CS 건 열기 대기열의 보이기·다시 열기')
+  test('N-T29 ㉔ 실제 PostgreSQL에서 되돌림은 DEAD일 때만 한 번 바뀌고 두 연결이 동시에 눌러도 한 번이며, 상태 읽기는 한 쪽을 한 질의로 읽는다', async () => {
+    const insert = async (deliveryId: string, status: string, o: { attempts?: number; nextAttemptAt?: Date; lastError?: string | null; completedAt?: Date | null } = {}) => {
+      await admin.pool.query(
+        `insert into notification_cs_case_job
+           (event_key, delivery_id, reason, occurred_at, status, attempts, next_attempt_at, lease_until, last_error, created_at, updated_at, completed_at)
+         values ($1, $2, 'DEAD', $3, $4, $5, $6, null, $7, $3, $3, $8)`,
+        [notifyCsCaseEventKey(deliveryId), deliveryId, new Date(NOW.getTime() - 60 * 60_000), status, o.attempts ?? 0, o.nextAttemptAt ?? NOW, o.lastError ?? null, o.completedAt ?? null],
+      );
+    };
+    type Row = { status: string; attempts: number; next_attempt_at: Date; lease_until: Date | null; last_error: string | null; completed_at: Date | null; updated_at: Date };
+    const rowOf = async (deliveryId: string): Promise<Row | undefined> =>
+      (await query<Row>(`select status, attempts, next_attempt_at, lease_until, last_error, completed_at, updated_at from notification_cs_case_job where event_key = $1`, [notifyCsCaseEventKey(deliveryId)]))[0];
+
+    // ── 두 연결(core_notify)이 같은 DEAD 행을 동시에 되돌려도 한 번만 바뀐다 ──
+    const a = new DrizzleFanNotifyStore(notify);
+    const b = new DrizzleFanNotifyStore(notify2);
+    const deadId = randomUUID();
+    await insert(deadId, 'DEAD', { attempts: 8, lastError: 'http-503', completedAt: new Date(NOW.getTime() - 10 * 60_000) });
+    const at = new Date(NOW.getTime() + 5 * 60_000);
+    const results = await Promise.all([a.requeueCsCase(deadId, at), b.requeueCsCase(deadId, at)]);
+    expect([...results].sort()).toEqual(['ALREADY_PENDING', 'REQUEUED']);
+    const revived = await rowOf(deadId);
+    expect(revived).toMatchObject({ status: 'PENDING', attempts: 0, lease_until: null, last_error: null, completed_at: null });
+    expect(revived!.next_attempt_at).toEqual(at);
+    expect(revived!.updated_at).toEqual(at);
+
+    // ── 처리 중이면 바꾸지 않는다, DONE은 ALREADY_DONE, 없으면 NOT_FOUND ──
+    const retryingId = randomUUID();
+    await insert(retryingId, 'RETRYING', { attempts: 3, nextAttemptAt: new Date(NOW.getTime() + 30 * 60_000), lastError: 'http-503' });
+    const retryingBefore = await rowOf(retryingId);
+    expect(await a.requeueCsCase(retryingId, at)).toBe('ALREADY_PENDING');
+    expect(await rowOf(retryingId)).toEqual(retryingBefore);
+    const doneId = randomUUID();
+    await insert(doneId, 'DONE', { attempts: 2, completedAt: NOW });
+    const doneBefore = await rowOf(doneId);
+    expect(await b.requeueCsCase(doneId, at)).toBe('ALREADY_DONE');
+    expect(await rowOf(doneId)).toEqual(doneBefore);
+    expect(await a.requeueCsCase(randomUUID(), at)).toBe('NOT_FOUND');
+
+    // ── 상태 읽기: 한 쪽(100개) 배송 ID를 notification_cs_case_job에 한 질의로 읽는다 ──
+    const counted = await loginFor(admin, pg, 'core_notify_cs_case_count', 'core_notify', 1);
+    const texts: string[] = [];
+    // 풀이 연결을 만들 때마다 그 연결의 질의 글을 남긴다(pool.query·pool.connect 두 길이 모두 연결의 query를 지난다)
+    counted.pool.on('connect', (client) => {
+      const original = client.query.bind(client) as (...args: unknown[]) => unknown;
+      const recording = (...args: unknown[]): unknown => {
+        const first = args[0];
+        texts.push(typeof first === 'string' ? first : typeof first === 'object' && first !== null && 'text' in first ? String(first.text) : '');
+        return original(...args);
+      };
+      Object.defineProperty(client, 'query', { value: recording, configurable: true, writable: true });
+    });
+    try {
+      const store = new DrizzleFanNotifyStore(counted);
+      const ids = Array.from({ length: 100 }, () => randomUUID());
+      const expected = new Map<string, string>();
+      const statuses = ['PENDING', 'RETRYING', 'DONE', 'DEAD'] as const;
+      // 60개만 행이 있고 40개는 없다(행이 없는 배송은 결과에 담지 않는다)
+      for (const [i, id] of ids.slice(0, 60).entries()) {
+        const status = statuses[i % statuses.length]!;
+        await insert(id, status, status === 'DONE' || status === 'DEAD' ? { completedAt: NOW } : {});
+        expected.set(id, status);
+      }
+      const before = texts.length;
+      const states = await store.csCaseQueueStates(ids);
+      const ours = texts.slice(before).filter((t) => /notification_cs_case_job/i.test(t));
+      expect(ours, ours.join('\n---\n')).toHaveLength(1);
+      expect(new Map(states)).toEqual(expected);
+    } finally {
+      await counted.close();
+    }
+
+    // core_app은 여전히 이 표에 닿지 못한다(0078 권한 그대로)
+    const appGrant = await query<Record<string, boolean>>(`select
+      has_table_privilege('core_app', 'notification_cs_case_job', 'SELECT') as app_select,
+      has_table_privilege('core_app', 'notification_cs_case_job', 'UPDATE') as app_update`);
+    expect(appGrant[0]).toEqual({ app_select: false, app_update: false });
   });
 });
