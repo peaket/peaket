@@ -1,0 +1,53 @@
+$ playwright test -c playwright.seatmap-lab.config.mjs
+seats 준비: 50,000석 · 25구역
+
+Running 3 tests using 1 worker
+
+[worker 1/20] firstPaint=11563ms inp=16 msgs=10/10 long=0
+[worker 2/20] firstPaint=11515ms inp=16 msgs=10/10 long=0
+[worker 3/20] firstPaint=11501ms inp=- msgs=10/10 long=0
+[worker 4/20] firstPaint=11614ms inp=24 msgs=10/10 long=0
+[worker 5/20] firstPaint=11626ms inp=- msgs=10/10 long=0
+[worker 6/20] firstPaint=11562ms inp=16 msgs=10/10 long=0
+[worker 7/20] firstPaint=12115ms inp=- msgs=10/10 long=0
+[worker 8/20] firstPaint=11690ms inp=- msgs=10/10 long=0
+[worker 9/20] firstPaint=11695ms inp=16 msgs=10/10 long=0
+[worker 10/20] firstPaint=11616ms inp=- msgs=10/10 long=0
+[worker 11/20] firstPaint=11603ms inp=- msgs=10/10 long=0
+[worker 12/20] firstPaint=11844ms inp=16 msgs=10/10 long=0
+[worker 13/20] firstPaint=11809ms inp=16 msgs=10/10 long=0
+[worker 14/20] firstPaint=11866ms inp=- msgs=10/10 long=0
+[worker 15/20] firstPaint=12092ms inp=- msgs=10/10 long=0
+[worker 16/20] firstPaint=12160ms inp=16 msgs=10/10 long=0
+[worker 17/20] firstPaint=11882ms inp=16 msgs=10/10 long=0
+[worker 18/20] firstPaint=11677ms inp=24 msgs=10/10 long=0
+[worker 19/20] firstPaint=12062ms inp=16 msgs=10/10 long=0
+[worker 20/20] firstPaint=11745ms inp=24 msgs=10/10 long=0
+  x  1 [chromium] › seats\lab.spec.mjs:149:3 › F081-11 좌석맵 랩 worker: 5만 석을 20회 열어 첫 그림·INP·긴 작업·LoAF·메시지 p95·힙을 남긴다 (5.3m)
+  -  2 [chromium] › seats\lab.spec.mjs:149:3 › F081-11 좌석맵 랩 canvas: 5만 석을 20회 열어 첫 그림·INP·긴 작업·LoAF·메시지 p95·힙을 남긴다
+  -  3 [chromium] › seats\lab.spec.mjs:167:1 › F081-12 좌석맵 랩 보고서: 두 모드의 결과를 한 표와 비교로 남긴다
+
+
+  1) [chromium] › seats\lab.spec.mjs:149:3 › F081-11 좌석맵 랩 worker: 5만 석을 20회 열어 첫 그림·INP·긴 작업·LoAF·메시지 p95·힙을 남긴다 
+
+    Error: 첫 그림 p75 11865.89990234375 > 1000
+
+    expect(received).not.toBe(expected) // Object.is equality
+
+    Expected: not "fail"
+
+      161 |     expect(verdict.status, verdict.reasons.join(' · ')).not.toBe('unknown');
+      162 |     // Worker(제품 길)는 FE-T10을 넘어야 한다. Canvas는 비교용이라 실패해도 기록만 한다
+    > 163 |     if (expectedMode === 'worker') expect(verdict.status, verdict.reasons.join(' · ')).not.toBe('fail');
+          |                                                                                            ^
+      164 |   });
+      165 | }
+      166 |
+        at D:\ticketpass\.claude\worktrees\lane-measure-f78c2f\tools\web-checks\seats\lab.spec.mjs:163:92
+
+    Error Context: test-results\lab-F081-11-좌석맵-랩-worker-5-b6730-NP·긴-작업·LoAF·메시지-p95·힙을-남긴다-chromium\error-context.md
+
+  1 failed
+    [chromium] › seats\lab.spec.mjs:149:3 › F081-11 좌석맵 랩 worker: 5만 석을 20회 열어 첫 그림·INP·긴 작업·LoAF·메시지 p95·힙을 남긴다 
+  2 did not run
+[ELIFECYCLE] Command failed with exit code 1.

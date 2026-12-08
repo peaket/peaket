@@ -1,0 +1,1972 @@
+{
+  "name": "canvas",
+  "label": "Canvas(메인 스레드)",
+  "reps": 20,
+  "profile": "412×823·배율 2.625·CPU 4배·왕복 150ms·1.6Mbps",
+  "runs": [
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1352.300048828125,
+      "longTasks": [],
+      "loafCount": 2,
+      "messageP95Ms": 12,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 72,
+        "lcpMs": 348,
+        "cls": 0,
+        "loaf": {
+          "count": 2,
+          "totalMs": 246.9,
+          "top": [
+            {
+              "startTime": 1832.5,
+              "duration": 137.5,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 2010.0999999940395,
+              "duration": 109.40000000596046,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 6
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 2,
+          "bytes": 38930,
+          "rawBytes": 142427,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1908.39990234375,
+      "longTasks": [
+        124,
+        51
+      ],
+      "loafCount": 3,
+      "messageP95Ms": 18,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 64,
+        "lcpMs": 436,
+        "cls": 0,
+        "loaf": {
+          "count": 3,
+          "totalMs": 299.6,
+          "top": [
+            {
+              "startTime": 2507.199999988079,
+              "duration": 125.90000000596046,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 2657.5,
+              "duration": 118.59999999403954,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 2108,
+              "duration": 55.099999994039536,
+              "blockingDuration": 0,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onwheel",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 21.099999994039536,
+                  "forcedStyleAndLayoutDuration": 0
+                },
+                {
+                  "invoker": "FrameRequestCallback",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 19.69999998807907,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 2,
+          "totalMs": 175
+        },
+        "interactions": 6
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 2,
+          "bytes": 38930,
+          "rawBytes": 142427,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1299,
+      "longTasks": [],
+      "loafCount": 6,
+      "messageP95Ms": 12.5,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 80,
+        "lcpMs": 284,
+        "cls": 0,
+        "loaf": {
+          "count": 6,
+          "totalMs": 579.5,
+          "top": [
+            {
+              "startTime": 1803.4000000059605,
+              "duration": 261.09999999403954,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 2098.4000000059605,
+              "duration": 75.7000000178814,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 3359.300000011921,
+              "duration": 66.19999998807907,
+              "blockingDuration": 0,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 31.5,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 3834.800000011921,
+              "duration": 60.099999994039536,
+              "blockingDuration": 0,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 13.300000011920929,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 3208.5,
+              "duration": 59.20000001788139,
+              "blockingDuration": 0,
+              "scripts": [
+                {
+                  "invoker": "Response.arrayBuffer.then",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 30.400000005960464,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 7
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 2,
+          "bytes": 38930,
+          "rawBytes": 142427,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1749.699951171875,
+      "longTasks": [
+        107,
+        68
+      ],
+      "loafCount": 4,
+      "messageP95Ms": 11.5,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 128,
+        "lcpMs": 364,
+        "cls": 0,
+        "loaf": {
+          "count": 4,
+          "totalMs": 785.8,
+          "top": [
+            {
+              "startTime": 2475.9000000059605,
+              "duration": 423.59999999403954,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 2960.699999988079,
+              "duration": 237.30000001192093,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 3786.9000000059605,
+              "duration": 64.09999999403954,
+              "blockingDuration": 0,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 35.20000001788139,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 3403.199999988079,
+              "duration": 60.80000001192093,
+              "blockingDuration": 0,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 42.19999998807907,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 2,
+          "totalMs": 175
+        },
+        "interactions": 7
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 2,
+          "bytes": 38930,
+          "rawBytes": 142427,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1955.89990234375,
+      "longTasks": [
+        122,
+        100
+      ],
+      "loafCount": 2,
+      "messageP95Ms": 9.400000005960464,
+      "heapMB": 6.45,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 72,
+        "lcpMs": 308,
+        "cls": 0,
+        "loaf": {
+          "count": 2,
+          "totalMs": 388.2,
+          "top": [
+            {
+              "startTime": 2717.7000000178814,
+              "duration": 306.09999999403954,
+              "blockingDuration": 5.4,
+              "scripts": []
+            },
+            {
+              "startTime": 3050.300000011921,
+              "duration": 82.09999999403954,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 2,
+          "totalMs": 222
+        },
+        "interactions": 7
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 2,
+          "bytes": 38930,
+          "rawBytes": 142427,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1482.60009765625,
+      "longTasks": [
+        51,
+        77,
+        63,
+        59
+      ],
+      "loafCount": 8,
+      "messageP95Ms": 24.599999994039536,
+      "heapMB": 6.45,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 184,
+        "lcpMs": 388,
+        "cls": 0,
+        "loaf": {
+          "count": 8,
+          "totalMs": 1038.4,
+          "top": [
+            {
+              "startTime": 1993,
+              "duration": 352.59999999403954,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 2401.699999988079,
+              "duration": 209.69999998807907,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 2826.5999999940395,
+              "duration": 109.40000000596046,
+              "blockingDuration": 28.5,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 64.30000001192093,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 3272.7999999821186,
+              "duration": 103.59999999403954,
+              "blockingDuration": 13.7,
+              "scripts": [
+                {
+                  "invoker": "TimerHandler:setTimeout",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 62.80000001192093,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 3403.399999976158,
+              "duration": 87.2000000178814,
+              "blockingDuration": 9.5,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 49.5,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 4,
+          "totalMs": 250
+        },
+        "interactions": 10
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 2,
+          "bytes": 38930,
+          "rawBytes": 142427,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1402,
+      "longTasks": [
+        95,
+        65
+      ],
+      "loafCount": 3,
+      "messageP95Ms": 17.599999994039536,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 88,
+        "lcpMs": 340,
+        "cls": 0,
+        "loaf": {
+          "count": 3,
+          "totalMs": 392.8,
+          "top": [
+            {
+              "startTime": 2004.199999988079,
+              "duration": 237.5,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 2274.5,
+              "duration": 99.69999998807907,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 4064.2999999821186,
+              "duration": 55.599999994039536,
+              "blockingDuration": 0,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 22.099999994039536,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 2,
+          "totalMs": 160
+        },
+        "interactions": 7
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 2,
+          "bytes": 38930,
+          "rawBytes": 142427,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1258.800048828125,
+      "longTasks": [
+        64
+      ],
+      "loafCount": 2,
+      "messageP95Ms": 8.599999994039536,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 56,
+        "lcpMs": 240,
+        "cls": 0,
+        "loaf": {
+          "count": 2,
+          "totalMs": 192.9,
+          "top": [
+            {
+              "startTime": 1896.2999999821186,
+              "duration": 141.40000000596046,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 2056.199999988079,
+              "duration": 51.5,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 1,
+          "totalMs": 64
+        },
+        "interactions": 9
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 2,
+          "bytes": 38930,
+          "rawBytes": 142427,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1877.300048828125,
+      "longTasks": [
+        71,
+        51
+      ],
+      "loafCount": 2,
+      "messageP95Ms": 4.800000011920929,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 56,
+        "lcpMs": 240,
+        "cls": 0,
+        "loaf": {
+          "count": 2,
+          "totalMs": 251.8,
+          "top": [
+            {
+              "startTime": 2507.800000011921,
+              "duration": 198.7999999821186,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 2728.199999988079,
+              "duration": 53,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 2,
+          "totalMs": 122
+        },
+        "interactions": 6
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 2,
+          "bytes": 38930,
+          "rawBytes": 142427,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1355.39990234375,
+      "longTasks": [
+        50,
+        52
+      ],
+      "loafCount": 5,
+      "messageP95Ms": 22.899999976158142,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 104,
+        "lcpMs": 284,
+        "cls": 0,
+        "loaf": {
+          "count": 5,
+          "totalMs": 574.7,
+          "top": [
+            {
+              "startTime": 2165.4000000059605,
+              "duration": 300.19999998807907,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 2495.2000000178814,
+              "duration": 98.69999998807907,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 3032.9000000059605,
+              "duration": 69.90000000596046,
+              "blockingDuration": 2.3,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 49.39999997615814,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 3982.5999999940395,
+              "duration": 54,
+              "blockingDuration": 0,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 17.80000001192093,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 4202.0999999940395,
+              "duration": 51.900000005960464,
+              "blockingDuration": 0,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 25.099999994039536,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 2,
+          "totalMs": 102
+        },
+        "interactions": 8
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 2,
+          "bytes": 38930,
+          "rawBytes": 142427,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 2194.39990234375,
+      "longTasks": [
+        161,
+        63,
+        70
+      ],
+      "loafCount": 10,
+      "messageP95Ms": 23.599999994039536,
+      "heapMB": 6.45,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 120,
+        "lcpMs": 304,
+        "cls": 0,
+        "loaf": {
+          "count": 10,
+          "totalMs": 947.3,
+          "top": [
+            {
+              "startTime": 2939.9000000059605,
+              "duration": 374.89999997615814,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 3883.7999999821186,
+              "duration": 97.40000000596046,
+              "blockingDuration": 21.3,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 60.099999994039536,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 3350.5999999940395,
+              "duration": 94.59999999403954,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 2522,
+              "duration": 57.79999998211861,
+              "blockingDuration": 0,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onwheel",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 23.100000023841858,
+                  "forcedStyleAndLayoutDuration": 0
+                },
+                {
+                  "invoker": "FrameRequestCallback",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 17.099999994039536,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 4941.699999988079,
+              "duration": 56.5,
+              "blockingDuration": 0,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 21.599999994039536,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 3,
+          "totalMs": 294
+        },
+        "interactions": 8
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 2,
+          "bytes": 38930,
+          "rawBytes": 142427,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 3572.800048828125,
+      "longTasks": [
+        74,
+        185,
+        65,
+        59
+      ],
+      "loafCount": 5,
+      "messageP95Ms": 9,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 120,
+        "lcpMs": 412,
+        "cls": 0,
+        "loaf": {
+          "count": 5,
+          "totalMs": 623.4,
+          "top": [
+            {
+              "startTime": 4482.0999999940395,
+              "duration": 283.7999999821186,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 4792.299999982119,
+              "duration": 107.30000001192093,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 3892.899999976158,
+              "duration": 85.90000000596046,
+              "blockingDuration": 26,
+              "scripts": [
+                {
+                  "invoker": "DOMWebSocket.onmessage",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 74.2999999821186,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 4042.0999999940395,
+              "duration": 73.7999999821186,
+              "blockingDuration": 18.7,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onwheel",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 28.5,
+                  "forcedStyleAndLayoutDuration": 0
+                },
+                {
+                  "invoker": "FrameRequestCallback",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 33.099999994039536,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 5118.199999988079,
+              "duration": 72.59999999403954,
+              "blockingDuration": 9.5,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 40.099999994039536,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 4,
+          "totalMs": 383
+        },
+        "interactions": 8
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 2,
+          "bytes": 38930,
+          "rawBytes": 142427,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 3151.199951171875,
+      "longTasks": [
+        78
+      ],
+      "loafCount": 3,
+      "messageP95Ms": 15.799999982118607,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 72,
+        "lcpMs": 324,
+        "cls": 0,
+        "loaf": {
+          "count": 3,
+          "totalMs": 1892.7,
+          "top": [
+            {
+              "startTime": 4236.5,
+              "duration": 1644.6000000238419,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 5972.4000000059605,
+              "duration": 143.90000000596046,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 6607.300000011921,
+              "duration": 104.19999998807907,
+              "blockingDuration": 0,
+              "scripts": [
+                {
+                  "invoker": "TimerHandler:setTimeout",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 48.099999994039536,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 1,
+          "totalMs": 78
+        },
+        "interactions": 7
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 2,
+          "bytes": 38930,
+          "rawBytes": 142427,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 2621.10009765625,
+      "longTasks": [
+        161,
+        58
+      ],
+      "loafCount": 8,
+      "messageP95Ms": 21,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 112,
+        "lcpMs": 548,
+        "cls": 0,
+        "loaf": {
+          "count": 8,
+          "totalMs": 722.2,
+          "top": [
+            {
+              "startTime": 4328.5,
+              "duration": 218.09999999403954,
+              "blockingDuration": 115.9,
+              "scripts": [
+                {
+                  "invoker": "TimerHandler:setTimeout",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 159.30000001192093,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 3475,
+              "duration": 128,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 4890.199999988079,
+              "duration": 79.2000000178814,
+              "blockingDuration": 8.6,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 49.099999994039536,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 5944.5999999940395,
+              "duration": 67,
+              "blockingDuration": 0,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 23.899999976158142,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 6403.5,
+              "duration": 61.400000005960464,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 2,
+          "totalMs": 219
+        },
+        "interactions": 7
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 2,
+          "bytes": 38930,
+          "rawBytes": 142427,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 2531.300048828125,
+      "longTasks": [
+        428,
+        66,
+        66,
+        54,
+        116
+      ],
+      "loafCount": 4,
+      "messageP95Ms": 8.5,
+      "heapMB": 6.45,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 168,
+        "lcpMs": 500,
+        "cls": 0,
+        "loaf": {
+          "count": 4,
+          "totalMs": 1322.8,
+          "top": [
+            {
+              "startTime": 3529.5999999940395,
+              "duration": 933.8000000119209,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 5075.700000017881,
+              "duration": 146.2999999821186,
+              "blockingDuration": 6.7,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 47.89999997615814,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 4500.300000011921,
+              "duration": 126.2999999821186,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 5954.800000011921,
+              "duration": 116.4,
+              "blockingDuration": 66.4,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 5,
+          "totalMs": 730
+        },
+        "interactions": 9
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 2,
+          "bytes": 38930,
+          "rawBytes": 142427,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 2325.10009765625,
+      "longTasks": [
+        93,
+        57,
+        110,
+        154,
+        179
+      ],
+      "loafCount": 6,
+      "messageP95Ms": 87.90000000596046,
+      "heapMB": 6.45,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 232,
+        "lcpMs": 472,
+        "cls": 0,
+        "loaf": {
+          "count": 6,
+          "totalMs": 1076,
+          "top": [
+            {
+              "startTime": 2825.5,
+              "duration": 358.80000001192093,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 6082.4000000059605,
+              "duration": 212.90000000596046,
+              "blockingDuration": 130.5,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 127.40000000596046,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 4618,
+              "duration": 186.19999998807907,
+              "blockingDuration": 104.9,
+              "scripts": [
+                {
+                  "invoker": "Response.arrayBuffer.then",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 154.30000001192093,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 3975.199999988079,
+              "duration": 185.10000002384186,
+              "blockingDuration": 66.4,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 99.60000002384186,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 4192.199999988079,
+              "duration": 81.7000000178814,
+              "blockingDuration": 0,
+              "scripts": [
+                {
+                  "invoker": "TimerHandler:setTimeout",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 47.70000001788139,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 5,
+          "totalMs": 593
+        },
+        "interactions": 6
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 2,
+          "bytes": 38930,
+          "rawBytes": 142427,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 2097.89990234375,
+      "longTasks": [
+        138,
+        102,
+        85,
+        84
+      ],
+      "loafCount": 5,
+      "messageP95Ms": 26.5,
+      "heapMB": 6.45,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 160,
+        "lcpMs": 288,
+        "cls": 0,
+        "loaf": {
+          "count": 5,
+          "totalMs": 961.1,
+          "top": [
+            {
+              "startTime": 2824.5,
+              "duration": 389,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 3246.5,
+              "duration": 299.80000001192093,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 4827.199999988079,
+              "duration": 132.2000000178814,
+              "blockingDuration": 34.4,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 39.69999998807907,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 5760.300000011921,
+              "duration": 74.59999999403954,
+              "blockingDuration": 0,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 29.900000005960464,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 3944.699999988079,
+              "duration": 65.5,
+              "blockingDuration": 0,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 38,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 4,
+          "totalMs": 409
+        },
+        "interactions": 9
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 2,
+          "bytes": 38930,
+          "rawBytes": 142427,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 4537.89990234375,
+      "longTasks": [
+        706,
+        53,
+        103,
+        121,
+        98
+      ],
+      "loafCount": 10,
+      "messageP95Ms": 19.799999982118607,
+      "heapMB": 6.46,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 208,
+        "lcpMs": 680,
+        "cls": 0,
+        "loaf": {
+          "count": 10,
+          "totalMs": 2888,
+          "top": [
+            {
+              "startTime": 7650.800000011921,
+              "duration": 984.5,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 9528.40000000596,
+              "duration": 790.5999999940395,
+              "blockingDuration": 690.6,
+              "scripts": [
+                {
+                  "invoker": "TimerHandler:setTimeout",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 100.80000001192093,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 8777.300000011921,
+              "duration": 554.1999999880791,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 10496.09999999404,
+              "duration": 154.30000001192093,
+              "blockingDuration": 72.1,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 74.60000002384186,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 11933.800000011921,
+              "duration": 98.9,
+              "blockingDuration": 48.9,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 5,
+          "totalMs": 1081
+        },
+        "interactions": 10
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 2,
+          "bytes": 38930,
+          "rawBytes": 142427,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 3767.39990234375,
+      "longTasks": [
+        165,
+        86,
+        82,
+        63
+      ],
+      "loafCount": 9,
+      "messageP95Ms": 19.099999994039536,
+      "heapMB": 6.45,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 248,
+        "lcpMs": 404,
+        "cls": 0,
+        "loaf": {
+          "count": 9,
+          "totalMs": 2342.9,
+          "top": [
+            {
+              "startTime": 4790.4000000059605,
+              "duration": 1290.2000000178814,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 6763.700000017881,
+              "duration": 383.5,
+              "blockingDuration": 0.4,
+              "scripts": [
+                {
+                  "invoker": "TimerHandler:setTimeout",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 39.400000005960464,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 6140.700000017881,
+              "duration": 176.40000000596046,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 7424.600000023842,
+              "duration": 120.09999999403954,
+              "blockingDuration": 13.2,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 49.20000001788139,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 6518.200000017881,
+              "duration": 115.7999999821186,
+              "blockingDuration": 32.9,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 66.90000000596046,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 4,
+          "totalMs": 396
+        },
+        "interactions": 10
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 2,
+          "bytes": 38930,
+          "rawBytes": 142427,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 3592.39990234375,
+      "longTasks": [
+        122,
+        108,
+        78,
+        113,
+        169,
+        126,
+        57,
+        117
+      ],
+      "loafCount": 10,
+      "messageP95Ms": 44.19999998807907,
+      "heapMB": 6.46,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 232,
+        "lcpMs": 532,
+        "cls": 0,
+        "loaf": {
+          "count": 10,
+          "totalMs": 3661.1,
+          "top": [
+            {
+              "startTime": 4758.199999988079,
+              "duration": 1726,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 6557.0999999940395,
+              "duration": 516,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 7302.299999982119,
+              "duration": 402.10000002384186,
+              "blockingDuration": 302,
+              "scripts": [
+                {
+                  "invoker": "TimerHandler:setTimeout",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 113.2999999821186,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 8459.90000000596,
+              "duration": 226.39999997615814,
+              "blockingDuration": 7.3,
+              "scripts": [
+                {
+                  "invoker": "Response.arrayBuffer.then",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 41,
+                  "forcedStyleAndLayoutDuration": 0
+                },
+                {
+                  "invoker": "TimerHandler:setTimeout",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 48.79999998211861,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 8055.5999999940395,
+              "duration": 207.30000001192093,
+              "blockingDuration": 119.8,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-DZbfUeT7.js",
+                  "duration": 138.69999998807907,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 8,
+          "totalMs": 890
+        },
+        "interactions": 9
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 2,
+          "bytes": 38930,
+          "rawBytes": 142427,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    }
+  ],
+  "summary": {
+    "reps": 20,
+    "n": 20,
+    "invalid": [],
+    "provisional": false,
+    "metrics": {
+      "firstPaintMs": {
+        "p75": 2621.10009765625,
+        "max": 4537.89990234375,
+        "n": 20
+      },
+      "inpMs": {
+        "p75": 168,
+        "max": 248,
+        "n": 20
+      },
+      "lcpMs": {
+        "p75": 436,
+        "max": 680,
+        "n": 20
+      },
+      "cls": {
+        "p75": 0,
+        "max": 0,
+        "n": 20
+      },
+      "messageP95Ms": {
+        "p75": 22.899999976158142,
+        "max": 87.90000000596046,
+        "n": 20
+      }
+    },
+    "longTasks": {
+      "count": 58,
+      "totalMs": 6343
+    },
+    "loaf": {
+      "count": 107
+    },
+    "heapMB": {
+      "p75": 6.45,
+      "max": 6.46,
+      "n": 20
+    },
+    "mode": "main-thread"
+  },
+  "verdict": {
+    "status": "fail",
+    "reasons": [
+      "첫 그림 p75 2621.10009765625 > 1000",
+      "메시지 p95 최댓값 87.90000000596046 > 2",
+      "긴 작업 58건(합 6343ms)"
+    ],
+    "metrics": {
+      "firstPaintMs": {
+        "value": 2621.10009765625,
+        "limit": 1000,
+        "status": "fail"
+      },
+      "inpMs": {
+        "value": 168,
+        "limit": 200,
+        "status": "pass"
+      },
+      "lcpMs": {
+        "value": 436,
+        "limit": 2500,
+        "status": "pass"
+      },
+      "cls": {
+        "value": 0,
+        "limit": 0.1,
+        "status": "pass"
+      },
+      "messageP95Ms": {
+        "value": 87.90000000596046,
+        "limit": 2,
+        "status": "fail"
+      },
+      "longTasks": {
+        "value": 58,
+        "limit": 0,
+        "status": "fail"
+      }
+    },
+    "longTasks": {
+      "count": 58,
+      "totalMs": 6343
+    },
+    "provisional": false
+  }
+}
