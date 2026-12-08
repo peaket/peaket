@@ -1013,6 +1013,7 @@
 | R-964 | 8번 실패한 CS 건 열기 대기열 행(DEAD)이 화면·지표에 보이지 않아 CS 담당자가 알 수도 다시 열 수도 없었다 | services/core-svc/src/modules/notify/, services/ops-svc/src/modules/, apps/console-host/src/pages/cs-inbox/, deploy/platform/observability/alerts/notify.yaml, docs/api/openapi.yaml | 배송 줄에 대기열 상태를 싣고 공개 다시 열기 경로·지표·경보를 두어 DEAD와 밀림이 보이고 다시 열 수 있다 | 통과 |
 | R-965 | 알림 워커가 5초마다 20개를 차례로 보내 파드 하나가 초당 4건에 그쳐 예매 확정 2.5만 건/15분(N-T32)을 받을 수 없었고, 우리 쪽 한도 거절이 시도 수를 써 지연이 커졌다 | services/core-svc/src/modules/notify/application/fan-notification-worker.ts, services/core-svc/src/modules/notify/domain/, services/core-svc/test-int/notify-nt32-flow.int.test.ts | 바퀴마다 50개씩 이어 집어 동시에 보내고 한도 거절은 시도 수 없이 1초 미루며 가상 90초 흐름 정합으로 증명한다 | 통과 |
 | R-966 | Solapi 흉내 설정 이름이 webhookKeyHex로 바뀐 뒤 N-T29 ⑥-f 시험이 옛 이름을 넘겨 develop CI node 잡이 빨강이었다 | services/core-svc/test/notify-provider-sms-fallback.test.ts | 시험이 SHA1(secret) hex를 실행 중에 만들어 흉내와 제품 웹훅 키에 같은 값으로 넘긴다 | 통과 |
+| R-967 | 관리 계정 역할 변경·초대의 멱등 재전송이 호출자를 가리지 않아 다른 운영자의 결과를 돌려줄 수 있었고, 상세 세션 기기 칸이 비었으며, 야간 DAST가 결과 파일 없이 원인 모를 실패만 냈다 | services/ops-svc/src/modules/admin-accounts/, services/identity-svc/src/modules/{admin,session}/, tools/ci/scan-tools.mjs | 멱등 기록 주인과 요청 ID를 부른 계정 범위로 좁히고 기기 칸·지정 시각을 정본대로 채우며, ZAP 결과 폴더를 열고 오류 글에 표준 오류 끝을 싣는다(BOT-152 ⑱~㉓, BOT-161 ⑤⑥) | 통과 |
 
 ## 4. 숫자 일치표
 
