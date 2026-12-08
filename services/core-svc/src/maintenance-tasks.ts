@@ -23,7 +23,7 @@ import {
   type SaleConfigStore,
   type SaleOpen,
 } from './modules/catalog/index.js';
-import { DrizzleKopisCatalogFacts, DrizzleKopisReportStore, type KopisGateway, type KopisOverdueCases, KopisSignals, kopisReportTasks, OutboxKopisOverdueCases, type ReconciledLedger } from './modules/kopis/index.js';
+import { DrizzleKopisCatalogFacts, DrizzleKopisReportStore, type KopisGateway, type KopisOverdueCases, type KopisPause, KopisSignals, kopisReportTasks, OutboxKopisOverdueCases, type ReconciledLedger } from './modules/kopis/index.js';
 import { DrizzleReviewStore, reviewMaintenanceTasks } from './modules/review/index.js';
 import { DrizzleShopOrderStore, type MerchPayments, MerchUnclaimed, MERCH_UNCLAIMED_TASK, PRODUCT_ATTRIBUTES_TASK, ProductAttributesCheck, type ShopSignals } from './modules/shop/index.js';
 
@@ -34,13 +34,15 @@ import { DrizzleShopOrderStore, type MerchPayments, MerchUnclaimed, MERCH_UNCLAI
  */
 /**
  * 공연예술통합전산망 1일 전송 연결(ADR-0433 결정 2). 원장 읽기(실제 어댑터는 남긴 몫 G-1)와 전산망 보내기(HttpKopisGateway, PEAKET_KOPIS_URL)를 준다.
- * CS 처리함 건(남긴 몫 G-2)이 없으면 로그 어댑터, 지표 면이 없으면 등록부에 달지 않은 새 면을 쓴다
+ * CS 처리함 건(남긴 몫 G-2)이 없으면 로그 어댑터, 지표 면이 없으면 등록부에 달지 않은 새 면을 쓴다.
+ * 명령 9 멈춤 포트(ADR-0445 결정 4·5)가 없으면 늘 실행한다
  */
 export interface KopisWiring {
   ledger: ReconciledLedger;
   gateway: KopisGateway;
   cases?: KopisOverdueCases;
   signals?: KopisSignals;
+  pause?: KopisPause;
 }
 
 export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-purge-legacy', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-cs-case-purge'] as const;
@@ -135,6 +137,7 @@ export function coreMaintenanceTasks(
         clock,
         signals: o.kopis.signals ?? new KopisSignals(),
         log: logger,
+        ...(o.kopis.pause ? { pause: o.kopis.pause } : {}),
       }),
     );
   } else {

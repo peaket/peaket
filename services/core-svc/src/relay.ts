@@ -17,7 +17,8 @@ import {
 import { createKafkaProducer, kafkaOutboxPublisher } from '@peaket/platform/stream-worker';
 import { assertDatabaseRole, assembleSaleReopen, CompositeSaleConfigStore, DrizzleSaleConfigStore, HttpPurchaseSaleOpen, QueueSaleConfigStore, SaleConfigMetrics, UnwiredSaleOpen } from './modules/catalog/index.js';
 import { coreMaintenanceTasks } from './maintenance-tasks.js';
-import { assembleKopisWiring } from './modules/kopis/index.js';
+import { assembleKopisWiring, SettingsKopisPause } from './modules/kopis/index.js';
+import { startRelayControlSync } from './relay-control-sync.js';
 import {
   DrizzleShopOrderStore,
   GrpcMerchPayments,
@@ -85,6 +86,9 @@ const shopSignals = new ShopSignals();
 // PEAKET_KOPIS_URL·PEAKET_PAYMENT_GRPC_ADDR·PEAKET_PURCHASE_GRPC_ADDR가 모두 있을 때만 조립한다.
 // 없으면 coreMaintenanceTasks가 kopis-report 일을 등록하지 않고 경고 한 줄을 남긴다.
 const kopis = assembleKopisWiring(process.env, { log: shopLogger, profile: platformConfig.grpcLbProfile });
+// 명령 9로 kopis-report 일을 멈추는 포트(F-07-16 G-3, ADR-0445 결정 4·5). 정비 일 공장보다 먼저 만들고, 설정 읽기는 relay 등록부가 생긴 뒤 붙인다.
+// 그사이 깨어난 kopis-report는 첫 읽기를 한도까지 기다린다
+const kopisPause = kopis ? new SettingsKopisPause({ log: shopLogger }) : undefined;
 // 공용 정비 일과 core-svc의 일(판매 자격 명단 파기·사본 다시 넘기기·회차 판매 설정 다시 쓰기, ADR-0261 결정 7·9, LCH-080).
 // F-01-11-s2 OPS-140: notification-delivery-partitions가 partitions_ahead를 적으려면 릴레이가 만든 MaintenanceMetrics가 필요해
 // 목록 대신 공장으로 넘긴다. 공장은 startOutboxRelayProcess가 leaderLoops보다 먼저 한 번 부르므로 core는 반드시 채워진다
@@ -103,7 +107,7 @@ const relay = await startOutboxRelayProcess({
       saleConfigMetrics,
       ...(saleReopen ? { saleReopen } : {}),
       ...(shopDatabase ? { shop: { database: shopDatabase, payments: merchPayments, signals: shopSignals } } : {}),
-      ...(kopis ? { kopis: kopis.wiring } : {}),
+      ...(kopis ? { kopis: { ...kopis.wiring, ...(kopisPause ? { pause: kopisPause } : {}) } } : {}),
       maintenanceMetrics: metrics,
     });
     return [...platformMaintenanceTasks(maintenanceDatabase, systemClock), ...core.tasks];
@@ -129,6 +133,10 @@ core.copy.register(relay.registry);
 core.metrics.register(relay.registry);
 saleConfigMetrics.register(relay.registry);
 shopSignals.register(relay.registry);
+// relay는 control.settings만 읽는다(종료 세션 토픽 없음). 지표는 service=core-svc, /ready에 걸지 않는다(ADR-0445 결정 5).
+// 원장 연결이 없어 kopis-report 일이 없으면 읽지 않는다. 브로커 주소가 없는 local·ci는 undefined라 멈추지 않고 늘 실행한다
+const control = kopisPause ? await startRelayControlSync(process.env, { service: SERVICE, registry: relay.registry, logger: shopLogger, clock: systemClock }) : undefined;
+kopisPause?.attach(control ?? null);
 
 // 종료: 보내던 묶음을 마치고 Lease를 놓은 뒤 연결을 닫는다(종료 대기 30초 안, docs/devops.md §6.4).
 // 처리기는 시작 바로 뒤에 붙인다(관리 포트를 여는 중에 SIGTERM이 와도 Lease를 놓고 끝나게, 코드 리뷰 2026-11-01)
@@ -138,6 +146,7 @@ const shutdown = async (why: string, code: number) => {
   closing = true;
   try {
     await relay.stop();
+    await control?.close();
     await producer.disconnect();
     // 풀 닫기는 쓰이는 연결이 돌아오기를 기다린다. 정비 한도를 넘겨 아직 도는 문장이 있어도 3초 [가정] 뒤에는 끝낸다(코드 리뷰 2026-11-01)
     grpcPayments?.close();

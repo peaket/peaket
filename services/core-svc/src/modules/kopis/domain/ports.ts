@@ -72,3 +72,11 @@ export interface KopisReportStore {
   /** through 이전(포함) 날짜 가운데 SENT가 아닌 줄이 있는 날, 최근 날부터 */
   unsentDatesThrough(through: string): Promise<string[]>;
 }
+
+/**
+ * 명령 9 멈춤 포트(ADR-0445 결정 4·5). 실행 시작에 한 번 묻는다. 첫 읽기를 한도까지 기다린 뒤 답하고, 모르면 멈추지 않는다(false).
+ * 던지지 않는다. signal이 끊기면 기다림을 그만두고 false로 끝난다(부른 쪽이 signal을 다시 본다)
+ */
+export interface KopisPause {
+  paused(signal?: AbortSignal): Promise<boolean>;
+}

@@ -14,8 +14,8 @@ export const LOG_LEVEL_SERVICES = ['core-svc', 'identity-svc', 'ops-svc', 'payme
 /** 명령 8이 올릴 수 있는 수준(내리는 것은 만료·되돌리기의 INFO가 맡는다) */
 export const LOG_LEVEL_RAISED = ['DEBUG', 'TRACE'] as const;
 
-/** 명령 9가 끌 수 있는 기능 플래그(서버 쪽에 실제 끄는 쪽이 있는 것만) */
-export const FEATURE_FLAGS = ['reviews'] as const;
+/** 명령 9가 끌 수 있는 기능 플래그. 접수 검사와 사건 꼴이 갈라지지 않게 command-params의 목록 하나를 쓴다 */
+export { FEATURE_FLAGS } from './command-params.js';
 
 /** 명령 5의 기본값(control-tower §3 명령 5, ADR-0365 결정 13) */
 export const BOT_LEVEL_DEFAULT = Object.freeze({ level: 'STANDARD', reassessMode: 'SHADOW' });
@@ -90,14 +90,14 @@ const LOWER_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 /**
  * 메시지 키가 가리키는 받는 서비스(ADR-0365 결정 10 표). 표 밖은 undefined.
- * LOG_LEVEL:<서비스>, FEATURE_FLAG:reviews→core-svc, BOT_LEVEL→trust-svc, <회차>:PG_ASSIGNMENT:→payment-svc
+ * LOG_LEVEL:<서비스>, FEATURE_FLAG:reviews·kopis-report→core-svc(ADR-0445 결정 2), BOT_LEVEL→trust-svc, <회차>:PG_ASSIGNMENT:→payment-svc
  */
 export function settingReceiverOf(messageKey: string): string | undefined {
   if (messageKey.startsWith('PLATFORM:LOG_LEVEL:')) {
     const service = messageKey.slice('PLATFORM:LOG_LEVEL:'.length);
     return (LOG_LEVEL_SERVICES as readonly string[]).includes(service) ? service : undefined;
   }
-  if (messageKey === 'PLATFORM:FEATURE_FLAG:reviews') return 'core-svc';
+  if (messageKey === 'PLATFORM:FEATURE_FLAG:reviews' || messageKey === 'PLATFORM:FEATURE_FLAG:kopis-report') return 'core-svc';
   if (messageKey === 'PLATFORM:BOT_LEVEL:') return 'trust-svc';
   const m = /^(.+):PG_ASSIGNMENT:$/.exec(messageKey);
   if (m && LOWER_UUID.test(m[1]!)) return 'payment-svc';

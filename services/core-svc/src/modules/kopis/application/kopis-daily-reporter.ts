@@ -5,11 +5,12 @@
 //   3) D+2 00:00 KST가 지났는데 SENT가 아닌 줄은 CS 처리함 건을 부르고, 성공하면 FAILED·overdue_raised_at과 SEV2 경보 로그를 한 번 남긴다.
 //   4) 연속 실패 일수 지표를 기록 상태로 다시 센다.
 // 끝난 뒤 전날(N−1) 대사가 아직이거나 범위 안에 SENT가 아닌 회차가 남으면 deferred다(정비 실행기가 그날 끝냈다고 적지 않고 다음 깨어남에 다시 부른다).
+// 명령 9 멈춤(ADR-0445 결정 4): 실행 시작에 멈춤 포트를 한 번 본다. 멈춤이면 4)만 하고 deferred·paused로 끝난다. 시작한 실행은 끝까지 간다.
 import type { Clock, MaintenanceTask } from '@peaket/platform';
 import { buildDailyReport, KopisReportRejected, ledgerHash, type KopisDailyReport, type KopisEventFacts, type LedgerDayTotals } from '../domain/daily-report.js';
 import { addDays, kstDateOf, kstDayStartMs } from '../domain/kst-dates.js';
 import { KOPIS_DEFERRAL_MAX_MS, kopisDeferralOf, kopisOnsaleWindowAt, type KopisDeferral, type KopisDeferralDecision, type KopisOnsaleOpen } from '../domain/onsale-deferral.js';
-import type { KopisCatalogFacts, KopisFailureCode, KopisGateway, KopisOnsaleSchedule, KopisOverdueCases, KopisReportRow, KopisReportStore, ReconciledLedger } from '../domain/ports.js';
+import type { KopisCatalogFacts, KopisFailureCode, KopisGateway, KopisOnsaleSchedule, KopisOverdueCases, KopisPause, KopisReportRow, KopisReportStore, ReconciledLedger } from '../domain/ports.js';
 import type { KopisLogger, KopisSignals } from './kopis-signals.js';
 
 export const KOPIS_REPORT_TASK = 'kopis-report';
@@ -32,10 +33,14 @@ export interface KopisReporterDeps {
   clock: Clock;
   signals: KopisSignals;
   log: KopisLogger;
+  /** 명령 9 멈춤(ADR-0445). 없으면 늘 실행한다 */
+  pause?: KopisPause;
 }
 
 export interface KopisRunResult {
   deferred?: true;
+  /** 명령 9로 멈춘 실행(보낸 것 없이 연속 실패 일수만 다시 셌다) */
+  paused?: true;
   sent: number;
   failed: number;
 }
@@ -54,10 +59,22 @@ type ScheduleReader = () => Promise<readonly KopisOnsaleOpen[]>;
 
 export class KopisDailyReporter {
   #lastOpens: readonly KopisOnsaleOpen[] = [];
+  /** 직전 실행이 멈춤이었나(멈춤 시작·재개 로그를 바뀔 때 한 줄씩 남긴다). 처음은 멈춤이 아님 */
+  #wasPaused = false;
 
   constructor(private readonly deps: KopisReporterDeps) {}
 
   async run(signal?: AbortSignal): Promise<KopisRunResult> {
+    if (this.deps.pause) {
+      const paused = await this.deps.pause.paused(signal);
+      // 첫 읽기를 기다리는 중 종료 신호가 왔다: 아무것도 보내지 않고 끝낸다(그날 끝냈다고 적지 않게 미룸)
+      if (signal?.aborted) return { deferred: true, sent: 0, failed: 0 };
+      this.#notePause(paused);
+      if (paused) {
+        await this.#updateFailedDays(kstDateOf(this.deps.clock.now()));
+        return { deferred: true, paused: true, sent: 0, failed: 0 };
+      }
+    }
     const today = kstDateOf(this.deps.clock.now());
     const yesterday = addDays(today, -1);
     const first = addDays(today, -KOPIS_LOOKBACK_DAYS);
@@ -77,6 +94,14 @@ export class KopisDailyReporter {
     }
     await this.#updateFailedDays(today);
     return yesterdayPending || remaining ? { deferred: true, ...total } : total;
+  }
+
+  /** 멈춤 상태가 바뀔 때만 정보 로그 한 줄(10분마다 같은 줄을 되풀이하지 않는다, 계획 F-07-16-g3 §1의 7) */
+  #notePause(paused: boolean): void {
+    if (paused === this.#wasPaused) return;
+    this.#wasPaused = paused;
+    if (paused) this.deps.log.info({ kind: 'kopis-report-paused' }, `명령 9로 공연예술통합전산망 1일 전송을 멈췄다(다시 켜면 지난 ${KOPIS_LOOKBACK_DAYS}일 안의 밀린 날을 보낸다)`);
+    else this.deps.log.info({ kind: 'kopis-report-resumed' }, '명령 9 멈춤이 풀려 공연예술통합전산망 1일 전송을 다시 한다');
   }
 
   /** 하루치 묶음 하나 */

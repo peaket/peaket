@@ -96,8 +96,11 @@ function botLevel(p: Record<string, unknown>): Record<string, unknown> {
 export const LOG_LEVEL_SERVICES = ['core-svc', 'identity-svc', 'ops-svc', 'payment-svc', 'purchase-svc', 'queue-svc', 'ticket-svc'] as const;
 /** 명령 8의 수준은 올리는 둘뿐이다(내리는 것은 만료·되돌리기의 INFO) */
 export const LOG_LEVEL_RAISED = ['DEBUG', 'TRACE'] as const;
-/** 명령 9가 끌 수 있는 기능 플래그(서버 쪽에 실제 끄는 쪽이 있는 것만) */
-export const FEATURE_FLAGS = ['reviews'] as const;
+/**
+ * 명령 9가 끌 수 있는 기능 플래그(서버 쪽에 실제 끄는 쪽이 있는 것만). reviews는 후기, kopis-report는 공연예술통합전산망 1일 전송
+ * 배경 작업(docs/features/control-tower.md §3 명령 9 '배경 작업 멈춤의 대상 이름', ADR-0445 결정 1). setting-commands가 이 목록을 다시 내보낸다
+ */
+export const FEATURE_FLAGS = ['reviews', 'kopis-report'] as const;
 
 /** 설정형 명령의 모르는 칸은 그 칸 이름을 detail로 돌려준다(테스트·openapi: detail = 어긋난 칸) */
 function onlySettingKeys(p: Record<string, unknown>, keys: readonly string[]): void {
