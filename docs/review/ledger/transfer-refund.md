@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 185 | 2 | 1 | 0 | 0 | 3 | 0 | 0 | 10 | 201 |
+| A | 188 | 2 | 1 | 0 | 0 | 3 | 0 | 0 | 10 | 204 |
 | B | 83 | 24 | 0 | 0 | 0 | 0 | 0 | 20 | 2 | 129 |
-| 합계 | 268 | 26 | 1 | 0 | 0 | 3 | 0 | 20 | 12 | 330 |
+| 합계 | 271 | 26 | 1 | 0 | 0 | 3 | 0 | 20 | 12 | 333 |
 
 ## docs/features/transfer-refund.md
 
@@ -216,6 +216,9 @@
 | R-T53 | ⑧ | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ⑧ 마지막 일정으로 계속 미루고 SEV3(`ONSALE_CALENDAR_UNAVAILABLE`)는 한 번, 읽은 적이 없으면 보내고 SEV3 | 자동 시험 | A | 시험: services/purchase-svc/test/event-refund-onsale-deferral.test.ts |
 | R-T53 | ⑨ | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ⑨ 내부 토큰·[from, to) ISO로 부르고 200이 아니거나 꼴이 틀리면 던진다 | 자동 시험 | A | 시험: services/purchase-svc/test/http-core-onsale-opens.test.ts, services/purchase-svc/test/start-f078-assembly.test.ts |
 | R-T53 | ⑩ | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ⑩ 끝 전에는 읽지도 보내지도 않고, 진행률 쓰기가 미룸을 지우지 않으며, 두 칸은 함께 있거나 함께 빈다 | 자동 시험 | A | 시험: services/purchase-svc/test-int/event-refund-onsale-deferral.int.test.ts |
+| R-T53 | ⑪ | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ⑪ 다시 볼 시각 −1ms의 `RUNNING`·`REFUND_WINDOW`에는 미룸 시작·다시 볼 시각 두 칸을 싣고, 그 시각부터·상한… | 자동 시험 | A | 시험: services/purchase-svc/test/event-refund-onsale-deferral-progress.test.ts |
+| R-T53 | ⑫ | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ⑫ 관제 상세 `progress.onsaleDeferral`의 `since`·`until`이 두 칸과 같은 시각이고 HTTP 응답에도 남으며, 한 칸만 오거나… | 자동 시험 | A | 시험: services/ops-svc/test/event-cancellations-http.test.ts, services/ops-svc/test/grpc-event-refunds.test.ts |
+| R-T53 | ⑬ | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ⑬ 있으면 d5 §7.8 미룸 배너와 다시 볼 시각(KST)을 한 번 보이고, 없거나 모양이 틀리면 배너가 없으며, 진행률·재개 조건·일시정지·재개 단추는… | 자동 시험 | A | 시험: apps/console-host/src/pages/cancellation/model/onsale.test.mjs, apps/console-host/src/pages/cancellation/ui/onsale-w… |
 
 ## docs/security/asvs/transfer-refund.md
 
