@@ -15,8 +15,8 @@
 | ST-T2 | — | 텔레메트리의 한 파티션에만 사건이 오고 나머지는 비어 있다(심장 박동… | 켬: 1초 칸이 끊기지 않고 신선도가 정상이다. 끔: 1초 칸은 그대로 나오지만 심장 박동이 없는 파티션 때문에 신선도가 나빠져 보이고, 3분 뒤… | 자동 시험 | B | 시험: services/ops-rt/test-int/ops-rt.int.test.ts, services/ops-rt/test/rows.test.ts 외 3곳 |
 | ST-T3 | — | 사건을 5초·15초·10분 늦게 보낸다 | 셋 모두 제 1초 칸에 들어간다(버리지 않는다). 이미 그린 칸은 다음 조회에서 고쳐진다 | 자동 시험 | B | 시험: services/ops-rt/test-int/ops-rt.int.test.ts, services/ops-svc/test/realtime-table.test.ts |
 | ST-T4 | — | ClickHouse를 30초 멈춘다 | 작업자는 묶음을 버리지 않고 그 파티션 소비를 멈췄다가, 돌아오면 이어 싣는다. 누락은 0이고 그동안 신선도가 나빠져 보인다. 원본 적재는 커버리지 대조에서 빈… | 자동 시험 | B | 시험: services/ops-rt/test-int/ops-rt.int.test.ts, services/ops-svc/test/realtime-table.test.ts |
-| ST-T5 | — | 한 기기 가명으로 pid 6명이 10분 안에 사전 검증한다. 모드는… | 후보 6건, `TrustVerdict` 그림자 6건, 격리 0건 | 자동 시험 | B | 시험: services/trust-svc/test-int/reassess-candidate.int.test.ts, services/trust-svc/test/reassess-candidate.test.ts |
-| ST-T6 | — | 모드 적용, 격리 상한을 넘는 후보 | 상한까지만 격리되고 나머지는 그림자로 남는다. SEV3가 뜬다. 이미 입장한 사람은 격리되지 않는다 | 자동 시험 | B | 시험: services/trust-svc/test-int/reassess-candidate.int.test.ts, services/trust-svc/test/reassess-candidate.test.ts |
+| ST-T5 | — | 한 기기 가명으로 pid 6명이 10분 안에 사전 검증한다. 모드는… | 후보 6건, `TrustVerdict` 그림자 6건, 격리 0건 | 자동 시험 | B | 시험: services/trust-svc/test-int/reassess-candidate.int.test.ts, services/trust-svc/test-int/reassess-chain.int.test.ts… |
+| ST-T6 | — | 모드 적용, 격리 상한을 넘는 후보 | 상한까지만 격리되고 나머지는 그림자로 남는다. SEV3가 뜬다. 이미 입장한 사람은 격리되지 않는다 | 자동 시험 | B | 시험: services/trust-svc/test-int/reassess-candidate.int.test.ts, services/trust-svc/test-int/reassess-chain.int.test.ts… |
 | ST-T7 | — | 원시 표를 비운 뒤(복원 사고) 다시 채우기를 돌린다. Kafka 7일… | 누적이 정답과 같다. 겹쳐 실린 행은 결과를 바꾸지 않는다 | 자동 시험 | B | 시험: services/ops-rt/test-int/ops-rt.int.test.ts |
 | ST-T8 | — | 다른 네임스페이스에서 작업자 파드의 지표 포트가 아닌 포트로 연결한다 | 연결이 막힌다. 작업자에는 관리 API가 없다 | 빈칸 | B | — |
 | ST-T9 | — | 같은 고정 사건 묶음(판매·반환·입금 되돌림과 다시 입금·부분 취소… | 판매 좌석(전체·등급·구역)·판매 금액·확정 주문·발권 티켓이 골드와 같다. 다시 확정된 주문은 퍼널에 한 번만 들어간다 | 빈칸 | B | — |
