@@ -114,6 +114,7 @@ import type {
   CreateOpsEventCancellationResumptionBody,
   CreateOpsEventScaleChangeBody,
   CreateOpsHomeLayoutBannerImageBody,
+  CreateOpsNotificationCsCaseRetry202,
   CreateOpsNotificationResend202,
   CreateOpsNotificationResendBody,
   CreateOpsNotificationTemplateActivationBody,
@@ -21548,6 +21549,122 @@ export const useCreateOpsNotificationResend = <TError = ErrorType<ProblemRespons
         TContext
       > => {
       return useMutation(getCreateOpsNotificationResendMutationOptions(options), queryClient);
+    }
+    export type createOpsNotificationCsCaseRetryResponse202 = {
+  data: CreateOpsNotificationCsCaseRetry202
+  status: 202
+}
+
+export type createOpsNotificationCsCaseRetryResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createOpsNotificationCsCaseRetryResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createOpsNotificationCsCaseRetryResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsNotificationCsCaseRetryResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsNotificationCsCaseRetryResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsNotificationCsCaseRetryResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createOpsNotificationCsCaseRetryResponseSuccess = (createOpsNotificationCsCaseRetryResponse202) & {
+  headers: Headers;
+};
+export type createOpsNotificationCsCaseRetryResponseError = (createOpsNotificationCsCaseRetryResponse400 | createOpsNotificationCsCaseRetryResponse401 | createOpsNotificationCsCaseRetryResponse403 | createOpsNotificationCsCaseRetryResponse404 | createOpsNotificationCsCaseRetryResponse409 | createOpsNotificationCsCaseRetryResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateOpsNotificationCsCaseRetryUrl = (deliveryId: string,) => {
+
+
+
+
+  return `/v1/ops/notification-deliveries/${encodeURIComponent(String(deliveryId))}/cs-case-retries`
+}
+
+/**
+ * FR-053, docs/features/notify.md §4.10.1 'CS 건 열기 대기열의 보이기·다시 열기', docs/design/d5-screen-blueprint.md §7.6. 배송의 csCaseQueue가 DEAD일 때(ops 입구 장애·검증 결함으로 CS 건을 끝내 열지 못함) 원인을 고친 뒤 부른다. core-svc가 DEAD 행만 PENDING·시도 0으로 되돌리고 다음 바퀴에 같은 사건 키로 CS 건을 연다(건이 둘 생기지 않는다). 본문 없음, 재인증·Idempotency-Key 없음(같은 요청을 다시 보내도 결과가 같다). 이미 처리 중(PENDING·RETRYING)이면 바꾸지 않고 202다. 감사 체인에 NOTIFICATION_CS_CASE_REQUEUED 한 줄을 남기고 받는 사람 원문은 싣지 않는다. Cache-Control: no-store
+ * @summary 알림 미도달 CS 건 다시 열기(CS 건 열기 대기열의 DEAD 행을 되돌림)
+ */
+export const createOpsNotificationCsCaseRetry = async (deliveryId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsNotificationCsCaseRetryResponseSuccess> => {
+
+  return orvalFetch<createOpsNotificationCsCaseRetryResponseSuccess>(getCreateOpsNotificationCsCaseRetryUrl(deliveryId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCreateOpsNotificationCsCaseRetryMutationKey = () => ['createOpsNotificationCsCaseRetry'] as const;
+
+export const getCreateOpsNotificationCsCaseRetryMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsNotificationCsCaseRetry>>, TError,CreateOpsNotificationCsCaseRetryMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createOpsNotificationCsCaseRetry>>, TError,CreateOpsNotificationCsCaseRetryMutationVariables, TContext> => {
+
+const mutationKey = getCreateOpsNotificationCsCaseRetryMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOpsNotificationCsCaseRetry>>, CreateOpsNotificationCsCaseRetryMutationVariables> = (props) => {
+          const {deliveryId} = props ?? {};
+
+          return  createOpsNotificationCsCaseRetry(deliveryId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateOpsNotificationCsCaseRetryMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsNotificationCsCaseRetry>>>
+
+    export type CreateOpsNotificationCsCaseRetryMutationError = ErrorType<ProblemResponse | UnauthorizedResponse>
+    export type CreateOpsNotificationCsCaseRetryMutationVariables = {deliveryId: string}
+
+    /**
+ * @summary 알림 미도달 CS 건 다시 열기(CS 건 열기 대기열의 DEAD 행을 되돌림)
+ */
+export const useCreateOpsNotificationCsCaseRetry = <TError = ErrorType<ProblemResponse | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsNotificationCsCaseRetry>>, TError,CreateOpsNotificationCsCaseRetryMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createOpsNotificationCsCaseRetry>>,
+        TError,
+        CreateOpsNotificationCsCaseRetryMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateOpsNotificationCsCaseRetryMutationOptions(options), queryClient);
     }
     export type listOpsNotificationTemplatesResponse200 = {
   data: ListOpsNotificationTemplates200

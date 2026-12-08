@@ -74,6 +74,7 @@ import {
 } from './modules/review/index.js';
 import {
   CatalogBookingNoticeView,
+  DrizzleFanNotifyStore,
   DrizzleNotifyHeldEvents,
   DrizzleNotifyUsageLedger,
   DrizzleWebhookStore,
@@ -324,11 +325,14 @@ const notifyBudgetGuard = new NotifyBudgetGuard({
   log: (line) => console.log(JSON.stringify(line)),
 });
 notifyBudgetHolder.guard = notifyBudgetGuard;
-// SES·Solapi 제공자 지표 일곱을 30초마다 낸다. 예산이 0이어도 지표는 계속 낸다
+// SES·Solapi 제공자 지표 일곱을 30초마다 낸다. 예산이 0이어도 지표는 계속 낸다.
+// 같은 주기에 CS 건 열기 대기열 게이지 둘도 낸다(F-06-9-queue). 대기열 표는 core_notify만 읽으므로 알림 연결로 만든다(0078)
+const notifyCsCaseQueue = new DrizzleFanNotifyStore(notifyDatabase);
 const notifyUsagePoller = new NotifyUsagePoller({
   ledger: notifyUsageLedger,
   account: notifyProviderAccount,
   signals: notifySignals,
+  csCaseQueue: notifyCsCaseQueue,
   clock: () => systemClock.now(),
   log: (line) => console.log(JSON.stringify(line)),
 });

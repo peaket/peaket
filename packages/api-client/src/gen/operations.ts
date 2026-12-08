@@ -111,6 +111,7 @@ export type OperationId =
   | 'createOpsHomeLayoutBannerImage'
   | 'createOpsNoticeTemplate'
   | 'createOpsNoticeTemplateApproval'
+  | 'createOpsNotificationCsCaseRetry'
   | 'createOpsNotificationResend'
   | 'createOpsNotificationTemplate'
   | 'createOpsNotificationTemplateActivation'
@@ -559,6 +560,7 @@ export const OPERATIONS = {
   createOpsHomeLayoutBannerImage: {operationId: "createOpsHomeLayoutBannerImage",method: "POST",path: "/v1/ops/home-layout/banner-images",host: "ops-api",kind: "upload",cookie: true},
   createOpsNoticeTemplate: {operationId: "createOpsNoticeTemplate",method: "POST",path: "/v1/ops/notice-templates",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsNoticeTemplateApproval: {operationId: "createOpsNoticeTemplateApproval",method: "POST",path: "/v1/ops/notice-templates/{templateId}/approvals",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
+  createOpsNotificationCsCaseRetry: {operationId: "createOpsNotificationCsCaseRetry",method: "POST",path: "/v1/ops/notification-deliveries/{deliveryId}/cs-case-retries",host: "ops-api",kind: "write",cookie: true},
   createOpsNotificationResend: {operationId: "createOpsNotificationResend",method: "POST",path: "/v1/ops/notification-deliveries/{deliveryId}/resends",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsNotificationTemplate: {operationId: "createOpsNotificationTemplate",method: "POST",path: "/v1/ops/notification-templates",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsNotificationTemplateActivation: {operationId: "createOpsNotificationTemplateActivation",method: "POST",path: "/v1/ops/notification-templates/{templateId}/activation",host: "ops-api",kind: "write",idempotent: true,cookie: true},

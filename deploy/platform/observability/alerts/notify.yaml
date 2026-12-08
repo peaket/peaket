@@ -167,3 +167,33 @@ spec:
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/notify.md#4104-비용예산부하-시험
             dashboard_url: /d/peaket-svc-core-svc
             description: '이번 달 알림 비용이 월 예산(PEAKET_NOTIFY_MONTHLY_BUDGET_KRW)에 닿았다(notify §4.10.4). 예매 확인서 이메일·웹 푸시는 계속 나가고 문자 대체만 멈춘다. 예산을 늘릴지 소유자가 정한다.'
+    # F-06-9-queue 알림 실패 CS 건 열기 대기열(notification_cs_case_job, 정본 notify §11 'CS 건 열기가 밀리지 않는다'·'CS 건 열기 대기열 지표',
+    #   docs/observability.md §5 '알림 발송 신호'). 두 게이지는 파드마다 같은 표를 읽어 같은 값을 내므로 max로, DEAD 계수는 파드가 따로 세므로
+    #   sum(increase(…[5m]))로 읽는다. 제공자 경보가 아니어서 dependency 라벨은 달지 않는다.
+    - name: notify-cs-case-queue
+      interval: 30s
+      rules:
+        - alert: notify_cs_case_queue_stuck
+          # 가장 오래된 처리 중 행이 30분 [가정]을 넘은 채 5분이면 SEV3(재시도 30초·1분·5분·30분이 연달아 실패했다는 뜻)
+          expr: max(notify_cs_case_job_oldest_open_seconds) > 1800
+          for: 5m
+          labels:
+            severity: sev3
+            kind: cause
+          annotations:
+            summary: 알림 미도달 CS 건을 30분 넘게 열지 못하고 있다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/notify.md#4101-cs-다시-보내기
+            dashboard_url: /d/peaket-svc-core-svc
+            description: 'CS 건 열기 대기열에서 가장 오래된 처리 중 행이 30분 [가정]을 넘었다(notify §11). core-svc 발송 워커가 ops-svc 내부 CS 건 입구(POST /internal/v1/cs-cases)에 닿지 못하고 있다. ops-svc 상태와 내부 토큰을 확인한다. 행이 DEAD가 되면 원인을 고친 뒤 SCR-045 알림 미도달 건에서 [CS 건 다시 열기]로 다시 연다.'
+        - alert: notify_cs_case_dead
+          # CS 건 열기 대기열 행이 DEAD가 되면 5분 안에 1건이어도 바로 SEV3(ADR-0078 DEAD 1건)
+          expr: sum(increase(notify_cs_case_job_dead_total[5m])) > 0
+          for: 0m
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: 알림 미도달 CS 건을 끝내 열지 못했다(DEAD)
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/notify.md#4101-cs-다시-보내기
+            dashboard_url: /d/peaket-svc-core-svc
+            description: 'CS 건 열기 대기열 행이 8번 실패(max_attempts)나 ops 입구 거절(rejected)로 DEAD가 됐다(notify §4.10.1·§11). 그 배송은 CS 건이 없어 1영업일 기한이 걸리지 않는다. ops 입구 장애·검증 결함을 고친 뒤 SCR-045 알림 미도달 건에서 [CS 건 다시 열기]를 누른다.'

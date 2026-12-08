@@ -22,7 +22,16 @@ export interface NotificationDeliveryItem {
   readonly lastAttemptAt: string;
   readonly resendNo: number;
   readonly orderIdMasked: string;
+  /** 그 배송의 CS 건 열기 대기열 상태(notify §4.10.1). core가 주지 않으면 null이고, 쓰임새가 응답에 늘 null로라도 싣는다 */
+  readonly csCaseQueue?: NotificationCsCaseQueueStatus | null;
 }
+
+/** CS 건 열기 대기열(notification_cs_case_job) 상태. DEAD면 화면이 [CS 건 다시 열기]를 보인다 */
+export const NOTIFICATION_CS_CASE_QUEUE_STATUSES = ['PENDING', 'RETRYING', 'DONE', 'DEAD'] as const;
+export type NotificationCsCaseQueueStatus = (typeof NOTIFICATION_CS_CASE_QUEUE_STATUSES)[number];
+
+/** core 내부 다시 열기 결과(core 저장소 결과와 같은 이름) */
+export type NotificationCsCaseRequeueResult = 'REQUEUED' | 'ALREADY_PENDING' | 'ALREADY_DONE' | 'NOT_FOUND';
 
 export interface NotificationDeliveryPage {
   readonly items: readonly NotificationDeliveryItem[];
@@ -54,6 +63,11 @@ export interface NotificationDeliveryCore {
   resend(input: { deliveryId: string; reason: string; actorId: string; actorRole: string; idempotencyKey: string }): Promise<{ status: 'PENDING' }>;
   /** GET /internal/v1/notify/deliveries. 가린 받는 사람만 온다 */
   list(input: NotificationDeliveryListInput): Promise<NotificationDeliveryPage>;
+  /**
+   * POST /internal/v1/notify/cs-case-jobs/{deliveryId}/requeue. 닿지 못하면 NotificationCoreProblem('UNAVAILABLE').
+   * 다시 열기만 하지 않는 대역(목록·다시 보내기 시험)을 위해 선택이고, 없으면 쓰임새가 503으로 닫는다
+   */
+  requeueCsCase?(deliveryId: string): Promise<NotificationCsCaseRequeueResult>;
 }
 
 /** 알림이 끝내 닿지 않은 건의 CS 건(기한 1영업일 [가정], d5 §7.6). core 발송기가 여는 길과 같은 저장소를 쓴다 */

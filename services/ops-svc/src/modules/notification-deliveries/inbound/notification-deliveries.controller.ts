@@ -2,8 +2,14 @@
 // 목록은 CS 담당자·operator·commander가 읽고(viewer는 403), 다시 보내기는 cs_lead만 한다.
 // 쓰기는 쿠키 인증이므로 X-Requested-With(비-safelisted 머리, 사전 요청을 강제한다)와 X-Reauth-Token(act OPS_COMMAND, 패스키)을 요구한다.
 // Idempotency-Key는 필수이고, 사유 1~200자 밖은 422 invalid-reason이다. 응답은 늘 Cache-Control: no-store다.
+// F-06-9-queue [CS 건 다시 열기](createOpsNotificationCsCaseRetry)는 cs_agent·cs_lead, X-Requested-With만 요구하고 본문·재인증·Idempotency-Key가 없다.
 import { Body, Controller, Get, Header, Headers, HttpCode, Inject, Optional, Param, Post, Req } from '@nestjs/common';
-import { CreateOpsNotificationResendResponse, ListOpsNotificationDeliveriesQueryParams, ListOpsNotificationDeliveriesResponse } from '@peaket/contracts/openapi/ops';
+import {
+  CreateOpsNotificationCsCaseRetryResponse,
+  CreateOpsNotificationResendResponse,
+  ListOpsNotificationDeliveriesQueryParams,
+  ListOpsNotificationDeliveriesResponse,
+} from '@peaket/contracts/openapi/ops';
 import { ContractQuery, ContractRouteSchema, CurrentPrincipal, parseIdempotencyKey, idempotencyKeyInvalid, ProblemError, Roles, type Principal } from '@peaket/platform';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -21,6 +27,20 @@ const one = (v: string | string[] | undefined): string | undefined => (typeof v 
 const reauthRequired = () => new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
 const reauthUnavailable = () => new ProblemError({ type: 'reauth-unavailable', status: 503, title: '재인증 검증기를 쓸 수 없습니다', retryAfterSeconds: 5 });
 const invalidRequest = (title: string) => new ProblemError({ type: 'invalid-request', status: 400, title });
+const deliveryNotFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다', detail: '알림 배송을 찾을 수 없습니다' });
+
+/** 쿠키 인증 쓰기의 X-Requested-With(비-safelisted 머리, 사전 요청을 강제한다, ASVS 3.5.1). 없거나 비면 400 */
+function requireRequestedWith(request: FastifyRequest): void {
+  const requestedWith = request.headers['x-requested-with'];
+  if (typeof requestedWith !== 'string' || requestedWith.trim() === '') throw invalidRequest('X-Requested-With 머리가 없습니다');
+}
+
+/** 배송 ID는 UUID만. 틀리면 없는 배송과 같은 404다 */
+function deliveryIdOf(raw: string): string {
+  const deliveryId = raw.toLowerCase();
+  if (!z.uuid().safeParse(deliveryId).success) throw deliveryNotFound();
+  return deliveryId;
+}
 
 @Controller('v1/ops/notification-deliveries')
 export class NotificationDeliveriesController {
@@ -56,16 +76,23 @@ export class NotificationDeliveriesController {
     @CurrentPrincipal() me: Principal,
     @Headers('idempotency-key') idempotencyKey: string | undefined,
   ): Promise<z.output<typeof CreateOpsNotificationResendResponse>> {
-    const requestedWith = request.headers['x-requested-with'];
-    if (typeof requestedWith !== 'string' || requestedWith.trim() === '') throw invalidRequest('X-Requested-With 머리가 없습니다');
+    requireRequestedWith(request);
     const key = parseIdempotencyKey(idempotencyKey);
     if (!key) throw idempotencyKeyInvalid();
     const parsed = ResendBody.safeParse(body ?? {});
     if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
     await this.#verifyReauth(me, request);
-    const deliveryId = deliveryIdRaw.toLowerCase();
-    if (!z.uuid().safeParse(deliveryId).success) throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다', detail: '알림 배송을 찾을 수 없습니다' });
-    return this.deliveries.resend(actorOf(me), deliveryId, key, parsed.data.reason);
+    return this.deliveries.resend(actorOf(me), deliveryIdOf(deliveryIdRaw), key, parsed.data.reason);
+  }
+
+  @Post(':deliveryId/cs-case-retries')
+  @HttpCode(202)
+  @Header('Cache-Control', 'no-store')
+  @Roles(['cs_agent', 'cs_lead'])
+  @ContractRouteSchema({ responses: { 202: CreateOpsNotificationCsCaseRetryResponse } })
+  async retryCsCase(@Param('deliveryId') deliveryIdRaw: string, @Req() request: FastifyRequest, @CurrentPrincipal() me: Principal): Promise<z.output<typeof CreateOpsNotificationCsCaseRetryResponse>> {
+    requireRequestedWith(request);
+    return this.deliveries.requeueCsCase(actorOf(me), deliveryIdOf(deliveryIdRaw));
   }
 
   /** X-Reauth-Token(act=OPS_COMMAND, 패스키, 그 세션)을 본다. 막히면 감사·CS 건을 쓰지 않는다 */

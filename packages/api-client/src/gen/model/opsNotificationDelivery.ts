@@ -10,6 +10,7 @@
  * OpenAPI spec version: 1.0.0-draft
  */
 import type { OpsNotificationDeliveryChannel } from './opsNotificationDeliveryChannel';
+import type { OpsNotificationDeliveryCsCaseQueue } from './opsNotificationDeliveryCsCaseQueue';
 import type { OpsNotificationDeliveryProviderStatus } from './opsNotificationDeliveryProviderStatus';
 import type { OpsNotificationDeliveryRequestedChannel } from './opsNotificationDeliveryRequestedChannel';
 import type { OpsNotificationDeliveryStatus } from './opsNotificationDeliveryStatus';
@@ -48,4 +49,9 @@ export interface OpsNotificationDelivery {
   resendNo: number;
   /** 주문 ID 끝 네 자리만 */
   orderIdMasked: string;
+  /**
+     * 그 배송의 알림 미도달 CS 건 열기 상태(notification_cs_case_job, docs/features/notify.md §4.10.1 'CS 건 열기 대기열의 보이기·다시 열기'). DEAD면 CS 건을 끝내 열지 못했으므로 POST /v1/ops/notification-deliveries/{deliveryId}/cs-case-retries로 다시 연다. 다시 보낸 배송은 원래 배송의 행을 본다. 대기열 행이 없거나 정리됐거나 제공자 웹훅이 연 건이면 null. 예전 서버는 칸이 없을 수 있다(없으면 null로 읽는다)
+     * @nullable
+     */
+  csCaseQueue?: OpsNotificationDeliveryCsCaseQueue;
 }

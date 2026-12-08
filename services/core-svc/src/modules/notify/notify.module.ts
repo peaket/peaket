@@ -227,8 +227,8 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
     },
     {
       provide: NotificationDeliveries,
-      useFactory: (s: FanNotifyStore, r: RecipientDirectory) => new NotificationDeliveries({ store: s, recipients: r, log: (line) => console.log(JSON.stringify(line)) }),
-      inject: [FAN_NOTIFY_SENDER_STORE, FAN_NOTIFY_RECIPIENTS],
+      useFactory: (s: FanNotifyStore, r: RecipientDirectory, c: Clock) => new NotificationDeliveries({ store: s, recipients: r, clock: c, log: (line) => console.log(JSON.stringify(line)) }),
+      inject: [FAN_NOTIFY_SENDER_STORE, FAN_NOTIFY_RECIPIENTS, CLOCK],
     },
     {
       provide: WalletReminderGuard,

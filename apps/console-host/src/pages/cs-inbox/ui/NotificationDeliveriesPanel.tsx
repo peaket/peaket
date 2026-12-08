@@ -2,12 +2,17 @@
 // 목록은 listOpsNotificationDeliveries(가린 받는 사람만), [다시 보내기]는 cs_lead만 createOpsNotificationResend로 부른다.
 // 사유 대화상자 → 재인증(act OPS_COMMAND) → Idempotency-Key·X-Requested-With·X-Reauth-Token → 202 → 목록 다시 읽기.
 // 토큰은 메모리에만 두고 그 요청 하나에 쓰며, 사유 초안은 화면 상태에만 둔다(브라우저 저장소 0).
+// F-06-9-queue: 줄마다 CS 건 열기 상태 글을 보이고, 대기열이 DEAD면 [CS 건 다시 열기](cs_agent·cs_lead)를
+// createOpsNotificationCsCaseRetry로 부른다(본문 없음, X-Requested-With만, 재인증·멱등 키 없음) → 알림 → 목록 다시 읽기.
 import { type KeyboardEvent, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
 import {
   RESEND_REASON_MAX,
   channelText,
+  csCaseQueueNoteOf,
+  csCaseRetryActionFor,
+  csCaseRetryResultOf,
   deliveryActionFor,
   deliveryKindLabel,
   deliveryListErrorOf,
@@ -17,6 +22,7 @@ import {
   resendErrorOf,
   resendKeyAfter,
   resendReasonLength,
+  type CsCaseRetryResult,
   type DeliveryView,
   type ProblemLike,
 } from '../model/deliveries';
@@ -43,6 +49,8 @@ export function NotificationDeliveriesPanel({ role }: { role: string }) {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [reauthOpen, setReauthOpen] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
+  /** CS 건 다시 열기를 보내는 중인 배송 ID(두 번 누르지 않게) */
+  const [retryingId, setRetryingId] = useState<string | null>(null);
   const token = useRef<string | null>(null);
   const key = useRef<string | null>(null);
   const reasonRef = useRef<HTMLTextAreaElement>(null);
@@ -131,6 +139,23 @@ export function NotificationDeliveriesPanel({ role }: { role: string }) {
     }
   };
 
+  const retryCsCase = async (delivery: DeliveryView) => {
+    setRetryingId(delivery.deliveryId);
+    setNotice(null);
+    let outcome: CsCaseRetryResult;
+    try {
+      const { createOpsNotificationCsCaseRetry } = await ops();
+      await createOpsNotificationCsCaseRetry(delivery.deliveryId, { headers: { 'X-Requested-With': 'XMLHttpRequest' } as HeadersInit });
+      outcome = csCaseRetryResultOf({ status: 202 });
+    } catch (e) {
+      outcome = csCaseRetryResultOf(e as ProblemLike);
+    } finally {
+      setRetryingId(null);
+    }
+    setNotice({ tone: outcome.reload ? 'ok' : 'bad', text: outcome.text });
+    if (outcome.reload) await load(filter);
+  };
+
   const items = list.kind === 'ready' ? list.items : [];
 
   return (
@@ -177,7 +202,7 @@ export function NotificationDeliveriesPanel({ role }: { role: string }) {
         {items.length > 0 ? (
           <div className="table-wrap">
             <table className="table dense">
-              <caption className="sr-only">알림 미도달 건. 배송 상태·받는 사람(가림)·마지막 시도 시각이고, CS 책임자만 다시 보낼 수 있습니다</caption>
+              <caption className="sr-only">알림 미도달 건. 배송 상태·CS 건 열기 상태·받는 사람(가림)·마지막 시도 시각이고, CS 책임자만 다시 보낼 수 있으며 CS 건을 열지 못한 줄은 CS 담당자가 다시 엽니다</caption>
               <thead>
                 <tr>
                   <th scope="col">알림</th>
@@ -194,6 +219,9 @@ export function NotificationDeliveriesPanel({ role }: { role: string }) {
                   const action = deliveryActionFor(v, role);
                   const reasonId = `resend-reason-${v.deliveryId}`;
                   const provider = providerStatusLabel(v.providerStatus);
+                  const csNote = csCaseQueueNoteOf(v);
+                  const csAction = csCaseRetryActionFor(v, role);
+                  const csReasonId = `cs-case-retry-reason-${v.deliveryId}`;
                   return (
                     <tr key={v.deliveryId}>
                       <td>
@@ -204,6 +232,7 @@ export function NotificationDeliveriesPanel({ role }: { role: string }) {
                         {deliveryStatusLabel(v.status)}
                         <span className="t-xs muted"> · {provider}</span>
                         {v.providerResultCode ? <span className="mono t-xs muted"> ({v.providerResultCode})</span> : null}
+                        {csNote ? <div className="t-xs">{csNote.tone === 'warning' ? <span className="badge badge-warning">{csNote.text}</span> : <span className="muted">{csNote.text}</span>}</div> : null}
                       </td>
                       <td className="mono t-xs">{v.recipientMasked ?? '—'}</td>
                       <td className="t-xs">{kstText(v.lastAttemptAt)}</td>
@@ -217,6 +246,25 @@ export function NotificationDeliveriesPanel({ role }: { role: string }) {
                             <span className="t-xs muted" id={reasonId}>
                               {action.reason}
                             </span>
+                          ) : null}
+                          {csAction ? (
+                            <>
+                              <button
+                                className="btn btn-outline btn-sm"
+                                type="button"
+                                disabled={!csAction.enabled || retryingId !== null}
+                                aria-disabled={!csAction.enabled || undefined}
+                                aria-describedby={csAction.reason ? csReasonId : undefined}
+                                onClick={() => void retryCsCase(v)}
+                              >
+                                {retryingId === v.deliveryId ? '여는 중…' : 'CS 건 다시 열기'}
+                              </button>
+                              {csAction.reason ? (
+                                <span className="t-xs muted" id={csReasonId}>
+                                  {csAction.reason}
+                                </span>
+                              ) : null}
+                            </>
                           ) : null}
                         </div>
                       </td>

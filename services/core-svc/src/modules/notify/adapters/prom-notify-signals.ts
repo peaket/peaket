@@ -73,6 +73,10 @@ export class PromNotifySignals implements NotifySignals {
   readonly #solapiBalanceMessages = new Gauge({ name: 'notify_solapi_balance_messages', help: 'Solapi에서 남아 보낼 수 있는 건수', registers: [] });
   readonly #solapiTemplateRejected = new Counter({ name: 'notify_solapi_template_rejected_total', help: 'Solapi 템플릿 반려·휴면으로 거절된 수', registers: [] });
   readonly #solapiIpDenied = new Counter({ name: 'notify_solapi_ip_denied_total', help: 'Solapi가 허용 IP 밖이라 거절한 수', registers: [] });
+  // F-06-9-queue 알림 실패 CS 건 열기 대기열(notify §11 'CS 건 열기가 밀리지 않는다'). 게이지는 라벨 없음, 계수는 reason 하나
+  readonly #csCaseOpen = new Gauge({ name: 'notify_cs_case_job_open', help: 'CS 건 열기 대기열의 처리 중(PENDING·RETRYING) 행 수', registers: [] });
+  readonly #csCaseOldestOpen = new Gauge({ name: 'notify_cs_case_job_oldest_open_seconds', help: 'CS 건 열기 대기열에서 가장 오래된 처리 중 행의 나이(초, 만든 때부터)', registers: [] });
+  readonly #csCaseDead = new Counter({ name: 'notify_cs_case_job_dead_total', help: 'CS 건 열기 대기열 행을 DEAD로 바꾼 수(1건이면 SEV3)', labelNames: ['reason'] as const, registers: [] });
 
   constructor(private readonly o: PromNotifySignalsOptions = {}) {}
 
@@ -101,6 +105,9 @@ export class PromNotifySignals implements NotifySignals {
     registry.registerMetric(this.#solapiBalanceMessages);
     registry.registerMetric(this.#solapiTemplateRejected);
     registry.registerMetric(this.#solapiIpDenied);
+    registry.registerMetric(this.#csCaseOpen);
+    registry.registerMetric(this.#csCaseOldestOpen);
+    registry.registerMetric(this.#csCaseDead);
     // 게이지는 만들기만 하면 0으로 보인다. 성공한 읽기가 있을 때만 시계열을 만들도록 지운다(0을 만들지 않는다)
     this.#budgetRatio.remove();
     this.#sesQuotaUsedRatio.remove();
@@ -108,6 +115,8 @@ export class PromNotifySignals implements NotifySignals {
     this.#sesComplaintRatio.remove();
     this.#solapiDailyQuotaRatio.remove();
     this.#solapiBalanceMessages.remove();
+    this.#csCaseOpen.remove();
+    this.#csCaseOldestOpen.remove();
     return this;
   }
 
@@ -184,6 +193,19 @@ export class PromNotifySignals implements NotifySignals {
   solapiReject(kind: 'template' | 'ip'): void {
     if (kind === 'template') this.#solapiTemplateRejected.inc();
     else this.#solapiIpDenied.inc();
+  }
+  /** 대기열 게이지. undefined(읽기 실패)면 두 시계열을 지우고, 처리 중 행이 없으면(나이 null) 나이 시계열만 지운다 */
+  csCaseQueue(stats: { open: number; oldestOpenSeconds: number | null } | undefined): void {
+    if (stats === undefined) {
+      this.#csCaseOpen.remove();
+      this.#csCaseOldestOpen.remove();
+      return;
+    }
+    this.#csCaseOpen.set(stats.open);
+    this.#setOrRemove(this.#csCaseOldestOpen, stats.oldestOpenSeconds ?? undefined);
+  }
+  csCaseDead(reason: 'max_attempts' | 'rejected'): void {
+    this.#csCaseDead.inc({ reason });
   }
   budgetExhausted(): boolean {
     return this.o.budget?.budgetExhausted() ?? false;

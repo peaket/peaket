@@ -84,6 +84,14 @@
 | 구현 | core `src/modules/notify/{domain/fan-notify-ports.ts, domain/fan-notify-records.ts, adapters/db/drizzle-fan-notify-store.ts, adapters/memory-fan-notify-store.ts, adapters/prom-notify-signals.ts, application/fan-notification-worker.ts, application/notification-deliveries.ts, application/notify-usage-poller.ts, inbound/internal-notify-deliveries.controller.ts, index.ts}`, `src/main.ts`(폴러 조립이 바뀌면); ops `src/modules/notification-deliveries/{domain/ports.ts, adapters/http-core-notification-deliveries.ts, application/notification-deliveries.ts, inbound/notification-deliveries.controller.ts}`; 콘솔 위 세 파일; `deploy/platform/observability/alerts/notify.yaml`; `docs/api/openapi.yaml`과 `packages/contracts`·`packages/api-client` 생성물 |
 | 문서(구현 담당) | ASVS notify 구현 상태 줄을 '계획'에서 '구현'으로 바꾼다 |
 
+### 4.2 구현이 정한 것(2026-12-08, 구현 담당)
+
+- **내부 202 본문에 `result`를 더한다**: core 내부 `POST /internal/v1/notify/cs-case-jobs/{deliveryId}/requeue`의 202는 `{status: "PENDING", result: "REQUEUED" | "ALREADY_PENDING"}`이다. 정본 §4.10.1의 `{status}` 하나로는 ops가 감사 결과 `REQUEUED`·`ALREADY_PENDING`을 가를 수 없어서다. 공개 계약 `createOpsNotificationCsCaseRetry`의 202는 그대로 `{status}` 하나이고, ops 어댑터는 `result`가 없거나 모르는 값이면 `REQUEUED`로 본다(결과는 목록의 `csCaseQueue`로 다시 확인된다). 정본 notify §4.10.1 그 문장에 이 내부 칸을 한 구절 더했다.
+- **포트 둘을 선택으로 둔다(ops)**: `NotificationDeliveryCore.requeueCsCase?`와 `NotificationDeliveryItem.csCaseQueue?`는 선택이다. 고정된 기존 시험(`notification-deliveries.http.test.ts`)의 대역이 두 이름 없이 포트를 구현하기 때문이다. 쓰임새가 목록 응답에 늘 `csCaseQueue`(없으면 `null`)를 싣고, `requeueCsCase`가 없으면 503 `notify-sender-unavailable`로 닫는다.
+- **목록의 상태 읽기 실패**: 같은 알림 연결(`core_notify`)이라 원장 읽기와 함께 실패하므로 따로 감싸지 않는다(목록 전체가 503). 실패를 `null`로 덮으면 `DEAD`가 숨기 때문이다.
+- **경보 이름**: `notify_cs_case_queue_stuck`(나이, cause)·`notify_cs_case_dead`(DEAD, hygiene), 묶음 `notify-cs-case-queue`, 런북 `notify.md#4101-cs-다시-보내기`.
+- **게이트웨이**: `gw-ops`의 `/v1/ops/notification-deliveries` PathPrefix가 새 경로를 덮어 라우트 원천을 바꾸지 않았다(§3).
+
 ## 5. 시험 목록
 
 이름에 ID와 세부 번호를 단다. 이 묶음은 N-T29 ㉑~㉔, N-T30 ⑬~⑭, N-T32 ⑫~⑮를 쓴다(N-T32 ⑯~㉑은 F-06-9-load).
@@ -235,6 +243,29 @@
 | review | claude-lanecs-f069q-test-review | claude-opus-5-5 | 2026-12-08T13:16:00+09:00 | 2026-12-08T13:40:00+09:00 |
 | test | claude-lanecs-f069q-test | claude-opus-5-5 | 2026-12-08T13:45:00+09:00 | 2026-12-08T14:15:00+09:00 |
 | review | claude-lanecs-f069q-test-review | claude-opus-5-5 | 2026-12-08T13:27:00+09:00 | 2026-12-08T13:36:00+09:00 |
+| impl | claude-lanecs-f069q-impl | claude-opus-5-5 | 2026-12-08T13:40:00+09:00 | 2026-12-08T14:30:00+09:00 |
+
+## 시험 결과
+
+구현 담당 `claude-lanecs-f069q-impl`, 2026-12-08, 작업 폴더 `D:/ticketpass-lane-cs-e`(의존 빌드 끝난 상태, 계약 gen 뒤 `@peaket/contracts` build). 기계가 바빠 파일·패키지 단위로 돌렸다. 고정 시험(`5ab9f73cc`)은 고치지 않았다.
+
+| 게이트 | 명령 | 결과 |
+| --- | --- | --- |
+| core 새 시험 | `vitest run test/notify-cs-case-ops.test.ts` | 6 통과(N-T29 ㉑·㉒·㉓, N-T32 ⑫·⑫-b·⑬) |
+| core 회귀 | `vitest run test/notify-cs-case-queue.test.ts test/notify-cs-cases.test.ts test/notify-provider-metrics.test.ts test/notify-deliveries.test.ts test/notify-budget.test.ts` | 5파일 29 통과 |
+| ops 새 시험·회귀 | `vitest run test/notification-cs-case-retry.test.ts test/notification-deliveries.http.test.ts test/http-core-notification-deliveries.test.ts` | 3파일 12 통과(새 3) |
+| 콘솔 | `node --test src/pages/cs-inbox/model/deliveries.test.mjs src/pages/cs-inbox/ui/notification-deliveries-wiring.test.mjs src/pages/cs-inbox/ui/wiring.test.mjs` | 28 통과(⑬-c 2·⑬-d 2 포함, 기존 ⑩ 기대값 변경분 통과) |
+| 관측 | `node --test deploy/platform/observability/test/notify.test.mjs` | 8 통과(N-T32 ⑭ promtool 두 묶음·⑮ 포함) |
+| 타입 검사 | `tsc --noEmit`(core-svc·ops-svc·console-host 각각) | 오류 0 |
+| 린트 | `pnpm lint` | 오류 0 |
+| 계약 | `pnpm --filter @peaket/contracts gen:check` / `pnpm --filter @peaket/api-client test` | 통과 / 10파일 123 통과 |
+| 계약 깨짐 | `node tools/ci/contract-breaking.mjs --target develop` | 통과(이 묶음 변경은 선택 칸·새 경로뿐, 경고는 v0.2.0 이후 다른 묶음 몫) |
+| 게이트웨이 | `node tools/ci/gateway-routes.mjs --check` | 처음엔 생성 파일 다섯의 계약 해시가 달라 실패 → `--write`로 다시 만듦(gw-ops에 `cs-case-retries` POST·OPTIONS 줄, 원천 `routes/gw-ops.yaml`은 그대로) → 통과 |
+| 문서 | `python -X utf8 tools/doc-check/check_all.py` | 오류 0, 경고 15(모두 이 묶음 밖이거나 예정 문서 `browser-check/F-06-9-queue.md`) |
+| core 통합 N-T29 ㉔ | `test:integration test-int/notify-cs-case-queue.int.test.ts`(Docker) | 미실행(잠금): `lock.sh take docker lane-cs-F-06-9-queue`로 13:58~14:26(28분) 줄 섰으나 7번째→4번째에서 끝남. CI(`ci-node` core 통합)가 확인한다 |
+
+- **N-T32 ⑭ promtool**: `notify.test.mjs`가 `tools/ci/prom-rules.mjs`로 고정 이미지를 Docker로 몇 초씩 돌린다. 잠금을 잡기 전에 파일 전체를 돌려 ⑭가 함께 돌았다(잠금 없이 짧은 컨테이너 넷). 두 묶음 모두 통과해 '구현 게이트에서 첫 실행' 몫은 끝났다.
+- **시험 이의**: 없다.
 
 ## 열린 질문·막는 것
 

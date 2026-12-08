@@ -237,6 +237,7 @@ x-peaket-problem-types:
     notify-sender-unavailable: { status: 503, title: "알림 발송기를 쓸 수 없습니다" }
     notification-resend-not-allowed: { status: 409, title: "지금은 다시 보낼 수 없습니다" }
     notification-resend-rate-limited: { status: 429, title: "다시 보내기 한도를 넘었습니다" }
+    notification-cs-case-already-open: { status: 409, title: "이미 CS 건이 열렸습니다" }
     invalid-reason: { status: 422, title: "다시 보내는 사유가 올바르지 않습니다" }
     invalid-request: { status: 400, title: "요청이 올바르지 않습니다" }
     notification-deliveries-unavailable: { status: 503, title: "알림 배송 목록을 읽을 수 없습니다" }
@@ -5037,6 +5038,7 @@ components:
         lastAttemptAt: { type: string, format: date-time }
         resendNo: { type: integer, minimum: 0, description: "다시 보낸 횟수. 처음 0" }
         orderIdMasked: { type: string, description: "주문 ID 끝 네 자리만" }
+        csCaseQueue: { type: [string, 'null'], enum: [PENDING, RETRYING, DONE, DEAD, null], description: "그 배송의 알림 미도달 CS 건 열기 상태(notification_cs_case_job, docs/features/notify.md §4.10.1 'CS 건 열기 대기열의 보이기·다시 열기'). DEAD면 CS 건을 끝내 열지 못했으므로 POST /v1/ops/notification-deliveries/{deliveryId}/cs-case-retries로 다시 연다. 다시 보낸 배송은 원래 배송의 행을 본다. 대기열 행이 없거나 정리됐거나 제공자 웹훅이 연 건이면 null. 예전 서버는 칸이 없을 수 있다(없으면 null로 읽는다)" }
     OpsNotificationTemplate:
       type: object
       description: "알림 템플릿 판 요약(목록·상태 변경 응답, docs/features/notify.md §4.12, ADR-0391)"
@@ -8924,6 +8926,29 @@ paths:
         '503': { $ref: '#/components/responses/Problem', description: "notification-deliveries-unavailable(core-svc 알림 원장에 닿지 못함)" }
   /v1/ops/notification-deliveries/{deliveryId}/resends:
     post: { operationId: createOpsNotificationResend, tags: [ops], x-peaket-roles: [cs_lead], summary: "예매 확정 알림 다시 보내기(CS 책임자, 사유 필수)", description: "FR-053, docs/features/notify.md §4.10.1, ADR-0389. BOOKING_CONFIRMED 배송 가운데 FAILED·DEAD·EXPIRED만 받는다. SENT·DELIVERED는 409 notification-resend-not-allowed, BOUNCED·COMPLAINED는 같은 주소로 다시 보내지 않는다. 배송당 3회 [가정], 주문 하루 3회 [가정], cs_lead 분당 10회 [가정]. 새 작업은 notice-view·catalog로 vars를 다시 만들고 resend_of·resend_no를 남긴다. 같은 Idempotency-Key는 202 하나다. SCR-045 알림 미도달 건이 부른다", security: [{ opsCookie: [] }], parameters: [{ name: deliveryId, in: path, required: true, schema: { type: string, format: uuid } }, { $ref: '#/components/parameters/IdempotencyKey' }, { name: X-Requested-With, in: header, required: true, description: "쿠키 인증 쓰기의 사전 요청을 강제하는 비-safelisted 머리(docs/api/guidelines.md §9). 없으면 400", schema: { type: string } }], requestBody: { required: true, content: { application/json: { schema: { additionalProperties: false, type: object, required: [reason], properties: { reason: { type: string, minLength: 1, maxLength: 200, description: "다시 보내는 사유. 공백만이면 422" } } } } } }, responses: { '202': { description: "다시 보내기 작업을 만듦", content: { application/json: { schema: { type: object, required: [status], properties: { status: { type: string, enum: [PENDING] } } } } } }, '400': { $ref: '#/components/responses/Problem', description: "idempotency-key-invalid·invalid-request(X-Requested-With 없음)" }, '403': { $ref: '#/components/responses/Problem', description: "cs_lead가 아니거나 reauth-required(다시 인증 필요)" }, '404': { $ref: '#/components/responses/Problem', description: "없는 배송" }, '409': { $ref: '#/components/responses/Problem', description: "notification-resend-not-allowed(상태·상한·진행 중)" }, '422': { $ref: '#/components/responses/Problem', description: "invalid-reason(사유 없음·1~200자 밖)·idempotency-key-reused" }, '429': { $ref: '#/components/responses/Problem', description: "notification-resend-rate-limited(분당 한도, Retry-After)" }, '503': { $ref: '#/components/responses/Problem', description: "notify-sender-unavailable(알림 발송기에 닿지 못함, CS 건은 남는다)·reauth-unavailable" } } }
+  /v1/ops/notification-deliveries/{deliveryId}/cs-case-retries:
+    post:
+      operationId: createOpsNotificationCsCaseRetry
+      tags: [ops]
+      x-peaket-roles: [cs_agent, cs_lead]
+      summary: "알림 미도달 CS 건 다시 열기(CS 건 열기 대기열의 DEAD 행을 되돌림)"
+      description: "FR-053, docs/features/notify.md §4.10.1 'CS 건 열기 대기열의 보이기·다시 열기', docs/design/d5-screen-blueprint.md §7.6. 배송의 csCaseQueue가 DEAD일 때(ops 입구 장애·검증 결함으로 CS 건을 끝내 열지 못함) 원인을 고친 뒤 부른다. core-svc가 DEAD 행만 PENDING·시도 0으로 되돌리고 다음 바퀴에 같은 사건 키로 CS 건을 연다(건이 둘 생기지 않는다). 본문 없음, 재인증·Idempotency-Key 없음(같은 요청을 다시 보내도 결과가 같다). 이미 처리 중(PENDING·RETRYING)이면 바꾸지 않고 202다. 감사 체인에 NOTIFICATION_CS_CASE_REQUEUED 한 줄을 남기고 받는 사람 원문은 싣지 않는다. Cache-Control: no-store"
+      security: [{ opsCookie: [] }]
+      parameters:
+        - { name: deliveryId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Requested-With, in: header, required: true, description: "쿠키 인증 쓰기의 사전 요청을 강제하는 비-safelisted 머리(docs/api/guidelines.md §9). 없으면 400", schema: { type: string } }
+      responses:
+        '202':
+          description: "되돌렸거나 이미 처리 중이다. 결과는 목록의 csCaseQueue로 본다"
+          content:
+            application/json:
+              schema: { type: object, required: [status], properties: { status: { type: string, enum: [PENDING] } } }
+        '400': { $ref: '#/components/responses/Problem', description: "invalid-request(X-Requested-With 없음)" }
+        '401': { $ref: '#/components/responses/Unauthorized', description: "로그인 필요" }
+        '403': { $ref: '#/components/responses/Problem', description: "cs_agent·cs_lead가 아님" }
+        '404': { $ref: '#/components/responses/Problem', description: "배송 ID 형식이 틀렸거나 대기열 행이 없음(정리 뒤 포함)" }
+        '409': { $ref: '#/components/responses/Problem', description: "notification-cs-case-already-open(이미 CS 건을 열었다, DONE)" }
+        '503': { $ref: '#/components/responses/Problem', description: "notify-sender-unavailable(core-svc 알림 발송기에 닿지 못함)" }
   /v1/notify-webhooks/ses:
     post:
       operationId: receiveSesSnsWebhook

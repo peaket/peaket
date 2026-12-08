@@ -2,8 +2,9 @@
 // 원장은 중복 키를 먼저 넣고 들어갔을 때만 작업을 적는다(ADR-0109). 임대는 짧은 트랜잭션에서 FOR UPDATE SKIP LOCKED로 건다.
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { type Database, systemClock, uuidv7 } from '@peaket/platform';
-import type { DeliveryListQuery, EnqueueResult, FanNotifyStore } from '../../domain/fan-notify-ports.js';
-import type { NotificationDeliveryRecord, NotificationJob, NotificationProviderEventRecord, NotificationSubscription, NotifyCsCaseJob, PushSubscriptionRecord } from '../../domain/fan-notify-records.js';
+import type { DeliveryListQuery, EnqueueResult, FanNotifyStore, NotifyCsCaseQueueStats, NotifyCsCaseRequeueResult } from '../../domain/fan-notify-ports.js';
+import type { NotificationDeliveryRecord, NotificationJob, NotificationProviderEventRecord, NotificationSubscription, NotifyCsCaseJob, NotifyCsCaseJobStatus, PushSubscriptionRecord } from '../../domain/fan-notify-records.js';
+import { notifyCsCaseEventKey } from '../../domain/fan-notify.js';
 import { notificationCsCaseJob, notificationDedup, notificationDelivery, notificationJob, notificationProviderEvent, notificationSubscription, pushSubscription } from './schema.js';
 import { enqueueNotificationJob } from './notification-enqueue.js';
 
@@ -312,6 +313,44 @@ export class DrizzleFanNotifyStore implements FanNotifyStore {
       .update(notificationCsCaseJob)
       .set({ status: r.status, attempts: r.attempts, nextAttemptAt: r.nextAttemptAt, leaseUntil: r.leaseUntil, lastError: r.lastError, updatedAt: r.updatedAt, completedAt: r.completedAt })
       .where(and(eq(notificationCsCaseJob.eventKey, r.eventKey), inArray(notificationCsCaseJob.status, ['PENDING', 'RETRYING'])));
+  }
+  /** 한 쪽(최대 100개)의 배송 ID를 한 질의로 읽는다(notification_cs_case_job_delivery_idx). 행이 없는 배송은 담지 않는다 */
+  async csCaseQueueStates(deliveryIds: readonly string[]) {
+    const out = new Map<string, NotifyCsCaseJobStatus>();
+    if (deliveryIds.length === 0) return out;
+    const rows = await this.db.db
+      .select({ deliveryId: notificationCsCaseJob.deliveryId, status: notificationCsCaseJob.status })
+      .from(notificationCsCaseJob)
+      .where(inArray(notificationCsCaseJob.deliveryId, [...new Set(deliveryIds)]));
+    for (const r of rows) out.set(r.deliveryId, r.status as NotifyCsCaseJobStatus);
+    return out;
+  }
+  /**
+   * DEAD 행만 되돌리는 조건부 UPDATE 하나(where status='DEAD'). 두 연결이 동시에 눌러도 뒤의 것은 행 잠금을 기다린 뒤
+   * 조건을 다시 보아 0행이 되므로 한 번만 바뀐다. 0행이면 지금 상태를 읽어 까닭을 가른다(바꾸지 않는 읽기라 트랜잭션이 필요 없다)
+   */
+  async requeueCsCase(deliveryId: string, now: Date): Promise<NotifyCsCaseRequeueResult> {
+    const eventKey = notifyCsCaseEventKey(deliveryId);
+    const updated = await this.db.db
+      .update(notificationCsCaseJob)
+      .set({ status: 'PENDING', attempts: 0, nextAttemptAt: now, leaseUntil: null, lastError: null, completedAt: null, updatedAt: now })
+      .where(and(eq(notificationCsCaseJob.eventKey, eventKey), eq(notificationCsCaseJob.status, 'DEAD')))
+      .returning({ eventKey: notificationCsCaseJob.eventKey });
+    if (updated.length > 0) return 'REQUEUED';
+    const rows = await this.db.db.select({ status: notificationCsCaseJob.status }).from(notificationCsCaseJob).where(eq(notificationCsCaseJob.eventKey, eventKey)).limit(1);
+    const status = rows[0]?.status;
+    if (status === undefined) return 'NOT_FOUND';
+    return status === 'DONE' ? 'ALREADY_DONE' : 'ALREADY_PENDING';
+  }
+  /** 처리 중 행 수와 가장 오래된 만든 때. 부분 색인(notification_cs_case_job_due_idx)과 같은 조건이다 */
+  async csCaseQueueStats(_now: Date): Promise<NotifyCsCaseQueueStats> {
+    const rows = await this.db.db
+      .select({ open: sql<number>`count(*)::int`, oldest: sql<Date | string | null>`min(${notificationCsCaseJob.createdAt})` })
+      .from(notificationCsCaseJob)
+      .where(inArray(notificationCsCaseJob.status, ['PENDING', 'RETRYING']));
+    const row = rows[0];
+    const oldest = row?.oldest ?? null;
+    return { open: Number(row?.open ?? 0), oldestOpenCreatedAt: oldest === null ? null : new Date(oldest) };
   }
   async findDelivery(dedupKey: string) {
     const rows = await this.db.db.select().from(notificationDelivery).where(eq(notificationDelivery.dedupKey, dedupKey)).orderBy(desc(notificationDelivery.sentAt)).limit(1);

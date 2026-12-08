@@ -1,7 +1,8 @@
 // BAT-455 메모리 저장소(단위·HTTP 시험). Drizzle 저장소와 같은 규칙을 지킨다.
 import { systemClock, uuidv7 } from '@peaket/platform';
-import type { NotificationDeliveryRecord, NotificationJob, NotificationProviderEventRecord, NotificationSubscription, NotifyCsCaseJob, PushSubscriptionRecord } from '../domain/fan-notify-records.js';
-import type { DeliveryListQuery, EnqueueResult, FanNotifyStore } from '../domain/fan-notify-ports.js';
+import type { NotificationDeliveryRecord, NotificationJob, NotificationProviderEventRecord, NotificationSubscription, NotifyCsCaseJob, NotifyCsCaseJobStatus, PushSubscriptionRecord } from '../domain/fan-notify-records.js';
+import type { DeliveryListQuery, EnqueueResult, FanNotifyStore, NotifyCsCaseQueueStats, NotifyCsCaseRequeueResult } from '../domain/fan-notify-ports.js';
+import { notifyCsCaseEventKey } from '../domain/fan-notify.js';
 
 export const subscriptionKeyOfRow = (r: { accountId: string; eventId: string; kind: string }): string => `${r.accountId}:${r.eventId}:${r.kind}`;
 const cursorOf = (r: NotificationSubscription): string => Buffer.from(`v1:${r.createdAt.getTime()}:${r.id}`, 'utf8').toString('base64url');
@@ -238,6 +239,32 @@ export class MemoryFanNotifyStore implements FanNotifyStore {
     const current = this.csCases.get(record.eventKey);
     if (!current || (current.status !== 'PENDING' && current.status !== 'RETRYING')) return;
     this.csCases.set(record.eventKey, { ...record });
+  }
+  async csCaseQueueStates(deliveryIds: readonly string[]) {
+    const wanted = new Set(deliveryIds);
+    const out = new Map<string, NotifyCsCaseJobStatus>();
+    for (const j of this.csCases.values()) if (wanted.has(j.deliveryId)) out.set(j.deliveryId, j.status);
+    return out;
+  }
+  /** 진짜 어댑터의 조건부 UPDATE(where status='DEAD')와 같은 뜻. 검사와 바꾸기 사이에 await가 없다 */
+  async requeueCsCase(deliveryId: string, now: Date): Promise<NotifyCsCaseRequeueResult> {
+    const key = notifyCsCaseEventKey(deliveryId);
+    const current = this.csCases.get(key);
+    if (!current) return 'NOT_FOUND';
+    if (current.status === 'DONE') return 'ALREADY_DONE';
+    if (current.status !== 'DEAD') return 'ALREADY_PENDING';
+    this.csCases.set(key, { ...current, status: 'PENDING', attempts: 0, nextAttemptAt: now, leaseUntil: null, lastError: null, completedAt: null, updatedAt: now });
+    return 'REQUEUED';
+  }
+  async csCaseQueueStats(_now: Date): Promise<NotifyCsCaseQueueStats> {
+    let open = 0;
+    let oldest: Date | null = null;
+    for (const j of this.csCases.values()) {
+      if (j.status !== 'PENDING' && j.status !== 'RETRYING') continue;
+      open += 1;
+      if (oldest === null || j.createdAt.getTime() < oldest.getTime()) oldest = j.createdAt;
+    }
+    return { open, oldestOpenCreatedAt: oldest };
   }
 
   async insertProviderEvent(record: NotificationProviderEventRecord): Promise<boolean> {

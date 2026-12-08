@@ -7482,7 +7482,8 @@ export const ListOpsNotificationDeliveriesResponse = zod.object({
   "attempts": zod.int().min(1).describe('원장에 남는 마지막 시도 횟수(영구 실패 1, DEAD는 6). 재시도 중 작업은 원장에 없다'),
   "lastAttemptAt": zod.iso.datetime({"offset":true}),
   "resendNo": zod.int().min(listOpsNotificationDeliveriesResponseItemsItemResendNoMin).describe('다시 보낸 횟수. 처음 0'),
-  "orderIdMasked": zod.string().describe('주문 ID 끝 네 자리만')
+  "orderIdMasked": zod.string().describe('주문 ID 끝 네 자리만'),
+  "csCaseQueue": zod.union([zod.literal('PENDING'),zod.literal('RETRYING'),zod.literal('DONE'),zod.literal('DEAD'),zod.literal(null)]).nullish().describe('그 배송의 알림 미도달 CS 건 열기 상태(notification_cs_case_job, docs/features/notify.md §4.10.1 \'CS 건 열기 대기열의 보이기·다시 열기\'). DEAD면 CS 건을 끝내 열지 못했으므로 POST /v1/ops/notification-deliveries/{deliveryId}/cs-case-retries로 다시 연다. 다시 보낸 배송은 원래 배송의 행을 본다. 대기열 행이 없거나 정리됐거나 제공자 웹훅이 연 건이면 null. 예전 서버는 칸이 없을 수 있다(없으면 null로 읽는다)')
 }).describe('CS 처리함 알림 미도달 건 한 줄(SCR-045, docs/features/notify.md §4.10.1, ADR-0389). 받는 사람·주문은 가린 값만 있고 원문 이메일·전화번호·주문 ID는 없다')),
   "nextCursor": zod.string().nullish()
 })
@@ -7509,6 +7510,22 @@ export const CreateOpsNotificationResendBody = zod.object({
 }).strict()
 
 export const CreateOpsNotificationResendResponse = zod.object({
+  "status": zod.enum(['PENDING'])
+})
+
+/**
+ * FR-053, docs/features/notify.md §4.10.1 'CS 건 열기 대기열의 보이기·다시 열기', docs/design/d5-screen-blueprint.md §7.6. 배송의 csCaseQueue가 DEAD일 때(ops 입구 장애·검증 결함으로 CS 건을 끝내 열지 못함) 원인을 고친 뒤 부른다. core-svc가 DEAD 행만 PENDING·시도 0으로 되돌리고 다음 바퀴에 같은 사건 키로 CS 건을 연다(건이 둘 생기지 않는다). 본문 없음, 재인증·Idempotency-Key 없음(같은 요청을 다시 보내도 결과가 같다). 이미 처리 중(PENDING·RETRYING)이면 바꾸지 않고 202다. 감사 체인에 NOTIFICATION_CS_CASE_REQUEUED 한 줄을 남기고 받는 사람 원문은 싣지 않는다. Cache-Control: no-store
+ * @summary 알림 미도달 CS 건 다시 열기(CS 건 열기 대기열의 DEAD 행을 되돌림)
+ */
+export const CreateOpsNotificationCsCaseRetryParams = zod.object({
+  "deliveryId": zod.uuid()
+})
+
+export const CreateOpsNotificationCsCaseRetryHeader = zod.object({
+  "X-Requested-With": zod.string().describe('쿠키 인증 쓰기의 사전 요청을 강제하는 비-safelisted 머리(docs/api/guidelines.md §9). 없으면 400')
+})
+
+export const CreateOpsNotificationCsCaseRetryResponse = zod.object({
   "status": zod.enum(['PENDING'])
 })
 

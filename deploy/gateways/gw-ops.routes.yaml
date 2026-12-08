@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-ops.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 1781cc1dcc8dda7e9734c13d2abc68eee642537202b727c4542c606d71571e96
+# openapi info.version 1.0.0-draft · 계약 sha256 0fd6634566aa0d16176ce78513389db1bb5052808170f730a4f2ad33f69f9751
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -1999,6 +1999,14 @@ spec:
           method: OPTIONS
         - path:
             type: RegularExpression
+            value: /v1/ops/notification-deliveries/[^/]+/cs-case-retries
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-deliveries/[^/]+/cs-case-retries
+          method: OPTIONS
+        - path:
+            type: RegularExpression
             value: /v1/ops/notification-deliveries/[^/]+/resends
           method: POST
         - path:
@@ -2101,14 +2109,6 @@ spec:
             type: RegularExpression
             value: /v1/ops/payout-batches/[^/]+/portone-execution
           method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/payout-batches/[^/]+/portone-execution
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/pg-circuits
-          method: GET
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -2147,6 +2147,14 @@ spec:
     - ops-api.peaket.example
   rules:
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/ops/payout-batches/[^/]+/portone-execution
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/pg-circuits
+          method: GET
         - path:
             type: Exact
             value: /v1/ops/pg-circuits

@@ -116,6 +116,7 @@ import type {
   CreateOpsEventCancellationResumptionBody,
   CreateOpsEventScaleChangeBody,
   CreateOpsHomeLayoutBannerImageBody,
+  CreateOpsNotificationCsCaseRetry202,
   CreateOpsNotificationResend202,
   CreateOpsNotificationResendBody,
   CreateOpsNotificationTemplateActivationBody,
@@ -641,9 +642,11 @@ export const getCreateOpsAuthInvitationPasskeyRegistrationResponseMock = (overri
 
 export const getCreateOpsAuthInvitationPasskeyResponseMock = (overrideResponse: Partial<Extract<AdminPasskey, object>> = {}): AdminPasskey => ({passkeyId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), createdAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), lastUsedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), backedUp: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), deviceType: faker.helpers.arrayElement([faker.helpers.arrayElement(['singleDevice','multiDevice'] as const), undefined]), transports: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), undefined]), ...overrideResponse})
 
-export const getListOpsNotificationDeliveriesResponseMock = (overrideResponse: Partial<Extract<ListOpsNotificationDeliveries200, object>> = {}): ListOpsNotificationDeliveries200 => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({deliveryId: faker.string.uuid(), kind: faker.string.alpha({length: {min: 10, max: 20}}), channel: faker.helpers.arrayElement(['EMAIL','WEB_PUSH','ALIMTALK','SMS'] as const), requestedChannel: faker.helpers.arrayElement(['EMAIL','WEB_PUSH','ALIMTALK','SMS'] as const), status: faker.helpers.arrayElement(['PENDING','SENT','FAILED','DEAD','EXPIRED'] as const), providerStatus: faker.helpers.arrayElement([faker.helpers.arrayElement(['ACCEPTED','DELIVERED','BOUNCED','COMPLAINED','REJECTED','DELAYED','FAILED','UNKNOWN'] as const), null]), providerResultCode: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), recipientMasked: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), attempts: faker.number.int({min: 1}), lastAttemptAt: faker.date.past().toISOString().slice(0, 19) + 'Z', resendNo: faker.number.int({min: 0}), orderIdMasked: faker.string.alpha({length: {min: 10, max: 20}})})), nextCursor: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), ...overrideResponse})
+export const getListOpsNotificationDeliveriesResponseMock = (overrideResponse: Partial<Extract<ListOpsNotificationDeliveries200, object>> = {}): ListOpsNotificationDeliveries200 => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({deliveryId: faker.string.uuid(), kind: faker.string.alpha({length: {min: 10, max: 20}}), channel: faker.helpers.arrayElement(['EMAIL','WEB_PUSH','ALIMTALK','SMS'] as const), requestedChannel: faker.helpers.arrayElement(['EMAIL','WEB_PUSH','ALIMTALK','SMS'] as const), status: faker.helpers.arrayElement(['PENDING','SENT','FAILED','DEAD','EXPIRED'] as const), providerStatus: faker.helpers.arrayElement([faker.helpers.arrayElement(['ACCEPTED','DELIVERED','BOUNCED','COMPLAINED','REJECTED','DELAYED','FAILED','UNKNOWN'] as const), null]), providerResultCode: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), recipientMasked: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), attempts: faker.number.int({min: 1}), lastAttemptAt: faker.date.past().toISOString().slice(0, 19) + 'Z', resendNo: faker.number.int({min: 0}), orderIdMasked: faker.string.alpha({length: {min: 10, max: 20}}), csCaseQueue: faker.helpers.arrayElement([faker.helpers.arrayElement(['PENDING','RETRYING','DONE','DEAD'] as const), null])})), nextCursor: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), ...overrideResponse})
 
 export const getCreateOpsNotificationResendResponseMock = (overrideResponse: Partial<Extract<CreateOpsNotificationResend202, object>> = {}): CreateOpsNotificationResend202 => ({status: faker.helpers.arrayElement(['PENDING'] as const), ...overrideResponse})
+
+export const getCreateOpsNotificationCsCaseRetryResponseMock = (overrideResponse: Partial<Extract<CreateOpsNotificationCsCaseRetry202, object>> = {}): CreateOpsNotificationCsCaseRetry202 => ({status: faker.helpers.arrayElement(['PENDING'] as const), ...overrideResponse})
 
 export const getListOpsNotificationTemplatesResponseMock = (overrideResponse: Partial<Extract<ListOpsNotificationTemplates200, object>> = {}): ListOpsNotificationTemplates200 => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({templateId: faker.string.uuid(), kind: faker.string.alpha({length: {min: 10, max: 20}}), locale: faker.helpers.arrayElement(['ko','en','ja','zh'] as const), version: faker.number.int({min: 1}), status: faker.helpers.arrayElement(['DRAFT','IN_REVIEW','READY','SUBMITTED','APPROVED','REJECTED','ACTIVE','RETIRED','SUSPENDED'] as const), active: faker.datatype.boolean(), templateCode: faker.string.alpha({length: {min: 10, max: 20}}), categoryCode: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), messageType: faker.helpers.arrayElement([faker.helpers.arrayElement(['BA','EX','AD','MI'] as const), undefined]), emphasizeType: faker.helpers.arrayElement([faker.helpers.arrayElement(['NONE','TEXT','IMAGE','ITEM_LIST'] as const), undefined]), contentSha256: faker.helpers.fromRegExp("^[a-f0-9]{64}$"), gitSha: faker.string.alpha({length: {min: 10, max: 20}}), provider: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), providerTemplateId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), providerStatus: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), rejectReasonCode: faker.helpers.arrayElement([faker.helpers.arrayElement(['CONTENT_PROHIBITED','AD_UNDECLARED','VARIABLE_INVALID','LINK_INVALID','LENGTH','DUPLICATE','PROVIDER_TEMPORARY','OTHER'] as const), null]), reviewChecklistVersion: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z', reviewedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), submittedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), providerDecidedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), activatedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), retiredAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null])})), nextCursor: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), ...overrideResponse})
 
@@ -2682,6 +2685,18 @@ export const getCreateOpsNotificationResendMockHandler = (overrideResponse?: Cre
   }, options)
 }
 
+export const getCreateOpsNotificationCsCaseRetryMockHandler = (overrideResponse?: CreateOpsNotificationCsCaseRetry202 | ((info: Parameters<HttpResponseResolver<{ deliveryId: string }>>[0]) => Promise<CreateOpsNotificationCsCaseRetry202> | CreateOpsNotificationCsCaseRetry202), options?: RequestHandlerOptions) => {
+  return http.post<{ deliveryId: string }>('*/v1/ops/notification-deliveries/:deliveryId/cs-case-retries', async (info: Parameters<HttpResponseResolver<{ deliveryId: string }>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getCreateOpsNotificationCsCaseRetryResponseMock(),
+      { status: 202
+      })
+  }, options)
+}
+
 export const getListOpsNotificationTemplatesMockHandler = (overrideResponse?: ListOpsNotificationTemplates200 | ((info: Parameters<HttpResponseResolver>[0]) => Promise<ListOpsNotificationTemplates200> | ListOpsNotificationTemplates200), options?: RequestHandlerOptions) => {
   return http.get('*/v1/ops/notification-templates', async (info: Parameters<HttpResponseResolver>[0]) => {
 
@@ -2952,6 +2967,7 @@ export const getOpsMock = () => [
   getCreateOpsAuthInvitationCompletionMockHandler(),
   getListOpsNotificationDeliveriesMockHandler(),
   getCreateOpsNotificationResendMockHandler(),
+  getCreateOpsNotificationCsCaseRetryMockHandler(),
   getListOpsNotificationTemplatesMockHandler(),
   getCreateOpsNotificationTemplateMockHandler(),
   getGetOpsNotificationTemplateMockHandler(),

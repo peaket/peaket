@@ -3,14 +3,27 @@
 // core가 503이면 CS 건(NOTIFICATION_UNDELIVERED)을 남기고 503 notify-sender-unavailable, 409/422/429는 그대로 옮긴다.
 // 감사 체인에는 NOTIFICATION_RESEND_REQUESTED 한 줄을 남긴다(사유·행위자·배송·결과, 받는 사람 원문은 없다).
 // 받는 사람 원문은 목록에도 감사에도 싣지 않는다(서버가 가린 값만 준다).
+// F-06-9-queue: 목록 한 줄의 CS 건 열기 상태(csCaseQueue)를 늘 싣고(없으면 null), DEAD 대기열 행의 다시 열기(cs_agent·cs_lead)를 둔다.
+// 다시 열기는 본문·재인증·Idempotency-Key가 없고(같은 요청을 다시 보내도 결과가 같다), 감사에 NOTIFICATION_CS_CASE_REQUEUED 한 줄을 남긴다.
 import { createHash } from 'node:crypto';
 import { ProblemError, idempotencyKeyReused } from '@peaket/platform';
-import { NotificationCoreProblem, NOTIFICATION_DELIVERY_STATUSES, type NotificationAudit, type NotificationDeliveryCore, type NotificationUndeliveredCases } from '../domain/ports.js';
+import {
+  NotificationCoreProblem,
+  NOTIFICATION_DELIVERY_STATUSES,
+  type NotificationAudit,
+  type NotificationCsCaseRequeueResult,
+  type NotificationDeliveryCore,
+  type NotificationDeliveryPage,
+  type NotificationUndeliveredCases,
+} from '../domain/ports.js';
 
 export const RESEND_REASON_MAX = 200;
 export const DELIVERY_LIST_LIMIT_DEFAULT = 50;
 export const DELIVERY_LIST_LIMIT_MAX = 100;
 export const NOTIFICATION_RESEND_REQUESTED = 'NOTIFICATION_RESEND_REQUESTED';
+export const NOTIFICATION_CS_CASE_REQUEUED = 'NOTIFICATION_CS_CASE_REQUEUED';
+/** CS 건 다시 열기를 할 수 있는 역할(notify §4.10.1) */
+export const CS_CASE_RETRY_ROLES: ReadonlySet<string> = new Set(['cs_agent', 'cs_lead']);
 
 export interface NotificationActor {
   readonly accountId: string;
@@ -42,7 +55,24 @@ export interface NotificationResendAuditPayload {
   readonly caseId?: string;
 }
 
+/** CS 건 다시 열기 감사 한 줄. 받는 사람 원문·사유는 없다(ASVS 16.3·14.2) */
+export interface NotificationCsCaseRequeueAuditPayload {
+  readonly [key: string]: unknown;
+  readonly deliveryId: string;
+  readonly result: 'REQUEUED' | 'ALREADY_PENDING' | 'ALREADY_OPEN' | 'NOT_FOUND' | 'UNAVAILABLE';
+  readonly actorAdminAccountId: string;
+  readonly actorRole: string;
+}
+
+const AUDIT_RESULT_OF: Readonly<Record<NotificationCsCaseRequeueResult, NotificationCsCaseRequeueAuditPayload['result']>> = {
+  REQUEUED: 'REQUEUED',
+  ALREADY_PENDING: 'ALREADY_PENDING',
+  ALREADY_DONE: 'ALREADY_OPEN',
+  NOT_FOUND: 'NOT_FOUND',
+};
+
 const problem = (type: string, status: number, title: string): ProblemError => new ProblemError({ type, status, title });
+const csCaseUnavailable = (retryAfterSeconds = 5): ProblemError => new ProblemError({ type: 'notify-sender-unavailable', status: 503, title: '알림 발송기를 쓸 수 없습니다', retryAfterSeconds });
 const NORMALIZE_ZW = /[\u200b-\u200d\u2060\ufeff]/g;
 
 /** CS가 적은 사유: NFC·보이지 않는 문자 제거·앞뒤 공백 제거. 글자 수는 코드 포인트로 센다 */
@@ -92,13 +122,50 @@ export class NotificationDeliveries {
     const limit = typeof q.limit === 'number' ? q.limit : q.limit === undefined || q.limit === '' ? DELIVERY_LIST_LIMIT_DEFAULT : Number(q.limit);
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > DELIVERY_LIST_LIMIT_MAX) throw problem('invalid-query', 400, 'limit은 1~100입니다');
     if (!this.d.core) throw problem('notification-deliveries-unavailable', 503, '알림 배송 목록을 읽을 수 없습니다');
+    let page: NotificationDeliveryPage;
     try {
-      return await this.d.core.list({ ...(status !== undefined ? { status } : {}), limit, ...(q.cursor ? { cursor: q.cursor } : {}) });
+      page = await this.d.core.list({ ...(status !== undefined ? { status } : {}), limit, ...(q.cursor ? { cursor: q.cursor } : {}) });
     } catch (e) {
       const code = (e as Partial<NotificationCoreProblem>).code;
       if (code === 'INVALID_QUERY' || code === 'INVALID_CURSOR') throw problem('invalid-query', 400, '목록 조건이 올바르지 않습니다');
       this.d.log?.warn({ event: 'notification-deliveries-list-failed', code }, 'core 알림 배송 목록 호출이 실패했다');
       throw problem('notification-deliveries-unavailable', 503, '알림 배송 목록을 읽을 수 없습니다');
+    }
+    // 칸이 없으면(제공자 웹훅이 연 건·예전 core) null로 채워 응답에 늘 싣는다(openapi OpsNotificationDelivery.csCaseQueue)
+    return { ...page, items: page.items.map((i) => ({ ...i, csCaseQueue: i.csCaseQueue ?? null })) };
+  }
+
+  /**
+   * CS 건 다시 열기(DEAD 대기열 행 되돌림). 202는 되돌렸거나 이미 처리 중, 409는 이미 연 건(DONE), 404는 대기열 기록 없음,
+   * 503은 core에 닿지 못함이다. 결과마다 감사 한 줄을 남긴다(받는 층에서 막힌 역할·형식은 core를 부르지 않고 남기지 않는다)
+   */
+  async requeueCsCase(actor: NotificationActor, deliveryId: string): Promise<{ status: 'PENDING' }> {
+    if (!CS_CASE_RETRY_ROLES.has(actor.role)) throw problem('forbidden', 403, 'CS 건 다시 열기는 CS 담당자(cs_agent·cs_lead)만 합니다');
+    const nowMs = this.d.clock.now();
+    if (!this.d.core?.requeueCsCase) {
+      await this.#recordRequeue(actor, deliveryId, nowMs, 'UNAVAILABLE');
+      throw csCaseUnavailable();
+    }
+    let result: NotificationCsCaseRequeueResult;
+    try {
+      result = await this.d.core.requeueCsCase(deliveryId);
+    } catch (e) {
+      this.d.log?.warn({ event: 'notification-cs-case-requeue-failed', code: (e as Partial<NotificationCoreProblem>).code }, 'core CS 건 다시 열기 호출이 실패했다');
+      await this.#recordRequeue(actor, deliveryId, nowMs, 'UNAVAILABLE');
+      throw csCaseUnavailable(e instanceof NotificationCoreProblem ? e.retryAfterSeconds : undefined);
+    }
+    await this.#recordRequeue(actor, deliveryId, nowMs, AUDIT_RESULT_OF[result]);
+    if (result === 'ALREADY_DONE') throw problem('notification-cs-case-already-open', 409, '이미 CS 건이 열렸습니다');
+    if (result === 'NOT_FOUND') throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다', detail: 'CS 건 열기 대기열 기록이 없습니다' });
+    return { status: 'PENDING' };
+  }
+
+  async #recordRequeue(actor: NotificationActor, deliveryId: string, nowMs: number, result: NotificationCsCaseRequeueAuditPayload['result']): Promise<void> {
+    const payload: NotificationCsCaseRequeueAuditPayload = { deliveryId, result, actorAdminAccountId: actor.accountId, actorRole: actor.role };
+    try {
+      await this.d.audit.append({ recordType: NOTIFICATION_CS_CASE_REQUEUED, recordId: deliveryId, payload, nowMs });
+    } catch (err) {
+      this.d.log?.warn({ event: 'notification-cs-case-requeue-audit-failed', deliveryId, err: err instanceof Error ? err.name : 'unknown' }, 'CS 건 다시 열기 감사 기록을 남기지 못했다');
     }
   }
 

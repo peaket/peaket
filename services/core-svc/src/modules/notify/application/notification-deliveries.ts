@@ -2,9 +2,13 @@
 // 공개 관제 API는 ops-svc가 권한·감사·화면을 맡고, core-svc 내부 HTTP GET /internal/v1/notify/deliveries가 이 목록을 만든다.
 // 원장(notification_delivery)은 받는 주소·전화번호를 두지 않으므로, 가린 받는 사람은 identity 받는 사람 묶음 조회로 그때 만든다.
 // 원문 이메일·전화번호는 응답·로그에 싣지 않는다. 조회가 실패해도 목록은 그대로 주고 그 칸만 비운다.
+// F-06-9-queue: 한 줄마다 그 배송의 CS 건 열기 상태(csCaseQueue)를 붙이고, DEAD 대기열 행을 되돌리는 다시 열기를 둔다
+// (notify §4.10.1 'CS 건 열기 대기열의 보이기·다시 열기'). 권한·감사는 ops-svc가 맡고 여기는 내부 토큰 뒤의 저장소 동작뿐이다.
+import { type Clock, systemClock } from '@peaket/platform';
 import { z } from 'zod';
 import { NOTIFY_MAX_ATTEMPTS, type DeliveryStatus } from '../domain/fan-notify.js';
-import type { DeliveryListQuery, FanNotifyStore, RecipientDirectory } from '../domain/fan-notify-ports.js';
+import type { DeliveryListQuery, FanNotifyStore, NotifyCsCaseRequeueResult, RecipientDirectory } from '../domain/fan-notify-ports.js';
+import type { NotifyCsCaseJobStatus } from '../domain/fan-notify-records.js';
 
 export const DELIVERY_LIST_LIMIT_DEFAULT = 50;
 export const DELIVERY_LIST_LIMIT_MAX = 100;
@@ -40,6 +44,8 @@ export interface NotificationDeliveryItemView {
   resendNo: number;
   /** 주문 ID 끝 네 자리만. 원문 주문 ID는 화면에 싣지 않는다 */
   orderIdMasked: string;
+  /** 그 배송의 CS 건 열기 대기열 상태. 다시 보낸 배송은 원래 배송의 행이고, 행이 없으면 null이다 */
+  csCaseQueue: NotifyCsCaseJobStatus | null;
 }
 
 export interface NotificationDeliveryPageView {
@@ -61,13 +67,23 @@ export const NotificationDeliveryItemSchema = z.object({
   lastAttemptAt: z.iso.datetime(),
   resendNo: z.int(),
   orderIdMasked: z.string(),
+  csCaseQueue: z.enum(['PENDING', 'RETRYING', 'DONE', 'DEAD']).nullable(),
 });
 export const NotificationDeliveryPageSchema = z.object({ items: z.array(NotificationDeliveryItemSchema), nextCursor: z.string().nullable() });
+
+/**
+ * 내부 다시 열기 202 본문. 공개 계약은 {status} 하나이고, result는 ops-svc 감사가 REQUEUED와 ALREADY_PENDING을 가르는 내부 칸이다
+ * (notify §4.10.1 'CS 건 열기 대기열의 보이기·다시 열기')
+ */
+export const NotificationCsCaseRequeueResponse = z.object({ status: z.literal('PENDING'), result: z.enum(['REQUEUED', 'ALREADY_PENDING']) });
+export type NotificationCsCaseRequeueView = z.output<typeof NotificationCsCaseRequeueResponse>;
 
 export interface NotificationDeliveriesDeps {
   readonly store: FanNotifyStore;
   /** 가린 받는 사람을 만들 때만 쓴다. 없거나 실패하면 recipientMasked는 null이다 */
   readonly recipients?: RecipientDirectory;
+  /** 다시 열기의 지금 시각. 없으면 시스템 시계 */
+  readonly clock?: Clock;
   readonly log?: (line: Record<string, unknown>) => void;
 }
 
@@ -144,7 +160,7 @@ export class NotificationDeliveries {
     // 한 행 더 읽어 다음 쪽이 있는지 본다(원장에 전체 건수를 세지 않는다)
     const rows = await this.d.store.listDeliveriesForOps({ ...query, limit: query.limit + 1 } satisfies DeliveryListQuery);
     const page = rows.slice(0, query.limit);
-    const recipientMasks = await this.#recipientMasks(page);
+    const [recipientMasks, csCaseStates] = await Promise.all([this.#recipientMasks(page), this.#csCaseStates(page)]);
     const view = page.map((row) => {
       const deliveryId = row.deliveryId!;
       return {
@@ -161,11 +177,30 @@ export class NotificationDeliveries {
         lastAttemptAt: row.sentAt.toISOString(),
         resendNo: row.resendNo ?? 0,
         orderIdMasked: maskOrderId(row.targetId),
+        csCaseQueue: csCaseStates.get(row.resendOf ?? deliveryId) ?? null,
       } satisfies NotificationDeliveryItemView;
     });
     const last = page.at(-1);
     const nextCursor = rows.length > query.limit && last ? encodeDeliveryCursor({ sentAt: last.sentAt, deliveryId: last.deliveryId! }) : null;
     return { items: view, nextCursor };
+  }
+
+  /**
+   * DEAD 대기열 행만 되돌린다. 처리 중이면 그대로 202, DONE이면 ALREADY_DONE(409), 행이 없으면 NOT_FOUND(404)다.
+   * 다음 바퀴에 발송 워커가 같은 event_key로 ops 입구를 다시 부르므로 건이 둘 생기지 않는다
+   */
+  async requeueCsCase(deliveryId: string): Promise<NotifyCsCaseRequeueResult> {
+    const now = new Date((this.d.clock ?? systemClock).now());
+    const result = await this.d.store.requeueCsCase(deliveryId, now);
+    this.d.log?.({ kind: 'notify-cs-case-requeue', deliveryId, result });
+    return result;
+  }
+
+  /** 한 쪽의 대기열 상태를 한 번에 읽는다(N+1 없음). 다시 보낸 배송은 원래 배송 ID(event_key 규칙)로 본다 */
+  async #csCaseStates(rows: readonly { deliveryId?: string | undefined; resendOf?: string | undefined }[]): Promise<ReadonlyMap<string, NotifyCsCaseJobStatus>> {
+    const ids = [...new Set(rows.map((r) => r.resendOf ?? r.deliveryId).filter((id): id is string => id !== undefined))];
+    if (ids.length === 0) return new Map();
+    return this.d.store.csCaseQueueStates(ids);
   }
 
   /** 채널별 가린 받는 사람. 받는 사람 조회가 실패하면 빈 map이고 목록은 그대로 준다 */

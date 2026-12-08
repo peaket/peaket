@@ -285,6 +285,7 @@ export type ProblemType =
   | 'not-payer'
   | 'not-running'
   | 'not-verifying'
+  | 'notification-cs-case-already-open'
   | 'notification-deliveries-unavailable'
   | 'notification-resend-not-allowed'
   | 'notification-resend-rate-limited'
@@ -847,6 +848,7 @@ export const PROBLEM_TYPES = {
   'not-payer': { status: 403, title: "결제한 분만 할 수 있습니다" },
   'not-running': { status: 409, title: "진행 중인 요청이 아닙니다" },
   'not-verifying': { status: 409, title: "추가 검증 중인 대기표가 아닙니다" },
+  'notification-cs-case-already-open': { status: 409, title: "이미 CS 건이 열렸습니다" },
   'notification-deliveries-unavailable': { status: 503, title: "알림 배송 목록을 읽을 수 없습니다" },
   'notification-resend-not-allowed': { status: 409, title: "지금은 다시 보낼 수 없습니다" },
   'notification-resend-rate-limited': { status: 429, title: "다시 보내기 한도를 넘었습니다" },

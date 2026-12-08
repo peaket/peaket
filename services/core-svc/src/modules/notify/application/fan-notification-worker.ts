@@ -659,6 +659,8 @@ export class FanNotificationWorker {
       if (!retryable || attempt >= CS_CASE_MAX_ATTEMPTS) {
         await this.d.store.saveCsCase({ ...job, status: 'DEAD', attempts: attempt, leaseUntil: null, lastError: error, updatedAt: now, completedAt: now });
         this.#csCaseUnavailableUntilMs = 0;
+        // DEAD 1건이면 SEV3(notify §11 'CS 건 열기가 밀리지 않는다'). 다시 보내도 같은 거절이면 rejected, 8번째 실패면 max_attempts
+        this.d.signals?.csCaseDead?.(retryable ? 'max_attempts' : 'rejected');
         this.d.log?.({ level: 'error', kind: 'notify-cs-case-dead', deliveryId: job.deliveryId, reason: job.reason, attempts: attempt, error });
         return;
       }

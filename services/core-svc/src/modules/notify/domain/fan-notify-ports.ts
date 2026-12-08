@@ -1,6 +1,6 @@
 // BAT-455 팬 알림 저장·전송 포트: 신청·푸시 구독·발송 원장·받는 사람 조회·이메일·웹 푸시.
 import type { DeliveryStatus, NotificationChannel, NotifyCsCaseReason, ProviderStatus } from './fan-notify.js';
-import type { NotificationSubscription, PushSubscriptionRecord, NotificationJob, NotificationDeliveryRecord, NotificationProviderEventRecord, NotifyCsCaseJob } from './fan-notify-records.js';
+import type { NotificationSubscription, PushSubscriptionRecord, NotificationJob, NotificationDeliveryRecord, NotificationProviderEventRecord, NotifyCsCaseJob, NotifyCsCaseJobStatus } from './fan-notify-records.js';
 import type { NotifyProviderGaugeValues } from './notify-usage.js';
 
 export * from './fan-notify-records.js';
@@ -33,6 +33,17 @@ export interface DeliveryListQuery {
   readonly statuses?: readonly DeliveryStatus[];
   readonly after?: { readonly sentAtMs: number; readonly deliveryId: string } | undefined;
   readonly limit: number;
+}
+
+/** CS 건 다시 열기(대기열 DEAD 행 되돌림)의 결과(F-06-9-queue, notify §4.10.1) */
+export type NotifyCsCaseRequeueResult = 'REQUEUED' | 'ALREADY_PENDING' | 'ALREADY_DONE' | 'NOT_FOUND';
+
+/** CS 건 열기 대기열 지표의 원천(notify §11 'CS 건 열기 대기열 지표') */
+export interface NotifyCsCaseQueueStats {
+  /** PENDING·RETRYING 행 수 */
+  readonly open: number;
+  /** 그 가운데 가장 오래된 행의 created_at. 처리 중 행이 없으면 null */
+  readonly oldestOpenCreatedAt: Date | null;
 }
 
 export interface FanNotifyStore {
@@ -84,6 +95,18 @@ export interface FanNotifyStore {
   leaseDueCsCases(now: Date, limit: number, leaseMs: number): Promise<NotifyCsCaseJob[]>;
   /** 임대를 쥔 PENDING·RETRYING 행만 고친다. DONE·DEAD를 되돌리지 않는다 */
   saveCsCase(record: NotifyCsCaseJob): Promise<void>;
+  /**
+   * 배송 ID 묶음의 대기열 상태를 한 질의로 읽는다(N+1 없음, notification_cs_case_job_delivery_idx). 행이 있는 배송만 담는다.
+   * 알림 미도달 목록 한 쪽(최대 100줄)이 부른다(F-06-9-queue, notify §4.10.1 'CS 건 열기 대기열의 보이기·다시 열기')
+   */
+  csCaseQueueStates(deliveryIds: readonly string[]): Promise<ReadonlyMap<string, NotifyCsCaseJobStatus>>;
+  /**
+   * DEAD 행만 PENDING·시도 0·다음 시각 now로 되돌리고 임대·오류·완료 칸을 비운다(조건부 갱신 하나, 동시에 눌러도 한 번).
+   * 이미 처리 중이면 바꾸지 않고 ALREADY_PENDING, DONE이면 ALREADY_DONE, 행이 없으면 NOT_FOUND다
+   */
+  requeueCsCase(deliveryId: string, now: Date): Promise<NotifyCsCaseRequeueResult>;
+  /** 처리 중(PENDING·RETRYING) 행 수와 그 가운데 가장 오래된 행의 만든 때. 지표 폴러가 30초마다 읽는다 */
+  csCaseQueueStats(now: Date): Promise<NotifyCsCaseQueueStats>;
 
   // 제공자 사건(notification_provider_event, ADR-0388). 본문·주소·전화번호는 넣지 않는다
   insertProviderEvent(record: NotificationProviderEventRecord): Promise<boolean>;
@@ -239,6 +262,10 @@ export interface NotifySignals {
   budgetExhausted?(): boolean;
   /** CS 다시 보내기 결과(created·duplicate·rejected) */
   resend?(result: 'created' | 'duplicate' | 'rejected' | 'rate_limited'): void;
+  /** CS 건 열기 대기열 게이지 둘. undefined(읽기 실패)면 두 시계열을 지운다(0을 만들지 않는다, notify §11) */
+  csCaseQueue?(stats: { open: number; oldestOpenSeconds: number | null } | undefined): void;
+  /** 발송 워커가 대기열 행을 DEAD로 바꾼 수. 8번째 실패는 max_attempts, 4xx·accepted:false는 rejected */
+  csCaseDead?(reason: 'max_attempts' | 'rejected'): void;
 }
 
 export interface MailMessage {
