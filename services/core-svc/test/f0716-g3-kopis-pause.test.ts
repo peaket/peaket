@@ -298,6 +298,8 @@ describe('F-07-16-g3 G-3-T3 다시 켜면 밀린 날을 보내고, 시작한 실
     // 멈춤 검사는 실행 시작에 한 번
     expect(pause.calls).toBe(1);
     expect(p.h.log.of('kopis-report-paused')).toEqual([]);
+    // 멈춘 적 없는 첫 실행은 재개가 아니다(RV-04)
+    expect(p.h.log.of('kopis-report-resumed')).toEqual([]);
 
     // 다음 깨어남은 멈춤
     expect(await p.runAt('2026-12-02T10:10')).toEqual({ deferred: true, paused: true, sent: 0, failed: 0 });
@@ -355,7 +357,11 @@ describe('F-07-16-g3 G-3-T5 SettingsKopisPause는 첫 읽기를 한도까지 기
     expect(await stateOf(pause.paused())).toEqual({ settled: true, value: false });
     settings.apply(PAUSE_KEY, flagEvent({ enabled: false }, kst('2026-12-02T09:59')));
     expect(await stateOf(pause.paused())).toEqual({ settled: true, value: true });
+
+    // 첫 읽기가 한도 안에 끝났으면 한도 시각이 지나도 '첫 읽기 시간 넘김' 경고가 나지 않는다(타이머를 지운다, RV-01)
+    await vi.advanceTimersByTimeAsync(3 * 5_000);
     expect(log.of('kopis-report-pause-unknown')).toEqual([]);
+    expect(await stateOf(pause.paused())).toEqual({ settled: true, value: true });
   });
 
   test('F-07-16-g3 G-3-T5 ② 첫 읽기가 한도 안에 끝나지 않으면 멈추지 않고(false) kopis-report-pause-unknown 경고 한 줄이다(기본 한도 30초)', async () => {
@@ -366,7 +372,8 @@ describe('F-07-16-g3 G-3-T5 SettingsKopisPause는 첫 읽기를 한도까지 기
     // 일부만 읽힌 멈춤 값이 있어도 첫 읽기가 끝나지 않았으면 멈춤으로 보지 않는다
     settings.apply(PAUSE_KEY, flagEvent({ enabled: false }, kst('2026-12-02T09:55')));
     const pause = new SettingsKopisPause({ log });
-    pause.attach({ settings, firstRead: new Promise<void>(() => {}) });
+    const first = deferred();
+    pause.attach({ settings, firstRead: first.promise });
 
     const asked = pause.paused();
     await vi.advanceTimersByTimeAsync(FIRST_READ_LIMIT_MS - 1);
@@ -375,6 +382,11 @@ describe('F-07-16-g3 G-3-T5 SettingsKopisPause는 첫 읽기를 한도까지 기
     await vi.advanceTimersByTimeAsync(1);
     expect(await asked).toBe(false);
     expect(log.of('kopis-report-pause-unknown').map((l) => l.level)).toEqual(['warn']);
+
+    // 한도를 넘긴 뒤 첫 읽기가 늦게 끝나면, 다음 물음은 기다리지 않고 저장소 값대로 답한다(넘김을 굳히지 않는다, RV-02)
+    first.resolve();
+    expect(await stateOf(pause.paused())).toEqual({ settled: true, value: true });
+    expect(log.of('kopis-report-pause-unknown')).toHaveLength(1);
   });
 
   test('F-07-16-g3 G-3-T5 ②-2 설정 읽기가 끝내 붙지 않아도 한도 뒤 false와 경고 한 줄이다', async () => {
@@ -388,6 +400,13 @@ describe('F-07-16-g3 G-3-T5 SettingsKopisPause는 첫 읽기를 한도까지 기
     await vi.advanceTimersByTimeAsync(1);
     expect(await asked).toBe(false);
     expect(log.of('kopis-report-pause-unknown').map((l) => l.level)).toEqual(['warn']);
+
+    // 한도를 넘긴 뒤 설정 읽기가 늦게 붙고 첫 읽기를 마쳤으면, 다음 물음은 저장소 값대로 답한다(RV-02)
+    const settings = new SettingsStore(fakeClock({ now: kst('2026-12-02T10:00') }));
+    settings.apply(PAUSE_KEY, flagEvent({ enabled: false }, kst('2026-12-02T09:55')));
+    pause.attach({ settings, firstRead: Promise.resolve() });
+    expect(await stateOf(pause.paused())).toEqual({ settled: true, value: true });
+    expect(log.of('kopis-report-pause-unknown')).toHaveLength(1);
   });
 
   test('F-07-16-g3 G-3-T5 ③ attach(null)(브로커 없음)이면 기다리지 않고 false이며 경고가 없다', async () => {
@@ -396,6 +415,22 @@ describe('F-07-16-g3 G-3-T5 SettingsKopisPause는 첫 읽기를 한도까지 기
     const pause = new SettingsKopisPause({ log, firstReadTimeoutMs: 5_000 });
     pause.attach(null);
     expect(await stateOf(pause.paused())).toEqual({ settled: true, value: false });
+    expect(log.of('kopis-report-pause-unknown')).toEqual([]);
+  });
+
+  test('F-07-16-g3 G-3-T5 ③-2 attach 전에 기다리던 물음은 attach(null)이 오면 시계를 밀지 않아도 바로 false로 풀리고 경고가 없다(RV-03)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const log = new RecordingLog();
+    const pause = new SettingsKopisPause({ log, firstReadTimeoutMs: 5_000 });
+
+    // 정비 실행기가 relay 조립(attach)보다 먼저 깨어나 묻는 차례(계획 §0 'relay 조립 차례')
+    const asked = pause.paused();
+    expect(await stateOf(asked)).toEqual({ settled: false });
+    pause.attach(null);
+    expect(await stateOf(asked)).toEqual({ settled: true, value: false });
+    expect(log.of('kopis-report-pause-unknown')).toEqual([]);
+    // 한도 시각이 지나도 경고가 늦게 나지 않는다
+    await vi.advanceTimersByTimeAsync(2 * 5_000);
     expect(log.of('kopis-report-pause-unknown')).toEqual([]);
   });
 
