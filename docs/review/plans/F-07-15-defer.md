@@ -212,7 +212,7 @@ node tools/ci/roles-check.mjs --base a12de6806 --head HEAD
 | `node tools/ci/ledger.mjs --scope "R-T53"` | 13항목 모두 자동 시험 |
 | `node tools/ci/release-scope.mjs --check` | 통과 |
 | `node tools/ci/mesh-policies.mjs --check`(proto 대조 검사) | 통과(rpc를 더하지 않아 생성 파일 그대로) |
-| `node tools/ci/roles-check.mjs --base a12de6806 --head HEAD` | 구현 커밋 뒤 돌림(아래) |
+| `node tools/ci/roles-check.mjs --base a12de6806 --head HEAD` | 구현 커밋 `e30854a0e` 뒤 통과(묶음 1, 커밋 6: plan 1·test 1·review 2·review-fix 1·impl 1) |
 
 - **새 시험 16개 모두 통과**(실패 확인의 실패 11이 모두 초록, 통과 5는 그대로).
 - **미실행**: `node tools/ci/contract-breaking.mjs`(openapi 깨짐 검사)는 고정 이미지(oasdiff)를 Docker로 돌려야 해 미실행이다. 바꾼 것은 응답의 선택 칸 하나 더하기(깨짐 아님)와 proto 새 번호 둘이라 CI `contract-check`가 본다. proto 전용 buf 검사는 저장소에 아직 없다(`.github/workflows/contract-check.yml` 머리 주석). §4 kind 브라우저 확인은 이 역할 밖(감독이 정함, Q-4).
