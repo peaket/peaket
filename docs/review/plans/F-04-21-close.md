@@ -239,6 +239,23 @@ GRANT SELECT, INSERT, UPDATE ON decision_record TO ops_app;  -- DELETE 없음
 
 ## 실패 확인
 
+- **기준 트리**: `e473cd0f7`(이 계획 커밋) + 이 시험 커밋. 구현 전에 돌렸다.
+- **단위·HTTP**: `corepack pnpm --filter @peaket/ops-svc test test/decision-record-http.test.ts test/event-report-generate.test.ts test/report-adapters.test.ts test/reports-wiring.test.ts` → **4파일 24시험 모두 실패**, 수집 실패 0. 까닭: 결정 기록 8개(`A-T20 ③`, `OPS-250-C ①~⑤`)는 `/v1/ops/decisions` 경로가 없어 201·409 기대가 404(`about:blank`)로 실패. 생성 6개(`A-T15 ①②`, `⑥`)는 `reports/index.ts`에 `GenerateEventReports` 공개 심볼이 없어 `member()` 단언 실패. 어댑터 4개(`⑫⑬`)·조립 4개(`⑦`)는 `clickhouse-report-source`·`s3-report-store` 모듈이 없어 `need()` 단언 실패.
+- **경보**: `node --test deploy/platform/observability/test/reassess.test.mjs` → **4개 중 3 실패·1 통과**. 실패 셋은 `alerts/reassess.yaml`이 없어서다. 통과 하나(`⑧ 규칙이 읽는 지표 이름·라벨 값이 trust-svc 원본 글자와 같다`)는 trust-svc가 이미 내는 지표 이름을 확인하는 시험이라 기준 트리에서 통과가 맞다(규칙이나 원본이 이름을 바꾸면 실패한다).
+- **타입 검사**: `services/ops-svc`·`services/trust-svc`의 `tsc --noEmit -p tsconfig.json` 새 파일 오류 0(새 모듈은 동적 import·구조 타입으로 받는다).
+- **흉내 S3 전송 자체 점검**: `⑬`의 메모리 S3 전송(`requestHandler`)을 진짜 `S3Client`로 PUT·GET·NoSuchKey·HEAD 404·500을 한 번 돌려 확인했다(일회용 시험 파일, 남기지 않음).
+- **경보 시험 자체 점검(Docker 잠금 안, promtool)**: 일회용 임시 저장소에 정본 식대로 쓴 후보 규칙을 두고 `node tools/ci/prom-rules.mjs test --root <임시>` → 묶음 2개 통과. 틀린 규칙 둘(모드 조건 뺌 → `⑧ ②` 실패, 창 5분 → `⑧ ①` 실패)을 잡는 것도 봤다. 후보 규칙은 커밋하지 않았다(구현 몫).
+- **Docker 통합**(잠금 `lane-obs-F-04-21-close` 14:33~14:38, 첫 자리 `docker`, 흔들림 없음): `pnpm --filter @peaket/ops-svc test:integration test-int/event-report-store.int.test.ts test-int/decision-record.int.test.ts` → **2파일, 3 실패·2 건너뜀(모두 이 묶음 시험)**. `⑩`은 준비 단계(실제 ClickHouse·moto를 띄운 뒤)에서 `reportsFromEnv` 공개 심볼이 없어 단언 실패라 두 시험이 돌지 못했다. `⑪` 셋은 `decision_record` 표가 없고(`id` 칸 없음) 결정 경로가 404라 실패. `pnpm --filter @peaket/trust-svc test:integration test-int/reassess-chain.int.test.ts` → **1/1 통과**: `⑨`는 이미 있는 세 부품(trust-reassess·trust-svc 소비·queue 격리)을 잇는 시험이라 기준 트리에서 통과가 맞다. 대신 시험이 결함을 잡는지 일회용으로 발급 수를 600(상한 3)으로 바꿔 돌려 '격리 2건' 단언이 3건으로 실패함을 봤고 되돌렸다.
+
+### 계획과 다르게 한 것·시험이 정한 모양
+
+1. `OPS-250-C ⑤`(상태 전이 표·판·감사 원문 없음)는 계획 §5의 `decision-record-domain.test.ts` 대신 `decision-record-http.test.ts`에 두고 바깥 경계(HTTP + 진짜 `MemoryAuditChain`)에서 본다. 계획이 도메인 함수 이름을 정하지 않아, 이름을 지어내 구현을 묶지 않으려 했다. 감사 줄은 `recordId = decisionId`로 찾고 작성·고치기의 기록 종류가 둘이라고 본다.
+2. `⑫`의 튜플·64비트 글자 → 수 매핑은 칸 별칭을 시험이 정하지 않도록 실제 ClickHouse의 `⑩`에서 본다. `⑫`는 요청 모양(경로 `/`, `max_execution_time=10`, `param_event_id`, 사용자 `an_ops_reader`, SQL에 회차 ID 없음, 읽는 표 둘)과 실패(500·시간 초과 → 던짐 → API 503)만 본다.
+3. 시험이 정한 모양(구현이 따른다): `reportsFromEnv(env) → { source, store, generate: boolean, warnings: string[] }`(경고에 빠진 환경 값 이름), `ClickHouseReportSource({ baseUrl, user?, password?, fetch? })`, `S3ReportStore({ bucket, client: S3Client })`(키 검사는 요청 전에 던짐, 버킷 장애는 null이 아니라 던짐), `GenerateEventReports`는 `reports/index.ts` 공개·AppModule DI 제공자이고 `runOnce(nowMs)`, `EventReportGenerateJob(생성기, PlatformLogger, { intervalMs?, now? })`는 `src/jobs/event-report-generate.ts`, 결정 기록 `decidedAt`은 플랫폼 시계(`CLOCK`), 생성 실패 로그는 플랫폼 로거에 회차 ID·단계를 싣는다. `main.ts`는 `reportsFromEnv(process.env)`를 부르고 `.generate`일 때만 작업을 `start()`한다(원본 글 검사).
+4. `⑧`에 규칙 모양 정적 시험 둘(식·라벨 `{severity: sev3, kind: control}`·지속 0분·평가 30초·주석, 지표 이름이 trust-svc 원본과 같음)을 더했다.
+5. `⑨`는 queue-svc 원본이 `@peaket/shuffle`을 가져오므로 로컬에서는 `turbo run build --filter=@peaket/trust-svc^... --filter=@peaket/queue-svc^...`가 먼저 필요하다(CI ci-node는 같은 잡에서 queue-svc^...를 먼저 빌드한다). 시험 설정(`vitest.integration.config.mjs`)은 시험 파일 경로가 아니라 바꾸지 않았다. `CLAUDE.md` '의존 선언 밖 상대 경로 가져오기' 줄에 trust-svc → trust-reassess·queue-svc를 더했다.
+6. 관찰: `A-T15 ②`(판의 규칙 판정 줄 결정 ID)는 결정을 만들려면 그 판이 먼저 저장돼 있어야 하고 생성 작업은 있는 판을 다시 쓰지 않으므로, 정상 흐름에서는 판을 잃고 다시 만들 때만 붙는다. 시험은 버킷에서 판을 잃은 경우로 만든다. 다음 단계 판에 이전 단계 결정 ID를 붙이는 규칙이 필요하면 정본(analytics §10.3) 결정이 먼저다.
+
 ## 리뷰
 
 ## 시험 결과
@@ -248,3 +265,4 @@ GRANT SELECT, INSERT, UPDATE ON decision_record TO ops_app;  -- DELETE 없음
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-obs-f0421close-plan | claude-opus-5-5 | 2026-12-08T09:05+09:00 | 2026-12-08T09:34+09:00 |
+| test | claude-obs-f0421close-test | claude-opus-5-5 | 2026-12-08T13:55+09:00 | 2026-12-08T14:40+09:00 |

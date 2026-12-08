@@ -1,0 +1,66 @@
+# 재평가 격리 상한 도달 경보(F-04-21-close, OPS-250-C ⑧, B-T12 '상한 도달 SEV3')의 합성 시계열 시험.
+# 정본: docs/observability.md §5 '재평가 후보 소비 신호'(경보 reassess_isolation_cap_reached, SEV3·kind control,
+#       sum(increase(trust_reassess_isolations_total{mode="ENFORCE", result="cap_reached"}[10m])) > 0, 지속 0분, 평가 30초 [가정]),
+#       docs/features/bot-defense.md §8·B-T12, docs/verification.md §2.7(경보 규칙 시험). 계획: docs/review/plans/F-04-21-close.md §4.2.
+# 입력 간격 15초, 평가 30초. 양성(ENFORCE cap_reached 한 번 증가)과 음성(SHADOW cap_reached, ENFORCE isolated, 늘지 않는 cap_reached) 짝을 둔다.
+# 10분 창이라 증가(5분) 뒤 14분 30초까지 울리고 15분 30초에는 꺼진다. 파드 둘 가운데 하나만 늘어도 경보는 하나다(sum).
+# rule_files는 저장소 뿌리 기준이다. 실행: node --test deploy/platform/observability/test/reassess.test.mjs
+rule_files:
+  - deploy/platform/observability/alerts/reassess.yaml
+evaluation_interval: 30s
+tests:
+  - name: 'OPS-250-C ⑧ ① 적용 모드 상한 도달이 한 번 늘면 바로 SEV3 control 하나로 울리고 10분 뒤 꺼진다'
+    interval: 15s
+    input_series:
+      # 5분(20번째 표본)에 한 번 는다
+      - series: 'trust_reassess_isolations_total{mode="ENFORCE",result="cap_reached",pod="trust-svc-a"}'
+        values: '0x19 1x60'
+      # 다른 파드는 늘지 않는다
+      - series: 'trust_reassess_isolations_total{mode="ENFORCE",result="cap_reached",pod="trust-svc-b"}'
+        values: '2x80'
+    promql_expr_test:
+      # 4분 30초: 아직 늘지 않았다
+      - expr: 'ALERTS{alertname="reassess_isolation_cap_reached"}'
+        eval_time: 4m30s
+        exp_samples: []
+      # 5분 30초: 지속 0분이라 대기 없이 바로 발생
+      - expr: 'ALERTS{alertname="reassess_isolation_cap_reached"}'
+        eval_time: 5m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="reassess_isolation_cap_reached",alertstate="firing",kind="control",severity="sev3"}'
+            value: 1
+      # 14분 30초: 10분 창 안에 증가가 남아 아직 운다
+      - expr: 'ALERTS{alertname="reassess_isolation_cap_reached"}'
+        eval_time: 14m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="reassess_isolation_cap_reached",alertstate="firing",kind="control",severity="sev3"}'
+            value: 1
+      # 15분 30초: 창이 증가를 지나 꺼진다
+      - expr: 'ALERTS{alertname="reassess_isolation_cap_reached"}'
+        eval_time: 15m30s
+        exp_samples: []
+
+  - name: 'OPS-250-C ⑧ ② 그림자 모드 상한 도달·적용 모드 격리 성공·늘지 않는 상한 도달 계수는 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'trust_reassess_isolations_total{mode="SHADOW",result="cap_reached",pod="trust-svc-a"}'
+        values: '0+1x80'
+      - series: 'trust_reassess_isolations_total{mode="ENFORCE",result="isolated",pod="trust-svc-a"}'
+        values: '0+1x80'
+      - series: 'trust_reassess_isolations_total{mode="ENFORCE",result="not_waiting",pod="trust-svc-a"}'
+        values: '0+1x80'
+      - series: 'trust_reassess_isolations_total{mode="ENFORCE",result="cap_reached",pod="trust-svc-a"}'
+        values: '4x80'
+      # queue-svc 지표는 패널용이다(계획 §7 열린 질문 7): 늘어도 이 경보는 울리지 않는다
+      - series: 'queue_reassess_isolations_total{result="cap_reached",pod="queue-svc-a"}'
+        values: '0+1x80'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="reassess_isolation_cap_reached"}'
+        eval_time: 5m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="reassess_isolation_cap_reached"}'
+        eval_time: 12m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="reassess_isolation_cap_reached"}'
+        eval_time: 19m30s
+        exp_samples: []
