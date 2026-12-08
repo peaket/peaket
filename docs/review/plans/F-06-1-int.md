@@ -145,6 +145,8 @@
   - 뿌리 `pnpm lint` → 통과, `python -X utf8 tools/doc-check/check_all.py` → 오류 0(경고 13, 이 묶음과 무관).
 - 통합 `test-int/notify-wallet-reminder.int.test.ts`(㉕~㉘)와 틀린 구현 표본 M8·M9: **미실행(잠금), CI가 확인**. 12:56부터 14:00까지 60분 동안 90초 간격으로 `lock.sh take docker lane-cs-F-06-1-int`를 다시 불렀으나 앞 줄(다른 갈래 셋)이 빠지지 않아 4번째에서 멈췄고, 14:01에 `drop`으로 줄에서 빠졌다. CI(`ci-node.yml`의 `pnpm --filter @peaket/core-svc test:integration`)가 ㉕~㉘을 돌린다. ㉘ ①·②가 이 고침으로 통과함은 시험 담당이 같은 고침을 임시로 넣어 5/5로 본 기록(위 '실패 확인')이 있고, ㉗을 덮는 M8·M9 표본 실행은 시험 리뷰 권고대로 감독 몫(CI 뒤 확인)으로 남긴다.
 
+- **감독 통합 실행(2026-12-08T14:39~14:40+09:00, Docker 잠금 `lane-cs-F-06-1-int`)**: develop 위로 다시 쌓기 전 구현 트리(cc4cec831)에서 `pnpm exec turbo run build --filter=@peaket/core-svc^...` 뒤 `vitest run --config vitest.integration.config.mjs test-int/notify-wallet-reminder.int.test.ts` → **5/5 통과**(N-T19 ㉕~㉘, 실제 PostgreSQL·ticket gRPC 왕복). 틀린 구현 표본 M3~M10(특히 ㉗을 덮는 M8·M9)은 Docker 줄이 길어 돌리지 않았다(시험 리뷰 권고, 후속).
+
 ## 리뷰
 
 ### 계획 자체 점검

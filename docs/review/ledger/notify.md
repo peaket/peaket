@@ -38,7 +38,7 @@
 | N-T16 | ⑤ | 부정 예매 알림(추천 적용 2026-10-31… | ⑤는 풀림 알림이 가지 않고 `notified_lock_active`만 거짓이 된다. 어느 경우든 풀린 뒤에도 사본의 `locked_ticket_ids`는… | 빈칸 | B | — |
 | N-T17 | — | 신청 설정(BAT-455): 오픈·취소표 신청을 켜고… | 새 신청 201, 있으면 200·nightPush만 바뀐다. 410 `open-passed`·`sale-ended`, 404, 재개… | 자동 시험 | B | 시험: services/core-svc/test/fan-notify-http.test.ts |
 | N-T18 | — | 웹 푸시 구독(BAT-455): 같은 주소를 두 계정이 등록·다시… | 같은 주소는 지금 계정에 다시 묶이고 200, 새 구독 201, 해제는 이 계정 행만 204다. 잘못된 주소·키는 422… | 자동 시험 | B | 시험: services/core-svc/test/fan-notify-http.test.ts |
-| N-T19 | — | 낱건 원장·워커(BAT-455): 같은 사건을 두 번 넣고… | 중복 사건은 한 번만 적고 한 번만 보낸다. 5xx는 1분·5분… 간격으로 다시 보내고 성공하면 기록 한 줄, 400은 DEAD, 기한 지남은 EXPIRED다… | 자동 시험 | B | 시험: services/core-svc/test-int/fan-notify.int.test.ts, services/core-svc/test/fan-notify-store-contract.test.ts 외 7곳 |
+| N-T19 | — | 낱건 원장·워커(BAT-455): 같은 사건을 두 번 넣고… | 중복 사건은 한 번만 적고 한 번만 보낸다. 5xx는 1분·5분… 간격으로 다시 보내고 성공하면 기록 한 줄, 400은 DEAD, 기한 지남은 EXPIRED다… | 자동 시험 | B | 시험: services/core-svc/test-int/fan-notify.int.test.ts, services/core-svc/test-int/notify-wallet-reminder.int.test.ts 외… |
 | N-T20 | — | 한 번 누름 수신 거부(BAT-455): 토큰이 가리키는 신청 하나를… | 첫 요청에 그 신청만 지워지고, 다시·위조·틀린 HMAC은 같은 200이며 아무것도 바뀌지 않는다. GET은 404다. 이메일에… | 자동 시험 | B | 시험: services/core-svc/test/fan-notify-http.test.ts, services/core-svc/test/notify-channels.test.ts |
 | N-T21 | — | 웹 푸시 암호화·밤 규칙(BAT-455): RFC 8291 본문을 구독… | 평문이 그대로 나오고, JWT는 ES256·12시간이다. 404·410·403 구독은 지워진다. 밤에는 nightPush를 켠 신청자에게만 웹 푸시를 보내고… | 자동 시험 | B | 시험: services/core-svc/test/notify-worker.test.ts, services/core-svc/test/push-crypto.test.ts 외 2곳 |
 | N-T22 | — | 실패가 예매를 되돌리지 않음(BAT-455): 메일이 400으로 끝나… | DEAD는 알림 기록에만 남고 주문·예매 값은 그대로다. 저장 실패는 던지고 임대가 끝난 뒤 다시 보낸다. 연결: FR-040, ADR-0180 | 자동 시험 | B | 시험: services/core-svc/test/notify-maintenance.test.ts, services/core-svc/test/notify-worker.test.ts |
@@ -219,7 +219,7 @@
 | v5.0.0-16.3.1 | — | L2 | 성공·실패를 포함한 모든 인증 작업을 기록하고, 인증 방식이나 쓴 인증 요소 같은 메타데이터도 남긴다. | ID만 | B | 다른 곳 시험: services/identity-svc/test/legal-access-log.test.ts, services/ops-svc/test/audit-intake-payout-account.test.ts… |
 | v5.0.0-16.3.2 | — | L2 | 실패한 인가 시도를 기록하고, L3는 민감 데이터 접근을 포함한 모든 인가 결정을 그 데이터는 빼고 기록한다. | ID만 | B | 다른 곳 시험: services/core-svc/test-int/production-image.int.test.ts, services/core-svc/test-int/sale-eligibility.int.test.t… |
 | v5.0.0-16.3.3 | — | L2 | 문서화한 보안 이벤트와 보안 통제를 우회하려는 시도를 기록한다. | ID만 | B | 다른 곳 시험: apps/console-host/src/shared/lib/remotes/remote-policy.test.mjs, services/alert-issue-relay/test/relay.test.ts… |
-| v5.0.0-16.3.4 | — | L2 | 예상하지 못한 오류와 보안 통제 실패를 기록한다. | ID만 | B | 다른 곳 시험: packages/platform/test/control-codec.test.ts, packages/platform/test/migrations.test.ts 외 63곳 (영역: 아직 코드가 없다) |
+| v5.0.0-16.3.4 | — | L2 | 예상하지 못한 오류와 보안 통제 실패를 기록한다. | ID만 | B | 다른 곳 시험: packages/platform/test/control-codec.test.ts, packages/platform/test/migrations.test.ts 외 64곳 (영역: 아직 코드가 없다) |
 | v5.0.0-16.4.1 | — | L2 | 모든 로그 구성요소가 로그 주입을 막도록 데이터를 인코딩한다. | ID만 | B | 다른 곳 시험: packages/platform/test/request-log.test.ts, services/core-svc/test-int/seatmap-import.int.test.ts 외 1곳 (영역: 아직… |
 | v5.0.0-16.4.2 | — | L2 | 로그를 권한 없는 접근과 수정에서 보호한다. | ID만 | B | 다른 곳 시험: services/ops-svc/test-int/access-log-retention.int.test.ts, services/ops-svc/test-int/audit-chain-mac.int.test… |
 | v5.0.0-16.4.3 | — | L2 | 로그를 분석·탐지·경보용으로 논리적으로 분리된 시스템에 안전하게 보낸다. | ID만 | B | 다른 곳 시험: services/ops-svc/test-int/access-log-retention.int.test.ts, services/ops-svc/test/audit-admin-access.test.ts 외… |
