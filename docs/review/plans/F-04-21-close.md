@@ -283,6 +283,22 @@ GRANT SELECT, INSERT, UPDATE ON decision_record TO ops_app;  -- DELETE 없음
   - O-4: ⑦의 `main.ts` 확인은 원본 글 검사다. 이 서비스의 기존 조립 시험(`approval-assembly-review-fix.test.ts`)과 같은 꼴이고, `main.ts`는 DB·외부 의존이 있어 단위에서 띄우기 어렵다.
   - O-5: ⑫는 HTTP 상한 11초(계획 §3.3)를 보지 않는다. `clickhouse-partner-gold.ts`와 같은 꼴을 따르면 함께 들어오는 값이라 지적하지 않는다.
 
+### FR-1~FR-6 반영 확인
+
+- **본 것**: 시험 담당 고침 커밋 `685bc7577`의 diff. 표본으로 `corepack pnpm --filter @peaket/ops-svc test test/event-report-generate.test.ts test/decision-record-http.test.ts`를 돌렸다 → 2파일 16시험 모두 실패, 수집 실패 0, 까닭은 결정 경로 404와 `GenerateEventReports` 없음으로 기록과 같다. `services/trust-svc`·`services/ops-svc`의 `tsc --noEmit`에서 바뀐 시험 파일 오류 0.
+
+| 번호 | 판정 | 근거 |
+| --- | --- | --- |
+| FR-1 | 맞음 | ⑩ `setCurrent`에 이름이 같고 값이 다른 `grade=VIP` 줄을 더했다. R1 본문 `toEqual`은 dim이 빈 두 줄만 기대하므로 차원 줄을 옮기는 원천은 실패한다. R0에 `toHaveLength(2)`가 앞서 빈 배열 통과도 막혔다 |
+| FR-2 | 맞음 | 새 회차 `FLIP`에 같은 단계 DONE(이른)·FAILED(늦은)를 넣고, 지금 판도 R1이라 '가장 최근 줄이 FAILED'만이 만들지 않을 까닭이다. 버킷에 그 회차 키가 없음을 단언하고, 뒤의 전체 키 `toEqual`도 그대로다 |
+| FR-3 | 맞음 | trust-svc → queue-svc 구간이 운영 조립과 같은 `GrpcWaitingIsolation`이 되었고 손으로 만든 복사본과 `type-escape` 두 줄이 사라졌다. `afterAll`에서 닫는다. 기준 트리에서 통과가 맞다(이미 있는 부품) |
+| FR-4 | 맞음 | 원문 글이 든 확인 대기 결정을 먼저 만들고, 회차 D는 확인 줄을 만든 뒤 저장에서 실패한다. 거절된 판의 `decisionChecks`가 그 결정 ID인지 단언해 '결정을 읽은 뒤 실패'를 증명하고, 그 실패 로그에 회차 ID·단계가 있고 원문(글 셋·표식 셋)은 없음을 본다. 이제 원문 단언이 실제 결함(실패 로그에 결정 내용 싣기)을 잡는다. 짝 가짜 `SwitchableReportStore`에 더한 `failingPut`은 경계 장애 흉내라 허용 목록 안이다 |
+| FR-5 | 맞음 | `toFake`에 `setTimeout`·`clearTimeout`을 더해 타이머 종류를 묶지 않는다. 59,999ms·60,000ms·`stop()` 뒤 단언은 그대로라 주기 결함은 여전히 잡는다 |
+| FR-6 | 맞음 | ③ 끝에서 모르는 UUID·UUID 아닌 값에 `If-Match: "1"` PATCH → 404 `not-found`를 본다. 다시 읽기를 빼고 412를 내는 구현은 실패한다 |
+
+- 새 안티패턴 없음(고정 대기·타입 탈출·공허한 단언·업무 로직 가짜 없음). 앞 리뷰의 관찰 O-1~O-5는 그대로 둔다(O-1은 감독·소유자 결정 거리).
+- **시험 고정**: `fc73072c4` + `685bc7577`의 시험을 고정한다. 구현 담당은 시험 파일을 바꾸지 못하고, 시험이 정본과 어긋나 보이면 '시험 이의' 절에 적고 멈춘다.
+
 ## 시험 결과
 
 ## 담당 표
@@ -293,3 +309,4 @@ GRANT SELECT, INSERT, UPDATE ON decision_record TO ops_app;  -- DELETE 없음
 | test | claude-obs-f0421close-test | claude-opus-5-5 | 2026-12-08T13:55+09:00 | 2026-12-08T14:40+09:00 |
 | review | claude-obs-f0421close-review | claude-opus-5-5 | 2026-12-08T14:42+09:00 | 2026-12-08T14:49+09:00 |
 | test | claude-obs-f0421close-test | claude-opus-5-5 | 2026-12-08T14:45+09:00 | 2026-12-08T14:56+09:00 |
+| review | claude-obs-f0421close-review | claude-opus-5-5 | 2026-12-08T14:54+09:00 | 2026-12-08T14:55+09:00 |
