@@ -238,7 +238,41 @@ node tools/ci/roles-check.mjs --base a12de6806 --head HEAD
 
 ### 시험 리뷰
 
-(시험 리뷰 담당이 채운다: 판정, RV-NN 지적 표, 지적 0이면 '시험 고정'.)
+- **판정: 지적 2(RV-01·RV-02), 시험 고정 보류.** 둘 다 낮음이고 고칠 곳이 작다. 시험 담당이 고치면(`Fix-By: test`) 고친 곳만 다시 보고 고정한다(§8.6 4의 5, 한 바퀴).
+- **받은 것**: 시험 커밋 `c29e755ab`의 `services`·`apps` 바뀐 부분, 이 계획 §1~§4('실패 확인'은 사실 확인용), 정본 transfer-refund §5 '관제 진행률에 싣기'·§11 R-T53 ⑪~⑬·§13 행, d5 §7.8 상태 표 '온세일 미룸' 행·진행률 문단, ADR-0404 결정 4·6·7, ADR-0442, 장부 `node tools/ci/ledger.mjs --scope "R-T53"`(항목 13, 자동 시험 13, 빈칸 0). 시험 담당 요약은 받지 않았다.
+- **기준 트리에서 다시 돌림**(작업 폴더 HEAD `c29e755ab` = 제품 코드·계약 `a12de6806`과 같음 + 새 시험, 2026-12-08 13:46~13:53 KST, 파일 하나씩, Docker 없음):
+
+| 파일 | 명령(그 작업 공간 폴더) | 결과 | 실패 까닭 |
+| --- | --- | --- | --- |
+| purchase `test/event-refund-onsale-deferral-progress.test.ts` | `npx vitest run <파일>` | 실패 4·통과 3 | P1·P1b·P2(−1ms)·P4(재개 뒤) 모두 앞선 전제(실제 판정이 남긴 저장 미룸·상태)를 지난 뒤 답의 `onsale_deferred_*` 단언에서 `undefined`. 의도대로 |
+| ops `test/grpc-event-refunds.test.ts` | 같음 | 실패 1·통과 4 | O1 `to have property "onsaleDeferral"`. 의도대로 |
+| ops `test/event-cancellations-http.test.ts` | 같음 | 실패 1·통과 12 | O3 HTTP 본문 `progress.onsaleDeferral` `undefined`. 의도대로 |
+| console-host `model/onsale.test.mjs` | `node --test <파일>` | 실패 3·통과 0 | C1·C2 시험별 `TypeError`(함수 없음), C3 칸 없음. 파일째 실패 아님 |
+| console-host `ui/onsale-wiring.test.mjs` | 같음 | 실패 2·통과 0 | 조건 자리 없음·자리 수 0 ≠ 1 |
+
+- 합계 실패 11·통과 5로 '실패 확인' 절과 같다.
+
+#### 지적
+
+| RV | 위치 | 문제 | 기대 | 고칠 곳 |
+| --- | --- | --- | --- | --- |
+| RV-01(낮음) | purchase `event-refund-onsale-deferral-progress.test.ts` P1b `R-T53 ⑪ 신청 창이 열린 연기(REFUND_WINDOW) 요청도…` | 정본 R-T53 ⑪ 기대는 "다시 볼 시각 −1ms의 `RUNNING`·`REFUND_WINDOW`에는 … 싣고, 그 시각부터 … 싣지 않으며"로 두 상태 모두에 경계를 건다. 경계(−1ms·정각)는 `RUNNING`(P2)만 보고, `REFUND_WINDOW`는 창 한가운데(T−5분, 다시 볼 시각보다 65분 앞) 한 번만 읽는다. `REFUND_WINDOW`면 시각을 보지 않고 싣는 구현(예: 상태 갈래마다 따로 쓴 조건)이 모든 시험을 지난다 | P1b에서(또는 새 시험) 상태가 `REFUND_WINDOW`인 채로 다시 볼 시각 −1ms에 두 칸이 있고, 그 시각 정각에 두 칸이 없음을 같은 gRPC 직렬화로 단언한다(실행기 틱을 돌리지 않고 시계만 옮기면 상태는 그대로다). 시험 이름에 −1ms·정각을 적는다 | `services/purchase-svc/test/event-refund-onsale-deferral-progress.test.ts` |
+| RV-02(낮음) | console-host `model/onsale.test.mjs` C2 `finally` | 원래 `TZ`가 없으면(보통의 개발·CI 환경) `delete process.env.TZ`로 되돌린다. Node 24.18(이 기계, Windows)에서 `delete`는 프로세스 시간대를 다시 읽지 않는다: `TZ=America/Los_Angeles` 뒤 `delete`해도 `new Date(…).getHours()`와 `Intl.DateTimeFormat().resolvedOptions().timeZone`이 계속 `America/Los_Angeles`였다(직접 확인, 다시 `TZ=Asia/Seoul`을 주어야 14시로 돌아옴). 지금은 같은 파일 뒤 시험(C3)이 지역 시각을 쓰지 않고 `node --test`가 파일마다 프로세스를 나눠서 드러나지 않지만, '되돌린다'는 주석·구조와 달리 되돌림이 확실하지 않다 | 바꾸기 전에 `Intl.DateTimeFormat().resolvedOptions().timeZone`을 적어 두고 `finally`에서 `process.env.TZ`를 원래 값(없었으면 그 적어 둔 시간대)으로 **대입**해 되돌린다. 되돌린 뒤 `resolvedOptions().timeZone`이 처음과 같음을 단언한다 | `apps/console-host/src/pages/cancellation/model/onsale.test.mjs` |
+
+#### 확인했으나 문제 없음
+
+- **R-T53 ⑪ 판정과 단언 대조**: −1ms 있음·정각 없음(P2, `RUNNING`), 상한 뒤(P3, 기록이 남은 것을 저장소 값으로 먼저 확인), `PAUSED` 없음 → 창 안 재개 뒤 있음(P4, 멈춘 동안 기록이 남고 다시 볼 시각도 뒤라 '상태'만이 까닭임을 단언), 미룸 없음(소형·창 밖)·`COMPLETED`(P5), 다른 진행 칸 그대로(P2 `withoutDeferral` 두 때 같음), 읽기 무부작용(P6, `markOnsaleDeferral` 횟수·일정 읽기 수·결제사 호출이 네 시각 읽기 전후 같음). P1은 미룸 시작의 ms 몫(250)으로 Timestamp `nanos`까지 본다. 상태는 proto에 넷뿐(`RUNNING`·`PAUSED`·`COMPLETED`·`REFUND_WINDOW`)이라 '멈춤·끝' 덮개에 빈 상태가 없다. 상한 경우는 정본대로 다시 볼 시각 = 시작 + 70분이 되어 '시각 지남'과 같은 판정이고, 정본 괄호("상한에 닿아 기록을 남긴 채 보내는 때 포함")를 회귀로 고정한다.
+- **실제 gRPC 서버·클라이언트**: `@peaket/contracts/proto` `purchaseV1Refund` 설명자로 서버를 띄우고 같은 설명자의 `requestSerialize`·`responseDeserialize`로 부른다. 적재 옵션은 purchase-svc 제품 코드의 gRPC 서버들과 같다(`keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true`). 그래서 칸 이름이 틀리거나(낙타 꼴 등) proto에 칸이 없으면 직렬화가 지워 실패한다. 없음 쪽은 `msOf`가 `undefined`만 받아, 구현이 빈 Timestamp(0초)를 실으면 실패한다(정본 '싣지 않는다'와 맞음). 처리기는 `new EventRefundGrpcController(service, { nowMs: clock })`로 `start.ts`와 같은 조립이다. 실제 포트·동적 패키지 타입에 `real-time`·`type-escape` 표기가 있고 `afterEach`가 서버·클라이언트를 닫는다. ops O1·O2도 같은 설명자 서버를 지난다.
+- **미룸을 실제 서비스 판정으로 만듦**: 미룸은 시험이 요청 값에 넣지 않고 실제 `EventRefundService`(`start`·`apply`·`pause`·`resume`·`runDue`)가 `CachedOnsaleCalendar`·`@peaket/onsale-window` 판정으로 남긴다. 각 시험이 먼저 저장소의 미룸 값을 정본 값(T−5분 ~ T+60분, T−10분 ~ T+60분)으로 단언한다. 가짜는 시계(주입)·일정 원천(포트 `OnsaleOpensSource`를 `implements`)·결제사 취소기(포트 타입, 기록만)·메모리 저장소의 통과 감시(`MemoryEventRefundStore` 상속, 위임만)뿐이다. 내부 업무 로직 모킹 없음. 구현 쪽 새 함수(`activeOnsaleDeferralOf`)를 가져오지 않아 경계에서만 본다.
+- **O3·O4(⑫)**: 가짜는 포트 `EventRefundReader`뿐이고 응용 조립·`views.ts` 응답 스키마·platform `contractRouteSchema`를 지난 HTTP 본문을 본다. 없으면 키 없음까지 본다. O3 두 역할(operator·viewer)은 d5 '모든 관제 역할이 본다'와 맞아 계획보다 넓힌 것이 타당하다. O4는 파트너 경로가 회차 소속 확인(`EventOwnerLookup`)을 요구해 별도 조립이 필요하고, 같은 미룸 포함 진행 답을 읽었음을 `refundProgress {30, 8, 5}`로 확인한 뒤 모든 깊이의 키·본문 글자에 미룸이 없음을 본다(거짓 통과 아님). 공유 `behaviour` 값은 `finally`로 되돌린다.
+- **O2**: 한 칸만(둘)·같음·뒤집힘·둘 다 없음 다섯 경우. 기준 트리에선 직렬화가 지워 통과하지만 구현 뒤에는 어댑터 규칙을 실제로 가른다(회귀 고정, 계획대로).
+- **⑬ 콘솔 시간대(KST)**: C2가 d5 행의 문구·예시 꼴을 먼저 대조하고, 시스템 시간대를 `America/Los_Angeles`로 바꾼 채 `12/8(화) 14:20 KST`, 날짜·요일이 넘어가는 UTC 15:00 → `12/9(수) 00:00`, 월·일 0 안 채움·시·분 두 자리(`1/5(화) 08:05`)를 본다. 이 기계에서 `TZ` 대입이 실제로 시간대를 바꿈을 확인했다(14 → 21시). 그래서 지역 시각(`getHours` 등)에 기댄 구현은 KST 기계에서도 실패한다. 요일 값은 직접 계산과 맞다. 되돌림 문제만 RV-02.
+- **C1·C3**: 이름공간 가져오기라 시험별 실패, 모양 틀림 13가지, 모르는 키 버림, `progressOf` 열거하지 않는 속성과 기존 키 목록(기존 `live.test.mjs` 86행 단언과 같은 목록, 그 파일은 고치지 않음), `detailView` 경유까지 본다.
+- **C4(둘로 나눔)**: ① 조건부·모델 문구 사용·`banner-warning`·`role="status"`·역할로 감싸지 않음·TSX에 문구 없음·화면 시계 없음, ② 기존 배선 그대로·조건 자리 한 곳(⑬ '한 번 보이고'). 나눈 것은 실패 까닭을 가르려는 것이라 타당하다. 원천 글 검사라 약한 것은 계획 §3.3이 적었고 §4 K2가 실제 그리기를 본다. 조건 정규식은 JSX 안 조건과 `const x = progress.onsaleDeferral ? … : null` 꼴을 모두 받으며 `className`·`role`·모델 경로는 계획 §2.4가 정한 값이라 구현을 부당하게 묶지 않는다(`ProgressBlock`이 같은 파일 576행에 있어 '위나 안' 둘 다 잡힌다).
+- **계획과 다르게 한 곳**: P1b(정본 ⑪이 `REFUND_WINDOW`를 말함, 타당. 경계 빠짐만 RV-01), O3 두 역할(타당), O4 별도 조립(소속 확인 때문에 필요, 타당), C2 시간대 바꿈(Intl·지역 설정에 기대지 않음을 실제로 가르려면 필요, 되돌림만 RV-02), C4 둘로 나눔(타당).
+- **안티패턴**: 고정 대기·벽시계 단언 없음(시계 주입), `as unknown as`는 설명자 동적 타입 한 곳에 `type-escape` 표기, 타입 없는 `vi.fn`·`vi.mock` 없음, `.only`·`skip` 없음, 단언 없는 시험 없음, `await` 빠짐 없음. 실제 포트는 계획 §3.1이 정했고 기존 ops 시험과 같은 방식이며 `real-time` 표기가 있다.
+- **장부**: `ledger --scope "R-T53"` 13항목 모두 '자동 시험'.
+- **감독에게 알림(시험 지적 아님)**: 장부는 R-T53을 A등급 대상으로 센다(F-07-8 행 장부 범위). 이 묶음은 기능 행 F-07-15가 B이고 장부 범위가 `-`라 B로 진행했다. 기록 담당이 F-07-15 행 장부 범위를 `R-T53 ⑪~⑬`으로 바꾸면 §8.6 'A등급 손 확인' 첫 항목(장부 범위에 A 대상 항목이 든 기능)에 걸릴 수 있으니, 범위를 바꿀지 정할 때 함께 본다.
 
 ## 담당 표
 
@@ -246,6 +280,7 @@ node tools/ci/roles-check.mjs --base a12de6806 --head HEAD
 | --- | --- | --- | --- | --- |
 | plan | claude-lanecs-f0715-plan | claude-opus-5-5 | 2026-12-08T12:55+09:00 | 2026-12-08T13:25+09:00 |
 | test | claude-lanecs-f0715-test | claude-opus-5-5 | 2026-12-08T13:15+09:00 | 2026-12-08T13:45+09:00 |
+| review | claude-lanecs-f0715-test-review | claude-opus-5-5 | 2026-12-08T13:44+09:00 | 2026-12-08T13:58+09:00 |
 
 - 시험·시험 리뷰·구현 담당이 자기 역할 커밋에서 자기 줄을 더한다. 같은 세션이 두 역할을 맡지 않는다.
 
