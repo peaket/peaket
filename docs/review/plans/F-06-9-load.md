@@ -137,6 +137,18 @@ N-T32 '부하에서' 판정은 두 종류가 섞여 있다. 나눠서 맡긴다.
 - **구현 몫에 넘김**: `services/core-svc/tsconfig.json` `include`에 `test-sim`이 없어 `pnpm typecheck`가 L2 파일을 보지 않는다. 시험 담당은 임시 설정으로 `src·test·test-int·test-sim`을 함께 타입 검사해 이 묶음 파일의 오류 0을 봤다(같은 폴더의 다른 묶음 미완 파일 `notify-cs-case-*` 오류만 남음). `vitest.sim.config.mjs`·`"sim"` 스크립트와 함께 `include`에 `test-sim`을 더하는 것을 구현 담당이 정한다.
 - **L2 실행 명령(측정 갈래)**: 구현 뒤 `corepack pnpm exec turbo run build --filter=@peaket/core-svc^...` → `bash D:/ticketpass-locks/lock.sh take docker-all <태그>` → `corepack pnpm --filter @peaket/core-svc sim nt32-load`(약 2분 준비 + 15분 부하 + 비우기, 결과는 `.cache/peaket-poc/out/<날짜>-nt32-load-rN.json`과 `plan.jsonl`). 짧은 스모크: `SIM_SECONDS=60 corepack pnpm --filter @peaket/core-svc sim nt32-load`(판정 숫자는 15분 실행만 유효). 무대를 세우는 데 2분(`SIM_LEAD_MS`)보다 오래 걸리면 첫 도착이 늦어 그 실행은 무효로 기록된다.
 
+**시험 리뷰 반영(RV-01~RV-04, 2026-12-08 시험 담당)**
+
+| RV | 고친 곳 | 기준 트리 다시 보기 |
+| --- | --- | --- |
+| RV-01 | L1 ⑯: 막힘 창에서 429를 받은 주소를 영구 거절 주소(`index % 500 == 0`)와 보통 주소로 가른다. 보통 주소는 `SENT`(그런 주소가 하나 이상), 영구 거절 주소는 `DEAD`이고 `SENT`가 아니기를 따로 단언한다 | L1은 여전히 `beforeAll`의 `NOTIFY_ROUND_INTERVAL_MS가 notify 공개 면에 없다`에서 컨테이너 전에 멈춘다(바꾼 단언은 그 뒤라 결과가 같다, 파일 실패·4 건너뜀) |
+| RV-02 | 무대 `runVirtual`: 작업·열린 CS 건이 다 빈 뒤 빈 바퀴를 한 번 더 돌리고 멈춘다(`runReal`도 비운 뒤 운영 바퀴 간격 하나를 더 기다린다). ⑰은 마지막 바퀴가 비운 바퀴보다 뒤이고 작업 0인지 본 뒤 게이지 `[0]`을 본다. 값을 매기는 시점은 구현 몫으로 둔다 | 위와 같다 |
+| RV-03 | L0 ⑰-e 새 시험: 가짜 타이머(`setInterval`·`clearInterval`만)로 `start()`(인자 없음)를 돌려 간격 전 임대 0, 정본 간격 5초 한 틱에 임대 50·50·20과 120개 발송, `stop()` 뒤 세 간격이 지나도 임대 없음을 조건(`expect.poll`)으로 본다 | `vitest run test/notify-worker-round.test.ts` 한 파일: **7 실패**(⑰-a~⑰-d·⑱·⑱-b는 앞과 같은 까닭). ⑰-e는 'expected [ { limit: 20, got: 20 } ] to deeply equal [ { limit: 50, got: 50 }, …(2) ]' — 지금 `start()`는 틱마다 `processDue` 20개 직렬(R1) |
+| RV-04 | L2: 파드별 우리 쪽 한도를 SES 계정 쿼터 ÷ 파드 수(56 ÷ 2 = 초당 28통)로 두고, 까닭(1초 버킷에서 파드 둘이 쿼터 두 배를 불러 무대가 SES 속도 429를 만들지 않게, 정본에 나누는 규칙은 없음 [시험 무대 가정])을 주석과 `scenarioArgs`에 적었다. Solapi도 같은 값 | 측정 파일이라 돌리지 않는다 |
+
+- 타입 검사(`src·test·test-int·test-sim` 임시 설정): 이 묶음 파일 오류 0(남은 것은 같은 폴더 다른 묶음 `notify-cs-case-*`뿐).
+- RV-04로 파드별 한도가 28이 되어 위 '처리량 걱정' 메모의 파드당 처리량 어림이 더 낮아진다. L2가 미달이면 L-Q1로 연다.
+
 ## 리뷰
 
 ### 계획 자체 점검
@@ -185,6 +197,7 @@ N-T32 '부하에서' 판정은 두 종류가 섞여 있다. 나눠서 맡긴다.
 | plan | claude-lanecs-f069-plan | claude-opus-5-5 | 2026-12-08T09:55:00+09:00 | 2026-12-08T10:30:00+09:00 |
 | test | claude-lanecs-f069l-test | claude-opus-5-5 | 2026-12-08T11:30:00+09:00 | 2026-12-08T12:45:00+09:00 |
 | review | claude-lanecs-f069l-test-review | claude-opus-5-5 | 2026-12-08T13:00:00+09:00 | 2026-12-08T13:30:00+09:00 |
+| test | claude-lanecs-f069l-test (review-fix RV-01~04) | claude-opus-5-5 | 2026-12-08T13:15:00+09:00 | 2026-12-08T13:35:00+09:00 |
 
 ## 열린 질문·막는 것
 

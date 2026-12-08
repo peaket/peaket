@@ -8,7 +8,7 @@
 // - 단언 값(50·8·4초·1초·1분)은 정본 §4.1·§4.6에서 가져온다. 코드 상수는 '정본 값과 같은가'만 본다(⑰-d).
 import { randomUUID } from 'node:crypto';
 import { fakeClock, type FakeClock } from '@peaket/platform';
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import * as notifyApi from '../src/modules/notify/index.js';
 import {
   FakeMailTransport,
@@ -233,6 +233,42 @@ describe('F-06-9-load N-T32 ⑰ 부하를 받는 워커 바퀴(L0, 가짜 시계
     await t.emails(60);
     await t.worker.processDue(new Date(t.clock.now()));
     expect(t.store.leases[0]).toEqual({ limit: CANON_LEASE_BATCH, got: CANON_LEASE_BATCH });
+  });
+
+  describe('운영 시작 경로(start)', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    test('N-T32 ⑰-e 운영 경로 start()는 정본 간격(5초)마다 processRound 규칙으로 한 틱에 50개씩 이어 집어 다 보내고, stop() 뒤에는 돌지 않는다', async () => {
+      // 운영 src/main.ts는 fanNotifyWorker.start()를 인자 없이 부른다. 바퀴 간격 타이머만 가짜로 바꾼다(시험 리뷰 RV-03)
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      const t = harness();
+      await t.emails(120);
+      t.worker.start();
+      try {
+        // 간격 전에는 한 번도 집지 않는다
+        await vi.advanceTimersByTimeAsync(CANON_ROUND_INTERVAL_MS - 1);
+        expect(t.store.leases).toEqual([]);
+        // 한 틱: 50·50·20을 이어 집어 120개를 모두 보낸다(기준 트리는 틱마다 processDue 20개 직렬)
+        await vi.advanceTimersByTimeAsync(1);
+        await expect.poll(() => t.store.leases, { timeout: 3_000 }).toEqual([
+          { limit: CANON_LEASE_BATCH, got: 50 },
+          { limit: CANON_LEASE_BATCH, got: 50 },
+          { limit: CANON_LEASE_BATCH, got: 20 },
+        ]);
+        await expect.poll(() => t.store.jobs.size, { timeout: 3_000 }).toBe(0);
+        expect((t.mail as FakeMailTransport).sent).toHaveLength(120);
+      } finally {
+        t.worker.stop();
+      }
+      // stop() 뒤에는 새 작업이 있어도 간격이 여러 번 지나도 집지 않는다
+      const before = t.store.leases.length;
+      await t.emails(10);
+      await vi.advanceTimersByTimeAsync(3 * CANON_ROUND_INTERVAL_MS);
+      expect(t.store.leases).toHaveLength(before);
+      expect(t.store.jobs.size).toBe(10);
+    }, 10_000);
   });
 });
 

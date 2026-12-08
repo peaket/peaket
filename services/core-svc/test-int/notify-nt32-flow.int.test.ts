@@ -106,12 +106,21 @@ describe('F-06-9-load N-T32 L1 흐름 정합(가상 90초, 실제 PostgreSQL)', 
     expect(email.filter((d) => d.status !== 'SENT' && d.status !== 'DEAD')).toEqual([]);
     expect(stage.ses.accepted.size).toBe(emailSent.length);
     expect(new Set(emailSent.map((d) => d.provider_message_id))).toEqual(new Set(stage.ses.accepted.keys()));
-    // 막힘 창의 429를 실제로 받았고, 그 주소들은 다시 보내 SENT로 끝났다
+    // 막힘 창의 429를 실제로 받았고, 그 주소들은 다시 보냈다. 보통 주소는 SENT, 영구 거절 주소는 다시 보낸 뒤 400으로 DEAD다
+    // (SES 흉내는 막힘 창을 영구 거절보다 먼저 보므로 영구 거절 주소도 창에서 429를 받을 수 있다, 시험 리뷰 RV-01)
     const throttledInWindow = stage.ses.throttled.filter((t) => t.reason === 'window');
     expect(throttledInWindow.length).toBeGreaterThan(0);
     const emailByAddress = new Map(stage.bookings.map((b) => [b.email, b.accountId]));
+    const rejectedAddresses = new Set(stage.bookings.filter((b) => b.index % 500 === 0).map((b) => b.email));
     const sentAccounts = new Set(emailSent.map((d) => d.account_id));
-    for (const t of throttledInWindow) expect(sentAccounts.has(emailByAddress.get(t.to)!), `429 뒤 보내지 못한 계정 ${emailByAddress.get(t.to)}`).toBe(true);
+    const deadAccounts = new Set(emailDead.map((d) => d.account_id));
+    const throttledNormal = throttledInWindow.filter((t) => !rejectedAddresses.has(t.to));
+    expect(throttledNormal.length).toBeGreaterThan(0);
+    for (const t of throttledNormal) expect(sentAccounts.has(emailByAddress.get(t.to)!), `429 뒤 보내지 못한 계정 ${emailByAddress.get(t.to)}`).toBe(true);
+    for (const t of throttledInWindow.filter((x) => rejectedAddresses.has(x.to))) {
+      expect(deadAccounts.has(emailByAddress.get(t.to)!), `영구 거절 계정 ${emailByAddress.get(t.to)}이 DEAD가 아니다`).toBe(true);
+      expect(sentAccounts.has(emailByAddress.get(t.to)!)).toBe(false);
+    }
 
     // Solapi: 알림톡 작업은 모두 SENT, 흉내가 접수한 메시지와 원장 메시지 ID가 하나씩 맞는다
     const messages = stage.solapi.sim.messages as { messageId: string; to: string; receivedAt: string; kakaoOptions?: { disableSms?: boolean } }[];
@@ -160,7 +169,9 @@ describe('F-06-9-load N-T32 L1 흐름 정합(가상 90초, 실제 PostgreSQL)', 
     // 마지막 도착 뒤 예매 확정 작업이 0이 된 바퀴가 5분 안이다
     expect(run.drainedAt, '마지막 도착 뒤 10분 안에 작업이 비지 않았다').toBeDefined();
     expect(run.drainedAt! - run.lastArrivalAt).toBeLessThanOrEqual(NT32_LATENCY_TARGET_S * SECOND);
-    // 백로그 게이지의 마지막 값은 파드마다 0이다(비면 0을 낸다)
+    // 다 비운 뒤 빈 바퀴를 한 번 더 돌렸다(무대가 그 뒤에 멈춘다). 그 뒤 백로그 게이지는 파드마다 0이다(비면 0을 낸다, 값을 매기는 시점은 구현 몫, RV-02)
+    expect(run.rounds.at(-1)!.at).toBeGreaterThan(run.drainedAt!);
+    expect(run.rounds.at(-1)!.jobsLeft).toBe(0);
     for (const p of stage.pods) {
       const rows = (await p.registry.getMetricsAsJSON()).find((m) => m.name === 'delivery_job_due_backlog')?.values ?? [];
       const booking = rows.filter((v) => v.labels.kind === 'BOOKING_CONFIRMED');

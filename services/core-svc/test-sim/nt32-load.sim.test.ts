@@ -2,7 +2,7 @@
 // 정본: docs/features/notify.md §4.10.4('부하 시험'·'부하 시험 무대' ②: 측정 전용 설정, 다른 측정·시험과 겹치지 않게, 발생기가 예정보다 1% 넘게 늦으면 무효)·
 //       §11('예매 확정 알림이 5분 안에 나간다')·§14 N-T32, docs/review/plans/F-06-9-load.md §2·§5·§6.
 // 무대는 L1(test-int/notify-nt32-flow.int.test.ts)과 같은 test-int/nt32-harness.ts다. 다른 점: 실제 시계, 워커·예산 가드를 운영처럼 start(),
-// SES 계정 버킷 용량은 1초 몫(초당 56통 [추정, §4.4]), Solapi 결과 보고는 접수 3초 뒤(kind 흉내 기본값), 예산은 넘지 않게 크게 둔다.
+// SES 계정 버킷 용량은 1초 몫(초당 56통 [추정, §4.4])이고 파드별 우리 쪽 한도는 그 쿼터 ÷ 파드 수, Solapi 결과 보고는 접수 3초 뒤(kind 흉내 기본값), 예산은 넘지 않게 크게 둔다.
 // 이 파일은 측정이다(CI에서 돌지 않는다). Docker 엔진이 있어야 하고 이 PC Docker를 혼자 쓰는 창(측정 갈래)에서만 돌린다.
 // 쓰는 법(저장소 뿌리): corepack pnpm --filter @peaket/core-svc sim nt32-load
 //   짧은 확인: SIM_SECONDS=60 corepack pnpm --filter @peaket/core-svc sim nt32-load (판정 숫자는 15분 실행만 유효하다)
@@ -35,6 +35,10 @@ const LATE_LIMIT_MS = 1_000;
 /** 늦은 도착이 이 비율을 넘으면 무효(정본 §4.10.4 '1%') */
 const INVALID_LATE_RATIO = 0.01;
 const KRW_PER_USD = 1_400;
+/** 발송 워커 파드 수(파드 둘 흉내, 계획 §2) */
+const PODS = 2;
+/** 파드별 우리 쪽 초당 한도: SES 운영 쿼터 [추정, §4.4] ÷ 파드 수 */
+const PER_POD_RATE = Math.floor(NT32_SES_RATE_PER_SEC / PODS);
 
 test(
   'N-T32 ㉑ 실제 시간 15분 2.5만 예매 부하의 p99·백로그·재시도·DEAD·비용(측정)',
@@ -48,9 +52,12 @@ test(
       clockMode: 'real',
       startMs: start,
       seconds: SECONDS,
-      pods: 2,
-      mailRatePerSec: NT32_SES_RATE_PER_SEC,
-      smsRatePerSec: NT32_SES_RATE_PER_SEC,
+      pods: PODS,
+      // 파드별 우리 쪽 한도 = 계정 쿼터 ÷ 파드 수(시험 리뷰 RV-04). 실제 시계라 SES 계정 버킷이 1초 몫이므로, 파드마다 쿼터 전부를 주면
+      // 파드 둘이 한 초에 쿼터의 두 배를 불러 SES 속도 429(ses_429_rate)를 무대가 스스로 만든다. 정본에 파드별로 나누는 규칙은 없다 [시험 무대 가정].
+      // Solapi는 정본 값이 없어 같은 값을 쓴다 [시험 무대 가정]
+      mailRatePerSec: PER_POD_RATE,
+      smsRatePerSec: PER_POD_RATE,
       // 실제 시계: 계정 버킷 용량은 1초 몫(초당 쿼터 그대로)
       sesBurst: NT32_SES_RATE_PER_SEC,
       sesRejectEvery: 500,
@@ -121,7 +128,7 @@ test(
           duration: SECONDS,
           warmup: 0,
           scenario: 'services/core-svc/test-sim/nt32-load.sim.test.ts',
-          scenarioArgs: `예매 확정 열린 도착 초당 ${NT32_ARRIVALS_PER_SEC}건 × ${SECONDS}초, 워커 파드 둘(연결 둘), SES 흉내 초당 ${NT32_SES_RATE_PER_SEC}통·0.2% 영구 거절·10초 막힘, Solapi 흉내 30% 문자 대체·일일 한도 10초·허용 IP 거절 5초`,
+          scenarioArgs: `예매 확정 열린 도착 초당 ${NT32_ARRIVALS_PER_SEC}건 × ${SECONDS}초, 워커 파드 ${PODS}(연결 ${PODS}, 파드별 우리 쪽 한도 초당 ${PER_POD_RATE}통 = 쿼터 ÷ 파드 수), SES 흉내 계정 초당 ${NT32_SES_RATE_PER_SEC}통(1초 버킷)·0.2% 영구 거절·10초 막힘, Solapi 흉내 30% 문자 대체·일일 한도 10초·허용 IP 거절 5초`,
           notes: `N-T32 ㉑ ${invalid ? '무효(발생기 늦음)' : `판정 ${pass ? '통과' : '실패'}`}: 지연 ${JSON.stringify(out.latency_s)}초, 백로그 ${JSON.stringify(out.backlog)}, DEAD ${dead.length}/${injectedDead}, 비용 원장 ${out.cost_krw.ledger}·지표 ${out.cost_krw.metric}원, 라벨 개인정보 ${labelPii}`,
         },
         startedAt,

@@ -515,7 +515,7 @@ export interface Nt32Run {
  * L1 가상 시계 흐름: 도착마다 시계를 그 시각으로 옮겨 입구를 부르고, 운영 바퀴 간격마다 모든 파드의 processRound를 함께 부른다.
  * 바퀴 안에서는 시계가 멈춘다(시계 고정). 바퀴 뒤에 Solapi 결과 보고를 보낸다(원장을 쓴 뒤 보고가 온다). 예산 가드는 운영처럼
  * 시작 때 한 번 읽고 NOTIFY_BUDGET_REFRESH_MS마다 다시 읽는다(발송 성공의 앞당김은 PromNotifySignals.onSend가 그대로 한다).
- * 마지막 도착 뒤 작업·열린 CS 건이 없어지면 멈추고, 그래도 남으면 마지막 도착 + maxDrainMs에서 멈춘다.
+ * 마지막 도착 뒤 작업·열린 CS 건이 없어지면 빈 바퀴를 한 번 더 돌리고 멈추고, 그래도 남으면 마지막 도착 + maxDrainMs에서 멈춘다.
  */
 export async function runVirtual(stage: Nt32Stage, o: { maxDrainMs: number }): Promise<Nt32Run> {
   const fake = stage.fake;
@@ -530,6 +530,7 @@ export async function runVirtual(stage: Nt32Stage, o: { maxDrainMs: number }): P
   let next = 0;
   let lastRefresh = Number.NEGATIVE_INFINITY;
   let drainedAt: number | undefined;
+  let idleRoundDone = false;
   for (const p of stage.pods) await p.guard.refresh();
   lastRefresh = fake.now();
   for (let roundAt = stage.cfg.startMs + interval; ; roundAt += interval) {
@@ -557,7 +558,11 @@ export async function runVirtual(stage: Nt32Stage, o: { maxDrainMs: number }): P
     rounds.push(rec);
     if (next >= stage.bookings.length && rec.jobsLeft === 0) {
       drainedAt ??= roundAt;
-      if (rec.csOpen === 0) break;
+      // 다 비운 뒤 빈 바퀴를 한 번 더 돌리고 멈춘다(백로그 게이지를 언제 매기든 '비면 0'을 볼 수 있게, 시험 리뷰 RV-02)
+      if (rec.csOpen === 0) {
+        if (idleRoundDone) break;
+        idleRoundDone = true;
+      }
     }
     if (roundAt > lastArrivalAt + o.maxDrainMs) break;
   }
@@ -609,7 +614,11 @@ export async function runReal(stage: Nt32Stage, o: { maxDrainMs: number; lateLim
     rounds.push(rec);
     if (rec.jobsLeft === 0) {
       drainedAt ??= rec.at;
-      if (rec.csOpen === 0) break;
+      if (rec.csOpen === 0) {
+        // 비운 뒤 운영 바퀴가 한 번 더 돌 때까지 둔다(L1과 같이 빈 바퀴의 게이지를 남긴다, RV-02)
+        await new Promise<void>((r) => setTimeout(r, roundIntervalMs() + o.pollMs));
+        break;
+      }
     }
     await new Promise<void>((r) => setTimeout(r, o.pollMs));
   }
