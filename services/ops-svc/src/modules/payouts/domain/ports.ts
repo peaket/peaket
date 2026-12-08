@@ -23,9 +23,10 @@ export interface PayoutPaymentClient {
   /**
    * 15시 미승인 만료(F-06-3). PREPARED·PENDING_APPROVAL이고 지급 건이 없을 때만 푼다.
    * promoterIds는 실제로 지급을 미룬 판매자(정렬·중복 없음), firstExpiry는 이 호출이 만료 전이를 했는지다.
-   * 새 두 칸은 옛 payment(롤링 배포)·계약 위반 응답에 없을 수 있으므로 optional로 읽는다(없으면 알림 0, 만료는 성공).
+   * 두 칸은 계약상 필수다(F-06-3 S1b §2.2). 옛 payment(롤링 배포)·계약 위반 응답이 빠뜨리는 경우는
+   * 응용 expireDue가 경계에서 없음으로 읽어 닫는다(알림 0, 만료는 성공).
    */
-  expireBatch?(batchId: string, input: { approvalId: string; postponedPayoutDate: string }): Promise<{ batchId: string; status: 'EXPIRED'; postponedPayoutDate: string; promoterIds?: readonly string[]; firstExpiry?: boolean }>;
+  expireBatch?(batchId: string, input: { approvalId: string; postponedPayoutDate: string }): Promise<{ batchId: string; status: 'EXPIRED'; postponedPayoutDate: string; promoterIds: readonly string[]; firstExpiry: boolean }>;
   /** 반려한 배치를 풀어 정산서를 CONFIRMED로 되돌린다(CONS-V02). */
   releaseBatch(batchId: string): Promise<void>;
   recordPortoneExecution(batchId: string, bulkPayoutId: string): Promise<PayoutBatchView>;

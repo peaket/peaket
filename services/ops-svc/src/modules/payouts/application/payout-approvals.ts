@@ -222,7 +222,7 @@ export class PayoutApprovals {
     // 포트 존재는 한 번만 읽고, 호출은 메서드 수신자를 유지한 채로 한다. 없으면 지급 만료를 건너뛰지 않고 닫힌 실패로 센다(fail-closed).
     const payments = this.d.payments;
     const canExpire = typeof payments.expireBatch === 'function';
-    // 옛 payment는 새 칸이 없을 수 있다. 타입은 넓힌 포트를 따르되 경계에서 없음을 빈 목록으로 읽는다(fail-closed).
+    // 포트는 두 칸을 필수로 두지만 옛 payment(롤링 배포)는 빠뜨릴 수 있다. 여기서는 없음까지 받아 빈 목록으로 읽는다(fail-closed).
     type ExpiryAnswer = { batchId: string; status: 'EXPIRED'; postponedPayoutDate: string; promoterIds?: readonly string[]; firstExpiry?: boolean };
     const rows = await this.d.store.list({ status: ['PENDING_APPROVAL'], limit: 10_000 });
     for (const r of rows) {
@@ -287,10 +287,10 @@ export class PayoutApprovals {
           continue;
         }
         expired += 1;
-        // 승인 행이 없으므로 payment의 원자 전이(firstExpiry)가 유일한 "처음" 표시다. 다른 파드가 먼저 만료했으면 보내지 않는다.
-        if (out.firstExpiry === true) {
-          await this.#notifyPayoutPostponed(ports.notifier, { approvalId: b.approvalId ?? b.batchId, batchId: b.batchId, postponedPayoutDate: out.postponedPayoutDate, promoterIds: out.promoterIds });
-        }
+        // 승인 행이 없으므로 payment의 원자 전이(firstExpiry)가 유일한 "처음" 표시다. 다른 파드가 먼저 만료했으면
+        // 알림도 경보도 보내지 않는다(settlement §5.1 '한 번').
+        if (out.firstExpiry !== true) continue;
+        await this.#notifyPayoutPostponed(ports.notifier, { approvalId: b.approvalId ?? b.batchId, batchId: b.batchId, postponedPayoutDate: out.postponedPayoutDate, promoterIds: out.promoterIds });
         try {
           await ports.alerts?.open({ approvalId: b.approvalId, kind: 'settlement_batch_unapproved', pg: b.pg, payoutDate: b.payoutDate, recipient: { kind: 'ROLE', role: 'commander' } });
         } catch {
