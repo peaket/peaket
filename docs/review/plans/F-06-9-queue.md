@@ -134,10 +134,10 @@
 | `apps/console-host/src/pages/cs-inbox/model/deliveries.test.mjs`(더함) | `node --test …/deliveries.test.mjs` | 새 2개 실패, 기존 ⑩ 1개 실패(아래), 나머지 기존 6개 통과 | ⑬-c ① `deliveryViewOf`가 `csCaseQueue`를 옮기지 않는다(`undefined !== 'PENDING'`). ⑬-c ② `csCaseQueueNoteOf`가 없다 |
 | `apps/console-host/src/pages/cs-inbox/ui/notification-deliveries-wiring.test.mjs`(더함) | `node --test …/notification-deliveries-wiring.test.mjs` | 새 2개 실패, 기존 4개 통과 | ⑬-d ① `createOpsNotificationCsCaseRetry 생성 함수가 없다`(계약 gen 전, 의도한 실패). ⑬-d ② 패널에 `csCaseQueueNoteOf(v)`가 없다 |
 | `deploy/platform/observability/test/notify.test.mjs`(더함) | `node --test --test-name-pattern="N-T32 ⑮" …` | ⑮ 실패, 기존 ⑤·⑩ 통과 | `services/core-svc/src가 내지 않는 대기열 지표`(정본 §11 이름 대조는 통과, core 원본에 세 이름이 없다) |
-| 같은 파일 ⑭ + `notify.test.yaml`(더함, promtool) | `node --test --test-name-pattern="N-T32 ⑭" …`(Docker) | (Docker 잠금 뒤 채운다) | 규칙이 없어 25분 30초·10분 30초의 기대 경보가 없다 |
-| `services/core-svc/test-int/notify-cs-case-queue.int.test.ts`(더함 ㉔) | `test:integration test-int/notify-cs-case-queue.int.test.ts`(Docker) | (Docker 잠금 뒤 채운다) | `requeueCsCase`·`csCaseQueueStates`가 `DrizzleFanNotifyStore`에 없다 |
+| 같은 파일 ⑭ + `notify.test.yaml`(더함, promtool) | `node --test --test-name-pattern="N-T32 ⑭" …`(Docker) | 미실행(잠금) | (예상) 규칙이 없어 25분 30초·10분 30초의 기대 경보가 없다. CI `tools-check / slo-rules`가 돈다 |
+| `services/core-svc/test-int/notify-cs-case-queue.int.test.ts`(더함 ㉔) | `test:integration test-int/notify-cs-case-queue.int.test.ts`(Docker) | 미실행(잠금) | (예상·타입 검사로 확인) `requeueCsCase`·`csCaseQueueStates`가 `DrizzleFanNotifyStore`에 없다. CI `ci-node` core 통합이 돈다 |
 
-- 합계: 새 시험 15개(core 5·ops 3·콘솔 4·관측 node 2·core 통합 1). Docker 없는 13개는 모두 실패, Docker 몫 2개(N-T32 ⑭ promtool·N-T29 ㉔)는 위 줄. 기존 시험 1개(콘솔 ⑩)도 실패(아래). 고정 시험 `notify-cs-cases.test.ts`·`notify-cs-case-queue.test.ts`는 고치지 않았다.
+- 합계: 새 시험 15개(core 5·ops 3·콘솔 4·관측 node 2·core 통합 1). Docker 없는 13개는 모두 실패, Docker 몫 2개(N-T32 ⑭ promtool·N-T29 ㉔)는 미실행(잠금): `lock.sh take docker lane-cs-F-06-9-queue`로 11:40~13:10(90분) 줄 섰으나 9번째→7번째에서 더 나아가지 않았다. 시험 리뷰나 구현 담당이 잠금을 잡으면 먼저 기준 트리 실패를 확인한다. 기존 시험 1개(콘솔 ⑩)도 실패(아래). 고정 시험 `notify-cs-cases.test.ts`·`notify-cs-case-queue.test.ts`는 고치지 않았다.
 - **기존 시험을 고친 곳 하나**: 콘솔 `deliveries.test.mjs`의 `N-T30 ⑩ 배송 한 줄은 계약 칸만 옮기고…`가 `deliveryViewOf` 결과를 `ROW`와 `deepEqual`로 비교했다. 새 칸이 들어오면 그 비교가 깨지므로 기대값을 `{ ...ROW, csCaseQueue: null }`로 바꿨다(칸이 없으면 null, notify §4.10.1·계획 §2.1). 그래서 기준 트리에서는 이 기존 시험도 실패한다.
 - **시험이 정한 모양(계획 §4가 이름만 정한 곳)**: (1) 폴러는 기존 `NotifyUsagePoller`에 붙인다. 새 선택 의존 `csCaseQueue: Pick<FanNotifyStore, 'csCaseQueueStats'>`를 받고 `pollOnce()`가 함께 읽는다. 원장(ledger) 실패와 달리 대기열 읽기 실패는 마지막 값을 두지 않고 두 시계열을 지운다(정본 §11). (2) ops 포트 `NotificationDeliveryCore.requeueCsCase(deliveryId)`는 core 저장소와 같은 이름 `'REQUEUED' | 'ALREADY_PENDING' | 'ALREADY_DONE' | 'NOT_FOUND'`를 돌려주고, 닿지 못하면 `NotificationCoreProblem('UNAVAILABLE')`을 던진다. 감사 결과는 `REQUEUED`·`ALREADY_PENDING`·`ALREADY_OPEN`·`NOT_FOUND`·`UNAVAILABLE`(계획 §2.2). (3) 콘솔 모델 `deliveryViewOf`가 `csCaseQueue`(넷·null)를 옮기고, `csCaseQueueNoteOf(v)` → `{tone:'warning'|'muted', text}`|null, `csCaseRetryActionFor(v, role)` → DEAD가 아니면 null·아니면 `{enabled, reason}`, `csCaseRetryResultOf({status, type})` → `{text, reload}`. (4) 경보 이름은 정본에 없어 `notify_cs_case_`로 시작하게만 정하고, promtool 시험은 `count without (alertname) (ALERTS{alertname=~"notify_cs_case_.+"})`로 이름을 뺀 라벨을 맞춘다. 런북은 `notify.md#4101-`.
 - **구현이 볼 것(시험 이의 아님)**: 계획 §2.2는 내부 202 본문을 `{status:"PENDING"}` 하나로 적어 ops가 `REQUEUED`와 `ALREADY_PENDING`을 가를 수 없다. 시험은 내부 202를 `toMatchObject({status:'PENDING'})`로만 보고(덧붙인 칸 허용), 어댑터 시험은 202를 둘 중 하나로 받는다. 감사에 `ALREADY_PENDING`을 남기려면 내부 응답에 칸을 더하는(공개 계약 아님) 식으로 구현이 정한다.
@@ -169,7 +169,7 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-lanecs-f069-plan | claude-opus-5-5 | 2026-12-08T09:55:00+09:00 | 2026-12-08T10:35:00+09:00 |
-| test | claude-lanecs-f069q-test | claude-opus-5-5 | 2026-12-08T10:50:00+09:00 | 2026-12-08T12:31:00+09:00 |
+| test | claude-lanecs-f069q-test | claude-opus-5-5 | 2026-12-08T10:50:00+09:00 | 2026-12-08T13:15:00+09:00 |
 
 ## 열린 질문·막는 것
 
