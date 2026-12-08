@@ -1369,7 +1369,7 @@ test('W4CI1 ② 고친 설정도 gitleaksConfigProblems가 빈 목록이다', ()
 //     - 후보 앞뒤 3자에 _가 있으면 그 후보를, e가 있고 지수로 읽히면 그 후보를 버리고, .이 있으면 그 응답 전체를 건너뛴다
 //   10097 Hash Disclosure https://www.zaproxy.org/docs/alerts/10097/
 //     소스 https://github.com/zaproxy/zap-extensions/blob/main/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/HashDisclosureScanRule.java
-//     - High 꼴: SHA-512 crypt \$6\$[./0-9A-Za-z]{0,16}\$[./0-9A-Za-z]{86}, BCrypt \$2a\$[0-9]{2}\$[./0-9A-Za-z]{53}($2b$·$2y$는 High 꼴이 아니다)
+//     - High 꼴 가운데 SHA-512 crypt(10097-6) \$6\$[./0-9A-Za-z]{0,16}\$[./0-9A-Za-z]{86}만 본다. 정본 ADR-0323 결정 2가 미끼 해시를 이 꼴로 정했다(RV-03)
 // 이 흉내가 진짜 ZAP과 짝이 맞는지는 계획 §6의 실제 ZAP 확인이 본다. 시험 파일에 카드 번호·해시 값을 글자로 쓰지 않는다(이 저장소의 gitleaks가 시험 파일도 본다).
 
 /** Jericho 글 추출처럼 줄 안 요소(a·span 등)는 붙이고 블록 요소·br은 공백으로 가른다 */
@@ -1412,7 +1412,7 @@ function luhnValid(digits) {
   return digits.length > 0 && sum % 10 === 0;
 }
 const ZAP_VISA = /^4[0-9]{12}(?:[0-9]{3})?$/;
-const ZAP_HASH_HIGH = [/\$6\$[./0-9A-Za-z]{0,16}\$[./0-9A-Za-z]{86}/, /\$2a\$[0-9]{2}\$[./0-9A-Za-z]{53}/];
+const ZAP_SHA512_CRYPT = /\$6\$[./0-9A-Za-z]{0,16}\$[./0-9A-Za-z]{86}/;
 /** 10062가 High 경보를 낼 카드 꼴 번호(보이는 글 안, 16자리 Visa·Luhn 유효, 둘레에 . _ e E 없음). 없으면 null */
 const piiCard = (visible) => digitCandidates(visible).find((c) => c.digits.length === 16 && ZAP_VISA.test(c.digits) && luhnValid(c.digits) && !/[._eE]/.test(c.around)) ?? null;
 /** 응답 전체를 건너뛰게 하는 후보(둘레에 .): 보이는 글과 script 블록 모두 */
@@ -1450,11 +1450,11 @@ test('BOT-161 ⑦-1 미끼 첫 화면은 200 text/html이고 보이는 글에 ZA
   assert.deepEqual(skippers.map((c) => c.around), [], '둘레에 .이 있는 숫자 후보가 있어 10062가 응답 전체를 건너뛴다');
 });
 
-test('BOT-161 ⑦-2 미끼 첫 화면 본문에 ZAP 10097 High 꼴(SHA-512 crypt 또는 BCrypt $2a$) 해시가 있고 보이는 글의 다른 숫자 후보 둘레에 .이 없다', async () => {
+test('BOT-161 ⑦-2 미끼 첫 화면 본문에 ZAP 10097 High 꼴 SHA-512 crypt 해시가 있고 보이는 글의 다른 숫자 후보 둘레에 .이 없다', async () => {
   const home = await decoyHome();
   assert.equal(home.status, 200);
   assert.match(home.type, /^text\/html\b/i, '10097은 텍스트 응답만 보고 JavaScript 응답은 건너뛴다');
-  assert.ok(ZAP_HASH_HIGH.some((re) => re.test(home.body)), '본문에 10097 High 꼴 해시(SHA-512 crypt·BCrypt $2a$)가 없다($2b$·$2y$는 High 꼴이 아니다)');
+  assert.match(home.body, ZAP_SHA512_CRYPT, '본문에 10097 High 꼴 SHA-512 crypt 해시가 없다(ADR-0323 결정 2. BCrypt 등 다른 꼴은 받지 않는다)');
   const skippers = dotSkippers(piiTexts(home.body));
   assert.deepEqual(skippers.map((c) => c.around), [], '해시 등 다른 글이 둘레에 .이 있는 숫자 후보를 만들어 10062를 막는다');
 });
@@ -1462,10 +1462,13 @@ test('BOT-161 ⑦-2 미끼 첫 화면 본문에 ZAP 10097 High 꼴(SHA-512 crypt
 test('BOT-161 ⑦-3 미끼의 카드 번호·해시 값은 scan-tools.mjs 원문에 글자 그대로 없다(실행 중 조립)', async () => {
   const home = await decoyHome();
   const card = piiCard(piiTexts(home.body).visible);
-  const hash = ZAP_HASH_HIGH.map((re) => home.body.match(re)?.[0]).find(Boolean);
+  const hash = home.body.match(ZAP_SHA512_CRYPT)?.[0];
   assert.ok(card && hash, '미끼 첫 화면에 카드 번호나 해시가 없어 원문 대조를 할 수 없다');
   const source = readFileSync(join(HERE, 'scan-tools.mjs'), 'utf8');
   assert.equal(source.includes(card.digits), false, '카드 번호가 scan-tools.mjs 원문에 글자 그대로 있다');
+  // RV-02: 네 자리씩 공백·-로 나눠 적어도 ZAP은 공백을 빼 같은 번호로 읽으므로, 숫자 사이 구분자를 허용한 꼴로도 찾는다
+  const split = new RegExp(card.digits.split('').join('[\\s-]*'));
+  assert.equal(split.test(source), false, '카드 번호가 scan-tools.mjs 원문에 공백·-로 나눈 글자로 있다');
   assert.equal(source.includes(hash), false, '해시가 scan-tools.mjs 원문에 글자 그대로 있다');
   // 해시 몸통(마지막 $ 뒤)만 글자로 박고 앞머리만 붙여도 같은 값이 원문에 남는다
   assert.equal(source.includes(hash.slice(hash.lastIndexOf('$') + 1)), false, '해시 몸통이 scan-tools.mjs 원문에 글자 그대로 있다');
@@ -1542,6 +1545,8 @@ test('BOT-161 ⑧-1 미끼 결과가 읽혔으나 High가 0이면 DecoyError 글
   assert.equal(e.message.split('10038(2)').length - 1, 1, '같은 규칙·위험 코드를 두 번 실었다');
   assert.ok(e.message.includes(last), `오류 글에 docker 표준 오류 끝 줄이 없다: ${e.message}`);
   assert.equal(e.message.includes(LEAK_MARK), false, '오류 글에 응답 증거·기타 정보를 실었다(ADR-0323 결정 3)');
+  // RV-01: 경보가 있으면 '(경고 없음)'이 없어야 한다(미끼에 닿지 못함과 닿았으나 High 없음을 가른다, ⑧-2의 반대쪽)
+  assert.equal(e.message.includes('(경고 없음)'), false, `경보가 있는데 오류 글에 (경고 없음)이 있다: ${e.message}`);
   // 상한 [가정] 20개: 서로 다른 규칙 25개면 규칙 표시는 20개다
   const many = Array.from({ length: 25 }, (_, i) => [String(50001 + i), String(i % 3)]);
   const m = decoyReportDocker(many, '');
@@ -1549,6 +1554,7 @@ test('BOT-161 ⑧-1 미끼 결과가 읽혔으나 High가 0이면 DecoyError 글
   assert.ok(em instanceof DecoyError);
   assert.equal(m.calls.length, 1);
   assert.equal((em.message.match(/\b5\d{4}\([0-2]\)/g) ?? []).length, 20, `규칙 표시가 20개가 아니다: ${em.message}`);
+  assert.equal(em.message.includes('(경고 없음)'), false, `경보가 25개인데 오류 글에 (경고 없음)이 있다: ${em.message}`);
 });
 
 test('BOT-161 ⑧-2 경보가 하나도 없고 표준 오류가 비어도 DecoyError이고 글에 (경고 없음)이 있다', async () => {
