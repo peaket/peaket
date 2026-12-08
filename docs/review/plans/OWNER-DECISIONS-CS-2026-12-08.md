@@ -260,7 +260,13 @@
 
 ### 리뷰
 
-(review 담당이 적는다)
+review 담당(2026-12-09, 새 세션). 계획 커밋 `d730ad321`과 doc 커밋 `c4f35861d`를 기준 트리 `871ca65ad`에 대조했다. **결론: 높음 0·중간 0·낮음 0, 통과(동결).**
+
+- **바뀐 파일**: doc 커밋은 `docs/` 아래 열 파일만 바꿨다(§3의 여덟 정본 문서·계획, 새 ADR, 이 계획). 코드·시험·계약(`docs/api/`)·`BUILD_ORDER`·`PROGRESS`·`00-summary`·`consistency-review`·`v1-scope`·장부는 0이다.
+- **ADR 번호·꼴**: `git fetch origin develop` 뒤 `origin/develop`(`ad77257c3`, R-975)의 `docs/adr` 끝은 0446이고, 0447은 `claude/lane-obs-*` 가지들이 쓴다. 0448은 이 가지에만 있어 번호가 겹치지 않는다. 링크(계획, settlement §7·§9·§13, d5 §3.3·§3.5·§3.9·§7.10·§9.2, transfer-refund §2.4·§11·§13, control-tower §3, observability §5, ADR-0063·0143·0433·0445, 계획 F-07-15·F-07-15-defer·F-07-16-g3)가 모두 있다. 결정은 A 7개·B 6개이고, A1·B1만 '(소유자)', A2~A7·B2~B6은 '(추천 적용)'이다. 6일에는 [가정]이 붙었고, 상태 줄은 295자로 `docs/architecture.md` §11.1의 결정별 표 대상(1,000자 초과)이 아니다. 계획에 없는 숫자·규칙은 없다.
+- **doc 수정 대조**: §3의 [A1]~[A10]·[B1]~[B7]을 모두 적용했다. 원문을 바꾼 [A1]~[A7](가)·[B2]·[B3]은 기준 트리에서 1번·doc 커밋 뒤 0번이고 새 글이 뒤 1번이며, 덧붙인 [A7](나)·[A8]~[A10]·[B1]·[B4]·[B6]·[B7]은 원문이 뒤에도 1번이다. [B5]는 새 글이 원문 조각을 머리에 그대로 두어 원문이 뒤에도 1번 남는다. 계획 §5 4는 [B5]를 '뒤 0번'으로 적었지만 구현 결과가 이 자리를 따로 밝혔고, 실제 글자와 맞다(받아들인다). [A4]·[A5]의 원문은 줄 전체가 아니라 셀 경계에서 끊은 앞부분인데, doc 담당이 그 앞부분만 바꿔 줄의 나머지를 보존했다(글자 대조 1·1).
+- **게이트(리뷰 담당이 다시 돌림)**: 1 `python -I -X utf8 tools/doc-check/check_all.py` → 오류 0, 경고 17(기준 트리와 같다). 2 `node tools/ci/release-scope.mjs --check` → 통과(기능 118개, release 39, gate 0, frozen-local 79). 3 `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` → 'review 커밋이 없다' 하나만 남는다(plan 1·doc 1). 4 `node tools/ci/ledger.mjs --check` → **실패, 새 ID 때문에만**이다. 장부 항목 4395 → 4400, 시험 시나리오 2354 → 2359이고, 새로 세는 ID는 J-T32 ⑤~⑧과 R-T16 ⑲·⑳뿐이다(R-T16은 번호 없는 한 항목이 ⑲·⑳ 두 항목으로 갈라져 5개가 는다). 다시 쓰라는 파일은 `docs/review/ledger/README.md`·`settlement.md`·`transfer-refund.md` 셋이다. 계획 §1 비목표대로 장부는 기록 담당 몫으로 남긴다. 기록 담당은 기록 커밋에서 장부를 다시 만들고, 이 다섯 항목이 새 ID임을 기록에 적는다.
+- **받아들인 것**: A2(보증 충당 단추)는 소유자 선택지 밖의 추천 적용이고, ADR A2와 '되돌릴 조건'이 감독·소유자가 빼면 그 부분만 빼도록 적었다. 계획 §1 비목표의 장부 제외는 명시적이고, doc 담당이 장부를 고치지 않은 것은 계획대로다. 이 리뷰 커밋 뒤 이 묶음의 문서는 동결하고, 기록 커밋의 `BUILD_ORDER`·`PROGRESS`·`00-summary`·`consistency-review`·`v1-scope`·장부는 감독 몫으로 남긴다.
 
 ## 감독에게
 
@@ -282,6 +288,7 @@
 | --- | --- | --- | --- | --- |
 | plan | claude-lanecs-owner1208-plan | claude-opus-5-5 | 2026-12-08T17:05+09:00 | 2026-12-08T17:55+09:00 |
 | doc | opencode-owner-decisions-cs-doc | deepseek-v4.1-flash | 2026-12-09T06:10+09:00 | 2026-12-09T06:45+09:00 |
+| review | opencode-owner-decisions-cs-review | deepseek-v4.1-flash | 2026-12-09T06:55+09:00 | 2026-12-09T07:12+09:00 |
 
 - doc·review 담당이 자기 역할 커밋에서 자기 줄을 더한다.
 
