@@ -81,6 +81,7 @@ spec:
               command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/jobs/access-log-purge.js"]
               env:
                 - { name: PEAKET_ENV, value: prod }
+                - { name: OTEL_SERVICE_NAME, value: ops-svc }
                 - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
                 # 첫 배포는 드라이런이다(대상 수만 세고 지우지 않는다)
                 - { name: PEAKET_ACCESS_LOG_PURGE_DRY_RUN, value: "true" }

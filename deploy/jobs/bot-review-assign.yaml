@@ -58,6 +58,7 @@ spec:
               env:
                 # Kyverno peaket-pod-baseline은 PEAKET_ENV를 env에 직접 둔 값으로 본다.
                 - { name: PEAKET_ENV, value: prod }
+                - { name: OTEL_SERVICE_NAME, value: ops-svc }
                 - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
                 - { name: PEAKET_BOT_REVIEW_SOURCE, value: clickhouse }
                 # [가정] ops-svc 값과 같은 Service 이름이다. 분석 저장소 배포 때 확인한다.

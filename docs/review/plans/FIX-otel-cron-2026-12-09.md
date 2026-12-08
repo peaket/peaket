@@ -213,12 +213,24 @@ node tools/ci/roles-check.mjs --base origin/develop --head HEAD
 | plan | ses_da83ffb7affe9rnWX9LzRBnCDD | deepseek-v4.1-flash | 2026-12-09T07:21+09:00 | 2026-12-09T07:40+09:00 |
 | test | ses_da83099eaffeUjmrL6ZipZPgov | deepseek-v4.1-flash | 2026-12-09T07:40+09:00 | 2026-12-09T07:43+09:00 |
 | review | ses_da82607eaffe1BqLwD4sht3Z2k | deepseek-v4.1-flash | 2026-12-09T07:46+09:00 | 2026-12-09T07:58+09:00 |
+| impl | ses_da81fe36effenlXoUhYkjoZnxY | deepseek-v4.1-flash | 2026-12-09T08:00+09:00 | 2026-12-09T08:04+09:00 |
 
 - 뒤 역할(test·review·impl)은 시작할 때 자기 줄을 더한다. 기록(`record`)은 표에 넣지 않는다. 시험·리뷰·구현은 서로 다른 세션이어야 하고, 리뷰 담당은 시험을 쓰지 않는다.
 
 ## 시험 결과
 
-**구현 담당이 채운다.** 새 시험 4개, 전체 글롭, `pnpm lint`, `python -X utf8 tools/doc-check/check_all.py`의 결과를 명령·통과 수·실패 수로 적는다. M1~M4 표본을 돌렸으면 각 표본이 잡힌 시험과 되돌림 확인(`git status` 깨끗)을 한 줄로 적는다. 시험 파일은 고치지 않았음을 적는다.
+2026-12-09, 작업 폴더 `D:/ticketpass/.claude/worktrees/fix-otel-cron-2026-12-09`(가지 `fix/otel-cron-2026-12-09`), Windows·Node v24.18.0에서 돌렸다. 바꾼 것은 `deploy/jobs` 네 파일의 env 다섯 줄뿐이고(추가 5, 삭제 0), 시험 파일·소스·다른 매니페스트는 고치지 않았다.
+
+| 명령 | 결과 |
+| --- | --- |
+| `node --test deploy/workloads/test/jobs-otel-service-name.test.mjs` | 4개 중 4 통과·0 실패(①②③④ 모두 통과) |
+| `node --test "deploy/workloads/test/*.test.mjs"` | 43개 중 43 통과·0 실패(기존 배포 정적 시험 39개 포함, 회귀 없음) |
+| `corepack pnpm lint` | 종료 코드 0 |
+| `python -X utf8 tools/doc-check/check_all.py` | 오류 0, 경고 17(기존 경고) |
+
+- `git diff -- deploy/jobs`는 네 파일 다섯 줄 추가뿐이다(`bot-review-assign`·`access-review`·`access-log-purge` 각 1줄, `security-log-scan`의 `waf-log-scan`·`cloudtrail-audit-scan` 2줄). 값은 다섯 곳 모두 `ops-svc`다.
+- 변이 표본은 추적 파일이 아닌 `.tmp-impl` 사본에서만 돌리고 지웠다(`git status` 깨끗, 사본 미커밋). M1(한 곳만 정상)은 ②③, M2(값 `ops`)는 ③, M3(`valueFrom.secretKeyRef`)는 ③④, M4(같은 env 두 번)는 ④가 잡았다.
+- YAML만 바꿨으므로 타입 검사·빌드는 돌리지 않았다(타입 검사 대상 코드 변경 없음).
 
 ## 기록과 다음
 

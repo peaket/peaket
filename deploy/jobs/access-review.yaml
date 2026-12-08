@@ -96,6 +96,7 @@ spec:
               command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/jobs/access-review-sweep.js"]
               env:
                 - { name: PEAKET_ENV, value: prod }
+                - { name: OTEL_SERVICE_NAME, value: ops-svc }
                 - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
                 # 점검자(ACCESS_REVIEWER 지정)를 읽는 identity 업무 gRPC(core 네임스페이스)
                 - { name: PEAKET_IDENTITY_GRPC_URL, value: identity-svc-grpc.core.svc.cluster.local:50051 }

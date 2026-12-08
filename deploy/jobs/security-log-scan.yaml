@@ -250,6 +250,7 @@ spec:
                 - "--pushgateway=$(PEAKET_PUSHGATEWAY_URL)"
               env:
                 - { name: PEAKET_ENV, value: prod }
+                - { name: OTEL_SERVICE_NAME, value: ops-svc }
                 - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
                 # 규칙 자리 값(비상 접근 역할·보호 KMS 키·보호 버킷·ops 보안 그룹)은 비면 그 규칙만 꺼진다.
                 # 스캔 공통 PEAKET_PUSHGATEWAY_URL, WAF PEAKET_WAF_LOG_BUCKET, CloudTrail PEAKET_CLOUDTRAIL_REGIONS은
@@ -345,6 +346,7 @@ spec:
                 - "--pushgateway=$(PEAKET_PUSHGATEWAY_URL)"
               env:
                 - { name: PEAKET_ENV, value: prod }
+                - { name: OTEL_SERVICE_NAME, value: ops-svc }
                 - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
                 # 규칙 자리 값(비상 접근 역할·보호 KMS 키·보호 버킷·ops 보안 그룹)은 비면 그 규칙만 꺼진다.
                 # 스캔 공통 PEAKET_PUSHGATEWAY_URL, WAF PEAKET_WAF_LOG_BUCKET, CloudTrail PEAKET_CLOUDTRAIL_REGIONS은
