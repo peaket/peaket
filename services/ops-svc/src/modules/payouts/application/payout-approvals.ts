@@ -287,9 +287,10 @@ export class PayoutApprovals {
           continue;
         }
         expired += 1;
-        // 승인 행이 없으므로 payment의 원자 전이(firstExpiry)가 유일한 "처음" 표시다. 다른 파드가 먼저 만료했으면
-        // 알림도 경보도 보내지 않는다(settlement §5.1 '한 번').
-        if (out.firstExpiry !== true) continue;
+        // 승인 행이 없으므로 payment의 원자 전이(firstExpiry)가 유일한 "처음" 표시다. payment가 첫 만료가 아니라고
+        // 명시(false)한 응답만 알림·경보를 건너뛴다(settlement §5.1 '한 번'). 칸이 없는 옛 응답은 처음으로 보아
+        // 경보를 연다(IR-01, 판매자 목록이 없으면 알림은 0).
+        if (out.firstExpiry === false) continue;
         await this.#notifyPayoutPostponed(ports.notifier, { approvalId: b.approvalId ?? b.batchId, batchId: b.batchId, postponedPayoutDate: out.postponedPayoutDate, promoterIds: out.promoterIds });
         try {
           await ports.alerts?.open({ approvalId: b.approvalId, kind: 'settlement_batch_unapproved', pg: b.pg, payoutDate: b.payoutDate, recipient: { kind: 'ROLE', role: 'commander' } });
