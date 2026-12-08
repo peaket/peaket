@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 162 | 104 | 0 | 0 | 0 | 7 | 0 | 24 | 48 | 345 |
-| 합계 | 162 | 104 | 0 | 0 | 0 | 7 | 0 | 24 | 48 | 345 |
+| B | 168 | 103 | 0 | 0 | 0 | 7 | 0 | 24 | 43 | 345 |
+| 합계 | 168 | 103 | 0 | 0 | 0 | 7 | 0 | 24 | 43 | 345 |
 
 ## docs/features/control-tower.md
 
@@ -104,11 +104,11 @@
 | C-T52 | — | 에러 버짓 100% 소진과 Degraded 후보 추천(추천 적용… | 온세일 윈도우 안에서 결제 확정 여정의 에러 버짓을 100% 소진시키면, 시스템이 Degraded Mode 후보를 추천하고 긴급 알림을 보낸다. 운영자 한 명의… | 빈칸 | B | — |
 | C-T53 | — | Kafka 장애 중 대체 결제사 전환(추천 적용 2026-10-29… | 로컬 거래·제어 Kafka(Strimzi)를 막은 채 명령 6 대체 결제사 전환을 내면, 제어 gRPC로 payment-svc 모든 파드와… | 자동 시험 | B | 시험: services/ops-svc/test-int/f022-pg-switch-e2e.int.test.ts |
 | C-T54 | — | 설정형 명령의 적용 확인(추천 적용 2026-10-29… | 명령 8(로그 레벨)을 내고 받는 서비스 파드 하나가 설정 사건을 받지 못하게 하면, 30초 [가정] 안에 명령 카드가 '적용 확인 중'에서 '적용 확인 안… | 자동 시험 | B | 시험: apps/console-host/src/pages/commands/model/card-state.test.mjs, apps/console-host/src/pages/commands/model/command-s… |
-| C-T55 | ① | 경보 링크 허용 목록(추천 적용 2026-10-30, §8… | ①만 콘솔 경보 배너와 패널에 새 탭 링크(`rel="noopener"`)로 보이고 | 빈칸 | B | — |
-| C-T55 | ② | 경보 링크 허용 목록(추천 적용 2026-10-30, §8… | ②는 글자로만 보인다. 어느 경우든 ops-svc에서 경보 주소로 나간 연결이 0번이다(시험 서버 접속 기록). `runbookUrl`이 빈 경보는… | 빈칸 | B | — |
-| C-T55 | ③ | 경보 링크 허용 목록(추천 적용 2026-10-30, §8… | ③는 글자로만 보인다. 어느 경우든 ops-svc에서 경보 주소로 나간 연결이 0번이다(시험 서버 접속 기록). `runbookUrl`이 빈 경보는… | 빈칸 | B | — |
-| C-T55 | ④ | 경보 링크 허용 목록(추천 적용 2026-10-30, §8… | ④는 글자로만 보인다. 어느 경우든 ops-svc에서 경보 주소로 나간 연결이 0번이다(시험 서버 접속 기록). `runbookUrl`이 빈 경보는… | 빈칸 | B | — |
-| C-T55 | ⑤ | 경보 링크 허용 목록(추천 적용 2026-10-30, §8… | ⑤는 글자로만 보인다. 어느 경우든 ops-svc에서 경보 주소로 나간 연결이 0번이다(시험 서버 접속 기록). `runbookUrl`이 빈 경보는… | 빈칸 | B | — |
+| C-T55 | ① | 경보 링크 허용 목록(추천 적용 2026-10-30, §8… | ①만 콘솔 경보 배너와 패널에 새 탭 링크(`rel="noopener"`)로 보이고 | 자동 시험 | B | 시험: services/ops-svc/test-int/alertmanager-ops-flow.int.test.ts |
+| C-T55 | ② | 경보 링크 허용 목록(추천 적용 2026-10-30, §8… | ②는 글자로만 보인다. 어느 경우든 ops-svc에서 경보 주소로 나간 연결이 0번이다(시험 서버 접속 기록). `runbookUrl`이 빈 경보는… | 자동 시험 | B | 시험: services/ops-svc/test-int/alertmanager-ops-flow.int.test.ts |
+| C-T55 | ③ | 경보 링크 허용 목록(추천 적용 2026-10-30, §8… | ③는 글자로만 보인다. 어느 경우든 ops-svc에서 경보 주소로 나간 연결이 0번이다(시험 서버 접속 기록). `runbookUrl`이 빈 경보는… | 자동 시험 | B | 시험: services/ops-svc/test-int/alertmanager-ops-flow.int.test.ts |
+| C-T55 | ④ | 경보 링크 허용 목록(추천 적용 2026-10-30, §8… | ④는 글자로만 보인다. 어느 경우든 ops-svc에서 경보 주소로 나간 연결이 0번이다(시험 서버 접속 기록). `runbookUrl`이 빈 경보는… | 자동 시험 | B | 시험: services/ops-svc/test-int/alertmanager-ops-flow.int.test.ts |
+| C-T55 | ⑤ | 경보 링크 허용 목록(추천 적용 2026-10-30, §8… | ⑤는 글자로만 보인다. 어느 경우든 ops-svc에서 경보 주소로 나간 연결이 0번이다(시험 서버 접속 기록). `runbookUrl`이 빈 경보는… | 자동 시험 | B | 시험: services/ops-svc/test-int/alertmanager-ops-flow.int.test.ts |
 | C-T56 | ① | 기관 요청서 PDF 받기(추천 적용 2026-10-30, §9 '자료… | ①은 검사 결과 '위협 없음' 뒤에만 내려받기가 되고, 그 전에는 내려받을 수 없다 | 자동 시험 | B | 시험: services/ops-svc/test/compliance-documents.http.test.ts |
 | C-T56 | ② | 기관 요청서 PDF 받기(추천 적용 2026-10-30, §9 '자료… | ②는 415, | 자동 시험 | B | 시험: services/ops-svc/test/compliance-documents.http.test.ts |
 | C-T56 | ③ | 기관 요청서 PDF 받기(추천 적용 2026-10-30, §9 '자료… | ③는 415, | 자동 시험 | B | 시험: services/ops-svc/test/compliance-documents.http.test.ts |
@@ -226,7 +226,7 @@
 | v5.0.0-1.4.2 | — | L2 | 부호·범위·입력 검증으로 정수 오버플로를 막는다. | 자동 시험 | B | 시험: services/admission-ctrl/test-int/f021-leader-control.int.test.ts, services/purchase-svc/test-int/f021-sale-pause-con… |
 | v5.0.0-1.4.3 | — | L2 | 할당한 메모리와 자원을 해제하고 해제된 참조를 지워 use-after-free를 막는다. | 해당 없음 | B | 해당 없음(메모리 관리 언어만 쓴다) |
 | v5.0.0-1.5.1 | — | L1 | XML 파서를 제한적으로 설정하고 외부 엔터티 해석 같은 위험 기능을 꺼 XXE를 막는다. | 해당 없음 | B | 해당 없음(XML을 처리하지 않는다. 요청서 PDF는 해석하지 않고 저장만 한다) |
-| v5.0.0-1.5.2 | — | L2 | 신뢰하지 않는 데이터의 역직렬화는 허용 객체 타입 목록 등으로 안전하게 처리하고, 안전하지 않다고 알려진 방식은 쓰지 않는다. | ID만 | B | 다른 곳 시험: apps/forensics/src/lib/forensics/replay-file.test.mjs, apps/forensics/src/lib/forensics/scenario-file-io.test.m… |
+| v5.0.0-1.5.2 | — | L2 | 신뢰하지 않는 데이터의 역직렬화는 허용 객체 타입 목록 등으로 안전하게 처리하고, 안전하지 않다고 알려진 방식은 쓰지 않는다. | 자동 시험 | B | 시험: services/ops-svc/test/alertmanager-webhook.test.ts |
 | v5.0.0-2.1.1 | — | L1 | 데이터 항목이 기대 구조에 맞는지 확인하는 입력 검증 규칙을 문서에 정의한다. | 자동 시험 | B | 시험: services/admission-ctrl/test-int/f021-leader-control.int.test.ts, services/purchase-svc/test-int/f021-sale-pause-con… |
 | v5.0.0-2.1.2 | — | L2 | 여러 데이터 항목을 함께 볼 때의 논리적·문맥적 일관성을 검증하는 방법을 문서에 정의한다. | 자동 시험 | B | 시험: services/ops-svc/test-int/fraud-action.int.test.ts, services/ops-svc/test-int/investigation-store.int.test.ts 외 12곳 |
 | v5.0.0-2.1.3 | — | L2 | 사용자별·시스템 전체의 업무 로직 한도와 검증 기대값을 문서화한다. | ID만 | B | 다른 곳 시험: services/core-svc/test-int/home.int.test.ts, services/core-svc/test/fan-notify-http.test.ts 외 12곳 (영역:… |
