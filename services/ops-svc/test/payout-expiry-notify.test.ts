@@ -29,7 +29,8 @@ const alerts: Record<string, unknown>[] = [];
 /** 만료 응답의 새 칸(promoterIds·firstExpiry)을 시험이 직접 고른다. 기준 트리의 포트 타입은 아직 이 칸을 모른다. */
 interface ExpiryAnswer {
   promoterIds?: readonly string[];
-  firstExpiry?: boolean;
+  /** 키를 두고 값을 undefined로 주면 응답에서 이 칸 자체를 지운다(firstExpiry 없는 옛 payment, IR-01) */
+  firstExpiry?: boolean | undefined;
   postponedPayoutDate?: string;
 }
 
@@ -58,13 +59,17 @@ class FakePayments implements PayoutPaymentClient {
     // 답 자체가 없는 시험은 빈 목록으로 둔다. 계획 §2.2의 필수 칸과 맞추는 경계 캐스팅일 뿐,
     // 런타임 값은 그대로 undefined라 fallback 없는 구현은 이 시험에서 던진다(RV-05).
     const promoterIds = ('promoterIds' in answer ? answer.promoterIds : []) as readonly string[];
-    return {
+    const reply: PlannedExpiryReply = {
       batchId,
       status: 'EXPIRED' as const,
       postponedPayoutDate: answer.postponedPayoutDate ?? input.postponedPayoutDate,
       promoterIds,
       firstExpiry: answer.firstExpiry ?? true,
     };
+    // IR-01: 답에 firstExpiry 키를 두고 값을 비우면 '처음' 기본값(true)으로 덮지 않고 응답에서 칸 자체를 지운다(S1a 모양의 옛 payment).
+    // 답에 키가 없는 기존 시험은 그대로 첫 만료(true)다
+    if ('firstExpiry' in answer && answer.firstExpiry === undefined) Reflect.deleteProperty(reply, 'firstExpiry');
+    return reply;
   }
 
   async listBatches(filter: { status?: readonly string[] | undefined } = {}) {
@@ -431,5 +436,48 @@ describe('F-06-3 S1c R-T29 ④-3 PREPARED 동시 만료', () => {
     expect(promoterIdsOf(notifications)).toEqual(['promoter-a', 'promoter-b']);
     expect(dedupeKeysOf(notifications)).toEqual([keyOf(b.batchId, 'promoter-a'), keyOf(b.batchId, 'promoter-b')]);
     expect(alerts).toEqual([{ approvalId: undefined, kind: 'settlement_batch_unapproved', pg: 'TOSS', payoutDate: '2026-12-01', recipient: { kind: 'ROLE', role: 'commander' } }]);
+  });
+});
+
+describe('F-06-3 S1c IR-01 firstExpiry 칸이 없는 옛 payment 응답', () => {
+  test('F-06-3 S1c IR-01 PREPARED 만료 응답에 firstExpiry·판매자 목록 칸이 없으면(S1a 모양) 만료로 세고 운영 경보를 한 번 연다', async () => {
+    const b = batch({ status: 'PREPARED' });
+    payments.batches.push(b);
+    // 롤링 배포 중 N-1 payment: EXPIRED는 확인했지만 '처음' 표시도 판매자 목록도 싣지 않는다
+    payments.answers.set(b.batchId, { promoterIds: undefined, firstExpiry: undefined });
+
+    const out = await app.expireDue(DUE, ports());
+
+    expect(payments.expireCalls).toHaveLength(1);
+    expect(out).toEqual({ expired: 1, failed: 0 });
+    // 판매자 목록이 없으니 알림은 0(fail-closed), '처음 여부 모름'은 경보를 막지 않는다(settlement §11 settlement_batch_unapproved '1건 이상이면 알린다')
+    expect(notifications).toEqual([]);
+    expect(alerts).toEqual([{ approvalId: undefined, kind: 'settlement_batch_unapproved', pg: 'TOSS', payoutDate: '2026-12-01', recipient: { kind: 'ROLE', role: 'commander' } }]);
+  });
+
+  test('F-06-3 S1c IR-01 PREPARED 만료 응답에 판매자 목록만 있고 firstExpiry 칸이 없으면 판매자 알림과 운영 경보를 한 번씩 낸다', async () => {
+    const b = batch({ status: 'PREPARED' });
+    payments.batches.push(b);
+    payments.answers.set(b.batchId, { promoterIds: ['promoter-b', 'promoter-a'], firstExpiry: undefined });
+
+    const out = await app.expireDue(DUE, ports());
+
+    expect(out).toEqual({ expired: 1, failed: 0 });
+    expect(promoterIdsOf(notifications)).toEqual(['promoter-a', 'promoter-b']);
+    expect(dedupeKeysOf(notifications)).toEqual([keyOf(b.batchId, 'promoter-a'), keyOf(b.batchId, 'promoter-b')]);
+    expect(alerts).toHaveLength(1);
+  });
+
+  test('F-06-3 S1c IR-01 PREPARED 만료 응답이 firstExpiry false를 명시하면 다른 파드가 먼저 만료한 것이라 알림·경보를 내지 않는다', async () => {
+    const b = batch({ status: 'PREPARED' });
+    payments.batches.push(b);
+    payments.answers.set(b.batchId, { promoterIds: ['promoter-a', 'promoter-b'], firstExpiry: false });
+
+    const out = await app.expireDue(DUE, ports());
+
+    expect(payments.expireCalls).toHaveLength(1);
+    expect(out.failed).toBe(0);
+    expect(notifications).toEqual([]);
+    expect(alerts).toEqual([]);
   });
 });
