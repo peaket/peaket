@@ -818,6 +818,9 @@ erDiagram
         timestamptz decided_at
         uuid decided_by "검토한 관리 계정(operator·commander, 0068 F-07-9)"
         text decision_reason "승인·반려 사유(1~500자, 0068 F-07-9)"
+        timestamptz audit_sent_at "ops-svc 감사 받기(SELLER_PROFILE_CHANGE_DECIDED)가 받은 시각. 결정된 행에서 비면 core relay가 30분 [가정]마다 다시 보낸다(F-07-9-audit)"
+        int audit_refused_count "ops 감사 받기가 거절한 횟수(202 accepted false·400·422). 일시 실패는 세지 않는다(F-07-9-audit)"
+        timestamptz audit_failed_at "거절 3번 [가정]째의 영구 실패 시각. 채워지면 더 보내지 않는다(F-07-9-audit)"
     }
 ```
 
@@ -3814,6 +3817,7 @@ erDiagram
 | 구매자 취소 환급 다시 부르기와 첫 요청의 결과 반영이 겹침(추천 적용 2026-11-19, BAT-605, ADR-0315) | 환급 행을 잠그고 이미 끝난(`CANCELLED`·`REJECTED`) 행은 다시 쓰지 않는다. 첫 요청과 재시도가 같은 취소 ID(결제사 멱등키 `cancel-{취소 ID}`)를 쓰므로 결제사에서도 한 번이다. `CANCEL_PENDING`·`UNKNOWN`은 항목을 `CANCELLED`로 두고 1→5→15→60→360분 [가정] 5회 [가정] 뒤 멈춘다 | P-T64 ①②④ |
 | 굿즈 지연 환급 계좌 다시 받기가 같은 취소에 두 번 오거나 재시도와 겹침(추천 적용 2026-11-20, BAT-425, ADR-0316 결정 5) | 주문 행을 `FOR UPDATE`로 잠그고 `merch_refund`의 `replaces_refund_id` 사슬 끝 행을 다시 읽는다. 같은 `Idempotency-Key`는 멱등 기록이 첫 쓰기라 `cancel:{새 환급 ID}`를 다시 받고, 다른 키로 이어서 오면 사슬 끝 행이 `REQUESTED`·`CANCEL_PENDING`·`CANCELLED`라 409 `merch-cancel-not-allowed`다. 옛 행 하나는 새 행 하나로만 대신하는 부분 유일 인덱스가 마지막 안전망이고, 새 행은 같은 항목 자리(`merch_refund_item`)를 다시 잡는다. 결제사 취소는 커밋 뒤 새 취소 ID·시도 번호(`cancel-{ID}-a{n}`)로 한 번 부른다 | R-T43 ①③ |
 | 같은 운영 명령에 두 번째 승인·거부·승인 기한 정비·되돌리기 승인이 겹치고, 같은 사람이 두 갈래로 승인함(추천 적용 2026-11-21, BAT-355, ADR-0340) | `ops_command` 행을 `FOR UPDATE`로 잠근 뒤 상태와 `approval_expires_at`을 다시 본다(기한과 같거나 늦으면 승인 대신 `REJECTED`). 정비 작업은 `FOR UPDATE SKIP LOCKED`로 고른다. 같은 사람은 `command_actor`의 `UNIQUE (command_id, round, admin_account_id)`(REQUESTER·APPROVER만)가 마지막 안전망이고, 응용 층이 먼저 요청자 본인 403을 낸다. 같은 `Idempotency-Key`의 접수는 `idempotency_record` 기본 키가 한 번만 받는다 | C-T4, AZ-T10 |
+| 판매자 정보 변경 요청의 결정 두 번이 겹침(두 운영자, 같은 운영자의 재전송), 그 결정의 감사 기록을 바로 보내기와 재전송 고리가 함께 보냄(추천 적용 2026-12-08, F-07-9-audit) | 결정은 `promoter` 행과 `seller_profile_change` 행을 `FOR UPDATE`로 잠근 뒤 상태를 다시 보고, 같은 결정은 저장된 결정 시각으로 같은 답, 다른 결정은 409다. 감사 기록은 사건 키 `seller-profile-change:{요청 ID}:decided`가 ops `audit_record_intake` 기본 키라 감사 체인 한 줄로만 남고, 보낸 시각은 `audit_sent_at IS NULL` 조건부 갱신이라 처음 값만 남는다 | J-T43 ①⑥, `seller-review.http.test.ts` 동시 결정 |
 | 감사 체인 작업자가 mac을 채우는 동안 명령 트랜잭션이 새 체인 행을 덧붙이고, 임대가 끝나는 순간 두 파드가 함께 채움(추천 적용 2026-11-21, BAT-355, ADR-0341 결정 3) | 덧붙이기는 `audit_chain_head`를 잠가 `last_seq`만 올리고 `mac_seq`·`last_mac`을 읽지 않는다. 작업자는 KMS를 트랜잭션 밖에서 부르고, 짧은 트랜잭션에서 빈 `mac`만 채우며 `mac_seq = 읽은 값` 조건으로 머리를 옮긴다(맞지 않으면 그 바퀴를 버린다). 작업자 하나는 `ops_worker_lease` 임대 행으로 고른다. 두 파드가 함께 채워도 mac 값이 같다 | C-T49 |
 
 데이터베이스 인덱스는 다음을 표준으로 만든다. 활성 판매의 유일 부분 인덱스 `seat_sale (event_id, seat_id) WHERE status IN ('PENDING','SOLD')`(§2), 홀드 원장의 활성 홀드 유일 부분 인덱스 `seat_hold (event_id, seat_id) WHERE status = 'HELD'`, 회차·좌석별 등급 정본 `event_seat_price (event_id, seat_id)` 기본 키(지금은 표를 만들지 않고 배치본 좌석의 `tier_id`를 쓴다, ADR-0260 결정 2. 2026-10-28 좌석 Redis 장애 때의 비상 홀드 경로를 없애 잠금 대상이 아니다, ADR-0121), 검색 읽기 모델 `search_term`의 띄어쓰기 없앤 값·낱자·초성에 둔 앞부분 일치용 B-tree 인덱스(`text_pattern_ops`)다(ADR-0094). 트랜잭션 격리 수준 실험(READ COMMITTED, REPEATABLE READ, SERIALIZABLE 환경에서 쓰기 스큐 재현)으로, 애플리케이션 계층의 비즈니스 로직에만 기대지 않고 데이터베이스의 물리 유니크 제약을 마지막 안전 방어선으로 둔 설계가 타당함을 보인다.
