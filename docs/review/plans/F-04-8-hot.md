@@ -194,7 +194,7 @@
 - 실패가 문법 오류·파일 없음·이름 가져오기 실패(모듈 연결 오류) 때문이면 실패로 세지 않는다. 새 시험 파일이 읽히고, 새 함수·규칙이 없어서 실패하는 것을 본다.
 - 기존 `node --test loadtest/test/analytics.test.mjs`는 기준 트리에서 7/7 통과여야 하고, 시험 커밋 뒤에도 그대로여야 한다.
 - 실제 명령·시험 수·실패 수·까닭 한 줄은 시험 커밋 본문과 최종 보고에 남긴다. 이 계획 파일은 시험 커밋에서 이 절만 고친다.
-- 실행 결과: (시험 담당이 적는다)
+- 실행 결과(2026-12-08 09:03 KST, 기준 트리 2676e93d7 + 새 시험 파일만): `node --test loadtest/test/f048-hot.test.mjs` → 시험 8개, 통과 0, 실패 8(파일은 읽혔고 모듈 연결 오류 없음). 까닭 ① `plan.split`이 `undefined` ② `lib.hotSlotOf가 없다` ③ `seat 0번째는 배경 회차 0 몫`(hotSplit을 줘도 `eventIdOf`가 핫 ID `aaaaaaaa-…`를 돌려줌, 실제 결함) ④ `produce.countSent가 없다` ⑤ `lib.hotConditionOf가 없다` ⑥ `expectedAccuracy(...).rtByEvent`가 `undefined` ⑦ `lib.offsetAgeMs가 없다` ⑧ `freshnessFromSamples(...).hot`이 건수 칸 `[4999, 300]`(기대 ms 칸 `[1200, 800]`). 기존 `node --test loadtest/test/analytics.test.mjs` → 7/7 통과.
 
 ## 리뷰
 
@@ -205,7 +205,7 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-lane-measure-f048hot-plan | claude-opus-5-5 | 2026-12-08T08:44+09:00 | 2026-12-08T08:56+09:00 |
-| test | claude-lane-measure-f048hot-test |  |  |  |
+| test | claude-lane-measure-f048hot-test | claude-opus-5-5 | 2026-12-08T08:57+09:00 | 2026-12-08T09:04+09:00 |
 | review | claude-lane-measure-f048hot-test-review |  |  |  |
 | impl | claude-lane-measure-f048hot-impl |  |  |  |
 
