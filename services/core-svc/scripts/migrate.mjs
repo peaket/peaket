@@ -1,5 +1,6 @@
 // core-svc DB 마이그레이션(BAS-060, F-09-2). 공용 실행기(@peaket/platform/migrations)를 부른다.
-// 운영 실행은 ArgoCD PreSync Job이 같은 이미지의 이 파일을 부른다. DDL·정비 역할 주소는 PEAKET_MIGRATION_DATABASE_URL·PEAKET_MAINTENANCE_DATABASE_URL로만 받는다.
+// 운영 실행은 ArgoCD PreSync Job이 같은 이미지의 이 파일을 부른다. DDL 역할 주소는 PEAKET_MIGRATION_DATABASE_URL로만 받는다.
+// 마이그레이션 직후 훅(첫 파티션)과 역할 SQL(db/roles.sql, 매 실행 끝)은 정비 역할 주소로 따로 붙지 않고 이 DDL 역할로 돈다(docs/devops.md §7.2 '도구 판정과 실행기 계약').
 // 쓰는 법: PEAKET_MIGRATION_DATABASE_URL=postgres://... node scripts/migrate.mjs
 import { fileURLToPath } from 'node:url';
 import { createDatabase, ensureOutboxPartitions, ensureMonthlyPartitions, systemClock } from '@peaket/platform';
@@ -7,6 +8,7 @@ import { assertDirectDatabaseUrl, runMigrations } from '@peaket/platform/migrati
 import pg from 'pg';
 
 const MIGRATIONS = fileURLToPath(new URL('../migrations', import.meta.url));
+const ROLES = fileURLToPath(new URL('../db/roles.sql', import.meta.url));
 
 /**
  * 마이그레이션을 적용한다(시험도 이 함수를 쓴다)
@@ -21,8 +23,9 @@ export async function migrateCore(databaseUrl) {
       dir: MIGRATIONS,
       legacy: { table: 'drizzle.__drizzle_migrations', kind: 'drizzle' },
       afterMigrate: async () => {
+        // 파티션을 부모 표에 붙이는 일은 표 주인(DDL 역할)만 한다(docs/data.md §2 '파티션 표 규칙')
         const database = createDatabase({
-          url: process.env.PEAKET_MAINTENANCE_DATABASE_URL ?? databaseUrl,
+          url: databaseUrl,
           applicationName: 'core-svc-migrate-hooks',
           max: 1,
         });
@@ -35,6 +38,7 @@ export async function migrateCore(databaseUrl) {
           await database.close();
         }
       },
+      rolesFile: ROLES,
       log: (line) => console.log(line),
     });
   } finally {

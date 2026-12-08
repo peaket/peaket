@@ -4,9 +4,10 @@
 // - `peaket_migration`에 SHA-256 체크섬을 남기고, 이미 적용한 파일은 다시 적용하지 않는다.
 // - advisory 잠금으로 같은 DB의 두 실행을 막고, 문장마다 lock_timeout·statement_timeout을 건다.
 // - 기존 `ops_migration`·`ticket_migration`·`drizzle.__drizzle_migrations` 기록을 한 번 이관한다.
+// - 서비스 역할·권한 SQL(`rolesFile`, 서비스 `db/roles.sql`)은 드라이런이 아니면 매 실행 끝에 같은 DDL 연결로 다시 적용한다.
 import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 export const MIGRATION_LOCK_CLASS = 0x5045414b;
 export const MIGRATION_LOCK_OBJECT = 0x4554;
@@ -79,7 +80,13 @@ export interface RunMigrationsOptions {
   maxLockRetries?: number;
   retryDelayMs?: readonly number[];
   sleep?: (ms: number) => Promise<void>;
+  /** 새로 적용한 파일이 있을 때만, 같은 실행 안에서 부르는 훅(첫 파티션 만들기 등). DDL 역할로 돈다 */
   afterMigrate?: (client: MigrationClient) => Promise<void>;
+  /**
+   * 역할·권한 SQL 파일(서비스 `db/roles.sql`). 드라이런이 아니면 대기 파일이 없는 실행에서도 끝(afterMigrate 뒤)에 한 트랜잭션으로 다시 적용한다.
+   * 여러 번 적용해도 결과가 같아야 한다. 실행기로 처음 옮기는 기존 DB에도 역할이 들어가게 하려는 것이다(docs/devops.md §7.2 '도구 판정과 실행기 계약')
+   */
+  rolesFile?: string;
   legacy?: { table: string; kind: 'drizzle' | 'name' };
   log?: (line: string) => void;
 }
@@ -315,6 +322,65 @@ const adoptLegacy = async (
   return adopted;
 };
 
+interface TransactionTiming {
+  lockTimeoutMs: number;
+  statementTimeoutMs: number;
+  maxLockRetries: number;
+  retryDelayMs: readonly number[];
+  sleep: (ms: number) => Promise<void>;
+}
+
+const readRolesFile = async (path: string): Promise<{ name: string; sql: string }> => {
+  const name = basename(path);
+  try {
+    return { name, sql: await readFile(path, 'utf8') };
+  } catch (error) {
+    throw new MigrationError('BAD_FILE_NAME', `역할 SQL 파일을 읽지 못했다: ${name}`, { file: name, cause: error });
+  }
+};
+
+/**
+ * SQL 한 덩이를 트랜잭션 하나로 적용한다. 문장 잠금 시간 초과(55P03)는 정해 둔 간격으로 다시 시도하고,
+ * 그 밖의 실패는 되돌린 뒤 파일 이름을 단 MigrationError로 던진다. `inside`는 같은 트랜잭션 안에서 커밋 직전에 부른다(적용 기록 넣기)
+ */
+const applyInTransaction = async (
+  client: MigrationClient,
+  name: string,
+  sql: string,
+  inside: (() => Promise<void>) | undefined,
+  t: TransactionTiming,
+): Promise<void> => {
+  for (let attempt = 0; ; attempt += 1) {
+    await client.query('BEGIN');
+    try {
+      await client.query(`SET LOCAL lock_timeout = '${t.lockTimeoutMs}ms'`);
+      await client.query(`SET LOCAL statement_timeout = '${t.statementTimeoutMs}ms'`);
+      await client.query(sql);
+      if (inside) await inside();
+      await client.query('COMMIT');
+      return;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      const code = sqlState(error);
+      if (code === '55P03' && attempt < t.maxLockRetries) {
+        await t.sleep(t.retryDelayMs[Math.min(attempt, t.retryDelayMs.length - 1)] ?? 0);
+        continue;
+      }
+      if (code === '57014') {
+        throw new MigrationError('STATEMENT_TIMEOUT', `file ${name}: 57014 (statement 1)`, { file: name, statement: 1 });
+      }
+      if (code === '55P03') {
+        throw new MigrationError('LOCK_TIMEOUT', `file ${name}: 55P03 (statement 1)`, { file: name, statement: 1 });
+      }
+      throw new MigrationError('STATEMENT_FAILED', `file ${name}: ${code ?? 'UNKNOWN'} (statement 1)`, {
+        file: name,
+        statement: 1,
+        cause: error,
+      });
+    }
+  }
+};
+
 export async function runMigrations(options: RunMigrationsOptions): Promise<RunMigrationsResult> {
   const files = await readMigrationFiles(options.dir);
   const dryRun = options.dryRun ?? false;
@@ -333,6 +399,9 @@ export async function runMigrations(options: RunMigrationsOptions): Promise<RunM
   const maxLockRetries = options.maxLockRetries ?? 5;
   const retryDelayMs = options.retryDelayMs ?? DEFAULT_RETRY_DELAYS;
   const sleep = options.sleep ?? sleepDefault;
+  const timing: TransactionTiming = { lockTimeoutMs, statementTimeoutMs, maxLockRetries, retryDelayMs, sleep };
+  // 역할 SQL은 잠금을 잡기 전에 읽어, 파일이 없으면 DB를 건드리지 않고 멈춘다
+  const roles = options.rolesFile === undefined ? undefined : await readRolesFile(options.rolesFile);
 
   await acquireLock(client, { lockTimeoutMs, maxLockRetries, retryDelayMs, sleep });
   const applied: string[] = [];
@@ -383,38 +452,11 @@ export async function runMigrations(options: RunMigrationsOptions): Promise<RunM
         continue;
       }
 
-      for (let attempt = 0; ; attempt += 1) {
-        await client.query('BEGIN');
-        try {
-          await client.query(`SET LOCAL lock_timeout = '${lockTimeoutMs}ms'`);
-          await client.query(`SET LOCAL statement_timeout = '${statementTimeoutMs}ms'`);
-          await client.query(file.sql);
-          await insertApplied(client, file);
-          await client.query('COMMIT');
-          applied.push(file.name);
-          break;
-        } catch (error) {
-          await client.query('ROLLBACK').catch(() => undefined);
-          const code = sqlState(error);
-          if (code === '55P03' && attempt < maxLockRetries) {
-            await sleep(retryDelayMs[Math.min(attempt, retryDelayMs.length - 1)] ?? 0);
-            continue;
-          }
-          if (code === '57014') {
-            throw new MigrationError('STATEMENT_TIMEOUT', `file ${file.name}: 57014 (statement 1)`, { file: file.name, statement: 1 });
-          }
-          if (code === '55P03') {
-            throw new MigrationError('LOCK_TIMEOUT', `file ${file.name}: 55P03 (statement 1)`, { file: file.name, statement: 1 });
-          }
-          throw new MigrationError('STATEMENT_FAILED', `file ${file.name}: ${code ?? 'UNKNOWN'} (statement 1)`, {
-            file: file.name,
-            statement: 1,
-            cause: error,
-          });
-        }
-      }
+      await applyInTransaction(client, file.name, file.sql, () => insertApplied(client, file), timing);
+      applied.push(file.name);
     }
     if (applied.length > 0 && options.afterMigrate) await options.afterMigrate(client);
+    if (roles) await applyInTransaction(client, roles.name, roles.sql, undefined, timing);
     const pendingNames = files.filter((file) => !rows.some((row) => row.name === file.name) && !applied.includes(file.name)).map((file) => file.name);
     return { applied, adopted, pending: pendingNames, dryRun: false };
   } catch (error) {
