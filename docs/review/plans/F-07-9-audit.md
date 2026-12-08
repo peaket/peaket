@@ -254,6 +254,46 @@ node tools/ci/roles-check.mjs --base bb2cfca1d --head HEAD
 - RV-03: ③(일시 실패 직후와 미룬 차례 뒤)과 ④(3번째 거절로 영구 실패한 뒤)에서 메모리 저장소를 다시 읽어 요청 상태 `APPLIED`와 promoter 7항목(③은 새 값 일곱, ④는 바꾼 전화·이메일과 그대로인 다섯)을 `toEqual`로 본다. 응답 본문이 아니라 저장된 값이다.
 - 기준 트리(`803665510` + 이 고침, 측정 창 중이라 단일 파일 vitest만): `pnpm exec vitest run test/seller-change-audit.http.test.ts`(core-svc 폴더) → **파일째 실패**(`Cannot find module '../src/modules/catalog/adapters/http-seller-change-audit.js'`), 시험 수는 그대로 23건(③ 2건과 어댑터 시간 초과 1건에 단언만 더함). 새 단언은 import 실패에 가려 기준 트리에서 따로 실패를 보일 수 없다. 그래서 무엇이 잡히는지는 읽어서 확인했다: RV-01은 지표를 등록하지 않거나(`/metrics에 없다` 단언) 0만 내는 구현에서, RV-02는 상한 3초 이상이거나 1.5초 전에 포기하는 어댑터에서, RV-03은 보내기 실패·거절 뒤 상태나 7항목을 되돌리는 구현에서 실패한다. 다른 시험 파일은 바꾸지 않았다.
 
+## 시험 결과
+
+구현 담당 `claude-lanecs-f079-impl`(2026-12-08, 시험 고정 `c7f61ed59` 위). 시험 파일은 더하거나 고치지 않았다. ops-svc 통합 회귀(F-02-1·F-02-2·F-03-8, 감사 받기와 닿는 파일)도 같은 까닭(Docker 잠금)으로 미실행이다.
+
+**새 시험(J-T43)**
+
+| 시험 | 명령 | 결과 |
+| --- | --- | --- |
+| ops ⑤ | `pnpm --filter @peaket/ops-svc exec vitest run test/audit-intake-seller-change.test.ts` | 3/3 통과 |
+| core 도메인 ②④ | `pnpm --filter @peaket/core-svc exec vitest run test/seller-change-audit.test.ts` | 15/15 통과 |
+| core 응용·HTTP·어댑터 ①②③④⑥ | `pnpm --filter @peaket/core-svc exec vitest run test/seller-change-audit.http.test.ts` | 23/23 통과(혼자 돌림 두 번, 패키지 전체 안에서는 부하로 1건 시간 초과 → 다시 23/23) |
+| Docker 통합 ⑥⑦ | `pnpm --filter @peaket/core-svc test:integration test-int/f079-seller-change-audit.int.test.ts` | **미실행(잠금)**: 10:57부터 Docker 줄에 섰으나 한 자리 운용(`single`)에서 앞 잠금(lane-obs, 11:25~)이 끝나지 않아 120분 상한(12:57)까지 5번째에 머물렀다. 기준 트리·구현 모두 아직 한 번도 돌지 않았다. 감독 합치기 전 Docker 잠금 안에서 `pnpm exec turbo run build --filter=@peaket/core-svc^...` 뒤 이 파일과 `f079-seller-profile-review.int.test.ts`를 돌려야 한다 |
+
+**회귀·검사**
+
+| 검사 | 명령 | 결과 |
+| --- | --- | --- |
+| ops 전체 단위 | `pnpm --filter @peaket/ops-svc exec vitest run` | 1977/1977 통과(감사 받기 `audit-intake-http`·`audit-intake-payout-account` 포함) |
+| core 전체 단위 | `pnpm --filter @peaket/core-svc exec vitest run` + `node --test "test/migration-*.test.ts"` | vitest 1559건 중 18건 실패 → 실패 파일 아홉을 시험 한도 180초로 혼자 다시 돌려 8파일 통과. 남은 1건 `notify-provider-sms-fallback.test.ts` N-T29 ⑥-f는 `tools/local/e2e/solapi-sim.mjs`의 로컬 설정 값(`webhookKeyHex`) 없음으로 이 변경과 무관(이 묶음이 건드리지 않은 파일). 나머지 17건은 측정 창 뒤 여러 갈래가 함께 돈 부하의 시간 초과(5초·70초)였다. node --test 24/24 |
+| core 회귀 셋(계획 §7) | `seller-change-decision.test.ts`·`seller-review.http.test.ts`·`partner-home.http.test.ts` | 13/13·10/10·17/17 |
+| platform | `packages/platform` `vitest run test/metrics.test.ts test/metric-rules.test.ts` | 26/26(metric-rules 둘은 부하로 5초 초과 → 한도 120초로 10/10). `METRICS_REGISTRY`가 든 서비스 조립은 core·ops 전체 단위가 함께 본다 |
+| 빌드·타입 | `pnpm exec turbo run build --filter=@peaket/platform`, `turbo run build --filter=@peaket/core-svc^...`, `turbo run typecheck --filter=@peaket/core-svc --filter=@peaket/ops-svc` | 통과(16/16) |
+| lint | `pnpm lint` | 통과 |
+| 마이그레이션 | `node tools/ci/migration-check.mjs check`·`roles`, `n1 --files 0079,0080` | 통과. Squawk(`migration-check.mjs squawk`, 컨테이너)는 Docker 잠금을 잡지 못해 미실행 |
+| 문서 | `python -X utf8 tools/doc-check/check_all.py` | 오류 0·경고 13 |
+| 장부 | `node tools/ci/ledger.mjs --scope "J-T43"`, `--batch F-07-9 --require` | J-T43 7항목 모두 자동 시험(A 7). F-07-9 8항목 통과(J-T43을 F-07-9 범위에 더할지는 감독 기록 몫, Q-2) |
+
+**마이그레이션 번호**: `0079_seller_profile_change_audit.sql`(칸 셋, 거절 수 CHECK를 `NOT VALID`로 더하고 같은 파일에서 `VALIDATE`, 0071과 같은 꼴), `0080_seller_profile_change_audit_unsent_idx.sql`(`-- peaket:no-transaction`, 부분 인덱스 CONCURRENTLY, 0076·0077과 같은 꼴). 커밋 직전 `git fetch` 뒤 origin/develop의 마지막은 0078이었고 다른 가지·워크트리에 0079~0081이 없었다. SQL과 `_journal.json`은 손으로 썼다: drizzle 스냅숏이 0055에서 끊겨 생성기를 돌리면 0056 뒤 전부가 다시 나온다(0056 뒤 모든 마이그레이션이 같은 관례). `schema.ts`에는 칸 셋·CHECK·부분 인덱스를 같은 이름으로 적었다.
+
+**계획과 다른 곳(구현 리뷰가 볼 곳)**
+
+1. **platform 토큰 `METRICS_REGISTRY`**: HTTP 시험이 `register` 부르기 없이 관리 포트 `/metrics`에서 지표 셋을 읽는다(시험이 고른 '지표는 관리 포트에 보인다'). 모듈 공급자가 서비스 레지스트리를 받을 길이 없어 `packages/platform/src/metrics.ts`에 토큰을 두고 `platformRoot`가 선택 매개변수로 받아 `createService`가 `metrics.registry`를 넘긴다. 더하기만 한 변경이고 openapi 조립에서는 undefined다. `SellerChangeAudits`가 `@Optional()`로 받아 스스로 붙이고, relay는 `register(relay.registry)`를 부른다. 공용 뼈대의 새 약속이라 ADR로 남길지는 감독이 정한다.
+2. **저장소 메서드 둘을 더했다**: `findSellerChangeAudit(requestId)`(`sendOne`이 저장된 행으로 본문을 만들어 `tick`과 바이트까지 같게), `sellerChangeAuditBacklog()`(게이지 둘의 원천. 긁을 때 한 번 읽고 실패하면 직전 값을 둔다, ops access-review 지표와 같은 꼴. 그래서 relay 차례 사이에도 미전송 나이가 자란다). 영구 실패 수 읽기는 작은 표를 센다(못 잼: EXPLAIN 없음, 판매자 정보 변경 요청은 파트너당 몇 건이라 표가 작다).
+3. **ops 허용 칸 `fields`에 겹침 거절**(refine)을 더했다. 계획 §4.2 '겹침 없음'. core도 본문을 만들 때 칸 이름의 겹침을 없앤다.
+4. **로그 `ops_intake_refused`는 거절마다** 남기고 `failed` 칸을 더한다(payment는 영구 실패 때만). 칸은 사건 키·까닭·횟수·종류뿐이다. 일시 실패는 `seller_change_audit_deferred`(사건 키·오류 이름)로 남긴다.
+5. **배포 값은 고치지 않았다**: core의 outboxRelay가 워크로드·데모 값 모두 꺼져 있다. 데모 core 값에 `PEAKET_OPS_HTTP_URL`은 있다. relay는 `PEAKET_OPS_DATABASE_URL`(core_ops)이 없으면 고리를 걸지 않고 경고, 주소·토큰이 없으면 늘 일시 실패(행이 미전송으로 남아 경보로 보인다).
+6. 결정자·사유가 빈 옛 결정 행은 빈 값으로 보내 ops 400 → 3번째에 영구 실패로 둔다(조용히 감사에서 빠지지 않게). 결정 경로(0068)는 둘을 늘 쓰므로 실제로는 없다.
+
+**시험 이의**: 없음.
+
 ## 리뷰
 
 ### 계획 자체 점검
@@ -337,6 +377,7 @@ node tools/ci/roles-check.mjs --base bb2cfca1d --head HEAD
 | review(시험 리뷰) | claude-lanecs-f079-test-review | claude-opus-5-5 | 2026-12-08T10:06+09:00 | 2026-12-08T10:40+09:00 |
 | review-fix(시험, RV-01~03) | claude-lanecs-f079-test | claude-opus-5-5 | 2026-12-08T10:20+09:00 | 2026-12-08T10:32+09:00 |
 | review(시험 재리뷰, 고정) | claude-lanecs-f079-test-review | claude-opus-5-5 | 2026-12-08T10:33+09:00 | 2026-12-08T10:45+09:00 |
+| impl | claude-lanecs-f079-impl | claude-opus-5-5 | 2026-12-08T10:32+09:00 | 2026-12-08T12:57+09:00 |
 
 ## 열린 질문·막는 것
 

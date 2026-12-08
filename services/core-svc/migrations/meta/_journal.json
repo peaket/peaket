@@ -505,6 +505,20 @@
       "when": 1796000000024,
       "tag": "0078_notification_cs_case_job",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1796000000025,
+      "tag": "0079_seller_profile_change_audit",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1796000000026,
+      "tag": "0080_seller_profile_change_audit_unsent_idx",
+      "breakpoints": true
     }
   ]
 }

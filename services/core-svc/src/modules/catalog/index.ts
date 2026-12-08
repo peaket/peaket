@@ -24,7 +24,11 @@ export { DrizzleEventPgAssignmentStore } from './adapters/db/drizzle-event-pg-as
 export { MemoryEventPgAssignmentStore } from './adapters/memory-event-pg-assignment-store.js';
 export type { AssignEventPgInput, AssignEventPgResult } from './application/assign-event-pg.js';
 export { ApplyContractApproval, Promoters } from './application/promoters.js';
-export { OPS_APPROVAL_CLIENT, PROMOTER_STORE, type OpsApprovalClient, type PromoterStore } from './domain/promoter-ports.js';
+export { OPS_APPROVAL_CLIENT, PROMOTER_STORE, type OpsApprovalClient, type PromoterStore, SELLER_CHANGE_AUDIT_SINK, SellerChangeAuditRefused, type SellerChangeAuditSink } from './domain/promoter-ports.js';
+// 판매자 정보 결정의 ops 감사 체인 편입(F-07-9-audit): API는 Nest 공급자로, relay는 재전송 고리로 쓴다
+export { SellerChangeAudits } from './application/seller-change-audits.js';
+export { HttpSellerChangeAuditSink, sellerChangeAuditSinkFromEnv, UnconfiguredSellerChangeAuditSink } from './adapters/http-seller-change-audit.js';
+export { SELLER_CHANGE_AUDIT_RETRY_EVERY_MS } from './domain/seller-change-audit.js';
 export type { ContractTerms, ContractTermsChange, GuaranteeKind, PromoterContractPeriod, PromoterDetail, PromoterPage, PromoterSummary, SellerInfo } from './domain/promoter-contract.js';
 export { saleEligibilityMaintenanceTasks } from './application/eligibility-maintenance.js';
 export type { EligibilityCopyPut, MemberCodeDirectory, SaleEligibilityCopy } from './domain/eligibility-ports.js';

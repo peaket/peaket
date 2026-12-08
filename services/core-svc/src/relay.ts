@@ -15,7 +15,20 @@ import {
   systemClock,
 } from '@peaket/platform';
 import { createKafkaProducer, kafkaOutboxPublisher } from '@peaket/platform/stream-worker';
-import { assertDatabaseRole, assembleSaleReopen, CompositeSaleConfigStore, DrizzleSaleConfigStore, HttpPurchaseSaleOpen, QueueSaleConfigStore, SaleConfigMetrics, UnwiredSaleOpen } from './modules/catalog/index.js';
+import {
+  assertDatabaseRole,
+  assembleSaleReopen,
+  CompositeSaleConfigStore,
+  DrizzlePromoterStore,
+  DrizzleSaleConfigStore,
+  HttpPurchaseSaleOpen,
+  QueueSaleConfigStore,
+  SaleConfigMetrics,
+  SELLER_CHANGE_AUDIT_RETRY_EVERY_MS,
+  SellerChangeAudits,
+  sellerChangeAuditSinkFromEnv,
+  UnwiredSaleOpen,
+} from './modules/catalog/index.js';
 import { coreMaintenanceTasks } from './maintenance-tasks.js';
 import { assembleKopisWiring, SettingsKopisPause } from './modules/kopis/index.js';
 import { startRelayControlSync } from './relay-control-sync.js';
@@ -89,6 +102,11 @@ const kopis = assembleKopisWiring(process.env, { log: shopLogger, profile: platf
 // 명령 9로 kopis-report 일을 멈추는 포트(F-07-16 G-3, ADR-0445 결정 4·5). 정비 일 공장보다 먼저 만들고, 설정 읽기는 relay 등록부가 생긴 뒤 붙인다.
 // 그사이 깨어난 kopis-report는 첫 읽기를 한도까지 기다린다
 const kopisPause = kopis ? new SettingsKopisPause({ log: shopLogger }) : undefined;
+// 판매자 정보 결정의 ops 감사 재전송(F-07-9-audit, guidelines §8.1 'ops-svc 감사 기록 받기(core-svc …)' 행): core_ops 연결로 미전송 결정을 읽어
+// 30분 [가정]마다 다시 보낸다. core_ops 주소가 없으면 고리를 걸지 않고, ops 주소·내부 토큰이 없으면 늘 일시 실패라 행이 미전송으로 남는다(경보로 보인다)
+const sellerChangeAudits = opsDatabase ? new SellerChangeAudits(new DrizzlePromoterStore(opsDatabase, systemClock), sellerChangeAuditSinkFromEnv(process.env), systemClock, shopLogger) : undefined;
+if (!sellerChangeAudits) shopLogger.warn({ kind: 'seller-change-audit-relay' }, 'PEAKET_OPS_DATABASE_URL이 없어 판매자 정보 결정 감사 재전송 고리를 돌리지 않는다');
+else if (!process.env.PEAKET_OPS_HTTP_URL || !process.env.PEAKET_INTERNAL_TOKEN) shopLogger.warn({ kind: 'seller-change-audit-relay' }, 'PEAKET_OPS_HTTP_URL·PEAKET_INTERNAL_TOKEN이 없어 판매자 정보 결정 감사 기록이 미전송으로 남는다');
 // 공용 정비 일과 core-svc의 일(판매 자격 명단 파기·사본 다시 넘기기·회차 판매 설정 다시 쓰기, ADR-0261 결정 7·9, LCH-080).
 // F-01-11-s2 OPS-140: notification-delivery-partitions가 partitions_ahead를 적으려면 릴레이가 만든 MaintenanceMetrics가 필요해
 // 목록 대신 공장으로 넘긴다. 공장은 startOutboxRelayProcess가 leaderLoops보다 먼저 한 번 부르므로 core는 반드시 채워진다
@@ -113,7 +131,10 @@ const relay = await startOutboxRelayProcess({
     return [...platformMaintenanceTasks(maintenanceDatabase, systemClock), ...core.tasks];
   },
   leaderLoops: ({ leader, logger }) => {
-    if (!shopDatabase) return [];
+    const auditLoops = sellerChangeAudits
+      ? [intervalLoop({ name: 'seller-change-audit-send', everyMs: SELLER_CHANGE_AUDIT_RETRY_EVERY_MS, leader, logger, tick: async () => void (await sellerChangeAudits.tick()) })]
+      : [];
+    if (!shopDatabase) return auditLoops;
     const store = new DrizzleShopOrderStore(shopDatabase, systemClock);
     const deps = { store, stock: merchStock, payments: merchPayments, clock: systemClock, signals: shopSignals, logger };
     const expiry = new MerchStockExpiry(deps);
@@ -125,6 +146,7 @@ const relay = await startOutboxRelayProcess({
       intervalLoop({ name: 'merch-payment-results', everyMs: MERCH_LOOP_INTERVAL_MS, leader, logger, tick: () => results.tick() }),
       intervalLoop({ name: 'merch-refund-retry', everyMs: MERCH_REFUND_LOOP_INTERVAL_MS, leader, logger, tick: () => unclaimed.retry() }),
       intervalLoop({ name: 'merch-user-refund-retry', everyMs: MERCH_REFUND_LOOP_INTERVAL_MS, leader, logger, tick: () => refundRetry.tick() }),
+      ...auditLoops,
     ];
   },
 });
@@ -137,6 +159,7 @@ shopSignals.register(relay.registry);
 // 원장 연결이 없어 kopis-report 일이 없으면 읽지 않는다. 브로커 주소가 없는 local·ci는 undefined라 멈추지 않고 늘 실행한다
 const control = kopisPause ? await startRelayControlSync(process.env, { service: SERVICE, registry: relay.registry, logger: shopLogger, clock: systemClock }) : undefined;
 kopisPause?.attach(control ?? null);
+sellerChangeAudits?.register(relay.registry);
 
 // 종료: 보내던 묶음을 마치고 Lease를 놓은 뒤 연결을 닫는다(종료 대기 30초 안, docs/devops.md §6.4).
 // 처리기는 시작 바로 뒤에 붙인다(관리 포트를 여는 중에 SIGTERM이 와도 Lease를 놓고 끝나게, 코드 리뷰 2026-11-01)

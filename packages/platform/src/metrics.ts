@@ -110,6 +110,12 @@ export const DB_POOL_METRICS = Object.freeze({
   max: dbPoolGauge('db_pool_connections_max', 'DB 연결 풀 상한(max)의 service별 합', (p) => p.options.max ?? 10),
 });
 
+/**
+ * 서비스 지표 레지스트리(관리 포트 /metrics가 내는 것)를 Nest 조립에 넘기는 토큰. createService가 넣는다.
+ * 모듈의 공급자가 자기 지표를 스스로 붙일 때 `@Optional() @Inject(METRICS_REGISTRY)`로 받는다(없으면 붙이지 않는다: openapi 생성 등)
+ */
+export const METRICS_REGISTRY = Symbol.for('peaket.platform.metrics-registry');
+
 export class PlatformMetrics {
   readonly registry: Registry = new OpenMetricsRegistry();
   /** 지연(OTel http.server.request.duration). exemplar(남길 trace의 traceId·spanId)를 싣는다(V-T50 ⑧) */

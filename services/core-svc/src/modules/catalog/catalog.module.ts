@@ -99,8 +99,10 @@ import { InternalSaleSuspensionController } from './inbound/internal-sale-suspen
 import { DrizzlePromoterStore } from './adapters/db/drizzle-promoter-store.js';
 import { MemoryPromoterStore } from './adapters/memory-promoter-store.js';
 import { MemoryOpsApprovals, UnavailableOpsApprovals } from './adapters/http-ops-approvals.js';
-import { OPS_APPROVAL_CLIENT, PROMOTER_STORE, type OpsApprovalClient } from './domain/promoter-ports.js';
+import { OPS_APPROVAL_CLIENT, PROMOTER_STORE, SELLER_CHANGE_AUDIT_SINK, type OpsApprovalClient, type SellerChangeAuditSink } from './domain/promoter-ports.js';
 import { ApplyContractApproval, Promoters } from './application/promoters.js';
+import { SellerChangeAudits } from './application/seller-change-audits.js';
+import { UnconfiguredSellerChangeAuditSink } from './adapters/http-seller-change-audit.js';
 import { OpsPromoterController } from './inbound/ops-promoter.controller.js';
 import { InternalPromoterController } from './inbound/internal-promoter.controller.js';
 import { PUBLIC_FILE_STORE, type PublicFileStore, PUBLISH_LIMITS, type PublishLimits, SEATMAP_LAYOUT_STORE } from './domain/seatmap-ports.js';
@@ -287,10 +289,29 @@ export class CatalogModule implements NestModule {
           saleReopen?: SaleReopenPort;
           /** 판매 중지·재개 승인 대기 조회(ops-svc 내부, F-07-4). 없으면 늘 false다(시험·로컬) */
           saleSuspensions?: SaleSuspensionPendingLookup;
+          /** 판매자 정보 결정의 ops 감사 받기(F-07-9-audit). 없으면 늘 일시 실패(행은 미전송으로 남는다) */
+          sellerChangeAuditSink?: SellerChangeAuditSink;
         }
-      | { storage: 'memory'; repository?: MemoryCatalogRepository; media?: Partial<MediaWiring>; saleConfigs?: SaleConfigStore; opsApprovals?: OpsApprovalClient; saleOpen?: SaleOpen; saleConfigMetrics?: SaleConfigMetrics; payoutRegistration?: PayoutRegistrationPort; pgDefaults?: PgDefaults; pgAssignmentPublisher?: PgAssignmentPublisher; saleSuspensions?: SaleSuspensionPendingLookup; eventPgAssignments?: EventPgAssignmentStore; saleReopen?: SaleReopenPort; home?: HomeMemoryWiring },
+      | {
+          storage: 'memory';
+          repository?: MemoryCatalogRepository;
+          media?: Partial<MediaWiring>;
+          saleConfigs?: SaleConfigStore;
+          opsApprovals?: OpsApprovalClient;
+          saleOpen?: SaleOpen;
+          saleConfigMetrics?: SaleConfigMetrics;
+          payoutRegistration?: PayoutRegistrationPort;
+          pgDefaults?: PgDefaults;
+          pgAssignmentPublisher?: PgAssignmentPublisher;
+          saleSuspensions?: SaleSuspensionPendingLookup;
+          eventPgAssignments?: EventPgAssignmentStore;
+          saleReopen?: SaleReopenPort;
+          home?: HomeMemoryWiring;
+          /** 시험이 넘기는 ops 감사 받기 대역(F-07-9-audit). 없으면 늘 일시 실패 */
+          sellerChangeAuditSink?: SellerChangeAuditSink;
+        },
   ): DynamicModule {
-    const shared = [GetEventSummary, CreateProduction, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, ApproveSaleReview, AssignEventPg, RejectSaleReview, GetDemandInputs, ChangeEventScale, Promoters, ApplyContractApproval, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator, HomeFeedMetrics, { provide: HOME_FEED_METRICS, useExisting: HomeFeedMetrics }, ZeroQueryRecorder, ZeroQueryReport];
+    const shared = [GetEventSummary, CreateProduction, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, ApproveSaleReview, AssignEventPg, RejectSaleReview, GetDemandInputs, ChangeEventScale, Promoters, ApplyContractApproval, SellerChangeAudits, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator, HomeFeedMetrics, { provide: HOME_FEED_METRICS, useExisting: HomeFeedMetrics }, ZeroQueryRecorder, ZeroQueryReport];
     const controllers = [EventSummaryController, PartnerProductionController, PartnerSaleReviewController, PartnerDirectoryController, WishController, PartnerMediaController, PartnerSeatmapController, PartnerSeatmapTemplatesController, PartnerSalePolicyController, PartnerSaleEligibilityController, PartnerEventController, SearchController, OpsSaleReviewController, OpsArtistController, OpsPlaceController, OpsProductionAliasController, InternalSaleConfigController, InternalDemandInputsController, InternalEntryClosedController, InternalEventPgAssignmentController, OpsEventController, OpsPromoterController, PartnerHomeController, InternalPromoterController, HomeController, InternalHomeCacheController, BannerUploadController, OpsSearchQualityController];
     if (o.storage === 'database') {
       return {
@@ -315,6 +336,7 @@ export class CatalogModule implements NestModule {
           { provide: OPS_SALE_STORE, useFactory: (db: Database, sync: DrizzleSearchReadModel) => new DrizzleSaleStore(db, sync), inject: [OPS_DATABASE, SEARCH_READ_MODEL_SYNC] },
           { provide: PROMOTER_STORE, useFactory: (db: Database, clock: Clock) => new DrizzlePromoterStore(db, clock), inject: [OPS_DATABASE, CLOCK] },
           { provide: OPS_APPROVAL_CLIENT, useValue: o.opsApprovals ?? new UnavailableOpsApprovals() },
+          { provide: SELLER_CHANGE_AUDIT_SINK, useValue: o.sellerChangeAuditSink ?? new UnconfiguredSellerChangeAuditSink() },
           ...(o.saleConfigStore ? [{ provide: SALE_CONFIG_STORE, useValue: o.saleConfigStore }] : [{ provide: SALE_CONFIG_STORE, useClass: DrizzleSaleConfigStore }]),
           { provide: SALE_CONFIG_READER, useClass: DrizzleSaleConfigReader },
           { provide: ENTRY_CLOSED_STORE, useClass: DrizzleEntryClosedStore },
@@ -377,6 +399,7 @@ export class CatalogModule implements NestModule {
         { provide: OPS_SALE_STORE, useExisting: SALE_STORE },
         { provide: PROMOTER_STORE, useFactory: () => new MemoryPromoterStore(repo) },
         { provide: OPS_APPROVAL_CLIENT, useValue: o.opsApprovals ?? new MemoryOpsApprovals() },
+        { provide: SELLER_CHANGE_AUDIT_SINK, useValue: o.sellerChangeAuditSink ?? new UnconfiguredSellerChangeAuditSink() },
         { provide: SALE_CONFIG_STORE, useValue: o.saleConfigs ?? new MemorySaleConfigStore() },
         { provide: EVENT_PG_ASSIGNMENT_STORE, useValue: o.eventPgAssignments ?? new MemoryEventPgAssignmentStore(repo) },
         { provide: SALE_CONFIG_READER, useExisting: SALE_CONFIG_STORE },

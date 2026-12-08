@@ -1,6 +1,7 @@
 // 다른 서비스의 감사 기록 받기(ADR-0341 결정 7). 내부 경로 POST /internal/v1/ops/audit-records가 {eventKey, recordType, recordId, payload, occurredAt}를 받아
 // 행위자 SYSTEM의 감사 기록으로 덧붙인다. 같은 eventKey는 한 번만이다(audit_record_intake 기본 키, 덧붙임과 같은 트랜잭션).
-// 받는 recordType은 허용 목록이고 종류마다 payload 칸도 허용 목록이다(목록 밖 칸·개인정보 칸은 400). 첫 값은 SHUFFLE_COMMIT_DISCLOSED(ADR-0232 결정 10), F-07-7이 PAYOUT_ACCOUNT_CHANGED(ADR-0370 결정 5)를 더했다.
+// 받는 recordType은 허용 목록이고 종류마다 payload 칸도 허용 목록이다(목록 밖 칸·개인정보 칸은 400). 첫 값은 SHUFFLE_COMMIT_DISCLOSED(ADR-0232 결정 10), F-07-7이 PAYOUT_ACCOUNT_CHANGED(ADR-0370 결정 5)를,
+// F-07-9-audit가 SELLER_PROFILE_CHANGE_DECIDED(core-svc 판매자 정보 변경 결정, settlement §8 '판매자 정보 변경 결정' 행·§13 J-T43)를 더했다.
 import { Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type Database } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
@@ -12,6 +13,12 @@ const SYSTEM_ACTOR_REF = '00000000-0000-0000-0000-000000000000';
 
 /** 정산 계좌 변경의 결제사별 결과(payment-svc PayoutAgencySyncResult, F-07-7) */
 const PAYOUT_AGENCY_RESULTS = ['REGISTERED', 'UPDATED', 'SKIPPED', 'FAILED'] as const;
+
+/**
+ * 판매자 정보 7항목의 칸 이름(core-svc SELLER_PROFILE_FIELDS, openapi SellerChangeRequest.changes[].field).
+ * 서비스끼리 원본을 가져오지 않으므로 글자로 적는다. core가 칸을 더하면 여기도 함께 더한다(J-T43 ⑤가 일곱을 본다)
+ */
+const SELLER_PROFILE_FIELDS = ['legalName', 'representative', 'address', 'phone', 'email', 'businessRegNo', 'mailOrderReportNo'] as const;
 
 /** 받는 기록 종류와 payload 칸(다른 묶음이 값을 더한다). 사람을 가리키는 칸은 받지 않는다 */
 export const AUDIT_INTAKE_PAYLOADS = {
@@ -78,6 +85,23 @@ export const AUDIT_INTAKE_PAYLOADS = {
           TOSS_ESCROW: z.enum(PAYOUT_AGENCY_RESULTS),
         })
         .strict(),
+    })
+    .strict(),
+  // 판매자 정보 변경 결정(core-svc seller_profile_change, F-07-9-audit, settlement §8 '판매자 정보 변경 결정' 행·§13 J-T43 ⑤).
+  // 파트너·결정자 계정 ID, 결정 둘, 요청한 칸 이름(1~7개, 겹침 없음), 상호·대표자 변경 여부, 사유의 SHA-256만 받는다.
+  // 판매자 7항목 값·사유 원문·근거 서류·바꾼 값 묶음·결정자 역할 칸은 없다(목록 밖이라 400)
+  SELLER_PROFILE_CHANGE_DECIDED: z
+    .object({
+      promoterId: z.uuid(),
+      actorAccountId: z.uuid(),
+      decision: z.enum(['APPLIED', 'REJECTED']),
+      fields: z
+        .array(z.enum(SELLER_PROFILE_FIELDS))
+        .min(1)
+        .max(SELLER_PROFILE_FIELDS.length)
+        .refine((fields) => new Set(fields).size === fields.length, '같은 칸 이름이 두 번 있다'),
+      identityReviewRequired: z.boolean(),
+      reasonSha256: z.string().regex(/^[0-9a-f]{64}$/),
     })
     .strict(),
 } as const;

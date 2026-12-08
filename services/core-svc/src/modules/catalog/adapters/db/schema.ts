@@ -89,10 +89,21 @@ export const sellerProfileChange = pgTable(
     decidedBy: uuid('decided_by'),
     /** 승인·반려 사유(1~500자, F-07-9) */
     decisionReason: text('decision_reason'),
+    /** ops 감사 받기(SELLER_PROFILE_CHANGE_DECIDED)가 받은 시각. 결정된 행에서 비면 core relay가 다시 보낸다(F-07-9-audit, 0079) */
+    auditSentAt: at('audit_sent_at'),
+    /** ops 감사 받기가 거절한 수(202 accepted:false·400·422) */
+    auditRefusedCount: integer('audit_refused_count').notNull().default(0),
+    /** 거절 3번 [가정]으로 더 보내지 않기로 한 시각(영구 실패) */
+    auditFailedAt: at('audit_failed_at'),
   },
   (t) => [
     check('seller_profile_change_status_check', sql`${t.status} in ('IN_REVIEW', 'APPLIED', 'REJECTED')`),
+    check('seller_profile_change_audit_refused_count_check', sql`${t.auditRefusedCount} >= 0`),
     index('seller_profile_change_promoter_idx').on(t.promoterId),
+    // 재전송 고리가 읽는 미전송 결정(0080, CONCURRENTLY)
+    index('seller_profile_change_audit_unsent_idx')
+      .on(t.decidedAt)
+      .where(sql`${t.decidedAt} is not null and ${t.auditSentAt} is null and ${t.auditFailedAt} is null`),
   ],
 );
 

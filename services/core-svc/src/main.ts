@@ -39,6 +39,7 @@ import {
   bannerUploadHandlers,
   S3ImageObjectStore,
   HttpOpsApprovals,
+  sellerChangeAuditSinkFromEnv,
   HttpOpsSaleSuspensions,
   assemblePgAssignmentPublisher,
   assemblePayoutRegistration,
@@ -231,6 +232,9 @@ const opsApprovals = opsHttpUrl
   ? new HttpOpsApprovals(createExternalHttpClient({ provider: 'ops-svc', baseUrl: opsHttpUrl, timeoutCapMs: 3_000 }), process.env.PEAKET_INTERNAL_TOKEN)
   : undefined;
 if (!opsApprovals) console.warn(JSON.stringify({ level: 'warn', kind: 'promoter-contract-wiring', msg: 'PEAKET_OPS_HTTP_URL이 없어 계약 변경 요청이 503 dependency-unavailable이다' }));
+// 판매자 정보 결정의 ops 감사 받기(F-07-9-audit). 주소·내부 토큰이 없으면 늘 일시 실패라 행이 미전송으로 남고 relay가 다시 보낸다
+const sellerChangeAuditSink = sellerChangeAuditSinkFromEnv(process.env);
+if (!opsHttpUrl || !process.env.PEAKET_INTERNAL_TOKEN) console.warn(JSON.stringify({ level: 'warn', kind: 'seller-change-audit-wiring', msg: 'PEAKET_OPS_HTTP_URL·PEAKET_INTERNAL_TOKEN이 없어 판매자 정보 결정 감사 기록이 미전송으로 남는다' }));
 // 판매 중지·재개 승인 대기 표시(F-07-4): ops 명령 기록을 묶어 읽는다. 주소가 없으면 늘 false이고, 읽기 실패도 false로 닫는다
 const saleSuspensions = opsHttpUrl
   ? new HttpOpsSaleSuspensions(createExternalHttpClient({ provider: 'ops-svc', baseUrl: opsHttpUrl, timeoutCapMs: 300 }), process.env.PEAKET_INTERNAL_TOKEN)
@@ -392,6 +396,7 @@ const service = await createService({
       logger: shopLogger,
     },
     ...(opsApprovals ? { opsApprovals } : {}),
+    sellerChangeAuditSink,
     ...(saleSuspensions ? { saleSuspensions } : {}),
     ...(saleConfigStore ? { saleConfigStore } : {}),
     saleOpen,

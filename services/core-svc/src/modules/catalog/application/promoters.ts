@@ -18,6 +18,7 @@ import {
 import { sellerChangeSummary, SellerProfileProblem, type SellerChangeDecision } from '../domain/seller-profile.js';
 import { PAYOUT_REGISTRATION, type PayoutRegistrationPort } from '../domain/payout-registration-port.js';
 import { payoutRegistrationOf } from './payout-registration-view.js';
+import { SellerChangeAudits } from './seller-change-audits.js';
 import { OPS_APPROVAL_CLIENT, PROMOTER_STORE, type OpsApprovalClient, type OpsPromoterActor, type PromoterCreateInput, type PromoterStore, type ReservedContractChange } from '../domain/promoter-ports.js';
 
 export interface PromoterListQuery {
@@ -126,6 +127,7 @@ export class Promoters {
     @Inject(OPS_APPROVAL_CLIENT) private readonly approvals: OpsApprovalClient,
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(PAYOUT_REGISTRATION) private readonly payout: PayoutRegistrationPort,
+    @Inject(SellerChangeAudits) private readonly audits: SellerChangeAudits,
     @Optional() @Inject(PLATFORM_LOGGER) private readonly logger?: Pick<PlatformLogger, 'info' | 'warn'>,
   ) {}
 
@@ -209,6 +211,8 @@ export class Promoters {
    * 판매자 정보 변경 요청 검토(F-07-9). operator·commander가 승인(APPLIED)·반려(REJECTED)하고 사유를 남긴다.
    * 판매자 정보는 계약 조건이 아니므로 재인증·2인 승인을 받지 않는다(POL-038 ⑨·d5 §7.13).
    * 같은 결정 재요청은 저장된 결정 시각으로 같은 200을 주고, 다른 결정은 409다(도메인 planSellerChangeDecision).
+   * 이번에 결정했으면 커밋 뒤 ops 감사 기록을 한 번 보낸다(F-07-9-audit). 보내기는 결정 트랜잭션 밖이고 결과와 상관없이 응답은 같다:
+   * 실패한 기록은 행에 미전송으로 남아 relay 재전송 고리가 보낸다(settlement §12).
    */
   async decideSellerChange(promoterId: string, requestId: string, body: SellerChangeDecisionBody, actor: OpsPromoterActor) {
     return guard(async () => {
@@ -237,6 +241,8 @@ export class Promoters {
           },
           '판매자 정보 변경 요청을 결정했다',
         );
+        // 예외를 던지지 않는다(2초 [가정] 상한, 어댑터)
+        await this.audits.sendOne(requestId);
       }
       return {
         promoterId,

@@ -78,8 +78,26 @@ export class MemoryCatalogRepository implements CatalogRepository {
   readonly promoters = new Map<string, MemoryPromoter>();
   /** 파트너사 ID → 계약 기간(오래된 차례) */
   readonly promoterContracts = new Map<string, MemoryPromoterContract[]>();
-  /** 판매자 정보 변경 요청(검토 중 포함, 파트너별 최근 차례). F-07-3 */
-  readonly sellerChanges = new Map<string, { id: string; promoterId: string; changes: unknown; status: 'IN_REVIEW' | 'APPLIED' | 'REJECTED'; requestedAt: Date; decidedAt: Date | null; decidedBy?: string; decisionReason?: string }[]>();
+  /**
+   * 판매자 정보 변경 요청(검토 중 포함, 파트너별 최근 차례). F-07-3.
+   * 감사 칸 셋(F-07-9-audit, data.md seller_profile_change의 audit_*)은 비어 있으면 기본값(보낸 시각·영구 실패 시각 null, 거절 0)이다
+   */
+  readonly sellerChanges = new Map<
+    string,
+    {
+      id: string;
+      promoterId: string;
+      changes: unknown;
+      status: 'IN_REVIEW' | 'APPLIED' | 'REJECTED';
+      requestedAt: Date;
+      decidedAt: Date | null;
+      decidedBy?: string;
+      decisionReason?: string;
+      auditSentAt?: Date | null;
+      auditRefusedCount?: number;
+      auditFailedAt?: Date | null;
+    }[]
+  >();
   /** 판매자 정보 변경 요청 멱등 기록. 플랫폼 지문과 처음 응답을 함께 둔다 */
   #sellerOnce = new Map<string, { hash: Buffer; result: string }>();
   #sellerQueue: Promise<unknown> = Promise.resolve();

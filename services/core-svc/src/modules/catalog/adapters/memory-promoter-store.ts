@@ -5,8 +5,20 @@ import { randomUUID } from 'node:crypto';
 import { idempotencyKeyReused, type IdempotencyRequest } from '@peaket/platform';
 import { currentPeriod, isSameApproval, sellerInfoOf, type ContractTerms, type PromoterContractPage, type PromoterDetail, type PromoterPage, type PromoterSummary } from '../domain/promoter-contract.js';
 import { planSellerChangeDecision } from '../domain/seller-profile.js';
+import { nextSellerChangeAuditRefusal, type DecidedSellerChange } from '../domain/seller-change-audit.js';
 import type { SellerRow } from '../domain/event-detail.js';
-import type { OpsPromoterActor, PromoterCreateInput, PromoterStore, PromoterTermsQuery, ReservedContractChange, ReserveChangeResult, SellerChangeDecisionOutcome, SellerChangeDecisionWrite } from '../domain/promoter-ports.js';
+import type {
+  OpsPromoterActor,
+  PromoterCreateInput,
+  PromoterStore,
+  PromoterTermsQuery,
+  ReservedContractChange,
+  ReserveChangeResult,
+  SellerChangeAuditBacklog,
+  SellerChangeAuditState,
+  SellerChangeDecisionOutcome,
+  SellerChangeDecisionWrite,
+} from '../domain/promoter-ports.js';
 import { CONTRACT_CHANGE_IDEMPOTENCY_SCOPE } from '../domain/promoter-ports.js';
 import type { MemoryCatalogRepository, MemoryPromoter, MemoryPromoterContract } from './memory-catalog-repository.js';
 
@@ -39,6 +51,17 @@ const sellerRowOf = (p: MemoryPromoter): SellerRow => ({
   mailOrderReportNo: p.mailOrderReportNo,
   exemptionBasis: p.exemptionBasis,
 });
+
+type MemorySellerChange = MemoryCatalogRepository['sellerChanges'] extends Map<string, (infer R)[]> ? R : never;
+
+/** 결정된 행을 감사 원천으로(검토 중이면 undefined). Drizzle 저장소의 decidedOf와 같은 뜻이다 */
+const decidedOf = (c: MemorySellerChange): DecidedSellerChange | undefined =>
+  c.status === 'IN_REVIEW' || c.decidedAt === null
+    ? undefined
+    : { requestId: c.id, promoterId: c.promoterId, status: c.status, changes: c.changes, decidedAt: c.decidedAt, decidedBy: c.decidedBy ?? '', decisionReason: c.decisionReason ?? '' };
+
+/** 아직 보내지 못한 결정(보낸 시각·영구 실패 시각이 빔) */
+const unsent = (c: MemorySellerChange): boolean => (c.auditSentAt ?? null) === null && (c.auditFailedAt ?? null) === null;
 
 export class MemoryPromoterStore implements PromoterStore {
   readonly #idempotency = new Map<string, { hash: Buffer; resultRef: string }>();
@@ -237,6 +260,53 @@ export class MemoryPromoterStore implements PromoterStore {
       before,
       seller: result.seller,
     };
+  }
+
+  #allSellerChanges(): MemorySellerChange[] {
+    return [...this.repo.sellerChanges.values()].flat();
+  }
+
+  #sellerChange(requestId: string): MemorySellerChange | undefined {
+    return this.#allSellerChanges().find((c) => c.id === requestId);
+  }
+
+  async listUnsentSellerChangeAudits(limit: number): Promise<DecidedSellerChange[]> {
+    return this.#allSellerChanges()
+      .filter(unsent)
+      .flatMap((c) => {
+        const d = decidedOf(c);
+        return d ? [d] : [];
+      })
+      .sort((a, b) => a.decidedAt.getTime() - b.decidedAt.getTime() || (a.requestId < b.requestId ? -1 : a.requestId > b.requestId ? 1 : 0))
+      .slice(0, limit);
+  }
+
+  async findSellerChangeAudit(requestId: string): Promise<SellerChangeAuditState | undefined> {
+    const c = this.#sellerChange(requestId);
+    const change = c ? decidedOf(c) : undefined;
+    if (!c || !change) return undefined;
+    return { change, sent: (c.auditSentAt ?? null) !== null, failed: (c.auditFailedAt ?? null) !== null };
+  }
+
+  async markSellerChangeAuditSent(requestId: string, at: Date): Promise<void> {
+    const c = this.#sellerChange(requestId);
+    if (c && (c.auditSentAt ?? null) === null) c.auditSentAt = at;
+  }
+
+  async recordSellerChangeAuditRefusal(requestId: string, at: Date): Promise<{ refusedCount: number; failed: boolean }> {
+    const c = this.#sellerChange(requestId);
+    if (!c) return { refusedCount: 0, failed: false };
+    if (!unsent(c)) return { refusedCount: c.auditRefusedCount ?? 0, failed: (c.auditFailedAt ?? null) !== null };
+    const next = nextSellerChangeAuditRefusal(c.auditRefusedCount ?? 0);
+    c.auditRefusedCount = next.refusedCount;
+    if (next.failed) c.auditFailedAt = at;
+    return next;
+  }
+
+  async sellerChangeAuditBacklog(): Promise<SellerChangeAuditBacklog> {
+    const all = this.#allSellerChanges();
+    const oldest = (await this.listUnsentSellerChangeAudits(1))[0];
+    return { failed: all.filter((c) => (c.auditFailedAt ?? null) !== null).length, oldestUnsentDecidedAt: oldest ? oldest.decidedAt : null };
   }
 
   async summary(promoterId: string): Promise<PromoterSummary | undefined> {

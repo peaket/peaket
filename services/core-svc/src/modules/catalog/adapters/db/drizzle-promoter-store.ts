@@ -17,8 +17,20 @@ import {
   type PromoterSummary,
 } from '../../domain/promoter-contract.js';
 import { planSellerChangeDecision } from '../../domain/seller-profile.js';
+import { nextSellerChangeAuditRefusal, type DecidedSellerChange } from '../../domain/seller-change-audit.js';
 import type { SellerRow } from '../../domain/event-detail.js';
-import type { OpsPromoterActor, PromoterCreateInput, PromoterStore, PromoterTermsQuery, ReservedContractChange, ReserveChangeResult, SellerChangeDecisionOutcome, SellerChangeDecisionWrite } from '../../domain/promoter-ports.js';
+import type {
+  OpsPromoterActor,
+  PromoterCreateInput,
+  PromoterStore,
+  PromoterTermsQuery,
+  ReservedContractChange,
+  ReserveChangeResult,
+  SellerChangeAuditBacklog,
+  SellerChangeAuditState,
+  SellerChangeDecisionOutcome,
+  SellerChangeDecisionWrite,
+} from '../../domain/promoter-ports.js';
 import { CONTRACT_CHANGE_IDEMPOTENCY_SCOPE } from '../../domain/promoter-ports.js';
 import { promoter, promoterContract, promoterContractState, sellerProfileChange } from './schema.js';
 
@@ -103,6 +115,31 @@ const pendingSellerChangeOf = (r: { id: string; changes: unknown; status: string
   status: r.status,
   requestedAt: toDate(r.requested_at),
   decidedAt: r.decided_at === null ? null : toDate(r.decided_at),
+});
+
+/** 감사 원천으로 읽는 seller_profile_change 칸(결정된 행) */
+interface DecidedRow {
+  id: string;
+  promoter_id: string;
+  status: string;
+  changes: unknown;
+  decided_at: Date | string;
+  decided_by: string | null;
+  decision_reason: string | null;
+}
+
+/**
+ * 결정된 행을 감사 원천으로. 결정자·사유는 결정 경로(0068)가 늘 함께 쓴다. 비어 있는 행은 빈 값으로 보내
+ * ops가 거절하게 둔다(3번이면 영구 실패 경보로 사람이 본다, 감사에서 조용히 빠지지 않게)
+ */
+const decidedOf = (r: DecidedRow): DecidedSellerChange => ({
+  requestId: r.id,
+  promoterId: r.promoter_id,
+  status: r.status === 'REJECTED' ? 'REJECTED' : 'APPLIED',
+  changes: r.changes,
+  decidedAt: toDate(r.decided_at),
+  decidedBy: r.decided_by ?? '',
+  decisionReason: r.decision_reason ?? '',
 });
 
 export class DrizzlePromoterStore implements PromoterStore {
@@ -383,6 +420,65 @@ export class DrizzlePromoterStore implements PromoterStore {
         seller: result.seller,
       };
     });
+  }
+
+  async listUnsentSellerChangeAudits(limit: number): Promise<DecidedSellerChange[]> {
+    // 조건이 부분 인덱스 seller_profile_change_audit_unsent_idx(decided_at)와 같다(0080). 같은 시각은 요청 ID로 가른다
+    const r = await this.db.db.execute(sql`
+      select id, promoter_id, status, changes, decided_at, decided_by, decision_reason
+      from seller_profile_change
+      where decided_at is not null and audit_sent_at is null and audit_failed_at is null
+      order by decided_at, id
+      limit ${limit}`);
+    return (r.rows as unknown as DecidedRow[]).map(decidedOf);
+  }
+
+  async findSellerChangeAudit(requestId: string): Promise<SellerChangeAuditState | undefined> {
+    if (!UUID.test(requestId)) return undefined;
+    const r = await this.db.db.execute(sql`
+      select id, promoter_id, status, changes, decided_at, decided_by, decision_reason, audit_sent_at, audit_failed_at
+      from seller_profile_change
+      where id = ${requestId}::uuid and decided_at is not null`);
+    const row = (r.rows as unknown as (DecidedRow & { audit_sent_at: Date | string | null; audit_failed_at: Date | string | null })[])[0];
+    return row ? { change: decidedOf(row), sent: row.audit_sent_at !== null, failed: row.audit_failed_at !== null } : undefined;
+  }
+
+  async markSellerChangeAuditSent(requestId: string, at: Date): Promise<void> {
+    if (!UUID.test(requestId)) return;
+    // 처음 값만 남긴다: 겹친 두 갱신의 뒤쪽은 앞쪽 커밋을 기다렸다가 조건을 다시 보고 아무것도 바꾸지 않는다(data.md §5)
+    await this.db.db.execute(sql`
+      update seller_profile_change set audit_sent_at = ${at}::timestamptz
+      where id = ${requestId}::uuid and audit_sent_at is null`);
+  }
+
+  async recordSellerChangeAuditRefusal(requestId: string, at: Date): Promise<{ refusedCount: number; failed: boolean }> {
+    if (!UUID.test(requestId)) return { refusedCount: 0, failed: false };
+    return this.db.transaction(async (tx) => {
+      const r = await tx.execute(sql`
+        select audit_refused_count, audit_sent_at, audit_failed_at from seller_profile_change
+        where id = ${requestId}::uuid for update`);
+      const row = (r.rows as { audit_refused_count: number | string; audit_sent_at: Date | string | null; audit_failed_at: Date | string | null }[])[0];
+      if (!row) return { refusedCount: 0, failed: false };
+      const count = Number(row.audit_refused_count);
+      // 그 사이 다른 쪽이 보냈거나 이미 영구 실패면 세지 않는다
+      if (row.audit_sent_at !== null || row.audit_failed_at !== null) return { refusedCount: count, failed: row.audit_failed_at !== null };
+      const next = nextSellerChangeAuditRefusal(count);
+      await tx.execute(sql`
+        update seller_profile_change
+        set audit_refused_count = ${next.refusedCount}, audit_failed_at = ${next.failed ? at : null}::timestamptz
+        where id = ${requestId}::uuid`);
+      return next;
+    });
+  }
+
+  async sellerChangeAuditBacklog(): Promise<SellerChangeAuditBacklog> {
+    // 미전송 가장 오래된 결정은 부분 인덱스로, 영구 실패 수는 작은 표(판매자 정보 변경 요청)를 센다
+    const r = await this.db.db.execute(sql`
+      select
+        (select count(*) from seller_profile_change where audit_failed_at is not null) as failed,
+        (select min(decided_at) from seller_profile_change where decided_at is not null and audit_sent_at is null and audit_failed_at is null) as oldest`);
+    const row = (r.rows as { failed: number | string; oldest: Date | string | null }[])[0];
+    return { failed: Number(row?.failed ?? 0), oldestUnsentDecidedAt: row?.oldest ? toDate(row.oldest) : null };
   }
 
   async summary(promoterId: string): Promise<PromoterSummary | undefined> {
