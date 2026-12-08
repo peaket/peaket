@@ -31,7 +31,7 @@ export const GENERATED_BY_LABEL = 'peaket.io/generated-by';
 export const GENERATED_BY = 'mesh-policies';
 export const WORKLOAD_LABEL = 'peaket.io/workload';
 /** 포트 종류와 원천에 적는 차례 */
-export const PORT_KINDS = ['rest', 'grpc', 'control', 'metrics'];
+export const PORT_KINDS = ['rest', 'grpc', 'control', 'webhook', 'metrics'];
 /** 웨이포인트가 듣는 HBONE 포트(Istio 앰비언트) */
 export const WAYPOINT_PORT = 15008;
 /** 제어 gRPC 계약(제어 포트가 받는다. 업무 gRPC 웨이포인트에는 두지 않는다, ADR-0102) */

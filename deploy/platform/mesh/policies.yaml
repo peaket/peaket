@@ -608,6 +608,14 @@ spec:
     - from:
         - source:
             principals:
+              - cluster.local/ns/observability/sa/alertmanager
+      to:
+        - operation:
+            ports:
+              - "8081"
+    - from:
+        - source:
+            principals:
               - cluster.local/ns/observability/sa/prometheus
       to:
         - operation:

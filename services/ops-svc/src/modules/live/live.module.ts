@@ -5,7 +5,7 @@
 // 경보 목록 REST를 더한다. app.module.ts를 고치지 않으려는 것이다(계획 '감독에게' 3 (가)).
 import { type DynamicModule, Module, type Provider } from '@nestjs/common';
 import { CLOCK, type Clock, createHotRedis, DATABASE, type Database, INTERNAL_TOKEN_REQUIRED, PLATFORM_LOGGER, type PlatformLogger } from '@peaket/platform';
-import { DrizzleOpsAlertStore, MemoryOpsAlertStore, type OpsAlertList, type OpsAlertStore } from '../alerts/index.js';
+import { DrizzleAlertRecordStore, DrizzleOpsAlertStore, MemoryAlertRecordStore, MemoryOpsAlertStore, type AlertRecordList, type OpsAlertList, type OpsAlertStore } from '../alerts/index.js';
 import { MemoryAuditChain } from '../audit/index.js';
 import {
   DrizzleJudgementStore,
@@ -46,7 +46,7 @@ import type { TerminatedSessionsView } from './inbound/sse-connection.js';
 import { ControlWatchJob } from './jobs/control-watch.job.js';
 import { PushRetentionJob } from './jobs/push-retention.js';
 import { judgeAccountRefOf, liveWiringOf, widgetSourcesFromEnv, type LiveWiring } from './live-wiring.js';
-import { CONTROL_READER, LIVE_ALERT_STORE, LIVE_RETENTION_ENABLED, LIVE_WIRING, PRESENCE_STORE, PUSH_EVENT_SOURCE, TERMINATED_SESSIONS, WIDGET_SOURCES } from './tokens.js';
+import { ALERT_RECORD_LIST, CONTROL_READER, LIVE_ALERT_STORE, LIVE_RETENTION_ENABLED, LIVE_WIRING, PRESENCE_STORE, PUSH_EVENT_SOURCE, TERMINATED_SESSIONS, WIDGET_SOURCES } from './tokens.js';
 
 /** platform 인증 상태의 전역 주입 이름(platform AUTH_STATE와 같은 Symbol.for 값) */
 const PLATFORM_AUTH_STATE = Symbol.for('peaket.platform.authState');
@@ -64,6 +64,8 @@ export interface LiveModuleExtras {
   readonly retention?: boolean;
   /** 경보 기록 표(F-03-3 입력 없음 경보·경보 목록). 없으면 DB 조립은 DrizzleOpsAlertStore, 메모리 조립은 새 MemoryOpsAlertStore */
   readonly alerts?: OpsAlertStore & OpsAlertList;
+  /** Alertmanager 경보 기록 표의 목록 읽기(F-01-11-s5). 없으면 DB 조립은 DrizzleAlertRecordStore, 메모리 조립은 새 MemoryAlertRecordStore */
+  readonly alertRecords?: AlertRecordList;
   /** 자동 제어 상태 읽기. null이면 끈다. 없으면 환경 값의 대기열 Redis로 만든다 */
   readonly controlReader?: ControlReader | null;
   readonly controlOptions?: Pick<ControlWatchOptions, 'tickMs'>;
@@ -146,6 +148,11 @@ export class LiveModule {
       {
         provide: LIVE_ALERT_STORE,
         useFactory: (db: Database | undefined): OpsAlertStore & OpsAlertList => extras.alerts ?? (db ? new DrizzleOpsAlertStore(db) : new MemoryOpsAlertStore()),
+        inject: [optionalDb],
+      },
+      {
+        provide: ALERT_RECORD_LIST,
+        useFactory: (db: Database | undefined): AlertRecordList => extras.alertRecords ?? (db ? new DrizzleAlertRecordStore(db) : new MemoryAlertRecordStore()),
         inject: [optionalDb],
       },
       {

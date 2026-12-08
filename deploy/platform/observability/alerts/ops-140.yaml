@@ -167,3 +167,18 @@ spec:
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-31.md
             dashboard_url: /d/peaket-onsale
             description: '6시간 추세로 본 사용 중 DB 연결 수가 24시간 안에 서비스 연결 풀 상한에 닿는다. 돌려주지 않은 연결(트랜잭션 밖 connect)을 의심하고 재시작 전에 진단 증거를 남긴다(RB-31).'
+    # '런북 없음' 위생 경보(F-01-11-s5). ops-svc가 런북·대시보드가 비었거나 허용 밖인 경보를 새로 기록할 때마다 카운터가 오른다(행마다 한 번).
+    # 1일 창의 증가가 0보다 크면 바로 울리고(티켓 중계가 해제 때 티켓을 닫는다), 라벨에는 어떤 경보인지 싣지 못하므로(§8 허용 라벨) 대시보드·콘솔 목록에서 찾는다
+    - name: ops-140-hygiene
+      interval: 30s
+      rules:
+        - alert: ops_alert_runbook_missing
+          expr: sum(increase(ops_alert_runbook_missing_total[1d])) > 0
+          for: 0m
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: 런북이나 대시보드가 없거나 허용 밖인 경보가 지난 하루에 기록됐다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/observability.md
+            dashboard_url: /d/peaket-observability-pipeline

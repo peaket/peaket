@@ -66,6 +66,10 @@ callers:
   prometheus:
     principal: cluster.local/ns/observability/sa/prometheus
     meshless: { namespace: observability, podLabels: { app.kubernetes.io/name: prometheus } }
+  # Alertmanager: ops-svc 경보 웹훅 포트(8081)만 부른다(ADR-0447 결정 2, F-01-11-s5)
+  alertmanager:
+    principal: cluster.local/ns/observability/sa/alertmanager
+    meshless: { namespace: observability, podLabels: { app.kubernetes.io/name: alertmanager } }
   purchase-svc:
     principal: cluster.local/ns/purchase/sa/purchase-svc
     meshless: { namespace: purchase, podLabels: { app.kubernetes.io/name: purchase-svc, app.kubernetes.io/component: service } }
@@ -178,6 +182,8 @@ workloads:
       # payment-svc는 지급 묶음 승인 ID를 ops-svc 지급 승인 기록과 대조한다(GET /internal/v1/payout-approvals/{approvalId}, BAT-625, ADR-0345)
       # core-svc는 관제 판매 승인 목록·상세의 판매 중지·재개 승인 대기 표시를 위해 회차 ID를 묶어 묻는다(POST /internal/v1/sale-suspensions/pending, F-07-4, ADR-0123)
       rest: { port: 8080, callers: [core-svc, payment-svc, purchase-svc, ticket-svc] }
+      # 콘솔 경보 기록(Alertmanager → ops-svc 웹훅, 8081). 주체는 alertmanager 하나이고 REST 8080에는 넣지 않는다(ADR-0447 결정 1·2, F-01-11-s5)
+      webhook: { port: 8081, callers: [alertmanager] }
       metrics: { port: 9464, callers: [prometheus] }
 
   # 파트너 앱 서버(라우트 gw-partner → web/partner:3001). 지표 포트를 열지 않는다(구현 메모 5)

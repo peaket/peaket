@@ -28,7 +28,7 @@ import { kafkaConsumersFromEnv, type OpsConsumers, startOpsConsumers } from './c
 import { AuditSignals, DrizzleAdminDataAccessStore, DrizzleAuditChain, auditEnvName } from './modules/audit/index.js';
 import { CORE_APPLY_RETRY_MS, EventCancellations, PromEventCancellationSignals } from './modules/event-cancellations/index.js';
 import { AwsWafIpSets, ControlFanout, ControlPreviewDryRunSource, DrizzleApplyChecks, DrizzleControlDeliveries, GrpcPgAssignmentCheck, GrpcPgSwitchResolver, HttpCoreSaleStart, HttpOnsaleScheduleSource, MemoryCdnEdgeSettings, MemoryEntryMode, MemoryWafBlocks, PromCommandSignals, settingsProbeFromEnv, wafIpSetsConfigFromEnv, type HandleCommandEvent } from './modules/commands/index.js';
-import { DrizzleOpsAlertStore } from './modules/alerts/index.js';
+import { ALERT_SYNC_INTERVAL_MS, DrizzleAlertRecordStore, DrizzleOpsAlertStore, PromAlertSignals, ReceiveAlertmanagerWebhook, alertmanagerFromEnv, startAlertWebhookListener } from './modules/alerts/index.js';
 import { NotificationTemplates, PromNotificationTemplateSignals } from './modules/notice-templates/index.js';
 import { NotificationTemplateReconcileJob } from './jobs/notification-template-reconcile.js';
 import { GrpcPurchasePriorityGrants, HttpPurchasePriorityGrants, HttpQueuePriorityGrantCopies } from './modules/priority/index.js';
@@ -437,6 +437,23 @@ const service = await createService({
     ...(purchaseUrl ? { ticketReissue: new HttpTicketIssueRequeue(createExternalHttpClient({ provider: 'purchase-svc', baseUrl: purchaseUrl, timeoutCapMs: 3_000 }), internalToken) } : {}),
   }),
 });
+// Alertmanager 경보 받는 길(F-01-11-s5, ADR-0447): 전용 웹훅 포트와 경보 기록 표·목록 동기화.
+// 지표 두 개는 서비스를 만든 뒤 레지스트리에 붙이고 같은 어댑터의 포트를 조립에 넘긴다(시작 때 0 시계열).
+const alertSignals = new PromAlertSignals();
+alertSignals.register(service.metrics.registry);
+const alertRecords = new DrizzleAlertRecordStore(database);
+const alertmanager = alertmanagerFromEnv(process.env, { store: alertRecords, runbookMissing: alertSignals.runbookMissing, syncFailures: alertSignals.syncFailures, now: () => Date.now() });
+for (const warning of alertmanager.warnings) service.logger.warn({ event: 'alertmanager-wiring' }, warning);
+const alertWebhook = alertmanager.webhook
+  ? await startAlertWebhookListener({
+      port: alertmanager.webhook.port,
+      token: alertmanager.webhook.token,
+      tokenRequired: alertmanager.webhook.tokenRequired,
+      receive: new ReceiveAlertmanagerWebhook({ store: alertRecords, links: alertmanager.links, runbookMissing: alertSignals.runbookMissing, now: () => Date.now() }),
+      logger: service.logger,
+    })
+  : undefined;
+alertmanager.sync?.start(ALERT_SYNC_INTERVAL_MS);
 const researchSweep = research
   ? startResearchExportSweep({
       buildDue: (nowMs) => service.app.get(ResearchExports).buildDue(nowMs),
@@ -629,6 +646,8 @@ process.once('SIGTERM', () => {
   approvalTick.stop();
   accessReviewSweep?.stop();
   dataRequestExtractRetry?.stop();
+  alertmanager.sync?.stop();
+  void alertWebhook?.close();
   void (async () => {
     try {
       await consumers?.stop();

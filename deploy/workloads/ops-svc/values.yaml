@@ -32,6 +32,10 @@ service:
       effect: NoSchedule
   replicas: 2
   port: 8080
+  # Alertmanager 경보 웹훅 전용 포트(8081, ADR-0447 결정 1). REST 8080과 따로 연다
+  extraPorts:
+    - name: alert-webhook
+      port: 8081
   command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/main.js"]
   env:
     # 관제 역할(operator·commander·viewer)은 요청마다 identity AdminAuthzService.GetAdminAuthz로 본다(ADR-0172).
@@ -63,6 +67,12 @@ service:
     #   PEAKET_COMPLIANCE_BUCKET·PEAKET_COMPLIANCE_KMS_KEY_ID: 제출 파일·법정 원본 버킷과 KMS 키(정본 docs/infra.md에 아직 없다, 값은 비움)
     #   PEAKET_COMPLIANCE_S3_ENDPOINT: 흉내 S3 주소(local·ci만)
     # 내부 HTTP 공유 토큰 PEAKET_INTERNAL_TOKEN은 Secret에서 넣는다(비우면 로컬·CI처럼 검사를 끈다)
+    # Alertmanager 경보 받는 길(F-01-11-s5, ADR-0447): 전용 웹훅 포트 8081과 경보 목록 동기화(30초)·링크 허용 목록.
+    # PEAKET_ALERT_WEBHOOK_TOKEN은 Secret(ops-svc-secrets)에서 온다(env에 값을 두지 않는다).
+    PEAKET_ALERT_WEBHOOK_PORT: "8081"
+    PEAKET_ALERTMANAGER_URL: http://alertmanager.observability.svc.cluster.local:9093
+    PEAKET_OPS_ALERT_LINK_HOSTS: github.com,grafana.peaket.example
+    PEAKET_OPS_GRAFANA_URL: https://grafana.peaket.example
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }
