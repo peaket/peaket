@@ -1018,6 +1018,7 @@
 | R-969 | SCR-045 배송 표가 768에서 대기열 배지로 넓어져 overflow:hidden 상자 밖 '동작' 칸(다시 열기·다시 보내기)이 잘리고 밀 수도 없었다 | apps/console-host/src/pages/cs-inbox/ui/NotificationDeliveriesPanel.tsx, tools/web-checks/reflow/reflow.spec.mjs | 표 상자를 가로 스크롤 상자(table-scroll)로 두어 768에서 넘친 칸을 밀어 닿을 수 있다 | 통과 |
 | R-970 | ops gRPC 어댑터의 미룸 칸 읽기 함수가 온세일 규칙 패키지 공개 이름(onsaleDeferralOf)과 같아 G-4-T4 가드가 develop CI tools-check를 막았다 | services/ops-svc/src/adapters/grpc-event-refunds.ts | 판정이 아닌 응답 읽기 함수라 이름을 deferralFieldsFromReply로 바꿔 판정 함수 정의가 패키지 한 곳에만 남는다 | 통과 |
 | R-971 | DAST 미끼가 능동 점검용 노출 경로만 내놓아 수동 규칙만 도는 ZAP 기준선에서 High가 나오지 않아, 야간 DAST가 늘 대상 점검 전에 멈췄다 | tools/ci/scan-tools.mjs, docs/adr/0323-dast-baseline-zap-pinned-nightly-kind.md | 미끼에 수동 규칙 10062·10097이 High로 잡는 값을 실행 중 조립해 싣고, 실패 글에 규칙 목록과 표준 오류 끝을 싣는다(BOT-161 ⑦⑧) | 통과 |
+| R-972 | F-04-21의 결정 기록 CRUD·ETag, 리포트 실제 원천·저장소·주기 생성, 재평가 상한 경보, 세 서비스 끝에서 끝까지 통합이 없었다 | services/ops-svc/src/modules/decisions/, services/ops-svc/src/modules/reports/, services/ops-svc/migrations/0062_decision_record.sql, deploy/platform/observability/alerts/reassess.yaml, docs/api/openapi.yaml, docs/review/plans/F-04-21-close.md, docs/BUILD_ORDER.md(F-04-21 행·OPS-250), docs/release/v1-scope.md(F-04-21 상태), docs/PROGRESS.md | B등급 시험 먼저: 시험 리뷰 FR-1~6·시험 이의 TO-1 반영 뒤 구현, 다시 쌓은 트리에서 ops 통합 423/423·단위·promtool·gen:check·roles-check 통과, T4 몫과 O-1은 행 비고로 남김 | 통과 |
 
 ## 4. 숫자 일치표
 
