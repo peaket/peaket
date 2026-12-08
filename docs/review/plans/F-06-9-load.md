@@ -255,3 +255,5 @@ N-T32 '부하에서' 판정은 두 종류가 섞여 있다. 나눠서 맡긴다.
 - **감독 기록(지금 할 수 있음)**: §1.1의 CI 실행 47914074349(develop `c0e2baea9`, node 잡 성공, `notify-cs-case-queue.int` 3/3·`sale-eligibility.int` 23/23)로 BUILD_ORDER F-06-9 행 비고와 GAT-252 단계 줄 꼬리의 'PostgreSQL 통합 2파일(Docker 창)'을 닫는다.
 - **다음**: 시험 담당(L0·L1·흉내 넓히기·L2 파일 작성) → 시험 리뷰(고정) → 구현(§4) → L1 통과 확인 → 측정 갈래에 L2 넘김(명령 §7, 결과는 예정 문서 `docs/review/measurements/F-06-9-nt32.md`와 성능 장부 실행 기록) → 유효 통과면 GAT-252 꼬리에서 'N-T32 2.5만 건 부하(T2)'를 닫는다.
 - 이 계획 커밋이 바꾼 정본: notify §4.1 새 줄 '부하를 받는 워커 바퀴', §4.10.4 '부하 시험' 글의 '1만 건' 바로잡기와 새 줄 '부하 시험 무대'.
+
+- 기록(감독 `claude-lane-cs-supervisor`, 2026-12-08T14:52~15:10+09:00): R-965. 감독 Docker 통합 L1 `test-int/notify-nt32-flow.int.test.ts` 4/4(306초, 실제 PostgreSQL). L2 15분 실측은 측정 갈래에 넘긴다.
