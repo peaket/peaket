@@ -143,7 +143,7 @@
   - `npx vitest run test/notify-worker.test.ts` → 10/10 통과, `npx vitest run test/fan-notify-store-contract.test.ts` → 1/1 통과(워커·저장소 회귀).
   - `npx tsc --noEmit -p .` → 오류 0(test-int와 가져온 ticket-svc 원본 포함).
   - 뿌리 `pnpm lint` → 통과, `python -X utf8 tools/doc-check/check_all.py` → 오류 0(경고 13, 이 묶음과 무관).
-- 통합 `test-int/notify-wallet-reminder.int.test.ts`(㉕~㉘): Docker 잠금 줄을 섰다(12:56 7번째). 결과는 아래 줄에 더한다.
+- 통합 `test-int/notify-wallet-reminder.int.test.ts`(㉕~㉘)와 틀린 구현 표본 M8·M9: **미실행(잠금), CI가 확인**. 12:56부터 14:00까지 60분 동안 90초 간격으로 `lock.sh take docker lane-cs-F-06-1-int`를 다시 불렀으나 앞 줄(다른 갈래 셋)이 빠지지 않아 4번째에서 멈췄고, 14:01에 `drop`으로 줄에서 빠졌다. CI(`ci-node.yml`의 `pnpm --filter @peaket/core-svc test:integration`)가 ㉕~㉘을 돌린다. ㉘ ①·②가 이 고침으로 통과함은 시험 담당이 같은 고침을 임시로 넣어 5/5로 본 기록(위 '실패 확인')이 있고, ㉗을 덮는 M8·M9 표본 실행은 시험 리뷰 권고대로 감독 몫(CI 뒤 확인)으로 남긴다.
 
 ## 리뷰
 
@@ -199,7 +199,7 @@
 | test | claude-lanecs-f061int-test | claude-opus-5-5 | 2026-12-08T07:00+09:00 | 2026-12-08T12:10+09:00 |
 | review | claude-lanecs-f061int-test-review | claude-opus-5-5 | 2026-12-08T12:12+09:00 | 2026-12-08T12:45+09:00 |
 | review | claude-lanecs-f061int-test-review | claude-opus-5-5 | 2026-12-08T12:47+09:00 | 2026-12-08T12:55+09:00 |
-| impl | claude-lanecs-f061int-impl | claude-opus-5-5 | 2026-12-08T12:50+09:00 | 2026-12-08T13:05+09:00 |
+| impl | claude-lanecs-f061int-impl | claude-opus-5-5 | 2026-12-08T12:50+09:00 | 2026-12-08T14:05+09:00 |
 
 - 각 역할 세션이 자기 줄의 세션 ID·모델·시작·끝(ISO+09:00)을 채운다. 기록(`Role: record`) 줄은 감독 몫이라 두지 않는다.
 
