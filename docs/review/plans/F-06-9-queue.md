@@ -1,0 +1,166 @@
+# 묶음 계획: F-06-9-queue (F-06-9 — CS 건 열기 대기열의 보이기·다시 열기·지표)
+
+- **무엇**: GAT-252-cs(R-930)가 만든 `notification_cs_case_job`(0078)의 남은 운영 빈칸 둘을 닫는다. Q3 — 8번 실패·4xx로 `DEAD`가 된 행은 지금 `level:error` 로그 한 줄뿐이라 CS 담당자가 볼 수 없고 다시 넣을 길도 없다. Q4 — 대기열이 밀리거나 `DEAD`가 생겨도 지표·경보가 없다. 검토 기록이고 규범이 아니다. 정본과 다르면 정본이 이긴다.
+- **등급·차례**: B(기능 행 F-06-9). `Batch-Grade`를 달지 않고 구현 리뷰 없이 **시험 리뷰만** 둔다. 차례는 계획 → 시험 → 시험 리뷰(새 세션, 고정) → 구현(계약 gen 포함) → 브라우저 확인 → 기록이다.
+- **정본**: [notify.md](../../features/notify.md) §4.10.1 '대상과 조건'·'API'·'CS 건 열기 대기열'과 새 줄 'CS 건 열기 대기열의 보이기·다시 열기'(이 계획 커밋), §10 'CS 건 열기', §11 새 줄 'CS 건 열기가 밀리지 않는다'(이 계획 커밋), [d5](../../design/d5-screen-blueprint.md) §7.6 '알림 미도달 건'(이 계획 커밋에서 한 문장 더함), [observability.md](../../observability.md) §5 '알림 발송 신호'(이 계획 커밋에서 한 문장 더함)·'경보 규칙 검사', [data.md](../../data.md) `notification_cs_case_job` 보존 칸(이 계획 커밋), [ASVS notify](../../security/asvs/notify.md) 구현 상태(이 계획 커밋에서 계획 줄 더함), [ADR-0389](../../adr/0389-notification-operations-cs-resend-sender-kakao-observability-cost.md), [ADR-0078](../../adr/0078-aiops-review-demand-forecast-action-exits-correlation.md)(DEAD 1건 SEV3), [ADR-0109](../../adr/0109-delivery-jobs-in-postgres-drop-bullmq-cache-redis-key-classes-noeviction.md). 앞 묶음: [GAT-252-cs](GAT-252-cs.md) 열린 질문 Q3·Q4.
+- **하지 않는 것**: GAT-252-cs Q1(제공자 웹훅 반송·스팸 신고 경로를 같은 표로 옮기기), Q2(수동 다시 보내기의 영속 멱등 키), 실제 SES·Solapi(T4), N-T32 부하(`docs/review/plans/F-06-9-load.md`), 새 마이그레이션, 대기열 행을 따로 보여 주는 새 화면.
+
+## 1. 지금 상태와 빈칸
+
+### 1.1 DEAD 배송은 이미 보이고, 안 보이는 것은 'CS 건이 없다'는 사실이다
+
+- SCR-045의 알림 미도달 패널(`apps/console-host/src/pages/cs-inbox/ui/NotificationDeliveriesPanel.tsx`)은 `GET /v1/ops/notification-deliveries`로 `FAILED`·`DEAD`·`EXPIRED` 배송을 core 원장에서 바로 읽는다. 그래서 `DEAD`인 **배송**은 CS 건이 있든 없든 목록에 보인다.
+- 보이지 않는 것은 그 배송의 `NOTIFICATION_UNDELIVERED` **CS 건을 여는 일이 끝내 실패했다**는 것이다. 건이 없으면 영업일 기한·배정·기한 경보(ADR-0364)가 걸리지 않아 1영업일 기한이 조용히 지나간다.
+- 대기열 행이 `DEAD`가 되는 길은 둘이다: ops 내부 입구가 8번(약 20시간 36분) 연속 503·시간 초과, 또는 4xx·`accepted:false`(입구 검증 결함). 둘 다 원인을 고친 뒤 **같은 행을 다시 넣으면** 같은 `event_key`라 ops가 건을 하나만 만든다(GAT-252-cs §5.3).
+
+### 1.2 지표가 비어 있는 곳
+
+- 워커는 `DEAD`를 `notify-cs-case-dead` 오류 로그로만 남긴다(`fan-notification-worker.ts`). 지표가 없어 SEV3가 울리지 않는다.
+- '보낼 때가 된 행 수'(due backlog)만으로는 ops 장애를 못 본다. 재시도 중인 행은 `next_attempt_at`이 미래라 due가 아니기 때문이다. ops가 반나절 죽어 있어도 due 백로그는 0에 가깝다. 그래서 **가장 오래된 처리 중 행의 나이**를 본다. GAT-252-cs Q4가 적은 이름 `notify_cs_case_job_due_backlog`는 이 까닭으로 쓰지 않는다(§2.3).
+
+## 2. 정한 것(정본에 적음, 추천 적용 2026-12-08)
+
+### 2.1 보이기
+
+- core 내부 목록 `GET /internal/v1/notify/deliveries`의 한 줄에 그 배송의 CS 건 열기 상태를 더하고, ops가 그대로 `OpsNotificationDelivery.csCaseQueue`로 옮긴다. 값은 `PENDING`·`RETRYING`·`DONE`·`DEAD`이고 행이 없으면 `null`이다.
+- 다시 보낸 배송(`resend_of`가 있는 것)은 원래 배송의 행을 본다. 대기열 `event_key`가 원래 배송 ID로 만들어지기 때문이다(GAT-252-cs ⑫).
+- core는 한 쪽(최대 100줄)의 배송 ID를 모아 `notification_cs_case_job_delivery_idx`로 **한 번에** 읽는다(N+1 없음).
+- 제공자 웹훅(반송·스팸 신고)이 연 건은 이 표를 쓰지 않으므로 `null`이다(Q1 범위 밖). 화면은 `null`에 아무 표시도 하지 않는다.
+
+### 2.2 다시 열기
+
+| 층 | 경로 | 권한·머리 | 응답 |
+| --- | --- | --- | --- |
+| 공개(관제) | `POST /v1/ops/notification-deliveries/{deliveryId}/cs-case-retries`(본문 없음) | `cs_agent`·`cs_lead`. `X-Requested-With` 필수. 재인증·`Idempotency-Key` 없음(같은 요청을 다시 보내도 결과가 같다) | 202 `{status: "PENDING"}`; 403 그 밖 역할; 404 배송 ID 형식·없는 행; 409 `notification-cs-case-already-open`(이미 `DONE`); 503 `notify-sender-unavailable`(core에 닿지 못함) |
+| 내부(core) | `POST /internal/v1/notify/cs-case-jobs/{deliveryId}/requeue` | 내부 토큰, 호출자 ops-svc만(기존 `InternalTokenGuard`) | 202 `{status:"PENDING"}`(되돌림·이미 처리 중), 404, 409 |
+
+- core는 `DEAD` 행만 한 문장으로 되돌린다: `status='PENDING'`, `attempts=0`, `next_attempt_at=now`, `lease_until`·`last_error`·`completed_at` 비움, `updated_at=now`, 조건 `where status='DEAD'`. 이미 `PENDING`·`RETRYING`이면 바꾸지 않고 202(두 번 눌러도 같다). `DONE`이면 409. 행이 없거나 30일 정리로 지워졌으면 404.
+- 다음 바퀴에 워커가 같은 `event_key`로 ops 입구를 다시 부른다. 그 사이 ops에 이미 건이 생겼어도(응답 유실) ops `cs_case_request` 기본 키가 같은 `caseId`를 준다.
+- ops는 권한·감사를 맡는다. 감사 체인에 `NOTIFICATION_CS_CASE_REQUEUED` 한 줄(행위자·역할·배송 ID·결과 `REQUEUED`·`ALREADY_PENDING`·`ALREADY_OPEN`·`NOT_FOUND`·`UNAVAILABLE`)을 남긴다. 받는 사람 원문은 없다.
+- 다시 넣은 횟수 상한은 두지 않는다. 사람이 누르고 감사가 남으며, 4xx 원인을 고치지 않고 누르면 다시 `DEAD`가 될 뿐이다.
+- `core_notify`는 이미 이 표의 상태·시도·임대·완료 칸 UPDATE 권한이 있다(0078). 새 마이그레이션은 없다.
+
+### 2.3 지표·경보
+
+| 지표 | 종류 | 라벨 | 뜻 |
+| --- | --- | --- | --- |
+| `notify_cs_case_job_open` | 게이지 | 없음 | `PENDING`·`RETRYING` 행 수 |
+| `notify_cs_case_job_oldest_open_seconds` | 게이지 | 없음 | 그 가운데 가장 오래된 행의 나이(만든 때부터). 처리 중 행이 없으면 시계열을 지운다 |
+| `notify_cs_case_job_dead_total` | 계수 | `reason`(`max_attempts`·`rejected`) | 워커가 행을 `DEAD`로 바꾼 수 |
+
+- 두 게이지는 core notify가 30초마다 표를 한 번 읽어 낸다(지금 제공자 지표 폴러와 같은 주기). 읽기가 실패하면 시계열을 지우고 0을 만들지 않는다(notify §4.10.3 제공자 지표와 같은 규칙).
+- 경보(`deploy/platform/observability/alerts/notify.yaml`에 더함): 가장 오래된 처리 중 행이 30분 [가정]을 넘은 채 5분이면 SEV3(`kind` cause), `DEAD`가 5분 안에 1건이면 SEV3(`kind` hygiene, ADR-0078). 파드마다 같은 표를 읽으므로 게이지는 `max(…)`, 계수는 `sum(increase(…[5m]))`로 읽는다. 라벨은 `severity`·`kind`만 단다(`dependency` 없음). `runbook_url`은 notify §4.10.1 새 줄을 가리킨다.
+- 30분의 근거: 재시도 간격이 30초·1분·5분·30분이라 30분이 넘었다는 것은 ops 입구가 네 번 넘게 연달아 실패했다는 뜻이다. CS 건 기한(1영업일)보다 한참 앞에서 알린다.
+
+### 2.4 화면(SCR-045 알림 미도달 패널)
+
+- 줄마다 `csCaseQueue`를 읽는다. `DEAD`면 warning "CS 건을 열지 못했습니다"와 [ CS 건 다시 열기 ](`cs_agent`·`cs_lead`), `PENDING`·`RETRYING`이면 보조 글 "CS 건을 여는 중입니다", `DONE`·`null`이면 표시 없음.
+- 버튼은 권한이 없으면 `aria-disabled`와 이유를 보인다. 202면 "다시 열기를 요청했습니다"를 알리고 목록을 다시 읽는다. 409 `notification-cs-case-already-open`이면 "이미 CS 건이 열렸습니다", 404면 "대기열 기록이 없습니다"를 보인다. 휴대폰은 보기만 한다(d5 §3.9).
+- 문구의 정본은 d5 §7.6 '알림 미도달 건' 끝 문장이다(이 계획 커밋).
+
+## 3. 계약
+
+- `docs/api/openapi.yaml`: (1) `OpsNotificationDelivery`에 선택 칸 `csCaseQueue: { type: [string, 'null'], enum: [PENDING, RETRYING, DONE, DEAD, null] }`(필수 목록에는 넣지 않아 깨지지 않는 변경), (2) 새 경로 `POST /v1/ops/notification-deliveries/{deliveryId}/cs-case-retries`(`operationId: createOpsNotificationCsCaseRetry`, `x-peaket-roles: [cs_agent, cs_lead]`, 응답 202·401·403·404·409·503), (3) Problem 형 `notification-cs-case-already-open`(409).
+- 계약을 바꾸는 커밋(구현)에서 `corepack pnpm --filter @peaket/contracts gen`과 `corepack pnpm --filter @peaket/api-client gen`을 돌려 생성물을 같은 커밋에 넣는다. 생성 파일 손편집 금지. 확인은 `gen:check`·`api-client test`·`node tools/ci/contract-breaking.mjs`(깨지지 않는 변경이어야 한다).
+- 게이트웨이: `deploy/gateways/routes/gw-ops.yaml`의 `/v1/ops/notification-deliveries` PathPrefix가 새 경로를 덮으므로 라우트 원천은 바꾸지 않는다. `node tools/ci/gateway-routes.mjs`로 확인만 한다.
+- 계약은 이 계획 커밋에서 바꾸지 않는다(생성물과 같은 커밋이어야 하고 plan 역할은 생성물을 만들 수 없다).
+
+## 4. 공개 인터페이스(구현 몫)
+
+- core `FanNotifyStore`(도메인 포트, 메모리·Drizzle 둘 다):
+  - `csCaseQueueStates(deliveryIds: readonly string[]): Promise<ReadonlyMap<string, NotifyCsCaseJobStatus>>` — 행이 있는 배송만 담는다.
+  - `requeueCsCase(deliveryId: string, now: Date): Promise<'REQUEUED' | 'ALREADY_PENDING' | 'ALREADY_DONE' | 'NOT_FOUND'>` — §2.2의 조건부 UPDATE 하나.
+  - `csCaseQueueStats(now: Date): Promise<{ open: number; oldestOpenCreatedAt: Date | null }>`.
+- core `NotifySignals`: `csCaseQueue?(stats | undefined)`(없음이면 시계열 지움), `csCaseDead?(reason: 'max_attempts' | 'rejected')`.
+- core 응용: `NotificationDeliveries.list`가 `csCaseQueue`를 붙이고, 새 `NotificationDeliveries.requeueCsCase(deliveryId)`(또는 같은 모듈의 작은 클래스). 워커는 `DEAD`로 바꿀 때 `csCaseDead`를 부른다. 폴러는 기존 `NotifyUsagePoller`에 붙이거나 같은 주기의 작은 폴러.
+- ops `NotificationDeliveryCore.requeueCsCase(deliveryId)`, 응용 `NotificationDeliveries.requeueCsCase(actor, deliveryId)`, 컨트롤러 라우트.
+- 콘솔: `apps/console-host/src/pages/cs-inbox/model/deliveries.ts`(상태 → 표시·버튼 판단, 오류 글), `ui/NotificationDeliveriesPanel.tsx`(배지·버튼·알림), 연결 `ui/ConnectedPage.tsx`.
+
+### 4.1 손댈 파일(예정)
+
+| 역할 | 파일 |
+| --- | --- |
+| 시험 | `services/core-svc/test/notify-cs-case-ops.test.ts`(새), `services/core-svc/test-int/notify-cs-case-queue.int.test.ts`(더함), `services/ops-svc/test/notification-cs-case-retry.test.ts`(새), `apps/console-host/src/pages/cs-inbox/model/deliveries.test.mjs`(더함), `apps/console-host/src/pages/cs-inbox/ui/notification-deliveries-wiring.test.mjs`(더함), `deploy/platform/observability/test/notify.test.yaml`·`notify.test.mjs`(더함) |
+| 구현 | core `src/modules/notify/{domain/fan-notify-ports.ts, domain/fan-notify-records.ts, adapters/db/drizzle-fan-notify-store.ts, adapters/memory-fan-notify-store.ts, adapters/prom-notify-signals.ts, application/fan-notification-worker.ts, application/notification-deliveries.ts, application/notify-usage-poller.ts, inbound/internal-notify-deliveries.controller.ts, index.ts}`, `src/main.ts`(폴러 조립이 바뀌면); ops `src/modules/notification-deliveries/{domain/ports.ts, adapters/http-core-notification-deliveries.ts, application/notification-deliveries.ts, inbound/notification-deliveries.controller.ts}`; 콘솔 위 세 파일; `deploy/platform/observability/alerts/notify.yaml`; `docs/api/openapi.yaml`과 `packages/contracts`·`packages/api-client` 생성물 |
+| 문서(구현 담당) | ASVS notify 구현 상태 줄을 '계획'에서 '구현'으로 바꾼다 |
+
+## 5. 시험 목록
+
+이름에 ID와 세부 번호를 단다. 이 묶음은 N-T29 ㉑~㉔, N-T30 ⑬~⑭, N-T32 ⑫~⑮를 쓴다(N-T32 ⑯~㉑은 F-06-9-load).
+
+| 파일 | 이름(정본 ID·세부) | 보는 것 | 기준 트리에서 실패하는 까닭 |
+| --- | --- | --- | --- |
+| `core test/notify-cs-case-ops.test.ts` | `N-T29 ㉑ 알림 미도달 목록의 한 줄은 그 배송의 CS 건 열기 상태를 싣고, 다시 보낸 배송은 원래 배송의 행을 본다` | 메모리 저장소에 `DEAD`·`RETRYING`·`DONE` 행과 행 없는 배송, `resend_of` 배송 → 내부 목록 응답의 `csCaseQueue`가 각각 `DEAD`·`RETRYING`·`DONE`·`null`·(원래 배송 값). 저장소 스파이로 한 쪽에 상태 읽기 1회 | 칸·포트가 없다 |
+| 같은 파일 | `N-T29 ㉒ DEAD 행만 PENDING·시도 0·지금 시각으로 되돌리고, 처리 중이면 그대로 202, DONE이면 409, 없으면 404다` | 내부 입구 HTTP(Nest 시험 앱, 내부 토큰)로 네 경우. 되돌린 행은 `attempts=0`·`leaseUntil`·`lastError`·`completedAt` 없음. 처리 중 행은 `attempts`·`nextAttemptAt`이 바뀌지 않음 | 경로가 없다 |
+| 같은 파일 | `N-T29 ㉓ 되돌린 행은 다음 바퀴에 같은 사건 키로 ops를 한 번 불러 DONE이 된다` | `DEAD` 행 되돌림 → 워커 `processDue` → 가짜 sink 호출 1회(`event_key` 같음)·행 `DONE`·`attempts=1` | 되돌림이 없다 |
+| 같은 파일 | `N-T32 ⑫ 대기열 지표는 처리 중 행 수와 가장 오래된 행의 나이를 내고 DEAD를 까닭별로 센다` | `PENDING`(10분 전)·`RETRYING`(40분 전)·`DONE`·`DEAD` → `notify_cs_case_job_open` 2, `…_oldest_open_seconds` 2400. 8번째 실패 → `notify_cs_case_job_dead_total{reason="max_attempts"}` 1, 4xx → `rejected` 1 | 지표가 없다 |
+| 같은 파일 | `N-T32 ⑬ 표를 못 읽으면 대기열 게이지 시계열을 지우고 0을 만들지 않으며, 처리 중 행이 없으면 나이 시계열이 없다` | 저장소 읽기 실패 → 두 게이지 시계열 없음. 행 0 → `open` 0·나이 시계열 없음 | 같다 |
+| `core test-int/notify-cs-case-queue.int.test.ts`(더함) | `N-T29 ㉔ 실제 PostgreSQL에서 되돌림은 DEAD일 때만 한 번 바뀌고 두 연결이 동시에 눌러도 한 번이며, 상태 읽기는 한 쪽을 한 질의로 읽는다` | 두 `DrizzleFanNotifyStore`가 `Promise.all`로 `requeueCsCase` → 하나 `REQUEUED`·하나 `ALREADY_PENDING`. `csCaseQueueStates` 100개 ID를 질의 1회(질의 수 세기 또는 `EXPLAIN`이 `delivery_idx` 사용). `core_app`은 여전히 표에 닿지 못함 | 포트가 없다. Docker 필요 |
+| `ops test/notification-cs-case-retry.test.ts` | `N-T30 ⑬ CS 건 다시 열기는 cs_agent·cs_lead만 하고 X-Requested-With가 필요하며 core 결과를 계약 응답과 감사 한 줄로 옮긴다` | 역할별 403(operator·commander·viewer), 머리 없음 403/400(기존 ops 규칙대로), core `REQUEUED`·`ALREADY_PENDING` → 202, `ALREADY_DONE` → 409 `notification-cs-case-already-open`, `NOT_FOUND` → 404, 연결 실패 → 503 `notify-sender-unavailable`. 감사 `NOTIFICATION_CS_CASE_REQUEUED` 결과 값과 받는 사람 원문 없음 | 경로가 없다 |
+| 같은 파일 | `N-T30 ⑭ 알림 미도달 목록은 core가 준 csCaseQueue를 그대로 옮기고 없으면 null이다` | 가짜 core가 준 네 값과 칸 없음 → 응답 `csCaseQueue` 같음·`null` | 칸이 없다 |
+| `console model/deliveries.test.mjs`(더함) | `N-T30 ⑬-c DEAD 줄에만 CS 건 다시 열기가 있고 처리 중이면 여는 중 글을, 권한이 없으면 aria-disabled와 이유를 낸다` | 상태 넷·`null` × 역할(cs_agent·cs_lead·operator) 표 | 판단 함수가 없다 |
+| `console ui/notification-deliveries-wiring.test.mjs`(더함) | `N-T30 ⑬-d 다시 열기는 생성 클라이언트의 createOpsNotificationCsCaseRetry를 부르고 202·409·404에 정한 글을 보인 뒤 목록을 다시 읽는다` | MSW 처리기로 세 응답, 알림 글과 다시 읽기 호출 | 생성 클라이언트에 함수가 없다(구현의 gen 뒤 생긴다) |
+| `deploy/platform/observability/test/notify.test.yaml`·`notify.test.mjs`(더함) | `N-T32 ⑭ 가장 오래된 처리 중 행이 30분을 넘은 채 5분이면 SEV3 cause, DEAD 1건이면 SEV3 hygiene이다` | promtool 합성 시계열: 29분·31분(5분 유지·4분)·`max` 두 파드, `increase` 1건·0건 | 규칙이 없다 |
+| 같은 `notify.test.mjs` | `N-T32 ⑮ 대기열 경보는 severity·kind만 달고 지표 이름이 정본과 core 원본에 있다` | 기존 ⑤ 대조에 새 지표 셋을 더한다(정본 §11 글·core 원본 글자) | 지표 이름이 원본에 없다 |
+
+- 계약 생성물이 없을 때 시험이 실패하는 것(콘솔 ⑬-d)은 의도한 실패다. 시험 담당은 생성 함수 이름을 계획 §3의 `operationId`로 쓴다.
+- `notify-cs-cases.test.ts`·`notify-cs-case-queue.test.ts`(GAT-252-cs 고정 시험)는 고치지 않는다. 블랙박스 회귀로 돈다.
+
+## 6. Docker·측정
+
+- 측정 창: **쓰지 않는다.**
+- Docker: (1) core 통합 `N-T29 ㉔` — PostgreSQL 컨테이너 하나 2~3분 [어림], (2) promtool `N-T32 ⑭`·`⑮` — 실행기(`tools/ci/prom-rules.mjs`)가 고정 이미지로 수십 초. 둘 다 `bash D:/ticketpass-locks/lock.sh take docker lane-cs-F-06-9-queue`로 잡고 끝나면 drop. 20분 안에 못 잡으면 '미실행(잠금)'으로 적고 CI(`ci-node` core 통합, `tools-check / slo-rules`)에 맡긴다.
+- 브라우저 확인(T2): 콘솔 개발 서버와 가짜 API(MSW)로 SCR-045 알림 미도달 패널의 세 상태를 본다(`apps/README.md`의 `/preview`·`?state=`). Docker 없음. `peaket-browser-check` 스킬로 예정 문서 `docs/review/browser-check/F-06-9-queue.md`에 남긴다.
+
+## 7. 게이트 명령
+
+- `corepack pnpm exec turbo run build --filter=@peaket/core-svc^... --filter=@peaket/ops-svc^...`
+- `corepack pnpm --filter @peaket/core-svc exec vitest run test/notify-cs-case-ops.test.ts test/notify-cs-case-queue.test.ts test/notify-cs-cases.test.ts test/notify-provider-metrics.test.ts`
+- `corepack pnpm --filter @peaket/ops-svc exec vitest run test/notification-cs-case-retry.test.ts`과 ops의 기존 알림 배송 시험
+- `corepack pnpm --filter @peaket/console-host exec node --test src/pages/cs-inbox/model/deliveries.test.mjs src/pages/cs-inbox/ui/notification-deliveries-wiring.test.mjs`(작업 공간 이름은 `apps/console-host/package.json`대로)
+- `node --test deploy/platform/observability/test/notify.test.mjs`, `node tools/ci/alert-check.mjs`(Docker 짧게)
+- `corepack pnpm --filter @peaket/core-svc test:integration test-int/notify-cs-case-queue.int.test.ts`(Docker)
+- `corepack pnpm --filter @peaket/contracts gen:check`, `corepack pnpm --filter @peaket/api-client test`, `node tools/ci/gateway-routes.mjs`
+- `corepack pnpm exec turbo run typecheck --filter=@peaket/core-svc --filter=@peaket/ops-svc --filter=@peaket/console-host`, `pnpm lint`, `python -X utf8 tools/doc-check/check_all.py`, `node tools/ci/ledger.mjs --batch F-06-9`(감독), `node tools/ci/roles-check.mjs`(감독)
+
+## 실패 확인
+
+(시험 담당이 채운다. 파일별 실패 수와 첫 실패 까닭. 콘솔 ⑬-d가 생성 함수 부재로 실패하는지, Docker 시험을 잠금으로 못 돌렸으면 '미실행(잠금)'.)
+
+## 리뷰
+
+### 계획 자체 점검
+
+| 항목 | 판정 | 근거 |
+| --- | --- | --- |
+| Q3·Q4를 정본에 먼저 적었는가 | 통과 | notify §4.10.1 새 줄·§11 새 줄, d5 §7.6, observability §5, data.md 보존 칸, ASVS 계획 줄(이 커밋, 추천 적용 2026-12-08) |
+| 이미 보이는 것과 안 보이는 것을 갈랐는가 | 통과 | §1.1. `DEAD` 배송은 이미 목록에 있고, 빈칸은 'CS 건이 없다'는 사실뿐이라 새 화면 대신 기존 패널 한 칸·버튼 하나로 닫는다 |
+| GAT-252-cs가 고른 지표 이름을 그대로 쓰지 않은 까닭이 있는가 | 통과 | §1.2·§2.3. due 백로그는 재시도 중인 행을 못 봐 ops 장애를 놓친다. 나이 게이지로 바꿨다 |
+| 다시 열기가 건을 둘 만들지 않는가 | 통과(계획) | §2.2. 같은 행·같은 `event_key`를 되살리고 ops 기본 키가 막는다. 조건부 UPDATE라 동시 누름도 한 번(N-T29 ㉔) |
+| 새 마이그레이션·권한이 필요한가 | 통과 | §2.2 끝. 0078이 `core_notify`에 필요한 UPDATE를 이미 줬다 |
+| 계약 변경이 깨지지 않는가 | 통과(계획) | §3. 선택 칸과 새 경로만 더한다. gen 둘을 같은 커밋에, `contract-breaking`으로 확인 |
+| 개인정보 | 통과(계획) | 지표 라벨은 `reason` 둘뿐, 감사·응답에 받는 사람 원문 없음(N-T30 ⑬·N-T32 ⑮) |
+| 측정 창을 쓰지 않는가 | 통과 | §6. Docker는 잠금으로 몇 분 |
+| B등급 역할 | 통과(계획) | 계획·시험·시험 리뷰·구현을 다른 세션으로, 구현 리뷰 없음. 이 커밋은 계획과 정본 빈칸만 |
+
+### 시험 리뷰
+
+(시험 리뷰 담당이 채운다. 특히 볼 것: ㉒가 '처리 중이면 바꾸지 않음'을 칸 값으로 보는지, ㉔가 실제 동시성(두 연결)인지, ⑫가 30초 폴러가 아니라 저장소 값으로 게이지를 보는지, ⑭가 `max` 두 파드를 넣어 `sum`이면 실패하는지, 콘솔 시험이 문구를 d5 §7.6과 대조하는지.)
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | claude-lanecs-f069-plan | claude-opus-5-5 | 2026-12-08T09:55:00+09:00 | 2026-12-08T10:35:00+09:00 |
+
+## 열린 질문·막는 것
+
+- **Q-A 화면을 할지(소유자 확인 권장)**: 권장은 이 계획대로 기존 패널에 상태 칸과 버튼 하나를 더하는 것이다. 소유자가 '화면 없이 경보·런북만'을 고르면 §2.2 공개 경로·§2.4·콘솔 시험을 빼고, 다시 넣기는 core 내부 경로만 두어 운영자가 런북으로 부른다(이때 감사가 ops 감사 체인에 남지 않는다는 약점이 있다).
+- **Q-B 값 [가정]**: 경보 30분·5분 유지, 폴러 30초. 다르게 정하면 정본 §11 새 줄을 고친다.
+- **Q-C GAT-252-cs Q1과의 관계**: 제공자 웹훅이 여는 건은 `null`로 남는다. Q1을 하기로 하면 그 배송도 같은 상태 칸을 얻는다(이 묶음 밖).
+- 막는 것 없음.
+
+## 기록과 다음
+
+- 다음: 시험 담당 → 시험 리뷰(고정) → 구현(계약 gen 포함) → 게이트 → 브라우저 확인 → 감독 기록(BUILD_ORDER F-06-9 비고·GAT-252 꼬리의 'CS 대기열 운영 화면·재투입·지표(Q1~Q4 후속)'를 'Q3·Q4 끝, Q1·Q2 범위 밖'으로).
+- 이 계획 커밋이 바꾼 정본: notify §4.10.1 새 줄·§11 새 줄, d5 §7.6 '알림 미도달 건' 끝 문장, observability §5 '알림 발송 신호' 끝 문장, data.md `notification_cs_case_job` 보존 칸, ASVS notify 계획 줄.
