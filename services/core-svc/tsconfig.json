@@ -15,5 +15,5 @@
     "allowJs": true,
     "checkJs": true
   },
-  "include": ["src", "test", "test-int", "scripts", "drizzle.config.ts"]
+  "include": ["src", "test", "test-int", "test-sim", "scripts", "drizzle.config.ts"]
 }

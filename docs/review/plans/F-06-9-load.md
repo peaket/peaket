@@ -203,6 +203,35 @@ N-T32 '부하에서' 판정은 두 종류가 섞여 있다. 나눠서 맡긴다.
 | RV-03 | 닫힘 | L0에 새 시험 ⑰-e가 생겼다. `setInterval`·`clearInterval`만 가짜로 바꾸고 `afterEach(vi.useRealTimers)`로 되돌린다. `start()`를 인자 없이 부르면 정본 간격 1ms 전까지는 집기 0이고, 한 틱 뒤에는 50·50·20을 집어 120개를 모두 보내며, `stop()` 뒤에는 간격이 세 번 지나도 더 집지 않는다. 기다림은 조건 확인(`expect.poll`, 상한 3초)이고 고정 대기가 아니다. 기준 트리 실패를 다시 돌려 봤다: `corepack pnpm --filter @peaket/core-svc exec vitest run test/notify-worker-round.test.ts` **7 실패**. ⑰-e는 `expected [ { limit: 20, got: 20 } ] to deeply equal [ { limit: 50, got: 50 }, …(2) ]`로 실패한다(지금 `start()`가 틱마다 `processDue` 20개를 부른다). 나머지 여섯은 앞과 같은 까닭이다. 참고(지적 아님): 이 시험은 바퀴 타이머가 `setInterval`이라고 가정한다. 지금 `start()`도 `setInterval`이므로 구현이 타이머 방식을 그대로 두면 된다. 재귀 `setTimeout`으로 바꾸려면 먼저 시험 이의로 올린다 |
 | RV-04 | 닫힘 | L2의 파드별 우리 쪽 한도를 쿼터 ÷ 파드 수(`Math.floor(56 / 2) = 28`)로 두고, 까닭과 [시험 무대 가정]을 주석과 `scenarioArgs`에 적었다. 파드 둘을 합해 초당 56통이라 계정 버킷(1초 몫 56)과 맞는다. 도착(이메일 초당 28통)보다 크므로 평상시 처리량이 막히지 않는다 |
 
+## 시험 결과
+
+구현 담당 `claude-lanecs-f069l-impl`(2026-12-08). 고정 시험(`9c7fb8043`)과 흉내 파일은 고치지 않았다. **시험 이의: 없음.**
+
+**구현(§4)**
+
+- 워커: `FanNotificationWorker.processRound(now)`를 더했다. 바퀴 앞에서 CS 건 대기열을 한 번 비우고, `NOTIFY_LEASE_BATCH`개씩 이어 집어 묶음마다 `NOTIFY_SEND_CONCURRENCY`개 줄로 함께 보낸다. 집은 행이 한 묶음보다 적거나, 주입한 시계로 잰 바퀴 시간(`NOTIFY_ROUND_BUDGET_MS`)을 다 썼거나, 한 묶음을 통째로 막힌 전송기 몫이라 미뤘으면 멈춘다(마지막 조건은 막힌 바퀴가 밀린 행 전체를 집었다 미루는 쓰기를 막는다). 바퀴 시간을 다 써 손대지 않은 행은 임대만 풀어 시도 수·다음 시각을 그대로 둔다. `start()`는 `setInterval`로 `NOTIFY_ROUND_INTERVAL_MS`마다 `processRound`를 부른다(⑰-e). `processDue`는 남기고 기본 집기를 `NOTIFY_LEASE_BATCH`로 맞췄다(차례로 보내기는 그대로).
+- 상수 넷은 `domain/fan-notify.ts`에 두고 notify 공개 면(`index.ts`)으로 내보낸다. 미룸 1초는 같은 파일의 `NOTIFY_LOCAL_LIMIT_DEFER_MS`(공개 면 밖). 값은 정본 §4.1 '부하를 받는 워커 바퀴'를 따른다.
+- 우리 쪽 한도 거절: 전송기 토큰 버킷 거절을 `MailLocalRateLimited`·`SmsLocalRateLimited`(각각 `MailTransportError`·`SmsTransportError`의 하위 클래스, 분류는 지금처럼 `RETRYABLE`·429라 기존 `GAT-250 B3` 단언 그대로)로 던지고, 워커는 작업 하나의 오류 처리에서 `isLocalRateLimited`로 갈라 시도 수·상태를 두고 1초 뒤로 미룬다(⑱-b, `processDue`에도 맞다). 이메일 실패 지표·알림톡 응답 지표도 세지 않는다(대행사를 부르지 않았다). `processRound`는 그 바퀴에서 그 전송기(이메일 / 문자·알림톡은 같은 문자 대행 한도)를 더 부르지 않고 남은 몫을 임대만 풀어 1초 뒤로 둔다(⑱). 대행사가 실제로 준 429·5xx는 §10 그대로다.
+- 백로그 게이지: `processRound`는 바퀴마다 그 바퀴에 집은 예매 확정 행 수를 `delivery_job_due_backlog{kind="BOOKING_CONFIRMED"}`로 내고, 집은 것이 없으면 0을 낸다(⑰). `processDue`도 0을 낸다.
+- 측정 설정: `services/core-svc/vitest.sim.config.mjs`(새, `test-sim/**/*.sim.test.ts`, 파일 병렬 끔, CI 밖)와 `package.json` `"sim"`. `tsconfig.json` `include`에 `test-sim`을 더했다(queue-svc와 같다). 그래서 `pnpm typecheck`가 L2 파일도 본다.
+- 문서: `docs/security/asvs/notify.md` 구현 상태 한 줄(F-06-9-load).
+
+**게이트(이 PC가 바빠 단일 파일·패키지 단위로 돌림, 2026-12-08)**
+
+| 명령 | 결과 |
+| --- | --- |
+| `corepack pnpm --filter @peaket/core-svc exec vitest run test/notify-worker-round.test.ts` | **7/7 통과**(⑰-a~⑰-e·⑱·⑱-b) |
+| `corepack pnpm --filter @peaket/core-svc exec vitest run test/booking-confirmed- test/internal-notify-ticket.http.test.ts test/notification-sender.test.ts test/notify- test/webhook-dispatcher.test.ts` | 43파일 중 41 통과, **244/246**. 실패 둘: ① `internal-notify-ticket.http.test.ts` O-T48 ①이 5초 시간 초과(PC 부하) → 그 파일만 다시 돌려 **5/5 통과**. ② `notify-provider-sms-fallback.test.ts` N-T29 ⑥-f가 `Solapi 흉내 설정 webhookKeyHex가 없다`로 실패: 흉내(`tools/local/e2e/solapi-sim.mjs`)가 `9fa6eef26`(CIFIX-ql-2026-12-08)에서 설정 이름을 `webhookKeyHex`로 바꿨는데 이 시험은 아직 `webhookSecret`을 넘긴다. 흉내 설정 검사에서 나는 실패라 이 구현과 무관하고(기존 결함), 시험 파일이라 고치지 않았다(감독에게 넘김) |
+| `node --test tools/local/solapi-sim.test.mjs` | **8/8 통과** |
+| `corepack pnpm --filter @peaket/core-svc exec tsc --noEmit -p tsconfig.json`(`test-sim` 포함) | 오류 0 |
+| `pnpm lint` | 통과(종료 0) |
+| `python -X utf8 tools/doc-check/check_all.py` | 통과(오류 0, 경고 15 — 모두 이 묶음 밖이거나 예정 문서 경고) |
+
+- **돌리지 않음**: L1 `test-int/notify-nt32-flow.int.test.ts`(감독이 Docker 줄에서 따로 돌린다), L2 `test-sim/nt32-load.sim.test.ts`(측정 갈래 몫, `SIM_SECONDS=60` 스모크도 Docker라 하지 않음).
+- **측정 갈래에 넘길 명령**: `corepack pnpm exec turbo run build --filter=@peaket/core-svc^...` → `bash D:/ticketpass-locks/lock.sh take docker-all <태그>` → `corepack pnpm --filter @peaket/core-svc sim nt32-load`(짧은 확인 `SIM_SECONDS=60 …`, 판정은 15분 실행만) → 끝나면 drop. 결과는 `.cache/peaket-poc/out/<날짜>-nt32-load-rN.json`·`plan.jsonl`.
+- **측정 전에 알아 둘 것(L-Q1)**: 정본 바퀴 규칙대로 막히면 그 바퀴에 그 전송기를 멈추므로, 실제 시계에서 파드 하나·전송기 하나가 바퀴(5초)마다 내는 양은 대략 '버킷 용량(1초 몫) + 그 바퀴 동안 다시 찬 몫'이다. L2 무대의 파드별 한도는 초당 28통이라 파드 둘이 합쳐 이메일 초당 약 11~17통에 그칠 수 있고, 도착(이메일 초당 28통)보다 적어 15분 동안 백로그가 쌓일 수 있다. 미달이면 코드 결함이 아니라 L-Q1(바퀴 간격·버킷 용량·파드 수 값)로 연다.
+- **후속 제안(범위 밖)**: 미룬 작업·임대 풀기는 작업마다 `saveJob` 한 번이다(막힌 바퀴에 파드당 최대 한 묶음 남짓). `DrizzleFanNotifyStore.leaseDueJobs`도 집은 행마다 UPDATE를 한다. 부하 측정에서 DB가 병목으로 보이면 묶음 UPDATE 하나로 바꾸는 몫을 연다. 백로그 게이지는 '이 바퀴에 집은 수'라 바퀴가 일찍 멈추면 실제 밀린 행보다 작다. 정본 뜻(보낼 때가 지난 행 수)대로 세려면 저장소 세기 질의가 필요하다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -212,6 +241,7 @@ N-T32 '부하에서' 판정은 두 종류가 섞여 있다. 나눠서 맡긴다.
 | review | claude-lanecs-f069l-test-review | claude-opus-5-5 | 2026-12-08T13:00:00+09:00 | 2026-12-08T13:30:00+09:00 |
 | test | claude-lanecs-f069l-test (review-fix RV-01~04) | claude-opus-5-5 | 2026-12-08T13:15:00+09:00 | 2026-12-08T13:35:00+09:00 |
 | review | claude-lanecs-f069l-test-review (다시 보기, 시험 고정) | claude-opus-5-5 | 2026-12-08T13:36:00+09:00 | 2026-12-08T13:45:00+09:00 |
+| impl | claude-lanecs-f069l-impl | claude-opus-5-5 | 2026-12-08T14:15:00+09:00 | 2026-12-08T14:45:00+09:00 |
 
 ## 열린 질문·막는 것
 

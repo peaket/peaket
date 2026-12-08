@@ -18,6 +18,8 @@
 
 **구현 상태(2026-12-08, F-06-9-queue)**: [계획](../../review/plans/F-06-9-queue.md)대로 `DEAD` 대기열 행을 사람이 다시 여는 길과 지표를 더했다. 관제 쓰기 `POST /v1/ops/notification-deliveries/{deliveryId}/cs-case-retries`(openapi `createOpsNotificationCsCaseRetry`)는 `cs_agent`·`cs_lead`만(8.2.1), ops 공개 쓰기 규칙대로 `X-Requested-With`를 요구하고(3.5.1), core-svc 내부 경로는 내부 토큰과 호출자 ops-svc만 받는다(4.1·13.2). 되돌림은 `DEAD` 행만 바꾸는 조건부 갱신 하나라 두 번 눌러도 건이 하나다(2.3). 누가 언제 다시 열었는지는 ops 감사 체인 `NOTIFICATION_CS_CASE_REQUEUED`에 남기고 받는 사람 원문은 싣지 않는다(16.3·14.2). 목록의 상태 칸 `csCaseQueue`와 지표 라벨 `reason`(`max_attempts`·`rejected`)에도 주소·전화번호·주문 ID가 없다. 시험은 core `test/notify-cs-case-ops.test.ts`(N-T29 ㉑~㉓·N-T32 ⑫·⑬), core 통합 `test-int/notify-cs-case-queue.int.test.ts`(N-T29 ㉔), ops `test/notification-cs-case-retry.test.ts`(N-T30 ⑬·⑭), 콘솔 `deliveries.test.mjs`·`notification-deliveries-wiring.test.mjs`(N-T30 ⑬-c·⑬-d), 관측 `notify.test.mjs`(N-T32 ⑭·⑮)다.
 
+**구현 상태(2026-12-08, F-06-9-load)**: [계획](../../review/plans/F-06-9-load.md) §4대로 발송 워커가 운영 바퀴(`processRound`, 50개씩 이어 집기·동시 보내기·바퀴 시간)로 돌고, 우리 쪽 대행사 초당 한도에 막힌 작업은 대행사를 부르지 않았으므로 시도로 세지 않고 잠깐 미룬다(값은 [notify.md](../../features/notify.md) §4.1 '부하를 받는 워커 바퀴'). 저장 칸·로그 항목은 새로 생기지 않았다. 지표 라벨과 글 전체에 이메일·전화번호·주문 ID·계정 ID가 없고 로그에 이메일·전화번호가 없다는 것(16.2.5)은 예매 확정 부하 흐름 통합 시험 `test-int/notify-nt32-flow.int.test.ts`(N-T32 ⑳, 실제 PostgreSQL)가 본다.
+
 **작성 및 판독 가이드**
 
 - **적용 여부**: 적용, 부분 적용, 미적용 중 하나로 적는다.

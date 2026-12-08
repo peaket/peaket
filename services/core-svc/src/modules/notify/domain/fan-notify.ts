@@ -51,6 +51,17 @@ export type FanNoticeKind =
 export const SUBSCRIPTION_LIMIT = 200;
 export const PUSH_SUBSCRIPTION_LIMIT = 10;
 export const NOTIFY_LEASE_MS = 120_000;
+// 부하를 받는 워커 바퀴(notify §4.1, 값은 그 줄의 [가정]). 이 값으로 파드 하나가 예매 확정 부하(§4.10.4)를 받는지는 N-T32 부하 측정이 본다
+/** 워커 바퀴 간격 */
+export const NOTIFY_ROUND_INTERVAL_MS = 5_000;
+/** 한 번에 집는 보낼 때가 된 행 수. 이보다 적게 집히면 그 바퀴를 멈춘다 */
+export const NOTIFY_LEASE_BATCH = 50;
+/** 한 바퀴에 쓰는 시간. 다 쓰면 새로 집지 않고 손대지 않은 행은 임대만 푼다 */
+export const NOTIFY_ROUND_BUDGET_MS = 4_000;
+/** 한 묶음에서 함께 보내는 수 */
+export const NOTIFY_SEND_CONCURRENCY = 8;
+/** 우리 쪽 초당 한도에 막힌 작업을 미루는 시간(시도로 세지 않는다) */
+export const NOTIFY_LOCAL_LIMIT_DEFER_MS = 1_000;
 export const NOTIFY_MAX_ATTEMPTS = 6;
 /** 21:00~08:00 KST에 광고를 보내지 못하게 막은 수(notify §11) */
 export const NOTIFY_SUPPRESSED_METRIC = 'notify_suppressed_total';

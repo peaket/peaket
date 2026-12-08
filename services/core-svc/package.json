@@ -14,6 +14,7 @@
     "db:generate": "node scripts/db-generate.mjs",
     "test": "vitest run && node --test \"test/migration-*.test.ts\"",
     "test:integration": "vitest run --config vitest.integration.config.mjs",
+    "sim": "vitest run --config vitest.sim.config.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

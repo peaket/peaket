@@ -310,6 +310,17 @@ export class MailTransportError extends Error {
   }
 }
 
+/**
+ * 우리 쪽 대행사 초당 한도(전송기의 토큰 버킷)에 막혀 대행사를 부르지 않은 메일 거절(notify §4.1 '부하를 받는 워커 바퀴').
+ * 분류는 지금처럼 RETRYABLE·429라 전송기 계약은 그대로다. 워커는 이 표시로 시도로 세지 않고 잠깐 미룬다(isLocalRateLimited).
+ */
+export class MailLocalRateLimited extends MailTransportError {
+  constructor() {
+    super('RETRYABLE', 'rate-limited', 429);
+    this.name = 'MailLocalRateLimited';
+  }
+}
+
 export interface PushSendInput {
   endpoint: string;
   headers: Record<string, string>;
@@ -418,6 +429,17 @@ export class SmsTransportError extends Error {
     this.name = 'SmsTransportError';
   }
 }
+
+/** 우리 쪽 문자 대행 초당 한도에 막혀 대행사를 부르지 않은 거절. MailLocalRateLimited와 같은 뜻이다 */
+export class SmsLocalRateLimited extends SmsTransportError {
+  constructor() {
+    super('RETRYABLE', 'rate-limited', 429);
+    this.name = 'SmsLocalRateLimited';
+  }
+}
+
+/** 대행사를 부르기 전에 우리 쪽 초당 한도가 막은 거절인가. 대행사가 실제로 준 429는 false다(notify §10대로 시도를 센다) */
+export const isLocalRateLimited = (e: unknown): boolean => e instanceof MailLocalRateLimited || e instanceof SmsLocalRateLimited;
 
 /** 프로세스 안에만 두는 흡수 계정 주소(디스크·DB·로그 없음). 키 = ACCOUNT_MERGED_ABSORBED 중복 키 */
 export interface AbsorbedNoticeInbox {

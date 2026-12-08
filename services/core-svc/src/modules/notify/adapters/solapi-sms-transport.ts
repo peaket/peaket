@@ -3,7 +3,7 @@
 // 정본: docs/features/notify.md §4.4·§4.8·§4.10.2·§10, docs/review/plans/F-06-9.md 1~3.
 import { createHmac, randomBytes } from 'node:crypto';
 import { domesticPhoneOf, smsChannelOf } from '../domain/fan-notify.js';
-import { SmsTransportError } from '../domain/fan-notify-ports.js';
+import { SmsLocalRateLimited, SmsTransportError } from '../domain/fan-notify-ports.js';
 import type { SmsMessage, SmsSendResult, SmsTransport, TestRecipientAllowlist } from '../domain/fan-notify-ports.js';
 import { redactProviderText } from './redact.js';
 import { RefillingRateLimiter } from './rate-limit.js';
@@ -134,7 +134,7 @@ export class SolapiSmsTransport implements SmsTransport {
   }
 
   async send(input: SmsMessage): Promise<SmsSendResult> {
-    if (this.#limiter && !this.#limiter.take()) throw new SmsTransportError('RETRYABLE', 'rate-limited', 429);
+    if (this.#limiter && !this.#limiter.take()) throw new SmsLocalRateLimited();
     const templateId = input.kind && this.o.alimtalk ? solapiTemplateIdOf(this.o.alimtalk.templates, input.kind, input.locale, input.templateVersion) : undefined;
     if (input.kind && this.o.alimtalk && !templateId) {
       throw new SmsTransportError('PERMANENT', `template-missing: ${input.kind}`, 400, undefined, 'template-missing');

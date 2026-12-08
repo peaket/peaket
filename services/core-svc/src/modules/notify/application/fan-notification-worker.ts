@@ -1,4 +1,5 @@
 // BAT-455 GAT-250 발송 워커: 임대한 낱건을 이메일·웹 푸시로 보내고 결과를 원장에 남긴다.
+// F-06-9-load: 운영 바퀴 processRound(50개씩 이어 집기·동시 보내기·바퀴 시간)와 우리 쪽 한도 거절 미루기(notify §4.1 '부하를 받는 워커 바퀴').
 // 실패는 이 작업·기록 표만 바꾼다(예매·결제·발권을 되돌리지 않는다, notify §10).
 import { type Clock, uuidv7 } from '@peaket/platform';
 import {
@@ -22,8 +23,13 @@ import {
   webPushTargetOf,
   CS_CASE_MAX_ATTEMPTS,
   csCaseRetryDelayMs,
+  NOTIFY_LEASE_BATCH,
   NOTIFY_LEASE_MS,
+  NOTIFY_LOCAL_LIMIT_DEFER_MS,
   NOTIFY_MAX_ATTEMPTS,
+  NOTIFY_ROUND_BUDGET_MS,
+  NOTIFY_ROUND_INTERVAL_MS,
+  NOTIFY_SEND_CONCURRENCY,
   notificationRetryDelayMs,
   notifyCsCaseEventKey,
   optOutTokenFor,
@@ -31,6 +37,7 @@ import {
   type NotificationDeliveryChannel,
 } from '../domain/fan-notify.js';
 import {
+  isLocalRateLimited,
   MailTransportError,
   NotifyCsCaseUnavailable,
   SmsTransportError,
@@ -98,6 +105,19 @@ export interface WorkerResult {
   suppressed: number;
 }
 
+const emptyResult = (): WorkerResult => ({ attempted: 0, sent: 0, retrying: 0, dead: 0, expired: 0, failed: 0, suppressed: 0 });
+
+/** 한 작업의 결과 가운데 바퀴가 알아야 하는 것: 우리 쪽 초당 한도에 막혀 대행사를 부르지 않고 미뤘다 */
+type JobOutcome = 'local-limited' | undefined;
+
+/** 같은 초당 한도(토큰 버킷)를 쓰는 전송기. 알림톡과 문자는 같은 문자 대행 전송기·한도다 */
+type LimitedTransport = 'mail' | 'sms';
+const limitedTransportOf = (channel: string): LimitedTransport | undefined => {
+  if (channel === 'EMAIL') return 'mail';
+  if (channel === 'SMS' || channel === 'ALIMTALK') return 'sms';
+  return undefined;
+};
+
 const subscriptionKindOf = (kind: string): 'OPEN' | 'CANCELLATION' | null => {
   if (kind === 'OPEN_LOBBY' || kind === 'OPEN_VERIFY') return 'OPEN';
   if (kind === 'CANCELLATION_ALERT') return 'CANCELLATION';
@@ -112,12 +132,13 @@ export class FanNotificationWorker {
 
   constructor(private readonly d: FanNotificationWorkerDeps) {}
 
-  start(intervalMs = 5_000): void {
+  /** 운영 경로(src/main.ts). 바퀴 간격마다 processRound를 부른다. 앞 바퀴가 아직 돌면 그 틱은 건너뛴다 */
+  start(intervalMs = NOTIFY_ROUND_INTERVAL_MS): void {
     if (this.#timer) return;
     this.#timer = setInterval(() => {
       if (this.#running) return;
       this.#running = true;
-      void this.processDue(new Date(this.d.clock.now()))
+      void this.processRound(new Date(this.d.clock.now()))
         .catch((e) => this.d.log?.({ kind: 'notify-worker', error: e instanceof Error ? e.message : String(e) }))
         .finally(() => {
           this.#running = false;
@@ -136,32 +157,101 @@ export class FanNotificationWorker {
     return this.d.store.findDelivery(dedupKey);
   }
 
-  async processDue(now: Date, limit = 20): Promise<WorkerResult> {
+  /** 한 번만 집어 차례로 보낸다(내부 입구의 fake 모드와 시험). 운영 바퀴는 processRound다 */
+  async processDue(now: Date, limit = NOTIFY_LEASE_BATCH): Promise<WorkerResult> {
     // 지난 바퀴에 ops-svc가 503이라 미룬 CS 건을 먼저 다시 보낸다(같은 사건 키라 ops는 중복을 만들지 않는다)
     if (now.getTime() >= this.#csCaseUnavailableUntilMs) await this.#flushCsCases(now.getTime());
     const due = await this.d.store.leaseDueJobs(now, limit, NOTIFY_LEASE_MS);
-    const out: WorkerResult = { attempted: due.length, sent: 0, retrying: 0, dead: 0, expired: 0, failed: 0, suppressed: 0 };
-    const bookingDue = due.filter((j) => j.kind === 'BOOKING_CONFIRMED').length;
-    if (bookingDue > 0) this.d.signals?.dueBacklog?.('BOOKING_CONFIRMED', bookingDue);
-    for (const job of due) {
-      try {
-        await this.#one(job, now, out);
-      } catch (e) {
-        // 저장소·조립 오류는 다음 바퀴에 다시 집는다(임대가 끝난 뒤)
-        this.d.log?.({ kind: 'notify-worker', error: e instanceof Error ? e.message : String(e), dedupKey: job.dedupKey });
-        try {
-          await this.#retry(job, now, out, `internal:${e instanceof Error ? e.name : 'unknown'}`);
-        } catch (again) {
-          // 다시 시도를 적는 것도 실패하면(저장소 장애, 마지막 시도의 문자 대체 넣기 실패) 아무것도 지우지 않는다.
-          // 작업은 임대가 끝난 뒤 다음 바퀴에 다시 집히고, 같은 바퀴의 다른 작업은 그대로 돈다
-          this.d.log?.({ kind: 'notify-worker', error: again instanceof Error ? again.message : String(again), dedupKey: job.dedupKey });
-        }
-      }
-    }
+    const out: WorkerResult = { ...emptyResult(), attempted: due.length };
+    this.d.signals?.dueBacklog?.('BOOKING_CONFIRMED', bookingCountOf(due));
+    for (const job of due) await this.#run(job, now, out);
     return out;
   }
 
-  async #one(job: NotificationJob, now: Date, out: WorkerResult): Promise<void> {
+  /**
+   * 운영 바퀴(notify §4.1 '부하를 받는 워커 바퀴'). 보낼 때가 된 행을 NOTIFY_LEASE_BATCH개씩 이어 집고, 한 묶음은
+   * NOTIFY_SEND_CONCURRENCY개까지 함께 보낸다. 집은 행이 한 묶음보다 적거나, 바퀴 시간(NOTIFY_ROUND_BUDGET_MS, 주입한 시계로 잰다)을
+   * 다 썼거나, 한 묶음을 통째로 막힌 전송기 몫이라 미뤘으면 멈춘다. 우리 쪽 초당 한도에 막힌 전송기는 그 바퀴에서 더 부르지 않는다.
+   * 같은 작업을 두 번 집지 않는 것은 임대가 막고, 결과 쓰기는 작업마다 따로 짧은 트랜잭션이다.
+   */
+  async processRound(now: Date): Promise<WorkerResult> {
+    if (now.getTime() >= this.#csCaseUnavailableUntilMs) await this.#flushCsCases(now.getTime());
+    const startedMs = this.d.clock.now();
+    const overBudget = () => this.d.clock.now() - startedMs >= NOTIFY_ROUND_BUDGET_MS;
+    const out = emptyResult();
+    const limited = new Set<LimitedTransport>();
+    let bookingDue = 0;
+    for (;;) {
+      const due = await this.d.store.leaseDueJobs(now, NOTIFY_LEASE_BATCH, NOTIFY_LEASE_MS);
+      bookingDue += bookingCountOf(due);
+      const tried = await this.#sendBatch(due, now, out, limited, overBudget);
+      if (due.length < NOTIFY_LEASE_BATCH || tried === 0 || overBudget()) break;
+    }
+    // 이 바퀴에 집은 예매 확정 행 수. 보낼 것이 없으면 0을 낸다(비었을 때 지난 값이 남지 않게, notify §11)
+    this.d.signals?.dueBacklog?.('BOOKING_CONFIRMED', bookingDue);
+    return out;
+  }
+
+  /** 한 묶음을 NOTIFY_SEND_CONCURRENCY개 줄로 나눠 보낸다. 우리 쪽 한도에 막힌 전송기 몫을 빼고 실제로 보내 본 작업 수를 돌려준다 */
+  async #sendBatch(due: readonly NotificationJob[], now: Date, out: WorkerResult, limited: Set<LimitedTransport>, overBudget: () => boolean): Promise<number> {
+    let next = 0;
+    let tried = 0;
+    const lane = async (): Promise<void> => {
+      while (next < due.length && !overBudget()) {
+        const job = due[next++]!;
+        const transport = limitedTransportOf(job.channel);
+        if (transport && limited.has(transport)) {
+          await this.#putBack(job, new Date(now.getTime() + NOTIFY_LOCAL_LIMIT_DEFER_MS));
+          continue;
+        }
+        tried += 1;
+        out.attempted += 1;
+        if ((await this.#run(job, now, out)) === 'local-limited' && transport) limited.add(transport);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(NOTIFY_SEND_CONCURRENCY, due.length) }, lane));
+    // 바퀴 시간을 다 써 손대지 않은 행은 임대만 푼다(시도 수·다음 시각 그대로). 다음 바퀴가 바로 집는다
+    for (const job of due.slice(next)) await this.#putBack(job, job.nextAttemptAt);
+    return tried;
+  }
+
+  /** 작업 하나를 보낸다. 오류가 나도 같은 바퀴의 다른 작업은 그대로 돈다 */
+  async #run(job: NotificationJob, now: Date, out: WorkerResult): Promise<JobOutcome> {
+    try {
+      return await this.#one(job, now, out);
+    } catch (e) {
+      // 저장소·조립 오류는 다음 바퀴에 다시 집는다(임대가 끝난 뒤)
+      this.d.log?.({ kind: 'notify-worker', error: e instanceof Error ? e.message : String(e), dedupKey: job.dedupKey });
+      try {
+        await this.#retry(job, now, out, `internal:${e instanceof Error ? e.name : 'unknown'}`);
+      } catch (again) {
+        // 다시 시도를 적는 것도 실패하면(저장소 장애, 마지막 시도의 문자 대체 넣기 실패) 아무것도 지우지 않는다.
+        // 작업은 임대가 끝난 뒤 다음 바퀴에 다시 집히고, 같은 바퀴의 다른 작업은 그대로 돈다
+        this.d.log?.({ kind: 'notify-worker', error: again instanceof Error ? again.message : String(again), dedupKey: job.dedupKey });
+      }
+      return undefined;
+    }
+  }
+
+  /**
+   * 우리 쪽 초당 한도 거절(notify §4.1). 대행사를 부르지 않았으므로 시도 수·상태를 그대로 두고 1초 [가정] 뒤로 미룬다.
+   * 대행사가 실제로 준 429·5xx는 여기로 오지 않는다(§10대로 #retry가 시도를 센다)
+   */
+  async #deferLocal(job: NotificationJob, now: Date): Promise<JobOutcome> {
+    await this.#putBack(job, new Date(now.getTime() + NOTIFY_LOCAL_LIMIT_DEFER_MS));
+    return 'local-limited';
+  }
+
+  /** 시도로 세지 않고 임대만 풀어 nextAttemptAt에 다시 집히게 한다. 쓰기가 실패하면 임대가 끝난 뒤(120초) 다음 바퀴가 다시 집는다 */
+  async #putBack(job: NotificationJob, nextAttemptAt: Date): Promise<void> {
+    try {
+      await this.d.store.saveJob({ ...job, nextAttemptAt, leaseUntil: null });
+    } catch (e) {
+      this.d.log?.({ kind: 'notify-worker', error: e instanceof Error ? e.message : String(e), dedupKey: job.dedupKey });
+    }
+  }
+
+  async #one(job: NotificationJob, now: Date, out: WorkerResult): Promise<JobOutcome> {
     if (now.getTime() >= job.expiresAt.getTime()) {
       await this.#finish(job, now, 'EXPIRED', null);
       out.expired += 1;
@@ -215,26 +305,18 @@ export class FanNotificationWorker {
       }
     }
 
-    if (job.channel === 'EMAIL') {
-      await this.#email(job, now, subscription, out, notice);
-      return;
-    }
+    if (job.channel === 'EMAIL') return this.#email(job, now, subscription, out, notice);
     if (job.channel === 'WEB_PUSH') {
       await this.#webPush(job, now, out);
       return;
     }
-    if (job.channel === 'SMS') {
-      await this.#sms(job, now, out, notice);
-      return;
-    }
-    if (job.channel === 'ALIMTALK') {
-      await this.#alimtalk(job, now, out, notice);
-      return;
-    }
+    if (job.channel === 'SMS') return this.#sms(job, now, out, notice);
+    if (job.channel === 'ALIMTALK') return this.#alimtalk(job, now, out, notice);
     await this.#terminate(job, now, 'DEAD', null, out, 'dead');
+    return undefined;
   }
 
-  async #email(job: NotificationJob, now: Date, subscription: NotificationSubscription | undefined, out: WorkerResult, notice?: BookingNoticeView): Promise<void> {
+  async #email(job: NotificationJob, now: Date, subscription: NotificationSubscription | undefined, out: WorkerResult, notice?: BookingNoticeView): Promise<JobOutcome> {
     // 흡수 계정은 이미 MERGED라 identity 받는 사람 조회가 주소를 주지 않는다. gRPC로 받아 inbox에 둔 주소로만 보낸다
     if (job.kind === 'ACCOUNT_MERGED_ABSORBED') {
       const email = this.d.absorbedNotices?.get(job.dedupKey);
@@ -251,6 +333,7 @@ export class FanNotificationWorker {
         await this.#finish(job, now, 'SENT', sent.providerMessageId ?? null);
         out.sent += 1;
       } catch (e) {
+        if (isLocalRateLimited(e)) return this.#deferLocal(job, now);
         const err = e instanceof MailTransportError ? e : new MailTransportError('RETRYABLE', e instanceof Error ? e.message : 'transport-error');
         if (err.kind === 'PERMANENT') await this.#terminate(job, now, 'DEAD', null, out, 'dead');
         else if (err.kind === 'UNKNOWN' && !needsDubiousRetry(job.kind as FanNoticeKind)) await this.#terminate(job, now, 'FAILED', null, out, 'failed');
@@ -320,6 +403,8 @@ export class FanNotificationWorker {
       this.d.signals?.cost?.('ses', 'EMAIL');
       if (job.kind === 'BOOKING_CONFIRMED') this.d.signals?.emailSent?.();
     } catch (e) {
+      // 우리 쪽 한도 거절은 보내기 실패가 아니다(대행사를 부르지 않았다). 실패 지표·시도 수를 쓰지 않는다
+      if (isLocalRateLimited(e)) return this.#deferLocal(job, now);
       this.d.signals?.emailFailed?.();
       const err = e instanceof MailTransportError ? e : new MailTransportError('RETRYABLE', e instanceof Error ? e.message : 'transport-error');
       if (err.kind === 'PERMANENT') await this.#terminate(job, now, 'DEAD', null, out, 'dead');
@@ -387,7 +472,7 @@ export class FanNotificationWorker {
     }
   }
 
-  async #sms(job: NotificationJob, now: Date, out: WorkerResult, notice?: BookingNoticeView): Promise<void> {
+  async #sms(job: NotificationJob, now: Date, out: WorkerResult, notice?: BookingNoticeView): Promise<JobOutcome> {
     if (!isSmsJobAllowed(job.kind, job.dedupKey) || !this.d.sms) {
       await this.#finish(job, now, 'FAILED', null);
       out.failed += 1;
@@ -432,6 +517,7 @@ export class FanNotificationWorker {
       out.sent += 1;
       this.d.signals?.cost?.('solapi', actual);
     } catch (e) {
+      if (isLocalRateLimited(e)) return this.#deferLocal(job, now);
       const err = e instanceof SmsTransportError ? e : new SmsTransportError(smsFailureKind(e), e instanceof Error ? e.message : 'transport-error');
       if (err.providerReject) this.d.signals?.solapiReject?.(err.providerReject);
       if (err.kind === 'PERMANENT') await this.#terminate(job, now, 'DEAD', null, out, 'dead');
@@ -444,7 +530,7 @@ export class FanNotificationWorker {
    * 알림톡(notify §4.8·§4.10.2). 같은 요청에서 `disableSms=false`로 문자 대체를 맡긴다.
    * 대행사가 한 요청에서 대체하지 못하는 영구 실패면 같은 예매에 문자 작업 하나를 더 만든다(둘 다 보내지 않는다).
    */
-  async #alimtalk(job: NotificationJob, now: Date, out: WorkerResult, notice?: BookingNoticeView): Promise<void> {
+  async #alimtalk(job: NotificationJob, now: Date, out: WorkerResult, notice?: BookingNoticeView): Promise<JobOutcome> {
     if (!this.d.sms) {
       await this.#finish(job, now, 'FAILED', null);
       out.failed += 1;
@@ -490,6 +576,8 @@ export class FanNotificationWorker {
         this.d.signals?.smsFallback?.();
       }
     } catch (e) {
+      // 우리 쪽 한도 거절은 대행사 응답이 아니다. 알림톡 응답 지표·시도 수를 쓰지 않는다
+      if (isLocalRateLimited(e)) return this.#deferLocal(job, now);
       const err = e instanceof SmsTransportError ? e : new SmsTransportError(smsFailureKind(e), e instanceof Error ? e.message : 'transport-error');
       if (err.reason === 'template-missing') this.d.signals?.templateFallback?.('no_active');
       if (err.providerReject) this.d.signals?.solapiReject?.(err.providerReject);
@@ -678,6 +766,8 @@ function csCaseErrorClassOf(e: unknown): string {
   const raw = e instanceof Error ? e.name : 'unknown';
   return /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(raw) ? raw : 'unknown';
 }
+
+const bookingCountOf = (jobs: readonly NotificationJob[]): number => jobs.filter((j) => j.kind === 'BOOKING_CONFIRMED').length;
 
 /** 문자 대행 오류의 `kind`를 읽는다. `kind`가 없는 오류는 다시 보낼 수 있는 실패로 본다 */
 function smsFailureKind(e: unknown): SmsFailureKind {
