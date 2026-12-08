@@ -149,28 +149,80 @@ async function headOnly(route: RouteName, headers: Record<string, string>): Prom
 const full = (route: RouteName, headers: Record<string, string>) =>
   svc.http.inject({ method: ROUTES[route].method, url: ROUTES[route].path, headers: { ...headers, 'content-type': 'application/json' }, payload: JSON.stringify({ a: 1 }) });
 
+/**
+ * 자리 잡기·놓기를 기다리는 기한(조건 확인 대기, 횟수가 아니라 시간으로 정한다. TA-V04). 조건이 서면 바로 넘어간다.
+ * 5초: 옛 고정 예산(약 1초)의 5배이면서 holder가 서버 요청 시간 한도(requestTimeoutMs 10_000)로 끊기기 전에
+ * 뒤 판정(거절 응답 최대 3초 + 닫힘 확인 최대 2초)이 들어갈 여유를 남긴다(docs/review/plans/FIX-flaky-2026-12-09.md 3절 ③). FIX-flaky-2026-12-09
+ */
+const SLOT_DEADLINE_MS = 5_000;
+
+/** 칸막이 자리가 찬 때의 429 problem type(guidelines §7 ②) */
+const SERVER_BUSY = 'https://peaket.example/problems/server-busy';
+
+/** 응답의 problem type. 진단 중에 JSON이 아닌 본문으로 던지지 않게 감싼다 */
+function typeOf(r: RawResponse | undefined): string | undefined {
+  try {
+    return problemType(r);
+  } catch {
+    return '(JSON 아닌 본문)';
+  }
+}
+
+/** holder 연결이 지금 무엇을 받았는지(실패 진단용). 신원 머리 값은 싣지 않는다 */
+async function holderState(holder: RawClient): Promise<string> {
+  const r = await holder.response(0, 0);
+  const type = typeOf(r);
+  const answered = r ? `응답 ${r.status}${type ? ` ${type}` : ''}` : '응답 없음';
+  const err = holder.error as NodeJS.ErrnoException | undefined;
+  return `holder ${answered}, 끊김 ${holder.ended}${err ? `, 소켓 오류 ${err.code ?? err.name}` : ''}`;
+}
+
 /** 옳은 신원으로 머리만 보내 그 경로의 자리를 붙잡는다(본문을 기다리는 동안 자리를 쥔다). 찼는지 먼저 단언한다 */
 async function holdSlot(route: RouteName, headers: Record<string, string>): Promise<{ release(): Promise<void> }> {
-  const holder = await headOnly(route, headers);
+  let holder = await headOnly(route, headers);
+  const started = Date.now();
   let full429 = 0;
-  for (let i = 0; i < 100; i++) {
-    if ((await full(route, headers)).statusCode === 429) {
+  let tries = 0;
+  let reopened = 0;
+  let last: number | undefined;
+  while (Date.now() - started < SLOT_DEADLINE_MS) {
+    const answered = await holder.response(0, 0);
+    if (answered !== undefined || holder.ended) {
+      // 확인 요청(full)이 자리를 잠깐 쥔 사이에 holder 머리가 판정되면 holder가 server-busy 429를 받고 닫힌다.
+      // 시험 준비 안의 경합이므로 같은 기한 안에서 holder를 다시 연다(판정을 다시 시도하는 것이 아니다, 계획 2절·3절 ③ 2). FIX-flaky-2026-12-09
+      if (answered?.status === 429 && typeOf(answered) === SERVER_BUSY) {
+        holder.destroy();
+        holder = await headOnly(route, headers);
+        reopened++;
+        continue;
+      }
+      // 그 밖의 응답·끊김·소켓 오류는 자리를 쥘 수 없는 연결이므로 더 기다리지 않는다
+      break;
+    }
+    tries++;
+    last = (await full(route, headers)).statusCode;
+    if (last === 429) {
       full429++;
       break;
     }
     await sleep(10);
   }
-  expect(full429, `${route}: 자리를 붙잡지 못했다(시험 준비)`).toBe(1);
+  const diag = `${await holderState(holder)}, holder 다시 엶 ${reopened}회, 마지막 full() ${last ?? '없음'}, ${Date.now() - started}ms 동안 ${tries}회 확인`;
+  expect(full429, `${route}: 자리를 붙잡지 못했다(시험 준비): ${diag}`).toBe(1);
   return {
     async release() {
       holder.destroy();
-      // 자리를 놓았는지(뒤 요청이 바로 들어가는지) 본다
-      for (let i = 0; i < 100; i++) {
-        const r = await full(route, headers);
-        if (r.statusCode !== 429) return;
+      // 자리를 놓았는지(뒤 요청이 바로 들어가는지) 기한 안에서 본다
+      const t0 = Date.now();
+      let n = 0;
+      let status: number | undefined;
+      while (Date.now() - t0 < SLOT_DEADLINE_MS) {
+        n++;
+        status = (await full(route, headers)).statusCode;
+        if (status !== 429) return;
         await sleep(20);
       }
-      throw new Error(`${route}: 붙잡은 연결을 끊었는데 자리를 놓지 않았다(시험 준비)`);
+      throw new Error(`${route}: 붙잡은 연결을 끊었는데 자리를 놓지 않았다(시험 준비): 마지막 full() ${status ?? '없음'}, ${Date.now() - t0}ms 동안 ${n}회 확인`);
     },
   };
 }
@@ -209,7 +261,8 @@ describe('W9F3 F5 칸막이 경로는 신원을 먼저 본다', () => {
       anon2.destroy();
       await hold.release();
     }
-  }, 20_000);
+    // 한도는 자리 잡기·놓기 기한(각 SLOT_DEADLINE_MS)이 먼저 진단 문구를 내게 하는 바깥 울타리다. FIX-flaky-2026-12-09
+  }, 30_000);
 
   test('W9F3 F5 앞 판정은 가드와 같은 거절을 자리 잡기 전에 낸다 [ASVS v5.0.0-8.3.1] [ASVS v5.0.0-8.2.1]', async () => {
     const terminatedHeaders = partner();
@@ -244,7 +297,9 @@ describe('W9F3 F5 칸막이 경로는 신원을 먼저 본다', () => {
       // 거절 요청은 처리기에 닿지 않았다(자리를 붙잡고 놓는 옳은 요청은 다른 계정이라 계정으로 가른다)
       expect(principals.filter((p) => p.accountId === c.headers['x-user-id']), `${c.what}: 처리기에 닿았다`).toEqual([]);
     }
-  }, 60_000);
+    // 한도: 사례 여덟 × 최악 15초(자리 잡기 5초 + 거절 응답 최대 3초 + 닫힘 확인 2초 + 놓기 5초)를 덮어
+    // 시험 한도보다 기한의 진단 문구가 먼저 나오게 하는 바깥 울타리다(계획 3절 ③ 6). FIX-flaky-2026-12-09
+  }, 120_000);
 
   test('W9F3 V-F5f 허용 역할이 public뿐이면 ①이 없고 [public, fan]이면 ①이 있다(신원이 있을 때만) [ASVS v5.0.0-8.3.1]', async () => {
     // [public, fan]: 신원 없는 익명 요청은 통과해 자리를 쥘 수 있다(자리를 붙잡는 요청)
@@ -284,7 +339,8 @@ describe('W9F3 F5 칸막이 경로는 신원을 먼저 본다', () => {
       holder.destroy();
     }
     expect(authz.calls, 'public뿐 경로는 identity를 묻지 않는다').toBe(0);
-  }, 20_000);
+    // 한도는 자리 잡기·놓기 기한(각 SLOT_DEADLINE_MS)이 먼저 진단 문구를 내게 하는 바깥 울타리다. FIX-flaky-2026-12-09
+  }, 30_000);
 
   test('W9F3 F5 옳은 신원은 지금처럼 처리되고 identity는 캐시로 한 번만 묻는다 [ASVS v5.0.0-8.3.1]', async () => {
     const headers = partner({ valid: true, role: 'partner_member', tenantId: TENANT });

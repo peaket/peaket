@@ -99,7 +99,9 @@ describe('판매 자격 명단 올리기(메모리)', () => {
     // 맨 앞 BOM 하나는 버리고 첫 줄을 읽는다. 둘째 BOM은 글자로 남아 형식 오류다
     const bom = await upload(productionId, '﻿PK7-42Q9\n﻿AB1-CD2E\n');
     expect(JSON.parse(bom.payload)).toMatchObject({ applied: 1, invalidLineCount: 1, invalidLines: [2] });
-  });
+    // 한도 30초: 정본 8MiB 둘레 본문(8MiB+64KB+1, 8MiB+1, 'A\n'×4Mi)을 실제로 만들고 multipart로 싸 서버가 해석하는 CPU·메모리 일이다.
+    // CI 가장 나쁜 값 5,794ms의 약 5배(150행 50만 줄 시험의 60초와 같은 까닭, docs/review/plans/FIX-flaky-2026-12-09.md 2절 ②). FIX-flaky-2026-12-09
+  }, 30_000);
 
   test('Q-T36 ⑥ 결과는 반영 수·형식 오류 줄·없는 코드 줄의 행 번호와 SHA-256뿐이고 계정 ID를 싣지 않는다 [ASVS v5.0.0-2.2.1]', async () => {
     const { productionId, eventId } = seed();

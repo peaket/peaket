@@ -51,7 +51,9 @@ beforeAll(async () => {
   // type-escape: 클라이언트 생성자는 서비스 정의에서 오고 타입이 느슨해 시험 쪽 Unary 모양으로 읽는다
   const Client = pkg.QueueService as unknown as new (address: string, credentials: grpc.ChannelCredentials) => grpc.Client & { IsolateWaiting: Unary };
   client = new Client(`127.0.0.1:${server.port}`, grpc.credentials.createInsecure());
-});
+  // 한도 120초: 위 두 load()가 reassess 모듈 그래프를 처음 평가하는 비용이다. 부하 실행에서 기본 한도(10초)를 넘은 기록이 있다
+  // (docs/review/plans/FIX-flaky-2026-12-09.md 2절 ①·3절 ① 5). FIX-flaky-2026-12-09
+}, 120_000);
 
 afterAll(async () => {
   client?.close();
@@ -119,6 +121,21 @@ describe('QueueService.IsolateWaiting [F-04-21-consume]', () => {
 });
 
 describe('queue-svc 재평가 조립', () => {
+  // 네 모듈의 첫 동적 import(모듈 그래프 전체 첫 평가)는 이 묶음 준비 함수에서 한다. 시험 몸에는 단언만 남긴다.
+  // load()는 모듈이 없으면 null을 돌려주므로 준비 함수는 실패하지 않고, 없으면 시험 몸의 need()가 단언으로 실패한다.
+  let appLoaded: Record<string, unknown> | null = null;
+  let reassessLoaded: Record<string, unknown> | null = null;
+  let memLoaded: Record<string, unknown> | null = null;
+  let useLoaded: Record<string, unknown> | null = null;
+  beforeAll(async () => {
+    appLoaded = await load<Record<string, unknown>>('../src/app.module.js');
+    reassessLoaded = await load<Record<string, unknown>>('../src/modules/reassess/reassess.module.js');
+    memLoaded = await load<Record<string, unknown>>('../src/modules/reassess/adapters/memory-waiting-isolation.js');
+    useLoaded = await load<Record<string, unknown>>('../src/modules/reassess/application/isolate-waiting.js');
+    // 한도 120초: 모듈 그래프 첫 평가 비용이 로컬 가장 나쁜 회에 네 import 합 약 48.3초였다(docs/review/plans/FIX-flaky-2026-12-09.md 2절 ①).
+    // 준비 함수 기본 한도(10초)를 넘을 수 있어 그 측정값의 약 2.5배를 적는다. FIX-flaky-2026-12-09
+  }, 120_000);
+
   test('F-04-21-consume AppModule.register의 reassess 메모리 갈래가 ReassessModule을 import하고 IsolateWaiting을 제공·export한다', async () => {
     interface ProviderLike {
       provide?: unknown;
@@ -131,10 +148,10 @@ describe('queue-svc 재평가 조립', () => {
       exports?: unknown[];
     }
 
-    const appMod = need(await load<Record<string, unknown>>('../src/app.module.js'), 'app.module 모듈');
-    const reassessMod = need(await load<Record<string, unknown>>('../src/modules/reassess/reassess.module.js'), 'reassess.module 모듈');
-    const memMod = need(await load<Record<string, unknown>>('../src/modules/reassess/adapters/memory-waiting-isolation.js'), 'memory-waiting-isolation 모듈');
-    const useMod = need(await load<Record<string, unknown>>('../src/modules/reassess/application/isolate-waiting.js'), 'isolate-waiting 모듈');
+    const appMod = need(appLoaded, 'app.module 모듈');
+    const reassessMod = need(reassessLoaded, 'reassess.module 모듈');
+    const memMod = need(memLoaded, 'memory-waiting-isolation 모듈');
+    const useMod = need(useLoaded, 'isolate-waiting 모듈');
     const AppModule = member<{ register(o: unknown): DynModule }>(appMod, 'AppModule', 'app.module.ts');
     const ReassessModule = member<{ register(o: unknown): DynModule } & object>(reassessMod, 'ReassessModule', 'reassess.module.ts');
     const MemoryWaiting = member<new (c: unknown) => object>(memMod, 'MemoryWaitingIsolation', 'memory-waiting-isolation.ts');
