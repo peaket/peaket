@@ -1008,6 +1008,7 @@
 | R-959 | 일괄 환불이 온세일 윈도우로 미뤄져도 관제 진행률 계약·SCR-047에 보이지 않아 운영자가 멈춘 까닭을 알 수 없었다 | docs/api/proto/peaket/purchase/v1/refund.proto, docs/api/openapi.yaml, services/purchase-svc/src/modules/refund/, services/ops-svc/src/modules/, apps/console-host/src/pages/cancellation/ | 미룸 중일 때만 since·until을 싣고 관제 상세·배너로 보이며 파트너 응답에는 싣지 않는다(R-T53 ⑪~⑬) | 통과 |
 | R-960 | 판매자 정보 변경 결정이 core 구조화 로그·DB에만 남고 ops 감사 체인에 들어가지 않아 관리 행위 감사가 끊겼다 | docs/features/settlement.md §6·§8·§11~§15, services/core-svc/src/modules/catalog/, services/core-svc/migrations/0079·0080, services/ops-svc/src/modules/audit/audit-intake.ts, packages/platform/src/metrics.ts | 결정마다 사유 해시·바뀐 칸 이름만 실은 감사 기록을 바로 보내고 실패는 relay가 다시 보내며 거절 3번이면 영구 실패로 보인다(J-T43 ①~⑦) | 통과 |
 | R-961 | 표본 후보 원장 적재가 실제 Kafka에서 배정까지 끝에서 끝으로 이어지는지 본 시험이 없었다(BOT-080 T2) | services/ops-svc/test-int/bot-sample-e2e.int.test.ts, docs/blog/m3-bot-evaluation.md | 실제 Kafka·ClickHouse·PostgreSQL로 적재 → 원장 → 배정을 정확한 값으로 보는 통합 시험 ⑩~⑭를 두고 블로그 초안을 정본에 맞춤 | 통과 |
+| R-962 | 월렛 안내 예약 생산자가 단위 시험으로만 증명됐고, 재시도한 안내가 자기 재시도 시각 때문에 일정 바뀜으로 만료됐다 | services/core-svc/test-int/notify-wallet-reminder.int.test.ts, services/core-svc/src/modules/notify/application/wallet-reminder-guard.ts, docs/features/notify.md §4.15 | 실제 PostgreSQL·ticket gRPC 왕복 통합을 CI에 두고, 가드는 슬롯 비교를 첫 시도에서만 하며 재시도에도 회차·보유자·키는 다시 본다 | 통과 |
 
 ## 4. 숫자 일치표
 
