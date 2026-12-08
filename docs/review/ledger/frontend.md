@@ -20,7 +20,7 @@
 | FE-T7 | — | 구매 세션 서명 | 벡터 일치 | 자동 시험 | B | 시험: packages/api-client/test/purchase-crypto.test.ts, packages/platform/test/purchase-auth.test.ts 외 1곳 |
 | FE-T8 | — | 결제 복귀 | 결제 값이 담긴 주소를 바로 지운다, 접수 202 | 사람 확인 | B | 브라우저 확인 · docs/review/browser-check/HOT-356-358.md에서 시뮬레이터 성공과 새로고침을 봤다. 포트원 복귀와 쿠키 없는 첫 요청은 아직 못 봤다 |
 | FE-T9 | — | 이진 해독기 경계 | 예외 없이 버리고, 경계 밖 읽기 0 | 다른 단계 | B | 미정 · 이진 해독기 경계는 좌석맵 패키지 단계 몫이다. 시범에서는 서버와의 맞물림 시험만 더했다 |
-| FE-T10 | — | 좌석맵 성능과 네트워크 | 첫 그림 1초, INP 200ms, 긴 작업 0, 상태 메시지 처리 p95 2ms [가정]. 힙 감축률(v0 대비 70%)은 보조 숫자로… | 측정 | B | LCH-200 · 좌석맵 성능과 네트워크(측정 캠페인). 2026-11-25 F-08-1 랩(`tools/web-checks/seats/lab.spec.mjs`… |
+| FE-T10 | — | 좌석맵 성능과 네트워크 | 첫 그림 1초(대기 중 미리 받은 캐시 상태에서 잰 값, §5.8 '판정은 둘로 나눈다'), INP 200ms, 긴 작업 0, 상태 메시지 처리 p95 2ms… | 측정 | B | LCH-200 · 좌석맵 성능과 네트워크(측정 캠페인). 2026-11-25 F-08-1 랩(`tools/web-checks/seats/lab.spec.mjs`… |
 | FE-T11 | — | 좌석 연결 상태 | §3.5 전이, 기계의 모든 전이를 경로가 덮는다, 30초 안에 스스로 회복, 같은 구역 스냅샷 재요청은 동시에 하나 | 자동 시험 | B | 시험: apps/web/scripts/mock-api.test.mjs, apps/web/src/_pages/seats/model/connection-machine.test.mjs 외 5곳 |
 | FE-T12 | — | 돌아갈 주소와 URL 조각 | 모두 첫 화면으로 보내고 조각은 바로 지운다 | 자동 시험 | B | 시험: apps/web/src/_pages/login/model/state.test.mjs, apps/web/src/features/social-login/server/login-routes.test.mjs 외 1곳 |
 | FE-T13 | — | 저장소 정리 | §3.12 표대로 | 빈칸 | B | — |

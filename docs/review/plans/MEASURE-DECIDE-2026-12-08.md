@@ -186,7 +186,20 @@
 
 ## 구현 결과
 
-(doc 담당이 적는다)
+doc 담당(2026-12-08). 새 ADR 번호는 계획대로 0446이다(커밋 직전 `ls docs/adr` 끝 0445, `origin/develop` 끝 `a12de6806`에 0446 없음).
+
+- **바꾼 파일**:
+  - 새 ADR: docs/adr 아래 `0446-seatmap-lab-warm-cache-and-o-t40-accept-miss.md`(§2.1, 결정 아홉, 머리마다 '(소유자)'·'(추천 적용)').
+  - `docs/frontend.md` [1]·[2], `docs/features/offline-gate.md` [3], `docs/BUILD_ORDER.md` [4]~[8], `docs/review/ledger-notes.md` [9]·[10], `docs/review/measurements/F-08-1.md` [11], `docs/review/measurements/F-05-9-k10.md` [12]. 원문 열두 개를 바꾸기 전에 다시 세어 모두 파일마다 1번이었다. `ADR-NNNN`은 모두 'ADR-' 뒤 0446으로 바꿨다.
+  - **계획 밖 하나**: `docs/review/ledger/frontend.md`. [2]가 FE-T10 기준 칸을 바꿔 `node tools/ci/ledger.mjs --check`가 "docs/review/ledger/frontend.md: 다시 쓴다"로 실패했다. `node tools/ci/ledger.mjs`로 다시 만들었고 바뀐 것은 FE-T10 행 기준 칸 한 줄뿐이다(생성물). 게이트 7의 '일곱 파일' 밖이지만 게이트 3을 지키려면 같은 커밋에 있어야 한다.
+- **게이트(§3)**:
+  1. `python -X utf8 tools/doc-check/check_all.py` → 오류 0, 경고 13, 통과(기준과 같음).
+  2. `node tools/ci/release-scope.mjs --check` → 기능 118개(release 39, gate 0, frozen-local 79), gates 0개, frozen 79개, 통과.
+  3. `node tools/ci/ledger.mjs --check` → 장부가 맞다(항목 4385개, 빈칸 351, ID만 956, 미검증 15). 위 생성물을 다시 만든 뒤다.
+  4. 글자 대조(일회용 파이썬): [2]·[4]~[10] 원문 뒤 트리 0번·새 글 1번, [1]·[11]·[12] 원문 1번(앞머리로 남음)·새 글 1번, [3] 새 글 1번. [3]은 원문 끝 ` | QR-SA-1…`이 새 글 가운데로 밀려 원문 글자 그대로는 0번이다.
+  5. 내가 고친 파일에 `ADR-NNNN` 없음. `git grep`은 이 묶음 밖 지난 문서(ADR-0175·0177 본문의 '기준 시점' 꼴, `docs/architecture.md` §11.1 설명, RECLASS-2026-12-04 계획)의 자리 표시를 잡으며 기준 트리와 같다. 'ADR-' 뒤 0446 참조 수: BUILD_ORDER 4, offline-gate 1, frontend 1, ledger-notes 2, 측정 보고 둘 각 1(모두 0보다 큼).
+  6. 새 ADR 결정 아홉, 머리 표시 '(소유자)' 1·2·5·6·7, '(추천 적용)' 3·4·8·9, 상태 줄에도 같은 구분.
+  7. 고친 파일: 위 여덟(계획 일곱 + 장부 생성물 하나)과 이 계획 파일.
 
 ## 리뷰
 
@@ -206,5 +219,5 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-lane-measure-decide-plan | claude-opus-5-5 | 2026-12-08T12:50+09:00 | 2026-12-08T13:11+09:00 |
-| doc | claude-lane-measure-decide-doc | claude-opus-5-5 | | |
+| doc | claude-lane-measure-decide-doc | claude-opus-5-5 | 2026-12-08T13:11+09:00 | 2026-12-08T13:20+09:00 |
 | review | claude-lane-measure-decide-review | claude-opus-5-5 | | |
