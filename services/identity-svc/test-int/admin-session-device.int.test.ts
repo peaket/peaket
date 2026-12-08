@@ -93,25 +93,29 @@ async function loginSecondStep(a: { id: string; seed: Buffer }, userAgent: strin
 
 describe('BOT-152 ㉑ 계정 상세의 세션 기기 칸(PostgreSQL, F-09-6-t2 S3)', () => {
   test('BOT-152 ㉑-5 PostgreSQL에서 로그인 2단계로 연 세션의 상세 browser·os가 나온다', async () => {
+    // 관리 계정은 세션이 둘까지라(셋째 로그인이 가장 오래된 세션을 끝내고 기기 이름을 비운다) 계정 둘에 나눠 연다
     const a = await opsAccount();
+    const b = await opsAccount();
     const chrome = await loginSecondStep(a, CHROME_UA, 'dev-chrome');
     const firefox = await loginSecondStep(a, FIREFOX_UA, 'dev-firefox');
-    const unknown = await loginSecondStep(a, 'curl/8.5.0', 'dev-curl');
+    const unknown = await loginSecondStep(b, 'curl/8.5.0', 'dev-curl');
     // DB에는 원문이 아니라 화면용 기기 이름만 있다
-    const rows = await q<{ id: string; device_label: string | null }>('select id, device_label from admin_session where admin_account_id = $1 order by created_at', [a.id]);
-    expect(rows).toEqual([
+    const rowsOf = (id: string) => q<{ id: string; device_label: string | null }>('select id, device_label from admin_session where admin_account_id = $1 order by created_at', [id]);
+    expect(await rowsOf(a.id)).toEqual([
       { id: chrome, device_label: 'Chrome · Windows' },
       { id: firefox, device_label: 'Firefox · macOS' },
-      { id: unknown, device_label: null },
     ]);
+    expect(await rowsOf(b.id)).toEqual([{ id: unknown, device_label: null }]);
     const got = await manage.get(a.id);
     expect(got).not.toBeNull();
     const byId = new Map(got!.sessions.map((s) => [s.sessionId, s]));
-    expect(got!.sessions).toHaveLength(3);
+    expect(got!.sessions).toHaveLength(2);
     expect(byId.get(chrome)).toMatchObject({ sessionId: chrome, browser: 'Chrome', os: 'Windows' });
     expect(byId.get(firefox)).toMatchObject({ sessionId: firefox, browser: 'Firefox', os: 'macOS' });
-    expect(byId.get(unknown)).toMatchObject({ sessionId: unknown, browser: '', os: '' });
-    const wire = JSON.stringify(got);
+    const other = await manage.get(b.id);
+    expect(other!.sessions).toHaveLength(1);
+    expect(other!.sessions[0]).toMatchObject({ sessionId: unknown, browser: '', os: '' });
+    const wire = JSON.stringify([got, other]);
     for (const raw of [IP, 'Mozilla', '131.0.0.0', 'rv:133.0', 'curl']) expect(wire, raw).not.toContain(raw);
   });
 });
