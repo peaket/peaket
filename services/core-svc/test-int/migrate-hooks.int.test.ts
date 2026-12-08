@@ -17,8 +17,13 @@ const RELAY = `${DB}_outbox_relay`;
 const MAINTENANCE = `${DB}_maintenance`;
 /** 정비 역할이 ANALYZE할 파티션 부모 표(docs/data.md §2 '파티션 표 규칙'의 대상 표 가운데 이 DB의 것: Outbox·notification_delivery) */
 const MAINTAIN_TABLES = ['outbox', 'notification_delivery'];
-/** 정비 역할이 지난 행을 지울 표(보존 나눠 지우기·정비 시간 정리): 멱등 기록 idempotency_record(docs/data.md §2 '서비스마다 둔 멱등 기록 표': 24시간 뒤 정비 시간에 지운다, docs/BUILD_ORDER.md BAS-060 R-224 '멱등 기록 지우기'), 보류 표 held_event(docs/data.md §4의 15 'DB 권한': 정비 역할은 행 지우기). 통계 스냅샷 stat_snapshot은 정본이 권한 종류를 정하지 않아 넣지 않는다(계획 '실패 확인') */
-const RETENTION_TABLES: string[] = ['idempotency_record', 'held_event'];
+/** 정비 역할이 지난 행을 지울 표(보존 나눠 지우기·정비 시간 정리): 보류 표 held_event(docs/data.md §4의 15 'DB 권한': 정비 역할은 행 지우기). 멱등 기록 idempotency_record는 아래 MAINTENANCE_NO_DELETE_TABLES. 통계 스냅샷 stat_snapshot은 정본이 권한 종류를 정하지 않아 넣지 않는다(계획 '실패 확인') */
+const RETENTION_TABLES: string[] = ['held_event'];
+/**
+ * 정비 역할이 권한을 갖지 않는 표. core 멱등 기록 idempotency_record는 행 보안 표라 정비 연결이 표 소유자로 지우고 core_maintenance에는 권한을 주지 않는다
+ * (ADR-0337 결정 3, services/core-svc/test-int/idempotency-rls.int.test.ts AZ-T17 ⑧과 같은 근거, 계획 '시험 이의' TO-01)
+ */
+const MAINTENANCE_NO_DELETE_TABLES = ['idempotency_record'];
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -160,6 +165,10 @@ describe('core-svc 마이그레이션 직후 훅과 역할 SQL(F-09-2-t2)', () =
     for (const t of RETENTION_TABLES) {
       checks[`maintenance ${t} DELETE`] = `has_table_privilege('${MAINTENANCE}', '${t}', 'DELETE')`;
       want[`maintenance ${t} DELETE`] = true;
+    }
+    for (const t of MAINTENANCE_NO_DELETE_TABLES) {
+      checks[`maintenance ${t} DELETE`] = `has_table_privilege('${MAINTENANCE}', '${t}', 'DELETE')`;
+      want[`maintenance ${t} DELETE`] = false;
     }
     expect(await privileges(url, checks)).toEqual(want);
     // Outbox의 칸마다 고치기 권한을 본다: sent_at 밖의 칸은 고칠 수 없다(칸 목록은 정본 docs/data.md §4의 7 '칸'이 다 있는지 먼저 본다)
