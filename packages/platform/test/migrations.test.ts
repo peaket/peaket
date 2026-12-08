@@ -345,6 +345,33 @@ describe('마이그레이션 실행기', () => {
     expect(core).not.toMatch(/order_event/);
   });
 
+  // docs/devops.md §7.2 '도구 판정과 실행기 계약': pgstattuple 확장 설치와 EXECUTE만 42501이면 건너뛰고 알림(NOTICE)을 남긴다.
+  // db/roles.sql은 이 함수의 결과를 담으므로 같은 꼴이어야 한다(FIX-f092-roles-2026-12-08 계획 범위, 시험 리뷰 RV-01)
+  it('[ASVS v5.0.0-13.2.2] BAS-060 ④-c roleStatements의 pgstattuple 두 문장은 42501만 잡아 RAISE NOTICE로 건너뛰는 DO 블록 하나 안에 있다', () => {
+    const sql = roleStatements('payment', { outboxTable: 'outbox', maintenanceTables: ['payment'] })
+      .join('\n')
+      .replace(/--[^\n]*/g, '');
+    const DO_BLOCK = /\bDO\s+(\$[A-Za-z_]*\$)([\s\S]*?)\1/gi;
+    // 블록 밖에는 pgstattuple 문장이 없다
+    expect(sql.replace(DO_BLOCK, '')).not.toMatch(/pgstattuple/i);
+    const guarded = [...sql.matchAll(DO_BLOCK)].map((m) => m[2]!).filter((b) => /pgstattuple/i.test(b));
+    expect(guarded).toHaveLength(1);
+    const block = guarded[0]!;
+    const at = block.search(/\bEXCEPTION\b/i);
+    expect(at).toBeGreaterThan(0);
+    const body = block.slice(0, at);
+    const handler = block.slice(at);
+    const create = body.search(/CREATE\s+EXTENSION\s+IF\s+NOT\s+EXISTS\s+pgstattuple\b/i);
+    const grant = body.search(/GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+pgstattuple\s*\(\s*regclass\s*\)\s+TO\s+"?payment_maintenance"?/i);
+    expect(create).toBeGreaterThanOrEqual(0);
+    expect(grant).toBeGreaterThan(create);
+    // 잡는 조건은 권한 없음(42501) 하나뿐이다. WHEN OTHERS처럼 다른 오류까지 삼키지 않는다
+    const conditions = [...handler.matchAll(/\bWHEN\s+([\s\S]*?)\s+THEN\b/gi)].map((m) => m[1]!.replace(/\s+/g, ' ').trim());
+    expect(conditions).toHaveLength(1);
+    expect(conditions[0]).toMatch(/^(insufficient_privilege|SQLSTATE '42501')$/i);
+    expect(handler).toMatch(/\bRAISE\s+NOTICE\b/i);
+  });
+
   it('D-T9 트랜잭션 밖 표시는 첫 줄에만 인정한다', async () => {
     const dir = await migrations({
       '0000_late.sql': '-- 설명\n-- peaket:no-transaction\nCREATE INDEX CONCURRENTLY a_idx ON a (id);',

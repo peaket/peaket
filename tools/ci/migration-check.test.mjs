@@ -283,6 +283,63 @@ test('[ASVS v5.0.0-13.2.2] 서비스별 역할 SQL은 릴레이에 SELECT와 sen
   }
 });
 
+/**
+ * pgstattuple 확장 설치와 그 EXECUTE 주기만 권한이 없으면(42501) 건너뛰고 알림을 남긴다(docs/devops.md §7.2 '도구 판정과 실행기 계약').
+ * 두 문장이 DO 블록 하나 안에 차례로 있고, 잡는 조건이 insufficient_privilege(또는 SQLSTATE '42501') 하나뿐이며(WHEN OTHERS 같은 넓은 잡기 없음),
+ * 그 처리에 RAISE NOTICE가 있는지 본다. 어긴 까닭 목록을 돌려준다(빈 목록이면 맞다). FIX-f092-roles-2026-12-08 시험 리뷰 RV-01
+ */
+function pgstattupleGuardProblems(sql, maintenance) {
+  const text = sql.replace(/--[^\n]*/g, '');
+  const DO_BLOCK = /\bDO\s+(\$[A-Za-z_]*\$)([\s\S]*?)\1/gi;
+  const problems = [];
+  if (/pgstattuple/i.test(text.replace(DO_BLOCK, ''))) problems.push('DO 블록 밖에 pgstattuple 문장이 있다');
+  const guarded = [...text.matchAll(DO_BLOCK)].map((m) => m[2]).filter((b) => /pgstattuple/i.test(b));
+  if (guarded.length !== 1) return [...problems, `pgstattuple이 든 DO 블록이 ${guarded.length}개다`];
+  const block = guarded[0];
+  const at = block.search(/\bEXCEPTION\b/i);
+  if (at < 0) return [...problems, 'EXCEPTION 절이 없다'];
+  const body = block.slice(0, at);
+  const handler = block.slice(at);
+  const create = body.search(/CREATE\s+EXTENSION\s+IF\s+NOT\s+EXISTS\s+pgstattuple\b/i);
+  const grant = body.search(new RegExp(`GRANT\\s+EXECUTE\\s+ON\\s+FUNCTION\\s+pgstattuple\\s*\\(\\s*regclass\\s*\\)\\s+TO\\s+"?${maintenance}"?`, 'i'));
+  if (create < 0 || grant < 0 || grant < create) problems.push(`블록 본문에 확장 설치 뒤 ${maintenance} EXECUTE 주기가 차례로 있지 않다`);
+  const conditions = [...handler.matchAll(/\bWHEN\s+([\s\S]*?)\s+THEN\b/gi)].map((m) => m[1].replace(/\s+/g, ' ').trim());
+  if (conditions.length !== 1 || !/^(insufficient_privilege|SQLSTATE '42501')$/i.test(conditions[0])) problems.push(`잡는 조건이 42501 하나가 아니다: ${JSON.stringify(conditions)}`);
+  if (!/\bRAISE\s+NOTICE\b/i.test(handler)) problems.push('건너뛸 때 RAISE NOTICE가 없다');
+  return problems;
+}
+
+test('BAS-060 ④-c 판정 함수 자체: 42501만 잡고 알림을 남기는 블록은 맞고, 넓은 잡기·알림 없음·블록 밖 문장·한 문장 빠짐은 어긋난다', () => {
+  const block = (handler) =>
+    `DO $$ BEGIN\n  CREATE EXTENSION IF NOT EXISTS pgstattuple;\n  GRANT EXECUTE ON FUNCTION pgstattuple(regclass) TO "x_maintenance";\n${handler}\nEND $$;`;
+  assert.deepEqual(pgstattupleGuardProblems(block("EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'skip: %', SQLERRM;"), 'x_maintenance'), []);
+  assert.deepEqual(pgstattupleGuardProblems(block("EXCEPTION WHEN SQLSTATE '42501' THEN RAISE NOTICE 'skip';"), 'x_maintenance'), []);
+  assert.notDeepEqual(pgstattupleGuardProblems(block('EXCEPTION WHEN OTHERS THEN NULL;'), 'x_maintenance'), []);
+  assert.notDeepEqual(pgstattupleGuardProblems(block("EXCEPTION WHEN OTHERS THEN RAISE NOTICE 'skip';"), 'x_maintenance'), []);
+  assert.notDeepEqual(pgstattupleGuardProblems(block("EXCEPTION WHEN insufficient_privilege OR undefined_file THEN RAISE NOTICE 'skip';"), 'x_maintenance'), []);
+  assert.notDeepEqual(pgstattupleGuardProblems(block("EXCEPTION WHEN insufficient_privilege THEN NULL; WHEN OTHERS THEN RAISE NOTICE 'skip';"), 'x_maintenance'), []);
+  assert.notDeepEqual(pgstattupleGuardProblems(block('EXCEPTION WHEN insufficient_privilege THEN NULL;'), 'x_maintenance'), []);
+  assert.notDeepEqual(pgstattupleGuardProblems('CREATE EXTENSION IF NOT EXISTS pgstattuple;\nGRANT EXECUTE ON FUNCTION pgstattuple(regclass) TO "x_maintenance";', 'x_maintenance'), []);
+  assert.notDeepEqual(
+    pgstattupleGuardProblems(`${block("EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'skip';")}\nGRANT EXECUTE ON FUNCTION pgstattuple(regclass) TO "x_maintenance";`, 'x_maintenance'),
+    [],
+  );
+  assert.notDeepEqual(
+    pgstattupleGuardProblems("DO $$ BEGIN\n  CREATE EXTENSION IF NOT EXISTS pgstattuple;\nEXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'skip';\nEND $$;", 'x_maintenance'),
+    [],
+  );
+});
+
+test('[ASVS v5.0.0-13.2.2] BAS-060 ④-c 여섯 서비스 db/roles.sql의 pgstattuple 두 문장은 42501만 잡아 알림을 남기고 건너뛰는 DO 블록 하나 안에 있다(docs/devops.md §7.2)', () => {
+  const services = ['core-svc', 'identity-svc', 'ops-svc', 'payment-svc', 'purchase-svc', 'ticket-svc'];
+  const found = {};
+  for (const service of services) {
+    const db = service.replace(/-svc$/, '');
+    found[service] = pgstattupleGuardProblems(readFileSync(join(REPO, 'services', service, 'db', 'roles.sql'), 'utf8'), `${db}_maintenance`);
+  }
+  assert.deepEqual(found, Object.fromEntries(services.map((s) => [s, []])));
+});
+
 test('[ASVS v5.0.0-13.2.2] roles 검사는 역할 분리를 어긴 db/roles.sql을 막는다', () => {
   const good = temp({
     'services/core-svc/db/roles.sql': [

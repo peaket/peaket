@@ -302,7 +302,7 @@ describe('마이그레이션과 표 모양', () => {
       { relname: 'payment_event', grantee: 'payment_maintenance', privilege_type: 'DELETE' },
       { relname: 'payment_event', grantee: 'payment_maintenance', privilege_type: 'MAINTAIN' },
     ]);
-    // 칸 단위 권한: 릴레이는 outbox.sent_at 고치기 하나이고, 릴레이·정비 밖의 역할(앱, PUBLIC 등)은 칸 권한도 없다
+    // 칸 단위 권한: 릴레이는 outbox.sent_at 고치기 하나이고, 릴레이·정비 밖의 역할(앱, PUBLIC 등)은 칸 권한이 없다(아래 목록 전체 비교)
     const columnGrants = await q<{ relname: string; attname: string; grantee: string; privilege_type: string }>(
       `select c.relname, a.attname, case when x.grantee = 0 then 'PUBLIC' else pg_get_userbyid(x.grantee) end as grantee, x.privilege_type
          from pg_attribute a join pg_class c on c.oid = a.attrelid cross join lateral aclexplode(a.attacl) x
@@ -310,8 +310,16 @@ describe('마이그레이션과 표 모양', () => {
         order by c.relname, a.attname, grantee, x.privilege_type`,
       [TABLES],
     );
-    expect(columnGrants.filter((g) => g.grantee === 'payment_outbox_relay')).toEqual([{ relname: 'outbox', attname: 'sent_at', grantee: 'payment_outbox_relay', privilege_type: 'UPDATE' }]);
-    expect(columnGrants.filter((g) => g.grantee !== 'payment_outbox_relay' && g.grantee !== 'payment_maintenance')).toEqual([]);
+    // 정비 역할의 칸 권한은 보존 나눠 지우기가 지울 행을 고르는 데 쓰는 키 칸뿐이다: payment.id SELECT·UPDATE(`select id … for update`),
+    // 자식 표 payment_event·payment_confirm_job의 payment_id SELECT(`delete … where payment_id = …`). 정본 줄은 없고 출처는
+    // services/payment-svc/db/roles.sql의 F-01-11-s2 OPS-140 주석과 docs/review/plans/F-01-11-s2.md OPS-140-S2-3이다(시험 리뷰 RV-02)
+    expect(columnGrants).toEqual([
+      { relname: 'outbox', attname: 'sent_at', grantee: 'payment_outbox_relay', privilege_type: 'UPDATE' },
+      { relname: 'payment', attname: 'id', grantee: 'payment_maintenance', privilege_type: 'SELECT' },
+      { relname: 'payment', attname: 'id', grantee: 'payment_maintenance', privilege_type: 'UPDATE' },
+      { relname: 'payment_confirm_job', attname: 'payment_id', grantee: 'payment_maintenance', privilege_type: 'SELECT' },
+      { relname: 'payment_event', attname: 'payment_id', grantee: 'payment_maintenance', privilege_type: 'SELECT' },
+    ]);
 
     const owners = await q<{ tablename: string; tableowner: string }>(`select tablename, tableowner from pg_tables where schemaname = 'public' and tablename = any($1) order by tablename`, [TABLES]);
     expect(owners).toEqual(TABLES.map((tablename) => ({ tablename, tableowner: 'postgres' })));
