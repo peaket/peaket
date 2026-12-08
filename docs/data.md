@@ -2976,15 +2976,18 @@ erDiagram
     }
     ops_alert_record {
         uuid id PK "UUIDv7. ops-svc가 Alertmanager 웹훅(메시 신원 alertmanager만)으로 받은 경보(ADR-0145 결정 9)"
-        text alert_id "OpsAlert alertId = Alertmanager 경보 지문. (alert_id, starts_at) 유일"
+        text alert_id "OpsAlert alertId = Alertmanager 경보 지문. (alert_id, starts_at) 유일. alert_id마다 FIRING 행은 하나(새 starts_at이 오면 앞 행을 RESOLVED로 닫는다, 추천 적용 2026-12-08, F-01-11-s5 계획)"
         text status "FIRING|RESOLVED"
         text severity "SEV1|SEV2|SEV3"
         text kind "경보 종류(docs/observability.md §5)"
         uuid event_id "회차(있을 때)"
         text journey "여정 라벨(ADR-0145 결정 8)"
         text dependency "원인 의존성 라벨"
-        text runbook_url "비었으면 ops_alert_runbook_missing_total을 올린다"
-        text folded_under "억제한 상위 경보의 alertId. Alertmanager 경보 목록 API를 30초 [가정]마다 읽어 채운다"
+        text title "summary 주석을 2차 마스킹(maskPiiText)한 글. 없으면 경보 이름(추천 적용 2026-12-08, F-01-11-s5 계획)"
+        text runbook_url "비었거나 허용 호스트의 https가 아니면 ops_alert_runbook_missing_total을 올린다(행마다 한 번)"
+        text dashboard_url "dashboard_url 주석. 상대 경로면 Grafana 원점을 붙여 둔다(추천 적용 2026-12-08, F-01-11-s5 계획)"
+        text explore_url "explore_url 주석(추천 적용 2026-12-08, F-01-11-s5 계획)"
+        text folded_under "억제한 상위 경보의 alertId. Alertmanager 경보 목록 API를 30초 [가정]마다 읽어 채운다. 넣을 때·status나 folded_under가 바뀔 때 알림 표(ops_push_event)에 alert 줄을 남긴다"
         timestamptz starts_at
         timestamptz ends_at
         timestamptz received_at "13개월 [가정] 뒤 정비 시간에 지운다. 월 경보 위생 보고·분기 탐지 경로 집계·분석 마감 R0~R3을 덮는 길이다(ADR-0146 결정 5)"
