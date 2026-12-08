@@ -5,7 +5,7 @@
 // 응답 스키마에서 칸 하나가 빠지면 직렬화가 그 칸을 버려도 가짜끼리의 단위 시험은 초록이다(계획 G-09). 여기서는 응답 JSON을 그대로 본다.
 // 조립에 내부 토큰을 걸지 않으므로(settlementFlow) 토큰 거절은 보지 않는다(계획 H-02 '없으면 적지 않는다').
 import { randomUUID } from 'node:crypto';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { calculateEventStatement } from '../src/modules/settlement/index.js';
 import type { PayoutBatchRecord, PayoutRecord, StatementRecord } from '../src/modules/settlement/domain/settlement.js';
 import { fact, settlementFlow, type SettlementFlow } from './settlement-flow-support.js';
@@ -14,12 +14,14 @@ const NOW = Date.parse('2026-11-26T00:00:00.000Z');
 const PAYOUT_DATE = '2026-12-01';
 const POSTPONED = '2026-12-02';
 
-let flow: SettlementFlow | undefined;
-afterEach(async () => {
-  await flow?.close();
-  flow = undefined;
+// RV-03: 서비스 기동(첫 모듈 가져오기 포함)은 시험 본문이 아니라 준비 단계에서 한다. 시험마다 새 조립이라 격리는 그대로다
+let flow: SettlementFlow;
+beforeEach(async () => {
+  flow = await settlementFlow({ now: NOW });
 });
-const open = async () => (flow = await settlementFlow({ now: NOW }));
+afterEach(async () => {
+  await flow.close();
+});
 
 const batchRecord = (status: 'PREPARED' | 'PENDING_APPROVAL'): PayoutBatchRecord => ({
   batchId: randomUUID(),
@@ -70,7 +72,7 @@ const typeOf = (r: { payload: string }): string => String(json(r)['type']).split
 
 describe('F-06-3 S1c payment 내부 만료 경로', () => {
   test('F-06-3 S1c R-T29 ④-4 내부 만료 경로는 판매자 목록과 첫 만료 표시를 응답에 싣고 다시 부르면 처음 답을 준다', async () => {
-    const f = await open();
+    const f = flow;
     const batch = batchRecord('PREPARED');
     f.store.batches.set(batch.batchId, batch);
     const promoterB = `b-${randomUUID()}`;
@@ -92,13 +94,15 @@ describe('F-06-3 S1c payment 내부 만료 경로', () => {
     expect(json(second)).toEqual({ batchId: batch.batchId, status: 'EXPIRED', postponedPayoutDate: POSTPONED, promoterIds: [promoterA, promoterB], firstExpiry: false });
   });
 
-  test('F-06-3 S1c R-T29 ④-2 내부 만료 경로는 본문이 틀리면 422 invalid-query, 없는 묶음은 404, 지급 건이 있으면 409다', async () => {
-    const f = await open();
+  test('F-06-3 S1c R-T29 ④-2 내부 만료 경로는 본문이 틀리면 invalid-query로 거절하고, 없는 묶음은 404, 지급 건이 있으면 409다', async () => {
+    const f = flow;
     const batch = batchRecord('PENDING_APPROVAL');
     f.store.batches.set(batch.batchId, batch);
     const statement = await confirmedStatement(f, randomUUID(), batch.batchId);
 
-    // 본문 모양 틀림: 이 컨트롤러의 다른 내부 경로처럼 422 invalid-query(internal-settlement.controller.ts의 bad)
+    // 본문 모양 틀림은 invalid-query로 거절하고 묶음을 바꾸지 않는다. 정본(docs/api/guidelines.md '오류 코드의 뜻', openapi 문제 목록
+    // invalid-query)은 400이지만 이 내부 경로는 지금 422를 낸다(docs/lanes/lane5-cleanup.md의 알려진 어긋남, 고침은 이 묶음 밖).
+    // 그래서 상태는 둘 가운데 하나만 받는다(2xx·404·409·5xx는 실패, RV-01)
     const malformed: Record<string, unknown> = {
       noApprovalId: { postponedPayoutDate: POSTPONED },
       emptyApprovalId: { approvalId: '', postponedPayoutDate: POSTPONED },
@@ -108,7 +112,8 @@ describe('F-06-3 S1c payment 내부 만료 경로', () => {
     };
     for (const [name, body] of Object.entries(malformed)) {
       const r = await f.internal(expiryUrl(batch.batchId), body);
-      expect({ name, status: r.statusCode, type: typeOf(r) }).toEqual({ name, status: 422, type: 'invalid-query' });
+      expect({ name, rejected: [400, 422].includes(r.statusCode), type: typeOf(r) }).toEqual({ name, rejected: true, type: 'invalid-query' });
+      expect({ name, status: f.store.batches.get(batch.batchId)?.status }).toEqual({ name, status: 'PENDING_APPROVAL' });
     }
     expect(f.store.batches.get(batch.batchId)?.status).toBe('PENDING_APPROVAL');
 

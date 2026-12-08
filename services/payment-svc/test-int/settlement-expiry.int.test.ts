@@ -404,6 +404,47 @@ describe('F-06-3 S1c 실제 PostgreSQL 만료 답', () => {
     expect(await outboxCount()).toBe(outbox);
   });
 
+  test('F-06-3 S1c R-T29 ④-4 실제 PostgreSQL에서 응용 확인 뒤 지급 건이 생기면 만료 트랜잭션 안 확인이 409로 되돌린다 [ASVS v5.0.0-2.3.3]', async () => {
+    // RV-02: 응용의 지급 건 확인(listPayouts)을 지난 뒤, 만료 원자 쓰기 직전에 다른 연결이 그 묶음의 지급 건을 만든 경합.
+    // 판정은 실제 저장소의 트랜잭션(묶음 조건부 UPDATE → 지급 건 조회 → 409 던짐 → 되돌림)이 한다
+    const batchId = await batchRow({ status: 'PENDING_APPROVAL' });
+    const statementId = await statementRow({ payoutBatchId: batchId, amount: 1_000_000 });
+    const outbox = await outboxCount();
+    let inserted = 0;
+    class PayoutAppearsStore extends DrizzleSettlementStore {
+      override async expirePayoutBatchAtomically(...args: Parameters<DrizzleSettlementStore['expirePayoutBatchAtomically']>): Promise<boolean> {
+        await db.pool.query(
+          `insert into payout (id, batch_id, statement_id, seq, amount, ref_payout_id, status, payout_date, auto_retry_count, created_at, updated_at)
+           values ($1, $2, $3, 1, 1000000, $4, 'REQUESTED', $5, 0, $6, $6)`,
+          [randomUUID(), batchId, statementId, `${statementId}-1`, PAYOUT_DATE, NOW],
+        );
+        inserted += 1;
+        return super.expirePayoutBatchAtomically(...args);
+      }
+    }
+    const racing = new Settlements({
+      store: new PayoutAppearsStore(db, clock),
+      payments: new DrizzleSettlementPaymentSource(db),
+      approvals: noApprovals,
+      saleSuspensions: noSaleSuspensions,
+      gateways: [new ManualPortonePayoutGateway(), new UnavailableTossPayoutGateway()],
+      reauth: new MemoryReauthVerifier(),
+      clock,
+    });
+
+    await expect(racing.expireBatch(batchId, { approvalId: randomUUID(), postponedPayoutDate: POSTPONED })).rejects.toMatchObject({
+      status: 409,
+      type: expect.stringMatching(/payout-batch-not-expellable$/),
+    });
+
+    // 응용 확인은 지났고(지급 건은 원자 쓰기 직전에 한 번 생겼다) 트랜잭션이 이미 바꾼 묶음 상태까지 되돌렸다
+    expect(inserted).toBe(1);
+    expect(await batchPostponedOf(batchId)).toEqual({ status: 'PENDING_APPROVAL', postponed_payout_date: null, postponed_promoter_ids: null });
+    expect(await payoutDateOf(statementId)).toEqual({ payout_date: PAYOUT_DATE, payout_batch_id: batchId });
+    expect(await batchAuditCount(batchId)).toBe(0);
+    expect(await outboxCount()).toBe(outbox);
+  });
+
   test('F-06-3 S1c R-T29 ④-4 실제 PostgreSQL에서 판매자 목록이 없는 옛 EXPIRED 묶음을 다시 불러도 빈 목록과 처음 날짜를 준다', async () => {
     // S1a 시절 행: EXPIRED·postponed_payout_date 있음·postponed_promoter_ids null(0042 이전)
     const batchId = randomUUID();
