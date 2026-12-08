@@ -1,9 +1,9 @@
 // F-06-3-s2b 1단계: ops 0061의 backfill·미러 트리거·사전 점검을 실제 PostgreSQL 18에서 본다.
-// 0060까지만 올린 DB(마이그레이션 폴더 사본에서 0061만 뺀 것)에 옛 payout_approval 행을 넣고 0061을 올린다.
+// 0060까지만 올린 DB(마이그레이션 폴더 사본에서 0061과 그 뒤 번호를 뺀 것)에 옛 payout_approval 행을 넣고 0061을 올린다.
 // 정본: docs/review/plans/F-06-3-s2b.md §3.3·§3.4·§3.5·§6.4, docs/devops.md §7.1(확장→이전→축소).
 // Docker 시험이다. 시험 단계에서는 작성만 하고, 구현 게이트에서 Docker 잠금을 잡고 돌린다.
 import { randomUUID } from 'node:crypto';
-import { cpSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,13 +27,26 @@ const missing = (): never => {
   throw new Error(`${S2B_FILE}이 없다. 0061이 backfill·트리거·사전 점검을 만들지 않으면 이 시험은 기준 트리에서 빨간불이다`);
 };
 
-/** ops 마이그레이션 폴더의 사본. 0061은 빼고 0060까지만 올릴 수 있게 한다 */
+/** 파일 이름 앞 네 자리 번호(번호가 없으면 null) */
+const numberOf = (name: string): number | null => {
+  const m = /^(\d{4})_/.exec(name);
+  return m ? Number(m[1]) : null;
+};
+const S2B_NUMBER = numberOf(S2B_FILE)!;
+
+/**
+ * ops 마이그레이션 폴더의 사본. 0061과 그 뒤 번호의 .sql 파일을 모두 빼고 0060까지만 올릴 수 있게 한다.
+ * 0061만 빼면 뒤 번호(예 F-04-21-close의 0062)가 먼저 올라가, 나중에 0061을 올릴 때 실행기가 '적용 순서가 파일 순서와 다르다'로 멈춘다(시험 이의 TO-1).
+ */
 function partialDir(): string {
   const dir = mkdtempSync(join(tmpdir(), 'ops-s2b-mig-'));
   dirs.push(dir);
   cpSync(MIGRATIONS, dir, { recursive: true });
-  const copied = join(dir, S2B_FILE);
-  if (existsSync(copied)) rmSync(copied);
+  for (const name of readdirSync(dir)) {
+    const n = numberOf(name);
+    if (name.endsWith('.sql') && n !== null && n >= S2B_NUMBER) rmSync(join(dir, name));
+  }
+  if (existsSync(join(dir, S2B_FILE))) throw new Error(`사본에 ${S2B_FILE}이 남았다`);
   return dir;
 }
 
