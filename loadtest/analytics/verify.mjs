@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { judgeAccuracy, judgeFreshness, judgeHotLag, judgeLoss, judgeRun, percentile } from './lib.mjs';
+import { buildHotPlan, hotConditionOf, judgeAccuracy, judgeFreshness, judgeHotLag, judgeLoss, judgeRun, ms as msText, percentile } from './lib.mjs';
 import { loadPlatform } from './modules.mjs';
 
 export const GROUPS = Object.freeze({
@@ -26,14 +26,27 @@ const num = (v) => {
   return Number.isFinite(n) ? n : 0;
 };
 
-/** 발생기 샤드 manifest를 하나로 합친다 */
+/** 중첩 셈 객체({ [키]: { [키]: 수 } })를 키별로 더한다 */
+function addNested(into, from) {
+  for (const [k1, inner] of Object.entries(from ?? {})) {
+    const target = (into[k1] ??= {});
+    for (const [k2, v] of Object.entries(inner ?? {})) target[k2] = (target[k2] ?? 0) + num(v);
+  }
+}
+
+/** 발생기 샤드 manifest를 하나로 합친다. 토픽·파티션별(byPartition)·회차별(byEvent) 건수도 키별로 더한다 */
 export function mergeManifests(manifests) {
   const out = {
     runId: manifests[0]?.runId ?? 'unknown',
     mode: manifests[0]?.mode ?? 'normal',
     shards: manifests.length,
     total: 0,
+    eventId: manifests[0]?.eventId ?? null,
+    backgroundEventIds: manifests[0]?.backgroundEventIds ?? null,
+    split: manifests[0]?.split ?? null,
     byRecord: {},
+    byPartition: {},
+    byEvent: {},
     sums: { orderAmount: 0, paymentAmount: 0 },
     results: { hold: {}, verdict: {} },
     producerFailures: 0,
@@ -47,6 +60,8 @@ export function mergeManifests(manifests) {
     out.total += num(m.sent);
     out.producerFailures += num(m.producerFailures);
     for (const [k, v] of Object.entries(m.byRecord ?? {})) out.byRecord[k] = (out.byRecord[k] ?? 0) + num(v);
+    addNested(out.byPartition, m.byPartition);
+    addNested(out.byEvent, m.byEvent);
     out.sums.orderAmount += num(m.sums?.orderAmount);
     out.sums.paymentAmount += num(m.sums?.paymentAmount);
     for (const [k, v] of Object.entries(m.results?.hold ?? {})) out.results.hold[k] = (out.results.hold[k] ?? 0) + num(v);
@@ -140,7 +155,10 @@ async function dedupSum(ch, table, where) {
   return num(rows[0]?.s);
 }
 
-/** 브론즈·rt의 고유 eventKey 수와 금액 */
+/**
+ * 브론즈·rt의 고유 eventKey 수와 금액. 핫 모드면 rt.sale_event를 회차별로도 센다(rtByEvent, F-04-8-hot 계획 §2.6).
+ * 브론즈는 회차 칸이 페이로드 안에만 있어 회차별로 보지 않는다.
+ */
 export async function readAccuracy(ch, manifest) {
   const bronzeCounts = await unionCounts(ch, BRONZE_TABLE, 'bronze');
   const bronze = Object.fromEntries(Object.keys(BRONZE_TABLE).map((k) => [k, bronzeCounts[k]?.c ?? 0]));
@@ -170,7 +188,18 @@ export async function readAccuracy(ch, manifest) {
     verdictPass: verdict.PASS?.c ?? 0,
   };
   rt.rawRows = { sale: Object.fromEntries(Object.entries(sale).map(([k, v]) => [k, v.raw])), hold: Object.fromEntries(Object.entries(hold).map(([k, v]) => [k, v.raw])), verdict: Object.fromEntries(Object.entries(verdict).map(([k, v]) => [k, v.raw])) };
-  return { bronze, rt };
+  if (manifest?.mode !== 'hot') return { bronze, rt };
+
+  // 기대에 있는 회차는 0으로 먼저 채워, 한 회차로 몰아 센 실행이 '기대 n, 실제 0'으로 드러나게 한다
+  const rtByEvent = Object.fromEntries(Object.keys(manifest.byEvent ?? {}).map((id) => [id, { seatSold: 0, orderConfirmed: 0 }]));
+  const byEventRows = await ch.rows(`SELECT event_id, source, type, uniqExact(event_key) AS c FROM rt.sale_event WHERE (source = 'SEAT' AND type = 'SOLD') OR (source = 'ORDER' AND type = 'CONFIRMED') GROUP BY event_id, source, type`);
+  for (const r of byEventRows) {
+    const id = String(r.event_id);
+    const entry = (rtByEvent[id] ??= { seatSold: 0, orderConfirmed: 0 });
+    if (r.source === 'SEAT' && r.type === 'SOLD') entry.seatSold = num(r.c);
+    if (r.source === 'ORDER' && r.type === 'CONFIRMED') entry.orderConfirmed = num(r.c);
+  }
+  return { bronze, rt, rtByEvent };
 }
 
 export function expectedAccuracy(manifest) {
@@ -199,6 +228,10 @@ export function expectedAccuracy(manifest) {
       holdConflict: num(h.CONFLICT),
       verdictPass: num(v.PASS),
     },
+    // 핫 모드는 회차별 관제 집계도 대조한다(기대 = 성공한 보내기의 회차별 건수, F-04-8-hot 계획 §2.6)
+    ...(manifest.mode === 'hot'
+      ? { rtByEvent: Object.fromEntries(Object.entries(manifest.byEvent ?? {}).map(([id, c]) => [id, { seatSold: num(c?.seat), orderConfirmed: num(c?.order) }])) }
+      : {}),
   };
 }
 
@@ -213,16 +246,39 @@ export function freshnessFromSamples(samples) {
   const bucket = samples.filter((s) => Number.isFinite(s.rtBucketMs) && use(s)).map((s) => s.rtBucketMs);
   const bronze = samples.filter((s) => Number.isFinite(s.bronzeMs) && use(s)).map((s) => s.bronzeMs);
   const query = samples.filter((s) => Number.isFinite(s.queryMs)).map((s) => s.queryMs);
-  const hot = samples.filter((s) => Number.isFinite(s.hotLag) && use(s)).map((s) => s.hotLag);
-  return { rt, bucket, bronze, query, hot };
+  // 핫 밀림은 시간(hotLagMs)만 판정에 쓴다. 예전 산출물의 hotLag(밀린 건수)를 ms로 읽지 않는다(F-04-8-hot 계획 §2.7).
+  const hot = samples.filter((s) => Number.isFinite(s.hotLagMs) && use(s)).map((s) => s.hotLagMs);
+  const hotRecords = samples.filter((s) => Number.isFinite(s.hotLagRecords) && use(s)).map((s) => s.hotLagRecords);
+  return { rt, bucket, bronze, query, hot, hotRecords };
 }
 
 /**
- * 실행 하나를 검증한다.
- * @param {{ch:any,admin:any,manifest:object,start:object,end:object,groups:object,samples:object[],mode?:string}} o
+ * run.json의 config로 핫 계획을 다시 만든다(발생기와 같은 인자: 초 → ms 반올림, 배경 회차 기본 11).
+ * 만들 수 없으면 null이고, 그러면 verifyRun의 조건 확인이 무효를 낸다.
+ * @param {any} config
+ */
+export function hotPlanOfConfig(config) {
+  try {
+    return buildHotPlan({
+      hotRate: Number(config?.hotRate),
+      durationMs: Math.round(Number(config?.duration) * 1000),
+      partitions: Number(config?.partitions),
+      backgroundEvents: Number(config?.backgroundEvents ?? 11),
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 실행 하나를 검증한다. 핫 모드면 실행 인자로 다시 계산한 계획(plan)과 회차 ID(eventIds)로 ST-T17 조건을 먼저 확인하고,
+ * 어긋나면 무효다. 핫 밀림 판정은 표본 수와 상관없이 늘 한다(F-04-8-hot 계획 §2.5·§2.8).
+ * @param {{ch:any,admin:any,manifest:object,start:object,end:object,groups:object,samples:object[],mode?:string,plan?:object|null,eventIds?:{hot:string,background:string[]}|null}} o
  */
 export async function verifyRun(o) {
   const manifest = o.manifest;
+  const mode = o.mode ?? manifest.mode;
+  const isHot = mode === 'hot' || manifest.mode === 'hot';
   const expected = expectedOffsets(o.start, o.end);
   const coverage = await bronzeCoverage(o.ch);
   const loss = judgeLoss({ expected, covered: coverage.covered, rejected: coverage.rejected, producerFailures: manifest.producerFailures });
@@ -236,13 +292,21 @@ export async function verifyRun(o) {
   const f = freshnessFromSamples(o.samples ?? []);
   const freshness = judgeFreshness(f.rt, { minSamples: o.minFreshnessSamples ?? 5 });
   const bronzeFreshness = judgeFreshness(f.bronze, { minSamples: o.minFreshnessSamples ?? 5 });
-  const hot = o.mode === 'hot' && f.hot.length ? judgeHotLag(f.hot, { minSamples: o.minHotSamples ?? 5 }) : null;
+  const hotOptions = { minSamples: o.minHotSamples ?? 5 };
+  const hot = isHot ? { ...judgeHotLag(f.hot, hotOptions), recordsP95: percentile(f.hotRecords, 0.95) } : null;
+  const hotCondition = isHot ? hotConditionOf({ plan: o.plan, eventIds: o.eventIds, manifest, start: o.start, end: o.end }) : null;
   const queryP95 = percentile(f.query, 0.95);
   const hostCpu = percentile((o.samples ?? []).map((s) => s.hostCpu).filter((v) => Number.isFinite(v)), 0.95);
   const chCpu = percentile((o.samples ?? []).map((s) => s.chCpu).filter((v) => Number.isFinite(v)), 0.95);
 
-  const judged = judgeRun({ freshness: { samples: f.rt, options: { minSamples: o.minFreshnessSamples ?? 5 } }, loss, accuracy, ...(hot ? { hot: { samples: f.hot, options: { minSamples: o.minHotSamples ?? 5 } } } : {}), mode: o.mode });
+  const judged = judgeRun({ freshness: { samples: f.rt, options: { minSamples: o.minFreshnessSamples ?? 5 } }, loss, accuracy, ...(isHot ? { hot: { samples: f.hot, options: hotOptions } } : {}), mode: isHot ? 'hot' : mode });
   const invalidReasons = [];
+  // 조건이 ST-T17과 다르면 이 실행의 밀림·신선도는 ST-T17 판정에 쓰지 않는다(무효, 까닭 맨 앞)
+  if (hotCondition && !hotCondition.valid) {
+    const shown = hotCondition.reasons.slice(0, 4).join(' / ');
+    const more = hotCondition.reasons.length > 4 ? ` 외 ${hotCondition.reasons.length - 4}건` : '';
+    invalidReasons.push(`인기 회차 조건 불일치: ${shown}${more}`);
+  }
   if (!manifest.producerOk) invalidReasons.push(...manifest.producerReasons);
   if (!lag.analytics.found) invalidReasons.push(`분석 소비자 그룹을 찾지 못했다: ${lag.analytics.error ?? ''}`);
   if (!lag.rt.found) invalidReasons.push(`관제 소비자 그룹을 찾지 못했다: ${lag.rt.error ?? ''}`);
@@ -252,7 +316,7 @@ export async function verifyRun(o) {
   const reasons = [...new Set([...invalidReasons, ...judged.reasons])];
   const report = {
     runId: manifest.runId,
-    mode: o.mode ?? manifest.mode,
+    mode: isHot ? 'hot' : mode,
     generatedAt: new Date().toISOString(),
     expectedOffsets: expected,
     coverage,
@@ -261,6 +325,8 @@ export async function verifyRun(o) {
     accuracy: { pass: accuracy.pass, compared: accuracy.compared, reasons: accuracy.reasons, expected: accuracyExpected, actual: accuracyActual },
     freshness: { rt: freshness, bronze: bronzeFreshness, queryP95, samples: f.rt.length },
     hot,
+    hotCondition,
+    eventIds: isHot ? (o.eventIds ?? null) : undefined,
     cpu: { hostP95: hostCpu, clickhouseP95: chCpu },
     manifest,
     verdict,
@@ -291,7 +357,7 @@ export function reportMarkdown(r) {
     `- 정확성: ${a.pass ? '차이 0' : `차이 있음 — ${a.reasons.slice(0, 4).join(' / ')}`} (비교 ${a.compared}개)`,
     `- 소비자 밀림: 분석 ${r.lag.analytics.total ?? '—'}, 관제 ${r.lag.rt.total ?? '—'}`,
     `- 조회 p95: ${r.freshness.queryP95 === null ? '—' : `${Math.round(r.freshness.queryP95)}ms`}, ClickHouse CPU p95 ${r.cpu.clickhouseP95 === null ? '—' : `${r.cpu.clickhouseP95.toFixed(1)}%`}, 호스트 CPU p95 ${r.cpu.hostP95 === null ? '—' : `${r.cpu.hostP95.toFixed(1)}%`}`,
-    r.hot ? `- 인기 회차 파티션 밀림 p95: ${r.hot.p95 === null ? '—' : `${Math.round(r.hot.p95)}ms`} (${r.hot.pass ? '통과' : '실패'})` : '',
+    ...hotLines(r),
     '',
     '| 브론즈 | 기대 | 실제 |',
     '| --- | --- | --- |',
@@ -301,8 +367,41 @@ export function reportMarkdown(r) {
     '| --- | --- | --- |',
     ...Object.keys(a.expected.rt).map((k) => `| ${k} | ${a.expected.rt[k]} | ${a.actual.rt[k]} |`),
     '',
+    ...rtByEventLines(r),
   ];
   return `${lines.filter((x) => x !== '').join('\n')}\n`;
+}
+
+/** 핫 모드의 조건 확인 줄과 밀림 줄(시간과 건수를 따로). 핫이 아니면 빈 배열 */
+function hotLines(r) {
+  if (r.mode !== 'hot') return [];
+  const c = r.hotCondition;
+  const condition = !c ? '확인하지 못함' : c.valid ? '맞음' : `불일치 — ${c.reasons.slice(0, 4).join(' / ')}`;
+  const lines = [`- 인기 회차 조건: ${condition}`];
+  const h = r.hot;
+  if (!h) {
+    lines.push('- 인기 회차 파티션 밀림 p95: — (결과 없음, 무효)');
+    return lines;
+  }
+  const records = h.recordsP95 === null || h.recordsP95 === undefined ? '—' : `${Number(h.recordsP95).toLocaleString()}건`;
+  const state = h.valid === false ? '무효' : h.pass ? '통과' : '실패';
+  lines.push(`- 인기 회차 파티션 밀림 p95: ${msText(h.p95)}(건수 p95 ${records}, 표본 ${h.count ?? 0}개) (${state})`);
+  return lines;
+}
+
+/** 핫 모드의 회차별 관제 집계 표(회차 ID 앞 8글자, 핫/배경) */
+function rtByEventLines(r) {
+  const expected = r.accuracy?.expected?.rtByEvent;
+  if (!expected) return [];
+  const actual = r.accuracy?.actual?.rtByEvent ?? {};
+  const hotId = r.eventIds?.hot ?? r.manifest?.eventId ?? null;
+  const label = (id) => (hotId === null ? '—' : id === hotId ? '핫' : '배경');
+  return [
+    '| 회차(앞 8글자) | 구분 | 좌석 판매 기대 | 실제 | 주문 확정 기대 | 실제 |',
+    '| --- | --- | --- | --- | --- | --- |',
+    ...Object.entries(expected).map(([id, e]) => `| ${id.slice(0, 8)} | ${label(id)} | ${e.seatSold} | ${actual[id]?.seatSold ?? '—'} | ${e.orderConfirmed} | ${actual[id]?.orderConfirmed ?? '—'} |`),
+    '',
+  ];
 }
 
 export function writeReport(outDir, report) {
@@ -338,6 +437,10 @@ async function main(argv) {
   }
   if (!o.run || !o.manifest || !o.out) throw new Error('--run, --manifest, --out이 필요하다');
   const run = JSON.parse(readFileSync(o.run, 'utf8'));
+  // run.json에는 최상위 mode가 없고 config.mode만 있다. 핫이면 실행 인자(config)로 계획을 다시 만든다
+  const mode = run.config?.mode;
+  const plan = mode === 'hot' ? hotPlanOfConfig(run.config) : null;
+  const eventIds = { hot: run.eventId, background: run.backgroundEventIds };
   const manifestPath = o.manifest.endsWith('.json') ? o.manifest : join(o.manifest, 'manifest.json');
   if (!existsSync(manifestPath)) throw new Error(`manifest가 없다: ${manifestPath}`);
   const manifest = mergeManifests([JSON.parse(readFileSync(manifestPath, 'utf8'))]);
@@ -351,7 +454,7 @@ async function main(argv) {
     const end = await kafkaOffsets(admin, topics);
     const { clickhouseClient } = await import('./docker.mjs');
     const ch = clickhouseClient(o.clickhouse ?? run.clickhouse, run.chCredentials ?? {});
-    const report = await verifyRun({ ch, admin, manifest, start: run.start ?? {}, end, groups: run.groups ?? { analytics: GROUPS.analytics(run.env), rt: GROUPS.rt(run.env) }, samples, mode: run.mode });
+    const report = await verifyRun({ ch, admin, manifest, start: run.start ?? {}, end, groups: run.groups ?? { analytics: GROUPS.analytics(run.env), rt: GROUPS.rt(run.env) }, samples, mode, plan, eventIds });
     writeReport(o.out, report);
     process.stdout.write(`${report.verdict}: ${o.out}\n`);
     return report.verdict === 'pass' ? 0 : report.verdict === 'invalid' ? 3 : 1;

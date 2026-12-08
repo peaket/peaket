@@ -9,15 +9,15 @@ import { cpus, freemem, platform, release, totalmem } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CH_PASSWORD, CH_USER, cleanupContainers, clickhouseClient, errText, freePort, sleep, startClickHouse, startKafka, waitFor } from './docker.mjs';
-import { allocCounts, judgeAccuracy, listOf, ms, percentile } from './lib.mjs';
+import { HOT_PARTITION, allocCounts, buildHotPlan, hotLagOf, judgeAccuracy, listOf, ms, percentile } from './lib.mjs';
 import { loadPlatform, loadContracts } from './modules.mjs';
 import { WORKER_TOPICS } from './records.mjs';
-import { GROUPS, expectedAccuracy, groupLag, kafkaOffsets, mergeManifests, readAccuracy, verifyRun, writeReport } from './verify.mjs';
+import { GROUPS, expectedAccuracy, groupLag, hotPlanOfConfig, kafkaOffsets, mergeManifests, readAccuracy, verifyRun, writeReport } from './verify.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..');
 const NODE = process.execPath;
-const VERSION = 'f048-1';
+const VERSION = 'f048-2';
 
 const USAGE = `사용:
   node loadtest/analytics/run.mjs smoke [--keep]
@@ -145,6 +145,10 @@ async function runOne(o) {
     partitionMode: o.partitionMode,
     backgroundEvents: o.backgroundEvents ?? null,
   };
+  // 핫 모드는 실행 인자로 계획을 만들어 두고 집계기의 조건 확인 기대로 쓴다(발생기가 적은 값이 아니라, F-04-8-hot 계획 §2.5)
+  const hotPlan = o.mode === 'hot'
+    ? buildHotPlan({ hotRate: o.hotRate, durationMs: Math.round(o.duration * 1000), partitions: o.partitions, backgroundEvents: o.backgroundEvents ?? 11 })
+    : null;
   const runPath = join(out, 'run.json');
   const run = { runId, version: VERSION, commit: commitOf(), startedAt, out, config, status: 'starting', env: 'ci', groups: { analytics: GROUPS.analytics('ci'), rt: GROUPS.rt('ci') } };
   writeFileSync(runPath, `${JSON.stringify(run, null, 2)}\n`, 'utf8');
@@ -302,7 +306,7 @@ async function runOne(o) {
     const phaseOf = (at) => (at < startAt ? 'warmup' : at < recoveryUntil ? 'recovery' : at < startAt + durationMs ? 'steady' : 'drain');
     const samples = [];
     const samplePath = join(out, 'freshness.jsonl');
-    sampler = startSampler({ ch, admin, groups: run.groups, start: run.start, eventId, out, samplePath, samples, phaseOf, hotTopics: ['trade.seats', 'trade.orders'], pulseParts: 3 * o.partitions });
+    sampler = startSampler({ ch, admin, groups: run.groups, start: run.start, eventId, out, samplePath, samples, phaseOf, hotTopics: ['trade.seats', 'trade.orders'], hotPartition: HOT_PARTITION, pulseParts: 3 * o.partitions });
 
     // ── 강제 종료 타이머 ──
     let killTimer;
@@ -405,6 +409,8 @@ async function runOne(o) {
       groups: run.groups,
       samples,
       mode: o.mode,
+      plan: hotPlan,
+      eventIds: { hot: eventId, background: backgroundEventIds },
       minFreshnessSamples: o.minFreshnessSamples ?? (o.mode === 'smoke' ? 5 : 10),
     });
     writeReport(out, report);
@@ -459,12 +465,31 @@ function infraOf(runId, kafka, ch) {
   };
 }
 
-/** 1초마다 신선도·조회 시간·소비 밀림·CPU를 남긴다 */
-function startSampler({ ch, admin, groups, start, eventId, out, samplePath, samples, phaseOf, hotTopics, pulseParts }) {
+/**
+ * 1초마다 신선도·조회 시간·소비 밀림·CPU를 남긴다.
+ * 핫 파티션 밀림은 끝 오프셋을 읽을 때마다(2초) 핫 토픽·핫 파티션의 {at, high}를 쌓아 두고, 커밋 오프셋 칸이 들어온 시각을
+ * 그 기록에서 보간해 시간(hotLagMs)으로 적는다. 밀린 건수(hotLagRecords)는 참고값이다(F-04-8-hot 계획 §2.7).
+ */
+function startSampler({ ch, admin, groups, start, eventId, out, samplePath, samples, phaseOf, hotTopics, hotPartition, pulseParts }) {
   let stopped = false;
   let busy = false;
   let prevCpu = cpus().map((c) => c.times);
   let tick = 0;
+  // 첫 점은 시작 오프셋이다. 발생기는 이 샘플러가 시작된 뒤(startAt)에 보내므로 그때까지 high는 이 값 그대로다.
+  const startedAt = Date.now();
+  const history = Object.fromEntries(hotTopics.map((topic) => {
+    const high = Number(start?.[topic]?.[hotPartition]?.high);
+    return [topic, Number.isFinite(high) ? [{ at: startedAt, high }] : []];
+  }));
+  const remember = (end, at) => {
+    for (const topic of hotTopics) {
+      const high = Number(end?.[topic]?.[hotPartition]?.high);
+      const list = history[topic];
+      const last = list.at(-1);
+      if (!Number.isFinite(high) || (last && (high < last.high || at <= last.at))) continue;
+      list.push({ at, high });
+    }
+  };
   const hostCpu = () => {
     const now = cpus().map((c) => c.times);
     let idle = 0;
@@ -489,7 +514,7 @@ function startSampler({ ch, admin, groups, start, eventId, out, samplePath, samp
     busy = true;
     const at = Date.now();
     const phase = phaseOf(at);
-    const sample = { at, phase, label: new Date(at).toISOString(), rtMs: null, bronzeMs: null, queryMs: null, hotLag: null, lag: null, hostCpu: hostCpu(), chCpu: null, error: null };
+    const sample = { at, phase, label: new Date(at).toISOString(), rtMs: null, bronzeMs: null, queryMs: null, hotLagMs: null, hotLagRecords: null, hotLagByGroup: null, lag: null, hostCpu: hostCpu(), chCpu: null, error: null };
     try {
       const rt = await ch.rows(`SELECT count() AS parts, if(count() = 0, NULL, toInt64(toUnixTimestamp64Milli(now64(3)) - toUnixTimestamp64Milli(min(last)))) AS ms, if(count() = 0, NULL, toInt64(toUnixTimestamp64Milli(now64(3)) - toUnixTimestamp64Milli(toStartOfSecond(min(last))))) AS bucket_ms FROM (SELECT topic, kafka_partition, max(produced_at) AS last FROM rt.pulse WHERE produced_at >= now64(3) - INTERVAL 1 HOUR GROUP BY topic, kafka_partition)`);
       sample.pulseParts = Number(rt[0]?.parts ?? 0);
@@ -510,11 +535,18 @@ function startSampler({ ch, admin, groups, start, eventId, out, samplePath, samp
       sample.queryMs = Math.max(q1 - q0, q2 - q1);
       if (tick % 2 === 0) {
         const end = await kafkaOffsets(admin, WORKER_TOPICS);
+        remember(end, Date.now());
         const a = await groupLag(admin, groups.analytics, end, start);
         const r = await groupLag(admin, groups.rt, end, start);
         sample.lag = { analytics: { total: a.total, max: a.max }, rt: { total: r.total, max: r.max } };
-        const hot = [...(a.partitions ?? []), ...(r.partitions ?? [])].filter((p) => hotTopics.includes(p.topic) && p.partition === 0);
-        sample.hotLag = hot.length ? Math.max(...hot.map((p) => p.lag)) : 0;
+        // 그룹을 못 찾은 샘플은 밀림을 알 수 없다(0으로 채우지 않고 null로 둔다)
+        if (a.found && r.found) {
+          const lagging = [...(a.partitions ?? []).map((p) => ({ ...p, group: 'analytics' })), ...(r.partitions ?? []).map((p) => ({ ...p, group: 'rt' }))];
+          const hot = hotLagOf({ lagging, history, now: Date.now(), hotTopics, hotPartition });
+          sample.hotLagMs = hot.ms;
+          sample.hotLagRecords = hot.records;
+          sample.hotLagByGroup = hot.byGroup;
+        }
       }
       if (tick % 3 === 0) {
         // Docker 통계는 느리므로 3초에 한 번만 읽는다
@@ -565,7 +597,20 @@ async function main(argv) {
       const end = await kafkaOffsets(admin, Object.keys(run.start ?? {}));
       const samples = existsSync(join(resolve(o.out), 'freshness.jsonl')) ? readFileSync(join(resolve(o.out), 'freshness.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
       const ch = clickhouseClient(run.clickhouse);
-      const report = await verifyRun({ ch, admin, manifest, start: run.start ?? {}, end, groups: run.groups, samples, mode: run.config?.mode, minFreshnessSamples: o.minFreshnessSamples ?? 5 });
+      const mode = run.config?.mode;
+      const report = await verifyRun({
+        ch,
+        admin,
+        manifest,
+        start: run.start ?? {},
+        end,
+        groups: run.groups,
+        samples,
+        mode,
+        plan: mode === 'hot' ? hotPlanOfConfig(run.config) : null,
+        eventIds: { hot: run.eventId, background: run.backgroundEventIds },
+        minFreshnessSamples: o.minFreshnessSamples ?? 5,
+      });
       writeReport(resolve(o.out), report);
       process.stdout.write(`${report.verdict}: ${o.out}\n`);
       return report.verdict === 'pass' ? 0 : report.verdict === 'invalid' ? 3 : 1;

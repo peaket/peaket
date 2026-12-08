@@ -84,6 +84,27 @@ function schedulerOf(counts) {
   };
 }
 
+/**
+ * 보내기에 성공한 레코드 하나를 매니페스트에 센다(F-04-8-hot 계획 §2.4). 셈은 이 함수 한 곳에서만 한다.
+ * 종류별 건수·전체 수·금액 합계·홀드/판정 결과와 함께 토픽·파티션별(byPartition), 회차·종류별(byEvent) 건수를 더한다.
+ * @param {any} manifest
+ * @param {{kind:string,topic:string,partition:number,eventId:string,amount:number,result:string|null,resultKind:string|null}} m
+ */
+export function countSent(manifest, m) {
+  manifest.byRecord[m.kind] = (manifest.byRecord[m.kind] ?? 0) + 1;
+  manifest.sent += 1;
+  if (m.kind === 'order') manifest.sums.orderAmount += m.amount;
+  if (m.kind === 'payment') manifest.sums.paymentAmount += m.amount;
+  if (m.resultKind === 'hold') manifest.results.hold[m.result] = (manifest.results.hold[m.result] ?? 0) + 1;
+  if (m.resultKind === 'verdict') manifest.results.verdict[m.result] = (manifest.results.verdict[m.result] ?? 0) + 1;
+  manifest.byPartition ??= {};
+  const parts = (manifest.byPartition[m.topic] ??= {});
+  parts[m.partition] = (parts[m.partition] ?? 0) + 1;
+  manifest.byEvent ??= {};
+  const ev = (manifest.byEvent[m.eventId] ??= {});
+  ev[m.kind] = (ev[m.kind] ?? 0) + 1;
+}
+
 function writeManifest(out, manifest) {
   mkdirSync(out, { recursive: true });
   const tmp = join(out, 'manifest.json.tmp');
@@ -108,8 +129,16 @@ async function main(argv) {
   const runId = o.runId ?? `${Date.now()}`;
   const hotEventId = o.eventId ?? randomUUID();
   const backgroundEventIds = o.backgroundEventIds ?? Array.from({ length: o.backgroundEvents }, () => randomUUID());
-  const ctx = contextOf({ partitions: o.partitions, partitionMode: o.partitionMode, hot: o.hot, hotEventId, backgroundEventIds });
-  ctx.backgroundEvents = o.backgroundEvents;
+  // 핫 모드는 계획의 몫으로 좌석·주문을 핫 회차(파티션 0)와 배경 회차(1..P-1)에 나눈다(F-04-8-hot 계획 §2.3)
+  const ctx = contextOf({
+    partitions: o.partitions,
+    partitionMode: o.partitionMode,
+    hot: o.hot,
+    hotEventId,
+    backgroundEventIds,
+    hotSplit: o.hot ? plan.split : undefined,
+    backgroundEvents: o.backgroundEvents,
+  });
 
   const manifest = {
     runId,
@@ -126,7 +155,11 @@ async function main(argv) {
     partitionMode: o.partitionMode,
     eventId: hotEventId,
     backgroundEventIds,
+    backgroundEvents: o.hot ? o.backgroundEvents : null,
+    split: o.hot ? plan.split : null,
     byRecord: Object.fromEntries(Object.keys(plan.byRecord).map((k) => [k, 0])),
+    byPartition: {},
+    byEvent: {},
     sums: { orderAmount: 0, paymentAmount: 0 },
     results: { hold: {}, verdict: {} },
     expectedByShard: myCounts,
@@ -187,14 +220,7 @@ async function main(argv) {
         manifest.errors.push({ at: new Date().toISOString(), message: String(lastErr?.message ?? lastErr).slice(0, 500), count: batch.length });
         throw lastErr;
       }
-      for (const m of batch) {
-        manifest.byRecord[m.kind] += 1;
-        manifest.sent += 1;
-        if (m.kind === 'order') manifest.sums.orderAmount += m.amount;
-        if (m.kind === 'payment') manifest.sums.paymentAmount += m.amount;
-        if (m.resultKind === 'hold') manifest.results.hold[m.result] = (manifest.results.hold[m.result] ?? 0) + 1;
-        if (m.resultKind === 'verdict') manifest.results.verdict[m.result] = (manifest.results.verdict[m.result] ?? 0) + 1;
-      }
+      for (const m of batch) countSent(manifest, m);
       sent += batch.length;
     };
 
@@ -223,6 +249,7 @@ async function main(argv) {
           value: bytes,
           partition: partitionOf(ctx, kind, index),
           kind,
+          eventId: value.eventId,
           amount: sumOf(kind, value),
           result: resultOf(kind, value),
           resultKind: kind === 'hold' ? 'hold' : kind === 'verdict' ? 'verdict' : null,
@@ -243,7 +270,7 @@ async function main(argv) {
         const index = indexes[kind]++;
         const value = eventOf(kind, index, ctx, Date.now());
         const { topic, value: bytes } = encoder.encode(kind, value);
-        batch.push({ topic, key: value.eventId, value: bytes, partition: partitionOf(ctx, kind, index), kind, amount: sumOf(kind, value), result: resultOf(kind, value), resultKind: kind === 'hold' ? 'hold' : kind === 'verdict' ? 'verdict' : null });
+        batch.push({ topic, key: value.eventId, value: bytes, partition: partitionOf(ctx, kind, index), kind, eventId: value.eventId, amount: sumOf(kind, value), result: resultOf(kind, value), resultKind: kind === 'hold' ? 'hold' : kind === 'verdict' ? 'verdict' : null });
       }
       if (batch.length) await sendBatch(batch);
     }

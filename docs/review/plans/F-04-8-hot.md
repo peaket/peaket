@@ -224,6 +224,16 @@
   - 새 낮음 **F048HOT-TR-07**: 대역이 ClickHouse에 빈 결과를 주므로 기준 보고가 이미 `invalid`다(신선도 표본 0, 누락률 100%). 그래서 `verdict === 'invalid'` 단언은 늘 참이고, 실제로 가르는 단언은 까닭 문구와 `hotCondition`·`hot` 칸이다. 조건 불일치를 '무효'가 아니라 '실패' 까닭으로 넣는 구현도 문구만 맞으면 통과한다. §2.5는 무효를 요구하므로, 구현 담당은 `verifyRun`의 `invalidReasons` 쪽에 넣는다. 고치려면 대역이 신선도·커버리지 행을 돌려 기준 보고를 `pass`로 만든 뒤 `verdict`를 본다.
   - 새 거짓 통과·안티패턴 없음: 대역은 저장소·브로커 경계 둘뿐이다(진짜와 같은 메서드·반환 모양, 업무 로직은 진짜). 고정 대기·실제 포트·skip이 없고, `async` 시험의 모든 호출에 `await`가 있다.
 
+## 시험 결과
+
+- 구현(2026-12-08 09:29 KST, 트리 `e5c699ad0` + 구현 고침, 저장소 뿌리): `lib.mjs`(`HOT_PARTITION`·`buildHotPlan`의 `split`·`byPartition`·`byEventSlot`·`hotSlotOf`·`hotConditionOf`·`offsetAgeMs`·`hotLagOf`, `judgeRun` 핫 무효 규칙), `records.mjs`(`contextOf`가 `hotSplit`·`backgroundEvents`를 받고 없거나 회차 ID 수가 다르면 오류, `partitionOf`·`eventIdOf`가 같은 `hotSlotOf` 몫), `produce.mjs`(`countSent`, `contextOf` 호출 인자에 `hotSplit`, 배치를 만드는 두 자리 모두 `eventId: value.eventId`, 매니페스트 `byPartition`·`byEvent`·`split`), `verify.mjs`(`mergeManifests`가 `byPartition`·`byEvent`를 더함, `rtByEvent` 기대·실제, `freshnessFromSamples`는 `hotLagMs`만, `verifyRun`이 핫 모드면 늘 `hotConditionOf`·`judgeHotLag`를 부르고 조건 불일치를 **무효 까닭**(`invalidReasons`) 맨 앞에 '인기 회차 조건 불일치: …'로 붙임, `report.hot.recordsP95`, 보고서 조건 줄·ms·건수 밀림 줄·회차별 표, verify 명령이 `config.mode`·`config`로 계획을 다시 만듦), `run.mjs`(`buildHotPlan`으로 만든 계획과 회차 ID를 `verifyRun` 두 호출에 넘김, 샘플러가 핫 파티션 `{ at, high }` 기록을 `run.start`부터 쌓아 `hotLagOf`로 `hotLagMs`·`hotLagRecords`·`hotLagByGroup`을 적음, 그룹을 못 찾은 샘플은 null, `VERSION` `f048-2`), `README.md`의 `hot` 설명·판정·산출물 표. 리뷰 낮음 TR-05·TR-07의 요구(두 배치 자리의 `eventId`, `contextOf` 인자의 `hotSplit` 글자, 조건 불일치는 무효 쪽)를 지켰다. 시험 파일은 고치지 않았다.
+- `node --test loadtest/test/f048-hot.test.mjs` → 시험 8, 통과 8, 실패 0.
+- `node --test loadtest/test/analytics.test.mjs` → 시험 7, 통과 7, 실패 0. `loadtest/test/` 안에서 `loadtest/analytics/`를 가져오는 시험은 이 둘뿐이다.
+- `pnpm exec eslint loadtest/analytics/*.mjs loadtest/test/f048-hot.test.mjs` → 오류·경고 0.
+- `node loadtest/analytics/produce.mjs --help`·`run.mjs --help`·`verify.mjs --help` → 모두 종료 코드 0.
+- 순수 함수로 발생기 길을 따로 흉내 냈다(작은 계획 `hotRate 90`·20초·파티션 8·배경 11, 샤드 셋, `schedulerOf`·`eventOf`·`partitionOf`·`countSent`·`mergeManifests`): 합친 매니페스트로 만든 오프셋이 `hotConditionOf`에서 `valid: true`이고 `rtByEvent` 회차가 12개였다.
+- 하지 않은 것: 이 PC에서 브라우저 성능 측정이 곧 돌아 무거운 명령을 막았으므로 `node --test "loadtest/test/*.test.mjs"` 전체 실행, Docker 실측(스모크·hot)은 돌리지 않았다. 고친 하네스의 S4 실측은 측정 창 갈래 몫이다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -231,7 +241,7 @@
 | plan | claude-lane-measure-f048hot-plan | claude-opus-5-5 | 2026-12-08T08:44+09:00 | 2026-12-08T08:56+09:00 |
 | test | claude-lane-measure-f048hot-test | claude-opus-5-5 | 2026-12-08T08:57+09:00 | 2026-12-08T09:04+09:00 |
 | review | claude-lane-measure-f048hot-test-review | claude-opus-5-5 | 2026-12-08T09:04+09:00 | 2026-12-08T09:16+09:00 |
-| impl | claude-lane-measure-f048hot-impl |  |  |  |
+| impl | claude-lane-measure-f048hot-impl | claude-opus-5-5 | 2026-12-08T09:16+09:00 | 2026-12-08T09:31+09:00 |
 
 - 계획·시험·시험 리뷰·구현만 한다. 고친 하네스로 S4 30분을 다시 재는 일, `docs/review/measurements/F-04-8.md`·`docs/review/plans/F-04-8.md` §10·`docs/BUILD_ORDER.md`·장부·기록 갱신은 이 슬라이스에서 하지 않는다(측정 창 갈래·감독 몫).
 - 구현 담당은 끝에 `node --test "loadtest/test/*.test.mjs"`(전체)와 `corepack pnpm exec eslint loadtest/analytics loadtest/test/f048-hot.test.mjs`를 돌려 결과를 적는다. Docker 실행(스모크 포함)은 하지 않는다. 다만 `node loadtest/analytics/produce.mjs --help`와 `node loadtest/analytics/run.mjs --help`가 0으로 끝나는지는 본다.

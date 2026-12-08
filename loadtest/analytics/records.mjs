@@ -2,6 +2,7 @@
 // 계약의 고정 스키마 ID(localSchemaIds)와 avsc로 Confluent 형식 바이트를 만든다. 실행 중 레지스트리를 부르지 않는다.
 // 값은 결정적이다: 같은 index면 같은 금액·결과가 나와 강제 종료 뒤 합계를 식으로 대조할 수 있다.
 import { randomUUID } from 'node:crypto';
+import { HOT_PARTITION, backgroundPartitionOf, hotSlotOf } from './lib.mjs';
 import { loadAvro, loadAvsc, loadContracts } from './modules.mjs';
 
 /** 레코드 종류 → 토픽·계약 이름. localSchemaIds의 키는 `<토픽>-<계약 이름>`이다 */
@@ -79,32 +80,58 @@ export async function createEncoder() {
   };
 }
 
-/** 발생기 문맥: 회차 ID와 금액·결과의 결정적 규칙 */
+/**
+ * 발생기 문맥: 회차 ID와 금액·결과의 결정적 규칙.
+ * 핫 모드는 계획의 몫(hotSplit = buildHotPlan(...).split)과 배경 회차 수를 받는다. 몫이 없거나 배경 회차 ID 수가
+ * backgroundEvents와 다르면 오류다(예전처럼 좌석·주문을 파티션 0·핫 회차로 조용히 몰지 않는다, F-04-8-hot 계획 §2.3).
+ */
 export function contextOf(o) {
+  const hot = o.hot === true;
+  const backgroundEventIds = o.backgroundEventIds ?? [];
+  if (hot) {
+    if (!o.hotSplit?.seat || !o.hotSplit?.order) throw new Error('핫 모드 문맥에는 계획의 몫(hotSplit.seat·hotSplit.order)이 필요하다');
+    if (!Number.isInteger(o.backgroundEvents) || o.backgroundEvents < 1) throw new Error(`핫 모드 문맥의 backgroundEvents는 1 이상의 정수여야 한다: ${String(o.backgroundEvents)}`);
+    if (backgroundEventIds.length !== o.backgroundEvents) {
+      throw new Error(`배경 회차 ID 수 ${backgroundEventIds.length}가 backgroundEvents ${o.backgroundEvents}와 다르다`);
+    }
+    if (!o.hotEventId) throw new Error('핫 모드 문맥에는 핫 회차 ID가 필요하다');
+    if (!Number.isInteger(o.partitions) || o.partitions < 2) throw new Error(`핫 모드의 partitions는 2 이상이어야 한다: ${String(o.partitions)}`);
+  }
   return {
     partitions: o.partitions,
     partitionMode: o.partitionMode ?? 'hash',
-    hot: o.hot === true,
+    hot,
     hotEventId: o.hotEventId,
-    backgroundEventIds: o.backgroundEventIds ?? [],
+    backgroundEventIds,
+    hotSplit: hot ? o.hotSplit : null,
+    backgroundEvents: hot ? o.backgroundEvents : (o.backgroundEvents ?? null),
     fixedJourneyId: o.fixedJourneyId ?? FIXED_UUID,
   };
 }
 
+/** 핫 모드의 좌석·주문 레코드인가(계획의 몫을 따르는 종류) */
+const splitKind = (ctx, kind) => ctx.hot && (kind === 'seat' || kind === 'order');
+
 /** 이 레코드가 갈 파티션. 기본은 토픽마다 파티션 0(한 회차 = 한 파티션, 키 쏠림)이다 */
 export function partitionOf(ctx, kind, index) {
+  if (splitKind(ctx, kind)) {
+    const slot = hotSlotOf(ctx.hotSplit[kind], ctx.backgroundEvents, index);
+    return slot.hot ? HOT_PARTITION : backgroundPartitionOf(slot.event, ctx.partitions);
+  }
   if (ctx.hot) {
-    if (kind === 'seat' || kind === 'order') return 0;
     const eventIndex = index % Math.max(1, ctx.backgroundEvents ?? ctx.backgroundEventIds?.length ?? 1);
     return 1 + (eventIndex % Math.max(1, ctx.partitions - 1));
   }
   return ctx.partitionMode === 'spread' ? index % ctx.partitions : 0;
 }
 
-/** i번째 레코드의 회차 ID. 핫 모드의 배경은 11개 회차를 돌려 쓴다 */
+/** i번째 레코드의 회차 ID. 핫 모드의 좌석·주문은 partitionOf와 같은 몫(hotSlotOf)을 따른다(키가 회차) */
 export function eventIdOf(ctx, kind, index) {
   if (!ctx.hot) return ctx.hotEventId;
-  if (kind === 'seat' || kind === 'order') return ctx.hotEventId;
+  if (splitKind(ctx, kind)) {
+    const slot = hotSlotOf(ctx.hotSplit[kind], ctx.backgroundEvents, index);
+    return slot.hot ? ctx.hotEventId : ctx.backgroundEventIds[slot.event];
+  }
   return ctx.backgroundEventIds[index % Math.max(1, ctx.backgroundEventIds.length)] ?? ctx.hotEventId;
 }
 
