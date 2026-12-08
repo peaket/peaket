@@ -1356,3 +1356,220 @@ test('W4CI1 ① 2026-12-05 이력 누출 7건(가짜 시험 값)이 gitleaks.tom
 test('W4CI1 ② 고친 설정도 gitleaksConfigProblems가 빈 목록이다', () => {
   assert.deepEqual(gitleaksConfigProblems(readFileSync(join(HERE, 'gitleaks.toml'), 'utf8')), []);
 });
+
+// ===================== F-09-6-t3 ⑦⑧: 미끼가 기준선 수동 규칙(10062·10097)으로 High를 내고, High 0·시간 초과 글에 원인이 실린다 =====================
+// 계획 docs/review/plans/F-09-6-t3.md §2·§4·§5. 근거: ADR-0323 결정 2(이 묶음이 고친 미끼 설명)·결정 3(증거를 싣지 않는다),
+// docs/runbooks/F-09-6-dast-closure.md §4 2(미끼를 끄거나 우회하지 않는다). 기준선(zap-baseline.py)은 거미와 수동 점검만 돌아
+// 노출 경로(/.git/config 등)로는 High가 나올 수 없었다(run 48000057031). 그래서 미끼 첫 화면이 수동 규칙 두 개의 High 조건을 채워야 한다.
+// ⑦-1·⑦-2는 ZAP 규칙 조건을 시험 안에서 흉내 낸다. 흉내의 근거(계획 §2):
+//   10062 PII Disclosure  https://www.zaproxy.org/docs/alerts/10062/
+//     소스 https://github.com/zaproxy/zap-extensions/blob/main/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/PiiScanRule.java
+//     - HTML은 보이는 글(태그를 뺀 글, 속성 값은 보지 않음, pscanrules v68)과 <script> 블록만 본다
+//     - 숫자 후보 (?:\d{3,}\s*)+ 에서 공백을 빼고, 카드 꼴(Visa \b(?:4[0-9]{12})(?:[0-9]{3})?\b)과 Luhn을 본다
+//     - 후보 앞뒤 3자에 _가 있으면 그 후보를, e가 있고 지수로 읽히면 그 후보를 버리고, .이 있으면 그 응답 전체를 건너뛴다
+//   10097 Hash Disclosure https://www.zaproxy.org/docs/alerts/10097/
+//     소스 https://github.com/zaproxy/zap-extensions/blob/main/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/HashDisclosureScanRule.java
+//     - High 꼴: SHA-512 crypt \$6\$[./0-9A-Za-z]{0,16}\$[./0-9A-Za-z]{86}, BCrypt \$2a\$[0-9]{2}\$[./0-9A-Za-z]{53}($2b$·$2y$는 High 꼴이 아니다)
+// 이 흉내가 진짜 ZAP과 짝이 맞는지는 계획 §6의 실제 ZAP 확인이 본다. 시험 파일에 카드 번호·해시 값을 글자로 쓰지 않는다(이 저장소의 gitleaks가 시험 파일도 본다).
+
+/** Jericho 글 추출처럼 줄 안 요소(a·span 등)는 붙이고 블록 요소·br은 공백으로 가른다 */
+const ZAP_INLINE_TAGS = new Set(['a', 'abbr', 'acronym', 'b', 'bdo', 'big', 'cite', 'code', 'dfn', 'em', 'font', 'i', 'kbd', 'label', 'q', 's', 'samp', 'small', 'span', 'strike', 'strong', 'sub', 'sup', 'tt', 'u', 'var']);
+const ZAP_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+const decodeEntities = (s) =>
+  s.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (all, e) => {
+    if (e[0] === '#') return String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1)));
+    return ZAP_ENTITIES[e.toLowerCase()] ?? all;
+  });
+/** 10062가 보는 글: 보이는 글(태그·주석·style·script를 뺌) 하나와 <script> 블록 내용들 */
+function piiTexts(html) {
+  const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)].map((m) => m[1]);
+  const stripped = html
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, ' ')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<[!?][^>]*>/g, ' ')
+    .replace(/<\/?([A-Za-z][A-Za-z0-9]*)\b[^>]*>/g, (_, name) => (ZAP_INLINE_TAGS.has(name.toLowerCase()) ? '' : ' '));
+  return { visible: decodeEntities(stripped).replace(/\s+/g, ' ').trim(), scripts };
+}
+/** 숫자 후보와 그 둘레 글(앞 3자 + 뒤 3자) */
+const digitCandidates = (text) =>
+  [...text.matchAll(/(?:\d{3,}\s*)+/g)].map((m) => {
+    const start = m.index;
+    const end = start + m[0].length;
+    return { digits: m[0].replace(/\s/g, ''), around: text.slice(Math.max(0, start - 3), start) + text.slice(end, end + 3) };
+  });
+/** Luhn 검사(오른쪽 끝 숫자부터 하나 걸러 두 배) */
+function luhnValid(digits) {
+  let sum = 0;
+  for (let i = 0; i < digits.length; i += 1) {
+    let d = Number(digits[digits.length - 1 - i]);
+    if (i % 2 === 1) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+  }
+  return digits.length > 0 && sum % 10 === 0;
+}
+const ZAP_VISA = /^4[0-9]{12}(?:[0-9]{3})?$/;
+const ZAP_HASH_HIGH = [/\$6\$[./0-9A-Za-z]{0,16}\$[./0-9A-Za-z]{86}/, /\$2a\$[0-9]{2}\$[./0-9A-Za-z]{53}/];
+/** 10062가 High 경보를 낼 카드 꼴 번호(보이는 글 안, 16자리 Visa·Luhn 유효, 둘레에 . _ e E 없음). 없으면 null */
+const piiCard = (visible) => digitCandidates(visible).find((c) => c.digits.length === 16 && ZAP_VISA.test(c.digits) && luhnValid(c.digits) && !/[._eE]/.test(c.around)) ?? null;
+/** 응답 전체를 건너뛰게 하는 후보(둘레에 .): 보이는 글과 script 블록 모두 */
+const dotSkippers = ({ visible, scripts }) => [visible, ...scripts].flatMap(digitCandidates).filter((c) => c.around.includes('.'));
+
+/** 미끼 서버를 127.0.0.1 빈 포트로 띄워 fn(기준 주소)을 돌리고 닫는다 */
+async function withDecoy(fn) {
+  const { decoyServer } = await import('./scan-tools.mjs');
+  assert.equal(typeof decoyServer, 'function', 'scan-tools.mjs가 decoyServer를 내보내지 않는다(계획 §4 공개 인터페이스)');
+  const server = decoyServer();
+  // real-time: 미끼는 ZAP 컨테이너가 HTTP로 읽는 서버라 실제 포트로 응답 머리·본문을 본다(runDast와 같은 listen(0, 127.0.0.1)) F-09-6-t3
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    return await fn(`http://127.0.0.1:${server.address().port}`);
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise((r) => server.close(r));
+  }
+}
+const decoyHome = () =>
+  withDecoy(async (base) => {
+    const res = await fetch(`${base}/`, { redirect: 'manual' });
+    return { status: res.status, type: res.headers.get('content-type') ?? '', body: await res.text() };
+  });
+
+test('BOT-161 ⑦-1 미끼 첫 화면은 200 text/html이고 보이는 글에 ZAP 10062 카드 꼴·Luhn 유효 번호가 있으며 그 둘레 글에 . _ e가 없다', async () => {
+  const home = await decoyHome();
+  assert.equal(home.status, 200, '미끼 첫 화면이 200이 아니다');
+  assert.match(home.type, /^text\/html\b/i, `미끼 첫 화면이 HTML이 아니다(10062는 HTML·JSON·XML만 본다): ${home.type}`);
+  const texts = piiTexts(home.body);
+  const card = piiCard(texts.visible);
+  assert.ok(card, `보이는 글에 둘레가 깨끗한 16자리 Visa 꼴·Luhn 유효 번호가 없다(숫자 후보 ${digitCandidates(texts.visible).length}개)`);
+  // 둘레에 .이 있는 숫자 후보가 하나라도 있으면 ZAP은 이 응답 전체를 건너뛴다(continue가 아니라 return)
+  const skippers = dotSkippers(texts);
+  assert.deepEqual(skippers.map((c) => c.around), [], '둘레에 .이 있는 숫자 후보가 있어 10062가 응답 전체를 건너뛴다');
+});
+
+test('BOT-161 ⑦-2 미끼 첫 화면 본문에 ZAP 10097 High 꼴(SHA-512 crypt 또는 BCrypt $2a$) 해시가 있고 보이는 글의 다른 숫자 후보 둘레에 .이 없다', async () => {
+  const home = await decoyHome();
+  assert.equal(home.status, 200);
+  assert.match(home.type, /^text\/html\b/i, '10097은 텍스트 응답만 보고 JavaScript 응답은 건너뛴다');
+  assert.ok(ZAP_HASH_HIGH.some((re) => re.test(home.body)), '본문에 10097 High 꼴 해시(SHA-512 crypt·BCrypt $2a$)가 없다($2b$·$2y$는 High 꼴이 아니다)');
+  const skippers = dotSkippers(piiTexts(home.body));
+  assert.deepEqual(skippers.map((c) => c.around), [], '해시 등 다른 글이 둘레에 .이 있는 숫자 후보를 만들어 10062를 막는다');
+});
+
+test('BOT-161 ⑦-3 미끼의 카드 번호·해시 값은 scan-tools.mjs 원문에 글자 그대로 없다(실행 중 조립)', async () => {
+  const home = await decoyHome();
+  const card = piiCard(piiTexts(home.body).visible);
+  const hash = ZAP_HASH_HIGH.map((re) => home.body.match(re)?.[0]).find(Boolean);
+  assert.ok(card && hash, '미끼 첫 화면에 카드 번호나 해시가 없어 원문 대조를 할 수 없다');
+  const source = readFileSync(join(HERE, 'scan-tools.mjs'), 'utf8');
+  assert.equal(source.includes(card.digits), false, '카드 번호가 scan-tools.mjs 원문에 글자 그대로 있다');
+  assert.equal(source.includes(hash), false, '해시가 scan-tools.mjs 원문에 글자 그대로 있다');
+  // 해시 몸통(마지막 $ 뒤)만 글자로 박고 앞머리만 붙여도 같은 값이 원문에 남는다
+  assert.equal(source.includes(hash.slice(hash.lastIndexOf('$') + 1)), false, '해시 몸통이 scan-tools.mjs 원문에 글자 그대로 있다');
+});
+
+test('BOT-161 ⑦-4 미끼 첫 화면은 노출 경로 넷을 그대로 링크하고 그 경로들도 200이다', async () => {
+  // 감독에게 3: 노출 경로는 남긴다(f09-8-t3 ②·위 PINS 시험이 목록을 단언한다)
+  const paths = ['/.git/config', '/WEB-INF/web.xml', '/server-status', '/phpinfo.php'];
+  await withDecoy(async (base) => {
+    const home = await fetch(`${base}/`, { redirect: 'manual' });
+    assert.equal(home.status, 200);
+    const body = await home.text();
+    for (const p of paths) assert.ok(body.includes(`href="${p}"`), `미끼 첫 화면에 ${p} 링크가 없다`);
+    for (const p of paths) {
+      const r = await fetch(`${base}${p}`, { redirect: 'manual' });
+      await r.arrayBuffer();
+      assert.equal(r.status, 200, `${p}가 200이 아니다`);
+    }
+  });
+});
+
+/** ZAP 보고서: [pluginid, riskcode] 목록. 증거·기타 정보 칸에 오류 글로 새면 안 되는 표지를 넣는다 */
+const LEAK_MARK = '⟪응답-증거-표지⟫';
+const zapAlertsReport = (pairs) => ({
+  site: [
+    {
+      '@name': 'http://127.0.0.1:43210',
+      alerts: pairs.map(([pluginid, riskcode], i) => ({
+        pluginid,
+        alert: `경보 ${i}`,
+        name: `경보 ${i}`,
+        riskcode,
+        otherinfo: LEAK_MARK,
+        instances: [{ uri: `http://127.0.0.1:43210/${i}`, method: 'GET', evidence: LEAK_MARK }],
+      })),
+    },
+  ],
+});
+/** 미끼 보고서를 그 내용으로 쓰고 표준 오류를 내는 가짜 docker(대상 호출도 기록만 한다) */
+function decoyReportDocker(pairs, stderr) {
+  const calls = [];
+  const docker = async (args) => {
+    calls.push(args);
+    const report = args[args.indexOf('-J') + 1];
+    if (report === 'zap-decoy.json') {
+      const v = args[args.indexOf('-v') + 1];
+      writeFileSync(join(v.slice(0, v.indexOf(':/zap/wrk')), report), JSON.stringify(zapAlertsReport(pairs)));
+    }
+    return { code: 2, stdout: 'Total of 5 URLs\n', stderr };
+  };
+  return { calls, docker };
+}
+const rejectionOf = async (promise) => {
+  let caught;
+  await assert.rejects(promise, (e) => {
+    caught = e;
+    return true;
+  });
+  return caught;
+};
+
+test('BOT-161 ⑧-1 미끼 결과가 읽혔으나 High가 0이면 DecoyError 글에 찾은 규칙 ID·위험 코드와 docker 표준 오류 끝 줄이 실리고 대상 점검을 부르지 않는다', async () => {
+  const { DecoyError, runDast } = await import('./scan-tools.mjs');
+  // run 48000057031의 미끼 결과 꼴(Medium·Low·Info만), 같은 규칙이 두 번(10038)
+  const pairs = [['10038', '2'], ['10020', '2'], ['90004', '1'], ['10063', '1'], ['10021', '1'], ['10049', '0'], ['10038', '2']];
+  const last = 'WARN-NEW: Content Security Policy (CSP) Header Not Set [10038] x 1';
+  const { calls, docker } = decoyReportDocker(pairs, `Total of 5 URLs\nPASS: Vulnerable JS Library [10003]\n${last}\n`);
+  const e = await rejectionOf(runDast({ target: 'https://www.peaket.example/', out: tempDir('dast-decoy-nohigh-'), docker }));
+  assert.ok(e instanceof DecoyError, `High 0인데 DecoyError(종료 3)가 아니다: ${e}`);
+  assert.equal(calls.length, 1, '미끼에서 High를 못 찾았는데 대상까지 점검했다');
+  for (const token of ['10038(2)', '10020(2)', '90004(1)', '10063(1)', '10021(1)', '10049(0)']) {
+    assert.ok(e.message.includes(token), `오류 글에 찾은 규칙 ${token}이 없다: ${e.message}`);
+  }
+  assert.equal(e.message.split('10038(2)').length - 1, 1, '같은 규칙·위험 코드를 두 번 실었다');
+  assert.ok(e.message.includes(last), `오류 글에 docker 표준 오류 끝 줄이 없다: ${e.message}`);
+  assert.equal(e.message.includes(LEAK_MARK), false, '오류 글에 응답 증거·기타 정보를 실었다(ADR-0323 결정 3)');
+  // 상한 [가정] 20개: 서로 다른 규칙 25개면 규칙 표시는 20개다
+  const many = Array.from({ length: 25 }, (_, i) => [String(50001 + i), String(i % 3)]);
+  const m = decoyReportDocker(many, '');
+  const em = await rejectionOf(runDast({ target: 'https://www.peaket.example/', out: tempDir('dast-decoy-nohigh-many-'), docker: m.docker }));
+  assert.ok(em instanceof DecoyError);
+  assert.equal(m.calls.length, 1);
+  assert.equal((em.message.match(/\b5\d{4}\([0-2]\)/g) ?? []).length, 20, `규칙 표시가 20개가 아니다: ${em.message}`);
+});
+
+test('BOT-161 ⑧-2 경보가 하나도 없고 표준 오류가 비어도 DecoyError이고 글에 (경고 없음)이 있다', async () => {
+  const { DecoyError, runDast } = await import('./scan-tools.mjs');
+  const { calls, docker } = decoyReportDocker([], '');
+  const e = await rejectionOf(runDast({ target: 'https://www.peaket.example/', out: tempDir('dast-decoy-empty-'), docker }));
+  assert.ok(e instanceof DecoyError, `경보 0개인데 DecoyError(종료 3)가 아니다: ${e}`);
+  assert.equal(calls.length, 1, '미끼 경보가 0개인데 대상까지 점검했다');
+  assert.ok(e.message.includes('(경고 없음)'), `오류 글에 (경고 없음)이 없다: ${e.message}`);
+});
+
+test('BOT-161 ⑧-3 docker가 시간 안에 끝나지 않으면 거절 글에 그때까지의 표준 오류 끝 줄이 실린다', async () => {
+  const { dockerAsync } = await import('./scan-tools.mjs');
+  assert.equal(typeof dockerAsync, 'function', 'scan-tools.mjs가 dockerAsync를 내보내지 않는다(계획 §4 공개 인터페이스)');
+  const mark = `⟦F096T3-${randomBytes(4).toString('hex')}⟧ zap still spidering`;
+  // 자식은 시작하자마자 표준 오류를 쓰고 멈춘다. 죽이기가 실패해도 60초 뒤 스스로 끝난다(열린 핸들이 남지 않게)
+  const script = `process.stderr.write(${JSON.stringify(`${mark}\n`)}); setTimeout(() => process.exit(0), 60000)`;
+  const limit = 4_000;
+  // real-time: dockerAsync는 자식 프로세스를 띄우는 함수라 실제 자식(node)과 실제 시간 한도로 본다(계획 §5 ⑧-3) F-09-6-t3
+  const e = await rejectionOf(dockerAsync(['-e', script], limit, process.execPath));
+  assert.match(e.message, /안에 끝나지 않았다/, `시간 초과 거절 글이 아니다: ${e.message}`);
+  assert.ok(e.message.includes(`${limit}ms`), `거절 글에 시간 한도가 없다: ${e.message}`);
+  assert.ok(e.message.includes(mark), `거절 글에 그때까지의 표준 오류 끝 줄이 없다: ${e.message}`);
+});
