@@ -162,7 +162,47 @@
 
 ### 시험 리뷰
 
-(시험 리뷰 담당이 채운다. 특히 볼 것: ㉒가 '처리 중이면 바꾸지 않음'을 칸 값으로 보는지, ㉔가 실제 동시성(두 연결)인지, ⑫가 30초 폴러가 아니라 저장소 값으로 게이지를 보는지, ⑭가 `max` 두 파드를 넣어 `sum`이면 실패하는지, 콘솔 시험이 문구를 d5 §7.6과 대조하는지.)
+#### 1회차(2026-12-08, `claude-lanecs-f069q-test-review`)
+
+- **받은 것**: 시험 바뀐 부분 `99d7f657c`·`e8890fdd9`(시험 파일), 이 계획 §1~§5, 정본 notify §4.10.1 'CS 건 열기 대기열의 보이기·다시 열기'·§11 'CS 건 열기가 밀리지 않는다'·'CS 건 열기 대기열 지표', d5 §7.6 '알림 미도달 건', observability §5, data.md `notification_cs_case_job`, 장부 `docs/review/ledger/`. 시험 담당 요약은 받지 않았다.
+- **기준 트리 실행**(`e8890fdd9`, 파일 하나씩): core `vitest run test/notify-cs-case-ops.test.ts` 5개 모두 실패(㉑ 줄에 `csCaseQueue` 없음, ㉒ 내부 경로 404, ㉓ `requeueCsCase is not a function`, ⑫ `csCaseQueueStats is not a function`, ⑬ 첫 읽기 뒤 `open` 시계열 없음). ops `vitest run test/notification-cs-case-retry.test.ts` 3개 모두 실패(operator 404≠403, 어댑터 `requeueCsCase` 없음, 목록 `csCaseQueue` 없음). 콘솔 `deliveries.test.mjs` 9개 중 3개 실패(⑩ 기대값 변경 1·⑬-c 2), `notification-deliveries-wiring.test.mjs` 6개 중 2개 실패(⑬-d 둘, 생성 함수·패널 이름 없음). 관측 `--test-name-pattern="N-T32 ⑮"` 실패(core 원본에 대기열 지표 이름 없음). 모두 '실패 확인' 절과 같은 까닭이고, 바탕이 없어 못 도는 실패는 없다.
+- **Docker 시험 둘은 읽기로만 봤다**: N-T32 ⑭(promtool)와 N-T29 ㉔(PostgreSQL 통합)는 이 리뷰에서도 돌리지 않았다. **구현 게이트에서 첫 실행**이며, 그때 기준 트리 실패를 따로 볼 수 없으므로 아래 읽기 확인이 그 몫을 대신한다.
+
+#### 확인 목록
+
+| 관점 | 판정 | 근거 |
+| --- | --- | --- |
+| ㉑ 상태 칸·다시 보낸 배송·한 번 읽기 | 문제 없음 | `DEAD`·`RETRYING`·`DONE`·행 없음(`null`, 칸을 빼지 않음)·`resend_of` 배송(원래 행 값)을 응용 결과와 내부 HTTP 응답 둘 다에서 본다. 메모리 저장소를 상속한 계수기로 상태 읽기 1회·ID 5개 이하를 본다(저장소 포트 경계라 업무 로직 모킹 아님) |
+| ㉒ '처리 중이면 바꾸지 않음'을 칸 값으로 보는가 | 문제 없음 | `RETRYING`·`PENDING`(임대 중) 행을 `structuredClone`한 뒤 행 전체를 `toEqual`로 견준다. `DEAD` 되돌림은 시도 0·다음 시각·`updatedAt` 지금·임대·오류·완료 비움을 칸마다 본다. 두 번째 누름도 행 전체 불변. `DONE` 409·행 불변, 없음 404·새 행 없음, 토큰 없음 401/403·행 불변 |
+| ㉒ 내부 202 본문 `toMatchObject({status:'PENDING'})` | 문제 없음 | 정본 §4.10.1은 내부 202를 `{status:"PENDING"}`로만 적는다. 덧붙인 칸을 허용해야 ops가 `REQUEUED`·`ALREADY_PENDING`을 가를 길이 남는다. 공개 202는 ops 시험이 `toEqual({status:'PENDING'})`로 정확히 본다 |
+| ㉓ 되돌린 행이 같은 사건 키로 한 번 | 문제 없음 | 진짜 워커·메모리 저장소, 가짜는 전송기·sink·시계뿐. 4xx로 `DEAD` → 다음 바퀴 안 집음 → 되돌림 → sink 1회 더(같은 `deliveryId`, sink 입력에 사건 키 칸이 없어 배송 ID로 본다)·행 하나·`DONE`·시도 1 → 그다음 바퀴 안 부름·`ALREADY_DONE`·`NOT_FOUND` |
+| ⑫ 게이지가 30초 타이머가 아니라 저장소 값에서 나오는가 | 문제 없음 | 행 넷(처리 중 둘, 더 오래된 끝난 행 둘)을 넣고 `pollOnce()` 한 번으로 2·2,400초를 본다. 계수는 진짜 워커로 8번 실패(반복은 8회 상한, 시도 8 단언으로 일찍 끝나도 실패)·422·`accepted:false`를 지나 `max_attempts` 1·`rejected` 2, 재시도 일곱은 세지 않음, 라벨 `reason`뿐 |
+| ⑬ 읽기 실패·처리 중 없음 | 문제 없음 | 등록만으로 0 없음, 실패 때 두 시계열 지움(마지막 값 두지 않음), 다시 읽히면 `open` 0·나이 없음. 정본 §11 '대기열 지표' 줄과 같다 |
+| ⑭ `max` 두 파드·`sum`이면 실패하는가(읽기) | 문제 없음 | 두 파드가 1,740초를 낼 때 `sum`이면 3,480초라 9분 30초에 이미 대기가 생겨 `exp_samples: []`가 깨진다. 평가 30초로 따지면 31분 구간(10분~13분 45초)의 대기는 3분 30초라 `for` 4분 이하를 못 가르지만, 24분 30초 '아직 아님'과 25분 30초 '발생'이 `for`를 4분 30초 초과~5분 30초 이하로 묶고 ⑮가 `for: 5m`을 글자로 본다. 집계 없는 식이면 `namespace`·`pod`가 경보에 흘러 `count without (alertname)` 라벨이 틀린다. DEAD 쪽은 파드 둘이 다른 `reason`이라 `sum` 없으면 둘로 갈린다. 10분 30초 발생·16분 30초 풀림은 `increase` 외삽(첫 값 0이라 시작 쪽 외삽 0)으로 1이 되어 `> 0`·`>= 1` 모두 맞는다 |
+| ⑮ 경보 이름 머리 `notify_cs_case_` | 문제 없음 | 정본에 경보 이름이 없어 ⑭가 고를 머리가 필요하고, 기존 경보도 `notify_` 머리다. 라벨 `severity`·`kind`만, `dependency` 없음, `max(…)`·`sum(increase(…[5m]))`, 런북 `#4101-`는 계획 §2.3·정본 §11과 같다 |
+| ㉔ 실제 동시성(읽기) | 문제 없음 | 서로 다른 로그인 풀 둘(`notify`·`notify2`)의 `DrizzleFanNotifyStore`가 `Promise.all`로 같은 `DEAD` 행을 되돌려 결과 하나씩·행 칸을 본다. 읽고-쓰는 구현은 때에 따라 통과할 수 있으나 계획 §5의 '두 연결 동시'와 같고 더 강한 장치(장벽)는 이 층에 없다. 상태 읽기 100개(행 60·없음 40)는 연결 하나 풀의 질의 글을 기록해 표 이름이 든 질의 1개와 결과 지도를 본다. `core_app` 권한 없음 유지. 0078 검사 조건(상태·오류 길이)에 넣는 값이 맞는다. core 통합은 `ci-node.yml`의 `@peaket/core-svc test:integration`이 돈다 |
+| ops 포트 반환 넷 + `UNAVAILABLE` | 문제 없음 | core 저장소 결과와 같은 이름이고 기존 `NotificationCoreProblem` 꼴을 따른다. 어댑터 시험은 내부 202를 둘 중 하나로 받아 구현을 묶지 않는다. 공개 경로: 그 밖 역할 403·core 안 부름·감사 없음, 빈 `X-Requested-With` 400(기존 다시 보내기 시험과 같은 규칙), 형식 틀린 ID 404, 결과 다섯 → 202·202·409 `notification-cs-case-already-open`·404·503 `notify-sender-unavailable`, 감사 한 줄(배송 ID·결과·행위자·역할, 받는 사람·사유 없음). `FakeCore`는 포트를 `implements`, HTTP 대역은 `Pick<ExternalHttpClient,'request'>` 타입이다 |
+| ⑭(ops) 목록 `csCaseQueue` | 문제 없음 | 진짜 HTTP 어댑터 → 쓰임새 → 계약 직렬화를 지나 넷·`null`·칸 없음→`null`과 칸이 늘 있음(`Object.hasOwn`)을 본다 |
+| 콘솔 모델 함수(`csCaseQueueNoteOf`·`csCaseRetryActionFor`·`csCaseRetryResultOf`) | 문제 없음 | 계획 §4가 파일만 정했고 기존 `deliveryActionFor`·`resendErrorOf` 꼴을 따른다. 이유에 역할 코드(`cs_agent`·`cs_lead`)를 넣으라는 것도 기존 '(cs_lead)만 합니다' 글과 같다 |
+| 콘솔 ⑬-d를 MSW 대신 소스·모델 함수로 | 문제 없음 | 이 앱의 `node --test`에 DOM·MSW 실행 환경이 없고 기존 ⑩ 배선 시험도 소스 대조다. 세 응답을 실제로 누르는 것은 §6 브라우저 확인 몫으로 남는다 |
+| 문구를 d5 §7.6과 대조하는가 | 문제 없음 | 다섯 글("CS 건을 열지 못했습니다"·"CS 건을 여는 중입니다"·"다시 열기를 요청했습니다"·"이미 CS 건이 열렸습니다"·"대기열 기록이 없습니다")과 버튼 이름이 d5 §7.6 끝 문장 글자와 같다 |
+| 기존 콘솔 ⑩ 기대값 `{ ...ROW, csCaseQueue: null }` | 약화 아님 | 여전히 `deepEqual`로 줄 전체를 정확히 보고, 모르는 칸 셋을 버리는 단언도 그대로다. 더한 칸은 정본 §4.10.1 '행이 없으면 `null`'·openapi 선택 칸에서 온다 |
+| 내부 업무 로직 모킹·고정 대기·타입 탈출 | 없음 | 새 시험에 `vi.fn`·`vi.mock`·`as unknown as`·`as any`·`setTimeout`·`Date.now`·`.skip`·`.only`·`toBeDefined`가 없다. 시간은 `fakeClock`·`processDue(now)`·`pollOnce()`로만 민다 |
+| 장부·시험 ID | 문제 없음 | N-T29 ㉑~㉔, N-T30 ⑬~⑭(⑬-c·⑬-d), N-T32 ⑫~⑮는 저장소의 다른 시험과 겹치지 않는다. 정본 N-T29·N-T30·N-T32 행 밖의 세부 번호를 쓰는 것은 기존 장부 목록(`docs/review/ledger/README.md` 'N-T29 ⑩~⑳')과 같은 관행이다 |
+| 휴대폰은 보기만(d5 §7.6 끝, §3.9) | 범위 밖으로 둠 | 시험이 없다. 다만 콘솔 전체에 휴대폰 보기만 장치가 아직 없고 같은 패널의 기존 [다시 보내기]도 같다. 이 묶음 시험에 넣으면 새 버튼만 다른 상태가 된다. 브라우저 확인에서 휴대폰 폭을 보고 갈래 정리 목록에 넘긴다(지적 아님) |
+| 감사 `ALREADY_PENDING`이 운영에서 나오는가 | 구현 몫 | 정본 내부 202 본문이 하나라서 진짜 어댑터로는 가를 칸이 없다. '실패 확인' 끝 '구현이 볼 것'에 이미 적혀 있고, 시험은 내부 응답에 칸을 더하는 구현을 막지 않는다(지적 아님) |
+
+#### 지적
+
+| RV | 위치 | 문제 | 기대 | 고칠 곳 |
+| --- | --- | --- | --- | --- |
+| RV-01 | `services/core-svc/test/notify-cs-case-ops.test.ts` N-T32 ⑫·⑬ | 시험이 대기열 읽기를 `NotifyUsagePoller`의 **선택** 의존 `csCaseQueue`로 정했는데, 운영 조립(`src/main.ts`의 `new NotifyUsagePoller({…})`)에 그 의존을 넘기는지는 어떤 시험도 보지 않는다. 구현이 `main.ts`를 빠뜨리면 모든 시험이 초록인 채 운영에서 두 게이지가 아예 없고, 그러면 N-T32 ⑭ 나이 경보도 영영 울리지 않는다(시계열이 없으면 경보 식은 비어 있다). 정본 §11 '두 게이지는 core-svc notify가 30초마다 표를 한 번 읽어 낸다'의 '운영에서 낸다' 몫에 단언이 없다. ⑮의 원본 글자 대조는 지표 이름만 보므로 이것을 잡지 못한다 | `main.ts`의 `NotifyUsagePoller` 생성 인자에 `csCaseQueue:`가 있고 그 값이 core 알림 저장소(`DrizzleFanNotifyStore` 등 `csCaseQueueStats`를 가진 것)임을 소스 경계로 본다. 선례는 `test/control-sync-wiring.test.ts`(`src/main.ts`를 읽어 조립을 본다). 이름은 `N-T32 ⑫ …` 세부 번호를 단다 | 시험 담당(`Fix-By: test`) |
+| RV-02 | `apps/console-host/src/pages/cs-inbox/ui/notification-deliveries-wiring.test.mjs` `N-T30 ⑬-d 줄마다 … aria-disabled와 이유를 잇는다` | 이름은 '이유를 잇는다'인데 단언은 `aria-disabled=\{!(\w+)\.enabled \|\| undefined\}`가 두 번 이상인지뿐이다. 새 버튼이 `aria-describedby`로 이유 글을 잇지 않거나 이유를 그리지 않아도 통과한다(기존 [다시 보내기]의 `aria-describedby` 한 번으로 채워진다). d5 §7.6 '권한이 없으면 버튼에 `aria-disabled`와 이유를 보인다'와 계획 §2.4의 이유 보이기 몫이 이름만 달렸다 | 새 버튼 자리에서 `csCaseRetryActionFor(v, role)` 결과의 `reason`을 그리고 그 요소 ID를 `aria-describedby`로 잇는지 본다(예: `aria-describedby=\{(\w+)\.reason \? …` 꼴이 버튼 둘에 있고, 그 변수가 `csCaseRetryActionFor` 결과를 담는다) | 시험 담당(`Fix-By: test`) |
+
+#### 판정
+
+- **고정 보류**(지적 2: 중간 RV-01, 낮음 RV-02). 둘 다 시험 담당이 `Fix-By: test`·`Finding: RV-NN`으로 고치고 기준 트리에서 새 단언이 실패하는 것을 '실패 확인'에 더하면, 이 리뷰 담당(또는 같은 역할의 새 세션)이 고친 곳만 다시 보고 고정한다. 나머지 시험은 위 확인 목록대로 판정 기준과 맞는다.
+- Docker 시험 둘(N-T32 ⑭ promtool, N-T29 ㉔ 통합)은 미실행이며 **구현 게이트에서 첫 실행**이다. 그때 실패하면 시험 결함인지 구현 결함인지를 '시험 결과'에 갈라 적는다.
 
 ## 담당 표
 
@@ -170,6 +210,7 @@
 | --- | --- | --- | --- | --- |
 | plan | claude-lanecs-f069-plan | claude-opus-5-5 | 2026-12-08T09:55:00+09:00 | 2026-12-08T10:35:00+09:00 |
 | test | claude-lanecs-f069q-test | claude-opus-5-5 | 2026-12-08T10:50:00+09:00 | 2026-12-08T13:15:00+09:00 |
+| review | claude-lanecs-f069q-test-review | claude-opus-5-5 | 2026-12-08T13:16:00+09:00 | 2026-12-08T13:40:00+09:00 |
 
 ## 열린 질문·막는 것
 
