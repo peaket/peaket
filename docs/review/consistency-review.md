@@ -999,6 +999,7 @@
 | R-950 | 단계 OPS-300·OPS-190이 열려 있는데 맡던 F- 행이 모두 완료라 남은 몫(차트·kind 리더 교체, ADR-0418 결정 7 확인)을 맡을 행이 없었다 | docs/BUILD_ORDER.md, docs/release/v1-scope.md·json, tools/ci/release-scope.mjs·시험 | 기능 행 F-02-8·F-04-22를 더하고 단계 꼬리·F-09-8 비고가 새 행을 가리키게 하며 RR2 ①~⑤가 개수·자리·몫 겹침 없음을 지킴 | 통과 |
 | R-951 | ADR-0418 결정 7(RB-05 K 유지)이 '소유자 확인 전'이라 단계 OPS-190과 맡을 행 F-04-22가 열려 있었다 | docs/adr/0418·0181, docs/BUILD_ORDER.md, docs/release/v1-scope.md, docs/wbs | 2026-12-08 소유자 확인을 원문과 함께 적고 F-04-22 완료·OPS-190 체크로 닫음 | 통과 |
 | R-952 | 2026-12-07 공개된 tar 7.5.24 높음 두 건이 예외 없이 의존성 판정을 막았다(같은 판의 19건은 이미 #81) | tools/ci/vuln-exceptions.json, tools/ci/vuln-deadline.test.mjs | 같은 사유(Kafka 설치에서만 풀기, tar 8이 설치를 깸)와 만료 2026-12-28로 #81에 더하고 TAR81 ①이 범위·만료·새 권고 막음을 지킴 | 통과 |
+| R-953 | 측정 창 갈래 첫날 — F-08-1 망 흉내 공식 20회(Worker 첫 그림 p75 1,525ms 미달, Canvas 무효)와 측정 도구 고침 셋(F-08-1-net 랩 서버 br 전송·무효 규칙, F-04-8-hot 인기 회차 회차·파티션 나눔·핫 밀림 ms, F-05-9-t1 K10 2초 고정 일정·판정 Worker 계측). F-04-8 S4·F-05-9 O-T40 다시 재기는 다음 측정 창. | docs/BUILD_ORDER.md(F-08-1·F-04-8·F-05-9 행, LCH-200·OPS-170·GAT-350 꼬리), docs/PROGRESS.md, docs/review/measurements/F-08-1.md §5·§6, docs/review/measurements/F-04-8.md §10, docs/perf-ledger.md, docs/review/ledger-notes.md, docs/review/plans/F-08-1-net.md·F-04-8-hot.md·F-05-9-t1.md, docs/00-summary.md §4, docs/review/consistency-review.md | 측정 장부 r1·r2, 시험 9·8·10/10, 게이트 대조 | 결과 |
 
 ## 4. 숫자 일치표
 
