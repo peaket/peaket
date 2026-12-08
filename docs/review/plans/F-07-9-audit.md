@@ -365,8 +365,30 @@ node tools/ci/roles-check.mjs --base bb2cfca1d --head HEAD
 
 ### 구현 리뷰
 
-- **상태**: 아직(구현 뒤 새 세션). 받는 것은 `git diff <시험 고정 커밋>..<구현 끝 커밋>`, 이 계획, 정본 자리, ASVS settlement 16.1.1·16.2.5·16.3.3이다. 관점: 트랜잭션 경계(보내기가 결정 트랜잭션 밖인지), 멱등(같은 사건 키·조건부 갱신), 실패 분류(일시·거절), 민감 값, relay 고리의 리더 한정.
-- **판정**: 아직.
+- **상태**: 1차 끝(2026-12-08, `claude-lanecs-f079-impl-review`, 시험·구현·시험 리뷰를 맡지 않은 새 세션). 받은 것: `git diff ac1ed7fe2 bd34b2379`(제품 코드·마이그레이션 0079·0080·`_journal.json` 21파일과 이 계획 '시험 결과' 절, 시험 파일 0개), 이 계획 전체, 정본(settlement §6·§8 '판매자 정보 변경 결정' 행·§11·§12·§13 J-T43·§15, data.md `seller_profile_change`·§5, guidelines §8.1 'ops-svc 감사 기록 받기(core-svc …)' 행, ASVS settlement 16.1.1·16.3.3, ADR-0370 결정 5), ADR-0381. 구현 담당 요약은 받지 않았다. 코드·시험을 고치지 않았다.
+- **직접 돌린 것(`bd34b2379`, 단일 파일)**: core `test/seller-change-audit.test.ts` **15/15**, core `test/seller-change-audit.http.test.ts` **23/23**(79초), ops `test/audit-intake-seller-change.test.ts` **3/3**, `node tools/ci/migration-check.mjs check` 통과. **Docker 통합(J-T43 ⑥⑦)은 미실행(잠금)**: 13:00~13:05 `lock.sh take docker lane-cs-F-07-9-audit-ir`가 세 번 모두 '줄 섬 8번째'(한 자리 운용)라 지시대로 돌리지 않고 줄에서 빠졌다(drop). 그래서 `test-int/f079-seller-change-audit.int.test.ts`·`f079-seller-profile-review.int.test.ts`와 Squawk(`migration-check.mjs squawk`)는 기준 트리·구현 어느 쪽에서도 아직 한 번도 돌지 않았다. 아래 마이그레이션·저장소 SQL 판단은 읽기로만 했다.
+
+#### 지적
+
+| IR-NN | 위치 | 문제 | 기대 | 심각도(종류) | 고칠 곳 |
+| --- | --- | --- | --- | --- | --- |
+| IR-01 | `services/core-svc/src/modules/catalog/application/seller-change-audits.ts` `sendOne`·`tick`의 `catch`, `domain/seller-change-audit.ts` `sellerChangeAuditRecord` | 본문을 만들 수 없는 결정 행(저장된 `changes`에 아는 칸 이름이 없어 `SellerProfileProblem`)은 두 길 모두 `deferred`로만 센다. 거절 수가 오르지 않아 영구 실패가 되지 않고, 결정 시각 차례 맨 앞에 영원히 남아 30분 [가정]마다 경고만 남긴다. 그런 행이 한 차례 묶음(50건 [가정]) 이상이면 뒤의 결정이 다시 보내지지 않는다(머리 막힘). 계획과 다른 곳 6(결정자·사유가 빈 행은 ops 400으로 3번째에 영구 실패, "조용히 빠지지 않게")과도 갈린다. 결정 경로(F-07-3 요청 검사·0068)는 칸 없는 요청을 만들지 않아 실제로 생길 길은 찾지 못했다 | 본문 만들기 실패를 거절 한 번으로 세어(예 `recordSellerChangeAuditRefusal`) 3번째에 영구 실패로 두거나, 그 자리에서 영구 실패로 둔다. 어느 쪽이든 `seller_change_audit_failed`로 사람이 보게 한다 | 낮음(그 밖) | impl(ADR-0381 결정 6: 낮음이라 갈래 정리 목록으로 넘긴다). **IR-01 시험 없음: 정본(settlement §12·guidelines §8.1)은 ops 응답의 거절만 정하고 core가 본문을 못 만드는 경우의 동작을 정하지 않아 단언 값을 정본에서 가져올 수 없다. 정본에 한 줄 더한 뒤라면 메모리 저장소 행으로 재현할 수 있다** |
+| IR-02 | `packages/platform/src/metrics.ts` `METRICS_REGISTRY`, `packages/platform/src/service.ts` `platformRoot`·`createService` | 모든 서비스의 뿌리 모듈에 전역 공급자 하나를 더하는 공용 뼈대의 새 약속인데 결정 기록(ADR·`docs/observability.md` 지표 등록 방법)이 없다. 지금까지의 꼴은 시작 파일이 `service.app.get(X).register(service.metrics.registry)`로 붙이는 것이고(core `main.ts` 443~464행), 이제 공급자가 생성자에서 스스로 붙이는 둘째 꼴이 생겼다. 동작 결함은 아니다: 더하기만 했고, `platformRoot` 호출처 둘(`createService`·`openapi.ts`)이 그대로 돌며, Nest 12는 `useValue: undefined`를 값 공급자로 받는다(`Object.hasOwn`). 고정된 HTTP 시험이 `register` 호출 없이 관리 포트 `/metrics`를 읽으므로 이 길이 가장 작은 변경이라는 판단(계획과 다른 곳 1)은 타당하다 | 감독이 ADR(또는 관측 정본 한 줄)로 '언제 토큰, 언제 시작 파일 등록'을 정한다. 다른 서비스가 같은 꼴을 따라 쓰기 전에 둔다 | 낮음(그 밖) | impl 아님: 감독 기록(ADR). **IR-02 시험 없음: 결정 기록의 빠짐이라 시험으로 재현할 동작이 없다** |
+
+#### 확인했으나 문제 없음(ADR-0381 결정 5 관점별)
+
+- **(1) 판정 기준 대조(J-T43 ①~⑦)**: ① `Promoters.decideSellerChange`가 `result.kind === 'decided'`일 때만 `sendOne`을 부르고 `already`·409·403·404는 부르지 않는다. 새 칸은 기본값이라 결정 트랜잭션이 쓰는 칸이 늘지 않았다. ② 본문은 사건 키 `seller-profile-change:{요청 ID}:decided`·종류·기록 ID·일어난 시각 = `decided_at`과 payload 여섯 칸뿐이고, `fields`는 요청한 칸 이름(반려도), `identityReviewRequired`는 도메인의 `IDENTITY_REVIEW_FIELDS`, 사유는 trim 뒤 UTF-8 SHA-256이다. 2xx이고 `accepted: true`일 때만 보낸 시각을 채운다(`duplicate: true`도 끝). ③ 연결 실패·시간 초과·401·403·429·5xx·읽지 못한 2xx 본문은 일시 실패이고 아무 칸도 바꾸지 않으며 응답은 같은 200이다. ④ 202 `accepted:false`·400·422만 `SellerChangeAuditRefused`이고 `nextSellerChangeAuditRefusal`이 3번째에 영구 실패, 영구 실패 행은 미전송 목록에서 빠진다. 로그 `ops_intake_refused`는 사건 키·종류·까닭·횟수·`failed`만, 지표 셋 이름이 settlement §11과 같다. ⑤ ops `.strict()` 여섯 칸, 결정 둘, 칸 이름 일곱 글자 목록(core `SELLER_PROFILE_FIELDS`와 같음), 1~7개·겹침 거절, 소문자 64자 16진, uuid. ⑥ 두 길이 같은 저장 행으로 본문을 만들어 바이트가 같고 `markSellerChangeAuditSent`는 `audit_sent_at is null` 조건부 갱신이다. ⑦ 칸 셋·CHECK·부분 인덱스가 계획 §4.3·data.md와 같다(실행은 못 봄).
+- **(2) A 대상 불변식**: 이 조각은 좌석·결제·순번을 건드리지 않는다. 결정과 7항목 반영(`DrizzlePromoterStore.decideSellerChange`의 `FOR UPDATE` 트랜잭션)은 바뀌지 않았고 보내기 실패·거절 뒤에도 되돌리지 않는다. `invariant-checker`가 세는 항목과 닿지 않는다.
+- **(3) 동시 실행·되돌림·장애 경로**: 보내기는 결정 트랜잭션이 커밋된 뒤(`this.db.transaction` 반환 뒤) 응용 층에서 하고, `sendOne`은 모든 예외를 잡아 응답을 바꾸지 않는다(`guard` 밖으로 새지 않음). 상한은 `createExternalHttpClient`의 `timeoutCapMs` 2초 [가정]이고 재시도가 없으며 받은 요청의 남은 시간이 더 짧으면 그 값이다. 커밋 뒤·보내기 전에 죽어도 행이 미전송으로 남아 relay가 보낸다. `recordSellerChangeAuditRefusal`은 `FOR UPDATE`로 잠그고 보냄·영구 실패를 다시 본 뒤 세므로, 바로 보내기와 재전송이 겹쳐도 보낸 행을 거절로 세지 않는다(둘이 모두 거절을 받으면 두 번 센다: 정본 '거절마다 1'과 같다). relay 고리는 `intervalLoop`가 리더일 때만 돌고 core_ops 연결(`assertDatabaseRole`)이 없으면 걸지 않는다. 리더가 바뀌는 틈의 겹침은 ops 사건 키와 조건부 갱신이 막는다.
+- **(4) 멱등**: ops `audit_record_intake` 기본 키(사건 키)가 체인 한 줄을 보장하고, core는 보낸 시각 처음 값만 남긴다. 같은 결정 재요청은 보내지 않는다.
+- **(5) 시험이 덮지 않는 곳**: 권한·RLS — 0066이 `core_ops`에 표 단위 `SELECT, INSERT, UPDATE`와 `FOR ALL` 정책을, `core_partner`에 표 단위 `SELECT, INSERT`를 주므로 새 칸에 권한을 더할 필요가 없다. 파트너 읽기(`drizzle-catalog-repository.ts` 696행)와 관제 읽기(`drizzle-promoter-store.ts` 211행)는 칸을 골라 읽어 `audit_*`가 나가지 않는다. 마이그레이션 — 0079는 NULL 칸 둘과 상수 기본값 칸(PG 11+ 표 다시 쓰기 없음), CHECK `NOT VALID` 뒤 같은 파일 `VALIDATE`(0071과 같은 꼴. 같은 트랜잭션이라 잠금 이득은 없으나 표가 작고 새 칸이 모두 0이다), 0080은 `-- peaket:no-transaction` + `CREATE INDEX CONCURRENTLY IF NOT EXISTS`와 INVALID 인덱스 처리 주석. 쿼리 — 미전송 목록·가장 오래된 미전송은 부분 인덱스 조건과 같고, 영구 실패 수는 작은 표를 센다(EXPLAIN은 Docker가 없어 못 봄). 로그 개인정보(POL-023) — 새 로그 셋(`ops_intake_refused`·`seller_change_audit_deferred`·`seller_change_audit_metrics_failed`)은 사건 키(요청 UUID)·종류·까닭·횟수·오류 이름뿐이다. 기존 `seller_profile_change_decided` 로그의 사유·전후 값은 이 diff 밖이고 열린 질문 Q-3 그대로다. ASVS 16.3.3(결정이 보안 이벤트로 감사 체인에 남음)·16.2.5(본문에 7항목 값·사유 원문·근거 서류 없음)를 지킨다.
+- **(6) 자주 놓친 결함**: 상수 넷(2초·30분·50건·3번)이 guidelines §8.1 행의 [가정]과 같고 정본 위치를 주석으로 가리킨다. 시작 파일 조립 — `main.ts`는 database 조립에 `sellerChangeAuditSinkFromEnv`를 넘기고 주소·토큰이 없으면 경고, `relay.ts`는 같은 함수와 core_ops 저장소로 고리를 걸고 `register(relay.registry)`를 부른다(시험 조립과 따로 읽어 확인). 겹친 가드 — 조건부 갱신(SQL `where audit_sent_at is null`)과 응용의 `found.sent` 확인이 겹치나 통합 ⑥이 SQL 쪽만 따로 본다(실행은 아직). 계층 — 도메인은 `node:crypto`만, 응용은 포트·플랫폼 지표만, 어댑터만 HTTP·DB를 쓰고 다른 컨텍스트는 `shop` `index.ts`의 `intervalLoop`만 가져온다.
+- **계획과 다른 곳 1~6**: 1은 IR-02. 2(`findSellerChangeAudit`·`sellerChangeAuditBacklog`)는 바이트 같은 본문과 긁을 때 나이 계산에 필요하고 메모리·DB 짝이 같다. 3(겹침 거절)은 계획 §4.2 '겹침 없음' 그대로다. 4(거절마다 로그, `failed` 칸, 일시 실패 로그)는 정본 칸(사건 키·까닭·횟수)을 다 싣고 더한 칸에 개인정보가 없다. 5(배포 값 그대로)는 데모의 relay가 꺼져 있어 재전송이 데모에서 돌지 않는다는 뜻이다. 데모 API는 `PEAKET_OPS_HTTP_URL`(값 파일)과 `PEAKET_INTERNAL_TOKEN`(`demo-core` Secret, `tools/local/demo-objects.mjs`)을 받으므로 settlement §15의 '데모 kind에서 승인 한 건이 한 줄' 확인은 바로 보내기로 된다. 6은 IR-01과 함께 본다.
+- **지적으로 두지 않은 운영 메모(감독 참고)**: ① 게이지 둘은 API 파드마다와 relay가 같은 값을 내고 긁을 때마다 core_ops에 쿼리 하나를 보낸다(고정 시험이 API `/metrics`를 요구). 경보 규칙 파일(Q-4)은 `sum`이 아니라 `max`로 써야 한다. ② 400은 정본상 거절이라, ops가 `SELLER_PROFILE_CHANGE_DECIDED`를 모르는 옛 판인 채로 core가 먼저 배포되어 60분 넘게 이어지면 그 사이 결정이 영구 실패로 남는다(되살리는 도구는 없다). ops-svc를 먼저 또는 함께 배포한다. ③ `PEAKET_INTERNAL_TOKEN`을 비운 로컬(ops 검사 끔)에서는 core가 미설정 어댑터를 골라 보내지 않는다(경고 한 줄). 다른 core → ops 어댑터는 토큰 없이도 부른다.
+
+#### 판정
+
+- **판정: 합쳐도 된다(높음·보안·통과 기준 지적 0, 낮음 2 — IR-01은 갈래 정리 목록, IR-02는 감독 ADR 기록). 다만 §7 게이트의 Docker 통합 두 파일(J-T43 ⑥⑦ 포함)과 Squawk가 아직 한 번도 돌지 않았으므로, 감독은 합치기 전에 Docker 잠금 안에서 `pnpm exec turbo run build --filter=@peaket/core-svc^...` 뒤 그 둘을 돌려 통과를 본다. 거기서 실패하면 이 판정은 서지 않는다.**
 
 ## 담당 표
 
@@ -378,6 +400,7 @@ node tools/ci/roles-check.mjs --base bb2cfca1d --head HEAD
 | review-fix(시험, RV-01~03) | claude-lanecs-f079-test | claude-opus-5-5 | 2026-12-08T10:20+09:00 | 2026-12-08T10:32+09:00 |
 | review(시험 재리뷰, 고정) | claude-lanecs-f079-test-review | claude-opus-5-5 | 2026-12-08T10:33+09:00 | 2026-12-08T10:45+09:00 |
 | impl | claude-lanecs-f079-impl | claude-opus-5-5 | 2026-12-08T10:32+09:00 | 2026-12-08T12:57+09:00 |
+| review(구현 리뷰) | claude-lanecs-f079-impl-review | claude-opus-5-5 | 2026-12-08T12:58+09:00 | 2026-12-08T13:15+09:00 |
 
 ## 열린 질문·막는 것
 
