@@ -5,6 +5,7 @@
 // 저장소는 진짜 MemoryFanNotifyStore이고, 고정 대기 없이 processDue(now)·pollOnce()로만 시간을 민다.
 // 아직 없는 이름(csCaseQueueStates·requeueCsCase·csCaseQueueStats·NotifyUsagePoller의 csCaseQueue)은 계획 §4의 공개 인터페이스다.
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { PlatformMetrics, createService, fakeClock } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
@@ -446,6 +447,27 @@ describe('F-06-9-queue CS 건 열기 대기열 지표(N-T32)', () => {
     ]);
     // 라벨은 reason 하나뿐이다(배송 ID·주소·주문 ID 없음)
     for (const s of dead) expect(Object.keys(s.labels)).toEqual(['reason']);
+  });
+
+  // RV-01(F-06-9-queue 시험 리뷰 1회차): 시험 조립이 아니라 운영 시작 파일이 폴러에 대기열 저장소를 넘기는지 본다.
+  // 선례 test/control-sync-wiring.test.ts. notification_cs_case_job은 core_notify만 읽으므로(0078, docs/data.md) 알림 연결(notifyDatabase)로 만든 저장소여야 한다
+  test('N-T32 ⑫-b 운영 시작 파일은 NotifyUsagePoller에 알림 연결(core_notify)로 만든 대기열 저장소를 csCaseQueue로 넘기고 폴러를 켠다', () => {
+    const code = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8')
+      .split('\n')
+      .filter((l) => !l.trimStart().startsWith('//'))
+      .join('\n');
+    const at = code.indexOf('new NotifyUsagePoller({');
+    expect(at, 'main.ts에 new NotifyUsagePoller({ 가 없다').toBeGreaterThan(0);
+    const args = code.slice(at, code.indexOf('});', at));
+    const m = /\bcsCaseQueue:\s*([^,\n}]+)/.exec(args);
+    expect(m, `NotifyUsagePoller 인자에 csCaseQueue가 없다:\n${args}`).not.toBeNull();
+    const value = m![1]!.trim();
+    // 값은 new DrizzleFanNotifyStore(notifyDatabase)이거나 그것을 담은 이름이다
+    const direct = /^new DrizzleFanNotifyStore\(notifyDatabase\)$/.test(value);
+    const named = /^[A-Za-z_$][\w$]*$/.test(value) && new RegExp(String.raw`\b(?:const|let)\s+` + value + String.raw`\s*(?::[^=]+)?=\s*new DrizzleFanNotifyStore\(notifyDatabase\)`).test(code);
+    expect(direct || named, `csCaseQueue: ${value}는 new DrizzleFanNotifyStore(notifyDatabase)가 아니다`).toBe(true);
+    // 만든 폴러를 켠다(30초 주기, 정본 §11 'CS 건 열기 대기열 지표')
+    expect(code).toMatch(/\bnotifyUsagePoller\.start\(\)/);
   });
 
   test('N-T32 ⑬ 표를 못 읽으면 대기열 게이지 시계열을 지우고 0을 만들지 않으며, 처리 중 행이 없으면 나이 시계열이 없다', async () => {

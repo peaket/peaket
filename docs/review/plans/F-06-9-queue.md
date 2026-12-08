@@ -142,6 +142,16 @@
 - **시험이 정한 모양(계획 §4가 이름만 정한 곳)**: (1) 폴러는 기존 `NotifyUsagePoller`에 붙인다. 새 선택 의존 `csCaseQueue: Pick<FanNotifyStore, 'csCaseQueueStats'>`를 받고 `pollOnce()`가 함께 읽는다. 원장(ledger) 실패와 달리 대기열 읽기 실패는 마지막 값을 두지 않고 두 시계열을 지운다(정본 §11). (2) ops 포트 `NotificationDeliveryCore.requeueCsCase(deliveryId)`는 core 저장소와 같은 이름 `'REQUEUED' | 'ALREADY_PENDING' | 'ALREADY_DONE' | 'NOT_FOUND'`를 돌려주고, 닿지 못하면 `NotificationCoreProblem('UNAVAILABLE')`을 던진다. 감사 결과는 `REQUEUED`·`ALREADY_PENDING`·`ALREADY_OPEN`·`NOT_FOUND`·`UNAVAILABLE`(계획 §2.2). (3) 콘솔 모델 `deliveryViewOf`가 `csCaseQueue`(넷·null)를 옮기고, `csCaseQueueNoteOf(v)` → `{tone:'warning'|'muted', text}`|null, `csCaseRetryActionFor(v, role)` → DEAD가 아니면 null·아니면 `{enabled, reason}`, `csCaseRetryResultOf({status, type})` → `{text, reload}`. (4) 경보 이름은 정본에 없어 `notify_cs_case_`로 시작하게만 정하고, promtool 시험은 `count without (alertname) (ALERTS{alertname=~"notify_cs_case_.+"})`로 이름을 뺀 라벨을 맞춘다. 런북은 `notify.md#4101-`.
 - **구현이 볼 것(시험 이의 아님)**: 계획 §2.2는 내부 202 본문을 `{status:"PENDING"}` 하나로 적어 ops가 `REQUEUED`와 `ALREADY_PENDING`을 가를 수 없다. 시험은 내부 202를 `toMatchObject({status:'PENDING'})`로만 보고(덧붙인 칸 허용), 어댑터 시험은 202를 둘 중 하나로 받는다. 감사에 `ALREADY_PENDING`을 남기려면 내부 응답에 칸을 더하는(공개 계약 아님) 식으로 구현이 정한다.
 - **MSW 대신 소스·모델**: 계획 표의 ⑬-d는 'MSW 처리기로 세 응답'이었으나 이 앱의 `node --test`는 DOM·MSW 실행 환경이 없어(기존 배선 시험도 소스 대조) 생성 MSW 처리기(`getCreateOpsNotificationCsCaseRetryMockHandler`, 202)의 존재·경로, 패널의 생성 호출·머리·다시 읽기를 소스로, 202·409·404 글과 다시 읽기 판단을 모델 함수로 본다. 화면에서 세 응답을 실제로 누르는 것은 §6의 브라우저 확인 몫이다.
+- **시험 리뷰 1회차 반영(RV-01·RV-02, `Fix-By: test`)**: 기준 트리(`f7c323f45`, 제품 코드 그대로)에서 파일 하나씩 돌렸다.
+  - RV-01: core `test/notify-cs-case-ops.test.ts`에 `N-T32 ⑫-b 운영 시작 파일은 NotifyUsagePoller에 알림 연결(core_notify)로 만든 대기열 저장소를 csCaseQueue로 넘기고 폴러를 켠다`를 더했다. `src/main.ts`를 읽어(주석 줄 뺌, 선례 `test/control-sync-wiring.test.ts`) 세 가지를 본다. `new NotifyUsagePoller({…})` 인자에 `csCaseQueue:`가 있는가, 그 값이 `new DrizzleFanNotifyStore(notifyDatabase)`이거나 그것을 담은 이름인가, `notifyUsagePoller.start()`가 있는가. 알림 연결이어야 하는 까닭은 `notification_cs_case_job`을 `core_notify`만 읽기 때문이다(0078, data.md).
+    - 기준 트리: `vitest run test/notify-cs-case-ops.test.ts -t "⑫-b"`에서 1개 실패(`NotifyUsagePoller 인자에 csCaseQueue가 없다`). 나머지 5개는 걸러져 건너뛰었다.
+    - 같은 판단을 조립 글 넷에 대 봤다: 직접 넘김·이름으로 넘김은 통과, 빠뜨림은 `no csCaseQueue`로, `core_app` 연결(`database`)은 `wrong store`로 실패했다.
+  - RV-02: 콘솔 `ui/notification-deliveries-wiring.test.mjs`의 `N-T30 ⑬-d 줄마다 … 이유를 잇는다`에 단언을 더했다. `csCaseRetryActionFor(v, role)` 결과를 담은 이름(X)을 찾아 다음을 본다.
+    - `aria-disabled={!X.enabled || undefined}`가 있다.
+    - `aria-describedby={X.reason ? ID : undefined}`가 있다.
+    - `{X.reason ? ( <요소 … id={ID}> {X.reason}` 꼴로 이유 글을 그린다.
+    - `ID`가 `${v.deliveryId}`로 만들어지고 `resend-reason-`로 시작하지 않는다(기존 [다시 보내기] 이유 ID와 겹치지 않게).
+    - 기준 트리: `node --test …/notification-deliveries-wiring.test.mjs`에서 6개 중 2개 실패(⑬-d 둘), 기존 4개 통과. 이 시험은 기준 트리에서 앞 단언(`csCaseQueueNoteOf(v)` 없음)에서 먼저 멈춘다. 그래서 새 단언만 떼어 패널 꼴 넷에 대 봤다: 맞는 패널은 통과했고, 새 버튼에 `aria-describedby`가 없는 패널, 이유 글을 그리지 않는 패널, `reasonId`(resend-reason-…)를 다시 쓰는 패널은 모두 실패했다.
 - 타입 검사(`tsc --noEmit`, core·ops): core 17개·ops 5개 오류가 모두 새 이름이 없다는 것뿐이다(`requeueCsCase`·`csCaseQueueStates`·`csCaseQueueStats`가 저장소에, `csCaseQueue`가 `NotificationDeliveryItemView`·`NotifyUsagePollerDeps`에, `requeueCsCase`가 `HttpNotificationDeliveryCore`에 없음, 없는 메서드의 `override`). 그 밖의 타입 오류는 없다. 콘솔 시험은 `.mjs`라 타입 검사 밖이다. 린트: 바꾼 `.mjs` 셋 오류 0(`.ts` 시험은 뿌리 린트 범위 밖).
 
 ## 리뷰
@@ -211,6 +221,7 @@
 | plan | claude-lanecs-f069-plan | claude-opus-5-5 | 2026-12-08T09:55:00+09:00 | 2026-12-08T10:35:00+09:00 |
 | test | claude-lanecs-f069q-test | claude-opus-5-5 | 2026-12-08T10:50:00+09:00 | 2026-12-08T13:15:00+09:00 |
 | review | claude-lanecs-f069q-test-review | claude-opus-5-5 | 2026-12-08T13:16:00+09:00 | 2026-12-08T13:40:00+09:00 |
+| test | claude-lanecs-f069q-test | claude-opus-5-5 | 2026-12-08T13:45:00+09:00 | 2026-12-08T14:15:00+09:00 |
 
 ## 열린 질문·막는 것
 

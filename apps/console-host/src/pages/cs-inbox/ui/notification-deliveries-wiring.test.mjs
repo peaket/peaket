@@ -100,6 +100,19 @@ test('N-T30 ⑬-d 줄마다 CS 건 열기 상태 글과 [CS 건 다시 열기]�
   // 새 버튼도 기존 [다시 보내기]와 같은 꼴로 aria-disabled·aria-describedby를 단다
   const disabled = [...panel.matchAll(/aria-disabled=\{!(\w+)\.enabled \|\| undefined\}/g)].map((x) => x[1]);
   assert.ok(disabled.length >= 2, `aria-disabled가 버튼 둘에 있어야 한다: ${disabled.join(',')}`);
+  // RV-02(시험 리뷰 1회차): 새 버튼 자리에서 csCaseRetryActionFor 결과의 reason을 그리고, 그 요소 ID를 aria-describedby로 잇는다(d5 §7.6)
+  const action = /const (\w+) = csCaseRetryActionFor\(v, role\)/.exec(panel)?.[1];
+  assert.ok(action, 'csCaseRetryActionFor(v, role) 결과를 담는 이름이 없다');
+  assert.match(panel, new RegExp(String.raw`aria-disabled=\{!${action}\??\.enabled \|\| undefined\}`), `${action}: 새 버튼의 aria-disabled`);
+  const describedBy = new RegExp(String.raw`aria-describedby=\{${action}\??\.reason \? (\w+) : undefined\}`).exec(panel);
+  assert.ok(describedBy, `새 버튼이 ${action}.reason이 있을 때 aria-describedby로 이유를 잇지 않는다`);
+  const idName = describedBy[1];
+  // 이유 글: 그 ID를 단 요소가 ${action}.reason을 그린다
+  assert.match(panel, new RegExp(String.raw`\{${action}\??\.reason \? \(\s*<(\w+)[^>]*\bid=\{${idName}\}[^>]*>\s*\{${action}\??\.reason\}`), `${idName}를 단 요소가 ${action}.reason을 그리지 않는다`);
+  // ID는 배송마다 다르고 [다시 보내기]의 이유 ID(resend-reason-…)와 겹치지 않는다
+  const idDef = new RegExp(String.raw`const ${idName} = \x60([^\x60]*)\x60`).exec(panel)?.[1] ?? '';
+  assert.match(idDef, /\$\{v\.deliveryId\}/, `${idName}가 배송 ID로 만들어지지 않는다`);
+  assert.doesNotMatch(idDef, /^resend-reason-/, `${idName}가 [다시 보내기] 이유 ID와 겹친다`);
   // 문구 정본(d5 §7.6)이 모델에 있다
   for (const text of ['CS 건을 열지 못했습니다', 'CS 건을 여는 중입니다', '다시 열기를 요청했습니다', '이미 CS 건이 열렸습니다', '대기열 기록이 없습니다']) assert.match(model, new RegExp(text), text);
   assert.match(connected, /<NotificationDeliveriesPanel role=\{role\} \/>/);
