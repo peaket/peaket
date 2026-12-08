@@ -478,6 +478,124 @@ test('FE-T31 console CS 768: CS 처리함·승인 업무·회차 취소 판정·
   }
 });
 
+/**
+ * FIX045 ①(계획 docs/review/plans/FIX-scr045-768-2026-12-08.md 4.1, 브라우저 확인 F-06-9-queue 결함 1): SCR-045 '알림 미도달 건' 표가
+ * 대기열 배지("CS 건을 열지 못했습니다")로 넓어져도 '동작' 칸이 잘리지 않는지 보려고 그 시험에서만 거는 관제 API 대역. 세션(AdminSessionSelf, cs_agent)과
+ * 배송 목록(OpsNotificationDelivery 일곱 줄, docs/api/openapi.yaml의 필수 칸 모두)만 답하고, 그 밖의 요청은 beforeEach의 stubOpsApi로 넘긴다
+ * (route.fallback). 쓰기(다시 보내기·CS 건 다시 열기)는 부르지 않는다: 불리면 503을 돌리고 writes에 남겨 시험 끝에 0인지 본다
+ */
+const DELIVERY_ROWS = [
+  // 대기열 DEAD 셋(하나는 반송), RETRYING·PENDING·DONE·행 없음 하나씩(브라우저 확인 F-06-9-queue와 같은 섞임)
+  ['4e2d8b10-6a3c-4f5e-8d71-0c9b2a3f4e01', 'DEAD', 'EMAIL', 'BOUNCED', 'DEAD', 'h***@example.com', '****1234'],
+  ['4e2d8b10-6a3c-4f5e-8d71-0c9b2a3f4e02', 'FAILED', 'SMS', 'FAILED', 'DEAD', '****5678', '****2345'],
+  ['4e2d8b10-6a3c-4f5e-8d71-0c9b2a3f4e03', 'EXPIRED', 'ALIMTALK', 'UNKNOWN', 'DEAD', '****9012', '****3456'],
+  ['4e2d8b10-6a3c-4f5e-8d71-0c9b2a3f4e04', 'DEAD', 'EMAIL', 'REJECTED', 'RETRYING', 'k***@example.com', '****4567'],
+  ['4e2d8b10-6a3c-4f5e-8d71-0c9b2a3f4e05', 'FAILED', 'SMS', 'FAILED', 'PENDING', '****3344', '****5670'],
+  ['4e2d8b10-6a3c-4f5e-8d71-0c9b2a3f4e06', 'DEAD', 'EMAIL', 'BOUNCED', 'DONE', 's***@example.com', '****6781'],
+  ['4e2d8b10-6a3c-4f5e-8d71-0c9b2a3f4e07', 'EXPIRED', 'WEB_PUSH', null, null, null, '****7892'],
+].map(([deliveryId, status, channel, providerStatus, csCaseQueue, recipientMasked, orderIdMasked], i) => ({
+  deliveryId,
+  kind: 'BOOKING_CONFIRMED',
+  channel,
+  requestedChannel: channel === 'SMS' ? 'ALIMTALK' : channel,
+  status,
+  providerStatus,
+  providerResultCode: providerStatus === 'BOUNCED' ? '550' : null,
+  recipientMasked,
+  attempts: status === 'DEAD' ? 6 : 1,
+  lastAttemptAt: `2026-12-07T0${i}:15:00.000Z`,
+  resendNo: i % 3,
+  orderIdMasked,
+  csCaseQueue,
+}));
+const DEAD_QUEUE_ROWS = DELIVERY_ROWS.filter((d) => d.csCaseQueue === 'DEAD').length;
+async function routeDeliveriesApi(page) {
+  const cors = {
+    'access-control-allow-origin': BASE.console,
+    'access-control-allow-credentials': 'true',
+    'access-control-allow-methods': 'GET, PATCH, POST, OPTIONS',
+    'access-control-allow-headers': 'accept, content-type, if-match, idempotency-key, x-reauth-token, x-requested-with',
+  };
+  const writes = [];
+  const handler = (route) => {
+    const req = route.request();
+    const p = new URL(req.url()).pathname;
+    const deliveries = p === '/v1/ops/notification-deliveries' || p.startsWith('/v1/ops/notification-deliveries/');
+    if (p !== '/v1/ops/auth/sessions/me' && !deliveries) return route.fallback();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const json = (body) => route.fulfill({ status: 200, contentType: 'application/json; charset=utf-8', headers: { ...cors, 'cache-control': 'no-store' }, body: JSON.stringify(body) });
+    // 보는 사람은 cs_agent다: [CS 건 다시 열기]가 활성이고 [다시 보내기]는 cs_lead만이라 이유 글이 붙는다(d5 §7.6)
+    if (req.method() === 'GET' && p === '/v1/ops/auth/sessions/me') return json({ adminAccountId: '5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b03', role: 'cs_agent', displayName: '박상담', designations: [] });
+    // 질의(status·limit·cursor)와 상관없이 같은 일곱 줄
+    if (req.method() === 'GET' && p === '/v1/ops/notification-deliveries') return json({ items: DELIVERY_ROWS, nextCursor: null });
+    // 쓰기와 그 밖의 배송 경로: 불리면 안 된다. Retry-After는 싣지 않는다(routeApprovalsApi와 같은 까닭)
+    writes.push(`${req.method()} ${p}`);
+    return route.fulfill({ status: 503, contentType: 'application/problem+json', headers: cors, body: JSON.stringify({ type: 'about:blank', title: 'Service Unavailable', status: 503 }) });
+  };
+  await page.route('**/v1/ops/**', handler);
+  return { writes, unroute: () => page.unroute('**/v1/ops/**', handler) };
+}
+
+/**
+ * FIX045 ①(FE-T31 재배치, N-T30 SCR-045 알림 미도달): 태블릿 768(d5 §3.3 `md 768` 관제 셸 '표는 가로 스크롤 상자', §3.9)에서 표 상자가 넘침을
+ * 숨기면(overflow-x hidden·clip) 넘침이 없어야 하고(docs/frontend.md FE-T31 '잘림'), '동작' 칸의 단추·이유 글은 상자 안쪽 오른쪽 안이거나 상자 안에서
+ * 밀어 닿아야 한다. 스크립트 스크롤(scrollIntoView)이나 자동 스크롤 뒤 화면 안 판정은 넘침을 숨긴 상자도 밀어 버려 쓰지 않는다(계획 4.1 '쓰지 말 것')
+ */
+test("FE-T31 console CS 768: SCR-045 알림 미도달 표는 대기열 배지가 있어도 '동작' 칸이 상자 안에 보이거나 상자 안에서 밀어 볼 수 있다(FIX045 ①, N-T30)", async ({ page }) => {
+  const stub = await routeDeliveriesApi(page);
+  const finalPath = await open(page, { app: 'console', locale: 'ko', path: '/cs/inbox' });
+  expect(finalPath, '/cs/inbox 도착 경로').toBe('/cs/inbox');
+
+  // 빈 결과 막기: 대역의 줄이 다 그려진 뒤에 잰다(배지 셋, [CS 건 다시 열기] 셋, [다시 보내기]는 줄마다)
+  const panel = page.getByRole('region', { name: '알림 미도달 건' });
+  const badges = panel.getByText('CS 건을 열지 못했습니다', { exact: true });
+  await expect(badges, '대기열 DEAD 배지 수(빈 결과)').toHaveCount(DEAD_QUEUE_ROWS);
+  for (const badge of await badges.all()) await expect(badge, '대기열 DEAD 배지가 보이지 않는다(빈 결과)').toBeVisible();
+  await expect(panel.getByRole('button', { name: 'CS 건 다시 열기', exact: true }), '[CS 건 다시 열기] 수(빈 결과)').toHaveCount(DEAD_QUEUE_ROWS);
+  await expect(panel.getByRole('button', { name: '다시 보내기', exact: true }), '[다시 보내기] 수(빈 결과)').toHaveCount(DELIVERY_ROWS.length);
+
+  const m = await page.evaluate(() => {
+    const boxes = document.querySelectorAll('section[aria-labelledby="h-deliveries"] .table-wrap');
+    const pageBox = { scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth };
+    if (boxes.length !== 1) return { boxCount: boxes.length, page: pageBox };
+    const box = boxes[0];
+    box.scrollLeft = 0;
+    const cs = getComputedStyle(box);
+    const r = box.getBoundingClientRect();
+    const innerRight = r.left + box.clientLeft + box.clientWidth;
+    const targets = [...box.querySelectorAll('tbody button, tbody [id^="resend-reason-"], tbody [id^="cs-case-retry-reason-"]')];
+    return {
+      boxCount: 1,
+      page: pageBox,
+      overflowX: cs.overflowX,
+      scrollWidth: box.scrollWidth,
+      clientWidth: box.clientWidth,
+      innerRight,
+      buttons: box.querySelectorAll('tbody button').length,
+      items: targets.map((el) => ({ text: `${el.tagName.toLowerCase()} ${(el.textContent ?? '').trim().slice(0, 40)}`, right: el.getBoundingClientRect().right })),
+    };
+  });
+
+  // 1. 문서 가로 스크롤 0
+  expect(hasPageOverflow(m.page), `/cs/inbox 문서 가로 스크롤 ${m.page.scrollWidth} > ${m.page.clientWidth}`).toBe(false);
+  // 2. 표 상자가 정확히 하나
+  expect(m.boxCount, "'알림 미도달 건' 표 상자(.table-wrap) 수").toBe(1);
+  expect(m.buttons, '표 상자 안 단추 수([다시 보내기] 줄마다 + [CS 건 다시 열기])').toBe(DELIVERY_ROWS.length + DEAD_QUEUE_ROWS);
+  const box = `상자 overflow-x ${m.overflowX}, scrollWidth ${m.scrollWidth}, clientWidth ${m.clientWidth}, 안쪽 오른쪽 ${m.innerRight.toFixed(1)}`;
+  // 3. 넘침을 숨긴 상자에서 넘침이 있으면 잘림이다
+  const hidden = m.overflowX === 'hidden' || m.overflowX === 'clip';
+  expect(hidden && m.scrollWidth > m.clientWidth + 1, `넘침을 숨긴 표 상자가 넘친다(잘림): ${box}`).toBe(false);
+  // 4. '동작' 칸의 단추·이유 글마다 상자 안쪽 오른쪽 안이거나, 상자가 밀리고(auto·scroll) 그 넘친 몫까지 밀 수 있다
+  const scrollable = m.overflowX === 'auto' || m.overflowX === 'scroll';
+  const cut = m.items
+    .filter((it) => it.right > m.innerRight + 1 && !(scrollable && m.scrollWidth - m.clientWidth >= it.right - m.innerRight - 1))
+    .map((it) => `${it.text} 오른쪽 ${it.right.toFixed(1)}`);
+  expect(cut, `상자 밖으로 잘린 '동작' 칸 요소(${box})`).toEqual([]);
+
+  expect(stub.writes, '쓰기 요청은 부르지 않는다').toEqual([]);
+  await stub.unroute();
+});
+
 for (const p of REFLOW_PAGES) {
   const name = `${p.app} ${p.locale} ${p.path}`;
 

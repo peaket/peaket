@@ -117,3 +117,17 @@ test('N-T30 ⑬-d 줄마다 CS 건 열기 상태 글과 [CS 건 다시 열기]�
   for (const text of ['CS 건을 열지 못했습니다', 'CS 건을 여는 중입니다', '다시 열기를 요청했습니다', '이미 CS 건이 열렸습니다', '대기열 기록이 없습니다']) assert.match(model, new RegExp(text), text);
   assert.match(connected, /<NotificationDeliveriesPanel role=\{role\} \/>/);
 });
+
+// ── FIX-scr045-768-2026-12-08: 태블릿 768에서 '동작' 칸이 잘리지 않게 표는 키트의 태블릿 가로 스크롤 상자 안에 둔다 ──
+// d5 §3.3 `md 768` 관제 셸 '표는 가로 스크롤 상자', 키트의 `.table-wrap.table-scroll`(packages/ds kit.css "가로 스크롤 표(태블릿)").
+// 실제 브라우저 재현은 tools/web-checks/reflow/reflow.spec.mjs의 FIX045 ①(CI ci-web / reflow)이고, 이 시험은 PR마다 상자 꼴이 빠지지 않는지 본다.
+test("FE-T31 FIX045 ② 알림 미도달 표 바로 바깥 상자는 table-wrap과 table-scroll을 함께 가진다(N-T30, 768 '동작' 칸 잘림)", () => {
+  const tables = [...panel.matchAll(/<table className="table dense">/g)];
+  assert.equal(tables.length, 1, `패널의 알림 미도달 표(<table className="table dense">) 수: ${tables.length}`);
+  // 표 여는 태그 바로 앞(공백만 사이에 둔) 여는 div 태그의 클래스
+  const wrap = /<div className="([^"]*)">\s*<table className="table dense">/.exec(panel);
+  assert.ok(wrap, '표 바로 바깥 상자(<div className="…">)를 찾지 못했다');
+  const classes = wrap[1].split(/\s+/).filter(Boolean);
+  assert.ok(classes.includes('table-wrap'), `표 상자 클래스에 table-wrap이 없다: ${wrap[1]}`);
+  assert.ok(classes.includes('table-scroll'), `표 상자 클래스에 table-scroll이 없다(768에서 '동작' 칸이 잘린다): ${wrap[1]}`);
+});
