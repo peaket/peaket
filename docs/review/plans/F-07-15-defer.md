@@ -278,6 +278,15 @@ node tools/ci/roles-check.mjs --base a12de6806 --head HEAD
 - **장부**: `ledger --scope "R-T53"` 13항목 모두 '자동 시험'.
 - **감독에게 알림(시험 지적 아님)**: 장부는 R-T53을 A등급 대상으로 센다(F-07-8 행 장부 범위). 이 묶음은 기능 행 F-07-15가 B이고 장부 범위가 `-`라 B로 진행했다. 기록 담당이 F-07-15 행 장부 범위를 `R-T53 ⑪~⑬`으로 바꾸면 §8.6 'A등급 손 확인' 첫 항목(장부 범위에 A 대상 항목이 든 기능)에 걸릴 수 있으니, 범위를 바꿀지 정할 때 함께 본다.
 
+#### 다시 보기(리뷰 반영 `96a476370`, 고친 곳만)
+
+| RV | 고친 것 | 다시 본 결과 | 상태 |
+| --- | --- | --- | --- |
+| RV-01 | P1b 이름에 −1ms·정각을 적고, 같은 gRPC 직렬화 클라이언트로 시계만 옮겨 다시 볼 시각 −1ms에 상태 `REFUND_WINDOW`·두 칸(T−5분·T+60분), 정각에 상태 `REFUND_WINDOW`·두 칸 없음·저장 미룸 남음·다른 칸 같음을 단언한다 | 정본 ⑪의 `REFUND_WINDOW` 경계 양쪽을 덮는다. 시각을 보지 않고 `REFUND_WINDOW`면 싣는 구현은 정각 단언에서 실패한다. 기준 트리 단일 파일(`npx vitest run test/event-refund-onsale-deferral-progress.test.ts`): 실패 4·통과 3, P1b는 첫 칸 단언(184행)에서 `undefined`로 의도대로 실패 | 닫힘 |
+| RV-02 | C2가 바꾸기 전 `Intl…resolvedOptions().timeZone`을 적고, 바꾼 시간대가 먹었는지 단언하고, `finally`에서 `process.env.TZ = savedTz ?? originalZone`을 대입한 뒤 처음 시간대와 같은지 단언한다 | 원래 `TZ`가 있으면 그 값, 없으면 처음 시간대를 대입하므로 Node 24에서도 되돌아간다(앞서 이 기계에서 대입으로 되돌아옴을 확인). 기준 트리 단일 파일(`node --test src/pages/cancellation/model/onsale.test.mjs`): 실패 3·통과 0, C2는 `try` 안 `TypeError`(함수 없음)로 실패하고 `finally`의 되돌림 단언은 지나갔다(오류가 그 단언으로 바뀌지 않음). 바꾸기가 안 먹는 환경이면 시험이 그 사실로 실패해 거짓 통과를 막는다 | 닫힘 |
+
+- **재리뷰 판정: 지적 모두 닫힘, 시험 고정(고정 커밋 `96a476370`).** 고친 곳 밖은 다시 보지 않았다(한 바퀴). 구현 담당은 이 커밋의 시험을 고치지 않고 §2를 구현한다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -286,6 +295,7 @@ node tools/ci/roles-check.mjs --base a12de6806 --head HEAD
 | test | claude-lanecs-f0715-test | claude-opus-5-5 | 2026-12-08T13:15+09:00 | 2026-12-08T13:45+09:00 |
 | review | claude-lanecs-f0715-test-review | claude-opus-5-5 | 2026-12-08T13:44+09:00 | 2026-12-08T13:58+09:00 |
 | test | claude-lanecs-f0715-test | claude-opus-5-5 | 2026-12-08T13:55+09:00 | 2026-12-08T14:05+09:00 |
+| review | claude-lanecs-f0715-test-review | claude-opus-5-5 | 2026-12-08T14:01+09:00 | 2026-12-08T14:06+09:00 |
 
 - 시험·시험 리뷰·구현 담당이 자기 역할 커밋에서 자기 줄을 더한다. 같은 세션이 두 역할을 맡지 않는다.
 
