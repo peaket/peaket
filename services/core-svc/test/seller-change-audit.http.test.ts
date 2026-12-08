@@ -85,6 +85,8 @@ const SEVEN = [
   { field: 'mailOrderReportNo', newValue: '2026-서울-9999' },
 ];
 const EVIDENCE = '사업자등록증 2026-12';
+/** SEVEN을 승인한 뒤 promoter에 남아야 할 7항목 */
+const SEVEN_SELLER = Object.fromEntries(SEVEN.map((i) => [i.field, i.newValue]));
 
 const opened: Array<Awaited<ReturnType<typeof createService>>> = [];
 afterEach(async () => {
@@ -147,6 +149,16 @@ async function harness() {
     if (!c) throw new Error('요청 행이 메모리에 없다');
     return { sentAt: c.auditSentAt ?? null, refusedCount: c.auditRefusedCount ?? 0, failedAt: c.auditFailedAt ?? null };
   };
+  /** 저장된 결정을 다시 읽는다(응답 본문이 아니라 저장소의 요청 상태와 promoter 판매자 7항목) */
+  const stored = (promoterId: string, requestId: string) => {
+    const c = repo.sellerChanges.get(promoterId)?.find((x) => x.id === requestId);
+    const p = repo.promoters.get(promoterId);
+    if (!c || !p) throw new Error('결정한 행이 메모리에 없다');
+    return {
+      status: c.status,
+      seller: { legalName: p.legalName, representative: p.representative, address: p.address, phone: p.phone, email: p.email, businessRegNo: p.businessRegNo, mailOrderReportNo: p.mailOrderReportNo },
+    };
+  };
   const unsentIds = async () => (await store.listUnsentSellerChangeAudits(50)).map((r) => r.requestId);
   /** 관리 포트 /metrics의 그 이름 표본 합. 등록돼 있지 않으면 실패한다(0을 통과로 세지 않는다) */
   const metric = async (name: string): Promise<number> => {
@@ -155,7 +167,7 @@ async function harness() {
     expect(samples.length, `${name}이 /metrics에 없다`).toBeGreaterThan(0);
     return samples.reduce((n, l) => n + Number(l.slice(l.lastIndexOf(' ') + 1)), 0);
   };
-  return { svc, repo, sink, clock, logs, identity, audits, store, createPromoter, requestChange, decide, auditState, unsentIds, metric };
+  return { svc, repo, sink, clock, logs, identity, audits, store, createPromoter, requestChange, decide, auditState, stored, unsentIds, metric };
 }
 
 describe('J-T43 ① 결정은 감사 보낼 거리를 하나 남기고, 결정이 아닌 요청은 남기지 않는다', () => {
@@ -307,11 +319,16 @@ describe('J-T43 ③ ops가 답하지 않아도 결정 응답은 같고, 재전�
     // 일시 실패는 거절로 세지 않는다
     expect(h.auditState(down, reqDown)).toEqual({ sentAt: null, refusedCount: 0, failedAt: null });
     expect(await h.unsentIds()).toEqual([reqDown]);
+    // 보내기가 실패해도 결정과 7항목 반영은 되돌리지 않는다(계획 §6 '되돌림', settlement §12): 저장소를 다시 읽는다
+    expect(h.stored(down, reqDown)).toEqual({ status: 'APPLIED', seller: SEVEN_SELLER });
 
     // ops가 아직 답하지 않는 동안의 차례: 보내지 못하고 미룬다
     h.clock.advance(RETRY_EVERY_MS);
     expect(await h.audits.tick()).toEqual({ sent: 0, refused: 0, failed: 0, deferred: 1 });
     expect(h.auditState(down, reqDown)).toEqual({ sentAt: null, refusedCount: 0, failedAt: null });
+    expect(h.stored(down, reqDown)).toEqual({ status: 'APPLIED', seller: SEVEN_SELLER });
+    // 가장 오래된 미전송 결정의 나이(settlement §11 '미전송 1시간 넘음' 경보의 값): 결정 뒤 30분
+    expect(await h.metric('seller_change_audit_unsent_oldest_seconds')).toBe(RETRY_EVERY_MS / 1000);
 
     // ops가 돌아온 뒤의 차례: 같은 본문으로 보내 채운다
     h.sink.mode = 'up';
@@ -319,6 +336,8 @@ describe('J-T43 ③ ops가 답하지 않아도 결정 응답은 같고, 재전�
     expect(await h.audits.tick()).toEqual({ sent: 1, refused: 0, failed: 0, deferred: 0 });
     expect(h.auditState(down, reqDown)).toEqual({ sentAt: new Date(h.clock.now()), refusedCount: 0, failedAt: null });
     expect(await h.unsentIds()).toEqual([]);
+    // 미전송이 없으면 0이다
+    expect(await h.metric('seller_change_audit_unsent_oldest_seconds')).toBe(0);
     const bodies = h.sink.bodiesOf(reqDown);
     expect(bodies).toHaveLength(3);
     expect(new Set(bodies).size).toBe(1);
@@ -358,6 +377,11 @@ describe('J-T43 ④ 거절은 세고, 3번째 거절에 영구 실패로 남기�
     expect(await h.audits.tick()).toEqual({ sent: 0, refused: 0, failed: 0, deferred: 0 });
     expect(h.sink.bodiesOf(requestId)).toHaveLength(3);
     expect(h.auditState(a, requestId)).toEqual({ sentAt: null, refusedCount: 3, failedAt });
+    // 영구 실패 뒤에도 결정과 7항목 반영은 되돌리지 않는다(계획 §6 '되돌림', settlement §12): 저장소를 다시 읽는다
+    expect(h.stored(a, requestId)).toEqual({
+      status: 'APPLIED',
+      seller: { legalName: '(주)피켓공연', representative: '김대표', address: '서울시 마포구 어딘가 1', phone: '02-5555-6666', email: 'refused@example.test', businessRegNo: '123-45-67890', mailOrderReportNo: '2026-서울-0001' },
+    });
 
     // 로그: 사건 키·까닭·횟수만, 사유 원문·7항목 값 없음
     const refusedLines = h.logs.lines().filter((l) => l.event === 'ops_intake_refused');
@@ -521,11 +545,16 @@ describe('J-T43 ②③④ HTTP 어댑터(HttpSellerChangeAuditSink)', () => {
   });
 
   test(
-    'J-T43 ③ 2초 [가정] 안에 답하지 않으면 거절이 아닌 일시 실패다',
+    'J-T43 ③ 2초 [가정] 안에 답하지 않으면 그 무렵 거절이 아닌 일시 실패로 끝난다(3초 상한과 갈림)',
     async () => {
       const ops = await opsServer('hang');
+      // real-time: 정본 상한 2초(guidelines §8.1·settlement §12)를 다른 상한(payment OPS_TIMEOUT_MS 3초 선례 등)과 가르려고 실제 걸린 시간을 잰다. 고정 대기는 없다 F-07-9-audit RV-02
+      const started = performance.now();
       await expectTransient(new HttpSellerChangeAuditSink(ops.url, `it-${randomUUID()}`).send(sampleRecord()));
+      const elapsedMs = performance.now() - started;
       expect(ops.received).toHaveLength(1);
+      expect(elapsedMs).toBeGreaterThanOrEqual(1_500);
+      expect(elapsedMs).toBeLessThan(2_900);
     },
     10_000,
   );

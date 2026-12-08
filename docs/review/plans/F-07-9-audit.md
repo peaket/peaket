@@ -247,6 +247,13 @@ node tools/ci/roles-check.mjs --base bb2cfca1d --head HEAD
 - **짝 대역**: HTTP 시험의 `ScriptedAuditSink`는 `SellerChangeAuditSink`를 `implements`한다. 대역의 세 결과(끝·`SellerChangeAuditRefused`·그 밖의 Error)가 진짜 어댑터가 내는 셋과 같은지는 같은 파일의 어댑터 묶음이 로컬 `node:http` 대역 서버로 본다(`// real-time:` 표기, `http-payout-registration.test.ts` 선례). 시간 초과 시험은 어댑터의 2초 [가정] 상한을 실제로 기다린다(시험 하나 10초 한도).
 - **⑥의 겹침 시험**: 대역 `gate` 모드로 `sendOne`과 `tick`을 ops 앞에서 세운 뒤 하나를 풀어 보낸 시각을 채우고, 시계를 옮긴 뒤 나머지를 푼다. 겹침을 막아 한쪽만 보내는 구현도 통과한다(본문 같음·보낸 시각 처음 값만 본다). 저장소 포트의 조건부 갱신은 같은 시험 끝과 통합 시험 ⑥이 따로 본다.
 
+**시험 리뷰 1차 지적 반영(2026-12-08, `claude-lanecs-f079-test`, `Role: review-fix`·`Fix-By: test`)**
+
+- RV-01: `seller-change-audit.http.test.ts` ③(두 경우)에 `seller_change_audit_unsent_oldest_seconds` 단언 둘을 더했다. 미룬 차례(결정 뒤 30분) 다음에 `RETRY_EVERY_MS / 1000`, 같은 본문으로 보내 채운 차례 뒤에 0이다(settlement §11·§15).
+- RV-02: 어댑터 시간 초과 시험이 걸린 시간을 `performance.now()`로 재어 1.5초 이상·2.9초 미만인지 본다(정본 2초 [가정], 3초 상한과 갈림). 기다림은 어댑터 자신의 상한이고 고정 대기는 없다(`// real-time:` 표기에 RV-02를 적음). 시험 한도 10초는 그대로다.
+- RV-03: ③(일시 실패 직후와 미룬 차례 뒤)과 ④(3번째 거절로 영구 실패한 뒤)에서 메모리 저장소를 다시 읽어 요청 상태 `APPLIED`와 promoter 7항목(③은 새 값 일곱, ④는 바꾼 전화·이메일과 그대로인 다섯)을 `toEqual`로 본다. 응답 본문이 아니라 저장된 값이다.
+- 기준 트리(`803665510` + 이 고침, 측정 창 중이라 단일 파일 vitest만): `pnpm exec vitest run test/seller-change-audit.http.test.ts`(core-svc 폴더) → **파일째 실패**(`Cannot find module '../src/modules/catalog/adapters/http-seller-change-audit.js'`), 시험 수는 그대로 23건(③ 2건과 어댑터 시간 초과 1건에 단언만 더함). 새 단언은 import 실패에 가려 기준 트리에서 따로 실패를 보일 수 없다. 그래서 무엇이 잡히는지는 읽어서 확인했다: RV-01은 지표를 등록하지 않거나(`/metrics에 없다` 단언) 0만 내는 구현에서, RV-02는 상한 3초 이상이거나 1.5초 전에 포기하는 어댑터에서, RV-03은 보내기 실패·거절 뒤 상태나 7항목을 되돌리는 구현에서 실패한다. 다른 시험 파일은 바꾸지 않았다.
+
 ## 리뷰
 
 ### 계획 자체 점검
@@ -318,6 +325,7 @@ node tools/ci/roles-check.mjs --base bb2cfca1d --head HEAD
 | plan | claude-lanecs-f079-plan | claude-opus-5-5 | 2026-12-08T08:40+09:00 | 2026-12-08T09:10+09:00 |
 | test | claude-lanecs-f079-test | claude-opus-5-5 | 2026-12-08T09:13+09:00 | 2026-12-08T10:05+09:00 |
 | review(시험 리뷰) | claude-lanecs-f079-test-review | claude-opus-5-5 | 2026-12-08T10:06+09:00 | 2026-12-08T10:40+09:00 |
+| review-fix(시험, RV-01~03) | claude-lanecs-f079-test | claude-opus-5-5 | 2026-12-08T10:20+09:00 | 2026-12-08T10:32+09:00 |
 
 ## 열린 질문·막는 것
 
