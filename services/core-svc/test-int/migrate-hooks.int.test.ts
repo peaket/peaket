@@ -244,6 +244,103 @@ describe('core-svc 마이그레이션 직후 훅과 역할 SQL(F-09-2-t2)', () =
     expect(outbox.map((c) => `${c.name}: ${c.owner}`)).toEqual(names.map((n) => `${n}: ${ddlRole}`));
   }, 300_000);
 
+  // ④ 슈퍼유저가 아니고 역할 만들기 권한(CREATEROLE)만 가진 DB 소유자가 DDL 역할이어도 역할 SQL이 끝나야 한다. pgstattuple 확장 설치와 그 실행 권한(EXECUTE)만 42501이면
+  // 건너뛰고, 역할 만들기와 나머지 권한은 그대로 넣는다(docs/devops.md §7.2 '도구 판정과 실행기 계약', FIX-f092-roles-2026-12-08 계획 T3).
+  // 역할은 클러스터 전체에 하나라 위 컨테이너에는 슈퍼유저가 만든 역할이 이미 있다. 그래서 새 컨테이너에서 그 소유자가 역할을 처음 만드는 첫 배포 모양으로 본다
+  // (남이 만든 역할의 멤버십은 그 역할의 ADMIN 권한 없이 줄 수 없어, 그런 GRANT가 든 마이그레이션은 같은 컨테이너에서는 이 결함과 상관없이 42501이 난다).
+  describe('[ASVS v5.0.0-13.2.2] BAS-060 ④ 슈퍼유저가 아닌 DDL 역할로 돌린다', () => {
+    const OWNER = 'hooks_nonsuper_owner';
+    let other: PostgresContainer | undefined;
+    /** 소유자 암호는 실행 중에 만든다 */
+    let ownerPassword = '';
+    /** 새 컨테이너의 db에 붙는 주소. asOwner면 소유자로, 아니면 슈퍼유저로 붙는다 */
+    const urlOf = (db: string, asOwner: boolean): string => {
+      const u = new URL(other!.url);
+      u.pathname = `/${db}`;
+      if (asOwner) {
+        u.username = OWNER;
+        u.password = ownerPassword;
+      }
+      return u.toString();
+    };
+    /** 슈퍼유저가 소유자 몫의 새 DB를 만든다 */
+    const createOwnedDatabase = (db: string) => withClient(other!.url, (c) => c.query(`create database "${db}" owner "${OWNER}"`));
+    /** 소유자 주소로 마이그레이션한다(정비 주소 없이) */
+    async function migrateAsOwner(db: string): Promise<string[]> {
+      vi.stubEnv('PEAKET_MAINTENANCE_DATABASE_URL', undefined);
+      try {
+        return (await migrateCore(urlOf(db, true))).applied;
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }
+    const pgstattupleOf = (databaseUrl: string): Promise<string[]> =>
+      withClient(databaseUrl, async (c) => (await c.query<{ extname: string }>("select extname from pg_extension where extname = 'pgstattuple'")).rows.map((r) => r.extname));
+    const outboxOwnerOf = (databaseUrl: string): Promise<string[]> =>
+      withClient(databaseUrl, async (c) => (await c.query<{ tableowner: string }>("select tableowner from pg_tables where schemaname = 'public' and tablename = 'outbox'")).rows.map((r) => r.tableowner));
+    /** ② 시험과 같은 정본 출처의 릴레이·정비 권한(pgstattuple 밖) */
+    function grantChecks(): { checks: Record<string, string>; want: Record<string, boolean> } {
+      const checks: Record<string, string> = { 'relay outbox.sent_at UPDATE': `has_column_privilege('${RELAY}', 'outbox', 'sent_at', 'UPDATE')` };
+      const want: Record<string, boolean> = { 'relay outbox.sent_at UPDATE': true };
+      for (const p of ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN']) {
+        checks[`relay outbox ${p}`] = `has_table_privilege('${RELAY}', 'outbox', '${p}')`;
+        want[`relay outbox ${p}`] = p === 'SELECT';
+      }
+      for (const t of MAINTAIN_TABLES) {
+        checks[`maintenance ${t} MAINTAIN`] = `has_table_privilege('${MAINTENANCE}', '${t}', 'MAINTAIN')`;
+        want[`maintenance ${t} MAINTAIN`] = true;
+      }
+      for (const t of RETENTION_TABLES) {
+        checks[`maintenance ${t} DELETE`] = `has_table_privilege('${MAINTENANCE}', '${t}', 'DELETE')`;
+        want[`maintenance ${t} DELETE`] = true;
+      }
+      for (const t of MAINTENANCE_NO_DELETE_TABLES) {
+        checks[`maintenance ${t} DELETE`] = `has_table_privilege('${MAINTENANCE}', '${t}', 'DELETE')`;
+        want[`maintenance ${t} DELETE`] = false;
+      }
+      return { checks, want };
+    }
+
+    beforeAll(async () => {
+      other = await startPostgres();
+      ownerPassword = randomUUID();
+      await withClient(other.url, (c) => c.query(`create role "${OWNER}" login createrole nosuperuser password '${ownerPassword}'`));
+    }, 300_000);
+
+    afterAll(() => {
+      other?.stop();
+    });
+
+    test('④-a 확장이 없는 DB에서 그 소유자로 돌려도 마이그레이션이 끝나고, pgstattuple은 설치되지 않으며, 역할 셋과 릴레이·정비 권한은 들어간다', async () => {
+      // 슈퍼유저로 돌아 그냥 통과하지 않게: 소유자는 슈퍼유저가 아니고 역할 만들기 권한만 있다
+      expect(await withClient(other!.url, async (c) => (await c.query('select rolsuper, rolcreaterole from pg_roles where rolname = $1', [OWNER])).rows)).toEqual([{ rolsuper: false, rolcreaterole: true }]);
+      const db = 'hooks_owner_no_extension';
+      await createOwnedDatabase(db);
+      expect(await migrateAsOwner(db)).toEqual(firstApplied);
+      const target = urlOf(db, false);
+      expect(await outboxOwnerOf(target)).toEqual([OWNER]);
+      expect(await pgstattupleOf(target)).toEqual([]);
+      expect(await roleNames(target)).toEqual([APP, MAINTENANCE, RELAY].sort());
+      const { checks, want } = grantChecks();
+      expect(await privileges(target, checks)).toEqual(want);
+    }, 300_000);
+
+    test('④-b 슈퍼유저가 확장만 먼저 설치한 DB에서도 그 소유자로 돌려 마이그레이션이 끝나고, 정비 역할의 나머지 권한은 들어가며 pgstattuple 실행 권한은 없다', async () => {
+      const db = 'hooks_owner_with_extension';
+      await createOwnedDatabase(db);
+      const target = urlOf(db, false);
+      await withClient(target, (c) => c.query('create extension pgstattuple'));
+      expect(await migrateAsOwner(db)).toEqual(firstApplied);
+      expect(await outboxOwnerOf(target)).toEqual([OWNER]);
+      expect(await pgstattupleOf(target)).toEqual(['pgstattuple']);
+      expect(await roleNames(target)).toEqual([APP, MAINTENANCE, RELAY].sort());
+      const { checks, want } = grantChecks();
+      checks['maintenance pgstattuple EXECUTE'] = `has_function_privilege('${MAINTENANCE}', 'pgstattuple(regclass)', 'EXECUTE')`;
+      want['maintenance pgstattuple EXECUTE'] = false;
+      expect(await privileges(target, checks)).toEqual(want);
+    }, 300_000);
+  });
+
   // peaket DB의 권한을 바꾸므로 peaket DB를 읽는 ①②보다 뒤, 이 파일의 마지막에 둔다
   test('[ASVS v5.0.0-13.2.2] BAS-060 ③ 대기 파일이 없는 두 번째 실행도 db/roles.sql을 다시 적용한다(거둔 sent_at 권한이 돌아온다)', async () => {
     await admin.query(`revoke update (sent_at) on outbox from "${RELAY}"`);

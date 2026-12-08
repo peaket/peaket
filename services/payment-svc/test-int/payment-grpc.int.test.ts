@@ -10,7 +10,7 @@
 // - 수출 사건은 승인 실행기(PRF-181)가 아직 없어 만드는 길이 없다. 이력 행은 SQL로 직접 넣는다.
 // - 실행 계획은 서버가 실제로 보낸 문장을 pg.Client 쪽에서 엿봐 큰 표에서 EXPLAIN한다(order-expiry·sale-state 본보기).
 import 'reflect-metadata';
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import * as grpc from '@grpc/grpc-js';
 import { createDatabase, type Database, ensureOutboxPartitions, systemClock, writeOutbox } from '@peaket/platform';
 import pg from 'pg';
@@ -273,13 +273,48 @@ describe('마이그레이션과 표 모양', () => {
     expect(await q('select msg_key, sent_at from outbox where id = $1', [id])).toEqual([{ msg_key: key, sent_at: null }]);
   });
 
-  test('PRF180_권한 관례: 마이그레이션은 역할을 만들거나 권한을 주지 않고(역할은 운영 실행기의 몫, docs/data.md §4의 7번), 표 주인은 마이그레이션을 돈 사용자다', async () => {
-    expect((await q<{ rolname: string }>(`select rolname from pg_roles where rolname !~ '^pg_'`)).map((r) => r.rolname)).toEqual(['postgres']);
-    const grants = await q(`select grantee, table_name, privilege_type from information_schema.role_table_grants where table_schema = 'public' and table_name in ('payment', 'payment_event', 'payment_confirm_job', 'outbox') and grantee <> 'postgres'`);
-    expect(grants).toEqual([]);
-    const owners = await q<{ tablename: string; tableowner: string }>(`select tablename, tableowner from pg_tables where schemaname = 'public' and tablename in ('payment', 'payment_event', 'payment_confirm_job', 'outbox') order by tablename`);
-    expect(owners.every((o) => o.tableowner === 'postgres')).toBe(true);
-    expect(owners.map((o) => o.tablename)).toEqual(['outbox', 'payment', 'payment_confirm_job', 'payment_event']);
+  // 역할은 마이그레이션 SQL 파일이 아니라 공용 실행기가 매 실행 끝에 넣는 db/roles.sql이 만든다(docs/devops.md §7.2 '도구 판정과 실행기 계약', FIX-f092-roles-2026-12-08 계획 T2).
+  // 권한 값의 출처: 릴레이는 Outbox 읽기와 sent_at 고치기만(docs/data.md §4의 7 '배치'), 정비는 파티션 부모 표 ANALYZE(MAINTAIN)와 보존 기한이 지난 행 지우기(docs/data.md §2 '파티션 표 규칙'),
+  // 앱 역할은 이 네 표에 권한이 없다. MAINTAIN은 information_schema.role_table_grants에 실리지 않을 수 있어 pg_class.relacl을 aclexplode로 풀어 본다
+  test('PRF180_권한 관례: 마이그레이션 SQL 파일은 역할을 만들지 않고 공용 실행기의 역할 SQL이 역할 셋과 정본 권한만 주며(docs/devops.md §7.2), 표 주인은 마이그레이션을 돈 사용자다', async () => {
+    expect((await q<{ rolname: string }>(`select rolname from pg_roles where rolname !~ '^pg_' order by rolname`)).map((r) => r.rolname)).toEqual(['payment_app', 'payment_maintenance', 'payment_outbox_relay', 'postgres']);
+    // 마이그레이션 파일 0개를 읽고 통과하지 않게 파일 하나를 먼저 확인한다
+    const migrationDir = new URL('../migrations/', import.meta.url);
+    const sqlFiles = readdirSync(migrationDir).filter((f) => f.endsWith('.sql'));
+    expect(sqlFiles).toContain('0021_payment_cancel.sql');
+    expect(sqlFiles.filter((f) => /\bcreate\s+role\b/i.test(readFileSync(new URL(f, migrationDir), 'utf8')))).toEqual([]);
+
+    const TABLES = ['outbox', 'payment', 'payment_confirm_job', 'payment_event'];
+    // 표 단위 권한(주인 몫은 뺀다). 권한을 한 번도 주지 않은 표의 relacl은 비어 있으므로 주인 기본값으로 채워 풀고 주인을 뺀다
+    const tableGrants = await q<{ relname: string; grantee: string; privilege_type: string }>(
+      `select c.relname, case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end as grantee, a.privilege_type
+         from pg_class c cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+        where c.relnamespace = 'public'::regnamespace and c.relname = any($1) and a.grantee <> c.relowner
+        order by c.relname, grantee, a.privilege_type`,
+      [TABLES],
+    );
+    expect(tableGrants).toEqual([
+      { relname: 'outbox', grantee: 'payment_maintenance', privilege_type: 'MAINTAIN' },
+      { relname: 'outbox', grantee: 'payment_outbox_relay', privilege_type: 'SELECT' },
+      { relname: 'payment', grantee: 'payment_maintenance', privilege_type: 'DELETE' },
+      { relname: 'payment', grantee: 'payment_maintenance', privilege_type: 'MAINTAIN' },
+      { relname: 'payment_confirm_job', grantee: 'payment_maintenance', privilege_type: 'DELETE' },
+      { relname: 'payment_event', grantee: 'payment_maintenance', privilege_type: 'DELETE' },
+      { relname: 'payment_event', grantee: 'payment_maintenance', privilege_type: 'MAINTAIN' },
+    ]);
+    // 칸 단위 권한: 릴레이는 outbox.sent_at 고치기 하나이고, 릴레이·정비 밖의 역할(앱, PUBLIC 등)은 칸 권한도 없다
+    const columnGrants = await q<{ relname: string; attname: string; grantee: string; privilege_type: string }>(
+      `select c.relname, a.attname, case when x.grantee = 0 then 'PUBLIC' else pg_get_userbyid(x.grantee) end as grantee, x.privilege_type
+         from pg_attribute a join pg_class c on c.oid = a.attrelid cross join lateral aclexplode(a.attacl) x
+        where c.relnamespace = 'public'::regnamespace and c.relname = any($1) and a.attnum > 0 and not a.attisdropped and a.attacl is not null
+        order by c.relname, a.attname, grantee, x.privilege_type`,
+      [TABLES],
+    );
+    expect(columnGrants.filter((g) => g.grantee === 'payment_outbox_relay')).toEqual([{ relname: 'outbox', attname: 'sent_at', grantee: 'payment_outbox_relay', privilege_type: 'UPDATE' }]);
+    expect(columnGrants.filter((g) => g.grantee !== 'payment_outbox_relay' && g.grantee !== 'payment_maintenance')).toEqual([]);
+
+    const owners = await q<{ tablename: string; tableowner: string }>(`select tablename, tableowner from pg_tables where schemaname = 'public' and tablename = any($1) order by tablename`, [TABLES]);
+    expect(owners).toEqual(TABLES.map((tablename) => ({ tablename, tableowner: 'postgres' })));
   });
 });
 
