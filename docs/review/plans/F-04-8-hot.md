@@ -215,13 +215,22 @@
 | F048HOT-TR-05 | 낮음 | 정적 확인이 코드 모양에 묶여 있다. `eventId: value.eventId`는 파일에 한 번이면 되므로 배치를 만드는 두 자리(시간 맞춤 반복과 남은 몫 반복) 가운데 한 곳에만 넣어도 통과하고, `contextOf(` 모든 호출 인자에 `hotSplit` 글자가 있어야 하며(인자를 변수로 먼저 만드는 맞는 구현은 실패), `f\.hot\.length\s*\?`는 `f.hot.length > 0 ?`로 비켜 간다(이것은 ⑧의 `judgeRun` 규칙이 행동으로 덮는다). 샘플러 확인은 `history` 쌓기(`run.start` 첫 점)를 보지 않지만, 빠지면 `hotLagMs`가 `null` → 표본 0 → 무효라 통과로 새지 않는다. | 고치지 않아도 된다. 구현 담당은 두 배치 자리 모두에 `eventId`를 싣고(빠지면 `byEvent`가 어긋나 ⑤ 조건 확인이 무효로 잡는다), `contextOf` 호출 인자에 `hotSplit`을 글자로 둔다. |
 | F048HOT-TR-06 | 낮음 | ③의 오류 단언이 `assert.throws(fn, '문자열')`이라 어떤 오류든 통과한다(예 `hotSplit` 없을 때 `undefined` 읽기 `TypeError`). §2.3이 요구하는 것은 '조용히 파티션 0으로 떨어지지 않음'이라 거짓 통과는 아니다. | 고치지 않아도 된다. 고친다면 오류 메시지에 `hotSplit`·회차 ID 수가 들어 있는지 정규식으로 본다. |
 
+- **다시 리뷰(110380426): 높음 0·중간 0·낮음 3(TR-05·06 그대로, 새 TR-07), 시험 고정.** 시험 담당의 고침 커밋 `110380426`이 TR-01~04를 반영했다.
+  - TR-01: ⑤·⑧이 진짜 `verifyRun`을 부른다. 외부 경계만 대역으로 둔다(`ch.rows` → 빈 배열, `admin.fetchOffsets` → 끝 오프셋까지 커밋한 kafkajs 반환 모양). 단언은 대역이 준 값이 아니라 `verifyRun`이 만든 판정을 본다. 2026-12-08 꼴은 `report.hotCondition.valid === false`이고 까닭에 '인기 회차 조건 불일치'가 있다. 맞는 실행에는 그 까닭이 없다. 표본 0개여도 `report.hot`이 실리고(`count 0`·`valid false`) 까닭에 '밀림 샘플이 0개'가 있다. 표본 20개에서는 `hot.p95 = 1,180`·`recordsP95 = 190`이다(가장 가까운 순위 19번째, `percentile` 정의대로 맞음). 조건 확인을 부르고 결과를 버리는 구현은 이제 실패한다. 닫힘.
+  - TR-02: (가) `hotConditionOf`에 배경 ID 0개·10개, 핫 ID 없음 → 각각 `valid: false`. (나) `verifyRun`에 `plan` 없음·`eventIds` 없음 → 맞는 실행 보고보다 까닭이 하나 이상 더 붙는다. 조건 확인을 건너뛰는 구현은 같은 까닭만 남아 실패한다. `verify.mjs` `main`의 `verifyRun` 호출이 하나이고 거기에 `plan`·`eventIds`가 있으며, 모드를 `config.mode`에서 읽는지 정적으로 본다. 닫힘.
+  - TR-03: 곱이 2^53을 넘는 몫(T 1,209,876,530·H 123,456,789, 합 식 확인)의 끝 60개 번호가 `BigInt` 기대와 같거나 `RangeError`다. 리뷰 담당이 따로 돌려 보니 이 60개 가운데 2개에서 `Number` 곱셈과 `BigInt`의 몫이 달라, 조용히 반올림하는 구현이 실제로 걸린다. 닫힘.
+  - TR-04: `countSent`가 결제 금액 35,000, 홀드 `HELD`·`CONFLICT`, 판정 `PASS`, 결제 파티션, `byEvent.hold`까지 정확히 센다. 닫힘.
+  - 직접 돌린 결과(2026-12-08 09:14, 저장소 뿌리, 트리 `110380426`): `node --test loadtest/test/f048-hot.test.mjs` → 시험 8, 통과 0, 실패 8. 까닭은 앞과 같이 새 함수·규칙 없음이다(① `split` 없음, ② `hotSlotOf` 없음, ③ 배경 몫이 핫 ID로 감, ④ `countSent` 없음, ⑤ `hotConditionOf` 없음, ⑥ `rtByEvent` 없음, ⑦ `offsetAgeMs` 없음, ⑧ `hot`이 건수 칸). 문법·모듈 연결 오류는 없다. `node --test loadtest/test/analytics.test.mjs` → 7/7 통과. 대역 호출이 기준 트리 `verifyRun`에서 던지지 않고 판정을 내는 것(`invalid`, 까닭 여섯)도 따로 확인했다.
+  - 새 낮음 **F048HOT-TR-07**: 대역이 ClickHouse에 빈 결과를 주므로 기준 보고가 이미 `invalid`다(신선도 표본 0, 누락률 100%). 그래서 `verdict === 'invalid'` 단언은 늘 참이고, 실제로 가르는 단언은 까닭 문구와 `hotCondition`·`hot` 칸이다. 조건 불일치를 '무효'가 아니라 '실패' 까닭으로 넣는 구현도 문구만 맞으면 통과한다. §2.5는 무효를 요구하므로, 구현 담당은 `verifyRun`의 `invalidReasons` 쪽에 넣는다. 고치려면 대역이 신선도·커버리지 행을 돌려 기준 보고를 `pass`로 만든 뒤 `verdict`를 본다.
+  - 새 거짓 통과·안티패턴 없음: 대역은 저장소·브로커 경계 둘뿐이다(진짜와 같은 메서드·반환 모양, 업무 로직은 진짜). 고정 대기·실제 포트·skip이 없고, `async` 시험의 모든 호출에 `await`가 있다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-lane-measure-f048hot-plan | claude-opus-5-5 | 2026-12-08T08:44+09:00 | 2026-12-08T08:56+09:00 |
 | test | claude-lane-measure-f048hot-test | claude-opus-5-5 | 2026-12-08T08:57+09:00 | 2026-12-08T09:04+09:00 |
-| review | claude-lane-measure-f048hot-test-review | claude-opus-5-5 | 2026-12-08T09:04+09:00 | 2026-12-08T09:09+09:00 |
+| review | claude-lane-measure-f048hot-test-review | claude-opus-5-5 | 2026-12-08T09:04+09:00 | 2026-12-08T09:16+09:00 |
 | impl | claude-lane-measure-f048hot-impl |  |  |  |
 
 - 계획·시험·시험 리뷰·구현만 한다. 고친 하네스로 S4 30분을 다시 재는 일, `docs/review/measurements/F-04-8.md`·`docs/review/plans/F-04-8.md` §10·`docs/BUILD_ORDER.md`·장부·기록 갱신은 이 슬라이스에서 하지 않는다(측정 창 갈래·감독 몫).
