@@ -16,6 +16,9 @@
 - F-09-6-t2 구현 리뷰 IR-01(낮음): DAST 미끼 점검에서 High 0건일 때와 docker 시간 초과일 때는 오류 글에 표준 오류 끝이 실리지 않는다(시험 먼저로 고칠 것, `tools/ci/scan-tools.mjs`).
 - F-09-6-t2 구현 리뷰 IR-02(낮음): ops 시험용 가짜 identity가 같은 종류 지정이 있어도 성공을 줘 ⑲-3이 운영에 없는 경로를 단언한다(`Fix-By: test`, `services/ops-svc/test/admin-support.ts`).
 - F-09-6 BAT-045 RV-11d: 승인 업무 목록이 `cursor`·`kind`를 무시한다 — SCR-046 승인 목록 기능 몫으로 넘김(F-09-6-t2 계획 판정).
+- F-09-6-t3(R-971)로 닫힘: F-09-6-t2 구현 리뷰 IR-01(High 0·시간 초과 때 오류 글의 표준 오류 끝).
+- F-09-6-t3 구현 리뷰 IR-01(중간): 같은 `--out` 폴더로 다시 돌리면 지난 실행의 `zap-decoy.json`·`zap.json`을 읽어, ZAP이 보고서를 못 쓴 실행에서도 미끼가 통과할 수 있다(CI는 대상마다 새 폴더라 일어나지 않음). 시험 먼저 — 옛 High 보고서를 둔 폴더에서 보고서를 쓰지 않는 가짜 docker로 DecoyError·대상 호출 0, 구현은 docker 전에 보고서 지우기(`tools/ci/scan-tools.mjs`).
+- F-09-6-t3 계획 감독에게 1: `zap-baseline.py`가 `-silent` 없이 돌아 실행마다 추가 기능을 올려 규칙 동작이 이미지 다이제스트와 따로 바뀐다. 추가 기능 판 고정은 새 묶음 후보.
 - PRF-136: 구매 세션 확인 경로(`StoredPurchaseSessions.advance`)의 좌석 Redis 메모리 부족 503이 `seat_lua_errors_total`에 세어지지 않는다(홀드·만료만 센다. 지표 script 라벨에 session이 없다, adapters/stored-purchase-sessions.ts).
 - PRF-136: queue-svc의 같은 대기표 다시 받기(ADMIT_LUA)가 자리 점수를 `ZADD XX GT 지금 + 5분`으로 올려, 시작된 세션도 최대 체류 끝 5분 안에 되풀이해 다시 받으면 자리가 최대 체류를 넘겨 산다(queue-svc adapters/admission-lua.ts. purchase-svc는 처음 최대 체류에 세션을 끝낸다).
 - PRF-135: 만료 반복의 BACKOFF와 경고 로그 간격을 단조 시계(`clock.monotonicMs()`)로 잰다(application/expiry-sweeper.ts, application/log-gate.ts, inventory.module.ts).
