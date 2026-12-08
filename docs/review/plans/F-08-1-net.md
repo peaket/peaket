@@ -172,6 +172,33 @@
   - 안티패턴: 이 커밋이 새로 더한 고정 대기·고정 포트·가짜·skip은 없다(기존 `waitForTimeout`은 이 커밋 범위 밖). `lab.spec.mjs`는 `pnpm test`의 단위 시험이 불러오지 않고(F081-17 ③과 `configs.test.mjs`는 글로만 읽는다), 구현 전 트리에서 `transferOf`·`transferSummary` 이름 가져오기 때문에 `pnpm run seatmap-lab`이 못 뜨는 것은 구현 커밋이 풀 TDD 순서의 상태다.
   - 직접 돌린 결과(2026-12-08 08:55, `tools/web-checks`): `node --check seats/lab.spec.mjs` 통과. `node --test seats/net-transfer.test.mjs` → 시험 9, 실패 9, 통과 0, 까닭은 모두 새 함수·규칙 없음(앞 리뷰와 같은 아홉 메시지). F081-17 ③의 정적 확인 부분을 새 `lab.spec.mjs`에 따로 돌려 모두 통과했다. `node --test lib/serve.test.mjs seats/lab-judge.test.mjs seats/configs.test.mjs` → 14/14 통과.
 
+## 시험 결과
+
+구현 담당(`claude-lane-measure-f081net-impl`)이 시험 고정 커밋 `122edd2ef` 위에서 2026-12-08 08:57~09:00 KST에 돌렸다. 작업 폴더는 `tools/web-checks`다(eslint만 저장소 뿌리).
+
+| 명령 | 결과 |
+| --- | --- |
+| `node --test seats/net-transfer.test.mjs` | 시험 9, 통과 9, 실패 0 |
+| `pnpm test`(이 작업 공간 전체 단위 시험) | 시험 186, 통과 186, 실패 0 |
+| `pnpm run seats`(S-T21·S-T31 ⑥ 화면 시험, Chromium) | 3/3 통과(57.3초). 압축된 응답을 브라우저가 풀어 화면 동작은 같다. 4130 포트는 비어 있어 새 서버로 돌았다 |
+| `pnpm exec eslint tools/web-checks/lib/serve.mjs tools/web-checks/seats/server.mjs tools/web-checks/seats/lab-judge.mjs tools/web-checks/seats/lab.spec.mjs` | 오류·경고 없음 |
+
+- 망 흉내 공식 20회(`pnpm run seatmap-lab`)는 이 슬라이스에서 돌리지 않았다(§7).
+- **랩 서버 시작 시간**: `node seats/server.mjs --port 4139`를 명령줄로 띄워, 첫 응답이 올 때까지 잰 값이다. 준비(`dist`가 있어 빌드는 건너뜀)와 미리 압축을 포함한다. 08:58에 세 번 띄워 3.9·4.1·4.2초였다. 앞서 08:50쯤 PC가 바쁠 때는 5.7·6.6·9.5초였다. 둘 다 Playwright `webServer.timeout` 60초 안이다.
+  - 가장 큰 몫은 5만 석 좌석맵 파일(1,828,609B)의 미리 압축이다. 이것만 따로 재면 2.0~2.3초(바쁠 때 4.3~5.3초)이고, 대부분 brotli 품질 11에 든다.
+- **뜬 직후 `/__seats/log`**: `compressions` = 8이다(압축 대상 넷 × 2). `encoded`는 다음과 같다.
+
+  | 열쇠 | 원본 | br | gzip |
+  | --- | --- | --- | --- |
+  | `layout`(좌석맵 파일) | 1,828,609B | 15,849B | 142,008B |
+  | `/assets/index-*.js` | 141,683B | 38,560B | 43,998B |
+  | `/assets/worker-*.js` | 142,647B | 37,342B | 42,742B |
+  | `/index.html` | 744B | 370B | 547B |
+
+  - br 값은 §1 표와 같다.
+  - 좌석맵 파일 gzip은 §1 표(141,794B)와 214B 다르다. §1 값을 잰 도구의 gzip 설정 차이로 보이며, 시험 단언(시험 안에서 수준 6으로 따로 만든 값과 비교)은 통과한다.
+- **F081NET-TR-08 반영**: `transferSummary`의 최대 바이트 넷(`layout.maxBytes`·`maxRawBytes`, `assets.maxBytes`·`maxRawBytes`)은 숫자거나 `null`이다. 처음 값을 `null`로 두고 유한한 숫자만 받는다. 빈 배열이나 `layout: null` 회차뿐이면 `null`이라 F081-12 '전송 압축' 줄이 '-'로 쓴다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -179,7 +206,7 @@
 | plan | claude-lane-measure-f081net-plan | claude-opus-5-5 | 2026-12-08T07:15+09:00 | 2026-12-08T07:30+09:00 |
 | test | claude-lane-measure-f081net-test | claude-opus-5-5 | 2026-12-08T07:34+09:00 | 2026-12-08T07:42+09:00 |
 | review | claude-lane-measure-f081net-test-review | claude-opus-5-5 | 2026-12-08T07:41+09:00 | 2026-12-08T08:58+09:00 |
-| impl | claude-lane-measure-f081net-impl |  |  |  |
+| impl | claude-lane-measure-f081net-impl | claude-opus-5-5 | 2026-12-08T08:41+09:00 | 2026-12-08T09:02+09:00 |
 
 - 계획·시험·시험 리뷰·구현만 한다. 망 흉내 공식 20회 측정, 측정 보고 갱신, `docs/BUILD_ORDER.md`·장부·기록 갱신은 이 슬라이스에서 하지 않는다(측정 창 갈래·감독 몫).
 - 구현 담당은 끝에 `tools/web-checks`에서 `pnpm test`(전체 단위 시험)와, 같은 서버를 쓰는 화면 시험 회귀로 `pnpm run seats`(S-T21)를 한 번 돌려 결과를 적는다. 랩 서버 시작 시간도 적는다.

@@ -13,6 +13,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { extname, isAbsolute, posix, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -118,6 +119,46 @@ export function acceptsBrotli(header) {
       const q = params.map((p) => /^\s*q\s*=\s*([\d.]+)\s*$/.exec(p)).find(Boolean);
       return !q || Number(q[1]) > 0;
     });
+}
+
+/** 미리 압축해 보낼 글 형식 확장자(그림·글꼴은 이미 압축된 형식이라 이득이 없다). F-08-1-net 계획 §2.2 */
+export const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.svg']);
+
+/**
+ * 요청의 Accept-Encoding에서 보낼 압축을 고른다: br → gzip → 원본(null). F-08-1-net 계획 §2.2 '고르는 규칙'.
+ * 이름은 대소문자·앞뒤 빈칸을 가리지 않고, q=0은 받지 않는다는 뜻이다. `*`(q>0)은 목록에 따로 적지 않은 모든 방식을 받는다.
+ * @param {string | string[] | undefined} acceptEncoding
+ * @returns {'br' | 'gzip' | null}
+ */
+export function pickEncoding(acceptEncoding) {
+  const header = Array.isArray(acceptEncoding) ? acceptEncoding.join(',') : String(acceptEncoding ?? '');
+  /** 방식 이름 → 품질 값 */
+  const quality = new Map();
+  for (const part of header.split(',')) {
+    const [rawName, ...params] = part.split(';');
+    const name = rawName.trim().toLowerCase();
+    if (!name) continue;
+    const q = params.map((p) => /^\s*q\s*=\s*([\d.]+)\s*$/i.exec(p)).find(Boolean);
+    quality.set(name, q ? Number(q[1]) : 1);
+  }
+  const accepts = (name) => (quality.has(name) ? quality.get(name) > 0 : (quality.get('*') ?? 0) > 0);
+  if (accepts('br')) return 'br';
+  if (accepts('gzip')) return 'gzip';
+  return null;
+}
+
+/**
+ * 본문 하나를 원본·br·gzip 세 벌로 미리 만든다. brotli 품질 11, gzip 수준 6(seatmap/RESULT.md PoC와 같은 값, F-08-1-net 계획 §2.2).
+ * @param {Buffer | string} body
+ * @returns {{ identity: Buffer, br: Buffer, gzip: Buffer }}
+ */
+export function precompress(body) {
+  const identity = Buffer.isBuffer(body) ? body : Buffer.from(body);
+  return {
+    identity,
+    br: brotliCompressSync(identity, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11 } }),
+    gzip: gzipSync(identity, { level: 6 }),
+  };
 }
 
 /** @param {{ root: string, port: number, host?: string, base?: string, rewrites?: [RegExp, string][], spa?: string, cacheControl?: string }} opts */
