@@ -137,7 +137,13 @@
 
 ## 시험 결과
 
-- 구현 담당이 채운다: 구현 커밋, 게이트 수, Docker 잠금·통합 시험 수.
+- **구현(2026-12-08, `claude-lanecs-f061int-impl`)**: 계획 §2.2대로 `services/core-svc/src/modules/notify/application/wallet-reminder-guard.ts`만 고쳤다. 슬롯 시각 비교를 `job.attempts === 0`일 때만 하고, 회차 없음·`CANCELLED`·`POSTPONED`·`expiresAt` ≠ `startsAt`·보유자·티켓 상태·24H 키 검사는 재시도에서도 그대로 한다(notify §4.15, ADR-0438 결정 7). 워커는 리스 때 `attempts`를 올리지 않고 `#retry`·`#finish`에서만 올리므로 가드가 보는 `attempts === 0`이 첫 시도를 가리킨다(`fan-notification-worker.ts`). 워커·계약·마이그레이션·생성물은 바꾸지 않았고 시험 파일도 고치지 않았다.
+- 게이트(core-svc 폴더, 단일 파일씩):
+  - `npx vitest run test/notify-wallet-reminder.test.ts` → 11/11 통과(⑳~㉔, ㉙ 둘 포함).
+  - `npx vitest run test/notify-worker.test.ts` → 10/10 통과, `npx vitest run test/fan-notify-store-contract.test.ts` → 1/1 통과(워커·저장소 회귀).
+  - `npx tsc --noEmit -p .` → 오류 0(test-int와 가져온 ticket-svc 원본 포함).
+  - 뿌리 `pnpm lint` → 통과, `python -X utf8 tools/doc-check/check_all.py` → 오류 0(경고 13, 이 묶음과 무관).
+- 통합 `test-int/notify-wallet-reminder.int.test.ts`(㉕~㉘): Docker 잠금 줄을 섰다(12:56 7번째). 결과는 아래 줄에 더한다.
 
 ## 리뷰
 
@@ -193,7 +199,7 @@
 | test | claude-lanecs-f061int-test | claude-opus-5-5 | 2026-12-08T07:00+09:00 | 2026-12-08T12:10+09:00 |
 | review | claude-lanecs-f061int-test-review | claude-opus-5-5 | 2026-12-08T12:12+09:00 | 2026-12-08T12:45+09:00 |
 | review | claude-lanecs-f061int-test-review | claude-opus-5-5 | 2026-12-08T12:47+09:00 | 2026-12-08T12:55+09:00 |
-| impl | | | | |
+| impl | claude-lanecs-f061int-impl | claude-opus-5-5 | 2026-12-08T12:50+09:00 | 2026-12-08T13:05+09:00 |
 
 - 각 역할 세션이 자기 줄의 세션 ID·모델·시작·끝(ISO+09:00)을 채운다. 기록(`Role: record`) 줄은 감독 몫이라 두지 않는다.
 
