@@ -79,7 +79,7 @@ const msOf = (v: unknown): number | undefined => {
  * 온세일 미룸(F-07-15-defer, transfer-refund §5 '관제 진행률에 싣기', R-T53 ⑫). purchase-svc가 지금 미루는 중일 때만 두 칸을 채운다.
  * 둘 다 있고 since < until일 때만 ISO로 싣고, 한 칸만 오거나 순서가 틀리면 싣지 않는다(화면에 거짓 배너를 보이지 않는다)
  */
-const onsaleDeferralOf = (a: Record<string, unknown>): { onsaleDeferral?: { since: string; until: string } } => {
+const deferralFieldsFromReply = (a: Record<string, unknown>): { onsaleDeferral?: { since: string; until: string } } => {
   const since = msOf(a.onsale_deferred_since);
   const until = msOf(a.onsale_deferred_until);
   if (since === undefined || until === undefined || !(since > 0) || !(since < until)) return {};
@@ -220,7 +220,7 @@ export class GrpcEventRefunds implements EventRefundStarter, EventRefundReader, 
       }),
       ...(a.kind === 'EVENT_REFUND_KIND_POSTPONE' ? { appliedOrders: intOf(a.applied_orders) } : {}),
       ...(closesAtMs !== undefined && closesAtMs > 0 ? { refundWindowClosesAt: new Date(closesAtMs).toISOString() } : {}),
-      ...onsaleDeferralOf(a),
+      ...deferralFieldsFromReply(a),
     };
   }
 
