@@ -837,10 +837,49 @@ export function runTrivyImage({ input, sarif, work, docker = dockerStdout }) {
 
 // ---------- ZAP 기준선(DAST, ADR-0323) ----------
 
-/** 미끼 서버: ZAP 기준선의 수동 점검이 High를 내야 하는 경로 넷을 링크로 노출한다 */
+/**
+ * 미끼 첫 화면이 링크하는 노출 경로 넷. 이 경로를 찾아 High를 내는 것은 능동 점검(공격 요청을 보내는 규칙)이라
+ * 기준선(거미와 수동 점검만)에서는 High가 나지 않는다(F-09-6-t3, run 48000057031). High는 첫 화면의 decoyHomeValues가 낸다
+ */
 export const DAST_DECOY_PATHS = Object.freeze(['/.git/config', '/WEB-INF/web.xml', '/server-status', '/phpinfo.php']);
 
-function decoyServer() {
+/** Luhn 검사 숫자: 붙일 숫자 앞까지(payload)에 대해 전체가 Luhn을 통과하게 하는 끝자리 */
+function luhnCheckDigit(payload) {
+  let sum = 0;
+  for (let i = 0; i < payload.length; i += 1) {
+    let d = Number(payload[payload.length - 1 - i]);
+    // 끝자리가 붙으면 payload의 오른쪽 끝이 둘째 자리가 되어 두 배가 된다
+    if (i % 2 === 0) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+  }
+  return String((10 - (sum % 10)) % 10);
+}
+
+/** 해시 꼴 글자: 영문자와 /만(숫자는 카드 번호 옆 숫자 후보를, .은 10062의 응답 전체 건너뛰기를 만든다) */
+const DECOY_HASH_CHARS = `${BASE62.slice(0, 52)}/`;
+const decoyHashChars = (n) => Array.from({ length: n }, () => DECOY_HASH_CHARS[randomInt(DECOY_HASH_CHARS.length)]).join('');
+
+/**
+ * 미끼 첫 화면에 싣는, 기준선 수동 규칙이 High를 내는 값 둘(ADR-0323 결정 2). 저장소에 글자로 두지 않도록 실행 중에 조립한다.
+ * - card: 개인정보 노출(10062)이 잡는 16자리 Visa 꼴, 끝자리는 Luhn 검사 숫자(시험 번호라 비밀이 아니다)
+ * - hash: 해시 노출(10097)이 High로 잡는 SHA-512 crypt 꼴(머리 6, 글자 소금 16자 이하, 86자 몸통. 가짜 값이다)
+ */
+function decoyHomeValues() {
+  const payload = `4${'1'.repeat(14)}`;
+  const card = `${payload}${luhnCheckDigit(payload)}`;
+  const hash = ['', '6', decoyHashChars(8), decoyHashChars(86)].join('$');
+  return { card, hash };
+}
+
+/**
+ * 미끼 서버(아직 듣지 않음). 첫 화면은 노출 경로 링크 넷과 decoyHomeValues의 두 값을 블록 요소에 따로 싣는다.
+ * 10062는 숫자 후보의 앞뒤 3자에 .이 있으면 응답 전체를, _·지수 e가 있으면 그 후보를 버리므로 두 값 둘레에 그런 글자를 두지 않는다
+ * @returns {import('node:http').Server}
+ */
+export function decoyServer() {
   return createServer((req, res) => {
     const url = req.url ?? '/';
     if (url.startsWith('/.git/config')) {
@@ -863,20 +902,27 @@ function decoyServer() {
       res.end('<html><body><h1>PHP Version 8.3.0</h1><table><tr><td>System Linux decoy</td></tr></table></body></html>');
       return;
     }
-    res.writeHead(200, { 'content-type': 'text/html' });
-    res.end(`<html><body><a href="/.git/config">a</a><a href="/WEB-INF/web.xml">b</a><a href="/server-status">c</a><a href="/phpinfo.php">d</a></body></html>`);
+    const { card, hash } = decoyHomeValues();
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(`<html><body><a href="/.git/config">a</a><a href="/WEB-INF/web.xml">b</a><a href="/server-status">c</a><a href="/phpinfo.php">d</a><p>${card}</p><p>${hash}</p></body></html>`);
   });
 }
 
-/** docker를 비동기로 돌린다(미끼 서버가 같은 프로세스에서 답해야 해 spawnSync를 쓰지 않는다) */
-const dockerAsync = (args, timeoutMs = 600_000) =>
+/**
+ * docker를 비동기로 돌린다(미끼 서버가 같은 프로세스에서 답해야 해 spawnSync를 쓰지 않는다). 시간 초과 거절 글에는 그때까지의 표준 오류 끝을 싣는다(IR-01)
+ * @param {string[]} args
+ * @param {number} [timeoutMs]
+ * @param {string} [bin] 띄울 실행 파일(시험이 node를 넣는다)
+ * @returns {Promise<{ code: number | null, stdout: string, stderr: string }>}
+ */
+export const dockerAsync = (args, timeoutMs = 600_000, bin = 'docker') =>
   new Promise((resolvePromise, reject) => {
-    const p = spawn('docker', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     const timer = setTimeout(() => {
       p.kill('SIGKILL');
-      reject(new Error(`docker가 ${timeoutMs}ms 안에 끝나지 않았다`));
+      reject(new Error(withStderr(`docker가 ${timeoutMs}ms 안에 끝나지 않았다`, stderr)));
     }, timeoutMs);
     p.stdout.on('data', (d) => (stdout += d.toString()));
     p.stderr.on('data', (d) => (stderr += d.toString()));
@@ -940,6 +986,21 @@ export function prepareZapOut(out) {
   if (process.platform !== 'win32') chmodSync(out, 0o777);
 }
 
+/** 미끼 오류 글에 싣는 규칙 표시 상한 [가정](계획 F-09-6-t3 §2 IR-01) */
+const DECOY_ALERTS_SHOWN = 20;
+
+/** ZAP 보고서의 경보를 `<pluginid>(<riskcode>)`로, 같은 것은 한 번, 최대 20개. 응답 본문·증거는 싣지 않는다(ADR-0323 결정 3) */
+function zapAlertSummary(parsed) {
+  const seen = new Set();
+  for (const site of Array.isArray(parsed?.site) ? parsed.site : []) {
+    for (const alert of Array.isArray(site?.alerts) ? site.alerts : []) {
+      seen.add(`${String(alert?.pluginid ?? 'unknown')}(${String(alert?.riskcode ?? '?')})`);
+      if (seen.size >= DECOY_ALERTS_SHOWN) return [...seen];
+    }
+  }
+  return [...seen];
+}
+
 function readZap(file) {
   if (!existsSync(file)) throw new Error(`ZAP 결과 파일이 없다: ${file}`);
   const text = readFileSync(file, 'utf8');
@@ -955,7 +1016,7 @@ function readZap(file) {
 }
 
 /**
- * ZAP 기준선 점검. 미끼(High가 나와야 하는 경로)를 먼저 돌려 도구가 실제로 보는지 확인하고,
+ * ZAP 기준선 점검. 미끼(첫 화면에 수동 규칙이 High를 내는 값을 싣는 서버)를 먼저 돌려 도구가 실제로 보는지 확인하고,
  * 못 찾으면 대상을 보지 않고 DecoyError로 끝낸다. 대상 결과는 <out>/zap.json이다.
  * @param {{ target: string, out: string, docker?: typeof dockerAsync, pins?: typeof PINS, decoy?: boolean }} o
  */
@@ -974,7 +1035,11 @@ export async function runDast({ target, out, docker = dockerAsync, pins = PINS, 
       } catch (e) {
         throw new DecoyError(withStderr(`ZAP 미끼 결과를 읽지 못했다: ${e instanceof Error ? e.message : String(e)}`, r.stderr));
       }
-      if (found.high === 0) throw new DecoyError('ZAP 미끼 점검에서 High를 찾지 못했다(도구가 보지 않는 것으로 보고 대상 점검을 하지 않는다)');
+      if (found.high === 0) {
+        const alerts = zapAlertSummary(found.parsed);
+        const seen = alerts.length > 0 ? `찾은 경보: ${alerts.join(', ')}` : '(경고 없음)';
+        throw new DecoyError(withStderr(`ZAP 미끼 점검에서 High를 찾지 못했다(도구가 보지 않는 것으로 보고 대상 점검을 하지 않는다). ${seen}`, r.stderr));
+      }
     } finally {
       await new Promise((r) => server.close(r));
     }
