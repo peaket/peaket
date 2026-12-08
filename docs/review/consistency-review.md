@@ -1017,6 +1017,7 @@
 | R-968 | 15시 미승인 만료의 경계·동시 만료·09시 사슬·트랜잭션 되돌림이 실제 DB로 증명되지 않았고, ops 포트가 판매자 목록·첫 만료를 선택 칸으로 둬 옛 응답에서 경보가 갈렸다 | services/ops-svc/test-int/payout-approval-expiry.int.test.ts, services/payment-svc/test-int/settlement-expiry.int.test.ts, services/ops-svc/src/modules/payouts/, docs/features/settlement.md §5.1 | 실제 PostgreSQL 통합으로 경계 양쪽과 경합·되돌림을 보이고, 포트 칸을 필수로 하며 명시한 첫 만료 아님만 알림·경보를 건너뛴다 | 통과 |
 | R-969 | SCR-045 배송 표가 768에서 대기열 배지로 넓어져 overflow:hidden 상자 밖 '동작' 칸(다시 열기·다시 보내기)이 잘리고 밀 수도 없었다 | apps/console-host/src/pages/cs-inbox/ui/NotificationDeliveriesPanel.tsx, tools/web-checks/reflow/reflow.spec.mjs | 표 상자를 가로 스크롤 상자(table-scroll)로 두어 768에서 넘친 칸을 밀어 닿을 수 있다 | 통과 |
 | R-970 | ops gRPC 어댑터의 미룸 칸 읽기 함수가 온세일 규칙 패키지 공개 이름(onsaleDeferralOf)과 같아 G-4-T4 가드가 develop CI tools-check를 막았다 | services/ops-svc/src/adapters/grpc-event-refunds.ts | 판정이 아닌 응답 읽기 함수라 이름을 deferralFieldsFromReply로 바꿔 판정 함수 정의가 패키지 한 곳에만 남는다 | 통과 |
+| R-971 | DAST 미끼가 능동 점검용 노출 경로만 내놓아 수동 규칙만 도는 ZAP 기준선에서 High가 나오지 않아, 야간 DAST가 늘 대상 점검 전에 멈췄다 | tools/ci/scan-tools.mjs, docs/adr/0323-dast-baseline-zap-pinned-nightly-kind.md | 미끼에 수동 규칙 10062·10097이 High로 잡는 값을 실행 중 조립해 싣고, 실패 글에 규칙 목록과 표준 오류 끝을 싣는다(BOT-161 ⑦⑧) | 통과 |
 
 ## 4. 숫자 일치표
 
