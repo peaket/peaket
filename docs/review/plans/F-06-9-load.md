@@ -1,0 +1,156 @@
+# 묶음 계획: F-06-9-load (F-06-9 — N-T32 예매 확정 2.5만 건 알림 부하)
+
+- **무엇**: 기능 F-06-9(단계 줄 GAT-252)의 목표 안 남은 T2 몫인 N-T32 '예매 확정 2.5만 건을 15분에 보내는 부하'를 어디서 어떻게 돌릴지 정하고, 코드 읽기로 찾은 처리량 결함(파드 하나가 초당 4 작업까지만 보냄)을 시험 먼저 차례로 고친다. GAT-252-cs가 작성만 하고 돌리지 못했던 PostgreSQL 통합 2파일이 실제로 돌았는지도 이 계획에서 확인해 적는다(§1.1). 검토 기록이고 규범이 아니다. 정본과 다르면 정본이 이긴다.
+- **등급·차례**: B(기능 행 F-06-9). `Batch-Grade`를 달지 않고 구현 리뷰 없이 **시험 리뷰만** 둔다. 차례는 계획 → 시험 → 시험 리뷰(새 세션, 고정) → 구현 → 측정(측정 갈래) → 기록이다.
+- **정본**: [notify.md](../../features/notify.md) §4.1(낱건 워커)·§4.4(SES 운영 쿼터 [추정])·§4.10.4(부하 시험)·§10(재시도)·§11('예매 확정 알림이 5분 안에 나간다' 줄)·§14 N-T32, [ADR-0389](../../adr/0389-notification-operations-cs-resend-sender-kakao-observability-cost.md) 결정 6, [ADR-0109](../../adr/0109-delivery-jobs-in-postgres-drop-bullmq-cache-redis-key-classes-noeviction.md), [05-portfolio-scope](../../planning/05-portfolio-scope.md) §6 끝 줄('N-T32 2.5만 건은 흉내 서비스로 도는 T2')·§7 F-06-9 행(T1+T2), [ADR-0418](../../adr/0418-step-lines-close-at-target-grade.md).
+- **하지 않는 것**: 실제 SES·Solapi 발송과 운영 쿼터·values 값 바꾸기(T4, OPEN[58]), kind·k6 무대, CS 대기열 화면·지표(다른 묶음 `docs/review/plans/F-06-9-queue.md`), GAT-252-cs 열린 질문 Q1·Q2, 대량 발송(§4.2) 경로, 계약(openapi·proto·Avro)과 생성물.
+
+## 1. 지금 상태
+
+### 1.1 GAT-252-cs의 PostgreSQL 통합 2파일은 CI에서 이미 통과했다
+
+- GAT-252-cs(R-930)는 `services/core-svc/test-int/notify-cs-case-queue.int.test.ts`(새, N-T29 ⑭·⑳-c·⑳-d)와 `test-int/sale-eligibility.int.test.ts`(정비 일 목록 고침)를 작성만 하고 이 PC의 Docker 창에서 돌리지 않았다.
+- CI `ci-node`는 develop 푸시마다 `pnpm --filter @peaket/core-svc test:integration`으로 `test-int/**`를 모두 돈다(`.github/workflows/ci-node.yml` core-svc 통합 단계, `--affected`와 무관).
+- 확인(2026-12-08, `gh run view`): develop `c0e2baea9`의 CI 실행 47914074349, `node` 잡 **성공**. 그 잡의 core-svc 통합 실행에서 `test-int/notify-cs-case-queue.int.test.ts` **3/3 통과**(2026-12-07T21:47:43Z), `test-int/sale-eligibility.int.test.ts` **23/23 통과**, core-svc 통합 전체 **85파일 통과·1파일 건너뜀**(`local-partner-stack.int.test.ts`, 이 묶음과 무관)·**683 통과·1 건너뜀**이다. 0078의 `core_app` 회수 고침 `5cca2b13e`는 이 실행 커밋의 조상이다.
+- PR #106의 `node` 잡은 실패했지만 그 PR은 닫혔고, 같은 커밋들이 develop에 들어간 뒤의 위 실행이 통과했다.
+- **남은 증명: 없다.** 이 PC Docker에서 다시 돌릴 필요도 없다. 남은 일은 기록뿐이다: BUILD_ORDER F-06-9 행 비고와 GAT-252 단계 줄 꼬리의 'PostgreSQL 통합 2파일(Docker 창)'을 위 실행 번호로 닫는다(감독 기록 몫, `## 기록과 다음`).
+
+### 1.2 N-T32 부하가 요구하는 것(위치만)
+
+- 부하의 꼴(2.5만 건·15분·초당 약 28건·이메일·알림톡·30% 문자 대체, 재는 것 목록, 돌리는 주기): notify §4.10.4 '부하 시험'과 ADR-0389 결정 6.
+- 판정: notify §14 N-T32 통과 기준의 '부하에서' 문장(초당 약 28건 받기, SES 429·Solapi 한도·IP 거절 흡수, p99 목표 안, DEAD·백로그·비용 집계 정합, 라벨에 계정·주문·전화번호 없음)과 시험 종류 칸('부하·관측 시험(k6·흉내 서비스·시계 고정)').
+- 'p99 목표'는 §11 '예매 확정 알림이 5분 안에 나간다' 줄의 SLI(확정 사건을 받은 뒤 5분 [가정] 안에 보낸 비율 99% [가정])다. 지연은 `notification_dedup.created_at`부터 `notification_delivery.sent_at`까지다.
+
+### 1.3 코드 읽기로 본 위험(기준 트리에서 실패할 곳)
+
+| 번호 | 지금 코드 | 부하에서 생기는 일 |
+| --- | --- | --- |
+| R1 | `services/core-svc/src/main.ts`가 `fanNotifyWorker?.start()`(기본 5초)를 부르고, `FanNotificationWorker.start`는 바퀴마다 `processDue(now)` 한 번(기본 `limit = 20`)을 부른다. 바퀴 안 보내기는 직렬이다(`fan-notification-worker.ts` `start`·`processDue`) | 파드 하나가 **초당 최대 4 작업**이다. 예매 하나가 이메일·알림톡 작업 둘(구독이 있으면 웹 푸시 하나 더)을 만들므로(`notification-intake.ts` 예매 확정 입구) 초당 28 예매는 **초당 56 작업 이상**이다. 정본 §4.1은 '50개씩'인데 코드는 20개다. 15분 동안 밀린 작업은 약 4.6만 건이고 다 보내는 데 3시간이 넘는다. 5분 SLI를 크게 넘는다 |
+| R2 | 우리 쪽 대행사 초당 한도(`adapters/rate-limit.ts` 토큰 버킷)가 비면 전송기가 `MailTransportError('RETRYABLE', 'rate-limited', 429)`를 던지고(`ses-mail-transport.ts` 89행대), 워커는 시도를 하나 세고 `max(정본 재시도 간격, retryAfterMs)`로 미룬다(§10 F-06-6 글). 첫 간격이 1분, 둘째가 5분이다(`domain/fan-notify.ts` `RETRY_DELAYS_MS`) | 바퀴를 키워도 한도를 넘는 몫은 1분·5분 뒤로 밀려 5분 SLI를 넘고, 대행사를 부르지도 않은 거절이 시도 수를 써 DEAD에 가까워진다 |
+| R3 | 운영 values `deploy/workloads/core-notify-sender/values.yaml`의 `PEAKET_NOTIFY_MAIL_RATE_PER_SEC: "1"`(SES 샌드박스 값), `replicas: 1` | 부하 무대는 §4.4의 운영 쿼터 [추정](초당 56통)을 환경 값으로 넣는다. 운영 values를 바꾸는 것은 production access 뒤(T4)라 이 묶음 밖이다 |
+| R4 | SES 전송기는 AWS SDK 클라이언트를 쓰고 주소 바꾸기가 없다(`SesClientLike` 주입만 있다) | SES 흉내는 HTTP 서버가 아니라 `SesClientLike` 구현으로 둔다(§3) |
+| R5 | 정본 §4.10.4가 '1만 건은 매 PR이 아니라 배포 전·월 1회'라고 적었다 | ADR-0389 결정 6은 2.5만 부하 전체를 그 주기로 돌린다. 이 계획 커밋에서 '이 부하는'으로 바로잡았다(값 변경 아님) |
+
+## 2. 측정인가, 기능 시험인가
+
+N-T32 '부하에서' 판정은 두 종류가 섞여 있다. 나눠서 맡긴다.
+
+| 층 | 무엇을 증명하나 | 시계 | 무대 | Docker | 누가 |
+| --- | --- | --- | --- | --- | --- |
+| **L0 단위** | 워커 한 바퀴의 이어 집기·동시 수·자기 한도 거절 미루기(R1·R2 고침의 규칙) | 가짜 시계 | 메모리 저장소, Vitest | 없음 | lane-cs(시험·구현) |
+| **L1 흐름 정합** | 같은 도착률(초당 28 예매)을 가상 90초 동안 넣고 운영 조립(실제 PostgreSQL·`DrizzleFanNotifyStore`·실제 전송기 클래스·Solapi 흉내 HTTP·SES 흉내 클라이언트)으로 돌렸을 때 잃음 0·중복 0·흡수(429·한도·IP 거절)·DEAD·비용·예산·라벨이 맞고, **운영 바퀴 규칙으로** 가상 시간 지연 99%가 5분 안이다 | 가짜 시계(시계 고정) | `test-int`, 실제 PostgreSQL 18 컨테이너 | 짧게(컨테이너 하나, 2~4분) | lane-cs(시험·구현). CI `ci-node`가 푸시마다 돈다 |
+| **L2 실측** | 실제 시간 15분에 2.5만 예매를 열린 도착(초당 28건)으로 넣었을 때 실제 처리 시간까지 포함한 p99·백로그 최대·재시도·DEAD·비용 | 실제 시계 | `test-sim`(측정 전용 Vitest 설정, CI에서 안 돔), 실제 PostgreSQL 18 컨테이너 + 같은 흉내 둘 | 독점 약 25분(준비 3분 + 부하 15분 + 비우기·대조 5분) | **측정 갈래**(이 PC Docker 독점 창) |
+
+- **판단**: L1은 '흐름이 맞는가'와 '바퀴 규칙이 그 도착률을 감당하도록 짜였는가'를 시계 고정으로 본다. 실제 처리 시간을 빼므로 가볍고 반복 가능해 기능 시험으로 lane-cs가 맡는다(Docker 잠금으로 몇 분). L2의 p99는 실제 시간과 PC 부하에 따라 바뀌는 **측정**이라, 다른 측정과 겹치면 서로의 값을 망친다(측정 중 시험 금지). 그래서 측정 갈래의 직렬 Docker 창에 넘긴다.
+- L1을 2.5만 건 전체가 아니라 도착률이 같은 90초(2,520 예매)로 두는 까닭: CI 통합 단계가 푸시마다 돌고, §4.10.4가 2.5만 부하는 '매 PR이 아니라 배포 전·월 1회'라고 정했다. 도착률이 같으면 R1·R2 같은 바퀴 결함은 90초에서도 드러난다(90초 뒤 밀린 작업이 약 4,700건이고 초당 4 작업으로는 비우는 데 약 20분).
+- **k6를 쓰지 않는 까닭**: 예매 확정 알림의 입구는 HTTP가 아니라 Kafka `trade.orders` 소비자와 내부 입구다(notify §4.8). 이 부하가 재는 것은 발송 워커·전송기·원장이므로 발생기는 같은 프로세스 안에서 `NotificationIntake`의 예매 확정 입구를 정해진 시각에 부르는 Node 발생기로 둔다. Kafka 소비 처리량은 이 부하의 대상이 아니다. 정본 §4.10.4에 이 무대 결정을 적었다(이 계획 커밋, 추천 적용 2026-12-08).
+- **kind·docker compose를 쓰지 않는 까닭**: kind(lane4-demo)는 Docker를 훨씬 오래·많이 쓰고 Kafka·게이트웨이까지 띄운다. 알림톡→문자 대체의 kind 확인은 R-870이 이미 했다. 이 부하에 필요한 바깥 부품은 PostgreSQL 하나뿐이다.
+
+## 3. 무대와 흉내
+
+- **PostgreSQL**: `services/core-svc/test-int/postgres.ts` `startPostgres`·`scripts/migrate.mjs` `migrateCore`·`test-int/roles.ts`(core_notify 로그인)를 그대로 쓴다. `notification_delivery` 월 파티션은 가짜 시계의 달로 만든다(`ensureMonthlyPartitions`, F-06-3-s1b의 날짜 폭탄 교훈).
+- **운영 클래스 그대로**: `FanNotificationWorker`·`NotificationIntake`·`DrizzleFanNotifyStore`·`SesMailTransport`·`SolapiSmsTransport`·`ProviderEvents`(Solapi 결과 보고 서명 검증 포함)·`NotifyBudgetGuard`·`DrizzleNotifyUsageLedger`·`PromNotifySignals`. 바꾸는 것은 바깥 경계뿐이다: SES SDK 클라이언트, purchase notice-view(`BookingNoticeReader`), catalog, identity 받는 사람 조회, ops CS 건 sink. 업무 로직(워커·입구·원장)을 가짜로 바꾸지 않는다(`.claude/skills/peaket-test-antipatterns/SKILL.md`).
+- **SES 흉내**(`SesClientLike`, 시험 도움 파일): 계정 송신 속도 토큰 버킷(기본 초당 56 [추정, notify §4.4])을 넘으면 AWS SDK 모양의 스로틀 오류(HTTP 429)를 던지고, 정해 둔 주소 몫(예 0.2%)은 영구 거절(`MessageRejected`) 하며, 정해 둔 시간 창에는 모든 요청을 429로 답한다. `MessageId`를 세어 원장과 대조한다. 실제 응답 오류 이름·모양은 전송기 분류기(`ses-mail-transport.ts`)가 읽는 모양에 맞춘다.
+- **Solapi 흉내**: `tools/local/e2e/solapi-sim.mjs`의 `startSolapiSim`(HMAC 인증·결과 보고 서명)을 넓힌다. 지금은 모드가 서버 하나에 하나뿐이라, (가) 받는 번호 끝자리로 고르는 대체 비율(30%가 `fallback-sms`, 나머지 `alimtalk-ok`), (나) 시간 창 동안 일일 한도 초과·허용 IP 거절 응답을 내는 주입 손잡이를 더한다. 실제 응답 코드 값은 지금 분류기가 읽는 값과 맞추고, 실제 Solapi 코드 표는 T4다(F-06-9-t1 Q4). 자기 시험은 `tools/local/solapi-sim.test.mjs`.
+- **결과 보고**: Solapi 흉내가 보내는 `SINGLE-REPORT`는 시험 안 작은 HTTP 받개가 받아 운영 `ProviderEvents` 경로(서명 검증 포함)로 넘긴다. 그래야 실제 채널(SMS·LMS)이 원장에 붙고 비용이 맞는다(notify §10 첫 글).
+- **상대 경로 가져오기 주의**: core-svc 시험이 `tools/local/e2e/solapi-sim.mjs`를 상대 경로로 가져오면 저장소 뿌리 `CLAUDE.md`의 '의존 선언 밖 상대 경로 가져오기' 목록에 한 줄이 늘어야 한다(감독 몫). 가져오기가 린트에 막히면 시험 담당은 흉내 핵심을 `test-int`/`test-sim` 도움 파일로 옮기지 말고 시험 이의로 멈춘다(흉내가 둘이 되면 짝이 깨진다).
+
+## 4. 바꿀 것(구현 몫)과 공개 인터페이스
+
+정본 문장은 notify §4.1 새 줄 '부하를 받는 워커 바퀴'(이 계획 커밋, 추천 적용 2026-12-08)다. 값은 그 줄을 가리킨다.
+
+- **워커 한 바퀴** `FanNotificationWorker.processRound(now: Date): Promise<WorkerResult>`(새 공개 메서드):
+  - 바퀴 앞에서 CS 건 대기열을 지금처럼 한 번 비운다(GAT-252-cs 동작 그대로).
+  - 보낼 때가 된 행을 50개씩 집고, 한 묶음은 동시에 몇 개까지 보내며, 집은 행이 50개 미만이거나 바퀴 시간 예산을 다 쓰면 멈춘다. 시간은 주입한 `clock`으로 잰다(시험이 기다리지 않게).
+  - 상수는 도메인에서 내보낸다: `NOTIFY_ROUND_INTERVAL_MS`·`NOTIFY_LEASE_BATCH`·`NOTIFY_ROUND_BUDGET_MS`·`NOTIFY_SEND_CONCURRENCY`(값은 정본 §4.1 새 줄). `start()`는 `NOTIFY_ROUND_INTERVAL_MS`마다 `processRound`를 부른다. 기존 `processDue(now, limit)`는 지우지 않는다(기존 시험이 쓴다). 그 기본 `limit`은 정본의 50으로 맞춘다.
+  - 같은 바퀴 안에서 같은 작업을 두 번 집지 않는다(임대가 막는다). 동시 보내기에서 결과 쓰기는 작업마다 따로 짧은 트랜잭션이다(§4.1 그대로).
+- **우리 쪽 한도 거절 미루기**: 전송기의 토큰 버킷 거절을 대행사 429와 구분하는 표시를 단다(예 `MailTransportError`·`SmsTransportError`의 분류 `LOCAL_RATE_LIMITED`). 워커는 그 작업의 `attempts`를 올리지 않고 `next_attempt_at`을 1초 [가정] 뒤로 두며, 그 바퀴에서 그 채널 작업을 더 보내지 않는다(남은 작업은 임대만 풀고 같은 1초 뒤로). 대행사가 실제로 준 429·5xx는 지금 §10대로(시도를 세고 지수 간격·`Retry-After`) 둔다. 이름은 구현이 정하되 시험이 보는 것은 '시도 수 그대로·다음 시각 1초 안·그 바퀴 그 채널 추가 호출 0'이다.
+- **측정 설정**: `services/core-svc/vitest.sim.config.mjs`(새, `test-sim/**/*.sim.test.ts`, CI 밖, 파일 병렬 끔, 시간 넉넉히 — `services/queue-svc/vitest.sim.config.mjs`와 같은 꼴)와 `services/core-svc/package.json` 스크립트 `"sim"`. 시험 파일이 아니므로 구현 몫이다.
+- **바꾸지 않는 것**: 운영 values(`replicas`·`PEAKET_NOTIFY_MAIL_RATE_PER_SEC`), 마이그레이션, 계약·생성물, 경보 규칙. 부하가 파드 하나로 모자라 파드 수를 늘려야 한다는 결론이 L2에서 나오면 그때 values를 바꾸는 별도 몫으로 넘긴다.
+
+### 4.1 손댈 파일(예정)
+
+| 역할 | 파일 |
+| --- | --- |
+| 시험 | `services/core-svc/test/notify-worker-round.test.ts`(새, L0), `services/core-svc/test-int/notify-nt32-flow.int.test.ts`(새, L1), `services/core-svc/test-int/nt32-harness.ts`(새, L1·L2 공용 무대: SES 흉내·발생기·대조 함수. 이름은 시험 담당이 정한다), `services/core-svc/test-sim/nt32-load.sim.test.ts`(새, L2), `services/core-svc/test-sim/record.ts`(새, queue-svc 것과 같은 꼴), `tools/local/e2e/solapi-sim.mjs`(넓힘), `tools/local/solapi-sim.test.mjs`(넓힌 손잡이 자기 시험) |
+| 구현 | `services/core-svc/src/modules/notify/application/fan-notification-worker.ts`, `domain/fan-notify.ts`(상수), `domain/fan-notify-ports.ts`(전송 오류 분류), `adapters/ses-mail-transport.ts`·`adapters/solapi-sms-transport.ts`(한도 거절 분류), `src/main.ts`(바퀴 시작이 바뀌면), `src/modules/notify/index.ts`(공개 이름), `vitest.sim.config.mjs`, `package.json` |
+| 문서(구현 담당) | `docs/security/asvs/notify.md` 구현 상태 한 줄(라벨·로그에 주소·전화번호가 없다는 것을 L1이 본다는 사실) |
+
+## 5. 시험 목록
+
+시험 이름에 ID와 세부 번호를 단다. 이 묶음은 N-T32 ⑯~㉑을 쓴다(⑫~⑮는 `docs/review/plans/F-06-9-queue.md`가 쓴다).
+
+| 파일 | 이름(정본 ID·세부) | 보는 것 | 기준 트리에서 실패하는 까닭 |
+| --- | --- | --- | --- |
+| `test/notify-worker-round.test.ts`(L0) | `N-T32 ⑰-a 한 바퀴는 보낼 때가 된 행이 50개 미만이 될 때까지 50개씩 이어 집는다` | 메모리 저장소에 due 120개 → 한 `processRound`에 120개 모두 시도, 임대 호출 3회(50·50·20). due 0이면 임대 1회·보내기 0 | `processRound`가 없다 |
+| 같은 파일 | `N-T32 ⑰-b 바퀴 시간 예산을 다 쓰면 남은 행을 다음 바퀴로 넘긴다` | 가짜 전송기가 보낼 때마다 가짜 시계를 앞당겨 예산을 넘기면 그 바퀴는 멈추고, 남은 행은 임대 없이 due로 남아 다음 바퀴에 집힌다 | 같다 |
+| 같은 파일 | `N-T32 ⑰-c 한 묶음의 동시 보내기는 정한 수를 넘지 않는다` | 가짜 전송기가 동시에 걸린 호출 수의 최댓값을 세어 `NOTIFY_SEND_CONCURRENCY` 이하이고 1보다 크다 | 직렬이라 최댓값 1, 상수가 없다 |
+| 같은 파일 | `N-T32 ⑱ 우리 쪽 초당 한도에 막힌 작업은 시도로 세지 않고 1초 안으로 미루며 그 바퀴에 그 채널을 더 부르지 않는다` | 실제 `SesMailTransport`(주입 SDK 대역, 초당 한도 2)로 due 5개 → 대행사 호출 2, 나머지 3은 `attempts` 그대로·`nextAttemptAt` ≤ now+1초, 같은 바퀴 추가 호출 0. 대행사 흉내가 진짜 429를 주면 지금처럼 시도 1·1분 뒤(대조군) | 한도 거절이 시도 1·1분 뒤다 |
+| `test-int/notify-nt32-flow.int.test.ts`(L1) | `N-T32 ⑯ 초당 28 예매를 가상 90초 넣으면 운영 조립이 잃음·중복 없이 모두 끝내고 SES 429·Solapi 한도·IP 거절을 재시도·대체로 흡수한다` | 2,520 예매. 끝에 작업 0, 원장 행 수 = 예상 작업 수(이메일 2,520·알림톡 2,520, 대체 문자는 원장 채널로), `notification_dedup` 유일, SES 흉내 `MessageId` 수 = 이메일 `SENT` 수(두 번 보냄 0), 주입한 SES 429 창·Solapi 한도·IP 거절 창 뒤 그 작업들이 `SENT`이거나 문자로 대체됨, 영구 거절 주소 몫만 `DEAD`이고 그 수만큼 CS 건 대기열 행. 워커 둘(연결 둘)이 함께 돈다 | 흉내 손잡이가 없다(Solapi 대체 비율·창). 흐름 자체는 기준 트리에서도 끝날 수 있으나 ⑰과 한 실행이라 함께 실패한다 |
+| 같은 파일 | `N-T32 ⑰ 운영 바퀴 규칙으로 돌리면 가상 시간 지연 99%가 5분 안이고 백로그가 마지막 도착 뒤 5분 안에 0이 된다` | 가상 시계를 `NOTIFY_ROUND_INTERVAL_MS`씩 넘기며 `processRound`를 부른다(워커 둘). 예매 확정 작업의 `created_at`→`sent_at`(가상) 99번째 값 ≤ 5분, `delivery_job_due_backlog{kind="BOOKING_CONFIRMED"}` 마지막 값 0 | 바퀴당 20개·직렬이라 지연이 5분을 크게 넘는다(R1) |
+| 같은 파일 | `N-T32 ⑲ 비용 집계가 원장과 맞고 예산 100%에서는 문자 대체만 멈추고 이메일은 계속 간다` | 끝에 `DrizzleNotifyUsageLedger` 이번 달 비용 = 원장 `SENT` 채널별 건수 × 단가(정본 §4.10.4), `notify_cost_krw_total` 합과 같다. 실행 중간에 예산을 100%로 만드는 시각 뒤로 새 문자 대체 0·이메일 `SENT` 계속·`notify_budget_ratio` ≥ 1 | 실행이 ⑰과 같다 |
+| 같은 파일 | `N-T32 ⑳ 지표 라벨과 로그에 주입한 이메일·전화번호·주문 ID·계정 ID가 없다` | `registry.metrics()` 글과 모은 로그 줄에 시험이 만든 값이 하나도 없다 | 실행이 ⑰과 같다 |
+| `test-sim/nt32-load.sim.test.ts`(L2, 측정) | `N-T32 ㉑ 실제 시간 15분 2.5만 예매 부하의 p99·백로그·재시도·DEAD·비용(측정)` | 열린 도착 초당 28건 × 900초 = 25,200 예매, 워커 둘(파드 둘 흉내, 연결 둘). 기록: 지연 p50·p95·p99·최대, 백로그 최대와 0이 된 시각, 재시도 수(대행사 429·한도 거절 따로), DEAD 수, 원장 비용과 지표 비용, 발생기 지연(예정 시각보다 늦게 넣은 수). 판정: p99 ≤ 5분, DEAD = 주입 몫, 비용 일치, 라벨 PII 0. 발생기가 1% 넘게 늦으면 그 실행은 **무효** | 측정이다. 실패 확인 대상이 아니다(구현 뒤 측정 갈래가 돈다) |
+
+- **흉내 자기 시험**: `tools/local/solapi-sim.test.mjs`에 `N-T29 ② …` 기존 이름은 두고, 새 손잡이(번호 끝자리 대체 비율, 한도·IP 거절 창)는 `N-T32 ⑯-s …` 이름으로 더한다.
+- **이름이 기준 트리에서 통과하는 것**: 없음을 기대한다. ⑯이 통과하면 `## 실패 확인`에 그렇게 적는다(흐름 회귀로 남는다).
+
+## 6. Docker·측정 창
+
+| 층 | Docker | 시간 | 언제 |
+| --- | --- | --- | --- |
+| L0 | 없음 | 수 초 | 시험·구현 담당이 언제든 |
+| L1 | PostgreSQL 컨테이너 하나 | 2~4분 [어림] | 시험 담당의 실패 확인과 구현 담당의 통과 확인에 각 한 번, `bash D:/ticketpass-locks/lock.sh take docker lane-cs-F-06-9-load`로 잡고 끝나면 drop. 잠금이 20분 안에 안 나면 '미실행(잠금)'으로 적고 CI `ci-node`(푸시마다 core 통합 전체)에 맡긴다 |
+| L2 | PostgreSQL 컨테이너 하나, PC 독점 | 약 25분 | **측정 갈래**의 직렬 창. 다른 측정·통합 시험과 겹치지 않는다 |
+
+## 7. 게이트 명령
+
+- `corepack pnpm exec turbo run build --filter=@peaket/core-svc^...`
+- `corepack pnpm --filter @peaket/core-svc exec vitest run test/notify-worker-round.test.ts test/notify-cs-case-queue.test.ts test/notify-provider-retry.test.ts test/notify-budget.test.ts`(L0와 가까운 회귀. 파일 이름이 없으면 `test/notify-*.test.ts` 전체)
+- `corepack pnpm --filter @peaket/core-svc test`(core 단위 전체)
+- `corepack pnpm --filter @peaket/core-svc test:integration test-int/notify-nt32-flow.int.test.ts test-int/notify-cs-case-queue.int.test.ts test-int/fan-notify.int.test.ts`(Docker, §6)
+- `node --test tools/local/solapi-sim.test.mjs`
+- `corepack pnpm --filter @peaket/core-svc exec tsc --noEmit -p tsconfig.json`, `pnpm lint`, `python -X utf8 tools/doc-check/check_all.py`, `node tools/ci/roles-check.mjs`(감독이 묶음 범위로)
+- 측정(측정 갈래, 구현 뒤): `corepack pnpm --filter @peaket/core-svc sim nt32-load`
+
+## 실패 확인
+
+(시험 담당이 채운다. L0·L1 기준 트리 실패 수와 첫 실패 까닭, ⑯이 통과하면 그 사실, L1을 잠금 때문에 못 돌렸으면 '미실행(잠금)'과 CI 실행 번호.)
+
+## 리뷰
+
+### 계획 자체 점검
+
+| 항목 | 판정 | 근거 |
+| --- | --- | --- |
+| 정본 값을 옮겨 적지 않았는가 | 통과 | 부하의 꼴·판정·SLI·바퀴 값은 notify §4.1·§4.10.4·§11·§14 위치만 가리킨다. 이 계획의 수(90초·2,520·25분)는 무대 크기 어림이다 |
+| 측정과 기능 시험을 섞지 않았는가 | 통과 | §2. 실제 시간 p99는 L2 측정으로만 판정하고, L1의 가상 시간 지연은 바퀴 규칙 확인이라고 이름에 '가상 시간'을 적는다 |
+| 흉내가 업무 로직을 대신하지 않는가 | 통과(계획) | §3. 바꾸는 것은 SES SDK·purchase·catalog·identity·ops sink 경계뿐이고 워커·입구·원장·전송기 클래스는 운영 것이다 |
+| R1·R2 고침이 정본 밖 동작을 만들지 않는가 | 통과 | notify §4.1 새 줄(추천 적용 2026-12-08)에 바퀴·동시 수·한도 거절 미루기를 먼저 적었다. 대행사 429는 §10 그대로다 |
+| 운영 값을 몰래 바꾸지 않는가 | 통과 | §4 '바꾸지 않는 것'. values·쿼터는 T4·별도 몫 |
+| B등급 역할 | 통과(계획) | 계획·시험·시험 리뷰·구현을 다른 세션으로, 구현 리뷰 없음. 이 커밋은 계획과 정본 빈칸만 바꾼다 |
+| Docker를 측정 갈래와 다투지 않는가 | 통과 | §6. lane-cs는 잠금으로 몇 분만, 15분 실측은 측정 갈래 |
+| 통합 2파일 증명 | 통과 | §1.1. CI 실행 번호·잡·수를 적었다 |
+
+### 시험 리뷰
+
+(시험 리뷰 담당이 채운다. 특히 볼 것: ⑰이 가상 시계로 운영 상수를 읽는지(시험이 바퀴 값을 따로 박아 넣지 않는지), ⑯의 '두 번 보냄 0'이 SES 흉내 `MessageId`와 원장을 대조하는지, 흉내 손잡이가 운영 분류기와 같은 응답 모양인지, ⑱ 대조군(진짜 429는 지금대로)이 있는지, L2 무효 조건이 있는지.)
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | claude-lanecs-f069-plan | claude-opus-5-5 | 2026-12-08T09:55:00+09:00 | 2026-12-08T10:30:00+09:00 |
+
+## 열린 질문·막는 것
+
+- **L-Q1 바퀴 값 [가정]**: notify §4.1 새 줄의 바퀴 5초·한 번 50개·바퀴 예산 4초·동시 8개·한도 거절 1초 미룸은 [가정]이다. L2가 p99를 못 맞추면 값을 바꾸거나 파드 수(values)를 늘리는 별도 몫을 연다. 소유자가 다른 값을 원하면 구현 전에 정본 줄을 고친다.
+- **L-Q2 L2 판정이 미달일 때**: ADR-0418·05-portfolio-scope §7은 '유효한 미달 판정도 끝으로 볼지'를 소유자 결정 대기로 둔다. 미달이면 GAT-252 줄은 체크하지 않고 꼬리에 수치를 적는다.
+- **L-Q3 상대 경로 가져오기**: §3 끝. `CLAUDE.md` 목록 한 줄은 감독이 더한다.
+- 막는 것 없음. 실제 SES·Solapi(T4, OPEN[58])는 이 묶음 밖이다.
+
+## 기록과 다음
+
+- **감독 기록(지금 할 수 있음)**: §1.1의 CI 실행 47914074349(develop `c0e2baea9`, node 잡 성공, `notify-cs-case-queue.int` 3/3·`sale-eligibility.int` 23/23)로 BUILD_ORDER F-06-9 행 비고와 GAT-252 단계 줄 꼬리의 'PostgreSQL 통합 2파일(Docker 창)'을 닫는다.
+- **다음**: 시험 담당(L0·L1·흉내 넓히기·L2 파일 작성) → 시험 리뷰(고정) → 구현(§4) → L1 통과 확인 → 측정 갈래에 L2 넘김(명령 §7, 결과는 예정 문서 `docs/review/measurements/F-06-9-nt32.md`와 성능 장부 실행 기록) → 유효 통과면 GAT-252 꼬리에서 'N-T32 2.5만 건 부하(T2)'를 닫는다.
+- 이 계획 커밋이 바꾼 정본: notify §4.1 새 줄 '부하를 받는 워커 바퀴', §4.10.4 '부하 시험' 글의 '1만 건' 바로잡기와 새 줄 '부하 시험 무대'.
