@@ -1,0 +1,206 @@
+# 작업 계획: F-07-15-cursor — SCR-049 미수금 서버 커서·100줄 상한과 authz §4.1 행
+
+- **무엇**: SCR-049 ⑤ 미수금 표가 지금은 100줄에서 멈추고 `nextCursor`가 늘 null이다. payment 저장소에서 `(createdAt, id)` 키셋 커서를 만들어 ops를 거쳐 화면 [더 보기]까지 잇고, 상태 필터(`OPEN`·`BILLED`)를 선택적으로 더한다. authz-matrix §4.1 정산 행에 "미수금 수동 전이는 commander만"도 적는다. 검토 기록이며 규범이 아니다. 정본과 다르면 정본이 이긴다.
+- **바탕**: `D:/ticketpass/.claude/worktrees/lane-cs-f0715-cursor`, 가지 `feature/lane-cs-F-07-15-cursor`, 기준 `origin/develop` `40a6bdbfc`. 앞선 F-07-15-scr049(R-984) `## 감독에게` 2(서버 커서·100줄 상한)와 1(authz 행)을 닫는다.
+- **묶음**: `F-07-15-cursor`(B 코드, 시험 먼저). 계획 → 시험 → 시험 리뷰 → 시험 고정 → 구현 → 기록. B라 구현 리뷰는 없다(ADR-0372·0373). 이 커밋은 이 파일 하나만 바꾼다.
+- **열차**: 3개 묶음 열차의 **3번째**. diff는 payment·ops·console·contracts·docs로 제한하고 F-04-15 파일·K5 `tools/local` e2e는 건드리지 않는다. 생성물 사전 점검은 열차 통합 담당이 마지막에 다시 돈다.
+- **정본**: [settlement §7·§9·§13](../../features/settlement.md), [d5 §3.3·§7.10](../../design/d5-screen-blueprint.md), [openapi `listOpsReceivables`·`Receivable`](../../api/openapi.yaml), [guidelines §3](../../api/guidelines.md), [authz-matrix §4.1](../../security/authz-matrix.md), [data.md `partner_receivable`](../../data.md), [architecture §8.6](../../architecture.md), ADR-0448.
+- **말풀이**: '미수금'은 PEAKET이 먼저 떠안고 파트너에게 돌려받을 돈이다(회수 차례 상계→보증→청구→손실). '키셋 커서'는 "이 줄 다음부터"를 가리키는 값이라 뒤로 갈수록 느려지지 않고 새 줄이 들어와도 중복·누락이 없다. '불투명 커서'는 화면이 안을 해석하지 않고 그대로 돌려주는 값이다.
+
+## 0. 지금 상태와 근거
+
+### 0.1 100줄에서 멈추고 커서는 계약에만 있다
+
+- 화면은 `limit: 100`으로 한 번만 부르고 커서를 안 쓴다(`apps/console-host/src/pages/settlements/ui/ConnectedPage.tsx:121-131`). 받은 줄은 `ReceivableTable`이 모두 그린다(8줄 자르기는 R-984에서 제거, `.../ui/ReceivableTable.tsx:60-96`).
+- ops는 `cursor`를 읽지 않고 늘 `nextCursor: null`을 준다(`services/ops-svc/src/modules/payouts/inbound/payouts.controller.ts:239-245`). 응용·어댑터도 `limit`만 payment에 넘긴다(`.../application/payout-approvals.ts:472-474`, `.../adapters/payment-http.ts:159-162`).
+- payment 내부도 `items`만 주고(`services/payment-svc/src/modules/settlement/inbound/internal-settlement.controller.ts:416-427`), 저장소는 `createdAt` **오름차순** 앞 100줄만 준다(`.../adapters/db/drizzle-settlement-store.ts:1366-1390`, 메모리 `.../adapters/memory-settlement-store.ts:740-747`). 그래서 101번째부터는 안 보이고 오래된 끝난 미수금이 새 열린 미수금을 가릴 수 있다(R-984 `## 감독에게` 2).
+- openapi는 `cursor`·`limit`·`nextCursor`를 이미 선언하고(`docs/api/openapi.yaml:6898`, `:636`, `:939`) 생성물에도 있다(`packages/contracts/src/gen/openapi/ops.ts:5272-5294`). **없는 것은 서버 구현과 정렬·필터의 뜻이다.**
+- guidelines §3: 끝은 `nextCursor` null로만 판정하고, 커서는 마지막으로 읽은 자리로 만들며 빈 문자열은 계약 위반이다(`docs/api/guidelines.md:67-72`).
+
+### 0.2 상태 필터는 payment에만 있다
+
+payment 저장소는 `status`를 이미 받고(`.../drizzle-settlement-store.ts:1366-1370`, `.../domain/ports.ts:547`), 내부 처리기도 `q.status`를 읽는다(`.../internal-settlement.controller.ts:418-425`). ops는 `limit`만 넘기고(`.../payouts.controller.ts:244`) openapi에도 `status`가 없다. 그래서 화면은 상태로 거를 수 없다.
+
+### 0.3 계약을 고치면 생성 라우트 다섯의 sha가 낡는다
+
+`deploy/gateways/*.routes.yaml` 다섯은 openapi 전체 sha256을 머리 주석에 박는다(`tools/ci/gateway-routes.mjs:281`, `:421`). R-987은 F-07-15-scr049가 계약을 고친 뒤 다섯을 다시 만들지 않아 CI가 선 자리다(`docs/PROGRESS.md` R-987). 이 묶음은 openapi에 `status`를 더하므로 **구현 커밋에서 `node tools/ci/gateway-routes.mjs --write`를 돌려 다섯 파일을 함께 넣는다.** 손으로 고치지 않는다.
+
+## 1. 목표와 비목표
+
+- **목표**:
+  - payment 저장소가 `(createdAt DESC, id DESC)` 키셋으로 `{ items, nextCursor }`를 돌려준다. 같은 발생 시각도 ID로 갈라 중복·누락이 없다.
+  - payment 내부·ops가 `cursor`·`limit`·`status`를 잇고 `nextCursor`를 싣는다. `limit` 1~100, `status`는 `OPEN`·`BILLED`만.
+  - openapi `listOpsReceivables`에 `status`·400·정렬/커서 설명을 더하고 contracts·api-client 생성물과 게이트웨이 라우트 다섯을 같은 구현 커밋에 넣는다.
+  - 화면은 첫 100줄 뒤 [더 보기]로 이어 붙이고 같은 `receivableId`를 두 번 그리지 않는다. 같은 커서가 반복되면 더 부르지 않고 오류를 보인다. '처리할 미수금' 필터는 첫 쪽부터 다시 읽는다.
+  - 동작 성공은 여러 쪽 목록에서도 같은 줄만 다시 그리고, 409는 첫 쪽부터 다시 읽는다.
+  - authz-matrix §4.1 정산 행에 commander 전용 수동 전이를 적는다.
+  - 시험 이름에 `F07C ①`~`⑧`.
+- **비목표**:
+  - 파트너 이름 조인, 보증 충당 단추 확인, 공용 `ReauthDialog` 기본 글, `board-d/m/t`·`states.ts` 미리보기.
+  - 미수금 동작 서버 규칙·화면 단추·대화상자·오류 문구. 기존 J-T32 ⑤~⑧ 시험은 그대로 둔다.
+  - F-04-15 파일, K5 `tools/local` e2e, 다른 화면, 파트너 콘솔.
+  - 페이지 번호·오프셋·전체 건수(guidelines §3). DB 인덱스·마이그레이션(§감독에게 3). 실제 결제사·부하·T2 브라우저 확인.
+
+## 2. 정본 위치와 값
+
+값은 정본에만 두고 여기 옮겨 적지 않는다.
+
+| 무엇 | 정본 | 이 묶음이 쓰는 법 |
+| --- | --- | --- |
+| 미수금 수동 전이·회수 차례·30일 유예 | settlement §7 '보증금·이행보증보험 징수의 첫 구현'·'청구·회수·손실의 수동 전이' | 바꾸지 않는다. 필터 값만 `OPEN`·`BILLED` |
+| ⑤ 미수금 표·동작 단추 | d5 §7.10 ⑤ 줄·'미수금 동작', §3.3 SCR-049, §3.9 휴대폰 | 표·단추는 그대로, [더 보기]·필터 문장만 더한다 |
+| 목록 계약·페이지네이션 | openapi `listOpsReceivables`, guidelines §3 | `status`를 더하고 정렬·커서 뜻을 적는다. `cursor`·`limit`·`nextCursor`는 이미 있다 |
+| 권한 | d5 §3.3, authz-matrix §4.1 정산 행, ADR-0063·0448 | commander만 수동 전이. viewer·operator는 읽기. authz 행 보강 |
+| 미수금 표 | data.md `partner_receivable` | 새 표·칸 없음. 정렬 키만 `(created_at, id)` |
+
+## 3. 공개 인터페이스/계약
+
+### 3.1 고른 것: 키셋 커서 + 선택 상태 필터
+
+| 선택 | 좋은 점 | 나쁜 점 | 판정 |
+| --- | --- | --- | --- |
+| 커서만 | 100줄 상한이 풀리고 모든 줄에 닿는다 | 끝난 미수금과 처리할 줄이 섞인다 | 기본 채택. 최신순이라 새 줄이 앞에 온다 |
+| 필터만 | 끝난 미수금이 처리할 줄을 안 가린다. payment가 이미 `status`를 받아 작다 | `OPEN`·`BILLED`가 100줄을 넘으면 여전히 잘린다 | 단독 불충분 |
+| 커서+선택 필터 | 커서가 상한을 풀고 필터가 처리할 줄을 모은다. 추가 비용이 작다 | 화면 필터 하나와 상태 유지 규칙이 는다 | **채택** |
+
+커서는 페이지네이션이고 필터는 보조 수단이다. 필터 기본값은 **전체**로 두어 d5 §7.10의 ⑤ 표가 끝난 미수금까지 보이는 지금 모습을 지킨다. 정렬은 **최신 발생순**(`createdAt DESC, id DESC`)이다. 기존 오름차순은 오래된 끝난 미수금을 앞에 둬 위험을 키웠고, 다른 정산 목록도 최신순이다(`.../drizzle-settlement-store.ts:721-745`). 같은 시각은 ID 내림차순으로 가른다.
+
+### 3.2 바깥 계약(openapi)
+
+```
+GET /v1/ops/receivables?cursor=<불투명>&limit=<1..100>&status=OPEN,BILLED
+200 { items: Receivable[], nextCursor: string | null }
+400 invalid-query   // limit·status·커서 모양이 틀림
+```
+
+- `cursor`: 선택. 이전 `nextCursor`를 그대로 보낸다. 서버가 만든 불투명 값만 받고, 빈 문자열·해석 불가는 400.
+- `limit`: 선택, 기본 50, 최대 100. 1 미만·100 초과·비정수는 400(guidelines §3).
+- `status`: 선택, `style: form`, `explode: false` 배열. 값은 `OPEN`·`BILLED`뿐. 쉼표로 여럿, 중복은 줄인다. 빈 값·모르는 값·다른 상태는 400. 생략하면 전체.
+- `nextCursor`: 마지막으로 **돌려준** 줄의 커서. 서버가 `limit + 1`줄을 읽어 더 있으면 그 값, 없으면 `null`. 정확히 `limit`줄인 마지막 쪽도 `null`이고 빈 문자열은 절대 주지 않는다.
+- 부르는 쪽은 항목 수로 끝을 판단하지 않고 `nextCursor` null에서만 멈춘다. 방금 보낸 커서와 같은 `nextCursor`면 조용히 멈추지 않고 오류로 끝낸다(guidelines §3).
+- `Receivable` 모양은 바꾸지 않는다(`createdAt`은 R-984에서 이미 읽기 전용).
+- openapi `listOpsReceivables` 설명에 정렬·커서 뜻을 적는다.
+
+### 3.3 안쪽 계약(payment 내부)
+
+```
+GET /internal/v1/settlements/receivables?limit=<1..100>&cursor=<불투명>&status=OPEN,BILLED
+200 { items: Receivable[], nextCursor: string | null }
+```
+
+- `ReceivablePage` Zod에 `nextCursor: z.string().nullable()`을 더한다(`.../internal-settlement.controller.ts:82`).
+- 처리기는 `q.cursor`·`q.status`를 저장소에 넘기고, `cursor`가 있으면 먼저 형식을 검사해 틀리면 400 `invalid-query`다. `limit`도 1~100으로 자른다.
+- 저장소 `listReceivables`는 `{ items, nextCursor }`를 돌려준다. 메모리·Drizzle이 같은 커서·정렬·경계를 쓴다. 인코딩은 `domain/receivable-cursor.ts` 한 곳: `${createdAt.getTime()}:${receivableId}`를 base64url.
+- `status`는 저장소가 이미 받는다. 응답에는 `promoterId`·금액·상태·`createdAt`만 있고 계좌·결제사 내부 ID는 없다.
+- ops 어댑터는 `cursor`·`status`·`limit`을 쿼리에 싣고, `items`가 배열이고 `nextCursor`가 null이거나 빈 문자열이 아닌 문자열인지 확인한다. 모양이 틀리면 503 `payout-dependency-unavailable`로 닫아 잘린 목록을 완료로 남기지 않는다. payment 4xx는 그대로 전한다.
+
+### 3.4 생성물·게이트웨이 라우트
+
+- `docs/api/openapi.yaml` `listOpsReceivables`에 `status`·400·정렬/커서 설명만 더한다. `Receivable`·`nextCursor` 스키마는 그대로.
+- 구현 커밋에서 `corepack pnpm --filter @peaket/contracts gen`, `corepack pnpm --filter @peaket/api-client gen`, `node tools/ci/gateway-routes.mjs --write`를 돌리고 바뀐 파일을 모두 넣는다.
+- 예상 파일(`git status`): contracts `src/gen/openapi/ops.ts`·`.../model/listOpsReceivablesParams.zod.ts`, api-client `src/gen/model/listOpsReceivablesParams.ts`·`.../endpoints/ops/ops.ts`·`ops.msw.ts`·`.../gen/operations.ts`, `deploy/gateways/gw-fan·gw-ops·gw-partner·gw-queue·gw-scanner.routes.yaml`(sha 머리).
+- 생성물은 손으로 고치지 않는다. `gen:check` 0, `gateway-routes --check` 0을 확인한다. R-987처럼 라우트 다섯을 빠뜨리면 CI가 선다.
+
+### 3.5 화면 계약
+
+- 첫 쪽: `listOpsReceivables({ limit: 100 })`(전체) 또는 `{ limit: 100, status: ['OPEN','BILLED'] }`(필터). 받은 `nextCursor`를 상태에 둔다.
+- [더 보기]: `receivablesCursor`가 있고 `receivablesMoreBusy`가 아닐 때만, 같은 `limit`·`status`에 `cursor`를 더해 부른다. `appendReceivablePage`로 이어 붙이고 같은 `receivableId`는 한 번만 그린다.
+- 같은 커서가 다시 오면 더 부르지 않고 "미수금 목록을 더 읽지 못했습니다. 다시 불러와 주세요."를 보이며 커서를 null로 둔다.
+- 필터를 바꾸면 커서를 버리고 첫 쪽부터 `load()`한다. 다른 묶음·정산서 선택은 그대로 둔다.
+- 동작 성공은 `setReceivables`에서 `receivableId`가 같은 줄만 `receivableResult`의 줄로 바꾼다. 409 `reload`는 `load()`로 첫 쪽부터 읽고 커서를 null로 둔다.
+- 휴대폰에서도 [더 보기]는 읽기라 두고, 동작 단추 네 개만 없앤다(d5 §3.9). 페이지는 생성 클라이언트만 쓰고 `fetch`·저장소를 쓰지 않는다.
+
+### 3.6 문서(정본) 변경
+
+- `docs/security/authz-matrix.md` §4.1 정산 행의 관제 역할 칸에 "미수금 보증 충당·청구·회수·손실은 commander만 하고 viewer·operator는 읽기만 한다"를 더하고, 정본 칸에 settlement §7·d5 §3.3·ADR-0448을 가리킨다.
+- `docs/design/d5-screen-blueprint.md` §7.10 '미수금 동작'에 "⑤ 표는 최신 발생순 100줄씩 [더 보기]로 이어 읽고, '처리할 미수금(OPEN·BILLED)' 필터를 둔다"를 한 줄 더한다. 새 단추·대화상자·문구는 없다.
+- `docs/features/settlement.md` §9 SCR-049 행에 "미수금 목록은 최신 발생순 커서(100줄)와 OPEN·BILLED 필터를 쓴다"를 한 줄 더한다.
+
+## 4. 시험 목록
+
+층은 넷: 계약(Vitest), payment 저장소·내부 HTTP(Vitest·실제 PostgreSQL), ops HTTP·어댑터(Vitest), 콘솔 모델·화면·연결(`node --test`). 기존 J-T32 ⑤~⑧은 고치지 않는다(단 `wiring.test.mjs`의 낡은 `listOpsReceivables({ limit: 100 })` 정규식 한 줄은 새 계약에 맞게 고친다).
+
+1. `F07C ① 미수금 목록 계약은 cursor·status·nextCursor를 싣고 상태는 OPEN·BILLED만 받는다` — `packages/contracts/test/receivable-cursor.test.ts`(새). `ListOpsReceivablesQueryParams.parse({ cursor:'c1', limit:100, status:['OPEN','BILLED'] })`가 세 값을 보존하고 `status:['CLOSED']`는 거절한다. `ListOpsReceivablesResponse.parse({ items:[receivable], nextCursor:'next' })`가 `nextCursor`를 보존하고 null도 받는다. 구현 전 실패: 생성 스키마가 `status`를 지운다.
+2. `F07C ② 미수금 저장소는 발생 시각·ID 내림차순 키셋으로 쪽을 나누며 같은 시각 경계에서 중복·누락이 없다` — `services/payment-svc/test/settlement-receivable-list.test.ts`(새 파일). `MemorySettlementStore`에 같은 `createdAt` 두 줄·다른 시각 세 줄을 넣고 `limit:2`로 2·2·1을 읽는다. 합친 ID가 전체와 같고 `(createdAt DESC, id DESC)` 순서이며 마지막 `nextCursor` null. `status` 필터와 빈 결과도 본다.
+3. `F07C ③ 실제 PostgreSQL 미수금 목록도 같은 키셋 경계와 상태 거르기를 지킨다` — `services/payment-svc/test-int/receivable-list.int.test.ts`(새 파일). `DrizzleSettlementStore`에 같은 `created_at`·다른 UUID 줄을 넣고 2·2·1로 끝까지 읽어 중복·누락이 없고 `nextCursor`가 마지막 반환 줄의 커서다. `status` 필터·빈 결과도 본다.
+4. `F07C ④ ops 미수금 목록은 limit·cursor·status를 payment에 그대로 넘기고 nextCursor를 돌려준다` — `services/ops-svc/test/receivable-list.test.ts`(새 파일). `createService`에 페이지를 주는 가짜 payment를 넣고 viewer·operator·commander로 `GET /v1/ops/receivables?limit=2&cursor=c1&status=OPEN,BILLED`. 가짜가 받은 값 `{limit:2,cursor:'c1',status:['OPEN','BILLED']}`, 응답 `{items,nextCursor:'c2'}`, `no-store`. `limit=0`·`101`·`status=CLOSED`·`cursor=`는 400이고 payment 호출 0.
+5. `F07C ⑤ ops payment 어댑터는 cursor·status를 쿼리에 싣고 nextCursor 모양이 틀리면 503이다` — 같은 파일. `HttpPayoutPaymentClient`를 `fetch` 경계만 바꿔 부른다(기존 `payout-expiry-port.test.ts` 방식). 쿼리에 `limit`·`cursor`·`status=OPEN%2CBILLED`가 있고 `{items,nextCursor}`를 그대로 돌려준다. `nextCursor`가 `''`·숫자·없음은 503 `payout-dependency-unavailable`, payment 400은 그대로.
+6. `F07C ⑥ 콘솔 모델은 다음 쪽을 이어 붙이며 같은 미수금을 두 번 그리지 않고 같은 커서 반복을 멈춘다` — `apps/console-host/src/pages/settlements/model/settlement-payout.test.mjs`(기존 파일에 추가). 새 `appendReceivablePage(current,page,sentCursor)`가 겹치는 `receivableId`를 한 번만 남기고 새 줄을 뒤에 붙인다. `nextCursor` null/빈 문자열은 null, `sentCursor`와 같으면 `repeated:true`다. 구현 전 실패: `TypeError: appendReceivablePage is not a function`.
+7. `F07C ⑦ 콘솔 미수금 표는 nextCursor가 있을 때 [더 보기]를 보이고 휴대폰에서도 읽기만 한다` — `apps/console-host/src/pages/settlements/ui/receivables-ui.test.mjs`. `renderToString`: `nextCursor='c2'`·`onMore`면 [더 보기], null이면 없음. `layout='phone'`에서도 [더 보기]는 남고 동작 단추 네 개는 없다([링크 복사]는 허용). 구현 전 실패: [더 보기]가 없다.
+8. `F07C ⑧ 연결 화면은 첫 쪽 100줄과 [더 보기]를 같은 상태 필터로 부르고 성공한 줄을 이어 붙인 목록에서 다시 그린다` — `apps/console-host/src/pages/settlements/ui/wiring.test.mjs`(기존 파일). 첫 `load`가 `{limit:100}` 또는 `status:['OPEN','BILLED']`, `loadMoreReceivables`가 같은 `limit`·`status`에 `cursor`를 넘기고 `appendReceivablePage`로 잇고 `receivablesCursor`를 갱신한다. 같은 커서면 `notice` 오류·추가 호출 없음. 동작 성공은 같은 `receivableId` 줄만 바꾼다. 낡은 정규식은 새 모양을 받게 고친다.
+
+## 실패 확인
+
+시험 담당이 시험 커밋 뒤 채운다. 제품 코드는 아직 바꾸지 않는다. `skip`·`only`·`retry`·고정 대기는 쓰지 않는다.
+
+| 명령 | 결과 | 한 줄 까닭 |
+| --- | --- | --- |
+| `corepack pnpm --filter @peaket/contracts test test/receivable-cursor.test.ts` | (시험 담당) | 생성 스키마가 `status`를 지운다 |
+| `corepack pnpm --filter @peaket/payment-svc test test/settlement-receivable-list.test.ts` | (시험 담당) | 저장소가 페이지가 아니라 배열을 준다 |
+| `corepack pnpm --filter @peaket/payment-svc test:integration test-int/receivable-list.int.test.ts` | (시험 담당) | `nextCursor`가 없다 |
+| `corepack pnpm --filter @peaket/ops-svc test test/receivable-list.test.ts` | (시험 담당) | `nextCursor:null`이고 cursor·status를 안 넘긴다 |
+| `node --test apps/console-host/src/pages/settlements/model/settlement-payout.test.mjs` | (시험 담당) | `appendReceivablePage`가 없다 |
+| `node --test .../ui/receivables-ui.test.mjs` | (시험 담당) | [더 보기]가 없다 |
+| `node --test .../ui/wiring.test.mjs` | (시험 담당) | 커서 호출이 없고 낡은 정규식이 남아 있다 |
+
+## 리뷰
+
+### 시험 리뷰
+
+(리뷰 담당이 채운다. B라 구현 리뷰는 없다. 지적은 `Fix-By: test`로 시험 담당이 고친 뒤 여기서 다시 본다. 고정 뒤에는 시험 파일을 고치지 않는다.)
+
+## 시험 결과
+
+(구현 담당이 구현 커밋 뒤 채운다. 새 8개·기존 J-T32 ⑤~⑧·contracts·api-client·console 시험, typecheck·lint·doc-check·gateway-routes `--check` 결과를 적는다.)
+
+## 5. 손댈 파일과 차례
+
+- **계획(이 커밋)**: `docs/review/plans/F-07-15-cursor.md` 하나.
+- **시험 커밋(시험 담당)**: §4의 새 시험 파일 넷(계약·payment 단위·payment 통합·ops)과 콘솔 시험 셋(모델·화면·연결)을 더한다. `## 실패 확인`을 채운다. 제품 코드·계약·정본은 바꾸지 않는다.
+- **시험 리뷰 커밋(리뷰 담당)**: `## 리뷰`를 채우고 지적은 `Fix-By: test`로 고친다. B라 구현 리뷰는 없다.
+- **구현 커밋(구현 담당)**:
+  - `docs/api/openapi.yaml`(`status`·400·설명), contracts·api-client 생성물, `deploy/gateways/gw-*.routes.yaml` 다섯.
+  - payment: `domain/receivable-cursor.ts`(새 파일), `domain/ports.ts`, `application/settlements.ts`, `inbound/internal-settlement.controller.ts`, `adapters/memory-settlement-store.ts`, `adapters/db/drizzle-settlement-store.ts`.
+  - ops: `domain/ports.ts`, `application/payout-approvals.ts`, `adapters/payment-http.ts`, `inbound/payouts.controller.ts`; `UnavailablePayoutPaymentClient`와 시험 더미의 `listReceivables` 반환을 페이지로 맞춘다.
+  - console: `model/settlement-payout.ts`, `ui/ReceivableTable.tsx`, `ui/ConnectedPage.tsx`.
+  - docs: `docs/security/authz-matrix.md` §4.1, `docs/design/d5-screen-blueprint.md` §7.10, `docs/features/settlement.md` §9.
+  - 시험 파일은 고치지 않는다. 어긋나면 `## 시험 이의`에 적고 멈춘다.
+- **기록 커밋(기록 담당)**: `docs/PROGRESS.md` R-990, `docs/review/consistency-review.md` R-990 행, `docs/00-summary.md` §4 R-990 줄, `docs/lanes/lane5-cleanup.md` F-07-15-scr049의 `## 감독에게` 1·2 완료 표시. `BUILD_ORDER`·장부·v1-scope는 기록 담당이 정한다. 이 계획·시험·구현 커밋은 그 파일들을 고치지 않는다.
+- **열차 메모**: 3개 묶음 열차의 마지막. diff는 payment·ops·console·contracts·docs로 제한하고 F-04-15·K5 e2e는 건드리지 않는다. 다른 묶음이 먼저 합쳐지면 `origin/develop` 위로 rebase하고, 생성물 사전 점검은 열차 통합 담당이 마지막에 다시 돈다.
+
+## 6. 게이트
+
+- `corepack pnpm --filter @peaket/contracts gen` → `gen:check` → `test`; `corepack pnpm --filter @peaket/api-client gen` → `test`
+- `node tools/ci/gateway-routes.mjs --write` → `--check`(0, R-987 교훈)
+- `corepack pnpm --filter @peaket/payment-svc test test/settlement-receivable-list.test.ts`
+- `corepack pnpm exec turbo run build --filter=@peaket/payment-svc^...` → `corepack pnpm --filter @peaket/payment-svc test:integration test-int/receivable-list.int.test.ts`
+- `corepack pnpm --filter @peaket/ops-svc test test/receivable-list.test.ts`
+- `node --test apps/console-host/.../model/settlement-payout.test.mjs .../ui/receivables-ui.test.mjs .../ui/wiring.test.mjs`
+- `corepack pnpm --filter @peaket/console-host test`·`typecheck`
+- `corepack pnpm exec turbo run typecheck --filter=@peaket/contracts --filter=@peaket/api-client --filter=@peaket/payment-svc --filter=@peaket/ops-svc --filter=@peaket/console-host`
+- `corepack pnpm lint`
+- `python -X utf8 tools/doc-check/check_all.py`(오류 0)
+- `node tools/ci/trace-check.mjs --ids "F07C" --report <JUnit>`; `node tools/ci/ledger.mjs --check`; `node tools/ci/release-scope.mjs --check`
+- `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`(합치기 전)
+- 브라우저 확인(T2)은 범위 밖이다.
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | ses_da5058ebcffeXN6MpnHI1C0CLa | deepseek-v4.1-flash | 2026-12-09 | 2026-12-09 |
+| test | — | — | — | — |
+| review | — | — | — | — |
+| impl | — | — | — | — |
+| record | — | — | — | — |
+
+## 감독에게
+
+1. **정렬**: 최신 발생순(`createdAt DESC, id DESC`)을 골랐다. 오래된 미수금을 먼저 봐야 하면 시험 고정 전에 오름차순으로 뒤집을 수 있고, ID 타이브레이커는 그대로 둔다.
+2. **필터 기본값**: 전체를 기본으로 두어 d5 §7.10 ⑤ 표의 지금 모습을 지킨다. '처리할 미수금'을 기본으로 하려면 연결 시험의 초기 요청 한 줄만 바꾼다.
+3. **인덱스 없음**: `partner_receivable`에 `(created_at, id)` 전역 정렬 인덱스가 없다. 지금 규모에는 충분하지만 수십만 줄이면 다음 묶음에서 인덱스·마이그레이션이 필요하다. 이 묶음은 DB를 바꾸지 않는다.
+4. **커서 오류**: 해석 불가 커서는 400 `invalid-query`로 거절하고 첫 쪽으로 조용히 되돌리지 않는다. 화면은 오류를 보이고 다시 읽게 한다.
+5. **같은 커서 반복**: 서버가 같은 `nextCursor`를 되풀이하면 화면은 더 부르지 않고 오류를 보인다(guidelines §3). 서버는 `limit + 1`을 읽어 이 경우를 만들지 않는다.
+6. **authz 행**: authz-matrix §4.1 정산 행에 commander 전용 문장을 더한다. `docs/planning/03 §3`에도 같은 줄이 필요하면 후속 문서 묶음에서 맞춘다.
+7. **시험 ID**: `F07C ①~⑧`은 이 묶음의 새 ID라 settlement §13 J-T32 목록에는 없다. 기록 담당은 장부 notes에 "J-T32 ⑤~⑧ 보강, F07C 8건"으로 남기고 J-T32 시험 이름은 바꾸지 않는다.
+8. **열차**: 3개 묶음 열차의 마지막이다. 생성물·라우트 사전 점검은 열차 통합 담당이 마지막에 다시 돌린다. F-04-15·K5 e2e는 건드리지 않는다.
