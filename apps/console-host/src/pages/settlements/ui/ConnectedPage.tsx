@@ -12,6 +12,7 @@ import { ensureConsoleApi } from '@/shared/api';
 import { useLayout } from '@/shared/lib/layout';
 import { Overlay } from '@/shared/ui/Overlay';
 import {
+  appendReceivablePage,
   canApprove,
   canRead,
   canRecordExecution,
@@ -72,6 +73,11 @@ export function ConnectedPage() {
   const [approvals, setApprovals] = useState<ApprovalRow[]>([]);
   const [statements, setStatements] = useState<StatementRow[]>([]);
   const [receivables, setReceivables] = useState<ReceivableRow[]>([]);
+  /** 다음 쪽 커서. null이면 더 없다(끝은 nextCursor null로만 판정한다, guidelines §3) */
+  const [receivablesCursor, setReceivablesCursor] = useState<string | null>(null);
+  const [receivablesMoreBusy, setReceivablesMoreBusy] = useState(false);
+  /** '처리할 미수금(OPEN·BILLED)'만 보기. 기본은 전체로 두어 d5 §7.10 ⑤ 표의 지금 모습을 지킨다 */
+  const [onlyPendingReceivables, setOnlyPendingReceivables] = useState(false);
   const [detail, setDetail] = useState<BatchDetail | null>(null);
   const [screen, setScreen] = useState<Screen>({ kind: 'loading' });
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
@@ -122,13 +128,17 @@ export function ConnectedPage() {
         ops.listOpsPayoutBatches({ payoutDate, limit: 100 }),
         ops.listOpsApprovalRequests({ status: ['PENDING_APPROVAL', 'APPROVED', 'EXECUTING', 'FAILED'], limit: 100 }),
         ops.listOpsSettlements({ payoutDate, limit: 100 }),
-        ops.listOpsReceivables({ limit: 100 }),
+        ops.listOpsReceivables({
+          limit: 100,
+          ...(onlyPendingReceivables ? { status: ['OPEN', 'BILLED'] } : {}),
+        }),
       ]);
       const nextBatches = (batchResponse.data.items as unknown as Record<string, unknown>[]).map(mapBatch);
       setBatches(nextBatches);
       setApprovals((approvalResponse.data.items as unknown as Record<string, unknown>[]).map(mapApproval));
       setStatements((statementResponse.data.items as unknown as Record<string, unknown>[]).map(mapStatement));
       setReceivables((receivableResponse.data.items as unknown as Record<string, unknown>[]).map(mapReceivable));
+      setReceivablesCursor(receivableResponse.data.nextCursor ?? null);
       const id = selected && nextBatches.some((b) => b.batchId === selected) ? selected : (nextBatches[0]?.batchId ?? null);
       if (id) {
         setSelected(id);
@@ -142,11 +152,56 @@ export function ConnectedPage() {
       if (e instanceof ApiError && e.status === 403) setScreen({ kind: 'forbidden' });
       else setScreen({ kind: 'error', message: problemText(e) });
     }
-  }, [payoutDate, selected]);
+  }, [payoutDate, selected, onlyPendingReceivables]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  /**
+   * 미수금 [더 보기](F-07-15-cursor, 계획 §3.5). 첫 쪽과 같은 limit·상태 필터에 커서를 더해 부르고
+   * 받은 쪽을 appendReceivablePage로 이어 붙인다. 같은 커서가 다시 오면 더 부르지 않고 오류로 끝낸다(guidelines §3).
+   */
+  const loadMoreReceivables = async () => {
+    if (!receivablesCursor) return;
+    if (receivablesMoreBusy) return;
+    setReceivablesMoreBusy(true);
+    try {
+      const ops = await import('@peaket/api-client/endpoints/ops');
+      const response = await ops.listOpsReceivables({
+        limit: 100,
+        ...(onlyPendingReceivables ? { status: ['OPEN', 'BILLED'] } : {}),
+        cursor: receivablesCursor,
+      });
+      const merged = appendReceivablePage(
+        receivables,
+        {
+          items: (response.data.items as unknown as Record<string, unknown>[]).map(mapReceivable),
+          nextCursor: response.data.nextCursor ?? null,
+        },
+        receivablesCursor,
+      );
+      if (merged.repeated) {
+        // 같은 커서가 다시 왔다. 조용히 멈추지 않고 오류를 보이며 커서를 비운다(guidelines §3).
+        setNotice({ tone: 'bad', text: '미수금 목록을 더 읽지 못했습니다. 다시 불러와 주세요.' });
+        setReceivablesCursor(null);
+      } else {
+        setReceivables(merged.rows);
+        setReceivablesCursor(merged.nextCursor);
+      }
+    } catch (e) {
+      setNotice({ tone: 'bad', text: problemText(e) });
+    } finally {
+      setReceivablesMoreBusy(false);
+    }
+  };
+
+  /** 필터를 바꾸면 커서를 버리고 첫 쪽부터 다시 읽는다(load가 onlyPendingReceivables를 보고 새로 부른다) */
+  const changeReceivableFilter = (pending: boolean) => {
+    if (pending === onlyPendingReceivables) return;
+    setOnlyPendingReceivables(pending);
+    setReceivablesCursor(null);
+  };
 
   const selectBatch = async (batchId: string) => {
     setSelected(batchId);
@@ -533,10 +588,34 @@ export function ConnectedPage() {
           </section>
 
           <section className="widget" aria-labelledby="h-receivables">
-            <div className="widget-head"><h2 className="t-sm fw-b" id="h-receivables">미수금</h2><span className="actions t-xs muted">상계 → 보증 → 청구 → 손실</span></div>
+            <div className="widget-head">
+              <h2 className="t-sm fw-b" id="h-receivables">미수금</h2>
+              <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+                <label className="t-xs muted" htmlFor="receivable-filter">미수금 필터</label>
+                <select
+                  id="receivable-filter"
+                  className="input input-sm"
+                  value={onlyPendingReceivables ? 'PENDING' : 'ALL'}
+                  onChange={(e) => changeReceivableFilter(e.target.value === 'PENDING')}
+                >
+                  <option value="ALL">전체</option>
+                  <option value="PENDING">처리할 미수금(OPEN·BILLED)</option>
+                </select>
+                <span className="t-xs muted">상계 → 보증 → 청구 → 손실</span>
+              </div>
+            </div>
             <div className="widget-body col" style={{ gap: 8 }}>
               {receivables.length === 0 ? <p className="t-sm muted">열린 미수금이 없습니다.</p> : null}
-              <ReceivableTable rows={receivables} role={chosen} layout={layout} now={new Date()} onAction={openReceivable} />
+              <ReceivableTable
+                rows={receivables}
+                role={chosen}
+                layout={layout}
+                now={new Date()}
+                onAction={openReceivable}
+                nextCursor={receivablesCursor}
+                moreBusy={receivablesMoreBusy}
+                onMore={() => void loadMoreReceivables()}
+              />
             </div>
           </section>
         </aside>

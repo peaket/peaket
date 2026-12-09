@@ -2,12 +2,15 @@
 // 정산서 상태 전이는 조건부 갱신(지금 상태가 출발 상태일 때만)이고, 상태·감사·딸린 행·trade.settlements Outbox를 한 트랜잭션에 쓴다(ADR-0368 결정 2·3).
 import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { nextBankBusinessDay } from '../../domain/payout-failure.js';
+import { decodeReceivableCursor, encodeReceivableCursor } from '../../domain/receivable-cursor.js';
 import { type Clock, type Database, type DbTransaction, systemClock, writeOutbox } from '@peaket/platform';
 import type {
   AdjustmentInsertResult,
   GuaranteeCollectionAtomicInput,
   ReceivableActionAtomicInput,
   OpsIntakeRow,
+  ReceivableFilter,
+  ReceivablePage,
   PayoutBatchAtomicInput,
   PayoutWrite,
   PayoutWriteResult,
@@ -1363,18 +1366,30 @@ export class DrizzleSettlementStore implements SettlementStore {
       .where(eq(partnerReceivable.id, record.receivableId));
   }
 
-  async listReceivables(filter: { promoterId?: string | undefined; pg?: Pg | undefined; status?: readonly ReceivableRecord['status'][] | undefined; limit: number }): Promise<ReceivableRecord[]> {
+  async listReceivables(filter: ReceivableFilter): Promise<ReceivablePage> {
+    const cursor = filter.cursor === undefined ? undefined : decodeReceivableCursor(filter.cursor);
+    if (filter.cursor !== undefined && cursor === null) throw new SettlementProblem('invalid-query', 400, '미수금 목록 커서가 맞지 않습니다');
     const conditions = [];
     if (filter.promoterId) conditions.push(eq(partnerReceivable.promoterId, filter.promoterId));
     if (filter.pg) conditions.push(eq(partnerReceivable.pg, filter.pg));
     if (filter.status && filter.status.length > 0) conditions.push(inArray(partnerReceivable.status, [...filter.status]));
+    // (createdAt DESC, id DESC) 키셋: 같은 발생 시각은 ID로 갈라 페이지 경계에서 중복·누락이 없다.
+    if (cursor) {
+      conditions.push(
+        or(
+          lt(partnerReceivable.createdAt, cursor.createdAt),
+          and(eq(partnerReceivable.createdAt, cursor.createdAt), lt(partnerReceivable.id, cursor.receivableId)),
+        ),
+      );
+    }
     const rows = await this.db.db
       .select()
       .from(partnerReceivable)
       .where(conditions.length > 0 ? and(...conditions) : undefined)
-      .orderBy(partnerReceivable.createdAt)
-      .limit(filter.limit);
-    return rows.map((r) => ({
+      .orderBy(desc(partnerReceivable.createdAt), desc(partnerReceivable.id))
+      // 더 있는지는 limit + 1줄을 읽어 판정한다(guidelines §3). 정확히 limit줄이면 nextCursor null이다.
+      .limit(filter.limit + 1);
+    const items = rows.slice(0, filter.limit).map((r) => ({
       receivableId: r.id,
       promoterId: r.promoterId,
       pg: r.pg as Pg | null,
@@ -1387,6 +1402,8 @@ export class DrizzleSettlementStore implements SettlementStore {
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
     }));
+    const last = items.at(-1);
+    return { items, nextCursor: rows.length > filter.limit && last ? encodeReceivableCursor(last.createdAt, last.receivableId) : null };
   }
 
   async listOpenReceivables(promoterId: string, pg: Pg): Promise<ReceivableRecord[]> {

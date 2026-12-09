@@ -213,7 +213,34 @@ GET /internal/v1/settlements/receivables?limit=<1..100>&cursor=<불투명>&statu
 
 ## 시험 결과
 
-(구현 담당이 구현 커밋 뒤 채운다. 새 8개·기존 J-T32 ⑤~⑧·contracts·api-client·console 시험, typecheck·lint·doc-check·gateway-routes `--check` 결과를 적는다.)
+구현 커밋 `docs/review/plans/F-07-15-cursor.md` 갱신 시점(2026-12-10T00:08+09:00, 세션 `ses_da4b8a6fcffeBDV7z9LAz1d7zt`)의 실측이다. 시험 파일은 고치지 않았다.
+
+| 명령 | 결과 | 한 줄 |
+| --- | --- | --- |
+| `corepack pnpm --filter @peaket/contracts test test/receivable-cursor.test.ts` | **3 통과 / 0 실패** | F07C ①: cursor·status·limit 보존·거절, nextCursor 문자열/null, openapi status·400·정렬 설명 |
+| `corepack pnpm --filter @peaket/payment-svc test test/settlement-receivable-list.test.ts` | **2 통과 / 0 실패** | F07C ②: 메모리 저장소 2·2·2·1쪽, 같은 시각 ID 경계, 상태 필터, 빈 결과 |
+| `corepack pnpm --filter @peaket/payment-svc test:integration test-int/receivable-list.int.test.ts` | **2 통과 / 0 실패** | F07C ③: 실제 PostgreSQL 18. Docker 잠금 `lane-cs-F-07-15-cursor`(docker)를 잡고 돌린 뒤 놓았다 |
+| `corepack pnpm --filter @peaket/ops-svc test test/receivable-list.test.ts` | **5 통과 / 0 실패** | F07C ④⑤: limit·cursor·status 전달, 400 경계(payment 0회), 쿼리 직렬화, nextCursor 모양 503, payment 4xx 그대로 |
+| `node --test apps/console-host/.../model/settlement-payout.test.mjs .../ui/receivables-ui.test.mjs .../ui/wiring.test.mjs` | **21 통과 / 0 실패** | F07C ⑥⑦⑧과 기존 J-T32 ⑤~⑧: 이어 붙이기·중복 제거·같은 커서 반복, [더 보기]·휴대폰 읽기, 첫 쪽/더 보기 배선 |
+| `corepack pnpm --filter @peaket/console-host test` | **781 통과 / 0 실패** | 콘솔 전체(기존 J-T32 포함) |
+| `corepack pnpm --filter @peaket/contracts test` | **66 통과 / 0 실패** | 계약 전체 |
+| `corepack pnpm --filter @peaket/api-client test` | **123 통과 / 0 실패** | 화면 생성물이 계약과 같다 |
+| `corepack pnpm --filter @peaket/contracts gen:check` | **0** | 생성물이 `docs/api/openapi.yaml`과 같다 |
+| `corepack pnpm --filter @peaket/api-client gen:check` | **0** | 생성물이 계약과 같다 |
+| `node tools/ci/gateway-routes.mjs --write` → `--check` | **5개 씀 → 0** | 다섯 라우트의 openapi sha256이 새 계약과 같다(R-987 재발 없음) |
+| `corepack pnpm exec turbo run typecheck --filter=@peaket/contracts --filter=@peaket/api-client --filter=@peaket/payment-svc --filter=@peaket/ops-svc --filter=@peaket/console-host` | **20 작업 성공** | 다섯 패키지 타입 검사 통과 |
+| `corepack pnpm lint` | **0** | 뿌리 ESLint |
+| `python -X utf8 tools/doc-check/check_all.py` | **오류 0 / 경고 26** | 문서 점검 통과(경고는 기준과 같은 수) |
+| `node tools/ci/trace-check.mjs --ids "F07C" --report ...` | **F07C 통과 13** | 계약·payment·ops·console JUnit 네 보고서 대조 |
+| `node tools/ci/ledger.mjs --check` | **0** | 장부가 맞다(항목 4400) |
+| `node tools/ci/release-scope.mjs --check` | **0** | v1 릴리스 범위 검사 통과 |
+| `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` | **구현 전 실패 → 구현 커밋 뒤 통과** | 구현 전에는 `impl 커밋이 없다`만 남는다(정상). 커밋 뒤 다시 돌려 통과를 확인한다 |
+
+**구현 메모**
+
+- 커서 인코딩은 `services/payment-svc/src/modules/settlement/domain/receivable-cursor.ts` 한 곳이다. 저장소는 `cursor` 문자열을 받아 같은 파일에서 풀고, 모양이 틀리면 400 `invalid-query`다. 정렬은 저장소가 `(createdAt DESC, id DESC)`로 지키고 `limit + 1`을 읽어 `nextCursor`를 정한다.
+- ops payment 포트는 실제 어댑터가 `{ items, nextCursor }`를 주지만, 이 묶음 전에 쓰인 시험 더미가 배열을 돌려주므로 `page | 배열`을 받고 컨트롤러가 배열을 `{ items, nextCursor: null }`로 감싼다(시험 파일은 고치지 않았다). 새 시험은 page를 주고 passthrough를 본다.
+- openapi `listOpsReceivables`에 `status`(form·explode false, OPEN·BILLED), 400 `invalid-query`, 최신순·커서 설명을 더했고, 생성물(`packages/contracts`·`packages/api-client`)과 게이트웨이 라우트 다섯을 같은 구현 커밋에 넣었다.
 
 ## 5. 손댈 파일과 차례
 
@@ -253,6 +280,7 @@ GET /internal/v1/settlements/receivables?limit=<1..100>&cursor=<불투명>&statu
 | plan | ses_da5058ebcffeXN6MpnHI1C0CLa | deepseek-v4.1-flash | 2026-12-09T22:40:00+09:00 | 2026-12-09T22:48:43+09:00 |
 | test | ses_da4ef1786ffe8ZB8lA87DuG5j2 | deepseek-v4.1-flash | 2026-12-09T22:56:35+09:00 | 2026-12-09T23:35:25+09:00 |
 | review | ses_da4da18d2ffepyrz49sw4Dg4hM | deepseek-v4.1-flash | 2026-12-09T23:12:00+09:00 | 2026-12-09T23:32:00+09:00 |
+| impl | ses_da4b8a6fcffeBDV7z9LAz1d7zt | deepseek-v4.1-flash | 2026-12-09T23:44:00+09:00 | 2026-12-10T00:08:51+09:00 |
 
 ## 감독에게
 

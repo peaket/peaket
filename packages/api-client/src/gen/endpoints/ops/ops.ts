@@ -13831,10 +13831,17 @@ export const useCreateOpsReceivableWriteOff = <TError = ErrorType<ProblemRespons
   status: 200
 }
 
+export type listOpsReceivablesResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
 export type listOpsReceivablesResponseSuccess = (listOpsReceivablesResponse200) & {
   headers: Headers;
 };
-;
+export type listOpsReceivablesResponseError = (listOpsReceivablesResponse400) & {
+  headers: Headers;
+};
 
 export const getListOpsReceivablesUrl = (params?: ListOpsReceivablesParams,) => {
   const normalizedParams = new URLSearchParams();
@@ -13852,7 +13859,7 @@ export const getListOpsReceivablesUrl = (params?: ListOpsReceivablesParams,) => 
 }
 
 /**
- * POL-039. 상계 → 보증 → 청구. 목록은 커서로 나눈다(추천 적용 2026-10-21, ADR-0081). 관제 역할(viewer·operator·commander)만이고 CS 담당자는 403이다(open-items 72번, 2026-10-30)
+ * POL-039. 상계 → 보증 → 청구. 정렬은 미수금이 생긴 시각 최신순(createdAt DESC, id DESC)이고, 같은 시각은 ID 내림차순으로 가른다. 커서는 마지막으로 돌려준 줄의 불투명 값(nextCursor)을 그대로 보낸다. 다음 쪽이 없으면 nextCursor가 null이고 빈 문자열은 주지 않는다(guidelines §3: 끝은 nextCursor null로만 판정하고 항목 수로 판정하지 않는다). status를 생략하면 전체 상태이고, OPEN·BILLED만 거를 수 있다(필터 기본값은 전체, F-07-15-cursor). 관제 역할(viewer·operator·commander)만이고 CS 담당자는 403이다(open-items 72번, 2026-10-30). Cache-Control: no-store
  * @summary 미수금 목록(원인·상태)
  */
 export const listOpsReceivables = async (params?: ListOpsReceivablesParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsReceivablesResponseSuccess> => {
@@ -13877,7 +13884,7 @@ export const getListOpsReceivablesQueryKey = (params?: ListOpsReceivablesParams,
     }
 
 
-export const getListOpsReceivablesQueryOptions = <TData = Awaited<ReturnType<typeof listOpsReceivables>>, TError = ErrorType<unknown>>(params?: ListOpsReceivablesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsReceivables>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+export const getListOpsReceivablesQueryOptions = <TData = Awaited<ReturnType<typeof listOpsReceivables>>, TError = ErrorType<ProblemResponse>>(params?: ListOpsReceivablesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsReceivables>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -13896,10 +13903,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListOpsReceivablesQueryResult = NonNullable<Awaited<ReturnType<typeof listOpsReceivables>>>
-export type ListOpsReceivablesQueryError = ErrorType<unknown>
+export type ListOpsReceivablesQueryError = ErrorType<ProblemResponse>
 
 
-export function useListOpsReceivables<TData = Awaited<ReturnType<typeof listOpsReceivables>>, TError = ErrorType<unknown>>(
+export function useListOpsReceivables<TData = Awaited<ReturnType<typeof listOpsReceivables>>, TError = ErrorType<ProblemResponse>>(
  params: undefined |  ListOpsReceivablesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsReceivables>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listOpsReceivables>>,
@@ -13909,7 +13916,7 @@ export function useListOpsReceivables<TData = Awaited<ReturnType<typeof listOpsR
       >, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListOpsReceivables<TData = Awaited<ReturnType<typeof listOpsReceivables>>, TError = ErrorType<unknown>>(
+export function useListOpsReceivables<TData = Awaited<ReturnType<typeof listOpsReceivables>>, TError = ErrorType<ProblemResponse>>(
  params?: ListOpsReceivablesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsReceivables>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listOpsReceivables>>,
@@ -13919,7 +13926,7 @@ export function useListOpsReceivables<TData = Awaited<ReturnType<typeof listOpsR
       >, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListOpsReceivables<TData = Awaited<ReturnType<typeof listOpsReceivables>>, TError = ErrorType<unknown>>(
+export function useListOpsReceivables<TData = Awaited<ReturnType<typeof listOpsReceivables>>, TError = ErrorType<ProblemResponse>>(
  params?: ListOpsReceivablesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsReceivables>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -13927,7 +13934,7 @@ export function useListOpsReceivables<TData = Awaited<ReturnType<typeof listOpsR
  * @summary 미수금 목록(원인·상태)
  */
 
-export function useListOpsReceivables<TData = Awaited<ReturnType<typeof listOpsReceivables>>, TError = ErrorType<unknown>>(
+export function useListOpsReceivables<TData = Awaited<ReturnType<typeof listOpsReceivables>>, TError = ErrorType<ProblemResponse>>(
  params?: ListOpsReceivablesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsReceivables>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {

@@ -54,6 +54,22 @@ export interface StatementPage {
   nextCursor: string | null;
 }
 
+/** 미수금 목록 쪽(SCR-049 ⑤, F-07-15-cursor). 끝은 nextCursor null로만 판정한다(guidelines §3) */
+export interface ReceivableFilter {
+  promoterId?: string | undefined;
+  pg?: Pg | undefined;
+  status?: readonly ReceivableStatus[] | undefined;
+  /** 이전 쪽의 nextCursor(불투명 base64url). 없으면 첫 쪽이다 */
+  cursor?: string | undefined;
+  limit: number;
+}
+
+export interface ReceivablePage {
+  items: ReceivableRecord[];
+  /** 마지막으로 돌려준 줄의 커서. 더 없으면 null(빈 문자열은 주지 않는다) */
+  nextCursor: string | null;
+}
+
 export interface StatementUpdate {
   statementId: string;
   status: StatementRecord['status'];
@@ -544,7 +560,8 @@ export interface SettlementStore {
   /** source_ref로 한 행(배상 미수금 멱등). 없으면 undefined */
   findReceivableBySourceRef(sourceRef: string): Promise<ReceivableRecord | undefined>;
   saveReceivable(record: ReceivableRecord): Promise<void>;
-  listReceivables(filter: { promoterId?: string | undefined; pg?: Pg | undefined; status?: readonly ReceivableStatus[] | undefined; limit: number }): Promise<ReceivableRecord[]>;
+  /** (createdAt DESC, id DESC) 키셋 쪽. 같은 발생 시각은 ID로 갈라 중복·누락이 없다(F-07-15-cursor) */
+  listReceivables(filter: ReceivableFilter): Promise<ReceivablePage>;
   listOpenReceivables(promoterId: string, pg: Pg): Promise<ReceivableRecord[]>;
   insertReceivableMove(record: ReceivableMoveRecord): Promise<void>;
   listReceivableMoves(statementId: string): Promise<ReceivableMoveRecord[]>;

@@ -6,6 +6,8 @@ import type {
   GuaranteeCollectionAtomicInput,
   ReceivableActionAtomicInput,
   PayoutBatchAtomicInput,
+  ReceivableFilter,
+  ReceivablePage,
   PayoutFactSnapshot,
   PayoutWrite,
   PayoutWriteResult,
@@ -18,6 +20,7 @@ import type {
 } from '../domain/ports.js';
 import type { AdjustmentRecord } from '../domain/adjustment.js';
 import { nextBankBusinessDay } from '../domain/payout-failure.js';
+import { decodeReceivableCursor, encodeReceivableCursor } from '../domain/receivable-cursor.js';
 import {
   ReceivableBalanceConflict,
   SettlementProblem,
@@ -737,13 +740,25 @@ export class MemorySettlementStore implements SettlementStore {
   async saveReceivable(record: ReceivableRecord) {
     this.receivables.set(record.receivableId, record);
   }
-  async listReceivables(filter: { promoterId?: string | undefined; pg?: Pg | undefined; status?: readonly ReceivableRecord['status'][] | undefined; limit: number }) {
-    return [...this.receivables.values()]
+  async listReceivables(filter: ReceivableFilter): Promise<ReceivablePage> {
+    const cursor = filter.cursor === undefined ? undefined : decodeReceivableCursor(filter.cursor);
+    if (filter.cursor !== undefined && cursor === null) throw new SettlementProblem('invalid-query', 400, '미수금 목록 커서가 맞지 않습니다');
+    const rows = [...this.receivables.values()]
       .filter((r) => !filter.promoterId || r.promoterId === filter.promoterId)
       .filter((r) => !filter.pg || r.pg === filter.pg)
       .filter((r) => !filter.status || filter.status.includes(r.status))
-      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
-      .slice(0, filter.limit);
+      .filter((r) => {
+        if (!cursor) return true;
+        const at = r.createdAt.getTime();
+        return at < cursor.createdAt.getTime() || (at === cursor.createdAt.getTime() && r.receivableId < cursor.receivableId);
+      })
+      // (createdAt DESC, id DESC). 같은 시각은 ID 내림차순으로 갈라 중복·누락이 없다.
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.receivableId < b.receivableId ? 1 : a.receivableId > b.receivableId ? -1 : 0));
+    const items = rows.slice(0, filter.limit);
+    const last = items.at(-1);
+    // limit + 1을 읽지 않고 남은 줄 수로 같은 판정을 한다. 정확히 limit줄이면 null이다.
+    const nextCursor = rows.length > filter.limit && last ? encodeReceivableCursor(last.createdAt, last.receivableId) : null;
+    return { items, nextCursor };
   }
   async listOpenReceivables(promoterId: string, pg: Pg) {
     return [...this.receivables.values()]

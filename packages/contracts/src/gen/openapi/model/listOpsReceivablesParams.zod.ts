@@ -16,6 +16,7 @@ export const listOpsReceivablesParamsLimitMax = 100;
 
 export const ListOpsReceivablesParams = zod.object({
   "cursor": zod.string().optional(),
+  "status": zod.array(zod.enum(['OPEN', 'BILLED'])).optional(),
   "limit": zod.int().min(1).max(listOpsReceivablesParamsLimitMax).optional()
 })
 

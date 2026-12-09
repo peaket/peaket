@@ -248,6 +248,40 @@ export function mapReceivable(raw: Record<string, unknown>): ReceivableRow {
   };
 }
 
+// ── 미수금 목록 쪽 잇기(SCR-049 ⑤, F-07-15-cursor, guidelines §3) ──
+// 더 읽기는 받은 쪽을 뒤에 붙이고 같은 receivableId는 한 번만 그린다. 끝은 nextCursor null로만 판정한다.
+
+/** 서버 목록 한 쪽. nextCursor는 모르는 모양이면 null로 닫는다 */
+export interface ReceivablePageData {
+  items: ReceivableRow[];
+  nextCursor?: unknown;
+}
+
+export interface ReceivablePageAppend {
+  rows: ReceivableRow[];
+  nextCursor: string | null;
+  /** 방금 보낸 커서가 그대로 돌아왔다. 더 부르지 않고 오류로 끝낸다 */
+  repeated: boolean;
+}
+
+/**
+ * 지금 목록 뒤에 받은 쪽을 붙인다. 같은 receivableId는 지금 줄을 그대로 두고 새 줄만 붙이며,
+ * nextCursor가 null·빈 문자열·문자열 아님이면 끝(null)으로 닫는다. sentCursor와 같은 커서가 오면 repeated다.
+ */
+export function appendReceivablePage(current: readonly ReceivableRow[], page: ReceivablePageData, sentCursor: string | null): ReceivablePageAppend {
+  const nextCursor = typeof page.nextCursor === 'string' && page.nextCursor !== '' ? page.nextCursor : null;
+  const repeated = nextCursor !== null && sentCursor !== null && nextCursor === sentCursor;
+  if (repeated) return { rows: [...current], nextCursor: null, repeated: true };
+  const seen = new Set(current.map((row) => row.receivableId));
+  const rows = [...current];
+  for (const row of page.items) {
+    if (seen.has(row.receivableId)) continue;
+    seen.add(row.receivableId);
+    rows.push(row);
+  }
+  return { rows, nextCursor, repeated: false };
+}
+
 export function holdLabel(reason: string | null): string {
   switch (reason) {
     case 'KYC':

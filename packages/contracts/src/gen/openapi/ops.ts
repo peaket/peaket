@@ -5266,7 +5266,7 @@ export const CreateOpsReceivableWriteOffResponse = zod.object({
 }).describe('미수금 수동 전이 결과(J-T11 ⑤, F-07-15). 청구·회수·손실을 한 번만 적용하고 남은 금액을 돌려준다')
 
 /**
- * POL-039. 상계 → 보증 → 청구. 목록은 커서로 나눈다(추천 적용 2026-10-21, ADR-0081). 관제 역할(viewer·operator·commander)만이고 CS 담당자는 403이다(open-items 72번, 2026-10-30)
+ * POL-039. 상계 → 보증 → 청구. 정렬은 미수금이 생긴 시각 최신순(createdAt DESC, id DESC)이고, 같은 시각은 ID 내림차순으로 가른다. 커서는 마지막으로 돌려준 줄의 불투명 값(nextCursor)을 그대로 보낸다. 다음 쪽이 없으면 nextCursor가 null이고 빈 문자열은 주지 않는다(guidelines §3: 끝은 nextCursor null로만 판정하고 항목 수로 판정하지 않는다). status를 생략하면 전체 상태이고, OPEN·BILLED만 거를 수 있다(필터 기본값은 전체, F-07-15-cursor). 관제 역할(viewer·operator·commander)만이고 CS 담당자는 403이다(open-items 72번, 2026-10-30). Cache-Control: no-store
  * @summary 미수금 목록(원인·상태)
  */
 export const listOpsReceivablesQueryLimitMax = 100;
@@ -5275,6 +5275,7 @@ export const listOpsReceivablesQueryLimitMax = 100;
 
 export const ListOpsReceivablesQueryParams = zod.object({
   "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "status": zod.array(zod.enum(['OPEN', 'BILLED'])).optional().describe('쉼표로 여럿. OPEN·BILLED만 받고 중복은 줄인다(F-07-15-cursor)'),
   "limit": zod.int().min(1).max(listOpsReceivablesQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
 })
 

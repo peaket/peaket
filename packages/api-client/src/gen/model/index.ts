@@ -723,6 +723,7 @@ export * from './listOpsPromoterContractTermsParams';
 export * from './listOpsPromotersParams';
 export * from './listOpsReceivables200';
 export * from './listOpsReceivablesParams';
+export * from './listOpsReceivablesStatusItem';
 export * from './listOpsSaleReviewsParams';
 export * from './listOpsSaleReviewsStatusItem';
 export * from './listOpsScannerDevices200';

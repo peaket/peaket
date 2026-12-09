@@ -11,12 +11,17 @@
  */
 import type { CursorParameter } from './cursorParameter';
 import type { LimitParameter } from './limitParameter';
+import type { ListOpsReceivablesStatusItem } from './listOpsReceivablesStatusItem';
 
 export type ListOpsReceivablesParams = {
 /**
  * 불투명 커서(이전 응답의 nextCursor, guidelines §3)
  */
 cursor?: CursorParameter;
+/**
+ * 쉼표로 여럿. OPEN·BILLED만 받고 중복은 줄인다(F-07-15-cursor)
+ */
+status?: ListOpsReceivablesStatusItem[];
 /**
  * 한 번에 받을 건수(최대 100, guidelines §3)
  * @minimum 1

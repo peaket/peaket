@@ -4,6 +4,7 @@
 // 계산 = 통지(결정 1), 이의(결정 5)·기각(결정 6)·수기 조정(결정 7·8·9)·확정 때의 0 이하 처리(결정 10)·모두 보류된 묶음의 보류 저장(결정 11)을 여기서 한다.
 import { ProblemError, uuidv7, type Clock } from '@peaket/platform';
 import { payeeDigestOf, type PayeeDigestRow } from '../domain/payee-digest.js';
+import { decodeReceivableCursor } from '../domain/receivable-cursor.js';
 import type {
   AdjustmentApprovalVerifier,
   DueEventSettlementSource,
@@ -17,6 +18,7 @@ import type {
   ProductSettlementSource,
   PromoterContractSource,
   ReauthVerifier,
+  ReceivablePage,
   ReceivableUpdate,
   SaleSuspensionSource,
   SettlementApprovalLog,
@@ -702,7 +704,12 @@ export class Settlements {
     return (await this.d.store.listPayoutBatches(filter)).map(payoutBatchView);
   }
 
-  async listReceivables(filter: { promoterId?: string | undefined; pg?: Pg | undefined; status?: readonly ReceivableRecord['status'][] | undefined; limit: number }): Promise<ReceivableRecord[]> {
+  /**
+   * 미수금 목록(SCR-049 ⑤). 커서는 마지막으로 돌려준 줄의 base64url 값이고, 모양이 틀리면 400 invalid-query다.
+   * 정렬·경계는 저장소가 (createdAt DESC, id DESC)로 지킨다(F-07-15-cursor).
+   */
+  async listReceivables(filter: { promoterId?: string | undefined; pg?: Pg | undefined; status?: readonly ReceivableRecord['status'][] | undefined; cursor?: string | undefined; limit: number }): Promise<ReceivablePage> {
+    if (filter.cursor !== undefined && decodeReceivableCursor(filter.cursor) === null) throw new SettlementProblem('invalid-query', 400, '미수금 목록 커서가 맞지 않습니다');
     return this.d.store.listReceivables(filter);
   }
 

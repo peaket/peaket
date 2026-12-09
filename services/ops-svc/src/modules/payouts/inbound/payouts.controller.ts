@@ -99,6 +99,14 @@ const num = (v: string | undefined, fallback: number): number => {
   if (!Number.isSafeInteger(n) || n < 1 || n > 100) bad('limit이 맞지 않습니다');
   return n;
 };
+/** 미수금 목록 상태 필터는 OPEN·BILLED만 받는다(계획 §3.2). 빈 값·모르는 값·섞인 값은 400이고 payment를 부르지 않는다 */
+const RECEIVABLE_FILTER_STATUSES = ['OPEN', 'BILLED'] as const;
+const receivableStatuses = (raw: string | undefined): string[] | undefined => {
+  if (raw === undefined) return undefined;
+  const parts = raw.split(',');
+  if (parts.some((part) => !(RECEIVABLE_FILTER_STATUSES as readonly string[]).includes(part))) bad('status가 맞지 않습니다');
+  return [...new Set(parts)];
+};
 
 @Controller('v1/ops')
 export class PayoutsController {
@@ -241,7 +249,13 @@ export class PayoutsController {
   @Roles(['viewer', 'operator', 'commander'])
   @ContractRouteSchema({ responses: { 200: UnknownPage } })
   async listReceivables(@Query() q: Record<string, string | undefined>) {
-    return { items: await this.approvals.listReceivables({ limit: num(q.limit, 50) }), nextCursor: null };
+    const limit = num(q.limit, 50);
+    const status = receivableStatuses(q.status);
+    const cursor = q.cursor;
+    if (cursor !== undefined && !/^[A-Za-z0-9_-]{1,200}$/.test(cursor)) bad('미수금 목록 커서가 맞지 않습니다');
+    const page = await this.approvals.listReceivables({ limit, ...(status === undefined ? {} : { status }), ...(cursor === undefined ? {} : { cursor }) });
+    // 옛 시험 더미가 배열을 주면 빈 커서로 감싼다(실제 어댑터는 page를 준다). 끝은 nextCursor null로만 판정한다.
+    return Array.isArray(page) ? { items: page, nextCursor: null } : page;
   }
 
   @Get('pg-circuits')

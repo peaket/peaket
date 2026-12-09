@@ -4,6 +4,7 @@ import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Res, UseGuard
 import { ContractRouteSchema, InternalTokenGuard, ProblemError, Roles } from '@peaket/platform';
 import { z } from 'zod';
 import { Settlements } from '../application/settlements.js';
+import { decodeReceivableCursor } from '../domain/receivable-cursor.js';
 import { SettlementProblem, type Pg, type PgStore, type ReceivableRecord, type StatementKind } from '../domain/settlement.js';
 
 const PgBody = z.enum(['TOSS', 'PORTONE']);
@@ -79,7 +80,7 @@ const BatchView = z
 const BatchPage = z.object({ items: z.array(BatchView) });
 const PayoutRecord = z.object({ payoutId: z.string(), batchId: z.string(), status: z.string() }).passthrough();
 const Receivable = z.object({ receivableId: z.string(), promoterId: z.string(), pg: z.enum(['TOSS', 'PORTONE']), cause: z.string(), amount: z.number(), remaining: z.number(), status: z.string() }).passthrough();
-const ReceivablePage = z.object({ items: z.array(Receivable) });
+const ReceivablePage = z.object({ items: z.array(Receivable), nextCursor: z.string().nullable() });
 /** 지급 재요청 본문(ADR-0369 결정 8). amount·pgStore는 바꾸지 않았는지 대조할 값이다 */
 const RetryBody = z.object({ actorId: z.string().min(1).max(128), amount: z.number().int().positive().optional(), pgStore: StoreBody.optional() }).strict();
 const TossSellersResponse = z.object({ bankCode: z.string(), accountLast4: z.string(), sellers: z.array(z.object({ pgStore: z.enum(['STANDARD', 'ESCROW']), status: z.string() })) });
@@ -141,6 +142,17 @@ const PromoterIdParam = z.string().uuid();
 const invalidQuery = (): ProblemError => {
   const p = new SettlementProblem('invalid-query', 422, '요청 모양이 맞지 않습니다');
   return new ProblemError({ type: p.type, status: p.status, title: p.title });
+};
+
+/** 미수금 목록 상태 필터는 OPEN·BILLED만 받는다(계획 §3.2). 빈 값·모르는 값·섞인 값은 400이다 */
+const RECEIVABLE_FILTER_STATUSES = ['OPEN', 'BILLED'] as const;
+const receivableStatuses = (raw: string | undefined): ReceivableRecord['status'][] | undefined => {
+  if (raw === undefined) return undefined;
+  const parts = raw.split(',');
+  if (parts.some((part) => !(RECEIVABLE_FILTER_STATUSES as readonly string[]).includes(part))) {
+    throw new ProblemError({ type: 'invalid-query', status: 400, title: 'status가 맞지 않습니다' });
+  }
+  return [...new Set(parts)] as ReceivableRecord['status'][];
 };
 
 @Controller('internal/v1/settlements')
@@ -416,14 +428,23 @@ export class InternalSettlementController {
   @Get('receivables')
   @ContractRouteSchema({ responses: { 200: ReceivablePage } })
   async listReceivables(@Query() q: Record<string, string | undefined>) {
-    return {
-      items: await this.settlements.listReceivables({
+    const limit = q.limit === undefined ? 100 : Number(q.limit);
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+      throw new ProblemError({ type: 'invalid-query', status: 400, title: 'limit이 맞지 않습니다' });
+    }
+    const status = receivableStatuses(q.status);
+    if (q.cursor !== undefined && decodeReceivableCursor(q.cursor) === null) {
+      throw new ProblemError({ type: 'invalid-query', status: 400, title: '미수금 목록 커서가 맞지 않습니다' });
+    }
+    return asHttpProblem(() =>
+      this.settlements.listReceivables({
         ...(q.promoterId ? { promoterId: q.promoterId } : {}),
         ...(q.pg ? { pg: q.pg as Pg } : {}),
-        ...(q.status ? { status: q.status.split(',') as ReceivableRecord['status'][] } : {}),
-        limit: Math.min(Number(q.limit ?? 100), 100),
+        ...(status === undefined ? {} : { status }),
+        ...(q.cursor === undefined ? {} : { cursor: q.cursor }),
+        limit,
       }),
-    };
+    );
   }
 
   @Post('receivables')

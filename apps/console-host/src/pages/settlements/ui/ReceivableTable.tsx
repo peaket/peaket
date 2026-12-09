@@ -30,6 +30,10 @@ export interface ReceivableTableProps {
   layout: ConsoleLayout;
   now: Date;
   onAction: (row: ReceivableRow, action: ReceivableActionView) => void;
+  /** 다음 쪽 커서. null·빈 값이면 [더 보기]를 두지 않는다(끝은 nextCursor null로만 판정한다) */
+  nextCursor?: string | null | undefined;
+  moreBusy?: boolean | undefined;
+  onMore?: (() => void) | undefined;
 }
 
 function ReceivableActions({ views, onAction, row }: { views: ReceivableActionView[]; onAction: ReceivableTableProps['onAction']; row: ReceivableRow }) {
@@ -57,7 +61,7 @@ function ReceivableActions({ views, onAction, row }: { views: ReceivableActionVi
   );
 }
 
-export function ReceivableTable({ rows, role, layout, now, onAction }: ReceivableTableProps) {
+export function ReceivableTable({ rows, role, layout, now, onAction, nextCursor, moreBusy, onMore }: ReceivableTableProps) {
   const phone = layout === 'phone';
   return (
     <div className="col" style={{ gap: 8 }}>
@@ -91,6 +95,14 @@ export function ReceivableTable({ rows, role, layout, now, onAction }: Receivabl
           </tbody>
         </table>
       </div>
+      {/* [더 보기]는 읽기라 휴대폰에서도 남긴다(d5 §3.9). 동작 단추 네 개만 휴대폰에서 없앤다. */}
+      {nextCursor ? (
+        <div className="row" style={{ justifyContent: 'center' }}>
+          <button className="btn btn-outline btn-sm" type="button" disabled={moreBusy === true} onClick={onMore}>
+            더 보기
+          </button>
+        </div>
+      ) : null}
       {phone ? <PhoneScopeCard title="미수금 보증 충당·청구·회수·손실" /> : null}
     </div>
   );

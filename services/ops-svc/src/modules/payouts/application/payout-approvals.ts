@@ -1,7 +1,7 @@
 // 지급 묶음 2인 승인·실행 유스케이스(BUILD_ORDER BAT-610 잔여, FR-062, POL-038·039).
 import { ProblemError, uuidv7, type Clock } from '@peaket/platform';
 import type { AuditChain, AuditRecord } from '../../audit/audit.js';
-import type { ApprovalReauthVerifier, PayoutApprovalStore, PayoutPaymentClient, SettlementPaymentClient } from '../domain/ports.js';
+import type { ApprovalReauthVerifier, PayoutApprovalStore, PayoutPaymentClient, ReceivablePageView, SettlementPaymentClient } from '../domain/ports.js';
 import type { ApprovalFailureCases } from '../../cases/index.js';
 import {
   approvalDueAt,
@@ -469,7 +469,8 @@ export class PayoutApprovals {
     return this.d.payments.listStatements(filter);
   }
 
-  listReceivables(filter: { limit: number }): Promise<unknown[]> {
+  /** 미수금 목록(SCR-049 ⑤). limit·cursor·status를 payment에 그대로 넘기고 page를 그대로 돌려준다(F-07-15-cursor) */
+  listReceivables(filter: { limit: number; cursor?: string | undefined; status?: readonly string[] | undefined }): Promise<ReceivablePageView | unknown[]> {
     return this.d.payments.listReceivables(filter);
   }
 

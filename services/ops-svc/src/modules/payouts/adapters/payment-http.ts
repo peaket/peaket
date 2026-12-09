@@ -1,7 +1,7 @@
 // payment-svc 내부 정산·지급 HTTP 클라이언트. 5xx·연결 실패는 503으로 닫는다.
 // 정산서 이의 기각·수기 조정 경로(F-07-5, ADR-0368 결정 6·7·8)는 payment 4xx를 그 상태·종류 그대로, 5xx·시간 초과·연결 실패를 503으로 전한다.
 import { createExternalHttpClient, ProblemError, type ExternalHttpClient } from '@peaket/platform';
-import type { PayoutPaymentClient, SettlementAdjustmentRow, SettlementPaymentClient } from '../domain/ports.js';
+import type { PayoutPaymentClient, ReceivablePageView, SettlementAdjustmentRow, SettlementPaymentClient } from '../domain/ports.js';
 import { PayoutApprovalProblem, type PayoutBatchDetailView, type PayoutBatchView } from '../domain/payout-approval.js';
 
 const headers = (token?: string): Record<string, string> => ({ 'content-type': 'application/json', ...(token ? { 'x-peaket-internal-token': token } : {}) });
@@ -156,9 +156,23 @@ export class HttpPayoutPaymentClient implements PayoutPaymentClient, SettlementP
     }
   }
 
-  async listReceivables(filter: { limit: number }) {
-    const res = await this.#client.request({ method: 'GET', path: '/internal/v1/settlements/receivables', params: { limit: String(filter.limit) }, headers: headers(this.token), timeoutCapMs: 10_000 });
-    return (await this.#json<{ items: unknown[] }>(res, '미수금 목록을 읽지 못했습니다')).items;
+  /**
+   * 미수금 목록(SCR-049 ⑤, F-07-15-cursor). limit·cursor·status를 쿼리에 싣고 page를 그대로 돌려준다.
+   * 200이라도 items가 배열이 아니거나 nextCursor가 null·빈 문자열 아닌 문자열이 아니면 503으로 닫는다
+   * (잘린 목록을 완료로 남기지 않는다). payment 4xx는 그 상태·종류 그대로 전한다.
+   */
+  async listReceivables(filter: { limit: number; cursor?: string | undefined; status?: readonly string[] | undefined }): Promise<ReceivablePageView> {
+    const params = Object.fromEntries(
+      Object.entries({ limit: String(filter.limit), cursor: filter.cursor, status: filter.status?.join(',') }).filter(([, v]) => v !== undefined),
+    ) as Record<string, string>;
+    const res = await this.#client.request({ method: 'GET', path: '/internal/v1/settlements/receivables', query: params, headers: headers(this.token), timeoutCapMs: 10_000 });
+    const body = await this.#json<unknown>(res, '미수금 목록을 읽지 못했습니다');
+    const page = body && typeof body === 'object' && !Array.isArray(body) ? (body as { items?: unknown; nextCursor?: unknown }) : undefined;
+    const nextCursor = page?.nextCursor;
+    if (!page || !Array.isArray(page.items) || !(nextCursor === null || (typeof nextCursor === 'string' && nextCursor !== ''))) {
+      throw new ProblemError({ type: 'payout-dependency-unavailable', status: 503, title: '미수금 목록 응답 모양이 맞지 않습니다' });
+    }
+    return { items: page.items, nextCursor: nextCursor as string | null };
   }
 
   async listCircuits() {
@@ -249,7 +263,7 @@ export class UnavailablePayoutPaymentClient implements PayoutPaymentClient, Sett
   async listStatements(): Promise<unknown[]> {
     throw new ProblemError({ type: 'payout-dependency-unavailable', status: 503, title: '지급 서비스에 연결하지 못했습니다' });
   }
-  async listReceivables(): Promise<unknown[]> {
+  async listReceivables(): Promise<ReceivablePageView> {
     throw new ProblemError({ type: 'payout-dependency-unavailable', status: 503, title: '지급 서비스에 연결하지 못했습니다' });
   }
   async listCircuits(): Promise<{ items: { pg: 'TOSS' | 'PORTONE' | 'SIMULATOR'; state: 'closed' | 'half_open' | 'open' }[] }> {
