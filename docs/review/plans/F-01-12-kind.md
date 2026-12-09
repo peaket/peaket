@@ -1,0 +1,205 @@
+# 기능 계획: F-01-12-kind (OPS-070 수집기 kind 배포·텔레메트리 라우트 실제 수집기·Prometheus app 라벨·브라우저→지표 확인)
+
+- **무엇·왜**: F-01-12(관측·경보, B, OPS-070)의 남은 몫 **V-T56 ⑤**. T1(R-914)이 만든 `services/telemetry-ingest`와 gw-fan `/_t/*` 입구를 kind에 올리고, 화면이 보낸 세 경로 사건(검색 품질 포함, ADR-0271 결정 20)이 Prometheus 지표로 보이는지 본다. BUILD_ORDER 완료 정의가 "로컬 kind에서 화면이 보낸 사건이 지표로 보인다"이고, 장부 `V-T56 ①~⑤` 가운데 ⑤만 'ID만'이다(2026-12-09 `ledger.mjs`: 자동 4·ID만 1). ADR-0439 결정 8·앞 계획 §15가 "⑤가 통과해야 완료"로 정했다.
+- **바탕**: 작업 폴더 `D:/ticketpass/.claude/worktrees/lane-obs-f0112-kind`, 가지 `feature/lane-obs-F-01-12-kind`, 기준 `origin/develop` `e7a952e9d`. 이 계획 커밋은 문서 한 파일만 바꾼다.
+- **등급·차례**: **B**. 계획 → 시험 → 시험 리뷰(고정) → 구현. B라 구현 리뷰·검증·`Batch-Grade`가 없다(ADR-0372·ADR-0331). ADR-0332 **구간 5의 kind 몫**이라 ADR-0331 결정 7·9의 kind 유예를 받지 않는다. `PEAKET_KIND_IN_CI`를 켜는 일은 소유자 몫이고, 이 묶음은 `ci-kind.yml` 주간·수동 단계와 로컬 kind 확인까지다.
+- **넣지 않는 것**: CloudFront 화면 배포 넷·원본 머리(F-09-4/INF-020, T3/T4), WAF IP당 제한(T4), Sentry 전달(ADR-0439 결정 7). kind에는 CloudFront가 없어 시험 클라이언트가 대역 머리를 붙인다.
+- **정본**: `docs/verification.md` V-T56 ⑤(656행), `docs/api/guidelines.md` §9(260~264행), `docs/infra.md` §3(279행)·§4.1(358~384행), `docs/observability.md` §1(106·294행)·§8(616행)·§11(718행), `docs/frontend.md` §5.16(1563~1590행), `docs/api/asyncapi.yaml` `RumSample`(679~700행), ADR-0439·0145·0271·0076·0079, `docs/devops.md` §3.1(189행)·§3.3(231행)·§5.2(409행).
+
+## 1. 지금 있는 것과 빈자리(기준 트리)
+
+| # | 필요한 것 | 지금 | 자리 | 이 묶음 |
+| --- | --- | --- | --- | --- |
+| 1 | 수집기 이미지·배포 값 | Dockerfile은 있다(`peaket/telemetry-ingest:local`). 빌드 기록·`ci.yml` 이미지 잡 행렬·값 파일이 없어 메시 생성기가 대조를 건너뛴다. `.dockerignore` 예외는 CIFIX-mq가 더했다 | `services/telemetry-ingest/Dockerfile`, `.dockerignore` 31행, `deploy/workloads/`, `deploy/envs/local/` | **명령이 빌드·싣기, 기본·로컬 값 새로** |
+| 2 | 메시 원천 | 있다. `observability`, 라벨 `app.kubernetes.io/name: telemetry-ingest`·`component: service`, REST 8080, 지표 9464. 라벨은 `[가정, 수집기 배포가 생길 때 확정]` | `deploy/platform/mesh/port-allow.yaml` 294~301행 | 값이 라벨·포트와 같게, 가정 닫기 |
+| 3 | gw-fan 라우트·정책 | 있다. `gw-fan-telemetry`(api, 세 경로 POST Exact) → `observability/telemetry-ingest:8080`, 64KiB·405·쿠키/인증/앱 머리 지우기, 정책 둘, `observability` ReferenceGrant | `deploy/gateways/routes/gw-fan.yaml` 539~588행, `deploy/gateways/gw-fan.yaml` 1281~1316행, `00-common.yaml` 1269~1288행 | 그대로 쓴다 |
+| 4 | 로컬 게이트웨이 무대 | `localGatewayObjects`가 모든 라우트 백엔드를 `gateway-echo`로 바꾸고 ReferenceGrant를 모두 뺀다 | `tools/local/gateway-objects.mjs` 252~288행 | **텔레메트리 라우트만 실제 수집기로** |
+| 5 | 로컬 Prometheus | 있다(`observability`, 5초, `auto-reload-config` 10초). `pods` 일이 주석 파드를 긁고 대상 `app`을 파드 라벨에서 옮긴다 | `deploy/local/observability.yaml` 54~84·281~282행, observability §1 294행 | **라벨 충돌 해소(§4)** |
+| 6 | 데모 무대 | `demoGatewayObjects`가 라우트·정책·`observability` 객체를 뺀다. 주석은 "V-T56 ⑤가 데모·kind에 배포할 때 이 빼기를 거둔다"라 이 묶음 뒤에 거짓 | `tools/local/demo-objects.mjs` 666~692행 | 그대로 두고 주석만(D-4) |
+| 7 | CI kind·kind 시험 | `gateways` → 게이트웨이 e2e → `mesh-netpol` → Kyverno. 텔레메트리 단계·kind 시험 없음(앞 계획이 파일 이름만 잡았다) | `.github/workflows/ci-kind.yml` 81~102행 | **명령·시험·CI 단계 둘(§6.3)** |
+
+- **원인**: T1의 라우트·수집기·ReferenceGrant를 로컬 무대가 대역으로 바꾸고 빼며, 수집기를 올릴 값·명령이 없다. Prometheus `pods` 일의 대상 `app`과 수집기 지표 `app`이 충돌한다(§4).
+
+## 2. 범위
+
+### 2.1 하는 것
+
+1. **kind 명령 `telemetry-ingest`와 순수 함수 모듈 `tools/local/telemetry-objects.mjs`**: 명령은 이미지 빌드·적재, 공용 차트로 `observability` 배포, `gw-fan-telemetry` 백엔드를 실제 수집기로 되돌리기, `observability` ReferenceGrant 싣기, 롤아웃·`up` 대기(§5.2). 모듈은 라우트·ReferenceGrant 고르기, 백엔드 되돌리기, helm·docker 인자를 클러스터 없이 시험(§5.1). 선행 `gateways`·`observability`가 없으면 멈춘다.
+2. **배포 값**: `deploy/workloads/telemetry-ingest/values.yaml`(기본, 운영 복제 3 [가정])과 `deploy/envs/local/telemetry-ingest.yaml`(로컬: `PEAKET_ENV: local`, 복제 1 [가정], `Never`, 태그 `local`, 8080·9464, 프로브 켬, Secret 없음). 차트 기본 `template/dist/main.js`를 `dist/main.js`로 덮는다(§5.3).
+3. **Prometheus 라벨 충돌 해소**: 로컬 `pods` 일에서 수집기를 빼고 전용 일(`honor_labels: true`)을 더한다(§4). 운영 원천 `scrape-telemetry-ingest.yaml`(새 PodMonitor, `honorLabels: true`, `management`/`/metrics`)도 넣는다. 일반 긁기 일 적용은 INF-020(D-2).
+4. **CI kind 단계 둘**: 게이트웨이 e2e 뒤, `mesh-netpol` 앞에 `cluster.mjs telemetry-ingest`·`telemetry-ingress.e2e.mjs`(K1~K4·K6). K5·잡 한도는 그대로(D-3, §6.3).
+5. **문서·주석과 한 번 확인**: `tools/local/README.md`, `docs/runbooks/F-09-8-kind-nightly-recovery.md`, `docs/devops.md` §3.1, `docs/infra.md` §3, `docs/observability.md` §1 294행, `port-allow.yaml`의 `[가정]` 닫기, `demo-objects.mjs` 주석(D-4). 새 클러스터로 §7을 돌려 '시험 결과'에 남긴다(`pause`면 '미실행(측정 창)').
+
+### 2.2 하지 않는 것
+
+| 하지 않는 것 | 까닭·갈 곳 |
+| --- | --- |
+| CloudFront 화면 배포 넷·원본 정책·`X-Peaket-App` 실제 값, WAF IP당 제한, Sentry 실제 전달 | F-09-4/INF-020(T3/T4)·ADR-0439 결정 7. kind는 시험 클라이언트가 대역 |
+| 데모 무대(`lane4-demo`)에 수집기 | 다른 갈래 클러스터, Prometheus 없음(D-4) |
+| 수집기 코드·지표 이름·라벨 바꾸기 | T1 고정. 결함은 '시험 이의' 또는 새 고침 묶음 |
+| 운영 Prometheus Operator 실제 적용(일반 긁기 일 제외 포함) | INF-020. 원천 파일과 정적 시험까지(D-2) |
+| K5를 CI kind에서 돌리기·`PEAKET_KIND_IN_CI` 켜기 | D-3, 소유자·INF-010 몫 |
+| 허니팟 경로 확인, `sampleRate` 보정·복제 사이 중복 제거 | 경로는 설정 값이라 kind에 없다(V-T56 ①이 정적으로 봄). 나머지는 ADR-0439 한계 |
+
+## 3. kind 무대
+
+- **도구**: 저장소 스크립트는 PATH의 `kind`를 쓰지 않는다. `tools/local/tools.mjs`가 세 도구를 공식 주소에서 받아 SHA-256과 맞을 때만 `.cache/peaket-tools/`에 두고 쓸 때마다 해시를 다시 본다. 메인 폴더 `D:/ticketpass/.cache/peaket-tools/`의 도구를 작업 폴더로 복사하면 받기 없이 해시 확인만 한다. `PEAKET_TOOLS_DIR`로 메인 폴더를 바로 가리키지 않는다(kubeconfig·`gateways-e2e.json` 개인키 자리라 다른 갈래와 섞인다).
+- **클러스터 [가정]**: `PEAKET_CLUSTER=lane-obs`, `PEAKET_GATEWAY_BASE_PORT=18641`(기본 18441·lane4-demo와 안 겹치게), kubeconfig `.cache/peaket-tools/kubeconfig-lane-obs`(전용). `lane4-demo`는 재사용하지 않는다(다른 갈래 데모 무대, BAT-087).
+- **순서**: `gateways`(클러스터가 없으면 포트 매핑을 건 채 만든다. Kafka·PostgreSQL·AWS 흉내는 필요 없어 `up`을 돌리지 않는다) → `observability` → `telemetry-ingest` → 대역(K1·K2) → 수집기(K3·K4·K6) → 브라우저(K5) → `down`.
+- **잠금**: `bash D:/ticketpass-locks/lock.sh take docker lane-obs-F-01-12-kind`, 끝나면 `drop`; 남은 시험 컨테이너는 `docker rm -f -v`. `pause`가 있으면 docker 잠금이 1로 끝나므로 kind 단계를 하지 않고 '미실행(측정 창)'(2026-12-09 현재 pause 없음). 웹 운영 빌드(K5)는 Docker를 쓰지 않아 잠금 밖에서 미리 한다.
+
+## 4. Prometheus `app` 라벨 충돌(정본 빈칸)
+
+- **증상(예측)**: 로컬 `pods` 일은 대상 `app`을 파드 라벨 `app.kubernetes.io/name`에서 넣는다(observability §1 294행, `deploy/local/observability.yaml` 81~84행). 수집기 파드의 값은 `telemetry-ingest`이고, 수집기 지표는 자기 `app`(web·partner·console·scanner)을 갖는다. Prometheus 기본(`honor_labels: false`)은 겹친 긁은 쪽 라벨을 `exported_app`으로 바꾸고 대상 라벨을 남긴다. 그러면 `search_results_shown_total{app="web",route="/search"}`가 비어 V-T56 ⑤ 판정 글이 그대로는 통과하지 못한다.
+- **선택지와 정함**: 나(`exported_app` 읽기)·다(지표 라벨 이름 변경)·라(`metric_relabel_configs`)는 판정 글·계약 라벨을 바꾸거나 T1 고정 시험을 다시 열어 쓰지 않는다. **가(전용 일+`honor_labels: true`)를 채택한다(D-2)**: `job_name: telemetry-ingest`가 그 파드만 긁고 `honor_labels: true`, `pods` 일은 그 파드를 `drop`. 판정 글·계약 라벨 `app`이 그대로이고, `app` 없는 수집기 자신 지표는 대상 `app="telemetry-ingest"`를 받는다.
+- **구현**: `deploy/local/observability.yaml`의 `prometheus.yml`과 운영 원천 `scrape-telemetry-ingest.yaml`(새)을 고치고, observability §1 294행에 "수집기는 화면 앱 라벨 `app`을 지표에 실으므로 따로 긁고 `honor_labels`를 켠다(ADR-0439)" 한 문장을 더한다. 대상 `namespace`·`pod`·`component`는 수집기 지표에 같은 이름이 없어 그대로 붙고, `app`은 긁은 지표가 이긴다. **확인**: S3·S5가 설정을 정적으로, K6이 `exported_app` 0과 `up{job="telemetry-ingest"} == 1`을 본다.
+
+## 5. 공개 인터페이스와 계약
+
+### 5.1 `tools/local/telemetry-objects.mjs`(새)
+
+```js
+export const TELEMETRY = { route: 'gw-fan-telemetry', namespace: 'observability', service: 'telemetry-ingest',
+  image: 'peaket/telemetry-ingest:local', app: 'telemetry-ingest', appPort: 8080, managementPort: 9464, prometheusJob: 'telemetry-ingest' };
+export function telemetryOverlay(source);    // [HTTPRoute(실제), ReferenceGrant(observability)], 입력 불변
+export function telemetryEchoRoute(source);  // HTTPRoute 하나, 모든 backendRefs=gateway-echo (K1·K2)
+export function telemetryHelmArgs(root);     // helm upgrade --install telemetry-ingest <chart> -n observability -f 기본 -f 로컬 --wait --timeout 300s
+export function telemetryBuildArgs(root);    // docker build -f services/telemetry-ingest/Dockerfile -t peaket/telemetry-ingest:local <root>
+```
+
+- `source`는 `readGatewayObjects('deploy/gateways')`. `telemetryOverlay`는 라우트나 `observability` ReferenceGrant가 없으면 던진다. 반환은 새 배열·새 객체이고 입력 불변, 두 번 적용해도 같다. 명령·e2e가 이 모듈만 쓰고, 이름·네임스페이스·포트·이미지는 이 상수가 정한다.
+
+### 5.2 `cluster.mjs telemetry-ingest`(새 명령)
+
+- 차례: ① `docker info`·`ensureTool`·kubeconfig(클러스터가 없으면 "gateways를 먼저") ② 빌드·`preloadLocalImages` ③ `observability`·`deploy/prometheus`·`gateway/gw-fan`이 없으면 먼저 돌릴 명령을 알리며 멈춤 ④ helm upgrade --install(로컬 `PEAKET_ENV: local`·복제 1·태그 local) ⑤ `telemetryOverlay(defs)`를 `kubectl apply --server-side --force-conflicts`로 싣고 `rollout status deploy/telemetry-ingest --timeout=300s` ⑥ `up{job="telemetry-ingest"} == 1`을 120초까지 조건으로 기다림(자동 다시 읽기 10초+5초 긁기). 실패하면 파드·대상 상태를 붙인다. 쓰는 법은 파일 머리·오류·README에 적는다.
+
+### 5.3 배포 값·Prometheus 계약
+
+- 공용 차트. `name: telemetry-ingest`, `managementPort: 9464`, `service.port: 8080`, `service.command: ["node","--import","@peaket/platform/telemetry/register","dist/main.js"]`, `service.replicas: 3 [가정]`, 프로브 켬(기본), `secretEnvFrom` 없음, `outboxRelay.enabled: false`(기본). 로컬: `PEAKET_ENV: local`, 복제 1 [가정], `tag: local`, `Never`.
+- 파드 라벨은 메시 원천과 같다(`app.kubernetes.io/name: telemetry-ingest`, `component: service`); 컨테이너 8080·9464, Service 8080; 차트가 `prometheus.io/scrape: "true"`·`port: "9464"`·`path: /metrics`를 단다.
+- 운영 원천 PodMonitor: `namespaceSelector.any: true`, 고르개 `app.kubernetes.io/name In [telemetry-ingest]` 하나, `port: management`·`path: /metrics`·`interval: 5s`·`honorLabels: true`·파드 라벨→`app` relabeling. 다른 PodMonitor(`slo-fast`)는 이 파드를 고르지 않는다.
+
+### 5.4 kind 시험 접속·전달 계약
+
+- `gateway-client.mjs`의 `loadContract()`(`ports`·`hosts.api`·`originVerify`·`caPem`). 요청은 `https://127.0.0.1:<gw-fan 포트>`에 SNI·Host `api.peaket.example`, CloudFront 대역 머리 `x-peaket-app`·`x-peaket-origin-verify`. kubectl 포트 전달은 쓰지 않는다.
+- Prometheus는 `observability.e2e.mjs`처럼 API 서버 프록시(`/api/v1/namespaces/observability/services/prometheus:9090/proxy/api/v1/query`)로 읽는다. 단언은 **보내기 전·뒤 차이**이고 보낸 수와 **정확히 같아야** 한다. 5초 긁기라 60초 [가정]까지 조건을 다시 묻는다(고정 대기 금지).
+- K1·K2는 `telemetryEchoRoute(defs)`를 적용해 대역으로 돌린 뒤, 그 뒤 `telemetryOverlay(defs)`를 다시 적용해 K3·K4·K6을 돈다. 배포는 파일이 아니라 CI·게이트가 `cluster.mjs telemetry-ingest`로 먼저 한다. 그래서 다시 돌려도 라우트가 실제/대역 어느 쪽이든 시작할 수 있다.
+
+## 6. 시험 계획
+
+시험 이름은 `V-T56 ⑤ <세부> …`이고 세부는 `S1`·`K1`처럼 글자+숫자다. `V-T56 ⑤ ①`처럼 쓰면 장부(`NAME_SUBS`)가 `⑤①`로 읽어 V-T56 ①을 주장한 것으로 센다. 단언 값은 정본(V-T56 ⑤, guidelines §9 64KiB, asyncapi `RumSample`, infra §4.1 머리)에서 가져오고 코드 상수를 가져오지 않는다. 시험 담당은 `peaket-test-antipatterns`를 먼저 읽는다.
+
+### 6.1 저장소에 남는 정적 시험(클러스터 없음, tools-check)
+
+| 이름 | 파일 | 본다 |
+| --- | --- | --- |
+| `V-T56 ⑤ S1` 텔레메트리 덧씌우기는 그 라우트만 실제 수집기로 돌리고 나머지는 대역에 둔다 | `tools/local/telemetry-objects.test.mjs`(새) | ① `telemetryOverlay`의 `gw-fan-telemetry` 모든 백엔드가 `{telemetry-ingest, observability, 8080}` ② `localGatewayObjects(defs)`의 다른 HTTPRoute 백엔드는 모두 `gateway-echo` ③ ReferenceGrant는 `observability/peaket-gateways` 하나뿐이고 `from`이 원천과 같다 ④ 라우트를 겨눈 정책 둘이 남아 있다 ⑤ `telemetryEchoRoute`는 라우트 하나·모든 백엔드 대역 ⑥ 입력 불변·두 번 적용 동일 ⑦ helm·docker 인자가 차트·값 파일 둘·이미지·Dockerfile을 가리킨다 |
+| `V-T56 ⑤ S2` 수집기 배포 값은 메시 원천·공용 차트와 맞는다 | 같은 파일 | 로컬 값으로 `helm template`: ① Deployment·Service가 `observability/telemetry-ingest` ② 파드 라벨이 `port-allow.yaml`의 `podLabels`와 같다 ③ 컨테이너 8080·9464, Service 8080 ④ 파드 주석 `scrape: "true"`·`port: "9464"`·`path: /metrics` ⑤ `PEAKET_ENV=local`, 이미지 `peaket/telemetry-ingest:local`·`Never`, `service.command`가 `dist/main.js`(차트 기본 `template/dist/main.js`가 아니다) ⑥ Secret·Outbox 릴레이 없음 ⑦ 프로브 `/ready`·`/livez`(관리 포트). `mesh-policies.mjs --check`도 통과 |
+| `V-T56 ⑤ S3` 로컬 Prometheus는 수집기를 따로 긁고 화면 앱 라벨을 지킨다 | `tools/local/observability.test.mjs`에 더함 | `prometheus.yml`: ① `job_name: telemetry-ingest`+`honor_labels: true` ② `keep`이 `app.kubernetes.io/name=telemetry-ingest`만 ③ `pods` 일이 그 파드를 `drop` ④ 다른 일은 `honor_labels` 없음 ⑤ 새 일이 `namespace`·`pod`·`component`·`app`을 파드 라벨에서 옮긴다 ⑥ 기존 `rule_files`·`peaket-local-alerts`(V-T55) 그대로 |
+| `V-T56 ⑤ S4` CI kind가 수집기 단계를 게이트웨이 뒤·메시 앞에 돈다 | 같은 파일 | `ci-kind.yml` `run` 차례: `gateways` < `telemetry-ingest` < `telemetry-ingress.e2e.mjs` < `mesh-netpol`; 사이에 `observability` 네임스페이스 삭제 없음; 두 단계 `if:` 없음; `telemetry-browser.e2e.mjs` 없음; `timeout-minutes: 90`. `docs/runbooks/F-09-8-kind-nightly-recovery.md`가 두 명령을 담는다(`kind-recovery.test.mjs` INF-010 ①) |
+| `V-T56 ⑤ S5` 운영 긁기 원천도 수집기를 따로 긁고 화면 앱 라벨을 지킨다 | `deploy/platform/observability/test/scrape-telemetry-ingest.test.mjs`(새) | ① `kind: PodMonitor`, 고르개가 `app.kubernetes.io/name In [telemetry-ingest]` 하나 ② `port: management`·`path: /metrics`·`interval: 5s`·`honorLabels: true` ③ 다른 PodMonitor는 `honorLabels` 없음·telemetry 미선택 ④ `alert-check`·V-T51 ⑧ 그대로 통과 |
+
+- 판정 근거: S1은 V-T56 ⑤·①, S2는 infra §4.1·메시 원천, S3는 observability §1·§8, S4는 D-3·kind-recovery INF-010 ①, S5는 V-T51 ⑧·observability §4. 기준 트리 실패는 모두 모듈·값·일·단계가 없어서다.
+- `S1 ②`는 덧씌우기가 모든 라우트를 실제 백엔드로 돌려 게이트웨이 e2e를 깨는 결함을 잡는다. 데모 무대 `CIFIXMQ ⑧`(텔레메트리 객체 빼기)은 그대로 통과해야 한다(D-4).
+
+### 6.2 kind 시험(저장소에 남는다. K1~K4·K6은 CI kind·한 번 확인, K5는 한 번 확인만)
+
+파일 `tools/local/e2e/telemetry-ingress.e2e.mjs`(새). 접속·전달 계약은 §5.4.
+
+| 이름 | 단계 | 본다 |
+| --- | --- | --- |
+| `V-T56 ⑤ K1` 텔레메트리 입구는 바깥 머리를 지우고 앱 머리만 승격해 넘긴다 | 대역 | 네 앱(web·partner·console·scanner)마다 `POST /_t/rum`에 쿠키·인증·`x-peaket-origin-app: forged`·`x-peaket-browser-traceparent: forged`·`x-peaket-app: <앱>`·원본 확인을 보낸다. echo가 받은 머리에 `x-peaket-app`=그 앱이 있고 쿠키·인증·원본 확인·`x-peaket-origin-app`·`x-peaket-browser-traceparent`가 없다. 원본 확인이 틀리거나 앱이 없거나 열거 밖(`queue-room`·`forged`)이면 204·본문 없음이고 echo에 닿지 않는다 |
+| `V-T56 ⑤ K2` 세 경로의 메서드·크기 경계를 게이트웨이가 지킨다 | 대역 | 세 경로 GET·PUT·DELETE·PATCH는 405·`Allow: POST`, 2xx 0. 65,537바이트는 413, 65,536바이트는 413이 아니다(echo에 닿는다). `/_t/other`는 405도 echo도 아닌 404 |
+| `V-T56 ⑤ K3` 수집기가 게이트웨이를 지난 표본을 화면 앱 라벨로 센다 | 수집기 | `RumSample` 하나(app web, route `/search`, counters `search_results_shown_total{zero:"false"}`=3 [시험 값])를 보내 204·본문 없음. `sum(search_results_shown_total{app="web",route="/search",zero="false"})`가 정확히 3 늘고, 같은 `eventKey` 재전송은 늘지 않으며 `telemetry_ingest_requests_total{path="rum",result="duplicate"}`가 1 는다. partner·console·scanner 표본은 각 앱 `rum_lcp_seconds_count`가 1 는다. 헤더 web·본문 partner는 `app_rejected`만 늘고 지표는 늘지 않는다 |
+| `V-T56 ⑤ K4` CSP 보고와 오류 봉투가 게이트웨이를 지나 수집기 지표가 된다 | 수집기 | `/_t/csp`에 `application/reports+json` 배열(`csp-violation`, `script-src-elem`)과 `application/csp-report` 객체를 보내 204, `csp_violation_total{app="web",directive=…}`가 보낸 수만큼 는다. `/_t/err` Sentry 봉투는 204, `telemetry_ingest_requests_total{path="err",result="accepted"}`가 1 는다. 라벨에 문서 주소·차단 주소·사용자 식별값이 없다 |
+| `V-T56 ⑤ K5` 웹 검색 화면이 보낸 사건이 지표로 보인다 | 수집기+브라우저 | `tools/local/e2e/telemetry-browser.e2e.mjs`(새, Playwright는 `queue-cors.e2e.mjs`처럼 `createRequire`). 웹 운영 빌드를 `serverCommand(web,'prod')`로 띄우고 `/v1/search*`는 고정 응답, `/search?q=…`에서 결과를 본 뒤 화면을 떠난다. 가로챈 `/_t/rum` 본문을 CloudFront 대역이 바이트·`Content-Type` 그대로 gw-fan에 넘기고(앱 web·원본 확인) 204를 브라우저에 돌려준다. `sum(search_results_shown_total{app="web",route="/search"})`가 본문 counters 합만큼 정확히 늘고 1 이상, 넘긴 본문이 원문과 바이트로 같고 검색어 글이 없다 |
+| `V-T56 ⑤ K6` 수집기 지표는 화면 앱 라벨을 그대로 갖고 긁기 대상이 산다 | 수집기 | `up{job="telemetry-ingest"} == 1`, `{__name__=~"rum_.*"}`·`{__name__=~"search_.*"}`·`{__name__="csp_violation_total"}`에 `exported_app`이 붙은 시계열이 0, `search_results_shown_total` 라벨 이름이 `{app, route, zero}`+대상 라벨(`job`·`instance`·`namespace`·`pod`·`component`)뿐(IP·주소·사용자 식별값 없음) |
+
+- 판정 근거: K1·K2는 V-T56 ⑤·①, K3는 V-T56 ⑤·③, K4는 V-T56 ④, K5는 V-T56 ⑤·ADR-0271 20, K6은 observability §8.
+
+- **K1·K2**는 게이트웨이 몫이 T1에 있어 기준 트리에서도 통과할 수 있다(특성 확인, 빨간 시험 아님). K3~K6은 값·명령이 없어 실패해야 한다. K1 '닿지 않음'은 echo가 받은 요청을 JSON으로 돌려주므로 204·빈 본문으로 판정하고, 접근 로그는 보조로만 쓴다(`accessLog` 204·상류 없음 칸 [가정, 시험 담당이 정의에서 확인]).
+- **K5**는 웹 운영 빌드·Playwright가 무거워 D-3으로 CI에 넣지 않고 §7에서만 돈다. 파일 머리에 '로컬 전용, CI 잡 없음'과 실행 명령을 적고, 대기는 `waitForResponse`·`expect.poll` 같은 조건으로 한다(`waitForTimeout`·`networkidle` 금지).
+- **비시험 확인**: `gateway-routes.mjs --check`, `mesh-policies.mjs --check`, `node --test "tools/local/*.test.mjs"`, `node --test "deploy/platform/observability/test/*.test.mjs"`, `alert-check.mjs`, `python -X utf8 tools/doc-check/check_all.py`, `pnpm lint`.
+
+### 6.3 CI kind 배치
+
+- 게이트웨이 e2e 묶음(`gateway-admission-fault.e2e.mjs`가 끝) 다음, `mesh-netpol` **앞**. `mesh-netpol`은 원천 워크로드마다 같은 이름의 대역 Deployment·Service(`telemetry-ingest`, `observability`)와 생성 NetworkPolicy를 올린다. 실제 수집기 뒤에 돌면 Service 고르개가 대역 라벨로 덮이고, 반대면 대역이 실제 수집기를 가린다. 수집기 시험을 먼저 끝내고 메시 단계가 덮게 둔다. 메시 단계가 실제 Service를 덮는 것이 메시 시험 결과를 바꾸지 않는지 구현 담당이 CI 한 번으로 확인한다(바꾸면 '시험 이의'). Prometheus는 앞 단계 `observability.e2e.mjs`가 올린 것을 쓴다(v0 앞 단계는 `example`·`kafka`만 지운다).
+- 더하는 것은 `cluster.mjs telemetry-ingest`와 `telemetry-ingress.e2e.mjs`(K1~K4·K6) 둘뿐. K5·웹 빌드·Playwright 단계는 더하지 않고 `timeout-minutes: 90`을 바꾸지 않는다(D-3). S4가 이것도 본다. 이미지 빌드(pnpm install 포함) 몇 분이 더해지므로 구현 담당은 첫 CI 실행 잡 시간을 '시험 결과'에 적고 85분을 넘으면 감독에게 알린다. `docs/runbooks/F-09-8-kind-nightly-recovery.md`에도 두 명령을 넣어 `kind-recovery.test.mjs` INF-010 ①을 통과시킨다.
+
+## 7. 한 번 돌리는 kind 확인(이 PC)
+
+게이트(구현 뒤)에서 구현 담당이 돌리고 '시험 결과'에 명령·시험 수·실패 수·까닭 한 줄만 남긴다. 측정 창이면 하지 않는다.
+
+```bash
+bash D:/ticketpass-locks/lock.sh take docker lane-obs-F-01-12-kind     # 1이면 기다림(10분마다, 40분까지) 또는 '미실행(잠김)'
+export PEAKET_CLUSTER=lane-obs PEAKET_GATEWAY_BASE_PORT=18641
+node tools/local/cluster.mjs gateways
+node tools/local/cluster.mjs observability
+node tools/local/cluster.mjs telemetry-ingest
+node --test --test-timeout=600000 tools/local/e2e/telemetry-ingress.e2e.mjs   # K1·K2 → 실제 라우트 → K3·K4·K6
+pnpm --filter @peaket/web... build                                            # K5 전에, Docker 잠금 밖에서
+node --test --test-timeout=900000 tools/local/e2e/telemetry-browser.e2e.mjs   # K5
+node --test --test-timeout=300000 tools/local/e2e/gateways.e2e.mjs            # 덧씌우기가 다른 게이트웨이 시험을 깨지 않는지
+node tools/local/cluster.mjs down
+bash D:/ticketpass-locks/lock.sh drop docker lane-obs-F-01-12-kind
+```
+
+- `gateways.e2e.mjs`를 함께 도는 까닭: 덧씌우기가 HOT-400 '바깥 머리 지우기' 시험(텔레메트리 라우트를 이름으로 빼는 예외 포함, CIFIX-mq K-1)과 부딪치지 않는지 본다. 결과에는 Prometheus `search_results_shown_total{app="web",route="/search"}` 차이와 시험 시각만 적고, 화면 갈무리·출력 붙여 넣기는 하지 않는다. 클러스터를 다음 역할까지 남길지는 D-1에서 정한다.
+- **합치기 전 게이트**: `pnpm exec turbo run typecheck --filter=@peaket/telemetry-ingest`, `pnpm lint`, `python -X utf8 tools/doc-check/check_all.py`, `node tools/ci/trace-check.mjs --ids "V-T56 ⑤" --report <보고서>`, `node tools/ci/roles-check.mjs --base origin/develop --head feature/lane-obs-F-01-12-kind`(감독). kind up·collector deploy·Prometheus/browser→metrics는 위 명령이, Playwright는 K5가 맡는다.
+
+## 8. 감독 결정 자리
+
+**감독 결정(2026-12-08, lane-obs)**: D-1 추천대로(새 `lane-obs`, 역할마다 만들고 지움, `lane4-demo` 불변). D-2 가(로컬·운영 원천 둘 다, S3·S5). D-3 **K5는 CI kind에 넣지 않는다**(한도 유지). D-4 추천대로. D-5 추천대로. 아래는 정함과 까닭이다.
+
+- **D-1 클러스터**: `lane-obs`(시작 18641)를 만들고 끝나면 지운다. `lane4-demo`는 갈래 4 데모 무대(BAT-087)이고 대역·`observability`·Prometheus가 없어 재사용하지 않는다.
+- **D-2 `app` 충돌**: 가(전용 일+`honor_labels: true`). 판정 글·계약 라벨을 안 바꾸는 가장 작은 고침이고, 운영을 빼면 `exported_app` 문제가 남는다.
+- **D-3 K5**: CI에는 K1~K4·K6만. 웹 빌드+Playwright가 무거워 잡 한도(90분)에 가깝다. K5 파일은 저장소에 남긴다.
+- **D-4 데모**: 그대로 둔다. 데모에 Prometheus·`observability`가 없고 다른 갈래 무대다. `demo-objects.mjs` 주석만 "kind는 V-T56 ⑤가 수집기를 올린다. 데모는 Prometheus가 생길 때"로 고친다(지금 주석은 이 묶음 뒤에 거짓).
+- **D-5 K5 화면**: kind 밖(이 PC 웹 빌드+고정 응답)에서 띄워도 완료로 본다 [가정]. 핵심은 "화면이 만든 사건이 게이트웨이·수집기를 지나 지표로 보인다"이고, 화면이 만든 본문을 그대로 kind gw-fan에 넘긴다. 뒤집으면 데모 무대에 Prometheus·수집기를 올리는 큰 묶음이 필요하다(소유자).
+
+## 9. 열린 질문
+
+1. **로컬 복제 1 [가정]**: 프로세스 안 중복 제거(ADR-0439 한계)가 복제 사이에서 새므로 K3 중복 단언을 위해 1개. 운영 기본 3 [가정]은 앞 계획 §12 값.
+2. **NetworkPolicy**: 차트 `service.networkPolicy`는 기본 꺼짐, 포트별 허용은 메시 원천이 맡는다. 로컬 값에서 켜지 않는다(추천). 다른 네임스페이스 고르개를 차트가 받지 못한다(`appFromPodLabels`는 같은 네임스페이스만). 메시 없는 실행은 `mesh-netpol`이 본다.
+3. **접근 로그 칸·`/_t/other`**: K1 '상류 없음'에 쓸 칸은 infra §4.1 '접근 로그'에서 시험 담당이 고르고, 못 정하면 echo 응답 본문 유무만 본다. 세 경로 밖 `/_t/*`의 응답(404 등)은 정본이 없어 K2는 '405도 echo도 아님'만 본다.
+4. **이미지**: Dockerfile의 `pnpm deploy`·`verify-native-binding`이 깨지면 고침은 이 묶음 구현 몫. 이미지 빌드 시험(`image` 잡)에 넣을지는 묶음 밖이고 CI kind가 실제 빌드로 본다.
+
+## 감독에게
+
+- **새 방향 결정은 없다.** D-1~D-5는 2026-12-08 정했고 이 계획은 그 값을 실행 순서·시험·값으로 옮겼다. 소유자가 D-5를 뒤집어 '화면도 kind 안'이라고 보면 데모 무대에 Prometheus·수집기를 올리는 새 묶음이 필요하다(K5를 그 묶음으로 옮긴다).
+- **T4/소유자 몫(밖)**: CloudFront 화면 배포 넷·`/_t/*` 캐시·원본 확인 실제 값(F-09-4/INF-020), WAF IP당 제한, Sentry 실제 전달, 이미지 게시·다이제스트, 운영 Prometheus Operator 적용(INF-020), `PEAKET_KIND_IN_CI` 켜기(INF-010).
+- **의존·위험**: F-01-11-s5가 `ops-svc` 경보 웹훅 8081·`deploy/platform/observability` 시험을 더했지만 이 묶음은 그 파일을 고치지 않아 부딪치지 않는다. develop CI `node` 잡은 FIX-flaky-2026-12-09 전까지 빨강일 수 있어(핸드오프 2026-12-09 §1), 게이트는 전체 `pnpm test`가 아니라 손댄 패키지 typecheck·tools/local 시험·문서 점검으로 하고 합칠 때 감독이 CI 상태를 본다. `pause`가 열리면 kind 확인을 미실행으로 적고 창이 닫힌 뒤 다시 돌린다.
+
+## 11. 바뀔 파일(시험·구현 담당 몫)
+
+| 파일 | 역할 | 내용 |
+| --- | --- | --- |
+| `tools/local/telemetry-objects.mjs`(새), `tools/local/cluster.mjs` | impl | §5.1 덧씌우기·되돌리기·helm·docker 인자, `telemetry-ingest` 명령·쓰는 법 |
+| `tools/local/telemetry-objects.test.mjs`(새), `tools/local/observability.test.mjs`, `deploy/platform/observability/test/scrape-telemetry-ingest.test.mjs`(새) | test | S1·S2·S4, S3, S5 |
+| `tools/local/e2e/telemetry-ingress.e2e.mjs`(새), `tools/local/e2e/telemetry-browser.e2e.mjs`(새) | test | K1~K4·K6, K5(로컬 전용) |
+| `deploy/workloads/telemetry-ingest/values.yaml`(새), `deploy/envs/local/telemetry-ingest.yaml`(새), `deploy/local/observability.yaml`, `deploy/platform/observability/prometheus/scrape-telemetry-ingest.yaml`(새) | impl | §5.3, §4 가, D-2 |
+| `.github/workflows/ci-kind.yml`, `docs/runbooks/F-09-8-kind-nightly-recovery.md` | impl | §6.3 단계 둘, ci-kind 두 명령(kind-recovery INF-010 ①) |
+| `tools/local/demo-objects.mjs`, `deploy/platform/mesh/port-allow.yaml` | impl | 688행 주석(D-4), 295행 `[가정]` 닫기 |
+| `tools/local/README.md`, `docs/infra.md` §3, `docs/observability.md` §1, `docs/devops.md` §3.1 | impl | §2.1 5 |
+| `services/telemetry-ingest/Dockerfile` | impl(필요할 때만) | §9의 4 |
+
+- 생성 파일(`deploy/gateways/*.routes.yaml`, 메시 생성물)은 바꾸지 않는다. 바꿔야 하면 생성기(`gateway-routes.mjs --write`, `mesh-policies.mjs --write`)로만.
+- `docs/BUILD_ORDER.md`·`docs/PROGRESS.md`·장부는 고치지 않는다(감독 기록 몫). F-01-12 상태와 OPS-070 체크는 K1~K6과 한 번 확인이 통과한 뒤 감독이 바꾼다.
+
+## 실패 확인
+
+(시험 담당이 적는다. 정적 S1~S5는 기준 트리에서 모듈·값·일·단계가 없어 실패해야 한다. kind 시험은 Docker 잠금을 얻고 측정 창이 아닐 때만 돌리고, K1·K2는 통과할 수 있음을 적는다. 못 돌리면 '미실행(잠김)' 또는 '미실행(측정 창)'.)
+
+## 리뷰
+
+(시험 리뷰 담당이 적는다.)
+
+## 시험 결과
+
+(구현 담당이 적는다. 정적 시험·비시험 확인·§7 kind 확인의 명령·시험 수·실패 수·까닭 한 줄, CI kind 잡 시간.)
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | ses_da7348196ffeaVvwkOYVBynJWy | deepseek-v4.1-flash | 2026-12-09T12:20+09:00 | 2026-12-09T12:45+09:00 |
