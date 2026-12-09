@@ -980,6 +980,9 @@ R-511: K7 결제 확정에 20초 드레인과 최소 3초 상태 조회를 넣�
 - R-985(2026-12-09, 커밋 d0c5c350f): F-02-7-local T1(로컬 KMS 2인 서명·S3 Object Lock 감사·PARTIAL/FAILED 재전송)이 구현·시험·구현 리뷰를 통과했는데 PROGRESS·BUILD_ORDER·장부에 반영되지 않았다 → R-985 기록, 장부 생성기 재실행, F-02-7 일부 완료·OPS-310 미체크로 남김
 - R-986(2026-12-09, 커밋 db54bcc46): F-01-12의 V-T56 ⑤(수집기 kind 배포·화면 사건→지표)가 값·명령·405 규칙이 없어 비어 있었다 → 수집기 kind 명령·배포 값·비POST 405 규칙·Prometheus 전용 일·CI kind 단계를 넣고 K1~K4·K6 5/5·게이트웨이 회귀 44/44를 통과시켰다(K5는 시험 설계로 남김)
 - R-987(2026-12-09, 커밋 89d94fa06): R-984 뒤 생성 라우트 다섯의 계약 sha가 낡고, `mesh-netpol` 대역 Deployment가 실제 워크로드와 이름이 같아 selector를 못 바꾸며, core-svc 시험 기본 한도가 5,000ms라 CI 부하에서 셋이 넘겼다 → 라우트 다섯을 다시 만들고, 대역 Deployment 이름을 가르며 롤아웃·apply를 맞추고, core-svc testTimeout을 30,000ms로 올려 gateway-routes 43/43·mesh 3/3·core 42/42를 통과시켰다
+- R-988(2026-12-09, 커밋 3af1d411e): Playwright `page.route`가 실제 pagehide keepalive fetch를 보지 못해 K5가 `until` 120초에서 실패하고 전달 본문이 0이었다 → 시험 안 edge 대역이 `/_t/rum` 원문 바이트를 받아 `forwardRum`으로 실제 gw-fan에 넘기게 고치고, 실제 pagehide로 `K5-FIX ①`~`⑥` 통과(145,620ms 실패 → 12,451ms)
+- R-989: F-04-15-cleanup — 승인 시드 eventId·FAILED 목록·FRAUD_OFF 중복 정리, T2·T4만 남김
+- R-990: F-07-15-cursor — 서버 키셋 커서·상태 필터·[더 보기] 구현과 생성물·라우트·authz 행을 기록했다.
 
 ## 5. [충돌] 결정 결과
 
