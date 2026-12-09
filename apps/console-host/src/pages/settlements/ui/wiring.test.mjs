@@ -5,6 +5,13 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+const readOptional = (rel) => {
+  try {
+    return read(rel);
+  } catch {
+    return '';
+  }
+};
 const page = read('./ConnectedPage.tsx');
 const model = read('../model/settlement-payout.ts');
 const routePage = read('./Page.tsx');
@@ -50,26 +57,11 @@ function matching(source, openAt) {
   assert.fail(`${source[openAt]}의 짝을 찾지 못했다`);
 }
 
-/** `marker`를 품은 가장 가까운 함수(화살표·선언) 블록을 잘라 낸다 */
-function functionBlock(source, marker) {
-  const at = source.indexOf(marker);
-  assert.ok(at >= 0, `미수금 실행에 ${marker}가 없다`);
-  const starts = [...source.slice(0, at).matchAll(/(?:^|\n)[ \t]{2}(?:const|let|async function|function)\s+([A-Za-z_$][\w$]*)/g)];
-  assert.ok(starts.length > 0, `${marker}를 품은 함수를 찾지 못했다`);
-  const last = starts[starts.length - 1];
-  const start = last.index + (last[0].startsWith('\n') ? 1 : 0);
-  const name = last[1];
-  const header = source.slice(start, at);
-  const arrow = header.indexOf('=>');
-  const bodyAt = source.indexOf('{', arrow >= 0 ? start + arrow : start + header.indexOf(')'));
-  assert.ok(bodyAt >= 0, `${name}의 본문을 찾지 못했다`);
-  return { name, text: source.slice(start, matching(source, bodyAt) + 1) };
-}
-
-/** `key: newKey()`를 품은 객체 리터럴(대화상자 상태)을 잘라 낸다 */
-function enclosingObject(source, at) {
+/** 문자열·주석을 건너뛰며 여는 괄호의 짝을 한 번에 모은다 */
+function bracketPairs(source) {
   const stack = [];
-  for (let i = 0; i < at; i += 1) {
+  const pairs = new Map();
+  for (let i = 0; i < source.length; i += 1) {
     const ch = source[i];
     if (ch === '/' && source[i + 1] === '/') {
       const end = source.indexOf('\n', i);
@@ -85,12 +77,157 @@ function enclosingObject(source, at) {
       i = skipString(source, i, ch);
       continue;
     }
-    if (ch === '{') stack.push(i);
-    else if (ch === '}') stack.pop();
+    if (ch === '(' || ch === '[' || ch === '{') stack.push(i);
+    else if (ch === ')' || ch === ']' || ch === '}') {
+      const open = stack.pop();
+      if (open === undefined) continue;
+      pairs.set(open, i);
+      pairs.set(i, open);
+    }
   }
-  const open = stack.at(-1);
-  assert.ok(open !== undefined, 'key: newKey()를 품은 객체를 찾지 못했다');
-  return source.slice(open, matching(source, open) + 1);
+  return pairs;
+}
+
+/** `{` 바로 앞 머리말이 함수(화살표·선언·메서드)면 이름과 시작 위치를 준다. if/for 같은 제어 블록은 null */
+function functionHead(source, open, pairs) {
+  const ws = (k) => /\s/.test(source[k] ?? '');
+  let i = open - 1;
+  while (ws(i)) i -= 1;
+
+  if (source[i] === '>' && source[i - 1] === '=') {
+    let k = i - 2;
+    while (ws(k)) k -= 1;
+    // `=>` 앞에서 가장 가까운 매개변수 닫는 괄호를 찾는다. 반환 타입(`: Promise<void>`)이 끼어도 된다.
+    let paramEnd = -1;
+    for (let j = k; j >= 0 && j > k - 160; j -= 1) {
+      if (source[j] === ';' || source[j] === '{' || source[j] === '}') break;
+      if (source[j] === ')' && pairs.get(j) !== undefined) {
+        paramEnd = j;
+        break;
+      }
+    }
+    if (paramEnd >= 0) {
+      k = pairs.get(paramEnd) - 1;
+      while (ws(k)) k -= 1;
+    } else {
+      // 괄호 없는 매개변수 하나(`token =>`)는 식별자를 거슬러 올라간다.
+      while (k >= 0 && /[\w$]/.test(source[k])) k -= 1;
+      while (ws(k)) k -= 1;
+    }
+    if (source.slice(k - 4, k + 1) === 'async') {
+      k -= 5;
+      while (ws(k)) k -= 1;
+    }
+    const start = k + 1;
+    // `const 이름 = ...`뿐 아니라 `const 이름 = useCallback(\n ...` 같은 감싼 화살표에서도 이름을 얻는다.
+    const before = source.slice(Math.max(0, start - 240), start);
+    const assignments = [...before.matchAll(/(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^;]*?)?=\s*(?:await\s+)?[^;{}]*$/g)];
+    return { name: assignments.at(-1)?.[1] ?? null, start };
+  }
+
+  if (source[i] === ')') {
+    const paren = pairs.get(i);
+    if (paren === undefined) return null;
+    let k = paren - 1;
+    while (ws(k)) k -= 1;
+    const nameMatch = /([A-Za-z_$][\w$]*)$/.exec(source.slice(Math.max(0, k - 80), k + 1));
+    if (!nameMatch) return null;
+    const name = nameMatch[1];
+    if (['if', 'for', 'while', 'switch', 'catch', 'with', 'function'].includes(name)) return null;
+    let start = k - name.length + 1;
+    const beforeName = source.slice(Math.max(0, start - 20), start);
+    if (/function\s+$/.test(beforeName)) start -= beforeName.length - beforeName.lastIndexOf('function');
+    return { name, start };
+  }
+
+  return null;
+}
+
+/** `marker`를 품은 가장 안쪽 함수(선언·변수 화살표·인라인 화살표) 본문을 잘라 낸다 */
+function functionBlock(source, marker) {
+  const at = source.indexOf(marker);
+  assert.ok(at >= 0, `미수금 실행에 ${marker}가 없다`);
+  const pairs = bracketPairs(source);
+  for (let open = at - 1; open >= 0; open -= 1) {
+    if (source[open] !== '{' || (pairs.get(open) ?? -1) < at) continue;
+    const head = functionHead(source, open, pairs);
+    if (!head) continue;
+    return { name: head.name, text: source.slice(head.start, pairs.get(open) + 1) };
+  }
+  assert.fail(`${marker}를 품은 함수를 찾지 못했다`);
+}
+
+/** 주석·문자열 밖의 `{ ... }` 짝을 모두 모은다 */
+function objectBlocks(source) {
+  const pairs = bracketPairs(source);
+  return [...pairs].filter(([open, close]) => open < close && source[open] === '{').map(([open, close]) => source.slice(open, close + 1));
+}
+
+/** 확인 대화상자 상태 객체에서 멱등 키를 만드는 모양(리터럴·변수·줄임 속성)을 본다(RV-08) */
+function dialogKeyFactory(state, page) {
+  const literal = /(?:^|[,{]\s*)key\s*:\s*([^,}\n]+)/.exec(state);
+  if (literal) {
+    const value = literal[1].trim();
+    if (/\bnewKey\s*\(/.test(value)) return true;
+    const varName = /^([A-Za-z_$][\w$]*)$/.exec(value)?.[1];
+    return varName ? new RegExp(`(?:const|let|var)\\s+${varName}\\s*=\\s*newKey\\(`).test(page) : false;
+  }
+  return /(?:^|[,{]\s*)key\s*(?=[,}])/.test(state) && /(?:const|let|var)\s+key\s*=\s*newKey\(/.test(page);
+}
+
+/** `<Tag`에서 시작해 여는 태그 하나만 잘라 낸다(속성 중괄호·문자열 안의 `>`는 건너뛴다) */
+function jsxTag(source, start) {
+  let depth = 0;
+  for (let i = start; i < source.length; i += 1) {
+    const ch = source[i];
+    if (ch === '/' && source[i + 1] === '/') {
+      const end = source.indexOf('\n', i);
+      i = end < 0 ? source.length : end;
+      continue;
+    }
+    if (ch === '/' && source[i + 1] === '*') {
+      const end = source.indexOf('*/', i + 2);
+      i = end < 0 ? source.length : end + 1;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      i = skipString(source, i, ch);
+      continue;
+    }
+    if (ch === '{') depth += 1;
+    else if (ch === '}') depth -= 1;
+    else if (ch === '>' && depth === 0) return source.slice(start, i + 1);
+  }
+  return null;
+}
+
+/** 여는 태그의 `onDone={...}` 식만 꺼낸다(함수 이름이 description·onClose 문자열에 있어도 통과하지 않는다) */
+function onDoneExpression(tag) {
+  for (let i = 0; i < tag.length; i += 1) {
+    const ch = tag[i];
+    if (ch === "'" || ch === '"' || ch === '`') {
+      i = skipString(tag, i, ch);
+      continue;
+    }
+    if (tag.startsWith('onDone', i) && !/[\w$]/.test(tag[i - 1] ?? '')) {
+      const eq = /^\s*=\s*\{/.exec(tag.slice(i + 6));
+      if (!eq) continue;
+      const open = i + 6 + eq[0].length - 1;
+      return tag.slice(open + 1, matching(tag, open));
+    }
+  }
+  return null;
+}
+
+/** onDone 식이 실행 함수(또는 그 함수를 부르는 래퍼·별칭)를 가리키는지 본다(RV-07) */
+function onDoneReferences(tag, exec, page) {
+  const expr = onDoneExpression(tag);
+  if (expr === null) return false;
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  if (exec.name && new RegExp(`\\b${exec.name}\\b`).test(expr)) return true;
+  if (squash(expr).includes(squash(exec.text))) return true;
+  const alias = /^([A-Za-z_$][\w$]*)$/.exec(expr.trim())?.[1];
+  return Boolean(alias && exec.name && new RegExp(`(?:const|let|var)\\s+${alias}\\s*=\\s*[^;\n]*\\b${exec.name}\\b`).test(page));
 }
 
 /** `name(` 호출 하나의 인자까지 잘라 낸다 */
@@ -181,12 +318,11 @@ test('J-T32 ⑥ 연결 화면은 확인 → 공용 재인증(act APPROVAL) → �
   }
 
   // 미수금 동작의 재인증은 공용 부품에 act="APPROVAL"과 그 동작 설명을 넘긴다(계획 §0.3·§3.3).
-  // 실행 함수를 onDone으로 넘긴 대화상자여야 지급 승인 대화상자를 고쳐 통과할 수 없다.
-  const reauthStarts = [...page.matchAll(/<ReauthDialog\b/g)].map((m) => m.index);
-  assert.ok(reauthStarts.length >= 1, 'ReauthDialog를 쓰지 않는다');
-  const reauthBlocks = reauthStarts.map((start, i) => page.slice(start, Math.min(start + 1_200, reauthStarts[i + 1] ?? page.length)));
-  const reauth = reauthBlocks.find((block) => new RegExp(`\\b${exec.name}\\b`).test(block));
-  assert.ok(reauth, `미수금 실행 함수 ${exec.name}를 ReauthDialog의 onDone에 넘기지 않는다`);
+  // onDone이 실행 함수(또는 래퍼·별칭)를 실제로 가리켜야 지급 승인 대화상자를 고쳐 통과할 수 없다(RV-07).
+  const reauthTags = [...page.matchAll(/<ReauthDialog\b/g)].map((m) => jsxTag(page, m.index));
+  assert.ok(reauthTags.length >= 1, 'ReauthDialog를 쓰지 않는다');
+  const reauth = reauthTags.find((tag) => onDoneReferences(tag, exec, page));
+  assert.ok(reauth, `미수금 실행 함수 ${exec.name ?? '인라인 화살표'}를 ReauthDialog의 onDone에 넘기지 않는다`);
   assert.match(reauth, /act="APPROVAL"/, '미수금 재인증에 act="APPROVAL"을 넘기지 않는다');
   assert.match(reauth, /description=/, '미수금 재인증에 동작을 설명하는 description을 넘기지 않는다');
 
@@ -205,12 +341,11 @@ test('J-T32 ⑥ 연결 화면은 확인 → 공용 재인증(act APPROVAL) → �
   assert.match(exec.text, /receivableKeyAfter\(/, '미수금 실패에서 멱등 키를 다시 정하지 않는다');
 
   // 확인 대화상자를 열 때 멱등 키를 한 번 만든다(계획 §3.3 상태 { row, kind, form, key, error, busy }).
-  const keyAt = page.indexOf('key: newKey()');
-  assert.ok(keyAt >= 0, '대화상자를 열 때 key: newKey()로 멱등 키를 만들지 않는다');
-  const dialogState = enclosingObject(page, keyAt);
-  for (const field of ['row', 'kind', 'form', 'key']) {
-    assert.match(dialogState, new RegExp(`\\b${field}\\b`), `대화상자 상태에 ${field}가 없다`);
-  }
+  // `key: newKey()` 리터럴·`const key = newKey()` 변수·줄임 속성을 모두 받는다(RV-08).
+  const dialogState = objectBlocks(page).find(
+    (block) => ['row', 'kind', 'form', 'key'].every((field) => new RegExp(`\\b${field}\\b`).test(block)) && dialogKeyFactory(block, page),
+  );
+  assert.ok(dialogState, '대화상자 상태에 row·kind·form·key가 있으면서 newKey()로 멱등 키를 만들지 않는다');
 
   // 실행 중에는 두 번 부르지 않는다. 이 가드도 미수금 실행 함수 안에 있어야 한다.
   assert.match(exec.text, /if \([^\n]*busy[^\n]*\) return;/, '미수금 실행 함수에 busy 가드가 없다');
@@ -221,17 +356,25 @@ test('J-T32 ⑦ 409를 받으면 목록을 다시 읽고 422·403·503은 확인
   assert.match(exec.text, /receivableProblem\(/, '미수금 실행 함수가 receivableProblem으로 오류를 나누지 않는다');
 
   // reload·close·focus를 읽는 분기와 그 분기가 하는 일을 함께 본다(지급 승인 블록의 await load()로는 통과하지 않는다).
-  const reload = ifBlock(exec.text, /\.reload\b/);
+  // 속성 접근(problem.reload)과 구조 분해(if (reload))를 모두 받는다(RV-08).
+  const reload = ifBlock(exec.text, /\breload\b/);
   assert.ok(reload, '409의 reload 분기가 없다');
   assert.match(reload, /await load\(\)/, '409에서 목록을 다시 읽지 않는다');
 
-  const close = ifBlock(exec.text, /\.close\b/);
+  const close = ifBlock(exec.text, /\bclose\b/);
   assert.ok(close, 'close 분기가 없다');
   assert.match(close, /set[A-Za-z0-9_]*\(null\)/, 'close일 때 확인 대화상자를 닫지 않는다');
 
-  const focus = ifBlock(exec.text, /\.focus\b/);
-  assert.ok(focus, '422의 focus 분기가 없다');
-  assert.match(focus, /(\.focus\(\)|autoFocus|set[A-Za-z0-9_]*[Ff]ocus\(|focus=)/, '422에서 칸에 초점을 주지 않는다');
+  // 초점은 if 분기 안의 focus 호출뿐 아니라 조건부 autoFocus도 인정한다(RV-08). 어느 쪽도 없으면 실패한다.
+  const focus = ifBlock(exec.text, /\bfocus\b/);
+  const focusAction = /(?:\.focus\(\)|autoFocus|set[A-Za-z0-9_]*[Ff]ocus\(|focus=)/;
+  const autoFocusSources = `${page}\n${readOptional('./ReceivableActionDialog.tsx')}`;
+  const conditionalAutoFocus =
+    /autoFocus=\{[^}]*\bfocus\b[^}]*\}/.test(autoFocusSources) || /autoFocus=\{[^}]*\berror\b[^}]*\bfield\b[^}]*\}/.test(autoFocusSources);
+  assert.ok(
+    (focus && focusAction.test(focus)) || (conditionalAutoFocus && /\bfocus\b/.test(exec.text)),
+    '422에서 칸에 초점을 주지 않는다(focus 분기·조건부 autoFocus가 없다)',
+  );
 });
 
 test('J-T32 ⑧ 연결 화면은 휴대폰 배치에서 미수금 표에 동작을 넘기지 않는다', () => {

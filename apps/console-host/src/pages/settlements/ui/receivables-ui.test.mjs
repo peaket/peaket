@@ -66,12 +66,12 @@ async function renderTable(props) {
   );
 }
 
-async function renderDialog(kind) {
+async function renderDialog(kind, over = {}) {
   const { ReceivableActionDialog } = await import('./ReceivableActionDialog.tsx');
   return renderToString(
     createElement(ReceivableActionDialog, {
       action: { kind, label: ACTION_LABELS[['GUARANTEE', 'BILLING', 'COLLECTION', 'WRITE_OFF'].indexOf(kind)], disabled: false, reason: null, dueAt: null },
-      row: row(),
+      row: row(over),
       error: null,
       busy: false,
       onClose: noop,
@@ -118,6 +118,24 @@ test('J-T32 ⑤ 미수금 표는 원인·파트너·발생일·남은 금액·�
   // 9번째 줄의 고유 글자가 보인다.
   assert.ok(text.includes('promoter-09'));
   assert.ok(text.includes(won(108_000)));
+
+  // 모르는 값·빈 값도 원인 칸을 비우지 않고 '그 밖의 원인'으로 보인다(계획 §3.2 receivableCauseLabel, RV-06).
+  const unknown = await renderTable({
+    rows: [
+      row({ cause: 'SOMETHING_NEW' }),
+      row({ receivableId: 'rec-2', promoterId: 'promoter-02', cause: '' }),
+      row({ receivableId: 'rec-3', promoterId: 'promoter-03', cause: undefined }),
+    ],
+  });
+  const unknownCells = bodyCells(unknown);
+  assert.equal(unknownCells.length, 3, '모르는 값·빈 값 원인 줄을 모두 그리지 않았다');
+  for (const [i, line] of unknownCells.entries()) {
+    assert.equal(line[0], '그 밖의 원인', `${i + 1}번째 모르는/빈 원인 줄이 '그 밖의 원인'이 아니다`);
+    assert.notEqual(line[0].trim(), '', `${i + 1}번째 모르는/빈 원인 줄의 원인 칸이 비어 있다`);
+  }
+  const unknownText = textOf(unknown);
+  assert.equal(unknownText.includes('SOMETHING_NEW'), false, '모르는 원인이 원시 enum으로 보인다');
+  assert.equal(unknownText.includes('undefined'), false, "원인 칸에 'undefined'가 보인다");
 });
 
 test('J-T32 ⑤ 미수금 표는 OPEN에 보증으로 충당·청구를, BILLED에 회수 기록·손실 처리를 차례대로 그리고 유예 전·권한 밖 단추는 비활성과 이유를 보인다', async () => {
@@ -180,6 +198,14 @@ test('J-T32 ⑥ 확인 대화상자는 파트너·원인·남은 금액·사유�
       assert.ok(text.includes('손실 처리는 되돌리지 않습니다'), '손실 대화상자에 되돌리지 않는다는 글이 없다');
       assert.match(html, /danger/, '손실 대화상자가 danger 꼴이 아니다');
     }
+  }
+
+  // 모르는 원인도 표와 같은 fallback 라벨을 쓴다(계획 §3.2, RV-06).
+  for (const cause of ['SOMETHING_NEW', '']) {
+    const html = await renderDialog('BILLING', { cause });
+    const text = textOf(html);
+    assert.ok(text.includes('그 밖의 원인'), `모르는/빈 원인(${JSON.stringify(cause)}) 대화상자에 '그 밖의 원인'이 없다`);
+    assert.equal(text.includes('SOMETHING_NEW'), false, '모르는 원인 대화상자에 원시 enum이 보인다');
   }
 });
 
