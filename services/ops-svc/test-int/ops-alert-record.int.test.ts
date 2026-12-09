@@ -232,9 +232,10 @@ describe('OPS-140-S5-D1 경보 기록 표(PostgreSQL)', () => {
        select gen_random_uuid(), 'f5d1f0000000000' || to_hex(g), 'FIRING', 'SEV2', 'flow', '걸림 ' || g, now() - interval '3 hours', now() from generate_series(1, 3) g returning alert_id`,
     );
     // 풀린 600건: 홀수 g는 기록 행, 짝수 g는 ops_alert 행. g초 전에 풀림(g가 클수록 오래됨), 모두 60분 안
+    // 지문은 g마다 다르다: 'e' + 15자리 0 채움. 옛 lpad(to_hex(g), 16, 'e')는 g=1과 g=225('e1')를 같은 'eeeeeeeeeeeeeee1'로 만들었다
     const recResolved = await admin.query<{ alert_id: string; g: number }>(
       `insert into ops_alert_record (id, alert_id, status, severity, kind, title, starts_at, ends_at, received_at)
-       select gen_random_uuid(), lpad(to_hex(g), 16, 'e'), 'RESOLVED', 'SEV3', 'flow', '풀림 ' || g, now() - interval '2 hours', now() - make_interval(secs => g), now()
+       select gen_random_uuid(), 'e' || lpad(to_hex(g), 15, '0'), 'RESOLVED', 'SEV3', 'flow', '풀림 ' || g, now() - interval '2 hours', now() - make_interval(secs => g), now()
        from generate_series(1, 600) g where g % 2 = 1 returning alert_id, (regexp_replace(title, '^풀림 ', ''))::int as g`,
     );
     const opsResolved = await admin.query<{ id: string; g: number }>(
