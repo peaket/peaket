@@ -345,6 +345,20 @@ export function identitySeedRowsFor(accounts: readonly string[], tag: string): {
 
 - 판정: 지적 반영 뒤 통과(IR-01은 이번 기능에서 고침, IR-02~IR-06은 갈래 정리 목록)
 
+#### 다시 보기(IR-01)
+
+- **받은 것**: IR-01 고침 `ca53da99f`, `git diff d613bdac..ca53da99f`(시드 `tools/local/fraud-approval-seed.mjs`와 이 계획의 `## 시험 결과` 한 줄). 고정 시험·소스는 고치지 않았다.
+
+- **코드 경계**: `main`이 `PEAKET_IDENTITY_DATABASE_URL`을 `seedGuard`의 `identityDatabaseUrl`로 넘기고(`:444-450`), `seedGuard`가 `--identity-database-url` 인자(`identityFromArg`)와 넘어온 환경 값(`identityFromInput`)을 따로 루프백으로 본다(`:127-135`). `PEAKET_DATABASE_URL` 기존 검사도 그대로다. 셋 중 하나라도 원격이면 `--check`·`--apply` 모두 저장소를 만들기 전에 exit 2다. CLI 인자와 환경 값을 따로 보므로 쓰지 않는 쪽이 원격이어도 멈추는데, 요청한 '둘 중 하나라도 원격이면 exit 2'와 같다.
+
+- **직접 실행(2026-12-09, 이 자리)**: `PEAKET_ENV=local`에서 ① `PEAKET_IDENTITY_DATABASE_URL=…10.0.0.5… --check` → exit 2, `identity DB(PEAKET_IDENTITY_DATABASE_URL)의 호스트가 루프백이 아니다` ② 같은 값 `127.0.0.1`에서 `--check` → exit 0, `{"ok":true,"mode":"--check",…}` ③ `--identity-database-url=…10.0.0.5…`(환경은 루프백) `--check` → exit 2 ④ `PEAKET_DATABASE_URL=…10.0.0.5…` `--check` → exit 2(기존 검사 유지) ⑤ 환경 identity 원격 + ops 루프백 `--apply` → exit 2. 저장소를 만들기 전에 멈추는 것을 확인했다.
+
+- **검사**: 시드 `node --test tools/local/fraud-approval-seed.test.mjs` → 7/7, 모델·배선 26/26, `turbo run typecheck --filter=@peaket/ops-svc --filter=@peaket/console-host` → 17/17, `pnpm lint` → 0, `python -X utf8 tools/doc-check/check_all.py` → 오류 0·경고 22. 고정 시험은 그대로다.
+
+- **남은 것**: IR-02~IR-06은 갈래 정리 목록 그대로다(이번 고침은 IR-01만 닫는다).
+
+- 판정: 통과(IR-02~IR-06은 갈래 정리 목록)
+
 ## 시험 결과
 
 - **환경**: 2026-12-09, 작업 폴더 `D:/ticketpass/.claude/worktrees/lane-obs-f0415-stage`(가지 `feature/lane-obs-F-04-15-stage`, 바탕 `3b7658b9c`). Windows·Node v24, Docker 29.8.1. Docker 잠금 `lane-obs-F-04-15-stage`를 잡고 돌린 뒤 놓았고, 컨테이너는 시작 때와 끝날 때 지웠다(`docker ps -a --filter name=gate-f034` 빈 목록).
