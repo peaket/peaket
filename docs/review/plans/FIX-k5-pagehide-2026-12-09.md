@@ -223,7 +223,41 @@ bash D:/ticketpass-locks/lock.sh drop docker fix-k5-pagehide
 
 ### 시험 리뷰
 
-시험 리뷰 담당이 채운다. 판정 기준: (i) `/_t/rum`에 `page.route`가 없고 실제 pagehide를 그대로 쓴다, (ii) edge가 원문 바이트를 받아 CloudFront 머리로 gw-fan에 넘긴다, (iii) `K5-FIX ①`~`⑥`이 계획과 같고 기존 단언이 약해지지 않았다, (iv) 검색어 미전송 단언이 수신 바이트에 그대로 있다, (v) 제품·CI·생성 파일 diff가 0, (vi) `skip`·`only`·`retry`·고정 대기·`as any`가 없다, (vii) 두 서버와 브라우저를 모두 닫는다.
+**판정: 시험 고정**(고정 대상 커밋 `d70436ad0`, 지적 0). 시험 diff `fa5b5903d..d70436ad0`, 이 계획 전체, 정본 `docs/verification.md` V-T56 ⑤, `docs/features/search.md` §11, `docs/observability.md` §11, ADR-0271 결정 20, 제품 쪽 `packages/telemetry/src/lite.ts`의 `sendBatch`·`apps/web/src/widgets/app-shell/model/search-quality.ts`의 판 2 표본과 flush를 대조했다.
+
+| 확인(계획 §5·리뷰 기준 (i)~(vii)) | 결과 | 근거 |
+| --- | --- | --- |
+| `/_t/rum`에 `page.route`가 없고 실제 pagehide를 그대로 쓴다 | 예 | 시험 파일의 `page.route`는 `**/v1/search*` 하나뿐(251행, 검색 결과를 그리게 하는 준비). `page.evaluate`의 인위 pagehide·fetch 대체·브라우저 인자 변경은 없다. 270행 `page.goto('/search?q=…')` → 276행 `page.goto('/')` 전체 이동만 쓴다 |
+| edge가 원문 바이트를 받아 기존 `forwardRum`으로 gw-fan에 넘긴다 | 예 | `startEdge`가 135행에서 `POST /_t/rum`만 갈라 `for await`로 `Buffer`를 모아 `record`(url·body·contentType·contentLength)를 남기고, 144행에서 바뀌지 않은 `forwardRum`(81~112행)을 부른다. 다른 요청은 153~179행에서 메서드·머리·본문·응답을 웹 운영 서버로 넘긴다 |
+| `K5-FIX ①`이 계획과 같다 | 예 | 270~272행: `page.goto` 응답 200, `검색 결과 1개` 제목 보임. 실패 문구에 edge 오류를 함께 낸다 |
+| `K5-FIX ②`가 계획과 같다 | 예 | 279~285행: edge 기록에서 검색 품질 묶음을 기다려 `url === '/_t/rum'`, 본문 바이트 > 0, `content-length`가 있으면 받은 바이트 수와 같다. 전달 실패(`record.error`)는 시간 초과가 아니라 그 까닭으로 실패한다 |
+| `K5-FIX ③`이 계획과 같다 | 예 | 302~313행: JSON으로 풀려 `schemaVersion === 2`, `app === 'web'`, `route === '/search'`, `counters`가 배열이고 `search_results_shown_total`이 있으며 합 ≥ 1 |
+| `K5-FIX ④`가 계획과 같다 | 예 | 287~291행: `forwardRum`이 실제 gw-fan에 넘겨 `204`·빈 본문, `content-type`이 `application/json`으로 시작 |
+| `K5-FIX ⑤`가 계획과 같다 | 예 | 275행에서 이동 전 `before`를 읽고, 315~318행에서 `until`(조건 재확인) 뒤 증가분 == 본문 counters 합을 단언한다. 정본 V-T56 ⑤의 '1 이상'보다 강한 '정확히'다 |
+| `K5-FIX ⑥`과 기존 단언이 약해지지 않았다 | 예 | 297~300행이 edge가 받은 원문 `Buffer`에 `SEARCH_TERM`·`?q=`가 없는지 보고 URL이 정확히 `/_t/rum`인지 본다. 294~295행 `searchFlushes.length === 1`, ④의 204·빈 본문·content-type, ③의 app·route·counters 합도 남았다 |
+| 제품·CI·생성 파일 diff가 0 | 예 | `git diff --name-only fa5b5903d..d70436ad0` → 이 계획 파일과 `tools/local/e2e/telemetry-browser.e2e.mjs` 둘뿐. `packages/`·`apps/`·`services/`·`deploy/`·`.github/`·잠금 파일 변경 없음 |
+| `skip`·`only`·`retry`·고정 대기·`as any`가 없다 | 예 | grep 결과 `page.route('**/v1/search*')` 말고 금지어 0. 기다림은 `until`(500ms 재확인)과 `waitFor`(30초 한도)뿐이고 `waitForTimeout`·`networkidle`이 없다 |
+| 두 서버와 브라우저를 닫는다 | 예 | 321~329행 `page.close` → `browser.close` → `edge.close`(남은 연결 destroy 뒤 close) → 웹 서버 `taskkill /t /f` → 고정 API `close`. 정상·단언 실패 경로 모두 `finally`다 |
+
+- **기존 `postData` 바이트 단언**: 계획 §5는 이 단언을 "빼지 않는다"고 적었지만, 수신 지점을 edge로 옮기면 Playwright의 `postData`가 존재하지 않는다. 시험은 대신 받은 바이트 자체를 기록하고 `content-length` == 받은 바이트(283~285행)를 본다. 원문을 문자열로 풀었다 다시 인코딩하는 단계 자체가 없어져 같은 결함(재인코딩)이 생길 자리가 없으므로 약화가 아니다. 계획 문장과 다르지만 설계 (a)의 필연이다.
+- **'실제 pagehide'의 범위**: 시험은 인위 디스패치 없이 전체 이동만 한다. 브라우저가 pagehide와 visibilitychange(hidden) 가운데 어느 리스너로 flush하든 `search-quality-client.ts` 15~18행이 같은 `flush()`를 부르고, 계획 §2도 둘을 같은 unload 경로로 본다. 실패의 핵심은 "Playwright route가 문서 밖 keepalive를 보지 못한다"였고, 이 시험은 네트워크 수신자에서 받으므로 그 지점을 건너뛰지 않는다.
+- **URL 정확 단언의 성격**: edge 135행이 정확히 `POST /_t/rum`만 기록하므로 `flush.url === '/_t/rum'`은 구성상 참이다. 다만 쿼리가 붙은 요청은 기록되지 않고 웹 서버로 가 404가 되어 `until`이 시간 초과로 실패하므로 거짓 통과 경로는 없다.
+- **한 번만 보냄**: `search-quality.ts` 60행이 보내기 전에 `counts.clear()`를 하므로 pagehide 뒤 두 번째 flush는 빈 묶음이다. `searchFlushes.length === 1`은 안정적이고, 홈으로 이동한 뒤의 pagehide도 검색 품질 묶음을 다시 보내지 않는다.
+- **정리 미세**: `startEdge`가 `try` 앞(239행)이라 edge 시작 자체가 실패하면 웹·API 서버 정리가 `finally`에 닿지 않는다. `listen(0)` 실패는 사실상 없고 이 묶음 판정을 바꾸지 않아 고치지 않는다(다음에 이 파일을 만질 때 `try` 안으로 옮기면 좋다).
+
+**돌린 명령**(이 리뷰, 작업 폴더 `D:/ticketpass/.claude/worktrees/fix-k5-pagehide`)
+
+| 명령 | 결과 |
+| --- | --- |
+| `node --check tools/local/e2e/telemetry-browser.e2e.mjs` | 0 |
+| `corepack pnpm exec eslint tools/local/e2e/telemetry-browser.e2e.mjs` | 0 (`pnpm.ps1` 실행 정책 때문에 `corepack pnpm`으로 돌렸다) |
+| `node --test tools/local/observability.test.mjs` | 13개 중 13 통과·0 실패(2.5초). S4가 CI kind에 K5가 없음을 계속 단언 |
+| `python -X utf8 tools/doc-check/check_all.py` | 오류 0, 경고 26(계획의 기준값과 같다) |
+| `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`(리뷰 커밋 전) | 실패 2건: `[차례]`·`[구성]` review 커밋 없음. `시험만 커밋 2개(plan 1·test 1·impl 0)`으로 읽어 impl은 요구하지 않았다(정상) |
+| `git diff --name-only fa5b5903d..d70436ad0`·`git log --oneline origin/develop..HEAD` | 계획·시험 두 파일, plan·test 두 커밋. 계획 커밋 꼬리말 `Batch-Kind: test-only`, `Batch-Grade`·`Batch-Order` 없음 |
+
+- **K5 실행**: 무대(kind `gateways → observability → telemetry-ingest`)가 이미 내려가 있어(현재 kubectl 문맥이 클러스터 없이 `localhost:8080`을 가리킨다) 이 리뷰에서 K5를 다시 돌리지 않았다. 위 표의 런타임 값은 시험 담당의 `## 시험 결과`(고치기 전 145,620ms 실패 → 고친 뒤 12,451ms 통과, edge 186바이트·gw-fan 204·Prometheus 0→1)를 인용한 것이고, 내가 새로 돌려 확인한 값이 아니다. 정적 동반은 내가 직접 돌려 위 표대로 확인했다.
+- 계획 §11-2(T2 브라우저 확인 증거로 쓸지)와 §11-3·4는 감독 몫이며, 이 판정은 K5 시험 자체만 본다.
 
 ## 담당 표
 
@@ -231,6 +265,7 @@ bash D:/ticketpass-locks/lock.sh drop docker fix-k5-pagehide
 | --- | --- | --- | --- | --- |
 | plan | ses_da5058ec1ffe6qzb1X216glU6Q | deepseek-v4.1-flash | 2026-12-09T22:20+09:00 | 2026-12-09T22:40+09:00 |
 | test | ses_da4f65fe8ffeN9uei2R9oLilBu | deepseek-v4.1-flash | 2026-12-09T22:40+09:00 | 2026-12-09T23:03+09:00 |
+| review | ses_da4df6f1affediZgc4rRxJOgNW | deepseek-v4.1-flash | 2026-12-09T23:10+09:00 | 2026-12-09T23:24+09:00 |
 
 - 시험만 묶음이라 구현 담당은 없다. `test`·`review` 담당은 시작할 때 자기 줄을 더한다. 기록(`record`)은 표에 넣지 않는다(규칙).
 
