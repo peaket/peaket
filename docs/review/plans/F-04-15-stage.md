@@ -309,9 +309,41 @@ export function identitySeedRowsFor(accounts: readonly string[], tag: string): {
 
 ### 구현 리뷰
 
-리뷰 담당이 채운다.
+- **받은 것**: 이 계획 파일 전체, `git diff 89412ca27..d6201b0c8`(12파일: 시드·무대 덧붙임·Playwright 설정·승인 컨트롤러·S-3·S-5·README·이 계획), 고정 시험 넷(바뀌지 않음), 정본 `docs/features/forensic-replay.md`·`control-tower.md` §3·§4, `docs/design/d5-screen-blueprint.md` §7.7, `docs/api/openapi.yaml`(ApprovalRequest·ApprovalDecisionBody·승인 경로 6584), `docs/security/asvs/forensic-replay.md`(8.1.2·8.2.1·8.2.2), ADR-0422·0448·0418. 구현 담당의 설명은 받지 않고 바뀐 파일과 실행으로 확인했다.
 
-- 판정: (구현 리뷰 담당이 적는다)
+- **① 판정 기준 vs 구현**: 고정 시험 25개(시드 7·통합 12·화면 6)와 모델 2개가 모두 통과했고, 시드의 identity `account`·`identity_verification` 행(M12), 무대의 `RESTRICT` 조립, 승인 400/422 경계, FAILED `canApprove`·마지막 쓰기 실패의 별도 `FAILED`, S-5 조치별 글·'모두 빼려면 반려해 주세요'가 계획·정본과 같다. `DecisionBody`는 `max(1_000)`을 남겨 1,001자가 400이고, 빈 칸·공백은 도메인 `approvalDecisionCheck`가 422로 가른다. 고정 시험 넷은 이 커밋에서 바뀌지 않았다.
+
+- **② A 불변식**: 이 묶음의 A 불변식은 ㉠ 한 사건에 열린 `FRAUD_ACTION` 하나, ㉡ 요청자·가명정보 취급자 제외 2인 승인, ㉢ 사람별 첫 열람 1행, ㉣ 마지막 쓰기의 사건 기록·감사 같은 트랜잭션, ㉤ 시드 멱등이다. ㉡은 C-T64·65, ㉢은 C-T73 ①·②·LCH ③, ㉣은 `fraud-action-review`와 ⑩의 트리거 되돌림, ㉤은 ⓕ·⑨ 재시드가 본다. `services/invariant-checker`의 Q/S/P 불변식은 이 시드가 표·주문·결제 행을 만들지 않아 영향이 없고, 새 항목도 필요 없다.
+
+- **③ 동시 실행·되돌림·장애 경로**: 승인 선점은 `PENDING_APPROVAL`·`FAILED`에서 `EXECUTING`으로 한 SQL 문(`from`)이라 두 사람이 겹쳐도 하나만 통과한다(⑦). 마지막 쓰기가 예외면 트랜잭션이 통째로 되돌아가고 승인 행만 `FAILED`(`STORE_FAILED`)로 남기며 원래 오류를 5xx `about:blank`로 올린다(⑩). FAILED 재승인은 다시 `EXECUTING`을 선점해 실행하고, 취소 주소가 닫힌 경로는 `ACTION_FAILED`·`ACTION_APPROVED`를 남긴다(⑫·⑱). 409·422·403·만료 409는 상태를 바꾸지 않고, identity 무응답은 403으로 닫는다(①·C-T73 ③·C-T64·C-T65·C-T68 ④·⑪). Outbox/알림은 성공 커밋 뒤에만 부르고, 실패한 마지막 쓰기에서는 부르지 않는다.
+
+- **④ 멱등**: 시드는 같은 태그를 두 번 넣으면 승인 업무를 건너뛴다(ⓕ, ⑨ `created 0/skipped 1`). 승인 실행은 `approvalId`와 상태 선점으로 두 번 실행되지 않고, 재인증 토큰은 `jti` 한 번·`APPROVAL`·같은 사람만 받는다(⑦). 화면은 `idempotency-key`를 매번 새로 만들지만, 같은 승인을 다시 눌러도 상태 기계가 409/재실행으로 갈라 이중 실행은 없다. 무대의 `POST /stage/fraud/seed`는 같은 태그에 `skipped`를 돌려준다.
+
+- **⑤ 시험이 덮지 않는 곳**: 요약 열람의 `admin_data_access`·`invAccess APPROVAL_SUMMARY` 기록은 이 묶음이 바꾸지 않았고(계획 열린 질문 2), 시드·무대 로그에는 DB 주소·비밀·실제 PII가 없다(화면 시험 `assertNoSecrets`). 쿼리는 상세 한 번에 `approval_request`·`ACTION_REQUESTED`·`approval_vote`·`fraud_cluster`·`fraud_snapshot`을 읽는 고정 횟수이고 N+1·Lua가 없다. JS 예산은 재지 않았다(IR-03). `console-commands` 회귀는 구현 기록(5/5)을 읽었고 이 자리에서 다시 돌리지 않았다. d5 §7.7 두 글 행은 아직 develop에 없어 S-5 [가정] 글을 쓴다(감독 별도 doc 커밋).
+
+- **⑥ 자주 놓친 결함**: 서비스 코드의 시험용 분기·`page.route`·고정 대기·`waitForTimeout`·`skip/only`가 없다(시험은 고정, 화면 시험은 `expect.poll`만). 오류 응답은 ⑩이 SQL·스택을 싣지 않는 것을 본다. S-3의 `catch(() => undefined)`는 승인 행만 FAILED로 남기는 별도 쓰기의 실패를 숨기는 자리이고, 원래 오류는 다시 던진다(그마저 실패하면 EXECUTING이 남는 한계는 계획의 [가정]대로다). 이 자리에서 Docker 잠금 `lane-obs-F-04-15-stage`를 잡고 통합·무대를 돌린 뒤 컨테이너를 지웠다.
+
+| 번호 | 심각도 | 파일:줄 | 내용 | 고칠 쪽 |
+| --- | --- | --- | --- | --- |
+| IR-01 | 보안(중간) | `tools/local/fraud-approval-seed.mjs:439-443`·`:456` | `seedGuard`는 `--identity-database-url`과 함수 인자만 루프백으로 보고, `main`이 `--identity-database-url`이 없을 때 쓰는 `PEAKET_IDENTITY_DATABASE_URL` 환경 값은 검사 전에 빠져 있다. 이 값이 원격 identity DB면 `--apply`가 `account`·`identity_verification` 행을 원격에 쓴다(계획 §3.1 막는 장치 ②·M10). | impl: `main`에서 `process.env.PEAKET_IDENTITY_DATABASE_URL`도 `seedGuard`의 `identityDatabaseUrl`로 넘긴다(또는 환경 값 길을 없앤다). 고정 시험에 CLI 환경 값 경로가 없어 `IR-01 시험 없음`으로 고친다 |
+| IR-02 | 낮음 | `tools/local/fraud-approval-seed.mjs:201-213` | 시드의 `ACTION_REQUESTED.detail`에 `eventId`가 없어, `DrizzleFraudApprovalStore.get`이 `eventId`를 `''`로 읽는다. 지금 시험은 CANCEL을 FAILED로만 보고 RESTRICT는 `eventId`를 쓰지 않아 통과하지만, 실제 표 취소 경로를 붙이면 빈 회차 ID로 실패한다. 같은 줄은 제품 `FraudActions.request`에도 있다. | impl(정리): 시드와 제품 detail에 `eventId`를 넣고, 다음 정리에서 CANCEL 실제 경로를 본다 |
+| IR-03 | 낮음 | `docs/review/plans/F-04-15-stage.md` '## 시험 결과' JS 예산 줄 | 계획 §7 4의 관제 첫 JS 예산을 재지 않았다. 화면 변경은 게으른 `scr-046` 청크(첫 JS 밖)이고 예산 기준선 파일은 바뀌지 않았지만, 게이트를 건너뛴 기록이 남았다. | 감독/impl: `budgets`의 `js`를 재거나, 첫 JS 밖이라는 근거로 게이트 면제를 기록한다 |
+| IR-04 | 낮음 | `docs/review/plans/F-04-15-stage.md` '## 시험 결과' 환경·전체 시험 줄 | 기록은 바탕 `3b7658b9c`·전체 ops 6실패라고 적었지만, 지금 가지는 `e7a952e9d` 바탕이고 8081 시험 넷은 20/20 통과다. 전체 ops는 3파일 훅 시간 초과(환경)만 남는다. | 감독(기록): 기록 커밋에서 바탕·수를 지금 값으로 고친다 |
+| IR-05 | 낮음 | `apps/console-host/src/pages/cs-approvals/ui/FraudApprovalPage.tsx:64` | 목록이 `PENDING_APPROVAL`만 읽어 FAILED 업무가 목록에서 사라진다. 상세를 직접 열면 S-3 재승인은 되지만, 운영자가 목록에서 다시 찾을 길이 없다. | impl(정리): 목록 상태에 `FAILED`를 더하거나 FAILED 안내 링크를 둔다 |
+| IR-06 | 낮음 | `tools/web-checks/console-commands/stage.mjs:70`·`stage-fraud.mjs:217` | 꺼진 무대의 `FRAUD_OFF` 모양을 두 파일에 각각 적었고 `stage-fraud.mjs`의 export는 쓰이지 않는다. 한 곳이 바뀌면 `/stage/status` 모양이 어긋난다. | impl(정리): `stage-fraud.mjs`에서 내보낸 것을 `stage.mjs`가 쓰거나, export를 지우고 한 곳에 둔다 |
+
+- **IR-01 시험 없음**: 고정 시험 ⓑ는 `seedGuard` 함수에 `identityDatabaseUrl`을 직접 넘기는 경로만 본다. CLI 환경 값 배선은 고정 시험에 없고, 코드 한 줄(가드 호출에 env 값을 넘김)이라 시험을 새로 만들지 않고 함수 단위 ⓑ와 `--check`·코드 검토로 확인한다.
+
+**확인했으나 문제 없음**
+
+- **고정 시험·금지 파일**: `git diff 89412ca27..d6201b0c8`에 시험 파일이 없고, 0063 마이그레이션·d5 §7.7도 바뀌지 않았다. 시험 25개와 모델 2개의 이름·ID·층은 계획과 같다.
+- **S-3·S-5**: 마지막 쓰기 실패의 별도 FAILED 쓰기·5xx·`canApprove`·화면 모델이 ⑩·⑱과 모델 시험에 맞고, 결과 안내 글은 조치별로 갈리며 '모두 빼려면 반려해 주세요'가 d5 글과 같다.
+- **시드·무대**: 시드의 ID·시각·요약 값·identity 행·재적용 건너뛰기가 ⓐ~ⓖ·⑨와 같고, 무대의 플래그 조합·계정·queue/purchase gRPC·`status.fraud`·`POST /stage/fraud/seed`가 계획 §3.3과 같다. Playwright 6/6이 실제 무대에서 통과했다.
+- **보안·개인정보**: 시드·무대 로그에 DB 주소·비밀·실제 PII가 없고, 화면 시험은 이유 글·재인증 토큰이 `localStorage`·`sessionStorage`에 없는 것을 본다. ASVS 8.1.2·8.2.1·8.2.2의 승인자 분리·요약 열람·필드 제한은 통합 C-T64·C-T65·C-T73이 본다.
+- **정적·장부**: typecheck 17, lint 0, doc-check 오류 0·경고 22, ledger 12항목 빈칸 0, release-scope 통과. `roles-check`는 이 커밋 전 `[구성] Review-Of: impl 리뷰 없음` 하나만 났고, 이 커밋 뒤 통과를 확인했다.
+- **환경**: 전체 ops 시험 2104개 중 2091 통과·12 건너뜀·1 실패(3파일 훅 10초 초과). `event-report-domain`은 따로 돌리면 7/7 통과했고, `audit-bundle-http`·`cs-inbox-screen-link`는 같은 실행에서 통과해 이 묶음의 변경과 무관한 환경 실패로 본다.
+
+- 판정: 지적 반영 뒤 통과(IR-01은 이번 기능에서 고침, IR-02~IR-06은 갈래 정리 목록)
 
 ## 시험 결과
 
@@ -348,3 +380,4 @@ export function identitySeedRowsFor(accounts: readonly string[], tag: string): {
 | review | ses_da7b9566affefyXZ1DpQlppin4 | deepseek-v4.1-flash | 2026-12-09T09:55+09:00 | 2026-12-09T10:15+09:00 |
 | test | ses_da7a4bf61ffe8LWRDMWeZ5uAKc | deepseek-v4.1-flash | 2026-12-09T10:10+09:00 | 2026-12-09T10:19+09:00 |
 | impl | ses_da7960ef8ffeZ3XKqwg8lxjiaK | deepseek-v4.1-flash | 2026-12-09T10:35+09:00 | 2026-12-09T12:19+09:00 |
+| review | ses_da72bb02cffeFuS6Fxrc7oYP5p | deepseek-v4.1-flash | 2026-12-09T12:20+09:00 | 2026-12-09T13:05+09:00 |
