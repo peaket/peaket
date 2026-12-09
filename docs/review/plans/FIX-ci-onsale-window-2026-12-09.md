@@ -140,16 +140,17 @@ node --test tools/ci/dockerfile-workspace-deps.test.mjs
 
 ## 8. 실패 확인
 
-시험 담당이 기준 트리(계획 커밋)에서 아래를 돌려 실제 명령·시험 수·실패 수·까닭 한 줄을 채운다. 출력은 붙이지 않는다.
+시험 담당이 기준 트리(계획 커밋 `628e18ca2` + 이 시험 커밋)에서 아래를 돌린 결과다. 출력은 붙이지 않는다.
 
-| 명령 | 기준 트리 기대 |
+| 명령 | 결과 |
 | --- | --- |
-| `node --test tools/ci/check-workspace-protocol.test.mjs` | 14개 중 1개 실패(13 통과). `FIXCIOW ①` ㉰가 `undefined`로 실패하고 ㉮㉯는 통과 |
-| `pnpm exec turbo run typecheck --filter=@peaket/ops-svc --dry=json` | 작업 목록에 `@peaket/onsale-window#build`가 없다 |
-| `pnpm exec turbo run typecheck --filter=@peaket/ops-svc`(선택) | `packages/onsale-window/dist`가 없는 사본에서 위 TS2307. 로컬에 `dist`가 있으면 이 줄은 생략하고 CI 로그와 dry-run으로 대신한다 |
+| `node --test tools/ci/check-workspace-protocol.test.mjs` | 14개 중 1개 실패(13 통과). `FIXCIOW ①`만 실패: ㉰ `devDependencies["@peaket/onsale-window"]`가 `undefined`(기대 `'workspace:*'`), ㉮㉯는 통과 |
+| `node --check tools/ci/check-workspace-protocol.test.mjs` | 통과(exit 0) |
+| `eslint tools/ci/check-workspace-protocol.test.mjs` | 통과(exit 0). 이 worktree에는 `node_modules`가 없어 `D:/ticketpass`의 ESLint 10.13.0과 뿌리 `eslint.config.mjs`로 돌렸다 |
+| `python -X utf8 tools/doc-check/check_all.py` | 통과(오류 0, 경고 19 — 모두 이번 변경 밖의 기존 경고) |
 
+- `pnpm exec turbo run typecheck --filter=@peaket/ops-svc --dry=json`과 typecheck는 시험 담당이 돌리지 않았다. 이 worktree에 `node_modules`가 없고 `pnpm install`은 의존 선언·잠금 파일을 만드는 구현 담당 몫이라 시험 커밋에 섞지 않았다. typecheck 실패의 오라클은 CI 실행 48218537297의 로그이고, dry-run은 구현 담당이 7절 게이트에서 채운다.
 - 계획 담당이 2026-12-09 이 worktree에서 `node --test tools/ci/check-workspace-protocol.test.mjs`를 돌려 **13개 모두 통과**를 확인했다. 위 14개는 시험 담당이 `FIXCIOW ①`을 더한 뒤의 수다.
-- 이 worktree에는 아직 `node_modules`가 없어 계획 담당은 `turbo --dry=json`·typecheck를 돌리지 못했다. typecheck 실패의 오라클은 CI 실행 48218537297의 로그다. 시험 담당이 `pnpm install --frozen-lockfile` 뒤 dry-run과 기준 실패를 채운다.
 
 ## 9. 리뷰
 
@@ -175,6 +176,7 @@ node --test tools/ci/dockerfile-workspace-deps.test.mjs
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_da709751bffeLZnEVNtHcd9BPt | deepseek-v4.1-flash | 2026-12-09T13:08+09:00 | 2026-12-09T13:22+09:00 |
+| test | ses_da6fb4292ffecYHJM6FqLyeU73 | deepseek-v4.1-flash | 2026-12-09T13:12+09:00 | 2026-12-09T13:23+09:00 |
 
 - 뒤 역할(test·review·impl)은 시작할 때 자기 줄을 더한다. 기록(`record`)은 표에 넣지 않는다. 시험·리뷰·구현은 다른 세션이어야 하고 리뷰 담당은 시험을 쓰지 않는다.
 
