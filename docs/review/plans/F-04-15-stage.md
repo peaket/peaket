@@ -369,7 +369,8 @@ export function identitySeedRowsFor(accounts: readonly string[], tag: string): {
   - 시험마다 새 브라우저 맥락이 가상 인증기를 새로 붙이므로 `/stage/fraud/seed`가 무대 관리 계정의 `admin_passkey.sign_count`를 0으로 맞춘다(무대 전용, 인증 절차는 그대로).
   - RV-02: `DecisionBody.reason`의 `min(1)`을 빼 도메인 `approvalDecisionCheck`로 넘겼고 `max(1_000)`은 남겼다. S-3: 마지막 쓰기 실패를 승인 행만 바꾸는 별도 쓰기로 `FAILED`(까닭 `STORE_FAILED`)로 남기고 5xx problem으로 올리며, 상세 `canApprove`·화면 모델이 FAILED를 승인 가능으로 본다. S-5: 조치별 결과 안내 글과 '모두 빼려면 반려해 주세요'를 모델·화면에 넣었다.
 - **시험 파일**: 고정 시험 넷(`tools/local/fraud-approval-seed.test.mjs`, `services/ops-svc/test-int/fraud-approval-roundtrip.int.test.ts`, `apps/console-host/src/pages/cs-approvals/model/fraud-summary.test.mjs`, `tools/web-checks/console-commands/fraud-approval-actual.spec.mjs`)을 고치지 않았다. Playwright 설정·scripts는 계획 §3.4대로 구현이 만들었다.
-- **roles-check**: `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` → A 묶음의 `[구성] Review-Of: impl 리뷰 커밋이 없다` 한 건만 나온다(구현 리뷰 전 기대). 다른 실패는 없다.
+- **roles-check**: 첫 구현 커밋 뒤 `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` → A 묶음의 `[구성] Review-Of: impl 리뷰 커밋이 없다` 한 건만 나왔다(구현 리뷰 전 기대). 구현 리뷰 `d613bdac` 뒤 `[구성]`은 닫혔고, IR-01 고침 커밋 뒤에는 `[차례] … 마지막 코드 고침 커밋 뒤에 Review-Of: impl review 커밋이 없다(고친 뒤 다시 보기)` 한 건만 남는다(다음 구현 리뷰에서 닫힌다). 다른 실패는 없다.
+- **IR-01(구현 리뷰, 보안)**: `seedGuard`가 `--identity-database-url` 인자와 함수 인자에 더해 `main`이 넘긴 `PEAKET_IDENTITY_DATABASE_URL` 환경 값도 따로 루프백인지 본다(시드가 실제 쓰는 DB 환경 값은 `PEAKET_DATABASE_URL`·`PEAKET_IDENTITY_DATABASE_URL` 둘이고 둘 다 검사한다). 원격이면 저장소를 만들기 전에 exit 2로 멈춘다. 고정 시험에 CLI 환경 값 경로가 없어 시험은 새로 만들지 않았고(IR-01 시험 없음), 시드 7/7·모델/배선 26/26·ops typecheck·lint·doc-check로 확인했다.
 
 ## 담당 표
 

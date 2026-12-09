@@ -75,6 +75,7 @@ const guardFail = (message) => ({ ok: false, code: 2, message });
 
 /**
  * 시드 CLI의 막는 장치(계획 §3.1). 저장소를 만들기 전에 모두 판정한다.
+ * identityDatabaseUrl에는 함수 인자(단위 시험)나 main이 넘긴 PEAKET_IDENTITY_DATABASE_URL 환경 값이 들어온다.
  * @param {{ env: string | undefined, databaseUrl?: string, identityDatabaseUrl?: string, argv: readonly string[] }} i
  * @returns {{ ok: true, mode: '--check' | '--apply', tag: string, variants: readonly ('restrict' | 'cancel' | 'own')[] } | { ok: false, code: 2, message: string }}
  */
@@ -124,9 +125,13 @@ export function seedGuard(i) {
   const event = values.get('--event');
   if (event !== undefined && !isUuid(event)) return guardFail('--event는 UUID다');
   const databaseUrl = i.databaseUrl;
-  const identityDatabaseUrl = values.get('--identity-database-url') ?? i.identityDatabaseUrl;
+  // IR-01: main은 PEAKET_IDENTITY_DATABASE_URL 환경 값을 identityDatabaseUrl로 넘긴다. CLI 인자와 환경 값을
+  // 따로 보아, 둘 중 하나라도 원격이면 그 값을 실제로 쓰지 않더라도 멈춘다(계획 §3.1 막는 장치 ②·M10).
+  const identityFromArg = values.get('--identity-database-url');
+  const identityFromInput = i.identityDatabaseUrl;
   if (databaseUrl !== undefined && databaseUrl !== '' && !loopbackUrl(databaseUrl)) return guardFail('PEAKET_DATABASE_URL의 호스트가 루프백이 아니다');
-  if (identityDatabaseUrl !== undefined && identityDatabaseUrl !== '' && !loopbackUrl(identityDatabaseUrl)) return guardFail('identity DB의 호스트가 루프백이 아니다');
+  if (identityFromArg !== undefined && identityFromArg !== '' && !loopbackUrl(identityFromArg)) return guardFail('--identity-database-url의 호스트가 루프백이 아니다');
+  if (identityFromInput !== undefined && identityFromInput !== '' && !loopbackUrl(identityFromInput)) return guardFail('identity DB(PEAKET_IDENTITY_DATABASE_URL)의 호스트가 루프백이 아니다');
   if (mode === '--apply' && (databaseUrl === undefined || databaseUrl === '')) return guardFail('--apply에는 PEAKET_DATABASE_URL이 필요합니다');
   return { ok: true, mode, tag, variants: Object.freeze([...variants]) };
 }
@@ -439,6 +444,8 @@ async function main() {
   const guard = seedGuard({
     env: process.env.PEAKET_ENV,
     databaseUrl: process.env.PEAKET_DATABASE_URL,
+    // IR-01: 실제 main이 쓰는 identity DB 환경 값도 같은 루프백 검사를 거치게 한다
+    identityDatabaseUrl: process.env.PEAKET_IDENTITY_DATABASE_URL,
     argv,
   });
   if (!guard.ok) {
