@@ -207,3 +207,38 @@ test('C-T71 ⑤ 승인 단추 글은 남은 표와 뺀 표를 함께 말한다',
   // 받은 사람이 가진 표는 결제자 표와 같은 표라 두 번 세지 않는다
   assert.equal(fraudApproveButtonText(s, ['계정 1', '계정 2']), '표 0장 취소와 환급을 승인합니다(3장 뺌)');
 });
+
+test('LCH-310-S S-3 FAILED 승인은 화면 모델에서 다시 실행할 수 있다', () => {
+  const s = summary();
+  const failed = { summary: s, status: 'FAILED', canApprove: true, requesterId: 'requester', meId: 'approver', role: 'commander', designations: [], summaryViewedAt: '2026-11-26T00:00:00.000Z' };
+  // S-3: 표 취소 마지막 쓰기가 실패해 FAILED로 남아도 상세 canApprove를 참으로 준다. 화면도 막지 않는다
+  assert.equal(approveBlockReason(failed), undefined);
+  assert.equal(approvalStartIssue({ block: undefined, reason: '원인을 고친 뒤 다시 실행합니다', summary: s, excludedLabels: [] }), undefined);
+  assert.equal(approvalStatusLabel('FAILED'), '실행 실패');
+  // 다른 상태는 지금처럼 막는다(FAILED만 예외다)
+  assert.equal(approveBlockReason({ ...failed, status: 'EXECUTING' }), '지금 승인할 수 있는 요청이 아닙니다');
+  assert.equal(approveBlockReason({ ...failed, status: 'DONE' }), '지금 승인할 수 있는 요청이 아닙니다');
+});
+
+test('LCH-310-S S-5 결과 안내 글은 조치별로 다르고 모두 뺌 이유는 반려 안내다', async () => {
+  const s = summary();
+  // d5 §7.7: 범위를 모두 빼면 승인할 수 없다. 글은 '모두 빼려면 반려해 주세요'다(d5:3508)
+  assert.equal(exclusionIssues(s, ['계정 1', '계정 2']), '모두 빼려면 반려해 주세요');
+  assert.equal(approvalStartIssue({ block: undefined, reason: '내가 본 이유', summary: s, excludedLabels: ['계정 1', '계정 2'] }), '모두 빼려면 반려해 주세요');
+  // 표 취소 글은 표 취소에만, 이용 제한 걸기·풀기는 조치에 맞는 글을 보인다(d5 §7.7 [가정])
+  const m = await import('./fraud-summary.ts');
+  assert.equal(typeof m.fraudResultGuidance, 'function');
+  assert.equal(
+    m.fraudResultGuidance('CANCEL_TICKETS'),
+    '승인하면 운영자 취소로 환급하고(공제 없음) 좌석은 정가 재판매로 돌립니다. 실행된 취소는 되돌릴 수 없습니다',
+  );
+  assert.equal(
+    m.fraudResultGuidance('RESTRICT'),
+    '승인하면 탈퇴 대조값을 남기고 대기열·구매 두 곳에 예매 제한을 겁니다. 세 곳 반영이 끝나야 완료입니다',
+  );
+  assert.equal(
+    m.fraudResultGuidance('LIFT_RESTRICTION'),
+    '승인하면 대기열·구매 두 곳의 예매 제한을 풀고 탈퇴 대조값을 지웁니다. 세 곳 반영이 끝나야 완료입니다',
+  );
+  assert.notEqual(m.fraudResultGuidance('RESTRICT'), m.fraudResultGuidance('CANCEL_TICKETS'));
+});

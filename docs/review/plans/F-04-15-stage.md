@@ -217,7 +217,18 @@ export function identitySeedRowsFor(accounts: readonly string[], tag: string): {
 
 ## 실패 확인
 
-(시험 담당이 채운다. 돌린 명령·시험 수·실패 수·까닭 한 줄만.)
+- **환경**: 2026-12-09, 작업 폴더 `D:/ticketpass/.claude/worktrees/lane-obs-f0415-stage`(가지 `feature/lane-obs-F-04-15-stage`, 기준 `3b7658b9c`). Docker 29.8.1 사용 가능. Docker 잠금 `lane-obs-F-04-15-stage`를 잡고 돌린 뒤 놓았다. 컨테이너는 남기지 않았다.
+- **시드 단위**: `node --test tools/local/fraud-approval-seed.test.mjs` → 7개 중 7개 실패(`tools/local/fraud-approval-seed.mjs` 없음, TS2307/모듈 없음). 커밋하지 않는 임시 시드를 두고 같은 명령을 돌리면 7/7 통과해 시험이 만족 가능함을 확인했다(임시 시드는 커밋 전에 지웠다).
+- **모델**: `pnpm --filter @peaket/console-host exec node --test src/pages/cs-approvals/model/fraud-summary.test.mjs` → 10개 중 8개 통과, 2개 실패. `LCH-310-S S-3`은 `approveBlockReason(FAILED)`가 `'지금 승인할 수 있는 요청이 아닙니다'`를 돌려줌(FAILED 허용 전), `LCH-310-S S-5`는 모두 뺌 이유가 `'대상을 모두 빼면 승인할 수 없습니다'`(d5 `'모두 빼려면 반려해 주세요'` 전)이고 `fraudResultGuidance`가 없다.
+- **통합**: `pnpm --filter @peaket/ops-svc test:integration test-int/fraud-approval-roundtrip.int.test.ts` → 12개 중 10개 통과, 2개 실패.
+  - `C-T73 ③`: `''`·`'   '`·1,001자가 `400 invalid-body`다. 계획 기대는 `422 approval-reason-required`다. 받는 층 `DecisionBody`(reason min 1·max 1,000)를 도메인 검사로 넘기도록 고쳐야 한다. 계획 §5 '손댈 파일'에 `services/ops-svc/src/modules/approvals/inbound/approvals.controller.ts`가 없어 구현 담당이 함께 판단해야 한다.
+  - `LCH-310-S ⑩`: 마지막 쓰기가 막히면 `approval_request.status`가 `EXECUTING`에 남는다(S-3 전). 기대는 `FAILED`·`canApprove=true`·기록 그대로다.
+  - M12: identity `account`·`identity_verification` 행을 넣지 않는 임시 시드로 ⑨만 돌리면 승인이 `200 FAILED`(NO_VERIFICATION)로 끝나 DONE이 아니다. 시험이 M12를 잡는다(임시 시드는 지웠다).
+  - 기준 트리의 `services/ops-svc/migrations/0063_ops_alert_record.sql`(F-01-11-s5)이 PostgreSQL 18에서 `TG_OP`/INSERT의 `OLD`를 `WHEN`에 써 마이그레이션이 실패한다. 기존 `fraud-action.int.test.ts`도 같은 이유로 실패한다. 이 묶음의 시험을 보려고 그 파일만 임시로 INSERT 트리거·UPDATE 트리거 둘로 나눠 돌렸고, 커밋 전에 `git checkout`으로 되돌렸다(커밋에 넣지 않았다). F-01-11-s5 몫의 고침이 필요하다.
+- **화면**: 무대를 실제로 띄웠다(콘솔·bundle·identity·ops 빌드, 임시 설정 `playwright.console-fraud.tmp.config.mjs`, Docker 잠금). 6개 중 0개 통과, `beforeAll`에서 `status.fraud`가 `undefined`라 5개는 실행하지 않았다(계획 기대 실패). 무대 컨테이너는 지웠고 임시 설정도 커밋 전에 지웠다. 재인증 대화상자·가상 인증기 경로는 구현이 `PEAKET_CONSOLE_STAGE_FRAUD=1`·`status.fraud`를 붙인 뒤 다시 돌린다.
+- **정적 검사**: `node --check`(시드 시험·화면 시험) 통과. `pnpm --filter @peaket/ops-svc typecheck`는 시드 모듈이 아직 없어 `TS2307` 하나만 남는다(구현이 시드를 넣으면 사라진다). 전체 `pnpm lint`는 아직 돌리지 않았다(구현 뒤 게이트에서).
+- **미실행**: 같은 Docker를 쓰는 통합 회귀(`fraud-action.int.test.ts`·`fraud-action-review.int.test.ts`)와 `console-commands` 화면 회귀는 기존 0063 고침 전이라 돌리지 못했다(계획 §7 3·4는 구현 담당 몫).
+
 
 ## 리뷰
 
@@ -240,3 +251,4 @@ export function identitySeedRowsFor(accounts: readonly string[], tag: string): {
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_da8049034ffeGRS8jgjwnBqKo0 | deepseek-v4.1-flash | 2026-12-09T08:20+09:00 | 2026-12-09T08:55+09:00 |
+| test | ses_da7ea3ed9ffep08ssmi2pEGb2r | deepseek-v4.1-flash | 2026-12-09T09:05+09:00 | 2026-12-09T09:50+09:00 |
