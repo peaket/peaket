@@ -244,6 +244,16 @@
 
 - 판정: 지적 반영 뒤 통과(IR-01은 F-04-15-stage 기록의 시점 표기 한 곳, 제품·시험·게이트 지적 0)
 
+#### 다시 보기(IR-01)
+
+- **받은 것**: IR-01 고침 `6a4eaae45`, `git diff c4e2a5f31..6a4eaae45`(문서 둘: `docs/review/plans/F-04-15-stage.md`·이 계획). 시험·제품 코드는 바뀌지 않았고(`--name-status`가 문서 둘뿐), 시험 파일·openapi·생성물·게이트웨이 라우트 diff는 0이다. 이 계획의 IR-01 줄과 원래 판정 줄은 그대로 남아 있다.
+- **고친 곳**: `F-04-15-stage.md:364`가 실행 당시 바탕 `3b7658b9c`(R-978 기록 커밋, 0063 고침 `947b8a2c6` 전)와 현재 가지 바탕 `40a6bdbfc`(R-982 기록 뒤, R-979 `e7a952e9d`의 0063·8081 고침 포함)를 나눠 적는다. `:373`은 임시 0063 고침을 실행 당시 바탕 기준으로 한정하고, R-979(`e7a952e9d`, 0063 고침 `947b8a2c6` 포함) 뒤인 현재 바탕 `40a6bdbfc`에는 그 고침이 필요 없다고 밝힌다. 통합 12/12·무대 6/6·원래 수치는 그대로다.
+- **대조**: `git merge-base --is-ancestor`로 `947b8a2c6`이 `3b7658b9c`의 조상이 아님, `e7a952e9d`와 `40a6bdbfc`의 조상임, `40a6bdbfc`가 `e7a952e9d`를 포함함을 확인했다. `F-04-15-stage.md:373`의 0063 고침 서술과 `git log`의 `947b8a2c6`(0063 트리거 분리)이 맞는다.
+- **검사**: `python -X utf8 tools/doc-check/check_all.py` → 오류 0·경고 26(기존 것만), `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` → 통과(A 묶음, 고침 커밋 `6a4eaae45` 기준 plan 1·test 1·impl 2·review 2). 문서만 바꾼 이 구현 커밋은 코드 고침으로 세지 않아 마지막 코드 고침 `a225591df` 뒤 구현 리뷰 `c4e2a5f31`이 차례를 채운다.
+- **남은 것**: 없다. IR-01은 닫혔다.
+
+- 판정: 통과
+
 ## 시험 결과
 
 2026-12-09T23:48+09:00~2026-12-10T00:33+09:00, 구현 담당 `ses_da4b4fdb2ffeaiUaRSHKPGPnPi`(deepseek-v4.1-flash). 고정 시험은 고치지 않았다(`git diff --stat`에 시험 파일 없음). 바탕 `origin/develop` `40a6bdbfc`, 계획 `db035eb2f`, 고정 시험 `2dc8f182e`, 시험 리뷰 `aa6f55bbd`.
