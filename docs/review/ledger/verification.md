@@ -5,8 +5,8 @@
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | A | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| B | 118 | 5 | 12 | 1 | 2 | 1 | 0 | 0 | 30 | 169 |
-| 합계 | 121 | 5 | 12 | 1 | 2 | 1 | 0 | 0 | 30 | 172 |
+| B | 119 | 4 | 12 | 1 | 2 | 1 | 0 | 0 | 30 | 169 |
+| 합계 | 122 | 4 | 12 | 1 | 2 | 1 | 0 | 0 | 30 | 172 |
 
 ## docs/verification.md
 
@@ -70,7 +70,7 @@
 | V-T56 | ② | 화면 텔레메트리 입구·수집기(F-01-12, OPS-070… | ② 204·본문 없음, `app`·`route`·`device_class` 라벨이 계약과 같고, 히스토그램·카운터가 표본만큼 증가한다. `sampleRate`는… | 자동 시험 | B | 시험: services/telemetry-ingest/test/rum-ingest.test.ts |
 | V-T56 | ③ | 화면 텔레메트리 입구·수집기(F-01-12, OPS-070… | ③ 415·413·405, 헤더/본문 앱 불일치는 `app_rejected`, 상한 밖 경로는 `_other`, 같은 `eventKey`는… | 자동 시험 | B | 시험: services/telemetry-ingest/test/ingest-reject.test.ts |
 | V-T56 | ④ | 화면 텔레메트리 입구·수집기(F-01-12, OPS-070… | ④ CSP 지시어는 아는 값만 라벨로 쓰고 나머지는 `other`, 오류 봉투는 204와 `path="err"`로 센다. 주소·사용자 식별값은 라벨·로그에 없다 | 자동 시험 | B | 시험: services/telemetry-ingest/test/csp-error-ingest.test.ts |
-| V-T56 | ⑤ | 화면 텔레메트리 입구·수집기(F-01-12, OPS-070… | ⑤로컬 kind에서 `search_results_shown_total{app="web",route="/search"}`가 1 이상이고, 파트너·관제·스캐너 앱… | ID만 | B | 시험: deploy/gateways/test/telemetry-ingress.test.mjs, services/telemetry-ingest/test/csp-error-ingest.test.ts 외 3곳 |
+| V-T56 | ⑤ | 화면 텔레메트리 입구·수집기(F-01-12, OPS-070… | ⑤로컬 kind에서 `search_results_shown_total{app="web",route="/search"}`가 1 이상이고, 파트너·관제·스캐너 앱… | 자동 시험 | B | 시험: deploy/platform/observability/test/scrape-telemetry-ingest.test.mjs, tools/local/e2e/telemetry-browser.e2e.mjs 외 3곳 |
 | V-T25 | ① | K6 사람 오탐의 사람 단위 확인(ADR-0112, 원천은 추천 적용… | ①은 판정하고 manifest `k6_plan`·`k6_eval`에 원천, 자료 이름·판·해시, 출처 표시 문구, 조정용·판정용을 나눈 씨앗값… | 자동 시험 | B | 시험: tools/perf-ledger/human-data.test.mjs |
 | V-T25 | ② | K6 사람 오탐의 사람 단위 확인(ADR-0112, 원천은 추천 적용… | ②은 판정하지 않고 실행을 거부한다(측정 폴더 없음, 종료 코드 1). | 자동 시험 | B | 시험: tools/perf-ledger/human-data.test.mjs |
 | V-T25 | ③ | K6 사람 오탐의 사람 단위 확인(ADR-0112, 원천은 추천 적용… | ③은 판정하지 않고 실행을 거부한다(측정 폴더 없음, 종료 코드 1). | 자동 시험 | B | 시험: tools/perf-ledger/human-data.test.mjs |

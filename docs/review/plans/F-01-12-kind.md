@@ -311,3 +311,11 @@ bash D:/ticketpass-locks/lock.sh drop docker lane-obs-F-01-12-kind
 | test | ses_da716e6ffffeWmW3Gi14FVtm8W | deepseek-v4.1-flash | 2026-12-09T12:52+09:00 | 2026-12-09T13:10+09:00 |
 | review | ses_da7010b79ffeu75Q2znaqukZH7 | deepseek-v4.1-flash | 2026-12-09T13:16+09:00 | 2026-12-09T13:30+09:00 |
 | impl | ses_da6daa2c8ffec58EBH1nSH9AWe | deepseek-v4.1-flash | 2026-12-09T14:05+09:00 | 2026-12-09T16:45+09:00 |
+
+## 기록
+
+- 기록 담당(2026-12-09, `ses_da637a0ccffeciu8CXgAFy2VtQ`, deepseek-v4.1-flash). `docs/PROGRESS.md` R-986, `docs/BUILD_ORDER.md` F-01-12 행(상태 `일부 완료` 그대로)과 OPS-070 단계 줄(체크하지 않음), `docs/lanes/lane6-cleanup.md` 남은 다섯 줄, 완성 장부(`docs/review/ledger/README.md`·`verification.md`)를 맞췄다. 제품 코드·시험 코드는 고치지 않았다.
+- 장부는 `node tools/ci/ledger.mjs`로 다시 만들었다: 항목 4,400·빈칸 344·ID만 960·미검증 15. `V-T56 ⑤`가 `ID만`에서 `자동 시험`이 되면서 B 자동 시험 118→119·ID만 5→4가 됐다(빈칸·미검증 수는 그대로). `--batch F-01-12`는 5개 모두 자동 시험, `--check`는 통과다.
+- `docs/release/v1-scope.md`·`v1-scope.json` F-01-12는 상태가 바뀌지 않아 고치지 않았다(`일부 완료`·frozen-local). `node tools/ci/release-scope.mjs --check` 통과(기능 118·release 39·frozen-local 79).
+- 게이트(작업 폴더, 2026-12-09): `python -X utf8 tools/doc-check/check_all.py` 오류 0·경고 19, `node tools/ci/ledger.mjs --batch F-01-12`·`--check` 통과, `node tools/ci/release-scope.mjs --check` 통과, `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` 통과(코드 커밋 5·기록 1), `git diff --check` 0. `node tools/ci/records.mjs --check`는 R-978~R-980·R-986의 `docs/review/consistency-review.md`·`docs/00-summary.md` §4 표 행을 요구하는데, 표는 감독 기록 몫이라 이 커밋에서 고치지 않았다.
+- 남은 것(이 기록으로 닫지 않는다): K5 시험 고침(Playwright `page.route`가 `pagehide` keepalive fetch를 가로채지 못함)+시험 재리뷰, T2 브라우저 확인, CI kind 원격 1회(잡 시간 측정), `mesh-netpol`이 실제 수집기 Service를 같은 이름 대역으로 덮는지 CI 확인, T4/소유자(CloudFront 화면 배포 넷·WAF·Sentry 전달·`PEAKET_KIND_IN_CI`·운영 Prometheus Operator·이미지 게시). 그래서 F-01-12는 `일부 완료`이고 OPS-070 줄은 체크하지 않았다.

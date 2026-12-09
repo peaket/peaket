@@ -149,3 +149,8 @@
 - F-02-7-local 남은 위험(code 6 사유): 받는 쪽이 6에 'replayed'·'conflict'가 아닌 다른 글을 실으면 CLI가 `replayed`로 센다(현재 받는 쪽은 두 글만 낸다). 나중에 6의 사유가 늘면 `failureReasonOf`를 함께 본다.
 - F-02-7-local 감독 확인: 새 방향 결정은 없다. demo 시뮬레이터 축소는 ADR-0366 결정 8과 코드를 맞춘 것이고, [가정] 값(환경 이름·날짜 경로 제거·달력 7년·`replayed` 적용·만료 3)은 ADR-0449에 있다. 멈추고 물을 조건: 실제 AWS 계정·버킷·키 생성, `terraform apply`, `develop` 밖 원격 가지·태그 푸시, 비용.
 - F-02-7-local §11 소유자 몫: ops-svc 복구 뒤 앵커를 `audit_chain`에 넣는 모양(새 기록 종류·칸·`docs/data.md`)과 기능 번호, C-T13 p99 ≤10초의 kind 측정(T2) 시점.
+- 2026-12-09 F-01-12-kind K5-01(시험): `tools/local/e2e/telemetry-browser.e2e.mjs`가 `page.route('**/_t/rum')`로 본문을 가로채지만, Playwright `page.route`는 화면이 `pagehide`·`visibilitychange`에 보내는 keepalive fetch를 잡지 못해 전달 본문이 0이다(최소 재현). 화면이 pagehide 전에 보내게 하거나 시험이 pagehide를 직접 디스패치하는 등 시험 설계를 고치고 시험 재리뷰를 받는다. 구현·게이트웨이·수집기 경로는 정상이다.
+- 2026-12-09 F-01-12-kind T2(브라우저 확인): K5 시험을 고친 뒤 레인 kind(또는 로컬 웹 운영 빌드)에서 검색 화면→`/_t/rum`→Prometheus `search_results_shown_total{app="web",route="/search"}` 증가를 브라우저로 한 번 확인한다(게이트 브라우저 확인 몫, 아직 미실행).
+- 2026-12-09 F-01-12-kind CI(원격): `ci-kind.yml`의 `cluster.mjs telemetry-ingest`·`telemetry-ingress.e2e.mjs`를 GitHub CI kind에서 처음 돌려 통과와 잡 시간(`timeout-minutes: 90` 안, 85분을 넘으면 감독에게)을 `docs/review/plans/F-01-12-kind.md` '시험 결과'에 적는다. 이 PC에서는 재지 않았다.
+- 2026-12-09 F-01-12-kind mesh: `mesh-netpol` 단계가 실제 수집기 Service를 같은 이름의 대역 Deployment·Service로 덮은 뒤 메시 시험이 그대로 통과하는지 CI 한 번으로 확인한다(바뀌면 '시험 이의').
+- 2026-12-09 F-01-12-kind T4/소유자: CloudFront 화면 배포 넷·`/_t/*` 캐시·원본 확인 값(F-09-4/INF-020), WAF IP당 제한, Sentry 실제 전달, 이미지 게시·다이제스트, 운영 Prometheus Operator(INF-020), `PEAKET_KIND_IN_CI`(INF-010)는 T4/소유자 몫으로 남긴다.
