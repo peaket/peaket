@@ -583,16 +583,27 @@ describe('F-04-15-stage 실제 ops·identity·PostgreSQL 왕복', () => {
     expect(ok.statusCode, ok.payload).toBe(200);
   }, 120_000);
 
+  // RV-01: 빈 칸·공백만 422 approval-reason-required이고(control-tower.md:567, d5:3507),
+  // 1,000자 초과는 형식 오류라 400 invalid-body다(api/guidelines.md:294, openapi ApprovalDecisionBody.reason maxLength 1000).
   test('C-T73 ③ 판단 이유는 1~1,000자', async () => {
     const e = accounts[0]!;
-    for (const reason of ['', '   ', '가'.repeat(1_001)]) {
-      const s = await first(`c-t73-3-${reason.length}`, ['restrict']);
+    for (const [tag, reason] of [
+      ['empty', ''],
+      ['blank', '   '],
+    ] as const) {
+      const s = await first(`c-t73-3-${tag}`, ['restrict']);
       const r = await approve(s.approvalId, e, await reauth(e, 'APPROVAL'), { reason });
       expect([r.statusCode, json(r).type], r.payload).toEqual([422, 'approval-reason-required']);
       expect((await approvalRow(s.approvalId))!.status).toBe('PENDING_APPROVAL');
       expect((await caseRow(s.caseId))!.version).toBe('2');
       expect(await eventCount(s.caseId)).toBe(2);
     }
+    const over = await first('c-t73-3-too-long', ['restrict']);
+    const tooLong = await approve(over.approvalId, e, await reauth(e, 'APPROVAL'), { reason: '가'.repeat(1_001) });
+    expect([tooLong.statusCode, String(json(tooLong).type).split('/').pop()], tooLong.payload).toEqual([400, 'invalid-body']);
+    expect((await approvalRow(over.approvalId))!.status).toBe('PENDING_APPROVAL');
+    expect((await caseRow(over.caseId))!.version).toBe('2');
+    expect(await eventCount(over.caseId)).toBe(2);
     const long = await first('c-t73-3-1000', ['restrict']);
     await getApproval(long.approvalId, e);
     const okLong = await approve(long.approvalId, e, await reauth(e, 'APPROVAL'), { reason: '가'.repeat(1_000) });
@@ -664,8 +675,11 @@ describe('F-04-15-stage 실제 ops·identity·PostgreSQL 왕복', () => {
     await getApproval(cancelB.approvalId, e);
     const passed = await approve(cancelB.approvalId, e, await reauth(e, 'APPROVAL'));
     expect([passed.statusCode, json(passed).type], passed.payload).toEqual([409, 'cancel-deadline-passed']);
-    expect((await approvalRow(cancelB.approvalId))!.status).toBe('PENDING_APPROVAL');
-    expect(await eventCount(cancelB.caseId)).toBe(2);
+    // RV-05: 만료 작업을 이 시험이 돌리지 않으므로 중간 상태(PENDING_APPROVAL·사건 기록 수)를 고정하지 않는다.
+    // 정본 기대는 "승인해도 실행하지 않는다"뿐이다(control-tower.md:562 C-T68 ③·④, 계획 §4.2 C-T68 ④).
+    expect((await approvalRow(cancelB.approvalId))!.status).not.toBe('DONE');
+    expect(await eventCount(cancelB.caseId, 'ACTION_APPROVED')).toBe(0);
+    expect(await eventCount(cancelB.caseId, 'ACTION_FAILED')).toBe(0);
   }, 180_000);
 
   test('LCH-310-S ⑨ 실제 identity로 왕복: 목록 → 요약 → 재인증 → 범위 줄여 승인 → DONE', async () => {

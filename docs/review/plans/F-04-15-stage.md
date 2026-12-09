@@ -265,6 +265,16 @@ export function identitySeedRowsFor(accounts: readonly string[], tag: string): {
 
 - 판정: 지적 반영 뒤 고정(RV-01~RV-05)
 
+#### 리뷰 반영(test, 2026-12-09)
+
+- **RV-01(시험 고침)**: `C-T73 ③`을 값마다 나눴다. `''`·`'   '`는 422 `approval-reason-required`·상태 그대로(빈 칸 규칙은 약화하지 않았다), 한글 1,001자는 400 `invalid-body`·상태 그대로다(받는 층 `ApprovalDecisionBody.reason` `maxLength: 1000`). 1,000자·1자 200 경계는 그대로다. 근거: `control-tower.md:567`, `d5:3507`, `api/guidelines.md:294`, `openapi.yaml:932`·`:6584`. 400의 `type`은 컨트롤러 `ProblemError`가 만드는 `https://peaket.example/problems/invalid-body`라 주소의 마지막 이름을 본다.
+- **RV-04(시험 고침)**: `consoleIssues(page, expected = [])`가 `Failed to load resource` 가운데 시험이 넘긴 경로·상태만 뺀다. ⑯만 `APPROVAL_POST_409`(승인 POST 409)를 넘기고, 다른 시험은 4xx 콘솔 오류 하나라도 실패다. 일부러 403을 내는 시험은 없어 허용하지 않는다. 기존 `extract-actual.spec.mjs`·`compliance-actions.spec.mjs`의 `expectNoConsoleErrors` 꼴을 따랐다.
+- **RV-05(시험 고침)**: `C-T68 ④`의 취소 마감 뒤 칸에서 `PENDING_APPROVAL`·사건 기록 2개 단언을 뺐다. 409 `cancel-deadline-passed` 뒤 "DONE 아님 + `ACTION_APPROVED` 0 + `ACTION_FAILED` 0"만 본다. 만료 작업(행위자 SYSTEM, `control-tower.md:562` C-T68 ③)을 돌리는 시험은 계획 §4.2에 없어 더하지 않았다.
+- **RV-02·RV-03**: 계획 고침 `4a8d7f2e4`가 처리했다(§5에 `approvals.controller.ts`와 `min(1)`/`max(1_000)` 분리, S-2를 같은 프로세스 `IdentityAppModule.register` 조립으로 확정). 시험의 (나) 조립과 `ci-node.yml` 미사용은 그대로다.
+- **기준선(2026-12-09 10:14~10:18, 이 자리)**: 시드 `node --test --test-reporter=tap tools/local/fraud-approval-seed.test.mjs` → 7개 중 0 통과·7 실패(모듈 없음). 모델 `pnpm --filter @peaket/console-host exec node --test ... fraud-summary.test.mjs` → 10개 중 8 통과·2 실패(S-3·S-5, 구현 전). `node --check` 둘 다 0. `pnpm --filter @peaket/ops-svc typecheck`는 시드 모듈 없음 `TS2307` 하나만 남는다(내 고침이 더한 오류 없음). 시험 25개(시드 7·통합 12·화면 6)와 모델 2개의 이름·ID·층은 그대로다.
+- **미실행(건너뛰기 아님)**: 통합 시험은 시드 모듈(`tools/local/fraud-approval-seed.mjs`)이 아직 없고(구현 전), `0063_ops_alert_record.sql`(F-01-11-s5)이 PostgreSQL 18에서 실패해 돌리지 못했다. 화면 시험은 `status.fraud`가 없어(덧붙임은 구현 몫) 돌리지 못했다. 그래서 `## 실패 확인`의 값별 400/422 기록은 이번에 다시 재지 못했다. 코드 경로로는 `''`만 받는 층 `min(1)`에 막혀 400, `'   '`는 길이 3이라 도메인 trim에서 422, 1,001자는 `max(1_000)`에서 400이고, RV-02 구현이 `min(1)`을 도메인으로 넘기면 `''`도 422가 된다. 두 시험 모두 `skip`·`only`·`retry`·고정 대기 없이 두었고, 구현 뒤 계획 §7 3·4에서 다시 돈다.
+- 이 커밋은 시험 파일 둘과 이 리뷰 절·담당 표만 바꾼다. 제품·배포·BUILD_ORDER·PROGRESS는 건드리지 않는다.
+
 ### 구현 리뷰
 
 리뷰 담당이 채운다.
@@ -282,3 +292,4 @@ export function identitySeedRowsFor(accounts: readonly string[], tag: string): {
 | plan | ses_da8049034ffeGRS8jgjwnBqKo0 | deepseek-v4.1-flash | 2026-12-09T08:20+09:00 | 2026-12-09T08:55+09:00 |
 | test | ses_da7ea3ed9ffep08ssmi2pEGb2r | deepseek-v4.1-flash | 2026-12-09T09:05+09:00 | 2026-12-09T09:50+09:00 |
 | review | ses_da7b9566affefyXZ1DpQlppin4 | deepseek-v4.1-flash | 2026-12-09T09:55+09:00 | 2026-12-09T10:15+09:00 |
+| test | ses_da7a4bf61ffe8LWRDMWeZ5uAKc | deepseek-v4.1-flash | 2026-12-09T10:10+09:00 | 2026-12-09T10:19+09:00 |

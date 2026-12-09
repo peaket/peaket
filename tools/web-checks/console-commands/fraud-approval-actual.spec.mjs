@@ -55,18 +55,24 @@ async function seedFraud(tag, variants) {
   return body;
 }
 
-const consoleIssues = (page) => {
+// RV-04: 시험이 일부러 낸 실패 응답만 시험별 expected에 적는다(계획 §4.3 "일부러 낸 409·403은 그 경로만 허용").
+// expected가 비면 어떤 4xx 콘솔 오류도 실패다. ⑯의 승인 POST 409 하나만 허용한다.
+const consoleIssues = (page, expected = []) => {
   const issues = [];
   page.on('pageerror', (e) => issues.push(`pageerror: ${String(e)}`));
   page.on('console', (m) => {
     if (m.type() !== 'error') return;
-    const t = m.text();
-    // 일부러 낸 409(요약 미열람)·403(권한) 응답만 그 경로로 허용한다
-    if (/status of (409|403)/.test(t)) return;
-    issues.push(t);
+    const text = m.text();
+    const url = m.location()?.url ?? '';
+    const intentional = text.startsWith('Failed to load resource') && expected.some((x) => x.path.test(url) && text.includes(`status of ${x.status}`));
+    if (intentional) return;
+    issues.push(`${text} @ ${url}`);
   });
   return issues;
 };
+
+/** ⑯이 장애 주입으로 일부러 내는 승인 POST 409 하나. 다른 경로·다른 상태의 콘솔 오류는 숨기지 않는다 */
+const APPROVAL_POST_409 = [{ path: /\/v1\/ops\/approval-requests\/[^/]+\/approvals$/, status: 409 }];
 
 const assertNoSecrets = async (page) => {
   const all = await page.evaluate(() => JSON.stringify({ local: { ...localStorage }, session: { ...sessionStorage } }));
@@ -186,7 +192,7 @@ test('LCH-310-S ⑮ C-T64 요청자 본인', async ({ page }) => {
 });
 
 test('LCH-310-S ⑯ 409 다시 불러오기', async ({ page }) => {
-  const issues = consoleIssues(page);
+  const issues = consoleIssues(page, APPROVAL_POST_409);
   const seeded = await seedFraud('lch310-s16', ['restrict']);
   const approval = seeded.approvals[0];
   const commander = status.accounts.commander;
