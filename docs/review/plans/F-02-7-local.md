@@ -396,6 +396,14 @@ A 등급: 구현이 고정된 시험을 모두 통과하고 `## 시험 결과`�
 - **확인**: 시험 사본에서 그 한 줄만 `expect(securityEvents().length).toBe(logsBefore)`로 바꾸면 16/16이 통과한다. 시작 경고 둘을 없애거나 서비스 로그를 줄이는 것은 이 묶음 범위 밖이고, 시험을 고치지 않는다는 규칙에 따라 구현은 그대로 두었다.
 - **요청**: 시험 담당이 다음 시험 커밋에서 도우미를 사건 배열 기준으로 고치거나(`securityEvents(fromEvent = 0)`), 호출부에 줄 번호(`logs.lines.length`)를 넘기게 고친다. `⑯`·`⑰`의 같은 인자도 함께 본다. `⑲`(b)~(d)와 다른 15개 시험은 이 파일에서 통과했고, 구현 판정에는 영향이 없다.
 
+#### 시험 이의 반영
+
+- **세션**: `ses_da6a4f706ffeebk94Uk3g51Kmd`(모델 `deepseek-v4.1-flash`), 2026-12-09 14:47~15:02 KST. 시험 파일과 이 계획만 고쳤고 구현·배포는 건드리지 않았다.
+- **고친 곳**: `securityEvents(fromEvent = 0)`이 이제 **사건 수**를 받는다. 줄마다 `runbookSecurity`를 모아 배열을 만든 뒤 `slice(fromEvent)`로 자르므로, 인자는 로그 줄 번호가 아니라 보안 사건 인덱스다. `C-T28 ⑲`(a)의 지역 변수도 `logsBefore`에서 `eventsBefore`로 바꿔 뜻을 맞췄다. `C-T28 ⑯`·`⑰` 호출부는 그대로이며, 이제 같은 뜻(사건 수)으로 맞는다.
+- **단언은 그대로**: `expect(securityEvents(eventsBefore)).toHaveLength(0)` — (a) 시점 뒤에 새 보안 사건이 0이라는 판정을 유지한다. `⑲`(a)의 `again.code === 0`·`이미 적용됐다`·상태 그대로 단언도 바꾸지 않았다.
+- **다시 돌린 결과**(2026-12-09 14:59~15:01, Docker 잠금 `lane-obs-F-02-7-local`, 끝난 컨테이너는 남기지 않았고 잠금도 놓았다): admission 통합 `test-int/f027-runbook-kms-anchor.int.test.ts` **16개 중 16 통과**(exit 0). 단위 `f027-s3-audit-sink.test.ts`·`f027-runbook-cli-control.test.ts`·`rb35-cli.test.ts` **33개 중 33 통과**.
+- **검사**: `node --check services/admission-ctrl/test-int/f027-runbook-kms-anchor.int.test.ts` 통과, `pnpm --filter @peaket/admission-ctrl typecheck` 통과, `python -X utf8 tools/doc-check/check_all.py` 오류 0·경고 19(기존 경고).
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -407,6 +415,7 @@ A 등급: 구현이 고정된 시험을 모두 통과하고 `## 시험 결과`�
 | review | ses_da6f337c1ffeA5XxJmrub6dkFY | deepseek-v4.1-flash | 2026-12-09T13:31+09:00 | 2026-12-09T13:44+09:00 |
 | test | ses_da6deaeceffeF7lI6uwhsN16l7 | deepseek-v4.1-flash | 2026-12-09T13:50+09:00 | 2026-12-09T14:00+09:00 |
 | impl | ses_da6c4ad9affefoTQQS2BtUpStf | deepseek-v4.1-flash | 2026-12-09T14:12+09:00 | 2026-12-09T14:46+09:00 |
+| test | ses_da6a4f706ffeebk94Uk3g51Kmd | deepseek-v4.1-flash | 2026-12-09T14:47+09:00 | 2026-12-09T15:02+09:00 |
 
 ## 감독에게
 

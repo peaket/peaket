@@ -192,9 +192,10 @@ async function hash(key: string): Promise<Record<string, string>> {
 
 const ctlKey = (event: string): string => `q:{event:${event}}:ctl`;
 
-function securityEvents(from = 0): SecurityEvent[] {
+/** `fromEvent`는 로그 줄 번호가 아니라 runbookSecurity 사건 수(인덱스)다. */
+function securityEvents(fromEvent = 0): SecurityEvent[] {
   const out: SecurityEvent[] = [];
-  for (const line of logs.lines.slice(from)) {
+  for (const line of logs.lines) {
     try {
       const parsed = JSON.parse(line) as { runbookSecurity?: SecurityEvent };
       if (parsed.runbookSecurity) out.push(parsed.runbookSecurity);
@@ -202,7 +203,7 @@ function securityEvents(from = 0): SecurityEvent[] {
       // pino가 아닌 줄은 넘긴다
     }
   }
-  return out;
+  return out.slice(fromEvent);
 }
 
 function requestOf(file: SignedFile, service = SERVICE, bytes?: Buffer, desiredStateJson?: string): RunbookControlRequest {
@@ -481,11 +482,11 @@ describe('F-02-7-local moto KMS·S3·Valkey 실제 받는 쪽', () => {
     const appliedState = await hash(ctlKey(event));
 
     // (a) 같은 파일: result가 있으면 보내지 않는다
-    const logsBefore = securityEvents().length;
+    const eventsBefore = securityEvents().length;
     const again = await cli(['run', '--in', path], { clock });
     expect(again.code).toBe(0);
     expect(again.lines.join('\n')).toContain('이미 적용됐다');
-    expect(securityEvents(logsBefore)).toHaveLength(0);
+    expect(securityEvents(eventsBefore)).toHaveLength(0);
     expect(await hash(ctlKey(event))).toEqual(appliedState);
 
     // (b) 빈 버킷: 받는 쪽이 replayed(6)로 답해도 적용으로 센다
