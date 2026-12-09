@@ -168,7 +168,43 @@
 
 ### 시험 리뷰
 
-아직 없다. 시험 담당이 `F04C ①`~`⑦`을 쓴 뒤 새 세션 리뷰 담당이 이 하위 절을 채운다.
+- **시각·세션**: 2026-12-09T23:29+09:00~2026-12-09T23:47+09:00, `ses_da4c8fe1effeZsw5asu4tDP5ml`. 시험 담당의 설명은 받지 않고 시험 커밋과 실행으로 확인했다.
+
+**판정: 시험 고정(시험 결함 0).** 시험 커밋 `2dc8f182e`(바탕 `40a6bdbfc`, 계획 `db035eb2f`)는 `F04C ①`~`⑦`을 계획 §4의 파일·이름·층에 두고, 기준 트리에서 ①·②·③·⑤·⑥·⑦이 시험 담당 기록과 같은 까닭으로 실패하며 ④는 서버가 이미 지원하는 계약의 회귀 고정으로 통과한다. `skip`·`only`·`retry`·고정 대기·`as any`/`as unknown as`가 없고, 제품·계약·생성물·배포 파일을 바꾸지 않았다.
+
+**받은 것**
+
+- 시험 커밋 `2dc8f182e`(바탕 `40a6bdbfc`, 계획 `db035eb2f`, 가지 `feature/lane-obs-F-04-15-cleanup`). `git diff --name-status db035eb2f..2dc8f182e`로 시험 파일 여섯과 계획 파일 하나만 바뀐 것을 확인했다: `tools/local/fraud-approval-seed.test.mjs`, `services/ops-svc/test/fraud-action-http.test.ts`, `services/ops-svc/test-int/fraud-approval-roundtrip.int.test.ts`, `apps/console-host/src/pages/cs-approvals/model/fraud-summary.test.mjs`, `apps/console-host/src/pages/cs-approvals/ui/wiring.test.mjs`, `tools/web-checks/console-commands/fraud-approval-actual.spec.mjs`, `docs/review/plans/F-04-15-cleanup.md`. 제품 코드·`docs/api/`·`packages/contracts`·`packages/api-client`·게이트웨이 라우트·배포·생성물은 바뀌지 않았다(diff 0).
+- 대조한 정본·코드: 계획 §4·§5·§6, `docs/api/openapi.yaml` 6529~6584(`status` enum의 `FAILED`, 목록 `fraudCaseSummary: null`, 승인 경로 6584의 다시 실행), `docs/design/d5-screen-blueprint.md` §7.7(3474~3513), `services/ops-svc/src/modules/investigations/application/fraud-actions.ts`(`request` 241~248, `listApprovals` 338~351, `#eligible` 1587~1596, `approve` 369), `adapters/db/drizzle-fraud-approval-store.ts` 99~120, `tools/local/fraud-approval-seed.mjs` 206~220·278~298, `FraudApprovalPage.tsx` 64·214~216, `ConnectedPage.tsx` 108~110·429~436, `fraud-summary.ts` 65~77·183~215.
+
+**명령과 결과**(기준 트리 `2dc8f182e`, 저장소 뿌리)
+
+- `node --test tools/local/fraud-approval-seed.test.mjs` → 8개 중 7 통과·1 실패. `F04C ①`만 실패했고 `requested.detail.eventId`가 `undefined`였다(기대 `<UUID>`). 기록과 같다.
+- `corepack pnpm --filter @peaket/ops-svc exec vitest run test/fraud-action-http.test.ts` → 63개 중 62 통과·1 실패. `F04C ②`만 `ACTION_REQUESTED.detail.eventId`가 `undefined`였다. `F04C ④`는 62 통과 가운데 들어 있어 구현 전에도 통과함(회귀 고정)을 확인했다.
+- `corepack pnpm exec turbo run build --filter=@peaket/ops-svc^...`(7/7, 캐시) → `corepack pnpm --filter @peaket/ops-svc test:integration test-int/fraud-approval-roundtrip.int.test.ts` → 13개 중 12 통과·1 실패. `F04C ③`이 `record.eventId`를 `''`로 읽어 실패했고, 시험 컨테이너는 남기지 않았다.
+- `corepack pnpm --filter @peaket/console-host exec node --test src/pages/cs-approvals/model/fraud-summary.test.mjs` → 11개 중 10 통과·1 실패. `FRAUD_APPROVAL_LIST_STATUSES`가 없어 `deepEqual(undefined, ['PENDING_APPROVAL','FAILED'])`로 실패했다.
+- 같은 명령으로 `ui/wiring.test.mjs` → 17개 중 16 통과·1 실패. `FraudApprovalPage.tsx`에 `FRAUD_APPROVAL_LIST_STATUSES`가 없어 실패했고, 이는 화면이 아직 `status: ['PENDING_APPROVAL']`만 질의한다는 뜻이다.
+- 무대 ⑲: `tools/web-checks`에서 `PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=lane-obs-F-04-15-cleanup pnpm exec playwright test -c playwright.console-fraud.config.mjs -g "F04C"`(Chromium·UTC·실제 무대, 1.2분, Docker 잠금 `lane-obs-F-04-15-cleanup` 23:40 잡음). 승인을 `FAILED`로 만든 뒤 승인 상세 위 목록에서 승인 ID를 가진 `li`를 찾지 못해 313행에서 실패했다(`element(s) not found`). 구현 전 기대(FAILED 줄 없음)와 같은 까닭이고 ⑯ 흔들림과 무관하다. 끝에 `gate-f034-pg-*`·`gate-f034-redis-*`를 지우고 잠금을 놓았다. 통합 시험은 23:36에 다른 무대 컨테이너가 없음을 확인한 뒤 돌렸다.
+- 정적: `node --check` 시험 파일 여섯(seed·model·wiring·stage spec·`stage.mjs`·`stage-fraud.mjs`) 모두 0, `corepack pnpm exec eslint` 변경 파일 0오류(서비스 시험 TS 둘은 루트 설정 밖이라 경고만), `git diff --check` 0, `corepack pnpm exec turbo run typecheck --filter=@peaket/ops-svc --filter=@peaket/console-host` 19/19.
+- 생성물·문서: `corepack pnpm --filter @peaket/contracts gen:check` exit 0, `corepack pnpm --filter @peaket/api-client test` 123/123, `python -X utf8 tools/doc-check/check_all.py` 오류 0·경고 26(기존 것만). IR-06 `node --check` 둘 다 0, IR-04 doc-check 0. IR-03 예산 게이트는 이 리뷰에서 돌리지 않았다(계획 §2.5·§6의 명령 그대로, 제품·예산 변경이 없는 시험 커밋이라 시험 검토 대상이 아니다. 구현 뒤 게이트에서 `js-baseline.json` 불변과 1/1을 확인해야 한다).
+- `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`(리뷰 커밋 전) → `[차례]` 시험 커밋 뒤 `Review-Of: test` review 없음과 `[구성]` A 묶음의 review·impl 없음, `[구성]` `Review-Of: impl` 없음 셋. 이 리뷰 커밋이 첫째를 채우고, 남는 둘은 구현 전 A 묶음의 정상 상태다(아래 '역할 검사').
+
+**발견**
+
+없음. 시험 결함·계획과 어긋난 단언·약화된 단언을 찾지 못했다(RV-01 없음).
+
+**확인했으나 문제 없음**
+
+- **계획·정본 일치**: ①은 `syntheticFraudApprovals({variants:['restrict','cancel','own']})`의 모든 사건에서 `ACTION_REQUESTED.detail.eventId`가 사건·승인의 `eventId`와 같고 기본·지정 회차 둘 다 본다. ②는 제품 `POST .../action-requests` 뒤 사건 `events`의 `ACTION_REQUESTED.detail.eventId`가 `case.eventId`·`EVENT`와 같다. ③은 시드 CANCEL 승인을 `DrizzleFraudApprovalStore.get`으로 다시 읽어 `record.eventId`와 `fraud_case_event.detail->>'eventId'`를 실제 PostgreSQL에서 본다. ⑤는 `FRAUD_APPROVAL_LIST_STATUSES` 정확 일치, `fraudApprovalListNote('FAILED')`의 "실행 실패 · 상세에서 원인을 고친 뒤 같은 승인으로 다시 실행합니다", `PENDING_APPROVAL`·`DONE`·빈 값의 `undefined`, `approvalStatusLabel('FAILED')`='실행 실패'를 본다. ⑥은 목록 질의가 두 상태 상수를 쓰고 `status: ['PENDING_APPROVAL']` 하드코딩이 돌아오지 않으며 목록 `li` 안에 안내 글·상태 라벨·`/cs/approvals/${...}` 링크가 있음을 본다. ④는 `PENDING_APPROVAL`만으로는 FAILED 업무가 없고 `PENDING_APPROVAL,FAILED`에는 있으며 `fraudCaseSummary`가 null, 상세 `canApprove`가 참, 승인 자격 없는 `cs_lead`에게는 없음을 모두 단언한다. 정본(openapi 6549~6584, d5 §7.7)과 맞고 서버·계약·요약 열람(409)·이유/범위(422)를 바꾸지 않는다.
+- **기준 실패가 정직함**: ①·②는 `undefined`, ③은 `''`, ⑤는 새 export 없음, ⑥은 화면에 두 상태 상수 없음, ⑦은 FAILED 줄 없음으로 각각 새 동작만 실패한다. 모듈 없음·import 오류·`TypeError`로 죽는 실패는 없다. 기존 시험(7·61·12·10·16)은 모두 통과해 기준선과 기록이 맞다.
+- **④는 진짜 회귀 고정**: 큐 장애를 주입해 RESTRICT를 실제 `FAILED`로 만든 뒤 두 질의·`fraudCaseSummary: null`·`canApprove: true`·자격 없는 `cs_lead`의 부재를 한 번에 본다. 서버 기본값을 넓히지 않고 화면이 기대는 계약만 고정하므로, 구현 전 통과가 정상이고 서버가 계약을 깨면 빨개진다.
+- **⑦의 실패 까닭**: ⑲는 승인 상세 위 `FraudApprovalPage` 목록을 본다. `/cs/approvals` 일반 목록은 `ConnectedPage`가 이미 FRAUD_ACTION 행과 `/cs/approvals/{id}` 링크를 보여 주며(108~110·429~436 확인), ⑲는 그 링크로 상세에 돌아오는 길도 함께 본다. 실행 실패 줄이 사라지는 목록이 `FraudApprovalPage`라는 시험 담당의 판단(감독에게 8)은 코드와 맞고, 계획 §3이 고치는 파일 하나(`FraudApprovalPage.tsx`)로 충족된다. ⑲의 기준 실패는 313행 `li` 부재이며 ⑯ 흔들림이 아니다.
+- **⑯ 흔들림 기록**: 계획 `## 5. 실패 확인`의 실행 결과에 `viewAt` 빈 값으로 한 번 실패, 같은 무대 단독 재실행(`-g "409"`) 1/1, 무대 Redis 100ms 마감 경합이라는 환경 흔들림이 적혀 있다. 시험 코드에 `retry`·고정 대기로 덮은 곳은 없고, 이 리뷰는 ⑲만 단독 실행해 ⑯을 다시 돌리지 않았다(기록을 그대로 확인).
+- **금지 패턴·약화 없음**: 추가된 줄에 `skip`·`only`·`todo`·`retry`·`waitForTimeout`·`page.route`·`as any`·`as unknown as`가 없다(grep). ⑲는 `expect.poll`·`toBeVisible`·`toHaveURL` 조건 대기이고, ④는 `Record<string, any>[]` 기존 파일 양식으로 받은 값을 필드별로 단언한다. `FRAUD_APPROVAL_LIST_STATUSES`를 화면에서 다시 하드코딩하지 않는 음성 단언도 있다.
+- **커밋 경계**: 시험 커밋은 시험 파일 여섯과 계획 파일 하나만 바꿨고, 계획 파일에서도 `### 실행 결과`·담당 표·감독에게 8만 더했다. 제품·openapi·생성물·배포·게이트웨이 라우트는 0. 테스트 커밋에 `Batch-Grade`를 달지 않았고(첫 plan 커밋만 A), 시험을 약화시키는 제품 분기·임시 mock도 없다.
+- **역할 검사**: 이 리뷰 커밋 뒤 `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`는 `[구성] F-04-15-cleanup - 코드(A) 묶음에 review·impl 커밋이 없다`와 `[구성] ... Review-Of: impl review 커밋이 없다` 둘만 남는다(구현 전 A 묶음의 정상 상태). `[차례]`·`[꼬리말]`·`[시험 파일]` 실패는 없다.
+
+**판정: 시험 고정(시험 결함 0).** ①~⑦은 계획·정본의 값을 정확히 단언하고 기준 트리에서 기록과 같은 까닭으로 실패하며, ④는 서버 계약의 회귀 고정으로 통과한다. ⑦은 `FraudApprovalPage` 목록의 FAILED 줄 부재를 올바르게 잡고, ⑯ 흔들림은 기록되었으며 시험을 skip·재시도로 덮지 않았다. 시험을 고칠 지적은 없다.
 
 ### 구현 리뷰
 
@@ -182,6 +218,7 @@
 | --- | --- | --- | --- | --- |
 | plan | ses_da5058ec0ffezh0CIbpc9eVg9e | deepseek-v4.1-flash | 2026-12-09T22:33+09:00 | 2026-12-09T23:10+09:00 |
 | test | ses_da4eeeb98ffers8iYXPsYXmxVY | deepseek-v4.1-flash | 2026-12-09T22:50+09:00 | 2026-12-09T23:27+09:00 |
+| review | ses_da4c8fe1effeZsw5asu4tDP5ml | deepseek-v4.1-flash | 2026-12-09T23:29+09:00 | 2026-12-09T23:47+09:00 |
 
 ## 감독에게
 
