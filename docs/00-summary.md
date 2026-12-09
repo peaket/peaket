@@ -970,6 +970,9 @@ R-511: K7 결제 확정에 20초 드레인과 최소 3초 상태 조회를 넣�
 - R-975(2026-12-09, 커밋 ad77257c3): 느린 CI 실행기에서 시간에 기대는 시험 셋(재평가 조립 import·명단 8MiB 본문·칸막이 자리 잡기)이 시간 초과로 흔들려 develop CI node 잡이 네 번 빨강이었다 → 모듈 첫 평가를 준비 함수(120초)로 옮기고, 8MiB 시험에 30초를 주며, 자리 잡기·놓기를 5초 기한 조건 대기로 바꾸고 holder 경합은 같은 기한 안에서 다시 열어 풀되 판정 단언은 그대로 둔다
 - R-976(2026-12-09): SCR-049 미수금 표에 청구·회수·손실 단추가 없어 commander가 콘솔에서 바로 처리할 수 없었고, 명령 9로 공연예술통합전산망 1일 전송을 7일 넘게 멈춰도 경보가 없었다 → 소유자 결정 둘을 ADR-0448로 적고, SCR-049 미수금 표의 보증 충당·청구·회수·손실 단추와 재인증·문구, 명령 9 멈춤 6일 [가정] SEV2 경보 한 번(멈춤 유지)을 정본에 적는다. 구현은 F-07-15-scr049·F-07-16-g3b
 - R-977(2026-12-09): F-01-11의 Alertmanager 경보 수신·억제 접기·런북 없음 지표·콘솔 접힌 줄 연동이 없어 억제된 경보와 그 해제가 기록·화면에 보이지 않았고, 런북이 없거나 허용 밖인 경보를 셀 지표도 없었다 → B등급 시험 먼저: 시험 리뷰 FR-1~3 반영·재리뷰 고정 뒤 구현, ops-svc 단위 49/49·정적 시험 30/30·mesh 16/16·workloads 50/50·alert-check·lint·doc-check·roles-check 통과, 장부 재생성. Docker 통합(D1·E1·C-T55·C2·V-T53 ①)·promtool R1·T2 브라우저는 미실행으로 남김
+- R-978(2026-12-09, 커밋 3b7658b9c): 텔레메트리 CronJob 다섯 컨테이너가 OTEL_SERVICE_NAME 없이 telemetry/register를 써 T4에서 시작 때 멈출 수 있었다 → 다섯 컨테이너에 OTEL_SERVICE_NAME=ops-svc를 넣고 정적 시험 ①~④로 고정
+- R-979(2026-12-09, 커밋 e7a952e9d): F-01-11-s5 병합 뒤 0063 마이그레이션·ops 8081 웹훅·gitleaks 가짜 토큰이 develop CI를 빨강으로 만들었고, 0063 적용 뒤 D1 ⑤-2 시험 ID 충돌·E1 ④ store timestamptz 결함도 드러났다 → 0063을 no-transaction·동시 색인·트리거 둘로, webhookListen 가드, gitleaks 시험 허용, D1 ID 생성·E1 Date 캐스팅 수정
+- R-980(2026-12-09, 커밋 c2c400d2d): ops-svc typecheck가 purchase-svc 원본을 거쳐 @peaket/onsale-window를 타입 검사하는데 그 패키지가 ops-svc 의존성에 없어 CI node가 TS2307로 빨강이었다 → @peaket/onsale-window를 devDependencies(workspace:*)로 선언해 turbo ^build가 먼저 빌드하게 한다
 
 ## 5. [충돌] 결정 결과
 
