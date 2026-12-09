@@ -234,7 +234,36 @@ export function identitySeedRowsFor(accounts: readonly string[], tag: string): {
 
 ### 시험 리뷰
 
-리뷰 담당이 채운다.
+- **받은 것**: 이 계획 파일 전체, 시험 커밋 `462928bae`의 `git diff daada704b..462928bae`(새 시험 넷과 이 계획의 `## 실패 확인`·담당 표), 시험 파일 전체(`tools/local/fraud-approval-seed.test.mjs`, `services/ops-svc/test-int/fraud-approval-roundtrip.int.test.ts`, `apps/console-host/src/pages/cs-approvals/model/fraud-summary.test.mjs`, `tools/web-checks/console-commands/fraud-approval-actual.spec.mjs`), 정본 `docs/features/control-tower.md:435~445`·`:558~567`(C-T64·65·66·68·73), `docs/design/d5-screen-blueprint.md:3482~3512`(§7.7), `docs/api/openapi.yaml:916`·`:932`·`:6582`·`:6584`(ApprovalRequest·ApprovalDecisionBody·승인 경로), `docs/api/guidelines.md:294`(400/422의 뜻), `docs/data.md:2869~2873`, `docs/security/asvs/forensic-replay.md:83`, ADR-0173 결정 2, 시험 지침 `.claude/skills/peaket-test-antipatterns/SKILL.md`(TA-C01~C10·TA-V01~V15·TA-P01~P16). 시험 담당의 설명은 받지 않고 바뀐 파일과 실행으로 확인했다.
+- **돌린 명령과 결과**(작업 폴더 `D:/ticketpass/.claude/worktrees/lane-obs-f0415-stage`, 2026-12-09 09:55~10:15, Windows·Node v24.18.0):
+  - `node --test --test-reporter=tap tools/local/fraud-approval-seed.test.mjs` → **7개 중 0 통과·7 실패·0 건너뜀**. 모두 `tools/local/fraud-approval-seed.mjs`가 없어서 난 실패다(모듈 없음). 계획 `## 실패 확인`과 같다.
+  - `corepack pnpm --filter @peaket/console-host exec node --test --test-reporter=tap src/pages/cs-approvals/model/fraud-summary.test.mjs` → **10개 중 8 통과·2 실패·0 건너뜀**. 실패는 `LCH-310-S S-3`(FAILED를 아직 막음)과 `LCH-310-S S-5`(모두 뺌 글·`fraudResultGuidance` 없음)다. 계획과 같다.
+  - `node --check tools/local/fraud-approval-seed.test.mjs`·`node --check tools/web-checks/console-commands/fraud-approval-actual.spec.mjs` → 0.
+  - `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` → A 시험 먼저의 기대 실패 셋만 나왔다(리뷰 커밋 없음·구현 커밋 없음·`Review-Of: impl` 없음). 다른 실패는 없었다.
+  - 통합 시험(`fraud-approval-roundtrip.int.test.ts`)과 화면 시험은 이 자리에서 다시 돌리지 못했다: 기준 트리의 `services/ops-svc/migrations/0063_ops_alert_record.sql`(F-01-11-s5)이 PostgreSQL 18에서 `OLD`를 INSERT 트리거의 `WHEN`에 써 실패하고, 화면 무대는 `status.fraud`가 아직 없다. 시험 담당이 0063만 임시로 나눠 본 10/12와 화면 `beforeAll` 실패 기록을 읽고 정적으로 봤다.
+- **지적 표**:
+
+| 번호 | 심각도 | 파일:줄 | 내용 | 고칠 쪽 |
+| --- | --- | --- | --- | --- |
+| RV-01 | 중간 | `services/ops-svc/test-int/fraud-approval-roundtrip.int.test.ts:586-604`, `docs/review/plans/F-04-15-stage.md:131` | C-T73 ③의 1,001자 기대가 `422 approval-reason-required`인데 정본은 그 값을 400으로 본다. `docs/api/guidelines.md:294`는 "400은 형식이 틀린 경우다(JSON 깨짐, 타입·범위 밖, 모르는 fields)"라 하고, `docs/api/openapi.yaml:932` `ApprovalDecisionBody.reason`은 `maxLength: 1000`이고, 같은 파일 `:6584`의 422 응답 설명은 "reason 없음"만이다. 같은 1~1,000자 사유의 `docs/api/openapi.yaml:6688`(판매 승인 반려)도 "이유 없음·1,000자 초과"를 400 `invalid-body`로 둔다. 빈 칸(`''`)·공백(`'   '`)만 422다(`docs/features/control-tower.md:567` C-T73 ③, `docs/design/d5-screen-blueprint.md:3507`). | test: 1,001자를 `[400, 'invalid-body']`·상태 그대로로 나누고, 계획 §4.2 C-T73 ③ 행의 "앞 셋은 422"를 "빈·공백은 422, 1,001자는 400"으로 고친다. `## 실패 확인`의 "`'   '`도 400"은 코드 경로상 422이므로 다시 돌려 값마다 적는다. 계획 §4.2의 "1자는 다른 업무에서 200"도 시험처럼 FRAUD_ACTION의 1자 경계로 적는다 |
+| RV-02 | 중간 | `services/ops-svc/src/modules/approvals/inbound/approvals.controller.ts:14-20`·`:90-93`, `docs/review/plans/F-04-15-stage.md:172-188`(§5) | RV-01의 빈 칸 422는 정본인데, 받는 층 `DecisionBody.reason`의 `z.string().min(1).max(1000)`이 `''`를 도메인 `approvalDecisionCheck` 앞에서 400 `invalid-body`로 막는다(`:90-93`). `'   '`는 길이 3이라 받는 층을 지나 도메인 trim에서 422가 난다. 계획 §5 '손댈 파일'에 이 컨트롤러가 없어 구현 담당이 고정 시험을 만족하려면 계획 밖 파일을 고쳐야 한다. | plan(감독): §5에 `services/ops-svc/src/modules/approvals/inbound/approvals.controller.ts`를 더한다. 구현은 `min(1)`을 도메인으로 넘기고 `max(1000)`은 남긴다(RV-01의 1,001자 400) |
+| RV-03 | 중간 | `services/ops-svc/test-int/fraud-approval-roundtrip.int.test.ts:287-313`, `docs/review/plans/F-04-15-stage.md:27`(S-2) | S-2는 (가) "빌드한 `identity-svc/dist/main.js`를 자식 프로세스로 띄우고 `seed-demo.mjs --apply`로 계정을 넣는다"로 정했는데, 시험은 (나) 같은 프로세스에 `IdentityAppModule.register`를 조립한다. 실제 모듈·DB·HTTP·gRPC를 쓰므로 겉은 진짜지만, 실제 `main.ts` 부트스트랩과 `seed-demo.mjs`를 지나지 않고 CI 빌드 줄(`ci-node.yml:177`)도 쓰지 않는다. `## 실패 확인`에도 이 결정 차이가 없다. | test/감독: (가)로 맞추거나, 감독이 S-2를 (나)로 다시 정하고 계획 §2·§5·`ci-node.yml`·`CLAUDE.md` 줄을 맞춘다 |
+| RV-04 | 낮음 | `tools/web-checks/console-commands/fraud-approval-actual.spec.mjs:58-69` | `consoleIssues(page)`가 모든 시험에서 409·403 상태의 콘솔 오류를 허용한다. 계획 §4.3은 "일부러 낸 409·403은 그 경로만 허용"이라고 했는데, 409를 일부러 내는 곳은 ⑯ 하나이고 403을 내는 곳은 없다. 다른 요청의 403/409가 숨을 수 있다. | test: ⑯만 approvals POST의 409를 허용하도록 시험별 허용 조건을 넘긴다 |
+| RV-05 | 낮음 | `services/ops-svc/test-int/fraud-approval-roundtrip.int.test.ts:661-668` | C-T68 ④의 취소 마감 뒤 칸이 `approval_request.status`가 `PENDING_APPROVAL`이고 `fraud_case_event`가 2개라고 단언한다. 계획의 C-T68 ④ 기대는 "409 `cancel-deadline-passed`·실행 0"뿐이고, 정본 C-T68 ③은 취소 마감에 표 취소 요청이 만료(행위자 SYSTEM)된다고 한다(`docs/features/control-tower.md:562`). 만료 작업을 돌리지 않은 지금 구현의 중간 상태를 고정하면, 승인 경로가 같은 순간에 만료를 반영하거나 작업이 도는 구현이 정본대로 고쳐져도 이 시험이 빨개진다. | test: 상태 단언을 "DONE 아님·실행 0"으로 줄이거나, 만료 작업을 돌려 `EXPIRED`를 보는 시험을 따로 둔다 |
+
+**확인했으나 문제 없음**
+
+- **시험 25개+2개가 다 있다**: 시드 7(`ⓐ`~`ⓖ`), 통합 12(C-T73 ①·②·③, LCH-310-S ③·⑦·⑨~⑫, C-T64·C-T65·C-T68 ④), 화면 6(⑬~⑱), 모델 +2(S-3·S-5). 이름의 ID·세부 번호가 계획 §4.1~§4.3과 같고, 빠지거나 이름이 바뀐 시험이 없다. 모델 `LCH-310-S S-3`·`S-5`는 계획이 S-3·S-5 결정을 가리키는 이름이다.
+- **0개 통과·영구 건너뛰기가 없다**: 두 파일 모두 `skip`·`only`·`todo`·`retry`·고정 대기(`waitForTimeout`)·`networkidle`·`page.route`·`force: true`·`page.$`·`as unknown as`가 없다. 화면 ⑭의 `expect.poll(Date.now(), ...)`는 분 경계를 기다리는 조건 대기다.
+- **정본 값**: 통합 ⑨가 `purchaseCount 7`·`limitPerPerson 2`·`scoreBand MEDIUM`·공유 속성 2·소명 `accepted 1/rejected 1/expired 1`·`snapshotHash` 64자·IP·연락처·그래프 칸 없음을 단언한다. 시드 시각은 15:30 UTC라 KST가 다음 날 00:30이고, 화면 ⑬이 DB 값에서 `Asia/Seoul` 글을 직접 만들어 대조한다. 409 `fraud-summary-not-viewed`·403 `fraud-approver-ineligible`·409 `approval-not-pending`·409 `cancel-deadline-passed`·422 `approval-scope-invalid`(기존 모델)·422 `approval-reason-required`(빈·공백)의 type을 정확히 본다.
+- **M12·S-3·S-5**: ⑨가 승인 전에 `identity.account`(ACTIVE)·`identity_verification` 행을 넣고(임시 시드로 M12를 확인한 기록이 있다), ⑩이 표 취소 마지막 쓰기 실패를 트리거로 주입해 `FAILED`·`canApprove` 참·기록 그대로를 본다. 모델 S-3·S-5는 계획의 [가정] 글을 그대로 쓴다. d5 §7.7의 두 글 행은 아직 develop에 없으므로(S-5의 별도 doc 커밋 전) 이 [가정] 글이 고정 시험의 기준이다.
+- **실제 무대**: 통합은 실제 PostgreSQL 18(ops·identity DB)·Valkey 8.1·identity HTTP/JWKS/gRPC·ops `AppModule`·queue/purchase `SetBookingRestriction` 원본 처리기를 쓴다. queue/purchase 저장소는 진짜 `MemoryBookingRestrictions` 어댑터이고, 취소 주소는 닫힌 포트, identity 장애는 gRPC 서버 닫기로 낸다. 화면은 실제 무대(`stage.mjs`)와 `PEAKET_CONSOLE_STAGE_FRAUD=1`을 전제로 하고 `page.route`를 쓰지 않는다. 시드 단위 시험의 가짜 저장소는 시드 도구의 경계이고, 같은 멱등·행 생성은 ⑨가 실제 Drizzle 저장소로 다시 본다.
+- **감사·양도 잠금**: 새 ⑨는 사건 기록(`ACTION_APPROVED`)의 이유·뺀 계정·첫 열람을 본다. 승인 감사 기록은 기존 `fraud-action-review.int.test.ts:225`(계획 §7 3 회귀)가 `audit_chain`의 `approvalId` payload로 보고, 양도 잠금 풀림은 기존 `fraud-action-http.test.ts:1132`·`:1147`(계획 §7 2)이 본다. 이 묶음이 그 둘을 다시 쓰지 않은 것은 계획의 §4.2 ⑨ 기대 범위와 같다.
+- **기준선**: 내가 돌린 시드 7/0/7과 모델 10/8/2가 계획 `## 실패 확인`과 같다. 통합 10/12·화면 `beforeAll` 실패는 기록대로이고, 0063 마이그레이션 실패는 F-01-11-s5 몫의 외부 차단으로 숨기지 않고 적었다. 시험은 건너뛰기 표시 없이 그대로 두었다(통합은 "미실행(0063 고침 전)"으로 적는 것이 맞다).
+- **C-T73 ③의 빈·공백 422**: `docs/features/control-tower.md:567`("③은 422 `approval-reason-required`"), `docs/design/d5-screen-blueprint.md:3507`("빈 칸. 서버는 422 `approval-reason-required`"), `docs/planning/04-ia-flows-screens.md:555`("판단 이유 칸(1~1000자, 필수)")가 정본이다. `''`·`'   '`를 422로 보는 시험의 절반은 맞고, 1,001자만 RV-01로 고친다.
+- **계획 크기**: 이 계획은 이 리뷰 전 41.7KB, 지금 52.5KB로 `docs/architecture.md`의 30KB [가정] 목표를 넘는다(ADR-0331 결정 2·8). 이 리뷰가 더한 분량은 시험 리뷰 몫이고, 계획 커밋을 줄이는 일은 감독 기록 때 본다.
+
+- 판정: 지적 반영 뒤 고정(RV-01~RV-05)
 
 ### 구현 리뷰
 
@@ -252,3 +281,4 @@ export function identitySeedRowsFor(accounts: readonly string[], tag: string): {
 | --- | --- | --- | --- | --- |
 | plan | ses_da8049034ffeGRS8jgjwnBqKo0 | deepseek-v4.1-flash | 2026-12-09T08:20+09:00 | 2026-12-09T08:55+09:00 |
 | test | ses_da7ea3ed9ffep08ssmi2pEGb2r | deepseek-v4.1-flash | 2026-12-09T09:05+09:00 | 2026-12-09T09:50+09:00 |
+| review | ses_da7b9566affefyXZ1DpQlppin4 | deepseek-v4.1-flash | 2026-12-09T09:55+09:00 | 2026-12-09T10:15+09:00 |
