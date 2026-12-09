@@ -149,7 +149,51 @@ GET /internal/v1/settlements/receivables?limit=<1..100>&cursor=<불투명>&statu
 
 ### 시험 리뷰
 
-(리뷰 담당이 채운다. B라 구현 리뷰는 없다. 지적은 `Fix-By: test`로 시험 담당이 고친 뒤 여기서 다시 본다. 고정 뒤에는 시험 파일을 고치지 않는다.)
+**판정: 시험 고정 보류(RV-01 고침 필요).** 새 시험 8개(①~⑧)가 계획 §4의 파일·층·이름에 있고, 기준 트리의 실패는 모두 없는 API·칸·함수·[더 보기] 때문이며, `skip`·`only`·재시도·고정 대기·`as any`/`as unknown as`가 없다. 다만 payment 키셋 시험 둘의 쪽 넘김 루프가 마지막 쪽에서 `cursor`를 null로 만들지 않아, 올바른 구현도 마지막 단언에서 실패한다(RV-01). 시험 담당이 고친 뒤 다시 본다.
+
+**받은 것**
+
+- 시험 커밋 `8aad076c6`(기준·계획 `1ef484f55`). `git diff --stat 1ef484f55..8aad076c6`에서 바뀐 파일 8개를 확인했다: `apps/console-host/src/pages/settlements/model/settlement-payout.test.mjs`, `.../ui/receivables-ui.test.mjs`, `.../ui/wiring.test.mjs`, `docs/review/plans/F-07-15-cursor.md`, `packages/contracts/test/receivable-cursor.test.ts`, `services/ops-svc/test/receivable-list.test.ts`, `services/payment-svc/test-int/receivable-list.int.test.ts`, `services/payment-svc/test/settlement-receivable-list.test.ts`. 제품 코드·`docs/api/openapi.yaml`·생성물·장부는 바뀌지 않았다.
+- 계획 §3.1~§3.5·§4 ①~⑧, openapi `listOpsReceivables`·`Receivable`, guidelines §3, settlement §7·§9·§13, d5 §7.10, authz-matrix §4.1, data.md `partner_receivable`와 대조했다.
+
+**명령과 결과**(저장소 뿌리, `D:/ticketpass/.claude/worktrees/lane-cs-f0715-cursor`)
+
+| 명령 | 결과 | 한 줄 |
+| --- | --- | --- |
+| `corepack pnpm --filter @peaket/contracts test test/receivable-cursor.test.ts` | **2 실패 / 1 통과** | 생성 스키마가 `status`를 지우고 openapi에 `status`·400·정렬 설명이 없다. `nextCursor` 응답 한 건은 통과 |
+| `corepack pnpm --filter @peaket/payment-svc test test/settlement-receivable-list.test.ts` | **2 실패 / 0 통과** | `page.items`가 없어 `TypeError`(저장소가 배열을 준다) |
+| `corepack pnpm --filter @peaket/payment-svc test:integration test-int/receivable-list.int.test.ts` | **2 실패 / 0 통과** | 같은 `page.items` `TypeError`. Docker 잠금 `lane-cs-F-07-15-cursor`(docker-2, 23:23:46~23:24:35)를 잡고 돌린 뒤 놓았다 |
+| `corepack pnpm --filter @peaket/ops-svc test test/receivable-list.test.ts` | **4 실패 / 1 통과** | ④는 payment 페이지를 `items`로 감싸 500, 400 경계도 500, ⑤는 배열만 읽어 `nextCursor`를 못 닫는다. payment 400 전달 한 건은 통과 |
+| `node --test apps/console-host/.../model/settlement-payout.test.mjs` | **1 실패 / 7 통과** | `appendReceivablePage is not a function` |
+| `node --test apps/console-host/.../ui/receivables-ui.test.mjs` | **1 실패 / 4 통과** | `nextCursor`가 있어도 [더 보기]가 없다 |
+| `node --test apps/console-host/.../ui/wiring.test.mjs` | **1 실패 / 7 통과** | 미수금 목록 호출이 첫 쪽 하나뿐이고 [더 보기]·`receivablesCursor` 배선이 없다 |
+| `node --check` 콘솔 `.mjs` 셋 | 0 | 문법 통과 |
+| `corepack pnpm exec eslint` 시험 7개 | 0 오류 | TS 시험 4개는 설정 밖 경고, 콘솔 `.mjs`는 통과 |
+| `node packages/contracts/scripts/check-generated.mjs` | 0 | 생성물이 계약과 같다 |
+| `python -X utf8 tools/doc-check/check_all.py` | 0 오류 / 26 경고 | 문서 점검 통과 |
+| `corepack pnpm exec turbo run typecheck --filter=@peaket/contracts --filter=@peaket/payment-svc --filter=@peaket/ops-svc` | contracts 통과, payment·ops 실패 | payment는 `ReceivableRecord[]`에 `items`·`nextCursor`·`cursor`가 없다는 오류, ops는 `unknown[]`에 페이지를 돌려주고 `cursor`를 넘긴다는 오류(시험 먼저 실패로 맞다) |
+| `corepack pnpm exec turbo run typecheck --filter=@peaket/console-host` | 통과(캐시) | 콘솔 `.mjs` 시험은 타입 검사 밖 |
+| `corepack pnpm lint` | 0 | 뿌리 ESLint 통과 |
+
+**발견**
+
+| ID | 정도 | 자리 | 무엇 | 다음 |
+| --- | --- | --- | --- | --- |
+| RV-01 | 중간(시험 결함) | `services/payment-svc/test/settlement-receivable-list.test.ts` 56~70, `services/payment-svc/test-int/receivable-list.int.test.ts` 74~90 | 쪽 넘김 루프가 `nextCursor === null`인 마지막 쪽에서 `cursor = page.nextCursor`를 하지 않고 `continue`한다. 올바른 구현도 `cursor`가 3쪽 커서로 남아 마지막 `expect(cursor).toBeNull()`이 실패한다. 지금은 `page.items`가 없어 그 앞에서 실패하므로 기준 실패 표에는 드러나지 않는다. | `Fix-By: test` — 마지막 쪽에서도 `cursor`에 null을 넣고 `break`하거나 `cursor = page.nextCursor`를 null 검사 앞으로 옮긴다. 고친 뒤 이 리뷰에서 다시 본다. |
+
+**확인했으나 문제 없음**
+
+- **계약 ①**: `ListOpsReceivablesQueryParams`가 `cursor`·`limit`·`status`를 보존하고 `status`는 `OPEN`·`BILLED` 배열만 받으며 문자열·모르는 값·섞인 값을 거절한다. `limit` 1~100 경계와 `nextCursor` 문자열/null을 본다. openapi는 `status`의 `in: query`·`style: form`·`explode: false`·배열 enum, 400 응답, `nextCursor` 설명과 200의 `nextCursor` 타입을 단언한다. 구현이 계획 §3.2·§3.4대로면 통과한다.
+- **키셋 ②·③**: 같은 발생 시각 두 줄이 쪽 경계에 걸리는 2·2·2·1 쪽에서 합친 ID가 전체와 같고(중복·누락 없음), 쪽 안에서도 `(createdAt DESC, id DESC)`이며, `nextCursor`는 마지막으로 돌려준 줄의 base64url `${ms}:${id}`다. `status` 필터(OPEN·BILLED, CLOSED)와 빈 결과, 정확히 `limit`줄인 마지막 쪽의 null을 본다. payment 내부 페이지 모양(`{items,nextCursor}`)은 저장소 시험이 닫고, ops 어댑터 시험이 소비자 쪽 모양을 닫는다. ②의 RV-01만 빼면 계획 §4 ②·③을 덮는다.
+- **ops ④·⑤**: viewer·operator·commander가 `{limit:2,cursor:'c1',status:['OPEN','BILLED']}`를 payment에 그대로 넘기고 `{items,nextCursor:'c2'}`·`no-store`를 돌려준다. `status` 중복은 줄고 생략하면 payment에 `status`를 안 보낸다. `limit=0`·`101`·`2.5`·`abc`, `status=CLOSED`·`OPEN,CLOSED`·빈 값, `cursor=`는 400이고 payment 호출 0이다. 어댑터는 쿼리에 `limit`·`cursor`·`status=OPEN%2CBILLED`를 싣고 페이지를 그대로 돌려주며, `nextCursor`가 `''`·숫자·없음이거나 `items`가 배열이 아니면 503, payment 400은 그대로 전한다.
+- **콘솔 ⑥·⑦·⑧**: `appendReceivablePage`가 겹치는 `receivableId`를 한 번만 남기고 새 줄을 뒤에 붙이며 지금 줄을 바꾸지 않고, `nextCursor` null·빈 문자열·없음·비문자열은 null, 방금 보낸 커서와 같으면 `repeated: true`다. 표는 `nextCursor`가 있을 때만 [더 보기]를 보이고 휴대폰에서도 남기며 동작 단추 네 개는 없앤다. 연결 화면은 첫 쪽과 [더 보기]가 같은 `limit`·`status`를 쓰고 `appendReceivablePage`·`setReceivablesCursor`로 잇고, 같은 커서면 오류 알림·추가 호출 없이 커서를 비우며, 동작 성공은 같은 `receivableId` 줄만 바꾼다.
+- **기존 단언**: `wiring.test.mjs`의 낡은 `listOpsReceivables({ limit: 100 })` 정규식 한 줄은 계획 §4가 허용한 변경이다. 새 F07C ⑧이 모든 미수금 목록 호출의 `limit: 100`과 `status: ['OPEN','BILLED']`를 다시 확인하므로 약화가 아니다. J-T32 ⑤~⑧의 다른 단언은 그대로다.
+- **금지 패턴·범위**: 새 시험에 `skip`·`only`·`retry`·고정 대기·`as any`·`as unknown as`가 없다. 시험 커밋은 시험 파일과 계획 파일만 바꾸고 제품·openapi·생성물은 없다. `git diff --check` 0, `gen:check` 0, `doc-check` 0 오류, `node --check`·`lint` 0.
+- **authz 행**: 계획 §3.6의 authz-matrix §4.1 행은 구현 커밋의 문서 변경이라 시험 파일이 없다. 구현 뒤 `doc-check`와 정본 대조로 본다(계획 §4에 시험 항목이 없다).
+- **Docker**: payment 통합 시험은 잠금 `lane-cs-F-07-15-cursor`를 잡고 돌렸고(다른 갈래가 `docker` 자리를 쥐고 있어 빈 `docker-2`를 썼다), 끝난 뒤 놓았다. 이 시험이 띄운 컨테이너는 남지 않았다.
+- **역할 검사**: 이 리뷰 커밋 뒤 `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`는 `[구성] F-07-15-cursor - 코드 묶음에 impl 커밋이 없다`만 남는다(구현 전 B 묶음의 정상).
+
+**판정: 시험 고정 보류 — RV-01을 고친 뒤 다시 본다.** RV-01은 올바른 구현을 막는 시험 결함이라 시험 담당이 `Fix-By: test`로 고쳐야 한다. 그 밖의 시험은 계획·정본의 계약과 경계를 정확히 단언하고 기준 트리에서 기록대로 실패한다.
 
 ## 시험 결과
 
@@ -192,6 +236,7 @@ GET /internal/v1/settlements/receivables?limit=<1..100>&cursor=<불투명>&statu
 | --- | --- | --- | --- | --- |
 | plan | ses_da5058ebcffeXN6MpnHI1C0CLa | deepseek-v4.1-flash | 2026-12-09T22:40:00+09:00 | 2026-12-09T22:48:43+09:00 |
 | test | ses_da4ef1786ffe8ZB8lA87DuG5j2 | deepseek-v4.1-flash | 2026-12-09T22:56:35+09:00 | 2026-12-09T23:06:53+09:00 |
+| review | ses_da4da18d2ffepyrz49sw4Dg4hM | deepseek-v4.1-flash | 2026-12-09T23:12:00+09:00 | 2026-12-09T23:32:00+09:00 |
 
 ## 감독에게
 
