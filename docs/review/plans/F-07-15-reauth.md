@@ -1,0 +1,105 @@
+# 작업 계획: F-07-15-reauth — SCR-049 지급 묶음 승인 재인증 안내 글
+
+- **무엇**: SCR-049 정산 지급 화면의 지급 묶음 승인 `ReauthDialog`가 `description`을 넘기지 않아 공용 기본 글("회차 취소 확정은 되돌릴 수 없습니다…")을 보인다. 이 화면의 지급 승인 설명을 넘기고 `act="APPROVAL"`·패스키 흐름을 시험 하나로 고정한다. 검토 기록이며 규범이 아니다. 정본과 다르면 정본이 이긴다.
+- **바탕**: `D:/ticketpass/.claude/worktrees/lane-cs-f0715-reauth`, 가지 `feature/lane-cs-F-07-15-reauth`, 기준 `origin/develop` `97d3502de`. 앞선 [F-07-15-scr049](F-07-15-scr049.md) `## 감독에게` 6이 이 묶음을 연다.
+- **묶음·열차**: `F-07-15-reauth`(B 코드, 시험 먼저). 계획 → 시험 → 시험 리뷰 → 시험 고정 → 구현 → 기록. B라 구현 리뷰는 없다(ADR-0372·0373). `R-991` 다음 묶음이고 기록은 `R-994`. diff는 콘솔 두 파일과 이 계획뿐이고 F-04-15·K5·F-02-7·파트너 이름 묶음은 건드리지 않는다.
+- **정본**: [d5 §3.5·§7.10](../../design/d5-screen-blueprint.md), [settlement §7·§13](../../features/settlement.md), [authz-matrix §6](../../security/authz-matrix.md), [F-07-15-scr049 §0.3](F-07-15-scr049.md), [architecture §8.6](../../architecture.md).
+- **말풀이**: '재인증'은 위험한 동작 직전에 비밀번호·인증 앱 코드(commander는 패스키까지)로 다시 확인하는 단계다(d5 §3.5). '공용 기본 글'은 `description`이 없을 때 쓰는 회차 취소 화면의 글이다.
+
+## 0. 지금 상태와 근거
+
+### 0.1 정산 화면의 지급 승인만 기본 글을 보인다
+
+- `apps/console-host/src/pages/settlements/ui/ConnectedPage.tsx:717`은 `open`·`onClose`·`onDone`(=`approveBatch`, `:259-276`)만 넘겨 `description`이 없다. [지급 묶음 승인하기]가 `setReauthOpen(true)`로 연다(`:526`). 회차 취소가 아니라 결제사에 지급을 요청하는 승인이다.
+- 같은 화면의 미수금 `ReauthDialog`는 자기 설명을 넘긴다(`:710-716`). 공용 기본 글은 회차 취소 화면의 글(`apps/console-host/src/features/admin-reauth/ReauthDialog.tsx:12`)이고 `description`이 없으면 쓰인다(`:26`).
+- J-T32 ③은 `ReauthDialog` 존재만, J-T32 ⑥은 미수금 대화상자의 `description=`만 본다(`wiring.test.mjs:293-307`, `:314-364`). 지급 승인 글은 아무도 보지 않았다.
+- F-07-15-scr049 §0.3도 같은 고침을 예고했다(`docs/review/plans/F-07-15-scr049.md:41`). `## 감독에게` 6은 범위 밖이라 두었다(`:347`).
+
+### 0.2 공용 부품을 고칠 필요가 없다
+
+기본 `act`는 `APPROVAL`이고(`ReauthDialog.tsx:26`), `APPROVAL`이면 `requestApprovalReauth`를 부른다(`:50`). 그 함수는 `act: 'APPROVAL'`, `withPasskey: true`로 부르고(`apps/console-host/src/features/admin-reauth/api.ts:180-197`), 패스키 창을 띄우며(`:186-190`), `factors`에 `passkey`가 없는 토큰은 쓰지 않는다(`:183`, `:190`). 그래서 공용 부품은 그대로 두고 부르는 쪽에서 `description`과 `act="APPROVAL"`만 명시한다.
+
+### 0.3 문구 근거와 고른 글
+
+d5 §7.10은 "지급한 돈은 결제사가 되돌려 주지 않습니다"라고 적고(`docs/design/d5-screen-blueprint.md:3612`), d5 §3.5는 패스키가 붙는 작업의 첫 단계 본문에 다음 단계를 미리 적으라고 정한다(`:497`). 같은 화면의 미수금 설명(`ConnectedPage.tsx:713`)과 같은 틀을 써서 §2의 글을 고른다. 새 문구를 정본에 더하지 않고 d5의 규칙만 화면 글로 옮긴다.
+
+## 1. 목표와 비목표
+
+- **목표**: 지급 승인 `ReauthDialog`에 위 설명과 `act="APPROVAL"`을 넘겨 패스키 갈래를 그대로 쓴다. 기본 글을 쓰지 않고 공용 기본 글·다른 화면·미수금 대화상자는 그대로임을 시험 하나로 고정한다.
+- **비목표**: 공용 `ReauthDialog`의 기본 글·props·`api.ts`를 고치지 않는다(회차 취소 화면에는 그 글이 맞다). 정산 화면 밖(CS 승인·계약 승인 카드)의 같은 문제는 `## 감독에게`에만 적는다. 지급 승인 흐름·서버·계약·openapi·생성물·문서 정본, 미수금 대화상자·표·보드·`states.ts` 미리보기를 바꾸지 않는다.
+
+## 2. 바꿀 파일과 정확한 변경
+
+- **계획(이 커밋)**: `docs/review/plans/F-07-15-reauth.md` 하나.
+- **시험 커밋(시험 담당)**: `apps/console-host/src/pages/settlements/ui/wiring.test.mjs`에 `F07R ①` 하나. 제품 코드는 바꾸지 않는다.
+- **구현 커밋(구현 담당)**: `apps/console-host/src/pages/settlements/ui/ConnectedPage.tsx:717` 한 자리만 아래처럼 바꾼다. 모델·부품·import는 바꾸지 않고 기존 화면처럼 인라인으로 넘긴다. 시험 파일은 고치지 않는다.
+
+```tsx
+<ReauthDialog
+  open={reauthOpen}
+  act="APPROVAL"
+  description="지급 묶음을 승인하면 결제사에 지급을 요청합니다. 지급한 돈은 결제사가 되돌려 주지 않습니다. 비밀번호와 인증 앱의 6자리 코드를 넣고, 이어서 뜨는 패스키 창에서 확인해 주세요."
+  onClose={() => setReauthOpen(false)}
+  onDone={(token) => void approveBatch(token)}
+/>
+```
+
+- `docs/review/plans/F-07-15-scr049.md`의 `## 감독에게` 6은 고치지 않고, 닫았다는 사실은 기록 담당이 R-994에 남긴다.
+
+## 3. 시험 계획
+
+- **파일**: `apps/console-host/src/pages/settlements/ui/wiring.test.mjs`(기존 파일에 하나 더한다). 기존 `jsxTag`·`onDoneReferences`·`functionBlock`·`read`를 그대로 쓴다.
+- **ID·이름**: `F07R ① 정산 지급 승인 재인증은 회차 취소 기본 글 대신 지급 묶음 승인을 설명하고 act APPROVAL·패스키 흐름을 쓴다`
+- **단언**:
+  1. `functionBlock`으로 `approveBatch`를 자르고 `onDone`이 그 함수를 가리키는 여는 태그를 고른다.
+  2. 공용 기본 글이 여전히 `회차 취소 확정은`으로 시작하는지 본다(기본 글 무변경).
+  3. 고른 태그의 `description` 값이 §2의 글과 정확히 같고 `회차 취소`가 없는지 본다.
+  4. 고른 태그에 `act="APPROVAL"`이 있는지 본다.
+  5. `ReauthDialog.tsx`의 `APPROVAL` 갈래(`requestApprovalReauth`)와 `api.ts`의 `withPasskey: true`·`hasPasskeyFactor` 거르기가 남았는지 본다(패스키 흐름 무변경).
+- **구현 전 실패**: 3번에서 `description`이 없어 `AssertionError: 지급 묶음 승인 재인증에 description을 넘기지 않아 회차 취소 기본 글이 보인다`로 1건 실패한다. 지금 태그는 세 prop만이라 기본 글이 그려진다.
+- **구현 뒤 통과**: `wiring.test.mjs` 9건(기존 8 + 새 1). 기존 J-T32 ⑥·F07C ⑧의 미수금 단언도 그대로 통과해야 한다.
+- `skip`·`only`·`retry`·고정 대기·`as any`·`as unknown as` 없이 소스 문자열만 읽는다.
+
+## 실패 확인
+
+시험 담당이 시험 커밋 뒤 채운다. 제품 코드는 아직 바꾸지 않는다.
+
+- 계획 단계 확인(2026-12-10, plan 담당): 저장소 밖 임시 탐침으로 현재 트리에서 `description` 부재로 위 3번 단언이 실패함을 확인했다(커밋하지 않음). 태그는 `<ReauthDialog open={reauthOpen} onClose={...} onDone={(token) => void approveBatch(token)} />`이고 공용 기본 글은 "회차 취소 확정은 …"이었다.
+
+| 명령 | 결과 | 한 줄 까닭 |
+| --- | --- | --- |
+| `node --test apps/console-host/src/pages/settlements/ui/wiring.test.mjs` | (시험 담당이 채운다) |  |
+
+## 리뷰
+
+시험 리뷰 담당이 채운다. B라 구현 리뷰는 없다.
+
+## 4. 게이트
+
+- `node --test apps/console-host/src/pages/settlements/ui/wiring.test.mjs` — 구현 전 1 실패, 구현 뒤 9 통과.
+- `node --test .../model/settlement-payout.test.mjs`(7)·`.../ui/receivables-ui.test.mjs`(4) 통과.
+- `corepack pnpm --filter @peaket/console-host test`·`typecheck`.
+- `node --check apps/console-host/src/pages/settlements/ui/wiring.test.mjs`; `corepack pnpm lint`.
+- `python -X utf8 tools/doc-check/check_all.py`(오류 0).
+- `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` — 계획 커밋만 있으면 `[구성]` 실패가 맞고, 합치기 전에 다시 돌려 통과를 확인한다.
+- T2 브라우저 확인은 범위 밖. 정적 문자열이라 시험으로 확인한다.
+
+## 5. 손댈 파일과 차례
+
+- **계획(이 커밋)**: 이 파일 하나.
+- **시험 커밋(시험 담당)**: `wiring.test.mjs`의 `F07R ①`과 이 계획의 `## 실패 확인`·담당 표. 제품 코드·정본은 그대로다.
+- **시험 리뷰 커밋(리뷰 담당)**: `## 리뷰`를 채운다. 지적은 `Fix-By: test`로 고친다.
+- **구현 커밋(구현 담당)**: `ConnectedPage.tsx:717` 한 자리, 이 계획의 `## 시험 결과`·담당 표. 시험이 정본과 어긋나 보이면 `## 시험 이의`에 적고 멈춘다.
+- **기록 커밋(기록 담당)**: `R-994`와 `docs/PROGRESS.md`·장부·`docs/lanes/`(필요하면 BUILD_ORDER). 이 커밋들은 그 파일을 안 고친다.
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | ses_da2f1a882ffeUmCHtCFVPiB1OF | deepseek-v4.1-flash | 2026-12-10T08:00:00+09:00 | 2026-12-10T08:20:00+09:00 |
+
+## 감독에게
+
+1. **다른 화면의 같은 문제**: `pages/cs-approvals/ui/ConnectedPage.tsx:307`과 `.../ContractApprovalCard.tsx:181`은 부정 예매·계약 승인인데도 회차 취소 기본 글을 보인다. 회차 취소 화면(`pages/cancellation/ui/ConnectedPage.tsx:536`)은 기본 글이 맞다. 이 묶음은 SCR-049만 고친다.
+2. **시험 ID**: `F07R ①`은 새 ID라 settlement §13 J-T32 목록에 없다. 기록 담당은 장부 notes에 "J-T32 승인 재인증 글 보강, F07R 1건"으로 남기고 J-T32 시험 이름은 바꾸지 않는다.
+3. **열차**: `R-991` 다음의 작은 묶음이고 기록은 `R-994`다. F-04-15·K5·F-02-7·파트너 이름 묶음과 겹치지 않게 한 자리와 시험 파일만 만진다.
