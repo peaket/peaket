@@ -29,7 +29,7 @@
 | C-T10 | ③ | 자동화 제어 긴급 정지 스위치 | ③ 다시 켜려면 2인 승인이 필요하다. 세부 번호는 2026-11-22 BAT-360 계획이 나눴다(둘째가 사후 검토 몫) | ID만 | B | 시험: services/ops-svc/test/post-review.test.ts |
 | C-T11 | — | 시스템 자동 조치 감사 기록 | 에러 버짓 50% 소진에 따른 목표치 자동 감축이 행위자 '시스템(SYSTEM)'으로 감사 로그에 온전히 기록되고, 같은 때 콘솔 SEV2 '예산 50% 감축… | 빈칸 | B | — |
 | C-T12 | — | Degraded Mode 전이 감사 기록 | 자동이든 수동이든 모든 Degraded Mode 활성화 이력이 감사 로그에 빠짐없이 기록된다. | 자동 시험 | B | 시험: services/ops-svc/test/f026-degraded-contract.test.ts |
-| C-T13 | — | ops-svc 장애 시 런북 구동 | ops-svc가 멈춘 상태에서 비상 Job으로 런북을 돌려 전파 p99 ≤ 10초를 달성한다. 두 사람의 서명이 필요한 묶음에 KMS 서명이 없거나 하나뿐이면… | 자동 시험 | B | 시험: services/admission-ctrl/test/f027-runbook-cli-control.test.ts |
+| C-T13 | — | ops-svc 장애 시 런북 구동 | ops-svc가 멈춘 상태에서 비상 Job으로 런북을 돌려 전파 p99 ≤ 10초를 달성한다. 두 사람의 서명이 필요한 묶음에 KMS 서명이 없거나 하나뿐이면… | 자동 시험 | B | 시험: services/admission-ctrl/test-int/f027-runbook-kms-anchor.int.test.ts… |
 | C-T14 | — | 대규모 관제 지표 반영 지연시간 | 초당 3만 건의 원천 텔레메트리(시스템이 내보내는 지표·로그·요청 기록 같은 운영 신호) 이벤트가 들어오는 환경에서 신선도 두 길(누적 길: 심장 박동 발행 →… | 빈칸 | B | — |
 | C-T15 | — | 관측 스택 전체 정지 시 생존성 | 메트릭 수집 스택이 마비되면 데드맨 스위치가 바로 작동한다. 관측 스택과 함께 멈춘 Grafana 대신 외부 합성 점검과 콘솔의 Prometheus 밖… | 빈칸 | B | — |
 | C-T16 | — | 법정 24시간 조치 기한 준수 | 신고기관·수사기관 공문 등록 후 22시간이 지난 시점까지 미처리면 SEV2 보안 경보가 자동으로 발령되고, 조치 결과서가 정상으로 출력된다. | 자동 시험 | B | 시험: apps/console-host/src/pages/compliance/model/compliance.test.mjs, apps/console-host/src/pages/compliance/notice-pane… |
@@ -51,7 +51,7 @@
 | C-T27 | ① | 감사 기록 변조 탐지 | ① mac 불일치로 SEV2가 나오고 | 자동 시험 | B | 시험: services/ops-svc/test-int/audit-chain-mac.int.test.ts |
 | C-T27 | ② | 감사 기록 변조 탐지 | ② 보안 사고 기록이 나온다. | ID만 | B | 시험: services/ops-svc/test-int/audit-chain-mac.int.test.ts |
 | C-T27 | ③ | 감사 기록 변조 탐지 | ③ 앵커 뒤 끝 기록의 삭제는 드러나지 않으므로 남는 한계(최대 5분)로 기록된다(세부 번호는 추천 적용 2026-11-21, BAT-355 계획) | 자동 시험 | B | 시험: services/ops-svc/test-int/audit-chain-mac.int.test.ts |
-| C-T28 | — | 런북 서명과 연결 신원 | 서명이 하나뿐인 묶음(명령 3 정지 묶음 제외), 같은 운영자가 두 번 서명한 묶음, 5분 지난 묶음, 이미 쓴 commandId의 묶음, operator 한… | 자동 시험 | B | 시험: deploy/platform/mesh/test/runbook-control-port.test.mjs, services/admission-ctrl/test/f027-runbook-cli-control.test… |
+| C-T28 | — | 런북 서명과 연결 신원 | 서명이 하나뿐인 묶음(명령 3 정지 묶음 제외), 같은 운영자가 두 번 서명한 묶음, 5분 지난 묶음, 이미 쓴 commandId의 묶음, operator 한… | 자동 시험 | B | 시험: deploy/platform/mesh/test/runbook-control-port.test.mjs, services/admission-ctrl/test-int/f027-runbook-kms-anchor.in… |
 | C-T29 | — | 홈 구성 저장 | operator가 판매 승인 전 공연을 배너에 넣고, 대체 텍스트 없이 저장하고, 두 운영자가 같은 판으로 거의 동시에 저장하고, viewer가 저장을… | 자동 시험 | B | 시험: apps/console-host/src/pages/notices/model/home-layout.test.mjs, apps/console-host/src/pages/notices/model/notice-act… |
 | C-T30 | ① | 판단 위젯 요약과 원인 분석 링크 | ① 판매 진행 중 탭에서 Redis 메모리를 주의 기준 [가정] 위로 올리면 포화도 요약이 '주의'로 바뀐다 | 자동 시험 | B | 시험: apps/console-host/src/pages/dashboard/ui/live/live-widgets.test.mjs, services/ops-svc/test-int/ops-readiness.int.tes… |
 | C-T30 | ② | 판단 위젯 요약과 원인 분석 링크 | ② 시험 서비스가 새 종류의 오류를 내면 1분 [가정] 안에 '새로 생긴 오류 종류' 수가 1 늘고, 상위 오류 목록에 나온다 … 는 Sentry 연동 몫) | ID만 | B | 시험: apps/console-host/src/pages/dashboard/ui/board-links.test.mjs, apps/console-host/src/pages/dashboard/ui/live/live-wi… |
@@ -358,6 +358,6 @@
 | v5.0.0-16.5.2 | — | L2 | 외부 자원 접근이 실패해도 안전하게 동작한다. | 자동 시험 | B | 시험: services/ops-svc/test-int/f022-pg-switch-e2e.int.test.ts |
 | v5.0.0-16.5.3 | — | L2 | 예외가 나도 안전하게 실패하고, 검증 오류가 있는데도 거래를 처리하는 fail-open을 막는다. | ID만 | B | 다른 곳 시험: packages/platform/test/circuit-breaker.test.ts, services/core-svc/test-int/image-job.int.test.ts 외 83곳 (영역:… |
 | v5.0.0-2.3.5 | — | L3 | 고가치 업무 흐름에는 여러 사람의 승인을 요구한다. | 자동 시험 | B | 시험: services/ops-svc/test/command-lifecycle-http.test.ts |
-| v5.0.0-4.1.5 | — | L3 | 아주 민감하거나 여러 시스템을 거치는 요청·거래에는 전송 보호 위에 메시지마다 디지털 서명을 더한다. | 자동 시험 | B | 시험: services/admission-ctrl/test/f027-runbook-cli-control.test.ts, services/purchase-svc/test/f027-runbook-bundle.test.t… |
+| v5.0.0-4.1.5 | — | L3 | 아주 민감하거나 여러 시스템을 거치는 요청·거래에는 전송 보호 위에 메시지마다 디지털 서명을 더한다. | 자동 시험 | B | 시험: services/admission-ctrl/test-int/f027-runbook-kms-anchor.int.test.ts… |
 | v5.0.0-8.4.2 | — | L3 | 관리 화면 접근에는 지속적인 신원 확인, 기기 보안 상태 평가, 맥락 위험 분석 같은 여러 겹의 보안을 두고, 네트워크 위치나 신뢰 단말만으로 인가하지 않는다. | 빈칸 | B | 영역: apps/console-host, apps/widgets |
 | v5.0.0-14.2.7 | — | L3 | 민감 정보에 보존 등급을 매기고, 쓸모없어진 데이터를 정한 일정이나 상황에 따라 자동으로 지운다. | ID만 | B | 다른 곳 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/payment-svc/test-int/payment-confirm-runner.i… |

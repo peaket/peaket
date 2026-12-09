@@ -490,3 +490,10 @@ A 등급: 구현이 고정된 시험을 모두 통과하고 `## 시험 결과`�
 - 새 방향 결정은 없다. §10 4의 demo 시뮬레이터 축소는 정본(ADR-0366 결정 8)과 코드를 맞추는 작은 변경이라, 이견이 있으면 구현 전에 알려 달라.
 - [가정]으로 정한 값: 새 환경 이름, 날짜 경로 제거, 달력 7년, `replayed`를 적용으로 셈, 만료 묶음의 "새 명령 ID" 안내. 새 ADR에 적는다.
 - 멈추고 물을 조건: 실제 AWS 계정·버킷·키 생성, `terraform apply`, `develop` 밖 원격 가지·태그 푸시, 비용이 드는 일.
+
+## 기록
+
+- 기록 담당(2026-12-09, `ses_da67acd53ffexBihv2bIv342YS`, deepseek-v4.1-flash). `docs/PROGRESS.md`에 R-985를 넣고 가장 오래된 R-976을 `docs/progress-archive.md`로 옮겼다. `docs/BUILD_ORDER.md` F-02-7 행과 OPS-310 단계 줄 꼬리에 T1이 끝난 범위와 남은 T3/T4를 적었고, 완성 장부 여섯을 `node tools/ci/ledger.mjs`로 다시 만들었다. `docs/lanes/lane6-cleanup.md`에 계획 '감독에게'와 구현 리뷰 '남은 위험'을 옮겼다. 제품 코드·시험 코드는 고치지 않았다.
+- R-985 요약: F-02-7-local(A, OPS-310)은 T1만 닫았다 — moto KMS 키 둘로 CLI가 서명하고 실제 `start()` 받는 쪽이 공개키로 확인하는 Docker 통합 16/16, `S3RunbookAuditSink`의 Object Lock(컴플라이언스·달력 7년·SHA-256)와 흉내 S3, `PARTIAL`/`FAILED` 뒤 실패 주소만 같은 ID로 재전송·`replayed` 적용, 흉내 KMS/S3/파일 sink/`SIMULATOR`를 local·ci만으로 좁히고 demo 거부, 비상 Job·메시 정책 로컬 확인. 시험 26/26(단위 5·admission 통합 16·ops 통합 5)과 통합 16/16이 통과했고 구현 리뷰 지적은 0이다(ADR-0449).
+- 게이트(작업 폴더, 2026-12-09): `python -X utf8 tools/doc-check/check_all.py` 오류 0·경고 19(기존 경고), `node tools/ci/ledger.mjs --batch F-02-7 --require` 통과(미검증 0·다른 단계 0), `node tools/ci/ledger.mjs --check` 통과, `node tools/ci/release-scope.mjs --check` 통과(기능 118·release 39·frozen-local 79), `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` 통과.
+- 남은 것(이 기록으로 닫지 않는다): T3 비상 Job 차트·Kyverno·Pod Identity·IAM·KMS 서명 키 Terraform(`F-02-7-t3`), T4 실제 AWS KMS·S3 Object Lock 삭제 거절·`GetObjectRetention`·Job·CloudTrail, kind·브라우저 확인, ops-svc 복구 뒤 앵커를 감사 체인에 넣는 모양(§11). 그래서 F-02-7 행은 `일부 완료`, OPS-310 단계 줄은 체크하지 않았고, `docs/release/v1-scope.md`·`v1-scope.json`의 F-02-7 상태(`일부 완료`·frozen-local)도 그대로다. `records.mjs --check`는 이 가지에서 아직 정합 표에 없는 R-978~R-980·R-985 행을 요구하므로(다른 가지 몫인 R-981~R-984는 그 가지가 맡는다) 이 기록에서는 표를 고치지 않았다.
