@@ -25,7 +25,8 @@ export const ReceivableAction = zod.object({
   "eventId": zod.string().nullish(),
   "amount": zod.int().optional(),
   "remaining": zod.int().optional(),
-  "status": zod.enum(['OPEN', 'OFFSET', 'GUARANTEE', 'BILLED', 'CLOSED', 'WRITTEN_OFF']).optional()
+  "status": zod.enum(['OPEN', 'OFFSET', 'GUARANTEE', 'BILLED', 'CLOSED', 'WRITTEN_OFF']).optional(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional().describe('미수금이 생긴 시각. settlement §7의 청구·보증 30일 유예를 셈하는 기준이다(더하기만 하는 읽기 전용 칸, F-07-15-scr049)')
 }).optional().describe('미수금(상계 → 보증 → 청구)')
 }).describe('미수금 수동 전이 결과(J-T11 ⑤, F-07-15). 청구·회수·손실을 한 번만 적용하고 남은 금액을 돌려준다')
 

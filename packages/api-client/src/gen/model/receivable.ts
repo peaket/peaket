@@ -27,4 +27,6 @@ export interface Receivable {
   amount?: number;
   remaining?: number;
   status?: ReceivableStatus;
+  /** 미수금이 생긴 시각. settlement §7의 청구·보증 30일 유예를 셈하는 기준이다(더하기만 하는 읽기 전용 칸, F-07-15-scr049) */
+  readonly createdAt?: string;
 }

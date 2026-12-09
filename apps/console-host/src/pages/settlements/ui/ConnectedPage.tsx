@@ -5,11 +5,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiError } from '@peaket/api-client';
-import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { BOARD_PEOPLE, NoAccess, ReadOnlyScope } from '@/features/screen-access';
 import { useChosenRole, usePreviewHost } from '@/features/preview-host';
 import { ensureConsoleApi } from '@/shared/api';
+import { useLayout } from '@/shared/lib/layout';
 import { Overlay } from '@/shared/ui/Overlay';
 import {
   canApprove,
@@ -24,6 +24,11 @@ import {
   mapBatchDetail,
   mapReceivable,
   mapStatement,
+  receivableBody,
+  receivableFormError,
+  receivableKeyAfter,
+  receivableProblem,
+  receivableResult,
   remainingText,
   statusLabel,
   won,
@@ -31,9 +36,14 @@ import {
   type BatchDetail,
   type BatchRow,
   type LoadKind,
+  type ReceivableActionKind,
+  type ReceivableActionView,
+  type ReceivableForm,
   type ReceivableRow,
   type StatementRow,
 } from '../model/settlement-payout';
+import { ReceivableActionDialog, type ReceivableFormError } from './ReceivableActionDialog';
+import { ReceivableTable } from './ReceivableTable';
 
 const TITLE = '정산 지급';
 const todayKst = (): string => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
@@ -41,8 +51,20 @@ const newKey = (): string => (globalThis.crypto?.randomUUID ? globalThis.crypto.
 
 type Screen = { kind: LoadKind; message?: string };
 
+/** 확인 대화상자의 상태(계획 §3.3). 멱등 키는 대화상자를 열 때 한 번 만들고 그 대화상자의 다시 시도에 쓴다 */
+interface ReceivableDialogState {
+  row: ReceivableRow;
+  kind: ReceivableActionKind;
+  action: ReceivableActionView;
+  form: ReceivableForm;
+  key: string;
+  error: ReceivableFormError | null;
+  busy: boolean;
+}
+
 export function ConnectedPage() {
   const chosen = useChosenRole();
+  const layout = useLayout();
   const [sp, setSp] = useSearchParams();
   const [payoutDate, setPayoutDate] = useState(sp.get('date') ?? todayKst());
   const [selected, setSelected] = useState(sp.get('batch'));
@@ -58,6 +80,8 @@ export function ConnectedPage() {
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [reauthOpen, setReauthOpen] = useState(false);
+  const [receivableDialog, setReceivableDialog] = useState<ReceivableDialogState | null>(null);
+  const [receivableReauthOpen, setReceivableReauthOpen] = useState(false);
   const [portoneOpen, setPortoneOpen] = useState(false);
   const [bulkPayoutId, setBulkPayoutId] = useState('');
   const [form, setForm] = useState<{ pg: 'TOSS' | 'PORTONE'; pgStore: 'STANDARD' | 'ESCROW'; portoneAmount: string; observedAt: string }>({
@@ -229,6 +253,77 @@ export function ConnectedPage() {
       setNotice({ tone: 'bad', text: problemText(e) });
     } finally {
       setBusy(false);
+    }
+  };
+
+  const openReceivable = (row: ReceivableRow, action: ReceivableActionView) => {
+    if (action.disabled) return;
+    const nextKey = newKey();
+    setReceivableDialog({ row, kind: action.kind, action, form: { reason: '', amount: '' }, key: nextKey, error: null, busy: false });
+  };
+
+  const confirmReceivable = () => {
+    if (!receivableDialog || busy) return;
+    const error = receivableFormError(receivableDialog.kind, receivableDialog.row.remaining, receivableDialog.form);
+    if (error) {
+      setReceivableDialog((d) => (d ? { ...d, error } : d));
+      return;
+    }
+    setReceivableDialog((d) => (d ? { ...d, error: null } : d));
+    setReceivableReauthOpen(true);
+  };
+
+  const runReceivable = async (token: string) => {
+    if (!receivableDialog || busy) return;
+    setBusy(true);
+    setReceivableDialog((d) => (d ? { ...d, busy: true, error: null } : d));
+    try {
+      const ops = await import('@peaket/api-client/endpoints/ops');
+      const headers = { 'Idempotency-Key': receivableDialog.key, 'x-reauth-token': token };
+      let raw: unknown;
+      switch (receivableDialog.kind) {
+        case 'GUARANTEE':
+          raw = (await ops.createOpsReceivableGuaranteeCollection(receivableDialog.row.receivableId, receivableBody('GUARANTEE', receivableDialog.form), { headers })).data;
+          break;
+        case 'BILLING':
+          raw = (await ops.createOpsReceivableBilling(receivableDialog.row.receivableId, receivableBody('BILLING', receivableDialog.form), { headers })).data;
+          break;
+        case 'COLLECTION': {
+          const body = receivableBody('COLLECTION', receivableDialog.form);
+          raw = (await ops.createOpsReceivableCollection(receivableDialog.row.receivableId, body, { headers })).data;
+          break;
+        }
+        case 'WRITE_OFF':
+          raw = (await ops.createOpsReceivableWriteOff(receivableDialog.row.receivableId, receivableBody('WRITE_OFF', receivableDialog.form), { headers })).data;
+          break;
+      }
+      const result = receivableResult(receivableDialog.kind, receivableDialog.row, asRecord(raw));
+      setReceivableReauthOpen(false);
+      if (!result) {
+        setReceivableDialog(null);
+        await load();
+        return;
+      }
+      setReceivables((rows) => rows.map((r) => (r.receivableId === result.row.receivableId ? result.row : r)));
+      setReceivableDialog(null);
+      setNotice({ tone: 'ok', text: result.notice });
+    } catch (e) {
+      const problem = receivableProblem(e);
+      const key = receivableKeyAfter(receivableDialog.key, { status: e instanceof ApiError ? e.status : 0, type: e instanceof ApiError ? e.type : undefined });
+      setReceivableReauthOpen(false);
+      setNotice({ tone: 'bad', text: problem.text });
+      if (problem.reload) {
+        setReceivableDialog(null);
+        await load();
+      } else if (problem.close) {
+        setReceivableDialog(null);
+      } else {
+        const focus = problem.focus;
+        setReceivableDialog((d) => (d ? { ...d, key: key ?? newKey(), busy: false, error: { field: focus, text: problem.text } } : d));
+      }
+    } finally {
+      setBusy(false);
+      setReceivableDialog((d) => (d ? { ...d, busy: false } : d));
     }
   };
 
@@ -438,21 +533,10 @@ export function ConnectedPage() {
           </section>
 
           <section className="widget" aria-labelledby="h-receivables">
-            <div className="widget-head"><h2 className="t-sm fw-b" id="h-receivables">미수금</h2><span className="actions t-xs muted">상계 → 보증 → 청구</span></div>
+            <div className="widget-head"><h2 className="t-sm fw-b" id="h-receivables">미수금</h2><span className="actions t-xs muted">상계 → 보증 → 청구 → 손실</span></div>
             <div className="widget-body col" style={{ gap: 8 }}>
               {receivables.length === 0 ? <p className="t-sm muted">열린 미수금이 없습니다.</p> : null}
-              {receivables.slice(0, 8).map((r) => (
-                <div key={r.receivableId} className="row between" style={{ gap: 8 }}>
-                  <div className="col" style={{ gap: 2 }}>
-                    <span className="t-sm">{r.cause}</span>
-                    <span className="t-xs muted">{r.promoterId}</span>
-                  </div>
-                  <div className="col" style={{ gap: 2, alignItems: 'flex-end' }}>
-                    <span className="t-sm num">{won(r.remaining)}</span>
-                    <span className="badge">{r.status}</span>
-                  </div>
-                </div>
-              ))}
+              <ReceivableTable rows={receivables} role={chosen} layout={layout} now={new Date()} onAction={openReceivable} />
             </div>
           </section>
         </aside>
@@ -531,9 +615,35 @@ export function ConnectedPage() {
         </Overlay>
       ) : null}
 
+      {receivableDialog ? (
+        <ReceivableActionDialog
+          action={receivableDialog.action}
+          row={receivableDialog.row}
+          form={receivableDialog.form}
+          error={receivableDialog.error}
+          busy={receivableDialog.busy}
+          onClose={() => setReceivableDialog(null)}
+          onReauth={confirmReceivable}
+          onFormChange={(form) => setReceivableDialog((d) => (d ? { ...d, form } : d))}
+        />
+      ) : null}
+
+      <ReauthDialog
+        open={receivableReauthOpen}
+        act="APPROVAL"
+        description="미수금 보증 충당·청구·회수·손실은 되돌릴 수 없거나 돈이 움직입니다. 비밀번호와 인증 앱의 6자리 코드를 넣고, 이어서 뜨는 패스키 창에서 확인해 주세요."
+        onClose={() => setReceivableReauthOpen(false)}
+        onDone={(token) => void runReceivable(token)}
+      />
       <ReauthDialog open={reauthOpen} onClose={() => setReauthOpen(false)} onDone={(token) => void approveBatch(token)} />
     </ReadOnlyScope>
   );
+}
+
+/** 응답 data를 모양 검사 함수(receivableResult)에 넘길 수 있게 객체로 좁힌다 */
+function asRecord(value: unknown): Record<string, unknown> {
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>;
+  return {};
 }
 
 function problemText(e: unknown): string {

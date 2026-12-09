@@ -1,5 +1,6 @@
 ﻿// SCR-049 정산 지급 연결 화면의 순수 부분(BAT-630 LCH-110, d5 §7.10, settlement §9).
 // 역할 판정·금액·날짜·승인 기한·API 응답을 화면 모양으로 바꾸는 함수만 둔다.
+import { ApiError } from '@peaket/api-client';
 import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
 
 export type LoadKind = 'loading' | 'ready' | 'config' | 'forbidden' | 'error';
@@ -291,4 +292,219 @@ export function statusLabel(status: string): string {
     default:
       return status;
   }
+}
+
+// ── 미수금 수동 전이(SCR-049 ⑤, settlement §7, d5 §7.10·§9.2, ADR-0448, F-07-15-scr049) ──
+// 단추·대화상자·성공 글·오류 문구의 값은 정본 d5 §7.10·§9.2 그대로다. 새 서버 규칙은 없다.
+
+export type ReceivableActionKind = 'GUARANTEE' | 'BILLING' | 'COLLECTION' | 'WRITE_OFF';
+
+export interface ReceivableActionView {
+  kind: ReceivableActionKind;
+  label: string;
+  disabled: boolean;
+  reason: 'role' | 'not-due' | null;
+  dueAt: string | null;
+}
+
+export interface ReceivableForm {
+  reason: string;
+  amount: string;
+}
+
+export interface ReceivableProblem {
+  text: string;
+  reload: boolean;
+  close: boolean;
+  focus: 'amount' | 'reason' | null;
+}
+
+/** 단추 이름(d5 §7.10 ⑤ 줄). 차례는 OPEN이 보증 → 청구, BILLED가 회수 → 손실이다 */
+const RECEIVABLE_ACTION_LABEL: Record<ReceivableActionKind, string> = {
+  GUARANTEE: '보증으로 충당',
+  BILLING: '청구',
+  COLLECTION: '회수 기록',
+  WRITE_OFF: '손실 처리',
+};
+
+export const RECEIVABLE_ROLE_REASON = '미수금 보증 충당·청구·회수·손실은 commander가 합니다';
+
+/** settlement §7 '보증금·이행보증보험 징수의 첫 구현': 미수금이 생긴 뒤 30일이 지나야 보증·청구할 수 있다 */
+const RECEIVABLE_DUE_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** 청구·보증 유예가 끝나는 시각(발생 + 30일). 값은 여기 한 곳에만 둔다(settlement §7) */
+export function receivableDueAt(createdAt: string | null | undefined): Date | null {
+  if (!createdAt) return null;
+  const created = Date.parse(createdAt);
+  if (Number.isNaN(created)) return null;
+  return new Date(created + RECEIVABLE_DUE_DAYS * DAY_MS);
+}
+
+/** 상태·역할·지금으로 단추를 정한다. OPEN(남은 금액 > 0)은 보증·청구, BILLED는 회수·손실, 끝난 줄은 빈 배열 */
+export function receivableActions(row: ReceivableRow, role: ConsoleRole | null | undefined, now: Date): ReceivableActionView[] {
+  let kinds: ReceivableActionKind[] = [];
+  if (row.status === 'OPEN' && row.remaining > 0) kinds = ['GUARANTEE', 'BILLING'];
+  else if (row.status === 'BILLED') kinds = ['COLLECTION', 'WRITE_OFF'];
+
+  const due = receivableDueAt(row.createdAt);
+  return kinds.map((kind) => {
+    const label = RECEIVABLE_ACTION_LABEL[kind];
+    // 권한 이유를 유예 이유보다 먼저 본다. viewer·operator에게도 단추를 숨기지 않고 막는다(ADR-0063).
+    if (role !== 'commander') return { kind, label, disabled: true, reason: 'role' as const, dueAt: null };
+    // 청구·보증만 유예를 본다. 발생일이 없거나 틀리면 판정하지 않고 켜 둔다(ADR-0448 A3).
+    if ((kind === 'GUARANTEE' || kind === 'BILLING') && due && due.getTime() > now.getTime()) {
+      return { kind, label, disabled: true, reason: 'not-due' as const, dueAt: due.toISOString() };
+    }
+    return { kind, label, disabled: false, reason: null, dueAt: null };
+  });
+}
+
+/** Receivable.cause를 화면 글자로 바꾼다(settlement §7의 네 원인, 보드 board-d와 같은 한국어) */
+export function receivableCauseLabel(cause: string | null | undefined): string {
+  switch (cause) {
+    case 'REFUND_AFTER_PAYOUT':
+      return '지급 뒤 환불';
+    case 'CHARGEBACK':
+      return '카드 이의제기';
+    case 'COMPENSATION_ADVANCE':
+      return '배상금 미리 지급';
+    case 'NEGATIVE_STATEMENT':
+      return '음수 정산서';
+    default:
+      return '그 밖의 원인';
+  }
+}
+
+/** 발생일을 KST 날짜로 보인다. 값이 없거나 틀리면 빈칸 표시 */
+export function formatDayKst(value: string | null | undefined): string {
+  if (!value) return '—';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '—';
+  return new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'medium' }).format(d);
+}
+
+const RECEIVABLE_AMOUNT_ERROR = '회수 금액은 1원부터 남은 금액까지입니다';
+const RECEIVABLE_REASON_ERROR = '사유를 1~2,000자로 적어 주세요';
+
+/** 회수일 때만 금액을 본다(쉼표 제거 뒤 정수, 1원~남은 금액). 사유는 trim 뒤 1~2,000자다 */
+export function receivableFormError(kind: ReceivableActionKind, remaining: number, form: ReceivableForm): { field: 'amount' | 'reason'; text: string } | null {
+  if (kind === 'COLLECTION') {
+    const amountText = form.amount.replaceAll(',', '').trim();
+    const amount = Number(amountText);
+    if (amountText === '' || !Number.isSafeInteger(amount) || amount < 1 || amount > remaining) {
+      return { field: 'amount', text: RECEIVABLE_AMOUNT_ERROR };
+    }
+  }
+  const reason = form.reason.trim();
+  if (reason.length < 1 || reason.length > 2_000) return { field: 'reason', text: RECEIVABLE_REASON_ERROR };
+  return null;
+}
+
+/** ops 생성 함수에 넘길 본문. 보증·청구·손실은 사유만, 회수는 쉼표를 뺀 정수 금액과 사유다(계획 §3.2·§3.3) */
+export function receivableBody(kind: 'COLLECTION', form: ReceivableForm): { reason: string; amount: number };
+export function receivableBody(kind: Exclude<ReceivableActionKind, 'COLLECTION'>, form: ReceivableForm): { reason: string };
+export function receivableBody(kind: ReceivableActionKind, form: ReceivableForm): { reason: string; amount?: number };
+export function receivableBody(kind: ReceivableActionKind, form: ReceivableForm): { reason: string; amount?: number } {
+  const reason = form.reason.trim();
+  if (kind === 'COLLECTION') return { amount: Number(form.amount.replaceAll(',', '').trim()), reason };
+  return { reason };
+}
+
+export function receivableNotice(kind: ReceivableActionKind, amount: number): string {
+  switch (kind) {
+    case 'GUARANTEE':
+      return `보증으로 ${won(amount)}을 충당했습니다`;
+    case 'COLLECTION':
+      return `${won(amount)}을 회수로 기록했습니다`;
+    case 'WRITE_OFF':
+      return '손실로 처리했습니다';
+    case 'BILLING':
+      return '청구했습니다';
+  }
+}
+
+const recordOf = (value: unknown): Record<string, unknown> | null => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
+
+/** 성공 응답의 receivable로 그 줄의 남은 금액·단계만 바꾸고 동작별 알림 글을 만든다. 모양이 틀리면 null(목록 다시 읽기) */
+export function receivableResult(
+  kind: ReceivableActionKind,
+  row: ReceivableRow,
+  data: Record<string, unknown> | null | undefined,
+): { row: ReceivableRow; notice: string } | null {
+  const body = recordOf(data);
+  const receivable = recordOf(body?.receivable);
+  const remaining = receivable?.remaining;
+  const status = receivable?.status;
+  if (typeof remaining !== 'number' || !Number.isSafeInteger(remaining) || typeof status !== 'string' || status === '') return null;
+
+  const amount = kind === 'GUARANTEE' ? recordOf(body?.collection)?.amount : body?.amount;
+  if (typeof amount !== 'number' || !Number.isSafeInteger(amount)) return null;
+  return { row: { ...row, remaining, status }, notice: receivableNotice(kind, amount) };
+}
+
+/**
+ * 실패한 시도 뒤에 쓸 멱등 키(guidelines §4).
+ * 아무것도 바꾸지 않고 끝난 실패(네트워크 0·503·재인증 403·검증 422)는 같은 키로 다시 보내고,
+ * 끝난 시도(200·409·404)와 키 재사용 422는 null(다음 시도는 새 키)이다.
+ */
+export function receivableKeyAfter(key: string, attempt: { status: number; type?: string | undefined }): string | null {
+  if (attempt.status === 0) return key;
+  if (attempt.status === 503 && attempt.type === 'payout-dependency-unavailable') return key;
+  if (attempt.status === 403 && attempt.type === 'reauth-required') return key;
+  if (attempt.status === 422 && (attempt.type === 'invalid-receivable-amount' || attempt.type === 'invalid-receivable-action')) return key;
+  return null;
+}
+
+const RECEIVABLE_DUE_LATER = '발생 30일이 지나야 할 수 있습니다';
+const RECEIVABLE_NOT_OPEN = '열린 미수금이 아닙니다. 목록을 다시 불러왔습니다';
+const RECEIVABLE_NOT_BILLED = '청구된 미수금이 아닙니다. 목록을 다시 불러왔습니다';
+const RECEIVABLE_KEY_REUSED = '같은 요청 번호로 다른 내용을 보냈습니다. 대화상자를 닫고 다시 열어 주세요';
+const RECEIVABLE_REAUTH = '다시 인증해 주세요';
+const RECEIVABLE_DEPENDENCY_DOWN = '정산 서버에 잠시 닿지 못했습니다. 같은 대화상자에서 다시 시도해 주세요';
+
+/** 오류를 d5 §9.2의 글과 화면 동작(다시 읽기·닫기·초점)으로 나눈다 */
+export function receivableProblem(e: unknown): ReceivableProblem {
+  if (!(e instanceof ApiError)) {
+    return { text: e instanceof Error ? e.message : '요청을 처리하지 못했습니다', reload: false, close: false, focus: null };
+  }
+  if (e.status === 409) {
+    switch (e.type) {
+      case 'receivable-billing-not-due':
+      case 'guarantee-not-due':
+        return { text: RECEIVABLE_DUE_LATER, reload: true, close: true, focus: null };
+      case 'receivable-not-open':
+      case 'guarantee-not-open':
+        return { text: RECEIVABLE_NOT_OPEN, reload: true, close: true, focus: null };
+      case 'receivable-not-billed':
+        return { text: RECEIVABLE_NOT_BILLED, reload: true, close: true, focus: null };
+      case 'guarantee-capacity-exhausted':
+        return { text: '계약 보증 한도를 모두 썼습니다. 청구로 넘어갈 수 있습니다', reload: true, close: true, focus: null };
+      case 'guarantee-contract-missing':
+        return { text: '지금 계약 조건이 없어 보증으로 충당할 수 없습니다', reload: true, close: true, focus: null };
+      default:
+        return { text: e.title ?? '미수금 상태가 바뀌었습니다. 목록을 다시 불러왔습니다', reload: true, close: true, focus: null };
+    }
+  }
+  if (e.status === 422) {
+    switch (e.type) {
+      case 'invalid-receivable-amount':
+        return { text: RECEIVABLE_AMOUNT_ERROR, reload: false, close: false, focus: 'amount' };
+      case 'invalid-receivable-action':
+        return { text: RECEIVABLE_REASON_ERROR, reload: false, close: false, focus: 'reason' };
+      case 'idempotency-key-reused':
+        return { text: RECEIVABLE_KEY_REUSED, reload: false, close: true, focus: null };
+      default:
+        return { text: e.title ?? '요청 내용을 확인해 주세요', reload: false, close: false, focus: null };
+    }
+  }
+  if (e.status === 403) {
+    if (e.type === 'reauth-required') return { text: RECEIVABLE_REAUTH, reload: false, close: false, focus: null };
+    if (e.type === 'approval-role-required') return { text: RECEIVABLE_ROLE_REASON, reload: false, close: false, focus: null };
+    return { text: e.title ?? '권한이 없습니다', reload: false, close: false, focus: null };
+  }
+  if (e.status === 503 && e.type === 'payout-dependency-unavailable') {
+    return { text: RECEIVABLE_DEPENDENCY_DOWN, reload: false, close: false, focus: null };
+  }
+  return { text: e.title ?? `요청을 처리하지 못했습니다(${e.status})`, reload: false, close: false, focus: null };
 }
