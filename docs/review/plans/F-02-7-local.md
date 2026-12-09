@@ -260,7 +260,17 @@ node tools/ci/roles-check.mjs   # 기록·합치기 직전
 
 ## 실패 확인
 
-시험 담당이 기준 트리(이 계획 커밋 위에 시험 파일만 더한 상태)에서 돌린 명령·시험 수·실패 수·까닭 한 줄을 적는다. §5.5 예상과 다르면 그 줄을 따로 적는다.
+기준 트리: `e7a952e9d`(계획 `7ef1a13e4`)에 시험 파일만 더한 상태, 2026-12-09. Docker 잠금 `lane-obs-F-02-7-local`을 잡고 돌렸고, 끝난 컨테이너는 `docker rm -f -v`로 지웠다. 구현은 넣지 않았다.
+
+| 명령 | 시험 수 | 실패 | 까닭 한 줄 |
+| --- | --- | --- | --- |
+| `pnpm --filter @peaket/admission-ctrl test test/f027-s3-audit-sink.test.ts test/f027-runbook-cli-control.test.ts test/rb35-cli.test.ts` | 33 | 6 | `S3RunbookAuditSink`가 아직 버킷 문자열만 받고 쓰면 던진다(5). `runbookAuditSinkFromEnv`가 없고 `readResult`는 늘 null이며, `PARTIAL` 재전송이 없어 4로 끝난다(새 기대 0). `rb35-cli` 8개는 통과 |
+| `pnpm --filter @peaket/admission-ctrl test:integration test-int/f027-runbook-kms-anchor.int.test.ts` | 16 | 7 | C-T13 ①②③(감사 sink가 모든 PUT을 던져 CLI 6), C-T28 ⑲(빈 버킷 `replayed`를 적용으로 세지 않음), 16.5.2 ②③④(쓰기·읽기 실패 주입이 실제 어댑터에 닿지 않음)만 실패. ⑯⑰⑱⑳㉑·16.3.3·16.5.2 ①·4.1.5·F027L-01은 통과 |
+| `pnpm --filter @peaket/ops-svc test:integration test-int/f027-runbook-e2e.int.test.ts` | 5 | 4 | C-T13 ④⑤(감사 sink 6), C-T28 ㉓(같은 까닭), F027L-02(만료 안내 없음)만 실패. C-T28 ㉒ 역할 거부는 통과 |
+
+- `pnpm --filter @peaket/ops-svc typecheck`는 통과했다. `pnpm --filter @peaket/admission-ctrl typecheck`는 `@aws-sdk/client-s3`(감독 결정 1)·`RUNBOOK_AUDIT_PREFIX`·`runbookAuditObjectKey`·`runbookAuditSinkFromEnv`·`S3RunbookAuditSinkOptions`가 없어서 실패하며, 이는 §6 구현 목록과 같다.
+- §5.5와 다른 줄: 16.5.2 ①(c)는 moto 5.2.5가 `DisableKey`를 ARN으로 받으면 500 HTML을, 키 ID로 받으면 200을 주지만 그 뒤에도 `Sign`을 허용한다(알려진 moto 경계). 그래서 '키를 쓸 수 없음'은 없는 키 ARN의 `NotFoundException`으로 만들었고, sign 6·파일 바이트 그대로라는 판정은 같다.
+- 16.3.3 ①은 이 시험 안에서 직접 전송으로 `replayed`·`conflict` 사건을 만들어 감사 sink 성공에 기대지 않게 했다(그래서 기준 트리에서도 통과). F027L-01도 직접 전송으로 판 비교만 보아 감사 sink와 분리했다.
 
 ## 리뷰
 
@@ -289,6 +299,7 @@ A 등급: 구현이 고정된 시험을 모두 통과하고 `## 시험 결과`�
 | plan | claude-obs-f027local-plan | claude-opus-5-5 | 2026-12-08T10:05+09:00 | 2026-12-08T10:33+09:00 |
 | plan | claude-obs-f027local-plan | claude-opus-5-5 | 2026-12-08T10:34+09:00 | 2026-12-08T10:37+09:00 |
 | plan | ses_da7348197ffekXS6mAI4VDxJ6N | deepseek-v4.1-flash | 2026-12-09T12:10+09:00 | 2026-12-09T12:40+09:00 |
+| test | ses_da717cfc4ffebXN0ibvgTr5yv1 | deepseek-v4.1-flash | 2026-12-09T12:55+09:00 | 2026-12-09T13:30+09:00 |
 
 ## 감독에게
 

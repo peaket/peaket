@@ -359,14 +359,26 @@ describe('F-02-7 런북 CLI 제어 명령', () => {
     expect(rejected.sent).toHaveLength(0);
     expect(rejected.lines.join('\n')).toContain('이전 결과: REJECTED');
 
+    // F-02-7-local §3.3: PARTIAL은 실패한 주소에만 같은 ID·판·서명으로 다시 보내고 새 결과에 합친다
     const partial = harness({
-      existing: { v: 1, type: 'result', commandId: UUID(1), outcome: 'PARTIAL', applied: [], failed: [{ service: 'queue-svc', address: 'queue-svc:50061', reason: 'send-failed' }], postReviewRequired: false, finishedAtMs: NOW },
+      existing: {
+        v: 1,
+        type: 'result',
+        commandId: UUID(1),
+        outcome: 'PARTIAL',
+        applied: [{ service: 'purchase-svc', address: 'purchase-svc:50061', podName: 'purchase-old', appliedVersion: NOW - 1_000, appliedAtMs: NOW - 1_000 }],
+        failed: [{ service: 'queue-svc', address: 'queue-svc:50061', reason: 'send-failed' }],
+        postReviewRequired: false,
+        finishedAtMs: NOW,
+      },
     });
     expect(await draft(partial, 'sale-pause')).toBe(0);
     expect(await signAs(partial, 'commander-a')).toBe(0);
-    expect(await runRunbookCli(['run', '--in', 'bundle.json'], partial.deps)).toBe(4);
-    expect(partial.sent).toHaveLength(0);
-    expect(partial.lines.join('\n')).toContain('이전 결과: PARTIAL');
+    expect(await runRunbookCli(['run', '--in', 'bundle.json'], partial.deps)).toBe(0);
+    expect(partial.sent.map((s) => s.address)).toEqual(['queue-svc:50061']);
+    const merged = partial.audits.find((a): a is AuditResult => a.type === 'result')!;
+    expect(merged).toMatchObject({ outcome: 'APPLIED', failed: [] });
+    expect(merged.applied.map((a) => a.service).sort()).toEqual(['purchase-svc', 'queue-svc']);
   });
 
   test('[ASVS v5.0.0-4.1.5] run은 보내기 전에 키 목록·역할·시간·창을 다시 확인한다', async () => {
