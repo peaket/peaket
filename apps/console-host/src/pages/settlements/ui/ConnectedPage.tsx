@@ -714,7 +714,13 @@ export function ConnectedPage() {
         onClose={() => setReceivableReauthOpen(false)}
         onDone={(token) => void runReceivable(token)}
       />
-      <ReauthDialog open={reauthOpen} onClose={() => setReauthOpen(false)} onDone={(token) => void approveBatch(token)} />
+      <ReauthDialog
+        open={reauthOpen}
+        act="APPROVAL"
+        description="지급 묶음을 승인하면 결제사에 지급을 요청합니다. 지급한 돈은 결제사가 되돌려 주지 않습니다. 비밀번호와 인증 앱의 6자리 코드를 넣고, 이어서 뜨는 패스키 창에서 확인해 주세요."
+        onClose={() => setReauthOpen(false)}
+        onDone={(token) => void approveBatch(token)}
+      />
     </ReadOnlyScope>
   );
 }

@@ -118,6 +118,23 @@ B라 구현 리뷰는 없다.
 
 **판정: 시험 고정.** `F07R ①`은 계획과 정본의 글을 정확히 단언하고, 기준 트리에서 의도한 한 곳만 실패하며, 계획 §2 태그로 9/9가 된다. 공용 기본 글·APPROVAL 갈래·패스키 흐름 무변경도 함께 고정한다. 시험을 고칠 지적은 없다.
 
+## 시험 결과
+
+구현 커밋 시점(2026-12-10T08:35+09:00, 세션 `ses_da2de18ceffe0cPLFeVUtM2s1O`)의 실측이다. `ConnectedPage.tsx:717-723`의 지급 승인 `ReauthDialog` 한 자리에 계획 §2의 `act="APPROVAL"`·`description`을 넘겼고 그 밖의 제품 코드·시험 파일은 고치지 않았다.
+
+| 명령 | 결과 | 한 줄 까닭 |
+| --- | --- | --- |
+| `corepack pnpm --filter @peaket/console-host exec node --test src/pages/settlements/ui/wiring.test.mjs` | **9 통과 / 0 실패** | `F07R ①`이 계획 §2 글과 `act="APPROVAL"`을 보고, 기존 J-T32·F07C ⑧ 8건도 통과 |
+| 같은 명령에 `.../model/settlement-payout.test.mjs`·`.../ui/receivables-ui.test.mjs`를 함께 | **8 통과 / 0 실패**, **5 통과 / 0 실패** | 계획 §4에 7·4로 적힌 개수는 시험 리뷰가 적은 대로 바탕에서도 8·5다. 셋 합쳐 22건 통과 |
+| `corepack pnpm --filter @peaket/console-host typecheck` | 통과(끝 코드 0) | `tsc --noEmit` 지적 0 |
+| `corepack pnpm lint` | 통과(끝 코드 0) | 뿌리 ESLint 지적 0 |
+| `python -X utf8 tools/doc-check/check_all.py` | 오류 0·경고 26 | 계획·시험 리뷰 기록과 같은 수 |
+| `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`(커밋 전 → 이 커밋 뒤) | 실패 → **통과(끝 코드 0)** | 커밋 전에는 `[구성]` "코드 묶음에 impl 커밋이 없다"만 남았다. 이 커밋 뒤 다시 돌려 `코드 커밋 4(plan 1·test 1·impl 1·review 1)`로 통과 |
+
+**구현 메모**
+
+- 공용 `ReauthDialog`·`api.ts`·`APPROVAL_DESCRIPTION`은 그대로다. 부르는 쪽에서 `description`과 `act="APPROVAL"`만 인라인으로 넘겨 같은 화면 미수금 대화상자(`:710-716`)와 같은 틀을 쓴다. `## 시험 이의` 없음.
+
 ## 4. 게이트
 
 - `node --test apps/console-host/src/pages/settlements/ui/wiring.test.mjs` — 구현 전 1 실패, 구현 뒤 9 통과.
@@ -143,6 +160,7 @@ B라 구현 리뷰는 없다.
 | plan | ses_da2f1a882ffeUmCHtCFVPiB1OF | deepseek-v4.1-flash | 2026-12-10T08:00:00+09:00 | 2026-12-10T08:20:00+09:00 |
 | test | ses_da2e84139ffeU550dB0Z1UsCa6 | deepseek-v4.1-flash | 2026-12-10T08:19:00+09:00 | 2026-12-10T08:30:00+09:00 |
 | review | ses_da2e4106fffeH1463hzNWsqmbU | deepseek-v4.1-flash | 2026-12-10T08:24:00+09:00 | 2026-12-10T08:27:00+09:00 |
+| impl | ses_da2de18ceffe0cPLFeVUtM2s1O | deepseek-v4.1-flash | 2026-12-10T08:26:00+09:00 | 2026-12-10T08:36:00+09:00 |
 
 ## 감독에게
 
