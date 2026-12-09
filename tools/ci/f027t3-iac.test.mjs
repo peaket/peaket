@@ -1,0 +1,476 @@
+// F-02-7-t3 ⑦~⑫: 비상 런북 Job의 KMS·IAM·앵커 버킷·CloudTrail·iac-check 정적 시험.
+// 정본: docs/security/secrets-and-keys.md '비상 런북 운영자 서명 키', docs/infra.md §9 '비상 런북 통제',
+// ADR-0053 결정 11·ADR-0102·ADR-0366 결정 8·ADR-0443·ADR-0449, 계획 docs/review/plans/F-02-7-t3.md §3.2·§4.2.
+// - Terraform·AWS·Docker·클러스터는 부르지 않는다. HCL 파일을 읽고 블록을 잘라 보며, tools/ci/iac-check.mjs의
+//   checkRunbookBreakglass(root)를 실제 저장소와 한 곳만 바꾼 임시 사본에 돌린다.
+// - 기대값은 정본과 계획 §3.2에서 가져온다. 모듈 값에서 기대값을 만들지 않는다.
+// 실행(저장소 뿌리): node --test tools/ci/f027t3-iac.test.mjs
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const MODULE = 'infra/modules/runbook-breakglass';
+const MODULE_DIR = join(REPO, ...MODULE.split('/'));
+const STAGING_DIR = join(REPO, 'infra', 'stacks', 'staging');
+const WORKFLOW = join(REPO, '.github', 'workflows', 'iac-check.yml');
+const MODULE_FILES = ['versions.tf', 'variables.tf', 'main.tf', 'cloudtrail.tf', 'outputs.tf'];
+const OPERATOR_PREFIX = 'alias/peaket-runbook-operator-';
+const TEMP_DIRS = [];
+
+after(() => {
+  for (const dir of TEMP_DIRS.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+let checkerPromise;
+async function checker() {
+  checkerPromise ??= import('./iac-check.mjs');
+  return checkerPromise;
+}
+const codeOf = (problem) => (problem && typeof problem === 'object' ? problem.code : String(problem));
+function assertClean(problems) {
+  assert.ok(Array.isArray(problems), `문제 목록이 배열이 아니다: ${typeof problems}`);
+  assert.deepEqual(problems.map(codeOf), [], `문제가 있다: ${JSON.stringify(problems, null, 2)}`);
+}
+function assertHasCode(problems, code) {
+  assert.ok(Array.isArray(problems), `문제 목록이 배열이 아니다: ${typeof problems}`);
+  assert.ok(problems.some((p) => String(codeOf(p)).includes(code)), `${code} 문제가 없다: ${JSON.stringify(problems, null, 2)}`);
+}
+
+// ---- HCL 조각 읽기(f06-6-t3.test.mjs와 같은 방법: 주석을 지우고 문자열 밖 괄호만 센다) ----
+
+function stripComments(src) {
+  let out = '';
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    const n = src[i + 1];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < src.length && src[j] !== '"') j += src[j] === '\\' ? 2 : 1;
+      out += src.slice(i, j + 1);
+      i = j + 1;
+    } else if (c === '<' && n === '<') {
+      const m = /^<<-?([A-Za-z_][A-Za-z0-9_]*)\r?\n/.exec(src.slice(i));
+      if (!m) {
+        out += c;
+        i += 1;
+        continue;
+      }
+      const end = new RegExp(`\\n\\s*${m[1]}\\s*(\\r?\\n|$)`).exec(src.slice(i + m[0].length));
+      const stop = end ? i + m[0].length + end.index + end[0].length : src.length;
+      out += src.slice(i, stop);
+      i = stop;
+    } else if (c === '#' || (c === '/' && n === '/')) {
+      while (i < src.length && src[i] !== '\n') i += 1;
+    } else if (c === '/' && n === '*') {
+      const stop = src.indexOf('*/', i + 2);
+      i = stop < 0 ? src.length : stop + 2;
+    } else {
+      out += c;
+      i += 1;
+    }
+  }
+  return out;
+}
+
+function stringEnd(code, at) {
+  let j = at + 1;
+  while (j < code.length && code[j] !== '"') j += code[j] === '\\' ? 2 : 1;
+  return j;
+}
+
+function balancedFrom(code, open) {
+  const close = { '{': '}', '[': ']' }[code[open]];
+  if (!close) throw new Error(`여는 괄호가 아니다(위치 ${open}: ${code[open]})`);
+  let depth = 0;
+  for (let i = open; i < code.length; i += 1) {
+    const c = code[i];
+    if (c === '"') {
+      i = stringEnd(code, i);
+      continue;
+    }
+    if (c === code[open]) depth += 1;
+    if (c === close) {
+      depth -= 1;
+      if (depth === 0) return code.slice(open, i + 1);
+    }
+  }
+  throw new Error(`괄호 짝이 맞지 않는다(위치 ${open})`);
+}
+
+function blocksOf(code) {
+  const out = [];
+  const re = /^(resource|data|variable|output|module|provider|locals|terraform)((?:\s+"[^"]*")*)\s*\{/gm;
+  for (let m = re.exec(code); m; m = re.exec(code)) {
+    const open = m.index + m[0].length - 1;
+    const body = balancedFrom(code, open);
+    out.push({ kind: m[1], labels: [...m[2].matchAll(/"([^"]*)"/g)].map((x) => x[1]), body });
+    re.lastIndex = open + body.length;
+  }
+  return out;
+}
+
+function readCode(file) {
+  assert.ok(existsSync(file), `파일이 없다: ${file.slice(REPO.length + 1).split('\\').join('/')}`);
+  return stripComments(readFileSync(file, 'utf8'));
+}
+function loadModule() {
+  for (const file of MODULE_FILES) assert.ok(existsSync(join(MODULE_DIR, file)), `모듈 파일이 없다: ${MODULE}/${file}`);
+  const code = MODULE_FILES.map((file) => readCode(join(MODULE_DIR, file))).join('\n');
+  return { code, blocks: blocksOf(code) };
+}
+function blockOf(blocks, kind, ...labels) {
+  const found = blocks.filter((b) => b.kind === kind && labels.every((label, i) => b.labels[i] === label));
+  assert.equal(found.length, 1, `${kind} ${labels.join('.')} 블록이 ${found.length}개다(하나여야 한다)`);
+  return found[0].body;
+}
+const resource = (blocks, type, name) => blockOf(blocks, 'resource', type, name);
+const resourceByType = (blocks, type) => {
+  const found = blocks.filter((b) => b.kind === 'resource' && b.labels[0] === type);
+  assert.equal(found.length, 1, `${type} 자원이 ${found.length}개다(하나여야 한다)`);
+  return found[0].body;
+};
+const variable = (blocks, name) => blockOf(blocks, 'variable', name);
+
+function withPolicyDocs(blocks, body) {
+  const docs = [...body.matchAll(/data\.aws_iam_policy_document\.([A-Za-z0-9_-]+)/g)].map((m) => blockOf(blocks, 'data', 'aws_iam_policy_document', m[1]));
+  return [body, ...docs].join('\n');
+}
+function countExpr(blocks, body) {
+  const m = /^\s*count\s*=\s*(.+)$/m.exec(body);
+  assert.ok(m, `count가 없다: ${body.slice(0, 80)}`);
+  const locals = blocks.filter((b) => b.kind === 'locals').map((b) => b.body).join('\n');
+  const extra = [...m[1].matchAll(/local\.([A-Za-z0-9_]+)/g)].map((x) => new RegExp(`^\\s*${x[1]}\\s*=\\s*(.+)$`, 'm').exec(locals)?.[1] ?? '');
+  return [m[1], ...extra].join(' ');
+}
+function defaultOf(body) {
+  const m = /^\s*default\s*=\s*(.+)$/m.exec(body);
+  if (!m) return undefined;
+  const value = m[1].trim();
+  const s = /^"((?:[^"\\]|\\.)*)"$/.exec(value);
+  return s ? s[1] : value;
+}
+const listValues = (text) => [...text.matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+
+// ---- 정책 문(statement) 읽기: jsonencode·JSON과 aws_iam_policy_document 두 꼴 ----
+
+function principalTokens(text) {
+  const literals = (t) => listValues(t).filter((v) => !['AWS', 'Service', 'Federated', 'CanonicalUser'].includes(v));
+  return literals(text);
+}
+function jsonStatement(obj) {
+  const effect = /\bEffect"?\s*[=:]\s*"(Allow|Deny)"/.exec(obj)?.[1];
+  const pm = /\bPrincipal"?\s*[=:]\s*/.exec(obj);
+  let principalText = '';
+  if (pm) {
+    const at = pm.index + pm[0].length;
+    principalText = obj[at] === '{' ? balancedFrom(obj, at) : (/^("[^"]*"|[^\s,}]+)/.exec(obj.slice(at))?.[0] ?? '');
+  }
+  return { effect, principals: principalTokens(principalText), body: obj };
+}
+function docStatement(block) {
+  const effect = /^\s*effect\s*=\s*"(Allow|Deny)"/m.exec(block)?.[1] ?? 'Allow';
+  const principals = [];
+  for (const m of block.matchAll(/(?:^|\n)\s*principals\s*\{/g)) {
+    const p = balancedFrom(block, m.index + m[0].length - 1);
+    const ids = /identifiers\s*=\s*(\[[^\]]*\]|[^\n]+)/.exec(p);
+    if (ids) principals.push(...principalTokens(ids[1]));
+  }
+  return { effect, principals, body: block };
+}
+function statementsIn(text) {
+  const out = [];
+  for (const m of text.matchAll(/\bStatement"?\s*[=:]\s*/g)) {
+    const at = m.index + m[0].length;
+    if (text[at] === '{') {
+      out.push(jsonStatement(balancedFrom(text, at)));
+    } else if (text[at] === '[') {
+      const arr = balancedFrom(text, at);
+      for (let i = 1; i < arr.length - 1; i += 1) {
+        if (arr[i] === '"') {
+          i = stringEnd(arr, i);
+        } else if (arr[i] === '{') {
+          const obj = balancedFrom(arr, i);
+          out.push(jsonStatement(obj));
+          i += obj.length - 1;
+        }
+      }
+    }
+  }
+  for (const m of text.matchAll(/(?:^|\n)\s*statement\s*\{/g)) out.push(docStatement(balancedFrom(text, m.index + m[0].length - 1)));
+  return out;
+}
+
+// ---- 임시 사본 ----
+
+function tempTree() {
+  assert.ok(existsSync(MODULE_DIR), `${MODULE} 모듈 폴더가 없다`);
+  const root = mkdtempSync(join(tmpdir(), 'peaket-f027t3-iac-'));
+  TEMP_DIRS.push(root);
+  cpSync(MODULE_DIR, join(root, ...MODULE.split('/')), { recursive: true });
+  mkdirSync(join(root, 'infra', 'stacks', 'staging'), { recursive: true });
+  for (const name of readdirSync(STAGING_DIR)) {
+    if (!/\.tf$/.test(name) && name !== 'terraform.tfvars.example') continue;
+    cpSync(join(STAGING_DIR, name), join(root, 'infra', 'stacks', 'staging', name));
+  }
+  mkdirSync(join(root, '.github', 'workflows'), { recursive: true });
+  cpSync(WORKFLOW, join(root, '.github', 'workflows', 'iac-check.yml'));
+  return root;
+}
+
+function mutate(root, rel, pattern, replacement) {
+  const file = join(root, ...rel.split('/'));
+  const before = readFileSync(file, 'utf8');
+  const after = before.replace(pattern, replacement);
+  assert.notEqual(after, before, `바꿀 글을 찾지 못했다: ${rel} ${pattern}`);
+  writeFileSync(file, after, 'utf8');
+}
+
+// ===================== ⑦ 키 모양 =====================
+
+test('F027T3 ⑦ 운영자 키는 ECC_NIST_P256·SIGN_VERIFY·multi_region이고 별칭이 alias/peaket-runbook-operator-<id>이며 대칭 키·회전 값이 없다', async () => {
+  const { checkRunbookBreakglass } = await checker();
+  assert.equal(typeof checkRunbookBreakglass, 'function', 'checkRunbookBreakglass를 내보내지 않는다');
+  assertClean(checkRunbookBreakglass(REPO));
+
+  const { code, blocks } = loadModule();
+  const key = resource(blocks, 'aws_kms_key', 'operator');
+  assert.match(key, /for_each\s*=\s*toset\(var\.operator_ids\)/);
+  assert.match(key, /customer_master_key_spec\s*=\s*"ECC_NIST_P256"/);
+  assert.match(key, /key_usage\s*=\s*"SIGN_VERIFY"/);
+  assert.match(key, /multi_region\s*=\s*true/);
+  assert.match(key, /deletion_window_in_days\s*=\s*var\.key_deletion_window_in_days/);
+  assert.match(key, /policy\s*=\s*local\.operator_key_policies\[each\.key\]/);
+  const alias = resource(blocks, 'aws_kms_alias', 'operator');
+  assert.match(alias, new RegExp(`name\\s*=\\s*"${OPERATOR_PREFIX.replace(/[/-]/g, (c) => `\\${c}`)}\\$\\{each\\.key\\}"`));
+  assert.match(alias, /target_key_id\s*=\s*aws_kms_key\.operator\[each\.key\]\.key_id/);
+  assert.equal((code.match(/customer_master_key_spec\s*=\s*"ECC_NIST_P256"/g) ?? []).length, 1, '운영자 키 하나에만 비대칭 키 종류를 쓴다');
+  assert.doesNotMatch(code, /SYMMETRIC_DEFAULT|ENCRYPT_DECRYPT|enable_key_rotation|rotation_period_in_days/, '비대칭 키에 대칭 키·회전 값이 있다');
+  const operatorIds = variable(blocks, 'operator_ids');
+  assert.match(operatorIds, /type\s*=\s*list\(string\)/);
+  assert.match(operatorIds, /validation\s*\{[\s\S]*op-key-/, 'operator_ids 검증이 op-key- 꼴을 보지 않는다');
+
+  const root = tempTree();
+  assertClean(checkRunbookBreakglass(root));
+  mutate(root, `${MODULE}/main.tf`, /customer_master_key_spec\s*=\s*"ECC_NIST_P256"/, 'customer_master_key_spec = "SYMMETRIC_DEFAULT"');
+  assertHasCode(checkRunbookBreakglass(root), 'RBK-KMS');
+});
+
+// ===================== ⑧ 도쿄 복제 =====================
+
+test('F027T3 ⑧ 복제 키·복제 별칭은 aws.tokyo를 쓰고 primary_key_arn으로 서울 키를 가리키며 versions.tf·스테이징 provider가 도쿄 별칭을 준비한다', async () => {
+  const { checkRunbookBreakglass } = await checker();
+  assertClean(checkRunbookBreakglass(REPO));
+
+  const { blocks } = loadModule();
+  const replica = resource(blocks, 'aws_kms_replica_key', 'operator');
+  assert.match(replica, /provider\s*=\s*aws\.tokyo/);
+  assert.match(replica, /primary_key_arn\s*=\s*aws_kms_key\.operator\[each\.key\]\.arn/);
+  assert.doesNotMatch(replica, /policy\s*=/, '복제 키는 원본 정책을 그대로 복제한다(정책을 따로 두지 않는다)');
+  const replicaAlias = resource(blocks, 'aws_kms_alias', 'operator_replica');
+  assert.match(replicaAlias, /provider\s*=\s*aws\.tokyo/);
+  assert.match(replicaAlias, new RegExp(`name\\s*=\\s*"${OPERATOR_PREFIX.replace(/[/-]/g, (c) => `\\${c}`)}\\$\\{each\\.key\\}"`));
+  assert.match(replicaAlias, /target_key_id\s*=\s*aws_kms_replica_key\.operator\[each\.key\]\.key_id/);
+
+  const versions = readCode(join(MODULE_DIR, 'versions.tf'));
+  assert.match(versions, /configuration_aliases\s*=\s*\[\s*aws\.tokyo\s*\]/);
+  const providers = readCode(join(STAGING_DIR, 'providers.tf'));
+  const providerBlocks = blocksOf(providers).filter((b) => b.kind === 'provider');
+  assert.ok(
+    providerBlocks.some((b) => /alias\s*=\s*"tokyo"/.test(b.body) && /region\s*=\s*"ap-northeast-1"/.test(b.body)),
+    '스테이징 providers.tf에 aws.tokyo(도쿄) provider가 없다',
+  );
+
+  const root = tempTree();
+  assertClean(checkRunbookBreakglass(root));
+  mutate(root, `${MODULE}/main.tf`, /provider\s*=\s*aws\.tokyo/g, 'provider = aws');
+  assertHasCode(checkRunbookBreakglass(root), 'RBK-REPLICA');
+});
+
+// ===================== ⑨ 키 정책 =====================
+
+test('F027T3 ⑨ 키 정책은 그 운영자 역할 하나에만 kms:Sign을 주고 관리 문에 Sign이 없으며 kms:*·복호화·암호화·데이터 키 동작이 없다', async () => {
+  const { checkRunbookBreakglass } = await checker();
+  assertClean(checkRunbookBreakglass(REPO));
+
+  const { code } = loadModule();
+  assert.equal((code.match(/kms:Sign/g) ?? []).length, 1, 'kms:Sign은 운영자 서명 Allow 문 하나에만 있다');
+  const signAt = code.indexOf('kms:Sign');
+  const around = code.slice(Math.max(0, signAt - 900), signAt + 900);
+  assert.match(around, /Allow/, 'kms:Sign이 Allow 문에 없다');
+  assert.match(around, /operator_role_names|operator_role_arns/, '서명 주체가 operator_role_names에서 온 역할이 아니다');
+  assert.match(code, /var\.operator_role_names\s*\[|for\s+[A-Za-z0-9_, ]+\s+in\s+var\.operator_role_names/, '키 정책 주체가 operator_role_names를 쓰지 않는다');
+  assert.match(code, /data\.aws_caller_identity\.current\.account_id/, '역할 ARN이 이 계정을 가리키지 않는다');
+  assert.doesNotMatch(code, /kms:\*/, 'kms:*를 쓴다');
+  for (const action of ['kms:Encrypt', 'kms:Decrypt', 'kms:GenerateDataKey']) {
+    assert.equal(code.includes(action), false, `운영자 키 정책에 ${action}가 있다`);
+  }
+  assert.doesNotMatch(code, /(?:AWS|Principal)\s*=\s*"\*"/, '키 정책 Allow에 "*" 주체가 있다');
+  assert.doesNotMatch(code, /not_principals\s*\{|\bNotPrincipal\b/, '키 정책에 NotPrincipal이 있다');
+  // 관리 문의 동작 목록에 서명이 없다(서명은 위 한 곳뿐이다)
+  assert.match(code, /kms:GetKeyPolicy/);
+  assert.match(code, /kms:ScheduleKeyDeletion/);
+
+  const root = tempTree();
+  assertClean(checkRunbookBreakglass(root));
+  mutate(root, `${MODULE}/main.tf`, /kms:Sign/, 'kms:*');
+  assertHasCode(checkRunbookBreakglass(root), 'RBK-KEYPOL');
+});
+
+// ===================== ⑩ Job IAM·Pod Identity =====================
+
+test('F027T3 ⑩ Job 역할은 pods.eks.amazonaws.com만 믿고 s3 PutObject·PutObjectRetention·GetObject만 <앵커 버킷>/runbook/v1/*에 주며 Pod Identity가 ops-breakglass/ops-breakglass에 붙는다', async () => {
+  const { checkRunbookBreakglass } = await checker();
+  assertClean(checkRunbookBreakglass(REPO));
+
+  const { blocks } = loadModule();
+  const role = resource(blocks, 'aws_iam_role', 'job');
+  const trust = withPolicyDocs(blocks, role);
+  assert.match(trust, /pods\.eks\.amazonaws\.com/);
+  assert.match(trust, /sts:AssumeRole/);
+  assert.match(trust, /sts:TagSession/);
+  assert.doesNotMatch(trust, /"\*"/, 'Job 역할 신뢰 정책에 "*"가 있다');
+
+  const policyBody = resource(blocks, 'aws_iam_policy', 'job');
+  const policy = withPolicyDocs(blocks, policyBody);
+  const actionLists = [...policy.matchAll(/\b(?:Action|actions)\s*=\s*(\[[^\]]*\]|"[^"]*")/g)].map((m) => m[1]);
+  assert.ok(actionLists.length > 0, 'Job 정책에 동작 칸이 없다');
+  assert.doesNotMatch(policy, /\bNotAction\b|\bnot_actions\b/, 'Job 정책에 NotAction이 있다');
+  const actions = [...new Set(actionLists.flatMap(listValues))].sort();
+  assert.deepEqual(actions, ['s3:GetObject', 's3:PutObject', 's3:PutObjectRetention'], `Job 정책 동작: ${actions.join(', ')}`);
+  assert.ok(policy.includes('aws_s3_bucket.audit.arn}/runbook/v1/*'), 'Job 정책 자원이 <앵커 버킷>/runbook/v1/*가 아니다');
+  assert.doesNotMatch(policy, /s3:DeleteObject|s3:BypassGovernanceRetention|s3:PutBucket/, '동작 목록 밖 s3 권한이 있다');
+  assert.doesNotMatch(policy, /kms:/, 'Job 정책에 KMS 권한이 있다');
+  assert.doesNotMatch(policy, /Resource\s*=\s*"\*"|resources\s*=\s*\[[^\]]*"\*"/, 'Job 정책 자원에 "*"가 있다');
+
+  const assoc = resource(blocks, 'aws_eks_pod_identity_association', 'job');
+  assert.match(assoc, /count\s*=\s*var\.create_pod_identity_association\s*\?\s*1\s*:\s*0/);
+  assert.match(assoc, /cluster_name\s*=\s*var\.cluster_name/);
+  assert.match(assoc, /namespace\s*=\s*"ops-breakglass"/);
+  assert.match(assoc, /service_account\s*=\s*"ops-breakglass"/);
+  assert.match(assoc, /role_arn\s*=\s*aws_iam_role\.job\.arn/);
+  assert.equal(defaultOf(variable(blocks, 'create_pod_identity_association')), 'false');
+  assert.equal(defaultOf(variable(blocks, 'cluster_name')), '');
+  const conditionText = `${assoc}\n${variable(blocks, 'cluster_name').body}\n${variable(blocks, 'create_pod_identity_association').body}`;
+  assert.ok(
+    /(precondition|validation)\s*\{[^{}]*(var\.create_pod_identity_association[^{}]*var\.cluster_name|var\.cluster_name[^{}]*var\.create_pod_identity_association)/.test(conditionText),
+    'Pod Identity를 켜면 cluster_name이 필요하다는 조건이 없다',
+  );
+  assert.ok(
+    blocks.some(
+      (b) => b.kind === 'resource' && b.labels[0] === 'aws_iam_role_policy_attachment' && /aws_iam_role\.job\./.test(b.body) && /aws_iam_policy\.job\./.test(b.body),
+    ),
+    'Job 정책이 Job 역할에 붙지 않는다',
+  );
+
+  const root = tempTree();
+  assertClean(checkRunbookBreakglass(root));
+  mutate(root, `${MODULE}/main.tf`, /"pods\.eks\.amazonaws\.com"/, '"*"');
+  assertHasCode(checkRunbookBreakglass(root), 'RBK-IAM');
+});
+
+// ===================== ⑪ 앵커 버킷·정책 =====================
+
+test('F027T3 ⑪ 앵커 버킷은 Object Lock COMPLIANCE 7년·버전 관리·공개 차단·BucketOwnerEnforced이고 정책이 TLS 아닌 요청과 삭제를 거부하며 Allow는 Job 역할 하나다', async () => {
+  const { checkRunbookBreakglass } = await checker();
+  assertClean(checkRunbookBreakglass(REPO));
+
+  const { blocks } = loadModule();
+  const bucket = resource(blocks, 'aws_s3_bucket', 'audit');
+  assert.match(bucket, /object_lock_enabled\s*=\s*true/);
+  assert.match(bucket, /force_destroy\s*=\s*false/);
+  assert.match(bucket, /bucket\s*=\s*local\.audit_bucket_name/);
+
+  const versioning = resourceByType(blocks, 'aws_s3_bucket_versioning');
+  assert.match(versioning, /aws_s3_bucket\.audit/, '버전 관리가 앵커 버킷에 걸리지 않았다');
+  assert.match(versioning, /status\s*=\s*"Enabled"/);
+
+  const lock = resourceByType(blocks, 'aws_s3_bucket_object_lock_configuration');
+  assert.match(lock, /aws_s3_bucket\.audit/);
+  assert.match(lock, /mode\s*=\s*"COMPLIANCE"/);
+  assert.match(lock, /years\s*=\s*7/);
+  assert.doesNotMatch(lock, /GOVERNANCE/, 'Object Lock 모드가 준수(COMPLIANCE)가 아니다');
+
+  const publicAccess = resourceByType(blocks, 'aws_s3_bucket_public_access_block');
+  for (const field of ['block_public_acls', 'block_public_policy', 'ignore_public_acls', 'restrict_public_buckets']) {
+    assert.match(publicAccess, new RegExp(`${field}\\s*=\\s*true`), `공개 차단 ${field}`);
+  }
+  const ownership = resourceByType(blocks, 'aws_s3_bucket_ownership_controls');
+  assert.match(ownership, /object_ownership\s*=\s*"BucketOwnerEnforced"/);
+
+  const policy = withPolicyDocs(blocks, resource(blocks, 'aws_s3_bucket_policy', 'audit'));
+  const statements = statementsIn(policy);
+  assert.ok(
+    statements.some((s) => s.effect === 'Deny' && s.principals.includes('*') && /aws:SecureTransport/i.test(s.body) && /"false"/.test(s.body)),
+    'TLS 아닌 요청을 거부하는 Deny 문이 없다',
+  );
+  assert.ok(
+    statements.some(
+      (s) =>
+        s.effect === 'Deny' &&
+        /s3:DeleteObject/.test(s.body) &&
+        /s3:DeleteObjectVersion/.test(s.body) &&
+        /s3:BypassGovernanceRetention/.test(s.body),
+    ),
+    '삭제·보존 우회를 거부하는 Deny 문이 없다',
+  );
+  const allows = statements.filter((s) => s.effect === 'Allow');
+  assert.equal(allows.length, 1, `Allow 문이 ${allows.length}개다(Job 역할 하나여야 한다)`);
+  assert.ok(allows[0].body.includes('aws_iam_role.job.arn') || allows[0].body.includes('local.job_role_arn'), 'Allow 주체가 Job 역할이 아니다');
+  assert.match(allows[0].body, /s3:PutObject/);
+  assert.match(allows[0].body, /s3:PutObjectRetention/);
+  assert.match(allows[0].body, /s3:GetObject/);
+  assert.ok(allows[0].body.includes('runbook/v1/*'), 'Allow 자원이 /runbook/v1/*가 아니다');
+  assert.doesNotMatch(allows[0].body, /"Action"\s*:\s*"s3:\*"|Action\s*=\s*"s3:\*"|s3:\*/, 'Allow에 s3:*가 있다');
+  assert.doesNotMatch(allows[0].body, /(?:AWS|Principal)"?\s*[=:]\s*"\*"/, 'Allow에 "*" 주체가 있다');
+
+  const root = tempTree();
+  assertClean(checkRunbookBreakglass(root));
+  mutate(root, `${MODULE}/main.tf`, /mode\s*=\s*"COMPLIANCE"/, 'mode = "GOVERNANCE"');
+  assertHasCode(checkRunbookBreakglass(root), 'RBK-BUCKET');
+});
+
+// ===================== ⑫ CloudTrail·iac-check =====================
+
+test('F027T3 ⑫ CloudTrail은 로그 버킷 이름이 있을 때만 다중 리전·전역 사건·Sign 데이터 선택자로 서고, iac-check가 새 모듈 test/ 틀을 검증하며 CLI가 0으로 끝난다', async () => {
+  const { checkRunbookBreakglass } = await checker();
+  assertClean(checkRunbookBreakglass(REPO));
+
+  const { blocks } = loadModule();
+  const trail = resource(blocks, 'aws_cloudtrail', 'runbook');
+  assert.match(countExpr(blocks, trail), /var\.cloudtrail_s3_bucket_name/, 'CloudTrail이 로그 버킷 이름 변수로만 켜지지 않는다');
+  assert.match(trail, /is_multi_region_trail\s*=\s*true/);
+  assert.match(trail, /include_global_service_events\s*=\s*true/);
+  assert.match(trail, /enable_logging\s*=\s*true/);
+  assert.match(trail, /advanced_event_selector\s*\{/);
+  assert.match(trail, /"Data"/);
+  assert.match(trail, /"AWS::KMS::Key"/);
+  assert.match(trail, /"Sign"/);
+  assert.equal(defaultOf(variable(blocks, 'cloudtrail_s3_bucket_name')), '', 'CloudTrail 로그 버킷 기본값은 비어 있어야 한다');
+
+  const workflow = readFileSync(WORKFLOW, 'utf8');
+  const line = workflow.split(/\r?\n/).find((l) => /for module in infra\/modules\//.test(l));
+  assert.ok(line, 'iac-check에 모듈 검증 줄이 없다');
+  assert.ok(line.split(/[\s;]+/).includes('infra/modules/runbook-breakglass/test'), `iac-check 모듈 줄에 새 test/ 틀이 없다: ${line.trim()}`);
+  assert.match(workflow, /terraform\s+validate/);
+
+  const cli = join(REPO, 'tools', 'ci', 'iac-check.mjs');
+  assert.ok(existsSync(cli), 'tools/ci/iac-check.mjs가 없다');
+  const result = spawnSync(process.execPath, ['tools/ci/iac-check.mjs'], { cwd: REPO, encoding: 'utf8', timeout: 30_000 });
+  assert.equal(result.status, 0, `iac-check가 실제 저장소에서 0으로 끝나지 않는다:\n${result.stdout}\n${result.stderr}`);
+
+  const trailRoot = tempTree();
+  assertClean(checkRunbookBreakglass(trailRoot));
+  mutate(trailRoot, `${MODULE}/cloudtrail.tf`, /is_multi_region_trail\s*=\s*true/, 'is_multi_region_trail = false');
+  assertHasCode(checkRunbookBreakglass(trailRoot), 'RBK-TRAIL');
+
+  const workflowRoot = tempTree();
+  assertClean(checkRunbookBreakglass(workflowRoot));
+  mutate(workflowRoot, '.github/workflows/iac-check.yml', /infra\/modules\/runbook-breakglass\/test/g, '');
+  assertHasCode(checkRunbookBreakglass(workflowRoot), 'RBK-IAC');
+});
