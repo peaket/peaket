@@ -533,3 +533,56 @@ describe('OPS-140-S5-Y3 조립', () => {
     expect(validateMetricRegistry(registry)).toEqual([]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// CIFIXF5 ② 웹훅 리스너를 여는가(고정 포트 8081이 단위 시험에서 겹치는 결함)
+// ---------------------------------------------------------------------------
+// 정본: ADR-0447 결정 1~3, docs/review/plans/FIX-f0111s5-ci-2026-12-09.md §3.3·§4.2.
+// local·ci에서 PORT·TOKEN·ALERTMANAGER_URL이 모두 없으면 리스너를 열지 않고(false), 하나라도 있으면 연다.
+// staging·prod·demo와 PEAKET_ENV 없음(prod 기본)은 값이 없어도 연다. webhook 계약(port·token·tokenRequired)은 Y3 ① 그대로다.
+describe('CIFIXF5 웹훅 리스너 열기 판정', () => {
+  // 값은 글자 그대로 두지 않고 조각을 잇는다(시험 자료에 비밀 꼴 글자를 쓰지 않는다)
+  const HOOK_TOKEN = ['s5-hook-', 'fixture-9a'].join('');
+  const deps = () => ({ store: new RecordingStore(), runbookMissing: new Counter(), syncFailures: new Counter(), now: () => T0 });
+  const wiring = (env: Record<string, string | undefined>) => alertmanagerFromEnv(env, deps());
+
+  test('CIFIXF5 ② ㉮ local·ci에 PORT·TOKEN·URL이 모두 없으면 리스너를 열지 않는다', () => {
+    for (const env of ['local', 'ci']) {
+      const w = wiring({ PEAKET_ENV: env });
+      expect(w.webhookListen, env).toBe(false);
+      expect(w.webhook, env).toEqual({ port: 8081, token: undefined, tokenRequired: false });
+    }
+  });
+
+  test('CIFIXF5 ② ㉯ local·ci라도 PORT·TOKEN·URL 가운데 하나만 있으면 연다', () => {
+    const cases = [
+      ['PEAKET_ALERT_WEBHOOK_PORT', '18081'],
+      ['PEAKET_ALERT_WEBHOOK_TOKEN', HOOK_TOKEN],
+      ['PEAKET_ALERTMANAGER_URL', 'http://alertmanager.observability.svc.cluster.local:9093'],
+    ] as const;
+    for (const env of ['local', 'ci']) {
+      for (const [name, value] of cases) {
+        expect(wiring({ PEAKET_ENV: env, [name]: value }).webhookListen, `${env}·${name}`).toBe(true);
+      }
+    }
+  });
+
+  test('CIFIXF5 ② ㉰ staging·prod·demo와 PEAKET_ENV가 없으면 값이 없어도 연다', () => {
+    for (const env of ['staging', 'prod', 'demo'] as const) {
+      expect(wiring({ PEAKET_ENV: env }).webhookListen, env).toBe(true);
+    }
+    expect(wiring({}).webhookListen, 'PEAKET_ENV 없음(prod 기본)').toBe(true);
+  });
+
+  test('CIFIXF5 ② ㉱ 같은 입력에서 webhook 계약은 Y3 ① 그대로다(port·token·tokenRequired)', () => {
+    const cases: [string, Record<string, string | undefined>, { port: number; token: string | undefined; tokenRequired: boolean }][] = [
+      ['local·값 없음', { PEAKET_ENV: 'local' }, { port: 8081, token: undefined, tokenRequired: false }],
+      ['ci·값 없음', { PEAKET_ENV: 'ci' }, { port: 8081, token: undefined, tokenRequired: false }],
+      ['local·PORT', { PEAKET_ENV: 'local', PEAKET_ALERT_WEBHOOK_PORT: '18081' }, { port: 18081, token: undefined, tokenRequired: false }],
+      ['ci·TOKEN', { PEAKET_ENV: 'ci', PEAKET_ALERT_WEBHOOK_TOKEN: HOOK_TOKEN }, { port: 8081, token: HOOK_TOKEN, tokenRequired: false }],
+      ['staging·값 없음', { PEAKET_ENV: 'staging' }, { port: 8081, token: undefined, tokenRequired: true }],
+      ['PEAKET_ENV 없음', {}, { port: 8081, token: undefined, tokenRequired: true }],
+    ];
+    for (const [name, env, webhook] of cases) expect(wiring(env).webhook, name).toEqual(webhook);
+  });
+});

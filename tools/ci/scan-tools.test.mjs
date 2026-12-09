@@ -389,6 +389,71 @@ test('CIFIXGL ① ㉲ 그 블록의 값 꼴은 그 값 그대로다(한 글자 �
   }
 });
 
+// ---------- CIFIXF5 ③ F-01-11-s5 ops-svc 경보 웹훅 통합 시험의 가짜 값 오탐 허용(docs/review/plans/FIX-f0111s5-ci-2026-12-09.md §3.4·§4.3) ----------
+// 정본: docs/devops.md §4.4 '시험·데모 값의 꼴과 도구 판' ①(이미 이력에 들어간 값은 오탐으로 보고 gitleaks.toml 허용 목록에
+// 까닭·그 값 그대로의 꼴·그 값이 있는 경로(AND)로 둔다). 걸린 곳: packages/platform/test-int/alertmanager.ts의 OPS_SVC_TOKEN(커밋 f228f97ee289).
+// 값은 글자 그대로 두지 않고 8자 이하 조각 넷을 이어 그 자리에서 만든다(위 GL_HEX40과 같은 까닭, 계획 §3.4).
+const OPS_HOOK_VALUE = ['s5-ops-', 'svc-7c3e', '9a1f5b2d', '8046'].join('');
+/** 그 값이 든 통합 시험 도우미 */
+const OPS_HOOK_FILE = 'packages/platform/test-int/alertmanager.ts';
+/** 같은 값이 나와도 그 블록이 풀면 안 되는 경로: 앱·서비스·패키지 원본·배포 값·인프라·이웃(비시험) 경로 */
+const OPS_HOOK_NOT_TEST_FILES = [
+  'apps/web/src/a.ts',
+  'services/x/src/y.ts',
+  'packages/platform/src/z.ts',
+  'packages/platform/test-int.bak/alertmanager.ts',
+  'deploy/envs/prod/x.yaml',
+  'infra/x.tf',
+];
+const opsHookBlocks = () =>
+  readGitleaksConfig(readFileSync(join(HERE, 'gitleaks.toml'), 'utf8')).allowlists.filter((a) => (a.regexes ?? []).some((r) => goRegex(r).test(OPS_HOOK_VALUE)));
+const OPS_HOOK_NO_BLOCK = 'ops-svc 경보 웹훅 통합 시험의 가짜 값을 푸는 허용 블록이 없다(값 꼴 그대로를 시험 경로 블록에 둔다)';
+
+test('CIFIXF5 ③ ㉮㉯㉰ 설정 전체 규칙이 깨지지 않고, 그 가짜 값을 푸는 블록이 있으며 블록마다 generic-api-key를 겨누고 AND·경로를 갖는다', () => {
+  assert.equal(OPS_HOOK_VALUE.length, 27, '조각을 이은 값이 27자(s5-ops-svc- + 16진 16자)가 아니다');
+  assert.match(OPS_HOOK_VALUE, /^s5\-ops\-svc\-[0-9a-f]{16}$/);
+  // ㉮
+  assert.deepEqual(gitleaksConfigProblems(readFileSync(join(HERE, 'gitleaks.toml'), 'utf8')), [], 'gitleaks 설정 전체의 규칙');
+  // ㉯ 빈 결과로 통과하지 않는다
+  const blocks = opsHookBlocks();
+  assert.ok(blocks.length >= 1, OPS_HOOK_NO_BLOCK);
+  // ㉰ 기존 시험 값 블록이 jwt·stripe-access-token도 겨누므로 같음 비교가 아니라 들어 있는지를 본다
+  for (const a of blocks) {
+    const at = `허용 블록 '${String(a.description).slice(0, 40)}…'`;
+    assert.ok(Array.isArray(a.targetRules) && a.targetRules.includes('generic-api-key'), `${at}의 targetRules에 generic-api-key가 없다: ${JSON.stringify(a.targetRules)}`);
+    assert.equal(a.condition, 'AND', `${at}의 condition(경로와 값이 함께 맞아야 푼다)`);
+    assert.ok(Array.isArray(a.paths) && a.paths.length > 0, `${at}에 경로가 없다(경로 없이 값만으로 풀면 시험이 아닌 파일의 같은 값도 지나간다)`);
+  }
+});
+
+test('CIFIXF5 ③ ㉱ 그 블록의 경로 꼴은 값이 걸린 통합 시험 파일에 맞고, 시험이 아닌 여러 영역의 같은 값·비슷한 경로에는 맞지 않는다', () => {
+  const blocks = opsHookBlocks();
+  assert.ok(blocks.length >= 1, OPS_HOOK_NO_BLOCK);
+  for (const a of blocks) {
+    const at = `허용 블록 '${String(a.description).slice(0, 40)}…'`;
+    const hit = (f) => (a.paths ?? []).some((p) => goRegex(p).test(f));
+    assert.equal(hit(OPS_HOOK_FILE), true, `${at}의 경로가 ${OPS_HOOK_FILE}에 맞지 않는다`);
+    for (const f of OPS_HOOK_NOT_TEST_FILES) assert.equal(hit(f), false, `${at}의 경로가 시험이 아닌 ${f}에도 맞는다(시험 폴더·시험 파일만)`);
+  }
+});
+
+test('CIFIXF5 ③ ㉲ 그 블록의 값 꼴은 그 값 그대로다(한 글자 바꾼 값·같은 접두사에 무작위 16진 16자·무작위 16진 16자는 풀지 않는다)', () => {
+  const blocks = opsHookBlocks();
+  assert.ok(blocks.length >= 1, OPS_HOOK_NO_BLOCK);
+  const at = 20;
+  const flipped = `${OPS_HOOK_VALUE.slice(0, at)}${OPS_HOOK_VALUE[at] === '0' ? '1' : '0'}${OPS_HOOK_VALUE.slice(at + 1)}`;
+  assert.notEqual(flipped, OPS_HOOK_VALUE, '한 글자 바꾼 값이 원래 값과 같다');
+  const prefix = OPS_HOOK_VALUE.slice(0, OPS_HOOK_VALUE.length - 16);
+  const others = [flipped, `${prefix}${randomBytes(8).toString('hex')}`, randomBytes(8).toString('hex')];
+  for (const a of blocks) {
+    for (const v of others) {
+      const why = v === flipped ? '한 글자 바꾼 값' : v.startsWith(prefix) ? '같은 접두사에 무작위 16진 16자' : '무작위 16진 16자';
+      const wide = (a.regexes ?? []).filter((r) => goRegex(r).test(v));
+      assert.deepEqual(wide, [], `허용 블록의 값 꼴이 그 값이 아닌 값(${why})도 푼다: ${JSON.stringify(wide)}`);
+    }
+  }
+});
+
 test('[ASVS v5.0.0-13.3.1] 지문 무시 목록의 줄마다 이슈 번호와 교체한 날을 단 주석이 앞에 있다', () => {
   assert.deepEqual(gitleaksIgnoreProblems(readFileSync(join(HERE, 'gitleaks-ignore'), 'utf8')), []);
   const fp = `${'0123456789abcdef'.repeat(2)}01234567:services/a/src/x.ts:generic-api-key:12`;

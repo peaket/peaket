@@ -251,4 +251,33 @@ describe('OPS-140-S5-D1 경보 기록 표(PostgreSQL)', () => {
     expect(newest.slice(0, keep).filter((r) => !ids.has(r.id))).toEqual([]);
     expect(newest.slice(keep).filter((r) => ids.has(r.id))).toEqual([]);
   });
+
+  // CIFIXF5 ④ F-01-11-s5 0063의 합친 트리거가 PostgreSQL 18에서 만들어지지 않던 결함(docs/review/plans/FIX-f0111s5-ci-2026-12-09.md §3.2·§4.1).
+  // beforeAll의 migrateOps가 0063을 끝까지 적용한 실제 PostgreSQL 18에서 트리거 정의를 읽는다. INSERT에는 WHEN·TG_OP·OLD가 없어야 하고,
+  // UPDATE OF status, folded_under 트리거는 OLD와 NEW를 견주는 WHEN을 갖는다. 옛 합친 이름은 없어야 한다.
+  test('CIFIXF5 ④ 0063의 알림 트리거는 INSERT·UPDATE OF 둘로 나뉘고 옛 합친 이름·TG_OP·INSERT의 OLD가 없다(PostgreSQL 18)', async () => {
+    const defs = (
+      await admin.query<{ tgname: string; def: string }>(
+        `select tgname, pg_get_triggerdef(oid) as def
+           from pg_trigger
+          where tgrelid = 'ops_alert_record'::regclass and not tgisinternal
+          order by tgname`,
+      )
+    ).rows;
+    expect(defs.map((r) => r.tgname).sort()).toEqual(['ops_alert_record_push_event_insert', 'ops_alert_record_push_event_update']);
+    const insert = defs.find((r) => r.tgname === 'ops_alert_record_push_event_insert')!.def;
+    const update = defs.find((r) => r.tgname === 'ops_alert_record_push_event_update')!.def;
+    // INSERT: WHEN 없이 늘 알림 줄을 남긴다. TG_OP는 트리거 함수 안의 변수라 CREATE TRIGGER의 WHEN 식에 쓸 수 없고, INSERT에는 OLD가 없다
+    expect(insert).toMatch(/\bAFTER INSERT ON\b/i);
+    expect(insert).not.toMatch(/\bWHEN\b/i);
+    expect(insert).not.toMatch(/\bTG_OP\b/i);
+    expect(insert).not.toMatch(/\bOLD\./i);
+    // UPDATE OF status, folded_under: 그 두 칸이 바뀔 때만 WHEN이 참이다
+    expect(update).toMatch(/\bAFTER UPDATE OF status, folded_under ON\b/i);
+    expect(update).toMatch(/\bOLD\.status\b/i);
+    expect(update).toMatch(/\bOLD\.folded_under\b/i);
+    expect(update).not.toMatch(/\bTG_OP\b/i);
+    // 옛 합친 트리거 이름은 남아 있지 않다(DROP IF EXISTS)
+    expect(defs.map((r) => r.tgname)).not.toContain('ops_alert_record_push_event');
+  });
 });

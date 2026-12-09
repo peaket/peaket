@@ -488,3 +488,30 @@ process.exit(1);
   const ok = run(['squawk', '--root', root, '--base', 'HEAD', '--now', '2026-12-05', '--squawk', join(fakeSquawk(onlyOld), 'fake-squawk.mjs')]);
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
 });
+
+// ---- CIFIXF5 ① F-01-11-s5가 남긴 0063의 Squawk 3건(docs/review/plans/FIX-f0111s5-ci-2026-12-09.md §3.1·§4.1) ----
+// 검사기 `check`는 첫 줄 표시와 CONCURRENTLY의 짝만 보므로, 실제 파일을 읽어 색인마다 CONCURRENTLY가 있는지와
+// breakpoint 덩이마다 색인 문장이 하나 이하인지까지 본다(한 덩이에 둘이면 실행기가 암묵 트랜잭션으로 보내 실패한다).
+const OPS_ALERT_RECORD_0063 = join(REPO, 'services', 'ops-svc', 'migrations', '0063_ops_alert_record.sql');
+
+test('CIFIXF5 ① 0063_ops_alert_record.sql은 첫 줄이 -- peaket:no-transaction이고 색인 셋이 모두 CONCURRENTLY이며 색인마다 문장이 하나다', () => {
+  assert.ok(existsSync(OPS_ALERT_RECORD_0063), `0063 파일이 없다: ${OPS_ALERT_RECORD_0063}`);
+  const sql = readFileSync(OPS_ALERT_RECORD_0063, 'utf8').replace(/\r\n/g, '\n');
+  // ㉮ 첫 줄 표시(앞에 주석이 있으면 실행기가 이 파일을 트랜잭션 밖에서 돌리지 않는다)
+  assert.equal(sql.split('\n')[0].trim(), '-- peaket:no-transaction', '0063 첫 줄이 -- peaket:no-transaction이 아니다');
+  // ㉯ 색인 셋 모두 CONCURRENTLY(표를 잠그지 않는 색인 생성)
+  const indexes = [...sql.matchAll(/CREATE\s+(?:UNIQUE\s+)?INDEX\b[^;]*/gi)].map((m) => m[0]);
+  assert.equal(indexes.length, 3, `0063의 색인 셋을 찾지 못했다: ${indexes.length}개`);
+  for (const statement of indexes) {
+    assert.match(statement, /\bCONCURRENTLY\b/i, `CONCURRENTLY가 없는 색인: ${statement.split('\n').find((l) => l.trim() !== '')}`);
+  }
+  // ㉰ 실행기는 --> statement-breakpoint 덩이를 한 번의 client.query로 보낸다: 한 덩이에 색인 둘이면 cannot run inside a transaction block이다
+  const chunks = sql.split(/^[ \t]*-->[ \t]*statement-breakpoint[ \t]*$/m);
+  chunks.forEach((chunk, i) => {
+    const count = [...chunk.matchAll(/CREATE\s+(?:UNIQUE\s+)?INDEX\b/gi)].length;
+    assert.ok(count <= 1, `${i + 1}번째 breakpoint 덩이에 색인 문장이 ${count}개다(색인마다 statement-breakpoint로 나눈다)`);
+  });
+  // 보조 확인: 검사기 check가 실제 저장소를 통과한다(위 단언만으로 통과하지 않게 둘 다 본다)
+  const result = run(['check', '--root', REPO]);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
