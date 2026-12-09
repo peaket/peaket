@@ -1,0 +1,298 @@
+# 기능 계획: F-02-7-local (런북 CLI를 로컬 KMS 흉내로 서명·확인, S3 앵커 출력)
+
+- **무엇**: F-02-7(관제 명령·감사, OPS-310)의 남은 목표 몫 T1이다. 2026-11-28 동결 로컬 마감(`docs/review/plans/F-02-7.md`)은 서명 묶음·받는 쪽 관문·CLI·감사 포트를 가짜 KMS·메모리/파일 sink로만 확인했다. 이 묶음은 (1) CLI가 moto 5.2.5 KMS 키로 서명하고 실제 `start()`로 띄운 받는 쪽이 확인하는 Docker 통합, (2) S3 Object Lock 감사 sink 구현과 흉내 S3 출력, (3) 일부 실패 뒤 같은 명령 ID로 실패한 주소에만 다시 보내기를 더한다.
+- **왜**: OPS-310의 '목표 안 남은 것'은 T1(CLI 로컬 KMS 흉내 Docker 통합·S3 앵커 출력)과 T3(비상 Job·Kyverno·Pod Identity·IAM·KMS 키 Terraform)다. 지금 `S3RunbookAuditSink`는 쓰면 던지는 골격이라 운영 경로 감사 기록이 없고, ASVS 16.3.3·16.5.2는 부분 통과다.
+- **쉬운 말**: ops-svc가 모두 멈추면 운영자는 비상 Job의 `peaket-runbook`으로 명령을 낸다. 묶음에는 운영자마다 KMS 개인 키 서명이 붙고, 받는 서비스는 공개키로 확인한 뒤에만 따른다. 보내기 전·끝난 뒤 기록은 지울 수 없게 잠근 S3(Object Lock)에 남긴다. 이 묶음은 그 길을 실제 AWS 대신 흉내 서버로 끝까지 돌려 본다. Job 차트·키 Terraform(T3)은 `F-02-7-t3`(§12)가 맡는다.
+- **바탕**: 초안은 `D:/ticketpass-laneobs-plan`(2026-12-08)에서 썼고, 이 파일은 `D:/ticketpass/.claude/worktrees/lane-obs-f027-local`(가지 `feature/lane-obs-F-02-7-local`, 기준 `e7a952e9d`)에서 다시 대조했다. 구현은 platform `runbook-*.ts`, admission `modules/runbook/**`·`src/runbook-cli-main.ts`, 네 받는 쪽 `start.ts`의 `runbookGateConfigFromProcess` 조립이다. AWS 흉내는 moto 5.2.5(`deploy/local/aws.yaml`)이고 `kms-seed.int.test.ts`가 KMS 서명을 이미 쓴다. 여러 받는 쪽 선례는 ops-svc `f021-e2e-control.int.test.ts`다. 최근 F-01-11-s5·CI 고침(`ops-svc/src/main.ts`, `0063_ops_alert_record.sql`)은 런북 경로 밖이라 파일·줄은 그대로다.
+- **등급과 차례**: A(ADR-0381). 계획 → 시험 → 시험 리뷰 → [지적 반영 → 다시 보기] → 구현 → **구현 리뷰** → 지적 반영 → 다시 보기(ADR-0372). 시험은 구현 전 기준 트리에서 새 동작이 실패하는 것을 먼저 본다. 계획 커밋에 `Batch-Grade: A`를 단다.
+- **목표 등급**: `docs/planning/05-portfolio-scope.md:110` F-02-7 = T1+T3, 확인 자리 '로컬 KMS 흉내 서버', 막는 것 '실제 KMS 키'. T1~T4의 뜻은 같은 문서 13~15행. 이 묶음은 **T1만** 닫고 T3는 `F-02-7-t3`가 맡는다(감독 결정 3). 이 행에 T2 몫은 없다.
+
+## 정본 위치
+
+| 자리 | 무엇 |
+| --- | --- |
+| `docs/BUILD_ORDER.md:66`, `:721` | F-02-7 행(동결 해제 ADR-0443), OPS-310의 남은 T1/T3 |
+| `docs/review/plans/F-02-7.md` §6.6·§7·§9·§18·'동결 로컬 마감' | 감사 기록 모양·장부·실패 시나리오·남은 몫·현재 한계 |
+| `docs/features/control-tower.md:208`, `:210`, `:204`, `:202` | Degraded Mode, 런북 묶음의 모양, 평소 경로 무서명, Kafka 지연 |
+| `docs/features/control-tower.md:501`, `:507`, `:522` | C-T7, C-T13, C-T28 판정 기준 |
+| `docs/security/asvs/control-tower.md:257`, `:263`, `:271` | 16.3.3·16.5.2(부분 통과), 4.1.5(통과) |
+| `docs/infra.md:561`, `:598`, `docs/runbooks/RB-08.md` §1·§4 | 비상 런북 통제, RB-08 절차 |
+| `docs/adr/0053-crypto-hardening-pseudonyms-webhooks-stores-runbook-audit.md:110`–`117`, `docs/adr/0149-command-audit-actor-pseudonym-reference-and-3-year-mapping.md:18`, `docs/adr/0341-audit-chain-mac-worker-five-minute-anchor-verification-job.md:20` | 결정 11(ECC·다중 리전·Job·앵커 7년), 결정 5(가명·역할), 앵커 버킷 |
+| `docs/adr/0366-degraded-pg-switch-release-control-grpc-payment-receiver-limit-ratio.md:25` | 결정 8(결제사 시뮬레이터 local·ci) |
+| ADR-0102, ADR-0095, ADR-0443, ADR-0418, ADR-0381, ADR-0372, ADR-0331 | 비상 접근·도쿄 키, 정지 1인·재개 2인, 동결 해제, 목표 등급, A 리뷰, 시험 먼저, 30KB |
+| `docs/planning/05-portfolio-scope.md:13`–`15`, `:110` | T1~T4의 뜻, F-02-7 목표 등급 |
+| `docs/architecture.md:851`, `:1087`, `:1141` | S3 표준 모드 3회, §8.6 절차, 계획 30KB |
+| `docs/api/guidelines.md:100` §5, `:241` §8, `docs/devops.md:302` §4.4, `:308` | 재시도·데드라인, 앵커 쓰기 실패, 의존성 규칙, SDK 판 |
+
+## 1. 목표·비목표와 남은 몫
+
+**목표**: ① moto KMS `ECC_NIST_P256` 키 둘로 CLI가 실제 `Sign`하고 실제 `start()` 받는 쪽이 적용한다. ② S3 Object Lock 감사 sink를 구현하고 intent·result를 흉내 S3에 남긴다. ③ KMS/S3 실패를 실제 어댑터로 주입해 fail-closed를 본다. ④ `PARTIAL`·`FAILED` 뒤 같은 ID로 실패 주소에만 다시 보내고 `replayed`를 적용으로 센다. ⑤ prod·staging·demo는 S3만, 흉내 KMS·S3·파일 sink·SIMULATOR는 local·ci만. ⑥ control-tower·ASVS·RB-08·새 ADR을 고친다.
+
+**비목표**: T3 정적 몫, 실제 AWS KMS·S3·Job·CloudTrail, ops-svc 복구 뒤 감사 체인 편입, C-T13 p99, 메시 신원 없는 연결, RB-35 gRPC 이전, 콘솔, `control.proto`·`openapi.yaml`·DB.
+
+### 지금 상태와 원인
+
+| # | 몫 | 지금 | 이 묶음 |
+| --- | --- | --- | --- |
+| 1 | CLI 실제 KMS 서명 | `kmsRunbookSigner`는 있고 RB-35는 moto 서명을 시험한다. 제어 CLI 시험은 `kmsSign`을 가짜로 끼운다. | moto KMS로 draft→sign→run을 실제 받는 쪽까지(T1) |
+| 2 | 받는 쪽 서명 확인 | 받는 쪽 시험은 Node 키·주입 재생 기억. `start()`에 실제 묶음을 보내는 통합 없음 | 실제 `start()`가 moto 공개키로 확인(T1) |
+| 3 | S3 앵커 | `S3RunbookAuditSink`는 쓰면 던지고 `readResult`는 늘 `null` | Object Lock 쓰기·읽기 구현, 흉내 S3 출력(T1) |
+| 4 | 장애 주입 | 단위 시험의 가짜 실패뿐 | KMS 끊김·무응답·키 꺼짐, S3 쓰기·읽기 실패를 실제로(T1) |
+| 5 | 다시 보내기 | 이전 결과가 있으면 `PARTIAL`도 보내지 않는다(`application/cli.ts:208`–`219`). `replayed`도 실패로 센다(`:266`–`277`) | 감독 결정 2(§3.3) |
+| 6 | 비상 Job·키·Kyverno | Job은 네임스페이스·메시 허용만. 키·Job 역할 Terraform 없음. `ops-breakglass`는 이미 Kyverno 정책 대상(`policy-values.yaml:17`)·메시 주체(`port-allow.yaml:56`) | `F-02-7-t3`(§12), `apply`는 T4 |
+| 7 | 복구 편입·p99·메시 무신원 | 없음 | 넣지 않는다(§2) |
+
+## 2. 이번 범위
+
+**넣는다**
+
+1. S3 sink 구현(§3.1): Object Lock 컴플라이언스, 달력 7년, SHA-256, 표준 모드 3회, 연결·요청 한도, `readResult`는 없음만 `null`.
+2. 감독 결정 1: admission-ctrl에 `@aws-sdk/client-s3` 3.1159.0. 같은 판이 이미 있어 잠금 파일은 Importer 줄만 바뀐다.
+3. 환경 목록 분리(§3.2): 흉내 KMS·S3·파일 sink와 SIMULATOR는 local·ci만(ADR-0366 결정 8). 지금 `LOCAL_ENVS = ['local','ci','demo']` 하나를 쓰지 않는다. demo는 셋 다 거부. `runRunbookCliMain`은 `kmsSign` 주입과 무관하게 진입점에서 먼저 검사한다.
+4. 다시 보내기(감독 결정 2, §3.3).
+5. Docker 통합 둘: admission-ctrl 하나로 서명·확인·장애 주입 전부(§5.1), ops-svc 자리에서 받는 쪽 셋을 실제로 띄운 명령 끝까지(§5.2, 감독 결정 5).
+6. 문서: control-tower `:210` 마지막 문장, ASVS 세 행 근거, RB-08 §1·§4(키 ID 이름 규칙), 새 ADR(§10 값, 번호는 구현 커밋 직전).
+
+**넣지 않는 것**: T3 정적 몫(Job 차트·키 Terraform·Kyverno 확인, `F-02-7-t3`), ops-svc 복구 뒤 앵커→`audit_chain` 편입(방향 결정), C-T13 p99(kind 필요, `미측정`), 메시 신원 없는 연결(mTLS kind 필요), C-T7(기존 시험 회귀만), RB-35 gRPC 이전·콘솔·명령 1·7, 실제 AWS·Job·CloudTrail(T4), moto가 흉내 내지 않는 Object Lock 삭제 거절·`GetObjectRetention`, `control.proto`·`openapi.yaml`·DB.
+
+## 3. 공개 인터페이스
+
+### 3.1 S3 감사 sink(`services/admission-ctrl/src/modules/runbook/adapters/s3-audit-sink.ts`)
+
+```ts
+export const RUNBOOK_AUDIT_PREFIX = 'runbook/v1/';
+export const runbookAuditObjectKey = (commandId: string, type: 'intent' | 'result'): string;
+export interface S3RunbookAuditSinkOptions {
+  bucket: string;
+  region?: string;
+  endpoint?: string;                 // 흉내 서버(local·ci만, §3.2가 거른다)
+  client?: Pick<S3Client, 'send'>;   // 시험이 바꿔 끼운다
+  clock?: Clock;                     // 보존 기한
+}
+export class S3RunbookAuditSink implements RunbookAuditSink { constructor(o: S3RunbookAuditSinkOptions) }
+```
+
+- 기존 `new S3RunbookAuditSink(bucket)`는 옵션 객체로 바뀐다(부르는 곳은 `src/runbook-cli-main.ts` 하나). `endpoint`가 있으면 `forcePathStyle: true`, 없으면 `ignoreConfiguredEndpointUrls: true`(ops-svc `mac-anchor.ts:56`–`63`). `retryMode: 'standard'`, `maxAttempts: 3`, `connectionTimeout: 1_000`, `requestTimeout: 2_000`, `throwOnRequestTimeout: true`.
+- `commandId`가 UUID 꼴이 아니면(빗금·`..` 포함) 쓰기·읽기를 던진다 [가정]. 본문은 두 인터페이스 칸만. `ContentType: application/json`, `ChecksumAlgorithm: SHA256`, `ObjectLockMode: COMPLIANCE`, `ObjectLockRetainUntilDate: new Date(쓴 시각의 UTC 해 + 7)`.
+- 같은 이름을 다시 쓰면 새 판이 생기고 옛 판은 보존 기한까지 남는다. `GetObject`는 최신 판. `readResult`는 `NoSuchKey`·404만 `null`, `AccessDenied`·500·시간 초과·JSON 깨짐은 던진다.
+
+### 3.2 환경 조립(`src/runbook-cli-main.ts`)
+
+```ts
+export function runbookAuditSinkFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+  o?: { clock?: Clock; s3Client?: Pick<S3Client, 'send'> },
+): RunbookAuditSink | undefined;
+```
+
+| `PEAKET_ENV` | `..._AUDIT_DIR` | `..._AUDIT_BUCKET` | `..._AUDIT_S3_ENDPOINT` | 결과 |
+| --- | --- | --- | --- | --- |
+| local·ci | 있음 | 상관없음 | 상관없음 | 파일 sink |
+| local·ci | 없음 | 있음 | 있음·없음 | S3 sink(주소 있으면 그 주소, 경로 꼴) |
+| prod·staging·demo·값 없음(→prod) | 있음 | - | - | **던진다** |
+| prod·staging·demo·값 없음 | 없음 | 있음 | 있음 | **던진다** |
+| prod·staging·demo·값 없음 | 없음 | 있음 | 없음 | S3 sink(`ignoreConfiguredEndpointUrls`) |
+| 어느 것이든 | 없음 | 없음 | - | `undefined`(`run` 6) |
+
+- `PEAKET_KMS_ENDPOINT`도 local·ci만. prod·staging·demo·값 없음에서 주소가 있으면 던진다.
+- `allowSimulator`는 `SIMULATOR_ENVS = ['local','ci']`. demo의 `entry-pause-release --param pg=SIMULATOR`는 2로 끝나고 보내지 않는다. 흉내 주소 목록과 하나의 `LOCAL_ENVS`로 묶지 않는다.
+- `PEAKET_RUNBOOK_AUDIT_S3_ENDPOINT` 이름은 [가정](§10 8).
+
+### 3.3 다시 보내기(감독 결정 2)
+
+- 이전 결과 `APPLIED` → 0, `REJECTED` → 5, 보내지 않는다.
+- `PARTIAL`·`FAILED`이고 묶음이 유효하면(5분) **이전 `failed` 주소에만** 같은 ID·판·서명으로 다시 보낸다. 새 결과는 앞 `applied`와 합쳐 쓴다(새 판).
+- **`replayed`는 '이미 적용됨'** [가정]: `applied`에 `{ service, address, podName: '', appliedVersion: <묶음 version>, appliedAtMs: 0, replayed: true }`로 싣는다(`RunbookAuditResult.applied`에 `replayed?: true`). 이전 결과가 없는 재실행도 같은 규칙이라 모두 `replayed`면 `APPLIED`·0. `conflict`는 거부(5).
+- `failed`가 빈 `PARTIAL`·`FAILED`이거나 다시 보낼 주소가 없으면 6, 보내지 않는다.
+- 만료 묶음은 3으로 끝나고 "새 명령 ID로 다시 만든다"를 알린다.
+- 그 밖(종료 코드·intent 선행·결과 쓰기 실패 6)은 그대로.
+
+## 4. 바른 동작(시험 판정 기준)
+
+| # | 상황 | 바른 동작 | 정본 |
+| --- | --- | --- | --- |
+| L1 | moto 키 둘로 2인 묶음 | 받는 쪽 적용, 판 = `issuedAt`, intent·result가 S3에 | control-tower:206·208, C-T13 |
+| L2 | commander 1명 판매 정지 | 네 주소 적용, `postReviewRequired: true`, 사후 검토 줄 | C-T28, ADR-0095 |
+| L3 | 거부 묶음 | CLI 3, intent 없음, 전송 0. 직접 보내면 16(재생 6), 상태 그대로, 보안 사건 | C-T28, 16.3.3 |
+| L4 | 보안 사건 | `reason`·`service`·`commandId`·`keyIds`(과 `podName`·`kindName`·`scope`·`atMs`)만. 서명 바이트·사유 글 없음 | 16.3.3, ADR-0149 결정 5 |
+| L5 | KMS 끊김·무응답·키 꺼짐 | `sign` 6, 묶음 파일 바이트 그대로, 무응답은 시간 한도 안 | 16.5.2 |
+| L6 | intent 쓰기 실패 | 6, 보내지 않음 | 16.5.2, control-tower:208 |
+| L7 | result 쓰기 실패 | 6, "적용됐을 수 있다"·명령 ID. 고친 뒤 같은 파일 재실행은 `replayed`를 적용으로 세어 `APPLIED` | 16.5.2 |
+| L8 | 앵커 읽기 실패(없음 아님) | 6, 보내지 않음 | 16.5.2 |
+| L9 | 앵커 객체 | 컴플라이언스·달력 7년·SHA-256 | ADR-0053 결정 11, ADR-0341 결정 5 |
+| L10 | 받는 쪽 하나 멈춤 | `PARTIAL`·4, 살린 뒤 같은 파일로 실패 주소만 재전송 → `APPLIED` | control-tower:206 |
+| L11 | 재시작 뒤 낡은 묶음 | 재생 기억이 사라져도 큰 판이 있으면 안 되돌아간다 | control-tower:206 |
+| L12 | prod·staging·demo의 흉내 주소·파일 sink·SIMULATOR | 시작하지 않거나(2·6) 프리셋 오류 2, 보내지 않음 | 16.5.2, POL-029, ADR-0366 결정 8 |
+| L13 | 평소 경로 | 키 목록이 있어도 서명 없는 평소 명령은 적용 | 4.1.5, control-tower:204 |
+
+## 5. 시험 계획
+
+시험 이름 앞머리에 ID와 세부 번호를 단다. 장부 밖은 `F027L-`. 단언 값은 정본에서(5분, 30초, 7년, 서명 수), 코드 상수에서 가져오지 않는다. CLI 사전 확인과 받는 쪽 관문을 **두 길로** 본다(CLI와 `GrpcRunbookControlTransport` 직접 전송). 시험 파일 머리에 단언 값 근거를 적는다.
+
+### 5.1 `services/admission-ctrl/test-int/f027-runbook-kms-anchor.int.test.ts`(Docker: moto·Valkey)
+
+준비: moto에 `ECC_NIST_P256`/`SIGN_VERIFY` 키 넷(`op-key-ca`, `op-key-cb`, `op-key-op`, `op-key-stray`)을 만들고 공개키(SPKI DER base64)로 목록 셋(`operatorId` = 키 ID, `kmsKeyArn` 포함)을 짠다. 버킷 둘(`ObjectLockEnabledForBucket: true`)과 S3 앞 HTTP 중계(머리 기록, 경로별 503·500·무응답)를 둔다. admission-ctrl은 `start()`로(`PEAKET_ENV=ci`, queue Redis, batch result dir, control port, keys, pod, 로그 수집), CLI는 `runRunbookCliMain`을 같은 env·moto KMS·S3 중계·`PEAKET_ADMISSION_CONTROL_GRPC_ADDRS`로 부르고 `kmsSign`을 주입하지 않는다. 시간 경계는 주입한 `clock`으로 만든다.
+
+| 시험(이름) | 사례 | 기대 |
+| --- | --- | --- |
+| `C-T13 ①` 2인 admission-pause와 S3 intent·result | `admission-pause` → `op-key-ca`·`op-key-op` 서명 → run | 0. `q:{event:E}:ctl`의 `admitPaused` 1·`admitRev` = `issuedAt`. intent canonical = draft 정규화 바이트, 서명 둘. result `APPLIED`·applied 한 줄·`postReviewRequired: false` |
+| `C-T13 ②` S3 PUT 보존·체크섬 머리 | 두 PUT의 기록 머리 | `x-amz-object-lock-mode: COMPLIANCE`, retain-until이 시험이 잰 앞뒤 시각의 달력 7년 뒤, `x-amz-checksum-sha256` 있음. 키 `runbook/v1/<id>/{intent,result}.json` |
+| `C-T13 ③` admission-resume 판 증가 | `admission-resume` 2인 | `admitPaused` 0, `admitRev` 증가, 결과 객체가 명령별로 따로 |
+| `C-T28 ⑯` 서명 하나 | 2인 묶음에 서명 하나 | CLI 3·`signature-count`, intent 없음, 상태 그대로. 직접은 16·로그 `signature-count` |
+| `C-T28 ⑰` 같은 사람 두 서명 | 같은 서명자 두 번 / 파일에 같은 키 ID 두 줄 | `signature-count` / `same-operator`. 두 길 모두 |
+| `C-T28 ⑱` 5분·미래 경계 | 지금−5분−5초 / 지금−5분+30초, 지금+35초 / 지금+20초 | `expired`·적용, `not-yet-valid`·적용. 거부는 intent·상태 0, 직접도 16 |
+| `C-T28 ⑲` 재생 네 갈래 | (a) 같은 파일 (b) 빈 버킷 (c) 직접 (d) 같은 ID·다른 묶음 | (a) 0·"이미 적용됐다"·로그 0 (b) `replayed`·`APPLIED`·`applied[0].replayed`·0 (c) 6 (d) 6·`conflict`·상태 그대로 |
+| `C-T28 ⑳` 변조·요청 불일치 | 서명 뒤 사유·`expiresAtMs` 수정 / `desired_state_json`만 다르게 | CLI 3·`bad-signature`, 직접 16·`bad-signature` / 16·`mismatch` |
+| `C-T28 ㉑` 다른 키·모르는 키 | `--signer op-key-op --key <stray ARN>` / 키 ID를 목록 밖으로 | `bad-signature` / `unknown-key`(CLI 3·직접 16) |
+| `[ASVS v5.0.0-16.3.3] ①` 보안 이벤트 내용 | 위 거부의 서비스 로그 | `runbookSecurity` 줄마다 `reason`·`service`·`commandId`·`keyIds`(`op-key-` 꼴)가 맞고 서명 base64·사유 글 없음 |
+| `[ASVS v5.0.0-16.5.2] ①` KMS 세 실패 | (a) 답 없는 주소 (b) 따로 띄웠다 멈춘 moto (c) `DisableKey` | 셋 다 6, 파일 바이트 그대로, (a)는 8초 안 [가정: 2초 × 2] |
+| `[ASVS v5.0.0-16.5.2] ②` intent 쓰기 실패 | (a) 없는 버킷 (b) PUT 503 (c) 무응답 | 6·"감사 기록을 남기지 못해 보내지 않았다", 상태 그대로, 받는 쪽 로그 0, result 없음, (c) 시간 한도 안 |
+| `[ASVS v5.0.0-16.5.2] ③` result 쓰기 실패 뒤 재실행 | result PUT만 503 → 고친 뒤 같은 파일 run | 첫째 6·명령 ID·"적용됐을 수 있다", 상태 적용, intent 있고 result 없음. 둘째 0·`APPLIED`·`replayed`, 판 그대로 |
+| `[ASVS v5.0.0-16.5.2] ④` 앵커 읽기 오류 | result GET 500 | 6·"감사 sink를 읽지 못했다", 보내지 않음 |
+| `[ASVS v5.0.0-4.1.5] ①` 평소 명령 | `controlClient.apply`(묶음 없음) | 적용(회귀 없음) |
+| `F027L-01` 재시작 뒤 낮은 판 | 일시정지 v1 → 재개 v2 → 재시작 → 일시정지 직접 재전송 | `admitPaused` 0·`admitRev` v2 그대로 |
+
+### 5.2 `services/ops-svc/test-int/f027-runbook-e2e.int.test.ts`(Docker: moto·Valkey·PostgreSQL, 감독 결정 5)
+
+ops-svc는 띄우지 않는다(멈춘 상태). F021-E2E처럼 purchase-svc 파드 둘·queue-svc·admission-ctrl을 각자의 `start()`로 띄우고(같은 키 목록), CLI는 admission-ctrl `src/runbook-cli-main.ts`를 계산 경로의 동적 가져오기로 읽는다. 감사는 moto S3. queue-svc 재시작은 같은 포트.
+
+| 시험(이름) | 사례 | 기대 |
+| --- | --- | --- |
+| `C-T13 ④` sale-pause 1인·네 주소 | `sale-pause`에 `op-key-ca` | 0, 네 주소 적용(`paused`/`allPaused`·판 = `issuedAt`), result `APPLIED`·applied 넷·`postReviewRequired: true`, 사후 검토 줄 |
+| `C-T28 ㉒` 역할 틀림 | `sale-pause`에 `op-key-op` / `sale-resume`에 `op-key-ca`+`op-key-op` | 둘 다 3·`not-authorized-role`. 직접은 세 서비스 16, 로그 보안 사건, 상태 그대로 |
+| `C-T28 ㉓` sale-resume 2인 | `sale-resume`에 `op-key-ca`·`op-key-cb` | 넷 재개, 판 증가 |
+| `C-T13 ⑤` queue 정지 뒤 재전송 | queue 정지 → `sale-pause` 4·`PARTIAL` → 같은 포트 재시작 → 같은 파일 run | 둘째는 queue에만 전송(purchase·admission 로그 `replayed` 0), `APPLIED`·applied 넷·0, queue 판 = `issuedAt` |
+| `F027L-02` 만료 뒤 재전송 | 둘째 run을 CLI 시계만 만료 뒤로(실제 대기 없음) | 3·`expired`·"새 명령 ID", 보내지 않음, 상태 그대로 |
+
+### 5.3 `services/admission-ctrl/test/f027-s3-audit-sink.test.ts`(단위, 기록하는 가짜 `send`, 짝은 §5.1 moto)
+
+| 시험(이름) | 기대 |
+| --- | --- |
+| `F027L-03 ①` PutObject 값 | 입력: 버킷·키 이름·`application/json`·`COMPLIANCE`·보존 = 가짜 시계의 달력 7년 뒤(UTC 해 + 7)·`SHA256`, 본문이 입력과 같고 칸이 더 없음. 2024-02-29T12:00:00Z → 2031-03-01T12:00:00Z로 `7×365일`·`7×366일`·1년·90일과 갈리게 |
+| `F027L-03 ②` readResult 오류 | `NoSuchKey`·404 → `null`; `AccessDenied`·500·시간 초과·JSON 깨짐 → 던짐 |
+| `F027L-03 ③` 경로 꼴 commandId | `../x`·`a/b`·빈 글 → 던지고 `send` 0 |
+| `F027L-04` 환경별 sink·허용 목록 | §3.2 표의 모든 줄: sink 종류 또는 던짐. 흉내 S3·KMS 주소는 prod·staging·demo·값 없음에서 거부. demo `SIMULATOR`는 2, 파일 없음 |
+| `F027L-05` 재전송·replayed | §3.3: `PARTIAL`이면 `failed`에만 전송, `replayed` → `applied(replayed: true)`, `conflict`는 거부, `APPLIED`·`REJECTED`는 전송 0(회귀), 만료는 전송 0 |
+
+### 5.4 틀린 구현 표본
+
+1. `readResult`가 모든 오류를 `null`로 삼킨다(`16.5.2 ④`, `F027L-03 ②`). 2. intent 실패를 경고만 하고 보낸다(`16.5.2 ②`). 3. 보존을 `7×365일`·1년·90일로, 모드를 `GOVERNANCE`로(`C-T13 ②`, `F027L-03 ①`). 4. prod에서 파일 sink를 먼저 고른다(`F027L-04`). 5. 흉내 주소·SIMULATOR 목록에 demo·staging을 넣거나 값 없음을 local로 본다(`F027L-04`). 6. CLI 사전 확인만 남기고 받는 쪽 관문을 뺀다(`C-T28 ⑯`~`㉑` 직접). 7. 받는 쪽이 재생 기억만 믿고 판 비교를 뺀다(`F027L-01`). 8. `applied` 주소까지 다시 보내거나 만료 묶음을 보낸다(`C-T13 ⑤`, `F027L-02`). 9. `conflict`까지 적용으로 센다(`C-T28 ⑲`(d), `F027L-05`). 10. 보안 사건에 서명·사유 글을 싣는다(`16.3.3 ①`). 11. `sign` 실패 때 빈 서명을 파일에 쓴다(`16.5.2 ①`).
+
+### 5.5 가짜의 경계와 기준 트리 실패 예상
+
+진짜: moto KMS·S3, Valkey, PostgreSQL, 받는 쪽 `start()`, `GrpcRunbookControlTransport`, `runRunbookCliMain`, platform 검증기. 가짜: S3 앞 중계(바이트 그대로), 답 없는 TCP 서버, 기록하는 `send`(단위), 주입한 `clock`. Docker 시험은 `D:/ticketpass-locks/lock.sh take docker lane-obs-F-02-7-local`로 잠그고 끝나면 `docker rm -f -v`로 지운다. moto가 Object Lock 삭제 거절·`GetObjectRetention`을 흉내 내지 않는 것은 알려진 경계다(`access-log-retention.int.test.ts:248`).
+
+| 시험 | 기준 트리 예상 | 까닭 |
+| --- | --- | --- |
+| `C-T13 ①`~`⑤`, `16.5.2 ②`~`④`, `F027L-03`~`05` | 실패 | sink가 모든 쓰기를 던지고 `readResult`가 `null`, `runbookAuditSinkFromEnv`·재전송·`replayed` 적용이 없음 |
+| `C-T28 ⑲`(b), `F027L-02` | 실패 | 빈 버킷 `replayed`를 적용으로 세지 않고, 만료 재전송 안내가 없음 |
+| `C-T28 ⑯`~`㉑`, `16.3.3 ①`, `16.5.2 ①`, `4.1.5 ①`, `F027L-01` | 통과(회귀) | 기존 CLI·받는 쪽 관문·KMS 실패·판 비교가 이미 지킨다 |
+
+## 6. 손댈 파일
+
+| 역할 | 파일 |
+| --- | --- |
+| plan | 이 파일 |
+| test | `services/admission-ctrl/test-int/f027-runbook-kms-anchor.int.test.ts`, `services/ops-svc/test-int/f027-runbook-e2e.int.test.ts`, `services/admission-ctrl/test/f027-s3-audit-sink.test.ts`, 기존 `f027-runbook-cli-control.test.ts`의 §3.3 기대 갱신, 필요하면 admission `test-int/` 보조(중계·moto) |
+| impl | `services/admission-ctrl/src/modules/runbook/adapters/s3-audit-sink.ts`, `domain/ports.ts`(`replayed?`), `application/cli.ts`(§3.3), `src/runbook-cli-main.ts`(§3.2), `services/admission-ctrl/package.json`(감독 결정 1)·`pnpm-lock.yaml`, `docs/features/control-tower.md:210`, `docs/security/asvs/control-tower.md:257·263·271`, `docs/runbooks/RB-08.md` §1·§4, 새 ADR |
+| 건드리지 않음 | `control.proto`·생성물·`openapi.yaml`, 받는 쪽 `src/control/**`, platform `runbook-*.ts`, 마이그레이션, `deploy/**`·`infra/**`·`.github/**`(t3), `docs/BUILD_ORDER.md`·`docs/PROGRESS.md`·장부 |
+
+## 7. 차례
+
+1. plan → 2. test: §5.1~§5.3, 기준 트리 실패 확인(`## 실패 확인`) → 3. 시험 리뷰 → 4. impl: §6 → 5. 구현 리뷰(A) → 6. 지적 반영(시험이 필요하면 test 먼저) → 7. 다시 보기 → 8. 게이트와 감독 기록.
+
+## 8. 게이트
+
+```bash
+# Docker 잠금(로컬): D:/ticketpass-locks/lock.sh take docker lane-obs-F-02-7-local
+pnpm exec turbo run build --filter=@peaket/admission-ctrl^... --filter=@peaket/purchase-svc^... --filter=@peaket/queue-svc^... --filter=@peaket/ops-svc^...
+pnpm --filter @peaket/admission-ctrl test test/f027-s3-audit-sink.test.ts test/f027-runbook-cli-control.test.ts test/rb35-cli.test.ts
+pnpm --filter @peaket/admission-ctrl test:integration test-int/f027-runbook-kms-anchor.int.test.ts test-int/kms-seed.int.test.ts   # moto KMS·S3
+pnpm --filter @peaket/ops-svc test:integration test-int/f027-runbook-e2e.int.test.ts                                              # moto KMS·S3, Valkey, PostgreSQL
+node --test "deploy/platform/mesh/test/*.test.mjs"
+pnpm exec turbo run typecheck --filter=@peaket/admission-ctrl --filter=@peaket/ops-svc --filter=@peaket/purchase-svc --filter=@peaket/queue-svc
+pnpm lint
+python -X utf8 tools/doc-check/check_all.py
+node tools/ci/ledger.mjs --batch F-02-7 --require
+node tools/ci/release-scope.mjs --check
+node tools/ci/roles-check.mjs   # 기록·합치기 직전
+```
+
+- 기존 f027 시험 다섯(`admission`·`purchase`·`queue`·`payment`·platform)도 같은 게이트에서 통과해야 한다.
+- `f027-runbook-cli-control.test.ts`가 지금 동작(`PARTIAL` 뒤 전송 0, `replayed`를 실패로 셈)을 단언하면 시험 담당이 §3.3에 맞춰 고치고 `## 실패 확인`에 적는다.
+- `release-scope --check`는 현재 분류의 정합성만 본다. `--release`는 릴리스 가지에서만. 시험 보고서가 있으면 `trace-check --ids ... --report`로 ID를 대조한다.
+
+## 9. 감독 결정(2026-12-08, lane-obs 감독)
+
+1. **채택**: admission-ctrl에 `@aws-sdk/client-s3` 3.1159.0(같은 판이 이미 있어 새 패키지 없음, §4.4). 버린 안: platform 공용 작성기.
+2. **채택**: 일부 실패 뒤 같은 ID로 실패 주소에만 다시 보낸다(control-tower:206). 버린 안: 지금처럼 보내지 않고 4.
+3. **T3 정적 몫을 뺀다**: 이 갈래는 T1만. Job 차트·Terraform·Kyverno 확인은 `F-02-7-t3`(§12).
+4. **`F-02-7-t3` 추천**: 비상 Job은 Argo 동기화 밖 Helm 차트. `deploy/jobs`는 `peaket-jobs`가 적용해 Job이 저절로 실행된다.
+5. **채택**: 받는 쪽 셋 끝까지 시험은 ops-svc `test-int`(F021-E2E 선례).
+6. **확인**: C-T7은 F-02-1·F-03-4가 이미 채웠다. 이 묶음은 회귀만 본다.
+
+## 10. 열린 질문을 정한 값([가정], 감독 지시 2026-12-08 추천안)
+
+1. **객체 이름**: `runbook/v1/<commandId>/intent.json`·`result.json`. 날짜 경로는 `readResult(commandId)`가 날짜를 몰라 버린다.
+2. **7년의 셈**: `Years: 7` 꼴에 맞춰 **달력 7년**(UTC 해 + 7). mac 앵커(`7×365일`)와 다르다는 것을 새 ADR에 적는다.
+3. **`replayed`**: '이미 적용됨'(§3.3). `conflict`는 거부.
+4. **demo**: 흉내 주소·파일 sink·SIMULATOR를 허용하지 않는다(local·ci만). 지금 코드의 demo 허용은 ADR-0366 결정 8과 어긋나 함께 좁힌다.
+5. **키 ID 이름**: `op-key-<임의 값>` 꼴, 관리 계정 ID·이름·이메일 금지(ADR-0149 결정 5). RB-08 §1에 적고 코드 검사는 더하지 않는다.
+6. **조건부 쓰기**: `If-None-Match` 없이 버킷 판 관리에 기댄다.
+7. **Pod Identity·토큰 마운트**: `F-02-7-t3` 몫. 추천은 `automountServiceAccountToken: false`, 실제 EKS 확인은 T4.
+8. **흉내 S3 주소 이름**: `PEAKET_RUNBOOK_AUDIT_S3_ENDPOINT`. 주소가 있으면 `forcePathStyle: true`.
+
+## 11. 소유자에게
+
+1. 실제 KMS 운영자 키·도쿄 복제, IAM Identity Center 역할(MFA)의 `kms:Sign`, 앵커 버킷 삭제 거절 확인, Job 실행, CloudTrail 대조(T4).
+2. ops-svc 복구 뒤 앵커를 감사 체인에 넣는 모양(새 기록 종류·`audit_chain` 칸·data.md)과 기능 번호.
+3. C-T13 p99 ≤ 10초를 kind에서 잴지(T2)와 단계.
+
+## 12. `F-02-7-t3`에 넘기는 것
+
+설계 초안이다. 그 묶음의 계획 담당이 정본과 다시 대조한다.
+
+- **Job 차트 `deploy/charts/runbook-job/`**(감독 결정 4 추천): 값 `env`(staging·prod·demo), `image.digest`(필수), `bundleConfigMap`, `controlAddresses`(기본 `<서비스>-control.<네임스페이스>.svc.cluster.local:50061`), `auditBucket`, `commanderKeysConfigMap`. 렌더는 `ServiceAccount ops-breakglass`(메시 주체 `cluster.local/ns/ops-breakglass/sa/ops-breakglass`, `port-allow.yaml:56`)와 `Job`(`backoffLimit: 0`, `restartPolicy: Never`, `activeDeadlineSeconds: 300` [가정], `ttlSecondsAfterFinished`, `run --in /bundle/bundle.json`, 읽기 전용 볼륨, 비루트·읽기 전용 루트·권한 버림·seccomp). 흉내 주소·파일 sink·`secretKeyRef` 없음, Argo `path` 밖.
+- **Terraform `infra/modules/runbook-breakglass/`**: 운영자마다 `ECC_NIST_P256`·`SIGN_VERIFY`·`multi_region` 키·별칭·도쿄 복제(`aws.tokyo`), 키 정책 `kms:Sign`은 그 역할 하나. Job 역할은 `pods.eks.amazonaws.com` 신뢰, `s3:PutObject`·`s3:PutObjectRetention`·`s3:GetObject`만 `<버킷>/runbook/v1/*`(SSE-KMS면 `GenerateDataKey`·`Decrypt`), `kms:Sign`·`s3:Delete*`·`s3:BypassGovernanceRetention` 없음. Pod Identity `ops-breakglass/ops-breakglass`, `iac-check.yml` 목록에 더한다.
+- **Kyverno**: staging·prod 정책이 `ops-breakglass`를 대상으로 하는지 확인한다(이미 `policy-values.yaml:17`).
+- **시험 초안**: `deploy/workloads/test/runbook-job-chart.test.mjs`(`C-T28 ㉔` 주체·포트, Job 안전 값, 흉내 주소 없음, Argo 밖)와 `tools/ci/runbook-breakglass.test.mjs`(키 종류·정책, Job 권한, Pod Identity, iac-check 목록). 틀린 표본: `backoffLimit` 기본 6, Job 역할에 `s3:DeleteObject`·`kms:Sign`.
+- **소유자 몫**: 비상 역할의 Job·ConfigMap 생성 EKS 접근·RBAC, `terraform plan`·`apply`(T4).
+
+## 실패 확인
+
+시험 담당이 기준 트리(이 계획 커밋 위에 시험 파일만 더한 상태)에서 돌린 명령·시험 수·실패 수·까닭 한 줄을 적는다. §5.5 예상과 다르면 그 줄을 따로 적는다.
+
+## 리뷰
+
+### 시험 리뷰
+
+리뷰 담당이 채운다. 본 것: §4 L1~L13과 단언의 대조, 장부 빈칸·'ID만' 없음, A 실패 상황(경계 양쪽·되돌림·장애 주입), `peaket-test-antipatterns` 금지 기능. 지적은 시험 담당이 고치고(`Fix-By: test`), 반영을 확인하면 시험 고정.
+
+| # | 지적 | 근거 | 고칠 곳 | Fix-By |
+| --- | --- | --- | --- | --- |
+|  |  |  |  |  |
+
+### 구현 리뷰
+
+A 등급: 구현이 고정된 시험을 모두 통과하고 `## 시험 결과`를 적은 뒤, 시험·구현을 맡지 않은 새 세션이 본다. 받는 것: `git diff <시험 고정 커밋>..<구현 끝 커밋>`, 지시서, 이 계획, 장부, 정본 해당 줄, ASVS 표. 여섯 관점(① 판정 기준 대조 ② A 불변식 ③ 동시·되돌림·장애 ④ 멱등 ⑤ 시험이 덮지 않는 곳 ⑥ 자주 놓친 결함)마다 지적 또는 '확인했으나 문제 없음' 한 줄, 지적 번호 `IR-NN`. 한 바퀴만, 고친 곳만 다시 본다. 높음·보안·통과 기준만 이 묶음에서 시험 먼저로 고친다.
+
+판정: 리뷰 담당이 채운다.
+
+## 시험 결과
+
+구현 담당이 §8 게이트 결과를 명령·시험 수·실패 수로 적는다.
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | claude-obs-f027local-plan | claude-opus-5-5 | 2026-12-08T10:05+09:00 | 2026-12-08T10:33+09:00 |
+| plan | claude-obs-f027local-plan | claude-opus-5-5 | 2026-12-08T10:34+09:00 | 2026-12-08T10:37+09:00 |
+| plan | ses_da7348197ffekXS6mAI4VDxJ6N | deepseek-v4.1-flash | 2026-12-09T12:10+09:00 | 2026-12-09T12:40+09:00 |
+
+## 감독에게
+
+- 이 묶음은 T1만 닫는다. T3는 `F-02-7-t3`(§12), 실제 AWS·Job은 T4(§11). BUILD_ORDER·PROGRESS·장부는 이 묶음에서 고치지 않는다.
+- 새 방향 결정은 없다. §10 4의 demo 시뮬레이터 축소는 정본(ADR-0366 결정 8)과 코드를 맞추는 작은 변경이라, 이견이 있으면 구현 전에 알려 달라.
+- [가정]으로 정한 값: 새 환경 이름, 날짜 경로 제거, 달력 7년, `replayed`를 적용으로 셈, 만료 묶음의 "새 명령 ID" 안내. 새 ADR에 적는다.
+- 멈추고 물을 조건: 실제 AWS 계정·버킷·키 생성, `terraform apply`, `develop` 밖 원격 가지·태그 푸시, 비용이 드는 일.
