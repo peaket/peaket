@@ -23,6 +23,8 @@
 
 ## 2. 정본 빈칸과 이번에 정한 것(추천 적용 2026-12-10)
 
+- **감독 결정(2026-12-10)**: 감독이 아래 추천을 그대로 받아들였다. 원천·Redis가 없으면 503으로 닫고(local·ci는 메모리 빈 그래프), IP 원문은 Redis UTC 하루 200개, `IDENTITY_CONFLICT` 사건 밖 계정은 `inCluster=false` ACCOUNT 점, `PID`·`ACCOUNT`·`ja4` 점·선 없음, `deploy/` 값은 이 묶음에서 고치지 않음(소유자·배포 묶음), `0064`는 다시 쌓을 때 충돌하면 다음 번호로, p95 2초 초과 503과 후속 projection 검토를 유지한다.
+
 1. **노드 표**: 정본 `fraud_graph_node`를 그대로 구현한다(마이그레이션 `0064`, 잠정; 충돌하면 다음 번호). 표가 없으면 같은 IP라도 호출마다 ID가 달라져 `ip-reveals`가 성립하지 않는다.
 2. **IP 점 단위**: 원문 IP 하나당 점 하나다. 같은 `/24`의 다른 IP는 라벨이 같아도 다른 `nodeId`다(openapi `:1415`). 라벨은 `203.0.113.0/24`·`2001:db8:abcd::/48` 꼴이고 `::ffff:a.b.c.d`는 IPv4로 풀어 `/24`로 가린다.
 3. **`inv_link` 종류·라벨**: `PID`·`ACCOUNT`는 읽되 점·선으로 내지 않는다(`FraudLinkKind`에 없다). `ACCOUNT`는 계정 점 확인, `PID`는 계정 연결 확인에만 쓴다. `IDENTITY_CONFLICT`는 두 계정 점 사이의 선이다. `k1.<base64url>`은 첫 `.` 뒤부터 8글자, 계정 점 `label`은 계정 ID, 기기·연락처·결제 수단은 가명 8글자, IP는 가린 값, ASN은 숫자다.
@@ -145,26 +147,34 @@ URL만 있고 비밀번호가 없으면 어디서든 503이다. `PEAKET_INV_READ
 | `F04G ④ [ASVS v5.0.0-2.1.3]` | 2,000점·10,000선에서 자르고 `truncated`. 선은 남은 점만 가리키고 순서는 ID가 아니라 종류·내부 값 순 | `test/fraud-graph-domain.test.ts`, `test-int/fraud-graph-clickhouse.int.test.ts` |
 | `F04G ⑤ [ASVS v5.0.0-16.2.5]` | IP 원문을 `inv_request`에서만 읽고 IPv4-mapped를 푼다. 다른 사건·빈 표·파기 요청은 원문을 주지 않는다 | `test-int/fraud-graph-clickhouse.int.test.ts` |
 | `F04G ⑥ [ASVS v5.0.0-8.2.1]` | 지정 없음 403, 사건 없음 404, 보존 지남 410, 원천 없음 503. 503에는 IP가 없다 | `test/investigation-http.test.ts` |
-| `F04G ⑦ [ASVS v5.0.0-16.3.3]` | 422 경계, 429(하루 200개·`Retry-After`·`no-store`·`DENIED` 감사), 성공 감사에 원문 IP 없음 | `test/investigation-http.test.ts`, `test/fraud-graph-wiring.test.ts` |
+| `F04G ⑦ [ASVS v5.0.0-16.3.3]` | 본문 경계(계약 400·응용 422), 429(하루 200개·`Retry-After`·`no-store`·`DENIED` 감사), 성공 감사에 원문 IP 없음 | `test/investigation-http.test.ts`, `test/fraud-graph-wiring.test.ts` |
 | `F04G ⑧ [ASVS v5.0.0-8.1.2]` | 계정 ID·가명 8글자·가린 IP·ASN 라벨, `inCluster`는 활성 ACCOUNT만, PID·ACCOUNT 선 없음 | `test/fraud-graph-domain.test.ts` |
 | `F04G ⑨ [ASVS v5.0.0-14.1.2]` | `inv_reader` 자격이 있을 때만 ClickHouse, 없으면 local·ci 메모리·그 밖 503. 비밀번호가 경고에 없다 | `test/fraud-graph-wiring.test.ts` |
 | `F04G ⑩` | 빈 원천: 그래프 200 빈 배열, IP 원문 422. 기존 화면 메모리·`no-store` 경계(14.3.1, F-04-15 기존 시험)를 깨지 않는다 | `test/investigation-http.test.ts` |
 
 - **단위**: `maskGraphIp`(IPv4·`::ffff:`·IPv6·잘못된 값), `graphPseudonym`, `planFraudGraph`(기존 ID 재사용·새 점만 `newId`·사건 밖/빈 값/ASN 0 제외), 정렬(`newId`를 바꿔도 순서 같음), 자르기(2,001→2,000·2,000→거짓·10,001→10,000·10,000→거짓·잘린 점 가리키는 선 없음), `graphViewOf`.
-- **HTTP·통합**: `IR-01` 회귀. 410은 `SALE_ENDS+32일` 뒤 410·원천 호출 0, 503은 `FraudGraphUnavailableError` 모드에서 503·IP 없음, 429는 `graphLimiter` 거절→429·`retry-after`·`no-store`·`DENIED`·`ALLOWED` 없음·원문 IP 없음, 422는 0·51·중복·4·501자·IP 아닌 점(50·500자 통과). ClickHouse 픽스처는 회차 E의 A1·A2, IPv4 `203.0.113.45`·`.46`(같은 /24), IPv6 `2001:db8:abcd:12::1`, ASN 64500·64501, JA4 `ja4-secret`, DEVICE/CONTACT/PAYMENT_METHOD/ACCOUNT/PID, `IDENTITY_CONFLICT A1:A3`; 다른 회차 E2. `F04G ①` 응답에 원문 IP·`ja4-secret`·`k1.` 없음, `③` 같은 store 두 번 같은 ID·새 store는 ID만 다름·UUIDv4·PG `0064` `sync` 중복·`listIps`·CASCADE 0, `④` IP 2,001→2,000, `⑤` `::ffff:` 풀기·다른 사건 제외·A2만 있던 IP 410/빈 결과.
+- **HTTP·통합**: `IR-01` 회귀. 410은 `SALE_ENDS+32일` 뒤 410·원천 호출 0, 503은 `FraudGraphUnavailableError` 모드에서 503·IP 없음, 429는 `graphLimiter` 거절→429·`retry-after`·`no-store`·`DENIED`·`ALLOWED` 없음·원문 IP 없음. 본문 경계는 계약(openapi)이 컨트롤러 앞에서 먼저 막는 0·51·중복·사유 4·501자를 400(계약 검증, type `about:blank`)으로, 계약을 통과한 ‘IP 아닌 점’ 하나를 422로 본다(50점·500자 통과). 계획 초안의 ‘422 0·51·중복·4·501자’는 2026-12-10 실제 `@ContractBody` 동작과 다르므로 바로잡는다. ClickHouse 픽스처는 회차 E의 A1·A2, IPv4 `203.0.113.45`·`.46`(같은 /24), IPv6 `2001:db8:abcd:12::1`, ASN 64500·64501, JA4 `ja4-secret`, DEVICE/CONTACT/PAYMENT_METHOD/ACCOUNT/PID, `IDENTITY_CONFLICT A1:A3`; 다른 회차 E2. `F04G ①` 응답에 원문 IP·`ja4-secret`·`k1.` 없음, `③` 같은 store 두 번 같은 ID·새 store는 ID만 다름·UUIDv4·PG `0064` `sync` 중복·`listIps`·CASCADE 0, `④` IP 2,001→2,000, `⑤` `::ffff:` 풀기·다른 사건 제외·A2만 있던 IP 410/빈 결과.
 
 ## 실패 확인
 
-시험 담당이 구현 전 기준 트리에서 돌린 명령·시험 수·실패 수·까닭 한 줄을 적는다. 출력은 붙이지 않는다.
+시험 담당이 구현 전 기준 트리에서 돌린 명령·시험 수·실패 수·까닭 한 줄을 적는다. 출력은 붙이지 않는다. 실행 시각 2026-12-10 08:50~08:55 KST, 기준 `ef4b20401`.
 
-| 시험 | 기준 트리 예상 | 까닭 |
+명령:
+- 단위: `corepack pnpm --filter @peaket/ops-svc test test/fraud-graph-domain.test.ts test/fraud-graph-wiring.test.ts test/migration-0064.test.ts test/investigation-http.test.ts`
+- 통합: `corepack pnpm exec turbo run build --filter=@peaket/ops-svc^...` 뒤 Docker 잠금 `lane-obs-F-04-15-graph-source`을 잡고 `corepack pnpm --filter @peaket/ops-svc test:integration test-int/fraud-graph-clickhouse.int.test.ts test-int/fraud-graph-node-store.int.test.ts`(잠금은 끝나고 놓았다).
+
+| 시험 | 기준 트리 결과 | 까닭 |
 | --- | --- | --- |
-| `test/investigation-http.test.ts` `F04G ⑥⑦` | 실패 | 지금은 410·429·503·`DENIED` 감사가 없다(200/422/빈 그래프) |
-| `test/investigation-http.test.ts` `F04G ⑩`, `IR-01` | 통과 | 빈 대역·가짜 그래프의 기존 동작. 실패 확인으로 세지 않고 까닭을 적는다 |
-| `test/fraud-graph-domain.test.ts`, `test/fraud-graph-wiring.test.ts`, `test/migration-0064.test.ts` | 실행 불가(모듈·파일 없음) | §8.6 7에 따라 import 실패는 실패로 세지 않는다. 시험 리뷰가 까닭을 확인한다 |
-| `test-int/fraud-graph-clickhouse.int.test.ts`, `test-int/fraud-graph-node-store.int.test.ts` | 실행 불가(모듈·마이그레이션 없음) | 같은 까닭. 어댑터 증거는 HTTP 경계와 시험 리뷰가 받친다 |
+| `test/investigation-http.test.ts` 39개 | 2 실패·37 통과 | `F04G ⑥`은 보존 지난 사건이 410이 아니라 200(원천 호출), `F04G ⑦`은 한도 거절이 429가 아니라 200(원문 반환). `IR-01`·`F04G ⑩`·기존 35개는 통과 |
+| `test/fraud-graph-domain.test.ts` | 실행 불가(파일 적재 실패, 0개) | `domain/fraud-graph.js`가 없다(ERR_MODULE_NOT_FOUND). §8.6 7에 따라 실패로 세지 않는다 |
+| `test/fraud-graph-wiring.test.ts` 5개 | 5 실패 | `index.js`에 `assembleFraudGraph`·`MemoryIpRevealLimiter`·`RedisIpRevealLimiter`·`FraudGraphUnavailableError`가 없어 undefined다. 모듈 배선 단언은 `graphLimiter`가 없어 실패 |
+| `test/migration-0064.test.ts` 3개 | 3 실패 | `migrations/0064_fraud_graph_node.sql`이 없다 |
+| `test-int/fraud-graph-clickhouse.int.test.ts` 5개 | 5 실패 | `ClickHouseFraudGraph`·`ClickHouseGraphReader`가 없어 `newGraph()`에서 멈춘다. 실제 ClickHouse 표·픽스처는 만들었고 컨테이너는 정리됐다 |
+| `test-int/fraud-graph-node-store.int.test.ts` 3개 | suite 실패·3 skipped | `DrizzleFraudGraphNodeStore`가 없어 beforeAll에서 멈춘다. 실제 PostgreSQL에 기존 마이그레이션(0063까지)을 적용한 뒤다 |
+| `typecheck` | 실패(예상) | 새 시험의 import·`graphLimiter`가 아직 없다. 구현 뒤 0을 확인한다 |
+| `eslint`(뿌리) | 무시됨 | 뿌리 설정이 `test/`·`test-int/`를 검사 대상에서 뺀다(경고만). `node --check`는 새 시험 파일 문법을 통과했다 |
 
-명령은 §7과 같다. Docker 시험은 잠금 `lane-obs-F-04-15-graph-source`을 잡고 돌린다.
+Docker 시험은 잠금 `lane-obs-F-04-15-graph-source`을 잡고 돌렸고 끝난 뒤 놓았다. 컨테이너 이름 접두사는 `lane-obs-F-04-15-graph-source-`다.
 
 ## 리뷰
 
@@ -194,6 +204,7 @@ URL만 있고 비밀번호가 없으면 어디서든 503이다. `PEAKET_INV_READ
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_da2ee6ecbffer1NkzK4zvXyj6H | deepseek-v4.1-flash | 2026-12-10T08:20:00+09:00 | 2026-12-10T08:38:00+09:00 |
+| test | ses_da2d34318ffeQyYPaaKcY54PeE | deepseek-v4.1-flash | 2026-12-10T08:39:00+09:00 | 2026-12-10T08:58:00+09:00 |
 
 ## 감독에게
 

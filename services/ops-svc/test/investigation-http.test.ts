@@ -13,6 +13,7 @@ import { AdminAccountProblem } from '../src/modules/admin-accounts/index.js';
 import { MemoryAuditChain, type AuditRecord } from '../src/modules/audit/index.js';
 import {
   FraudClusterRunService,
+  FraudGraphUnavailableError,
   MemoryInvestigationStore,
   VerifyDailySnapshots,
   type FraudAlerts,
@@ -55,6 +56,9 @@ const EVENT_VERIFY = id(0x205);
 const EVENT_EMPTY = id(0x206);
 const EVENT_RUNNER = id(0x207);
 const EVENT_RUNNER_OK = id(0x208);
+const EVENT_GRAPH_OLD = id(0x209);
+const EVENT_GRAPH_EMPTY = id(0x20a);
+const EVENT_GRAPH_WIDE = id(0x20b);
 
 const CL_MAIN = id(0x301);
 const CL_PATCH = id(0x302);
@@ -80,9 +84,13 @@ const CL_IR07 = id(0x315);
 const CL_IR08 = id(0x316);
 const CL_IR11 = id(0x317);
 const CL_IR20 = id(0x318);
+const CL_GRAPH_OLD = id(0x319);
+const CL_GRAPH_EMPTY = id(0x31a);
+const CL_GRAPH_WIDE = id(0x31b);
 
 const A = (n: number) => id(0x1000 + n);
 const HOLDER = id(0x1500);
+const REVEAL_REASON = '수사기관 요청 확인';
 const T1 = id(0x1601);
 const T2 = id(0x1602);
 const T_IR20 = id(0x1603);
@@ -92,6 +100,9 @@ const CASE_SEEDED = id(0x400);
 const CASE_CLEAR = id(0x401);
 const CASE_IR08 = id(0x402);
 const CASE_IR20 = id(0x403);
+const CASE_GRAPH_OLD = id(0x404);
+const CASE_GRAPH_EMPTY = id(0x405);
+const CASE_GRAPH_WIDE = id(0x406);
 
 type Req = { statusCode: number; payload: string; headers: Record<string, string | string[] | undefined> };
 const json = (r: Req) => (r.payload === '' ? {} : (JSON.parse(r.payload) as Record<string, unknown>));
@@ -106,6 +117,10 @@ const scheduleMap = new Map<string, { opensAtMs: number; saleEndsAtMs: number; e
   [EVENT_EMPTY, { opensAtMs: SHOW - 7 * DAY, saleEndsAtMs: SALE_ENDS, entryOpensAtMs: SHOW, entryClosedAtMs: SHOW + 3 * HOUR }],
   // 40일 전 공연: 원천 보존(공연일 + 30일)이 지났다
   [EVENT_OLD, { opensAtMs: NOW - 41 * DAY, saleEndsAtMs: NOW - 40 * DAY - 24 * HOUR, entryOpensAtMs: NOW - 40 * DAY, entryClosedAtMs: NOW - 40 * DAY + 3 * HOUR }],
+  // 연결 그래프 시험용: 보존이 지난 회차와 빈·넓은 사건
+  [EVENT_GRAPH_OLD, { opensAtMs: NOW - 41 * DAY, saleEndsAtMs: NOW - 40 * DAY - 24 * HOUR, entryOpensAtMs: NOW - 40 * DAY, entryClosedAtMs: NOW - 40 * DAY + 3 * HOUR }],
+  [EVENT_GRAPH_EMPTY, { opensAtMs: SHOW - 7 * DAY, saleEndsAtMs: SALE_ENDS, entryOpensAtMs: SHOW, entryClosedAtMs: SHOW + 3 * HOUR }],
+  [EVENT_GRAPH_WIDE, { opensAtMs: SHOW - 7 * DAY, saleEndsAtMs: SALE_ENDS, entryOpensAtMs: SHOW, entryClosedAtMs: SHOW + 3 * HOUR }],
 ]);
 const schedule: SaleScheduleSource = { get: async (eventId: string) => scheduleMap.get(eventId) };
 
@@ -290,7 +305,15 @@ const access = new FakeAccess();
 const events = new FakeEvents();
 const verifier = new FakeVerifier();
 const graphFake = {
-  async graph() {
+  fail: null as Error | null,
+  revealCalls: 0,
+  /** 케이스별 IP 점 50개. IP 원문 50개 경계를 본다 */
+  wideNodes: Array.from({ length: 50 }, (_, i) => ({ nodeId: `w-ip-${i + 1}`, kind: 'IP' as const, label: '198.51.100.0/24', inCluster: false })),
+  async graph(target: unknown) {
+    const caseId = typeof target === 'string' ? target : String((target as { caseId?: unknown }).caseId ?? '');
+    if (graphFake.fail) throw graphFake.fail;
+    if (caseId === CASE_GRAPH_EMPTY) return { nodes: [], edges: [], truncated: false };
+    if (caseId === CASE_GRAPH_WIDE) return { nodes: graphFake.wideNodes, edges: [], truncated: false };
     return {
       nodes: [
         { nodeId: 'n-acc', kind: 'ACCOUNT' as const, label: A(60), inCluster: true },
@@ -301,8 +324,19 @@ const graphFake = {
       truncated: false,
     };
   },
-  async revealIps(_caseId: string, nodeIds: readonly string[]) {
-    return nodeIds.map((nodeId) => ({ nodeId, ip: nodeId === 'n-ip' ? '203.0.113.45' : '203.0.113.46' }));
+  async revealIps(_target: unknown, nodeIds: readonly string[]) {
+    graphFake.revealCalls += 1;
+    return nodeIds.map((nodeId) => ({ nodeId, ip: nodeId.startsWith('w-ip-') ? `198.51.100.${nodeId.slice(5)}` : nodeId === 'n-ip' ? '203.0.113.45' : '203.0.113.46' }));
+  },
+};
+/** IP 원문 하루 한도 대역. 기본은 허용하고 시험이 denyNext로 거절을 흉내 낸다 */
+const graphLimiterFake = {
+  denyNext: null as { retryAfterSeconds: number } | null,
+  calls: [] as Array<{ accountId: string; points: number; nowMs: number }>,
+  async take(o: { accountId: string; points: number; nowMs: number }) {
+    graphLimiterFake.calls.push({ ...o });
+    if (graphLimiterFake.denyNext) return { allowed: false as const, retryAfterSeconds: graphLimiterFake.denyNext.retryAfterSeconds };
+    return { allowed: true as const };
   },
 };
 const admin = new FakeAdminIdentity();
@@ -463,6 +497,13 @@ beforeAll(async () => {
       ],
     }),
   );
+  // SCR-071 연결 그래프: 보존 지남·빈 원천·IP 점 50개 경계용 사건
+  await store.putClusters(EVENT_GRAPH_OLD, 1, [clusterOf(CL_GRAPH_OLD, [A(70)], { eventId: EVENT_GRAPH_OLD, purchaseCount: 1, scoreBand: 'LOW' })], 'fraud-rules-v1');
+  await store.putClusters(EVENT_GRAPH_EMPTY, 1, [clusterOf(CL_GRAPH_EMPTY, [A(71)], { eventId: EVENT_GRAPH_EMPTY, purchaseCount: 1, scoreBand: 'LOW' })], 'fraud-rules-v1');
+  await store.putClusters(EVENT_GRAPH_WIDE, 1, [clusterOf(CL_GRAPH_WIDE, [A(72)], { eventId: EVENT_GRAPH_WIDE, purchaseCount: 1, scoreBand: 'LOW' })], 'fraud-rules-v1');
+  await store.putCase(caseOf({ caseId: CASE_GRAPH_OLD, clusterId: CL_GRAPH_OLD, eventId: EVENT_GRAPH_OLD, members: [memberOf(A(70))] }));
+  await store.putCase(caseOf({ caseId: CASE_GRAPH_EMPTY, clusterId: CL_GRAPH_EMPTY, eventId: EVENT_GRAPH_EMPTY, members: [memberOf(A(71))] }));
+  await store.putCase(caseOf({ caseId: CASE_GRAPH_WIDE, clusterId: CL_GRAPH_WIDE, eventId: EVENT_GRAPH_WIDE, members: [memberOf(A(72))] }));
   for (const run of [
     runOf(EVENT_RETRY, { status: 'FAILED', failureReason: 'TIMEOUT', resultFingerprint: null, clusterCount: null, attempt: 1 }),
     runOf(EVENT_MANUAL, { status: 'FAILED', failureReason: 'OTHER', resultFingerprint: null, clusterCount: null, attempt: 4 }),
@@ -491,6 +532,7 @@ beforeAll(async () => {
         events,
         verifier,
         graph: graphFake,
+        graphLimiter: graphLimiterFake,
         now: () => clock.now(),
       },
     }),
@@ -1427,5 +1469,128 @@ describe('F-04-12 조사 HTTP', () => {
     // 그 사건 그래프의 IP 점이 아니면 422다
     const bad = await send('POST', `/v1/ops/fraud-cases/${CASE_SEEDED}/ip-reveals`, who, { body: { nodeIds: ['n-acc'], reason: '수사기관 요청 확인' } });
     expect(bad.statusCode, bad.payload).toBe(422);
+  });
+
+  test('F04G ⑥ [ASVS v5.0.0-8.2.1] 그래프·IP 원문은 지정 없음 403, 사건 없음 404, 보존 지남 410, 원천 없음 503이고 503에 IP가 없다', async () => {
+    // 403 — 지정 없는 계정은 본문이 성립해도 열 수 없다
+    const outsider = identity.ops('cs_lead');
+    admin.seed({ adminAccountId: outsider['x-user-id']!, role: 'cs_lead', designations: [] });
+    const beforeDenied = access.records.length;
+    const graph403 = await send('GET', `/v1/ops/fraud-cases/${CASE_SEEDED}/graph`, outsider);
+    expect(graph403.statusCode, graph403.payload).toBe(403);
+    expect(typeOf(graph403)).toMatch(/investigator-required$/);
+    const reveal403 = await send('POST', `/v1/ops/fraud-cases/${CASE_SEEDED}/ip-reveals`, outsider, { body: { nodeIds: ['n-ip'], reason: REVEAL_REASON } });
+    expect(reveal403.statusCode, reveal403.payload).toBe(403);
+    expect(typeOf(reveal403)).toMatch(/investigator-required$/);
+    const denied = access.records.slice(beforeDenied).filter((r) => r.outcome === 'DENIED').map((r) => String(r.action));
+    expect(denied.sort()).toEqual(['FRAUD_CASE_GRAPH', 'FRAUD_CASE_IP_REVEAL']);
+
+    // 404 — 사건이 없으면 원천을 읽지 않는다
+    const who = investigator();
+    const missing = randomUUID();
+    const graph404 = await send('GET', `/v1/ops/fraud-cases/${missing}/graph`, who);
+    expect(graph404.statusCode, graph404.payload).toBe(404);
+    const reveal404 = await send('POST', `/v1/ops/fraud-cases/${missing}/ip-reveals`, who, { body: { nodeIds: ['n-ip'], reason: REVEAL_REASON } });
+    expect(reveal404.statusCode, reveal404.payload).toBe(404);
+
+    // 410 — 보존(판매 끝 + 31일)이 지나면 IP 점 확인보다 먼저 닫는다
+    const graph410 = await send('GET', `/v1/ops/fraud-cases/${CASE_GRAPH_OLD}/graph`, who);
+    expect(graph410.statusCode, graph410.payload).toBe(410);
+    expect(typeOf(graph410)).toMatch(/investigation-source-expired$/);
+    const reveal410 = await send('POST', `/v1/ops/fraud-cases/${CASE_GRAPH_OLD}/ip-reveals`, who, { body: { nodeIds: ['n-ip'], reason: REVEAL_REASON } });
+    expect(reveal410.statusCode, reveal410.payload).toBe(410);
+    expect(typeOf(reveal410)).toMatch(/investigation-source-expired$/);
+
+    // 503 — 원천 장애는 dependency-unavailable로 닫고 IP를 싣지 않는다
+    graphFake.fail = new FraudGraphUnavailableError('clickhouse down');
+    try {
+      const graph503 = await send('GET', `/v1/ops/fraud-cases/${CASE_SEEDED}/graph`, who);
+      expect(graph503.statusCode, graph503.payload).toBe(503);
+      expect(typeOf(graph503)).toMatch(/dependency-unavailable$/);
+      expect(graph503.payload).not.toContain('203.0.113');
+      expectNoStore(graph503);
+      const reveal503 = await send('POST', `/v1/ops/fraud-cases/${CASE_SEEDED}/ip-reveals`, who, { body: { nodeIds: ['n-ip'], reason: REVEAL_REASON } });
+      expect(reveal503.statusCode, reveal503.payload).toBe(503);
+      expect(typeOf(reveal503)).toMatch(/dependency-unavailable$/);
+      expect(reveal503.payload).not.toContain('203.0.113');
+      expectNoStore(reveal503);
+    } finally {
+      graphFake.fail = null;
+    }
+  });
+
+  test('F04G ⑦ [ASVS v5.0.0-16.3.3] IP 원문 본문 경계·429·Retry-After·no-store·DENIED 감사와 성공 감사의 원문 IP 비노출', async () => {
+    const who = investigator();
+    const post = (caseId: string, body: unknown) => send('POST', `/v1/ops/fraud-cases/${caseId}/ip-reveals`, who, { body });
+    // 계약(openapi) 경계는 컨트롤러 앞에서 400 invalid-body다: 0·51·중복·사유 4자·501자
+    for (const body of [
+      { nodeIds: [], reason: REVEAL_REASON },
+      { nodeIds: Array.from({ length: 51 }, (_, i) => `n-${i}`), reason: REVEAL_REASON },
+      { nodeIds: ['n-ip', 'n-ip'], reason: REVEAL_REASON },
+      { nodeIds: ['n-ip'], reason: '가나다라' },
+      { nodeIds: ['n-ip'], reason: '가'.repeat(501) },
+    ]) {
+      const r = await post(CASE_SEEDED, body);
+      expect(r.statusCode, `${r.payload} ${JSON.stringify(body).slice(0, 120)}`).toBe(400);
+      expect(typeOf(r), r.payload).toBe('about:blank');
+    }
+    // 계약을 통과해도 그 사건의 IP 점이 아니면 422다
+    const notIp = await post(CASE_SEEDED, { nodeIds: ['n-dev'], reason: REVEAL_REASON });
+    expect(notIp.statusCode, notIp.payload).toBe(422);
+
+    // 50점·사유 500자는 통과한다
+    const wide = await post(CASE_GRAPH_WIDE, { nodeIds: Array.from({ length: 50 }, (_, i) => `w-ip-${i + 1}`), reason: '가'.repeat(500) });
+    expect(wide.statusCode, wide.payload).toBe(200);
+    expect(json(wide).items).toBeInstanceOf(Array);
+    expect((json(wide).items as unknown[]).length).toBe(50);
+    expectNoStore(wide);
+
+    // 429 — 한도가 거절하면 Retry-After·no-store·DENIED만 남고 원문 IP를 내지 않는다
+    const before = access.records.length;
+    graphLimiterFake.denyNext = { retryAfterSeconds: 37 };
+    graphFake.revealCalls = 0;
+    try {
+      const limited = await post(CASE_SEEDED, { nodeIds: ['n-ip'], reason: REVEAL_REASON });
+      expect(limited.statusCode, limited.payload).toBe(429);
+      expect(typeOf(limited)).toMatch(/ip-reveal-rate-limited$/);
+      expect(String(limited.headers['retry-after'])).toBe('37');
+      expectNoStore(limited);
+      expect(limited.payload).not.toContain('203.0.113');
+      expect(graphFake.revealCalls, '거절하면 원문을 읽지 않는다').toBe(0);
+      const lines = access.records.slice(before).filter((r) => r.action === 'GRAPH_IP_REVEAL');
+      expect(lines.some((r) => r.outcome === 'ALLOWED')).toBe(false);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatchObject({
+        accountId: who['x-user-id'],
+        caseId: CASE_SEEDED,
+        outcome: 'DENIED',
+        detail: { nodeCount: 1, rateLimited: true, reason: 'ip-reveal-rate-limited' },
+      });
+      expect(JSON.stringify(lines[0])).not.toContain('203.0.113.45');
+      expect(graphLimiterFake.calls.at(-1)).toMatchObject({ accountId: who['x-user-id'], points: 1, nowMs: clock.now() });
+    } finally {
+      graphLimiterFake.denyNext = null;
+    }
+
+    // 성공 감사에도 원문 IP를 싣지 않는다
+    const beforeOk = access.records.length;
+    const ok = await post(CASE_SEEDED, { nodeIds: ['n-ip'], reason: REVEAL_REASON });
+    expect(ok.statusCode, ok.payload).toBe(200);
+    expect(json(ok).items).toEqual([{ nodeId: 'n-ip', ip: '203.0.113.45' }]);
+    expectNoStore(ok);
+    const allowed = access.records.slice(beforeOk).find((r) => r.action === 'GRAPH_IP_REVEAL' && r.outcome === 'ALLOWED')!;
+    expect(allowed.detail).toMatchObject({ nodeCount: 1, reason: REVEAL_REASON });
+    expect(JSON.stringify(allowed)).not.toContain('203.0.113.45');
+  });
+
+  test('F04G ⑩ 빈 원천은 그래프 200 빈 배열·IP 원문 422이고 no-store 경계를 지킨다', async () => {
+    const who = investigator();
+    const graph = await send('GET', `/v1/ops/fraud-cases/${CASE_GRAPH_EMPTY}/graph`, who);
+    expect(graph.statusCode, graph.payload).toBe(200);
+    expect(json(graph)).toMatchObject({ nodes: [], edges: [], truncated: false });
+    expectNoStore(graph);
+    const reveal = await send('POST', `/v1/ops/fraud-cases/${CASE_GRAPH_EMPTY}/ip-reveals`, who, { body: { nodeIds: ['n-ip'], reason: REVEAL_REASON } });
+    expect(reveal.statusCode, reveal.payload).toBe(422);
+    expectNoStore(reveal);
   });
 });
