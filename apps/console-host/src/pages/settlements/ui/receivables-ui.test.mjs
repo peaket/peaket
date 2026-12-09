@@ -259,3 +259,78 @@ test('F07C ⑦ 미수금 표는 nextCursor가 있을 때 [더 보기]를 보이�
   assert.ok(phoneButtons.some((button) => button.text.trim() === '링크 복사'), '휴대폰 범위 밖 안내 카드에 [링크 복사]가 없다');
   assert.ok(textOf(phone).includes(PHONE_TEXT));
 });
+
+test('F07P ⑥ 미수금 표·확인 대화상자는 파트너 이름을 보이고 없으면 ID를 보인다', async () => {
+  // 9줄 가운데 5번째만 이름이 없다. 표는 이름을, 없으면 promoterId를 보인다(계획 §3.4).
+  const rows = Array.from({ length: 9 }, (_, i) =>
+    row({
+      receivableId: `rec-${i + 1}`,
+      promoterId: `promoter-${String(i + 1).padStart(2, '0')}`,
+      promoterName: i === 4 ? null : `공연사 ${i + 1}`,
+      amount: 500_000 + i * 1_000,
+      remaining: 100_000 + i * 1_000,
+      status: i < 2 ? 'OPEN' : i < 4 ? 'BILLED' : 'CLOSED',
+      createdAt: `2026-12-${String(i + 1).padStart(2, '0')}T03:00:00.000Z`,
+    }),
+  );
+  const html = await renderTable({ rows });
+
+  // 기존 여섯 칸 머리와 9줄 그리기는 그대로다.
+  assert.deepEqual(headerCells(html), ['원인', '파트너', '발생일', '남은 금액', '단계', '동작'], '여섯 칸 머리가 d5 §7.10과 다르다');
+  const cells = bodyCells(html);
+  assert.equal(cells.length, 9, '받은 9줄을 모두 그리지 않았다');
+  for (const [i, line] of cells.entries()) {
+    assert.equal(line.length, 6, `${i + 1}번째 줄의 칸 수가 여섯이 아니다`);
+    const expected = i === 4 ? `promoter-${String(i + 1).padStart(2, '0')}` : `공연사 ${i + 1}`;
+    assert.equal(line[1], expected, `${i + 1}번째 줄의 파트너 칸이 이름/ID 대체 규칙과 다르다`);
+  }
+
+  const text = textOf(html);
+  assert.ok(text.includes('공연사 1'), '이름이 있는 줄에 파트너 이름이 보이지 않는다');
+  assert.ok(text.includes('공연사 9'), '마지막 줄에 파트너 이름이 보이지 않는다');
+  assert.ok(text.includes('promoter-05'), '이름이 null인 줄에 promoterId가 보이지 않는다');
+  assert.equal(text.includes('promoter-01'), false, '이름이 있는 줄에 promoterId를 함께 보인다');
+  assert.equal(text.includes('undefined'), false, "파트너 칸에 'undefined'가 보인다");
+  assert.equal(text.includes('null'), false, "파트너 칸에 'null' 글자가 보인다");
+
+  // 동작 단추 차례는 이름과 무관하게 그대로다.
+  const open = await renderTable({ rows: [row({ promoterName: '피켓 공연', status: 'OPEN', createdAt: PAST })] });
+  assert.deepEqual(buttons(open).map((b) => b.text), ['보증으로 충당', '청구'], 'OPEN 동작의 차례가 바뀌었다');
+  const billed = await renderTable({ rows: [row({ promoterName: '피켓 공연', status: 'BILLED', createdAt: PAST })] });
+  assert.deepEqual(buttons(billed).map((b) => b.text), ['회수 기록', '손실 처리'], 'BILLED 동작의 차례가 바뀌었다');
+
+  // 확인 대화상자 네 동작도 같은 규칙이다. 이름이 있으면 이름, null이면 promoterId다.
+  for (const kind of ['GUARANTEE', 'BILLING', 'COLLECTION', 'WRITE_OFF']) {
+    const namedHtml = await renderDialog(kind, { promoterName: '피켓 공연' });
+    const namedText = textOf(namedHtml);
+    assert.ok(namedText.includes('피켓 공연'), `${kind} 대화상자에 파트너 이름이 없다`);
+    assert.equal(namedText.includes('promoter-1'), false, `${kind} 대화상자가 이름 대신 promoterId를 보인다`);
+    assert.ok(namedText.includes('재인증하고 실행'), `${kind} 대화상자에 [재인증하고 실행]이 없다`);
+    assert.equal(namedText.includes('undefined'), false, `${kind} 대화상자에 'undefined'가 보인다`);
+    assert.equal(namedText.includes('null'), false, `${kind} 대화상자에 'null' 글자가 보인다`);
+    if (kind === 'COLLECTION') {
+      assert.ok(namedText.includes('회수 금액'), '회수 대화상자에 금액 칸 이름이 없다');
+      assert.ok(elements(namedHtml, 'input').length >= 1, '회수 대화상자에 금액 입력 칸이 없다');
+    } else {
+      assert.equal(namedText.includes('회수 금액'), false, `${kind} 대화상자에 회수 금액 칸이 있다`);
+      assert.equal(elements(namedHtml, 'input').length, 0, `${kind} 대화상자에 금액 입력 칸이 있다`);
+    }
+    if (kind === 'WRITE_OFF') {
+      assert.ok(namedText.includes('손실 처리는 되돌리지 않습니다'), '손실 대화상자에 되돌리지 않는다는 글이 없다');
+      assert.match(namedHtml, /danger/, '손실 대화상자가 danger 꼴이 아니다');
+    }
+
+    const fallbackHtml = await renderDialog(kind, { promoterName: null });
+    const fallbackText = textOf(fallbackHtml);
+    assert.ok(fallbackText.includes('promoter-1'), `${kind} 대화상자에 이름이 없을 때 promoterId가 없다`);
+    assert.equal(fallbackText.includes('undefined'), false, `${kind} 대화상자에 'undefined'가 보인다`);
+    assert.equal(fallbackText.includes('null'), false, `${kind} 대화상자에 'null' 글자가 보인다`);
+  }
+
+  // 휴대폰은 읽기 전용 그대로이고 이름도 보인다.
+  const phone = await renderTable({ layout: 'phone', rows });
+  const actionButtons = buttons(phone).filter((button) => ACTION_LABELS.some((label) => button.text.includes(label)));
+  assert.deepEqual(actionButtons.map((button) => button.text), [], '휴대폰 미수금 표에 동작 단추가 있다');
+  assert.ok(textOf(phone).includes('공연사 1'), '휴대폰 미수금 표에 파트너 이름이 보이지 않는다');
+  assert.ok(textOf(phone).includes('promoter-05'), '휴대폰 미수금 표에 이름이 없을 때 promoterId가 보이지 않는다');
+});

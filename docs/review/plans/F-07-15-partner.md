@@ -128,14 +128,19 @@ export function receivablePartnerLabel(row: ReceivableRow): string;
 
 | 명령 | 결과 | 한 줄 까닭 |
 | --- | --- | --- |
-| `corepack pnpm --filter @peaket/contracts test test/receivable-promoter-name.test.ts` | (시험 담당이 채운다) | 예상: 생성 스키마가 `promoterName`을 지운다 |
-| `corepack pnpm --filter @peaket/payment-svc test test/settlement-receivable-partner.test.ts` | (시험 담당이 채운다) | 예상: 목록에 이름이 없다 |
-| `corepack pnpm --filter @peaket/payment-svc test:integration test-int/receivable-partner.int.test.ts` | (시험 담당이 채운다) | 예상: 조인이 없어 `undefined`다. Docker 잠금 `lane-cs-F-07-15-partner`를 잡고 돌린 뒤 놓는다 |
-| `corepack pnpm --filter @peaket/ops-svc test test/receivable-list.test.ts` | (시험 담당이 채운다) | 예상: F07P ④는 기준선에서도 통과(코드 변경 없는 passthrough 회귀 고정) |
-| `node --test apps/console-host/src/pages/settlements/model/settlement-payout.test.mjs` | (시험 담당이 채운다) | 예상: `receivablePartnerLabel is not a function` |
-| `node --test apps/console-host/src/pages/settlements/ui/receivables-ui.test.mjs` | (시험 담당이 채운다) | 예상: 파트너 칸이 ID만 보인다 |
+| `corepack pnpm --filter @peaket/contracts test test/receivable-promoter-name.test.ts` | **3 실패 / 0 통과**(F07P ① 3건) | 생성 스키마가 `promoterName`을 지워 `undefined`이고, openapi `Receivable`에 칸이 없다 |
+| `corepack pnpm --filter @peaket/payment-svc test test/settlement-receivable-partner.test.ts` | **2 실패 / 0 통과**(F07P ② 2건) | 메모리 목록에 이름 칸이 없어 `promoterName`이 `undefined`다 |
+| `corepack pnpm --filter @peaket/payment-svc test:integration test-int/receivable-partner.int.test.ts` | **2 실패 / 0 통과**(F07P ③ 2건, 실제 PostgreSQL 18) | 왼쪽 조인이 없어 `promoterName`이 `undefined`다. Docker 잠금 `lane-cs-F-07-15-partner`를 잡고 돌린 뒤 놓았다 |
+| `corepack pnpm --filter @peaket/ops-svc test test/receivable-list.test.ts` | **6 통과 / 0 실패**(F07P ④ 포함) | ops는 payment 페이지를 모양 검사 없이 넘겨 기준선에서도 통과한다(회귀 고정). `-t "F07P"`는 1 통과·5 건너뜀 |
+| `node --test apps/console-host/src/pages/settlements/model/settlement-payout.test.mjs` | **1 실패 / 8 통과**(F07P ⑤ 1건) | `receivablePartnerLabel is not a function`(TypeError)이고 `mapReceivable` 결과에 칸이 없다 |
+| `node --test apps/console-host/src/pages/settlements/ui/receivables-ui.test.mjs` | **1 실패 / 5 통과**(F07P ⑥ 1건) | 파트너 칸이 이름 없이 `promoter-01`(ID)만 보인다(AssertionError) |
 
 - 기능 부재에서 온 실패인지 확인하는 법: 계약은 이름만 빠진 `AssertionError` diff, payment 둘은 `promoterName`의 `undefined`, 모델은 없는 함수 이름의 `TypeError`, 화면은 이름이 없어 ID만 보인 `AssertionError`다. 0건 실행·문법 오류가 아니어야 한다.
+- 시험 담당 기록(2026-12-10T08:25+09:00):
+  - ①~③은 계약·저장소에 `promoterName`이 없어서, ⑤는 없는 함수를 불러, ⑥은 표가 ID를 그려 실패했다. 모두 기능 부재에서 온 실패이고 0건 실행·문법 오류가 아니다.
+  - `node --check`는 시험 여섯 파일 모두 통과했다. `corepack pnpm exec eslint`는 화면 시험 둘(모델·UI)이 경고 0으로 통과했고, 서비스·계약의 `test/`·`test-int/`는 루트 ESLint 설정이 검사 대상에서 뺀다(`pnpm lint`의 정책 그대로).
+  - `corepack pnpm --filter @peaket/contracts gen:check`는 통과했다(생성물이 지금 계약과 같다). openapi를 아직 고치지 않았으므로, 구현 커밋에서 `gen`을 돌린 뒤 다시 확인한다.
+  - `python -X utf8 tools/doc-check/check_all.py`는 오류 0(경고 26, 모두 이 묶음과 무관한 기존 경고)이다.
 
 ## 리뷰
 
@@ -183,6 +188,7 @@ export function receivablePartnerLabel(row: ReceivableRow): string;
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_da2f1a885ffeQm4BP0sFPexxin | deepseek-v4.1-flash | 2026-12-10T08:00+09:00 | 2026-12-10T08:20+09:00 |
+| test | ses_da2e89521ffeY7bztPSZP4v6QQ | deepseek-v4.1-flash | 2026-12-10T08:12+09:00 | 2026-12-10T08:35+09:00 |
 
 ## 감독에게
 

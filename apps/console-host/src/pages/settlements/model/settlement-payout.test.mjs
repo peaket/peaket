@@ -298,6 +298,28 @@ test('J-T32 ⑦ 409·422·403·503 오류마다 d5 §9.2 문구와 다시 읽기
   assert.equal(typeof unknown.close, 'boolean');
 });
 
+test('F07P ⑤ 콘솔 모델은 파트너 이름을 다듬어 담고 없으면 파트너 ID로 대신 보인다', () => {
+  // 이름이 있으면 이름, null·없음이면 promoterId다. 표와 대화상자가 같은 함수를 쓴다(계획 §3.4).
+  assert.equal(model.receivablePartnerLabel(row({ promoterName: '피켓 공연' })), '피켓 공연', '이름이 있는데 ID를 보인다');
+  assert.equal(model.receivablePartnerLabel(row({ promoterName: null })), 'promoter-1', 'null인데 promoterId로 대신하지 않는다');
+  assert.equal(model.receivablePartnerLabel(row({ promoterName: undefined })), 'promoter-1', '칸이 없는데 promoterId로 대신하지 않는다');
+
+  // mapReceivable은 문자열이면 trim하고, 빈 문자열·공백·없음·비문자열은 null이다.
+  assert.equal(model.mapReceivable(row({ promoterName: '  피켓 공연  ' })).promoterName, '피켓 공연', '앞뒤 공백을 지우지 않았다');
+  for (const value of ['', '   ', null, undefined, 42, true, { legalName: '피켓 공연' }, ['피켓 공연']]) {
+    assert.equal(model.mapReceivable(row({ promoterName: value })).promoterName, null, `promoterName=${JSON.stringify(value) ?? 'undefined'}`);
+  }
+  // 옛 응답(칸 없음)도 null이다.
+  assert.equal(model.mapReceivable(row()).promoterName, null, '칸이 없는데 null로 읽지 않는다');
+
+  // 동작 성공 결과는 그 줄을 복사해 쓰므로 이름이 그대로 남는다(§3.4).
+  const base = row({ promoterName: '피켓 공연', remaining: 445_000, status: 'OPEN' });
+  const result = model.receivableResult('BILLING', base, { amount: 445_000, remainingAfter: 445_000, receivable: { remaining: 445_000, status: 'BILLED' } });
+  assert.ok(result, '청구 응답을 읽지 못했다');
+  assert.equal(result.row.promoterName, '피켓 공연', '동작 결과가 파트너 이름을 지웠다');
+  assert.equal(result.row.promoterId, 'promoter-1');
+});
+
 test('F07C ⑥ 콘솔 모델은 다음 쪽을 이어 붙이며 같은 미수금을 두 번 그리지 않고 같은 커서 반복을 멈춘다', () => {
   const first = row({ receivableId: 'rec-1', remaining: 111_000 });
   const current = [first];

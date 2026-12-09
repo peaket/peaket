@@ -146,6 +146,26 @@ const stubFetch = (reply: () => Response): Seen[] => {
 
 const jsonResponse = (status: number, body: unknown, type = 'application/json'): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': type } });
 
+describe('F07P ④ ops 미수금 목록의 파트너 이름 통과', () => {
+  // ops는 payment 페이지를 모양 검사 없이 넘긴다(계획 §3.3). 그래서 이름은 이미 지나가고,
+  // 이 시험은 구현이 이름을 지우거나 null을 다른 값으로 바꾸지 않는지 고정하는 회귀 시험이다.
+  test('F07P ④ payment가 준 promoterName을 그대로 싣고 null도 지우지 않으며 no-store다', async () => {
+    const named = { ...RECEIVABLE, receivableId: '0194f065-0000-7000-8000-000000000002', promoterName: '피켓 공연' };
+    const unnamed = { ...RECEIVABLE, receivableId: '0194f065-0000-7000-8000-000000000003', promoterName: null };
+    const page = { items: [named, unnamed], nextCursor: 'c2' };
+
+    for (const role of ['viewer', 'operator', 'commander'] as const) {
+      payments.calls.length = 0;
+      payments.page = page;
+      const r = await get(role, '?limit=2');
+      expect(r.statusCode, role).toBe(200);
+      expect(r.headers['cache-control'], role).toBe('no-store');
+      expect(json(r), role).toEqual(page);
+      expect(payments.calls, role).toEqual([{ limit: 2 }]);
+    }
+  });
+});
+
 describe('F07C ⑤ ops payment 어댑터', () => {
   afterAll(() => {
     vi.unstubAllGlobals();
