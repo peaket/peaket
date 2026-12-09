@@ -10,12 +10,16 @@ import type { Clock, MaintenanceTask } from '@peaket/platform';
 import { buildDailyReport, KopisReportRejected, ledgerHash, type KopisDailyReport, type KopisEventFacts, type LedgerDayTotals } from '../domain/daily-report.js';
 import { addDays, kstDateOf, kstDayStartMs } from '../domain/kst-dates.js';
 import { KOPIS_DEFERRAL_MAX_MS, kopisDeferralOf, kopisOnsaleWindowAt, type KopisDeferral, type KopisDeferralDecision, type KopisOnsaleOpen } from '../domain/onsale-deferral.js';
-import type { KopisCatalogFacts, KopisFailureCode, KopisGateway, KopisOnsaleSchedule, KopisOverdueCases, KopisPause, KopisReportRow, KopisReportStore, ReconciledLedger } from '../domain/ports.js';
+import { kopisPauseVerdictOf } from '../domain/pause.js';
+import type { KopisCatalogFacts, KopisFailureCode, KopisGateway, KopisOnsaleSchedule, KopisOverdueCases, KopisPause, KopisPauseVerdict, KopisReportRow, KopisReportStore, ReconciledLedger } from '../domain/ports.js';
 import type { KopisLogger, KopisSignals } from './kopis-signals.js';
 
 export const KOPIS_REPORT_TASK = 'kopis-report';
 /** 지난 며칠을 다시 보는가 [가정](ADR-0433 결정 5) */
 export const KOPIS_LOOKBACK_DAYS = 7;
+/** 멈춤이 6일 [가정]을 넘었는지 재는 문턱. 다시 보는 범위(KOPIS_LOOKBACK_DAYS=7일 [가정], ADR-0433 결정 5)보다 하루 짧다(ADR-0448 결정 B2).
+ * 정본: docs/features/transfer-refund.md §2.4 '오래 멈춤 경보' */
+export const KOPIS_PAUSE_ALERT_AFTER_MS = (KOPIS_LOOKBACK_DAYS - 1) * 86_400_000;
 /** 하루 넘김 경계: 보고 날짜 D의 D+2 00:00 KST */
 const OVERDUE_AFTER_DAYS = 2;
 /** 온세일 일정을 읽는 범위. 지금을 품는 창(겹쳐 이은 창 포함)과 지난 미룸의 창을 찾을 만큼 [가정] */
@@ -61,16 +65,20 @@ export class KopisDailyReporter {
   #lastOpens: readonly KopisOnsaleOpen[] = [];
   /** 직전 실행이 멈춤이었나(멈춤 시작·재개 로그를 바뀔 때 한 줄씩 남긴다). 처음은 멈춤이 아님 */
   #wasPaused = false;
+  /** 6일 경보를 낸 판 번호 하나. 같은 판이면 다시 내지 않고, 새 판이면 그 판에서 시계를 다시 잰다(ADR-0448 결정 B4). 프로세스가 다시 뜨면 비어 같은 멈춤에 한 줄이 더 날 수 있다 */
+  #alertedPauseVersion: number | undefined;
 
   constructor(private readonly deps: KopisReporterDeps) {}
 
   async run(signal?: AbortSignal): Promise<KopisRunResult> {
     if (this.deps.pause) {
-      const paused = await this.deps.pause.paused(signal);
+      const verdict = await kopisPauseVerdictOf(this.deps.pause, signal);
       // 첫 읽기를 기다리는 중 종료 신호가 왔다: 아무것도 보내지 않고 끝낸다(그날 끝냈다고 적지 않게 미룸)
       if (signal?.aborted) return { deferred: true, sent: 0, failed: 0 };
-      this.#notePause(paused);
-      if (paused) {
+      this.#notePause(verdict.paused);
+      if (verdict.paused) {
+        // 연속 실패 일수 다시 세기보다 먼저: 그 읽기가 실패해도 경보를 잃지 않게
+        this.#raisePausedTooLong(verdict);
         await this.#updateFailedDays(kstDateOf(this.deps.clock.now()));
         return { deferred: true, paused: true, sent: 0, failed: 0 };
       }
@@ -102,6 +110,27 @@ export class KopisDailyReporter {
     this.#wasPaused = paused;
     if (paused) this.deps.log.info({ kind: 'kopis-report-paused' }, `명령 9로 공연예술통합전산망 1일 전송을 멈췄다(다시 켜면 지난 ${KOPIS_LOOKBACK_DAYS}일 안의 밀린 날을 보낸다)`);
     else this.deps.log.info({ kind: 'kopis-report-resumed' }, '명령 9 멈춤이 풀려 공연예술통합전산망 1일 전송을 다시 한다');
+  }
+
+  /** 멈춘 지 6일 [가정]을 넘었으면 그 멈춤(판 번호)에 SEV2 로그 한 줄. 판 번호·명령 ID가 없는 옛 구현은 세지 않는다(ADR-0448 결정 B3~B5) */
+  #raisePausedTooLong(verdict: KopisPauseVerdict): void {
+    if (verdict.version === undefined || verdict.commandId === undefined) return; // 근거 없음: 세지 않는다
+    if (verdict.version === this.#alertedPauseVersion) return; // 같은 판: 한 번
+    const nowMs = this.deps.clock.now();
+    const pausedMs = nowMs - verdict.version;
+    if (pausedMs < KOPIS_PAUSE_ALERT_AFTER_MS) return; // 경계 −1ms는 내지 않는다
+    this.#alertedPauseVersion = verdict.version;
+    this.deps.log.error(
+      {
+        kind: 'kopis-report-paused-too-long',
+        severity: 'SEV2',
+        settingVersion: verdict.version, // 판 번호(occurredAt, ms). 배포 판 version과 헷갈리지 않게 이름을 가른다
+        commandId: verdict.commandId,
+        pausedHours: Math.floor(pausedMs / 3_600_000),
+        firstLostDate: kstDateOf(verdict.version), // 가장 먼저 범위 밖으로 빠질 날 = 멈춤을 낸 KST 날짜(그날 전송은 이튿날 실행이 했을 것이다)
+      },
+      '명령 9로 공연예술통합전산망 1일 전송을 오래 멈췄다: 되돌리지 않으면 지난 범위 밖으로 빠지는 날이 생긴다',
+    );
   }
 
   /** 하루치 묶음 하나 */

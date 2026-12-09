@@ -73,10 +73,21 @@ export interface KopisReportStore {
   unsentDatesThrough(through: string): Promise<string[]>;
 }
 
+/** 멈춤 판정의 근거(ADR-0448 결정 B3). 멈춤일 때만 판 번호·명령 ID가 있다. 모르면 없다 */
+export interface KopisPauseVerdict {
+  readonly paused: boolean;
+  /** 멈춤 설정의 판 번호(occurredAt, ms) */
+  readonly version?: number;
+  /** 멈춤을 낸 명령 ID */
+  readonly commandId?: string;
+}
+
 /**
- * 명령 9 멈춤 포트(ADR-0445 결정 4·5). 실행 시작에 한 번 묻는다. 첫 읽기를 한도까지 기다린 뒤 답하고, 모르면 멈추지 않는다(false).
+ * 명령 9 멈춤 포트(ADR-0445 결정 4·5, ADR-0448 결정 B3). 실행 시작에 한 번 묻는다. 첫 읽기를 한도까지 기다린 뒤 답하고, 모르면 멈추지 않는다(false).
  * 던지지 않는다. signal이 끊기면 기다림을 그만두고 false로 끝난다(부른 쪽이 signal을 다시 본다)
  */
 export interface KopisPause {
   paused(signal?: AbortSignal): Promise<boolean>;
+  /** 판 번호·명령 ID까지 주는 판정. 없는 구현은 paused()만 쓴다(6일 경보를 세지 않는다) */
+  verdict?(signal?: AbortSignal): Promise<KopisPauseVerdict>;
 }

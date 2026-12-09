@@ -5,7 +5,7 @@
 // 한도 타이머는 전역 setTimeout·clearTimeout으로 건다(시험의 가짜 타이머가 미는 자리). Kafka 모듈(@peaket/platform/stream-worker)은 싣지 않는다.
 import type { SettingsStore } from '@peaket/platform';
 import { KOPIS_PAUSE_FLAG_KEY, kopisPausedBy } from '../domain/pause.js';
-import type { KopisPause } from '../domain/ports.js';
+import type { KopisPause, KopisPauseVerdict } from '../domain/ports.js';
 
 /** 첫 읽기 기다림 한도 [가정](ADR-0445 결정 5, 제어 동기화의 넘김 처리 시간과 같은 값) */
 export const KOPIS_PAUSE_FIRST_READ_TIMEOUT_MS = 30_000;
@@ -53,12 +53,12 @@ export class SettingsKopisPause implements KopisPause {
     this.#wake();
   }
 
-  paused(signal?: AbortSignal): Promise<boolean> {
+  async verdict(signal?: AbortSignal): Promise<KopisPauseVerdict> {
     const known = this.#answer();
-    if (known !== undefined) return Promise.resolve(known);
-    if (signal?.aborted) return Promise.resolve(false);
-    return new Promise<boolean>((resolve) => {
-      const finish = (value: boolean) => {
+    if (known !== undefined) return known;
+    if (signal?.aborted) return { paused: false };
+    return new Promise<KopisPauseVerdict>((resolve) => {
+      const finish = (value: KopisPauseVerdict) => {
         clearTimeout(timer);
         this.#waiters.delete(recheck);
         signal?.removeEventListener('abort', onAbort);
@@ -68,24 +68,31 @@ export class SettingsKopisPause implements KopisPause {
         const answer = this.#answer();
         if (answer !== undefined) finish(answer);
       };
-      const onAbort = () => finish(false);
+      const onAbort = () => finish({ paused: false });
       const timer = setTimeout(() => {
         this.#log.warn(
           { kind: 'kopis-report-pause-unknown', timeoutMs: this.#timeoutMs },
           '명령 9 설정을 첫 읽기 한도 안에 다 읽지 못해 멈춤 여부를 모른다: 멈추지 않고 공연예술통합전산망 1일 전송을 한다',
         );
-        finish(false);
+        finish({ paused: false });
       }, this.#timeoutMs);
       this.#waiters.add(recheck);
       signal?.addEventListener('abort', onAbort, { once: true });
     });
   }
 
+  /** 멈춤 여부만. 기다림·한도 경고·signal 처리는 verdict() 한 곳에 둔다(위임) */
+  async paused(signal?: AbortSignal): Promise<boolean> {
+    return (await this.verdict(signal)).paused;
+  }
+
   /** 지금 답할 수 있으면 답, 아직 첫 읽기 전이면 undefined */
-  #answer(): boolean | undefined {
-    if (this.#source === null) return false;
+  #answer(): KopisPauseVerdict | undefined {
+    if (this.#source === null) return { paused: false };
     if (this.#source === undefined || !this.#firstReadDone) return undefined;
-    return kopisPausedBy(this.#source.settings.get(KOPIS_PAUSE_FLAG_KEY));
+    const entry = this.#source.settings.get(KOPIS_PAUSE_FLAG_KEY);
+    if (entry === undefined || !kopisPausedBy(entry)) return { paused: false };
+    return { paused: true, version: entry.version, commandId: entry.commandId };
   }
 
   #wake(): void {

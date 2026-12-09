@@ -23,7 +23,7 @@ export {
   type KopisOnsaleOpen,
   type KopisOnsaleWindow,
 } from './domain/onsale-deferral.js';
-export { KOPIS_PAUSE_FLAG_KEY, kopisPausedBy } from './domain/pause.js';
+export { KOPIS_PAUSE_FLAG_KEY, kopisPausedBy, kopisPauseVerdictOf } from './domain/pause.js';
 export type {
   KopisAttempt,
   KopisCatalogFacts,
@@ -33,6 +33,7 @@ export type {
   KopisOnsaleSchedule,
   KopisOverdueCases,
   KopisPause,
+  KopisPauseVerdict,
   KopisReportRow,
   KopisReportStatus,
   KopisReportStore,
@@ -40,7 +41,7 @@ export type {
   ReconciledLedger,
 } from './domain/ports.js';
 export { KopisSignals, type KopisLogger } from './application/kopis-signals.js';
-export { KOPIS_LOOKBACK_DAYS, KOPIS_REPORT_TASK, KopisDailyReporter, kopisReportTasks, type KopisReporterDeps, type KopisRunResult } from './application/kopis-daily-reporter.js';
+export { KOPIS_LOOKBACK_DAYS, KOPIS_PAUSE_ALERT_AFTER_MS, KOPIS_REPORT_TASK, KopisDailyReporter, kopisReportTasks, type KopisReporterDeps, type KopisRunResult } from './application/kopis-daily-reporter.js';
 export { LoggingKopisOverdueCases, MemoryKopisReportStore, MemoryReconciledLedger } from './adapters/memory-kopis.js';
 export { kopisReportCaseEventKey, kopisReportCaseRequest, OutboxKopisOverdueCases } from './adapters/outbox-kopis-overdue-cases.js';
 export { KOPIS_PAUSE_FIRST_READ_TIMEOUT_MS, SettingsKopisPause, type KopisPauseSource } from './adapters/settings-kopis-pause.js';
