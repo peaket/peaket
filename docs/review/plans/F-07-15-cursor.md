@@ -242,6 +242,11 @@ GET /internal/v1/settlements/receivables?limit=<1..100>&cursor=<불투명>&statu
 - ops payment 포트는 실제 어댑터가 `{ items, nextCursor }`를 주지만, 이 묶음 전에 쓰인 시험 더미가 배열을 돌려주므로 `page | 배열`을 받고 컨트롤러가 배열을 `{ items, nextCursor: null }`로 감싼다(시험 파일은 고치지 않았다). 새 시험은 page를 주고 passthrough를 본다.
 - openapi `listOpsReceivables`에 `status`(form·explode false, OPEN·BILLED), 400 `invalid-query`, 최신순·커서 설명을 더했고, 생성물(`packages/contracts`·`packages/api-client`)과 게이트웨이 라우트 다섯을 같은 구현 커밋에 넣었다.
 
+## 기록
+
+- **R-990(기록 담당, 2026-12-10)**: F-07-15-cursor 구현 `afb4fac5b`와 시험 고정 `4b4f309f6`을 기록했다. payment `(createdAt DESC, id DESC)` 키셋(`${ms}:${id}` base64url)·`{items,nextCursor}`·`limit` 1~100, ops `cursor`·`status` 전달, openapi `listOpsReceivables`와 contracts·api-client 생성물·게이트웨이 라우트 다섯, 콘솔 이어 붙이기·중복 제거·[더 보기]·휴대폰 읽기, authz-matrix §4.1 commander 행을 넣었다. F07C ①~⑧ 13건·콘솔 781·contracts 66·api-client 123·typecheck·lint·doc-check·roles-check 통과. `docs/review/consistency-review.md`·`docs/00-summary.md`는 합치기 뒤 전체 감독이 R 표에 넣는다(R-990 행은 이 커밋 본문에만 있다).
+- **남은 것**: T2 브라우저·kind 실서버 확인(SCR-049, 패스키 창·데모 시드), 파트너 이름 조인, 보증 충당 단추 소유자 확인, 지급 승인 `ReauthDialog` 기본 글, `board-d/m/t` 디자인 보드, T4(실제 결제사·부하). 계획 `## 감독에게` 1~8은 그대로 유효하다.
+
 ## 5. 손댈 파일과 차례
 
 - **계획(이 커밋)**: `docs/review/plans/F-07-15-cursor.md` 하나.
