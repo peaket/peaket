@@ -206,3 +206,28 @@ describe('F07C ⑤ ops payment 어댑터', () => {
     });
   });
 });
+
+describe('FIXPT ④ ops payment 어댑터 응답 모양 오류의 정본 title·detail', () => {
+  afterAll(() => {
+    vi.unstubAllGlobals();
+  });
+
+  test('FIXPT ④ 깨진 페이지는 503 payout-dependency-unavailable이고 정본 title과 응답 모양 detail을 싣는다', async () => {
+    stubFetch(() => jsonResponse(200, { items: [], nextCursor: '' }));
+    const client = new HttpPayoutPaymentClient(BASE, TOKEN);
+
+    const error: unknown = await client.listReceivables({ limit: 2 }).then(
+      () => {
+        throw new Error('깨진 페이지를 성공으로 돌려줬다');
+      },
+      (e: unknown) => e,
+    );
+
+    expect(error).toMatchObject({
+      status: 503,
+      type: expect.stringMatching(/\/payout-dependency-unavailable$/),
+      title: '지급 서비스에 연결하지 못했습니다',
+      detail: '미수금 목록 응답 모양이 맞지 않습니다',
+    });
+  });
+});

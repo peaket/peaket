@@ -201,17 +201,36 @@ node tools/ci/roles-check.mjs --base origin/develop --head HEAD
 
 ## 8. 실패 확인
 
-계획 담당이 2026-12-10 이 worktree(`97d3502de`)에서 확인한 것이다. 이 worktree에는 `node_modules`가 없어 실제 Vitest는 돌리지 못했고, CI 로그와 PRF192 파서 규칙을 옮긴 정적 대조로 네 자리를 확인했다. 실제 시험 실행은 시험 담당이 7절 게이트로 채운다.
+계획 담당은 `node_modules`가 없어 CI 로그와 PRF192 파서 규칙을 옮긴 정적 대조로 네 자리를 확인했다. 시험 담당이 2026-12-10 `corepack pnpm install --frozen-lockfile` 뒤 기준 트리(`08845c8d7`, 제품 코드는 `97d3502de`와 같다)에서 실제 Vitest로 아래를 채웠다.
 
 | 검사 | 결과 | 근거 |
 | --- | --- | --- |
 | CI 48365013374 `node / node` | 실패, `Failed: @peaket/platform#test`, PRF192 `titles` 네 줄 | 3.1 |
 | PRF192 파서 규칙 정적 대조(계획 담당) | `type` 560개, 객체 글자 845개, `missing` 0, `status` 0, `titles` 정확히 네 줄 | `packages/platform/test/problem-types.test.ts` 72~124행 규칙을 저장소 밖 임시 스크립트로 옮겨 `docs/api/openapi.yaml` 35행부터의 목록과 대조 |
 | 같은 대조, 네 자리를 정본 `title`+`detail`로 바꾼 트리 시뮬레이션 | `titles` 빈 배열 | 4절의 네 교체를 메모리에서 적용해 재대조 |
-| `pnpm --filter @peaket/platform test test/problem-types.test.ts` | **미실행**(`node_modules` 없음) | 시험 담당이 7절에서 실행해 실제 실패/통과를 적는다 |
-| 새 `FIXPT ①`~`④` | **미실행**(시험 파일 없음) | 시험 담당이 기준 트리 실패를 적는다. 단언이 정본 `title`·`detail`이라 기준 트리에서 반드시 실패해야 한다 |
+| `pnpm --filter @peaket/platform test test/problem-types.test.ts`(기준 트리 실행) | **1 실패·1 통과**(2). PRF192 `titles`가 정확히 네 줄이다(아래) | 2026-12-10 실행 |
+| `pnpm --filter @peaket/payment-svc test test/settlement-receivable-http.test.ts`(기준 트리 실행) | **3 실패**(3). 세 시험 모두 `status`·`type` 단언은 통과하고 `title`·`detail`만 실패한다(아래) | 2026-12-10 실행, 파일 11.29초·시험 3개 2686ms(첫 시험 2641ms는 조립 포함). 시험별 `timeout`은 넣지 않았다 |
+| `pnpm --filter @peaket/ops-svc test test/receivable-list.test.ts`(기준 트리 실행) | **1 실패·5 통과**(6). 새 `FIXPT ④`만 `title`·`detail`에서 실패하고 기존 `F07C ④`·`⑤` 5개는 통과한다 | 2026-12-10 실행 |
 
-- 기준 트리에서 `status`·`type` 단언은 통과해야 한다. 그것이 "동작은 그대로, 제목만 고친다"는 이 계획의 전제를 보여 준다. `title`·`detail` 단언만 실패해야 한다.
+- PRF192가 기준 트리에서 낸 네 줄(계획 3.1과 같다):
+
+```text
+ops-svc payout-dependency-unavailable '미수금 목록 응답 모양이 맞지 않습니다'
+payment-svc invalid-query 'limit이 맞지 않습니다'
+payment-svc invalid-query 'status가 맞지 않습니다'
+payment-svc invalid-query '미수금 목록 커서가 맞지 않습니다'
+```
+
+- `FIXPT ①`~`③` 실패 문장(요지). 세 시험 모두 HTTP 400과 본문 `status: 400`, `type: …/invalid-query`는 실제 값과 맞았고, `title`이 옛 제목이며 `detail`이 없어서 실패했다.
+
+```text
+① ?limit=0          : title 'limit이 맞지 않습니다'(정본 '목록 조건이 올바르지 않습니다'), detail 없음(정본 'limit이 맞지 않습니다')
+② ?status=CLOSED    : title 'status가 맞지 않습니다'(정본 '목록 조건이 올바르지 않습니다'), detail 없음(정본 'status가 맞지 않습니다')
+③ ?cursor=not-a-cursor: title '미수금 목록 커서가 맞지 않습니다'(정본 '목록 조건이 올바르지 않습니다'), detail 없음(정본 '미수금 목록 커서가 맞지 않습니다')
+```
+
+- `FIXPT ④` 실패 문장(요지): `ProblemError { status: 503, type: …/payout-dependency-unavailable, title: '미수금 목록 응답 모양이 맞지 않습니다', detail: undefined }`가 기대 `{ title: '지급 서비스에 연결하지 못했습니다', detail: '미수금 목록 응답 모양이 맞지 않습니다' }`와 달라 실패했다. `status`·`type`은 실제 값과 맞았다.
+- 기준 트리에서 `status`·`type` 단언이 통과한 것이 "동작은 그대로, 제목만 고친다"는 이 계획의 전제를 보여 준다. `title`·`detail` 단언만 실패했다.
 - 네 줄의 파일·줄은 3.3 표와 같다. `git grep -n "미수금 목록 응답 모양이 맞지 않습니다\|limit이 맞지 않습니다\|status가 맞지 않습니다\|미수금 목록 커서가 맞지 않습니다"`로 다시 확인할 수 있다.
 
 ## 9. 리뷰
@@ -257,5 +276,6 @@ node tools/ci/roles-check.mjs --base origin/develop --head HEAD
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_da3e33edaffeZfcnbdZNIe8TZO | deepseek-v4.1-flash | 2026-12-10T07:30+09:00 | 2026-12-10T08:01+09:00 |
+| test | ses_da2f4d2dbffeb30TKguTKkgeMK | deepseek-v4.1-flash | 2026-12-10T08:02+09:00 | 2026-12-10T08:06+09:00 |
 
 - 각 역할은 자기 커밋에서 위 표에 자기 줄(역할·세션 ID·모델·시작·끝)을 더한다. `roles-check`가 커밋의 `Role`·`Agent-Session`과 이 표를 대조한다. 기록(`record`)은 표 대조에서 빠지지만, 기록 담당도 자기 줄을 더해도 된다.
