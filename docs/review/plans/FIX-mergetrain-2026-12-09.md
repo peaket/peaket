@@ -63,7 +63,7 @@
 | 대역 적용(`cluster.mjs` 1310행) | `kubectl apply -f -` | `kubectl apply --server-side --force-conflicts -f -` |
 | 접속 정보 host(`meshNetpolContract`) | `<워크로드>.<ns>.svc.cluster.local` | 그대로 |
 
-- `mesh-netpol-objects.mjs`에 `meshNetpolStandInName(name)`와 `meshNetpolRolloutTargets(layout)`를 더해 Deployment 이름과 `cluster.mjs` 롤아웃 루프가 같은 규칙을 쓴다. `cluster.mjs meshNetpol()`은 targets를 돌며 `kubectl -n <ns> rollout status deploy/<대역 이름> --timeout=300s`를 기다리고, apply는 `--server-side --force-conflicts`로 바꾼다(같은 파일 582행과 같은 방식).
+- `mesh-netpol-objects.mjs`에 `meshNetpolStandInName(name)`와 `meshNetpolRolloutTargets(layout)`를 더해 Deployment 이름과 `cluster.mjs` 롤아웃 루프가 같은 규칙을 쓴다. `meshNetpolStandInName(name)`은 `<이름>-mesh-netpol-standin`을 돌려주고, `meshNetpolRolloutTargets(layout)`는 워크로드 순서대로 `{ namespace, name }`(name은 대역 Deployment 이름)을 돌려준다(정적 시험 `FIXMT ②`가 이 꼴을 단언한다). `cluster.mjs meshNetpol()`은 targets를 돌며 `kubectl -n <ns> rollout status deploy/<대역 이름> --timeout=300s`를 기다리고, apply는 `--server-side --force-conflicts`로 바꾼다(같은 파일 582행과 같은 방식).
 - **Service 이름을 유지하고 실제 Service 고르개를 덮는 것은 이 무대의 의도된 동작이다.** 실제 차트 Service 고르개는 `name`+`component`이고(`deploy/charts/peaket-service/templates/deployment.yaml` 61~63행), 대역도 같은 두 라벨을 단다. 실제 Service를 두어도 대역이 끝점에 섞이므로, 대역 Service(같은 이름)가 대역 라벨까지 골라 끝점을 대역 하나로 정한다. `F-01-12-kind.md` §6.3의 "수집기 시험 뒤 mesh가 Service를 덮게 둔다"와 같은 뜻이다.
 - **대가**: `mesh-netpol` 뒤 로컬 `observability/telemetry-ingest` Service는 대역(`ok\n`)을 가리킨다. CI는 클러스터를 지워 무해하고, 로컬은 `node tools/local/cluster.mjs telemetry-ingest` 재실행으로 되돌린다. 대역을 수집기보다 먼저 올린 클러스터는 `kubectl -n observability delete svc telemetry-ingest` 뒤 `telemetry-ingest`를 돌린다. 이 차례·복구를 `tools/local/README.md` 81~84행에 적는다.
 - **택하지 않은 길**: 실제 Deployment를 지우거나, Service 이름을 바꾸거나(정본 e2e 호스트 수정 필요), 이름이 같을 때 대역을 건너뛰면(끝점 없음) 각각 Helm 상태·e2e·연결이 깨진다. 대역에 Helm 소유 이름표(`app.kubernetes.io/managed-by: Helm`·`meta.helm.sh/*`)도 달지 않는다. 15개 Deployment 이름·Service 이름·롤아웃 대상·host를 정적 시험으로 고정한다(5절).
@@ -96,15 +96,20 @@
 
 ## 실패 확인
 
-계획 담당이 기준 트리 `db54bcc46`에서 확인한 것과, 시험 담당이 채울 자리다.
+계획 담당이 기준 트리 `db54bcc46`에서 확인한 것을, 시험 담당이 `origin/develop` `108606b1b` 위로 rebase한 뒤(2026-12-09) 실제 명령 출력으로 다시 확인했다. 생성 파일은 고치지 않았다(구현 담당 몫).
 
 | ID | 지금 결과 | 근거 |
 | --- | --- | --- |
-| `FIXMT ①` | **실패(재현 확인)** | `D-T42 ①②`가 줄 2 sha에서 실패. `--check` 5건, 종료 코드 1. 임시 `--root`로 다시 만들면 다섯 파일 모두 2번째 줄 한 줄만 다르다 |
-| `FIXMT ②` | **실패(정적 확인)** | `meshNetpolStandIns`: Deployment 15/15가 워크로드 이름과 같다. telemetry 대역은 이름 `telemetry-ingest`, selector `{name, component, peaket.io/mesh-netpol: stand-in}`이다. 새 시험은 첫 단언에서 실패해야 한다 |
-| `FIXMT ③` | **CI 실패·로컬 통과** | 실행 48258173262 `node / node`: 세 시험이 `Test timed out in 5000ms`. 로컬 단독은 통과. `vitest.config.mjs`에 `testTimeout`이 없는 것이 원인 |
+| `FIXMT ①` | **실패(재현 확인)** | `node tools/ci/gateway-routes.mjs --check`: 다섯 파일 모두 줄 2가 저장소 `20ce191e…` / 생성 `f789b0b9…`로 다르고 종료 코드 1. `node --test tools/ci/gateway-routes.test.mjs`: 43개 중 42 통과·1 실패, `D-T42 ①② 저장소의 생성 파일이 지금 openapi와 원천으로 다시 만든 것과 같다`가 같은 줄에서 실패 |
+| `FIXMT ②` | **실패(시험 담당 확인)** | 새 시험 `node --test tools/local/mesh-netpol-objects.test.mjs`: 3개 중 1 통과·2 실패. 첫 단언이 워크로드와 같은 이름의 대역 Deployment 15개를 나열하고, 셋째 시험이 `meshNetpolStandInName`이 `undefined`라 실패한다. 둘째 시험(라벨·host)은 기준 트리에서도 통과한다(이미 맞는 부분) |
+| `FIXMT ③` | **CI 실패·로컬 통과** | 실행 48258173262 `node / node`: `F025-FLAG ①`·`HOT-305`·`J-T43 ①`이 `Test timed out in 5000ms`. 로컬 세 파일은 3 파일·42 시험 통과(벽시계 40.55초). `services/core-svc/vitest.config.mjs`에 `testTimeout`이 없는 것이 원인 |
 
-- 시험 담당은 위 표를 실제 명령 출력으로 바꾸고, `FIXMT ②`의 실패 문장(어느 워크로드의 어느 이름이 같은지)을 적는다. 실행조차 안 되는 실패(모듈 없음·문법 오류)는 세지 않는다. `FIXMT ②`는 기존 `meshNetpolStandIns`를 불러 이름을 단언하므로 구현 전에도 뜻 있게 실패해야 한다.
+- `FIXMT ②` 첫 실패 문장(15/15, 워크로드 이름 그대로):
+  `대역 Deployment가 실제 워크로드와 같은 이름이다: queue/admission-ctrl, core/core-svc, core/identity-svc, core/image-worker, core/ops-svc, web/partner, purchase/payment-svc, purchase/purchase-svc, queue/queue-svc, purchase/realtime-gw, core/seatmap-worker, observability/telemetry-ingest, ticket/ticket-svc, trust/trust-svc, web/web`
+  셋째 실패: `mesh-netpol-objects.mjs가 meshNetpolStandInName을 내보낸다` (actual `undefined`). 실행 불가(모듈 없음·문법 오류)가 아니라 단언 실패다.
+- `FIXMT ③` 재현 명령은 `pnpm --filter @peaket/core-svc test <파일>`이 아니라 `pnpm --filter @peaket/core-svc exec vitest run test/f025-review-flag.test.ts test/home.http.test.ts test/seller-change-audit.http.test.ts`를 썼다. `test` 스크립트가 `vitest run && node --test "test/migration-*.test.ts"`라 파일 인자가 뒤 명령에 붙어 전체 시험이 돈다(같은 이유로 `core-svc` 의존 패키지 `dist`를 먼저 만들었다: `pnpm exec turbo run build --filter=@peaket/core-svc^...`).
+- 새 시험 `node --check`·`pnpm exec eslint tools/local/mesh-netpol-objects.test.mjs` 통과. `python -X utf8 tools/doc-check/check_all.py` 통과.
+- kind 무대(`gateways`→`observability`→`telemetry-ingest`→`mesh-netpol`→e2e)는 시험 담당이 돌리지 않았다. 이미지 빌드가 길고 로컬 클러스터를 다른 세션이 쓸 수 있어, 계획 §게이트의 허용대로 구현 뒤 develop CI `kind / kind`를 최종 게이트로 남긴다.
 
 ## 게이트
 
@@ -118,7 +123,7 @@ node --test tools/local/mesh-netpol-objects.test.mjs
 node --test tools/local/observability.test.mjs
 node --test "tools/local/*.test.mjs"
 
-pnpm --filter @peaket/core-svc test test/f025-review-flag.test.ts test/home.http.test.ts test/seller-change-audit.http.test.ts
+pnpm --filter @peaket/core-svc exec vitest run test/f025-review-flag.test.ts test/home.http.test.ts test/seller-change-audit.http.test.ts
 pnpm --filter @peaket/core-svc typecheck
 
 pnpm lint
@@ -148,6 +153,7 @@ node tools/ci/roles-check.mjs --base origin/develop --head fix/mergetrain-2026-1
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_da5f55c96ffeQipZ6CEFQtyX4T | deepseek-v4.1-flash | 2026-12-09T18:05+09:00 | 2026-12-09T18:40+09:00 |
+| test | ses_da5db22ceffexXoFBj7ckPEWYf | deepseek-v4.1-flash | 2026-12-09T18:28+09:00 | 2026-12-09T18:50+09:00 |
 
 뒤 역할은 시작할 때 자기 줄을 더한다. test는 `FIXMT ②` 새 시험과 기준 실패 기록, review는 시험 리뷰(구현 리뷰 없음), impl은 라우트 재생성·mesh 이름/롤아웃/apply/README·core `testTimeout`, record는 R-987을 맡는다. `108606b1b`는 섞지 않는다.
 
