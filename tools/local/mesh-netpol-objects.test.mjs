@@ -25,6 +25,17 @@ const sourceText = () => {
 const layout = () => mesh.meshNetpolLayout(sourceText());
 const standIns = () => mesh.meshNetpolStandIns(layout(), IMAGE);
 const tuple = (o) => `${o.kind}/${o.metadata.namespace}/${o.metadata.name}`;
+/**
+ * cluster.mjs의 meshNetpol() 본문만 잘라 낸다(다음 최상위 async function 앞까지).
+ * 파일 전체에는 demo()의 정당한 `deploy/${w.name}` 롤아웃이 있어 파일 전체를 보면 안 된다(RV-01).
+ */
+function meshNetpolBody(source) {
+  const start = source.indexOf('async function meshNetpol(');
+  assert.ok(start >= 0, 'cluster.mjs에 meshNetpol()이 있다');
+  const rest = source.slice(start);
+  const end = rest.indexOf('\nasync function ', 1);
+  return end < 0 ? rest : rest.slice(0, end);
+}
 
 test('FIXMT ② 대역 Deployment 이름은 <워크로드>-mesh-netpol-standin이고 Service 이름은 워크로드 이름 그대로다', () => {
   const l = layout();
@@ -101,10 +112,20 @@ test('FIXMT ② meshNetpolStandInName·meshNetpolRolloutTargets가 대역 Deploy
     assert.equal(targets[i].name, `${w.name}${STANDIN_SUFFIX}`, `${w.name}: 롤아웃 대상(대역 Deployment)`);
   }
 
-  // cluster.mjs가 같은 규칙을 쓰는지: 새 함수를 가져와 targets를 돌고, 워크로드 이름(실제 Deployment)을 기다리지 않는다
+  // cluster.mjs가 같은 규칙을 쓰는지: 새 함수를 가져와 targets를 돌고, 워크로드 이름(실제 Deployment)을 기다리지 않는다.
+  // import는 파일 수준이고, 롤아웃 단언은 meshNetpol() 본문만 본다(파일 전체에는 demo()의 정당한 deploy/${w.name}가 있다, RV-01).
   const cluster = readFileSync(join(REPO, 'tools', 'local', 'cluster.mjs'), 'utf8');
   assert.match(cluster, /import \{[^}]*meshNetpolRolloutTargets[^}]*\} from '\.\/mesh-netpol-objects\.mjs'/, 'cluster.mjs가 meshNetpolRolloutTargets를 가져온다');
-  assert.match(cluster, /meshNetpolRolloutTargets\(layout\)/, 'meshNetpol()이 롤아웃에 meshNetpolRolloutTargets(layout)을 쓴다');
-  assert.ok(!cluster.includes('deploy/${w.name}'), '롤아웃이 워크로드 이름(실제 Deployment)을 기다리면 안 된다');
-  assert.match(cluster, /'rollout', 'status', `deploy\/\$\{/, '롤아웃은 대역 Deployment를 기다린다');
+  const body = meshNetpolBody(cluster);
+  assert.match(body, /meshNetpolRolloutTargets\(layout\)/, 'meshNetpol()이 롤아웃에 meshNetpolRolloutTargets(layout)을 쓴다');
+  // targets를 도는 루프가 그 대상의 name(대역 Deployment 이름)을 기다리는지 직접 본다. 기준 트리의 deploy/${w.name}는 여기서 실패한다(RV-02)
+  const loop = body.match(/for \(const ([^()]*?) of meshNetpolRolloutTargets\(layout\)\)/);
+  assert.ok(loop, 'meshNetpol()이 meshNetpolRolloutTargets(layout)를 도는 루프를 쓴다');
+  const loopVar = loop[1].trim();
+  const fields = /^\{(.+)\}$/.exec(loopVar)?.[1].split(',').map((f) => f.trim().split(':').map((s) => s.trim()));
+  const nameField = fields?.find(([key]) => key === 'name');
+  const targetName = fields ? (nameField?.[1] ?? 'name') : `${loopVar}.name`;
+  const rollouts = [...body.matchAll(/'rollout',\s*'status',\s*`deploy\/\$\{([^}]+)\}`/g)].map((m) => m[1].trim());
+  assert.deepEqual(rollouts, [targetName], `meshNetpol()은 롤아웃 대상의 대역 Deployment(${targetName}) 하나를 기다린다`);
+  assert.ok(!/\$\{\s*w\.name\s*\}/.test(body), 'meshNetpol() 안에서 워크로드 이름(실제 Deployment)을 기다리지 않는다');
 });

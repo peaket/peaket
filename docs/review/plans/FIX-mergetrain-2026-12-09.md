@@ -191,12 +191,24 @@ node tools/ci/roles-check.mjs --base origin/develop --head fix/mergetrain-2026-1
 
 **판정: 시험 이의(RV-01).** ①·③은 시험을 고치지 않은 채 근거가 정직하고, ②의 계약·이름·라벨·host·정렬·10+ 가드는 계획과 맞는다. 그러나 RV-01 때문에 `FIXMT ②`는 계획대로 고친 트리에서도 실패하고 `tools-check`가 초록이 될 수 없다. 시험 담당이 RV-01·RV-02를 반영해 108~109행을 `meshNetpol()` 본문으로 좁힌 뒤, 기준 트리 실패(함수 없음·이름 같음)를 다시 기록하고 시험 리뷰를 다시 받는다. 구현은 그 뒤에 시작한다.
 
+#### 리뷰 반영(2026-12-09T19:05+09:00~2026-12-09T19:12+09:00, test)
+
+**RV-01·RV-02 반영.** 108~109행의 파일 전체 검사를 없애고 `meshNetpol()` 본문만 본다.
+
+- `meshNetpolBody(source)`를 더해 `async function meshNetpol(`부터 다음 최상위 `async function ` 앞까지만 자른다. `cluster.mjs` 1674행 `demo()`의 정당한 `deploy/${w.name}`는 이 범위 밖이라 건드리지 않는다(데모 루프 변수 이름도 바꾸지 않았다).
+- 파일 수준 `import` 단언은 그대로 둔다(가져오기는 파일 위쪽이다).
+- 본문 안에서 `meshNetpolRolloutTargets(layout)`를 도는 `for (const <변수> of …)` 루프를 찾고, 본문의 `'rollout', 'status', \`deploy/${…}\`` 명령이 정확히 하나이며 그 값이 그 대상의 이름(`<변수>.name`, 구조 분해면 `name`/별칭)인지 단언한다. `meshNetpol()` 안에 `deploy/${w.name}`(워크로드 이름, 실제 Deployment)이 없음도 함께 본다. `t` 같은 루프 변수 이름은 바꿔도 통과하지만, targets를 쓰지 않거나 실제 Deployment를 기다리면 실패한다(RV-02).
+- 기준 트리 결과는 그대로다: 3개 중 1 통과·2 실패. 첫째가 같은 이름 Deployment 15개(`queue/admission-ctrl` … `observability/telemetry-ingest` … `web/web`)를, 셋째가 `meshNetpolStandInName`이 `undefined`임을 단언해 실패한다. 새 API가 없어 셋째는 첫 단언에서 멈추므로, 아래 임시 복사본으로 본문 단언 자체를 따로 확인했다.
+- 임시 복사본(`.cache/fixmt-test-sim`, 커밋하지 않고 지웠다)에 계획 §4.2 구현을 흉내 냈다: `meshNetpolStandInName`·`meshNetpolRolloutTargets` 추가, Deployment 이름 변경, `meshNetpol()` 롤아웃만 `deploy/${t.name}`으로 교체(데모 1674행은 그대로). 시험 3개 모두 통과했다. 같은 복사본에서 `meshNetpol()` 롤아웃만 `deploy/${w.name}`으로 되돌리자 셋째 시험이 `meshNetpol()은 롤아웃 대상의 대역 Deployment(t.name) 하나를 기다린다`로 실패했다. RV-01(데모와 분리)·RV-02(실제 이름과 구별)가 모두 해소됐다.
+- `node --check`·`pnpm exec eslint tools/local/mesh-netpol-objects.test.mjs` 0, `python -X utf8 tools/doc-check/check_all.py` 오류 0·경고 26(기존). kind 무대는 여전히 미실행이며 develop CI `kind / kind`가 최종 게이트다.
+- 담당 표 test 행 끝을 19:12로 고쳤다. 다음은 시험 재리뷰다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_da5f55c96ffeQipZ6CEFQtyX4T | deepseek-v4.1-flash | 2026-12-09T18:05+09:00 | 2026-12-09T18:40+09:00 |
-| test | ses_da5db22ceffexXoFBj7ckPEWYf | deepseek-v4.1-flash | 2026-12-09T18:28+09:00 | 2026-12-09T18:50+09:00 |
+| test | ses_da5db22ceffexXoFBj7ckPEWYf | deepseek-v4.1-flash | 2026-12-09T18:28+09:00 | 2026-12-09T19:12+09:00 |
 | review | ses_da5ca5eb7ffeYTinsJqkZhrPnN | deepseek-v4.1-flash | 2026-12-09T18:56+09:00 | 2026-12-09T19:00+09:00 |
 
 뒤 역할은 시작할 때 자기 줄을 더한다. test는 `FIXMT ②` 새 시험과 기준 실패 기록, review는 시험 리뷰(구현 리뷰 없음), impl은 라우트 재생성·mesh 이름/롤아웃/apply/README·core `testTimeout`, record는 R-987을 맡는다. `108606b1b`는 섞지 않는다.
