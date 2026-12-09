@@ -188,7 +188,19 @@ bash D:/ticketpass-locks/lock.sh drop docker lane-obs-F-01-12-kind
 
 ## 실패 확인
 
-(시험 담당이 적는다. 정적 S1~S5는 기준 트리에서 모듈·값·일·단계가 없어 실패해야 한다. kind 시험은 Docker 잠금을 얻고 측정 창이 아닐 때만 돌리고, K1·K2는 통과할 수 있음을 적는다. 못 돌리면 '미실행(잠김)' 또는 '미실행(측정 창)'.)
+시험 담당(2026-12-09). 기준 트리 `e7a952e9d`(계획 커밋 `7bedcdce3`)에서 정적 시험을 돌렸다. S1~S5는 모두 구현이 없어 실패했고, K1~K6은 kind 무대를 만들지 않아 미실행이다.
+
+| 시험 | 명령(저장소 뿌리) | 결과 | 까닭 |
+| --- | --- | --- | --- |
+| S1·S2 | `node --test tools/local/telemetry-objects.test.mjs` | 2개 중 0 통과·2 실패 | S1: `tools/local/telemetry-objects.mjs`가 없어 `ERR_MODULE_NOT_FOUND`. S2: `deploy/workloads/telemetry-ingest/values.yaml`·`deploy/envs/local/telemetry-ingest.yaml`이 없어 `helm template`이 파일을 열지 못함 |
+| S3·S4 | `node --test tools/local/observability.test.mjs` | 13개 중 11 통과·2 실패 | S3: `prometheus.yml`에 `job_name: telemetry-ingest`가 없음. S4: `ci-kind.yml`에 `cluster.mjs telemetry-ingest` 명령이 없음. 기존 11개(V-T47·V-T55·차트 주석 등)는 통과 |
+| S5 | `node --test deploy/platform/observability/test/scrape-telemetry-ingest.test.mjs` | 1개 중 0 통과·1 실패 | `deploy/platform/observability/prometheus/scrape-telemetry-ingest.yaml`이 없음 |
+| K1~K6 | `node --test --test-timeout=600000 tools/local/e2e/telemetry-ingress.e2e.mjs`, `node --test --test-timeout=900000 tools/local/e2e/telemetry-browser.e2e.mjs` | **미실행(kind 무대)** | 구현이 없어 `telemetry-objects.mjs`·수집기 배포 값·`cluster.mjs telemetry-ingest`가 없고, 이 PC에서 `lane-obs` kind 무대(게이트웨이·관측·수집기)를 새로 만드는 일은 구현 뒤 게이트 몫이다. K1·K2는 T1의 게이트웨이 몫이라 구현 뒤 kind에서 통과할 수 있음을 계획 §6.2에 적었다. K5는 웹 운영 빌드와 Playwright 브라우저 설치가 더 필요해 이 단계에서 돌리지 않았다. skip 표시는 두지 않았다 |
+
+- `node --check`는 새 시험 다섯 파일 모두 통과했다. `corepack pnpm exec eslint <다섯 파일>`도 오류 0이다.
+- `python -X utf8 tools/doc-check/check_all.py`는 오류 0·경고 19(기존 문서 경고)로 통과했다.
+- `node tools/ci/trace-check.mjs --ids "V-T56 ⑤"`는 `--report`(시험 결과 파일)가 있어야 해서 이 단계에서 돌리지 않았다. 게이트에서 구현 담당의 보고서로 돈다.
+- 시험이 기준 트리에서만 빨간 것이 아니라 구현을 따를 때 초록이 되는지도 보려고, 계획 §5.1·§5.3을 그대로 흉내 낸 임시 모듈·값 파일·PodMonitor로 S1·S2·S3·S4·S5를 한 번 통과시킨 뒤 임시 파일을 지웠다(커밋하지 않음). K1~K6의 실제 통과는 kind 게이트에서 본다.
 
 ## 리뷰
 
@@ -203,3 +215,4 @@ bash D:/ticketpass-locks/lock.sh drop docker lane-obs-F-01-12-kind
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_da7348196ffeaVvwkOYVBynJWy | deepseek-v4.1-flash | 2026-12-09T12:20+09:00 | 2026-12-09T12:45+09:00 |
+| test | ses_da716e6ffffeWmW3Gi14FVtm8W | deepseek-v4.1-flash | 2026-12-09T12:52+09:00 | 2026-12-09T13:10+09:00 |

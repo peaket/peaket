@@ -220,3 +220,115 @@ test('NFR-011 공용 차트는 서비스·릴레이 파드의 관리 포트 /met
     assert.deepEqual([ann['prometheus.io/scrape'], ann['prometheus.io/port'], ann['prometheus.io/path']], ['true', String(mgmt), '/metrics'], d.metadata.name);
   }
 });
+
+// ---------------------------------------------------------------------------
+// F-01-12-kind(V-T56 ⑤): 수집기를 따로 긁기, CI kind 단계 배치
+// 정본: docs/verification.md V-T56 ⑤, docs/observability.md §1(294행)·§8, 계획 docs/review/plans/F-01-12-kind.md §4·§6.3.
+// ---------------------------------------------------------------------------
+
+/** Prometheus relabel 규칙 하나가 'telemetry-ingest'만 고르는가(Prometheus 정규식은 전체 일치라 앵커가 없어도 전체다) */
+function selectsOnlyCollector(rule) {
+  const regex = String(rule.regex ?? '');
+  return regex === 'telemetry-ingest' || regex === '^telemetry-ingest$';
+}
+
+test('V-T56 ⑤ S3 로컬 Prometheus는 수집기를 따로 긁고 화면 앱 라벨을 지킨다', () => {
+  const cm = of('ConfigMap', 'prometheus-config');
+  assert.ok(cm, 'prometheus-config ConfigMap이 없다');
+  const config = parseAllDocuments(cm.data['prometheus.yml'])[0].toJS();
+  const jobs = config.scrape_configs ?? [];
+  const tele = jobs.find((j) => j.job_name === 'telemetry-ingest');
+  assert.ok(tele, 'prometheus.yml에 job_name telemetry-ingest가 없다');
+
+  // ① 전용 일은 honor_labels를 켜 지표의 app 라벨을 지킨다
+  assert.equal(tele.honor_labels, true, 'telemetry-ingest 일의 honor_labels');
+  assert.equal(tele.scrape_interval, '5s', '긁기 간격');
+  assert.equal(tele.kubernetes_sd_configs?.[0]?.role, 'pod', '파드 SD');
+
+  // ② keep은 수집기 파드 라벨 하나만 고른다
+  const keeps = (tele.relabel_configs ?? []).filter((r) => r.action === 'keep');
+  assert.equal(keeps.length, 1, `telemetry-ingest 일의 keep은 하나다: ${JSON.stringify(keeps)}`);
+  assert.deepEqual(keeps[0].source_labels, ['__meta_kubernetes_pod_label_app_kubernetes_io_name']);
+  assert.ok(selectsOnlyCollector(keeps[0]), `keep 정규식이 수집기만 고르지 않는다: ${keeps[0].regex}`);
+
+  // ③ pods 일은 수집기 파드를 버린다(같은 파드를 두 일이 긁으면 exported_app이 생긴다)
+  const pods = jobs.find((j) => j.job_name === 'pods');
+  assert.ok(pods, 'pods 일이 없다');
+  const drops = (pods.relabel_configs ?? []).filter(
+    (r) => r.action === 'drop' && (r.source_labels ?? []).includes('__meta_kubernetes_pod_label_app_kubernetes_io_name') && selectsOnlyCollector(r),
+  );
+  assert.ok(drops.length >= 1, 'pods 일이 수집기 파드를 drop하지 않는다');
+
+  // ④ 새 일 말고는 honor_labels를 켜지 않는다
+  for (const job of jobs) if (job.job_name !== 'telemetry-ingest') assert.ok(!job.honor_labels, `${job.job_name}: honor_labels를 켰다`);
+
+  // ⑤ namespace·pod·component·app을 파드 라벨에서 옮긴다
+  const targets = Object.fromEntries((tele.relabel_configs ?? []).filter((r) => r.action === 'replace' || !r.action).map((r) => [r.target_label, r.source_labels]));
+  assert.deepEqual(targets.namespace, ['__meta_kubernetes_namespace']);
+  assert.deepEqual(targets.pod, ['__meta_kubernetes_pod_name']);
+  assert.deepEqual(targets.component, ['__meta_kubernetes_pod_label_app_kubernetes_io_component']);
+  assert.deepEqual(targets.app, ['__meta_kubernetes_pod_label_app_kubernetes_io_name']);
+
+  // ⑥ 기존 rule_files·경보 묶음(V-T55)은 그대로다
+  assert.deepEqual(config.rule_files, ['/etc/prometheus/rules.yaml']);
+  const groups = parseAllDocuments(cm.data['rules.yaml'])[0].toJS().groups ?? [];
+  assert.ok(groups.some((g) => g.name === 'peaket-local-slo'), '기록 규칙 묶음 peaket-local-slo가 없어졌다');
+  const alerts = groups.find((g) => g.name === 'peaket-local-alerts');
+  assert.ok(alerts, '경보 묶음 peaket-local-alerts가 없어졌다');
+  assert.equal((alerts.rules ?? []).length, 10, '로컬 경보는 열 가지다(V-T55 ①)');
+  assert.ok((alerts.rules ?? []).every((r) => r.alert && !r.record), 'peaket-local-alerts에는 경보만 둔다');
+});
+
+/** ci-kind.yml의 run 글을 단계 차례로 이어 붙인다 */
+function ciKindRuns() {
+  const wf = parseAllDocuments(readFileSync(join(REPO, '.github', 'workflows', 'ci-kind.yml'), 'utf8'))[0].toJS();
+  const steps = Object.values(wf.jobs ?? {}).flatMap((j) => j.steps ?? []);
+  return { wf, steps, text: steps.map((s) => s.run ?? '').join('\n') };
+}
+
+const commandIndex = (text, command) => {
+  const i = text.indexOf(command);
+  assert.ok(i >= 0, `ci-kind.yml에 '${command}' 명령이 없다`);
+  const after = text.slice(i + command.length);
+  assert.match(after, /^[ \t]*(?:\r?\n|$)/, `ci-kind.yml의 '${command}' 뒤에 다른 글자가 붙었다(다른 명령인가?)`);
+  return i;
+};
+
+test('V-T56 ⑤ S4 CI kind가 수집기 단계를 게이트웨이 뒤·메시 앞에 돈다', () => {
+  const { wf, steps, text } = ciKindRuns();
+  // 차례: gateways < telemetry-ingest < telemetry-ingress.e2e.mjs < mesh-netpol
+  const iGateways = commandIndex(text, 'cluster.mjs gateways');
+  const iTelemetry = commandIndex(text, 'cluster.mjs telemetry-ingest');
+  const iE2e = text.indexOf('telemetry-ingress.e2e.mjs');
+  assert.ok(iE2e >= 0, 'ci-kind.yml에 telemetry-ingress.e2e.mjs가 없다');
+  const iMesh = commandIndex(text, 'cluster.mjs mesh-netpol');
+  assert.ok(iGateways < iTelemetry, `게이트웨이(${iGateways})가 수집기(${iTelemetry})보다 뒤에 있다`);
+  assert.ok(iTelemetry < iE2e, `수집기(${iTelemetry})가 e2e(${iE2e})보다 뒤에 있다`);
+  assert.ok(iE2e < iMesh, `e2e(${iE2e})가 메시(${iMesh})보다 뒤에 있다`);
+
+  // 사이에 observability 네임스페이스 삭제가 없다
+  const between = text.slice(iTelemetry, iMesh);
+  assert.doesNotMatch(between, /delete\s+namespace\s+[^\n]*observability/, '수집기와 메시 단계 사이에 observability 삭제가 있다');
+
+  // 두 단계는 조건 없이 돈다(if: 없음)
+  const teleStep = steps.find((s) => (s.run ?? '').includes('cluster.mjs telemetry-ingest'));
+  const e2eStep = steps.find((s) => (s.run ?? '').includes('telemetry-ingress.e2e.mjs'));
+  assert.ok(teleStep, '수집기 배포 단계가 없다');
+  assert.ok(e2eStep, '텔레메트리 e2e 단계가 없다');
+  for (const [name, step] of [['수집기 배포', teleStep], ['텔레메트리 e2e', e2eStep]]) {
+    assert.equal(step.if, undefined, `${name} 단계에 if:가 있다`);
+    assert.equal(step['continue-on-error'], undefined, `${name} 단계가 실패를 삼킨다`);
+  }
+
+  // K5(브라우저)와 잡 시간 한도는 그대로다(D-3)
+  assert.ok(!text.includes('telemetry-browser.e2e.mjs'), 'CI에 K5 브라우저 단계를 넣었다(D-3)');
+  const job = Object.values(wf.jobs ?? {}).find((j) => (j.steps ?? []).some((s) => (s.run ?? '').includes('cluster.mjs telemetry-ingest')));
+  assert.ok(job, '수집기 단계가 든 잡이 없다');
+  assert.equal(job['timeout-minutes'], 90, 'kind 잡 시간 한도는 90분이다');
+
+  // 복구 절차가 두 명령을 담고, INF-010 ①이 ci-kind의 모든 명령을 대조한다
+  const runbook = readFileSync(join(REPO, 'docs', 'runbooks', 'F-09-8-kind-nightly-recovery.md'), 'utf8');
+  for (const c of ['cluster.mjs telemetry-ingest', 'telemetry-ingress.e2e.mjs']) assert.ok(runbook.includes(c), `복구 절차에 ${c}가 없다`);
+  const check = spawnSync(process.execPath, ['--test', '--test-name-pattern=INF-010 ①', join(REPO, 'tools', 'local', 'kind-recovery.test.mjs')], { encoding: 'utf8', cwd: REPO });
+  assert.equal(check.status, 0, `kind-recovery INF-010 ①: ${check.stdout}${check.stderr}`);
+});
