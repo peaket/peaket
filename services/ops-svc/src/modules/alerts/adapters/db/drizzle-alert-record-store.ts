@@ -45,6 +45,12 @@ export class DrizzleAlertRecordStore implements AlertRecordStore, AlertRecordLis
 
   async upsertFiring(i: AlertRecordInput & { receivedAtMs: number }): Promise<{ inserted: boolean }> {
     return this.database.transaction(async (tx) => {
+      // 같은 지문의 upsert를 트랜잭션 잠금으로 차례 세운다(계획 FIX-ci-int-2026-12-09 §4.1). 부분 유일 색인
+      // ops_alert_record_one_firing은 on conflict (alert_id, starts_at)이 잡지 못하는 충돌이라, 두 트랜잭션이 함께
+      // 닫기 UPDATE를 지나 INSERT하면 나중 것이 23505로 터진다. 잠금이 트랜잭션 첫 문장이면 뒤 트랜잭션의 UPDATE가
+      // 앞 트랜잭션이 커밋한 FIRING 행을 보고(같은 startsAt이면 그대로, 다르면 닫고) 순차 실행과 같은 결과가 된다.
+      // 잠금 키는 지문의 64비트 해시라 다른 지문이 충돌해도 결과는 틀리지 않고 그 둘만 직렬화된다. 풀기는 커밋·롤백 몫이다.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${i.alertId}, 0))`);
       // 같은 지문의 다른 FIRING 행을 새 startsAt으로 닫는다(부분 유일 색인이 둘을 막는다)
       await tx.execute(sql`
         update ops_alert_record
