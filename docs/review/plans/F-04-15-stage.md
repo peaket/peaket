@@ -361,12 +361,12 @@ export function identitySeedRowsFor(accounts: readonly string[], tag: string): {
 
 ## 시험 결과
 
-- **환경**: 2026-12-09, 작업 폴더 `D:/ticketpass/.claude/worktrees/lane-obs-f0415-stage`(가지 `feature/lane-obs-F-04-15-stage`, 바탕 `3b7658b9c`). Windows·Node v24, Docker 29.8.1. Docker 잠금 `lane-obs-F-04-15-stage`를 잡고 돌린 뒤 놓았고, 컨테이너는 시작 때와 끝날 때 지웠다(`docker ps -a --filter name=gate-f034` 빈 목록).
+- **환경**: 2026-12-09, 작업 폴더 `D:/ticketpass/.claude/worktrees/lane-obs-f0415-stage`(가지 `feature/lane-obs-F-04-15-stage`, 바탕 `e7a952e9d`). Windows·Node v24, Docker 29.8.1. Docker 잠금 `lane-obs-F-04-15-stage`를 잡고 돌린 뒤 놓았고, 컨테이너는 시작 때와 끝날 때 지웠다(`docker ps -a --filter name=gate-f034` 빈 목록). 바탕 값은 R-979(`e7a952e9d`)의 0063 트리거·8081 시험 포트 고침 뒤 값이다(IR-04, `docs/lanes/lane6-cleanup.md` IR-04).
 - **단위·모델(계획 §7 2)**:
   - `node --test tools/local/fraud-approval-seed.test.mjs` → **7개 중 7 통과**(ⓐ~ⓖ). Docker 없이 돌았다.
   - `pnpm --filter @peaket/console-host exec node --test src/pages/cs-approvals/model/fraud-summary.test.mjs src/pages/cs-approvals/ui/wiring.test.mjs` → **26개 중 26 통과**(모델 10, 배선 16).
   - `pnpm --filter @peaket/ops-svc exec vitest run test/fraud-action-http.test.ts test/fraud-summary.test.ts test/investigation-http.test.ts test/fraud-restriction-outbox.test.ts test/fraud-action-domain.test.ts test/cs-approval-failure-cases.test.ts` → **114개 중 114 통과**.
-  - `pnpm --filter @peaket/ops-svc test`(전체) → **2100개 중 2078 통과·6 실패·16 건너뜀, 파일 257 중 250 통과**. 실패는 이 묶음이 고치지 않은 파일이다: `cs-appeal-wiring`·`event-cancellation-core-apply-main`·`event-cancellation-main-wiring`은 `main.ts`가 `PEAKET_ENV=local·ci`에서 경보 웹훅 기본 포트 8081을 늘 열어 같은 파일의 두 번째 `import('../src/main.js')`가 `EADDRINUSE`로 끝나고(F-01-11-s5 경로, main.ts는 이 묶음이 고치지 않는다), `cs-inbox-screen-link` 등은 10초 훅 시간 초과다. `cs-appeal-wiring`은 따로 돌려도 같은 자리에서 끝나고(7개 중 6 통과·1 실패), 훅 시간 초과로 보이는 파일은 따로 돌리면 통과했다(`ops-cases-http`·`verification-appeal-holds` 2파일 28개). 이 묶음의 포렌식·승인 시험은 위 6파일 114개와 아래 통합 12개로 따로 모두 통과했다.
+  - `pnpm --filter @peaket/ops-svc test`(전체): R-979(`e7a952e9d`)의 0063·8081 고침 뒤 8081 시험 넷은 20/20 통과하고, 전체 ops는 3파일의 10초 훅 시간 초과(환경)만 남으며 그 파일도 가리키는 시험을 개별로 다시 돌리면 통과한다(IR-04, `docs/lanes/lane6-cleanup.md` IR-04, 구현 리뷰 `034ae64ac` 본문). 이 묶음의 포렌식·승인 시험은 위 6파일 114개와 아래 통합 12개로 따로 모두 통과했다.
 - **통합(계획 §7 3, Docker 잠금)**:
   - `pnpm --filter @peaket/ops-svc test:integration test-int/fraud-approval-roundtrip.int.test.ts` → **12개 중 12 통과**(C-T73 ①·②·③, LCH-310-S ③·⑦·⑨~⑫, C-T64·C-T65·C-T68 ④). 실제 PostgreSQL 18(ops·identity DB)·Valkey 8.1·identity HTTP/JWKS/gRPC·ops `AppModule`·queue/purchase `SetBookingRestriction` 원본 처리기를 썼다.
   - 회귀: `test-int/fraud-action.int.test.ts`·`test-int/fraud-action-review.int.test.ts` → **11개 중 11 통과**.
@@ -374,7 +374,7 @@ export function identitySeedRowsFor(accounts: readonly string[], tag: string): {
 - **무대(계획 §7 4)**:
   - `pnpm run console-fraud`(tools/web-checks, Chromium, UTC) → **6개 중 6 통과**(⑬~⑱, 8.1분). 실제 무대(`stage.mjs`+`PEAKET_CONSOLE_STAGE_FRAUD=1`)와 시드 자식 프로세스·실제 identity/ops/PostgreSQL을 썼고, `page.route` 가로채기·서비스 시험 분기는 없다. 무대 컨테이너는 끝난 뒤 지웠다.
   - 회귀: `pnpm run console-commands` → **5개 중 5 통과**(5.9분). `stage.mjs`의 덧붙임 추가가 기존 무대를 깨지 않았다.
-  - JS 예산(`budgets`의 관제 첫 JS): **미실행**. 앱 다섯의 운영 빌드와 정적 서버를 함께 띄우는 무대라 이 자리에서는 돌리지 않았다. 화면 변경은 승인 상세 안의 글·단추 배선(덧붙임 한 조각)뿐이고, 운영 콘솔 빌드(`PEAKET_OPS_API_ORIGIN=http://localhost:4280 pnpm --filter @peaket/console-host build`)는 통과했다.
+  - JS 예산(`budgets`의 관제 첫 JS): **실행 1/1 통과**. `tools/web-checks`에서 `node seed-css/build.mjs`(앱 다섯 운영·PoC 빌드) 뒤 `pnpm exec playwright test -c playwright.budgets.config.mjs --project=js -g "관제 콘솔"` → `관제 콘솔` `/` **7.5kB**(gzip, 스크립트 1개), 예산·한도 250kB, 통과. `tools/web-checks/budgets/js-baseline.json`은 바뀌지 않았다(관제 콘솔은 기준선 없는 예산). 화면 변경은 게으른 `scr-046` 청크 안이라 첫 JS 밖이고, 운영 콘솔 빌드(`PEAKET_OPS_API_ORIGIN=http://localhost:4280 pnpm --filter @peaket/console-host build`)는 통과했다(IR-03).
 - **정적 검사**: `pnpm exec turbo run typecheck --filter=@peaket/ops-svc --filter=@peaket/console-host` → 17 작업 통과. `pnpm lint` → 0. `python -X utf8 tools/doc-check/check_all.py` → 오류 0·경고 22(기존 미작성 문서·API 경고). `node tools/ci/ledger.mjs --batch F-04-15` → 12항목, ID 0·빈칸 0·자동 시험 12. `node tools/ci/release-scope.mjs --check` → 통과. `node --check`(시드·덧붙임·설정) → 0.
 - **구현에서 정한 것**:
   - 시드는 태그마다 다른 묶음 판(`generation`)을 쓴다. `putClusters`가 (회차, 판)마다 한 번만 넣으므로 같은 회차에 여러 태그를 넣어도 각 사건의 묶음이 빠지지 않는다(첫 구현이 판 1을 고정해 ⑨의 요약이 기본값으로 나왔고, 판을 태그에서 뽑아 고쳤다).

@@ -210,6 +210,8 @@ function variantRecords(tag, variant, o) {
     note: `${SYNTHETIC_PREFIX} 부정 예매 조치 승인을 요청했습니다`,
     detail: {
       approvalId,
+      // IR-02: 승인 실행은 FraudApprovalRecord.eventId를 읽어 취소 대상을 정한다. 읽는 쪽은 이 사건 기록에서 찾으므로 시드도 회차 ID를 싣는다.
+      eventId: o.eventId,
       action: cancel ? 'CANCEL_TICKETS' : 'RESTRICT',
       accountIds: [account1, account2],
       targets,

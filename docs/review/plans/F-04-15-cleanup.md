@@ -212,6 +212,23 @@
 
 - 판정: 아직 없다(구현 리뷰 담당이 시험 통과와 코드 대조 뒤 적는다).
 
+## 시험 결과
+
+2026-12-09T23:48+09:00~2026-12-10T00:33+09:00, 구현 담당 `ses_da4b4fdb2ffeaiUaRSHKPGPnPi`(deepseek-v4.1-flash). 고정 시험은 고치지 않았다(`git diff --stat`에 시험 파일 없음). 바탕 `origin/develop` `40a6bdbfc`, 계획 `db035eb2f`, 고정 시험 `2dc8f182e`, 시험 리뷰 `aa6f55bbd`.
+
+- **F04C ①~⑦(시험 결과)**
+  - `node --test tools/local/fraud-approval-seed.test.mjs` → **8/8 통과**(`F04C ①` 포함). 시드 `ACTION_REQUESTED.detail.eventId`가 사건·승인의 회차 ID와 같다.
+  - `corepack pnpm --filter @peaket/ops-svc exec vitest run test/fraud-action-http.test.ts` → **63/63 통과**(`F04C ②`·`④` 포함). 제품 요청 기록의 `detail.eventId`가 사건 회차 ID이고, `PENDING_APPROVAL`만으로는 FAILED 업무가 없으며 `PENDING_APPROVAL,FAILED`에 있고 `fraudCaseSummary:null`·상세 `canApprove:true`·자격 없는 `cs_lead`에게 없음을 확인했다.
+  - `corepack pnpm exec turbo run build --filter=@peaket/ops-svc^...`(7/7) → `corepack pnpm --filter @peaket/ops-svc test:integration test-int/fraud-approval-roundtrip.int.test.ts` → **13/13 통과**(`F04C ③` 포함, Docker 잠금 `lane-obs-F-04-15-cleanup`, 23:57~23:58). 시드 CANCEL 승인을 `DrizzleFraudApprovalStore.get`으로 다시 읽어 `eventId`가 회차 ID임을 확인했다. 통합·무대가 만든 `gate-f034-*` 컨테이너는 끝에 지웠다(마지막 확인 빈 목록).
+  - `corepack pnpm --filter @peaket/console-host exec node --test src/pages/cs-approvals/model/fraud-summary.test.mjs src/pages/cs-approvals/ui/wiring.test.mjs` → **28/28 통과**(모델 12, 배선 16). `F04C ⑤`·`⑥` 포함. 목록 질의가 `FRAUD_APPROVAL_LIST_STATUSES`를 쓰고 FAILED 줄에 안내 글·상세 링크가 있다.
+  - `tools/web-checks`에서 `PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=lane-obs-F-04-15-cleanup pnpm run console-fraud` → **7/7 통과**(`F04C ⑦`(⑲) 포함, 9.3분, Chromium·UTC·실제 무대). FAILED 승인 줄이 부정 예매 목록에 남고 상태 라벨·다시 실행 안내·`/cs/approvals/{id}` 링크가 보이며, 일반 목록 링크로 상세에 돌아왔다. 무대 컨테이너·잠금은 끝에 지우고 놓았다.
+- **IR-05 구현 값**: 목록 질의 `['PENDING_APPROVAL','FAILED']`, 모델 `FRAUD_APPROVAL_LIST_STATUSES`·`fraudApprovalListNote('FAILED')` = "실행 실패 · 상세에서 원인을 고친 뒤 같은 승인으로 다시 실행합니다". 서버·계약·요약 열람(409)·이유/범위(422)·FAILED `canApprove`는 바꾸지 않았다.
+- **IR-06(새 시험 없음)**: `tools/web-checks/console-commands/stage-fraud.mjs`의 쓰이지 않는 `FRAUD_OFF` export를 지워 꺼진 무대의 fraud 칸 모양을 `stage.mjs:70` 한 곳에만 두었다. `node --check` 둘 다 0, `console-commands` **5/5 통과**, `/stage/status` 모양은 그대로다.
+- **IR-04(문서만)**: `docs/review/plans/F-04-15-stage.md` `## 시험 결과`의 바탕을 `e7a952e9d`(R-979 0063·8081 고침 뒤)로, 전체 ops 6실패·`EADDRINUSE` 문단을 "8081 20/20 통과, 3파일 훅 시간 초과(환경)만"으로 고쳤다. 원래 실행 시각·명령·통합 12/12·무대 6/6 기록은 남겼다.
+- **IR-03(예산)**: `tools/web-checks`에서 `node seed-css/build.mjs`(앱 다섯 운영·PoC 빌드) → `pnpm exec playwright test -c playwright.budgets.config.mjs --project=js -g "관제 콘솔"` → **1/1 통과**. `관제 콘솔` `/` **7.5kB**(gzip, 스크립트 1개) ≤ 예산·한도 250kB. `budgets/js-baseline.json`은 바뀌지 않았다(diff 0). 화면 변경은 `scr-046` 게으른 청크 안이라 첫 JS 밖이다.
+- **그 밖 게이트**: `turbo run typecheck --filter=@peaket/ops-svc --filter=@peaket/console-host` 19/19, `pnpm lint` 0, `contracts gen:check` 통과(생성물 같음), `api-client test` 123/123, `python -X utf8 tools/doc-check/check_all.py` 오류 0·경고 26(기존 것만), `ledger --batch F-04-15` 12항목·ID만 0·빈칸 0, `ledger --check` 통과, `release-scope --check` 통과. openapi·`packages/contracts`·`packages/api-client`·게이트웨이 라우트는 고치지 않았다(diff 0).
+- **역할 검사(구현 커밋 뒤)**: `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` → A 묶음에서 남는 것은 `[구성] Review-Of: impl review 커밋이 없다` 하나다(구현 리뷰 전 기대). 다른 `[구성]`·`[차례]`·`[꼬리말]`·`[시험 파일]` 실패는 없다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -219,6 +236,7 @@
 | plan | ses_da5058ec0ffezh0CIbpc9eVg9e | deepseek-v4.1-flash | 2026-12-09T22:33+09:00 | 2026-12-09T23:10+09:00 |
 | test | ses_da4eeeb98ffers8iYXPsYXmxVY | deepseek-v4.1-flash | 2026-12-09T22:50+09:00 | 2026-12-09T23:27+09:00 |
 | review | ses_da4c8fe1effeZsw5asu4tDP5ml | deepseek-v4.1-flash | 2026-12-09T23:29+09:00 | 2026-12-09T23:47+09:00 |
+| impl | ses_da4b4fdb2ffeaiUaRSHKPGPnPi | deepseek-v4.1-flash | 2026-12-09T23:48+09:00 | 2026-12-10T00:33+09:00 |
 
 ## 감독에게
 

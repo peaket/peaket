@@ -212,6 +212,3 @@ export function createFraudStage(deps) {
     handle,
   };
 }
-
-/** 부정 예매 무대를 켜지 않은 /stage/status fraud 칸(꺼져도 늘 있다) */
-export const FRAUD_OFF = Object.freeze({ enabled: false, ready: false, purchaseGrpc: false, queueGrpc: false, accounts: [] });

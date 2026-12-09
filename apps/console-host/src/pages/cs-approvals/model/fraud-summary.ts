@@ -214,6 +214,21 @@ export function approvalStatusLabel(value: string): string {
   return textOf(STATUS_LABELS, value);
 }
 
+/**
+ * 부정 예매 승인 목록이 읽는 상태(IR-05). 승인 대기만 읽으면 실행 실패(FAILED) 업무가 목록에서 사라져
+ * 상세 주소를 아는 사람만 다시 실행할 수 있다. 서버는 두 상태를 모두 받는다(openapi GET /v1/ops/approval-requests).
+ * 생성 호출이 가변 배열을 받으므로 `readonly`가 아닌 배열 타입으로 둔다.
+ */
+export const FRAUD_APPROVAL_LIST_STATUSES: ('PENDING_APPROVAL' | 'FAILED')[] = ['PENDING_APPROVAL', 'FAILED'];
+
+/**
+ * 목록 줄에 덧붙일 안내(IR-05). 실행 실패 줄은 상세에서 원인을 고친 뒤 같은 승인 ID로 다시 실행한다고 알린다
+ * (d5 §7.7 '실행 실패', openapi ApprovalRequest·승인 경로 "FAILED에서 원인을 고친 뒤 같은 승인으로 다시 실행").
+ */
+export function fraudApprovalListNote(status: string): string | undefined {
+  return status === 'FAILED' ? '실행 실패 · 상세에서 원인을 고친 뒤 같은 승인으로 다시 실행합니다' : undefined;
+}
+
 export function roleLabel(value: string): string {
   const raw = value.trim();
   return raw === '' ? '—' : raw;

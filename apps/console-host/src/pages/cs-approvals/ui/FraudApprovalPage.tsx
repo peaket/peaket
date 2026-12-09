@@ -2,6 +2,7 @@
 // 승인 상세의 fraudCaseSummary만 읽고, 서버 canApprove를 덮지 않는다.
 // 정본: docs/design/d5-screen-blueprint.md §7.7 '부정 예매 조치', docs/features/forensic-replay.md §6.7.5.
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { ApiError } from '@peaket/api-client';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { ensureConsoleApi } from '@/shared/api';
@@ -13,9 +14,11 @@ import {
   approveBlockReason,
   EXCLUDED_ALL_REASON,
   exclusionIssues,
+  FRAUD_APPROVAL_LIST_STATUSES,
   fraudActionLabel,
   fraudApproveButtonText,
   fraudApprovalBody,
+  fraudApprovalListNote,
   fraudApprovalProblem,
   fraudResultGuidance,
   kstText,
@@ -61,7 +64,7 @@ export function FraudApprovalPage({ approvalId }: { approvalId: string }) {
         role: typeof session.role === 'string' ? session.role : '',
         designations: Array.isArray(session.designations) ? session.designations.map(String) : [],
       });
-      const list = await listOpsApprovalRequests({ status: ['PENDING_APPROVAL'], limit: 100 });
+      const list = await listOpsApprovalRequests({ status: FRAUD_APPROVAL_LIST_STATUSES, limit: 100 });
       setItems(list.data.items as unknown as Record<string, unknown>[]);
       if (approvalId) {
         const d = await getOpsApprovalRequest(approvalId);
@@ -212,7 +215,20 @@ export function FraudApprovalPage({ approvalId }: { approvalId: string }) {
         </p>
       ) : null}
       <ul className="col" style={{ gap: 8 }}>
-        {items.map((r) => <li key={String(r.approvalId)} className="card-flat pad">{String(r.approvalId)} · {approvalStatusLabel(String(r.status ?? ''))}</li>)}
+        {items.map((r) => {
+          const status = String(r.status ?? '');
+          const note = fraudApprovalListNote(status);
+          return (
+            <li key={String(r.approvalId)} className="card-flat pad col" style={{ gap: 4 }}>
+              <span>
+                <Link to={`/cs/approvals/${String(r.approvalId)}`}>{String(r.approvalId)}</Link>
+                {' · '}
+                {approvalStatusLabel(status)}
+              </span>
+              {note ? <span className="t-xs muted">{note}</span> : null}
+            </li>
+          );
+        })}
       </ul>
       {approvalId && header ? (
         <section className="widget">

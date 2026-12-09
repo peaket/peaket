@@ -243,7 +243,8 @@ export class FraudActions {
       kind: 'ACTION_REQUESTED',
       actorId: actor.accountId,
       note: null,
-      detail: { approvalId, action: body.fraudAction, accountIds: [...body.accountIds], targets: record.targets, restrictionEndsAt: record.restrictionEndsAtMs === null ? null : new Date(record.restrictionEndsAtMs).toISOString(), dueAt: new Date(dueAtMs).toISOString() },
+      // IR-02: 승인 행에는 회차 ID가 없다. 승인 실행이 읽는 자리(DrizzleFraudApprovalStore.get)가 이 사건 기록 detail에서 찾으므로 요청 때 남긴다.
+      detail: { approvalId, eventId: current.eventId, action: body.fraudAction, accountIds: [...body.accountIds], targets: record.targets, restrictionEndsAt: record.restrictionEndsAtMs === null ? null : new Date(record.restrictionEndsAtMs).toISOString(), dueAt: new Date(dueAtMs).toISOString() },
       occurredAtMs: nowMs,
     };
     next.events = [...current.events, event];
