@@ -334,6 +334,25 @@ node tools/ci/roles-check.mjs   # 기록·합치기 직전
 - **RV-06**: `## 실패 확인`에서 `C-T28 ⑲`·`F027L-02`의 까닭을 실제 기준 트리 첫 run 실패(감사 sink 6, `expected 6 to be 0`)로 고쳤다. 재생·만료 갈래에 닿지 못한 것이 맞다.
 - **다시 돌린 결과**(Docker 잠금 `lane-obs-F-02-7-local`, 2026-12-09 13:52~13:54, 끝난 컨테이너는 남기지 않았다): admission 단위 **33개 중 6 실패**(`F027L-03 ①~③`·`F027L-04`·`F027L-05`·`C-T28 ⑮`), admission 통합 **16개 중 7 실패**(`C-T13 ①~③`·`C-T28 ⑲`·16.5.2 ②~④), ops 통합 **5개 중 4 실패**(`C-T13 ④⑤`·`C-T28 ㉓`·`F027L-02`)로 리뷰 때와 같은 수·이름이다. `C-T28 ⑲`는 첫 run에서 `expected 6 to be 0`, `F027L-02`도 첫 run에서 `expected 6 to be 0`으로 멈춰 RV-06에 적은 까닭과 같다. RV-03·RV-04로 더한 받는 쪽 로그·상태 0 단언은 기준 트리의 기존 거부 경로에서도 참이고, RV-01·RV-02는 구현이 없어 그 시험이 이미 실패하는 자리에 들어 있다. `node --check`는 시험 파일 다섯 개 모두 통과했고, 뿌리 ESLint는 시험 폴더를 대상 밖으로 두어(`eslint.config.mjs`의 `SERVICE_SOURCES`는 `services/*/src`만) 'matching configuration 없음' 경고만 냈다. `python -X utf8 tools/doc-check/check_all.py`는 오류 0·경고 19(기존 경고)다.
 
+#### 다시 보기(RV-01~06)
+
+- **세션**: `ses_da6f337c1ffeA5XxJmrub6dkFY`(모델 `deepseek-v4.1-flash`), 2026-12-09 14:04~14:12 KST. RV-01~06만 다시 보았다. 범위 `453f1c453..01bdd8eb3`의 바뀐 파일은 계획과 단위 `services/admission-ctrl/test/f027-s3-audit-sink.test.ts`, 통합 `services/admission-ctrl/test-int/f027-runbook-kms-anchor.int.test.ts`뿐이다. `f027-runbook-e2e.int.test.ts`·기존 `C-T28 ⑮`·소스·배포는 그대로다.
+- **RV별 닫힘**:
+
+| RV | 판정 | 근거 |
+| --- | --- | --- |
+| RV-01 | 닫힘 | 단위 `f027-s3-audit-sink.test.ts:173-194`가 prod·staging·demo·값 없음에서 `AUDIT_DIR`+`AUDIT_BUCKET`를 함께 줘도 던지고, local·ci에서 `AUDIT_BUCKET`만(흉내 주소 없음)이 S3 sink이며 주입한 `send`의 `Bucket`이 그 버킷인지 단언한다 |
+| RV-02 | 닫힘 | 단위 `f027-s3-audit-sink.test.ts:250-253`이 PARTIAL 합치기 뒤 앞 `admission-ctrl` applied의 `podName: 'old-pod'`·`appliedVersion: NOW-1_000`·`appliedAtMs: NOW-1_000`을 정확한 값으로 단언한다 |
+| RV-03 | 닫힘 | 통합 `f027-runbook-kms-anchor.int.test.ts:663-672`이 세 갈래 모두 run 전후 `securityEvents()` 수가 같은지(받는 쪽 로그 0) 단언한다. 상태 그대로·result 없음·intent PUT 시도 단언도 그대로다 |
+| RV-04 | 닫힘 | 통합 `:442`가 `expired`의 `hash(ctlKey(event))`가 빈 값(상태 0)임을, `:461-462`이 `not-yet-valid`의 `readIntent` 없음과 상태 0을 단언한다. 직접 16 거부도 그대로다 |
+| RV-05 | 닫힘 | 통합 `:652-671`의 `cases`가 `maxMs: number` 필수이고, `:671`이 `if` 없이 `expect(Date.now() - started).toBeLessThan(c.maxMs)`를 단언한다. 세 갈래에 10초·10초·20초가 있다 |
+| RV-06 | 닫힘 | 계획 `## 실패 확인`(`268`~`269`행)이 C-T28 ⑲·F027L-02의 까닭을 첫 run의 감사 sink 6(`expected 6 to be 0`)으로 고쳤다. 이 리뷰의 기준 트리 실행과 같다(각각 `:480`·ops `:467`) |
+
+- **다시 돌린 결과**(2026-12-09 14:04~14:08, Docker 잠금 `lane-obs-F-02-7-local`, `docker-all` 아님; 끝난 컨테이너는 남기지 않았다): admission 단위 **33개 중 6 실패**(`F027L-03 ①~③`·`F027L-04`·`F027L-05`·`C-T28 ⑮`), admission 통합 **16개 중 7 실패**(`C-T13 ①~③`·`C-T28 ⑲`·16.5.2 ②~④), ops 통합 **5개 중 4 실패**(`C-T13 ④⑤`·`C-T28 ㉓`·`F027L-02`). 수·이름이 앞 리뷰 기록과 같다. `C-T28 ⑲`는 첫 run `expected 6 to be 0`, `F027L-02`도 첫 run `expected 6 to be 0`으로 멈춰 RV-06의 기록과 같다. C-T28 ⑱·16.5.2 ①·16.3.3·4.1.5·F027L-01·C-T28 ⑯⑰⑳㉑은 통과하고, RV-03·RV-04가 더한 단언도 기준 트리에서 참이다.
+- **검사**: `node --check`는 바뀐·관련 시험 다섯(`f027-s3-audit-sink.test.ts`, `f027-runbook-kms-anchor.int.test.ts`, `f027-support.ts`, `f027-runbook-e2e.int.test.ts`, `f027-runbook-cli-control.test.ts`) 모두 통과했다. `@peaket/ops-svc typecheck`는 통과했고, `@peaket/admission-ctrl typecheck`는 계획 §6 구현 전이라 `@aws-sdk/client-s3`·`RUNBOOK_AUDIT_PREFIX`·`runbookAuditObjectKey`·`runbookAuditSinkFromEnv`·생성자 옵션 없음만 남아 실패한다(RV 반영으로 새 오류는 없다). `python -X utf8 tools/doc-check/check_all.py`는 오류 0·경고 19다.
+- **금지 기능·범위**: 새 `skip`·`only`·`retry`·`as any`·`as unknown as`·`@ts-ignore`·조건부 단언이 없다. `if (c.maxMs)`는 사라졌고 `maxMs`는 필수다. 바뀐 파일은 계획·시험 둘뿐이며 기존 `C-T28 ⑮`·ops 통합·`src`·`deploy`는 그대로다.
+- **판정**: **RV-01~06 모두 닫혔다. `판정: 시험 고정`.** 새 고정점은 `01bdd8eb3`이고, 이 다시 보기 커밋이 그 뒤에 온다. 앞의 "아직 시험 고정하지 않는다"를 이 판정으로 대체한다. 이 커밋 뒤 `roles-check`는 `[구성] impl 커밋 없음`과 `[구성] Review-Of: impl review 없음` 둘만 남아야 하며, 구현 담당은 이제 시작할 수 있다.
+
 ### 구현 리뷰
 
 A 등급: 구현이 고정된 시험을 모두 통과하고 `## 시험 결과`를 적은 뒤, 시험·구현을 맡지 않은 새 세션이 본다. 받는 것: `git diff <시험 고정 커밋>..<구현 끝 커밋>`, 지시서, 이 계획, 장부, 정본 해당 줄, ASVS 표. 여섯 관점(① 판정 기준 대조 ② A 불변식 ③ 동시·되돌림·장애 ④ 멱등 ⑤ 시험이 덮지 않는 곳 ⑥ 자주 놓친 결함)마다 지적 또는 '확인했으나 문제 없음' 한 줄, 지적 번호 `IR-NN`. 한 바퀴만, 고친 곳만 다시 본다. 높음·보안·통과 기준만 이 묶음에서 시험 먼저로 고친다.
