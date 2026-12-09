@@ -217,6 +217,21 @@ node tools/ci/roles-check.mjs --base origin/develop --head fix/mergetrain-2026-1
 
 **판정: 시험 고정.** 다음은 구현이다. 구현 뒤 `node --test tools/local/mesh-netpol-objects.test.mjs` 3/3과 develop CI `tools-check`·`kind / kind`가 최종 확인이다.
 
+## 시험 결과
+
+### 구현(2026-12-09T19:22+09:00~19:36+09:00, ses_da5ac6bffffeI9FF3MSDL7S6x8)
+
+- **닫은 것**: `FIXMT ①`·②·③을 모두 고쳤다. 라우트 다섯은 `node tools/ci/gateway-routes.mjs --write`로 다시 만들어 각 파일 2번째 줄(계약 sha `20ce191e…` → `f789b0b9…`)만 바뀌었고 3번째 줄부터는 그대로다. 대역 Deployment 이름을 `<워크로드>-mesh-netpol-standin`으로 가르고(`meshNetpolStandInName`·`meshNetpolRolloutTargets` 추가), `cluster.mjs meshNetpol()`은 targets를 돌며 대역 Deployment를 기다리며 적용을 `--server-side --force-conflicts`로 바꿨다. core-svc `vitest.config.mjs`에 `testTimeout: 30_000`을 더했다(시험별 값·`hookTimeout`·`retry`·`pool`·`maxWorkers`는 그대로). `tools/local/README.md`의 `mesh-netpol` 절에 Deployment/Service 이름, 실제 Service를 덮는 대가, `telemetry-ingest` 재실행 되돌리기, 옛 대역 지우기를 적었다.
+- `node tools/ci/gateway-routes.mjs --check` → 종료 코드 0(`생성 파일 5개가 openapi·원천과 같다`).
+- `node --test tools/ci/gateway-routes.test.mjs` → 43개 모두 통과(28,271ms).
+- `node --test tools/local/mesh-netpol-objects.test.mjs` → 3개 모두 통과.
+- `node --test tools/local/observability.test.mjs` → 13개 모두 통과.
+- `pnpm --filter @peaket/core-svc exec vitest run test/f025-review-flag.test.ts test/home.http.test.ts test/seller-change-audit.http.test.ts` → 3 파일·42 시험 모두 통과(벽시계 76.11초). 느린 셋은 `F025-FLAG ①` 7,096ms·`HOT-305` 6,990ms·`J-T43 ①` 7,069ms이고 30초를 넘는 시험은 없다. 이 셋은 기본 5,000ms로는 실패하던 값이라 이번 설정이 실제로 막던 실패다.
+- `pnpm --filter @peaket/core-svc typecheck` 통과(0). 처음에는 작업 폴더의 부분 설치로 `services/ticket-svc/node_modules`가 없어 core-svc가 가져오는 ticket-svc 원본을 풀지 못했다. `pnpm install --frozen-lockfile` 뒤 0이 됐고, 바꾼 파일과 무관한 설치 문제였다.
+- `pnpm lint` 0. `python -X utf8 tools/doc-check/check_all.py` 오류 0·경고 26(기존).
+- `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`(구현 커밋 전)는 `[구성] impl 커밋이 없다` 하나만 실패했고, 이 구현 커밋 뒤에는 묶음 1개·커밋 6개(plan 1·test 2·impl 1·review 2)로 통과했다.
+- kind 무대는 돌리지 않았다(계획 §게이트의 허용). develop CI `kind / kind`가 최종 게이트다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -224,6 +239,7 @@ node tools/ci/roles-check.mjs --base origin/develop --head fix/mergetrain-2026-1
 | plan | ses_da5f55c96ffeQipZ6CEFQtyX4T | deepseek-v4.1-flash | 2026-12-09T18:05+09:00 | 2026-12-09T18:40+09:00 |
 | test | ses_da5db22ceffexXoFBj7ckPEWYf | deepseek-v4.1-flash | 2026-12-09T18:28+09:00 | 2026-12-09T19:12+09:00 |
 | review | ses_da5ca5eb7ffeYTinsJqkZhrPnN | deepseek-v4.1-flash | 2026-12-09T18:56+09:00 | 2026-12-09T19:00+09:00 |
+| impl | ses_da5ac6bffffeI9FF3MSDL7S6x8 | deepseek-v4.1-flash | 2026-12-09T19:22+09:00 | 2026-12-09T19:36+09:00 |
 
 뒤 역할은 시작할 때 자기 줄을 더한다. test는 `FIXMT ②` 새 시험과 기준 실패 기록, review는 시험 리뷰(구현 리뷰 없음), impl은 라우트 재생성·mesh 이름/롤아웃/apply/README·core `testTimeout`, record는 R-987을 맡는다. `108606b1b`는 섞지 않는다.
 

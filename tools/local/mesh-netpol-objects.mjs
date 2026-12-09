@@ -51,7 +51,27 @@ export function meshNetpolLayout(sourceText) {
 }
 
 /**
- * 받는 쪽 대역: 워크로드마다 Deployment(복제 1, 라벨 = 원천 podLabels + 대역 라벨, 제한 파드 보안 기준, 서비스 계정 토큰 없음)와 같은 이름의 Service(ClusterIP, 그 포트들)
+ * 대역 Deployment 이름. 실제 워크로드와 이름이 같으면 kind가 바꿀 수 없는 `.spec.selector`를 바꾸려다 실패하므로
+ * (관측 수집기 `observability/telemetry-ingest`가 먼저 떠 있는 차례에서 드러났다, FIX-mergetrain-2026-12-09),
+ * Deployment에만 꼬리를 붙인다. Service 이름은 정본 e2e host를 지키려고 워크로드 이름 그대로 둔다.
+ * @param {string} name 워크로드 이름
+ */
+export function meshNetpolStandInName(name) {
+  return `${name}-mesh-netpol-standin`;
+}
+
+/**
+ * cluster.mjs가 롤아웃을 기다릴 대상: 워크로드 순서대로 네임스페이스와 대역 Deployment 이름
+ * @param {ReturnType<typeof meshNetpolLayout>} layout
+ * @returns {Array<{ namespace: string, name: string }>}
+ */
+export function meshNetpolRolloutTargets(layout) {
+  return layout.workloads.map((w) => ({ namespace: w.namespace, name: meshNetpolStandInName(w.name) }));
+}
+
+/**
+ * 받는 쪽 대역: 워크로드마다 Deployment(`<워크로드>-mesh-netpol-standin`, 복제 1, 라벨 = 원천 podLabels + 대역 라벨, 제한 파드 보안 기준, 서비스 계정 토큰 없음)와
+ * 워크로드 이름 그대로의 Service(ClusterIP, 그 포트들). Service 이름을 지키는 것은 정본 e2e host(`<워크로드>.<ns>.svc.cluster.local`) 때문이다.
  * @param {ReturnType<typeof meshNetpolLayout>} layout
  * @param {string} image 고정 Node 이미지
  */
@@ -63,7 +83,7 @@ export function meshNetpolStandIns(layout, image) {
     out.push({
       apiVersion: 'apps/v1',
       kind: 'Deployment',
-      metadata: { name: w.name, namespace: w.namespace, labels },
+      metadata: { name: meshNetpolStandInName(w.name), namespace: w.namespace, labels },
       spec: {
         replicas: 1,
         selector: { matchLabels: labels },

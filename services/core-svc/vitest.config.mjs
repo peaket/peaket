@@ -17,6 +17,9 @@ export default defineConfig({
     ...testReport(),
     environment: 'node',
     include: ['test/**/*.test.ts'],
+    // 다른 서비스와 같은 30초: CI 부하에서 앱 첫 부팅·http.inject가 Vitest 기본 5,000ms를 넘는 반복 흔들림이 있었다(FIX-mergetrain-2026-12-09).
+    // 재시도·고정 대기가 아니라 상한만 올린다. 30초를 계속 넘는 시험은 진짜 느린 시험이라 통과로 뭉개지 않고 조사한다.
+    testTimeout: 30_000,
     // F-04-15 마이그레이션 시험(migration-0056·0060)은 node:test로 쓴 고정 시험이라 Vitest 밖에서 `node --test`로 돈다(package.json test).
     exclude: [...configDefaults.exclude, 'test/migration-*.test.ts'],
     passWithNoTests: false,

@@ -40,7 +40,7 @@ import { fileURLToPath } from 'node:url';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { DEFAULT_ROOT, ensureTool, httpsDownload } from './tools.mjs';
 import { admissionJwks, admissionJwksConfigMap, admissionKeySet, ADMISSION_JWKS_CONFIGMAP, assertRatelimitBackend, echoObjects, GATEWAY_BASE_PORT, GATEWAY_CONTROLLER_IMAGE, GATEWAY_ECHO, GATEWAY_ECHO_IMAGE, GATEWAY_NAMES, GATEWAY_NAMESPACE, GATEWAY_NODE_PORTS, GATEWAY_PROXY_IMAGE, GATEWAY_RATELIMIT, gatewayCertArgs, gatewayContract, gatewayHostPorts, gatewayInstall, gatewayNodePortService, gatewayPortMappings, gatewaysAdmissionMode, gatewaySecrets, hostsOf, listenerCertificates, localGatewayObjects, RATELIMIT_REDIS, RATELIMIT_REDIS_IMAGE, ratelimitRedisObjects, ratelimitRedisSecret, ratelimitRedisTlsNames, readGatewayObjects } from './gateway-objects.mjs';
-import { MESH_NETPOL_POLICIES, MESH_NETPOL_SOURCE, meshNetpolContract, meshNetpolLayout, meshNetpolStandIns } from './mesh-netpol-objects.mjs';
+import { MESH_NETPOL_POLICIES, MESH_NETPOL_SOURCE, meshNetpolContract, meshNetpolLayout, meshNetpolRolloutTargets, meshNetpolStandIns } from './mesh-netpol-objects.mjs';
 import { TELEMETRY, telemetryBuildArgs, telemetryHelmArgs, telemetryOverlay } from './telemetry-objects.mjs';
 import { DEMO_CLUSTER, DEMO_DATABASES, DEMO_IMAGES as DEMO_WORKLOAD_IMAGES, DEMO_NAMESPACES, DEMO_PORTS, DEMO_WORKLOADS, demoAppObjects, demoCoreRolesSql, demoDatabaseInitSql, demoDatabaseUrls, demoExpectedWorkloads, demoGatewayBasePort, demoGatewayObjects, demoGrpcNodePortService, demoNamespaces, demoOpsRolesSql, demoOrigins, demoPortEnvOverrides, demoPostgresObjects, demoSecrets, demoTopics, demoValkeyObjects } from './demo-objects.mjs';
 import { DEMO_IMAGES as DEMO_NEW_IMAGES, DEMO_TOOL_IMAGES, buildImage as buildDemoImage } from './demo-images.mjs';
@@ -1306,12 +1306,14 @@ async function meshNetpol() {
   step(`네임스페이스 ${layout.namespaces.join(', ')}(없는 것만 만든다)`);
   const existing = new Set((JSON.parse(await kubectl(['get', 'namespaces', '-o', 'json'], { quiet: true })).items ?? []).map((o) => o.metadata.name));
   for (const ns of layout.namespaces) if (!existing.has(ns)) await kubectl(['create', 'namespace', ns]);
-  step(`받는 쪽 대역 ${layout.workloads.length}개(워크로드마다 Deployment·Service, 모든 포트에서 연결을 받아 답하고 닫는다)`);
-  await kubectl(['apply', '-f', '-'], { input: JSON.stringify({ apiVersion: 'v1', kind: 'List', items: meshNetpolStandIns(layout, GATEWAY_ECHO_IMAGE) }) });
+  step(`받는 쪽 대역 ${layout.workloads.length}개(워크로드마다 Deployment <워크로드>-mesh-netpol-standin·Service <워크로드>, 모든 포트에서 연결을 받아 답하고 닫는다)`);
+  // 실제 워크로드 Deployment와 이름이 겹치지 않게 대역 Deployment만 꼬리를 붙인다. 실제 Service의 고르개를 덮는 것은 이 무대의 의도된 동작이라
+  // 서버 쪽 적용으로 이긴다(telemetry-ingest처럼 실제 Service가 있으면 그 selector가 대역 라벨로 바뀐다, 같은 파일의 telemetryOverlay와 같은 방식).
+  await kubectl(['apply', '--server-side', '--force-conflicts', '-f', '-'], { input: JSON.stringify({ apiVersion: 'v1', kind: 'List', items: meshNetpolStandIns(layout, GATEWAY_ECHO_IMAGE) }) });
   step(`생성 NetworkPolicy ${MESH_NETPOL_POLICIES}(그대로 적용)`);
   await kubectl(['apply', '-f', join(REPO, MESH_NETPOL_POLICIES)]);
   step('대역이 준비되기를 기다린다');
-  for (const w of layout.workloads) await kubectl(['-n', w.namespace, 'rollout', 'status', `deploy/${w.name}`, '--timeout=300s']);
+  for (const t of meshNetpolRolloutTargets(layout)) await kubectl(['-n', t.namespace, 'rollout', 'status', `deploy/${t.name}`, '--timeout=300s']);
   const contract = meshNetpolContract(layout, GATEWAY_ECHO_IMAGE);
   mkdirSync(dirname(MESH_NETPOL_CONTRACT_FILE), { recursive: true });
   writeFileSync(MESH_NETPOL_CONTRACT_FILE, `${JSON.stringify(contract, null, 2)}\n`);

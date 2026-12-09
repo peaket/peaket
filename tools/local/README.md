@@ -78,10 +78,12 @@ node --test --test-timeout=300000 tools/local/e2e/mesh-netpol.e2e.mjs
 
 메시 없는 실행의 포트별 허용 NetworkPolicy(D-T36, ADR-0285 결정 13, BUILD_ORDER HOT-420)를 봅니다. kind에 Istio는 올리지 않고, 기본 네트워크 kindnet이 NetworkPolicy를 지킵니다.
 
-- **올리는 것**: 원천 `deploy/platform/mesh/port-allow.yaml`의 워크로드마다 받는 쪽 대역(Deployment·Service `<워크로드>`, 복제 1, 라벨은 원천 `podLabels`에 대역 라벨 `peaket.io/mesh-netpol: stand-in`을 더한 것)과 생성 파일 `deploy/platform/mesh/meshless-networkpolicies.yaml`(그대로 적용)입니다. 대역은 그 워크로드의 모든 포트(REST·업무 gRPC·제어·지표)에서 TCP 연결을 받아 `ok\n`을 쓰고 닫습니다. 네임스페이스(워크로드·부르는 쪽의 것)는 없을 때만 만듭니다. 이미지는 게이트웨이 대역 백엔드와 같은 고정 Node 이미지라 새로 받는 것이 없습니다.
+- **올리는 것**: 원천 `deploy/platform/mesh/port-allow.yaml`의 워크로드마다 받는 쪽 대역(Deployment `<워크로드>-mesh-netpol-standin`·Service `<워크로드>`, 복제 1, 라벨은 원천 `podLabels`에 대역 라벨 `peaket.io/mesh-netpol: stand-in`을 더한 것)과 생성 파일 `deploy/platform/mesh/meshless-networkpolicies.yaml`(그대로 적용)입니다. 대역은 그 워크로드의 모든 포트(REST·업무 gRPC·제어·지표)에서 TCP 연결을 받아 `ok\n`을 쓰고 닫습니다. 네임스페이스(워크로드·부르는 쪽의 것)는 없을 때만 만듭니다. 이미지는 게이트웨이 대역 백엔드와 같은 고정 Node 이미지라 새로 받는 것이 없습니다.
+- **이름이 갈린 까닭**: Deployment 이름을 실제 워크로드와 같게 두면, 실제 Deployment가 이미 있는 곳(예: `observability/telemetry-ingest`)에서 바꿀 수 없는 `.spec.selector`를 바꾸려다 적용이 실패합니다(2026-12-09 병합 열차 CI). 그래서 Deployment에만 `-mesh-netpol-standin`을 붙이고, Service는 정본 e2e 호스트(`<워크로드>.<네임스페이스>.svc.cluster.local`)를 지키려고 워크로드 이름 그대로 둡니다. 롤아웃은 대역 Deployment를 기다립니다.
+- **대가와 되돌리기**: 대역 Service가 실제 Service와 이름이 같아, 이 무대 뒤 같은 네임스페이스·이름의 실제 Service(현재는 `observability/telemetry-ingest`)는 대역 파드(`ok\n` 답)를 가리킵니다. 수집기를 쓰려면 `node tools/local/cluster.mjs telemetry-ingest`를 다시 돌리세요(Service 고르개를 실제 값으로 되돌립니다). 대역을 수집기보다 먼저 올린 클러스터라면 `kubectl -n observability delete svc telemetry-ingest` 뒤에 `telemetry-ingest`를 돌립니다. CI는 클러스터를 지워 무해합니다.
 - **대역 라벨**: Service·Deployment 고르개에 대역 라벨이 있어, 부르는 쪽 라벨을 단 시험 파드가 같은 네임스페이스에 떠도 대역 Service의 끝점이 되지 않습니다. NetworkPolicy는 원천 `podLabels`만 봅니다.
 - **접속 정보**: `.cache/peaket-tools/mesh-netpol-e2e.json`(비밀 없음, 환경 값 `PEAKET_MESH_NETPOL_E2E`로 바꿈). 칸은 `image`(시험 파드 이미지), `reply`, `policies`, `namespaces`, `standInLabel`, `workloads`(워크로드마다 `namespace`·`host` `<워크로드>.<네임스페이스>.svc.cluster.local`·`ports`(`rest`·`grpc`·`control`·`metrics` 가운데 있는 것))입니다.
-- 내리는 명령은 없습니다. 다시 돌려도 됩니다(덮어쓰기). 클러스터를 지우면(`down`) 함께 없어집니다.
+- 내리는 명령은 없습니다. 다시 돌려도 됩니다(덮어쓰기, 서버 쪽 적용으로 충돌을 이깁니다). 클러스터를 지우면(`down`) 함께 없어집니다. 예전 무대에서 워크로드 이름 그대로 만든 대역 Deployment가 남아 있으면 `kubectl delete deploy -A -l peaket.io/mesh-netpol=stand-in`으로 먼저 지웁니다(실제 Deployment에는 이 라벨이 없어 안전합니다).
 
 ```bash
 node tools/local/cluster.mjs kyverno --env demo   # Kyverno 3.10.0 설치 + 데모 정책(감사) 적용
