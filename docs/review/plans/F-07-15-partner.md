@@ -1,0 +1,195 @@
+# 작업 계획: F-07-15-partner — SCR-049 미수금 표의 파트너 이름 계약·화면
+
+- **무엇**: SCR-049 ⑤ 미수금 표의 '파트너' 칸이 지금은 `promoterId`를 그린다. 미수금 목록 계약(`Receivable`)에 읽기 전용 `promoterName: string | null`을 더하고, payment-svc가 자기 DB의 판매자 이름을 왼쪽 조인해 채우며, ops는 그대로 넘기고, 콘솔 표·확인 대화상자가 이름을 보이게 한다. 이름이 없으면 지금처럼 `promoterId`를 보인다. 수동 전이 단추·규칙·재인증·멱등 키는 건드리지 않는다(보증 충당 단추 유지, ADR-0448 A2). 검토 기록이며 규범이 아니다. 정본과 다르면 정본이 이긴다.
+- **바탕**: 작업 폴더 `D:/ticketpass/.claude/worktrees/lane-cs-f0715-partner`, 가지 `feature/lane-cs-F-07-15-partner`, 기준 `origin/develop` `97d3502de`(2026-12-10, R-990까지 합쳐진 뒤). 앞선 [F-07-15-scr049](F-07-15-scr049.md) `## 감독에게` 4(파트너 이름)와 [F-07-15-cursor](F-07-15-cursor.md) `## 감독에게` 8(남은 것)이 이 묶음을 연다. 소유자 승인: 파트너 이름 계약(조인)을 다음 열차에 넣고 보증 충당 단추는 유지한다.
+- **묶음 ID·종류**: `F-07-15-partner`(B 코드 묶음, 시험 먼저). 차례는 **계획 → 시험 → 시험 리뷰 → 시험 고정 → 구현 → 기록**이고, B라 구현 리뷰는 두지 않는다(ADR-0372·ADR-0373). `Batch-Grade`·`Batch-Kind`·`Batch-Order` 꼬리말은 달지 않는다. 이 계획 커밋은 이 파일 하나만 바꾼다.
+- **정본**: [settlement §7·§9·§13](../../features/settlement.md), [d5 §3.3·§7.10·§9.2](../../design/d5-screen-blueprint.md), [openapi `Receivable`·`listOpsReceivables`](../../api/openapi.yaml), [api/guidelines §3·§4](../../api/guidelines.md), [data.md `promoter`·`seller_kyc`·`partner_receivable`](../../data.md), [ADR-0448](../../adr/0448-scr049-receivable-buttons-and-kopis-long-pause-alert.md), [architecture §8.6](../../architecture.md).
+- **말풀이**: '미수금'은 PEAKET이 먼저 떠안고 파트너에게 돌려받을 돈이다. '왼쪽 조인'은 미수금 줄은 모두 남기고 같은 파트너의 이름 줄이 있으면 이름만 곁들여 읽는 DB 질의다. '판매자 확인'은 판매 승인 때 core가 payment에 파트너 상호·대표자를 넘겨 남기는 단계다.
+
+## 0. 지금 상태와 근거
+
+### 0.1 파트너 칸은 ID다
+
+- 계약 `Receivable`에는 `promoterId`만 있고 이름 칸이 없다(`docs/api/openapi.yaml:939`). payment 내부 응답도 이름 없이 정해지고 나머지 칸은 통과시킨다(`.../internal-settlement.controller.ts:82`).
+- payment 목록은 `partner_receivable`만 골라 그대로 옮긴다(메모리 `.../memory-settlement-store.ts:743-762`, Drizzle `.../db/drizzle-settlement-store.ts:1369-1407`). 콘솔은 `promoterId`를 그대로 보인다(표 `.../ui/ReceivableTable.tsx:86-87`, 대화상자 `.../ui/ReceivableActionDialog.tsx:54-55`, 모델 `.../model/settlement-payout.ts:63-72`·`:238-249`).
+- 그래서 d5 §7.10 ⑤ '파트너' 칸에는 ID가 보인다.
+
+### 0.2 payment에는 promoter 표가 없다 — 조인 원천은 `seller_kyc.legal_name`
+
+- 이름의 정본은 core `promoter.legal_name`이다(`docs/data.md:692-694`). payment DB에는 `promoter` 표가 없다. payment가 가진 파트너 이름은 `seller_kyc.legal_name` 하나다(`.../adapters/db/schema.ts:289-311`).
+- 이 값은 판매 승인 때 core가 payment에 써 준 사본이다(core `.../approve-sale-review.ts:159-170` → `.../http-payout-registration.ts:116-122` → payment `.../internal-settlement.controller.ts:410-417` → `.../application/settlements.ts:2583-2602`).
+- 없을 수 있는 때: 판매자 확인 전이거나 옛/수기 자료로 `seller_kyc` 행이 없는 파트너. 이때는 `null`이고 화면은 `promoterId`를 대신 보인다.
+- 이름은 '지금 확인된 상호'이고 과거 시점 스냅샷은 아니다. 상호를 바꾸면 다음 판매 승인 때 갱신된다(`## 감독에게` 2).
+- 다른 길은 core 변경(core 내부 경로에서 페이지마다 이름 받기)이나 마이그레이션·백필(미수금 이름 스냅샷)이 필요하다. 지금 고른 조인은 새 표·호출 없이 한 질의로 끝나고, 없으면 null로 드러난다.
+
+### 0.3 계약을 고치면 생성물과 게이트웨이 라우트 다섯의 sha가 낡는다
+
+- `deploy/gateways/*.routes.yaml` 다섯은 openapi 전체 sha256을 머리 주석에 박는다(`tools/ci/gateway-routes.mjs:281`, `:421`). R-987은 계약을 고친 뒤 다섯을 다시 만들지 않아 CI가 선 자리다(`docs/PROGRESS.md` R-987). 이 묶음은 openapi에 칸을 더하므로 **구현 커밋에서 `node tools/ci/gateway-routes.mjs --write`를 돌려 다섯 파일을 함께 넣는다.** 손으로 고치지 않는다.
+
+## 1. 목표와 비목표
+
+- **목표**:
+  - openapi `Receivable`에 읽기 전용 `promoterName`(문자열 또는 null, 필수 아님)을 더하고 contracts·api-client 생성물과 게이트웨이 라우트 다섯을 같은 구현 커밋에 넣는다.
+  - payment `listReceivables`가 `seller_kyc`를 `promoter_id`로 왼쪽 조인해 `promoterName`을 채운다. 이름이 없거나 빈 값이면 `null`이다. 정렬(`createdAt DESC, id DESC`)·커서·`limit`·`status`·응답 쪽 모양(`items`·`nextCursor`)은 그대로다.
+  - ops는 payment 페이지를 모양 검사 없이 넘기는 지금 동작을 유지하고, 회귀 시험으로 `promoterName`이 지워지지 않는지 고정한다.
+  - 콘솔 `ReceivableRow`가 `promoterName: string | null`을 담고, 표·확인 대화상자가 `receivablePartnerLabel(row)`로 이름을 보인다. 이름이 없으면 `promoterId`를 보인다. 동작 단추·대화상자 입력·재인증·멱등 키·오류 문구는 바꾸지 않는다.
+  - 정본에 이름 표시와 null 대체 규칙을 한 줄씩 적는다(settlement §9, d5 §7.10, data.md `seller_kyc`).
+  - 시험 이름에 `F07P ①`~`⑥`.
+- **비목표**:
+  - 미수금 수동 전이 규칙·단추·대화상자·권한·재인증·멱등 키·감사. 기존 J-T32 ⑤~⑧·F07C ①~⑧ 시험은 고치지 않는다.
+  - 새 DB 표·칸·마이그레이션, `partner_receivable` 이름 스냅샷, core-svc 변경, core 내부 경로 확장.
+  - 정렬·커서·상태 필터·100줄 상한·[더 보기] 등 이미 있는 목록 동작.
+  - 디자인 보드(`board-d/m/t`)·`states.ts` 미리보기(C 묶음), 공용 `ReauthDialog`와 지급 승인 대화상자 글(별도 작은 묶음).
+  - 파트너 콘솔·관제 다른 화면, 실제 결제사·부하·T2 브라우저 확인.
+
+## 2. 정본 위치와 값
+
+값은 정본에만 두고 여기 옮겨 적지 않는다. 시험 담당은 단언 값을 정본에서 읽는다.
+
+| 무엇 | 정본 위치 | 이 묶음이 쓰는 법 |
+| --- | --- | --- |
+| 파트너 이름의 정본 | data.md `promoter.legal_name`, d5 §7.10 ⑤ '파트너' 칸 | payment 사본(`seller_kyc.legal_name`)을 목록에 싣는다 |
+| 미수금 목록 계약 | openapi `Receivable`·`listOpsReceivables`, guidelines §3 | `promoterName`만 더한다 |
+| 수동 전이·권한 | settlement §7, d5 §3.3·§7.10 '미수금 동작', ADR-0448 | 바꾸지 않는다. 보증 충당 단추 유지 |
+| 화면 글·오류 | d5 §7.10 ⑤ 줄·상태 표, §9.2 | 파트너 칸만 이름으로 바뀐다 |
+| 데이터 | data.md `partner_receivable`, `seller_kyc`, `promoter` | 표·칸·마이그레이션 없음. `seller_kyc.legal_name` 용도 설명만 넓힌다 |
+| 시험 | settlement §13 J-T32 ⑤, guidelines §3 | 시험 이름에 `F07P`와 J-T32 ⑤를 함께 단다 |
+
+## 3. 공개 인터페이스/계약
+
+### 3.1 고른 칸: `promoterName: string | null`(읽기 전용, 필수 아님)
+
+| 선택 | 좋은 점 | 나쁜 점 | 판정 |
+| --- | --- | --- | --- |
+| `promoterName`(nullable, 선택) | 다른 관제 계약(`OpsSaleReviewItem.promoterName`)과 이름·모양이 같고, 더하기만 해 하위 호환이 깨지지 않는다 | 이름이 없으면 null이라 화면이 대체 값을 정해야 한다 | **채택** |
+| `legalName` | payment 표 칸 이름과 같다 | 관제 계약 관례와 다르고 '파트너사 상호'라는 뜻이 약하다 | 버림 |
+| 필수 문자열(빈 문자열 대체) | 화면이 항상 문자열을 받는다 | '이름 없음'과 '빈 이름'을 구별할 수 없다 | 버림 |
+
+- 계약 모양: `promoterName: { type: [string, 'null'], readOnly: true, description: "파트너사 상호. payment-svc가 판매 승인 때 core promoter.legal_name을 복사한 seller_kyc.legal_name이다. 판매자 확인 전이거나 이름이 없으면 null이고, 화면은 promoterId를 대신 보인다(F-07-15-partner)." }`
+- `required` 목록에 넣지 않는다. 옛 서버·옛 생성물이 이 칸을 빼고 줘도 읽을 수 있어야 한다(더하기만 하는 읽기 전용 변경, `createdAt`과 같은 방식).
+- `ReceivableAction.receivable`도 같은 스키마를 쓰므로 동작 응답은 이 칸을 빼고 줄 수 있다. 콘솔 `receivableResult`는 지금 줄을 복사해 쓰므로 이름이 유지된다(§3.4).
+
+### 3.2 payment — 목록에서 왼쪽 조인
+
+- `ReceivableRecord`에 `promoterName?: string | null`을 더한다(`.../domain/settlement.ts:42-68`). 목록 말고 다른 읽기(동작 응답·보증)는 채우지 않아도 된다.
+- 메모리 저장소: `listReceivables`가 줄마다 `this.kycs.get(r.promoterId)?.legalName`을 읽어 `null` 또는 다듬은 문자열을 붙인다(`.../memory-settlement-store.ts:101`·`:583-587`·`:743-762`).
+- Drizzle 저장소: `partner_receivable`에 `seller_kyc`를 `promoterId`로 `leftJoin`하고 `sellerKyc.legalName`을 함께 고른다(`.../db/drizzle-settlement-store.ts:1369-1407`, 스키마 `.../db/schema.ts:289-311`). `seller_kyc.promoter_id`가 기본 키라 줄이 늘지 않는다.
+- 이름 다듬기: 문자열이면 앞뒤 공백을 지우고 빈 문자열은 `null`, 그 밖 타입도 `null`. 작은 함수 한 곳에 두고 목록 매핑에서만 쓴다.
+- 정렬·커서·`limit + 1` 판정·`status` 필터·`nextCursor`는 손대지 않는다. 조인은 고른 칸만 더한다.
+- 내부 Zod `Receivable`은 `.passthrough()`라 `promoterName`이 지워지지 않는다(`.../internal-settlement.controller.ts:82`). 계약과 맞추려면 `promoterName: z.string().nullable().optional()`을 더해도 된다(응답 모양은 같다).
+
+### 3.3 ops — 코드 변경 없음, 회귀만 고정
+
+- ops 어댑터는 payment의 `items` 배열을 그대로 돌려주고 `nextCursor` 모양만 검사한다(`services/ops-svc/src/modules/payouts/adapters/payment-http.ts:159-176`). 컨트롤러도 페이지를 그대로 넘긴다(`.../inbound/payouts.controller.ts:247-259`).
+- 그래서 `promoterName`은 이미 지나간다. 이 묶음은 ops 코드를 바꾸지 않고, 이름이 지워지지 않는지·`null`도 지나가는지·`no-store`인지 시험으로 고정한다(F07P ④).
+- ops가 이름을 만들거나 검사하지 않는다. 이름의 책임은 payment, 표시의 책임은 콘솔이다.
+
+### 3.4 콘솔 모델·부품
+
+`apps/console-host/src/pages/settlements/model/settlement-payout.ts`에 더한다(기존 `won`·`formatKst` 등은 그대로).
+
+```ts
+export interface ReceivableRow {
+  /* 기존 칸 그대로 */
+  promoterName: string | null;
+}
+export function receivablePartnerLabel(row: ReceivableRow): string;
+```
+
+- `mapReceivable`이 `promoterName`을 읽는다: 문자열이면 trim, 빈 문자열·없음·비문자열은 `null`.
+- `receivablePartnerLabel`은 `row.promoterName ?? row.promoterId`를 돌려준다. 표와 대화상자가 같은 함수를 쓴다. null일 때 빈칸·`null` 글자·`undefined`가 보이면 안 된다.
+- `ReceivableTable.tsx` 파트너 칸과 `ReceivableActionDialog.tsx` 파트너 줄을 이 함수로 바꾼다. 단추·폼·오류·재인증·멱등 키·호출은 그대로다.
+- `receivableResult`는 `{ ...row, remaining, status }`라 이름이 자동으로 남는다. 따로 고치지 않고 시험에서 확인한다.
+- 이름이 길어져도 표 칸은 지금 `td` 그대로 두고 줄바꿈만 허용한다(새 CSS·말줄임 없음). 휴대폰 읽기 전용·[더 보기] 동작은 그대로다.
+
+### 3.5 정본·생성물
+
+- `docs/api/openapi.yaml:939` `Receivable`에 §3.1의 칸을 더한다. 목록 연산의 페이지·설명·정렬은 그대로 둔다.
+- `docs/features/settlement.md:393` SCR-049 행 끝에 "⑤ 미수금 표의 파트너 칸은 판매자 확인 때 받은 파트너사 상호를 보이고, 이름이 없으면 파트너 ID를 보인다(F-07-15-partner)"를 더한다.
+- `docs/design/d5-screen-blueprint.md` §7.10 '미수금 동작' 문단 끝에 "⑤ 파트너 칸은 파트너사 상호를 보이고, 아직 이름이 없으면 파트너 ID를 보인다(F-07-15-partner)"를 한 줄 더한다. 단추·대화상자·문구는 그대로다.
+- `docs/data.md:1530` `seller_kyc.legal_name` 설명에 "미수금 목록의 파트너 이름 표시에도 읽는다(F-07-15-partner)"를 더한다. 표·칸·마이그레이션은 없다.
+- 구현 커밋에서 `corepack pnpm --filter @peaket/contracts gen`, `corepack pnpm --filter @peaket/api-client gen`, `node tools/ci/gateway-routes.mjs --write`를 돌리고 바뀐 파일을 모두 넣는다. 생성물은 손으로 고치지 않는다.
+- 예상 바뀐 파일(실제 목록은 `gen` 뒤 `git status`로 확인): contracts `src/gen/openapi/ops.ts`·`.../model/receivable.zod.ts`, api-client `src/gen/model/receivable.ts`·`.../endpoints/ops/ops.ts`·`ops.msw.ts`, 게이트웨이 라우트 다섯(`deploy/gateways/gw-fan·gw-ops·gw-partner·gw-queue·gw-scanner.routes.yaml`, sha 머리).
+
+## 4. 시험 목록
+
+이름에 `F07P ①`~`⑥`과 `J-T32 ⑤`(화면 층)를 단다. 층은 계약·payment 메모리·payment 실제 PostgreSQL·ops HTTP·콘솔 모델·화면이다. 기존 J-T32 ⑤~⑧·F07C 시험은 고치지 않는다.
+
+1. `F07P ① 미수금 목록 계약은 파트너 이름(promoterName)을 싣고 없거나 null인 옛 모양도 읽는다` — `packages/contracts/test/receivable-promoter-name.test.ts`(새 파일). `Receivable.parse`가 `'피켓 공연'`을 그대로 돌려주고, `null`은 `null`, 칸이 없는 옛 모양은 통과해 `undefined`, 문자열 아닌 값은 거절한다. `ListOpsReceivablesResponse`도 항목의 이름을 지우지 않는다. openapi에 `readOnly`·`type: [string,'null']`이고 `required`에 없다는 것도 소스로 본다. 구현 전 실패: 생성 스키마가 모르는 칸을 지운다.
+2. `F07P ② payment 메모리 저장소는 미수금 목록에 판매자 확인 이름을 붙이고 없으면 null이다` — `services/payment-svc/test/settlement-receivable-partner.test.ts`(새 파일). `MemorySettlementStore`에 `seller_kyc`(이름 있음·빈 문자열·행 없음)와 미수금 세 줄을 넣고 이름/null을 본다. 정렬 `(createdAt DESC, id DESC)`·`nextCursor`·`status` 필터·쪽 나누기는 이름을 붙이기 전과 같다(같은 시각 두 줄, `limit: 2`로 두 쪽). 구현 전 실패: `page.items[0].promoterName`이 `undefined`다.
+3. `F07P ③ 실제 PostgreSQL 미수금 목록도 파트너 이름을 왼쪽 조인으로 붙이고 없으면 null이다` — `services/payment-svc/test-int/receivable-partner.int.test.ts`(새 파일, Docker 실제 PostgreSQL 18). 이름 있음·빈 이름·`seller_kyc` 없는 세 파트너의 미수금을 넣고 `DrizzleSettlementStore.listReceivables`가 이름/null을 주며 조인 때문에 줄이 늘지 않는다(각 1줄). `limit`·커서·정렬·`status` 경계도 그대로다. 구현 전 실패: 조인이 없어 `undefined`다.
+4. `F07P ④ ops 미수금 목록은 payment가 준 파트너 이름을 그대로 넘긴다` — `services/ops-svc/test/receivable-list.test.ts`(기존 파일에 추가). 가짜 payment가 `{ items: [{ ..., promoterName: '피켓 공연' }, { ..., promoterName: null }], nextCursor: 'c2' }`를 주면 응답이 두 값을 그대로 싣고 `Cache-Control: no-store`다. ops 코드를 바꾸지 않으므로 **기준선에서도 통과하는 회귀 고정**이다(§실패 확인에 적는다).
+5. `F07P ⑤ 콘솔 모델은 파트너 이름을 다듬어 담고 없으면 파트너 ID로 대신 보인다` — `apps/console-host/.../model/settlement-payout.test.mjs`(기존 파일에 추가). `mapReceivable`이 `'  피켓 공연  '` → `'피켓 공연'`, `''`·공백·`null`·`undefined`·비문자열 → `null`. `receivablePartnerLabel`은 이름이 있으면 이름, `null`이면 `promoterId`다. `receivableResult`가 바꾼 줄에 이름이 남는다. 구현 전 실패: `receivablePartnerLabel is not a function`이고 `mapReceivable` 결과에 칸이 없다.
+6. `F07P ⑥ 미수금 표·확인 대화상자는 파트너 이름을 보이고 없으면 ID를 보인다` — `apps/console-host/.../ui/receivables-ui.test.mjs`(기존 파일에 추가). 9줄 표의 파트너 칸마다 이름이 보이고 이름이 `null`인 줄은 `promoterId`가 보인다(빈칸·`undefined`·`null` 글자 없음). 대화상자 네 동작도 같은 규칙이다. 회수 금액 칸·손실 danger 문구·[재인증하고 실행]·단추 차례·휴대폰 읽기 전용은 기존 단언 그대로 통과한다. 구현 전 실패: 파트너 칸이 ID만 보인다.
+
+## 실패 확인
+
+시험 담당이 시험 커밋 뒤 채운다. 제품 코드는 아직 바꾸지 않는다. `skip`·`only`·`retry`·고정 대기는 쓰지 않는다.
+
+| 명령 | 결과 | 한 줄 까닭 |
+| --- | --- | --- |
+| `corepack pnpm --filter @peaket/contracts test test/receivable-promoter-name.test.ts` | (시험 담당이 채운다) | 예상: 생성 스키마가 `promoterName`을 지운다 |
+| `corepack pnpm --filter @peaket/payment-svc test test/settlement-receivable-partner.test.ts` | (시험 담당이 채운다) | 예상: 목록에 이름이 없다 |
+| `corepack pnpm --filter @peaket/payment-svc test:integration test-int/receivable-partner.int.test.ts` | (시험 담당이 채운다) | 예상: 조인이 없어 `undefined`다. Docker 잠금 `lane-cs-F-07-15-partner`를 잡고 돌린 뒤 놓는다 |
+| `corepack pnpm --filter @peaket/ops-svc test test/receivable-list.test.ts` | (시험 담당이 채운다) | 예상: F07P ④는 기준선에서도 통과(코드 변경 없는 passthrough 회귀 고정) |
+| `node --test apps/console-host/src/pages/settlements/model/settlement-payout.test.mjs` | (시험 담당이 채운다) | 예상: `receivablePartnerLabel is not a function` |
+| `node --test apps/console-host/src/pages/settlements/ui/receivables-ui.test.mjs` | (시험 담당이 채운다) | 예상: 파트너 칸이 ID만 보인다 |
+
+- 기능 부재에서 온 실패인지 확인하는 법: 계약은 이름만 빠진 `AssertionError` diff, payment 둘은 `promoterName`의 `undefined`, 모델은 없는 함수 이름의 `TypeError`, 화면은 이름이 없어 ID만 보인 `AssertionError`다. 0건 실행·문법 오류가 아니어야 한다.
+
+## 리뷰
+
+### 시험 리뷰
+
+- (시험 리뷰 담당이 채운다)
+
+## 5. 손댈 파일과 차례
+
+- **계획(이 커밋)**: `docs/review/plans/F-07-15-partner.md` 하나.
+- **시험 커밋(시험 담당)**: §4의 시험 여섯(새 파일 셋·기존 파일 셋)을 더하고 `## 실패 확인`을 채운다. 제품 코드·계약·정본은 바꾸지 않는다.
+- **시험 리뷰 커밋(리뷰 담당)**: `## 리뷰`를 채우고, 지적은 시험 담당이 `Fix-By: test`로 고친다. B라 구현 리뷰는 없다.
+- **구현 커밋(구현 담당)**:
+  - `docs/api/openapi.yaml`(`Receivable.promoterName`), contracts·api-client 생성물, `deploy/gateways/gw-*.routes.yaml` 다섯
+  - payment: `domain/settlement.ts`, `adapters/memory-settlement-store.ts`, `adapters/db/drizzle-settlement-store.ts`(왼쪽 조인), 필요하면 `inbound/internal-settlement.controller.ts`(내부 Zod)
+  - console: `model/settlement-payout.ts`, `ui/ReceivableTable.tsx`, `ui/ReceivableActionDialog.tsx`
+  - docs: settlement §9, d5 §7.10, data.md `seller_kyc`
+  - ops-svc 코드는 바꾸지 않는다. 시험 파일은 고치지 않는다. 시험이 정본과 어긋나 보이면 `## 시험 이의`에 적고 멈춘다.
+- **기록 커밋(기록 담당)**: `docs/PROGRESS.md` R-993, `docs/review/consistency-review.md` R-993 행, `docs/00-summary.md` §4 R-993 줄. `BUILD_ORDER`·장부·v1-scope·`docs/lanes/`는 기록 담당이 정한다.
+
+## 6. 게이트
+
+- `corepack pnpm --filter @peaket/contracts gen` → `gen:check` → `test`
+- `corepack pnpm --filter @peaket/api-client gen` → `test` → `gen:check`
+- `node tools/ci/gateway-routes.mjs --write` → `--check`(0)
+- `corepack pnpm --filter @peaket/payment-svc test test/settlement-receivable-partner.test.ts`
+- `corepack pnpm exec turbo run build --filter=@peaket/payment-svc^...` → `corepack pnpm --filter @peaket/payment-svc test:integration test-int/receivable-partner.int.test.ts`(Docker 잠금 `lane-cs-F-07-15-partner`)
+- `corepack pnpm --filter @peaket/ops-svc test test/receivable-list.test.ts`
+- `node --test apps/console-host/src/pages/settlements/model/settlement-payout.test.mjs apps/console-host/src/pages/settlements/ui/receivables-ui.test.mjs`
+- `corepack pnpm --filter @peaket/console-host test`·`typecheck`
+- `corepack pnpm exec turbo run typecheck --filter=@peaket/contracts --filter=@peaket/api-client --filter=@peaket/payment-svc --filter=@peaket/ops-svc --filter=@peaket/console-host`
+- `corepack pnpm lint`
+- `python -X utf8 tools/doc-check/check_all.py`(오류 0)
+- `node tools/ci/ledger.mjs --check`, `node tools/ci/release-scope.mjs --check`
+- `node tools/ci/trace-check.mjs --ids "F07P" --report <JUnit 보고서>`(선택)
+- `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`(합치기 전. 구현 전에는 `impl 커밋이 없다`만 남는 것이 정상)
+
+## 열차 메모
+
+- **R-991 다음 열차**의 한 묶음이다(F-07-15-cursor R-990 뒤). diff는 payment·ops·console·contracts·docs·tests로 제한한다. **F-04-15 파일, K5 `tools/local` e2e, F-02-7 `deploy/`·`infra/`는 건드리지 않는다.** 디자인 보드(C 묶음)와 `ReauthDialog`(별도 작은 묶음)도 범위 밖이다.
+- 생성물·게이트웨이 라우트 사전 점검은 열차 통합 담당이 마지막에 다시 돈다. 다른 묶음이 먼저 합쳐지면 `origin/develop` 위로 rebase한다. 기록은 R-993이다.
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | ses_da2f1a885ffeQm4BP0sFPexxin | deepseek-v4.1-flash | 2026-12-10T08:00+09:00 | 2026-12-10T08:20+09:00 |
+
+## 감독에게
+
+1. **payment에 promoter 표가 없다(중요)**: 지시서는 "payment의 promoter 표에서 조인"이라고 했지만 payment DB에는 `promoter` 표가 없다. 이름의 정본은 core `promoter.legal_name`이고, payment가 가진 사본은 판매 승인 때 core가 써 준 `seller_kyc.legal_name` 하나다. 이 묶음은 그 값을 왼쪽 조인한다. core 정본을 직접 읽으려면 core 내부 경로에 이름을 더하고 payment가 페이지마다 부르거나 ops가 core 읽기 모델을 두는 변경이 필요해 이 열차 범위를 넘는다. "core 정본에서 조인"을 뜻했다면 시험 고정 전에 알려 주면 계획을 고친다.
+2. **이름은 현재 값이다**: `seller_kyc.legal_name`은 마지막 판매 승인 때의 상호라, 상호를 바꾸면 다음 승인 전까지 옛 이름이 보일 수 있다. 발생 시점 이름을 보존해야 하면 `partner_receivable.promoter_name` 스냅샷과 백필이 후속 몫이다.
+3. **null일 때 ID**: 이름이 없으면 지금처럼 `promoterId`를 보인다. "이름 미확인" 같은 별도 글을 원하면 모델 한 줄(`receivablePartnerLabel`)만 바꾸면 된다. d5에 그 문구가 없어 ID를 골랐다.
+4. **정본 한 줄 변경**: data.md는 `seller_kyc.legal_name`을 "정산 계좌 예금주 대조에만 쓴다"고 적는다. 이 묶음은 미수금 표시에도 읽으므로 그 설명을 넓히고, settlement §9·d5 §7.10에 이름·null 대체 규칙을 한 줄씩 더한다.
+5. **생성물·라우트**: openapi sha가 바뀌므로 contracts·api-client 생성물과 게이트웨이 라우트 다섯을 구현 커밋에 함께 넣는다(R-987 재발 방지).
+6. **범위 유지**: 보증 충당 단추(ADR-0448 A2)와 수동 전이 네 단추·대화상자·오류 문구·재인증·멱등 키는 그대로 둔다. 디자인 보드와 공용 `ReauthDialog`·지급 승인 대화상자 기본 글은 이 묶음에서 고치지 않는다.
+7. **시험 ④는 기준선 통과**: ops는 payment 페이지를 모양 검사 없이 넘기므로 `promoterName`이 이미 지나간다. F07P ④는 회귀 고정이라 구현 전에도 초록불이고, 나머지 다섯은 빨간불이어야 한다.
