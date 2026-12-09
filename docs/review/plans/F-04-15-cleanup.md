@@ -260,6 +260,7 @@
 - **IR-03(예산)**: `tools/web-checks`에서 `node seed-css/build.mjs`(앱 다섯 운영·PoC 빌드) → `pnpm exec playwright test -c playwright.budgets.config.mjs --project=js -g "관제 콘솔"` → **1/1 통과**. `관제 콘솔` `/` **7.5kB**(gzip, 스크립트 1개) ≤ 예산·한도 250kB. `budgets/js-baseline.json`은 바뀌지 않았다(diff 0). 화면 변경은 `scr-046` 게으른 청크 안이라 첫 JS 밖이다.
 - **그 밖 게이트**: `turbo run typecheck --filter=@peaket/ops-svc --filter=@peaket/console-host` 19/19, `pnpm lint` 0, `contracts gen:check` 통과(생성물 같음), `api-client test` 123/123, `python -X utf8 tools/doc-check/check_all.py` 오류 0·경고 26(기존 것만), `ledger --batch F-04-15` 12항목·ID만 0·빈칸 0, `ledger --check` 통과, `release-scope --check` 통과. openapi·`packages/contracts`·`packages/api-client`·게이트웨이 라우트는 고치지 않았다(diff 0).
 - **역할 검사(구현 커밋 뒤)**: `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` → A 묶음에서 남는 것은 `[구성] Review-Of: impl review 커밋이 없다` 하나다(구현 리뷰 전 기대). 다른 `[구성]`·`[차례]`·`[꼬리말]`·`[시험 파일]` 실패는 없다.
+- **IR-01(문서 시점 정정, 시험 없음)**: `docs/review/plans/F-04-15-stage.md` `## 시험 결과`의 환경 줄에 실행 당시 바탕 `3b7658b9c`와 현재 가지 바탕 `40a6bdbfc`를 나눠 적고, 임시 0063 고침 줄을 "실행 당시 바탕 기준"으로 밝혀 R-979(`e7a952e9d`, 0063 고침 `947b8a2c6` 포함) 뒤에는 필요 없다고 고쳤다. 기록 수치·통합 12/12·무대 6/6은 그대로다. 문서만 고쳤고(`git diff --cached --name-only`가 계획 파일 둘), `python -X utf8 tools/doc-check/check_all.py` 오류 0·경고 26, `git diff --check` 0을 확인했다. `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`는 통과했다(문서만 바꾼 이 구현 커밋은 코드 고침으로 세지 않아, 마지막 코드 고침 `a225591df` 뒤 구현 리뷰 `c4e2a5f31`이 차례를 채운다).
 
 ## 담당 표
 
@@ -270,6 +271,7 @@
 | review | ses_da4c8fe1effeZsw5asu4tDP5ml | deepseek-v4.1-flash | 2026-12-09T23:29+09:00 | 2026-12-09T23:47+09:00 |
 | impl | ses_da4b4fdb2ffeaiUaRSHKPGPnPi | deepseek-v4.1-flash | 2026-12-09T23:48+09:00 | 2026-12-10T00:33+09:00 |
 | review | ses_da48f50c9ffeIMOl1BiiY2VSHG | deepseek-v4.1-flash | 2026-12-10T00:34+09:00 | 2026-12-10T01:10+09:00 |
+| impl | ses_da46e7ebbffe0HlEBaWxHs4l4p | deepseek-v4.1-flash | 2026-12-10T01:12+09:00 | 2026-12-10T01:20+09:00 |
 
 ## 감독에게
 

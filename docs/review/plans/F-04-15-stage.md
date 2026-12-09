@@ -361,7 +361,7 @@ export function identitySeedRowsFor(accounts: readonly string[], tag: string): {
 
 ## 시험 결과
 
-- **환경**: 2026-12-09, 작업 폴더 `D:/ticketpass/.claude/worktrees/lane-obs-f0415-stage`(가지 `feature/lane-obs-F-04-15-stage`, 바탕 `e7a952e9d`). Windows·Node v24, Docker 29.8.1. Docker 잠금 `lane-obs-F-04-15-stage`를 잡고 돌린 뒤 놓았고, 컨테이너는 시작 때와 끝날 때 지웠다(`docker ps -a --filter name=gate-f034` 빈 목록). 바탕 값은 R-979(`e7a952e9d`)의 0063 트리거·8081 시험 포트 고침 뒤 값이다(IR-04, `docs/lanes/lane6-cleanup.md` IR-04).
+- **환경**: 2026-12-09, 작업 폴더 `D:/ticketpass/.claude/worktrees/lane-obs-f0415-stage`(가지 `feature/lane-obs-F-04-15-stage`). **실행 당시 바탕**은 `3b7658b9c`(R-978 기록 커밋, 0063 고침 `947b8a2c6` 전)이고 **현재 가지 바탕**은 `40a6bdbfc`(R-982 기록 뒤, R-979 `e7a952e9d`의 0063 트리거·8081 시험 포트 고침 포함)다. 아래 수치는 원 기록 당시 바탕 `3b7658b9c`에서 나왔고, 8081·전체 ops 줄만 IR-04에서 R-979(`e7a952e9d`) 뒤 값으로 고쳤다. Windows·Node v24, Docker 29.8.1. Docker 잠금 `lane-obs-F-04-15-stage`를 잡고 돌린 뒤 놓았고, 컨테이너는 시작 때와 끝날 때 지웠다(`docker ps -a --filter name=gate-f034` 빈 목록).
 - **단위·모델(계획 §7 2)**:
   - `node --test tools/local/fraud-approval-seed.test.mjs` → **7개 중 7 통과**(ⓐ~ⓖ). Docker 없이 돌았다.
   - `pnpm --filter @peaket/console-host exec node --test src/pages/cs-approvals/model/fraud-summary.test.mjs src/pages/cs-approvals/ui/wiring.test.mjs` → **26개 중 26 통과**(모델 10, 배선 16).
@@ -370,7 +370,7 @@ export function identitySeedRowsFor(accounts: readonly string[], tag: string): {
 - **통합(계획 §7 3, Docker 잠금)**:
   - `pnpm --filter @peaket/ops-svc test:integration test-int/fraud-approval-roundtrip.int.test.ts` → **12개 중 12 통과**(C-T73 ①·②·③, LCH-310-S ③·⑦·⑨~⑫, C-T64·C-T65·C-T68 ④). 실제 PostgreSQL 18(ops·identity DB)·Valkey 8.1·identity HTTP/JWKS/gRPC·ops `AppModule`·queue/purchase `SetBookingRestriction` 원본 처리기를 썼다.
   - 회귀: `test-int/fraud-action.int.test.ts`·`test-int/fraud-action-review.int.test.ts` → **11개 중 11 통과**.
-  - **임시 0063**: 바탕 트리의 `services/ops-svc/migrations/0063_ops_alert_record.sql`(F-01-11-s5)이 PostgreSQL 18에서 INSERT 트리거 `WHEN`의 `OLD`를 못 읽어 마이그레이션이 실패한다. 통합·무대를 돌리려고 이 파일만 **커밋하지 않는 임시 고침**(INSERT·UPDATE 트리거 둘로 나눔)을 두 번 적용했고, 통합·무대를 마친 뒤 `git checkout -- services/ops-svc/migrations/0063_ops_alert_record.sql`로 되돌렸다. 커밋에 넣지 않았다. 이 임시 고침 없이는 이 묶음의 통합 시험과 무대가 마이그레이션에서 멈춘다(F-01-11-s5 몫의 고침 필요).
+  - **임시 0063(실행 당시 바탕 `3b7658b9c` 기준)**: 실행 당시 바탕의 `services/ops-svc/migrations/0063_ops_alert_record.sql`(F-01-11-s5)이 PostgreSQL 18에서 INSERT 트리거 `WHEN`의 `OLD`를 못 읽어 마이그레이션이 실패했다. 통합·무대를 돌리려고 이 파일만 **커밋하지 않는 임시 고침**(INSERT·UPDATE 트리거 둘로 나눔)을 두 번 적용했고, 통합·무대를 마친 뒤 `git checkout -- services/ops-svc/migrations/0063_ops_alert_record.sql`로 되돌렸다. 커밋에 넣지 않았다. 이 임시 고침 없이는 그 바탕에서 이 묶음의 통합 시험과 무대가 마이그레이션에서 멈췄고(F-01-11-s5 몫의 고침 필요), R-979(`e7a952e9d`) 뒤인 현재 바탕 `40a6bdbfc`에는 0063 고침 `947b8a2c6`이 들어 있어 임시 고침이 필요 없다.
 - **무대(계획 §7 4)**:
   - `pnpm run console-fraud`(tools/web-checks, Chromium, UTC) → **6개 중 6 통과**(⑬~⑱, 8.1분). 실제 무대(`stage.mjs`+`PEAKET_CONSOLE_STAGE_FRAUD=1`)와 시드 자식 프로세스·실제 identity/ops/PostgreSQL을 썼고, `page.route` 가로채기·서비스 시험 분기는 없다. 무대 컨테이너는 끝난 뒤 지웠다.
   - 회귀: `pnpm run console-commands` → **5개 중 5 통과**(5.9분). `stage.mjs`의 덧붙임 추가가 기존 무대를 깨지 않았다.
