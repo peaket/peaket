@@ -27,6 +27,7 @@ import {
   ReceivableBalanceConflict,
   SettlementProblem,
   TRADE_SETTLEMENTS_TOPIC,
+  receivablePromoterName,
   type DisputeRecord,
   type GuaranteeCollectionRecord,
   type KycRecord,
@@ -1383,8 +1384,24 @@ export class DrizzleSettlementStore implements SettlementStore {
       );
     }
     const rows = await this.db.db
-      .select()
+      .select({
+        id: partnerReceivable.id,
+        promoterId: partnerReceivable.promoterId,
+        pg: partnerReceivable.pg,
+        cause: partnerReceivable.cause,
+        eventId: partnerReceivable.eventId,
+        sourceRef: partnerReceivable.sourceRef,
+        amount: partnerReceivable.amount,
+        remaining: partnerReceivable.remaining,
+        status: partnerReceivable.status,
+        createdAt: partnerReceivable.createdAt,
+        updatedAt: partnerReceivable.updatedAt,
+        // 파트너 이름은 payment DB의 사본(seller_kyc.legal_name)에서 왼쪽 조인으로 곁들인다(F-07-15-partner).
+        // promoter_id가 기본 키라 줄이 늘지 않고, 행이 없으면 이름만 null이 된다.
+        promoterLegalName: sellerKyc.legalName,
+      })
       .from(partnerReceivable)
+      .leftJoin(sellerKyc, eq(sellerKyc.promoterId, partnerReceivable.promoterId))
       .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(desc(partnerReceivable.createdAt), desc(partnerReceivable.id))
       // 더 있는지는 limit + 1줄을 읽어 판정한다(guidelines §3). 정확히 limit줄이면 nextCursor null이다.
@@ -1392,6 +1409,7 @@ export class DrizzleSettlementStore implements SettlementStore {
     const items = rows.slice(0, filter.limit).map((r) => ({
       receivableId: r.id,
       promoterId: r.promoterId,
+      promoterName: receivablePromoterName(r.promoterLegalName),
       pg: r.pg as Pg | null,
       cause: r.cause as ReceivableRecord['cause'],
       eventId: r.eventId,

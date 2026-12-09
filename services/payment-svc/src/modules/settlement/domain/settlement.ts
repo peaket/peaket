@@ -42,6 +42,11 @@ export type ReceivableStatus = 'OPEN' | 'OFFSET' | 'GUARANTEE' | 'BILLED' | 'CLO
 export interface ReceivableRecord {
   receivableId: string;
   promoterId: string;
+  /**
+   * 파트너사 상호(목록 응답에만 싣는다). payment가 판매 승인 때 core promoter.legal_name을 복사한
+   * seller_kyc.legal_name이고, 없거나 빈 값이면 null이다. 화면은 null이면 promoterId를 보인다(F-07-15-partner).
+   */
+  promoterName?: string | null;
   /** 돈이 빠진 결제사. COMPENSATION_ADVANCE(배상금 미리 지급)는 결제사 무관이라 null이다(ADR-0317) */
   pg: Pg | null;
   cause: ReceivableCause;
@@ -65,6 +70,16 @@ export interface ReceivableRecord {
   commissionShare?: number | null;
   /** 뺀 수수료 몫의 부가세(원 미만 버림). amount = refundAmount − commissionShare − commissionVatShare */
   commissionVatShare?: number | null;
+}
+
+/**
+ * 미수금 목록의 파트너 이름(seller_kyc.legal_name 사본)을 계약 모양으로 다듬는다(F-07-15-partner).
+ * 문자열이면 앞뒤 공백을 지우고, 빈 값이거나 문자열이 아니면 null이다. 화면은 null이면 promoterId를 보인다.
+ */
+export function receivablePromoterName(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed === '' ? null : trimmed;
 }
 
 export interface ReceivableMoveRecord {

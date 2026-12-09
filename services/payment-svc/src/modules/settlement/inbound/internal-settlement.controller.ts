@@ -79,7 +79,7 @@ const BatchView = z
   .passthrough();
 const BatchPage = z.object({ items: z.array(BatchView) });
 const PayoutRecord = z.object({ payoutId: z.string(), batchId: z.string(), status: z.string() }).passthrough();
-const Receivable = z.object({ receivableId: z.string(), promoterId: z.string(), pg: z.enum(['TOSS', 'PORTONE']), cause: z.string(), amount: z.number(), remaining: z.number(), status: z.string() }).passthrough();
+const Receivable = z.object({ receivableId: z.string(), promoterId: z.string(), promoterName: z.string().nullable().optional(), pg: z.enum(['TOSS', 'PORTONE']), cause: z.string(), amount: z.number(), remaining: z.number(), status: z.string() }).passthrough();
 const ReceivablePage = z.object({ items: z.array(Receivable), nextCursor: z.string().nullable() });
 /** 지급 재요청 본문(ADR-0369 결정 8). amount·pgStore는 바꾸지 않았는지 대조할 값이다 */
 const RetryBody = z.object({ actorId: z.string().min(1).max(128), amount: z.number().int().positive().optional(), pgStore: StoreBody.optional() }).strict();

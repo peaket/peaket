@@ -183,6 +183,39 @@ export function receivablePartnerLabel(row: ReceivableRow): string;
 
 **판정: 시험 고정(시험 결함 0).** ①~⑥은 계획 §4의 파일·이름·층과 정본 값을 그대로 단언하고, 기준 트리 실패가 기능 부재에서 오며, ④는 기준선 통과 회귀 고정이다. 시험을 고칠 지적은 없다. 구현 담당은 이 커밋 뒤 시험 파일을 고치지 않는다.
 
+## 시험 결과
+
+구현 커밋 `docs/review/plans/F-07-15-partner.md` 갱신 시점(2026-12-10T08:56+09:00, 세션 `ses_da2d60d36ffeAGNmv6m5CAYMUC`)의 실측이다. 시험 파일은 고치지 않았다.
+
+| 명령 | 결과 | 한 줄 |
+| --- | --- | --- |
+| `corepack pnpm --filter @peaket/contracts test test/receivable-promoter-name.test.ts` | **3 통과 / 0 실패** | F07P ①: 이름·null·옛 모양·비문자열 거절, 목록 passthrough, openapi readOnly·nullable·required 제외 |
+| `corepack pnpm --filter @peaket/payment-svc test test/settlement-receivable-partner.test.ts` | **2 통과 / 0 실패** | F07P ②: 메모리 trim·빈 이름/null·행 없음, 정렬·커서·상태·쪽 나누기 그대로 |
+| `corepack pnpm --filter @peaket/payment-svc test:integration test-int/receivable-partner.int.test.ts` | **2 통과 / 0 실패** | F07P ③: 실제 PostgreSQL 18. Docker 잠금 `lane-cs-F-07-15-partner`(docker)를 잡고 돌린 뒤 놓았다. 이 시험이 띄운 컨테이너는 남지 않았다 |
+| `corepack pnpm --filter @peaket/ops-svc test test/receivable-list.test.ts` | **6 통과 / 0 실패** | F07P ④: 이름·null·no-store·limit 2 통과. ops 코드 변경 없음 |
+| `node --test apps/console-host/src/pages/settlements/model/settlement-payout.test.mjs apps/console-host/src/pages/settlements/ui/receivables-ui.test.mjs` | **15 통과 / 0 실패** | F07P ⑤⑥과 기존 J-T32·F07C: trim·ID 대체·9줄 표·네 대화상자·휴대폰·단추 차례 |
+| `corepack pnpm --filter @peaket/console-host test` | **785 통과 / 0 실패** | 콘솔 전체 |
+| `corepack pnpm --filter @peaket/payment-svc exec vitest run --maxWorkers=2` | **3749 통과 / 0 실패** | payment 전체. 기본 병렬 실행에서는 무관한 여섯 시험이 5초·10초 훅 제한으로 끝났고(단언 실패 0), 두 워커로 다시 돌려 모두 통과했다 |
+| `corepack pnpm --filter @peaket/ops-svc test` | **2105 통과 / 7 건너뜀 / 1 실패** | ops 전체. 무관한 `test/event-report-domain.test.ts`의 훅이 부하에서 10초를 넘겨 끝났고(단언 실패 0), 그 파일을 `test/receivable-list.test.ts`와 함께 다시 돌려 **13 통과**했다 |
+| `corepack pnpm --filter @peaket/contracts test` | **69 통과 / 0 실패** | 계약 전체 |
+| `corepack pnpm --filter @peaket/api-client test` | **123 통과 / 0 실패** | 화면 생성물이 계약과 같다 |
+| `corepack pnpm --filter @peaket/contracts gen:check`·`@peaket/api-client gen:check` | **0 / 0** | 생성물이 `docs/api/openapi.yaml`과 같다 |
+| `node tools/ci/gateway-routes.mjs --write` → `--check` | **5개 씀 → 0** | 다섯 라우트의 openapi sha256이 새 계약과 같다(R-987 재발 없음) |
+| `corepack pnpm exec turbo run typecheck --filter=@peaket/contracts --filter=@peaket/api-client --filter=@peaket/payment-svc --filter=@peaket/ops-svc --filter=@peaket/console-host` | **20 작업 성공** | 다섯 패키지 타입 검사 통과 |
+| `corepack pnpm lint` | **0** | 뿌리 ESLint |
+| `python -X utf8 tools/doc-check/check_all.py` | **오류 0 / 경고 26** | 기준과 같은 수의 기존 경고만 |
+| `node tools/ci/ledger.mjs --check` | **0** | 장부가 맞다(항목 4400) |
+| `node tools/ci/release-scope.mjs --check` | **0** | v1 릴리스 범위 검사 통과 |
+| `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` | **구현 전 실패 → 구현 커밋 뒤 통과** | 구현 전에는 `impl 커밋이 없다` 하나였고, 커밋 뒤 통과를 다시 확인한다 |
+
+**구현 메모**
+
+- payment 메모리는 `listReceivables`가 줄마다 `this.kycs.get(r.promoterId)?.legalName`을 읽어 이름을 붙이고, Drizzle은 `partner_receivable`에 `seller_kyc`를 `promoter_id`로 왼쪽 조인해 `legalName`만 곁들인다. `seller_kyc.promoter_id`가 기본 키라 줄이 늘지 않는다. 이름 다듬기는 `domain/settlement.ts`의 `receivablePromoterName` 한 곳(trim·빈 값 null·비문자열 null)이고 목록 매핑에서만 쓴다. 정렬·커서·`limit + 1`·상태 필터는 손대지 않았다.
+- openapi `Receivable.promoterName`은 `type: [string, 'null']`·`readOnly: true`이고 `required`에 넣지 않았다. 내부 Zod `Receivable`에도 `promoterName: z.string().nullable().optional()`을 더해 계약과 이름을 맞췄다(응답 모양은 그대로 passthrough).
+- 콘솔은 `ReceivableRow.promoterName`·`mapReceivable`·`receivablePartnerLabel`을 더하고 표·확인 대화상자가 같은 함수를 쓴다. `receivableResult`는 줄을 복사하므로 이름이 그대로 남는다. ops는 코드를 바꾸지 않았다.
+- 생성물은 `pnpm --filter @peaket/contracts gen`·`--filter @peaket/api-client gen`·`node tools/ci/gateway-routes.mjs --write`로만 만들었다. 손으로 고친 생성 파일은 없다.
+- 정본에는 settlement §9 SCR-049 행, d5 §7.10 '미수금 동작' 문단, data.md `seller_kyc.legal_name` 설명에 이름 표시와 null 대체 규칙을 한 줄씩 더했다.
+
 ## 5. 손댈 파일과 차례
 
 - **계획(이 커밋)**: `docs/review/plans/F-07-15-partner.md` 하나.
@@ -225,6 +258,7 @@ export function receivablePartnerLabel(row: ReceivableRow): string;
 | plan | ses_da2f1a885ffeQm4BP0sFPexxin | deepseek-v4.1-flash | 2026-12-10T08:00+09:00 | 2026-12-10T08:20+09:00 |
 | test | ses_da2e89521ffeY7bztPSZP4v6QQ | deepseek-v4.1-flash | 2026-12-10T08:12+09:00 | 2026-12-10T08:35+09:00 |
 | review | ses_da2df1884ffeJqyULvN7iEvXtx | deepseek-v4.1-flash | 2026-12-10T08:26+09:00 | 2026-12-10T08:40+09:00 |
+| impl | ses_da2d60d36ffeAGNmv6m5CAYMUC | deepseek-v4.1-flash | 2026-12-10T08:33+09:00 | 2026-12-10T08:58+09:00 |
 
 ## 감독에게
 

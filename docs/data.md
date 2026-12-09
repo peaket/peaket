@@ -1527,7 +1527,7 @@ erDiagram
         text status "PENDING|VERIFIED|REJECTED"
         bool business_verified "사업자등록번호 확인"
         bool representative_verified "대표자 확인"
-        text legal_name "사업자 상호. 정산 계좌 예금주 대조에만 쓴다(마이그레이션 0019, A1-H7)"
+        text legal_name "사업자 상호. 정산 계좌 예금주 대조에 쓰고, 미수금 목록의 파트너 이름 표시에도 읽는다(F-07-15-partner). 마이그레이션 0019, A1-H7"
         text representative "대표자 이름. 정산 계좌 예금주 대조에만 쓴다(마이그레이션 0019, A1-H7)"
         timestamptz verified_at
         text source "MANUAL|TOSS|PORTONE"

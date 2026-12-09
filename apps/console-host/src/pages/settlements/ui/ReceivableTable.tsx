@@ -9,6 +9,7 @@ import {
   formatDayKst,
   receivableActions,
   receivableCauseLabel,
+  receivablePartnerLabel,
   won,
   type ReceivableActionView,
   type ReceivableRow,
@@ -84,7 +85,7 @@ export function ReceivableTable({ rows, role, layout, now, onAction, nextCursor,
               return (
                 <tr key={row.receivableId}>
                   <td>{receivableCauseLabel(row.cause)}</td>
-                  <td>{row.promoterId}</td>
+                  <td>{receivablePartnerLabel(row)}</td>
                   <td>{formatDayKst(row.createdAt)}</td>
                   <td className="r num">{won(row.remaining)}</td>
                   <td>{RECEIVABLE_STATUS_LABEL[row.status] ?? row.status}</td>

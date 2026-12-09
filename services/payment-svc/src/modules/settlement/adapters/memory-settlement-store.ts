@@ -25,6 +25,7 @@ import {
   ReceivableBalanceConflict,
   SettlementProblem,
   TRADE_SETTLEMENTS_TOPIC,
+  receivablePromoterName,
   type DisputeRecord,
   type GuaranteeCollectionRecord,
   type KycRecord,
@@ -754,7 +755,7 @@ export class MemorySettlementStore implements SettlementStore {
       })
       // (createdAt DESC, id DESC). 같은 시각은 ID 내림차순으로 갈라 중복·누락이 없다.
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.receivableId < b.receivableId ? 1 : a.receivableId > b.receivableId ? -1 : 0));
-    const items = rows.slice(0, filter.limit);
+    const items = rows.slice(0, filter.limit).map((r) => ({ ...r, promoterName: receivablePromoterName(this.kycs.get(r.promoterId)?.legalName) }));
     const last = items.at(-1);
     // limit + 1을 읽지 않고 남은 줄 수로 같은 판정을 한다. 정확히 limit줄이면 null이다.
     const nextCursor = rows.length > filter.limit && last ? encodeReceivableCursor(last.createdAt, last.receivableId) : null;

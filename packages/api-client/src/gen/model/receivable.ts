@@ -19,6 +19,11 @@ import type { ReceivableStatus } from './receivableStatus';
 export interface Receivable {
   receivableId?: string;
   promoterId?: string;
+  /**
+     * 파트너사 상호. payment-svc가 판매 승인 때 core promoter.legal_name을 복사한 seller_kyc.legal_name이다. 판매자 확인 전이거나 이름이 없으면 null이고, 화면은 promoterId를 대신 보인다(F-07-15-partner)
+     * @nullable
+     */
+  readonly promoterName?: string | null;
   /** @nullable */
   pg?: ReceivablePg;
   cause?: ReceivableCause;

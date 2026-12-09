@@ -15,6 +15,7 @@ export const ListOpsReceivables200 = zod.object({
   "items": zod.array(zod.object({
   "receivableId": zod.string().optional(),
   "promoterId": zod.string().optional(),
+  "promoterName": zod.string().nullish().describe('파트너사 상호. payment-svc가 판매 승인 때 core promoter.legal_name을 복사한 seller_kyc.legal_name이다. 판매자 확인 전이거나 이름이 없으면 null이고, 화면은 promoterId를 대신 보인다(F-07-15-partner)'),
   "pg": zod.union([zod.literal('TOSS'),zod.literal('PORTONE'),zod.literal(null)]).nullish(),
   "cause": zod.enum(['REFUND_AFTER_PAYOUT', 'CHARGEBACK', 'COMPENSATION_ADVANCE', 'NEGATIVE_STATEMENT']).optional(),
   "eventId": zod.string().nullish(),

@@ -3,7 +3,7 @@
 // [재인증하고 실행]은 페이지가 연 공용 재인증(act=APPROVAL)으로 잇는다. 멱등 키는 페이지가 들고 여기서는 표시·입력만 한다.
 import { useEffect, useRef } from 'react';
 import { Overlay } from '@/shared/ui/Overlay';
-import { receivableCauseLabel, won, type ReceivableActionKind, type ReceivableActionView, type ReceivableForm, type ReceivableRow } from '../model/settlement-payout';
+import { receivableCauseLabel, receivablePartnerLabel, won, type ReceivableActionKind, type ReceivableActionView, type ReceivableForm, type ReceivableRow } from '../model/settlement-payout';
 
 export interface ReceivableFormError {
   /** 422는 그 칸으로 초점을 옮기고, 403·503은 null로 대화상자 안에 글만 보인다 */
@@ -52,7 +52,7 @@ export function ReceivableActionDialog({ action, row, form = EMPTY_FORM, error, 
         </h2>
         <dl className="kv">
           <dt>파트너</dt>
-          <dd>{row.promoterId}</dd>
+          <dd>{receivablePartnerLabel(row)}</dd>
           <dt>원인</dt>
           <dd>{receivableCauseLabel(row.cause)}</dd>
           <dt>남은 금액</dt>

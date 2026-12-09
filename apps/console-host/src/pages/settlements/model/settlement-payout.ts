@@ -63,6 +63,8 @@ export interface KycNoticeRow {
 export interface ReceivableRow {
   receivableId: string;
   promoterId: string;
+  /** 판매 승인 때 받은 파트너사 상호. 없거나 빈 값이면 null이고 화면은 promoterId를 보인다(F-07-15-partner) */
+  promoterName: string | null;
   pg: 'TOSS' | 'PORTONE' | null;
   cause: string;
   amount: number;
@@ -153,6 +155,12 @@ export function remainingText(dueAt: string | null, now = new Date()): string {
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const num = (v: unknown): number => (typeof v === 'number' && Number.isSafeInteger(v) ? v : 0);
 const nullableStr = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+/** 앞뒤 공백을 지운 문자열. 문자열이 아니거나 빈 값이면 null이다(파트너 이름, F-07-15-partner) */
+const trimmedStr = (v: unknown): string | null => {
+  if (typeof v !== 'string') return null;
+  const trimmed = v.trim();
+  return trimmed === '' ? null : trimmed;
+};
 
 export function mapBatch(raw: Record<string, unknown>): BatchRow {
   const pg = raw.pg === 'PORTONE' ? 'PORTONE' : 'TOSS';
@@ -239,6 +247,7 @@ export function mapReceivable(raw: Record<string, unknown>): ReceivableRow {
   return {
     receivableId: str(raw.receivableId),
     promoterId: str(raw.promoterId),
+    promoterName: trimmedStr(raw.promoterName),
     pg: raw.pg === 'TOSS' || raw.pg === 'PORTONE' ? raw.pg : null,
     cause: str(raw.cause),
     amount: num(raw.amount),
@@ -246,6 +255,14 @@ export function mapReceivable(raw: Record<string, unknown>): ReceivableRow {
     status: str(raw.status),
     ...(typeof raw.createdAt === 'string' ? { createdAt: raw.createdAt } : {}),
   };
+}
+
+/**
+ * 미수금 표·확인 대화상자의 파트너 칸 글(F-07-15-partner). 이름이 있으면 이름을, 없거나 공백이면
+ * promoterId를 보인다. d5 §7.10 ⑤에 '이름 미확인' 같은 별도 글이 없어 ID를 대신 쓴다.
+ */
+export function receivablePartnerLabel(row: ReceivableRow): string {
+  return trimmedStr(row.promoterName) ?? row.promoterId;
 }
 
 // ── 미수금 목록 쪽 잇기(SCR-049 ⑤, F-07-15-cursor, guidelines §3) ──
