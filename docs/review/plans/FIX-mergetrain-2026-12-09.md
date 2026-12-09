@@ -146,7 +146,50 @@ node tools/ci/roles-check.mjs --base origin/develop --head fix/mergetrain-2026-1
 
 ## 리뷰
 
-시험 리뷰 담당이 시험을 쓰지 않은 새 세션으로 채운다(구현 리뷰 없음).
+### 시험 리뷰(2026-12-09T18:56+09:00~2026-12-09T19:00+09:00, ses_da5ca5eb7ffeYTinsJqkZhrPnN)
+
+**판정: 시험 이의(RV-01 막음·RV-02 주의).** `FIXMT ②`의 셋째 시험이 계획대로 고친 트리에서도 실패한다. `cluster.mjs` 1674행(데모)이 `deploy/${w.name}`을 정당하게 쓰는데, 시험이 파일 전체에서 그 글자를 금지하기 때문이다. 시험을 좁혀 고치기 전에는 구현이 게이트를 통과할 수 없고, `tools-check`(48행 `node --test "tools/local/*.test.mjs"`)도 초록이 될 수 없다. ①·③은 시험 변경 없이 근거가 정직하고, ②의 나머지 단언은 계획과 맞는다.
+
+**받은 것**
+
+- 시험 커밋 `d10cfe797`(계획 `f83ab2a5e`, 기준 `108606b1b`). `git diff --stat f83ab2a5e..d10cfe797`는 계획과 `tools/local/mesh-netpol-objects.test.mjs`(110행) 둘뿐이다. 제품 코드·생성 파일·기존 시험은 바뀌지 않았다.
+- ①은 새 시험이 없다. 기존 `D-T42 ①②`와 `--check`가 회귀를 잡는다. ③도 시험을 고치지 않고 `vitest.config.mjs`의 한도만 올리는 계획이다(구현 담당 몫).
+- 새 시험 3개는 모두 `FIXMT ②`이고 `node:test`·`node:assert/strict`만 쓴다. `skip`·`only`·`todo`·`retry`·고정 대기·`as any`·`as unknown as`가 없다(grep). 클러스터·Docker 없이 돈다.
+
+**명령과 결과**(저장소 뿌리, `d10cfe797`)
+
+| 명령 | 결과 |
+| --- | --- |
+| `node --test tools/local/mesh-netpol-objects.test.mjs` | 3개 중 1 통과·2 실패. 첫째는 워크로드와 같은 이름의 대역 Deployment 15개(`queue/admission-ctrl` … `web/web`)를, 셋째는 `meshNetpolStandInName`이 `undefined`임을 단언에서 실패. 기록과 같다 |
+| `node tools/ci/gateway-routes.mjs --check` | 종료 코드 1, 다섯 파일 모두 줄 2 `20ce191e…` / `f789b0b9…` |
+| `node --test tools/ci/gateway-routes.test.mjs` | 43개 중 42 통과·1 실패. `D-T42 ①②`가 991행에서 같은 sha로 실패 |
+| `node --test tools/local/observability.test.mjs` | 13개 모두 통과 |
+| `pnpm --filter @peaket/core-svc exec vitest run test/f025-review-flag.test.ts test/home.http.test.ts test/seller-change-audit.http.test.ts` | 3 파일·42 시험 통과, 27.61초(시험 담당 기록 40.55초, 같은 42개 통과) |
+| `node --check`·`pnpm exec eslint tools/local/mesh-netpol-objects.test.mjs` | 둘 다 0 |
+| `python -X utf8 tools/doc-check/check_all.py` | 오류 0·경고 26(기존) |
+| `git show --check d10cfe797` | 0 |
+
+- 계획 §4.2대로 임시 복사본(`.cache/fixmt-review-sim`, 커밋하지 않음)을 고쳐 돌렸다. `meshNetpolStandInName`·`meshNetpolRolloutTargets`를 더하고 Deployment 이름을 바꾸고 `cluster.mjs` 롤아웃을 `deploy/${t.name}`으로 바꾸자 1·2번 시험은 통과했지만 3번 시험이 108행에서 `롤아웃이 워크로드 이름(실제 Deployment)을 기다리면 안 된다`로 실패했다. `cluster.mjs` 1674행 `demo()`의 `for (const w of workloads) … deploy/${w.name}`이 남기 때문이다. 계획이 바꾸는 자리는 1314행뿐이다.
+
+**발견**
+
+| ID | 정도 | 자리 | 무엇 | 다음 |
+| --- | --- | --- | --- | --- |
+| RV-01 | 막음(시험 결함) | `tools/local/mesh-netpol-objects.test.mjs` 108행 | `!cluster.includes('deploy/${w.name}')`가 파일 전체를 본다. `cluster.mjs` 1674행(데모)은 실제 워크로드 Deployment를 기다리는 정당한 줄이라, 계획대로 `meshNetpol()` 1314행만 고쳐도 이 단언은 계속 거짓이다. 시험을 그대로 두면 구현은 데모 루프 변수를 바꾸는 무관한 편집을 하거나 `FIXMT ②`·`tools-check`에서 막힌다. | 단언을 `meshNetpol()` 함수 본문으로 좁힌다. 예: `meshNetpolRolloutTargets(layout)`를 도는 루프가 `deploy/${t.name}`을 기다리고, 그 함수 안에 `deploy/${w.name}`이 없음을 본다. 데모 루프 변수 이름을 바꿔 통과시키지 않는다(무관한 변경). |
+| RV-02 | 주의(같은 자리) | 같은 파일 109행 | `'rollout', 'status',`와 `deploy/${`를 찾는 정규식은 기준 트리에서 이미 참이다(509·578행 등 16곳). `meshNetpol()`이 대역 이름을 기다리는지 전혀 구별하지 못한다. | RV-01과 함께 `meshNetpolRolloutTargets`/`t.name`에 묶은 단언으로 바꾼다. |
+
+**확인했으나 문제 없음**
+
+- **API 계약**: `meshNetpolStandInName(name)` → `<name>-mesh-netpol-standin`, `meshNetpolRolloutTargets(layout)` → 워크로드 순서의 `{ namespace, name }`은 계획 §4.2에 그대로 적혀 있고, 시험의 이름·순서·개수 단언과 맞는다. 구현이 모양을 짐작할 여지가 없다.
+- **이름·라벨·고르개·host**: 1번 시험은 `(kind, namespace, name)` 전체 목록을 정렬해 견주어 Deployment는 꼬리, Service는 워크로드 이름 그대로임을 못 박는다. 2번 시험은 `podLabels`+대역 라벨을 Deployment 라벨·고르개·파드 라벨·Service 라벨·고르개에 정확히 대고, host가 `<워크로드>.<ns>.svc.cluster.local`임을 본다. 기준 트리에서 2번 시험이 통과하는 것은 이미 맞는 부분만 보기 때문이며, 1번 시험이 이름 회귀를 잡는다.
+- **10+ 가드·정렬**: 원천 워크로드가 15개이고 `sourceNames.length >= 10` 가드가 있어 0개 통과를 막는다. 객체 목록·이름·롤아웃 대상은 모두 정렬해 견주며, 롤아웃은 워크로드 순서(`layout.workloads`)와 인덱스까지 맞춘다. 결정적이다.
+- **회귀 감지**: Deployment 이름을 하나라도 워크로드 이름으로 되돌리면 1번 첫 단언이, Service에 꼬리를 붙이면 1번 목록 단언이, 새 함수가 실제 이름을 돌려주거나 `standIns`가 실제 이름을 쓰면 3번 시험이 실패한다. RV-01만 빼면 계획의 의도를 지킨다.
+- **① 근거**: `--check` 5건과 `D-T42 ①②` 1건이 모두 줄 2 sha에서 실패해 기록과 같다. ①을 위해 시험을 고치지 않았고, 라우트도 저장소에서 다시 만들지 않았다(리뷰는 `--check`만 돌렸다). 계획 §4.1의 "본문은 그대로, 줄 2만"은 임시 `--root`로 다시 만들어 확인했다: `git diff --no-index --numstat`가 다섯 파일 모두 `1 1`(한 줄 추가·한 줄 삭제)이었다.
+- **③ 근거**: `services/core-svc/vitest.config.mjs`에 `testTimeout`이 없고, 다른 서비스 10곳은 `30_000`을 쓴다. `package.json`의 `test`가 `vitest run && node --test "test/migration-*.test.ts"`라 파일 인자를 주려면 `exec vitest run`이 맞다. 세 파일 42 시험이 로컬에서 통과했고(내 실행 27.61초), 시험 본문·`afterEach`·`pool`·`maxWorkers`는 바뀌지 않았다. 30초는 재시도가 아니라 상한이며, 계속 30초를 넘는 시험은 통과로 덮지 않는다는 계획의 조건이 맞다.
+- **금지 패턴·제품 코드**: 새 시험에 `skip`·`only`·`todo`·`retry`·고정 대기·`as any`·`as unknown as`가 없고, 시험 커밋은 계획과 시험 파일만 바꾼다. 제품 코드·생성 파일·기존 시험은 건드리지 않았다.
+- **kind 미실행**: 이 리뷰는 kind 무대를 돌리지 않았다. 새 시험은 정적이고, 계획대로 구현 뒤 develop CI `kind / kind`가 최종 게이트다. `--server-side --force-conflicts` 적용은 정적 시험이 보지 않으므로 구현 담당이 §4.2 표를 따라야 한다(빠지면 kind에서 드러난다).
+
+**판정: 시험 이의(RV-01).** ①·③은 시험을 고치지 않은 채 근거가 정직하고, ②의 계약·이름·라벨·host·정렬·10+ 가드는 계획과 맞는다. 그러나 RV-01 때문에 `FIXMT ②`는 계획대로 고친 트리에서도 실패하고 `tools-check`가 초록이 될 수 없다. 시험 담당이 RV-01·RV-02를 반영해 108~109행을 `meshNetpol()` 본문으로 좁힌 뒤, 기준 트리 실패(함수 없음·이름 같음)를 다시 기록하고 시험 리뷰를 다시 받는다. 구현은 그 뒤에 시작한다.
 
 ## 담당 표
 
@@ -154,6 +197,7 @@ node tools/ci/roles-check.mjs --base origin/develop --head fix/mergetrain-2026-1
 | --- | --- | --- | --- | --- |
 | plan | ses_da5f55c96ffeQipZ6CEFQtyX4T | deepseek-v4.1-flash | 2026-12-09T18:05+09:00 | 2026-12-09T18:40+09:00 |
 | test | ses_da5db22ceffexXoFBj7ckPEWYf | deepseek-v4.1-flash | 2026-12-09T18:28+09:00 | 2026-12-09T18:50+09:00 |
+| review | ses_da5ca5eb7ffeYTinsJqkZhrPnN | deepseek-v4.1-flash | 2026-12-09T18:56+09:00 | 2026-12-09T19:00+09:00 |
 
 뒤 역할은 시작할 때 자기 줄을 더한다. test는 `FIXMT ②` 새 시험과 기준 실패 기록, review는 시험 리뷰(구현 리뷰 없음), impl은 라우트 재생성·mesh 이름/롤아웃/apply/README·core `testTimeout`, record는 R-987을 맡는다. `108606b1b`는 섞지 않는다.
 
