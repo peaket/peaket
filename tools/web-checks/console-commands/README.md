@@ -216,6 +216,35 @@ PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=<태그> pnpm run cons
 - 엔진: 추출 요청·승인을 화면으로 하는 시험은 패스키 가상 인증기가 있는 Chromium만, 서버 탐침은 Chromium 한 엔진만, Firefox는 요청·승인을 REST와 시험 도우미 서명 재인증으로 하고 화면에서는 보기·내려받기·제출 기록만 누른다.
 - 설정이 `reuseExistingServer: false`라 추출을 켜지 않은 무대가 떠 있으면 포트 충돌로 시작하지 못한다. 그 무대를 먼저 내린다.
 
+## 부정 예매 승인 무대(SCR-046, F-04-15-stage)
+
+합성 `FRAUD_ACTION` 승인 업무를 실제 ops·identity·PostgreSQL에 넣고, 관제 콘솔에서 첫 열람(사람별) → KST → 409 다시 불러오기 → 재인증(비밀번호·TOTP·패스키) → 승인 실행까지 누른다. 계획은 `docs/review/plans/F-04-15-stage.md` §3.3·§4.3이다.
+
+`PEAKET_CONSOLE_STAGE_FRAUD=1`이면 무대가 `stage-fraud.mjs`를 싣는다. 켜지 않으면 지금 무대와 같다(`/stage/fraud/seed`는 404, `/stage/status`의 `fraud` 칸은 거짓·빈 목록).
+
+- **플래그 조합**: 적용 확인(`PEAKET_CONSOLE_COMMANDS_APPLY_CHECK=1`)·데모(`PEAKET_CONSOLE_STAGE_DEMO=1`)·추출(`PEAKET_CONSOLE_STAGE_EXTRACT=1`)과 함께면 컨테이너를 띄우기 전에 멈춘다. core 켜기는 필요 없다.
+- **무대 계정**: `investigator`(cs_lead, 승인 요청자)와 `commander2`(commander, 다른 사람이 연 요약)를 더한다. 기존 `commander`가 승인한다(계획 S-7).
+- **더하는 것**: 합본 purchase-svc의 업무 gRPC 포트(`BookingRestrictionService`, 추출과 같은 방식)와 ops-svc의 `PEAKET_QUEUE_GRPC_URL`·`PEAKET_PURCHASE_GRPC_ADDR`(queue 업무 포트는 무대가 늘 연다). 두 주소가 없으면 이용 제한 걸기(RESTRICT)가 조립되지 않는다(`services/ops-svc/src/main.ts`). `POST /stage/ops/restart`로 다시 띄워도 같다.
+- **상태 칸**: `GET /stage/status`의 `fraud: { enabled, ready, purchaseGrpc, queueGrpc, accounts: ['investigator','commander2'] }`(꺼져도 늘 있다). `ready`는 ops-svc `/ready` 200과 두 업무 gRPC가 열렸을 때 참이다. DB 주소·비밀은 싣지 않는다.
+- **시드 끝점**: `POST /stage/fraud/seed` 본문 `{ tag, variants?: ['restrict'|'cancel'|'own'], eventId? }` → 무대가 `node tools/local/fraud-approval-seed.mjs --apply …`를 자식 프로세스로 불러 만든 결과 JSON(`created`·`skipped`·`approvals`·`verificationAccounts`·`identityRows`)을 그대로 돌려준다. `requester`는 `investigator`, `owner`는 `commander`, 이벤트는 무대 `eventId` 또는 본문 값이다. 실패면 500과 시드 exit 코드다.
+- **identity 행**: 시드가 승인 대상 팬 계정마다 identity `account`(ACTIVE)와 `identity_verification` 행을 넣는다. 없으면 RESTRICT 실행이 `NO_VERIFICATION`으로 끝난다(계획 '감독에게' 4, M12).
+- **패스키 서명 횟수**: 시험마다 새 브라우저 맥락이 가상 인증기를 새로 붙이므로, 시드 때 무대 관리 계정의 `admin_passkey.sign_count`를 0으로 맞춘다(무대 전용). 인증 절차(비밀번호·TOTP·패스키)는 그대로다.
+- **시험**: `fraud-approval-actual.spec.mjs`(Chromium, 시간대 UTC). `page.route` 가로채기·서비스 시험 분기 없이 실제 무대를 쓴다. 일부러 낸 승인 POST 409 하나만 콘솔 오류로 허용한다.
+- **컨테이너**: PostgreSQL·Valkey는 무대 공용이다(`gate-f034-pg-*`·`gate-f034-redis-*`). Windows에서 Playwright가 무대를 내리면 정리가 돌지 못해 남을 수 있다. 잠금을 놓기 전에 `docker rm -f -v $(docker ps -aq --filter name=gate-f034-)`로 지운다.
+
+```bash
+# 저장소 뿌리: 서비스(ops·identity·bundle)와 운영 콘솔 빌드
+pnpm exec turbo run build --filter=@peaket/ops-svc --filter=@peaket/identity-svc --filter=@peaket/bundle
+PEAKET_OPS_API_ORIGIN=http://localhost:4280 pnpm --filter @peaket/console-host build
+
+# tools/web-checks (설정이 PEAKET_CONSOLE_STAGE_FRAUD=1을 얹는다)
+PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=<태그> pnpm run console-fraud
+```
+
+- 걸리는 시간: 무대 시작 약 1~2분, 시험 6개 8~10분(재인증 TOTP 30초 칸을 기다린다).
+- 엔진: 재인증 패스키가 Chromium 가상 인증기(CDP WebAuthn)만 답하므로 Chromium 하나다.
+- 포트(4280·4281)는 `console-commands`와 같고 `reuseExistingServer: false`다. 부정 예매 덧붙임을 켜지 않은 무대가 떠 있으면 먼저 내린다.
+
 ## HTTPS 무대(WebKit 확인, F-03-7 T4)
 
 HTTP 무대에서는 콘솔 로그인 쿠키(`__Host-peaket_ops_at`·`__Host-peaket_ops_rt`, Secure)를 WebKit이 저장하지 못해 `/stage/login` 뒤 `/login`으로 돌아간다.

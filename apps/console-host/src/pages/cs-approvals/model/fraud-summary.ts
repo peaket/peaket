@@ -71,7 +71,8 @@ export function approveBlockReason(i: { summary: FraudSummary | null; status: st
   if (i.role !== 'commander') return '승인 권한이 없습니다';
   if (i.designations.includes('PSEUDONYM_HANDLER')) return '가명정보 취급자는 승인할 수 없습니다';
   if (i.summaryViewedAt === null) return '사건 요약을 먼저 여세요';
-  if (i.status !== 'PENDING_APPROVAL') return '지금 승인할 수 있는 요청이 아닙니다';
+  // FAILED는 원인을 고친 뒤 같은 승인 ID로 다시 실행할 수 있다(S-3, openapi ApprovalRequest·승인 경로 6584)
+  if (i.status !== 'PENDING_APPROVAL' && i.status !== 'FAILED') return '지금 승인할 수 있는 요청이 아닙니다';
   return undefined;
 }
 
@@ -82,11 +83,28 @@ export function approvalReasonError(reason: string): string | undefined {
   return undefined;
 }
 
+/** 범위를 모두 뺄 때의 안내(d5 §7.7 '모두 빼려면 반려해 주세요'). 화면은 이 글일 때 대상 칸을 잠그지 않는다 */
+export const EXCLUDED_ALL_REASON = '모두 빼려면 반려해 주세요';
+
 export function exclusionIssues(s: FraudSummary, excluded: readonly string[]): string | undefined {
   const labels = summaryTargets(s).map((t) => t.label);
   if (excluded.some((x) => !labels.includes(x))) return '요청 대상에 없는 계정입니다';
-  if (excluded.length === labels.length && labels.length > 0) return '대상을 모두 빼면 승인할 수 없습니다';
+  if (excluded.length === labels.length && labels.length > 0) return EXCLUDED_ALL_REASON;
   return undefined;
+}
+
+/**
+ * 승인 결과 안내 글(계획 S-5 [가정], d5 §7.7). 표 취소 글은 CANCEL_TICKETS에만 쓰고,
+ * 이용 제한 걸기·풀기는 두 곳(대기열·구매)과 탈퇴 대조값을 말한다.
+ */
+const RESULT_GUIDANCE: Readonly<Record<string, string>> = {
+  CANCEL_TICKETS: '승인하면 운영자 취소로 환급하고(공제 없음) 좌석은 정가 재판매로 돌립니다. 실행된 취소는 되돌릴 수 없습니다',
+  RESTRICT: '승인하면 탈퇴 대조값을 남기고 대기열·구매 두 곳에 예매 제한을 겁니다. 세 곳 반영이 끝나야 완료입니다',
+  LIFT_RESTRICTION: '승인하면 대기열·구매 두 곳의 예매 제한을 풀고 탈퇴 대조값을 지웁니다. 세 곳 반영이 끝나야 완료입니다',
+};
+
+export function fraudResultGuidance(action: string): string {
+  return RESULT_GUIDANCE[action] ?? '승인하면 요청한 조치를 실행합니다. 실행 결과는 사건 기록에 남습니다';
 }
 
 /** 승인을 시작하기 전에 막을 이유(비활성 이유 → 판단 이유 → 범위). 없으면 undefined */

@@ -501,16 +501,25 @@ export class FraudActions {
     events = [...events, approvalEvent];
     next = { ...next, events: [...next.events, approvalEvent] };
     const audit: CaseAuditRecord = { recordType: 'ADMIN_DATA_ACCESS', recordId: r.caseId, payload: { action: 'FRAUD_ACTION_APPROVED', approvalId, fraudAction: r.action, approverId: actor.accountId, excludedAccounts: [...excludedAccounts], excludedTickets: [...excludedTickets] }, nowMs };
-    const final = await this.d.approvals.setStatus({
-      approvalId,
-      status: failed ? 'FAILED' : 'DONE',
-      from: ['EXECUTING'],
-      approverId: actor.accountId,
-      reason: body.reason ?? null,
-      closeReason: failed ? 'FAILED' : null,
-      nowMs,
-      case: { next, expectedVersion: c.version, events, audit },
-    });
+    let final: { ok: boolean };
+    try {
+      final = await this.d.approvals.setStatus({
+        approvalId,
+        status: failed ? 'FAILED' : 'DONE',
+        from: ['EXECUTING'],
+        approverId: actor.accountId,
+        reason: body.reason ?? null,
+        closeReason: failed ? 'FAILED' : null,
+        nowMs,
+        case: { next, expectedVersion: c.version, events, audit },
+      });
+    } catch (e) {
+      // 마지막 쓰기(사건 상태·기록·감사)가 실패하면 그 트랜잭션은 통째로 되돌아가 승인이 EXECUTING에 남는다.
+      // 승인 행만 바꾸는 별도 쓰기로 FAILED를 남겨 원인을 고친 뒤 같은 승인 ID로 다시 실행할 수 있게 한다(S-3 [가정] STORE_FAILED).
+      // 사건 판·기록·감사는 실패한 쓰기 그대로 두고, 원래 오류는 5xx problem(about:blank)으로 올려 보낸다.
+      await this.d.approvals.setStatus({ approvalId, status: 'FAILED', from: ['EXECUTING'], closeReason: 'STORE_FAILED', nowMs }).catch(() => undefined);
+      throw e;
+    }
     if (!final.ok) {
       await this.d.approvals.setStatus({ approvalId, status: 'FAILED', from: ['EXECUTING'], closeReason: 'CONFLICT', nowMs });
       throw bareProblem('precondition-failed', 412, '다른 곳에서 먼저 고쳤습니다');
@@ -1618,7 +1627,8 @@ export class FraudActions {
       status: r.status,
       requestedBy: { adminAccountId: r.requestedBy, displayName: null, role: r.requesterRole ?? null },
       requestedAt: iso(r.requestedAtMs ?? r.nowMs ?? 0),
-      canApprove: r.status === 'PENDING_APPROVAL',
+      // FAILED는 원인을 고친 뒤 같은 승인 ID로 다시 실행할 수 있다(openapi ApprovalRequest·승인 경로 6584, S-3)
+      canApprove: r.status === 'PENDING_APPROVAL' || r.status === 'FAILED',
       dueAt: iso(r.dueAtMs),
       closeReason: r.closeReason,
       summaryViewedAt: null,

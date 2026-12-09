@@ -315,7 +315,29 @@ export function identitySeedRowsFor(accounts: readonly string[], tag: string): {
 
 ## 시험 결과
 
-(구현 담당이 채운다.)
+- **환경**: 2026-12-09, 작업 폴더 `D:/ticketpass/.claude/worktrees/lane-obs-f0415-stage`(가지 `feature/lane-obs-F-04-15-stage`, 바탕 `3b7658b9c`). Windows·Node v24, Docker 29.8.1. Docker 잠금 `lane-obs-F-04-15-stage`를 잡고 돌린 뒤 놓았고, 컨테이너는 시작 때와 끝날 때 지웠다(`docker ps -a --filter name=gate-f034` 빈 목록).
+- **단위·모델(계획 §7 2)**:
+  - `node --test tools/local/fraud-approval-seed.test.mjs` → **7개 중 7 통과**(ⓐ~ⓖ). Docker 없이 돌았다.
+  - `pnpm --filter @peaket/console-host exec node --test src/pages/cs-approvals/model/fraud-summary.test.mjs src/pages/cs-approvals/ui/wiring.test.mjs` → **26개 중 26 통과**(모델 10, 배선 16).
+  - `pnpm --filter @peaket/ops-svc exec vitest run test/fraud-action-http.test.ts test/fraud-summary.test.ts test/investigation-http.test.ts test/fraud-restriction-outbox.test.ts test/fraud-action-domain.test.ts test/cs-approval-failure-cases.test.ts` → **114개 중 114 통과**.
+  - `pnpm --filter @peaket/ops-svc test`(전체) → **2100개 중 2078 통과·6 실패·16 건너뜀, 파일 257 중 250 통과**. 실패는 이 묶음이 고치지 않은 파일이다: `cs-appeal-wiring`·`event-cancellation-core-apply-main`·`event-cancellation-main-wiring`은 `main.ts`가 `PEAKET_ENV=local·ci`에서 경보 웹훅 기본 포트 8081을 늘 열어 같은 파일의 두 번째 `import('../src/main.js')`가 `EADDRINUSE`로 끝나고(F-01-11-s5 경로, main.ts는 이 묶음이 고치지 않는다), `cs-inbox-screen-link` 등은 10초 훅 시간 초과다. `cs-appeal-wiring`은 따로 돌려도 같은 자리에서 끝나고(7개 중 6 통과·1 실패), 훅 시간 초과로 보이는 파일은 따로 돌리면 통과했다(`ops-cases-http`·`verification-appeal-holds` 2파일 28개). 이 묶음의 포렌식·승인 시험은 위 6파일 114개와 아래 통합 12개로 따로 모두 통과했다.
+- **통합(계획 §7 3, Docker 잠금)**:
+  - `pnpm --filter @peaket/ops-svc test:integration test-int/fraud-approval-roundtrip.int.test.ts` → **12개 중 12 통과**(C-T73 ①·②·③, LCH-310-S ③·⑦·⑨~⑫, C-T64·C-T65·C-T68 ④). 실제 PostgreSQL 18(ops·identity DB)·Valkey 8.1·identity HTTP/JWKS/gRPC·ops `AppModule`·queue/purchase `SetBookingRestriction` 원본 처리기를 썼다.
+  - 회귀: `test-int/fraud-action.int.test.ts`·`test-int/fraud-action-review.int.test.ts` → **11개 중 11 통과**.
+  - **임시 0063**: 바탕 트리의 `services/ops-svc/migrations/0063_ops_alert_record.sql`(F-01-11-s5)이 PostgreSQL 18에서 INSERT 트리거 `WHEN`의 `OLD`를 못 읽어 마이그레이션이 실패한다. 통합·무대를 돌리려고 이 파일만 **커밋하지 않는 임시 고침**(INSERT·UPDATE 트리거 둘로 나눔)을 두 번 적용했고, 통합·무대를 마친 뒤 `git checkout -- services/ops-svc/migrations/0063_ops_alert_record.sql`로 되돌렸다. 커밋에 넣지 않았다. 이 임시 고침 없이는 이 묶음의 통합 시험과 무대가 마이그레이션에서 멈춘다(F-01-11-s5 몫의 고침 필요).
+- **무대(계획 §7 4)**:
+  - `pnpm run console-fraud`(tools/web-checks, Chromium, UTC) → **6개 중 6 통과**(⑬~⑱, 8.1분). 실제 무대(`stage.mjs`+`PEAKET_CONSOLE_STAGE_FRAUD=1`)와 시드 자식 프로세스·실제 identity/ops/PostgreSQL을 썼고, `page.route` 가로채기·서비스 시험 분기는 없다. 무대 컨테이너는 끝난 뒤 지웠다.
+  - 회귀: `pnpm run console-commands` → **5개 중 5 통과**(5.9분). `stage.mjs`의 덧붙임 추가가 기존 무대를 깨지 않았다.
+  - JS 예산(`budgets`의 관제 첫 JS): **미실행**. 앱 다섯의 운영 빌드와 정적 서버를 함께 띄우는 무대라 이 자리에서는 돌리지 않았다. 화면 변경은 승인 상세 안의 글·단추 배선(덧붙임 한 조각)뿐이고, 운영 콘솔 빌드(`PEAKET_OPS_API_ORIGIN=http://localhost:4280 pnpm --filter @peaket/console-host build`)는 통과했다.
+- **정적 검사**: `pnpm exec turbo run typecheck --filter=@peaket/ops-svc --filter=@peaket/console-host` → 17 작업 통과. `pnpm lint` → 0. `python -X utf8 tools/doc-check/check_all.py` → 오류 0·경고 22(기존 미작성 문서·API 경고). `node tools/ci/ledger.mjs --batch F-04-15` → 12항목, ID 0·빈칸 0·자동 시험 12. `node tools/ci/release-scope.mjs --check` → 통과. `node --check`(시드·덧붙임·설정) → 0.
+- **구현에서 정한 것**:
+  - 시드는 태그마다 다른 묶음 판(`generation`)을 쓴다. `putClusters`가 (회차, 판)마다 한 번만 넣으므로 같은 회차에 여러 태그를 넣어도 각 사건의 묶음이 빠지지 않는다(첫 구현이 판 1을 고정해 ⑨의 요약이 기본값으로 나왔고, 판을 태그에서 뽑아 고쳤다).
+  - 승인 화면은 공용 클라이언트가 요구하는 `If-Match`를 `'"1"'`로 싣는다. 부정 예매 승인 경로는 그 판을 읽지 않으므로(라우터가 `fraud.approve`에 넘기지 않는다) 화면은 기본 판을 쓴다. 이 값이 없으면 클라이언트가 요청을 보내기 전에 `TypeError`로 막아 승인 POST가 아예 나가지 않는다(⑯~⑱이 처음에 이 자리에서 실패했다).
+  - 무대 시험은 구역 id(`#fa-req`·`#fa-sum`·`#fa-tg`·`#fa-act`)를 섹션에 둔다. 제목은 `…-h` id로 옮겼다.
+  - 시험마다 새 브라우저 맥락이 가상 인증기를 새로 붙이므로 `/stage/fraud/seed`가 무대 관리 계정의 `admin_passkey.sign_count`를 0으로 맞춘다(무대 전용, 인증 절차는 그대로).
+  - RV-02: `DecisionBody.reason`의 `min(1)`을 빼 도메인 `approvalDecisionCheck`로 넘겼고 `max(1_000)`은 남겼다. S-3: 마지막 쓰기 실패를 승인 행만 바꾸는 별도 쓰기로 `FAILED`(까닭 `STORE_FAILED`)로 남기고 5xx problem으로 올리며, 상세 `canApprove`·화면 모델이 FAILED를 승인 가능으로 본다. S-5: 조치별 결과 안내 글과 '모두 빼려면 반려해 주세요'를 모델·화면에 넣었다.
+- **시험 파일**: 고정 시험 넷(`tools/local/fraud-approval-seed.test.mjs`, `services/ops-svc/test-int/fraud-approval-roundtrip.int.test.ts`, `apps/console-host/src/pages/cs-approvals/model/fraud-summary.test.mjs`, `tools/web-checks/console-commands/fraud-approval-actual.spec.mjs`)을 고치지 않았다. Playwright 설정·scripts는 계획 §3.4대로 구현이 만들었다.
+- **roles-check**: `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` → A 묶음의 `[구성] Review-Of: impl 리뷰 커밋이 없다` 한 건만 나온다(구현 리뷰 전 기대). 다른 실패는 없다.
 
 ## 담당 표
 
@@ -325,3 +347,4 @@ export function identitySeedRowsFor(accounts: readonly string[], tag: string): {
 | test | ses_da7ea3ed9ffep08ssmi2pEGb2r | deepseek-v4.1-flash | 2026-12-09T09:05+09:00 | 2026-12-09T09:50+09:00 |
 | review | ses_da7b9566affefyXZ1DpQlppin4 | deepseek-v4.1-flash | 2026-12-09T09:55+09:00 | 2026-12-09T10:15+09:00 |
 | test | ses_da7a4bf61ffe8LWRDMWeZ5uAKc | deepseek-v4.1-flash | 2026-12-09T10:10+09:00 | 2026-12-09T10:19+09:00 |
+| impl | ses_da7960ef8ffeZ3XKqwg8lxjiaK | deepseek-v4.1-flash | 2026-12-09T10:35+09:00 | 2026-12-09T12:19+09:00 |

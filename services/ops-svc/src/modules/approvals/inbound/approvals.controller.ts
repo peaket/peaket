@@ -11,9 +11,11 @@ import { bareProblem } from '../../investigations/index.js';
 const ApprovalParams = z.object({ approvalId: z.string().min(1).max(64) });
 const RejectBody = z.object({ reason: z.string().min(1).max(2_000) }).strict();
 const WithdrawBody = z.object({ reason: z.string().min(1).max(2_000) }).strict();
+// 빈 칸·공백은 받는 층에서 막지 않고 도메인 approvalDecisionCheck가 422 approval-reason-required로 가른다(RV-02).
+// 1,000자 초과는 형식 오류라 받는 층 max(1_000)이 400 invalid-body로 막는다(api/guidelines.md §2, openapi ApprovalDecisionBody).
 const DecisionBody = z
   .object({
-    reason: z.string().min(1).max(1_000).optional(),
+    reason: z.string().max(1_000).optional(),
     excludeAccountIds: z.array(z.string()).max(100).optional(),
     excludeTicketIds: z.array(z.string()).max(500).optional(),
   })

@@ -110,6 +110,7 @@ node --test "tools/local/*.test.mjs"
 | `demo-images.mjs` | BAT-087 데모 이미지 10개의 계획·정적 점검(`--check`)·빌드(`--build`). 기존 `bundle`·`ops-svc`·`pg-simulator`는 재사용합니다 |
 | `demo-objects.mjs` | 데모 무대의 순수 객체·값: 워크로드 표, 네임스페이스, PostgreSQL·Valkey·Kafka 토픽, Secret, 모의 기관, 실제 백엔드를 보는 게이트웨이 객체(출처 포트·bundle 네임스페이스) |
 | `demo-auth.mjs` | 데모 인증 도우미: 팬 gRPC `CreateSession`, 관리·파트너 공개 로그인(비밀번호+TOTP), 패스키 CDP 입력, 데모 비밀 생성(`prepare`) |
+| `fraud-approval-seed.mjs` | F-04-15-stage 합성 `FRAUD_ACTION` 승인 업무 시드(`--check`·`--apply`). ops DB에 묶음·사건·승인 업무를, identity DB에 대상 팬 계정의 `account`·`identity_verification` 행을 넣는다(아래 '합성 승인 업무 시드') |
 | `demo-seed.mjs` | `deploy/envs/demo/seed/base.yaml` 검사(`--check`)·적용(`--apply`). 부트스트랩 Job 뒤 공개·관리 API로 시드하고 개수를 다시 읽습니다. 로컬 데모 예외로 공연장·스태프 배정은 직접 SQL로 넣습니다(README '로컬 데모 전용 예외') |
 | `e2e/demo-stage.e2e.mjs` | `demo`→`demo-seed`→게이트웨이 응답→`demo-down` 연기 시험(시험 담당 몫, 계획 §6 DS-07~10) |
 | `demo.mjs` | BAT-086 한 명령 데모 재현: `all`·`doctor`·`plan`·`up`·`seed`·`play`·`status`·`compat`·`cloud-plan`·`down`. 선행이 없으면 닫힌 실패(exit 1), 모르는 인자·시나리오는 exit 2 |
@@ -163,6 +164,30 @@ node tools/local/demo.mjs all
 - **측정**: `all`은 `docs/review/measurements/BAT-086-demo.md`(정본)와 실행별 `BAT-086-demo-<runId>.md`에 커밋·날짜·PC·도구 판·콜드 스타트(명령 시작~첫 화면)·전체 시간·시나리오별 결과·정리 결과를 씁니다. 실패한 실행도 지우지 않고 실패 단계를 남깁니다. `play`만 돌리면 정본을 덮지 않고 `docs/review/measurements/play/`에 씁니다. `--seed-only`·`--skip-play`처럼 0건 실행은 '건너뜀'으로 적고 통과로 세지 않습니다. 비밀·토큰·쿠키는 싣지 않습니다.
 - **호환 시연**: `node tools/local/demo.mjs compat`는 임시 `git clone --shared`에서 같은 커밋 통과와 `v0.0.0` 태그와 견준 깨짐(응답 필드 하나 삭제) 검출을 보입니다(계획의 `v0.0.0-demo`는 출시 태그 규칙 vX.Y.Z 밖이라 v0.0.0을 씁니다). 실제 저장소·원격·태그는 건드리지 않고, Docker가 없으면 exit 2입니다.
 - **한계**: S7의 2인 승인은 API 세션 둘(브라우저 맥락 하나)입니다. S8은 보존한 DPoP 키로 기기를 등록하지만 실제 카메라·기기는 쓰지 않습니다. Docker·kind 실행은 Docker 잠금(`bash D:/ticketpass-locks/lock.sh take docker <갈래-묶음>`) 안에서 합니다.
+
+## 합성 승인 업무 시드(F-04-15-stage)
+
+`fraud-approval-seed.mjs`는 무대·통합 시험에서 쓸 합성 `FRAUD_ACTION` 승인 업무(`restrict`·`cancel`·`own`)를 만든다. 계획은 `docs/review/plans/F-04-15-stage.md` §3.1~§3.2, 단위 시험은 `fraud-approval-seed.test.mjs`(Docker 없음)다.
+
+```bash
+# DB에 닿지 않는 인자·환경 점검(저장소를 만들지 않는다)
+PEAKET_ENV=local node tools/local/fraud-approval-seed.mjs --check --tag <태그>
+
+# 실제 적용: ops DB + identity DB(로컬·CI 루프백만)
+PEAKET_ENV=local PEAKET_DATABASE_URL=postgres://…@127.0.0.1:5432/peaket \
+  node tools/local/fraud-approval-seed.mjs --apply --tag <태그> \
+  --requester <관리 계정 UUID> [--owner <관리 계정 UUID>] [--event <회차 UUID>] \
+  [--variant restrict,cancel,own] --identity-database-url postgres://…@127.0.0.1:5432/identity
+```
+
+- **막는 장치(저장소를 만들기 전에 판정)**: ① `PEAKET_ENV`가 `local`·`ci`가 아니면(없음·빈 값·`demo`·`staging`·`prod` 포함) exit 2 ② 두 DB 주소의 호스트가 루프백(`127.0.0.1`·`localhost`·`[::1]`)이 아니면 exit 2 ③ 모르는 인자·빈 태그·모르는 변형·UUID가 아닌 requester/owner/event는 exit 2. `--check`는 DB에 닿지 않고 ops-svc `dist`도 읽지 않는다.
+- **합성 표시**: 모든 ID는 `sha256('peaket-fraud-seed:' + 태그 + ':' + 자리)`에서 뽑은 UUID 꼴이고, 사건 의견·기록 메모는 `[합성 시드]`로 시작한다. 같은 태그를 두 번 넣어도 업무·사건 수가 늘지 않는다(이미 있는 승인 업무는 건너뛴다).
+- **요약 값**: 묶음 구매 수 7·한도 2·점수대 `MEDIUM`·공유 속성 둘, 사유 범주는 `MACRO_BOT` 밖이다. 서버 기본값(한도 4·`HIGH`·빈 목록)이 새면 단위 시험이 잡는다.
+- **시각**: 요청·기한·마감을 UTC 15:30(KST 다음 날 00:30)으로 맞춘다. 요청 시각이 지금보다 뒤면 하루 앞으로 당긴다.
+- **identity 행**: 대상 팬 계정마다 `account`(id, ACTIVE, created_at)를 먼저 넣고(외래키), `identity_verification`(ci_hmac 32바이트·키 판 1, pid·키 판 1, `source_record` `STAGE_FRAUD_SEED:<태그>`)을 넣는다. 둘 다 `on conflict do nothing`이다. 이 행이 없으면 이용 제한 실행이 `NO_VERIFICATION`으로 끝난다(계획 '감독에게' 4, M12).
+- **identity 주소를 주지 않으면**: ops 기록만 넣고 `identityRows: 0`을 낸다(무대는 늘 준다).
+- **출력**: 표준 출력 한 줄 JSON(`ok`, `mode`, `tag`, `variants`, `created`, `skipped`, `approvals`, `verificationAccounts`, `identityRows`). 비밀·접속 주소는 싣지 않는다.
+- **dist 의존**: `--apply`는 늦게 `services/ops-svc/dist`의 Drizzle 저장소와 `packages/platform/dist`를 읽는다. 먼저 서비스를 빌드한다(`pnpm exec turbo run build --filter=@peaket/ops-svc`).
 
 ## 고정 판(2026-11-01)
 

@@ -16,6 +16,9 @@
 // - 추출 켜기(PEAKET_CONSOLE_STAGE_EXTRACT=1, F-03-8-stage §4, 감독 결정 G-1): stage-extract.mjs를 실어 ClickHouse(접속기록)·moto(S3·KMS 흉내)를 더하고,
 //   합본 purchase-svc에 업무 gRPC 포트를, ops-svc에 추출 설정(데모 값 다음에 얹음)을 준다. core 켜기와 함께만 쓰고, 적용 확인 덧붙임과 함께면 멈춘다.
 //   상태 칸은 /stage/status의 extract(꺼져도 늘 있다), 끝점은 /stage/extract/probe·/stage/extract/core/stop·/start다(켜지 않으면 404).
+// - 부정 예매 승인 무대(PEAKET_CONSOLE_STAGE_FRAUD=1, F-04-15-stage §3.3, 감독 결정 S-3·S-4·S-7): stage-fraud.mjs를 실어 합본 purchase-svc에
+//   업무 gRPC 포트를, ops-svc에 queue·purchase 업무 주소를 주고, 무대 계정 investigator·commander2를 더한다. 적용 확인·데모·추출과 함께면 멈춘다.
+//   상태 칸은 /stage/status의 fraud(꺼져도 늘 있다), 끝점은 POST /stage/fraud/seed다(켜지 않으면 404). core는 필요 없다.
 // - 이 파일은 시험 도구다. 비밀번호·TOTP 시드·패스키 개인키는 임시 폴더와 이 프로세스 메모리에만 두고 로그·저장소에 남기지 않는다.
 // - HTTPS 무대(PEAKET_CONSOLE_COMMANDS_HTTPS=1): 미리보기와 이 제어 서버를 같은 localhost PFX로 띄운다.
 //   그래야 WebKit이 `__Host-`·Secure 쿠키를 HTTPS에서 저장한다(HTTP 무대에서 WebKit이 로그인하지 못한 한계, F-03-7 T4).
@@ -61,6 +64,10 @@ const DEMO_ENABLED = process.env.PEAKET_CONSOLE_STAGE_DEMO === '1';
 const EXTRACT_ENABLED = process.env.PEAKET_CONSOLE_STAGE_EXTRACT === '1';
 /** 추출을 켜지 않은 무대의 extract 칸(계획 F-03-8-stage §6.1) */
 const EXTRACT_OFF = Object.freeze({ enabled: false, ready: false, opsMissing: null, purchaseGrpc: false, clickhouse: null, s3: null, core: 'up' });
+/** 부정 예매 승인 무대를 켜나(F-04-15-stage, 기본 꺼짐). 꺼도 /stage/status의 fraud 칸은 FRAUD_OFF다 */
+const FRAUD_ENABLED = process.env.PEAKET_CONSOLE_STAGE_FRAUD === '1';
+/** 부정 예매 무대를 켜지 않은 무대의 fraud 칸(계획 §3.3) */
+const FRAUD_OFF = Object.freeze({ enabled: false, ready: false, purchaseGrpc: false, queueGrpc: false, accounts: [] });
 const ISSUER = 'https://identity.peaket.local';
 const ID_PORTS = { app: 0, management: 0, grpc: 0 };
 const bundlePorts = {};
@@ -92,6 +99,8 @@ let apply;
 let demo;
 /** 추출 덧붙임(stage-extract.mjs의 createExtractStage). 켜지 않으면 undefined */
 let extract;
+/** 부정 예매 승인 덧붙임(stage-fraud.mjs의 createFraudStage). 켜지 않으면 undefined */
+let fraud;
 /** core 역할 로그인 주소(멈췄다 다시 띄울 때 같은 로그인을 쓴다) */
 let coreLogins;
 /** 마지막으로 띄운 ops-svc에 준 PEAKET_ENV(/stage/status demo.opsEnv) */
@@ -372,7 +381,9 @@ function buildAccounts() {
     // F-03-7 T2 역할 막힘 확인용. viewer는 통보·자료 요청 목록을 부르지 않고 보안 사고 요약만 본다.
     { key: 'viewer', email: 'gate-f034-viewer@peaket.test', displayName: 'F-03-4 viewer', role: 'viewer' },
     // F-02-5-close 명령 5 두 번째 승인(감독 결정 D-4). 적용 확인 덧붙임을 켤 때만 더한다
-    ...(APPLY_CHECK_ENABLED ? [{ key: 'commander2', email: 'gate-f034-commander2@peaket.test', displayName: 'F-03-4 commander2', role: 'commander' }] : []),
+    ...(APPLY_CHECK_ENABLED || FRAUD_ENABLED ? [{ key: 'commander2', email: 'gate-f034-commander2@peaket.test', displayName: 'F-03-4 commander2', role: 'commander' }] : []),
+    // F-04-15-stage 요청자(cs_lead). 부정 예매 승인 무대를 켤 때만 더한다(감독 결정 S-7)
+    ...(FRAUD_ENABLED ? [{ key: 'investigator', email: 'gate-f034-investigator@peaket.test', displayName: 'F-04-15 investigator', role: 'cs_lead' }] : []),
   ];
   const out = {};
   for (const d of defs) {
@@ -478,6 +489,8 @@ function opsEnvOf(opts = {}) {
     ...(demo ? demo.opsEnv() : {}),
     // 추출 켜기: purchase gRPC·접속기록·제출 파일 저장소와 AWS 흉내 자격. 데모 다음에 얹어 데모의 흉내 값을 덮고, 다시 띄울 때도 같다
     ...(extract ? extract.opsEnv() : {}),
+    // 부정 예매 승인: queue·purchase 업무 gRPC 주소. 다시 띄울 때도 같다(감독 결정 S-4)
+    ...(fraud ? fraud.opsEnv() : {}),
   };
 }
 
@@ -504,6 +517,7 @@ function assertBuild() {
     ...(apply ? apply.requiredBuild() : []),
     ...(demo ? demo.requiredBuild() : []),
     ...(extract ? extract.requiredBuild() : []),
+    ...(fraud ? fraud.requiredBuild() : []),
   ];
   for (const f of need) if (!existsSync(f)) throw new Error(`빌드 산출물이 없다: ${f}(먼저 pnpm build, 그리고 PEAKET_OPS_API_ORIGIN=${PREVIEW_ORIGIN} pnpm --filter @peaket/console-host build)`);
   const assets = join(REPO, 'apps', 'console-host', 'dist', 'assets');
@@ -611,8 +625,9 @@ async function startBundleReceivers(urls, envDir) {
   const { startBundle } = await import(pathToFileURL(join(REPO, 'services', 'bundle', 'dist', 'bundle.js')).href);
   bundlePorts.bundleManagement = await freePort();
   bundlePorts['queue-svc'] = { app: await freePort(), management: await freePort(), grpc: await freePort() };
-  // 추출 켜기: 합본 purchase-svc에도 업무 gRPC 포트(AuthorityDataService)를 준다. payment·queue와 다른 빈 포트다
-  bundlePorts['purchase-svc'] = { app: await freePort(), management: await freePort(), ...(extract ? { grpc: await extract.purchaseGrpc() } : {}) };
+  // 추출 켜기: 합본 purchase-svc에도 업무 gRPC 포트(AuthorityDataService)를 준다. payment·queue와 다른 빈 포트다.
+  // 부정 예매 승인 무대도 같은 업무 gRPC 포트(BookingRestrictionService)를 연다(추출과 함께 쓰지 않는다)
+  bundlePorts['purchase-svc'] = { app: await freePort(), management: await freePort(), ...(extract ? { grpc: await extract.purchaseGrpc() } : fraud ? { grpc: await fraud.purchaseGrpc() } : {}) };
   bundlePorts['admission-ctrl'] = { app: await freePort(), management: await freePort() };
   bundlePorts['payment-svc'] = { app: await freePort(), management: await freePort(), grpc: await freePort() };
   bundlePorts.paymentGrpc = bundlePorts['payment-svc'].grpc;
@@ -643,6 +658,8 @@ async function startBundleReceivers(urls, envDir) {
     PEAKET_PURCHASE_CONTROL_GRPC_PORT: String(bundlePorts.purchaseControl),
     // 추출 켜기: 업무 gRPC(127.0.0.1만). v1-stage 값은 고치지 않고 무대가 받은 결과에 얹는다
     ...(extract ? extract.purchaseEnv() : {}),
+    // 부정 예매 승인: 같은 업무 gRPC 포트(Queue·Purchase BookingRestrictionService)
+    ...(fraud ? fraud.purchaseEnv() : {}),
   };
   files['queue-svc'] = { ...files['queue-svc'], PEAKET_CONTROL_GRPC_HOST: '127.0.0.1', PEAKET_QUEUE_CONTROL_GRPC_PORT: String(bundlePorts.queueControl) };
   files['admission-ctrl'] = { ...files['admission-ctrl'], PEAKET_CONTROL_GRPC_HOST: '127.0.0.1', PEAKET_ADMISSION_CONTROL_GRPC_PORT: String(bundlePorts.admissionControl) };
@@ -688,6 +705,7 @@ async function startBundleReceivers(urls, envDir) {
     log(`${service} 준비`);
   }
   await extract?.checkPurchaseGrpc();
+  await fraud?.checkGrpc();
 }
 
 async function startIdentity(urls) {
@@ -989,6 +1007,8 @@ function statusView() {
     },
     // 추출 켜기(F-03-8-stage §6.1). 꺼져도 늘 있다. ready는 두 컨테이너·표/사용자·버킷/키·purchase gRPC·ops /ready가 끝나고 opsMissing이 빈 목록일 때 참이다
     extract: extract ? extract.statusView({ opsUp: Boolean(opsState && ops && !ops.exited) }) : EXTRACT_OFF,
+    // 부정 예매 승인 무대(F-04-15-stage §3.3). 꺼져도 늘 있다. ready는 ops /ready와 queue·purchase 업무 gRPC 두 곳이 열렸을 때 참이다
+    fraud: fraud ? fraud.statusView({ opsUp: Boolean(opsState && ops && !ops.exited) }) : FRAUD_OFF,
     // 접속기록 점검 픽스처는 생성 API가 없어 시험 도구가 psql로 넣는다(잡은 Docker 자리의 이 무대 컨테이너만).
     postgres: postgres ? { containerId: postgres.id, port: postgres.port } : null,
     logs: logs.slice(-50),
@@ -1089,6 +1109,8 @@ async function startController(urls) {
       if (apply && (await apply.handle(req, res, url, { sendJson, readJson }))) return;
       // 추출 무대 끝점(/stage/extract/*, F-03-8-stage §6.1). 켜지 않은 무대는 404다
       if (extract && (await extract.handle(req, res, url, { sendJson, readJson }))) return;
+      // 부정 예매 승인 무대 끝점(/stage/fraud/seed, F-04-15-stage §3.3). 켜지 않은 무대는 404다
+      if (fraud && (await fraud.handle(req, res, url, { sendJson, readJson }))) return;
       // core 켜기 끝점(F-03-5-close §4.5). core를 켜지 않은 무대는 404다
       if (CORE_ENABLED && coreReady) {
         if (req.method === 'POST' && url.pathname === '/stage/core/seed') return sendJson(res, 200, seedCore());
@@ -1115,6 +1137,8 @@ async function startController(urls) {
 }
 
 async function main() {
+  /** 무대 DB 주소(부정 예매 시드 자식 프로세스에 넘긴다). 컨테이너를 띄운 뒤 채운다 */
+  let urls;
   if (DEMO_ENABLED) {
     // 플래그 조합은 Docker 자리·컨테이너보다 먼저 본다
     const { assertDemoFlags, createDemoStage } = await import('./stage-demo.mjs');
@@ -1142,6 +1166,23 @@ async function main() {
       core: { stop: stopCore, start: restartCore, isUp: () => Boolean(core && !core.exited && coreReady) },
     });
   }
+  if (FRAUD_ENABLED) {
+    // 플래그 조합은 Docker 자리·컨테이너보다 먼저 본다
+    const { assertFraudFlags, createFraudStage } = await import('./stage-fraud.mjs');
+    assertFraudFlags({ applyCheckEnabled: APPLY_CHECK_ENABLED, demoEnabled: DEMO_ENABLED, extractEnabled: EXTRACT_ENABLED });
+    fraud = createFraudStage({
+      repo: REPO,
+      log,
+      freePort,
+      waitFor,
+      docker,
+      accounts: () => accounts,
+      eventId: () => eventId,
+      addresses: () => ({ queue: `127.0.0.1:${bundlePorts['queue-svc'].grpc}`, purchase: `127.0.0.1:${bundlePorts['purchase-svc'].grpc}` }),
+      dbUrls: () => ({ ops: urls.ops, identity: urls.identity }),
+      identityDatabase: () => ({ containerId: postgres?.id }),
+    });
+  }
   assertDockerSlot();
   assertTls();
   if (APPLY_CHECK_ENABLED) {
@@ -1155,9 +1196,10 @@ async function main() {
 
   log(apply ? 'PostgreSQL·Valkey·Kafka 컨테이너를 띄운다(적용 확인 덧붙임)' : demo ? 'PostgreSQL·Valkey·Kafka·데모 Valkey 컨테이너를 띄운다(데모 켜기)' : 'PostgreSQL·Valkey 컨테이너를 띄운다');
   if (extract) log('추출 무대: ClickHouse·moto 컨테이너를 함께 띄운다(PEAKET_CONSOLE_STAGE_EXTRACT=1)');
+  if (fraud) log('부정 예매 승인 무대: 계정 investigator·commander2와 queue·purchase 업무 gRPC를 쓴다(PEAKET_CONSOLE_STAGE_FRAUD=1)');
   [postgres, valkey] = await Promise.all([startPostgres(), startValkey(), apply?.startKafka(), demo?.startContainers(), extract?.startContainers()]);
   createDatabases(['identity', 'ops', 'purchase', 'payment', ...(CORE_ENABLED ? ['core'] : [])]);
-  const urls = {
+  urls = {
     identity: postgres.urlOf('identity'),
     ops: postgres.urlOf('ops'),
     purchase: postgres.urlOf('purchase'),

@@ -11,10 +11,13 @@ import {
   approvalStartIssue,
   approvalStatusLabel,
   approveBlockReason,
+  EXCLUDED_ALL_REASON,
+  exclusionIssues,
   fraudActionLabel,
   fraudApproveButtonText,
   fraudApprovalBody,
   fraudApprovalProblem,
+  fraudResultGuidance,
   kstText,
   mapFraudApprovalHeader,
   mapFraudSummary,
@@ -83,16 +86,20 @@ export function FraudApprovalPage({ approvalId }: { approvalId: string }) {
   const header = detail ? mapFraudApprovalHeader(detail, summary) : null;
   const summaryViewedAt = header?.summaryViewedAt ?? null;
   // 요청자 본인은 서버 canApprove=false보다 먼저 '요청한 분은 승인할 수 없습니다'를 본다(d5 §7.7).
-  const block = approveBlockReason({
-    summary,
-    status: header?.status ?? '',
-    canApprove: header?.canApprove === true,
-    requesterId: header?.requesterId ?? '',
-    meId: me?.accountId ?? '',
-    role: me?.role ?? '',
-    designations: me?.designations ?? [],
-    summaryViewedAt,
-  });
+  // 범위를 모두 빼도 승인할 수 없으므로 같은 자리에 그 이유를 보이고 단추를 끈다(대상 칸은 다시 켤 수 있게 남긴다).
+  const block =
+    approveBlockReason({
+      summary,
+      status: header?.status ?? '',
+      canApprove: header?.canApprove === true,
+      requesterId: header?.requesterId ?? '',
+      meId: me?.accountId ?? '',
+      role: me?.role ?? '',
+      designations: me?.designations ?? [],
+      summaryViewedAt,
+    }) ?? (summary ? exclusionIssues(summary, excluded) : undefined);
+  // '모두 뺌'만 대상 칸을 잠그지 않는다. 다른 막힘(요청자 본인·권한·열람 전)은 대상 칸도 글자로만 보인다.
+  const targetsFixed = block !== undefined && block !== EXCLUDED_ALL_REASON;
 
   const notice = (text: string) => {
     setMessage(text);
@@ -132,8 +139,10 @@ export function FraudApprovalPage({ approvalId }: { approvalId: string }) {
     setSummaryReload(false);
     try {
       const [{ createOpsApprovalRequestApproval }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
+      // 공용 클라이언트가 모든 승인 변경에 If-Match를 요구한다(ConnectedPage와 같은 자리). 부정 예매 승인 경로는 그 판을 읽지 않으므로
+      // 화면은 1차 요청의 기본 판을 싣는다(카드의 다른 승인 업무처럼 ETag 응답을 따로 받지 않는다).
       await createOpsApprovalRequestApproval(approvalId, fraudApprovalBody(summary, { reason, excludedLabels: excluded }) as never, {
-        headers: { 'x-reauth-token': reauthToken, 'idempotency-key': crypto.randomUUID() },
+        headers: { 'x-reauth-token': reauthToken, 'idempotency-key': crypto.randomUUID(), 'If-Match': '"1"' },
       } as never);
       await load();
     } catch (e) {
@@ -157,7 +166,9 @@ export function FraudApprovalPage({ approvalId }: { approvalId: string }) {
     setSummaryReload(false);
     try {
       const [{ createOpsApprovalRequestRejection }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
-      await createOpsApprovalRequestRejection(approvalId, { reason: reason.trim() } as never, { headers: { 'idempotency-key': crypto.randomUUID() } } as never);
+      await createOpsApprovalRequestRejection(approvalId, { reason: reason.trim() } as never, {
+        headers: { 'idempotency-key': crypto.randomUUID(), 'If-Match': '"1"' },
+      } as never);
       await load();
     } catch (e) {
       const problem = fraudApprovalProblem(e);
@@ -206,8 +217,8 @@ export function FraudApprovalPage({ approvalId }: { approvalId: string }) {
       {approvalId && header ? (
         <section className="widget">
           <div className="widget-body col" style={{ gap: 16 }}>
-            <section className="col" style={{ gap: 8 }} aria-labelledby="fa-req">
-              <h2 className="t-sm fw-b" id="fa-req">요청 내용</h2>
+            <section className="col" id="fa-req" style={{ gap: 8 }} aria-labelledby="fa-req-h">
+              <h2 className="t-sm fw-b" id="fa-req-h">요청 내용</h2>
               <dl className="kv">
                 <dt>종류</dt>
                 <dd><span className="badge">부정 예매 조치</span> <span className="badge badge-outline">{approvalStatusLabel(header.status)}</span></dd>
@@ -229,8 +240,8 @@ export function FraudApprovalPage({ approvalId }: { approvalId: string }) {
               </p>
             </section>
 
-            <section className="col" style={{ gap: 8 }} aria-labelledby="fa-sum" aria-busy={summary ? undefined : 'true'}>
-              <h2 className="t-sm fw-b" id="fa-sum">사건 요약 · 읽기 전용</h2>
+            <section className="col" id="fa-sum" style={{ gap: 8 }} aria-labelledby="fa-sum-h" aria-busy={summary ? undefined : 'true'}>
+              <h2 className="t-sm fw-b" id="fa-sum-h">사건 요약 · 읽기 전용</h2>
               {summary ? (
                 <div className="card-flat pad col" style={{ gap: 10 }}>
                   <dl className="kv">
@@ -284,8 +295,8 @@ export function FraudApprovalPage({ approvalId }: { approvalId: string }) {
             </section>
 
             {summary ? (
-              <section className="col" style={{ gap: 8 }} aria-labelledby="fa-tg">
-                <h2 className="t-sm fw-b" id="fa-tg">대상 {summary.accountCount}계정 · 표 {summary.ticketCount}장</h2>
+              <section className="col" id="fa-tg" style={{ gap: 8 }} aria-labelledby="fa-tg-h">
+                <h2 className="t-sm fw-b" id="fa-tg-h">대상 {summary.accountCount}계정 · 표 {summary.ticketCount}장</h2>
                 <ul className="col" style={{ gap: 6 }} aria-label="대상 계정">
                   {summaryTargets(summary).map((t) => {
                     const out = excluded.includes(t.label);
@@ -298,7 +309,7 @@ export function FraudApprovalPage({ approvalId }: { approvalId: string }) {
                     );
                     return (
                       <li key={t.accountId} style={out ? { opacity: 0.55 } : undefined}>
-                        {block === undefined ? (
+                        {!targetsFixed ? (
                           <label className="check-row t-sm">
                             <input
                               className="cb"
@@ -320,8 +331,8 @@ export function FraudApprovalPage({ approvalId }: { approvalId: string }) {
               </section>
             ) : null}
 
-            <section className="col" style={{ gap: 8 }} aria-labelledby="fa-act">
-              <h2 className="t-sm fw-b" id="fa-act">판단</h2>
+            <section className="col" id="fa-act" style={{ gap: 8 }} aria-labelledby="fa-act-h">
+              <h2 className="t-sm fw-b" id="fa-act-h">판단</h2>
               <label className="field">
                 <span className="label">내 판단 이유 <span className="opt">(필수, 1~1,000자)</span></span>
                 <textarea className="textarea" value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby="fa-reason-h" />
@@ -342,7 +353,7 @@ export function FraudApprovalPage({ approvalId }: { approvalId: string }) {
                 </button>
               </div>
               {block ? <p className="t-sm tx-danger" id="fa-why">{block}</p> : null}
-              <p className="t-xs muted">승인하면 운영자 취소로 환급하고(공제 없음) 좌석은 정가 재판매로 돌립니다. 실행된 취소는 되돌릴 수 없습니다</p>
+              <p className="t-xs muted">{fraudResultGuidance(header.fraudAction)}</p>
             </section>
           </div>
         </section>
