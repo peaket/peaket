@@ -225,3 +225,21 @@ test('[ASVS v5.0.0-8.2.2] F-06-3 S3 정산 조정 카드는 ApprovalCard가 그 
     assert.doesNotMatch(card, new RegExp(`\\b${key}\\b`), key);
   }
 });
+
+test('F04C ⑥ 부정 예매 목록은 승인 대기·실행 실패를 함께 읽고 실패 줄에 안내와 상세 링크를 단다', () => {
+  // IR-05: 목록 질의는 모델의 두 상태를 그대로 쓰고, 실행 실패 줄은 안내 글과 /cs/approvals/{approvalId} 링크를 단다.
+  const fraudPage = read('./FraudApprovalPage.tsx');
+  assert.match(fraudPage, /FRAUD_APPROVAL_LIST_STATUSES/);
+  assert.match(fraudPage, /listOpsApprovalRequests\(\{[^}]*status:\s*(?:\.\.\.)?FRAUD_APPROVAL_LIST_STATUSES/s);
+  // 승인 대기만 하드코딩하던 질의가 다시 생기지 않는다(FAILED 줄이 목록에서 사라진다)
+  assert.doesNotMatch(fraudPage, /status:\s*\[\s*['"]PENDING_APPROVAL['"]\s*\]/);
+  assert.match(fraudPage, /fraudApprovalListNote\(/);
+  const listStart = fraudPage.indexOf('{items.map(');
+  assert.ok(listStart >= 0, '목록 map이 없다');
+  const listEnd = fraudPage.indexOf('</ul>', listStart);
+  assert.ok(listEnd > listStart, '목록 ul 끝이 없다');
+  const list = fraudPage.slice(listStart, listEnd);
+  assert.match(list, /fraudApprovalListNote\(/);
+  assert.match(list, /approvalStatusLabel\(/);
+  assert.match(list, /\/cs\/approvals\/\$\{/);
+});

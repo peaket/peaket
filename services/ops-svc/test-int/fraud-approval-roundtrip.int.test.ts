@@ -822,4 +822,18 @@ describe('F-04-15-stage 실제 ops·identity·PostgreSQL 왕복', () => {
     expect(labels.calls - labelsBefore).toBe(0);
     expect(notifier.calls - noticesBefore).toBe(0);
   }, 120_000);
+
+  test('F04C ③ 시드 승인을 Drizzle 저장소로 다시 읽으면 ACTION_REQUESTED.detail.eventId가 회차 ID다', async () => {
+    // IR-02: 시드와 제품 요청 기록의 detail.eventId를 실제 저장소 왕복으로 고정한다.
+    const s = await first('f04c-3', ['cancel']);
+    const record = await new DrizzleFraudApprovalStore(opsDb).get(s.approvalId);
+    expect(record).not.toBeNull();
+    expect(record!.eventId).toBe(EVENT);
+    expect(record!.eventId).toBe(s.approval.eventId);
+    const rows = await admin.query<{ event_id: string | null }>(
+      "select detail->>'eventId' as event_id from fraud_case_event where case_id = $1 and kind = 'ACTION_REQUESTED' order by seq desc limit 1",
+      [s.caseId],
+    );
+    expect(rows.rows[0]!.event_id).toBe(EVENT);
+  });
 });

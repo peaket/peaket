@@ -117,6 +117,23 @@
 - **미실행과 건너뛰기는 다르다**: Docker·Chromium·무대를 못 띄워 못 돌리면 `skip` 표시를 넣지 않고 "미실행(까닭)"으로 적는다. `F04C ③`은 Docker가 없으면 실패하는 것이 정상이다(건너뛰지 않는다).
 - **IR-06·IR-04·IR-03**: 새 시험 실패 확인이 없다. IR-06은 `node --check tools/web-checks/console-commands/stage.mjs`·`stage-fraud.mjs`(둘 다 0)와 `console-commands` 5/5, IR-04는 `python -X utf8 tools/doc-check/check_all.py` 오류 0, IR-03은 `budgets` 관제 첫 JS 1/1 통과로 확인한다.
 
+### 실행 결과(2026-12-09, 시험 담당 `ses_da4eeeb98ffers8iYXPsYXmxVY`, 바탕 `40a6bdbfc` + 시험 커밋 전 트리)
+
+| ID | 결과 |
+| --- | --- |
+| `F04C ①` | `node --test tools/local/fraud-approval-seed.test.mjs` — 8개 중 7 통과·1 실패. 새 시험만 실패했고 `requested.detail.eventId`가 `undefined`였다(기대 `<UUID>`) |
+| `F04C ②` | `corepack pnpm --filter @peaket/ops-svc exec vitest run test/fraud-action-http.test.ts` — 63개 중 62 통과·1 실패. 새 시험만 실패했고 `ACTION_REQUESTED.detail.eventId`가 `undefined`였다 |
+| `F04C ③` | `corepack pnpm exec turbo run build --filter=@peaket/ops-svc^...` 뒤 `corepack pnpm --filter @peaket/ops-svc test:integration test-int/fraud-approval-roundtrip.int.test.ts`(Docker 잠금 `lane-obs-F-04-15-cleanup`, 23:02~23:05) — 13개 중 12 통과·1 실패. `DrizzleFraudApprovalStore.get`이 `eventId`를 `''`로 읽었다. 시험 컨테이너는 남지 않았고 잠금은 놓았다 |
+| `F04C ④` | 같은 Vitest — 62 통과 가운데 새 시험은 통과(회귀 고정). `PENDING_APPROVAL`만으로는 그 FAILED 업무가 없고 `PENDING_APPROVAL,FAILED`에는 있다·`fraudCaseSummary`는 null·상세 `canApprove`는 참·승인 자격 없는 `cs_lead`의 같은 질의에는 없다를 모두 확인했다 |
+| `F04C ⑤` | `corepack pnpm --filter @peaket/console-host exec node --test src/pages/cs-approvals/model/fraud-summary.test.mjs` — 11개 중 10 통과·1 실패. 새 export(`FRAUD_APPROVAL_LIST_STATUSES`·`fraudApprovalListNote`)가 없어 실패했다 |
+| `F04C ⑥` | 같은 명령으로 `ui/wiring.test.mjs` — 17개 중 16 통과·1 실패. 화면이 아직 `status: ['PENDING_APPROVAL']`만 질의하고 두 상태 상수·안내 글·상세 링크가 없었다 |
+| `F04C ⑦` | `tools/web-checks`에서 `PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=lane-obs-F-04-15-cleanup pnpm run console-fraud`(실제 무대·Chromium, Docker 잠금, 23:08~23:17) — 7개 중 5 통과·2 실패. 새 ⑲가 승인 상세 위 부정 예매 목록에서 실행 실패 줄(`li`)을 찾지 못해 실패했다(구현 전 기대). 기존 ⑯은 첫 실행에서 `viewAt`이 빈 값이어서 한 번 실패했고, 같은 무대에서 단독 재실행(`-g "409"`) 1/1 통과(1.3분) — 무대 Redis 100ms 마감 경합이 원인인 환경 흔들림이다. ⑲만 다시 `-g "F04C"`로 돌려 같은 313행에서 다시 실패함을 확인했다. 무대 컨테이너(`gate-f034-pg-*`·`gate-f034-redis-*`)는 지우고 잠금을 놓았다 |
+
+- **⑦이 보는 목록 위치**: ⑲가 실행 실패 줄을 찾는 곳은 승인 상세 위의 부정 예매 목록(`FraudApprovalPage.tsx`의 `items`)이다. `/cs/approvals` 일반 목록은 FRAUD_ACTION 행을 이미 보여 주고 링크도 있지만 안내 글은 붙지 않는다(계획 §3이 고치는 파일도 `FraudApprovalPage.tsx` 하나다). ⑲는 `/cs/approvals`에서 그 행의 링크를 눌러 상세로 돌아오는 길도 함께 본다.
+- **IR-06 확인 명령(새 시험 없음)**: `node --check tools/web-checks/console-commands/stage.mjs`·`stage-fraud.mjs` — 지금 둘 다 0. 구현 뒤 `tools/web-checks`에서 `pnpm run console-commands` 5/5.
+- **IR-04 확인 명령(새 시험 없음)**: `python -X utf8 tools/doc-check/check_all.py` — 이 트리에서 오류 0, 경고 26(기존 것만).
+- **IR-03 확인 명령(새 시험 없음)**: `tools/web-checks`에서 `node seed-css/build.mjs` → `pnpm exec playwright test -c playwright.budgets.config.mjs --project=js -g "관제 콘솔"` 1/1, `tools/web-checks/budgets/js-baseline.json` 불변.
+
 ## 6. 게이트
 
 | 게이트 | 명령 | 통과 기준 |
@@ -164,6 +181,7 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_da5058ec0ffezh0CIbpc9eVg9e | deepseek-v4.1-flash | 2026-12-09T22:33+09:00 | 2026-12-09T23:10+09:00 |
+| test | ses_da4eeeb98ffers8iYXPsYXmxVY | deepseek-v4.1-flash | 2026-12-09T22:50+09:00 | 2026-12-09T23:27+09:00 |
 
 ## 감독에게
 
@@ -174,3 +192,4 @@
 5. **IR-06 시험 없음**: 쓰이지 않는 export를 지우는 구조 변경이라 새 시험을 만들지 않는다. `node --check`와 `console-commands` 회귀가 증거다. 구현 커밋 본문에 그 까닭을 한 줄로 남긴다.
 6. **`F04C ④`는 빨간 시험이 아니다**: 서버가 이미 `status=FAILED`를 지원하므로 구현 전에도 통과한다. 화면이 기대는 계약을 고정하는 회귀이고, `## 실패 확인`에 "통과(회귀 고정)"로 적는다. 이 시험을 억지로 실패시키려고 서버 기본값을 바꾸지 않는다.
 7. **열차 경계**: F-07-15 결제 파일과 K5 `tools/local/e2e`는 건드리지 않았다. 이 계획 커밋은 계획 파일 하나만 바꾼다. 합치기·푸시는 하지 않았다.
+8. **IR-05 목록 위치(시험 담당 확인)**: 계획 §4 ⑦은 `/cs/approvals`를 적었지만, 실행 실패 줄이 사라지는 목록은 승인 상세 위의 `FraudApprovalPage.tsx` 목록이다. `/cs/approvals` 일반 목록은 FRAUD_ACTION 행과 `/cs/approvals/{id}` 링크를 이미 보여 준다(그래서 ⑬의 `openDetail`도 돈다). ⑲는 `FraudApprovalPage` 목록에서 FAILED 줄·상태 라벨·안내 글·상세 링크를 보고, `/cs/approvals`에서 그 링크를 눌러 상세로 돌아오는 길을 함께 본다. 구현은 계획 §3의 `FraudApprovalPage.tsx` 한 파일만 고치면 된다(일반 목록에 안내를 더하려면 §3 파일 표에 `ConnectedPage.tsx`를 더해야 한다).

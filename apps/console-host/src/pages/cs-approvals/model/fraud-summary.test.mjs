@@ -242,3 +242,15 @@ test('LCH-310-S S-5 결과 안내 글은 조치별로 다르고 모두 뺌 이�
   );
   assert.notEqual(m.fraudResultGuidance('RESTRICT'), m.fraudResultGuidance('CANCEL_TICKETS'));
 });
+
+test('F04C ⑤ 승인 목록은 승인 대기와 실행 실패를 함께 읽고 실패 줄에 다시 실행 안내를 붙인다', async () => {
+  // IR-05: 화면 목록 질의는 두 상태를 쓰고, 실행 실패 줄은 상세로 돌아가 같은 승인을 다시 실행한다고 알린다.
+  const m = await import('./fraud-summary.ts');
+  assert.deepEqual(m.FRAUD_APPROVAL_LIST_STATUSES, ['PENDING_APPROVAL', 'FAILED']);
+  assert.equal(m.fraudApprovalListNote('FAILED'), '실행 실패 · 상세에서 원인을 고친 뒤 같은 승인으로 다시 실행합니다');
+  assert.equal(m.fraudApprovalListNote('PENDING_APPROVAL'), undefined);
+  assert.equal(m.fraudApprovalListNote('DONE'), undefined);
+  assert.equal(m.fraudApprovalListNote(''), undefined);
+  assert.equal(approvalStatusLabel('FAILED'), '실행 실패');
+  assert.equal(approvalStatusLabel('PENDING_APPROVAL'), '승인 대기');
+});

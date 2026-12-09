@@ -178,6 +178,23 @@ test('LCH-310-S ⓕ 두 번 적용하면 두 번째는 모두 건너뛴다', asy
   assert.equal(s.counts().requests, calls, '건너뛴 승인은 다시 쓰지 않는다');
 });
 
+test('F04C ① 시드의 ACTION_REQUESTED.detail은 사건·승인과 같은 회차 ID를 싣는다', () => {
+  // IR-02: 읽는 쪽(DrizzleFraudApprovalStore.get)이 사건 기록 detail에서 회차 ID를 찾는다. 시드가 비워 두면 ''가 된다.
+  for (const eventId of [undefined, '0194c310-0000-7000-8000-0000000000aa']) {
+    const s = eventId === undefined ? synthetic() : synthetic({ eventId });
+    assert.equal(s.cases.length, 3);
+    for (const c of s.cases) {
+      const requested = c.events.find((e) => e.kind === 'ACTION_REQUESTED');
+      const approval = s.approvals.find((a) => a.caseId === c.caseId);
+      assert.ok(requested, 'ACTION_REQUESTED가 없다');
+      assert.ok(approval, '사건의 승인 업무가 없다');
+      assert.equal(requested.detail.eventId, c.eventId);
+      assert.equal(requested.detail.eventId, approval.eventId);
+      assert.equal(c.eventId, eventId ?? s.snapshot.eventId);
+    }
+  }
+});
+
 test('LCH-310-S ⓖ identity 행은 대상 팬 계정마다 같게 만들어진다', () => {
   const accounts = ['0194c310-0000-7000-8000-000000000011', '0194c310-0000-7000-8000-000000000012'];
   const a = seed.identitySeedRowsFor(accounts, TAG);

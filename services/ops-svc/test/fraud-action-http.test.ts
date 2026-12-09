@@ -1685,3 +1685,63 @@ describe('F-04-13 구현 리뷰 반영', () => {
   });
 });
 
+describe('F-04-15-cleanup IR-02·IR-05', () => {
+  beforeEach(() => {
+    clock.advance(NOW - clock.now());
+    restrictionClient.failNextQueue = false;
+    restrictionClient.failNextPurchase = false;
+    restrictionClient.failNextIdentity = false;
+  });
+
+  test('F04C ② 조치 요청 사건 기록의 ACTION_REQUESTED.detail.eventId는 사건 회차 ID다', async () => {
+    // IR-02: 표 취소 승인은 승인 업무를 읽어 eventId로 취소한다. 제품 요청 기록이 비면 재시작 뒤 ''로 실행된다.
+    const who = investigator();
+    const c = await seedCase({ status: 'APPEAL_PENDING', appealDueAtMs: NOW - HOUR, members: [memberOf(A(500), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR })] });
+    const created = await actionRequest(c.caseId, who, { fraudAction: 'RESTRICT', accountIds: [A(500)], reason: '제한', restrictionEndsAt: iso(NOW + 30 * DAY) });
+    expect(created.statusCode, created.payload).toBe(201);
+    const events = json(await getCase(c.caseId, who)).events as Record<string, any>[];
+    const requested = events.find((e) => e.kind === 'ACTION_REQUESTED');
+    expect(requested, 'ACTION_REQUESTED가 없다').toBeTruthy();
+    expect(requested!.detail.eventId).toBe(c.eventId);
+    expect(requested!.detail.eventId).toBe(EVENT);
+  });
+
+  test('F04C ④ 승인 목록은 PENDING_APPROVAL,FAILED를 함께 받고 FAILED 줄은 요약 없이 승인할 수 있다', async () => {
+    // IR-05: 화면 목록 질의가 넓힌 두 상태를 서버가 이미 받는다. 이 시험은 화면이 기대는 계약을 고정한다(구현 전에도 통과).
+    const who = investigator();
+    const approver = commander();
+    const outsider = identity.ops('cs_lead');
+    admin.seed({ adminAccountId: outsider['x-user-id']!, role: 'cs_lead' });
+    const c = await seedCase({ status: 'APPEAL_PENDING', appealDueAtMs: NOW - HOUR, members: [memberOf(A(501), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR })] });
+    const created = await actionRequest(c.caseId, who, { fraudAction: 'RESTRICT', accountIds: [A(501)], reason: '제한', restrictionEndsAt: iso(NOW + 30 * DAY) });
+    expect(created.statusCode, created.payload).toBe(201);
+    const approvalId = String(json(created).approvalId);
+    await getApproval(approvalId, approver);
+    restrictionClient.failNextQueue = true;
+    const failed = await approve(approvalId, approver, { reason: '근거' });
+    expect(json(failed).status).toBe('FAILED');
+
+    const pendingOnly = await listApprovals(approver, '?status=PENDING_APPROVAL');
+    expect(pendingOnly.statusCode, pendingOnly.payload).toBe(200);
+    const pendingItems: Record<string, any>[] = json(pendingOnly).items;
+    expect(pendingItems.some((x) => x.approvalId === approvalId)).toBe(false);
+
+    const both = await listApprovals(approver, '?status=PENDING_APPROVAL,FAILED');
+    expect(both.statusCode, both.payload).toBe(200);
+    const bothItems: Record<string, any>[] = json(both).items;
+    const item = bothItems.find((x) => x.approvalId === approvalId);
+    expect(item, both.payload).toBeTruthy();
+    expect(item!.status).toBe('FAILED');
+    expect(item!.fraudCaseSummary).toBeNull();
+
+    const detail = await getApproval(approvalId, approver);
+    expect(detail.statusCode, detail.payload).toBe(200);
+    expect(json(detail).canApprove).toBe(true);
+
+    const denied = await listApprovals(outsider, '?status=PENDING_APPROVAL,FAILED');
+    expect(denied.statusCode, denied.payload).toBe(200);
+    const deniedItems: Record<string, any>[] = json(denied).items;
+    expect(deniedItems.some((x) => x.approvalId === approvalId)).toBe(false);
+  });
+});
+
