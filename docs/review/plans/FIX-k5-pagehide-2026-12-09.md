@@ -187,7 +187,29 @@ bash D:/ticketpass-locks/lock.sh drop docker fix-k5-pagehide
 | K5 정적 동반 | `node --check tools/local/e2e/telemetry-browser.e2e.mjs`, `pnpm exec eslint tools/local/e2e/telemetry-browser.e2e.mjs`, `node --test tools/local/observability.test.mjs` | **통과**(2026-12-09 계획 단계): `node --check` 0, eslint 0, observability 13/13 | 시험 파일만 바꾸므로 이 셋은 기준값이다. S4는 `ci-kind.yml`에 K5가 없는 것을 본다 |
 
 - **이 계획 역할이 돌린 것**: 문서 점검(`python -X utf8 tools/doc-check/check_all.py`) 오류 0·경고 26, `node --check`·eslint 0, `node --test tools/local/observability.test.mjs` 13/13, 계획 커밋 뒤 `roles-check`(test·review가 아직 없다는 정상 출력 확인). K5·kind·웹 빌드·Playwright는 전제가 무거워 돌리지 않았고, 시험 담당이 고치기 전/뒤에 돌린다.
-- **고친 뒤 이 절에 더할 것**: K5 `1개 중 1 통과·0 실패`, edge 수신 1건, gw-fan 204, Prometheus 전/후와 차이, 검색어 없음, 정적 동반 결과. 검색어는 적지 않는다.
+- **시험 담당 재현(2026-12-09, 고치기 전 HEAD 파일)**: 같은 폴더에 둔 고치기 전 파일 사본으로 `node --test --test-timeout=900000 …`을 돌려 **실패**(`1개 중 0 통과·1 실패`, 테스트 시간 145,620ms)를 확인했다. 실패 지점은 예상대로 `Error: 기다림 한도: 검색 품질 /_t/rum 전달`(`until` 120초)이고 `forwarded`는 비어 있었다. 무대는 아래 `## 시험 결과`와 같은 kind 무대다. 원인은 계획 §2와 같다: Playwright `page.route('**/_t/rum')`가 실제 pagehide keepalive fetch를 보지 못한다. 검색어는 적지 않는다.
+- **고친 뒤**: K5 `1개 중 1 통과·0 실패`, edge 수신 1건(186바이트), gw-fan 204·빈 본문, Prometheus 0 → 1(차이 +1 == counters 합 1), 검색어·`?q=` 없음. 자세한 값은 아래 `## 시험 결과`에 적는다. 검색어는 적지 않는다.
+
+## 시험 결과
+
+시험 담당(2026-12-09, 세션 `ses_da4f65fe8ffeN9uei2R9oLilBu`, 모델 deepseek-v4.1-flash)이 아래 무대에서 돌린 결과다.
+
+- **무대**: Windows, Node v24.18.0, pnpm 12.16.0, Docker 29.8.1. kind 클러스터 `fix-k5-pagehide`(게이트웨이 포트 18741~18745), `gateways → observability → telemetry-ingest`, 웹 운영 빌드(`apps/web/.next/BUILD_ID`), `tools/web-checks`의 Playwright Chromium. Docker 잠금 `fix-k5-pagehide-2026-12-09`.
+- **명령**: `node --test --test-timeout=900000 tools/local/e2e/telemetry-browser.e2e.mjs`
+- **결과**: `1개 중 1 통과·0 실패`, 테스트 시간 12,451ms, 프로세스 13,028ms. (고치기 전 같은 무대: `0 통과·1 실패`, 145,620ms — 위 `## 실패 확인`)
+
+| 단계 | 확인한 값 |
+| --- | --- |
+| `K5-FIX ①` | `page.goto('/search?q=…')` 응답 200, 결과 제목 `검색 결과 1개` 보임, edge 오류 0 |
+| `K5-FIX ②` | 실제 pagehide가 보낸 `POST /_t/rum` 1건을 edge가 수신. `url="/_t/rum"`(쿼리 없음), 본문 186바이트 > 0, `content-length`가 있으면 받은 바이트와 같다는 단언 통과 |
+| `K5-FIX ③` | 본문이 `RumSample` 판 2: `schemaVersion=2`, `app="web"`, `route="/search"`, `counters`에 `search_results_shown_total`(`zero:"false"`) 합 1 ≥ 1 |
+| `K5-FIX ④` | `forwardRum`이 CloudFront 머리로 실제 gw-fan에 전달, 응답 204·빈 본문, `content-type` `application/json` |
+| `K5-FIX ⑤` | Prometheus `sum(search_results_shown_total{app="web",route="/search"})` 0 → 1, 차이 +1 == counters 합 1 |
+| `K5-FIX ⑥` | 본문 바이트에 검색어·`?q=` 없음, edge가 받은 URL 정확히 `/_t/rum` |
+
+- 검색 품질 묶음은 1번만 갔다(`searchFlushes.length === 1`). `page.route('**/_t/rum')`는 없고 실제 `page.goto('/')` 이동만 썼으며, `pagehide`를 인위로 디스패치하지 않았다. `waitForTimeout`·`networkidle`·`skip`·`only`·`retry`·`as any`·`as unknown as`도 쓰지 않았다.
+- **정적 동반**: `node --check` 0, `pnpm exec eslint tools/local/e2e/telemetry-browser.e2e.mjs` 0, `node --test tools/local/observability.test.mjs` 13/13(S4는 CI kind에 K5가 없는 것을 계속 단언), `python -X utf8 tools/doc-check/check_all.py` 오류 0·경고 26, `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`는 이 묶음을 시험만(`Batch-Kind: test-only`)으로 읽어 `impl`을 요구하지 않았다(남은 역할 review).
+- **정리**: 브라우저·edge 대역(남은 연결 포함)·웹 운영 서버(taskkill `/t /f`)·고정 API 서버를 모두 닫았다. kind 클러스터는 `down`으로 내렸고 Docker 잠금은 놓았다.
 
 ## 리뷰
 
@@ -208,6 +230,7 @@ bash D:/ticketpass-locks/lock.sh drop docker fix-k5-pagehide
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_da5058ec1ffe6qzb1X216glU6Q | deepseek-v4.1-flash | 2026-12-09T22:20+09:00 | 2026-12-09T22:40+09:00 |
+| test | ses_da4f65fe8ffeN9uei2R9oLilBu | deepseek-v4.1-flash | 2026-12-09T22:40+09:00 | 2026-12-09T23:03+09:00 |
 
 - 시험만 묶음이라 구현 담당은 없다. `test`·`review` 담당은 시작할 때 자기 줄을 더한다. 기록(`record`)은 표에 넣지 않는다(규칙).
 
