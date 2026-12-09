@@ -275,6 +275,38 @@ export function identitySeedRowsFor(accounts: readonly string[], tag: string): {
 - **미실행(건너뛰기 아님)**: 통합 시험은 시드 모듈(`tools/local/fraud-approval-seed.mjs`)이 아직 없고(구현 전), `0063_ops_alert_record.sql`(F-01-11-s5)이 PostgreSQL 18에서 실패해 돌리지 못했다. 화면 시험은 `status.fraud`가 없어(덧붙임은 구현 몫) 돌리지 못했다. 그래서 `## 실패 확인`의 값별 400/422 기록은 이번에 다시 재지 못했다. 코드 경로로는 `''`만 받는 층 `min(1)`에 막혀 400, `'   '`는 길이 3이라 도메인 trim에서 422, 1,001자는 `max(1_000)`에서 400이고, RV-02 구현이 `min(1)`을 도메인으로 넘기면 `''`도 422가 된다. 두 시험 모두 `skip`·`only`·`retry`·고정 대기 없이 두었고, 구현 뒤 계획 §7 3·4에서 다시 돈다.
 - 이 커밋은 시험 파일 둘과 이 리뷰 절·담당 표만 바꾼다. 제품·배포·BUILD_ORDER·PROGRESS는 건드리지 않는다.
 
+#### 다시 보기
+
+리뷰 담당 `ses_da7b9566affefyXZ1DpQlppin4`(같은 세션, 2회차). 받은 것: 시험 고침 `74ac030ef`의 `git diff 9dc40190d..74ac030ef`(통합·화면 시험과 이 리뷰 절·담당 표), 계획 고침 `4a8d7f2e4`(S-2·§2·§4.2·§5·§7), 바뀐 시험 파일의 `C-T73 ③`·`C-T68 ④`·`consoleIssues`, 시험 담당의 `#### 리뷰 반영(test, ...)`. 1회차 내용은 그대로 두고 지적 다섯만 다시 봤다.
+
+- **돌린 명령과 결과**(2026-12-09 10:20~10:35, Windows·Node v24.18.0):
+  - `node --test --test-reporter=tap tools/local/fraud-approval-seed.test.mjs` → 7개 중 0 통과·7 실패·0 건너뜀(모듈 없음).
+  - `corepack pnpm --filter @peaket/console-host exec node --test --test-reporter=tap src/pages/cs-approvals/model/fraud-summary.test.mjs` → 10개 중 8 통과·2 실패·0 건너뜀(`S-3`·`S-5`, 구현 전).
+  - `node --check` 둘 다 0. `corepack pnpm --filter @peaket/ops-svc typecheck` → `fraud-approval-roundtrip.int.test.ts(70,86)`의 `TS2307` 하나(시드 모듈 없음).
+  - `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` → 이 커밋 전에는 `[차례]`(`74ac030ef` 뒤 `Review-Of: test` 리뷰 없음)와 기대한 구현 둘, 이 커밋 뒤에는 구현 둘만.
+  - 통합·화면은 돌리지 못했다: `tools/local/fraud-approval-seed.mjs` 없음(구현 전), `0063_ops_alert_record.sql`의 `AFTER INSERT OR UPDATE ... WHEN (TG_OP = 'INSERT' OR OLD...)`가 PostgreSQL 18에서 실패(F-01-11-s5 별도 고침 중), `stage-fraud.mjs`/`status.fraud` 없음(덧붙임은 구현 몫). 두 시험에 `skip`·`only`·`retry`·고정 대기가 없다(건너뛰기 아님).
+
+| 번호 | 상태 | 확인 |
+| --- | --- | --- |
+| RV-01 | 닫힘 | `C-T73 ③`이 `''`·`'   '`는 422 `approval-reason-required`·`PENDING_APPROVAL`·사건 판 2·기록 2, 한글 1,001자는 `[400, String(type).split('/').pop()]` = `[400, 'invalid-body']`·`PENDING_APPROVAL`·판 2·기록 2, 1,000자·1자는 GET 뒤 200 `DONE`이다. 400 type은 전체 URI에서 마지막 이름을 보고 `about:blank`이면 실패한다(약화 없음). |
+| RV-02 | 닫힘 | §5에 `services/ops-svc/src/modules/approvals/inbound/approvals.controller.ts`가 들어갔고, `min(1)`을 빼 도메인 `approvalDecisionCheck`로 넘겨 빈 칸·공백 422, 1,001자는 받는 층 `max(1_000)`에서 400 `invalid-body`를 지킨다. `#### 리뷰 반영(test)`도 `min(1)`/`max(1_000)` 분리를 적었다. |
+| RV-03 | 닫힘 | S-2가 (나) `IdentityAppModule.register`+`createService` 같은 프로세스 조립으로 확정됐고, §2·§4.2·§5·§7 1이 그에 맞다. `ci-node.yml` 빌드 줄과 `dist/main.js`·`seed-demo`가 빠졌고, 시험의 `../../identity-svc/src/app.module` 가져오기와 맞는다. |
+| RV-04 | 닫힘 | `consoleIssues(page, expected = [])`가 `expected`가 없으면 4xx 콘솔 오류 하나도 실패로 두고, ⑯만 `APPROVAL_POST_409`(`/v1/ops/approval-requests/<id>/approvals$`, 409)를 넘긴다. 403을 허용하는 시험은 없다. 기존 `compliance-actions.spec.mjs:74`·`:87`의 `expectNoConsoleErrors` 꼴과 같다. |
+| RV-05 | 닫힘 | `PENDING_APPROVAL`·사건 기록 2개 단언이 빠지고, 409 `cancel-deadline-passed` 뒤 `not DONE`·`ACTION_APPROVED 0`·`ACTION_FAILED 0`만 본다. 만료 작업을 돌리지 않는 시험이라 정본 C-T68 ③(만료)과 어긋나지 않고, 실행 0은 사건 기록으로 본다. |
+
+**확인했으나 문제 없음**
+
+- **시험 25개+2개의 이름·ID·층**: 그대로다. 바뀐 곳은 `C-T73 ③`·`C-T68 ④`·`consoleIssues`뿐이고, `skip`·`only`·`todo`·`retry`·고정 대기·`page.route`·`as unknown as`가 없다.
+- **RV-01의 400 type**: `String(type).split('/').pop()`이 전체 URI(`https://peaket.example/problems/invalid-body`)와 짧은 이름(`invalid-body`)을 모두 받고, `about:blank`은 받지 않는다. 1,001자의 상태 단언(판 2·기록 2·`PENDING_APPROVAL`)은 400이 아무것도 바꾸지 않았다는 뜻이다.
+- **RV-02의 문구**: §5는 "`min(1)`을 빼 … 1,001자 400"이라 `max(1_000)`을 명시하지 않지만, `#### 리뷰 반영(test)`가 `min(1)`/`max(1_000)` 분리를 적었고 §5의 1,001자 400이 max를 남기는 뜻이다. 구현이 max를 빼면 RV-01의 400 시험이 빨개진다.
+- **RV-03의 정합**: S-2 (나)가 계획 §2·§4.2·§5·§7 1과 시험의 `IdentityAppModule.register`에 맞고, `ci-node.yml`을 쓰지 않는 것도 계획에 적혔다. `CLAUDE.md` 상대 경로 줄은 계획 §5대로 감독이 정한다.
+- **RV-04의 정합**: `m.location()?.url`·`Failed to load resource` 꼴은 기존 `compliance-actions.spec.mjs:74`·`:87`과 같다. ⑯의 409만 허용하고, 다른 시험은 4xx 하나도 실패다.
+- **RV-05의 정합**: `ACTION_APPROVED 0`·`ACTION_FAILED 0`은 실행 0의 사건 기록 표현이고, `not DONE`은 승인 업무가 끝나지 않았다는 뜻이다. 만료 작업을 돌리는 시험은 계획 §4.2에 없어 더하지 않았다.
+- **기준선**: 시드 7/0/7·모델 10/8/2·`node --check` 0·typecheck `TS2307` 하나가 시험 담당 기록과 같다. 통합·화면 미실행은 0063 PG18·`status.fraud` 없음·시드 모듈 없음 때문이고, 시험에 건너뛰기 표시가 없다. 0063 고침은 별도 CI 묶음 몫이다.
+- **보존**: 1회차 내용과 시험 담당의 `#### 리뷰 반영(test, ...)`를 그대로 두었다.
+
+- 판정: 시험 고정
+
 ### 구현 리뷰
 
 리뷰 담당이 채운다.
