@@ -1,0 +1,159 @@
+# 작업 계획: FIX-mergetrain-2026-12-09 — 병합 열차 CI 3건(생성 라우트·mesh 대역 이름·core 타임아웃) 고침
+
+- **무엇**: `develop` CI 48258173262(`db54bcc46`)의 세 실패를 고친다. ① 게이트웨이 생성 라우트 다섯의 계약 sha가 낡았다. ② `mesh-netpol` 대역 Deployment가 실제 `telemetry-ingest`와 이름이 같아 바꿀 수 없는 `spec.selector`에서 멈춘다. ③ core-svc 시험 셋이 CI 부하에서 Vitest 기본 5,000ms를 넘겼다. 정본이 이긴다.
+- **바탕**: 작업 폴더 `D:/ticketpass/.claude/worktrees/fix-mergetrain-2026-12-09`, 가지 `fix/mergetrain-2026-12-09`, 기준 `origin/develop` `db54bcc46`.
+- **묶음**: `FIX-mergetrain-2026-12-09`, B등급 코드, 시험 먼저(계획 → 시험 → 시험 리뷰 고정 → 구현 → 기록). 구현 리뷰·검증 없음.
+- **정본**: `docs/devops.md` D-T42·D-T36, `docs/infra.md` §4.1, `docs/architecture.md` §8.6, `tools/local/README.md`의 `mesh-netpol` 절. `F-01-12-kind.md` §6.3은 앞선 계획(정본 아님)이다.
+
+## 목표
+
+1. 실행 48258173262의 세 실패를 초록으로 만든다.
+2. 생성 라우트 다섯을 `node tools/ci/gateway-routes.mjs --write`로 다시 만들어 커밋한다. 각 파일 2번째 줄(계약 sha)만 바뀌고 본문은 그대로여야 한다.
+3. 대역 Deployment 이름을 `<워크로드>-mesh-netpol-standin`으로 가르고, Service 이름 `<워크로드>`는 지키며, 롤아웃도 대역을 보게 한다. 클러스터 없이 지키는 정적 시험을 더한다.
+4. core-svc `testTimeout`을 저장소의 다른 서비스와 같은 30,000ms로 올린다. 재시도·고정 대기로 통과시키지 않는다.
+
+## 비목표
+
+- `docs/api/openapi.yaml`·`packages/contracts`·`packages/api-client`를 고치지 않는다. R-984(`515de404f`)가 이미 `Receivable.createdAt`을 넣었고, 이 묶음은 생성 라우트만 맞춘다.
+- 라우트 원천·손 정책·생성기 로직, 실제 `observability/telemetry-ingest` Deployment·Helm 값·`deploy/platform/mesh/port-allow.yaml`을 고치지 않는다. 대역 때문에 실제 워크로드를 지우거나 이름을 바꾸지 않는다.
+- `tools/local/e2e/mesh-netpol.e2e.mjs`의 정본 호스트(`<워크로드>.<ns>.svc.cluster.local`)와 단언, core-svc 시험 본문·`afterEach`·`pool`·`maxWorkers`를 바꾸지 않는다.
+- `docs/BUILD_ORDER.md`·`docs/PROGRESS.md`·장부·다른 계획을 고치지 않는다(기록 담당 몫). BAT-061 계획의 4.4절 '같은 이름의 대역 Deployment' 문장은 그때 계획이라 고치지 않고, 현재 동작은 `tools/local/README.md`에 적는다.
+
+## 원인·증거
+
+### 3.1 생성 라우트 다섯이 낡았다(`tools-check`)
+
+- R-984의 `515de404f`가 `docs/api/openapi.yaml` 939행 `Receivable`에 `createdAt`을 더했지만 생성 라우트를 다시 만들지 않았다. 생성기는 헤더 2번째 줄에 openapi 전체의 정규화 JSON sha256을 적는다(`tools/ci/gateway-routes.mjs` 280~281·419~424행). 스키마 칸 하나만 늘어도 다섯 파일 헤더가 모두 달라진다.
+- `node tools/ci/gateway-routes.mjs --check`(2026-12-09): 다섯 파일 모두 `줄 2: 저장소 … 20ce191e… / 생성 … f789b0b9…`로 실패했다(5건, 종료 코드 1).
+- `node --test tools/ci/gateway-routes.test.mjs`의 `D-T42 ①②`(985~991행)가 같은 줄에서 실패한다.
+- 임시 폴더에 입력을 복사해 `--write --root <임시>`로 만든 뒤 저장소 파일과 견줬다. 다섯 파일 모두 **2번째 줄 한 줄만** 달랐고(옛 sha → 새 sha), 3번째 줄부터는 바이트가 같았다. 계약 변경은 라우트 내용을 바꾸지 않았다.
+
+### 3.2 mesh 대역 Deployment 이름이 실제 Deployment와 같다(`kind`)
+
+- `tools/local/mesh-netpol-objects.mjs` 66행은 대역 Deployment 이름을 `w.name`, 97행은 대역 Service 이름을 `w.name`으로 둔다. 대역 라벨은 원천 `podLabels`+`peaket.io/mesh-netpol: stand-in`이고, Deployment·Service 고르개도 같다.
+- F-01-12 이후 `cluster.mjs telemetry-ingest`가 `observability/telemetry-ingest` Deployment를 실제로 만든다(`tools/local/telemetry-objects.mjs` 15~21행, `cluster.mjs` 577~578행 Helm). `ci-kind.yml` 101→106행 차례가 `telemetry-ingest`를 `mesh-netpol` 앞에 두므로, mesh가 같은 이름의 대역 Deployment를 적용하려다 바꿀 수 없는 `.spec.selector`를 바꾸게 된다.
+- CI 로그: `The Deployment "telemetry-ingest" is invalid: spec.selector: Invalid value: {"matchLabels":{"app.kubernetes.io/component":"service","app.kubernetes.io/name":"telemetry-ingest","peaket.io/mesh-netpol":"stand-in"}…}`.
+- telemetry만의 문제가 아니다. 원천 15개 대역 Deployment 이름이 모두 워크로드 이름과 같다(`meshNetpolStandIns` 확인: 15/15). 지금 CI 차례에는 telemetry만 실제 Deployment가 있어 먼저 드러났고, 다른 서비스 무대를 먼저 올리는 로컬에서는 그 서비스에서도 난다.
+- `cluster.mjs` 1314행은 롤아웃을 `deploy/${w.name}`으로 기다린다. 이름을 바꾸면 이 줄도 대역 이름을 봐야 한다. 그대로 두면 실제 Deployment를 기다린다.
+- 정적 시험은 없다. `tools/local/observability.test.mjs`는 `ci-kind.yml`의 단계 차례만 보고(297~334행), 대역 객체 이름은 보지 않는다.
+
+### 3.3 core-svc 기본 시험 한도가 5,000ms다(`node`)
+
+- `services/core-svc/vitest.config.mjs` 15~23행에는 `testTimeout`이 없어 Vitest 기본값 5,000ms다. 시험 셋은 `createService`로 앱을 처음 띄우고 여러 번 `http.inject`를 하므로, CI 러너가 붐빌 때 첫 부팅만으로 5초를 넘길 수 있다.
+- CI 로그: `test/f025-review-flag.test.ts`의 `F025-FLAG ①`, `test/home.http.test.ts`의 `HOT-305`, `test/seller-change-audit.http.test.ts`의 `J-T43 ①`가 `Test timed out in 5000ms`로 실패했다. 셋 다 로컬·단독에서는 통과한다.
+- 같은 저장소의 다른 서비스 10곳은 이미 `testTimeout: 30_000`을 둔다(예 `services/ops-svc/vitest.config.mjs` 20행, `services/telemetry-ingest/vitest.config.mjs` 21행, `packages/contracts/vitest.config.mjs` 14행). core-svc만 기본값을 쓰는 예외다.
+- 2026-12-05 `docs/review/plans/W4-CIFIX-5-2026-12-05.md`의 '시험 결과'에도 core-svc 전체 실행의 `f025-review-flag` 등이 같은 5,000ms로 흔들렸고 단독 재실행에서 통과했다. 반복되는 부하 흔들림이므로 이번에 기본값을 고친다.
+
+## 고칠 범위
+
+### 4.1 게이트웨이 생성 라우트 다섯을 다시 만든다
+
+- 저장소 뿌리에서 `node tools/ci/gateway-routes.mjs --write`를 돌려 `deploy/gateways/gw-*.routes.yaml` 다섯을 커밋한다.
+- `git diff -- deploy/gateways`로 **각 파일 2번째 줄 한 줄만** 바뀌었는지 확인한다. 본문이 바뀌면 멈추고 원천·생성기 변경이 섞였는지 감독에게 알린다.
+- `--write`가 `경고(정책을 고친다): …`를 내면 멈춘다(이 실행에는 없었다). 계약 생성물은 R-984가 이미 맞췄으므로 `gen`을 다시 돌리지 않는다.
+
+### 4.2 mesh 대역 Deployment 이름을 가르고 롤아웃·정적 시험을 맞춘다
+
+| 객체·자리 | 지금 | 고친 뒤 |
+| --- | --- | --- |
+| 대역 Deployment 이름(`mesh-netpol-objects.mjs` 66행) | `<워크로드>` | `<워크로드>-mesh-netpol-standin` |
+| 대역 Service 이름(97행) | `<워크로드>` | `<워크로드>`(정본 유지) |
+| Deployment·Service 라벨·고르개(61·69·98행) | 원천 `podLabels` + `peaket.io/mesh-netpol: stand-in` | 그대로 |
+| 롤아웃(`cluster.mjs` 1314행) | `deploy/<워크로드>` | `deploy/<워크로드>-mesh-netpol-standin` |
+| 대역 적용(`cluster.mjs` 1310행) | `kubectl apply -f -` | `kubectl apply --server-side --force-conflicts -f -` |
+| 접속 정보 host(`meshNetpolContract`) | `<워크로드>.<ns>.svc.cluster.local` | 그대로 |
+
+- `mesh-netpol-objects.mjs`에 `meshNetpolStandInName(name)`와 `meshNetpolRolloutTargets(layout)`를 더해 Deployment 이름과 `cluster.mjs` 롤아웃 루프가 같은 규칙을 쓴다. `cluster.mjs meshNetpol()`은 targets를 돌며 `kubectl -n <ns> rollout status deploy/<대역 이름> --timeout=300s`를 기다리고, apply는 `--server-side --force-conflicts`로 바꾼다(같은 파일 582행과 같은 방식).
+- **Service 이름을 유지하고 실제 Service 고르개를 덮는 것은 이 무대의 의도된 동작이다.** 실제 차트 Service 고르개는 `name`+`component`이고(`deploy/charts/peaket-service/templates/deployment.yaml` 61~63행), 대역도 같은 두 라벨을 단다. 실제 Service를 두어도 대역이 끝점에 섞이므로, 대역 Service(같은 이름)가 대역 라벨까지 골라 끝점을 대역 하나로 정한다. `F-01-12-kind.md` §6.3의 "수집기 시험 뒤 mesh가 Service를 덮게 둔다"와 같은 뜻이다.
+- **대가**: `mesh-netpol` 뒤 로컬 `observability/telemetry-ingest` Service는 대역(`ok\n`)을 가리킨다. CI는 클러스터를 지워 무해하고, 로컬은 `node tools/local/cluster.mjs telemetry-ingest` 재실행으로 되돌린다. 대역을 수집기보다 먼저 올린 클러스터는 `kubectl -n observability delete svc telemetry-ingest` 뒤 `telemetry-ingest`를 돌린다. 이 차례·복구를 `tools/local/README.md` 81~84행에 적는다.
+- **택하지 않은 길**: 실제 Deployment를 지우거나, Service 이름을 바꾸거나(정본 e2e 호스트 수정 필요), 이름이 같을 때 대역을 건너뛰면(끝점 없음) 각각 Helm 상태·e2e·연결이 깨진다. 대역에 Helm 소유 이름표(`app.kubernetes.io/managed-by: Helm`·`meta.helm.sh/*`)도 달지 않는다. 15개 Deployment 이름·Service 이름·롤아웃 대상·host를 정적 시험으로 고정한다(5절).
+
+### 4.3 core-svc Vitest 기본 한도를 30초로 올린다
+
+- `services/core-svc/vitest.config.mjs`의 `test` 칸에 `testTimeout: 30_000`을 더하고, 다른 서비스와 같은 값인 까닭(CI 부하에서 첫 부팅이 5초를 넘는 반복 흔들림, 재시도·고정 대기 없이 한도만 올림)을 한 줄 주석으로 단다.
+- `test/home.http.test.ts`의 `HOT-305` 첫 시험의 `{ timeout: 20_000 }`은 그대로 둔다. 시험별 값이 우선이며, CI가 5,000ms로 실패했다는 것은 **시험별 값이 없는** 시험이었다는 뜻이다.
+- `hookTimeout`(10초)은 이번 증거 밖이라 바꾸지 않는다. `retry`·`pool`·`maxWorkers`·고정 대기를 더하지 않는다. 30초를 계속 넘는 시험은 진짜 느린 시험이므로 통과로 뭉개지 않는다.
+
+### 4.4 문서·기록
+
+- `tools/local/README.md`의 `mesh-netpol` 절(81~84행)에 Deployment 이름, Service 이름(실제 고르개를 덮음), `telemetry-ingest` 뒤 차례, 수집기로 되돌리는 명령, 다시 돌려도 되는 이유를 적는다.
+- `docs/PROGRESS.md`·장부는 기록 담당 몫이다(R-987). `108606b1b`(R-981~986 표)는 이제 origin/develop에 있다. 이 가지는 `db54bcc46` 위라 한 커밋 뒤이므로 합치기 전에 origin/develop 위로 rebase한다.
+
+## 시험 계획
+
+이름표는 `FIXMT`다. 장부 기능이 아니므로 `trace-check --ids` 대상은 아니다. `skip`·`only`·`retry`·고정 대기 없음.
+
+| ID | 파일 | 무엇을 보나 | 기준 트리 |
+| --- | --- | --- | --- |
+| `FIXMT ①` | `tools/ci/gateway-routes.test.mjs`(기존 `D-T42 ①②`) + `--check` | 다섯 생성 파일이 지금 openapi·원천으로 다시 만든 것과 한 글자도 같다 | 실패: 다섯 파일 줄 2 sha `20ce…` vs `f789…` |
+| `FIXMT ②` | `tools/local/mesh-netpol-objects.test.mjs`(새) | Deployment 이름은 `<워크로드>-mesh-netpol-standin`, Service 이름은 `<워크로드>`, 고르개는 원천 `podLabels`+대역 라벨, host는 정본 그대로, `meshNetpolRolloutTargets`가 대역 Deployment 이름을 돌려준다 | 실패: Deployment 15/15가 워크로드 이름과 같다 |
+| `FIXMT ③` | core-svc 세 시험 파일(기존) | 세 파일이 30초 기본 한도 안에서 통과한다(단독·부하). 새 시험 없음: CI 로그가 재현이고 다음 develop CI가 최종 판정이다 | 로컬 통과·CI `Test timed out in 5000ms` 셋 |
+
+- **`FIXMT ①`은 새 시험을 쓰지 않는다.** 기존 `D-T42 ①②`가 회귀를 잡고 `--check`가 저장소 전체를 대조한다. 시험 담당은 기준 트리 실패 문장과 `--check` 5건을 `## 실패 확인`에 적는다.
+- **`FIXMT ②`의 새 시험**은 `node:test`·`node:assert/strict`로 모듈을 이름공간(`import * as mesh`)으로 불러 쓴다(첫 시험이 새 함수 없이도 실행되게). 클러스터·Docker가 필요 없어 `node --test "tools/local/*.test.mjs"`에서 돈다. 대역 객체를 `(kind, namespace, name)`으로 정렬해 견주고, 원천 15개가 모두 있는지도 센다(0개 통과 방지). 이름을 하나라도 워크로드 이름으로 되돌리면 첫 단언에서 실패해야 한다.
+- **`FIXMT ③`은 새 시험을 쓰지 않는다.** 세 파일이 이미 CI 재현이고, 새 시험은 같은 부팅 비용을 한 번 더 쓰면서 설정값을 복제한다. 시험 담당은 기준 트리의 로컬 통과와 CI 로그를 `## 실패 확인`에 옮기고, 구현 뒤 다시 돌린다.
+- kind 무대는 `FIXMT ②`가 보지 못하는 마지막 경계다. 게이트 절 차례로 한 번 돌리고, 못 돌리면 '미실행'과 까닭을 적은 뒤 CI kind 잡을 게이트로 남긴다.
+
+## 실패 확인
+
+계획 담당이 기준 트리 `db54bcc46`에서 확인한 것과, 시험 담당이 채울 자리다.
+
+| ID | 지금 결과 | 근거 |
+| --- | --- | --- |
+| `FIXMT ①` | **실패(재현 확인)** | `D-T42 ①②`가 줄 2 sha에서 실패. `--check` 5건, 종료 코드 1. 임시 `--root`로 다시 만들면 다섯 파일 모두 2번째 줄 한 줄만 다르다 |
+| `FIXMT ②` | **실패(정적 확인)** | `meshNetpolStandIns`: Deployment 15/15가 워크로드 이름과 같다. telemetry 대역은 이름 `telemetry-ingest`, selector `{name, component, peaket.io/mesh-netpol: stand-in}`이다. 새 시험은 첫 단언에서 실패해야 한다 |
+| `FIXMT ③` | **CI 실패·로컬 통과** | 실행 48258173262 `node / node`: 세 시험이 `Test timed out in 5000ms`. 로컬 단독은 통과. `vitest.config.mjs`에 `testTimeout`이 없는 것이 원인 |
+
+- 시험 담당은 위 표를 실제 명령 출력으로 바꾸고, `FIXMT ②`의 실패 문장(어느 워크로드의 어느 이름이 같은지)을 적는다. 실행조차 안 되는 실패(모듈 없음·문법 오류)는 세지 않는다. `FIXMT ②`는 기존 `meshNetpolStandIns`를 불러 이름을 단언하므로 구현 전에도 뜻 있게 실패해야 한다.
+
+## 게이트
+
+저장소 뿌리에서 실행한다. Docker가 필요한 무대는 잠금을 잡고 돌린 뒤 놓는다.
+
+```bash
+node tools/ci/gateway-routes.mjs --check
+node --test tools/ci/gateway-routes.test.mjs
+
+node --test tools/local/mesh-netpol-objects.test.mjs
+node --test tools/local/observability.test.mjs
+node --test "tools/local/*.test.mjs"
+
+pnpm --filter @peaket/core-svc test test/f025-review-flag.test.ts test/home.http.test.ts test/seller-change-audit.http.test.ts
+pnpm --filter @peaket/core-svc typecheck
+
+pnpm lint
+python -X utf8 tools/doc-check/check_all.py
+node tools/ci/roles-check.mjs --base origin/develop --head fix/mergetrain-2026-12-09
+```
+
+- **kind 무대(가능하면 한 번)**: Docker 잠금 `fix-mergetrain-2026-12-09`를 잡고 `node tools/local/cluster.mjs gateways` → `observability` → `telemetry-ingest` → `mesh-netpol` → `node --test --test-timeout=300000 tools/local/e2e/mesh-netpol.e2e.mjs`를 돈다. `peaket` 클러스터를 다른 세션이 쓰면 `PEAKET_CLUSTER=fixmt`와 겹치지 않는 `PEAKET_GATEWAY_BASE_PORT`(예 18641)를 모든 명령에 같은 값으로 준다. 끝나면 `down`과 잠금 해제를 한다. 못 돌리면 그 사실을 `## 실패 확인`에 적고 develop CI `kind / kind`를 최종 게이트로 남긴다.
+- `pnpm lint`는 뿌리 ESLint다. 새 `.mjs` 시험 파일이 규칙에 걸리면 고친다.
+
+## 리스크·열린 질문
+
+1. **실제 Service 덮어쓰기의 대가(4.2).** mesh 뒤 로컬 `observability/telemetry-ingest` Service는 대역을 가리킨다. CI는 클러스터를 지워 무해하고, 로컬은 `telemetry-ingest` 재실행으로 되돌린다. 대역을 수집기보다 먼저 올린 클러스터는 Service를 먼저 지워야 한다. 받아들일 수 없으면 Service 이름을 바꾸고 e2e 호스트까지 고치는 별도 범위가 된다.
+2. **`--server-side --force-conflicts`의 소유권.** 실제 Service의 `spec.selector`를 대역이 차지한다. 나중에 Helm이 다시 설치·업그레이드하면 Helm 값으로 돌아간다. 서버 쪽 적용이 실패하면 일반 `apply`로 되돌리지 말고 `kubectl get svc -o json`으로 selector를 확인한다.
+3. **30초가 진짜 멈춤을 가릴 수 있다.** 한도는 재시도가 아니라 상한이다. 세 파일을 단독으로 돌려 30초를 넘는 시험이 있으면 통과시키지 말고 대기·부팅을 조사한다. `hookTimeout`(10초)은 이번 증거 밖이라 그대로 둔다.
+4. **생성 라우트 본문이 바뀌면 멈춘다.** 계약 스키마 한 칸 때문에 헤더만 바뀌어야 한다. 본문이 바뀌면 다른 계약 변경이 섞였거나 생성기·원천이 바뀐 것이므로 끌어들이지 않고 감독에게 알린다.
+5. **지역 kind 재사용.** 예전 `mesh-netpol`을 돌린 클러스터에는 워크로드 이름의 옛 대역 Deployment가 남는다. 먼저 `kubectl delete deploy -A -l peaket.io/mesh-netpol=stand-in`으로 지운다(실제 Deployment에는 이 라벨이 없어 안전하다). CI는 새 클러스터라 해당 없다.
+6. **`FIXMT ①`·③에 새 시험이 없는 것.** ①은 기존 `D-T42 ①②`, ③은 CI 로그·설정값이 재현이라 새 시험을 쓰지 않는다. 시험 리뷰가 받아들이지 않으면 ①은 `--check` 호출 시험을, ③은 세 파일을 묶은 게이트 시험을 더한다(설정값 복제 시험은 피한다).
+7. **R-987과 `108606b1b`.** `108606b1b`(R-981~986 표)는 이제 origin/develop에 있다. 이 가지는 `db54bcc46` 위라 한 커밋 뒤이므로, 그 위로 rebase한 뒤 기록 담당이 R-987을 쓰고 R-987 행을 맞춘다.
+
+## 리뷰
+
+시험 리뷰 담당이 시험을 쓰지 않은 새 세션으로 채운다(구현 리뷰 없음).
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | ses_da5f55c96ffeQipZ6CEFQtyX4T | deepseek-v4.1-flash | 2026-12-09T18:05+09:00 | 2026-12-09T18:40+09:00 |
+
+뒤 역할은 시작할 때 자기 줄을 더한다. test는 `FIXMT ②` 새 시험과 기준 실패 기록, review는 시험 리뷰(구현 리뷰 없음), impl은 라우트 재생성·mesh 이름/롤아웃/apply/README·core `testTimeout`, record는 R-987을 맡는다. `108606b1b`는 섞지 않는다.
+
+## 감독에게
+
+- **결정을 확인받고 싶은 것**: `mesh-netpol`이 실제 `observability/telemetry-ingest` Service의 고르개를 대역으로 덮는 것을 이 무대의 의도된 동작으로 받아들인다(4.2). 대가와 복구는 README에 적는다. 받아들이지 않으면 Service 이름을 바꾸고 e2e의 정본 호스트까지 고치는 별도 범위가 된다.
+- **kind 게이트**: 전체 무대는 이미지 빌드 때문에 오래 걸린다. 시험·구현 담당이 한 번 시도하고, 막히면 '미실행'과 까닭을 적은 뒤 develop CI의 `kind / kind`를 최종 판정으로 남긴다.
+- **R-987**: R-986 다음 번호다. `108606b1b`(R-981~986 표)는 이제 origin/develop에 있으니, 이 가지를 그 위로 rebase한 뒤 기록 담당이 R-987을 쓴다.
+- 계획 커밋은 이 파일 하나만 바꾼다. 합치기·푸시는 하지 않는다. 합친 뒤 develop CI의 세 잡(`tools-check`·`kind`·`node`)이 다시 초록인지가 최종 확인이다.
