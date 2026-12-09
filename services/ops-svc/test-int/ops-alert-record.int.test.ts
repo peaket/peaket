@@ -6,7 +6,7 @@
 // 저장소는 DrizzleAlertRecordStore(db)(DrizzleOpsAlertStore와 같은 생성자 꼴)를 쓴다. 목록은 실제 ops-svc(AppModule)에 묻는다.
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
-import { createDatabase, createService, type Database } from '@peaket/platform';
+import { createDatabase, createService, type Database, type DbTransaction, type TransactionOptions } from '@peaket/platform';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { migrateOps } from '../scripts/migrate.mjs';
@@ -81,6 +81,62 @@ const rows = async (alertId: string) =>
   ).rows;
 const base = (alertId: string, startsAtMs: number) => ({ alertId, severity: 'SEV2' as const, kind: 'flow', title: 'D1 처리량 급감', startsAtMs, receivedAtMs: Date.now() });
 
+/** 조건이 참이 될 때까지 짧게 기다린다(고정 대기가 아니라 조건 대기) */
+async function waitFor(pred: () => boolean, what: string, timeoutMs = 5_000): Promise<void> {
+  const end = Date.now() + timeoutMs;
+  while (!pred()) {
+    if (Date.now() > end) throw new Error(`기다리다 시간이 지났다: ${what}`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+/**
+ * FIXCIINT ①·②: 두 upsert 트랜잭션이 모두 첫 문장(UPDATE, 고친 뒤에는 지문 잠금)을 끝낸 뒤에만 다음 문장으로 넘어가게 강제한다(계획 §5).
+ * 실제 Database를 감싸 transaction만 가로채고 첫 execute가 끝난 트랜잭션 수를 센다. 둘이 모이면 함께 풀고,
+ * 잠금으로 직렬화된 실행에서 둘째가 첫 문장에 못 들어오면 2초 생존 상한 뒤에 푼다.
+ */
+function racingDatabase(real: Database): { database: Database; firstDone: () => number } {
+  let done = 0;
+  let release = (): void => {};
+  const both = new Promise<void>((r) => {
+    release = r;
+  });
+  const gate = async (): Promise<void> => {
+    done += 1;
+    if (done >= 2) {
+      release();
+      return;
+    }
+    await Promise.race([both, new Promise<void>((r) => setTimeout(r, 2_000))]);
+  };
+  const gated = (tx: DbTransaction): DbTransaction => {
+    let first = true;
+    return new Proxy(tx, {
+      get(target, prop, receiver) {
+        if (prop !== 'execute') return Reflect.get(target, prop, receiver);
+        const execute = target.execute.bind(target);
+        return async (...args: Parameters<typeof execute>) => {
+          const result = await execute(...args);
+          if (first) {
+            first = false;
+            await gate();
+          }
+          return result;
+        };
+      },
+    });
+  };
+  return {
+    firstDone: () => done,
+    database: {
+      db: real.db,
+      pool: real.pool,
+      close: () => real.close(),
+      transaction: <T>(fn: (tx: DbTransaction) => Promise<T>, options?: TransactionOptions) => real.transaction((tx) => fn(gated(tx)), options),
+    },
+  };
+}
+
 describe('OPS-140-S5-D1 경보 기록 표(PostgreSQL)', () => {
   test('OPS-140-S5-D1 ① 같은 (지문, startsAt) upsertFiring 둘을 함께 보내면 inserted 참은 정확히 하나이고 행도 하나다', async () => {
     const id = fp();
@@ -91,6 +147,48 @@ describe('OPS-140-S5-D1 경보 기록 표(PostgreSQL)', () => {
     expect(await rows(id)).toHaveLength(1);
     // 다시 보내도 새로 넣지 않는다
     expect(await store.upsertFiring(base(id, at))).toEqual({ inserted: false });
+  });
+
+  // FIXCIINT ①·②(계획 §5): 둘 다 첫 문장을 끝낸 뒤 INSERT하게 강제해 부분 유일 색인 경합을 재현한다.
+  // ①은 같은 (지문, startsAt) 짝을 열 번 겹쳐 보낸다. 같은 키 경합은 두 스펙큘레이티브 INSERT가 색인 삽입
+  // 안에서 겹치는 아주 짧은 창에서만 23505가 나므로(계획 §3.3, CI 48230544891), 한 짝만 보내면 드물게 지나간다.
+  test(
+    'FIXCIINT ① 같은 (지문, startsAt) upsertFiring 짝을 열 번 겹쳐 보내도 23505 없이 inserted 참 하나·행 하나다',
+    async () => {
+      for (let round = 1; round <= 10; round += 1) {
+        const id = fp();
+        const at = Date.now() - 5 * MIN;
+        const race = racingDatabase(db);
+        const a = new DrizzleAlertRecordStore(race.database);
+        const b = new DrizzleAlertRecordStore(race.database);
+        const results = await Promise.all([a.upsertFiring(base(id, at)), b.upsertFiring(base(id, at))]);
+        expect(race.firstDone(), `${round}번째 짝`).toBe(2);
+        expect(results.map((r) => r.inserted).sort(), `${round}번째 짝`).toEqual([false, true]);
+        expect(await rows(id), `${round}번째 짝`).toHaveLength(1);
+        // 같은 (지문, startsAt)를 다시 보내도 새로 넣지 않는다
+        expect(await store.upsertFiring(base(id, at)), `${round}번째 짝`).toEqual({ inserted: false });
+      }
+    },
+    120_000,
+  );
+
+  test('FIXCIINT ② 서로 다른 startsAt upsert 둘을 겹치게 보내면 두 행이 생기고 앞 startsAt이 RESOLVED·뒤가 FIRING이다', async () => {
+    const id = fp();
+    const first = Date.parse('2026-12-08T04:00:00.000Z');
+    const second = Date.parse('2026-12-08T04:30:00.000Z');
+    const race = racingDatabase(db);
+    const racing = new DrizzleAlertRecordStore(race.database);
+    // 앞 startsAt 트랜잭션이 잠금(또는 UPDATE)을 끝낸 뒤, 둘 다 열린 채로 뒤 startsAt을 보낸다: 순서를 고정하고 겹침은 유지한다.
+    // 대상 없는 `on conflict do nothing`으로 고치면 뒤 INSERT가 부분 유일 색인과 부딪혀 버려져 한 행만 남으므로 이 단언이 그 길을 막는다.
+    const earlier = racing.upsertFiring(base(id, first));
+    await waitFor(() => race.firstDone() >= 1, '앞 startsAt upsert의 첫 문장');
+    const later = racing.upsertFiring(base(id, second));
+    expect(await Promise.all([earlier, later])).toEqual([{ inserted: true }, { inserted: true }]);
+    const r = await rows(id);
+    expect(r.map((x) => ({ status: x.status, startsAt: x.starts_at.toISOString(), endsAt: x.ends_at?.toISOString() ?? null }))).toEqual([
+      { status: 'RESOLVED', startsAt: new Date(first).toISOString(), endsAt: new Date(second).toISOString() },
+      { status: 'FIRING', startsAt: new Date(second).toISOString(), endsAt: null },
+    ]);
   });
 
   test('OPS-140-S5-D1 ② 지문마다 FIRING 행은 하나다: 새 startsAt이 앞 행을 그 startsAt으로 닫고, FIRING 둘을 직접 넣으면 유일 색인이 막는다', async () => {

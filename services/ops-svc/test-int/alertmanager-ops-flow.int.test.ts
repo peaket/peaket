@@ -160,7 +160,12 @@ describe('OPS-140-S5-E1 Alertmanager → ops-svc 받는 길', () => {
       const n = (s: string) => `OpsFiveE1${s}${run}`;
       const DESCRIPTION_MARK = `s5-e1-description-${run}`;
       const ACCOUNT_ID = `acct-e1-${run}`;
-      const sev1 = { labels: { alertname: n('Budget'), severity: 'sev1', kind: 'slo', event_id: E, journey: 'payment_accept' }, annotations: { summary: 'E1 결제 접수 에러 버짓', runbook_url: RUNBOOK, dashboard_url: DASHBOARD } };
+      // 시작을 60초 전으로 둔다: ④에서 같은 경보를 now − 1초로 풀어도 endsAt이 항상 startsAt 뒤다(FIXCIINT ④)
+      const sev1 = {
+        labels: { alertname: n('Budget'), severity: 'sev1', kind: 'slo', event_id: E, journey: 'payment_accept' },
+        annotations: { summary: 'E1 결제 접수 에러 버짓', runbook_url: RUNBOOK, dashboard_url: DASHBOARD },
+        startsAt: new Date(Date.now() - 60_000).toISOString(),
+      };
       const sameJourney = {
         labels: { alertname: n('PayFlow'), severity: 'sev2', kind: 'flow', event_id: E, journey: 'payment_accept', account_id: ACCOUNT_ID },
         annotations: { summary: 'E1 결제 접수 처리량 급감', description: DESCRIPTION_MARK, runbook_url: RUNBOOK, dashboard_url: DASHBOARD },

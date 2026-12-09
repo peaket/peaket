@@ -271,6 +271,8 @@ const ASSIGN_COMMAND = ['node', '--import', '@peaket/platform/telemetry/register
 const ASSIGN_ARGS = ['--due'];
 const assignEnv = (): Record<string, string> => ({
   PEAKET_ENV: 'ci',
+  // 배포 CronJob(deploy/jobs/bot-review-assign.yaml)의 plain env와 같은 이름이어야 한다(⑪의 글자 대조, R-978)
+  OTEL_SERVICE_NAME: 'ops-svc',
   NODE_OPTIONS: '--disable-sigusr1',
   PEAKET_BOT_REVIEW_SOURCE: 'clickhouse',
   PEAKET_ANALYTICS_CLICKHOUSE_URL: ch.url,

@@ -80,11 +80,37 @@ export function spawnWorker(env: Record<string, string>): Omit<WorkerProcess, 'p
 }
 
 export async function startWorker(env: Record<string, string> = {}): Promise<WorkerProcess> {
-  const port = await freePort();
-  const w = spawnWorker({ PEAKET_GRPC_HOST: '127.0.0.1', PEAKET_GRPC_PORT: String(port), ...env });
-  await until(() => w.output().includes('seatmap_worker_started') || !w.isRunning(), 'seatmap-worker 시작', 20_000);
+  // 포트 0으로 띄우고 워커가 시작 로그에 싣는 실제 포트를 쓴다. freePort()로 미리 고른 포트는 닫은 뒤 다른 병렬 시험이 먼저 잡을 수 있다(FIXCIINT ⑤)
+  const host = env.PEAKET_GRPC_HOST ?? '127.0.0.1';
+  const w = spawnWorker({ ...env, PEAKET_GRPC_HOST: host, PEAKET_GRPC_PORT: '0' });
+  const startedPort = (): number | undefined => {
+    for (const line of completeJsonLines(w.output())) {
+      if (line.event === 'seatmap_worker_started' && typeof line.port === 'number' && Number.isSafeInteger(line.port)) return line.port;
+    }
+    return undefined;
+  };
+  await until(() => startedPort() !== undefined || !w.isRunning(), () => `seatmap-worker 시작: ${tailLines(w.output())}`, 20_000);
   if (!w.isRunning()) throw new Error(`seatmap-worker가 뜨지 않았다: ${w.output()}`);
-  return { ...w, port, address: `127.0.0.1:${port}` };
+  const port = startedPort();
+  if (port === undefined) throw new Error(`seatmap-worker 시작 로그에 포트가 없다: ${tailLines(w.output())}`);
+  return { ...w, port, address: `${host}:${port}` };
+}
+
+/**
+ * 개행으로 끝난 완전한 JSON 로그 줄만 고른다. 마지막 조각은 아직 오는 중일 수 있어 버리고,
+ * 청크 경계에서 잘린 줄은 JSON.parse가 던지지 않게 건너뛴다(다음 읽기에서 완전해진다).
+ */
+function completeJsonLines(text: string): Record<string, unknown>[] {
+  const lines: Record<string, unknown>[] = [];
+  for (const line of text.split('\n').slice(0, -1)) {
+    if (!line.startsWith('{')) continue;
+    try {
+      lines.push(JSON.parse(line) as Record<string, unknown>);
+    } catch {
+      // 아직 완전하지 않은 줄
+    }
+  }
+  return lines;
 }
 
 export function logLines(text: string): Record<string, unknown>[] {
