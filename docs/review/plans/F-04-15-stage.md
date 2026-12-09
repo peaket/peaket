@@ -16,7 +16,7 @@
 5. **[확인·고침] 표 취소 마지막 쓰기가 실패하면 EXECUTING에 남고, FAILED 다시 승인도 막혀 있다.** `approve()`는 EXECUTING으로 선점한 뒤(`fraud-actions.ts:399~405`) 마지막 `setStatus(…, case)`(`:504~517`)가 예외를 던지면 그대로 올려 보내고, 판이 어긋난 경우만 FAILED로 바꾼다. EXECUTING은 다시 승인할 수 없다(`:369`). 또 `approve()`는 FAILED를 받지만 상세 `canApprove`는 `PENDING_APPROVAL`만 참이고(`:1621`), 화면 모델은 그 밖의 상태를 막는다(`apps/console-host/src/pages/cs-approvals/model/fraud-summary.ts:74`). 정본은 'FAILED는 원인을 고친 뒤 다시 부르면 다시 실행, 승인 ID가 멱등키'다(`openapi.yaml:916·6584`). → S-3.
 6. **[확인] SCR-046의 결과 안내 글이 조치와 상관없이 표 취소 글이다.** `RESTRICT`·`LIFT_RESTRICTION`에도 나온다(`apps/console-host/src/pages/cs-approvals/ui/FraudApprovalPage.tsx:345`). d5는 표 취소 글만 정했고(`d5:3499`), 모두 뺌 이유는 d5 '모두 빼려면 반려해 주세요'(`d5:3508`)와 모델 '대상을 모두 빼면 승인할 수 없습니다'(`model/fraud-summary.ts:88`)가 다르다. → S-5.
 7. **[정본 고침 대기] d5 §7.7의 '부정 예매 조치 · 이용 제한 걸기·풀기' 행은 develop에 없다.** 초안 가지 `6592cef89`에만 있다. 이 커밋은 계획 파일만 바꾸므로 그 행을 넣지 않았다. 묶음 시작 때 체리픽하거나 별도 `docs(design)` 커밋으로 올린다. 그전에는 S-5 글을 정본으로 인용하지 않고 이 계획의 [가정] 글을 쓴다.
-8. **[겹침·의존] `main.ts`는 F-01-11-s4가 이미 develop에 넣었고**(`6fea290f7`), 이 묶음은 main.ts를 고치지 않는다. 통합 시험은 main.ts 조립을 손으로 따라 쓰고, 조립 자체는 무대(실제 `dist/main.js`)가 본다. F-01-11-s5는 아직 develop에 없고 가지 `claude/lane-obs-921825`의 `3475a5d06`이 main.ts·마이그레이션 `0063`·`deploy/platform/observability/**`를 바꾼다. 이 묶음은 그 파일들을 고치지 않고 기능적으로도 기대지 않지만, 합쳐진 뒤 main.ts 줄 번호와 `.github/workflows/ci-node.yml:177`이 밀 수 있으므로 rebase 뒤 다시 확인한다. `ConnectedPage.tsx`·`router.tsx`도 갈래 1과 겹쳐 고치지 않는다(S-6).
+8. **[겹침·의존] `main.ts`는 F-01-11-s4가 이미 develop에 넣었고**(`6fea290f7`), 이 묶음은 main.ts를 고치지 않는다. 통합 시험은 main.ts 조립을 손으로 따라 쓰고, 조립 자체는 무대(실제 `dist/main.js`)가 본다. F-01-11-s5는 아직 develop에 없고 가지 `claude/lane-obs-921825`의 `3475a5d06`이 main.ts·마이그레이션 `0063`·`deploy/platform/observability/**`를 바꾼다. 이 묶음은 그 파일들을 고치지 않고 기능적으로도 기대지 않지만, 합쳐진 뒤 main.ts 줄 번호가 밀 수 있으므로 rebase 뒤 다시 확인한다. `ConnectedPage.tsx`·`router.tsx`도 갈래 1과 겹쳐 고치지 않는다(S-6).
 9. **하지 않음**: T4, CANCEL 실제 환급, 계약·생성물·마이그레이션, ops `main.ts`, 접근성·휴대폰 배치, Firefox·WebKit 화면 시험, BUILD_ORDER·PROGRESS·장부 기록. 소유자에게 올릴 방향 결정은 없다.
 
 ### 감독 결정 자리(2026-12-08 결정을 이어받는다)
@@ -24,7 +24,7 @@
 | # | 정할 것 | 계획의 추천 | 결정 |
 | --- | --- | --- | --- |
 | S-1 | 시드 자리와 막는 장치 | `tools/local/fraud-approval-seed.mjs`. `PEAKET_ENV` local·ci, 두 DB 호스트 루프백, `--apply`일 때만. 어기면 exit 2(§3.1) | 추천대로(2026-12-08) |
-| S-2 | 통합 시험의 identity-svc | (가) 빌드한 `identity-svc/dist/main.js`를 자식 프로세스로 띄우고 `seed-demo.mjs --apply`로 계정을 넣는다. CI 빌드 줄(`ci-node.yml:177`)에 `--filter=@peaket/identity-svc`를 더한다. (나) 같은 프로세스에 identity `AppModule` 조립 | (가) 추천대로(2026-12-08). `ci-node.yml`은 구현, `CLAUDE.md` 상대 경로 줄은 시험이 고친다 |
+| S-2 | 통합 시험의 identity | (나) 같은 프로세스에서 `IdentityAppModule.register`를 `createService`로 조립해 실제 DB·HTTP·gRPC·JWKS를 본다(자식 프로세스 불필요). `dist/main.js`·`seed-demo`·`ci-node.yml`은 쓰지 않는다 | (나)로 확정(시험 리뷰 RV-03, 2026-12-09) |
 | S-3 | 표 취소 마지막 쓰기 실패·FAILED 다시 실행 | [가정] 5xx problem, 승인 업무는 FAILED(까닭 `STORE_FAILED` [가정]). 사건 판·기록·감사는 그대로. 마지막 쓰기가 실패해도 승인 행만 바꾸는 별도 쓰기로 FAILED를 남긴다. 상세 `canApprove`와 화면 모델도 FAILED를 승인 가능으로 본다. 시험이 단언하고 구현이 맞춘다 | 추천대로(2026-12-08), 상세·화면 몫을 더한다 |
 | S-4 | 무대에서 끝까지 실행할 조치 | `RESTRICT`. 덧붙임이 purchase 업무 포트와 ops의 queue·purchase 주소를 준다. `CANCEL_TICKETS`는 FAILED 표시·다시 실행만 본다 | 추천대로(2026-12-08) |
 | S-5 | 결과 안내 글·모두 뺌 이유 | (가) 표 취소 글은 `CANCEL_TICKETS`에만, 이용 제한 걸기·풀기는 `control-tower.md:442` '실행' 행에서 뽑은 글 [가정]을 보인다. 모두 뺌 이유는 d5 글로 맞추고, d5 §7.7에 두 글을 더한다. (나) 글을 고치지 않고 열린 질문으로 둔다 | (가) 추천대로(2026-12-08). d5 행은 `6592cef89`에만 있으니 별도 doc 커밋으로 옮긴다(감독에게 7) |
@@ -46,7 +46,7 @@
 
 ## 2. 이번 범위
 
-- **넣는다**: ① 합성 시드 도구와 단위 시험(대상 팬 계정의 identity `account`·본인확인 행 포함). ② ops 통합 시험 한 파일: 실제 PostgreSQL 18(ops·identity DB)·Valkey 8.1, 실제 identity-svc(S-2), ops 서비스 뼈대(`createService` + `AppModule.register`, 제품 어댑터 `GrpcAdminAuthz`·`GrpcIdentityAdminAccounts`·`AuditFraudApproverIdentity`·`AdminFraudApproverDirectory`·`JwksApprovalVerifier`·Drizzle 저장소), queue·purchase 예매 제한 처리기 원본(`restriction-outbox.int.test.ts:1~28` 꼴). ③ 무대 덧붙임 `PEAKET_CONSOLE_STAGE_FRAUD=1`(§3.3)와 Playwright 화면 시험(Chromium). ④ 시험이 드러내는 제품 고침 S-3·S-5. ⑤ 게이트 뒤 브라우저 확인 `docs/review/browser-check/F-04-15-stage.md`(새, 예정, 감독).
+- **넣는다**: ① 합성 시드 도구와 단위 시험(대상 팬 계정의 identity `account`·본인확인 행 포함). ② ops 통합 시험 한 파일: 실제 PostgreSQL 18(ops·identity DB)·Valkey 8.1, `IdentityAppModule`(S-2 (나)), ops 서비스 뼈대(`createService` + `AppModule.register`, 제품 어댑터 `GrpcAdminAuthz`·`GrpcIdentityAdminAccounts`·`AuditFraudApproverIdentity`·`AdminFraudApproverDirectory`·`JwksApprovalVerifier`·Drizzle 저장소), queue·purchase 예매 제한 처리기 원본(`restriction-outbox.int.test.ts:1~28` 꼴). ③ 무대 덧붙임 `PEAKET_CONSOLE_STAGE_FRAUD=1`(§3.3)와 Playwright 화면 시험(Chromium). ④ 시험이 드러내는 제품 고침 S-3·S-5. ⑤ 게이트 뒤 브라우저 확인 `docs/review/browser-check/F-04-15-stage.md`(새, 예정, 감독).
 - **넣지 않는다**: '감독에게' 9. 요약을 만들 묶음을 읽지 못할 때 기본값(한도 4·HIGH)을 채우는 고침과 요약 열람의 `admin_data_access` 기록은 열린 질문 1·2다.
 
 ## 3. 공개 인터페이스
@@ -118,7 +118,7 @@ export function identitySeedRowsFor(accounts: readonly string[], tag: string): {
 
 ### 4.2 ops 통합 시험(`services/ops-svc/test-int/fraud-approval-roundtrip.int.test.ts`, Docker)
 
-- 무대: PostgreSQL 18 컨테이너 하나에 ops DB(`migrateOps`)·identity DB(`migrateIdentity`), Valkey 8.1, identity-svc(S-2), ops 서비스 뼈대(§2 ②), queue·purchase `SetBookingRestriction` 원본 처리기(메모리 사본)의 루프백 gRPC 서버. 합성 업무는 §3.1 시드 모듈을 Drizzle 저장소(원본)로 불러 넣는다. 승인 대상 팬 계정 모두에 identity `account`(ACTIVE)와 본인확인 행을 넣는다(감독에게 4).
+- 무대: PostgreSQL 18 컨테이너 하나에 ops DB(`migrateOps`)·identity DB(`migrateIdentity`), Valkey 8.1, `IdentityAppModule`(S-2 (나)), ops 서비스 뼈대(§2 ②), queue·purchase `SetBookingRestriction` 원본 처리기(메모리 사본)의 루프백 gRPC 서버. 합성 업무는 §3.1 시드 모듈을 Drizzle 저장소(원본)로 불러 넣는다. 승인 대상 팬 계정 모두에 identity `account`(ACTIVE)와 본인확인 행을 넣는다(감독에게 4).
 - 로그인·재인증은 진짜다: identity REST 두 단계 로그인(비밀번호 → TOTP)으로 세션을 만들고, 로그인 쿠키의 액세스 토큰 payload에서 `sub`·`sid`를 읽어 `x-user-id`·`x-session-id`를 ops에 싣는다. 재인증은 `POST /v1/ops/auth/reauthentications`(act `APPROVAL`) 두 단계로 받고 패스키 단언은 시험이 시드한 키로 서명한다(`services/identity-svc/test/soft-authenticator.ts` 또는 `tools/local/demo-auth.mjs` 재료). 관리 계정은 commander E·F, PSEUDONYM_HANDLER 지정이 있는 commander P, cs_lead 요청자 Q다.
 
 | 이름 | 하는 것 | 기대 |
@@ -128,7 +128,7 @@ export function identitySeedRowsFor(accounts: readonly string[], tag: string): {
 | `LCH-310-S ③ 두 번째 열람은 첫 열람 시각을 바꾸지 않는다` | E GET(t1) → 시계 +1시간 → E GET(t2) → 승인 | 두 응답의 `summaryViewedAt`이 t1과 같고 행이 하나. `ACTION_APPROVED.detail.summaryViewedAt`도 t1 |
 | `C-T64 요청자는 열람 기록이 남지 않고 승인하지 못한다` | Q(요청자) GET → Q 재인증·승인 | GET 200, `summaryViewedAt` null, 행 0, `canApprove` 거짓. 승인 403 `fraud-approver-ineligible`, 상태 그대로 |
 | `C-T65 가명정보 취급자 commander는 상세 404·승인 403` | P GET, P 승인 | GET 404(요약 없음)·행 0, 승인 403 `fraud-approver-ineligible`. 대조: 지정 없는 E는 200 |
-| `C-T73 ③ 판단 이유는 1~1,000자` | E가 `''`·`'   '`·한글 1,001자 → 1,000자·1자 | 앞 셋은 422 `approval-reason-required`·상태 그대로, 1,000자는 200, 1자는 다른 업무에서 200 |
+| `C-T73 ③ 판단 이유는 1~1,000자` | E가 `''`·`'   '`·한글 1,001자 → 1,000자·1자 | 빈 칸·공백은 422 `approval-reason-required`·상태 그대로, 1,001자는 400 `invalid-body`·상태 그대로, 1,000자·1자는 200 |
 | `LCH-310-S ⑦ 재인증 토큰은 그 사람·APPROVAL·한 번` | 토큰 없음 / `OPS_COMMAND` 토큰 / F의 토큰 / 쓴 토큰 | 모두 403 `reauth-required`, 상태 그대로, 실행 0. 대조: E의 새 `APPROVAL` 토큰이면 200 |
 | `C-T68 ④ 승인 기한 경계` | `restrict`: 기한 − 1ms / 기한. `cancel`: 마감 − 1ms / 마감 | RESTRICT: 앞은 실행(EXECUTING·DONE), 뒤는 409 `approval-not-pending`·`EXPIRED`·실행 0. CANCEL: 앞은 `cancel-deadline-passed`가 아니고 실행(FAILED), 뒤는 409 `cancel-deadline-passed`·실행 0 |
 | `LCH-310-S ⑨ 실제 identity로 왕복: 목록 → 요약 → 재인증 → 범위 줄여 승인 → DONE` | E: 목록 → GET → 재인증 → 계정 하나 빼고 승인 → 두 곳 반영 | 목록 `fraudCaseSummary` null. 상세 값이 시드와 같고(7·2·MEDIUM·공유 둘·소명 수) IP·연락처·그래프 칸 없음. 200 → `DONE`, 남은 계정만 hold·queue·purchase 사본 하나, 뺀 계정 0. `ACTION_APPROVED`에 이유·뺀 계정·첫 열람. 같은 태그 재시드해도 업무 수 같음 |
@@ -179,7 +179,7 @@ export function identitySeedRowsFor(accounts: readonly string[], tag: string): {
 | `tools/local/fraud-approval-seed.mjs`(새) | impl | §3.1~§3.2 |
 | `tools/web-checks/console-commands/stage-fraud.mjs`(새)·`stage.mjs` | impl | §3.3 |
 | `tools/web-checks/playwright.console-fraud.config.mjs`(새)·`tools/web-checks/package.json` | impl | §3.4 |
-| `.github/workflows/ci-node.yml` | impl(S-2) | ops 통합 시험 빌드 줄에 `--filter=@peaket/identity-svc` |
+| `services/ops-svc/src/modules/approvals/inbound/approvals.controller.ts` | impl(RV-02) | `DecisionBody.reason`의 `min(1)`을 빼 도메인 `approvalDecisionCheck`로 넘겨 빈 칸·공백 422, 1,001자 400 `invalid-body` |
 | `services/ops-svc/src/modules/investigations/application/fraud-actions.ts` | impl(S-3) | 마지막 쓰기 실패를 FAILED로, 상세 `canApprove`가 FAILED를 승인 가능으로 |
 | `apps/console-host/src/pages/cs-approvals/model/fraud-summary.ts`·`ui/FraudApprovalPage.tsx` | impl(S-3·S-5) | FAILED 허용, 조치별 결과 안내 글, 모두 뺌 이유 |
 | `tools/web-checks/console-commands/README.md`·`tools/local/README.md` | impl | 덧붙임·시드 쓰는 법과 막는 장치 |
@@ -187,7 +187,7 @@ export function identitySeedRowsFor(accounts: readonly string[], tag: string): {
 | `docs/review/browser-check/F-04-15-stage.md`(새, 예정) | 감독(게이트 뒤) | §7 5 |
 | **고치지 않음** | — | ops `main.ts`, `ConnectedPage.tsx`, `router.tsx`, `docs/api/**`·생성물, 마이그레이션, `stage-apply.mjs`·`stage-demo.mjs`·`stage-extract.mjs`, 기존 spec |
 
-- 시험 쪽 커밋은 시험 파일과 문서만 바꾼다. Playwright 설정·scripts는 구현 몫이다(§3.4). 의존 선언 밖 상대 경로 가져오기가 는다: ops 통합 시험 → `tools/local/fraud-approval-seed.mjs`·identity `dist`·`services/identity-svc/test/soft-authenticator.ts`. `CLAUDE.md` '큰 그림' 끝 목록에 더할지 감독이 정한다.
+- 시험 쪽 커밋은 시험 파일과 문서만 바꾼다. Playwright 설정·scripts는 구현 몫이다(§3.4). 의존 선언 밖 상대 경로 가져오기가 는다: ops 통합 시험 → `tools/local/fraud-approval-seed.mjs`·identity `src/app.module`·`services/identity-svc/test/soft-authenticator.ts`. `CLAUDE.md` '큰 그림' 끝 목록에 더할지 감독이 정한다.
 - d5 고침은 계획만 바꾸는 규칙 때문에 이 커밋에 넣지 않는다. 묶음 시작 전에 별도 doc 커밋으로 옮기고, 그전에는 이 계획의 [가정] 글을 쓴다.
 
 ## 6. 차례
@@ -201,7 +201,7 @@ export function identitySeedRowsFor(accounts: readonly string[], tag: string): {
 
 ## 7. 게이트(저장소 뿌리 기준)
 
-1. 빌드: `pnpm exec turbo run build --filter=@peaket/ops-svc^... --filter=@peaket/identity-svc`(통합 시험), 무대용 `--filter=@peaket/ops-svc --filter=@peaket/identity-svc --filter=@peaket/bundle`, 운영 콘솔 빌드(§3.4).
+1. 빌드: `pnpm exec turbo run build --filter=@peaket/ops-svc^...`(통합 시험), 무대용 `--filter=@peaket/ops-svc --filter=@peaket/identity-svc --filter=@peaket/bundle`, 운영 콘솔 빌드(§3.4).
 2. 단위: `node --test tools/local/fraud-approval-seed.test.mjs`, `pnpm --filter @peaket/ops-svc test`, `pnpm --filter @peaket/console-host exec node --test src/pages/cs-approvals/model/fraud-summary.test.mjs src/pages/cs-approvals/ui/wiring.test.mjs`, `pnpm exec turbo run typecheck --filter=@peaket/ops-svc --filter=@peaket/console-host`, `pnpm lint`.
 3. 통합(Docker 잠금 `lane-obs-F-04-15-stage`, 끝나면 `docker rm -f -v`): `pnpm --filter @peaket/ops-svc test:integration test-int/fraud-approval-roundtrip.int.test.ts`, 그리고 `fraud-action.int.test.ts`·`fraud-action-review.int.test.ts`(S-3 회귀).
 4. 무대: `tools/web-checks`에서 `pnpm run console-fraud`(Chromium 6/6), 회귀 `pnpm run console-commands`. 화면을 바꿨으면 `web / budgets`의 관제 첫 JS 예산을 로컬에서 잰다.
