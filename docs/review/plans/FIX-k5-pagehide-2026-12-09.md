@@ -269,6 +269,16 @@ bash D:/ticketpass-locks/lock.sh drop docker fix-k5-pagehide
 
 - 시험만 묶음이라 구현 담당은 없다. `test`·`review` 담당은 시작할 때 자기 줄을 더한다. 기록(`record`)은 표에 넣지 않는다(규칙).
 
+## 기록
+
+- 기록 담당(2026-12-09, `ses_da4d3dcacffe6H1FjsX5xcUVno`, deepseek-v4.1-flash). `docs/PROGRESS.md` R-988, 이 계획 파일 `## 기록`, `docs/lanes/lane6-cleanup.md`의 K5-01 줄을 고쳤다. 코드·시험·생성 파일은 고치지 않았다.
+- 묶음 차례: 계획 `fa5b5903d` → 시험 `d70436ad0`(`tools/local/e2e/telemetry-browser.e2e.mjs` 한 파일) → 시험 리뷰 `0f104e21e`(지적 0·시험 고정) → 기록(이 커밋). **구현 커밋은 없다** — 제품 결함이 증명되지 않았고, 실패는 Playwright `page.route`가 실제 pagehide keepalive fetch를 보지 못한 시험 설계 결함이었다.
+- 무엇을 고쳤나: `page.route('**/_t/rum')`를 없애고, 시험 안 edge 대역(`127.0.0.1:0`)을 페이지 출처로 세워 `POST /_t/rum` 원문 바이트를 받아 기존 `forwardRum`(CloudFront 머리)으로 실제 gw-fan에 넘긴다. 검색 API 고정 응답 route만 남기고, 실제 `page.goto('/')` 전체 이동으로 pagehide를 일으킨다(인위 디스패치·fetch 대체·브라우저 인자 변경 없음).
+- 결과(시험 담당 `## 시험 결과` 인용): `K5-FIX ①`~`⑥` 통과 — 화면 200·결과 1개, 원문 186바이트·`url="/_t/rum"`(쿼리 없음), `schemaVersion=2`·`app="web"`·`route="/search"`·counters 합 1, gw-fan 204·빈 본문·`application/json`, Prometheus 0→1(차이 +1 == counters 합), 검색어·`?q=` 없음. 고치기 전 같은 무대 145,620ms 실패 → 고친 뒤 12,451ms 통과(1/1).
+- 게이트(2026-12-09, 작업 폴더 `D:/ticketpass/.claude/worktrees/fix-k5-pagehide`): `node --check`·`eslint` 0, `node --test tools/local/observability.test.mjs` 13/13(CI kind에 K5가 없음을 계속 단언), `python -I -X utf8 tools/doc-check/check_all.py` 오류 0·경고 26, `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` 통과(시험만: plan 1·test 1·review 1·record 1, `impl` 요구 없음), `git diff --check` 0.
+- 기록 파일: `docs/PROGRESS.md`가 40,960바이트 상한에 가까워 가장 오래된 진행 로그 R-984·R-985를 `docs/progress-archive.md` 끝으로 옮겼다(옮긴 뒤 39,781바이트). `node tools/ci/records.mjs --check`는 R-988의 `docs/review/consistency-review.md` 표 행과 `docs/00-summary.md` §4 줄을 요구한다(합친 뒤 전체 감독 몫, 예상된 상태 — 이 커밋에서 고치지 않았다).
+- 남은 것(이 기록으로 닫지 않는다): **T2 브라우저 확인은 lane6에 따로 남는다**(K5 통과를 T2 증거로 쓸지는 감독 몫, 계획 §11-2). **K5 CI 잡은 만들지 않았다**(`ci-kind.yml` 그대로, S4가 계속 단언) — CI kind 원격 1회(잡 시간)·`mesh-netpol` 대역 확인·T4/소유자(CloudFront 화면 배포 넷·WAF·Sentry 전달·`PEAKET_KIND_IN_CI`·운영 Prometheus Operator)·합친 뒤 develop K5 재확인이 남는다. F-01-12는 `일부 완료` 그대로이고 BUILD_ORDER·release-scope는 고치지 않았다.
+
 ## 기록과 다음
 
 - **시험 담당**: `tools/local/e2e/telemetry-browser.e2e.mjs`만 4절대로 고치고, 고치기 전/뒤 K5 결과를 `## 실패 확인`에 적는다. 커밋 꼬리말에 `Role: test`, `Batch: FIX-k5-pagehide-2026-12-09`, 실제 세션·모델을 단다.
