@@ -1577,6 +1577,9 @@ importers:
       '@peaket/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@peaket/onsale-window':
+        specifier: workspace:*
+        version: link:../../packages/onsale-window
       '@peaket/pg-simulator':
         specifier: workspace:*
         version: link:../pg-simulator

@@ -41,6 +41,7 @@
   },
   "devDependencies": {
     "@peaket/config": "workspace:*",
+    "@peaket/onsale-window": "workspace:*",
     "@peaket/pg-simulator": "workspace:*",
     "@peaket/shuffle": "workspace:*",
     "@peaket/validation": "workspace:*",

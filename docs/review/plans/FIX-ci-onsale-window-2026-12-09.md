@@ -194,7 +194,22 @@ node --test tools/ci/dockerfile-workspace-deps.test.mjs
 
 ## 시험 결과
 
-(구현 담당이 7절 게이트 실행 결과를 적는다. `pnpm install`·`--frozen-lockfile` 결과, `@peaket/onsale-window#build`가 dry-run에 있는지, typecheck·`cs-cases-intake`·lint·doc-check·roles-check 결과를 표로 남긴다.)
+구현 담당이 2026-12-09 이 worktree(`fix/ci-onsale-window-2026-12-09`, 기준 시험 고정 `05f0e1e8`)에서 계획 §7 게이트를 돌린 결과다. 출력 전문은 붙이지 않는다.
+
+- **의존 선언**: `services/ops-svc/package.json`의 `devDependencies`에 `"@peaket/onsale-window": "workspace:*"`를 더했다. 알파벳 순서상 `@peaket/config` 다음, `@peaket/pg-simulator` 앞이다. `dependencies`·`tsconfig`·Dockerfile·CI 워크플로는 건드리지 않았다.
+- **잠금 파일**: `corepack pnpm install`이 `pnpm-lock.yaml`의 `services/ops-svc` importer에 `@peaket/onsale-window`(specifier `workspace:*`, version `link:../../packages/onsale-window`) 세 줄만 더했다(빈 줄 포함). 다른 importer·패키지 버전·스냅샷 변경은 없다. 공용 저장소 `D:\.pnpm-store\v11`을 써서 내려받기 0건(`reused 1024`)이었고 1분 25초 걸렸다.
+- **고정 설치**: `corepack pnpm install --frozen-lockfile`은 `Lockfile is up to date, resolution step is skipped`로 통과했다(160ms).
+
+| 명령 | 결과 |
+| --- | --- |
+| `node --test tools/ci/check-workspace-protocol.test.mjs` | 14개 모두 통과(실패 0). 기준 트리에서 ㉰가 `undefined`로 실패하던 `FIXCIOW ①`이 이제 통과한다 |
+| `corepack pnpm exec turbo run typecheck --filter=@peaket/ops-svc --dry=json` | 작업 15개. 목록에 `@peaket/onsale-window#build`(과 `#typecheck`)가 있다. 계획 4.3대로 별도 CI 필터를 더할 필요가 없다 |
+| `corepack pnpm exec turbo run typecheck --filter=@peaket/ops-svc` | 13개 작업 모두 성공(캐시 12, 실행 1 — `@peaket/ops-svc:typecheck`의 `tsc --noEmit`), 24.7초. CI 로그의 TS2307이 재현되지 않는다 |
+| `corepack pnpm --filter @peaket/ops-svc test test/cs-cases-intake.test.ts` | 1개 파일·5개 시험 통과(64.9초). 사슬의 실제 호출부가 `dist`와 함께 돈다 |
+| `node --test tools/ci/dockerfile-workspace-deps.test.mjs` | 2개 모두 통과. devDependency라 Dockerfile COPY·build 요구가 없다 |
+| `corepack pnpm lint` | 통과(exit 0) |
+| `python -X utf8 tools/doc-check/check_all.py` | 오류 0, 경고 19(모두 이번 변경 밖의 기존 경고) |
+| `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` | 구현 커밋을 쌓은 뒤 통과: `통과: 묶음 1개, 커밋 4개`(plan 1·test 1·impl 1·review 1). B 묶음이라 구현 리뷰 검사는 돌지 않는다 |
 
 ## 10. 담당 표
 
@@ -203,6 +218,7 @@ node --test tools/ci/dockerfile-workspace-deps.test.mjs
 | plan | ses_da709751bffeLZnEVNtHcd9BPt | deepseek-v4.1-flash | 2026-12-09T13:08+09:00 | 2026-12-09T13:22+09:00 |
 | test | ses_da6fb4292ffecYHJM6FqLyeU73 | deepseek-v4.1-flash | 2026-12-09T13:12+09:00 | 2026-12-09T13:23+09:00 |
 | review | ses_da6f5bc51ffe0xRkKC6ekK1a7V | deepseek-v4.1-flash | 2026-12-09T13:23+09:00 | 2026-12-09T13:27+09:00 |
+| impl | ses_da6ef7ee2ffe1bQEge4a0vbOWX | deepseek-v4.1-flash | 2026-12-09T13:27+09:00 | 2026-12-09T13:42+09:00 |
 
 - 뒤 역할(test·review·impl)은 시작할 때 자기 줄을 더한다. 기록(`record`)은 표에 넣지 않는다. 시험·리뷰·구현은 다른 세션이어야 하고 리뷰 담당은 시험을 쓰지 않는다.
 
