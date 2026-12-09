@@ -53,15 +53,16 @@ describe('F07C ② 미수금 메모리 저장소 키셋', () => {
       expect(page.items.map((r) => r.receivableId), `${read.length + 1}번째 쪽`).toEqual(expected);
       read.push(...page.items.map((r) => r.receivableId));
 
-      if (page.nextCursor === null) {
+      // 마지막 쪽이면 커서를 null로 닫고 멈춘다(끝은 nextCursor null로만 판정한다).
+      cursor = page.nextCursor;
+      if (cursor === null) {
         expect(expected.length).toBeLessThan(2);
-        continue;
+        break;
       }
-      expect(page.nextCursor).not.toBe('');
+      expect(cursor).not.toBe('');
       const last = page.items.at(-1);
       expect(last, 'nextCursor가 있는데 돌려준 줄이 없다').toBeDefined();
-      expect(decodeCursor(page.nextCursor), 'nextCursor가 마지막으로 돌려준 줄의 커서가 아니다').toBe(`${last!.createdAt.getTime()}:${last!.receivableId}`);
-      cursor = page.nextCursor;
+      expect(decodeCursor(cursor), 'nextCursor가 마지막으로 돌려준 줄의 커서가 아니다').toBe(`${last!.createdAt.getTime()}:${last!.receivableId}`);
     }
 
     // 합친 목록이 전체와 같다(중복·누락 없음).

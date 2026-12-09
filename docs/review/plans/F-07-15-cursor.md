@@ -195,6 +195,12 @@ GET /internal/v1/settlements/receivables?limit=<1..100>&cursor=<불투명>&statu
 
 **판정: 시험 고정 보류 — RV-01을 고친 뒤 다시 본다.** RV-01은 올바른 구현을 막는 시험 결함이라 시험 담당이 `Fix-By: test`로 고쳐야 한다. 그 밖의 시험은 계획·정본의 계약과 경계를 정확히 단언하고 기준 트리에서 기록대로 실패한다.
 
+#### 리뷰 반영
+
+- **RV-01(시험 담당, 2026-12-09T23:35+09:00)**: `services/payment-svc/test/settlement-receivable-list.test.ts`와 `services/payment-svc/test-int/receivable-list.int.test.ts`의 쪽 넘김 루프에서 `cursor = page.nextCursor`를 null 검사 **앞**으로 옮기고, 마지막 쪽은 `break`로 멈춘다. 이제 올바른 구현은 마지막 쪽에서 `cursor`가 null로 닫혀 마지막 `expect(cursor).toBeNull()`이 통과한다. 중복·누락 없음, `(createdAt DESC, id DESC)`, `nextCursor`가 마지막 반환 줄의 `${ms}:${id}`, 정확히 `limit`줄인 마지막 쪽의 null 단언은 그대로다. 새 `skip`·`only`·`retry`·고정 대기·`as any`·`as unknown as`는 없다.
+- **기준 실패 재확인(수정 뒤)**: 저장소가 아직 배열을 주므로 두 파일 모두 같은 `page.items` `TypeError`로 실패한다 — payment 단위 `test/settlement-receivable-list.test.ts` **2 failed / 0 passed**, payment 통합 `test-int/receivable-list.int.test.ts` **2 failed / 0 passed**(Docker 잠금 `lane-cs-F-07-15-cursor` docker-2, 23:34:51~23:35, 잡고 놓음).
+- **페이지 모양 임시 확인(커밋하지 않음)**: 같은 정렬·커서 규칙을 흉내 낸 페이지 반환으로 고친 루프를 돌려 2·2·2·1쪽 뒤 `cursor === null`, CLOSED 2줄을 `limit: 2`로 읽은 마지막 쪽도 `nextCursor === null`임을 확인했다.
+
 ## 시험 결과
 
 (구현 담당이 구현 커밋 뒤 채운다. 새 8개·기존 J-T32 ⑤~⑧·contracts·api-client·console 시험, typecheck·lint·doc-check·gateway-routes `--check` 결과를 적는다.)
@@ -235,7 +241,7 @@ GET /internal/v1/settlements/receivables?limit=<1..100>&cursor=<불투명>&statu
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_da5058ebcffeXN6MpnHI1C0CLa | deepseek-v4.1-flash | 2026-12-09T22:40:00+09:00 | 2026-12-09T22:48:43+09:00 |
-| test | ses_da4ef1786ffe8ZB8lA87DuG5j2 | deepseek-v4.1-flash | 2026-12-09T22:56:35+09:00 | 2026-12-09T23:06:53+09:00 |
+| test | ses_da4ef1786ffe8ZB8lA87DuG5j2 | deepseek-v4.1-flash | 2026-12-09T22:56:35+09:00 | 2026-12-09T23:35:25+09:00 |
 | review | ses_da4da18d2ffepyrz49sw4Dg4hM | deepseek-v4.1-flash | 2026-12-09T23:12:00+09:00 | 2026-12-09T23:32:00+09:00 |
 
 ## 감독에게
