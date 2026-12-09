@@ -444,3 +444,34 @@ test('F07C ⑧ 연결 화면은 첫 쪽 100줄과 [더 보기]를 같은 상태 
     '동작 성공이 같은 미수금 줄만 바꾸지 않는다',
   );
 });
+
+test('F07R ① 정산 지급 승인 재인증은 회차 취소 기본 글 대신 지급 묶음 승인을 설명하고 act APPROVAL·패스키 흐름을 쓴다', () => {
+  // 계획 §2의 지급 승인 안내 글(d5 §3.5·§7.10). 문구를 바꾸려면 정본 근거와 함께 계획을 고친다.
+  const settlementDescription =
+    '지급 묶음을 승인하면 결제사에 지급을 요청합니다. 지급한 돈은 결제사가 되돌려 주지 않습니다. 비밀번호와 인증 앱의 6자리 코드를 넣고, 이어서 뜨는 패스키 창에서 확인해 주세요.';
+
+  // 지급 승인 실행 함수(approveBatch) 안의 ops 호출로 그 함수를 자르고, onDone이 그 함수를 가리키는 대화상자를 고른다(RV-07).
+  const exec = functionBlock(page, 'createOpsApprovalRequestApproval(');
+  assert.equal(exec.name, 'approveBatch', '지급 승인 실행 함수가 approveBatch가 아니다');
+  const reauthTags = [...page.matchAll(/<ReauthDialog\b/g)].map((m) => jsxTag(page, m.index));
+  const reauth = reauthTags.find((tag) => onDoneReferences(tag, exec, page));
+  assert.ok(reauth, '지급 승인 실행 함수 approveBatch를 ReauthDialog의 onDone에 넘기지 않는다');
+
+  // 지급 승인은 회차 취소 기본 글이 아니라 결제사 지급 요청임을 설명한다(계획 §0.3·§2).
+  const description = /(?:^|\s)description="([^"]*)"/.exec(reauth)?.[1];
+  assert.ok(description !== undefined, '지급 묶음 승인 재인증에 description을 넘기지 않아 회차 취소 기본 글이 보인다');
+  assert.equal(description, settlementDescription, '지급 묶음 승인 재인증의 description이 계획 §2의 글과 다르다');
+  assert.doesNotMatch(description, /회차 취소/, '지급 묶음 승인 재인증이 회차 취소 기본 글을 그대로 쓴다');
+  assert.match(reauth, /act="APPROVAL"/, '지급 묶음 승인 재인증에 act="APPROVAL"을 넘기지 않는다');
+
+  // 공용 부품의 기본 글·APPROVAL 갈래·패스키 확인 흐름은 그대로다(계획 §0.2).
+  const dialog = read('../../../features/admin-reauth/ReauthDialog.tsx');
+  const reauthApi = read('../../../features/admin-reauth/api.ts');
+  assert.ok(dialog.includes("const APPROVAL_DESCRIPTION = '회차 취소 확정은 되돌릴 수 없습니다."), '공용 기본 글이 회차 취소 확정 글이 아니다');
+  assert.match(dialog, /description = APPROVAL_DESCRIPTION/, '공용 ReauthDialog가 기본 description으로 APPROVAL_DESCRIPTION을 쓰지 않는다');
+  assert.match(dialog, /act === 'APPROVAL' \? await requestApprovalReauth\(/, 'ReauthDialog의 APPROVAL 갈래가 requestApprovalReauth를 부르지 않는다');
+  assert.match(reauthApi, /export function requestApprovalReauth[\s\S]{0,160}act: 'APPROVAL'/, 'requestApprovalReauth가 act APPROVAL로 부르지 않는다');
+  assert.match(reauthApi, /withPasskey: true/, '재인증 요청이 패스키 단계(withPasskey)를 요청하지 않는다');
+  assert.match(reauthApi, /hasPasskeyFactor\(first\.factors\)/, '첫 응답 토큰에서 패스키 factor를 확인하지 않는다');
+  assert.match(reauthApi, /hasPasskeyFactor\(second\.factors\)/, '패스키를 마친 토큰에서 패스키 factor를 확인하지 않는다');
+});

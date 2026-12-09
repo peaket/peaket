@@ -65,10 +65,14 @@ d5 §7.10은 "지급한 돈은 결제사가 되돌려 주지 않습니다"라고
 시험 담당이 시험 커밋 뒤 채운다. 제품 코드는 아직 바꾸지 않는다.
 
 - 계획 단계 확인(2026-12-10, plan 담당): 저장소 밖 임시 탐침으로 현재 트리에서 `description` 부재로 위 3번 단언이 실패함을 확인했다(커밋하지 않음). 태그는 `<ReauthDialog open={reauthOpen} onClose={...} onDone={(token) => void approveBatch(token)} />`이고 공용 기본 글은 "회차 취소 확정은 …"이었다.
+- 시험 담당 확인(2026-12-10, test 담당): 제품 코드를 바꾸지 않은 이 커밋에서 `F07R ①`이 계획 §3 '구현 전 실패' 그대로 1건 실패하고 기존 8건은 통과했다. 저장소 밖 임시 복사본에 계획 §2의 태그를 넣으면 9건 모두 통과함도 확인했다(커밋하지 않음).
 
 | 명령 | 결과 | 한 줄 까닭 |
 | --- | --- | --- |
-| `node --test apps/console-host/src/pages/settlements/ui/wiring.test.mjs` | (시험 담당이 채운다) |  |
+| `node --test apps/console-host/src/pages/settlements/ui/wiring.test.mjs` | 9건 중 8 통과·1 실패(끝 코드 1) | `F07R ①`이 `AssertionError: 지급 묶음 승인 재인증에 description을 넘기지 않아 회차 취소 기본 글이 보인다`로 실패. 기존 J-T32·F07C ⑧ 8건은 통과 |
+| `node --check apps/console-host/src/pages/settlements/ui/wiring.test.mjs` | 통과 | 문법 오류 0 |
+| `corepack pnpm exec eslint apps/console-host/src/pages/settlements/ui/wiring.test.mjs` | 통과(끝 코드 0) | lint 지적 0 |
+| `python -X utf8 tools/doc-check/check_all.py` | 통과(오류 0, 경고 26) | 문서 점검 오류 0 |
 
 ## 리뷰
 
@@ -97,6 +101,7 @@ d5 §7.10은 "지급한 돈은 결제사가 되돌려 주지 않습니다"라고
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_da2f1a882ffeUmCHtCFVPiB1OF | deepseek-v4.1-flash | 2026-12-10T08:00:00+09:00 | 2026-12-10T08:20:00+09:00 |
+| test | ses_da2e84139ffeU550dB0Z1UsCa6 | deepseek-v4.1-flash | 2026-12-10T08:19:00+09:00 | 2026-12-10T08:30:00+09:00 |
 
 ## 감독에게
 
