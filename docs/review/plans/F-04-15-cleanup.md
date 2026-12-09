@@ -272,6 +272,13 @@
 - **역할 검사(구현 커밋 뒤)**: `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` → A 묶음에서 남는 것은 `[구성] Review-Of: impl review 커밋이 없다` 하나다(구현 리뷰 전 기대). 다른 `[구성]`·`[차례]`·`[꼬리말]`·`[시험 파일]` 실패는 없다.
 - **IR-01(문서 시점 정정, 시험 없음)**: `docs/review/plans/F-04-15-stage.md` `## 시험 결과`의 환경 줄에 실행 당시 바탕 `3b7658b9c`와 현재 가지 바탕 `40a6bdbfc`를 나눠 적고, 임시 0063 고침 줄을 "실행 당시 바탕 기준"으로 밝혀 R-979(`e7a952e9d`, 0063 고침 `947b8a2c6` 포함) 뒤에는 필요 없다고 고쳤다. 기록 수치·통합 12/12·무대 6/6은 그대로다. 문서만 고쳤고(`git diff --cached --name-only`가 계획 파일 둘), `python -X utf8 tools/doc-check/check_all.py` 오류 0·경고 26, `git diff --check` 0을 확인했다. `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`는 통과했다(문서만 바꾼 이 구현 커밋은 코드 고침으로 세지 않아, 마지막 코드 고침 `a225591df` 뒤 구현 리뷰 `c4e2a5f31`이 차례를 채운다).
 
+## 기록
+
+- **기록 담당(2026-12-10, `ses_da46088ccffelAzvOUOn1DmkNS`, deepseek-v4.1-flash)**: 이 doc 커밋 하나로 `docs/PROGRESS.md` R-989(F-04-15-cleanup, A, LCH-310), `docs/BUILD_ORDER.md` F-04-15 행 비고·LCH-310 단계 줄 꼬리, `docs/lanes/lane6-cleanup.md`의 IR-02~06 닫힘 표시와 남은 몫, 이 절을 담았다. 가장 오래된 진행 로그 R-984·R-985는 `docs/progress-archive.md`로 옮겨 `docs/PROGRESS.md`를 40,960바이트 아래(39,503바이트)로 지켰다. 코드·시험·계약·생성물·`deploy/`·`infra/`·`loadtest/`는 바꾸지 않았다.
+- **닫힌 것**: IR-02(시드·제품 `ACTION_REQUESTED.detail.eventId`, `F04C ①`~`③`), IR-05(목록 `['PENDING_APPROVAL','FAILED']`·FAILED 안내 글·상세 링크, `F04C ④`~`⑦`), IR-06(`FRAUD_OFF` 한 곳), IR-04(F-04-15-stage `## 시험 결과`의 바탕·전체 ops 수), IR-03(관제 첫 JS 7.5kB ≤ 250kB, `js-baseline.json` 불변). 구현 리뷰 IR-01도 닫혔다.
+- **남은 것**: 사람 브라우저 확인/T2(예정, 아직 없음)와 T4 운영 그래프 원천뿐이다. 그래서 LCH-310은 `[ ]`, F-04-15는 `일부 완료`이고, `docs/release/v1-scope.md`·`v1-scope.json`의 F-04-15 상태(`일부 완료`·frozen-local)는 바꾸지 않았다.
+- **게이트(2026-12-10, 이 작업 폴더)**: `python -X utf8 tools/doc-check/check_all.py` 오류 0·경고 26(기존 것만), `node tools/ci/ledger.mjs --batch F-04-15` 12항목·ID만 0·빈칸 0·`--check` 통과, `node tools/ci/release-scope.mjs --check` 통과(기능 118·release 39·frozen-local 79), `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` 통과. `records.mjs --check`는 이 가지에 아직 없는 R-989 행을 요구하므로 정합 표·`00-summary`는 열차 합치기 뒤로 미룬다(R 번호는 계획 §7의 R-989를 그대로 쓴다).
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
