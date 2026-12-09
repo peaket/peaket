@@ -1,13 +1,19 @@
 // peaket-runbook 진입점 조립(IR027-01·02): 제어 갈래는 대기열 Redis를 열지 않고 실제 gRPC·감사·주소로 간다.
-// RB-35 갈래만 대기열 Redis를 연다. KMS·S3 Object Lock은 포트·미실행 골격이다.
+// RB-35 갈래만 대기열 Redis를 연다. KMS·S3 Object Lock은 실제 어댑터를 쓰고, 흉내 주소·파일 sink는 local·ci만 허용한다.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { KMSClient } from '@aws-sdk/client-kms';
+import type { S3Client } from '@aws-sdk/client-s3';
 import { type Clock, systemClock } from '@peaket/platform';
 import { RedisBatchStore } from './modules/batch/index.js';
 import { commanderKeysFromProcess, kmsRunbookSigner, RedisRb35Store, runRunbookCli, type Rb35Store, type RunbookDeps } from './modules/rb35/index.js';
-import { FileRunbookAuditSink, GrpcRunbookControlTransport, isControlFile, isControlPreset, S3RunbookAuditSink, type RunbookControlService } from './modules/runbook/index.js';
+import { FileRunbookAuditSink, GrpcRunbookControlTransport, isControlFile, isControlPreset, S3RunbookAuditSink, type RunbookAuditSink, type RunbookControlService } from './modules/runbook/index.js';
 
-const LOCAL_ENVS = ['local', 'ci', 'demo'];
+/** 흉내 KMS·S3·파일 sink를 허용하는 환경(ADR-0366 결정 8). demo는 셋 다 거부한다(계획 §3.2) */
+const LOCAL_ENVS = ['local', 'ci'];
+/** 시뮬레이터 파라미터를 허용하는 환경도 local·ci뿐이다(계획 §3.2) */
+const SIMULATOR_ENVS = ['local', 'ci'];
+/** PEAKET_ENV가 없으면 운영(prod)으로 본다 */
+const envNameOf = (env: Readonly<Record<string, string | undefined>>): string => env.PEAKET_ENV ?? 'prod';
 const CONTROL_ADDR_ENV: Readonly<Record<RunbookControlService, string>> = {
   'purchase-svc': 'PEAKET_PURCHASE_CONTROL_GRPC_ADDRS',
   'admission-ctrl': 'PEAKET_ADMISSION_CONTROL_GRPC_ADDRS',
@@ -42,12 +48,25 @@ function controlAddresses(env: Readonly<Record<string, string | undefined>>): Pa
   return out;
 }
 
-function auditSinkFromEnv(env: Readonly<Record<string, string | undefined>>) {
+/**
+ * 제어 갈래의 감사 sink 조립(계획 §3.2 표). 파일 sink·흉내 S3 주소는 local·ci만이고,
+ * prod·staging·demo·값 없음에서 그것들을 주면 시작하지 않고 던진다. 아무것도 없으면 undefined다.
+ */
+export function runbookAuditSinkFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+  o: { clock?: Clock; s3Client?: Pick<S3Client, 'send'> } = {},
+): RunbookAuditSink | undefined {
+  const local = LOCAL_ENVS.includes(envNameOf(env));
   const dir = env.PEAKET_RUNBOOK_AUDIT_DIR;
-  if (dir) return new FileRunbookAuditSink(dir);
+  if (dir) {
+    if (!local) throw new Error(`PEAKET_RUNBOOK_AUDIT_DIR는 ${LOCAL_ENVS.join('·')}에서만 쓴다`);
+    return new FileRunbookAuditSink(dir);
+  }
   const bucket = env.PEAKET_RUNBOOK_AUDIT_BUCKET;
-  if (bucket) return new S3RunbookAuditSink(bucket);
-  return undefined;
+  if (!bucket) return undefined;
+  const endpoint = env.PEAKET_RUNBOOK_AUDIT_S3_ENDPOINT;
+  if (endpoint && !local) throw new Error(`PEAKET_RUNBOOK_AUDIT_S3_ENDPOINT는 ${LOCAL_ENVS.join('·')}에서만 쓴다`);
+  return new S3RunbookAuditSink({ bucket, endpoint, clock: o.clock, client: o.s3Client });
 }
 
 const noStore: Rb35Store = {
@@ -87,15 +106,18 @@ export async function runRunbookCliMain(o: RunbookCliMainOptions): Promise<numbe
   const env = o.env;
   const clock = o.clock ?? systemClock;
   const print = o.print ?? ((line: string) => void process.stdout.write(`${line}\n`));
+  const envName = envNameOf(env);
+  const local = LOCAL_ENVS.includes(envName);
+  // kmsSign을 주입해도 흉내 KMS 주소는 운영 환경에서 진입점부터 막는다(계획 §3.2)
+  const kmsEndpoint = env.PEAKET_KMS_ENDPOINT;
+  if (kmsEndpoint && !local) throw new Error(`PEAKET_KMS_ENDPOINT는 ${LOCAL_ENVS.join('·')}에서만 쓴다`);
   const keys = commanderKeysFromProcess(env as Record<string, string | undefined>);
   const control = isControlInvocation(o.argv, env);
   const kms =
     o.kmsSign ??
     (() => {
       const region = env.AWS_REGION ?? 'ap-northeast-2';
-      const endpoint = env.PEAKET_KMS_ENDPOINT;
-      if (endpoint && !LOCAL_ENVS.includes(env.PEAKET_ENV ?? 'prod')) throw new Error(`PEAKET_KMS_ENDPOINT는 ${LOCAL_ENVS.join('·')}에서만 쓴다`);
-      const client = new KMSClient({ region, ...(endpoint ? { endpoint } : {}), maxAttempts: 2, requestHandler: { connectionTimeout: 1_000, requestTimeout: 2_000, throwOnRequestTimeout: true } });
+      const client = new KMSClient({ region, ...(kmsEndpoint ? { endpoint: kmsEndpoint } : {}), maxAttempts: 2, requestHandler: { connectionTimeout: 1_000, requestTimeout: 2_000, throwOnRequestTimeout: true } });
       return kmsRunbookSigner(client);
     })();
   const common: RunbookDeps = {
@@ -107,11 +129,11 @@ export async function runRunbookCliMain(o: RunbookCliMainOptions): Promise<numbe
     print,
     kmsSign: kms,
     ...(env.PEAKET_RUNBOOK_SIGNING_KEY ? { defaultSigningKey: env.PEAKET_RUNBOOK_SIGNING_KEY } : {}),
-    allowSimulator: LOCAL_ENVS.includes(env.PEAKET_ENV ?? 'prod'),
+    allowSimulator: SIMULATOR_ENVS.includes(envName),
   };
   if (control) {
     const transport = new GrpcRunbookControlTransport();
-    const audit = auditSinkFromEnv(env);
+    const audit = runbookAuditSinkFromEnv(env);
     try {
       return await runRunbookCli(o.argv, {
         ...common,

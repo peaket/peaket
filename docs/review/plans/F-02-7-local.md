@@ -361,7 +361,40 @@ A 등급: 구현이 고정된 시험을 모두 통과하고 `## 시험 결과`�
 
 ## 시험 결과
 
-구현 담당이 §8 게이트 결과를 명령·시험 수·실패 수로 적는다.
+구현 담당(2026-12-09, Docker 잠금 `lane-obs-F-02-7-local`, 끝난 컨테이너는 `docker rm -f -v`로 지웠다). 시험 파일은 고치지 않았다.
+
+| 명령 | 시험 수 | 실패 | 결과 |
+| --- | --- | --- | --- |
+| `pnpm --filter @peaket/admission-ctrl test test/f027-s3-audit-sink.test.ts test/f027-runbook-cli-control.test.ts test/rb35-cli.test.ts` | 33 | 0 | 통과. `F027L-03`~`05`·`C-T28 ⑮`(PARTIAL 재전송·합치기)·`rb35-cli` 8개 |
+| `pnpm --filter @peaket/admission-ctrl test` | 443 | 0 | 통과(회귀) |
+| `pnpm --filter @peaket/admission-ctrl test:integration test-int/f027-runbook-kms-anchor.int.test.ts` | 16 | 1 | `C-T28 ⑲`(a) 하나가 시험 도우미의 인자 해석 결함으로 실패한다(아래 `## 시험 이의`). 같은 파일을 시험 사본에서 그 한 줄만 `securityEvents().length` 전후 비교로 바꾸면 16/16 통과해 구현 판정은 맞다 |
+| `pnpm --filter @peaket/admission-ctrl test:integration test-int/kms-seed.int.test.ts` | 4 | 0 | 통과(회귀) |
+| `pnpm --filter @peaket/ops-svc test:integration test-int/f027-runbook-e2e.int.test.ts` | 5 | 0 | 통과. `C-T13 ④⑤`·`C-T28 ㉒㉓`·`F027L-02` |
+| `pnpm --filter @peaket/purchase-svc test test/f027-runbook-bundle.test.ts` | 12 | 0 | 통과(회귀) |
+| `pnpm --filter @peaket/queue-svc test test/f027-runbook-control.test.ts` | 1 | 0 | 통과(회귀) |
+| `pnpm --filter @peaket/payment-svc test test/f027-runbook-control.test.ts` | 1 | 0 | 통과(회귀) |
+| `pnpm --filter @peaket/platform test test/runbook-platform.test.ts` | 1 | 0 | 통과(회귀) |
+| `pnpm --filter @peaket/admission-ctrl typecheck` | — | — | 통과 |
+| `pnpm --filter @peaket/ops-svc typecheck` | — | — | 통과 |
+| `pnpm lint` | — | — | 통과 |
+| `python -X utf8 tools/doc-check/check_all.py` | — | — | 오류 0·경고 19(기존 경고) |
+| `node --test "deploy/platform/mesh/test/*.test.mjs"` | 33 | 0 | 통과 |
+| `node tools/ci/ledger.mjs --batch F-02-7 --require` | 8 | 0 | 항목 8개 모두 자동 시험, `장부 확인 통과(미검증 0, 다른 단계 0)` |
+| `node tools/ci/ledger.mjs --batch F-02-7 --check` | — | — | 1. 생성된 장부 파일 여섯(`analytics`·`control-tower`·`notify`·`offline-gate`·`queue-admission`·`support`)이 낡아 "다시 쓴다"고 나온다. 시험 커밋이 새 시험 이름을 더했고 장부 생성물은 기록 단계가 다시 쓴다(계획 §6 '장부를 고치지 않는다'). 범위 판정은 `--require`로 통과했다 |
+| `node tools/ci/release-scope.mjs --check` | — | — | 통과(기능 118개, release 39·frozen-local 79) |
+| `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` | — | 1 | 구현 커밋 뒤 `[구성] Review-Of: impl review 커밋이 없다` 하나만 남는다(아래 '구현 커밋' 줄) |
+
+- 구현 커밋: `feat(ops,admission): F-02-7-local — 런북 KMS 2인 서명·S3 감사·비상 Job·메시 정책 로컬 구현 (F-02-7, OPS-310)`(SHA는 커밋 뒤 기록).
+- S3 SDK가 요청 경로에 붙이는 `x-id` 쿼리는 실제 요청 경로에서 뺐다. 감사 중계가 객체 이름을 그대로 대조하고, 이 표시는 객체 이름·보존 판정에 쓰이지 않는다.
+- Docker 통합은 잠금 `lane-obs-F-02-7-local`만 잡았다(`docker-all` 아님). 끝난 moto·Valkey·PostgreSQL 컨테이너는 남기지 않았다.
+
+## 시험 이의
+
+- **대상**: `services/admission-ctrl/test-int/f027-runbook-kms-anchor.int.test.ts:488`의 `expect(securityEvents(logsBefore)).toHaveLength(0)`(`C-T28 ⑲`(a) 같은 파일 재실행 뒤 받는 쪽 로그 0).
+- **무엇이 틀렸나**: `securityEvents(from)`은 `from`을 **줄 번호**로 읽는다(`logs.lines.slice(from)`, 같은 파일 `:195-206`). 그런데 호출부는 `const logsBefore = securityEvents().length`처럼 **사건 수**를 넘긴다. 이 파일의 `C-T28 ⑯`·`⑰`도 같은 인자 불일치를 쓰지만 우연히 통과하고, `⑲`(a)만 0을 단언해 드러난다.
+- **왜 실패하나**: (a) 시점의 `logs.lines`는 여섯 줄이다 — 시작 경고 둘(`자동 제어 입력이 없어(PEAKET_PROMETHEUS_URL) AIMD…`·`PEAKET_KAFKA_BROKERS가 없어 제어 설정 토픽…`)과 보안 사건 넷(`signature-count`·`same-operator`·`expired`·`not-yet-valid`). `logsBefore`는 사건 수 4이므로 `logs.lines.slice(4)`가 앞 시험 `C-T28 ⑱`의 `expired`·`not-yet-valid` 두 줄을 다시 센다. 구현은 (a)에서 S3의 `APPLIED` 결과를 읽어 받는 쪽에 아무것도 보내지 않았고(그래서 `이미 적용됐다`가 출력되고 `again.code`는 0), 받는 쪽 로그도 늘지 않았다.
+- **확인**: 시험 사본에서 그 한 줄만 `expect(securityEvents().length).toBe(logsBefore)`로 바꾸면 16/16이 통과한다. 시작 경고 둘을 없애거나 서비스 로그를 줄이는 것은 이 묶음 범위 밖이고, 시험을 고치지 않는다는 규칙에 따라 구현은 그대로 두었다.
+- **요청**: 시험 담당이 다음 시험 커밋에서 도우미를 사건 배열 기준으로 고치거나(`securityEvents(fromEvent = 0)`), 호출부에 줄 번호(`logs.lines.length`)를 넘기게 고친다. `⑯`·`⑰`의 같은 인자도 함께 본다. `⑲`(b)~(d)와 다른 15개 시험은 이 파일에서 통과했고, 구현 판정에는 영향이 없다.
 
 ## 담당 표
 
@@ -373,6 +406,7 @@ A 등급: 구현이 고정된 시험을 모두 통과하고 `## 시험 결과`�
 | test | ses_da717cfc4ffebXN0ibvgTr5yv1 | deepseek-v4.1-flash | 2026-12-09T12:55+09:00 | 2026-12-09T13:30+09:00 |
 | review | ses_da6f337c1ffeA5XxJmrub6dkFY | deepseek-v4.1-flash | 2026-12-09T13:31+09:00 | 2026-12-09T13:44+09:00 |
 | test | ses_da6deaeceffeF7lI6uwhsN16l7 | deepseek-v4.1-flash | 2026-12-09T13:50+09:00 | 2026-12-09T14:00+09:00 |
+| impl | ses_da6c4ad9affefoTQQS2BtUpStf | deepseek-v4.1-flash | 2026-12-09T14:12+09:00 | 2026-12-09T14:46+09:00 |
 
 ## 감독에게
 

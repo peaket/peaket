@@ -3,7 +3,7 @@
 import { parseArgs } from 'node:util';
 import { canonicalizeRunbook, type Clock, parseRunbookControl, RUNBOOK_BUNDLE_VALID_MS, RUNBOOK_REASON_MAX, runbookApprovalOf, type RunbookControlBundle, type RunbookService, type RunbookSignature, uuidv7, verifyRunbookControl } from '@peaket/platform';
 import { keyForSigner, type CommanderKeyLike, operatorKeysOf } from './keys.js';
-import { isControlPreset, type ControlPreset, type RunbookAuditSink, type RunbookControlTransport } from '../domain/ports.js';
+import { isControlPreset, type ControlPreset, type RunbookAuditResult, type RunbookAuditSink, type RunbookControlTransport } from '../domain/ports.js';
 import { buildPreset, PresetError } from '../domain/presets.js';
 
 export interface ControlCliDeps {
@@ -33,6 +33,40 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 interface SignedControlFile {
   bundle: RunbookControlBundle;
   signatures: { keyId: string; signature: string }[];
+}
+
+/** 결과의 applied·failed 줄. replayed는 받는 쪽이 '이미 적용됨'으로 답한 줄이다 */
+interface AuditApplied {
+  service: string;
+  address: string;
+  podName: string;
+  appliedVersion: number;
+  appliedAtMs: number;
+  replayed?: true;
+}
+interface AuditFailed {
+  service: string;
+  address: string;
+  reason: string;
+}
+
+/** 전송 실패를 결과 사유로 옮긴다(rejected:는 받는 쪽 거부, replayed는 적용으로 센다) */
+function failureReasonOf(err: unknown): string {
+  const code = (err as { code?: number }).code;
+  const message = err instanceof Error ? err.message : '';
+  const details = (err as { details?: unknown }).details;
+  const text = typeof details === 'string' && details !== '' ? details : message;
+  return code === 4
+    ? 'send-deadline'
+    : code === 16
+      ? `rejected:${text || 'rejected'}`
+      : code === 6
+        ? text === 'conflict' || message.endsWith('conflict')
+          ? 'conflict'
+          : 'replayed'
+        : code === 14
+          ? `unavailable:${text || 'unavailable'}`
+          : 'send-failed';
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -196,84 +230,91 @@ async function run(args: string[], deps: ControlCliDeps): Promise<number> {
   });
   if (!verified.ok) {
     deps.print(`서명 확인 실패: ${verified.reason}`);
+    if (verified.reason === 'expired') deps.print('묶음이 만료됐다. 새 명령 ID로 다시 만들어야 한다.');
     return EXIT.verify;
   }
   if (!deps.audit) throw new ControlCliError('감사 sink가 없다', EXIT.external);
-  let earlier;
+  let earlier: RunbookAuditResult | null;
   try {
     earlier = await deps.audit.readResult(bundle.commandId);
   } catch {
     throw new ControlCliError('감사 sink를 읽지 못했다', EXIT.external);
   }
-  if (earlier) {
-    if (earlier.outcome === 'APPLIED') {
-      deps.print(`이미 적용됐다: APPLIED (명령 ID ${bundle.commandId})`);
-      return EXIT.ok;
-    }
-    if (earlier.outcome === 'REJECTED') {
-      deps.print(`이전 결과: REJECTED (명령 ID ${bundle.commandId})`);
-      return EXIT.rejected;
-    }
-    deps.print(`이전 결과: ${earlier.outcome} (명령 ID ${bundle.commandId})`);
-    return EXIT.timeout;
+  if (earlier?.outcome === 'APPLIED') {
+    deps.print(`이미 적용됐다: APPLIED (명령 ID ${bundle.commandId})`);
+    return EXIT.ok;
+  }
+  if (earlier?.outcome === 'REJECTED') {
+    deps.print(`이전 결과: REJECTED (명령 ID ${bundle.commandId})`);
+    return EXIT.rejected;
   }
   if (!deps.control) throw new ControlCliError('제어 전송 포트가 없다', EXIT.external);
-  for (const service of services) {
-    if (!deps.controlAddresses?.[service]?.length) throw new ControlCliError(`받는 쪽 주소가 없다: ${service}`, EXIT.external);
-  }
-  try {
-    await deps.audit.writeIntent({
-      v: 1,
-      type: 'intent',
-      commandId: bundle.commandId,
-      services: [...services].sort(),
-      canonicalBundle: bytes.toString('base64'),
-      signatures: signatures.map((s) => ({ keyId: s.keyId, signature: s.signature.toString('base64') })),
-      issuedAt: bundle.issuedAt,
-      expiresAt: bundle.expiresAt,
-      writtenAtMs: deps.clock.now(),
-    });
-  } catch {
-    deps.print('감사 기록을 남기지 못해 보내지 않았다');
-    return EXIT.external;
-  }
 
-  const applied: { service: string; address: string; podName: string; appliedVersion: number; appliedAtMs: number }[] = [];
-  const failed: { service: string; address: string; reason: string }[] = [];
-  for (const service of services) {
-    const desiredStateJson = JSON.stringify(bundle.requests[service]);
-    for (const address of deps.controlAddresses![service]!) {
-      try {
-        const ack = await deps.control.send(address, {
-          commandId: bundle.commandId,
-          scope: bundle.scope,
-          kind: bundle.kind,
-          version: bundle.version,
-          desiredStateJson,
-          canonicalBundle: bytes,
-          signatures,
-        });
-        applied.push({ service, address, podName: ack.podName, appliedVersion: ack.appliedVersion, appliedAtMs: ack.appliedAtMs });
-      } catch (err) {
-        const code = (err as { code?: number }).code;
-        const message = err instanceof Error ? err.message : '';
-        const reason =
-          code === 4
-            ? 'send-deadline'
-            : code === 16
-              ? `rejected:${message || 'rejected'}`
-              : code === 6
-                ? message === 'conflict'
-                  ? 'conflict'
-                  : 'replayed'
-                : code === 14
-                  ? `unavailable:${message || 'unavailable'}`
-                  : 'send-failed';
+  const applied: AuditApplied[] = [];
+  const failed: AuditFailed[] = [];
+  const sendOne = async (service: string, address: string): Promise<void> => {
+    const desired = bundle.requests[service];
+    if (desired === undefined) {
+      failed.push({ service, address, reason: 'mismatch' });
+      return;
+    }
+    try {
+      const ack = await deps.control!.send(address, {
+        commandId: bundle.commandId,
+        scope: bundle.scope,
+        kind: bundle.kind,
+        version: bundle.version,
+        desiredStateJson: JSON.stringify(desired),
+        canonicalBundle: bytes,
+        signatures,
+      });
+      applied.push({ service, address, podName: ack.podName, appliedVersion: ack.appliedVersion, appliedAtMs: ack.appliedAtMs });
+    } catch (err) {
+      const reason = failureReasonOf(err);
+      if (reason === 'replayed') {
+        // 받는 쪽이 '이미 적용됨'으로 답한 주소는 적용으로 센다(계획 §3.3). 판은 묶음 version이다
+        applied.push({ service, address, podName: '', appliedVersion: bundle.version, appliedAtMs: 0, replayed: true });
+      } else {
         failed.push({ service, address, reason });
       }
     }
+  };
+
+  if (earlier) {
+    // PARTIAL·FAILED: 앞 applied는 그대로 두고 이전 failed 주소에만 같은 ID·판·서명으로 다시 보낸다(계획 §3.3)
+    if (earlier.failed.length === 0) {
+      deps.print(`이전 결과: ${earlier.outcome}. 다시 보낼 실패 주소가 없어 보내지 않았다 (명령 ID ${bundle.commandId})`);
+      return EXIT.external;
+    }
+    applied.push(...earlier.applied);
+    deps.print(`이전 결과: ${earlier.outcome}. 실패한 주소 ${earlier.failed.length}곳에만 다시 보낸다 (명령 ID ${bundle.commandId}).`);
+    for (const target of earlier.failed) await sendOne(target.service, target.address);
+  } else {
+    for (const service of services) {
+      if (!deps.controlAddresses?.[service]?.length) throw new ControlCliError(`받는 쪽 주소가 없다: ${service}`, EXIT.external);
+    }
+    try {
+      await deps.audit.writeIntent({
+        v: 1,
+        type: 'intent',
+        commandId: bundle.commandId,
+        services: [...services].sort(),
+        canonicalBundle: bytes.toString('base64'),
+        signatures: signatures.map((s) => ({ keyId: s.keyId, signature: s.signature.toString('base64') })),
+        issuedAt: bundle.issuedAt,
+        expiresAt: bundle.expiresAt,
+        writtenAtMs: deps.clock.now(),
+      });
+    } catch {
+      deps.print('감사 기록을 남기지 못해 보내지 않았다');
+      return EXIT.external;
+    }
+    for (const service of services) {
+      for (const address of deps.controlAddresses![service]!) await sendOne(service, address);
+    }
   }
-  const rejectedOnly = failed.length > 0 && failed.every((f) => f.reason.startsWith('rejected:') || f.reason === 'replayed' || f.reason === 'conflict');
+
+  const rejectedOnly = failed.length > 0 && failed.every((f) => f.reason.startsWith('rejected:') || f.reason === 'conflict');
   const outcome = failed.length === 0 ? 'APPLIED' : applied.length === 0 ? (rejectedOnly ? 'REJECTED' : 'FAILED') : 'PARTIAL';
   const postReviewRequired = runbookApprovalOf(bundle) === 'ONE_COMMANDER';
   try {

@@ -39,7 +39,15 @@ export interface RunbookAuditResult {
   readonly type: 'result';
   readonly commandId: string;
   readonly outcome: 'APPLIED' | 'REJECTED' | 'PARTIAL' | 'FAILED';
-  readonly applied: readonly { readonly service: string; readonly address: string; readonly podName: string; readonly appliedVersion: number; readonly appliedAtMs: number }[];
+  /** replayed: 다시 보냈더니 받는 쪽이 '이미 적용됨'으로 답한 줄(적용으로 센다, 계획 §3.3) */
+  readonly applied: readonly {
+    readonly service: string;
+    readonly address: string;
+    readonly podName: string;
+    readonly appliedVersion: number;
+    readonly appliedAtMs: number;
+    readonly replayed?: true;
+  }[];
   readonly failed: readonly { readonly service: string; readonly address: string; readonly reason: string }[];
   readonly postReviewRequired: boolean;
   readonly finishedAtMs: number;
