@@ -368,7 +368,62 @@ node tools/ci/roles-check.mjs   # 기록·합치기 직전
 
 A 등급: 구현이 고정된 시험을 모두 통과하고 `## 시험 결과`를 적은 뒤, 시험·구현을 맡지 않은 새 세션이 본다. 받는 것: `git diff <시험 고정 커밋>..<구현 끝 커밋>`, 지시서, 이 계획, 장부, 정본 해당 줄, ASVS 표. 여섯 관점(① 판정 기준 대조 ② A 불변식 ③ 동시·되돌림·장애 ④ 멱등 ⑤ 시험이 덮지 않는 곳 ⑥ 자주 놓친 결함)마다 지적 또는 '확인했으나 문제 없음' 한 줄, 지적 번호 `IR-NN`. 한 바퀴만, 고친 곳만 다시 본다. 높음·보안·통과 기준만 이 묶음에서 시험 먼저로 고친다.
 
-판정: 리뷰 담당이 채운다.
+- **세션**: `ses_da6922d43ffe8kNV36qlExvKMe`(모델 `deepseek-v4.1-flash`), 2026-12-09 15:13~15:39 KST. 계획·시험·구현을 맡지 않은 새 세션이다. 한 바퀴만 보았고, 고칠 곳을 찾지 못해 코드를 고치지 않았다.
+- **받은 것**: 구현 커밋 `e6b4d45ec`(첫 부모 `0448a648c`)의 12개 파일(`+358 −94`: 소스 다섯·`package.json`·`pnpm-lock.yaml`·ADR-0449·control-tower·ASVS·RB-08·계획), 시험 이의 `ed3d5175c`(첫 부모 `e6b4d45ec`)의 `e6b4d45ec..ed3d5175c`(계획 + 통합 시험 도우미 11줄), 고정 시험 `ed3d5175c`. 시험 리뷰 고정점 `01bdd8eb3`은 이 가지 밖의 커밋이라 내용으로 대조했다: `01bdd8eb3`과 이 가지의 시험 커밋 `c9602e229`의 `services/**` 차이는 develop에서 온 `ops-svc/package.json` 한 줄뿐이고, 고정 시험 파일은 같다. 계획 §3·§5·§5.5·§6·`## 시험 결과`·`### 시험 리뷰` RV-01~06·`#### 시험 이의 반영`, 정본 `docs/features/control-tower.md` §5·C-T13·C-T28, `docs/api/guidelines.md` §5·§8, ASVS 4.1.5·16.3.3·16.5.2, ADR-0053 결정 11, ADR-0341 결정 5, ADR-0366 결정 8, ADR-0149 결정 5, ADR-0381·ADR-0443, 새 ADR-0449를 읽었다.
+- **명령과 결과**: Docker 잠금은 `lane-obs-F-02-7-local`만 잡았다(다른 갈래가 `docker` 자리를 쥐고 있어 `docker-2` 자리를 받았다). 끝난 moto·Valkey·PostgreSQL 컨테이너는 남기지 않았고, 두 번째 ops 통합 실행은 `PEAKET_TEST_CONTAINER_PREFIX`로 컨테이너 이름을 붙여 정리까지 확인했다. 다른 갈래가 남긴 PostgreSQL 컨테이너 다섯은 이 묶음 것이 아니다(이름을 붙인 실행에서 남은 컨테이너 0).
+
+| 명령 | 결과 |
+| --- | --- |
+| `corepack pnpm --filter @peaket/admission-ctrl test test/f027-s3-audit-sink.test.ts test/f027-runbook-cli-control.test.ts test/rb35-cli.test.ts` | **33/33 통과**(3파일) |
+| `corepack pnpm --filter @peaket/admission-ctrl test` | **443/443 통과**(28파일) |
+| `corepack pnpm --filter @peaket/admission-ctrl test:integration test-int/f027-runbook-kms-anchor.int.test.ts` | **16/16 통과**(C-T13 ①~③, C-T28 ⑯~㉑, 16.3.3 ①, 16.5.2 ①~④, 4.1.5 ①, F027L-01) |
+| `corepack pnpm --filter @peaket/admission-ctrl test:integration test-int/kms-seed.int.test.ts` | **4/4 통과**(회귀) |
+| `corepack pnpm --filter @peaket/ops-svc test:integration test-int/f027-runbook-e2e.int.test.ts` | **5/5 통과**(C-T13 ④⑤, C-T28 ㉒㉓, F027L-02). 두 번 돌렸고 두 번 다 통과 |
+| `corepack pnpm --filter @peaket/purchase-svc test test/f027-runbook-bundle.test.ts` | **12/12 통과**(회귀) |
+| `corepack pnpm --filter @peaket/queue-svc test test/f027-runbook-control.test.ts` | **1/1 통과**(회귀) |
+| `corepack pnpm --filter @peaket/payment-svc test test/f027-runbook-control.test.ts` | **1/1 통과**(회귀) |
+| `corepack pnpm --filter @peaket/platform test test/runbook-platform.test.ts` | **1/1 통과**(회귀) |
+| `node --test "deploy/platform/mesh/test/*.test.mjs"` | **33/33 통과** |
+| `corepack pnpm exec turbo run build --filter=@peaket/admission-ctrl^... --filter=@peaket/purchase-svc^... --filter=@peaket/queue-svc^... --filter=@peaket/ops-svc^...` | **10/10 작업 통과** |
+| `corepack pnpm exec turbo run typecheck --filter=@peaket/admission-ctrl --filter=@peaket/ops-svc` | **14/14 작업 통과** |
+| `corepack pnpm lint` | **exit 0**, 경고 없음 |
+| `python -X utf8 tools/doc-check/check_all.py` | 오류 0·경고 19(기존 경고) |
+| `node tools/ci/ledger.mjs --batch F-02-7 --require` | 항목 8개 모두 자동 시험, `장부 확인 통과(미검증 0, 다른 단계 0)` |
+| `node tools/ci/ledger.mjs --batch F-02-7 --check` | 생성 장부 여섯(`analytics`·`control-tower`·`notify`·`offline-gate`·`queue-admission`·`support`)이 낡아 "다시 쓴다". 시험이 시험 이름을 더한 결과이고 기록 단계가 다시 쓴다(계획 §6) |
+| `node tools/ci/release-scope.mjs --check` | 통과(기능 118개, release 39·frozen-local 79) |
+| `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` | 이 커밋 전에는 `[구성] Review-Of: impl review 커밋이 없다` 하나. 이 커밋을 넣은 뒤 통과(아래 판정) |
+
+- **여섯 관점**:
+  - **① 판정 기준 대조**: 계획 §3.1·§3.2·§3.3의 줄과 L1~L13을 코드·시험에 하나씩 대조했다. 객체 이름 `runbook/v1/<id>/{intent,result}.json`, 컴플라이언스·달력 7년·SHA-256, 환경 표의 일곱 줄(값 없음→prod 포함), `APPLIED`/`REJECTED` 전송 0, `PARTIAL`/`FAILED` 실패 주소만 재전송, `replayed`를 적용으로 셈, `conflict` 거부, 만료 3·새 명령 ID 안내가 계획과 같다. 어긋난 곳은 없다.
+  - **② A 불변식**: 구현 커밋은 시험 파일을 건드리지 않았고(`0448a648c..e6b4d45ec`에 `test/`·`test-int/` 없음), 시험 이의 커밋은 `securityEvents` 도우미와 계획 두 파일만 바꿨다. 그 수정은 `from`을 사건 수로 읽게 뜻을 맞춘 것이고 `C-T28 ⑲(a)`의 새 사건 0·상태 그대로 단언을 약화하지 않았다. 시험 리뷰·구현 리뷰 세션이 겹치지 않는다.
+  - **③ 동시·되돌림·장애**: KMS 끊김·무응답·없는 키는 `sign` 6에 묶음 파일 바이트 그대로이고, intent/result 쓰기 실패·앵커 읽기 500은 보내지 않고 6이며, result 실패 뒤 같은 파일 재실행은 `replayed`를 적용으로 세어 APPLIED다. 한 받는 쪽이 멈추면 PARTIAL·4 뒤 실패 주소만 재전송하고, 재시작 뒤 낮은 판은 큰 판을 되돌리지 않는다(F027L-01). 동시 요청(`in-flight`, 14)은 실패로 남아 다음 재전송에서 다시 시도된다. 문제 없음.
+  - **④ 멱등**: `APPLIED`·`REJECTED`는 보내지 않고, `PARTIAL`·`FAILED`는 같은 ID·판·서명으로 이전 `failed` 주소에만 보낸다. 앞 `applied`의 `podName`·`appliedVersion`·`appliedAtMs`를 그대로 보존하고, 받는 쪽 `replayed`는 `podName: ''`·`appliedVersion: <묶음 version>`·`appliedAtMs: 0`·`replayed: true`로 적용에 싣는다. `failed`가 빈 `PARTIAL`·`FAILED`는 6으로 보내지 않는다. 같은 파일을 여러 번 돌려도 받는 쪽 재생 기억·판 비교로 한 번만 적용된다. 문제 없음.
+  - **⑤ 시험이 덮지 않는 곳**: prod의 `ignoreConfiguredEndpointUrls`·`forcePathStyle` 플래그, x-id 제거, 주소 조립을 코드로 읽었다. x-id 제거는 `build`/low에서 일어나고 서명은 `finalizeRequest`의 `httpSigningMiddleware`(`@smithy/core`)에서 하므로 SigV4 정규 요청과 실제 요청이 어긋나지 않는다. prod 플래그는 ops-svc `mac-anchor.ts:56`–`63`·`s3-compliance-document-blobs.ts:37`과 같은 꼴이다. 결함은 없다.
+  - **⑥ 자주 놓친 결함**: `PEAKET_ENV` 없음→prod, demo의 흉내 KMS·S3·파일 sink·SIMULATOR 거부(기존 IR027-12를 닫음, ADR-0366 결정 8), 명령 ID UUID 검사로 경로 탈출 차단, 404만 `null`, 보안 사건에 서명 바이트·사유 글 없음, 원격 DB·네임스페이스 쓰기 없음, 새 시험에 `skip`/`only`/`retry`/`as any`/고정 대기 없음, 컨테이너 정리. 문제 없음.
+
+**지적**
+
+| # | 지적 | 근거 | 고칠 곳 | Fix-By |
+| --- | --- | --- | --- | --- |
+| — | 없다. | — | — | — |
+
+**확인했으나 문제 없음**
+
+- **S3 감사 sink**: `S3RunbookAuditSink`는 ① 버킷이 없으면 던지고 ② 명령 ID를 UUID 꼴로만 받아 빗금·`..`·빈 글을 쓰기·읽기 전에 막고(`s3-audit-sink.ts:37`–`39`·`:89`·`:102`) ③ 본문을 인터페이스 그대로 `JSON.stringify`하며 ④ `ContentType: application/json`·`ChecksumAlgorithm: SHA256`·`ObjectLockMode: COMPLIANCE`·`ObjectLockRetainUntilDate`(UTC 해 +7, 2024-02-29→2031-03-01)를 싣고 ⑤ `readResult`는 `NoSuchKey`·`NotFound`·404만 `null`, `AccessDenied`·500·시간 초과·깨진 JSON은 던진다. 없는 버킷의 404를 '이전 결과 없음'으로 보는 것은 ADR-0449 결정 4에 적혀 있고, 이어진 intent PUT이 실패해 6으로 끝나 닫힌 쪽이다. `endpoint`가 있으면 `forcePathStyle`, 없으면 `ignoreConfiguredEndpointUrls`, 표준 재시도 3회·연결 1초·요청 2초·시간 초과 던짐은 계획 §3.1·ADR-0449 결정 3·8과 같다.
+- **x-id 제거**: 감사 중계가 요청 경로를 그대로 대조하므로 SDK가 붙이는 `x-id`를 `build`/low에서 지운다. 그 단계는 서명(`finalizeRequest`의 `httpSigningMiddleware`)보다 앞이라 서명 대상과 실제 요청이 같고, 객체 이름·보존 판정에는 쓰이지 않는다. 시험만 통과시키는 가짜 동작이 아니다.
+- **환경 조립**: `runbookAuditSinkFromEnv`가 §3.2 표의 모든 줄을 만든다 — local·ci는 `AUDIT_DIR`(버킷보다 먼저), `AUDIT_BUCKET`만으로도 S3 sink, prod·staging·demo·값 없음은 `AUDIT_DIR`·`AUDIT_S3_ENDPOINT`를 주면 던지고, 둘 다 없으면 `undefined`다. `PEAKET_KMS_ENDPOINT`는 `kmsSign` 주입과 무관하게 진입점에서 먼저 막고(`runbook-cli-main.ts:112`–`113`), `PEAKET_ENV`가 없으면 prod, `allowSimulator`는 `SIMULATOR_ENVS`(local·ci)만이다. demo의 `entry-pause-release --param pg=SIMULATOR`는 2로 끝나고 파일을 만들지 않는다.
+- **재전송·결과**: `APPLIED`는 0, `REJECTED`는 5로 보내지 않는다. `PARTIAL`·`FAILED`는 이전 `failed` 주소에만 보내고 앞 `applied`를 그대로 합치며, `replayed`(6)는 적용으로 세고, `conflict`는 `rejectedOnly`에 들어가 적용이 없으면 REJECTED·5다. `failed`가 빈 `PARTIAL`·`FAILED`는 6으로 보내지 않고, 만료 묶음은 3에 "새 명령 ID로 다시 만들어야 한다"를 알린다. intent는 첫 실행에만 먼저 쓰고, result는 합친 새 판으로 쓴다. 결과 쓰기 실패는 명령 ID와 "적용됐을 수 있다"를 알리고 6이다.
+- **범위·의존성**: `@aws-sdk/client-s3` 3.1159.0은 `services/admission-ctrl/package.json`에만 더했고, `pnpm-lock.yaml`은 그 Importer 3줄만 바뀌었다(새 패키지·판 변동 없음, docs/devops.md §4.4). `deploy/**`·`infra/**`·`.github/**`·`control.proto`·`openapi.yaml`·마이그레이션·platform `runbook-*.ts`는 바뀌지 않았다. CLI는 S3·gRPC·파일만 쓰고 DB·네임스페이스에 쓰지 않는다.
+- **시험**: 이 묶음의 구현·시험 이의 커밋 밖에서 시험 파일이 바뀌지 않았다. 새 시험 넷(`f027-s3-audit-sink.test.ts`, `f027-runbook-kms-anchor.int.test.ts`, `f027-runbook-e2e.int.test.ts`, `f027-support.ts`)에 `skip`/`only`/`todo`/`retry`/`as any`/`as unknown as`/`@ts-ignore`/`waitForTimeout`이 없고, `setTimeout`은 `until`·`untilLeader`의 조건 폴링에만 있다. 기존 `f027-runbook-cli-control.test.ts:159`·`:388`의 `as unknown as` 두 곳은 이 묶음 전(`f3d9da6d4`)부터 있던 것이고 이 묶음이 고친 C-T28 ⑮ 블록 밖이다(별도 정리 후보, 이 묶음의 회귀 아님).
+- **문서**: ADR-0449의 결정 2(경로·UUID), 3(달력 7년·SHA-256·재시도·시간 한도), 4(404만 `null`·없는 버킷), 5(실패 주소만 재전송·합치기·6), 6(`replayed` 적용·`conflict` 거부·만료 3), 7(local·ci만·demo 거부), 8(끝점 이름·플래그)이 코드와 같다. 값은 ADR 한 곳에 두고 control-tower:210·ASVS 16.3.3/16.5.2/4.1.5·RB-08 §1 4번·§4 4~5번은 위치와 시험 이름만 가리킨다. ADR 번호는 0448 다음 0449다. RB-08 §5:63의 "현재 `미실행`"은 운영 버킷·T4가 아직 없다는 뜻으로 §4:58·ADR-0449 "남는 한계"와 같은 뜻이다.
+
+- **남은 위험**(지적 아님):
+  - 실제 AWS Object Lock의 보존 강제·삭제 거절·`GetObjectRetention`은 moto가 흉내 내지 않아 T4에서 확인해야 한다. prod S3 플래그도 시험이 주입 클라이언트로 단언하지 않아 코드로만 보았다.
+  - 재전송은 이전 결과의 주소를 신뢰한다. 같은 버킷을 쓸 수 있는 사람이 같은 ID·다른 묶음으로 PARTIAL을 만들면 앞 `applied`가 새 결과에 합쳐질 수 있으나, 받는 쪽은 `conflict`로 거부하고 이 경로는 서명 2인과 버킷 권한이 모두 필요하다. 계획 §3.3이 명령 ID로만 재생을 가르는 설계라 이 묶음에서 고치지 않는다.
+  - 받는 쪽이 code 6에 'replayed'·'conflict'가 아닌 다른 글을 실으면 `replayed`로 센다(현재 받는 쪽은 이 두 글만 낸다). 나중에 6의 사유가 늘면 `failureReasonOf`를 함께 본다.
+  - `ledger --check`의 생성 장부 여섯은 기록 단계가 다시 쓴다.
+
+- **판정**: **통과.** 여섯 관점 모두에서 통과 기준을 깨는 결함을 찾지 못했고, 고정 시험 16/16·33/33·5/5·443/443과 나머지 게이트가 통과한다. 이 커밋을 넣은 뒤 `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`가 통과하는 것을 확인했다. 구현 담당은 다음 단계(기록)로 넘어가도 된다.
 
 ## 시험 결과
 
@@ -427,6 +482,7 @@ A 등급: 구현이 고정된 시험을 모두 통과하고 `## 시험 결과`�
 | test | ses_da6deaeceffeF7lI6uwhsN16l7 | deepseek-v4.1-flash | 2026-12-09T13:50+09:00 | 2026-12-09T14:00+09:00 |
 | impl | ses_da6c4ad9affefoTQQS2BtUpStf | deepseek-v4.1-flash | 2026-12-09T14:12+09:00 | 2026-12-09T14:46+09:00 |
 | test | ses_da6a4f706ffeebk94Uk3g51Kmd | deepseek-v4.1-flash | 2026-12-09T14:47+09:00 | 2026-12-09T15:02+09:00 |
+| review | ses_da6922d43ffe8kNV36qlExvKMe | deepseek-v4.1-flash | 2026-12-09T15:13+09:00 | 2026-12-09T15:39+09:00 |
 
 ## 감독에게
 
