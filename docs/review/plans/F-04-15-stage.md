@@ -396,3 +396,11 @@ export function identitySeedRowsFor(accounts: readonly string[], tag: string): {
 | test | ses_da7a4bf61ffe8LWRDMWeZ5uAKc | deepseek-v4.1-flash | 2026-12-09T10:10+09:00 | 2026-12-09T10:19+09:00 |
 | impl | ses_da7960ef8ffeZ3XKqwg8lxjiaK | deepseek-v4.1-flash | 2026-12-09T10:35+09:00 | 2026-12-09T12:19+09:00 |
 | review | ses_da72bb02cffeFuS6Fxrc7oYP5p | deepseek-v4.1-flash | 2026-12-09T12:20+09:00 | 2026-12-09T13:05+09:00 |
+
+## 기록과 다음
+
+- **기록(R-982, 2026-12-09)**: 기록 담당의 doc 커밋 하나로 PROGRESS R-982(F-04-15-stage, A, LCH-310), BUILD_ORDER F-04-15 행 비고·LCH-310 단계 줄 꼬리, d5 §7.7 '이용 제한 걸기·풀기' [가정] 행(S-5), `docs/lanes/lane6-cleanup.md`의 IR-02~06, 장부 생성물, 이 절을 담았다. 코드·시험·0063과 위 목록 밖 문서는 바꾸지 않았다.
+- **장부(S-8)**: `--batch F-04-15` 12항목(자동 시험 12·ID만 0·빈칸 0)을 그대로 둔다. 이 단계의 무대 증거(C-T64·C-T65·C-T66·C-T73)는 BUILD_ORDER·이 계획·d5에 적었고, 장부 범위 칸에 ID를 더하지 않는다.
+- **닫힌 것**: 합성 시드와 identity 행(M12), 무대 덧붙임, 실제 ops/identity/PostgreSQL 통합 12/12, SCR-046 화면 시험 6/6(첫 열람·KST·409 다시 불러오기·재인증 승인·FAILED 재실행), S-3·S-5, 구현 리뷰 IR-01. S-6(`?state=` 라우터)은 되살리지 않는다. `## 시험 결과`의 0063 임시 고침은 R-979(develop `e7a952e9d`)가 0063을 고쳐 더 필요 없다(IR-04의 바탕·수 낡음은 정리 목록).
+- **남은 것**: IR-02(시드 `eventId`)·IR-03(관제 첫 JS 예산)·IR-04(낡은 시험 결과)·IR-05(FAILED 목록)·IR-06(`FRAUD_OFF` 중복)은 `docs/lanes/lane6-cleanup.md`. 사람 브라우저 확인/T2(`docs/review/browser-check/F-04-15-stage.md`, 예정, 아직 없음)와 T4 운영 그래프 원천은 감독·다음 단계 몫이다. 그래서 LCH-310은 `[ ]`, F-04-15는 `일부 완료`다.
+- **게이트**: `python -X utf8 tools/doc-check/check_all.py` 오류 0, `node tools/ci/ledger.mjs --batch F-04-15` 12항목·빈칸 0, `node tools/ci/ledger.mjs --check` 통과, `node tools/ci/release-scope.mjs --check` 통과, `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` 통과.

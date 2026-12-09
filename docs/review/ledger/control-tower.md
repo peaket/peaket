@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 168 | 103 | 0 | 0 | 0 | 7 | 0 | 24 | 43 | 345 |
-| 합계 | 168 | 103 | 0 | 0 | 0 | 7 | 0 | 24 | 43 | 345 |
+| B | 175 | 110 | 0 | 0 | 0 | 7 | 0 | 24 | 29 | 345 |
+| 합계 | 175 | 110 | 0 | 0 | 0 | 7 | 0 | 24 | 29 | 345 |
 
 ## docs/features/control-tower.md
 
@@ -152,15 +152,15 @@
 | C-T63 | ④ | 지정 없는 운영자의 조사 경로(추천 적용 2026-10-31, §9.2… | ④는 403이다(지정이 없는 것으로 본다) | ID만 | B | 시험: services/ops-svc/test/fraud-action-http.test.ts |
 | C-T63 | ⑤ | 지정 없는 운영자의 조사 경로(추천 적용 2026-10-31, §9.2… | ⑤는 5초 [가정] 안에 403이 된다 | ID만 | B | 시험: services/ops-svc/test/fraud-action-http.test.ts |
 | C-T63 | ⑥ | 지정 없는 운영자의 조사 경로(추천 적용 2026-10-31, §9.2… | ⑥은 `Sec-Fetch-Mode: navigate`라 403이다 | ID만 | B | 시험: services/ops-svc/test/fraud-action-http.test.ts |
-| C-T64 | — | 요청자 자기 승인(추천 적용 2026-10-31, §9.2 '조치… | 둘 다 403이고 표·계정·예매 제한이 바뀌지 않는다. 승인 업무는 승인 대기(PENDING_APPROVAL)로 남고 사건은 결정… | 빈칸 | B | — |
-| C-T65 | — | 가명정보 취급자 commander의 승인(추천 적용… | 둘 다 403 `fraud-approver-ineligible`이고 SCR-046에 승인 단추가 없다. 지정이 없는 다른 commander는 승인할 수 있다 | 빈칸 | B | — |
-| C-T66 | — | 승인자가 보는 범위(추천 적용 2026-10-31, §9.2 '승인자가… | `GET /v1/ops/approval-requests/{approvalId}`가 `fraudCaseSummary`(묶음 요약·근거 신호·소명 결과·조사관… | 빈칸 | B | — |
+| C-T64 | — | 요청자 자기 승인(추천 적용 2026-10-31, §9.2 '조치… | 둘 다 403이고 표·계정·예매 제한이 바뀌지 않는다. 승인 업무는 승인 대기(PENDING_APPROVAL)로 남고 사건은 결정… | 자동 시험 | B | 시험: services/ops-svc/test-int/fraud-approval-roundtrip.int.test.ts, tools/web-checks/console-commands/fraud-approval-act… |
+| C-T65 | — | 가명정보 취급자 commander의 승인(추천 적용… | 둘 다 403 `fraud-approver-ineligible`이고 SCR-046에 승인 단추가 없다. 지정이 없는 다른 commander는 승인할 수 있다 | 자동 시험 | B | 시험: services/ops-svc/test-int/fraud-approval-roundtrip.int.test.ts |
+| C-T66 | — | 승인자가 보는 범위(추천 적용 2026-10-31, §9.2 '승인자가… | `GET /v1/ops/approval-requests/{approvalId}`가 `fraudCaseSummary`(묶음 요약·근거 신호·소명 결과·조사관… | 자동 시험 | B | 시험: tools/web-checks/console-commands/fraud-approval-actual.spec.mjs |
 | C-T67 | — | 일반 승인 요청 경로로 만들기(추천 적용 2026-10-31… | 422이고 승인 업무가 생기지 않으며 사건 상태가 바뀌지 않는다 | 빈칸 | B | — |
-| C-T68 | ① | 취소 마감 만료(데모 시계, 추천 적용 2026-10-31, §9.2… | ①에 SEV3, | 빈칸 | B | — |
-| C-T68 | ② | 취소 마감 만료(데모 시계, 추천 적용 2026-10-31, §9.2… | ②에 SEV2 경보(`kind` legal, 회차와 사건 수만)가 뜬다 | 빈칸 | B | — |
-| C-T68 | ③ | 취소 마감 만료(데모 시계, 추천 적용 2026-10-31, §9.2… | ③에 표 취소 요청이 만료되고(행위자 SYSTEM) 요청자·승인자에게 알림이 간다 | 빈칸 | B | — |
-| C-T68 | ④ | 취소 마감 만료(데모 시계, 추천 적용 2026-10-31, §9.2… | ④는 승인해도 실행하지 않는다 | 빈칸 | B | — |
-| C-T68 | ⑤ | 취소 마감 만료(데모 시계, 추천 적용 2026-10-31, §9.2… | ⑤는 409 `cancel-deadline-passed`다. `RESTRICT` 요청은 5영업일 [가정]에 만료되고, 양도 잠금은 입장 시작에 풀린다 | 빈칸 | B | — |
+| C-T68 | ① | 취소 마감 만료(데모 시계, 추천 적용 2026-10-31, §9.2… | ①에 SEV3, | ID만 | B | 시험: services/ops-svc/test-int/fraud-approval-roundtrip.int.test.ts |
+| C-T68 | ② | 취소 마감 만료(데모 시계, 추천 적용 2026-10-31, §9.2… | ②에 SEV2 경보(`kind` legal, 회차와 사건 수만)가 뜬다 | ID만 | B | 시험: services/ops-svc/test-int/fraud-approval-roundtrip.int.test.ts |
+| C-T68 | ③ | 취소 마감 만료(데모 시계, 추천 적용 2026-10-31, §9.2… | ③에 표 취소 요청이 만료되고(행위자 SYSTEM) 요청자·승인자에게 알림이 간다 | ID만 | B | 시험: services/ops-svc/test-int/fraud-approval-roundtrip.int.test.ts |
+| C-T68 | ④ | 취소 마감 만료(데모 시계, 추천 적용 2026-10-31, §9.2… | ④는 승인해도 실행하지 않는다 | 자동 시험 | B | 시험: services/ops-svc/test-int/fraud-approval-roundtrip.int.test.ts |
+| C-T68 | ⑤ | 취소 마감 만료(데모 시계, 추천 적용 2026-10-31, §9.2… | ⑤는 409 `cancel-deadline-passed`다. `RESTRICT` 요청은 5영업일 [가정]에 만료되고, 양도 잠금은 입장 시작에 풀린다 | ID만 | B | 시험: services/ops-svc/test-int/fraud-approval-roundtrip.int.test.ts |
 | C-T69 | — | 조사관 지정의 대상과 충돌(추천 적용 2026-10-31, §9.2… | F의 두 번째 지정은 두 순서 모두 409 `designation-conflict`, G·H는 422… | 자동 시험 | B | 시험: services/identity-svc/test/admin-designation.test.ts, services/ops-svc/test/admin-accounts-authz.test.ts |
 | C-T70 | — | 소명 요청과 양도 잠금(추천 적용 2026-10-31, §9.2… | 소명 요청 때 표들이 잠기고 진행 중인 양도 요청은 시스템이 철회한다. 소명 요청 응답에 `lockExpiresAt`(소명 요청 + 14일)이 있다. 새 양도는… | 자동 시험 | B | 시험: apps/console-host/src/pages/investigation-case/model/investigation-case.test.mjs… |
 | C-T71 | ① | 증거 묶음 내보내기와 대량 조회(추천 적용 2026-10-31… | ①은 거절된다 | 자동 시험 | B | 시험: services/ops-svc/test/fraud-evidence-http.test.ts |
@@ -168,12 +168,12 @@
 | C-T71 | ③ | 증거 묶음 내보내기와 대량 조회(추천 적용 2026-10-31… | ③은 CSV에 회차 집계만 있고 5건 미만 칸이 합쳐진다 | 자동 시험 | B | 시험: services/ops-svc/test/fraud-evidence-http.test.ts |
 | C-T71 | ④ | 증거 묶음 내보내기와 대량 조회(추천 적용 2026-10-31… | ④는 `ComplaintPacket` JSON이고 계정 ID·실명·연락처·IP·결제 정보·연계정보·다른 계정이 없다. 내보낼 때마다 사유가 관리 연속성 기록에… | 자동 시험 | B | 시험: services/ops-svc/test/fraud-evidence-http.test.ts |
 | C-T72 | — | 이의 인정과 되돌림(추천 적용 2026-10-31, ADR-0171… | 이용 제한은 `LIFT_RESTRICTION` 승인 업무(요청자가 아니고 가명정보 취급자 지정이 없는 commander, 재인증)로만 풀린다. 풀기 요청 중… | 자동 시험 | B | 시험: services/ops-svc/test/fraud-evidence-http.test.ts |
-| C-T73 | ① | 승인자의 실질 관여(추천 적용 2026-10-31, §9.2 '조치… | ①는 409 `fraud-summary-not-viewed`(연 기록 `approval_summary_view`는 사람마다다) | 빈칸 | B | — |
-| C-T73 | ② | 승인자의 실질 관여(추천 적용 2026-10-31, §9.2 '조치… | ②는 409 `fraud-summary-not-viewed`(연 기록 `approval_summary_view`는 사람마다다) | 빈칸 | B | — |
-| C-T73 | ③ | 승인자의 실질 관여(추천 적용 2026-10-31, §9.2 '조치… | ③은 422 `approval-reason-required` | 빈칸 | B | — |
-| C-T73 | ④ | 승인자의 실질 관여(추천 적용 2026-10-31, §9.2 '조치… | ④는 422 `approval-scope-invalid` | 빈칸 | B | — |
-| C-T73 | ⑤ | 승인자의 실질 관여(추천 적용 2026-10-31, §9.2 '조치… | ⑤는 남은 계정의 표만 취소되고, 뺀 계정은 다른 열린 조치 요청이 없어 양도 잠금이 풀린다. 이유·뺀 범위·E가 처음 연 시각이 사건 기록과 감사 기록에 남는다 | 빈칸 | B | — |
-| C-T73 | ⑥ | 승인자의 실질 관여(추천 적용 2026-10-31, §9.2 '조치… | ⑥ 그런 경로와 화면 단추가 없다(openapi·화면 검사) | 빈칸 | B | — |
+| C-T73 | ① | 승인자의 실질 관여(추천 적용 2026-10-31, §9.2 '조치… | ①는 409 `fraud-summary-not-viewed`(연 기록 `approval_summary_view`는 사람마다다) | 자동 시험 | B | 시험: services/ops-svc/test-int/fraud-approval-roundtrip.int.test.ts |
+| C-T73 | ② | 승인자의 실질 관여(추천 적용 2026-10-31, §9.2 '조치… | ②는 409 `fraud-summary-not-viewed`(연 기록 `approval_summary_view`는 사람마다다) | 자동 시험 | B | 시험: services/ops-svc/test-int/fraud-approval-roundtrip.int.test.ts, tools/web-checks/console-commands/fraud-approval-act… |
+| C-T73 | ③ | 승인자의 실질 관여(추천 적용 2026-10-31, §9.2 '조치… | ③은 422 `approval-reason-required` | 자동 시험 | B | 시험: services/ops-svc/test-int/fraud-approval-roundtrip.int.test.ts |
+| C-T73 | ④ | 승인자의 실질 관여(추천 적용 2026-10-31, §9.2 '조치… | ④는 422 `approval-scope-invalid` | ID만 | B | 시험: services/ops-svc/test-int/fraud-approval-roundtrip.int.test.ts, tools/web-checks/console-commands/fraud-approval-act… |
+| C-T73 | ⑤ | 승인자의 실질 관여(추천 적용 2026-10-31, §9.2 '조치… | ⑤는 남은 계정의 표만 취소되고, 뺀 계정은 다른 열린 조치 요청이 없어 양도 잠금이 풀린다. 이유·뺀 범위·E가 처음 연 시각이 사건 기록과 감사 기록에 남는다 | ID만 | B | 시험: services/ops-svc/test-int/fraud-approval-roundtrip.int.test.ts, tools/web-checks/console-commands/fraud-approval-act… |
+| C-T73 | ⑥ | 승인자의 실질 관여(추천 적용 2026-10-31, §9.2 '조치… | ⑥ 그런 경로와 화면 단추가 없다(openapi·화면 검사) | ID만 | B | 시험: services/ops-svc/test-int/fraud-approval-roundtrip.int.test.ts, tools/web-checks/console-commands/fraud-approval-act… |
 | C-T74 | ① | 자료 요청 점검표에 더한 넷(추천 적용 2026-10-31, §9… | ①은 점검표 실패로 REFUSED(422, 거부 사유 기록) | ID만 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, services/ops-svc/test/authority-submission-csv.test.ts… |
 | C-T74 | ② | 자료 요청 점검표에 더한 넷(추천 적용 2026-10-31, §9… | ②는 제215조 제2항으로 고치라는 실패 항목이 남는다 | ID만 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, services/ops-svc/test/authority-submission-csv.test.ts… |
 | C-T74 | ③ | 자료 요청 점검표에 더한 넷(추천 적용 2026-10-31, §9… | ③은 점검표 실패로 REFUSED(422, 거부 사유 기록) | ID만 | B | 시험: services/ops-svc/test-int/authority-extraction.int.test.ts, services/ops-svc/test/authority-submission-csv.test.ts… |
