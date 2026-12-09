@@ -353,6 +353,17 @@ node tools/ci/roles-check.mjs   # 기록·합치기 직전
 - **금지 기능·범위**: 새 `skip`·`only`·`retry`·`as any`·`as unknown as`·`@ts-ignore`·조건부 단언이 없다. `if (c.maxMs)`는 사라졌고 `maxMs`는 필수다. 바뀐 파일은 계획·시험 둘뿐이며 기존 `C-T28 ⑮`·ops 통합·`src`·`deploy`는 그대로다.
 - **판정**: **RV-01~06 모두 닫혔다. `판정: 시험 고정`.** 새 고정점은 `01bdd8eb3`이고, 이 다시 보기 커밋이 그 뒤에 온다. 앞의 "아직 시험 고정하지 않는다"를 이 판정으로 대체한다. 이 커밋 뒤 `roles-check`는 `[구성] impl 커밋 없음`과 `[구성] Review-Of: impl review 없음` 둘만 남아야 하며, 구현 담당은 이제 시작할 수 있다.
 
+#### 시험 이의 다시 보기
+
+- **세션**: `ses_da6f337c1ffeA5XxJmrub6dkFY`(모델 `deepseek-v4.1-flash`), 2026-12-09 15:03~15:10 KST. `## 시험 이의`의 `securityEvents` 인자 불일치만 다시 보았다. 시험 이의 커밋 `ed3d5175c`(첫 부모 `e6b4d45ec`)의 변경은 계획과 통합 `f027-runbook-kms-anchor.int.test.ts`뿐이고, 구현·`f027-support.ts`·기존 `C-T28 ⑮`·ops 통합은 그대로다.
+- **고친 곳**: `securityEvents(fromEvent = 0)`(`services/admission-ctrl/test-int/f027-runbook-kms-anchor.int.test.ts:196`)이 `logs.lines` 전체에서 `runbookSecurity` 사건만 모아 `out.slice(fromEvent)`로 자른다. 인자는 로그 줄 번호가 아니라 **보안 사건 인덱스**다. `C-T28 ⑯`(`:386`·`:398`)·`⑰`(`:420`·`:427`)·`⑲(a)`(`:485`·`:489`)의 호출부가 모두 사건 수를 넘기고, `16.3.3`(`:596`)·`16.5.2 ②`(`:665`·`:673`)는 인자 없이/길이 비교로 같은 뜻을 유지한다.
+- **단언은 그대로**: `C-T28 ⑲(a)`는 `again.code=0`, 로그의 `이미 적용됐다`, `expect(securityEvents(eventsBefore)).toHaveLength(0)`, 상태 `toEqual(appliedState)`를 그대로 단언한다. 바뀐 것은 `logsBefore`→`eventsBefore` 이름과 도우미 내부뿐이고, 새 보안 사건 0을 세는 판정은 약해지지 않았다.
+- **다시 돌린 결과**(2026-12-09 15:03~15:06, Docker 잠금 `lane-obs-F-02-7-local`, `docker-all` 아님; 끝난 컨테이너는 남기지 않았다): admission 통합 `f027-runbook-kms-anchor.int.test.ts` **16개 중 16 통과**(exit 0), 단위 `f027-s3-audit-sink.test.ts`·`f027-runbook-cli-control.test.ts`·`rb35-cli.test.ts` **33개 중 33 통과**(3파일 exit 0). 이의가 지목한 `C-T28 ⑲(a)`와 `⑯`·`⑰`도 포함해 통과한다.
+- **검사**: `node --check`는 바뀐·관련 시험 다섯(`f027-runbook-kms-anchor.int.test.ts`, `f027-s3-audit-sink.test.ts`, `f027-runbook-cli-control.test.ts`, `f027-support.ts`, `f027-runbook-e2e.int.test.ts`) 모두 통과했다. `@peaket/admission-ctrl typecheck`·`@peaket/ops-svc typecheck`는 통과(구현이 들어온 뒤), `python -X utf8 tools/doc-check/check_all.py`는 오류 0·경고 19다.
+- **금지 기능·범위**: `securityEvents` 변경과 지역 변수 이름 외에 시험 단언을 고치지 않았고, 새 `skip`·`only`·`retry`·`as any`·`as unknown as`·조건부 단언이 없다. 구현·배포·다른 시험 파일은 그대로다.
+- **판정**: **시험 이의 닫힘. `판정: 시험 재고정`.** 새 시험 고정점은 `ed3d5175c`다. 앞의 `판정: 시험 고정`은 이 재고정으로 대체하며, 구현 `e6b4d45ec`는 그대로 두고 구현 리뷰로 넘긴다. 이 커밋 뒤 `roles-check`는 `[차례]`가 닫히고 `[구성] Review-Of: impl review 없음` 하나만 남아야 한다. 다른 실패가 있으면 이 다시 보기가 아니라 별도로 알린다.
+- **구현 리뷰 범위**: 시험이 구현 뒤에 고정되어 `ed3d5175c..e6b4d45ec`는 역순/빈 범위다. 구현 리뷰는 구현 커밋 `e6b4d45ec`(첫 부모 `0448a648c`)와 이 시험 이의 `ed3d5175c`를 함께 보고, 계획 `### 구현 리뷰`의 `git diff <시험 고정 커밋>..<구현 끝 커밋>` 대신 `0448a648c..e6b4d45ec`(구현)와 `e6b4d45ec..ed3d5175c`(시험 이의)를 쓴다. 새 고정점 시험은 `ed3d5175c`에서 16/16·33/33으로 통과했다.
+
 ### 구현 리뷰
 
 A 등급: 구현이 고정된 시험을 모두 통과하고 `## 시험 결과`를 적은 뒤, 시험·구현을 맡지 않은 새 세션이 본다. 받는 것: `git diff <시험 고정 커밋>..<구현 끝 커밋>`, 지시서, 이 계획, 장부, 정본 해당 줄, ASVS 표. 여섯 관점(① 판정 기준 대조 ② A 불변식 ③ 동시·되돌림·장애 ④ 멱등 ⑤ 시험이 덮지 않는 곳 ⑥ 자주 놓친 결함)마다 지적 또는 '확인했으나 문제 없음' 한 줄, 지적 번호 `IR-NN`. 한 바퀴만, 고친 곳만 다시 본다. 높음·보안·통과 기준만 이 묶음에서 시험 먼저로 고친다.
