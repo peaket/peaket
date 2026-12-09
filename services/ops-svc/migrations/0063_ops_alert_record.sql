@@ -1,3 +1,4 @@
+-- peaket:no-transaction
 -- F-01-11-s5(OPS-140, ADR-0145 결정 9): Alertmanager 경보 기록 표 ops_alert_record(docs/data.md ops_alert_record).
 -- alert_id는 Alertmanager 경보 지문이다. (alert_id, starts_at) 유일, alert_id마다 FIRING 행 하나(부분 유일 색인).
 -- 새 starts_at이 오면 앞 FIRING 행을 RESOLVED로 닫는다(store가 같은 트랜잭션에서 한다). status·severity는 정한 값만 받는다.
@@ -25,12 +26,13 @@ CREATE TABLE IF NOT EXISTS ops_alert_record (
   CONSTRAINT ops_alert_record_alert_starts_key UNIQUE (alert_id, starts_at)
 );
 --> statement-breakpoint
--- 지문마다 FIRING 행은 하나다. RESOLVED 행은 여러 개 둘 수 있다
-CREATE UNIQUE INDEX IF NOT EXISTS ops_alert_record_one_firing ON ops_alert_record (alert_id) WHERE status = 'FIRING';
+-- 지문마다 FIRING 행은 하나다. RESOLVED 행은 여러 개 둘 수 있다. 동시 색인은 표를 잠그지 않는 대신 트랜잭션 밖(no-transaction 파일)에서만 돈다
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS ops_alert_record_one_firing ON ops_alert_record (alert_id) WHERE status = 'FIRING';
 --> statement-breakpoint
 -- 목록(F-03-3 GET /v1/ops/alerts)과 '사라진 FIRING 풀기'가 읽는 길
-CREATE INDEX IF NOT EXISTS ops_alert_record_event_idx ON ops_alert_record (event_id, starts_at DESC);
-CREATE INDEX IF NOT EXISTS ops_alert_record_status_idx ON ops_alert_record (status, ends_at DESC, starts_at DESC);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS ops_alert_record_event_idx ON ops_alert_record (event_id, starts_at DESC);
+--> statement-breakpoint
+CREATE INDEX CONCURRENTLY IF NOT EXISTS ops_alert_record_status_idx ON ops_alert_record (status, ends_at DESC, starts_at DESC);
 --> statement-breakpoint
 CREATE OR REPLACE FUNCTION ops_push_alert_record_event() RETURNS trigger
 LANGUAGE plpgsql
@@ -69,10 +71,20 @@ $$;
 REVOKE ALL ON FUNCTION ops_push_alert_record_event() FROM PUBLIC;
 --> statement-breakpoint
 DROP TRIGGER IF EXISTS ops_alert_record_push_event ON ops_alert_record;
-CREATE TRIGGER ops_alert_record_push_event
-AFTER INSERT OR UPDATE OF status, folded_under ON ops_alert_record
+DROP TRIGGER IF EXISTS ops_alert_record_push_event_insert ON ops_alert_record;
+DROP TRIGGER IF EXISTS ops_alert_record_push_event_update ON ops_alert_record;
+--> statement-breakpoint
+-- 합친 트리거는 PostgreSQL이 만들지 못한다: TG_OP는 트리거 함수 안의 변수라 CREATE TRIGGER의 WHEN 식에 없고,
+-- INSERT 행에는 OLD가 없다. 그래서 넣을 때는 WHEN 없이 늘, 바꿀 때는 두 칸이 실제로 바뀔 때만 알림 줄을 남긴다
+CREATE TRIGGER ops_alert_record_push_event_insert
+AFTER INSERT ON ops_alert_record
 FOR EACH ROW
-WHEN (TG_OP = 'INSERT' OR OLD.status IS DISTINCT FROM NEW.status OR OLD.folded_under IS DISTINCT FROM NEW.folded_under)
+EXECUTE FUNCTION ops_push_alert_record_event();
+--> statement-breakpoint
+CREATE TRIGGER ops_alert_record_push_event_update
+AFTER UPDATE OF status, folded_under ON ops_alert_record
+FOR EACH ROW
+WHEN (OLD.status IS DISTINCT FROM NEW.status OR OLD.folded_under IS DISTINCT FROM NEW.folded_under)
 EXECUTE FUNCTION ops_push_alert_record_event();
 --> statement-breakpoint
 -- 응용은 넣기·풀기·접기만 한다(지우기는 13개월 정비 작업 몫, 다음 묶음). 파트너 역할은 이 표를 못 본다.

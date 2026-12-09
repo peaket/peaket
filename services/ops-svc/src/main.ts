@@ -444,7 +444,8 @@ alertSignals.register(service.metrics.registry);
 const alertRecords = new DrizzleAlertRecordStore(database);
 const alertmanager = alertmanagerFromEnv(process.env, { store: alertRecords, runbookMissing: alertSignals.runbookMissing, syncFailures: alertSignals.syncFailures, now: () => Date.now() });
 for (const warning of alertmanager.warnings) service.logger.warn({ event: 'alertmanager-wiring' }, warning);
-const alertWebhook = alertmanager.webhook
+if (!alertmanager.webhookListen) service.logger.warn({ event: 'alertmanager-wiring' }, 'PEAKET_ALERT_WEBHOOK_PORT·PEAKET_ALERT_WEBHOOK_TOKEN·PEAKET_ALERTMANAGER_URL이 없어 경보 웹훅 리스너를 열지 않는다(local·ci만)');
+const alertWebhook = alertmanager.webhook && alertmanager.webhookListen
   ? await startAlertWebhookListener({
       port: alertmanager.webhook.port,
       token: alertmanager.webhook.token,
