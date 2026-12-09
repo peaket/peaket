@@ -685,7 +685,7 @@ export function demoGatewayObjects(objects, origins = demoOrigins()) {
     if (o.metadata?.namespace === 'otel') continue;
     // 로컬 데모에는 브라우저 텔레메트리 수집기(observability/telemetry-ingest, F-01-12)가 없다. 대역 백엔드를 두지 않으므로(DS-03)
     // observability 네임스페이스 객체, 텔레메트리 입구 라우트, 그 라우트만 겨눈 정책을 싣지 않는다.
-    // V-T56 ⑤가 수집기를 데모·kind에 배포할 때 이 빼기를 거둔다
+    // kind는 V-T56 ⑤의 cluster.mjs telemetry-ingest가 수집기를 올린다. 데모는 Prometheus·수집기를 올리는 묶음이 생길 때 이 빼기를 거둔다
     if (o.metadata?.namespace === 'observability') continue;
     if (o.kind === 'HTTPRoute' && DEMO_SKIPPED_ROUTES.has(o.metadata?.name)) continue;
     const targets = o.spec?.targetRefs ?? [];

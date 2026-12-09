@@ -292,7 +292,8 @@ workloads:
       metrics: { port: 9464, callers: [prometheus] }
 
   # 브라우저 텔레메트리 수집기(라우트 gw-fan-telemetry → observability/telemetry-ingest:8080, F-01-12, ADR-0439 결정 1·3).
-  # REST의 게이트웨이는 생성기가 라우트에서 더한다. DB·Kafka가 없고 업무 gRPC·제어 포트를 열지 않는다. 라벨은 공용 차트 꼴 [가정, 수집기 배포가 생길 때 확정]
+  # REST의 게이트웨이는 생성기가 라우트에서 더한다. DB·Kafka가 없고 업무 gRPC·제어 포트를 열지 않는다.
+  # 라벨·포트는 배포 값(deploy/workloads/telemetry-ingest/values.yaml·deploy/envs/local/telemetry-ingest.yaml)과 같다(V-T56 ⑤ S2가 대조한다)
   telemetry-ingest:
     namespace: observability
     podLabels: { app.kubernetes.io/name: telemetry-ingest, app.kubernetes.io/component: service }

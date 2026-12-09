@@ -4,6 +4,9 @@
 //   node tools/local/cluster.mjs up      클러스터 peaket + Strimzi Kafka 3.9.1 + PostgreSQL 18 + AWS 흉내 서버(moto)
 //   node tools/local/cluster.mjs image   서비스 뼈대 이미지를 만들어 클러스터에 싣는다(peaket/example-svc:local)
 //   node tools/local/cluster.mjs observability  로컬 관측 최소(Prometheus·Grafana와 템플릿 대시보드, docs/observability.md §3)
+//   node tools/local/cluster.mjs telemetry-ingest  화면 텔레메트리 수집기(F-01-12, OPS-070, ADR-0439)를 observability 네임스페이스에 올리고
+//                                         gw-fan-telemetry 라우트를 실제 수집기로 되돌린 뒤 Prometheus 긁기(up{job="telemetry-ingest"})를 기다린다.
+//                                         gateways·observability가 먼저 있어야 한다
 //   node tools/local/cluster.mjs grafana  Grafana를 127.0.0.1:3000으로 연다(포트 전달)
 //   node tools/local/cluster.mjs prometheus  Prometheus를 127.0.0.1:9090으로 연다(collect.py --prom-url)
 //   node tools/local/cluster.mjs v0      v0 배포(이미지 둘·Valkey·metrics-server·Secret·마이그레이션·앱(CPU HPA)·입구, docs/infra.md §3 'v0 배포')
@@ -38,6 +41,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { DEFAULT_ROOT, ensureTool, httpsDownload } from './tools.mjs';
 import { admissionJwks, admissionJwksConfigMap, admissionKeySet, ADMISSION_JWKS_CONFIGMAP, assertRatelimitBackend, echoObjects, GATEWAY_BASE_PORT, GATEWAY_CONTROLLER_IMAGE, GATEWAY_ECHO, GATEWAY_ECHO_IMAGE, GATEWAY_NAMES, GATEWAY_NAMESPACE, GATEWAY_NODE_PORTS, GATEWAY_PROXY_IMAGE, GATEWAY_RATELIMIT, gatewayCertArgs, gatewayContract, gatewayHostPorts, gatewayInstall, gatewayNodePortService, gatewayPortMappings, gatewaysAdmissionMode, gatewaySecrets, hostsOf, listenerCertificates, localGatewayObjects, RATELIMIT_REDIS, RATELIMIT_REDIS_IMAGE, ratelimitRedisObjects, ratelimitRedisSecret, ratelimitRedisTlsNames, readGatewayObjects } from './gateway-objects.mjs';
 import { MESH_NETPOL_POLICIES, MESH_NETPOL_SOURCE, meshNetpolContract, meshNetpolLayout, meshNetpolStandIns } from './mesh-netpol-objects.mjs';
+import { TELEMETRY, telemetryBuildArgs, telemetryHelmArgs, telemetryOverlay } from './telemetry-objects.mjs';
 import { DEMO_CLUSTER, DEMO_DATABASES, DEMO_IMAGES as DEMO_WORKLOAD_IMAGES, DEMO_NAMESPACES, DEMO_PORTS, DEMO_WORKLOADS, demoAppObjects, demoCoreRolesSql, demoDatabaseInitSql, demoDatabaseUrls, demoExpectedWorkloads, demoGatewayBasePort, demoGatewayObjects, demoGrpcNodePortService, demoNamespaces, demoOpsRolesSql, demoOrigins, demoPortEnvOverrides, demoPostgresObjects, demoSecrets, demoTopics, demoValkeyObjects } from './demo-objects.mjs';
 import { DEMO_IMAGES as DEMO_NEW_IMAGES, DEMO_TOOL_IMAGES, buildImage as buildDemoImage } from './demo-images.mjs';
 import { DEMO_CONTRACT_FILE, prepareDemoSecrets } from './demo-auth.mjs';
@@ -515,6 +519,83 @@ async function observability() {
   });
   step('준비됨');
   console.log('Grafana 보기: node tools/local/cluster.mjs grafana (http://127.0.0.1:3000, 익명 보기)');
+}
+
+// --- 화면 텔레메트리 수집기(F-01-12-kind, OPS-070, ADR-0439) ---
+
+/** 리소스가 있으면 참(없으면 빈 이름). kubectl이 실패하면 던지지 않고 거짓으로 본다 */
+async function resourcePresent(args) {
+  try {
+    return (await kubectl([...args, '--ignore-not-found', '-o', 'name'], { quiet: true })).trim() !== '';
+  } catch {
+    return false;
+  }
+}
+
+/** 수집기를 올리는 선행 무대(관측·Prometheus·gw-fan)가 없으면 무엇을 먼저 돌릴지 모아 돌려준다 */
+async function telemetryStageProblems() {
+  const problems = [];
+  if (!(await resourcePresent(['get', 'namespace', 'observability']))) problems.push('관측 네임스페이스 observability가 없다: 먼저 node tools/local/cluster.mjs observability');
+  if (!(await resourcePresent(['-n', 'observability', 'get', 'deploy', 'prometheus']))) problems.push('Prometheus 배포가 없다: 먼저 node tools/local/cluster.mjs observability');
+  if (!(await resourcePresent(['-n', GATEWAY_NAMESPACE, 'get', 'gateway', 'gw-fan']))) problems.push(`게이트웨이 gw-fan이 없다: 먼저 node tools/local/cluster.mjs gateways(클러스터가 없으면 포트 매핑을 걸고 만든다)`);
+  return problems;
+}
+
+/** Prometheus API 서버 프록시로 쿼리 하나(observability.e2e.mjs와 같은 길) */
+async function prometheusQuery(query) {
+  const raw = await kubectl(['get', '--raw', `/api/v1/namespaces/observability/services/prometheus:9090/proxy/api/v1/query?query=${encodeURIComponent(query)}`], { quiet: true });
+  return JSON.parse(raw);
+}
+
+/**
+ * 화면 텔레메트리 수집기를 kind에 올린다(F-01-12-kind, OPS-070, ADR-0439, docs/verification.md V-T56 ⑤, 계획 §5.2).
+ * ① Docker·도구·클러스터(kind 클러스터가 없으면 gateways를 먼저 돌린다) ② 수집기 이미지 빌드·노드에 싣기
+ * ③ 선행 무대(observability·Prometheus·gw-fan) 확인 ④ 공용 차트로 배포(로컬 값: PEAKET_ENV local·복제 1·태그 local)
+ * ⑤ gw-fan-telemetry 라우트를 실제 수집기로 되돌리고(ReferenceGrant 포함) 롤아웃을 기다린다
+ * ⑥ Prometheus가 수집기를 긁을 때까지(up{job="telemetry-ingest"} == 1, 최대 120초) 조건을 다시 묻는다.
+ * 쓰는 법: node tools/local/cluster.mjs telemetry-ingest (PEAKET_CLUSTER로 클러스터를 고른다)
+ */
+async function telemetryIngest() {
+  step('Docker 엔진과 도구');
+  run('docker', ['info', '--format', '{{.ServerVersion}}'], { quiet: true });
+  for (const t of ['kind', 'kubectl', 'helm']) await ensureTool(t);
+  const clusters = await kind(['get', 'clusters'], { quiet: true }).catch(() => '');
+  if (!clusters.split(/\r?\n/).map((s) => s.trim()).includes(CLUSTER)) {
+    throw new Error(`kind 클러스터 ${CLUSTER}가 없다. 먼저 node tools/local/cluster.mjs gateways로 클러스터(포트 매핑 포함)와 게이트웨이를 만든다`);
+  }
+  if (!existsSync(KUBECONFIG)) await kind(['export', 'kubeconfig', '--name', CLUSTER, '--kubeconfig', KUBECONFIG]);
+
+  step('선행 무대(관측·Prometheus·gw-fan) 확인');
+  const problems = await telemetryStageProblems();
+  if (problems.length) throw new Error(`수집기를 올릴 선행 무대가 없다:\n- ${problems.join('\n- ')}`);
+
+  step(`수집기 이미지 ${TELEMETRY.image}(${TELEMETRY.service}/Dockerfile, 빌드 맥락 저장소 뿌리)`);
+  execFileSync('docker', telemetryBuildArgs(REPO), { stdio: 'inherit' });
+  await preloadLocalImages([TELEMETRY.image]);
+
+  step('수집기 배포(공용 차트, deploy/workloads/telemetry-ingest/values.yaml + deploy/envs/local/telemetry-ingest.yaml)');
+  await helm(telemetryHelmArgs(REPO));
+  await kubectl(['-n', TELEMETRY.namespace, 'rollout', 'status', `deploy/${TELEMETRY.service}`, '--timeout=300s']);
+
+  step(`gw-fan 텔레메트리 라우트를 실제 수집기로(ReferenceGrant ${TELEMETRY.namespace}/peaket-gateways)`);
+  const defs = readGatewayObjects(join(REPO, 'deploy', 'gateways'));
+  await kubectl(['apply', '--server-side', '--force-conflicts', '-f', '-'], { input: JSON.stringify({ apiVersion: 'v1', kind: 'List', items: telemetryOverlay(defs) }) });
+
+  step(`Prometheus 긁기 확인(up{job="${TELEMETRY.prometheusJob}"} == 1, 최대 120초: 자동 다시 읽기 10초 + 긁기 5초)`);
+  const end = Date.now() + 120_000;
+  for (;;) {
+    const result = await prometheusQuery(`up{job="${TELEMETRY.prometheusJob}"}`).catch((e) => ({ error: e }));
+    const up = Number(result.data?.result?.[0]?.value?.[1] ?? 0);
+    if (up === 1) break;
+    if (Date.now() > end) {
+      const pods = await kubectl(['-n', TELEMETRY.namespace, 'get', 'pods', '-l', `app.kubernetes.io/name=${TELEMETRY.app}`, '-o', 'wide'], { quiet: true }).catch(() => '(파드 목록을 읽지 못했다)');
+      const detail = result.error ? String(result.error.message ?? result.error) : JSON.stringify(result.data?.result ?? []);
+      throw new Error(`Prometheus가 수집기를 긁지 못했다(up{job="${TELEMETRY.prometheusJob}"} != 1): ${detail}\n${pods}\n수집기 파드 주석 prometheus.io/*·Service·ConfigMap prometheus-config의 telemetry-ingest 일을 본다(docs/observability.md §3)`);
+    }
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  step('준비됨');
+  console.log(`수집기 지표: up{job="${TELEMETRY.prometheusJob}"} == 1. 시험: node --test --test-timeout=600000 tools/local/e2e/telemetry-ingress.e2e.mjs`);
 }
 
 // --- v0 배포(docs/infra.md §3 'v0 배포', wbs 1.1.4, K6·K9의 v0) ---
@@ -1681,9 +1762,9 @@ export async function demoDown() {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const cmd = process.argv[2];
-  const cmds = { up, image, observability, grafana, prometheus, v0, 'v0-forward': v0Forward, v1, 'v1-down': v1Down, gateways, 'gateways-admission': gatewaysAdmission, 'mesh-netpol': meshNetpol, kyverno, 'realtime-gw': realtimeGw, demo, 'demo-seed': demoSeed, 'demo-status': demoStatus, 'demo-down': demoDown, down, status: async () => console.log(await kubectl(['get', 'pods', '-A', '-o', 'wide'])) };
+  const cmds = { up, image, observability, 'telemetry-ingest': telemetryIngest, grafana, prometheus, v0, 'v0-forward': v0Forward, v1, 'v1-down': v1Down, gateways, 'gateways-admission': gatewaysAdmission, 'mesh-netpol': meshNetpol, kyverno, 'realtime-gw': realtimeGw, demo, 'demo-seed': demoSeed, 'demo-status': demoStatus, 'demo-down': demoDown, down, status: async () => console.log(await kubectl(['get', 'pods', '-A', '-o', 'wide'])) };
   const usage = () => {
-    console.error('쓰는 법: node tools/local/cluster.mjs up [--v0-only]|image|observability|grafana|prometheus|v0|v0-forward|v1 [--redis-tls on|off] [--replicas N] [--cpus N] [--memory-mi N] [--services <목록>]|v1-down|gateways|gateways-admission restore|empty|remove|mesh-netpol|kyverno [--env demo|staging|prod]|realtime-gw [--image <이름:태그>]|demo [--skip-build] [--only <목록>]|demo-seed [--check|--apply]|demo-status|demo-down|status|down');
+    console.error('쓰는 법: node tools/local/cluster.mjs up [--v0-only]|image|observability|telemetry-ingest|grafana|prometheus|v0|v0-forward|v1 [--redis-tls on|off] [--replicas N] [--cpus N] [--memory-mi N] [--services <목록>]|v1-down|gateways|gateways-admission restore|empty|remove|mesh-netpol|kyverno [--env demo|staging|prod]|realtime-gw [--image <이름:태그>]|demo [--skip-build] [--only <목록>]|demo-seed [--check|--apply]|demo-status|demo-down|status|down');
     process.exit(2);
   };
   if (!cmds[cmd]) usage();

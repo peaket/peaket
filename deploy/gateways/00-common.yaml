@@ -1013,7 +1013,7 @@ data:
         if originApp == nil or TELEMETRY_APPS[string.lower(originApp)] ~= true then
           return handle:respond(NO_CONTENT, "")
         end
-        headers:set("x-peaket-app", string.lower(originApp))
+        headers:replace("x-peaket-app", string.lower(originApp))
         headers:remove("x-peaket-origin-app")
         headers:remove("cookie")
         headers:remove("authorization")
@@ -1115,6 +1115,34 @@ spec:
       inline: '{"type":"about:blank","title":"Not Found","status":404}'
     header:
       set:
+        - name: X-Trace-Id
+          value: "%TRACE_ID%"
+---
+# 화면 텔레메트리 세 경로(/_t/rum·/_t/csp·/_t/err)의 POST 밖 메서드는 405다(V-T56 ①·⑤, docs/api/guidelines.md §9, ADR-0439).
+# 정본은 세 경로 POST만 받는다. 남은 경로 404 라우트(gw-fan-not-found)의 더 좁은 규칙(Exact 세 경로 × GET·HEAD·PUT·PATCH·DELETE·OPTIONS)이
+# 이 직접 응답을 걸고, 본문을 읽지 않고 백엔드에 닿지 않는다. 응답 보안 머리와 X-Trace-Id를 함께 단다(404 필터와 같은 꼴)
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: HTTPRouteFilter
+metadata:
+  name: peaket-telemetry-method-not-allowed
+  namespace: envoy-gateway-system
+spec:
+  directResponse:
+    statusCode: 405
+    contentType: application/problem+json
+    body:
+      type: Inline
+      inline: '{"type":"about:blank","title":"Method Not Allowed","status":405}'
+    header:
+      set:
+        - name: Allow
+          value: POST
+        - name: Strict-Transport-Security
+          value: max-age=31536000; includeSubDomains
+        - name: X-Content-Type-Options
+          value: nosniff
+        - name: Content-Security-Policy
+          value: default-src 'none'; frame-ancestors 'none'
         - name: X-Trace-Id
           value: "%TRACE_ID%"
 ---

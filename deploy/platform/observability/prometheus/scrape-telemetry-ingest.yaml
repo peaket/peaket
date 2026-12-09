@@ -1,0 +1,30 @@
+# 운영 Prometheus 긁기 원천 telemetry-ingest(F-01-12, OPS-070, ADR-0439 결정 8, 시험 V-T56 ⑤ S5·K6).
+# 정본: docs/observability.md §1 '수집'(294행)·§4·§8, docs/verification.md V-T56 ⑤, 계획 docs/review/plans/F-01-12-kind.md §4·§6.1.
+# 수집기 지표는 자기 app(web·partner·console·scanner) 라벨을 이미 싣는다. 파드 라벨에서 옮긴 app(telemetry-ingest)이 그것을 덮지 않게
+# honorLabels: true로 따로 긁는다(기본 false면 겹친 긁은 쪽 app이 exported_app으로 밀린다). 일반 긁기 일(slo-fast·gateway-edge)은
+# 이 파드를 고르지 않는다. 적용(Prometheus Operator)은 INF-020이다.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: telemetry-ingest
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  # 수집기 파드는 모든 네임스페이스에 하나씩 둘 수 있어 이름표로만 고른다(로컬은 observability)
+  namespaceSelector:
+    any: true
+  selector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [telemetry-ingest]
+  podMetricsEndpoints:
+    - port: management
+      path: /metrics
+      interval: 5s
+      honorLabels: true
+      relabelings:
+        # 이름표 app.kubernetes.io/name만 app 라벨로 옮긴다. 긁은 지표에 이미 app이 있으면 그 값이 이긴다(honorLabels)
+        - sourceLabels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+          targetLabel: app

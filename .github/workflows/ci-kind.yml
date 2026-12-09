@@ -95,6 +95,11 @@ jobs:
           # 복구 경로 장애 주입(gateways-admission empty·remove·restore, Q-T69 ②)은 gw-fan 프록시를 다시 띄우므로 같은 클러스터의 게이트웨이 시험 맨 끝에 돈다
           node --test --test-timeout=300000 tools/local/e2e/gateway-admission.e2e.mjs
           node --test --test-timeout=600000 tools/local/e2e/gateway-admission-fault.e2e.mjs
+      # 화면 텔레메트리 수집기(F-01-12, OPS-070, ADR-0439): 수집기 이미지를 만들어 observability에 올리고, gw-fan-telemetry 라우트를
+      # 실제 수집기로 되돌린 뒤 Prometheus가 긁는지 기다린다(아래 e2e의 전제). K1·K2는 대역으로 되돌려 게이트웨이 몫을, K3·K4·K6은 실제 수집기와
+      # 지표의 app 라벨을 본다(V-T56 ⑤). K5(브라우저)는 로컬 전용이라 넣지 않는다(D-3). 앞 게이트웨이 e2e와 뒤 mesh-netpol 사이에 돈다
+      - run: node tools/local/cluster.mjs telemetry-ingest
+      - run: node --test --test-timeout=600000 tools/local/e2e/telemetry-ingress.e2e.mjs
       # 메시 없는 실행의 포트별 허용 NetworkPolicy(D-T36 ①~⑦ kind, ADR-0285 결정 13, BUILD_ORDER HOT-420): 원천의 워크로드마다 받는 쪽 대역과 생성 NetworkPolicy
       # (deploy/platform/mesh/meshless-networkpolicies.yaml, kindnet이 지킨다)를 올리고 부르는 쪽 시험 파드로 연결·거부를 본다. 게이트웨이 시험 뒤에 돈다
       # (게이트웨이 라벨을 단 시험 파드가 로컬 전용 NodePort Service의 끝점이 될 수 있어서다. 실제 프록시 파드의 서비스 계정도 본다)

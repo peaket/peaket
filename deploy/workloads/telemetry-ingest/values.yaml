@@ -1,0 +1,22 @@
+# telemetry-ingest 배포 단위 기본 값(F-01-12, OPS-070, ADR-0439, docs/devops.md §5.2). 환경 값은 deploy/envs/<환경>/telemetry-ingest.yaml에 둔다.
+# 화면 텔레메트리 수집기: 앱 8080(/_t/rum·/_t/csp·/_t/err POST), 관리 9464(/metrics·/ready·/livez), 복제 3 [가정].
+# 파드 라벨과 포트는 메시 원천 deploy/platform/mesh/port-allow.yaml의 telemetry-ingest와 같다(정적 시험 V-T56 ⑤ S2가 대조한다).
+# DB·Kafka·비밀이 없어 secretEnvFrom을 두지 않는다(표본은 요청 안에서 지표로 바뀐다).
+# 시작 명령은 packages/platform/template/Dockerfile의 dist/main.js다. 차트 기본 template/dist/main.js를 덮는다.
+name: telemetry-ingest
+
+managementPort: 9464
+
+# 프로브는 차트 기본(켬)을 쓴다: 관리 포트의 /ready·/livez(services/telemetry-ingest/src/ingest-app.ts)
+probes:
+  enabled: true
+
+service:
+  enabled: true
+  replicas: 3
+  port: 8080
+  command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/main.js"]
+  env: {}
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }

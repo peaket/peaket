@@ -267,7 +267,41 @@ bash D:/ticketpass-locks/lock.sh drop docker lane-obs-F-01-12-kind
 
 ## 시험 결과
 
-(구현 담당이 적는다. 정적 시험·비시험 확인·§7 kind 확인의 명령·시험 수·실패 수·까닭 한 줄, CI kind 잡 시간.)
+구현 담당(2026-12-09, `ses_da6daa2c8ffec58EBH1nSH9AWe`). 저장소 뿌리는 `D:/ticketpass/.claude/worktrees/lane-obs-f0112-kind`이고, kind는 `PEAKET_CLUSTER=lane-obs`·`PEAKET_GATEWAY_BASE_PORT=18641`로 이 PC에서만 돌렸다.
+
+### 정적 시험
+
+| 시험 | 명령 | 결과 |
+| --- | --- | --- |
+| S1·S2 | `node --test tools/local/telemetry-objects.test.mjs` | 2개 중 2 통과·0 실패 |
+| S3·S4 | `node --test tools/local/observability.test.mjs` | 13개 중 13 통과·0 실패 |
+| S5 | `node --test deploy/platform/observability/test/scrape-telemetry-ingest.test.mjs` | 1개 중 1 통과·0 실패 |
+| 게이트웨이 정적(V-T56 ①·K2 405·404 회귀) | `node --test "deploy/gateways/test/*.test.mjs"` | 136개 중 136 통과·0 실패 |
+| 생성 라우트 불변 | `node tools/ci/gateway-routes.mjs --check` | 통과(생성 파일 5개가 openapi·원천과 같다) |
+| 경보 규칙 | `node tools/ci/alert-check.mjs` | 통과(규칙 파일 19·묶음 38·경보 131·규칙 시험 14) |
+| kind 복구 절차 | `node --test tools/local/kind-recovery.test.mjs` | 5개 중 5 통과·0 실패(INF-010 ①②③·INF-040 ①②) |
+| 메시 정책 대조 | S2 안에서 `node tools/ci/mesh-policies.mjs --check` | 통과 |
+| 문서 | `python -X utf8 tools/doc-check/check_all.py` | 오류 0·경고 19(기존 문서 경고) 통과 |
+| 린트 | `corepack pnpm lint` | 통과 |
+
+- `node --test "tools/local/*.test.mjs"` 전체도 돌렸다. 350개 중 336 통과·7 실패·7 건너뜀이었고, 실패 7은 이 PC 환경(openssl PATH 없음 4·identity-svc `dist` 없음 2·Grafana 접근 시험의 Windows 종료 코드)에서 온 기존 실패다. 이 묶음이 고친 파일의 시험(S1~S5)은 위 표대로 모두 통과했다.
+
+### kind 확인(로컬, `node tools/local/cluster.mjs`)
+
+| 시험 | 명령 | 결과 |
+| --- | --- | --- |
+| K1·K2·K3·K4·K6 | `node --test --test-timeout=600000 tools/local/e2e/telemetry-ingress.e2e.mjs` | 5개 중 5 통과·0 실패(대역 K1·K2, 실제 수집기 K3·K4·K6) |
+| K5 | `node --test --test-timeout=900000 tools/local/e2e/telemetry-browser.e2e.mjs` | **실패(시험 설계)**. 아래 K5 절 |
+| 게이트웨이 회귀 | `node tools/local/cluster.mjs gateways` 뒤 `node --test --test-timeout=300000 tools/local/e2e/gateways.e2e.mjs` | 44개 중 44 통과·0 실패 |
+
+- 무대: `gateways`(클러스터가 없어 포트 매핑을 건 채 새로 만듦) → `observability` → `telemetry-ingest`(수집기 이미지 빌드·적재, `up{job="telemetry-ingest"}==1`까지 확인). Docker 잠금은 `lane-obs-F-01-12-kind`(docker-2 자리)를 잡았고, 끝난 뒤 `cluster.mjs down`과 남은 웹 서버 프로세스 정리로 클러스터를 지우고 잠금을 놓았다.
+- K5는 로컬 전용이라 CI kind에 넣지 않았다(D-3). CI kind 잡 시간은 이 PC에서 재지 않았다(첫 원격 실행 몫). `mesh-netpol`이 실제 수집기 Service를 같은 이름의 대역으로 덮는 것은 CI 한 번으로 확인할 몫이다.
+- **K5 실패의 까닭(시험 설계, 구현 결함 아님)**: 시험은 `page.route('**/_t/rum')`로 브라우저가 보낸 본문을 가로채 gw-fan에 넘긴다. 그런데 화면은 `pagehide`·`visibilitychange`에서만 `fetch(..., { keepalive: true })`로 보내고(60초 주기 전), **Playwright의 `page.route`는 pagehide 때 나가는 keepalive fetch를 가로채지 못한다**(최소 재현: route 등록 `routed []`, 서버 hit `/_t/rum` 1). 그래서 전달된 본문이 0이고 `until('검색 품질 /_t/rum 전달')`가 120초에 실패한다. 시험 코드는 고정이라 고치지 않았다. 같은 화면에서 `page.evaluate`로 `pagehide`를 직접 디스패치하면 `forwarded 1`·gw-fan 204·본문 counters가 그대로 잡히고 지표도 늘어, **앱·게이트웨이·수집기 경로 자체는 정상**임을 확인했다. K5를 통과시키려면 시험을 고쳐 pagehide 전에 보내게 하거나(고정 해제) 웹 운영 빌드에서 직접 `/_t/rum`을 받는 대역이 필요하다(감독·시험 담당 몫).
+
+### kind에서 드러난 구현 고침 둘(시험은 고치지 않았다)
+
+1. **K1(공통 Lua)**: 라우트 수준 Lua에서 `headers:set`/`headers:add`로 넣은 `x-peaket-app`이 백엔드에 닿지 않았다(수집기·대역 모두). 같은 스크립트의 `headers:replace`는 닿아, 승격을 `replace`로 바꿨다(`deploy/gateways/00-common.yaml`). 2026-12-09 lane-obs 확인.
+2. **K2(405 Allow)**: 게이트웨이 수준 `gw-fan-responses`의 405 응답 고치기가 직접 응답의 `Allow`를 지웠다. `gw-fan-not-found` 라우트에만 405 고치기(`BackendTrafficPolicy/gw-fan-telemetry-method-responses`, `mergeType: StrategicMerge`)를 더해 `Allow: POST`를 다시 달았고, TRACE 405(`gw-fan-trace`)는 그대로 Allow가 없다. 2026-12-09 lane-obs 확인.
 
 ## 담당 표
 
@@ -276,3 +310,4 @@ bash D:/ticketpass-locks/lock.sh drop docker lane-obs-F-01-12-kind
 | plan | ses_da7348196ffeaVvwkOYVBynJWy | deepseek-v4.1-flash | 2026-12-09T12:20+09:00 | 2026-12-09T13:46+09:00 |
 | test | ses_da716e6ffffeWmW3Gi14FVtm8W | deepseek-v4.1-flash | 2026-12-09T12:52+09:00 | 2026-12-09T13:10+09:00 |
 | review | ses_da7010b79ffeu75Q2znaqukZH7 | deepseek-v4.1-flash | 2026-12-09T13:16+09:00 | 2026-12-09T13:30+09:00 |
+| impl | ses_da6daa2c8ffec58EBH1nSH9AWe | deepseek-v4.1-flash | 2026-12-09T14:05+09:00 | 2026-12-09T16:45+09:00 |
