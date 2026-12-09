@@ -246,12 +246,35 @@ payment-svc invalid-query '미수금 목록 커서가 맞지 않습니다'
 
 ### 시험 리뷰
 
-(시험 담당과 다른 새 세션이 채운다. 계획 커밋만 있을 때는 비어 있다.)
+- 받은 것: 계획 커밋 `08845c8d7`, 시험 커밋 `d005abb22`, `git diff 08845c8d7..d005abb22`, `## 8. 실패 확인`, `peaket-test-antipatterns`.
+- 확인한 것: 네 시험이 실제 HTTP/어댑터 경계를 지나는가, `title`·`detail`을 정확히 단언하는가, 기준 트리에서 `title`·`detail`만 실패하고 `status`·`type`은 통과하는가, 기존 `F07C ④`·`⑤` 단언을 약하게 바꾸지 않았는가, `skip`·`only`·`retry`·고정 대기가 없는가.
 
-- 받은 것: 계획 커밋, 시험 커밋, `git diff`, 8절의 기준 실패, `peaket-test-antipatterns`.
-- 확인할 것: 네 시험이 실제 HTTP/어댑터 경계를 지나는가, `title`·`detail`을 정확히 단언하는가, 기준 트리에서 `title`·`detail`만 실패하고 `status`·`type`은 통과하는가, 기존 시험 단언을 약하게 바꾸지 않았는가, `skip`·`only`·`retry`·고정 대기가 없는가.
+**실행 결과**(2026-12-10, 이 작업 폴더, `corepack pnpm install --frozen-lockfile` 뒤)
 
-**판정**: (시험 리뷰 담당이 적는다.)
+| 명령 | 결과 |
+| --- | --- |
+| `corepack pnpm --filter @peaket/platform test test/problem-types.test.ts` | **1 실패·1 통과**(2). PRF192 `titles`가 계획 3.1의 네 줄과 정확히 같다 |
+| `corepack pnpm --filter @peaket/payment-svc test test/settlement-receivable-http.test.ts` | **3 실패**(3). 세 시험 모두 HTTP 400·본문 `status: 400`·`type: …/invalid-query`는 통과하고 `title`·`detail`만 실패한다 |
+| `corepack pnpm --filter @peaket/ops-svc test test/receivable-list.test.ts` | **1 실패·5 통과**(6). 새 `FIXPT ④`만 `title`·`detail`에서 실패하고 `F07C ④`·`⑤` 다섯은 통과한다 |
+| `corepack pnpm exec turbo run typecheck --filter=@peaket/payment-svc --filter=@peaket/ops-svc --force` | **14 통과**(14), 캐시 0 |
+| `corepack pnpm lint` | **통과**(끝 코드 0) |
+| `python -X utf8 tools/doc-check/check_all.py` | **오류 0, 경고 26**(모두 이번 변경 밖의 기존 경고) |
+
+- 실패 문장도 계획 `## 8`과 같다. payment `FIXPT ①`~`③`은 `detail`이 없고 `title`이 옛 제목이며, `FIXPT ④`는 `detail: undefined`·옛 `title`이다. `status`·`type`은 기준 트리에서도 실제 값과 맞았다.
+- `git diff 08845c8d7..d005abb22 --name-only`는 계획 파일·새 payment 시험·기존 ops 시험 셋뿐이다. 제품 코드 변경은 없다.
+- 새 시험에 `skip`·`only`·`retry`·`todo`·고정 대기·`as any`·`as unknown as`가 없다.
+
+**발견**: RV-01 없음.
+
+**확인했으나 문제 없음**
+
+- `FIXPT ①`~`③`은 `settlementFlow`의 실제 Fastify 주입으로 `InternalSettlementController`·`ProblemFilter`·직렬화를 지나고, `status`·`type`·정본 `title`·`detail`을 모두 단언한다. 내부 토큰을 걸지 않는 기존 `settlement-expiry-http.test.ts` 방식과 같다.
+- `FIXPT ④`는 `HttpPayoutPaymentClient`를 fetch 경계에서만 바꿔, 깨진 페이지(`nextCursor: ''`)가 503 `payout-dependency-unavailable`과 정본 `title`·`detail`로 닫히는지 본다. 기존 `F07C ④`·`⑤`의 줄은 그대로다.
+- 기준 트리 실패가 `title`·`detail`에만 있고 `status`·`type`은 통과하는 것은 "동작·이름은 그대로, 제목만 고친다"는 계획의 전제와 맞다. PRF192는 서비스 코드 전체를 읽는 넓은 가드로 남는다.
+- payment 앱을 `beforeEach`/`afterEach`로 시험마다 새로 띄우고 닫으며, 시험별 `timeout`·고정 대기를 넣지 않았다. 이번 실행의 소요 시간은 계획 `## 8`의 기록과 다르지만 합격 판정과 무관하다.
+- 기존 `F07C ④`·`⑤` 다섯 시험이 함께 통과해, 새 시험이 기존 가드를 약화하지 않았음을 확인했다.
+
+**판정: 시험 고정**
 
 ## 시험 결과
 
@@ -277,5 +300,6 @@ payment-svc invalid-query '미수금 목록 커서가 맞지 않습니다'
 | --- | --- | --- | --- | --- |
 | plan | ses_da3e33edaffeZfcnbdZNIe8TZO | deepseek-v4.1-flash | 2026-12-10T07:30+09:00 | 2026-12-10T08:01+09:00 |
 | test | ses_da2f4d2dbffeb30TKguTKkgeMK | deepseek-v4.1-flash | 2026-12-10T08:02+09:00 | 2026-12-10T08:06+09:00 |
+| review | ses_da2ee4947ffeDHFZygnqPzyMaO | deepseek-v4.1-flash | 2026-12-10T08:09+09:00 | 2026-12-10T08:15+09:00 |
 
 - 각 역할은 자기 커밋에서 위 표에 자기 줄(역할·세션 ID·모델·시작·끝)을 더한다. `roles-check`가 커밋의 `Role`·`Agent-Session`과 이 표를 대조한다. 기록(`record`)은 표 대조에서 빠지지만, 기록 담당도 자기 줄을 더해도 된다.
