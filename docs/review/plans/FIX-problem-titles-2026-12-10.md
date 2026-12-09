@@ -278,13 +278,16 @@ payment-svc invalid-query '미수금 목록 커서가 맞지 않습니다'
 
 ## 시험 결과
 
-(구현 담당이 7절 게이트 결과를 적는다. 계획 커밋만 있을 때는 비어 있다.)
+구현 담당이 2026-12-10 이 작업 폴더에서 7절 게이트를 실행했다. 고정 시험 `6df068d9a` 위에서 4.1~4.4의 네 자리만 고쳤다. `type`·`status`·경로·분기 조건은 그대로이고, 옛 제목은 `detail`로 옮겼으므로 `ProblemError`의 `Error.message`(`detail ?? title`)도 같다.
 
-- 바꾼 네 줄과 `git diff` 확인.
-- `pnpm --filter @peaket/platform test test/problem-types.test.ts`: 2 통과.
-- `pnpm --filter @peaket/payment-svc test test/settlement-receivable-http.test.ts`: 3 통과.
-- `pnpm --filter @peaket/ops-svc test test/receivable-list.test.ts`: 기존 + `FIXPT ④` 통과.
-- typecheck·lint·doc-check·roles-check 결과.
+- 바꾼 곳: `services/ops-svc/src/modules/payouts/adapters/payment-http.ts:173`(여러 줄), `services/payment-svc/src/modules/settlement/inbound/internal-settlement.controller.ts:153`·`:433`·`:437`. `git diff --stat`은 제품 코드 두 파일 **9줄 더하기·4줄 빼기**뿐이고, 시험·계약·생성물·다른 문서는 바뀌지 않았다. 시험 파일은 고치지 않았다.
+- `corepack pnpm --filter @peaket/platform test test/problem-types.test.ts` → **2 통과**(2). PRF192의 `titles`가 빈 배열이 되어 CI 실패 48365013374의 원인이 닫혔다.
+- `corepack pnpm --filter @peaket/payment-svc test test/settlement-receivable-http.test.ts` → **3 통과**(3). `FIXPT ①`~`③`이 실제 HTTP 본문에서 정본 `title`(`목록 조건이 올바르지 않습니다`)과 `detail`(`limit`·`status`·커서)을 확인한다.
+- `corepack pnpm --filter @peaket/ops-svc test test/receivable-list.test.ts` → **6 통과**(6). 기존 `F07C ④`·`⑤`와 새 `FIXPT ④`가 함께 통과한다.
+- `corepack pnpm exec turbo run typecheck --filter=@peaket/payment-svc --filter=@peaket/ops-svc` → **14 통과**(14).
+- `corepack pnpm lint` → **통과**(끝 코드 0).
+- `python -X utf8 tools/doc-check/check_all.py` → **오류 0, 경고 26**(모두 이번 변경 밖의 기존 경고).
+- `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` → **통과**. B 묶음이라 `Batch-Grade`가 없어 구현 리뷰 검사는 돌지 않는다.
 
 ## 10. 열린 질문과 넘기는 것
 
@@ -301,5 +304,6 @@ payment-svc invalid-query '미수금 목록 커서가 맞지 않습니다'
 | plan | ses_da3e33edaffeZfcnbdZNIe8TZO | deepseek-v4.1-flash | 2026-12-10T07:30+09:00 | 2026-12-10T08:01+09:00 |
 | test | ses_da2f4d2dbffeb30TKguTKkgeMK | deepseek-v4.1-flash | 2026-12-10T08:02+09:00 | 2026-12-10T08:06+09:00 |
 | review | ses_da2ee4947ffeDHFZygnqPzyMaO | deepseek-v4.1-flash | 2026-12-10T08:09+09:00 | 2026-12-10T08:15+09:00 |
+| impl | ses_da2e97aebffe6oMUTnWA7UbE7P | deepseek-v4.1-flash | 2026-12-10T08:15+09:00 | 2026-12-10T08:16+09:00 |
 
 - 각 역할은 자기 커밋에서 위 표에 자기 줄(역할·세션 ID·모델·시작·끝)을 더한다. `roles-check`가 커밋의 `Role`·`Agent-Session`과 이 표를 대조한다. 기록(`record`)은 표 대조에서 빠지지만, 기록 담당도 자기 줄을 더해도 된다.

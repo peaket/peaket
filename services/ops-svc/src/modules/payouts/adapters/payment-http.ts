@@ -170,7 +170,12 @@ export class HttpPayoutPaymentClient implements PayoutPaymentClient, SettlementP
     const page = body && typeof body === 'object' && !Array.isArray(body) ? (body as { items?: unknown; nextCursor?: unknown }) : undefined;
     const nextCursor = page?.nextCursor;
     if (!page || !Array.isArray(page.items) || !(nextCursor === null || (typeof nextCursor === 'string' && nextCursor !== ''))) {
-      throw new ProblemError({ type: 'payout-dependency-unavailable', status: 503, title: '미수금 목록 응답 모양이 맞지 않습니다' });
+      throw new ProblemError({
+        type: 'payout-dependency-unavailable',
+        status: 503,
+        title: '지급 서비스에 연결하지 못했습니다',
+        detail: '미수금 목록 응답 모양이 맞지 않습니다',
+      });
     }
     return { items: page.items, nextCursor: nextCursor as string | null };
   }

@@ -150,7 +150,7 @@ const receivableStatuses = (raw: string | undefined): ReceivableRecord['status']
   if (raw === undefined) return undefined;
   const parts = raw.split(',');
   if (parts.some((part) => !(RECEIVABLE_FILTER_STATUSES as readonly string[]).includes(part))) {
-    throw new ProblemError({ type: 'invalid-query', status: 400, title: 'status가 맞지 않습니다' });
+    throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: 'status가 맞지 않습니다' });
   }
   return [...new Set(parts)] as ReceivableRecord['status'][];
 };
@@ -430,11 +430,11 @@ export class InternalSettlementController {
   async listReceivables(@Query() q: Record<string, string | undefined>) {
     const limit = q.limit === undefined ? 100 : Number(q.limit);
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
-      throw new ProblemError({ type: 'invalid-query', status: 400, title: 'limit이 맞지 않습니다' });
+      throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: 'limit이 맞지 않습니다' });
     }
     const status = receivableStatuses(q.status);
     if (q.cursor !== undefined && decodeReceivableCursor(q.cursor) === null) {
-      throw new ProblemError({ type: 'invalid-query', status: 400, title: '미수금 목록 커서가 맞지 않습니다' });
+      throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: '미수금 목록 커서가 맞지 않습니다' });
     }
     return asHttpProblem(() =>
       this.settlements.listReceivables({
