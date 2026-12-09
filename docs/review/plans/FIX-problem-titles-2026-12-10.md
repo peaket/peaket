@@ -289,6 +289,11 @@ payment-svc invalid-query '미수금 목록 커서가 맞지 않습니다'
 - `python -X utf8 tools/doc-check/check_all.py` → **오류 0, 경고 26**(모두 이번 변경 밖의 기존 경고).
 - `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` → **통과**. B 묶음이라 `Batch-Grade`가 없어 구현 리뷰 검사는 돌지 않는다.
 
+## 기록
+
+- **R-991(기록 담당, 2026-12-10)**: FIX-problem-titles-2026-12-10을 기록했다. 계획 `08845c8d7` → 시험 `d005abb22`(기준 트리 실패) → 시험 리뷰 `6df068d9a`(시험 고정) → 구현 `99e267928` 순서다. payment 내부 미수금 목록의 `invalid-query` 400 세 곳(`limit`·`status`·커서)과 ops 어댑터의 `payout-dependency-unavailable` 503 한 곳이 정본 `title`(`목록 조건이 올바르지 않습니다`·`지급 서비스에 연결하지 못했습니다`)을 쓰고 옛 제목을 `detail`로 옮겼다. `type`·`status`·경로·분기·`Error.message`는 그대로다. PRF192 2/2·payment 3/3·ops 6/6·typecheck 14/14·lint·doc-check 오류 0·roles-check 통과. 진행 로그는 `docs/PROGRESS.md` R-991 줄에 남겼고, `docs/review/consistency-review.md` R 표와 `docs/00-summary.md` §4의 R-991 행은 합치기 뒤 전체 감독의 `records.mjs` 몫이다.
+- **남은 것(이번 CI 고침 밖)**: 공장(`bad(title)`)·생성자(`new SettlementProblem(...)`) 꼴의 비정본 제목은 PRF192가 읽지 못해 그대로다. 10절 1·2대로 후속 묶음 `FIX-problem-titles-factory`(ops HTTP 400 본문·지급 묶음·정산서 목록)와 `FIX-problem-ctor`(payment 커서 생성자 꼴)로 넘긴다. ops `#json`의 `detail` 손실(10절 3), `detail` 문구 다듬기(10절 4)도 후속이다. T2 브라우저·kind(SCR-049)와 T4는 그대로다.
+
 ## 10. 열린 질문과 넘기는 것
 
 1. **ops HTTP 400 제목은 아직 정본이 아니다.** `services/ops-svc/src/modules/payouts/inbound/payouts.controller.ts`의 `bad(title)` 공장이 `limit이 맞지 않습니다`·`status가 맞지 않습니다`·`미수금 목록 커서가 맞지 않습니다`를 그대로 `title`로 낸다. PRF192가 못 보는 자리라 이번 CI 실패에는 없지만, 콘솔이 실제로 받는 제목은 여전히 비정본이다. 공장을 `bad(detail)` 꼴로 바꾸고 정본 `title`을 안에서 쓰는 후속(이름 예 `FIX-problem-titles-factory`)을 제안한다. 그때는 지급 묶음·정산서 목록의 같은 공장 호출부와 `FIXPT ⑤`(ops HTTP 400 본문)를 함께 본다.
