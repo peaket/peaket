@@ -973,6 +973,12 @@ R-511: K7 결제 확정에 20초 드레인과 최소 3초 상태 조회를 넣�
 - R-978(2026-12-09, 커밋 3b7658b9c): 텔레메트리 CronJob 다섯 컨테이너가 OTEL_SERVICE_NAME 없이 telemetry/register를 써 T4에서 시작 때 멈출 수 있었다 → 다섯 컨테이너에 OTEL_SERVICE_NAME=ops-svc를 넣고 정적 시험 ①~④로 고정
 - R-979(2026-12-09, 커밋 e7a952e9d): F-01-11-s5 병합 뒤 0063 마이그레이션·ops 8081 웹훅·gitleaks 가짜 토큰이 develop CI를 빨강으로 만들었고, 0063 적용 뒤 D1 ⑤-2 시험 ID 충돌·E1 ④ store timestamptz 결함도 드러났다 → 0063을 no-transaction·동시 색인·트리거 둘로, webhookListen 가드, gitleaks 시험 허용, D1 ID 생성·E1 Date 캐스팅 수정
 - R-980(2026-12-09, 커밋 c2c400d2d): ops-svc typecheck가 purchase-svc 원본을 거쳐 @peaket/onsale-window를 타입 검사하는데 그 패키지가 ops-svc 의존성에 없어 CI node가 TS2307로 빨강이었다 → @peaket/onsale-window를 devDependencies(workspace:*)로 선언해 turbo ^build가 먼저 빌드하게 한다
+- R-981(2026-12-09, 커밋 16a344291): develop CI 48230544891의 통합 시험 다섯 곳(OTEL env·경보 upsert 유니크 경합·Alertmanager 종료 시각·seatmap 포트·V4 UNKNOWN)이 빨강이었다 → 배포 정본을 따르는 시험 고침·실제 트랜잭션 장벽으로 경합 재현·upsertFiring 첫 문장 지문별 advisory lock, V4 ①은 재현 전까지 손대지 않음
+- R-982(2026-12-09, 커밋 6c76c16b8): F-04-15(T2)의 합성 FRAUD_ACTION 승인 업무 시드·실제 ops/identity/PostgreSQL 통합·SCR-046 무대·FAILED 재승인·조치별 결과 글이 어떤 시험도 보지 않았다 → 합성 시드·무대 덧붙임(PEAKET_CONSOLE_STAGE_FRAUD=1)·통합 12/12·화면 6/6·모델 2/2를 넣고 S-3 FAILED 재승인·S-5 조치별 글을 고쳤다(IR-01 시드 가드 포함)
+- R-983(2026-12-09, 커밋 30f1b027b): 명령 9 멈춤이 7일을 넘어도 경보가 없어 소유자 결정(6일째 SEV2)을 코드로 옮기지 못했다 → KopisPause.verdict·6일 상수·같은 판 기억·SEV2 한 줄을 넣고 R-T16 ⑲·⑳ 시험으로 고정
+- R-984(2026-12-09, 커밋 b3803a070): SCR-049 미수금 표에 보증 충당·청구·회수·손실 단추가 없어 commander가 콘솔에서 바로 처리할 수 없었고 Receivable.createdAt이 계약에 없었다 → 화면·모델·배선과 계약 한 칸을 넣고 J-T32 ⑤~⑧ 15개 시험·장부를 맞췄다
+- R-985(2026-12-09, 커밋 d0c5c350f): F-02-7-local T1(로컬 KMS 2인 서명·S3 Object Lock 감사·PARTIAL/FAILED 재전송)이 구현·시험·구현 리뷰를 통과했는데 PROGRESS·BUILD_ORDER·장부에 반영되지 않았다 → R-985 기록, 장부 생성기 재실행, F-02-7 일부 완료·OPS-310 미체크로 남김
+- R-986(2026-12-09, 커밋 db54bcc46): F-01-12의 V-T56 ⑤(수집기 kind 배포·화면 사건→지표)가 값·명령·405 규칙이 없어 비어 있었다 → 수집기 kind 명령·배포 값·비POST 405 규칙·Prometheus 전용 일·CI kind 단계를 넣고 K1~K4·K6 5/5·게이트웨이 회귀 44/44를 통과시켰다(K5는 시험 설계로 남김)
 
 ## 5. [충돌] 결정 결과
 
