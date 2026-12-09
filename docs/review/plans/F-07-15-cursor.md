@@ -201,6 +201,16 @@ GET /internal/v1/settlements/receivables?limit=<1..100>&cursor=<불투명>&statu
 - **기준 실패 재확인(수정 뒤)**: 저장소가 아직 배열을 주므로 두 파일 모두 같은 `page.items` `TypeError`로 실패한다 — payment 단위 `test/settlement-receivable-list.test.ts` **2 failed / 0 passed**, payment 통합 `test-int/receivable-list.int.test.ts` **2 failed / 0 passed**(Docker 잠금 `lane-cs-F-07-15-cursor` docker-2, 23:34:51~23:35, 잡고 놓음).
 - **페이지 모양 임시 확인(커밋하지 않음)**: 같은 정렬·커서 규칙을 흉내 낸 페이지 반환으로 고친 루프를 돌려 2·2·2·1쪽 뒤 `cursor === null`, CLOSED 2줄을 `limit: 2`로 읽은 마지막 쪽도 `nextCursor === null`임을 확인했다.
 
+#### 다시 보기(RV-01)
+
+- **RV-01 닫힘**: 두 쪽 넘김 루프 모두 `cursor = page.nextCursor`를 null 검사 앞으로 옮기고, 마지막 쪽(`cursor === null`)은 `expect(expected.length).toBeLessThan(2)`를 본 뒤 `break`한다. 이제 올바른 구현은 마지막 쪽에서 `cursor`가 null로 닫혀 마지막 `expect(cursor).toBeNull()`이 통과한다.
+- **약화 없음**: 쪽마다 `page.items`가 기대한 ID와 같은지, 합친 목록이 전체와 같은지(중복·누락 없음), 쪽 안 `(createdAt DESC, id DESC)` 정렬, `nextCursor`가 마지막 반환 줄의 base64url `${ms}:${id}`인지, 정확히 `limit`줄인 마지막 쪽의 `nextCursor` null 단언이 그대로다. 새 `skip`·`only`·`retry`·고정 대기·`as any`·`as unknown as`도 없다.
+- **기준 실패**: 수정 뒤에도 저장소가 배열을 주므로 payment 단위 **2 실패 / 0 통과**(`page.items` TypeError, 53·78행), payment 통합 **2 실패 / 0 통과**(64·96행)다. Docker 잠금 `lane-cs-F-07-15-cursor`(docker, 23:39 무렵)를 잡고 돌린 뒤 놓았다.
+- **임시 확인**: 시험 담당이 적은 페이지 모양 확인(2·2·2·1쪽 뒤 `cursor === null`, CLOSED 2줄 `limit: 2` → null)은 고친 루프와 계획 §3.2의 `limit + 1` 판정에 맞다. 그 확인은 커밋에 없다(`git show --stat 4b4f309f6`: 시험 둘 + 계획 하나).
+- **정적 검사**: `corepack pnpm lint` 0, 두 TS 시험 파일 `eslint` 0 오류(설정 밖 경고 2), `python -X utf8 tools/doc-check/check_all.py` 0 오류/경고 26, `git diff --check` 0.
+- **새 지적**: 없다(RV-02 없음).
+- **판정: 시험 고정.**
+
 ## 시험 결과
 
 (구현 담당이 구현 커밋 뒤 채운다. 새 8개·기존 J-T32 ⑤~⑧·contracts·api-client·console 시험, typecheck·lint·doc-check·gateway-routes `--check` 결과를 적는다.)
