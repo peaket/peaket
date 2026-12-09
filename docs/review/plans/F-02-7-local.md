@@ -276,11 +276,52 @@ node tools/ci/roles-check.mjs   # 기록·합치기 직전
 
 ### 시험 리뷰
 
-리뷰 담당이 채운다. 본 것: §4 L1~L13과 단언의 대조, 장부 빈칸·'ID만' 없음, A 실패 상황(경계 양쪽·되돌림·장애 주입), `peaket-test-antipatterns` 금지 기능. 지적은 시험 담당이 고치고(`Fix-By: test`), 반영을 확인하면 시험 고정.
+- **세션**: `ses_da6f337c1ffeA5XxJmrub6dkFY`(모델 `deepseek-v4.1-flash`), 2026-12-09 13:31~13:44 KST. 계획·시험·구현을 맡지 않은 시험 리뷰다.
+- **본 것**: 시험 커밋 `96acb7d07`의 여섯 파일(새 admission 통합 16, ops 통합 5, 단위 5, `f027-support.ts`, 기존 `C-T28 ⑮` 갱신, 계획), 계획 §3~§7·§5.5·`## 실패 확인`, 정본(`docs/features/control-tower.md:206`·`:208`·`:210`·C-T13·C-T28, `docs/api/guidelines.md` §5·§8, ADR-0366 결정 8·ADR-0443, ASVS 16.3.3·16.5.2·4.1.5), 기존 f027 시험·`f021-e2e`·`kms-seed.int.test.ts`, ops/admission 런북 코드. `peaket-test-antipatterns`의 금지 기능과 가짜 경계를 훑었다.
+- **명령과 결과**: Docker 잠금 `lane-obs-F-02-7-local`만 잡았고(`docker-all` 아님), 끝난 컨테이너는 시험의 `stop`·`docker rm -f -v`로 지웠다.
+
+| 명령 | 결과 |
+| --- | --- |
+| `corepack pnpm --filter @peaket/admission-ctrl test test/f027-s3-audit-sink.test.ts test/f027-runbook-cli-control.test.ts test/rb35-cli.test.ts` | **33개 중 6 실패**(기록과 같은 수·이름). `F027L-03 ①②③`·`F027L-04`·`F027L-05`·`C-T28 ⑮`가 sink·환경 조립·재전송 미구현으로 실패, `rb35-cli` 8개 통과 |
+| `corepack pnpm --filter @peaket/admission-ctrl test:integration test-int/f027-runbook-kms-anchor.int.test.ts` | **16개 중 7 실패**. C-T13 ①②③·C-T28 ⑲·16.5.2 ②③④. ⑯⑰⑱⑳㉑·16.3.3 ①·16.5.2 ①·4.1.5 ①·F027L-01은 통과 |
+| `corepack pnpm --filter @peaket/ops-svc test:integration test-int/f027-runbook-e2e.int.test.ts` | **5개 중 4 실패**. C-T13 ④⑤·C-T28 ㉓·F027L-02. C-T28 ㉒은 통과 |
+| `corepack pnpm --filter @peaket/ops-svc typecheck` | 통과(exit 0) |
+| `corepack pnpm --filter @peaket/admission-ctrl typecheck` | 예상대로 실패: `@aws-sdk/client-s3`·`RUNBOOK_AUDIT_PREFIX`·`runbookAuditObjectKey`·`runbookAuditSinkFromEnv`·`S3RunbookAuditSink` 생성자 옵션이 없다. 계획 §6 구현 목록과 같다 |
+| `python -X utf8 tools/doc-check/check_all.py` | 오류 0·경고 19(기존 경고) |
+
+- **시험 목록**: 계획 §5의 26개가 모두 있고 ID·세부 번호·층도 맞는다 — §5.1 16(`C-T13 ①~③`, `C-T28 ⑯~㉑`, ASVS 16.3.3 ①·16.5.2 ①~④·4.1.5 ①, `F027L-01`), §5.2 5(`C-T13 ④⑤`, `C-T28 ㉒㉓`, `F027L-02`), §5.3 5(`F027L-03 ①~③`, `F027L-04`, `F027L-05`). 빠지거나 이름이 바뀐 시험은 없다.
+
+**지적**
 
 | # | 지적 | 근거 | 고칠 곳 | Fix-By |
 | --- | --- | --- | --- | --- |
-|  |  |  |  |  |
+| RV-01 | `F027L-04`가 §3.2 표의 두 칸을 비운다. (a) prod·staging·demo·값 없음에서 `AUDIT_DIR`와 `AUDIT_BUCKET`를 함께 줬을 때 던지는지 보지 않는다. 지금은 `DIR`만, `BUCKET`+`S3_ENDPOINT`만 본다. 버킷을 먼저 고르는 구현이 `DIR`+`BUCKET`에서 S3 sink를 돌려줘도 통과한다. (b) local·ci에서 `BUCKET`만 주고 `S3_ENDPOINT`가 없을 때 S3 sink인지 보지 않는다(지금은 엔드포인트를 항상 준다). | 계획 §3.2 표(`88`~`99`행), §5.3 `F027L-04`, §5.4 틀린 구현 4(prod 파일 sink) | `services/admission-ctrl/test/f027-s3-audit-sink.test.ts:172-190`에 `DIR`+`BUCKET` 던짐과 local·ci `BUCKET`만 S3 sink를 더한다 | test |
+| RV-02 | `F027L-05`의 PARTIAL 합치기가 앞 `applied`의 값을 보존하는지 보지 않는다. 서비스 이름만 보므로 앞 `admission-ctrl`의 `podName: 'old-pod'`·`appliedVersion: NOW-1_000`이 새 값으로 바뀌어도 통과한다. | 계획 §3.3 "새 결과는 앞 `applied`와 합쳐 쓴다(새 판)", §5.3 `F027L-05` | `services/admission-ctrl/test/f027-s3-audit-sink.test.ts:240-243`에 `admission-ctrl` applied 항목의 정확한 값을 더한다 | test |
+| RV-03 | 16.5.2 ②가 "받는 쪽 로그 0"을 보지 않는다. 상태 그대로·result 없음만 본다. intent 쓰기 실패 뒤 틀린 구현이 제어 전송을 해도 수신 쪽이 거절하면 상태 변화 없이 통과할 수 있다. | 계획 §5.1 16.5.2 ②(`149`행), 16.5.2의 "보내지 않음" | `services/admission-ctrl/test-int/f027-runbook-kms-anchor.int.test.ts:646-672`에 `securityEvents()` 수가 케이스 전후로 같은지(0) 단언을 더한다 | test |
+| RV-04 | `C-T28 ⑱`의 거부 갈래에서 `expired`는 intent만 보고 상태를 보지 않으며, `not-yet-valid`는 intent·상태를 둘 다 보지 않는다. 거부가 intent를 쓰거나 상태를 바꿔도 통과한다. | 계획 §5.1 `C-T28 ⑱`(`143`행) "거부는 intent·상태 0" | `services/admission-ctrl/test-int/f027-runbook-kms-anchor.int.test.ts:429-468`에 `readIntent`와 `hash(ctlKey(event))` 단언을 더한다 | test |
+| RV-05 | `if (c.maxMs) expect(...)`는 `if` 안에서만 도는 단언이다. `maxMs`를 지우면 시간 한도 단언이 조용히 사라진다. | `peaket-test-antipatterns` 2절 '공통: `if`·`try/catch` 안에서만 도는 단언' 금지, 계획 §5.1 16.5.2 ②(c) | `services/admission-ctrl/test-int/f027-runbook-kms-anchor.int.test.ts:667`을 케이스마다 시간 상한을 두어 무조건 단언한다 | test |
+| RV-06 | `## 실패 확인`의 `C-T28 ⑲`·`F027L-02` 까닭이 실제 기준 트리 실패 지점과 다르다. 둘 다 첫 run이 감사 sink 6으로 실패해 재생·만료 갈래에 닿지 않는다(실제 실행에서 `expected 6 to be 0`). | 계획 `## 실패 확인`(`265`~`269`행), 이 리뷰의 실행 결과 | 계획 `## 실패 확인`의 두 줄을 실제 실패(첫 run의 감사 sink 6)로 고친다 | test |
+
+- **확인했으나 문제 없음**:
+  - 26개 시험이 모두 있고, `C-T13`·`C-T28`·ASVS·`F027L-` ID와 세부 번호가 계획·정본과 맞는다. 층도 맞다: 새 단위 시험은 `test/`, 실제 moto·Valkey·PostgreSQL이 필요한 둘은 `test-int/`.
+  - 기존 `C-T28 ⑮` 갱신은 계획 §3.3 그대로다. `APPLIED`·`REJECTED`의 "전송 0·0/5"는 그대로 두고 `PARTIAL`만 실패 주소 재전송·합치기로 바꿨다. 다른 기존 시험은 바뀌지 않았다(`git diff 7ef1a13e4..96acb7d07`에서 그 한 덩이뿐).
+  - 기준 실패 수·이름은 기록과 같다: 33/6, 16/7, 5/4. 실패 이유도 새 동작(감사 sink·환경 조립·재전송)이 없어서다. RV-06의 두 줄만 기록이 실제와 다르다.
+  - 16.5.2 ①(c)의 moto `DisableKey` 편차는 정당하다. moto 5.2.5는 `DisableKey` 뒤에도 `Sign`을 허용하므로, 없는 키 ARN의 실제 KMS `NotFoundException`으로 "키를 쓸 수 없음"을 만들었고 sign 6·파일 바이트 그대로를 단언한다. 거짓 통과가 아니다.
+  - 16.3.3 ①이 재생·충돌 사건을 직접 보내고 F027L-01이 직접 전송으로 판 비교만 보는 것은 sink 성공에 기대지 않기 위한 유효한 분리다. sink의 실제 동작은 C-T13 ①②③과 16.5.2 ②~④가 본다.
+  - 진짜 경계가 맞다: moto 5.2.5 KMS·S3, Valkey, PostgreSQL 18, 받는 쪽 `start()`, `GrpcRunbookControlTransport`, `runRunbookCliMain`, platform 검증기. 가짜는 S3 앞 중계(바이트 그대로), 답 없는 TCP 서버, 기록하는 S3 `send`(단위), 주입한 `clock`뿐이고 업무 로직을 가짜로 바꾸지 않는다.
+  - 금지 기능이 없다: `skip`·`only`·`todo`·`retry`·`as any`·`as unknown as`·`@ts-ignore`·`@ts-expect-error`·`waitForTimeout`이 없다. `setTimeout`은 `until`·`untilLeader`의 조건 폴링에만 있고 고정 대기가 아니다. `toBeDefined`는 정확한 단언 앞의 존재 확인으로만 쓰였고, `direct` 도우미는 오류를 삼키지 않고 돌려준 뒤 코드·메시지를 단언한다.
+  - 정본 값이 정확하다: 5분 창, 30초 시계 차이, 달력 7년(2024-02-29→2031-03-01로 `7×365`·`7×366`·1년·90일과 구분), 2인 서명/1인 정지, `COMPLIANCE`·`SHA256`, `replayed`의 `appliedVersion`·`appliedAtMs: 0`·`podName: ''`, TTL 7년, demo `SIMULATOR` 2.
+  - 통합 시험이 CI에 실제로 돈다: `ci-node.yml`이 `@peaket/admission-ctrl test:integration`과 `@peaket/ops-svc test:integration`을 돌리고, 새 파일은 각 패키지 `test-int/**/*.int.test.ts` 글롭에 든다(TA-V15).
+  - `docker rm -f -v`·잠금·컨테이너 정리, `Fire-and-forget` 없음, `afterAll` 정리(transport·admission·redis·relay·Valkey·moto·temp dir)를 확인했다.
+
+- **남은 위험**:
+  - 16.3.3 ①은 파일 안 앞 시험들이 남긴 `runbookSecurity` 줄을 모아 본다(계획의 "위 거부의 로그"). 그래서 그 시험만 단독 실행하면 8가지 사유를 못 채워 실패한다. 파일 단위 실행에서는 문제 없지만, 시험 순서를 바꾸거나 앞 시험을 지우면 이 시험이 깨진다.
+  - `f027-support.ts`의 `op-key-dead`는 moto 편차로 쓰지 않는 잔여 키다(생성만 한다). 기능 판정에는 영향이 없다.
+  - moto 5.2.5는 Object Lock 삭제 거절·`GetObjectRetention`을 흉내 내지 않는다(계획 §5.5의 알려진 경계). 보존 기간 안 삭제 거절은 실제 AWS에서 확인해야 한다.
+  - prod S3 sink의 `ignoreConfiguredEndpointUrls`와 `forcePathStyle`은 주입한 클라이언트로는 직접 단언하지 않는다. local의 흉내 주소 경로는 C-T13 ②가 실제 중계로 지나가지만, prod의 구성 플래그는 구현 리뷰에서 코드로 본다.
+  - 통합 시험은 Docker·CI 잡에서 돌고 로컬 `pnpm test`에는 없다. CI `ci-node`의 두 잡이 이 파일을 포함하는 것은 확인했다.
+
+- **판정**: **아직 시험 고정하지 않는다.** RV-01~05는 시험이 실제 통과 기준(§3.2 표·§3.3 합치기·16.5.2 ②·C-T28 ⑱)을 비우는 곳이고, RV-06은 `## 실패 확인`의 기록 정확성이다. 시험 담당이 `Fix-By: test`로 고친 커밋을 새 고정점으로 삼고, 이 리뷰 담당이 고친 곳만 다시 본 뒤 시험을 고정한다. 구현 담당은 그 전에 시작하지 않는다.
 
 ### 구현 리뷰
 
@@ -300,6 +341,7 @@ A 등급: 구현이 고정된 시험을 모두 통과하고 `## 시험 결과`�
 | plan | claude-obs-f027local-plan | claude-opus-5-5 | 2026-12-08T10:34+09:00 | 2026-12-08T10:37+09:00 |
 | plan | ses_da7348197ffekXS6mAI4VDxJ6N | deepseek-v4.1-flash | 2026-12-09T12:10+09:00 | 2026-12-09T12:40+09:00 |
 | test | ses_da717cfc4ffebXN0ibvgTr5yv1 | deepseek-v4.1-flash | 2026-12-09T12:55+09:00 | 2026-12-09T13:30+09:00 |
+| review | ses_da6f337c1ffeA5XxJmrub6dkFY | deepseek-v4.1-flash | 2026-12-09T13:31+09:00 | 2026-12-09T13:44+09:00 |
 
 ## 감독에게
 
