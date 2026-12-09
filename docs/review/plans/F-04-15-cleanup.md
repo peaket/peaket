@@ -208,9 +208,41 @@
 
 ### 구현 리뷰
 
-아직 없다. 구현이 고정된 시험을 모두 통과하고 `## 시험 결과`를 적은 뒤 새 세션 리뷰 담당이 이 하위 절을 채운다.
+- **받은 것**: 이 계획 파일 전체(IR-02·IR-05·IR-06·IR-04·IR-03, §3~§7, `## 시험 결과`, `### 시험 리뷰`, 감독에게 8), 구현 커밋 `a225591df`와 `git diff aa6f55bbd..a225591df`(7파일: 시드·`fraud-actions.ts`·콘솔 모델·콘솔 화면·`stage-fraud.mjs`·F-04-15-stage 계획·이 계획). 고정 시험 `2dc8f182e`는 이 커밋에서 바뀌지 않았다(시험·`.spec.` 파일 diff 0, `F-07-15`·K5 `tools/local/e2e`·openapi·`packages/contracts`·`packages/api-client`·게이트웨이 라우트 diff 0). 구현 담당의 설명은 받지 않고 바뀐 파일·정본·실행으로 확인했다.
+- **시각·세션**: 2026-12-10T00:34+09:00~2026-12-10T01:10+09:00, `ses_da48f50c9ffeIMOl1BiiY2VSHG`(deepseek-v4.1-flash). Docker 잠금 `lane-obs-F-04-15-cleanup`을 잡고 통합·무대·예산을 돌린 뒤 컨테이너를 지우고 잠금을 놓았다.
 
-- 판정: 아직 없다(구현 리뷰 담당이 시험 통과와 코드 대조 뒤 적는다).
+**IR별 대조**
+
+- **IR-02(시드·제품 eventId)**: 시드 `variantRecords`의 `actionEvent.detail`에 `eventId: o.eventId`가 들어가고(`tools/local/fraud-approval-seed.mjs:211~220`), 같은 함수가 만드는 `approval.eventId`·`caseRecord.eventId`와 같은 값이다. 제품 `FraudActions.request`도 `detail`에 `eventId: current.eventId`를 넣는다(`services/ops-svc/src/modules/investigations/application/fraud-actions.ts:241~249`). `DrizzleFraudApprovalStore.get`은 `fraud_case_event.detail->>'eventId'`를 그대로 읽고(`adapters/db/drizzle-fraud-approval-store.ts:99~120`), 옛 행을 위해 `?? ''` 기본값을 남겼다(계획 §2.1). 새 요청·시드에서는 빈 값이 나오지 않는다. RESTRICT·CANCEL 실행 로직·상태 기계·트랜잭션 경계는 바뀌지 않았고, LIFT_RESTRICTION의 기존 `detail.eventId`(`:1136`)도 그대로다.
+- **IR-05(FAILED 목록)**: 모델에 `FRAUD_APPROVAL_LIST_STATUSES = ['PENDING_APPROVAL','FAILED']`와 `fraudApprovalListNote('FAILED')`가 있고, 화면 목록 질의가 그 상수를 쓰며 FAILED 줄에 상태 라벨·안내 글·`/cs/approvals/{approvalId}` 링크를 단다(`apps/console-host/src/pages/cs-approvals/model/fraud-summary.ts:217~230`, `ui/FraudApprovalPage.tsx:64~68·215~231`). `fraudCaseSummary`는 목록에서 읽지 않고, 상세의 409·422·FAILED `canApprove`·승인 자격 규칙은 서버 코드 그대로다(제품 서버 diff 0). openapi·계약·게이트웨이 라우트도 바뀌지 않았다.
+- **IR-06(FRAUD_OFF 중복)**: `stage-fraud.mjs`의 쓰이지 않는 export를 지웠고, 저장소에 남은 정의는 `stage.mjs:70`의 지역 상수 하나뿐이다(grep `FRAUD_OFF`). `stage.mjs:1011`의 꺼진 무대 `fraud` 칸 모양과 `node --check` 둘 다 그대로다.
+- **IR-04(문서)**: `docs/review/plans/F-04-15-stage.md`의 환경 줄을 R-979(`e7a952e9d`) 뒤 값으로, 전체 ops 문단을 "8081 20/20, 3파일 훅 시간 초과(환경)만"으로 고쳤고, 통합 12/12·무대 6/6·원래 실행 시각은 남겼다. `docs/lanes/lane6-cleanup.md:140`과 구현 리뷰 `034ae64ac` 본문의 8081 20/20과 맞는다. 다만 아래 IR-01의 시점 표기 문제가 있다.
+- **IR-03(예산)**: `tools/web-checks`에서 `node seed-css/build.mjs`(앱 다섯 운영·PoC 빌드) → `pnpm exec playwright test -c playwright.budgets.config.mjs --project=js -g "관제 콘솔"` 1/1 통과. 측정 기록 `reports/sizes-js/console_.json`은 `{"key":"console /","kB":7.5,"budget":250,"limit":250,"overBudget":false,"files":1}`이고, `budgets/js-baseline.json`은 diff 0이다. 화면 변경은 `scr-046` 게으른 청크 안이라 첫 JS 밖이다.
+
+**명령과 결과**(이 작업 폴더, Docker 잠금 `lane-obs-F-04-15-cleanup`)
+
+- `node --test tools/local/fraud-approval-seed.test.mjs` → **8/8 통과**(`F04C ①` 포함).
+- `corepack pnpm --filter @peaket/ops-svc exec vitest run test/fraud-action-http.test.ts` → **63/63 통과**(`F04C ②`·`④` 포함).
+- `corepack pnpm exec turbo run build --filter=@peaket/ops-svc^...`(7/7, 캐시) → `corepack pnpm --filter @peaket/ops-svc test:integration test-int/fraud-approval-roundtrip.int.test.ts` → **13/13 통과**(`F04C ③` 포함).
+- `corepack pnpm --filter @peaket/console-host exec node --test src/pages/cs-approvals/model/fraud-summary.test.mjs src/pages/cs-approvals/ui/wiring.test.mjs` → **28/28 통과**(모델 12·배선 16, `F04C ⑤`·`⑥` 포함).
+- `PEAKET_OPS_API_ORIGIN=http://localhost:4280 corepack pnpm --filter @peaket/console-host build` → 성공. `tools/web-checks`에서 `PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=lane-obs-F-04-15-cleanup pnpm run console-commands` → **5/5 통과**(4.7분). 같은 환경의 `pnpm run console-fraud` → **7/7 통과**(8.5분, `F04C ⑦`(⑲) 포함).
+- 예산: `node seed-css/build.mjs` 성공 → `pnpm exec playwright test -c playwright.budgets.config.mjs --project=js -g "관제 콘솔"` → **1/1 통과**, 7.5kB ≤ 250kB, `js-baseline.json` diff 0.
+- 정적·게이트: `corepack pnpm exec turbo run typecheck --filter=@peaket/ops-svc --filter=@peaket/console-host` **19/19**, `corepack pnpm lint` **0**, `corepack pnpm --filter @peaket/contracts gen:check` 통과(생성물 같음), `corepack pnpm --filter @peaket/api-client test` **123/123**, `python -X utf8 tools/doc-check/check_all.py` **오류 0·경고 26**(기존 것만), `node tools/ci/ledger.mjs --batch F-04-15` 12항목·ID만 0·빈칸 0·`--check` 통과, `node tools/ci/release-scope.mjs --check` 통과. `node --check` `stage.mjs`·`stage-fraud.mjs` 둘 다 0.
+- 끝에 `docker ps -a --filter name=gate-f034`가 빈 목록임을 확인하고 Docker 잠금을 놓았다.
+
+| 번호 | 심각도 | 파일:줄 | 내용 | 고칠 쪽 |
+| --- | --- | --- | --- | --- |
+| IR-01 | 낮음 | `docs/review/plans/F-04-15-stage.md:364`·`:373` | IR-04에서 환경 줄의 바탕을 `e7a952e9d`(R-979 뒤)로 고쳤지만, 같은 절 `:373`은 "바탕 트리"의 0063 임시 고침 없이는 통합·무대가 마이그레이션에서 멈춘다고 지금형으로 적는다. 이 실행은 바탕 `3b7658b9c`에서 이뤄졌고(`947b8a2c6`의 0063 고침이 `3b7658b9c`의 조상이 아님을 `git merge-base`로 확인), R-979 뒤에는 그 임시 고침이 필요 없다. 기록 독자가 현재도 임시 고침이 필요하다고 오해할 수 있다. | impl(문서): `:373`을 "실행 당시 바탕(3b7658b9c)에는 … 임시 고침이 필요했고, R-979 뒤에는 필요 없다"로 시점을 밝히거나, `:364`에 실행 당시 바탕과 현재 가지 바탕을 나눠 적는다. 수치·통합 12/12·무대 6/6 기록은 지우지 않는다 |
+
+**확인했으나 문제 없음**
+
+- **IR-02 왕복**: 시드는 기본 회차와 지정 회차 모두 `ACTION_REQUESTED.detail.eventId`가 사건·승인의 `eventId`와 같고(`F04C ①`), 제품 요청도 `POST .../action-requests` 뒤 사건 `events`에서 `case.eventId`와 같다(`F04C ②`). 실제 PostgreSQL에서 시드 CANCEL 승인을 `DrizzleFraudApprovalStore.get`으로 다시 읽어 `record.eventId`와 `fraud_case_event.detail->>'eventId'`가 회차 ID임을 확인했다(`F04C ③`, 13/13). 제품 요청의 Drizzle 왕복을 따로 만들지 않았지만, 시드와 제품이 같은 `approvals.request` 저장 경로에 `detail`을 넘기고 `get`이 그 `detail.eventId`를 읽는 것을 코드·통합 시험으로 확인해 계획의 목표를 충족한다.
+- **IR-05 동작**: `PENDING_APPROVAL`만으로는 FAILED 업무가 없고 `PENDING_APPROVAL,FAILED`에는 있으며, 그 줄의 `fraudCaseSummary`는 null, 상세 `canApprove`는 참, 승인 자격 없는 `cs_lead`의 같은 질의에는 없다(`F04C ④`). 화면 목록은 두 상태 상수를 쓰고 FAILED 줄에 안내·링크를 단다(`F04C ⑥`). 실제 무대에서 FAILED 승인을 만들고 `/cs/approvals` 일반 목록 링크로 상세에 돌아오는 흐름까지 7/7로 확인했다(`F04C ⑦`). 409·422·승인 범위·요약 열람 규칙은 서버 diff 0으로 유지됐다.
+- **IR-06 회귀**: `FRAUD_OFF` export를 지운 뒤에도 `console-commands` 5/5와 `/stage/status` 꺼진 fraud 칸 시험이 통과했고, `stage.mjs`의 지역 상수 하나만 남았다. `stage-fraud.mjs`를 정적으로 가져오지 않아 플래그가 꺼진 무대에 파일이 실리지 않는 기존 경계도 그대로다.
+- **커밋 경계·금지 파일**: 구현 커밋은 7파일만 바꿨고 시험 파일·`F-07-15`·K5 e2e·`deploy/`·`infra/`·`loadtest/`·`docs/api/`·생성물·게이트웨이 라우트를 건드리지 않았다. 시험을 약화시키는 `skip`·`only`·`retry`·고정 대기·`page.route`·`as unknown as`도 구현 커밋에 없다.
+- **장부·역할**: 장부는 12항목·빈칸 0·ID만 0이고 `--check`가 통과했으며, `release-scope --check`도 통과했다. 이 리뷰 커밋 뒤 `roles-check`의 A 차례(시험 리뷰·구현 리뷰·`Review-Of`)가 통과함을 확인했다.
+
+- 판정: 지적 반영 뒤 통과(IR-01은 F-04-15-stage 기록의 시점 표기 한 곳, 제품·시험·게이트 지적 0)
 
 ## 시험 결과
 
@@ -237,6 +269,7 @@
 | test | ses_da4eeeb98ffers8iYXPsYXmxVY | deepseek-v4.1-flash | 2026-12-09T22:50+09:00 | 2026-12-09T23:27+09:00 |
 | review | ses_da4c8fe1effeZsw5asu4tDP5ml | deepseek-v4.1-flash | 2026-12-09T23:29+09:00 | 2026-12-09T23:47+09:00 |
 | impl | ses_da4b4fdb2ffeaiUaRSHKPGPnPi | deepseek-v4.1-flash | 2026-12-09T23:48+09:00 | 2026-12-10T00:33+09:00 |
+| review | ses_da48f50c9ffeIMOl1BiiY2VSHG | deepseek-v4.1-flash | 2026-12-10T00:34+09:00 | 2026-12-10T01:10+09:00 |
 
 ## 감독에게
 
