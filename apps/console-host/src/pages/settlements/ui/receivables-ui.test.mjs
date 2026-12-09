@@ -232,3 +232,30 @@ test('J-T32 ⑧ 휴대폰 폭에서는 네 단추가 없고 미수금 표는 읽
   assert.ok(buttons(desktop).length >= 2, '데스크톱에 동작 단추가 없다');
   assert.equal(textOf(desktop).includes(PHONE_TEXT), false, '데스크톱에 휴대폰 안내 글이 있다');
 });
+
+test('F07C ⑦ 미수금 표는 nextCursor가 있을 때 [더 보기]를 보이고 휴대폰에서도 읽기만 한다', async () => {
+  const rows = [row({ status: 'OPEN', createdAt: PAST })];
+
+  // nextCursor가 있으면 [더 보기]가 보이고 누를 수 있다.
+  const more = await renderTable({ rows, nextCursor: 'c2', onMore: noop });
+  const moreButton = buttons(more).find((button) => button.text.trim() === '더 보기');
+  assert.ok(moreButton, 'nextCursor가 있는데 [더 보기]가 없다');
+  assert.equal(isDisabled(moreButton), false, '[더 보기]가 막혀 있다');
+  assert.equal(bodyCells(more).length, 1, '[더 보기]를 더하며 받은 줄을 바꿨다');
+  assert.ok(textOf(more).includes('promoter-1'));
+
+  // nextCursor가 null이거나 없으면 [더 보기]가 없다(끝은 nextCursor null로만 판정한다).
+  for (const nextCursor of [null, undefined, '']) {
+    const end = await renderTable({ rows, nextCursor, onMore: noop });
+    assert.equal(buttons(end).some((button) => button.text.trim() === '더 보기'), false, `nextCursor=${String(nextCursor)}인데 [더 보기]가 있다`);
+  }
+
+  // 휴대폰에서도 [더 보기]는 읽기라 남고, 동작 단추 네 개만 없다(d5 §3.9).
+  const phone = await renderTable({ layout: 'phone', rows, nextCursor: 'c2', onMore: noop });
+  const phoneButtons = buttons(phone);
+  assert.ok(phoneButtons.some((button) => button.text.trim() === '더 보기'), '휴대폰에서 [더 보기]가 사라졌다');
+  const actionButtons = phoneButtons.filter((button) => ACTION_LABELS.some((label) => button.text.includes(label)));
+  assert.deepEqual(actionButtons.map((button) => button.text), [], '휴대폰 미수금 표에 동작 단추가 있다');
+  assert.ok(phoneButtons.some((button) => button.text.trim() === '링크 복사'), '휴대폰 범위 밖 안내 카드에 [링크 복사]가 없다');
+  assert.ok(textOf(phone).includes(PHONE_TEXT));
+});

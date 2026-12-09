@@ -135,13 +135,15 @@ GET /internal/v1/settlements/receivables?limit=<1..100>&cursor=<불투명>&statu
 
 | 명령 | 결과 | 한 줄 까닭 |
 | --- | --- | --- |
-| `corepack pnpm --filter @peaket/contracts test test/receivable-cursor.test.ts` | (시험 담당) | 생성 스키마가 `status`를 지운다 |
-| `corepack pnpm --filter @peaket/payment-svc test test/settlement-receivable-list.test.ts` | (시험 담당) | 저장소가 페이지가 아니라 배열을 준다 |
-| `corepack pnpm --filter @peaket/payment-svc test:integration test-int/receivable-list.int.test.ts` | (시험 담당) | `nextCursor`가 없다 |
-| `corepack pnpm --filter @peaket/ops-svc test test/receivable-list.test.ts` | (시험 담당) | `nextCursor:null`이고 cursor·status를 안 넘긴다 |
-| `node --test apps/console-host/src/pages/settlements/model/settlement-payout.test.mjs` | (시험 담당) | `appendReceivablePage`가 없다 |
-| `node --test .../ui/receivables-ui.test.mjs` | (시험 담당) | [더 보기]가 없다 |
-| `node --test .../ui/wiring.test.mjs` | (시험 담당) | 커서 호출이 없고 낡은 정규식이 남아 있다 |
+| `corepack pnpm --filter @peaket/contracts test test/receivable-cursor.test.ts` | **2 failed / 1 passed** | 생성 스키마가 `status`를 지우고, openapi에 `status` 매개변수·400·정렬 설명이 없다. `nextCursor` 응답 한 건은 이미 통과 |
+| `corepack pnpm --filter @peaket/payment-svc test test/settlement-receivable-list.test.ts` | **2 failed / 0 passed** | 저장소가 페이지가 아니라 배열을 준다(`page.items` 없음) |
+| `corepack pnpm --filter @peaket/payment-svc test:integration test-int/receivable-list.int.test.ts` | **2 failed / 0 passed** (Docker 실제 PostgreSQL 18) | 위와 같다. Docker 잠금 `lane-cs-F-07-15-cursor`를 잡고 돌린 뒤 놓았다 |
+| `corepack pnpm --filter @peaket/ops-svc test test/receivable-list.test.ts` | **4 failed / 1 passed** | ④는 payment의 페이지를 `items`로 감싸 500이고 `cursor`·`status`를 안 넘긴다. ⑤는 배열만 읽어 `nextCursor` 모양을 못 닫는다. payment 400 그대로 전달하는 한 건은 이미 통과 |
+| `node --test apps/console-host/src/pages/settlements/model/settlement-payout.test.mjs` | **1 failed / 7 passed** | `appendReceivablePage is not a function` |
+| `node --test apps/console-host/src/pages/settlements/ui/receivables-ui.test.mjs` | **1 failed / 4 passed** | `nextCursor`가 있어도 [더 보기]가 없다 |
+| `node --test apps/console-host/src/pages/settlements/ui/wiring.test.mjs` | **1 failed / 7 passed** | 미수금 목록 호출이 첫 쪽 하나뿐이고 [더 보기]·`receivablesCursor` 배선이 없다 |
+
+타입 검사도 시험 먼저 실패다. `@peaket/payment-svc`는 새 페이지·`cursor` filter를 못 받아, `@peaket/ops-svc`는 payment 대역의 페이지 반환·`cursor`를 못 받아 typecheck가 실패한다(`@peaket/contracts`·`@peaket/console-host`는 통과). 콘솔 `.mjs` 셋의 `node --check`와 뿌리 ESLint는 통과했다.
 
 ## 리뷰
 
@@ -188,11 +190,8 @@ GET /internal/v1/settlements/receivables?limit=<1..100>&cursor=<불투명>&statu
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
-| plan | ses_da5058ebcffeXN6MpnHI1C0CLa | deepseek-v4.1-flash | 2026-12-09 | 2026-12-09 |
-| test | — | — | — | — |
-| review | — | — | — | — |
-| impl | — | — | — | — |
-| record | — | — | — | — |
+| plan | ses_da5058ebcffeXN6MpnHI1C0CLa | deepseek-v4.1-flash | 2026-12-09T22:40:00+09:00 | 2026-12-09T22:48:43+09:00 |
+| test | ses_da4ef1786ffe8ZB8lA87DuG5j2 | deepseek-v4.1-flash | 2026-12-09T22:56:35+09:00 | 2026-12-09T23:06:53+09:00 |
 
 ## 감독에게
 

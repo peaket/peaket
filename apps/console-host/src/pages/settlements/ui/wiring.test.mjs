@@ -237,6 +237,18 @@ function callBlock(source, name) {
   return source.slice(at, matching(source, at + name.length) + 1);
 }
 
+/** 같은 이름의 호출 블록 모두(첫 쪽과 [더 보기]처럼 여러 번 부르는 함수를 차례로 본다) */
+function callBlocks(source, name) {
+  const out = [];
+  let from = 0;
+  for (;;) {
+    const at = source.indexOf(`${name}(`, from);
+    if (at < 0) return out;
+    out.push(source.slice(at, matching(source, at + name.length) + 1));
+    from = at + name.length;
+  }
+}
+
 /** 조건에 `pattern`이 걸린 if 하나의 본문을 잘라 낸다(중괄호·한 줄 모두) */
 function ifBlock(source, pattern) {
   for (const m of source.matchAll(/\bif\s*\(/g)) {
@@ -382,5 +394,53 @@ test('J-T32 ⑧ 연결 화면은 휴대폰 배치에서 미수금 표에 동작�
   assert.match(page, /<ReceivableTable\b/, '미수금 표 부품을 쓰지 않는다');
   assert.match(page, /layout=\{layout\}/, '미수금 표에 배치를 넘기지 않는다');
   assert.doesNotMatch(page, /receivables\.slice\(0,\s*8\)/, '미수금 8줄 자르기가 남아 있다');
-  assert.match(page, /listOpsReceivables\(\{\s*limit:\s*100\s*\}\)/, '미수금 목록을 limit 100으로 읽지 않는다');
+  // F07C ⑧에서 커서를 더한 새 모양을 본다. 첫 쪽은 여전히 limit 100이다.
+  assert.match(page, /listOpsReceivables\(\{[\s\S]{0,400}?limit:\s*100/, '미수금 목록을 limit 100으로 읽지 않는다');
+});
+
+test('F07C ⑧ 연결 화면은 첫 쪽 100줄과 [더 보기]를 같은 상태 필터로 부르고 성공한 줄을 이어 붙인 목록에서 다시 그린다', () => {
+  // 첫 쪽과 [더 보기] 두 호출이 limit 100과 같은 OPEN·BILLED 필터를 쓴다(계획 §3.5).
+  const calls = callBlocks(page, 'listOpsReceivables');
+  assert.ok(calls.length >= 2, `미수금 목록 호출이 첫 쪽 하나뿐이다(${calls.length}개)`);
+  const withCursor = calls.filter((call) => /\bcursor\b/.test(call));
+  const firstPage = calls.filter((call) => !/\bcursor\b/.test(call));
+  assert.ok(firstPage.length >= 1, '커서 없는 첫 쪽 호출이 없다');
+  assert.ok(withCursor.length >= 1, '[더 보기]가 커서를 넘겨 미수금 목록을 부르지 않는다');
+  for (const [i, call] of [...firstPage, ...withCursor].entries()) {
+    assert.match(call, /limit:\s*100/, `${i + 1}번째 미수금 목록 호출이 limit 100이 아니다`);
+    assert.match(call, /status:\s*\['OPEN',\s*'BILLED'\]/, `${i + 1}번째 미수금 목록 호출이 같은 '처리할 미수금' 필터를 쓰지 않는다`);
+  }
+
+  // [더 보기]는 receivablesCursor·receivablesMoreBusy를 보고 이어 붙인다.
+  const moreFn = functionBlock(page, 'appendReceivablePage(');
+  assert.match(moreFn.text, /listOpsReceivables\(/, '[더 보기] 함수가 미수금 목록을 부르지 않는다');
+  assert.match(moreFn.text, /receivablesCursor/, '[더 보기] 함수가 receivablesCursor를 쓰지 않는다');
+  assert.match(moreFn.text, /receivablesMoreBusy/, '[더 보기] 함수가 receivablesMoreBusy로 두 번 부르기를 막지 않는다');
+  assert.match(moreFn.text, /appendReceivablePage\(/, '[더 보기]가 받은 쪽을 이어 붙이지 않는다');
+  assert.match(moreFn.text, /setReceivables\(/, '[더 보기]가 이어 붙인 줄을 목록에 넣지 않는다');
+  assert.match(moreFn.text, /setReceivablesCursor\(/, '[더 보기]가 다음 커서를 갱신하지 않는다');
+  assert.match(moreFn.text, /if \([^\n]*!receivablesCursor[^\n]*\)\s*return;/, '커서가 없는데 [더 보기]를 부를 수 있다');
+  assert.match(moreFn.text, /if \([^\n]*receivablesMoreBusy[^\n]*\)\s*return;/, '더 읽는 중에 [더 보기]를 두 번 부를 수 있다');
+  assert.ok((moreFn.text.match(/setReceivablesCursor\(/g) ?? []).length >= 2, '[더 보기]가 성공·같은 커서 두 갈래에서 커서를 갱신하지 않는다');
+
+  // 같은 커서가 다시 오면 더 부르지 않고 오류를 보이며 커서를 비운다(guidelines §3).
+  const repeated = ifBlock(page, /\brepeated\b/);
+  assert.ok(repeated, '같은 커서 반복을 보는 분기가 없다');
+  assert.ok(repeated.includes('미수금 목록을 더 읽지 못했습니다. 다시 불러와 주세요.'), '같은 커서 반복의 오류 글이 다르다');
+  assert.match(repeated, /setNotice\(\{[\s\S]{0,80}?tone:\s*'bad'/, '같은 커서 반복을 오류 알림으로 보이지 않는다');
+  assert.match(repeated, /setReceivablesCursor\(null\)/, '같은 커서 반복에서 다음 커서를 비우지 않는다');
+  assert.doesNotMatch(repeated, /listOpsReceivables\(/, '같은 커서가 반복됐는데 더 부른다');
+
+  // 표에는 nextCursor와 [더 보기]를 넘긴다(⑦의 props).
+  const tableTags = [...page.matchAll(/<ReceivableTable\b/g)].map((m) => jsxTag(page, m.index));
+  assert.equal(tableTags.length, 1, '미수금 표 부품을 한 번 쓰지 않는다');
+  assert.match(tableTags[0], /nextCursor=\{receivablesCursor\}/, '미수금 표에 receivablesCursor를 넘기지 않는다');
+  assert.match(tableTags[0], /onMore=\{[^}]*loadMoreReceivables/, '미수금 표의 [더 보기]에 loadMoreReceivables를 넘기지 않는다');
+
+  // 동작 성공은 이어 붙인 목록에서 같은 receivableId 줄만 바꾼다(첫 쪽만 다시 그리지 않는다).
+  assert.match(
+    page,
+    /setReceivables\(\(rows\) => rows\.map\(\(r\) => \(r\.receivableId === result\.row\.receivableId \? result\.row : r\)\)\)/,
+    '동작 성공이 같은 미수금 줄만 바꾸지 않는다',
+  );
 });

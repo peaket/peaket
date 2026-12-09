@@ -297,3 +297,46 @@ test('J-T32 ⑦ 409·422·403·503 오류마다 d5 §9.2 문구와 다시 읽기
   assert.equal(unknown.focus, null);
   assert.equal(typeof unknown.close, 'boolean');
 });
+
+test('F07C ⑥ 콘솔 모델은 다음 쪽을 이어 붙이며 같은 미수금을 두 번 그리지 않고 같은 커서 반복을 멈춘다', () => {
+  const first = row({ receivableId: 'rec-1', remaining: 111_000 });
+  const current = [first];
+
+  // 겹치는 receivableId는 지금 그린 줄을 그대로 두고, 새 줄만 뒤에 붙인다.
+  const page = {
+    items: [
+      row({ receivableId: 'rec-1', remaining: 999_000 }),
+      row({ receivableId: 'rec-2', promoterId: 'promoter-2', createdAt: '2026-11-02T00:00:00.000Z' }),
+      row({ receivableId: 'rec-2', promoterId: 'promoter-2' }),
+      row({ receivableId: 'rec-3', promoterId: 'promoter-3', status: 'BILLED' }),
+    ],
+    nextCursor: 'c2',
+  };
+  const appended = model.appendReceivablePage(current, page, null);
+  assert.deepEqual(appended.rows.map((r) => r.receivableId), ['rec-1', 'rec-2', 'rec-3'], '겹치거나 같은 쪽에 두 번 온 미수금을 한 번만 그리지 않았다');
+  assert.equal(appended.rows[0], first, '이미 그린 줄을 새 쪽 값으로 바꿨다');
+  assert.equal(appended.rows[1].createdAt, '2026-11-02T00:00:00.000Z');
+  assert.equal(appended.rows[2].status, 'BILLED');
+  assert.equal(appended.nextCursor, 'c2');
+  assert.equal(appended.repeated, false);
+  assert.deepEqual(current, [first], '이어 붙이기가 지금 목록을 바꿨다');
+  assert.equal(current.length, 1);
+
+  // nextCursor의 null·빈 문자열·없음·문자열 아닌 값은 모두 null이다(끝을 항목 수로 판정하지 않는다).
+  for (const nextCursor of [null, '', undefined, 7]) {
+    const end = model.appendReceivablePage(current, { items: [], nextCursor }, null);
+    assert.equal(end.nextCursor, null, `nextCursor=${String(nextCursor)}를 null로 닫지 않았다`);
+    assert.equal(end.repeated, false);
+    assert.deepEqual(end.rows, current);
+  }
+
+  // 방금 보낸 커서와 같은 nextCursor가 오면 더 부를 수 없게 repeated로 알린다(guidelines §3, 계획 §3.5).
+  const repeated = model.appendReceivablePage(current, { items: [], nextCursor: 'c1' }, 'c1');
+  assert.equal(repeated.repeated, true, '같은 커서 반복을 멈추지 않았다');
+  assert.deepEqual(repeated.rows, current, '같은 커서 반복인데 목록을 바꿨다');
+
+  // 다른 커서면 계속 읽는다.
+  const next = model.appendReceivablePage(current, { items: [row({ receivableId: 'rec-2' })], nextCursor: 'c3' }, 'c2');
+  assert.equal(next.repeated, false);
+  assert.equal(next.nextCursor, 'c3');
+});
