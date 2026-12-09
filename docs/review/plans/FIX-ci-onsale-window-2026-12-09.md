@@ -165,7 +165,32 @@ node --test tools/ci/dockerfile-workspace-deps.test.mjs
 
 ### 시험 리뷰
 
-(시험 담당이 아직 없다. 시험 커밋 뒤 시험을 쓰지 않은 새 세션이 `FIXCIOW ①`이 기준 트리에서 ㉰만 실패하는지, ㉮~㉯가 사슬을 실제로 읽는지, 기존 13개를 약하게 고치지 않았는지 보고 판정한다. B라 구현 리뷰는 없다.)
+- **받은 것**: 계획 커밋 `628e18ca2`, 시험 커밋 `8b23f7e09`(계획 §8·담당 표 갱신 + `tools/ci/check-workspace-protocol.test.mjs` 46줄 추가·1줄 수정), `git show --stat 8b23f7e09`, `git diff 628e18ca2..8b23f7e09 -- tools/ci/check-workspace-protocol.test.mjs`, 계획 §3(원인·사슬)·§4(`FIXCIOW ①`)·§5(시험 목록)·§8(실패 확인)·§11(감독에게), `peaket-test-antipatterns`. 이 세션은 시험을 쓰지 않았다.
+- **명령과 결과**(2026-12-09, 이 worktree, Windows, Node 24):
+
+| 명령 | 결과 |
+| --- | --- |
+| `node --test tools/ci/check-workspace-protocol.test.mjs` | 14개 중 13 통과, 1 실패. `FIXCIOW ①`만 실패: ㉰ `devDependencies["@peaket/onsale-window"]`가 `undefined`(기대 `'workspace:*'`). ㉮㉯는 통과. §8 기록과 같다 |
+| `node --check tools/ci/check-workspace-protocol.test.mjs` | 통과(exit 0) |
+| `node node_modules/eslint/bin/eslint.js --config eslint.config.mjs .claude/worktrees/fix-ci-onsale-window/tools/ci/check-workspace-protocol.test.mjs`(`D:/ticketpass`) | 통과(exit 0). worktree에 `node_modules`가 없어 뿌리 설정을 `--config`로 명시해야 했다 |
+| `python -X utf8 tools/doc-check/check_all.py` | 오류 0, 경고 19 — §8 기록과 같다 |
+
+- **diff 확인**: 시험 커밋은 `tools/ci/check-workspace-protocol.test.mjs`의 import 한 줄(`readFileSync`)과 새 시험 하나만 더했다. 기존 13개 시험 본문·단언은 바뀌지 않았다. `skip`·`only`·`todo`·`retry`·고정 대기·`as any`·`as unknown as` 없음.
+
+| ID | 심각도 | 위치 | 내용 | 판정 |
+| --- | --- | --- | --- | --- |
+| — | — | — | 발견 없음 | — |
+
+**확인했으나 문제 없음**
+
+- **㉮㉯가 실제 파일을 읽는다**: `services/ops-svc/test/cs-cases-intake.test.ts` 9행의 `../../purchase-svc/src/modules/refund/adapters/http-refund-failure-notice.js` 상대 경로, `http-refund-failure-notice.ts` 8행 → `event-refund-ports.ts` 6행 → `onsale-deferral.ts` 18행의 `@peaket/onsale-window` 재수출을 각각 읽어 정규식으로 맞춘다. 사슬 파일을 지우거나 import를 바꾸면 ㉮㉯가 먼저 실패해 "왜 이 의존이 필요한가"를 다시 보게 한다. 주석만으로 통과할 만큼 느슨하지 않고, 각 정규식이 실제 `from '...'` 문장과 일치한다.
+- **㉰가 이번 고침의 단언이다**: `services/ops-svc/package.json`의 `devDependencies["@peaket/onsale-window"]`를 `assert.equal`로 정확히 `'workspace:*'`와 비교한다. `dependencies`로 옮기거나 `workspace:^`로 적거나 값을 지우면 실패한다. 기준 트리에서 `undefined`로만 실패하는 것을 직접 확인했다.
+- **거짓 통과 경로가 없다**: 정규식이 모두 모듈 지정자(`from '...'`)에 붙어 있고, ㉰는 JSON 파싱 뒤 정확한 값 비교다. 넓은 `@peaket/` 패턴으로 무엇이든 통과시키는 단언은 없다. 사슬이 사라지면 ㉮㉯가, 선언이 틀리면 ㉰가 빨개진다.
+- **기존 13개 보존**: diff는 import 한 줄과 새 시험 추가뿐이다. 기존 시험의 기대값·skip·재시도를 약하게 바꾸지 않았다.
+- **층과 게이트**: 이 시험은 `tools-check.yml` 32행 `node --test "tools/ci/*.test.mjs"`가 돈다. 계획 §5·§11 3이 "정적 시험은 보조 가드이고 실제 회귀 게이트는 `node / node`의 typecheck"라고 밝혀, 이 시험을 유일한 게이트로 오해하지 않게 했다.
+- **기준 기록**: §8의 14/13/1, ㉰ `undefined`, ㉮㉯ 통과, doc-check 0/19가 이 세션의 실행과 같다. `node_modules`가 없다는 설명도 사실이고, ESLint 통과도 뿌리 설정을 명시하면 재현된다. turbo typecheck·dry-run을 시험 담당이 돌리지 않은 이유도 적혀 있다.
+
+**판정: 시험 고정.** 발견 없음. 구현 담당은 계획 §6대로 `services/ops-svc/package.json`의 devDependencies와 `pnpm-lock.yaml` importer만 고치고 시험 파일은 건드리지 않는다.
 
 ## 시험 결과
 
@@ -177,6 +202,7 @@ node --test tools/ci/dockerfile-workspace-deps.test.mjs
 | --- | --- | --- | --- | --- |
 | plan | ses_da709751bffeLZnEVNtHcd9BPt | deepseek-v4.1-flash | 2026-12-09T13:08+09:00 | 2026-12-09T13:22+09:00 |
 | test | ses_da6fb4292ffecYHJM6FqLyeU73 | deepseek-v4.1-flash | 2026-12-09T13:12+09:00 | 2026-12-09T13:23+09:00 |
+| review | ses_da6f5bc51ffe0xRkKC6ekK1a7V | deepseek-v4.1-flash | 2026-12-09T13:23+09:00 | 2026-12-09T13:27+09:00 |
 
 - 뒤 역할(test·review·impl)은 시작할 때 자기 줄을 더한다. 기록(`record`)은 표에 넣지 않는다. 시험·리뷰·구현은 다른 세션이어야 하고 리뷰 담당은 시험을 쓰지 않는다.
 
