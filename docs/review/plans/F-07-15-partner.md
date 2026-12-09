@@ -146,7 +146,42 @@ export function receivablePartnerLabel(row: ReceivableRow): string;
 
 ### 시험 리뷰
 
-- (시험 리뷰 담당이 채운다)
+- **시각·세션**: 2026-12-10T08:26+09:00~2026-12-10T08:40+09:00, `ses_da2df1884ffeJqyULvN7iEvXtx`(deepseek-v4.1-flash). 시험 담당의 설명은 받지 않고 시험 커밋·계획·정본과 실행으로 확인했다.
+
+**판정: 시험 고정(시험 결함 0).** 시험 커밋 `0050b9913`(바탕 `aed4ef230`, 가지 `feature/lane-cs-F-07-15-partner`)은 `F07P ①`~`⑥`을 계획 §4의 파일·이름·층에 두고, 기준 트리에서 ①·②·③·⑤·⑥이 시험 담당 기록과 같은 까닭으로 실패하며 ④는 ops가 payment 페이지를 모양 검사 없이 넘기는 회귀 고정으로 통과한다. `skip`·`only`·`retry`·고정 대기·`as any`/`as unknown as`가 없고, 제품·openapi·생성물·게이트웨이 라우트를 바꾸지 않았다.
+
+**받은 것**
+
+- 시험 커밋 `0050b9913`(첫 부모 `aed4ef230`, 계획 커밋 `aed4ef230`). `git diff --name-status aed4ef230..0050b9913`로 바뀐 파일이 시험 여섯(새 파일 셋: `packages/contracts/test/receivable-promoter-name.test.ts`·`services/payment-svc/test/settlement-receivable-partner.test.ts`·`services/payment-svc/test-int/receivable-partner.int.test.ts`, 기존 파일 셋: `services/ops-svc/test/receivable-list.test.ts`·`apps/console-host/src/pages/settlements/model/settlement-payout.test.mjs`·`.../ui/receivables-ui.test.mjs`)과 계획 파일 하나뿐임을 확인했다. 제품 코드·`docs/api/`·`packages/contracts`·`packages/api-client` 생성물·`deploy/gateways/`·배포 파일 diff는 0이다.
+- 대조한 정본·코드: 계획 §3·§4, `docs/api/openapi.yaml:939`(`Receivable`), `packages/contracts/src/gen/openapi/ops.ts:5282`(`ListOpsReceivablesResponse`), payment 메모리 `listReceivables`(`memory-settlement-store.ts:743-762`)·`saveKyc`(`:586-588`)·`KycRecord`(`domain/settlement.ts:149-163`), Drizzle `listReceivables`(`drizzle-settlement-store.ts:1369-1407`)·`seller_kyc` 스키마(`adapters/db/schema.ts:289-311`), ops 어댑터 `listReceivables`(`payment-http.ts:159-176`), 콘솔 `mapReceivable`(`settlement-payout.ts:238-249`)·`receivableResult`(`:464-478`), `ReceivableTable.tsx:87`·`ReceivableActionDialog.tsx:54-55`, 커서 형식(`domain/receivable-cursor.ts:16-27`).
+
+**명령과 결과**(기준 트리 `0050b9913`, 저장소 뿌리)
+
+- `corepack pnpm --filter @peaket/contracts test test/receivable-promoter-name.test.ts` → 3개 중 **3 실패**. F07P ① 셋 모두 `promoterName`이 생성 스키마에서 지워진 `undefined`와 openapi 칸 없음이다(오류 diff가 이름 누락).
+- `corepack pnpm --filter @peaket/payment-svc test test/settlement-receivable-partner.test.ts` → 2개 중 **2 실패**. `page.items[0].promoterName`과 첫 쪽 이름 배열이 `undefined`다.
+- `corepack pnpm exec turbo run build --filter=@peaket/payment-svc^...`(5/5, 캐시) → `corepack pnpm --filter @peaket/payment-svc test:integration test-int/receivable-partner.int.test.ts` → 2개 중 **2 실패**. 실제 PostgreSQL 18에서 조인 칸이 없어 `promoterName`이 `undefined`다. Docker 잠금 `lane-cs-F-07-15-partner`를 잡고 돌린 뒤 놓았고, 시험 컨테이너 잔여는 0이다.
+- `corepack pnpm --filter @peaket/ops-svc test test/receivable-list.test.ts` → **6개 모두 통과**(F07P ④ 포함). ④는 가짜 payment의 이름·`null`과 `no-store`를 그대로 확인하는 기준선 통과 회귀 고정이다.
+- `node --test apps/console-host/src/pages/settlements/model/settlement-payout.test.mjs` → 9개 중 **8 통과·1 실패**. `model.receivablePartnerLabel is not a function`(TypeError)이다.
+- `node --test apps/console-host/src/pages/settlements/ui/receivables-ui.test.mjs` → 6개 중 **5 통과·1 실패**. 첫 줄 파트너 칸이 `promoter-01`(ID)이라 `공연사 1`과 다르다(AssertionError).
+- 정적: `node --check` 시험 여섯 모두 0. `corepack pnpm exec eslint` 콘솔 시험 둘은 오류 0(경고 0), 서비스·계약 시험 넷은 루트 설정이 검사 대상에서 빼 `File ignored` 경고만이다(계획의 정책 그대로). `corepack pnpm --filter @peaket/contracts gen:check` exit 0. `python -X utf8 tools/doc-check/check_all.py` 오류 0·경고 26(기존 것만, 이 묶음과 무관).
+- `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`(리뷰 커밋 전) → `[차례]` 시험 커밋 뒤 review 없음, `[구성]` 코드 묶음에 review·impl 없음 둘. 이 리뷰 커밋이 첫째를 닫고 `[구성] impl 커밋이 없다` 하나만 남긴다(아래 역할 검사).
+
+**발견**
+
+없음. 시험 결함·계획과 어긋난 단언·약화된 단언을 찾지 못했다(RV-01 없음).
+
+**확인했으나 문제 없음**
+
+- **① 계약**: `Receivable.parse`가 `'피켓 공연'`을 보존하고 `null`은 `null`, 칸 없는 옛 모양은 칸을 더하지 않으며(`not.toHaveProperty`), 숫자·불리언·실수·객체·배열을 `safeParse` 실패로 거절한다. `ListOpsReceivablesResponse`도 두 값을 지우지 않는다. openapi `Receivable`의 `type` 정확 일치(`['string','null']`)·`readOnly: true`·`required` 제외를 소스로 확인한다. 정본·계획 §3.1과 맞고, 계약을 넓히는 방향(옵션 nullable)만 고정한다.
+- **②③ payment**: 메모리는 이름 있음(앞뒤 공백 다듬기)·빈 이름·`seller_kyc` 행 없음 셋을 한 번에 보고, `(createdAt DESC, id DESC)`·`limit: 2` 두 쪽·`nextCursor` 해독값·상태 필터를 이름을 붙이기 전과 같은 값으로 단언한다. PG는 실제 테이블에 같은 셋과 쪽 경계용 두 줄을 넣어 5줄이 5줄로 남는지(중복 ID 없음)와 `limit+1` 판정(정확히 1줄이면 `nextCursor: null`)까지 본다. 조인 누락·행 늘어남·정렬/커서 변화를 모두 잡는 구성이다.
+- **④ ops**: 기존 F07C ④·⑤ 단언은 한 줄도 바뀌지 않았고(diff 추가만), 새 ④는 실제 Fastify 경로에서 세 역할 모두 `promoterName`·`null`·`no-store`·`{ limit: 2 }` 전달을 확인한다. ops 어댑터의 raw page 반환은 기존 F07C ⑤ `expect(out).toEqual(page)`와 바뀌지 않는 어댑터 코드(159~176)로 확인했고, 계획이 정한 회귀 고정과 맞는다.
+- **⑤⑥ 콘솔**: `mapReceivable`의 trim·빈 문자열/공백/`null`/`undefined`/비문자열 → `null`, `receivablePartnerLabel`의 이름/null/undefined → `promoterId`, `receivableResult`의 이름 보존을 모두 단언한다. UI는 9줄 표의 파트너 칸을 줄마다, 네 대화상자의 이름과 `null` 대체를, `undefined`·`null` 글자 부재를, OPEN/BILLED 단추 차례·회수 금액 칸·손실 danger 글·[재인증하고 실행]·휴대폰 읽기 전용을 함께 본다. 기존 J-T32 ⑤·⑥·⑧과 F07C ⑦ 단언은 그대로 두고 새 시험만 더했다.
+- **기준 실패가 정직함**: ①은 이름 칸 누락 diff, ②·③은 `undefined`, ⑤는 없는 함수의 `TypeError`, ⑥은 ID 표시의 `AssertionError`다. 모듈 없음·가져오기 실패·0건 실행은 없고, 기록의 실패 수(3·2·2·0·1·1)와 정확히 같다.
+- **금지 패턴·약화 없음**: 시험 diff에 `skip`·`only`·`retry`·`setTimeout`/고정 대기·`as any`/`as unknown as`가 없다(grep). 기존 시험을 고쳐 초록불로 만든 곳도 없다.
+- **커밋 경계**: 시험 커밋은 시험 파일 여섯과 계획 파일 하나만 바꿨고, 계획 파일에서도 `## 실패 확인` 기록과 시험 담당 표 한 줄만 더했다. 생성 파일·정본·게이트웨이 라우트·제품 분기는 0이다.
+- **역할 검사**: 이 리뷰 커밋 뒤 `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`는 `[구성] F-07-15-partner - 코드 묶음에 impl 커밋이 없다` 하나만 남아야 한다. 시험 고정(T3)은 이 커밋으로 닫히고, `[꼬리말]`·`[시험 파일]`·`[담당 표]` 실패는 없다.
+
+**판정: 시험 고정(시험 결함 0).** ①~⑥은 계획 §4의 파일·이름·층과 정본 값을 그대로 단언하고, 기준 트리 실패가 기능 부재에서 오며, ④는 기준선 통과 회귀 고정이다. 시험을 고칠 지적은 없다. 구현 담당은 이 커밋 뒤 시험 파일을 고치지 않는다.
 
 ## 5. 손댈 파일과 차례
 
@@ -189,6 +224,7 @@ export function receivablePartnerLabel(row: ReceivableRow): string;
 | --- | --- | --- | --- | --- |
 | plan | ses_da2f1a885ffeQm4BP0sFPexxin | deepseek-v4.1-flash | 2026-12-10T08:00+09:00 | 2026-12-10T08:20+09:00 |
 | test | ses_da2e89521ffeY7bztPSZP4v6QQ | deepseek-v4.1-flash | 2026-12-10T08:12+09:00 | 2026-12-10T08:35+09:00 |
+| review | ses_da2df1884ffeJqyULvN7iEvXtx | deepseek-v4.1-flash | 2026-12-10T08:26+09:00 | 2026-12-10T08:40+09:00 |
 
 ## 감독에게
 
