@@ -203,6 +203,20 @@ node tools/ci/roles-check.mjs --base origin/develop --head fix/mergetrain-2026-1
 - `node --check`·`pnpm exec eslint tools/local/mesh-netpol-objects.test.mjs` 0, `python -X utf8 tools/doc-check/check_all.py` 오류 0·경고 26(기존). kind 무대는 여전히 미실행이며 develop CI `kind / kind`가 최종 게이트다.
 - 담당 표 test 행 끝을 19:12로 고쳤다. 다음은 시험 재리뷰다.
 
+#### 다시 보기(RV-01·02)(2026-12-09T19:14+09:00~2026-12-09T19:19+09:00, ses_da5ca5eb7ffeYTinsJqkZhrPnN)
+
+**판정: 시험 고정.** RV-01·RV-02 닫힘, 새 지적 없음.
+
+- 받은 것: `a26294d92`(`fe72f33f3..a26294d92`)는 시험 파일과 이 계획뿐이다. 제품 코드·생성 파일·임시 파일은 커밋에 없다(`git show --stat`, `git status`).
+- `meshNetpolBody(source)`: `async function meshNetpol(`(1297행)부터 다음 최상위 `async function`(`kyverno`, 1343행) 앞까지 자른다. `demo()`의 1674행 `deploy/${w.name}`는 범위 밖이다. 범위에 demo가 들어오면 `!w.name` 단언이 실패하므로, 흉내 구현 3/3 통과가 이 경계를 뒷받침한다. 슬라이스는 `kyvernoPlan` 구간까지 포함하지만 그 구간에 롤아웃·`w.name`이 없어 단언에 영향이 없다.
+- 본문 단언: `for (const t of meshNetpolRolloutTargets(layout))` 루프와 `'rollout', 'status',` 다음의 `deploy/${t.name}` 하나를 찾고, 본문에 `w.name`이 없음을 본다. 루프 변수를 `target`으로 바꾼 복사본은 3/3 통과. targets 루프를 빼고 기준 트리처럼 `for (const w of layout.workloads) … deploy/${w.name}`으로 되돌리면 3번이 루프 단언에서, targets 루프는 두고 대상만 `w.name`으로 바꾸면 `meshNetpol()은 롤아웃 대상의 대역 Deployment(t.name) 하나를 기다린다`에서 실패했다.
+- 기준 트리: `node --test tools/local/mesh-netpol-objects.test.mjs` → 3개 중 1 통과·2 실패(15개 동명 Deployment, `meshNetpolStandInName` undefined). `node --check`·eslint 0, doc-check 오류 0·경고 26.
+- 흉내 구현(임시 복사본, 커밋하지 않고 지움): 계획 §4.2대로 함수·이름·롤아웃을 바꾸면 3/3 통과. 시험 담당의 자체 검증과 같은 결과다.
+- 역할 검사: 이 커밋 뒤 `[구성] impl 커밋이 없다` 하나만 남았다.
+- RV-01(데모의 정당한 `deploy/${w.name}`와 분리), RV-02(파일 전체가 아니라 본문의 실제 targets/name을 봄) 닫힘.
+
+**판정: 시험 고정.** 다음은 구현이다. 구현 뒤 `node --test tools/local/mesh-netpol-objects.test.mjs` 3/3과 develop CI `tools-check`·`kind / kind`가 최종 확인이다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
