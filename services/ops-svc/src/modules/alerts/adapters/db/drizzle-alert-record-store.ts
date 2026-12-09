@@ -71,12 +71,14 @@ export class DrizzleAlertRecordStore implements AlertRecordStore, AlertRecordLis
   }
 
   async resolve(i: { alertId: string; startsAtMs?: number; endsAtMs: number }): Promise<boolean> {
+    // timestamptz 파라미터는 Date로 넘긴다(숫자를 그대로 ::timestamptz에 캐스팅하면 PG18이 22008 date/time field value out of range로 거절한다)
+    const startsAt = i.startsAtMs === undefined ? null : new Date(i.startsAtMs);
     const rows = (
       await this.database.db.execute(sql`
         update ops_alert_record
         set status = 'RESOLVED', ends_at = ${new Date(i.endsAtMs)}::timestamptz
         where alert_id = ${i.alertId} and status = 'FIRING'
-          and (${i.startsAtMs ?? null}::timestamptz is null or starts_at = ${i.startsAtMs ?? null}::timestamptz)
+          and (${startsAt}::timestamptz is null or starts_at = ${startsAt}::timestamptz)
         returning id`)
     ).rows;
     return rows.length > 0;
