@@ -135,6 +135,11 @@ B라 구현 리뷰는 없다.
 
 - 공용 `ReauthDialog`·`api.ts`·`APPROVAL_DESCRIPTION`은 그대로다. 부르는 쪽에서 `description`과 `act="APPROVAL"`만 인라인으로 넘겨 같은 화면 미수금 대화상자(`:710-716`)와 같은 틀을 쓴다. `## 시험 이의` 없음.
 
+## 기록
+
+- **R-994(기록 담당, 2026-12-10)**: 구현 `12f754f1b`와 시험 고정 `887e8c4f5`(리뷰 `f50400aa0`)를 기록했다. SCR-049 지급 묶음 승인 `ReauthDialog` 한 자리에 d5 §3.5·§7.10을 옮긴 지급 승인 설명과 `act="APPROVAL"`을 넘겨, 회차 취소 기본 글 대신 다음 단계(비밀번호·6자리 코드·패스키)를 보이게 했다. 공용 기본 글·미수금 대화상자·`requestApprovalReauth`의 `withPasskey: true`·`hasPasskeyFactor` 거르기는 그대로다. `F07R ①` 9/9, 정산 22/22(모델 8·화면 5·연결 9), typecheck·lint·doc-check·roles-check 통과. J-T32 시험 이름은 바꾸지 않았다. `docs/review/consistency-review.md`·`docs/00-summary.md`는 합치기 뒤 전체 감독이 R 표에 넣는다(R-994 행은 이 커밋 본문에만 있다).
+- **남은 것**: T2 브라우저·kind 실서버 확인(SCR-049, 패스키 창·데모 시드), 파트너 이름, 보증 단추 확인, 디자인 보드, T4(실제 송금·지급대행·KYC). `## 감독에게` 1(다른 화면의 같은 문제)·2(시험 ID)·3(열차)은 그대로 유효하고, F-07-15-scr049 `## 감독에게` 6은 `docs/lanes/lane5-cleanup.md`에 닫음으로 적었다.
+
 ## 4. 게이트
 
 - `node --test apps/console-host/src/pages/settlements/ui/wiring.test.mjs` — 구현 전 1 실패, 구현 뒤 9 통과.

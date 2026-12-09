@@ -190,6 +190,6 @@
 - T2: 데모 시드에 미수금 줄이 없어 로컬 데모 전용 시험 픽스처가 필요하고, 브라우저 확인은 패스키 창을 다루지 못한다. 재인증 왕복은 J-T32 ⑥·서버 시험으로 확인하고 T2는 단추·대화상자·오류 문구·320/768 폭까지 본다. (3)
 - **닫음(R-993, 2026-12-10)** — `Receivable`에 파트너 이름 칸이 없어 '파트너' 칸은 `promoterId`로 그린다. 이름은 계약 조인 별도 변경이 필요하다. (4) F-07-15-partner가 openapi `Receivable.promoterName`(읽기 전용 nullable)과 payment `partner_receivable` LEFT JOIN `seller_kyc.legal_name`, ops 통과, 콘솔 이름·없으면 ID 대체를 넣어 닫았다.
 - 보증 충당 단추는 ADR-0448 A2 추천 적용이라 소유자 선택지 밖이다. 빼라고 하면 A2와 J-T32 ⑤의 보증 부분만 빼고 나머지를 둔다. (5)
-- 지급 묶음 승인의 `ReauthDialog`는 `description`을 넘기지 않아 기본 글("회차 취소 확정은…")이 틀리게 보인다. 한 줄 고침이 가능하나 범위 밖이다. (6)
+- **닫음(R-994, 2026-12-10)** — 지급 묶음 승인의 `ReauthDialog`는 `description`을 넘기지 않아 기본 글("회차 취소 확정은…")이 틀리게 보인다. 한 줄 고침이 가능하나 범위 밖이다. (6) F-07-15-reauth가 `description`과 `act="APPROVAL"`을 넘겨 닫았다(F07R ① 9/9).
 - `board-d/m/t` 정적 보드는 ⑤ 미수금 옛 줄이라 새 단추를 그리지 않는다. 보드 동기화는 별도 C 묶음으로 둔다. (7)
 - 브라우저 확인/T2: SCR-049를 commander·viewer·operator, 320/768/데스크톱 폭에서 확인하고 결과 파일을 `docs/review/browser-check/`에 둔다. GAT-130 T2 목록(SCR-043·060·047)에 SCR-049가 더해져 있다.
