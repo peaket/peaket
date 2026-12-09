@@ -76,7 +76,47 @@ d5 §7.10은 "지급한 돈은 결제사가 되돌려 주지 않습니다"라고
 
 ## 리뷰
 
-시험 리뷰 담당이 채운다. B라 구현 리뷰는 없다.
+B라 구현 리뷰는 없다.
+
+### 시험 리뷰
+
+- **시각·세션**: 2026-12-10T08:24+09:00~2026-12-10T08:27+09:00, `ses_da2e4106fffeH1463hzNWsqmbU`(deepseek-v4.1-flash). 시험 담당의 설명은 받지 않고 시험 커밋·계획·실행으로 확인했다.
+- **판정: 시험 고정(시험 결함 0, RV 없음).** `F07R ①`은 계획 §3의 다섯 단언을 그대로 두고, 기준 트리에서는 `description` 부재로만 1건 실패하며, 저장소 밖 임시 복사본에 계획 §2 태그를 넣으면 9/9 통과한다. 기존 8건은 바뀌지 않았고 `skip`·`only`·`retry`·고정 대기·`as any`가 없다.
+
+**받은 것**
+
+- 시험 커밋 `887e8c4f5`(바탕 `40b71d3fa`, 계획 `40b71d3fa`, 가지 `feature/lane-cs-F-07-15-reauth`). `git diff --stat 40b71d3fa..887e8c4f5`로 `apps/console-host/src/pages/settlements/ui/wiring.test.mjs`(+31)와 이 계획(+7/-1)만 바뀐 것을 확인했다. 제품 코드·정본·계약·생성물은 0.
+- 대조한 곳: 계획 §0.2·§0.3·§2·§3, `ConnectedPage.tsx:259-276`(`approveBatch`)·`:710-717`(미수금·지급 승인 두 `ReauthDialog`), `ReauthDialog.tsx:12`·`:26`·`:50`, `admin-reauth/api.ts:180-197`, d5 §3.5(497행)·§7.10(3612행), `F-07-15-scr049.md:41`·`:347`.
+
+**명령과 결과**(작업 폴더 뿌리, HEAD `887e8c4f5`)
+
+| 명령 | 결과 | 한 줄 까닭 |
+| --- | --- | --- |
+| `node --test apps/console-host/src/pages/settlements/ui/wiring.test.mjs` | 9건 중 8 통과·1 실패(끝 코드 1) | `F07R ①`이 462행 `AssertionError: 지급 묶음 승인 재인증에 description을 넘기지 않아 회차 취소 기본 글이 보인다`로 실패. 기존 8건은 통과(기록과 같음) |
+| 같은 명령, 저장소 밖 임시 복사본에 계획 §2 태그 적용(커밋 안 함) | 9건 모두 통과 | `description`·`act="APPROVAL"`을 넘기면 새 시험과 기존 8건이 모두 통과 |
+| 같은 복사본에서 `description`만 짧은 다른 글로 바꿈 | 8 통과·1 실패 | `지급 묶음 승인 재인증의 description이 계획 §2의 글과 다르다`로 실패. 정확 일치 단언이 산다 |
+| `node --check apps/console-host/src/pages/settlements/ui/wiring.test.mjs` | 통과(끝 코드 0) | 문법 오류 0 |
+| `corepack pnpm exec eslint apps/console-host/src/pages/settlements/ui/wiring.test.mjs` | 통과(끝 코드 0) | lint 지적 0 |
+| `node --test .../model/settlement-payout.test.mjs` | 8건 통과 | 계획 §4는 7건이라 적었지만 바탕 `40b71d3fa`에서도 이미 8건이다. 실패 0 |
+| `node --test .../ui/receivables-ui.test.mjs` | 5건 통과 | 계획 §4는 4건이라 적었지만 바탕에서도 5건이다. 실패 0 |
+| `python -X utf8 tools/doc-check/check_all.py` | 오류 0·경고 26 | 계획 기록과 같다 |
+| `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`(리뷰 커밋 전) | `[차례]` 시험 뒤 review 없음·`[구성]` review·impl 없음 | 이 리뷰 커밋이 앞의 둘을 채우고 `impl`만 남는다(구현 전 정상) |
+
+**지적**
+
+없음(RV-01 없음).
+
+**확인했으나 문제 없음**
+
+- **지급 승인 대화상자를 고른다**: `functionBlock(page, 'createOpsApprovalRequestApproval(')`의 이름이 `approveBatch`이고, `onDone` 식이 그 함수를 가리키는 태그만 고른다. 같은 화면 미수금(`runReceivable`) 대화상자나 블록 밖 문자열로는 통과하지 않는다(RV-07의 되돌림 방지).
+- **글·동작 단언**: `description`이 계획 §2 글과 정확히 같고(`assert.equal`) `회차 취소`가 없으며(음성) `act="APPROVAL"`이 있다. 계획 §3의 1~4번과 같다. 글은 d5 §3.5(패스키가 붙는 작업의 첫 단계에 다음 단계를 미리 적기)·§7.10("지급한 돈은 결제사가 되돌려 주지 않습니다")과 같은 화면 미수금 설명의 틀을 옮긴 것이고, 새 정본 값을 만들지 않는다.
+- **공용 부품 무변경**: `APPROVAL_DESCRIPTION`이 `회차 취소 확정은 …`으로 시작하고 기본 `description = APPROVAL_DESCRIPTION`, `act === 'APPROVAL' ? requestApprovalReauth(...)`, `requestApprovalReauth`의 `act: 'APPROVAL'`, `withPasskey: true`, `hasPasskeyFactor(first.factors)`·`(second.factors)`를 본다. 계획 §0.2·§3의 5번과 같다. 공용 기본 글은 접두만 보지만 계획이 그 범위로 정했고 이 묶음은 공용 글을 고치지 않는다.
+- **기준 실패가 정직함**: 실패는 선택·이름 단언을 지난 뒤 `description` 부재 한 곳(462행)뿐이고 `TypeError`·모듈 없음이 아니다. 기존 J-T32 ①~⑧·F07C ⑧ 8건은 모두 통과한다.
+- **기존 시험 약화 없음**: diff는 파일 끝에 `F07R ①`만 더한다. 8건의 이름·단언·개수는 그대로이고 `skip`·`only`·`todo`·`retry`·고정 대기·`as any`/`as unknown as`가 없다(grep·`node --check`).
+- **계획과 다르게 한 곳**: 없다. ID·이름·파일·단언 다섯이 계획 §3과 같다. 계획 §4의 모델·미수금 시험 개수(7·4)는 바탕에서도 실제 8·5라 계획 쪽 숫자가 낡았지만, 이 시험 커밋이 기존 시험을 줄이지 않았고 둘 다 실패 0이다. 구현 담당은 8·5를 기준으로 본다.
+- **커밋 경계**: 시험 커밋은 `wiring.test.mjs`와 계획의 `## 실패 확인`·담당 표만 바꿨다. 제품 코드·정본·계약·생성물은 0.
+
+**판정: 시험 고정.** `F07R ①`은 계획과 정본의 글을 정확히 단언하고, 기준 트리에서 의도한 한 곳만 실패하며, 계획 §2 태그로 9/9가 된다. 공용 기본 글·APPROVAL 갈래·패스키 흐름 무변경도 함께 고정한다. 시험을 고칠 지적은 없다.
 
 ## 4. 게이트
 
@@ -102,6 +142,7 @@ d5 §7.10은 "지급한 돈은 결제사가 되돌려 주지 않습니다"라고
 | --- | --- | --- | --- | --- |
 | plan | ses_da2f1a882ffeUmCHtCFVPiB1OF | deepseek-v4.1-flash | 2026-12-10T08:00:00+09:00 | 2026-12-10T08:20:00+09:00 |
 | test | ses_da2e84139ffeU550dB0Z1UsCa6 | deepseek-v4.1-flash | 2026-12-10T08:19:00+09:00 | 2026-12-10T08:30:00+09:00 |
+| review | ses_da2e4106fffeH1463hzNWsqmbU | deepseek-v4.1-flash | 2026-12-10T08:24:00+09:00 | 2026-12-10T08:27:00+09:00 |
 
 ## 감독에게
 
