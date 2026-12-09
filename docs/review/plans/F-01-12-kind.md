@@ -204,7 +204,53 @@ bash D:/ticketpass-locks/lock.sh drop docker lane-obs-F-01-12-kind
 
 ## 리뷰
 
-(시험 리뷰 담당이 적는다.)
+### 시험 리뷰(2026-12-09T13:16+09:00~2026-12-09T13:30+09:00, ses_da7010b79ffeu75Q2znaqukZH7)
+
+**판정: 시험 고정(시험 결함 0).** 시험 11개(S1~S5·K1~K6)가 계획 §6.1·§6.2의 파일·이름·층에 있고, S1~S5의 기준 트리 실패가 시험 담당 기록과 같으며, skip·only·재시도·고정 대기·`as any`/`as unknown as`가 없다. RV-01은 시험이 아니라 T1 게이트웨이 거동에 대한 구현 이의다(아래).
+
+**받은 것**
+
+- 시험 커밋 `8257807d4`(기준 `e7a952e9d`, 계획 `7bedcdce3`). `git diff --name-status e7a952e9d 8257807d4`로 시험 파일 다섯과 계획 파일 하나만 바뀐 것을 확인했다: `tools/local/telemetry-objects.test.mjs`(새), `tools/local/observability.test.mjs`, `deploy/platform/observability/test/scrape-telemetry-ingest.test.mjs`(새), `tools/local/e2e/telemetry-ingress.e2e.mjs`(새), `tools/local/e2e/telemetry-browser.e2e.mjs`(새), `docs/review/plans/F-01-12-kind.md`. 제품 코드·배포 값·생성 파일·장부는 바뀌지 않았다.
+- 계획 §6.1·§6.2의 시험 표, `docs/verification.md` V-T56 ①·⑤, `docs/api/guidelines.md` §9, `docs/infra.md` §4.1, `docs/observability.md` §1·§8·§11, `docs/frontend.md` §5.16, `docs/api/asyncapi.yaml` `RumSample`, `docs/devops.md` §3.3·§5.2, ADR-0145·0271·0332, `tools/local/gateway-objects.mjs`·`cluster.mjs`·`tools/local/e2e/gateway-client.mjs`, `deploy/gateways/routes/gw-fan.yaml`·`gw-fan.yaml`·`00-common.yaml`, `deploy/local/observability.yaml`, `deploy/platform/observability/prometheus/*`, `deploy/charts/peaket-service`, `deploy/platform/mesh/port-allow.yaml`, `.github/workflows/ci-kind.yml`, `tools/local/kind-recovery.test.mjs`와 대조했다.
+
+**명령과 결과**(저장소 뿌리, 기준 트리)
+
+- `node --test tools/local/telemetry-objects.test.mjs` → 2개 중 0 통과·2 실패. S1은 `tools/local/telemetry-objects.mjs`가 없어 `ERR_MODULE_NOT_FOUND`, S2는 `deploy/workloads/telemetry-ingest/values.yaml`이 없어 `helm template`이 exit 1. 시험 담당 기록과 같다.
+- `node --test tools/local/observability.test.mjs` → 13개 중 11 통과·2 실패. S3는 `prometheus.yml`에 `job_name: telemetry-ingest`가 없어 실패, S4는 `ci-kind.yml`에 `cluster.mjs telemetry-ingest`가 없어 실패. 기존 11개(V-T47·V-T55·차트 주석 등)는 통과. 기록과 같다.
+- `node --test deploy/platform/observability/test/scrape-telemetry-ingest.test.mjs` → 1개 중 0 통과·1 실패. `deploy/platform/observability/prometheus/scrape-telemetry-ingest.yaml`이 없어 실패. 기록과 같다.
+- `node --check` 다섯 시험 파일 모두 0, `corepack pnpm exec eslint` 다섯 파일 모두 0, `git diff --check` 0.
+- `node tools/ci/alert-check.mjs` → exit 0(규칙 파일 19·묶음 38·경보 131·규칙 시험 14 통과). S5 ④가 기대는 기존 검사가 기준 트리에서 통과한다.
+- `node --test --test-name-pattern="V-T51 ⑧" deploy/platform/observability/test/slo-rules.test.mjs` → 3개 통과. S5 ④의 나머지 절반이다.
+- K1~K6은 돌리지 않았다. 이 작업 폴더에 `lane-obs` kind 무대(게이트웨이·관측·수집기)가 없고, 이 리뷰는 kind를 요구하지 않는다. 두 e2e 파일에 `skip` 표시가 없고, K5는 파일 머리의 '로컬 전용, CI 잡 없음'과 계획 D-3대로다. '미실행'의 까닭은 시험 skip이 아니라 무대 부재다.
+- `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`(리뷰 커밋 전) → `[차례] ... 시험 파일을 고친 마지막 시험 커밋 뒤에 review 커밋이 없다`와 `[구성] ... impl 커밋이 없다` 둘. 앞은 이 리뷰 커밋이 채우고, 뒤는 구현 커밋이 채운다. 이 리뷰 커밋 뒤 `HEAD`로 다시 돌려 `[구성]`만 남는 것을 확인했다(최종 결과는 아래 '역할 검사').
+
+**발견**
+
+| ID | 정도 | 자리 | 무엇 | 다음 |
+| --- | --- | --- | --- | --- |
+| RV-01 | 중간(구현 이의, 이 묶음 밖) | `deploy/gateways/routes/gw-fan.yaml` 556~569, `deploy/gateways/gw-fan.yaml` 921~948, `deploy/gateways/00-common.yaml` 1005~1020, `tools/local/e2e/telemetry-ingress.e2e.mjs` 130~143 | K2는 세 경로의 GET·PUT·DELETE·PATCH에 405·`Allow: POST`를 단언한다. 그런데 T1 라우트는 세 경로 모두 `method: POST` 맞춤뿐이고, 비POST는 `gw-fan-not-found`(정규식 `/.*`, 404 직접 응답)로 간다. Lua의 `telemetryIngress` 405 갈래는 그 라우트가 맞은 뒤에만 도므로 이 요청에는 닿지 않는다. 계획 §6.2의 "K1·K2는 기준 트리에서도 통과할 수 있다"는 K2에는 성립하지 않는다. 시험은 정본 V-T56 ①·⑤(405)를 따르므로 시험을 404로 고치면 정본과 T1 계획 §4를 함께 고쳐야 한다. | `deploy/gateways/test/limits-errors.test.mjs` 256~271·468~479의 '맞지 않는 메서드 404' 선례와 `tools/ci/gateway-routes.mjs` 331이 같은 방향이다. 감독이 이 묶음에서 405 라우트를 더할지(계획 §2.1 '그대로 쓴다'를 넘는 변경), 별도 고침 묶음으로 뺄지 정한다. K2가 kind에서 실패하면 시험은 옳고 T1 게이트웨이가 틀린 것으로 본다. |
+
+**확인했으나 문제 없음**
+
+- **시험 11개·이름·층**: S1·S2는 `tools/local/telemetry-objects.test.mjs`, S3·S4는 `tools/local/observability.test.mjs`, S5는 `deploy/platform/observability/test/scrape-telemetry-ingest.test.mjs`, K1~K4·K6은 `tools/local/e2e/telemetry-ingress.e2e.mjs`, K5는 `tools/local/e2e/telemetry-browser.e2e.mjs`에 있다. 이름은 모두 `V-T56 ⑤ S1`~`S5`·`K1`~`K6`으로, 계획의 표와 글자까지 같다. `⑤ ①` 꼴이 없어 장부의 `NAME_SUBS` 충돌도 없다. 빠지거나 이름이 바뀐 시험은 없다.
+- **S1**: `telemetryOverlay`가 `gw-fan-telemetry`의 모든 백엔드를 `{telemetry-ingest, observability, 8080}`으로 바꾸고, `localGatewayObjects`의 다른 HTTPRoute는 모두 `gateway-echo`를 가리키며, ReferenceGrant는 `observability/peaket-gateways` 하나이고 `spec`이 원천과 같고, 라우트를 겨눈 정책 둘이 남고, `telemetryEchoRoute`는 라우트 하나·모든 백엔드 대역이며, 입력 불변·두 번 적용 동일, helm·docker 인자가 차트·값 파일 둘·이미지·Dockerfile·저장소 뿌리를 가리킨다. `deploy/gateways/routes/gw-fan.yaml` 583~588·`00-common.yaml` 1271~1288·`gw-fan.yaml` 1284~1318과 맞는다.
+- **S2**: 로컬 값 `helm template`으로 Deployment·Service 이름, `port-allow.yaml`의 `podLabels`, 컨테이너 8080·9464와 Service 8080, `prometheus.io/*` 주석, `PEAKET_ENV=local`·이미지 `peaket/telemetry-ingest:local`·`Never`·`dist/main.js`(차트 기본 `template/dist/main.js` 아님), Secret·ExternalSecret·Outbox 릴레이 없음, 프로브 `/ready`·`/livez`(관리 포트)를 본다. `_helpers.tpl` 47~50·71~99·371~384와 `port-allow.yaml` 296~301에 맞고, `mesh-policies.mjs --check`도 단언한다.
+- **S3**: 전용 일 `telemetry-ingest`의 `honor_labels: true`·5초·pod SD, `keep` 하나가 `app.kubernetes.io/name=telemetry-ingest`만 고름, `pods` 일의 `drop`, 다른 일의 `honor_labels` 없음, `namespace`·`pod`·`component`·`app` relabeling, 기존 `rule_files`·`peaket-local-slo`·`peaket-local-alerts`(10개) 그대로를 본다. `deploy/local/observability.yaml` 46~84·88~132와 V-T55 ①에 맞는다.
+- **S4**: `ci-kind.yml`의 `run` 글에서 `gateways` < `telemetry-ingest` < `telemetry-ingress.e2e.mjs` < `mesh-netpol` 차례, 사이의 `observability` 삭제 없음, 두 단계의 `if:`·`continue-on-error:` 없음, `telemetry-browser.e2e.mjs` 없음(D-3), 잡 `timeout-minutes: 90`, 복구 절차의 두 명령과 `kind-recovery.test.mjs` INF-010 ① 통과를 본다. 계획 §6.3과 맞고, `commandIndex`가 `gateways-admission` 같은 다른 명령을 잘못 세지 않도록 줄 끝을 본다.
+- **S5**: PodMonitor 하나의 `namespaceSelector.any`·`app.kubernetes.io/name In [telemetry-ingest]` 고르개, `management`·`/metrics`·`5s`·`honorLabels: true`·파드 라벨→`app` relabeling, 다른 PodMonitor(`slo-fast`·`gateway-edge`)의 `honorLabels` 없음·수집기 미선택, `alert-check`와 V-T51 ⑧ 통과를 본다. `deploy/platform/observability/prometheus/scrape-slo-fast.yaml`·`scrape-gateway-edge.yaml`와 맞고, 적용은 INF-020으로 미룬다.
+- **K1**: 네 앱마다 `x-peaket-app` 승격, 쿠키·인증·원본 확인·`x-peaket-origin-app`·`x-peaket-browser-traceparent` 제거, 원본 확인 실패·앱 없음·열거 밖(`queue-room`·`forged`)의 204·빈 본문·대역 미도달을 본다. `gw-fan.yaml` 68~80의 earlyRequestHeaders mutations(바깥 origin-app 지우기 → x-peaket-app 옮기기 → x-peaket-app 지우기)와 `00-common.yaml` 1000~1020의 Lua 차례에 맞는다.
+- **K2**: 65,537바이트 413·65,536바이트 413 아님(대역 도달)·`/_t/other` 404는 계획·정본과 맞다. 405 부분만 RV-01이다.
+- **K3**: RumSample 하나(app web, `/search`, `search_results_shown_total{zero:"false"}`=3), 정확히 +3, 같은 `eventKey` 재전송의 `duplicate` +1과 지표 불변, partner·console·scanner의 `rum_lcp_seconds_count` +1, 헤더 web·본문 partner의 `app_rejected`만 증가와 지표 불변을 본다. `services/telemetry-ingest/src/rum.ts` 108~205와 맞는다.
+- **K4**: `application/reports+json` 배열 둘과 `application/csp-report` 객체 하나로 `csp_violation_total{app="web",directive="script-src-elem"}` +3, Sentry 봉투 204와 `telemetry_ingest_requests_total{path="err",result="accepted"}` +1, 라벨에 문서·차단 주소·사용자 식별값·`RUN`이 없음을 본다. `csp.ts` 42~85·`sentry.ts` 30~55와 맞는다.
+- **K5**: 웹 운영 빌드(`serverCommand(web,'prod')`)·`/v1/search*` 고정 응답·`/_t/rum` 바이트 그대로 전달·`Content-Type` 유지·204·본문 counters 합과 지표 증가의 정확 일치·검색어 없음을 본다. `queue-cors.e2e.mjs`처럼 `createRequire`로 Playwright를 쓰고, `page.route`는 검색 API 준비와 CloudFront 대역에만 쓰며 지표 경로는 실제 gw-fan으로 넘긴다. 고정 대기·`networkidle` 없이 `until`·`waitFor` 조건으로 기다린다.
+- **K6**: `up{job="telemetry-ingest"}==1`, `rum_*`·`search_*`·`csp_violation_total`의 `exported_app` 0, `search_results_shown_total` 라벨 이름이 `{app, route, zero}`+`job`·`instance`·`namespace`·`pod`·`component`뿐임을 본다. `honor_labels: true`와 전용 일의 relabeling(계획 §4 가)에 맞는다.
+- **금지 패턴**: 다섯 파일에 `skip`·`only`·`todo`·`retry`·`waitForTimeout`·`networkidle`·`as any`·`as unknown as`가 없다(grep). `until`의 `sleep`은 조건 재확인 간격이고 고정 대기가 아니다.
+- **임시 mock 제거**: 시험 담당이 S1~S5를 한 번 통과시키려고 만든 임시 모듈·값 파일·PodMonitor는 커밋에 없다. `git diff --name-status e7a952e9d 8257807d4`가 시험 다섯과 계획 하나만 보이고, `git status`도 깨끗하다.
+- **기준 실패 일치**: S1·S2 2/2, S3·S4 11/13, S5 0/1이 시험 담당의 `## 실패 확인`과 같다. 실패 까닭도 모듈·값·일·단계 부재로 같다.
+- **K 미실행 까닭**: kind 무대 부재다. 두 e2e 파일은 `skip` 없이 실제 `kubectl`·`loadContract()`·`kubectl get --raw` Prometheus 프록시를 쓰고, K1·K2는 `telemetryEchoRoute`, K3·K4·K6은 `telemetryOverlay`를 적용한다. K5는 로컬 전용이며 CI 단계가 없다(S4가 `telemetry-browser.e2e.mjs` 부재를 본다).
+- **역할 검사**: 이 리뷰 커밋 뒤 `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`는 `[구성] F-01-12-kind - 코드 묶음에 review·impl 커밋이 없다` 가운데 impl만 남는다(구현 전 B 묶음의 정상 상태). 다른 실패는 없다.
+
+**판정: 시험 고정(시험 결함 0).** S1~S5는 계획·정본의 값을 정확히 단언하고 기준 트리에서 기록대로 실패하며, K1~K6은 실제 kind·텔레메트리 무대를 쓰고 skip으로 덮지 않는다. RV-01은 T1 게이트웨이의 405 거동에 대한 구현 이의로, kind 게이트에서 K2가 실패하면 시험을 고치지 않고 감독이 405 라우트 추가(이 묶음 범위 변경) 또는 별도 고침 묶음을 정한다.
 
 ## 시험 결과
 
@@ -216,3 +262,4 @@ bash D:/ticketpass-locks/lock.sh drop docker lane-obs-F-01-12-kind
 | --- | --- | --- | --- | --- |
 | plan | ses_da7348196ffeaVvwkOYVBynJWy | deepseek-v4.1-flash | 2026-12-09T12:20+09:00 | 2026-12-09T12:45+09:00 |
 | test | ses_da716e6ffffeWmW3Gi14FVtm8W | deepseek-v4.1-flash | 2026-12-09T12:52+09:00 | 2026-12-09T13:10+09:00 |
+| review | ses_da7010b79ffeu75Q2znaqukZH7 | deepseek-v4.1-flash | 2026-12-09T13:16+09:00 | 2026-12-09T13:30+09:00 |
