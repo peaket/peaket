@@ -265,8 +265,8 @@ node tools/ci/roles-check.mjs   # 기록·합치기 직전
 | 명령 | 시험 수 | 실패 | 까닭 한 줄 |
 | --- | --- | --- | --- |
 | `pnpm --filter @peaket/admission-ctrl test test/f027-s3-audit-sink.test.ts test/f027-runbook-cli-control.test.ts test/rb35-cli.test.ts` | 33 | 6 | `S3RunbookAuditSink`가 아직 버킷 문자열만 받고 쓰면 던진다(5). `runbookAuditSinkFromEnv`가 없고 `readResult`는 늘 null이며, `PARTIAL` 재전송이 없어 4로 끝난다(새 기대 0). `rb35-cli` 8개는 통과 |
-| `pnpm --filter @peaket/admission-ctrl test:integration test-int/f027-runbook-kms-anchor.int.test.ts` | 16 | 7 | C-T13 ①②③(감사 sink가 모든 PUT을 던져 CLI 6), C-T28 ⑲(빈 버킷 `replayed`를 적용으로 세지 않음), 16.5.2 ②③④(쓰기·읽기 실패 주입이 실제 어댑터에 닿지 않음)만 실패. ⑯⑰⑱⑳㉑·16.3.3·16.5.2 ①·4.1.5·F027L-01은 통과 |
-| `pnpm --filter @peaket/ops-svc test:integration test-int/f027-runbook-e2e.int.test.ts` | 5 | 4 | C-T13 ④⑤(감사 sink 6), C-T28 ㉓(같은 까닭), F027L-02(만료 안내 없음)만 실패. C-T28 ㉒ 역할 거부는 통과 |
+| `pnpm --filter @peaket/admission-ctrl test:integration test-int/f027-runbook-kms-anchor.int.test.ts` | 16 | 7 | C-T13 ①②③(감사 sink가 모든 PUT을 던져 CLI 6), C-T28 ⑲(첫 run이 감사 sink 6이라 `expected 6 to be 0`에서 멈춤), 16.5.2 ②③④(쓰기·읽기 실패 주입이 실제 어댑터에 닿지 않음)만 실패. ⑯⑰⑱⑳㉑·16.3.3·16.5.2 ①·4.1.5·F027L-01은 통과 |
+| `pnpm --filter @peaket/ops-svc test:integration test-int/f027-runbook-e2e.int.test.ts` | 5 | 4 | C-T13 ④⑤(감사 sink 6), C-T28 ㉓(같은 까닭), F027L-02(첫 run이 감사 sink 6이라 `expected 6 to be 0`에서 멈춰 만료 갈래에 닿지 않음)만 실패. C-T28 ㉒ 역할 거부는 통과 |
 
 - `pnpm --filter @peaket/ops-svc typecheck`는 통과했다. `pnpm --filter @peaket/admission-ctrl typecheck`는 `@aws-sdk/client-s3`(감독 결정 1)·`RUNBOOK_AUDIT_PREFIX`·`runbookAuditObjectKey`·`runbookAuditSinkFromEnv`·`S3RunbookAuditSinkOptions`가 없어서 실패하며, 이는 §6 구현 목록과 같다.
 - §5.5와 다른 줄: 16.5.2 ①(c)는 moto 5.2.5가 `DisableKey`를 ARN으로 받으면 500 HTML을, 키 ID로 받으면 200을 주지만 그 뒤에도 `Sign`을 허용한다(알려진 moto 경계). 그래서 '키를 쓸 수 없음'은 없는 키 ARN의 `NotFoundException`으로 만들었고, sign 6·파일 바이트 그대로라는 판정은 같다.
@@ -323,6 +323,17 @@ node tools/ci/roles-check.mjs   # 기록·합치기 직전
 
 - **판정**: **아직 시험 고정하지 않는다.** RV-01~05는 시험이 실제 통과 기준(§3.2 표·§3.3 합치기·16.5.2 ②·C-T28 ⑱)을 비우는 곳이고, RV-06은 `## 실패 확인`의 기록 정확성이다. 시험 담당이 `Fix-By: test`로 고친 커밋을 새 고정점으로 삼고, 이 리뷰 담당이 고친 곳만 다시 본 뒤 시험을 고정한다. 구현 담당은 그 전에 시작하지 않는다.
 
+#### 리뷰 반영
+
+- **세션**: `ses_da6deaeceffeF7lI6uwhsN16l7`(모델 `deepseek-v4.1-flash`), 2026-12-09 13:50~14:00 KST. RV-01~RV-06을 `Fix-By: test`대로 고쳤다. 다른 시험과 기존 `C-T28 ⑮` 갱신은 건드리지 않았고, 구현·배포 파일도 고치지 않았다.
+- **RV-01**: `F027L-04`가 §3.2 표의 두 칸을 더 본다. prod·staging·demo·값 없음에서 `AUDIT_DIR`와 `AUDIT_BUCKET`를 함께 주면 던지고, local·ci에서 `AUDIT_BUCKET`만 주고 `AUDIT_S3_ENDPOINT`가 없으면 S3 sink이며 주입한 `send`가 그 버킷으로 간다(`services/admission-ctrl/test/f027-s3-audit-sink.test.ts`).
+- **RV-02**: `F027L-05`가 `PARTIAL` 합치기 뒤 앞 `admission-ctrl` applied 항목을 정확한 값으로 단언한다 — `podName: 'old-pod'`, `appliedVersion: NOW-1_000`, `appliedAtMs: NOW-1_000`이 새 값으로 바뀌지 않는다.
+- **RV-03**: 16.5.2 ②의 세 갈래 모두 run 전후 `securityEvents()` 수가 같은지(받는 쪽 로그 0)를 단언한다(`services/admission-ctrl/test-int/f027-runbook-kms-anchor.int.test.ts`).
+- **RV-04**: `C-T28 ⑱`의 `expired` 갈래에 `hash(ctlKey(event))`가 빈 값(상태 0)임을, `not-yet-valid` 갈래에 `readIntent` 없음과 상태 0을 더했다. intent·상태를 둘 다 본다.
+- **RV-05**: `if (c.maxMs)` 조건 단언을 없앴다. 세 갈래에 각각 `maxMs`(없는 버킷 10초·PUT 503 10초·무응답 20초)를 두고 `maxMs`가 지워지면 타입 검사에서 걸리게 무조건 단언한다.
+- **RV-06**: `## 실패 확인`에서 `C-T28 ⑲`·`F027L-02`의 까닭을 실제 기준 트리 첫 run 실패(감사 sink 6, `expected 6 to be 0`)로 고쳤다. 재생·만료 갈래에 닿지 못한 것이 맞다.
+- **다시 돌린 결과**(Docker 잠금 `lane-obs-F-02-7-local`, 2026-12-09 13:52~13:54, 끝난 컨테이너는 남기지 않았다): admission 단위 **33개 중 6 실패**(`F027L-03 ①~③`·`F027L-04`·`F027L-05`·`C-T28 ⑮`), admission 통합 **16개 중 7 실패**(`C-T13 ①~③`·`C-T28 ⑲`·16.5.2 ②~④), ops 통합 **5개 중 4 실패**(`C-T13 ④⑤`·`C-T28 ㉓`·`F027L-02`)로 리뷰 때와 같은 수·이름이다. `C-T28 ⑲`는 첫 run에서 `expected 6 to be 0`, `F027L-02`도 첫 run에서 `expected 6 to be 0`으로 멈춰 RV-06에 적은 까닭과 같다. RV-03·RV-04로 더한 받는 쪽 로그·상태 0 단언은 기준 트리의 기존 거부 경로에서도 참이고, RV-01·RV-02는 구현이 없어 그 시험이 이미 실패하는 자리에 들어 있다. `node --check`는 시험 파일 다섯 개 모두 통과했고, 뿌리 ESLint는 시험 폴더를 대상 밖으로 두어(`eslint.config.mjs`의 `SERVICE_SOURCES`는 `services/*/src`만) 'matching configuration 없음' 경고만 냈다. `python -X utf8 tools/doc-check/check_all.py`는 오류 0·경고 19(기존 경고)다.
+
 ### 구현 리뷰
 
 A 등급: 구현이 고정된 시험을 모두 통과하고 `## 시험 결과`를 적은 뒤, 시험·구현을 맡지 않은 새 세션이 본다. 받는 것: `git diff <시험 고정 커밋>..<구현 끝 커밋>`, 지시서, 이 계획, 장부, 정본 해당 줄, ASVS 표. 여섯 관점(① 판정 기준 대조 ② A 불변식 ③ 동시·되돌림·장애 ④ 멱등 ⑤ 시험이 덮지 않는 곳 ⑥ 자주 놓친 결함)마다 지적 또는 '확인했으나 문제 없음' 한 줄, 지적 번호 `IR-NN`. 한 바퀴만, 고친 곳만 다시 본다. 높음·보안·통과 기준만 이 묶음에서 시험 먼저로 고친다.
@@ -342,6 +353,7 @@ A 등급: 구현이 고정된 시험을 모두 통과하고 `## 시험 결과`�
 | plan | ses_da7348197ffekXS6mAI4VDxJ6N | deepseek-v4.1-flash | 2026-12-09T12:10+09:00 | 2026-12-09T12:40+09:00 |
 | test | ses_da717cfc4ffebXN0ibvgTr5yv1 | deepseek-v4.1-flash | 2026-12-09T12:55+09:00 | 2026-12-09T13:30+09:00 |
 | review | ses_da6f337c1ffeA5XxJmrub6dkFY | deepseek-v4.1-flash | 2026-12-09T13:31+09:00 | 2026-12-09T13:44+09:00 |
+| test | ses_da6deaeceffeF7lI6uwhsN16l7 | deepseek-v4.1-flash | 2026-12-09T13:50+09:00 | 2026-12-09T14:00+09:00 |
 
 ## 감독에게
 

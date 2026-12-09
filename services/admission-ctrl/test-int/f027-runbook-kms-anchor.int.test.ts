@@ -439,6 +439,7 @@ describe('F-02-7-local moto KMS·S3·Valkey 실제 받는 쪽', () => {
     expect(expiredRun.lines.join('\n')).toContain('expired');
     expect(await readIntent(expiredId)).toBeUndefined();
     expect(await direct(`127.0.0.1:${admissionPort}`, requestOf(await readBundle(expiredPath)))).toMatchObject({ ok: false, code: RUNBOOK_REJECTED });
+    expect(await hash(ctlKey(expiredEvent))).toEqual({});
 
     const lateEvent = randomUUID();
     const lateId = randomUUID();
@@ -457,6 +458,8 @@ describe('F-02-7-local moto KMS·S3·Valkey 실제 받는 쪽', () => {
     expect(futureRun.code).toBe(3);
     expect(futureRun.lines.join('\n')).toContain('not-yet-valid');
     expect(await direct(`127.0.0.1:${admissionPort}`, requestOf(await readBundle(futurePath)))).toMatchObject({ ok: false, code: RUNBOOK_REJECTED });
+    expect(await readIntent(futureId)).toBeUndefined();
+    expect(await hash(ctlKey(futureEvent))).toEqual({});
 
     const skewEvent = randomUUID();
     const skewId = randomUUID();
@@ -646,9 +649,9 @@ describe('F-02-7-local moto KMS·S3·Valkey 실제 받는 쪽', () => {
   test('[ASVS v5.0.0-16.5.2] ② intent 쓰기가 실패하면 6이고 보내지 않으며 상태·결과가 그대로다', async () => {
     const clockNow = Date.now();
     const clock = fixedClock(clockNow);
-    const cases: { name: string; env?: Record<string, string | undefined>; rule?: Parameters<S3Relay['setRule']>[0]; maxMs?: number }[] = [
-      { name: '없는 버킷', env: { PEAKET_RUNBOOK_AUDIT_BUCKET: `peaket-missing-${clockNow}` } },
-      { name: 'PUT 503', rule: (r) => (r.method === 'PUT' && r.path.includes('/intent.json') ? { status: 503 } : undefined) },
+    const cases: { name: string; env?: Record<string, string | undefined>; rule?: Parameters<S3Relay['setRule']>[0]; maxMs: number }[] = [
+      { name: '없는 버킷', env: { PEAKET_RUNBOOK_AUDIT_BUCKET: `peaket-missing-${clockNow}` }, maxMs: 10_000 },
+      { name: 'PUT 503', rule: (r) => (r.method === 'PUT' && r.path.includes('/intent.json') ? { status: 503 } : undefined), maxMs: 10_000 },
       { name: '무응답', rule: (r) => (r.method === 'PUT' && r.path.includes('/intent.json') ? 'hang' : undefined), maxMs: 20_000 },
     ];
     for (const c of cases) {
@@ -658,13 +661,15 @@ describe('F-02-7-local moto KMS·S3·Valkey 실제 받는 쪽', () => {
       await sign(path, keys.commanderA.id);
       await sign(path, keys.operator.id);
       const before = await hash(ctlKey(event));
+      const receiverLogsBefore = securityEvents().length;
       relay.setRule(c.rule);
       const started = Date.now();
       const run = await cli(['run', '--in', path], { clock, ...(c.env ? { env: c.env } : {}) });
       relay.setRule(undefined);
       expect(run.code, c.name).toBe(6);
       expect(run.lines.join('\n'), c.name).toContain('감사 기록을 남기지 못해 보내지 않았다');
-      if (c.maxMs) expect(Date.now() - started, c.name).toBeLessThan(c.maxMs);
+      expect(Date.now() - started, c.name).toBeLessThan(c.maxMs);
+      expect(securityEvents().length, `${c.name} 받는 쪽 로그`).toBe(receiverLogsBefore);
       expect(await hash(ctlKey(event)), c.name).toEqual(before);
       expect(await readResult(id), c.name).toBeUndefined();
       expect(relay.requests.some((r) => r.method === 'PUT' && r.path.includes(`/runbook/v1/${id}/intent.json`)), c.name).toBe(true);

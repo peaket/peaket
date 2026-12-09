@@ -173,6 +173,7 @@ describe('F-02-7-local S3 Object Lock 감사 sink', () => {
       for (const env of ['prod', 'staging', 'demo', undefined]) {
         const envs = env === undefined ? {} : { PEAKET_ENV: env };
         expect(() => runbookAuditSinkFromEnv({ ...envs, PEAKET_RUNBOOK_AUDIT_DIR: dir }), `${env} dir`).toThrow();
+        expect(() => runbookAuditSinkFromEnv({ ...envs, PEAKET_RUNBOOK_AUDIT_DIR: dir, PEAKET_RUNBOOK_AUDIT_BUCKET: BUCKET }), `${env} dir+bucket`).toThrow();
         expect(() => runbookAuditSinkFromEnv({ ...envs, PEAKET_RUNBOOK_AUDIT_BUCKET: BUCKET, PEAKET_RUNBOOK_AUDIT_S3_ENDPOINT: 'http://127.0.0.1:1' }), `${env} endpoint`).toThrow();
         const fake = recordingClient(() => ({}));
         const sink = runbookAuditSinkFromEnv({ ...envs, PEAKET_RUNBOOK_AUDIT_BUCKET: BUCKET }, { clock, s3Client: fake.client });
@@ -184,6 +185,12 @@ describe('F-02-7-local S3 Object Lock 감사 sink', () => {
         const fake = recordingClient(() => ({}));
         const sink = runbookAuditSinkFromEnv({ PEAKET_ENV: env, PEAKET_RUNBOOK_AUDIT_BUCKET: BUCKET, PEAKET_RUNBOOK_AUDIT_S3_ENDPOINT: 'http://127.0.0.1:1' }, { clock, s3Client: fake.client });
         expect(sink, env).toBeInstanceOf(S3RunbookAuditSink);
+        // 흉내 S3 주소가 없어도 local·ci의 버킷은 S3 sink다(§3.2 표 둘째 줄)
+        const bare = recordingClient(() => ({}));
+        const noEndpoint = runbookAuditSinkFromEnv({ PEAKET_ENV: env, PEAKET_RUNBOOK_AUDIT_BUCKET: BUCKET }, { clock, s3Client: bare.client });
+        expect(noEndpoint, `${env} no endpoint`).toBeInstanceOf(S3RunbookAuditSink);
+        await noEndpoint!.writeIntent(intentOf());
+        expect(bare.calls[0]!.input.Bucket, `${env} no endpoint bucket`).toBe(BUCKET);
       }
       for (const envs of [{ PEAKET_ENV: 'local' }, { PEAKET_ENV: 'prod' }, {}]) {
         expect(runbookAuditSinkFromEnv(envs)).toBeUndefined();
@@ -240,6 +247,10 @@ describe('F-02-7-local S3 Object Lock 감사 sink', () => {
     const merged = lastResult(partial);
     expect(merged).toMatchObject({ outcome: 'APPLIED', failed: [] });
     expect(merged.applied.map((a) => a.service).sort()).toEqual(['admission-ctrl', 'queue-svc']);
+    // 앞 결과의 admission-ctrl 적용값(podName·appliedVersion·appliedAtMs)은 새 값으로 바뀌지 않는다
+    expect(merged.applied.filter((a) => a.service === 'admission-ctrl')).toEqual([
+      { service: 'admission-ctrl', address: 'admission-ctrl:50061', podName: 'old-pod', appliedVersion: NOW - 1_000, appliedAtMs: NOW - 1_000 },
+    ]);
     expect(merged.applied.find((a) => a.service === 'queue-svc')).toMatchObject({ address: 'queue-svc:50061', appliedVersion: NOW, podName: 'queue-svc:50061-pod' });
 
     // replayed(6)는 '이미 적용됨'이다: applied에 replayed: true로 싣고 APPLIED·0
