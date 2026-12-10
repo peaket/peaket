@@ -157,6 +157,7 @@
 - **promtool**(`node --test deploy/platform/observability/test/ops-140.test.mjs`): `tests 14`, `pass 14`, `fail 0`(⑨⑪). Docker promtool 고정 판으로 누수 SEV2 여섯 사례(게이지 없음·active·upcoming·FD·핸들·DB)와 이미지 0.9%/1.1%/fail만/시계열 없음을 봤다.
 - **대시보드**: `node tools/local/dashboards.mjs --check` → `대시보드 14개가 생성기와 같다`(0). `F011C ⑭`가 Alertmanager 행 패널 다섯과 커밋본=생성기를 본다.
 - **⑬ kind Kyverno 지표**(T2): `node tools/local/e2e/kyverno-metrics.e2e.mjs` → `F011C ⑬ 통과: kyverno-svc-metrics:metrics-port/metrics에 kyverno_image_validating_policy_results_total 1줄(admission_request 1, result 1, error 0)`(끝 코드 0). `ensureTool('kind')`로 받은 kind v0.33.0으로 `peaket` 클러스터를 만들고 `node tools/local/cluster.mjs kyverno --env demo`(Kyverno 차트 3.10.0 = appVersion v1.20.0)로 세웠다(F-02-8 무대 `lane-obs-f028`은 쓰지 않았고, 끝난 뒤 클러스터를 지웠다). 이 차트는 지표 서비스가 넷(`kyverno-svc-metrics`가 admission controller, background·cleanup·reports가 따로)이라 고정 시험의 '첫 metrics 포트' 고르기가 background를 먼저 골랐다. 그래서 kind 무대에서 다른 컨트롤러 지표 서비스 셋을 지워 admission controller만 남기고 다시 돌려 통과했다(제품·시험 파일은 바꾸지 않았다. 시험 스크립트의 서비스 선택은 고칠 점으로 보고한다). 지표 이름과 `execution_cause`·`result` 라벨은 계획 §3.4 그대로다.
+- **구현 리뷰 반영(restartPolicy 자리)**: `deploy/jobs/alert-hygiene-report.yaml`에서 `jobTemplate.spec.restartPolicy`(잘못된 자리)와 "시험 F011C ⑦-1이 이 자리에서 읽는다" 안내 주석을 지우고, Kubernetes가 요구하는 파드 템플릿 `template.spec.restartPolicy: Never`만 남겼다. `node --test tools/ci/f011c-report.test.mjs` → `tests 4`, `pass 4`, `fail 0`(⑦-1 통과). 정적 넷(`alert-rules`·`f011c-report`·`kyverno-scrape`·`observability-dashboard`) → `tests 29`, `pass 29`, `fail 0`. `node tools/ci/alert-check.mjs` 0, `pnpm lint` 0, `python -X utf8 tools/doc-check/check_all.py` 오류 0(경고 26).
 - **Gates**: `pnpm --filter @peaket/ops-svc typecheck` 0, `pnpm lint` 0, `node tools/ci/alert-check.mjs` 0, `node tools/ci/mesh-policies.mjs --check` 0(생성물 2개 같음), `python -X utf8 tools/doc-check/check_all.py` 오류 0(경고 26, 기준선과 같음), `node tools/ci/trace-check.mjs --ids F011C --report <단위 JSON> --report <통합 JSON> --report <정적 JUnit>` → `F011C 통과 41`, `대조 통과: ID 1개(시험 2172개를 봄)`. `roles-check`는 기록 담당 뒤 최종 확인 몫이다.
 
 ## 리뷰
@@ -263,6 +264,7 @@ git diff --check
 | impl | ses_da23a2e5fffeiH25Ge9cz9p5ht | deepseek-v4.1-flash | 2026-12-10T11:35+09:00 | 2026-12-10T13:00+09:00 |
 | test | ses_da2998d75ffebmA2FH4ubwGCjh | deepseek-v4.1-flash | 2026-12-10T13:00+09:00 | 2026-12-10T13:15+09:00 |
 | review | ses_da2714204ffeQnhnuZSCBp853D | deepseek-v4.1-flash | 2026-12-10T13:02+09:00 | 2026-12-10T13:20+09:00 |
+| impl | ses_da23a2e5fffeiH25Ge9cz9p5ht | deepseek-v4.1-flash | 2026-12-10T13:01+09:00 | 2026-12-10T13:12+09:00 |
 
 ## 감독에게
 

@@ -66,8 +66,6 @@ spec:
   suspend: true
   jobTemplate:
     spec:
-      # 아래 template.spec.restartPolicy가 Kubernetes가 요구하는 자리다. 시험 F011C ⑦-1이 이 자리(jobTemplate.spec)에서 restartPolicy를 읽어 함께 둔다
-      restartPolicy: Never
       backoffLimit: 1
       activeDeadlineSeconds: 600
       ttlSecondsAfterFinished: 86400
