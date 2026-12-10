@@ -146,7 +146,21 @@
 
 ## 리뷰
 
-시험 리뷰는 다음 세션(시험 고정 전)이다. 리뷰 담당이 이 절에 시험 파일·ID·단언 값을 대조한 결과를 적고, 아래 담당 표의 review 행을 채운다. 시험이 고정되면 구현 담당이 `## 5. 실패 확인`의 기준선을 다시 확인한다.
+### 시험 리뷰
+
+**판정: 고칠 것 5(RV-01~RV-05) 뒤 시험 고정.** 새 시험 ID 14개가 계획 §4의 ID·단언을 갖추었고, 기준 트리 `dad12dfc2`의 실패를 다시 돌려 확인했다(단위 21 실패(21), 통합 6 실패(6), 정적 16 실패(29), promtool 2 실패(14), `⑬` 미실행+이유). 제품·배포 원천은 바뀌지 않았고 `deploy/platform/observability/test/*` 둘은 시험 원천이다. `skip`·`only`·고정 대기·`as any`/`as unknown as`는 없고, 대역은 `as Database` 한 번이다. 다만 아래 다섯은 구현 전에 고쳐야 한다.
+
+- **RV-01(중간, `F011C ⑤`)**: `test-int/alert-hygiene.int.test.ts`의 `d-firing` 씨앗이 `status`를 주지 않아 기본값 `RESOLVED`가 된다. 같은 회차 명령·보안 사고가 없어 `unactioned`에 `d-firing`이 들어가는데 ⑤-1의 정확한 JSON은 `c-unactioned`만 기대해 올바른 구현이 실패한다. `insertAlert({ …, status: 'FIRING' })`로 고친다.
+- **RV-02(중간, `F011C ⑧`)**: `test/onsale-window.test.ts` ⑧-2 둘째 절반이 `h.clock.advance(MIN)` 뒤 event 4(`opensAt=NOW+10분+1ms`)를 `active:0·upcoming:1`로 기대한다. 1분 뒤에는 창 시작(`NOW+1ms`)이 이미 지나 `active:1`이다. `advance`를 빼거나 event 4를 `NOW+11분+1ms`로 옮긴다.
+- **RV-03(중간, `F011C ⑧`)**: ⑧-1이 `SMALL`·`null`을 무시하는지 격리해 보지 않는다. `LARGE`·`MEDIUM`이 함께 있어 게이지가 0/1인 탓에 규모를 아예 안 거르는 구현도 `{active:1, upcoming:1}`로 통과한다. `SMALL`·`null`만 있는 틱에서 `{0,0}`을 보이는 사례(또는 규모별 사례)를 더한다.
+- **RV-04(중간, `F011C ⑧`)**: ⑧-2가 `T+60분`을 창 안(포함)으로 단언하지만 정본 `docs/features/control-tower.md:108`과 기존 `services/ops-svc/src/modules/commands/domain/onsale-window.ts`는 `[T−10분, T+60분)` 반열림이다(`T+60` 정각은 창 밖). 또 ⑧-2 첫 절반은 `T+60` 사례를 `T−10` 사례와 함께 두어 0/1 게이지로는 경계를 가른다. 정본에 맞춰 `T+60`은 창 밖, `T+60−1ms`만 창 안으로 고치고 시험 이름과 계획 §3.3 문구도 반열림으로 맞춘다(정본이 이긴다, §8.6 6).
+- **RV-05(중간, `F011C ⑪`)**: `1.1%가 5분 창에서 바로`를 10분에만 본다. `for: 0m`이면 5분에 발생하고 `for: 5m`이어도 10분에는 발생해 구분하지 못한다. 5분(또는 창이 찬 첫 평가, 5m30s)에 `firing`을 보이거나 정적 시험에서 `for: 0m`을 단언한다.
+- **RV-06(참고, `F011C ③`)**: `tools/ci/alert-rules.test.mjs` `V-T52 ⑪` 이름이 아직 `경보 46개`인데 목록·단언은 47이다. 이름을 47로 고친다(동작에는 영향 없음).
+
+**확인했으나 문제 없음**
+
+- `F011C ①`: 403일 경계 양쪽·`received_at`·FIRING·묶음·중단·DB 오류·지표·`relay-app` 조립. `②`: 실제 PostgreSQL 역할과 `ops_app` DELETE 거부, `received_at` 기준. `③`: 새 sev3·hygiene 규칙과 legal 규칙의 표 제외, 47개. `④`: KST 달·`[from,to)`·등급·비율·24시간 명령/사고 경계·마스킹. `⑤`의 토큰 401·month 400·읽기 전용, `⑥`의 PATCH/POST·라벨·503/5xx, `⑦`의 CronJob/ExternalSecret/SA/메시, `⑨`의 SEV2/SEV3 1시간 경계, `⑩`의 이름·라벨·식 조각, `⑫`·`⑭`는 계획과 맞다. `⑬`은 kind가 없어 미실행+이유이며 규칙 이름을 바꾸지 않는 게이트가 맞다.
+- `⑧-4`~`⑧-7`, `⑨` FD·핸들·DB, `⑪` 0.9%/fail만/지표 없음, `⑭` 5패널·생성기 `--check`는 의도대로다.
 
 ## 6. 게이트
 
@@ -191,6 +205,7 @@ git diff --check
 | --- | --- | --- | --- | --- |
 | plan | ses_da2a94173ffeu0DU7hO935wLxl | deepseek-v4.1-flash | 2026-12-10T09:33+09:00 | 2026-12-10T10:05+09:00 |
 | test | ses_da2998d75ffebmA2FH4ubwGCjh | deepseek-v4.1-flash | 2026-12-10T10:05+09:00 | 2026-12-10T10:30+09:00 |
+| review | ses_da2714204ffeQnhnuZSCBp853D | deepseek-v4.1-flash | 2026-12-10T10:30+09:00 | 2026-12-10T10:55+09:00 |
 
 ## 감독에게
 
